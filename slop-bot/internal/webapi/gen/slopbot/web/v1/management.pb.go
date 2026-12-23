@@ -21,6 +21,371 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type PreviewShareRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// An issue there is already, to be used instead of a new one.
+	Issue int64 `protobuf:"varint,2,opt,name=issue,proto3" json:"issue,omitempty"`
+	// Share it although its repo is private.
+	PrivateRepo   bool `protobuf:"varint,3,opt,name=private_repo,json=privateRepo,proto3" json:"private_repo,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PreviewShareRequest) Reset() {
+	*x = PreviewShareRequest{}
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PreviewShareRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PreviewShareRequest) ProtoMessage() {}
+
+func (x *PreviewShareRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PreviewShareRequest.ProtoReflect.Descriptor instead.
+func (*PreviewShareRequest) Descriptor() ([]byte, []int) {
+	return file_slopbot_web_v1_management_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *PreviewShareRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *PreviewShareRequest) GetIssue() int64 {
+	if x != nil {
+		return x.Issue
+	}
+	return 0
+}
+
+func (x *PreviewShareRequest) GetPrivateRepo() bool {
+	if x != nil {
+		return x.PrivateRepo
+	}
+	return false
+}
+
+// PreviewShareResponse is what would be published, exactly.
+type PreviewShareResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Project       string                 `protobuf:"bytes,1,opt,name=project,proto3" json:"project,omitempty"`
+	Private       bool                   `protobuf:"varint,2,opt,name=private,proto3" json:"private,omitempty"`
+	Issue         int64                  `protobuf:"varint,3,opt,name=issue,proto3" json:"issue,omitempty"`
+	IssueTitle    string                 `protobuf:"bytes,4,opt,name=issue_title,json=issueTitle,proto3" json:"issue_title,omitempty"`
+	Title         string                 `protobuf:"bytes,5,opt,name=title,proto3" json:"title,omitempty"`
+	Body          string                 `protobuf:"bytes,6,opt,name=body,proto3" json:"body,omitempty"`
+	Comment       string                 `protobuf:"bytes,7,opt,name=comment,proto3" json:"comment,omitempty"`
+	Notes         []string               `protobuf:"bytes,8,rep,name=notes,proto3" json:"notes,omitempty"`
+	Approval      string                 `protobuf:"bytes,9,opt,name=approval,proto3" json:"approval,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PreviewShareResponse) Reset() {
+	*x = PreviewShareResponse{}
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PreviewShareResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PreviewShareResponse) ProtoMessage() {}
+
+func (x *PreviewShareResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PreviewShareResponse.ProtoReflect.Descriptor instead.
+func (*PreviewShareResponse) Descriptor() ([]byte, []int) {
+	return file_slopbot_web_v1_management_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *PreviewShareResponse) GetProject() string {
+	if x != nil {
+		return x.Project
+	}
+	return ""
+}
+
+func (x *PreviewShareResponse) GetPrivate() bool {
+	if x != nil {
+		return x.Private
+	}
+	return false
+}
+
+func (x *PreviewShareResponse) GetIssue() int64 {
+	if x != nil {
+		return x.Issue
+	}
+	return 0
+}
+
+func (x *PreviewShareResponse) GetIssueTitle() string {
+	if x != nil {
+		return x.IssueTitle
+	}
+	return ""
+}
+
+func (x *PreviewShareResponse) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *PreviewShareResponse) GetBody() string {
+	if x != nil {
+		return x.Body
+	}
+	return ""
+}
+
+func (x *PreviewShareResponse) GetComment() string {
+	if x != nil {
+		return x.Comment
+	}
+	return ""
+}
+
+func (x *PreviewShareResponse) GetNotes() []string {
+	if x != nil {
+		return x.Notes
+	}
+	return nil
+}
+
+func (x *PreviewShareResponse) GetApproval() string {
+	if x != nil {
+		return x.Approval
+	}
+	return ""
+}
+
+type ShareTicketRequest struct {
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Id          string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Issue       int64                  `protobuf:"varint,2,opt,name=issue,proto3" json:"issue,omitempty"`
+	PrivateRepo bool                   `protobuf:"varint,3,opt,name=private_repo,json=privateRepo,proto3" json:"private_repo,omitempty"`
+	// The preview's: refused when it isn't what would be published now.
+	Approval      string `protobuf:"bytes,4,opt,name=approval,proto3" json:"approval,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ShareTicketRequest) Reset() {
+	*x = ShareTicketRequest{}
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ShareTicketRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ShareTicketRequest) ProtoMessage() {}
+
+func (x *ShareTicketRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ShareTicketRequest.ProtoReflect.Descriptor instead.
+func (*ShareTicketRequest) Descriptor() ([]byte, []int) {
+	return file_slopbot_web_v1_management_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *ShareTicketRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *ShareTicketRequest) GetIssue() int64 {
+	if x != nil {
+		return x.Issue
+	}
+	return 0
+}
+
+func (x *ShareTicketRequest) GetPrivateRepo() bool {
+	if x != nil {
+		return x.PrivateRepo
+	}
+	return false
+}
+
+func (x *ShareTicketRequest) GetApproval() string {
+	if x != nil {
+		return x.Approval
+	}
+	return ""
+}
+
+type ShareTicketResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// GitHub doesn't have it all yet; it is tried again.
+	Pending       bool `protobuf:"varint,1,opt,name=pending,proto3" json:"pending,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ShareTicketResponse) Reset() {
+	*x = ShareTicketResponse{}
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ShareTicketResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ShareTicketResponse) ProtoMessage() {}
+
+func (x *ShareTicketResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ShareTicketResponse.ProtoReflect.Descriptor instead.
+func (*ShareTicketResponse) Descriptor() ([]byte, []int) {
+	return file_slopbot_web_v1_management_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *ShareTicketResponse) GetPending() bool {
+	if x != nil {
+		return x.Pending
+	}
+	return false
+}
+
+type UnshareTicketRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UnshareTicketRequest) Reset() {
+	*x = UnshareTicketRequest{}
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UnshareTicketRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UnshareTicketRequest) ProtoMessage() {}
+
+func (x *UnshareTicketRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UnshareTicketRequest.ProtoReflect.Descriptor instead.
+func (*UnshareTicketRequest) Descriptor() ([]byte, []int) {
+	return file_slopbot_web_v1_management_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *UnshareTicketRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+type UnshareTicketResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UnshareTicketResponse) Reset() {
+	*x = UnshareTicketResponse{}
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UnshareTicketResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UnshareTicketResponse) ProtoMessage() {}
+
+func (x *UnshareTicketResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UnshareTicketResponse.ProtoReflect.Descriptor instead.
+func (*UnshareTicketResponse) Descriptor() ([]byte, []int) {
+	return file_slopbot_web_v1_management_proto_rawDescGZIP(), []int{5}
+}
+
 type CreateTicketRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
@@ -40,7 +405,7 @@ type CreateTicketRequest struct {
 
 func (x *CreateTicketRequest) Reset() {
 	*x = CreateTicketRequest{}
-	mi := &file_slopbot_web_v1_management_proto_msgTypes[0]
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -52,7 +417,7 @@ func (x *CreateTicketRequest) String() string {
 func (*CreateTicketRequest) ProtoMessage() {}
 
 func (x *CreateTicketRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_web_v1_management_proto_msgTypes[0]
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -65,7 +430,7 @@ func (x *CreateTicketRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateTicketRequest.ProtoReflect.Descriptor instead.
 func (*CreateTicketRequest) Descriptor() ([]byte, []int) {
-	return file_slopbot_web_v1_management_proto_rawDescGZIP(), []int{0}
+	return file_slopbot_web_v1_management_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *CreateTicketRequest) GetRequestId() string {
@@ -154,7 +519,7 @@ type CreateTicketResponse struct {
 
 func (x *CreateTicketResponse) Reset() {
 	*x = CreateTicketResponse{}
-	mi := &file_slopbot_web_v1_management_proto_msgTypes[1]
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -166,7 +531,7 @@ func (x *CreateTicketResponse) String() string {
 func (*CreateTicketResponse) ProtoMessage() {}
 
 func (x *CreateTicketResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_web_v1_management_proto_msgTypes[1]
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -179,7 +544,7 @@ func (x *CreateTicketResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateTicketResponse.ProtoReflect.Descriptor instead.
 func (*CreateTicketResponse) Descriptor() ([]byte, []int) {
-	return file_slopbot_web_v1_management_proto_rawDescGZIP(), []int{1}
+	return file_slopbot_web_v1_management_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *CreateTicketResponse) GetId() string {
@@ -198,7 +563,7 @@ type Needs struct {
 
 func (x *Needs) Reset() {
 	*x = Needs{}
-	mi := &file_slopbot_web_v1_management_proto_msgTypes[2]
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -210,7 +575,7 @@ func (x *Needs) String() string {
 func (*Needs) ProtoMessage() {}
 
 func (x *Needs) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_web_v1_management_proto_msgTypes[2]
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -223,7 +588,7 @@ func (x *Needs) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Needs.ProtoReflect.Descriptor instead.
 func (*Needs) Descriptor() ([]byte, []int) {
-	return file_slopbot_web_v1_management_proto_rawDescGZIP(), []int{2}
+	return file_slopbot_web_v1_management_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *Needs) GetLabels() []string {
@@ -242,7 +607,7 @@ type Repositories struct {
 
 func (x *Repositories) Reset() {
 	*x = Repositories{}
-	mi := &file_slopbot_web_v1_management_proto_msgTypes[3]
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -254,7 +619,7 @@ func (x *Repositories) String() string {
 func (*Repositories) ProtoMessage() {}
 
 func (x *Repositories) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_web_v1_management_proto_msgTypes[3]
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -267,7 +632,7 @@ func (x *Repositories) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Repositories.ProtoReflect.Descriptor instead.
 func (*Repositories) Descriptor() ([]byte, []int) {
-	return file_slopbot_web_v1_management_proto_rawDescGZIP(), []int{3}
+	return file_slopbot_web_v1_management_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *Repositories) GetNames() []string {
@@ -296,7 +661,7 @@ type EditTicketRequest struct {
 
 func (x *EditTicketRequest) Reset() {
 	*x = EditTicketRequest{}
-	mi := &file_slopbot_web_v1_management_proto_msgTypes[4]
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -308,7 +673,7 @@ func (x *EditTicketRequest) String() string {
 func (*EditTicketRequest) ProtoMessage() {}
 
 func (x *EditTicketRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_web_v1_management_proto_msgTypes[4]
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -321,7 +686,7 @@ func (x *EditTicketRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EditTicketRequest.ProtoReflect.Descriptor instead.
 func (*EditTicketRequest) Descriptor() ([]byte, []int) {
-	return file_slopbot_web_v1_management_proto_rawDescGZIP(), []int{4}
+	return file_slopbot_web_v1_management_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *EditTicketRequest) GetId() string {
@@ -413,7 +778,7 @@ type PutOff struct {
 
 func (x *PutOff) Reset() {
 	*x = PutOff{}
-	mi := &file_slopbot_web_v1_management_proto_msgTypes[5]
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -425,7 +790,7 @@ func (x *PutOff) String() string {
 func (*PutOff) ProtoMessage() {}
 
 func (x *PutOff) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_web_v1_management_proto_msgTypes[5]
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -438,7 +803,7 @@ func (x *PutOff) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PutOff.ProtoReflect.Descriptor instead.
 func (*PutOff) Descriptor() ([]byte, []int) {
-	return file_slopbot_web_v1_management_proto_rawDescGZIP(), []int{5}
+	return file_slopbot_web_v1_management_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *PutOff) GetOn() bool {
@@ -463,7 +828,7 @@ type EditTicketResponse struct {
 
 func (x *EditTicketResponse) Reset() {
 	*x = EditTicketResponse{}
-	mi := &file_slopbot_web_v1_management_proto_msgTypes[6]
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -475,7 +840,7 @@ func (x *EditTicketResponse) String() string {
 func (*EditTicketResponse) ProtoMessage() {}
 
 func (x *EditTicketResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_web_v1_management_proto_msgTypes[6]
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -488,7 +853,7 @@ func (x *EditTicketResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EditTicketResponse.ProtoReflect.Descriptor instead.
 func (*EditTicketResponse) Descriptor() ([]byte, []int) {
-	return file_slopbot_web_v1_management_proto_rawDescGZIP(), []int{6}
+	return file_slopbot_web_v1_management_proto_rawDescGZIP(), []int{12}
 }
 
 type AssignTicketRequest struct {
@@ -502,7 +867,7 @@ type AssignTicketRequest struct {
 
 func (x *AssignTicketRequest) Reset() {
 	*x = AssignTicketRequest{}
-	mi := &file_slopbot_web_v1_management_proto_msgTypes[7]
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -514,7 +879,7 @@ func (x *AssignTicketRequest) String() string {
 func (*AssignTicketRequest) ProtoMessage() {}
 
 func (x *AssignTicketRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_web_v1_management_proto_msgTypes[7]
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -527,7 +892,7 @@ func (x *AssignTicketRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AssignTicketRequest.ProtoReflect.Descriptor instead.
 func (*AssignTicketRequest) Descriptor() ([]byte, []int) {
-	return file_slopbot_web_v1_management_proto_rawDescGZIP(), []int{7}
+	return file_slopbot_web_v1_management_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *AssignTicketRequest) GetId() string {
@@ -559,7 +924,7 @@ type AssignTicketResponse struct {
 
 func (x *AssignTicketResponse) Reset() {
 	*x = AssignTicketResponse{}
-	mi := &file_slopbot_web_v1_management_proto_msgTypes[8]
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -571,7 +936,7 @@ func (x *AssignTicketResponse) String() string {
 func (*AssignTicketResponse) ProtoMessage() {}
 
 func (x *AssignTicketResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_web_v1_management_proto_msgTypes[8]
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -584,7 +949,7 @@ func (x *AssignTicketResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AssignTicketResponse.ProtoReflect.Descriptor instead.
 func (*AssignTicketResponse) Descriptor() ([]byte, []int) {
-	return file_slopbot_web_v1_management_proto_rawDescGZIP(), []int{8}
+	return file_slopbot_web_v1_management_proto_rawDescGZIP(), []int{14}
 }
 
 type CommentTicketRequest struct {
@@ -598,7 +963,7 @@ type CommentTicketRequest struct {
 
 func (x *CommentTicketRequest) Reset() {
 	*x = CommentTicketRequest{}
-	mi := &file_slopbot_web_v1_management_proto_msgTypes[9]
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -610,7 +975,7 @@ func (x *CommentTicketRequest) String() string {
 func (*CommentTicketRequest) ProtoMessage() {}
 
 func (x *CommentTicketRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_web_v1_management_proto_msgTypes[9]
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -623,7 +988,7 @@ func (x *CommentTicketRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommentTicketRequest.ProtoReflect.Descriptor instead.
 func (*CommentTicketRequest) Descriptor() ([]byte, []int) {
-	return file_slopbot_web_v1_management_proto_rawDescGZIP(), []int{9}
+	return file_slopbot_web_v1_management_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *CommentTicketRequest) GetRequestId() string {
@@ -656,7 +1021,7 @@ type CommentTicketResponse struct {
 
 func (x *CommentTicketResponse) Reset() {
 	*x = CommentTicketResponse{}
-	mi := &file_slopbot_web_v1_management_proto_msgTypes[10]
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -668,7 +1033,7 @@ func (x *CommentTicketResponse) String() string {
 func (*CommentTicketResponse) ProtoMessage() {}
 
 func (x *CommentTicketResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_web_v1_management_proto_msgTypes[10]
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -681,7 +1046,7 @@ func (x *CommentTicketResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommentTicketResponse.ProtoReflect.Descriptor instead.
 func (*CommentTicketResponse) Descriptor() ([]byte, []int) {
-	return file_slopbot_web_v1_management_proto_rawDescGZIP(), []int{10}
+	return file_slopbot_web_v1_management_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *CommentTicketResponse) GetId() string {
@@ -702,7 +1067,7 @@ type ChangeBlockerRequest struct {
 
 func (x *ChangeBlockerRequest) Reset() {
 	*x = ChangeBlockerRequest{}
-	mi := &file_slopbot_web_v1_management_proto_msgTypes[11]
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -714,7 +1079,7 @@ func (x *ChangeBlockerRequest) String() string {
 func (*ChangeBlockerRequest) ProtoMessage() {}
 
 func (x *ChangeBlockerRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_web_v1_management_proto_msgTypes[11]
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -727,7 +1092,7 @@ func (x *ChangeBlockerRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChangeBlockerRequest.ProtoReflect.Descriptor instead.
 func (*ChangeBlockerRequest) Descriptor() ([]byte, []int) {
-	return file_slopbot_web_v1_management_proto_rawDescGZIP(), []int{11}
+	return file_slopbot_web_v1_management_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *ChangeBlockerRequest) GetId() string {
@@ -759,7 +1124,7 @@ type ChangeBlockerResponse struct {
 
 func (x *ChangeBlockerResponse) Reset() {
 	*x = ChangeBlockerResponse{}
-	mi := &file_slopbot_web_v1_management_proto_msgTypes[12]
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -771,7 +1136,7 @@ func (x *ChangeBlockerResponse) String() string {
 func (*ChangeBlockerResponse) ProtoMessage() {}
 
 func (x *ChangeBlockerResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_web_v1_management_proto_msgTypes[12]
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -784,7 +1149,7 @@ func (x *ChangeBlockerResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChangeBlockerResponse.ProtoReflect.Descriptor instead.
 func (*ChangeBlockerResponse) Descriptor() ([]byte, []int) {
-	return file_slopbot_web_v1_management_proto_rawDescGZIP(), []int{12}
+	return file_slopbot_web_v1_management_proto_rawDescGZIP(), []int{18}
 }
 
 type MoveTicketRequest struct {
@@ -799,7 +1164,7 @@ type MoveTicketRequest struct {
 
 func (x *MoveTicketRequest) Reset() {
 	*x = MoveTicketRequest{}
-	mi := &file_slopbot_web_v1_management_proto_msgTypes[13]
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -811,7 +1176,7 @@ func (x *MoveTicketRequest) String() string {
 func (*MoveTicketRequest) ProtoMessage() {}
 
 func (x *MoveTicketRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_web_v1_management_proto_msgTypes[13]
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -824,7 +1189,7 @@ func (x *MoveTicketRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MoveTicketRequest.ProtoReflect.Descriptor instead.
 func (*MoveTicketRequest) Descriptor() ([]byte, []int) {
-	return file_slopbot_web_v1_management_proto_rawDescGZIP(), []int{13}
+	return file_slopbot_web_v1_management_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *MoveTicketRequest) GetId() string {
@@ -863,7 +1228,7 @@ type MoveTicketResponse struct {
 
 func (x *MoveTicketResponse) Reset() {
 	*x = MoveTicketResponse{}
-	mi := &file_slopbot_web_v1_management_proto_msgTypes[14]
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -875,7 +1240,7 @@ func (x *MoveTicketResponse) String() string {
 func (*MoveTicketResponse) ProtoMessage() {}
 
 func (x *MoveTicketResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_web_v1_management_proto_msgTypes[14]
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -888,7 +1253,7 @@ func (x *MoveTicketResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MoveTicketResponse.ProtoReflect.Descriptor instead.
 func (*MoveTicketResponse) Descriptor() ([]byte, []int) {
-	return file_slopbot_web_v1_management_proto_rawDescGZIP(), []int{14}
+	return file_slopbot_web_v1_management_proto_rawDescGZIP(), []int{20}
 }
 
 type ChangeConcurrencyRequest struct {
@@ -902,7 +1267,7 @@ type ChangeConcurrencyRequest struct {
 
 func (x *ChangeConcurrencyRequest) Reset() {
 	*x = ChangeConcurrencyRequest{}
-	mi := &file_slopbot_web_v1_management_proto_msgTypes[15]
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -914,7 +1279,7 @@ func (x *ChangeConcurrencyRequest) String() string {
 func (*ChangeConcurrencyRequest) ProtoMessage() {}
 
 func (x *ChangeConcurrencyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_web_v1_management_proto_msgTypes[15]
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -927,7 +1292,7 @@ func (x *ChangeConcurrencyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChangeConcurrencyRequest.ProtoReflect.Descriptor instead.
 func (*ChangeConcurrencyRequest) Descriptor() ([]byte, []int) {
-	return file_slopbot_web_v1_management_proto_rawDescGZIP(), []int{15}
+	return file_slopbot_web_v1_management_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *ChangeConcurrencyRequest) GetExpected() *ConcurrencySetting {
@@ -952,7 +1317,7 @@ type ChangeConcurrencyResponse struct {
 
 func (x *ChangeConcurrencyResponse) Reset() {
 	*x = ChangeConcurrencyResponse{}
-	mi := &file_slopbot_web_v1_management_proto_msgTypes[16]
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -964,7 +1329,7 @@ func (x *ChangeConcurrencyResponse) String() string {
 func (*ChangeConcurrencyResponse) ProtoMessage() {}
 
 func (x *ChangeConcurrencyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_web_v1_management_proto_msgTypes[16]
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -977,7 +1342,7 @@ func (x *ChangeConcurrencyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChangeConcurrencyResponse.ProtoReflect.Descriptor instead.
 func (*ChangeConcurrencyResponse) Descriptor() ([]byte, []int) {
-	return file_slopbot_web_v1_management_proto_rawDescGZIP(), []int{16}
+	return file_slopbot_web_v1_management_proto_rawDescGZIP(), []int{22}
 }
 
 type ChangeDeletionSafetyRequest struct {
@@ -991,7 +1356,7 @@ type ChangeDeletionSafetyRequest struct {
 
 func (x *ChangeDeletionSafetyRequest) Reset() {
 	*x = ChangeDeletionSafetyRequest{}
-	mi := &file_slopbot_web_v1_management_proto_msgTypes[17]
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1003,7 +1368,7 @@ func (x *ChangeDeletionSafetyRequest) String() string {
 func (*ChangeDeletionSafetyRequest) ProtoMessage() {}
 
 func (x *ChangeDeletionSafetyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_web_v1_management_proto_msgTypes[17]
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1016,7 +1381,7 @@ func (x *ChangeDeletionSafetyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChangeDeletionSafetyRequest.ProtoReflect.Descriptor instead.
 func (*ChangeDeletionSafetyRequest) Descriptor() ([]byte, []int) {
-	return file_slopbot_web_v1_management_proto_rawDescGZIP(), []int{17}
+	return file_slopbot_web_v1_management_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *ChangeDeletionSafetyRequest) GetExpected() *DeletionSetting {
@@ -1041,7 +1406,7 @@ type ChangeDeletionSafetyResponse struct {
 
 func (x *ChangeDeletionSafetyResponse) Reset() {
 	*x = ChangeDeletionSafetyResponse{}
-	mi := &file_slopbot_web_v1_management_proto_msgTypes[18]
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1053,7 +1418,7 @@ func (x *ChangeDeletionSafetyResponse) String() string {
 func (*ChangeDeletionSafetyResponse) ProtoMessage() {}
 
 func (x *ChangeDeletionSafetyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_web_v1_management_proto_msgTypes[18]
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1066,14 +1431,39 @@ func (x *ChangeDeletionSafetyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChangeDeletionSafetyResponse.ProtoReflect.Descriptor instead.
 func (*ChangeDeletionSafetyResponse) Descriptor() ([]byte, []int) {
-	return file_slopbot_web_v1_management_proto_rawDescGZIP(), []int{18}
+	return file_slopbot_web_v1_management_proto_rawDescGZIP(), []int{24}
 }
 
 var File_slopbot_web_v1_management_proto protoreflect.FileDescriptor
 
 const file_slopbot_web_v1_management_proto_rawDesc = "" +
 	"\n" +
-	"\x1fslopbot/web/v1/management.proto\x12\x0eslopbot.web.v1\x1a\x18slopbot/web/v1/web.proto\"\xc2\x02\n" +
+	"\x1fslopbot/web/v1/management.proto\x12\x0eslopbot.web.v1\x1a\x18slopbot/web/v1/web.proto\"^\n" +
+	"\x13PreviewShareRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
+	"\x05issue\x18\x02 \x01(\x03R\x05issue\x12!\n" +
+	"\fprivate_repo\x18\x03 \x01(\bR\vprivateRepo\"\xf7\x01\n" +
+	"\x14PreviewShareResponse\x12\x18\n" +
+	"\aproject\x18\x01 \x01(\tR\aproject\x12\x18\n" +
+	"\aprivate\x18\x02 \x01(\bR\aprivate\x12\x14\n" +
+	"\x05issue\x18\x03 \x01(\x03R\x05issue\x12\x1f\n" +
+	"\vissue_title\x18\x04 \x01(\tR\n" +
+	"issueTitle\x12\x14\n" +
+	"\x05title\x18\x05 \x01(\tR\x05title\x12\x12\n" +
+	"\x04body\x18\x06 \x01(\tR\x04body\x12\x18\n" +
+	"\acomment\x18\a \x01(\tR\acomment\x12\x14\n" +
+	"\x05notes\x18\b \x03(\tR\x05notes\x12\x1a\n" +
+	"\bapproval\x18\t \x01(\tR\bapproval\"y\n" +
+	"\x12ShareTicketRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
+	"\x05issue\x18\x02 \x01(\x03R\x05issue\x12!\n" +
+	"\fprivate_repo\x18\x03 \x01(\bR\vprivateRepo\x12\x1a\n" +
+	"\bapproval\x18\x04 \x01(\tR\bapproval\"/\n" +
+	"\x13ShareTicketResponse\x12\x18\n" +
+	"\apending\x18\x01 \x01(\bR\apending\"&\n" +
+	"\x14UnshareTicketRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"\x17\n" +
+	"\x15UnshareTicketResponse\"\xc2\x02\n" +
 	"\x13CreateTicketRequest\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x14\n" +
@@ -1170,7 +1560,11 @@ const file_slopbot_web_v1_management_proto_rawDesc = "" +
 	"\x0fCapacityService\x12h\n" +
 	"\x11ChangeConcurrency\x12(.slopbot.web.v1.ChangeConcurrencyRequest\x1a).slopbot.web.v1.ChangeConcurrencyResponse2\x84\x01\n" +
 	"\x0fSettingsService\x12q\n" +
-	"\x14ChangeDeletionSafety\x12+.slopbot.web.v1.ChangeDeletionSafetyRequest\x1a,.slopbot.web.v1.ChangeDeletionSafetyResponseBQZOgithub.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1;webv1b\x06proto3"
+	"\x14ChangeDeletionSafety\x12+.slopbot.web.v1.ChangeDeletionSafetyRequest\x1a,.slopbot.web.v1.ChangeDeletionSafetyResponse2\xa1\x02\n" +
+	"\x0eSharingService\x12Y\n" +
+	"\fPreviewShare\x12#.slopbot.web.v1.PreviewShareRequest\x1a$.slopbot.web.v1.PreviewShareResponse\x12V\n" +
+	"\vShareTicket\x12\".slopbot.web.v1.ShareTicketRequest\x1a#.slopbot.web.v1.ShareTicketResponse\x12\\\n" +
+	"\rUnshareTicket\x12$.slopbot.web.v1.UnshareTicketRequest\x1a%.slopbot.web.v1.UnshareTicketResponseBQZOgithub.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1;webv1b\x06proto3"
 
 var (
 	file_slopbot_web_v1_management_proto_rawDescOnce sync.Once
@@ -1184,58 +1578,70 @@ func file_slopbot_web_v1_management_proto_rawDescGZIP() []byte {
 	return file_slopbot_web_v1_management_proto_rawDescData
 }
 
-var file_slopbot_web_v1_management_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
+var file_slopbot_web_v1_management_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
 var file_slopbot_web_v1_management_proto_goTypes = []any{
-	(*CreateTicketRequest)(nil),          // 0: slopbot.web.v1.CreateTicketRequest
-	(*CreateTicketResponse)(nil),         // 1: slopbot.web.v1.CreateTicketResponse
-	(*Needs)(nil),                        // 2: slopbot.web.v1.Needs
-	(*Repositories)(nil),                 // 3: slopbot.web.v1.Repositories
-	(*EditTicketRequest)(nil),            // 4: slopbot.web.v1.EditTicketRequest
-	(*PutOff)(nil),                       // 5: slopbot.web.v1.PutOff
-	(*EditTicketResponse)(nil),           // 6: slopbot.web.v1.EditTicketResponse
-	(*AssignTicketRequest)(nil),          // 7: slopbot.web.v1.AssignTicketRequest
-	(*AssignTicketResponse)(nil),         // 8: slopbot.web.v1.AssignTicketResponse
-	(*CommentTicketRequest)(nil),         // 9: slopbot.web.v1.CommentTicketRequest
-	(*CommentTicketResponse)(nil),        // 10: slopbot.web.v1.CommentTicketResponse
-	(*ChangeBlockerRequest)(nil),         // 11: slopbot.web.v1.ChangeBlockerRequest
-	(*ChangeBlockerResponse)(nil),        // 12: slopbot.web.v1.ChangeBlockerResponse
-	(*MoveTicketRequest)(nil),            // 13: slopbot.web.v1.MoveTicketRequest
-	(*MoveTicketResponse)(nil),           // 14: slopbot.web.v1.MoveTicketResponse
-	(*ChangeConcurrencyRequest)(nil),     // 15: slopbot.web.v1.ChangeConcurrencyRequest
-	(*ChangeConcurrencyResponse)(nil),    // 16: slopbot.web.v1.ChangeConcurrencyResponse
-	(*ChangeDeletionSafetyRequest)(nil),  // 17: slopbot.web.v1.ChangeDeletionSafetyRequest
-	(*ChangeDeletionSafetyResponse)(nil), // 18: slopbot.web.v1.ChangeDeletionSafetyResponse
-	(*Spec)(nil),                         // 19: slopbot.web.v1.Spec
-	(*ConcurrencySetting)(nil),           // 20: slopbot.web.v1.ConcurrencySetting
-	(*DeletionSetting)(nil),              // 21: slopbot.web.v1.DeletionSetting
+	(*PreviewShareRequest)(nil),          // 0: slopbot.web.v1.PreviewShareRequest
+	(*PreviewShareResponse)(nil),         // 1: slopbot.web.v1.PreviewShareResponse
+	(*ShareTicketRequest)(nil),           // 2: slopbot.web.v1.ShareTicketRequest
+	(*ShareTicketResponse)(nil),          // 3: slopbot.web.v1.ShareTicketResponse
+	(*UnshareTicketRequest)(nil),         // 4: slopbot.web.v1.UnshareTicketRequest
+	(*UnshareTicketResponse)(nil),        // 5: slopbot.web.v1.UnshareTicketResponse
+	(*CreateTicketRequest)(nil),          // 6: slopbot.web.v1.CreateTicketRequest
+	(*CreateTicketResponse)(nil),         // 7: slopbot.web.v1.CreateTicketResponse
+	(*Needs)(nil),                        // 8: slopbot.web.v1.Needs
+	(*Repositories)(nil),                 // 9: slopbot.web.v1.Repositories
+	(*EditTicketRequest)(nil),            // 10: slopbot.web.v1.EditTicketRequest
+	(*PutOff)(nil),                       // 11: slopbot.web.v1.PutOff
+	(*EditTicketResponse)(nil),           // 12: slopbot.web.v1.EditTicketResponse
+	(*AssignTicketRequest)(nil),          // 13: slopbot.web.v1.AssignTicketRequest
+	(*AssignTicketResponse)(nil),         // 14: slopbot.web.v1.AssignTicketResponse
+	(*CommentTicketRequest)(nil),         // 15: slopbot.web.v1.CommentTicketRequest
+	(*CommentTicketResponse)(nil),        // 16: slopbot.web.v1.CommentTicketResponse
+	(*ChangeBlockerRequest)(nil),         // 17: slopbot.web.v1.ChangeBlockerRequest
+	(*ChangeBlockerResponse)(nil),        // 18: slopbot.web.v1.ChangeBlockerResponse
+	(*MoveTicketRequest)(nil),            // 19: slopbot.web.v1.MoveTicketRequest
+	(*MoveTicketResponse)(nil),           // 20: slopbot.web.v1.MoveTicketResponse
+	(*ChangeConcurrencyRequest)(nil),     // 21: slopbot.web.v1.ChangeConcurrencyRequest
+	(*ChangeConcurrencyResponse)(nil),    // 22: slopbot.web.v1.ChangeConcurrencyResponse
+	(*ChangeDeletionSafetyRequest)(nil),  // 23: slopbot.web.v1.ChangeDeletionSafetyRequest
+	(*ChangeDeletionSafetyResponse)(nil), // 24: slopbot.web.v1.ChangeDeletionSafetyResponse
+	(*Spec)(nil),                         // 25: slopbot.web.v1.Spec
+	(*ConcurrencySetting)(nil),           // 26: slopbot.web.v1.ConcurrencySetting
+	(*DeletionSetting)(nil),              // 27: slopbot.web.v1.DeletionSetting
 }
 var file_slopbot_web_v1_management_proto_depIdxs = []int32{
-	19, // 0: slopbot.web.v1.CreateTicketRequest.spec:type_name -> slopbot.web.v1.Spec
-	3,  // 1: slopbot.web.v1.EditTicketRequest.repos:type_name -> slopbot.web.v1.Repositories
-	19, // 2: slopbot.web.v1.EditTicketRequest.spec:type_name -> slopbot.web.v1.Spec
-	2,  // 3: slopbot.web.v1.EditTicketRequest.needs:type_name -> slopbot.web.v1.Needs
-	5,  // 4: slopbot.web.v1.EditTicketRequest.put_off:type_name -> slopbot.web.v1.PutOff
-	19, // 5: slopbot.web.v1.MoveTicketRequest.spec:type_name -> slopbot.web.v1.Spec
-	20, // 6: slopbot.web.v1.ChangeConcurrencyRequest.expected:type_name -> slopbot.web.v1.ConcurrencySetting
-	21, // 7: slopbot.web.v1.ChangeDeletionSafetyRequest.expected:type_name -> slopbot.web.v1.DeletionSetting
-	0,  // 8: slopbot.web.v1.ManagementService.CreateTicket:input_type -> slopbot.web.v1.CreateTicketRequest
-	4,  // 9: slopbot.web.v1.ManagementService.EditTicket:input_type -> slopbot.web.v1.EditTicketRequest
-	9,  // 10: slopbot.web.v1.TicketContextService.CommentTicket:input_type -> slopbot.web.v1.CommentTicketRequest
-	11, // 11: slopbot.web.v1.TicketContextService.ChangeBlocker:input_type -> slopbot.web.v1.ChangeBlockerRequest
-	7,  // 12: slopbot.web.v1.SchedulingService.AssignTicket:input_type -> slopbot.web.v1.AssignTicketRequest
-	13, // 13: slopbot.web.v1.SchedulingService.MoveTicket:input_type -> slopbot.web.v1.MoveTicketRequest
-	15, // 14: slopbot.web.v1.CapacityService.ChangeConcurrency:input_type -> slopbot.web.v1.ChangeConcurrencyRequest
-	17, // 15: slopbot.web.v1.SettingsService.ChangeDeletionSafety:input_type -> slopbot.web.v1.ChangeDeletionSafetyRequest
-	1,  // 16: slopbot.web.v1.ManagementService.CreateTicket:output_type -> slopbot.web.v1.CreateTicketResponse
-	6,  // 17: slopbot.web.v1.ManagementService.EditTicket:output_type -> slopbot.web.v1.EditTicketResponse
-	10, // 18: slopbot.web.v1.TicketContextService.CommentTicket:output_type -> slopbot.web.v1.CommentTicketResponse
-	12, // 19: slopbot.web.v1.TicketContextService.ChangeBlocker:output_type -> slopbot.web.v1.ChangeBlockerResponse
-	8,  // 20: slopbot.web.v1.SchedulingService.AssignTicket:output_type -> slopbot.web.v1.AssignTicketResponse
-	14, // 21: slopbot.web.v1.SchedulingService.MoveTicket:output_type -> slopbot.web.v1.MoveTicketResponse
-	16, // 22: slopbot.web.v1.CapacityService.ChangeConcurrency:output_type -> slopbot.web.v1.ChangeConcurrencyResponse
-	18, // 23: slopbot.web.v1.SettingsService.ChangeDeletionSafety:output_type -> slopbot.web.v1.ChangeDeletionSafetyResponse
-	16, // [16:24] is the sub-list for method output_type
-	8,  // [8:16] is the sub-list for method input_type
+	25, // 0: slopbot.web.v1.CreateTicketRequest.spec:type_name -> slopbot.web.v1.Spec
+	9,  // 1: slopbot.web.v1.EditTicketRequest.repos:type_name -> slopbot.web.v1.Repositories
+	25, // 2: slopbot.web.v1.EditTicketRequest.spec:type_name -> slopbot.web.v1.Spec
+	8,  // 3: slopbot.web.v1.EditTicketRequest.needs:type_name -> slopbot.web.v1.Needs
+	11, // 4: slopbot.web.v1.EditTicketRequest.put_off:type_name -> slopbot.web.v1.PutOff
+	25, // 5: slopbot.web.v1.MoveTicketRequest.spec:type_name -> slopbot.web.v1.Spec
+	26, // 6: slopbot.web.v1.ChangeConcurrencyRequest.expected:type_name -> slopbot.web.v1.ConcurrencySetting
+	27, // 7: slopbot.web.v1.ChangeDeletionSafetyRequest.expected:type_name -> slopbot.web.v1.DeletionSetting
+	6,  // 8: slopbot.web.v1.ManagementService.CreateTicket:input_type -> slopbot.web.v1.CreateTicketRequest
+	10, // 9: slopbot.web.v1.ManagementService.EditTicket:input_type -> slopbot.web.v1.EditTicketRequest
+	15, // 10: slopbot.web.v1.TicketContextService.CommentTicket:input_type -> slopbot.web.v1.CommentTicketRequest
+	17, // 11: slopbot.web.v1.TicketContextService.ChangeBlocker:input_type -> slopbot.web.v1.ChangeBlockerRequest
+	13, // 12: slopbot.web.v1.SchedulingService.AssignTicket:input_type -> slopbot.web.v1.AssignTicketRequest
+	19, // 13: slopbot.web.v1.SchedulingService.MoveTicket:input_type -> slopbot.web.v1.MoveTicketRequest
+	21, // 14: slopbot.web.v1.CapacityService.ChangeConcurrency:input_type -> slopbot.web.v1.ChangeConcurrencyRequest
+	23, // 15: slopbot.web.v1.SettingsService.ChangeDeletionSafety:input_type -> slopbot.web.v1.ChangeDeletionSafetyRequest
+	0,  // 16: slopbot.web.v1.SharingService.PreviewShare:input_type -> slopbot.web.v1.PreviewShareRequest
+	2,  // 17: slopbot.web.v1.SharingService.ShareTicket:input_type -> slopbot.web.v1.ShareTicketRequest
+	4,  // 18: slopbot.web.v1.SharingService.UnshareTicket:input_type -> slopbot.web.v1.UnshareTicketRequest
+	7,  // 19: slopbot.web.v1.ManagementService.CreateTicket:output_type -> slopbot.web.v1.CreateTicketResponse
+	12, // 20: slopbot.web.v1.ManagementService.EditTicket:output_type -> slopbot.web.v1.EditTicketResponse
+	16, // 21: slopbot.web.v1.TicketContextService.CommentTicket:output_type -> slopbot.web.v1.CommentTicketResponse
+	18, // 22: slopbot.web.v1.TicketContextService.ChangeBlocker:output_type -> slopbot.web.v1.ChangeBlockerResponse
+	14, // 23: slopbot.web.v1.SchedulingService.AssignTicket:output_type -> slopbot.web.v1.AssignTicketResponse
+	20, // 24: slopbot.web.v1.SchedulingService.MoveTicket:output_type -> slopbot.web.v1.MoveTicketResponse
+	22, // 25: slopbot.web.v1.CapacityService.ChangeConcurrency:output_type -> slopbot.web.v1.ChangeConcurrencyResponse
+	24, // 26: slopbot.web.v1.SettingsService.ChangeDeletionSafety:output_type -> slopbot.web.v1.ChangeDeletionSafetyResponse
+	1,  // 27: slopbot.web.v1.SharingService.PreviewShare:output_type -> slopbot.web.v1.PreviewShareResponse
+	3,  // 28: slopbot.web.v1.SharingService.ShareTicket:output_type -> slopbot.web.v1.ShareTicketResponse
+	5,  // 29: slopbot.web.v1.SharingService.UnshareTicket:output_type -> slopbot.web.v1.UnshareTicketResponse
+	19, // [19:30] is the sub-list for method output_type
+	8,  // [8:19] is the sub-list for method input_type
 	8,  // [8:8] is the sub-list for extension type_name
 	8,  // [8:8] is the sub-list for extension extendee
 	0,  // [0:8] is the sub-list for field type_name
@@ -1247,18 +1653,18 @@ func file_slopbot_web_v1_management_proto_init() {
 		return
 	}
 	file_slopbot_web_v1_web_proto_init()
-	file_slopbot_web_v1_management_proto_msgTypes[4].OneofWrappers = []any{}
-	file_slopbot_web_v1_management_proto_msgTypes[15].OneofWrappers = []any{}
-	file_slopbot_web_v1_management_proto_msgTypes[17].OneofWrappers = []any{}
+	file_slopbot_web_v1_management_proto_msgTypes[10].OneofWrappers = []any{}
+	file_slopbot_web_v1_management_proto_msgTypes[21].OneofWrappers = []any{}
+	file_slopbot_web_v1_management_proto_msgTypes[23].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_slopbot_web_v1_management_proto_rawDesc), len(file_slopbot_web_v1_management_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   19,
+			NumMessages:   25,
 			NumExtensions: 0,
-			NumServices:   5,
+			NumServices:   6,
 		},
 		GoTypes:           file_slopbot_web_v1_management_proto_goTypes,
 		DependencyIndexes: file_slopbot_web_v1_management_proto_depIdxs,

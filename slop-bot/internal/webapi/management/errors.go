@@ -7,8 +7,10 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agentspec"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
+	"github.com/lowaa/slop-factory/slop-bot/internal/githubapi"
 	"github.com/lowaa/slop-factory/slop-bot/internal/hosts"
 	"github.com/lowaa/slop-factory/slop-bot/internal/liveconfig"
+	"github.com/lowaa/slop-factory/slop-bot/internal/sharing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/backends"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ticketsvc"
@@ -25,6 +27,10 @@ func result[T any](out *T, err error) (*connect.Response[T], error) {
 
 // Backend errors may include private config, paths and forge responses.
 func rpcError(err error) error {
+	// What it quotes is the user's own ticket, which they have to reword.
+	if private := (*sharing.PrivateError)(nil); errors.As(err, &private) {
+		return connect.NewError(connect.CodeFailedPrecondition, private)
+	}
 	for _, entry := range []struct {
 		match   error
 		code    connect.Code
@@ -34,6 +40,16 @@ func rpcError(err error) error {
 		{tickets.ErrOutcomeUnknown, connect.CodeAlreadyExists, "The ticket server didn't answer, so this may have been saved. Check before submitting again."},
 		{ticketapi.ErrUnsupported, connect.CodeUnimplemented, "The ticket server is older than this host. Nothing was saved. Upgrade it first."},
 		{tickets.ErrUnreachable, connect.CodeUnavailable, "The ticket server can't be reached. Nothing was saved. Try again once it is back."},
+		{sharing.ErrServerOld, connect.CodeFailedPrecondition, "The ticket server is too old to share tickets. Upgrade it first. Nothing was published."},
+		{sharing.ErrPrivateRepo, connect.CodeFailedPrecondition, "The ticket's repository is private. Say so to share with the people who can read it."},
+		{sharing.ErrShared, connect.CodeFailedPrecondition, "This ticket is shared already. Refresh it."},
+		{tickets.ErrIssueShared, connect.CodeFailedPrecondition, "Another ticket is shared as this issue."},
+		{sharing.ErrIsIssue, connect.CodeFailedPrecondition, "This ticket is a GitHub issue already."},
+		{sharing.ErrChanged, connect.CodeAborted, "The ticket changed since the preview. Look at it again."},
+		{tickets.ErrShareChanged, connect.CodeAborted, "The ticket was shared or unshared meanwhile. Refresh it."},
+		{sharing.ErrNotShareable, connect.CodeFailedPrecondition, "This can't be shared. Check that the ticket's first repository is on GitHub with issues turned on, and the issue number. The CLI says more."},
+		{githubapi.ErrNotFound, connect.CodeNotFound, "GitHub has no such repository or issue that this machine may see."},
+		{githubapi.ErrRefused, connect.CodeFailedPrecondition, "GitHub refused this. Nothing was shared. The CLI says why."},
 		{hosts.ErrElsewhere, connect.CodeFailedPrecondition, "Another host works this ticket. Do this there."},
 		{tickets.ErrClaimed, connect.CodeFailedPrecondition, "Another host works this ticket. Do this there."},
 		{tickets.ErrCycle, connect.CodeFailedPrecondition, "This dependency would create a cycle."},

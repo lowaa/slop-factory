@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/githubapi"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -69,7 +70,7 @@ func (s *System) Create(ctx context.Context, by ident.Principal, in *tickets.New
 		body["assignees"] = assignees(nt.Assignee)
 	}
 	var i issue
-	if err := s.api.call(ctx, "POST", r.issues(), body, &i); err != nil {
+	if err := s.api.Call(ctx, "POST", r.issues(), body, &i); err != nil {
 		return nil, err
 	}
 	if err := i.check(r, 0); err != nil {
@@ -108,7 +109,7 @@ func (s *System) finishFiling(ctx context.Context, by ident.Principal, nt *ticke
 
 func (s *System) assign(ctx context.Context, r *repo, i *issue, user tickets.UserID) error {
 	var updated issue
-	if err := s.api.call(ctx, "PATCH", r.path(i.Number), map[string]any{"assignees": assignees(user)}, &updated); err != nil {
+	if err := s.api.Call(ctx, "PATCH", r.path(i.Number), map[string]any{"assignees": assignees(user)}, &updated); err != nil {
 		return err
 	}
 	if err := updated.check(r, i.Number); err != nil {
@@ -204,7 +205,7 @@ func (s *System) patchIssue(ctx context.Context, c *current, ch *tickets.TicketC
 	next := tickets.ApplyChange(c.ticket, ch)
 	if fields := patch(c.ticket, next); len(fields) > 0 {
 		var updated issue
-		if err := s.api.call(ctx, "PATCH", c.path, fields, &updated); err != nil {
+		if err := s.api.Call(ctx, "PATCH", c.path, fields, &updated); err != nil {
 			return err
 		}
 		if err := updated.check(c.repo, c.issue.Number); err != nil {
@@ -262,7 +263,7 @@ func (s *System) comments(ctx context.Context, t *tickets.Ticket, path string, c
 	if count == 0 {
 		return nil
 	}
-	all, err := pages[comment](ctx, s.api, path+"/comments")
+	all, err := githubapi.Pages[comment](ctx, s.api, path+"/comments")
 	if err != nil {
 		return err
 	}
@@ -305,7 +306,7 @@ func (s *System) Comment(ctx context.Context, by ident.Principal, id ident.Ticke
 
 func (s *System) post(ctx context.Context, by ident.Principal, c *current, body string) (*tickets.Comment, error) {
 	var result comment
-	if err := s.api.call(ctx, "POST", c.path+"/comments", map[string]string{"body": body}, &result); err != nil {
+	if err := s.api.Call(ctx, "POST", c.path+"/comments", map[string]string{"body": body}, &result); err != nil {
 		return nil, err
 	}
 	key := fmt.Sprintf("github:%d", result.ID)

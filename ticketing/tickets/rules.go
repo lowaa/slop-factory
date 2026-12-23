@@ -3,6 +3,7 @@ package tickets
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -38,6 +39,11 @@ var (
 	ErrStatusChanged = errors.New("tickets: the ticket's status changed")
 	// ErrSpecChanged refuses a change whose IfAgent no longer holds.
 	ErrSpecChanged = errors.New("tickets: the ticket's agent spec changed")
+	// ErrShareChanged refuses a change whose IfShare no longer holds.
+	ErrShareChanged = errors.New("tickets: the ticket's shared issue changed")
+	// ErrIssueShared refuses linking a ticket to an issue another ticket is
+	// shared as: each would undo the other's title and state.
+	ErrIssueShared = errors.New("tickets: another ticket is shared as that issue")
 	// ErrVersionChanged refuses a change whose IfVersion no longer holds.
 	ErrVersionChanged = errors.New("tickets: the ticket changed since it was read")
 	// ErrClaimed refuses a claim or release of a ticket another machine
@@ -68,6 +74,8 @@ var (
 	// ErrAutoMergeUserOnly: otherwise a misbehaving agent could grant itself
 	// merge rights.
 	ErrAutoMergeUserOnly = fmt.Errorf("%w: only the user may set AutoMerge", ErrNotPermitted)
+	// ErrShareUserOnly: sharing publishes the ticket.
+	ErrShareUserOnly = fmt.Errorf("%w: only the user may share a ticket or stop sharing it", ErrNotPermitted)
 	// ErrUrgentNotAllowed: agents_may_set_urgent is off.
 	ErrUrgentNotAllowed = fmt.Errorf("%w: agents may not change Urgent (agents_may_set_urgent is off)", ErrNotPermitted)
 	// ErrUrgentReasonRequired: an agent marking a ticket urgent must say
@@ -198,7 +206,7 @@ func CheckChange(by ident.Principal, cfg *Config, cur *Ticket, change *TicketCha
 	// another discussion while in one) changes nothing but its comment, so
 	// it isn't refused for the ticket having become uneditable.
 	retried := TicketChange{
-		Status: change.Status, IfStatus: change.IfStatus, IfAgent: change.IfAgent, IfVersion: change.IfVersion,
+		Status: change.Status, IfStatus: change.IfStatus, IfAgent: change.IfAgent, IfShare: change.IfShare, IfVersion: change.IfVersion,
 		Comment: change.Comment, ParentTicket: change.ParentTicket, InWorkflow: change.InWorkflow,
 	}
 	if change.Status != nil && *change.Status == cur.Status && *change == retried {
@@ -264,6 +272,9 @@ func checkPreconditions(by ident.Principal, cur *Ticket, change *TicketChange) e
 	if change.IfAgent != nil && *change.IfAgent != cur.Agent {
 		return fmt.Errorf("%w: it is %+v, not %+v", ErrSpecChanged, cur.Agent, *change.IfAgent)
 	}
+	if change.IfShare != nil && *change.IfShare != cur.Share {
+		return fmt.Errorf("%w: it is %+v, not %+v", ErrShareChanged, cur.Share, *change.IfShare)
+	}
 	if change.IfVersion != nil && *change.IfVersion != cur.Version {
 		return fmt.Errorf("%w: it is at version %q, not %q", ErrVersionChanged, cur.Version, *change.IfVersion)
 	}
@@ -275,6 +286,9 @@ func checkPreconditions(by ident.Principal, cur *Ticket, change *TicketChange) e
 
 // checkAgentChange is what an agent may not change that the user may.
 func checkAgentChange(by ident.Principal, cur *Ticket, change *TicketChange, parent ident.TicketID) error {
+	if change.Share != nil {
+		return ErrShareUserOnly
+	}
 	// Before editability, so an agent reopening its finished ticket hears
 	// that reopening is the user's, not that the ticket isn't its to edit.
 	if change.Status != nil {
@@ -311,8 +325,26 @@ func checkFields(change *TicketChange) error {
 	if err := checkText(texts...); err != nil {
 		return err
 	}
+	if change.Share != nil {
+		if err := checkShare(change.Share); err != nil {
+			return err
+		}
+	}
 	if change.Repos != nil {
 		return checkRepos(*change.Repos)
+	}
+	return nil
+}
+
+var shareProject = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*/[a-z0-9_.-]+$`)
+
+// checkShare refuses half a link. The zero Share is none.
+func checkShare(s *Share) error {
+	if !s.Shared() {
+		return nil
+	}
+	if !shareProject.MatchString(s.Project) || s.Issue < 0 || strings.TrimSpace(string(s.Machine)) == "" {
+		return fmt.Errorf("%w: a shared ticket needs an owner/name in lowercase, an issue number and a machine, not %+v", ErrInvalid, *s)
 	}
 	return nil
 }
@@ -353,7 +385,7 @@ func checkStatusAuthority(by ident.Principal, cur *Ticket, to Status, parent ide
 
 func onlyStatusComment(c *TicketChange) bool {
 	return c.Title == nil && c.Body == nil && c.Agent == nil && c.AutoMerge == nil &&
-		c.Urgent == nil && c.Background == nil && c.PutOff == nil && c.Repos == nil
+		c.Urgent == nil && c.Background == nil && c.PutOff == nil && c.Repos == nil && c.Share == nil
 }
 
 func checkTransition(cur *Ticket, to Status, inWorkflow bool) error {

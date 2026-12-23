@@ -7,6 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import Button from "@slop-factory/ui/button";
 import type { GetDashboardResponse, GetTicketResponse, Ticket, TicketRef } from "../../webapi/gen/slopbot/web/v1/web_pb";
 import { ticketDetail } from "./queries";
+import { SharedAs } from "./sharing";
 import { TicketActions } from "./ticket_form";
 import { Agents, Debts, Questions, TicketLink, When } from "./work";
 
@@ -83,6 +84,7 @@ function Summary({ t }: { t: Ticket }) {
       {t.workedOn && <p>Worked on {t.workedOn}. Its agent is there, not on this host.</p>}
       {t.putOff && <p>Put off{t.putOffReason && ": " + t.putOffReason}</p>}
       {t.unmetNeeds && <p>Won’t start here: {t.unmetNeeds}.</p>}
+      <SharedAs share={t.share} />
       {t.parent && <>Parent <TicketLink id={t.parent} /></>}
     </>
   );

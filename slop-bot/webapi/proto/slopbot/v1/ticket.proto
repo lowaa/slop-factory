@@ -52,6 +52,17 @@ service TicketService {
   rpc MoveTicket(MoveTicketRequest) returns (MoveTicketResponse) {
     option (caller) = CALLER_USER_ONLY;
   }
+  // PreviewShare is what ShareTicket would publish, and publishes nothing.
+  rpc PreviewShare(PreviewShareRequest) returns (PreviewShareResponse) {
+    option (caller) = CALLER_USER_ONLY;
+  }
+  // ShareTicket publishes the ticket as a GitHub issue.
+  rpc ShareTicket(ShareTicketRequest) returns (ShareTicketResponse) {
+    option (caller) = CALLER_USER_ONLY;
+  }
+  rpc UnshareTicket(UnshareTicketRequest) returns (UnshareTicketResponse) {
+    option (caller) = CALLER_USER_ONLY;
+  }
 }
 
 message Ticket {
@@ -90,9 +101,23 @@ message Ticket {
   string worked_on = 25;
   Workflow workflow = 26;
   GitHubIssue github_issue = 27;
+  Share share = 28;
   // The user's "not now" to an agent-filed ticket, and why if they said.
-  bool put_off = 28;
-  string put_off_reason = 29;
+  bool put_off = 29;
+  string put_off_reason = 30;
+}
+
+// Share is the GitHub issue a ticket is published as.
+message Share {
+  // owner/name.
+  string project = 1;
+  // 0 and no url until the issue is made.
+  int64 issue = 2;
+  string url = 3;
+  // Another machine keeps it up to date.
+  bool elsewhere = 4;
+  // Why the issue isn't up to date, when it isn't.
+  string problem = 5;
 }
 
 // Workflow is a ticket's place in the lead/dev/reviewer workflow.
@@ -314,4 +339,52 @@ message MoveTicketResponse {
   string from = 2;
   // What the ticket's next agent starts with.
   AgentSpec to = 3;
+}
+
+message PreviewShareRequest {
+  string id = 1;
+  // An issue there is already, to be used instead of a new one.
+  int64 issue = 2;
+  // Share it although its repo is private.
+  bool private_repo = 3;
+}
+
+message PreviewShareResponse {
+  string project = 1;
+  bool private = 2;
+  // The issue to be used, 0 for a new one, and its own title.
+  int64 issue = 3;
+  string issue_title = 4;
+  // A new issue's.
+  string title = 5;
+  string body = 6;
+  // The status comment.
+  string comment = 7;
+  // What else will happen on GitHub.
+  repeated string notes = 8;
+  // Names all of the above, for ShareTicket.
+  string approval = 9;
+}
+
+message ShareTicketRequest {
+  string id = 1;
+  int64 issue = 2;
+  bool private_repo = 3;
+  // The preview's: refused when it isn't what would be published now.
+  string approval = 4;
+}
+
+message ShareTicketResponse {
+  Share share = 1;
+  // Why GitHub doesn't have it all yet; it is tried again.
+  string pending = 2;
+}
+
+message UnshareTicketRequest {
+  string id = 1;
+}
+
+message UnshareTicketResponse {
+  // What the ticket was shared as, unset when it wasn't.
+  Share was = 1;
 }

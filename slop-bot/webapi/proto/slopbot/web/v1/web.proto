@@ -291,9 +291,22 @@ message Ticket {
   string unmet_needs = 20;
   // The other host that works it, where hosts share the tickets.
   string worked_on = 21;
+  Share share = 22;
   // The user's "not now" to an agent-filed ticket, and why if they said.
-  bool put_off = 22;
-  string put_off_reason = 23;
+  bool put_off = 23;
+  string put_off_reason = 24;
+}
+
+// Share is the GitHub issue a ticket is published as.
+message Share {
+  string project = 1;
+  // 0, and no url, until the issue is made.
+  int64 issue = 2;
+  string url = 3;
+  // Another machine keeps it up to date.
+  bool elsewhere = 4;
+  // The issue isn't up to date yet. On GetTicket; the CLI says why.
+  bool behind = 5;
 }
 
 message Comment {

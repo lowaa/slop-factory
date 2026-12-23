@@ -2043,9 +2043,10 @@ type Ticket struct {
 	UnmetNeeds string `protobuf:"bytes,20,opt,name=unmet_needs,json=unmetNeeds,proto3" json:"unmet_needs,omitempty"`
 	// The other host that works it, where hosts share the tickets.
 	WorkedOn string `protobuf:"bytes,21,opt,name=worked_on,json=workedOn,proto3" json:"worked_on,omitempty"`
+	Share    *Share `protobuf:"bytes,22,opt,name=share,proto3" json:"share,omitempty"`
 	// The user's "not now" to an agent-filed ticket, and why if they said.
-	PutOff        bool   `protobuf:"varint,22,opt,name=put_off,json=putOff,proto3" json:"put_off,omitempty"`
-	PutOffReason  string `protobuf:"bytes,23,opt,name=put_off_reason,json=putOffReason,proto3" json:"put_off_reason,omitempty"`
+	PutOff        bool   `protobuf:"varint,23,opt,name=put_off,json=putOff,proto3" json:"put_off,omitempty"`
+	PutOffReason  string `protobuf:"bytes,24,opt,name=put_off_reason,json=putOffReason,proto3" json:"put_off_reason,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2227,6 +2228,13 @@ func (x *Ticket) GetWorkedOn() string {
 	return ""
 }
 
+func (x *Ticket) GetShare() *Share {
+	if x != nil {
+		return x.Share
+	}
+	return nil
+}
+
 func (x *Ticket) GetPutOff() bool {
 	if x != nil {
 		return x.PutOff
@@ -2241,6 +2249,86 @@ func (x *Ticket) GetPutOffReason() string {
 	return ""
 }
 
+// Share is the GitHub issue a ticket is published as.
+type Share struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Project string                 `protobuf:"bytes,1,opt,name=project,proto3" json:"project,omitempty"`
+	// 0, and no url, until the issue is made.
+	Issue int64  `protobuf:"varint,2,opt,name=issue,proto3" json:"issue,omitempty"`
+	Url   string `protobuf:"bytes,3,opt,name=url,proto3" json:"url,omitempty"`
+	// Another machine keeps it up to date.
+	Elsewhere bool `protobuf:"varint,4,opt,name=elsewhere,proto3" json:"elsewhere,omitempty"`
+	// The issue isn't up to date yet. On GetTicket; the CLI says why.
+	Behind        bool `protobuf:"varint,5,opt,name=behind,proto3" json:"behind,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Share) Reset() {
+	*x = Share{}
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Share) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Share) ProtoMessage() {}
+
+func (x *Share) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Share.ProtoReflect.Descriptor instead.
+func (*Share) Descriptor() ([]byte, []int) {
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *Share) GetProject() string {
+	if x != nil {
+		return x.Project
+	}
+	return ""
+}
+
+func (x *Share) GetIssue() int64 {
+	if x != nil {
+		return x.Issue
+	}
+	return 0
+}
+
+func (x *Share) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+func (x *Share) GetElsewhere() bool {
+	if x != nil {
+		return x.Elsewhere
+	}
+	return false
+}
+
+func (x *Share) GetBehind() bool {
+	if x != nil {
+		return x.Behind
+	}
+	return false
+}
+
 type Comment struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -2253,7 +2341,7 @@ type Comment struct {
 
 func (x *Comment) Reset() {
 	*x = Comment{}
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[24]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2265,7 +2353,7 @@ func (x *Comment) String() string {
 func (*Comment) ProtoMessage() {}
 
 func (x *Comment) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[24]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2278,7 +2366,7 @@ func (x *Comment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Comment.ProtoReflect.Descriptor instead.
 func (*Comment) Descriptor() ([]byte, []int) {
-	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{24}
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *Comment) GetId() string {
@@ -2320,7 +2408,7 @@ type ListTicketsRequest struct {
 
 func (x *ListTicketsRequest) Reset() {
 	*x = ListTicketsRequest{}
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[25]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2332,7 +2420,7 @@ func (x *ListTicketsRequest) String() string {
 func (*ListTicketsRequest) ProtoMessage() {}
 
 func (x *ListTicketsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[25]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2345,7 +2433,7 @@ func (x *ListTicketsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTicketsRequest.ProtoReflect.Descriptor instead.
 func (*ListTicketsRequest) Descriptor() ([]byte, []int) {
-	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{25}
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *ListTicketsRequest) GetPageToken() string {
@@ -2379,7 +2467,7 @@ type ListTicketsResponse struct {
 
 func (x *ListTicketsResponse) Reset() {
 	*x = ListTicketsResponse{}
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[26]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2391,7 +2479,7 @@ func (x *ListTicketsResponse) String() string {
 func (*ListTicketsResponse) ProtoMessage() {}
 
 func (x *ListTicketsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[26]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2404,7 +2492,7 @@ func (x *ListTicketsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTicketsResponse.ProtoReflect.Descriptor instead.
 func (*ListTicketsResponse) Descriptor() ([]byte, []int) {
-	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{26}
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *ListTicketsResponse) GetTickets() []*Ticket {
@@ -2430,7 +2518,7 @@ type GetTicketRequest struct {
 
 func (x *GetTicketRequest) Reset() {
 	*x = GetTicketRequest{}
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[27]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2442,7 +2530,7 @@ func (x *GetTicketRequest) String() string {
 func (*GetTicketRequest) ProtoMessage() {}
 
 func (x *GetTicketRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[27]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2455,7 +2543,7 @@ func (x *GetTicketRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTicketRequest.ProtoReflect.Descriptor instead.
 func (*GetTicketRequest) Descriptor() ([]byte, []int) {
-	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{27}
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *GetTicketRequest) GetId() string {
@@ -2484,7 +2572,7 @@ type GetTicketResponse struct {
 
 func (x *GetTicketResponse) Reset() {
 	*x = GetTicketResponse{}
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[28]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2496,7 +2584,7 @@ func (x *GetTicketResponse) String() string {
 func (*GetTicketResponse) ProtoMessage() {}
 
 func (x *GetTicketResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[28]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2509,7 +2597,7 @@ func (x *GetTicketResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTicketResponse.ProtoReflect.Descriptor instead.
 func (*GetTicketResponse) Descriptor() ([]byte, []int) {
-	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{28}
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *GetTicketResponse) GetCursor() int64 {
@@ -2598,7 +2686,7 @@ type FollowActivityRequest struct {
 
 func (x *FollowActivityRequest) Reset() {
 	*x = FollowActivityRequest{}
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[29]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2610,7 +2698,7 @@ func (x *FollowActivityRequest) String() string {
 func (*FollowActivityRequest) ProtoMessage() {}
 
 func (x *FollowActivityRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[29]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2623,7 +2711,7 @@ func (x *FollowActivityRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FollowActivityRequest.ProtoReflect.Descriptor instead.
 func (*FollowActivityRequest) Descriptor() ([]byte, []int) {
-	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{29}
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *FollowActivityRequest) GetAfter() int64 {
@@ -2648,7 +2736,7 @@ type Activity struct {
 
 func (x *Activity) Reset() {
 	*x = Activity{}
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[30]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2660,7 +2748,7 @@ func (x *Activity) String() string {
 func (*Activity) ProtoMessage() {}
 
 func (x *Activity) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[30]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2673,7 +2761,7 @@ func (x *Activity) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Activity.ProtoReflect.Descriptor instead.
 func (*Activity) Descriptor() ([]byte, []int) {
-	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{30}
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *Activity) GetSeq() int64 {
@@ -2736,7 +2824,7 @@ type FollowActivityResponse struct {
 
 func (x *FollowActivityResponse) Reset() {
 	*x = FollowActivityResponse{}
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[31]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2748,7 +2836,7 @@ func (x *FollowActivityResponse) String() string {
 func (*FollowActivityResponse) ProtoMessage() {}
 
 func (x *FollowActivityResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[31]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2761,7 +2849,7 @@ func (x *FollowActivityResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FollowActivityResponse.ProtoReflect.Descriptor instead.
 func (*FollowActivityResponse) Descriptor() ([]byte, []int) {
-	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{31}
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *FollowActivityResponse) GetCursor() int64 {
@@ -2789,7 +2877,7 @@ type TranscriptCursor struct {
 
 func (x *TranscriptCursor) Reset() {
 	*x = TranscriptCursor{}
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[32]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2801,7 +2889,7 @@ func (x *TranscriptCursor) String() string {
 func (*TranscriptCursor) ProtoMessage() {}
 
 func (x *TranscriptCursor) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[32]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2814,7 +2902,7 @@ func (x *TranscriptCursor) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscriptCursor.ProtoReflect.Descriptor instead.
 func (*TranscriptCursor) Descriptor() ([]byte, []int) {
-	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{32}
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *TranscriptCursor) GetAgent() string {
@@ -2850,7 +2938,7 @@ type GetTranscriptRequest struct {
 
 func (x *GetTranscriptRequest) Reset() {
 	*x = GetTranscriptRequest{}
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[33]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2862,7 +2950,7 @@ func (x *GetTranscriptRequest) String() string {
 func (*GetTranscriptRequest) ProtoMessage() {}
 
 func (x *GetTranscriptRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[33]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2875,7 +2963,7 @@ func (x *GetTranscriptRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTranscriptRequest.ProtoReflect.Descriptor instead.
 func (*GetTranscriptRequest) Descriptor() ([]byte, []int) {
-	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{33}
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *GetTranscriptRequest) GetAgent() string {
@@ -2911,7 +2999,7 @@ type GetTranscriptResponse struct {
 
 func (x *GetTranscriptResponse) Reset() {
 	*x = GetTranscriptResponse{}
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[34]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2923,7 +3011,7 @@ func (x *GetTranscriptResponse) String() string {
 func (*GetTranscriptResponse) ProtoMessage() {}
 
 func (x *GetTranscriptResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[34]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2936,7 +3024,7 @@ func (x *GetTranscriptResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTranscriptResponse.ProtoReflect.Descriptor instead.
 func (*GetTranscriptResponse) Descriptor() ([]byte, []int) {
-	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{34}
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *GetTranscriptResponse) GetEntries() []*Entry {
@@ -2986,7 +3074,7 @@ type Entry struct {
 
 func (x *Entry) Reset() {
 	*x = Entry{}
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[35]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2998,7 +3086,7 @@ func (x *Entry) String() string {
 func (*Entry) ProtoMessage() {}
 
 func (x *Entry) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[35]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3011,7 +3099,7 @@ func (x *Entry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Entry.ProtoReflect.Descriptor instead.
 func (*Entry) Descriptor() ([]byte, []int) {
-	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{35}
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *Entry) GetPosition() int64 {
@@ -3100,7 +3188,7 @@ type FollowTranscriptRequest struct {
 
 func (x *FollowTranscriptRequest) Reset() {
 	*x = FollowTranscriptRequest{}
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[36]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3112,7 +3200,7 @@ func (x *FollowTranscriptRequest) String() string {
 func (*FollowTranscriptRequest) ProtoMessage() {}
 
 func (x *FollowTranscriptRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[36]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3125,7 +3213,7 @@ func (x *FollowTranscriptRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FollowTranscriptRequest.ProtoReflect.Descriptor instead.
 func (*FollowTranscriptRequest) Descriptor() ([]byte, []int) {
-	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{36}
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *FollowTranscriptRequest) GetAfter() *TranscriptCursor {
@@ -3146,7 +3234,7 @@ type FollowTranscriptResponse struct {
 
 func (x *FollowTranscriptResponse) Reset() {
 	*x = FollowTranscriptResponse{}
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[37]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3158,7 +3246,7 @@ func (x *FollowTranscriptResponse) String() string {
 func (*FollowTranscriptResponse) ProtoMessage() {}
 
 func (x *FollowTranscriptResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[37]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3171,7 +3259,7 @@ func (x *FollowTranscriptResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FollowTranscriptResponse.ProtoReflect.Descriptor instead.
 func (*FollowTranscriptResponse) Descriptor() ([]byte, []int) {
-	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{37}
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *FollowTranscriptResponse) GetEntries() []*Entry {
@@ -3206,7 +3294,7 @@ type GetTerminalRequest struct {
 
 func (x *GetTerminalRequest) Reset() {
 	*x = GetTerminalRequest{}
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[38]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3218,7 +3306,7 @@ func (x *GetTerminalRequest) String() string {
 func (*GetTerminalRequest) ProtoMessage() {}
 
 func (x *GetTerminalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[38]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3231,7 +3319,7 @@ func (x *GetTerminalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTerminalRequest.ProtoReflect.Descriptor instead.
 func (*GetTerminalRequest) Descriptor() ([]byte, []int) {
-	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{38}
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *GetTerminalRequest) GetAgent() string {
@@ -3260,7 +3348,7 @@ type GetTerminalResponse struct {
 
 func (x *GetTerminalResponse) Reset() {
 	*x = GetTerminalResponse{}
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[39]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3272,7 +3360,7 @@ func (x *GetTerminalResponse) String() string {
 func (*GetTerminalResponse) ProtoMessage() {}
 
 func (x *GetTerminalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[39]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3285,7 +3373,7 @@ func (x *GetTerminalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTerminalResponse.ProtoReflect.Descriptor instead.
 func (*GetTerminalResponse) Descriptor() ([]byte, []int) {
-	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{39}
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *GetTerminalResponse) GetState() string {
@@ -3328,7 +3416,7 @@ type SendMessageRequest struct {
 
 func (x *SendMessageRequest) Reset() {
 	*x = SendMessageRequest{}
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[40]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3340,7 +3428,7 @@ func (x *SendMessageRequest) String() string {
 func (*SendMessageRequest) ProtoMessage() {}
 
 func (x *SendMessageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[40]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3353,7 +3441,7 @@ func (x *SendMessageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendMessageRequest.ProtoReflect.Descriptor instead.
 func (*SendMessageRequest) Descriptor() ([]byte, []int) {
-	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{40}
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *SendMessageRequest) GetRequestId() string {
@@ -3394,7 +3482,7 @@ type SendMessageResponse struct {
 
 func (x *SendMessageResponse) Reset() {
 	*x = SendMessageResponse{}
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[41]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3406,7 +3494,7 @@ func (x *SendMessageResponse) String() string {
 func (*SendMessageResponse) ProtoMessage() {}
 
 func (x *SendMessageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[41]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3419,7 +3507,7 @@ func (x *SendMessageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendMessageResponse.ProtoReflect.Descriptor instead.
 func (*SendMessageResponse) Descriptor() ([]byte, []int) {
-	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{41}
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *SendMessageResponse) GetMessageId() int64 {
@@ -3449,7 +3537,7 @@ type AnswerQuestionRequest struct {
 
 func (x *AnswerQuestionRequest) Reset() {
 	*x = AnswerQuestionRequest{}
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[42]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3461,7 +3549,7 @@ func (x *AnswerQuestionRequest) String() string {
 func (*AnswerQuestionRequest) ProtoMessage() {}
 
 func (x *AnswerQuestionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[42]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3474,7 +3562,7 @@ func (x *AnswerQuestionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AnswerQuestionRequest.ProtoReflect.Descriptor instead.
 func (*AnswerQuestionRequest) Descriptor() ([]byte, []int) {
-	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{42}
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *AnswerQuestionRequest) GetRequestId() string {
@@ -3522,7 +3610,7 @@ type AnswerQuestionResponse struct {
 
 func (x *AnswerQuestionResponse) Reset() {
 	*x = AnswerQuestionResponse{}
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[43]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3534,7 +3622,7 @@ func (x *AnswerQuestionResponse) String() string {
 func (*AnswerQuestionResponse) ProtoMessage() {}
 
 func (x *AnswerQuestionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[43]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3547,7 +3635,7 @@ func (x *AnswerQuestionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AnswerQuestionResponse.ProtoReflect.Descriptor instead.
 func (*AnswerQuestionResponse) Descriptor() ([]byte, []int) {
-	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{43}
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *AnswerQuestionResponse) GetMessageId() int64 {
@@ -3574,7 +3662,7 @@ type GetPermissionRequest struct {
 
 func (x *GetPermissionRequest) Reset() {
 	*x = GetPermissionRequest{}
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[44]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3586,7 +3674,7 @@ func (x *GetPermissionRequest) String() string {
 func (*GetPermissionRequest) ProtoMessage() {}
 
 func (x *GetPermissionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[44]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3599,7 +3687,7 @@ func (x *GetPermissionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPermissionRequest.ProtoReflect.Descriptor instead.
 func (*GetPermissionRequest) Descriptor() ([]byte, []int) {
-	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{44}
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *GetPermissionRequest) GetAgent() string {
@@ -3626,7 +3714,7 @@ type GetPermissionResponse struct {
 
 func (x *GetPermissionResponse) Reset() {
 	*x = GetPermissionResponse{}
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[45]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3638,7 +3726,7 @@ func (x *GetPermissionResponse) String() string {
 func (*GetPermissionResponse) ProtoMessage() {}
 
 func (x *GetPermissionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[45]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3651,7 +3739,7 @@ func (x *GetPermissionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPermissionResponse.ProtoReflect.Descriptor instead.
 func (*GetPermissionResponse) Descriptor() ([]byte, []int) {
-	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{45}
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *GetPermissionResponse) GetCall() string {
@@ -3680,7 +3768,7 @@ type DecidePermissionRequest struct {
 
 func (x *DecidePermissionRequest) Reset() {
 	*x = DecidePermissionRequest{}
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[46]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3692,7 +3780,7 @@ func (x *DecidePermissionRequest) String() string {
 func (*DecidePermissionRequest) ProtoMessage() {}
 
 func (x *DecidePermissionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[46]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3705,7 +3793,7 @@ func (x *DecidePermissionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DecidePermissionRequest.ProtoReflect.Descriptor instead.
 func (*DecidePermissionRequest) Descriptor() ([]byte, []int) {
-	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{46}
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *DecidePermissionRequest) GetRequestId() string {
@@ -3744,7 +3832,7 @@ type DecidePermissionResponse struct {
 
 func (x *DecidePermissionResponse) Reset() {
 	*x = DecidePermissionResponse{}
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[47]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3756,7 +3844,7 @@ func (x *DecidePermissionResponse) String() string {
 func (*DecidePermissionResponse) ProtoMessage() {}
 
 func (x *DecidePermissionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[47]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3769,7 +3857,7 @@ func (x *DecidePermissionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DecidePermissionResponse.ProtoReflect.Descriptor instead.
 func (*DecidePermissionResponse) Descriptor() ([]byte, []int) {
-	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{47}
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{48}
 }
 
 type ResolveDiscussionRequest struct {
@@ -3784,7 +3872,7 @@ type ResolveDiscussionRequest struct {
 
 func (x *ResolveDiscussionRequest) Reset() {
 	*x = ResolveDiscussionRequest{}
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[48]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3796,7 +3884,7 @@ func (x *ResolveDiscussionRequest) String() string {
 func (*ResolveDiscussionRequest) ProtoMessage() {}
 
 func (x *ResolveDiscussionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[48]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3809,7 +3897,7 @@ func (x *ResolveDiscussionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveDiscussionRequest.ProtoReflect.Descriptor instead.
 func (*ResolveDiscussionRequest) Descriptor() ([]byte, []int) {
-	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{48}
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *ResolveDiscussionRequest) GetRequestId() string {
@@ -3848,7 +3936,7 @@ type ResolveDiscussionResponse struct {
 
 func (x *ResolveDiscussionResponse) Reset() {
 	*x = ResolveDiscussionResponse{}
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[49]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3860,7 +3948,7 @@ func (x *ResolveDiscussionResponse) String() string {
 func (*ResolveDiscussionResponse) ProtoMessage() {}
 
 func (x *ResolveDiscussionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[49]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3873,7 +3961,7 @@ func (x *ResolveDiscussionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveDiscussionResponse.ProtoReflect.Descriptor instead.
 func (*ResolveDiscussionResponse) Descriptor() ([]byte, []int) {
-	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{49}
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{50}
 }
 
 type ApproveMergeRequest struct {
@@ -3890,7 +3978,7 @@ type ApproveMergeRequest struct {
 
 func (x *ApproveMergeRequest) Reset() {
 	*x = ApproveMergeRequest{}
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[50]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3902,7 +3990,7 @@ func (x *ApproveMergeRequest) String() string {
 func (*ApproveMergeRequest) ProtoMessage() {}
 
 func (x *ApproveMergeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[50]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3915,7 +4003,7 @@ func (x *ApproveMergeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApproveMergeRequest.ProtoReflect.Descriptor instead.
 func (*ApproveMergeRequest) Descriptor() ([]byte, []int) {
-	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{50}
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *ApproveMergeRequest) GetRequestId() string {
@@ -3968,7 +4056,7 @@ type ApproveMergeResponse struct {
 
 func (x *ApproveMergeResponse) Reset() {
 	*x = ApproveMergeResponse{}
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[51]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3980,7 +4068,7 @@ func (x *ApproveMergeResponse) String() string {
 func (*ApproveMergeResponse) ProtoMessage() {}
 
 func (x *ApproveMergeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[51]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3993,7 +4081,7 @@ func (x *ApproveMergeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApproveMergeResponse.ProtoReflect.Descriptor instead.
 func (*ApproveMergeResponse) Descriptor() ([]byte, []int) {
-	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{51}
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{52}
 }
 
 // DeletionSetting is a safe deletion setting: on, the delete it guards is
@@ -4010,7 +4098,7 @@ type DeletionSetting struct {
 
 func (x *DeletionSetting) Reset() {
 	*x = DeletionSetting{}
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[52]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4022,7 +4110,7 @@ func (x *DeletionSetting) String() string {
 func (*DeletionSetting) ProtoMessage() {}
 
 func (x *DeletionSetting) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[52]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4035,7 +4123,7 @@ func (x *DeletionSetting) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeletionSetting.ProtoReflect.Descriptor instead.
 func (*DeletionSetting) Descriptor() ([]byte, []int) {
-	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{52}
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *DeletionSetting) GetKey() string {
@@ -4070,7 +4158,7 @@ type ConcurrencySetting struct {
 
 func (x *ConcurrencySetting) Reset() {
 	*x = ConcurrencySetting{}
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[53]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4082,7 +4170,7 @@ func (x *ConcurrencySetting) String() string {
 func (*ConcurrencySetting) ProtoMessage() {}
 
 func (x *ConcurrencySetting) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_web_v1_web_proto_msgTypes[53]
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4095,7 +4183,7 @@ func (x *ConcurrencySetting) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConcurrencySetting.ProtoReflect.Descriptor instead.
 func (*ConcurrencySetting) Descriptor() ([]byte, []int) {
-	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{53}
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *ConcurrencySetting) GetKey() string {
@@ -4306,7 +4394,7 @@ const file_slopbot_web_v1_web_proto_rawDesc = "" +
 	"\tTicketRef\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x16\n" +
-	"\x06status\x18\x03 \x01(\tR\x06status\"\xd0\x05\n" +
+	"\x06status\x18\x03 \x01(\tR\x06status\"\xfd\x05\n" +
 	"\x06Ticket\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x16\n" +
@@ -4338,9 +4426,16 @@ const file_slopbot_web_v1_web_proto_rawDesc = "" +
 	"\x05needs\x18\x13 \x03(\tR\x05needs\x12\x1f\n" +
 	"\vunmet_needs\x18\x14 \x01(\tR\n" +
 	"unmetNeeds\x12\x1b\n" +
-	"\tworked_on\x18\x15 \x01(\tR\bworkedOn\x12\x17\n" +
-	"\aput_off\x18\x16 \x01(\bR\x06putOff\x12$\n" +
-	"\x0eput_off_reason\x18\x17 \x01(\tR\fputOffReason\"d\n" +
+	"\tworked_on\x18\x15 \x01(\tR\bworkedOn\x12+\n" +
+	"\x05share\x18\x16 \x01(\v2\x15.slopbot.web.v1.ShareR\x05share\x12\x17\n" +
+	"\aput_off\x18\x17 \x01(\bR\x06putOff\x12$\n" +
+	"\x0eput_off_reason\x18\x18 \x01(\tR\fputOffReason\"\x7f\n" +
+	"\x05Share\x12\x18\n" +
+	"\aproject\x18\x01 \x01(\tR\aproject\x12\x14\n" +
+	"\x05issue\x18\x02 \x01(\x03R\x05issue\x12\x10\n" +
+	"\x03url\x18\x03 \x01(\tR\x03url\x12\x1c\n" +
+	"\telsewhere\x18\x04 \x01(\bR\telsewhere\x12\x16\n" +
+	"\x06behind\x18\x05 \x01(\bR\x06behind\"d\n" +
 	"\aComment\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06author\x18\x02 \x01(\tR\x06author\x12\x12\n" +
@@ -4516,7 +4611,7 @@ func file_slopbot_web_v1_web_proto_rawDescGZIP() []byte {
 	return file_slopbot_web_v1_web_proto_rawDescData
 }
 
-var file_slopbot_web_v1_web_proto_msgTypes = make([]protoimpl.MessageInfo, 54)
+var file_slopbot_web_v1_web_proto_msgTypes = make([]protoimpl.MessageInfo, 55)
 var file_slopbot_web_v1_web_proto_goTypes = []any{
 	(*GetCapabilitiesRequest)(nil),    // 0: slopbot.web.v1.GetCapabilitiesRequest
 	(*GetCapabilitiesResponse)(nil),   // 1: slopbot.web.v1.GetCapabilitiesResponse
@@ -4542,37 +4637,38 @@ var file_slopbot_web_v1_web_proto_goTypes = []any{
 	(*Review)(nil),                    // 21: slopbot.web.v1.Review
 	(*TicketRef)(nil),                 // 22: slopbot.web.v1.TicketRef
 	(*Ticket)(nil),                    // 23: slopbot.web.v1.Ticket
-	(*Comment)(nil),                   // 24: slopbot.web.v1.Comment
-	(*ListTicketsRequest)(nil),        // 25: slopbot.web.v1.ListTicketsRequest
-	(*ListTicketsResponse)(nil),       // 26: slopbot.web.v1.ListTicketsResponse
-	(*GetTicketRequest)(nil),          // 27: slopbot.web.v1.GetTicketRequest
-	(*GetTicketResponse)(nil),         // 28: slopbot.web.v1.GetTicketResponse
-	(*FollowActivityRequest)(nil),     // 29: slopbot.web.v1.FollowActivityRequest
-	(*Activity)(nil),                  // 30: slopbot.web.v1.Activity
-	(*FollowActivityResponse)(nil),    // 31: slopbot.web.v1.FollowActivityResponse
-	(*TranscriptCursor)(nil),          // 32: slopbot.web.v1.TranscriptCursor
-	(*GetTranscriptRequest)(nil),      // 33: slopbot.web.v1.GetTranscriptRequest
-	(*GetTranscriptResponse)(nil),     // 34: slopbot.web.v1.GetTranscriptResponse
-	(*Entry)(nil),                     // 35: slopbot.web.v1.Entry
-	(*FollowTranscriptRequest)(nil),   // 36: slopbot.web.v1.FollowTranscriptRequest
-	(*FollowTranscriptResponse)(nil),  // 37: slopbot.web.v1.FollowTranscriptResponse
-	(*GetTerminalRequest)(nil),        // 38: slopbot.web.v1.GetTerminalRequest
-	(*GetTerminalResponse)(nil),       // 39: slopbot.web.v1.GetTerminalResponse
-	(*SendMessageRequest)(nil),        // 40: slopbot.web.v1.SendMessageRequest
-	(*SendMessageResponse)(nil),       // 41: slopbot.web.v1.SendMessageResponse
-	(*AnswerQuestionRequest)(nil),     // 42: slopbot.web.v1.AnswerQuestionRequest
-	(*AnswerQuestionResponse)(nil),    // 43: slopbot.web.v1.AnswerQuestionResponse
-	(*GetPermissionRequest)(nil),      // 44: slopbot.web.v1.GetPermissionRequest
-	(*GetPermissionResponse)(nil),     // 45: slopbot.web.v1.GetPermissionResponse
-	(*DecidePermissionRequest)(nil),   // 46: slopbot.web.v1.DecidePermissionRequest
-	(*DecidePermissionResponse)(nil),  // 47: slopbot.web.v1.DecidePermissionResponse
-	(*ResolveDiscussionRequest)(nil),  // 48: slopbot.web.v1.ResolveDiscussionRequest
-	(*ResolveDiscussionResponse)(nil), // 49: slopbot.web.v1.ResolveDiscussionResponse
-	(*ApproveMergeRequest)(nil),       // 50: slopbot.web.v1.ApproveMergeRequest
-	(*ApproveMergeResponse)(nil),      // 51: slopbot.web.v1.ApproveMergeResponse
-	(*DeletionSetting)(nil),           // 52: slopbot.web.v1.DeletionSetting
-	(*ConcurrencySetting)(nil),        // 53: slopbot.web.v1.ConcurrencySetting
-	(*ArtifactRef)(nil),               // 54: slopbot.web.v1.ArtifactRef
+	(*Share)(nil),                     // 24: slopbot.web.v1.Share
+	(*Comment)(nil),                   // 25: slopbot.web.v1.Comment
+	(*ListTicketsRequest)(nil),        // 26: slopbot.web.v1.ListTicketsRequest
+	(*ListTicketsResponse)(nil),       // 27: slopbot.web.v1.ListTicketsResponse
+	(*GetTicketRequest)(nil),          // 28: slopbot.web.v1.GetTicketRequest
+	(*GetTicketResponse)(nil),         // 29: slopbot.web.v1.GetTicketResponse
+	(*FollowActivityRequest)(nil),     // 30: slopbot.web.v1.FollowActivityRequest
+	(*Activity)(nil),                  // 31: slopbot.web.v1.Activity
+	(*FollowActivityResponse)(nil),    // 32: slopbot.web.v1.FollowActivityResponse
+	(*TranscriptCursor)(nil),          // 33: slopbot.web.v1.TranscriptCursor
+	(*GetTranscriptRequest)(nil),      // 34: slopbot.web.v1.GetTranscriptRequest
+	(*GetTranscriptResponse)(nil),     // 35: slopbot.web.v1.GetTranscriptResponse
+	(*Entry)(nil),                     // 36: slopbot.web.v1.Entry
+	(*FollowTranscriptRequest)(nil),   // 37: slopbot.web.v1.FollowTranscriptRequest
+	(*FollowTranscriptResponse)(nil),  // 38: slopbot.web.v1.FollowTranscriptResponse
+	(*GetTerminalRequest)(nil),        // 39: slopbot.web.v1.GetTerminalRequest
+	(*GetTerminalResponse)(nil),       // 40: slopbot.web.v1.GetTerminalResponse
+	(*SendMessageRequest)(nil),        // 41: slopbot.web.v1.SendMessageRequest
+	(*SendMessageResponse)(nil),       // 42: slopbot.web.v1.SendMessageResponse
+	(*AnswerQuestionRequest)(nil),     // 43: slopbot.web.v1.AnswerQuestionRequest
+	(*AnswerQuestionResponse)(nil),    // 44: slopbot.web.v1.AnswerQuestionResponse
+	(*GetPermissionRequest)(nil),      // 45: slopbot.web.v1.GetPermissionRequest
+	(*GetPermissionResponse)(nil),     // 46: slopbot.web.v1.GetPermissionResponse
+	(*DecidePermissionRequest)(nil),   // 47: slopbot.web.v1.DecidePermissionRequest
+	(*DecidePermissionResponse)(nil),  // 48: slopbot.web.v1.DecidePermissionResponse
+	(*ResolveDiscussionRequest)(nil),  // 49: slopbot.web.v1.ResolveDiscussionRequest
+	(*ResolveDiscussionResponse)(nil), // 50: slopbot.web.v1.ResolveDiscussionResponse
+	(*ApproveMergeRequest)(nil),       // 51: slopbot.web.v1.ApproveMergeRequest
+	(*ApproveMergeResponse)(nil),      // 52: slopbot.web.v1.ApproveMergeResponse
+	(*DeletionSetting)(nil),           // 53: slopbot.web.v1.DeletionSetting
+	(*ConcurrencySetting)(nil),        // 54: slopbot.web.v1.ConcurrencySetting
+	(*ArtifactRef)(nil),               // 55: slopbot.web.v1.ArtifactRef
 }
 var file_slopbot_web_v1_web_proto_depIdxs = []int32{
 	9,  // 0: slopbot.web.v1.GetDashboardResponse.repositories:type_name -> slopbot.web.v1.Repository
@@ -4586,11 +4682,11 @@ var file_slopbot_web_v1_web_proto_depIdxs = []int32{
 	17, // 8: slopbot.web.v1.GetDashboardResponse.debt:type_name -> slopbot.web.v1.Debt
 	16, // 9: slopbot.web.v1.GetDashboardResponse.audits:type_name -> slopbot.web.v1.Audit
 	15, // 10: slopbot.web.v1.GetDashboardResponse.unread:type_name -> slopbot.web.v1.Message
-	53, // 11: slopbot.web.v1.GetDashboardResponse.concurrency:type_name -> slopbot.web.v1.ConcurrencySetting
+	54, // 11: slopbot.web.v1.GetDashboardResponse.concurrency:type_name -> slopbot.web.v1.ConcurrencySetting
 	7,  // 12: slopbot.web.v1.GetDashboardResponse.attention:type_name -> slopbot.web.v1.Attention
 	5,  // 13: slopbot.web.v1.GetDashboardResponse.host:type_name -> slopbot.web.v1.Host
 	4,  // 14: slopbot.web.v1.GetDashboardResponse.tickets_away:type_name -> slopbot.web.v1.TicketsAway
-	52, // 15: slopbot.web.v1.GetDashboardResponse.deletion:type_name -> slopbot.web.v1.DeletionSetting
+	53, // 15: slopbot.web.v1.GetDashboardResponse.deletion:type_name -> slopbot.web.v1.DeletionSetting
 	6,  // 16: slopbot.web.v1.Host.left:type_name -> slopbot.web.v1.HostAgent
 	8,  // 17: slopbot.web.v1.Attention.items:type_name -> slopbot.web.v1.AttentionItem
 	8,  // 18: slopbot.web.v1.Attention.unread:type_name -> slopbot.web.v1.AttentionItem
@@ -4601,60 +4697,61 @@ var file_slopbot_web_v1_web_proto_depIdxs = []int32{
 	18, // 23: slopbot.web.v1.Ticket.spec:type_name -> slopbot.web.v1.Spec
 	22, // 24: slopbot.web.v1.Ticket.blocked_by:type_name -> slopbot.web.v1.TicketRef
 	21, // 25: slopbot.web.v1.Ticket.reviews:type_name -> slopbot.web.v1.Review
-	23, // 26: slopbot.web.v1.ListTicketsResponse.tickets:type_name -> slopbot.web.v1.Ticket
-	23, // 27: slopbot.web.v1.GetTicketResponse.ticket:type_name -> slopbot.web.v1.Ticket
-	24, // 28: slopbot.web.v1.GetTicketResponse.comments:type_name -> slopbot.web.v1.Comment
-	22, // 29: slopbot.web.v1.GetTicketResponse.blocks:type_name -> slopbot.web.v1.TicketRef
-	22, // 30: slopbot.web.v1.GetTicketResponse.all_blockers:type_name -> slopbot.web.v1.TicketRef
-	19, // 31: slopbot.web.v1.GetTicketResponse.runs:type_name -> slopbot.web.v1.Run
-	17, // 32: slopbot.web.v1.GetTicketResponse.debt:type_name -> slopbot.web.v1.Debt
-	14, // 33: slopbot.web.v1.GetTicketResponse.questions:type_name -> slopbot.web.v1.Question
-	10, // 34: slopbot.web.v1.GetTicketResponse.agents:type_name -> slopbot.web.v1.Agent
-	30, // 35: slopbot.web.v1.FollowActivityResponse.events:type_name -> slopbot.web.v1.Activity
-	32, // 36: slopbot.web.v1.GetTranscriptRequest.before:type_name -> slopbot.web.v1.TranscriptCursor
-	35, // 37: slopbot.web.v1.GetTranscriptResponse.entries:type_name -> slopbot.web.v1.Entry
-	32, // 38: slopbot.web.v1.GetTranscriptResponse.cursor:type_name -> slopbot.web.v1.TranscriptCursor
-	32, // 39: slopbot.web.v1.GetTranscriptResponse.older:type_name -> slopbot.web.v1.TranscriptCursor
-	32, // 40: slopbot.web.v1.FollowTranscriptRequest.after:type_name -> slopbot.web.v1.TranscriptCursor
-	35, // 41: slopbot.web.v1.FollowTranscriptResponse.entries:type_name -> slopbot.web.v1.Entry
-	32, // 42: slopbot.web.v1.FollowTranscriptResponse.cursor:type_name -> slopbot.web.v1.TranscriptCursor
-	54, // 43: slopbot.web.v1.SendMessageRequest.artifacts:type_name -> slopbot.web.v1.ArtifactRef
-	54, // 44: slopbot.web.v1.SendMessageResponse.artifacts:type_name -> slopbot.web.v1.ArtifactRef
-	54, // 45: slopbot.web.v1.AnswerQuestionRequest.artifacts:type_name -> slopbot.web.v1.ArtifactRef
-	54, // 46: slopbot.web.v1.AnswerQuestionResponse.artifacts:type_name -> slopbot.web.v1.ArtifactRef
-	0,  // 47: slopbot.web.v1.WebService.GetCapabilities:input_type -> slopbot.web.v1.GetCapabilitiesRequest
-	2,  // 48: slopbot.web.v1.WebService.GetDashboard:input_type -> slopbot.web.v1.GetDashboardRequest
-	25, // 49: slopbot.web.v1.WebService.ListTickets:input_type -> slopbot.web.v1.ListTicketsRequest
-	27, // 50: slopbot.web.v1.WebService.GetTicket:input_type -> slopbot.web.v1.GetTicketRequest
-	29, // 51: slopbot.web.v1.WebService.FollowActivity:input_type -> slopbot.web.v1.FollowActivityRequest
-	40, // 52: slopbot.web.v1.WebService.SendMessage:input_type -> slopbot.web.v1.SendMessageRequest
-	42, // 53: slopbot.web.v1.WebService.AnswerQuestion:input_type -> slopbot.web.v1.AnswerQuestionRequest
-	44, // 54: slopbot.web.v1.WebService.GetPermission:input_type -> slopbot.web.v1.GetPermissionRequest
-	46, // 55: slopbot.web.v1.WebService.DecidePermission:input_type -> slopbot.web.v1.DecidePermissionRequest
-	33, // 56: slopbot.web.v1.WebService.GetTranscript:input_type -> slopbot.web.v1.GetTranscriptRequest
-	36, // 57: slopbot.web.v1.WebService.FollowTranscript:input_type -> slopbot.web.v1.FollowTranscriptRequest
-	38, // 58: slopbot.web.v1.WebService.GetTerminal:input_type -> slopbot.web.v1.GetTerminalRequest
-	48, // 59: slopbot.web.v1.WebService.ResolveDiscussion:input_type -> slopbot.web.v1.ResolveDiscussionRequest
-	50, // 60: slopbot.web.v1.WebService.ApproveMerge:input_type -> slopbot.web.v1.ApproveMergeRequest
-	1,  // 61: slopbot.web.v1.WebService.GetCapabilities:output_type -> slopbot.web.v1.GetCapabilitiesResponse
-	3,  // 62: slopbot.web.v1.WebService.GetDashboard:output_type -> slopbot.web.v1.GetDashboardResponse
-	26, // 63: slopbot.web.v1.WebService.ListTickets:output_type -> slopbot.web.v1.ListTicketsResponse
-	28, // 64: slopbot.web.v1.WebService.GetTicket:output_type -> slopbot.web.v1.GetTicketResponse
-	31, // 65: slopbot.web.v1.WebService.FollowActivity:output_type -> slopbot.web.v1.FollowActivityResponse
-	41, // 66: slopbot.web.v1.WebService.SendMessage:output_type -> slopbot.web.v1.SendMessageResponse
-	43, // 67: slopbot.web.v1.WebService.AnswerQuestion:output_type -> slopbot.web.v1.AnswerQuestionResponse
-	45, // 68: slopbot.web.v1.WebService.GetPermission:output_type -> slopbot.web.v1.GetPermissionResponse
-	47, // 69: slopbot.web.v1.WebService.DecidePermission:output_type -> slopbot.web.v1.DecidePermissionResponse
-	34, // 70: slopbot.web.v1.WebService.GetTranscript:output_type -> slopbot.web.v1.GetTranscriptResponse
-	37, // 71: slopbot.web.v1.WebService.FollowTranscript:output_type -> slopbot.web.v1.FollowTranscriptResponse
-	39, // 72: slopbot.web.v1.WebService.GetTerminal:output_type -> slopbot.web.v1.GetTerminalResponse
-	49, // 73: slopbot.web.v1.WebService.ResolveDiscussion:output_type -> slopbot.web.v1.ResolveDiscussionResponse
-	51, // 74: slopbot.web.v1.WebService.ApproveMerge:output_type -> slopbot.web.v1.ApproveMergeResponse
-	61, // [61:75] is the sub-list for method output_type
-	47, // [47:61] is the sub-list for method input_type
-	47, // [47:47] is the sub-list for extension type_name
-	47, // [47:47] is the sub-list for extension extendee
-	0,  // [0:47] is the sub-list for field type_name
+	24, // 26: slopbot.web.v1.Ticket.share:type_name -> slopbot.web.v1.Share
+	23, // 27: slopbot.web.v1.ListTicketsResponse.tickets:type_name -> slopbot.web.v1.Ticket
+	23, // 28: slopbot.web.v1.GetTicketResponse.ticket:type_name -> slopbot.web.v1.Ticket
+	25, // 29: slopbot.web.v1.GetTicketResponse.comments:type_name -> slopbot.web.v1.Comment
+	22, // 30: slopbot.web.v1.GetTicketResponse.blocks:type_name -> slopbot.web.v1.TicketRef
+	22, // 31: slopbot.web.v1.GetTicketResponse.all_blockers:type_name -> slopbot.web.v1.TicketRef
+	19, // 32: slopbot.web.v1.GetTicketResponse.runs:type_name -> slopbot.web.v1.Run
+	17, // 33: slopbot.web.v1.GetTicketResponse.debt:type_name -> slopbot.web.v1.Debt
+	14, // 34: slopbot.web.v1.GetTicketResponse.questions:type_name -> slopbot.web.v1.Question
+	10, // 35: slopbot.web.v1.GetTicketResponse.agents:type_name -> slopbot.web.v1.Agent
+	31, // 36: slopbot.web.v1.FollowActivityResponse.events:type_name -> slopbot.web.v1.Activity
+	33, // 37: slopbot.web.v1.GetTranscriptRequest.before:type_name -> slopbot.web.v1.TranscriptCursor
+	36, // 38: slopbot.web.v1.GetTranscriptResponse.entries:type_name -> slopbot.web.v1.Entry
+	33, // 39: slopbot.web.v1.GetTranscriptResponse.cursor:type_name -> slopbot.web.v1.TranscriptCursor
+	33, // 40: slopbot.web.v1.GetTranscriptResponse.older:type_name -> slopbot.web.v1.TranscriptCursor
+	33, // 41: slopbot.web.v1.FollowTranscriptRequest.after:type_name -> slopbot.web.v1.TranscriptCursor
+	36, // 42: slopbot.web.v1.FollowTranscriptResponse.entries:type_name -> slopbot.web.v1.Entry
+	33, // 43: slopbot.web.v1.FollowTranscriptResponse.cursor:type_name -> slopbot.web.v1.TranscriptCursor
+	55, // 44: slopbot.web.v1.SendMessageRequest.artifacts:type_name -> slopbot.web.v1.ArtifactRef
+	55, // 45: slopbot.web.v1.SendMessageResponse.artifacts:type_name -> slopbot.web.v1.ArtifactRef
+	55, // 46: slopbot.web.v1.AnswerQuestionRequest.artifacts:type_name -> slopbot.web.v1.ArtifactRef
+	55, // 47: slopbot.web.v1.AnswerQuestionResponse.artifacts:type_name -> slopbot.web.v1.ArtifactRef
+	0,  // 48: slopbot.web.v1.WebService.GetCapabilities:input_type -> slopbot.web.v1.GetCapabilitiesRequest
+	2,  // 49: slopbot.web.v1.WebService.GetDashboard:input_type -> slopbot.web.v1.GetDashboardRequest
+	26, // 50: slopbot.web.v1.WebService.ListTickets:input_type -> slopbot.web.v1.ListTicketsRequest
+	28, // 51: slopbot.web.v1.WebService.GetTicket:input_type -> slopbot.web.v1.GetTicketRequest
+	30, // 52: slopbot.web.v1.WebService.FollowActivity:input_type -> slopbot.web.v1.FollowActivityRequest
+	41, // 53: slopbot.web.v1.WebService.SendMessage:input_type -> slopbot.web.v1.SendMessageRequest
+	43, // 54: slopbot.web.v1.WebService.AnswerQuestion:input_type -> slopbot.web.v1.AnswerQuestionRequest
+	45, // 55: slopbot.web.v1.WebService.GetPermission:input_type -> slopbot.web.v1.GetPermissionRequest
+	47, // 56: slopbot.web.v1.WebService.DecidePermission:input_type -> slopbot.web.v1.DecidePermissionRequest
+	34, // 57: slopbot.web.v1.WebService.GetTranscript:input_type -> slopbot.web.v1.GetTranscriptRequest
+	37, // 58: slopbot.web.v1.WebService.FollowTranscript:input_type -> slopbot.web.v1.FollowTranscriptRequest
+	39, // 59: slopbot.web.v1.WebService.GetTerminal:input_type -> slopbot.web.v1.GetTerminalRequest
+	49, // 60: slopbot.web.v1.WebService.ResolveDiscussion:input_type -> slopbot.web.v1.ResolveDiscussionRequest
+	51, // 61: slopbot.web.v1.WebService.ApproveMerge:input_type -> slopbot.web.v1.ApproveMergeRequest
+	1,  // 62: slopbot.web.v1.WebService.GetCapabilities:output_type -> slopbot.web.v1.GetCapabilitiesResponse
+	3,  // 63: slopbot.web.v1.WebService.GetDashboard:output_type -> slopbot.web.v1.GetDashboardResponse
+	27, // 64: slopbot.web.v1.WebService.ListTickets:output_type -> slopbot.web.v1.ListTicketsResponse
+	29, // 65: slopbot.web.v1.WebService.GetTicket:output_type -> slopbot.web.v1.GetTicketResponse
+	32, // 66: slopbot.web.v1.WebService.FollowActivity:output_type -> slopbot.web.v1.FollowActivityResponse
+	42, // 67: slopbot.web.v1.WebService.SendMessage:output_type -> slopbot.web.v1.SendMessageResponse
+	44, // 68: slopbot.web.v1.WebService.AnswerQuestion:output_type -> slopbot.web.v1.AnswerQuestionResponse
+	46, // 69: slopbot.web.v1.WebService.GetPermission:output_type -> slopbot.web.v1.GetPermissionResponse
+	48, // 70: slopbot.web.v1.WebService.DecidePermission:output_type -> slopbot.web.v1.DecidePermissionResponse
+	35, // 71: slopbot.web.v1.WebService.GetTranscript:output_type -> slopbot.web.v1.GetTranscriptResponse
+	38, // 72: slopbot.web.v1.WebService.FollowTranscript:output_type -> slopbot.web.v1.FollowTranscriptResponse
+	40, // 73: slopbot.web.v1.WebService.GetTerminal:output_type -> slopbot.web.v1.GetTerminalResponse
+	50, // 74: slopbot.web.v1.WebService.ResolveDiscussion:output_type -> slopbot.web.v1.ResolveDiscussionResponse
+	52, // 75: slopbot.web.v1.WebService.ApproveMerge:output_type -> slopbot.web.v1.ApproveMergeResponse
+	62, // [62:76] is the sub-list for method output_type
+	48, // [48:62] is the sub-list for method input_type
+	48, // [48:48] is the sub-list for extension type_name
+	48, // [48:48] is the sub-list for extension extendee
+	0,  // [0:48] is the sub-list for field type_name
 }
 
 func init() { file_slopbot_web_v1_web_proto_init() }
@@ -4663,14 +4760,14 @@ func file_slopbot_web_v1_web_proto_init() {
 		return
 	}
 	file_slopbot_web_v1_chat_proto_init()
-	file_slopbot_web_v1_web_proto_msgTypes[46].OneofWrappers = []any{}
+	file_slopbot_web_v1_web_proto_msgTypes[47].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_slopbot_web_v1_web_proto_rawDesc), len(file_slopbot_web_v1_web_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   54,
+			NumMessages:   55,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

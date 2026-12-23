@@ -11,6 +11,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
+	"github.com/lowaa/slop-factory/slop-bot/internal/sharing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ticketsvc"
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -74,6 +75,14 @@ type ticketImages interface {
 	DropTicket(ctx context.Context, id ident.TicketID) error
 }
 
+// sharer publishes tickets as GitHub issues (sharing.Service).
+type sharer interface {
+	Preview(ctx context.Context, by ident.Principal, id ident.TicketID, req *sharing.Request) (*sharing.Preview, error)
+	Share(ctx context.Context, by ident.Principal, id ident.TicketID, req *sharing.Request) (*sharing.Result, error)
+	Unshare(ctx context.Context, by ident.Principal, id ident.TicketID) (tickets.Share, error)
+	Problem(ctx context.Context, t *tickets.Ticket) string
+}
+
 // ticketRoutes is the ticket API: a thin layer over the service.
 type ticketRoutes struct {
 	svc              ticketService
@@ -88,6 +97,7 @@ type ticketRoutes struct {
 	notify           ticketNotifier
 	decider          ticketDecider
 	images           ticketImages
+	sharing          sharer
 	logger           *slog.Logger
 	audits           interface {
 		CheckPaydown(context.Context, ident.TicketID, bool) (bool, error)
@@ -107,6 +117,9 @@ func (tr *ticketRoutes) register(s *control.Server) {
 	control.Handle(s, api.RemoveBlockerRoute, tr.removeBlocker)
 	control.Handle(s, api.RefreshReviewsRoute, tr.refreshReviews)
 	control.Handle(s, api.MoveTicketRoute, tr.move)
+	control.Handle(s, api.PreviewShareRoute, tr.previewShare)
+	control.Handle(s, api.ShareRoute, tr.share)
+	control.Handle(s, api.UnshareRoute, tr.unshare)
 }
 
 func ticketID(r *control.Request) ident.TicketID { return ident.TicketID(r.PathValue("id")) }
@@ -235,6 +248,9 @@ func (tr *ticketRoutes) detail(ctx context.Context, id ident.TicketID) (*api.Tic
 		roles, fallback := tr.harnessRoles(ctx, t.ID)
 		out.Harnesses = apiHarnessRuns(runs, roles, fallback)
 	}
+	if out.Share != nil {
+		out.Share.Problem = tr.sharing.Problem(ctx, t)
+	}
 	if ds, err := tr.debt.PaidDownBy(ctx, t.ID); err == nil && len(ds) > 0 {
 		out.Debt = apiDebts(ds)
 	}
@@ -294,6 +310,34 @@ func (tr *ticketRoutes) delete(r *control.Request, _ *api.None) (*api.TicketDele
 		tr.logger.Warn("tickets: deleting a ticket's images", "ticket", id, "err", err)
 	}
 	return &api.TicketDeleted{Note: note}, nil
+}
+
+func (tr *ticketRoutes) previewShare(r *control.Request, in *api.ShareRequest) (*api.SharePreview, error) {
+	p, err := tr.sharing.Preview(r.Context(), r.By, ticketID(r), &sharing.Request{Issue: in.Issue, PrivateRepo: in.PrivateRepo})
+	if err != nil {
+		return nil, err
+	}
+	return &api.SharePreview{
+		Project: p.Project, Private: p.Private, Issue: p.Issue, IssueTitle: p.IssueTitle,
+		Title: p.Title, Body: p.Body, Comment: p.Comment, Notes: p.Notes, Approval: p.Approval,
+	}, nil
+}
+
+func (tr *ticketRoutes) share(r *control.Request, in *api.ApprovedShare) (*api.Shared, error) {
+	res, err := tr.sharing.Share(r.Context(), r.By, ticketID(r),
+		&sharing.Request{Issue: in.Issue, PrivateRepo: in.PrivateRepo, Approval: in.Approval})
+	if err != nil {
+		return nil, err
+	}
+	return &api.Shared{Share: *tr.views.share(&res.Share), Pending: res.Pending}, nil
+}
+
+func (tr *ticketRoutes) unshare(r *control.Request, _ *api.None) (*api.Unshared, error) {
+	was, err := tr.sharing.Unshare(r.Context(), r.By, ticketID(r))
+	if err != nil {
+		return nil, err
+	}
+	return &api.Unshared{Was: tr.views.share(&was)}, nil
 }
 
 func (tr *ticketRoutes) assign(r *control.Request, in *api.Assign) (*api.Ticket, error) {

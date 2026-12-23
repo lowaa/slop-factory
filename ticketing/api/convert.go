@@ -90,6 +90,21 @@ func decodeSpec(s *pb.AgentSpec) *tickets.AgentSpec {
 	return &tickets.AgentSpec{Harness: s.Harness, Model: s.Model, Effort: s.Effort}
 }
 
+// encodeShare keeps a zero Share as a message: in a change it unlinks.
+func encodeShare(s *tickets.Share) *pb.Share {
+	if s == nil {
+		return nil
+	}
+	return &pb.Share{Project: s.Project, Issue: int64(s.Issue), Machine: string(s.Machine)}
+}
+
+func decodeShare(s *pb.Share) *tickets.Share {
+	if s == nil {
+		return nil
+	}
+	return &tickets.Share{Project: s.Project, Issue: int(s.Issue), Machine: ident.MachineID(s.Machine)}
+}
+
 func encodeRef(r tickets.TicketRef) *pb.TicketRef {
 	return &pb.TicketRef{Id: string(r.ID), Title: r.Title, Status: string(r.Status)}
 }
@@ -112,7 +127,7 @@ func DecodeComment(c *pb.Comment) *tickets.Comment {
 
 // EncodeTicket and DecodeTicket carry a tickets.Ticket.
 func EncodeTicket(t *tickets.Ticket) *pb.Ticket {
-	return &pb.Ticket{
+	out := &pb.Ticket{
 		Id: string(t.ID), Title: t.Title, Body: t.Body, Status: string(t.Status), Assignee: string(t.AssigneeID),
 		BlockedBy: mapSlice(t.BlockedBy, encodeRef), Agent: encodeSpec(&t.Agent), AutoMerge: t.AutoMerge,
 		Urgent: t.Urgent, UrgentReason: t.UrgentReason, Background: t.Background, Needs: t.Needs,
@@ -122,6 +137,10 @@ func EncodeTicket(t *tickets.Ticket) *pb.Ticket {
 		Version:  t.Version, ClaimedBy: string(t.ClaimedBy), ClaimedHost: t.ClaimedHost,
 		CreatedAt: encodeTime(t.CreatedAt), UpdatedAt: encodeTime(t.UpdatedAt),
 	}
+	if t.Share.Shared() {
+		out.Share = encodeShare(&t.Share)
+	}
+	return out
 }
 
 func DecodeTicket(t *pb.Ticket) *tickets.Ticket {
@@ -137,6 +156,9 @@ func DecodeTicket(t *pb.Ticket) *tickets.Ticket {
 	}
 	if spec := decodeSpec(t.GetAgent()); spec != nil {
 		out.Agent = *spec
+	}
+	if share := decodeShare(t.GetShare()); share != nil {
+		out.Share = *share
 	}
 	return out
 }
@@ -229,6 +251,7 @@ func EncodeChange(c *tickets.TicketChange) *pb.UpdateTicketRequest {
 		Title: c.Title, Body: c.Body, Status: convertPtr[tickets.Status, string](c.Status), Agent: encodeSpec(c.Agent),
 		AutoMerge: c.AutoMerge, Background: c.Background, Needs: encodeList(c.Needs), Repos: encodeList(c.Repos),
 		IfStatus: convertPtr[tickets.Status, string](c.IfStatus), IfAgent: encodeSpec(c.IfAgent), IfVersion: c.IfVersion, Comment: c.Comment,
+		Share: encodeShare(c.Share), IfShare: encodeShare(c.IfShare),
 	}
 	if c.Urgent != nil {
 		out.Urgent = &pb.UrgentChange{Urgent: c.Urgent.Urgent, Reason: c.Urgent.Reason}
@@ -244,6 +267,7 @@ func DecodeChange(r *pb.UpdateTicketRequest) *tickets.TicketChange {
 		Title: r.Title, Body: r.Body, Status: convertPtr[string, tickets.Status](r.Status), Agent: decodeSpec(r.Agent),
 		AutoMerge: r.AutoMerge, Background: r.Background, Needs: decodeList(r.Needs), Repos: decodeList(r.Repos),
 		IfStatus: convertPtr[string, tickets.Status](r.IfStatus), IfAgent: decodeSpec(r.IfAgent), IfVersion: r.IfVersion, Comment: r.Comment,
+		Share: decodeShare(r.Share), IfShare: decodeShare(r.IfShare),
 	}
 	if r.Urgent != nil {
 		out.Urgent = &tickets.UrgentChange{Urgent: r.Urgent.Urgent, Reason: r.Urgent.Reason}

@@ -145,12 +145,34 @@ func (s *System) update(ctx context.Context, tx *sqlitex.Tx, by ident.Principal,
 	}
 	next := tickets.ApplyChange(cur, change)
 	changed := !tickets.SameEditable(cur, next)
+	if cur.Share != next.Share {
+		if err := s.checkIssueFree(ctx, tx, n, next.Share); err != nil {
+			return err
+		}
+	}
 	if changed {
 		if err := s.writeChange(ctx, tx, a, n, cur, next); err != nil {
 			return err
 		}
 	}
 	return s.changeComment(ctx, tx, a, n, e, changed)
+}
+
+// checkIssueFree refuses share's issue when a ticket other than n has it.
+func (s *System) checkIssueFree(ctx context.Context, tx *sqlitex.Tx, n int64, share tickets.Share) error {
+	if share.Issue == 0 {
+		return nil
+	}
+	var taken []int64
+	err := tx.NewRaw("SELECT id FROM tickets WHERE share_project = ? AND share_issue = ? AND id <> ?",
+		share.Project, share.Issue, n).Scan(ctx, &taken)
+	if err != nil {
+		return fmt.Errorf("local: looking for %s#%d's ticket: %w", share.Project, share.Issue, err)
+	}
+	if len(taken) > 0 {
+		return fmt.Errorf("%w: %s", tickets.ErrIssueShared, s.ticketID(taken[0]))
+	}
+	return nil
 }
 
 // changeComment posts a change's comment in its write. One write is one
@@ -182,7 +204,8 @@ func (s *System) writeChange(ctx context.Context, tx *sqlitex.Tx, a *actor, id i
 	row.fromTicket(next)
 	_, err := tx.NewUpdate().Model(row).
 		Column("title", "body", "status", "assignee", "harness", "model", "effort",
-			"auto_merge", "urgent", "urgent_reason", "background", "put_off", "put_off_reason", "needs", "repos", "updated_at").
+			"auto_merge", "urgent", "urgent_reason", "background", "put_off", "put_off_reason", "needs", "repos",
+			"share_project", "share_issue", "share_machine", "updated_at").
 		Set("version = version + 1").
 		WherePK().Exec(ctx)
 	if err != nil {

@@ -3,6 +3,7 @@ import type { GetDashboardResponse as Snapshot, GetTicketResponse, Spec, Ticket 
 import { Command } from "./command_form";
 import { management } from "./queries";
 import { useRoute } from "./routes";
+import { Sharing } from "./sharing";
 import { When } from "./work";
 
 type Choice = Pick<Spec, "harness" | "model" | "effort">;
@@ -201,6 +202,7 @@ export function TicketActions({ data, detail, ticket }: { data: Snapshot; detail
           )}
         </Command>
       )}
+      <Sharing ticket={ticket} />
       <Command label="Add comment" name={"comment/" + id} initial={{ body: "" }} submit="Post comment" repeatable
         run={({ body }, requestId) => management.commentTicket({ id, body, requestId })}>
         {(value, set) => <label>Comment<textarea required rows={4} value={value.body} onChange={e => set({ body: e.target.value })} /></label>}

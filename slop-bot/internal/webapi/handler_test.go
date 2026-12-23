@@ -306,6 +306,9 @@ func TestManagementRequiresOrigin(t *testing.T) {
 		webv1connect.SchedulingServiceMoveTicketProcedure,
 		webv1connect.CapacityServiceChangeConcurrencyProcedure,
 		webv1connect.SettingsServiceChangeDeletionSafetyProcedure,
+		webv1connect.SharingServicePreviewShareProcedure,
+		webv1connect.SharingServiceShareTicketProcedure,
+		webv1connect.SharingServiceUnshareTicketProcedure,
 	} {
 		r := browserRequest(t, "{}")
 		r.URL.Path = "/api" + path

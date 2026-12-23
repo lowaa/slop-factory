@@ -33,6 +33,9 @@ type ticketRow struct {
 	CreatedByAgent *string `bun:"created_by_agent"`
 	ParentID       *int64  `bun:"parent_id"`
 	Repos          string  `bun:"repos"`
+	ShareProject   string  `bun:"share_project"`
+	ShareIssue     int     `bun:"share_issue"`
+	ShareMachine   string  `bun:"share_machine"`
 	Version        int64   `bun:"version"`
 	ClaimedBy      string  `bun:"claimed_by"`
 	ClaimedHost    string  `bun:"claimed_host"`
@@ -149,6 +152,7 @@ func (r *ticketRow) toTicket(s *System) (*tickets.Ticket, error) {
 		Needs:        tickets.NormalLabels(needs),
 		CreatedBy:    s.principalOf(r.CreatedByAgent, r.ParentID),
 		Repos:        repos,
+		Share:        tickets.Share{Project: r.ShareProject, Issue: r.ShareIssue, Machine: ident.MachineID(r.ShareMachine)},
 		Version:      strconv.FormatInt(r.Version, 10),
 		ClaimedBy:    ident.MachineID(r.ClaimedBy),
 		ClaimedHost:  r.ClaimedHost,
@@ -169,6 +173,7 @@ func (r *ticketRow) fromTicket(t *tickets.Ticket) {
 	r.AutoMerge, r.Urgent, r.UrgentReason, r.Background = t.AutoMerge, t.Urgent, t.UrgentReason, t.Background
 	r.PutOff, r.PutOffReason = t.PutOff, t.PutOffReason
 	r.Repos, r.Needs = encodeList(t.Repos), encodeList(t.Needs)
+	r.ShareProject, r.ShareIssue, r.ShareMachine = t.Share.Project, t.Share.Issue, string(t.Share.Machine)
 }
 
 // encodeList is a list as its column holds it: a JSON array, never null.

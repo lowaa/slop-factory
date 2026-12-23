@@ -25,6 +25,8 @@ interface Props<T> {
   children: (value: T, update: (change: Partial<T>) => void) => ReactNode;
   repeatable?: boolean;
   primary?: boolean;
+  // Whether value may be submitted; always, without it.
+  ready?: (value: T) => boolean;
 }
 
 export function Command<T>(props: Props<T>) {
@@ -43,7 +45,7 @@ export function Command<T>(props: Props<T>) {
   );
 }
 
-function Editor<T>({ name, revision, initial, children, submit, run, repeatable, close }: Props<T> & {
+function Editor<T>({ name, revision, initial, children, submit, run, repeatable, ready, close }: Props<T> & {
   close: () => void;
 }) {
   const connected = useContext(Connected);
@@ -90,7 +92,7 @@ function Editor<T>({ name, revision, initial, children, submit, run, repeatable,
       {stale && <p role="alert">Changed elsewhere. Copy any unsaved text, then discard and reopen to load the latest version.</p>}
       {!connected && <p>Waiting for a fresh connection…</p>}
       <div className="buttons">
-        <Button type="submit" variant="primary" disabled={draft.pending || draft.unconfirmed || stale || !connected}>
+        <Button type="submit" variant="primary" disabled={draft.pending || draft.unconfirmed || stale || !connected || ready?.(draft.value) === false}>
           {draft.pending ? "Saving…" : retry ? "Retry submission" : submit}
         </Button>
         <Button disabled={draft.pending} onClick={clear}>Discard</Button>

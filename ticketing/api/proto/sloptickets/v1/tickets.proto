@@ -135,9 +135,20 @@ message Ticket {
   string claimed_host = 19;
   google.protobuf.Timestamp created_at = 20;
   google.protobuf.Timestamp updated_at = 21;
+  // Unset when the ticket isn't shared.
+  Share share = 22;
   // The user's "not now", and why if they said.
-  bool put_off = 22;
-  string put_off_reason = 23;
+  bool put_off = 23;
+  string put_off_reason = 24;
+}
+
+// Share is the public issue a ticket is shared as.
+message Share {
+  string project = 1;
+  // 0 while the link is only reserved.
+  int64 issue = 2;
+  // The machine that keeps the issue up to date.
+  string machine = 3;
 }
 
 message BlockerEdge {
@@ -261,7 +272,10 @@ message UpdateTicketRequest {
   optional string if_version = 15;
   optional string comment = 16;
   reserved 17;
-  PutOffChange put_off = 18;
+  // All blank unlinks the issue.
+  Share share = 18;
+  Share if_share = 19;
+  PutOffChange put_off = 20;
 }
 
 message UpdateTicketResponse {

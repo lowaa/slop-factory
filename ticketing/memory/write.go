@@ -2,6 +2,7 @@ package memory
 
 import (
 	"context"
+	"fmt"
 	"slices"
 
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -101,6 +102,9 @@ func (s *Store) Update(_ context.Context, by ident.Principal, id ident.TicketID,
 		return nil, err
 	}
 	next := tickets.ApplyChange(cur, change)
+	if err := s.checkIssueFree(r, next.Share); err != nil {
+		return nil, err
+	}
 	changed := !tickets.SameEditable(cur, next)
 	if changed {
 		s.writeEditable(r, next)
@@ -120,12 +124,23 @@ func (s *Store) Update(_ context.Context, by ident.Principal, id ident.TicketID,
 	return s.view(n, true), nil
 }
 
+// checkIssueFree refuses share's issue when a ticket other than r has it.
+func (s *Store) checkIssueFree(r *record, share tickets.Share) error {
+	for _, other := range s.recs {
+		has := other.ticket.Share
+		if share.Issue != 0 && other != r && has.Project == share.Project && has.Issue == share.Issue {
+			return fmt.Errorf("%w: %s", tickets.ErrIssueShared, other.ticket.ID)
+		}
+	}
+	return nil
+}
+
 // writeEditable stores the fields Update writes.
 func (s *Store) writeEditable(r *record, next *tickets.Ticket) {
 	t := &r.ticket
 	t.Title, t.Body, t.Status, t.Agent = next.Title, next.Body, next.Status, next.Agent
 	t.AutoMerge, t.Urgent, t.UrgentReason, t.Repos = next.AutoMerge, next.Urgent, next.UrgentReason, next.Repos
-	t.Background, t.Needs = next.Background, next.Needs
+	t.Background, t.Needs, t.Share = next.Background, next.Needs, next.Share
 	t.PutOff, t.PutOffReason = next.PutOff, next.PutOffReason
 	r.version++
 	t.UpdatedAt = s.now()

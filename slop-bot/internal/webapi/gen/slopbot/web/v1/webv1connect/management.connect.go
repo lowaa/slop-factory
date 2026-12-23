@@ -31,6 +31,8 @@ const (
 	CapacityServiceName = "slopbot.web.v1.CapacityService"
 	// SettingsServiceName is the fully-qualified name of the SettingsService service.
 	SettingsServiceName = "slopbot.web.v1.SettingsService"
+	// SharingServiceName is the fully-qualified name of the SharingService service.
+	SharingServiceName = "slopbot.web.v1.SharingService"
 )
 
 // These constants are the fully-qualified names of the RPCs defined in this package. They're
@@ -65,6 +67,15 @@ const (
 	// SettingsServiceChangeDeletionSafetyProcedure is the fully-qualified name of the SettingsService's
 	// ChangeDeletionSafety RPC.
 	SettingsServiceChangeDeletionSafetyProcedure = "/slopbot.web.v1.SettingsService/ChangeDeletionSafety"
+	// SharingServicePreviewShareProcedure is the fully-qualified name of the SharingService's
+	// PreviewShare RPC.
+	SharingServicePreviewShareProcedure = "/slopbot.web.v1.SharingService/PreviewShare"
+	// SharingServiceShareTicketProcedure is the fully-qualified name of the SharingService's
+	// ShareTicket RPC.
+	SharingServiceShareTicketProcedure = "/slopbot.web.v1.SharingService/ShareTicket"
+	// SharingServiceUnshareTicketProcedure is the fully-qualified name of the SharingService's
+	// UnshareTicket RPC.
+	SharingServiceUnshareTicketProcedure = "/slopbot.web.v1.SharingService/UnshareTicket"
 )
 
 // ManagementServiceClient is a client for the slopbot.web.v1.ManagementService service.
@@ -494,4 +505,128 @@ type UnimplementedSettingsServiceHandler struct{}
 
 func (UnimplementedSettingsServiceHandler) ChangeDeletionSafety(context.Context, *connect.Request[v1.ChangeDeletionSafetyRequest]) (*connect.Response[v1.ChangeDeletionSafetyResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.SettingsService.ChangeDeletionSafety is not implemented"))
+}
+
+// SharingServiceClient is a client for the slopbot.web.v1.SharingService service.
+type SharingServiceClient interface {
+	// PreviewShare publishes nothing.
+	PreviewShare(context.Context, *connect.Request[v1.PreviewShareRequest]) (*connect.Response[v1.PreviewShareResponse], error)
+	ShareTicket(context.Context, *connect.Request[v1.ShareTicketRequest]) (*connect.Response[v1.ShareTicketResponse], error)
+	UnshareTicket(context.Context, *connect.Request[v1.UnshareTicketRequest]) (*connect.Response[v1.UnshareTicketResponse], error)
+}
+
+// NewSharingServiceClient constructs a client for the slopbot.web.v1.SharingService service. By
+// default, it uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses,
+// and sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the
+// connect.WithGRPC() or connect.WithGRPCWeb() options.
+//
+// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
+// http://api.acme.com or https://acme.com/grpc).
+func NewSharingServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) SharingServiceClient {
+	baseURL = strings.TrimRight(baseURL, "/")
+	sharingServiceMethods := v1.File_slopbot_web_v1_management_proto.Services().ByName("SharingService").Methods()
+	return &sharingServiceClient{
+		previewShare: connect.NewClient[v1.PreviewShareRequest, v1.PreviewShareResponse](
+			httpClient,
+			baseURL+SharingServicePreviewShareProcedure,
+			connect.WithSchema(sharingServiceMethods.ByName("PreviewShare")),
+			connect.WithClientOptions(opts...),
+		),
+		shareTicket: connect.NewClient[v1.ShareTicketRequest, v1.ShareTicketResponse](
+			httpClient,
+			baseURL+SharingServiceShareTicketProcedure,
+			connect.WithSchema(sharingServiceMethods.ByName("ShareTicket")),
+			connect.WithClientOptions(opts...),
+		),
+		unshareTicket: connect.NewClient[v1.UnshareTicketRequest, v1.UnshareTicketResponse](
+			httpClient,
+			baseURL+SharingServiceUnshareTicketProcedure,
+			connect.WithSchema(sharingServiceMethods.ByName("UnshareTicket")),
+			connect.WithClientOptions(opts...),
+		),
+	}
+}
+
+// sharingServiceClient implements SharingServiceClient.
+type sharingServiceClient struct {
+	previewShare  *connect.Client[v1.PreviewShareRequest, v1.PreviewShareResponse]
+	shareTicket   *connect.Client[v1.ShareTicketRequest, v1.ShareTicketResponse]
+	unshareTicket *connect.Client[v1.UnshareTicketRequest, v1.UnshareTicketResponse]
+}
+
+// PreviewShare calls slopbot.web.v1.SharingService.PreviewShare.
+func (c *sharingServiceClient) PreviewShare(ctx context.Context, req *connect.Request[v1.PreviewShareRequest]) (*connect.Response[v1.PreviewShareResponse], error) {
+	return c.previewShare.CallUnary(ctx, req)
+}
+
+// ShareTicket calls slopbot.web.v1.SharingService.ShareTicket.
+func (c *sharingServiceClient) ShareTicket(ctx context.Context, req *connect.Request[v1.ShareTicketRequest]) (*connect.Response[v1.ShareTicketResponse], error) {
+	return c.shareTicket.CallUnary(ctx, req)
+}
+
+// UnshareTicket calls slopbot.web.v1.SharingService.UnshareTicket.
+func (c *sharingServiceClient) UnshareTicket(ctx context.Context, req *connect.Request[v1.UnshareTicketRequest]) (*connect.Response[v1.UnshareTicketResponse], error) {
+	return c.unshareTicket.CallUnary(ctx, req)
+}
+
+// SharingServiceHandler is an implementation of the slopbot.web.v1.SharingService service.
+type SharingServiceHandler interface {
+	// PreviewShare publishes nothing.
+	PreviewShare(context.Context, *connect.Request[v1.PreviewShareRequest]) (*connect.Response[v1.PreviewShareResponse], error)
+	ShareTicket(context.Context, *connect.Request[v1.ShareTicketRequest]) (*connect.Response[v1.ShareTicketResponse], error)
+	UnshareTicket(context.Context, *connect.Request[v1.UnshareTicketRequest]) (*connect.Response[v1.UnshareTicketResponse], error)
+}
+
+// NewSharingServiceHandler builds an HTTP handler from the service implementation. It returns the
+// path on which to mount the handler and the handler itself.
+//
+// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
+// and JSON codecs. They also support gzip compression.
+func NewSharingServiceHandler(svc SharingServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
+	sharingServiceMethods := v1.File_slopbot_web_v1_management_proto.Services().ByName("SharingService").Methods()
+	sharingServicePreviewShareHandler := connect.NewUnaryHandler(
+		SharingServicePreviewShareProcedure,
+		svc.PreviewShare,
+		connect.WithSchema(sharingServiceMethods.ByName("PreviewShare")),
+		connect.WithHandlerOptions(opts...),
+	)
+	sharingServiceShareTicketHandler := connect.NewUnaryHandler(
+		SharingServiceShareTicketProcedure,
+		svc.ShareTicket,
+		connect.WithSchema(sharingServiceMethods.ByName("ShareTicket")),
+		connect.WithHandlerOptions(opts...),
+	)
+	sharingServiceUnshareTicketHandler := connect.NewUnaryHandler(
+		SharingServiceUnshareTicketProcedure,
+		svc.UnshareTicket,
+		connect.WithSchema(sharingServiceMethods.ByName("UnshareTicket")),
+		connect.WithHandlerOptions(opts...),
+	)
+	return "/slopbot.web.v1.SharingService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case SharingServicePreviewShareProcedure:
+			sharingServicePreviewShareHandler.ServeHTTP(w, r)
+		case SharingServiceShareTicketProcedure:
+			sharingServiceShareTicketHandler.ServeHTTP(w, r)
+		case SharingServiceUnshareTicketProcedure:
+			sharingServiceUnshareTicketHandler.ServeHTTP(w, r)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+}
+
+// UnimplementedSharingServiceHandler returns CodeUnimplemented from all methods.
+type UnimplementedSharingServiceHandler struct{}
+
+func (UnimplementedSharingServiceHandler) PreviewShare(context.Context, *connect.Request[v1.PreviewShareRequest]) (*connect.Response[v1.PreviewShareResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.SharingService.PreviewShare is not implemented"))
+}
+
+func (UnimplementedSharingServiceHandler) ShareTicket(context.Context, *connect.Request[v1.ShareTicketRequest]) (*connect.Response[v1.ShareTicketResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.SharingService.ShareTicket is not implemented"))
+}
+
+func (UnimplementedSharingServiceHandler) UnshareTicket(context.Context, *connect.Request[v1.UnshareTicketRequest]) (*connect.Response[v1.UnshareTicketResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.SharingService.UnshareTicket is not implemented"))
 }

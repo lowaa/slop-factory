@@ -221,6 +221,8 @@ func TestEnsureTellsAResumedAgentWhatChangedOfItsPermissions(t *testing.T) {
 		{"a repo added", func(d *Data) { d.Repos = append(d.Repos, Repo{Name: "lib", Path: "/src/lib"}) }, "the repo lookup) are now: **app**: `/src/app`, **lib**: `/src/lib`."},
 		{"auto-merge off", func(d *Data) { d.Ticket.AutoMerge = false }, "Ticket 42 does **not** have AutoMerge: when the work is ready to merge, run `/usr/local/bin/slop-bot ready-to-merge`"},
 		{"autonomy off", func(d *Data) { d.Autonomy = false }, "Autonomy is **off**: tickets you file wait for the user to accept them."},
+		{"shared", func(d *Data) { d.Ticket.Issue = "o/app#7" }, "Put `Closes o/app#7` in the description"},
+		{"no longer shared", func(d *Data) { d.Ticket.Issue = "" }, "no longer shared as GitHub issue o/app#7"},
 		{"no worktrees", func(d *Data) { d.Worktrees = nil }, "You have no worktrees."},
 	}
 	d := data()
@@ -298,4 +300,18 @@ func TestTheBriefingNamesTheBranchPrefixCleanupKnows(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, out, "`slop-bot/t42/<name>`")
 	assert.Contains(t, out, "ticket set 42 --status open", "refinement ends by moving the ticket on")
+}
+
+func TestTheBriefingNamesASharedTicketsIssue(t *testing.T) {
+	t.Parallel()
+	d := data()
+	plain, err := Ensure(filepath.Join(t.TempDir(), "a1"), d, "")
+	require.NoError(t, err)
+	assert.NotContains(t, plain.Text, "GitHub issue")
+	for _, role := range []string{"", RoleDev} {
+		d.Ticket.Issue, d.Role = "o/app#7", role
+		shared, err := Ensure(filepath.Join(t.TempDir(), "a1"), d, "")
+		require.NoError(t, err)
+		assert.Contains(t, shared.Text, IssueLine("o/app#7"))
+	}
 }
