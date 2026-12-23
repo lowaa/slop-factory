@@ -628,6 +628,15 @@ func TestLingerOffWarns(t *testing.T) {
 	assert.Contains(t, res.Fix, "loginctl enable-linger $USER")
 }
 
+func TestLingerUnknownWarns(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "linux")
+	f.runner.Answer("loginctl show-user 1000 -p Linger", &servicekit.Result{ExitCode: 1, Stderr: "no such user"})
+	res := f.result(f.run(), "platform", "linger")
+	assert.Equal(t, doctor.Warn, res.Level)
+	assert.Contains(t, res.Detail, "loginctl couldn't say")
+}
+
 func TestServiceRuntimeMismatchIsNamed(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "linux")

@@ -3,6 +3,7 @@ package upgrade_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os/exec"
 	"testing"
@@ -38,6 +39,15 @@ func (g goAt) LookPath(string) (string, error) {
 		return "", exec.ErrNotFound
 	}
 	return g.path, nil
+}
+
+// Run refuses any go but the one LookPath found: the fake it wraps matches
+// commands by base name.
+func (g goAt) Run(ctx context.Context, c *execx.Command) (*execx.Result, error) {
+	if c.Path != g.path {
+		return nil, fmt.Errorf("ran %s, not %s", c.Path, g.path)
+	}
+	return g.Commands.Run(ctx, c)
 }
 
 const fakeGo = "/opt/go/bin/go"
