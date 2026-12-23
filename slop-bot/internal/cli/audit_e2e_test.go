@@ -12,9 +12,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/go-server-kit/clock"
+	"github.com/lowaa/slop-factory/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/gitx/gitxtest"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 )
 
 // The trigger starts its hourly wait after saving the initial baseline.

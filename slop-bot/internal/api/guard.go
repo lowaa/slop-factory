@@ -1,6 +1,6 @@
 package api
 
-import "github.com/lowaa/slop-factory/slop-bot/internal/harness"
+import "github.com/lowaa/slop-factory/harness"
 
 // PreTool is a tool call about to run, in the guard's canonical form
 // (harness.Call): the hook reads the harness's own naming into it.

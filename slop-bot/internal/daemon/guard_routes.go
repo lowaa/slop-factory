@@ -5,10 +5,10 @@ import (
 	"encoding/json"
 	"log/slog"
 
+	"github.com/lowaa/slop-factory/harness"
+	"github.com/lowaa/slop-factory/harness/registry"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
 	"github.com/lowaa/slop-factory/slop-bot/internal/mergeguard"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"

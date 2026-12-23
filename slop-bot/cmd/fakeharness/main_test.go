@@ -7,7 +7,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
+	"github.com/lowaa/slop-factory/harness/fake"
 )
 
 func TestRunExitsCleanlyWhenStdinCloses(t *testing.T) {

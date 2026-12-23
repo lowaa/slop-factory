@@ -9,12 +9,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/harness"
+	"github.com/lowaa/slop-factory/harness/claudecode"
+	"github.com/lowaa/slop-factory/harness/codex"
+	"github.com/lowaa/slop-factory/harness/pi"
+	"github.com/lowaa/slop-factory/harness/registry"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/claudecode"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/codex"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/pi"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
 	"github.com/lowaa/slop-factory/slop-bot/internal/version"
 )
 

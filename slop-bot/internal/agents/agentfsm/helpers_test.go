@@ -9,7 +9,7 @@ import (
 	"github.com/lowaa/go-statechart"
 	"github.com/stretchr/testify/require"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/harness"
 )
 
 type machine = statechart.Machine[State, Kind, Event, *agentCtx, Effect]

@@ -15,7 +15,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/scriptedmodel"
+	"github.com/lowaa/slop-factory/harness/scriptedmodel"
 )
 
 func main() {

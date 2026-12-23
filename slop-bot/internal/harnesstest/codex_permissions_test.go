@@ -8,10 +8,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/conformance/scripted"
-	"github.com/lowaa/slop-factory/slop-bot/internal/scriptedmodel"
-	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
+	"github.com/lowaa/slop-factory/harness"
+	"github.com/lowaa/slop-factory/harness/conformance/scripted"
+	"github.com/lowaa/slop-factory/harness/scriptedmodel"
+	"github.com/lowaa/slop-factory/harness/testwait"
 )
 
 // codexAsking is a non-permissive Codex, guarded as the daemon guards it,

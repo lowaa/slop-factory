@@ -9,8 +9,8 @@ import (
 	"io/fs"
 	"os"
 
+	"github.com/lowaa/slop-factory/harness/transcript"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
-	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
 )
 
 // Follower follows one agent's transcript as it grows. Where the harness's

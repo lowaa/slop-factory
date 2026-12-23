@@ -17,25 +17,25 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/harness"
+	"github.com/lowaa/slop-factory/harness/adapter"
+	"github.com/lowaa/slop-factory/harness/claudecode"
+	"github.com/lowaa/slop-factory/harness/registry"
+	"github.com/lowaa/slop-factory/harness/tuidriver"
+	"github.com/lowaa/slop-factory/harness/versions"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agentspec"
 	"github.com/lowaa/slop-factory/slop-bot/internal/cli"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/doctor"
 	"github.com/lowaa/slop-factory/slop-bot/internal/doctor/doctortest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/adapter"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/claudecode"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/tuidriver"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/versions"
 	"github.com/lowaa/slop-factory/slop-bot/internal/mergeguard"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/platform"
 	"github.com/lowaa/slop-factory/slop-bot/internal/setup"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 
-	_ "github.com/lowaa/slop-factory/slop-bot/internal/harness/builtin"
+	_ "github.com/lowaa/slop-factory/harness/builtin"
 )
 
 // probed is what the fifth's doctor probe saw: the model it was given.

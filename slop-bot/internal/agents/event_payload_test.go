@@ -6,8 +6,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
+	"github.com/lowaa/slop-factory/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 )
 
 // The event log carries only what an event says: `watch` and `events`

@@ -9,12 +9,12 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/lowaa/slop-factory/harness"
+	"github.com/lowaa/slop-factory/harness/rpchost"
+	"github.com/lowaa/slop-factory/harness/sessionhost"
+	"github.com/lowaa/slop-factory/harness/tuidriver"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpchost"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/sessionhost"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/tuidriver"
 	"github.com/lowaa/slop-factory/slop-bot/internal/lifecycle"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )

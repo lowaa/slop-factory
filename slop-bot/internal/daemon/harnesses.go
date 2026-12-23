@@ -6,13 +6,13 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/lowaa/slop-factory/harness"
+	"github.com/lowaa/slop-factory/harness/registry"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
 	"github.com/lowaa/slop-factory/slop-bot/internal/version"
 
 	// The harnesses this build runs, in registry.Builtin.
-	_ "github.com/lowaa/slop-factory/slop-bot/internal/harness/builtin"
+	_ "github.com/lowaa/slop-factory/harness/builtin"
 )
 
 // Harnesses is the harnesses the daemon runs, by configured name. A reload

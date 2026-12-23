@@ -14,6 +14,7 @@ use (
 	./dev-tools/gate
 	./dev-tools/mutation
 	./dev-tools/quality
+	./harness
 	./slop-bot
 	./slop-review
 	./slop-review/report

@@ -10,17 +10,17 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/agy"
-	_ "github.com/lowaa/slop-factory/slop-bot/internal/harness/builtin"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/claudecode"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/codex"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/pi"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
+	"github.com/lowaa/slop-factory/harness/agy"
+	_ "github.com/lowaa/slop-factory/harness/builtin"
+	"github.com/lowaa/slop-factory/harness/claudecode"
+	"github.com/lowaa/slop-factory/harness/codex"
+	"github.com/lowaa/slop-factory/harness/pi"
+	"github.com/lowaa/slop-factory/harness/registry"
 )
 
 const (
 	pinsFile    = "../../tier2/harness_versions.env"
-	protocolGen = "../harness/codex/protocol/protocol_gen.go"
+	protocolGen = "../../../harness/codex/protocol/protocol_gen.go"
 )
 
 // pinOf names each harness's version pin in pinsFile.

@@ -9,10 +9,10 @@ import (
 	"os"
 	"testing"
 
+	"github.com/lowaa/slop-factory/harness/conformance"
+	"github.com/lowaa/slop-factory/harness/conformance/scripted"
+	"github.com/lowaa/slop-factory/harness/fake/faketest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/cli"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/conformance"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/conformance/scripted"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake/faketest"
 )
 
 // hookReexec makes this test binary the slop-bot CLI when a harness runs it

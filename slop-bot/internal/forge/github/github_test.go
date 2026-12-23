@@ -11,10 +11,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/harness/testexec"
 	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/forge"
 	"github.com/lowaa/slop-factory/slop-bot/internal/forge/github"
-	"github.com/lowaa/slop-factory/slop-bot/internal/testexec"
 )
 
 const jsonFields = "number,url,state,headRefName,headRefOid,baseRefName,isCrossRepository,headRepositoryOwner"
