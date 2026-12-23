@@ -20,7 +20,7 @@ func TestHowEachWatchedRepoIsHeard(t *testing.T) {
 	const group = "github watch"
 	f := newFixture(t, "linux")
 	repos := "repos:\n"
-	for _, name := range []string{"new", "works", "stopped"} {
+	for _, name := range []string{"unread", "new", "works", "stopped"} {
 		repos += "  - {name: " + name + ", path: " + f.repo(name) + ", project: o/" + name + ", watch_github: true}\n"
 	}
 	repos += "  - {name: other, path: " + f.repo("other") + "}\n"
@@ -34,7 +34,7 @@ func TestHowEachWatchedRepoIsHeard(t *testing.T) {
 	st, err := state.Open(t.Context(), &state.Options{Path: db, Clock: clock.NewFake(now), Logger: slog.New(slog.DiscardHandler)})
 	require.NoError(t, err)
 	for name, heard := range map[string]state.GitHubHeard{
-		"works": {Delivered: now, Missed: now.Add(-time.Hour)}, "stopped": {Delivered: now, Missed: now.Add(time.Hour)},
+		"new": {}, "works": {Delivered: now, Missed: now.Add(-time.Hour)}, "stopped": {Delivered: now, Missed: now.Add(time.Hour)},
 	} {
 		_, err := st.GitHubWatches.Since(t.Context(), state.GitHubWatch{Repo: name, Project: "o/" + name}, now)
 		require.NoError(t, err)
@@ -45,6 +45,7 @@ func TestHowEachWatchedRepoIsHeard(t *testing.T) {
 	f.config(repos + "web: {enabled: true, github_webhook_secret: s}\n")
 	r := f.run()
 	assert.Equal(t, "polled every 3 minutes: no webhook delivery has come", f.result(r, group, "new").Detail)
+	assert.Contains(t, f.result(r, group, "unread").Detail, "not read yet, or read under another repo")
 	works := f.result(r, group, "works")
 	assert.Equal(t, doctor.Pass, works.Level)
 	assert.Equal(t, "by webhook, last delivery 2026-12-23 12:00; also polled every 30 minutes", works.Detail)

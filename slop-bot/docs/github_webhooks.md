@@ -30,7 +30,8 @@ web:
 
 In the repository's Settings, Webhooks, Add webhook:
 
-- **Payload URL:** `https://<host>/hooks/github`
+- **Payload URL:** `https://<host>/hooks/github`, or your
+  `web.github_webhook_path` in place of `/hooks/github`, here and below
 - **Content type:** `application/json`
 - **Secret:** the value of `web.github_webhook_secret`
 - **Which events:** "Let me select individual events", then:
@@ -120,7 +121,7 @@ everything written there.
 
 Each `Event` carries `Delivery`, `Kind`, `Action`, `Repo` (`owner/name`,
 lowercased), `Number`, `PRNumber`, `IssueNumber`, `HeadSHA`, `Branch`,
-`HeadRepo`, `BaseBranch`, `Merged`, `Actor`, `Title`, `Body`, `ReviewState`,
+`HeadRepo`, `BaseBranch`, `Merged`, `Actor`, `ActorIsBot`, `Title`, `Body`, `ReviewState`,
 `CommentID`, `CommentBody`, `Association`, `HTMLURL` and `Timestamp`. Every field may be empty; ids and
 numbers are decimal strings.
 

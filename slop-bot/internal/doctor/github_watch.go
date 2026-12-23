@@ -32,8 +32,11 @@ func (d *Doctor) checkGitHubWatch(ctx context.Context, cfg *config.Config) {
 				return
 			}
 		}
-		h := heard[r.Name]
+		h, read := heard[r.Name]
 		switch {
+		case !read:
+			// The watch keeps one record of a project, under one repo's name.
+			d.add(g, r.Name, Pass, "not read yet, or read under another repo of the same project", "")
 		case h.Delivered.IsZero():
 			d.add(g, r.Name, Pass, polled+": no webhook delivery has come", "")
 		case githubwatch.Working(&h):

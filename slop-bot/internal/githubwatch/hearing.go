@@ -37,9 +37,11 @@ type heard struct {
 	// find what came while slop-bot was away, which no webhook could bring.
 	caughtUp bool
 	// unread is set by a delivery until a read; again, from that read until
-	// the next, as GitHub's lists can lag behind its deliveries. What the
-	// user, their agents or a bot did sets only again.
+	// the next, as GitHub's lists can lag behind its deliveries.
 	unread, again bool
+	// own is set until a read by a delivery of what the user, their agents
+	// or a bot did. It announces nothing that the user would be told of.
+	own bool
 	// unsaved is set while Delivered isn't in the store.
 	unsaved bool
 }
@@ -48,12 +50,23 @@ func newHearing(webhook bool) *hearing {
 	return &hearing{webhook: webhook, wake: make(chan struct{}, 1), projects: map[string]*heard{}}
 }
 
-// Delivered tells of a webhook delivery: an event of that kind in project,
-// which may be one that isn't watched, caused by actor. It returns at once;
-// the reading is Poll's, which Wake asks for.
-func (w *Watcher) Delivered(project, kind, actor string) {
-	if slices.Contains(announcing, kind) {
-		w.hearing.delivered(project, actor, w.o.Clock.Now())
+// Delivery is a webhook delivery, verified as GitHub's.
+type Delivery struct {
+	// Project may be one that isn't watched.
+	Project string
+	// Kind is GitHub's name for the event.
+	Kind string
+	// Actor is the login of who caused it; Bot is set for one GitHub calls a
+	// bot.
+	Actor string
+	Bot   bool
+}
+
+// Delivered tells of a delivery. It returns at once; the reading is Poll's,
+// which Wake asks for.
+func (w *Watcher) Delivered(by *Delivery) {
+	if slices.Contains(announcing, by.Kind) {
+		w.hearing.delivered(by, w.o.Clock.Now())
 	}
 }
 
@@ -90,18 +103,18 @@ func (h *hearing) keep(watches []state.GitHubWatch) {
 	h.projects = kept
 }
 
-func (h *hearing) delivered(project, actor string, now time.Time) {
+func (h *hearing) delivered(by *Delivery, now time.Time) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	p := h.projects[strings.ToLower(project)]
+	p := h.projects[strings.ToLower(by.Project)]
 	if p == nil {
 		return
 	}
 	p.Delivered, p.unsaved = now, true
-	if isOurs(actor, h.login) {
+	if isOurs(by.Actor, by.Bot, h.login) {
 		// Most of what happens where agents work, and hardly ever news: at
 		// the polls' pace, it costs no more of GitHub's allowance than they.
-		p.again = true
+		p.own = true
 		return
 	}
 	p.unread = true
@@ -128,7 +141,7 @@ func (h *hearing) due(project string, now time.Time) bool {
 		return true
 	case p.unread:
 		wait = burst
-	case h.webhook && !p.again && Working(&p.GitHubHeard):
+	case h.webhook && !p.again && !p.own && Working(&p.GitHubHeard):
 		wait = Backstop
 	}
 	return !now.Before(p.read.Add(wait))
@@ -141,7 +154,7 @@ func (h *hearing) begin(project string) bool {
 	defer h.mu.Unlock()
 	p := h.projects[strings.ToLower(project)]
 	announced := p.unread || p.again
-	p.again, p.unread = p.unread, false
+	p.again, p.unread, p.own = p.unread, false, false
 	return announced
 }
 

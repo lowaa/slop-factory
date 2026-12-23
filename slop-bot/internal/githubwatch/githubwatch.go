@@ -169,7 +169,7 @@ func (w *Watcher) look(ctx context.Context, watch state.GitHubWatch) error {
 	}
 	heard, missed := w.hearing.done(project, announced, now, told > 0)
 	if missed {
-		w.o.Logger.Warn("github watch: a poll found what no webhook delivery announced", "project", project, "last_delivery", heard.Delivered)
+		w.o.Logger.Warn("github watch: a poll found what no webhook delivery announced", "project", project, "delivery", heard.Delivered)
 	}
 	if heard == nil {
 		return nil
@@ -608,12 +608,12 @@ func (r *reading) tell(n int, on *issue, it *item) {
 // ours reports whether u is the user, as whom the agents write too, or a
 // bot.
 func (w *Watcher) ours(u *user) bool {
-	return u != nil && (u.Type == "Bot" || isOurs(u.Login, w.login))
+	return u != nil && isOurs(u.Login, u.Type == "Bot", w.login)
 }
 
-// isOurs is ours by the login alone; user is the user's.
-func isOurs(login, user string) bool {
-	return strings.EqualFold(login, user) || strings.HasSuffix(login, "[bot]")
+// isOurs reports whether login is user's or a bot's.
+func isOurs(login string, bot bool, user string) bool {
+	return bot || strings.EqualFold(login, user) || strings.HasSuffix(login, "[bot]")
 }
 
 func (w *Watcher) who(u *user) string {

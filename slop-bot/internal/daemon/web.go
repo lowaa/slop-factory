@@ -15,6 +15,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/githubhook"
+	"github.com/lowaa/slop-factory/slop-bot/internal/githubwatch"
 	"github.com/lowaa/slop-factory/slop-bot/internal/lifecycle"
 )
 
@@ -69,7 +70,9 @@ func (d *Daemon) wireWebhook() {
 		AllowedRepos: projects,
 		Logger:       d.opts.Logger,
 		Dispatcher:   d.webhooks.Add,
-		Heard:        func(ev *githubhook.Event) { d.watcher.Delivered(ev.Repo, ev.Kind, ev.Actor) },
+		Heard: func(ev *githubhook.Event) {
+			d.watcher.Delivered(&githubwatch.Delivery{Project: ev.Repo, Kind: ev.Kind, Actor: ev.Actor, Bot: ev.ActorIsBot})
+		},
 	})
 }
 
