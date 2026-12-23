@@ -112,11 +112,11 @@ func (s *System) ensureWorkflow(ctx context.Context, tx *sqlitex.Tx, n int64, w 
 		return false, fmt.Errorf("%w: ticket %s", tickets.ErrNotFound, w.Ticket)
 	}
 	ctxJSON := encodeWorkflowCtx(w.Ctx)
-	created, updated := s.now(), s.now()
+	created := s.now()
 	if !w.CreatedAt.IsZero() {
 		created = sqlitex.Nanos.Encode(w.CreatedAt)
 	}
-	updated = created
+	updated := created
 	if !w.UpdatedAt.IsZero() {
 		updated = sqlitex.Nanos.Encode(w.UpdatedAt)
 	}

@@ -324,7 +324,7 @@ func workflowEnsure(t *testing.T, nb NewBackend) {
 		Event: tickets.WorkflowStartWork{WorkflowEventBase: agentEvent(tickets.WorkflowEventBase{}, "lead")},
 	})
 	require.ErrorIs(t, err, tickets.ErrInvalidPrincipal)
-	lead := ident.AgentPrincipal("lead", real.ID)
+	lead := f.claimedAgent(real.ID, "lead")
 	_, err = f.sys.ChangeWorkflow(f.ctx, lead, missing, &tickets.WorkflowChange{
 		Event: tickets.WorkflowStartWork{WorkflowEventBase: agentEvent(tickets.WorkflowEventBase{}, "lead")},
 	})
@@ -362,6 +362,7 @@ func workflowLegacyAndLinksRun(t *testing.T, nb NewBackend) {
 	// A migrated reviewing PR has no head yet; the reviewer names the commit
 	// they reviewed and it becomes the recorded head and approval.
 	legacy := f.ticket("legacy reviewing")
+	rev := f.claimedAgent(legacy.ID, "rev")
 	f.ensureWorkflow(legacy.ID, &tickets.Workflow{
 		Stage: tickets.StageReviewing,
 		Ctx: tickets.WorkflowCtx{
@@ -369,7 +370,7 @@ func workflowLegacyAndLinksRun(t *testing.T, nb NewBackend) {
 			Workers: []ident.AgentID{"dev"}, PRs: []tickets.PullRequest{{ID: "pr1"}},
 		},
 	})
-	res, err := f.change(legacy.ID, ident.AgentPrincipal("rev", legacy.ID), tickets.WorkflowApprove{
+	res, err := f.change(legacy.ID, rev, tickets.WorkflowApprove{
 		WorkflowEventBase: agentEvent(tickets.WorkflowEventBase{}, "rev"),
 		Reviewed:          map[string]string{"pr1": "h1"},
 	}, "approve legacy")
