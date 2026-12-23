@@ -93,6 +93,14 @@ type Message struct {
 	Ticket string `json:"ticket,omitempty"`
 	// Answerable says the peer agent is still live and can receive a reply.
 	Answerable bool `json:"answerable"`
+	// Links are slop-bot's own, unlike any address in Body.
+	Links []MessageLink `json:"links,omitempty"`
+}
+
+// MessageLink is a link slop-bot puts with a message.
+type MessageLink struct {
+	Label string `json:"label"`
+	URL   string `json:"url"`
 }
 
 // NewAsk is a question an agent asks.

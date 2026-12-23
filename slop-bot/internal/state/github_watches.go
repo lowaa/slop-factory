@@ -20,8 +20,34 @@ type GitHubItem struct {
 // GitHubNews is a note for the user's inbox on items of one project.
 type GitHubNews struct {
 	Items []GitHubItem
-	// Body writes the note about those of Items that are new.
-	Body func(fresh []GitHubItem) string
+	// Note writes the note about those of Items that are new.
+	Note func(fresh []GitHubItem) *GitHubNote
+}
+
+// GitHubNote is what the user is told.
+type GitHubNote struct {
+	Body  string
+	Links []MessageLink
+}
+
+// GitHubLook is what one look at a project found.
+type GitHubLook struct {
+	Project string
+	News    []GitHubNews
+	// Since is where the next look reads from.
+	Since time.Time
+	// Heads are the open pull requests' head commits, by number: all of
+	// them, as those not here are forgotten.
+	Heads map[int]string
+}
+
+// GitHubFrom is where to read a project from.
+type GitHubFrom struct {
+	// Since is the time after which it may hold something not yet told.
+	Since time.Time
+	// Widened is when the watch began telling of new issues, pull requests,
+	// their events and commits, the kinds added after comments.
+	Widened time.Time
 }
 
 type githubWatchRow struct {
@@ -30,6 +56,15 @@ type githubWatchRow struct {
 	Project string `bun:"project,pk"`
 	Repo    string `bun:"repo"`
 	Since   int64  `bun:"since"`
+	Widened int64  `bun:"widened"`
+}
+
+type githubHeadRow struct {
+	bun.BaseModel `bun:"table:github_heads"`
+
+	Project string `bun:"project,pk"`
+	Number  int    `bun:"number,pk"`
+	SHA     string `bun:"sha"`
 }
 
 type githubSeenRow struct {
@@ -82,28 +117,47 @@ func (g *GitHubWatches) Keep(ctx context.Context, watches []GitHubWatch) error {
 }
 
 // Since is where to read w's project from: now, when it wasn't watched before.
-func (g *GitHubWatches) Since(ctx context.Context, w GitHubWatch, now time.Time) (time.Time, error) {
-	row := &githubWatchRow{Project: w.Project, Repo: w.Repo, Since: ms.Encode(now)}
+// A watch from before the widening is widened now.
+func (g *GitHubWatches) Since(ctx context.Context, w GitHubWatch, now time.Time) (*GitHubFrom, error) {
+	at := ms.Encode(now)
+	row := &githubWatchRow{Project: w.Project, Repo: w.Repo, Since: at, Widened: at}
 	err := g.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
-		if _, err := tx.NewInsert().Model(row).On("CONFLICT (project) DO UPDATE").Set("repo = EXCLUDED.repo").Exec(ctx); err != nil {
+		_, err := tx.NewInsert().Model(row).On("CONFLICT (project) DO UPDATE").Set("repo = EXCLUDED.repo").
+			Set("widened = CASE WHEN github_watch_row.widened = 0 THEN EXCLUDED.widened ELSE github_watch_row.widened END").Exec(ctx)
+		if err != nil {
 			return err
 		}
 		return tx.NewSelect().Model(row).WherePK().Scan(ctx)
 	})
 	if err != nil {
-		return time.Time{}, fmt.Errorf("state: reading the watch of %s: %w", w.Project, err)
+		return nil, fmt.Errorf("state: reading the watch of %s: %w", w.Project, err)
 	}
-	return ms.Decode(row.Since), nil
+	return &GitHubFrom{Since: ms.Decode(row.Since), Widened: ms.Decode(row.Widened)}, nil
 }
 
-// Tell puts news in the user's inbox, each item once, and moves project's
-// watch on to since: in one write, so that a daemon stopped at any point
-// neither repeats an item nor loses one. It returns the notes.
-func (g *GitHubWatches) Tell(ctx context.Context, project string, news []GitHubNews, since time.Time) ([]string, error) {
+// Heads are project's open pull requests' heads, as the last look found
+// them.
+func (g *GitHubWatches) Heads(ctx context.Context, project string) (map[int]string, error) {
+	var rows []githubHeadRow
+	if err := g.db.Reader().NewSelect().Model(&rows).Where("project = ?", project).Scan(ctx); err != nil {
+		return nil, fmt.Errorf("state: reading the pull requests' heads of %s: %w", project, err)
+	}
+	out := make(map[int]string, len(rows))
+	for _, r := range rows {
+		out[r.Number] = r.SHA
+	}
+	return out, nil
+}
+
+// Tell puts a look's news in the user's inbox, each item once, and moves
+// its project's watch on: in one write, so that a daemon stopped at any
+// point neither repeats an item nor loses one. It returns the notes.
+func (g *GitHubWatches) Tell(ctx context.Context, look *GitHubLook) ([]string, error) {
+	project := look.Project
 	var told []string
 	err := g.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
-		for i := range news {
-			note, err := g.tell(ctx, tx, project, &news[i])
+		for i := range look.News {
+			note, err := g.tell(ctx, tx, project, &look.News[i])
 			if err != nil {
 				return err
 			}
@@ -111,17 +165,35 @@ func (g *GitHubWatches) Tell(ctx context.Context, project string, news []GitHubN
 				told = append(told, note)
 			}
 		}
-		if _, err := tx.NewUpdate().Model((*githubWatchRow)(nil)).Set("since = ?", ms.Encode(since)).Where("project = ?", project).Exec(ctx); err != nil {
+		since := ms.Encode(look.Since)
+		if _, err := tx.NewUpdate().Model((*githubWatchRow)(nil)).Set("since = ?", since).Where("project = ?", project).Exec(ctx); err != nil {
 			return err
 		}
 		// Older ones are told from new ones by their time.
-		_, err := tx.NewDelete().Model((*githubSeenRow)(nil)).Where("project = ? AND written_at < ?", project, ms.Encode(since)).Exec(ctx)
-		return err
+		if _, err := tx.NewDelete().Model((*githubSeenRow)(nil)).Where("project = ? AND written_at < ?", project, since).Exec(ctx); err != nil {
+			return err
+		}
+		return g.keepHeads(ctx, tx, project, look.Heads)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("state: telling the user of %s: %w", project, err)
 	}
 	return told, nil
+}
+
+func (g *GitHubWatches) keepHeads(ctx context.Context, tx *sqlitex.Tx, project string, heads map[int]string) error {
+	if _, err := tx.NewDelete().Model((*githubHeadRow)(nil)).Where("project = ?", project).Exec(ctx); err != nil {
+		return err
+	}
+	if len(heads) == 0 {
+		return nil
+	}
+	rows := make([]githubHeadRow, 0, len(heads))
+	for n, sha := range heads {
+		rows = append(rows, githubHeadRow{Project: project, Number: n, SHA: sha})
+	}
+	_, err := tx.NewInsert().Model(&rows).Exec(ctx)
+	return err
 }
 
 func (g *GitHubWatches) tell(ctx context.Context, tx *sqlitex.Tx, project string, n *GitHubNews) (string, error) {
@@ -141,7 +213,7 @@ func (g *GitHubWatches) tell(ctx context.Context, tx *sqlitex.Tx, project string
 	if len(fresh) == 0 {
 		return "", nil
 	}
-	note := n.Body(fresh)
-	_, err := g.messages.insert(ctx, tx, &NewMessage{From: UserParty, To: UserParty, Kind: KindSystem, Body: note})
-	return note, err
+	note := n.Note(fresh)
+	_, err := g.messages.insert(ctx, tx, &NewMessage{From: UserParty, To: UserParty, Kind: KindSystem, Body: note.Body, Links: note.Links})
+	return note.Body, err
 }

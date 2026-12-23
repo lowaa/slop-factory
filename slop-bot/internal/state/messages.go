@@ -81,7 +81,10 @@ const (
 
 // Message is one inbox message.
 type Message struct {
-	Files        *MessageFiles
+	Files *MessageFiles
+	// Links are slop-bot's, for the reader to follow: unlike a URL in the
+	// body, which may be anyone's words.
+	Links        []MessageLink
 	ID           int64
 	From         Party
 	To           Party
@@ -97,6 +100,7 @@ type Message struct {
 // NewMessage is what Enqueue and Answer need.
 type NewMessage struct {
 	Files *MessageFiles
+	Links []MessageLink
 	From  Party
 	To    Party
 	Kind  MessageKind
@@ -150,8 +154,15 @@ type MessageFiles struct {
 	Refs   []harness.FileRef `json:"refs"`
 }
 
+// MessageLink is a link slop-bot puts with a message.
+type MessageLink struct {
+	Label string `json:"label"`
+	URL   string `json:"url"`
+}
+
 type messageCols struct {
 	Files        *MessageFiles `bun:"files,type:json"`
+	Links        []MessageLink `bun:"links,type:json"`
 	ID           int64         `bun:"id,pk,autoincrement"`
 	Sender       string        `bun:"sender"`
 	Recipient    string        `bun:"recipient"`
@@ -166,7 +177,7 @@ type messageCols struct {
 
 func (r *messageCols) message() Message {
 	return Message{
-		Files: r.Files, ID: r.ID, From: Party(r.Sender), To: Party(r.Recipient), Kind: MessageKind(r.Kind), Body: r.Body,
+		Files: r.Files, Links: r.Links, ID: r.ID, From: Party(r.Sender), To: Party(r.Recipient), Kind: MessageKind(r.Kind), Body: r.Body,
 		CreatedAt: ms.Decode(r.CreatedAt), Status: MessageStatus(r.Status), DeliveryPath: DeliveryPath(r.DeliveryPath),
 		DeliveredAt: ms.DecodePtr(r.DeliveredAt), ReadAt: ms.DecodePtr(r.ReadAt),
 	}
@@ -687,7 +698,7 @@ func (m *Messages) exec(ctx context.Context, update func(tx *sqlitex.Tx) *bun.Up
 
 func (m *Messages) insert(ctx context.Context, tx *sqlitex.Tx, n *NewMessage) (*Message, error) {
 	row := &messageRow{messageCols: messageCols{
-		Files: n.Files, Sender: string(n.From), Recipient: string(n.To), Kind: string(n.Kind), Body: n.Body,
+		Files: n.Files, Links: n.Links, Sender: string(n.From), Recipient: string(n.To), Kind: string(n.Kind), Body: n.Body,
 		CreatedAt: ms.Encode(m.clock.Now()), Status: string(StatusQueued),
 	}}
 	if _, err := tx.NewInsert().Model(row).Exec(ctx); err != nil {

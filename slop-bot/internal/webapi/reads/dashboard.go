@@ -186,10 +186,14 @@ func (s *Service) details(ctx context.Context, out *pb.GetDashboardResponse) err
 		if m.Kind == state.KindSystem && strings.HasPrefix(m.Body, "Reminder: agent ") {
 			m.Body, _, _ = strings.Cut(m.Body, "\n")
 		}
-		out.Unread = append(out.Unread, &pb.Message{
+		msg := &pb.Message{
 			Ticket: string(m.Ticket), Id: m.ID, Sender: string(m.From), Kind: string(m.Kind), Body: display(m.Body),
 			CreatedAt: stamp(m.CreatedAt),
-		})
+		}
+		for _, l := range m.Links {
+			msg.Links = append(msg.Links, &pb.MessageLink{Label: display(l.Label), Url: l.URL})
+		}
+		out.Unread = append(out.Unread, msg)
 	}
 	return nil
 }

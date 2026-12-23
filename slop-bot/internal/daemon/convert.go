@@ -258,7 +258,15 @@ func apiMessages(msgs []state.Message) []api.Message {
 			}
 		}
 		out = append(out, api.Message{ID: m.ID, From: string(m.From), To: string(m.To), Kind: string(m.Kind),
-			Body: m.Body, Status: string(m.Status), CreatedAt: m.CreatedAt})
+			Body: m.Body, Status: string(m.Status), CreatedAt: m.CreatedAt, Links: apiLinks(m.Links)})
+	}
+	return out
+}
+
+func apiLinks(links []state.MessageLink) []api.MessageLink {
+	var out []api.MessageLink
+	for _, l := range links {
+		out = append(out, api.MessageLink{Label: l.Label, URL: l.URL})
 	}
 	return out
 }

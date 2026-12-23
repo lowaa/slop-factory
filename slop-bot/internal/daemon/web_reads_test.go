@@ -132,7 +132,8 @@ func TestWebDashboardAndTicket(t *testing.T) {
 	require.NoError(t, err)
 	_, err = st.Messages.Ask(ctx, &state.NewAsk{From: "a1", Question: "canary", Permission: &state.Permission{RequestID: "p", Tool: "shell", Cwd: "canary", Input: []byte(`{"command":"canary"}`)}})
 	require.NoError(t, err)
-	_, err = st.Messages.Enqueue(ctx, &state.NewMessage{From: "a1", To: state.UserParty, Kind: state.KindTell, Body: "news"})
+	_, err = st.Messages.Enqueue(ctx, &state.NewMessage{From: "a1", To: state.UserParty, Kind: state.KindTell, Body: "news",
+		Links: []state.MessageLink{{Label: "o/app#4", URL: "https://github.com/o/app/pull/4"}}})
 	require.NoError(t, err)
 	_, err = st.Messages.Enqueue(ctx, &state.NewMessage{From: "a1", To: state.UserParty, Kind: state.KindSystem, Body: "Reminder: agent a1 is waiting\n> canary"})
 	require.NoError(t, err)
@@ -148,6 +149,8 @@ func TestWebDashboardAndTicket(t *testing.T) {
 	assert.Equal(t, int64(1), dash.Repositories[0].OpenDebt)
 	assert.Equal(t, "simplify", dash.Debt[0].Body)
 	assert.Equal(t, "news", dash.Unread[0].Body)
+	require.Len(t, dash.Unread[0].Links, 1)
+	assert.Equal(t, []string{"o/app#4", "https://github.com/o/app/pull/4"}, []string{dash.Unread[0].Links[0].Label, dash.Unread[0].Links[0].Url})
 	assert.Equal(t, id, dash.Unread[0].Ticket)
 	assert.Equal(t, "Reminder: agent a1 is waiting", dash.Unread[1].Body)
 	require.Len(t, dash.Questions, 2)

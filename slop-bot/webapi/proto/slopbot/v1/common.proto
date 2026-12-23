@@ -89,6 +89,13 @@ message Message {
   google.protobuf.Timestamp created_at = 7;
   string ticket = 8;
   bool answerable = 9;
+  // slop-bot's own links, unlike any address in body, which may be anyone's.
+  repeated MessageLink links = 10;
+}
+
+message MessageLink {
+  string label = 1;
+  string url = 2;
 }
 
 // Event is one entry of the event log.
