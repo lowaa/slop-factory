@@ -33,7 +33,10 @@ type StreamTranscriptRequest struct {
 	// Keep the stream open as the transcript grows.
 	Follow bool `protobuf:"varint,5,opt,name=follow,proto3" json:"follow,omitempty"`
 	// Resume after this position.
-	After         int64 `protobuf:"varint,6,opt,name=after,proto3" json:"after,omitempty"`
+	After int64 `protobuf:"varint,6,opt,name=after,proto3" json:"after,omitempty"`
+	// Page back: only entries before this position, so with tail the page that
+	// ends there. 0 is no bound.
+	Before        int64 `protobuf:"varint,7,opt,name=before,proto3" json:"before,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -106,6 +109,13 @@ func (x *StreamTranscriptRequest) GetFollow() bool {
 func (x *StreamTranscriptRequest) GetAfter() int64 {
 	if x != nil {
 		return x.After
+	}
+	return 0
+}
+
+func (x *StreamTranscriptRequest) GetBefore() int64 {
+	if x != nil {
+		return x.Before
 	}
 	return 0
 }
@@ -681,14 +691,15 @@ var File_slopbot_v1_observe_proto protoreflect.FileDescriptor
 const file_slopbot_v1_observe_proto_rawDesc = "" +
 	"\n" +
 	"\x18slopbot/v1/observe.proto\x12\n" +
-	"slopbot.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x17slopbot/v1/common.proto\x1a\x18slopbot/v1/options.proto\"\xb9\x01\n" +
+	"slopbot.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x17slopbot/v1/common.proto\x1a\x18slopbot/v1/options.proto\"\xd1\x01\n" +
 	"\x17StreamTranscriptRequest\x12\x16\n" +
 	"\x06target\x18\x01 \x01(\tR\x06target\x12\x12\n" +
 	"\x04tail\x18\x02 \x01(\x03R\x04tail\x120\n" +
 	"\x05since\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\x05since\x12\x12\n" +
 	"\x04full\x18\x04 \x01(\bR\x04full\x12\x16\n" +
 	"\x06follow\x18\x05 \x01(\bR\x06follow\x12\x14\n" +
-	"\x05after\x18\x06 \x01(\x03R\x05after\"\x8b\x01\n" +
+	"\x05after\x18\x06 \x01(\x03R\x05after\x12\x16\n" +
+	"\x06before\x18\a \x01(\x03R\x06before\"\x8b\x01\n" +
 	"\x18StreamTranscriptResponse\x122\n" +
 	"\x06opened\x18\x01 \x01(\v2\x18.slopbot.v1.StreamOpenedH\x00R\x06opened\x123\n" +
 	"\x05entry\x18\x02 \x01(\v2\x1b.slopbot.v1.TranscriptEntryH\x00R\x05entryB\x06\n" +

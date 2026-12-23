@@ -129,14 +129,6 @@ func TestMalformedCredentialsNeverGrantUserAccess(t *testing.T) {
 	}
 }
 
-type deadlines struct {
-	*httptest.ResponseRecorder
-	read, write time.Time
-}
-
-func (d *deadlines) SetReadDeadline(t time.Time) error  { d.read = t; return nil }
-func (d *deadlines) SetWriteDeadline(t time.Time) error { d.write = t; return nil }
-
 // The web listener gives a small request seconds; a phone sending an image
 // needs minutes. A route that sets no time of its own keeps the listener's.
 func TestARoutesTimeoutReplacesTheListeners(t *testing.T) {
@@ -154,9 +146,9 @@ func TestARoutesTimeoutReplacesTheListeners(t *testing.T) {
 	}
 	before := time.Now()
 	up := call("/v1/attachments")
-	assert.False(t, up.read.Before(before.Add(api.TransferTimeout)), "read by %s", up.read)
-	assert.False(t, up.write.Before(before.Add(api.TransferTimeout)), "written by %s", up.write)
+	assert.False(t, up.read[0].Before(before.Add(api.TransferTimeout)), "read by %s", up.read[0])
+	assert.False(t, up.write[0].Before(before.Add(api.TransferTimeout)), "written by %s", up.write[0])
 	small := call("/v1/tell")
-	assert.Zero(t, small.read)
-	assert.Zero(t, small.write)
+	assert.Empty(t, small.read)
+	assert.Empty(t, small.write)
 }

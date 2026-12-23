@@ -1,4 +1,4 @@
-# The control API (slopbot.v1): Go only, as its clients are.
+# The control API (slopbot.v1) in Go, for the daemon and the CLI.
 version: v2
 plugins:
   - local: [go, run, google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12]

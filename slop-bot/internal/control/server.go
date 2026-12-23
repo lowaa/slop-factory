@@ -80,7 +80,7 @@ func NewServer(o *ServerOptions) *Server {
 	}
 	s := &Server{mux: http.NewServeMux(), logger: o.Logger, errors: errs, version: o.Version, api: apiVersion,
 		stopping: make(chan struct{}), bindings: map[string]*binding{}}
-	s.rpcs = s.newRPCs()
+	s.rpcs = s.newRPCs(&versionCheck{s}, func(b *binding) *kitrpc.Limits { return &b.limits })
 	// A route this daemon doesn't have is coded too, so a newer CLI can
 	// tell an older daemon from a bad request.
 	s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {

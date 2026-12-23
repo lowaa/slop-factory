@@ -118,10 +118,16 @@ var (
 	EventsRoute = Route[None, Event]{Stream: true, Query: []string{"after", "follow"},
 		RPC: rpc.Of[pb.StreamEventsRequest, pb.StreamEventsResponse](pbconnect.DaemonServiceStreamEventsProcedure)}
 
+	// ActivityRoute is the latest ?limit=N things that happened to tickets and
+	// agents, newest first.
+	ActivityRoute = Route[None, []Event]{Query: []string{"limit"},
+		RPC: rpc.Of[pb.ListActivityRequest, pb.ListActivityResponse](pbconnect.DaemonServiceListActivityProcedure)}
+
 	// TranscriptRoute streams an agent's transcript: ?tail=N, ?since=<RFC
-	// 3339>, ?full (untruncated), ?follow, and ?after=<pos> to resume a
-	// follow. The target is an agent id, or a ticket id for its latest agent.
-	TranscriptRoute = Route[None, TranscriptEntry]{Method: http.MethodGet, Pattern: "/v1/transcript/{target}", Stream: true, Query: []string{"tail", "since", "full", "follow", "after"},
+	// 3339>, ?full (untruncated), ?follow, ?after=<pos> to resume a follow, and
+	// ?before=<pos> to page back. The target is an agent id, or a ticket id for
+	// its latest agent.
+	TranscriptRoute = Route[None, TranscriptEntry]{Method: http.MethodGet, Pattern: "/v1/transcript/{target}", Stream: true, Query: []string{"tail", "since", "full", "follow", "after", "before"},
 		RPC: rpc.Of[pb.StreamTranscriptRequest, pb.StreamTranscriptResponse](pbconnect.ObserveServiceStreamTranscriptProcedure)}
 	// WatchRoute streams every event about an agent, and every agent-less
 	// event about its ticket (held, misconfigured, sync failures), from now,
