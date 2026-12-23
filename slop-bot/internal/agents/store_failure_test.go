@@ -15,6 +15,7 @@ import (
 	"github.com/lowaa/slop-factory/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentstore"
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -28,9 +29,18 @@ import (
 
 // noAgentTicket files a ticket nobody is assigned, so the scheduler leaves it
 // alone and the test decides what runs for it.
+//
+// It returns once the scheduler is done with the ticket's creation, so a test
+// that then gives it an agent doesn't race the creation's sync, which would
+// find that agent on a ticket that isn't the user's and stop it.
 func (f *fixture) noAgentTicket() *tickets.Ticket {
 	f.t.Helper()
-	return f.file("t", func(nt *tickets.NewTicket) { nt.Assignee = "" })
+	tk := f.file("t", func(nt *tickets.NewTicket) { nt.Assignee = "" })
+	// The scheduler records a ticket event, syncs its ticket and evaluates
+	// in one pass: the event recorded, the next pass to end follows them.
+	f.await(string(api.EventTicketCreated), func(e *state.Event) bool { return e.Ticket == tk.ID })
+	require.NoError(f.t, f.mgr.SchedulerPass(f.ctx()))
+	return tk
 }
 
 // usersBlockedTicket files a ticket of the user's, so its agent isn't
