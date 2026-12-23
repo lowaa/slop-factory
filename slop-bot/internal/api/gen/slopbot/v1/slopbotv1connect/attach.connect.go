@@ -5,199 +5,243 @@
 package slopbotv1connect
 
 import (
-	connect "connectrpc.com/connect"
+	connect "connectrpc.com/connect/v2"
 	context "context"
-	errors "errors"
 	v1 "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/v1"
-	http "net/http"
-	strings "strings"
+	sync "sync"
 )
-
-// This is a compile-time assertion to ensure that this generated file and the connect package are
-// compatible. If you get a compiler error that this constant is not defined, this code was
-// generated with a version of connect newer than the one compiled into your binary. You can fix the
-// problem by either regenerating this code with an older version of connect or updating the connect
-// version compiled into your binary.
-const _ = connect.IsAtLeastVersion1_13_0
 
 const (
 	// AttachServiceName is the fully-qualified name of the AttachService service.
 	AttachServiceName = "slopbot.v1.AttachService"
 )
 
-// These constants are the fully-qualified names of the RPCs defined in this package. They're
-// exposed at runtime as Spec.Procedure and as the final two segments of the HTTP route.
+// These constants are the procedure names of the RPCs defined in this package. They're exposed at
+// runtime as Spec.Procedure and as the final two segments of the HTTP route.
 //
 // Note that these are different from the fully-qualified method names used by
 // google.golang.org/protobuf/reflect/protoreflect. To convert from these constants to
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// AttachServiceAttachProcedure is the fully-qualified name of the AttachService's Attach RPC.
+	// AttachServiceAttachProcedure is the procedure name of the AttachService's Attach RPC.
 	AttachServiceAttachProcedure = "/slopbot.v1.AttachService/Attach"
-	// AttachServiceReportLaunchedProcedure is the fully-qualified name of the AttachService's
-	// ReportLaunched RPC.
+	// AttachServiceReportLaunchedProcedure is the procedure name of the AttachService's ReportLaunched
+	// RPC.
 	AttachServiceReportLaunchedProcedure = "/slopbot.v1.AttachService/ReportLaunched"
-	// AttachServiceHandBackProcedure is the fully-qualified name of the AttachService's HandBack RPC.
+	// AttachServiceHandBackProcedure is the procedure name of the AttachService's HandBack RPC.
 	AttachServiceHandBackProcedure = "/slopbot.v1.AttachService/HandBack"
-	// AttachServiceDetachProcedure is the fully-qualified name of the AttachService's Detach RPC.
+	// AttachServiceDetachProcedure is the procedure name of the AttachService's Detach RPC.
 	AttachServiceDetachProcedure = "/slopbot.v1.AttachService/Detach"
+)
+
+var (
+	attachServiceAttachSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeServer,
+			Schema:     v1.File_slopbot_v1_attach_proto.Services().ByName("AttachService").Methods().ByName("Attach"),
+			Procedure:  AttachServiceAttachProcedure,
+		}
+	})
+	attachServiceReportLaunchedSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_attach_proto.Services().ByName("AttachService").Methods().ByName("ReportLaunched"),
+			Procedure:  AttachServiceReportLaunchedProcedure,
+		}
+	})
+	attachServiceHandBackSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_attach_proto.Services().ByName("AttachService").Methods().ByName("HandBack"),
+			Procedure:  AttachServiceHandBackProcedure,
+		}
+	})
+	attachServiceDetachSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_attach_proto.Services().ByName("AttachService").Methods().ByName("Detach"),
+			Procedure:  AttachServiceDetachProcedure,
+		}
+	})
 )
 
 // AttachServiceClient is a client for the slopbot.v1.AttachService service.
 type AttachServiceClient interface {
 	// Attach holds the agent for as long as the stream is open: the open
 	// stream is the lease.
-	Attach(context.Context, *connect.Request[v1.AttachRequest]) (*connect.ServerStreamForClient[v1.AttachResponse], error)
+	Attach(context.Context, *v1.AttachRequest) (AttachServiceAttachClientStream, error)
 	// ReportLaunched is the TUI's pid, so that a hang-up can make sure it is
 	// gone before the conversation resumes.
-	ReportLaunched(context.Context, *connect.Request[v1.ReportLaunchedRequest]) (*connect.Response[v1.ReportLaunchedResponse], error)
-	HandBack(context.Context, *connect.Request[v1.HandBackRequest]) (*connect.Response[v1.HandBackResponse], error)
+	ReportLaunched(context.Context, *v1.ReportLaunchedRequest) (*v1.ReportLaunchedResponse, error)
+	HandBack(context.Context, *v1.HandBackRequest) (*v1.HandBackResponse, error)
 	// Detach hands back an agent attached from another terminal.
-	Detach(context.Context, *connect.Request[v1.DetachRequest]) (*connect.Response[v1.DetachResponse], error)
+	Detach(context.Context, *v1.DetachRequest) (*v1.DetachResponse, error)
 }
 
-// NewAttachServiceClient constructs a client for the slopbot.v1.AttachService service. By default,
-// it uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses, and
-// sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the connect.WithGRPC()
-// or connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewAttachServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) AttachServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	attachServiceMethods := v1.File_slopbot_v1_attach_proto.Services().ByName("AttachService").Methods()
-	return &attachServiceClient{
-		attach: connect.NewClient[v1.AttachRequest, v1.AttachResponse](
-			httpClient,
-			baseURL+AttachServiceAttachProcedure,
-			connect.WithSchema(attachServiceMethods.ByName("Attach")),
-			connect.WithClientOptions(opts...),
-		),
-		reportLaunched: connect.NewClient[v1.ReportLaunchedRequest, v1.ReportLaunchedResponse](
-			httpClient,
-			baseURL+AttachServiceReportLaunchedProcedure,
-			connect.WithSchema(attachServiceMethods.ByName("ReportLaunched")),
-			connect.WithClientOptions(opts...),
-		),
-		handBack: connect.NewClient[v1.HandBackRequest, v1.HandBackResponse](
-			httpClient,
-			baseURL+AttachServiceHandBackProcedure,
-			connect.WithSchema(attachServiceMethods.ByName("HandBack")),
-			connect.WithClientOptions(opts...),
-		),
-		detach: connect.NewClient[v1.DetachRequest, v1.DetachResponse](
-			httpClient,
-			baseURL+AttachServiceDetachProcedure,
-			connect.WithSchema(attachServiceMethods.ByName("Detach")),
-			connect.WithClientOptions(opts...),
-		),
+// NewAttachServiceClient constructs a client for the slopbot.v1.AttachService service. Multiple
+// service clients may share a single connect.Client.
+func NewAttachServiceClient(client *connect.Client) AttachServiceClient {
+	return &attachServiceClient{client: client}
+}
+
+// AttachServiceAttachClientStream is the client stream for the AttachService's Attach RPC.
+type AttachServiceAttachClientStream struct {
+	stream connect.ClientStream
+}
+
+// Receive returns the next response message from the server.
+func (s AttachServiceAttachClientStream) Receive() (*v1.AttachResponse, error) {
+	var res v1.AttachResponse
+	if err := s.stream.Receive(&res); err != nil {
+		return nil, err
 	}
+	return &res, nil
 }
 
-// attachServiceClient implements AttachServiceClient.
-type attachServiceClient struct {
-	attach         *connect.Client[v1.AttachRequest, v1.AttachResponse]
-	reportLaunched *connect.Client[v1.ReportLaunchedRequest, v1.ReportLaunchedResponse]
-	handBack       *connect.Client[v1.HandBackRequest, v1.HandBackResponse]
-	detach         *connect.Client[v1.DetachRequest, v1.DetachResponse]
-}
-
-// Attach calls slopbot.v1.AttachService.Attach.
-func (c *attachServiceClient) Attach(ctx context.Context, req *connect.Request[v1.AttachRequest]) (*connect.ServerStreamForClient[v1.AttachResponse], error) {
-	return c.attach.CallServerStream(ctx, req)
-}
-
-// ReportLaunched calls slopbot.v1.AttachService.ReportLaunched.
-func (c *attachServiceClient) ReportLaunched(ctx context.Context, req *connect.Request[v1.ReportLaunchedRequest]) (*connect.Response[v1.ReportLaunchedResponse], error) {
-	return c.reportLaunched.CallUnary(ctx, req)
-}
-
-// HandBack calls slopbot.v1.AttachService.HandBack.
-func (c *attachServiceClient) HandBack(ctx context.Context, req *connect.Request[v1.HandBackRequest]) (*connect.Response[v1.HandBackResponse], error) {
-	return c.handBack.CallUnary(ctx, req)
-}
-
-// Detach calls slopbot.v1.AttachService.Detach.
-func (c *attachServiceClient) Detach(ctx context.Context, req *connect.Request[v1.DetachRequest]) (*connect.Response[v1.DetachResponse], error) {
-	return c.detach.CallUnary(ctx, req)
+// Close releases the stream's resources. It is idempotent and is typically deferred to clean up a
+// stream abandoned before io.EOF.
+func (s AttachServiceAttachClientStream) Close() error {
+	return s.stream.Close()
 }
 
 // AttachServiceHandler is an implementation of the slopbot.v1.AttachService service.
 type AttachServiceHandler interface {
 	// Attach holds the agent for as long as the stream is open: the open
 	// stream is the lease.
-	Attach(context.Context, *connect.Request[v1.AttachRequest], *connect.ServerStream[v1.AttachResponse]) error
+	Attach(context.Context, *v1.AttachRequest, AttachServiceAttachServerStream) error
 	// ReportLaunched is the TUI's pid, so that a hang-up can make sure it is
 	// gone before the conversation resumes.
-	ReportLaunched(context.Context, *connect.Request[v1.ReportLaunchedRequest]) (*connect.Response[v1.ReportLaunchedResponse], error)
-	HandBack(context.Context, *connect.Request[v1.HandBackRequest]) (*connect.Response[v1.HandBackResponse], error)
+	ReportLaunched(context.Context, *v1.ReportLaunchedRequest) (*v1.ReportLaunchedResponse, error)
+	HandBack(context.Context, *v1.HandBackRequest) (*v1.HandBackResponse, error)
 	// Detach hands back an agent attached from another terminal.
-	Detach(context.Context, *connect.Request[v1.DetachRequest]) (*connect.Response[v1.DetachResponse], error)
+	Detach(context.Context, *v1.DetachRequest) (*v1.DetachResponse, error)
 }
 
-// NewAttachServiceHandler builds an HTTP handler from the service implementation. It returns the
-// path on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewAttachServiceHandler(svc AttachServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	attachServiceMethods := v1.File_slopbot_v1_attach_proto.Services().ByName("AttachService").Methods()
-	attachServiceAttachHandler := connect.NewServerStreamHandler(
-		AttachServiceAttachProcedure,
-		svc.Attach,
-		connect.WithSchema(attachServiceMethods.ByName("Attach")),
-		connect.WithHandlerOptions(opts...),
+// RegisterAttachServiceHandler registers svc as the slopbot.v1.AttachService implementation on
+// server.
+func RegisterAttachServiceHandler(server *connect.Server, svc AttachServiceHandler) {
+	adapter := attachServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: attachServiceAttachSpec(), Handler: adapter.attach},
+		connect.Method{Spec: attachServiceReportLaunchedSpec(), Handler: adapter.reportLaunched},
+		connect.Method{Spec: attachServiceHandBackSpec(), Handler: adapter.handBack},
+		connect.Method{Spec: attachServiceDetachSpec(), Handler: adapter.detach},
 	)
-	attachServiceReportLaunchedHandler := connect.NewUnaryHandler(
-		AttachServiceReportLaunchedProcedure,
-		svc.ReportLaunched,
-		connect.WithSchema(attachServiceMethods.ByName("ReportLaunched")),
-		connect.WithHandlerOptions(opts...),
-	)
-	attachServiceHandBackHandler := connect.NewUnaryHandler(
-		AttachServiceHandBackProcedure,
-		svc.HandBack,
-		connect.WithSchema(attachServiceMethods.ByName("HandBack")),
-		connect.WithHandlerOptions(opts...),
-	)
-	attachServiceDetachHandler := connect.NewUnaryHandler(
-		AttachServiceDetachProcedure,
-		svc.Detach,
-		connect.WithSchema(attachServiceMethods.ByName("Detach")),
-		connect.WithHandlerOptions(opts...),
-	)
-	return "/slopbot.v1.AttachService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case AttachServiceAttachProcedure:
-			attachServiceAttachHandler.ServeHTTP(w, r)
-		case AttachServiceReportLaunchedProcedure:
-			attachServiceReportLaunchedHandler.ServeHTTP(w, r)
-		case AttachServiceHandBackProcedure:
-			attachServiceHandBackHandler.ServeHTTP(w, r)
-		case AttachServiceDetachProcedure:
-			attachServiceDetachHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
+}
+
+// AttachServiceAttachServerStream is the server stream for the AttachService's Attach RPC.
+type AttachServiceAttachServerStream struct {
+	stream connect.ServerStream
+}
+
+// SendHeaders flushes the response headers without a message. The first Send does this implicitly.
+func (s AttachServiceAttachServerStream) SendHeaders() error {
+	return s.stream.SendHeaders()
+}
+
+// Send sends a response message to the client.
+func (s AttachServiceAttachServerStream) Send(res *v1.AttachResponse) error {
+	return s.stream.Send(res)
 }
 
 // UnimplementedAttachServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedAttachServiceHandler struct{}
 
-func (UnimplementedAttachServiceHandler) Attach(context.Context, *connect.Request[v1.AttachRequest], *connect.ServerStream[v1.AttachResponse]) error {
-	return connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.AttachService.Attach is not implemented"))
+func (UnimplementedAttachServiceHandler) Attach(context.Context, *v1.AttachRequest, AttachServiceAttachServerStream) error {
+	return connect.NewError(connect.CodeUnimplemented, "slopbot.v1.AttachService.Attach is not implemented")
 }
 
-func (UnimplementedAttachServiceHandler) ReportLaunched(context.Context, *connect.Request[v1.ReportLaunchedRequest]) (*connect.Response[v1.ReportLaunchedResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.AttachService.ReportLaunched is not implemented"))
+func (UnimplementedAttachServiceHandler) ReportLaunched(context.Context, *v1.ReportLaunchedRequest) (*v1.ReportLaunchedResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.AttachService.ReportLaunched is not implemented")
 }
 
-func (UnimplementedAttachServiceHandler) HandBack(context.Context, *connect.Request[v1.HandBackRequest]) (*connect.Response[v1.HandBackResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.AttachService.HandBack is not implemented"))
+func (UnimplementedAttachServiceHandler) HandBack(context.Context, *v1.HandBackRequest) (*v1.HandBackResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.AttachService.HandBack is not implemented")
 }
 
-func (UnimplementedAttachServiceHandler) Detach(context.Context, *connect.Request[v1.DetachRequest]) (*connect.Response[v1.DetachResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.AttachService.Detach is not implemented"))
+func (UnimplementedAttachServiceHandler) Detach(context.Context, *v1.DetachRequest) (*v1.DetachResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.AttachService.Detach is not implemented")
+}
+
+type attachServiceClient struct {
+	client *connect.Client
+}
+
+func (c *attachServiceClient) Attach(ctx context.Context, req *v1.AttachRequest) (AttachServiceAttachClientStream, error) {
+	stream, err := c.client.CallServerStream(ctx, attachServiceAttachSpec(), req)
+	if err != nil {
+		return AttachServiceAttachClientStream{}, err
+	}
+	return AttachServiceAttachClientStream{stream: stream}, nil
+}
+
+func (c *attachServiceClient) ReportLaunched(ctx context.Context, req *v1.ReportLaunchedRequest) (*v1.ReportLaunchedResponse, error) {
+	var res v1.ReportLaunchedResponse
+	if err := c.client.CallUnary(ctx, attachServiceReportLaunchedSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *attachServiceClient) HandBack(ctx context.Context, req *v1.HandBackRequest) (*v1.HandBackResponse, error) {
+	var res v1.HandBackResponse
+	if err := c.client.CallUnary(ctx, attachServiceHandBackSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *attachServiceClient) Detach(ctx context.Context, req *v1.DetachRequest) (*v1.DetachResponse, error) {
+	var res v1.DetachResponse
+	if err := c.client.CallUnary(ctx, attachServiceDetachSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type attachServiceHandler struct{ svc AttachServiceHandler }
+
+func (h attachServiceHandler) attach(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.AttachRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	return h.svc.Attach(ctx, &req, AttachServiceAttachServerStream{stream: stream})
+}
+
+func (h attachServiceHandler) reportLaunched(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ReportLaunchedRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ReportLaunched(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h attachServiceHandler) handBack(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.HandBackRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.HandBack(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h attachServiceHandler) detach(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.DetachRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.Detach(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
 }

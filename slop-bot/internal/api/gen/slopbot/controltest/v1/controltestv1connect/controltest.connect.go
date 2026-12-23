@@ -7,451 +7,690 @@
 package controltestv1connect
 
 import (
-	connect "connectrpc.com/connect"
+	connect "connectrpc.com/connect/v2"
 	context "context"
-	errors "errors"
 	v1 "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/controltest/v1"
-	http "net/http"
-	strings "strings"
+	sync "sync"
 )
-
-// This is a compile-time assertion to ensure that this generated file and the connect package are
-// compatible. If you get a compiler error that this constant is not defined, this code was
-// generated with a version of connect newer than the one compiled into your binary. You can fix the
-// problem by either regenerating this code with an older version of connect or updating the connect
-// version compiled into your binary.
-const _ = connect.IsAtLeastVersion1_13_0
 
 const (
 	// ControlTestServiceName is the fully-qualified name of the ControlTestService service.
 	ControlTestServiceName = "slopbot.controltest.v1.ControlTestService"
 )
 
-// These constants are the fully-qualified names of the RPCs defined in this package. They're
-// exposed at runtime as Spec.Procedure and as the final two segments of the HTTP route.
+// These constants are the procedure names of the RPCs defined in this package. They're exposed at
+// runtime as Spec.Procedure and as the final two segments of the HTTP route.
 //
 // Note that these are different from the fully-qualified method names used by
 // google.golang.org/protobuf/reflect/protoreflect. To convert from these constants to
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// ControlTestServiceWhoAmIProcedure is the fully-qualified name of the ControlTestService's WhoAmI
-	// RPC.
+	// ControlTestServiceWhoAmIProcedure is the procedure name of the ControlTestService's WhoAmI RPC.
 	ControlTestServiceWhoAmIProcedure = "/slopbot.controltest.v1.ControlTestService/WhoAmI"
-	// ControlTestServiceMineProcedure is the fully-qualified name of the ControlTestService's Mine RPC.
+	// ControlTestServiceMineProcedure is the procedure name of the ControlTestService's Mine RPC.
 	ControlTestServiceMineProcedure = "/slopbot.controltest.v1.ControlTestService/Mine"
-	// ControlTestServiceTheirsProcedure is the fully-qualified name of the ControlTestService's Theirs
-	// RPC.
+	// ControlTestServiceTheirsProcedure is the procedure name of the ControlTestService's Theirs RPC.
 	ControlTestServiceTheirsProcedure = "/slopbot.controltest.v1.ControlTestService/Theirs"
-	// ControlTestServiceFailProcedure is the fully-qualified name of the ControlTestService's Fail RPC.
+	// ControlTestServiceFailProcedure is the procedure name of the ControlTestService's Fail RPC.
 	ControlTestServiceFailProcedure = "/slopbot.controltest.v1.ControlTestService/Fail"
-	// ControlTestServiceEchoProcedure is the fully-qualified name of the ControlTestService's Echo RPC.
+	// ControlTestServiceEchoProcedure is the procedure name of the ControlTestService's Echo RPC.
 	ControlTestServiceEchoProcedure = "/slopbot.controltest.v1.ControlTestService/Echo"
-	// ControlTestServiceHangProcedure is the fully-qualified name of the ControlTestService's Hang RPC.
+	// ControlTestServiceHangProcedure is the procedure name of the ControlTestService's Hang RPC.
 	ControlTestServiceHangProcedure = "/slopbot.controltest.v1.ControlTestService/Hang"
-	// ControlTestServiceHelloProcedure is the fully-qualified name of the ControlTestService's Hello
-	// RPC.
+	// ControlTestServiceHelloProcedure is the procedure name of the ControlTestService's Hello RPC.
 	ControlTestServiceHelloProcedure = "/slopbot.controltest.v1.ControlTestService/Hello"
-	// ControlTestServiceCountProcedure is the fully-qualified name of the ControlTestService's Count
-	// RPC.
+	// ControlTestServiceCountProcedure is the procedure name of the ControlTestService's Count RPC.
 	ControlTestServiceCountProcedure = "/slopbot.controltest.v1.ControlTestService/Count"
-	// ControlTestServiceMyCountProcedure is the fully-qualified name of the ControlTestService's
-	// MyCount RPC.
+	// ControlTestServiceMyCountProcedure is the procedure name of the ControlTestService's MyCount RPC.
 	ControlTestServiceMyCountProcedure = "/slopbot.controltest.v1.ControlTestService/MyCount"
-	// ControlTestServiceForeverProcedure is the fully-qualified name of the ControlTestService's
-	// Forever RPC.
+	// ControlTestServiceForeverProcedure is the procedure name of the ControlTestService's Forever RPC.
 	ControlTestServiceForeverProcedure = "/slopbot.controltest.v1.ControlTestService/Forever"
-	// ControlTestServiceCutProcedure is the fully-qualified name of the ControlTestService's Cut RPC.
+	// ControlTestServiceCutProcedure is the procedure name of the ControlTestService's Cut RPC.
 	ControlTestServiceCutProcedure = "/slopbot.controltest.v1.ControlTestService/Cut"
-	// ControlTestServiceBrokenProcedure is the fully-qualified name of the ControlTestService's Broken
-	// RPC.
+	// ControlTestServiceBrokenProcedure is the procedure name of the ControlTestService's Broken RPC.
 	ControlTestServiceBrokenProcedure = "/slopbot.controltest.v1.ControlTestService/Broken"
-	// ControlTestServiceUnlabelledProcedure is the fully-qualified name of the ControlTestService's
+	// ControlTestServiceUnlabelledProcedure is the procedure name of the ControlTestService's
 	// Unlabelled RPC.
 	ControlTestServiceUnlabelledProcedure = "/slopbot.controltest.v1.ControlTestService/Unlabelled"
 )
 
+var (
+	controlTestServiceWhoAmISpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_controltest_v1_controltest_proto.Services().ByName("ControlTestService").Methods().ByName("WhoAmI"),
+			Procedure:  ControlTestServiceWhoAmIProcedure,
+		}
+	})
+	controlTestServiceMineSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_controltest_v1_controltest_proto.Services().ByName("ControlTestService").Methods().ByName("Mine"),
+			Procedure:  ControlTestServiceMineProcedure,
+		}
+	})
+	controlTestServiceTheirsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_controltest_v1_controltest_proto.Services().ByName("ControlTestService").Methods().ByName("Theirs"),
+			Procedure:  ControlTestServiceTheirsProcedure,
+		}
+	})
+	controlTestServiceFailSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_controltest_v1_controltest_proto.Services().ByName("ControlTestService").Methods().ByName("Fail"),
+			Procedure:  ControlTestServiceFailProcedure,
+		}
+	})
+	controlTestServiceEchoSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_controltest_v1_controltest_proto.Services().ByName("ControlTestService").Methods().ByName("Echo"),
+			Procedure:  ControlTestServiceEchoProcedure,
+		}
+	})
+	controlTestServiceHangSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_controltest_v1_controltest_proto.Services().ByName("ControlTestService").Methods().ByName("Hang"),
+			Procedure:  ControlTestServiceHangProcedure,
+		}
+	})
+	controlTestServiceHelloSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_controltest_v1_controltest_proto.Services().ByName("ControlTestService").Methods().ByName("Hello"),
+			Procedure:  ControlTestServiceHelloProcedure,
+		}
+	})
+	controlTestServiceCountSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeServer,
+			Schema:     v1.File_slopbot_controltest_v1_controltest_proto.Services().ByName("ControlTestService").Methods().ByName("Count"),
+			Procedure:  ControlTestServiceCountProcedure,
+		}
+	})
+	controlTestServiceMyCountSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeServer,
+			Schema:     v1.File_slopbot_controltest_v1_controltest_proto.Services().ByName("ControlTestService").Methods().ByName("MyCount"),
+			Procedure:  ControlTestServiceMyCountProcedure,
+		}
+	})
+	controlTestServiceForeverSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeServer,
+			Schema:     v1.File_slopbot_controltest_v1_controltest_proto.Services().ByName("ControlTestService").Methods().ByName("Forever"),
+			Procedure:  ControlTestServiceForeverProcedure,
+		}
+	})
+	controlTestServiceCutSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeServer,
+			Schema:     v1.File_slopbot_controltest_v1_controltest_proto.Services().ByName("ControlTestService").Methods().ByName("Cut"),
+			Procedure:  ControlTestServiceCutProcedure,
+		}
+	})
+	controlTestServiceBrokenSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeServer,
+			Schema:     v1.File_slopbot_controltest_v1_controltest_proto.Services().ByName("ControlTestService").Methods().ByName("Broken"),
+			Procedure:  ControlTestServiceBrokenProcedure,
+		}
+	})
+	controlTestServiceUnlabelledSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_controltest_v1_controltest_proto.Services().ByName("ControlTestService").Methods().ByName("Unlabelled"),
+			Procedure:  ControlTestServiceUnlabelledProcedure,
+		}
+	})
+)
+
 // ControlTestServiceClient is a client for the slopbot.controltest.v1.ControlTestService service.
 type ControlTestServiceClient interface {
-	WhoAmI(context.Context, *connect.Request[v1.WhoAmIRequest]) (*connect.Response[v1.WhoAmIResponse], error)
-	Mine(context.Context, *connect.Request[v1.MineRequest]) (*connect.Response[v1.MineResponse], error)
-	Theirs(context.Context, *connect.Request[v1.TheirsRequest]) (*connect.Response[v1.TheirsResponse], error)
-	Fail(context.Context, *connect.Request[v1.FailRequest]) (*connect.Response[v1.FailResponse], error)
-	Echo(context.Context, *connect.Request[v1.EchoRequest]) (*connect.Response[v1.EchoResponse], error)
-	Hang(context.Context, *connect.Request[v1.HangRequest]) (*connect.Response[v1.HangResponse], error)
-	Hello(context.Context, *connect.Request[v1.HelloRequest]) (*connect.Response[v1.HelloResponse], error)
-	Count(context.Context, *connect.Request[v1.CountRequest]) (*connect.ServerStreamForClient[v1.CountResponse], error)
-	MyCount(context.Context, *connect.Request[v1.MyCountRequest]) (*connect.ServerStreamForClient[v1.MyCountResponse], error)
-	Forever(context.Context, *connect.Request[v1.ForeverRequest]) (*connect.ServerStreamForClient[v1.ForeverResponse], error)
-	Cut(context.Context, *connect.Request[v1.CutRequest]) (*connect.ServerStreamForClient[v1.CutResponse], error)
-	Broken(context.Context, *connect.Request[v1.BrokenRequest]) (*connect.ServerStreamForClient[v1.BrokenResponse], error)
+	WhoAmI(context.Context, *v1.WhoAmIRequest) (*v1.WhoAmIResponse, error)
+	Mine(context.Context, *v1.MineRequest) (*v1.MineResponse, error)
+	Theirs(context.Context, *v1.TheirsRequest) (*v1.TheirsResponse, error)
+	Fail(context.Context, *v1.FailRequest) (*v1.FailResponse, error)
+	Echo(context.Context, *v1.EchoRequest) (*v1.EchoResponse, error)
+	Hang(context.Context, *v1.HangRequest) (*v1.HangResponse, error)
+	Hello(context.Context, *v1.HelloRequest) (*v1.HelloResponse, error)
+	Count(context.Context, *v1.CountRequest) (ControlTestServiceCountClientStream, error)
+	MyCount(context.Context, *v1.MyCountRequest) (ControlTestServiceMyCountClientStream, error)
+	Forever(context.Context, *v1.ForeverRequest) (ControlTestServiceForeverClientStream, error)
+	Cut(context.Context, *v1.CutRequest) (ControlTestServiceCutClientStream, error)
+	Broken(context.Context, *v1.BrokenRequest) (ControlTestServiceBrokenClientStream, error)
 	// Unlabelled has no caller: nothing may serve it.
-	Unlabelled(context.Context, *connect.Request[v1.UnlabelledRequest]) (*connect.Response[v1.UnlabelledResponse], error)
+	Unlabelled(context.Context, *v1.UnlabelledRequest) (*v1.UnlabelledResponse, error)
 }
 
 // NewControlTestServiceClient constructs a client for the slopbot.controltest.v1.ControlTestService
-// service. By default, it uses the Connect protocol with the binary Protobuf Codec, asks for
-// gzipped responses, and sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply
-// the connect.WithGRPC() or connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewControlTestServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) ControlTestServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	controlTestServiceMethods := v1.File_slopbot_controltest_v1_controltest_proto.Services().ByName("ControlTestService").Methods()
-	return &controlTestServiceClient{
-		whoAmI: connect.NewClient[v1.WhoAmIRequest, v1.WhoAmIResponse](
-			httpClient,
-			baseURL+ControlTestServiceWhoAmIProcedure,
-			connect.WithSchema(controlTestServiceMethods.ByName("WhoAmI")),
-			connect.WithClientOptions(opts...),
-		),
-		mine: connect.NewClient[v1.MineRequest, v1.MineResponse](
-			httpClient,
-			baseURL+ControlTestServiceMineProcedure,
-			connect.WithSchema(controlTestServiceMethods.ByName("Mine")),
-			connect.WithClientOptions(opts...),
-		),
-		theirs: connect.NewClient[v1.TheirsRequest, v1.TheirsResponse](
-			httpClient,
-			baseURL+ControlTestServiceTheirsProcedure,
-			connect.WithSchema(controlTestServiceMethods.ByName("Theirs")),
-			connect.WithClientOptions(opts...),
-		),
-		fail: connect.NewClient[v1.FailRequest, v1.FailResponse](
-			httpClient,
-			baseURL+ControlTestServiceFailProcedure,
-			connect.WithSchema(controlTestServiceMethods.ByName("Fail")),
-			connect.WithClientOptions(opts...),
-		),
-		echo: connect.NewClient[v1.EchoRequest, v1.EchoResponse](
-			httpClient,
-			baseURL+ControlTestServiceEchoProcedure,
-			connect.WithSchema(controlTestServiceMethods.ByName("Echo")),
-			connect.WithClientOptions(opts...),
-		),
-		hang: connect.NewClient[v1.HangRequest, v1.HangResponse](
-			httpClient,
-			baseURL+ControlTestServiceHangProcedure,
-			connect.WithSchema(controlTestServiceMethods.ByName("Hang")),
-			connect.WithClientOptions(opts...),
-		),
-		hello: connect.NewClient[v1.HelloRequest, v1.HelloResponse](
-			httpClient,
-			baseURL+ControlTestServiceHelloProcedure,
-			connect.WithSchema(controlTestServiceMethods.ByName("Hello")),
-			connect.WithClientOptions(opts...),
-		),
-		count: connect.NewClient[v1.CountRequest, v1.CountResponse](
-			httpClient,
-			baseURL+ControlTestServiceCountProcedure,
-			connect.WithSchema(controlTestServiceMethods.ByName("Count")),
-			connect.WithClientOptions(opts...),
-		),
-		myCount: connect.NewClient[v1.MyCountRequest, v1.MyCountResponse](
-			httpClient,
-			baseURL+ControlTestServiceMyCountProcedure,
-			connect.WithSchema(controlTestServiceMethods.ByName("MyCount")),
-			connect.WithClientOptions(opts...),
-		),
-		forever: connect.NewClient[v1.ForeverRequest, v1.ForeverResponse](
-			httpClient,
-			baseURL+ControlTestServiceForeverProcedure,
-			connect.WithSchema(controlTestServiceMethods.ByName("Forever")),
-			connect.WithClientOptions(opts...),
-		),
-		cut: connect.NewClient[v1.CutRequest, v1.CutResponse](
-			httpClient,
-			baseURL+ControlTestServiceCutProcedure,
-			connect.WithSchema(controlTestServiceMethods.ByName("Cut")),
-			connect.WithClientOptions(opts...),
-		),
-		broken: connect.NewClient[v1.BrokenRequest, v1.BrokenResponse](
-			httpClient,
-			baseURL+ControlTestServiceBrokenProcedure,
-			connect.WithSchema(controlTestServiceMethods.ByName("Broken")),
-			connect.WithClientOptions(opts...),
-		),
-		unlabelled: connect.NewClient[v1.UnlabelledRequest, v1.UnlabelledResponse](
-			httpClient,
-			baseURL+ControlTestServiceUnlabelledProcedure,
-			connect.WithSchema(controlTestServiceMethods.ByName("Unlabelled")),
-			connect.WithClientOptions(opts...),
-		),
+// service. Multiple service clients may share a single connect.Client.
+func NewControlTestServiceClient(client *connect.Client) ControlTestServiceClient {
+	return &controlTestServiceClient{client: client}
+}
+
+// ControlTestServiceCountClientStream is the client stream for the ControlTestService's Count RPC.
+type ControlTestServiceCountClientStream struct {
+	stream connect.ClientStream
+}
+
+// Receive returns the next response message from the server.
+func (s ControlTestServiceCountClientStream) Receive() (*v1.CountResponse, error) {
+	var res v1.CountResponse
+	if err := s.stream.Receive(&res); err != nil {
+		return nil, err
 	}
+	return &res, nil
 }
 
-// controlTestServiceClient implements ControlTestServiceClient.
-type controlTestServiceClient struct {
-	whoAmI     *connect.Client[v1.WhoAmIRequest, v1.WhoAmIResponse]
-	mine       *connect.Client[v1.MineRequest, v1.MineResponse]
-	theirs     *connect.Client[v1.TheirsRequest, v1.TheirsResponse]
-	fail       *connect.Client[v1.FailRequest, v1.FailResponse]
-	echo       *connect.Client[v1.EchoRequest, v1.EchoResponse]
-	hang       *connect.Client[v1.HangRequest, v1.HangResponse]
-	hello      *connect.Client[v1.HelloRequest, v1.HelloResponse]
-	count      *connect.Client[v1.CountRequest, v1.CountResponse]
-	myCount    *connect.Client[v1.MyCountRequest, v1.MyCountResponse]
-	forever    *connect.Client[v1.ForeverRequest, v1.ForeverResponse]
-	cut        *connect.Client[v1.CutRequest, v1.CutResponse]
-	broken     *connect.Client[v1.BrokenRequest, v1.BrokenResponse]
-	unlabelled *connect.Client[v1.UnlabelledRequest, v1.UnlabelledResponse]
+// Close releases the stream's resources. It is idempotent and is typically deferred to clean up a
+// stream abandoned before io.EOF.
+func (s ControlTestServiceCountClientStream) Close() error {
+	return s.stream.Close()
 }
 
-// WhoAmI calls slopbot.controltest.v1.ControlTestService.WhoAmI.
-func (c *controlTestServiceClient) WhoAmI(ctx context.Context, req *connect.Request[v1.WhoAmIRequest]) (*connect.Response[v1.WhoAmIResponse], error) {
-	return c.whoAmI.CallUnary(ctx, req)
+// ControlTestServiceMyCountClientStream is the client stream for the ControlTestService's MyCount
+// RPC.
+type ControlTestServiceMyCountClientStream struct {
+	stream connect.ClientStream
 }
 
-// Mine calls slopbot.controltest.v1.ControlTestService.Mine.
-func (c *controlTestServiceClient) Mine(ctx context.Context, req *connect.Request[v1.MineRequest]) (*connect.Response[v1.MineResponse], error) {
-	return c.mine.CallUnary(ctx, req)
+// Receive returns the next response message from the server.
+func (s ControlTestServiceMyCountClientStream) Receive() (*v1.MyCountResponse, error) {
+	var res v1.MyCountResponse
+	if err := s.stream.Receive(&res); err != nil {
+		return nil, err
+	}
+	return &res, nil
 }
 
-// Theirs calls slopbot.controltest.v1.ControlTestService.Theirs.
-func (c *controlTestServiceClient) Theirs(ctx context.Context, req *connect.Request[v1.TheirsRequest]) (*connect.Response[v1.TheirsResponse], error) {
-	return c.theirs.CallUnary(ctx, req)
+// Close releases the stream's resources. It is idempotent and is typically deferred to clean up a
+// stream abandoned before io.EOF.
+func (s ControlTestServiceMyCountClientStream) Close() error {
+	return s.stream.Close()
 }
 
-// Fail calls slopbot.controltest.v1.ControlTestService.Fail.
-func (c *controlTestServiceClient) Fail(ctx context.Context, req *connect.Request[v1.FailRequest]) (*connect.Response[v1.FailResponse], error) {
-	return c.fail.CallUnary(ctx, req)
+// ControlTestServiceForeverClientStream is the client stream for the ControlTestService's Forever
+// RPC.
+type ControlTestServiceForeverClientStream struct {
+	stream connect.ClientStream
 }
 
-// Echo calls slopbot.controltest.v1.ControlTestService.Echo.
-func (c *controlTestServiceClient) Echo(ctx context.Context, req *connect.Request[v1.EchoRequest]) (*connect.Response[v1.EchoResponse], error) {
-	return c.echo.CallUnary(ctx, req)
+// Receive returns the next response message from the server.
+func (s ControlTestServiceForeverClientStream) Receive() (*v1.ForeverResponse, error) {
+	var res v1.ForeverResponse
+	if err := s.stream.Receive(&res); err != nil {
+		return nil, err
+	}
+	return &res, nil
 }
 
-// Hang calls slopbot.controltest.v1.ControlTestService.Hang.
-func (c *controlTestServiceClient) Hang(ctx context.Context, req *connect.Request[v1.HangRequest]) (*connect.Response[v1.HangResponse], error) {
-	return c.hang.CallUnary(ctx, req)
+// Close releases the stream's resources. It is idempotent and is typically deferred to clean up a
+// stream abandoned before io.EOF.
+func (s ControlTestServiceForeverClientStream) Close() error {
+	return s.stream.Close()
 }
 
-// Hello calls slopbot.controltest.v1.ControlTestService.Hello.
-func (c *controlTestServiceClient) Hello(ctx context.Context, req *connect.Request[v1.HelloRequest]) (*connect.Response[v1.HelloResponse], error) {
-	return c.hello.CallUnary(ctx, req)
+// ControlTestServiceCutClientStream is the client stream for the ControlTestService's Cut RPC.
+type ControlTestServiceCutClientStream struct {
+	stream connect.ClientStream
 }
 
-// Count calls slopbot.controltest.v1.ControlTestService.Count.
-func (c *controlTestServiceClient) Count(ctx context.Context, req *connect.Request[v1.CountRequest]) (*connect.ServerStreamForClient[v1.CountResponse], error) {
-	return c.count.CallServerStream(ctx, req)
+// Receive returns the next response message from the server.
+func (s ControlTestServiceCutClientStream) Receive() (*v1.CutResponse, error) {
+	var res v1.CutResponse
+	if err := s.stream.Receive(&res); err != nil {
+		return nil, err
+	}
+	return &res, nil
 }
 
-// MyCount calls slopbot.controltest.v1.ControlTestService.MyCount.
-func (c *controlTestServiceClient) MyCount(ctx context.Context, req *connect.Request[v1.MyCountRequest]) (*connect.ServerStreamForClient[v1.MyCountResponse], error) {
-	return c.myCount.CallServerStream(ctx, req)
+// Close releases the stream's resources. It is idempotent and is typically deferred to clean up a
+// stream abandoned before io.EOF.
+func (s ControlTestServiceCutClientStream) Close() error {
+	return s.stream.Close()
 }
 
-// Forever calls slopbot.controltest.v1.ControlTestService.Forever.
-func (c *controlTestServiceClient) Forever(ctx context.Context, req *connect.Request[v1.ForeverRequest]) (*connect.ServerStreamForClient[v1.ForeverResponse], error) {
-	return c.forever.CallServerStream(ctx, req)
+// ControlTestServiceBrokenClientStream is the client stream for the ControlTestService's Broken
+// RPC.
+type ControlTestServiceBrokenClientStream struct {
+	stream connect.ClientStream
 }
 
-// Cut calls slopbot.controltest.v1.ControlTestService.Cut.
-func (c *controlTestServiceClient) Cut(ctx context.Context, req *connect.Request[v1.CutRequest]) (*connect.ServerStreamForClient[v1.CutResponse], error) {
-	return c.cut.CallServerStream(ctx, req)
+// Receive returns the next response message from the server.
+func (s ControlTestServiceBrokenClientStream) Receive() (*v1.BrokenResponse, error) {
+	var res v1.BrokenResponse
+	if err := s.stream.Receive(&res); err != nil {
+		return nil, err
+	}
+	return &res, nil
 }
 
-// Broken calls slopbot.controltest.v1.ControlTestService.Broken.
-func (c *controlTestServiceClient) Broken(ctx context.Context, req *connect.Request[v1.BrokenRequest]) (*connect.ServerStreamForClient[v1.BrokenResponse], error) {
-	return c.broken.CallServerStream(ctx, req)
-}
-
-// Unlabelled calls slopbot.controltest.v1.ControlTestService.Unlabelled.
-func (c *controlTestServiceClient) Unlabelled(ctx context.Context, req *connect.Request[v1.UnlabelledRequest]) (*connect.Response[v1.UnlabelledResponse], error) {
-	return c.unlabelled.CallUnary(ctx, req)
+// Close releases the stream's resources. It is idempotent and is typically deferred to clean up a
+// stream abandoned before io.EOF.
+func (s ControlTestServiceBrokenClientStream) Close() error {
+	return s.stream.Close()
 }
 
 // ControlTestServiceHandler is an implementation of the slopbot.controltest.v1.ControlTestService
 // service.
 type ControlTestServiceHandler interface {
-	WhoAmI(context.Context, *connect.Request[v1.WhoAmIRequest]) (*connect.Response[v1.WhoAmIResponse], error)
-	Mine(context.Context, *connect.Request[v1.MineRequest]) (*connect.Response[v1.MineResponse], error)
-	Theirs(context.Context, *connect.Request[v1.TheirsRequest]) (*connect.Response[v1.TheirsResponse], error)
-	Fail(context.Context, *connect.Request[v1.FailRequest]) (*connect.Response[v1.FailResponse], error)
-	Echo(context.Context, *connect.Request[v1.EchoRequest]) (*connect.Response[v1.EchoResponse], error)
-	Hang(context.Context, *connect.Request[v1.HangRequest]) (*connect.Response[v1.HangResponse], error)
-	Hello(context.Context, *connect.Request[v1.HelloRequest]) (*connect.Response[v1.HelloResponse], error)
-	Count(context.Context, *connect.Request[v1.CountRequest], *connect.ServerStream[v1.CountResponse]) error
-	MyCount(context.Context, *connect.Request[v1.MyCountRequest], *connect.ServerStream[v1.MyCountResponse]) error
-	Forever(context.Context, *connect.Request[v1.ForeverRequest], *connect.ServerStream[v1.ForeverResponse]) error
-	Cut(context.Context, *connect.Request[v1.CutRequest], *connect.ServerStream[v1.CutResponse]) error
-	Broken(context.Context, *connect.Request[v1.BrokenRequest], *connect.ServerStream[v1.BrokenResponse]) error
+	WhoAmI(context.Context, *v1.WhoAmIRequest) (*v1.WhoAmIResponse, error)
+	Mine(context.Context, *v1.MineRequest) (*v1.MineResponse, error)
+	Theirs(context.Context, *v1.TheirsRequest) (*v1.TheirsResponse, error)
+	Fail(context.Context, *v1.FailRequest) (*v1.FailResponse, error)
+	Echo(context.Context, *v1.EchoRequest) (*v1.EchoResponse, error)
+	Hang(context.Context, *v1.HangRequest) (*v1.HangResponse, error)
+	Hello(context.Context, *v1.HelloRequest) (*v1.HelloResponse, error)
+	Count(context.Context, *v1.CountRequest, ControlTestServiceCountServerStream) error
+	MyCount(context.Context, *v1.MyCountRequest, ControlTestServiceMyCountServerStream) error
+	Forever(context.Context, *v1.ForeverRequest, ControlTestServiceForeverServerStream) error
+	Cut(context.Context, *v1.CutRequest, ControlTestServiceCutServerStream) error
+	Broken(context.Context, *v1.BrokenRequest, ControlTestServiceBrokenServerStream) error
 	// Unlabelled has no caller: nothing may serve it.
-	Unlabelled(context.Context, *connect.Request[v1.UnlabelledRequest]) (*connect.Response[v1.UnlabelledResponse], error)
+	Unlabelled(context.Context, *v1.UnlabelledRequest) (*v1.UnlabelledResponse, error)
 }
 
-// NewControlTestServiceHandler builds an HTTP handler from the service implementation. It returns
-// the path on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewControlTestServiceHandler(svc ControlTestServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	controlTestServiceMethods := v1.File_slopbot_controltest_v1_controltest_proto.Services().ByName("ControlTestService").Methods()
-	controlTestServiceWhoAmIHandler := connect.NewUnaryHandler(
-		ControlTestServiceWhoAmIProcedure,
-		svc.WhoAmI,
-		connect.WithSchema(controlTestServiceMethods.ByName("WhoAmI")),
-		connect.WithHandlerOptions(opts...),
+// RegisterControlTestServiceHandler registers svc as the slopbot.controltest.v1.ControlTestService
+// implementation on server.
+func RegisterControlTestServiceHandler(server *connect.Server, svc ControlTestServiceHandler) {
+	adapter := controlTestServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: controlTestServiceWhoAmISpec(), Handler: adapter.whoAmI},
+		connect.Method{Spec: controlTestServiceMineSpec(), Handler: adapter.mine},
+		connect.Method{Spec: controlTestServiceTheirsSpec(), Handler: adapter.theirs},
+		connect.Method{Spec: controlTestServiceFailSpec(), Handler: adapter.fail},
+		connect.Method{Spec: controlTestServiceEchoSpec(), Handler: adapter.echo},
+		connect.Method{Spec: controlTestServiceHangSpec(), Handler: adapter.hang},
+		connect.Method{Spec: controlTestServiceHelloSpec(), Handler: adapter.hello},
+		connect.Method{Spec: controlTestServiceCountSpec(), Handler: adapter.count},
+		connect.Method{Spec: controlTestServiceMyCountSpec(), Handler: adapter.myCount},
+		connect.Method{Spec: controlTestServiceForeverSpec(), Handler: adapter.forever},
+		connect.Method{Spec: controlTestServiceCutSpec(), Handler: adapter.cut},
+		connect.Method{Spec: controlTestServiceBrokenSpec(), Handler: adapter.broken},
+		connect.Method{Spec: controlTestServiceUnlabelledSpec(), Handler: adapter.unlabelled},
 	)
-	controlTestServiceMineHandler := connect.NewUnaryHandler(
-		ControlTestServiceMineProcedure,
-		svc.Mine,
-		connect.WithSchema(controlTestServiceMethods.ByName("Mine")),
-		connect.WithHandlerOptions(opts...),
-	)
-	controlTestServiceTheirsHandler := connect.NewUnaryHandler(
-		ControlTestServiceTheirsProcedure,
-		svc.Theirs,
-		connect.WithSchema(controlTestServiceMethods.ByName("Theirs")),
-		connect.WithHandlerOptions(opts...),
-	)
-	controlTestServiceFailHandler := connect.NewUnaryHandler(
-		ControlTestServiceFailProcedure,
-		svc.Fail,
-		connect.WithSchema(controlTestServiceMethods.ByName("Fail")),
-		connect.WithHandlerOptions(opts...),
-	)
-	controlTestServiceEchoHandler := connect.NewUnaryHandler(
-		ControlTestServiceEchoProcedure,
-		svc.Echo,
-		connect.WithSchema(controlTestServiceMethods.ByName("Echo")),
-		connect.WithHandlerOptions(opts...),
-	)
-	controlTestServiceHangHandler := connect.NewUnaryHandler(
-		ControlTestServiceHangProcedure,
-		svc.Hang,
-		connect.WithSchema(controlTestServiceMethods.ByName("Hang")),
-		connect.WithHandlerOptions(opts...),
-	)
-	controlTestServiceHelloHandler := connect.NewUnaryHandler(
-		ControlTestServiceHelloProcedure,
-		svc.Hello,
-		connect.WithSchema(controlTestServiceMethods.ByName("Hello")),
-		connect.WithHandlerOptions(opts...),
-	)
-	controlTestServiceCountHandler := connect.NewServerStreamHandler(
-		ControlTestServiceCountProcedure,
-		svc.Count,
-		connect.WithSchema(controlTestServiceMethods.ByName("Count")),
-		connect.WithHandlerOptions(opts...),
-	)
-	controlTestServiceMyCountHandler := connect.NewServerStreamHandler(
-		ControlTestServiceMyCountProcedure,
-		svc.MyCount,
-		connect.WithSchema(controlTestServiceMethods.ByName("MyCount")),
-		connect.WithHandlerOptions(opts...),
-	)
-	controlTestServiceForeverHandler := connect.NewServerStreamHandler(
-		ControlTestServiceForeverProcedure,
-		svc.Forever,
-		connect.WithSchema(controlTestServiceMethods.ByName("Forever")),
-		connect.WithHandlerOptions(opts...),
-	)
-	controlTestServiceCutHandler := connect.NewServerStreamHandler(
-		ControlTestServiceCutProcedure,
-		svc.Cut,
-		connect.WithSchema(controlTestServiceMethods.ByName("Cut")),
-		connect.WithHandlerOptions(opts...),
-	)
-	controlTestServiceBrokenHandler := connect.NewServerStreamHandler(
-		ControlTestServiceBrokenProcedure,
-		svc.Broken,
-		connect.WithSchema(controlTestServiceMethods.ByName("Broken")),
-		connect.WithHandlerOptions(opts...),
-	)
-	controlTestServiceUnlabelledHandler := connect.NewUnaryHandler(
-		ControlTestServiceUnlabelledProcedure,
-		svc.Unlabelled,
-		connect.WithSchema(controlTestServiceMethods.ByName("Unlabelled")),
-		connect.WithHandlerOptions(opts...),
-	)
-	return "/slopbot.controltest.v1.ControlTestService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case ControlTestServiceWhoAmIProcedure:
-			controlTestServiceWhoAmIHandler.ServeHTTP(w, r)
-		case ControlTestServiceMineProcedure:
-			controlTestServiceMineHandler.ServeHTTP(w, r)
-		case ControlTestServiceTheirsProcedure:
-			controlTestServiceTheirsHandler.ServeHTTP(w, r)
-		case ControlTestServiceFailProcedure:
-			controlTestServiceFailHandler.ServeHTTP(w, r)
-		case ControlTestServiceEchoProcedure:
-			controlTestServiceEchoHandler.ServeHTTP(w, r)
-		case ControlTestServiceHangProcedure:
-			controlTestServiceHangHandler.ServeHTTP(w, r)
-		case ControlTestServiceHelloProcedure:
-			controlTestServiceHelloHandler.ServeHTTP(w, r)
-		case ControlTestServiceCountProcedure:
-			controlTestServiceCountHandler.ServeHTTP(w, r)
-		case ControlTestServiceMyCountProcedure:
-			controlTestServiceMyCountHandler.ServeHTTP(w, r)
-		case ControlTestServiceForeverProcedure:
-			controlTestServiceForeverHandler.ServeHTTP(w, r)
-		case ControlTestServiceCutProcedure:
-			controlTestServiceCutHandler.ServeHTTP(w, r)
-		case ControlTestServiceBrokenProcedure:
-			controlTestServiceBrokenHandler.ServeHTTP(w, r)
-		case ControlTestServiceUnlabelledProcedure:
-			controlTestServiceUnlabelledHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
+}
+
+// ControlTestServiceCountServerStream is the server stream for the ControlTestService's Count RPC.
+type ControlTestServiceCountServerStream struct {
+	stream connect.ServerStream
+}
+
+// SendHeaders flushes the response headers without a message. The first Send does this implicitly.
+func (s ControlTestServiceCountServerStream) SendHeaders() error {
+	return s.stream.SendHeaders()
+}
+
+// Send sends a response message to the client.
+func (s ControlTestServiceCountServerStream) Send(res *v1.CountResponse) error {
+	return s.stream.Send(res)
+}
+
+// ControlTestServiceMyCountServerStream is the server stream for the ControlTestService's MyCount
+// RPC.
+type ControlTestServiceMyCountServerStream struct {
+	stream connect.ServerStream
+}
+
+// SendHeaders flushes the response headers without a message. The first Send does this implicitly.
+func (s ControlTestServiceMyCountServerStream) SendHeaders() error {
+	return s.stream.SendHeaders()
+}
+
+// Send sends a response message to the client.
+func (s ControlTestServiceMyCountServerStream) Send(res *v1.MyCountResponse) error {
+	return s.stream.Send(res)
+}
+
+// ControlTestServiceForeverServerStream is the server stream for the ControlTestService's Forever
+// RPC.
+type ControlTestServiceForeverServerStream struct {
+	stream connect.ServerStream
+}
+
+// SendHeaders flushes the response headers without a message. The first Send does this implicitly.
+func (s ControlTestServiceForeverServerStream) SendHeaders() error {
+	return s.stream.SendHeaders()
+}
+
+// Send sends a response message to the client.
+func (s ControlTestServiceForeverServerStream) Send(res *v1.ForeverResponse) error {
+	return s.stream.Send(res)
+}
+
+// ControlTestServiceCutServerStream is the server stream for the ControlTestService's Cut RPC.
+type ControlTestServiceCutServerStream struct {
+	stream connect.ServerStream
+}
+
+// SendHeaders flushes the response headers without a message. The first Send does this implicitly.
+func (s ControlTestServiceCutServerStream) SendHeaders() error {
+	return s.stream.SendHeaders()
+}
+
+// Send sends a response message to the client.
+func (s ControlTestServiceCutServerStream) Send(res *v1.CutResponse) error {
+	return s.stream.Send(res)
+}
+
+// ControlTestServiceBrokenServerStream is the server stream for the ControlTestService's Broken
+// RPC.
+type ControlTestServiceBrokenServerStream struct {
+	stream connect.ServerStream
+}
+
+// SendHeaders flushes the response headers without a message. The first Send does this implicitly.
+func (s ControlTestServiceBrokenServerStream) SendHeaders() error {
+	return s.stream.SendHeaders()
+}
+
+// Send sends a response message to the client.
+func (s ControlTestServiceBrokenServerStream) Send(res *v1.BrokenResponse) error {
+	return s.stream.Send(res)
 }
 
 // UnimplementedControlTestServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedControlTestServiceHandler struct{}
 
-func (UnimplementedControlTestServiceHandler) WhoAmI(context.Context, *connect.Request[v1.WhoAmIRequest]) (*connect.Response[v1.WhoAmIResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.controltest.v1.ControlTestService.WhoAmI is not implemented"))
+func (UnimplementedControlTestServiceHandler) WhoAmI(context.Context, *v1.WhoAmIRequest) (*v1.WhoAmIResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.controltest.v1.ControlTestService.WhoAmI is not implemented")
 }
 
-func (UnimplementedControlTestServiceHandler) Mine(context.Context, *connect.Request[v1.MineRequest]) (*connect.Response[v1.MineResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.controltest.v1.ControlTestService.Mine is not implemented"))
+func (UnimplementedControlTestServiceHandler) Mine(context.Context, *v1.MineRequest) (*v1.MineResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.controltest.v1.ControlTestService.Mine is not implemented")
 }
 
-func (UnimplementedControlTestServiceHandler) Theirs(context.Context, *connect.Request[v1.TheirsRequest]) (*connect.Response[v1.TheirsResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.controltest.v1.ControlTestService.Theirs is not implemented"))
+func (UnimplementedControlTestServiceHandler) Theirs(context.Context, *v1.TheirsRequest) (*v1.TheirsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.controltest.v1.ControlTestService.Theirs is not implemented")
 }
 
-func (UnimplementedControlTestServiceHandler) Fail(context.Context, *connect.Request[v1.FailRequest]) (*connect.Response[v1.FailResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.controltest.v1.ControlTestService.Fail is not implemented"))
+func (UnimplementedControlTestServiceHandler) Fail(context.Context, *v1.FailRequest) (*v1.FailResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.controltest.v1.ControlTestService.Fail is not implemented")
 }
 
-func (UnimplementedControlTestServiceHandler) Echo(context.Context, *connect.Request[v1.EchoRequest]) (*connect.Response[v1.EchoResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.controltest.v1.ControlTestService.Echo is not implemented"))
+func (UnimplementedControlTestServiceHandler) Echo(context.Context, *v1.EchoRequest) (*v1.EchoResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.controltest.v1.ControlTestService.Echo is not implemented")
 }
 
-func (UnimplementedControlTestServiceHandler) Hang(context.Context, *connect.Request[v1.HangRequest]) (*connect.Response[v1.HangResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.controltest.v1.ControlTestService.Hang is not implemented"))
+func (UnimplementedControlTestServiceHandler) Hang(context.Context, *v1.HangRequest) (*v1.HangResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.controltest.v1.ControlTestService.Hang is not implemented")
 }
 
-func (UnimplementedControlTestServiceHandler) Hello(context.Context, *connect.Request[v1.HelloRequest]) (*connect.Response[v1.HelloResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.controltest.v1.ControlTestService.Hello is not implemented"))
+func (UnimplementedControlTestServiceHandler) Hello(context.Context, *v1.HelloRequest) (*v1.HelloResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.controltest.v1.ControlTestService.Hello is not implemented")
 }
 
-func (UnimplementedControlTestServiceHandler) Count(context.Context, *connect.Request[v1.CountRequest], *connect.ServerStream[v1.CountResponse]) error {
-	return connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.controltest.v1.ControlTestService.Count is not implemented"))
+func (UnimplementedControlTestServiceHandler) Count(context.Context, *v1.CountRequest, ControlTestServiceCountServerStream) error {
+	return connect.NewError(connect.CodeUnimplemented, "slopbot.controltest.v1.ControlTestService.Count is not implemented")
 }
 
-func (UnimplementedControlTestServiceHandler) MyCount(context.Context, *connect.Request[v1.MyCountRequest], *connect.ServerStream[v1.MyCountResponse]) error {
-	return connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.controltest.v1.ControlTestService.MyCount is not implemented"))
+func (UnimplementedControlTestServiceHandler) MyCount(context.Context, *v1.MyCountRequest, ControlTestServiceMyCountServerStream) error {
+	return connect.NewError(connect.CodeUnimplemented, "slopbot.controltest.v1.ControlTestService.MyCount is not implemented")
 }
 
-func (UnimplementedControlTestServiceHandler) Forever(context.Context, *connect.Request[v1.ForeverRequest], *connect.ServerStream[v1.ForeverResponse]) error {
-	return connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.controltest.v1.ControlTestService.Forever is not implemented"))
+func (UnimplementedControlTestServiceHandler) Forever(context.Context, *v1.ForeverRequest, ControlTestServiceForeverServerStream) error {
+	return connect.NewError(connect.CodeUnimplemented, "slopbot.controltest.v1.ControlTestService.Forever is not implemented")
 }
 
-func (UnimplementedControlTestServiceHandler) Cut(context.Context, *connect.Request[v1.CutRequest], *connect.ServerStream[v1.CutResponse]) error {
-	return connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.controltest.v1.ControlTestService.Cut is not implemented"))
+func (UnimplementedControlTestServiceHandler) Cut(context.Context, *v1.CutRequest, ControlTestServiceCutServerStream) error {
+	return connect.NewError(connect.CodeUnimplemented, "slopbot.controltest.v1.ControlTestService.Cut is not implemented")
 }
 
-func (UnimplementedControlTestServiceHandler) Broken(context.Context, *connect.Request[v1.BrokenRequest], *connect.ServerStream[v1.BrokenResponse]) error {
-	return connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.controltest.v1.ControlTestService.Broken is not implemented"))
+func (UnimplementedControlTestServiceHandler) Broken(context.Context, *v1.BrokenRequest, ControlTestServiceBrokenServerStream) error {
+	return connect.NewError(connect.CodeUnimplemented, "slopbot.controltest.v1.ControlTestService.Broken is not implemented")
 }
 
-func (UnimplementedControlTestServiceHandler) Unlabelled(context.Context, *connect.Request[v1.UnlabelledRequest]) (*connect.Response[v1.UnlabelledResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.controltest.v1.ControlTestService.Unlabelled is not implemented"))
+func (UnimplementedControlTestServiceHandler) Unlabelled(context.Context, *v1.UnlabelledRequest) (*v1.UnlabelledResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.controltest.v1.ControlTestService.Unlabelled is not implemented")
+}
+
+type controlTestServiceClient struct {
+	client *connect.Client
+}
+
+func (c *controlTestServiceClient) WhoAmI(ctx context.Context, req *v1.WhoAmIRequest) (*v1.WhoAmIResponse, error) {
+	var res v1.WhoAmIResponse
+	if err := c.client.CallUnary(ctx, controlTestServiceWhoAmISpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *controlTestServiceClient) Mine(ctx context.Context, req *v1.MineRequest) (*v1.MineResponse, error) {
+	var res v1.MineResponse
+	if err := c.client.CallUnary(ctx, controlTestServiceMineSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *controlTestServiceClient) Theirs(ctx context.Context, req *v1.TheirsRequest) (*v1.TheirsResponse, error) {
+	var res v1.TheirsResponse
+	if err := c.client.CallUnary(ctx, controlTestServiceTheirsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *controlTestServiceClient) Fail(ctx context.Context, req *v1.FailRequest) (*v1.FailResponse, error) {
+	var res v1.FailResponse
+	if err := c.client.CallUnary(ctx, controlTestServiceFailSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *controlTestServiceClient) Echo(ctx context.Context, req *v1.EchoRequest) (*v1.EchoResponse, error) {
+	var res v1.EchoResponse
+	if err := c.client.CallUnary(ctx, controlTestServiceEchoSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *controlTestServiceClient) Hang(ctx context.Context, req *v1.HangRequest) (*v1.HangResponse, error) {
+	var res v1.HangResponse
+	if err := c.client.CallUnary(ctx, controlTestServiceHangSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *controlTestServiceClient) Hello(ctx context.Context, req *v1.HelloRequest) (*v1.HelloResponse, error) {
+	var res v1.HelloResponse
+	if err := c.client.CallUnary(ctx, controlTestServiceHelloSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *controlTestServiceClient) Count(ctx context.Context, req *v1.CountRequest) (ControlTestServiceCountClientStream, error) {
+	stream, err := c.client.CallServerStream(ctx, controlTestServiceCountSpec(), req)
+	if err != nil {
+		return ControlTestServiceCountClientStream{}, err
+	}
+	return ControlTestServiceCountClientStream{stream: stream}, nil
+}
+
+func (c *controlTestServiceClient) MyCount(ctx context.Context, req *v1.MyCountRequest) (ControlTestServiceMyCountClientStream, error) {
+	stream, err := c.client.CallServerStream(ctx, controlTestServiceMyCountSpec(), req)
+	if err != nil {
+		return ControlTestServiceMyCountClientStream{}, err
+	}
+	return ControlTestServiceMyCountClientStream{stream: stream}, nil
+}
+
+func (c *controlTestServiceClient) Forever(ctx context.Context, req *v1.ForeverRequest) (ControlTestServiceForeverClientStream, error) {
+	stream, err := c.client.CallServerStream(ctx, controlTestServiceForeverSpec(), req)
+	if err != nil {
+		return ControlTestServiceForeverClientStream{}, err
+	}
+	return ControlTestServiceForeverClientStream{stream: stream}, nil
+}
+
+func (c *controlTestServiceClient) Cut(ctx context.Context, req *v1.CutRequest) (ControlTestServiceCutClientStream, error) {
+	stream, err := c.client.CallServerStream(ctx, controlTestServiceCutSpec(), req)
+	if err != nil {
+		return ControlTestServiceCutClientStream{}, err
+	}
+	return ControlTestServiceCutClientStream{stream: stream}, nil
+}
+
+func (c *controlTestServiceClient) Broken(ctx context.Context, req *v1.BrokenRequest) (ControlTestServiceBrokenClientStream, error) {
+	stream, err := c.client.CallServerStream(ctx, controlTestServiceBrokenSpec(), req)
+	if err != nil {
+		return ControlTestServiceBrokenClientStream{}, err
+	}
+	return ControlTestServiceBrokenClientStream{stream: stream}, nil
+}
+
+func (c *controlTestServiceClient) Unlabelled(ctx context.Context, req *v1.UnlabelledRequest) (*v1.UnlabelledResponse, error) {
+	var res v1.UnlabelledResponse
+	if err := c.client.CallUnary(ctx, controlTestServiceUnlabelledSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type controlTestServiceHandler struct{ svc ControlTestServiceHandler }
+
+func (h controlTestServiceHandler) whoAmI(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.WhoAmIRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.WhoAmI(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h controlTestServiceHandler) mine(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.MineRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.Mine(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h controlTestServiceHandler) theirs(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.TheirsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.Theirs(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h controlTestServiceHandler) fail(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.FailRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.Fail(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h controlTestServiceHandler) echo(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.EchoRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.Echo(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h controlTestServiceHandler) hang(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.HangRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.Hang(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h controlTestServiceHandler) hello(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.HelloRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.Hello(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h controlTestServiceHandler) count(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.CountRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	return h.svc.Count(ctx, &req, ControlTestServiceCountServerStream{stream: stream})
+}
+
+func (h controlTestServiceHandler) myCount(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.MyCountRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	return h.svc.MyCount(ctx, &req, ControlTestServiceMyCountServerStream{stream: stream})
+}
+
+func (h controlTestServiceHandler) forever(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ForeverRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	return h.svc.Forever(ctx, &req, ControlTestServiceForeverServerStream{stream: stream})
+}
+
+func (h controlTestServiceHandler) cut(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.CutRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	return h.svc.Cut(ctx, &req, ControlTestServiceCutServerStream{stream: stream})
+}
+
+func (h controlTestServiceHandler) broken(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.BrokenRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	return h.svc.Broken(ctx, &req, ControlTestServiceBrokenServerStream{stream: stream})
+}
+
+func (h controlTestServiceHandler) unlabelled(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.UnlabelledRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.Unlabelled(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
 }

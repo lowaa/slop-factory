@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 
+	kitrpc "github.com/lowaa/go-server-kit/web/rpc"
+
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/logx"
 )
@@ -45,6 +47,10 @@ type Server struct {
 	// a handler can tell the daemon stopping from its client going away.
 	stopping chan struct{}
 
+	rpcs     *kitrpc.Server
+	bindings map[string]*binding
+	mounted  sync.Once
+
 	routesMu sync.Mutex
 	routes   []RouteInfo
 
@@ -73,7 +79,8 @@ func NewServer(o *ServerOptions) *Server {
 		apiVersion = api.Version
 	}
 	s := &Server{mux: http.NewServeMux(), logger: o.Logger, errors: errs, version: o.Version, api: apiVersion,
-		stopping: make(chan struct{})}
+		stopping: make(chan struct{}), bindings: map[string]*binding{}}
+	s.rpcs = s.newRPCs()
 	// A route this daemon doesn't have is coded too, so a newer CLI can
 	// tell an older daemon from a bad request.
 	s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
@@ -97,14 +104,26 @@ func (s *Server) request(r *http.Request, route string) *Request {
 	return &Request{Request: r, By: PrincipalFrom(r.Context()), ID: newRequestID(), route: route, daemonVersion: s.version}
 }
 
-// admit is a call's policy, checked before its handler: it refuses a caller
-// speaking another API version, and one who doesn't allow.
-func (s *Server) admit(req *Request, h http.Header, who api.Who, unversioned bool) error {
-	switch cli := headerAPIVersion(h); {
-	case !unversioned && cli != s.api:
-		// A request from another version may mean something else, so none of
-		// it is acted on.
+// admit is the policy of a route that isn't an RPC, checked before its
+// handler, as newRPCs has it for those that are.
+func (s *Server) admit(req *Request, who api.Who, unversioned bool) error {
+	if err := s.speaks(req, unversioned); err != nil {
+		return err
+	}
+	return allowed(req, who)
+}
+
+// speaks refuses a caller of another API version: its request may mean
+// something else, so none of it is acted on.
+func (s *Server) speaks(req *Request, unversioned bool) error {
+	if cli := headerAPIVersion(req.Header); !unversioned && cli != s.api {
 		return APISkewError(&APISides{CLI: cli, Daemon: s.api, CLIBuild: clientVersion(req.Context()), DaemonBuild: s.version})
+	}
+	return nil
+}
+
+func allowed(req *Request, who api.Who) error {
+	switch {
 	case who == api.UserOnly && !req.By.IsUser():
 		return fmt.Errorf("%w: %s", ErrUserOnlyRoute, req.route)
 	case who == api.AgentOnly && (req.By.IsUser() || !req.By.Valid()):
@@ -140,7 +159,9 @@ func (s *Server) streamFailed(r *Request, err error) {
 // Handler returns the registered routes as an http.Handler, versioned and
 // ready for another listener (the optional TCP web listener). auth wraps the
 // routes to set the request principal; nil leaves every request as it comes.
+// The routes must all be registered by then.
 func (s *Server) Handler(auth func(http.Handler) http.Handler) http.Handler {
+	s.mount()
 	h := http.Handler(s.mux)
 	if auth != nil {
 		h = auth(h)
@@ -148,12 +169,14 @@ func (s *Server) Handler(auth func(http.Handler) http.Handler) http.Handler {
 	return s.versioned(h)
 }
 
-// Start serves on l, authenticating every request with resolver.
+// Start serves on l, authenticating every request with resolver. The routes
+// must all be registered by then.
 func (s *Server) Start(l *Listener, resolver TokenResolver) {
+	s.mount()
 	base, cancel := context.WithCancel(context.Background())
 	s.cancel = cancel
 	s.srv = &http.Server{
-		Handler:           s.versioned(Authenticate(resolver, s.logger, s.mux)),
+		Handler:           unhurried(s.versioned(Authenticate(resolver, s.logger, s.mux))),
 		ReadHeaderTimeout: 10 * time.Second,
 		ErrorLog:          slog.NewLogLogger(s.logger.Handler(), slog.LevelWarn),
 		BaseContext:       func(net.Listener) context.Context { return base },
@@ -167,6 +190,15 @@ func (s *Server) Start(l *Listener, resolver TokenResolver) {
 		}
 		s.done <- err
 	}()
+}
+
+// unhurried clears the write deadline an RPC left on its connection, which
+// net/http itself doesn't: a request for anything but an RPC sets none.
+func unhurried(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
+		next.ServeHTTP(w, r)
+	})
 }
 
 type clientVersionKey struct{}

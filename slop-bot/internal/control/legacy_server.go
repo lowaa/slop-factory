@@ -19,7 +19,7 @@ func (s *Server) register(info RouteInfo, h func(http.ResponseWriter, *Request))
 	s.mux.HandleFunc(info.Method+" "+info.Pattern, func(w http.ResponseWriter, r *http.Request) {
 		req := s.request(r, info.Method+" "+info.Pattern)
 		w.Header().Set(RequestIDHeader, req.ID)
-		if err := s.admit(req, r.Header, info.Who, info.Unversioned); err != nil {
+		if err := s.admit(req, info.Who, info.Unversioned); err != nil {
 			s.fail(w, req, err)
 			return
 		}

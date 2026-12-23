@@ -5,192 +5,285 @@
 package slopbotv1connect
 
 import (
-	connect "connectrpc.com/connect"
+	connect "connectrpc.com/connect/v2"
 	context "context"
 	errors "errors"
 	v1 "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/v1"
-	http "net/http"
-	strings "strings"
+	sync "sync"
 )
-
-// This is a compile-time assertion to ensure that this generated file and the connect package are
-// compatible. If you get a compiler error that this constant is not defined, this code was
-// generated with a version of connect newer than the one compiled into your binary. You can fix the
-// problem by either regenerating this code with an older version of connect or updating the connect
-// version compiled into your binary.
-const _ = connect.IsAtLeastVersion1_13_0
 
 const (
 	// ArtifactServiceName is the fully-qualified name of the ArtifactService service.
 	ArtifactServiceName = "slopbot.v1.ArtifactService"
 )
 
-// These constants are the fully-qualified names of the RPCs defined in this package. They're
-// exposed at runtime as Spec.Procedure and as the final two segments of the HTTP route.
+// These constants are the procedure names of the RPCs defined in this package. They're exposed at
+// runtime as Spec.Procedure and as the final two segments of the HTTP route.
 //
 // Note that these are different from the fully-qualified method names used by
 // google.golang.org/protobuf/reflect/protoreflect. To convert from these constants to
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// ArtifactServiceUploadArtifactProcedure is the fully-qualified name of the ArtifactService's
+	// ArtifactServiceUploadArtifactProcedure is the procedure name of the ArtifactService's
 	// UploadArtifact RPC.
 	ArtifactServiceUploadArtifactProcedure = "/slopbot.v1.ArtifactService/UploadArtifact"
-	// ArtifactServiceListArtifactsProcedure is the fully-qualified name of the ArtifactService's
+	// ArtifactServiceListArtifactsProcedure is the procedure name of the ArtifactService's
 	// ListArtifacts RPC.
 	ArtifactServiceListArtifactsProcedure = "/slopbot.v1.ArtifactService/ListArtifacts"
-	// ArtifactServiceGetArtifactProcedure is the fully-qualified name of the ArtifactService's
-	// GetArtifact RPC.
+	// ArtifactServiceGetArtifactProcedure is the procedure name of the ArtifactService's GetArtifact
+	// RPC.
 	ArtifactServiceGetArtifactProcedure = "/slopbot.v1.ArtifactService/GetArtifact"
-	// ArtifactServiceDownloadArtifactProcedure is the fully-qualified name of the ArtifactService's
+	// ArtifactServiceDownloadArtifactProcedure is the procedure name of the ArtifactService's
 	// DownloadArtifact RPC.
 	ArtifactServiceDownloadArtifactProcedure = "/slopbot.v1.ArtifactService/DownloadArtifact"
 )
 
+var (
+	artifactServiceUploadArtifactSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeClient,
+			Schema:     v1.File_slopbot_v1_artifact_proto.Services().ByName("ArtifactService").Methods().ByName("UploadArtifact"),
+			Procedure:  ArtifactServiceUploadArtifactProcedure,
+		}
+	})
+	artifactServiceListArtifactsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_artifact_proto.Services().ByName("ArtifactService").Methods().ByName("ListArtifacts"),
+			Procedure:  ArtifactServiceListArtifactsProcedure,
+		}
+	})
+	artifactServiceGetArtifactSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_artifact_proto.Services().ByName("ArtifactService").Methods().ByName("GetArtifact"),
+			Procedure:  ArtifactServiceGetArtifactProcedure,
+		}
+	})
+	artifactServiceDownloadArtifactSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeServer,
+			Schema:     v1.File_slopbot_v1_artifact_proto.Services().ByName("ArtifactService").Methods().ByName("DownloadArtifact"),
+			Procedure:  ArtifactServiceDownloadArtifactProcedure,
+		}
+	})
+)
+
 // ArtifactServiceClient is a client for the slopbot.v1.ArtifactService service.
 type ArtifactServiceClient interface {
-	UploadArtifact(context.Context) *connect.ClientStreamForClient[v1.UploadArtifactRequest, v1.UploadArtifactResponse]
-	ListArtifacts(context.Context, *connect.Request[v1.ListArtifactsRequest]) (*connect.Response[v1.ListArtifactsResponse], error)
-	GetArtifact(context.Context, *connect.Request[v1.GetArtifactRequest]) (*connect.Response[v1.GetArtifactResponse], error)
-	DownloadArtifact(context.Context, *connect.Request[v1.DownloadArtifactRequest]) (*connect.ServerStreamForClient[v1.DownloadArtifactResponse], error)
+	UploadArtifact(context.Context) (ArtifactServiceUploadArtifactClientStream, error)
+	ListArtifacts(context.Context, *v1.ListArtifactsRequest) (*v1.ListArtifactsResponse, error)
+	GetArtifact(context.Context, *v1.GetArtifactRequest) (*v1.GetArtifactResponse, error)
+	DownloadArtifact(context.Context, *v1.DownloadArtifactRequest) (ArtifactServiceDownloadArtifactClientStream, error)
 }
 
-// NewArtifactServiceClient constructs a client for the slopbot.v1.ArtifactService service. By
-// default, it uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses,
-// and sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the
-// connect.WithGRPC() or connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewArtifactServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) ArtifactServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	artifactServiceMethods := v1.File_slopbot_v1_artifact_proto.Services().ByName("ArtifactService").Methods()
-	return &artifactServiceClient{
-		uploadArtifact: connect.NewClient[v1.UploadArtifactRequest, v1.UploadArtifactResponse](
-			httpClient,
-			baseURL+ArtifactServiceUploadArtifactProcedure,
-			connect.WithSchema(artifactServiceMethods.ByName("UploadArtifact")),
-			connect.WithClientOptions(opts...),
-		),
-		listArtifacts: connect.NewClient[v1.ListArtifactsRequest, v1.ListArtifactsResponse](
-			httpClient,
-			baseURL+ArtifactServiceListArtifactsProcedure,
-			connect.WithSchema(artifactServiceMethods.ByName("ListArtifacts")),
-			connect.WithClientOptions(opts...),
-		),
-		getArtifact: connect.NewClient[v1.GetArtifactRequest, v1.GetArtifactResponse](
-			httpClient,
-			baseURL+ArtifactServiceGetArtifactProcedure,
-			connect.WithSchema(artifactServiceMethods.ByName("GetArtifact")),
-			connect.WithClientOptions(opts...),
-		),
-		downloadArtifact: connect.NewClient[v1.DownloadArtifactRequest, v1.DownloadArtifactResponse](
-			httpClient,
-			baseURL+ArtifactServiceDownloadArtifactProcedure,
-			connect.WithSchema(artifactServiceMethods.ByName("DownloadArtifact")),
-			connect.WithClientOptions(opts...),
-		),
+// NewArtifactServiceClient constructs a client for the slopbot.v1.ArtifactService service. Multiple
+// service clients may share a single connect.Client.
+func NewArtifactServiceClient(client *connect.Client) ArtifactServiceClient {
+	return &artifactServiceClient{client: client}
+}
+
+// ArtifactServiceUploadArtifactClientStream is the client stream for the ArtifactService's
+// UploadArtifact RPC.
+type ArtifactServiceUploadArtifactClientStream struct {
+	stream connect.ClientStream
+}
+
+// SendHeaders opens the stream and flushes the request headers without a message. The first Send or
+// Receive does this implicitly.
+func (s ArtifactServiceUploadArtifactClientStream) SendHeaders() error {
+	return s.stream.SendHeaders()
+}
+
+// Send sends a request message to the server.
+func (s ArtifactServiceUploadArtifactClientStream) Send(req *v1.UploadArtifactRequest) error {
+	return s.stream.Send(req)
+}
+
+// CloseAndReceive closes the request side of the stream and returns the single response message. It
+// closes the stream before returning.
+func (s ArtifactServiceUploadArtifactClientStream) CloseAndReceive() (res *v1.UploadArtifactResponse, err error) {
+	defer func() {
+		if closeErr := s.stream.Close(); closeErr != nil && !errors.Is(err, closeErr) {
+			res, err = nil, errors.Join(err, closeErr)
+		}
+	}()
+	if err := s.stream.CloseSend(); err != nil {
+		return nil, err
 	}
+	var msg v1.UploadArtifactResponse
+	if err := s.stream.Receive(&msg); err != nil {
+		return nil, err
+	}
+	return &msg, nil
 }
 
-// artifactServiceClient implements ArtifactServiceClient.
-type artifactServiceClient struct {
-	uploadArtifact   *connect.Client[v1.UploadArtifactRequest, v1.UploadArtifactResponse]
-	listArtifacts    *connect.Client[v1.ListArtifactsRequest, v1.ListArtifactsResponse]
-	getArtifact      *connect.Client[v1.GetArtifactRequest, v1.GetArtifactResponse]
-	downloadArtifact *connect.Client[v1.DownloadArtifactRequest, v1.DownloadArtifactResponse]
+// ArtifactServiceDownloadArtifactClientStream is the client stream for the ArtifactService's
+// DownloadArtifact RPC.
+type ArtifactServiceDownloadArtifactClientStream struct {
+	stream connect.ClientStream
 }
 
-// UploadArtifact calls slopbot.v1.ArtifactService.UploadArtifact.
-func (c *artifactServiceClient) UploadArtifact(ctx context.Context) *connect.ClientStreamForClient[v1.UploadArtifactRequest, v1.UploadArtifactResponse] {
-	return c.uploadArtifact.CallClientStream(ctx)
+// Receive returns the next response message from the server.
+func (s ArtifactServiceDownloadArtifactClientStream) Receive() (*v1.DownloadArtifactResponse, error) {
+	var res v1.DownloadArtifactResponse
+	if err := s.stream.Receive(&res); err != nil {
+		return nil, err
+	}
+	return &res, nil
 }
 
-// ListArtifacts calls slopbot.v1.ArtifactService.ListArtifacts.
-func (c *artifactServiceClient) ListArtifacts(ctx context.Context, req *connect.Request[v1.ListArtifactsRequest]) (*connect.Response[v1.ListArtifactsResponse], error) {
-	return c.listArtifacts.CallUnary(ctx, req)
-}
-
-// GetArtifact calls slopbot.v1.ArtifactService.GetArtifact.
-func (c *artifactServiceClient) GetArtifact(ctx context.Context, req *connect.Request[v1.GetArtifactRequest]) (*connect.Response[v1.GetArtifactResponse], error) {
-	return c.getArtifact.CallUnary(ctx, req)
-}
-
-// DownloadArtifact calls slopbot.v1.ArtifactService.DownloadArtifact.
-func (c *artifactServiceClient) DownloadArtifact(ctx context.Context, req *connect.Request[v1.DownloadArtifactRequest]) (*connect.ServerStreamForClient[v1.DownloadArtifactResponse], error) {
-	return c.downloadArtifact.CallServerStream(ctx, req)
+// Close releases the stream's resources. It is idempotent and is typically deferred to clean up a
+// stream abandoned before io.EOF.
+func (s ArtifactServiceDownloadArtifactClientStream) Close() error {
+	return s.stream.Close()
 }
 
 // ArtifactServiceHandler is an implementation of the slopbot.v1.ArtifactService service.
 type ArtifactServiceHandler interface {
-	UploadArtifact(context.Context, *connect.ClientStream[v1.UploadArtifactRequest]) (*connect.Response[v1.UploadArtifactResponse], error)
-	ListArtifacts(context.Context, *connect.Request[v1.ListArtifactsRequest]) (*connect.Response[v1.ListArtifactsResponse], error)
-	GetArtifact(context.Context, *connect.Request[v1.GetArtifactRequest]) (*connect.Response[v1.GetArtifactResponse], error)
-	DownloadArtifact(context.Context, *connect.Request[v1.DownloadArtifactRequest], *connect.ServerStream[v1.DownloadArtifactResponse]) error
+	UploadArtifact(context.Context, ArtifactServiceUploadArtifactServerStream) (*v1.UploadArtifactResponse, error)
+	ListArtifacts(context.Context, *v1.ListArtifactsRequest) (*v1.ListArtifactsResponse, error)
+	GetArtifact(context.Context, *v1.GetArtifactRequest) (*v1.GetArtifactResponse, error)
+	DownloadArtifact(context.Context, *v1.DownloadArtifactRequest, ArtifactServiceDownloadArtifactServerStream) error
 }
 
-// NewArtifactServiceHandler builds an HTTP handler from the service implementation. It returns the
-// path on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewArtifactServiceHandler(svc ArtifactServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	artifactServiceMethods := v1.File_slopbot_v1_artifact_proto.Services().ByName("ArtifactService").Methods()
-	artifactServiceUploadArtifactHandler := connect.NewClientStreamHandler(
-		ArtifactServiceUploadArtifactProcedure,
-		svc.UploadArtifact,
-		connect.WithSchema(artifactServiceMethods.ByName("UploadArtifact")),
-		connect.WithHandlerOptions(opts...),
+// RegisterArtifactServiceHandler registers svc as the slopbot.v1.ArtifactService implementation on
+// server.
+func RegisterArtifactServiceHandler(server *connect.Server, svc ArtifactServiceHandler) {
+	adapter := artifactServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: artifactServiceUploadArtifactSpec(), Handler: adapter.uploadArtifact},
+		connect.Method{Spec: artifactServiceListArtifactsSpec(), Handler: adapter.listArtifacts},
+		connect.Method{Spec: artifactServiceGetArtifactSpec(), Handler: adapter.getArtifact},
+		connect.Method{Spec: artifactServiceDownloadArtifactSpec(), Handler: adapter.downloadArtifact},
 	)
-	artifactServiceListArtifactsHandler := connect.NewUnaryHandler(
-		ArtifactServiceListArtifactsProcedure,
-		svc.ListArtifacts,
-		connect.WithSchema(artifactServiceMethods.ByName("ListArtifacts")),
-		connect.WithHandlerOptions(opts...),
-	)
-	artifactServiceGetArtifactHandler := connect.NewUnaryHandler(
-		ArtifactServiceGetArtifactProcedure,
-		svc.GetArtifact,
-		connect.WithSchema(artifactServiceMethods.ByName("GetArtifact")),
-		connect.WithHandlerOptions(opts...),
-	)
-	artifactServiceDownloadArtifactHandler := connect.NewServerStreamHandler(
-		ArtifactServiceDownloadArtifactProcedure,
-		svc.DownloadArtifact,
-		connect.WithSchema(artifactServiceMethods.ByName("DownloadArtifact")),
-		connect.WithHandlerOptions(opts...),
-	)
-	return "/slopbot.v1.ArtifactService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case ArtifactServiceUploadArtifactProcedure:
-			artifactServiceUploadArtifactHandler.ServeHTTP(w, r)
-		case ArtifactServiceListArtifactsProcedure:
-			artifactServiceListArtifactsHandler.ServeHTTP(w, r)
-		case ArtifactServiceGetArtifactProcedure:
-			artifactServiceGetArtifactHandler.ServeHTTP(w, r)
-		case ArtifactServiceDownloadArtifactProcedure:
-			artifactServiceDownloadArtifactHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
+}
+
+// ArtifactServiceUploadArtifactServerStream is the server stream for the ArtifactService's
+// UploadArtifact RPC.
+type ArtifactServiceUploadArtifactServerStream struct {
+	stream connect.ServerStream
+}
+
+// Receive returns the next request message from the client.
+func (s ArtifactServiceUploadArtifactServerStream) Receive() (*v1.UploadArtifactRequest, error) {
+	var req v1.UploadArtifactRequest
+	if err := s.stream.Receive(&req); err != nil {
+		return nil, err
+	}
+	return &req, nil
+}
+
+// ArtifactServiceDownloadArtifactServerStream is the server stream for the ArtifactService's
+// DownloadArtifact RPC.
+type ArtifactServiceDownloadArtifactServerStream struct {
+	stream connect.ServerStream
+}
+
+// SendHeaders flushes the response headers without a message. The first Send does this implicitly.
+func (s ArtifactServiceDownloadArtifactServerStream) SendHeaders() error {
+	return s.stream.SendHeaders()
+}
+
+// Send sends a response message to the client.
+func (s ArtifactServiceDownloadArtifactServerStream) Send(res *v1.DownloadArtifactResponse) error {
+	return s.stream.Send(res)
 }
 
 // UnimplementedArtifactServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedArtifactServiceHandler struct{}
 
-func (UnimplementedArtifactServiceHandler) UploadArtifact(context.Context, *connect.ClientStream[v1.UploadArtifactRequest]) (*connect.Response[v1.UploadArtifactResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.ArtifactService.UploadArtifact is not implemented"))
+func (UnimplementedArtifactServiceHandler) UploadArtifact(context.Context, ArtifactServiceUploadArtifactServerStream) (*v1.UploadArtifactResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.ArtifactService.UploadArtifact is not implemented")
 }
 
-func (UnimplementedArtifactServiceHandler) ListArtifacts(context.Context, *connect.Request[v1.ListArtifactsRequest]) (*connect.Response[v1.ListArtifactsResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.ArtifactService.ListArtifacts is not implemented"))
+func (UnimplementedArtifactServiceHandler) ListArtifacts(context.Context, *v1.ListArtifactsRequest) (*v1.ListArtifactsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.ArtifactService.ListArtifacts is not implemented")
 }
 
-func (UnimplementedArtifactServiceHandler) GetArtifact(context.Context, *connect.Request[v1.GetArtifactRequest]) (*connect.Response[v1.GetArtifactResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.ArtifactService.GetArtifact is not implemented"))
+func (UnimplementedArtifactServiceHandler) GetArtifact(context.Context, *v1.GetArtifactRequest) (*v1.GetArtifactResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.ArtifactService.GetArtifact is not implemented")
 }
 
-func (UnimplementedArtifactServiceHandler) DownloadArtifact(context.Context, *connect.Request[v1.DownloadArtifactRequest], *connect.ServerStream[v1.DownloadArtifactResponse]) error {
-	return connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.ArtifactService.DownloadArtifact is not implemented"))
+func (UnimplementedArtifactServiceHandler) DownloadArtifact(context.Context, *v1.DownloadArtifactRequest, ArtifactServiceDownloadArtifactServerStream) error {
+	return connect.NewError(connect.CodeUnimplemented, "slopbot.v1.ArtifactService.DownloadArtifact is not implemented")
+}
+
+type artifactServiceClient struct {
+	client *connect.Client
+}
+
+func (c *artifactServiceClient) UploadArtifact(ctx context.Context) (ArtifactServiceUploadArtifactClientStream, error) {
+	stream, err := c.client.CallClientStream(ctx, artifactServiceUploadArtifactSpec())
+	if err != nil {
+		return ArtifactServiceUploadArtifactClientStream{}, err
+	}
+	return ArtifactServiceUploadArtifactClientStream{stream: stream}, nil
+}
+
+func (c *artifactServiceClient) ListArtifacts(ctx context.Context, req *v1.ListArtifactsRequest) (*v1.ListArtifactsResponse, error) {
+	var res v1.ListArtifactsResponse
+	if err := c.client.CallUnary(ctx, artifactServiceListArtifactsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *artifactServiceClient) GetArtifact(ctx context.Context, req *v1.GetArtifactRequest) (*v1.GetArtifactResponse, error) {
+	var res v1.GetArtifactResponse
+	if err := c.client.CallUnary(ctx, artifactServiceGetArtifactSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *artifactServiceClient) DownloadArtifact(ctx context.Context, req *v1.DownloadArtifactRequest) (ArtifactServiceDownloadArtifactClientStream, error) {
+	stream, err := c.client.CallServerStream(ctx, artifactServiceDownloadArtifactSpec(), req)
+	if err != nil {
+		return ArtifactServiceDownloadArtifactClientStream{}, err
+	}
+	return ArtifactServiceDownloadArtifactClientStream{stream: stream}, nil
+}
+
+type artifactServiceHandler struct{ svc ArtifactServiceHandler }
+
+func (h artifactServiceHandler) uploadArtifact(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	res, err := h.svc.UploadArtifact(ctx, ArtifactServiceUploadArtifactServerStream{stream: stream})
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h artifactServiceHandler) listArtifacts(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListArtifactsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListArtifacts(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h artifactServiceHandler) getArtifact(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetArtifactRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetArtifact(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h artifactServiceHandler) downloadArtifact(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.DownloadArtifactRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	return h.svc.DownloadArtifact(ctx, &req, ArtifactServiceDownloadArtifactServerStream{stream: stream})
 }

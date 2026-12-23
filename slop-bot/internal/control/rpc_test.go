@@ -12,7 +12,7 @@ import (
 	"testing"
 	"testing/iotest"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/encoding/protowire"
@@ -105,20 +105,6 @@ func TestAMethodWithNoCallerCantBeServed(t *testing.T) {
 		Handle(s, newerEchoRoute, func(*Request, *newerEcho) (*echo, error) { return nil, nil })
 	}, "a field the schema lacks")
 	assert.Empty(t, s.Routes())
-}
-
-// The interceptor goes by the schema it is given at each call, so a method
-// that reached it unlabelled is refused, not open.
-func TestTheInterceptorRefusesAnUnlabelledMethod(t *testing.T) {
-	t.Parallel()
-	ts := serve(t, tokens{})
-	m := rpc.Of[pb.UnlabelledRequest, pb.UnlabelledResponse](pbconnect.ControlTestServiceUnlabelledProcedure)
-	md, err := rpc.Describe(m)
-	require.NoError(t, err)
-	p := &policy{ts.s}
-	ctx := context.WithValue(context.Background(), rpcCallKey{}, &servedCall{info: &RouteInfo{}})
-	assert.ErrorContains(t, p.admit(ctx, connect.Spec{Schema: md}, http.Header{}), "doesn't say who may call it")
-	assert.ErrorContains(t, p.admit(ctx, connect.Spec{}, http.Header{}), "without its schema")
 }
 
 // A proxy, or a script, may speak Connect's JSON: it is held to the same
@@ -239,12 +225,14 @@ func TestAnUploadOutOfOrderIsABadRequest(t *testing.T) {
 	} {
 		c := NewClient(sock, "tok", WithVersion("v1"))
 		call := c.rpc(api.ArtifactAddRoute.RPC, false)
-		stream := call.method.CallClientStream(context.Background(), call.conn())
+		stream, err := call.client(0).CallClientStream(context.Background(), call.method.Spec(connect.StreamTypeClient))
+		require.NoError(t, err)
 		for _, p := range tc.parts {
 			// The daemon may have refused it already: its answer says so.
 			_ = stream.Send(p)
 		}
-		_, err := stream.CloseAndReceive()
+		require.NoError(t, stream.CloseSend())
+		err = stream.Receive(call.method.NewResponse())
 		if tc.want == nil {
 			assert.NoError(t, err, tc.name)
 			continue
@@ -257,6 +245,8 @@ func TestAnUploadOutOfOrderIsABadRequest(t *testing.T) {
 type wholeBody struct{}
 
 func (wholeBody) RoundTrip(r *http.Request) (*http.Response, error) {
+	// As http.Transport does, it gives up on a call that is canceled.
+	defer context.AfterFunc(r.Context(), func() { _ = r.Body.Close() })()
 	defer func() { _ = r.Body.Close() }()
 	if _, err := io.Copy(io.Discard, r.Body); err != nil {
 		return nil, err
