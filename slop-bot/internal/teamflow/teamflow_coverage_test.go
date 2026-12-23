@@ -24,6 +24,40 @@ func (f failingTickets) EnsureWorkflow(context.Context, ident.Principal, *ticket
 	return nil, f.err
 }
 
+type getFailTickets struct {
+	tickets.TicketingSystem
+	err error
+}
+
+func (g getFailTickets) Get(context.Context, ident.TicketID) (*tickets.Ticket, error) {
+	return nil, g.err
+}
+
+func TestStatusChangeChecksTheCurrentTicketBeforeWriting(t *testing.T) {
+	t.Parallel()
+	f := newFlowFixture(t)
+	ctx := context.Background()
+	id := f.ticket("task")
+	_, err := f.tix.ImportWorkflow(ctx, ident.UserPrincipal(), &tickets.Workflow{
+		Ticket: id, Stage: tickets.StageDevWorking, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Dev: "dev"},
+	})
+	require.NoError(t, err)
+	boom := errors.New("boom")
+	g := New(Options{Tickets: getFailTickets{TicketingSystem: f.tix, err: boom}})
+	handled, _, err := g.StatusChange(ctx, ident.UserPrincipal(), id, &tickets.TicketChange{Status: new(tickets.StatusDone)})
+	require.ErrorIs(t, err, boom)
+	assert.False(t, handled)
+
+	// A plan refusal (discussion) comes before any write.
+	discussion := tickets.StatusDiscussion
+	_, err = f.tix.Update(ctx, ident.UserPrincipal(), id, &tickets.TicketChange{Status: &discussion})
+	require.NoError(t, err)
+	handled, _, err = f.flow.StatusChange(ctx, ident.AgentPrincipal("dev", id), id, &tickets.TicketChange{Status: new(tickets.StatusCancelled)})
+	require.ErrorIs(t, err, tickets.ErrWorkflowRefused)
+	assert.Contains(t, err.Error(), "waiting for the user's decision")
+	assert.False(t, handled)
+}
+
 func TestTeamflowReadHelpersCoverEveryBranch(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

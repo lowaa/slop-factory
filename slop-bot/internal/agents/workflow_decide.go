@@ -165,8 +165,9 @@ func (m *Manager) closeNoPRTaskIfNoLead(ctx context.Context, id ident.TicketID, 
 	}
 }
 
-// notifyTicketOwner delivers msg to the ticket's owner (the epic's lead, or
-// a task's dev), waking or reviving it. A finished workflow ticket is
+// notifyTicketOwner delivers msg to the role that owns the ticket now — the
+// epic's lead, or a task's dev or reviewer while it is in their stage — waking
+// or reviving it. A finished workflow ticket is
 // reopened through the chart first (only a person may reopen one). A ticket
 // outside the workflow falls back to its live agent.
 func (m *Manager) notifyTicketOwner(ctx context.Context, from ident.Principal, id ident.TicketID, msg string, reopen bool) error {
@@ -215,10 +216,10 @@ func (m *Manager) notifyLiveTicket(ctx context.Context, from ident.Principal, id
 	return err
 }
 
-// NoticeComment delivers a human's ticket comment to its owner — the
-// epic's lead or the task's dev, never the reviewer — waking it when parked
-// and reviving it when it had ended. A ticket with no owner or agent keeps
-// the comment in the ticket for the next agent.
+// NoticeComment delivers a human's ticket comment to the role that owns the
+// ticket now — the epic's lead, a task's dev, or a reviewer while it is in
+// review — waking it when parked and reviving it when it had ended. A ticket
+// with no owner or agent keeps the comment in the ticket for the next agent.
 func (m *Manager) NoticeComment(ctx context.Context, from ident.Principal, id ident.TicketID, body string) {
 	if !from.IsUser() {
 		return

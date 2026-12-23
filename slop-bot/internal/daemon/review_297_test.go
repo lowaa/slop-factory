@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -9,7 +10,9 @@ import (
 
 	"github.com/lowaa/slop-factory/harness/claudecode"
 	"github.com/lowaa/slop-factory/harness/pi"
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
+	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -47,4 +50,26 @@ func TestHarnessesNamesAreSorted(t *testing.T) {
 	hs, err := d.buildHarnesses()
 	require.NoError(t, err)
 	require.Equal(t, []string{claudecode.Name, pi.Name}, hs.Names())
+}
+
+func TestAWorkflowStatusChangeNotifiesItsOwner(t *testing.T) {
+	t.Parallel()
+	f, p := newWorkflowDaemon(t, "")
+	ctx := t.Context()
+	id := f.workflowTicket("task", &tickets.Workflow{
+		Stage: tickets.StageDone,
+		Ctx:   tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Dev: "a1"},
+	})
+	liveAgent(t, f.Daemon, p, string(id))
+	reopen := "open"
+	_, err := control.Call(ctx, f.user, api.UpdateTicketRoute, &api.TicketChange{Status: &reopen}, control.Params(string(id)))
+	require.NoError(t, err)
+	var found bool
+	for _, m := range f.told() {
+		if strings.Contains(m.Body, "status -> open") {
+			found = true
+			break
+		}
+	}
+	assert.True(t, found, "the owner gets the workflow status-change notice: %+v", f.told())
 }

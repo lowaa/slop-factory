@@ -167,6 +167,33 @@ func (m *Membership) Ensure(ctx context.Context, w *tickets.Workflow) (*tickets.
 	return m.tickets.EnsureWorkflow(ctx, ident.UserPrincipal(), w)
 }
 
+// statusEventFor maps a requested status to its chart event, or reports that
+// the status is not carried by the chart.
+func statusEventFor(by ident.Principal, wf *tickets.Workflow, ch *tickets.TicketChange) (tickets.WorkflowEvent, bool, error) {
+	switch *ch.Status {
+	case tickets.StatusDone:
+		return tickets.WorkflowMarkDone{
+			WorkflowEventBase: tickets.WorkflowEventBase{Who: statusActor(by)},
+			Reason:            ptr(ch.Comment),
+		}, true, nil
+	case tickets.StatusCancelled:
+		return tickets.WorkflowCancel{
+			WorkflowEventBase: tickets.WorkflowEventBase{Who: statusActor(by)},
+			WithChildren:      ch.WithChildren,
+		}, true, nil
+	case tickets.StatusOpen, tickets.StatusPreparing, tickets.StatusInProgress:
+		if wf.Stage != tickets.StageDone && wf.Stage != tickets.StageCancelled {
+			return nil, false, nil
+		}
+		if !by.IsUser() {
+			return nil, false, tickets.ErrUserOnly
+		}
+		return tickets.WorkflowReopen{WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorUser}}}, true, nil
+	default:
+		return nil, false, nil
+	}
+}
+
 // StatusChange reports whether a ticket change's status is carried out by the
 // workflow chart, and builds the event, checking the chart accepts it before
 // the caller writes anything else.
@@ -178,32 +205,20 @@ func (m *Membership) StatusChange(ctx context.Context, by ident.Principal, id id
 	if err != nil || wf == nil {
 		return false, nil, err
 	}
-	target := *ch.Status
-	var ev tickets.WorkflowEvent
-	switch target {
-	case tickets.StatusDone:
-		ev = tickets.WorkflowMarkDone{
-			WorkflowEventBase: tickets.WorkflowEventBase{Who: statusActor(by)},
-			Reason:            ptr(ch.Comment),
-		}
-	case tickets.StatusCancelled:
-		ev = tickets.WorkflowCancel{
-			WorkflowEventBase: tickets.WorkflowEventBase{Who: statusActor(by)},
-			WithChildren:      ch.WithChildren,
-		}
-	case tickets.StatusOpen, tickets.StatusPreparing, tickets.StatusInProgress:
-		if wf.Stage != tickets.StageDone && wf.Stage != tickets.StageCancelled {
-			return false, nil, nil
-		}
-		if !by.IsUser() {
-			return false, nil, tickets.ErrUserOnly
-		}
-		ev = tickets.WorkflowReopen{WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorUser}}}
-	default:
-		return false, nil, nil
+	ev, ok, err := statusEventFor(by, wf, ch)
+	if err != nil || !ok {
+		return false, nil, err
 	}
 	cp := wf.Ctx
-	if _, err := tickets.StepWorkflow(wf.Ctx.Kind, wf.Stage, &cp, ev); err != nil {
+	step, err := tickets.StepWorkflow(wf.Ctx.Kind, wf.Stage, &cp, ev)
+	if err != nil {
+		return false, nil, err
+	}
+	cur, err := m.tickets.Get(ctx, id)
+	if err != nil {
+		return false, nil, err
+	}
+	if _, _, err := tickets.PlanWorkflowStatus(cur, wf.Stage, step.Stage, ev); err != nil {
 		return false, nil, err
 	}
 	return true, ev, nil

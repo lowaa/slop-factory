@@ -238,19 +238,28 @@ func (s *Service) Update(ctx context.Context, by ident.Principal, id ident.Ticke
 	if !handledStatus {
 		return s.updatePlain(ctx, by, id, ch, spec)
 	}
-	comment := ch.Comment
-	ch.Status, ch.Comment = nil, nil
-	if err := s.prepareFields(ctx, by, id, ch); err != nil {
+	// Leave the caller's change intact: the daemon builds its notice summary
+	// from it after this returns.
+	workflowCh := *ch
+	comment := workflowCh.Comment
+	workflowCh.Status, workflowCh.Comment = nil, nil
+	if err := s.checkWorkflowConditions(ctx, id, ch); err != nil {
 		return nil, err
 	}
-	var t *tickets.Ticket
-	if hasChangeFields(ch) || spec != nil {
-		t, err = s.updateFields(ctx, by, id, ch, spec)
-		if err != nil {
+	if comment != nil {
+		if err := tickets.CheckComment(by, *comment); err != nil {
 			return nil, err
 		}
 	}
-	if comment != nil && *comment != "" {
+	if err := s.prepareFields(ctx, by, id, &workflowCh); err != nil {
+		return nil, err
+	}
+	if hasChangeFields(&workflowCh) || spec != nil {
+		if _, err := s.updateFields(ctx, by, id, &workflowCh, spec); err != nil {
+			return nil, err
+		}
+	}
+	if comment != nil {
 		if _, err := s.Comment(ctx, by, id, *comment); err != nil {
 			return nil, err
 		}
@@ -258,11 +267,33 @@ func (s *Service) Update(ctx context.Context, by ident.Principal, id ident.Ticke
 	if err := s.o.Workflow.ApplyStatus(ctx, by, id, statusEvent); err != nil {
 		return nil, err
 	}
-	if t != nil {
-		return t, nil
-	}
-	t, _, err = s.Get(ctx, id)
+	t, _, err := s.Get(ctx, id)
 	return t, err
+}
+
+// checkWorkflowConditions enforces a workflow status change's conditional
+// guards before anything else in the edit is written.
+func (s *Service) checkWorkflowConditions(ctx context.Context, id ident.TicketID, ch *tickets.TicketChange) error {
+	if ch.IfStatus == nil && ch.IfAgent == nil && ch.IfShare == nil && ch.IfVersion == nil {
+		return nil
+	}
+	cur, err := s.o.Tickets.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if ch.IfStatus != nil && *ch.IfStatus != cur.Status {
+		return fmt.Errorf("%w: it is %s, not %s", tickets.ErrStatusChanged, cur.Status, *ch.IfStatus)
+	}
+	if ch.IfAgent != nil && *ch.IfAgent != cur.Agent {
+		return fmt.Errorf("%w: it is %+v, not %+v", tickets.ErrSpecChanged, cur.Agent, *ch.IfAgent)
+	}
+	if ch.IfShare != nil && *ch.IfShare != cur.Share {
+		return fmt.Errorf("%w: it is %+v, not %+v", tickets.ErrShareChanged, cur.Share, *ch.IfShare)
+	}
+	if ch.IfVersion != nil && *ch.IfVersion != cur.Version {
+		return fmt.Errorf("%w: it is at version %q, not %q", tickets.ErrVersionChanged, cur.Version, *ch.IfVersion)
+	}
+	return nil
 }
 
 func (s *Service) workflowStatusChange(ctx context.Context, by ident.Principal, id ident.TicketID, ch *tickets.TicketChange) (bool, tickets.WorkflowEvent, error) {

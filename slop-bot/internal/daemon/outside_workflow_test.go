@@ -89,12 +89,34 @@ func TestABlockedTicketUnderWayCanBeMarkedDoneOnlyOutsideTheWorkflow(t *testing.
 				require.NoError(t, err)
 			}
 
-			_, err = control.Call(ctx, user, api.UpdateTicketRoute, &api.TicketChange{Status: new("done")}, control.Params(string(workTk.ID)))
+			before, err := d.tickets.Get(ctx, workTk.ID)
+			require.NoError(t, err)
+			title, note, done := "renamed", "closing note", "done"
+			_, err = control.Call(ctx, user, api.UpdateTicketRoute, &api.TicketChange{
+				Title: &title, Status: &done, Comment: &note,
+			}, control.Params(string(workTk.ID)))
 			if tc.refused {
 				require.ErrorIs(t, err, tickets.ErrBlocked)
+				after, err := d.tickets.Get(ctx, workTk.ID)
+				require.NoError(t, err)
+				assert.Equal(t, before.Version, after.Version, "a refusal writes nothing")
+				assert.Equal(t, "work", after.Title)
+				assert.Equal(t, tickets.StatusInProgress, after.Status)
+				assert.Equal(t, before.Comments, after.Comments)
+				if tc.row {
+					wf, err := d.tickets.GetWorkflow(ctx, workTk.ID)
+					require.NoError(t, err)
+					assert.Equal(t, tickets.StageDevWorking, wf.Stage)
+				}
 				return
 			}
 			require.NoError(t, err)
+			after, err := d.tickets.Get(ctx, workTk.ID)
+			require.NoError(t, err)
+			assert.Equal(t, "renamed", after.Title)
+			assert.Equal(t, tickets.StatusDone, after.Status)
+			require.NotEmpty(t, after.Comments)
+			assert.Equal(t, "closing note", after.Comments[len(after.Comments)-1].Body)
 		})
 	}
 }
