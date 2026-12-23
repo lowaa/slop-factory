@@ -15,8 +15,8 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/lowaa/go-server-kit v0.12.0
 	github.com/lowaa/go-statechart v0.8.0
-	github.com/lowaa/slop-factory/harness v0.0.0-20261223222929-eaf8f2c9e4a6
-	github.com/lowaa/slop-factory/ticketing v0.0.0-20261223222902-a516457a6eb1
+	github.com/lowaa/slop-factory/harness v0.0.0-20261223220831-5b323bb0e050
+	github.com/lowaa/slop-factory/ticketing v0.0.0-20261223212111-63062094370e
 	github.com/mattn/go-runewidth v0.0.31
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.1.0

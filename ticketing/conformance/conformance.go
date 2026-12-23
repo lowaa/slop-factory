@@ -86,6 +86,14 @@ func RunSharing(t *testing.T, nb NewBackend) {
 	run(t, nb, shareTests)
 }
 
+// RunReleases runs the contract of a released claim on the feed. It is apart
+// from Run only because a server built before releases were on the feed is
+// still held to the rest; every system in this repo runs it.
+func RunReleases(t *testing.T, nb NewBackend) {
+	t.Helper()
+	run(t, nb, releaseTests)
+}
+
 func run(t *testing.T, nb NewBackend, groups ...[]test) {
 	t.Helper()
 	for _, group := range groups {

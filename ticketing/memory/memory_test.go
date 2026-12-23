@@ -39,6 +39,7 @@ func TestConformance(t *testing.T) {
 	t.Parallel()
 	conformance.Run(t, newBackend)
 	conformance.RunSharing(t, newBackend)
+	conformance.RunReleases(t, newBackend)
 }
 
 func TestConformanceTotalOrder(t *testing.T) {

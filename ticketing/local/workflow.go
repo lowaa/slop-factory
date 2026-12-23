@@ -384,7 +384,7 @@ func (s *System) loadWorkflow(ctx context.Context, db sqlitex.Q, n int64) (*tick
 // or an out-of-order update leaves the row at least where it was.
 func (s *System) RecordWorkflowProgress(ctx context.Context, by ident.Principal, id ident.TicketID, machine ident.MachineID, progress *tickets.WorkflowProgress) (*tickets.Workflow, error) {
 	var out *tickets.Workflow
-	err := s.withTicketTx(ctx, by, id, func(ctx context.Context, tx *sqlitex.Tx, n int64, cur *tickets.Ticket) error {
+	err := s.withTicketTx(ctx, by, id, func(ctx context.Context, tx *sqlitex.Tx, _ *actor, n int64, cur *tickets.Ticket) error {
 		check := tickets.CheckLocalWorkflowProgress
 		if s.call != nil {
 			check = tickets.CheckWorkflowProgress
