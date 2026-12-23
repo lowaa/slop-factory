@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -282,4 +283,40 @@ func TestWebDeletionSafety(t *testing.T) {
 	assert.Equal(t, "default", now.Source)
 	_, err = b.ChangeDeletionSafety(ctx, &pb.ChangeDeletionSafetyRequest{Expected: &pb.DeletionSetting{Key: "private"}})
 	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+}
+
+// The Settings page shows whose GitHub words are passed on, as a reload
+// leaves it, and where each list comes from.
+func TestWebShowsWhoseGitHubWordsArePassedOn(t *testing.T) {
+	t.Parallel()
+	b := openBrowser(t, testPaths(t))
+	got := b.dashboard(t).GithubCommentAuthors
+	require.Len(t, got, 1)
+	assert.Equal(t, &pb.GitHubCommentAuthors{Key: config.KeyGitHubCommentAuthors, Source: "default"}, stripProto(got[0]))
+
+	dir := b.d.live.Current().Repos[0].Path
+	// browserWith wrote its web settings over the parsed config's, defaults
+	// and all; a reload validates against them.
+	b.d.opts.Config.Web.GitHubWebhookPath = config.DefaultGitHubWebhookPath
+	b.d.opts.LoadConfig = func() (*config.Config, error) {
+		return config.Parse(fmt.Appendf(nil, `default_harness: claude-code
+harnesses:
+  claude-code: {driver: stream-json, permissive: false}
+  codex: {driver: app-server, permissive: false, model: example}
+web: {enabled: true, listen: "127.0.0.1:0", github_comment_authors: [Bea, carl]}
+repos: [{name: demo, path: %s, github_comment_authors: []}]
+`, dir), b.d.opts.Paths.Config.Path, t.TempDir())
+	}
+	_, err := b.d.reload(t.Context(), ident.UserPrincipal())
+	require.NoError(t, err)
+	got = b.dashboard(t).GithubCommentAuthors
+	require.Len(t, got, 2)
+	assert.Equal(t, &pb.GitHubCommentAuthors{Key: config.KeyGitHubCommentAuthors, Set: true, Logins: []string{"Bea", "carl"}, Source: "file"}, stripProto(got[0]))
+	assert.Equal(t, &pb.GitHubCommentAuthors{Key: "repos[demo].github_comment_authors", Repo: "demo", Set: true, Source: "file"}, stripProto(got[1]))
+}
+
+// stripProto is m as a fresh message, without the state a decoded one
+// carries, so testify compares only its fields.
+func stripProto(m *pb.GitHubCommentAuthors) *pb.GitHubCommentAuthors {
+	return &pb.GitHubCommentAuthors{Key: m.Key, Repo: m.Repo, Set: m.Set, Logins: m.Logins, Source: m.Source}
 }

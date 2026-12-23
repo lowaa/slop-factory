@@ -249,7 +249,7 @@ func (d *Daemon) open(ctx context.Context) error {
 	}); err != nil {
 		return err
 	}
-	if d.backend, err = backends.Open(ctx, &backends.Options{Config: o.Config, Paths: o.Paths, Logger: o.Logger, Clock: o.Clock,
+	if d.backend, err = backends.Open(ctx, &backends.Options{Config: o.Config, Live: d.live, Paths: o.Paths, Logger: o.Logger, Clock: o.Clock,
 		User: d.user, Machine: d.machine, Writes: d.state.Writes}); err != nil {
 		return err
 	}
