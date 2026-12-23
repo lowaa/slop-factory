@@ -53,7 +53,7 @@ func summariser(t *testing.T, m *pitest.Model, o *setup) (provider.Summariser, *
 	c, err := config.Parse([]byte(fmt.Sprintf("selected: {summary: s}\nsummary:\n  s: {adapter: pi, model: %q, endpoint: %q, %s}\n", pitest.ModelName, m.URL, o.profile)),
 		&config.Source{Path: filepath.Join(dir, "c.yaml"), Adapters: r.Infos()})
 	require.NoError(t, err)
-	set, err := provider.Build(t.Context(), c, r)
+	set, err := (&provider.Builder{Registry: r}).Build(t.Context(), c, nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, set.Close()) })
 	s, p, err := set.Summariser("")

@@ -58,7 +58,7 @@ func (a *app) summariseReply(c *cobra.Command, kind summary.Kind, o *summary.Opt
 	}
 	logger := slog.New(slog.NewTextHandler(c.ErrOrStderr(), &slog.HandlerOptions{Level: cfg.Level()}))
 	defer silenceLibraries(logger)()
-	set, err := provider.Build(c.Context(), cfg, a.registry)
+	set, err := (&provider.Builder{Registry: a.registry, Models: a.store, Cards: a.cards}).Build(c.Context(), cfg, nil)
 	if err != nil {
 		return err
 	}

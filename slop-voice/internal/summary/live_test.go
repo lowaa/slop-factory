@@ -57,7 +57,7 @@ selected: {summary: live}
 summary: {live: {adapter: pi, model: %q, endpoint: %q, sends_off_host: true, timeout: 60s}}
 `, os.Getenv(liveModel), endpoint)), &config.Source{Adapters: r.Infos()})
 	require.NoError(t, err)
-	set, err := provider.Build(t.Context(), c, r)
+	set, err := (&provider.Builder{Registry: r}).Build(t.Context(), c, nil)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, set.Close()) }()
 	s, _, err := set.Summariser("")

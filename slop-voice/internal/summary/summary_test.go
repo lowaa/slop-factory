@@ -47,7 +47,7 @@ func setOf(t *testing.T, m *model, selected string) *provider.Set {
 	}}
 	c, err := config.Parse([]byte(selected+"\nsummary: {s: {adapter: stub, model: m, endpoint: 'http://127.0.0.1:1'}}"), &config.Source{Adapters: r.Infos()})
 	require.NoError(t, err)
-	set, err := provider.Build(t.Context(), c, r)
+	set, err := (&provider.Builder{Registry: r}).Build(t.Context(), c, nil)
 	require.NoError(t, err)
 	return set
 }

@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/lowaa/go-server-kit/clock"
@@ -19,6 +20,9 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/lowaa/slop-factory/slop-voice/internal/config"
+	"github.com/lowaa/slop-factory/slop-voice/internal/control"
+	"github.com/lowaa/slop-factory/slop-voice/internal/devices"
+	"github.com/lowaa/slop-factory/slop-voice/internal/models"
 	"github.com/lowaa/slop-factory/slop-voice/internal/openaispeech"
 	"github.com/lowaa/slop-factory/slop-voice/internal/pisummary"
 	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
@@ -39,19 +43,31 @@ func Registry() provider.Registry {
 }
 
 type app struct {
-	configPath, listen string
-	registry           provider.Registry
+	configPath, home, listen, socket string
+	registry                         provider.Registry
+	catalogue                        *config.Catalogue
+	store                            *models.Store
+	cards                            *devices.Finder
 }
 
 // Options are what tests change. The zero value is production's.
 type Options struct {
 	Listen   string
 	Registry provider.Registry
+	// Sys is where the graphics cards are looked up.
+	Sys       string
+	Catalogue *config.Catalogue
 }
 
 // New is the slop-voice command.
 func New(o *Options) *cobra.Command {
-	a := &app{listen: listenAddress, registry: Registry()}
+	home, _ := os.UserHomeDir() // without one, --config is needed
+	a := &app{
+		home: home, listen: listenAddress, registry: Registry(), catalogue: o.Catalogue,
+		socket: config.SocketPath(os.LookupEnv, home),
+		store:  models.New(&models.Options{Dir: config.ModelsDir(os.LookupEnv, home)}),
+		cards:  &devices.Finder{Sys: o.Sys},
+	}
 	if o.Listen != "" {
 		a.listen = o.Listen
 	}
@@ -62,18 +78,25 @@ func New(o *Options) *cobra.Command {
 		Use: "slop-voice", Short: "Speech recognition and synthesis for Slop-bot's Console",
 		SilenceUsage: true, Args: cobra.NoArgs,
 	}
-	home, _ := os.UserHomeDir() // without one, --config is needed
+	root.SetOut(os.Stdout) // cobra's own default for Printf is stderr
+	root.PersistentPreRunE = func(*cobra.Command, []string) (err error) {
+		if a.catalogue == nil {
+			a.catalogue, err = models.Builtin()
+		}
+		return err
+	}
 	root.PersistentFlags().StringVar(&a.configPath, "config", config.DefaultPath(os.LookupEnv, home), "path to "+config.FileName)
 	cfg := &cobra.Command{Use: "config", Short: "The configuration"}
-	cfg.AddCommand(a.configCheck())
-	root.AddCommand(a.serve(), a.health(), a.summarise(), cfg)
+	cfg.AddCommand(a.configCheck(), a.configReload())
+	root.AddCommand(a.serve(), a.health(), a.summarise(), cfg, a.model())
 	return root
 }
 
-func (a *app) load() (*config.Config, error) {
-	home, _ := os.UserHomeDir() // only "~" needs it
-	return config.Load(&config.Source{Path: a.configPath, Home: home, Adapters: a.registry.Infos()})
+func (a *app) source() *config.Source {
+	return &config.Source{Path: a.configPath, Home: a.home, Adapters: a.registry.Infos(), Catalogue: a.catalogue}
 }
+
+func (a *app) load() (*config.Config, error) { return config.Load(a.source()) }
 
 func (a *app) serve() *cobra.Command {
 	return &cobra.Command{
@@ -83,20 +106,34 @@ func (a *app) serve() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			logger := slog.New(slog.NewTextHandler(c.ErrOrStderr(), &slog.HandlerOptions{Level: cfg.Level()}))
+			level := &slog.LevelVar{}
+			level.Set(cfg.Level())
+			logger := slog.New(slog.NewTextHandler(c.ErrOrStderr(), &slog.HandlerOptions{Level: level}))
 			defer silenceLibraries(logger)()
-			return a.run(c.Context(), cfg, logger)
+			svc := service.New(&service.Options{
+				Config: cfg, Builder: &provider.Builder{Registry: a.registry, Models: a.store, Cards: a.cards},
+				Logger: logger, Clock: clock.Real{}, Reread: a.load,
+				Applied: func(c *config.Config) { level.Set(c.Level()) },
+			})
+			return a.run(c.Context(), svc, logger, *cfg.LocalOnly)
 		},
 	}
 }
 
 // run serves from the start, so that a page can see the providers loading.
-func (a *app) run(ctx context.Context, cfg *config.Config, logger *slog.Logger) (err error) {
+func (a *app) run(ctx context.Context, svc *service.Service, logger *slog.Logger, localOnly bool) (err error) {
+	path, err := filepath.Abs(a.configPath)
+	if err != nil {
+		return err
+	}
 	l, err := (&net.ListenConfig{}).Listen(ctx, "tcp", a.listen)
 	if err != nil {
 		return err
 	}
-	svc := service.New(&service.Options{Config: cfg, Registry: a.registry, Logger: logger, Clock: clock.Real{}})
+	commands, err := control.Listen(ctx, &control.Options{Socket: a.socket, Config: path, Reloader: svc, Logger: logger})
+	if err != nil {
+		return errors.Join(err, l.Close())
+	}
 	ctx, stop := context.WithCancelCause(ctx)
 	loaded := make(chan struct{})
 	go func() {
@@ -108,9 +145,9 @@ func (a *app) run(ctx context.Context, cfg *config.Config, logger *slog.Logger) 
 	defer func() {
 		stop(nil)
 		<-loaded
-		err = errors.Join(err, svc.Close())
+		err = errors.Join(err, commands.Close(), svc.Close())
 	}()
-	logger.Info("serving", "address", l.Addr().String(), "local_only", *cfg.LocalOnly)
+	logger.Info("serving", "address", l.Addr().String(), "local_only", localOnly)
 	err = server.New(a.listen, voiceserver.New(svc, logger.Handler()), nil).Serve(ctx, l)
 	if cause := context.Cause(ctx); cause != nil && !errors.Is(cause, context.Canceled) {
 		err = errors.Join(cause, err)
@@ -143,25 +180,15 @@ func (a *app) configCheck() *cobra.Command {
 				return err
 			}
 			for _, kind := range config.Kinds() {
-				c.Printf("%s: %s\n", kind, describe(cfg.SelectedProfile(kind)))
+				uses := "off"
+				if p := cfg.SelectedProfile(kind); p != nil {
+					uses = p.Describe()
+				}
+				c.Printf("%s: %s\n", kind, uses)
 			}
 			return nil
 		},
 	}
-}
-
-func describe(p *config.Profile) string {
-	if p == nil {
-		return "off"
-	}
-	to := p.Destination()
-	switch {
-	case to.OffHost:
-		return fmt.Sprintf("%s, model %s. SENDS DATA OFF THIS MACHINE, to or through %s", p.Name, p.Model, to.Host)
-	case to.Host != "":
-		return fmt.Sprintf("%s, model %s, on this machine at %s", p.Name, p.Model, to.Host)
-	}
-	return fmt.Sprintf("%s, model %s, on this machine's %s", p.Name, p.Model, p.Device)
 }
 
 func (a *app) health() *cobra.Command {

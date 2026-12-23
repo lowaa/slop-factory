@@ -42,6 +42,10 @@ type Config struct {
 	SpeechDetection map[string]*Profile `yaml:"speech_detection"`
 	TurnDetection   map[string]*Profile `yaml:"turn_detection"`
 	Summary         map[string]*Profile `yaml:"summary"`
+
+	// Models are the user's own additions to the built-in catalogue.
+	Models    map[string]*Model `yaml:"models"`
+	catalogue *Catalogue
 }
 
 // Selected is one profile name for each kind.
@@ -98,6 +102,18 @@ func (p *Profile) Destination() *Destination {
 	return &Destination{OffHost: p.SendsOffHost || p.Endpoint.OffHost(), Host: p.Endpoint.Host()}
 }
 
+// Describe says what the profile uses and where data goes, for a person.
+func (p *Profile) Describe() string {
+	to := p.Destination()
+	switch {
+	case to.OffHost:
+		return fmt.Sprintf("%s, model %s. SENDS DATA OFF THIS MACHINE, to or through %s", p.Name, p.Model, to.Host)
+	case to.Host != "":
+		return fmt.Sprintf("%s, model %s, on this machine at %s", p.Name, p.Model, to.Host)
+	}
+	return fmt.Sprintf("%s, model %s, on this machine's %s", p.Name, p.Model, p.Device)
+}
+
 // Profiles are the profiles of kind, by name.
 func (c *Config) Profiles(kind Kind) map[string]*Profile {
 	switch kind {
@@ -152,11 +168,26 @@ func parseLevel(s string) (slog.Level, error) {
 
 // DefaultPath is where the config is unless told otherwise.
 func DefaultPath(lookup func(string) (string, bool), home string) string {
+	return filepath.Join(under(lookup, "XDG_CONFIG_HOME", filepath.Join(home, ".config")), FileName)
+}
+
+// ModelsDir is where models are installed.
+func ModelsDir(lookup func(string) (string, bool), home string) string {
+	return filepath.Join(under(lookup, "XDG_DATA_HOME", filepath.Join(home, ".local", "share")), "models")
+}
+
+// SocketPath is where the running service takes commands. The runtime
+// directory isn't always there, for a system service say.
+func SocketPath(lookup func(string) (string, bool), home string) string {
+	return filepath.Join(under(lookup, "XDG_RUNTIME_DIR", filepath.Join(home, ".local", "state")), "control.sock")
+}
+
+func under(lookup func(string) (string, bool), name, otherwise string) string {
 	// The XDG spec says to ignore a relative one.
-	if dir, _ := lookup("XDG_CONFIG_HOME"); filepath.IsAbs(dir) {
-		return filepath.Join(dir, app, FileName)
+	if dir, _ := lookup(name); filepath.IsAbs(dir) {
+		otherwise = dir
 	}
-	return filepath.Join(home, ".config", app, FileName)
+	return filepath.Join(otherwise, app)
 }
 
 // Source is where a config comes from and what it may refer to.
@@ -165,6 +196,8 @@ type Source struct {
 	// Home expands "~".
 	Home     string
 	Adapters map[string]*AdapterInfo
+	// Catalogue is the built-in models. Nil is none.
+	Catalogue *Catalogue
 }
 
 // Load reads, defaults and validates the config at src.Path.
@@ -229,6 +262,10 @@ func (v *validation) run() {
 	if _, err := parseLevel(v.c.LogLevel); err != nil {
 		v.problems = append(v.problems, err)
 	}
+	for _, name := range slices.Sorted(maps.Keys(v.c.Models)) {
+		v.problems = append(v.problems, checkModel(name, v.c.Models[name])...)
+	}
+	v.c.catalogue = v.src.Catalogue.with(v.c.Models)
 	for _, kind := range Kinds() {
 		profiles := v.c.Profiles(kind)
 		for _, name := range slices.Sorted(maps.Keys(profiles)) {
@@ -273,6 +310,9 @@ func (v *validation) profile(kind Kind, name string, p *Profile) {
 		v.add("%s.adapter: %s doesn't do %s", at, p.Adapter, kind)
 	case info.Local:
 		v.localModel(at, p)
+		if info.Managed {
+			v.model(at, p)
+		}
 	default:
 		v.endpoint(at, p)
 	}

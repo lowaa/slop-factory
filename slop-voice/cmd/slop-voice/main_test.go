@@ -27,15 +27,12 @@ var writers = map[string]bool{
 	".ParseMultipartForm": true, ".FormFile": true, ".FormValue": true, ".PostFormValue": true, ".ReadForm": true,
 }
 
-// mayWrite are the packages that write files. None of them may handle audio
-// or text.
-var mayWrite = []string{"pihome"}
+// mayWrite are the packages that put something on disk: installed models,
+// the directory of the control socket, and pi's configuration. None handles audio or text,
+// which TestTheWritersHandleNoContent holds them to.
+var mayWrite = []string{"models", "control", "pihome"}
 
-// forTests are packages that only tests use.
-var forTests = []string{"speechtest", "pitest"}
-
-// Slop Voice keeps nothing of a conversation, so what handles one writes no
-// file at all.
+// Slop Voice keeps nothing of a conversation, so nothing else writes files.
 func TestNoContentIsEverWritten(t *testing.T) {
 	t.Parallel()
 	files := 0
@@ -45,19 +42,13 @@ func TestNoContentIsEverWritten(t *testing.T) {
 		}
 		files++
 		pkg := filepath.Base(filepath.Dir(path))
-		if slices.Contains(forTests, pkg) {
-			return nil
+		if strings.HasSuffix(pkg, "test") || slices.Contains(mayWrite, pkg) {
+			return nil // the first are only for tests
 		}
 		set := token.NewFileSet()
 		f, err := parser.ParseFile(set, path, nil, 0)
 		if err != nil {
 			return err
-		}
-		if slices.Contains(mayWrite, pkg) {
-			for _, i := range f.Imports {
-				assert.NotRegexp(t, `/internal/(?:content|session)"$`, i.Path.Value, path)
-			}
-			return nil
 		}
 		ast.Inspect(f, func(n ast.Node) bool {
 			if s, ok := n.(*ast.SelectorExpr); ok {
@@ -70,4 +61,20 @@ func TestNoContentIsEverWritten(t *testing.T) {
 		return nil
 	}))
 	assert.Greater(t, files, 10)
+}
+
+func TestTheWritersHandleNoContent(t *testing.T) {
+	t.Parallel()
+	for _, pkg := range mayWrite {
+		files, err := filepath.Glob(filepath.Join("../../internal", pkg, "*.go"))
+		require.NoError(t, err)
+		require.NotEmpty(t, files)
+		for _, path := range files {
+			f, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
+			require.NoError(t, err)
+			for _, i := range f.Imports {
+				assert.NotRegexp(t, `internal/(content|session)"$`, i.Path.Value, path)
+			}
+		}
+	}
 }

@@ -51,80 +51,107 @@ type Readiness struct {
 
 // Options configures New.
 type Options struct {
-	Config   *config.Config
-	Registry provider.Registry
-	Logger   *slog.Logger
-	Clock    clock.Clock
+	Config  *config.Config
+	Builder *provider.Builder
+	Logger  *slog.Logger
+	Clock   clock.Clock
+	// Reread is the configuration as it is now, for Reload.
+	Reread func() (*config.Config, error)
+	// Applied, if set, hears of each configuration that Reload applies.
+	Applied func(*config.Config)
 }
 
-// Service is Slop Voice's providers. Load builds them; Close frees them.
+// Service is Slop Voice's providers. Load builds them, Reload replaces them
+// and Close frees them.
 type Service struct {
-	cfg      *config.Config
-	registry provider.Registry
-	log      *slog.Logger
-	clock    clock.Clock
+	builder *provider.Builder
+	log     *slog.Logger
+	clock   clock.Clock
+	reread  func() (*config.Config, error)
+	applied func(*config.Config)
 
-	mu  sync.Mutex
+	changing sync.Mutex // held while loading, reloading or closing
+
+	mu  sync.Mutex // for cfg and set, which change together
+	cfg *config.Config
 	set *provider.Set
 
 	probing  sync.Mutex // held while probing, so callers share one probe
 	last     *Readiness
+	lastOf   *provider.Set
 	probedAt time.Time
 }
 
 // New is a service that has loaded nothing yet.
 func New(o *Options) *Service {
-	return &Service{cfg: o.Config, registry: o.Registry, log: o.Logger, clock: clock.Or(o.Clock)}
+	return &Service{
+		cfg: o.Config, builder: o.Builder, log: o.Logger, clock: clock.Or(o.Clock),
+		reread: o.Reread, applied: o.Applied,
+	}
 }
 
 // Load builds the selected providers, which can take as long as loading
 // their models does. Call it once.
 func (s *Service) Load(ctx context.Context) error {
-	set, err := provider.Build(ctx, s.cfg, s.registry)
+	s.changing.Lock()
+	defer s.changing.Unlock()
+	set, err := s.builder.Build(ctx, s.cfg, nil)
 	if err != nil {
 		return err
 	}
-	for _, kind := range config.Kinds() {
-		e, err := set.Entry(kind, "")
-		if err != nil {
-			continue // not selected
-		}
-		if e.Err != nil {
-			s.log.Error("provider can't be used", "kind", kind, "profile", e.Profile.Name, "reason", provider.ReasonOf(e.Err))
-			continue
-		}
-		to := e.Profile.Destination()
-		s.log.Info("provider loaded", "kind", kind, "profile", e.Profile.Name, "off_host", to.OffHost, "host", to.Host)
-	}
+	s.logEntries(set)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.set = set
 	return nil
 }
 
-// Set is the current providers. A caller takes it once for each utterance
-// or reply and keeps to it.
-func (s *Service) Set() (*provider.Set, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.set == nil {
-		return nil, ErrLoading
+func (s *Service) logEntries(set *provider.Set) {
+	for _, e := range set.Entries() {
+		at := []any{"kind", e.Profile.Kind, "profile", e.Profile.Name, "model", e.Profile.Model}
+		switch {
+		case e.Err != nil:
+			s.log.Error("provider can't be used", append(at, "reason", provider.ReasonOf(e.Err))...)
+		case e.Kept:
+			s.log.Info("provider kept", at...)
+		default:
+			to := e.Profile.Destination()
+			s.log.Info("provider loaded", append(at, "off_host", to.OffHost, "host", to.Host)...)
+		}
 	}
-	return s.set, nil
 }
 
-// Close frees the providers. Every session is closed by then, and Load
-// has returned.
-func (s *Service) Close() error {
-	s.probing.Lock() // a probe in progress uses them
-	defer s.probing.Unlock()
+// Acquire implements provider.Source. An utterance or a reply takes the
+// current providers this way as it begins, so a reload reaches the next one.
+func (s *Service) Acquire() (*provider.Set, error) {
+	_, set, err := s.current()
+	return set, err
+}
+
+func (s *Service) current() (*config.Config, *provider.Set, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.set == nil {
-		return nil
+		return s.cfg, nil, ErrLoading
 	}
+	set, err := s.set.Acquire()
+	return s.cfg, set, err
+}
+
+// Close frees the providers. Every session is closed by then. It waits for
+// Load or Reload to return, so cancel theirs first.
+func (s *Service) Close() error {
+	s.changing.Lock()
+	defer s.changing.Unlock()
+	s.mu.Lock()
 	set := s.set
 	s.set = nil
+	s.mu.Unlock()
+	if set == nil {
+		return nil
+	}
+	s.probing.Lock() // a probe in progress uses them
+	defer s.probing.Unlock()
 	return set.Close()
 }
 
@@ -133,30 +160,31 @@ func (s *Service) Close() error {
 func (s *Service) Readiness(ctx context.Context) *Readiness {
 	s.probing.Lock()
 	defer s.probing.Unlock()
-	set, err := s.Set()
+	cfg, set, err := s.current()
 	if err != nil {
-		return s.report(func(config.Kind) *Component { return &Component{State: Loading} })
+		return report(cfg, func(config.Kind) *Component { return &Component{State: Loading} })
 	}
-	if s.last != nil && clock.Since(s.clock, s.probedAt) < fresh {
+	defer set.Release()
+	if s.lastOf == set && clock.Since(s.clock, s.probedAt) < fresh {
 		return s.last
 	}
 	// The answer is shared, so one caller hanging up doesn't spoil it.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), probeTimeout)
 	defer cancel()
-	s.last = s.report(func(kind config.Kind) *Component { return probe(ctx, set, kind) })
-	s.probedAt = s.clock.Now()
+	s.last = report(cfg, func(kind config.Kind) *Component { return probe(ctx, set, kind) })
+	s.lastOf, s.probedAt = set, s.clock.Now()
 	return s.last
 }
 
 // report asks about each selected kind at once. Some kinds can be left out:
 // without detection a person marks their own turns, and without a summariser
 // only what must be heard is said of a reply.
-func (s *Service) report(ask func(config.Kind) *Component) *Readiness {
+func report(cfg *config.Config, ask func(config.Kind) *Component) *Readiness {
 	kinds := config.Kinds()
 	answers := make([]*Component, len(kinds))
 	var asking sync.WaitGroup
 	for i, kind := range kinds {
-		if s.cfg.SelectedName(kind) == "" {
+		if cfg.SelectedName(kind) == "" {
 			answers[i] = &Component{State: Unconfigured}
 			continue
 		}
@@ -174,22 +202,27 @@ func (s *Service) report(ask func(config.Kind) *Component) *Readiness {
 	return r
 }
 
-func probe(ctx context.Context, set *provider.Set, kind config.Kind) (c *Component) {
-	defer func() {
-		// The panic's value isn't known to be free of content.
-		if recover() != nil {
-			c = &Component{State: Failed, Reason: provider.ReasonInternal}
-		}
-	}()
+func probe(ctx context.Context, set *provider.Set, kind config.Kind) *Component {
 	e, err := set.Entry(kind, "")
 	if err == nil {
-		err = e.Err
-	}
-	if err == nil {
-		err = provider.Contain(e.Profile, e.Provider.Ready(ctx))
+		err = ready(ctx, e)
 	}
 	if err != nil {
 		return &Component{State: Failed, Reason: provider.ReasonOf(err)}
 	}
 	return &Component{State: Ready}
+}
+
+// ready is why e can't work now, or nil.
+func ready(ctx context.Context, e *provider.Entry) (err error) {
+	defer func() {
+		// The panic's value isn't known to be free of content.
+		if recover() != nil {
+			err = provider.NewError(e.Profile, provider.ReasonInternal)
+		}
+	}()
+	if e.Err != nil {
+		return e.Err
+	}
+	return provider.Contain(e.Profile, e.Provider.Ready(ctx))
 }
