@@ -18,8 +18,9 @@ await describe("who may use voice", { concurrency: 4 }, () => {
     await desk.connect();
     await desk.status("refused this page");
     desk.gateway.secret = "wrong";
+    const answered = desk.page.waitForResponse("**/GetReadiness");
     await desk.button("Connect").click();
-    await desk.status("Connecting");
+    assert.equal((await answered).status(), 401);
     await desk.status("refused this page");
     desk.gateway.secret = "correct-horse-battery-staple";
     await desk.button("Connect").click();
