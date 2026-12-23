@@ -272,6 +272,7 @@ func TestCompare(t *testing.T) {
 		name         string
 		cur          *coverage.Snapshot
 		regressions  []string
+		unrecorded   []string
 		improvements int
 	}{
 		{name: "same", cur: snap(80, map[string]float64{"./a": 90, "./b": 70})},
@@ -292,8 +293,16 @@ func TestCompare(t *testing.T) {
 			cur:         snap(80, map[string]float64{"./a": 90, "./b": 70, "./c": 79.9}),
 			regressions: []string{"./c: 79.9%, a new package, below the 80% floor"},
 		},
-		{name: "a new package at the floor", cur: snap(80, map[string]float64{"./a": 90, "./b": 70, "./c": 80}), improvements: 1},
-		{name: "a package gone", cur: snap(80, map[string]float64{"./a": 90}), improvements: 1},
+		{
+			name:       "a new package at the floor",
+			cur:        snap(80, map[string]float64{"./a": 90, "./b": 70, "./c": 80}),
+			unrecorded: []string{"./c: new package at 80.0%"},
+		},
+		{
+			name:       "a package gone",
+			cur:        snap(80, map[string]float64{"./a": 90}),
+			unrecorded: []string{"./b: gone, its baseline entry is stale"},
+		},
 		{
 			name:         "a package in no profile",
 			cur:          &coverage.Snapshot{Total: 90, Packages: map[string]float64{"./a": 90}, Unmeasured: map[string]bool{"./b": true}},
@@ -306,6 +315,7 @@ func TestCompare(t *testing.T) {
 			t.Parallel()
 			res := m.Compare(base, tc.cur)
 			assert.Equal(t, tc.regressions, res.Regressions)
+			assert.Equal(t, tc.unrecorded, res.Unrecorded)
 			assert.Len(t, res.Improvements, tc.improvements, res.Improvements)
 		})
 	}
@@ -326,6 +336,20 @@ func TestPruneKeepsAnUnmeasuredPackage(t *testing.T) {
 	cur := &coverage.Snapshot{Total: 90, Packages: map[string]float64{"./a": 90}, Unmeasured: map[string]bool{"./b": true, "./c": true}}
 	got := (&coverage.Metric{}).Prune(base, cur)
 	assert.Equal(t, snap(50, map[string]float64{"./a": 90, "./b": 10}), got)
+}
+
+func TestSyncRecordsPackagesAndTightensNothing(t *testing.T) {
+	t.Parallel()
+	m := &coverage.Metric{}
+	base := snap(80, map[string]float64{"./up": 70, "./down": 90, "./gone": 50, "./unmeasured": 60})
+	cur := &coverage.Snapshot{
+		Total:      85,
+		Packages:   map[string]float64{"./up": 75, "./down": 85, "./new": 95, "./weak": 10},
+		Unmeasured: map[string]bool{"./unmeasured": true, "./alsonew": true},
+	}
+	got := m.Sync(base, cur)
+	assert.Equal(t, snap(80, map[string]float64{"./up": 70, "./down": 90, "./new": 95, "./unmeasured": 60}), got,
+		"gone leaves, a new package at the floor joins, an unmeasured one keeps its entry; values and total stay")
 }
 
 func TestEncodeDecodeRoundTrip(t *testing.T) {
