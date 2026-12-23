@@ -99,6 +99,10 @@ func calls(c raw, by *pb.Principal, id string) map[string]func(*testing.T) error
 			Ticket: "2", Stage: string(tickets.StageLeadIntake),
 			Ctx: &pb.WorkflowContext{Kind: string(tickets.WorkflowEpic), Lead: "builder"},
 		}}),
+		"ImportWorkflow": call(c.ImportWorkflow, &pb.ImportWorkflowRequest{RequestId: id + "9", By: by, Workflow: &pb.Workflow{
+			Ticket: "2", Stage: string(tickets.StageLeadIntake),
+			Ctx: &pb.WorkflowContext{Kind: string(tickets.WorkflowEpic), Lead: "builder"},
+		}}),
 		"ChangeWorkflow": call(c.ChangeWorkflow, &pb.ChangeWorkflowRequest{RequestId: id + "8", By: by, Ticket: "2", Change: &pb.WorkflowChange{
 			Event: wfEvent,
 		}}),
@@ -130,7 +134,7 @@ func withTickets(t *testing.T) *rig {
 	}
 	_, err := r.store.Claim(t.Context(), user, "1", &tickets.Machine{ID: "m1"})
 	require.NoError(t, err)
-	_, err = r.store.EnsureWorkflow(t.Context(), ident.AgentPrincipal("builder", "1"), &tickets.Workflow{
+	_, err = r.store.EnsureWorkflow(t.Context(), user, &tickets.Workflow{
 		Ticket: "2", Stage: tickets.StageLeadIntake,
 		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic, Lead: "builder"},
 	})
@@ -198,7 +202,7 @@ func TestAnotherMachinesClaimGivesNothing(t *testing.T) {
 		switch api.AccessOf(md) {
 		case pb.Access_ACCESS_WRITE:
 			want := tickets.ErrNotOnMachine
-			if name == "AssignTicket" {
+			if name == "AssignTicket" || name == "EnsureWorkflow" || name == "ImportWorkflow" {
 				want = tickets.ErrUserOnly // refused to any agent, before that
 			}
 			assert.ErrorIs(t, refused(m2[name](t)), want, name)
@@ -216,8 +220,10 @@ func TestAnotherMachinesClaimGivesNothing(t *testing.T) {
 
 	for name, f := range calls(r.raw("Bearer "+r.secret(t, "m1")), agent, "w") {
 		switch name {
-		case "AssignTicket", "ClaimTicket", "ReleaseTicket":
+		case "AssignTicket", "ClaimTicket", "ReleaseTicket", "EnsureWorkflow", "ImportWorkflow":
 			assert.ErrorIs(t, refused(f(t)), tickets.ErrUserOnly, name)
+		case "ChangeWorkflow":
+			assert.ErrorIs(t, refused(f(t)), tickets.ErrInvalidPrincipal, name)
 		default:
 			assert.NoError(t, f(t), "%s where the claim is", name)
 		}
@@ -445,11 +451,13 @@ func TestTheClientsExtraCalls(t *testing.T) {
 	_, err = c.AssignVersion(t.Context(), user, "2", "aaron", "stale")
 	require.ErrorIs(t, err, tickets.ErrVersionChanged)
 	for _, id := range []ident.TicketID{"2", "3"} {
-		for _, st := range []tickets.Status{tickets.StatusInProgress, tickets.StatusDone} {
-			_, err := c.Update(t.Context(), user, id, &tickets.TicketChange{Status: &st})
-			require.NoError(t, err)
-		}
+		inProgress := tickets.StatusInProgress
+		_, err := c.Update(t.Context(), user, id, &tickets.TicketChange{Status: &inProgress})
+		require.NoError(t, err)
 	}
+	doneStatus := tickets.StatusDone
+	_, err = c.Update(t.Context(), user, "3", &tickets.TicketChange{Status: &doneStatus})
+	require.NoError(t, err)
 	done, err := c.RecentlyDone(t.Context(), 1)
 	require.NoError(t, err)
 	require.Len(t, done, 1)

@@ -2,5 +2,5 @@
 # quality.sh; see dev-tools/quality/README.md.
 ./cmd/slop-tickets 87.5
 ./internal/cli 97.4
-./internal/server 93.5
-total 94.8
+./internal/server 93.6
+total 94.9

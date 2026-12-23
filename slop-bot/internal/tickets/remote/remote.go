@@ -351,6 +351,13 @@ func (s *System) EnsureWorkflow(ctx context.Context, by ident.Principal, w *tick
 	})
 }
 
+// ImportWorkflow implements tickets.TicketingSystem.
+func (s *System) ImportWorkflow(ctx context.Context, by ident.Principal, w *tickets.Workflow) (*tickets.Workflow, error) {
+	return once(ctx, s, []any{"import-workflow", by, w}, func(ctx context.Context) (*tickets.Workflow, error) {
+		return s.c.ImportWorkflow(ctx, by, w)
+	})
+}
+
 // ChangeWorkflow implements tickets.TicketingSystem.
 func (s *System) ChangeWorkflow(ctx context.Context, by ident.Principal, id ident.TicketID, change *tickets.WorkflowChange) (*tickets.WorkflowResult, error) {
 	return once(ctx, s, []any{"change-workflow", by, id, change}, func(ctx context.Context) (*tickets.WorkflowResult, error) {

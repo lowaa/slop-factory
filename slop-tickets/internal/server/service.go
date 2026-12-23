@@ -138,6 +138,15 @@ func (*service) EnsureWorkflow(ctx context.Context, r *connect.Request[pb.Ensure
 	return answer(&pb.EnsureWorkflowResponse{Workflow: api.EncodeWorkflow(w)}, nil)
 }
 
+func (*service) ImportWorkflow(ctx context.Context, r *connect.Request[pb.ImportWorkflowRequest]) (*connect.Response[pb.ImportWorkflowResponse], error) {
+	c := callerOf(ctx)
+	w, err := c.store.ImportWorkflow(ctx, c.by, api.DecodeWorkflow(r.Msg.Workflow))
+	if err != nil {
+		return nil, err
+	}
+	return answer(&pb.ImportWorkflowResponse{Workflow: api.EncodeWorkflow(w)}, nil)
+}
+
 func (*service) ChangeWorkflow(ctx context.Context, r *connect.Request[pb.ChangeWorkflowRequest]) (*connect.Response[pb.ChangeWorkflowResponse], error) {
 	c := callerOf(ctx)
 	res, err := c.store.ChangeWorkflow(ctx, c.by, ident.TicketID(r.Msg.Ticket), api.DecodeWorkflowChange(r.Msg.Change))
