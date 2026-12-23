@@ -337,3 +337,69 @@ func TestStaleJournalEntryEndsAndTellsUserOnce(t *testing.T) {
 	assert.Len(t, host.notices, 1)
 	host.mu.Unlock()
 }
+
+// The owning host works the row's effects out on RetryTicket, runs each
+// once, and an agent still cannot change a ticket claimed by another host.
+func TestRetryTicketRowEffectsRunOnce(t *testing.T) {
+	t.Parallel()
+	ctx, log, st, _, tix := openEngineTest(t)
+	u := ident.UserPrincipal()
+	tk, err := tix.Create(ctx, u, &tickets.NewTicket{Title: "effects"})
+	require.NoError(t, err)
+	_, err = tix.ImportWorkflow(ctx, u, &tickets.Workflow{
+		Ticket: tk.ID, Stage: tickets.StageCancelled,
+		Ctx: tickets.WorkflowCtx{
+			Kind: tickets.WorkflowTask, MergedWithoutReview: true,
+			PRs: []tickets.PullRequest{{ID: "pr1", Head: "h1", Merged: true, MergedHead: "h1", Closed: true}},
+		},
+	})
+	require.NoError(t, err)
+	_, err = tix.Claim(ctx, u, tk.ID, &tickets.Machine{ID: "A"})
+	require.NoError(t, err)
+	host := newTestHost(st)
+	host.live[tk.ID] = &hostAgent{ID: "a1", Pool: state.PoolDev, Live: true}
+	eng := New(Options{
+		Tickets: tix, Journal: st.WorkflowJournal, Deliveries: st.WorkflowDeliveries,
+		Sessions: st.WorkflowSessions, Effects: host, Machine: "A", Logger: log,
+	})
+	eng.RetryTicket(ctx, tk.ID)
+	eng.RetryTicket(ctx, tk.ID)
+	host.mu.Lock()
+	assert.Equal(t, []ident.AgentID{"a1"}, host.stopped)
+	host.mu.Unlock()
+
+	// Same-host PRClosed marks the effect so a later retry does not repeat it.
+	closedTk, err := tix.Create(ctx, u, &tickets.NewTicket{Title: "closed"})
+	require.NoError(t, err)
+	_, err = tix.ImportWorkflow(ctx, u, &tickets.Workflow{
+		Ticket: closedTk.ID, Stage: tickets.StageApproved,
+		Ctx: tickets.WorkflowCtx{
+			Kind: tickets.WorkflowTask, Approved: map[string]string{"pr1": "h1"},
+			PRs: []tickets.PullRequest{{ID: "pr1", Head: "h1"}},
+		},
+	})
+	require.NoError(t, err)
+	_, err = eng.Change(ctx, u, closedTk.ID, &tickets.WorkflowChange{
+		Event: tickets.WorkflowPRClosed{WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorSystem}}, PR: "pr1"},
+	})
+	require.NoError(t, err)
+	eng.RetryTicket(ctx, closedTk.ID)
+
+	// An agent is still tied to the host that holds the claim.
+	tied, err := tix.Create(ctx, u, &tickets.NewTicket{Title: "tied"})
+	require.NoError(t, err)
+	_, err = tix.ImportWorkflow(ctx, u, &tickets.Workflow{
+		Ticket: tied.ID, Stage: tickets.StageDevWorking,
+		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Dev: "dev1"},
+	})
+	require.NoError(t, err)
+	_, err = tix.Claim(ctx, u, tied.ID, &tickets.Machine{ID: "B"})
+	require.NoError(t, err)
+	_, err = eng.Change(ctx, ident.AgentPrincipal("dev1", tied.ID), tied.ID, &tickets.WorkflowChange{
+		Event: tickets.WorkflowSubmit{
+			WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorAgent, Agent: "dev1"}},
+			PRs:               []tickets.PullRequest{{ID: "pr", Head: "h"}},
+		},
+	})
+	require.ErrorIs(t, err, tickets.ErrClaimed)
+}
