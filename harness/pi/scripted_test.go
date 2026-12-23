@@ -45,7 +45,7 @@ func scriptedAgentDir(t *testing.T, serverURL string) string {
 	}}}
 	for name, v := range map[string]any{
 		"models.json":   models,
-		"settings.json": map[string]any{"enableInstallTelemetry": false, "collapseChangelog": true},
+		"settings.json": map[string]any{"collapseChangelog": true},
 	} {
 		b, err := json.Marshal(v)
 		require.NoError(t, err)
@@ -68,7 +68,7 @@ func scripted(t *testing.T) (*Harness, *harness.Workspace, *scriptedmodel.Server
 	h := &Harness{AgentDir: scriptedAgentDir(t, server.URL()), Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{}}
 	ws := &harness.Workspace{
 		Dir: t.TempDir(), Model: "scripted/" + scriptedModel, Effort: "low",
-		Env: map[string]string{"SCRIPTED_MODEL_API_KEY": "scripted-model-not-a-real-key", "PI_OFFLINE": "1", "PI_TELEMETRY": "0"},
+		Env: map[string]string{"SCRIPTED_MODEL_API_KEY": "scripted-model-not-a-real-key", "PI_OFFLINE": "1"},
 	}
 	return h, ws, server
 }

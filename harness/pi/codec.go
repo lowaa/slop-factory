@@ -257,6 +257,9 @@ type usage struct {
 	CacheWrite int64 `json:"cacheWrite"`
 	Cost       struct {
 		Total float64 `json:"total"`
+		// TotalFromProvider means Total is what the provider billed
+		// (OpenRouter reports it), not pi's catalog price.
+		TotalFromProvider bool `json:"totalFromProvider"`
 	} `json:"cost"`
 }
 
@@ -332,7 +335,7 @@ func (c *codec) agentStart() []harness.Event {
 		return nil // a retry or a queued message within the same run
 	}
 	c.inRun = true
-	c.usage, c.failure = &harness.Usage{CostEstimated: true}, ""
+	c.usage, c.failure = &harness.Usage{}, ""
 	return []harness.Event{{Kind: harness.TurnStarted}}
 }
 
@@ -444,7 +447,7 @@ func (c *codec) compacted(r *record) []harness.Event {
 		c.addUsage(r.Result.Usage)
 		return nil
 	}
-	c.usage = &harness.Usage{CostEstimated: true}
+	c.usage = &harness.Usage{}
 	c.addUsage(r.Result.Usage)
 	u := c.usage
 	c.usage = nil
@@ -470,6 +473,8 @@ func (c *codec) addUsage(u *usage) {
 	c.usage.CacheReadTokens += u.CacheRead
 	c.usage.CacheWriteTokens += u.CacheWrite
 	c.usage.CostUSD += u.Cost.Total
+	// One estimated request makes the sum an estimate.
+	c.usage.CostEstimated = c.usage.CostEstimated || !u.Cost.TotalFromProvider
 }
 
 // settle ends the turn. An abort wins over the error it causes: the aborted
