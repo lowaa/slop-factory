@@ -43,7 +43,7 @@ func (s *Session) Speak(set *provider.Set, name string, speech *provider.Speech)
 	go func() {
 		defer s.calls.Done()
 		defer r.cancel()
-		if err := s.call(profile, func() error { return with.Synthesise(ctx, &say, r.audio) }); err != nil {
+		if err := s.calling.Call(profile, func() error { return with.Synthesise(ctx, &say, r.audio) }); err != nil {
 			r.audio.Discard(err)
 			s.remove(r)
 			return

@@ -8,10 +8,12 @@ const (
 	Synthesis       Kind = "synthesis"
 	SpeechDetection Kind = "speech_detection"
 	TurnDetection   Kind = "turn_detection"
+	// Summary shortens an agent's reply into what is said of it.
+	Summary Kind = "summary"
 )
 
 // Kinds is every kind, in the order they are shown.
-func Kinds() []Kind { return []Kind{Transcription, Synthesis, SpeechDetection, TurnDetection} }
+func Kinds() []Kind { return []Kind{Transcription, Synthesis, SpeechDetection, TurnDetection, Summary} }
 
 // AdapterInfo is what an adapter supports, which decides the settings its
 // profiles take.
