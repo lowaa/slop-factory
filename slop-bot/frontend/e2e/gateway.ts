@@ -42,11 +42,12 @@ function tunnel(upstream: ClientRequest, socket: Duplex, head: Buffer) {
   upstream.end();
 }
 
-export async function gateway(home: string, backend: string) {
+// direct is a host the browser reaches without the gateway, if any.
+export async function gateway(home: string, backend: string, direct = "") {
   const { key, cert, pin } = certificate(home);
   const session = randomUUID();
   const streams = new Set<ServerResponse>();
-  const state = { admitted: false, oldWorker: true, offline: false, upgradesDenied: 0 };
+  const state = { admitted: false, oldWorker: true, offline: false, upgradesDenied: 0, answers: [] as string[] };
   function admitted(req: IncomingMessage) {
     return req.headers.host === host && req.headers.cookie === "session=" + session;
   }
@@ -73,6 +74,7 @@ export async function gateway(home: string, backend: string) {
     }
     const upstream = forward(req);
     upstream.on("response", response => {
+      state.answers.push(`${req.method} ${req.url} ${response.statusCode}`);
       if (req.url?.endsWith("/FollowActivity")) streams.add(res);
       res.writeHead(response.statusCode!, response.headers);
       response.pipe(res);
@@ -111,7 +113,7 @@ export async function gateway(home: string, backend: string) {
     state,
     cookie: { name: "session", value: session, url: origin, secure: true, httpOnly: true },
     args: [
-      "--proxy-server=http://127.0.0.1:" + address.port, "--proxy-bypass-list=<-loopback>",
+      "--proxy-server=http://127.0.0.1:" + address.port, "--proxy-bypass-list=" + ["<-loopback>", direct].filter(Boolean).join(";"),
       "--ignore-certificate-errors-spki-list=" + pin,
     ],
     disconnect() {

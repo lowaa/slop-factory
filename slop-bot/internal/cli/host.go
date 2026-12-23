@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/statusview"
 )
 
@@ -68,7 +69,7 @@ func (a *app) uncordonCmd() *cobra.Command {
 }
 
 func (a *app) drainCmd() *cobra.Command {
-	var wait bool
+	var wait, move, wip bool
 	var timeout time.Duration
 	c := &cobra.Command{
 		Use:   "drain",
@@ -78,18 +79,27 @@ func (a *app) drainCmd() *cobra.Command {
 			"switch off; it comes back drained, until `slop-bot uncordon`.\n\n" +
 			"It returns at once and shows who is still working; --wait stays until the host is drained. --timeout interrupts " +
 			"the turns still running after that long, and their agents pick them up after the uncordon. A person attached to " +
-			"an agent is never interrupted: the drain waits for them. Run it again to add a timeout to a drain under way.",
+			"an agent is never interrupted: the drain waits for them. Run it again to add a timeout to a drain under way.\n\n" +
+			"--move is for a host that stays off: once it is drained, each paused agent's ticket goes to whichever other host " +
+			"sharing its tickets can work it, as `slop-bot ticket move --off-host` does. One whose work would be lost stays, " +
+			"and is listed with why; run it again once that is dealt with.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if cmd.Flags().Changed("timeout") && timeout < time.Millisecond {
 				return withExit(exitUsage, errors.New("drain: --timeout must be more than zero"))
 			}
+			if wip && !move {
+				return withExit(exitUsage, errors.New("drain: --wip goes with --move"))
+			}
 			out, err := call(a, cmd, api.DrainRoute, &api.HostDrain{TimeoutMS: timeout.Milliseconds()})
 			if err != nil {
 				return err
 			}
+			if move {
+				return a.drainAndMove(cmd, wip)
+			}
 			if wait {
-				return a.awaitDrained(cmd)
+				return a.awaitDrained(cmd, a.emitDrained)
 			}
 			return a.emit(cmd, localChange(out), func(w io.Writer) error {
 				o := &errWriter{w: w}
@@ -99,21 +109,94 @@ func (a *app) drainCmd() *cobra.Command {
 		},
 	}
 	c.Flags().BoolVar(&wait, "wait", false, "wait until the host is drained, showing who is still working")
+	c.Flags().BoolVar(&move, "move", false, "wait until the host is drained, then let its tickets go to other hosts")
+	c.Flags().BoolVar(&wip, "wip", false, "with --move: commit uncommitted work and push it too")
 	c.Flags().DurationVar(&timeout, "timeout", 0, "interrupt the turns still running after this long, e.g. 10m")
 	return c
 }
 
+// emitDrained is the answer of a wait for a drain.
+func (a *app) emitDrained(cmd *cobra.Command, st *api.Status) error {
+	return a.emit(cmd, localChange(&api.HostChange{Host: *st.Host, Changed: true}), func(w io.Writer) error {
+		o := &errWriter{w: w}
+		writeHost(o, st.Host, a.clock().Now())
+		return o.err
+	})
+}
+
+// drainMoves is `drain --move`'s answer: what became of each ticket.
+type drainMoves struct {
+	Moved  []movedOff  `json:"moved"`
+	Stayed []stayedOff `json:"stayed"`
+}
+
+type movedOff struct {
+	Ticket string `json:"ticket"`
+	*api.MovedOffHost
+}
+
+type stayedOff struct {
+	Ticket string `json:"ticket"`
+	Why    string `json:"why"`
+}
+
+// drainAndMove waits for the drain, then moves the tickets of the agents it
+// paused, one at a time. One that stays doesn't keep the rest.
+func (a *app) drainAndMove(cmd *cobra.Command, wip bool) error {
+	var paused []string
+	err := a.awaitDrained(cmd, func(_ *cobra.Command, st *api.Status) error {
+		for i := range st.Agents {
+			if st.Agents[i].Drain == api.DrainPaused {
+				paused = append(paused, st.Agents[i].Ticket)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	out := &drainMoves{Moved: []movedOff{}, Stayed: []stayedOff{}}
+	for _, id := range paused {
+		m, err := call(a, cmd, api.MoveOffHostRoute, &api.MoveOffHost{WIP: wip}, control.Params(id))
+		if err != nil {
+			if cmd.Context().Err() != nil {
+				return err
+			}
+			out.Stayed = append(out.Stayed, stayedOff{Ticket: id, Why: err.Error()})
+			continue
+		}
+		out.Moved = append(out.Moved, movedOff{Ticket: id, MovedOffHost: m})
+	}
+	err = a.emit(cmd, out, func(w io.Writer) error {
+		o := &errWriter{w: w}
+		if len(paused) == 0 {
+			o.printf("this host is drained, and has no tickets to move\n")
+		}
+		for _, m := range out.Moved {
+			o.printf("%s\n", movedOffText(m.Ticket, m.MovedOffHost))
+		}
+		for _, s := range out.Stayed {
+			o.printf("ticket %s stays: %s\n", s.Ticket, s.Why)
+		}
+		return o.err
+	})
+	if err == nil && len(out.Stayed) > 0 {
+		err = fmt.Errorf("drain: %d of %d tickets stay on this host", len(out.Stayed), len(paused))
+	}
+	return err
+}
+
 // awaitDrained shows who the drain waits for, each time that changes, until
-// the host is drained. It carries on through a daemon restart, as the drain
-// does.
-func (a *app) awaitDrained(cmd *cobra.Command) error {
+// the host is drained, and hands drained the status that says so. It carries
+// on through a daemon restart, as the drain does.
+func (a *app) awaitDrained(cmd *cobra.Command, drained func(*cobra.Command, *api.Status) error) error {
 	client, err := a.client()
 	if err != nil {
 		return err
 	}
 	ctx, stop := context.WithCancelCause(cmd.Context())
 	defer stop(nil)
-	w := &drainWatch{app: a, cmd: cmd, stop: stop}
+	w := &drainWatch{app: a, cmd: cmd, stop: stop, drained: drained}
 	err = (&statusFeed{client: client, clock: a.deps.Clock}).Run(ctx, func(m tea.Msg) {
 		w.show(m.(statusview.SnapshotMsg).Status)
 	})
@@ -134,6 +217,8 @@ type drainWatch struct {
 	app  *app
 	cmd  *cobra.Command
 	stop context.CancelCauseFunc
+	// drained takes the status that says the host is.
+	drained func(*cobra.Command, *api.Status) error
 
 	// mu is for the feed, which can send a reconnect's snapshot while an
 	// event's is under way.
@@ -152,12 +237,7 @@ func (d *drainWatch) show(st *api.Status) {
 	case h == nil || h.State == api.HostCordoned:
 		d.end(errors.New("drain: the drain was lifted (slop-bot uncordon) before this host was drained"))
 	case h.State == api.HostDrained:
-		change := localChange(&api.HostChange{Host: *h, Changed: true})
-		err := d.app.emit(d.cmd, change, func(w io.Writer) error {
-			o := &errWriter{w: w}
-			writeHost(o, h, d.app.clock().Now())
-			return o.err
-		})
+		err := d.drained(d.cmd, st)
 		if err == nil {
 			err = errDrained
 		}

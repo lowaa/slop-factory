@@ -67,6 +67,9 @@ type Worktrees interface {
 	ForceCleanup(ctx context.Context, ticket ident.TicketID, wt *worktree.Worktree) error
 	// Scan lists the ticket worktrees on disk, recorded or not.
 	Scan(ctx context.Context) ([]*worktree.Worktree, error)
+	// Publish pushes a worktree's work for another machine to carry on, and
+	// says what it couldn't.
+	Publish(ctx context.Context, ticket ident.TicketID, wt *worktree.Worktree, wip bool) (*worktree.Published, error)
 	// Describe is where a worktree's work stands, for a handover.
 	Describe(ctx context.Context, wt *worktree.Worktree) (*worktree.Description, error)
 }

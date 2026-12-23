@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/platform"
 	"github.com/lowaa/slop-factory/slop-bot/internal/service/servicetest"
@@ -115,4 +116,23 @@ func TestInstallReportsActualPort(t *testing.T) {
 	startDaemon(t, h.harness)
 	require.Zero(t, h.run(t, "--config", h.config, "install", "--web"), h.err.String())
 	assert.Regexp(t, `web http://127\.0\.0\.1:[1-9][0-9]+ `, h.out.String())
+}
+
+func TestHealthReportsBothAddresses(t *testing.T) {
+	t.Parallel()
+	report := func(addr, origin string) string {
+		var out strings.Builder
+		require.NoError(t, writeHealth(&out, &api.Health{WebAddr: addr, WebExternalOrigin: origin, ConfigFile: "c.yaml"}, time.Time{}))
+		return out.String()
+	}
+	assert.Contains(t, report("0.0.0.0:7842", "https://desk.test"),
+		"web http://127.0.0.1:7842 (and this machine's network addresses)\nweb https://desk.test\nconfig c.yaml\n")
+	assert.Contains(t, report("192.0.2.1:7842", "https://desk.test"), "web http://192.0.2.1:7842\nweb https://desk.test\n")
+	assert.Contains(t, report("127.0.0.1:7842", ""), "web http://127.0.0.1:7842\nconfig c.yaml\n")
+
+	h := newHarness(t)
+	require.NoError(t, os.WriteFile(h.config, []byte("user: ada\nweb: {enabled: true, listen: '127.0.0.1:0', external_origin: 'https://desk.test'}\n"), 0o600))
+	startDaemon(t, h)
+	require.Zero(t, h.run(t, "health"))
+	assert.Contains(t, h.out.String(), "\nweb https://desk.test\n")
 }

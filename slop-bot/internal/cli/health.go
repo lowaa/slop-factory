@@ -54,7 +54,11 @@ func writeHealth(w io.Writer, h *api.Health, now time.Time) error {
 	o := &errWriter{w: w}
 	o.printf("daemon %s running (pid %d) since %s on %s\n", h.Version, h.PID, h.StartedAt.Format("2006-01-02 15:04:05"), h.Socket)
 	if h.WebAddr != "" {
-		o.printf("web %s\nconfig %s\n", webURL(h.WebAddr), h.ConfigFile)
+		o.printf("web %s%s\n", webURL(h.WebAddr), everyAddress(h.WebAddr))
+		if h.WebExternalOrigin != "" {
+			o.printf("web %s\n", h.WebExternalOrigin)
+		}
+		o.printf("config %s\n", h.ConfigFile)
 	}
 	if h.Machine != "" {
 		o.printf("machine %s\n", h.Machine)

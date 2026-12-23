@@ -14,6 +14,7 @@
 [09:30:05] ticket misconfigured: no repo for label x
 [09:30:05] ticket held: claude-code's plan window is used up until Nov 28 14:30
 [09:30:05] ticket moved: claude-code → codex (claude-code was held by its plan limit for 30m)
+[09:30:05] ticket moved off this host (pushed app slop-bot/t1/work)
 [09:30:05] ticket sync failed: ticket backend: 503 (retry in 30s)
 [09:30:05] transcript retained
 [09:30:05] parked (was idle)

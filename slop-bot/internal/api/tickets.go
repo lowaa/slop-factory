@@ -197,6 +197,31 @@ type MovedTicket struct {
 	To    AgentSpec `json:"to"`
 }
 
+// MoveOffHost is a MoveTicketOffHost request.
+type MoveOffHost struct {
+	// WIP commits and pushes uncommitted work, which otherwise keeps the
+	// ticket here.
+	WIP bool `json:"wip,omitempty"`
+}
+
+// MovedOffHost answers MoveTicketOffHost: the ticket is any host's to claim.
+type MovedOffHost struct {
+	// Agent is the one that worked it here, ended.
+	Agent  string         `json:"agent"`
+	Pushed []PushedBranch `json:"pushed,omitempty"`
+	// Needs is what a host must provide to take it.
+	Needs []string `json:"needs,omitempty"`
+	// Artifacts is how many of the ticket's artifacts stay in this host's
+	// store.
+	Artifacts int `json:"artifacts,omitempty"`
+}
+
+// PushedBranch is a branch pushed for another host to carry on from.
+type PushedBranch struct {
+	Repo   string `json:"repo"`
+	Branch string `json:"branch"`
+}
+
 // Review is a ticket's review (pull request, merge request) in one repo,
 // as slop-bot last found it on the repo's forge.
 type Review struct {

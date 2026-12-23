@@ -14,9 +14,11 @@ const Version = 2
 // a CLI can always learn what the daemon runs: its fields are only ever
 // added.
 type Health struct {
-	WebAddr    string `json:"web_addr,omitempty"`
-	ConfigFile string `json:"config_file,omitempty"`
-	Version    string `json:"version"`
+	WebAddr string `json:"web_addr,omitempty"`
+	// WebExternalOrigin is the HTTPS address a proxy serves WebAddr at.
+	WebExternalOrigin string `json:"web_external_origin,omitempty"`
+	ConfigFile        string `json:"config_file,omitempty"`
+	Version           string `json:"version"`
 	// APIVersion is the daemon's Version; 0 from a daemon that predates it.
 	APIVersion int       `json:"api_version"`
 	PID        int       `json:"pid"`
