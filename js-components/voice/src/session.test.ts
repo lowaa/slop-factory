@@ -5,6 +5,7 @@ import { StreamError } from "./transport.ts";
 
 const sound = (samples = 160) => new Int16Array(samples).fill(7);
 const speech = (playbackId: string, samples: number) => ({ kind: "speech_audio" as const, playbackId, pcm: new Uint8Array(samples * 2) });
+const prepared = (playbackId: string) => ({ kind: "speech_prepared" as const, playbackId, speechClass: "failure" as const, fallback: "" });
 const transcript = (utterance: number, text: string) => ({ kind: "transcript" as const, utterance, text, final: true });
 const ended = (playbackId: string, reason: "finished" | "stopped" | "interrupted" | "failed", failure = "") =>
   ({ kind: "playback_ended" as const, playbackId, reason, failure });
@@ -151,7 +152,6 @@ describe("speech", () => {
 
   it("says what is coming, unless it was stopped", async () => {
     const s = await b.open();
-    const prepared = (playbackId: string) => ({ kind: "speech_prepared" as const, playbackId, speechClass: "failure" as const, fallback: "" });
     const [kept, stopped] = [b.session.speak("hello"), b.session.speak("hello")];
     b.session.stopPlayback(stopped);
     await s.receive(prepared(stopped), prepared(kept));

@@ -48,6 +48,7 @@ await describe("who may use voice", { concurrency: 4 }, () => {
     await desk.page.getByText("only on a secure page").waitFor();
     assert.equal(await desk.button("Talk").isDisabled(), true);
     await desk.say("one");
+    await desk.event("About to say: reply").waitFor();
     await desk.event("Speech finished").waitFor();
   });
 });
@@ -60,7 +61,6 @@ await describe("how a conversation goes", { concurrency: 4 }, () => {
     await desk.talk(1);
     await desk.event(/Transcript 1: heard \d+\.\d seconds/).waitFor();
     await desk.say("marmalade parliament");
-    await desk.event("About to say: reply").waitFor();
     await desk.event("Speech finished").waitFor();
     await desk.button("Disconnect").click();
     await desk.status("Not connected");
