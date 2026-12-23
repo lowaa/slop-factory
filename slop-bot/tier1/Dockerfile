@@ -3,8 +3,8 @@
 # runs as an unprivileged user, as the daemon does; the one test that needs
 # a second uid (control's peer-uid check) runs as root.
 #
-# Build context is the repo root: slop-bot depends on ticketing through
-# go.work, not a tagged release, so its source has to be in the context.
+# Build context is the repo root: slop-bot depends on harness and
+# ticketing through go.work, not a tagged release, so their source has to be in the context.
 FROM golang:1.27.5-bookworm AS test
 
 # gcc comes with the golang image (for -race); procps because tests signal
@@ -30,21 +30,23 @@ USER bot
 WORKDIR /srv
 
 COPY --chown=bot:bot ticketing/go.mod ticketing/go.sum ./ticketing/
+COPY --chown=bot:bot harness/go.mod harness/go.sum ./harness/
 COPY --chown=bot:bot slop-bot/go.mod slop-bot/go.sum ./slop-bot/
 COPY --chown=bot:bot slop-tickets/go.mod slop-tickets/go.sum ./slop-tickets/
 # A workspace of just the modules slop-bot uses, rather than the repo-level
 # go.work, whose other entries aren't in this context. slop-tickets is apart:
 # slop-bot's tests run it, and slop-bot isn't built with it.
-RUN go work init ./slop-bot ./ticketing && go work use ./slop-tickets && test -f go.work \
+RUN go work init ./slop-bot ./harness ./ticketing && go work use ./slop-tickets && test -f go.work \
   && (cd slop-bot && go mod download) && (cd slop-tickets && go mod download)
 
 COPY --chown=bot:bot ticketing ./ticketing
+COPY --chown=bot:bot harness ./harness
 COPY --chown=bot:bot slop-tickets ./slop-tickets
 COPY --chown=bot:bot slop-bot ./slop-bot
 WORKDIR /srv/slop-bot
 
 # Compiled while there is a network, so the run, which has none, only links.
-RUN go test -race -count=1 -run '^$' ./... \
+RUN go test -race -count=1 -run '^$' ./... ../harness/... \
   && go build -o /dev/null ../slop-tickets/cmd/slop-tickets \
   && chmod -R a+rwX /gopath /gocache
 
@@ -52,4 +54,4 @@ RUN go test -race -count=1 -run '^$' ./... \
 # offline run, instead of waiting on a proxy it cannot reach.
 ENV GOPROXY=off \
     GOFLAGS=-mod=readonly
-CMD ["go", "test", "-race", "-count=1", "./..."]
+CMD ["go", "test", "-race", "-count=1", "./...", "../harness/..."]

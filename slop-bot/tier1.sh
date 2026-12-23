@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Runs tier 1 (unit and e2e tests) in a Docker container with no network:
-# the same tests test.sh runs, on a clean Linux with git and tmux, as an
+# the tests slop-bot's and harness's test.sh run, on a clean Linux with git and tmux, as an
 # unprivileged user, plus the tests that need root (a second uid for the
 # control socket's peer check), which skip on a developer's machine.
 #
 #   ./tier1.sh [go test args]   in Docker (the default, ATTACH=0, what CI runs)
 #   ATTACH=1 ./tier1.sh         a shell in that image, offline too, with slop-bot,
-#                               slop-tickets and ticketing mounted, for iterating on the host's edits
+#                               harness, slop-tickets and ticketing mounted, for iterating on
+#                               the host's edits
 #
-# go test args default to every package, e.g.
+# go test args default to every package of both, e.g.
 #   ./tier1.sh -run TestScheduler ./internal/agents
 set -euo pipefail
 
@@ -48,10 +49,11 @@ IMAGE="$(cat "${WORK}/image.iid")"
 RUN=(docker run --rm --init --label "${RUN_LABEL}" --network none)
 
 if [[ "${ATTACH:-0}" == "1" ]]; then
-  # Only the three modules are mounted, over the baked-in copies, so the
+  # Only the four modules are mounted, over the baked-in copies, so the
   # image's own go.work (and its downloaded modules) still apply offline.
   "${RUN[@]}" -it \
     -v "$(pwd)/slop-bot":/srv/slop-bot \
+    -v "$(pwd)/harness":/srv/harness \
     -v "$(pwd)/slop-tickets":/srv/slop-tickets \
     -v "$(pwd)/ticketing":/srv/ticketing \
     "${IMAGE}" bash
@@ -61,7 +63,7 @@ fi
 # In the background and waited on: bash runs a trap only once the foreground
 # command is done, so a TERM would otherwise wait out the whole run.
 args=("$@")
-if ((! $#)); then args=(./...); fi
+if ((! $#)); then args=(./... ../harness/...); fi
 status=0
 "${RUN[@]}" "${IMAGE}" go test -race -count=1 "${args[@]}" &
 wait "$!" || status=$?

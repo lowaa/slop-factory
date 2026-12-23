@@ -37,7 +37,7 @@ of that method, so the fixtures don't fix the codec's numbering.
 
 ## Recording again
 
-On a Codex version bump, after `go generate ./internal/harness/codex/protocol`:
+On a Codex version bump, after `go generate ./codex/protocol` (from `harness/`):
 
 1. Drive a fresh `codex app-server` (stdio) through the scenarios above with
    a small JSON-RPC client, sending `initialize` with

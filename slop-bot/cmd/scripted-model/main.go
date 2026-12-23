@@ -1,4 +1,4 @@
-// Command scripted-model serves the scripted model (internal/scriptedmodel)
+// Command scripted-model serves the scripted model (harness/scriptedmodel)
 // for harnesses in another process or container. Tests drive it through its
 // /_scripted control endpoints.
 package main

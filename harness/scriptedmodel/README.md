@@ -3,7 +3,7 @@
 A model server that plays back a script, so the real harness CLIs (Claude Code, Codex, pi, agy) can run in
 tests with no real model, no credential and no token spend. It is the Go port of
 `slop-haus/harness_e2e/scripted_model` (Python), whose tests and design it keeps, with a Gemini adapter added
-for agy. `cmd/scripted-model` serves it as a binary for tier 2's containers.
+for agy. `slop-bot/cmd/scripted-model` serves it as a binary for tier 2's containers.
 
 ## Design
 
@@ -117,12 +117,12 @@ Gemini, from Google's API reference and what agy 1.5.18 and 1.5.19 send (through
 
 ## Validated harnesses
 
-`real_harness_test.go` (opt-in: `SLOP_BOT_TIER2=1 go test -run TestRealHarnesses ./internal/scriptedmodel`, which `slop-bot/tier2.sh` runs)
+`real_harness_test.go` (opt-in: `SLOP_BOT_TIER2=1 go test -run TestRealHarnesses ./scriptedmodel`, which `slop-bot/tier2.sh` runs)
 runs each CLI on this host for one scripted turn that runs `echo scripted-echo-7f3a` through the harness's shell
 tool, then a final text reply, and asserts: the run exits 0, no errors were recorded, the script was used up, the
 second request carries the echo's output as a tool result, and the harness printed the final text. Each harness
 runs in a scratch directory with a clean environment (`HOME`, `PATH`, `TERM=xterm`) plus what is listed. It is
-the seed of tier 2, whose conformance suite runs in `internal/harness/conformance/scripted` (through slop-bot's adapters, not bare CLIs). Validated on 2026-11-28:
+the seed of tier 2, whose conformance suite runs in `harness/conformance/scripted` (through the module's adapters, not bare CLIs). Validated on 2026-11-28:
 
 | Harness | Version | Shell tool | Configuration |
 | --- | --- | --- | --- |

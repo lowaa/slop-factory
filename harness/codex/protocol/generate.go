@@ -5,7 +5,7 @@
 //
 // To regenerate, with the codex you want to pin on PATH:
 //
-//	go generate ./internal/harness/codex/protocol
+//	go generate ./codex/protocol
 //
 // then re-record the codec's fixtures (see ../testdata/README.md) and rerun
 // the tests: protocol_test.go decodes every recorded message strictly, so a

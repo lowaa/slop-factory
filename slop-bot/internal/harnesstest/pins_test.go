@@ -102,5 +102,5 @@ func TestCodexProtocolIsGeneratedFromThePinnedCodex(t *testing.T) {
 	m := protocolVersionRE.FindSubmatch(src)
 	require.NotNil(t, m, "%s has no \"Schema of codex-cli\" header", protocolGen)
 	assert.Equal(t, readPins(t)[pinOf[codex.Name]], string(m[1]),
-		"%s is generated from another codex than the pin: go generate ./internal/harness/codex/protocol", protocolGen)
+		"%s is generated from another codex than the pin: go generate ./codex/protocol, in harness/", protocolGen)
 }
