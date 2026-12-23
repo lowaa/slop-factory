@@ -199,9 +199,6 @@ func (m *Manager) WaitStart(ctx context.Context, ticket ident.TicketID) error {
 // SlotSchedulerStopped reports whether the slotScheduler refuses requests.
 func (m *Manager) SlotSchedulerStopped() bool { return !m.slots.do(func(*pool) {}) }
 
-// Evaluate runs one scheduler pass now, on the caller's goroutine.
-func (m *Manager) Evaluate(ctx context.Context) { m.evaluate(ctx) }
-
 // SchedulerPass waits for a pass of the scheduler begun since the call to
 // end. The kick channel holds one: that a third fits means the second was
 // read, so the pass the first began is over.
