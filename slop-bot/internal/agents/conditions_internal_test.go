@@ -483,9 +483,8 @@ func TestARetryIsScheduledOnlyForWhatIsOwedAndOnce(t *testing.T) {
 	t.Parallel()
 	a := idleAgent("a1", t0Park)
 	a.retryOwed(nil) // no work: it schedules nothing
-	a.outbox.armed = true
-	a.outbox.ops = append(a.outbox.ops, a.outbox.ops...)
-	a.retryOwed(nil)
+	a.outbox.armed, a.outbox.ops = true, []*owed{{}}
+	a.retryOwed(nil) // one is on its way
 	assert.Zero(t, a.outbox.wait)
 }
 
