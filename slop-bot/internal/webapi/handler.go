@@ -208,5 +208,9 @@ func browserOrigin(r *http.Request) bool {
 // ownOrigin is a request with one Origin, which checkHost has compared with
 // its Host, that no browser says came from elsewhere.
 func ownOrigin(origins, site []string) bool {
-	return len(origins) == 1 && (len(site) == 0 || slices.Equal(site, []string{"same-origin"}))
+	return len(origins) == 1 && sameOrigin(site)
+}
+
+func sameOrigin(site []string) bool {
+	return len(site) == 0 || slices.Equal(site, []string{"same-origin"})
 }
