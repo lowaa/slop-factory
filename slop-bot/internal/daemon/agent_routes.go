@@ -338,7 +338,7 @@ func isActivityEvent(t api.EventType) bool {
 	switch t {
 	case api.EventSpawned, api.EventResumed, api.EventState, api.EventNudged, api.EventAsked,
 		api.EventFinished, api.EventReleased, api.EventSpawnFailed, api.EventMisconfigure,
-		api.EventHeld, api.EventMoved, api.EventParked, api.EventParkRefused,
+		api.EventHeld, api.EventMoved, api.EventMovedOffHost, api.EventParked, api.EventParkRefused,
 		api.EventMergeAuthorised, api.EventMergeRefused, api.EventAttached, api.EventHandedBack,
 		api.EventTicketCreated, api.EventTicketUpdated, api.EventTicketAssigned, api.EventTicketCommented,
 		api.EventTicketBlockersChanged, api.EventTicketUnblocked:

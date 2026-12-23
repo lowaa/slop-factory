@@ -1,0 +1,244 @@
+package worktree
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/forge"
+)
+
+func (f *fixture) publish(wt *Worktree, wip bool) *Published {
+	f.t.Helper()
+	p, err := f.m.Publish(context.Background(), wt.Ticket, wt, wip)
+	require.NoError(f.t, err)
+	return p
+}
+
+// onRemote is where repo's remote itself has branch, "" when it hasn't.
+func (f *fixture) onRemote(repo, branch string) string {
+	f.t.Helper()
+	out := f.run(f.repos[repo], "ls-remote", "origin", "refs/heads/"+branch)
+	oid, _, _ := strings.Cut(out, "\t")
+	return oid
+}
+
+func TestPublishPushesEveryBranchOfTheTicket(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "app")
+	wt := f.create("7", []string{"app"}, "app")[0]
+	first := f.commit(wt.Path, "a", "first PR")
+	next, err := f.m.NewBranch(context.Background(), wt, "next")
+	require.NoError(t, err)
+	second := f.commit(wt.Path, "b", "second PR")
+	f.run(f.repos["app"], "branch", "slop-bot/t70/work", second)
+
+	p := f.publish(next, false)
+	assert.Equal(t, []string{"slop-bot/t7/next", "slop-bot/t7/work"}, p.Pushed)
+	assert.Empty(t, p.Kept)
+	assert.Equal(t, first, f.onRemote("app", "slop-bot/t7/work"))
+	assert.Equal(t, second, f.onRemote("app", "slop-bot/t7/next"))
+	assert.Empty(t, f.onRemote("app", "slop-bot/t70/work"), "another ticket's")
+
+	both := []string{"slop-bot/t7/next", "slop-bot/t7/work"}
+	assert.Equal(t, both, p.Remote)
+	assert.Equal(t, &Published{Remote: both}, f.publish(next, false), "and again changes nothing")
+}
+
+func TestPublishPushesNoBranchWithNothingOfItsOwn(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "app")
+	wt := f.create("7", []string{"app"}, "app")[0]
+	p := f.publish(wt, false)
+	assert.Empty(t, p.Pushed)
+	assert.Empty(t, p.Kept)
+	assert.Empty(t, f.onRemote("app", wt.Branch))
+}
+
+// The remote branch has moved on past this one: nothing here is missing
+// there, and a push would be refused.
+func TestPublishLeavesABranchTheRemoteIsAheadOf(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "app")
+	wt := f.create("7", []string{"app"}, "app")[0]
+	f.commit(wt.Path, "a", "one")
+	ahead := f.commit(wt.Path, "b", "two")
+	f.run(wt.Path, "push", "-q", "origin", wt.Branch)
+	f.run(wt.Path, "reset", "-q", "--hard", "HEAD~1")
+	p := f.publish(wt, false)
+	assert.Empty(t, p.Pushed)
+	assert.Empty(t, p.Kept)
+	assert.Equal(t, ahead, f.onRemote("app", wt.Branch))
+}
+
+// What this clone last saw of the remote isn't what the remote has: a branch
+// deleted there since is pushed again, being the only copy.
+func TestPublishAsksTheRemoteWhatItHas(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "app")
+	wt := f.create("7", []string{"app"}, "app")[0]
+	tip := f.commit(wt.Path, "a", "work")
+	f.run(wt.Path, "push", "-q", "origin", wt.Branch)
+	remote := f.run(f.repos["app"], "remote", "get-url", "origin")
+	f.run(remote, "update-ref", "-d", "refs/heads/"+wt.Branch)
+	require.Empty(t, f.onRemote("app", wt.Branch))
+	p := f.publish(wt, false)
+	assert.Empty(t, p.Kept)
+	assert.Equal(t, []string{wt.Branch}, p.Pushed)
+	assert.Equal(t, []string{wt.Branch}, p.Remote)
+	assert.Equal(t, tip, f.onRemote("app", wt.Branch))
+}
+
+// A branch names a submodule's commit, but pushing it doesn't send that.
+func TestPublishKeepsASubmodulesUnpushedWork(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "app", "lib")
+	wt := f.create("7", []string{"app"}, "app")[0]
+	lib := f.run(f.repos["lib"], "remote", "get-url", "origin")
+	f.run(wt.Path, "-c", "protocol.file.allow=always", "submodule", "add", "-q", lib, "lib")
+	f.run(wt.Path, "commit", "-q", "-m", "Add lib")
+	sub := filepath.Join(wt.Path, "lib")
+	f.commit(sub, "a", "work in lib")
+
+	for _, wip := range []bool{false, true} {
+		p := f.publish(wt, wip)
+		require.NotEmpty(t, p.Kept)
+		assert.Contains(t, p.Kept[len(p.Kept)-1].Detail, "submodule lib")
+		assert.Empty(t, f.onRemote("app", wt.Branch))
+	}
+	f.run(wt.Path, "commit", "-q", "-a", "-m", "Use it")
+	p := f.publish(wt, false)
+	assert.Equal(t, []ReasonKind{Unpushed}, kinds(p.Kept), "committed here, it is still only here")
+
+	f.run(sub, "push", "-q", "origin", "HEAD:refs/heads/work")
+	p = f.publish(wt, false)
+	assert.Empty(t, p.Kept)
+	assert.Equal(t, []string{wt.Branch}, p.Pushed)
+}
+
+func TestPublishDoesNotBringBackALandedBranch(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "app")
+	wt := f.create("7", []string{"app"}, "app")[0]
+	tip := f.commit(wt.Path, "a", "landed")
+	f.forge.byBranch = map[string]*forge.Review{wt.Branch: {Number: 5, State: forge.StateMerged, Base: "main", Head: tip}}
+	p := f.publish(wt, false)
+	assert.Empty(t, p.Pushed)
+	assert.Empty(t, p.Kept)
+	assert.Empty(t, p.Remote)
+	assert.Empty(t, f.onRemote("app", wt.Branch))
+}
+
+func TestPublishKeepsUncommittedWorkUnlessToldToCommitIt(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "app")
+	wt := f.create("7", []string{"app"}, "app")[0]
+	f.write(wt.Path, ".gitignore", "secret.env\n")
+	f.run(wt.Path, "add", ".gitignore")
+	was := f.run(wt.Path, "commit", "-q", "-m", "ignore") + f.run(wt.Path, "rev-parse", "HEAD")
+	f.write(wt.Path, "README", "changed\n")
+	f.write(wt.Path, "new", "untracked\n")
+	f.write(wt.Path, "secret.env", "KEY=1\n")
+
+	p := f.publish(wt, false)
+	assert.Equal(t, []ReasonKind{Uncommitted, Untracked}, kinds(p.Kept))
+	assert.Empty(t, p.Pushed)
+	assert.Empty(t, f.onRemote("app", wt.Branch), "nothing is pushed of a worktree that stays")
+	assert.Equal(t, was, f.run(wt.Path, "rev-parse", "HEAD"), "nor committed")
+
+	p = f.publish(wt, true)
+	assert.Empty(t, p.Kept)
+	assert.Equal(t, []string{wt.Branch}, p.Pushed)
+	tip := f.onRemote("app", wt.Branch)
+	assert.Equal(t, wipMessage, f.run(wt.Path, "log", "-1", "--format=%s", tip))
+	assert.Equal(t, "README\nnew", f.run(wt.Path, "show", "--format=", "--name-only", tip), "ignored files stay out")
+}
+
+func TestPublishKeepsWhatItMustNotPush(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		wip  bool
+		do   func(f *fixture, wt *Worktree)
+		want ReasonKind
+		says string
+	}{
+		{"commits on a branch that isn't the ticket's", false, func(f *fixture, wt *Worktree) {
+			f.run(wt.Path, "switch", "-q", "-c", "mine")
+			f.commit(wt.Path, "a", "work")
+		}, Unpushed, "branch mine"},
+		{"commits on a detached HEAD", false, func(f *fixture, wt *Worktree) {
+			f.run(wt.Path, "switch", "-q", "--detach")
+			f.commit(wt.Path, "a", "work")
+		}, Unpushed, "detached HEAD"},
+		{"uncommitted work on a branch that isn't the ticket's", true, func(f *fixture, wt *Worktree) {
+			f.run(wt.Path, "switch", "-q", "-c", "mine")
+			f.write(wt.Path, "README", "changed\n")
+		}, Uncommitted, "branch mine, which isn't one of the ticket's"},
+		{"uncommitted work on a detached HEAD", true, func(f *fixture, wt *Worktree) {
+			f.run(wt.Path, "switch", "-q", "--detach")
+			f.write(wt.Path, "README", "changed\n")
+		}, Uncommitted, "a detached HEAD, which isn't"},
+		{"a branch the remote has gone another way on", false, func(f *fixture, wt *Worktree) {
+			f.commit(wt.Path, "a", "work")
+			f.run(wt.Path, "push", "-q", "origin", wt.Branch)
+			f.run(wt.Path, "commit", "-q", "--amend", "-m", "rebased")
+		}, Unpushed, "couldn't be pushed"},
+		{"a repo whose remote can't be reached", false, func(f *fixture, wt *Worktree) {
+			f.commit(wt.Path, "a", "work")
+			f.run(wt.Path, "remote", "set-url", "origin", filepath.Join(f.root, "gone.git"))
+		}, Unpushed, "remote couldn't be asked"},
+		{"a commit its hook refuses", true, func(f *fixture, wt *Worktree) {
+			hook := filepath.Join(f.repos["app"], ".git", "hooks", "pre-commit")
+			require.NoError(f.t, os.MkdirAll(filepath.Dir(hook), 0o700))
+			require.NoError(f.t, os.WriteFile(hook, []byte("#!/bin/sh\necho 'found a secret' >&2\nexit 1\n"), 0o700)) // #nosec G306 -- a hook has to be executable
+			f.write(wt.Path, "README", "changed\n")
+		}, Uncommitted, "found a secret"},
+		{"a cherry-pick stopped part way", true, func(f *fixture, wt *Worktree) {
+			base := f.run(wt.Path, "rev-parse", "HEAD")
+			f.commit(wt.Path, "README", "ours")
+			f.run(wt.Path, "switch", "-q", "-c", "other", base)
+			f.commit(wt.Path, "README", "theirs")
+			f.run(wt.Path, "switch", "-q", wt.Branch)
+			_, err := f.git.Run(context.Background(), wt.Path, "cherry-pick", "other")
+			require.Error(f.t, err)
+		}, InProgress, "in progress"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, "app")
+			wt := f.create("7", []string{"app"}, "app")[0]
+			tc.do(f, wt)
+			was := f.run(f.root, "-C", filepath.Join(f.root, "remotes", "app.git"), "for-each-ref")
+			p := f.publish(wt, tc.wip)
+			require.NotEmpty(t, p.Kept)
+			assert.Equal(t, tc.want, p.Kept[0].Kind)
+			assert.Contains(t, p.Kept[0].Detail, tc.says)
+			assert.Equal(t, was, f.run(f.root, "-C", filepath.Join(f.root, "remotes", "app.git"), "for-each-ref"), "the remote is as it was")
+		})
+	}
+}
+
+func TestPublishStoppedIsAnErrorNotAReason(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "app")
+	wt := f.create("7", []string{"app"}, "app")[0]
+	f.commit(wt.Path, "a", "work")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := f.m.Publish(ctx, wt.Ticket, wt, false)
+	require.ErrorIs(t, err, context.Canceled)
+}
+
+func TestPublishRefusesAnotherTicketsWorktree(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "app")
+	wt := f.create("7", []string{"app"}, "app")[0]
+	_, err := f.m.Publish(context.Background(), "8", wt, false)
+	require.ErrorIs(t, err, ErrNotOurs)
+}

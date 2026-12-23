@@ -330,6 +330,9 @@ var loggedRenderers = map[api.EventType]renderer{
 	api.EventMoved: typed(func(p *api.MovedPayload, _ *api.Event, _ *time.Location) string {
 		return fmt.Sprintf("ticket moved: %s → %s (%s)", p.From, p.To, p.Why)
 	}),
+	api.EventMovedOffHost: typed(func(p *api.MovedOffHostPayload, _ *api.Event, _ *time.Location) string {
+		return withDetail("ticket moved off this host", pushedText(p.Pushed))
+	}),
 	api.EventSyncFailed: typed(func(p *api.SyncFailedPayload, _ *api.Event, _ *time.Location) string {
 		return fmt.Sprintf("ticket sync failed: %s (retry in %s)", p.Error, p.RetryIn)
 	}),

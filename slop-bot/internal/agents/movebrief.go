@@ -109,8 +109,7 @@ func (m *Manager) takeOverRole(ctx context.Context, from *state.Agent, id ident.
 		h.Worktrees = append(h.Worktrees, handedWorktree{Repo: wt.Repo, Path: wt.Path, Primary: wt.Primary, Desc: d, Err: err})
 	}
 	if role != "review" {
-		entries, err := m.opts.Transcripts.Read(ctx, from)
-		h.Steps, h.StepsErr = lastSteps(entries), err
+		h.Steps, h.StepsErr = m.steps(ctx, from)
 	}
 	return h.brief()
 }
@@ -219,15 +218,21 @@ func (h *handover) writeAsks(b *strings.Builder) {
 	b.WriteString("\n### Its unanswered questions\n\nThey are asked again, as yours: the user's answers come to you.\n\n")
 	for _, a := range h.Asks {
 		fmt.Fprintf(b, "- ask %d: %s", a.ID, oneLine(a.Body))
-		if len(a.Options) > 0 {
-			fmt.Fprintf(b, " (options: %s", oneLine(strings.Join(a.Options, "; ")))
-			if a.Recommendation != "" {
-				fmt.Fprintf(b, "; recommended: %s", oneLine(a.Recommendation))
-			}
-			b.WriteString(")")
-		}
+		b.WriteString(askOptions(a))
 		b.WriteString("\n")
 	}
+}
+
+// askOptions is the answers a offers, in brackets; "" when it offers none.
+func askOptions(a *state.Ask) string {
+	if len(a.Options) == 0 {
+		return ""
+	}
+	out := " (options: " + oneLine(strings.Join(a.Options, "; "))
+	if a.Recommendation != "" {
+		out += "; recommended: " + oneLine(a.Recommendation)
+	}
+	return out + ")"
 }
 
 func (h *handover) writeReviews(b *strings.Builder) {
@@ -292,6 +297,12 @@ func more(which string, shown, all int) string {
 		return ""
 	}
 	return fmt.Sprintf(" (the %s %d)", which, shown)
+}
+
+// steps are the last of what from said and ran, or why they can't be read.
+func (m *Manager) steps(ctx context.Context, from *state.Agent) ([]transcript.Entry, error) {
+	entries, err := m.opts.Transcripts.Read(ctx, from)
+	return lastSteps(entries), err
 }
 
 func (h *handover) writeSteps(b *strings.Builder) {
