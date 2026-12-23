@@ -33,6 +33,17 @@ func (f *fixture) noAgentTicket() *tickets.Ticket {
 	return f.file("t", func(nt *tickets.NewTicket) { nt.Assignee = "" })
 }
 
+// usersBlockedTicket files a ticket of the user's, so its agent isn't
+// stopped and its recovery resumes it, but blocked, so the scheduler doesn't
+// start one of its own.
+func (f *fixture) usersBlockedTicket() *tickets.Ticket {
+	f.t.Helper()
+	blocker := f.unassigned("blocker")
+	return f.file("t", func(nt *tickets.NewTicket) {
+		nt.Status, nt.BlockedOn = tickets.StatusOpen, []ident.TicketID{blocker.ID}
+	})
+}
+
 // deadAgent records a live agent for tk that no process runs, as one whose
 // harness died and nothing has resumed yet.
 func (f *fixture) deadAgent(tk *tickets.Ticket) *state.Agent {
@@ -266,7 +277,7 @@ func TestASyncThatCantReadItsTicketLeavesTheAgentAlone(t *testing.T) {
 func TestRecoveringAnAgentThatIsGoneOrEndedDoesNothing(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
-	tk := f.noAgentTicket()
+	tk := f.usersBlockedTicket()
 	f.mgr.Recover(f.ctx(), "no-such-agent")
 
 	a := f.deadAgent(tk)
@@ -289,7 +300,7 @@ func TestAnAgentThatCantBeResumedIsGivenUpOnUnlessTheDaemonIsStopping(t *testing
 		t.Parallel()
 		f := newFixture(t, "")
 		f.hooks.set(func(h *harnessHooks) { h.start = cantStart })
-		tk := f.noAgentTicket()
+		tk := f.usersBlockedTicket()
 		a := f.deadAgent(tk)
 
 		f.mgr.Recover(f.ctx(), a.ID)
@@ -303,7 +314,7 @@ func TestAnAgentThatCantBeResumedIsGivenUpOnUnlessTheDaemonIsStopping(t *testing
 		t.Parallel()
 		f := newFixture(t, "")
 		f.hooks.set(func(h *harnessHooks) { h.start = cantStart })
-		tk := f.noAgentTicket()
+		tk := f.usersBlockedTicket()
 		a := f.deadAgent(tk)
 		f.mgr.CancelBase()
 
@@ -330,6 +341,9 @@ func TestAnAgentGivenUpOnAnInProgressTicketTellsTheUser(t *testing.T) {
 	tk := f.noAgentTicket()
 	f.setStatus(tk.ID, tickets.StatusOpen)
 	f.setStatus(tk.ID, tickets.StatusInProgress)
+	// The user's, so its agent isn't stopped, given after the move, so the
+	// scheduler doesn't start one of its own for it.
+	f.assign(tk.ID, "ada")
 	a := f.deadAgent(tk)
 
 	f.mgr.Recover(f.ctx(), a.ID)
@@ -344,11 +358,8 @@ func TestAnAgentGivenUpOnAnInProgressTicketTellsTheUser(t *testing.T) {
 func TestARecoveryWhoseCountCantBeWrittenIsTried(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
-	tk := f.noAgentTicket()
+	tk := f.usersBlockedTicket()
 	a := f.deadAgent(tk)
-	// The user's, so its recovery resumes it; its dead agent has it, so
-	// nothing else starts for it.
-	f.assign(tk.ID, "ada")
 	f.failOn("BEFORE UPDATE OF recoveries ON agent_runs")
 
 	f.mgr.Recover(f.ctx(), a.ID)

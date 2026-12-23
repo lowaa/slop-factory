@@ -1,4 +1,5 @@
 import { Code, ConnectError } from "@connectrpc/connect";
+import { Reconnector, type Heard } from "./reconnector";
 import type { ArtifactRef, Chat } from "../../webapi/gen/slopbot/web/v1/chat_pb";
 import type { Entry, TranscriptCursor } from "../../webapi/gen/slopbot/web/v1/web_pb";
 
@@ -58,16 +59,29 @@ export interface Bookmark {
 export class TranscriptReader {
   private readonly source: TranscriptSource;
   private state: Reading = { status: "Loading", revision: 0 };
-  private stream?: AbortController;
+  private readonly link: Reconnector;
   private history?: AbortController;
-  private timer?: number;
-  private delay = 500;
   private frame?: number;
   private notify?: (reading: Reading) => void;
 
   constructor(source: TranscriptSource, bookmark?: Bookmark) {
     this.state.paused = bookmark?.paused;
     this.source = source;
+    this.link = new Reconnector({
+      read: (signal, heard) => this.read(signal, heard),
+      status: status => this.update({ status: this.statusOf(status) }),
+      failed: error => this.failed(error),
+      finished: () => this.state.status === "Ended",
+      stopped: () => {
+        this.history?.abort();
+        if (this.state.paging) this.update({ paging: undefined });
+      },
+    });
+  }
+
+  private statusOf(status: "connecting" | "offline" | "lost"): Status {
+    if (status === "offline") return "Offline";
+    return status === "lost" || this.state.tail ? "Reconnecting" : "Loading";
   }
 
   private update(change: Partial<Reading>) {
@@ -81,54 +95,19 @@ export class TranscriptReader {
 
   watch(notify: (reading: Reading) => void) {
     this.notify = notify;
-    this.connect();
-    document.addEventListener("visibilitychange", this.connect);
-    window.addEventListener("online", this.connect);
-    window.addEventListener("offline", this.connect);
-    window.addEventListener("pagehide", this.stop);
-    window.addEventListener("pageshow", this.connect);
+    const stop = this.link.watch();
     return () => {
-      this.stop();
+      stop();
       this.notify = undefined;
       if (this.frame !== undefined) cancelAnimationFrame(this.frame);
       this.frame = undefined;
-      document.removeEventListener("visibilitychange", this.connect);
-      window.removeEventListener("online", this.connect);
-      window.removeEventListener("offline", this.connect);
-      window.removeEventListener("pagehide", this.stop);
-      window.removeEventListener("pageshow", this.connect);
     };
   }
 
-  private stop = () => {
-    clearTimeout(this.timer);
-    this.stream?.abort();
-    this.history?.abort();
-    if (this.state.paging) this.update({ paging: undefined });
-  };
+  connect = () => { this.link.connect(); };
 
-  connect = () => {
-    this.stop();
-    if (!this.notify || document.hidden || this.state.status === "Ended") return;
-    if (!navigator.onLine) {
-      this.update({ status: "Offline" });
-      return;
-    }
-    this.stream = new AbortController();
-    this.update({ status: this.state.tail ? "Reconnecting" : "Loading" });
-    void this.read(this.stream.signal);
-  };
-
-  private reset() {
-    this.stop();
+  private clear() {
     this.update({ tail: undefined, paused: undefined, pageError: false, revision: this.state.revision + 1, status: "Loading" });
-    this.connect();
-  }
-
-  private armDeadline() {
-    // Checkpoints arrive every five seconds even when the worker is idle.
-    clearTimeout(this.timer);
-    this.timer = window.setTimeout(this.connect, 15000);
   }
 
   private unavailable() {
@@ -136,41 +115,35 @@ export class TranscriptReader {
     else this.update({ status: "Worker unavailable" });
   }
 
-  private async read(signal: AbortSignal) {
-    try {
-      let tail = this.state.tail;
-      if (!tail) {
-        const page = await this.source.page(signal);
-        if (signal.aborted) return;
-        tail = { ...page, boundary: page.entries.length >= pageSize ? page.cursor : undefined };
-        this.update({ tail, status: page.ended ? "Ended" : "Live" });
-        if (page.ended) return;
-      }
-      this.armDeadline();
-      for await (const batch of this.source.follow(signal, tail.cursor)) {
-        if (signal.aborted) return;
-        this.armDeadline();
-        this.delay = 500;
-        tail = append(tail, batch);
-        this.update({ tail, status: batch.ended ? "Ended" : "Live" });
-        if (batch.ended) {
-          clearTimeout(this.timer);
-          return;
-        }
-      }
-    } catch (error) {
-      if (signal.aborted) return;
-      clearTimeout(this.timer);
-      const { code } = ConnectError.from(error);
-      if (code === Code.OutOfRange) return this.reset();
-      if (code === Code.NotFound) return this.unavailable();
+  private failed(error: unknown) {
+    const { code } = ConnectError.from(error);
+    if (code === Code.OutOfRange) {
+      this.clear();
+      return "restart";
     }
-    if (!signal.aborted) {
-      this.update({ status: "Reconnecting" });
-      clearTimeout(this.timer);
-      this.timer = window.setTimeout(this.connect, this.delay);
-      this.delay = Math.min(this.delay * 2, 10000);
+    if (code !== Code.NotFound) return "retry";
+    this.unavailable();
+    return "stop";
+  }
+
+  private async read(signal: AbortSignal, heard: Heard) {
+    let tail = this.state.tail;
+    if (!tail) {
+      const page = await this.source.page(signal);
+      if (signal.aborted) return false;
+      tail = { ...page, boundary: page.entries.length >= pageSize ? page.cursor : undefined };
+      this.update({ tail, status: page.ended ? "Ended" : "Live" });
+      if (page.ended) return true;
     }
+    heard.expect();
+    for await (const batch of this.source.follow(signal, tail.cursor)) {
+      if (signal.aborted) return false;
+      heard.batch();
+      tail = append(tail, batch);
+      this.update({ tail, status: batch.ended ? "Ended" : "Live" });
+      if (batch.ended) return true;
+    }
+    return false;
   }
 
   pause({ tail: page, revision }: Reading) {
@@ -201,8 +174,10 @@ export class TranscriptReader {
       if (!signal.aborted) this.update({ paused: { ...paused, pages: next }, paging: undefined });
     } catch (error) {
       if (signal.aborted) return;
-      if (ConnectError.from(error).code === Code.OutOfRange) this.reset();
-      else this.update({ pageError: true, paging: undefined });
+      if (ConnectError.from(error).code === Code.OutOfRange) {
+        this.clear();
+        this.connect();
+      } else this.update({ pageError: true, paging: undefined });
     } finally {
       controller.abort();
     }
