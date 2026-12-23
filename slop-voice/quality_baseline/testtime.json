@@ -1,0 +1,55 @@
+{
+  "wall_seconds": 1.25,
+  "slowest": [
+    {
+      "package": "./internal/openaispeech",
+      "test": "TestSlowListenersArentATimeout",
+      "seconds": 0.21
+    },
+    {
+      "package": "./internal/session",
+      "test": "TestNothingIsLeftAfterADisconnect",
+      "seconds": 0.05
+    },
+    {
+      "package": "./cmd/slop-voice",
+      "test": "TestNoFileIsEverWritten",
+      "seconds": 0.02
+    },
+    {
+      "package": "./internal/openaispeech",
+      "test": "TestCredentials",
+      "seconds": 0.02
+    },
+    {
+      "package": "./internal/config",
+      "test": "TestProblems",
+      "seconds": 0.01
+    },
+    {
+      "package": "./internal/openaispeech",
+      "test": "TestALocalProfileCannotLeaveTheMachine",
+      "seconds": 0.01
+    },
+    {
+      "package": "./internal/openaispeech",
+      "test": "TestCancellationAndDiscard",
+      "seconds": 0.01
+    },
+    {
+      "package": "./internal/openaispeech",
+      "test": "TestFailures",
+      "seconds": 0.01
+    },
+    {
+      "package": "./internal/openaispeech",
+      "test": "TestTranscribeUploadsAWAV",
+      "seconds": 0.01
+    },
+    {
+      "package": "./internal/service",
+      "test": "TestWhatIsNeededToBeReady",
+      "seconds": 0.01
+    }
+  ]
+}

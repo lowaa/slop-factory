@@ -35,6 +35,11 @@ service DaemonService {
   rpc StreamEvents(StreamEventsRequest) returns (stream StreamEventsResponse) {
     option (caller) = CALLER_ANY;
   }
+  // ListActivity is what happened to tickets and agents lately, newest first,
+  // without the steps inside a turn.
+  rpc ListActivity(ListActivityRequest) returns (ListActivityResponse) {
+    option (caller) = CALLER_USER_ONLY;
+  }
 }
 
 message GetHealthRequest {}
@@ -251,6 +256,15 @@ message TriggerProgress {
   google.protobuf.Timestamp next_allowed_at = 8;
   string open_ticket = 9;
   bool failed = 10;
+}
+
+message ListActivityRequest {
+  // At most this many, up to 500; 0 is 150.
+  int64 limit = 1;
+}
+
+message ListActivityResponse {
+  repeated Event events = 1;
 }
 
 message StreamEventsRequest {

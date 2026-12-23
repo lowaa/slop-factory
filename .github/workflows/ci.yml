@@ -42,7 +42,7 @@ jobs:
           fetch-depth: 2
       - id: affected
         env:
-          PROJECTS: dev-tools dev-tools/gate dev-tools/mutation dev-tools/quality js-components slop-bot slop-bot/web slop-review slop-tickets
+          PROJECTS: dev-tools dev-tools/gate dev-tools/mutation dev-tools/quality js-components slop-bot slop-bot/web slop-review slop-tickets slop-voice
           GO_LIBRARIES: harness ticketing
         run: |
           affected() { dev-tools/ci/affected.sh --merge --json "$@"; }
@@ -166,6 +166,21 @@ jobs:
           go: "true"
       - run: slop-tickets/test.sh
       - run: slop-tickets/quality.sh
+
+  slop-voice:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'slop-voice')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          go: "true"
+      - run: slop-voice/test.sh
+      - run: slop-voice/quality.sh
 
   # slop-bot's lint and tests, and its quality ratchet, as two jobs on their
   # own runners: quality.sh runs the tests again for coverage, so serial
@@ -326,6 +341,7 @@ jobs:
       - dev-tools
       - slop-review
       - slop-tickets
+      - slop-voice
       - slop-bot
       - slop-bot-web
       - slop-bot-quality

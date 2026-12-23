@@ -52,6 +52,7 @@ func TestEveryRouteCarriesWhatJSONWould(t *testing.T) {
 	parity(t, api.ResetDefaultHarnessRoute)
 	parity(t, api.ReloadConfigRoute)
 	parity(t, api.EventsRoute)
+	parity(t, api.ActivityRoute)
 	parity(t, api.TranscriptRoute)
 	parity(t, api.WatchRoute)
 	parity(t, api.PreToolRoute)

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
@@ -17,6 +18,8 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/githubhook"
 	"github.com/lowaa/slop-factory/slop-bot/internal/githubwatch"
 	"github.com/lowaa/slop-factory/slop-bot/internal/lifecycle"
+	"github.com/lowaa/slop-factory/slop-bot/internal/webapi"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
 // webAPIHandler is the control server's routes for browser clients, behind
@@ -42,6 +45,32 @@ func (d *Daemon) webAPIHandler() http.Handler {
 		}
 		apiHandler.ServeHTTP(rw, r)
 	})
+}
+
+// kanbanCalls are the control API's calls the kanban page makes: the only ones
+// that can be made from a browser.
+var kanbanCalls = []string{
+	api.ListTicketsRoute.RPC.Procedure(), api.GetTicketRoute.RPC.Procedure(), api.CreateTicketRoute.RPC.Procedure(),
+	api.UpdateTicketRoute.RPC.Procedure(), api.DeleteTicketRoute.RPC.Procedure(), api.AssignRoute.RPC.Procedure(),
+	api.CommentRoute.RPC.Procedure(), api.ReviewDecisionRoute.RPC.Procedure(), api.UploadAttachmentRoute.RPC.Procedure(),
+	api.StatusRoute.RPC.Procedure(), api.ActivityRoute.RPC.Procedure(), api.TranscriptRoute.RPC.Procedure(),
+	api.InboxRoute.RPC.Procedure(), api.InboxLogRoute.RPC.Procedure(), api.InboxAckRoute.RPC.Procedure(), api.TellRoute.RPC.Procedure(),
+}
+
+// kanbanStreamWrite is how long a page may take to take what a stream sends
+// it, before it counts as gone.
+const kanbanStreamWrite = 15 * time.Second
+
+// kanbanAPI is kanbanCalls for the page, held to the same browser checks as
+// the management page's. Whoever webGuard lets use the listener is the user.
+type kanbanAPI struct{ *control.Web }
+
+func (k kanbanAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	k.Web.ServeHTTP(w, r.WithContext(control.WithPrincipal(r.Context(), ident.UserPrincipal())))
+}
+
+func newKanbanAPI(s *control.Server) kanbanAPI {
+	return kanbanAPI{s.Web(&control.WebOptions{Procedures: kanbanCalls, Authenticator: webapi.OwnPage{}, StreamWrite: kanbanStreamWrite})}
 }
 
 func writeWebError(w http.ResponseWriter, status int, code, message string) {

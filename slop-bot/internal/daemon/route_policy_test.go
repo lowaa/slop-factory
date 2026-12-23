@@ -54,6 +54,7 @@ var routePolicy = map[string]api.Who{
 	"/slopbot.v1.DaemonService/DrainHost":             api.UserOnly,
 	"/slopbot.v1.DaemonService/UncordonHost":          api.UserOnly,
 	"/slopbot.v1.DaemonService/StreamEvents":          api.Any,
+	"/slopbot.v1.DaemonService/ListActivity":          api.UserOnly,
 	"/slopbot.v1.SettingsService/GetAutonomy":         api.Any,
 	"/slopbot.v1.SettingsService/SetAutonomy":         api.UserOnly,
 	"/slopbot.v1.SettingsService/GetConcurrency":      api.Any,

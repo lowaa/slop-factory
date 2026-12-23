@@ -86,7 +86,9 @@ func (h *Harness) Driver() string { return Driver }
 // Capabilities implements harness.AIHarness. A steer lands in the running
 // run, after the current tool calls and before the next model call.
 func (h *Harness) Capabilities() harness.Capabilities {
-	return h.SteeringCapabilities()
+	caps := h.SteeringCapabilities()
+	caps.ToolFree = h.toolFreeConflict() == nil
+	return caps
 }
 
 // Features implements harness.AIHarness.
@@ -102,11 +104,16 @@ func (h *Harness) Start(ctx context.Context, ws *harness.Workspace, resume *harn
 	if err != nil {
 		return nil, err
 	}
+	env := h.env(ws)
+	if ws.ToolFree {
+		if err := h.checkToolFree(ctx, bin, ws, env); err != nil {
+			return nil, err
+		}
+	}
 	flags, err := h.common(ws)
 	if err != nil {
 		return nil, err
 	}
-	env := h.env(ws)
 	id := uuid.NewString()
 	if resume != nil {
 		id = resume.ID
@@ -114,14 +121,19 @@ func (h *Harness) Start(ctx context.Context, ws *harness.Workspace, resume *harn
 	args := append([]string{"--mode", "rpc", "--session-id", id}, flags...)
 	spec := &harness.LaunchSpec{Path: bin, Args: args, Env: env, Dir: ws.Dir}
 	h.Logger.Info("pi: starting", "agent", ws.Agent, "session", id, "model", h.model(ws), "resume", resume != nil)
-	return rpcdriver.Start(ctx, &rpcdriver.Options{
+	codec := h.newCodec(id, resume != nil)
+	codec.toolFree = ws.ToolFree
+	opts := &rpcdriver.Options{
 		Harness: Name, Driver: Driver,
-		Codec: h.newCodec(id, resume != nil),
+		Codec: codec,
 		Spec:  spec, Logger: h.Logger, Clock: h.Clock, Tested: Descriptor.Tested, Launch: h.Launcher(ws.Agent),
-		Attach: func(id string) *harness.LaunchSpec {
+	}
+	if !ws.ToolFree {
+		opts.Attach = func(id string) *harness.LaunchSpec {
 			return &harness.LaunchSpec{Path: bin, Args: append([]string{"--session", id}, flags...), Env: env, Dir: ws.Dir}
-		},
-	})
+		}
+	}
+	return rpcdriver.Start(ctx, opts)
 }
 
 // model is the workspace's model, or the configured default.
@@ -157,6 +169,9 @@ func (h *Harness) common(ws *harness.Workspace) ([]string, error) {
 			return nil, err
 		}
 		args = append(args, "--extension", ext)
+	}
+	if ws.ToolFree {
+		args = append(args, toolFreeFlags...)
 	}
 	return args, nil
 }

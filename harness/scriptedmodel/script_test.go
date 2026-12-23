@@ -108,3 +108,18 @@ func TestScriptReplacingTheScenarioOpensItsGatesAndStartsAfresh(t *testing.T) {
 	default:
 	}
 }
+
+func TestAToolFreeScenarioPlaysToARequestWithoutTools(t *testing.T) {
+	t.Parallel()
+	s := newScript(func(*Request) string { return "" })
+	call := &Turn{ToolCalls: []*ToolCall{{Name: "bash"}}}
+	s.replace(&Scenario{Name: "free", ToolFree: true, Turns: []*Turn{call}})
+	require.NoError(t, s.extend([]*Turn{{Text: "done"}}))
+	for _, want := range []string{"", "done"} {
+		turn, _, err := s.answer((&Request{}).normalise())
+		require.NoError(t, err, "a call of a tool nobody offered is the point")
+		require.NotNil(t, turn)
+		assert.Equal(t, want, turn.Text)
+	}
+	assert.Len(t, s.snapshot().Conversation(), 2)
+}

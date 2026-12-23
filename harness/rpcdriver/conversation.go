@@ -2,6 +2,7 @@ package rpcdriver
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"syscall"
@@ -37,6 +38,9 @@ type Conversation struct {
 	pos      int64
 	detached bool
 	ending   bool
+	// fatal is the codec's ErrFatal, once it has reported one. Only dispatch
+	// touches it.
+	fatal error
 
 	// drift, guarded by mu, counts unknown and undecodable lines and checks
 	// the version.
@@ -104,7 +108,7 @@ func (c *Conversation) dispatch() {
 		// Even a line that made nothing may have had the codec hold or
 		// retry a message.
 		c.permMu.Lock()
-		if c.detached {
+		if c.detached || c.fatal != nil {
 			c.permMu.Unlock()
 			continue
 		}
@@ -132,6 +136,9 @@ func (c *Conversation) dispatch() {
 	var exitErr error
 	if code != 0 {
 		exitErr = fmt.Errorf("%s exited with status %d: %s", c.opts.Harness, code, driverkit.LastLine(c.proc.Stderr()))
+	}
+	if c.fatal != nil {
+		exitErr = fmt.Errorf("%s was stopped: %w", c.opts.Harness, c.fatal)
 	}
 	// Before the exit is reported: a resume then starts a session of the
 	// same name, which must find this one gone.
@@ -209,6 +216,10 @@ func (c *Conversation) decode(line *stdoutLine) []harness.Event {
 		return c.oversized(line.b)
 	}
 	evs, err := c.opts.Codec.Decode(line.b, c.wire)
+	if errors.Is(err, ErrFatal) {
+		c.fail(err)
+		return nil
+	}
 	if err != nil {
 		c.opts.Logger.Warn("rpcdriver: undecodable line", "harness", c.opts.Harness, "err", err)
 		c.drifted("an undecodable line: " + err.Error())
@@ -226,11 +237,27 @@ func (c *Conversation) oversized(prefix []byte) []harness.Event {
 		return nil
 	}
 	evs, err := o.Oversized(prefix, c.wire)
+	if errors.Is(err, ErrFatal) {
+		c.fail(err)
+		return nil
+	}
 	if err != nil {
 		c.opts.Logger.Warn("rpcdriver: an oversized line", "harness", c.opts.Harness, "err", err)
 		return nil
 	}
 	return evs
+}
+
+// fail ends the session for err, the codec's ErrFatal.
+func (c *Conversation) fail(err error) {
+	c.opts.Logger.Error("rpcdriver: ending the session", "harness", c.opts.Harness, "err", err)
+	c.fatal = err
+	c.mu.Lock()
+	c.turns.BeginStop()
+	c.mu.Unlock()
+	// Not waited for: Kill returns once stdout has drained, which takes
+	// dispatch, whose goroutine this is.
+	go c.proc.Kill()
 }
 
 func (c *Conversation) version(v string) {

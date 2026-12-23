@@ -1,0 +1,89 @@
+{
+  "functions": 248,
+  "cyclomatic": {
+    "threshold": 15,
+    "mean": 3.48,
+    "p90": 8,
+    "max": 14,
+    "over_threshold": 0
+  },
+  "cognitive": {
+    "threshold": 20,
+    "mean": 3.05,
+    "p90": 8,
+    "max": 20,
+    "over_threshold": 0
+  },
+  "longest": [
+    {
+      "file": "internal/service/reload.go",
+      "function": "(*Service).judge",
+      "lines": 48,
+      "cyclomatic": 11,
+      "cognitive": 16
+    },
+    {
+      "file": "internal/service/reload.go",
+      "function": "(*Service).Reload",
+      "lines": 43,
+      "cyclomatic": 10,
+      "cognitive": 10
+    },
+    {
+      "file": "internal/session/reply.go",
+      "function": "(*Session).Speak",
+      "lines": 43,
+      "cyclomatic": 8,
+      "cognitive": 9
+    },
+    {
+      "file": "internal/models/download.go",
+      "function": "(*Store).download",
+      "lines": 42,
+      "cyclomatic": 10,
+      "cognitive": 14
+    },
+    {
+      "file": "internal/cli/model.go",
+      "function": "(*modelCommands).update",
+      "lines": 37,
+      "cyclomatic": 8,
+      "cognitive": 20
+    },
+    {
+      "file": "internal/cli/reload.go",
+      "function": "(*app).configReload",
+      "lines": 37,
+      "cyclomatic": 8,
+      "cognitive": 16
+    },
+    {
+      "file": "internal/config/config.go",
+      "function": "(*validation).profile",
+      "lines": 36,
+      "cyclomatic": 10,
+      "cognitive": 8
+    },
+    {
+      "file": "internal/control/control.go",
+      "function": "Listen",
+      "lines": 36,
+      "cyclomatic": 6,
+      "cognitive": 6
+    },
+    {
+      "file": "internal/cli/cli.go",
+      "function": "(*app).run",
+      "lines": 33,
+      "cyclomatic": 8,
+      "cognitive": 8
+    },
+    {
+      "file": "internal/cli/model.go",
+      "function": "(*modelCommands).devices",
+      "lines": 33,
+      "cyclomatic": 9,
+      "cognitive": 17
+    }
+  ]
+}
