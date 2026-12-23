@@ -38,6 +38,7 @@ var (
 
 // imageStore keeps uploaded images (artifact.Store).
 type imageStore interface {
+	ticketImages
 	Attach(ctx context.Context, by ident.Principal, u *artifact.Upload) (*artifact.Revision, error)
 	AttachToTicket(ctx context.Context, by ident.Principal, ticket ident.TicketID, u *artifact.Upload) (*artifact.Revision, error)
 }
@@ -87,7 +88,16 @@ func (a *attachmentRoutes) keep(r *control.Request, ticket ident.TicketID, up *a
 	if _, _, err := a.tickets.Get(r.Context(), ticket); err != nil {
 		return nil, err
 	}
-	return a.store.AttachToTicket(r.Context(), r.By, ticket, up)
+	rev, err := a.store.AttachToTicket(r.Context(), r.By, ticket, up)
+	if err != nil {
+		return nil, err
+	}
+	// Deleted while the image was stored: the delete may have looked for its
+	// images before this one was there.
+	if _, _, err := a.tickets.Get(r.Context(), ticket); errors.Is(err, tickets.ErrNotFound) {
+		return nil, errors.Join(err, a.store.DropTicket(context.WithoutCancel(r.Context()), ticket))
+	}
+	return rev, nil
 }
 
 // imageFiles serves uploaded images on GET /v1/attachments/<id>: the page

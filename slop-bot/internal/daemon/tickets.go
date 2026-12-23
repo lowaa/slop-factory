@@ -244,12 +244,20 @@ func (tr *ticketRoutes) detail(ctx context.Context, id ident.TicketID) (*api.Tic
 	return &one[0], nil
 }
 
-func (tr *ticketRoutes) update(r *control.Request, in *api.TicketChange) (*api.Ticket, error) {
+// checkChange refuses what the service would take but not keep.
+func (tr *ticketRoutes) checkChange(in *api.TicketChange) error {
 	if tr.cfg != nil && tr.cfg.Current().Ticketing.System == "github" && (in.Title != nil || in.Body != nil) {
-		return nil, fmt.Errorf("%w: a ticket linked to a GitHub issue takes its title and description from GitHub; edit the issue there", tickets.ErrInvalid)
+		return fmt.Errorf("%w: a ticket linked to a GitHub issue takes its title and description from GitHub; edit the issue there", tickets.ErrInvalid)
 	}
 	if in.Urgent == nil && in.UrgentReason != "" {
-		return nil, fmt.Errorf("%w: an urgent reason needs urgent set with it", tickets.ErrInvalid)
+		return fmt.Errorf("%w: an urgent reason needs urgent set with it", tickets.ErrInvalid)
+	}
+	return nil
+}
+
+func (tr *ticketRoutes) update(r *control.Request, in *api.TicketChange) (*api.Ticket, error) {
+	if err := tr.checkChange(in); err != nil {
+		return nil, err
 	}
 	ch, spec := ticketChangeFrom(in)
 	id := ticketID(r)

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -26,6 +27,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
 const pngHead = "\x89PNG\r\n\x1a\n"
@@ -129,6 +131,42 @@ func TestAnAgentsImageGoesOnItsOwnTicket(t *testing.T) {
 	assert.Equal(t, tk.ID, stored.Ticket)
 	_, err = control.Call(t.Context(), agent, api.UploadAttachmentRoute, image(other.ID, pngHead))
 	require.ErrorIs(t, err, artifact.ErrScope)
+}
+
+// deletedMeanwhile is the artifact store, with the image's ticket deleted
+// just before the image is stored.
+type deletedMeanwhile struct {
+	*artifact.Store
+	remove func()
+}
+
+func (s *deletedMeanwhile) AttachToTicket(ctx context.Context, by ident.Principal, ticket ident.TicketID, u *artifact.Upload) (*artifact.Revision, error) {
+	s.remove()
+	return s.Store.AttachToTicket(ctx, by, ticket, u)
+}
+
+// ticketReader is the ticket system, read as the service reads it.
+type ticketReader struct{ system tickets.TicketingSystem }
+
+func (r ticketReader) Get(ctx context.Context, id ident.TicketID) (*tickets.Ticket, *tickets.BlockerSet, error) {
+	t, err := r.system.Get(ctx, id)
+	return t, nil, err
+}
+
+func TestAnImageForATicketDeletedMeanwhileIsNotKept(t *testing.T) {
+	t.Parallel()
+	k := newKanbanPage(t, "", func(c *config.Config) {
+		c.Artifacts = config.ArtifactLimits{MaxBytes: 64, TotalBytes: int64(len(pngHead))}
+	})
+	tk := k.ticket("one")
+	routes := &attachmentRoutes{tickets: ticketReader{k.d.tickets}, store: &deletedMeanwhile{Store: k.d.artifacts, remove: func() {
+		k.call(http.MethodDelete, "/kanban/v1/tickets/"+tk.ID, nil, nil)
+	}}}
+	r := &control.Request{Request: httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/attachments", nil), By: ident.UserPrincipal()}
+	_, err := routes.upload(r, image(tk.ID, pngHead))
+	require.ErrorIs(t, err, tickets.ErrNotFound)
+	// The quota holds one image, so this fits only if that one is gone.
+	k.call(http.MethodPost, "/kanban/v1/attachments", image("", pngHead), nil)
 }
 
 func TestAnImageThatCantBeKeptSaysWhy(t *testing.T) {

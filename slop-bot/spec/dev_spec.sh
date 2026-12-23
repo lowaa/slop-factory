@@ -48,6 +48,17 @@ Describe 'dev.sh clean'
     The path "${FAKE_HOME}/dev" should not be exist
   End
 
+  It 'refuses one made before the marker that holds something else too'
+    make_root "${FAKE_HOME}/dev"
+    rm "${FAKE_HOME}/dev/.slop-dev-root"
+    echo keep > "${FAKE_HOME}/dev/notes"
+    make_root "${FAKE_HOME}/dev"
+    When run dev "${FAKE_HOME}/dev" clean
+    The status should be failure
+    The error should include 'no .slop-dev-root'
+    The path "${FAKE_HOME}/dev/notes" should be exist
+  End
+
   It 'has nothing to do when there is no dev root'
     When run dev "${FAKE_HOME}/dev" clean
     The status should be success
