@@ -96,6 +96,10 @@ type Web struct {
 	PollInterval        Duration `yaml:"poll_interval"`
 }
 
+// TakesWebhooks reports whether the listener takes GitHub's webhook
+// deliveries: it needs a secret to check them with.
+func (w *Web) TakesWebhooks() bool { return w.Enabled && w.GitHubWebhookSecret != "" }
+
 // Address requires an explicit IP so DNS and an omitted host cannot turn
 // a local listener into a network listener.
 func (w *Web) Address() (netip.AddrPort, error) {
