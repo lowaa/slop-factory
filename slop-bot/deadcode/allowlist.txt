@@ -2,3 +2,4 @@
 # Code landed unwired on purpose; delete the line when that issue's change
 # merges. Test support (what another package's tests reach) is filtered out
 # by dev-tools/lint/go.sh and needs no line.
+internal/workflowmigrate/ package #220

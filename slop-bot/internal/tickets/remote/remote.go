@@ -339,6 +339,25 @@ func (s *System) Release(ctx context.Context, by ident.Principal, id ident.Ticke
 	return write(ctx, s, func(ctx context.Context) (*tickets.Ticket, error) { return s.c.Release(ctx, by, id, machine) })
 }
 
+// GetWorkflow implements tickets.TicketingSystem.
+func (s *System) GetWorkflow(ctx context.Context, id ident.TicketID) (*tickets.Workflow, error) {
+	return read(ctx, s, func(ctx context.Context) (*tickets.Workflow, error) { return s.c.GetWorkflow(ctx, id) })
+}
+
+// EnsureWorkflow implements tickets.TicketingSystem.
+func (s *System) EnsureWorkflow(ctx context.Context, by ident.Principal, w *tickets.Workflow) (*tickets.Workflow, error) {
+	return once(ctx, s, []any{"ensure-workflow", by, w}, func(ctx context.Context) (*tickets.Workflow, error) {
+		return s.c.EnsureWorkflow(ctx, by, w)
+	})
+}
+
+// ChangeWorkflow implements tickets.TicketingSystem.
+func (s *System) ChangeWorkflow(ctx context.Context, by ident.Principal, id ident.TicketID, change *tickets.WorkflowChange) (*tickets.WorkflowResult, error) {
+	return once(ctx, s, []any{"change-workflow", by, id, change}, func(ctx context.Context) (*tickets.WorkflowResult, error) {
+		return s.c.ChangeWorkflow(ctx, by, id, change)
+	})
+}
+
 // Handled tells the server which events it may prune (client.Client).
 func (s *System) Handled(ctx context.Context, upTo tickets.Cursor) error {
 	_, err := attempt(ctx, s, false, func(ctx context.Context) (struct{}, error) { return struct{}{}, s.c.Handled(ctx, upTo) })

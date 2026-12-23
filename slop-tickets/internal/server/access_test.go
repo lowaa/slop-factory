@@ -89,9 +89,18 @@ func calls(c raw, by *pb.Principal, id string) map[string]func(*testing.T) error
 		"CommentOnTicket":              call(c.CommentOnTicket, &pb.CommentOnTicketRequest{RequestId: id + "4", By: by, Id: "2", Body: "hi"}),
 		"AddBlocker":                   call(c.AddBlocker, &pb.AddBlockerRequest{RequestId: id + "5", By: by, Ticket: "1", Blocker: "3"}),
 		"RemoveBlocker":                call(c.RemoveBlocker, &pb.RemoveBlockerRequest{RequestId: id + "6", By: by, Ticket: "1", Blocker: "2"}),
-		"ClaimTicket":                  call(c.ClaimTicket, &pb.ClaimTicketRequest{By: by, Id: "1", Machine: "m1"}),
-		"ReleaseTicket":                call(c.ReleaseTicket, &pb.ReleaseTicketRequest{By: by, Id: "2", Machine: "m1"}),
-		"AckEvents":                    call(c.AckEvents, &pb.AckEventsRequest{}),
+		"GetWorkflow":                  call(c.GetWorkflow, &pb.GetWorkflowRequest{Ticket: "2"}),
+		"EnsureWorkflow": call(c.EnsureWorkflow, &pb.EnsureWorkflowRequest{RequestId: id + "7", By: by, Workflow: &pb.Workflow{
+			Ticket: "2", Stage: string(tickets.StageLeadIntake),
+			Ctx: &pb.WorkflowContext{Kind: string(tickets.WorkflowEpic), Lead: "builder"},
+		}}),
+		"ChangeWorkflow": call(c.ChangeWorkflow, &pb.ChangeWorkflowRequest{RequestId: id + "8", By: by, Ticket: "2", Change: &pb.WorkflowChange{
+			Event: &pb.WorkflowEvent{Kind: tickets.WorkflowEventStartWork.String(),
+				Caller: &pb.WorkflowActor{Kind: "agent", Agent: "builder"}},
+		}}),
+		"ClaimTicket":   call(c.ClaimTicket, &pb.ClaimTicketRequest{By: by, Id: "1", Machine: "m1"}),
+		"ReleaseTicket": call(c.ReleaseTicket, &pb.ReleaseTicketRequest{By: by, Id: "2", Machine: "m1"}),
+		"AckEvents":     call(c.AckEvents, &pb.AckEventsRequest{}),
 		"FollowEvents": func(t *testing.T) error {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
@@ -116,6 +125,11 @@ func withTickets(t *testing.T) *rig {
 		require.NoError(t, err)
 	}
 	_, err := r.store.Claim(t.Context(), user, "1", &tickets.Machine{ID: "m1"})
+	require.NoError(t, err)
+	_, err = r.store.EnsureWorkflow(t.Context(), ident.AgentPrincipal("builder", "1"), &tickets.Workflow{
+		Ticket: "2", Stage: tickets.StageLeadIntake,
+		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic, Lead: "builder"},
+	})
 	require.NoError(t, err)
 	return r
 }

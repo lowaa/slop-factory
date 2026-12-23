@@ -121,6 +121,32 @@ func (*service) RemoveBlocker(ctx context.Context, r *connect.Request[pb.RemoveB
 	return answer(&pb.RemoveBlockerResponse{Ticket: api.EncodeTicket(change.Ticket), Changed: change.Changed}, nil)
 }
 
+func (*service) GetWorkflow(ctx context.Context, r *connect.Request[pb.GetWorkflowRequest]) (*connect.Response[pb.GetWorkflowResponse], error) {
+	w, err := callerOf(ctx).store.GetWorkflow(ctx, ident.TicketID(r.Msg.Ticket))
+	if err != nil {
+		return nil, err
+	}
+	return answer(&pb.GetWorkflowResponse{Workflow: api.EncodeWorkflow(w)}, nil)
+}
+
+func (*service) EnsureWorkflow(ctx context.Context, r *connect.Request[pb.EnsureWorkflowRequest]) (*connect.Response[pb.EnsureWorkflowResponse], error) {
+	c := callerOf(ctx)
+	w, err := c.store.EnsureWorkflow(ctx, c.by, api.DecodeWorkflow(r.Msg.Workflow))
+	if err != nil {
+		return nil, err
+	}
+	return answer(&pb.EnsureWorkflowResponse{Workflow: api.EncodeWorkflow(w)}, nil)
+}
+
+func (*service) ChangeWorkflow(ctx context.Context, r *connect.Request[pb.ChangeWorkflowRequest]) (*connect.Response[pb.ChangeWorkflowResponse], error) {
+	c := callerOf(ctx)
+	res, err := c.store.ChangeWorkflow(ctx, c.by, ident.TicketID(r.Msg.Ticket), api.DecodeWorkflowChange(r.Msg.Change))
+	if err != nil {
+		return nil, err
+	}
+	return answer(&pb.ChangeWorkflowResponse{Result: api.EncodeWorkflowResult(res)}, nil)
+}
+
 func (*service) ClaimTicket(ctx context.Context, r *connect.Request[pb.ClaimTicketRequest]) (*connect.Response[pb.ClaimTicketResponse], error) {
 	c := callerOf(ctx)
 	t, err := c.store.Claim(ctx, c.by, ident.TicketID(r.Msg.Id), &tickets.Machine{ID: ident.MachineID(r.Msg.Machine), Provides: r.Msg.Provides})

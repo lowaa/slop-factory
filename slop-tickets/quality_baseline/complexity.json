@@ -1,16 +1,16 @@
 {
-  "functions": 57,
+  "functions": 60,
   "cyclomatic": {
     "threshold": 15,
-    "mean": 2.86,
+    "mean": 2.82,
     "p90": 5,
     "max": 15,
     "over_threshold": 0
   },
   "cognitive": {
     "threshold": 20,
-    "mean": 2.93,
-    "p90": 9,
+    "mean": 2.83,
+    "p90": 8,
     "max": 20,
     "over_threshold": 0
   },

@@ -127,6 +127,8 @@ github.com/lowaa/slop-factory/ticketing v0.0.0-20261223024736-16ed472557ca h1:fn
 github.com/lowaa/slop-factory/ticketing v0.0.0-20261223024736-16ed472557ca/go.mod h1:L89bg20LiHz1sGocepTth5USgmFXIQxmbO8QqmkYw3w=
 github.com/lowaa/slop-factory/ticketing v0.0.0-20261223045541-481e49ec4c57 h1:AwiTBV76mwLP7SUtEVk5EixIPe+if0Od/WzViMKxULI=
 github.com/lowaa/slop-factory/ticketing v0.0.0-20261223045541-481e49ec4c57/go.mod h1:0L6zY//9jrUWSbuvM5gNVPFJV/vWi4ikMVRQVuQTjos=
+github.com/lowaa/slop-factory/ticketing v0.0.0-20261223053544-50766a173bae h1:WNS3J94QxDf63ZUqJjsYf1glhLOil+NsnqTLzDS658M=
+github.com/lowaa/slop-factory/ticketing v0.0.0-20261223053544-50766a173bae/go.mod h1:0L6zY//9jrUWSbuvM5gNVPFJV/vWi4ikMVRQVuQTjos=
 github.com/lucasb-eyer/go-colorful v1.4.1 h1:1EO+WB73+EH8EVbzlrG3KLAfEypQWVHIBqlTf+2hNss=
 github.com/lucasb-eyer/go-colorful v1.4.1/go.mod h1:R4dSotOR9KMtayYi1e77YzuveK+i7ruzyGqttikkLy0=
 github.com/lufia/plan9stats v0.0.0-20260330125221-c963978e514e h1:Q6MvJtQK/iRcRtzAscm/zF23XxJlbECiGPyRicsX+Ak=
