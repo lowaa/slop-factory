@@ -42,6 +42,7 @@ func TestTheKitsLogIsWhatTheDaemonsLacks(t *testing.T) {
 	var apiErr *APIError
 	require.ErrorAs(t, err, &apiErr)
 	assert.Equal(t, http.StatusInternalServerError, apiErr.Status)
+	assert.Contains(t, apiErr.Message, "internal error (request ")
 	assert.Contains(t, logs.String(), "call panicked")
 	assert.NotContains(t, logs.String(), "secret")
 }

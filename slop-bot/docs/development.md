@@ -271,7 +271,9 @@ and `--json` prints. `internal/control` serves and calls them.
   the request's first fields, in order.
 - **Errors** are Connect errors with an `ErrorDetail`: the code from the
   daemon's registry, and the request id its log has. The kit adds a detail of
-  its own, which no client reads: older builds know only ours.
+  its own, which no client reads: older builds know only ours. A handler
+  that panics is the kit's to answer: an internal error with no code of ours,
+  whose text names the request in the log.
 - **A call's limits** come from its route: its `MaxBody`, and a little longer
   than its `Timeout`, so that it is the client that gives up.
 - **A stream's first message** is always `opened`. A stream that ends without
