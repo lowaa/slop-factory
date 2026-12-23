@@ -9,6 +9,6 @@
 ./internal/provider 97.4
 ./internal/server 100.0
 ./internal/service 100.0
-./internal/session 98.2
+./internal/session 98.3
 ./internal/speechtest 98.0
 total 97.7
