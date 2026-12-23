@@ -151,7 +151,7 @@ differs and exits 1 if anything does.
 slop-bot service stop
 slop-tickets restore ~/.local/share/slop-bot/tickets.db
 (umask 077; slop-tickets token create --user <you> --machine <id> --name <host> > ~/.config/slop-bot/slop-tickets.token)
-systemctl --user start slop-tickets
+slop-tickets service start
 slop-bot ticketing check --url http://<address>:7420 --token-file ~/.config/slop-bot/slop-tickets.token
 ```
 
@@ -185,7 +185,7 @@ slop-bot service stop
 mkdir ~/tickets-before && mv ~/.local/share/slop-bot/tickets.db* ~/tickets-before/
 slop-tickets backup ~/.local/share/slop-bot/tickets.db
 slop-bot ticketing check
-systemctl --user disable --now slop-tickets
+slop-tickets service uninstall
 ```
 
 If the check passes, take `ticketing:` out of the config and
