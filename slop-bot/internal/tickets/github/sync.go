@@ -215,7 +215,18 @@ func (s *System) record(ctx context.Context, r *repo, i *issue, authoritative bo
 	if !authoritative {
 		return nil
 	}
-	return s.Reconcile(ctx, &local.Snapshot{ID: id, Title: i.Title, Body: i.Body, Assignee: i.assignee(), Closed: i.closed()})
+	snap := &local.Snapshot{ID: id, Title: i.Title, Body: i.Body, Assignee: i.assignee(), Closed: i.closed()}
+	// A ticket whose workflow row has reached a terminal stage keeps that
+	// status while a stale issue read catches up with the PATCH.
+	if wf, err := s.Projection.GetWorkflow(ctx, id); err == nil && wf != nil {
+		switch wf.Stage {
+		case tickets.StageDone:
+			snap.Closed = tickets.StatusDone
+		case tickets.StageCancelled:
+			snap.Closed = tickets.StatusCancelled
+		}
+	}
+	return s.Reconcile(ctx, snap)
 }
 
 func (i *issue) link(r *repo) local.Link {

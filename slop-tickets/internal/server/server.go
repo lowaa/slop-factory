@@ -25,8 +25,9 @@ const (
 	// headerTimeout bounds a request's headers. The kit bounds the rest.
 	headerTimeout = 10 * time.Second
 	stopTimeout   = 10 * time.Second
-	// keep is how long handled events and request ids are kept.
-	keep       = 30 * 24 * time.Hour
+	// Keep is how long handled events and request ids are kept; the store's
+	// request retention must not be shorter.
+	Keep       = 30 * 24 * time.Hour
 	pruneEvery = 6 * time.Hour
 )
 
@@ -112,7 +113,7 @@ func (s *Server) Serve(ctx context.Context, l net.Listener) error {
 
 func (s *Server) pruneLoop(ctx context.Context) {
 	for {
-		if err := s.store.PruneMachines(ctx, s.clock.Now().Add(-keep)); err != nil && ctx.Err() == nil {
+		if err := s.store.PruneMachines(ctx, s.clock.Now().Add(-Keep)); err != nil && ctx.Err() == nil {
 			s.log.Error("pruning failed", "err", err)
 		}
 		select {
