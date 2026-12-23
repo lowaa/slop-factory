@@ -27,8 +27,11 @@ import (
 // that can't answer: it warns and carries on, or gives the failure back,
 // never leaves a half-done change it doesn't say.
 
-// noAgentTicket files a ticket nobody is assigned, so the scheduler leaves it
-// alone and the test decides what runs for it.
+// noAgentTicket files a ticket nobody is assigned, so the scheduler starts
+// nothing for it: for a test in which no agent runs (a start that fails
+// first, a record nothing drives). One whose agent runs takes
+// usersBlockedTicket, since a pass stops the agent of a ticket that isn't
+// the user's.
 //
 // It returns once the scheduler is done with the ticket's creation, so a test
 // that then gives it an agent doesn't race the creation's sync, which would
@@ -48,8 +51,17 @@ func (f *fixture) noAgentTicket() *tickets.Ticket {
 // start one of its own.
 func (f *fixture) usersBlockedTicket() *tickets.Ticket {
 	f.t.Helper()
+	return f.usersBlockedTicketWith(nil)
+}
+
+// usersBlockedTicketWith is usersBlockedTicket with mut applied to it first.
+func (f *fixture) usersBlockedTicketWith(mut func(*tickets.NewTicket)) *tickets.Ticket {
+	f.t.Helper()
 	blocker := f.unassigned("blocker")
 	return f.file("t", func(nt *tickets.NewTicket) {
+		if mut != nil {
+			mut(nt)
+		}
 		nt.Status, nt.BlockedOn = tickets.StatusOpen, []ident.TicketID{blocker.ID}
 	})
 }
@@ -384,7 +396,7 @@ func TestARecoveryWhoseCountCantBeWrittenIsTried(t *testing.T) {
 func TestARecoveryThatWaitedForAStartRunsWhenItSettles(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
-	tk := f.noAgentTicket()
+	tk := f.usersBlockedTicket()
 	a := f.deadAgent(tk)
 	hold := make(chan struct{})
 
