@@ -2,7 +2,7 @@
 
 Coverage says which lines the tests ran; mutation testing says whether they
 would notice if those lines were wrong. The tool changes the code one way at
-a time (`<` to `<=`, `+` to `-`, `==` to `!=`), runs the package's tests,
+a time (`<` to `<=`, `==` to `!=`, `&&` to `||`), runs the package's tests,
 and counts the mutant **killed** when a test fails, **survived** (lived)
 when they all pass. A survivor is a line the tests execute but don't check.
 
@@ -116,8 +116,9 @@ mutant reruns them.
   net, and `-failfast` stops no test already started, which in a suite of
   parallel tests is all of them. A project can make its tests fail fast
   under a switch in `mutation_baseline/env`: `slop-bot`'s
-  `SLOP_BOT_MUTATION=1` shortens its tests' limit on each wait, and ends
-  `internal/agents`' test binary at the first failure.
+  `SLOP_BOT_MUTATION=1` shortens its tests' limit on each wait, ends
+  `internal/agents`' test binary at the first failure, and has `agentfsm`
+  skip its exhaustive exploration when a quicker test already fails.
 - One package may take `MUTATION_PACKAGE_TIMEOUT` seconds (default **7200**) in
   all; past that the run says how many mutants it decided and the package
   counts as not measured (2), not a quiet partial result. Gremlins gets 30s
@@ -161,10 +162,13 @@ this module's own `go.sum`, as `dev-tools/quality` builds its CLI:
 | [avito-tech/go-mutesting](https://github.com/avito-tech/go-mutesting) | untagged (pseudo-version) | MIT | maintained, but no tagged releases to pin, text-only output to scrape, and no coverage guidance: it runs every mutant against its package's tests, covered or not |
 
 `mutation.sh` names every mutator (`MUTATION_MUTATORS`), so an upgrade that
-changes gremlins' defaults can't move the baselines: conditional boundary and
-negation, arithmetic, increment and decrement, and sign inversion are on, the
-rest off. A spec fails when gremlins gains one the list doesn't name. Turning
-one on changes every score, so it is a change of its own. The integration lives
+changes gremlins' defaults can't move the baselines. The nine gremlins v0.9.2
+runs by default are on: conditional boundary and negation, arithmetic,
+increment and decrement, sign inversion, logical operators (`&&` to `||`),
+and the compound assignments' three (`+=` to `-=`, `|=` to `&=`, and `+=` to
+`=`). Bitwise operators and loop control (`break` to `continue`) are off. A
+spec fails when gremlins gains one the list doesn't name. Turning one on
+changes every score, so it is a change of its own. The integration lives
 in `mutation.sh` and `internal/gremlins`, which reads its JSON output.
 
 Limits to know: a project must build from its own directory with `GOWORK=off`
@@ -172,8 +176,8 @@ Limits to know: a project must build from its own directory with `GOWORK=off`
 mutant over the source at build time, so a test that reads its package's `.go`
 files sees the original; its tests run in the module itself, several at once,
 so they mustn't write there; and it walks the directory it is given,
-subdirectories too, so `mutation.sh` keeps only the files directly in each
-package, which each subdirectory's own run covers. Tests that live in another
+subdirectories too, so `mutation.sh` excludes them (`--exclude-files /`): each
+subdirectory's own run covers it. Tests that live in another
 package (a shared conformance suite, as `ticketing/conformance`, which
 `ticketing/local` runs) don't kill the mutants of the
 package they exercise. A suite the package's own tests call (local's) counts;

@@ -40,7 +40,7 @@ func TestWorkerFilesMove(t *testing.T) {
 	upload.Size = 3
 	later, err := store.Add(ctx, agent, upload)
 	require.NoError(t, err)
-	req := &state.UserMessage{RequestID: "feedback", Agent: agent.Agent, Files: []harness.FileRef{{RevisionID: rev.ID, Ticket: "another"}}}
+	req := &state.UserMessage{RequestID: "feedback", Agent: agent.Agent, Body: "See the mock-up.", Files: []harness.FileRef{{RevisionID: rev.ID, Ticket: "another"}}}
 	_, err = f.mgr.SendMessage(ctx, user, req)
 	require.ErrorIs(t, err, artifact.ErrMissing)
 	req.Files[0].Ticket = string(tk.ID)
@@ -48,6 +48,7 @@ func TestWorkerFilesMove(t *testing.T) {
 	require.NoError(t, err)
 	got := f.user(s)
 	require.Len(t, got.Files, 1)
+	assert.Contains(t, got.Text, "See the mock-up.", "the message, with its files after it")
 	assert.NotContains(t, got.Text, "../../bad")
 	path := got.Files[0].Path
 	data, err := os.ReadFile(path)

@@ -78,7 +78,9 @@ func TestConformanceTotalOrder(t *testing.T) {
 func TestOpenNeedsALoggerAndAClock(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "x.db")
-	_, err := local.Open(context.Background(), &local.Options{Path: path, Clock: clock.Real{}})
+	_, err := local.Open(context.Background(), nil)
+	require.Error(t, err)
+	_, err = local.Open(context.Background(), &local.Options{Path: path, Clock: clock.Real{}})
 	require.Error(t, err)
 	_, err = local.Open(context.Background(), &local.Options{Path: path, Logger: slog.New(slog.DiscardHandler)})
 	require.Error(t, err)

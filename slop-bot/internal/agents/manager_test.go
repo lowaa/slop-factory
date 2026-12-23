@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -884,14 +885,18 @@ func (f *fixture) fakeHarness() *fake.Harness {
 }
 
 func (f *fixture) newManager(h agents.Harnesses) *agents.Manager {
-	m, err := agents.New(&agents.Options{
+	m, err := agents.New(f.options(h))
+	require.NoError(f.t, err)
+	return m
+}
+
+func (f *fixture) options(h agents.Harnesses) *agents.Options {
+	return &agents.Options{
 		Files:             f.files,
 		RequireAssignment: f.cfg.Ticketing.System == config.TicketingGitHub, Config: f.limits, Concurrency: f.limits, Paths: f.paths, State: f.state, Tickets: f.racing, CursorKey: cursorKey, Machine: machine, Harnesses: h,
 		Worktrees: f.wts, User: "ada", Logger: slog.New(slog.NewTextHandler(io.MultiWriter(testWriter{f.t}, f.logs), nil)), Clock: f.clock, CLI: "/usr/bin/slop-bot",
 		Transcripts: store.NewLibrary(h, f.archive), Credentials: f.creds, Reviews: f.reviews,
-	})
-	require.NoError(f.t, err)
-	return m
+	}
 }
 
 // ctx bounds a step.
@@ -1555,4 +1560,20 @@ func TestRemoteReassignmentStopsAgentWithoutClosingTicket(t *testing.T) {
 	assert.Equal(t, tickets.UserID("grace"), updated.AssigneeID)
 	assert.False(t, updated.Status.Terminal())
 	assert.Empty(t, updated.ClaimedBy)
+}
+
+func TestAManagerNeedsEachOfItsDependencies(t *testing.T) {
+	t.Parallel()
+	_, err := agents.New(nil)
+	require.ErrorContains(t, err, "missing a dependency")
+	f := newFixture(t, "")
+	for _, name := range []string{
+		"Config", "Concurrency", "Paths", "State", "Tickets", "CursorKey", "Machine",
+		"Harnesses", "Worktrees", "Logger", "Clock", "Transcripts", "Credentials",
+	} {
+		opts := f.options(&fakeHarness{h: f.fakeHarness()})
+		reflect.ValueOf(opts).Elem().FieldByName(name).SetZero()
+		_, err := agents.New(opts)
+		assert.ErrorContains(t, err, "missing a dependency", name)
+	}
 }
