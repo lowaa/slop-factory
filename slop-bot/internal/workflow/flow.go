@@ -91,6 +91,9 @@ type principalRecord struct {
 
 type journalMeta struct {
 	OpenChildren []ident.TicketID `json:"open_children,omitempty"`
+	FromStage    tickets.Stage    `json:"from_stage,omitempty"`
+	TargetStage  tickets.Stage    `json:"target_stage,omitempty"`
+	Effects      []string         `json:"effects,omitempty"`
 }
 
 func encodePrincipal(p ident.Principal) (string, error) {
@@ -165,6 +168,11 @@ func (m *Engine) Change(ctx context.Context, by ident.Principal, id ident.Ticket
 	meta := journalMeta{}
 	if old, gErr := m.tickets.GetWorkflow(ctx, id); gErr == nil && old != nil {
 		meta.OpenChildren = append([]ident.TicketID(nil), old.Ctx.OpenChildren...)
+		meta.FromStage = old.Stage
+		if step, sErr := tickets.StepWorkflow(old.Ctx.Kind, old.Stage, &old.Ctx, ch.Event); sErr == nil {
+			meta.TargetStage = step.Stage
+			meta.Effects = effectNames(step.Effects)
+		}
 	}
 	metaJSON, err := json.Marshal(meta)
 	if err != nil {
@@ -323,6 +331,9 @@ func (m *Engine) runPending(ctx context.Context, entry *state.WorkflowJournalEnt
 	}
 	res, err := m.tickets.ChangeWorkflow(tickets.WithRequestID(ctx, entry.RequestID), by, entry.TicketID, ch)
 	if err != nil {
+		if res, ok, rErr := m.recoverApplied(ctx, entry, ch, err); ok {
+			return res, rErr
+		}
 		return nil, m.handleChangeError(ctx, entry, err)
 	}
 	entry.State = state.WorkflowEffects
@@ -336,6 +347,48 @@ func (m *Engine) runPending(ctx context.Context, entry *state.WorkflowJournalEnt
 		return nil, err
 	}
 	return res, nil
+}
+
+// recoverApplied handles a refused replay after ticketing already applied the
+// transition (for example a server that forgot the request id): the row is
+// already at the stage the chart predicted, so apply the predicted effects
+// instead of dropping what slop-bot still owes. If the row moved somewhere
+// unexpected, keep the entry waiting rather than delete owed effects.
+func (m *Engine) recoverApplied(ctx context.Context, entry *state.WorkflowJournalEntry, ch *tickets.WorkflowChange, cause error) (*tickets.WorkflowResult, bool, error) {
+	if !errors.Is(cause, tickets.ErrWorkflowRefused) || m.journal == nil || m.tickets == nil {
+		return nil, false, nil
+	}
+	wf, err := m.tickets.GetWorkflow(ctx, entry.TicketID)
+	if err != nil || wf == nil {
+		return nil, false, nil
+	}
+	meta := journalMeta{}
+	if len(entry.Meta) > 0 {
+		_ = json.Unmarshal(entry.Meta, &meta)
+	}
+	if meta.FromStage == "" {
+		return nil, false, nil
+	}
+	if wf.Stage == meta.TargetStage && (meta.TargetStage != meta.FromStage || len(meta.Effects) > 0) {
+		entry.State = state.WorkflowEffects
+		entry.Effects = append([]string(nil), meta.Effects...)
+		entry.Applied = 0
+		entry.WaitReason = ""
+		if err := m.journal.Save(ctx, entry); err != nil {
+			return nil, true, err
+		}
+		if err := m.applyEntry(ctx, entry, ch, wf); err != nil {
+			return nil, true, err
+		}
+		return &tickets.WorkflowResult{Workflow: wf}, true, nil
+	}
+	if wf.Stage != meta.FromStage {
+		entry.State = state.WorkflowWaiting
+		entry.WaitReason = "ticketing moved past this request; effects need a look"
+		_ = m.journal.Save(ctx, entry)
+		return nil, true, fmt.Errorf("teamflow: replay refused after stage moved from %s to %s: %w", meta.FromStage, wf.Stage, cause)
+	}
+	return nil, false, nil
 }
 
 func (m *Engine) handleChangeError(ctx context.Context, entry *state.WorkflowJournalEntry, err error) error {

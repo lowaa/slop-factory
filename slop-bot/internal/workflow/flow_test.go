@@ -2,6 +2,7 @@ package workflow
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"path/filepath"
 	"testing"
@@ -111,4 +112,65 @@ func TestReplayAppliesStoredEffectsAndResumeToleratesOutages(t *testing.T) {
 	eng.RetryTicket(ctx, tk.ID)
 	eng.RetryTicket(ctx, "missing")
 	assert.Nil(t, (&Engine{}).Resume(ctx))
+}
+
+type refuseTickets struct{ *local.System }
+
+func (r refuseTickets) ChangeWorkflow(context.Context, ident.Principal, ident.TicketID, *tickets.WorkflowChange) (*tickets.WorkflowResult, error) {
+	return nil, &tickets.WorkflowRefusal{Stage: tickets.StageDevReady, Event: tickets.WorkflowEventMarkDone, Reason: "refused replay"}
+}
+
+type effectRecorder struct {
+	mu   []tickets.Effect
+	msgs []tickets.WorkflowMessage
+}
+
+func (r *effectRecorder) WorkflowEffect(_ context.Context, _ ident.TicketID, _ tickets.WorkflowEvent, _ *tickets.Workflow, effect tickets.Effect, _ []ident.TicketID) error {
+	r.mu = append(r.mu, effect)
+	return nil
+}
+func (r *effectRecorder) DeliverWorkflowMessage(_ context.Context, _ *tickets.Workflow, msg tickets.WorkflowMessage) error {
+	r.msgs = append(r.msgs, msg)
+	return nil
+}
+
+func TestReplayRefusalAfterAppliedKeepsOwedEffects(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	dir := t.TempDir()
+	clk := clock.NewFake(time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC))
+	log := slog.New(slog.DiscardHandler)
+	st, err := state.Open(ctx, &state.Options{Path: filepath.Join(dir, "state.db"), Logger: log, Clock: clk})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = st.Close() })
+	tix, err := local.Open(ctx, &local.Options{Path: filepath.Join(dir, "tickets.db"), Logger: log, Clock: clk})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = tix.Close() })
+	u := ident.UserPrincipal()
+	tk, err := tix.Create(ctx, u, &tickets.NewTicket{Title: "pending effects"})
+	require.NoError(t, err)
+	_, err = tix.EnsureWorkflow(ctx, u, &tickets.Workflow{
+		Ticket: tk.ID, Stage: tickets.StageDevReady, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Lead: "lead"},
+	})
+	require.NoError(t, err)
+	change := &tickets.WorkflowChange{Event: tickets.WorkflowMarkDone{WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorUser}}}}
+	// The transition reached ticketing without its effects being applied.
+	_, err = tix.ChangeWorkflow(ctx, u, tk.ID, change)
+	require.NoError(t, err)
+	changeJSON, err := encodeChange(change)
+	require.NoError(t, err)
+	principalJSON, err := encodePrincipal(u)
+	require.NoError(t, err)
+	meta, err := json.Marshal(journalMeta{FromStage: tickets.StageDevReady, TargetStage: tickets.StageDone, Effects: []string{"stop_live_agents"}})
+	require.NoError(t, err)
+	entry := &state.WorkflowJournalEntry{RequestID: "lost-reply", TicketID: tk.ID, Principal: principalJSON, Change: changeJSON, State: state.WorkflowPending, Meta: meta}
+	require.NoError(t, st.WorkflowJournal.Put(ctx, entry))
+	rec := &effectRecorder{}
+	eng := New(Options{Tickets: refuseTickets{tix}, Journal: st.WorkflowJournal, Deliveries: st.WorkflowDeliveries,
+		Sessions: st.WorkflowSessions, Effects: rec, Logger: log})
+	require.NoError(t, eng.Resume(ctx))
+	assert.Equal(t, []tickets.Effect{tickets.EffectStopLiveAgents}, rec.mu)
+	left, err := st.WorkflowJournal.List(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, left, "journal is cleared after the owed effect is applied")
 }

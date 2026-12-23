@@ -480,6 +480,7 @@ func (tr *ticketRoutes) workflowStatus(ctx context.Context, by ident.Principal, 
 	case tickets.StatusCancelled:
 		ev := tickets.WorkflowCancel{
 			WorkflowEventBase: tickets.WorkflowEventBase{Who: workflowActor(by)},
+			WithChildren:      by.IsUser(), // a person cancelling an epic asks for its open children too
 		}
 		_, err := tr.flow.Change(ctx, by, id, &tickets.WorkflowChange{Event: ev})
 		return true, err

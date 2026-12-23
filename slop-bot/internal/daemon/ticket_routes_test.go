@@ -399,6 +399,29 @@ func TestCancellingAndReopeningAWorkflowTicketGoesThroughTheChart(t *testing.T) 
 	wf, err := f.tickets.GetWorkflow(ctx, other.ID)
 	require.NoError(t, err)
 	assert.Equal(t, tickets.StageCancelled, wf.Stage)
+	// A person cancelling an epic also cancels its open children.
+	epic, err := f.Daemon.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "epic", Status: tickets.StatusOpen})
+	require.NoError(t, err)
+	_, err = f.Daemon.tickets.ImportWorkflow(ctx, ident.UserPrincipal(), &tickets.Workflow{
+		Ticket: epic.ID, Stage: tickets.StageLeadWorking, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic, Lead: "lead"},
+	})
+	require.NoError(t, err)
+	child, err := f.Daemon.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "child", Status: tickets.StatusOpen})
+	require.NoError(t, err)
+	_, err = f.Daemon.tickets.ImportWorkflow(ctx, ident.UserPrincipal(), &tickets.Workflow{
+		Ticket: child.ID, Stage: tickets.StageDevWorking, Parent: epic.ID, Epic: epic.ID,
+		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Lead: "lead", Dev: "dev"},
+	})
+	require.NoError(t, err)
+	_, err = control.Call(ctx, f.user, api.UpdateTicketRoute, &api.TicketChange{Status: new("cancelled")}, control.Params(string(epic.ID)))
+	require.NoError(t, err)
+	childWf, err := f.tickets.GetWorkflow(ctx, child.ID)
+	require.NoError(t, err)
+	assert.Equal(t, tickets.StageCancelled, childWf.Stage)
+	childTicket, err := f.tickets.Get(ctx, child.ID)
+	require.NoError(t, err)
+	assert.Equal(t, tickets.StatusCancelled, childTicket.Status)
+
 	// Only a person reopens a cancelled workflow ticket.
 	_, err = control.Call(ctx, f.user, api.UpdateTicketRoute, &api.TicketChange{Status: new("open")}, control.Params(string(other.ID)))
 	require.NoError(t, err)
