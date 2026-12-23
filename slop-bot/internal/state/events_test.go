@@ -332,4 +332,7 @@ func TestRecentSkipsHarnessEventsAndReturnsOldestFirst(t *testing.T) {
 	got, err = f.Events.Recent(ctx, 0)
 	require.NoError(t, err)
 	assert.Equal(t, []int64{first, second, third}, seqs(got))
+	got, err = f.Events.Recent(ctx, 2, "agent.state", "ticket.created", "harness.text")
+	require.NoError(t, err)
+	assert.Equal(t, []int64{first, second}, seqs(got), "the newest of those types")
 }

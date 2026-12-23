@@ -67,3 +67,39 @@ func TestAServerThatStopsByItselfIsLogged(t *testing.T) {
 	<-s.done
 	assert.Contains(t, logs.String(), "web API stopped")
 }
+
+// openStream is a control API with one stream, open until it is told to end.
+type openStream struct{ opened, end chan struct{} }
+
+func (o *openStream) ServeHTTP(http.ResponseWriter, *http.Request) {
+	close(o.opened)
+	<-o.end
+}
+
+func (o *openStream) EndStreams() { close(o.end) }
+
+func TestAShutdownEndsTheControlAPIsStreams(t *testing.T) {
+	t.Parallel()
+	s, err := Listen(t.Context(), &config.Web{Enabled: true, Listen: "127.0.0.1:0"}, &feed{}, slog.New(slog.DiscardHandler))
+	require.NoError(t, err)
+	stream := &openStream{opened: make(chan struct{}), end: make(chan struct{})}
+	s.ControlAPI = stream
+	require.NoError(t, s.Start(t.Context()))
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://"+s.Addr()+"/api/stream", nil)
+	require.NoError(t, err)
+	answered := make(chan error, 1)
+	go func() {
+		res, err := http.DefaultClient.Do(req)
+		if err == nil {
+			err = res.Body.Close()
+		}
+		answered <- err
+	}()
+	select {
+	case <-stream.opened:
+	case err := <-answered:
+		t.Fatalf("the call did not reach the control API: %v", err)
+	}
+	require.NoError(t, s.Stop(t.Context()))
+	assert.NoError(t, <-answered)
+}

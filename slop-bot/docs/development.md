@@ -277,18 +277,21 @@ and `--json` prints. `internal/control` serves and calls them.
   an error was finished by the daemon; any other end is a lost one, which
   follows resume.
 - Services are split so that a proxy could forward or refuse a whole one by
-  name. Only the peer-uid check is the socket's own.
+  name. Only the peer-uid check is the socket's own. The kanban page is given
+  the calls it makes, [on the web listener](web.md#the-kanbans-calls).
 
 To add a call: add its method, with a `caller`, and its messages to the
 schema, run `webapi/generate.sh`, declare the route in `internal/api/routes.go`,
 and serve it with `control.Handle`. `webapi/check.sh`, which `quality.sh` runs,
-lints the schema, checks that the committed Go is what it generates, and
-refuses a change that breaks a client built from `main` (`buf breaking`).
+lints the schema, checks that the committed Go and TypeScript are what it
+generates, and refuses a change that breaks a client built from `main`
+(`buf breaking`).
 
 The tools are pinned: buf (Apache-2.0) in `webapi/package-lock.json`, and
 `protoc-gen-go` (BSD-3-Clause) and `protoc-gen-connect-go` (Apache-2.0) in
 `webapi/buf.gen.control.yaml`, at the versions of `google.golang.org/protobuf`
-and `connectrpc.com/connect/v2` in `go.mod`.
+and `connectrpc.com/connect/v2` in `go.mod`. The TypeScript, for the kanban
+page, is `buf.gen.kanban.yaml`'s.
 
 ### Builds that differ
 
