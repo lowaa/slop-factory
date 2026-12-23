@@ -298,6 +298,8 @@ curl --fail-with-body -H "Origin: $base" -H 'Connect-Protocol-Version: 1' \
   response and 60 between requests. Streams renew the 15 second write
   deadline and send at most 32 items per batch. Each follower waits for
   the write before reading more events. Disconnects cancel only that read.
+  A command is given up after 30 seconds. A daemon that stops ends its streams
+  with `unavailable`, and the page follows again.
   All RPC responses use `Cache-Control: no-store`.
 
 ## Worker terminals
