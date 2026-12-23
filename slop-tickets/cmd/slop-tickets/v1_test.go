@@ -14,7 +14,7 @@ import (
 // upgraded one at a time, the server first, so its client and server have to
 // work with this build's. This test goes when api.Refuse and api.ReadDetail
 // no longer carry the old ErrorDetail.
-const lastV1 = "2f50aa5e02f1f792796417eb63b2e3231dda83b1"
+const lastV1 = "f9ade0013a43c2c3f30aa0dc640324eadaf716ca"
 
 func TestTheLastBuildOnConnectV1(t *testing.T) {
 	t.Parallel()
