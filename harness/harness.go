@@ -112,6 +112,15 @@ type TurnTeller interface {
 	InTurn() bool
 }
 
+// TurnForgetter is a Conversation that can be told the turn it reports
+// isn't running: one opened by something that wasn't work, with nothing
+// sent and nothing shown since. It ends that turn with TurnForgotten, and
+// the next message or sign of work opens one again. It does nothing, and
+// reports false, when no turn is running or a message was sent into it.
+type TurnForgetter interface {
+	ForgetTurn() bool
+}
+
 // Lasting is a conversation whose session can outlive it (see
 // Features.Adopt).
 type Lasting interface {
@@ -281,6 +290,9 @@ const (
 	ToolEnded    EventKind = "tool_ended"
 	// Text is the agent's own output.
 	Text EventKind = "text"
+	// Thinking is the model thinking, with nothing to show yet: a turn's
+	// liveness while it does.
+	Thinking EventKind = "thinking"
 	// UsageReport carries token usage and, where the harness says, cost.
 	UsageReport EventKind = "usage"
 	// LimitReport carries how much of the plan's allowance is left.
@@ -311,6 +323,9 @@ const (
 	TurnCompleted   TurnOutcome = "completed"
 	TurnInterrupted TurnOutcome = "interrupted"
 	TurnFailed      TurnOutcome = "failed"
+	// TurnForgotten ends a turn the consumer told the driver isn't running
+	// (TurnForgetter): it closes the bracket, and nothing ran to settle.
+	TurnForgotten TurnOutcome = "forgotten"
 )
 
 // FailureCause distinguishes failures that need different recovery. The zero

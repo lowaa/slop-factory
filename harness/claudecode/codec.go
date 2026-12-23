@@ -21,8 +21,12 @@ import (
 type codec struct {
 	id string
 	// inTurn is touched only by Decode, which rpcdriver calls from a single
-	// goroutine.
-	inTurn         bool
+	// goroutine, and by ForgetTurn, which rpcdriver calls in the same step.
+	inTurn bool
+	// sent is a user record written since the last turn opened or ended:
+	// only then does system/init open a turn (see turnOpenedBy). Send sets
+	// it off Decode's goroutine.
+	sent           atomic.Bool
 	clock          clock.Clock
 	assistantError string
 	rejected       *harness.Limit
@@ -118,6 +122,7 @@ func (c *codec) Send(_ context.Context, w *rpcdriver.Wire, msg *harness.Message,
 	if msg.MidTurnOnly {
 		return nil
 	}
+	c.sent.Store(true)
 	content := []inputBlock{{Type: "text", Text: msg.Text}}
 	for _, f := range msg.Files {
 		if f.Delivery == harness.Native {
@@ -144,6 +149,10 @@ func (c *codec) Interrupt(_ context.Context, w *rpcdriver.Wire) error {
 // knownRecords are the stream-json record types Claude Code writes, the
 // ones the codec reads and the ones it ignores: any other is counted as a
 // sign the protocol has changed.
+// subtypeThinking is the system record Claude Code streams while the model
+// thinks, before any text: the turn's only sign of life until then.
+const subtypeThinking = "thinking_tokens"
+
 var knownRecords = map[string]bool{
 	"system": true, "assistant": true, "user": true, "result": true, "rate_limit_event": true,
 	"stream_event": true, "control_request": true, "control_response": true, "control_cancel_request": true,
@@ -213,27 +222,14 @@ func (c *codec) Decode(line []byte, w *rpcdriver.Wire) ([]harness.Event, error) 
 	evs := c.turnOpenedBy(&r)
 	switch r.Type {
 	case "system":
-		if r.Subtype == "init" {
-			c.metered = r.APIKeySource != "" && r.APIKeySource != "none"
-			// Each turn's init repeats it; the driver checks the first.
-			if r.Version != "" {
-				w.HarnessVersion(r.Version)
-			}
-		}
+		evs = append(evs, c.systemEvents(&r, w)...)
 	case "assistant":
 		c.assistantError = r.Error
 		evs = append(evs, assistantEvents(&r)...)
 	case "user":
 		evs = append(evs, toolResultEvents(&r)...)
 	case "rate_limit_event":
-		limits := limitsFrom(&r)
-		c.rejected = nil
-		if info := r.RateLimitInfo; info != nil && info.Status == "rejected" {
-			c.rejected = limits[len(limits)-1]
-		}
-		for _, l := range limits {
-			evs = append(evs, harness.Event{Kind: harness.LimitReport, Limit: l})
-		}
+		evs = append(evs, c.limitEvents(&r)...)
 	case "control_request":
 		evs = append(evs, c.controlRequest(&r, w)...)
 	case recordCancel:
@@ -247,16 +243,74 @@ func (c *codec) Decode(line []byte, w *rpcdriver.Wire) ([]harness.Event, error) 
 	return evs, nil
 }
 
-// turnOpenedBy is the TurnStarted r opens, if any. Every record of a turn
-// means the turn is running: system/init opens each turn, but a resumed
-// session's first record may be another kind. A withdrawal can trail its
-// turn's result.
+func (c *codec) systemEvents(r *record, w *rpcdriver.Wire) []harness.Event {
+	switch r.Subtype {
+	case subtypeThinking:
+		return []harness.Event{{Kind: harness.Thinking}}
+	case "init":
+		c.metered = r.APIKeySource != "" && r.APIKeySource != "none"
+		// Each turn's init repeats it; the driver checks the first.
+		if r.Version != "" {
+			w.HarnessVersion(r.Version)
+		}
+	}
+	return nil
+}
+
+func (c *codec) limitEvents(r *record) []harness.Event {
+	limits := limitsFrom(r)
+	c.rejected = nil
+	if info := r.RateLimitInfo; info != nil && info.Status == "rejected" {
+		c.rejected = limits[len(limits)-1]
+	}
+	evs := make([]harness.Event, 0, len(limits))
+	for _, l := range limits {
+		evs = append(evs, harness.Event{Kind: harness.LimitReport, Limit: l})
+	}
+	return evs
+}
+
+// turnOpenedBy is the TurnStarted r opens, if any. A turn is opened by a
+// record that shows work, or by the system/init Claude Code writes as it
+// takes a message slop-bot sent: a resumed session's first record may be
+// any kind of work. Status lines open nothing: Claude Code writes them
+// between turns too (testdata/commands_changed.jsonl, a slash-command list
+// re-sent to every session at once), and one taken for a turn holds a slot
+// with no turn behind it.
 func (c *codec) turnOpenedBy(r *record) []harness.Event {
-	if c.inTurn || r.Type == "control_response" || r.Type == "result" || r.Type == recordCancel {
+	if c.inTurn || !c.opens(r) {
 		return nil
 	}
 	c.inTurn = true
+	c.sent.Store(false)
 	return []harness.Event{{Kind: harness.TurnStarted}}
+}
+
+// opens reports whether r is a turn's: work, or the init of a turn slop-bot
+// asked for.
+func (c *codec) opens(r *record) bool {
+	switch r.Type {
+	case "assistant", "user", "stream_event", "tool_progress", "tool_use_summary":
+		return true
+	case "control_request":
+		var req canUseTool
+		return json.Unmarshal(r.Request, &req) == nil && req.Subtype == subtypeCanUseTool
+	case "system":
+		switch r.Subtype {
+		case subtypeThinking:
+			return true
+		case "init":
+			return c.sent.Load()
+		}
+	}
+	return false
+}
+
+// ForgetTurn implements rpcdriver.TurnForgetter: the turn the codec opened
+// isn't running, so the next init or work opens one again.
+func (c *codec) ForgetTurn() {
+	c.inTurn = false
+	c.sent.Store(false)
 }
 
 // controlRequest is a request Claude Code makes of slop-bot: only
@@ -302,6 +356,7 @@ func toolResultEvents(r *record) []harness.Event {
 
 func (c *codec) resultEvents(r *record) []harness.Event {
 	c.inTurn = false
+	c.sent.Store(false)
 	ended := c.turnEnded(r)
 	c.assistantError, c.rejected = "", nil
 	return []harness.Event{

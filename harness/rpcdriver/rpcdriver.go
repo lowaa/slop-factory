@@ -58,6 +58,13 @@ type Oversizer interface {
 	Oversized(prefix []byte, w *Wire) ([]harness.Event, error)
 }
 
+// TurnForgetter is a codec with turn state of its own, reset when the
+// consumer has the kit forget a turn (Conversation.ForgetTurn). It is
+// called between lines, never during a Decode.
+type TurnForgetter interface {
+	ForgetTurn()
+}
+
 // DefaultKillGrace is Options.KillGrace's default.
 const DefaultKillGrace = 5 * time.Second
 
