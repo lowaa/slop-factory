@@ -144,18 +144,3 @@ func TestAStreamsOpeningIsNoItem(t *testing.T) {
 	assert.Equal(t, `{"a":1}`, string(got.Payload), "compact, as it is in a line of JSON")
 	assert.Error(t, r.EncodeAnswer(&api.Event{Payload: []byte(`{`)}, api.EventsRoute.RPC.NewResponse()), "a payload that isn't JSON")
 }
-
-// What a newer build added is found wherever it is in the message.
-func TestUnknownFieldLooksInsideMessages(t *testing.T) {
-	t.Parallel()
-	newer, err := proto.Marshal(&testpb.EchoRequestNewer{Text: "hi", Extra: "x"})
-	require.NoError(t, err)
-	m := &testpb.EchoRequest{}
-	require.NoError(t, proto.Unmarshal(newer, m))
-	assert.Equal(t, "slopbot.controltest.v1.EchoRequest", UnknownField(m))
-	assert.Empty(t, UnknownField(&testpb.EchoRequest{Text: "hi"}))
-
-	inner := &pb.StreamOpened{}
-	inner.ProtoReflect().SetUnknown(newer)
-	assert.Equal(t, "slopbot.v1.StreamOpened", UnknownField(&testpb.CountResponse{Item: &testpb.CountResponse_Opened{Opened: inner}}))
-}

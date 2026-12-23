@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"net/http"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 )
 
 // The control layer's own refusals, which every registry has.

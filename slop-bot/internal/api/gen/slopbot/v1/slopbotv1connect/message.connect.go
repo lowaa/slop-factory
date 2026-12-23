@@ -5,193 +5,205 @@
 package slopbotv1connect
 
 import (
-	connect "connectrpc.com/connect"
+	connect "connectrpc.com/connect/v2"
 	context "context"
-	errors "errors"
 	v1 "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/v1"
-	http "net/http"
-	strings "strings"
+	sync "sync"
 )
-
-// This is a compile-time assertion to ensure that this generated file and the connect package are
-// compatible. If you get a compiler error that this constant is not defined, this code was
-// generated with a version of connect newer than the one compiled into your binary. You can fix the
-// problem by either regenerating this code with an older version of connect or updating the connect
-// version compiled into your binary.
-const _ = connect.IsAtLeastVersion1_13_0
 
 const (
 	// MessageServiceName is the fully-qualified name of the MessageService service.
 	MessageServiceName = "slopbot.v1.MessageService"
 )
 
-// These constants are the fully-qualified names of the RPCs defined in this package. They're
-// exposed at runtime as Spec.Procedure and as the final two segments of the HTTP route.
+// These constants are the procedure names of the RPCs defined in this package. They're exposed at
+// runtime as Spec.Procedure and as the final two segments of the HTTP route.
 //
 // Note that these are different from the fully-qualified method names used by
 // google.golang.org/protobuf/reflect/protoreflect. To convert from these constants to
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// MessageServiceTellProcedure is the fully-qualified name of the MessageService's Tell RPC.
+	// MessageServiceTellProcedure is the procedure name of the MessageService's Tell RPC.
 	MessageServiceTellProcedure = "/slopbot.v1.MessageService/Tell"
-	// MessageServiceGetInboxProcedure is the fully-qualified name of the MessageService's GetInbox RPC.
+	// MessageServiceGetInboxProcedure is the procedure name of the MessageService's GetInbox RPC.
 	MessageServiceGetInboxProcedure = "/slopbot.v1.MessageService/GetInbox"
-	// MessageServiceAckInboxProcedure is the fully-qualified name of the MessageService's AckInbox RPC.
+	// MessageServiceAckInboxProcedure is the procedure name of the MessageService's AckInbox RPC.
 	MessageServiceAckInboxProcedure = "/slopbot.v1.MessageService/AckInbox"
-	// MessageServiceGetInboxLogProcedure is the fully-qualified name of the MessageService's
-	// GetInboxLog RPC.
+	// MessageServiceGetInboxLogProcedure is the procedure name of the MessageService's GetInboxLog RPC.
 	MessageServiceGetInboxLogProcedure = "/slopbot.v1.MessageService/GetInboxLog"
+)
+
+var (
+	messageServiceTellSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_message_proto.Services().ByName("MessageService").Methods().ByName("Tell"),
+			Procedure:  MessageServiceTellProcedure,
+		}
+	})
+	messageServiceGetInboxSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_message_proto.Services().ByName("MessageService").Methods().ByName("GetInbox"),
+			Procedure:  MessageServiceGetInboxProcedure,
+		}
+	})
+	messageServiceAckInboxSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_message_proto.Services().ByName("MessageService").Methods().ByName("AckInbox"),
+			Procedure:  MessageServiceAckInboxProcedure,
+		}
+	})
+	messageServiceGetInboxLogSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_message_proto.Services().ByName("MessageService").Methods().ByName("GetInboxLog"),
+			Procedure:  MessageServiceGetInboxLogProcedure,
+		}
+	})
 )
 
 // MessageServiceClient is a client for the slopbot.v1.MessageService service.
 type MessageServiceClient interface {
-	Tell(context.Context, *connect.Request[v1.TellRequest]) (*connect.Response[v1.TellResponse], error)
+	Tell(context.Context, *v1.TellRequest) (*v1.TellResponse, error)
 	// GetInbox is the caller's unread messages.
-	GetInbox(context.Context, *connect.Request[v1.GetInboxRequest]) (*connect.Response[v1.GetInboxResponse], error)
-	AckInbox(context.Context, *connect.Request[v1.AckInboxRequest]) (*connect.Response[v1.AckInboxResponse], error)
+	GetInbox(context.Context, *v1.GetInboxRequest) (*v1.GetInboxResponse, error)
+	AckInbox(context.Context, *v1.AckInboxRequest) (*v1.AckInboxResponse, error)
 	// GetInboxLog is the message history.
-	GetInboxLog(context.Context, *connect.Request[v1.GetInboxLogRequest]) (*connect.Response[v1.GetInboxLogResponse], error)
+	GetInboxLog(context.Context, *v1.GetInboxLogRequest) (*v1.GetInboxLogResponse, error)
 }
 
-// NewMessageServiceClient constructs a client for the slopbot.v1.MessageService service. By
-// default, it uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses,
-// and sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the
-// connect.WithGRPC() or connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewMessageServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) MessageServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	messageServiceMethods := v1.File_slopbot_v1_message_proto.Services().ByName("MessageService").Methods()
-	return &messageServiceClient{
-		tell: connect.NewClient[v1.TellRequest, v1.TellResponse](
-			httpClient,
-			baseURL+MessageServiceTellProcedure,
-			connect.WithSchema(messageServiceMethods.ByName("Tell")),
-			connect.WithClientOptions(opts...),
-		),
-		getInbox: connect.NewClient[v1.GetInboxRequest, v1.GetInboxResponse](
-			httpClient,
-			baseURL+MessageServiceGetInboxProcedure,
-			connect.WithSchema(messageServiceMethods.ByName("GetInbox")),
-			connect.WithClientOptions(opts...),
-		),
-		ackInbox: connect.NewClient[v1.AckInboxRequest, v1.AckInboxResponse](
-			httpClient,
-			baseURL+MessageServiceAckInboxProcedure,
-			connect.WithSchema(messageServiceMethods.ByName("AckInbox")),
-			connect.WithClientOptions(opts...),
-		),
-		getInboxLog: connect.NewClient[v1.GetInboxLogRequest, v1.GetInboxLogResponse](
-			httpClient,
-			baseURL+MessageServiceGetInboxLogProcedure,
-			connect.WithSchema(messageServiceMethods.ByName("GetInboxLog")),
-			connect.WithClientOptions(opts...),
-		),
-	}
-}
-
-// messageServiceClient implements MessageServiceClient.
-type messageServiceClient struct {
-	tell        *connect.Client[v1.TellRequest, v1.TellResponse]
-	getInbox    *connect.Client[v1.GetInboxRequest, v1.GetInboxResponse]
-	ackInbox    *connect.Client[v1.AckInboxRequest, v1.AckInboxResponse]
-	getInboxLog *connect.Client[v1.GetInboxLogRequest, v1.GetInboxLogResponse]
-}
-
-// Tell calls slopbot.v1.MessageService.Tell.
-func (c *messageServiceClient) Tell(ctx context.Context, req *connect.Request[v1.TellRequest]) (*connect.Response[v1.TellResponse], error) {
-	return c.tell.CallUnary(ctx, req)
-}
-
-// GetInbox calls slopbot.v1.MessageService.GetInbox.
-func (c *messageServiceClient) GetInbox(ctx context.Context, req *connect.Request[v1.GetInboxRequest]) (*connect.Response[v1.GetInboxResponse], error) {
-	return c.getInbox.CallUnary(ctx, req)
-}
-
-// AckInbox calls slopbot.v1.MessageService.AckInbox.
-func (c *messageServiceClient) AckInbox(ctx context.Context, req *connect.Request[v1.AckInboxRequest]) (*connect.Response[v1.AckInboxResponse], error) {
-	return c.ackInbox.CallUnary(ctx, req)
-}
-
-// GetInboxLog calls slopbot.v1.MessageService.GetInboxLog.
-func (c *messageServiceClient) GetInboxLog(ctx context.Context, req *connect.Request[v1.GetInboxLogRequest]) (*connect.Response[v1.GetInboxLogResponse], error) {
-	return c.getInboxLog.CallUnary(ctx, req)
+// NewMessageServiceClient constructs a client for the slopbot.v1.MessageService service. Multiple
+// service clients may share a single connect.Client.
+func NewMessageServiceClient(client *connect.Client) MessageServiceClient {
+	return &messageServiceClient{client: client}
 }
 
 // MessageServiceHandler is an implementation of the slopbot.v1.MessageService service.
 type MessageServiceHandler interface {
-	Tell(context.Context, *connect.Request[v1.TellRequest]) (*connect.Response[v1.TellResponse], error)
+	Tell(context.Context, *v1.TellRequest) (*v1.TellResponse, error)
 	// GetInbox is the caller's unread messages.
-	GetInbox(context.Context, *connect.Request[v1.GetInboxRequest]) (*connect.Response[v1.GetInboxResponse], error)
-	AckInbox(context.Context, *connect.Request[v1.AckInboxRequest]) (*connect.Response[v1.AckInboxResponse], error)
+	GetInbox(context.Context, *v1.GetInboxRequest) (*v1.GetInboxResponse, error)
+	AckInbox(context.Context, *v1.AckInboxRequest) (*v1.AckInboxResponse, error)
 	// GetInboxLog is the message history.
-	GetInboxLog(context.Context, *connect.Request[v1.GetInboxLogRequest]) (*connect.Response[v1.GetInboxLogResponse], error)
+	GetInboxLog(context.Context, *v1.GetInboxLogRequest) (*v1.GetInboxLogResponse, error)
 }
 
-// NewMessageServiceHandler builds an HTTP handler from the service implementation. It returns the
-// path on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewMessageServiceHandler(svc MessageServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	messageServiceMethods := v1.File_slopbot_v1_message_proto.Services().ByName("MessageService").Methods()
-	messageServiceTellHandler := connect.NewUnaryHandler(
-		MessageServiceTellProcedure,
-		svc.Tell,
-		connect.WithSchema(messageServiceMethods.ByName("Tell")),
-		connect.WithHandlerOptions(opts...),
+// RegisterMessageServiceHandler registers svc as the slopbot.v1.MessageService implementation on
+// server.
+func RegisterMessageServiceHandler(server *connect.Server, svc MessageServiceHandler) {
+	adapter := messageServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: messageServiceTellSpec(), Handler: adapter.tell},
+		connect.Method{Spec: messageServiceGetInboxSpec(), Handler: adapter.getInbox},
+		connect.Method{Spec: messageServiceAckInboxSpec(), Handler: adapter.ackInbox},
+		connect.Method{Spec: messageServiceGetInboxLogSpec(), Handler: adapter.getInboxLog},
 	)
-	messageServiceGetInboxHandler := connect.NewUnaryHandler(
-		MessageServiceGetInboxProcedure,
-		svc.GetInbox,
-		connect.WithSchema(messageServiceMethods.ByName("GetInbox")),
-		connect.WithHandlerOptions(opts...),
-	)
-	messageServiceAckInboxHandler := connect.NewUnaryHandler(
-		MessageServiceAckInboxProcedure,
-		svc.AckInbox,
-		connect.WithSchema(messageServiceMethods.ByName("AckInbox")),
-		connect.WithHandlerOptions(opts...),
-	)
-	messageServiceGetInboxLogHandler := connect.NewUnaryHandler(
-		MessageServiceGetInboxLogProcedure,
-		svc.GetInboxLog,
-		connect.WithSchema(messageServiceMethods.ByName("GetInboxLog")),
-		connect.WithHandlerOptions(opts...),
-	)
-	return "/slopbot.v1.MessageService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case MessageServiceTellProcedure:
-			messageServiceTellHandler.ServeHTTP(w, r)
-		case MessageServiceGetInboxProcedure:
-			messageServiceGetInboxHandler.ServeHTTP(w, r)
-		case MessageServiceAckInboxProcedure:
-			messageServiceAckInboxHandler.ServeHTTP(w, r)
-		case MessageServiceGetInboxLogProcedure:
-			messageServiceGetInboxLogHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
 }
 
 // UnimplementedMessageServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedMessageServiceHandler struct{}
 
-func (UnimplementedMessageServiceHandler) Tell(context.Context, *connect.Request[v1.TellRequest]) (*connect.Response[v1.TellResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.MessageService.Tell is not implemented"))
+func (UnimplementedMessageServiceHandler) Tell(context.Context, *v1.TellRequest) (*v1.TellResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.MessageService.Tell is not implemented")
 }
 
-func (UnimplementedMessageServiceHandler) GetInbox(context.Context, *connect.Request[v1.GetInboxRequest]) (*connect.Response[v1.GetInboxResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.MessageService.GetInbox is not implemented"))
+func (UnimplementedMessageServiceHandler) GetInbox(context.Context, *v1.GetInboxRequest) (*v1.GetInboxResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.MessageService.GetInbox is not implemented")
 }
 
-func (UnimplementedMessageServiceHandler) AckInbox(context.Context, *connect.Request[v1.AckInboxRequest]) (*connect.Response[v1.AckInboxResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.MessageService.AckInbox is not implemented"))
+func (UnimplementedMessageServiceHandler) AckInbox(context.Context, *v1.AckInboxRequest) (*v1.AckInboxResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.MessageService.AckInbox is not implemented")
 }
 
-func (UnimplementedMessageServiceHandler) GetInboxLog(context.Context, *connect.Request[v1.GetInboxLogRequest]) (*connect.Response[v1.GetInboxLogResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.MessageService.GetInboxLog is not implemented"))
+func (UnimplementedMessageServiceHandler) GetInboxLog(context.Context, *v1.GetInboxLogRequest) (*v1.GetInboxLogResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.MessageService.GetInboxLog is not implemented")
+}
+
+type messageServiceClient struct {
+	client *connect.Client
+}
+
+func (c *messageServiceClient) Tell(ctx context.Context, req *v1.TellRequest) (*v1.TellResponse, error) {
+	var res v1.TellResponse
+	if err := c.client.CallUnary(ctx, messageServiceTellSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *messageServiceClient) GetInbox(ctx context.Context, req *v1.GetInboxRequest) (*v1.GetInboxResponse, error) {
+	var res v1.GetInboxResponse
+	if err := c.client.CallUnary(ctx, messageServiceGetInboxSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *messageServiceClient) AckInbox(ctx context.Context, req *v1.AckInboxRequest) (*v1.AckInboxResponse, error) {
+	var res v1.AckInboxResponse
+	if err := c.client.CallUnary(ctx, messageServiceAckInboxSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *messageServiceClient) GetInboxLog(ctx context.Context, req *v1.GetInboxLogRequest) (*v1.GetInboxLogResponse, error) {
+	var res v1.GetInboxLogResponse
+	if err := c.client.CallUnary(ctx, messageServiceGetInboxLogSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type messageServiceHandler struct{ svc MessageServiceHandler }
+
+func (h messageServiceHandler) tell(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.TellRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.Tell(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h messageServiceHandler) getInbox(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetInboxRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetInbox(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h messageServiceHandler) ackInbox(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.AckInboxRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.AckInbox(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h messageServiceHandler) getInboxLog(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetInboxLogRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetInboxLog(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
 }

@@ -7,13 +7,12 @@ import (
 	"io"
 	"net/url"
 	"strconv"
-	"time"
 
+	"connectrpc.com/connect/v2"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	pb "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/v1"
-	"github.com/lowaa/slop-factory/slop-bot/internal/api/rpc"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api/wire"
 )
 
@@ -23,21 +22,15 @@ const transferChunk = 256 << 10
 
 // handleUpload serves an upload as a client stream: its description, which its
 // handler reads as the query, then its bytes.
-func handleUpload[In, Out any](s *Server, info RouteInfo, b *binding, route api.Route[In, Out], h Handler[In, Out]) {
-	s.serveRPC(info, b.method.HandleClientStream(func(ctx context.Context, stream rpc.Received) (proto.Message, error) {
-		call := callFrom(ctx)
-		// A client that stops sending mustn't hold its reservation.
-		_ = call.http.SetReadDeadline(time.Now().Add(route.Timeout))
-		if !stream.Receive() {
-			return nil, fmt.Errorf("%w: an upload starts with what it is: %v", ErrBadRequest, stream.Err())
-		}
-		first := stream.Message().(*pb.UploadArtifactRequest)
-		if err := call.unknownFields(first); err != nil {
-			return nil, err
+func handleUpload[In, Out any](s *Server, info RouteInfo, b *binding, h Handler[In, Out]) {
+	s.serveRPC(info, b, func(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+		call, first := callFrom(ctx), &pb.UploadArtifactRequest{}
+		if err := call.receive(stream, first); err != nil && !errors.Is(err, io.EOF) {
+			return err
 		}
 		start := first.GetStart()
 		if start == nil {
-			return nil, fmt.Errorf("%w: an upload starts with what it is", ErrBadRequest)
+			return fmt.Errorf("%w: an upload starts with what it is", ErrBadRequest)
 		}
 		q := url.Values{"title": {start.GetTitle()}}
 		if start.GetRepo() != "" {
@@ -46,46 +39,44 @@ func handleUpload[In, Out any](s *Server, info RouteInfo, b *binding, route api.
 		if start.Size != nil {
 			q.Set("size", strconv.FormatInt(start.GetSize(), 10))
 		}
-		r := call.request(ctx, nil, q)
 		in := new(In)
 		any(in).(*api.Upload).Body = &chunks{next: func() ([]byte, error) {
-			if !stream.Receive() {
-				return nil, orEOF(stream.Err())
+			part := &pb.UploadArtifactRequest{}
+			if err := call.receive(stream, part); err != nil {
+				return nil, err
 			}
-			c, ok := stream.Message().(*pb.UploadArtifactRequest).GetPart().(*pb.UploadArtifactRequest_Chunk)
+			c, ok := part.GetPart().(*pb.UploadArtifactRequest_Chunk)
 			if !ok {
 				return nil, ErrBadRequest
 			}
 			return c.Chunk, nil
 		}}
-		out, err := h(r, in)
+		out, err := h(call.request(ctx, nil, q), in)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		return b.answer(out)
-	}, s.options(b)...))
+		return b.send(stream, out)
+	})
 }
 
 // HandleDownload serves a route that answers with a file.
 func HandleDownload(s *Server, route api.Route[api.None, api.Download], h func(*Request) (*api.Download, error)) {
-	b := s.bind(route.RPC, nil, route.MaxBody)
-	info := infoOf(route, b)
-	s.serveRPC(info, b.method.HandleServerStream(func(ctx context.Context, in proto.Message, send func(proto.Message) error) error {
-		call := callFrom(ctx)
-		if err := call.unknownFields(in); err != nil {
+	b := s.bind(route.RPC, nil, limitsOf(route))
+	s.serveRPC(infoOf(route, b), b, func(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+		call, in := callFrom(ctx), &pb.DownloadArtifactRequest{}
+		if err := call.receive(stream, in); err != nil {
 			return err
 		}
-		out, err := h(call.request(ctx, map[string]string{"id": in.(*pb.DownloadArtifactRequest).GetId()}, nil))
+		out, err := h(call.request(ctx, map[string]string{"id": in.GetId()}, nil))
 		if err != nil {
 			return err
 		}
 		defer func() { _ = out.Body.Close() }()
-		_ = call.http.SetWriteDeadline(time.Now().Add(route.Timeout))
-		if err := sendFile(out, send); err != nil {
+		if err := sendFile(out, func(m proto.Message) error { return stream.Send(m) }); err != nil {
 			return s.lost(ctx, call.Request, err)
 		}
 		return nil
-	}, s.options(b)...))
+	})
 }
 
 func sendFile(f *api.Download, send func(proto.Message) error) error {
@@ -123,14 +114,6 @@ func eachChunk(r io.Reader, size int64, send func([]byte) error) error {
 	}
 }
 
-// orEOF is err, or io.EOF for a stream that ended without one.
-func orEOF(err error) error {
-	if err == nil {
-		return io.EOF
-	}
-	return err
-}
-
 // chunks reads a transfer's messages as one body; next is io.EOF at its end.
 type chunks struct {
 	next func() ([]byte, error)
@@ -159,9 +142,14 @@ func upload(ctx context.Context, c *rpcCall, q url.Values, in *api.Upload) (prot
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	body := &uploadBody{Reader: in.Body}
-	stream := c.method.CallClientStream(ctx, c.conn())
+	ctx, info := connect.NewClientContext(ctx)
 	// A daemon that refuses the upload does so before its bytes are sent.
-	stream.Header().Set("Expect", "100-continue")
+	info.RequestHeader().Set("Expect", "100-continue")
+	stream, err := c.client(0).CallClientStream(ctx, c.method.Spec(connect.StreamTypeClient))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = stream.Close() }()
 	err = stream.Send(&pb.UploadArtifactRequest{Part: &pb.UploadArtifactRequest_Start{Start: start}})
 	if err == nil {
 		err = eachChunk(body, -1, func(b []byte) error {
@@ -172,10 +160,15 @@ func upload(ctx context.Context, c *rpcCall, q url.Values, in *api.Upload) (prot
 			return nil, body.err
 		}
 	}
+	// io.EOF is the daemon having answered already.
 	if err != nil && !errors.Is(err, io.EOF) {
 		return nil, err
 	}
-	return stream.CloseAndReceive()
+	if err := stream.CloseSend(); err != nil {
+		return nil, err
+	}
+	answer := c.method.NewResponse()
+	return answer, stream.Receive(answer)
 }
 
 // uploadBody notes the error a body ended with, to tell it from the stream's.
@@ -223,23 +216,24 @@ func Download(ctx context.Context, c *Client, route api.Route[api.None, api.Down
 	if len(spec.params) != 1 {
 		panic("control: " + route.RPC.Procedure() + " takes an id")
 	}
-	stream, err := route.RPC.CallServerStream(ctx, call.conn(), &pb.DownloadArtifactRequest{Id: wire.ValidText(spec.params[0])})
-	if err == nil && !stream.Receive() {
-		err = errors.Join(stream.Err(), stream.Close())
-	}
+	stream, first, err := call.open(ctx, 0, &pb.DownloadArtifactRequest{Id: wire.ValidText(spec.params[0])})
 	if err != nil {
 		return nil, call.failure(err)
 	}
-	start := stream.Message().(*pb.DownloadArtifactResponse).GetStart()
+	start := first.(*pb.DownloadArtifactResponse).GetStart()
 	if start == nil {
 		return nil, errors.Join(errors.New("control: a download that doesn't say what it is"), stream.Close())
 	}
 	return &api.Download{Size: start.GetSize(), SHA256: start.GetSha256(), Body: &download{
 		chunks: chunks{next: func() ([]byte, error) {
-			if !stream.Receive() {
-				return nil, orEOF(call.failure(stream.Err()))
+			part := &pb.DownloadArtifactResponse{}
+			if err := stream.Receive(part); err != nil {
+				if errors.Is(err, io.EOF) {
+					return nil, io.EOF
+				}
+				return nil, call.failure(err)
 			}
-			return stream.Message().(*pb.DownloadArtifactResponse).GetChunk(), nil
+			return part.GetChunk(), nil
 		}},
 		close: stream.Close,
 	}}, nil

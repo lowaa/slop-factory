@@ -5,7 +5,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"google.golang.org/protobuf/proto"
 
 	testpb "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/controltest/v1"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/controltest/v1/controltestv1connect"
@@ -33,33 +32,4 @@ func TestDescribeRefusesWhatIsntInTheSchema(t *testing.T) {
 	assert.ErrorContains(t, err, "isn't a method")
 	_, err = Describe(Of[testpb.MineRequest, testpb.TheirsResponse](controltestv1connect.ControlTestServiceMineProcedure))
 	assert.ErrorContains(t, err, "bound to")
-}
-
-func TestACodecCarriesMessagesInAndOutOfEnvelopes(t *testing.T) {
-	t.Parallel()
-	into := (&testpb.EchoRequest{}).ProtoReflect().Type()
-	c := binaryOf(into)
-	want := &testpb.EchoRequest{Text: "hi"}
-	inEnvelope, err := c.Marshal(&envelope{m: want})
-	require.NoError(t, err)
-	bare, err := c.Marshal(want)
-	require.NoError(t, err)
-	assert.Equal(t, bare, inEnvelope)
-
-	var e envelope
-	require.NoError(t, c.Unmarshal(bare, &e))
-	assert.True(t, proto.Equal(want, e.m))
-	got := &testpb.EchoRequest{}
-	require.NoError(t, c.Unmarshal(bare, got))
-	assert.True(t, proto.Equal(want, got))
-
-	assert.Error(t, c.Unmarshal([]byte("\xff"), &e), "an answer that can't be read is an error at once")
-	require.NoError(t, binaryOf(into).ofRequests().Unmarshal([]byte("\xff"), &e))
-	var unreadable *UnreadableError
-	assert.ErrorAs(t, e.unreadable, &unreadable, "a request's is the handler's")
-
-	_, err = c.Marshal("text")
-	assert.Error(t, err)
-	assert.Error(t, c.Unmarshal(bare, new(string)))
-	assert.True(t, proto.Equal(&testpb.EchoRequest{}, messageOf(nil, into)), "an empty message, which Connect doesn't read")
 }

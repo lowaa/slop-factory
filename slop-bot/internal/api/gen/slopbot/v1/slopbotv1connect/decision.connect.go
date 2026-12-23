@@ -5,194 +5,206 @@
 package slopbotv1connect
 
 import (
-	connect "connectrpc.com/connect"
+	connect "connectrpc.com/connect/v2"
 	context "context"
-	errors "errors"
 	v1 "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/v1"
-	http "net/http"
-	strings "strings"
+	sync "sync"
 )
-
-// This is a compile-time assertion to ensure that this generated file and the connect package are
-// compatible. If you get a compiler error that this constant is not defined, this code was
-// generated with a version of connect newer than the one compiled into your binary. You can fix the
-// problem by either regenerating this code with an older version of connect or updating the connect
-// version compiled into your binary.
-const _ = connect.IsAtLeastVersion1_13_0
 
 const (
 	// DecisionServiceName is the fully-qualified name of the DecisionService service.
 	DecisionServiceName = "slopbot.v1.DecisionService"
 )
 
-// These constants are the fully-qualified names of the RPCs defined in this package. They're
-// exposed at runtime as Spec.Procedure and as the final two segments of the HTTP route.
+// These constants are the procedure names of the RPCs defined in this package. They're exposed at
+// runtime as Spec.Procedure and as the final two segments of the HTTP route.
 //
 // Note that these are different from the fully-qualified method names used by
 // google.golang.org/protobuf/reflect/protoreflect. To convert from these constants to
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// DecisionServiceListAsksProcedure is the fully-qualified name of the DecisionService's ListAsks
-	// RPC.
+	// DecisionServiceListAsksProcedure is the procedure name of the DecisionService's ListAsks RPC.
 	DecisionServiceListAsksProcedure = "/slopbot.v1.DecisionService/ListAsks"
-	// DecisionServiceAnswerPermissionProcedure is the fully-qualified name of the DecisionService's
+	// DecisionServiceAnswerPermissionProcedure is the procedure name of the DecisionService's
 	// AnswerPermission RPC.
 	DecisionServiceAnswerPermissionProcedure = "/slopbot.v1.DecisionService/AnswerPermission"
-	// DecisionServiceListDiscussionsProcedure is the fully-qualified name of the DecisionService's
+	// DecisionServiceListDiscussionsProcedure is the procedure name of the DecisionService's
 	// ListDiscussions RPC.
 	DecisionServiceListDiscussionsProcedure = "/slopbot.v1.DecisionService/ListDiscussions"
-	// DecisionServiceResolveDiscussionProcedure is the fully-qualified name of the DecisionService's
+	// DecisionServiceResolveDiscussionProcedure is the procedure name of the DecisionService's
 	// ResolveDiscussion RPC.
 	DecisionServiceResolveDiscussionProcedure = "/slopbot.v1.DecisionService/ResolveDiscussion"
 )
 
+var (
+	decisionServiceListAsksSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_decision_proto.Services().ByName("DecisionService").Methods().ByName("ListAsks"),
+			Procedure:  DecisionServiceListAsksProcedure,
+		}
+	})
+	decisionServiceAnswerPermissionSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_decision_proto.Services().ByName("DecisionService").Methods().ByName("AnswerPermission"),
+			Procedure:  DecisionServiceAnswerPermissionProcedure,
+		}
+	})
+	decisionServiceListDiscussionsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_decision_proto.Services().ByName("DecisionService").Methods().ByName("ListDiscussions"),
+			Procedure:  DecisionServiceListDiscussionsProcedure,
+		}
+	})
+	decisionServiceResolveDiscussionSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_decision_proto.Services().ByName("DecisionService").Methods().ByName("ResolveDiscussion"),
+			Procedure:  DecisionServiceResolveDiscussionProcedure,
+		}
+	})
+)
+
 // DecisionServiceClient is a client for the slopbot.v1.DecisionService service.
 type DecisionServiceClient interface {
-	ListAsks(context.Context, *connect.Request[v1.ListAsksRequest]) (*connect.Response[v1.ListAsksResponse], error)
+	ListAsks(context.Context, *v1.ListAsksRequest) (*v1.ListAsksResponse, error)
 	// AnswerPermission allows or denies the one tool call it was asked for.
-	AnswerPermission(context.Context, *connect.Request[v1.AnswerPermissionRequest]) (*connect.Response[v1.AnswerPermissionResponse], error)
-	ListDiscussions(context.Context, *connect.Request[v1.ListDiscussionsRequest]) (*connect.Response[v1.ListDiscussionsResponse], error)
-	ResolveDiscussion(context.Context, *connect.Request[v1.ResolveDiscussionRequest]) (*connect.Response[v1.ResolveDiscussionResponse], error)
+	AnswerPermission(context.Context, *v1.AnswerPermissionRequest) (*v1.AnswerPermissionResponse, error)
+	ListDiscussions(context.Context, *v1.ListDiscussionsRequest) (*v1.ListDiscussionsResponse, error)
+	ResolveDiscussion(context.Context, *v1.ResolveDiscussionRequest) (*v1.ResolveDiscussionResponse, error)
 }
 
-// NewDecisionServiceClient constructs a client for the slopbot.v1.DecisionService service. By
-// default, it uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses,
-// and sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the
-// connect.WithGRPC() or connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewDecisionServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) DecisionServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	decisionServiceMethods := v1.File_slopbot_v1_decision_proto.Services().ByName("DecisionService").Methods()
-	return &decisionServiceClient{
-		listAsks: connect.NewClient[v1.ListAsksRequest, v1.ListAsksResponse](
-			httpClient,
-			baseURL+DecisionServiceListAsksProcedure,
-			connect.WithSchema(decisionServiceMethods.ByName("ListAsks")),
-			connect.WithClientOptions(opts...),
-		),
-		answerPermission: connect.NewClient[v1.AnswerPermissionRequest, v1.AnswerPermissionResponse](
-			httpClient,
-			baseURL+DecisionServiceAnswerPermissionProcedure,
-			connect.WithSchema(decisionServiceMethods.ByName("AnswerPermission")),
-			connect.WithClientOptions(opts...),
-		),
-		listDiscussions: connect.NewClient[v1.ListDiscussionsRequest, v1.ListDiscussionsResponse](
-			httpClient,
-			baseURL+DecisionServiceListDiscussionsProcedure,
-			connect.WithSchema(decisionServiceMethods.ByName("ListDiscussions")),
-			connect.WithClientOptions(opts...),
-		),
-		resolveDiscussion: connect.NewClient[v1.ResolveDiscussionRequest, v1.ResolveDiscussionResponse](
-			httpClient,
-			baseURL+DecisionServiceResolveDiscussionProcedure,
-			connect.WithSchema(decisionServiceMethods.ByName("ResolveDiscussion")),
-			connect.WithClientOptions(opts...),
-		),
-	}
-}
-
-// decisionServiceClient implements DecisionServiceClient.
-type decisionServiceClient struct {
-	listAsks          *connect.Client[v1.ListAsksRequest, v1.ListAsksResponse]
-	answerPermission  *connect.Client[v1.AnswerPermissionRequest, v1.AnswerPermissionResponse]
-	listDiscussions   *connect.Client[v1.ListDiscussionsRequest, v1.ListDiscussionsResponse]
-	resolveDiscussion *connect.Client[v1.ResolveDiscussionRequest, v1.ResolveDiscussionResponse]
-}
-
-// ListAsks calls slopbot.v1.DecisionService.ListAsks.
-func (c *decisionServiceClient) ListAsks(ctx context.Context, req *connect.Request[v1.ListAsksRequest]) (*connect.Response[v1.ListAsksResponse], error) {
-	return c.listAsks.CallUnary(ctx, req)
-}
-
-// AnswerPermission calls slopbot.v1.DecisionService.AnswerPermission.
-func (c *decisionServiceClient) AnswerPermission(ctx context.Context, req *connect.Request[v1.AnswerPermissionRequest]) (*connect.Response[v1.AnswerPermissionResponse], error) {
-	return c.answerPermission.CallUnary(ctx, req)
-}
-
-// ListDiscussions calls slopbot.v1.DecisionService.ListDiscussions.
-func (c *decisionServiceClient) ListDiscussions(ctx context.Context, req *connect.Request[v1.ListDiscussionsRequest]) (*connect.Response[v1.ListDiscussionsResponse], error) {
-	return c.listDiscussions.CallUnary(ctx, req)
-}
-
-// ResolveDiscussion calls slopbot.v1.DecisionService.ResolveDiscussion.
-func (c *decisionServiceClient) ResolveDiscussion(ctx context.Context, req *connect.Request[v1.ResolveDiscussionRequest]) (*connect.Response[v1.ResolveDiscussionResponse], error) {
-	return c.resolveDiscussion.CallUnary(ctx, req)
+// NewDecisionServiceClient constructs a client for the slopbot.v1.DecisionService service. Multiple
+// service clients may share a single connect.Client.
+func NewDecisionServiceClient(client *connect.Client) DecisionServiceClient {
+	return &decisionServiceClient{client: client}
 }
 
 // DecisionServiceHandler is an implementation of the slopbot.v1.DecisionService service.
 type DecisionServiceHandler interface {
-	ListAsks(context.Context, *connect.Request[v1.ListAsksRequest]) (*connect.Response[v1.ListAsksResponse], error)
+	ListAsks(context.Context, *v1.ListAsksRequest) (*v1.ListAsksResponse, error)
 	// AnswerPermission allows or denies the one tool call it was asked for.
-	AnswerPermission(context.Context, *connect.Request[v1.AnswerPermissionRequest]) (*connect.Response[v1.AnswerPermissionResponse], error)
-	ListDiscussions(context.Context, *connect.Request[v1.ListDiscussionsRequest]) (*connect.Response[v1.ListDiscussionsResponse], error)
-	ResolveDiscussion(context.Context, *connect.Request[v1.ResolveDiscussionRequest]) (*connect.Response[v1.ResolveDiscussionResponse], error)
+	AnswerPermission(context.Context, *v1.AnswerPermissionRequest) (*v1.AnswerPermissionResponse, error)
+	ListDiscussions(context.Context, *v1.ListDiscussionsRequest) (*v1.ListDiscussionsResponse, error)
+	ResolveDiscussion(context.Context, *v1.ResolveDiscussionRequest) (*v1.ResolveDiscussionResponse, error)
 }
 
-// NewDecisionServiceHandler builds an HTTP handler from the service implementation. It returns the
-// path on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewDecisionServiceHandler(svc DecisionServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	decisionServiceMethods := v1.File_slopbot_v1_decision_proto.Services().ByName("DecisionService").Methods()
-	decisionServiceListAsksHandler := connect.NewUnaryHandler(
-		DecisionServiceListAsksProcedure,
-		svc.ListAsks,
-		connect.WithSchema(decisionServiceMethods.ByName("ListAsks")),
-		connect.WithHandlerOptions(opts...),
+// RegisterDecisionServiceHandler registers svc as the slopbot.v1.DecisionService implementation on
+// server.
+func RegisterDecisionServiceHandler(server *connect.Server, svc DecisionServiceHandler) {
+	adapter := decisionServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: decisionServiceListAsksSpec(), Handler: adapter.listAsks},
+		connect.Method{Spec: decisionServiceAnswerPermissionSpec(), Handler: adapter.answerPermission},
+		connect.Method{Spec: decisionServiceListDiscussionsSpec(), Handler: adapter.listDiscussions},
+		connect.Method{Spec: decisionServiceResolveDiscussionSpec(), Handler: adapter.resolveDiscussion},
 	)
-	decisionServiceAnswerPermissionHandler := connect.NewUnaryHandler(
-		DecisionServiceAnswerPermissionProcedure,
-		svc.AnswerPermission,
-		connect.WithSchema(decisionServiceMethods.ByName("AnswerPermission")),
-		connect.WithHandlerOptions(opts...),
-	)
-	decisionServiceListDiscussionsHandler := connect.NewUnaryHandler(
-		DecisionServiceListDiscussionsProcedure,
-		svc.ListDiscussions,
-		connect.WithSchema(decisionServiceMethods.ByName("ListDiscussions")),
-		connect.WithHandlerOptions(opts...),
-	)
-	decisionServiceResolveDiscussionHandler := connect.NewUnaryHandler(
-		DecisionServiceResolveDiscussionProcedure,
-		svc.ResolveDiscussion,
-		connect.WithSchema(decisionServiceMethods.ByName("ResolveDiscussion")),
-		connect.WithHandlerOptions(opts...),
-	)
-	return "/slopbot.v1.DecisionService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case DecisionServiceListAsksProcedure:
-			decisionServiceListAsksHandler.ServeHTTP(w, r)
-		case DecisionServiceAnswerPermissionProcedure:
-			decisionServiceAnswerPermissionHandler.ServeHTTP(w, r)
-		case DecisionServiceListDiscussionsProcedure:
-			decisionServiceListDiscussionsHandler.ServeHTTP(w, r)
-		case DecisionServiceResolveDiscussionProcedure:
-			decisionServiceResolveDiscussionHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
 }
 
 // UnimplementedDecisionServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedDecisionServiceHandler struct{}
 
-func (UnimplementedDecisionServiceHandler) ListAsks(context.Context, *connect.Request[v1.ListAsksRequest]) (*connect.Response[v1.ListAsksResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.DecisionService.ListAsks is not implemented"))
+func (UnimplementedDecisionServiceHandler) ListAsks(context.Context, *v1.ListAsksRequest) (*v1.ListAsksResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.DecisionService.ListAsks is not implemented")
 }
 
-func (UnimplementedDecisionServiceHandler) AnswerPermission(context.Context, *connect.Request[v1.AnswerPermissionRequest]) (*connect.Response[v1.AnswerPermissionResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.DecisionService.AnswerPermission is not implemented"))
+func (UnimplementedDecisionServiceHandler) AnswerPermission(context.Context, *v1.AnswerPermissionRequest) (*v1.AnswerPermissionResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.DecisionService.AnswerPermission is not implemented")
 }
 
-func (UnimplementedDecisionServiceHandler) ListDiscussions(context.Context, *connect.Request[v1.ListDiscussionsRequest]) (*connect.Response[v1.ListDiscussionsResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.DecisionService.ListDiscussions is not implemented"))
+func (UnimplementedDecisionServiceHandler) ListDiscussions(context.Context, *v1.ListDiscussionsRequest) (*v1.ListDiscussionsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.DecisionService.ListDiscussions is not implemented")
 }
 
-func (UnimplementedDecisionServiceHandler) ResolveDiscussion(context.Context, *connect.Request[v1.ResolveDiscussionRequest]) (*connect.Response[v1.ResolveDiscussionResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.DecisionService.ResolveDiscussion is not implemented"))
+func (UnimplementedDecisionServiceHandler) ResolveDiscussion(context.Context, *v1.ResolveDiscussionRequest) (*v1.ResolveDiscussionResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.DecisionService.ResolveDiscussion is not implemented")
+}
+
+type decisionServiceClient struct {
+	client *connect.Client
+}
+
+func (c *decisionServiceClient) ListAsks(ctx context.Context, req *v1.ListAsksRequest) (*v1.ListAsksResponse, error) {
+	var res v1.ListAsksResponse
+	if err := c.client.CallUnary(ctx, decisionServiceListAsksSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *decisionServiceClient) AnswerPermission(ctx context.Context, req *v1.AnswerPermissionRequest) (*v1.AnswerPermissionResponse, error) {
+	var res v1.AnswerPermissionResponse
+	if err := c.client.CallUnary(ctx, decisionServiceAnswerPermissionSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *decisionServiceClient) ListDiscussions(ctx context.Context, req *v1.ListDiscussionsRequest) (*v1.ListDiscussionsResponse, error) {
+	var res v1.ListDiscussionsResponse
+	if err := c.client.CallUnary(ctx, decisionServiceListDiscussionsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *decisionServiceClient) ResolveDiscussion(ctx context.Context, req *v1.ResolveDiscussionRequest) (*v1.ResolveDiscussionResponse, error) {
+	var res v1.ResolveDiscussionResponse
+	if err := c.client.CallUnary(ctx, decisionServiceResolveDiscussionSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type decisionServiceHandler struct{ svc DecisionServiceHandler }
+
+func (h decisionServiceHandler) listAsks(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListAsksRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListAsks(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h decisionServiceHandler) answerPermission(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.AnswerPermissionRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.AnswerPermission(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h decisionServiceHandler) listDiscussions(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListDiscussionsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListDiscussions(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h decisionServiceHandler) resolveDiscussion(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ResolveDiscussionRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ResolveDiscussion(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
 }

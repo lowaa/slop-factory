@@ -5,188 +5,200 @@
 package slopbotv1connect
 
 import (
-	connect "connectrpc.com/connect"
+	connect "connectrpc.com/connect/v2"
 	context "context"
-	errors "errors"
 	v1 "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/v1"
-	http "net/http"
-	strings "strings"
+	sync "sync"
 )
-
-// This is a compile-time assertion to ensure that this generated file and the connect package are
-// compatible. If you get a compiler error that this constant is not defined, this code was
-// generated with a version of connect newer than the one compiled into your binary. You can fix the
-// problem by either regenerating this code with an older version of connect or updating the connect
-// version compiled into your binary.
-const _ = connect.IsAtLeastVersion1_13_0
 
 const (
 	// DebtServiceName is the fully-qualified name of the DebtService service.
 	DebtServiceName = "slopbot.v1.DebtService"
 )
 
-// These constants are the fully-qualified names of the RPCs defined in this package. They're
-// exposed at runtime as Spec.Procedure and as the final two segments of the HTTP route.
+// These constants are the procedure names of the RPCs defined in this package. They're exposed at
+// runtime as Spec.Procedure and as the final two segments of the HTTP route.
 //
 // Note that these are different from the fully-qualified method names used by
 // google.golang.org/protobuf/reflect/protoreflect. To convert from these constants to
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// DebtServiceAddDebtProcedure is the fully-qualified name of the DebtService's AddDebt RPC.
+	// DebtServiceAddDebtProcedure is the procedure name of the DebtService's AddDebt RPC.
 	DebtServiceAddDebtProcedure = "/slopbot.v1.DebtService/AddDebt"
-	// DebtServiceListDebtProcedure is the fully-qualified name of the DebtService's ListDebt RPC.
+	// DebtServiceListDebtProcedure is the procedure name of the DebtService's ListDebt RPC.
 	DebtServiceListDebtProcedure = "/slopbot.v1.DebtService/ListDebt"
-	// DebtServiceGetDebtProcedure is the fully-qualified name of the DebtService's GetDebt RPC.
+	// DebtServiceGetDebtProcedure is the procedure name of the DebtService's GetDebt RPC.
 	DebtServiceGetDebtProcedure = "/slopbot.v1.DebtService/GetDebt"
-	// DebtServiceCloseDebtProcedure is the fully-qualified name of the DebtService's CloseDebt RPC.
+	// DebtServiceCloseDebtProcedure is the procedure name of the DebtService's CloseDebt RPC.
 	DebtServiceCloseDebtProcedure = "/slopbot.v1.DebtService/CloseDebt"
+)
+
+var (
+	debtServiceAddDebtSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_debt_proto.Services().ByName("DebtService").Methods().ByName("AddDebt"),
+			Procedure:  DebtServiceAddDebtProcedure,
+		}
+	})
+	debtServiceListDebtSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_debt_proto.Services().ByName("DebtService").Methods().ByName("ListDebt"),
+			Procedure:  DebtServiceListDebtProcedure,
+		}
+	})
+	debtServiceGetDebtSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_debt_proto.Services().ByName("DebtService").Methods().ByName("GetDebt"),
+			Procedure:  DebtServiceGetDebtProcedure,
+		}
+	})
+	debtServiceCloseDebtSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_debt_proto.Services().ByName("DebtService").Methods().ByName("CloseDebt"),
+			Procedure:  DebtServiceCloseDebtProcedure,
+		}
+	})
 )
 
 // DebtServiceClient is a client for the slopbot.v1.DebtService service.
 type DebtServiceClient interface {
-	AddDebt(context.Context, *connect.Request[v1.AddDebtRequest]) (*connect.Response[v1.AddDebtResponse], error)
-	ListDebt(context.Context, *connect.Request[v1.ListDebtRequest]) (*connect.Response[v1.ListDebtResponse], error)
-	GetDebt(context.Context, *connect.Request[v1.GetDebtRequest]) (*connect.Response[v1.GetDebtResponse], error)
-	CloseDebt(context.Context, *connect.Request[v1.CloseDebtRequest]) (*connect.Response[v1.CloseDebtResponse], error)
+	AddDebt(context.Context, *v1.AddDebtRequest) (*v1.AddDebtResponse, error)
+	ListDebt(context.Context, *v1.ListDebtRequest) (*v1.ListDebtResponse, error)
+	GetDebt(context.Context, *v1.GetDebtRequest) (*v1.GetDebtResponse, error)
+	CloseDebt(context.Context, *v1.CloseDebtRequest) (*v1.CloseDebtResponse, error)
 }
 
-// NewDebtServiceClient constructs a client for the slopbot.v1.DebtService service. By default, it
-// uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses, and sends
-// uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the connect.WithGRPC() or
-// connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewDebtServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) DebtServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	debtServiceMethods := v1.File_slopbot_v1_debt_proto.Services().ByName("DebtService").Methods()
-	return &debtServiceClient{
-		addDebt: connect.NewClient[v1.AddDebtRequest, v1.AddDebtResponse](
-			httpClient,
-			baseURL+DebtServiceAddDebtProcedure,
-			connect.WithSchema(debtServiceMethods.ByName("AddDebt")),
-			connect.WithClientOptions(opts...),
-		),
-		listDebt: connect.NewClient[v1.ListDebtRequest, v1.ListDebtResponse](
-			httpClient,
-			baseURL+DebtServiceListDebtProcedure,
-			connect.WithSchema(debtServiceMethods.ByName("ListDebt")),
-			connect.WithClientOptions(opts...),
-		),
-		getDebt: connect.NewClient[v1.GetDebtRequest, v1.GetDebtResponse](
-			httpClient,
-			baseURL+DebtServiceGetDebtProcedure,
-			connect.WithSchema(debtServiceMethods.ByName("GetDebt")),
-			connect.WithClientOptions(opts...),
-		),
-		closeDebt: connect.NewClient[v1.CloseDebtRequest, v1.CloseDebtResponse](
-			httpClient,
-			baseURL+DebtServiceCloseDebtProcedure,
-			connect.WithSchema(debtServiceMethods.ByName("CloseDebt")),
-			connect.WithClientOptions(opts...),
-		),
-	}
-}
-
-// debtServiceClient implements DebtServiceClient.
-type debtServiceClient struct {
-	addDebt   *connect.Client[v1.AddDebtRequest, v1.AddDebtResponse]
-	listDebt  *connect.Client[v1.ListDebtRequest, v1.ListDebtResponse]
-	getDebt   *connect.Client[v1.GetDebtRequest, v1.GetDebtResponse]
-	closeDebt *connect.Client[v1.CloseDebtRequest, v1.CloseDebtResponse]
-}
-
-// AddDebt calls slopbot.v1.DebtService.AddDebt.
-func (c *debtServiceClient) AddDebt(ctx context.Context, req *connect.Request[v1.AddDebtRequest]) (*connect.Response[v1.AddDebtResponse], error) {
-	return c.addDebt.CallUnary(ctx, req)
-}
-
-// ListDebt calls slopbot.v1.DebtService.ListDebt.
-func (c *debtServiceClient) ListDebt(ctx context.Context, req *connect.Request[v1.ListDebtRequest]) (*connect.Response[v1.ListDebtResponse], error) {
-	return c.listDebt.CallUnary(ctx, req)
-}
-
-// GetDebt calls slopbot.v1.DebtService.GetDebt.
-func (c *debtServiceClient) GetDebt(ctx context.Context, req *connect.Request[v1.GetDebtRequest]) (*connect.Response[v1.GetDebtResponse], error) {
-	return c.getDebt.CallUnary(ctx, req)
-}
-
-// CloseDebt calls slopbot.v1.DebtService.CloseDebt.
-func (c *debtServiceClient) CloseDebt(ctx context.Context, req *connect.Request[v1.CloseDebtRequest]) (*connect.Response[v1.CloseDebtResponse], error) {
-	return c.closeDebt.CallUnary(ctx, req)
+// NewDebtServiceClient constructs a client for the slopbot.v1.DebtService service. Multiple service
+// clients may share a single connect.Client.
+func NewDebtServiceClient(client *connect.Client) DebtServiceClient {
+	return &debtServiceClient{client: client}
 }
 
 // DebtServiceHandler is an implementation of the slopbot.v1.DebtService service.
 type DebtServiceHandler interface {
-	AddDebt(context.Context, *connect.Request[v1.AddDebtRequest]) (*connect.Response[v1.AddDebtResponse], error)
-	ListDebt(context.Context, *connect.Request[v1.ListDebtRequest]) (*connect.Response[v1.ListDebtResponse], error)
-	GetDebt(context.Context, *connect.Request[v1.GetDebtRequest]) (*connect.Response[v1.GetDebtResponse], error)
-	CloseDebt(context.Context, *connect.Request[v1.CloseDebtRequest]) (*connect.Response[v1.CloseDebtResponse], error)
+	AddDebt(context.Context, *v1.AddDebtRequest) (*v1.AddDebtResponse, error)
+	ListDebt(context.Context, *v1.ListDebtRequest) (*v1.ListDebtResponse, error)
+	GetDebt(context.Context, *v1.GetDebtRequest) (*v1.GetDebtResponse, error)
+	CloseDebt(context.Context, *v1.CloseDebtRequest) (*v1.CloseDebtResponse, error)
 }
 
-// NewDebtServiceHandler builds an HTTP handler from the service implementation. It returns the path
-// on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewDebtServiceHandler(svc DebtServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	debtServiceMethods := v1.File_slopbot_v1_debt_proto.Services().ByName("DebtService").Methods()
-	debtServiceAddDebtHandler := connect.NewUnaryHandler(
-		DebtServiceAddDebtProcedure,
-		svc.AddDebt,
-		connect.WithSchema(debtServiceMethods.ByName("AddDebt")),
-		connect.WithHandlerOptions(opts...),
+// RegisterDebtServiceHandler registers svc as the slopbot.v1.DebtService implementation on server.
+func RegisterDebtServiceHandler(server *connect.Server, svc DebtServiceHandler) {
+	adapter := debtServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: debtServiceAddDebtSpec(), Handler: adapter.addDebt},
+		connect.Method{Spec: debtServiceListDebtSpec(), Handler: adapter.listDebt},
+		connect.Method{Spec: debtServiceGetDebtSpec(), Handler: adapter.getDebt},
+		connect.Method{Spec: debtServiceCloseDebtSpec(), Handler: adapter.closeDebt},
 	)
-	debtServiceListDebtHandler := connect.NewUnaryHandler(
-		DebtServiceListDebtProcedure,
-		svc.ListDebt,
-		connect.WithSchema(debtServiceMethods.ByName("ListDebt")),
-		connect.WithHandlerOptions(opts...),
-	)
-	debtServiceGetDebtHandler := connect.NewUnaryHandler(
-		DebtServiceGetDebtProcedure,
-		svc.GetDebt,
-		connect.WithSchema(debtServiceMethods.ByName("GetDebt")),
-		connect.WithHandlerOptions(opts...),
-	)
-	debtServiceCloseDebtHandler := connect.NewUnaryHandler(
-		DebtServiceCloseDebtProcedure,
-		svc.CloseDebt,
-		connect.WithSchema(debtServiceMethods.ByName("CloseDebt")),
-		connect.WithHandlerOptions(opts...),
-	)
-	return "/slopbot.v1.DebtService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case DebtServiceAddDebtProcedure:
-			debtServiceAddDebtHandler.ServeHTTP(w, r)
-		case DebtServiceListDebtProcedure:
-			debtServiceListDebtHandler.ServeHTTP(w, r)
-		case DebtServiceGetDebtProcedure:
-			debtServiceGetDebtHandler.ServeHTTP(w, r)
-		case DebtServiceCloseDebtProcedure:
-			debtServiceCloseDebtHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
 }
 
 // UnimplementedDebtServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedDebtServiceHandler struct{}
 
-func (UnimplementedDebtServiceHandler) AddDebt(context.Context, *connect.Request[v1.AddDebtRequest]) (*connect.Response[v1.AddDebtResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.DebtService.AddDebt is not implemented"))
+func (UnimplementedDebtServiceHandler) AddDebt(context.Context, *v1.AddDebtRequest) (*v1.AddDebtResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.DebtService.AddDebt is not implemented")
 }
 
-func (UnimplementedDebtServiceHandler) ListDebt(context.Context, *connect.Request[v1.ListDebtRequest]) (*connect.Response[v1.ListDebtResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.DebtService.ListDebt is not implemented"))
+func (UnimplementedDebtServiceHandler) ListDebt(context.Context, *v1.ListDebtRequest) (*v1.ListDebtResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.DebtService.ListDebt is not implemented")
 }
 
-func (UnimplementedDebtServiceHandler) GetDebt(context.Context, *connect.Request[v1.GetDebtRequest]) (*connect.Response[v1.GetDebtResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.DebtService.GetDebt is not implemented"))
+func (UnimplementedDebtServiceHandler) GetDebt(context.Context, *v1.GetDebtRequest) (*v1.GetDebtResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.DebtService.GetDebt is not implemented")
 }
 
-func (UnimplementedDebtServiceHandler) CloseDebt(context.Context, *connect.Request[v1.CloseDebtRequest]) (*connect.Response[v1.CloseDebtResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.DebtService.CloseDebt is not implemented"))
+func (UnimplementedDebtServiceHandler) CloseDebt(context.Context, *v1.CloseDebtRequest) (*v1.CloseDebtResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.DebtService.CloseDebt is not implemented")
+}
+
+type debtServiceClient struct {
+	client *connect.Client
+}
+
+func (c *debtServiceClient) AddDebt(ctx context.Context, req *v1.AddDebtRequest) (*v1.AddDebtResponse, error) {
+	var res v1.AddDebtResponse
+	if err := c.client.CallUnary(ctx, debtServiceAddDebtSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *debtServiceClient) ListDebt(ctx context.Context, req *v1.ListDebtRequest) (*v1.ListDebtResponse, error) {
+	var res v1.ListDebtResponse
+	if err := c.client.CallUnary(ctx, debtServiceListDebtSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *debtServiceClient) GetDebt(ctx context.Context, req *v1.GetDebtRequest) (*v1.GetDebtResponse, error) {
+	var res v1.GetDebtResponse
+	if err := c.client.CallUnary(ctx, debtServiceGetDebtSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *debtServiceClient) CloseDebt(ctx context.Context, req *v1.CloseDebtRequest) (*v1.CloseDebtResponse, error) {
+	var res v1.CloseDebtResponse
+	if err := c.client.CallUnary(ctx, debtServiceCloseDebtSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type debtServiceHandler struct{ svc DebtServiceHandler }
+
+func (h debtServiceHandler) addDebt(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.AddDebtRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.AddDebt(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h debtServiceHandler) listDebt(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListDebtRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListDebt(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h debtServiceHandler) getDebt(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetDebtRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetDebt(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h debtServiceHandler) closeDebt(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.CloseDebtRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.CloseDebt(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
 }
