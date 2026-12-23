@@ -63,6 +63,9 @@ func (b *Backend) Close() error { return b.closer.Close() }
 // Options configures Open.
 type Options struct {
 	Config *config.Config
+	// Live is the config in force, for what a reload changes; nil keeps to
+	// Config.
+	Live   github.LiveConfig
 	Paths  *paths.Paths
 	Logger *slog.Logger
 	Clock  clock.Clock
@@ -123,7 +126,7 @@ func openSlopTickets(_ context.Context, o *Options) (*Backend, error) {
 }
 
 func openGitHub(ctx context.Context, o *Options) (*Backend, error) {
-	sys, err := github.Open(ctx, &github.Options{Config: o.Config, Runner: execx.Exec{Timeout: 30 * time.Second}, Store: local.Options{
+	sys, err := github.Open(ctx, &github.Options{Config: o.Config, Live: o.Live, Runner: execx.Exec{Timeout: 30 * time.Second}, Store: local.Options{
 		Path: o.Paths.GitHubDB(), Config: tickets.Config{AgentsMaySetUrgent: *o.Config.AgentsMaySetUrgent}, Logger: o.Logger, Clock: o.Clock,
 	}})
 	if err != nil {

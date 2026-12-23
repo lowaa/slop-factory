@@ -38,16 +38,6 @@ func TestIsPullTakesOnlyTheExactPullRequest(t *testing.T) {
 	assert.False(t, (&githubhook.Event{Repo: "owner/app"}).IsPull("https://github.com/owner/app/pull/"), "an event about no PR")
 }
 
-func TestFromMember(t *testing.T) {
-	t.Parallel()
-	for association, want := range map[string]bool{
-		"OWNER": true, "MEMBER": true, "COLLABORATOR": true,
-		"CONTRIBUTOR": false, "FIRST_TIME_CONTRIBUTOR": false, "NONE": false, "": false,
-	} {
-		assert.Equal(t, want, (&githubhook.Event{Association: association}).FromMember(), "%q", association)
-	}
-}
-
 func TestOnBranch(t *testing.T) {
 	t.Parallel()
 	assert.True(t, (&githubhook.Event{Repo: "o/a", HeadRepo: "o/a", Branch: "b"}).OnBranch("b"))

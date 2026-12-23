@@ -82,13 +82,16 @@ type TranscriptEntry struct {
 
 // Message is one inbox message.
 type Message struct {
-	ID        int64     `json:"id"`
-	From      string    `json:"from"`
-	To        string    `json:"to"`
-	Kind      string    `json:"kind"`
-	Body      string    `json:"body"`
-	Status    string    `json:"status"`
-	CreatedAt time.Time `json:"created_at"`
+	ID   int64  `json:"id"`
+	From string `json:"from"`
+	To   string `json:"to"`
+	Kind string `json:"kind"`
+	// QuotesStrangers says Body quotes words written on GitHub by someone
+	// whose words aren't passed to agents: anyone can write them.
+	QuotesStrangers bool      `json:"quotes_strangers"`
+	Body            string    `json:"body"`
+	Status          string    `json:"status"`
+	CreatedAt       time.Time `json:"created_at"`
 	// Ticket is the ticket the sending/receiving agent belongs to, when known.
 	Ticket string `json:"ticket,omitempty"`
 	// Answerable says the peer agent is still live and can receive a reply.
