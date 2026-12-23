@@ -407,9 +407,11 @@ func (a *app) ticketDecisionCmd(action string) *cobra.Command {
 			// workflow row now and send its pull request heads.
 			decision := &api.ReviewDecision{Action: action, Comment: comment}
 			if action == "approve" {
-				if shown, gErr := call(a, cmd, api.GetTicketRoute, nil, control.Params(args[0])); gErr == nil {
-					decision.Reviewed = reviewedFromWorkflow(shown.Workflow)
+				shown, gErr := call(a, cmd, api.GetTicketRoute, nil, control.Params(args[0]))
+				if gErr != nil {
+					return gErr
 				}
+				decision.Reviewed = reviewedFromWorkflow(shown.Workflow)
 			}
 			t, err := call(a, cmd, api.ReviewDecisionRoute, decision, control.Params(args[0]))
 			if err != nil {

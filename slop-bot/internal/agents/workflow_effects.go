@@ -52,7 +52,7 @@ func (m *Manager) WorkflowEffect(ctx context.Context, ticket ident.TicketID, ev 
 		return m.notifyOwner(ctx, ident.UserPrincipal(), mustTicket(ctx, m, ticket), wf, role, msg)
 	case tickets.EffectTellUserMergedWithoutReview:
 		pr := prMergedID(ev)
-		msg := fmt.Sprintf("Pull request %s on ticket %s was merged before the ticket was approved. The ticket is done; reopen it or file a follow-up if more work is needed.", pr, ticket)
+		msg := fmt.Sprintf("Pull request %s on ticket %s was merged before the ticket was approved; the ticket is in merging unapproved and needs you (or the lead with a reason) to close it.", pr, ticket)
 		return m.queueUserNote(ctx, "", msg)
 	default:
 		return nil
