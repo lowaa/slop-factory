@@ -7,6 +7,7 @@ package conformance
 import (
 	"cmp"
 	"context"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -66,6 +67,9 @@ type Subject struct {
 	// Timeout, when set, bounds a check's steps in testwait's place: for a
 	// real model, which can take longer.
 	Timeout time.Duration
+	// NoTextEvents is a driver that reports none of the agent's own text in
+	// Events (agy's TUI: its text is in its transcript, not its hooks).
+	NoTextEvents bool
 }
 
 // Run runs the suite. new makes a fresh Subject per test, so tests can run
@@ -91,6 +95,11 @@ func Run(t *testing.T, new func(t *testing.T) *Subject) {
 		"interrupt while idle does nothing":                     testInterruptIdle,
 		"without steering, a mid-turn message is the next turn": testBoundaryDelivery,
 		"a consumer that isn't reading holds nothing up":        testSlowConsumer,
+		"a reply's text arrives inside its turn":                testReplyText,
+		"resume continues a conversation after a crash":         testResumeAfterCrash,
+		"what a turn received is not undelivered":               testNothingUndelivered,
+		"a stop whose context ends while it waits forces it":    testStopEndedWhileWaiting,
+		"a let-go conversation is adopted where it was left":    testAdopt,
 	}
 	for name, fn := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -112,8 +121,27 @@ func start(ctx context.Context, t *testing.T, s *Subject, resume *harness.Conver
 	t.Cleanup(func() { _ = conv.Stop(context.Background(), true) })
 	_, _, err = s.Puppet.Started(ctx)
 	require.NoError(t, err)
-	next(ctx, t, conv, harness.Ready)
+	ready(ctx, t, conv)
 	return conv
+}
+
+// ready waits for Ready, failing on any turn event before it: a turn
+// reported before the session is up would be counted by the core as work
+// it never asked for.
+func ready(ctx context.Context, t *testing.T, conv harness.Conversation) {
+	t.Helper()
+	for {
+		ev, open := waitFor(ctx, t, eventOrClose(conv), "waiting for ready").get()
+		require.True(t, open, "events closed waiting for ready")
+		switch ev.Kind {
+		case harness.Ready:
+			return
+		case harness.TurnStarted, harness.TurnEnded:
+			require.FailNowf(t, "a turn before ready", "%s came before ready", ev.Kind)
+		case harness.Exited:
+			require.FailNowf(t, "exited", "waiting for ready, the harness exited: %v", ev.Err)
+		}
+	}
 }
 
 // next returns the next event of kind, skipping others (text, usage, tools)
@@ -554,4 +582,151 @@ func testSlowConsumer(t *testing.T, s *Subject) {
 	if flood {
 		assert.Equal(t, floodSize, gotTexts, "every text, though nobody read them while the turn ran")
 	}
+}
+
+// drain reads Events until it closes, returning what came.
+func drain(ctx context.Context, t *testing.T, conv harness.Conversation) []harness.Event {
+	t.Helper()
+	var evs []harness.Event
+	for {
+		ev, open := waitFor(ctx, t, eventOrClose(conv), "Events to close").get()
+		if !open {
+			return evs
+		}
+		evs = append(evs, ev)
+	}
+}
+
+func texts(msgs []*harness.Message) []string {
+	out := make([]string, 0, len(msgs))
+	for _, m := range msgs {
+		out = append(out, m.Text)
+	}
+	return out
+}
+
+// The agent's answer reaches the consumer as Text, between its turn's
+// TurnStarted and TurnEnded: what the core shows and summarises of a turn
+// is what came inside its brackets.
+func testReplyText(t *testing.T, s *Subject) {
+	if s.NoTextEvents {
+		t.Skip("the driver reports no text in its events")
+	}
+	ctx := ctxFor(t, s)
+	conv := start(ctx, t, s, nil)
+	require.NoError(t, s.Puppet.Reply(ctx, "the answer is FIG"))
+	send(ctx, t, conv, "what is the answer?")
+	var said strings.Builder
+	inTurn := false
+	for {
+		ev, open := waitFor(ctx, t, eventOrClose(conv), "the turn's events").get()
+		require.True(t, open, "events closed in the turn")
+		switch ev.Kind {
+		case harness.TurnStarted:
+			inTurn = true
+		case harness.Text:
+			require.True(t, inTurn, "text %q came outside a turn", ev.Text)
+			said.WriteString(ev.Text)
+		case harness.Exited:
+			require.FailNowf(t, "exited", "in the turn, the harness exited: %v", ev.Err)
+		}
+		if ev.Kind == harness.TurnEnded {
+			assert.Equal(t, harness.TurnCompleted, ev.Outcome)
+			break
+		}
+	}
+	assert.Contains(t, said.String(), "the answer is FIG")
+}
+
+// A session killed after a completed turn resumes by its id with that turn
+// remembered, as a clean stop's does: the core resumes a crashed agent the
+// same way it resumes a stopped one.
+func testResumeAfterCrash(t *testing.T, s *Subject) {
+	ctx := ctxFor(t, s)
+	conv := start(ctx, t, s, nil)
+	require.NoError(t, s.Puppet.Reply(ctx, "noted"))
+	send(ctx, t, conv, "remember PERSIMMON")
+	require.Equal(t, harness.TurnCompleted, next(ctx, t, conv, harness.TurnEnded).Outcome)
+	ref := conv.Ref()
+	require.NoError(t, s.Puppet.Crash(ctx))
+	next(ctx, t, conv, harness.Exited)
+
+	resumed := start(ctx, t, s, &ref)
+	assert.Equal(t, ref.ID, resumed.Ref().ID)
+	require.NoError(t, s.Puppet.Reply(ctx, "PERSIMMON"))
+	send(ctx, t, resumed, "what was the word?")
+	require.Equal(t, harness.TurnCompleted, next(ctx, t, resumed, harness.TurnEnded).Outcome)
+	require.NoError(t, s.Puppet.Received(ctx, "what was the word?", false))
+	require.NoError(t, s.Puppet.Remembers(ctx, "remember PERSIMMON"))
+}
+
+// The caller queues Undelivered again for the next session: a message whose
+// turn has run, reported there, would reach the agent twice.
+func testNothingUndelivered(t *testing.T, s *Subject) {
+	ctx := ctxFor(t, s)
+	conv := start(ctx, t, s, nil)
+	require.NoError(t, s.Puppet.Reply(ctx, "done"))
+	send(ctx, t, conv, "one turn's worth")
+	require.Equal(t, harness.TurnCompleted, next(ctx, t, conv, harness.TurnEnded).Outcome)
+	require.NoError(t, s.Puppet.Received(ctx, "one turn's worth", false))
+	require.NoError(t, conv.Stop(ctx, false))
+	drain(ctx, t, conv)
+	assert.Empty(t, texts(conv.Undelivered()))
+}
+
+// The daemon's shutdown gives a graceful Stop a deadline: when it passes
+// while the Stop waits on a turn, the stop is forced and returns, though
+// the turn never ends.
+func testStopEndedWhileWaiting(t *testing.T, s *Subject) {
+	ctx := ctxFor(t, s)
+	conv, _ := inLongTool(ctx, t, s)
+	deadline, cancel := context.WithCancel(ctx)
+	stopped := StopWaiting(deadline, t, conv)
+	cancel()
+	// Its error is the driver's to choose: the stop was forced, as asked.
+	_ = waitFor(ctx, t, stopped, "a Stop whose context ended while it waited to return")
+	next(ctx, t, conv, harness.Exited)
+}
+
+// A Lasting conversation let go at daemon shutdown runs on, and the next
+// daemon takes it back by the agent with its id and its state: a turn after
+// the adopt runs, and the adopted conversation stops as any other does.
+func testAdopt(t *testing.T, s *Subject) {
+	adopt := s.Harness.Features().Adopt
+	if adopt == nil {
+		t.Skip("the harness's sessions don't outlive the daemon")
+	}
+	require.True(t, s.Harness.Capabilities().OutlivesDaemon, "a harness that adopts declares OutlivesDaemon")
+	ctx := ctxFor(t, s)
+	ws := s.Workspace(t)
+	conv, err := s.Harness.Start(ctx, ws, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conv.Stop(context.Background(), true) })
+	_, _, err = s.Puppet.Started(ctx)
+	require.NoError(t, err)
+	ready(ctx, t, conv)
+	require.NoError(t, s.Puppet.Reply(ctx, "before the restart"))
+	send(ctx, t, conv, "a turn before the restart")
+	require.Equal(t, harness.TurnCompleted, next(ctx, t, conv, harness.TurnEnded).Outcome)
+	ref := conv.Ref()
+
+	lasting, ok := conv.(harness.Lasting)
+	require.True(t, ok, "a harness that adopts has Lasting conversations")
+	require.NoError(t, lasting.Close())
+	for _, ev := range drain(ctx, t, conv) {
+		assert.NotEqual(t, harness.Exited, ev.Kind, "a let-go session hasn't exited")
+	}
+
+	adopted, err := adopt(ctx, ws.Agent, ref.ID)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = adopted.Stop(context.Background(), true) })
+	assert.Equal(t, ref, adopted.Ref())
+	ready(ctx, t, adopted)
+	require.NoError(t, s.Puppet.Reply(ctx, "after the restart"))
+	send(ctx, t, adopted, "a turn after the restart")
+	require.Equal(t, harness.TurnCompleted, next(ctx, t, adopted, harness.TurnEnded).Outcome)
+	require.NoError(t, s.Puppet.Received(ctx, "a turn after the restart", false))
+	require.NoError(t, adopted.Stop(ctx, false))
+	exited := next(ctx, t, adopted, harness.Exited)
+	assert.Equal(t, 0, exited.ExitCode)
 }
