@@ -118,9 +118,11 @@ type Health struct {
 	// Set while the user has the host cordoned or drained.
 	Host *Host `protobuf:"bytes,9,opt,name=host,proto3" json:"host,omitempty"`
 	// This machine's id to its tickets.
-	Machine       string `protobuf:"bytes,10,opt,name=machine,proto3" json:"machine,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Machine string `protobuf:"bytes,10,opt,name=machine,proto3" json:"machine,omitempty"`
+	// The HTTPS address a proxy serves web_addr at, when one is configured.
+	WebExternalOrigin string `protobuf:"bytes,11,opt,name=web_external_origin,json=webExternalOrigin,proto3" json:"web_external_origin,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *Health) Reset() {
@@ -219,6 +221,13 @@ func (x *Health) GetHost() *Host {
 func (x *Health) GetMachine() string {
 	if x != nil {
 		return x.Machine
+	}
+	return ""
+}
+
+func (x *Health) GetWebExternalOrigin() string {
+	if x != nil {
+		return x.WebExternalOrigin
 	}
 	return ""
 }
@@ -1697,7 +1706,7 @@ const file_slopbot_v1_daemon_proto_rawDesc = "" +
 	"slopbot.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x17slopbot/v1/common.proto\x1a\x18slopbot/v1/options.proto\"\x12\n" +
 	"\x10GetHealthRequest\"?\n" +
 	"\x11GetHealthResponse\x12*\n" +
-	"\x06health\x18\x01 \x01(\v2\x12.slopbot.v1.HealthR\x06health\"\xde\x02\n" +
+	"\x06health\x18\x01 \x01(\v2\x12.slopbot.v1.HealthR\x06health\"\x8e\x03\n" +
 	"\x06Health\x12\x19\n" +
 	"\bweb_addr\x18\x01 \x01(\tR\awebAddr\x12\x1f\n" +
 	"\vconfig_file\x18\x02 \x01(\tR\n" +
@@ -1713,7 +1722,8 @@ const file_slopbot_v1_daemon_proto_rawDesc = "" +
 	"ticketFeed\x12$\n" +
 	"\x04host\x18\t \x01(\v2\x10.slopbot.v1.HostR\x04host\x12\x18\n" +
 	"\amachine\x18\n" +
-	" \x01(\tR\amachine\"\xc9\x01\n" +
+	" \x01(\tR\amachine\x12.\n" +
+	"\x13web_external_origin\x18\v \x01(\tR\x11webExternalOrigin\"\xc9\x01\n" +
 	"\x04Host\x12\x14\n" +
 	"\x05state\x18\x01 \x01(\tR\x05state\x120\n" +
 	"\x05since\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x05since\x126\n" +

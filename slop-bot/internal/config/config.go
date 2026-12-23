@@ -81,6 +81,9 @@ type Web struct {
 	// ExternalOrigin is the public https origin when the listener is
 	// behind a proxy: the web API's Host check accepts it.
 	ExternalOrigin string `yaml:"external_origin"`
+	// AllowDirectAccess lets ExternalOrigin sit beside a listener outside
+	// loopback, whose clients go round that proxy.
+	AllowDirectAccess bool `yaml:"allow_direct_access"`
 	// UIDir is the built kanban UI to serve at /kanban/; blank serves
 	// the embedded UI if one is built in.
 	UIDir string `yaml:"ui_dir"`
@@ -100,8 +103,12 @@ func (w *Web) Address() (netip.AddrPort, error) {
 	if err != nil || addr.Addr().Zone() != "" || addr.Addr().Is4In6() {
 		return netip.AddrPort{}, errors.New("web.listen: expected IPv4:port or [IPv6]:port")
 	}
-	if w.ExternalOrigin != "" && (!addr.Addr().IsLoopback() || !validExternalOrigin(w.ExternalOrigin)) {
-		return netip.AddrPort{}, errors.New("web.external_origin: expected https://name[:port] with a loopback listener")
+	if w.ExternalOrigin != "" && !validExternalOrigin(w.ExternalOrigin) {
+		return netip.AddrPort{}, errors.New("web.external_origin: expected https://name[:port]")
+	}
+	if w.ExternalOrigin != "" && !addr.Addr().IsLoopback() && !w.AllowDirectAccess {
+		return netip.AddrPort{}, errors.New("web.external_origin: web.listen is outside loopback, so its clients would go round " +
+			"the HTTPS gateway: listen on loopback, or set web.allow_direct_access: true to keep both addresses")
 	}
 	return addr, nil
 }
@@ -110,13 +117,17 @@ func (w *Web) Address() (netip.AddrPort, error) {
 // reach, or "" for one on loopback.
 func (w *Web) ExposureWarning() string {
 	addr, err := w.Address()
-	switch {
-	case err != nil || addr.Addr().IsLoopback():
+	if err != nil || addr.Addr().IsLoopback() {
 		return ""
-	case w.Token != "":
-		return "WARNING: web listener outside loopback sends web.token unencrypted. Anyone who has the token has developer access."
 	}
-	return "WARNING: web listener outside loopback has NO LOGIN. Anyone who can reach it has developer access."
+	warning := "WARNING: web listener outside loopback has NO LOGIN. Anyone who can reach it has developer access."
+	if w.Token != "" {
+		warning = "WARNING: web listener outside loopback sends web.token unencrypted. Anyone who has the token has developer access."
+	}
+	if w.ExternalOrigin != "" {
+		warning += " Whoever reaches it goes round the HTTPS gateway of web.external_origin and any sign-in it does."
+	}
+	return warning
 }
 
 var dnsLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)

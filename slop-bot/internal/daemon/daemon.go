@@ -533,7 +533,7 @@ func (d *Daemon) routes() {
 	(&observeRoutes{elsewhere: d.agents.Elsewhere, agents: d.state.Agents, events: d.state.Events, transcripts: d.transcripts, clock: o.Clock}).register(d.server)
 	(&hookRoutes{hub: func() *hookHub { _, hub := d.tuiHost(); return hub }}).register(d.server)
 	(&worktreeRoutes{worktrees: d.agents}).register(d.server)
-	(&healthRoutes{webAddr: d.web.AppAddr(), configFile: o.ConfigFile,
+	(&healthRoutes{webAddr: d.web.AppAddr(), webOrigin: o.Config.Web.ExternalOrigin, configFile: o.ConfigFile,
 		startedAt: func() time.Time { return d.startedAt }, socket: o.Paths.Socket(), feed: d.tickets, host: d.agents, machine: d.machine}).register(d.server)
 }
 

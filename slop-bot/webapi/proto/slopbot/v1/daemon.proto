@@ -59,6 +59,8 @@ message Health {
   Host host = 9;
   // This machine's id to its tickets.
   string machine = 10;
+  // The HTTPS address a proxy serves web_addr at, when one is configured.
+  string web_external_origin = 11;
 }
 
 // Host is a host the user has taken out of service.

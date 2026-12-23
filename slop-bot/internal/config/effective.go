@@ -68,11 +68,23 @@ func (e *effective) general() {
 	e.add(KeyDebtEnabled, strconv.FormatBool(*c.Debt.Enabled), "")
 	e.ticketing()
 	e.add("web.enabled", strconv.FormatBool(c.Web.Enabled), "")
-	e.add("web.listen", c.Web.Listen, "")
-	e.add("web.external_origin", c.Web.ExternalOrigin, "")
+	e.webAddresses()
 	e.add("artifacts.max_bytes", strconv.FormatInt(c.Artifacts.MaxBytes, 10), "")
 	e.add("artifacts.total_bytes", strconv.FormatInt(c.Artifacts.TotalBytes, 10), "")
 	e.add("log_level", c.LogLevel, "")
+}
+
+// webAddresses notes both addresses when there are two, which is what has
+// doctor list them.
+func (e *effective) webAddresses() {
+	w := &e.c.Web
+	direct, proxied := "", ""
+	if w.Enabled && w.ExternalOrigin != "" {
+		direct, proxied = "plain HTTP, round the HTTPS gateway", "through the HTTPS gateway"
+	}
+	e.add("web.listen", w.Listen, direct)
+	e.add("web.external_origin", w.ExternalOrigin, proxied)
+	e.add("web.allow_direct_access", strconv.FormatBool(w.AllowDirectAccess), "")
 }
 
 func (e *effective) concurrency() {

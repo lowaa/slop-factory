@@ -42,7 +42,8 @@ hooks.example.com {
 ```
 
 The listener refuses a `Host` it doesn't know, so the proxy sends the
-listener's own address, as above, unless its name is `web.external_origin`.
+listener's own address, as above, unless its name is
+`web.external_origin`, which works beside a network address too.
 Check from outside that `https://<host>/` and `https://<host>/kanban/` give
 `404`. A tunnel that can only forward the whole port isn't suitable.
 

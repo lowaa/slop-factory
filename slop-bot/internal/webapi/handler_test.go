@@ -240,6 +240,61 @@ func TestProxyOrigin(t *testing.T) {
 	}
 }
 
+// The HTTPS origin beside a listener on the network: each Host takes only its
+// own Origin, on every kind of path.
+func TestTwoAddressesDontMix(t *testing.T) {
+	t.Parallel()
+	const proxied, direct = "desk.example.test", "192.0.2.1:7842"
+	local := &net.TCPAddr{IP: net.IPv4(192, 0, 2, 1), Port: 7842}
+	reached := false
+	h := handler(&service{feed: &feed{}, externalOrigin: "https://" + proxied, admit: func(http.Handler) http.Handler {
+		return http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true })
+	}}, slog.New(slog.DiscardHandler))
+	for _, tc := range []struct {
+		name, host, origin, site, mode string
+		ok                             bool
+	}{
+		{"proxied", proxied, "https://" + proxied, "same-origin", "cors", true},
+		{"direct", direct, "http://" + direct, "", "", true},
+		{"proxied, no origin", proxied, "", "same-origin", "no-cors", true},
+		{"direct, no metadata", direct, "", "", "", true},
+		{"typed", proxied, "", "none", "navigate", true},
+		{"a link", proxied, "", "cross-site", "navigate", true},
+		{"direct page to proxied", proxied, "http://" + direct, "cross-site", "cors", false},
+		{"proxied page to direct", direct, "https://" + proxied, "", "", false},
+		{"an image from the direct page", proxied, "", "cross-site", "no-cors", false},
+		{"a sibling's image", proxied, "", "same-site", "no-cors", false},
+		{"own origin, foreign metadata", proxied, "https://" + proxied, "cross-site", "cors", false},
+		{"proxied over http", proxied, "http://" + proxied, "", "", false},
+		{"direct over https", direct, "https://" + direct, "", "", false},
+		{"loopback on the network", "127.0.0.1:7842", "http://127.0.0.1:7842", "", "", false},
+		{"another machine", "192.0.2.2:7842", "http://192.0.2.2:7842", "", "", false},
+		{"another name", "other.example.test", "https://other.example.test", "same-origin", "cors", false},
+	} {
+		for _, path := range []string{"/", procedure, "/kanban/v1/tickets", "/v1/attachments/a.png", "/media/x", "/terminal/a", "/hooks/github"} {
+			ctx := context.WithValue(t.Context(), http.LocalAddrContextKey, local)
+			r := httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil)
+			r.Host = tc.host
+			for name, value := range map[string]string{"Origin": tc.origin, "Sec-Fetch-Site": tc.site, "Sec-Fetch-Mode": tc.mode} {
+				if value != "" {
+					r.Header.Set(name, value)
+				}
+			}
+			reached = false
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			assert.Equal(t, tc.ok, reached, "%s: %s", tc.name, path)
+			assert.Equal(t, !tc.ok, w.Code == http.StatusForbidden, "%s: %s", tc.name, path)
+			if tc.name != "a link" {
+				continue
+			}
+			r.Method, reached = http.MethodPost, false
+			h.ServeHTTP(httptest.NewRecorder(), r)
+			assert.False(t, reached, "a form on another site: %s", path)
+		}
+	}
+}
+
 func TestTerminalBrowserGuards(t *testing.T) {
 	t.Parallel()
 	h := handler(&service{}, slog.New(slog.DiscardHandler))

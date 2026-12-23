@@ -31,9 +31,17 @@ func allowed(r *http.Request) bool {
 	// Same-origin media elements and links can omit Origin on GET.
 	same := slices.Equal(site, []string{"same-origin"})
 	if len(origin) == 0 {
-		return r.Method != http.MethodPost && same
+		return r.Method != http.MethodPost && (same || len(site) == 0 && ownPage(r))
 	}
 	return len(site) == 0 || same
+}
+
+// ownPage stands in for the metadata browsers leave out over plain HTTP to a
+// network address. No page can send another's Referer, the app's policy sends
+// its own, and Host is checked before this.
+func ownPage(r *http.Request) bool {
+	referer := r.Header.Values("Referer")
+	return len(referer) == 1 && strings.HasPrefix(referer[0], "http://"+r.Host+"/")
 }
 
 func begin(w http.ResponseWriter, r *http.Request) bool {

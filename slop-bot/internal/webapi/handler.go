@@ -98,8 +98,23 @@ func checkHost(next http.Handler, external string) http.Handler {
 			http.Error(w, "invalid origin", http.StatusForbidden)
 			return
 		}
+		if !ownFetch(r) {
+			http.Error(w, "cross-site request", http.StatusForbidden)
+			return
+		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// ownFetch refuses what a browser says another site's page asked for, our
+// other address's included. A link to a page here is no such request. Browsers
+// leave the metadata out over plain HTTP to a network address.
+func ownFetch(r *http.Request) bool {
+	site := r.Header.Values("Sec-Fetch-Site")
+	if sameOrigin(site) || slices.Equal(site, []string{"none"}) {
+		return true
+	}
+	return r.Method == http.MethodGet && slices.Equal(r.Header.Values("Sec-Fetch-Mode"), []string{"navigate"})
 }
 
 func allowedHost(host string, local *net.TCPAddr) bool {
