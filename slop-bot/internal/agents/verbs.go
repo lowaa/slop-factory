@@ -499,15 +499,8 @@ func (m *Manager) advanceTo(ctx context.Context, by ident.Principal, id ident.Ti
 	// this same walk made by another caller, which it carries on from.
 	// Every step moves forward, so the attempts are bounded.
 	for range 2 * len(forward) {
-		t, err := m.opts.Tickets.Get(ctx, id)
+		t, err := m.walkable(ctx, id, target)
 		if err != nil {
-			return false, err
-		}
-		inWorkflow, err := m.flow.In(ctx, id)
-		if err != nil {
-			return false, err
-		}
-		if err := blockedBeforeTarget(t, target, inWorkflow); err != nil {
 			return false, err
 		}
 		from := slices.Index(forward, t.Status)
@@ -523,10 +516,7 @@ func (m *Manager) advanceTo(ctx context.Context, by ident.Principal, id ident.Ti
 		if st == target && comment != "" {
 			ch.Comment = &comment
 		}
-		if err := m.flow.Annotate(ctx, by, id, ch); err != nil {
-			return false, err
-		}
-		_, err = m.opts.Tickets.Update(ctx, by, id, ch)
+		err = m.step(ctx, by, id, ch)
 		if err == nil && st == target {
 			m.markTargetDone(ctx, id, target)
 			return comment != "", nil
@@ -539,6 +529,30 @@ func (m *Manager) advanceTo(ctx context.Context, by ident.Principal, id ident.Ti
 		}
 	}
 	return false, fmt.Errorf("agents: ticket %s keeps moving; it didn't reach %s", id, target)
+}
+
+// walkable is ticket id as advanceTo reads it at each step, refused when
+// its blockers hold it back from target.
+func (m *Manager) walkable(ctx context.Context, id ident.TicketID, target tickets.Status) (*tickets.Ticket, error) {
+	t, err := m.opts.Tickets.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	inWorkflow, err := m.flow.In(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return t, blockedBeforeTarget(t, target, inWorkflow)
+}
+
+// step makes one of advanceTo's moves, with what the team workflow lets
+// the caller do on the ticket.
+func (m *Manager) step(ctx context.Context, by ident.Principal, id ident.TicketID, ch *tickets.TicketChange) error {
+	if err := m.flow.Annotate(ctx, by, id, ch); err != nil {
+		return err
+	}
+	_, err := m.opts.Tickets.Update(ctx, by, id, ch)
+	return err
 }
 
 func (m *Manager) markTargetDone(ctx context.Context, id ident.TicketID, st tickets.Status) {

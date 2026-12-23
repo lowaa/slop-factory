@@ -60,41 +60,54 @@ func readPermissions(dir string) (*Permissions, error) {
 func changeNotice(was, now *Permissions, ticket, cli string) string {
 	var lines []string
 	if was == nil || was.AutoMerge != now.AutoMerge {
-		if now.AutoMerge {
-			lines = append(lines, fmt.Sprintf("Ticket %s has **AutoMerge**: once your checks pass, merge it yourself, the way the user's briefing says.", ticket))
-		} else {
-			lines = append(lines, fmt.Sprintf("Ticket %s does **not** have AutoMerge: when the work is ready to merge, run `%s ready-to-merge` and end your turn; "+
-				"merge only when the user tells you to.", ticket, cli))
-		}
+		lines = append(lines, autoMergeLine(now.AutoMerge, ticket, cli))
 	}
 	if was == nil || was.Autonomy != now.Autonomy {
-		if now.Autonomy {
-			lines = append(lines, "Autonomy is **on**: tickets you file are picked up by agents straight away, except audit paydowns which wait for user assignment.")
-		} else {
-			lines = append(lines, "Autonomy is **off**: tickets you file wait for the user to accept them.")
-		}
+		lines = append(lines, autonomyLine(now.Autonomy))
 	}
 	if was == nil || !slices.Equal(was.Worktrees, now.Worktrees) {
-		if len(now.Worktrees) == 0 {
-			lines = append(lines, "You have no worktrees.")
-		} else {
-			l := "Your worktrees are now (work only in these, never in the main checkouts):"
-			for _, w := range now.Worktrees {
-				l += fmt.Sprintf("\n  - %s: `%s` (branch `%s`)", w.Repo, w.Path, w.Branch)
-			}
-			lines = append(lines, l)
-		}
+		lines = append(lines, worktreesLine(now.Worktrees))
 	}
 	if was == nil || !slices.Equal(was.Repos, now.Repos) {
-		names := make([]string, len(now.Repos))
-		for i, r := range now.Repos {
-			names[i] = fmt.Sprintf("**%s**: `%s`", r.Name, r.Path)
-		}
-		lines = append(lines, "The repos on this machine (the repo lookup) are now: "+strings.Join(names, ", ")+".")
+		lines = append(lines, reposLine(now.Repos))
 	}
 	if len(lines) == 0 {
 		return ""
 	}
 	return "Since your briefing was written, what it says about these has changed. Go by this, not the briefing:\n\n- " +
 		strings.Join(lines, "\n- ")
+}
+
+func autoMergeLine(on bool, ticket, cli string) string {
+	if on {
+		return fmt.Sprintf("Ticket %s has **AutoMerge**: once your checks pass, merge it yourself, the way the user's briefing says.", ticket)
+	}
+	return fmt.Sprintf("Ticket %s does **not** have AutoMerge: when the work is ready to merge, run `%s ready-to-merge` and end your turn; "+
+		"merge only when the user tells you to.", ticket, cli)
+}
+
+func autonomyLine(on bool) string {
+	if on {
+		return "Autonomy is **on**: tickets you file are picked up by agents straight away, except audit paydowns which wait for user assignment."
+	}
+	return "Autonomy is **off**: tickets you file wait for the user to accept them."
+}
+
+func worktreesLine(worktrees []Worktree) string {
+	if len(worktrees) == 0 {
+		return "You have no worktrees."
+	}
+	l := "Your worktrees are now (work only in these, never in the main checkouts):"
+	for _, w := range worktrees {
+		l += fmt.Sprintf("\n  - %s: `%s` (branch `%s`)", w.Repo, w.Path, w.Branch)
+	}
+	return l
+}
+
+func reposLine(repos []Repo) string {
+	names := make([]string, len(repos))
+	for i, r := range repos {
+		names[i] = fmt.Sprintf("**%s**: `%s`", r.Name, r.Path)
+	}
+	return "The repos on this machine (the repo lookup) are now: " + strings.Join(names, ", ") + "."
 }

@@ -97,12 +97,7 @@ func (a *agent) resume(ctx context.Context, w *agentWork, e agentfsm.ResumeConv)
 		lost := a.settleAsks(ctx, s.conv, adopted)
 		_ = a.resumeNote(ctx, rec.State, adopted, e.Note, lost)
 	}
-	if s.notice != "" {
-		// Queued before the resume says it has landed, as resumeNote's is.
-		if op := a.noticeOp(s.notice); !a.pay(ctx, op) {
-			a.hand(op)
-		}
-	}
+	a.tellChanged(ctx, s.notice)
 	ev := agentfsm.Resumed{When: a.now(), Gen: e.Gen, Adopted: adopted, ConversationWas: was}
 	ev.InTurn, ev.Refining = a.takenBackInTurn(ctx, s.conv, adopted)
 	a.post(ev)
@@ -177,6 +172,18 @@ func resumeFailure(e agentfsm.ResumeConv, err error) string {
 // unparked agent (no note) was between turns: nothing was cut short. One
 // resumed by id that lost a permission request it waited on (lostAsk) was
 // mid-turn, whatever its record says. It reports whether it told it.
+// tellChanged tells the resumed agent what changed of its permissions since
+// its briefing was frozen (briefing.Ensure), if anything did. It is queued
+// before the resume says it has landed, as resumeNote's is.
+func (a *agent) tellChanged(ctx context.Context, notice string) {
+	if notice == "" {
+		return
+	}
+	if op := a.noticeOp(notice); !a.pay(ctx, op) {
+		a.hand(op)
+	}
+}
+
 func (a *agent) resumeNote(ctx context.Context, was state.AgentState, adopted bool, note string, lostAsk bool) (told bool) {
 	_, cutShort := resumedState(was)
 	cutShort = cutShort || (lostAsk && !adopted)
