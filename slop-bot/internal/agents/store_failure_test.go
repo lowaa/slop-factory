@@ -277,7 +277,7 @@ func TestASyncThatCantReadItsTicketLeavesTheAgentAlone(t *testing.T) {
 func TestRecoveringAnAgentThatIsGoneOrEndedDoesNothing(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
-	tk := f.noAgentTicket()
+	tk := f.usersBlockedTicket()
 	f.mgr.Recover(f.ctx(), "no-such-agent")
 
 	a := f.deadAgent(tk)
