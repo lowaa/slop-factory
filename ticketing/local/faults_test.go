@@ -49,7 +49,7 @@ func contents(t *testing.T, s *local.System) map[string][]map[string]any {
 	out := map[string][]map[string]any{}
 	for _, table := range []string{
 		"tickets", "comments", "blockers", "events", "remote_tickets", "remote_sources", "remote_comments",
-		"machine_tokens", "machine_cursors", "machine_writes", "feed_identity",
+		"machine_tokens", "machine_cursors", "machine_writes", "feed_identity", "workflows", "workflow_messages",
 	} {
 		var rows []map[string]any
 		require.NoError(t, s.DB().Reader().NewRaw("SELECT * FROM "+table).Scan(context.Background(), &rows))
@@ -88,6 +88,11 @@ func TestAnyFailedStatementFailsTheWholeCall(t *testing.T) {
 	_, err = s.AddBlocker(t.Context(), user, "2", "3")
 	require.NoError(t, err)
 	_, err = s.AddToken(t.Context(), &local.Token{User: "aaron", Machine: "m1"}, "hash")
+	require.NoError(t, err)
+	_, err = s.ImportWorkflow(t.Context(), user, &tickets.Workflow{
+		Ticket: "1", Stage: tickets.StageDevReady,
+		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Lead: "lead", Dev: "builder"},
+	})
 	require.NoError(t, err)
 	comment := func(m *local.Machine) error { _, err := m.Comment(t.Context(), agent, "2", "again"); return err }
 	require.NoError(t, comment(s.ForMachine("m1", &local.Request{ID: "sent", Digest: "d"})))
@@ -155,6 +160,22 @@ func TestAnyFailedStatementFailsTheWholeCall(t *testing.T) {
 			return err
 		},
 		"revoke token": func(s *store) error { return s.RevokeToken(ctx, 1) },
+		"ensure workflow": func(s *store) error {
+			_, err := s.m1.EnsureWorkflow(ctx, user, &tickets.Workflow{
+				Ticket: "2", Stage: tickets.StageLeadIntake,
+				Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic, Lead: "lead"},
+			})
+			return err
+		},
+		"change workflow": func(s *store) error {
+			_, err := s.m1.ChangeWorkflow(ctx, user, "1", &tickets.WorkflowChange{
+				Event: tickets.WorkflowMarkDone{WorkflowEventBase: tickets.WorkflowEventBase{
+					Who: tickets.Actor{Kind: tickets.ActorUser},
+				}},
+				Message: &tickets.NewWorkflowMessage{Kind: "handover", Body: "go"},
+			})
+			return err
+		},
 	}
 	onRemote := map[string]func(s *store) error{
 		"import": func(s *store) error {

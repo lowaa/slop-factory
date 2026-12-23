@@ -62,28 +62,28 @@ type Actor struct {
 // PullRequest is one PR's slice of a ticket's work. Head is the commit
 // slop-bot last reported for it; MergedHead is the commit that was merged.
 type PullRequest struct {
-	ID         string
-	Head       string
-	Merged     bool
-	MergedHead string
-	Closed     bool
+	ID         string `json:"id"`
+	Head       string `json:"head,omitempty"`
+	Merged     bool   `json:"merged,omitempty"`
+	MergedHead string `json:"merged_head,omitempty"`
+	Closed     bool   `json:"closed,omitempty"`
 }
 
 // WorkflowCtx is the chart's persisted context: the recorded role owners,
 // the worker set, the PRs and approvals, and the facts a refusal depends on.
 type WorkflowCtx struct {
-	Kind                WorkflowKind
-	Lead                ident.AgentID
-	Dev                 ident.AgentID
-	Reviewer            ident.AgentID
-	Workers             []ident.AgentID
-	EverStarted         bool
-	PRs                 []PullRequest
-	Approved            map[string]string
-	NoPR                bool
-	NoPRReason          string
-	MergedWithoutReview bool
-	OpenChildren        []ident.TicketID
+	Kind                WorkflowKind      `json:"kind"`
+	Lead                ident.AgentID     `json:"lead,omitempty"`
+	Dev                 ident.AgentID     `json:"dev,omitempty"`
+	Reviewer            ident.AgentID     `json:"reviewer,omitempty"`
+	Workers             []ident.AgentID   `json:"workers,omitempty"`
+	EverStarted         bool              `json:"ever_started,omitempty"`
+	PRs                 []PullRequest     `json:"prs,omitempty"`
+	Approved            map[string]string `json:"approved,omitempty"`
+	NoPR                bool              `json:"no_pr,omitempty"`
+	NoPRReason          string            `json:"no_pr_reason,omitempty"`
+	MergedWithoutReview bool              `json:"merged_without_review,omitempty"`
+	OpenChildren        []ident.TicketID  `json:"open_children,omitempty"`
 }
 
 // Clone deep-copies the context for go-statechart's commit protocol.

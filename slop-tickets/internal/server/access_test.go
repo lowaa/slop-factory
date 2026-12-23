@@ -61,6 +61,11 @@ func call[Req, Res any](f func(context.Context, *Req) (*Res, error), m *Req) fun
 // by the agent of ticket 1, on machine m1. Ticket 2 is there to act on, and
 // 3 to block with.
 func calls(c raw, by *pb.Principal, id string) map[string]func(*testing.T) error {
+	wfEvent := &pb.WorkflowEvent{Kind: tickets.WorkflowEventCancel.String(), Caller: &pb.WorkflowActor{Kind: "user"}}
+	if by.GetAgent() != "" {
+		wfEvent = &pb.WorkflowEvent{Kind: tickets.WorkflowEventStartWork.String(),
+			Caller: &pb.WorkflowActor{Kind: "agent", Agent: by.GetAgent()}}
+	}
 	return map[string]func(*testing.T) error{
 		"WhoAmI":                       call(c.WhoAmI, &pb.WhoAmIRequest{}),
 		"GetTicket":                    call(c.GetTicket, &pb.GetTicketRequest{Id: "2"}),
@@ -72,11 +77,22 @@ func calls(c raw, by *pb.Principal, id string) map[string]func(*testing.T) error
 		"UpdateTicket":                 call(c.UpdateTicket, &pb.UpdateTicketRequest{RequestId: id + "2", By: by, Id: "1", Title: proto.String("y")}),
 		"AssignTicket":                 call(c.AssignTicket, &pb.AssignTicketRequest{RequestId: id + "3", By: by, Id: "1", Assignee: "aaron"}),
 		"CommentOnTicket":              call(c.CommentOnTicket, &pb.CommentOnTicketRequest{RequestId: id + "4", By: by, Id: "2", Body: "hi"}),
-		"AddBlocker":                   call(c.AddBlocker, &pb.AddBlockerRequest{RequestId: id + "5", By: by, Ticket: "1", Blocker: "3"}),
-		"RemoveBlocker":                call(c.RemoveBlocker, &pb.RemoveBlockerRequest{RequestId: id + "6", By: by, Ticket: "1", Blocker: "2"}),
-		"ClaimTicket":                  call(c.ClaimTicket, &pb.ClaimTicketRequest{By: by, Id: "1", Machine: "m1"}),
-		"ReleaseTicket":                call(c.ReleaseTicket, &pb.ReleaseTicketRequest{By: by, Id: "2", Machine: "m1"}),
-		"AckEvents":                    call(c.AckEvents, &pb.AckEventsRequest{}),
+		"GetWorkflow":                  call(c.GetWorkflow, &pb.GetWorkflowRequest{Ticket: "2"}),
+		"EnsureWorkflow": call(c.EnsureWorkflow, &pb.EnsureWorkflowRequest{RequestId: id + "7", By: by, Workflow: &pb.Workflow{
+			Ticket: "2", Stage: string(tickets.StageLeadIntake),
+			Ctx: &pb.WorkflowContext{Kind: string(tickets.WorkflowEpic), Lead: "builder"},
+		}}),
+		"ImportWorkflow": call(c.ImportWorkflow, &pb.ImportWorkflowRequest{RequestId: id + "9", By: by, Workflow: &pb.Workflow{
+			Ticket: "2", Stage: string(tickets.StageLeadIntake),
+			Ctx: &pb.WorkflowContext{Kind: string(tickets.WorkflowEpic), Lead: "builder"},
+		}}),
+		"ChangeWorkflow": call(c.ChangeWorkflow, &pb.ChangeWorkflowRequest{RequestId: id + "8", By: by, Ticket: "2",
+			Change: &pb.WorkflowChange{Event: wfEvent}}),
+		"AddBlocker":    call(c.AddBlocker, &pb.AddBlockerRequest{RequestId: id + "5", By: by, Ticket: "1", Blocker: "3"}),
+		"RemoveBlocker": call(c.RemoveBlocker, &pb.RemoveBlockerRequest{RequestId: id + "6", By: by, Ticket: "1", Blocker: "2"}),
+		"ClaimTicket":   call(c.ClaimTicket, &pb.ClaimTicketRequest{By: by, Id: "1", Machine: "m1"}),
+		"ReleaseTicket": call(c.ReleaseTicket, &pb.ReleaseTicketRequest{By: by, Id: "2", Machine: "m1"}),
+		"AckEvents":     call(c.AckEvents, &pb.AckEventsRequest{}),
 		"FollowEvents": func(t *testing.T) error {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
@@ -99,6 +115,11 @@ func withTickets(t *testing.T) *rig {
 		require.NoError(t, err)
 	}
 	_, err := r.store.Claim(t.Context(), user, "1", &tickets.Machine{ID: "m1"})
+	require.NoError(t, err)
+	_, err = r.store.EnsureWorkflow(t.Context(), user, &tickets.Workflow{
+		Ticket: "2", Stage: tickets.StageLeadIntake, Parent: "1", Epic: "1",
+		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic, Lead: "builder"},
+	})
 	require.NoError(t, err)
 	return r
 }
@@ -161,7 +182,7 @@ func TestAnotherMachinesClaimGivesNothing(t *testing.T) {
 		switch api.AccessOf(md) {
 		case pb.Access_ACCESS_WRITE:
 			want := tickets.ErrNotOnMachine
-			if name == "AssignTicket" {
+			if name == "AssignTicket" || name == "EnsureWorkflow" || name == "ImportWorkflow" {
 				want = tickets.ErrUserOnly // refused to any agent, before that
 			}
 			assert.ErrorIs(t, m2[name](t), want, name)
@@ -179,7 +200,7 @@ func TestAnotherMachinesClaimGivesNothing(t *testing.T) {
 
 	for name, f := range calls(r.raw(t, "Bearer "+r.secret(t, "m1")), agent, "w") {
 		switch name {
-		case "AssignTicket", "ClaimTicket", "ReleaseTicket":
+		case "AssignTicket", "ClaimTicket", "ReleaseTicket", "EnsureWorkflow", "ImportWorkflow":
 			assert.ErrorIs(t, f(t), tickets.ErrUserOnly, name)
 		default:
 			assert.NoError(t, f(t), "%s where the claim is", name)
@@ -268,8 +289,8 @@ func TestAFeedResumesAcrossAServerRestart(t *testing.T) {
 	r.start(t, strings.TrimPrefix(r.url, "http://"))
 	_, err := r.store.Comment(t.Context(), user, "1", "while it was away")
 	require.NoError(t, err)
-	take(2)
-	assert.Equal(t, []string{"1 created", "2 created", "3 created", "1 commented"}, got)
+	take(3)
+	assert.Equal(t, []string{"1 created", "2 created", "3 created", "2 workflow", "1 commented"}, got)
 	require.NoError(t, c.Handled(t.Context(), ""))
 }
 
@@ -291,7 +312,7 @@ func TestRevokingATokenEndsItsFeed(t *testing.T) {
 		return m
 	}
 	assert.Equal(t, int32(15), next().GetHeartbeat().GetEverySeconds())
-	for range 3 {
+	for range 4 {
 		assert.NotNil(t, next().GetEvent())
 	}
 	fake.BlockUntil(3) // the feed's wait, its token's next look and the pruning's
@@ -440,11 +461,13 @@ func TestTheClientsExtraCalls(t *testing.T) {
 	_, err = c.AssignVersion(t.Context(), user, "2", "aaron", "stale")
 	require.ErrorIs(t, err, tickets.ErrVersionChanged)
 	for _, id := range []ident.TicketID{"2", "3"} {
-		for _, st := range []tickets.Status{tickets.StatusInProgress, tickets.StatusDone} {
-			_, err := c.Update(t.Context(), user, id, &tickets.TicketChange{Status: &st})
-			require.NoError(t, err)
-		}
+		inProgress := tickets.StatusInProgress
+		_, err := c.Update(t.Context(), user, id, &tickets.TicketChange{Status: &inProgress})
+		require.NoError(t, err)
 	}
+	doneStatus := tickets.StatusDone
+	_, err = c.Update(t.Context(), user, "3", &tickets.TicketChange{Status: &doneStatus})
+	require.NoError(t, err)
 	done, err := c.RecentlyDone(t.Context(), 1)
 	require.NoError(t, err)
 	require.Len(t, done, 1)

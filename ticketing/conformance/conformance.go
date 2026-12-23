@@ -65,7 +65,7 @@ type test struct {
 // Run runs the contract, each test in parallel on a backend of its own.
 func Run(t *testing.T, nb NewBackend) {
 	t.Helper()
-	run(t, nb, crudTests, statusTests, permissionTests, blockerTests, claimTests, feedTests)
+	run(t, nb, crudTests, statusTests, permissionTests, blockerTests, claimTests, feedTests, workflowTests, workflowLegacyAndLinks)
 }
 
 // RunTotalOrder runs the cases that hold only for a system whose feed has

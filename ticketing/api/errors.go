@@ -61,6 +61,7 @@ var codes = []rpc.ErrorCode{
 	refusal(tickets.ErrInvalidCursor, "invalid_cursor", connect.CodeOutOfRange),
 	refusal(tickets.ErrNotFound, "not_found", connect.CodeNotFound),
 	refusal(tickets.ErrInvalidTransition, "invalid_transition", connect.CodeFailedPrecondition),
+	refusal(tickets.ErrWorkflowRefused, "workflow_refused", connect.CodeFailedPrecondition),
 	refusal(tickets.ErrCycle, "cycle", connect.CodeFailedPrecondition),
 	refusal(tickets.ErrBlocked, "blocked", connect.CodeFailedPrecondition),
 	refusal(tickets.ErrWaitedOn, "waited_on", connect.CodeFailedPrecondition),

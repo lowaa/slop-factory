@@ -111,6 +111,72 @@ func TestEveryFieldComesBack(t *testing.T) {
 	assert.Equal(t, set, &tickets.BlockerSet{BlockedBy: api.DecodeEdges(out.BlockedBy), Blocks: api.DecodeEdges(out.Blocks)})
 }
 
+// Workflow types and every event cross the wire too.
+func TestWorkflowTypesComeBack(t *testing.T) {
+	t.Parallel()
+	base := tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorAgent, Agent: "a1"}}
+	events := []tickets.WorkflowEvent{
+		tickets.WorkflowStartWork{WorkflowEventBase: base},
+		tickets.WorkflowSubmit{WorkflowEventBase: base,
+			PRs: []tickets.PullRequest{{ID: "pr1", Head: "h1"}}, NoPRReason: "none", ReportedPR: true, CommitsOnBranch: true},
+		tickets.WorkflowReviewerStart{WorkflowEventBase: base},
+		tickets.WorkflowApprove{WorkflowEventBase: base, Reviewed: map[string]string{"pr1": "h1"}},
+		tickets.WorkflowRequestChanges{WorkflowEventBase: base, Reason: "fix"},
+		tickets.WorkflowMarkDone{WorkflowEventBase: base, Reason: "done"},
+		tickets.WorkflowCancel{WorkflowEventBase: base, WithChildren: true},
+		tickets.WorkflowReopen{WorkflowEventBase: base},
+		tickets.WorkflowPRMerged{WorkflowEventBase: base, PR: "pr1", Head: "h1"},
+		tickets.WorkflowPRHeadMoved{WorkflowEventBase: base, PR: "pr1", Head: "h2"},
+		tickets.WorkflowPRClosed{WorkflowEventBase: base, PR: "pr1"},
+		tickets.WorkflowAppoint{WorkflowEventBase: base, Role: tickets.RoleReviewer, Agent: "rev1"},
+	}
+	for _, ev := range events {
+		got := api.DecodeWorkflowEvent(sent(t, api.EncodeWorkflowEvent(ev)))
+		assert.Equal(t, ev, got)
+	}
+	assert.Nil(t, api.EncodeWorkflowEvent(nil))
+	assert.Nil(t, api.DecodeWorkflowEvent(nil))
+	assert.Nil(t, api.DecodeWorkflowEvent(&pb.WorkflowEvent{Kind: "not_an_event"}))
+	at := time.Unix(1700000000, 0).UTC()
+	wf := &tickets.Workflow{
+		Ticket: "7", Stage: tickets.StageReviewing,
+		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Lead: "lead", Dev: "dev", Reviewer: "rev",
+			Workers: []ident.AgentID{"dev", "lead"}, EverStarted: true,
+			PRs:      []tickets.PullRequest{{ID: "pr1", Head: "h1", Merged: true, MergedHead: "mh", Closed: true}},
+			Approved: map[string]string{"pr1": "h1"}, NoPR: true, NoPRReason: "because",
+			MergedWithoutReview: true, OpenChildren: []ident.TicketID{"9"}},
+		Parent: "1", Epic: "2",
+		Messages: []tickets.WorkflowMessage{{ID: 5, Ticket: "7", Kind: "handover", Body: "hi",
+			Stage: tickets.StageReviewing, Event: tickets.WorkflowEventApprove, CreatedAt: at}},
+		CreatedAt: at, UpdatedAt: at,
+	}
+	assert.Equal(t, wf, api.DecodeWorkflow(sent(t, api.EncodeWorkflow(wf))))
+	res := &tickets.WorkflowResult{Workflow: wf, Effects: []tickets.Effect{tickets.EffectStopLiveAgents, tickets.EffectCancelChildren}}
+	assert.Equal(t, res, api.DecodeWorkflowResult(sent(t, api.EncodeWorkflowResult(res))))
+	ch := &tickets.WorkflowChange{Event: events[0], Message: &tickets.NewWorkflowMessage{Kind: "handover", Body: "go"}}
+	assert.Equal(t, ch, api.DecodeWorkflowChange(sent(t, api.EncodeWorkflowChange(ch))))
+	assert.Nil(t, api.EncodeWorkflow(nil))
+	assert.Nil(t, api.DecodeWorkflow(nil))
+	assert.Nil(t, api.EncodeWorkflowChange(nil))
+	assert.Nil(t, api.DecodeWorkflowChange(nil).Event)
+	assert.Nil(t, api.EncodeWorkflowResult(nil))
+	assert.Nil(t, api.DecodeWorkflowResult(nil))
+	assert.Nil(t, api.EncodeWorkflowMessage(nil))
+	assert.Nil(t, api.DecodeWorkflowMessage(nil))
+	assert.Equal(t, tickets.Actor{}, api.DecodeWorkflowActor(nil))
+	assert.Equal(t, "", api.EncodeWorkflowActor(tickets.Actor{Kind: tickets.ActorUnknown}).Kind)
+	assert.Equal(t, "user", api.EncodeWorkflowActor(tickets.Actor{Kind: tickets.ActorUser}).Kind)
+	assert.Equal(t, "agent", api.EncodeWorkflowActor(tickets.Actor{Kind: tickets.ActorAgent}).Kind)
+	assert.Equal(t, "system", api.EncodeWorkflowActor(tickets.Actor{Kind: tickets.ActorSystem}).Kind)
+	assert.Equal(t, tickets.ActorUnknown, api.DecodeWorkflowActor(&pb.WorkflowActor{Kind: "nope"}).Kind)
+	assert.Equal(t, tickets.ActorUser, api.DecodeWorkflowActor(&pb.WorkflowActor{Kind: "user"}).Kind)
+	assert.Equal(t, tickets.ActorAgent, api.DecodeWorkflowActor(&pb.WorkflowActor{Kind: "agent"}).Kind)
+	assert.Equal(t, tickets.ActorSystem, api.DecodeWorkflowActor(&pb.WorkflowActor{Kind: "system"}).Kind)
+	assert.Nil(t, api.EncodeWorkflowContext(nil))
+	assert.Equal(t, tickets.WorkflowCtx{}, api.DecodeWorkflowContext(nil))
+	assert.Equal(t, tickets.WorkflowCtx{}, api.DecodeWorkflowContext(&pb.WorkflowContext{}))
+}
+
 // A field left alone isn't one set to nothing, and nothing isn't the user.
 func TestUnsetStaysUnset(t *testing.T) {
 	t.Parallel()
@@ -315,4 +381,13 @@ func TestTextIsMadeSendable(t *testing.T) {
 	assert.Equal(t, "c\uFFFD", got.CreatedBy.Agent)
 	assert.Equal(t, "d\uFFFDé", got.Comments[0].Body)
 	assert.Equal(t, "b\xff", repos[1], "the caller's own is left alone")
+
+	// A map's keys and values are made sendable too, without touching the
+	// caller's own map.
+	reviewed := map[string]string{"pr\xff": "head\xff"}
+	w := &pb.WorkflowEvent{Kind: "approve", Reviewed: reviewed}
+	api.ValidText(w)
+	gotW := sent(t, w)
+	assert.Equal(t, map[string]string{"pr\uFFFD": "head\uFFFD"}, gotW.Reviewed)
+	assert.Equal(t, "head\xff", reviewed["pr\xff"])
 }

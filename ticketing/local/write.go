@@ -131,6 +131,15 @@ func (s *System) update(ctx context.Context, tx *sqlitex.Tx, by ident.Principal,
 	if err != nil {
 		return err
 	}
+	hasWorkflow, err := s.workflowExists(ctx, tx, n)
+	if err != nil {
+		return err
+	}
+	if hasWorkflow {
+		if err := tickets.CheckWorkflowUpdate(cur, change); err != nil {
+			return err
+		}
+	}
 	if err := tickets.CheckChange(by, &s.cfg, cur, change); err != nil {
 		return err
 	}

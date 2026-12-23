@@ -281,3 +281,250 @@ func DecodeEvent(e *pb.Event) *tickets.TicketEvent {
 		By: DecodePrincipal(e.GetBy()), At: decodeTime(e.GetAt()),
 	}
 }
+
+func actorKindText(k tickets.ActorKind) string {
+	switch k {
+	case tickets.ActorUser:
+		return "user"
+	case tickets.ActorAgent:
+		return "agent"
+	case tickets.ActorSystem:
+		return "system"
+	default:
+		return ""
+	}
+}
+
+func parseActorKind(s string) tickets.ActorKind {
+	switch s {
+	case "user":
+		return tickets.ActorUser
+	case "agent":
+		return tickets.ActorAgent
+	case "system":
+		return tickets.ActorSystem
+	default:
+		return tickets.ActorUnknown
+	}
+}
+
+// EncodeWorkflowActor and DecodeWorkflowActor carry a tickets.Actor.
+func EncodeWorkflowActor(a tickets.Actor) *pb.WorkflowActor {
+	return &pb.WorkflowActor{Kind: actorKindText(a.Kind), Agent: string(a.Agent)}
+}
+
+func DecodeWorkflowActor(a *pb.WorkflowActor) tickets.Actor {
+	if a == nil {
+		return tickets.Actor{}
+	}
+	return tickets.Actor{Kind: parseActorKind(a.GetKind()), Agent: ident.AgentID(a.GetAgent())}
+}
+
+func encodeWorkflowPR(p tickets.PullRequest) *pb.WorkflowPR {
+	return &pb.WorkflowPR{Id: p.ID, Head: p.Head, Merged: p.Merged, MergedHead: p.MergedHead, Closed: p.Closed}
+}
+
+func decodeWorkflowPR(p *pb.WorkflowPR) tickets.PullRequest {
+	return tickets.PullRequest{ID: p.GetId(), Head: p.GetHead(), Merged: p.GetMerged(), MergedHead: p.GetMergedHead(), Closed: p.GetClosed()}
+}
+
+func encodeWorkflowPRs(prs []tickets.PullRequest) []*pb.WorkflowPR {
+	return mapSlice(prs, encodeWorkflowPR)
+}
+
+func decodeWorkflowPRs(prs []*pb.WorkflowPR) []tickets.PullRequest {
+	return mapSlice(prs, func(p *pb.WorkflowPR) tickets.PullRequest { return decodeWorkflowPR(p) })
+}
+
+// EncodeWorkflowContext and DecodeWorkflowContext carry a tickets.WorkflowCtx.
+func EncodeWorkflowContext(c *tickets.WorkflowCtx) *pb.WorkflowContext {
+	if c == nil {
+		return nil
+	}
+	return &pb.WorkflowContext{
+		Kind: string(c.Kind), Lead: string(c.Lead), Dev: string(c.Dev), Reviewer: string(c.Reviewer),
+		Workers: toStrings(c.Workers), EverStarted: c.EverStarted, Prs: encodeWorkflowPRs(c.PRs),
+		Approved: c.Approved, NoPrReason: c.NoPRReason, NoPr: c.NoPR,
+		MergedWithoutReview: c.MergedWithoutReview, OpenChildren: toStrings(c.OpenChildren),
+	}
+}
+
+func DecodeWorkflowContext(c *pb.WorkflowContext) tickets.WorkflowCtx {
+	if c == nil {
+		return tickets.WorkflowCtx{}
+	}
+	approved := map[string]string(nil)
+	if c.GetApproved() != nil {
+		approved = make(map[string]string, len(c.GetApproved()))
+		for k, v := range c.GetApproved() {
+			approved[k] = v
+		}
+	}
+	return tickets.WorkflowCtx{
+		Kind: tickets.WorkflowKind(c.GetKind()), Lead: ident.AgentID(c.GetLead()),
+		Dev: ident.AgentID(c.GetDev()), Reviewer: ident.AgentID(c.GetReviewer()),
+		Workers: fromStrings[ident.AgentID](c.GetWorkers()), EverStarted: c.GetEverStarted(),
+		PRs: decodeWorkflowPRs(c.GetPrs()), Approved: approved, NoPRReason: c.GetNoPrReason(),
+		NoPR: c.GetNoPr(), MergedWithoutReview: c.GetMergedWithoutReview(),
+		OpenChildren: fromStrings[ident.TicketID](c.GetOpenChildren()),
+	}
+}
+
+// EncodeWorkflowEvent and DecodeWorkflowEvent carry a tickets.WorkflowEvent.
+// An unknown event kind decodes to nil, which a change refuses.
+func EncodeWorkflowEvent(ev tickets.WorkflowEvent) *pb.WorkflowEvent {
+	if ev == nil {
+		return nil
+	}
+	out := &pb.WorkflowEvent{Kind: ev.Kind().String(), Caller: EncodeWorkflowActor(ev.Caller())}
+	switch e := ev.(type) {
+	case tickets.WorkflowStartWork, tickets.WorkflowReviewerStart, tickets.WorkflowReopen:
+	case tickets.WorkflowSubmit:
+		out.Prs = encodeWorkflowPRs(e.PRs)
+		out.NoPrReason = e.NoPRReason
+		out.ReportedPr = e.ReportedPR
+		out.CommitsOnBranch = e.CommitsOnBranch
+	case tickets.WorkflowApprove:
+		out.Reviewed = e.Reviewed
+	case tickets.WorkflowRequestChanges:
+		out.Reason = e.Reason
+	case tickets.WorkflowMarkDone:
+		out.Reason = e.Reason
+	case tickets.WorkflowCancel:
+		out.WithChildren = e.WithChildren
+	case tickets.WorkflowPRMerged:
+		out.Pr, out.Head = e.PR, e.Head
+	case tickets.WorkflowPRHeadMoved:
+		out.Pr, out.Head = e.PR, e.Head
+	case tickets.WorkflowPRClosed:
+		out.Pr = e.PR
+	case tickets.WorkflowAppoint:
+		out.Role, out.Agent = string(e.Role), string(e.Agent)
+	}
+	return out
+}
+
+func DecodeWorkflowEvent(e *pb.WorkflowEvent) tickets.WorkflowEvent {
+	if e == nil {
+		return nil
+	}
+	kind, ok := tickets.ParseWorkflowEventKind(e.GetKind())
+	if !ok {
+		return nil
+	}
+	base := tickets.WorkflowEventBase{Who: DecodeWorkflowActor(e.GetCaller())}
+	var out tickets.WorkflowEvent
+	switch kind {
+	case tickets.WorkflowEventStartWork:
+		out = tickets.WorkflowStartWork{WorkflowEventBase: base}
+	case tickets.WorkflowEventSubmit:
+		out = tickets.WorkflowSubmit{WorkflowEventBase: base, PRs: decodeWorkflowPRs(e.GetPrs()),
+			NoPRReason: e.GetNoPrReason(), ReportedPR: e.GetReportedPr(), CommitsOnBranch: e.GetCommitsOnBranch()}
+	case tickets.WorkflowEventReviewerStart:
+		out = tickets.WorkflowReviewerStart{WorkflowEventBase: base}
+	case tickets.WorkflowEventApprove:
+		out = tickets.WorkflowApprove{WorkflowEventBase: base, Reviewed: e.GetReviewed()}
+	case tickets.WorkflowEventRequestChanges:
+		out = tickets.WorkflowRequestChanges{WorkflowEventBase: base, Reason: e.GetReason()}
+	case tickets.WorkflowEventMarkDone:
+		out = tickets.WorkflowMarkDone{WorkflowEventBase: base, Reason: e.GetReason()}
+	case tickets.WorkflowEventCancel:
+		out = tickets.WorkflowCancel{WorkflowEventBase: base, WithChildren: e.GetWithChildren()}
+	case tickets.WorkflowEventReopen:
+		out = tickets.WorkflowReopen{WorkflowEventBase: base}
+	case tickets.WorkflowEventPRMerged:
+		out = tickets.WorkflowPRMerged{WorkflowEventBase: base, PR: e.GetPr(), Head: e.GetHead()}
+	case tickets.WorkflowEventPRHeadMoved:
+		out = tickets.WorkflowPRHeadMoved{WorkflowEventBase: base, PR: e.GetPr(), Head: e.GetHead()}
+	case tickets.WorkflowEventPRClosed:
+		out = tickets.WorkflowPRClosed{WorkflowEventBase: base, PR: e.GetPr()}
+	case tickets.WorkflowEventAppoint:
+		out = tickets.WorkflowAppoint{WorkflowEventBase: base, Role: tickets.Role(e.GetRole()), Agent: ident.AgentID(e.GetAgent())}
+	}
+	return out
+}
+
+// EncodeWorkflowMessage and DecodeWorkflowMessage carry a stored message.
+func EncodeWorkflowMessage(m *tickets.WorkflowMessage) *pb.WorkflowMessage {
+	if m == nil {
+		return nil
+	}
+	return &pb.WorkflowMessage{
+		Id: m.ID, Ticket: string(m.Ticket), Kind: m.Kind, Body: m.Body, Stage: string(m.Stage),
+		Event: m.Event.String(), CreatedAt: encodeTime(m.CreatedAt),
+	}
+}
+
+func DecodeWorkflowMessage(m *pb.WorkflowMessage) *tickets.WorkflowMessage {
+	if m == nil {
+		return nil
+	}
+	event, _ := tickets.ParseWorkflowEventKind(m.GetEvent())
+	return &tickets.WorkflowMessage{
+		ID: m.GetId(), Ticket: ident.TicketID(m.GetTicket()), Kind: m.GetKind(), Body: m.GetBody(),
+		Stage: tickets.Stage(m.GetStage()), Event: event, CreatedAt: decodeTime(m.GetCreatedAt()),
+	}
+}
+
+// EncodeWorkflow and DecodeWorkflow carry a tickets.Workflow.
+func EncodeWorkflow(w *tickets.Workflow) *pb.Workflow {
+	if w == nil {
+		return nil
+	}
+	return &pb.Workflow{
+		Ticket: string(w.Ticket), Stage: string(w.Stage), Ctx: EncodeWorkflowContext(&w.Ctx),
+		Parent: string(w.Parent), Epic: string(w.Epic),
+		Messages:  mapSlice(w.Messages, func(m tickets.WorkflowMessage) *pb.WorkflowMessage { return EncodeWorkflowMessage(&m) }),
+		CreatedAt: encodeTime(w.CreatedAt), UpdatedAt: encodeTime(w.UpdatedAt),
+	}
+}
+
+func DecodeWorkflow(w *pb.Workflow) *tickets.Workflow {
+	if w == nil {
+		return nil
+	}
+	return &tickets.Workflow{
+		Ticket: ident.TicketID(w.GetTicket()), Stage: tickets.Stage(w.GetStage()),
+		Ctx: DecodeWorkflowContext(w.GetCtx()), Parent: ident.TicketID(w.GetParent()), Epic: ident.TicketID(w.GetEpic()),
+		Messages:  mapSlice(w.GetMessages(), func(m *pb.WorkflowMessage) tickets.WorkflowMessage { return *DecodeWorkflowMessage(m) }),
+		CreatedAt: decodeTime(w.GetCreatedAt()), UpdatedAt: decodeTime(w.GetUpdatedAt()),
+	}
+}
+
+// EncodeWorkflowChange and DecodeWorkflowChange carry a tickets.WorkflowChange.
+func EncodeWorkflowChange(ch *tickets.WorkflowChange) *pb.WorkflowChange {
+	if ch == nil {
+		return nil
+	}
+	out := &pb.WorkflowChange{Event: EncodeWorkflowEvent(ch.Event)}
+	if m := ch.Message; m != nil {
+		out.Message = &pb.WorkflowMessage{Kind: m.Kind, Body: m.Body}
+	}
+	return out
+}
+
+func DecodeWorkflowChange(ch *pb.WorkflowChange) *tickets.WorkflowChange {
+	if ch == nil {
+		return &tickets.WorkflowChange{}
+	}
+	out := &tickets.WorkflowChange{Event: DecodeWorkflowEvent(ch.GetEvent())}
+	if m := ch.GetMessage(); m != nil {
+		out.Message = &tickets.NewWorkflowMessage{Kind: m.GetKind(), Body: m.GetBody()}
+	}
+	return out
+}
+
+// EncodeWorkflowResult and DecodeWorkflowResult carry a tickets.WorkflowResult.
+func EncodeWorkflowResult(r *tickets.WorkflowResult) *pb.WorkflowResult {
+	if r == nil {
+		return nil
+	}
+	return &pb.WorkflowResult{Workflow: EncodeWorkflow(r.Workflow), Effects: toStrings(r.Effects)}
+}
+
+func DecodeWorkflowResult(r *pb.WorkflowResult) *tickets.WorkflowResult {
+	if r == nil {
+		return nil
+	}
+	return &tickets.WorkflowResult{Workflow: DecodeWorkflow(r.GetWorkflow()), Effects: fromStrings[tickets.Effect](r.GetEffects())}
+}

@@ -30,6 +30,16 @@ func (k WorkflowEventKind) String() string {
 	return "unknown"
 }
 
+// ParseWorkflowEventKind is the inverse of [WorkflowEventKind.String].
+func ParseWorkflowEventKind(s string) (WorkflowEventKind, bool) {
+	for k := WorkflowEventStartWork; k <= WorkflowEventAppoint; k++ {
+		if k.String() == s {
+			return k, true
+		}
+	}
+	return 0, false
+}
+
 // WorkflowEvent is what a transition fires. Caller is the actor the ticketing
 // system has already authenticated.
 type WorkflowEvent interface {
