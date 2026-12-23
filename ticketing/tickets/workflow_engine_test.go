@@ -373,3 +373,24 @@ func TestTicketStatusForStageAndUpdateGate(t *testing.T) {
 	why := userApproveReason(WorkflowTask, StageInReview, unknown, WorkflowApprove{WorkflowEventBase: whyBase(ActorUser, "")})
 	assert.Contains(t, why, "head is unknown")
 }
+
+func TestCheckWorkflowProgress(t *testing.T) {
+	t.Parallel()
+	cur := &Ticket{ID: "1", ClaimedBy: "m1"}
+	ok := &WorkflowProgress{DeliveredMessageID: 2, AppliedEffects: []string{"stop"}}
+	require.ErrorIs(t, CheckWorkflowProgress(ident.Principal{}, cur, "m1", ok), ErrInvalidPrincipal)
+	require.ErrorIs(t, CheckWorkflowProgress(ident.UserPrincipal(), cur, "m1", nil), ErrInvalid)
+	require.ErrorIs(t, CheckWorkflowProgress(ident.UserPrincipal(), cur, "m1", &WorkflowProgress{DeliveredMessageID: -1}), ErrInvalid)
+	require.ErrorIs(t, CheckWorkflowProgress(ident.UserPrincipal(), cur, "m1", &WorkflowProgress{AppliedEffects: []string{" "}}), ErrInvalid)
+	require.ErrorIs(t, CheckWorkflowProgress(ident.UserPrincipal(), cur, "", ok), ErrInvalid)
+	require.ErrorIs(t, CheckWorkflowProgress(ident.UserPrincipal(), &Ticket{ID: "1"}, "m1", ok), ErrClaimed)
+	require.ErrorIs(t, CheckWorkflowProgress(ident.UserPrincipal(), cur, "m2", ok), ErrClaimed)
+	require.NoError(t, CheckWorkflowProgress(ident.UserPrincipal(), cur, "m1", ok))
+
+	loose := &Ticket{ID: "2"}
+	require.NoError(t, CheckLocalWorkflowProgress(ident.UserPrincipal(), loose, "", ok))
+	require.NoError(t, CheckLocalWorkflowProgress(ident.UserPrincipal(), loose, "m1", ok))
+	require.NoError(t, CheckLocalWorkflowProgress(ident.UserPrincipal(), cur, "m1", ok))
+	require.ErrorIs(t, CheckLocalWorkflowProgress(ident.UserPrincipal(), cur, "m2", ok), ErrClaimed)
+	require.ErrorIs(t, CheckLocalWorkflowProgress(ident.Principal{}, loose, "", ok), ErrInvalidPrincipal)
+}

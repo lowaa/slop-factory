@@ -3,18 +3,10 @@ package githubhook
 import (
 	"net/url"
 	"regexp"
-	"slices"
 	"strings"
 
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
-
-// FromMember reports whether the event's text was written by someone the
-// repository's owner let in: an owner, member or collaborator. Anyone at all
-// can comment on a public repository.
-func (e *Event) FromMember() bool {
-	return slices.Contains([]string{"OWNER", "MEMBER", "COLLABORATOR"}, e.Association)
-}
 
 // Subject is the number of the issue or pull request the event is about, or
 // "" for one about a branch alone.

@@ -58,7 +58,7 @@ type agentSlots interface {
 	claimed(id ident.AgentID) bool
 	answer(a *agent, want intent) bool
 	keep(a *agent, live bool) bool
-	hostDraining() bool
+	paused(ticket ident.TicketID) bool
 }
 
 // agentHost is the Manager's work an agent's effects hand on: what spans

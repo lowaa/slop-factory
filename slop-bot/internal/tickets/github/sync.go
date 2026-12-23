@@ -292,7 +292,7 @@ func (s *System) Get(ctx context.Context, id ident.TicketID) (*tickets.Ticket, e
 	if err := s.syncDependencies(ctx, c); err != nil {
 		return nil, err
 	}
-	if err := s.comments(ctx, c.ticket, c.path, c.issue.Comments); err != nil {
+	if err := s.comments(ctx, c); err != nil {
 		return nil, err
 	}
 	return c.ticket, nil
@@ -326,7 +326,7 @@ func (s *System) Claim(ctx context.Context, by ident.Principal, id ident.TicketI
 	if c.ticket.Status == tickets.StatusOpen && (c.remoteBlocked || len(c.ticket.BlockedBy) != 0) {
 		return nil, tickets.ErrBlocked
 	}
-	if err := s.comments(ctx, c.ticket, c.path, c.issue.Comments); err != nil {
+	if err := s.comments(ctx, c); err != nil {
 		return nil, err
 	}
 	t, err := s.Projection.Claim(ctx, by, id, machine)

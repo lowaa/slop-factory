@@ -37,9 +37,15 @@ const (
 // and decides on, so the count and the decision are one step; and a
 // resume rotates the agent's token.
 type recovery struct {
-	agents           recoveryRecords
-	tickets          ticketReader
+	agents  recoveryRecords
+	tickets ticketReader
+	// requiredAssignee is slop-bot's user: a conversation is started again
+	// only for a ticket of theirs.
 	requiredAssignee tickets.UserID
+	// remoteOwner is a ticketing system whose tickets their owner can end
+	// or take back while the daemon is down (RequireAssignment): a session
+	// is taken back only after its ticket is read.
+	remoteOwner bool
 	// machine, where hosts share the tickets, is this one's: another's
 	// tickets have their agents there.
 	machine   ident.MachineID
@@ -72,10 +78,7 @@ type ticketReader interface {
 }
 
 func (m *Manager) newRecovery(agents *state.Agents) *recovery {
-	var owner tickets.UserID
-	if m.opts.RequireAssignment {
-		owner = m.opts.User
-	}
+	owner := m.opts.User
 	var machine ident.MachineID
 	if m.shared() {
 		machine = m.opts.Machine
@@ -84,7 +87,7 @@ func (m *Manager) newRecovery(agents *state.Agents) *recovery {
 	if m.opts.State != nil {
 		workflow = m.opts.State.Workflow.Find
 	}
-	return &recovery{requiredAssignee: owner, machine: machine,
+	return &recovery{requiredAssignee: owner, remoteOwner: m.opts.RequireAssignment, machine: machine,
 		agents: agents, tickets: m.opts.Tickets, harnesses: m.opts.Harnesses,
 		rotate:    func(ctx context.Context, id ident.AgentID) (string, error) { return m.handOver.rotate(ctx, id) },
 		workspace: m.workspace, worktreesOf: m.worktreesOf,
@@ -123,7 +126,8 @@ type recoverVerdict struct {
 
 // verdict decides the recovery of agent id, whose harness died: ended, if
 // its ticket has, else resumed (the machine counts the resume, and gives
-// the agent up past its limit).
+// the agent up past its limit). One whose ticket isn't the user's is
+// resumed too, but stopped: its resume starts nothing (Resume.AdoptOnly).
 func (v *recovery) verdict(ctx context.Context, id ident.AgentID) *recoverVerdict {
 	a, err := v.agents.Get(ctx, id)
 	if err != nil || a.EndedAt != nil {
@@ -136,7 +140,7 @@ func (v *recovery) verdict(ctx context.Context, id ident.AgentID) *recoverVerdic
 		return &recoverVerdict{kind: recoverNone, agent: a}
 	}
 	t, err := v.tickets.Get(ctx, a.Ticket)
-	if err == nil && (t.Status.Terminal() || v.requiredAssignee != "" && t.AssigneeID != v.requiredAssignee) {
+	if err == nil && t.Status.Terminal() {
 		return &recoverVerdict{kind: recoverEnd, agent: a, why: endReason(t.Status)}
 	}
 	return &recoverVerdict{kind: recoverResume, agent: a, note: recoveredNote}
@@ -165,8 +169,10 @@ func (v *recovery) adoptSession(ctx context.Context, a *state.Agent) (s *started
 	if !found || h.Features().Adopt == nil {
 		return nil, false, nil
 	}
-	if v.requiredAssignee != "" {
-		if _, err := v.resumeTicket(ctx, a); err != nil {
+	// Taken back whoever the ticket is assigned to: one that isn't the
+	// user's any more is taken back to be stopped.
+	if v.remoteOwner {
+		if _, err := v.resumeTicket(ctx, a, false); err != nil {
 			return nil, false, err
 		}
 	}
@@ -181,12 +187,14 @@ func (v *recovery) adoptSession(ctx context.Context, a *state.Agent) (s *started
 	return &started{conv: conv, caps: h.Capabilities(), dir: a.ConversationDir}, true, nil
 }
 
-func (v *recovery) resumeTicket(ctx context.Context, a *state.Agent) (*tickets.Ticket, error) {
+// resumeTicket reads a's ticket for its resume, refusing one that has ended,
+// is worked on another host, or, if mine, isn't the user's.
+func (v *recovery) resumeTicket(ctx context.Context, a *state.Agent, mine bool) (*tickets.Ticket, error) {
 	t, err := v.tickets.Get(ctx, a.Ticket)
 	if err != nil {
 		return nil, err
 	}
-	if v.requiredAssignee != "" && (t.AssigneeID != v.requiredAssignee || t.Status.Terminal()) {
+	if t.Status.Terminal() || mine && v.requiredAssignee != "" && t.AssigneeID != v.requiredAssignee {
 		return nil, tickets.ErrNotPermitted
 	}
 	if v.machine != "" {
@@ -205,7 +213,7 @@ func (v *recovery) start(ctx context.Context, a *state.Agent) (*started, error) 
 	if !ok {
 		return nil, fmt.Errorf("harness %q isn't available", a.Harness)
 	}
-	t, err := v.resumeTicket(ctx, a)
+	t, err := v.resumeTicket(ctx, a, true)
 	if err != nil {
 		return nil, err
 	}

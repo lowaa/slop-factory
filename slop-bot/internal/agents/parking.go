@@ -229,7 +229,7 @@ func (m *Manager) unparkWhenServed(id ident.AgentID) {
 func (p *pool) unparkWhenServed(id ident.AgentID) {
 	m := p.m
 	a, ok := p.parkedAgent(id)
-	if !ok || p.stop != running || p.hostDraining() || p.intents[id] == intentPark || !a.status.Load().Parked {
+	if !ok || p.stop != running || p.paused(a.ticket) || p.intents[id] == intentPark || !a.status.Load().Parked {
 		return
 	}
 	if _, busy := p.starting[a.ticket]; busy || p.waits(a.pool, id, a.ticket, a.harness) || !p.slotFree(a.pool, "", "") {

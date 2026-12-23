@@ -1,15 +1,15 @@
 {
-  "functions": 56,
+  "functions": 62,
   "cyclomatic": {
     "threshold": 15,
-    "mean": 2.46,
+    "mean": 2.48,
     "p90": 5,
     "max": 6,
     "over_threshold": 0
   },
   "cognitive": {
     "threshold": 20,
-    "mean": 2.3,
+    "mean": 2.32,
     "p90": 6,
     "max": 15,
     "over_threshold": 0
@@ -18,7 +18,7 @@
     {
       "file": "internal/cli/cli.go",
       "function": "(*app).serve",
-      "lines": 35,
+      "lines": 36,
       "cyclomatic": 5,
       "cognitive": 8
     },
@@ -35,6 +35,13 @@
       "lines": 28,
       "cyclomatic": 4,
       "cognitive": 2
+    },
+    {
+      "file": "internal/cli/service.go",
+      "function": "(*service).open",
+      "lines": 26,
+      "cyclomatic": 5,
+      "cognitive": 4
     },
     {
       "file": "internal/cli/cli.go",
@@ -72,17 +79,10 @@
       "cognitive": 10
     },
     {
-      "file": "internal/server/policy.go",
-      "function": "(*policy).admit",
+      "file": "internal/cli/service.go",
+      "function": "(*app).service",
       "lines": 22,
-      "cyclomatic": 6,
-      "cognitive": 8
-    },
-    {
-      "file": "internal/server/server.go",
-      "function": "New",
-      "lines": 20,
-      "cyclomatic": 3,
+      "cyclomatic": 2,
       "cognitive": 2
     }
   ]

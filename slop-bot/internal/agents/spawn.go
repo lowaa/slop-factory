@@ -706,7 +706,7 @@ func (m *Manager) resumeAll(ctx context.Context) error {
 // resumeOne brings one agent back, as resumeAll says. t is its ticket; nil
 // when it couldn't be read.
 func (m *Manager) resumeOne(ctx context.Context, a *state.Agent, t *tickets.Ticket) {
-	ending := t != nil && m.shouldEnd(t)
+	ending := t != nil && t.Status.Terminal()
 	if !ending && m.workedElsewhere(t) {
 		m.dropLostPermissions(ctx, a)
 		m.endTaken(ctx, a, t)
@@ -782,6 +782,13 @@ func (m *Manager) resumeTickets(ctx context.Context, live []*state.Agent) (map[i
 			a.MovedTo = state.MoveTarget{}
 		}
 		m.background.note(t)
+		// Before anything resumes: one that isn't the user's resumes
+		// stopped. One whose ticket couldn't be read resumes as it was;
+		// its first sync stops it if need be, and the merge guard refuses
+		// its merges until the ticket can be read.
+		if m.lostAssignment(t) && m.slots.setUnassigned(t.ID, true) {
+			m.revokeMerge(ctx, t.ID)
+		}
 		checked[a.Ticket] = t
 	}
 	return checked, nil
@@ -850,7 +857,7 @@ func (m *Manager) resumeRecorded(ctx context.Context, rec *state.Agent) {
 		return
 	}
 	m.goStart(rec.Ticket, rec.Pool, admitHeld, func(ctx context.Context) {
-		_, _ = a.resumeAndWait(ctx, agentfsm.Resume{When: a.now(), Note: restartedNote, AdoptOnly: m.slots.hostDraining()})
+		_, _ = a.resumeAndWait(ctx, agentfsm.Resume{When: a.now(), Note: restartedNote, AdoptOnly: m.slots.paused(rec.Ticket)})
 	})
 }
 

@@ -332,6 +332,13 @@ var loggedRenderers = map[api.EventType]renderer{
 	api.EventMoved: typed(func(p *api.MovedPayload, _ *api.Event, _ *time.Location) string {
 		return fmt.Sprintf("ticket moved: %s → %s (%s)", p.From, p.To, p.Why)
 	}),
+	api.EventUnassigned: typed(func(p *api.AssignmentPayload, _ *api.Event, _ *time.Location) string {
+		if p.Assignee == "" {
+			return "stopped: its ticket is unassigned"
+		}
+		return "stopped: its ticket is assigned to " + p.Assignee
+	}),
+	api.EventReassigned: plain("carrying on: its ticket is assigned to you again"),
 	api.EventMovedOffHost: typed(func(p *api.MovedOffHostPayload, _ *api.Event, _ *time.Location) string {
 		return withDetail("ticket moved off this host", pushedText(p.Pushed))
 	}),

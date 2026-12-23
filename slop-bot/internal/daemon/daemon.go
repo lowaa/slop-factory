@@ -249,7 +249,7 @@ func (d *Daemon) open(ctx context.Context) error {
 	}); err != nil {
 		return err
 	}
-	if d.backend, err = backends.Open(ctx, &backends.Options{Config: o.Config, Paths: o.Paths, Logger: o.Logger, Clock: o.Clock,
+	if d.backend, err = backends.Open(ctx, &backends.Options{Config: o.Config, Live: d.live, Paths: o.Paths, Logger: o.Logger, Clock: o.Clock,
 		User: d.user, Machine: d.machine, Writes: d.state.Writes}); err != nil {
 		return err
 	}
@@ -318,7 +318,7 @@ func (d *Daemon) build(ctx context.Context) (*lifecycle.Group, error) {
 	}
 	d.guard = &toolGuard{
 		guard: mergeguard.New(&mergeguard.Options{
-			RequiredAssignee: d.backend.User, Machine: d.machine, Classifier: mergeguard.NewClassifier(git), Tickets: d.tickets, Grants: d.state.MergeGrants, Logger: o.Logger,
+			RequiredAssignee: d.user, Machine: d.machine, Classifier: mergeguard.NewClassifier(git), Tickets: d.tickets, Grants: d.state.MergeGrants, Logger: o.Logger,
 		}),
 		events: d.state.Events, logger: o.Logger,
 	}
@@ -503,7 +503,7 @@ func (d *Daemon) routes() {
 	ar := &agentRoutes{
 		agents: d.agents, history: d.state.Agents, inbox: d.state.Messages, asks: d.state.Messages, tickets: svc, views: views,
 		events: d.state.Events, autonomy: auto, guard: d.guard,
-		status: &statusReader{agents: d.state.Agents, live: d.agents, tickets: svc, activity: d.state.Events, reviews: d.state.Reviews,
+		status: &statusReader{user: d.user, agents: d.state.Agents, live: d.agents, tickets: svc, activity: d.state.Events, reviews: d.state.Reviews,
 			feed: d.tickets, now: o.Clock.Now,
 			debt: debts, autonomy: auto, cfg: o.Config, settings: d.live, workflow: workflowOn, triggers: d.triggers,
 			attention: d.attention(svc)},

@@ -66,26 +66,25 @@ type Options struct {
 
 // State is every store over one state.db.
 type State struct {
-	Agents             *Agents
-	Receipts           *TicketReceipts
-	Writes             *TicketWrites
-	Messages           *Messages
-	Events             *Events
-	Queue              *Queue
-	Cursors            *Cursors
-	Transcripts        *Transcripts
-	Settings           *Settings
-	Concurrency        *Concurrency
-	MergeGrants        *MergeGrants
-	Reviews            *Reviews
-	Debts              *Debts
-	Workflow           *WorkflowTickets
-	WorkflowSessions   *WorkflowSessions
-	WorkflowJournal    *WorkflowJournal
-	WorkflowDeliveries *WorkflowDeliveries
-	IssueShares        *IssueShares
-	GitHubWatches      *GitHubWatches
-	Pruner             *Pruner
+	Agents           *Agents
+	Receipts         *TicketReceipts
+	Writes           *TicketWrites
+	Messages         *Messages
+	Events           *Events
+	Queue            *Queue
+	Cursors          *Cursors
+	Transcripts      *Transcripts
+	Settings         *Settings
+	Concurrency      *Concurrency
+	MergeGrants      *MergeGrants
+	Reviews          *Reviews
+	Debts            *Debts
+	Workflow         *WorkflowTickets
+	WorkflowSessions *WorkflowSessions
+	WorkflowJournal  *WorkflowJournal
+	IssueShares      *IssueShares
+	GitHubWatches    *GitHubWatches
+	Pruner           *Pruner
 
 	// db is set only when State opened it, and so owns it.
 	db *sqlitex.DB
@@ -112,26 +111,25 @@ func New(db *sqlitex.DB, clk clock.Clock) *State {
 	events := newEvents(db, clk)
 	messages := &Messages{db: db, clock: clk}
 	return &State{
-		Receipts:           &TicketReceipts{db: db},
-		Writes:             &TicketWrites{db: db, clock: clk},
-		Agents:             &Agents{db: db, clock: clk, events: events},
-		Messages:           messages,
-		Events:             events,
-		Queue:              &Queue{db: db, clock: clk},
-		Cursors:            &Cursors{db: db, clock: clk},
-		Transcripts:        &Transcripts{db: db, clock: clk},
-		Settings:           &Settings{db: db, clock: clk, events: events},
-		Concurrency:        &Concurrency{db: db, clock: clk, events: events},
-		MergeGrants:        &MergeGrants{db: db, clock: clk},
-		Reviews:            &Reviews{db: db, clock: clk},
-		Debts:              &Debts{db: db, clock: clk},
-		Workflow:           &WorkflowTickets{db: db, clock: clk},
-		WorkflowSessions:   &WorkflowSessions{db: db, clock: clk},
-		WorkflowJournal:    &WorkflowJournal{db: db, clock: clk},
-		WorkflowDeliveries: &WorkflowDeliveries{db: db, clock: clk},
-		IssueShares:        &IssueShares{db: db, clock: clk},
-		GitHubWatches:      &GitHubWatches{db: db, messages: messages},
-		Pruner:             &Pruner{db: db, chunk: pruneChunk},
+		Receipts:         &TicketReceipts{db: db},
+		Writes:           &TicketWrites{db: db, clock: clk},
+		Agents:           &Agents{db: db, clock: clk, events: events},
+		Messages:         messages,
+		Events:           events,
+		Queue:            &Queue{db: db, clock: clk},
+		Cursors:          &Cursors{db: db, clock: clk},
+		Transcripts:      &Transcripts{db: db, clock: clk},
+		Settings:         &Settings{db: db, clock: clk, events: events},
+		Concurrency:      &Concurrency{db: db, clock: clk, events: events},
+		MergeGrants:      &MergeGrants{db: db, clock: clk},
+		Reviews:          &Reviews{db: db, clock: clk},
+		Debts:            &Debts{db: db, clock: clk},
+		Workflow:         &WorkflowTickets{db: db, clock: clk},
+		WorkflowSessions: &WorkflowSessions{db: db, clock: clk},
+		WorkflowJournal:  &WorkflowJournal{db: db, clock: clk},
+		IssueShares:      &IssueShares{db: db, clock: clk},
+		GitHubWatches:    &GitHubWatches{db: db, messages: messages},
+		Pruner:           &Pruner{db: db, chunk: pruneChunk},
 	}
 }
 

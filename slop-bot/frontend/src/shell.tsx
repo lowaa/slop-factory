@@ -21,6 +21,8 @@ import { screens, useRoute } from "./routes";
 import { Connected } from "./queries";
 import { Concurrency } from "./concurrency";
 import { DeletionSafety } from "./deletion_safety";
+import { GitHubWords } from "./github_words";
+import type { GetDashboardResponse as Snapshot } from "../../webapi/gen/slopbot/web/v1/web_pb";
 import "./shell.scss";
 
 interface ShellProps {
@@ -39,6 +41,17 @@ function Indicator({ connection }: { connection: Connection }) {
   );
 }
 
+function ServiceSettings({ data }: { data: Snapshot }) {
+  return (
+    <>
+      <Concurrency data={data} />
+      <DeletionSafety data={data} />
+      <GitHubWords data={data} />
+      <Retention />
+    </>
+  );
+}
+
 function Content({ connection, preferences, memory }: ShellProps & { memory: ChatMemory }) {
   const { section, scope } = useRoute();
   const appearance = useAppearance(preferences);
@@ -47,9 +60,7 @@ function Content({ connection, preferences, memory }: ShellProps & { memory: Cha
     return (
       <div className="settings">
         <Appearance {...appearance} />
-        {connection.snapshot && <Concurrency data={connection.snapshot} />}
-        {connection.snapshot && <DeletionSafety data={connection.snapshot} />}
-        {connection.snapshot && <Retention />}
+        {connection.snapshot && <ServiceSettings data={connection.snapshot} />}
         <h2>Connection</h2>
         <p>{status[connection.state]}</p>
         {connection.state !== "connected" && (connection.retry ? (

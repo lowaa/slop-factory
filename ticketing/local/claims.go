@@ -26,20 +26,8 @@ func (s *System) Release(ctx context.Context, by ident.Principal, id ident.Ticke
 // but every write wakes the feed, which delivers another process's writes to
 // the same file (see the package doc).
 func (s *System) setClaim(ctx context.Context, by ident.Principal, id ident.TicketID, to *tickets.Machine, check func(cur *tickets.Ticket) (bool, error)) (*tickets.Ticket, error) {
-	n, err := s.parseID(id)
-	if err != nil {
-		return nil, err
-	}
 	var out *tickets.Ticket
-	err = s.write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
-		a, err := s.actorFor(ctx, tx, by)
-		if err != nil {
-			return err
-		}
-		cur, err := s.loadTicket(ctx, tx, n, false)
-		if err != nil {
-			return err
-		}
+	err := s.withTicketTx(ctx, by, id, func(ctx context.Context, tx *sqlitex.Tx, a *actor, n int64, cur *tickets.Ticket) error {
 		changed, err := check(cur)
 		if err != nil {
 			return err
@@ -80,4 +68,24 @@ func (s *System) writeClaim(ctx context.Context, tx *sqlitex.Tx, w *claimWrite) 
 		return s.event(ctx, tx, w.by, tickets.EventReleased, w.n)
 	}
 	return nil
+}
+
+// withTicketTx parses id, checks the actor and loads the ticket in one write
+// transaction, so a claim or progress update judges and writes the same row.
+func (s *System) withTicketTx(ctx context.Context, by ident.Principal, id ident.TicketID, fn func(ctx context.Context, tx *sqlitex.Tx, a *actor, n int64, cur *tickets.Ticket) error) error {
+	n, err := s.parseID(id)
+	if err != nil {
+		return err
+	}
+	return s.write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		a, err := s.actorFor(ctx, tx, by)
+		if err != nil {
+			return err
+		}
+		cur, err := s.loadTicket(ctx, tx, n, false)
+		if err != nil {
+			return err
+		}
+		return fn(ctx, tx, a, n, cur)
+	})
 }

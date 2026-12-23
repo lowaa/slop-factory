@@ -1258,7 +1258,11 @@ type AgentStatus struct {
 	// can.
 	NetworkSince *timestamppb.Timestamp `protobuf:"bytes,20,opt,name=network_since,json=networkSince,proto3" json:"network_since,omitempty"`
 	// When slop-bot next tries its turn again (state network_wait).
-	NextTryAt     *timestamppb.Timestamp `protobuf:"bytes,21,opt,name=next_try_at,json=nextTryAt,proto3" json:"next_try_at,omitempty"`
+	NextTryAt *timestamppb.Timestamp `protobuf:"bytes,21,opt,name=next_try_at,json=nextTryAt,proto3" json:"next_try_at,omitempty"`
+	// Stopped because its ticket isn't assigned to slop-bot's user any more;
+	// assignee is who has it, empty for no one.
+	NotAssigned   bool   `protobuf:"varint,22,opt,name=not_assigned,json=notAssigned,proto3" json:"not_assigned,omitempty"`
+	Assignee      string `protobuf:"bytes,23,opt,name=assignee,proto3" json:"assignee,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1438,6 +1442,20 @@ func (x *AgentStatus) GetNextTryAt() *timestamppb.Timestamp {
 		return x.NextTryAt
 	}
 	return nil
+}
+
+func (x *AgentStatus) GetNotAssigned() bool {
+	if x != nil {
+		return x.NotAssigned
+	}
+	return false
+}
+
+func (x *AgentStatus) GetAssignee() string {
+	if x != nil {
+		return x.Assignee
+	}
+	return ""
 }
 
 type PoolUsage struct {
@@ -1852,7 +1870,7 @@ const file_slopbot_v1_daemon_proto_rawDesc = "" +
 	"\x11UnstartableTicket\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x10\n" +
-	"\x03why\x18\x03 \x01(\tR\x03why\"\xde\x05\n" +
+	"\x03why\x18\x03 \x01(\tR\x03why\"\x9d\x06\n" +
 	"\vAgentStatus\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06ticket\x18\x02 \x01(\tR\x06ticket\x12\x14\n" +
@@ -1875,7 +1893,9 @@ const file_slopbot_v1_daemon_proto_rawDesc = "" +
 	"\x10outlives_restart\x18\x12 \x01(\bR\x0foutlivesRestart\x12\x14\n" +
 	"\x05drain\x18\x13 \x01(\tR\x05drain\x12?\n" +
 	"\rnetwork_since\x18\x14 \x01(\v2\x1a.google.protobuf.TimestampR\fnetworkSince\x12:\n" +
-	"\vnext_try_at\x18\x15 \x01(\v2\x1a.google.protobuf.TimestampR\tnextTryAt\"I\n" +
+	"\vnext_try_at\x18\x15 \x01(\v2\x1a.google.protobuf.TimestampR\tnextTryAt\x12!\n" +
+	"\fnot_assigned\x18\x16 \x01(\bR\vnotAssigned\x12\x1a\n" +
+	"\bassignee\x18\x17 \x01(\tR\bassignee\"I\n" +
 	"\tPoolUsage\x12\x12\n" +
 	"\x04pool\x18\x01 \x01(\tR\x04pool\x12\x16\n" +
 	"\x06active\x18\x02 \x01(\x03R\x06active\x12\x10\n" +

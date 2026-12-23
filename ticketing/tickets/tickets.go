@@ -29,6 +29,15 @@ import (
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
+// LocalMode is implemented by a ticketing system that is one host's own
+// store, called directly rather than through a machine-authenticated server.
+// Such a store has no claims unless someone made them, so it may record
+// workflow progress on an unclaimed ticket; a caller through the server still
+// needs the ticket's claim.
+type LocalMode interface {
+	LocalMode() bool
+}
+
 // TicketingSystem is what slop-bot needs from a ticketing system.
 //
 // Every mutating call takes the acting principal: the user, or an agent
@@ -163,6 +172,13 @@ type TicketingSystem interface {
 	// child tickets in that same transaction. A refused event is a
 	// *WorkflowRefusal saying why nothing changed.
 	ChangeWorkflow(ctx context.Context, by ident.Principal, id ident.TicketID, change *WorkflowChange) (*WorkflowResult, error)
+	// RecordWorkflowProgress records what the host holding the ticket's claim
+	// has delivered and carried out for its workflow: the highest workflow
+	// message id it has delivered and the effect keys it has applied. The call
+	// is idempotent: the delivered id advances monotonically and applied
+	// effects are unioned, so repeating an update changes nothing. A host that
+	// does not hold the ticket's claim is refused with ErrClaimed.
+	RecordWorkflowProgress(ctx context.Context, by ident.Principal, id ident.TicketID, machine ident.MachineID, progress *WorkflowProgress) (*Workflow, error)
 }
 
 // FeedHealth is the feed's state as Health reports it.

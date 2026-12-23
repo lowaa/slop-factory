@@ -90,6 +90,10 @@ type Ticket struct {
 	// Harnesses are the agents the ticket has had, oldest first, on GET of
 	// one ticket only: where it ran, and where a move took it.
 	Harnesses []HarnessRun `json:"harnesses,omitempty"`
+	// StoppedAgent is, on GET of one ticket, its live agent on this host
+	// when the ticket isn't assigned to slop-bot's user: stopped until it is
+	// again.
+	StoppedAgent string `json:"stopped_agent,omitempty"`
 	// Workflow is set when the opt-in team workflow has a record for the
 	// ticket: its kind, current role and stage, epic link and PR.
 	Workflow *Workflow `json:"workflow,omitempty"`

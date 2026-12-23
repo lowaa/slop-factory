@@ -81,6 +81,9 @@ type pool struct {
 	// host is whether the user has cordoned or drained the host
 	// (hostservice.go).
 	host state.HostService
+	// away are the tickets no longer assigned to slop-bot's user, whose
+	// agents are stopped as a drain stops them (unassigned.go).
+	away map[ident.TicketID]bool
 	// writer records the queue's changes in state.db; pending are those
 	// the request being run has made, which it waits for (do).
 	writer  *queueWriter
@@ -124,6 +127,7 @@ func newSlotScheduler(m *Manager) *slotScheduler {
 		recoverAfter: map[ident.TicketID]*agent{},
 		streams:      map[ident.AgentID]int{},
 		guardTold:    map[string]time.Time{},
+		away:         map[ident.TicketID]bool{},
 		parker:       pk,
 	}
 	s.pool = p
@@ -467,8 +471,9 @@ func (s *slotScheduler) takeSlot(a *agent) (took, carried bool) {
 			}
 			return
 		}
-		// Nor does a host being drained: the turn waits for the uncordon.
-		if p.hostDraining() {
+		// Nor does a host being drained, or a ticket that isn't the user's:
+		// the turn waits for the uncordon, or for it to be theirs again.
+		if p.paused(a.ticket) {
 			p.enqueue(w)
 			return
 		}

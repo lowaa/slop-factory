@@ -70,6 +70,34 @@ func TestConformance(t *testing.T) {
 	conformance.RunReleases(t, newConformanceBackend)
 }
 
+// machineBackend opens local systems through a machine view, the way a
+// slop-tickets caller reaches its store; the conformance suite runs the same
+// progress checks on both the direct local store and this claimed side.
+type machineBackend struct{ inner *backend }
+
+func (b *machineBackend) Open(t *testing.T) tickets.TicketingSystem {
+	s := b.inner.open(t)
+	return machineSystem{TicketingSystem: s, raw: s}
+}
+
+type machineSystem struct {
+	tickets.TicketingSystem
+	raw *local.System
+}
+
+func (m machineSystem) RecordWorkflowProgress(ctx context.Context, by ident.Principal, id ident.TicketID, machine ident.MachineID, progress *tickets.WorkflowProgress) (*tickets.Workflow, error) {
+	return m.raw.ForMachine(machine, nil).RecordWorkflowProgress(ctx, by, id, machine, progress)
+}
+
+func newMachineConformanceBackend(t *testing.T, cfg *tickets.Config) conformance.Backend {
+	return &machineBackend{inner: newBackend(t, cfg)}
+}
+
+func TestConformanceMachineProgress(t *testing.T) {
+	t.Parallel()
+	conformance.Run(t, newMachineConformanceBackend)
+}
+
 // One SQLite writer makes one order across tickets, which local mode keeps.
 func TestConformanceTotalOrder(t *testing.T) {
 	t.Parallel()

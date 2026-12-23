@@ -148,6 +148,7 @@ func TestWorkflowTypesComeBack(t *testing.T) {
 		Parent: "1", Epic: "2",
 		Messages: []tickets.WorkflowMessage{{ID: 5, Ticket: "7", Kind: "handover", Body: "hi",
 			Stage: tickets.StageReviewing, Event: tickets.WorkflowEventApprove, CreatedAt: at}},
+		DeliveredMessageID: 5, AppliedEffects: []string{"stop", "merged"},
 		CreatedAt: at, UpdatedAt: at,
 	}
 	assert.Equal(t, wf, api.DecodeWorkflow(sent(t, api.EncodeWorkflow(wf))))
