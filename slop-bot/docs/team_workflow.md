@@ -142,3 +142,26 @@ reopen the ticket so it can act on them.
   in `merging` for the lead's close.
   With no forge, a person marks it done with the UI edit dialog, CLI, or MCP
   `ticket_update`.
+
+## Migrating old state.db workflows
+
+The team-workflow state used to live in `state.db` (`workflow_tickets` and
+`workflow_sessions`). `workflowmigrate.Run` moves those rows into the
+ticketing workflow tables, reading `state.db` read-only (nothing in it is
+created, migrated or written) and importing through
+`TicketingSystem.ImportWorkflow`.
+
+Before running it, stop slop-bot and back up both databases:
+
+- `state.db` and, if present, `state.db-wal` and `state.db-shm`;
+- the tickets database (`tickets.db`) that slop-bot uses for local ticketing.
+
+Run the migration before starting the daemon that uses the workflow tables.
+It is safe to run again after a crash or partial run: existing workflow rows
+are counted Existing and never overwritten; rows whose target ticket is gone
+are reported Missing and skipped. The report also lists any Corrections:
+a ticket's own status wins over a stale workflow row (finished/cancelled rows
+are moved to those stages, a reopened ticket goes back to the first stage),
+and old approved tasks return to `in_review` because their approval is not
+tied to a commit. A missing PR URL is looked up in the stored reviews; with
+no review either, the PR is left unknown and not closable by an agent.
