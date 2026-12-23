@@ -1,0 +1,129 @@
+package tickets
+
+import "github.com/lowaa/slop-factory/ticketing/ident"
+
+// WorkflowEventKind is the kind of a workflow event. It starts at 1 because
+// go-statechart treats the zero value as a forgotten transition.
+type WorkflowEventKind uint8
+
+const (
+	WorkflowEventStartWork WorkflowEventKind = iota + 1
+	WorkflowEventSubmit
+	WorkflowEventReviewerStart
+	WorkflowEventApprove
+	WorkflowEventRequestChanges
+	WorkflowEventMarkDone
+	WorkflowEventCancel
+	WorkflowEventReopen
+	WorkflowEventPRMerged
+	WorkflowEventPRHeadMoved
+	WorkflowEventPRClosed
+	WorkflowEventAppoint
+)
+
+func (k WorkflowEventKind) String() string {
+	names := [...]string{"", "start_work", "submit", "reviewer_start", "approve", "request_changes",
+		"mark_done", "cancel", "reopen", "pr_merged", "pr_head_moved", "pr_closed", "appoint"}
+	if int(k) < len(names) {
+		return names[k]
+	}
+	return "unknown"
+}
+
+// WorkflowEvent is what a transition fires. Caller is the actor the ticketing
+// system has already authenticated.
+type WorkflowEvent interface {
+	Kind() WorkflowEventKind
+	Caller() Actor
+}
+
+// WorkflowEventBase is embedded by every event so Caller is declared once.
+type WorkflowEventBase struct{ Who Actor }
+
+func (b WorkflowEventBase) Caller() Actor { return b.Who }
+
+type WorkflowStartWork struct{ WorkflowEventBase }
+
+func (WorkflowStartWork) Kind() WorkflowEventKind { return WorkflowEventStartWork }
+
+// WorkflowSubmit is a dev submitting for review or a lead submitting an epic.
+// PRs records every PR for the ticket; no PR means NoPRReason is set and
+// ReportedPR and CommitsOnBranch must both be false.
+type WorkflowSubmit struct {
+	WorkflowEventBase
+	PRs             []PullRequest
+	NoPRReason      string
+	ReportedPR      bool
+	CommitsOnBranch bool
+}
+
+func (WorkflowSubmit) Kind() WorkflowEventKind { return WorkflowEventSubmit }
+
+type WorkflowReviewerStart struct{ WorkflowEventBase }
+
+func (WorkflowReviewerStart) Kind() WorkflowEventKind { return WorkflowEventReviewerStart }
+
+// WorkflowApprove is a human or reviewer approval. A reviewer names the commit
+// it reviewed for every PR in Reviewed; a human's approval records the current heads.
+type WorkflowApprove struct {
+	WorkflowEventBase
+	Reviewed map[string]string
+}
+
+func (WorkflowApprove) Kind() WorkflowEventKind { return WorkflowEventApprove }
+
+type WorkflowRequestChanges struct {
+	WorkflowEventBase
+	Reason string
+}
+
+func (WorkflowRequestChanges) Kind() WorkflowEventKind { return WorkflowEventRequestChanges }
+
+type WorkflowMarkDone struct {
+	WorkflowEventBase
+	Reason string
+}
+
+func (WorkflowMarkDone) Kind() WorkflowEventKind { return WorkflowEventMarkDone }
+
+type WorkflowCancel struct {
+	WorkflowEventBase
+	WithChildren bool
+}
+
+func (WorkflowCancel) Kind() WorkflowEventKind { return WorkflowEventCancel }
+
+type WorkflowReopen struct{ WorkflowEventBase }
+
+func (WorkflowReopen) Kind() WorkflowEventKind { return WorkflowEventReopen }
+
+type WorkflowPRMerged struct {
+	WorkflowEventBase
+	PR, Head string
+}
+
+func (WorkflowPRMerged) Kind() WorkflowEventKind { return WorkflowEventPRMerged }
+
+type WorkflowPRHeadMoved struct {
+	WorkflowEventBase
+	PR, Head string
+}
+
+func (WorkflowPRHeadMoved) Kind() WorkflowEventKind { return WorkflowEventPRHeadMoved }
+
+type WorkflowPRClosed struct {
+	WorkflowEventBase
+	PR string
+}
+
+func (WorkflowPRClosed) Kind() WorkflowEventKind { return WorkflowEventPRClosed }
+
+// WorkflowAppoint is the scheduler recording a successor for a role after the
+// old owner is gone. The old dev stays in the worker set.
+type WorkflowAppoint struct {
+	WorkflowEventBase
+	Role  Role
+	Agent ident.AgentID
+}
+
+func (WorkflowAppoint) Kind() WorkflowEventKind { return WorkflowEventAppoint }
