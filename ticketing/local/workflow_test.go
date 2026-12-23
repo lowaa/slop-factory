@@ -58,6 +58,8 @@ func TestWorkflowErrors(t *testing.T) {
 	require.Error(t, err)
 	_, err = s.ChangeWorkflow(t.Context(), user, "not-an-id", change)
 	require.Error(t, err)
+	_, err = s.RecordWorkflowProgress(t.Context(), user, "not-an-id", "m1", &tickets.WorkflowProgress{})
+	require.Error(t, err)
 	_, err = s.EnsureWorkflow(t.Context(), user, &tickets.Workflow{
 		Ticket: tk.ID, Stage: tickets.StageLeadIntake,
 		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic, Lead: "lead"},

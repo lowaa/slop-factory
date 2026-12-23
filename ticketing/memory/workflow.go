@@ -92,7 +92,9 @@ func (s *Store) insertWorkflow(n int, w *tickets.Workflow) {
 	ctx.OpenChildren = nil
 	s.workflows[n] = &storedWorkflow{workflow: tickets.Workflow{
 		Ticket: ticketID(n), Stage: w.Stage, Ctx: ctx,
-		Parent: w.Parent, Epic: w.Epic, CreatedAt: created, UpdatedAt: updated,
+		Parent: w.Parent, Epic: w.Epic,
+		DeliveredMessageID: w.DeliveredMessageID, AppliedEffects: tickets.MergeWorkflowEffects(nil, w.AppliedEffects),
+		CreatedAt: created, UpdatedAt: updated,
 	}}
 }
 
@@ -146,6 +148,34 @@ func (s *Store) ChangeWorkflow(_ context.Context, by ident.Principal, id ident.T
 	return &tickets.WorkflowResult{Workflow: after, Effects: slices.Clone(step.Effects)}, nil
 }
 
+// RecordWorkflowProgress implements tickets.TicketingSystem. It advances the
+// delivered message id monotonically and unions applied effects, so a repeat
+// or an out-of-order update leaves the row at least where it was.
+func (s *Store) RecordWorkflowProgress(_ context.Context, by ident.Principal, id ident.TicketID, machine ident.MachineID, progress *tickets.WorkflowProgress) (*tickets.Workflow, error) {
+	s.mu.Lock()
+	defer s.unlock()
+	if _, err := s.actorFor(by); err != nil {
+		return nil, err
+	}
+	n, _, err := s.lookup(id)
+	if err != nil {
+		return nil, err
+	}
+	stored, ok := s.workflows[n]
+	if !ok {
+		return nil, fmt.Errorf("%w: ticket %d has no workflow", tickets.ErrNotFound, n)
+	}
+	cur := s.view(n, false)
+	if err := tickets.CheckLocalWorkflowProgress(by, cur, machine, progress); err != nil {
+		return nil, err
+	}
+	if progress.DeliveredMessageID > stored.workflow.DeliveredMessageID {
+		stored.workflow.DeliveredMessageID = progress.DeliveredMessageID
+	}
+	stored.workflow.AppliedEffects = tickets.MergeWorkflowEffects(stored.workflow.AppliedEffects, progress.AppliedEffects)
+	return s.viewOf(stored, n), nil
+}
+
 // syncWorkflowStatus moves the ticket's status when the stage changes in a
 // way the ticket status needs, under the same lock with usual event/blockers.
 type workflowStatusSync struct {
@@ -193,6 +223,7 @@ func (s *Store) viewOf(stored *storedWorkflow, n int) *tickets.Workflow {
 	wf.Ctx = *wf.Ctx.Clone()
 	wf.Ctx.OpenChildren = s.openChildren(n)
 	wf.Messages = slices.Clone(stored.messages)
+	wf.AppliedEffects = slices.Clone(wf.AppliedEffects)
 	return &wf
 }
 

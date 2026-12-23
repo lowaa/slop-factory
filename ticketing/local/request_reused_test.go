@@ -25,3 +25,26 @@ func TestUpdateReusedRequestIDIsSwallowed(t *testing.T) {
 	}
 	assert.ErrorIs(t, err, tickets.ErrRequestReused)
 }
+
+func TestRecordWorkflowProgressReusedRequestIDIsSwallowed(t *testing.T) {
+	t.Parallel()
+	s := newBackend(t, &tickets.Config{}).open(t)
+	u := ident.UserPrincipal()
+	id := file(t, s, "progress")
+	_, err := s.EnsureWorkflow(t.Context(), u, &tickets.Workflow{
+		Ticket: id, Stage: tickets.StageDevReady,
+		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Dev: "dev"},
+	})
+	require.NoError(t, err)
+	_, err = s.Claim(t.Context(), u, id, &tickets.Machine{ID: "m1"})
+	require.NoError(t, err)
+	ctx := tickets.WithRequestID(t.Context(), "progress-1")
+	first, err := s.RecordWorkflowProgress(ctx, u, id, "m1", &tickets.WorkflowProgress{DeliveredMessageID: 2})
+	require.NoError(t, err)
+	require.Equal(t, int64(2), first.DeliveredMessageID)
+	again, err := s.RecordWorkflowProgress(ctx, u, id, "m1", &tickets.WorkflowProgress{DeliveredMessageID: 2})
+	require.NoError(t, err)
+	assert.Equal(t, first.DeliveredMessageID, again.DeliveredMessageID)
+	_, err = s.RecordWorkflowProgress(ctx, u, id, "m1", &tickets.WorkflowProgress{DeliveredMessageID: 3})
+	assert.ErrorIs(t, err, tickets.ErrRequestReused)
+}
