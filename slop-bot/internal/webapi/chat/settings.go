@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"slices"
 
-	"connectrpc.com/connect"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/conversation"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
@@ -17,7 +16,7 @@ import (
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
-func (s *Service) GetChatOptions(context.Context, *connect.Request[pb.GetChatOptionsRequest]) (*connect.Response[pb.GetChatOptionsResponse], error) {
+func (s *Service) GetChatOptions(context.Context, *pb.GetChatOptionsRequest) (*pb.GetChatOptionsResponse, error) {
 	cfg := s.Current()
 	out := &pb.GetChatOptionsResponse{DefaultHarness: cfg.DefaultHarness, Capacity: orchestrator.Capacity, QueueLimit: orchestrator.QueueLimit}
 	for _, repo := range cfg.Repos {
@@ -41,7 +40,7 @@ func (s *Service) GetChatOptions(context.Context, *connect.Request[pb.GetChatOpt
 		}
 		out.Harnesses = append(out.Harnesses, h)
 	}
-	return connect.NewResponse(out), nil
+	return out, nil
 }
 
 var modelName = lazyPattern(`^[a-zA-Z0-9_][a-zA-Z0-9_./:@+\[\]-]{0,255}$`)

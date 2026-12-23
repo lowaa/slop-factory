@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/retention"
 	pb "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
@@ -17,11 +17,11 @@ type Retention struct{ Service *retention.Service }
 func retentionError(err error) error {
 	switch {
 	case errors.Is(err, retention.ErrInvalid):
-		return connect.NewError(connect.CodeInvalidArgument, retention.ErrInvalid)
+		return connect.NewError(connect.CodeInvalidArgument, retention.ErrInvalid.Error())
 	case errors.Is(err, retention.ErrEarly), errors.Is(err, retention.ErrStale):
-		return connect.NewError(connect.CodeFailedPrecondition, err)
+		return connect.NewError(connect.CodeFailedPrecondition, err.Error())
 	default:
-		return connect.NewError(connect.CodeUnavailable, errors.New("retention unavailable"))
+		return connect.NewError(connect.CodeUnavailable, "retention unavailable")
 	}
 }
 
@@ -36,8 +36,7 @@ func window(d time.Duration) string {
 	return config.ShortDuration(d)
 }
 
-func (s *Retention) PreviewRetention(ctx context.Context, r *connect.Request[pb.PreviewRetentionRequest]) (*connect.Response[pb.PreviewRetentionResponse], error) {
-	in := r.Msg
+func (s *Retention) PreviewRetention(ctx context.Context, in *pb.PreviewRetentionRequest) (*pb.PreviewRetentionResponse, error) {
 	plan, err := s.Service.Preview(ctx, retention.Scope{Kind: in.Kind, ID: in.Id, Days: in.Days})
 	if err != nil {
 		return nil, retentionError(err)
@@ -51,12 +50,12 @@ func (s *Retention) PreviewRetention(ctx context.Context, r *connect.Request[pb.
 		}
 		out.Groups = append(out.Groups, item)
 	}
-	return connect.NewResponse(out), nil
+	return out, nil
 }
 
-func (s *Retention) ConfirmRetention(ctx context.Context, r *connect.Request[pb.ConfirmRetentionRequest]) (*connect.Response[pb.ConfirmRetentionResponse], error) {
-	if err := s.Service.Confirm(ctx, r.Msg.Token, r.Msg.Action, r.Msg.ConfirmEarly); err != nil {
+func (s *Retention) ConfirmRetention(ctx context.Context, r *pb.ConfirmRetentionRequest) (*pb.ConfirmRetentionResponse, error) {
+	if err := s.Service.Confirm(ctx, r.Token, r.Action, r.ConfirmEarly); err != nil {
 		return nil, retentionError(err)
 	}
-	return connect.NewResponse(&pb.ConfirmRetentionResponse{}), nil
+	return &pb.ConfirmRetentionResponse{}, nil
 }

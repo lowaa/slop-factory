@@ -1,10 +1,11 @@
 package management
 
 import (
+	"errors"
 	"fmt"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/backends"
 	"github.com/lowaa/slop-factory/ticketing/api"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -16,6 +17,14 @@ func TestPartialWrite(t *testing.T) {
 	err := rpcError(fmt.Errorf("%w: private project: %w", backends.ErrPartialWrite, tickets.ErrNotFound))
 	require.Equal(t, connect.CodeAlreadyExists, connect.CodeOf(err))
 	require.NotContains(t, err.Error(), "private project")
+}
+
+// What a backend says of a failure can name private config and paths.
+func TestAnUnknownFailureIsPrivate(t *testing.T) {
+	t.Parallel()
+	err := rpcError(errors.New("open /private/path"))
+	require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
+	require.NotContains(t, err.Error(), "private")
 }
 
 // An older ticket server refused the change, so its outcome isn't in doubt.

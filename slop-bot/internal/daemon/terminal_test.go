@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/coder/websocket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -96,9 +96,9 @@ func (w *worker) event(name string) {
 
 func (w *worker) terminal() *pb.GetTerminalResponse {
 	w.t.Helper()
-	r, err := w.GetTerminal(w.ctx, connect.NewRequest(&pb.GetTerminalRequest{Agent: w.id, Prepare: true}))
+	r, err := w.GetTerminal(w.ctx, &pb.GetTerminalRequest{Agent: w.id, Prepare: true})
 	require.NoError(w.t, err)
-	return r.Msg
+	return r
 }
 
 func (w *worker) dial(path, protocol, origin string) (*websocket.Conn, *http.Response, error) {
@@ -230,7 +230,7 @@ func TestTerminalHandshake(t *testing.T) {
 	t.Parallel()
 	b := openBrowser(t, testPaths(t))
 	w := startWorker(t, b, b.ctl)
-	_, err := b.GetTerminal(w.ctx, connect.NewRequest(&pb.GetTerminalRequest{Agent: "1", Prepare: true}))
+	_, err := b.GetTerminal(w.ctx, &pb.GetTerminalRequest{Agent: "1", Prepare: true})
 	assert.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
 	protocol := w.terminal().Protocol
 	origin := "http://" + b.d.web.Addr()

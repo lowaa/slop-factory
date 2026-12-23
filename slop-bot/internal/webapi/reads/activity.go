@@ -7,10 +7,10 @@ import (
 	"slices"
 	"time"
 
-	"connectrpc.com/connect"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	pb "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
+	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1/webv1connect"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -19,8 +19,8 @@ const batchSize = 32
 
 // FollowActivity reads one page at a time. A stalled write never holds
 // a database reader or queues more pages in memory.
-func (s *Service) FollowActivity(ctx context.Context, r *connect.Request[pb.FollowActivityRequest], stream *connect.ServerStream[pb.FollowActivityResponse]) error {
-	after := r.Msg.After
+func (s *Service) FollowActivity(ctx context.Context, r *pb.FollowActivityRequest, stream webv1connect.WebServiceFollowActivityServerStream) error {
+	after := r.After
 	if after < 0 {
 		return rpcError(tickets.ErrInvalid)
 	}

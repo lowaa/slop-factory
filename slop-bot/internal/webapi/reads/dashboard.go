@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"connectrpc.com/connect"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
@@ -19,7 +18,7 @@ import (
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
-func (s *Service) GetDashboard(ctx context.Context, _ *connect.Request[pb.GetDashboardRequest]) (*connect.Response[pb.GetDashboardResponse], error) {
+func (s *Service) GetDashboard(ctx context.Context, _ *pb.GetDashboardRequest) (*pb.GetDashboardResponse, error) {
 	// Take the watermark first. A concurrent commit may already be visible
 	// here and invalidate this snapshot again, but can never fall in a gap.
 	seq, err := s.Events.Latest(ctx)
@@ -69,7 +68,7 @@ func (s *Service) GetDashboard(ctx context.Context, _ *connect.Request[pb.GetDas
 	if err := s.details(ctx, out); err != nil {
 		return nil, rpcError(err)
 	}
-	return connect.NewResponse(out), nil
+	return out, nil
 }
 
 func (s *Service) capacity(out *pb.GetDashboardResponse, st *api.Status) {

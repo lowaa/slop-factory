@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"connectrpc.com/connect"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/liveconfig"
@@ -58,8 +57,7 @@ func (s *Service) available(name string) bool {
 	return s.Loaded(name)
 }
 
-func (s *Service) CreateTicket(ctx context.Context, r *connect.Request[pb.CreateTicketRequest]) (*connect.Response[pb.CreateTicketResponse], error) {
-	in := r.Msg
+func (s *Service) CreateTicket(ctx context.Context, in *pb.CreateTicketRequest) (*pb.CreateTicketResponse, error) {
 	id, err := s.submit(ctx, in.RequestId, in, func(ctx context.Context) (string, error) {
 		if !s.available(in.Spec.GetHarness()) {
 			return "", liveconfig.ErrNotLoaded
@@ -77,8 +75,7 @@ func (s *Service) CreateTicket(ctx context.Context, r *connect.Request[pb.Create
 	return result(&pb.CreateTicketResponse{Id: id}, err)
 }
 
-func (s *Service) CommentTicket(ctx context.Context, r *connect.Request[pb.CommentTicketRequest]) (*connect.Response[pb.CommentTicketResponse], error) {
-	in := r.Msg
+func (s *Service) CommentTicket(ctx context.Context, in *pb.CommentTicketRequest) (*pb.CommentTicketResponse, error) {
 	id, err := s.submit(ctx, in.RequestId, in, func(ctx context.Context) (string, error) {
 		comment, err := s.Tickets.Comment(ctx, ident.UserPrincipal(), ident.TicketID(in.Id), in.Body)
 		if err != nil {
@@ -89,8 +86,7 @@ func (s *Service) CommentTicket(ctx context.Context, r *connect.Request[pb.Comme
 	return result(&pb.CommentTicketResponse{Id: id}, err)
 }
 
-func (s *Service) EditTicket(ctx context.Context, r *connect.Request[pb.EditTicketRequest]) (*connect.Response[pb.EditTicketResponse], error) {
-	in := r.Msg
+func (s *Service) EditTicket(ctx context.Context, in *pb.EditTicketRequest) (*pb.EditTicketResponse, error) {
 	ch := &tickets.TicketChange{Title: in.Title, Body: in.Body, AutoMerge: in.AutoMerge, Background: in.Background, IfVersion: &in.Version}
 	if in.Repos != nil {
 		ch.Repos = &in.Repos.Names
@@ -123,23 +119,21 @@ func (s *Service) EditTicket(ctx context.Context, r *connect.Request[pb.EditTick
 	return result(&pb.EditTicketResponse{}, err)
 }
 
-func (s *Service) AssignTicket(ctx context.Context, r *connect.Request[pb.AssignTicketRequest]) (*connect.Response[pb.AssignTicketResponse], error) {
-	in := r.Msg
+func (s *Service) AssignTicket(ctx context.Context, in *pb.AssignTicketRequest) (*pb.AssignTicketResponse, error) {
 	err := s.Tickets.AssignVersion(ctx, ident.UserPrincipal(), ident.TicketID(in.Id), in.Assignee, in.Version)
 	return result(&pb.AssignTicketResponse{}, err)
 }
 
-func (s *Service) ChangeBlocker(ctx context.Context, r *connect.Request[pb.ChangeBlockerRequest]) (*connect.Response[pb.ChangeBlockerResponse], error) {
+func (s *Service) ChangeBlocker(ctx context.Context, r *pb.ChangeBlockerRequest) (*pb.ChangeBlockerResponse, error) {
 	change := s.Tickets.AddBlocker
-	if r.Msg.Remove {
+	if r.Remove {
 		change = s.Tickets.RemoveBlocker
 	}
-	_, err := change(ctx, ident.UserPrincipal(), ident.TicketID(r.Msg.Id), ident.TicketID(r.Msg.Blocker))
+	_, err := change(ctx, ident.UserPrincipal(), ident.TicketID(r.Id), ident.TicketID(r.Blocker))
 	return result(&pb.ChangeBlockerResponse{}, err)
 }
 
-func (s *Service) MoveTicket(ctx context.Context, r *connect.Request[pb.MoveTicketRequest]) (*connect.Response[pb.MoveTicketResponse], error) {
-	in := r.Msg
+func (s *Service) MoveTicket(ctx context.Context, in *pb.MoveTicketRequest) (*pb.MoveTicketResponse, error) {
 	if in.Agent == "" || in.Version == "" {
 		return nil, rpcError(tickets.ErrInvalid)
 	}
@@ -147,46 +141,44 @@ func (s *Service) MoveTicket(ctx context.Context, r *connect.Request[pb.MoveTick
 	return result(&pb.MoveTicketResponse{}, err)
 }
 
-func (s *Service) ChangeConcurrency(ctx context.Context, r *connect.Request[pb.ChangeConcurrencyRequest]) (*connect.Response[pb.ChangeConcurrencyResponse], error) {
-	v := r.Msg.Expected
+func (s *Service) ChangeConcurrency(ctx context.Context, r *pb.ChangeConcurrencyRequest) (*pb.ChangeConcurrencyResponse, error) {
+	v := r.Expected
 	expected := &config.Setting{Key: v.GetKey(), Value: v.GetValue(), Source: config.Source(v.GetSource())}
-	err := s.Live.OverrideConcurrency(ctx, ident.UserPrincipal(), expected, r.Msg.Value)
+	err := s.Live.OverrideConcurrency(ctx, ident.UserPrincipal(), expected, r.Value)
 	if err == nil {
 		s.Agents.Kick()
 	}
 	return result(&pb.ChangeConcurrencyResponse{}, err)
 }
 
-func (s *Service) ChangeDeletionSafety(ctx context.Context, r *connect.Request[pb.ChangeDeletionSafetyRequest]) (*connect.Response[pb.ChangeDeletionSafetyResponse], error) {
-	v := r.Msg.Expected
+func (s *Service) ChangeDeletionSafety(ctx context.Context, r *pb.ChangeDeletionSafetyRequest) (*pb.ChangeDeletionSafetyResponse, error) {
+	v := r.Expected
 	expected := &config.Setting{Key: v.GetKey(), Value: strconv.FormatBool(v.GetOn()), Source: config.Source(v.GetSource())}
-	err := s.Live.OverrideSwitch(ctx, ident.UserPrincipal(), expected, r.Msg.On)
+	err := s.Live.OverrideSwitch(ctx, ident.UserPrincipal(), expected, r.On)
 	return result(&pb.ChangeDeletionSafetyResponse{}, err)
 }
 
-func (s *Service) PreviewShare(ctx context.Context, r *connect.Request[pb.PreviewShareRequest]) (*connect.Response[pb.PreviewShareResponse], error) {
-	in := r.Msg
+func (s *Service) PreviewShare(ctx context.Context, in *pb.PreviewShareRequest) (*pb.PreviewShareResponse, error) {
 	p, err := s.Sharing.Preview(ctx, ident.UserPrincipal(), ident.TicketID(in.Id), &sharing.Request{Issue: int(in.Issue), PrivateRepo: in.PrivateRepo})
 	if err != nil {
 		return nil, rpcError(err)
 	}
-	return connect.NewResponse(&pb.PreviewShareResponse{
+	return &pb.PreviewShareResponse{
 		Project: p.Project, Private: p.Private, Issue: int64(p.Issue), IssueTitle: p.IssueTitle,
 		Title: p.Title, Body: p.Body, Comment: p.Comment, Notes: p.Notes, Approval: p.Approval,
-	}), nil
+	}, nil
 }
 
-func (s *Service) ShareTicket(ctx context.Context, r *connect.Request[pb.ShareTicketRequest]) (*connect.Response[pb.ShareTicketResponse], error) {
-	in := r.Msg
+func (s *Service) ShareTicket(ctx context.Context, in *pb.ShareTicketRequest) (*pb.ShareTicketResponse, error) {
 	res, err := s.Sharing.Share(ctx, ident.UserPrincipal(), ident.TicketID(in.Id),
 		&sharing.Request{Issue: int(in.Issue), PrivateRepo: in.PrivateRepo, Approval: in.Approval})
 	if err != nil {
 		return nil, rpcError(err)
 	}
-	return connect.NewResponse(&pb.ShareTicketResponse{Pending: res.Pending != ""}), nil
+	return &pb.ShareTicketResponse{Pending: res.Pending != ""}, nil
 }
 
-func (s *Service) UnshareTicket(ctx context.Context, r *connect.Request[pb.UnshareTicketRequest]) (*connect.Response[pb.UnshareTicketResponse], error) {
-	_, err := s.Sharing.Unshare(ctx, ident.UserPrincipal(), ident.TicketID(r.Msg.Id))
+func (s *Service) UnshareTicket(ctx context.Context, r *pb.UnshareTicketRequest) (*pb.UnshareTicketResponse, error) {
+	_, err := s.Sharing.Unshare(ctx, ident.UserPrincipal(), ident.TicketID(r.Id))
 	return result(&pb.UnshareTicketResponse{}, err)
 }

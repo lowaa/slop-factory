@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 
-	"connectrpc.com/connect"
 	webv1 "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
 )
 
@@ -50,12 +49,12 @@ func (s *service) availablePages() []Page {
 	return out
 }
 
-func (s *service) ListPages(context.Context, *connect.Request[webv1.ListPagesRequest]) (*connect.Response[webv1.ListPagesResponse], error) {
+func (s *service) ListPages(context.Context, *webv1.ListPagesRequest) (*webv1.ListPagesResponse, error) {
 	res := &webv1.ListPagesResponse{}
 	for _, p := range s.availablePages() {
 		res.Pages = append(res.Pages, &webv1.WebPage{Id: p.ID, Name: p.Name, Summary: p.Summary, Path: p.Path})
 	}
-	return connect.NewResponse(res), nil
+	return res, nil
 }
 
 // serveRoot answers /. The landing page takes no query, so one there is an

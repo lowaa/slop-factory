@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -23,6 +23,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
 	pb "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
 	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1/webv1connect"
+	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/webapitest"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -73,38 +74,28 @@ func browserWith(t *testing.T, p *paths.Paths, configure func(*Daemon, *fake.Con
 	base := "http://" + d.web.Addr()
 	client := &http.Client{Transport: &http.Transport{}}
 	t.Cleanup(client.CloseIdleConnections)
-	origin := connect.WithInterceptors(connect.UnaryInterceptorFunc(func(next connect.UnaryFunc) connect.UnaryFunc {
-		return func(ctx context.Context, r connect.AnyRequest) (connect.AnyResponse, error) {
-			r.Header().Set("Origin", base)
-			return next(ctx, r)
-		}
-	}))
+	page := webapitest.Client(client, base)
 	return &browser{
-		ChatServiceClient:          webv1connect.NewChatServiceClient(client, base+"/api", origin),
-		RetentionServiceClient:     webv1connect.NewRetentionServiceClient(client, base+"/api", origin),
-		TicketContextServiceClient: webv1connect.NewTicketContextServiceClient(client, base+"/api", origin),
-		SchedulingServiceClient:    webv1connect.NewSchedulingServiceClient(client, base+"/api", origin),
-		CapacityServiceClient:      webv1connect.NewCapacityServiceClient(client, base+"/api", origin),
-		SettingsServiceClient:      webv1connect.NewSettingsServiceClient(client, base+"/api", origin),
-		SharingServiceClient:       webv1connect.NewSharingServiceClient(client, base+"/api", origin),
-		ManagementServiceClient:    webv1connect.NewManagementServiceClient(client, base+"/api", origin),
-		WebServiceClient:           webv1connect.NewWebServiceClient(client, base+"/api", origin),
+		ChatServiceClient:          webv1connect.NewChatServiceClient(page),
+		RetentionServiceClient:     webv1connect.NewRetentionServiceClient(page),
+		TicketContextServiceClient: webv1connect.NewTicketContextServiceClient(page),
+		SchedulingServiceClient:    webv1connect.NewSchedulingServiceClient(page),
+		CapacityServiceClient:      webv1connect.NewCapacityServiceClient(page),
+		SettingsServiceClient:      webv1connect.NewSettingsServiceClient(page),
+		SharingServiceClient:       webv1connect.NewSharingServiceClient(page),
+		ManagementServiceClient:    webv1connect.NewManagementServiceClient(page),
+		WebServiceClient:           webv1connect.NewWebServiceClient(page),
 		d:                          d, cli: userClient(p), stop: stop, ctl: ctl,
 	}
 }
 
-func streamRequest[T any](b *browser, m *T) *connect.Request[T] {
-	r := connect.NewRequest(m)
-	r.Header().Set("Origin", "http://"+b.d.web.Addr())
-	return r
-}
-
 func (b *browser) dashboard(t *testing.T) *pb.GetDashboardResponse {
 	t.Helper()
-	resp, err := b.GetDashboard(t.Context(), connect.NewRequest(&pb.GetDashboardRequest{}))
+	ctx, info := connect.NewClientContext(t.Context())
+	resp, err := b.GetDashboard(ctx, &pb.GetDashboardRequest{})
 	require.NoError(t, err)
-	assert.Equal(t, "no-store", resp.Header().Get("Cache-Control"))
-	return resp.Msg
+	assert.Equal(t, "no-store", info.ResponseHeader().Get("Cache-Control"))
+	return resp
 }
 
 func (b *browser) file(t *testing.T, n *api.NewTicket) string {
@@ -171,17 +162,17 @@ func TestWebDashboardAndTicket(t *testing.T) {
 		assert.Equal(t, []any{it.Kind, int64(it.Count), it.Agent, it.Ticket, it.Ask, it.Messages},
 			[]any{got.Kind, got.Count, got.Agent, got.Ticket, got.Ask, got.MessageIds}, "the page's item %d is status's", i)
 	}
-	detail, err := b.GetTicket(ctx, connect.NewRequest(&pb.GetTicketRequest{Id: id}))
+	detail, err := b.GetTicket(ctx, &pb.GetTicketRequest{Id: id})
 	require.NoError(t, err)
-	assert.Len(t, detail.Msg.Questions, 2)
-	assert.Equal(t, "a1", detail.Msg.Runs[0].Agent)
-	assert.Equal(t, "note", detail.Msg.Comments[len(detail.Msg.Comments)-1].Body)
-	assert.Equal(t, first, detail.Msg.AllBlockers[0].Id)
-	assert.Contains(t, detail.Msg.Body, "details")
-	assert.NotContains(t, detail.Msg.String(), "canary")
-	blocker, err := b.GetTicket(ctx, connect.NewRequest(&pb.GetTicketRequest{Id: first}))
+	assert.Len(t, detail.Questions, 2)
+	assert.Equal(t, "a1", detail.Runs[0].Agent)
+	assert.Equal(t, "note", detail.Comments[len(detail.Comments)-1].Body)
+	assert.Equal(t, first, detail.AllBlockers[0].Id)
+	assert.Contains(t, detail.Body, "details")
+	assert.NotContains(t, detail.String(), "canary")
+	blocker, err := b.GetTicket(ctx, &pb.GetTicketRequest{Id: first})
 	require.NoError(t, err)
-	assert.Equal(t, id, blocker.Msg.Blocks[0].Id)
+	assert.Equal(t, id, blocker.Blocks[0].Id)
 	after, err := st.Messages.Unread(ctx, state.UserParty)
 	require.NoError(t, err)
 	assert.Equal(t, before, after)
@@ -229,28 +220,29 @@ func TestWebHistory(t *testing.T) {
 	first := b.file(t, &api.NewTicket{Title: "first", Status: "open"})
 	second := b.file(t, &api.NewTicket{Title: "second", Status: "open"})
 	q := &pb.ListTicketsRequest{PageSize: 1, Statuses: []string{"open"}}
-	page, err := b.ListTickets(ctx, connect.NewRequest(q))
+	page, err := b.ListTickets(ctx, q)
 	require.NoError(t, err)
-	assert.Equal(t, first, page.Msg.Tickets[0].Id)
-	q.PageToken = page.Msg.NextPageToken
+	assert.Equal(t, first, page.Tickets[0].Id)
+	q.PageToken = page.NextPageToken
 	require.NotEmpty(t, q.PageToken)
-	more, err := b.ListTickets(ctx, connect.NewRequest(q))
+	more, err := b.ListTickets(ctx, q)
 	require.NoError(t, err)
-	assert.Equal(t, second, more.Msg.Tickets[0].Id)
-	assert.Empty(t, more.Msg.NextPageToken)
+	assert.Equal(t, second, more.Tickets[0].Id)
+	assert.Empty(t, more.NextPageToken)
 	for _, bad := range []*pb.ListTicketsRequest{{PageToken: "canary"}, {Statuses: []string{"canary"}}} {
-		_, err = b.ListTickets(ctx, connect.NewRequest(bad))
+		_, err = b.ListTickets(ctx, bad)
 		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 		assert.NotContains(t, err.Error(), "canary")
 	}
-	_, err = b.GetTicket(ctx, connect.NewRequest(&pb.GetTicketRequest{Id: "999"}))
+	_, err = b.GetTicket(ctx, &pb.GetTicketRequest{Id: "999"})
 	assert.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
 }
 
-func (b *browser) activity(t *testing.T, ctx context.Context, seq int64) *connect.ServerStreamForClient[pb.FollowActivityResponse] {
+func (b *browser) activity(t *testing.T, ctx context.Context, seq int64) *webapitest.Stream[pb.FollowActivityResponse] {
 	t.Helper()
-	stream, err := b.FollowActivity(ctx, streamRequest(b, &pb.FollowActivityRequest{After: seq}))
+	from, err := b.FollowActivity(ctx, &pb.FollowActivityRequest{After: seq})
 	require.NoError(t, err)
+	stream := webapitest.Read(from)
 	t.Cleanup(func() { _ = stream.Close() })
 	require.True(t, stream.Receive(), "%v", stream.Err())
 	require.Equal(t, seq, stream.Msg().Cursor)
@@ -302,8 +294,9 @@ func TestWebExpiredActivity(t *testing.T) {
 	_, err = b.d.state.Events.Append(ctx, &state.NewEvent{Type: "agent.state"})
 	require.NoError(t, err)
 	for _, after := range []int64{0, 1, 999, -1} {
-		stream, err := b.FollowActivity(ctx, streamRequest(b, &pb.FollowActivityRequest{After: after}))
+		from, err := b.FollowActivity(ctx, &pb.FollowActivityRequest{After: after})
 		require.NoError(t, err)
+		stream := webapitest.Read(from)
 		for stream.Receive() {
 			require.Empty(t, stream.Msg().Events)
 		}
@@ -343,13 +336,14 @@ func TestWebScriptedWorker(t *testing.T) {
 	dash := b.dashboard(t)
 	require.Len(t, dash.Agents, 1)
 	id := dash.Agents[0].Id
-	snap, err := b.GetTranscript(ctx, connect.NewRequest(&pb.GetTranscriptRequest{Agent: id}))
+	snap, err := b.GetTranscript(ctx, &pb.GetTranscriptRequest{Agent: id})
 	require.NoError(t, err)
-	require.NotEmpty(t, snap.Msg.Entries)
+	require.NotEmpty(t, snap.Entries)
 	readCtx, stop := context.WithCancel(ctx)
 	defer stop()
-	stream, err := b.FollowTranscript(readCtx, streamRequest(b, &pb.FollowTranscriptRequest{After: snap.Msg.Cursor}))
+	streamFrom, err := b.FollowTranscript(readCtx, &pb.FollowTranscriptRequest{After: snap.Cursor})
 	require.NoError(t, err)
+	stream := webapitest.Read(streamFrom)
 	t.Cleanup(func() { _ = stream.Close() })
 	require.True(t, stream.Receive())
 	assert.Empty(t, stream.Msg().Entries)
@@ -369,8 +363,9 @@ func TestWebScriptedWorker(t *testing.T) {
 	// The worker can continue with no readers, including while disconnected.
 	_, err = session.Do(ctx, fake.Command{Cmd: fake.CmdText, Text: "second reply"})
 	require.NoError(t, err)
-	next, err := b.FollowTranscript(ctx, streamRequest(b, &pb.FollowTranscriptRequest{After: after}))
+	nextFrom, err := b.FollowTranscript(ctx, &pb.FollowTranscriptRequest{After: after})
 	require.NoError(t, err)
+	next := webapitest.Read(nextFrom)
 	t.Cleanup(func() { _ = next.Close() })
 	require.True(t, next.Receive())
 	require.Len(t, next.Msg().Entries, 1)
@@ -386,20 +381,21 @@ func TestWebTranscriptHistory(t *testing.T) {
 	liveAgent(t, b.d, p, "1")
 	entries := []transcript.Entry{{Kind: transcript.User, Text: "first"}, {Kind: transcript.ToolCall, Tool: "exec", Text: "canary"}, {Kind: transcript.Assistant, Text: "api_key=canary"}}
 	b.archive(t, entries)
-	newest, err := b.GetTranscript(ctx, connect.NewRequest(&pb.GetTranscriptRequest{Agent: "a1", PageSize: 2}))
+	newest, err := b.GetTranscript(ctx, &pb.GetTranscriptRequest{Agent: "a1", PageSize: 2})
 	require.NoError(t, err)
-	assert.NotContains(t, newest.Msg.String(), "canary")
-	require.Len(t, newest.Msg.Entries, 2)
-	assert.Equal(t, int64(2), newest.Msg.Entries[0].Position)
-	assert.Equal(t, int64(3), newest.Msg.Cursor.Position)
-	older, err := b.GetTranscript(ctx, connect.NewRequest(&pb.GetTranscriptRequest{Agent: "a1", Before: newest.Msg.Older}))
+	assert.NotContains(t, newest.String(), "canary")
+	require.Len(t, newest.Entries, 2)
+	assert.Equal(t, int64(2), newest.Entries[0].Position)
+	assert.Equal(t, int64(3), newest.Cursor.Position)
+	older, err := b.GetTranscript(ctx, &pb.GetTranscriptRequest{Agent: "a1", Before: newest.Older})
 	require.NoError(t, err)
-	require.Len(t, older.Msg.Entries, 1)
-	assert.Equal(t, "first", older.Msg.Entries[0].Text)
-	assert.Nil(t, older.Msg.Older)
+	require.Len(t, older.Entries, 1)
+	assert.Equal(t, "first", older.Entries[0].Text)
+	assert.Nil(t, older.Older)
 	b.archive(t, append(entries, transcript.Entry{Kind: transcript.Assistant, Text: "gap"}))
-	stream, err := b.FollowTranscript(ctx, streamRequest(b, &pb.FollowTranscriptRequest{After: newest.Msg.Cursor}))
+	from, err := b.FollowTranscript(ctx, &pb.FollowTranscriptRequest{After: newest.Cursor})
 	require.NoError(t, err)
+	stream := webapitest.Read(from)
 	t.Cleanup(func() { _ = stream.Close() })
 	require.True(t, stream.Receive())
 	require.Len(t, stream.Msg().Entries, 1)
@@ -419,8 +415,9 @@ func TestWebTranscriptHistory(t *testing.T) {
 		entries = append(entries, transcript.Entry{Kind: transcript.Assistant, Text: "next"})
 	}
 	b.archive(t, entries)
-	resumed, err := b.FollowTranscript(ctx, streamRequest(b, &pb.FollowTranscriptRequest{After: cursor}))
+	resumedFrom, err := b.FollowTranscript(ctx, &pb.FollowTranscriptRequest{After: cursor})
 	require.NoError(t, err)
+	resumed := webapitest.Read(resumedFrom)
 	t.Cleanup(func() { _ = resumed.Close() })
 	pos := cursor.Position
 	for resumed.Receive() {
@@ -435,10 +432,11 @@ func TestWebTranscriptHistory(t *testing.T) {
 	assert.Equal(t, int64(len(entries)), pos)
 	entries[3].Text = "replacement"
 	b.archive(t, entries)
-	_, err = b.GetTranscript(ctx, connect.NewRequest(&pb.GetTranscriptRequest{Agent: "a1", Before: cursor}))
+	_, err = b.GetTranscript(ctx, &pb.GetTranscriptRequest{Agent: "a1", Before: cursor})
 	assert.Equal(t, connect.CodeOutOfRange, connect.CodeOf(err))
-	stale, err := b.FollowTranscript(ctx, streamRequest(b, &pb.FollowTranscriptRequest{After: cursor}))
+	staleFrom, err := b.FollowTranscript(ctx, &pb.FollowTranscriptRequest{After: cursor})
 	require.NoError(t, err)
+	stale := webapitest.Read(staleFrom)
 	require.False(t, stale.Receive())
 	assert.Equal(t, connect.CodeOutOfRange, connect.CodeOf(stale.Err()))
 	require.NoError(t, stale.Close())
@@ -475,16 +473,17 @@ func TestWebMissingTranscript(t *testing.T) {
 	p := testPaths(t)
 	b := openBrowser(t, p)
 	ctx := t.Context()
-	req := connect.NewRequest(&pb.GetTranscriptRequest{Agent: "a1"})
+	req := &pb.GetTranscriptRequest{Agent: "a1"}
 	_, err := b.GetTranscript(ctx, req)
 	assert.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
 	liveAgent(t, b.d, p, "1")
 	empty, err := b.GetTranscript(ctx, req)
 	require.NoError(t, err)
-	assert.Empty(t, empty.Msg.Entries)
-	assert.Zero(t, empty.Msg.Cursor.Position)
-	stream, err := b.FollowTranscript(ctx, streamRequest(b, &pb.FollowTranscriptRequest{After: empty.Msg.Cursor}))
+	assert.Empty(t, empty.Entries)
+	assert.Zero(t, empty.Cursor.Position)
+	from, err := b.FollowTranscript(ctx, &pb.FollowTranscriptRequest{After: empty.Cursor})
 	require.NoError(t, err)
+	stream := webapitest.Read(from)
 	t.Cleanup(func() { _ = stream.Close() })
 	require.True(t, stream.Receive())
 	require.Empty(t, stream.Msg().Entries)
