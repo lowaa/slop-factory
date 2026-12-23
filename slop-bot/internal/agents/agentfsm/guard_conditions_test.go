@@ -38,8 +38,8 @@ func TestEachConditionOfAGuardCounts(t *testing.T) {
 		"current: one being resumed":           {currentConv, running(resuming), Ready{firstConv()}, []State{Idle}, false},
 		"current: the running one's":           {currentConv, running(same), Ready{firstConv()}, []State{Idle}, true},
 
-		"deliverable: between turns": {canRetryLimit, running(same), LimitCleared{When: now()}, []State{LimitWait, NoTurn}, true},
-		"deliverable: in a turn":     {canRetryLimit, running(same), LimitCleared{When: now()}, []State{Working, Turning}, false},
+		"deliverable: between turns": {canRetry, running(same), LimitCleared{When: now()}, []State{LimitWait, NoTurn}, true},
+		"deliverable: in a turn":     {canRetry, running(same), LimitCleared{When: now()}, []State{Working, Turning}, false},
 
 		"abandonable: another attach's call": {abandonable, running(waitsOnCall), AttachAbandoned{When: now(), Call: 6}, []State{Attaching}, false},
 		"abandonable: nothing left to stop": {abandonable, func() *agentCtx { c := newCtx(); waitsOnCall(c); return c }(),

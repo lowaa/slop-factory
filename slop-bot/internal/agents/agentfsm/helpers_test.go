@@ -19,7 +19,7 @@ var t0 = time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
 func now() When { return When{At: t0} }
 
 // testPolicy is the configuration's defaults.
-var testPolicy = Policy{Nudges: 3, Recoveries: 3, HeldRetry: 2 * time.Second, ParkGrace: 10 * time.Second}
+var testPolicy = Policy{Nudges: 3, Recoveries: 3, HeldRetry: 2 * time.Second, ParkGrace: 10 * time.Second, NetworkFirst: time.Minute, NetworkMax: 5 * time.Minute}
 
 func newCtx() *agentCtx {
 	return &agentCtx{ID: "a-1", Ticket: "T-1", Policy: testPolicy,

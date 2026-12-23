@@ -150,6 +150,8 @@ const (
 	NoticeUnblocked
 	NoticeRepos
 	NoticeLimitReset
+	// NoticeNetworkRetry is a turn cut off by the harness losing its API.
+	NoticeNetworkRetry
 	NoticeContinue
 	// NoticeTurnCut is a turn cut short because the host was being drained.
 	NoticeTurnCut

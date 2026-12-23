@@ -49,11 +49,32 @@ func stateCell(a *api.AgentStatus, limits []api.HarnessLimit, now time.Time) str
 		}
 		return "plan reset, waiting for slot"
 	}
+	if cell := networkCell(a, now); cell != "" && a.Drain == "" {
+		return cell
+	}
 	s := a.StateLabel() + " " + textfmt.Duration(now.Sub(a.Since))
 	if a.Nudges > 0 {
 		s += fmt.Sprintf(", nudged %d", a.Nudges)
 	}
 	return s
+}
+
+// networkCell is stateCell for an agent waiting for its harness's API, ""
+// for any other. One in a turn is trying now: its harness is, by itself or
+// because slop-bot tried the turn again.
+func networkCell(a *api.AgentStatus, now time.Time) string {
+	const waiting = "waiting for the network, "
+	switch {
+	case a.NetworkSince == nil:
+		return ""
+	case a.State == "refining" || a.State == "working":
+		return waiting + "trying now"
+	case a.NextTryAt == nil:
+		return ""
+	case a.NextTryAt.After(now):
+		return waiting + "next try in " + textfmt.Duration(a.NextTryAt.Sub(now))
+	}
+	return waiting + "next try when a slot is free"
 }
 
 // lastCell is how long ago the agent last did anything in its

@@ -339,11 +339,12 @@ func (m *Manager) wakeAt(t time.Time) {
 	m.wake = m.opts.Clock.After(t.Sub(m.opts.Clock.Now()))
 }
 
-// A second rejection can renew the hold while the queue is being served.
-func (s *slotScheduler) canRetryLimit(a *agent) (ok bool) {
+// canRetry reports whether a, waiting out its harness (LimitWait or
+// NetworkWait), may have its turn tried again now: a second rejection can
+// renew a plan's hold while the queue is being served.
+func (s *slotScheduler) canRetry(a *agent) (ok bool) {
 	s.do(func(p *pool) {
-		_, held := p.m.heldUntil(a.harness)
-		ok = !held && p.stop == running && !p.hostDraining() && p.canTake(a)
+		ok = !p.harnessHolds(a) && p.stop == running && !p.hostDraining() && p.canTake(a)
 	})
 	return ok
 }

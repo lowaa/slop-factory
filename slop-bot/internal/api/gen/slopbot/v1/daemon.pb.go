@@ -1253,7 +1253,12 @@ type AgentStatus struct {
 	OutlivesRestart bool `protobuf:"varint,18,opt,name=outlives_restart,json=outlivesRestart,proto3" json:"outlives_restart,omitempty"`
 	// On a draining host: "paused", or what the drain waits for it to end
 	// (HostAgent.doing).
-	Drain         string `protobuf:"bytes,19,opt,name=drain,proto3" json:"drain,omitempty"`
+	Drain string `protobuf:"bytes,19,opt,name=drain,proto3" json:"drain,omitempty"`
+	// Since when its harness hasn't been able to reach its API; unset while it
+	// can.
+	NetworkSince *timestamppb.Timestamp `protobuf:"bytes,20,opt,name=network_since,json=networkSince,proto3" json:"network_since,omitempty"`
+	// When slop-bot next tries its turn again (state network_wait).
+	NextTryAt     *timestamppb.Timestamp `protobuf:"bytes,21,opt,name=next_try_at,json=nextTryAt,proto3" json:"next_try_at,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1419,6 +1424,20 @@ func (x *AgentStatus) GetDrain() string {
 		return x.Drain
 	}
 	return ""
+}
+
+func (x *AgentStatus) GetNetworkSince() *timestamppb.Timestamp {
+	if x != nil {
+		return x.NetworkSince
+	}
+	return nil
+}
+
+func (x *AgentStatus) GetNextTryAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.NextTryAt
+	}
+	return nil
 }
 
 type PoolUsage struct {
@@ -1833,7 +1852,7 @@ const file_slopbot_v1_daemon_proto_rawDesc = "" +
 	"\x11UnstartableTicket\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x10\n" +
-	"\x03why\x18\x03 \x01(\tR\x03why\"\xe1\x04\n" +
+	"\x03why\x18\x03 \x01(\tR\x03why\"\xde\x05\n" +
 	"\vAgentStatus\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06ticket\x18\x02 \x01(\tR\x06ticket\x12\x14\n" +
@@ -1854,7 +1873,9 @@ const file_slopbot_v1_daemon_proto_rawDesc = "" +
 	"\tlast_tool\x18\x10 \x01(\tR\blastTool\x12,\n" +
 	"\areviews\x18\x11 \x03(\v2\x12.slopbot.v1.ReviewR\areviews\x12)\n" +
 	"\x10outlives_restart\x18\x12 \x01(\bR\x0foutlivesRestart\x12\x14\n" +
-	"\x05drain\x18\x13 \x01(\tR\x05drain\"I\n" +
+	"\x05drain\x18\x13 \x01(\tR\x05drain\x12?\n" +
+	"\rnetwork_since\x18\x14 \x01(\v2\x1a.google.protobuf.TimestampR\fnetworkSince\x12:\n" +
+	"\vnext_try_at\x18\x15 \x01(\v2\x1a.google.protobuf.TimestampR\tnextTryAt\"I\n" +
 	"\tPoolUsage\x12\x12\n" +
 	"\x04pool\x18\x01 \x01(\tR\x04pool\x12\x16\n" +
 	"\x06active\x18\x02 \x01(\x03R\x06active\x12\x10\n" +
@@ -1968,27 +1989,29 @@ var file_slopbot_v1_daemon_proto_depIdxs = []int32{
 	24, // 29: slopbot.v1.AgentStatus.parked_at:type_name -> google.protobuf.Timestamp
 	24, // 30: slopbot.v1.AgentStatus.last_event_at:type_name -> google.protobuf.Timestamp
 	28, // 31: slopbot.v1.AgentStatus.reviews:type_name -> slopbot.v1.Review
-	24, // 32: slopbot.v1.TriggerProgress.last_fired_at:type_name -> google.protobuf.Timestamp
-	24, // 33: slopbot.v1.TriggerProgress.next_allowed_at:type_name -> google.protobuf.Timestamp
-	29, // 34: slopbot.v1.StreamEventsResponse.opened:type_name -> slopbot.v1.StreamOpened
-	30, // 35: slopbot.v1.StreamEventsResponse.event:type_name -> slopbot.v1.Event
-	0,  // 36: slopbot.v1.DaemonService.GetHealth:input_type -> slopbot.v1.GetHealthRequest
-	12, // 37: slopbot.v1.DaemonService.GetStatus:input_type -> slopbot.v1.GetStatusRequest
-	5,  // 38: slopbot.v1.DaemonService.CordonHost:input_type -> slopbot.v1.CordonHostRequest
-	7,  // 39: slopbot.v1.DaemonService.DrainHost:input_type -> slopbot.v1.DrainHostRequest
-	9,  // 40: slopbot.v1.DaemonService.UncordonHost:input_type -> slopbot.v1.UncordonHostRequest
-	21, // 41: slopbot.v1.DaemonService.StreamEvents:input_type -> slopbot.v1.StreamEventsRequest
-	1,  // 42: slopbot.v1.DaemonService.GetHealth:output_type -> slopbot.v1.GetHealthResponse
-	13, // 43: slopbot.v1.DaemonService.GetStatus:output_type -> slopbot.v1.GetStatusResponse
-	6,  // 44: slopbot.v1.DaemonService.CordonHost:output_type -> slopbot.v1.CordonHostResponse
-	8,  // 45: slopbot.v1.DaemonService.DrainHost:output_type -> slopbot.v1.DrainHostResponse
-	10, // 46: slopbot.v1.DaemonService.UncordonHost:output_type -> slopbot.v1.UncordonHostResponse
-	22, // 47: slopbot.v1.DaemonService.StreamEvents:output_type -> slopbot.v1.StreamEventsResponse
-	42, // [42:48] is the sub-list for method output_type
-	36, // [36:42] is the sub-list for method input_type
-	36, // [36:36] is the sub-list for extension type_name
-	36, // [36:36] is the sub-list for extension extendee
-	0,  // [0:36] is the sub-list for field type_name
+	24, // 32: slopbot.v1.AgentStatus.network_since:type_name -> google.protobuf.Timestamp
+	24, // 33: slopbot.v1.AgentStatus.next_try_at:type_name -> google.protobuf.Timestamp
+	24, // 34: slopbot.v1.TriggerProgress.last_fired_at:type_name -> google.protobuf.Timestamp
+	24, // 35: slopbot.v1.TriggerProgress.next_allowed_at:type_name -> google.protobuf.Timestamp
+	29, // 36: slopbot.v1.StreamEventsResponse.opened:type_name -> slopbot.v1.StreamOpened
+	30, // 37: slopbot.v1.StreamEventsResponse.event:type_name -> slopbot.v1.Event
+	0,  // 38: slopbot.v1.DaemonService.GetHealth:input_type -> slopbot.v1.GetHealthRequest
+	12, // 39: slopbot.v1.DaemonService.GetStatus:input_type -> slopbot.v1.GetStatusRequest
+	5,  // 40: slopbot.v1.DaemonService.CordonHost:input_type -> slopbot.v1.CordonHostRequest
+	7,  // 41: slopbot.v1.DaemonService.DrainHost:input_type -> slopbot.v1.DrainHostRequest
+	9,  // 42: slopbot.v1.DaemonService.UncordonHost:input_type -> slopbot.v1.UncordonHostRequest
+	21, // 43: slopbot.v1.DaemonService.StreamEvents:input_type -> slopbot.v1.StreamEventsRequest
+	1,  // 44: slopbot.v1.DaemonService.GetHealth:output_type -> slopbot.v1.GetHealthResponse
+	13, // 45: slopbot.v1.DaemonService.GetStatus:output_type -> slopbot.v1.GetStatusResponse
+	6,  // 46: slopbot.v1.DaemonService.CordonHost:output_type -> slopbot.v1.CordonHostResponse
+	8,  // 47: slopbot.v1.DaemonService.DrainHost:output_type -> slopbot.v1.DrainHostResponse
+	10, // 48: slopbot.v1.DaemonService.UncordonHost:output_type -> slopbot.v1.UncordonHostResponse
+	22, // 49: slopbot.v1.DaemonService.StreamEvents:output_type -> slopbot.v1.StreamEventsResponse
+	44, // [44:50] is the sub-list for method output_type
+	38, // [38:44] is the sub-list for method input_type
+	38, // [38:38] is the sub-list for extension type_name
+	38, // [38:38] is the sub-list for extension extendee
+	0,  // [0:38] is the sub-list for field type_name
 }
 
 func init() { file_slopbot_v1_daemon_proto_init() }

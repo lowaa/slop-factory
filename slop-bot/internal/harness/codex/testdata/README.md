@@ -9,6 +9,7 @@ strict decode in `protocol/protocol_test.go`.
 | `start.jsonl` | `initialize`, then `thread/start` with `approvalPolicy: never`, `sandbox: danger-full-access` and `developerInstructions` |
 | `turn_completed.jsonl` | an idle `turn/start`, answered with text, through `turn/completed` |
 | `turn_limit.jsonl`, `turn_context.jsonl` | A local Responses endpoint returned HTTP 429 with `error.type=usage_limit_reached` and a reset two hours ahead, or HTTP 400 with `error.code=context_length_exceeded`. Only `turn/started`, `error` and `turn/completed` are kept |
+| `api_failures.jsonl` | one line per kind of API failure, `{"case", "records"}`: a turn's `turn/started`, `error` and `turn/completed`, against a local endpoint that refuses, resets, cuts off or goes silent, or answers the status named, with one retry configured. In "waiting for the network" and "refused" Codex never ends the turn, so they stop after four tries (5, 10, 20 and 40 seconds apart, then a minute). The first eight are 0.172.0's, the rest 0.179.0's; the versions agree on every case recorded with both |
 | `turn_steered.jsonl` | a turn running `timeout 15 tail -f /dev/null`, with a `turn/steer` sent at the command's `item/started` |
 | `steer_refused.jsonl` | `turn/steer` after its turn ended |
 | `turn_interrupted.jsonl` | a turn running `sleep 97`, `turn/interrupt` at the command's `item/started`, then `thread/backgroundTerminals/clean` |

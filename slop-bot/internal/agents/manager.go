@@ -203,6 +203,9 @@ type Manager struct {
 	host   *state.HostService
 
 	limits *limits
+	// outageTold is whether the user has been told of the outage under way
+	// (network.go). Only the scheduler goroutine touches it, once started.
+	outageTold bool
 	// spawning fences the config changes that take a harness or repo away
 	// (Reconfigure, the write side) from the starts that may be about to
 	// use one (createAgent, the read side).
@@ -335,6 +338,9 @@ func (m *Manager) Start(ctx context.Context) (err error) {
 		_ = os.Remove(m.opts.Paths.StopEndsAgents())
 	}
 	if err := m.loadLimits(ctx); err != nil {
+		return err
+	}
+	if m.outageTold, err = m.opts.State.Settings.OutageTold(ctx); err != nil {
 		return err
 	}
 	if err := m.loadHost(ctx); err != nil {

@@ -24,7 +24,7 @@ type inMsg struct {
 
 // Wire messages from the fake to slop-bot, on its stdout.
 type outMsg struct {
-	// hello | turn_start | turn_end | tool_start | tool_end | text | usage | limit | warning |
+	// hello | turn_start | turn_end | tool_start | tool_end | text | usage | limit | reconnecting | warning |
 	// permission (ID, Tool, Text: the input) | permission_cancel (ID)
 	Ev      string `json:"ev"`
 	ID      string `json:"id,omitempty"`
@@ -77,14 +77,17 @@ const Version = "1.4.2"
 
 // Commands.
 const (
-	CmdTurnStart        = "turn_start"
-	CmdTurnEnd          = "turn_end"
-	CmdToolStart        = "tool_start"
-	CmdToolEnd          = "tool_end"
-	CmdText             = "text"
-	CmdUsage            = "usage"
-	CmdLimit            = "limit"
-	CmdRun              = "run"
+	CmdTurnStart = "turn_start"
+	CmdTurnEnd   = "turn_end"
+	CmdToolStart = "tool_start"
+	CmdToolEnd   = "tool_end"
+	CmdText      = "text"
+	CmdUsage     = "usage"
+	CmdLimit     = "limit"
+	CmdRun       = "run"
+	// CmdReconnecting (rpc mode) says the turn's API can't be reached and is
+	// being tried again, as Codex does.
+	CmdReconnecting     = "reconnecting"
 	CmdExit             = "exit"
 	CmdIgnoreInterrupts = "ignore_interrupts"
 	CmdIgnoreEOF        = "ignore_eof"

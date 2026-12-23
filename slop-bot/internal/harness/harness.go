@@ -260,6 +260,9 @@ const (
 	UsageReport EventKind = "usage"
 	// LimitReport carries how much of the plan's allowance is left.
 	LimitReport EventKind = "limit"
+	// Reconnecting is a harness that can't reach its API mid-turn and is
+	// trying again itself: the turn goes on once it can.
+	Reconnecting EventKind = "reconnecting"
 	// Warning is the driver's, not the harness's: Text says what looks
 	// wrong (a version outside the tested range, output it can't read).
 	Warning EventKind = "warning"
@@ -292,7 +295,15 @@ type FailureCause string
 const (
 	FailureLimit   FailureCause = "limit"
 	FailureContext FailureCause = "context_window"
+	// FailureNetwork is an API the harness couldn't reach, or that answered
+	// it was down or overloaded: the same turn works once it is back. A
+	// driver reports it only for a failure the harness itself identifies.
+	FailureNetwork FailureCause = "network"
 )
+
+// Waits reports whether a turn that failed for c is tried again by itself
+// later: nothing is sent to the conversation until then.
+func (c FailureCause) Waits() bool { return c == FailureLimit || c == FailureNetwork }
 
 // Event is one thing that happened in a conversation.
 type Event struct {

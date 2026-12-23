@@ -98,9 +98,10 @@ func (f *statusFeed) Run(ctx context.Context, send func(tea.Msg)) error {
 
 // changesStatus reports whether an event can change what GetStatus shows.
 // An agent's conversation can't, and a chatty one would make the TUI hammer
-// the daemon, except harness.limit: it updates the plan limits in the header.
+// the daemon, except harness.limit, which updates the plan limits in the
+// header, and harness.reconnecting, which shows the agent waiting.
 func changesStatus(t api.EventType) bool {
-	return !t.IsHarness() || t == api.EventLimit
+	return !t.IsHarness() || t == api.EventLimit || t == api.EventReconnecting
 }
 
 // event arms a snapshot for the end of the window; events inside the window

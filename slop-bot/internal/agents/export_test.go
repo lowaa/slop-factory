@@ -3,6 +3,7 @@ package agents
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
@@ -214,6 +215,10 @@ func (m *Manager) SchedulerPass(ctx context.Context) error {
 	}
 	return nil
 }
+
+// WakeTime is when the scheduler last meant to look again by itself. Only
+// once Stop has returned: it is the scheduler goroutine's own.
+func (m *Manager) WakeTime() time.Time { return m.wakeTime }
 
 // KicksPending is how many kicks wait for the scheduler: at most one.
 func (m *Manager) KicksPending() int { return len(m.kick) }
