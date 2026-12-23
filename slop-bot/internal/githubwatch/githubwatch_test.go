@@ -588,3 +588,40 @@ func TestANoteLinksToWhatItTellsOf(t *testing.T) {
 		{Label: "@ann commented", URL: "https://github.com/octo/app/x/1"},
 	}, inbox[0].Links, "only GitHub's own addresses of the project, never one in the words")
 }
+
+// A failed read of the new kinds tells nothing and moves nothing on: the
+// next look tells it all.
+func TestAFailedReadOfEventsOrPushesLosesNothing(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.open(4, "ann", "aaaaaaaaaa")
+	w.poll()
+	w.open(4, "ann", "bbbbbbbbbb")
+	w.github.objects["repos/octo/app/compare/aaaaaaaaaa...bbbbbbbbbb"] = row{"status": "ahead", "ahead_by": 1}
+	w.event(5, "assigned", "ann", row{"assignee": row{"login": "ann"}, "issue": row{"number": 5, "title": "Not listed"}})
+	for _, failing := range []string{"repos/octo/app/issues/events", "repos/octo/app/pulls", "repos/octo/app/compare/"} {
+		w.github.fail[failing] = errors.New("gh: Server Error (HTTP 502)")
+		w.clock.Advance(time.Hour)
+		require.Error(t, w.watcher.Poll(t.Context()), failing)
+		clear(w.github.fail)
+		w.clock.Advance(time.Hour)
+	}
+	assert.Empty(t, w.told)
+	got := w.poll()
+	require.Len(t, got, 2)
+	assert.Equal(t, "On GitHub, pull request octo/app#4: https://github.com/octo/app/pull/4\n\n1 new commit, now at bbbbbbb", got[0])
+	assert.Equal(t, "On GitHub, issue octo/app#5 (Not listed):\n\n@ann took it", got[1], "from the event's own copy of the issue")
+}
+
+func TestWhoGitHubDoesntName(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.poll()
+	w.pull(4, nil)
+	w.comment(4, "ann", "from a deleted account", row{"user": nil})
+	w.event(4, "assigned", "bob", row{"assignee": nil})
+	got := w.poll()
+	require.Len(t, got, 1)
+	assert.Contains(t, got[0], "\n\nsomeone commented: ")
+	assert.NotContains(t, got[0], "@bob")
+}
