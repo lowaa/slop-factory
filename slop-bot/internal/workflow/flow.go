@@ -548,6 +548,10 @@ func (m *Engine) runPending(ctx context.Context, entry *state.WorkflowJournalEnt
 	res, err := m.tickets.ChangeWorkflow(tickets.WithRequestID(ctx, entry.RequestID), by, entry.TicketID, ch)
 	if err != nil {
 		if res, ok, rErr := m.recoverApplied(ctx, entry, ch, err); ok {
+			if res != nil && isPermanentRefusal(err) {
+				m.tellUser(ctx, entry.TicketID, fmt.Sprintf("Ticket %s: the ticket system refused the workflow change permanently, so it will not be retried: %v", entry.TicketID, err))
+				return res, errors.Join(err, rErr)
+			}
 			return res, rErr
 		}
 		return nil, m.handleChangeError(ctx, entry, err)
@@ -571,7 +575,7 @@ func (m *Engine) runPending(ctx context.Context, entry *state.WorkflowJournalEnt
 // instead of dropping what slop-bot still owes. If the row moved somewhere
 // unexpected, keep the entry waiting rather than delete owed effects.
 func (m *Engine) recoverApplied(ctx context.Context, entry *state.WorkflowJournalEntry, ch *tickets.WorkflowChange, cause error) (*tickets.WorkflowResult, bool, error) {
-	if !errors.Is(cause, tickets.ErrWorkflowRefused) || m.journal == nil || m.tickets == nil {
+	if !errors.Is(cause, tickets.ErrWorkflowRefused) && !isPermanentRefusal(cause) || m.journal == nil || m.tickets == nil {
 		return nil, false, nil
 	}
 	wf, err := m.tickets.GetWorkflow(ctx, entry.TicketID)
@@ -634,7 +638,7 @@ func (m *Engine) handleChangeError(ctx context.Context, entry *state.WorkflowJou
 		return err
 	}
 	if !keepsPending(err) {
-		if errors.Is(err, tickets.ErrNotFound) || errors.Is(err, tickets.ErrNotPermitted) {
+		if isPermanentRefusal(err) {
 			m.tellUser(ctx, entry.TicketID, fmt.Sprintf("Ticket %s: the ticket system refused the workflow change permanently, so it will not be retried: %v", entry.TicketID, err))
 		}
 		if dErr := m.journal.Delete(ctx, entry.RequestID); dErr != nil {
@@ -642,6 +646,12 @@ func (m *Engine) handleChangeError(ctx context.Context, entry *state.WorkflowJou
 		}
 	}
 	return err
+}
+
+// isPermanentRefusal is a change ticketing will never accept as it stands,
+// unlike ErrOutcomeUnknown where the write may yet have happened.
+func isPermanentRefusal(err error) bool {
+	return errors.Is(err, tickets.ErrNotFound) || errors.Is(err, tickets.ErrNotPermitted)
 }
 
 func (m *Engine) tellUser(ctx context.Context, ticket ident.TicketID, text string) {

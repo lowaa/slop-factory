@@ -6,7 +6,7 @@ require (
 	connectrpc.com/connect/v2 v2.2.0
 	github.com/lowaa/go-server-kit v0.9.0
 	github.com/lowaa/go-service-kit v0.1.0
-	github.com/lowaa/slop-factory/ticketing v0.0.0-20261223143354-6b30484681cc
+	github.com/lowaa/slop-factory/ticketing v0.0.0-20261223145358-9753a0e393e1
 	github.com/spf13/cobra v1.10.2
 	github.com/stretchr/testify v1.12.1
 	github.com/uptrace/bun v1.3.0

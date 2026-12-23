@@ -17,7 +17,7 @@ func byUser() tickets.WorkflowEventBase {
 }
 
 // Of several devs who worked a ticket, the current one is the latest.
-func TestReview281TheCurrentDevStaysTheLatest(t *testing.T) {
+func TestTheCurrentDevStaysTheLatest(t *testing.T) {
 	ctx, log, st, _, tix := openEngineTest(t)
 	tk, err := tix.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "t", Status: tickets.StatusOpen})
 	require.NoError(t, err)
@@ -34,7 +34,7 @@ func TestReview281TheCurrentDevStaysTheLatest(t *testing.T) {
 
 // A lead that also worked a child task keeps its role on the epic, and the
 // task's roles are still rebuilt.
-func TestReview281ALeadWhoWorkedATask(t *testing.T) {
+func TestALeadWhoWorkedATask(t *testing.T) {
 	ctx, log, st, _, tix := openEngineTest(t)
 	eng := New(Options{Tickets: tix, Journal: st.WorkflowJournal, Sessions: st.WorkflowSessions, Logger: log})
 	eng.syncSessions(ctx, &tickets.Workflow{Ticket: "1", Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic, Lead: "lead"}})
@@ -47,7 +47,7 @@ func TestReview281ALeadWhoWorkedATask(t *testing.T) {
 	assert.Equal(t, ident.AgentID("lead"), epic)
 }
 
-func TestReview281TimesSurviveASave(t *testing.T) {
+func TestTimesSurviveASave(t *testing.T) {
 	ctx, _, st, _, _ := openEngineTest(t)
 	require.NoError(t, st.WorkflowJournal.Put(ctx, &state.WorkflowJournalEntry{RequestID: "r", TicketID: "1", Principal: "{}", Change: "{}"}))
 	e, err := st.WorkflowJournal.Get(ctx, "r")
@@ -76,7 +76,7 @@ func (b *blockOn) DeliverWorkflowMessage(context.Context, *tickets.Workflow, tic
 }
 
 // Resume read its list before another caller finished one of the entries.
-func TestReview281ResumeDoesNotRepeatAFinishedEffect(t *testing.T) {
+func TestResumeDoesNotRepeatAFinishedEffect(t *testing.T) {
 	ctx, log, st, _, tix := openEngineTest(t)
 	b := &blockOn{stopped: map[ident.TicketID]int{}}
 	eng := New(Options{Tickets: tix, Journal: st.WorkflowJournal, Deliveries: st.WorkflowDeliveries, Sessions: st.WorkflowSessions, Effects: b, Logger: log})
@@ -106,7 +106,7 @@ func TestReview281ResumeDoesNotRepeatAFinishedEffect(t *testing.T) {
 }
 
 // The user's console is on one host, the ticket is worked on another.
-func TestReview281TheUserCancelsATicketAnotherHostWorks(t *testing.T) {
+func TestTheUserCancelsATicketAnotherHostWorks(t *testing.T) {
 	ctx, log, stA, _, tix := openEngineTest(t)
 	stB := openStateOnly(t, log)
 	tk, err := tix.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "t", Status: tickets.StatusOpen})
@@ -126,7 +126,7 @@ func TestReview281TheUserCancelsATicketAnotherHostWorks(t *testing.T) {
 }
 
 // An epic's children are often on different hosts.
-func TestReview281CancellingAnEpicWithAChildOnAnotherHost(t *testing.T) {
+func TestCancellingAnEpicWithAChildOnAnotherHost(t *testing.T) {
 	ctx, log, st, _, tix := openEngineTest(t)
 	var ids []ident.TicketID
 	for range 2 {
