@@ -1,0 +1,82 @@
+name: quality-prune
+
+# Records quality improvements weekly, so pull requests don't: each one that
+# ran quality.sh --prune changed quality_baseline/, and so conflicted with
+# every other that did. Each project is pruned over several runs, counting
+# only what every run covers, and the result kept in one issue with the
+# commands that turn it into a pull request. Nothing here can write to the
+# repo. See dev-tools/quality/README.md, "Who records an improvement".
+on:
+  schedule:
+    - cron: "17 3 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  projects:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      projects: ${{ steps.list.outputs.projects }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: list
+        run: echo "projects=$(dev-tools/ci/quality_prune.sh projects)" | tee -a "${GITHUB_OUTPUT}"
+
+  prune:
+    needs: projects
+    strategy:
+      fail-fast: false
+      matrix:
+        project: ${{ fromJSON(needs.projects.outputs.projects) }}
+    runs-on: ubuntu-latest
+    # slop-bot's suite, five times over.
+    timeout-minutes: 150
+    env:
+      PROJECT: ${{ matrix.project }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          go: "true"
+      - id: slug
+        run: echo "slug=${PROJECT//\//-}" >> "${GITHUB_OUTPUT}"
+      - run: dev-tools/ci/quality_prune.sh run "${PROJECT}" "${RUNNER_TEMP}/out"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: quality-baseline-${{ steps.slug.outputs.slug }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: error
+          retention-days: 30
+
+  # Its own job, so the token that can write issues never meets the code
+  # under test. On main only: a run on a branch is for trying the prune.
+  issue:
+    needs: [projects, prune]
+    if: always() && needs.projects.result == 'success' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The same download the issue tells a person to run.
+      - run: |
+          gh run download "${RUN_ID}" -p 'quality-baseline-*' -D "${RUNNER_TEMP}/dl" || mkdir -p "${RUNNER_TEMP}/dl"
+          dev-tools/ci/quality_prune.sh issue "${RUNNER_TEMP}/dl"
+        env:
+          PROJECTS: ${{ needs.projects.outputs.projects }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
