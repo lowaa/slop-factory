@@ -2,8 +2,10 @@ package pi
 
 import (
 	"context"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -93,5 +95,45 @@ func TestScriptedToolFreeSessionCannotBeMadeToAct(t *testing.T) {
 			}
 			require.NoError(t, conv.Stop(ctx, false))
 		})
+	}
+}
+
+// written is every file under dir that holds marker.
+func written(t *testing.T, dir, marker string) []string {
+	t.Helper()
+	var with []string
+	require.NoError(t, filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() {
+			return err
+		}
+		b, err := os.ReadFile(path) // #nosec G304 -- the test's own directory
+		if strings.Contains(string(b), marker) {
+			with = append(with, path)
+		}
+		return err
+	}))
+	return with
+}
+
+// The ordinary session is what shows the search would find a saved one.
+func TestScriptedEphemeralSessionLeavesNothingOnDisk(t *testing.T) {
+	t.Parallel()
+	const asked, answered = "MARKER-asked", "MARKER-answered"
+	for _, ephemeral := range []bool{false, true} {
+		h, ws, server := scripted(t)
+		ctx := testwait.Context(t, "the conversation")
+		ws.Ephemeral, ws.ToolFree, ws.SystemPrompt = ephemeral, true, "You are the test's own prompt."
+		require.NoError(t, server.Load(&scriptedmodel.Scenario{Name: "text", ToolFree: true, Turns: []*scriptedmodel.Turn{{Text: answered}}}))
+		conv, err := h.Start(ctx, ws, nil)
+		require.NoError(t, err)
+		require.NoError(t, conv.Send(ctx, &harness.Message{Text: asked}))
+		assert.Equal(t, harness.TurnCompleted, until(ctx, t, conv, harness.TurnEnded, nil).Outcome)
+		require.NoError(t, conv.Stop(ctx, false))
+		reqs := server.Recording().Conversation()
+		require.Len(t, reqs, 1)
+		assert.Contains(t, reqs[0].System, ws.SystemPrompt)
+		assert.NotContains(t, reqs[0].System, "coding", "pi's own prompt is gone")
+		found := append(written(t, h.AgentDir, "MARKER"), written(t, ws.Dir, "MARKER")...)
+		assert.Equal(t, ephemeral, len(found) == 0, "%v", found)
 	}
 }

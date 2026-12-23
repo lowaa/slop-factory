@@ -694,7 +694,7 @@ slop-bot'
   Describe 'the frontend and its shared UI'
     Parameters
       js-components/ui/spec_probe.txt
-      slop-bot/frontend/src/spec_probe.ts
+      slop-bot/web-console/src/spec_probe.ts
     End
 
     It "selects the workspace test image and the consuming service for $1"
@@ -828,7 +828,7 @@ slop-bot'
       # Run by the slop-review job, whose project depends on it.
       slop-review/report
       # Both modes run from js-components/native_test.sh in the js-components job.
-      slop-bot/frontend
+      slop-bot/web-console
     )
     covered_names() { # what some job is gated on, or a library list names
       gated_names
