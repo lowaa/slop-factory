@@ -90,6 +90,9 @@ message Ticket {
   string worked_on = 25;
   Workflow workflow = 26;
   GitHubIssue github_issue = 27;
+  // The user's "not now" to an agent-filed ticket, and why if they said.
+  bool put_off = 28;
+  string put_off_reason = 29;
 }
 
 // Workflow is a ticket's place in the lead/dev/reviewer workflow.
@@ -206,6 +209,9 @@ message UpdateTicketRequest {
   RepoList repos = 10;
   NeedList needs = 11;
   optional string comment = 12;
+  // The user's "not now" to an agent-filed ticket, or taking it back.
+  optional bool put_off = 13;
+  string put_off_reason = 14;
 }
 
 // AgentSpecChange changes the fields that are set; an empty one goes back to

@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file slopbot/web/v1/management.proto.
  */
 export const file_slopbot_web_v1_management: GenFile = /*@__PURE__*/
-  fileDesc("Ch9zbG9wYm90L3dlYi92MS9tYW5hZ2VtZW50LnByb3RvEg5zbG9wYm90LndlYi52MSLkAQoTQ3JlYXRlVGlja2V0UmVxdWVzdBISCgpyZXF1ZXN0X2lkGAEgASgJEg0KBXRpdGxlGAIgASgJEgwKBGJvZHkYAyABKAkSDgoGc3RhdHVzGAQgASgJEg0KBXJlcG9zGAUgAygJEiIKBHNwZWMYBiABKAsyFC5zbG9wYm90LndlYi52MS5TcGVjEhIKCmF1dG9fbWVyZ2UYByABKAgSEgoKYmFja2dyb3VuZBgIIAEoCBIOCgZhc3NpZ24YCSABKAgSEgoKYmxvY2tlZF9vbhgKIAMoCRINCgVuZWVkcxgLIAMoCSIiChRDcmVhdGVUaWNrZXRSZXNwb25zZRIKCgJpZBgBIAEoCSIXCgVOZWVkcxIOCgZsYWJlbHMYASADKAkiHQoMUmVwb3NpdG9yaWVzEg0KBW5hbWVzGAEgAygJItECChFFZGl0VGlja2V0UmVxdWVzdBIKCgJpZBgBIAEoCRIPCgd2ZXJzaW9uGAIgASgJEhIKBXRpdGxlGAMgASgJSACIAQESEQoEYm9keRgEIAEoCUgBiAEBEhMKBnN0YXR1cxgFIAEoCUgCiAEBEisKBXJlcG9zGAYgASgLMhwuc2xvcGJvdC53ZWIudjEuUmVwb3NpdG9yaWVzEiIKBHNwZWMYByABKAsyFC5zbG9wYm90LndlYi52MS5TcGVjEhcKCmF1dG9fbWVyZ2UYCCABKAhIA4gBARIXCgpiYWNrZ3JvdW5kGAkgASgISASIAQESJAoFbmVlZHMYCiABKAsyFS5zbG9wYm90LndlYi52MS5OZWVkc0IICgZfdGl0bGVCBwoFX2JvZHlCCQoHX3N0YXR1c0INCgtfYXV0b19tZXJnZUINCgtfYmFja2dyb3VuZCIUChJFZGl0VGlja2V0UmVzcG9uc2UiRAoTQXNzaWduVGlja2V0UmVxdWVzdBIKCgJpZBgBIAEoCRIPCgd2ZXJzaW9uGAIgASgJEhAKCGFzc2lnbmVlGAMgASgJIhYKFEFzc2lnblRpY2tldFJlc3BvbnNlIkQKFENvbW1lbnRUaWNrZXRSZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkSCgoCaWQYAiABKAkSDAoEYm9keRgDIAEoCSIjChVDb21tZW50VGlja2V0UmVzcG9uc2USCgoCaWQYASABKAkiQwoUQ2hhbmdlQmxvY2tlclJlcXVlc3QSCgoCaWQYASABKAkSDwoHYmxvY2tlchgCIAEoCRIOCgZyZW1vdmUYAyABKAgiFwoVQ2hhbmdlQmxvY2tlclJlc3BvbnNlImMKEU1vdmVUaWNrZXRSZXF1ZXN0EgoKAmlkGAEgASgJEg8KB3ZlcnNpb24YAiABKAkSDQoFYWdlbnQYAyABKAkSIgoEc3BlYxgEIAEoCzIULnNsb3Bib3Qud2ViLnYxLlNwZWMiFAoSTW92ZVRpY2tldFJlc3BvbnNlIm4KGENoYW5nZUNvbmN1cnJlbmN5UmVxdWVzdBI0CghleHBlY3RlZBgBIAEoCzIiLnNsb3Bib3Qud2ViLnYxLkNvbmN1cnJlbmN5U2V0dGluZxISCgV2YWx1ZRgCIAEoBUgAiAEBQggKBl92YWx1ZSIbChlDaGFuZ2VDb25jdXJyZW5jeVJlc3BvbnNlImgKG0NoYW5nZURlbGV0aW9uU2FmZXR5UmVxdWVzdBIxCghleHBlY3RlZBgBIAEoCzIfLnNsb3Bib3Qud2ViLnYxLkRlbGV0aW9uU2V0dGluZxIPCgJvbhgCIAEoCEgAiAEBQgUKA19vbiIeChxDaGFuZ2VEZWxldGlvblNhZmV0eVJlc3BvbnNlMsMBChFNYW5hZ2VtZW50U2VydmljZRJZCgxDcmVhdGVUaWNrZXQSIy5zbG9wYm90LndlYi52MS5DcmVhdGVUaWNrZXRSZXF1ZXN0GiQuc2xvcGJvdC53ZWIudjEuQ3JlYXRlVGlja2V0UmVzcG9uc2USUwoKRWRpdFRpY2tldBIhLnNsb3Bib3Qud2ViLnYxLkVkaXRUaWNrZXRSZXF1ZXN0GiIuc2xvcGJvdC53ZWIudjEuRWRpdFRpY2tldFJlc3BvbnNlMtIBChRUaWNrZXRDb250ZXh0U2VydmljZRJcCg1Db21tZW50VGlja2V0EiQuc2xvcGJvdC53ZWIudjEuQ29tbWVudFRpY2tldFJlcXVlc3QaJS5zbG9wYm90LndlYi52MS5Db21tZW50VGlja2V0UmVzcG9uc2USXAoNQ2hhbmdlQmxvY2tlchIkLnNsb3Bib3Qud2ViLnYxLkNoYW5nZUJsb2NrZXJSZXF1ZXN0GiUuc2xvcGJvdC53ZWIudjEuQ2hhbmdlQmxvY2tlclJlc3BvbnNlMsMBChFTY2hlZHVsaW5nU2VydmljZRJZCgxBc3NpZ25UaWNrZXQSIy5zbG9wYm90LndlYi52MS5Bc3NpZ25UaWNrZXRSZXF1ZXN0GiQuc2xvcGJvdC53ZWIudjEuQXNzaWduVGlja2V0UmVzcG9uc2USUwoKTW92ZVRpY2tldBIhLnNsb3Bib3Qud2ViLnYxLk1vdmVUaWNrZXRSZXF1ZXN0GiIuc2xvcGJvdC53ZWIudjEuTW92ZVRpY2tldFJlc3BvbnNlMnsKD0NhcGFjaXR5U2VydmljZRJoChFDaGFuZ2VDb25jdXJyZW5jeRIoLnNsb3Bib3Qud2ViLnYxLkNoYW5nZUNvbmN1cnJlbmN5UmVxdWVzdBopLnNsb3Bib3Qud2ViLnYxLkNoYW5nZUNvbmN1cnJlbmN5UmVzcG9uc2UyhAEKD1NldHRpbmdzU2VydmljZRJxChRDaGFuZ2VEZWxldGlvblNhZmV0eRIrLnNsb3Bib3Qud2ViLnYxLkNoYW5nZURlbGV0aW9uU2FmZXR5UmVxdWVzdBosLnNsb3Bib3Qud2ViLnYxLkNoYW5nZURlbGV0aW9uU2FmZXR5UmVzcG9uc2VCUVpPZ2l0aHViLmNvbS9sb3dhYS9zbG9wLWZhY3Rvcnkvc2xvcC1ib3QvaW50ZXJuYWwvd2ViYXBpL2dlbi9zbG9wYm90L3dlYi92MTt3ZWJ2MWIGcHJvdG8z", [file_slopbot_web_v1_web]);
+  fileDesc("Ch9zbG9wYm90L3dlYi92MS9tYW5hZ2VtZW50LnByb3RvEg5zbG9wYm90LndlYi52MSLkAQoTQ3JlYXRlVGlja2V0UmVxdWVzdBISCgpyZXF1ZXN0X2lkGAEgASgJEg0KBXRpdGxlGAIgASgJEgwKBGJvZHkYAyABKAkSDgoGc3RhdHVzGAQgASgJEg0KBXJlcG9zGAUgAygJEiIKBHNwZWMYBiABKAsyFC5zbG9wYm90LndlYi52MS5TcGVjEhIKCmF1dG9fbWVyZ2UYByABKAgSEgoKYmFja2dyb3VuZBgIIAEoCBIOCgZhc3NpZ24YCSABKAgSEgoKYmxvY2tlZF9vbhgKIAMoCRINCgVuZWVkcxgLIAMoCSIiChRDcmVhdGVUaWNrZXRSZXNwb25zZRIKCgJpZBgBIAEoCSIXCgVOZWVkcxIOCgZsYWJlbHMYASADKAkiHQoMUmVwb3NpdG9yaWVzEg0KBW5hbWVzGAEgAygJIvoCChFFZGl0VGlja2V0UmVxdWVzdBIKCgJpZBgBIAEoCRIPCgd2ZXJzaW9uGAIgASgJEhIKBXRpdGxlGAMgASgJSACIAQESEQoEYm9keRgEIAEoCUgBiAEBEhMKBnN0YXR1cxgFIAEoCUgCiAEBEisKBXJlcG9zGAYgASgLMhwuc2xvcGJvdC53ZWIudjEuUmVwb3NpdG9yaWVzEiIKBHNwZWMYByABKAsyFC5zbG9wYm90LndlYi52MS5TcGVjEhcKCmF1dG9fbWVyZ2UYCCABKAhIA4gBARIXCgpiYWNrZ3JvdW5kGAkgASgISASIAQESJAoFbmVlZHMYCiABKAsyFS5zbG9wYm90LndlYi52MS5OZWVkcxInCgdwdXRfb2ZmGAsgASgLMhYuc2xvcGJvdC53ZWIudjEuUHV0T2ZmQggKBl90aXRsZUIHCgVfYm9keUIJCgdfc3RhdHVzQg0KC19hdXRvX21lcmdlQg0KC19iYWNrZ3JvdW5kIiQKBlB1dE9mZhIKCgJvbhgBIAEoCBIOCgZyZWFzb24YAiABKAkiFAoSRWRpdFRpY2tldFJlc3BvbnNlIkQKE0Fzc2lnblRpY2tldFJlcXVlc3QSCgoCaWQYASABKAkSDwoHdmVyc2lvbhgCIAEoCRIQCghhc3NpZ25lZRgDIAEoCSIWChRBc3NpZ25UaWNrZXRSZXNwb25zZSJEChRDb21tZW50VGlja2V0UmVxdWVzdBISCgpyZXF1ZXN0X2lkGAEgASgJEgoKAmlkGAIgASgJEgwKBGJvZHkYAyABKAkiIwoVQ29tbWVudFRpY2tldFJlc3BvbnNlEgoKAmlkGAEgASgJIkMKFENoYW5nZUJsb2NrZXJSZXF1ZXN0EgoKAmlkGAEgASgJEg8KB2Jsb2NrZXIYAiABKAkSDgoGcmVtb3ZlGAMgASgIIhcKFUNoYW5nZUJsb2NrZXJSZXNwb25zZSJjChFNb3ZlVGlja2V0UmVxdWVzdBIKCgJpZBgBIAEoCRIPCgd2ZXJzaW9uGAIgASgJEg0KBWFnZW50GAMgASgJEiIKBHNwZWMYBCABKAsyFC5zbG9wYm90LndlYi52MS5TcGVjIhQKEk1vdmVUaWNrZXRSZXNwb25zZSJuChhDaGFuZ2VDb25jdXJyZW5jeVJlcXVlc3QSNAoIZXhwZWN0ZWQYASABKAsyIi5zbG9wYm90LndlYi52MS5Db25jdXJyZW5jeVNldHRpbmcSEgoFdmFsdWUYAiABKAVIAIgBAUIICgZfdmFsdWUiGwoZQ2hhbmdlQ29uY3VycmVuY3lSZXNwb25zZSJoChtDaGFuZ2VEZWxldGlvblNhZmV0eVJlcXVlc3QSMQoIZXhwZWN0ZWQYASABKAsyHy5zbG9wYm90LndlYi52MS5EZWxldGlvblNldHRpbmcSDwoCb24YAiABKAhIAIgBAUIFCgNfb24iHgocQ2hhbmdlRGVsZXRpb25TYWZldHlSZXNwb25zZTLDAQoRTWFuYWdlbWVudFNlcnZpY2USWQoMQ3JlYXRlVGlja2V0EiMuc2xvcGJvdC53ZWIudjEuQ3JlYXRlVGlja2V0UmVxdWVzdBokLnNsb3Bib3Qud2ViLnYxLkNyZWF0ZVRpY2tldFJlc3BvbnNlElMKCkVkaXRUaWNrZXQSIS5zbG9wYm90LndlYi52MS5FZGl0VGlja2V0UmVxdWVzdBoiLnNsb3Bib3Qud2ViLnYxLkVkaXRUaWNrZXRSZXNwb25zZTLSAQoUVGlja2V0Q29udGV4dFNlcnZpY2USXAoNQ29tbWVudFRpY2tldBIkLnNsb3Bib3Qud2ViLnYxLkNvbW1lbnRUaWNrZXRSZXF1ZXN0GiUuc2xvcGJvdC53ZWIudjEuQ29tbWVudFRpY2tldFJlc3BvbnNlElwKDUNoYW5nZUJsb2NrZXISJC5zbG9wYm90LndlYi52MS5DaGFuZ2VCbG9ja2VyUmVxdWVzdBolLnNsb3Bib3Qud2ViLnYxLkNoYW5nZUJsb2NrZXJSZXNwb25zZTLDAQoRU2NoZWR1bGluZ1NlcnZpY2USWQoMQXNzaWduVGlja2V0EiMuc2xvcGJvdC53ZWIudjEuQXNzaWduVGlja2V0UmVxdWVzdBokLnNsb3Bib3Qud2ViLnYxLkFzc2lnblRpY2tldFJlc3BvbnNlElMKCk1vdmVUaWNrZXQSIS5zbG9wYm90LndlYi52MS5Nb3ZlVGlja2V0UmVxdWVzdBoiLnNsb3Bib3Qud2ViLnYxLk1vdmVUaWNrZXRSZXNwb25zZTJ7Cg9DYXBhY2l0eVNlcnZpY2USaAoRQ2hhbmdlQ29uY3VycmVuY3kSKC5zbG9wYm90LndlYi52MS5DaGFuZ2VDb25jdXJyZW5jeVJlcXVlc3QaKS5zbG9wYm90LndlYi52MS5DaGFuZ2VDb25jdXJyZW5jeVJlc3BvbnNlMoQBCg9TZXR0aW5nc1NlcnZpY2UScQoUQ2hhbmdlRGVsZXRpb25TYWZldHkSKy5zbG9wYm90LndlYi52MS5DaGFuZ2VEZWxldGlvblNhZmV0eVJlcXVlc3QaLC5zbG9wYm90LndlYi52MS5DaGFuZ2VEZWxldGlvblNhZmV0eVJlc3BvbnNlQlFaT2dpdGh1Yi5jb20vbG93YWEvc2xvcC1mYWN0b3J5L3Nsb3AtYm90L2ludGVybmFsL3dlYmFwaS9nZW4vc2xvcGJvdC93ZWIvdjE7d2VidjFiBnByb3RvMw", [file_slopbot_web_v1_web]);
 
 /**
  * @generated from message slopbot.web.v1.CreateTicketRequest
@@ -185,6 +185,11 @@ export type EditTicketRequest = Message<"slopbot.web.v1.EditTicketRequest"> & {
    * @generated from field: slopbot.web.v1.Needs needs = 10;
    */
   needs?: Needs | undefined;
+
+  /**
+   * @generated from field: slopbot.web.v1.PutOff put_off = 11;
+   */
+  putOff?: PutOff | undefined;
 };
 
 /**
@@ -193,6 +198,31 @@ export type EditTicketRequest = Message<"slopbot.web.v1.EditTicketRequest"> & {
  */
 export const EditTicketRequestSchema: GenMessage<EditTicketRequest> = /*@__PURE__*/
   messageDesc(file_slopbot_web_v1_management, 4);
+
+/**
+ * PutOff is the user's "not now" to an agent-filed ticket no one has taken,
+ * or, with on false, taking it back.
+ *
+ * @generated from message slopbot.web.v1.PutOff
+ */
+export type PutOff = Message<"slopbot.web.v1.PutOff"> & {
+  /**
+   * @generated from field: bool on = 1;
+   */
+  on: boolean;
+
+  /**
+   * @generated from field: string reason = 2;
+   */
+  reason: string;
+};
+
+/**
+ * Describes the message slopbot.web.v1.PutOff.
+ * Use `create(PutOffSchema)` to create a new message.
+ */
+export const PutOffSchema: GenMessage<PutOff> = /*@__PURE__*/
+  messageDesc(file_slopbot_web_v1_management, 5);
 
 /**
  * @generated from message slopbot.web.v1.EditTicketResponse
@@ -205,7 +235,7 @@ export type EditTicketResponse = Message<"slopbot.web.v1.EditTicketResponse"> & 
  * Use `create(EditTicketResponseSchema)` to create a new message.
  */
 export const EditTicketResponseSchema: GenMessage<EditTicketResponse> = /*@__PURE__*/
-  messageDesc(file_slopbot_web_v1_management, 5);
+  messageDesc(file_slopbot_web_v1_management, 6);
 
 /**
  * @generated from message slopbot.web.v1.AssignTicketRequest
@@ -232,7 +262,7 @@ export type AssignTicketRequest = Message<"slopbot.web.v1.AssignTicketRequest"> 
  * Use `create(AssignTicketRequestSchema)` to create a new message.
  */
 export const AssignTicketRequestSchema: GenMessage<AssignTicketRequest> = /*@__PURE__*/
-  messageDesc(file_slopbot_web_v1_management, 6);
+  messageDesc(file_slopbot_web_v1_management, 7);
 
 /**
  * @generated from message slopbot.web.v1.AssignTicketResponse
@@ -245,7 +275,7 @@ export type AssignTicketResponse = Message<"slopbot.web.v1.AssignTicketResponse"
  * Use `create(AssignTicketResponseSchema)` to create a new message.
  */
 export const AssignTicketResponseSchema: GenMessage<AssignTicketResponse> = /*@__PURE__*/
-  messageDesc(file_slopbot_web_v1_management, 7);
+  messageDesc(file_slopbot_web_v1_management, 8);
 
 /**
  * @generated from message slopbot.web.v1.CommentTicketRequest
@@ -272,7 +302,7 @@ export type CommentTicketRequest = Message<"slopbot.web.v1.CommentTicketRequest"
  * Use `create(CommentTicketRequestSchema)` to create a new message.
  */
 export const CommentTicketRequestSchema: GenMessage<CommentTicketRequest> = /*@__PURE__*/
-  messageDesc(file_slopbot_web_v1_management, 8);
+  messageDesc(file_slopbot_web_v1_management, 9);
 
 /**
  * @generated from message slopbot.web.v1.CommentTicketResponse
@@ -289,7 +319,7 @@ export type CommentTicketResponse = Message<"slopbot.web.v1.CommentTicketRespons
  * Use `create(CommentTicketResponseSchema)` to create a new message.
  */
 export const CommentTicketResponseSchema: GenMessage<CommentTicketResponse> = /*@__PURE__*/
-  messageDesc(file_slopbot_web_v1_management, 9);
+  messageDesc(file_slopbot_web_v1_management, 10);
 
 /**
  * @generated from message slopbot.web.v1.ChangeBlockerRequest
@@ -316,7 +346,7 @@ export type ChangeBlockerRequest = Message<"slopbot.web.v1.ChangeBlockerRequest"
  * Use `create(ChangeBlockerRequestSchema)` to create a new message.
  */
 export const ChangeBlockerRequestSchema: GenMessage<ChangeBlockerRequest> = /*@__PURE__*/
-  messageDesc(file_slopbot_web_v1_management, 10);
+  messageDesc(file_slopbot_web_v1_management, 11);
 
 /**
  * @generated from message slopbot.web.v1.ChangeBlockerResponse
@@ -329,7 +359,7 @@ export type ChangeBlockerResponse = Message<"slopbot.web.v1.ChangeBlockerRespons
  * Use `create(ChangeBlockerResponseSchema)` to create a new message.
  */
 export const ChangeBlockerResponseSchema: GenMessage<ChangeBlockerResponse> = /*@__PURE__*/
-  messageDesc(file_slopbot_web_v1_management, 11);
+  messageDesc(file_slopbot_web_v1_management, 12);
 
 /**
  * @generated from message slopbot.web.v1.MoveTicketRequest
@@ -361,7 +391,7 @@ export type MoveTicketRequest = Message<"slopbot.web.v1.MoveTicketRequest"> & {
  * Use `create(MoveTicketRequestSchema)` to create a new message.
  */
 export const MoveTicketRequestSchema: GenMessage<MoveTicketRequest> = /*@__PURE__*/
-  messageDesc(file_slopbot_web_v1_management, 12);
+  messageDesc(file_slopbot_web_v1_management, 13);
 
 /**
  * @generated from message slopbot.web.v1.MoveTicketResponse
@@ -374,7 +404,7 @@ export type MoveTicketResponse = Message<"slopbot.web.v1.MoveTicketResponse"> & 
  * Use `create(MoveTicketResponseSchema)` to create a new message.
  */
 export const MoveTicketResponseSchema: GenMessage<MoveTicketResponse> = /*@__PURE__*/
-  messageDesc(file_slopbot_web_v1_management, 13);
+  messageDesc(file_slopbot_web_v1_management, 14);
 
 /**
  * @generated from message slopbot.web.v1.ChangeConcurrencyRequest
@@ -398,7 +428,7 @@ export type ChangeConcurrencyRequest = Message<"slopbot.web.v1.ChangeConcurrency
  * Use `create(ChangeConcurrencyRequestSchema)` to create a new message.
  */
 export const ChangeConcurrencyRequestSchema: GenMessage<ChangeConcurrencyRequest> = /*@__PURE__*/
-  messageDesc(file_slopbot_web_v1_management, 14);
+  messageDesc(file_slopbot_web_v1_management, 15);
 
 /**
  * @generated from message slopbot.web.v1.ChangeConcurrencyResponse
@@ -411,7 +441,7 @@ export type ChangeConcurrencyResponse = Message<"slopbot.web.v1.ChangeConcurrenc
  * Use `create(ChangeConcurrencyResponseSchema)` to create a new message.
  */
 export const ChangeConcurrencyResponseSchema: GenMessage<ChangeConcurrencyResponse> = /*@__PURE__*/
-  messageDesc(file_slopbot_web_v1_management, 15);
+  messageDesc(file_slopbot_web_v1_management, 16);
 
 /**
  * @generated from message slopbot.web.v1.ChangeDeletionSafetyRequest
@@ -435,7 +465,7 @@ export type ChangeDeletionSafetyRequest = Message<"slopbot.web.v1.ChangeDeletion
  * Use `create(ChangeDeletionSafetyRequestSchema)` to create a new message.
  */
 export const ChangeDeletionSafetyRequestSchema: GenMessage<ChangeDeletionSafetyRequest> = /*@__PURE__*/
-  messageDesc(file_slopbot_web_v1_management, 16);
+  messageDesc(file_slopbot_web_v1_management, 17);
 
 /**
  * @generated from message slopbot.web.v1.ChangeDeletionSafetyResponse
@@ -448,7 +478,7 @@ export type ChangeDeletionSafetyResponse = Message<"slopbot.web.v1.ChangeDeletio
  * Use `create(ChangeDeletionSafetyResponseSchema)` to create a new message.
  */
 export const ChangeDeletionSafetyResponseSchema: GenMessage<ChangeDeletionSafetyResponse> = /*@__PURE__*/
-  messageDesc(file_slopbot_web_v1_management, 17);
+  messageDesc(file_slopbot_web_v1_management, 18);
 
 /**
  * @generated from service slopbot.web.v1.ManagementService

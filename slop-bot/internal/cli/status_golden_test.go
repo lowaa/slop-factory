@@ -40,7 +40,7 @@ func TestStatusGolden(t *testing.T) {
 			{ID: "t4-dddddd", Ticket: "4", Title: "Fresh", TicketStatus: "open", State: "starting", Since: now,
 				Harness: "pi", Pool: "urgent"},
 		},
-		Attention: &api.Attention{Count: 37, Items: []api.AttentionItem{
+		Attention: &api.Attention{Count: 7, UnreadCount: 30, Items: []api.AttentionItem{
 			{Kind: "question", Count: 1, Agent: "t1-aaaaaa", Ticket: "1", Ask: 5, Text: "Which login provider?\nGoogle or email."},
 			{Kind: "permission", Count: 1, Agent: "t1-aaaaaa", Ticket: "1", Ask: 6, Text: "permission to run Bash"},
 			{Kind: "discussion", Count: 1, Ticket: "3", Text: "Drop the legacy table"},
@@ -49,12 +49,16 @@ func TestStatusGolden(t *testing.T) {
 				Text: "agent t1-aaaaaa (ticket 1) keeps stopping without saying why: it's stalled."},
 			{Kind: "unassigned", Count: 1, Ticket: "9", Text: "Follow up the flaky test"},
 			{Kind: "doctor", Count: 1, Check: "harness codex, signed in", Text: "not signed in: Not logged in"},
+		}, Unread: []api.AttentionItem{
 			{Kind: "message", Count: 25, Agent: "t4-dddddd", Ticket: "4", Text: "agent t4-dddddd (ticket 4) keeps stopping without saying why: it's stalled."},
 			{Kind: "message", Count: 1, Text: strings.Repeat("a very long notice ", 10)},
 			{Kind: "message", Count: 1, Agent: "t2-bbbbbb", Ticket: "2", Text: "halfway"},
 			{Kind: "message", Count: 1, Agent: "t2-bbbbbb", Ticket: "2", Text: "three quarters"},
 			{Kind: "message", Count: 1, Agent: "t2-bbbbbb", Ticket: "2", Text: "nearly"},
 			{Kind: "message", Count: 1, Agent: "t2-bbbbbb", Ticket: "2", Text: "done"},
+		}, PutOff: []api.AttentionItem{
+			{Kind: "put_off", Count: 1, Ticket: "10", Text: "Rename the flag", Reason: "after the release"},
+			{Kind: "put_off", Count: 1, Ticket: "11", Text: "Split the module"},
 		}},
 		Unstartable: []api.UnstartableTicket{{ID: "9", Title: "Render the scan", Why: "needs gpu; this host provides host:den"}},
 		Settings: []api.Setting{
@@ -76,6 +80,10 @@ func TestStatusAttentionSection(t *testing.T) {
 	var b strings.Builder
 	require.NoError(t, writeStatus(&b, &api.Status{Attention: &api.Attention{Items: []api.AttentionItem{}}}, now, false))
 	require.True(t, strings.HasPrefix(b.String(), "Needs attention: nothing\n\npool n/a"), b.String())
+	b.Reset()
+	require.NoError(t, writeStatus(&b, &api.Status{Attention: &api.Attention{UnreadCount: 1, Unread: []api.AttentionItem{
+		{Kind: "message", Count: 1, Agent: "a1", Text: "done"}}}}, now, false))
+	require.True(t, strings.HasPrefix(b.String(), "Needs attention: nothing\nUnread messages: 1: `slop-bot inbox`\n  a1: done\n\npool n/a"), b.String())
 	b.Reset()
 	require.NoError(t, writeStatus(&b, &api.Status{}, now, false))
 	require.NotContains(t, b.String(), "Needs attention")

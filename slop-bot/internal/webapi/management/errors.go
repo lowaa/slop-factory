@@ -39,6 +39,7 @@ func rpcError(err error) error {
 		{tickets.ErrNotPermitted, connect.CodePermissionDenied, "Action not permitted. Resolve discussions in the inbox."},
 		{tickets.ErrInvalidTransition, connect.CodeFailedPrecondition, "This status change is unavailable."},
 		{tickets.ErrUrgentAndBackground, connect.CodeInvalidArgument, "Urgent tickets cannot run in the background."},
+		{tickets.ErrNotPutOffable, connect.CodeFailedPrecondition, "Only an agent-filed ticket no one has taken can be put off."},
 		{tickets.ErrInvalid, connect.CodeInvalidArgument, "Check the title, comment, status, needs and repository selection."},
 		{agentspec.ErrInvalid, connect.CodeInvalidArgument, "Check the harness and its supported effort levels."},
 		{liveconfig.ErrNotLoaded, connect.CodeFailedPrecondition, "This harness is unavailable. Choose a loaded harness."},

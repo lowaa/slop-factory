@@ -180,7 +180,8 @@ func apiTicket(t *tickets.Ticket) api.Ticket {
 		Version: t.Version,
 		ID:      string(t.ID), Title: t.Title, Body: t.Body, Status: string(t.Status),
 		Assignee: string(t.AssigneeID), Agent: apiSpec(t.Agent), AutoMerge: t.AutoMerge,
-		Urgent: t.Urgent, UrgentReason: t.UrgentReason, Background: t.Background, Needs: t.Needs, CreatedBy: apiPrincipal(t.CreatedBy),
+		Urgent: t.Urgent, UrgentReason: t.UrgentReason, Background: t.Background,
+		PutOff: t.PutOff, PutOffReason: t.PutOffReason, Needs: t.Needs, CreatedBy: apiPrincipal(t.CreatedBy),
 		Parent: string(t.Parent), Repos: t.Repos, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
 	}
 	if t.Status == tickets.StatusDiscussion {
@@ -228,6 +229,9 @@ func ticketChangeFrom(in *api.TicketChange) (*tickets.TicketChange, *ticketsvc.S
 	}
 	if in.Urgent != nil {
 		ch.Urgent = &tickets.UrgentChange{Urgent: *in.Urgent, Reason: in.UrgentReason}
+	}
+	if in.PutOff != nil {
+		ch.PutOff = &tickets.PutOffChange{PutOff: *in.PutOff, Reason: in.PutOffReason}
 	}
 	if in.Agent == nil {
 		return ch, nil

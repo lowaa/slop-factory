@@ -152,11 +152,15 @@ func TestWebDashboardAndTicket(t *testing.T) {
 	assert.NotContains(t, dash.String(), "canary")
 	status, err := control.Call(ctx, b.cli, api.StatusRoute, nil)
 	require.NoError(t, err)
-	require.Equal(t, int64(4), dash.Attention.GetCount(), "two questions and two messages")
+	require.Equal(t, int64(2), dash.Attention.GetCount(), "two questions")
 	assert.Equal(t, int64(status.Attention.Count), dash.Attention.Count)
+	require.Equal(t, int64(2), dash.Attention.UnreadCount, "two messages")
+	assert.Equal(t, int64(status.Attention.UnreadCount), dash.Attention.UnreadCount)
 	require.Len(t, dash.Attention.Items, len(status.Attention.Items))
-	for i, it := range status.Attention.Items {
-		got := dash.Attention.Items[i]
+	require.Len(t, dash.Attention.Unread, len(status.Attention.Unread))
+	page := slices.Concat(dash.Attention.Items, dash.Attention.Unread)
+	for i, it := range slices.Concat(status.Attention.Items, status.Attention.Unread) {
+		got := page[i]
 		assert.Equal(t, []any{it.Kind, int64(it.Count), it.Agent, it.Ticket, it.Ask, it.Messages},
 			[]any{got.Kind, got.Count, got.Agent, got.Ticket, got.Ask, got.MessageIds}, "the page's item %d is status's", i)
 	}

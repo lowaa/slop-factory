@@ -100,6 +100,27 @@ func TestTicketLifecycleThroughTheCLI(t *testing.T) {
 	assert.Contains(t, h.ok(t, "ticket", "cancel", second.ID), "cancelled")
 }
 
+// "Not now" is for what an agent filed; the user's own ticket never asks.
+func TestATicketOfTheUsersOwnCantBePutOff(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	startDaemon(t, h)
+	own := h.ticket(t, "ticket", "create", "--title", "mine")
+	assert.Equal(t, exitDataErr, h.run(t, "ticket", "put-off", own.ID))
+	assert.Contains(t, h.err.String(), "only an unfinished ticket an agent filed")
+	assert.NotEqual(t, 0, h.run(t, "ticket", "put-off", own.ID, "--undo", "--reason", "x"))
+	assert.False(t, h.ticket(t, "ticket", "put-off", own.ID, "--undo").PutOff)
+}
+
+func TestAPutOffTicketSaysSo(t *testing.T) {
+	t.Parallel()
+	tk := &api.Ticket{ID: "9", Title: "Follow up", PutOff: true, PutOffReason: "after the release"}
+	assert.Equal(t, "put-off", flags(tk))
+	var b strings.Builder
+	require.NoError(t, writeTicket(&b, tk))
+	assert.Contains(t, b.String(), "- put off: true (after the release)\n")
+}
+
 func TestABadAgentSpecIsRefusedAtFilingAndEdit(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

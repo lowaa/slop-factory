@@ -571,11 +571,17 @@ func (x *HostAgent) GetDoing() string {
 	return ""
 }
 
-// Attention is what needs the user; count is the items' counts summed.
+// Attention is what needs the user; count is the items' counts summed: the
+// decisions waiting for them.
 type Attention struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Count         int64                  `protobuf:"varint,1,opt,name=count,proto3" json:"count,omitempty"`
-	Items         []*AttentionItem       `protobuf:"bytes,2,rep,name=items,proto3" json:"items,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Count int64                  `protobuf:"varint,1,opt,name=count,proto3" json:"count,omitempty"`
+	Items []*AttentionItem       `protobuf:"bytes,2,rep,name=items,proto3" json:"items,omitempty"`
+	// The user's unread messages, asks aside, which count leaves out.
+	UnreadCount int64            `protobuf:"varint,3,opt,name=unread_count,json=unreadCount,proto3" json:"unread_count,omitempty"`
+	Unread      []*AttentionItem `protobuf:"bytes,4,rep,name=unread,proto3" json:"unread,omitempty"`
+	// The agent-filed tickets the user has said "not now" to.
+	PutOff        []*AttentionItem `protobuf:"bytes,5,rep,name=put_off,json=putOff,proto3" json:"put_off,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -624,6 +630,27 @@ func (x *Attention) GetItems() []*AttentionItem {
 	return nil
 }
 
+func (x *Attention) GetUnreadCount() int64 {
+	if x != nil {
+		return x.UnreadCount
+	}
+	return 0
+}
+
+func (x *Attention) GetUnread() []*AttentionItem {
+	if x != nil {
+		return x.Unread
+	}
+	return nil
+}
+
+func (x *Attention) GetPutOff() []*AttentionItem {
+	if x != nil {
+		return x.PutOff
+	}
+	return nil
+}
+
 // AttentionItem is one thing that needs the user, or count repeats of it.
 // Its details are in the dashboard's lists, by id: questions by ask, the
 // queue by ticket, agents by agent, unread by message_ids. A stalled
@@ -632,8 +659,8 @@ func (x *Attention) GetItems() []*AttentionItem {
 type AttentionItem struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// question, permission, discussion, merge, stalled, unassigned (an
-	// agent-filed ticket no one has taken), doctor (a failing check of the
-	// machine) or message.
+	// agent-filed ticket no one has taken) or doctor (a failing check of the
+	// machine); message among the unread, and put_off among those put off.
 	Kind       string  `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
 	Count      int64   `protobuf:"varint,2,opt,name=count,proto3" json:"count,omitempty"`
 	Agent      string  `protobuf:"bytes,3,opt,name=agent,proto3" json:"agent,omitempty"`
@@ -2015,7 +2042,10 @@ type Ticket struct {
 	// Why this host can't start it, when it lacks some of them.
 	UnmetNeeds string `protobuf:"bytes,20,opt,name=unmet_needs,json=unmetNeeds,proto3" json:"unmet_needs,omitempty"`
 	// The other host that works it, where hosts share the tickets.
-	WorkedOn      string `protobuf:"bytes,21,opt,name=worked_on,json=workedOn,proto3" json:"worked_on,omitempty"`
+	WorkedOn string `protobuf:"bytes,21,opt,name=worked_on,json=workedOn,proto3" json:"worked_on,omitempty"`
+	// The user's "not now" to an agent-filed ticket, and why if they said.
+	PutOff        bool   `protobuf:"varint,22,opt,name=put_off,json=putOff,proto3" json:"put_off,omitempty"`
+	PutOffReason  string `protobuf:"bytes,23,opt,name=put_off_reason,json=putOffReason,proto3" json:"put_off_reason,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2193,6 +2223,20 @@ func (x *Ticket) GetUnmetNeeds() string {
 func (x *Ticket) GetWorkedOn() string {
 	if x != nil {
 		return x.WorkedOn
+	}
+	return ""
+}
+
+func (x *Ticket) GetPutOff() bool {
+	if x != nil {
+		return x.PutOff
+	}
+	return false
+}
+
+func (x *Ticket) GetPutOffReason() string {
+	if x != nil {
+		return x.PutOffReason
 	}
 	return ""
 }
@@ -4122,10 +4166,13 @@ const file_slopbot_web_v1_web_proto_rawDesc = "" +
 	"\tHostAgent\x12\x14\n" +
 	"\x05agent\x18\x01 \x01(\tR\x05agent\x12\x16\n" +
 	"\x06ticket\x18\x02 \x01(\tR\x06ticket\x12\x14\n" +
-	"\x05doing\x18\x03 \x01(\tR\x05doing\"V\n" +
+	"\x05doing\x18\x03 \x01(\tR\x05doing\"\xe8\x01\n" +
 	"\tAttention\x12\x14\n" +
 	"\x05count\x18\x01 \x01(\x03R\x05count\x123\n" +
-	"\x05items\x18\x02 \x03(\v2\x1d.slopbot.web.v1.AttentionItemR\x05items\"\xc4\x01\n" +
+	"\x05items\x18\x02 \x03(\v2\x1d.slopbot.web.v1.AttentionItemR\x05items\x12!\n" +
+	"\funread_count\x18\x03 \x01(\x03R\vunreadCount\x125\n" +
+	"\x06unread\x18\x04 \x03(\v2\x1d.slopbot.web.v1.AttentionItemR\x06unread\x126\n" +
+	"\aput_off\x18\x05 \x03(\v2\x1d.slopbot.web.v1.AttentionItemR\x06putOff\"\xc4\x01\n" +
 	"\rAttentionItem\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x14\n" +
 	"\x05count\x18\x02 \x01(\x03R\x05count\x12\x14\n" +
@@ -4259,7 +4306,7 @@ const file_slopbot_web_v1_web_proto_rawDesc = "" +
 	"\tTicketRef\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x16\n" +
-	"\x06status\x18\x03 \x01(\tR\x06status\"\x91\x05\n" +
+	"\x06status\x18\x03 \x01(\tR\x06status\"\xd0\x05\n" +
 	"\x06Ticket\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x16\n" +
@@ -4291,7 +4338,9 @@ const file_slopbot_web_v1_web_proto_rawDesc = "" +
 	"\x05needs\x18\x13 \x03(\tR\x05needs\x12\x1f\n" +
 	"\vunmet_needs\x18\x14 \x01(\tR\n" +
 	"unmetNeeds\x12\x1b\n" +
-	"\tworked_on\x18\x15 \x01(\tR\bworkedOn\"d\n" +
+	"\tworked_on\x18\x15 \x01(\tR\bworkedOn\x12\x17\n" +
+	"\aput_off\x18\x16 \x01(\bR\x06putOff\x12$\n" +
+	"\x0eput_off_reason\x18\x17 \x01(\tR\fputOffReason\"d\n" +
 	"\aComment\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06author\x18\x02 \x01(\tR\x06author\x12\x12\n" +
@@ -4544,66 +4593,68 @@ var file_slopbot_web_v1_web_proto_depIdxs = []int32{
 	52, // 15: slopbot.web.v1.GetDashboardResponse.deletion:type_name -> slopbot.web.v1.DeletionSetting
 	6,  // 16: slopbot.web.v1.Host.left:type_name -> slopbot.web.v1.HostAgent
 	8,  // 17: slopbot.web.v1.Attention.items:type_name -> slopbot.web.v1.AttentionItem
-	18, // 18: slopbot.web.v1.Agent.spec:type_name -> slopbot.web.v1.Spec
-	18, // 19: slopbot.web.v1.Run.spec:type_name -> slopbot.web.v1.Spec
-	20, // 20: slopbot.web.v1.Run.worktrees:type_name -> slopbot.web.v1.Worktree
-	18, // 21: slopbot.web.v1.Ticket.spec:type_name -> slopbot.web.v1.Spec
-	22, // 22: slopbot.web.v1.Ticket.blocked_by:type_name -> slopbot.web.v1.TicketRef
-	21, // 23: slopbot.web.v1.Ticket.reviews:type_name -> slopbot.web.v1.Review
-	23, // 24: slopbot.web.v1.ListTicketsResponse.tickets:type_name -> slopbot.web.v1.Ticket
-	23, // 25: slopbot.web.v1.GetTicketResponse.ticket:type_name -> slopbot.web.v1.Ticket
-	24, // 26: slopbot.web.v1.GetTicketResponse.comments:type_name -> slopbot.web.v1.Comment
-	22, // 27: slopbot.web.v1.GetTicketResponse.blocks:type_name -> slopbot.web.v1.TicketRef
-	22, // 28: slopbot.web.v1.GetTicketResponse.all_blockers:type_name -> slopbot.web.v1.TicketRef
-	19, // 29: slopbot.web.v1.GetTicketResponse.runs:type_name -> slopbot.web.v1.Run
-	17, // 30: slopbot.web.v1.GetTicketResponse.debt:type_name -> slopbot.web.v1.Debt
-	14, // 31: slopbot.web.v1.GetTicketResponse.questions:type_name -> slopbot.web.v1.Question
-	10, // 32: slopbot.web.v1.GetTicketResponse.agents:type_name -> slopbot.web.v1.Agent
-	30, // 33: slopbot.web.v1.FollowActivityResponse.events:type_name -> slopbot.web.v1.Activity
-	32, // 34: slopbot.web.v1.GetTranscriptRequest.before:type_name -> slopbot.web.v1.TranscriptCursor
-	35, // 35: slopbot.web.v1.GetTranscriptResponse.entries:type_name -> slopbot.web.v1.Entry
-	32, // 36: slopbot.web.v1.GetTranscriptResponse.cursor:type_name -> slopbot.web.v1.TranscriptCursor
-	32, // 37: slopbot.web.v1.GetTranscriptResponse.older:type_name -> slopbot.web.v1.TranscriptCursor
-	32, // 38: slopbot.web.v1.FollowTranscriptRequest.after:type_name -> slopbot.web.v1.TranscriptCursor
-	35, // 39: slopbot.web.v1.FollowTranscriptResponse.entries:type_name -> slopbot.web.v1.Entry
-	32, // 40: slopbot.web.v1.FollowTranscriptResponse.cursor:type_name -> slopbot.web.v1.TranscriptCursor
-	54, // 41: slopbot.web.v1.SendMessageRequest.artifacts:type_name -> slopbot.web.v1.ArtifactRef
-	54, // 42: slopbot.web.v1.SendMessageResponse.artifacts:type_name -> slopbot.web.v1.ArtifactRef
-	54, // 43: slopbot.web.v1.AnswerQuestionRequest.artifacts:type_name -> slopbot.web.v1.ArtifactRef
-	54, // 44: slopbot.web.v1.AnswerQuestionResponse.artifacts:type_name -> slopbot.web.v1.ArtifactRef
-	0,  // 45: slopbot.web.v1.WebService.GetCapabilities:input_type -> slopbot.web.v1.GetCapabilitiesRequest
-	2,  // 46: slopbot.web.v1.WebService.GetDashboard:input_type -> slopbot.web.v1.GetDashboardRequest
-	25, // 47: slopbot.web.v1.WebService.ListTickets:input_type -> slopbot.web.v1.ListTicketsRequest
-	27, // 48: slopbot.web.v1.WebService.GetTicket:input_type -> slopbot.web.v1.GetTicketRequest
-	29, // 49: slopbot.web.v1.WebService.FollowActivity:input_type -> slopbot.web.v1.FollowActivityRequest
-	40, // 50: slopbot.web.v1.WebService.SendMessage:input_type -> slopbot.web.v1.SendMessageRequest
-	42, // 51: slopbot.web.v1.WebService.AnswerQuestion:input_type -> slopbot.web.v1.AnswerQuestionRequest
-	44, // 52: slopbot.web.v1.WebService.GetPermission:input_type -> slopbot.web.v1.GetPermissionRequest
-	46, // 53: slopbot.web.v1.WebService.DecidePermission:input_type -> slopbot.web.v1.DecidePermissionRequest
-	33, // 54: slopbot.web.v1.WebService.GetTranscript:input_type -> slopbot.web.v1.GetTranscriptRequest
-	36, // 55: slopbot.web.v1.WebService.FollowTranscript:input_type -> slopbot.web.v1.FollowTranscriptRequest
-	38, // 56: slopbot.web.v1.WebService.GetTerminal:input_type -> slopbot.web.v1.GetTerminalRequest
-	48, // 57: slopbot.web.v1.WebService.ResolveDiscussion:input_type -> slopbot.web.v1.ResolveDiscussionRequest
-	50, // 58: slopbot.web.v1.WebService.ApproveMerge:input_type -> slopbot.web.v1.ApproveMergeRequest
-	1,  // 59: slopbot.web.v1.WebService.GetCapabilities:output_type -> slopbot.web.v1.GetCapabilitiesResponse
-	3,  // 60: slopbot.web.v1.WebService.GetDashboard:output_type -> slopbot.web.v1.GetDashboardResponse
-	26, // 61: slopbot.web.v1.WebService.ListTickets:output_type -> slopbot.web.v1.ListTicketsResponse
-	28, // 62: slopbot.web.v1.WebService.GetTicket:output_type -> slopbot.web.v1.GetTicketResponse
-	31, // 63: slopbot.web.v1.WebService.FollowActivity:output_type -> slopbot.web.v1.FollowActivityResponse
-	41, // 64: slopbot.web.v1.WebService.SendMessage:output_type -> slopbot.web.v1.SendMessageResponse
-	43, // 65: slopbot.web.v1.WebService.AnswerQuestion:output_type -> slopbot.web.v1.AnswerQuestionResponse
-	45, // 66: slopbot.web.v1.WebService.GetPermission:output_type -> slopbot.web.v1.GetPermissionResponse
-	47, // 67: slopbot.web.v1.WebService.DecidePermission:output_type -> slopbot.web.v1.DecidePermissionResponse
-	34, // 68: slopbot.web.v1.WebService.GetTranscript:output_type -> slopbot.web.v1.GetTranscriptResponse
-	37, // 69: slopbot.web.v1.WebService.FollowTranscript:output_type -> slopbot.web.v1.FollowTranscriptResponse
-	39, // 70: slopbot.web.v1.WebService.GetTerminal:output_type -> slopbot.web.v1.GetTerminalResponse
-	49, // 71: slopbot.web.v1.WebService.ResolveDiscussion:output_type -> slopbot.web.v1.ResolveDiscussionResponse
-	51, // 72: slopbot.web.v1.WebService.ApproveMerge:output_type -> slopbot.web.v1.ApproveMergeResponse
-	59, // [59:73] is the sub-list for method output_type
-	45, // [45:59] is the sub-list for method input_type
-	45, // [45:45] is the sub-list for extension type_name
-	45, // [45:45] is the sub-list for extension extendee
-	0,  // [0:45] is the sub-list for field type_name
+	8,  // 18: slopbot.web.v1.Attention.unread:type_name -> slopbot.web.v1.AttentionItem
+	8,  // 19: slopbot.web.v1.Attention.put_off:type_name -> slopbot.web.v1.AttentionItem
+	18, // 20: slopbot.web.v1.Agent.spec:type_name -> slopbot.web.v1.Spec
+	18, // 21: slopbot.web.v1.Run.spec:type_name -> slopbot.web.v1.Spec
+	20, // 22: slopbot.web.v1.Run.worktrees:type_name -> slopbot.web.v1.Worktree
+	18, // 23: slopbot.web.v1.Ticket.spec:type_name -> slopbot.web.v1.Spec
+	22, // 24: slopbot.web.v1.Ticket.blocked_by:type_name -> slopbot.web.v1.TicketRef
+	21, // 25: slopbot.web.v1.Ticket.reviews:type_name -> slopbot.web.v1.Review
+	23, // 26: slopbot.web.v1.ListTicketsResponse.tickets:type_name -> slopbot.web.v1.Ticket
+	23, // 27: slopbot.web.v1.GetTicketResponse.ticket:type_name -> slopbot.web.v1.Ticket
+	24, // 28: slopbot.web.v1.GetTicketResponse.comments:type_name -> slopbot.web.v1.Comment
+	22, // 29: slopbot.web.v1.GetTicketResponse.blocks:type_name -> slopbot.web.v1.TicketRef
+	22, // 30: slopbot.web.v1.GetTicketResponse.all_blockers:type_name -> slopbot.web.v1.TicketRef
+	19, // 31: slopbot.web.v1.GetTicketResponse.runs:type_name -> slopbot.web.v1.Run
+	17, // 32: slopbot.web.v1.GetTicketResponse.debt:type_name -> slopbot.web.v1.Debt
+	14, // 33: slopbot.web.v1.GetTicketResponse.questions:type_name -> slopbot.web.v1.Question
+	10, // 34: slopbot.web.v1.GetTicketResponse.agents:type_name -> slopbot.web.v1.Agent
+	30, // 35: slopbot.web.v1.FollowActivityResponse.events:type_name -> slopbot.web.v1.Activity
+	32, // 36: slopbot.web.v1.GetTranscriptRequest.before:type_name -> slopbot.web.v1.TranscriptCursor
+	35, // 37: slopbot.web.v1.GetTranscriptResponse.entries:type_name -> slopbot.web.v1.Entry
+	32, // 38: slopbot.web.v1.GetTranscriptResponse.cursor:type_name -> slopbot.web.v1.TranscriptCursor
+	32, // 39: slopbot.web.v1.GetTranscriptResponse.older:type_name -> slopbot.web.v1.TranscriptCursor
+	32, // 40: slopbot.web.v1.FollowTranscriptRequest.after:type_name -> slopbot.web.v1.TranscriptCursor
+	35, // 41: slopbot.web.v1.FollowTranscriptResponse.entries:type_name -> slopbot.web.v1.Entry
+	32, // 42: slopbot.web.v1.FollowTranscriptResponse.cursor:type_name -> slopbot.web.v1.TranscriptCursor
+	54, // 43: slopbot.web.v1.SendMessageRequest.artifacts:type_name -> slopbot.web.v1.ArtifactRef
+	54, // 44: slopbot.web.v1.SendMessageResponse.artifacts:type_name -> slopbot.web.v1.ArtifactRef
+	54, // 45: slopbot.web.v1.AnswerQuestionRequest.artifacts:type_name -> slopbot.web.v1.ArtifactRef
+	54, // 46: slopbot.web.v1.AnswerQuestionResponse.artifacts:type_name -> slopbot.web.v1.ArtifactRef
+	0,  // 47: slopbot.web.v1.WebService.GetCapabilities:input_type -> slopbot.web.v1.GetCapabilitiesRequest
+	2,  // 48: slopbot.web.v1.WebService.GetDashboard:input_type -> slopbot.web.v1.GetDashboardRequest
+	25, // 49: slopbot.web.v1.WebService.ListTickets:input_type -> slopbot.web.v1.ListTicketsRequest
+	27, // 50: slopbot.web.v1.WebService.GetTicket:input_type -> slopbot.web.v1.GetTicketRequest
+	29, // 51: slopbot.web.v1.WebService.FollowActivity:input_type -> slopbot.web.v1.FollowActivityRequest
+	40, // 52: slopbot.web.v1.WebService.SendMessage:input_type -> slopbot.web.v1.SendMessageRequest
+	42, // 53: slopbot.web.v1.WebService.AnswerQuestion:input_type -> slopbot.web.v1.AnswerQuestionRequest
+	44, // 54: slopbot.web.v1.WebService.GetPermission:input_type -> slopbot.web.v1.GetPermissionRequest
+	46, // 55: slopbot.web.v1.WebService.DecidePermission:input_type -> slopbot.web.v1.DecidePermissionRequest
+	33, // 56: slopbot.web.v1.WebService.GetTranscript:input_type -> slopbot.web.v1.GetTranscriptRequest
+	36, // 57: slopbot.web.v1.WebService.FollowTranscript:input_type -> slopbot.web.v1.FollowTranscriptRequest
+	38, // 58: slopbot.web.v1.WebService.GetTerminal:input_type -> slopbot.web.v1.GetTerminalRequest
+	48, // 59: slopbot.web.v1.WebService.ResolveDiscussion:input_type -> slopbot.web.v1.ResolveDiscussionRequest
+	50, // 60: slopbot.web.v1.WebService.ApproveMerge:input_type -> slopbot.web.v1.ApproveMergeRequest
+	1,  // 61: slopbot.web.v1.WebService.GetCapabilities:output_type -> slopbot.web.v1.GetCapabilitiesResponse
+	3,  // 62: slopbot.web.v1.WebService.GetDashboard:output_type -> slopbot.web.v1.GetDashboardResponse
+	26, // 63: slopbot.web.v1.WebService.ListTickets:output_type -> slopbot.web.v1.ListTicketsResponse
+	28, // 64: slopbot.web.v1.WebService.GetTicket:output_type -> slopbot.web.v1.GetTicketResponse
+	31, // 65: slopbot.web.v1.WebService.FollowActivity:output_type -> slopbot.web.v1.FollowActivityResponse
+	41, // 66: slopbot.web.v1.WebService.SendMessage:output_type -> slopbot.web.v1.SendMessageResponse
+	43, // 67: slopbot.web.v1.WebService.AnswerQuestion:output_type -> slopbot.web.v1.AnswerQuestionResponse
+	45, // 68: slopbot.web.v1.WebService.GetPermission:output_type -> slopbot.web.v1.GetPermissionResponse
+	47, // 69: slopbot.web.v1.WebService.DecidePermission:output_type -> slopbot.web.v1.DecidePermissionResponse
+	34, // 70: slopbot.web.v1.WebService.GetTranscript:output_type -> slopbot.web.v1.GetTranscriptResponse
+	37, // 71: slopbot.web.v1.WebService.FollowTranscript:output_type -> slopbot.web.v1.FollowTranscriptResponse
+	39, // 72: slopbot.web.v1.WebService.GetTerminal:output_type -> slopbot.web.v1.GetTerminalResponse
+	49, // 73: slopbot.web.v1.WebService.ResolveDiscussion:output_type -> slopbot.web.v1.ResolveDiscussionResponse
+	51, // 74: slopbot.web.v1.WebService.ApproveMerge:output_type -> slopbot.web.v1.ApproveMergeResponse
+	61, // [61:75] is the sub-list for method output_type
+	47, // [47:61] is the sub-list for method input_type
+	47, // [47:47] is the sub-list for extension type_name
+	47, // [47:47] is the sub-list for extension extendee
+	0,  // [0:47] is the sub-list for field type_name
 }
 
 func init() { file_slopbot_web_v1_web_proto_init() }

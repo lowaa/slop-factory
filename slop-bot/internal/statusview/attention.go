@@ -24,25 +24,26 @@ var attentionKinds = []struct{ kind, one, many, command string }{
 	{"merge", "merge waiting for you", "merges waiting for you", "`slop-bot tell <agent> merge`"},
 	{"stalled", "stalled agent", "stalled agents", "`slop-bot tell <agent> ...` steers it"},
 	{"unassigned", "agent-filed ticket waiting for you", "agent-filed tickets waiting for you",
-		"`slop-bot ticket assign <id>` starts it, `slop-bot ticket cancel <id>` drops it"},
+		"`slop-bot ticket assign <id>` starts it, `slop-bot ticket put-off <id>` says not now, `slop-bot ticket cancel <id>` drops it"},
 	{"doctor", "failing check", "failing checks", "`slop-bot doctor` says how to fix it"},
-	{"message", "unread message", "unread messages", "`slop-bot inbox`"},
 }
 
 // Attention is the "Needs attention" section: one line when there is
-// nothing, otherwise each kind's count and command and its first items.
+// nothing, otherwise each kind's count and command and its first items. What
+// needs no decision follows under headings of its own.
 func Attention(a *api.Attention) string {
-	if a.Count == 0 {
-		return "Needs attention: nothing\n"
-	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Needs attention: %d\n", a.Count)
+	if a.Count == 0 {
+		b.WriteString("Needs attention: nothing\n")
+	} else {
+		fmt.Fprintf(&b, "Needs attention: %d\n", a.Count)
+	}
 	for _, k := range attentionKinds {
-		var items []*api.AttentionItem
+		var items []api.AttentionItem
 		n := 0
 		for i := range a.Items {
 			if it := &a.Items[i]; it.Kind == k.kind {
-				items = append(items, it)
+				items = append(items, *it)
 				n += it.Count
 			}
 		}
@@ -54,14 +55,26 @@ func Attention(a *api.Attention) string {
 			heading = k.one
 		}
 		fmt.Fprintf(&b, "  %d %s: %s\n", n, heading, k.command)
-		for _, it := range items[:min(len(items), attentionShown)] {
-			fmt.Fprintf(&b, "    %s\n", attentionItem(it))
-		}
-		if more := len(items) - attentionShown; more > 0 {
-			fmt.Fprintf(&b, "    and %d more\n", more)
-		}
+		firstItems(&b, "    ", items)
+	}
+	if a.UnreadCount > 0 {
+		fmt.Fprintf(&b, "Unread messages: %d: `slop-bot inbox`\n", a.UnreadCount)
+		firstItems(&b, "  ", a.Unread)
+	}
+	if n := len(a.PutOff); n > 0 {
+		fmt.Fprintf(&b, "Put off: %d: `slop-bot ticket assign <id>` starts it, `slop-bot ticket put-off <id> --undo` takes \"not now\" back\n", n)
+		firstItems(&b, "  ", a.PutOff)
 	}
 	return b.String()
+}
+
+func firstItems(b *strings.Builder, indent string, items []api.AttentionItem) {
+	for i := range items[:min(len(items), attentionShown)] {
+		fmt.Fprintf(b, "%s%s\n", indent, attentionItem(&items[i]))
+	}
+	if more := len(items) - attentionShown; more > 0 {
+		fmt.Fprintf(b, "%sand %d more\n", indent, more)
+	}
 }
 
 func attentionItem(it *api.AttentionItem) string {
@@ -86,8 +99,15 @@ func attentionItem(it *api.AttentionItem) string {
 		s += fmt.Sprintf(" (%d times)", it.Count)
 	}
 	text, _, _ := strings.Cut(it.Text, "\n")
-	if r := []rune(text); len(r) > attentionLine {
-		text = string(r[:attentionLine-1]) + "…"
+	if it.Reason != "" {
+		text += " (" + it.Reason + ")"
 	}
-	return s + ": " + text
+	return s + ": " + clipped(text)
+}
+
+func clipped(text string) string {
+	if r := []rune(text); len(r) > attentionLine {
+		return string(r[:attentionLine-1]) + "…"
+	}
+	return text
 }

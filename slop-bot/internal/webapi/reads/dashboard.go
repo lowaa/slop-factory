@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
@@ -156,15 +157,20 @@ func attention(a *api.Attention) *pb.Attention {
 	if a == nil {
 		return nil
 	}
-	out := &pb.Attention{Count: int64(a.Count)}
-	for i := range a.Items {
-		it := &a.Items[i]
+	return &pb.Attention{Count: int64(a.Count), Items: attentionItems(a.Items),
+		UnreadCount: int64(a.UnreadCount), Unread: attentionItems(a.Unread), PutOff: attentionItems(a.PutOff)}
+}
+
+func attentionItems(items []api.AttentionItem) []*pb.AttentionItem {
+	out := make([]*pb.AttentionItem, 0, len(items))
+	for i := range items {
+		it := &items[i]
 		item := &pb.AttentionItem{Kind: it.Kind, Count: int64(it.Count), Agent: it.Agent, Ticket: it.Ticket,
 			Ask: it.Ask, MessageIds: it.Messages}
 		if it.Check != "" {
 			item.Check, item.Text = display(it.Check), display(it.Text)
 		}
-		out.Items = append(out.Items, item)
+		out = append(out, item)
 	}
 	return out
 }
@@ -183,7 +189,7 @@ func (s *Service) details(ctx context.Context, out *pb.GetDashboardResponse) err
 	}
 	for _, m := range msgs {
 		// CLI reminders quote the entire ask, including permission inputs.
-		if m.Kind == state.KindSystem && strings.HasPrefix(m.Body, "Reminder: agent ") {
+		if m.Kind == state.KindSystem && agents.IsAskReminder(m.Body) {
 			m.Body, _, _ = strings.Cut(m.Body, "\n")
 		}
 		out.Unread = append(out.Unread, &pb.Message{

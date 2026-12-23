@@ -66,6 +66,14 @@ message EditTicketRequest {
   optional bool auto_merge = 8;
   optional bool background = 9;
   Needs needs = 10;
+  PutOff put_off = 11;
+}
+
+// PutOff is the user's "not now" to an agent-filed ticket no one has taken,
+// or, with on false, taking it back.
+message PutOff {
+  bool on = 1;
+  string reason = 2;
 }
 
 message EditTicketResponse {}

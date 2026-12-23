@@ -96,6 +96,9 @@ func (s *Service) EditTicket(ctx context.Context, r *connect.Request[pb.EditTick
 	if in.Needs != nil {
 		ch.Needs = &in.Needs.Labels
 	}
+	if in.PutOff != nil {
+		ch.PutOff = &tickets.PutOffChange{PutOff: in.PutOff.On, Reason: in.PutOff.Reason}
+	}
 	if in.Status != nil {
 		cur, err := s.Tickets.Ticket(ctx, ident.TicketID(in.Id))
 		if err != nil {

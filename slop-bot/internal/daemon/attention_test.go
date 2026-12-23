@@ -2,8 +2,10 @@ package daemon
 
 import (
 	"context"
+	"net/http"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -30,6 +32,9 @@ func TestNothingNeedsAttentionOnAQuietDaemon(t *testing.T) {
 	a := attentionOf(t, startAgentDaemon(t))
 	assert.Zero(t, a.Count)
 	assert.Empty(t, a.Items)
+	assert.Zero(t, a.UnreadCount)
+	assert.Empty(t, a.Unread)
+	assert.Empty(t, a.PutOff)
 }
 
 func TestOpenQuestionsAndPermissionAsksNeedAttention(t *testing.T) {
@@ -89,9 +94,10 @@ func TestAMergeWaitingForTheUsersGoAheadNeedsAttention(t *testing.T) {
 	assert.Empty(t, attentionOf(t, s).Items, "AutoMerge: it merges itself")
 }
 
-// The user's unread messages need them, asks aside, and a notice told
-// again and again is one item. Reading status leaves them all unread.
-func TestUnreadMessagesNeedAttentionAndStayUnread(t *testing.T) {
+// The user's unread messages, asks aside, are beside what needs them and not
+// counted with it. A notice told again and again is one item. Reading status
+// leaves them all unread.
+func TestUnreadMessagesAreCountedApartAndStayUnread(t *testing.T) {
 	t.Parallel()
 	s := startAgentDaemon(t)
 	ctx := t.Context()
@@ -109,25 +115,29 @@ func TestUnreadMessagesNeedAttentionAndStayUnread(t *testing.T) {
 	stalls = append(stalls, send("a1", state.KindSystem, stalled))
 	tellAgain := send("a1", state.KindTell, "done the first half")
 	ours := send(state.UserParty, state.KindSystem, "ticket 9 won't be scheduled: no such harness")
+	_, err := msgs.Ask(ctx, &state.NewAsk{From: "a1", Question: "Which colour?"})
+	require.NoError(t, err)
 	reminder := send("a1", state.KindSystem, "Reminder: agent a1 asked 1h ago:\n> Which colour?")
 	before, err := msgs.Unread(ctx, state.UserParty)
 	require.NoError(t, err)
 
 	a := attentionOf(t, s)
-	assert.Equal(t, 8, a.Count, "the same total the page has always shown")
+	assert.Equal(t, 1, a.Count, "the question")
+	require.Len(t, a.Items, 1)
+	assert.Equal(t, 8, a.UnreadCount)
 	var got [][]int64
-	for _, it := range a.Items {
+	for _, it := range a.Unread {
 		assert.Equal(t, "message", it.Kind)
 		assert.Equal(t, len(it.Messages), it.Count)
 		got = append(got, it.Messages)
 	}
 	assert.Equal(t, [][]int64{{tell}, stalls, {kept}, {tellAgain}, {ours}, {reminder}}, got,
 		"repeated notices are one item; tells, and notices that differ, are each their own")
-	assert.Equal(t, "a1", a.Items[1].Agent)
-	assert.Equal(t, s.ticket, a.Items[1].Ticket)
-	assert.Equal(t, stalled, a.Items[1].Text)
-	assert.Empty(t, a.Items[4].Agent, "slop-bot's own notice is no agent's")
-	assert.Equal(t, "Reminder: agent a1 asked 1h ago:", a.Items[5].Text, "only the first line: it quotes the ask below")
+	assert.Equal(t, "a1", a.Unread[1].Agent)
+	assert.Equal(t, s.ticket, a.Unread[1].Ticket)
+	assert.Equal(t, stalled, a.Unread[1].Text)
+	assert.Empty(t, a.Unread[4].Agent, "slop-bot's own notice is no agent's")
+	assert.Equal(t, "Reminder: agent a1 asked 1h ago:", a.Unread[5].Text, "only the first line: it quotes the ask below")
 
 	_ = attentionOf(t, s)
 	after, err := msgs.Unread(ctx, state.UserParty)
@@ -143,7 +153,7 @@ func TestAnAgentsStatusHasNoAttention(t *testing.T) {
 	ctx := context.Background()
 	_, err := s.d.state.Messages.Enqueue(ctx, &state.NewMessage{From: "a1", To: state.UserParty, Kind: state.KindTell, Body: "news"})
 	require.NoError(t, err)
-	require.Equal(t, 1, attentionOf(t, s).Count)
+	require.Equal(t, 1, attentionOf(t, s).UnreadCount)
 
 	st, err := control.Call(ctx, s.agent, api.StatusRoute, nil)
 	require.NoError(t, err)
@@ -171,19 +181,21 @@ func TestAStalledAgentNeedsAttentionOnce(t *testing.T) {
 	other := notice("kept /w/demo (ticket " + s.ticket + "), which holds work: unpushed.")
 
 	a := attentionOf(t, s)
-	require.Len(t, a.Items, 2)
+	require.Len(t, a.Items, 1)
 	assert.Equal(t, api.AttentionItem{Kind: "stalled", Count: 1, Agent: "a1", Ticket: s.ticket, Messages: []int64{first, second, quiet},
 		Text: "agent a1 (ticket " + s.ticket + ") has gone quiet for 15m mid-turn: look", Since: a.Items[0].Since}, a.Items[0])
-	assert.Equal(t, []int64{other}, a.Items[1].Messages, "a notice that isn't of the stall is a message")
-	assert.Equal(t, 2, a.Count)
+	require.Len(t, a.Unread, 1)
+	assert.Equal(t, []int64{other}, a.Unread[0].Messages, "a notice that isn't of the stall is a message")
+	assert.Equal(t, 1, a.Count)
 
 	_, err = s.d.state.Agents.SetState(ctx, &state.Transition{Agent: "a1", To: state.StateIdle})
 	require.NoError(t, err)
 	a = attentionOf(t, s)
-	assert.Equal(t, 4, a.Count, "moved on: its unread notices count as messages again")
-	require.Len(t, a.Items, 3, "the repeated one is one item")
-	assert.Equal(t, []int64{first, second}, a.Items[0].Messages)
-	assert.Equal(t, "message", a.Items[0].Kind)
+	assert.Zero(t, a.Count)
+	assert.Equal(t, 4, a.UnreadCount, "moved on: its unread notices count as messages again")
+	require.Len(t, a.Unread, 3, "the repeated one is one item")
+	assert.Equal(t, []int64{first, second}, a.Unread[0].Messages)
+	assert.Equal(t, "message", a.Unread[0].Kind)
 }
 
 // An agent-filed ticket no one has taken needs the user; one they've
@@ -210,6 +222,55 @@ func TestAnUnassignedAgentFiledTicketNeedsAttention(t *testing.T) {
 	assert.Equal(t, "unassigned", a.Items[0].Kind)
 	assert.Equal(t, filed.ID, a.Items[0].Ticket)
 	assert.Equal(t, "follow-up", a.Items[0].Text)
+}
+
+// "Not now" takes an agent-filed ticket off the count and into a list of its
+// own, until the user takes it back.
+func TestATicketPutOffNeedsNoAttention(t *testing.T) {
+	t.Parallel()
+	s := startAgentDaemon(t)
+	ctx := t.Context()
+	filed, err := control.Call(ctx, s.agent, api.CreateTicketRoute, &api.NewTicket{Title: "follow-up"})
+	require.NoError(t, err)
+	putOff := func(on bool, reason string) {
+		t.Helper()
+		got, err := control.Call(ctx, s.user, api.UpdateTicketRoute, &api.TicketChange{PutOff: &on, PutOffReason: reason}, control.Params(filed.ID))
+		require.NoError(t, err)
+		assert.Equal(t, on, got.PutOff)
+		assert.Equal(t, reason, got.PutOffReason)
+	}
+	putOff(true, "after the release")
+	a := attentionOf(t, s)
+	assert.Zero(t, a.Count)
+	assert.Empty(t, a.Items)
+	require.Len(t, a.PutOff, 1)
+	assert.Equal(t, api.AttentionItem{Kind: "put_off", Count: 1, Ticket: filed.ID, Text: "follow-up", Reason: "after the release",
+		Since: a.PutOff[0].Since}, a.PutOff[0])
+
+	putOff(false, "")
+	a = attentionOf(t, s)
+	assert.Equal(t, 1, a.Count)
+	assert.Empty(t, a.PutOff)
+
+	_, err = control.Call(ctx, s.agent, api.UpdateTicketRoute, &api.TicketChange{PutOff: new(true)}, control.Params(filed.ID))
+	assert.Equal(t, http.StatusForbidden, errStatus(t, err), "the user's to say")
+}
+
+// The user's answer settles the notice, without their having read it.
+func TestResolvingADiscussionSettlesItsNotice(t *testing.T) {
+	t.Parallel()
+	s := startAgentDaemon(t)
+	ctx := t.Context()
+	_, err := s.d.tickets.Update(ctx, ident.UserPrincipal(), ident.TicketID(s.ticket), &tickets.TicketChange{Status: new(tickets.StatusDiscussion)})
+	require.NoError(t, err)
+	_, err = s.d.state.Messages.Enqueue(ctx, &state.NewMessage{From: "a1", To: state.UserParty, Kind: state.KindSystem,
+		Body: "ticket " + s.ticket + " needs a decision: `slop-bot discussions`"})
+	require.NoError(t, err)
+	require.Equal(t, 1, attentionOf(t, s).UnreadCount)
+
+	_, err = s.d.tickets.Update(ctx, ident.UserPrincipal(), ident.TicketID(s.ticket), &tickets.TicketChange{Status: new(tickets.StatusOpen)})
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return attentionOf(t, s).UnreadCount == 0 }, 10*time.Second, 10*time.Millisecond)
 }
 
 // The daemon checks the machine as it starts, and each failing check needs

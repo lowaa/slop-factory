@@ -82,6 +82,7 @@ func (m *Manager) AuthoriseMerge(ctx context.Context, p ident.Principal, to stri
 		}
 		return fmt.Errorf("%w: ticket %s is %s", ErrTicketEnded, t.ID, t.Status)
 	}
+	m.notices.settle(ctx)
 	m.event(ctx, EventMergeAuthorised, a.ID, a.Ticket, nil)
 	return nil
 }
@@ -156,6 +157,7 @@ func (m *Manager) ApproveWaitingMerge(ctx context.Context, p ident.Principal, a 
 	if err = m.opts.State.Messages.ApproveMerge(ctx, a, MergeGoAhead, check); err != nil {
 		return err
 	}
+	m.notices.settle(ctx)
 	m.event(ctx, EventMergeAuthorised, a.Agent, a.Ticket, nil)
 	m.notifyMessage(ctx, a.Agent, a.Ticket, state.UserParty, false)
 	return nil
