@@ -296,6 +296,9 @@ func (c *hookedConversation) Stop(ctx context.Context, force bool) error {
 // recordingWorktrees stands in for git: worktree behaviour is tested
 // against real git in its own package.
 type recordingWorktrees struct {
+	// publish, when set, answers Publish; published are its calls.
+	publish   func(wip bool) (*worktree.Published, error)
+	published []publishCall
 	// landed is what Check finds landed.
 	landed   []worktree.Landing
 	mu       sync.Mutex
@@ -312,6 +315,23 @@ type recordingWorktrees struct {
 	beforeCleanup func()
 	// onDisk is what Scan finds.
 	onDisk []*worktree.Worktree
+}
+
+type publishCall struct {
+	ticket ident.TicketID
+	repo   string
+	wip    bool
+}
+
+func (w *recordingWorktrees) Publish(_ context.Context, ticket ident.TicketID, wt *worktree.Worktree, wip bool) (*worktree.Published, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.published = append(w.published, publishCall{ticket: ticket, repo: wt.Repo, wip: wip})
+	if w.publish != nil {
+		return w.publish(wip)
+	}
+	branch := "slop-bot/t" + string(ticket) + "/work"
+	return &worktree.Published{Pushed: []string{branch}, Remote: []string{branch}}, nil
 }
 
 func (w *recordingWorktrees) Describe(_ context.Context, wt *worktree.Worktree) (*worktree.Description, error) {
@@ -394,6 +414,10 @@ type racingTickets struct {
 	// getErr and updateErr, when set, fail the reads and status updates of
 	// the tickets they name, with the error they return.
 	getErr, updateErr, commentErr map[ident.TicketID]error
+	// releaseErr, when set, fails every release; released, when set, runs
+	// once, after the next.
+	releaseErr error
+	released   func()
 	// updateFailed, when set, hears of each status update failed so.
 	updateFailed chan struct{}
 	// handled, when set, hears of each cursor the feed is handled up to.
@@ -598,6 +622,35 @@ func (r *racingTickets) Comment(ctx context.Context, by ident.Principal, id iden
 		return nil, err
 	}
 	return r.TicketingSystem.Comment(ctx, by, id, body)
+}
+
+// failRelease makes every release fail with err, until it is nil.
+func (r *racingTickets) failRelease(err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.releaseErr = err
+}
+
+// onRelease runs do once, after the next release.
+func (r *racingTickets) onRelease(do func()) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.released = do
+}
+
+func (r *racingTickets) Release(ctx context.Context, by ident.Principal, id ident.TicketID, machine ident.MachineID) (*tickets.Ticket, error) {
+	r.mu.Lock()
+	err, do := r.releaseErr, r.released
+	r.released = nil
+	r.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	tk, err := r.TicketingSystem.Release(ctx, by, id, machine)
+	if do != nil {
+		do()
+	}
+	return tk, err
 }
 
 // failUpdate makes a status update of ticket id fail with err, from now on.

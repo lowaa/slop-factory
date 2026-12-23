@@ -77,6 +77,9 @@ const (
 	// TicketServiceUnshareTicketProcedure is the fully-qualified name of the TicketService's
 	// UnshareTicket RPC.
 	TicketServiceUnshareTicketProcedure = "/slopbot.v1.TicketService/UnshareTicket"
+	// TicketServiceMoveTicketOffHostProcedure is the fully-qualified name of the TicketService's
+	// MoveTicketOffHost RPC.
+	TicketServiceMoveTicketOffHostProcedure = "/slopbot.v1.TicketService/MoveTicketOffHost"
 )
 
 // TicketServiceClient is a client for the slopbot.v1.TicketService service.
@@ -102,6 +105,11 @@ type TicketServiceClient interface {
 	// ShareTicket publishes the ticket as a GitHub issue.
 	ShareTicket(context.Context, *connect.Request[v1.ShareTicketRequest]) (*connect.Response[v1.ShareTicketResponse], error)
 	UnshareTicket(context.Context, *connect.Request[v1.UnshareTicketRequest]) (*connect.Response[v1.UnshareTicketResponse], error)
+	// MoveTicketOffHost lets go of a ticket on a host being drained, for
+	// another host to work: its branches are pushed, a hand-over is posted on
+	// it, its claim is released and its paused agent ends. It is refused,
+	// saying why, when something of the ticket's is only on this host.
+	MoveTicketOffHost(context.Context, *connect.Request[v1.MoveTicketOffHostRequest]) (*connect.Response[v1.MoveTicketOffHostResponse], error)
 }
 
 // NewTicketServiceClient constructs a client for the slopbot.v1.TicketService service. By default,
@@ -205,26 +213,33 @@ func NewTicketServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(ticketServiceMethods.ByName("UnshareTicket")),
 			connect.WithClientOptions(opts...),
 		),
+		moveTicketOffHost: connect.NewClient[v1.MoveTicketOffHostRequest, v1.MoveTicketOffHostResponse](
+			httpClient,
+			baseURL+TicketServiceMoveTicketOffHostProcedure,
+			connect.WithSchema(ticketServiceMethods.ByName("MoveTicketOffHost")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // ticketServiceClient implements TicketServiceClient.
 type ticketServiceClient struct {
-	createTicket    *connect.Client[v1.CreateTicketRequest, v1.CreateTicketResponse]
-	listTickets     *connect.Client[v1.ListTicketsRequest, v1.ListTicketsResponse]
-	getTicket       *connect.Client[v1.GetTicketRequest, v1.GetTicketResponse]
-	updateTicket    *connect.Client[v1.UpdateTicketRequest, v1.UpdateTicketResponse]
-	deleteTicket    *connect.Client[v1.DeleteTicketRequest, v1.DeleteTicketResponse]
-	reviewDecision  *connect.Client[v1.ReviewDecisionRequest, v1.ReviewDecisionResponse]
-	assignTicket    *connect.Client[v1.AssignTicketRequest, v1.AssignTicketResponse]
-	commentOnTicket *connect.Client[v1.CommentOnTicketRequest, v1.CommentOnTicketResponse]
-	addBlocker      *connect.Client[v1.AddBlockerRequest, v1.AddBlockerResponse]
-	removeBlocker   *connect.Client[v1.RemoveBlockerRequest, v1.RemoveBlockerResponse]
-	refreshReviews  *connect.Client[v1.RefreshReviewsRequest, v1.RefreshReviewsResponse]
-	moveTicket      *connect.Client[v1.MoveTicketRequest, v1.MoveTicketResponse]
-	previewShare    *connect.Client[v1.PreviewShareRequest, v1.PreviewShareResponse]
-	shareTicket     *connect.Client[v1.ShareTicketRequest, v1.ShareTicketResponse]
-	unshareTicket   *connect.Client[v1.UnshareTicketRequest, v1.UnshareTicketResponse]
+	createTicket      *connect.Client[v1.CreateTicketRequest, v1.CreateTicketResponse]
+	listTickets       *connect.Client[v1.ListTicketsRequest, v1.ListTicketsResponse]
+	getTicket         *connect.Client[v1.GetTicketRequest, v1.GetTicketResponse]
+	updateTicket      *connect.Client[v1.UpdateTicketRequest, v1.UpdateTicketResponse]
+	deleteTicket      *connect.Client[v1.DeleteTicketRequest, v1.DeleteTicketResponse]
+	reviewDecision    *connect.Client[v1.ReviewDecisionRequest, v1.ReviewDecisionResponse]
+	assignTicket      *connect.Client[v1.AssignTicketRequest, v1.AssignTicketResponse]
+	commentOnTicket   *connect.Client[v1.CommentOnTicketRequest, v1.CommentOnTicketResponse]
+	addBlocker        *connect.Client[v1.AddBlockerRequest, v1.AddBlockerResponse]
+	removeBlocker     *connect.Client[v1.RemoveBlockerRequest, v1.RemoveBlockerResponse]
+	refreshReviews    *connect.Client[v1.RefreshReviewsRequest, v1.RefreshReviewsResponse]
+	moveTicket        *connect.Client[v1.MoveTicketRequest, v1.MoveTicketResponse]
+	previewShare      *connect.Client[v1.PreviewShareRequest, v1.PreviewShareResponse]
+	shareTicket       *connect.Client[v1.ShareTicketRequest, v1.ShareTicketResponse]
+	unshareTicket     *connect.Client[v1.UnshareTicketRequest, v1.UnshareTicketResponse]
+	moveTicketOffHost *connect.Client[v1.MoveTicketOffHostRequest, v1.MoveTicketOffHostResponse]
 }
 
 // CreateTicket calls slopbot.v1.TicketService.CreateTicket.
@@ -302,6 +317,11 @@ func (c *ticketServiceClient) UnshareTicket(ctx context.Context, req *connect.Re
 	return c.unshareTicket.CallUnary(ctx, req)
 }
 
+// MoveTicketOffHost calls slopbot.v1.TicketService.MoveTicketOffHost.
+func (c *ticketServiceClient) MoveTicketOffHost(ctx context.Context, req *connect.Request[v1.MoveTicketOffHostRequest]) (*connect.Response[v1.MoveTicketOffHostResponse], error) {
+	return c.moveTicketOffHost.CallUnary(ctx, req)
+}
+
 // TicketServiceHandler is an implementation of the slopbot.v1.TicketService service.
 type TicketServiceHandler interface {
 	CreateTicket(context.Context, *connect.Request[v1.CreateTicketRequest]) (*connect.Response[v1.CreateTicketResponse], error)
@@ -325,6 +345,11 @@ type TicketServiceHandler interface {
 	// ShareTicket publishes the ticket as a GitHub issue.
 	ShareTicket(context.Context, *connect.Request[v1.ShareTicketRequest]) (*connect.Response[v1.ShareTicketResponse], error)
 	UnshareTicket(context.Context, *connect.Request[v1.UnshareTicketRequest]) (*connect.Response[v1.UnshareTicketResponse], error)
+	// MoveTicketOffHost lets go of a ticket on a host being drained, for
+	// another host to work: its branches are pushed, a hand-over is posted on
+	// it, its claim is released and its paused agent ends. It is refused,
+	// saying why, when something of the ticket's is only on this host.
+	MoveTicketOffHost(context.Context, *connect.Request[v1.MoveTicketOffHostRequest]) (*connect.Response[v1.MoveTicketOffHostResponse], error)
 }
 
 // NewTicketServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -424,6 +449,12 @@ func NewTicketServiceHandler(svc TicketServiceHandler, opts ...connect.HandlerOp
 		connect.WithSchema(ticketServiceMethods.ByName("UnshareTicket")),
 		connect.WithHandlerOptions(opts...),
 	)
+	ticketServiceMoveTicketOffHostHandler := connect.NewUnaryHandler(
+		TicketServiceMoveTicketOffHostProcedure,
+		svc.MoveTicketOffHost,
+		connect.WithSchema(ticketServiceMethods.ByName("MoveTicketOffHost")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/slopbot.v1.TicketService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case TicketServiceCreateTicketProcedure:
@@ -456,6 +487,8 @@ func NewTicketServiceHandler(svc TicketServiceHandler, opts ...connect.HandlerOp
 			ticketServiceShareTicketHandler.ServeHTTP(w, r)
 		case TicketServiceUnshareTicketProcedure:
 			ticketServiceUnshareTicketHandler.ServeHTTP(w, r)
+		case TicketServiceMoveTicketOffHostProcedure:
+			ticketServiceMoveTicketOffHostHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -523,4 +556,8 @@ func (UnimplementedTicketServiceHandler) ShareTicket(context.Context, *connect.R
 
 func (UnimplementedTicketServiceHandler) UnshareTicket(context.Context, *connect.Request[v1.UnshareTicketRequest]) (*connect.Response[v1.UnshareTicketResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.TicketService.UnshareTicket is not implemented"))
+}
+
+func (UnimplementedTicketServiceHandler) MoveTicketOffHost(context.Context, *connect.Request[v1.MoveTicketOffHostRequest]) (*connect.Response[v1.MoveTicketOffHostResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.TicketService.MoveTicketOffHost is not implemented"))
 }

@@ -2762,6 +2762,183 @@ func (x *UnshareTicketResponse) GetWas() *Share {
 	return nil
 }
 
+type MoveTicketOffHostRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// Commit and push uncommitted work, which otherwise keeps the ticket here.
+	Wip           bool `protobuf:"varint,2,opt,name=wip,proto3" json:"wip,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MoveTicketOffHostRequest) Reset() {
+	*x = MoveTicketOffHostRequest{}
+	mi := &file_slopbot_v1_ticket_proto_msgTypes[42]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MoveTicketOffHostRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MoveTicketOffHostRequest) ProtoMessage() {}
+
+func (x *MoveTicketOffHostRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_v1_ticket_proto_msgTypes[42]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MoveTicketOffHostRequest.ProtoReflect.Descriptor instead.
+func (*MoveTicketOffHostRequest) Descriptor() ([]byte, []int) {
+	return file_slopbot_v1_ticket_proto_rawDescGZIP(), []int{42}
+}
+
+func (x *MoveTicketOffHostRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *MoveTicketOffHostRequest) GetWip() bool {
+	if x != nil {
+		return x.Wip
+	}
+	return false
+}
+
+type MoveTicketOffHostResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The agent that worked it here, ended.
+	Agent  string          `protobuf:"bytes,1,opt,name=agent,proto3" json:"agent,omitempty"`
+	Pushed []*PushedBranch `protobuf:"bytes,2,rep,name=pushed,proto3" json:"pushed,omitempty"`
+	// What a host must provide to take it.
+	Needs []string `protobuf:"bytes,3,rep,name=needs,proto3" json:"needs,omitempty"`
+	// How many of the ticket's artifacts stay in this host's store.
+	Artifacts     int64 `protobuf:"varint,4,opt,name=artifacts,proto3" json:"artifacts,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MoveTicketOffHostResponse) Reset() {
+	*x = MoveTicketOffHostResponse{}
+	mi := &file_slopbot_v1_ticket_proto_msgTypes[43]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MoveTicketOffHostResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MoveTicketOffHostResponse) ProtoMessage() {}
+
+func (x *MoveTicketOffHostResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_v1_ticket_proto_msgTypes[43]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MoveTicketOffHostResponse.ProtoReflect.Descriptor instead.
+func (*MoveTicketOffHostResponse) Descriptor() ([]byte, []int) {
+	return file_slopbot_v1_ticket_proto_rawDescGZIP(), []int{43}
+}
+
+func (x *MoveTicketOffHostResponse) GetAgent() string {
+	if x != nil {
+		return x.Agent
+	}
+	return ""
+}
+
+func (x *MoveTicketOffHostResponse) GetPushed() []*PushedBranch {
+	if x != nil {
+		return x.Pushed
+	}
+	return nil
+}
+
+func (x *MoveTicketOffHostResponse) GetNeeds() []string {
+	if x != nil {
+		return x.Needs
+	}
+	return nil
+}
+
+func (x *MoveTicketOffHostResponse) GetArtifacts() int64 {
+	if x != nil {
+		return x.Artifacts
+	}
+	return 0
+}
+
+// PushedBranch is a branch pushed for another host to carry on from.
+type PushedBranch struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Repo          string                 `protobuf:"bytes,1,opt,name=repo,proto3" json:"repo,omitempty"`
+	Branch        string                 `protobuf:"bytes,2,opt,name=branch,proto3" json:"branch,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PushedBranch) Reset() {
+	*x = PushedBranch{}
+	mi := &file_slopbot_v1_ticket_proto_msgTypes[44]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PushedBranch) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PushedBranch) ProtoMessage() {}
+
+func (x *PushedBranch) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_v1_ticket_proto_msgTypes[44]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PushedBranch.ProtoReflect.Descriptor instead.
+func (*PushedBranch) Descriptor() ([]byte, []int) {
+	return file_slopbot_v1_ticket_proto_rawDescGZIP(), []int{44}
+}
+
+func (x *PushedBranch) GetRepo() string {
+	if x != nil {
+		return x.Repo
+	}
+	return ""
+}
+
+func (x *PushedBranch) GetBranch() string {
+	if x != nil {
+		return x.Branch
+	}
+	return ""
+}
+
 var File_slopbot_v1_ticket_proto protoreflect.FileDescriptor
 
 const file_slopbot_v1_ticket_proto_rawDesc = "" +
@@ -2994,8 +3171,18 @@ const file_slopbot_v1_ticket_proto_rawDesc = "" +
 	"\x14UnshareTicketRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"<\n" +
 	"\x15UnshareTicketResponse\x12#\n" +
-	"\x03was\x18\x01 \x01(\v2\x11.slopbot.v1.ShareR\x03was2\xc6\n" +
-	"\n" +
+	"\x03was\x18\x01 \x01(\v2\x11.slopbot.v1.ShareR\x03was\"<\n" +
+	"\x18MoveTicketOffHostRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
+	"\x03wip\x18\x02 \x01(\bR\x03wip\"\x97\x01\n" +
+	"\x19MoveTicketOffHostResponse\x12\x14\n" +
+	"\x05agent\x18\x01 \x01(\tR\x05agent\x120\n" +
+	"\x06pushed\x18\x02 \x03(\v2\x18.slopbot.v1.PushedBranchR\x06pushed\x12\x14\n" +
+	"\x05needs\x18\x03 \x03(\tR\x05needs\x12\x1c\n" +
+	"\tartifacts\x18\x04 \x01(\x03R\tartifacts\":\n" +
+	"\fPushedBranch\x12\x12\n" +
+	"\x04repo\x18\x01 \x01(\tR\x04repo\x12\x16\n" +
+	"\x06branch\x18\x02 \x01(\tR\x06branch2\xae\v\n" +
 	"\rTicketService\x12W\n" +
 	"\fCreateTicket\x12\x1f.slopbot.v1.CreateTicketRequest\x1a .slopbot.v1.CreateTicketResponse\"\x04м\x18\x01\x12T\n" +
 	"\vListTickets\x12\x1e.slopbot.v1.ListTicketsRequest\x1a\x1f.slopbot.v1.ListTicketsResponse\"\x04м\x18\x01\x12N\n" +
@@ -3013,7 +3200,8 @@ const file_slopbot_v1_ticket_proto_rawDesc = "" +
 	"MoveTicket\x12\x1d.slopbot.v1.MoveTicketRequest\x1a\x1e.slopbot.v1.MoveTicketResponse\"\x04м\x18\x02\x12W\n" +
 	"\fPreviewShare\x12\x1f.slopbot.v1.PreviewShareRequest\x1a .slopbot.v1.PreviewShareResponse\"\x04м\x18\x02\x12T\n" +
 	"\vShareTicket\x12\x1e.slopbot.v1.ShareTicketRequest\x1a\x1f.slopbot.v1.ShareTicketResponse\"\x04м\x18\x02\x12Z\n" +
-	"\rUnshareTicket\x12 .slopbot.v1.UnshareTicketRequest\x1a!.slopbot.v1.UnshareTicketResponse\"\x04м\x18\x02BNZLgithub.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/v1;slopbotv1b\x06proto3"
+	"\rUnshareTicket\x12 .slopbot.v1.UnshareTicketRequest\x1a!.slopbot.v1.UnshareTicketResponse\"\x04м\x18\x02\x12f\n" +
+	"\x11MoveTicketOffHost\x12$.slopbot.v1.MoveTicketOffHostRequest\x1a%.slopbot.v1.MoveTicketOffHostResponse\"\x04м\x18\x02BNZLgithub.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/v1;slopbotv1b\x06proto3"
 
 var (
 	file_slopbot_v1_ticket_proto_rawDescOnce sync.Once
@@ -3027,80 +3215,83 @@ func file_slopbot_v1_ticket_proto_rawDescGZIP() []byte {
 	return file_slopbot_v1_ticket_proto_rawDescData
 }
 
-var file_slopbot_v1_ticket_proto_msgTypes = make([]protoimpl.MessageInfo, 42)
+var file_slopbot_v1_ticket_proto_msgTypes = make([]protoimpl.MessageInfo, 45)
 var file_slopbot_v1_ticket_proto_goTypes = []any{
-	(*Ticket)(nil),                  // 0: slopbot.v1.Ticket
-	(*Share)(nil),                   // 1: slopbot.v1.Share
-	(*Workflow)(nil),                // 2: slopbot.v1.Workflow
-	(*GitHubIssue)(nil),             // 3: slopbot.v1.GitHubIssue
-	(*TicketRef)(nil),               // 4: slopbot.v1.TicketRef
-	(*Comment)(nil),                 // 5: slopbot.v1.Comment
-	(*Blockers)(nil),                // 6: slopbot.v1.Blockers
-	(*BlockerEdge)(nil),             // 7: slopbot.v1.BlockerEdge
-	(*HarnessRun)(nil),              // 8: slopbot.v1.HarnessRun
-	(*CreateTicketRequest)(nil),     // 9: slopbot.v1.CreateTicketRequest
-	(*CreateTicketResponse)(nil),    // 10: slopbot.v1.CreateTicketResponse
-	(*ListTicketsRequest)(nil),      // 11: slopbot.v1.ListTicketsRequest
-	(*ListTicketsResponse)(nil),     // 12: slopbot.v1.ListTicketsResponse
-	(*GetTicketRequest)(nil),        // 13: slopbot.v1.GetTicketRequest
-	(*GetTicketResponse)(nil),       // 14: slopbot.v1.GetTicketResponse
-	(*UpdateTicketRequest)(nil),     // 15: slopbot.v1.UpdateTicketRequest
-	(*AgentSpecChange)(nil),         // 16: slopbot.v1.AgentSpecChange
-	(*RepoList)(nil),                // 17: slopbot.v1.RepoList
-	(*NeedList)(nil),                // 18: slopbot.v1.NeedList
-	(*UpdateTicketResponse)(nil),    // 19: slopbot.v1.UpdateTicketResponse
-	(*DeleteTicketRequest)(nil),     // 20: slopbot.v1.DeleteTicketRequest
-	(*DeleteTicketResponse)(nil),    // 21: slopbot.v1.DeleteTicketResponse
-	(*ReviewDecisionRequest)(nil),   // 22: slopbot.v1.ReviewDecisionRequest
-	(*ReviewDecisionResponse)(nil),  // 23: slopbot.v1.ReviewDecisionResponse
-	(*AssignTicketRequest)(nil),     // 24: slopbot.v1.AssignTicketRequest
-	(*AssignTicketResponse)(nil),    // 25: slopbot.v1.AssignTicketResponse
-	(*CommentOnTicketRequest)(nil),  // 26: slopbot.v1.CommentOnTicketRequest
-	(*CommentOnTicketResponse)(nil), // 27: slopbot.v1.CommentOnTicketResponse
-	(*AddBlockerRequest)(nil),       // 28: slopbot.v1.AddBlockerRequest
-	(*AddBlockerResponse)(nil),      // 29: slopbot.v1.AddBlockerResponse
-	(*RemoveBlockerRequest)(nil),    // 30: slopbot.v1.RemoveBlockerRequest
-	(*RemoveBlockerResponse)(nil),   // 31: slopbot.v1.RemoveBlockerResponse
-	(*RefreshReviewsRequest)(nil),   // 32: slopbot.v1.RefreshReviewsRequest
-	(*RefreshReviewsResponse)(nil),  // 33: slopbot.v1.RefreshReviewsResponse
-	(*MoveTicketRequest)(nil),       // 34: slopbot.v1.MoveTicketRequest
-	(*MoveTicketResponse)(nil),      // 35: slopbot.v1.MoveTicketResponse
-	(*PreviewShareRequest)(nil),     // 36: slopbot.v1.PreviewShareRequest
-	(*PreviewShareResponse)(nil),    // 37: slopbot.v1.PreviewShareResponse
-	(*ShareTicketRequest)(nil),      // 38: slopbot.v1.ShareTicketRequest
-	(*ShareTicketResponse)(nil),     // 39: slopbot.v1.ShareTicketResponse
-	(*UnshareTicketRequest)(nil),    // 40: slopbot.v1.UnshareTicketRequest
-	(*UnshareTicketResponse)(nil),   // 41: slopbot.v1.UnshareTicketResponse
-	(*AgentSpec)(nil),               // 42: slopbot.v1.AgentSpec
-	(*Principal)(nil),               // 43: slopbot.v1.Principal
-	(*Review)(nil),                  // 44: slopbot.v1.Review
-	(*Debt)(nil),                    // 45: slopbot.v1.Debt
-	(*timestamppb.Timestamp)(nil),   // 46: google.protobuf.Timestamp
+	(*Ticket)(nil),                    // 0: slopbot.v1.Ticket
+	(*Share)(nil),                     // 1: slopbot.v1.Share
+	(*Workflow)(nil),                  // 2: slopbot.v1.Workflow
+	(*GitHubIssue)(nil),               // 3: slopbot.v1.GitHubIssue
+	(*TicketRef)(nil),                 // 4: slopbot.v1.TicketRef
+	(*Comment)(nil),                   // 5: slopbot.v1.Comment
+	(*Blockers)(nil),                  // 6: slopbot.v1.Blockers
+	(*BlockerEdge)(nil),               // 7: slopbot.v1.BlockerEdge
+	(*HarnessRun)(nil),                // 8: slopbot.v1.HarnessRun
+	(*CreateTicketRequest)(nil),       // 9: slopbot.v1.CreateTicketRequest
+	(*CreateTicketResponse)(nil),      // 10: slopbot.v1.CreateTicketResponse
+	(*ListTicketsRequest)(nil),        // 11: slopbot.v1.ListTicketsRequest
+	(*ListTicketsResponse)(nil),       // 12: slopbot.v1.ListTicketsResponse
+	(*GetTicketRequest)(nil),          // 13: slopbot.v1.GetTicketRequest
+	(*GetTicketResponse)(nil),         // 14: slopbot.v1.GetTicketResponse
+	(*UpdateTicketRequest)(nil),       // 15: slopbot.v1.UpdateTicketRequest
+	(*AgentSpecChange)(nil),           // 16: slopbot.v1.AgentSpecChange
+	(*RepoList)(nil),                  // 17: slopbot.v1.RepoList
+	(*NeedList)(nil),                  // 18: slopbot.v1.NeedList
+	(*UpdateTicketResponse)(nil),      // 19: slopbot.v1.UpdateTicketResponse
+	(*DeleteTicketRequest)(nil),       // 20: slopbot.v1.DeleteTicketRequest
+	(*DeleteTicketResponse)(nil),      // 21: slopbot.v1.DeleteTicketResponse
+	(*ReviewDecisionRequest)(nil),     // 22: slopbot.v1.ReviewDecisionRequest
+	(*ReviewDecisionResponse)(nil),    // 23: slopbot.v1.ReviewDecisionResponse
+	(*AssignTicketRequest)(nil),       // 24: slopbot.v1.AssignTicketRequest
+	(*AssignTicketResponse)(nil),      // 25: slopbot.v1.AssignTicketResponse
+	(*CommentOnTicketRequest)(nil),    // 26: slopbot.v1.CommentOnTicketRequest
+	(*CommentOnTicketResponse)(nil),   // 27: slopbot.v1.CommentOnTicketResponse
+	(*AddBlockerRequest)(nil),         // 28: slopbot.v1.AddBlockerRequest
+	(*AddBlockerResponse)(nil),        // 29: slopbot.v1.AddBlockerResponse
+	(*RemoveBlockerRequest)(nil),      // 30: slopbot.v1.RemoveBlockerRequest
+	(*RemoveBlockerResponse)(nil),     // 31: slopbot.v1.RemoveBlockerResponse
+	(*RefreshReviewsRequest)(nil),     // 32: slopbot.v1.RefreshReviewsRequest
+	(*RefreshReviewsResponse)(nil),    // 33: slopbot.v1.RefreshReviewsResponse
+	(*MoveTicketRequest)(nil),         // 34: slopbot.v1.MoveTicketRequest
+	(*MoveTicketResponse)(nil),        // 35: slopbot.v1.MoveTicketResponse
+	(*PreviewShareRequest)(nil),       // 36: slopbot.v1.PreviewShareRequest
+	(*PreviewShareResponse)(nil),      // 37: slopbot.v1.PreviewShareResponse
+	(*ShareTicketRequest)(nil),        // 38: slopbot.v1.ShareTicketRequest
+	(*ShareTicketResponse)(nil),       // 39: slopbot.v1.ShareTicketResponse
+	(*UnshareTicketRequest)(nil),      // 40: slopbot.v1.UnshareTicketRequest
+	(*UnshareTicketResponse)(nil),     // 41: slopbot.v1.UnshareTicketResponse
+	(*MoveTicketOffHostRequest)(nil),  // 42: slopbot.v1.MoveTicketOffHostRequest
+	(*MoveTicketOffHostResponse)(nil), // 43: slopbot.v1.MoveTicketOffHostResponse
+	(*PushedBranch)(nil),              // 44: slopbot.v1.PushedBranch
+	(*AgentSpec)(nil),                 // 45: slopbot.v1.AgentSpec
+	(*Principal)(nil),                 // 46: slopbot.v1.Principal
+	(*Review)(nil),                    // 47: slopbot.v1.Review
+	(*Debt)(nil),                      // 48: slopbot.v1.Debt
+	(*timestamppb.Timestamp)(nil),     // 49: google.protobuf.Timestamp
 }
 var file_slopbot_v1_ticket_proto_depIdxs = []int32{
 	4,  // 0: slopbot.v1.Ticket.blocked_by:type_name -> slopbot.v1.TicketRef
-	42, // 1: slopbot.v1.Ticket.agent:type_name -> slopbot.v1.AgentSpec
-	43, // 2: slopbot.v1.Ticket.created_by:type_name -> slopbot.v1.Principal
+	45, // 1: slopbot.v1.Ticket.agent:type_name -> slopbot.v1.AgentSpec
+	46, // 2: slopbot.v1.Ticket.created_by:type_name -> slopbot.v1.Principal
 	5,  // 3: slopbot.v1.Ticket.comments:type_name -> slopbot.v1.Comment
-	44, // 4: slopbot.v1.Ticket.reviews:type_name -> slopbot.v1.Review
-	45, // 5: slopbot.v1.Ticket.debt:type_name -> slopbot.v1.Debt
+	47, // 4: slopbot.v1.Ticket.reviews:type_name -> slopbot.v1.Review
+	48, // 5: slopbot.v1.Ticket.debt:type_name -> slopbot.v1.Debt
 	6,  // 6: slopbot.v1.Ticket.blockers:type_name -> slopbot.v1.Blockers
 	8,  // 7: slopbot.v1.Ticket.harnesses:type_name -> slopbot.v1.HarnessRun
-	46, // 8: slopbot.v1.Ticket.created_at:type_name -> google.protobuf.Timestamp
-	46, // 9: slopbot.v1.Ticket.updated_at:type_name -> google.protobuf.Timestamp
+	49, // 8: slopbot.v1.Ticket.created_at:type_name -> google.protobuf.Timestamp
+	49, // 9: slopbot.v1.Ticket.updated_at:type_name -> google.protobuf.Timestamp
 	2,  // 10: slopbot.v1.Ticket.workflow:type_name -> slopbot.v1.Workflow
 	3,  // 11: slopbot.v1.Ticket.github_issue:type_name -> slopbot.v1.GitHubIssue
 	1,  // 12: slopbot.v1.Ticket.share:type_name -> slopbot.v1.Share
-	43, // 13: slopbot.v1.Comment.author:type_name -> slopbot.v1.Principal
-	46, // 14: slopbot.v1.Comment.created_at:type_name -> google.protobuf.Timestamp
+	46, // 13: slopbot.v1.Comment.author:type_name -> slopbot.v1.Principal
+	49, // 14: slopbot.v1.Comment.created_at:type_name -> google.protobuf.Timestamp
 	7,  // 15: slopbot.v1.Blockers.blocked_by:type_name -> slopbot.v1.BlockerEdge
 	7,  // 16: slopbot.v1.Blockers.blocks:type_name -> slopbot.v1.BlockerEdge
 	4,  // 17: slopbot.v1.BlockerEdge.ticket:type_name -> slopbot.v1.TicketRef
-	43, // 18: slopbot.v1.BlockerEdge.added_by:type_name -> slopbot.v1.Principal
-	42, // 19: slopbot.v1.HarnessRun.spec:type_name -> slopbot.v1.AgentSpec
-	46, // 20: slopbot.v1.HarnessRun.started:type_name -> google.protobuf.Timestamp
-	46, // 21: slopbot.v1.HarnessRun.ended:type_name -> google.protobuf.Timestamp
-	42, // 22: slopbot.v1.CreateTicketRequest.agent:type_name -> slopbot.v1.AgentSpec
+	46, // 18: slopbot.v1.BlockerEdge.added_by:type_name -> slopbot.v1.Principal
+	45, // 19: slopbot.v1.HarnessRun.spec:type_name -> slopbot.v1.AgentSpec
+	49, // 20: slopbot.v1.HarnessRun.started:type_name -> google.protobuf.Timestamp
+	49, // 21: slopbot.v1.HarnessRun.ended:type_name -> google.protobuf.Timestamp
+	45, // 22: slopbot.v1.CreateTicketRequest.agent:type_name -> slopbot.v1.AgentSpec
 	0,  // 23: slopbot.v1.CreateTicketResponse.ticket:type_name -> slopbot.v1.Ticket
 	0,  // 24: slopbot.v1.ListTicketsResponse.tickets:type_name -> slopbot.v1.Ticket
 	0,  // 25: slopbot.v1.GetTicketResponse.ticket:type_name -> slopbot.v1.Ticket
@@ -3113,45 +3304,48 @@ var file_slopbot_v1_ticket_proto_depIdxs = []int32{
 	5,  // 32: slopbot.v1.CommentOnTicketResponse.comment:type_name -> slopbot.v1.Comment
 	0,  // 33: slopbot.v1.AddBlockerResponse.ticket:type_name -> slopbot.v1.Ticket
 	0,  // 34: slopbot.v1.RemoveBlockerResponse.ticket:type_name -> slopbot.v1.Ticket
-	44, // 35: slopbot.v1.RefreshReviewsResponse.reviews:type_name -> slopbot.v1.Review
-	42, // 36: slopbot.v1.MoveTicketResponse.to:type_name -> slopbot.v1.AgentSpec
+	47, // 35: slopbot.v1.RefreshReviewsResponse.reviews:type_name -> slopbot.v1.Review
+	45, // 36: slopbot.v1.MoveTicketResponse.to:type_name -> slopbot.v1.AgentSpec
 	1,  // 37: slopbot.v1.ShareTicketResponse.share:type_name -> slopbot.v1.Share
 	1,  // 38: slopbot.v1.UnshareTicketResponse.was:type_name -> slopbot.v1.Share
-	9,  // 39: slopbot.v1.TicketService.CreateTicket:input_type -> slopbot.v1.CreateTicketRequest
-	11, // 40: slopbot.v1.TicketService.ListTickets:input_type -> slopbot.v1.ListTicketsRequest
-	13, // 41: slopbot.v1.TicketService.GetTicket:input_type -> slopbot.v1.GetTicketRequest
-	15, // 42: slopbot.v1.TicketService.UpdateTicket:input_type -> slopbot.v1.UpdateTicketRequest
-	20, // 43: slopbot.v1.TicketService.DeleteTicket:input_type -> slopbot.v1.DeleteTicketRequest
-	22, // 44: slopbot.v1.TicketService.ReviewDecision:input_type -> slopbot.v1.ReviewDecisionRequest
-	24, // 45: slopbot.v1.TicketService.AssignTicket:input_type -> slopbot.v1.AssignTicketRequest
-	26, // 46: slopbot.v1.TicketService.CommentOnTicket:input_type -> slopbot.v1.CommentOnTicketRequest
-	28, // 47: slopbot.v1.TicketService.AddBlocker:input_type -> slopbot.v1.AddBlockerRequest
-	30, // 48: slopbot.v1.TicketService.RemoveBlocker:input_type -> slopbot.v1.RemoveBlockerRequest
-	32, // 49: slopbot.v1.TicketService.RefreshReviews:input_type -> slopbot.v1.RefreshReviewsRequest
-	34, // 50: slopbot.v1.TicketService.MoveTicket:input_type -> slopbot.v1.MoveTicketRequest
-	36, // 51: slopbot.v1.TicketService.PreviewShare:input_type -> slopbot.v1.PreviewShareRequest
-	38, // 52: slopbot.v1.TicketService.ShareTicket:input_type -> slopbot.v1.ShareTicketRequest
-	40, // 53: slopbot.v1.TicketService.UnshareTicket:input_type -> slopbot.v1.UnshareTicketRequest
-	10, // 54: slopbot.v1.TicketService.CreateTicket:output_type -> slopbot.v1.CreateTicketResponse
-	12, // 55: slopbot.v1.TicketService.ListTickets:output_type -> slopbot.v1.ListTicketsResponse
-	14, // 56: slopbot.v1.TicketService.GetTicket:output_type -> slopbot.v1.GetTicketResponse
-	19, // 57: slopbot.v1.TicketService.UpdateTicket:output_type -> slopbot.v1.UpdateTicketResponse
-	21, // 58: slopbot.v1.TicketService.DeleteTicket:output_type -> slopbot.v1.DeleteTicketResponse
-	23, // 59: slopbot.v1.TicketService.ReviewDecision:output_type -> slopbot.v1.ReviewDecisionResponse
-	25, // 60: slopbot.v1.TicketService.AssignTicket:output_type -> slopbot.v1.AssignTicketResponse
-	27, // 61: slopbot.v1.TicketService.CommentOnTicket:output_type -> slopbot.v1.CommentOnTicketResponse
-	29, // 62: slopbot.v1.TicketService.AddBlocker:output_type -> slopbot.v1.AddBlockerResponse
-	31, // 63: slopbot.v1.TicketService.RemoveBlocker:output_type -> slopbot.v1.RemoveBlockerResponse
-	33, // 64: slopbot.v1.TicketService.RefreshReviews:output_type -> slopbot.v1.RefreshReviewsResponse
-	35, // 65: slopbot.v1.TicketService.MoveTicket:output_type -> slopbot.v1.MoveTicketResponse
-	37, // 66: slopbot.v1.TicketService.PreviewShare:output_type -> slopbot.v1.PreviewShareResponse
-	39, // 67: slopbot.v1.TicketService.ShareTicket:output_type -> slopbot.v1.ShareTicketResponse
-	41, // 68: slopbot.v1.TicketService.UnshareTicket:output_type -> slopbot.v1.UnshareTicketResponse
-	54, // [54:69] is the sub-list for method output_type
-	39, // [39:54] is the sub-list for method input_type
-	39, // [39:39] is the sub-list for extension type_name
-	39, // [39:39] is the sub-list for extension extendee
-	0,  // [0:39] is the sub-list for field type_name
+	44, // 39: slopbot.v1.MoveTicketOffHostResponse.pushed:type_name -> slopbot.v1.PushedBranch
+	9,  // 40: slopbot.v1.TicketService.CreateTicket:input_type -> slopbot.v1.CreateTicketRequest
+	11, // 41: slopbot.v1.TicketService.ListTickets:input_type -> slopbot.v1.ListTicketsRequest
+	13, // 42: slopbot.v1.TicketService.GetTicket:input_type -> slopbot.v1.GetTicketRequest
+	15, // 43: slopbot.v1.TicketService.UpdateTicket:input_type -> slopbot.v1.UpdateTicketRequest
+	20, // 44: slopbot.v1.TicketService.DeleteTicket:input_type -> slopbot.v1.DeleteTicketRequest
+	22, // 45: slopbot.v1.TicketService.ReviewDecision:input_type -> slopbot.v1.ReviewDecisionRequest
+	24, // 46: slopbot.v1.TicketService.AssignTicket:input_type -> slopbot.v1.AssignTicketRequest
+	26, // 47: slopbot.v1.TicketService.CommentOnTicket:input_type -> slopbot.v1.CommentOnTicketRequest
+	28, // 48: slopbot.v1.TicketService.AddBlocker:input_type -> slopbot.v1.AddBlockerRequest
+	30, // 49: slopbot.v1.TicketService.RemoveBlocker:input_type -> slopbot.v1.RemoveBlockerRequest
+	32, // 50: slopbot.v1.TicketService.RefreshReviews:input_type -> slopbot.v1.RefreshReviewsRequest
+	34, // 51: slopbot.v1.TicketService.MoveTicket:input_type -> slopbot.v1.MoveTicketRequest
+	36, // 52: slopbot.v1.TicketService.PreviewShare:input_type -> slopbot.v1.PreviewShareRequest
+	38, // 53: slopbot.v1.TicketService.ShareTicket:input_type -> slopbot.v1.ShareTicketRequest
+	40, // 54: slopbot.v1.TicketService.UnshareTicket:input_type -> slopbot.v1.UnshareTicketRequest
+	42, // 55: slopbot.v1.TicketService.MoveTicketOffHost:input_type -> slopbot.v1.MoveTicketOffHostRequest
+	10, // 56: slopbot.v1.TicketService.CreateTicket:output_type -> slopbot.v1.CreateTicketResponse
+	12, // 57: slopbot.v1.TicketService.ListTickets:output_type -> slopbot.v1.ListTicketsResponse
+	14, // 58: slopbot.v1.TicketService.GetTicket:output_type -> slopbot.v1.GetTicketResponse
+	19, // 59: slopbot.v1.TicketService.UpdateTicket:output_type -> slopbot.v1.UpdateTicketResponse
+	21, // 60: slopbot.v1.TicketService.DeleteTicket:output_type -> slopbot.v1.DeleteTicketResponse
+	23, // 61: slopbot.v1.TicketService.ReviewDecision:output_type -> slopbot.v1.ReviewDecisionResponse
+	25, // 62: slopbot.v1.TicketService.AssignTicket:output_type -> slopbot.v1.AssignTicketResponse
+	27, // 63: slopbot.v1.TicketService.CommentOnTicket:output_type -> slopbot.v1.CommentOnTicketResponse
+	29, // 64: slopbot.v1.TicketService.AddBlocker:output_type -> slopbot.v1.AddBlockerResponse
+	31, // 65: slopbot.v1.TicketService.RemoveBlocker:output_type -> slopbot.v1.RemoveBlockerResponse
+	33, // 66: slopbot.v1.TicketService.RefreshReviews:output_type -> slopbot.v1.RefreshReviewsResponse
+	35, // 67: slopbot.v1.TicketService.MoveTicket:output_type -> slopbot.v1.MoveTicketResponse
+	37, // 68: slopbot.v1.TicketService.PreviewShare:output_type -> slopbot.v1.PreviewShareResponse
+	39, // 69: slopbot.v1.TicketService.ShareTicket:output_type -> slopbot.v1.ShareTicketResponse
+	41, // 70: slopbot.v1.TicketService.UnshareTicket:output_type -> slopbot.v1.UnshareTicketResponse
+	43, // 71: slopbot.v1.TicketService.MoveTicketOffHost:output_type -> slopbot.v1.MoveTicketOffHostResponse
+	56, // [56:72] is the sub-list for method output_type
+	40, // [40:56] is the sub-list for method input_type
+	40, // [40:40] is the sub-list for extension type_name
+	40, // [40:40] is the sub-list for extension extendee
+	0,  // [0:40] is the sub-list for field type_name
 }
 
 func init() { file_slopbot_v1_ticket_proto_init() }
@@ -3172,7 +3366,7 @@ func file_slopbot_v1_ticket_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_slopbot_v1_ticket_proto_rawDesc), len(file_slopbot_v1_ticket_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   42,
+			NumMessages:   45,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
