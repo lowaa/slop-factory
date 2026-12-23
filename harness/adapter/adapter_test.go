@@ -30,6 +30,17 @@ func TestEnvLayersTheWorkspaceOverTheHarness(t *testing.T) {
 	assert.NotEmpty(t, (&adapter.Base{}).Env(d, &harness.Workspace{}, nil), "nil Environ is the process's own environment")
 }
 
+func TestToolBinaryRefusesAToolFreeWorkspace(t *testing.T) {
+	t.Parallel()
+	d := &registry.Descriptor{Name: "h"}
+	b := &adapter.Base{Binary: "/bin/h"}
+	got, err := b.ToolBinary(d, "rpc", &harness.Workspace{})
+	require.NoError(t, err)
+	assert.Equal(t, "/bin/h", got)
+	_, err = b.ToolBinary(d, "rpc", &harness.Workspace{ToolFree: true})
+	assert.ErrorIs(t, err, harness.ErrToolFree)
+}
+
 func TestMain(m *testing.M) {
 	rpchosttest.ExecIfWrapper()
 	os.Exit(m.Run())

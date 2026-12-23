@@ -13,6 +13,7 @@ package rpcdriver
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
 
@@ -43,6 +44,12 @@ type Codec interface {
 	// line never show the session settled.
 	Decode(line []byte, w *Wire) ([]harness.Event, error)
 }
+
+// ErrFatal ends the session, when an error from Decode or Oversized wraps it:
+// the harness did something the codec can't let it go on from. It is
+// killed, nothing it says after is reported, and Exited carries the error.
+// Any other error is a line the codec couldn't read, which is only counted.
+var ErrFatal = errors.New("rpcdriver: the session can't go on")
 
 // Oversizer is a codec that can make something of a line too long to read
 // whole: it is given the line's first bytes, which PrefixObject reads, so
