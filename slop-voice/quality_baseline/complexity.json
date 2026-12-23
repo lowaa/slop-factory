@@ -1,8 +1,8 @@
 {
-  "functions": 247,
+  "functions": 248,
   "cyclomatic": {
     "threshold": 15,
-    "mean": 3.47,
+    "mean": 3.48,
     "p90": 8,
     "max": 14,
     "over_threshold": 0

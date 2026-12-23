@@ -6,7 +6,7 @@
 ./internal/content 99.1
 ./internal/control 93.2
 ./internal/devices 98.0
-./internal/models 94.1
+./internal/models 94.2
 ./internal/modeltest 100.0
 ./internal/netguard 100.0
 ./internal/openaispeech 94.0

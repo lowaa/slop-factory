@@ -412,3 +412,16 @@ func TestAFailedSwapPutsTheOldFilesBack(t *testing.T) {
 	require.ErrorIs(t, f.store.Place(m, filepath.Join(f.dir, "gone")), os.ErrNotExist)
 	assert.Equal(t, []string{m.Version()}, f.left(t, "one"))
 }
+
+func TestASwapThatCantBeginChangesNothing(t *testing.T) {
+	t.Parallel()
+	if os.Getuid() == 0 {
+		t.Skip("root may write anywhere")
+	}
+	f := newFixture(t)
+	m := f.server.Model("one", config.Transcription, "weights")
+	modeltest.Install(t, f.store, m)
+	chmod(t, filepath.Join(f.dir, "one"), 0o500)
+	require.ErrorIs(t, f.store.Place(m, t.TempDir()), os.ErrPermission)
+	assert.Equal(t, []string{m.Version()}, f.left(t, "one"))
+}
