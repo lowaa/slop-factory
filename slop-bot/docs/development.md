@@ -277,18 +277,21 @@ and `--json` prints. `internal/control` serves and calls them.
   an error was finished by the daemon; any other end is a lost one, which
   follows resume.
 - Services are split so that a proxy could forward or refuse a whole one by
-  name. Only the peer-uid check is the socket's own.
+  name. Only the peer-uid check is the socket's own. The kanban page is given
+  the calls it makes, [on the web listener](web.md#the-kanbans-calls).
 
 To add a call: add its method, with a `caller`, and its messages to the
 schema, run `webapi/generate.sh`, declare the route in `internal/api/routes.go`,
 and serve it with `control.Handle`. `webapi/check.sh`, which `quality.sh` runs,
-lints the schema, checks that the committed Go is what it generates, and
-refuses a change that breaks a client built from `main` (`buf breaking`).
+lints the schema, checks that the committed Go and TypeScript are what it
+generates, and refuses a change that breaks a client built from `main`
+(`buf breaking`).
 
 The tools are pinned: buf (Apache-2.0) in `webapi/package-lock.json`, and
 `protoc-gen-go` (BSD-3-Clause) and `protoc-gen-connect-go` (Apache-2.0) in
 `webapi/buf.gen.control.yaml`, at the versions of `google.golang.org/protobuf`
-and `connectrpc.com/connect/v2` in `go.mod`.
+and `connectrpc.com/connect/v2` in `go.mod`. The TypeScript, for the kanban
+page, is `buf.gen.kanban.yaml`'s.
 
 ### Builds that differ
 
@@ -467,7 +470,8 @@ them: a fifth harness registered in a test is taken up everywhere
    `adapter.Base` (`Binary`, `Environ`, `Logger`, `Clock`): `Name`,
    `Driver`, `Capabilities` (mid-turn steer; `OutlivesDaemon` and
    `Joinable` for a TUI whose sessions outlive the daemon and that a person
-   joins), `Features` (the optional
+   joins; `ToolFree` if it can run a session with no tools, else `Start`
+   refuses one with `harness.RefuseToolFree`), `Features` (the optional
    ones, each nil where it has none: `Adopt` for sessions that outlive the
    daemon, `Forget` for what it keeps outside the workspace, `Transcripts`
    for a `transcript.Reader` of its session files), and `Start` (build the
@@ -500,7 +504,8 @@ them: a fifth harness registered in a test is taken up everywhere
    (`Puppet.Missing` names one), a crash (idle and mid-turn), Send and
    Interrupt during a Stop and after the exit, concurrent mid-turn
    messages, turn pairing, a consumer that isn't reading, and, for a
-   harness without `MidTurnSteer`, a mid-turn message as the next turn. Run it
+   harness without `MidTurnSteer`, a mid-turn message as the next turn, and,
+   for one without `ToolFree`, that it refuses a tool-free workspace. Run it
    against the fake for the kit (`fake_test.go`), and for the real CLI
    through `conformance/scripted` (the puppet drives the scripted model).
    Give it a `scripted.Target` constructor in `conformance/scripted/targets.go`,

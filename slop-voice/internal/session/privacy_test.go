@@ -52,7 +52,7 @@ func newWatch(t *testing.T) *watch {
 	c := speechtest.Config(t, r, openaispeech.Name, w.hear, w.say)
 	require.True(t, *c.LocalOnly)
 	var err error
-	w.set, err = provider.Build(t.Context(), c, r)
+	w.set, err = (&provider.Builder{Registry: r}).Build(t.Context(), c, nil)
 	require.NoError(t, err)
 
 	for _, name := range []string{"HOME", "TMPDIR", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME"} {

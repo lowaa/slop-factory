@@ -17,6 +17,11 @@ import (
 type Scenario struct {
 	Name  string  `json:"name"`
 	Turns []*Turn `json:"turns"`
+	// ToolFree says the harness under test offers its model no tools: a
+	// request without any is then a step of the conversation, not
+	// housekeeping, and a turn may call a tool that wasn't offered, as a
+	// model talked into it would.
+	ToolFree bool `json:"tool_free,omitempty"`
 }
 
 // A Turn is one model response.

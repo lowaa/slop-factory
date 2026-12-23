@@ -19,6 +19,13 @@ import (
 
 type Feed interface{ Health() tickets.FeedHealth }
 
+// ControlAPI is some of the control API's calls, each held to its own rules.
+type ControlAPI interface {
+	http.Handler
+	// EndStreams ends the streams that are open, for a shutdown.
+	EndStreams()
+}
+
 type Server struct {
 	Actions    Actions
 	Chat       chat.Service
@@ -27,7 +34,11 @@ type Server struct {
 	Reads      reads.Service
 	Media      media.Service
 	Terminals  terminal.Terminals
-	// Legacy claims extra paths (kanban API/UI) before the web app.
+	// ControlAPI serves the control API's calls that the kanban page makes,
+	// under /api beside the app's own.
+	ControlAPI ControlAPI
+	// Legacy claims extra paths (the kanban page and its images) before the
+	// web app.
 	Legacy func(http.ResponseWriter, *http.Request) bool
 	// Guard decides who may reach next: everything on the listener but the
 	// webhook. Nil lets everyone.
@@ -88,12 +99,18 @@ func newServer(ctx context.Context, ln net.Listener, feed Feed, exposed bool, ex
 		Service: &s.Reads, Terminals: &s.Terminals, chats: &s.Chat, retention: &s.Retention, commands: &s.Management,
 		actions: &s.Actions, files: &s.Media, feed: feed,
 		exposed: exposed, externalOrigin: externalOrigin,
-		legacy: func() func(http.ResponseWriter, *http.Request) bool { return s.Legacy },
-		admit:  s.admit,
-		pages:  func() []Page { return s.Pages },
+		control: func() http.Handler { return s.ControlAPI },
+		legacy:  func() func(http.ResponseWriter, *http.Request) bool { return s.Legacy },
+		admit:   s.admit,
+		pages:   func() []Page { return s.Pages },
 	}
 	s.http.Handler = handler(svc, logger)
-	s.http.RegisterOnShutdown(svc.rpcs.EndStreams)
+	s.http.RegisterOnShutdown(func() {
+		svc.rpcs.EndStreams()
+		if s.ControlAPI != nil {
+			s.ControlAPI.EndStreams()
+		}
+	})
 	return s
 }
 

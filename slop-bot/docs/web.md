@@ -512,6 +512,18 @@ in `internal/webapi/gen/` and the TypeScript messages and service descriptor
 in `webapi/gen/`. A Connect-ES client uses the generated `WebService`
 descriptor with base URL `/api`. Go builds and tests use the checked-in files.
 
+## The kanban's calls
+
+The calls the kanban makes are served from `slopbot.v1`, the API that the CLI
+uses over the daemon's socket, on the same `/api` and under the same browser
+checks. Only those calls are (`kanbanCalls` in `internal/daemon/web.go`): the
+rest of that API can't be reached from a browser. They act as you. An upload
+may be 12 MiB and take five minutes. A followed transcript is one Connect
+stream. The page itself still calls the older `/kanban/v1/`, which goes once it
+has moved.
+
+Images in tickets are at `/v1/attachments/<id>`, which the tickets link to.
+
 ## Inbox commands
 
 The browser adapter calls the following Go methods with a valid user

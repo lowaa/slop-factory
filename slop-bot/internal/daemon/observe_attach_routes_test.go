@@ -25,14 +25,14 @@ func TestTranscriptQueriesAreParsedOrRefused(t *testing.T) {
 		return parseTranscriptQuery(&control.Request{Request: httptest.NewRequest(http.MethodGet, "/?"+rawQuery, nil)})
 	}
 
-	got, err := parse(url.Values{"tail": {"5"}, "after": {"2"}, "since": {at.Format(time.RFC3339Nano)}, "full": {""}, "follow": {""}}.Encode())
+	got, err := parse(url.Values{"tail": {"5"}, "after": {"2"}, "before": {"9"}, "since": {at.Format(time.RFC3339Nano)}, "full": {""}, "follow": {""}}.Encode())
 	require.NoError(t, err)
-	assert.Equal(t, &transcriptQuery{tail: 5, after: 2, since: at, full: true, follow: true}, got)
+	assert.Equal(t, &transcriptQuery{tail: 5, after: 2, before: 9, since: at, full: true, follow: true}, got)
 	got, err = parse("")
 	require.NoError(t, err)
 	assert.Equal(t, &transcriptQuery{}, got, "everything is optional")
 
-	for _, bad := range []string{"tail=-1", "tail=x", "after=1.5", "after=-3", "since=yesterday"} {
+	for _, bad := range []string{"tail=-1", "tail=x", "after=1.5", "after=-3", "before=-1", "since=yesterday"} {
 		_, err = parse(bad)
 		assert.ErrorIs(t, err, control.ErrBadRequest, bad)
 	}

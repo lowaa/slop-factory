@@ -33,7 +33,7 @@ func build(t *testing.T, s *speechtest.Server, change func(*config.Config)) *pro
 	if change != nil {
 		change(c)
 	}
-	set, err := provider.Build(t.Context(), c, registry)
+	set, err := (&provider.Builder{Registry: registry}).Build(t.Context(), c, nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, set.Close()) })
 	return set
@@ -288,7 +288,7 @@ func TestALocalProfileCannotLeaveTheMachine(t *testing.T) {
 	t.Parallel()
 	c := speechtest.Config(t, registry, openaispeech.Name, &speechtest.Server{URL: "http://127.0.0.1:9/v1"}, speechtest.New(t))
 	p := *c.Transcription["hear"]
-	set, err := provider.Build(t.Context(), c, registry)
+	set, err := (&provider.Builder{Registry: registry}).Build(t.Context(), c, nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = set.Close() })
 	elsewhere, err := config.Parse([]byte(fmt.Sprintf("local_only: false\nselected: {transcription: hear}\ntranscription:\n  hear: {adapter: %s, model: m, endpoint: 'https://192.0.2.1', sends_off_host: true}", openaispeech.Name)),
