@@ -13,6 +13,7 @@ import (
 
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex"
 	"github.com/lowaa/slop-factory/ticketing/sqlitex/sqlitextest"
 )
 
@@ -190,4 +191,34 @@ func TestHowAGitHubRepoIsHeardIsKept(t *testing.T) {
 	require.NoError(t, os.WriteFile(path, []byte("not a database, though long enough to be read as one"), 0o600))
 	_, err = state.ReadGitHubHeard(ctx, path)
 	require.ErrorContains(t, err, "reading how GitHub repos are heard")
+}
+
+// A watch note from before the mark quotes words nobody weighed: after the
+// upgrade it counts as quoting strangers, and nothing else does.
+func TestOlderWatchNotesAreTakenToQuoteStrangers(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	path := t.TempDir() + "/state.db"
+	db, err := sqlitex.Open(ctx, &sqlitex.Options{Path: path, Migrations: migrationsUpTo(t, 33), Logger: discardLogger()})
+	require.NoError(t, err)
+	for _, body := range []string{
+		"On GitHub, pull request o/app#4 (Change): https://github.com/o/app/pull/4\n\n@ann commented\n> nice",
+		"On GitHub, o/app#4 (Change):\n\n@cat approved it",
+		"On GitHub, o/app#5 (Other):\n\n@bob commented on main.go\n> hm\n> ok",
+	} {
+		require.NoError(t, sqlitextest.Exec(t, db, `INSERT INTO messages (sender, recipient, kind, body, created_at, status)
+			VALUES ('user', 'user', 'system', ?, 0, 'queued')`, body))
+	}
+	require.NoError(t, sqlitextest.Exec(t, db, `INSERT INTO messages (sender, recipient, kind, body, created_at, status)
+		VALUES ('a1', 'user', 'tell', ?, 0, 'queued')`, "On GitHub, o/app#4:\n> an agent's"))
+	require.NoError(t, db.Close())
+	now, err := state.Open(ctx, &state.Options{Path: path, Clock: newFakeClock(), Logger: discardLogger()})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = now.Close() })
+	inbox, err := now.Messages.Unread(ctx, state.UserParty)
+	require.NoError(t, err)
+	require.Len(t, inbox, 4)
+	for i, want := range []bool{true, false, true, false} {
+		assert.Equal(t, want, inbox[i].QuotesStrangers, inbox[i].Body)
+	}
 }
