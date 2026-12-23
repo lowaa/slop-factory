@@ -25,6 +25,8 @@ const (
 	ReasonModelNotFound Reason = "model_not_found"
 	// ReasonModelNotInstalled is a local model whose files aren't here.
 	ReasonModelNotInstalled Reason = "model_not_installed"
+	// ReasonModelDamaged is one whose files aren't what was installed.
+	ReasonModelDamaged Reason = "model_damaged"
 	// ReasonDeviceUnavailable is a local model whose device isn't there. It
 	// is never run on another one instead.
 	ReasonDeviceUnavailable     Reason = "device_unavailable"

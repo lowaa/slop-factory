@@ -78,7 +78,7 @@ func TestASetHasTheSelectedProfiles(t *testing.T) {
 	t.Parallel()
 	f := &factory{}
 	r := f.registry()
-	set, err := provider.Build(t.Context(), parse(t, r, "say"), r)
+	set, err := (&provider.Builder{Registry: r}).Build(t.Context(), parse(t, r, "say"), nil)
 	require.NoError(t, err)
 	require.Len(t, f.built, 4, "and builds no other")
 	assert.Equal(t, config.Device("gpu:1"), f.built[0].profile.Device, "the adapter gets the device it was given")
@@ -110,9 +110,9 @@ func TestChangingSynthesisKeepsTranscription(t *testing.T) {
 	t.Parallel()
 	f := &factory{}
 	r := f.registry()
-	first, err := provider.Build(t.Context(), parse(t, r, "say"), r)
+	first, err := (&provider.Builder{Registry: r}).Build(t.Context(), parse(t, r, "say"), nil)
 	require.NoError(t, err)
-	second, err := provider.Build(t.Context(), parse(t, r, "other"), r)
+	second, err := (&provider.Builder{Registry: r}).Build(t.Context(), parse(t, r, "other"), nil)
 	require.NoError(t, err)
 	name := func(_ provider.Provider, p *config.Profile, err error) string {
 		require.NoError(t, err)
@@ -131,7 +131,7 @@ func TestAProviderThatCantBeBuiltLeavesTheOthers(t *testing.T) {
 	missing := &provider.Error{Kind: config.Transcription, Profile: "hear", Reason: provider.ReasonModelNotInstalled}
 	f := &factory{fail: map[string]error{"hear": missing, "say": errors.New(private)}}
 	r := f.registry()
-	set, err := provider.Build(t.Context(), parse(t, r, "say"), r)
+	set, err := (&provider.Builder{Registry: r}).Build(t.Context(), parse(t, r, "say"), nil)
 	require.NoError(t, err)
 	_, _, err = set.Transcriber("")
 	require.ErrorIs(t, err, missing)
@@ -158,7 +158,7 @@ func TestAFailedBuildClosesWhatItBuilt(t *testing.T) {
 			return e
 		}
 		r := f.registry()
-		_, err := provider.Build(t.Context(), parse(t, r, "say"), r)
+		_, err := (&provider.Builder{Registry: r}).Build(t.Context(), parse(t, r, "say"), nil)
 		require.ErrorContains(t, err, "doesn't do speech_detection")
 		assertAllClosed(t, f, 3)
 	})
@@ -173,13 +173,13 @@ func TestAFailedBuildClosesWhatItBuilt(t *testing.T) {
 			return e
 		}
 		r := f.registry()
-		_, err := provider.Build(ctx, parse(t, r, "say"), r)
+		_, err := (&provider.Builder{Registry: r}).Build(ctx, parse(t, r, "say"), nil)
 		require.ErrorIs(t, err, context.Canceled)
 		assertAllClosed(t, f, 2)
 	})
 	t.Run("an unknown adapter", func(t *testing.T) {
 		t.Parallel()
-		_, err := provider.Build(t.Context(), parse(t, (&factory{}).registry(), "say"), provider.Registry{})
+		_, err := (&provider.Builder{Registry: provider.Registry{}}).Build(t.Context(), parse(t, (&factory{}).registry(), "say"), nil)
 		require.ErrorContains(t, err, "no adapter")
 	})
 }
