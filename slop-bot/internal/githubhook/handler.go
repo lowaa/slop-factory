@@ -55,6 +55,7 @@ type Event struct {
 	Merged      bool
 	HeadRepo    string // "owner/name" the branch is in, lowercased: a fork's is another. "" when the payload doesn't say
 	Actor       string // sender login
+	ActorIsBot  bool   // an app or another account GitHub calls a bot
 	Title       string
 	Body        string // description, commit message, or a check run's conclusion
 	ReviewState string // pull_request_review state: approved, changes_requested, ...
@@ -93,6 +94,11 @@ type Options struct {
 	// itself up.
 	Dispatcher Dispatcher
 
+	// Heard, when set, is told of every verified event of a kind and action
+	// that is handled, whichever repo it is about, before AllowedRepos and
+	// the Dispatcher. It must return at once.
+	Heard func(ev *Event)
+
 	// MaxBodyBytes caps the request body; zero or negative uses
 	// defaultMaxBody.
 	MaxBodyBytes int64
@@ -116,6 +122,7 @@ func NewHandler(o Options) http.Handler {
 		allowed:    make(map[string]struct{}, len(o.AllowedRepos)),
 		logger:     o.Logger,
 		dispatcher: o.Dispatcher,
+		heard:      o.Heard,
 		limit:      o.MaxBodyBytes,
 	}
 	if h.logger == nil {
@@ -137,6 +144,7 @@ type webhookHandler struct {
 	allowed    map[string]struct{}
 	logger     *slog.Logger
 	dispatcher Dispatcher
+	heard      func(ev *Event)
 	limit      int64
 }
 
@@ -180,6 +188,9 @@ func (h *webhookHandler) serve(w http.ResponseWriter, r *http.Request) int {
 		return http.StatusNoContent
 	}
 	ev := normalize(kind, r.Header.Get("X-GitHub-Delivery"), &p)
+	if h.heard != nil {
+		h.heard(&ev)
+	}
 	if !h.followed(ev.Repo) {
 		h.logger.Debug("github webhook repo not followed", "repo", ev.Repo)
 		return http.StatusNoContent
@@ -383,6 +394,7 @@ type ghRepo struct {
 
 type ghUser struct {
 	Login string `json:"login"`
+	Type  string `json:"type"`
 }
 
 type ghCommit struct {
@@ -400,6 +412,7 @@ func normalize(kind, delivery string, p *webhookPayload) Event {
 		Repo:     repoName(p.Repository),
 		Actor:    senderLogin(p.Sender),
 	}
+	ev.ActorIsBot = p.Sender != nil && p.Sender.Type == "Bot"
 	switch kind {
 	case "pull_request":
 		fillPullRequest(&ev, p.PullRequest)

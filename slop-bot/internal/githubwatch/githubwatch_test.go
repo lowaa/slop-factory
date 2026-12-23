@@ -83,6 +83,7 @@ type world struct {
 	told    []string
 	alerts  []string
 	nextID  int
+	webhook bool
 }
 
 func (w *world) Current() *config.Config { return w.cfg }
@@ -105,7 +106,7 @@ func newWorld(t *testing.T) *world {
 // start is slop-bot starting, with nothing in memory.
 func (w *world) start() {
 	w.watcher = githubwatch.New(&githubwatch.Options{
-		Config: w, Store: w.st.GitHubWatches, Shares: w.st.IssueShares, GitHub: w.github, Projects: &githubapi.Projects{},
+		Config: w, Store: w.st.GitHubWatches, Shares: w.st.IssueShares, GitHub: w.github, Projects: &githubapi.Projects{}, Webhook: w.webhook,
 		TellUser: func(_ context.Context, body string) { w.alerts = append(w.alerts, body) },
 		Told:     func(_ context.Context, body string) { w.told = append(w.told, body) },
 		Logger:   slog.New(slog.DiscardHandler), Clock: w.clock,

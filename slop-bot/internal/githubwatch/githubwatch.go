@@ -3,7 +3,8 @@
 // on any issue; pull requests they open, mark ready, merge or close, and
 // comments, reviews and new commits on open ones; and who takes an issue.
 //
-// It only reads GitHub, by polling, and only ever tells the user. What it
+// It only reads GitHub, by polling or when a webhook delivery says that there
+// is something to read, and only ever tells the user. What it
 // passes on may be written by anyone at all, so it goes to no agent, answers
 // no question and starts nothing.
 package githubwatch
@@ -31,6 +32,8 @@ const (
 	// Every is how often each repo is read: a few calls each time, of the
 	// 5000 an hour that GitHub allows.
 	Every = 3 * time.Minute
+	// Backstop is how often instead, for a repo whose webhook works.
+	Backstop = 30 * time.Minute
 	// overlap is read again each time, for what GitHub shows late.
 	overlap  = 2 * time.Hour
 	waitMost = time.Hour
@@ -45,6 +48,7 @@ type Store interface {
 	Since(ctx context.Context, w state.GitHubWatch, now time.Time) (*state.GitHubFrom, error)
 	Heads(ctx context.Context, project string) (map[int]string, error)
 	Tell(ctx context.Context, look *state.GitHubLook) ([]string, error)
+	Heard(ctx context.Context, project string, h *state.GitHubHeard) error
 }
 
 // Shares are the tickets shared as issues (state.IssueShares).
@@ -64,6 +68,8 @@ type Options struct {
 	Shares   Shares
 	GitHub   githubapi.Caller
 	Projects Projects
+	// Webhook is set when Delivered is told of GitHub's deliveries.
+	Webhook bool
 	// TellUser puts slop-bot's own note in the user's inbox.
 	TellUser func(ctx context.Context, body string)
 	// Told hears of each note that is in the inbox.
@@ -72,7 +78,8 @@ type Options struct {
 	Clock  clock.Clock
 }
 
-// Watcher reads the watched repos. Its Poll is for one caller at a time.
+// Watcher reads the watched repos. Its Poll is for one caller at a time;
+// Delivered is safe beside it.
 type Watcher struct {
 	o     *Options
 	login string
@@ -81,26 +88,30 @@ type Watcher struct {
 	after time.Time
 	// refused are the projects whose refusal the user was told of.
 	refused map[string]bool
+	hearing *hearing
 }
 
 // New makes a Watcher.
-func New(o *Options) *Watcher { return &Watcher{o: o, refused: map[string]bool{}} }
+func New(o *Options) *Watcher {
+	return &Watcher{o: o, refused: map[string]bool{}, hearing: newHearing(o.Webhook)}
+}
 
-// Poll reads every watched repo once.
+// Poll reads the watched repos that are due.
 func (w *Watcher) Poll(ctx context.Context) error {
 	watches := w.watched(ctx)
 	if err := w.o.Store.Keep(ctx, watches); err != nil {
 		return err
 	}
+	w.hearing.keep(watches)
 	if w.o.Clock.Now().Before(w.after) {
 		return nil
 	}
 	for _, watch := range watches {
 		project := watch.Project
-		if project == "" {
+		if project == "" || !w.hearing.due(project, w.o.Clock.Now()) {
 			continue
 		}
-		err := w.read(ctx, watch)
+		err := w.look(ctx, watch)
 		switch {
 		case ctx.Err() != nil:
 			return ctx.Err()
@@ -144,6 +155,26 @@ func (w *Watcher) watched(ctx context.Context) []state.GitHubWatch {
 		out = append(out, state.GitHubWatch{Repo: r.Name, Project: project})
 	}
 	return out
+}
+
+// look reads a project, and keeps how it was heard of.
+func (w *Watcher) look(ctx context.Context, watch state.GitHubWatch) error {
+	project, now := watch.Project, w.o.Clock.Now()
+	announced := w.hearing.begin(project)
+	told, err := w.read(ctx, watch)
+	if err != nil {
+		// One refused is tried again like any other; for the rest, Poll waits.
+		w.hearing.failed(project, announced, now, errors.Is(err, githubapi.ErrRefused))
+		return err
+	}
+	heard, missed := w.hearing.done(project, announced, now, told > 0)
+	if missed {
+		w.o.Logger.Warn("github watch: a poll found what no webhook delivery announced", "project", project, "delivery", heard.Delivered)
+	}
+	if heard == nil {
+		return nil
+	}
+	return w.o.Store.Heard(ctx, project, heard)
 }
 
 type user struct {
@@ -246,19 +277,23 @@ type reading struct {
 	threads     map[int]*thread
 }
 
-func (w *Watcher) read(ctx context.Context, watch state.GitHubWatch) error {
+// read tells the user what is new in a project, and returns how many notes
+// that took.
+func (w *Watcher) read(ctx context.Context, watch state.GitHubWatch) (int, error) {
 	project := watch.Project
 	now := w.o.Clock.Now()
 	from, err := w.o.Store.Since(ctx, watch, now)
 	if err != nil {
-		return err
+		return 0, err
 	}
+	w.hearing.recall(project, &from.Heard)
 	if w.login == "" {
 		var me user
 		if err := w.o.GitHub.Call(ctx, "GET", "user", nil, &me); err != nil {
-			return err
+			return 0, err
 		}
 		w.login = me.Login
+		w.hearing.loggedIn(me.Login)
 	}
 	r := &reading{
 		w: w, project: project, now: now, since: from.Since, from: from.Since,
@@ -270,7 +305,7 @@ func (w *Watcher) read(ctx context.Context, watch state.GitHubWatch) error {
 	steps := []func(context.Context) error{r.findIssues, r.findShared, r.opened, r.comments, r.lineComments, r.reviews, r.events, r.pushed}
 	for _, step := range steps {
 		if err := step(ctx); err != nil {
-			return err
+			return 0, err
 		}
 	}
 	// Never back: what was written before the watching began stays old.
@@ -282,7 +317,7 @@ func (w *Watcher) read(ctx context.Context, watch state.GitHubWatch) error {
 	for _, note := range told {
 		w.o.Told(ctx, note)
 	}
-	return err
+	return len(told), err
 }
 
 func (r *reading) path(rest string) string { return "repos/" + r.project + rest }
@@ -573,7 +608,12 @@ func (r *reading) tell(n int, on *issue, it *item) {
 // ours reports whether u is the user, as whom the agents write too, or a
 // bot.
 func (w *Watcher) ours(u *user) bool {
-	return u != nil && (strings.EqualFold(u.Login, w.login) || u.Type == "Bot" || strings.HasSuffix(u.Login, "[bot]"))
+	return u != nil && isOurs(u.Login, u.Type == "Bot", w.login)
+}
+
+// isOurs reports whether login is user's or a bot's.
+func isOurs(login string, bot bool, user string) bool {
+	return bot || strings.EqualFold(login, user) || strings.HasSuffix(login, "[bot]")
 }
 
 func (w *Watcher) who(u *user) string {
