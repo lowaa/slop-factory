@@ -96,7 +96,8 @@ type Options struct {
 }
 
 // DefaultAttemptFor bounds a preview, and sharing with its first try at
-// publishing, which the user waits for. The browser's API gives an answer 15 seconds in all.
+// publishing, which the user waits for. The browser's API gives an answer 15
+// seconds in all.
 const DefaultAttemptFor = 8 * time.Second
 
 // Service shares tickets.
@@ -445,15 +446,19 @@ func (s *Service) Unshare(ctx context.Context, by ident.Principal, id ident.Tick
 	return t.Share, err
 }
 
-// Problem is why ticket id's issue isn't up to date; blank when it is, or
-// when another machine keeps it.
-func (s *Service) Problem(ctx context.Context, id ident.TicketID) string {
-	r, err := s.o.Store.Find(ctx, id)
+// Problem is why t's issue isn't up to date; blank when it is, or when
+// another machine keeps it.
+func (s *Service) Problem(ctx context.Context, t *tickets.Ticket) string {
+	if t.Share.Machine != s.o.Machine {
+		return ""
+	}
+	r, err := s.o.Store.Find(ctx, t.ID)
 	switch {
 	case err != nil:
 		return err.Error()
 	case r == nil:
-		return ""
+		// The daemon stopped between linking the ticket and recording it.
+		return "sharing it was cut short: share it again"
 	case r.Problem == "" && r.Withheld != "":
 		return "the ticket's new title names something private, so the issue keeps its old one"
 	}

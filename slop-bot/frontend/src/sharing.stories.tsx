@@ -14,7 +14,7 @@ import { fixtureCache } from "./test/fixtures";
 
 const preview = create(PreviewShareResponseSchema, {
   project: "example/sample", title: "Navigation links lack contrast", approval: "seen",
-  body: "The links are hard to read in the dark theme.\n\n<!-- 5d41402abc4b2a76b9719d91 -->",
+  body: "The links are hard to read in the dark theme.\u202e\n\n<!-- 5d41402abc4b2a76b9719d91 -->",
   comment: "<!-- status-of-this-issue -->\n**Status:** Being worked on.\n\nThis comment is kept up to date.",
   notes: ["GitHub notifies the people it names: @helper."],
 });
@@ -58,6 +58,7 @@ export const Off: StoryObj = {
     await userEvent.click(canvas.getByLabelText("Share even if the repository is private"));
     await userEvent.click(canvas.getByRole("button", { name: "Show what will be published" }));
     await expect(await canvas.findByText(/hard to read in the dark theme/)).toBeVisible();
+    await expect(canvas.getByText(/dark theme\.<U\+202E>/)).toBeVisible();
     await expect(canvas.getByText(/@helper/)).toBeVisible();
     await expect(publish).toBeEnabled();
 

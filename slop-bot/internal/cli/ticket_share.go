@@ -46,9 +46,44 @@ func (a *app) ticketShareCmd() *cobra.Command {
 }
 
 func (a *app) shareTicket(cmd *cobra.Command, id string, f *shareFlags) error {
-	p, err := call(a, cmd, api.PreviewShareRoute, &f.ShareRequest, control.Params(id))
+	res, err := a.publish(cmd, id, f)
 	if err != nil {
 		return err
+	}
+	return a.emit(cmd, res, func(w io.Writer) error { return writeShared(w, id, res) })
+}
+
+// shareCreated shares and prints a ticket just filed. As JSON that is one
+// document, the ticket.
+func (a *app) shareCreated(cmd *cobra.Command, t *api.Ticket) error {
+	if !a.out.JSON() {
+		if err := a.printTicket(cmd, t); err != nil {
+			return err
+		}
+	}
+	res, err := a.publish(cmd, t.ID, &shareFlags{})
+	if err != nil {
+		err = fmt.Errorf("ticket %s is filed, but not shared (`slop-bot ticket share %s` tries again): %w", t.ID, t.ID, err)
+	}
+	if !a.out.JSON() {
+		if err != nil {
+			return err
+		}
+		return writeShared(cmd.OutOrStdout(), t.ID, res)
+	}
+	if err == nil {
+		if t, err = call(a, cmd, api.GetTicketRoute, nil, control.Params(t.ID)); err != nil {
+			return err
+		}
+	}
+	return errors.Join(err, a.printTicket(cmd, t))
+}
+
+// publish shares ticket id, once the user has seen what that publishes.
+func (a *app) publish(cmd *cobra.Command, id string, f *shareFlags) (*api.Shared, error) {
+	p, err := call(a, cmd, api.PreviewShareRoute, &f.ShareRequest, control.Params(id))
+	if err != nil {
+		return nil, err
 	}
 	if !f.yes {
 		// Not on stdout, which may be read as JSON.
@@ -56,24 +91,22 @@ func (a *app) shareTicket(cmd *cobra.Command, id string, f *shareFlags) error {
 		writeSharePreview(out, id, p)
 		out.printf("\ntype 'share' to publish this: ")
 		if out.err != nil {
-			return out.err
+			return nil, out.err
 		}
 		if !confirmed(cmd.Context(), a.deps.Stdin, "share") {
-			return errShareNotConfirmed
+			return nil, errShareNotConfirmed
 		}
 	}
-	res, err := call(a, cmd, api.ShareRoute, &api.ApprovedShare{ShareRequest: f.ShareRequest, Approval: p.Approval}, control.Params(id))
-	if err != nil {
-		return err
+	return call(a, cmd, api.ShareRoute, &api.ApprovedShare{ShareRequest: f.ShareRequest, Approval: p.Approval}, control.Params(id))
+}
+
+func writeShared(w io.Writer, id string, res *api.Shared) error {
+	out := &errWriter{w: w}
+	out.printf("ticket %s is shared %s\n", id, sharedAt(&res.Share))
+	if res.Pending != "" {
+		out.printf("GitHub doesn't have it all yet, and it is tried again: %s\n", res.Pending)
 	}
-	return a.emit(cmd, res, func(w io.Writer) error {
-		out := &errWriter{w: w}
-		out.printf("ticket %s is shared %s\n", id, sharedAt(&res.Share))
-		if res.Pending != "" {
-			out.printf("GitHub doesn't have it all yet, and it is tried again: %s\n", res.Pending)
-		}
-		return out.err
-	})
+	return out.err
 }
 
 func sharedAt(s *api.Share) string {

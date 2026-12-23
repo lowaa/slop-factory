@@ -173,6 +173,9 @@ var shapes = []struct {
 }{
 	{regexp.MustCompile(`/(?:home|Users)/[A-Za-z0-9._-]+`), "a home directory"},
 	{regexp.MustCompile(`\b(?:10(?:\.\d{1,3}){3}|192\.168(?:\.\d{1,3}){2}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2}|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])(?:\.\d{1,3}){2})\b`), "a private address"},
+	{regexp.MustCompile(`(?i)\b[a-z0-9-]+\.ts\.net\b`), "a private address"},
+	// fc00::/7, Tailscale's among them, and fe80::/10. Loopback says nothing.
+	{regexp.MustCompile(`(?i)(?:^|[^0-9a-z:])(?:f[cd][0-9a-f]{2}|fe[89ab][0-9a-f]):[0-9a-f]*:[0-9a-f:]*`), "a private address"},
 	{regexp.MustCompile(`\b(?:gh[pousr]_|github_pat_|sk-|xox[baprs]-|AKIA|slt_)[A-Za-z0-9_-]{8,}`), "a key"},
 	{regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----`), "a key"},
 	{regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://[^/\s:@]+:[^/\s@]+@`), "an address with a password"},

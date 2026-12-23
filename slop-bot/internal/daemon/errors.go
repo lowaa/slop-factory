@@ -51,8 +51,7 @@ var ErrorCodes = sync.OnceValue(func() *control.Errors {
 		control.ErrorCode{Err: tickets.ErrNotOnMachine, Code: "ticket_not_on_machine", Status: http.StatusConflict},
 		control.ErrorCode{Err: hosts.ErrElsewhere, Code: "ticket_elsewhere", Status: http.StatusConflict},
 
-		// Sharing a ticket. ErrServerOld wraps tickets.ErrInvalid, and
-		// ErrShareUserOnly ErrUserOnly.
+		// Sharing a ticket.
 		control.ErrorCode{Err: sharing.ErrServerOld, Code: "share_server_old", Status: http.StatusConflict},
 		control.ErrorCode{Err: sharing.ErrPrivate, Code: "share_private_text", Status: http.StatusConflict},
 		control.ErrorCode{Err: sharing.ErrPrivateRepo, Code: "share_private_repo", Status: http.StatusConflict},

@@ -100,13 +100,10 @@ func (a *app) ticketCreateCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := a.printTicket(cmd, t); err != nil || !share {
-				return err
+			if share {
+				return a.shareCreated(cmd, t)
 			}
-			if err := a.shareTicket(cmd, t.ID, &shareFlags{}); err != nil {
-				return fmt.Errorf("ticket %s is filed, but not shared (`slop-bot ticket share %s` tries again): %w", t.ID, t.ID, err)
-			}
-			return nil
+			return a.printTicket(cmd, t)
 		},
 	}
 	f := c.Flags()

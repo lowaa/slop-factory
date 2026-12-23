@@ -74,6 +74,18 @@ func TestATicketIsFiledAndSharedAtOnce(t *testing.T) {
 	assert.Contains(t, h.err.String(), "--private-repo")
 	assert.Len(t, github.Issues("octo/app"), 1)
 	assert.Empty(t, github.Issues("octo/ledger"))
+
+	// One JSON document, shared or not.
+	h.deps.Stdin = strings.NewReader("share\n")
+	tk := h.ticket(t, "ticket", "create", "--title", "three", "--repo", "app", "--share")
+	require.NotNil(t, tk.Share)
+	assert.Equal(t, 2, tk.Share.Issue)
+	h.deps.Stdin = strings.NewReader("no\n")
+	assert.NotEqual(t, 0, h.run(t, "ticket", "create", "--title", "four", "--repo", "app", "--share", "--json"))
+	var filed api.Ticket
+	require.NoError(t, json.Unmarshal([]byte(h.out.String()), &filed))
+	assert.Equal(t, "four", filed.Title)
+	assert.Nil(t, filed.Share)
 }
 
 func TestAnAgentCantShareATicket(t *testing.T) {

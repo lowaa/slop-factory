@@ -80,7 +80,7 @@ type sharer interface {
 	Preview(ctx context.Context, by ident.Principal, id ident.TicketID, req *sharing.Request) (*sharing.Preview, error)
 	Share(ctx context.Context, by ident.Principal, id ident.TicketID, req *sharing.Request) (*sharing.Result, error)
 	Unshare(ctx context.Context, by ident.Principal, id ident.TicketID) (tickets.Share, error)
-	Problem(ctx context.Context, id ident.TicketID) string
+	Problem(ctx context.Context, t *tickets.Ticket) string
 }
 
 // ticketRoutes is the ticket API: a thin layer over the service.
@@ -249,7 +249,7 @@ func (tr *ticketRoutes) detail(ctx context.Context, id ident.TicketID) (*api.Tic
 		out.Harnesses = apiHarnessRuns(runs, roles, fallback)
 	}
 	if out.Share != nil {
-		out.Share.Problem = tr.sharing.Problem(ctx, t.ID)
+		out.Share.Problem = tr.sharing.Problem(ctx, t)
 	}
 	if ds, err := tr.debt.PaidDownBy(ctx, t.ID); err == nil && len(ds) > 0 {
 		out.Debt = apiDebts(ds)

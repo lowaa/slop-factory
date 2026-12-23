@@ -31,14 +31,19 @@ export function SharedAs({ share }: { share?: Share }) {
   );
 }
 
+// Writes out the characters that don't show, so that what is approved is what
+// is seen.
+const visible = (text: string) =>
+  text.replace(/[\p{C}\p{Z}]/gu, c => " \n\r\t".includes(c) ? c : `<U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}>`);
+
 function Published({ preview: p }: { preview: PreviewShareResponse }) {
   return (
     <section className="share-preview" aria-label="What will be published">
       <p>
-        {p.issue ? <>Shared as issue #{String(p.issue)} of {p.project}, “{p.issueTitle}”.</> : <>A new issue in {p.project}.</>}
+        {p.issue ? <>Shared as issue #{String(p.issue)} of {p.project}, “{visible(p.issueTitle)}”.</> : <>A new issue in {p.project}.</>}
         {" "}{p.private ? "Whoever can read this private repository can read it." : "Anyone can read it."}
       </p>
-      {!p.issue && <><h5>{p.title}</h5><pre>{p.body}</pre></>}
+      {!p.issue && <><h5 className="share-title">{visible(p.title)}</h5><pre>{visible(p.body)}</pre></>}
       <h5>Status comment, edited as the ticket moves on</h5>
       <pre>{p.comment}</pre>
       {p.notes.map(note => <p key={note}>{note}</p>)}

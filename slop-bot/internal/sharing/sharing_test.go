@@ -2,6 +2,7 @@ package sharing_test
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"path/filepath"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/githubapi/githubtest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/sharing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/ticketing/api"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/local"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -46,6 +48,13 @@ type world struct {
 	cfg    *config.Config
 }
 
+// oldServer is a slop-tickets server from before there was sharing.
+type oldServer struct{ sharing.Tickets }
+
+func (oldServer) Update(context.Context, ident.Principal, ident.TicketID, *tickets.TicketChange) (*tickets.Ticket, error) {
+	return nil, fmt.Errorf("share: %w", api.ErrUnsupported)
+}
+
 type machine struct {
 	*sharing.Service
 	w      *world
@@ -73,7 +82,9 @@ func newWorld(t *testing.T) *world {
 	return w
 }
 
-func (w *world) machine(id ident.MachineID) *machine {
+func (w *world) machine(id ident.MachineID) *machine { return w.machineOn(id, w.system) }
+
+func (w *world) machineOn(id ident.MachineID, system sharing.Tickets) *machine {
 	w.t.Helper()
 	logger := slog.New(slog.DiscardHandler)
 	st, err := state.Open(w.t.Context(), &state.Options{Path: filepath.Join(w.t.TempDir(), "state.db"), Clock: w.clock, Logger: logger})
@@ -81,7 +92,7 @@ func (w *world) machine(id ident.MachineID) *machine {
 	w.t.Cleanup(func() { require.NoError(w.t, st.Close()) })
 	m := &machine{w: w, teller: &teller{}, store: st.IssueShares}
 	m.Service = sharing.New(&sharing.Options{
-		Tickets: w.system, Store: st.IssueShares, Config: &current{w.cfg}, GitHub: &githubapi.Client{Runner: w.github},
+		Tickets: system, Store: st.IssueShares, Config: &current{w.cfg}, GitHub: &githubapi.Client{Runner: w.github},
 		Projects: &githubapi.Projects{}, Teller: m.teller, Machine: id, Home: "/srv/people/robin", Logger: logger, Clock: w.clock,
 	})
 	return m
@@ -138,6 +149,13 @@ func (m *machine) share(id ident.TicketID, req sharing.Request) *sharing.Result 
 	res, err := m.Share(m.w.t.Context(), user, id, &req)
 	require.NoError(m.w.t, err)
 	return res
+}
+
+func (m *machine) problem(id ident.TicketID) string {
+	m.w.t.Helper()
+	t, err := m.w.system.Get(m.w.t.Context(), id)
+	require.NoError(m.w.t, err)
+	return m.Problem(m.w.t.Context(), t)
 }
 
 // sync runs the pass after next minute's tick.
@@ -270,6 +288,9 @@ func TestPrivateTextIsRefused(t *testing.T) {
 		"another home":          {"in /home/sam/x", "home directory"},
 		"a private address":     {"at 192.168.4.20", "a private address"},
 		"a tailnet address":     {"at 100.101.2.3", "a private address"},
+		"a tailnet name":        {"at box.tail1234.ts.net", "a private address"},
+		"a private IPv6":        {"at http://[fd7a:115c:a1e0::1]:80", "a private address"},
+		"a link-local address":  {"fe80::1ff:fe23:4567:890a%eth0", "a private address"},
 		"a key":                 {"ghp_abcdefghijklmnop1234", "a key"},
 		"a password in a URL":   {"https://sam:hunter2@example.com", "a password"},
 	} {
@@ -291,7 +312,7 @@ func TestPrivateTextIsRefused(t *testing.T) {
 		w := newWorld(t)
 		w.github.SetRepo("octo/ledger-kit", githubtest.Repo{Issues: true})
 		w.cfg.Repos = append(w.cfg.Repos, config.Repo{Name: "kit", Project: "octo/ledger-kit"})
-		id := w.ticket("one", "app and octo/lib use ledger-kit ledger-kit, at 8.8.8.8 and https://example.com, knowledgers")
+		id := w.ticket("one", "app and octo/lib use ledger-kit ledger-kit, at 8.8.8.8, 127.0.0.1:80, [::1], 2001:db8:fd00:1:2::3 and https://example.com, knowledgers")
 		_, err := w.machine("m1").Preview(t.Context(), user, id, &sharing.Request{})
 		require.NoError(t, err)
 	})
@@ -319,12 +340,12 @@ func TestALaterPrivateTitleIsKeptBack(t *testing.T) {
 	assert.Contains(t, w.only().Comments[0].Body, status("Being worked on"), "the rest goes on")
 	require.Len(t, m.teller.told, 1)
 	assert.Contains(t, m.teller.told[0], "ledger")
-	assert.Contains(t, m.Problem(t.Context(), id), "keeps its old one")
+	assert.Contains(t, m.problem(id), "keeps its old one")
 
 	w.change(id, &tickets.TicketChange{Title: ptr("two")})
 	m.sync()
 	assert.Equal(t, "two", w.only().Title)
-	assert.Empty(t, m.Problem(t.Context(), id))
+	assert.Empty(t, m.problem(id))
 }
 
 func TestAPrivateRepoNeedsSayingSo(t *testing.T) {
@@ -378,7 +399,7 @@ func TestALostAnswerMakesNoSecondIssue(t *testing.T) {
 	require.Len(t, all, 2)
 	assert.Len(t, all[0].Comments, 1, "nor a second comment")
 	assert.Empty(t, all[1].Comments)
-	assert.Empty(t, m.Problem(t.Context(), id))
+	assert.Empty(t, m.problem(id))
 	assert.Empty(t, m.teller.told)
 }
 
@@ -392,7 +413,7 @@ func TestAnOutageIsRetriedLessAndLessOften(t *testing.T) {
 	res, err := m.Share(t.Context(), user, id, &req)
 	require.NoError(t, err)
 	assert.Contains(t, res.Pending, "error connecting")
-	assert.Contains(t, m.Problem(t.Context(), id), "error connecting")
+	assert.Contains(t, m.problem(id), "error connecting")
 
 	posts := func() int { return len(w.github.Writes()) }
 	require.Equal(t, 1, posts())
@@ -412,7 +433,7 @@ func TestAnOutageIsRetriedLessAndLessOften(t *testing.T) {
 	w.clock.Advance(time.Hour)
 	m.sync()
 	assert.Equal(t, 1, w.link(id).Issue)
-	assert.Empty(t, m.Problem(t.Context(), id))
+	assert.Empty(t, m.problem(id))
 }
 
 func TestARefusalUndoesTheShare(t *testing.T) {
@@ -543,4 +564,47 @@ func TestSharingAgainBeforeTheNextPassClosesOffTheOldIssue(t *testing.T) {
 	require.Len(t, all, 2)
 	assert.Contains(t, all[0].Comments[0].Body, status("No longer updated here"))
 	assert.Contains(t, all[1].Comments[0].Body, status("Ready to be worked on"))
+}
+
+func TestAnOldTicketServerPublishesNothing(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	m := w.machineOn("m1", oldServer{w.system})
+	id := w.ticket("one", "")
+	req := m.approve(id, sharing.Request{})
+	_, err := m.Share(t.Context(), user, id, &req)
+	require.ErrorIs(t, err, sharing.ErrServerOld)
+	assert.Empty(t, w.github.Writes())
+}
+
+func TestAShareCutShortSaysSoAndCanBeDoneAgain(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	m := w.machine("m1")
+	id := w.ticket("one", "")
+	w.change(id, &tickets.TicketChange{Share: &tickets.Share{Project: app, Machine: "m1"}})
+	assert.Contains(t, m.problem(id), "share it again")
+	assert.Empty(t, w.machine("m2").problem(id), "it isn't the other's to mend")
+	m.share(id, sharing.Request{})
+	w.only()
+	assert.Empty(t, m.problem(id))
+}
+
+// Tickets of the store used before aren't found on GitHub's: that isn't
+// their being deleted.
+func TestSwitchingToGitHubTicketsEndsNoShare(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	m := w.machine("m1")
+	id := w.ticket("one", "")
+	m.share(id, sharing.Request{})
+	require.NoError(t, w.system.Delete(t.Context(), user, id, &tickets.DeleteOptions{}))
+	w.cfg.Ticketing.System = config.TicketingGitHub
+	writes := len(w.github.Writes())
+	m.sync()
+	assert.Len(t, w.github.Writes(), writes)
+
+	w.cfg.Ticketing.System = ""
+	m.sync()
+	assert.Contains(t, w.only().Comments[0].Body, status("No longer updated here"), "a deleted ticket's is told")
 }

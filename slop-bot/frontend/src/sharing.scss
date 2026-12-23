@@ -11,6 +11,10 @@
     font-size: var(--text-sm);
   }
 
+  .share-title {
+    white-space: pre-wrap;
+  }
+
   pre {
     margin: 0 0 var(--space-2);
     padding: var(--space-2);

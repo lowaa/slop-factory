@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/githubapi"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -145,6 +146,11 @@ func (s *Service) Sync(ctx context.Context) error {
 		return err
 	}
 	defer leave()
+	if s.o.Config.Current().Ticketing.System == config.TicketingGitHub {
+		// The shared tickets are in the store that was used before: not
+		// found, they would be taken for deleted.
+		return nil
+	}
 	shares, err := s.o.Store.List(ctx)
 	if err != nil {
 		return err
@@ -304,7 +310,7 @@ func (s *Service) find(ctx context.Context, r *state.IssueShare) error {
 func (s *Service) patch(ctx context.Context, r *state.IssueShare, t *tickets.Ticket) error {
 	fields := map[string]string{}
 	next := *r
-	if t.Title != r.Title {
+	if t.Title != r.Title && t.Title != r.Withheld {
 		ok, err := s.mayRetitle(ctx, r, t)
 		if err != nil {
 			return err
@@ -349,9 +355,7 @@ func (s *Service) mayRetitle(ctx context.Context, r *state.IssueShare, t *ticket
 	if private == nil {
 		return true, nil
 	}
-	if r.Withheld != t.Title {
-		s.o.Teller.TellUser(ctx, fmt.Sprintf("ticket %s's new title isn't on its shared issue (%s): %v", t.ID, where(r), private))
-	}
+	s.o.Teller.TellUser(ctx, fmt.Sprintf("ticket %s's new title isn't on its shared issue (%s): %v", t.ID, where(r), private))
 	return false, nil
 }
 
