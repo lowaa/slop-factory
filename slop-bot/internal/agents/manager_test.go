@@ -318,6 +318,7 @@ type recordingWorktrees struct {
 	// head and ahead are what Describe reports for each worktree.
 	head  string
 	ahead []string
+	describeErr error
 }
 
 type publishCall struct {
@@ -340,6 +341,9 @@ func (w *recordingWorktrees) Publish(_ context.Context, ticket ident.TicketID, w
 func (w *recordingWorktrees) Describe(_ context.Context, wt *worktree.Worktree) (*worktree.Description, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.describeErr != nil {
+		return nil, w.describeErr
+	}
 	return &worktree.Description{
 		Branch: "slop-bot/t" + string(wt.Ticket) + "/work", Base: "origin/main",
 		Head: w.head, Ahead: w.ahead, AheadCount: len(w.ahead),
