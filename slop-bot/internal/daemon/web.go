@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -21,31 +20,6 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/webapi"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
-
-// webAPIHandler is the control server's routes for browser clients, behind
-// the web listener's Guard, which set the principal. It supplies the API
-// version header, so they don't have to know it.
-func (d *Daemon) webAPIHandler() http.Handler {
-	apiHandler := d.server.Handler(func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-			if r.URL.Path == "/v1/activity" {
-				d.serveActivity(rw, r)
-				return
-			}
-			next.ServeHTTP(rw, r)
-		})
-	})
-	// Fill the API version header when a browser client leaves it out; the
-	// control server's version check still applies to everyone else.
-	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-		if r.Header.Get(control.APIVersionHeader) == "" {
-			r2 := r.Clone(r.Context())
-			r2.Header.Set(control.APIVersionHeader, strconv.Itoa(api.Version))
-			r = r2
-		}
-		apiHandler.ServeHTTP(rw, r)
-	})
-}
 
 // kanbanCalls are the control API's calls the kanban page makes: the only ones
 // that can be made from a browser.
@@ -114,17 +88,13 @@ func (d *Daemon) webhookQueue() lifecycle.Component {
 	return d.webhooks
 }
 
-// legacyWebHandler serves the kanban REST API and the optional kanban UI
+// legacyWebHandler serves the images in tickets and the optional kanban UI
 // built from web.ui_dir. It is mounted into the web API's handler and only
 // claims its own paths, leaving the upstream web app to serve the root.
 func (d *Daemon) legacyWebHandler() func(http.ResponseWriter, *http.Request) bool {
 	mux := http.NewServeMux()
-	// Attachment files are read straight from <img src>; control API paths
-	// stay private to the socket and are only mounted under /kanban/v1/.
+	// Tickets and comments link to their images here.
 	mux.Handle("/v1/attachments/", &imageFiles{dir: d.attachmentsDir, store: d.artifacts})
-	apiHandler := http.StripPrefix("/kanban", d.webAPIHandler())
-	mux.Handle("/kanban/v1/", apiHandler)
-	mux.Handle("/kanban/v1", apiHandler)
 	ui := legacyUI{uiDir: d.opts.Config.Web.UIDir}
 	mux.Handle("/kanban/", http.StripPrefix("/kanban", ui))
 	mux.Handle("/kanban", http.RedirectHandler("/kanban/", http.StatusMovedPermanently))
@@ -205,6 +175,5 @@ func (w legacyUI) servePlaceholder(rw http.ResponseWriter) {
 	rw.Header().Set("Content-Type", "text/html; charset=utf-8")
 	rw.WriteHeader(http.StatusOK)
 	_, _ = io.WriteString(rw, `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>slop-bot</title><body style="font-family:system-ui;margin:2rem">`+
-		`<h1>slop-bot</h1><p>The kanban UI isn't built or <code>web.ui_dir</code> isn't set yet.</p>`+
-		`<p>The API is served under <code>/kanban/v1/</code>; try <a href="/kanban/v1/health">/kanban/v1/health</a>.</p></body>`)
+		`<h1>slop-bot</h1><p>The kanban UI isn't built or <code>web.ui_dir</code> isn't set yet.</p></body>`)
 }

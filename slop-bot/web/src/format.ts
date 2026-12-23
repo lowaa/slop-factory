@@ -1,9 +1,18 @@
-import type { Principal } from "./types";
+import type { Timestamp } from "@bufbuild/protobuf/wkt";
+import { timestampDate } from "@bufbuild/protobuf/wkt";
+import type { Principal } from "./api";
 
-export function timeAgo(iso?: string): string {
-  if (!iso) return "";
-  const then = new Date(iso).getTime();
-  if (Number.isNaN(then)) return "";
+// A time as a message has it, or as JSON does.
+export function dateOf(at?: Timestamp | string): Date | undefined {
+  if (!at) return undefined;
+  const date = typeof at === "string" ? new Date(at) : timestampDate(at);
+  return Number.isNaN(date.getTime()) ? undefined : date;
+}
+
+export function timeAgo(at?: Timestamp): string {
+  const date = dateOf(at);
+  if (!date) return "";
+  const then = date.getTime();
   const seconds = Math.round((Date.now() - then) / 1000);
   if (seconds < 0) return "just now";
   if (seconds < 60) return "just now";
@@ -16,10 +25,9 @@ export function timeAgo(iso?: string): string {
   return new Date(then).toLocaleDateString();
 }
 
-export function formatDateTime(iso?: string): string {
-  if (!iso) return "";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
+export function formatDateTime(at?: Timestamp | string): string {
+  const date = dateOf(at);
+  if (!date) return "";
   return date.toLocaleString(undefined, {
     year: "numeric",
     month: "short",

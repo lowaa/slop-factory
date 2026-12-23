@@ -1,19 +1,22 @@
 import { h } from "../dom";
+import { signatureOf } from "../signature";
 import { humanize, isBlocked } from "../columns";
 import { formatDateTime, principalLabel, repoLabel, timeAgo } from "../format";
 import { githubIssueLink, prLabelFromUrl, prLink } from "../links";
 import { markdownElement } from "../markdown";
 import { CommentForm } from "./comment_form";
 import { TranscriptPanel } from "./transcript_panel";
-import type { Comment, Ticket } from "../types";
+import type { Comment, Ticket, WorkflowPR } from "../api";
 import "./ticket_drawer.scss";
+
+const headOf = (pr: WorkflowPR): string => (pr.merged && pr.mergedHead) || pr.head;
 
 export interface DrawerHandlers {
   onClose: () => void;
   onEdit: (ticket: Ticket) => void;
   onDelete: (ticket: Ticket) => void;
   onAddComment: (id: string, body: string) => Promise<void>;
-  onDecision: (id: string, action: "approve" | "request-changes", comment: string, reviewed?: Record<string, string>) => Promise<void>;
+  onDecision: (id: string, action: "approve" | "request-changes", comment: string, reviewed: Record<string, string>) => Promise<void>;
   onOpenTicket: (id: string) => void;
   findTicket: (id: string) => Ticket | undefined;
 }
@@ -188,7 +191,7 @@ export class TicketDrawer {
       this.editBtn.disabled = false;
       this.deleteBtn.disabled = false;
     }
-    const signature = JSON.stringify({ detail, loadError });
+    const signature = signatureOf({ detail, loadError });
     if (signature === this.lastSignature) return;
     this.lastSignature = signature;
 
@@ -223,14 +226,14 @@ export class TicketDrawer {
     const kind = ticket.workflow?.kind;
     if (kind === "epic" || kind === "deploy") add(humanize(kind), "kind");
     if (ticket.background) add("Background", "muted");
-    if (ticket.auto_merge) add("Auto-merge", "muted");
+    if (ticket.autoMerge) add("Auto-merge", "muted");
     this.badgesEl.replaceChildren(...badges);
   }
 
   private renderDetail(ticket: Ticket): HTMLElement[] {
     const issue = githubIssueLink(ticket);
     const pr = prLink(ticket);
-    const epicId = ticket.workflow?.epic_id;
+    const epicId = ticket.workflow?.epicId;
     const sections: HTMLElement[] = [];
 
     const meta = h("dl", { class: "meta", "data-testid": "drawer-meta" });
@@ -264,7 +267,7 @@ export class TicketDrawer {
     })();
     item("Status", h("span", { "data-testid": "drawer-status", text: derivedState }));
     if (wf && (wf.kind || wf.role)) {
-      const parts = [wf.kind, wf.role].filter(Boolean).map((v) => humanize(String(v)));
+      const parts = [wf.kind, wf.role].filter(Boolean).map((v) => humanize(v));
       item("Workflow", h("span", { "data-testid": "drawer-workflow", text: parts.join(" · ") }));
     }
     if (epicId) {
@@ -274,7 +277,7 @@ export class TicketDrawer {
       item("Parent", linkButton(ticket.parent, ticketRef(ticket.parent)));
     }
     if (ticket.assignee) item("Assignee", h("span", { "data-testid": "drawer-assignee", text: ticket.assignee }));
-    if (ticket.repos?.length) {
+    if (ticket.repos.length) {
       item(
         "Repos",
         h(
@@ -301,7 +304,7 @@ export class TicketDrawer {
             h("span", {
               class: "drawer__commit",
               "data-testid": `drawer-commit-${p.id}`,
-              text: `${p.id} @ ${p.merged && p.merged_head ? p.merged_head : p.head ?? ""}`,
+              text: `${p.id} @ ${headOf(p)}`,
             }),
           ),
         ),
@@ -313,24 +316,22 @@ export class TicketDrawer {
         h("a", { href: issue.href, target: "_blank", rel: "noopener noreferrer", "data-testid": "drawer-issue-link", text: issue.label }),
       );
     }
-    if (ticket.auto_merge) item("Auto-merge", "On");
+    if (ticket.autoMerge) item("Auto-merge", "On");
     if (ticket.urgent) {
       item(
         "Urgent",
-        h("span", { class: "meta__urgent", "data-testid": "drawer-urgent", text: ticket.urgent_reason || "Yes" }),
+        h("span", { class: "meta__urgent", "data-testid": "drawer-urgent", text: ticket.urgentReason || "Yes" }),
       );
     }
     if (ticket.background) item("Background", "Yes");
-    if (ticket.blocked_by?.length) {
+    if (ticket.blockedBy.length) {
       item(
         "Blocked by",
         h(
           "ul",
           { class: "meta__list", "data-testid": "drawer-blocked-by" },
-          ...ticket.blocked_by.map((ref) => {
-            const id = ref.id ?? "";
-            const label = id ? ticketRef(id) : `${ref.title ?? "blocker"}${ref.status ? ` (${ref.status})` : ""}`;
-            return h("li", {}, id ? linkButton(id, label) : label);
+          ...ticket.blockedBy.map((ref) => {
+            return h("li", {}, linkButton(ref.id, ticketRef(ref.id)));
           }),
         ),
       );
@@ -339,9 +340,9 @@ export class TicketDrawer {
       const spec = [ticket.agent.harness, ticket.agent.model, ticket.agent.effort].filter(Boolean).join(" · ");
       item("Agent spec", h("span", { text: spec }));
     }
-    if (ticket.created_by) item("Created by", h("span", { text: principalLabel(ticket.created_by) }));
-    if (ticket.created_at) item("Created", h("span", { title: formatDateTime(ticket.created_at), text: timeAgo(ticket.created_at) }));
-    if (ticket.updated_at) item("Updated", h("span", { title: formatDateTime(ticket.updated_at), text: timeAgo(ticket.updated_at) }));
+    if (ticket.createdBy) item("Created by", h("span", { text: principalLabel(ticket.createdBy) }));
+    if (ticket.createdAt) item("Created", h("span", { title: formatDateTime(ticket.createdAt), text: timeAgo(ticket.createdAt) }));
+    if (ticket.updatedAt) item("Updated", h("span", { title: formatDateTime(ticket.updatedAt), text: timeAgo(ticket.updatedAt) }));
 
     sections.push(h("section", { class: "drawer__section" }, meta));
 
@@ -378,7 +379,7 @@ export class TicketDrawer {
       );
     }
 
-    if (ticket.reviews?.length) {
+    if (ticket.reviews.length) {
       const reviews = h(
         "ul",
         { class: "meta__list", "data-testid": "drawer-reviews" },
@@ -396,14 +397,14 @@ export class TicketDrawer {
               : prLabelFromUrl("", review.number),
             review.state ? ` · ${review.state}` : "",
             review.branch ? ` · ${review.branch}` : "",
-            review.checked_at ? ` · ${timeAgo(review.checked_at)}` : "",
+            review.checkedAt ? ` · ${timeAgo(review.checkedAt)}` : "",
           ),
         ),
       );
       sections.push(h("section", { class: "drawer__section" }, h("h3", { class: "drawer__section-title", text: "Reviews" }), reviews));
     }
 
-    if (ticket.harnesses?.length) {
+    if (ticket.harnesses.length) {
       const runs = h(
         "ul",
         { class: "meta__list", "data-testid": "drawer-harnesses" },
@@ -432,7 +433,7 @@ export class TicketDrawer {
   }
 
   private renderActivity(ticket: Ticket): HTMLElement {
-    const comments = ticket.comments ?? [];
+    const comments = ticket.comments;
     const tab = (id: "comments" | "session", label: string) =>
       h(
         "button",
@@ -473,8 +474,7 @@ export class TicketDrawer {
 
   private renderSession(ticket: Ticket): HTMLElement {
     if (!this.ticketId) return h("p", { class: "drawer__muted", text: "No ticket selected." });
-    const sessions = (ticket.harnesses ?? [])
-      .flatMap(({ agent, role, state, started, ended }) => (agent ? [{ agent, role, state, started, ended }] : []));
+    const sessions = ticket.harnesses;
     if (!this.transcriptPanel || this.transcriptTicket !== this.ticketId) {
       this.transcriptPanel?.destroy();
       this.transcriptPanel = new TranscriptPanel(sessions, () => this.el.querySelector<HTMLElement>(".drawer__body"));
@@ -503,13 +503,11 @@ export class TicketDrawer {
     try {
       // The commits the person is looking at now: approval names these
       // heads, so the chart can refuse if a pull request moved meanwhile.
-      let reviewed: Record<string, string> | undefined;
+      const reviewed: Record<string, string> = {};
       if (action === "approve") {
-        reviewed = {};
         for (const pr of this.ticket?.workflow?.prs ?? []) {
-          if (pr.closed) continue;
-          const head = pr.merged && pr.merged_head ? pr.merged_head : pr.head;
-          if (head) reviewed[pr.id] = head;
+          const head = headOf(pr);
+          if (!pr.closed && head) reviewed[pr.id] = head;
         }
       }
       await this.handlers.onDecision(id, action, comment, reviewed);
@@ -538,8 +536,8 @@ function renderComment(comment: Comment): HTMLElement {
       h("strong", { class: "comment__author", text: principalLabel(comment.author) || "unknown" }),
       h("time", {
         class: "comment__time",
-        title: formatDateTime(comment.created_at),
-        text: timeAgo(comment.created_at),
+        title: formatDateTime(comment.createdAt),
+        text: timeAgo(comment.createdAt),
       }),
     ),
     markdownElement({ class: "comment__body markdown", "data-testid": "comment-body" }, comment.body),

@@ -36,7 +36,7 @@ async function serve(env) {
     target,
     seen,
     port,
-    async ask(headers, { url = "/v1/tickets", method = "GET" } = {}) {
+    async ask(headers, { url = "/api/slopbot.v1.TicketService/ListTickets", method = "GET" } = {}) {
       const req = request({ host: "127.0.0.1", port, path: url, method, headers });
       req.end();
       const [res] = await once(req, "response");
@@ -77,8 +77,8 @@ test.describe("the dev server on this machine only", () => {
     await server.ask({ host: `localhost:${server.port}` }, { url: "/v1/attachments/a.png" });
     const host = new URL(server.target).host;
     expect(server.seen).toEqual([
-      { method: "POST", url: "/kanban/v1/tickets", host, origin: server.target },
-      { method: "POST", url: "/kanban/v1/tickets", host, origin: server.target },
+      { method: "POST", url: "/api/slopbot.v1.TicketService/ListTickets", host, origin: server.target },
+      { method: "POST", url: "/api/slopbot.v1.TicketService/ListTickets", host, origin: server.target },
       { method: "GET", url: "/v1/attachments/a.png", host, origin: undefined },
     ]);
   });

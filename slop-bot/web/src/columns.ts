@@ -1,4 +1,4 @@
-import type { Ticket } from "./types";
+import type { Ticket } from "./api";
 
 // The board's columns, in flow order. A ticket sits in the first column whose
 // stages contain its workflow stage; `stages` also holds the legacy ticket
@@ -57,11 +57,11 @@ export function columnOf(ticket: Ticket, workflowOn: boolean): ColumnDef {
 // discussion waits on a person first, PR or not.
 function inReview(ticket: Ticket): boolean {
   if (["done", "cancelled", "discussion"].includes(ticket.status)) return false;
-  return (ticket.reviews ?? []).some((r) => r.state === "open");
+  return ticket.reviews.some((r) => r.state === "open");
 }
 
 export function isBlocked(ticket: Ticket): boolean {
-  return Boolean(ticket.blocked_by?.length) || ticket.workflow?.stage === "blocked";
+  return ticket.blockedBy.length > 0 || ticket.workflow?.stage === "blocked";
 }
 
 // Tickets grouped per column, in the order COLUMNS declares them.

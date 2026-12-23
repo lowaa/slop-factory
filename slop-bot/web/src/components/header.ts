@@ -1,7 +1,6 @@
 import { h } from "../dom";
-import { hasToken } from "../api";
 import { LANDING_PATH } from "../pages";
-import type { Ticket } from "../types";
+import type { Ticket } from "../api";
 import "./header.scss";
 
 export type ViewMode = "board" | "graph";
@@ -9,7 +8,6 @@ export type ViewMode = "board" | "graph";
 export interface HeaderHandlers {
   onRefresh: () => void;
   onNewTicket: () => void;
-  onOpenSettings: () => void;
   onInbox: () => void;
   onAgents: () => void;
   onActivity: () => void;
@@ -101,17 +99,6 @@ export function createHeader(handlers: HeaderHandlers): { el: HTMLElement; view:
     },
     "Refresh",
   );
-  const tokenBtn = h(
-    "button",
-    {
-      type: "button",
-      class: "btn",
-      "data-testid": "settings",
-      title: "API token settings",
-      onclick: handlers.onOpenSettings,
-    },
-    "Token",
-  );
   const newBtn = h(
     "button",
     {
@@ -149,7 +136,6 @@ export function createHeader(handlers: HeaderHandlers): { el: HTMLElement; view:
       activityBtn,
       viewToggle,
       refreshBtn,
-      tokenBtn,
       newBtn,
     ),
   );
@@ -167,7 +153,6 @@ export function createHeader(handlers: HeaderHandlers): { el: HTMLElement; view:
       const parts = [`${total} ticket${total === 1 ? "" : "s"}`, `${inProgress} in progress`];
       if (urgent) parts.push(`${urgent} urgent`);
       summary.textContent = parts.join(" · ");
-      tokenBtn.classList.toggle("app-header__token--set", hasToken());
     },
     setRefreshing(refreshing) {
       refreshBtn.disabled = refreshing;

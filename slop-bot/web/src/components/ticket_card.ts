@@ -2,7 +2,7 @@ import { h } from "../dom";
 import { isBlocked, humanize } from "../columns";
 import { principalLabel, repoLabel } from "../format";
 import { githubIssueBadge, prLink } from "../links";
-import type { Ticket } from "../types";
+import type { Ticket } from "../api";
 import "./ticket_card.scss";
 
 export interface CardHandlers {
@@ -18,11 +18,11 @@ function badge(text: string, variant: string, extra: Record<string, string> = {}
 export function renderTicketCard(ticket: Ticket, selected: boolean, handlers: CardHandlers): HTMLElement {
   const pr = prLink(ticket);
   const issue = githubIssueBadge(ticket);
-  const epicId = ticket.workflow?.epic_id || ticket.parent;
+  const epicId = ticket.workflow?.epicId || ticket.parent;
   const epic = epicId ? handlers.findTicket(epicId) : undefined;
   const blocked = isBlocked(ticket);
-  const commentCount = ticket.comments?.length ?? 0;
-  const assignee = ticket.assignee || (ticket.created_by?.kind === "user" ? "" : principalLabel(ticket.created_by));
+  const commentCount = ticket.comments.length;
+  const assignee = ticket.assignee || (ticket.createdBy?.kind === "user" ? "" : principalLabel(ticket.createdBy));
 
   const open = () => handlers.onOpen(ticket.id);
 
@@ -55,9 +55,9 @@ export function renderTicketCard(ticket: Ticket, selected: boolean, handlers: Ca
     (() => {
       const badges: HTMLElement[] = [];
       if (blocked) {
-        badges.push(badge(`Blocked${ticket.blocked_by?.length ? ` (${ticket.blocked_by.length})` : ""}`, "blocked", { "data-testid": "blocked-badge" }));
+        badges.push(badge(`Blocked${ticket.blockedBy.length ? ` (${ticket.blockedBy.length})` : ""}`, "blocked", { "data-testid": "blocked-badge" }));
       }
-      if (ticket.urgent) badges.push(badge(ticket.urgent_reason ? `Urgent: ${ticket.urgent_reason}` : "Urgent", "urgent", { "data-testid": "urgent-badge" }));
+      if (ticket.urgent) badges.push(badge(ticket.urgentReason ? `Urgent: ${ticket.urgentReason}` : "Urgent", "urgent", { "data-testid": "urgent-badge" }));
       if (epicId) badges.push(badge(`Epic #${epicId}${epic ? `: ${epic.title}` : ""}`, "epic", { "data-testid": "epic-badge", title: epic ? epic.title : `Epic #${epicId}` }));
       const role = ticket.workflow?.role;
       if (role) badges.push(badge(humanize(role), "role", { "data-testid": "role-badge" }));
@@ -65,7 +65,7 @@ export function renderTicketCard(ticket: Ticket, selected: boolean, handlers: Ca
       if (kind === "epic" || kind === "deploy") badges.push(badge(humanize(kind), "kind", { "data-testid": "kind-badge" }));
       if (issue) badges.push(badge(issue, "issue", { "data-testid": "issue-badge" }));
       if (ticket.background) badges.push(badge("Background", "muted"));
-      if (ticket.auto_merge) badges.push(badge("Auto-merge", "muted"));
+      if (ticket.autoMerge) badges.push(badge("Auto-merge", "muted"));
       if (!badges.length) return null;
       return h("div", { class: "ticket-card__badges" }, ...badges);
     })(),
@@ -73,11 +73,11 @@ export function renderTicketCard(ticket: Ticket, selected: boolean, handlers: Ca
       "div",
       { class: "ticket-card__meta" },
       assignee ? h("span", { class: "ticket-card__meta-item", "data-testid": "card-assignee", title: `Assignee: ${assignee}` }, assignee) : null,
-      ...(ticket.repos ?? []).slice(0, 3).map((repo) =>
+      ...ticket.repos.slice(0, 3).map((repo) =>
         h("span", { class: "chip", title: repo, text: repoLabel(repo) }),
       ),
-      (ticket.repos?.length ?? 0) > 3
-        ? h("span", { class: "chip chip--more", text: `+${(ticket.repos?.length ?? 0) - 3}` })
+      ticket.repos.length > 3
+        ? h("span", { class: "chip chip--more", text: `+${ticket.repos.length - 3}` })
         : null,
       pr
         ? h(

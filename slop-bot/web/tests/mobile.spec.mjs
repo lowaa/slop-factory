@@ -15,7 +15,7 @@ function mobileTickets() {
       assignee: "maintainer-with-a-long-name",
       parent: "99",
       repos: [REPO, "lowaa/go-server-kit-with-a-long-name"],
-      workflow: { kind: "task", role: "dev", stage: "dev_working", epic_id: "99", pr: 12345 },
+      workflow: { kind: "task", role: "dev", stage: "dev_working", epic_id: "99", pr: "12345" },
       urgent: true,
       urgent_reason: "blocks the release",
       blocked_by: [{ id: "2", title: "Blocker", status: "in_progress" }],
@@ -87,7 +87,7 @@ test.describe("mobile layout (390x844)", () => {
     expect(after).toBeLessThanOrEqual(WIDTH);
 
     // Header action buttons are touch-friendly.
-    for (const id of ["new-ticket", "refresh", "settings"]) {
+    for (const id of ["new-ticket", "refresh"]) {
       const box = await page.getByTestId(id).boundingBox();
       expect(box.height, `${id} height`).toBeGreaterThanOrEqual(40);
     }

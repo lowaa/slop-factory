@@ -1,6 +1,6 @@
 import { isIP } from "node:net";
 
-// The dev and preview servers forward /v1 to the daemon, which gives whoever
+// The dev and preview servers forward the page's calls to the daemon, which gives whoever
 // reaches it developer access. The daemon refuses requests from other websites
 // by their Origin and Host, and forwarding replaces both, so the same check is
 // made here first.
@@ -81,30 +81,20 @@ function guard(access) {
 
 export function webConfig(env, daemon = "http://127.0.0.1:8787") {
   const access = networkAccess(env.SLOP_WEB_NETWORK);
-  const mock = env.VITE_API_PROXY;
-  const target = mock || daemon;
-  const proxy = {
-    "/v1": {
-      target,
-      changeOrigin: true,
-      // The daemon mounts the kanban REST API under /kanban/v1/; a mock
-      // server set through VITE_API_PROXY keeps its own /v1 paths. Uploaded
-      // image GETs stay on /v1/attachments/ (the daemon's legacy web handler).
-      ...(mock
-        ? {}
-        : {
-            rewrite: (path) =>
-              path.startsWith("/v1/attachments/") ? path : path.replace(/^\/v1/, "/kanban/v1"),
-          }),
-      configure: (server) => {
-        // The guard has checked it against the page's own address. The daemon
-        // checks it against its own.
-        server.on("proxyReq", (request) => {
-          if (request.getHeader("origin")) request.setHeader("Origin", new URL(target).origin);
-        });
-      },
+  const target = env.VITE_API_PROXY || daemon;
+  const forward = {
+    target,
+    changeOrigin: true,
+    configure: (server) => {
+      // The guard has checked it against the page's own address. The daemon
+      // checks it against its own.
+      server.on("proxyReq", (request) => {
+        if (request.getHeader("origin")) request.setHeader("Origin", new URL(target).origin);
+      });
     },
   };
+  // The page's calls, and the images its tickets link to.
+  const proxy = { "/api": forward, "/v1/attachments": forward };
   const server = {
     host: access.open ? "0.0.0.0" : "127.0.0.1",
     proxy,
@@ -117,6 +107,8 @@ export function webConfig(env, daemon = "http://127.0.0.1:8787") {
     // Served under /kanban/ on the daemon; relative asset URLs work at / too.
     base: "./",
     plugins: [guard(access)],
+    // The generated messages use the app's runtime, not one beside them.
+    resolve: { dedupe: ["@bufbuild/protobuf"] },
     server: { ...server, port: 5173 },
     preview: { ...server, port: 4173 },
   };

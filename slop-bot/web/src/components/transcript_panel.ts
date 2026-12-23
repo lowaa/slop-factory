@@ -1,25 +1,22 @@
-import { api, ApiError } from "../api";
+import type { Timestamp } from "@bufbuild/protobuf/wkt";
+import { api, ApiError, type HarnessRun, type TranscriptEntry } from "../api";
 import { h } from "../dom";
+import { dateOf } from "../format";
 import { markdownElement } from "../markdown";
-import type { TranscriptEntry } from "../types";
 import "./transcript_panel.scss";
 
 const PAGE = 120;
-const POLL_MS = 2000;
+// How long a followed session waits to be read again once the stream of it has
+// stopped, whether it was lost or the session is over.
+const RETRY_MS = 2000;
+// A stream that brings nothing for this long is opened again: one lost while
+// the machine slept or changed networks may never say so.
+const QUIET_MS = 45_000;
+// Entries that arrive together are drawn together.
+const DRAW_MS = 50;
 
-export interface SessionRef {
-  agent: string;
-  role?: string;
-  state?: string;
-  started?: string;
-  ended?: string;
-}
-
-function clock(at?: string): string {
-  if (!at) return "";
-  const d = new Date(at);
-  if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+function clock(at?: Timestamp): string {
+  return dateOf(at)?.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }) ?? "";
 }
 
 function errorText(error: unknown): string {
@@ -30,26 +27,39 @@ function duration(ms: number): string {
   return ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.round(ms)}ms`;
 }
 
+// Resolves after a while, or as soon as the signal ends.
+function pause(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      window.clearTimeout(timer);
+      signal.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = window.setTimeout(done, ms);
+    signal.addEventListener("abort", done);
+  });
+}
+
 // A ticket's sessions as the ticket traverses lead/dev/review: one folded
 // block per agent, newest open, with a bold break header between role
 // boundaries. Each block lazy-loads its own transcript, pages backwards and
-// polls while live.
+// follows it while live.
 export class TranscriptPanel {
   readonly el: HTMLElement;
   private readonly scrollHost: () => HTMLElement | null;
-  private sessions: SessionRef[] = [];
+  private sessions: HarnessRun[] = [];
   private blocks = new Map<string, SessionTranscript>();
   private opened = new Set<string>();
   private newest = "";
   private active = false;
 
-  constructor(sessions: SessionRef[], scrollHost: () => HTMLElement | null) {
+  constructor(sessions: HarnessRun[], scrollHost: () => HTMLElement | null) {
     this.scrollHost = scrollHost;
     this.el = h("div", { class: "session-list", "data-testid": "transcript" });
     this.setSessions(sessions);
   }
 
-  setSessions(sessions: SessionRef[]): void {
+  setSessions(sessions: HarnessRun[]): void {
     this.sessions = sessions.filter((s) => s.agent);
     const ids = new Set(this.sessions.map((s) => s.agent));
     for (const [agent, transcript] of this.blocks) {
@@ -153,26 +163,29 @@ export class TranscriptPanel {
 }
 
 // One agent's transcript: loaded lazily when its block opens, paged
-// backwards, and polled for new entries until it has the last of them.
+// backwards, and followed until it has the last of it.
 export class SessionTranscript {
   readonly el: HTMLElement;
   private readonly agentId: string;
   private readonly scrollHost: () => HTMLElement | null;
   private ended: boolean;
   private entries: TranscriptEntry[] = [];
-  private oldest = 0;
-  private newest = 0;
+  private oldest = 0n;
+  private newest = 0n;
   private loaded = false;
   private loading = false;
   private loadingEarlier = false;
   private reachedStart = false;
   private error: string | null = null;
-  private collapsed = new Set<number>();
+  private collapsed = new Set<bigint>();
   private generation = 0;
-  private timer: number | null = null;
+  // Ends the follow that is running.
+  private following: AbortController | null = null;
+  private drawing: number | null = null;
   // A read begun after the session ended found nothing new: it is all here.
   private drained = false;
   private active = false;
+  private readonly onVisibility = () => this.syncFollowing();
   private host: HTMLElement | null = null;
   private follow = true;
   private readonly onScroll = () => {
@@ -191,28 +204,27 @@ export class SessionTranscript {
     if (this.ended === ended) return;
     this.ended = ended;
     this.drained = false;
-    if (this.loaded) this.schedule();
+    this.syncFollowing();
   }
 
   resume(): void {
     if (this.active) return;
     this.active = true;
     this.bindHost();
+    document.addEventListener("visibilitychange", this.onVisibility);
     if (!this.loaded && !this.loading) {
       void this.loadInitial();
       return;
     }
     this.render();
-    this.schedule();
+    this.syncFollowing();
   }
 
   pause(): void {
     this.active = false;
     this.unbindHost();
-    if (this.timer !== null) {
-      window.clearTimeout(this.timer);
-      this.timer = null;
-    }
+    document.removeEventListener("visibilitychange", this.onVisibility);
+    this.syncFollowing();
   }
 
   destroy(): void {
@@ -246,23 +258,65 @@ export class SessionTranscript {
     if (host) host.scrollTop = host.scrollHeight;
   }
 
-  private schedule(): void {
-    if (!this.active || this.drained || this.timer !== null) return;
-    this.timer = window.setTimeout(() => {
-      this.timer = null;
-      void this.poll().finally(() => this.schedule());
-    }, POLL_MS);
+  // Follows the session while its block is open and the page is in view: a
+  // browser allows an address few connections, across all of its tabs.
+  private syncFollowing(): void {
+    const wanted = this.active && this.loaded && !this.drained && document.visibilityState === "visible";
+    if (wanted && !this.following) {
+      this.following = new AbortController();
+      void this.keepFollowing(this.following.signal);
+    } else if (!wanted && this.following) {
+      this.following.abort();
+      this.following = null;
+    }
+  }
+
+  private async keepFollowing(signal: AbortSignal): Promise<void> {
+    /* oxlint-disable no-await-in-loop -- each follow carries on from the last */
+    while (!signal.aborted) {
+      const ended = this.ended;
+      const drained = await this.followOnce(signal);
+      if (signal.aborted) return;
+      // It may have ended meanwhile, with more to come than was read.
+      this.drained = drained && ended && this.ended;
+      this.syncFollowing();
+      await pause(RETRY_MS, signal);
+    }
+    /* oxlint-enable no-await-in-loop */
+  }
+
+  // Reads what the session gains until its stream stops, and whether that was
+  // because there is nothing more.
+  private async followOnce(signal: AbortSignal): Promise<boolean> {
+    const quiet = new AbortController();
+    let timer = window.setTimeout(() => quiet.abort(), QUIET_MS);
+    let added = false;
+    try {
+      for await (const entry of api.followTranscript(this.agentId, this.newest, AbortSignal.any([signal, quiet.signal]))) {
+        if (signal.aborted) return false;
+        window.clearTimeout(timer);
+        timer = window.setTimeout(() => quiet.abort(), QUIET_MS);
+        if (this.append(entry)) added = true;
+      }
+      return !added;
+    } catch (error) {
+      // What is here stays, and the next follow carries on from it. A session
+      // that ended without a transcript never gets one.
+      return error instanceof ApiError && error.notFound;
+    } finally {
+      window.clearTimeout(timer);
+    }
   }
 
   private syncBounds(): void {
     if (this.entries.length === 0) {
-      this.oldest = 0;
-      this.newest = 0;
+      this.oldest = 0n;
+      this.newest = 0n;
       return;
     }
     this.oldest = this.entries[0].pos;
     this.newest = this.entries[this.entries.length - 1].pos;
-    if (this.oldest <= 1) this.reachedStart = true;
+    if (this.oldest <= 1n) this.reachedStart = true;
   }
 
   private async loadInitial(): Promise<void> {
@@ -271,14 +325,14 @@ export class SessionTranscript {
     this.error = null;
     this.render();
     try {
-      const entries = await api.transcript(this.agentId, { tail: PAGE });
+      const entries = await api.transcriptPage(this.agentId, PAGE);
       if (gen !== this.generation) return;
       this.entries = entries;
       this.loaded = true;
       this.syncBounds();
     } catch (error) {
       if (gen !== this.generation) return;
-      if (error instanceof ApiError && error.status === 404) {
+      if (error instanceof ApiError && error.notFound) {
         this.entries = [];
         this.loaded = true;
         this.syncBounds();
@@ -291,53 +345,32 @@ export class SessionTranscript {
         this.render();
         this.bindHost();
         if (this.follow) this.scrollToBottom();
-        this.schedule();
+        this.syncFollowing();
       }
     }
   }
 
-  private append(entries: TranscriptEntry[]): boolean {
-    let added = false;
-    for (const entry of entries) {
-      if (entry.pos <= this.newest) continue;
-      this.entries.push(entry);
-      this.newest = entry.pos;
-      if (!this.oldest) this.oldest = entry.pos;
-      added = true;
-    }
-    if (added) this.syncBounds();
-    return added;
-  }
-
-  private async poll(): Promise<void> {
-    if (!this.active || this.drained || !this.loaded || this.loading || this.loadingEarlier) return;
-    const gen = this.generation;
-    const ended = this.ended;
-    try {
-      const entries =
-        this.newest > 0
-          ? await api.transcript(this.agentId, { after: this.newest })
-          : await api.transcript(this.agentId, { tail: PAGE });
-      if (gen !== this.generation) return;
-      if (this.append(entries)) this.renderPreservingScroll();
-      else this.drained = ended;
-    } catch (error) {
-      // Keep what we have; the next poll tries again, unless the session
-      // ended without a transcript.
-      this.drained = ended && error instanceof ApiError && error.status === 404;
-    }
+  private append(entry: TranscriptEntry): boolean {
+    if (entry.pos <= this.newest) return false;
+    this.entries.push(entry);
+    this.syncBounds();
+    this.drawing ??= window.setTimeout(() => {
+      this.drawing = null;
+      if (this.active) this.renderPreservingScroll();
+      else this.render();
+    }, DRAW_MS);
+    return true;
   }
 
   private async loadEarlier(): Promise<void> {
-    if (this.loadingEarlier || this.reachedStart || this.oldest <= 1) return;
+    if (this.loadingEarlier || this.reachedStart || this.oldest <= 1n) return;
     const gen = this.generation;
     const host = this.scrollHost();
-    const beforeHeight = host?.scrollHeight ?? 0;
     this.loadingEarlier = true;
     this.error = null;
     this.render();
     try {
-      const entries = await api.transcript(this.agentId, { before: this.oldest, tail: PAGE });
+      const entries = await api.transcriptPage(this.agentId, PAGE, this.oldest);
       if (gen !== this.generation) return;
       const have = new Set(this.entries.map((entry) => entry.pos));
       const earlier = entries.filter((entry) => !have.has(entry.pos));
@@ -353,8 +386,10 @@ export class SessionTranscript {
     } finally {
       if (gen === this.generation) {
         this.loadingEarlier = false;
+        // Measured here, as the session may have grown at its end meanwhile.
+        const { scrollTop = 0, scrollHeight = 0 } = host ?? {};
         this.render();
-        if (host) host.scrollTop += host.scrollHeight - beforeHeight;
+        if (host) host.scrollTop = scrollTop + host.scrollHeight - scrollHeight;
       }
     }
   }
@@ -389,7 +424,7 @@ export class SessionTranscript {
     } else if (this.loaded && this.entries.length === 0) {
       nodes.push(h("p", { class: "drawer__muted", "data-testid": "transcript-empty", text: "No transcript entries." }));
     } else if (this.entries.length > 0) {
-      if (this.oldest > 1 && !this.reachedStart) {
+      if (this.oldest > 1n && !this.reachedStart) {
         nodes.push(
           h(
             "div",
@@ -418,12 +453,12 @@ export class SessionTranscript {
 
   private renderEntry(entry: TranscriptEntry): HTMLElement {
     const time = clock(entry.at);
-    const stamp = time ? h("time", { class: "tx__time", title: entry.at, text: time }) : null;
+    const stamp = time ? h("time", { class: "tx__time", title: dateOf(entry.at)?.toISOString(), text: time }) : null;
     switch (entry.kind) {
       case "user":
       case "assistant": {
         const who = entry.kind === "user" ? "User" : "Assistant";
-        const body = markdownElement({ class: "tx__body markdown" }, entry.text ?? "");
+        const body = markdownElement({ class: "tx__body markdown" }, entry.text);
         if (entry.truncated) {
           body.append(h("p", { class: "tx__truncated", text: `… ${entry.truncated} bytes cut` }));
         }
@@ -435,29 +470,29 @@ export class SessionTranscript {
         );
       }
       case "thinking":
-        return this.fold(entry, "thinking", "Thinking", entry.text ?? "", stamp, "transcript-thinking");
+        return this.fold(entry, "thinking", "Thinking", entry.text, stamp, "transcript-thinking");
       case "tool_call":
         return this.fold(
           entry,
           "tool-call",
           `Tool call${entry.tool ? ` · ${entry.tool}` : ""}`,
-          entry.text ?? "",
+          entry.text,
           stamp,
           "transcript-tool-call",
         );
       case "tool_result":
         return this.fold(
           entry,
-          `tool-result${entry.is_error ? " tx-fold--error" : ""}`,
-          `Tool result${entry.tool ? ` · ${entry.tool}` : ""}${entry.is_error ? " · error" : ""}`,
-          entry.text ?? "",
+          `tool-result${entry.isError ? " tx-fold--error" : ""}`,
+          `Tool result${entry.tool ? ` · ${entry.tool}` : ""}${entry.isError ? " · error" : ""}`,
+          entry.text,
           stamp,
           "transcript-tool-result",
         );
       case "usage": {
         const u = entry.usage;
         const bits = u
-          ? [`in ${u.input}`, `out ${u.output}`, u.cache_read ? `cache read ${u.cache_read}` : "", u.cache_write ? `cache write ${u.cache_write}` : ""].filter(Boolean)
+          ? [`in ${u.input}`, `out ${u.output}`, u.cacheRead ? `cache read ${u.cacheRead}` : "", u.cacheWrite ? `cache write ${u.cacheWrite}` : ""].filter(Boolean)
           : [];
         return h("div", { class: "tx tx--usage", "data-testid": "transcript-usage", text: `usage · ${bits.join(" · ")}` });
       }
@@ -465,37 +500,37 @@ export class SessionTranscript {
         const s = entry.stats;
         const chips: HTMLElement[] = [];
         if (s) {
-          if (s.models?.length) {
+          if (s.models.length) {
             chips.push(h("span", { class: "tx-stat tx-stat--model", text: s.models.join(", "), title: "model" }));
           }
-          if (s.backends?.length) {
+          if (s.backends.length) {
             chips.push(h("span", { class: "tx-stat tx-stat--backend", text: `via ${s.backends.join(", ")}`, title: "backend" }));
           }
-          if (s.decode_rate) {
-            chips.push(h("span", { class: "tx-stat", text: `${Math.round(s.decode_rate)} tok/s`, title: "decode rate" }));
+          if (s.decodeRate) {
+            chips.push(h("span", { class: "tx-stat", text: `${Math.round(s.decodeRate)} tok/s`, title: "decode rate" }));
           }
-          if (s.ttft_ms) {
-            chips.push(h("span", { class: "tx-stat", text: `TTFT ${duration(s.ttft_ms)}`, title: "time to first token" }));
+          if (s.ttftMs) {
+            chips.push(h("span", { class: "tx-stat", text: `TTFT ${duration(s.ttftMs)}`, title: "time to first token" }));
           }
           if (s.tokens) {
             chips.push(h("span", { class: "tx-stat", text: `${s.tokens} tok`, title: "output tokens" }));
           }
-          if (s.cache_hit_percent) {
-            chips.push(h("span", { class: "tx-stat", text: `cache ${Math.round(s.cache_hit_percent)}%`, title: "cache hit" }));
+          if (s.cacheHitPercent) {
+            chips.push(h("span", { class: "tx-stat", text: `cache ${Math.round(s.cacheHitPercent)}%`, title: "cache hit" }));
           }
-          if (s.duration_ms) {
-            chips.push(h("span", { class: "tx-stat", text: duration(s.duration_ms), title: "total duration" }));
+          if (s.durationMs) {
+            chips.push(h("span", { class: "tx-stat", text: duration(s.durationMs), title: "total duration" }));
           }
         }
         const detail = [
-          s?.prompt_tokens ? `prompt ${s.prompt_tokens}` : "",
-          s?.cached_tokens ? `cached ${s.cached_tokens}` : "",
-          s?.computed_tokens ? `computed ${s.computed_tokens}` : "",
-          s?.prefill_rate ? `prefill ${Math.round(s.prefill_rate)} tok/s` : "",
-          s?.prefill_ms ? `prefill ${duration(s.prefill_ms)}` : "",
-          s?.decode_ms ? `decode ${duration(s.decode_ms)}` : "",
-          s?.reasoning_tokens ? `reasoning ${s.reasoning_tokens}` : "",
-          s?.streamed !== undefined ? (s.streamed ? "streamed" : "not streamed") : "",
+          s?.promptTokens ? `prompt ${s.promptTokens}` : "",
+          s?.cachedTokens ? `cached ${s.cachedTokens}` : "",
+          s?.computedTokens ? `computed ${s.computedTokens}` : "",
+          s?.prefillRate ? `prefill ${Math.round(s.prefillRate)} tok/s` : "",
+          s?.prefillMs ? `prefill ${duration(s.prefillMs)}` : "",
+          s?.decodeMs ? `decode ${duration(s.decodeMs)}` : "",
+          s?.reasoningTokens ? `reasoning ${s.reasoningTokens}` : "",
+          s?.streamed ? "streamed" : "",
         ]
           .filter(Boolean)
           .join(" · ");
@@ -511,7 +546,7 @@ export class SessionTranscript {
         );
       }
       default:
-        return h("article", { class: "tx", "data-testid": "transcript-entry" }, h("pre", { class: "tx__pre", text: entry.text ?? "" }));
+        return h("article", { class: "tx", "data-testid": "transcript-entry" }, h("pre", { class: "tx__pre", text: entry.text }));
     }
   }
 
@@ -530,7 +565,7 @@ export class SessionTranscript {
         class: `tx tx-fold tx-fold--${variant}`,
         "data-testid": testId,
         "data-pos": String(entry.pos),
-        "data-tool": entry.tool,
+        "data-tool": entry.tool || undefined,
         open,
       },
       h("summary", { class: "tx-fold__summary" }, h("span", { class: "tx__kind", text: label }), stamp),

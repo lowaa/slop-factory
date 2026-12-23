@@ -1,21 +1,20 @@
 import { h } from "../dom";
 import { githubIssueLink } from "../links";
-import type { CreateTicketInput, PatchTicketInput, Ticket } from "../types";
+import type { NewTicket, Ticket, TicketChange } from "../api";
 import { openModal, type ModalHandle } from "./modal";
 import "./ticket_form.scss";
 
 const STATUSES = ["preparing", "open", "in_progress", "discussion", "done", "cancelled"];
 
-export interface TicketFormOptions {
-  mode: "create" | "edit";
-  ticket?: Ticket;
-  onSubmit: (payload: CreateTicketInput | PatchTicketInput) => Promise<void>;
-  onDelete?: () => void;
+interface TicketEdit {
+  fields: TicketChange;
+  // Whether it is to be the user's, when that changes.
+  assign?: boolean;
 }
 
-function payloadStatusIsCancelled(status: string | undefined): boolean {
-  return status === "cancelled";
-}
+export type TicketFormOptions =
+  | { mode: "create"; onSubmit: (input: NewTicket) => Promise<void> }
+  | { mode: "edit"; ticket: Ticket; onSubmit: (edit: TicketEdit) => Promise<void>; onDelete: () => void };
 
 function parseRepos(value: string): string[] {
   const seen = new Set<string>();
@@ -40,9 +39,9 @@ export function openTicketForm(options: TicketFormOptions): ModalHandle {
   const editingTicket = options.mode === "edit" ? options.ticket : undefined;
   const editing = editingTicket !== undefined;
   const formId = `ticket-form-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-  const locked = editingTicket?.github_issue !== undefined;
+  const locked = editingTicket?.githubIssue !== undefined;
   const issue = editingTicket ? githubIssueLink(editingTicket) : null;
-  const issueNumber = editingTicket?.github_issue?.number;
+  const issueNumber = editingTicket?.githubIssue?.number;
 
   const titleInput = h("input", {
     type: "text",
@@ -167,20 +166,20 @@ export function openTicketForm(options: TicketFormOptions): ModalHandle {
       type: "checkbox",
       id: `${formId}-auto-merge`,
       "data-testid": "form-auto-merge",
-      checked: Boolean(current.auto_merge),
+      checked: current.autoMerge,
     });
     urgentInput = h("input", {
       type: "checkbox",
       id: `${formId}-urgent`,
       "data-testid": "form-urgent",
-      checked: Boolean(current.urgent),
+      checked: current.urgent,
     });
     urgentReasonInput = h("input", {
       type: "text",
       class: "input",
       id: `${formId}-urgent-reason`,
       "data-testid": "form-urgent-reason",
-      value: current.urgent_reason ?? "",
+      value: current.urgentReason,
       placeholder: "Why is this urgent?",
       autocomplete: "off",
     });
@@ -193,7 +192,7 @@ export function openTicketForm(options: TicketFormOptions): ModalHandle {
     urgentCheckbox.addEventListener("change", syncUrgentReason);
     syncUrgentReason();
 
-    const openChildren = current.workflow?.open_children ?? [];
+    const openChildren = current.workflow?.openChildren ?? [];
     withChildrenInput = h("input", {
       type: "checkbox",
       id: `${formId}-with-children`,
@@ -276,7 +275,7 @@ export function openTicketForm(options: TicketFormOptions): ModalHandle {
           type: "button",
           class: "btn btn--danger",
           "data-testid": "form-delete",
-          onclick: () => options.onDelete?.(),
+          onclick: () => options.mode === "edit" && options.onDelete(),
         },
         "Delete",
       )
@@ -289,62 +288,68 @@ export function openTicketForm(options: TicketFormOptions): ModalHandle {
     errorEl.hidden = false;
   };
 
-  const buildCreate = (): CreateTicketInput => {
+  const requiredTitle = (): string => {
     const title = titleInput.value.trim();
     if (!title) throw new Error("Title is required");
-    const repos = parseRepos(reposInput.value);
-    const parent = parentInput?.value.trim() || "";
-    const payload: CreateTicketInput = {
-      title,
-      body: bodyInput.value,
-      kind: kindSelect?.value === "epic" ? "epic" : "task",
-    };
-    if (repos.length) payload.repos = repos;
-    if (assignInput?.checked) payload.assign = true;
-    if (parent) payload.parent = parent;
-    return payload;
+    return title;
   };
 
-  const buildPatch = (): PatchTicketInput => {
-    if (!editingTicket) return {};
-    const patch: PatchTicketInput = {};
+  const buildCreate = (): NewTicket => ({
+    title: requiredTitle(),
+    body: bodyInput.value,
+    kind: kindSelect?.value === "epic" ? "epic" : "task",
+    repos: parseRepos(reposInput.value),
+    assign: assignInput?.checked,
+    parent: parentInput?.value.trim(),
+  });
+
+  const buildEdit = (ticket: Ticket): TicketEdit => {
+    const changed: TicketChange = {};
     if (!locked) {
-      const title = titleInput.value.trim();
-      if (!title) throw new Error("Title is required");
-      if (title !== editingTicket.title) patch.title = title;
-      if (bodyInput.value !== (editingTicket.body ?? "")) patch.body = bodyInput.value;
+      const title = requiredTitle();
+      if (title !== ticket.title) changed.title = title;
+      if (bodyInput.value !== ticket.body) changed.body = bodyInput.value;
     }
     const repos = parseRepos(reposInput.value);
-    if (JSON.stringify(repos) !== JSON.stringify(editingTicket.repos ?? [])) patch.repos = repos;
-    if (statusSelect && statusSelect.value !== editingTicket.status) patch.status = statusSelect.value;
-    if (payloadStatusIsCancelled(patch.status) && withChildrenInput?.checked) patch.with_children = true;
-    const assigned = Boolean(editAssignInput?.checked);
-    if (assigned !== Boolean(editingTicket.assignee)) patch.assignee = assigned ? "me" : "";
+    if (repos.join() !== ticket.repos.join()) changed.repos = { repos };
+    if (statusSelect && statusSelect.value !== ticket.status) changed.status = statusSelect.value;
+    if (changed.status === "cancelled" && withChildrenInput?.checked) changed.withChildren = true;
     const autoMerge = Boolean(autoMergeInput?.checked);
-    if (autoMerge !== Boolean(editingTicket.auto_merge)) patch.auto_merge = autoMerge;
+    if (autoMerge !== ticket.autoMerge) changed.autoMerge = autoMerge;
     const urgent = Boolean(urgentInput?.checked);
-    if (urgent !== Boolean(editingTicket.urgent)) patch.urgent = urgent;
+    if (urgent !== ticket.urgent) changed.urgent = urgent;
     const reason = urgentReasonInput?.value.trim() ?? "";
-    if (urgent && reason !== (editingTicket.urgent_reason ?? "")) {
+    if (urgent && reason !== ticket.urgentReason) {
       // The daemon takes a reason only with the flag it explains.
-      patch.urgent = true;
-      patch.urgent_reason = reason;
+      changed.urgent = true;
+      changed.urgentReason = reason;
     }
-    if (!urgent && editingTicket.urgent_reason) patch.urgent_reason = "";
-    return patch;
+    const assign = Boolean(editAssignInput?.checked);
+    return assign === Boolean(ticket.assignee) ? { fields: changed } : { fields: changed, assign };
+  };
+
+  // What submitting does, or null when nothing was changed.
+  const prepare = (): (() => Promise<void>) | null => {
+    if (options.mode === "create") {
+      const input = buildCreate();
+      return () => options.onSubmit(input);
+    }
+    const edit = buildEdit(options.ticket);
+    if (Object.keys(edit.fields).length === 0 && edit.assign === undefined) return null;
+    return () => options.onSubmit(edit);
   };
 
   async function submit(): Promise<void> {
     if (busy) return;
     errorEl.hidden = true;
-    let payload: CreateTicketInput | PatchTicketInput;
+    let save: (() => Promise<void>) | null;
     try {
-      payload = editingTicket ? buildPatch() : buildCreate();
+      save = prepare();
     } catch (error) {
       showError(error instanceof Error ? error.message : "Invalid input");
       return;
     }
-    if (editingTicket && Object.keys(payload).length === 0) {
+    if (!save) {
       modal.close();
       return;
     }
@@ -352,7 +357,7 @@ export function openTicketForm(options: TicketFormOptions): ModalHandle {
     submitBtn.disabled = true;
     submitBtn.textContent = editingTicket ? "Saving…" : "Creating…";
     try {
-      await options.onSubmit(payload);
+      await save();
       modal.close();
     } catch (error) {
       showError(error instanceof Error ? error.message : "Something went wrong");
