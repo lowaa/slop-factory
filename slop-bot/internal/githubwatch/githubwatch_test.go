@@ -118,11 +118,11 @@ func (w *world) at(ago time.Duration) string {
 }
 
 func (w *world) pull(n int, more row) {
-	r := row{"number": n, "title": fmt.Sprintf("Change %d", n), "updated_at": w.at(0)}
+	r := row{"number": n, "title": fmt.Sprintf("Change %d", n), "updated_at": w.at(0), "pull_request": row{}}
 	for k, v := range more {
 		r[k] = v
 	}
-	w.github.lists["repos/octo/app/pulls"] = append([]row{r}, w.github.lists["repos/octo/app/pulls"]...)
+	w.github.lists["repos/octo/app/issues"] = append(w.github.lists["repos/octo/app/issues"], r)
 }
 
 // write puts something by login on list, now unless more says when.
@@ -190,6 +190,7 @@ func TestWhatIsLeftOut(t *testing.T) {
 	w.poll()
 	w.pull(4, nil)
 	w.pull(5, row{"closed_at": w.at(time.Minute)})
+	w.pull(9, row{"pull_request": nil})
 	w.share("octo/lib", 3)
 	w.comment(4, "owner", "mine, in other letters", nil)
 	w.comment(4, "helper", "beep", row{"user": row{"login": "helper", "type": "Bot"}})
@@ -322,7 +323,7 @@ func TestGitHubAwayPutsItOffAndLosesNothing(t *testing.T) {
 	w.poll()
 	assert.Greater(t, len(w.github.calls), calls, "and it is back to every poll")
 
-	w.github.fail["repos/octo/app/pulls"] = errors.New("gh: Server Error (HTTP 502)")
+	w.github.fail["repos/octo/app/issues"] = errors.New("gh: Server Error (HTTP 502)")
 	w.clock.Advance(githubwatch.Every)
 	require.Error(t, w.watcher.Poll(t.Context()))
 	clear(w.github.fail)

@@ -146,10 +146,11 @@ type user struct {
 }
 
 type pull struct {
-	Number  int        `json:"number"`
-	Title   string     `json:"title"`
-	Updated time.Time  `json:"updated_at"`
-	Closed  *time.Time `json:"closed_at"`
+	Number int        `json:"number"`
+	Title  string     `json:"title"`
+	Closed *time.Time `json:"closed_at"`
+	// PullRequest is nil for an issue.
+	PullRequest *struct{} `json:"pull_request"`
 }
 
 // wasOpen reports whether p was open at t.
@@ -226,17 +227,17 @@ func (r *reading) path(rest string) string { return "repos/" + r.project + rest 
 func (r *reading) sinceParam() string { return "since=" + r.since.UTC().Format(time.RFC3339) }
 
 // findPulls finds the pull requests that something happened on, closed ones
-// too: one may have been commented on and merged between two polls.
+// too: one may have been commented on and merged between two polls. GitHub
+// lists them among the issues, where it can leave out the rest.
 func (r *reading) findPulls(ctx context.Context) error {
-	for rows, err := range githubapi.EachPage[pull](ctx, r.w.o.GitHub, r.path("/pulls?state=all&sort=updated&direction=desc")) {
+	for rows, err := range githubapi.EachPage[pull](ctx, r.w.o.GitHub, r.path("/issues?state=all&"+r.sinceParam())) {
 		if err != nil {
 			return err
 		}
 		for i := range rows {
-			if rows[i].Updated.Before(r.since) {
-				return nil
+			if rows[i].PullRequest != nil {
+				r.pulls[rows[i].Number] = &rows[i]
 			}
-			r.pulls[rows[i].Number] = &rows[i]
 		}
 	}
 	return nil

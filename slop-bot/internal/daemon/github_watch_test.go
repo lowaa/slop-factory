@@ -22,8 +22,8 @@ func (commented) Run(_ context.Context, c *execx.Command) (*execx.Result, error)
 	switch target := c.Args[len(c.Args)-1]; {
 	case target == "user":
 		out = `{"login": "owner"}`
-	case strings.HasPrefix(target, "repos/octo/demo/pulls?"):
-		out = `[{"number": 4, "title": "Change", "updated_at": "2026-11-28T09:00:00Z"}]`
+	case strings.HasPrefix(target, "repos/octo/demo/issues?"):
+		out = `[{"number": 4, "title": "Change", "pull_request": {}}]`
 	case strings.HasPrefix(target, "repos/octo/demo/issues/comments?"):
 		out = `[{"id": 1, "body": "nice", "user": {"login": "ann", "type": "User"}, "created_at": "2026-11-28T09:00:00Z",
 			"issue_url": "https://api.github.com/repos/octo/demo/issues/4"}]`
