@@ -103,9 +103,9 @@ Nothing from before is sent: not what was done before the watching began, nor,
 after an upgrade that tells of more, what was done before the upgrade. A pull request's
 commits are counted from its head when slop-bot first saw it.
 
-GitHub is asked every three minutes, or [tells slop-bot itself](#polling-or-a-webhook).
-It is asked less often, down to hourly, while it
-doesn't answer or says that it was asked too much. Each look makes a handful
+GitHub is asked every three minutes, or [tells slop-bot
+itself](#polling-or-a-webhook). It is asked less often, down to hourly, while
+it doesn't answer or says that it was asked too much. Each look makes a handful
 of calls per repo, and one more for each pull request that got new commits.
 Each thing is sent once, whether GitHub shows it late or slop-bot restarts.
 
@@ -122,7 +122,7 @@ them, with the same rules and the same notes:
 |---|---|---|
 | You hear of it | within about three minutes | at once |
 | Set up | nothing | [a webhook on GitHub, and its path open to the internet](github_webhooks.md) |
-| GitHub is asked | every 3 minutes | at each delivery, once a minute at most, and every 30 minutes for what was missed |
+| GitHub is asked | every 3 minutes | at each delivery, once a minute at most (for what you, your agents or bots did, every 3 minutes at most), and every 30 minutes for what was missed |
 
 A webhook needs `web.enabled` and `web.github_webhook_secret`, not the team
 workflow. A delivery only makes slop-bot read that repo right away: what you are

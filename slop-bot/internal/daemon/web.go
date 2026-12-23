@@ -69,7 +69,7 @@ func (d *Daemon) wireWebhook() {
 		AllowedRepos: projects,
 		Logger:       d.opts.Logger,
 		Dispatcher:   d.webhooks.Add,
-		Heard:        func(ev *githubhook.Event) { d.watcher.Delivered(ev.Repo, ev.Kind) },
+		Heard:        func(ev *githubhook.Event) { d.watcher.Delivered(ev.Repo, ev.Kind, ev.Actor) },
 	})
 }
 

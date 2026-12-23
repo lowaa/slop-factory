@@ -25,6 +25,8 @@ type hearing struct {
 
 	mu       sync.Mutex
 	projects map[string]*heard
+	// login is the user's, once known.
+	login string
 }
 
 type heard struct {
@@ -35,7 +37,8 @@ type heard struct {
 	// find what came while slop-bot was away, which no webhook could bring.
 	caughtUp bool
 	// unread is set by a delivery until a read; again, from that read until
-	// the next, as GitHub's lists can lag behind its deliveries.
+	// the next, as GitHub's lists can lag behind its deliveries. What the
+	// user, their agents or a bot did sets only again.
 	unread, again bool
 	// unsaved is set while Delivered isn't in the store.
 	unsaved bool
@@ -46,11 +49,11 @@ func newHearing(webhook bool) *hearing {
 }
 
 // Delivered tells of a webhook delivery: an event of that kind in project,
-// which may be one that isn't watched. It returns at once; the reading is
-// Poll's, which Wake asks for.
-func (w *Watcher) Delivered(project, kind string) {
+// which may be one that isn't watched, caused by actor. It returns at once;
+// the reading is Poll's, which Wake asks for.
+func (w *Watcher) Delivered(project, kind, actor string) {
 	if slices.Contains(announcing, kind) {
-		w.hearing.delivered(project, w.o.Clock.Now())
+		w.hearing.delivered(project, actor, w.o.Clock.Now())
 	}
 }
 
@@ -87,18 +90,32 @@ func (h *hearing) keep(watches []state.GitHubWatch) {
 	h.projects = kept
 }
 
-func (h *hearing) delivered(project string, now time.Time) {
+func (h *hearing) delivered(project, actor string, now time.Time) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	p := h.projects[strings.ToLower(project)]
 	if p == nil {
 		return
 	}
-	p.Delivered, p.unread, p.unsaved = now, true, true
+	p.Delivered, p.unsaved = now, true
+	if isOurs(actor, h.login) {
+		// Most of what happens where agents work, and hardly ever news: at
+		// the polls' pace, it costs no more of GitHub's allowance than they.
+		p.again = true
+		return
+	}
+	p.unread = true
 	select {
 	case h.wake <- struct{}{}:
 	default:
 	}
+}
+
+// loggedIn tells whose deliveries can wait.
+func (h *hearing) loggedIn(login string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.login = login
 }
 
 func (h *hearing) due(project string, now time.Time) bool {

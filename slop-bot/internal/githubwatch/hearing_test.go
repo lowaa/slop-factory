@@ -24,7 +24,7 @@ func hooked(t *testing.T) *world {
 	w.webhook = true
 	w.start()
 	w.poll()
-	w.watcher.Delivered(app, "issues")
+	w.watcher.Delivered(app, "issues", "ann")
 	w.poll()
 	w.poll()
 	return w
@@ -67,7 +67,7 @@ func TestADeliveryIsReadAtOnceAndToldOnce(t *testing.T) {
 	w.clock.Advance(5 * time.Minute)
 	w.issue(7, nil)
 	w.says("hello")
-	w.watcher.Delivered("Octo/App", "issue_comment")
+	w.watcher.Delivered("Octo/App", "issue_comment", "ann")
 	assert.True(t, w.woken())
 	at := w.clock.Now()
 	told, _ := w.after(0)
@@ -75,7 +75,7 @@ func TestADeliveryIsReadAtOnceAndToldOnce(t *testing.T) {
 	assert.Contains(t, told[0], "@ann commented")
 	assert.True(t, w.heard().Delivered.Equal(at))
 
-	w.watcher.Delivered(app, "issue_comment")
+	w.watcher.Delivered(app, "issue_comment", "ann")
 	told, read := w.after(time.Minute)
 	assert.True(t, read)
 	assert.Empty(t, told, "delivered again")
@@ -94,11 +94,11 @@ func TestDeliveriesOutOfOrderTellTheSame(t *testing.T) {
 	w.clock.Advance(time.Second)
 	w.says("second")
 	// The second's delivery comes first; the first's after both were read.
-	w.watcher.Delivered(app, "issue_comment")
+	w.watcher.Delivered(app, "issue_comment", "ann")
 	told, _ := w.after(0)
 	require.Len(t, told, 1)
 	assert.Less(t, strings.Index(told[0], "first"), strings.Index(told[0], "second"))
-	w.watcher.Delivered(app, "issue_comment")
+	w.watcher.Delivered(app, "issue_comment", "ann")
 	told, _ = w.after(time.Minute)
 	assert.Empty(t, told)
 }
@@ -107,22 +107,42 @@ func TestDeliveriesThatAreNotForTheWatchDoNothing(t *testing.T) {
 	t.Parallel()
 	w := hooked(t)
 	w.woken()
-	w.watcher.Delivered("octo/lib", "issues")
-	w.watcher.Delivered("", "issues")
-	w.watcher.Delivered(app, "check_run")
-	w.watcher.Delivered(app, "push")
+	w.watcher.Delivered("octo/lib", "issues", "ann")
+	w.watcher.Delivered("", "issues", "ann")
+	w.watcher.Delivered(app, "check_run", "ann")
+	w.watcher.Delivered(app, "push", "ann")
 	assert.False(t, w.woken())
 	_, read := w.after(5 * time.Minute)
 	assert.False(t, read)
 }
 
+// Agents write as the user: their every comment mustn't cost a read.
+func TestWhatTheUserAndBotsDidIsReadAtThePollsPace(t *testing.T) {
+	t.Parallel()
+	for _, actor := range []string{"OWNER", "dependabot[bot]"} {
+		w := hooked(t)
+		w.woken()
+		w.watcher.Delivered(app, "pull_request", actor)
+		assert.False(t, w.woken())
+		_, read := w.after(w.watcher.Tick())
+		assert.False(t, read)
+		w.issue(7, nil)
+		w.says("hello")
+		told, _ := w.after(githubwatch.Every)
+		assert.Len(t, told, 1)
+		assert.True(t, w.heard().Missed.IsZero())
+		_, read = w.after(githubwatch.Every)
+		assert.False(t, read)
+	}
+}
+
 func TestABurstOfDeliveriesIsReadOnceAMinute(t *testing.T) {
 	t.Parallel()
 	w := hooked(t)
-	w.watcher.Delivered(app, "issues")
+	w.watcher.Delivered(app, "issues", "ann")
 	_, read := w.after(5 * time.Minute)
 	assert.True(t, read)
-	w.watcher.Delivered(app, "issues")
+	w.watcher.Delivered(app, "issues", "ann")
 	_, read = w.after(30 * time.Second)
 	assert.False(t, read)
 	_, read = w.after(w.watcher.Tick())
@@ -133,7 +153,7 @@ func TestABurstOfDeliveriesIsReadOnceAMinute(t *testing.T) {
 func TestWhatADeliveryWasTooEarlyForIsReadSoonAfter(t *testing.T) {
 	t.Parallel()
 	w := hooked(t)
-	w.watcher.Delivered(app, "issue_comment")
+	w.watcher.Delivered(app, "issue_comment", "ann")
 	told, _ := w.after(5 * time.Minute)
 	assert.Empty(t, told)
 	w.issue(7, nil)
@@ -166,7 +186,7 @@ func TestAWebhookThatStoppedIsNoticedAndPolledFor(t *testing.T) {
 	_, read = w.after(githubwatch.Every)
 	assert.True(t, read, "a restart knows it too")
 
-	w.watcher.Delivered(app, "issues")
+	w.watcher.Delivered(app, "issues", "ann")
 	w.after(githubwatch.Every)
 	w.after(githubwatch.Every)
 	assert.True(t, githubwatch.Working(w.heard()))
@@ -214,7 +234,7 @@ func TestADeliverysFailedReadIsTriedAgain(t *testing.T) {
 			w.clock.Advance(5 * time.Minute)
 			w.issue(7, nil)
 			w.says("hello")
-			w.watcher.Delivered(app, "issue_comment")
+			w.watcher.Delivered(app, "issue_comment", "ann")
 			at := w.clock.Now()
 			w.github.fail["repos/"] = failure
 			_ = w.watcher.Poll(t.Context())
@@ -235,6 +255,6 @@ func TestARepoNoLongerWatchedIsNotHeard(t *testing.T) {
 	w.cfg = &config.Config{Repos: []config.Repo{{Name: "app", Project: app}}}
 	w.after(githubwatch.Every)
 	w.woken()
-	w.watcher.Delivered(app, "issues")
+	w.watcher.Delivered(app, "issues", "ann")
 	assert.False(t, w.woken())
 }

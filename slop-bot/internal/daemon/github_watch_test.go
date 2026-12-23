@@ -122,7 +122,7 @@ web: {enabled: true, listen: '127.0.0.1:0', github_webhook_secret: %s}
 	now.Add((2 * time.Minute).Milliseconds())
 
 	deliver := func(key, repo, id string) int {
-		body := fmt.Appendf(nil, `{"action": "created", "issue": {"number": 4}, "comment": {"id": 1, "body": "not what is told"}, "repository": {"full_name": %q}}`, repo)
+		body := fmt.Appendf(nil, `{"action": "created", "issue": {"number": 4}, "comment": {"id": 1, "body": "not what is told"}, "repository": {"full_name": %q}, "sender": {"login": "ann"}}`, repo)
 		mac := hmac.New(sha256.New, []byte(key))
 		mac.Write(body)
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://"+d.WebAddr()+"/hooks/github", bytes.NewReader(body))

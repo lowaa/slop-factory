@@ -293,6 +293,7 @@ func (w *Watcher) read(ctx context.Context, watch state.GitHubWatch) (int, error
 			return 0, err
 		}
 		w.login = me.Login
+		w.hearing.loggedIn(me.Login)
 	}
 	r := &reading{
 		w: w, project: project, now: now, since: from.Since, from: from.Since,
@@ -607,7 +608,12 @@ func (r *reading) tell(n int, on *issue, it *item) {
 // ours reports whether u is the user, as whom the agents write too, or a
 // bot.
 func (w *Watcher) ours(u *user) bool {
-	return u != nil && (strings.EqualFold(u.Login, w.login) || u.Type == "Bot" || strings.HasSuffix(u.Login, "[bot]"))
+	return u != nil && (u.Type == "Bot" || isOurs(u.Login, w.login))
+}
+
+// isOurs is ours by the login alone; user is the user's.
+func isOurs(login, user string) bool {
+	return strings.EqualFold(login, user) || strings.HasSuffix(login, "[bot]")
 }
 
 func (w *Watcher) who(u *user) string {
