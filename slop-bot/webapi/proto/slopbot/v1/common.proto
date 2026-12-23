@@ -91,6 +91,9 @@ message Message {
   bool answerable = 9;
   // slop-bot's own links, unlike any address in body, which may be anyone's.
   repeated MessageLink links = 10;
+  // The body quotes words written on GitHub by someone whose words aren't
+  // passed to agents: anyone can write them.
+  bool quotes_strangers = 11;
 }
 
 message MessageLink {

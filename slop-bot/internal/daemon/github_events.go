@@ -116,7 +116,8 @@ func (d *Daemon) githubRepoName(project string) string {
 }
 
 func (d *Daemon) notifyGitHubEvent(ctx context.Context, id ident.TicketID, ev *githubhook.Event) {
-	msg := githubNotice(id, ev)
+	heard := d.live.Current().PassesGitHubWords(ev.Repo, ev.Author, ev.Association)
+	msg := githubNotice(id, ev, heard)
 	if msg == "" || d.causedByUs(ctx, id, ev) {
 		return
 	}
@@ -145,10 +146,11 @@ func (d *Daemon) causedByUs(ctx context.Context, id ident.TicketID, ev *githubho
 }
 
 // markedByAgent reports whether text ends with the marker of one of this
-// slop-bot's agents. A stranger can copy a marker, so only a member's counts.
+// slop-bot's agents. Anyone can copy a marker, so only one posted under the
+// agents' own login counts.
 func (d *Daemon) markedByAgent(ctx context.Context, ev *githubhook.Event, text string) bool {
 	agent := githubhook.MarkedBy(text)
-	if agent == "" || !ev.FromMember() {
+	if agent == "" || ev.Author == "" || !strings.EqualFold(ev.Author, d.githubLogin(ctx)) {
 		return false
 	}
 	_, err := d.state.Agents.Get(ctx, agent)

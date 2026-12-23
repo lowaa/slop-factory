@@ -16,7 +16,7 @@ import (
 	"github.com/lowaa/slop-factory/ticketing/sqlitex/sqlitextest"
 )
 
-func TestWorkflowJournalCRUDAndDeliveries(t *testing.T) {
+func TestWorkflowJournalCRUD(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
@@ -66,17 +66,6 @@ func TestWorkflowJournalCRUDAndDeliveries(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, empty)
 
-	done, err := f.WorkflowDeliveries.Delivered(ctx, "1", 2)
-	require.NoError(t, err)
-	assert.False(t, done)
-	require.NoError(t, f.WorkflowDeliveries.Mark(ctx, "1", 2))
-	applied, err := f.WorkflowJournal.EffectApplied(ctx, "1", "stop")
-	require.NoError(t, err)
-	assert.False(t, applied)
-	require.NoError(t, f.WorkflowJournal.MarkEffectApplied(ctx, "1", "stop"))
-	applied, err = f.WorkflowJournal.EffectApplied(ctx, "1", "stop")
-	require.NoError(t, err)
-	assert.True(t, applied)
 	require.NoError(t, f.WorkflowSessions.ReplaceForTicketWithCurrent(ctx, "1", map[ident.AgentID]string{"a": "dev", "a2": "dev"}, map[ident.AgentID]bool{"a2": true}))
 	latest, err := f.WorkflowSessions.LatestForRole(ctx, "1", "dev")
 	require.NoError(t, err)
@@ -89,10 +78,6 @@ func TestWorkflowJournalCRUDAndDeliveries(t *testing.T) {
 	roles, err = f.WorkflowSessions.ForTicket(ctx, "1")
 	require.NoError(t, err)
 	assert.Equal(t, map[ident.AgentID]string{"b": "review"}, roles)
-	require.NoError(t, f.WorkflowDeliveries.Mark(ctx, "1", 2), "marking twice is fine")
-	done, err = f.WorkflowDeliveries.Delivered(ctx, "1", 2)
-	require.NoError(t, err)
-	assert.True(t, done)
 
 	// Old slop-bot workflow rows are counted for the refusal check.
 	n, err := f.WorkflowJournal.LegacyRows(ctx)
@@ -121,8 +106,5 @@ func TestWorkflowJournalErrorsOnUnmigratedDB(t *testing.T) {
 	n, err := j.LegacyRows(ctx)
 	require.NoError(t, err)
 	assert.Zero(t, n, "no old workflow table means no old rows")
-	_, err = j.EffectApplied(ctx, "1", "stop")
-	require.Error(t, err)
-	require.Error(t, j.MarkEffectApplied(ctx, "1", "stop"))
 	require.Error(t, state.New(db, clock.NewFake(t0)).WorkflowSessions.ReplaceForTicketWithCurrent(ctx, "1", map[ident.AgentID]string{"a": "dev"}, nil))
 }

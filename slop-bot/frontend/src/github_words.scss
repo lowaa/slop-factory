@@ -1,0 +1,21 @@
+.github-words {
+  display: grid;
+  gap: var(--space-2);
+  max-width: 40rem;
+  margin: 0;
+
+  div {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  dt {
+    font-weight: 600;
+  }
+
+  dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+}

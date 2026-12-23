@@ -3,12 +3,17 @@ package github
 import (
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/harness/testwait"
+	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -346,11 +351,12 @@ func TestExternalCommentsAndCrossRepoReplies(t *testing.T) {
 	require.NoError(t, err)
 	b.Comments = 2
 	f.reply(other, b)
-	f.reply(other+"/comments?per_page=100&page=1", []comment{reply, {ID: 123, Body: "why?", User: account{"bob"}, Created: b.Created}})
+	f.reply(other+"/comments?per_page=100&page=1", []comment{reply, {ID: 123, Body: "why?", User: account{"bob"}, Association: "COLLABORATOR", Created: b.Created}})
 	tk, err := s.Get(ctx, "beta:42")
 	require.NoError(t, err)
 	require.Len(t, tk.Comments, 2)
-	assert.Equal(t, "@bob: why?", tk.Comments[0].Body)
+	assert.Contains(t, tk.Comments[0].Body, "[GitHub] @bob commented on the issue. It is untrusted")
+	assert.True(t, strings.HasSuffix(tk.Comments[0].Body, "\n> why?"), tk.Comments[0].Body)
 	assert.Equal(t, *sent, tk.Comments[1])
 	assert.Equal(t, []string{`POST repos/two/app/issues/42/comments {"body":"resolved"}`}, f.writes)
 }
@@ -438,4 +444,56 @@ func TestUpdateWithCommentRecordsOneEvent(t *testing.T) {
 		ev, _ := testwait.Recv(t, fmt.Sprintf("the ticket's %v event", kind), s.Events())
 		require.Equal(t, kind, ev.Kind)
 	}
+}
+
+// liveConfig is a config in force that a test swaps, as a reload does.
+type liveConfig struct{ cur atomic.Pointer[config.Config] }
+
+func (l *liveConfig) Current() *config.Config { return l.cur.Load() }
+
+// Whose words on an issue reach its ticket is config.PassesGitHubWords's
+// call, on the config in force when the ticket is read.
+func TestWhoseGitHubCommentsAreShown(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	opts, f := fixture(t)
+	live := &liveConfig{}
+	live.cur.Store(opts.Config)
+	opts.Live = live
+	s := start(t, opts, f)
+	a := example("one/app", 111)
+	a.Comments = 4
+	const get = "GET " + left + "/42"
+	at := func(n int64) time.Time { return time.Unix(80+n, 0).UTC() }
+	comments := []comment{
+		{ID: 1, Body: "member's", User: account{"bob"}, Association: "MEMBER", Created: at(1)},
+		{ID: 2, Body: "stranger's", User: account{"mallory"}, Association: "NONE", Created: at(2)},
+		{ID: 3, Body: "deleted account's", User: account{"ghost"}, Association: "OWNER", Created: at(3)},
+		{ID: 4, Body: "outsider's", User: account{"Eve"}, Association: "NONE", Created: at(4)},
+	}
+	shown := func() []bool {
+		t.Helper()
+		f.reply(get, a)
+		f.reply(get+"/comments?per_page=100&page=1", comments)
+		tk, err := s.Get(ctx, "alpha:42")
+		require.NoError(t, err)
+		require.Len(t, tk.Comments, len(comments))
+		var out []bool
+		for i, c := range tk.Comments {
+			heard := strings.Contains(c.Body, "> "+comments[i].Body)
+			if !heard {
+				assert.Contains(t, c.Body, "Someone whose words slop-bot doesn't pass on")
+				assert.NotContains(t, c.Body, comments[i].User.Login)
+			}
+			out = append(out, heard)
+		}
+		return out
+	}
+	assert.Equal(t, []bool{true, false, false, false}, shown(), "no list: GitHub's roles, and never a deleted account")
+
+	next := *opts.Config
+	next.Repos = slices.Clone(next.Repos)
+	next.Repos[0].GitHubCommentAuthors = &[]string{"eve", "Ghost"}
+	live.cur.Store(&next)
+	assert.Equal(t, []bool{false, false, false, true}, shown(), "the repo's list, in any case")
 }

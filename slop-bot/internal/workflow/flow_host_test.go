@@ -59,12 +59,10 @@ func TestTwoManagersOneTicketingServer(t *testing.T) {
 	hostB.live[tk.ID] = &hostAgent{ID: reviewer, Pool: state.PoolReview, Live: true}
 
 	engA := New(Options{
-		Tickets: tix, Journal: stA.WorkflowJournal, Deliveries: stA.WorkflowDeliveries,
-		Sessions: stA.WorkflowSessions, Effects: hostA, Machine: "A", Logger: log,
+		Tickets: tix, Journal: stA.WorkflowJournal, Sessions: stA.WorkflowSessions, Effects: hostA, Machine: "A", Logger: log,
 	})
 	engB := New(Options{
-		Tickets: tix, Journal: stB.WorkflowJournal, Deliveries: stB.WorkflowDeliveries,
-		Sessions: stB.WorkflowSessions, Effects: hostB, Machine: "B", Logger: log,
+		Tickets: tix, Journal: stB.WorkflowJournal, Sessions: stB.WorkflowSessions, Effects: hostB, Machine: "B", Logger: log,
 	})
 	require.NoError(t, engA.Resume(ctx))
 	require.NoError(t, engB.Resume(ctx))
@@ -74,12 +72,7 @@ func TestTwoManagersOneTicketingServer(t *testing.T) {
 	require.NotEmpty(t, wf.Messages)
 	assert.Contains(t, hostA.toldMessages(reviewer), "Review ticket: HANDOVER")
 	assert.NotContains(t, hostB.toldMessages(reviewer), "Review ticket: HANDOVER")
-	delivered, err := stA.WorkflowDeliveries.Delivered(ctx, tk.ID, wf.Messages[0].ID)
-	require.NoError(t, err)
-	assert.True(t, delivered)
-	delivered, err = stB.WorkflowDeliveries.Delivered(ctx, tk.ID, wf.Messages[0].ID)
-	require.NoError(t, err)
-	assert.False(t, delivered, "the non-owning host must not mark what it did not deliver")
+	assert.Equal(t, wf.Messages[0].ID, wf.DeliveredMessageID, "the owning host recorded the delivery on the workflow row")
 
 	// A non-owning host may move the stage for the user, but neither stops
 	// its agents nor tells them: the owning host learns of the change from

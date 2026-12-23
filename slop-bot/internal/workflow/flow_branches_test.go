@@ -72,7 +72,7 @@ func TestOwnershipRejectsMissingAndUnclaimedTickets(t *testing.T) {
 	tk, err := tix.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "own"})
 	require.NoError(t, err)
 	eng := New(Options{Tickets: tix, Machine: "A", Logger: log,
-		Journal: st.WorkflowJournal, Deliveries: st.WorkflowDeliveries, Sessions: st.WorkflowSessions,
+		Journal: st.WorkflowJournal, Sessions: st.WorkflowSessions,
 		Effects: failingEffects{effectErr: errors.New("boom")}})
 	_, err = eng.owns(ctx, "missing", true)
 	require.Error(t, err)
@@ -101,7 +101,7 @@ func TestJournalBranchesAndRecovery(t *testing.T) {
 	byJSON, err := encodePrincipal(u)
 	require.NoError(t, err)
 	rec := &effectRecorder{}
-	eng := New(Options{Tickets: tix, Journal: st.WorkflowJournal, Deliveries: st.WorkflowDeliveries,
+	eng := New(Options{Tickets: tix, Journal: st.WorkflowJournal,
 		Sessions: st.WorkflowSessions, Effects: rec, Logger: log})
 
 	// Unknown journal state is dropped.
@@ -201,7 +201,7 @@ func TestEffectsErrorsAndCancelChildren(t *testing.T) {
 	_, err = tix.Claim(ctx, u, claimed.ID, &tickets.Machine{ID: "B"})
 	require.NoError(t, err)
 	eng := New(Options{Tickets: tix, Machine: "A", Logger: log,
-		Journal: st.WorkflowJournal, Deliveries: st.WorkflowDeliveries, Sessions: st.WorkflowSessions})
+		Journal: st.WorkflowJournal, Sessions: st.WorkflowSessions})
 
 	// Missing and finished children are skipped; a child claimed by another
 	// host is still cancelled because the user may move it from any host.
@@ -227,7 +227,7 @@ func TestEffectsErrorsAndCancelChildren(t *testing.T) {
 	wf, err := eng.Of(ctx, child.ID)
 	require.NoError(t, err)
 	require.NotNil(t, wf)
-	errEng := New(Options{Tickets: tix, Journal: st.WorkflowJournal, Deliveries: st.WorkflowDeliveries,
+	errEng := New(Options{Tickets: tix, Journal: st.WorkflowJournal,
 		Sessions: st.WorkflowSessions, Effects: failingEffects{effectErr: errors.New("boom"), msgErr: errors.New("boom")}, Logger: log})
 	err = errEng.applyEntry(ctx, entry, ch, wf)
 	require.Error(t, err)

@@ -85,6 +85,9 @@ message GetDashboardResponse {
   TicketsAway tickets_away = 22;
   // The safe deletion settings, each with where its value comes from.
   repeated DeletionSetting deletion = 23;
+  // Whose words written on GitHub are passed to agents: web's list first,
+  // then each repo's own.
+  repeated GitHubCommentAuthors github_comment_authors = 24;
 }
 
 // TicketsAway is why the tickets can't be read, and since when.
@@ -519,6 +522,20 @@ message DeletionSetting {
   string key = 1;
   bool on = 2;
   string source = 3;
+}
+
+// GitHubCommentAuthors is one list of whose words written on GitHub are
+// passed to agents. Only the config file sets it; the page shows it.
+message GitHubCommentAuthors {
+  string key = 1;
+  // Repo is the repo whose own list it is, "" for web's.
+  string repo = 2;
+  // Unset, GitHub's owners, members and collaborators are heard; set and
+  // empty, nobody is.
+  bool set = 3;
+  repeated string logins = 4;
+  // "file" or "default".
+  string source = 5;
 }
 
 message ConcurrencySetting {
