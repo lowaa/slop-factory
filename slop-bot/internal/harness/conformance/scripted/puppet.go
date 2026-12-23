@@ -55,6 +55,12 @@ type Options struct {
 	// slop-bot leaves alone): the k'th steer into a turn reaches the model
 	// k-1 calls after the first, each a call the script must answer.
 	OneSteerPerCall bool
+	// CrashResumeReply, when set, is scripted as the model's answer to a
+	// turn the harness runs by itself on resuming a conversation whose
+	// process was killed, before it is ready (agy tells its model its
+	// server restarted). Without it that turn would take the test's next
+	// scripted turn.
+	CrashResumeReply string
 }
 
 // Puppet implements conformance.Puppet for one Subject: one conversation at
@@ -66,6 +72,10 @@ type Puppet struct {
 	briefing  string
 	bootReply string
 	oneSteer  bool
+	// crashReply is CrashResumeReply; crashed says the last session was
+	// killed, so the next resume runs that turn.
+	crashReply string
+	crashed    bool
 	// dir holds the launcher's socket and the long tools' FIFOs. It is not a
 	// t.TempDir: a socket path has a length limit those can exceed.
 	dir      string
@@ -116,7 +126,7 @@ func New(t *testing.T, opts *Options) (*Puppet, error) {
 		return nil, err
 	}
 	p := &Puppet{
-		t: t, server: opts.Server, shell: opts.Shell, briefing: opts.Briefing, bootReply: opts.BootReply, oneSteer: opts.OneSteerPerCall,
+		t: t, server: opts.Server, shell: opts.Shell, briefing: opts.Briefing, bootReply: opts.BootReply, oneSteer: opts.OneSteerPerCall, crashReply: opts.CrashResumeReply,
 		dir: dir, listener: listener,
 		// Buffered: a launch is reported whether or not Started is waiting.
 		pids:   make(chan int, 16),
@@ -145,6 +155,11 @@ func (h *puppeted) Start(ctx context.Context, ws *harness.Workspace, resume *har
 	unplayed := h.p.server.Remaining()
 	if boot {
 		if err := h.p.Reply(ctx, h.p.bootReply); err != nil {
+			return nil, err
+		}
+	}
+	if resume != nil && h.p.takeCrashed() {
+		if err := h.p.Reply(ctx, h.p.crashReply); err != nil {
 			return nil, err
 		}
 	}
@@ -335,7 +350,23 @@ func (p *Puppet) Crash(context.Context) error {
 	if cur == nil {
 		return errors.New("scripted: no session has started")
 	}
-	return syscall.Kill(cur.pid, syscall.SIGKILL)
+	if err := syscall.Kill(cur.pid, syscall.SIGKILL); err != nil {
+		return err
+	}
+	p.mu.Lock()
+	p.crashed = p.crashReply != ""
+	p.mu.Unlock()
+	return nil
+}
+
+// takeCrashed says whether the resume about to start follows a kill the
+// harness answers with a turn of its own, once.
+func (p *Puppet) takeCrashed() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	crashed := p.crashed
+	p.crashed = false
+	return crashed
 }
 
 func (p *Puppet) current() (*session, *LongCommand) {
