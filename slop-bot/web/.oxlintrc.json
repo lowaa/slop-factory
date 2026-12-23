@@ -1,0 +1,13 @@
+{
+  "$schema": "../../node_modules/oxlint/configuration_schema.json",
+  "extends": ["../../dev-tools/lint/oxlintrc.base.json"],
+  "overrides": [
+    {
+      "files": ["tests/**/*.spec.mjs"],
+      "rules": {
+        "max-lines-per-function": "off",
+        "no-await-in-loop": "off"
+      }
+    }
+  ]
+}

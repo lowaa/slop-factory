@@ -1,4 +1,4 @@
-import { ApiError, api, setUnauthorizedHandler } from "./api";
+import { ApiError, api, getToken, setUnauthorizedHandler } from "./api";
 import { ActivityPopover } from "./components/activity_popover";
 import { AgentsPanel } from "./components/agents_panel";
 import { Board } from "./components/board";
@@ -10,10 +10,10 @@ import { TicketDrawer } from "./components/ticket_drawer";
 import { openTicketForm } from "./components/ticket_form";
 import { tokenDialog } from "./components/token_dialog";
 import type { ModalHandle } from "./components/modal";
+import { Refresher } from "./refresher";
 import { h, clear } from "./dom";
 import type {
   ActivityEvent,
-  Comment,
   CreateTicketInput,
   InboxMessage,
   PatchTicketInput,
@@ -46,6 +46,8 @@ interface AppState {
   detailError: string | null;
   banner: Banner | null;
   view: ViewMode;
+  // Whether the team workflow is on, once the daemon has said.
+  workflow: boolean | null;
 }
 
 function errorText(error: unknown): string {
@@ -68,6 +70,7 @@ export class App {
     detailError: null,
     banner: null,
     view: "board",
+    workflow: null,
   };
 
   private readonly root: HTMLElement;
@@ -85,11 +88,16 @@ export class App {
   private readonly bannerLink: HTMLAnchorElement;
   private readonly overlayEl: HTMLElement;
 
-  private listSeq = 0;
+  private readonly list = new Refresher(() => this.refreshList());
+  private readonly status = new Refresher(() => this.refreshStatus());
+  private readonly inbox = new Refresher(() => this.refreshInbox());
+  private readonly activity = new Refresher(() => this.refreshActivity());
   private detailSeq = 0;
-  private refreshing: Promise<void> | null = null;
-  private refreshQueued = false;
+  // The ticket a detail read is under way for.
+  private detailLoading: string | null = null;
   private tokenPrompt: Promise<boolean> | null = null;
+  // The user cancelled the token prompt: polling carries on, in case the
+  // daemon starts to answer, but only something they do prompts again.
   private authDismissed = false;
   private pollTimer: number | null = null;
   private inboxMessages: InboxMessage[] = [];
@@ -101,7 +109,7 @@ export class App {
     this.root.replaceChildren();
 
     const header = createHeader({
-      onRefresh: () => void this.refreshNow(true),
+      onRefresh: () => this.userRefresh(),
       onNewTicket: () => this.openCreateDialog(),
       onOpenSettings: () => void this.openSettings(),
       onInbox: () => void this.openInbox(),
@@ -164,18 +172,7 @@ export class App {
         this.inboxPopover.close();
         this.openTicket(ticket);
       },
-      onReply: async (peer, text, ticket) => {
-        try {
-          await api.tell(peer, text);
-        } catch (error) {
-          const message = errorText(error);
-          if (!ticket || !/no such agent|no live agent/i.test(message)) throw error;
-          await api.addComment(ticket, text);
-          await this.refreshInbox();
-          return `That agent has finished — posted your reply as a comment on ticket #${ticket}.`;
-        }
-        await this.refreshInbox();
-      },
+      onReply: (peer, text, ticket) => this.reply(peer, text, ticket),
     });
 
     this.activityPopover = new ActivityPopover({
@@ -192,7 +189,7 @@ export class App {
     const shell = h("div", { class: "app-shell" }, header.el, this.bannerEl, main);
     this.root.append(shell, this.drawer.el, this.inboxPopover.el, this.activityPopover.el, this.agentsPanel.el, this.overlayEl);
 
-    setUnauthorizedHandler(() => this.requireToken());
+    setUnauthorizedHandler((background) => this.requireToken(background));
 
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible") this.tick();
@@ -261,46 +258,31 @@ export class App {
   // --- refresh -----------------------------------------------------------
 
   private tick(): void {
-    if (document.visibilityState !== "visible") return;
-    if (this.tokenPrompt || this.authDismissed) return;
-    void this.refreshNow();
+    if (document.visibilityState !== "visible" || this.tokenPrompt) return;
+    for (const one of [this.list, this.status, this.inbox, this.activity]) one.poll();
+    if (this.detailLoading !== this.state.selectedId) void this.refreshDetail();
   }
 
-  // Coalesces refreshes: a poll and a post-mutation refresh never overlap,
-  // and a request that arrives mid-refresh runs once more afterwards.
-  private refreshNow(showBusy = false): Promise<void> {
-    if (this.refreshing) {
-      this.refreshQueued = true;
-      return this.refreshing;
-    }
-    this.refreshing = (async () => {
-      try {
-        if (showBusy) this.headerView.setRefreshing(true);
-        await Promise.all([this.refreshList(), this.refreshDetail(), this.refreshInbox(), this.refreshStatus(), this.refreshActivity()]);
-        while (this.refreshQueued) {
-          this.refreshQueued = false;
-          await Promise.all([this.refreshList(), this.refreshDetail(), this.refreshInbox(), this.refreshStatus(), this.refreshActivity()]);
-        }
-      } finally {
-        this.refreshing = null;
-        if (showBusy) this.headerView.setRefreshing(false);
-      }
-    })();
-    return this.refreshing;
+  private userRefresh(): void {
+    this.authDismissed = false;
+    void this.refreshNow(true);
+  }
+
+  private async refreshNow(showBusy = false): Promise<void> {
+    if (showBusy) this.headerView.setRefreshing(true);
+    await Promise.all([this.list.run(), this.refreshDetail(), this.inbox.run(), this.status.run(), this.activity.run()]);
+    if (showBusy) this.headerView.setRefreshing(false);
   }
 
   private async refreshList(): Promise<void> {
-    const seq = ++this.listSeq;
     try {
-      const tickets = await api.listTickets();
-      if (seq !== this.listSeq) return;
-      this.state.tickets = tickets;
+      this.state.tickets = await api.listTickets();
+      this.authDismissed = false;
       this.state.loaded = true;
       this.state.listError = null;
       if (this.state.banner?.kind === "refresh") this.state.banner = null;
       this.renderAll();
     } catch (error) {
-      if (seq !== this.listSeq) return;
       const message = errorText(error);
       if (!this.state.loaded) {
         this.state.listError = isAuthError(error) ? "Not authenticated. Set an API token to load tickets." : message;
@@ -315,6 +297,7 @@ export class App {
     const id = this.state.selectedId;
     if (!id) return;
     const seq = ++this.detailSeq;
+    this.detailLoading = id;
     try {
       const detail = await api.getTicket(id);
       if (seq !== this.detailSeq || this.state.selectedId !== id) return;
@@ -332,6 +315,8 @@ export class App {
       const message = errorText(error);
       this.state.detailError = message;
       if (!this.state.detail) this.drawer.update(null, message);
+    } finally {
+      if (seq === this.detailSeq) this.detailLoading = null;
     }
   }
 
@@ -340,6 +325,10 @@ export class App {
       const status = await api.status();
       const agents = status.agents ?? [];
       this.headerView.setAgents(agents.length);
+      if (status.workflow !== undefined && status.workflow !== this.state.workflow) {
+        this.state.workflow = status.workflow;
+        this.renderState();
+      }
       if (this.agentsPanel.isOpen()) this.agentsPanel.show(agents, this.state.tickets);
     } catch (error) {
       if (this.agentsPanel.isOpen()) this.agentsPanel.setError(errorText(error));
@@ -364,7 +353,7 @@ export class App {
     if (this.inboxPopover.isOpen()) this.inboxPopover.close();
     if (this.agentsPanel.isOpen()) this.agentsPanel.close();
     this.activityPopover.open();
-    void this.refreshActivity();
+    void this.activity.run();
   }
 
   private async openAgents(): Promise<void> {
@@ -375,7 +364,7 @@ export class App {
     if (this.inboxPopover.isOpen()) this.inboxPopover.close();
     if (this.activityPopover.isOpen()) this.activityPopover.close();
     this.agentsPanel.open();
-    void this.refreshStatus();
+    void this.status.run();
   }
 
   private setView(view: ViewMode): void {
@@ -386,11 +375,26 @@ export class App {
   }
 
   private updateViews(): void {
-    if (this.state.view === "graph") {
-      this.graph.update(this.state.tickets, this.state.selectedId);
-    } else {
-      this.board.update(this.state.tickets, this.state.selectedId);
+    const { tickets, selectedId, view, workflow } = this.state;
+    // Until the daemon says, a ticket with a workflow record says it is on:
+    // the daemon sends none while it is off.
+    const workflowOn = workflow ?? tickets.some((ticket) => ticket.workflow);
+    if (view === "graph") this.graph.update(tickets, selectedId, workflowOn);
+    else this.board.update(tickets, selectedId, workflowOn);
+  }
+
+  // An agent that has finished can't be told anything: its ticket can.
+  private async reply(peer: string, text: string, ticket: string): Promise<string | undefined> {
+    let note: string | undefined;
+    try {
+      await api.tell(peer, text);
+    } catch (error) {
+      if (!ticket || !/no such agent|no live agent/i.test(errorText(error))) throw error;
+      await api.addComment(ticket, text);
+      note = `That agent has finished — posted your reply as a comment on ticket #${ticket}.`;
     }
+    void this.inbox.run();
+    return note;
   }
 
   private async openInbox(): Promise<void> {
@@ -403,7 +407,7 @@ export class App {
     this.inboxPopover.open();
     if (this.inboxMessages.length === 0) this.inboxPopover.setLoading(true);
     else this.inboxPopover.show(this.inboxMessages, this.inboxUnread);
-    void this.refreshInbox();
+    void this.inbox.run();
   }
 
   private async markPeerRead(peer: string): Promise<void> {
@@ -424,7 +428,7 @@ export class App {
     try {
       if (this.inboxPopover.isOpen()) {
         const [unread, log] = await Promise.all([api.inbox(), api.inboxLog()]);
-        const history = log.slice(-200).sort((a, b) => a.id - b.id);
+        const history = log.slice(-200).toSorted((a, b) => a.id - b.id);
         this.inboxMessages = history;
         this.inboxUnread = unread;
         this.inboxPopover.show(history, unread);
@@ -483,7 +487,7 @@ export class App {
                 type: "button",
                 class: "btn btn--primary",
                 "data-testid": "retry",
-                onclick: () => void this.refreshNow(true),
+                onclick: () => this.userRefresh(),
               },
               "Retry",
             ),
@@ -531,8 +535,7 @@ export class App {
     const graph = this.state.view === "graph";
     this.boardEl.hidden = graph;
     this.graph.el.hidden = !graph;
-    if (graph) this.graph.update(tickets, this.state.selectedId);
-    else this.board.update(tickets, this.state.selectedId);
+    this.updateViews();
   }
 
   private renderFeedback(node: HTMLElement): void {
@@ -587,43 +590,43 @@ export class App {
 
   // --- auth --------------------------------------------------------------
 
-  private requireToken(): Promise<boolean> {
-    if (!this.tokenPrompt) {
-      this.tokenPrompt = tokenDialog({
-        reason: "The daemon rejected the request (401). Enter an API token to continue.",
-      })
-        .then((result) => {
-          this.authDismissed = !result.saved;
-          this.headerView.update(this.state.tickets);
-          return result.saved && result.token !== null;
-        })
-        .finally(() => {
-          this.tokenPrompt = null;
-        });
-    }
-    return this.tokenPrompt;
+  private async requireToken(background: boolean): Promise<boolean> {
+    if (this.tokenPrompt) return this.tokenPrompt;
+    if (background && this.authDismissed) return false;
+    const saved = await this.promptForToken("The daemon rejected the request (401). Enter an API token to continue.");
+    this.authDismissed = !saved;
+    return saved;
   }
 
   private async openSettings(): Promise<void> {
     if (this.tokenPrompt) return;
-    const result = await tokenDialog();
-    this.authDismissed = !result.saved;
-    this.headerView.update(this.state.tickets);
-    if (result.saved) void this.refreshNow(true);
+    const before = getToken();
+    const saved = await this.promptForToken();
+    if (saved || getToken() !== before) this.userRefresh();
+  }
+
+  // Resolves true when a token was saved. One prompt at a time: whatever else
+  // is refused meanwhile waits for its answer.
+  private promptForToken(reason?: string): Promise<boolean> {
+    this.tokenPrompt = tokenDialog({ reason })
+      .then((result) => {
+        this.headerView.update(this.state.tickets);
+        return result.saved && result.token !== null;
+      })
+      .finally(() => {
+        this.tokenPrompt = null;
+      });
+    return this.tokenPrompt;
   }
 
   // --- mutations ---------------------------------------------------------
-
-  private async afterMutation(): Promise<void> {
-    await this.refreshNow();
-  }
 
   private openCreateDialog(): void {
     openTicketForm({
       mode: "create",
       onSubmit: async (payload) => {
         await api.createTicket(payload as CreateTicketInput);
-        await this.afterMutation();
+        void this.refreshNow();
       },
     });
   }
@@ -637,7 +640,7 @@ export class App {
         const { assignee, ...patch } = payload as PatchTicketInput;
         if (Object.keys(patch).length > 0) await api.patchTicket(ticket.id, patch);
         if (assignee !== undefined) await api.assignTicket(ticket.id, assignee);
-        await this.afterMutation();
+        void this.refreshNow();
       },
       onDelete: () => {
         void this.deleteTicket(ticket, () => modal?.close());
@@ -665,27 +668,20 @@ export class App {
       return;
     }
     if (deleted?.note) this.setBanner({ kind: "action", text: deleted.note });
+    this.drawer.forget(ticket.id);
     onDeleted?.();
     if (this.state.selectedId === ticket.id) this.closeTicket();
-    await this.afterMutation();
+    void this.refreshNow();
   }
 
   private async decideTicket(id: string, action: "approve" | "request-changes", comment: string): Promise<void> {
-    try {
-      await api.decideTicket(id, action, comment);
-    } catch (error) {
-      throw new Error(errorText(error));
-    }
-    await this.afterMutation();
+    await api.decideTicket(id, action, comment);
+    // Its buttons stay disabled until the ticket shows where it went.
+    await Promise.all([this.list.run(), this.refreshDetail()]);
   }
 
   private async addComment(id: string, body: string): Promise<void> {
-    let comment: Comment;
-    try {
-      comment = await api.addComment(id, body);
-    } catch (error) {
-      throw new Error(errorText(error));
-    }
+    const comment = await api.addComment(id, body);
     // Merge the new comment straight into what is on screen so the thread
     // updates before the (slower) list/detail refresh lands.
     const apply = (ticket: Ticket): Ticket => {
@@ -698,6 +694,6 @@ export class App {
       this.drawer.update(this.state.detail, null);
     }
     this.state.tickets = this.state.tickets.map((t) => (t.id === id ? apply(t) : t));
-    await this.afterMutation();
+    void this.refreshNow();
   }
 }

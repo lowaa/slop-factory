@@ -228,6 +228,8 @@ type Status struct {
 	Budget      int         `json:"budget"`
 	Outstanding int         `json:"outstanding"`
 	Pools       []PoolUsage `json:"pools,omitempty"`
+	// Workflow is whether the team workflow is on.
+	Workflow bool `json:"workflow"`
 	// Limits are the harnesses' plan allowances, as last reported.
 	Limits []HarnessLimit `json:"limits"`
 	// Settings are the values the daemon runs with, outside the harness

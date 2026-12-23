@@ -295,7 +295,11 @@ export function openTicketForm(options: TicketFormOptions): ModalHandle {
     const urgent = Boolean(urgentInput?.checked);
     if (urgent !== Boolean(editingTicket.urgent)) patch.urgent = urgent;
     const reason = urgentReasonInput?.value.trim() ?? "";
-    if (urgent && reason !== (editingTicket.urgent_reason ?? "")) patch.urgent_reason = reason;
+    if (urgent && reason !== (editingTicket.urgent_reason ?? "")) {
+      // The daemon takes a reason only with the flag it explains.
+      patch.urgent = true;
+      patch.urgent_reason = reason;
+    }
     if (!urgent && editingTicket.urgent_reason) patch.urgent_reason = "";
     return patch;
   };

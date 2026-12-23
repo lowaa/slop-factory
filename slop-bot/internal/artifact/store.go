@@ -114,6 +114,51 @@ func (s *Store) Attach(ctx context.Context, by ident.Principal, u *Upload) (*Rev
 	return s.upload(ctx, by, &Revision{}, u)
 }
 
+// AttachToTicket stores an input that lives as long as ticket does. An agent
+// attaches only to its own.
+func (s *Store) AttachToTicket(ctx context.Context, by ident.Principal, ticket ident.TicketID, u *Upload) (*Revision, error) {
+	if !by.Valid() || ticket == "" || u.Repo != "" {
+		return nil, ErrScope
+	}
+	if !by.IsUser() {
+		if ticket != by.Ticket {
+			return nil, ErrScope
+		}
+		if _, err := s.publisher(ctx, by, ""); err != nil {
+			return nil, err
+		}
+	}
+	return s.upload(ctx, by, &Revision{Ticket: string(ticket)}, u)
+}
+
+// DropTicket deletes what was attached to a deleted ticket. What its agents
+// published stays: it is the record of their work.
+func (s *Store) DropTicket(ctx context.Context, ticket ident.TicketID) error {
+	if ticket == "" {
+		return ErrScope
+	}
+	var dropped []string
+	err := s.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		if err := tx.NewRaw("SELECT id FROM attachments WHERE ticket=?", ticket).Scan(ctx, &dropped); err != nil {
+			return err
+		}
+		// Unpublished first, so a crash before the bytes go leaves what
+		// recoverUploads collects.
+		if _, err := tx.NewRaw("UPDATE objects SET sha256=NULL WHERE id IN (SELECT id FROM attachments WHERE ticket=?)", ticket).Exec(ctx); err != nil {
+			return err
+		}
+		_, err := tx.NewRaw("DELETE FROM attachments WHERE ticket=?", ticket).Exec(ctx)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	for _, id := range dropped {
+		err = errors.Join(err, s.discard(ctx, id))
+	}
+	return err
+}
+
 func (s *Store) upload(ctx context.Context, by ident.Principal, r *Revision, u *Upload) (*Revision, error) {
 	title := strings.TrimSpace(u.Title)
 	if title == "" || len(title) > 256 || !utf8.ValidString(title) || strings.IndexFunc(title, unicode.IsControl) >= 0 {

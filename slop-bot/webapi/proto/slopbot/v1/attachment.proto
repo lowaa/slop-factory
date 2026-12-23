@@ -6,7 +6,7 @@ import "slopbot/v1/options.proto";
 
 option go_package = "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/v1;slopbotv1";
 
-// AttachmentService stores images uploaded by the kanban UI.
+// AttachmentService stores the images in tickets and messages.
 service AttachmentService {
   rpc UploadAttachment(UploadAttachmentRequest) returns (UploadAttachmentResponse) {
     option (caller) = CALLER_ANY;
@@ -17,6 +17,9 @@ message UploadAttachmentRequest {
   string filename = 1;
   string content_type = 2;
   string data = 3;
+  // The ticket the image is for: it goes when the ticket does. An agent's
+  // is always its own.
+  string ticket = 4;
 }
 
 message UploadAttachmentResponse {

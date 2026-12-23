@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -126,4 +127,36 @@ func TestMalformedCredentialsNeverGrantUserAccess(t *testing.T) {
 		h.ServeHTTP(rec, req)
 		assert.Equal(t, http.StatusUnauthorized, rec.Code)
 	}
+}
+
+type deadlines struct {
+	*httptest.ResponseRecorder
+	read, write time.Time
+}
+
+func (d *deadlines) SetReadDeadline(t time.Time) error  { d.read = t; return nil }
+func (d *deadlines) SetWriteDeadline(t time.Time) error { d.write = t; return nil }
+
+// The web listener gives a small request seconds; a phone sending an image
+// needs minutes. A route that sets no time of its own keeps the listener's.
+func TestARoutesTimeoutReplacesTheListeners(t *testing.T) {
+	t.Parallel()
+	s := NewServer(&ServerOptions{Logger: quiet})
+	Handle(s, api.UploadAttachmentRoute, func(*Request, *api.NewImage) (*api.Image, error) { return &api.Image{}, nil })
+	Handle(s, api.TellRoute, func(*Request, *api.Tell) (*api.Told, error) { return &api.Told{}, nil })
+	call := func(path string) *deadlines {
+		w := &deadlines{ResponseRecorder: httptest.NewRecorder()}
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader("{}"))
+		req.Header.Set(APIVersionHeader, strconv.Itoa(api.Version))
+		s.Handler(nil).ServeHTTP(w, req)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		return w
+	}
+	before := time.Now()
+	up := call("/v1/attachments")
+	assert.False(t, up.read.Before(before.Add(api.TransferTimeout)), "read by %s", up.read)
+	assert.False(t, up.write.Before(before.Add(api.TransferTimeout)), "written by %s", up.write)
+	small := call("/v1/tell")
+	assert.Zero(t, small.read)
+	assert.Zero(t, small.write)
 }

@@ -399,6 +399,8 @@ type statusReader struct {
 		Effective() []config.Setting
 		Default() *liveconfig.Default
 	}
+	// workflow is whether the team workflow is on.
+	workflow func() bool
 	// attention is what needs the user; nil leaves it out.
 	attention *attention.Collector
 }
@@ -410,7 +412,7 @@ func (s *statusReader) read(ctx context.Context, by ident.Principal) (*api.Statu
 	if err != nil {
 		return nil, err
 	}
-	out := &api.Status{Agents: []api.AgentStatus{}, Autonomy: s.autonomy.Autonomous(ctx), Budget: s.cfg.AutonomyBudget(),
+	out := &api.Status{Agents: []api.AgentStatus{}, Autonomy: s.autonomy.Autonomous(ctx), Budget: s.cfg.AutonomyBudget(), Workflow: s.workflow(),
 		Limits: []api.HarnessLimit{}, Settings: apiSettings(s.settings.Effective()), DefaultHarness: apiDefault(s.settings.Default())}
 	host, err := s.live.Host(ctx)
 	if err != nil {

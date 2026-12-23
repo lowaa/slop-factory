@@ -438,21 +438,22 @@ func (d *Daemon) routes() {
 			githubProjects[r.Name] = r.Project
 		}
 	}
-	views := &views{svc: svc, reviews: d.state.Reviews, workflow: d.state.Workflow, githubProjects: githubProjects}
+	workflowOn := func() bool { return d.live.Current().Workflow.Enabled }
+	views := &views{svc: svc, workflowOn: workflowOn, reviews: d.state.Reviews, workflow: d.state.Workflow, githubProjects: githubProjects}
 	debts := debt.New(&debt.Options{Store: d.state.Debts, Tickets: ticketStatus{d.tickets}, Config: d.live})
 	tr := &ticketRoutes{svc: svc, views: views, reviews: d.reviews, mover: d.agents, history: d.state.Agents,
 		debt: debts, audits: d.triggers, workflow: d.state.Workflow, workflowSessions: d.state.WorkflowSessions,
-		cfg: d.live, notify: d.agents, decider: d.agents, logger: o.Logger}
+		cfg: d.live, notify: d.agents, decider: d.agents, images: d.artifacts, logger: o.Logger}
 	tr.register(d.server)
 	(&artifactRoutes{store: d.artifacts}).register(d.server)
 	(&debtRoutes{log: debts}).register(d.server)
-	(&attachmentRoutes{dir: d.attachmentsDir, logger: o.Logger}).register(d.server)
+	(&attachmentRoutes{store: d.artifacts, tickets: svc}).register(d.server)
 	ar := &agentRoutes{
 		agents: d.agents, history: d.state.Agents, inbox: d.state.Messages, asks: d.state.Messages, tickets: svc, views: views,
 		events: d.state.Events, autonomy: auto, guard: d.guard,
 		status: &statusReader{agents: d.state.Agents, live: d.agents, tickets: svc, activity: d.state.Events, reviews: d.state.Reviews,
 			feed: d.tickets, now: o.Clock.Now,
-			debt: debts, autonomy: auto, cfg: o.Config, settings: d.live, triggers: d.triggers,
+			debt: debts, autonomy: auto, cfg: o.Config, settings: d.live, workflow: workflowOn, triggers: d.triggers,
 			attention: d.attention(svc)},
 	}
 	ar.register(d.server)

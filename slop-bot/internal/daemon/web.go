@@ -122,7 +122,7 @@ func (d *Daemon) legacyWebHandler() func(http.ResponseWriter, *http.Request) boo
 	}
 	// Attachment files are read straight from <img src>; control API paths
 	// stay private to the socket and are only mounted under /kanban/v1/.
-	mux.Handle("/v1/attachments/", serveAttachment(d.attachmentsDir))
+	mux.Handle("/v1/attachments/", &imageFiles{dir: d.attachmentsDir, store: d.artifacts})
 	apiHandler := http.StripPrefix("/kanban", d.webAPIHandler())
 	mux.Handle("/kanban/v1/", apiHandler)
 	mux.Handle("/kanban/v1", apiHandler)

@@ -196,8 +196,10 @@ func (s *setFlags) change(f *pflag.FlagSet) (*api.TicketChange, error) {
 		ch.AutoMerge = &s.autoMerge
 	}
 	if f.Changed("urgent") {
-		ch.Urgent, ch.UrgentReason = &s.urgent, s.reason
+		ch.Urgent = &s.urgent
 	}
+	// Sent without --urgent too, for the daemon to refuse, not drop.
+	ch.UrgentReason = s.reason
 	if f.Changed("background") {
 		ch.Background = &s.background
 	}

@@ -346,6 +346,8 @@ reservations at startup.
 
 Worker publications in `revisions` retain the ticket, repo and agent IDs
 independently of agent history. The developer owns inputs in `attachments`.
+One with a `ticket` is an image from the kanban page, and is deleted with
+that ticket.
 Each table references `objects.id`. Store this UUID as
 `conversation.ArtifactRef.RevisionID` for chat and feedback. Build an
 `artifact.Reference` from that ID and the expected publication ticket

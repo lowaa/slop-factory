@@ -1,5 +1,5 @@
 {
-  "name": "slop-bot-web",
+  "name": "@slop-factory/slop-bot-kanban",
   "private": true,
   "version": "0.0.0",
   "type": "module",
@@ -9,15 +9,15 @@
     "mock": "node mock/server.mjs",
     "build": "vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "../../node_modules/typescript-native/bin/tsc --noEmit",
     "test": "../../node_modules/.bin/playwright test",
     "test:desktop": "../../node_modules/.bin/playwright test --project=desktop",
     "test:mobile": "../../node_modules/.bin/playwright test --project=mobile"
   },
   "devDependencies": {
-    "sass": "^1.109.0",
-    "typescript": "^7.1.2",
-    "vite": "^8.4.4"
+    "sass": "^1.108.2",
+    "typescript": "~6.0.2",
+    "vite": "^8.4.1"
   },
   "dependencies": {
     "dompurify": "^3.5.1",

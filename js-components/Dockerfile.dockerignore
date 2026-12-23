@@ -37,6 +37,7 @@
 # The legal tables privacy's legal_table_fixtures.test.ts holds its fixtures to.
 !testdata/go-server-kit/privacy/inventory/testdata
 
+!slop-bot/web/package.json
 !slop-bot/frontend/package.json
 !slop-bot/frontend/index.html
 !slop-bot/frontend/test.sh
