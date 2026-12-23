@@ -23,7 +23,7 @@ import (
 
 	"mvdan.cc/sh/v3/syntax"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/harness"
 )
 
 // Kind is what sort of merge a tool call was found to be.

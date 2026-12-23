@@ -11,8 +11,8 @@ import (
 	"github.com/creack/pty"
 	"golang.org/x/sys/unix"
 
+	"github.com/lowaa/slop-factory/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 )
 
 type process struct {

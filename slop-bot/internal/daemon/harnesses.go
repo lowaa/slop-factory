@@ -6,12 +6,13 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/lowaa/slop-factory/harness"
+	"github.com/lowaa/slop-factory/harness/registry"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
+	"github.com/lowaa/slop-factory/slop-bot/internal/version"
 
 	// The harnesses this build runs, in registry.Builtin.
-	_ "github.com/lowaa/slop-factory/slop-bot/internal/harness/builtin"
+	_ "github.com/lowaa/slop-factory/harness/builtin"
 )
 
 // Harnesses is the harnesses the daemon runs, by configured name. A reload
@@ -115,7 +116,7 @@ func (d *Daemon) buildHarnesses() (*Harnesses, error) {
 // built are in skipped, with why.
 func (d *Daemon) buildEach(hcs map[string]*config.HarnessConfig, names []string) (built map[string]harness.AIHarness, skipped map[string]string, err error) {
 	built, skipped = map[string]harness.AIHarness{}, map[string]string{}
-	deps := &registry.Deps{Logger: d.opts.Logger, Clock: d.opts.Clock, Gate: d.guard}
+	deps := &registry.Deps{Logger: d.opts.Logger, Clock: d.opts.Clock, ClientVersion: version.String(), Gate: d.guard}
 	var noTUI, noRPC error
 	for _, name := range names {
 		hc := hcs[name]
@@ -161,5 +162,5 @@ func (d *Daemon) chatDriver(name string, hc *config.HarnessConfig) harness.AIHar
 	if !ok || dr.TUI {
 		return nil
 	}
-	return dr.Build(&registry.Deps{Logger: d.opts.Logger, Clock: d.opts.Clock})
+	return dr.Build(&registry.Deps{Logger: d.opts.Logger, Clock: d.opts.Clock, ClientVersion: version.String()})
 }

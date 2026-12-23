@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/lowaa/slop-factory/harness/versions"
 	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/versions"
 )
 
 // ErrGoTooOld means the Go a build would run on is older than the source

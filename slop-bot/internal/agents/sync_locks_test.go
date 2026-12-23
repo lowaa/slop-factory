@@ -5,7 +5,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
+	"github.com/lowaa/slop-factory/harness/testwait"
 )
 
 // Keeping one ticket's agent in step doesn't hold up another's: a sync

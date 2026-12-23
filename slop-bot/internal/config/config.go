@@ -19,7 +19,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
+	"github.com/lowaa/slop-factory/harness/registry"
 	"go.yaml.in/yaml/v3"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/forge"

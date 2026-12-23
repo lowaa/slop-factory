@@ -43,7 +43,7 @@ jobs:
       - id: affected
         env:
           PROJECTS: dev-tools dev-tools/gate dev-tools/mutation dev-tools/quality js-components slop-bot slop-bot/web slop-review slop-tickets
-          GO_LIBRARIES: ticketing
+          GO_LIBRARIES: harness ticketing
         run: |
           affected() { dev-tools/ci/affected.sh --merge --json "$@"; }
           read -ra projects <<< "${PROJECTS}"
@@ -72,6 +72,8 @@ jobs:
       # The API's schema: linted, generated and compatible with main's.
       - if: matrix.lib == 'ticketing'
         run: ticketing/api/check.sh
+      - if: matrix.lib == 'harness'
+        run: harness/quality.sh
 
   # The repo-wide linters (knip, jscpd, gopins, shellcheck, shfmt): what
   # `lint.sh --changed` runs beside the changed projects' runners, which

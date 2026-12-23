@@ -7,7 +7,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
+	"github.com/lowaa/slop-factory/harness/fake"
 )
 
 func main() {

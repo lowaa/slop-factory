@@ -24,6 +24,7 @@ updates:
       - /dev-tools/lint
       - /dev-tools/mutation
       - /dev-tools/quality
+      - /harness
       - /slop-bot
       - /slop-review
       - /slop-review/report

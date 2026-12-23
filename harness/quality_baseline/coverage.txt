@@ -1,0 +1,33 @@
+# Statement coverage: <package> <percent>, then the total. Written by
+# quality.sh; see dev-tools/quality/README.md.
+. 100.0
+./adapter 100.0
+./agentproc 97.5
+./agy 93.0
+./agy/agytest 86.2
+./builtin 100.0
+./claudecode 97.4
+./cmd/gencodexproto 84.9
+./codex 92.8
+./conformance 97.5
+./conformance/scripted 92.1
+./driverkit 100.0
+./fake 94.6
+./fake/faketest 95.5
+./pi 94.8
+./registry 100.0
+./registry/probetest 97.5
+./rpcdriver 98.7
+./rpcdriver/rpctest 95.5
+./rpchost 86.2
+./rpchost/rpchosttest 91.3
+./scriptedmodel 94.5
+./sessionhost 95.5
+./sessionhost/tmuxtest 98.3
+./shellwords 100.0
+./testexec 100.0
+./testwait 89.4
+./transcript 93.1
+./tuidriver 90.5
+./versions 100.0
+total 93.6

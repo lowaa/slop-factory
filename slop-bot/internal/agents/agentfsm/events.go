@@ -6,7 +6,7 @@ import (
 
 	"github.com/lowaa/go-statechart/chartactor"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/harness"
 )
 
 // Kind is an event's kind, which transitions match on. It starts at 1, so a

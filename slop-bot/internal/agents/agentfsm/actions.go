@@ -9,8 +9,8 @@ import (
 
 	"github.com/lowaa/go-statechart"
 
+	"github.com/lowaa/slop-factory/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 )
 
 type (
