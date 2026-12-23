@@ -249,7 +249,11 @@ func (d *Daemon) open(ctx context.Context) error {
 		return err
 	}
 	if d.backend, err = backends.Open(ctx, &backends.Options{Config: o.Config, Live: d.live, Paths: o.Paths, Logger: o.Logger, Clock: o.Clock,
-		User: d.user, Machine: d.machine, Writes: d.state.Writes}); err != nil {
+		User: d.user, Machine: d.machine, Writes: d.state.Writes,
+		PendingWorkflow: func(ctx context.Context, id ident.TicketID) (bool, error) {
+			rows, err := d.state.WorkflowJournal.ForTicket(ctx, id)
+			return len(rows) > 0, err
+		}}); err != nil {
 		return err
 	}
 	d.tickets = d.backend.System

@@ -1,6 +1,7 @@
 # Statement coverage: <package> <percent>, then the total. Written by
 # quality.sh; see dev-tools/quality/README.md.
 ./cmd/slop-voice 87.5
+./cmd/slop-voice-test 94.1
 ./internal/cli 98.9
 ./internal/config 99.3
 ./internal/content 99.1
@@ -22,4 +23,6 @@
 ./internal/speakable 99.7
 ./internal/speechtest 98.0
 ./internal/summary 98.4
+./internal/voiceapi 98.6
+./internal/voicetest 96.0
 total 97.7

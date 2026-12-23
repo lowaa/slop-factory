@@ -3,6 +3,7 @@ package local
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -379,6 +380,42 @@ func (s *System) loadWorkflow(ctx context.Context, db sqlitex.Q, n int64) (*tick
 	}, nil
 }
 
+func (s *System) parentAllowsDelivery(ctx context.Context, tx *sqlitex.Tx, n int64, machine ident.MachineID, by ident.Principal, cur *tickets.Ticket, progress *tickets.WorkflowProgress) (bool, error) {
+	if progress == nil || progress.DeliveredMessageID <= 0 || len(progress.AppliedEffects) > 0 {
+		return false, nil
+	}
+	wf, err := s.loadWorkflow(ctx, tx, n)
+	if err != nil {
+		return false, nil
+	}
+	parent := tickets.WorkflowParent(wf)
+	if parent == "" {
+		return false, nil
+	}
+	pn, _ := s.parseID(parent)
+	var claimed string
+	_ = tx.NewRaw("SELECT COALESCE(claimed_by, '') FROM tickets WHERE id = ?", pn).Scan(ctx, &claimed)
+	if claimed == "" || claimed != string(machine) {
+		return false, nil
+	}
+	return tickets.CheckWorkflowProgressFromParent(by, cur, progress) == nil, nil
+}
+
+func (s *System) checkProgress(by ident.Principal, cur *tickets.Ticket, machine ident.MachineID, progress *tickets.WorkflowProgress, check func(ident.Principal, *tickets.Ticket, ident.MachineID, *tickets.WorkflowProgress) error, ctx context.Context, tx *sqlitex.Tx, n int64) error {
+	err := check(by, cur, machine, progress)
+	if err == nil {
+		return nil
+	}
+	if !errors.Is(err, tickets.ErrClaimed) {
+		return err
+	}
+	allowed, _ := s.parentAllowsDelivery(ctx, tx, n, machine, by, cur, progress)
+	if allowed {
+		return nil
+	}
+	return err
+}
+
 // RecordWorkflowProgress implements tickets.TicketingSystem. It advances the
 // delivered message id monotonically and unions applied effects, so a repeat
 // or an out-of-order update leaves the row at least where it was.
@@ -389,7 +426,7 @@ func (s *System) RecordWorkflowProgress(ctx context.Context, by ident.Principal,
 		if s.call != nil {
 			check = tickets.CheckWorkflowProgress
 		}
-		if err := check(by, cur, machine, progress); err != nil {
+		if err := s.checkProgress(by, cur, machine, progress, check, ctx, tx, n); err != nil {
 			return err
 		}
 		if _, err := s.once(ctx, tx, []any{"workflow-progress", id, machine, by, progress}, func() (*done, error) {

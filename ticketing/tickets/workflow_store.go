@@ -105,19 +105,8 @@ func CheckLocalWorkflowProgress(by ident.Principal, cur *Ticket, machine ident.M
 }
 
 func checkWorkflowProgress(by ident.Principal, cur *Ticket, machine ident.MachineID, progress *WorkflowProgress, requireClaim bool) error {
-	if !by.Valid() {
-		return fmt.Errorf("%w: %s", ErrInvalidPrincipal, by)
-	}
-	if progress == nil {
-		return fmt.Errorf("%w: a workflow progress update is required", ErrInvalid)
-	}
-	if progress.DeliveredMessageID < 0 {
-		return fmt.Errorf("%w: delivered message id %d is negative", ErrInvalid, progress.DeliveredMessageID)
-	}
-	for _, key := range progress.AppliedEffects {
-		if strings.TrimSpace(key) == "" {
-			return fmt.Errorf("%w: an applied effect needs a key", ErrInvalid)
-		}
+	if err := checkWorkflowProgressFields(by, cur, progress); err != nil {
+		return err
 	}
 	if requireClaim {
 		if machine == "" {
@@ -137,6 +126,30 @@ func checkWorkflowProgress(by ident.Principal, cur *Ticket, machine ident.Machin
 		}
 		if cur.ClaimedBy != machine {
 			return fmt.Errorf("%w: %s holds ticket %s, not %s", ErrClaimed, cur.ClaimedBy, cur.ID, machine)
+		}
+	}
+	return nil
+}
+
+// CheckWorkflowProgressFromParent validates a delivery-only progress update
+// made by the host holding the ticket's parent epic claim.
+func CheckWorkflowProgressFromParent(by ident.Principal, cur *Ticket, progress *WorkflowProgress) error {
+	return checkWorkflowProgressFields(by, cur, progress)
+}
+
+func checkWorkflowProgressFields(by ident.Principal, cur *Ticket, progress *WorkflowProgress) error {
+	if !by.Valid() {
+		return fmt.Errorf("%w: %s", ErrInvalidPrincipal, by)
+	}
+	if progress == nil {
+		return fmt.Errorf("%w: a workflow progress update is required", ErrInvalid)
+	}
+	if progress.DeliveredMessageID < 0 {
+		return fmt.Errorf("%w: delivered message id %d is negative", ErrInvalid, progress.DeliveredMessageID)
+	}
+	for _, key := range progress.AppliedEffects {
+		if strings.TrimSpace(key) == "" {
+			return fmt.Errorf("%w: an applied effect needs a key", ErrInvalid)
 		}
 	}
 	return nil

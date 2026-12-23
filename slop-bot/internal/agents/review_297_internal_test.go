@@ -74,3 +74,15 @@ func TestDeliverWorkflowMessageHandlesNoOwnerNoAgentAndNotices(t *testing.T) {
 	}), state.ErrNotFound)
 	assert.NoError(t, m2.WorkflowEffect(ctx, "2", nil, wf, tickets.EffectStopLiveAgents, nil))
 }
+
+func TestAddWorkflowPRsKeepsMergedAndClosedRows(t *testing.T) {
+	t.Parallel()
+	open := map[string]string{"new": "h0"}
+	wf := &tickets.Workflow{Ctx: tickets.WorkflowCtx{PRs: []tickets.PullRequest{
+		{ID: "new", Head: "h1"},
+		{ID: "merged", Head: "h2", Merged: true},
+		{ID: "closed", Head: "h3", Closed: true},
+	}}}
+	addWorkflowPRs(open, wf)
+	assert.Equal(t, map[string]string{"new": "h0", "merged": "h2", "closed": "h3"}, open)
+}

@@ -789,8 +789,20 @@ func TestWorkflowStatusChangeReportsGuardAndStoreErrors(t *testing.T) {
 	_, err = r.svc.Update(ctx, ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Status: &done, Comment: &note}, nil)
 	require.ErrorIs(t, err, boom)
 	r.store.commentErr = nil
+	after, err := r.store.Get(ctx, tk.ID)
+	require.NoError(t, err)
+	assert.Empty(t, after.Comments, "a failed comment leaves none behind")
+
+	tk2 := r.userTicket(t, &tickets.NewTicket{Title: "task2"})
+	_, err = r.store.ImportWorkflow(ctx, ident.UserPrincipal(), &tickets.Workflow{
+		Ticket: tk2.ID, Stage: tickets.StageDevReady, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask},
+	})
+	require.NoError(t, err)
 	r.store.changeErr = boom
-	_, err = r.svc.Update(ctx, ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Status: &done}, nil)
+	_, err = r.svc.Update(ctx, ident.UserPrincipal(), tk2.ID, &tickets.TicketChange{Status: &done, Comment: &note}, nil)
 	require.ErrorIs(t, err, boom)
 	r.store.changeErr = nil
+	after2, err := r.store.Get(ctx, tk2.ID)
+	require.NoError(t, err)
+	assert.Empty(t, after2.Comments, "a refused status change writes no comment")
 }

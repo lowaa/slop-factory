@@ -2,6 +2,7 @@ package memory
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -184,7 +185,17 @@ func (s *Store) RecordWorkflowProgress(_ context.Context, by ident.Principal, id
 	}
 	cur := s.view(n, false)
 	if err := tickets.CheckLocalWorkflowProgress(by, cur, machine, progress); err != nil {
-		return nil, err
+		allowed := false
+		if errors.Is(err, tickets.ErrClaimed) && progress != nil && progress.DeliveredMessageID > 0 && len(progress.AppliedEffects) == 0 {
+			if parent := tickets.WorkflowParent(&stored.workflow); parent != "" {
+				if pn, _, pErr := s.lookup(parent); pErr == nil && s.recs[pn-1].ticket.ClaimedBy == machine {
+					allowed = tickets.CheckWorkflowProgressFromParent(by, cur, progress) == nil
+				}
+			}
+		}
+		if !allowed {
+			return nil, err
+		}
 	}
 	if progress.DeliveredMessageID > stored.workflow.DeliveredMessageID {
 		stored.workflow.DeliveredMessageID = progress.DeliveredMessageID

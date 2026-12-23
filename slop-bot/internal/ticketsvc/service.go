@@ -260,13 +260,13 @@ func (s *Service) Update(ctx context.Context, by ident.Principal, id ident.Ticke
 			return nil, err
 		}
 	}
+	if err := s.o.Workflow.ApplyStatus(ctx, by, id, statusEvent); err != nil {
+		return nil, err
+	}
 	if comment != nil {
 		if _, err := s.Comment(ctx, by, id, *comment); err != nil {
 			return nil, err
 		}
-	}
-	if err := s.o.Workflow.ApplyStatus(ctx, by, id, statusEvent); err != nil {
-		return nil, err
 	}
 	t, _, err := s.Get(ctx, id)
 	return t, err

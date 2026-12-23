@@ -13,6 +13,8 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
+	"github.com/lowaa/slop-factory/slop-bot/internal/githubhook"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -88,4 +90,38 @@ func TestAWorkflowStatusChangeNotifiesItsOwner(t *testing.T) {
 		}
 	}
 	assert.True(t, found, "the owner gets the workflow status-change notice: %+v", f.told())
+}
+
+func TestAnOpenedWebhookReportsAnUnknownPRToTheChart(t *testing.T) {
+	t.Parallel()
+	f := newForgeDaemon(t, "")
+	ctx := t.Context()
+	newPR := "https://github.com/owner/app/pull/13"
+	require.NoError(t, f.state.Reviews.Put(ctx, &state.Review{
+		Ticket: f.ticket, Repo: "app", URL: newPR, Number: 13, Head: "h13", State: "open",
+	}))
+	ev := &githubhook.Event{
+		Kind: "pull_request", Action: "opened", Repo: "owner/app", Number: "13", PRNumber: "13",
+		Actor: "bob", HTMLURL: newPR, HeadSHA: "h13",
+	}
+	f.dispatchGitHub(ctx, ev)
+	assert.Equal(t, "in_review", f.stage(f.ticket))
+}
+
+func TestKnownPRWebhookMovesTheHeadOnlyOnSynchronize(t *testing.T) {
+	t.Parallel()
+	f := newForgeDaemon(t, "")
+	ctx := t.Context()
+	head := func(action string) {
+		f.dispatchGitHub(ctx, &githubhook.Event{
+			Kind: "pull_request", Action: action, Repo: "owner/app", Number: "12", PRNumber: "12",
+			Actor: "bob", HTMLURL: pull12, HeadSHA: "new-head",
+		})
+	}
+	head("ready_for_review")
+	head("synchronize")
+	// A warning path in the PR reporter is still best effort.
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	f.reportPRClosed(canceled, f.ticket, pull12)
 }

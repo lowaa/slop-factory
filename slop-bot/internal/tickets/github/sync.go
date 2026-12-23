@@ -350,7 +350,7 @@ func (s *System) workflowIssueChange(ctx context.Context, r *repo, i *issue, id 
 			return "", false, err
 		}
 	} else if i.State == "open" && terminal && i.Updated.After(wf.UpdatedAt) {
-		if err := s.reopenIssue(ctx, id); err != nil {
+		if err := s.reopenUnlessPending(ctx, id); err != nil {
 			return "", false, err
 		}
 	}
@@ -368,6 +368,19 @@ func (s *System) workflowIssueChange(ctx context.Context, r *repo, i *issue, id 
 		return tickets.StatusCancelled, true, nil
 	}
 	return "", false, nil
+}
+
+func (s *System) reopenUnlessPending(ctx context.Context, id ident.TicketID) error {
+	if s.pending != nil {
+		pending, err := s.pending(ctx, id)
+		if err != nil {
+			return err
+		}
+		if pending {
+			return nil
+		}
+	}
+	return s.reopenIssue(ctx, id)
 }
 
 func (s *System) markIssueDone(ctx context.Context, r *repo, i *issue, id ident.TicketID) error {

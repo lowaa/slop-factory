@@ -12,6 +12,7 @@ import (
 
 	"google.golang.org/protobuf/encoding/protojson"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/api"
 	pb "github.com/lowaa/slop-factory/ticketing/api/gen/sloptickets/v1"
@@ -61,6 +62,7 @@ type Engine struct {
 	machine  ident.MachineID
 	logger   *slog.Logger
 	locks    sync.Map // ticket id -> *ticketLock
+	deferred sync.Map // ticket id -> retry once the lock is free
 }
 
 type ticketLock struct {
@@ -115,7 +117,10 @@ func (m *Engine) lockTicket(ctx context.Context, id ident.TicketID) (func(), err
 	if err := l.lock(ctx); err != nil {
 		return nil, err
 	}
-	return l.unlock, nil
+	return func() {
+		l.unlock()
+		m.retryDeferred(id)
+	}, nil
 }
 
 func (m *Engine) tryLockTicket(id ident.TicketID) (func(), bool) {
@@ -124,7 +129,21 @@ func (m *Engine) tryLockTicket(id ident.TicketID) (func(), bool) {
 	if !l.tryLock() {
 		return nil, false
 	}
-	return l.unlock, true
+	return func() {
+		l.unlock()
+		m.retryDeferred(id)
+	}, true
+}
+
+func (m *Engine) deferRetry(id ident.TicketID) {
+	m.deferred.Store(id, struct{}{})
+}
+
+func (m *Engine) retryDeferred(id ident.TicketID) {
+	if _, ok := m.deferred.LoadAndDelete(id); !ok {
+		return
+	}
+	m.RetryTicket(context.Background(), id)
 }
 
 // owns reports whether this host may act on the ticket's workflow. A ticket
@@ -374,6 +393,7 @@ func (m *Engine) resumeJournal(ctx context.Context) (map[ident.TicketID]bool, er
 				m.logger.Debug("workflow: journal entry's call still in flight", "ticket", e.TicketID, "request_id", e.RequestID)
 			}
 			pending[ident.TicketID(e.TicketID)] = true
+			m.deferRetry(ident.TicketID(e.TicketID))
 			continue
 		}
 		_, rErr := m.runEntry(ctx, e)
@@ -407,6 +427,62 @@ func (m *Engine) reconcileRows(ctx context.Context, pending map[ident.TicketID]b
 		}
 		m.reconcileTicket(ctx, wf.Ticket)
 	}
+	for _, wf := range rows {
+		if pending[wf.Ticket] {
+			continue
+		}
+		m.deliverChildLeadMessages(ctx, wf)
+	}
+}
+
+// WorkflowMessageRole lets the engine send a task's lead-addressed messages
+// from the host that owns its epic.
+type WorkflowMessageRole interface {
+	WorkflowMessageRole(wf *tickets.Workflow, msg tickets.WorkflowMessage) string
+}
+
+func (m *Engine) deliverChildLeadMessages(ctx context.Context, wf *tickets.Workflow) {
+	if wf == nil || wf.Ctx.Kind != tickets.WorkflowTask || wf.Ctx.Lead == "" {
+		return
+	}
+	parent := tickets.WorkflowParent(wf)
+	if parent == "" {
+		return
+	}
+	owned, err := m.owns(ctx, parent, false)
+	if err != nil || !owned {
+		return
+	}
+	if err := m.deliverLeadMessages(ctx, wf); err != nil {
+		m.logDebug("workflow: child lead message still undelivered", "ticket", wf.Ticket, "err", err)
+	}
+}
+
+func (m *Engine) deliverLeadMessages(ctx context.Context, wf *tickets.Workflow) error {
+	matcher, ok := m.effects.(WorkflowMessageRole)
+	if !ok {
+		return nil
+	}
+	delivered := wf.DeliveredMessageID
+	for _, msg := range wf.Messages {
+		if msg.ID > 0 && delivered >= msg.ID {
+			continue
+		}
+		if msg.ID > 0 && delivered < msg.ID-1 {
+			// An earlier message belongs to the host that holds the ticket.
+			return nil
+		}
+		if matcher.WorkflowMessageRole(wf, msg) != briefing.RoleLead {
+			return nil
+		}
+		if err := m.deliverMessage(ctx, wf, msg); err != nil {
+			return err
+		}
+		if msg.ID > 0 {
+			delivered = msg.ID
+		}
+	}
+	return nil
 }
 
 func (m *Engine) reconcileTicket(ctx context.Context, id ident.TicketID) {
@@ -502,6 +578,7 @@ func (m *Engine) RetryTicket(ctx context.Context, id ident.TicketID) {
 	}
 	unlock, ok := m.tryLockTicket(id)
 	if !ok {
+		m.deferRetry(id)
 		return
 	}
 	defer unlock()
@@ -517,6 +594,14 @@ func (m *Engine) RetryTicket(ctx context.Context, id ident.TicketID) {
 	}
 	owned, err := m.owns(ctx, id, false)
 	if err != nil || !owned {
+		if rows, rErr := m.tickets.ListWorkflows(ctx, false); rErr == nil {
+			for _, rwf := range rows {
+				if rwf.Ticket == id {
+					m.deliverChildLeadMessages(ctx, rwf)
+					break
+				}
+			}
+		}
 		return
 	}
 	wf, err := m.Of(ctx, id)

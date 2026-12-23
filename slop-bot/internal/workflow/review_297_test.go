@@ -193,3 +193,94 @@ func TestResumeFinishesPendingRowEffects(t *testing.T) {
 	require.NoError(t, eng.Resume(ctx))
 	assert.Equal(t, []tickets.Effect{tickets.EffectTellUserMergedWithoutReview}, h.effects, "a recorded key is not repeated")
 }
+
+func TestRetrySkippedBehindASlowChangeLandsWhenItUnlocks(t *testing.T) {
+	t.Parallel()
+	ctx, log, st, _, tix := openEngineTest(t)
+	user := ident.UserPrincipal()
+	tk, err := tix.Create(ctx, user, &tickets.NewTicket{Title: "t", Status: tickets.StatusOpen})
+	require.NoError(t, err)
+	_, err = tix.ImportWorkflow(ctx, user, &tickets.Workflow{
+		Ticket: tk.ID, Stage: tickets.StageDevWorking,
+		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Dev: "dev", Lead: "lead"},
+	})
+	require.NoError(t, err)
+	status := tickets.StatusDiscussion
+	_, err = tix.Update(ctx, user, tk.ID, &tickets.TicketChange{Status: &status})
+	require.NoError(t, err)
+	eng := New(Options{Tickets: tix, Journal: st.WorkflowJournal, Sessions: st.WorkflowSessions,
+		Effects: &tally{}, Logger: log})
+	_, err = eng.Change(ctx, ident.AgentPrincipal("lead", tk.ID), tk.ID, &tickets.WorkflowChange{
+		Event: tickets.WorkflowCancel{WorkflowEventBase: tickets.WorkflowEventBase{
+			Who: tickets.Actor{Kind: tickets.ActorAgent, Agent: "lead"}}},
+	})
+	require.ErrorIs(t, err, tickets.ErrWorkflowRefused)
+	inProgress := tickets.StatusInProgress
+	_, err = tix.Update(ctx, user, tk.ID, &tickets.TicketChange{Status: &inProgress})
+	require.NoError(t, err)
+
+	unlock, err := eng.lockTicket(ctx, tk.ID)
+	require.NoError(t, err)
+	eng.RetryTicket(ctx, tk.ID)
+	entries, err := st.WorkflowJournal.ForTicket(ctx, tk.ID)
+	require.NoError(t, err)
+	require.Len(t, entries, 1, "the busy lock skipped the retry")
+	unlock()
+	entries, err = st.WorkflowJournal.ForTicket(ctx, tk.ID)
+	require.NoError(t, err)
+	assert.Empty(t, entries, "the retry ran once the lock was free")
+}
+
+type leadEffects struct {
+	tally
+	delivered []string
+	roles     map[string]string
+}
+
+func (e *leadEffects) WorkflowMessageRole(_ *tickets.Workflow, msg tickets.WorkflowMessage) string {
+	return e.roles[msg.Body]
+}
+
+func (e *leadEffects) DeliverWorkflowMessage(_ context.Context, _ *tickets.Workflow, msg tickets.WorkflowMessage) error {
+	e.delivered = append(e.delivered, msg.Body)
+	return nil
+}
+
+func TestEpicHostDeliversItsChildsLeadMessage(t *testing.T) {
+	t.Parallel()
+	ctx, log, st, _, tix := openEngineTest(t)
+	user := ident.UserPrincipal()
+	epic, err := tix.Create(ctx, user, &tickets.NewTicket{Title: "epic", Status: tickets.StatusOpen})
+	require.NoError(t, err)
+	child, err := tix.Create(ctx, user, &tickets.NewTicket{Title: "child", Status: tickets.StatusOpen})
+	require.NoError(t, err)
+	_, err = tix.ImportWorkflow(ctx, user, &tickets.Workflow{
+		Ticket: epic.ID, Stage: tickets.StageLeadWorking,
+		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic, Lead: "lead"},
+	})
+	require.NoError(t, err)
+	_, err = tix.ImportWorkflow(ctx, user, &tickets.Workflow{
+		Ticket: child.ID, Stage: tickets.StageApproved, Parent: epic.ID, Epic: epic.ID,
+		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Lead: "lead",
+			PRs: []tickets.PullRequest{{ID: "pr", Head: "h"}}, Approved: map[string]string{"pr": "h"}},
+	})
+	require.NoError(t, err)
+	_, err = tix.Claim(ctx, user, epic.ID, &tickets.Machine{ID: "epic-host"})
+	require.NoError(t, err)
+	_, err = tix.Claim(ctx, user, child.ID, &tickets.Machine{ID: "task-host"})
+	require.NoError(t, err)
+	_, err = tix.ChangeWorkflow(ctx, user, child.ID, &tickets.WorkflowChange{
+		Event: tickets.WorkflowPRMerged{WorkflowEventBase: tickets.WorkflowEventBase{
+			Who: tickets.Actor{Kind: tickets.ActorSystem}}, PR: "pr", Head: "h"},
+		Message: &tickets.NewWorkflowMessage{Body: "LEAD NOTE"},
+	})
+	require.NoError(t, err)
+	eff := &leadEffects{roles: map[string]string{"LEAD NOTE": "lead"}}
+	eng := New(Options{Tickets: tix, Journal: st.WorkflowJournal, Sessions: st.WorkflowSessions,
+		Effects: eff, Machine: "epic-host", Logger: log})
+	require.NoError(t, eng.Resume(ctx))
+	assert.Equal(t, []string{"LEAD NOTE"}, eff.delivered)
+	wf, err := tix.GetWorkflow(ctx, child.ID)
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, wf.DeliveredMessageID)
+}

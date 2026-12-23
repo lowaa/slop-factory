@@ -371,9 +371,6 @@ func gApprove(kind WorkflowKind, merged bool) workflowGuard {
 			if len(e.Reviewed) > 0 {
 				return allPRsMerged(c.PRs) == merged && reviewedMatches(c, ev)
 			}
-			if !openHeadsKnown(c.PRs) {
-				return false
-			}
 			return allPRsMerged(c.PRs) == merged
 		}
 		if kind == WorkflowEpic {

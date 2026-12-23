@@ -227,3 +227,36 @@ func TestWorkflowIssueChangeMissingRowErrorsAndPatchFailure(t *testing.T) {
 	f.reply("PATCH "+left+"/43", errors.New("offline"))
 	require.Error(t, s.markIssueTerminal(ctx, route43, &epicIssue, "alpha:43", tickets.StatusCancelled))
 }
+
+func TestAFinishedTicketWithAPendingChangeIsLeftAlone(t *testing.T) {
+	ctx := t.Context()
+	s, f, a := setupWorkflowIssue(t)
+	closed := a
+	closed.State, closed.Reason, closed.Updated = "closed", "completed", time.Unix(120, 0).UTC()
+	f.reply("GET "+left+"/42", closed)
+	_, err := s.Get(ctx, "alpha:42")
+	require.NoError(t, err)
+	wf, err := s.GetWorkflow(ctx, "alpha:42")
+	require.NoError(t, err)
+	require.Equal(t, tickets.StageDone, wf.Stage)
+
+	reopened := closed
+	reopened.State, reopened.Reason = "open", "reopened"
+	reopened.Updated = wf.UpdatedAt.Add(time.Hour)
+	s.pending = func(context.Context, ident.TicketID) (bool, error) { return true, nil }
+	r, _, err := s.route("alpha:42")
+	require.NoError(t, err)
+	before := len(f.writes)
+	status, override, err := s.workflowIssueChange(ctx, r, &reopened, "alpha:42", wf)
+	require.NoError(t, err)
+	assert.True(t, override)
+	assert.Equal(t, tickets.StatusDone, status)
+	assert.Equal(t, before, len(f.writes), "a pending close leaves the issue alone")
+	wf, err = s.GetWorkflow(ctx, "alpha:42")
+	require.NoError(t, err)
+	assert.Equal(t, tickets.StageDone, wf.Stage)
+
+	s.pending = func(context.Context, ident.TicketID) (bool, error) { return false, errors.New("boom") }
+	_, _, err = s.workflowIssueChange(ctx, r, &reopened, "alpha:42", wf)
+	require.Error(t, err)
+}

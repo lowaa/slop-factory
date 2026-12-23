@@ -303,7 +303,7 @@ func (m *Manager) reportedPRHead(ctx context.Context, a *state.Agent, pr string,
 
 func addWorkflowPRs(open map[string]string, wf *tickets.Workflow) {
 	for _, p := range wf.Ctx.PRs {
-		if p.Merged || p.Closed || p.ID == "" {
+		if p.ID == "" {
 			continue
 		}
 		if _, ok := open[p.ID]; !ok {

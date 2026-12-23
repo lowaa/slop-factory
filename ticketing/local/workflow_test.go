@@ -295,3 +295,59 @@ func TestListWorkflowsReturnsUnfinishedRows(t *testing.T) {
 	_, err = s.ListWorkflows(t.Context(), false)
 	require.Error(t, err)
 }
+
+func TestRecordWorkflowProgressAcceptsParentHostDelivery(t *testing.T) {
+	t.Parallel()
+	b := newBackend(t, &tickets.Config{})
+	s := b.open(t)
+	ctx := t.Context()
+	user := ident.UserPrincipal()
+	epic, err := s.Create(ctx, user, &tickets.NewTicket{Title: "epic", Status: tickets.StatusOpen})
+	require.NoError(t, err)
+	child, err := s.Create(ctx, user, &tickets.NewTicket{Title: "child", Status: tickets.StatusOpen})
+	require.NoError(t, err)
+	orphan, err := s.Create(ctx, user, &tickets.NewTicket{Title: "orphan", Status: tickets.StatusOpen})
+	require.NoError(t, err)
+	_, err = s.ImportWorkflow(ctx, user, &tickets.Workflow{
+		Ticket: epic.ID, Stage: tickets.StageLeadWorking,
+		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic, Lead: "lead"},
+	})
+	require.NoError(t, err)
+	_, err = s.ImportWorkflow(ctx, user, &tickets.Workflow{
+		Ticket: child.ID, Stage: tickets.StageApproved, Parent: epic.ID, Epic: epic.ID,
+		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Lead: "lead"},
+	})
+	require.NoError(t, err)
+	_, err = s.ImportWorkflow(ctx, user, &tickets.Workflow{
+		Ticket: orphan.ID, Stage: tickets.StageDevReady,
+		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask},
+	})
+	require.NoError(t, err)
+	_, err = s.Claim(ctx, user, epic.ID, &tickets.Machine{ID: "epic-host"})
+	require.NoError(t, err)
+	_, err = s.Claim(ctx, user, child.ID, &tickets.Machine{ID: "task-host"})
+	require.NoError(t, err)
+	_, err = s.Claim(ctx, user, orphan.ID, &tickets.Machine{ID: "task-host"})
+	require.NoError(t, err)
+
+	wf, err := s.RecordWorkflowProgress(ctx, user, child.ID, "epic-host", &tickets.WorkflowProgress{DeliveredMessageID: 1})
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, wf.DeliveredMessageID)
+	_, err = s.RecordWorkflowProgress(ctx, user, child.ID, "epic-host", &tickets.WorkflowProgress{
+		DeliveredMessageID: 2, AppliedEffects: []string{"effect"},
+	})
+	require.ErrorIs(t, err, tickets.ErrClaimed)
+	_, err = s.RecordWorkflowProgress(ctx, user, orphan.ID, "epic-host", &tickets.WorkflowProgress{DeliveredMessageID: 1})
+	require.ErrorIs(t, err, tickets.ErrClaimed)
+	_, err = s.RecordWorkflowProgress(ctx, user, child.ID, "other-host", &tickets.WorkflowProgress{DeliveredMessageID: 2})
+	require.ErrorIs(t, err, tickets.ErrClaimed)
+	_, err = s.RecordWorkflowProgress(ctx, user, child.ID, "task-host", nil)
+	require.ErrorIs(t, err, tickets.ErrInvalid)
+
+	noRow, err := s.Create(ctx, user, &tickets.NewTicket{Title: "no row", Status: tickets.StatusOpen})
+	require.NoError(t, err)
+	_, err = s.Claim(ctx, user, noRow.ID, &tickets.Machine{ID: "task-host"})
+	require.NoError(t, err)
+	_, err = s.RecordWorkflowProgress(ctx, user, noRow.ID, "epic-host", &tickets.WorkflowProgress{DeliveredMessageID: 1})
+	require.ErrorIs(t, err, tickets.ErrClaimed)
+}
