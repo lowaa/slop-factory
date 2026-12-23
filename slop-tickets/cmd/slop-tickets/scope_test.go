@@ -20,7 +20,7 @@ const (
 	// budget is the server's size in lines of Go: hand-written, tests apart.
 	// It is meant to stay small enough to read in a sitting. Going over it is
 	// the user's decision, asked for on a ticket, not a number to raise.
-	budget = 5000
+	budget = 2500
 )
 
 // counted is what the budget covers: this module, and what ticketing has

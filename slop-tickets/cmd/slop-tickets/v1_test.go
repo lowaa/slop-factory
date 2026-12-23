@@ -1,0 +1,71 @@
+package main
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// lastV1 is the last commit on main that was built on Connect v1. Hosts are
+// upgraded one at a time, the server first, so its client and server have to
+// work with this build's. This test goes when api.Refuse and api.ReadDetail
+// no longer carry the old ErrorDetail.
+const lastV1 = "f9ade0013a43c2c3f30aa0dc640324eadaf716ca"
+
+func TestTheLastBuildOnConnectV1(t *testing.T) {
+	t.Parallel()
+	old := checkout(t)
+	t.Run("its server, this client", func(t *testing.T) {
+		t.Parallel()
+		against(t, build(t, filepath.Join(old, "slop-tickets")))
+	})
+	t.Run("its client, this server", func(t *testing.T) {
+		t.Parallel()
+		dir := filepath.Join(old, "slop-tickets", "cmd", "slop-tickets")
+		suite, err := os.ReadFile("against_test.go")
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "against_test.go"), suite, 0o600))
+		cmd := exec.CommandContext(t.Context(), "go", "test", "-count=1", "-v", "-run", "^TestAgainst$", ".")
+		cmd.Dir, cmd.Env = dir, append(cmd.Environ(), serverEnv+"="+build(t, "../.."))
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, "%s", out)
+		assert.Contains(t, string(out), "--- PASS: TestAgainst/a_feed_across_a_restart")
+		assert.Contains(t, string(out), "--- PASS: TestAgainst/contract/")
+	})
+}
+
+// checkout is slop-tickets and what it is built from, as of lastV1.
+func checkout(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	command(t, "sh", "-ec", `
+		cd "$(git rev-parse --show-toplevel)"
+		# CI's checkout is one commit deep.
+		git cat-file -e "$1^{commit}" 2> /dev/null || git fetch --quiet --depth=1 origin "$1"
+		git archive --output "$2/old.tar" "$1" go.work.sum slop-tickets ticketing
+		tar -x -C "$2" -f "$2/old.tar"
+		cd "$2"
+		go work init ./slop-tickets ./ticketing`, "sh", lastV1, dir)
+	return dir
+}
+
+// build builds the slop-tickets of the module at dir.
+func build(t *testing.T, dir string) string {
+	t.Helper()
+	bin := filepath.Join(t.TempDir(), "slop-tickets")
+	cmd := exec.CommandContext(t.Context(), "go", "build", "-o", bin, "./cmd/slop-tickets")
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, "%s", out)
+	return bin
+}
+
+func command(t *testing.T, name string, args ...string) {
+	t.Helper()
+	out, err := exec.CommandContext(t.Context(), name, args...).CombinedOutput() // #nosec G204 -- the test's own script
+	require.NoError(t, err, "%s", out)
+}

@@ -10,10 +10,10 @@ package client
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -21,8 +21,9 @@ import (
 	"syscall"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/lowaa/go-server-kit/clock"
+	"github.com/lowaa/go-server-kit/web/rpc"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/lowaa/slop-factory/ticketing/api"
@@ -35,6 +36,9 @@ const (
 	dialTimeout = 5 * time.Second
 	// answerTimeout bounds the wait for an answer to begin.
 	answerTimeout = 30 * time.Second
+	// maxAnswer is Protobuf's own limit: a page's comments have none, and
+	// the kit would otherwise refuse one over 4 MiB.
+	maxAnswer = math.MaxInt32
 )
 
 // ErrAddress is a server URL the token may not be sent to.
@@ -55,10 +59,10 @@ type Options struct {
 
 // Client is the remote system. Close it when done.
 type Client struct {
-	rpc  pb.TicketingServiceClient
-	http *http.Transport
-	log  *slog.Logger
-	feed *feed
+	calls pb.TicketingServiceClient
+	http  *http.Transport
+	log   *slog.Logger
+	feed  *feed
 }
 
 var _ tickets.TicketingSystem = (*Client)(nil)
@@ -88,12 +92,26 @@ func New(o *Options) (*Client, error) {
 		DialContext: dialer.DialContext, TLSHandshakeTimeout: dialTimeout, ResponseHeaderTimeout: answerTimeout,
 		IdleConnTimeout: 90 * time.Second, MaxIdleConnsPerHost: 4,
 	}
-	c := &Client{http: transport, log: o.Logger}
-	c.rpc = pb.NewTicketingServiceClient(&http.Client{
-		Transport: &authorized{next: transport, token: o.Token},
-		// A redirect would take the token elsewhere.
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}, strings.TrimSuffix(o.URL, "/"))
+	conn, err := rpc.NewClient(&rpc.ClientConfig{
+		HTTP: &http.Client{
+			Transport: transport,
+			// A redirect would take the token elsewhere.
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
+		URL: strings.TrimSuffix(o.URL, "/"), Errors: api.Errors, MaxMessage: maxAnswer,
+		Token: func(context.Context) (string, error) {
+			token, err := o.Token()
+			if err != nil {
+				return "", fmt.Errorf("%w: %w", errToken, err)
+			}
+			return token, nil
+		},
+		Interceptors: []connect.ClientInterceptor{api.ReadDetail},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("client: %w", err)
+	}
+	c := &Client{calls: pb.NewTicketingServiceClient(conn), http: transport, log: o.Logger}
 	c.feed = newFeed(c, o.Clock)
 	return c, nil
 }
@@ -108,29 +126,17 @@ func (c *Client) Close() error {
 // errToken is a token that couldn't be read: nothing was sent.
 var errToken = errors.New("client: reading the token")
 
-type authorized struct {
-	next  http.RoundTripper
-	token func() (string, error)
-}
-
-func (a *authorized) RoundTrip(r *http.Request) (*http.Response, error) {
-	token, err := a.token()
-	if err != nil {
-		if r.Body != nil {
-			_ = r.Body.Close()
-		}
-		return nil, fmt.Errorf("%w: %w", errToken, err)
-	}
-	r = r.Clone(r.Context())
-	r.Header.Set("Authorization", "Bearer "+token)
-	return a.next.RoundTrip(r)
-}
-
 // failed is a call's error as this package gives it.
 func failed(err error, write bool) error {
-	decoded, answered := api.DecodeError(err)
-	if answered || errors.Is(err, errToken) || errors.Is(err, ErrAddress) {
-		return decoded
+	switch said := (*rpc.RemoteError)(nil); {
+	case errors.Is(err, errToken), errors.Is(err, ErrAddress):
+		return err
+	case errors.Is(err, rpc.ErrUnknownMethod):
+		return fmt.Errorf("%w (%w)", api.ErrUnsupported, err)
+	case errors.Is(err, rpc.ErrTimeout), errors.Is(err, rpc.ErrCanceled), errors.Is(err, rpc.ErrStopping):
+		// The server's word, but not on what became of the call.
+	case errors.As(err, &said):
+		return err
 	}
 	var op *net.OpError
 	if neverSent := errors.As(err, &op) && op.Op == "dial"; write && !neverSent {
@@ -139,23 +145,25 @@ func failed(err error, write bool) error {
 	return fmt.Errorf("%w: %w", tickets.ErrUnreachable, err)
 }
 
-func read[Req, Res any](ctx context.Context, call func(context.Context, *connect.Request[Req]) (*connect.Response[Res], error), in *Req) (*Res, error) {
+type method[Req, Res any] func(context.Context, *Req) (*Res, error)
+
+func read[Req, Res any](ctx context.Context, call method[Req, Res], in *Req) (*Res, error) {
 	return do(ctx, call, in, false)
 }
 
-func write[Req, Res any](ctx context.Context, call func(context.Context, *connect.Request[Req]) (*connect.Response[Res], error), in *Req) (*Res, error) {
+func write[Req, Res any](ctx context.Context, call method[Req, Res], in *Req) (*Res, error) {
 	return do(ctx, call, in, true)
 }
 
-func do[Req, Res any](ctx context.Context, call func(context.Context, *connect.Request[Req]) (*connect.Response[Res], error), in *Req, write bool) (*Res, error) {
+func do[Req, Res any](ctx context.Context, call method[Req, Res], in *Req, write bool) (*Res, error) {
 	if m, ok := any(in).(proto.Message); ok {
 		api.ValidText(m)
 	}
-	out, err := call(ctx, connect.NewRequest(in))
+	out, err := call(ctx, in)
 	if err != nil {
 		return nil, failed(err, write)
 	}
-	return out.Msg, nil
+	return out, nil
 }
 
 // requestID is what ctx calls the write, or a new name for it.
@@ -163,7 +171,7 @@ func requestID(ctx context.Context) string {
 	if id := tickets.RequestID(ctx); id != "" {
 		return id
 	}
-	return rand.Text()
+	return rpc.NewRequestID()
 }
 
 // Identity is whom a token speaks for.
@@ -175,7 +183,7 @@ type Identity struct {
 // WhoAmI is whom this client's token speaks for: how a machine finds out
 // that it was given the wrong one.
 func (c *Client) WhoAmI(ctx context.Context) (*Identity, error) {
-	out, err := read(ctx, c.rpc.WhoAmI, &pb.WhoAmIRequest{})
+	out, err := read(ctx, c.calls.WhoAmI, &pb.WhoAmIRequest{})
 	if err != nil {
 		return nil, err
 	}
@@ -184,13 +192,13 @@ func (c *Client) WhoAmI(ctx context.Context) (*Identity, error) {
 
 // Get implements tickets.TicketingSystem.
 func (c *Client) Get(ctx context.Context, id ident.TicketID) (*tickets.Ticket, error) {
-	out, err := read(ctx, c.rpc.GetTicket, &pb.GetTicketRequest{Id: string(id)})
+	out, err := read(ctx, c.calls.GetTicket, &pb.GetTicketRequest{Id: string(id)})
 	return ticketOf(out, err)
 }
 
 // List implements tickets.TicketingSystem.
 func (c *Client) List(ctx context.Context, q *tickets.Query) (*tickets.TicketPage, error) {
-	out, err := read(ctx, c.rpc.ListTickets, api.EncodeQuery(q))
+	out, err := read(ctx, c.calls.ListTickets, api.EncodeQuery(q))
 	if err != nil {
 		return nil, err
 	}
@@ -199,7 +207,7 @@ func (c *Client) List(ctx context.Context, q *tickets.Query) (*tickets.TicketPag
 
 // RecentlyDone is the up to n done tickets that changed last, newest first.
 func (c *Client) RecentlyDone(ctx context.Context, n int) ([]*tickets.Ticket, error) {
-	out, err := read(ctx, c.rpc.ListRecentlyDone, &pb.ListRecentlyDoneRequest{Limit: int32(min(max(n, 0), api.MaxPage))}) // #nosec G115 -- bounded
+	out, err := read(ctx, c.calls.ListRecentlyDone, &pb.ListRecentlyDoneRequest{Limit: int32(min(max(n, 0), api.MaxPage))}) // #nosec G115 -- bounded
 	if err != nil {
 		return nil, err
 	}
@@ -208,13 +216,13 @@ func (c *Client) RecentlyDone(ctx context.Context, n int) ([]*tickets.Ticket, er
 
 // CountOutstandingAgentCreated implements tickets.TicketingSystem.
 func (c *Client) CountOutstandingAgentCreated(ctx context.Context) (int, error) {
-	out, err := read(ctx, c.rpc.CountOutstandingAgentCreated, &pb.CountOutstandingAgentCreatedRequest{})
+	out, err := read(ctx, c.calls.CountOutstandingAgentCreated, &pb.CountOutstandingAgentCreatedRequest{})
 	return int(out.GetCount()), err
 }
 
 // Blockers implements tickets.TicketingSystem.
 func (c *Client) Blockers(ctx context.Context, id ident.TicketID) (*tickets.BlockerSet, error) {
-	out, err := read(ctx, c.rpc.GetBlockers, &pb.GetBlockersRequest{Ticket: string(id)})
+	out, err := read(ctx, c.calls.GetBlockers, &pb.GetBlockersRequest{Ticket: string(id)})
 	if err != nil {
 		return nil, err
 	}
@@ -225,7 +233,7 @@ func (c *Client) Blockers(ctx context.Context, id ident.TicketID) (*tickets.Bloc
 func (c *Client) Create(ctx context.Context, by ident.Principal, nt *tickets.NewTicket) (*tickets.Ticket, error) {
 	in := api.EncodeNew(nt)
 	in.RequestId, in.By = requestID(ctx), api.EncodePrincipal(by)
-	out, err := write(ctx, c.rpc.CreateTicket, in)
+	out, err := write(ctx, c.calls.CreateTicket, in)
 	return ticketOf(out, err)
 }
 
@@ -233,7 +241,7 @@ func (c *Client) Create(ctx context.Context, by ident.Principal, nt *tickets.New
 func (c *Client) Update(ctx context.Context, by ident.Principal, id ident.TicketID, change *tickets.TicketChange) (*tickets.Ticket, error) {
 	in := api.EncodeChange(change)
 	in.RequestId, in.By, in.Id = requestID(ctx), api.EncodePrincipal(by), string(id)
-	out, err := write(ctx, c.rpc.UpdateTicket, in)
+	out, err := write(ctx, c.calls.UpdateTicket, in)
 	return ticketOf(out, err)
 }
 
@@ -245,7 +253,7 @@ func (c *Client) Assign(ctx context.Context, by ident.Principal, id ident.Ticket
 // AssignVersion is Assign, refused with tickets.ErrVersionChanged unless the
 // ticket is still at version. A blank one is any.
 func (c *Client) AssignVersion(ctx context.Context, by ident.Principal, id ident.TicketID, assignee tickets.UserID, version string) (*tickets.Ticket, error) {
-	out, err := write(ctx, c.rpc.AssignTicket, &pb.AssignTicketRequest{
+	out, err := write(ctx, c.calls.AssignTicket, &pb.AssignTicketRequest{
 		RequestId: requestID(ctx), By: api.EncodePrincipal(by), Id: string(id), Assignee: string(assignee), IfVersion: version,
 	})
 	return ticketOf(out, err)
@@ -253,7 +261,7 @@ func (c *Client) AssignVersion(ctx context.Context, by ident.Principal, id ident
 
 // Comment implements tickets.TicketingSystem.
 func (c *Client) Comment(ctx context.Context, by ident.Principal, id ident.TicketID, body string) (*tickets.Comment, error) {
-	out, err := write(ctx, c.rpc.CommentOnTicket, &pb.CommentOnTicketRequest{
+	out, err := write(ctx, c.calls.CommentOnTicket, &pb.CommentOnTicketRequest{
 		RequestId: requestID(ctx), By: api.EncodePrincipal(by), Id: string(id), Body: body,
 	})
 	if err != nil {
@@ -264,7 +272,7 @@ func (c *Client) Comment(ctx context.Context, by ident.Principal, id ident.Ticke
 
 // AddBlocker implements tickets.TicketingSystem.
 func (c *Client) AddBlocker(ctx context.Context, by ident.Principal, ticket, blocker ident.TicketID) (*tickets.BlockerChange, error) {
-	out, err := write(ctx, c.rpc.AddBlocker, &pb.AddBlockerRequest{
+	out, err := write(ctx, c.calls.AddBlocker, &pb.AddBlockerRequest{
 		RequestId: requestID(ctx), By: api.EncodePrincipal(by), Ticket: string(ticket), Blocker: string(blocker),
 	})
 	return changeOf(out, err)
@@ -272,7 +280,7 @@ func (c *Client) AddBlocker(ctx context.Context, by ident.Principal, ticket, blo
 
 // RemoveBlocker implements tickets.TicketingSystem.
 func (c *Client) RemoveBlocker(ctx context.Context, by ident.Principal, ticket, blocker ident.TicketID) (*tickets.BlockerChange, error) {
-	out, err := write(ctx, c.rpc.RemoveBlocker, &pb.RemoveBlockerRequest{
+	out, err := write(ctx, c.calls.RemoveBlocker, &pb.RemoveBlockerRequest{
 		RequestId: requestID(ctx), By: api.EncodePrincipal(by), Ticket: string(ticket), Blocker: string(blocker),
 	})
 	return changeOf(out, err)
@@ -281,7 +289,7 @@ func (c *Client) RemoveBlocker(ctx context.Context, by ident.Principal, ticket, 
 // Claim implements tickets.TicketingSystem. machine must be the one the
 // client's token is for.
 func (c *Client) Claim(ctx context.Context, by ident.Principal, id ident.TicketID, machine *tickets.Machine) (*tickets.Ticket, error) {
-	out, err := write(ctx, c.rpc.ClaimTicket, &pb.ClaimTicketRequest{
+	out, err := write(ctx, c.calls.ClaimTicket, &pb.ClaimTicketRequest{
 		By: api.EncodePrincipal(by), Id: string(id), Machine: string(machine.ID), Provides: machine.Provides,
 	})
 	return ticketOf(out, err)
@@ -290,7 +298,7 @@ func (c *Client) Claim(ctx context.Context, by ident.Principal, id ident.TicketI
 // Release implements tickets.TicketingSystem, for the machine the client's
 // token is for.
 func (c *Client) Release(ctx context.Context, by ident.Principal, id ident.TicketID, machine ident.MachineID) (*tickets.Ticket, error) {
-	out, err := write(ctx, c.rpc.ReleaseTicket, &pb.ReleaseTicketRequest{By: api.EncodePrincipal(by), Id: string(id), Machine: string(machine)})
+	out, err := write(ctx, c.calls.ReleaseTicket, &pb.ReleaseTicketRequest{By: api.EncodePrincipal(by), Id: string(id), Machine: string(machine)})
 	return ticketOf(out, err)
 }
 
@@ -299,7 +307,7 @@ func (c *Client) Release(ctx context.Context, by ident.Principal, id ident.Ticke
 // but a feed that runs for long has to be told now and then: the server
 // keeps every event since the last one it heard was handled.
 func (c *Client) Handled(ctx context.Context, upTo tickets.Cursor) error {
-	if _, err := read(ctx, c.rpc.AckEvents, &pb.AckEventsRequest{UpTo: string(upTo)}); err != nil {
+	if _, err := read(ctx, c.calls.AckEvents, &pb.AckEventsRequest{UpTo: string(upTo)}); err != nil {
 		return err
 	}
 	c.feed.handled.Store(&upTo)

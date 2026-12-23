@@ -6,558 +6,698 @@
 package slopticketsv1
 
 import (
-	connect "connectrpc.com/connect"
+	connect "connectrpc.com/connect/v2"
 	context "context"
-	errors "errors"
-	http "net/http"
-	strings "strings"
+	sync "sync"
 )
-
-// This is a compile-time assertion to ensure that this generated file and the connect package are
-// compatible. If you get a compiler error that this constant is not defined, this code was
-// generated with a version of connect newer than the one compiled into your binary. You can fix the
-// problem by either regenerating this code with an older version of connect or updating the connect
-// version compiled into your binary.
-const _ = connect.IsAtLeastVersion1_13_0
 
 const (
 	// TicketingServiceName is the fully-qualified name of the TicketingService service.
 	TicketingServiceName = "sloptickets.v1.TicketingService"
 )
 
-// These constants are the fully-qualified names of the RPCs defined in this package. They're
-// exposed at runtime as Spec.Procedure and as the final two segments of the HTTP route.
+// These constants are the procedure names of the RPCs defined in this package. They're exposed at
+// runtime as Spec.Procedure and as the final two segments of the HTTP route.
 //
 // Note that these are different from the fully-qualified method names used by
 // google.golang.org/protobuf/reflect/protoreflect. To convert from these constants to
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// TicketingServiceWhoAmIProcedure is the fully-qualified name of the TicketingService's WhoAmI RPC.
+	// TicketingServiceWhoAmIProcedure is the procedure name of the TicketingService's WhoAmI RPC.
 	TicketingServiceWhoAmIProcedure = "/sloptickets.v1.TicketingService/WhoAmI"
-	// TicketingServiceGetTicketProcedure is the fully-qualified name of the TicketingService's
-	// GetTicket RPC.
+	// TicketingServiceGetTicketProcedure is the procedure name of the TicketingService's GetTicket RPC.
 	TicketingServiceGetTicketProcedure = "/sloptickets.v1.TicketingService/GetTicket"
-	// TicketingServiceListTicketsProcedure is the fully-qualified name of the TicketingService's
-	// ListTickets RPC.
+	// TicketingServiceListTicketsProcedure is the procedure name of the TicketingService's ListTickets
+	// RPC.
 	TicketingServiceListTicketsProcedure = "/sloptickets.v1.TicketingService/ListTickets"
-	// TicketingServiceCountOutstandingAgentCreatedProcedure is the fully-qualified name of the
+	// TicketingServiceCountOutstandingAgentCreatedProcedure is the procedure name of the
 	// TicketingService's CountOutstandingAgentCreated RPC.
 	TicketingServiceCountOutstandingAgentCreatedProcedure = "/sloptickets.v1.TicketingService/CountOutstandingAgentCreated"
-	// TicketingServiceGetBlockersProcedure is the fully-qualified name of the TicketingService's
-	// GetBlockers RPC.
+	// TicketingServiceGetBlockersProcedure is the procedure name of the TicketingService's GetBlockers
+	// RPC.
 	TicketingServiceGetBlockersProcedure = "/sloptickets.v1.TicketingService/GetBlockers"
-	// TicketingServiceListRecentlyDoneProcedure is the fully-qualified name of the TicketingService's
+	// TicketingServiceListRecentlyDoneProcedure is the procedure name of the TicketingService's
 	// ListRecentlyDone RPC.
 	TicketingServiceListRecentlyDoneProcedure = "/sloptickets.v1.TicketingService/ListRecentlyDone"
-	// TicketingServiceCreateTicketProcedure is the fully-qualified name of the TicketingService's
+	// TicketingServiceCreateTicketProcedure is the procedure name of the TicketingService's
 	// CreateTicket RPC.
 	TicketingServiceCreateTicketProcedure = "/sloptickets.v1.TicketingService/CreateTicket"
-	// TicketingServiceUpdateTicketProcedure is the fully-qualified name of the TicketingService's
+	// TicketingServiceUpdateTicketProcedure is the procedure name of the TicketingService's
 	// UpdateTicket RPC.
 	TicketingServiceUpdateTicketProcedure = "/sloptickets.v1.TicketingService/UpdateTicket"
-	// TicketingServiceAssignTicketProcedure is the fully-qualified name of the TicketingService's
+	// TicketingServiceAssignTicketProcedure is the procedure name of the TicketingService's
 	// AssignTicket RPC.
 	TicketingServiceAssignTicketProcedure = "/sloptickets.v1.TicketingService/AssignTicket"
-	// TicketingServiceCommentOnTicketProcedure is the fully-qualified name of the TicketingService's
+	// TicketingServiceCommentOnTicketProcedure is the procedure name of the TicketingService's
 	// CommentOnTicket RPC.
 	TicketingServiceCommentOnTicketProcedure = "/sloptickets.v1.TicketingService/CommentOnTicket"
-	// TicketingServiceAddBlockerProcedure is the fully-qualified name of the TicketingService's
-	// AddBlocker RPC.
+	// TicketingServiceAddBlockerProcedure is the procedure name of the TicketingService's AddBlocker
+	// RPC.
 	TicketingServiceAddBlockerProcedure = "/sloptickets.v1.TicketingService/AddBlocker"
-	// TicketingServiceRemoveBlockerProcedure is the fully-qualified name of the TicketingService's
+	// TicketingServiceRemoveBlockerProcedure is the procedure name of the TicketingService's
 	// RemoveBlocker RPC.
 	TicketingServiceRemoveBlockerProcedure = "/sloptickets.v1.TicketingService/RemoveBlocker"
-	// TicketingServiceClaimTicketProcedure is the fully-qualified name of the TicketingService's
-	// ClaimTicket RPC.
+	// TicketingServiceClaimTicketProcedure is the procedure name of the TicketingService's ClaimTicket
+	// RPC.
 	TicketingServiceClaimTicketProcedure = "/sloptickets.v1.TicketingService/ClaimTicket"
-	// TicketingServiceReleaseTicketProcedure is the fully-qualified name of the TicketingService's
+	// TicketingServiceReleaseTicketProcedure is the procedure name of the TicketingService's
 	// ReleaseTicket RPC.
 	TicketingServiceReleaseTicketProcedure = "/sloptickets.v1.TicketingService/ReleaseTicket"
-	// TicketingServiceFollowEventsProcedure is the fully-qualified name of the TicketingService's
+	// TicketingServiceFollowEventsProcedure is the procedure name of the TicketingService's
 	// FollowEvents RPC.
 	TicketingServiceFollowEventsProcedure = "/sloptickets.v1.TicketingService/FollowEvents"
-	// TicketingServiceAckEventsProcedure is the fully-qualified name of the TicketingService's
-	// AckEvents RPC.
+	// TicketingServiceAckEventsProcedure is the procedure name of the TicketingService's AckEvents RPC.
 	TicketingServiceAckEventsProcedure = "/sloptickets.v1.TicketingService/AckEvents"
+)
+
+var (
+	ticketingServiceWhoAmISpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     File_sloptickets_v1_tickets_proto.Services().ByName("TicketingService").Methods().ByName("WhoAmI"),
+			Procedure:  TicketingServiceWhoAmIProcedure,
+		}
+	})
+	ticketingServiceGetTicketSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     File_sloptickets_v1_tickets_proto.Services().ByName("TicketingService").Methods().ByName("GetTicket"),
+			Procedure:  TicketingServiceGetTicketProcedure,
+		}
+	})
+	ticketingServiceListTicketsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     File_sloptickets_v1_tickets_proto.Services().ByName("TicketingService").Methods().ByName("ListTickets"),
+			Procedure:  TicketingServiceListTicketsProcedure,
+		}
+	})
+	ticketingServiceCountOutstandingAgentCreatedSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     File_sloptickets_v1_tickets_proto.Services().ByName("TicketingService").Methods().ByName("CountOutstandingAgentCreated"),
+			Procedure:  TicketingServiceCountOutstandingAgentCreatedProcedure,
+		}
+	})
+	ticketingServiceGetBlockersSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     File_sloptickets_v1_tickets_proto.Services().ByName("TicketingService").Methods().ByName("GetBlockers"),
+			Procedure:  TicketingServiceGetBlockersProcedure,
+		}
+	})
+	ticketingServiceListRecentlyDoneSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     File_sloptickets_v1_tickets_proto.Services().ByName("TicketingService").Methods().ByName("ListRecentlyDone"),
+			Procedure:  TicketingServiceListRecentlyDoneProcedure,
+		}
+	})
+	ticketingServiceCreateTicketSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     File_sloptickets_v1_tickets_proto.Services().ByName("TicketingService").Methods().ByName("CreateTicket"),
+			Procedure:  TicketingServiceCreateTicketProcedure,
+		}
+	})
+	ticketingServiceUpdateTicketSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     File_sloptickets_v1_tickets_proto.Services().ByName("TicketingService").Methods().ByName("UpdateTicket"),
+			Procedure:  TicketingServiceUpdateTicketProcedure,
+		}
+	})
+	ticketingServiceAssignTicketSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     File_sloptickets_v1_tickets_proto.Services().ByName("TicketingService").Methods().ByName("AssignTicket"),
+			Procedure:  TicketingServiceAssignTicketProcedure,
+		}
+	})
+	ticketingServiceCommentOnTicketSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     File_sloptickets_v1_tickets_proto.Services().ByName("TicketingService").Methods().ByName("CommentOnTicket"),
+			Procedure:  TicketingServiceCommentOnTicketProcedure,
+		}
+	})
+	ticketingServiceAddBlockerSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     File_sloptickets_v1_tickets_proto.Services().ByName("TicketingService").Methods().ByName("AddBlocker"),
+			Procedure:  TicketingServiceAddBlockerProcedure,
+		}
+	})
+	ticketingServiceRemoveBlockerSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     File_sloptickets_v1_tickets_proto.Services().ByName("TicketingService").Methods().ByName("RemoveBlocker"),
+			Procedure:  TicketingServiceRemoveBlockerProcedure,
+		}
+	})
+	ticketingServiceClaimTicketSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     File_sloptickets_v1_tickets_proto.Services().ByName("TicketingService").Methods().ByName("ClaimTicket"),
+			Procedure:  TicketingServiceClaimTicketProcedure,
+		}
+	})
+	ticketingServiceReleaseTicketSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     File_sloptickets_v1_tickets_proto.Services().ByName("TicketingService").Methods().ByName("ReleaseTicket"),
+			Procedure:  TicketingServiceReleaseTicketProcedure,
+		}
+	})
+	ticketingServiceFollowEventsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeServer,
+			Schema:     File_sloptickets_v1_tickets_proto.Services().ByName("TicketingService").Methods().ByName("FollowEvents"),
+			Procedure:  TicketingServiceFollowEventsProcedure,
+		}
+	})
+	ticketingServiceAckEventsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     File_sloptickets_v1_tickets_proto.Services().ByName("TicketingService").Methods().ByName("AckEvents"),
+			Procedure:  TicketingServiceAckEventsProcedure,
+		}
+	})
 )
 
 // TicketingServiceClient is a client for the sloptickets.v1.TicketingService service.
 type TicketingServiceClient interface {
 	// WhoAmI is whom the caller's token speaks for.
-	WhoAmI(context.Context, *connect.Request[WhoAmIRequest]) (*connect.Response[WhoAmIResponse], error)
-	GetTicket(context.Context, *connect.Request[GetTicketRequest]) (*connect.Response[GetTicketResponse], error)
-	ListTickets(context.Context, *connect.Request[ListTicketsRequest]) (*connect.Response[ListTicketsResponse], error)
-	CountOutstandingAgentCreated(context.Context, *connect.Request[CountOutstandingAgentCreatedRequest]) (*connect.Response[CountOutstandingAgentCreatedResponse], error)
-	GetBlockers(context.Context, *connect.Request[GetBlockersRequest]) (*connect.Response[GetBlockersResponse], error)
+	WhoAmI(context.Context, *WhoAmIRequest) (*WhoAmIResponse, error)
+	GetTicket(context.Context, *GetTicketRequest) (*GetTicketResponse, error)
+	ListTickets(context.Context, *ListTicketsRequest) (*ListTicketsResponse, error)
+	CountOutstandingAgentCreated(context.Context, *CountOutstandingAgentCreatedRequest) (*CountOutstandingAgentCreatedResponse, error)
+	GetBlockers(context.Context, *GetBlockersRequest) (*GetBlockersResponse, error)
 	// ListRecentlyDone is the done tickets that changed last, newest first. It
 	// isn't in the contract: slop-bot's dashboard would otherwise have to read
 	// every ticket there is.
-	ListRecentlyDone(context.Context, *connect.Request[ListRecentlyDoneRequest]) (*connect.Response[ListRecentlyDoneResponse], error)
-	CreateTicket(context.Context, *connect.Request[CreateTicketRequest]) (*connect.Response[CreateTicketResponse], error)
-	UpdateTicket(context.Context, *connect.Request[UpdateTicketRequest]) (*connect.Response[UpdateTicketResponse], error)
-	AssignTicket(context.Context, *connect.Request[AssignTicketRequest]) (*connect.Response[AssignTicketResponse], error)
-	CommentOnTicket(context.Context, *connect.Request[CommentOnTicketRequest]) (*connect.Response[CommentOnTicketResponse], error)
-	AddBlocker(context.Context, *connect.Request[AddBlockerRequest]) (*connect.Response[AddBlockerResponse], error)
-	RemoveBlocker(context.Context, *connect.Request[RemoveBlockerRequest]) (*connect.Response[RemoveBlockerResponse], error)
-	ClaimTicket(context.Context, *connect.Request[ClaimTicketRequest]) (*connect.Response[ClaimTicketResponse], error)
-	ReleaseTicket(context.Context, *connect.Request[ReleaseTicketRequest]) (*connect.Response[ReleaseTicketResponse], error)
+	ListRecentlyDone(context.Context, *ListRecentlyDoneRequest) (*ListRecentlyDoneResponse, error)
+	CreateTicket(context.Context, *CreateTicketRequest) (*CreateTicketResponse, error)
+	UpdateTicket(context.Context, *UpdateTicketRequest) (*UpdateTicketResponse, error)
+	AssignTicket(context.Context, *AssignTicketRequest) (*AssignTicketResponse, error)
+	CommentOnTicket(context.Context, *CommentOnTicketRequest) (*CommentOnTicketResponse, error)
+	AddBlocker(context.Context, *AddBlockerRequest) (*AddBlockerResponse, error)
+	RemoveBlocker(context.Context, *RemoveBlockerRequest) (*RemoveBlockerResponse, error)
+	ClaimTicket(context.Context, *ClaimTicketRequest) (*ClaimTicketResponse, error)
+	ReleaseTicket(context.Context, *ReleaseTicketRequest) (*ReleaseTicketResponse, error)
 	// FollowEvents is the feed after a cursor, for as long as the caller reads
 	// it. By that cursor the machine also says it has handled everything up to
 	// there. The first message is always a heartbeat, sent once the cursor is
 	// accepted.
-	FollowEvents(context.Context, *connect.Request[FollowEventsRequest]) (*connect.ServerStreamForClient[FollowEventsResponse], error)
+	FollowEvents(context.Context, *FollowEventsRequest) (TicketingServiceFollowEventsClientStream, error)
 	// AckEvents says the machine has handled every event up to a cursor, so
 	// the server may prune them.
-	AckEvents(context.Context, *connect.Request[AckEventsRequest]) (*connect.Response[AckEventsResponse], error)
+	AckEvents(context.Context, *AckEventsRequest) (*AckEventsResponse, error)
 }
 
-// NewTicketingServiceClient constructs a client for the sloptickets.v1.TicketingService service. By
-// default, it uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses,
-// and sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the
-// connect.WithGRPC() or connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewTicketingServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) TicketingServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	ticketingServiceMethods := File_sloptickets_v1_tickets_proto.Services().ByName("TicketingService").Methods()
-	return &ticketingServiceClient{
-		whoAmI: connect.NewClient[WhoAmIRequest, WhoAmIResponse](
-			httpClient,
-			baseURL+TicketingServiceWhoAmIProcedure,
-			connect.WithSchema(ticketingServiceMethods.ByName("WhoAmI")),
-			connect.WithClientOptions(opts...),
-		),
-		getTicket: connect.NewClient[GetTicketRequest, GetTicketResponse](
-			httpClient,
-			baseURL+TicketingServiceGetTicketProcedure,
-			connect.WithSchema(ticketingServiceMethods.ByName("GetTicket")),
-			connect.WithClientOptions(opts...),
-		),
-		listTickets: connect.NewClient[ListTicketsRequest, ListTicketsResponse](
-			httpClient,
-			baseURL+TicketingServiceListTicketsProcedure,
-			connect.WithSchema(ticketingServiceMethods.ByName("ListTickets")),
-			connect.WithClientOptions(opts...),
-		),
-		countOutstandingAgentCreated: connect.NewClient[CountOutstandingAgentCreatedRequest, CountOutstandingAgentCreatedResponse](
-			httpClient,
-			baseURL+TicketingServiceCountOutstandingAgentCreatedProcedure,
-			connect.WithSchema(ticketingServiceMethods.ByName("CountOutstandingAgentCreated")),
-			connect.WithClientOptions(opts...),
-		),
-		getBlockers: connect.NewClient[GetBlockersRequest, GetBlockersResponse](
-			httpClient,
-			baseURL+TicketingServiceGetBlockersProcedure,
-			connect.WithSchema(ticketingServiceMethods.ByName("GetBlockers")),
-			connect.WithClientOptions(opts...),
-		),
-		listRecentlyDone: connect.NewClient[ListRecentlyDoneRequest, ListRecentlyDoneResponse](
-			httpClient,
-			baseURL+TicketingServiceListRecentlyDoneProcedure,
-			connect.WithSchema(ticketingServiceMethods.ByName("ListRecentlyDone")),
-			connect.WithClientOptions(opts...),
-		),
-		createTicket: connect.NewClient[CreateTicketRequest, CreateTicketResponse](
-			httpClient,
-			baseURL+TicketingServiceCreateTicketProcedure,
-			connect.WithSchema(ticketingServiceMethods.ByName("CreateTicket")),
-			connect.WithClientOptions(opts...),
-		),
-		updateTicket: connect.NewClient[UpdateTicketRequest, UpdateTicketResponse](
-			httpClient,
-			baseURL+TicketingServiceUpdateTicketProcedure,
-			connect.WithSchema(ticketingServiceMethods.ByName("UpdateTicket")),
-			connect.WithClientOptions(opts...),
-		),
-		assignTicket: connect.NewClient[AssignTicketRequest, AssignTicketResponse](
-			httpClient,
-			baseURL+TicketingServiceAssignTicketProcedure,
-			connect.WithSchema(ticketingServiceMethods.ByName("AssignTicket")),
-			connect.WithClientOptions(opts...),
-		),
-		commentOnTicket: connect.NewClient[CommentOnTicketRequest, CommentOnTicketResponse](
-			httpClient,
-			baseURL+TicketingServiceCommentOnTicketProcedure,
-			connect.WithSchema(ticketingServiceMethods.ByName("CommentOnTicket")),
-			connect.WithClientOptions(opts...),
-		),
-		addBlocker: connect.NewClient[AddBlockerRequest, AddBlockerResponse](
-			httpClient,
-			baseURL+TicketingServiceAddBlockerProcedure,
-			connect.WithSchema(ticketingServiceMethods.ByName("AddBlocker")),
-			connect.WithClientOptions(opts...),
-		),
-		removeBlocker: connect.NewClient[RemoveBlockerRequest, RemoveBlockerResponse](
-			httpClient,
-			baseURL+TicketingServiceRemoveBlockerProcedure,
-			connect.WithSchema(ticketingServiceMethods.ByName("RemoveBlocker")),
-			connect.WithClientOptions(opts...),
-		),
-		claimTicket: connect.NewClient[ClaimTicketRequest, ClaimTicketResponse](
-			httpClient,
-			baseURL+TicketingServiceClaimTicketProcedure,
-			connect.WithSchema(ticketingServiceMethods.ByName("ClaimTicket")),
-			connect.WithClientOptions(opts...),
-		),
-		releaseTicket: connect.NewClient[ReleaseTicketRequest, ReleaseTicketResponse](
-			httpClient,
-			baseURL+TicketingServiceReleaseTicketProcedure,
-			connect.WithSchema(ticketingServiceMethods.ByName("ReleaseTicket")),
-			connect.WithClientOptions(opts...),
-		),
-		followEvents: connect.NewClient[FollowEventsRequest, FollowEventsResponse](
-			httpClient,
-			baseURL+TicketingServiceFollowEventsProcedure,
-			connect.WithSchema(ticketingServiceMethods.ByName("FollowEvents")),
-			connect.WithClientOptions(opts...),
-		),
-		ackEvents: connect.NewClient[AckEventsRequest, AckEventsResponse](
-			httpClient,
-			baseURL+TicketingServiceAckEventsProcedure,
-			connect.WithSchema(ticketingServiceMethods.ByName("AckEvents")),
-			connect.WithClientOptions(opts...),
-		),
+// NewTicketingServiceClient constructs a client for the sloptickets.v1.TicketingService service.
+// Multiple service clients may share a single connect.Client.
+func NewTicketingServiceClient(client *connect.Client) TicketingServiceClient {
+	return &ticketingServiceClient{client: client}
+}
+
+// TicketingServiceFollowEventsClientStream is the client stream for the TicketingService's
+// FollowEvents RPC.
+type TicketingServiceFollowEventsClientStream struct {
+	stream connect.ClientStream
+}
+
+// Receive returns the next response message from the server.
+func (s TicketingServiceFollowEventsClientStream) Receive() (*FollowEventsResponse, error) {
+	var res FollowEventsResponse
+	if err := s.stream.Receive(&res); err != nil {
+		return nil, err
 	}
+	return &res, nil
 }
 
-// ticketingServiceClient implements TicketingServiceClient.
-type ticketingServiceClient struct {
-	whoAmI                       *connect.Client[WhoAmIRequest, WhoAmIResponse]
-	getTicket                    *connect.Client[GetTicketRequest, GetTicketResponse]
-	listTickets                  *connect.Client[ListTicketsRequest, ListTicketsResponse]
-	countOutstandingAgentCreated *connect.Client[CountOutstandingAgentCreatedRequest, CountOutstandingAgentCreatedResponse]
-	getBlockers                  *connect.Client[GetBlockersRequest, GetBlockersResponse]
-	listRecentlyDone             *connect.Client[ListRecentlyDoneRequest, ListRecentlyDoneResponse]
-	createTicket                 *connect.Client[CreateTicketRequest, CreateTicketResponse]
-	updateTicket                 *connect.Client[UpdateTicketRequest, UpdateTicketResponse]
-	assignTicket                 *connect.Client[AssignTicketRequest, AssignTicketResponse]
-	commentOnTicket              *connect.Client[CommentOnTicketRequest, CommentOnTicketResponse]
-	addBlocker                   *connect.Client[AddBlockerRequest, AddBlockerResponse]
-	removeBlocker                *connect.Client[RemoveBlockerRequest, RemoveBlockerResponse]
-	claimTicket                  *connect.Client[ClaimTicketRequest, ClaimTicketResponse]
-	releaseTicket                *connect.Client[ReleaseTicketRequest, ReleaseTicketResponse]
-	followEvents                 *connect.Client[FollowEventsRequest, FollowEventsResponse]
-	ackEvents                    *connect.Client[AckEventsRequest, AckEventsResponse]
-}
-
-// WhoAmI calls sloptickets.v1.TicketingService.WhoAmI.
-func (c *ticketingServiceClient) WhoAmI(ctx context.Context, req *connect.Request[WhoAmIRequest]) (*connect.Response[WhoAmIResponse], error) {
-	return c.whoAmI.CallUnary(ctx, req)
-}
-
-// GetTicket calls sloptickets.v1.TicketingService.GetTicket.
-func (c *ticketingServiceClient) GetTicket(ctx context.Context, req *connect.Request[GetTicketRequest]) (*connect.Response[GetTicketResponse], error) {
-	return c.getTicket.CallUnary(ctx, req)
-}
-
-// ListTickets calls sloptickets.v1.TicketingService.ListTickets.
-func (c *ticketingServiceClient) ListTickets(ctx context.Context, req *connect.Request[ListTicketsRequest]) (*connect.Response[ListTicketsResponse], error) {
-	return c.listTickets.CallUnary(ctx, req)
-}
-
-// CountOutstandingAgentCreated calls sloptickets.v1.TicketingService.CountOutstandingAgentCreated.
-func (c *ticketingServiceClient) CountOutstandingAgentCreated(ctx context.Context, req *connect.Request[CountOutstandingAgentCreatedRequest]) (*connect.Response[CountOutstandingAgentCreatedResponse], error) {
-	return c.countOutstandingAgentCreated.CallUnary(ctx, req)
-}
-
-// GetBlockers calls sloptickets.v1.TicketingService.GetBlockers.
-func (c *ticketingServiceClient) GetBlockers(ctx context.Context, req *connect.Request[GetBlockersRequest]) (*connect.Response[GetBlockersResponse], error) {
-	return c.getBlockers.CallUnary(ctx, req)
-}
-
-// ListRecentlyDone calls sloptickets.v1.TicketingService.ListRecentlyDone.
-func (c *ticketingServiceClient) ListRecentlyDone(ctx context.Context, req *connect.Request[ListRecentlyDoneRequest]) (*connect.Response[ListRecentlyDoneResponse], error) {
-	return c.listRecentlyDone.CallUnary(ctx, req)
-}
-
-// CreateTicket calls sloptickets.v1.TicketingService.CreateTicket.
-func (c *ticketingServiceClient) CreateTicket(ctx context.Context, req *connect.Request[CreateTicketRequest]) (*connect.Response[CreateTicketResponse], error) {
-	return c.createTicket.CallUnary(ctx, req)
-}
-
-// UpdateTicket calls sloptickets.v1.TicketingService.UpdateTicket.
-func (c *ticketingServiceClient) UpdateTicket(ctx context.Context, req *connect.Request[UpdateTicketRequest]) (*connect.Response[UpdateTicketResponse], error) {
-	return c.updateTicket.CallUnary(ctx, req)
-}
-
-// AssignTicket calls sloptickets.v1.TicketingService.AssignTicket.
-func (c *ticketingServiceClient) AssignTicket(ctx context.Context, req *connect.Request[AssignTicketRequest]) (*connect.Response[AssignTicketResponse], error) {
-	return c.assignTicket.CallUnary(ctx, req)
-}
-
-// CommentOnTicket calls sloptickets.v1.TicketingService.CommentOnTicket.
-func (c *ticketingServiceClient) CommentOnTicket(ctx context.Context, req *connect.Request[CommentOnTicketRequest]) (*connect.Response[CommentOnTicketResponse], error) {
-	return c.commentOnTicket.CallUnary(ctx, req)
-}
-
-// AddBlocker calls sloptickets.v1.TicketingService.AddBlocker.
-func (c *ticketingServiceClient) AddBlocker(ctx context.Context, req *connect.Request[AddBlockerRequest]) (*connect.Response[AddBlockerResponse], error) {
-	return c.addBlocker.CallUnary(ctx, req)
-}
-
-// RemoveBlocker calls sloptickets.v1.TicketingService.RemoveBlocker.
-func (c *ticketingServiceClient) RemoveBlocker(ctx context.Context, req *connect.Request[RemoveBlockerRequest]) (*connect.Response[RemoveBlockerResponse], error) {
-	return c.removeBlocker.CallUnary(ctx, req)
-}
-
-// ClaimTicket calls sloptickets.v1.TicketingService.ClaimTicket.
-func (c *ticketingServiceClient) ClaimTicket(ctx context.Context, req *connect.Request[ClaimTicketRequest]) (*connect.Response[ClaimTicketResponse], error) {
-	return c.claimTicket.CallUnary(ctx, req)
-}
-
-// ReleaseTicket calls sloptickets.v1.TicketingService.ReleaseTicket.
-func (c *ticketingServiceClient) ReleaseTicket(ctx context.Context, req *connect.Request[ReleaseTicketRequest]) (*connect.Response[ReleaseTicketResponse], error) {
-	return c.releaseTicket.CallUnary(ctx, req)
-}
-
-// FollowEvents calls sloptickets.v1.TicketingService.FollowEvents.
-func (c *ticketingServiceClient) FollowEvents(ctx context.Context, req *connect.Request[FollowEventsRequest]) (*connect.ServerStreamForClient[FollowEventsResponse], error) {
-	return c.followEvents.CallServerStream(ctx, req)
-}
-
-// AckEvents calls sloptickets.v1.TicketingService.AckEvents.
-func (c *ticketingServiceClient) AckEvents(ctx context.Context, req *connect.Request[AckEventsRequest]) (*connect.Response[AckEventsResponse], error) {
-	return c.ackEvents.CallUnary(ctx, req)
+// Close releases the stream's resources. It is idempotent and is typically deferred to clean up a
+// stream abandoned before io.EOF.
+func (s TicketingServiceFollowEventsClientStream) Close() error {
+	return s.stream.Close()
 }
 
 // TicketingServiceHandler is an implementation of the sloptickets.v1.TicketingService service.
 type TicketingServiceHandler interface {
 	// WhoAmI is whom the caller's token speaks for.
-	WhoAmI(context.Context, *connect.Request[WhoAmIRequest]) (*connect.Response[WhoAmIResponse], error)
-	GetTicket(context.Context, *connect.Request[GetTicketRequest]) (*connect.Response[GetTicketResponse], error)
-	ListTickets(context.Context, *connect.Request[ListTicketsRequest]) (*connect.Response[ListTicketsResponse], error)
-	CountOutstandingAgentCreated(context.Context, *connect.Request[CountOutstandingAgentCreatedRequest]) (*connect.Response[CountOutstandingAgentCreatedResponse], error)
-	GetBlockers(context.Context, *connect.Request[GetBlockersRequest]) (*connect.Response[GetBlockersResponse], error)
+	WhoAmI(context.Context, *WhoAmIRequest) (*WhoAmIResponse, error)
+	GetTicket(context.Context, *GetTicketRequest) (*GetTicketResponse, error)
+	ListTickets(context.Context, *ListTicketsRequest) (*ListTicketsResponse, error)
+	CountOutstandingAgentCreated(context.Context, *CountOutstandingAgentCreatedRequest) (*CountOutstandingAgentCreatedResponse, error)
+	GetBlockers(context.Context, *GetBlockersRequest) (*GetBlockersResponse, error)
 	// ListRecentlyDone is the done tickets that changed last, newest first. It
 	// isn't in the contract: slop-bot's dashboard would otherwise have to read
 	// every ticket there is.
-	ListRecentlyDone(context.Context, *connect.Request[ListRecentlyDoneRequest]) (*connect.Response[ListRecentlyDoneResponse], error)
-	CreateTicket(context.Context, *connect.Request[CreateTicketRequest]) (*connect.Response[CreateTicketResponse], error)
-	UpdateTicket(context.Context, *connect.Request[UpdateTicketRequest]) (*connect.Response[UpdateTicketResponse], error)
-	AssignTicket(context.Context, *connect.Request[AssignTicketRequest]) (*connect.Response[AssignTicketResponse], error)
-	CommentOnTicket(context.Context, *connect.Request[CommentOnTicketRequest]) (*connect.Response[CommentOnTicketResponse], error)
-	AddBlocker(context.Context, *connect.Request[AddBlockerRequest]) (*connect.Response[AddBlockerResponse], error)
-	RemoveBlocker(context.Context, *connect.Request[RemoveBlockerRequest]) (*connect.Response[RemoveBlockerResponse], error)
-	ClaimTicket(context.Context, *connect.Request[ClaimTicketRequest]) (*connect.Response[ClaimTicketResponse], error)
-	ReleaseTicket(context.Context, *connect.Request[ReleaseTicketRequest]) (*connect.Response[ReleaseTicketResponse], error)
+	ListRecentlyDone(context.Context, *ListRecentlyDoneRequest) (*ListRecentlyDoneResponse, error)
+	CreateTicket(context.Context, *CreateTicketRequest) (*CreateTicketResponse, error)
+	UpdateTicket(context.Context, *UpdateTicketRequest) (*UpdateTicketResponse, error)
+	AssignTicket(context.Context, *AssignTicketRequest) (*AssignTicketResponse, error)
+	CommentOnTicket(context.Context, *CommentOnTicketRequest) (*CommentOnTicketResponse, error)
+	AddBlocker(context.Context, *AddBlockerRequest) (*AddBlockerResponse, error)
+	RemoveBlocker(context.Context, *RemoveBlockerRequest) (*RemoveBlockerResponse, error)
+	ClaimTicket(context.Context, *ClaimTicketRequest) (*ClaimTicketResponse, error)
+	ReleaseTicket(context.Context, *ReleaseTicketRequest) (*ReleaseTicketResponse, error)
 	// FollowEvents is the feed after a cursor, for as long as the caller reads
 	// it. By that cursor the machine also says it has handled everything up to
 	// there. The first message is always a heartbeat, sent once the cursor is
 	// accepted.
-	FollowEvents(context.Context, *connect.Request[FollowEventsRequest], *connect.ServerStream[FollowEventsResponse]) error
+	FollowEvents(context.Context, *FollowEventsRequest, TicketingServiceFollowEventsServerStream) error
 	// AckEvents says the machine has handled every event up to a cursor, so
 	// the server may prune them.
-	AckEvents(context.Context, *connect.Request[AckEventsRequest]) (*connect.Response[AckEventsResponse], error)
+	AckEvents(context.Context, *AckEventsRequest) (*AckEventsResponse, error)
 }
 
-// NewTicketingServiceHandler builds an HTTP handler from the service implementation. It returns the
-// path on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewTicketingServiceHandler(svc TicketingServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	ticketingServiceMethods := File_sloptickets_v1_tickets_proto.Services().ByName("TicketingService").Methods()
-	ticketingServiceWhoAmIHandler := connect.NewUnaryHandler(
-		TicketingServiceWhoAmIProcedure,
-		svc.WhoAmI,
-		connect.WithSchema(ticketingServiceMethods.ByName("WhoAmI")),
-		connect.WithHandlerOptions(opts...),
+// RegisterTicketingServiceHandler registers svc as the sloptickets.v1.TicketingService
+// implementation on server.
+func RegisterTicketingServiceHandler(server *connect.Server, svc TicketingServiceHandler) {
+	adapter := ticketingServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: ticketingServiceWhoAmISpec(), Handler: adapter.whoAmI},
+		connect.Method{Spec: ticketingServiceGetTicketSpec(), Handler: adapter.getTicket},
+		connect.Method{Spec: ticketingServiceListTicketsSpec(), Handler: adapter.listTickets},
+		connect.Method{Spec: ticketingServiceCountOutstandingAgentCreatedSpec(), Handler: adapter.countOutstandingAgentCreated},
+		connect.Method{Spec: ticketingServiceGetBlockersSpec(), Handler: adapter.getBlockers},
+		connect.Method{Spec: ticketingServiceListRecentlyDoneSpec(), Handler: adapter.listRecentlyDone},
+		connect.Method{Spec: ticketingServiceCreateTicketSpec(), Handler: adapter.createTicket},
+		connect.Method{Spec: ticketingServiceUpdateTicketSpec(), Handler: adapter.updateTicket},
+		connect.Method{Spec: ticketingServiceAssignTicketSpec(), Handler: adapter.assignTicket},
+		connect.Method{Spec: ticketingServiceCommentOnTicketSpec(), Handler: adapter.commentOnTicket},
+		connect.Method{Spec: ticketingServiceAddBlockerSpec(), Handler: adapter.addBlocker},
+		connect.Method{Spec: ticketingServiceRemoveBlockerSpec(), Handler: adapter.removeBlocker},
+		connect.Method{Spec: ticketingServiceClaimTicketSpec(), Handler: adapter.claimTicket},
+		connect.Method{Spec: ticketingServiceReleaseTicketSpec(), Handler: adapter.releaseTicket},
+		connect.Method{Spec: ticketingServiceFollowEventsSpec(), Handler: adapter.followEvents},
+		connect.Method{Spec: ticketingServiceAckEventsSpec(), Handler: adapter.ackEvents},
 	)
-	ticketingServiceGetTicketHandler := connect.NewUnaryHandler(
-		TicketingServiceGetTicketProcedure,
-		svc.GetTicket,
-		connect.WithSchema(ticketingServiceMethods.ByName("GetTicket")),
-		connect.WithHandlerOptions(opts...),
-	)
-	ticketingServiceListTicketsHandler := connect.NewUnaryHandler(
-		TicketingServiceListTicketsProcedure,
-		svc.ListTickets,
-		connect.WithSchema(ticketingServiceMethods.ByName("ListTickets")),
-		connect.WithHandlerOptions(opts...),
-	)
-	ticketingServiceCountOutstandingAgentCreatedHandler := connect.NewUnaryHandler(
-		TicketingServiceCountOutstandingAgentCreatedProcedure,
-		svc.CountOutstandingAgentCreated,
-		connect.WithSchema(ticketingServiceMethods.ByName("CountOutstandingAgentCreated")),
-		connect.WithHandlerOptions(opts...),
-	)
-	ticketingServiceGetBlockersHandler := connect.NewUnaryHandler(
-		TicketingServiceGetBlockersProcedure,
-		svc.GetBlockers,
-		connect.WithSchema(ticketingServiceMethods.ByName("GetBlockers")),
-		connect.WithHandlerOptions(opts...),
-	)
-	ticketingServiceListRecentlyDoneHandler := connect.NewUnaryHandler(
-		TicketingServiceListRecentlyDoneProcedure,
-		svc.ListRecentlyDone,
-		connect.WithSchema(ticketingServiceMethods.ByName("ListRecentlyDone")),
-		connect.WithHandlerOptions(opts...),
-	)
-	ticketingServiceCreateTicketHandler := connect.NewUnaryHandler(
-		TicketingServiceCreateTicketProcedure,
-		svc.CreateTicket,
-		connect.WithSchema(ticketingServiceMethods.ByName("CreateTicket")),
-		connect.WithHandlerOptions(opts...),
-	)
-	ticketingServiceUpdateTicketHandler := connect.NewUnaryHandler(
-		TicketingServiceUpdateTicketProcedure,
-		svc.UpdateTicket,
-		connect.WithSchema(ticketingServiceMethods.ByName("UpdateTicket")),
-		connect.WithHandlerOptions(opts...),
-	)
-	ticketingServiceAssignTicketHandler := connect.NewUnaryHandler(
-		TicketingServiceAssignTicketProcedure,
-		svc.AssignTicket,
-		connect.WithSchema(ticketingServiceMethods.ByName("AssignTicket")),
-		connect.WithHandlerOptions(opts...),
-	)
-	ticketingServiceCommentOnTicketHandler := connect.NewUnaryHandler(
-		TicketingServiceCommentOnTicketProcedure,
-		svc.CommentOnTicket,
-		connect.WithSchema(ticketingServiceMethods.ByName("CommentOnTicket")),
-		connect.WithHandlerOptions(opts...),
-	)
-	ticketingServiceAddBlockerHandler := connect.NewUnaryHandler(
-		TicketingServiceAddBlockerProcedure,
-		svc.AddBlocker,
-		connect.WithSchema(ticketingServiceMethods.ByName("AddBlocker")),
-		connect.WithHandlerOptions(opts...),
-	)
-	ticketingServiceRemoveBlockerHandler := connect.NewUnaryHandler(
-		TicketingServiceRemoveBlockerProcedure,
-		svc.RemoveBlocker,
-		connect.WithSchema(ticketingServiceMethods.ByName("RemoveBlocker")),
-		connect.WithHandlerOptions(opts...),
-	)
-	ticketingServiceClaimTicketHandler := connect.NewUnaryHandler(
-		TicketingServiceClaimTicketProcedure,
-		svc.ClaimTicket,
-		connect.WithSchema(ticketingServiceMethods.ByName("ClaimTicket")),
-		connect.WithHandlerOptions(opts...),
-	)
-	ticketingServiceReleaseTicketHandler := connect.NewUnaryHandler(
-		TicketingServiceReleaseTicketProcedure,
-		svc.ReleaseTicket,
-		connect.WithSchema(ticketingServiceMethods.ByName("ReleaseTicket")),
-		connect.WithHandlerOptions(opts...),
-	)
-	ticketingServiceFollowEventsHandler := connect.NewServerStreamHandler(
-		TicketingServiceFollowEventsProcedure,
-		svc.FollowEvents,
-		connect.WithSchema(ticketingServiceMethods.ByName("FollowEvents")),
-		connect.WithHandlerOptions(opts...),
-	)
-	ticketingServiceAckEventsHandler := connect.NewUnaryHandler(
-		TicketingServiceAckEventsProcedure,
-		svc.AckEvents,
-		connect.WithSchema(ticketingServiceMethods.ByName("AckEvents")),
-		connect.WithHandlerOptions(opts...),
-	)
-	return "/sloptickets.v1.TicketingService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case TicketingServiceWhoAmIProcedure:
-			ticketingServiceWhoAmIHandler.ServeHTTP(w, r)
-		case TicketingServiceGetTicketProcedure:
-			ticketingServiceGetTicketHandler.ServeHTTP(w, r)
-		case TicketingServiceListTicketsProcedure:
-			ticketingServiceListTicketsHandler.ServeHTTP(w, r)
-		case TicketingServiceCountOutstandingAgentCreatedProcedure:
-			ticketingServiceCountOutstandingAgentCreatedHandler.ServeHTTP(w, r)
-		case TicketingServiceGetBlockersProcedure:
-			ticketingServiceGetBlockersHandler.ServeHTTP(w, r)
-		case TicketingServiceListRecentlyDoneProcedure:
-			ticketingServiceListRecentlyDoneHandler.ServeHTTP(w, r)
-		case TicketingServiceCreateTicketProcedure:
-			ticketingServiceCreateTicketHandler.ServeHTTP(w, r)
-		case TicketingServiceUpdateTicketProcedure:
-			ticketingServiceUpdateTicketHandler.ServeHTTP(w, r)
-		case TicketingServiceAssignTicketProcedure:
-			ticketingServiceAssignTicketHandler.ServeHTTP(w, r)
-		case TicketingServiceCommentOnTicketProcedure:
-			ticketingServiceCommentOnTicketHandler.ServeHTTP(w, r)
-		case TicketingServiceAddBlockerProcedure:
-			ticketingServiceAddBlockerHandler.ServeHTTP(w, r)
-		case TicketingServiceRemoveBlockerProcedure:
-			ticketingServiceRemoveBlockerHandler.ServeHTTP(w, r)
-		case TicketingServiceClaimTicketProcedure:
-			ticketingServiceClaimTicketHandler.ServeHTTP(w, r)
-		case TicketingServiceReleaseTicketProcedure:
-			ticketingServiceReleaseTicketHandler.ServeHTTP(w, r)
-		case TicketingServiceFollowEventsProcedure:
-			ticketingServiceFollowEventsHandler.ServeHTTP(w, r)
-		case TicketingServiceAckEventsProcedure:
-			ticketingServiceAckEventsHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
+}
+
+// TicketingServiceFollowEventsServerStream is the server stream for the TicketingService's
+// FollowEvents RPC.
+type TicketingServiceFollowEventsServerStream struct {
+	stream connect.ServerStream
+}
+
+// SendHeaders flushes the response headers without a message. The first Send does this implicitly.
+func (s TicketingServiceFollowEventsServerStream) SendHeaders() error {
+	return s.stream.SendHeaders()
+}
+
+// Send sends a response message to the client.
+func (s TicketingServiceFollowEventsServerStream) Send(res *FollowEventsResponse) error {
+	return s.stream.Send(res)
 }
 
 // UnimplementedTicketingServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedTicketingServiceHandler struct{}
 
-func (UnimplementedTicketingServiceHandler) WhoAmI(context.Context, *connect.Request[WhoAmIRequest]) (*connect.Response[WhoAmIResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("sloptickets.v1.TicketingService.WhoAmI is not implemented"))
+func (UnimplementedTicketingServiceHandler) WhoAmI(context.Context, *WhoAmIRequest) (*WhoAmIResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "sloptickets.v1.TicketingService.WhoAmI is not implemented")
 }
 
-func (UnimplementedTicketingServiceHandler) GetTicket(context.Context, *connect.Request[GetTicketRequest]) (*connect.Response[GetTicketResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("sloptickets.v1.TicketingService.GetTicket is not implemented"))
+func (UnimplementedTicketingServiceHandler) GetTicket(context.Context, *GetTicketRequest) (*GetTicketResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "sloptickets.v1.TicketingService.GetTicket is not implemented")
 }
 
-func (UnimplementedTicketingServiceHandler) ListTickets(context.Context, *connect.Request[ListTicketsRequest]) (*connect.Response[ListTicketsResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("sloptickets.v1.TicketingService.ListTickets is not implemented"))
+func (UnimplementedTicketingServiceHandler) ListTickets(context.Context, *ListTicketsRequest) (*ListTicketsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "sloptickets.v1.TicketingService.ListTickets is not implemented")
 }
 
-func (UnimplementedTicketingServiceHandler) CountOutstandingAgentCreated(context.Context, *connect.Request[CountOutstandingAgentCreatedRequest]) (*connect.Response[CountOutstandingAgentCreatedResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("sloptickets.v1.TicketingService.CountOutstandingAgentCreated is not implemented"))
+func (UnimplementedTicketingServiceHandler) CountOutstandingAgentCreated(context.Context, *CountOutstandingAgentCreatedRequest) (*CountOutstandingAgentCreatedResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "sloptickets.v1.TicketingService.CountOutstandingAgentCreated is not implemented")
 }
 
-func (UnimplementedTicketingServiceHandler) GetBlockers(context.Context, *connect.Request[GetBlockersRequest]) (*connect.Response[GetBlockersResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("sloptickets.v1.TicketingService.GetBlockers is not implemented"))
+func (UnimplementedTicketingServiceHandler) GetBlockers(context.Context, *GetBlockersRequest) (*GetBlockersResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "sloptickets.v1.TicketingService.GetBlockers is not implemented")
 }
 
-func (UnimplementedTicketingServiceHandler) ListRecentlyDone(context.Context, *connect.Request[ListRecentlyDoneRequest]) (*connect.Response[ListRecentlyDoneResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("sloptickets.v1.TicketingService.ListRecentlyDone is not implemented"))
+func (UnimplementedTicketingServiceHandler) ListRecentlyDone(context.Context, *ListRecentlyDoneRequest) (*ListRecentlyDoneResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "sloptickets.v1.TicketingService.ListRecentlyDone is not implemented")
 }
 
-func (UnimplementedTicketingServiceHandler) CreateTicket(context.Context, *connect.Request[CreateTicketRequest]) (*connect.Response[CreateTicketResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("sloptickets.v1.TicketingService.CreateTicket is not implemented"))
+func (UnimplementedTicketingServiceHandler) CreateTicket(context.Context, *CreateTicketRequest) (*CreateTicketResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "sloptickets.v1.TicketingService.CreateTicket is not implemented")
 }
 
-func (UnimplementedTicketingServiceHandler) UpdateTicket(context.Context, *connect.Request[UpdateTicketRequest]) (*connect.Response[UpdateTicketResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("sloptickets.v1.TicketingService.UpdateTicket is not implemented"))
+func (UnimplementedTicketingServiceHandler) UpdateTicket(context.Context, *UpdateTicketRequest) (*UpdateTicketResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "sloptickets.v1.TicketingService.UpdateTicket is not implemented")
 }
 
-func (UnimplementedTicketingServiceHandler) AssignTicket(context.Context, *connect.Request[AssignTicketRequest]) (*connect.Response[AssignTicketResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("sloptickets.v1.TicketingService.AssignTicket is not implemented"))
+func (UnimplementedTicketingServiceHandler) AssignTicket(context.Context, *AssignTicketRequest) (*AssignTicketResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "sloptickets.v1.TicketingService.AssignTicket is not implemented")
 }
 
-func (UnimplementedTicketingServiceHandler) CommentOnTicket(context.Context, *connect.Request[CommentOnTicketRequest]) (*connect.Response[CommentOnTicketResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("sloptickets.v1.TicketingService.CommentOnTicket is not implemented"))
+func (UnimplementedTicketingServiceHandler) CommentOnTicket(context.Context, *CommentOnTicketRequest) (*CommentOnTicketResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "sloptickets.v1.TicketingService.CommentOnTicket is not implemented")
 }
 
-func (UnimplementedTicketingServiceHandler) AddBlocker(context.Context, *connect.Request[AddBlockerRequest]) (*connect.Response[AddBlockerResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("sloptickets.v1.TicketingService.AddBlocker is not implemented"))
+func (UnimplementedTicketingServiceHandler) AddBlocker(context.Context, *AddBlockerRequest) (*AddBlockerResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "sloptickets.v1.TicketingService.AddBlocker is not implemented")
 }
 
-func (UnimplementedTicketingServiceHandler) RemoveBlocker(context.Context, *connect.Request[RemoveBlockerRequest]) (*connect.Response[RemoveBlockerResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("sloptickets.v1.TicketingService.RemoveBlocker is not implemented"))
+func (UnimplementedTicketingServiceHandler) RemoveBlocker(context.Context, *RemoveBlockerRequest) (*RemoveBlockerResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "sloptickets.v1.TicketingService.RemoveBlocker is not implemented")
 }
 
-func (UnimplementedTicketingServiceHandler) ClaimTicket(context.Context, *connect.Request[ClaimTicketRequest]) (*connect.Response[ClaimTicketResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("sloptickets.v1.TicketingService.ClaimTicket is not implemented"))
+func (UnimplementedTicketingServiceHandler) ClaimTicket(context.Context, *ClaimTicketRequest) (*ClaimTicketResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "sloptickets.v1.TicketingService.ClaimTicket is not implemented")
 }
 
-func (UnimplementedTicketingServiceHandler) ReleaseTicket(context.Context, *connect.Request[ReleaseTicketRequest]) (*connect.Response[ReleaseTicketResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("sloptickets.v1.TicketingService.ReleaseTicket is not implemented"))
+func (UnimplementedTicketingServiceHandler) ReleaseTicket(context.Context, *ReleaseTicketRequest) (*ReleaseTicketResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "sloptickets.v1.TicketingService.ReleaseTicket is not implemented")
 }
 
-func (UnimplementedTicketingServiceHandler) FollowEvents(context.Context, *connect.Request[FollowEventsRequest], *connect.ServerStream[FollowEventsResponse]) error {
-	return connect.NewError(connect.CodeUnimplemented, errors.New("sloptickets.v1.TicketingService.FollowEvents is not implemented"))
+func (UnimplementedTicketingServiceHandler) FollowEvents(context.Context, *FollowEventsRequest, TicketingServiceFollowEventsServerStream) error {
+	return connect.NewError(connect.CodeUnimplemented, "sloptickets.v1.TicketingService.FollowEvents is not implemented")
 }
 
-func (UnimplementedTicketingServiceHandler) AckEvents(context.Context, *connect.Request[AckEventsRequest]) (*connect.Response[AckEventsResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("sloptickets.v1.TicketingService.AckEvents is not implemented"))
+func (UnimplementedTicketingServiceHandler) AckEvents(context.Context, *AckEventsRequest) (*AckEventsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "sloptickets.v1.TicketingService.AckEvents is not implemented")
+}
+
+type ticketingServiceClient struct {
+	client *connect.Client
+}
+
+func (c *ticketingServiceClient) WhoAmI(ctx context.Context, req *WhoAmIRequest) (*WhoAmIResponse, error) {
+	var res WhoAmIResponse
+	if err := c.client.CallUnary(ctx, ticketingServiceWhoAmISpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *ticketingServiceClient) GetTicket(ctx context.Context, req *GetTicketRequest) (*GetTicketResponse, error) {
+	var res GetTicketResponse
+	if err := c.client.CallUnary(ctx, ticketingServiceGetTicketSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *ticketingServiceClient) ListTickets(ctx context.Context, req *ListTicketsRequest) (*ListTicketsResponse, error) {
+	var res ListTicketsResponse
+	if err := c.client.CallUnary(ctx, ticketingServiceListTicketsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *ticketingServiceClient) CountOutstandingAgentCreated(ctx context.Context, req *CountOutstandingAgentCreatedRequest) (*CountOutstandingAgentCreatedResponse, error) {
+	var res CountOutstandingAgentCreatedResponse
+	if err := c.client.CallUnary(ctx, ticketingServiceCountOutstandingAgentCreatedSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *ticketingServiceClient) GetBlockers(ctx context.Context, req *GetBlockersRequest) (*GetBlockersResponse, error) {
+	var res GetBlockersResponse
+	if err := c.client.CallUnary(ctx, ticketingServiceGetBlockersSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *ticketingServiceClient) ListRecentlyDone(ctx context.Context, req *ListRecentlyDoneRequest) (*ListRecentlyDoneResponse, error) {
+	var res ListRecentlyDoneResponse
+	if err := c.client.CallUnary(ctx, ticketingServiceListRecentlyDoneSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *ticketingServiceClient) CreateTicket(ctx context.Context, req *CreateTicketRequest) (*CreateTicketResponse, error) {
+	var res CreateTicketResponse
+	if err := c.client.CallUnary(ctx, ticketingServiceCreateTicketSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *ticketingServiceClient) UpdateTicket(ctx context.Context, req *UpdateTicketRequest) (*UpdateTicketResponse, error) {
+	var res UpdateTicketResponse
+	if err := c.client.CallUnary(ctx, ticketingServiceUpdateTicketSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *ticketingServiceClient) AssignTicket(ctx context.Context, req *AssignTicketRequest) (*AssignTicketResponse, error) {
+	var res AssignTicketResponse
+	if err := c.client.CallUnary(ctx, ticketingServiceAssignTicketSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *ticketingServiceClient) CommentOnTicket(ctx context.Context, req *CommentOnTicketRequest) (*CommentOnTicketResponse, error) {
+	var res CommentOnTicketResponse
+	if err := c.client.CallUnary(ctx, ticketingServiceCommentOnTicketSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *ticketingServiceClient) AddBlocker(ctx context.Context, req *AddBlockerRequest) (*AddBlockerResponse, error) {
+	var res AddBlockerResponse
+	if err := c.client.CallUnary(ctx, ticketingServiceAddBlockerSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *ticketingServiceClient) RemoveBlocker(ctx context.Context, req *RemoveBlockerRequest) (*RemoveBlockerResponse, error) {
+	var res RemoveBlockerResponse
+	if err := c.client.CallUnary(ctx, ticketingServiceRemoveBlockerSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *ticketingServiceClient) ClaimTicket(ctx context.Context, req *ClaimTicketRequest) (*ClaimTicketResponse, error) {
+	var res ClaimTicketResponse
+	if err := c.client.CallUnary(ctx, ticketingServiceClaimTicketSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *ticketingServiceClient) ReleaseTicket(ctx context.Context, req *ReleaseTicketRequest) (*ReleaseTicketResponse, error) {
+	var res ReleaseTicketResponse
+	if err := c.client.CallUnary(ctx, ticketingServiceReleaseTicketSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *ticketingServiceClient) FollowEvents(ctx context.Context, req *FollowEventsRequest) (TicketingServiceFollowEventsClientStream, error) {
+	stream, err := c.client.CallServerStream(ctx, ticketingServiceFollowEventsSpec(), req)
+	if err != nil {
+		return TicketingServiceFollowEventsClientStream{}, err
+	}
+	return TicketingServiceFollowEventsClientStream{stream: stream}, nil
+}
+
+func (c *ticketingServiceClient) AckEvents(ctx context.Context, req *AckEventsRequest) (*AckEventsResponse, error) {
+	var res AckEventsResponse
+	if err := c.client.CallUnary(ctx, ticketingServiceAckEventsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type ticketingServiceHandler struct{ svc TicketingServiceHandler }
+
+func (h ticketingServiceHandler) whoAmI(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req WhoAmIRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.WhoAmI(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h ticketingServiceHandler) getTicket(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req GetTicketRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetTicket(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h ticketingServiceHandler) listTickets(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req ListTicketsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListTickets(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h ticketingServiceHandler) countOutstandingAgentCreated(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req CountOutstandingAgentCreatedRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.CountOutstandingAgentCreated(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h ticketingServiceHandler) getBlockers(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req GetBlockersRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetBlockers(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h ticketingServiceHandler) listRecentlyDone(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req ListRecentlyDoneRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListRecentlyDone(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h ticketingServiceHandler) createTicket(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req CreateTicketRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.CreateTicket(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h ticketingServiceHandler) updateTicket(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req UpdateTicketRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.UpdateTicket(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h ticketingServiceHandler) assignTicket(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req AssignTicketRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.AssignTicket(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h ticketingServiceHandler) commentOnTicket(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req CommentOnTicketRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.CommentOnTicket(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h ticketingServiceHandler) addBlocker(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req AddBlockerRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.AddBlocker(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h ticketingServiceHandler) removeBlocker(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req RemoveBlockerRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.RemoveBlocker(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h ticketingServiceHandler) claimTicket(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req ClaimTicketRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ClaimTicket(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h ticketingServiceHandler) releaseTicket(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req ReleaseTicketRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ReleaseTicket(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h ticketingServiceHandler) followEvents(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req FollowEventsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	return h.svc.FollowEvents(ctx, &req, TicketingServiceFollowEventsServerStream{stream: stream})
+}
+
+func (h ticketingServiceHandler) ackEvents(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req AckEventsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.AckEvents(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
 }

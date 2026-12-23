@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"sync"
 	"sync/atomic"
 	"time"
 
-	"connectrpc.com/connect"
 	"github.com/lowaa/go-server-kit/clock"
 
 	"github.com/lowaa/slop-factory/ticketing/api"
@@ -171,7 +171,7 @@ func (f *feed) drain(ctx context.Context, s *stream, after *tickets.Cursor) erro
 
 // stream is one connection's feed.
 type stream struct {
-	in     *connect.ServerStreamForClient[pb.FollowEventsResponse]
+	in     pb.TicketingServiceFollowEventsClientStream
 	cancel context.CancelCauseFunc
 	ctx    context.Context
 	clock  clock.Clock
@@ -182,7 +182,7 @@ type stream struct {
 // open returns once the server has accepted the cursor.
 func (f *feed) open(ctx context.Context, after tickets.Cursor) (*stream, error) {
 	ctx, cancel := context.WithCancelCause(ctx)
-	in, err := f.c.rpc.FollowEvents(ctx, connect.NewRequest(&pb.FollowEventsRequest{After: string(after), Handled: string(*f.handled.Load())}))
+	in, err := f.c.calls.FollowEvents(ctx, &pb.FollowEventsRequest{After: string(after), Handled: string(*f.handled.Load())})
 	if err != nil {
 		cancel(nil)
 		return nil, failed(err, false)
@@ -215,17 +215,16 @@ func (s *stream) next() (*pb.FollowEventsResponse, error) {
 			s.cancel(errSilent)
 		}
 	}()
-	ok := s.in.Receive()
+	m, err := s.in.Receive()
 	close(received)
 	<-watched
-	if ok {
-		return s.in.Msg(), nil
+	if err == nil {
+		return m, nil
 	}
 	if cause := context.Cause(s.ctx); errors.Is(cause, errSilent) {
 		return nil, fmt.Errorf("%w: %w", tickets.ErrUnreachable, errSilent)
 	}
-	err := s.in.Err()
-	if err == nil {
+	if errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("%w: the server ended the feed", tickets.ErrUnreachable)
 	}
 	return nil, failed(err, false)

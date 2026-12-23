@@ -13,7 +13,7 @@ unchanged. It implements `tickets.TicketingSystem` and nothing more.
 - Has a web UI, sign-up or several tenants.
 - Reports or tracks usage.
 
-Those are slop-bot's, or nobody's. A test holds the server to 5,000 lines of
+Those are slop-bot's, or nobody's. A test holds the server to 2,500 lines of
 Go (this module, `ticketing/api` and `ticketing/client`; the store, tests and
 generated code apart), to a list of packages, and to importing nothing of
 slop-bot (`cmd/slop-tickets/scope_test.go`). Going over is asked for on a
@@ -158,6 +158,10 @@ the server from starting, so none can be open by omission.
   once. Claiming and releasing need none: made again, they change nothing.
 - A refused call keeps its identity: `errors.Is` holds on the client as it
   does beside the store.
+- Admission, limits and errors are go-server-kit's `web/rpc`. A refusal,
+  or a failure of the server's own, also carries this schema's `ErrorDetail`,
+  for builds from before that. A call that was cut off, unreadable or too
+  large doesn't: those builds take it for one that had no answer.
 - The feed is a stream from a cursor, and each machine has its own.
 
 ## Tests
@@ -165,3 +169,5 @@ the server from starting, so none can be open by omission.
 `./test.sh` lints and tests, `./quality.sh` and `./scan.sh` are the other
 gates. The suite is `ticketing/conformance` over real connections, then what
 only a server has: tokens, claims between machines, restarts and restores.
+`cmd/slop-tickets/v1_test.go` runs it once more between this build and the
+last one on Connect v1, each as the server and as the client.

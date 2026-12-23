@@ -2,12 +2,14 @@ package client_test
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -40,12 +42,12 @@ type byHand struct {
 	conns chan *conn
 }
 
-func (*byHand) AckEvents(context.Context, *connect.Request[pb.AckEventsRequest]) (*connect.Response[pb.AckEventsResponse], error) {
-	return connect.NewResponse(&pb.AckEventsResponse{}), nil
+func (*byHand) AckEvents(context.Context, *pb.AckEventsRequest) (*pb.AckEventsResponse, error) {
+	return &pb.AckEventsResponse{}, nil
 }
 
-func (b *byHand) FollowEvents(ctx context.Context, r *connect.Request[pb.FollowEventsRequest], out *connect.ServerStream[pb.FollowEventsResponse]) error {
-	c := &conn{after: r.Msg.After, handled: r.Msg.Handled, send: make(chan *pb.FollowEventsResponse), end: make(chan error), gone: ctx.Done()}
+func (b *byHand) FollowEvents(ctx context.Context, r *pb.FollowEventsRequest, out pb.TicketingServiceFollowEventsServerStream) error {
+	c := &conn{after: r.After, handled: r.Handled, send: make(chan *pb.FollowEventsResponse), end: make(chan error), gone: ctx.Done()}
 	b.conns <- c
 	for {
 		select {
@@ -65,7 +67,9 @@ func byHandServer(t *testing.T) (*byHand, string) {
 	t.Helper()
 	b := &byHand{conns: make(chan *conn)}
 	mux := http.NewServeMux()
-	mux.Handle(pb.NewTicketingServiceHandler(b))
+	server := connect.NewServer()
+	pb.RegisterTicketingServiceHandler(server, b)
+	connecthttp.Mount(mux, server)
 	s := httptest.NewServer(mux)
 	t.Cleanup(func() {
 		s.CloseClientConnections()
@@ -149,7 +153,7 @@ func TestAFeedWhoseCursorIsGoneReplays(t *testing.T) {
 	r, c := started(t, "3")
 	c.end <- nil
 	c = r.reopened()
-	c.end <- api.EncodeError(tickets.ErrInvalidCursor, "ref")
+	c.end <- api.Refuse(tickets.ErrInvalidCursor, "ref")
 	c = r.reopened()
 	assert.Empty(t, c.after)
 	assert.Empty(t, c.handled)
@@ -168,7 +172,7 @@ func TestStartRefusesACursorTheServerDoes(t *testing.T) {
 	t.Parallel()
 	b, url := byHandServer(t)
 	sys := newClient(t, url, clock.Real{})
-	go func() { (<-b.conns).end <- api.EncodeError(tickets.ErrInvalidCursor, "ref") }()
+	go func() { (<-b.conns).end <- api.Refuse(tickets.ErrInvalidCursor, "ref") }()
 	require.ErrorIs(t, sys.Start(t.Context(), "junk"), tickets.ErrInvalidCursor)
 	go func() { (<-b.conns).hello() }()
 	require.NoError(t, sys.Start(t.Context(), ""), "it may be started properly after that")
@@ -265,4 +269,38 @@ func TestStop(t *testing.T) {
 		require.NoError(t, r.sys.Stop(t.Context()))
 		<-c.gone
 	})
+}
+
+// stuck is a log that takes a line only once it is let go.
+type stuck struct {
+	slog.Handler
+	writing, release chan struct{}
+}
+
+func (*stuck) Enabled(context.Context, slog.Level) bool { return true }
+
+func (s *stuck) Handle(context.Context, slog.Record) error {
+	close(s.writing)
+	<-s.release
+	return nil
+}
+
+func TestStopWaitsNoLongerThanItsContext(t *testing.T) {
+	t.Parallel()
+	b, url := byHandServer(t)
+	log := &stuck{Handler: slog.DiscardHandler, writing: make(chan struct{}), release: make(chan struct{})}
+	c, err := client.New(&client.Options{URL: url, Token: func() (string, error) { return "secret", nil }, Logger: slog.New(log), Clock: clock.Real{}})
+	require.NoError(t, err)
+	go func() {
+		feed := <-b.conns
+		feed.hello()
+		feed.end <- nil
+	}()
+	require.NoError(t, c.Start(t.Context(), ""))
+	<-log.writing // that the feed is lost
+	expired, cancel := context.WithCancel(t.Context())
+	cancel()
+	require.ErrorIs(t, c.Stop(expired), context.Canceled)
+	close(log.release)
+	require.NoError(t, c.Close())
 }

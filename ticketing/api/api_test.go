@@ -7,6 +7,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"reflect"
@@ -14,7 +15,10 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
+	"connectrpc.com/connect/v2/connectproto"
+	"github.com/lowaa/go-server-kit/web/rpc"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
@@ -182,16 +186,29 @@ func parse(t *testing.T, path string) *ast.File {
 	return f
 }
 
-// answering is a caller of a server that answers every call with err.
+type failing struct {
+	pb.UnimplementedTicketingServiceHandler
+	err error
+}
+
+func (f *failing) WhoAmI(context.Context, *pb.WhoAmIRequest) (*pb.WhoAmIResponse, error) {
+	return nil, f.err
+}
+
+// answering is what a caller of a server that answers every call with err
+// makes of it.
 func answering(t *testing.T, err error) error {
 	t.Helper()
-	const procedure = "/test.v1.Test/Call"
-	s := httptest.NewServer(connect.NewUnaryHandler(procedure, func(context.Context, *connect.Request[pb.WhoAmIRequest]) (*connect.Response[pb.WhoAmIResponse], error) {
-		return nil, err
-	}))
+	server := connect.NewServer()
+	pb.RegisterTicketingServiceHandler(server, &failing{err: err})
+	mux := http.NewServeMux()
+	connecthttp.Mount(mux, server)
+	s := httptest.NewServer(mux)
 	defer s.Close()
-	_, got := connect.NewClient[pb.WhoAmIRequest, pb.WhoAmIResponse](s.Client(), s.URL+procedure).
-		CallUnary(t.Context(), connect.NewRequest(&pb.WhoAmIRequest{}))
+	c, cerr := rpc.NewClient(&rpc.ClientConfig{HTTP: s.Client(), URL: s.URL, Errors: api.Errors,
+		Interceptors: []connect.ClientInterceptor{api.ReadDetail}})
+	require.NoError(t, cerr)
+	_, got := pb.NewTicketingServiceClient(c).WhoAmI(t.Context(), &pb.WhoAmIRequest{})
 	require.Error(t, got)
 	return got
 }
@@ -201,52 +218,64 @@ func answering(t *testing.T, err error) error {
 func TestErrorsKeepTheirIdentity(t *testing.T) {
 	t.Parallel()
 	for _, err := range api.CodedErrors() {
-		decoded, answered := api.DecodeError(answering(t, api.EncodeError(fmt.Errorf("ticket 7: %w", err), "r1")))
-		require.True(t, answered)
-		assert.Equal(t, "ticket 7: "+err.Error(), decoded.Error())
-		assert.True(t, api.Refusal(err))
-		for _, other := range api.CodedErrors() {
-			assert.Equal(t, errors.Is(err, other), errors.Is(decoded, other), "%v as %v", err, other)
+		if errors.Is(err, api.ErrInternal) {
+			continue // the next test's
 		}
+		got := answering(t, api.Refuse(fmt.Errorf("ticket 7: %w", err), "r1"))
+		assert.Equal(t, "ticket 7: "+err.Error(), got.Error())
+		for _, other := range api.CodedErrors() {
+			assert.Equal(t, errors.Is(err, other), errors.Is(got, other), "%v as %v", err, other)
+		}
+		said := (*rpc.RemoteError)(nil)
+		require.ErrorAs(t, got, &said)
+		assert.Equal(t, "r1", said.RequestID)
 	}
 }
 
 // What failed inside the server is for its log, not for a caller.
 func TestAnInternalErrorKeepsItsDetail(t *testing.T) {
 	t.Parallel()
-	err := errors.New("disk /secret/path is full")
-	assert.False(t, api.Refusal(err))
-	decoded, answered := api.DecodeError(answering(t, api.EncodeError(err, "r1")))
-	require.True(t, answered)
-	require.ErrorIs(t, decoded, api.ErrInternal)
-	assert.NotContains(t, decoded.Error(), "secret")
-	assert.Contains(t, decoded.Error(), "r1", "the request to look for in the log")
+	refused := api.Refuse(errors.New("disk /secret/path is full"), "r1")
+	require.ErrorContains(t, refused, "secret", "the log's")
+	got := answering(t, refused)
+	require.ErrorIs(t, got, api.ErrInternal)
+	assert.NotContains(t, got.Error(), "secret")
+	assert.Contains(t, got.Error(), "r1", "the request to look for in the log")
+}
+
+// The kit's errors that this API has its own for, and those it leaves be.
+func TestTheKitsErrors(t *testing.T) {
+	t.Parallel()
+	require.ErrorIs(t, answering(t, api.Refuse(rpc.ErrUnauthenticated, "r1")), api.ErrUnauthenticated)
+	require.ErrorIs(t, answering(t, api.Refuse(rpc.Refuse(rpc.ErrUnknownField, "field 9"), "r1")), api.ErrUnsupported)
+	for _, err := range []error{rpc.ErrTooLarge, rpc.ErrUnreadable, rpc.ErrTimeout, rpc.ErrCanceled, rpc.ErrStopping} {
+		assert.Equal(t, err, api.Refuse(err, "r1"), "a build on Connect v1 would take our detail for a refusal")
+	}
 }
 
 func TestErrorsThatAreNotTheServersOwn(t *testing.T) {
 	t.Parallel()
-	plain := errors.New("no route to host")
-	decoded, answered := api.DecodeError(plain)
-	assert.False(t, answered)
-	assert.Equal(t, plain, decoded)
+	said := (*rpc.RemoteError)(nil)
+	require.NotErrorAs(t, answering(t, connect.NewError(connect.CodeUnavailable, "bad gateway")), &said,
+		"something between answered, not the server")
 
-	_, answered = api.DecodeError(answering(t, connect.NewError(connect.CodeUnavailable, errors.New("bad gateway"))))
-	assert.False(t, answered, "something between answered, not the server")
+	newer := connect.NewError(connect.CodeFailedPrecondition, "frozen")
+	for _, m := range []proto.Message{&pb.Ticket{}, &pb.ErrorDetail{Code: "from_the_future"}} { // the first is passed over
+		d, err := connectproto.NewErrorDetail(m)
+		require.NoError(t, err)
+		newer = newer.WithDetail(d)
+	}
+	got := answering(t, newer)
+	require.ErrorAs(t, got, &said, "a newer server's refusal is one all the same")
+	assert.Equal(t, "from_the_future", said.Code)
+	assert.EqualError(t, got, "frozen")
+}
 
-	decoded, answered = api.DecodeError(answering(t, connect.NewError(connect.CodeUnimplemented, errors.New("404"))))
-	assert.True(t, answered)
-	require.ErrorIs(t, decoded, api.ErrUnsupported, "a method an older server doesn't have")
-
-	newer := connect.NewError(connect.CodeFailedPrecondition, errors.New("frozen"))
-	other, err := connect.NewErrorDetail(&pb.Ticket{})
-	require.NoError(t, err)
-	newer.AddDetail(other) // passed over
-	d, err := connect.NewErrorDetail(&pb.ErrorDetail{Code: "from_the_future"})
-	require.NoError(t, err)
-	newer.AddDetail(d)
-	decoded, answered = api.DecodeError(answering(t, newer))
-	assert.True(t, answered, "a newer server's refusal is one all the same")
-	assert.ErrorContains(t, decoded, "from_the_future: frozen")
+func TestACallThatCannotBegin(t *testing.T) {
+	t.Parallel()
+	gone := errors.New("no route")
+	_, err := api.ReadDetail(func(context.Context, connect.Spec) (connect.ClientStream, error) { return nil, gone })(t.Context(), connect.Spec{})
+	require.ErrorIs(t, err, gone)
 }
 
 func TestPlainHTTPOnlyToThisHostOrTailscale(t *testing.T) {
@@ -260,17 +289,6 @@ func TestPlainHTTPOnlyToThisHostOrTailscale(t *testing.T) {
 	} {
 		assert.Error(t, api.CheckPlainHTTP(bad), bad)
 	}
-}
-
-func TestUnknownFieldsAreFound(t *testing.T) {
-	t.Parallel()
-	m := &pb.UpdateTicketRequest{Id: "1", Urgent: &pb.UrgentChange{Urgent: true}, Needs: &pb.StringList{Values: []string{"gpu"}}}
-	assert.Empty(t, api.UnknownField(m))
-	field99 := []byte{0x98, 0x06, 0x01}
-	m.Urgent.ProtoReflect().SetUnknown(field99)
-	assert.Equal(t, "sloptickets.v1.UrgentChange", api.UnknownField(m))
-	m.ProtoReflect().SetUnknown(field99)
-	assert.Equal(t, "sloptickets.v1.UpdateTicketRequest", api.UnknownField(m))
 }
 
 func TestEveryMethodSaysWhatItDoes(t *testing.T) {
