@@ -49,7 +49,7 @@ func newProject(t *testing.T) *project {
 func (p *project) measure(mode, profile string, extra ...string) *run {
 	return runApp(append([]string{
 		"measure", "--module", p.dir, "--mode", mode, "--coverprofile", profile,
-		"--test-json", p.testJSON, "--prune-cmd", "scratch/quality.sh --prune",
+		"--test-json", p.testJSON, "--sync-cmd", "scratch/quality.sh --sync",
 	}, extra...)...)
 }
 
@@ -71,20 +71,48 @@ func TestRebaselineThenCheck(t *testing.T) {
 	assert.Contains(t, r.out, "coverage regressed: ./a: 50.0%, baseline 100.0%")
 }
 
-func TestPruneHintAndPrune(t *testing.T) {
+func TestCheckLeavesAnImprovementForPrune(t *testing.T) {
 	t.Parallel()
 	p := newProject(t)
 	require.Equal(t, exitOK, p.measure("rebaseline", p.worse).code)
 
 	r := p.measure("check", p.good)
 	assert.Equal(t, exitOK, r.code, r.err)
-	assert.Contains(t, r.out, "lock the improvement in: scratch/quality.sh --prune")
+	assert.Contains(t, r.out, "coverage: leave quality_baseline/ as it is: the weekly quality-prune run on main records improvements")
+	assert.NotContains(t, r.out, "--prune")
 
 	r = p.measure("prune", p.good)
 	require.Equal(t, exitOK, r.code, r.err)
 	data, err := os.ReadFile(filepath.Join(p.dir, "quality_baseline", "coverage.txt"))
 	require.NoError(t, err)
 	assert.Contains(t, string(data), "./a 100.0\n")
+}
+
+// A package the baseline names but the module no longer has fails a check,
+// pointing at --sync; the sync drops it and tightens nothing else.
+func TestCheckFailsOnAGonePackageAndSyncRecordsOnlyThat(t *testing.T) {
+	t.Parallel()
+	p := newProject(t)
+	require.Equal(t, exitOK, p.measure("rebaseline", p.worse).code)
+	path := filepath.Join(p.dir, "quality_baseline", "coverage.txt")
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(path, []byte("./gone 90.0\n"+string(data)), 0o600))
+
+	r := p.measure("check", p.good)
+	assert.Equal(t, exitRegression, r.code, r.out+r.err)
+	assert.Contains(t, r.out, "coverage unrecorded: ./gone: gone, its baseline entry is stale")
+	assert.Contains(t, r.out, "record the package change in this pull request: scratch/quality.sh --sync")
+
+	r = p.measure("sync", p.good)
+	require.Equal(t, exitOK, r.code, r.out+r.err)
+	data, err = os.ReadFile(path)
+	require.NoError(t, err)
+	assert.NotContains(t, string(data), "./gone")
+	assert.Contains(t, string(data), "\n./a 50.0\ntotal 50.0\n", "./a and the total not tightened")
+
+	r = p.measure("check", p.good)
+	assert.Equal(t, exitOK, r.code, r.out+r.err)
 }
 
 // A prune from reruns of the suite moves the baseline only as far as every

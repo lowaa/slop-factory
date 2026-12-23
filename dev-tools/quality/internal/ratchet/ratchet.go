@@ -4,6 +4,7 @@
 package ratchet
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,8 +21,14 @@ const (
 	// Check fails on any regression.
 	Check Mode = "check"
 	// Prune tightens the baseline where the measure improved, never
-	// loosening it, and still fails on a regression.
+	// loosening it, and still fails on a regression. The weekly run on main
+	// does it: a pull request that tightened baselines would conflict with
+	// every other one that did.
 	Prune Mode = "prune"
+	// Sync records what is unrecorded (a package that is new or gone) and
+	// moves nothing else, so a pull request's baseline change is only about
+	// its own packages. It still fails on a regression.
+	Sync Mode = "sync"
 	// Rebaseline rewrites the baseline from the current values.
 	Rebaseline Mode = "rebaseline"
 	// Report writes the full report and never fails.
@@ -31,7 +38,7 @@ const (
 // ParseMode reads a --mode value.
 func ParseMode(s string) (Mode, error) {
 	switch m := Mode(s); m {
-	case Check, Prune, Rebaseline, Report:
+	case Check, Prune, Sync, Rebaseline, Report:
 		return m, nil
 	}
 	return "", fmt.Errorf("unknown mode %q", s)
@@ -41,7 +48,11 @@ func ParseMode(s string) (Mode, error) {
 type Result struct {
 	// Regressions fail a check.
 	Regressions []string
-	// Improvements pass, and --prune locks them in.
+	// Unrecorded are changes of shape the baseline doesn't record yet (a
+	// package that is new or gone). They fail a check: the pull request
+	// that makes one records it, with Sync.
+	Unrecorded []string
+	// Improvements pass; the weekly Prune on main records them.
 	Improvements []string
 	// Warnings never fail: they are for measures too noisy to gate on.
 	Warnings []string
@@ -59,6 +70,9 @@ type Metric[S any] interface {
 	Compare(base, cur S) *Result
 	// Prune returns base tightened by cur's improvements; it never loosens.
 	Prune(base, cur S) S
+	// Sync returns base with cur's Unrecorded changes recorded, and nothing
+	// else moved.
+	Sync(base, cur S) S
 	Encode(s S) ([]byte, error)
 	Decode(data []byte) (S, error)
 	// Report is the full report for --report, more than the baseline holds.
@@ -70,9 +84,9 @@ type Runner struct {
 	Mode        Mode
 	BaselineDir string
 	ReportDir   string
-	// PruneCmd is printed in the hint after an improvement.
-	PruneCmd string
-	Out      io.Writer
+	// SyncCmd is printed in the hint after an unrecorded change.
+	SyncCmd string
+	Out     io.Writer
 }
 
 // ErrNoBaseline is a gated measure's missing baseline in check or prune.
@@ -107,11 +121,15 @@ func Run[S any](r *Runner, m Metric[S]) (failed bool, err error) {
 	}
 	res := m.Compare(base, cur)
 	r.print(m.Name(), res)
-	failed = len(res.Regressions) > 0 && r.Mode != Report
-	if r.Mode == Prune {
-		return failed, writeEncoded(r, m, m.Prune(base, cur))
+	switch r.Mode {
+	case Check:
+		return len(res.Regressions)+len(res.Unrecorded) > 0, nil
+	case Prune:
+		return len(res.Regressions) > 0, writeEncoded(r, m, m.Prune(base, cur))
+	case Sync:
+		return len(res.Regressions) > 0, writeChanged(r, m, base, m.Sync(base, cur))
 	}
-	return failed, nil
+	return false, nil
 }
 
 func (r *Runner) missingBaseline(name, file string, gated bool) error {
@@ -147,6 +165,23 @@ func writeEncoded[S any](r *Runner, m Metric[S], s S) error {
 	return r.write(m.Name(), filepath.Join(r.BaselineDir, m.File()), data)
 }
 
+// writeChanged writes next only if it differs from base, so a sync that
+// records nothing leaves every file, and the pull request's diff, alone.
+func writeChanged[S any](r *Runner, m Metric[S], base, next S) error {
+	was, err := m.Encode(base)
+	if err != nil {
+		return fmt.Errorf("%s: %w", m.Name(), err)
+	}
+	now, err := m.Encode(next)
+	if err != nil {
+		return fmt.Errorf("%s: %w", m.Name(), err)
+	}
+	if bytes.Equal(was, now) {
+		return nil
+	}
+	return r.write(m.Name(), filepath.Join(r.BaselineDir, m.File()), now)
+}
+
 // write replaces p by renaming a sibling into place, so an interrupted run
 // leaves the old file whole.
 func (r *Runner) write(name, p string, data []byte) error {
@@ -177,9 +212,12 @@ func (r *Runner) write(name, p string, data []byte) error {
 }
 
 func (r *Runner) print(name string, res *Result) {
-	label := "regressed"
-	if r.Mode == Report {
+	label, unrecorded := "regressed", "unrecorded"
+	switch r.Mode {
+	case Report:
 		label = "regressed (report only)"
+	case Prune, Sync:
+		unrecorded = "recorded"
 	}
 	for _, s := range res.Regressions {
 		_, _ = fmt.Fprintf(r.Out, "%s %s: %s\n", name, label, s)
@@ -187,16 +225,32 @@ func (r *Runner) print(name string, res *Result) {
 	for _, s := range res.Warnings {
 		_, _ = fmt.Fprintf(r.Out, "%s warning: %s\n", name, s)
 	}
+	for _, s := range res.Unrecorded {
+		_, _ = fmt.Fprintf(r.Out, "%s %s: %s\n", name, unrecorded, s)
+	}
 	for _, s := range res.Improvements {
 		_, _ = fmt.Fprintf(r.Out, "%s improved: %s\n", name, s)
 	}
 	switch {
-	case len(res.Regressions) > 0 && r.Mode != Report:
-		_, _ = fmt.Fprintf(r.Out, "%s: the baseline only tightens; see dev-tools/quality/README.md\n", name)
-	case len(res.Improvements) > 0 && r.Mode == Check:
-		_, _ = fmt.Fprintf(r.Out, "%s: lock the improvement in: %s\n", name, r.PruneCmd)
-	case len(res.Regressions)+len(res.Warnings)+len(res.Improvements) == 0:
+	case len(res.Regressions)+len(res.Warnings)+len(res.Unrecorded)+len(res.Improvements) == 0:
 		_, _ = fmt.Fprintf(r.Out, "%s: matches the baseline\n", name)
+		return
+	case r.Mode == Report:
+		return
+	}
+	if len(res.Regressions) > 0 {
+		_, _ = fmt.Fprintf(r.Out, "%s: the baseline only tightens; see dev-tools/quality/README.md\n", name)
+	}
+	if r.Mode != Check {
+		return
+	}
+	if len(res.Unrecorded) > 0 {
+		_, _ = fmt.Fprintf(r.Out, "%s: record the package change in this pull request: %s\n", name, r.SyncCmd)
+	}
+	if len(res.Improvements) > 0 {
+		// Every pull request that tightened a baseline conflicted with
+		// every other that did; one run on main takes them all.
+		_, _ = fmt.Fprintf(r.Out, "%s: leave quality_baseline/ as it is: the weekly quality-prune run on main records improvements (dev-tools/quality/README.md)\n", name)
 	}
 }
 

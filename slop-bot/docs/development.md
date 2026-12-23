@@ -31,7 +31,7 @@ repo's `go.work`. Tests use go-server-kit's `clock` package's fake clock, never
 | `internal/githubwatch` | [what others do on GitHub](sharing.md#what-others-do-on-github), polled into the user's inbox |
 | `internal/hosts` | what one of several hosts makes of a ticket: whether it can work it, and which other does |
 | `internal/ticketmove` | `ticketing check`'s comparison of two ticket stores |
-| `internal/state` | `state.db`: agents, messages, events, cursors, transcripts index, pruning (goose migrations in `migrations/`) |
+| `internal/state` | `state.db`: agents, messages, events, cursors, transcripts index, pruning (goose migrations in `migrations/`, numbered, with `LATEST` naming the last: see [CONTRIBUTING.md](../../CONTRIBUTING.md#database-migrations)) |
 | `internal/worktree`, `internal/gitx` | per-ticket worktrees and the git command runner |
 | `internal/transcript/store` | the transcripts kept: a library over the harnesses' readers, and the retained-copy archive |
 | `internal/harnesstest` | the harness adapters tested with slop-bot's own parts: the merge guard, tier 2's pins, a fifth harness |
@@ -73,7 +73,7 @@ pass); it is not for ordinary runs.
 | --- | --- |
 | `test.sh [go test args]` | the linters and the deadcode check (`dev-tools/lint/go.sh`), `gofmt -l`, `go vet`, then `go test -race ./...`. Arguments replace `./...`, so `./test.sh -run TestScheduler ./internal/agents` filters. |
 | `scan.sh` | the repo's security scan: `scan_go` and `scan_secrets` (`dev-tools/security/README.md`), SARIF to `$SCAN_REPORT_DIR` |
-| `quality.sh` | coverage, complexity and test time, ratcheted against `quality_baseline/` (`dev-tools/quality/README.md`). `--prune` after an improvement, `--rebaseline --only=<measure>` only for a deliberate regression, `--report` for the full reports. |
+| `quality.sh` | coverage, complexity and test time, ratcheted against `quality_baseline/` (`dev-tools/quality/README.md`). `--sync` when a package is new, moved or gone (an improvement is left to the weekly quality-prune run), `--rebaseline --only=<measure>` only for a deliberate regression, `--report` for the full reports. |
 | `tier1.sh` | the same tests as `test.sh`, and the `harness` module's, in a Docker container: a clean Linux with git and tmux, an unprivileged user, no network. A second run, as root, covers the control socket's peer-uid check against another uid, which skips elsewhere |
 | `tier2.sh` | the real harness CLIs driven through the harness adapters, and through a real daemon, against the scripted model |
 

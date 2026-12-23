@@ -281,7 +281,8 @@ func (s *blockSet) intersect(other *blockSet) {
 
 // Compare implements ratchet.Metric: a package or the total below its
 // baseline by more than Tolerance regresses, and so does a new package below
-// NewPackageFloor.
+// NewPackageFloor. A new package at the floor, or one that is gone, is
+// unrecorded: the pull request that adds, moves or removes it records it.
 func (m *Metric) Compare(base, cur *Snapshot) *ratchet.Result {
 	res := &ratchet.Result{}
 	for _, pkg := range sortedKeys(cur.Packages) {
@@ -292,7 +293,7 @@ func (m *Metric) Compare(base, cur *Snapshot) *ratchet.Result {
 				res.Regressions = append(res.Regressions, fmt.Sprintf(
 					"%s: %.1f%%, a new package, below the %.0f%% floor", pkg, v, NewPackageFloor))
 			} else {
-				res.Improvements = append(res.Improvements, fmt.Sprintf("%s: new package at %.1f%%", pkg, v))
+				res.Unrecorded = append(res.Unrecorded, fmt.Sprintf("%s: new package at %.1f%%", pkg, v))
 			}
 			continue
 		}
@@ -306,7 +307,7 @@ func (m *Metric) Compare(base, cur *Snapshot) *ratchet.Result {
 			res.Regressions = append(res.Regressions, fmt.Sprintf(
 				"%s: in the source but in no cover profile: a profile of only some packages' tests?", pkg))
 		default:
-			res.Improvements = append(res.Improvements, fmt.Sprintf("%s: gone, its baseline entry is stale", pkg))
+			res.Unrecorded = append(res.Unrecorded, fmt.Sprintf("%s: gone, its baseline entry is stale", pkg))
 		}
 	}
 	// A new package that no profile measured would otherwise pass unseen,
@@ -349,6 +350,24 @@ func (m *Metric) Prune(base, cur *Snapshot) *Snapshot {
 		case known:
 			out.Packages[pkg] = max(b, v)
 		case v+eps >= NewPackageFloor:
+			out.Packages[pkg] = v
+		}
+	}
+	return out
+}
+
+// Sync implements ratchet.Metric: gone packages leave and new ones that
+// pass the floor join, at their current values. Every other value, the
+// total's included, stays: tightening is Prune's.
+func (m *Metric) Sync(base, cur *Snapshot) *Snapshot {
+	out := &Snapshot{Packages: map[string]float64{}, Total: base.Total}
+	for pkg, b := range base.Packages {
+		if _, ok := cur.Packages[pkg]; ok || cur.Unmeasured[pkg] {
+			out.Packages[pkg] = b
+		}
+	}
+	for pkg, v := range cur.Packages {
+		if _, known := base.Packages[pkg]; !known && v+eps >= NewPackageFloor {
 			out.Packages[pkg] = v
 		}
 	}

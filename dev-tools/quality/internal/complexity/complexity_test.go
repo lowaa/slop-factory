@@ -228,3 +228,9 @@ func TestDecodeRejectsUnknownFields(t *testing.T) {
 	_, err := (&complexity.Metric{}).Decode([]byte(`{"functions": 1, "cyclomatc": {}}`))
 	assert.Error(t, err)
 }
+
+func TestSyncLeavesTheBaseline(t *testing.T) {
+	t.Parallel()
+	base := &complexity.Snapshot{Count: 9, Cyclomatic: dist(2.5, 7, 10, 2)}
+	assert.Same(t, base, (&complexity.Metric{}).Sync(base, &complexity.Snapshot{Count: 1}))
+}
