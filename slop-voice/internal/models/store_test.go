@@ -187,10 +187,11 @@ func TestARedirectWithinTheRulesIsFollowed(t *testing.T) {
 func TestDamageIsFoundAndRepaired(t *testing.T) {
 	t.Parallel()
 	for name, damage := range map[string]func(t *testing.T, dir string){
-		"changed":     func(t *testing.T, dir string) { write(t, filepath.Join(dir, modeltest.Weights), "WEIGHTS") },
-		"cut short":   func(t *testing.T, dir string) { write(t, filepath.Join(dir, modeltest.Weights), "wei") },
-		"gone":        func(t *testing.T, dir string) { require.NoError(t, os.Remove(filepath.Join(dir, modeltest.Weights))) },
-		"no manifest": func(t *testing.T, dir string) { require.NoError(t, os.Remove(filepath.Join(dir, config.ManifestName))) },
+		"changed":              func(t *testing.T, dir string) { write(t, filepath.Join(dir, modeltest.Weights), "WEIGHTS") },
+		"cut short":            func(t *testing.T, dir string) { write(t, filepath.Join(dir, modeltest.Weights), "wei") },
+		"gone":                 func(t *testing.T, dir string) { require.NoError(t, os.Remove(filepath.Join(dir, modeltest.Weights))) },
+		"no manifest":          func(t *testing.T, dir string) { require.NoError(t, os.Remove(filepath.Join(dir, config.ManifestName))) },
+		"manifest with a hole": func(t *testing.T, dir string) { write(t, filepath.Join(dir, config.ManifestName), `{"files":[null]}`) },
 		"forged manifest": func(t *testing.T, dir string) {
 			write(t, filepath.Join(dir, config.ManifestName), `{"files":[{"name":"weights.bin","size":7,"sha256":"00"}]}`)
 		},
@@ -210,6 +211,10 @@ func TestDamageIsFoundAndRepaired(t *testing.T) {
 			fresh, err := f.store.Install(t.Context(), m, nil)
 			require.NoError(t, err)
 			assert.True(t, fresh)
+			raw, err := os.ReadFile(filepath.Join(h.Dir, modeltest.Weights))
+			require.NoError(t, err)
+			assert.Equal(t, "weights", string(raw), "whoever has it open finds the right files there")
+			require.ErrorIs(t, f.store.Remove("one"), models.ErrInUse)
 			again, err := f.store.Open(m)
 			require.NoError(t, err)
 			defer again.Close()
@@ -395,4 +400,15 @@ func TestADamagedModelThatCantBeReplacedIsKept(t *testing.T) {
 	cancel()
 	_, err = f.store.Install(ctx, m, nil)
 	require.ErrorIs(t, err, context.Canceled)
+}
+
+// If the new files can't be put in place, the damaged ones go back.
+func TestAFailedSwapPutsTheOldFilesBack(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	m := f.server.Model("one", config.Transcription, "weights")
+	modeltest.Install(t, f.store, m)
+	modeltest.Damage(t, f.dir, m)
+	require.ErrorIs(t, f.store.Place(m, filepath.Join(f.dir, "gone")), os.ErrNotExist)
+	assert.Equal(t, []string{m.Version()}, f.left(t, "one"))
 }

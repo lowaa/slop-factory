@@ -101,7 +101,7 @@ func (s *Store) versions(name string) ([]*manifest, error) {
 func (s *Store) manifest(name, version string) *manifest {
 	m := &manifest{}
 	raw, err := os.ReadFile(s.path(name, version, config.ManifestName))
-	if err != nil || json.Unmarshal(raw, m) != nil {
+	if err != nil || json.Unmarshal(raw, m) != nil || slices.Contains(m.Files, nil) {
 		m = &manifest{}
 	}
 	m.version = version
@@ -173,7 +173,8 @@ func (s *Store) Installed() ([]string, error) {
 
 // Handle is an installed model that can't be removed until it is closed.
 type Handle struct {
-	// Dir holds the model's files, and Version identifies them.
+	// Dir holds the model's files, and Version identifies them. A repair
+	// swaps damaged files for the right ones under the same names.
 	Dir, Version string
 
 	files []*config.File
@@ -326,12 +327,26 @@ func (s *Store) install(ctx context.Context, m *config.Model, progress Progress)
 	}
 	err = save(filepath.Join(dir, config.ManifestName), func(f *os.File) error { return json.NewEncoder(f).Encode(made) })
 	if err == nil {
-		err = s.discard(m.Name, m.Version()) // a damaged one
-	}
-	if err == nil {
-		err = os.Rename(dir, s.path(m.Name, m.Version()))
+		err = s.place(m, dir)
 	}
 	return errors.Join(err, syncDir(s.path(m.Name)))
+}
+
+// place makes dir the version of m, instead of a damaged one if there is
+// one. That is deleted only afterwards: a service may be using it.
+func (s *Store) place(m *config.Model, dir string) error {
+	at, aside := s.path(m.Name, m.Version()), s.path(m.Name, temporary+"old-"+m.Version())
+	damaged := os.Rename(at, aside)
+	if damaged != nil && !errors.Is(damaged, os.ErrNotExist) {
+		return damaged
+	}
+	if err := os.Rename(dir, at); err != nil {
+		if damaged == nil {
+			err = errors.Join(err, os.Rename(aside, at))
+		}
+		return err
+	}
+	return os.RemoveAll(aside)
 }
 
 // save writes a new file through to the disk, so that a version is never
@@ -359,11 +374,7 @@ func syncDir(path string) error {
 // discard takes a version away in one step, then deletes it.
 func (s *Store) discard(name, version string) error {
 	at := s.path(name, temporary+"old-"+version)
-	err := os.Rename(s.path(name, version), at)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
+	if err := os.Rename(s.path(name, version), at); err != nil {
 		return err
 	}
 	return os.RemoveAll(at)
