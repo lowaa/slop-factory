@@ -268,6 +268,10 @@ func pruneDist(base, cur *Distribution) Distribution {
 	}
 }
 
+// Sync implements ratchet.Metric: complexity is of the module as a whole,
+// with nothing per package to record.
+func (m *Metric) Sync(base, _ *Snapshot) *Snapshot { return base }
+
 // Encode implements ratchet.Metric: the baseline, without the full list.
 func (m *Metric) Encode(s *Snapshot) ([]byte, error) {
 	c := *s
