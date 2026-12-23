@@ -271,6 +271,14 @@ func CheckWorkflowStatusBlockers(cur *Ticket, to Status) error {
 // move to in_progress or done; the chart has already owned the authority and
 // transition, so ordinary edit rules are not applied again here.
 func PlanWorkflowStatus(cur *Ticket, oldStage, newStage Stage, ev WorkflowEvent) (*Ticket, bool, error) {
+	if cur.Status == StatusDiscussion && oldStage != newStage &&
+		(newStage == StageDone || newStage == StageCancelled) &&
+		(ev != nil && ev.Caller().Kind != ActorUser) {
+		return nil, false, &WorkflowRefusal{
+			Stage: oldStage, Event: ev.Kind(), Caller: ev.Caller(),
+			Reason: "waiting for the user's decision",
+		}
+	}
 	target, err := NextWorkflowTicketStatus(cur.Status, oldStage, newStage, ev)
 	if err != nil {
 		return nil, false, err

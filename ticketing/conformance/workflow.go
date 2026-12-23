@@ -18,6 +18,7 @@ var workflowTests = []test{
 	{"workflow: ticket status follows the stage and Update refuses terminal moves", workflowTicketStatus},
 	{"workflow: ticket status matrix and discussion guard", workflowStatusMatrix},
 	{"workflow: every lead row runs through ChangeWorkflow on a child", workflowLeadRows},
+	{"workflow: discussion refuses non-user finishing", workflowDiscussionGuard},
 }
 
 func (f *fixture) claimedAgent(ticketID ident.TicketID, agent string) ident.Principal {
@@ -738,4 +739,76 @@ func (f *fixture) workflowStage(id ident.TicketID) tickets.Stage {
 	w, err := f.sys.GetWorkflow(f.ctx, id)
 	require.NoError(f.t, err)
 	return w.Stage
+}
+
+func workflowDiscussionGuard(t *testing.T, nb NewBackend) {
+	f := newFixture(t, nb)
+	epic := f.ticket("discussion parent")
+	lead := f.claimedAgent(epic.ID, "lead")
+	makeChild := func(stage tickets.Stage, ctx tickets.WorkflowCtx, withLead bool) ident.TicketID {
+		tk := f.ticket("discussion child " + string(stage))
+		f.reach(tk.ID, tickets.StatusDiscussion)
+		ctx.Kind = tickets.WorkflowTask
+		if withLead {
+			ctx.Lead = "lead"
+		}
+		f.importWorkflow(tk.ID, &tickets.Workflow{Stage: stage, Parent: epic.ID, Epic: epic.ID, Ctx: ctx})
+		return tk.ID
+	}
+	leadAgent := func() tickets.Actor {
+		return tickets.Actor{Kind: tickets.ActorAgent, Agent: "lead"}
+	}
+	merged := tickets.WorkflowCtx{Dev: "dev", Workers: []ident.AgentID{"dev"},
+		PRs: []tickets.PullRequest{{ID: "pr1", Head: "h1", Merged: true, MergedHead: "h1"}}}
+
+	// Lead close and system close are refused while in discussion.
+	for _, tc := range []struct {
+		name     string
+		by       ident.Principal
+		who      tickets.Actor
+		withLead bool
+	}{
+		{"lead close", lead, leadAgent(), true},
+		{"system close", user, tickets.Actor{Kind: tickets.ActorSystem}, false},
+	} {
+		id := makeChild(tickets.StageMerging, cloneWorkflowCtx(merged), tc.withLead)
+		_, err := f.change(id, tc.by, tickets.WorkflowMarkDone{
+			WorkflowEventBase: tickets.WorkflowEventBase{Who: tc.who},
+		}, tc.name)
+		require.ErrorIs(t, err, tickets.ErrWorkflowRefused, tc.name)
+		assert.Contains(t, err.Error(), "waiting for the user's decision", tc.name)
+		assert.Equal(t, tickets.StageMerging, f.workflowStage(id), tc.name)
+		assert.Equal(t, tickets.StatusDiscussion, f.get(id).Status, tc.name)
+	}
+	// The user can close it.
+	id := makeChild(tickets.StageMerging, cloneWorkflowCtx(merged), true)
+	_, err := f.change(id, user, tickets.WorkflowMarkDone{
+		WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorUser}},
+	}, "user close")
+	require.NoError(t, err)
+	assert.Equal(t, tickets.StageDone, f.workflowStage(id))
+	assert.Equal(t, tickets.StatusDone, f.get(id).Status)
+
+	// Lead cancel of a working child is refused; user cancel is accepted.
+	working := tickets.WorkflowCtx{Dev: "dev", Workers: []ident.AgentID{"dev"}}
+	id = makeChild(tickets.StageDevWorking, cloneWorkflowCtx(working), true)
+	_, err = f.change(id, lead, tickets.WorkflowCancel{
+		WorkflowEventBase: tickets.WorkflowEventBase{Who: leadAgent()},
+	}, "lead cancel")
+	require.ErrorIs(t, err, tickets.ErrWorkflowRefused)
+	assert.Contains(t, err.Error(), "waiting for the user's decision")
+	assert.Equal(t, tickets.StageDevWorking, f.workflowStage(id))
+	assert.Equal(t, tickets.StatusDiscussion, f.get(id).Status)
+
+	id = makeChild(tickets.StageDevWorking, cloneWorkflowCtx(working), true)
+	_, err = f.change(id, user, tickets.WorkflowCancel{
+		WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorUser}},
+	}, "user cancel")
+	require.NoError(t, err)
+	assert.Equal(t, tickets.StageCancelled, f.workflowStage(id))
+	assert.Equal(t, tickets.StatusCancelled, f.get(id).Status)
+}
+
+func cloneWorkflowCtx(c tickets.WorkflowCtx) tickets.WorkflowCtx {
+	return *c.Clone()
 }

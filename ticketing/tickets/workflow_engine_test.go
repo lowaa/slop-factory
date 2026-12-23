@@ -357,6 +357,18 @@ func TestTicketStatusForStageAndUpdateGate(t *testing.T) {
 	_, _, err = PlanWorkflowStatus(&Ticket{ID: "6", Status: StatusOpen}, StageDevReady, Stage("bogus"), nil)
 	require.ErrorIs(t, err, ErrInvalid)
 
+	discTicket := &Ticket{ID: "7", Status: StatusDiscussion}
+	leadDone := WorkflowMarkDone{WorkflowEventBase: whyBase(ActorAgent, "lead")}
+	_, _, err = PlanWorkflowStatus(discTicket, StageMerging, StageDone, leadDone)
+	require.ErrorIs(t, err, ErrWorkflowRefused)
+	assert.Contains(t, err.Error(), "waiting for the user's decision")
+	_, _, err = PlanWorkflowStatus(discTicket, StageDevWorking, StageCancelled, WorkflowCancel{WorkflowEventBase: whyBase(ActorSystem, "")})
+	require.ErrorIs(t, err, ErrWorkflowRefused)
+	next, changed, err = PlanWorkflowStatus(discTicket, StageMerging, StageDone, WorkflowMarkDone{WorkflowEventBase: whyBase(ActorUser, "")})
+	require.NoError(t, err)
+	assert.True(t, changed)
+	assert.Equal(t, StatusDone, next.Status)
+
 	unknown := &WorkflowCtx{Kind: WorkflowTask, PRs: []PullRequest{{ID: "pr1"}}}
 	why := userApproveReason(WorkflowTask, StageInReview, unknown, WorkflowApprove{WorkflowEventBase: whyBase(ActorUser, "")})
 	assert.Contains(t, why, "head is unknown")
