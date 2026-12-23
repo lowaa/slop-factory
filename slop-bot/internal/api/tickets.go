@@ -107,6 +107,18 @@ type Workflow struct {
 	EpicID string `json:"epic_id,omitempty"`
 	Parent string `json:"parent,omitempty"`
 	PR     string `json:"pr,omitempty"`
+	// PRs are the pull requests the ticket is reviewed through, with the
+	// commit heads a person is shown and approves.
+	PRs []WorkflowPR `json:"prs,omitempty"`
+}
+
+// WorkflowPR is one pull request the chart tracks for a ticket.
+type WorkflowPR struct {
+	ID         string `json:"id"`
+	Head       string `json:"head,omitempty"`
+	MergedHead string `json:"merged_head,omitempty"`
+	Merged     bool   `json:"merged,omitempty"`
+	Closed     bool   `json:"closed,omitempty"`
 }
 
 // GitHubIssue links a ticket to a GitHub issue.
@@ -224,6 +236,9 @@ type NewComment struct {
 type ReviewDecision struct {
 	Action  string `json:"action"`
 	Comment string `json:"comment,omitempty"`
+	// Reviewed is the commit head map the person was shown; an approval
+	// names them so the chart can refuse if a pull request moved.
+	Reviewed map[string]string `json:"reviewed,omitempty"`
 }
 
 // NewBlocker is an AddBlocker request.

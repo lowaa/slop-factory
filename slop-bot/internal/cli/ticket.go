@@ -403,7 +403,15 @@ func (a *app) ticketDecisionCmd(action string) *cobra.Command {
 		Short: short,
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			t, err := call(a, cmd, api.ReviewDecisionRoute, &api.ReviewDecision{Action: action, Comment: comment}, control.Params(args[0]))
+			// Approve the commits the person is shown: read the ticket's
+			// workflow row now and send its pull request heads.
+			decision := &api.ReviewDecision{Action: action, Comment: comment}
+			if action == "approve" {
+				if shown, gErr := call(a, cmd, api.GetTicketRoute, nil, control.Params(args[0])); gErr == nil {
+					decision.Reviewed = reviewedFromWorkflow(shown.Workflow)
+				}
+			}
+			t, err := call(a, cmd, api.ReviewDecisionRoute, decision, control.Params(args[0]))
 			if err != nil {
 				return err
 			}
@@ -413,6 +421,27 @@ func (a *app) ticketDecisionCmd(action string) *cobra.Command {
 	}
 	c.Flags().StringVar(&comment, "comment", "", "optional comment for the ticket")
 	return agentCmd(c)
+}
+
+// reviewedFromWorkflow names the pull request heads the ticket shows.
+func reviewedFromWorkflow(wf *api.Workflow) map[string]string {
+	out := map[string]string{}
+	if wf == nil {
+		return out
+	}
+	for _, pr := range wf.PRs {
+		if pr.Closed {
+			continue
+		}
+		head := pr.Head
+		if pr.Merged && pr.MergedHead != "" {
+			head = pr.MergedHead
+		}
+		if head != "" {
+			out[pr.ID] = head
+		}
+	}
+	return out
 }
 
 func (a *app) ticketRefreshReviewsCmd() *cobra.Command {
