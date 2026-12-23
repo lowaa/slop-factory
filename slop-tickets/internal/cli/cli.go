@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/lowaa/go-server-kit/clock"
+	servicekit "github.com/lowaa/go-service-kit"
 	"github.com/spf13/cobra"
 
 	"github.com/lowaa/slop-factory/slop-tickets/internal/server"
@@ -30,11 +31,15 @@ import (
 // defaultListen is this host alone: serving others is always asked for.
 const defaultListen = "127.0.0.1:7420"
 
-type app struct{ db, listen string }
+type app struct {
+	db, listen string
+	kit        *servicekit.Options
+}
 
-// New is the slop-tickets command.
-func New() *cobra.Command {
-	a := &app{}
+// New is the slop-tickets command. kit is what its service commands use in
+// place of the running system, for tests; nil otherwise.
+func New(kit *servicekit.Options) *cobra.Command {
+	a := &app{kit: kit}
 	root := &cobra.Command{
 		Use: "slop-tickets", Short: "The ticket server that several slop-bots work from",
 		SilenceUsage: true, Args: cobra.NoArgs,
@@ -44,7 +49,7 @@ func New() *cobra.Command {
 	token.AddCommand(a.tokenCreate(), a.tokenList(), a.tokenRevoke())
 	claim := &cobra.Command{Use: "claim", Short: "Which machine works which ticket"}
 	claim.AddCommand(a.claimList(), a.claimRelease())
-	root.AddCommand(a.serve(), a.health(), token, claim, a.backup(), a.restore())
+	root.AddCommand(a.serve(), a.health(), token, claim, a.backup(), a.restore(), a.service())
 	return root
 }
 

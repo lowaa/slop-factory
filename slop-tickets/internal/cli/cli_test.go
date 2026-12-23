@@ -28,7 +28,7 @@ var user = ident.UserPrincipal()
 // run is a command's output, and what it said beside it.
 func run(t *testing.T, args ...string) (out, said string, err error) {
 	t.Helper()
-	c := cli.New()
+	c := cli.New(nil)
 	var o, e bytes.Buffer
 	c.SetOut(&o)
 	c.SetErr(&e)
@@ -62,7 +62,7 @@ func serve(t *testing.T, db string) (address string, stop func()) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	log := make(lines, 64)
-	c := cli.New()
+	c := cli.New(nil)
 	c.SetErr(log)
 	c.SetArgs([]string{"serve", "--db", db, "--listen", "127.0.0.1:0"})
 	done := make(chan error, 1)
@@ -210,7 +210,7 @@ func TestHealthTellsASickServer(t *testing.T) {
 }
 
 func TestTheDatabasesDefaultPlace(t *testing.T) { // not parallel: it sets the environment
-	place := func() string { return cli.New().PersistentFlags().Lookup("db").DefValue }
+	place := func() string { return cli.New(nil).PersistentFlags().Lookup("db").DefValue }
 	t.Setenv("SLOP_TICKETS_DB", "")
 	t.Setenv("XDG_DATA_HOME", "")
 	t.Setenv("HOME", "/h")
