@@ -118,6 +118,9 @@ func applyCondition(t *testing.T, event, cond string, ctx *WorkflowCtx, who stri
 			c.PRs = []PullRequest{{ID: "pr1", Head: "h1"}, {ID: "pr2", Head: "h2"}}
 			c.Approved = map[string]string{"pr1": "h1", "pr2": "h2"}
 		},
+		"all_merged": func(c *WorkflowCtx) {
+			c.PRs = []PullRequest{{ID: "pr1", Head: "h1", Merged: true, MergedHead: "h1"}}
+		},
 	} {
 		if tok[name] {
 			fn(ctx)
@@ -127,6 +130,7 @@ func applyCondition(t *testing.T, event, cond string, ctx *WorkflowCtx, who stri
 	delete(tok, "reason")
 	delete(tok, "head_matches")
 	delete(tok, "not_worker")
+	delete(tok, "not_all_merged")
 	withChildren, roleLead, roleReviewer := tok["with_children"], tok["role_lead"], tok["role_reviewer"]
 	delete(tok, "with_children")
 	delete(tok, "role_dev")
@@ -405,6 +409,10 @@ func conditionToken(tok string, c *WorkflowCtx, ev WorkflowEvent) bool {
 			}
 		}
 		return false
+	case "all_merged":
+		return allMergedTest(c.PRs)
+	case "not_all_merged":
+		return !allMergedTest(c.PRs)
 	case "approved":
 		return true
 	case "merged":
@@ -567,6 +575,13 @@ func breakScenario(tokName string, c *WorkflowCtx, ev WorkflowEvent) (*WorkflowC
 		ev = e
 	case "pr_known":
 		c.PRs = nil
+	case "all_merged":
+		for i := range c.PRs {
+			c.PRs[i].Merged = false
+			c.PRs[i].MergedHead = ""
+		}
+	case "not_all_merged":
+		c.PRs = []PullRequest{{ID: "pr1", Head: "h1", Merged: true, MergedHead: "h1"}}
 	case "merged":
 		c.MergedWithoutReview = true
 	case "merged_without_review":

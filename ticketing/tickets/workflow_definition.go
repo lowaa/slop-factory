@@ -131,9 +131,11 @@ func taskTransitions() []workflowTransition {
 	out = append(out, tr(StageDevWorking, WorkflowEventSubmit, StageInReview, gSubmit(WorkflowTask), aSubmitTask))
 	out = append(out,
 		tr(StageInReview, WorkflowEventReviewerStart, StageReviewing, gReviewerStart, aReviewerStart),
-		tr(StageInReview, WorkflowEventApprove, StageApproved, gApprove(WorkflowTask), aApprove),
+		tr(StageInReview, WorkflowEventApprove, StageApproved, gApprove(WorkflowTask, false), aApprove),
+		tr(StageInReview, WorkflowEventApprove, StageMerging, gApprove(WorkflowTask, true), aApprove),
 		tr(StageInReview, WorkflowEventRequestChanges, StageChangesRequested, gRequestChanges(WorkflowTask), aRequestChanges),
-		tr(StageReviewing, WorkflowEventApprove, StageApproved, gApprove(WorkflowTask), aApprove),
+		tr(StageReviewing, WorkflowEventApprove, StageApproved, gApprove(WorkflowTask, false), aApprove),
+		tr(StageReviewing, WorkflowEventApprove, StageMerging, gApprove(WorkflowTask, true), aApprove),
 		tr(StageReviewing, WorkflowEventRequestChanges, StageChangesRequested, gRequestChanges(WorkflowTask), aRequestChanges),
 	)
 	out = append(out,
@@ -167,7 +169,7 @@ func epicTransitions() []workflowTransition {
 		tr(StageLeadIntake, WorkflowEventStartWork, StageLeadWorking, gStartWork(WorkflowEpic), aStartWorkEpic),
 		tr(StageChangesRequested, WorkflowEventStartWork, StageLeadWorking, gStartWork(WorkflowEpic), aStartWorkEpic),
 		tr(StageLeadWorking, WorkflowEventSubmit, StageInReview, gSubmit(WorkflowEpic)),
-		tr(StageInReview, WorkflowEventApprove, StageApproved, gApprove(WorkflowEpic), aApprove),
+		tr(StageInReview, WorkflowEventApprove, StageApproved, gApprove(WorkflowEpic, false), aApprove),
 		tr(StageInReview, WorkflowEventRequestChanges, StageChangesRequested, gRequestChanges(WorkflowEpic), aRequestChanges),
 	)
 	return out
@@ -343,13 +345,13 @@ func reviewedMatches(c *WorkflowCtx, ev WorkflowEvent) bool {
 	return true
 }
 
-func gApprove(kind WorkflowKind) workflowGuard {
+func gApprove(kind WorkflowKind, merged bool) workflowGuard {
 	return g("approve", func(c *WorkflowCtx, ev WorkflowEvent, in workflowView) bool {
 		if actorUser(ev) {
 			if e := ev.(WorkflowApprove); len(e.Reviewed) > 0 {
-				return reviewedMatches(c, ev)
+				return allPRsMerged(c.PRs) == merged && reviewedMatches(c, ev)
 			}
-			return true
+			return allPRsMerged(c.PRs) == merged
 		}
 		if kind == WorkflowEpic {
 			return false
@@ -359,7 +361,7 @@ func gApprove(kind WorkflowKind) workflowGuard {
 			c.hasWorker(a) || c.hasWorker(c.Reviewer) {
 			return false
 		}
-		return reviewedMatches(c, ev)
+		return allPRsMerged(c.PRs) == merged && reviewedMatches(c, ev)
 	})
 }
 

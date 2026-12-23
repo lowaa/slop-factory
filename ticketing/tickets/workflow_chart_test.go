@@ -435,6 +435,46 @@ func TestPartialMergeResubmitKeepsMergedPRs(t *testing.T) {
 	assert.Equal(t, map[string]string{"pr1": "h1", "pr2": "h2"}, got.ctx.Approved)
 	got = allowed(t, tm.fire(t, merged("pr2", "h2")), StageMerging)
 	assert.False(t, got.ctx.MergedWithoutReview)
+
+	// Naming the merged PR again on resubmit keeps it merged and still reaches merging.
+	ctx = taskBase()
+	ctx.PRs = []PullRequest{{ID: "pr1", Head: "h1"}, {ID: "pr2", Head: "h2"}}
+	ctx.Approved = map[string]string{"pr1": "h1", "pr2": "h2"}
+	tm = machineAt(t, WorkflowTask, StageApproved, ctx)
+	allowed(t, tm.fire(t, merged("pr1", "h1")), StageApproved)
+	allowed(t, tm.fire(t, changes("user", "fix pr2")), StageChangesRequested)
+	allowed(t, tm.fire(t, startEv("dev")), StageDevWorking)
+	got = allowed(t, tm.fire(t, submitPRs("dev", PullRequest{ID: "pr1", Head: "h1"}, PullRequest{ID: "pr2", Head: "h2"})), StageInReview)
+	assert.True(t, got.ctx.PRs[0].Merged, "naming a merged PR again keeps it merged")
+	allowed(t, tm.fire(t, revStart("rev")), StageReviewing)
+	allowed(t, tm.fire(t, approve("rev", map[string]string{"pr1": "h1", "pr2": "h2"})), StageApproved)
+	got = allowed(t, tm.fire(t, merged("pr2", "h2")), StageMerging)
+	assert.False(t, got.ctx.MergedWithoutReview)
+
+	// All PRs were already merged: approval goes straight to merging, and closing keeps the usual rules.
+	ctx = taskBase()
+	ctx.PRs = []PullRequest{{ID: "pr1", Head: "h1"}, {ID: "pr2", Head: "h2"}}
+	ctx.Approved = map[string]string{"pr1": "h1", "pr2": "h2"}
+	tm = machineAt(t, WorkflowTask, StageApproved, ctx)
+	allowed(t, tm.fire(t, merged("pr1", "h1")), StageApproved)
+	allowed(t, tm.fire(t, closed("pr2")), StageChangesRequested)
+	allowed(t, tm.fire(t, startEv("dev")), StageDevWorking)
+	got = allowed(t, tm.fire(t, submitPRs("dev", PullRequest{ID: "pr1", Head: "h1"})), StageInReview)
+	assert.True(t, got.ctx.PRs[0].Merged)
+	got = allowed(t, tm.fire(t, approve("user", nil)), StageMerging)
+	assert.False(t, got.ctx.MergedWithoutReview)
+	allowed(t, tm.fire(t, done("lead", "")), StageDone)
+
+	// An unapproved merge still flags the ticket when an all-merged approval lands in merging.
+	ctx = taskBase()
+	ctx.Lead = ""
+	ctx.PRs = []PullRequest{{ID: "pr1", Head: "h1", Merged: true, MergedHead: "h1"}}
+	ctx.MergedWithoutReview = true
+	tm = machineAt(t, WorkflowTask, StageInReview, ctx)
+	got = allowed(t, tm.fire(t, approve("user", nil)), StageMerging)
+	assert.True(t, got.ctx.MergedWithoutReview)
+	refused(t, tm.fire(t, done("system", "")))
+	allowed(t, tm.fire(t, done("user", "")), StageDone)
 }
 
 func TestApproveNamesKnownCommits(t *testing.T) {

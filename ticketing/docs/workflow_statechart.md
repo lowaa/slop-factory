@@ -28,7 +28,9 @@ from `Approved[pr1]`; `hand_merge` has no matching approval; `merged`/
 is non-empty; `no_open_children`/`open_children` mean none/open `t1`;
 `with_children` has the user's cancel cancel `t1` too; `head_matches` names
 `pr1->h1` matching the head (a user approval with no named commits is allowed;
-when it names commits it is held to them); `role_dev`/`role_reviewer`/`role_lead`
+when it names commits it is held to them); `all_merged`/`not_all_merged`
+say whether every PR is already merged (an approval then goes straight to
+`merging`); `role_dev`/`role_reviewer`/`role_lead`
 appoint a successor and `not_worker` says the appointed reviewer is not in
 `Workers`; `partial_merge` means one of two PRs merged, so the stage stays until
 all merge.
@@ -50,7 +52,8 @@ all merge.
 | task | dev_working | pr_merged | system | partial_merge | dev_working |
 | task | dev_working | appoint | system | role_dev/role_lead/role_reviewer,not_worker | dev_working |
 | task | in_review | reviewer_start | reviewer | - | reviewing |
-| task | in_review | approve | user | head_matches | approved |
+| task | in_review | approve | user | not_all_merged,head_matches | approved |
+| task | in_review | approve | user | all_merged,head_matches | merging |
 | task | in_review | request_changes | user | - | changes_requested |
 | task | in_review | mark_done | user | - | done |
 | task | in_review | cancel | user,lead | - | cancelled |
@@ -59,8 +62,10 @@ all merge.
 | task | in_review | pr_head_moved | system | pr_known | in_review |
 | task | in_review | pr_closed | system | pr_known | changes_requested |
 | task | in_review | appoint | system | role_dev/role_lead/role_reviewer,not_worker | in_review |
-| task | reviewing | approve | user | head_matches | approved |
-| task | reviewing | approve | reviewer | head_matches | approved |
+| task | reviewing | approve | user | not_all_merged,head_matches | approved |
+| task | reviewing | approve | user | all_merged,head_matches | merging |
+| task | reviewing | approve | reviewer | not_all_merged,head_matches | approved |
+| task | reviewing | approve | reviewer | all_merged,head_matches | merging |
 | task | reviewing | request_changes | user,reviewer | - | changes_requested |
 | task | reviewing | mark_done | user | - | done |
 | task | reviewing | cancel | user,lead | - | cancelled |
