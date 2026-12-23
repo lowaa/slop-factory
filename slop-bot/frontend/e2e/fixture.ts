@@ -35,6 +35,7 @@ export function fixture(options: { attachLease?: string; require?: string; uiDir
     XDG_STATE_HOME: join(home, "state"), XDG_CACHE_HOME: join(home, "cache"),
     XDG_DATA_HOME: join(home, "data"), SLOP_BOT_TEST_FAKE_PI: "1",
   };
+  const uiDir = JSON.stringify(options.uiDir ?? "");
   const run = (command: string, ...args: string[]) =>
     execFileSync(command, args, { env, cwd: home, encoding: "utf8" }).trim();
   const cli = (...args: string[]) => run(binary, ...args);
@@ -66,7 +67,7 @@ export function fixture(options: { attachLease?: string; require?: string; uiDir
       `agents: {attach_lease: ${options.attachLease ?? "30s"}}`,
       `doctor: {require: [${options.require ?? ""}]}`,
       "workspace_dir: ~/workspace", "repos: [{name: sample, path: ~/sample, forge: none}]",
-      port === null ? "" : `web: {enabled: true, listen: "${address}:${port}", external_origin: ${JSON.stringify(externalOrigin)}, allow_direct_access: ${both}, ui_dir: ${JSON.stringify(options.uiDir ?? "")}}`,
+      port === null ? "" : `web: {enabled: true, listen: "${address}:${port}", external_origin: ${JSON.stringify(externalOrigin)}, allow_direct_access: ${both}, ui_dir: ${uiDir}}`,
     ].join("\n"));
     const child = spawn(binary, ["daemon"], { env, cwd: home, stdio: ["ignore", "ignore", "pipe"] });
     const closed = once(child, "close");
