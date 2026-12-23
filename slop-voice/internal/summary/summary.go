@@ -138,14 +138,14 @@ func (s *Speaker) progress(ctx context.Context, set *provider.Set, src *Source, 
 		return &Speech{Class: d.Class(speakable.None), Text: d.Notices()}, nil
 	}
 	quiet := &Speech{Class: speakable.None}
-	if d.Prose.Empty() {
+	if d.Prose.Empty() || speakable.Intends(d.Prose) {
 		return quiet, nil
 	}
 	answer, err := s.ask(ctx, set, src, milestonePrompt(d, o))
 	if err != nil {
 		return fallBack(quiet, err, content.Text{})
 	}
-	if strings.Contains(answer.Reveal(), nothing) {
+	if strings.Contains(answer.Reveal(), nothing) || speakable.Intends(speakable.Clean(answer)) {
 		return quiet, nil
 	}
 	said := d.Hold(answer, maxFixed)

@@ -2,8 +2,11 @@ package speakable
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
+
+	"github.com/lowaa/slop-factory/slop-voice/internal/content"
 )
 
 // Class says what kind of thing is said.
@@ -31,6 +34,8 @@ var urgency = map[Class]int{Decision: 4, Failure: 3, Blocker: 2, Warning: 1}
 type Notice struct {
 	Class Class
 	Text  string
+	// described says that the words are ours, about something on screen.
+	described bool
 }
 
 func words(list string) *regexp.Regexp { return regexp.MustCompile(`(?i)(?:` + list + `)`) }
@@ -41,8 +46,17 @@ var (
 	fine  = words(`\b(?:no|zero|0|without|without any|never|not any)\s+(?:\w+\s+){0,2}?(?:errors?|failures?|failed|failing|fails?|warnings?|crash\w*|risks?|blockers?|problems?)\b|\b(?:error|failure|crash|warning|exception)[- ](?:handling|messages?|types?|paths?|codes?|cases?|pages?|reporting|class(?:es)?|text|wrapping)\b|\b(?:doesn't|didn't|don't|won't|not|never) (?:fail|crash|break|panic|time out)\b|\bfail-?safe\b|\bfails? closed\b|\bnot (?:blocked|risky|dangerous)\b`)
 	fails = words(`\b(?:fail(?:s|ed|ing|ure|ures)?|errors?|errored|crash(?:es|ed|ing)?|panic(?:s|ked)?|broke|broken|time[sd]? out|timeout|unsuccessful\w*|aborted|rejected|refused|red)\b|\b(?:could not|couldn't|cannot|can't|unable to|won't|(?:did|does|do|is|are|was|were|has|have)(?:n't| not) (?:\w+ )?(?:pass(?:ed|ing)?|work(?:ed|ing)?|compile[ds]?|build|built|start(?:ed)?|run|finish(?:ed)?|complete[ds]?|succeed(?:ed)?|deploy(?:ed)?))\b|\b[1-9]\d* fail`)
 	stops = words(`\b(?:blocked|blockers?|blocking|stuck|on hold|waiting (?:for|on)|can't (?:continue|proceed)|cannot (?:continue|proceed))\b`)
-	warns = words(`\b(?:warnings?|caution|careful|beware|danger(?:ous)?|irreversibl[ey]|irrecoverabl[ey]|permanent(?:ly)?|destructive|insecure|vulnerab\w+|risk(?:s|y)?|breaking change|data loss|no (?:\w+ ){0,2}backups?|lose|lost|leak(?:s|ed|ing)?|exposed|compromised|expire[sd]?|important)\b|\b(?:can't|cannot|can not|won't|not) be (?:undone|recovered|reversed|restored|rolled back)\b|\bno (?:way back|undo|rollback)\b|\b(?:drops?|deletes?|erases?|overwrites?|wipes?) (?:the|all|every|your|any)\b`)
+	warns = words(`\b(?:has|have|is|are|was|were) expired\b|\b(?:warnings?|caution|careful|beware|danger(?:ous)?|irreversibl[ey]|irrecoverabl[ey]|permanent(?:ly)?|destructive|insecure|vulnerab\w+|risk(?:s|y)?|breaking change|data loss|no (?:\w+ ){0,2}backups?|lose|lost|leak(?:s|ed|ing)?|exposed|compromised|expires?|expiring|important)\b|\b(?:can't|cannot|can not|won't|not) be (?:undone|recovered|reversed|restored|rolled back)\b|\bno (?:going back|way back|undo|rollback)\b|\b(?:drops?|deletes?|erases?|overwrites?|wipes?) (?:the|all|every|your|any)\b`)
 )
+
+// intends is how an agent says what it is about to do.
+var intends = words(`^(?:(?:ok(?:ay)?|now|next|first|then|so|good|great|right)[,.]?\s+)*(?:let me|let's|let us|I'll|I will|I'm (?:now )?(?:going|looking|checking|reading|trying|about)|I am (?:now )?(?:going|looking|checking|reading|trying|about)|I (?:need|want) to|I should|looking|checking|reading|trying)\b`)
+
+// Intends reports whether text only says what is about to be done.
+func Intends(text content.Text) bool {
+	all := sentences(text.Reveal())
+	return len(all) > 0 && !slices.ContainsFunc(all, func(s string) bool { return !intends.MatchString(s) })
+}
 
 // classify is what kind of notice a sentence is, or None. A question comes
 // first: the listener is waited for.

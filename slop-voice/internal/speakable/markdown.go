@@ -13,9 +13,9 @@ type page struct {
 	code []string
 	// onScreen reports that something was left out.
 	onScreen bool
-	// failures are what tables and raw output say went wrong, described and
-	// not quoted.
-	failures []string
+	// unsaid are what tables, raw output and quotes say that must be heard,
+	// described and not quoted.
+	unsaid []Notice
 }
 
 var (
@@ -86,7 +86,13 @@ func (r *reader) next() {
 }
 
 func (r *reader) prose(line string) {
-	line = quote.ReplaceAllString(line, "")
+	if quote.MatchString(line) {
+		line = quote.ReplaceAllString(line, "")
+		if len(r.para) == 0 && !alert.MatchString(line) && classify(plain(line)) != Warning {
+			r.quoted()
+			return
+		}
+	}
 	if rule.MatchString(line) {
 		r.end()
 		return
@@ -105,6 +111,48 @@ func (r *reader) prose(line string) {
 		r.end()
 	}
 }
+
+// quoted leaves out a block quote: someone else's words, which a listener
+// would take for the agent's. One that opens as a warning is the agent's own.
+func (r *reader) quoted() {
+	r.onScreen = true
+	said := []string{quote.ReplaceAllString(r.lines[r.at], "")}
+	for r.at+1 < len(r.lines) && quote.MatchString(r.lines[r.at+1]) {
+		r.at++
+		said = append(said, quote.ReplaceAllString(r.lines[r.at], ""))
+	}
+	r.unsaid = append(r.unsaid, describe(strings.Join(said, " "))...)
+}
+
+// inQuotation is what the quotations in a paragraph say that must be heard.
+func inQuotation(p string) []Notice {
+	var out []Notice
+	for _, q := range quotation.FindAllString(inlineCode.ReplaceAllString(p, " "), -1) {
+		out = append(out, describe(strings.Trim(q, `"“”`))...)
+	}
+	return out
+}
+
+// describe is what a quote says that must be heard, in words of ours: its own
+// could be anyone's.
+func describe(quoted string) []Notice {
+	var out []Notice
+	for _, s := range sentences(quoted) {
+		if class := classify(s); class != None {
+			out = append(out, Notice{Class: class, Text: inQuote[class], described: true})
+		}
+	}
+	return out
+}
+
+var inQuote = map[Class]string{
+	Decision: "The quoted text on screen asks for something.",
+	Failure:  "The quoted text on screen mentions a failure.",
+	Blocker:  "The quoted text on screen mentions a blocker.",
+	Warning:  "The quoted text on screen has a warning.",
+}
+
+func failure(text string) Notice { return Notice{Class: Failure, Text: text, described: true} }
 
 // fenced takes a code block, to the end of the reply if it is never closed.
 func (r *reader) fenced(mark string) {
@@ -146,7 +194,7 @@ func (r *reader) keep(lines []string) {
 		}
 	}
 	if rawFailure.MatchString(code) {
-		r.failures = append(r.failures, "The output on screen shows a failure.")
+		r.unsaid = append(r.unsaid, failure("The output on screen shows a failure."))
 	}
 }
 
@@ -163,7 +211,7 @@ func (r *reader) table() bool {
 		r.at++
 	}
 	if bad {
-		r.failures = append(r.failures, "The table on screen shows a failure.")
+		r.unsaid = append(r.unsaid, failure("The table on screen shows a failure."))
 	}
 	return true
 }
@@ -182,7 +230,14 @@ var (
 	loose = regexp.MustCompile(`(?:^|\s)(?:sudo\s+)?(?:rm\s+-\w+|curl\s+-\w+|git\s+(?:push|reset|clean|checkout)\s+-\S+|chmod\s+\d+)(?:\s+[-~/.*\w]*[-~/.*][-~/.*\w]*)*`)
 )
 
-const onScreenCode = "some code shown on screen"
+const (
+	onScreenCode  = "some code shown on screen"
+	onScreenQuote = "some quoted text"
+)
+
+// quotation is someone else's words. A model takes an instruction in them for
+// the agent's own report, so it isn't given them. A name or two is left.
+var quotation = regexp.MustCompile(`"[^"\s]+(?:\s+[^"\s]+){3,}"|“[^”\s]+(?:\s+[^”\s]+){3,}”`)
 
 // plain is one paragraph as words: no markup, links or code.
 func plain(p string) string {
@@ -196,6 +251,13 @@ func plain(p string) string {
 		return onScreenCode
 	})
 	p = strings.ReplaceAll(p, "`", "")
+	p = quotation.ReplaceAllStringFunc(p, func(m string) string {
+		// A sentence that ends inside the quotation still ends.
+		if inner := strings.TrimRight(m, `"”`); strings.ContainsRune(".!?", rune(inner[len(inner)-1])) {
+			return onScreenQuote + "."
+		}
+		return onScreenQuote
+	})
 	p = loose.ReplaceAllString(p, " "+onScreenCode)
 	p = autolink.ReplaceAllString(p, "a link")
 	p = tag.ReplaceAllString(p, "")

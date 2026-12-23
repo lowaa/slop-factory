@@ -29,7 +29,7 @@ Rules:
 - Keep every failure, warning, blocker, question and request for approval, with what makes each one matter: numbers, names, and whether it can be undone. If the agent is waiting for an answer, end with that question.
 - Never say that something passed, was fixed, approved or finished unless the message says so.
 - Never read out a password, key or token. Say "a hidden value" where the message does.
-- Add nothing of your own.`
+- Add nothing of your own. Ask nothing that the agent didn't ask.`
 
 // prompt asks for a summary of d.
 func prompt(d *speakable.Document, o *Options) *provider.Prompt {

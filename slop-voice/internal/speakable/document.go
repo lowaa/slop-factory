@@ -32,6 +32,7 @@ func Parse(reply content.Text) *Document {
 	p := read(hide(strings.ToValidUTF8(reply.Reveal(), "")))
 	said := make([]string, 0, len(p.paragraphs))
 	for _, para := range p.paragraphs {
+		p.unsaid = append(p.unsaid, inQuotation(para)...)
 		if s := plain(para); s != "" {
 			said = append(said, s)
 		}
@@ -40,15 +41,17 @@ func Parse(reply content.Text) *Document {
 		Prose: content.NewText(strings.Join(said, "\n")), Code: content.NewText(strings.Join(p.code, "\n\n")),
 		OnScreen: p.onScreen, notices: notices(said),
 	}
-	d.addUnsaid(p.failures)
+	d.addUnsaid(p.unsaid)
 	return d
 }
 
-// addUnsaid adds the failures that only a table or a log shows. When the
-// prose has a failure too, that is the better account of it.
-func (d *Document) addUnsaid(failures []string) {
-	if len(failures) > 0 && !slices.ContainsFunc(d.notices, func(n Notice) bool { return n.Class == Failure }) {
-		d.notices = append(d.notices, Notice{Class: Failure, Text: failures[0]})
+// addUnsaid adds what only a table, a log or a quote shows. When the prose
+// has a notice of that class too, that is the better account of it.
+func (d *Document) addUnsaid(unsaid []Notice) {
+	for _, u := range unsaid {
+		if !slices.ContainsFunc(d.notices, func(n Notice) bool { return n.Class == u.Class }) {
+			d.notices = append(d.notices, u)
+		}
 	}
 }
 
@@ -130,11 +133,21 @@ func Limit(words content.Text, maximum int) content.Text {
 	return content.NewText(kept)
 }
 
+// unasked is words without the questions that the document doesn't ask: a
+// listener would answer them, and the agent would get an answer to nothing.
+func (d *Document) unasked(words content.Text) content.Text {
+	if slices.ContainsFunc(d.notices, func(n Notice) bool { return n.Class == Decision && !n.described }) {
+		return words
+	}
+	all := slices.DeleteFunc(sentences(words.Reveal()), func(s string) bool { return classify(s) == Decision })
+	return content.NewText(strings.Join(all, " "))
+}
+
 // Hold makes a model's summary of the document fit to say: cleaned, at most
 // maximum characters, and followed by whatever must be heard and isn't in
 // it. It answers blank if the summary says something the document doesn't.
 func (d *Document) Hold(summary content.Text, maximum int) content.Text {
-	said := Limit(Clean(summary), maximum).Reveal()
+	said := Limit(d.unasked(Clean(summary)), maximum).Reveal()
 	if said == "" || d.invents(said) {
 		return content.Text{}
 	}

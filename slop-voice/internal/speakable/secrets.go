@@ -29,7 +29,9 @@ var (
 	query    = regexp.MustCompile(`([?&][\w-]*(?i:token|key|secret|sig|signature|password|code)=)[^&\s)>"'` + "`]+")
 	labelled = regexp.MustCompile(`(?i)(\b[\w-]*?` + labelWords + "[\"'`*_]*" + `(?:\s*(?:=|:=|:)[*_]*\s*|\s+(?:is|was|to|of)\s+)(?:now\s+|(?:re)?set to\s+|changed to\s+)?)(` +
 		"`[^`\n]+`|\"[^\"\n]+\"|'[^'\n]+'|" + `[^\s,;)]+)`)
-	token = regexp.MustCompile(fmt.Sprintf(`[A-Za-z0-9_+/=-]{%d,}`, longToken))
+	// repeats is a label with its value hidden, which says the same twice.
+	repeats = regexp.MustCompile(`(?i)(\b` + labelWords + "[\"'`*_]*" + `) (?:["'` + "`" + `]*)` + hiddenValue + `\b["'` + "`" + `]*`)
+	token   = regexp.MustCompile(fmt.Sprintf(`[A-Za-z0-9_+/=-]{%d,}`, longToken))
 )
 
 // notValues are words that say how a credential is, after "token: ", say.
@@ -66,12 +68,13 @@ func hide(s string) string {
 	s = query.ReplaceAllString(s, "${1}hidden")
 	s = scheme.ReplaceAllString(s, hiddenValue)
 	s = known.ReplaceAllString(s, hiddenValue)
-	return token.ReplaceAllStringFunc(s, func(m string) string {
+	s = token.ReplaceAllStringFunc(s, func(m string) string {
 		if random(m) {
 			return hiddenValue
 		}
 		return m
 	})
+	return repeats.ReplaceAllString(s, "$1")
 }
 
 // bare is value without its quotes, and the sentence's own ending.
