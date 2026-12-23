@@ -31,7 +31,10 @@ func TestARefusalReachesAClientStillSendingItsRequest(t *testing.T) {
 		}
 	}
 	calls := map[string]func(*Client) error{
-		"a call":   func(c *Client) error { _, err := Call(context.Background(), c, echoRoute, &echo{Text: "hi"}); return err },
+		"a call": func(c *Client) error {
+			_, err := Call(context.Background(), c, echoRoute, &echo{Text: "hi"})
+			return err
+		},
 		"a stream": func(c *Client) error { _, err := OpenStream(context.Background(), c, countRoute, nil); return err },
 		"a download": func(c *Client) error {
 			_, err := Download(context.Background(), c, api.ArtifactGetRoute, Params("1"))
