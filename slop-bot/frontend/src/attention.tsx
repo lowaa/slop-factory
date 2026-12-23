@@ -3,7 +3,7 @@ import { useNavigate } from "@slop-factory/router";
 import { useRoute, validId } from "./routes";
 import { useQuery } from "@tanstack/react-query";
 import Button from "@slop-factory/ui/button";
-import { type Agent, type AttentionItem, type GetDashboardResponse as Snapshot, type Question, type Ticket } from "../../webapi/gen/slopbot/web/v1/web_pb";
+import { type Agent, type AttentionItem, type GetDashboardResponse as Snapshot, type MessageLink, type Question, type Ticket } from "../../webapi/gen/slopbot/web/v1/web_pb";
 import { client, management, ticketDetail } from "./queries";
 import { CommandFeedback } from "./commands";
 import { useAction } from "./use_action";
@@ -204,7 +204,19 @@ function MessageItem({ item, data, tickets }: ItemProps) {
       {m.ticket && <TicketLink id={m.ticket} item={"notice-" + m.id}>{tickets.get(m.ticket)?.title}</TicketLink>}
       <small><When at={m.createdAt} /></small>
       <p>{m.body}</p>
+      <MessageLinks links={m.links} />
     </section>
+  );
+}
+
+// Only slop-bot's own links are followable; an address in the body may be
+// anyone's words.
+function MessageLinks({ links }: { links: MessageLink[] }) {
+  const safe = links.filter(l => l.url.startsWith("https://"));
+  return safe.length > 0 && (
+    <ul className="message-links">
+      {safe.map(l => <li key={l.url + l.label}><a href={l.url} rel="noreferrer noopener" target="_blank">{l.label}</a></li>)}
+    </ul>
   );
 }
 

@@ -150,6 +150,10 @@ func TestGitHubSourceChangesRequireRestart(t *testing.T) {
 	require.NoError(t, err)
 	_, err = c.Reload(next)
 	require.NoError(t, err)
+	next.Repos[0].WatchGitHub = true
+	r, err := c.Reload(next)
+	require.NoError(t, err, "watching GitHub isn't a ticket repository's")
+	assert.True(t, r.Running.Repos[0].WatchGitHub)
 	next.Repos[0].Project = "new/owner"
 	_, err = c.Reload(next)
 	require.ErrorIs(t, err, ErrInvalidReload)
@@ -188,4 +192,31 @@ func TestDebtEnabledInheritsAndReloads(t *testing.T) {
 		_, err = parse(t, bad)
 		require.Error(t, err)
 	}
+}
+
+func TestTurningGitHubWatchingOnOrOffIsAppliedUnderAgents(t *testing.T) {
+	t.Parallel()
+	c, err := parse(t, reloadBase)
+	require.NoError(t, err)
+	next, err := parse(t, `
+default_harness: claude-code
+harnesses:
+  claude-code: {model: opus}
+  pi: {}
+repos:
+  - {name: app, path: /src/app, watch_github: true}
+  - {name: lib, path: /src/lib2, watch_github: true}
+retention: {events: 240h}
+`)
+	require.NoError(t, err)
+	r, err := c.Reload(next)
+	require.NoError(t, err)
+
+	assert.Equal(t, []Change{
+		{Key: "repos.app", What: Changed, Harmless: true},
+		{Key: "repos.lib", What: Changed},
+	}, r.Applied)
+	assert.Equal(t, []string{"lib"}, r.Gone(KeyRepos), "a moved repo is still in use; watching alone isn't")
+	app, _ := r.Running.Repo("app")
+	assert.True(t, app.WatchGitHub)
 }

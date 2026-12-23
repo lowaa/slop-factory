@@ -44,6 +44,9 @@ type Change struct {
 	// Old and New are the value's, for a key with one value
 	// (default_harness, debt.enabled or host, by its labels).
 	Old, New string
+	// Harmless is a change to settings that nothing in use relies on, so
+	// it is applied under agents too (Gone leaves it out).
+	Harmless bool
 }
 
 // The Change.What values.
@@ -76,7 +79,7 @@ type Reload struct {
 func (r *Reload) Gone(key string) []string {
 	var out []string
 	for _, ch := range r.Applied {
-		if name, ok := strings.CutPrefix(ch.Key, key+"."); ok && ch.What != Added {
+		if name, ok := strings.CutPrefix(ch.Key, key+"."); ok && ch.What != Added && !ch.Harmless {
 			out = append(out, name)
 		}
 	}
@@ -93,7 +96,7 @@ func (c *Config) Reload(next *Config) (*Reload, error) {
 	out.file, out.overrides, out.defaultOverride, out.deletionOverrides = nil, nil, false, nil
 	out.DefaultHarness = next.DefaultHarness
 	out.Harnesses = next.Harnesses
-	if base.Ticketing.System == TicketingGitHub && !reflect.DeepEqual(base.Repos, next.Repos) {
+	if base.Ticketing.System == TicketingGitHub && !reflect.DeepEqual(fixedRepos(base.Repos), fixedRepos(next.Repos)) {
 		return nil, fmt.Errorf("%w: restart slop-bot to change GitHub ticket repositories", ErrInvalidReload)
 	}
 	out.Repos, out.RepoRoots = next.Repos, next.RepoRoots
@@ -124,7 +127,7 @@ func (c *Config) Reload(next *Config) (*Reload, error) {
 		r.Applied = append(r.Applied, Change{Key: KeyDefaultHarness, What: Changed, Old: base.DefaultHarness, New: next.DefaultHarness})
 	}
 	r.Applied = append(r.Applied, diff(KeyHarnesses, base.Harnesses, next.Harnesses)...)
-	r.Applied = append(r.Applied, diff(KeyRepos, repoMap(base.Repos), repoMap(next.Repos))...)
+	r.Applied = append(r.Applied, repoChanges(base.Repos, next.Repos)...)
 	if !slices.Equal(base.RepoRoots, next.RepoRoots) {
 		r.Applied = append(r.Applied, Change{Key: KeyRepoRoots, What: Changed})
 	}
@@ -151,6 +154,37 @@ func isLive(key string) bool {
 		}
 	}
 	return false
+}
+
+// repoChanges are the repos added, removed or changed, a change marked
+// Harmless when it leaves what worktrees rely on as it was.
+func repoChanges(old, next []Repo) []Change {
+	out := diff(KeyRepos, repoMap(old), repoMap(next))
+	was, now := repoMap(old), repoMap(next)
+	for i := range out {
+		name := strings.TrimPrefix(out[i].Key, KeyRepos+".")
+		if out[i].What == Changed {
+			o, n := was[name], now[name]
+			out[i].Harmless = reflect.DeepEqual(o.fixed(), n.fixed())
+		}
+	}
+	return out
+}
+
+// fixed is r without the settings nothing running relies on, neither its
+// worktrees nor GitHub ticketing: watching GitHub only reads GitHub, into
+// the user's inbox.
+func (r Repo) fixed() Repo {
+	r.WatchGitHub = false
+	return r
+}
+
+func fixedRepos(repos []Repo) []Repo {
+	out := make([]Repo, len(repos))
+	for i := range repos {
+		out[i] = repos[i].fixed()
+	}
+	return out
 }
 
 func repoMap(repos []Repo) map[string]Repo {

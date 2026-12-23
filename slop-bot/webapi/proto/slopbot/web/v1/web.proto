@@ -218,6 +218,13 @@ message Message {
   string body = 4;
   string created_at = 5;
   string ticket = 6;
+  // slop-bot's own links, unlike any address in body, which may be anyone's.
+  repeated MessageLink links = 7;
+}
+
+message MessageLink {
+  string label = 1;
+  string url = 2;
 }
 
 message Audit {
