@@ -1,0 +1,746 @@
+package workflow
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sync"
+
+	"google.golang.org/protobuf/encoding/protojson"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/ticketing/api"
+	pb "github.com/lowaa/slop-factory/ticketing/api/gen/sloptickets/v1"
+	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
+)
+
+// Effects is what a workflow transition asks slop-bot to carry out after
+// ticketing has accepted it. Every method is called at least once and must
+// be idempotent.
+type Effects interface {
+	// WorkflowEffect carries out one chart effect (other than cancelling
+	// children, which teamflow does through the chart itself). children is
+	// the epic's open children from before a cancel.
+	WorkflowEffect(ctx context.Context, ticket ident.TicketID, ev tickets.WorkflowEvent, wf *tickets.Workflow, effect tickets.Effect, children []ident.TicketID) error
+	// DeliverWorkflowMessage delivers one hand-over or outbox message saved
+	// on the workflow row.
+	DeliverWorkflowMessage(ctx context.Context, wf *tickets.Workflow, msg tickets.WorkflowMessage) error
+}
+
+// Options configures an Engine.
+type Options struct {
+	Tickets    tickets.TicketingSystem
+	Journal    *state.WorkflowJournal
+	Deliveries *state.WorkflowDeliveries
+	Sessions   *state.WorkflowSessions
+	Effects    Effects
+	// Machine is this slop-bot host's machine id. When set, a ticket the
+	// user's other machine has claimed is left alone: only the host that
+	// has the ticket acts on its workflow effects and messages.
+	Machine ident.MachineID
+	Logger  *slog.Logger
+}
+
+// Engine sends workflow changes to ticketing with a durable journal of the
+// calls, effects and messages slop-bot still owes.
+type Engine struct {
+	tickets    tickets.TicketingSystem
+	journal    *state.WorkflowJournal
+	deliveries *state.WorkflowDeliveries
+	sessions   *state.WorkflowSessions
+	effects    Effects
+	machine    ident.MachineID
+	logger     *slog.Logger
+	locks      sync.Map // ticket id -> *ticketLock
+}
+
+type ticketLock struct {
+	token chan struct{}
+}
+
+func newTicketLock() *ticketLock {
+	l := &ticketLock{token: make(chan struct{}, 1)}
+	l.token <- struct{}{}
+	return l
+}
+
+func (l *ticketLock) lock(ctx context.Context) error {
+	select {
+	case <-l.token:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (l *ticketLock) tryLock() bool {
+	select {
+	case <-l.token:
+		return true
+	default:
+		return false
+	}
+}
+
+func (l *ticketLock) unlock() { l.token <- struct{}{} }
+
+// New builds an Engine over tickets.
+func New(o Options) *Engine {
+	return &Engine{
+		tickets: o.Tickets, journal: o.Journal, deliveries: o.Deliveries,
+		sessions: o.Sessions, effects: o.Effects, machine: o.Machine, logger: o.Logger,
+	}
+}
+
+// SetEffects wires the effect/message handler after the manager exists.
+func (m *Engine) SetEffects(e Effects) {
+	if m == nil {
+		return
+	}
+	m.effects = e
+}
+
+func (m *Engine) lockTicket(ctx context.Context, id ident.TicketID) (func(), error) {
+	v, _ := m.locks.LoadOrStore(id, newTicketLock())
+	l := v.(*ticketLock)
+	if err := l.lock(ctx); err != nil {
+		return nil, err
+	}
+	return l.unlock, nil
+}
+
+func (m *Engine) tryLockTicket(id ident.TicketID) (func(), bool) {
+	v, _ := m.locks.LoadOrStore(id, newTicketLock())
+	l := v.(*ticketLock)
+	if !l.tryLock() {
+		return nil, false
+	}
+	return l.unlock, true
+}
+
+// owns reports whether this host may act on the ticket's workflow. A ticket
+// claimed by another machine is that machine's work. When no Machine is
+// configured (tests, single-host mode) the engine acts for every ticket.
+// An unclaimed ticket may still be changed, but only a host that already
+// holds the claim delivers its messages and carries out its effects.
+func (m *Engine) owns(ctx context.Context, id ident.TicketID, forChange bool) (bool, error) {
+	if m.machine == "" || m.tickets == nil {
+		return true, nil
+	}
+	t, err := m.tickets.Get(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	if t.ClaimedBy == m.machine {
+		return true, nil
+	}
+	if forChange && t.ClaimedBy == "" {
+		return true, nil
+	}
+	return false, nil
+}
+
+const (
+	roleLead   = "lead"
+	roleDev    = "dev"
+	roleReview = "review"
+)
+
+type principalRecord struct {
+	Kind   int            `json:"kind"`
+	Agent  ident.AgentID  `json:"agent,omitempty"`
+	Ticket ident.TicketID `json:"ticket,omitempty"`
+}
+
+type journalMeta struct {
+	OpenChildren []ident.TicketID `json:"open_children,omitempty"`
+	FromStage    tickets.Stage    `json:"from_stage,omitempty"`
+	TargetStage  tickets.Stage    `json:"target_stage,omitempty"`
+	Effects      []string         `json:"effects,omitempty"`
+}
+
+func encodePrincipal(p ident.Principal) (string, error) {
+	b, err := json.Marshal(principalRecord{Kind: int(p.Kind), Agent: p.Agent, Ticket: p.Ticket})
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
+}
+
+func decodePrincipal(s string) (ident.Principal, error) {
+	var r principalRecord
+	if err := json.Unmarshal([]byte(s), &r); err != nil {
+		return ident.Principal{}, err
+	}
+	return ident.Principal{Kind: ident.PrincipalKind(r.Kind), Agent: r.Agent, Ticket: r.Ticket}, nil
+}
+
+func encodeChange(ch *tickets.WorkflowChange) (string, error) {
+	if ch == nil || ch.Event == nil {
+		return "", fmt.Errorf("%w: workflow change is required", tickets.ErrInvalid)
+	}
+	b, err := protojson.Marshal(api.EncodeWorkflowChange(ch))
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
+}
+
+func decodeChange(s string) (*tickets.WorkflowChange, error) {
+	var p pb.WorkflowChange
+	if err := protojson.Unmarshal([]byte(s), &p); err != nil {
+		return nil, err
+	}
+	ch := api.DecodeWorkflowChange(&p)
+	if ch == nil || ch.Event == nil {
+		return nil, fmt.Errorf("%w: stored workflow change has no event", tickets.ErrInvalid)
+	}
+	return ch, nil
+}
+
+// terminalAlreadySatisfied reports that the event asks for the stage the
+// row is already in: a repeated mark_done or cancel from the user is a no-op,
+// not a refusal.
+func terminalAlreadySatisfied(stage tickets.Stage, ev tickets.WorkflowEvent) bool {
+	switch ev.(type) {
+	case tickets.WorkflowMarkDone:
+		return stage == tickets.StageDone
+	case tickets.WorkflowCancel:
+		return stage == tickets.StageCancelled
+	}
+	return false
+}
+
+func newRequestID() (string, error) {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
+}
+
+// Change sends one workflow event to ticketing with a durable journal entry.
+// The ticketing workflow row stays the only source of stage/workers/approved
+// commits; the journal only remembers what slop-bot still owes: the call
+// itself (retried with the same request id so ticketing replays its stored
+// effects instead of moving the stage again), the effects, and the message.
+func (m *Engine) Change(ctx context.Context, by ident.Principal, id ident.TicketID, ch *tickets.WorkflowChange) (*tickets.WorkflowResult, error) {
+	if m == nil || m.tickets == nil {
+		return nil, errors.New("teamflow: no ticketing system")
+	}
+	if err := m.checkOwnership(ctx, id, true); err != nil {
+		return nil, err
+	}
+	if m.journal == nil {
+		return m.tickets.ChangeWorkflow(ctx, by, id, ch)
+	}
+	unlock, err := m.lockTicket(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	changeJSON, err := encodeChange(ch)
+	if err != nil {
+		return nil, err
+	}
+	principalJSON, err := encodePrincipal(by)
+	if err != nil {
+		return nil, err
+	}
+	meta, done, err := m.metaForChange(ctx, id, ch)
+	if err != nil {
+		return nil, err
+	}
+	if done != nil {
+		return done, nil
+	}
+	metaJSON, err := json.Marshal(meta)
+	if err != nil {
+		return nil, err
+	}
+	reqID, err := newRequestID()
+	if err != nil {
+		return nil, err
+	}
+	entry := &state.WorkflowJournalEntry{
+		RequestID: reqID, TicketID: id, Principal: principalJSON, Change: changeJSON,
+		State: state.WorkflowPending, Meta: metaJSON,
+	}
+	if err := m.journal.Put(ctx, entry); err != nil {
+		return nil, err
+	}
+	return m.runEntry(ctx, entry)
+}
+
+func (m *Engine) checkOwnership(ctx context.Context, id ident.TicketID, forChange bool) error {
+	ok, err := m.owns(ctx, id, forChange)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return fmt.Errorf("%w: ticket %s is claimed by another machine", tickets.ErrClaimed, id)
+	}
+	return nil
+}
+
+func (m *Engine) metaForChange(ctx context.Context, id ident.TicketID, ch *tickets.WorkflowChange) (journalMeta, *tickets.WorkflowResult, error) {
+	meta := journalMeta{}
+	old, err := m.tickets.GetWorkflow(ctx, id)
+	if err != nil || old == nil {
+		return meta, nil, nil
+	}
+	if terminalAlreadySatisfied(old.Stage, ch.Event) {
+		return meta, &tickets.WorkflowResult{Workflow: old}, nil
+	}
+	meta.OpenChildren = append([]ident.TicketID(nil), old.Ctx.OpenChildren...)
+	meta.FromStage = old.Stage
+	if step, sErr := tickets.StepWorkflow(old.Ctx.Kind, old.Stage, &old.Ctx, ch.Event); sErr == nil {
+		meta.TargetStage = step.Stage
+		meta.Effects = effectNames(step.Effects)
+	}
+	return meta, nil, nil
+}
+
+// Resume retries every journal entry slop-bot still owes (including a close
+// or cancel held back while the ticket was in discussion) and reconciles
+// slop-bot's journal with the ticketing workflow rows: role sessions and
+// undelivered messages are rebuilt from the rows themselves, reading them
+// without touching their workers or approved commits.
+func (m *Engine) Resume(ctx context.Context) error {
+	if m == nil {
+		return nil
+	}
+	if err := m.resumeJournal(ctx); err != nil {
+		return err
+	}
+	m.reconcileRows(ctx)
+	return nil
+}
+
+func (m *Engine) resumeJournal(ctx context.Context) error {
+	if m.journal == nil {
+		return nil
+	}
+	entries, err := m.journal.List(ctx)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		unlock, ok := m.tryLockTicket(ident.TicketID(e.TicketID))
+		if !ok {
+			if m.logger != nil {
+				m.logger.Debug("workflow: journal entry's call still in flight", "ticket", e.TicketID, "request_id", e.RequestID)
+			}
+			continue
+		}
+		_, rErr := m.runEntry(ctx, e)
+		unlock()
+		if rErr != nil && m.logger != nil {
+			m.logger.Debug("workflow: journal entry still pending", "ticket", e.TicketID, "request_id", e.RequestID, "err", rErr)
+		}
+	}
+	return nil
+}
+
+func (m *Engine) reconcileRows(ctx context.Context) {
+	if m.tickets == nil {
+		return
+	}
+	all, err := tickets.ListAll(ctx, m.tickets, &tickets.Query{})
+	if err != nil {
+		// The ticket server may be down when the daemon starts: the feed
+		// and the next pass bring the workflow's rows up when it is back.
+		if m.logger != nil {
+			m.logger.Warn("workflow: listing tickets to reconcile", "err", err)
+		}
+		return
+	}
+	for _, t := range all {
+		m.reconcileTicket(ctx, t.ID)
+	}
+}
+
+func (m *Engine) reconcileTicket(ctx context.Context, id ident.TicketID) {
+	ok, err := m.owns(ctx, id, false)
+	if err != nil {
+		if m.logger != nil {
+			m.logger.Warn("workflow: checking the ticket's claim to reconcile", "ticket", id, "err", err)
+		}
+		return
+	}
+	if !ok {
+		return
+	}
+	wf, err := m.Of(ctx, id)
+	if err != nil {
+		if m.logger != nil {
+			m.logger.Warn("workflow: reading a workflow row to reconcile", "ticket", id, "err", err)
+		}
+		return
+	}
+	if wf == nil {
+		return
+	}
+	m.syncSessions(ctx, wf)
+	if err := m.deliverMessages(ctx, wf); err != nil && m.logger != nil {
+		m.logger.Debug("workflow: message still undelivered", "ticket", id, "err", err)
+	}
+}
+
+// Of is ticket id's workflow row, or nil when ticket id isn't in the
+// workflow: its row lives in ticketing and absence is not an error.
+func (m *Engine) Of(ctx context.Context, id ident.TicketID) (*tickets.Workflow, error) {
+	if m == nil || m.tickets == nil || id == "" {
+		return nil, nil
+	}
+	wf, err := m.tickets.GetWorkflow(ctx, id)
+	if errors.Is(err, tickets.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return wf, nil
+}
+
+// RetryTicket retries the journal entries for one ticket. It is called when
+// a ticket event arrives, so a close/cancel refused while the ticket was in
+// discussion runs once the person resolves the discussion.
+func (m *Engine) RetryTicket(ctx context.Context, id ident.TicketID) {
+	if m == nil || m.journal == nil {
+		return
+	}
+	if ok, err := m.owns(ctx, id, true); err != nil || !ok {
+		return
+	}
+	unlock, err := m.lockTicket(ctx, id)
+	if err != nil {
+		return
+	}
+	defer unlock()
+	entries, err := m.journal.ForTicket(ctx, id)
+	if err != nil {
+		if m.logger != nil {
+			m.logger.Warn("workflow: reading pending journal entries", "ticket", id, "err", err)
+		}
+		return
+	}
+	for _, e := range entries {
+		if _, rErr := m.runEntry(ctx, e); rErr != nil && m.logger != nil {
+			m.logger.Debug("workflow: journal entry still pending", "ticket", id, "request_id", e.RequestID, "err", rErr)
+		}
+	}
+	if wf, err := m.Of(ctx, id); err == nil && wf != nil {
+		if err := m.deliverMessages(ctx, wf); err != nil && m.logger != nil {
+			m.logger.Debug("workflow: message still undelivered", "ticket", id, "err", err)
+		}
+	}
+}
+
+// Workflow event dispatch: the branches mirror the chart and read as one list.
+//
+//gocognit:ignore
+func (m *Engine) runEntry(ctx context.Context, entry *state.WorkflowJournalEntry) (*tickets.WorkflowResult, error) {
+	if ok, err := m.owns(ctx, ident.TicketID(entry.TicketID), true); err != nil {
+		return nil, err
+	} else if !ok {
+		return nil, nil
+	}
+	ch, err := decodeChange(entry.Change)
+	if err != nil {
+		if dErr := m.journal.Delete(ctx, entry.RequestID); dErr != nil {
+			return nil, errors.Join(err, dErr)
+		}
+		return nil, err
+	}
+	switch entry.State {
+	case state.WorkflowPending, state.WorkflowWaiting:
+		return m.runPending(ctx, entry, ch)
+	case state.WorkflowEffects:
+		return m.runEffects(ctx, entry, ch)
+	default:
+		stateErr := fmt.Errorf("teamflow: unknown journal state %q", entry.State)
+		if dErr := m.journal.Delete(ctx, entry.RequestID); dErr != nil {
+			return nil, errors.Join(stateErr, dErr)
+		}
+		return nil, stateErr
+	}
+}
+
+func (m *Engine) runPending(ctx context.Context, entry *state.WorkflowJournalEntry, ch *tickets.WorkflowChange) (*tickets.WorkflowResult, error) {
+	by, err := decodePrincipal(entry.Principal)
+	if err != nil {
+		if dErr := m.journal.Delete(ctx, entry.RequestID); dErr != nil {
+			return nil, errors.Join(err, dErr)
+		}
+		return nil, err
+	}
+	res, err := m.tickets.ChangeWorkflow(tickets.WithRequestID(ctx, entry.RequestID), by, entry.TicketID, ch)
+	if err != nil {
+		if res, ok, rErr := m.recoverApplied(ctx, entry, ch, err); ok {
+			return res, rErr
+		}
+		return nil, m.handleChangeError(ctx, entry, err)
+	}
+	entry.State = state.WorkflowEffects
+	entry.Effects = effectNames(res.Effects)
+	entry.Applied = 0
+	entry.WaitReason = ""
+	if err := m.journal.Save(ctx, entry); err != nil {
+		return nil, err
+	}
+	if err := m.applyEntry(ctx, entry, ch, res.Workflow); err != nil {
+		return nil, err
+	}
+	return res, nil
+}
+
+// recoverApplied handles a refused replay after ticketing already applied the
+// transition (for example a server that forgot the request id): the row is
+// already at the stage the chart predicted, so apply the predicted effects
+// instead of dropping what slop-bot still owes. If the row moved somewhere
+// unexpected, keep the entry waiting rather than delete owed effects.
+func (m *Engine) recoverApplied(ctx context.Context, entry *state.WorkflowJournalEntry, ch *tickets.WorkflowChange, cause error) (*tickets.WorkflowResult, bool, error) {
+	if !errors.Is(cause, tickets.ErrWorkflowRefused) || m.journal == nil || m.tickets == nil {
+		return nil, false, nil
+	}
+	wf, err := m.tickets.GetWorkflow(ctx, entry.TicketID)
+	if err != nil || wf == nil {
+		return nil, false, nil
+	}
+	meta, metaErr := readJournalMeta(entry.RequestID, entry.Meta)
+	if metaErr != nil {
+		return nil, true, metaErr
+	}
+	if meta.FromStage == "" {
+		return nil, false, nil
+	}
+	return m.recoverStage(ctx, entry, ch, wf, meta, cause)
+}
+
+func readJournalMeta(requestID string, raw []byte) (journalMeta, error) {
+	meta := journalMeta{}
+	if len(raw) == 0 {
+		return meta, nil
+	}
+	if err := json.Unmarshal(raw, &meta); err != nil {
+		return meta, fmt.Errorf("teamflow: reading journal meta for %s: %w", requestID, err)
+	}
+	return meta, nil
+}
+
+func (m *Engine) recoverStage(ctx context.Context, entry *state.WorkflowJournalEntry, ch *tickets.WorkflowChange, wf *tickets.Workflow, meta journalMeta, cause error) (*tickets.WorkflowResult, bool, error) {
+	if wf.Stage == meta.TargetStage && (meta.TargetStage != meta.FromStage || len(meta.Effects) > 0) {
+		entry.State = state.WorkflowEffects
+		entry.Effects = append([]string(nil), meta.Effects...)
+		entry.Applied = 0
+		entry.WaitReason = ""
+		if err := m.journal.Save(ctx, entry); err != nil {
+			return nil, true, err
+		}
+		if err := m.applyEntry(ctx, entry, ch, wf); err != nil {
+			return nil, true, err
+		}
+		return &tickets.WorkflowResult{Workflow: wf}, true, nil
+	}
+	if wf.Stage != meta.FromStage {
+		entry.State = state.WorkflowWaiting
+		entry.WaitReason = "ticketing moved past this request; effects need a look"
+		moved := fmt.Errorf("teamflow: replay refused after stage moved from %s to %s: %w", meta.FromStage, wf.Stage, cause)
+		if err := m.journal.Save(ctx, entry); err != nil {
+			return nil, true, errors.Join(moved, err)
+		}
+		return nil, true, moved
+	}
+	return nil, false, nil
+}
+
+func (m *Engine) handleChangeError(ctx context.Context, entry *state.WorkflowJournalEntry, err error) error {
+	if isDiscussionWait(err) {
+		entry.State = state.WorkflowWaiting
+		entry.WaitReason = "waiting for the user's decision"
+		if sErr := m.journal.Save(ctx, entry); sErr != nil {
+			return errors.Join(err, sErr)
+		}
+		return err
+	}
+	if !keepsPending(err) {
+		if dErr := m.journal.Delete(ctx, entry.RequestID); dErr != nil {
+			return errors.Join(err, dErr)
+		}
+	}
+	return err
+}
+
+func (m *Engine) runEffects(ctx context.Context, entry *state.WorkflowJournalEntry, ch *tickets.WorkflowChange) (*tickets.WorkflowResult, error) {
+	wf, err := m.tickets.GetWorkflow(ctx, entry.TicketID)
+	if err != nil {
+		if errors.Is(err, tickets.ErrNotFound) {
+			if dErr := m.journal.Delete(ctx, entry.RequestID); dErr != nil {
+				return nil, errors.Join(err, dErr)
+			}
+		}
+		return nil, err
+	}
+	if err := m.applyEntry(ctx, entry, ch, wf); err != nil {
+		return nil, err
+	}
+	return &tickets.WorkflowResult{Workflow: wf}, nil
+}
+
+func (m *Engine) applyEntry(ctx context.Context, entry *state.WorkflowJournalEntry, ch *tickets.WorkflowChange, wf *tickets.Workflow) error {
+	meta, err := readJournalMeta(entry.RequestID, entry.Meta)
+	if err != nil {
+		return err
+	}
+	for i := entry.Applied; i < len(entry.Effects); i++ {
+		effect := tickets.Effect(entry.Effects[i])
+		var err error
+		if effect == tickets.EffectCancelChildren {
+			err = m.cancelChildren(ctx, meta.OpenChildren)
+		} else if m.effects != nil {
+			err = m.effects.WorkflowEffect(ctx, entry.TicketID, ch.Event, wf, effect, meta.OpenChildren)
+		}
+		if err != nil {
+			if sErr := m.journal.Save(ctx, entry); sErr != nil {
+				return errors.Join(err, sErr)
+			}
+			return err
+		}
+		entry.Applied = i + 1
+		if err := m.journal.Save(ctx, entry); err != nil {
+			return err
+		}
+	}
+	if err := m.deliverMessages(ctx, wf); err != nil {
+		return err
+	}
+	m.syncSessions(ctx, wf)
+	return m.journal.Delete(ctx, entry.RequestID)
+}
+
+func (m *Engine) cancelChildren(ctx context.Context, children []ident.TicketID) error {
+	for _, child := range children {
+		wf, err := m.tickets.GetWorkflow(ctx, child)
+		if errors.Is(err, tickets.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if wf.Stage == tickets.StageDone || wf.Stage == tickets.StageCancelled {
+			continue
+		}
+		_, err = m.Change(ctx, ident.UserPrincipal(), child, &tickets.WorkflowChange{
+			Event: tickets.WorkflowCancel{
+				WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorUser}},
+				WithChildren:      true,
+			},
+		})
+		if err != nil && !errors.Is(err, tickets.ErrWorkflowRefused) {
+			return err
+		}
+	}
+	return nil
+}
+
+// Workflow event dispatch: the branches mirror the chart and read as one list.
+//
+//gocognit:ignore
+func (m *Engine) deliverMessages(ctx context.Context, wf *tickets.Workflow) error {
+	if wf == nil {
+		return nil
+	}
+	for _, msg := range wf.Messages {
+		if err := m.deliverMessage(ctx, wf, msg); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (m *Engine) deliverMessage(ctx context.Context, wf *tickets.Workflow, msg tickets.WorkflowMessage) error {
+	if msg.ID > 0 && m.deliveries != nil {
+		done, err := m.deliveries.Delivered(ctx, wf.Ticket, msg.ID)
+		if err != nil || done {
+			return err
+		}
+	}
+	if m.effects != nil {
+		if err := m.effects.DeliverWorkflowMessage(ctx, wf, msg); err != nil {
+			return err
+		}
+	}
+	if msg.ID > 0 && m.deliveries != nil {
+		return m.deliveries.Mark(ctx, wf.Ticket, msg.ID)
+	}
+	return nil
+}
+
+// syncSessions rebuilds slop-bot's role journal for wf's ticket from the
+// workflow row. Only state.db is written; the row's Workers and Approved
+// commits are left untouched.
+func (m *Engine) syncSessions(ctx context.Context, wf *tickets.Workflow) {
+	if m == nil || m.sessions == nil || wf == nil {
+		return
+	}
+	roles := make(map[ident.AgentID]string)
+	// On a task, Lead names the epic's lead (whose session is on the epic
+	// ticket), not an agent who worked the task.
+	if wf.Ctx.Kind == tickets.WorkflowEpic && wf.Ctx.Lead != "" {
+		roles[wf.Ctx.Lead] = roleLead
+	}
+	if wf.Ctx.Dev != "" {
+		roles[wf.Ctx.Dev] = roleDev
+	}
+	if wf.Ctx.Reviewer != "" {
+		roles[wf.Ctx.Reviewer] = roleReview
+	}
+	for _, w := range wf.Ctx.Workers {
+		if _, ok := roles[w]; !ok && w != "" {
+			roles[w] = roleDev
+		}
+	}
+	if len(roles) == 0 {
+		return
+	}
+	if err := m.sessions.ReplaceForTicket(ctx, wf.Ticket, roles); err != nil && m.logger != nil {
+		m.logger.Warn("workflow: rebuilding role journal", "ticket", wf.Ticket, "err", err)
+	}
+}
+
+func effectNames(effects []tickets.Effect) []string {
+	out := make([]string, len(effects))
+	for i, e := range effects {
+		out[i] = string(e)
+	}
+	return out
+}
+
+// isDiscussionWait reports the refusal the chart/lock gives a non-user close
+// or cancel while the ticket is in discussion; it is retried later.
+func isDiscussionWait(err error) bool {
+	var refusal *tickets.WorkflowRefusal
+	if errors.As(err, &refusal) {
+		return refusal.Reason == "waiting for the user's decision"
+	}
+	return false
+}
+
+// keepsPending reports whether err leaves the outcome unknown enough that
+// the same request id must be sent again later.
+func keepsPending(err error) bool {
+	if errors.Is(err, tickets.ErrOutcomeUnknown) || errors.Is(err, tickets.ErrUnreachable) {
+		return true
+	}
+	// A cancelled request may already have reached the server.
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	return false
+}
