@@ -5,7 +5,7 @@
 ./conformance 99.6
 ./ident 100.0
 ./internal/feedrun 100.0
-./local 98.7
+./local 98.8
 ./memory 98.9
 ./sqlitex 97.5
 ./sqlitex/sqlitextest 100.0

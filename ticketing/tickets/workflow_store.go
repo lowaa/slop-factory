@@ -265,3 +265,22 @@ func CheckWorkflowStatusBlockers(cur *Ticket, to Status) error {
 	}
 	return nil
 }
+
+// PlanWorkflowStatus returns the ticket with the status its stage change
+// needs, or changed=false when the status must stay. Blockers still gate a
+// move to in_progress or done; the chart has already owned the authority and
+// transition, so ordinary edit rules are not applied again here.
+func PlanWorkflowStatus(cur *Ticket, oldStage, newStage Stage, ev WorkflowEvent) (*Ticket, bool, error) {
+	target, err := NextWorkflowTicketStatus(cur.Status, oldStage, newStage, ev)
+	if err != nil {
+		return nil, false, err
+	}
+	if cur.Status == target {
+		return nil, false, nil
+	}
+	if err := CheckWorkflowStatusBlockers(cur, target); err != nil {
+		return nil, false, err
+	}
+	ch := &TicketChange{Status: &target, InWorkflow: true}
+	return ApplyChange(cur, ch), true, nil
+}

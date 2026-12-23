@@ -273,18 +273,10 @@ func (s *System) syncWorkflowStatus(ctx context.Context, w workflowStatusSync) e
 	if err != nil {
 		return err
 	}
-	target, err := tickets.NextWorkflowTicketStatus(cur.Status, w.oldStage, w.newStage, w.event)
-	if err != nil {
+	next, changed, err := tickets.PlanWorkflowStatus(cur, w.oldStage, w.newStage, w.event)
+	if err != nil || !changed {
 		return err
 	}
-	if cur.Status == target {
-		return nil
-	}
-	if err := tickets.CheckWorkflowStatusBlockers(cur, target); err != nil {
-		return err
-	}
-	ch := &tickets.TicketChange{Status: &target, InWorkflow: true}
-	next := tickets.ApplyChange(cur, ch)
 	return s.writeChange(ctx, w.tx, w.a, w.n, cur, next)
 }
 

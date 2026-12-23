@@ -160,27 +160,16 @@ type workflowStatusSync struct {
 
 func (s *Store) syncWorkflowStatus(w workflowStatusSync) error {
 	cur := s.view(w.n, false)
-	target, err := tickets.NextWorkflowTicketStatus(cur.Status, w.oldStage, w.newStage, w.event)
-	if err != nil {
+	next, changed, err := tickets.PlanWorkflowStatus(cur, w.oldStage, w.newStage, w.event)
+	if err != nil || !changed {
 		return err
 	}
-	if cur.Status == target {
-		return nil
-	}
-	if err := tickets.CheckWorkflowStatusBlockers(cur, target); err != nil {
-		return err
-	}
-	ch := &tickets.TicketChange{Status: &target, InWorkflow: true}
-	next := tickets.ApplyChange(cur, ch)
 	r := s.recs[w.n-1]
-	changed := !tickets.SameEditable(cur, next)
-	if changed {
-		s.writeEditable(r, next)
-	}
-	if kind, ok := tickets.UpdateEvent(changed, false); ok {
+	s.writeEditable(r, next)
+	if kind, ok := tickets.UpdateEvent(true, false); ok {
 		s.emit(w.a, kind, w.n)
 	}
-	if changed && tickets.BlockerOpenChanged(cur, next) {
+	if tickets.BlockerOpenChanged(cur, next) {
 		s.blockerOpenChanged(w.a, r)
 	}
 	return nil

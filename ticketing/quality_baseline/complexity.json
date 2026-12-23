@@ -1,8 +1,8 @@
 {
-  "functions": 623,
+  "functions": 629,
   "cyclomatic": {
     "threshold": 15,
-    "mean": 3.3,
+    "mean": 3.29,
     "p90": 8,
     "max": 15,
     "over_threshold": 0
@@ -11,7 +11,7 @@
     "threshold": 20,
     "mean": 2.51,
     "p90": 8,
-    "max": 19,
+    "max": 20,
     "over_threshold": 0
   },
   "longest": [
@@ -31,10 +31,24 @@
     },
     {
       "file": "conformance/workflow.go",
+      "function": "workflowStatusMatrix",
+      "lines": 67,
+      "cyclomatic": 3,
+      "cognitive": 3
+    },
+    {
+      "file": "conformance/workflow.go",
       "function": "workflowRefusals",
       "lines": 62,
       "cyclomatic": 1,
       "cognitive": 0
+    },
+    {
+      "file": "conformance/workflow.go",
+      "function": "workflowLeadRows",
+      "lines": 58,
+      "cyclomatic": 2,
+      "cognitive": 1
     },
     {
       "file": "conformance/workflow.go",
@@ -70,20 +84,6 @@
       "lines": 49,
       "cyclomatic": 9,
       "cognitive": 9
-    },
-    {
-      "file": "local/workflow.go",
-      "function": "(*System).ChangeWorkflow",
-      "lines": 48,
-      "cyclomatic": 11,
-      "cognitive": 18
-    },
-    {
-      "file": "tickets/workflow_definition.go",
-      "function": "taskTransitions",
-      "lines": 48,
-      "cyclomatic": 7,
-      "cognitive": 6
     }
   ]
 }

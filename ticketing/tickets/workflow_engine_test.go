@@ -345,6 +345,17 @@ func TestTicketStatusForStageAndUpdateGate(t *testing.T) {
 	require.ErrorIs(t, CheckWorkflowStatusBlockers(blocked, StatusInProgress), ErrBlocked)
 	require.ErrorIs(t, CheckWorkflowStatusBlockers(blocked, StatusDone), ErrBlocked)
 	require.NoError(t, CheckWorkflowStatusBlockers(blocked, StatusCancelled))
+	_, _, err = PlanWorkflowStatus(blocked, StageDevReady, StageDevWorking, nil)
+	require.ErrorIs(t, err, ErrBlocked)
+	next, changed, err := PlanWorkflowStatus(&Ticket{ID: "4", Status: StatusOpen}, StageDevReady, StageDevWorking, nil)
+	require.NoError(t, err)
+	require.True(t, changed)
+	assert.Equal(t, StatusInProgress, next.Status)
+	_, changed, err = PlanWorkflowStatus(&Ticket{ID: "5", Status: StatusOpen}, StageDevReady, StageDevReady, nil)
+	require.NoError(t, err)
+	assert.False(t, changed)
+	_, _, err = PlanWorkflowStatus(&Ticket{ID: "6", Status: StatusOpen}, StageDevReady, Stage("bogus"), nil)
+	require.ErrorIs(t, err, ErrInvalid)
 
 	unknown := &WorkflowCtx{Kind: WorkflowTask, PRs: []PullRequest{{ID: "pr1"}}}
 	why := userApproveReason(WorkflowTask, StageInReview, unknown, WorkflowApprove{WorkflowEventBase: whyBase(ActorUser, "")})
