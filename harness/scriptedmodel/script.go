@@ -99,7 +99,7 @@ func (s *script) extend(turns []*Turn) error {
 	if s.scenario == nil {
 		return ErrNoScenario
 	}
-	s.scenario = &Scenario{Name: s.scenario.Name, Turns: append(slices.Clone(s.scenario.Turns), turns...)}
+	s.scenario = &Scenario{Name: s.scenario.Name, ToolFree: s.scenario.ToolFree, Turns: append(slices.Clone(s.scenario.Turns), turns...)}
 	return nil
 }
 
@@ -109,6 +109,10 @@ func (s *script) extend(turns []*Turn) error {
 func (s *script) answer(req *Request) (*Turn, *gate, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	toolFree := s.scenario != nil && s.scenario.ToolFree
+	if toolFree {
+		req.Auxiliary = false
+	}
 	s.recording.Requests = append(s.recording.Requests, req)
 	if req.Auxiliary {
 		return nil, nil, nil
@@ -123,7 +127,7 @@ func (s *script) answer(req *Request) (*Turn, *gate, error) {
 	turn := s.scenario.Turns[s.next]
 	var missing []string
 	for _, call := range turn.ToolCalls {
-		if !req.HasTool(call.Name) {
+		if !toolFree && !req.HasTool(call.Name) {
 			missing = append(missing, call.Name)
 		}
 	}

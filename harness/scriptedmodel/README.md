@@ -17,6 +17,8 @@ for agy. `slop-bot/cmd/scripted-model` serves it as a binary for tier 2's contai
   errors are empty.
 - A request with **no tools** is taken to be the harness's own housekeeping (a title, a quota probe): it gets the
   text `ok` and does not use up the script (`Request.Auxiliary`, left out of `Recording.Conversation`).
+  A `tool_free` scenario is for a session that has no tools: every request plays a turn, and a turn may call a
+  tool the harness did not offer.
 - A gated turn waits until the test **releases** its gate: how a test acts between two turns without sleeping.
   A gate released before its request arrives (in the same scenario) stays open. `WaitHeld(ctx, gate)` returns once a request waits there, the
   synchronisation point for "the harness has asked for that turn". Loading or resetting the scenario releases

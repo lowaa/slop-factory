@@ -2,6 +2,7 @@ package rpcdriver
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -139,4 +140,53 @@ func TestStopDoesNotWaitForTheConsumer(t *testing.T) {
 	require.Len(t, kinds, lines+2)
 	assert.Equal(t, harness.Ready, kinds[0])
 	assert.Equal(t, harness.Exited, kinds[len(kinds)-1])
+}
+
+// fatalCodec can't go on from the line "fatal".
+type fatalCodec struct{ textCodec }
+
+func (c fatalCodec) Decode(line []byte, w *Wire) ([]harness.Event, error) {
+	if string(line) == "fatal" {
+		return nil, fmt.Errorf("%w: it did the forbidden thing", ErrFatal)
+	}
+	return c.textCodec.Decode(line, w)
+}
+
+func (fatalCodec) Oversized([]byte, *Wire) ([]harness.Event, error) {
+	return nil, fmt.Errorf("%w: a line too long", ErrFatal)
+}
+
+// The script ignores SIGTERM and never exits by itself, so only a kill ends
+// it; what it wrote after the fatal line is dropped.
+func TestAFatalLineKillsTheSessionAndDropsWhatFollows(t *testing.T) {
+	t.Parallel()
+	for name, line := range map[string]string{"a line": "echo fatal", "an oversized line": "echo 0123456789abcdef"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			sh, err := exec.LookPath("sh")
+			require.NoError(t, err)
+			c, err := Start(context.Background(), &Options{
+				Harness: "test", Driver: "test", Codec: fatalCodec{}, MaxLine: 10,
+				Spec: &harness.LaunchSpec{Path: sh, Args: []string{"-c", `trap '' TERM; echo ready; echo before; ` + line + `; echo after; exec sleep 1000`},
+					Env: []string{"PATH=" + os.Getenv("PATH")}, Dir: t.TempDir()},
+				Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{},
+			})
+			require.NoError(t, err)
+			t.Cleanup(func() { c.proc.Kill() })
+
+			var texts []string
+			var last harness.Event
+			for ev := range c.Events() {
+				if ev.Kind == harness.Text {
+					texts = append(texts, ev.Text)
+				}
+				last = ev
+			}
+			assert.Equal(t, []string{"before"}, texts)
+			require.Equal(t, harness.Exited, last.Kind)
+			require.ErrorIs(t, last.Err, ErrFatal)
+			assert.Error(t, c.Send(context.Background(), &harness.Message{Text: "more"}))
+			assert.NoError(t, c.Stop(context.Background(), false))
+		})
+	}
 }
