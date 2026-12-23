@@ -189,3 +189,30 @@ func TestDebtEnabledInheritsAndReloads(t *testing.T) {
 		require.Error(t, err)
 	}
 }
+
+func TestTurningGitHubWatchingOnOrOffIsAppliedUnderAgents(t *testing.T) {
+	t.Parallel()
+	c, err := parse(t, reloadBase)
+	require.NoError(t, err)
+	next, err := parse(t, `
+default_harness: claude-code
+harnesses:
+  claude-code: {model: opus}
+  pi: {}
+repos:
+  - {name: app, path: /src/app, watch_github: true}
+  - {name: lib, path: /src/lib2, watch_github: true}
+retention: {events: 240h}
+`)
+	require.NoError(t, err)
+	r, err := c.Reload(next)
+	require.NoError(t, err)
+
+	assert.Equal(t, []Change{
+		{Key: "repos.app", What: Changed, Harmless: true},
+		{Key: "repos.lib", What: Changed},
+	}, r.Applied)
+	assert.Equal(t, []string{"lib"}, r.Gone(KeyRepos), "a moved repo is still in use; watching alone isn't")
+	app, _ := r.Running.Repo("app")
+	assert.True(t, app.WatchGitHub)
+}
