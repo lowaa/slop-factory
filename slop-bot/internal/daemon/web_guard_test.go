@@ -77,19 +77,19 @@ func basic(user, password string) string {
 	return r.Header.Get("Authorization")
 }
 
-const image = "0123456789abcdef.png"
+const storedImage = "0123456789abcdef.png"
 
 func (d *webDaemon) storeImage() {
 	d.t.Helper()
 	require.NoError(d.t, os.MkdirAll(d.attachmentsDir, 0o700))
-	require.NoError(d.t, os.WriteFile(filepath.Join(d.attachmentsDir, image), []byte("\x89PNG\r\n\x1a\n"), 0o600))
+	require.NoError(d.t, os.WriteFile(filepath.Join(d.attachmentsDir, storedImage), []byte("\x89PNG\r\n\x1a\n"), 0o600))
 }
 
 func TestTheWebTokenCoversTheWholeListener(t *testing.T) {
 	t.Parallel()
 	d := newWebDaemon(t, "token: pw")
 	d.storeImage()
-	pages := []string{"/", "/kanban", "/kanban/", "/v1/attachments/" + image, "/media/x", "/terminal/a1", "/hooks/github",
+	pages := []string{"/", "/kanban", "/kanban/", "/v1/attachments/" + storedImage, "/media/x", "/terminal/a1", "/hooks/github",
 		"/api/slopbot.web.v1.WebService/GetCapabilities"}
 	calls := []string{"/kanban/v1/tickets", "/kanban/v1/activity", "/kanban/v1/health"}
 	for _, path := range append(append([]string{}, pages...), calls...) {
@@ -103,7 +103,7 @@ func TestTheWebTokenCoversTheWholeListener(t *testing.T) {
 			assert.NotEqual(t, http.StatusUnauthorized, d.status(path, header), "%s with %q", path, header)
 		}
 	}
-	for path, scheme := range map[string]string{"/": "Basic ", "/v1/attachments/" + image: "Basic ", "/kanban/v1/tickets": "Bearer "} {
+	for path, scheme := range map[string]string{"/": "Basic ", "/v1/attachments/" + storedImage: "Basic ", "/kanban/v1/tickets": "Bearer "} {
 		res, _ := d.ask(http.MethodGet, path, "")
 		assert.True(t, strings.HasPrefix(res.Header.Get("WWW-Authenticate"), scheme), "%s: %s", path, res.Header.Get("WWW-Authenticate"))
 	}

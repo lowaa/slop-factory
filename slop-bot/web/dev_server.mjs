@@ -5,7 +5,7 @@ import { isIP } from "node:net";
 // by their Origin and Host, and forwarding replaces both, so the same check is
 // made here first.
 
-const LOOPBACK = ["localhost", "127.0.0.1", "[::1]"];
+const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 // Names only a local network can give a machine. Any other name could be a
 // website's, pointed at this machine to get past the check (DNS rebinding).
 const LOCAL_SUFFIXES = [".localhost", ".local", ".lan", ".internal", ".home.arpa"];
@@ -22,7 +22,7 @@ export function networkAccess(value = "") {
 export function allowedHost(header, access) {
   const host = hostname(header);
   if (!host) return false;
-  if (LOOPBACK.includes(host)) return true;
+  if (LOOPBACK.has(host)) return true;
   if (!access.open) return false;
   return (
     isIP(host.replace(/^\[|\]$/g, "")) !== 0 ||
@@ -68,7 +68,10 @@ function guard(access) {
   const install = (server) => {
     server.middlewares.use((req, res, next) => {
       const why = refusal(req, access);
-      if (!why) return next();
+      if (!why) {
+        next();
+        return;
+      }
       res.writeHead(403, { "Content-Type": "text/plain; charset=utf-8" });
       res.end(`${why}\n`);
     });
