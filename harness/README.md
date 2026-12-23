@@ -33,6 +33,28 @@ The harnesses of a build are the descriptors `builtin` registers, in order:
 the first is the default. [Adding a harness](../slop-bot/docs/development.md#adding-a-harness)
 says how to write one.
 
+## Tool-free sessions
+
+`Workspace.ToolFree` asks for a session that can only read and write text,
+for an app that puts untrusted text to a model (a summariser). Only a driver
+with `Capabilities.ToolFree` runs one; every other refuses it with
+`ErrToolFree`, which the conformance suite checks. pi's:
+
+- starts pi with its tools, extensions, MCP servers, skills, prompt
+  templates, context files and project settings off. `--no-tools` alone still
+  lets a message run an extension's command;
+- refuses to start on a pi outside the tested range, with a pre-tool hook
+  (an extension), hosted in tmux, or with any command still loaded;
+- ends the session, `Exited` carrying `ErrToolFree`, if pi reports that
+  something ran, or says anything the driver can't understand. A call pi refused is not that: the turn goes on;
+- can't be attached to, and refuses a file the model would need a tool to
+  read.
+
+It isn't a sandbox: pi still runs as the user, on their `~/.pi/agent`
+settings and `models.json`. Turning extensions off also turns off pi's
+built-in llama.cpp provider, so a local model is a custom provider in
+`models.json`.
+
 ## What stays out
 
 The module imports nothing of slop-bot, only `ticketing/ident`'s ids and

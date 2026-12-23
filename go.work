@@ -19,5 +19,6 @@ use (
 	./slop-review
 	./slop-review/report
 	./slop-tickets
+	./slop-voice
 	./ticketing
 )

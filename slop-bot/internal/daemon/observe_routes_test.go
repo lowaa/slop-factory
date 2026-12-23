@@ -43,6 +43,7 @@ func TestATranscriptViewNumbersThenFilters(t *testing.T) {
 	assert.Len(t, view(&transcriptQuery{tail: 2}, 1, false), 4, "a later read isn't tailed")
 	assert.Len(t, view(&transcriptQuery{tail: 9}, 1, true), 4)
 	assert.Equal(t, []got{{4, "3"}}, view(&transcriptQuery{after: 3, tail: 1}, 1, true), "a resumed read starts after its position, untailed")
+	assert.Equal(t, []got{{2, "2"}, {3, "unstamped"}}, view(&transcriptQuery{before: 4, tail: 2}, 1, true), "the page that ends before a position")
 	assert.Equal(t, []got{{7, "unstamped"}, {8, "3"}}, view(&transcriptQuery{after: 6}, 5, false), "a later batch numbers on")
 }
 

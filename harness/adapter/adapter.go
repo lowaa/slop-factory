@@ -104,6 +104,15 @@ func (b *Base) LookPath(d *registry.Descriptor) (string, error) {
 	return exec.LookPath(d.Binary)
 }
 
+// ToolBinary is LookPath for a driver of d that can't turn its harness's
+// tools off, so refuses a tool-free ws (harness.ErrToolFree).
+func (b *Base) ToolBinary(d *registry.Descriptor, driver string, ws *harness.Workspace) (string, error) {
+	if err := harness.RefuseToolFree(d.Name, driver, ws); err != nil {
+		return "", err
+	}
+	return b.LookPath(d)
+}
+
 // Env is the environment d gives ws's agent: the base, cleaned by
 // agentproc.AgentEnv (d's own API keys only, and only opted in), with the
 // harness's own settings in set and then the workspace's Env on top, so the

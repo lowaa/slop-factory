@@ -100,6 +100,7 @@ func Run(t *testing.T, new func(t *testing.T) *Subject) {
 		"what a turn received is not undelivered":               testNothingUndelivered,
 		"a stop whose context ends while it waits forces it":    testStopEndedWhileWaiting,
 		"a let-go conversation is adopted where it was left":    testAdopt,
+		"a tool-free session is refused by a driver without it": testToolFreeRefused,
 	}
 	for name, fn := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -295,6 +296,18 @@ func testResumeMissing(t *testing.T, s *Subject) {
 	require.ErrorIs(t, err, harness.ErrConversationGone)
 }
 
+// A driver that ignored ToolFree would hand its caller an agent with every
+// tool on. One that has the capability is tested where its harness can be
+// attacked (pi's tier 2 tests).
+func testToolFreeRefused(t *testing.T, s *Subject) {
+	onlyIf(t, !s.Harness.Capabilities().ToolFree, "the driver runs tool-free sessions")
+	ctx := ctxFor(t, s)
+	ws := *s.Workspace(t)
+	ws.ToolFree = true
+	_, err := s.Harness.Start(ctx, &ws, nil)
+	require.ErrorIs(t, err, harness.ErrToolFree)
+}
+
 func testCrash(t *testing.T, s *Subject) {
 	ctx := ctxFor(t, s)
 	conv := start(ctx, t, s, nil)
@@ -372,8 +385,14 @@ func testAfterExit(t *testing.T, s *Subject) {
 // steers skips a test of steering for a harness that can't.
 func steers(t *testing.T, s *Subject) {
 	t.Helper()
-	if !s.Harness.Capabilities().MidTurnSteer {
-		t.Skip("the harness can't steer a running turn")
+	onlyIf(t, s.Harness.Capabilities().MidTurnSteer, "the harness can't steer a running turn")
+}
+
+// onlyIf skips a test that applies only if ok; otherwise is why it doesn't.
+func onlyIf(t *testing.T, ok bool, otherwise string) {
+	t.Helper()
+	if !ok {
+		t.Skip(otherwise)
 	}
 }
 
@@ -529,9 +548,7 @@ func testInterruptIdle(t *testing.T, s *Subject) {
 // A harness that can't steer takes a mid-turn message as the next turn,
 // once the running one ends.
 func testBoundaryDelivery(t *testing.T, s *Subject) {
-	if s.Harness.Capabilities().MidTurnSteer {
-		t.Skip("the harness steers a running turn")
-	}
+	onlyIf(t, !s.Harness.Capabilities().MidTurnSteer, "the harness steers a running turn")
 	ctx := ctxFor(t, s)
 	conv, release := inLongTool(ctx, t, s)
 	require.NoError(t, s.Puppet.Reply(ctx, "after the turn"))
