@@ -30,7 +30,7 @@ Comments on the ticket, notes, agents and ticket numbers never are. The issue
 and its comment are made with `gh`, as the account it is signed in to.
 
 It goes one way. What anyone writes or changes on GitHub never changes the
-ticket and isn't sent to its agent. An issue that a pull request closed early
+ticket and isn't sent to its agent. [Your inbox can have it](#what-others-write-on-github). An issue that a pull request closed early
 stays closed until the ticket's own state changes.
 
 ## What is refused
@@ -68,6 +68,33 @@ brought up to date once GitHub answers: tried again after a minute, then less
 and less often, up to an hour. `ticket show` says what is wrong meanwhile. If
 GitHub refuses a change for good (the issue was deleted, or your access is
 gone), your inbox says so once.
+
+## What others write on GitHub
+
+Off unless a repo's config asks for it:
+
+```yaml
+repos:
+  - name: app
+    path: ~/src/app
+    watch_github: true
+```
+
+Then your inbox gets what other people write in that repo: comments on the
+issues this machine shares, and comments and reviews on pull requests that are
+open. Yours, your agents' (they write as you) and bots' are left out. A reload
+of the config turns it on or off, and what was written before is never sent.
+
+GitHub is asked every three minutes, and less often, down to hourly, while it
+doesn't answer or says that it was asked too much. Each comment is sent once,
+whether GitHub shows it late or slop-bot restarts.
+
+Anyone can write on a public repo, so it only goes to you, quoted, and never
+to an agent. It answers no question and starts nothing. To act on it, tell the
+agent yourself.
+
+With several machines, turn it on for a repo on the one that shares its
+tickets. On two, each sends you the same.
 
 ## Several machines
 

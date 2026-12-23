@@ -631,6 +631,8 @@ func (m *Manager) kickoffBodyRole(ctx context.Context, from *state.Agent, id ide
 	}
 	if from != nil {
 		body += "\n\n" + m.takeOverRole(ctx, from, id, t, wts, k.role)
+	} else if note := hostHandover(t); note != "" {
+		body += "\n\n" + note
 	}
 	return body
 }

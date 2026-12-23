@@ -59,6 +59,9 @@ const (
 	// TicketServiceUnshareTicketProcedure is the procedure name of the TicketService's UnshareTicket
 	// RPC.
 	TicketServiceUnshareTicketProcedure = "/slopbot.v1.TicketService/UnshareTicket"
+	// TicketServiceMoveTicketOffHostProcedure is the procedure name of the TicketService's
+	// MoveTicketOffHost RPC.
+	TicketServiceMoveTicketOffHostProcedure = "/slopbot.v1.TicketService/MoveTicketOffHost"
 )
 
 var (
@@ -167,6 +170,13 @@ var (
 			Procedure:  TicketServiceUnshareTicketProcedure,
 		}
 	})
+	ticketServiceMoveTicketOffHostSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_ticket_proto.Services().ByName("TicketService").Methods().ByName("MoveTicketOffHost"),
+			Procedure:  TicketServiceMoveTicketOffHostProcedure,
+		}
+	})
 )
 
 // TicketServiceClient is a client for the slopbot.v1.TicketService service.
@@ -192,6 +202,11 @@ type TicketServiceClient interface {
 	// ShareTicket publishes the ticket as a GitHub issue.
 	ShareTicket(context.Context, *v1.ShareTicketRequest) (*v1.ShareTicketResponse, error)
 	UnshareTicket(context.Context, *v1.UnshareTicketRequest) (*v1.UnshareTicketResponse, error)
+	// MoveTicketOffHost lets go of a ticket on a host being drained, for
+	// another host to work: its branches are pushed, a hand-over is posted on
+	// it, its claim is released and its paused agent ends. It is refused,
+	// saying why, when something of the ticket's is only on this host.
+	MoveTicketOffHost(context.Context, *v1.MoveTicketOffHostRequest) (*v1.MoveTicketOffHostResponse, error)
 }
 
 // NewTicketServiceClient constructs a client for the slopbot.v1.TicketService service. Multiple
@@ -223,6 +238,11 @@ type TicketServiceHandler interface {
 	// ShareTicket publishes the ticket as a GitHub issue.
 	ShareTicket(context.Context, *v1.ShareTicketRequest) (*v1.ShareTicketResponse, error)
 	UnshareTicket(context.Context, *v1.UnshareTicketRequest) (*v1.UnshareTicketResponse, error)
+	// MoveTicketOffHost lets go of a ticket on a host being drained, for
+	// another host to work: its branches are pushed, a hand-over is posted on
+	// it, its claim is released and its paused agent ends. It is refused,
+	// saying why, when something of the ticket's is only on this host.
+	MoveTicketOffHost(context.Context, *v1.MoveTicketOffHostRequest) (*v1.MoveTicketOffHostResponse, error)
 }
 
 // RegisterTicketServiceHandler registers svc as the slopbot.v1.TicketService implementation on
@@ -245,6 +265,7 @@ func RegisterTicketServiceHandler(server *connect.Server, svc TicketServiceHandl
 		connect.Method{Spec: ticketServicePreviewShareSpec(), Handler: adapter.previewShare},
 		connect.Method{Spec: ticketServiceShareTicketSpec(), Handler: adapter.shareTicket},
 		connect.Method{Spec: ticketServiceUnshareTicketSpec(), Handler: adapter.unshareTicket},
+		connect.Method{Spec: ticketServiceMoveTicketOffHostSpec(), Handler: adapter.moveTicketOffHost},
 	)
 }
 
@@ -309,6 +330,10 @@ func (UnimplementedTicketServiceHandler) ShareTicket(context.Context, *v1.ShareT
 
 func (UnimplementedTicketServiceHandler) UnshareTicket(context.Context, *v1.UnshareTicketRequest) (*v1.UnshareTicketResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.TicketService.UnshareTicket is not implemented")
+}
+
+func (UnimplementedTicketServiceHandler) MoveTicketOffHost(context.Context, *v1.MoveTicketOffHostRequest) (*v1.MoveTicketOffHostResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.TicketService.MoveTicketOffHost is not implemented")
 }
 
 type ticketServiceClient struct {
@@ -430,6 +455,14 @@ func (c *ticketServiceClient) ShareTicket(ctx context.Context, req *v1.ShareTick
 func (c *ticketServiceClient) UnshareTicket(ctx context.Context, req *v1.UnshareTicketRequest) (*v1.UnshareTicketResponse, error) {
 	var res v1.UnshareTicketResponse
 	if err := c.client.CallUnary(ctx, ticketServiceUnshareTicketSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *ticketServiceClient) MoveTicketOffHost(ctx context.Context, req *v1.MoveTicketOffHostRequest) (*v1.MoveTicketOffHostResponse, error) {
+	var res v1.MoveTicketOffHostResponse
+	if err := c.client.CallUnary(ctx, ticketServiceMoveTicketOffHostSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -611,6 +644,18 @@ func (h ticketServiceHandler) unshareTicket(ctx context.Context, _ connect.Spec,
 		return err
 	}
 	res, err := h.svc.UnshareTicket(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h ticketServiceHandler) moveTicketOffHost(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.MoveTicketOffHostRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.MoveTicketOffHost(ctx, &req)
 	if err != nil {
 		return err
 	}

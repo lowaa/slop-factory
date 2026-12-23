@@ -67,7 +67,8 @@ func (m *Manager) Move(ctx context.Context, p ident.Principal, req *MoveRequest)
 }
 
 func (m *Manager) move(ctx context.Context, req *MoveRequest, automatic ident.AgentID) (*Moved, error) {
-	a, err := m.agentToMove(ctx, req.Ticket)
+	a, err := m.agentToMove(ctx, req.Ticket,
+		fmt.Sprintf("`slop-bot ticket set %s --harness ...` picks the harness its agent starts on", req.Ticket))
 	if err != nil {
 		return nil, err
 	}
@@ -95,8 +96,9 @@ func (m *Manager) move(ctx context.Context, req *MoveRequest, automatic ident.Ag
 	return m.commitMove(ctx, req, r, a, t)
 }
 
-// agentToMove is the live agent of ticket, or why there is none to move.
-func (m *Manager) agentToMove(ctx context.Context, ticket ident.TicketID) (*state.Agent, error) {
+// agentToMove is the live agent of ticket, or why there is none to move:
+// none says what to do about a ticket that has no agent anywhere.
+func (m *Manager) agentToMove(ctx context.Context, ticket ident.TicketID, none string) (*state.Agent, error) {
 	a, err := m.opts.State.Agents.LiveForTicket(ctx, ticket)
 	if !errors.Is(err, state.ErrNotFound) {
 		return a, err
@@ -104,8 +106,7 @@ func (m *Manager) agentToMove(ctx context.Context, ticket ident.TicketID) (*stat
 	if err := m.Elsewhere(ctx, ticket); err != nil {
 		return nil, err
 	}
-	return nil, fmt.Errorf("%w: nothing to move; `slop-bot ticket set %s --harness ...` picks the harness its agent starts on",
-		ErrNoLiveAgent, ticket)
+	return nil, fmt.Errorf("%w: nothing to move; %s", ErrNoLiveAgent, none)
 }
 
 func (m *Manager) commitMove(ctx context.Context, req *MoveRequest, r *agent, a *state.Agent, t *tickets.Ticket) (*Moved, error) {

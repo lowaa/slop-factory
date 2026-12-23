@@ -68,6 +68,22 @@ func TestARefusedSwitchChangeWritesNothing(t *testing.T) {
 	assert.Empty(t, evs)
 }
 
+// A change and its audit commit together, as a concurrency override's do.
+func TestASwitchChangeWhoseEventCantBeWrittenIsntKept(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	require.NoError(t, f.exec(t, `CREATE TRIGGER no_events BEFORE INSERT ON events
+		BEGIN SELECT RAISE(ABORT, 'events refused'); END`))
+	off := false
+	_, err := f.Settings.ChangeSwitch(t.Context(), &state.SwitchChange{Key: "ticketing.a", Value: &off, Check: func(_, _ map[string]bool) ([]*state.NewEvent, error) {
+		return []*state.NewEvent{{Type: "setting.changed"}}, nil
+	}})
+	require.ErrorContains(t, err, "events refused")
+	got, err := f.Settings.SwitchOverrides(t.Context())
+	require.NoError(t, err)
+	assert.Empty(t, got)
+}
+
 func TestAnUnreadableSwitchOverrideIsAnError(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

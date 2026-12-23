@@ -105,6 +105,33 @@ func TestClosedByEndIsTheQuestionsTheEndClosedUnanswered(t *testing.T) {
 	assert.NotEqual(t, answered.ID, got[0].ID)
 }
 
+func TestAnsweredByIsTheQuestionsOneAnswerClosed(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	f.createAgent(t, "a1", "1")
+	ask := func(q string) {
+		_, err := f.Messages.Ask(ctx, &state.NewAsk{From: "a1", Question: q})
+		require.NoError(t, err)
+	}
+	answer := func() int64 {
+		msg, _, err := f.Messages.Answer(ctx, &state.NewMessage{From: state.UserParty, To: state.AgentParty("a1"), Body: "yes"})
+		require.NoError(t, err)
+		return msg.ID
+	}
+	ask("first")
+	answer()
+	ask("second")
+	ask("third")
+	id := answer()
+	ask("still open")
+
+	got, err := f.Messages.AnsweredBy(ctx, id)
+	require.NoError(t, err)
+	require.Len(t, got, 2)
+	assert.Equal(t, []string{"second", "third"}, []string{got[0].Body, got[1].Body})
+}
+
 func TestReaddressHandsOnQueuedTellsAndAnswersOnly(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

@@ -63,6 +63,13 @@ service TicketService {
   rpc UnshareTicket(UnshareTicketRequest) returns (UnshareTicketResponse) {
     option (caller) = CALLER_USER_ONLY;
   }
+  // MoveTicketOffHost lets go of a ticket on a host being drained, for
+  // another host to work: its branches are pushed, a hand-over is posted on
+  // it, its claim is released and its paused agent ends. It is refused,
+  // saying why, when something of the ticket's is only on this host.
+  rpc MoveTicketOffHost(MoveTicketOffHostRequest) returns (MoveTicketOffHostResponse) {
+    option (caller) = CALLER_USER_ONLY;
+  }
 }
 
 message Ticket {
@@ -381,4 +388,26 @@ message UnshareTicketRequest {
 message UnshareTicketResponse {
   // What the ticket was shared as, unset when it wasn't.
   Share was = 1;
+}
+
+message MoveTicketOffHostRequest {
+  string id = 1;
+  // Commit and push uncommitted work, which otherwise keeps the ticket here.
+  bool wip = 2;
+}
+
+message MoveTicketOffHostResponse {
+  // The agent that worked it here, ended.
+  string agent = 1;
+  repeated PushedBranch pushed = 2;
+  // What a host must provide to take it.
+  repeated string needs = 3;
+  // How many of the ticket's artifacts stay in this host's store.
+  int64 artifacts = 4;
+}
+
+// PushedBranch is a branch pushed for another host to carry on from.
+message PushedBranch {
+  string repo = 1;
+  string branch = 2;
 }

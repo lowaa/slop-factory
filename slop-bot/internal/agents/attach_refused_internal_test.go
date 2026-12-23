@@ -132,6 +132,8 @@ func TestAnAttachPlanIsWhatTheConversationSays(t *testing.T) {
 		"a join":                {conv: &planConv{plan: &harness.AttachPlan{Kind: harness.Join, Command: spec}}, caps: joinable, want: agentfsm.PlanJoin},
 		"a join released":       {conv: &planConv{plan: &harness.AttachPlan{Kind: harness.Join, Command: spec}}, caps: joinable, noResume: true, refused: true},
 		"a session that ends":   {conv: &planConv{plan: &harness.AttachPlan{Kind: harness.Join, Command: spec}}, refused: true},
+		"a join only for now":   {conv: &planConv{plan: &harness.AttachPlan{Kind: harness.Join, Command: spec}}, caps: harness.Capabilities{Joinable: true}, refused: true},
+		"it lasts, unjoinable":  {conv: &planConv{plan: &harness.AttachPlan{Kind: harness.Join, Command: spec}}, caps: harness.Capabilities{OutlivesDaemon: true}, refused: true},
 		"no TUI":                {conv: &planConv{plan: &harness.AttachPlan{Kind: harness.HandOver}}, refused: true},
 		"the plan can't be had": {conv: &planConv{err: errors.New("no tmux")}, refused: true},
 	} {

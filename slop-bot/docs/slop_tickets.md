@@ -95,6 +95,12 @@ To try it, file a ticket for the new host from the first one:
 Tickets the new host had of its own stay in its `tickets.db`, out of use. They
 can't be merged into the server's.
 
+## When you switch a host off
+
+`slop-bot drain --move` on it pauses its agents, then lets their tickets go to
+the other hosts with their branches pushed and a handover on each. See
+[moving a ticket to another host](concepts.md#moving-a-ticket-to-another-host).
+
 ## When a host dies
 
 Its tickets stay claimed, as it may only be asleep. If it is gone for good,

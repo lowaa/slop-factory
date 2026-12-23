@@ -29,8 +29,20 @@ func TestDatabaseFailuresAreWrappedWithTheirOperation(t *testing.T) {
 			wantMsg: "state: listing live agents",
 		},
 		{
+			name:    "reading an agent",
+			call:    func(ctx context.Context, f *fixture) error { _, err := f.Agents.Get(ctx, "a1"); return err },
+			wantMsg: "state: reading an agent",
+		},
+		{
 			name:    "reading a setting",
 			call:    func(ctx context.Context, f *fixture) error { _, _, err := f.Settings.Autonomy(ctx); return err },
+			wantMsg: "state: reading setting",
+		},
+		{
+			// Not "making the machine id": what couldn't be read must not be
+			// replaced.
+			name:    "reading the machine id",
+			call:    func(ctx context.Context, f *fixture) error { _, err := f.Settings.MachineID(ctx); return err },
 			wantMsg: "state: reading setting",
 		},
 		{
