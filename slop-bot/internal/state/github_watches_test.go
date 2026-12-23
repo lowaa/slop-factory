@@ -1,6 +1,7 @@
 package state_test
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -64,4 +65,29 @@ func TestGitHubWatchesTellEachItemOnce(t *testing.T) {
 	inbox, err := f.Messages.Unread(ctx, state.UserParty)
 	require.NoError(t, err)
 	assert.Len(t, inbox, 5)
+}
+
+// A watch that can't be read or kept says so: taken for a new one, it would
+// lose what was written since.
+func TestGitHubWatchesReportAFailingStore(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	w := f.GitHubWatches
+	watch := state.GitHubWatch{Repo: "app", Project: "o/app"}
+	_, err := w.Since(ctx, watch, t0)
+	require.ErrorContains(t, err, "reading the watch of o/app")
+	require.ErrorContains(t, w.Keep(ctx, []state.GitHubWatch{watch}), "forgetting GitHub watches")
+	_, err = w.Tell(ctx, "o/app", nil, t0)
+	require.ErrorContains(t, err, "telling the user of o/app")
+
+	// What isn't watched has nowhere to be recorded, so it isn't told.
+	_, err = w.Tell(t.Context(), "o/gone", []state.GitHubNews{{
+		Items: []state.GitHubItem{{Key: "comment:1", Written: t0}}, Body: func([]state.GitHubItem) string { return "news" },
+	}}, t0)
+	require.Error(t, err)
+	inbox, err := f.Messages.Unread(t.Context(), state.UserParty)
+	require.NoError(t, err)
+	assert.Empty(t, inbox)
 }
