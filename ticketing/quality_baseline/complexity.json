@@ -1,15 +1,15 @@
 {
-  "functions": 462,
+  "functions": 459,
   "cyclomatic": {
     "threshold": 15,
-    "mean": 2.94,
+    "mean": 2.95,
     "p90": 7,
     "max": 14,
     "over_threshold": 0
   },
   "cognitive": {
     "threshold": 20,
-    "mean": 2.22,
+    "mean": 2.21,
     "p90": 7,
     "max": 19,
     "over_threshold": 0
@@ -28,6 +28,13 @@
       "lines": 49,
       "cyclomatic": 9,
       "cognitive": 9
+    },
+    {
+      "file": "client/client.go",
+      "function": "New",
+      "lines": 46,
+      "cyclomatic": 13,
+      "cognitive": 13
     },
     {
       "file": "conformance/claims.go",
@@ -77,13 +84,6 @@
       "lines": 43,
       "cyclomatic": 14,
       "cognitive": 15
-    },
-    {
-      "file": "conformance/crud.go",
-      "function": "testNeeds",
-      "lines": 42,
-      "cyclomatic": 4,
-      "cognitive": 3
     }
   ]
 }
