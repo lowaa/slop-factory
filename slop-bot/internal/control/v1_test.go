@@ -20,6 +20,9 @@ const lastV1 = "7c4b2a45c171cb7dc41c31296bd8fc43d85bba7d"
 
 func TestTheLastBuildOnConnectV1(t *testing.T) {
 	t.Parallel()
+	if exec.CommandContext(t.Context(), "git", "rev-parse", "--git-dir").Run() != nil {
+		t.Skip("no history to build it from: tier1.sh's image has only the source")
+	}
 	old := oldTests(t)
 	t.Run("its daemon, this CLI", func(t *testing.T) {
 		t.Parallel()
