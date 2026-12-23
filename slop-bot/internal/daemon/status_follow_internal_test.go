@@ -27,7 +27,7 @@ import (
 
 // statusOf is the status read model over d's running stores.
 func statusOf(d *Daemon) *statusReader {
-	return &statusReader{
+	return &statusReader{workflow: func() bool { return false },
 		feed: d.tickets, now: time.Now,
 		agents: d.state.Agents, live: d.agents, activity: d.state.Events,
 		tickets:  ticketsvc.New(&ticketsvc.Options{Tickets: d.tickets, Config: d.opts.Config}),

@@ -1,82 +1,149 @@
 package daemon
 
 import (
-	"crypto/sha256"
+	"bytes"
+	"context"
 	"encoding/base64"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"log/slog"
+	"io"
 	"net/http"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/artifact"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
+	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
-var allowedImageTypes = map[string]string{
+const imagePath = "/v1/attachments/"
+
+var imageExtensions = map[string]string{
 	"image/png":  ".png",
 	"image/jpeg": ".jpg",
 	"image/gif":  ".gif",
 	"image/webp": ".webp",
 }
 
-var attachmentID = regexp.MustCompile(`^[a-f0-9]{16,64}\.(png|jpg|gif|webp)$`)
+var (
+	// legacyImageID is a file from before images went into the artifact
+	// store. Tickets still link to them.
+	legacyImageID = regexp.MustCompile(`^[a-f0-9]{16,64}\.(png|jpg|gif|webp)$`)
+	storedImageID = regexp.MustCompile(`^([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\.(?:png|jpg|gif|webp)$`)
+)
+
+// imageStore keeps uploaded images (artifact.Store).
+type imageStore interface {
+	Attach(ctx context.Context, by ident.Principal, u *artifact.Upload) (*artifact.Revision, error)
+	AttachToTicket(ctx context.Context, by ident.Principal, ticket ident.TicketID, u *artifact.Upload) (*artifact.Revision, error)
+}
 
 type attachmentRoutes struct {
-	dir    string
-	logger *slog.Logger
+	store   imageStore
+	tickets interface {
+		Get(ctx context.Context, id ident.TicketID) (*tickets.Ticket, *tickets.BlockerSet, error)
+	}
 }
 
 func (a *attachmentRoutes) register(s *control.Server) {
 	control.Handle(s, api.UploadAttachmentRoute, a.upload)
 }
 
-func (a *attachmentRoutes) upload(_ *control.Request, in *api.NewImage) (*api.Image, error) {
-	ctype := strings.ToLower(strings.TrimSpace(strings.Split(in.ContentType, ";")[0]))
-	ext, ok := allowedImageTypes[ctype]
-	if !ok {
-		return nil, fmt.Errorf("attachments: only png, jpeg, gif and webp images are accepted (got %q)", in.ContentType)
-	}
+func (a *attachmentRoutes) upload(r *control.Request, in *api.NewImage) (*api.Image, error) {
 	raw, err := base64.StdEncoding.DecodeString(in.Data)
 	if err != nil {
-		return nil, errors.New("attachments: data is not valid base64")
-	}
-	if len(raw) == 0 {
-		return nil, errors.New("attachments: empty image")
+		return nil, fmt.Errorf("%w: the image isn't valid base64", artifact.ErrInvalid)
 	}
 	if len(raw) > api.MaxAttachmentBytes {
-		return nil, fmt.Errorf("attachments: image is larger than %d MiB", api.MaxAttachmentBytes>>20)
+		return nil, fmt.Errorf("%w: the image is larger than %d MiB", artifact.ErrInvalid, api.MaxAttachmentBytes>>20)
 	}
-	sum := sha256.Sum256(raw)
-	id := hex.EncodeToString(sum[:16]) + ext
-	if err := os.MkdirAll(a.dir, 0o700); err != nil {
-		return nil, fmt.Errorf("attachments: creating store: %w", err)
+	// What the bytes are, whatever the caller says: it's how they're served.
+	ctype := http.DetectContentType(raw)
+	ext, ok := imageExtensions[ctype]
+	if !ok {
+		return nil, fmt.Errorf("%w: only png, jpeg, gif and webp images are accepted (this is %s)", artifact.ErrInvalid, ctype)
 	}
-	path := filepath.Join(a.dir, id)
-	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-		if err := os.WriteFile(path, raw, 0o600); err != nil {
-			return nil, fmt.Errorf("attachments: storing image: %w", err)
-		}
+	up := &artifact.Upload{Title: in.Filename, Size: int64(len(raw)), Body: bytes.NewReader(raw)}
+	rev, err := a.keep(r, ident.TicketID(in.Ticket), up)
+	if err != nil {
+		return nil, err
 	}
-	return &api.Image{ID: id, URL: "/v1/attachments/" + id, Name: in.Filename, ContentType: ctype, Size: len(raw)}, nil
+	id := rev.ID + ext
+	return &api.Image{ID: id, URL: imagePath + id, Name: in.Filename, ContentType: ctype, Size: len(raw)}, nil
 }
 
-// serveAttachment serves stored images on GET /v1/attachments/<id>.
-func serveAttachment(dir string) http.Handler {
-	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet {
-			http.NotFound(rw, r)
-			return
-		}
-		id := strings.TrimPrefix(r.URL.Path, "/v1/attachments/")
-		if !attachmentID.MatchString(id) {
-			http.NotFound(rw, r)
-			return
-		}
-		http.ServeFile(rw, r, filepath.Join(dir, id)) // #nosec G703 -- id is validated by attachmentID above
-	})
+func (a *attachmentRoutes) keep(r *control.Request, ticket ident.TicketID, up *artifact.Upload) (*artifact.Revision, error) {
+	if ticket == "" {
+		ticket = r.By.Ticket
+	}
+	if ticket == "" {
+		return a.store.Attach(r.Context(), r.By, up)
+	}
+	// One for a ticket that doesn't exist would never be cleaned up.
+	if _, _, err := a.tickets.Get(r.Context(), ticket); err != nil {
+		return nil, err
+	}
+	return a.store.AttachToTicket(r.Context(), r.By, ticket, up)
+}
+
+// imageFiles serves uploaded images on GET /v1/attachments/<id>: the page
+// names them in <img src>, which can't send a token.
+type imageFiles struct {
+	dir   string
+	store interface {
+		Get(ctx context.Context, by ident.Principal, id string) (*artifact.Revision, io.ReadSeekCloser, error)
+	}
+}
+
+func (f *imageFiles) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.NotFound(rw, r)
+		return
+	}
+	// The listener's own limit is for small answers.
+	_ = http.NewResponseController(rw).SetWriteDeadline(time.Now().Add(api.TransferTimeout))
+	id := strings.TrimPrefix(r.URL.Path, imagePath)
+	if legacyImageID.MatchString(id) {
+		http.ServeFile(rw, r, filepath.Join(f.dir, id)) // #nosec G703 -- id is validated by legacyImageID above
+		return
+	}
+	m := storedImageID.FindStringSubmatch(id)
+	if m == nil {
+		http.NotFound(rw, r)
+		return
+	}
+	f.serveStored(rw, r, m[1])
+}
+
+func (f *imageFiles) serveStored(rw http.ResponseWriter, r *http.Request, id string) {
+	_, body, err := f.store.Get(r.Context(), ident.UserPrincipal(), id)
+	if errors.Is(err, artifact.ErrMissing) {
+		http.NotFound(rw, r)
+		return
+	}
+	if err != nil {
+		http.Error(rw, "image unavailable", http.StatusInternalServerError)
+		return
+	}
+	defer func() { _ = body.Close() }()
+	head, err := io.ReadAll(io.LimitReader(body, 512))
+	if err != nil {
+		http.Error(rw, "image unavailable", http.StatusInternalServerError)
+		return
+	}
+	// The store holds every kind of file: only images are for this path.
+	ctype := http.DetectContentType(head)
+	if _, ok := imageExtensions[ctype]; !ok {
+		http.NotFound(rw, r)
+		return
+	}
+	rw.Header().Set("Content-Type", ctype)
+	rw.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; frame-ancestors 'none'")
+	// An id's bytes never change.
+	rw.Header().Set("Cache-Control", "private, max-age=86400, immutable")
+	http.ServeContent(rw, r, "", time.Time{}, body)
 }

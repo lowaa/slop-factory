@@ -22,10 +22,13 @@ const (
 )
 
 type UploadAttachmentRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Filename      string                 `protobuf:"bytes,1,opt,name=filename,proto3" json:"filename,omitempty"`
-	ContentType   string                 `protobuf:"bytes,2,opt,name=content_type,json=contentType,proto3" json:"content_type,omitempty"`
-	Data          string                 `protobuf:"bytes,3,opt,name=data,proto3" json:"data,omitempty"`
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Filename    string                 `protobuf:"bytes,1,opt,name=filename,proto3" json:"filename,omitempty"`
+	ContentType string                 `protobuf:"bytes,2,opt,name=content_type,json=contentType,proto3" json:"content_type,omitempty"`
+	Data        string                 `protobuf:"bytes,3,opt,name=data,proto3" json:"data,omitempty"`
+	// The ticket the image is for: it goes when the ticket does. An agent's
+	// is always its own.
+	Ticket        string `protobuf:"bytes,4,opt,name=ticket,proto3" json:"ticket,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -77,6 +80,13 @@ func (x *UploadAttachmentRequest) GetContentType() string {
 func (x *UploadAttachmentRequest) GetData() string {
 	if x != nil {
 		return x.Data
+	}
+	return ""
+}
+
+func (x *UploadAttachmentRequest) GetTicket() string {
+	if x != nil {
+		return x.Ticket
 	}
 	return ""
 }
@@ -162,11 +172,12 @@ var File_slopbot_v1_attachment_proto protoreflect.FileDescriptor
 const file_slopbot_v1_attachment_proto_rawDesc = "" +
 	"\n" +
 	"\x1bslopbot/v1/attachment.proto\x12\n" +
-	"slopbot.v1\x1a\x18slopbot/v1/options.proto\"l\n" +
+	"slopbot.v1\x1a\x18slopbot/v1/options.proto\"\x84\x01\n" +
 	"\x17UploadAttachmentRequest\x12\x1a\n" +
 	"\bfilename\x18\x01 \x01(\tR\bfilename\x12!\n" +
 	"\fcontent_type\x18\x02 \x01(\tR\vcontentType\x12\x12\n" +
-	"\x04data\x18\x03 \x01(\tR\x04data\"\x87\x01\n" +
+	"\x04data\x18\x03 \x01(\tR\x04data\x12\x16\n" +
+	"\x06ticket\x18\x04 \x01(\tR\x06ticket\"\x87\x01\n" +
 	"\x18UploadAttachmentResponse\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
 	"\x03url\x18\x02 \x01(\tR\x03url\x12\x12\n" +

@@ -29,6 +29,9 @@ type views struct {
 	reviews reviewStore
 	// workflow is the opt-in team-workflow store, nil when not wired.
 	workflow workflowStore
+	// workflowOn is whether the team workflow is on. Its rows outlive it,
+	// so while it is off none are shown: they say nothing true.
+	workflowOn func() bool
 	// githubProjects maps a ticket's repo prefix to owner/repo when the
 	// GitHub ticketing backend is active.
 	githubProjects map[string]string
@@ -74,10 +77,12 @@ func apiReviews(rs []state.Review) []api.Review {
 	return out
 }
 
-// withWorkflow adds each ticket's workflow row, when there is one. Extra,
-// as the reviews are: a read that can't have it still shows the tickets.
+// withWorkflow adds each ticket's workflow row, when there is one, and the
+// GitHub issue it comes from. Extra, as the reviews are: a read that can't
+// have them still shows the tickets.
 func (v *views) withWorkflow(ctx context.Context, ts []api.Ticket) {
-	if v.workflow == nil {
+	v.withGitHubIssues(ts)
+	if !v.showsWorkflow() {
 		return
 	}
 	for i := range ts {
@@ -90,24 +95,29 @@ func (v *views) withWorkflow(ctx context.Context, ts []api.Ticket) {
 			EpicID: string(wf.EpicID), Parent: string(wf.Parent), PR: wf.PR,
 		}
 	}
-	if len(v.githubProjects) > 0 {
-		for i := range ts {
-			repo, num, ok := strings.Cut(ts[i].ID, ":")
-			if !ok {
-				continue
-			}
-			n, err := strconv.Atoi(num)
-			if err != nil {
-				continue
-			}
-			project := v.githubProjects[repo]
-			issue := &api.GitHubIssue{Repo: repo, Number: n}
-			if project != "" {
-				issue.Repo = project
-				issue.URL = fmt.Sprintf("https://github.com/%s/issues/%d", project, n)
-			}
-			ts[i].GitHubIssue = issue
+}
+
+func (v *views) showsWorkflow() bool { return v.workflow != nil && v.workflowOn() }
+
+func (v *views) withGitHubIssues(ts []api.Ticket) {
+	if len(v.githubProjects) == 0 {
+		return
+	}
+	for i := range ts {
+		repo, num, ok := strings.Cut(ts[i].ID, ":")
+		if !ok {
+			continue
 		}
+		n, err := strconv.Atoi(num)
+		if err != nil {
+			continue
+		}
+		issue := &api.GitHubIssue{Repo: repo, Number: n}
+		if project := v.githubProjects[repo]; project != "" {
+			issue.Repo = project
+			issue.URL = fmt.Sprintf("https://github.com/%s/issues/%d", project, n)
+		}
+		ts[i].GitHubIssue = issue
 	}
 }
 

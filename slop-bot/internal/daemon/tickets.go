@@ -69,6 +69,11 @@ type ticketDecider interface {
 	Decide(ctx context.Context, by ident.Principal, id ident.TicketID, action, comment string) error
 }
 
+// ticketImages are the images uploaded to tickets (artifact.Store).
+type ticketImages interface {
+	DropTicket(ctx context.Context, id ident.TicketID) error
+}
+
 // ticketRoutes is the ticket API: a thin layer over the service.
 type ticketRoutes struct {
 	svc              ticketService
@@ -82,6 +87,7 @@ type ticketRoutes struct {
 	cfg              interface{ Current() *config.Config }
 	notify           ticketNotifier
 	decider          ticketDecider
+	images           ticketImages
 	logger           *slog.Logger
 	audits           interface {
 		CheckPaydown(context.Context, ident.TicketID, bool) (bool, error)
@@ -242,6 +248,9 @@ func (tr *ticketRoutes) update(r *control.Request, in *api.TicketChange) (*api.T
 	if tr.cfg != nil && tr.cfg.Current().Ticketing.System == "github" && (in.Title != nil || in.Body != nil) {
 		return nil, fmt.Errorf("%w: a ticket linked to a GitHub issue takes its title and description from GitHub; edit the issue there", tickets.ErrInvalid)
 	}
+	if in.Urgent == nil && in.UrgentReason != "" {
+		return nil, fmt.Errorf("%w: an urgent reason needs urgent set with it", tickets.ErrInvalid)
+	}
 	ch, spec := ticketChangeFrom(in)
 	id := ticketID(r)
 	t, err := tr.svc.Update(r.Context(), r.By, id, ch, spec)
@@ -271,6 +280,10 @@ func (tr *ticketRoutes) delete(r *control.Request, _ *api.None) (*api.TicketDele
 	}
 	if tr.workflow != nil {
 		_ = tr.workflow.Delete(r.Context(), id)
+	}
+	// The ticket is gone either way: images left behind only take up space.
+	if err := tr.images.DropTicket(context.WithoutCancel(r.Context()), id); err != nil {
+		tr.logger.Warn("tickets: deleting a ticket's images", "ticket", id, "err", err)
 	}
 	return &api.TicketDeleted{Note: note}, nil
 }
@@ -376,7 +389,7 @@ func (tr *ticketRoutes) harnessRoles(ctx context.Context, id ident.TicketID) (ma
 			roles = got
 		}
 	}
-	if tr.views.workflow == nil {
+	if !tr.views.showsWorkflow() {
 		return roles, ""
 	}
 	wf, err := tr.views.workflow.Find(ctx, id)
