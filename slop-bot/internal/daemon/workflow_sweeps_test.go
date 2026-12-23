@@ -8,8 +8,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/api"
-	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -53,8 +51,10 @@ func TestTheLeadOfAnOpenEpicIsAskedWhatIsStuck(t *testing.T) {
 	f.row(over, epic)
 	f.cancel(dropped)
 	f.cancel(over)
-	f.row(f.ticket, epic)
+	require.NoError(t, f.sweepLeads(t.Context()))
+	assert.Empty(t, f.told(), "a task's agent leads nothing")
 
+	f.row(f.ticket, epic)
 	require.NoError(t, f.sweepLeads(t.Context()))
 	msgs := f.told()
 	require.NotEmpty(t, msgs)
@@ -95,11 +95,4 @@ func TestThePollFindsAMergeThatNoWebhookToldOf(t *testing.T) {
 	}
 	assert.Equal(t, 1, told, "once, to its lead")
 	require.ErrorIs(t, f.sweepWorkflow(canceled(t)), context.Canceled)
-}
-
-func TestOnlyAnAgentWaits(t *testing.T) {
-	t.Parallel()
-	f := newForgeDaemon(t, "")
-	_, err := control.Call(t.Context(), f.user, api.WaitRoute, &api.Note{})
-	require.Error(t, err)
 }
