@@ -81,21 +81,26 @@ func TestTwoManagersOneTicketingServer(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, delivered, "the non-owning host must not mark what it did not deliver")
 
-	// A non-owning host cannot move the ticket or run its stop effect; the
-	// owning host can, and the effect reaches its live agent.
+	// A non-owning host may move the stage for the user, but neither stops
+	// its agents nor tells them: the owning host learns of the change from
+	// the workflow row when RetryTicket runs, and stops its own agent once.
 	_, err = engB.Change(ctx, ident.UserPrincipal(), tk.ID, &tickets.WorkflowChange{
 		Event: tickets.WorkflowCancel{WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorUser}}},
 	})
-	require.ErrorIs(t, err, tickets.ErrClaimed)
+	require.NoError(t, err)
 	wf, err = tix.GetWorkflow(ctx, tk.ID)
 	require.NoError(t, err)
-	assert.Equal(t, tickets.StageInReview, wf.Stage)
-	_, err = engA.Change(ctx, ident.UserPrincipal(), tk.ID, &tickets.WorkflowChange{
-		Event: tickets.WorkflowCancel{WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorUser}}},
-	})
-	require.NoError(t, err)
+	assert.Equal(t, tickets.StageCancelled, wf.Stage)
+	assert.True(t, hostA.liveAgent(tk.ID).Live)
+	assert.True(t, hostB.liveAgent(tk.ID).Live)
+	assert.NotContains(t, hostA.stopped, reviewer)
+	assert.NotContains(t, hostB.stopped, reviewer)
+
+	engA.RetryTicket(ctx, tk.ID)
 	assert.False(t, hostA.liveAgent(tk.ID).Live)
 	assert.True(t, hostB.liveAgent(tk.ID).Live)
 	assert.Contains(t, hostA.stopped, reviewer)
 	assert.NotContains(t, hostB.stopped, reviewer)
+	engA.RetryTicket(ctx, tk.ID)
+	assert.Equal(t, []ident.AgentID{reviewer}, hostA.stopped, "the owning host stops its agent once")
 }

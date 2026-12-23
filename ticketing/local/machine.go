@@ -248,6 +248,21 @@ func (f *Follower) Next(ctx context.Context) (batch []tickets.TicketEvent, wake 
 	return batch, wake, nil
 }
 
+// PruneRequests deletes request ids older than before from a local
+// tickets.db, where the server's PruneMachines never runs.
+func (s *System) PruneRequests(ctx context.Context, before time.Time) error {
+	err := s.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		if _, err := tx.NewRaw("DELETE FROM machine_writes WHERE at < ?", sqlitex.Nanos.Encode(before)).Exec(ctx); err != nil {
+			return fmt.Errorf("local: pruning request ids: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
 // PruneMachines deletes feed events and request ids from before before. It
 // keeps every event that a machine with a live token hasn't handled, for as
 // long as that takes: a machine that won't be back stops holding them once

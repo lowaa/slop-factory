@@ -86,7 +86,7 @@ func (r *workflowJournalRow) entry() (*WorkflowJournalEntry, error) {
 		RequestID: r.RequestID, TicketID: ident.TicketID(r.TicketID),
 		Principal: r.Principal, Change: r.Change, State: r.State,
 		Effects: effects, Applied: r.Applied, WaitReason: r.WaitReason,
-		Meta: meta, CreatedAt: time.Unix(0, r.CreatedAt).UTC(), UpdatedAt: time.Unix(0, r.UpdatedAt).UTC(),
+		Meta: meta, CreatedAt: ms.Decode(r.CreatedAt).UTC(), UpdatedAt: ms.Decode(r.UpdatedAt).UTC(),
 	}, nil
 }
 
@@ -265,6 +265,39 @@ func (d *WorkflowDeliveries) Mark(ctx context.Context, ticket ident.TicketID, id
 	})
 	if err != nil {
 		return fmt.Errorf("state: marking workflow message %s/%d delivered: %w", ticket, id, err)
+	}
+	return nil
+}
+
+type workflowEffectAppliedRow struct {
+	bun.BaseModel `bun:"table:workflow_effects_applied"`
+
+	TicketID  string `bun:"ticket_id,pk"`
+	EffectKey string `bun:"effect_key,pk"`
+	AppliedAt int64  `bun:"applied_at"`
+}
+
+// EffectApplied reports whether effectKey on ticket was already applied by
+// this host.
+func (j *WorkflowJournal) EffectApplied(ctx context.Context, ticket ident.TicketID, effectKey string) (bool, error) {
+	var row workflowEffectAppliedRow
+	found, err := sqlitex.ScanOne(ctx, j.db.Reader().NewSelect().Model(&row).
+		Where("ticket_id = ? AND effect_key = ?", string(ticket), effectKey))
+	if err != nil {
+		return false, fmt.Errorf("state: reading applied workflow effect %s/%s: %w", ticket, effectKey, err)
+	}
+	return found, nil
+}
+
+// MarkEffectApplied records that this host applied effectKey on ticket.
+func (j *WorkflowJournal) MarkEffectApplied(ctx context.Context, ticket ident.TicketID, effectKey string) error {
+	row := &workflowEffectAppliedRow{TicketID: string(ticket), EffectKey: effectKey, AppliedAt: ms.Encode(j.clock.Now())}
+	err := j.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		_, err := tx.NewInsert().Model(row).On("CONFLICT (ticket_id, effect_key) DO NOTHING").Exec(ctx)
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("state: marking workflow effect %s/%s applied: %w", ticket, effectKey, err)
 	}
 	return nil
 }

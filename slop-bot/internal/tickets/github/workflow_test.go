@@ -125,6 +125,20 @@ func TestWorkflowStatusErrorPathsAndCancel(t *testing.T) {
 		f.reply("PATCH "+left+"/42", a) // still open while the stage is done
 		_, err = s.ChangeWorkflow(ctx, u, "alpha:42", &done)
 		require.ErrorIs(t, err, tickets.ErrVersionChanged)
+
+		// A permanent refusal is not an unknown outcome: the caller can end
+		// the journal entry and tell the user instead of retrying forever.
+		s, f, _ = setupWorkflowIssue(t)
+		f.reply("PATCH "+left+"/42", errors.New("gh: Not Found (HTTP 404)"))
+		_, err = s.ChangeWorkflow(ctx, u, "alpha:42", &done)
+		require.ErrorIs(t, err, tickets.ErrNotFound)
+		assert.False(t, errors.Is(err, tickets.ErrOutcomeUnknown))
+
+		s, f, _ = setupWorkflowIssue(t)
+		f.reply("PATCH "+left+"/42", errors.New("gh: Forbidden (HTTP 403)"))
+		_, err = s.ChangeWorkflow(ctx, u, "alpha:42", &done)
+		require.ErrorIs(t, err, tickets.ErrNotPermitted)
+		assert.False(t, errors.Is(err, tickets.ErrOutcomeUnknown))
 	})
 	t.Run("cancelled context and bad id", func(t *testing.T) {
 		s, _, _ := setupWorkflowIssue(t)

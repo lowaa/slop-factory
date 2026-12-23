@@ -132,7 +132,8 @@ func TestJournalBranchesAndRecovery(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, ok)
 
-	// A row that moved somewhere unexpected waits rather than deleting effects.
+	// A row that moved somewhere unexpected ends the entry instead of
+	// waiting forever; the user is told by hosts that can notify them.
 	movedTk, err := tix.Create(ctx, u, &tickets.NewTicket{Title: "moved"})
 	require.NoError(t, err)
 	_, err = tix.ImportWorkflow(ctx, u, &tickets.Workflow{
@@ -148,6 +149,8 @@ func TestJournalBranchesAndRecovery(t *testing.T) {
 	_, ok, err = eng.recoverApplied(ctx, moved, ch, tickets.ErrWorkflowRefused)
 	require.Error(t, err)
 	assert.True(t, ok)
+	_, err = st.WorkflowJournal.Get(ctx, moved.RequestID)
+	assert.ErrorIs(t, err, state.ErrNotFound)
 
 	// A refusal that is not a discussion wait drops the entry.
 	handled := &state.WorkflowJournalEntry{RequestID: "drop", TicketID: tk.ID, State: state.WorkflowPending}
@@ -200,9 +203,13 @@ func TestEffectsErrorsAndCancelChildren(t *testing.T) {
 	eng := New(Options{Tickets: tix, Machine: "A", Logger: log,
 		Journal: st.WorkflowJournal, Deliveries: st.WorkflowDeliveries, Sessions: st.WorkflowSessions})
 
-	// Missing and finished children are skipped; a claimed child refuses.
+	// Missing and finished children are skipped; a child claimed by another
+	// host is still cancelled because the user may move it from any host.
 	require.NoError(t, eng.cancelChildren(ctx, []ident.TicketID{"missing", doneChild.ID, child.ID}))
-	require.ErrorIs(t, eng.cancelChildren(ctx, []ident.TicketID{claimed.ID}), tickets.ErrClaimed)
+	require.NoError(t, eng.cancelChildren(ctx, []ident.TicketID{claimed.ID}))
+	claimedWF, err := eng.Of(ctx, claimed.ID)
+	require.NoError(t, err)
+	assert.Equal(t, tickets.StageCancelled, claimedWF.Stage)
 	// The parent ticket is needed only so its id is not the focus here.
 	_ = parent
 

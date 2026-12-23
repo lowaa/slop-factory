@@ -42,6 +42,7 @@ type testHost struct {
 	told     map[ident.AgentID][]string
 	cleanups []ident.TicketID
 	stopped  []ident.AgentID
+	notices  []string
 }
 
 func newTestHost(st *state.State) *testHost {
@@ -96,6 +97,16 @@ func (h *testHost) WorkflowEffect(ctx context.Context, id ident.TicketID, ev tic
 		return err
 	}
 	return nil
+}
+
+func (h *testHost) TellUser(ctx context.Context, _ ident.TicketID, text string) error {
+	h.mu.Lock()
+	h.notices = append(h.notices, text)
+	h.mu.Unlock()
+	_, err := h.st.Messages.EnqueueOnce(ctx, &state.NewMessage{
+		From: state.UserParty, To: state.UserParty, Kind: state.KindSystem, Body: text,
+	})
+	return err
 }
 
 func (h *testHost) DeliverWorkflowMessage(_ context.Context, wf *tickets.Workflow, msg tickets.WorkflowMessage) error {
@@ -285,4 +296,44 @@ func TestUserToldTwice(t *testing.T) {
 		}
 	}
 	assert.Equal(t, 1, n)
+}
+
+// A journal entry whose transition ticketing already moved past is ended,
+// not left waiting for a look forever, and the user is told once.
+func TestStaleJournalEntryEndsAndTellsUserOnce(t *testing.T) {
+	t.Parallel()
+	ctx, log, st, _, tix := openEngineTest(t)
+	u := ident.UserPrincipal()
+	tk, err := tix.Create(ctx, u, &tickets.NewTicket{Title: "stale"})
+	require.NoError(t, err)
+	_, err = tix.ImportWorkflow(ctx, u, &tickets.Workflow{
+		Ticket: tk.ID, Stage: tickets.StageCancelled,
+		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask},
+	})
+	require.NoError(t, err)
+	ch := &tickets.WorkflowChange{Event: tickets.WorkflowMarkDone{WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorUser}}}}
+	chJSON, err := encodeChange(ch)
+	require.NoError(t, err)
+	byJSON, err := encodePrincipal(u)
+	require.NoError(t, err)
+	host := newTestHost(st)
+	eng := New(Options{
+		Tickets: tix, Journal: st.WorkflowJournal, Deliveries: st.WorkflowDeliveries,
+		Sessions: st.WorkflowSessions, Effects: host, Logger: log,
+	})
+	entry := &state.WorkflowJournalEntry{
+		RequestID: "stale", TicketID: tk.ID, Principal: byJSON, Change: chJSON,
+		State: state.WorkflowPending,
+		Meta:  []byte(`{"from_stage":"in_review","target_stage":"done","effects":["stop_live_agents"]}`),
+	}
+	require.NoError(t, st.WorkflowJournal.Put(ctx, entry))
+	_, ok, err := eng.recoverApplied(ctx, entry, ch, tickets.ErrWorkflowRefused)
+	require.Error(t, err)
+	require.True(t, ok)
+	_, err = st.WorkflowJournal.Get(ctx, entry.RequestID)
+	require.ErrorIs(t, err, state.ErrNotFound)
+	require.NoError(t, eng.Resume(ctx))
+	host.mu.Lock()
+	assert.Len(t, host.notices, 1)
+	host.mu.Unlock()
 }

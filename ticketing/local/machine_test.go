@@ -18,6 +18,7 @@ import (
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/local"
 	"github.com/lowaa/slop-factory/ticketing/sqlitex"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex/sqlitextest"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
@@ -504,4 +505,29 @@ func TestOneOfTwoMachinesClaims(t *testing.T) {
 		}
 	}
 	assert.Equal(t, 1, won)
+}
+
+// Local mode's request ids expire on reopen, since the server's
+// PruneMachines never runs for a local tickets.db.
+func TestLocalRequestIdsArePrunedAfterAWeek(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	b := newBackend(t, &tickets.Config{})
+	s := b.open(t)
+	tk, err := s.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "x"})
+	require.NoError(t, err)
+	reqCtx := tickets.WithRequestID(ctx, "old-request")
+	_, err = s.Update(reqCtx, ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Title: new("y")})
+	require.NoError(t, err)
+	_, err = s.Update(reqCtx, ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Title: new("z")})
+	require.ErrorIs(t, err, tickets.ErrRequestReused)
+	require.NoError(t, s.Close())
+
+	b.clock.(interface{ Advance(time.Duration) }).Advance(8 * 24 * time.Hour)
+	s2 := b.open(t)
+	_, err = s2.Update(reqCtx, ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Title: new("z")})
+	require.NoError(t, err, "the old request id was pruned")
+
+	require.NoError(t, sqlitextest.Exec(t, s2.DB(), `DROP TABLE machine_writes`))
+	require.Error(t, s2.PruneRequests(ctx, time.Now()), "a failed prune reports the error")
 }

@@ -60,9 +60,6 @@ func TestReview281TimesSurviveASave(t *testing.T) {
 }
 
 type blockOn struct {
-	ticket   ident.TicketID
-	entered  chan struct{}
-	let      chan struct{}
 	stopped  map[ident.TicketID]int
 	onEffect func(ident.TicketID)
 }

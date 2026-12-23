@@ -2,6 +2,7 @@ package github
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -50,6 +51,11 @@ func (s *System) ChangeWorkflow(ctx context.Context, by ident.Principal, id iden
 	}
 	var updated issue
 	if err := s.api.Call(ctx, "PATCH", r.path(n), fields, &updated); err != nil {
+		// A refused PATCH (missing issue, gone, no permission) will not
+		// succeed by retrying; let the journal end and tell the user.
+		if errors.Is(err, tickets.ErrNotFound) || errors.Is(err, tickets.ErrNotPermitted) {
+			return nil, err
+		}
 		return nil, fmt.Errorf("%w: %w", tickets.ErrOutcomeUnknown, err)
 	}
 	if err := updated.check(r, n); err != nil {

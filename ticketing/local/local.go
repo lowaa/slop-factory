@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"time"
 
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/uptrace/bun"
@@ -56,6 +57,10 @@ type Options struct {
 }
 
 // System is the local TicketingSystem. Close it when done.
+// requestRetention is how long a local tickets.db keeps request ids for
+// replay. The server prunes its own through PruneMachines.
+const requestRetention = 7 * 24 * time.Hour
+
 type System struct {
 	db    *sqlitex.DB
 	log   *slog.Logger
@@ -84,6 +89,7 @@ func Open(ctx context.Context, opts *Options) (*System, error) {
 	}
 	s := &System{db: db, log: opts.Logger, clock: opts.Clock, cfg: opts.Config, wake: sqlitex.NewNotifier(), pruneChunk: pruneChunk}
 	s.feed = newFeed(s)
+	_ = s.PruneRequests(ctx, opts.Clock.Now().Add(-requestRetention))
 	return s, nil
 }
 
