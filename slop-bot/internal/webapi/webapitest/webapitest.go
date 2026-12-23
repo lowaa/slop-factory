@@ -11,9 +11,9 @@ import (
 	"connectrpc.com/connect/v2/connecthttp"
 )
 
-// Client calls the web server at base, from its own page.
+// Client calls the web server at base, from its own page and in JSON as it does.
 func Client(c *http.Client, base string) *connect.Client {
-	return connect.NewClient(connecthttp.NewTransport(c, base+"/api"), func(next connect.ClientFunc) connect.ClientFunc {
+	return connect.NewClient(connecthttp.NewTransport(c, base+"/api", connecthttp.WithProtoJSON()), func(next connect.ClientFunc) connect.ClientFunc {
 		return func(ctx context.Context, spec connect.Spec) (connect.ClientStream, error) {
 			if info, ok := connect.CallInfoForClientContext(ctx); ok {
 				info.RequestHeader().Set("Origin", base)
