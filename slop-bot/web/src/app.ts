@@ -159,7 +159,7 @@ export class App {
       onEdit: (ticket) => this.openEditDialog(ticket),
       onDelete: (ticket) => void this.deleteTicket(ticket),
       onAddComment: (id, body) => this.addComment(id, body),
-      onDecision: (id, action, comment) => this.decideTicket(id, action, comment),
+      onDecision: (id, action, comment, reviewed) => this.decideTicket(id, action, comment, reviewed),
       onOpenTicket: (id) => this.openTicket(id),
       findTicket: (id) => this.findTicket(id),
     });
@@ -674,8 +674,17 @@ export class App {
     void this.refreshNow();
   }
 
-  private async decideTicket(id: string, action: "approve" | "request-changes", comment: string): Promise<void> {
-    await api.decideTicket(id, action, comment);
+  private async decideTicket(id: string, action: "approve" | "request-changes", comment: string, reviewed?: Record<string, string>): Promise<void> {
+    try {
+      await api.decideTicket(id, action, comment, reviewed);
+    } catch (error) {
+      // If a PR head moved since the page was drawn, the chart refuses the
+      // approval; reload so the page shows the commits that are there now.
+      if (error instanceof ApiError && error.status === 409) {
+        await Promise.all([this.list.run(), this.refreshDetail()]);
+      }
+      throw error;
+    }
     // Its buttons stay disabled until the ticket shows where it went.
     await Promise.all([this.list.run(), this.refreshDetail()]);
   }
