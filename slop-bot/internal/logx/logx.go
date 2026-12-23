@@ -40,6 +40,7 @@ var Fields = []string{
 	"screen", "session", "socket", "stash", "target", "to", "type", "unsent", "url", "version",
 	"was", "why", "duration", "primary", "before", "after", "thread", "turn", "thinking", "resume",
 	"signal", "overrides", "applied", "pending", "landed", "epic", "lead", "addr", "ui", "action", "limit", "delivery",
+	"pr", "request", "child",
 }
 
 // ParseLevel reads a log level: debug, info, warn or error, any case.

@@ -5,35 +5,43 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
-	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
-// workflowFor returns the ticket's workflow row when the team workflow is
-// enabled, creating the default lead-intake row for a ticket that predates
-// the workflow or was filed without one. It returns nil when the workflow is
-// off, so an ordinary installation keeps the single-agent briefing.
-func (m *Manager) workflowFor(ctx context.Context, t *tickets.Ticket) (*state.Workflow, string, error) {
-	if !m.cfg().Workflow.Enabled {
+// workflowFor returns the ticket's workflow row and current role, or nil
+// when the ticket is not in the workflow. A workflow row in ticketing is
+// what puts a ticket in the workflow, so an explicit workflow ticket uses
+// the chart even when the default is off. When the workflow is the default
+// for new tickets and an older ticket has no row yet, the row starts as a
+// lead-intake epic, as it did before the chart moved to ticketing.
+func (m *Manager) workflowFor(ctx context.Context, t *tickets.Ticket) (*tickets.Workflow, string, error) {
+	if m.flow == nil {
 		return nil, "", nil
 	}
-	wf, err := m.opts.State.Workflow.Find(ctx, t.ID)
+	wf, err := m.flow.Of(ctx, t.ID)
 	if err != nil {
 		return nil, "", err
 	}
 	if wf == nil {
-		wf, err = m.opts.State.Workflow.Ensure(ctx, &state.Workflow{
-			TicketID: t.ID, Kind: "epic", Role: briefing.RoleLead, Stage: "lead_intake",
+		if !m.cfg().Workflow.Enabled {
+			return nil, "", nil
+		}
+		wf, err = m.flow.Ensure(ctx, &tickets.Workflow{
+			Ticket: t.ID, Stage: tickets.StageLeadIntake,
+			Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic},
 		})
 		if err != nil {
 			return nil, "", err
 		}
 	}
-	return wf, wf.Role, nil
+	return wf, teamflow.AgentRoleFor(wf), nil
 }
 
 func (m *Manager) roleInstructions(role string) string {
@@ -67,30 +75,35 @@ func roleKickoff(role string, t *tickets.Ticket, pr string) string {
 	}
 }
 
-// workflowRoleWorking reports whether wf's role has actually started its
-// working stage. Starting a role is what lets its ticket move out of
-// preparing into in_progress; a ticket still waiting in preparing has not
-// started work yet.
-func workflowRoleWorking(wf *state.Workflow) bool {
+// workflowRoleWorking reports whether wf's role is in its working stage.
+func workflowRoleWorking(wf *tickets.Workflow) bool {
 	if wf == nil {
 		return false
 	}
-	trig, ok := workflowRoleStarts[wf.Role]
-	return ok && wf.Stage == trig.to
+	switch wf.Stage {
+	case tickets.StageLeadWorking, tickets.StageDevWorking, tickets.StageReviewing:
+		return true
+	default:
+		return false
+	}
 }
 
 // roleDefaults are the configured agent spec defaults for t's current
 // workflow role; fields left blank fall through to the ticket's own spec and
 // the harness config.
 func (m *Manager) roleDefaults(ctx context.Context, id ident.TicketID) tickets.AgentSpec {
-	if !m.cfg().Workflow.Enabled {
+	if m.flow == nil {
 		return tickets.AgentSpec{}
 	}
-	wf, err := m.opts.State.Workflow.Find(ctx, id)
+	wf, err := m.flow.Of(ctx, id)
 	if err != nil || wf == nil {
 		return tickets.AgentSpec{}
 	}
-	return roleSpecFor(m.cfg().Workflow, wf.Role)
+	return m.roleDefaultsFor(teamflow.RoleFor(wf))
+}
+
+func (m *Manager) roleDefaultsFor(role string) tickets.AgentSpec {
+	return roleSpecFor(m.cfg().Workflow, role)
 }
 
 func roleSpecFor(w config.Workflow, role string) tickets.AgentSpec {
@@ -121,9 +134,60 @@ func withRoleDefaults(asked, defaults tickets.AgentSpec) tickets.AgentSpec {
 	return asked
 }
 
+// wakeMergeBody is the hand-over a lead gets when a task is approved to merge.
+func wakeMergeBody(t *tickets.Ticket, wf *tickets.Workflow) string {
+	pr := workflowPR(wf)
+	if pr == "" {
+		pr = "(PR url not recorded)"
+	}
+	return fmt.Sprintf("Ticket %s (%s) is approved and ready to merge: %s\n\nAssess the change, merge the PR with `gh pr merge` (or the repo's documented method), then mark ticket %s done.", t.ID, t.Title, pr, t.ID)
+}
+
+// workflowPR returns the ticket's first workflow PR id, for briefings.
+func workflowPR(wf *tickets.Workflow) string {
+	if wf == nil {
+		return ""
+	}
+	for _, p := range wf.Ctx.PRs {
+		if !p.Merged && !p.Closed && p.ID != "" {
+			return p.ID
+		}
+	}
+	for _, p := range wf.Ctx.PRs {
+		if p.ID != "" {
+			return p.ID
+		}
+	}
+	return ""
+}
+
+// ticketEventType maps the ticketing event kinds onto slop-bot's API event
+// types, nil for kinds slop-bot doesn't turn into its own log event.
+func ticketEventType(kind tickets.EventKind) (api.EventType, bool) {
+	switch kind {
+	case tickets.EventCreated:
+		return api.EventTicketCreated, true
+	case tickets.EventUpdated, tickets.EventWorkflow:
+		return api.EventTicketUpdated, true
+	case tickets.EventAssigned:
+		return api.EventTicketAssigned, true
+	case tickets.EventCommented:
+		return api.EventTicketCommented, true
+	case tickets.EventBlockersChanged:
+		return api.EventTicketBlockersChanged, true
+	case tickets.EventUnblocked:
+		return api.EventTicketUnblocked, true
+	default:
+		return "", false
+	}
+}
+
 // recordTicketEvent mirrors a ticketing feed event into the daemon's event
 // log so the Activity view can list ticket changes alongside agent activity.
 func (m *Manager) recordTicketEvent(ctx context.Context, ev tickets.TicketEvent) {
+	if m.flow != nil && (ev.Kind == tickets.EventWorkflow || ev.Kind == tickets.EventUpdated) {
+		m.flow.RetryTicket(ctx, ev.Ticket)
+	}
 	typ, ok := ticketEventType(ev.Kind)
 	if !ok {
 		return
@@ -142,24 +206,5 @@ func (m *Manager) recordTicketEvent(ctx context.Context, ev tickets.TicketEvent)
 		Type: state.EventType(typ), Agent: agent, Ticket: ev.Ticket, Payload: payload,
 	}); err != nil && ctx.Err() == nil {
 		m.opts.Logger.Warn("agents: recording ticket activity", "ticket", ev.Ticket, "kind", ev.Kind, "err", err)
-	}
-}
-
-func ticketEventType(kind tickets.EventKind) (api.EventType, bool) {
-	switch kind {
-	case tickets.EventCreated:
-		return api.EventTicketCreated, true
-	case tickets.EventUpdated:
-		return api.EventTicketUpdated, true
-	case tickets.EventAssigned:
-		return api.EventTicketAssigned, true
-	case tickets.EventCommented:
-		return api.EventTicketCommented, true
-	case tickets.EventBlockersChanged:
-		return api.EventTicketBlockersChanged, true
-	case tickets.EventUnblocked:
-		return api.EventTicketUnblocked, true
-	default:
-		return "", false
 	}
 }

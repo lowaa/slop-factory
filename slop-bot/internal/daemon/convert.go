@@ -11,6 +11,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/liveconfig"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ticketsvc"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -27,19 +28,16 @@ type views struct {
 	svc *ticketsvc.Service
 	// reviews are tickets' stored reviews, nil for none.
 	reviews reviewStore
-	// workflow is the opt-in team-workflow store, nil when not wired.
+	// workflow reads ticketing's workflow rows, nil when not wired.
 	workflow workflowStore
-	// workflowOn is whether the team workflow is on. Its rows outlive it,
-	// so while it is off none are shown: they say nothing true.
-	workflowOn func() bool
 	// githubProjects maps a ticket's repo prefix to owner/repo when the
 	// GitHub ticketing backend is active.
 	githubProjects map[string]string
 }
 
-// workflowStore is the workflow rows a ticket read shows.
+// workflowStore is the part of teamflow a ticket read uses.
 type workflowStore interface {
-	Find(ctx context.Context, id ident.TicketID) (*state.Workflow, error)
+	Of(ctx context.Context, id ident.TicketID) (*tickets.Workflow, error)
 }
 
 // reviewStore is the reviews a ticket read shows (state.Reviews).
@@ -82,22 +80,42 @@ func apiReviews(rs []state.Review) []api.Review {
 // have them still shows the tickets.
 func (v *views) withWorkflow(ctx context.Context, ts []api.Ticket) {
 	v.withGitHubIssues(ts)
-	if !v.showsWorkflow() {
+	if v.workflow == nil {
 		return
 	}
 	for i := range ts {
-		wf, err := v.workflow.Find(ctx, ident.TicketID(ts[i].ID))
+		wf, err := v.workflow.Of(ctx, ident.TicketID(ts[i].ID))
 		if err != nil || wf == nil {
 			continue
 		}
-		ts[i].Workflow = &api.Workflow{
-			Kind: wf.Kind, Role: wf.Role, Stage: wf.Stage,
-			EpicID: string(wf.EpicID), Parent: string(wf.Parent), PR: wf.PR,
-		}
+		ts[i].Workflow = apiWorkflow(wf)
 	}
 }
 
-func (v *views) showsWorkflow() bool { return v.workflow != nil && v.workflowOn() }
+func apiWorkflow(wf *tickets.Workflow) *api.Workflow {
+	if wf == nil {
+		return nil
+	}
+	out := &api.Workflow{
+		Kind: string(wf.Ctx.Kind), Role: teamflow.RoleFor(wf), Stage: string(wf.Stage),
+		EpicID: string(wf.Epic), Parent: string(wf.Parent),
+	}
+	if out.EpicID == "" {
+		out.EpicID = out.Parent
+	}
+	for _, p := range wf.Ctx.PRs {
+		out.PRs = append(out.PRs, api.WorkflowPR{ID: p.ID, Head: p.Head, MergedHead: p.MergedHead, Merged: p.Merged, Closed: p.Closed})
+		if out.PR == "" && !p.Merged && !p.Closed {
+			out.PR = p.ID
+		}
+	}
+	if out.PR == "" && len(wf.Ctx.PRs) > 0 {
+		out.PR = wf.Ctx.PRs[0].ID
+	}
+	return out
+}
+
+func (v *views) showsWorkflow() bool { return v.workflow != nil }
 
 func (v *views) withGitHubIssues(ts []api.Ticket) {
 	if len(v.githubProjects) == 0 {

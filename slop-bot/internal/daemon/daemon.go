@@ -41,7 +41,6 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/reviews"
 	"github.com/lowaa/slop-factory/slop-bot/internal/shutdown"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
-	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/backends"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ticketsvc"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript/store"
@@ -437,7 +436,7 @@ func (d *Daemon) routes() {
 	svc := ticketsvc.New(&ticketsvc.Options{
 		Tickets: d.tickets, Config: d.live, User: d.user, Machine: d.machine, Loaded: d.loaded,
 		Live: liveAgents{d.state.Agents}, Autonomy: auto, Teller: d.agents,
-		Workflow: teamflow.New(d.state.Workflow, func() bool { return d.live.Current().Workflow.Enabled }),
+		Workflow: d.agents.Flow(),
 	})
 	var githubProjects map[string]string
 	if o.Config.Ticketing.System == "github" {
@@ -447,10 +446,10 @@ func (d *Daemon) routes() {
 		}
 	}
 	workflowOn := func() bool { return d.live.Current().Workflow.Enabled }
-	views := &views{svc: svc, workflowOn: workflowOn, reviews: d.state.Reviews, workflow: d.state.Workflow, githubProjects: githubProjects}
+	views := &views{svc: svc, reviews: d.state.Reviews, workflow: d.agents.Flow(), githubProjects: githubProjects}
 	debts := debt.New(&debt.Options{Store: d.state.Debts, Tickets: ticketStatus{d.tickets}, Config: d.live})
 	tr := &ticketRoutes{svc: svc, views: views, reviews: d.reviews, mover: d.agents, history: d.state.Agents,
-		debt: debts, audits: d.triggers, workflow: d.state.Workflow, workflowSessions: d.state.WorkflowSessions,
+		debt: debts, audits: d.triggers, flow: d.agents.Flow(), workflowSessions: d.state.WorkflowSessions,
 		cfg: d.live, notify: d.agents, decider: d.agents, images: d.artifacts, logger: o.Logger}
 	tr.register(d.server)
 	(&artifactRoutes{store: d.artifacts}).register(d.server)

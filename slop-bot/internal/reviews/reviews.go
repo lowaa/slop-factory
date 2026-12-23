@@ -254,7 +254,7 @@ func (s *Service) refresh(ctx context.Context, ticket ident.TicketID) {
 }
 
 func (s *Service) put(ctx context.Context, ticket ident.TicketID, repo string, rv *forge.Review) *state.Review {
-	out := &state.Review{Ticket: ticket, Repo: repo, URL: rv.URL, Number: rv.Number, State: string(rv.State), Branch: rv.Branch}
+	out := &state.Review{Ticket: ticket, Repo: repo, URL: rv.URL, Number: rv.Number, State: string(rv.State), Branch: rv.Branch, Head: rv.Head}
 	if err := s.o.Store.Put(ctx, out); err != nil {
 		s.o.Logger.Warn("reviews: storing a review", "ticket", ticket, "repo", repo, "err", err)
 	}

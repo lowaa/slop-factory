@@ -17,6 +17,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/githubhook"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -79,6 +80,10 @@ func (m *Manager) spawnAgent(ctx context.Context, t *tickets.Ticket, pool state.
 	if err != nil || c == nil {
 		return err
 	}
+	if err := m.startWorkflowRole(ctx, t, ar, c.id); err != nil {
+		m.failStart(ctx, c.id, t, err)
+		return err
+	}
 	if ar.role != "" {
 		if rErr := m.opts.State.WorkflowSessions.Add(ctx, c.id, t.ID, ar.role); rErr != nil {
 			m.opts.Logger.Warn("agents: recording workflow session role", "agent", c.id, "ticket", t.ID, "err", rErr)
@@ -133,10 +138,7 @@ func (m *Manager) launchAgent(ctx context.Context, t *tickets.Ticket, pool state
 		return nil, err
 	}
 	m.event(ctx, EventSpawned, id, t.ID, &api.SpawnedPayload{Harness: spec.Harness, Driver: h.Driver()})
-	pr := ""
-	if ar.wf != nil {
-		pr = ar.wf.PR
-	}
+	pr := workflowPR(ar.wf)
 	if err := m.kickOff(ctx, a, m.kickoffBodyRole(ctx, from, id, t, wts, roleKickInfo{role: ar.role, pr: pr})); err != nil {
 		m.abortStart(ctx, a, t, err)
 		return nil, err
@@ -875,61 +877,154 @@ func (m *Manager) adoptAttached(ctx context.Context, rec *state.Agent) {
 // is created: its role briefing, a dev conversation to resume and where
 // that conversation started.
 type agentRole struct {
-	wf     *state.Workflow
+	wf     *tickets.Workflow
 	role   string
 	brief  string
 	cwd    string
 	resume *state.Agent
 }
 
+// Workflow event dispatch: the branches mirror the chart and read as one list.
+//
+//gocognit:ignore
 func (m *Manager) prepareRole(ctx context.Context, t *tickets.Ticket) (*agentRole, error) {
 	wf, role, err := m.workflowFor(ctx, t)
 	if err != nil {
 		return nil, err
 	}
 	ar := &agentRole{wf: wf, role: role}
-	if role == "" {
+	if role == "" || wf == nil {
 		return ar, nil
 	}
 	ar.brief = briefing.RoleBrief(role, m.opts.CLI, string(t.ID), m.roleInstructions(role))
-	m.markRoleStage(ctx, wf, role)
-	if role == briefing.RoleDev && wf != nil && wf.ResumeAgent != "" {
-		prev, gErr := m.opts.State.Agents.Get(ctx, wf.ResumeAgent)
-		if gErr == nil && prev.ConversationID != "" {
-			ar.resume, ar.cwd = prev, prev.ConversationDir
-		}
-	}
-	if role == briefing.RoleLead && wf != nil {
-		if prevID, gErr := m.opts.State.WorkflowSessions.LatestForRole(ctx, t.ID, briefing.RoleLead); gErr == nil && prevID != "" {
-			if prev, pErr := m.opts.State.Agents.Get(ctx, prevID); pErr == nil && prev.ConversationID != "" {
-				ar.resume, ar.cwd = prev, prev.ConversationDir
-			}
-		}
-	}
+	ar.resume, ar.cwd = m.roleResume(ctx, t.ID, wf, role)
 	return ar, nil
 }
 
-// workflowRoleStarts is the trigger table for an agent role starting: the
-// stages it may start from and the working stage it moves to. A role that
-// starts outside these stages (a resumed agent already working) leaves the
-// stage alone.
-var workflowRoleStarts = map[string]struct {
-	from []string
-	to   string
-}{
-	briefing.RoleDev:    {from: []string{"dev_ready", "changes_requested"}, to: "dev_working"},
-	briefing.RoleLead:   {from: []string{"lead_intake", "changes_requested"}, to: "lead_working"},
-	briefing.RoleReview: {from: []string{"in_review"}, to: "reviewing"},
+func (m *Manager) roleResume(ctx context.Context, id ident.TicketID, wf *tickets.Workflow, role string) (*state.Agent, string) {
+	if role != briefing.RoleDev && role != briefing.RoleLead {
+		return nil, ""
+	}
+	prevID := teamflow.Owner(wf, role)
+	if prevID == "" && m.opts.State.WorkflowSessions != nil {
+		prevID, _ = m.opts.State.WorkflowSessions.LatestForRole(ctx, id, role)
+	}
+	if prevID == "" {
+		return nil, ""
+	}
+	prev, err := m.opts.State.Agents.Get(ctx, prevID)
+	if err != nil || prev.ConversationID == "" {
+		return nil, ""
+	}
+	return prev, prev.ConversationDir
 }
 
-func (m *Manager) markRoleStage(ctx context.Context, wf *state.Workflow, role string) {
-	if wf == nil {
+// startWorkflowRole appoints the new agent to the role the chart's stage
+// needs (a system event) and, when the stage is waiting to start, records
+// that the agent has started as its own principal. The chart row moves in
+// ticketing, never in slop-bot state.
+func (m *Manager) startWorkflowRole(ctx context.Context, t *tickets.Ticket, ar *agentRole, id ident.AgentID) error {
+	if m.flow == nil || ar == nil || ar.role == "" {
+		return nil
+	}
+	wf, err := m.flow.Of(ctx, t.ID)
+	if err != nil || wf == nil {
+		return err
+	}
+	wf, err = m.appointWorkflowRole(ctx, t.ID, ar.role, id, wf)
+	if err != nil || wf == nil {
+		return err
+	}
+	ev := startWorkflowEvent(wf, ar.role, id)
+	if ev == nil {
+		return nil
+	}
+	by := ident.AgentPrincipal(id, t.ID)
+	if _, err := m.flow.Change(ctx, by, t.ID, &tickets.WorkflowChange{Event: ev}); err != nil {
+		if errors.Is(err, tickets.ErrWorkflowRefused) {
+			if cur, gErr := m.flow.Of(ctx, t.ID); gErr == nil && cur != nil && workflowRoleWorking(cur) {
+				return nil
+			}
+		}
+		return err
+	}
+	return nil
+}
+
+func (m *Manager) appointWorkflowRole(ctx context.Context, id ident.TicketID, role string, agent ident.AgentID, wf *tickets.Workflow) (*tickets.Workflow, error) {
+	if owner := teamflow.Owner(wf, role); owner == agent && owner != "" {
+		return wf, nil
+	}
+	ticketRole := tickets.RoleDev
+	switch role {
+	case briefing.RoleLead:
+		ticketRole = tickets.RoleLead
+	case briefing.RoleReview:
+		ticketRole = tickets.RoleReviewer
+	}
+	ev := tickets.WorkflowAppoint{
+		WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorSystem}},
+		Role:              ticketRole, Agent: agent,
+	}
+	if _, err := m.flow.Change(ctx, ident.UserPrincipal(), id, &tickets.WorkflowChange{Event: ev}); err != nil {
+		return nil, err
+	}
+	if ticketRole == tickets.RoleLead {
+		m.syncChildLeads(ctx, id, agent)
+	}
+	return m.flow.Of(ctx, id)
+}
+
+func startWorkflowEvent(wf *tickets.Workflow, role string, id ident.AgentID) tickets.WorkflowEvent {
+	base := tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorAgent, Agent: id}}
+	epic := wf.Ctx.Kind == tickets.WorkflowEpic
+	switch {
+	case role == briefing.RoleDev && !epic && startsDevStage(wf.Stage):
+		return tickets.WorkflowStartWork{WorkflowEventBase: base}
+	case role == briefing.RoleReview && !epic && wf.Stage == tickets.StageInReview:
+		return tickets.WorkflowReviewerStart{WorkflowEventBase: base}
+	case role == briefing.RoleLead && epic && startsLeadStage(wf.Stage):
+		return tickets.WorkflowStartWork{WorkflowEventBase: base}
+	default:
+		return nil
+	}
+}
+
+func startsDevStage(stage tickets.Stage) bool {
+	return stage == tickets.StageDevReady || stage == tickets.StageChangesRequested
+}
+
+func startsLeadStage(stage tickets.Stage) bool {
+	return stage == tickets.StageLeadIntake || stage == tickets.StageChangesRequested
+}
+
+// syncChildLeads records a new lead on the epic's open task children, so
+// the lead can act on them as the chart's parent-lead rule expects.
+func (m *Manager) syncChildLeads(ctx context.Context, epic ident.TicketID, lead ident.AgentID) {
+	if m.flow == nil {
 		return
 	}
-	trig, ok := workflowRoleStarts[role]
-	if !ok || !slices.Contains(trig.from, wf.Stage) {
+	all, err := tickets.ListAll(ctx, m.opts.Tickets, &tickets.Query{})
+	if err != nil {
+		m.opts.Logger.Warn("agents: listing an epic's children for the new lead", "epic", epic, "err", err)
 		return
 	}
-	wf.Stage = trig.to
-	_ = m.opts.State.Workflow.Upsert(ctx, wf)
+	for _, child := range all {
+		if child.Parent != epic {
+			continue
+		}
+		wf, err := m.flow.Of(ctx, child.ID)
+		if err != nil || wf == nil || wf.Ctx.Kind != tickets.WorkflowTask || wf.Ctx.Lead == lead {
+			continue
+		}
+		_, err = m.flow.Change(ctx, ident.UserPrincipal(), child.ID, &tickets.WorkflowChange{
+			Event: tickets.WorkflowAppoint{
+				WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorSystem}},
+				Role:              tickets.RoleLead, Agent: lead,
+			},
+		})
+		if err != nil && !errors.Is(err, tickets.ErrWorkflowRefused) {
+			m.opts.Logger.Warn("agents: recording the new lead on a child", "child", child.ID, "lead", lead, "err", err)
+		}
+	}
 }

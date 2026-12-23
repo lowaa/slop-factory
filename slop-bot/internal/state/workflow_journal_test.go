@@ -1,0 +1,113 @@
+package state_test
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+	"testing/fstest"
+
+	clock "github.com/lowaa/go-server-kit/clock"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex/sqlitextest"
+)
+
+func TestWorkflowJournalCRUDAndDeliveries(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	require.Error(t, f.WorkflowJournal.Put(ctx, nil))
+	require.Error(t, f.WorkflowJournal.Put(ctx, &state.WorkflowJournalEntry{}))
+	require.Error(t, f.WorkflowJournal.Put(ctx, &state.WorkflowJournalEntry{
+		RequestID: "r", TicketID: "1", Meta: json.RawMessage("not json"),
+	}))
+	e := &state.WorkflowJournalEntry{
+		RequestID: "req-1", TicketID: "1", Principal: "{}", Change: "{}",
+		State: state.WorkflowPending, Effects: []string{"stop_live_agents"},
+	}
+	require.NoError(t, f.WorkflowJournal.Put(ctx, e))
+	require.Error(t, f.WorkflowJournal.Put(ctx, e), "duplicate request id")
+	got, err := f.WorkflowJournal.Get(ctx, "req-1")
+	require.NoError(t, err)
+	assert.Equal(t, e.Effects, got.Effects)
+	_, err = f.WorkflowJournal.Get(ctx, "missing")
+	require.ErrorIs(t, err, state.ErrNotFound)
+
+	got.State = state.WorkflowWaiting
+	got.WaitReason = "waiting for the user's decision"
+	got.Applied = 1
+	require.NoError(t, f.WorkflowJournal.Save(ctx, got))
+	require.ErrorIs(t, f.WorkflowJournal.Save(ctx, &state.WorkflowJournalEntry{RequestID: "missing"}), state.ErrNotFound)
+	list, err := f.WorkflowJournal.List(ctx)
+	require.NoError(t, err)
+	require.Len(t, list, 1)
+	assert.Equal(t, state.WorkflowWaiting, list[0].State)
+	forTicket, err := f.WorkflowJournal.ForTicket(ctx, "1")
+	require.NoError(t, err)
+	require.Len(t, forTicket, 1)
+
+	// A row whose effects column is malformed fails to decode.
+	require.NoError(t, f.exec(t, `INSERT INTO workflow_journal
+		(request_id, ticket_id, principal, change, state, effects, applied, wait_reason, meta, created_at, updated_at)
+		VALUES ('bad', '1', '{}', '{}', 'pending', 'not json', 0, '', '{}', 0, 0)`))
+	_, err = f.WorkflowJournal.Get(ctx, "bad")
+	require.ErrorContains(t, err, "decoding workflow journal effects")
+	_, err = f.WorkflowJournal.List(ctx)
+	require.ErrorContains(t, err, "decoding workflow journal effects")
+	_, err = f.WorkflowJournal.ForTicket(ctx, "1")
+	require.ErrorContains(t, err, "decoding workflow journal effects")
+	require.NoError(t, f.WorkflowJournal.Delete(ctx, "bad"))
+	require.NoError(t, f.WorkflowJournal.Delete(ctx, "req-1"))
+	empty, err := f.WorkflowJournal.List(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, empty)
+
+	done, err := f.WorkflowDeliveries.Delivered(ctx, "1", 2)
+	require.NoError(t, err)
+	assert.False(t, done)
+	require.NoError(t, f.WorkflowDeliveries.Mark(ctx, "1", 2))
+	require.NoError(t, f.WorkflowSessions.ReplaceForTicket(ctx, "1", map[ident.AgentID]string{"a": "dev", "": "dev", "b": ""}))
+	roles, err := f.WorkflowSessions.ForTicket(ctx, "1")
+	require.NoError(t, err)
+	assert.Equal(t, "dev", roles["a"])
+	require.NoError(t, f.WorkflowSessions.ReplaceForTicket(ctx, "1", map[ident.AgentID]string{"b": "review"}))
+	roles, err = f.WorkflowSessions.ForTicket(ctx, "1")
+	require.NoError(t, err)
+	assert.Equal(t, map[ident.AgentID]string{"b": "review"}, roles)
+	require.NoError(t, f.WorkflowDeliveries.Mark(ctx, "1", 2), "marking twice is fine")
+	done, err = f.WorkflowDeliveries.Delivered(ctx, "1", 2)
+	require.NoError(t, err)
+	assert.True(t, done)
+
+	// Old slop-bot workflow rows are counted for the refusal check.
+	n, err := f.WorkflowJournal.LegacyRows(ctx)
+	require.NoError(t, err)
+	assert.Zero(t, n)
+	require.NoError(t, f.exec(t, `INSERT INTO workflow_tickets
+		(ticket_id, kind, role, stage, created_at, updated_at) VALUES ('1', 'epic', 'lead', 'lead_intake', 0, 0)`))
+	n, err = f.WorkflowJournal.LegacyRows(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, 1, n)
+}
+
+func TestWorkflowJournalErrorsOnUnmigratedDB(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := sqlitextest.Open(t, fstest.MapFS{"00001_dummy.sql": &fstest.MapFile{Data: []byte("-- +goose Up\nCREATE TABLE dummy (id INTEGER);\n-- +goose Down\nDROP TABLE dummy;")}})
+	j := state.New(db, clock.NewFake(t0)).WorkflowJournal
+	_, err := j.List(ctx)
+	require.Error(t, err)
+	_, err = j.ForTicket(ctx, "1")
+	require.Error(t, err)
+	_, err = j.Get(ctx, "1")
+	require.Error(t, err)
+	require.Error(t, j.Delete(ctx, "1"))
+	require.Error(t, j.Save(ctx, &state.WorkflowJournalEntry{RequestID: "1"}))
+	n, err := j.LegacyRows(ctx)
+	require.NoError(t, err)
+	assert.Zero(t, n, "no old workflow table means no old rows")
+}

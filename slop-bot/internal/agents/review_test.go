@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -23,12 +25,60 @@ func (f *fixture) workflowTask(title string) *tickets.Ticket {
 		Title: title, Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusOpen,
 	})
 	require.NoError(f.t, err)
-	_, err = f.state.Workflow.Ensure(context.Background(), &state.Workflow{
-		TicketID: tk.ID, Kind: "task", Role: briefing.RoleDev, Stage: "dev_ready",
+	f.importWorkflow(context.Background(), &tickets.Workflow{
+		Ticket: tk.ID, Stage: tickets.StageDevReady,
+		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask},
 	})
-	require.NoError(f.t, err)
 	f.mgr.Kick()
 	return tk
+}
+
+// importWorkflow seeds a ticket's workflow row in ticketing at w's stage.
+func (f *fixture) importWorkflow(ctx context.Context, w *tickets.Workflow) *tickets.Workflow {
+	f.t.Helper()
+	_, err := f.tickets.ImportWorkflow(ctx, ident.UserPrincipal(), w)
+	require.NoError(f.t, err)
+	out, err := f.tickets.GetWorkflow(ctx, w.Ticket)
+	require.NoError(f.t, err)
+	return out
+}
+
+// workflow reads ticket id's workflow row from ticketing.
+func (f *fixture) workflow(ctx context.Context, id ident.TicketID) (*tickets.Workflow, error) {
+	return f.tickets.GetWorkflow(ctx, id)
+}
+
+// reviewed is the commit head map a person is shown on ticket id.
+func (f *fixture) reviewed(ctx context.Context, id ident.TicketID) map[string]string {
+	f.t.Helper()
+	wf, err := f.workflow(ctx, id)
+	require.NoError(f.t, err)
+	out := map[string]string{}
+	for _, pr := range wf.Ctx.PRs {
+		if pr.Closed {
+			continue
+		}
+		head := pr.Head
+		if pr.Merged && pr.MergedHead != "" {
+			head = pr.MergedHead
+		}
+		if head != "" {
+			out[pr.ID] = head
+		}
+	}
+	return out
+}
+
+func (f *fixture) firstPR(ctx context.Context, id ident.TicketID) string {
+	f.t.Helper()
+	wf, err := f.workflow(ctx, id)
+	require.NoError(f.t, err)
+	for _, pr := range wf.Ctx.PRs {
+		if pr.ID != "" {
+			return pr.ID
+		}
+	}
+	return ""
 }
 
 func (f *fixture) roleTurn(s *fake.Session, mid func()) {
@@ -54,13 +104,10 @@ func TestReviewHandsFromDevToFreshReviewerAndBackToResumedDev(t *testing.T) {
 	devID := dev.ID
 	firstConversation := dev.ConversationID
 	ctx := f.ctx()
-	inProgress := tickets.StatusInProgress
 
 	// Dev works and submits its PR during its turn. The dev ends, keeping
 	// its worktrees, and a fresh reviewer starts.
 	f.roleTurn(s1, func() {
-		_, err := f.tickets.Update(ctx, ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Status: &inProgress})
-		require.NoError(t, err)
 		require.NoError(t, f.mgr.Review(ctx, ident.AgentPrincipal(devID, tk.ID), "submit", "https://example.test/pr/1", "ready for review"))
 	})
 	fin := f.await(agents.EventFinished, nil)
@@ -72,12 +119,12 @@ func TestReviewHandsFromDevToFreshReviewerAndBackToResumedDev(t *testing.T) {
 	assert.Contains(t, k2.Text, "Review ticket")
 	reviewer := f.agentFor(tk.ID)
 	assert.NotEqual(t, devID, reviewer.ID, "the reviewer is a fresh agent")
-	wf, err := f.state.Workflow.Get(ctx, tk.ID)
+	wf, err := f.workflow(ctx, tk.ID)
 	require.NoError(t, err)
-	assert.Equal(t, briefing.RoleReview, wf.Role)
-	assert.Equal(t, "reviewing", wf.Stage)
-	assert.Equal(t, devID, wf.ResumeAgent, "the dev context is kept for a fix round")
-	assert.Equal(t, "https://example.test/pr/1", wf.PR)
+	assert.Equal(t, briefing.RoleReview, teamflow.RoleFor(wf))
+	assert.Equal(t, "reviewing", string(wf.Stage))
+	assert.Equal(t, devID, wf.Ctx.Dev, "the dev context is kept for a fix round")
+	assert.Equal(t, "https://example.test/pr/1", f.firstPR(ctx, tk.ID))
 	assert.NotContains(t, f.wts.cleanups, tk.ID, "the worktrees are kept")
 
 	// The reviewer requests changes: it ends, and the original dev context
@@ -94,10 +141,10 @@ func TestReviewHandsFromDevToFreshReviewerAndBackToResumedDev(t *testing.T) {
 	assert.Contains(t, k3.Text, "earlier context is resumed")
 	dev2 := f.agentFor(tk.ID)
 	assert.NotEqual(t, devID, dev2.ID)
-	wf, err = f.state.Workflow.Get(ctx, tk.ID)
+	wf, err = f.workflow(ctx, tk.ID)
 	require.NoError(t, err)
-	assert.Equal(t, briefing.RoleDev, wf.Role)
-	assert.Equal(t, "dev_working", wf.Stage)
+	assert.Equal(t, briefing.RoleDev, teamflow.RoleFor(wf))
+	assert.Equal(t, "dev_working", string(wf.Stage))
 	if firstConversation != "" {
 		assert.Equal(t, firstConversation, dev2.ConversationID, "the dev conversation was resumed")
 	}
@@ -117,10 +164,10 @@ func TestReviewHandsFromDevToFreshReviewerAndBackToResumedDev(t *testing.T) {
 		require.NoError(t, f.mgr.Review(ctx, ident.AgentPrincipal(reviewer2.ID, tk.ID), "approve", "", "looks good"))
 	})
 	f.await(agents.EventFinished, nil)
-	wf, err = f.state.Workflow.Get(ctx, tk.ID)
+	wf, err = f.workflow(ctx, tk.ID)
 	require.NoError(t, err)
-	assert.Equal(t, "approved", wf.Stage)
-	assert.Equal(t, "", wf.Role)
+	assert.Equal(t, "approved", string(wf.Stage))
+	assert.Equal(t, "", teamflow.RoleFor(wf))
 	_, err = f.state.Agents.LiveForTicket(ctx, tk.ID)
 	assert.ErrorIs(t, err, state.ErrNotFound, "approval leaves no live agent on the ticket")
 	assert.NotContains(t, f.wts.cleanups, tk.ID, "worktrees stay for the lead's merge")
@@ -139,7 +186,11 @@ func TestABareMergeCommentGrantsTheLiveAgentsMerge(t *testing.T) {
 	assert.True(t, granted, "a bare merge comment from the user grants the live agent's merge")
 }
 
-func TestReviewerApprovesAfterThePRHasMerged(t *testing.T) {
+func (f *fixture) flowChange(ctx context.Context, id ident.TicketID, ev tickets.WorkflowEvent, msg *tickets.NewWorkflowMessage) (*tickets.WorkflowResult, error) {
+	return f.mgr.Flow().Change(ctx, ident.UserPrincipal(), id, &tickets.WorkflowChange{Event: ev, Message: msg})
+}
+
+func TestAMergedPRBeforeApprovalMovesToMergingAndTellsTheUser(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, roleCfg)
 	ctx := f.ctx()
@@ -150,55 +201,28 @@ func TestReviewerApprovesAfterThePRHasMerged(t *testing.T) {
 	_ = f.user(s1)
 	dev := f.agentFor(tk.ID)
 	f.roleTurn(s1, func() {
-		inProgress := tickets.StatusInProgress
-		_, err := f.tickets.Update(ctx, ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Status: &inProgress})
-		require.NoError(t, err)
 		require.NoError(t, f.mgr.Review(ctx, ident.AgentPrincipal(dev.ID, tk.ID), "submit", "https://example.test/pr/5", "ready"))
 	})
-	f.await(agents.EventFinished, nil)
+	f.await(agents.EventFinished, of(dev.ID))
 	f.await(agents.EventSpawned, heldFor(tk.ID))
 	f.mgr.WaitStarts()
-	s2 := f.session()
-	_ = f.user(s2)
-	reviewer := f.agentFor(tk.ID)
-	wf, err := f.state.Workflow.Get(ctx, tk.ID)
+	_, err := f.flowChange(ctx, tk.ID, tickets.WorkflowPRMerged{
+		WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorSystem}},
+		PR:                "https://example.test/pr/5", Head: "https://example.test/pr/5",
+	}, nil)
 	require.NoError(t, err)
-	wf.Stage, wf.Role = "merging", ""
-	require.NoError(t, f.state.Workflow.Upsert(ctx, wf))
-
-	f.roleTurn(s2, func() {
-		require.NoError(t, f.mgr.Review(ctx, ident.AgentPrincipal(reviewer.ID, tk.ID), "approve", "", "approved after merge"))
-	})
-	f.await(agents.EventFinished, nil)
-	wf, err = f.state.Workflow.Get(ctx, tk.ID)
+	wf, err := f.workflow(ctx, tk.ID)
 	require.NoError(t, err)
-	assert.Equal(t, "merging", wf.Stage, "the merge stage and the lead's escalation stay")
-	assert.Equal(t, "", wf.Role)
-	assert.Equal(t, reviewer.ID, wf.ReviewAgent, "the reviewer's verdict is recorded")
+	assert.Equal(t, "merging", string(wf.Stage))
+	assert.True(t, wf.Ctx.MergedWithoutReview, "merged before the tickets approval is recorded")
 	got, err := f.tickets.Get(ctx, tk.ID)
 	require.NoError(t, err)
 	assert.Equal(t, tickets.StatusInProgress, got.Status)
-	require.NotEmpty(t, got.Comments)
-	assert.Equal(t, "approved after merge", got.Comments[len(got.Comments)-1].Body)
-}
-
-func TestReviewerApprovalAfterMergeRefusesANonReviewer(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t, roleCfg)
-	ctx := f.ctx()
-	tk := f.workflowTask("Merged before approve, wrong agent")
-	f.await(agents.EventSpawned, heldFor(tk.ID))
-	f.mgr.WaitStarts()
-	s1 := f.session()
-	_ = f.user(s1)
-	dev := f.agentFor(tk.ID)
-	wf, err := f.state.Workflow.Get(ctx, tk.ID)
-	require.NoError(t, err)
-	wf.Stage, wf.Role = "merging", ""
-	require.NoError(t, f.state.Workflow.Upsert(ctx, wf))
-
-	f.roleTurn(s1, func() {
-		err := f.mgr.Review(ctx, ident.AgentPrincipal(dev.ID, tk.ID), "approve", "", "not a reviewer")
-		require.ErrorIs(t, err, agents.ErrNotYourRole)
-	})
+	// The system won't close a task merged without review: a lead with a
+	// reason (or the user) must mark it done.
+	_, err = f.flowChange(ctx, tk.ID, tickets.WorkflowMarkDone{
+		WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorSystem}},
+		Reason:            "merged by hand",
+	}, nil)
+	require.ErrorIs(t, err, tickets.ErrWorkflowRefused)
 }

@@ -1,55 +1,58 @@
-// Package teamflow says which tickets are in the team workflow, for the
-// rules that apply only there. A ticket is in it while workflow.enabled is
-// on and it has a workflow row: rows stay behind when the workflow is
-// turned off, and must not hold a ticket to its rules after that.
+// Package teamflow is the one place slop-bot asks whether a ticket is in the
+// team workflow, and the one place it sends workflow changes to ticketing.
+// The workflow row lives in ticketing; slop-bot keeps no copy of the stage.
 package teamflow
 
 import (
 	"context"
+	"fmt"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/workflow"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
-// Rows is where the workflow rows are kept (state.WorkflowTickets).
-type Rows interface {
-	Find(ctx context.Context, id ident.TicketID) (*state.Workflow, error)
-}
+// Tickets is the ticketing system the workflow uses.
+type Tickets = tickets.TicketingSystem
 
-// Membership answers for the workflow as the config in force has it.
+// Options configures a Membership.
+type Options = workflow.Options
+
+// Effects is what a workflow transition asks slop-bot to carry out.
+type Effects = workflow.Effects
+
+// Membership answers workflow questions for tickets and routes changes to
+// the ticketing chart; the durable journal and effect application are the
+// workflow engine's.
 type Membership struct {
-	rows    Rows
-	enabled func() bool
+	*workflow.Engine
+	tickets Tickets
 }
 
-// New is a Membership over rows; enabled reports workflow.enabled now, so
-// a reload that turns the workflow off takes effect at once.
-func New(rows Rows, enabled func() bool) *Membership {
-	return &Membership{rows: rows, enabled: enabled}
+// New builds a Membership over tickets. Journal, Deliveries, Sessions and
+// Effects may be nil in a read-only test.
+func New(o Options) *Membership {
+	return &Membership{Engine: workflow.New(o), tickets: o.Tickets}
 }
 
-// Of is ticket id's workflow row, or nil when the ticket isn't in the
-// workflow.
-func (m *Membership) Of(ctx context.Context, id ident.TicketID) (*state.Workflow, error) {
-	if m == nil || m.rows == nil || !m.enabled() {
-		return nil, nil
-	}
-	return m.rows.Find(ctx, id)
-}
-
-// In reports whether ticket id is in the workflow.
+// In answers whether ticket id is in the workflow.
 func (m *Membership) In(ctx context.Context, id ident.TicketID) (bool, error) {
+	if m == nil {
+		return false, nil
+	}
 	wf, err := m.Of(ctx, id)
 	return wf != nil, err
 }
 
 // Annotate gives the ticketing rules what only the workflow knows about a
-// change by `by` to ticket id: that the ticket is in it, and its parent
-// when by is the parent agent closing it. Whatever the caller set there is
+// change by by to ticket id: that the ticket is in it, and its parent when
+// by is the parent agent closing it. Whatever the caller set there is
 // replaced: only a workflow row may say either.
 func (m *Membership) Annotate(ctx context.Context, by ident.Principal, id ident.TicketID, ch *tickets.TicketChange) error {
 	ch.InWorkflow, ch.ParentTicket = false, ""
+	if m == nil || m.tickets == nil {
+		return nil
+	}
 	wf, err := m.Of(ctx, id)
 	if err != nil || wf == nil {
 		return err
@@ -63,11 +66,11 @@ func (m *Membership) Annotate(ctx context.Context, by ident.Principal, id ident.
 
 // Parent is the ticket a workflow row's ticket answers to: its parent, or
 // its epic.
-func Parent(wf *state.Workflow) ident.TicketID {
-	if wf.Parent != "" {
-		return wf.Parent
+func Parent(wf *tickets.Workflow) ident.TicketID {
+	if wf == nil {
+		return ""
 	}
-	return wf.EpicID
+	return tickets.WorkflowParent(wf)
 }
 
 // closesOnly reports whether ch marks a ticket done and edits nothing else
@@ -76,4 +79,90 @@ func closesOnly(ch *tickets.TicketChange) bool {
 	return ch.Status != nil && *ch.Status == tickets.StatusDone &&
 		ch.Title == nil && ch.Body == nil && ch.Agent == nil && ch.AutoMerge == nil &&
 		ch.Urgent == nil && ch.Background == nil && ch.Repos == nil && ch.Needs == nil
+}
+
+// Role names in slop-bot's vocabulary.
+const (
+	RoleLead   = "lead"
+	RoleDev    = "dev"
+	RoleReview = "review"
+)
+
+// RoleFor is the role a ticket's current stage needs an agent for, or "".
+func RoleFor(wf *tickets.Workflow) string {
+	if wf == nil {
+		return ""
+	}
+	epic := wf.Ctx.Kind == tickets.WorkflowEpic
+	switch wf.Stage {
+	case tickets.StageLeadIntake, tickets.StageLeadWorking:
+		return RoleLead
+	case tickets.StageDevReady, tickets.StageDevWorking:
+		return RoleDev
+	case tickets.StageChangesRequested:
+		if epic {
+			return RoleLead
+		}
+		return RoleDev
+	case tickets.StageInReview, tickets.StageReviewing:
+		if epic {
+			return RoleLead
+		}
+		return RoleReview
+	case tickets.StageApproved, tickets.StageMerging:
+		if epic || wf.Ctx.Lead != "" {
+			return RoleLead
+		}
+		return ""
+	default:
+		return ""
+	}
+}
+
+// AgentRoleFor is the role an agent started on this ticket itself runs as.
+// A task's lead works on the epic ticket, not the task, so an agent started
+// on a task (even at approved, to answer a person's comment) is a dev; an
+// epic's lead is the lead even while it waits for a person.
+func AgentRoleFor(wf *tickets.Workflow) string {
+	if wf == nil {
+		return ""
+	}
+	if wf.Ctx.Kind == tickets.WorkflowTask {
+		switch wf.Stage {
+		case tickets.StageApproved, tickets.StageMerging:
+			return RoleDev
+		}
+	}
+	if wf.Ctx.Kind == tickets.WorkflowEpic {
+		switch wf.Stage {
+		case tickets.StageInReview, tickets.StageApproved:
+			return RoleLead
+		}
+	}
+	return RoleFor(wf)
+}
+
+// Owner is the agent recorded for role on wf, or "".
+func Owner(wf *tickets.Workflow, role string) ident.AgentID {
+	if wf == nil {
+		return ""
+	}
+	switch role {
+	case RoleLead:
+		return wf.Ctx.Lead
+	case RoleDev:
+		return wf.Ctx.Dev
+	case RoleReview:
+		return wf.Ctx.Reviewer
+	default:
+		return ""
+	}
+}
+
+// Ensure creates a ticket's workflow row as the person the daemon acts for.
+func (m *Membership) Ensure(ctx context.Context, w *tickets.Workflow) (*tickets.Workflow, error) {
+	if w == nil {
+		return nil, fmt.Errorf("%w: workflow is required", tickets.ErrInvalid)
+	}
+	return m.tickets.EnsureWorkflow(ctx, ident.UserPrincipal(), w)
 }

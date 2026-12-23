@@ -22,10 +22,15 @@ func (f *fixture) roleTicket(title, kind, role, stage string) *tickets.Ticket {
 		Title: title, Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusOpen,
 	})
 	require.NoError(f.t, err)
-	_, err = f.state.Workflow.Ensure(context.Background(), &state.Workflow{
-		TicketID: tk.ID, Kind: kind, Role: role, Stage: stage,
+	kindW := tickets.WorkflowTask
+	if kind == "epic" {
+		kindW = tickets.WorkflowEpic
+	}
+	_ = role
+	f.importWorkflow(context.Background(), &tickets.Workflow{
+		Ticket: tk.ID, Stage: tickets.Stage(stage),
+		Ctx: tickets.WorkflowCtx{Kind: kindW},
 	})
-	require.NoError(f.t, err)
 	f.mgr.Kick()
 	return tk
 }
