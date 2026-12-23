@@ -18,6 +18,7 @@ class Bench {
     player: this.player,
     onTranscript: t => this.events.push(["transcript", t.utterance, t.text]),
     onInputFailed: f => this.events.push(["input failed", f.utterance, f.reason]),
+    onSpeechPrepared: e => this.events.push(["prepared", e.playbackId, e.speechClass]),
     onPlaybackEnded: e => this.events.push(["playback", e.playbackId, e.reason, e.failure]),
     onRenewed: () => this.events.push(["renewed"]),
     onEnded: e => this.events.push(["ended", e.reason]),
@@ -136,6 +137,25 @@ describe("speech", () => {
     b.player.onProgress(id, 150);
     expect(b.events).toEqual([["playback", id, "finished", ""]]);
     expect(s.sent.slice(1)).toEqual([100, 150].map(playedSamples => ({ kind: "playback_progress", playbackId: id, playedSamples })));
+  });
+
+  it("asks for a reply by default, and for what else it is told", async () => {
+    const s = await b.open();
+    const plain = b.session.speak("hello");
+    const told = b.session.speak("hm", "amy", { source: "progress", options: { preset: "coach" } });
+    expect(s.sent).toEqual([
+      { kind: "speak", playbackId: plain, voice: "", source: "reply", text: "hello", options: {} },
+      { kind: "speak", playbackId: told, voice: "amy", source: "progress", text: "hm", options: { preset: "coach" } },
+    ]);
+  });
+
+  it("says what is coming, unless it was stopped", async () => {
+    const s = await b.open();
+    const prepared = (playbackId: string) => ({ kind: "speech_prepared" as const, playbackId, speechClass: "failure" as const, fallback: "" });
+    const [kept, stopped] = [b.session.speak("hello"), b.session.speak("hello")];
+    b.session.stopPlayback(stopped);
+    await s.receive(prepared(stopped), prepared(kept));
+    expect(b.events.slice(1)).toEqual([["prepared", kept, "failure"]]);
   });
 
   it("is finished at once when there is nothing to hear", async () => {

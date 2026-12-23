@@ -21,6 +21,8 @@ import (
 	"github.com/lowaa/slop-factory/slop-voice/internal/content"
 	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
 	"github.com/lowaa/slop-factory/slop-voice/internal/service"
+	"github.com/lowaa/slop-factory/slop-voice/internal/speakable"
+	"github.com/lowaa/slop-factory/slop-voice/internal/summary"
 )
 
 // engine is a provider the test scripts.
@@ -53,11 +55,14 @@ func (f *fixedSet) Acquire() (*provider.Set, error) {
 }
 func (*fixedSet) Readiness(context.Context) *service.Readiness { return nil }
 
-type prepareFunc func(context.Context, *Source) (content.Text, error)
+type prepareFunc func(context.Context, *summary.Source) (content.Text, error)
 
-func (f prepareFunc) Prepare(ctx context.Context, s *Source) (content.Text, error) { return f(ctx, s) }
+func (f prepareFunc) Prepare(ctx context.Context, _ *provider.Set, s *summary.Source) (*summary.Speech, error) {
+	words, err := f(ctx, s)
+	return &summary.Speech{Class: speakable.Reply, Text: words}, err
+}
 
-func asWritten(_ context.Context, s *Source) (content.Text, error) { return s.Reply, nil }
+func asWritten(_ context.Context, s *summary.Source) (content.Text, error) { return s.Text, nil }
 
 // talk is one conversation, with the test as its client. It runs in a
 // synctest bubble: time passes only when everything waits.
@@ -67,6 +72,9 @@ type talk struct {
 	prepare Preparer
 	voice   *fixedSet
 	logs    bytes.Buffer
+
+	// prepared is kept out of out, as most tests are about the audio.
+	prepared chan *pb.SpeechPrepared
 
 	in, out chan any
 	gone    chan struct{} // what a real stream's calls end with
@@ -87,6 +95,10 @@ func (k *talk) Receive() (*pb.ConverseRequest, error) {
 }
 
 func (k *talk) Send(res *pb.ConverseResponse) error {
+	if p := res.GetSpeechPrepared(); p != nil {
+		k.prepared <- p
+		return nil
+	}
 	if a := res.GetSpeechAudio(); a != nil {
 		// The server clears its own once it is sent.
 		res = &pb.ConverseResponse{Kind: &pb.ConverseResponse_SpeechAudio{SpeechAudio: &pb.SpeechAudio{PlaybackId: a.GetPlaybackId(), Pcm: bytes.Clone(a.GetPcm())}}}
@@ -100,7 +112,7 @@ func (k *talk) Send(res *pb.ConverseResponse) error {
 }
 
 func newTalk(t *testing.T) *talk {
-	k := &talk{t: t, prepare: prepareFunc(asWritten), voice: &fixedSet{}, in: make(chan any), out: make(chan any, 1000), gone: make(chan struct{}), ended: make(chan error, 1)}
+	k := &talk{t: t, prepare: prepareFunc(asWritten), voice: &fixedSet{}, prepared: make(chan *pb.SpeechPrepared, 1000), in: make(chan any), out: make(chan any, 1000), gone: make(chan struct{}), ended: make(chan error, 1)}
 	k.engine = &engine{
 		rate:       outputRate,
 		transcribe: func(context.Context, *content.Buffer) (content.Text, error) { return content.NewText("hello"), nil },
@@ -382,7 +394,7 @@ func TestAPlayback(t *testing.T) {
 	})
 	bubble(t, "that is stopped cancels what is being prepared", func(t *testing.T, k *talk) {
 		preparing, cancelled := make(chan struct{}), make(chan struct{})
-		k.prepare = prepareFunc(func(ctx context.Context, _ *Source) (content.Text, error) {
+		k.prepare = prepareFunc(func(ctx context.Context, _ *summary.Source) (content.Text, error) {
 			close(preparing)
 			<-ctx.Done()
 			close(cancelled)
@@ -408,14 +420,14 @@ func TestAPlayback(t *testing.T) {
 		assert.Equal(t, pb.PlaybackEndReason_PLAYBACK_END_REASON_STOPPED, k.next().GetPlaybackEnded().GetReason())
 	})
 	bubble(t, "that fails says why, and the next is said", func(t *testing.T, k *talk) {
-		k.prepare = prepareFunc(func(_ context.Context, s *Source) (content.Text, error) {
-			switch s.Reply.Reveal() {
+		k.prepare = prepareFunc(func(_ context.Context, s *summary.Source) (content.Text, error) {
+			switch s.Text.Reveal() {
 			case "panic":
 				panic("MARKER")
 			case "refuse":
-				return NotAvailable{}.Prepare(t.Context(), s)
+				return content.Text{}, summary.ErrOptions
 			}
-			return s.Reply, nil
+			return s.Text, nil
 		})
 		k.engine.synthesise = func(_ context.Context, s *provider.Speech, _ provider.Sink) error {
 			if s.Text.Reveal() == "fail" {
@@ -424,7 +436,7 @@ func TestAPlayback(t *testing.T) {
 			return nil
 		}
 		k.started()
-		for text, want := range map[string]string{"panic": "internal", "refuse": "speech_unavailable", "fail": "internal"} {
+		for text, want := range map[string]string{"panic": "internal", "refuse": "no_such_option", "fail": "internal"} {
 			k.send(speak(text, text))
 			ended := k.next().GetPlaybackEnded()
 			assert.Equal(t, pb.PlaybackEndReason_PLAYBACK_END_REASON_FAILED, ended.GetReason())

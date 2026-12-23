@@ -72,6 +72,286 @@ func (Encoding) EnumDescriptor() ([]byte, []int) {
 	return file_slopvoice_v1_voice_proto_rawDescGZIP(), []int{0}
 }
 
+type SpeechPreset int32
+
+const (
+	// Concise.
+	SpeechPreset_SPEECH_PRESET_UNSPECIFIED     SpeechPreset = 0
+	SpeechPreset_SPEECH_PRESET_CONCISE         SpeechPreset = 1
+	SpeechPreset_SPEECH_PRESET_COACH           SpeechPreset = 2
+	SpeechPreset_SPEECH_PRESET_PAIR_PROGRAMMER SpeechPreset = 3
+	SpeechPreset_SPEECH_PRESET_STATUS_ONLY     SpeechPreset = 4
+)
+
+// Enum value maps for SpeechPreset.
+var (
+	SpeechPreset_name = map[int32]string{
+		0: "SPEECH_PRESET_UNSPECIFIED",
+		1: "SPEECH_PRESET_CONCISE",
+		2: "SPEECH_PRESET_COACH",
+		3: "SPEECH_PRESET_PAIR_PROGRAMMER",
+		4: "SPEECH_PRESET_STATUS_ONLY",
+	}
+	SpeechPreset_value = map[string]int32{
+		"SPEECH_PRESET_UNSPECIFIED":     0,
+		"SPEECH_PRESET_CONCISE":         1,
+		"SPEECH_PRESET_COACH":           2,
+		"SPEECH_PRESET_PAIR_PROGRAMMER": 3,
+		"SPEECH_PRESET_STATUS_ONLY":     4,
+	}
+)
+
+func (x SpeechPreset) Enum() *SpeechPreset {
+	p := new(SpeechPreset)
+	*p = x
+	return p
+}
+
+func (x SpeechPreset) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (SpeechPreset) Descriptor() protoreflect.EnumDescriptor {
+	return file_slopvoice_v1_voice_proto_enumTypes[1].Descriptor()
+}
+
+func (SpeechPreset) Type() protoreflect.EnumType {
+	return &file_slopvoice_v1_voice_proto_enumTypes[1]
+}
+
+func (x SpeechPreset) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use SpeechPreset.Descriptor instead.
+func (SpeechPreset) EnumDescriptor() ([]byte, []int) {
+	return file_slopvoice_v1_voice_proto_rawDescGZIP(), []int{1}
+}
+
+type SpeechVerbosity int32
+
+const (
+	// Normal.
+	SpeechVerbosity_SPEECH_VERBOSITY_UNSPECIFIED SpeechVerbosity = 0
+	SpeechVerbosity_SPEECH_VERBOSITY_BRIEF       SpeechVerbosity = 1
+	SpeechVerbosity_SPEECH_VERBOSITY_NORMAL      SpeechVerbosity = 2
+	SpeechVerbosity_SPEECH_VERBOSITY_DETAILED    SpeechVerbosity = 3
+)
+
+// Enum value maps for SpeechVerbosity.
+var (
+	SpeechVerbosity_name = map[int32]string{
+		0: "SPEECH_VERBOSITY_UNSPECIFIED",
+		1: "SPEECH_VERBOSITY_BRIEF",
+		2: "SPEECH_VERBOSITY_NORMAL",
+		3: "SPEECH_VERBOSITY_DETAILED",
+	}
+	SpeechVerbosity_value = map[string]int32{
+		"SPEECH_VERBOSITY_UNSPECIFIED": 0,
+		"SPEECH_VERBOSITY_BRIEF":       1,
+		"SPEECH_VERBOSITY_NORMAL":      2,
+		"SPEECH_VERBOSITY_DETAILED":    3,
+	}
+)
+
+func (x SpeechVerbosity) Enum() *SpeechVerbosity {
+	p := new(SpeechVerbosity)
+	*p = x
+	return p
+}
+
+func (x SpeechVerbosity) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (SpeechVerbosity) Descriptor() protoreflect.EnumDescriptor {
+	return file_slopvoice_v1_voice_proto_enumTypes[2].Descriptor()
+}
+
+func (SpeechVerbosity) Type() protoreflect.EnumType {
+	return &file_slopvoice_v1_voice_proto_enumTypes[2]
+}
+
+func (x SpeechVerbosity) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use SpeechVerbosity.Descriptor instead.
+func (SpeechVerbosity) EnumDescriptor() ([]byte, []int) {
+	return file_slopvoice_v1_voice_proto_rawDescGZIP(), []int{2}
+}
+
+type SpeechTone int32
+
+const (
+	// Neutral.
+	SpeechTone_SPEECH_TONE_UNSPECIFIED SpeechTone = 0
+	SpeechTone_SPEECH_TONE_NEUTRAL     SpeechTone = 1
+	SpeechTone_SPEECH_TONE_FRIENDLY    SpeechTone = 2
+	SpeechTone_SPEECH_TONE_FORMAL      SpeechTone = 3
+)
+
+// Enum value maps for SpeechTone.
+var (
+	SpeechTone_name = map[int32]string{
+		0: "SPEECH_TONE_UNSPECIFIED",
+		1: "SPEECH_TONE_NEUTRAL",
+		2: "SPEECH_TONE_FRIENDLY",
+		3: "SPEECH_TONE_FORMAL",
+	}
+	SpeechTone_value = map[string]int32{
+		"SPEECH_TONE_UNSPECIFIED": 0,
+		"SPEECH_TONE_NEUTRAL":     1,
+		"SPEECH_TONE_FRIENDLY":    2,
+		"SPEECH_TONE_FORMAL":      3,
+	}
+)
+
+func (x SpeechTone) Enum() *SpeechTone {
+	p := new(SpeechTone)
+	*p = x
+	return p
+}
+
+func (x SpeechTone) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (SpeechTone) Descriptor() protoreflect.EnumDescriptor {
+	return file_slopvoice_v1_voice_proto_enumTypes[3].Descriptor()
+}
+
+func (SpeechTone) Type() protoreflect.EnumType {
+	return &file_slopvoice_v1_voice_proto_enumTypes[3]
+}
+
+func (x SpeechTone) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use SpeechTone.Descriptor instead.
+func (SpeechTone) EnumDescriptor() ([]byte, []int) {
+	return file_slopvoice_v1_voice_proto_rawDescGZIP(), []int{3}
+}
+
+type SpeechCode int32
+
+const (
+	// Cue.
+	SpeechCode_SPEECH_CODE_UNSPECIFIED SpeechCode = 0
+	// Only mention that there is something on screen.
+	SpeechCode_SPEECH_CODE_CUE SpeechCode = 1
+	// Say what the code does. It is never read out.
+	SpeechCode_SPEECH_CODE_DESCRIBED SpeechCode = 2
+)
+
+// Enum value maps for SpeechCode.
+var (
+	SpeechCode_name = map[int32]string{
+		0: "SPEECH_CODE_UNSPECIFIED",
+		1: "SPEECH_CODE_CUE",
+		2: "SPEECH_CODE_DESCRIBED",
+	}
+	SpeechCode_value = map[string]int32{
+		"SPEECH_CODE_UNSPECIFIED": 0,
+		"SPEECH_CODE_CUE":         1,
+		"SPEECH_CODE_DESCRIBED":   2,
+	}
+)
+
+func (x SpeechCode) Enum() *SpeechCode {
+	p := new(SpeechCode)
+	*p = x
+	return p
+}
+
+func (x SpeechCode) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (SpeechCode) Descriptor() protoreflect.EnumDescriptor {
+	return file_slopvoice_v1_voice_proto_enumTypes[4].Descriptor()
+}
+
+func (SpeechCode) Type() protoreflect.EnumType {
+	return &file_slopvoice_v1_voice_proto_enumTypes[4]
+}
+
+func (x SpeechCode) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use SpeechCode.Descriptor instead.
+func (SpeechCode) EnumDescriptor() ([]byte, []int) {
+	return file_slopvoice_v1_voice_proto_rawDescGZIP(), []int{4}
+}
+
+type SpeechClass int32
+
+const (
+	SpeechClass_SPEECH_CLASS_UNSPECIFIED SpeechClass = 0
+	// Nothing is worth saying. The playback ends as finished, with no audio.
+	SpeechClass_SPEECH_CLASS_NONE SpeechClass = 1
+	// A question, or something waiting for approval.
+	SpeechClass_SPEECH_CLASS_DECISION  SpeechClass = 2
+	SpeechClass_SPEECH_CLASS_FAILURE   SpeechClass = 3
+	SpeechClass_SPEECH_CLASS_BLOCKER   SpeechClass = 4
+	SpeechClass_SPEECH_CLASS_WARNING   SpeechClass = 5
+	SpeechClass_SPEECH_CLASS_MILESTONE SpeechClass = 6
+	SpeechClass_SPEECH_CLASS_REPLY     SpeechClass = 7
+)
+
+// Enum value maps for SpeechClass.
+var (
+	SpeechClass_name = map[int32]string{
+		0: "SPEECH_CLASS_UNSPECIFIED",
+		1: "SPEECH_CLASS_NONE",
+		2: "SPEECH_CLASS_DECISION",
+		3: "SPEECH_CLASS_FAILURE",
+		4: "SPEECH_CLASS_BLOCKER",
+		5: "SPEECH_CLASS_WARNING",
+		6: "SPEECH_CLASS_MILESTONE",
+		7: "SPEECH_CLASS_REPLY",
+	}
+	SpeechClass_value = map[string]int32{
+		"SPEECH_CLASS_UNSPECIFIED": 0,
+		"SPEECH_CLASS_NONE":        1,
+		"SPEECH_CLASS_DECISION":    2,
+		"SPEECH_CLASS_FAILURE":     3,
+		"SPEECH_CLASS_BLOCKER":     4,
+		"SPEECH_CLASS_WARNING":     5,
+		"SPEECH_CLASS_MILESTONE":   6,
+		"SPEECH_CLASS_REPLY":       7,
+	}
+)
+
+func (x SpeechClass) Enum() *SpeechClass {
+	p := new(SpeechClass)
+	*p = x
+	return p
+}
+
+func (x SpeechClass) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (SpeechClass) Descriptor() protoreflect.EnumDescriptor {
+	return file_slopvoice_v1_voice_proto_enumTypes[5].Descriptor()
+}
+
+func (SpeechClass) Type() protoreflect.EnumType {
+	return &file_slopvoice_v1_voice_proto_enumTypes[5]
+}
+
+func (x SpeechClass) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use SpeechClass.Descriptor instead.
+func (SpeechClass) EnumDescriptor() ([]byte, []int) {
+	return file_slopvoice_v1_voice_proto_rawDescGZIP(), []int{5}
+}
+
 type PlaybackEndReason int32
 
 const (
@@ -114,11 +394,11 @@ func (x PlaybackEndReason) String() string {
 }
 
 func (PlaybackEndReason) Descriptor() protoreflect.EnumDescriptor {
-	return file_slopvoice_v1_voice_proto_enumTypes[1].Descriptor()
+	return file_slopvoice_v1_voice_proto_enumTypes[6].Descriptor()
 }
 
 func (PlaybackEndReason) Type() protoreflect.EnumType {
-	return &file_slopvoice_v1_voice_proto_enumTypes[1]
+	return &file_slopvoice_v1_voice_proto_enumTypes[6]
 }
 
 func (x PlaybackEndReason) Number() protoreflect.EnumNumber {
@@ -127,7 +407,7 @@ func (x PlaybackEndReason) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use PlaybackEndReason.Descriptor instead.
 func (PlaybackEndReason) EnumDescriptor() ([]byte, []int) {
-	return file_slopvoice_v1_voice_proto_rawDescGZIP(), []int{1}
+	return file_slopvoice_v1_voice_proto_rawDescGZIP(), []int{6}
 }
 
 type ComponentState int32
@@ -169,11 +449,11 @@ func (x ComponentState) String() string {
 }
 
 func (ComponentState) Descriptor() protoreflect.EnumDescriptor {
-	return file_slopvoice_v1_voice_proto_enumTypes[2].Descriptor()
+	return file_slopvoice_v1_voice_proto_enumTypes[7].Descriptor()
 }
 
 func (ComponentState) Type() protoreflect.EnumType {
-	return &file_slopvoice_v1_voice_proto_enumTypes[2]
+	return &file_slopvoice_v1_voice_proto_enumTypes[7]
 }
 
 func (x ComponentState) Number() protoreflect.EnumNumber {
@@ -182,7 +462,7 @@ func (x ComponentState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ComponentState.Descriptor instead.
 func (ComponentState) EnumDescriptor() ([]byte, []int) {
-	return file_slopvoice_v1_voice_proto_rawDescGZIP(), []int{2}
+	return file_slopvoice_v1_voice_proto_rawDescGZIP(), []int{7}
 }
 
 // ConverseRequest is one message from the browser. Start comes first, once.
@@ -361,6 +641,7 @@ type ConverseResponse struct {
 	//	*ConverseResponse_SpeechAudio
 	//	*ConverseResponse_PlaybackEnded
 	//	*ConverseResponse_Heartbeat
+	//	*ConverseResponse_SpeechPrepared
 	Kind          isConverseResponse_Kind `protobuf_oneof:"kind"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -466,6 +747,15 @@ func (x *ConverseResponse) GetHeartbeat() *Heartbeat {
 	return nil
 }
 
+func (x *ConverseResponse) GetSpeechPrepared() *SpeechPrepared {
+	if x != nil {
+		if x, ok := x.Kind.(*ConverseResponse_SpeechPrepared); ok {
+			return x.SpeechPrepared
+		}
+	}
+	return nil
+}
+
 type isConverseResponse_Kind interface {
 	isConverseResponse_Kind()
 }
@@ -498,6 +788,10 @@ type ConverseResponse_Heartbeat struct {
 	Heartbeat *Heartbeat `protobuf:"bytes,7,opt,name=heartbeat,proto3,oneof"`
 }
 
+type ConverseResponse_SpeechPrepared struct {
+	SpeechPrepared *SpeechPrepared `protobuf:"bytes,8,opt,name=speech_prepared,json=speechPrepared,proto3,oneof"`
+}
+
 func (*ConverseResponse_Ready) isConverseResponse_Kind() {}
 
 func (*ConverseResponse_InputProgress) isConverseResponse_Kind() {}
@@ -511,6 +805,8 @@ func (*ConverseResponse_SpeechAudio) isConverseResponse_Kind() {}
 func (*ConverseResponse_PlaybackEnded) isConverseResponse_Kind() {}
 
 func (*ConverseResponse_Heartbeat) isConverseResponse_Kind() {}
+
+func (*ConverseResponse_SpeechPrepared) isConverseResponse_Kind() {}
 
 type AudioFormat struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -938,9 +1234,13 @@ type Speak struct {
 	// Types that are valid to be assigned to Source:
 	//
 	//	*Speak_Reply
+	//	*Speak_Progress
+	//	*Speak_Approval
 	Source isSpeak_Source `protobuf_oneof:"source"`
 	// Blank for the default voice.
-	Voice         string `protobuf:"bytes,3,opt,name=voice,proto3" json:"voice,omitempty"`
+	Voice string `protobuf:"bytes,3,opt,name=voice,proto3" json:"voice,omitempty"`
+	// How to put it, this time only: the server keeps none of it.
+	Options       *SpeechOptions `protobuf:"bytes,6,opt,name=options,proto3" json:"options,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -998,11 +1298,36 @@ func (x *Speak) GetReply() *ReplySource {
 	return nil
 }
 
+func (x *Speak) GetProgress() *ProgressSource {
+	if x != nil {
+		if x, ok := x.Source.(*Speak_Progress); ok {
+			return x.Progress
+		}
+	}
+	return nil
+}
+
+func (x *Speak) GetApproval() *ApprovalSource {
+	if x != nil {
+		if x, ok := x.Source.(*Speak_Approval); ok {
+			return x.Approval
+		}
+	}
+	return nil
+}
+
 func (x *Speak) GetVoice() string {
 	if x != nil {
 		return x.Voice
 	}
 	return ""
+}
+
+func (x *Speak) GetOptions() *SpeechOptions {
+	if x != nil {
+		return x.Options
+	}
+	return nil
 }
 
 type isSpeak_Source interface {
@@ -1013,8 +1338,21 @@ type Speak_Reply struct {
 	Reply *ReplySource `protobuf:"bytes,2,opt,name=reply,proto3,oneof"`
 }
 
+type Speak_Progress struct {
+	Progress *ProgressSource `protobuf:"bytes,4,opt,name=progress,proto3,oneof"`
+}
+
+type Speak_Approval struct {
+	Approval *ApprovalSource `protobuf:"bytes,5,opt,name=approval,proto3,oneof"`
+}
+
 func (*Speak_Reply) isSpeak_Source() {}
 
+func (*Speak_Progress) isSpeak_Source() {}
+
+func (*Speak_Approval) isSpeak_Source() {}
+
+// ReplySource is an agent's finished reply, whole and as written.
 type ReplySource struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Text          string                 `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
@@ -1059,6 +1397,250 @@ func (x *ReplySource) GetText() string {
 	return ""
 }
 
+// ProgressSource is a message an agent sent while it works. Most have nothing
+// worth saying.
+type ProgressSource struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Text          string                 `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProgressSource) Reset() {
+	*x = ProgressSource{}
+	mi := &file_slopvoice_v1_voice_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProgressSource) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProgressSource) ProtoMessage() {}
+
+func (x *ProgressSource) ProtoReflect() protoreflect.Message {
+	mi := &file_slopvoice_v1_voice_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProgressSource.ProtoReflect.Descriptor instead.
+func (*ProgressSource) Descriptor() ([]byte, []int) {
+	return file_slopvoice_v1_voice_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *ProgressSource) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+// ApprovalSource is an agent waiting to be allowed something. The text says
+// what, in the page's words.
+type ApprovalSource struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Text          string                 `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ApprovalSource) Reset() {
+	*x = ApprovalSource{}
+	mi := &file_slopvoice_v1_voice_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ApprovalSource) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ApprovalSource) ProtoMessage() {}
+
+func (x *ApprovalSource) ProtoReflect() protoreflect.Message {
+	mi := &file_slopvoice_v1_voice_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ApprovalSource.ProtoReflect.Descriptor instead.
+func (*ApprovalSource) Descriptor() ([]byte, []int) {
+	return file_slopvoice_v1_voice_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *ApprovalSource) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+// SpeechOptions never keep back a failure, a warning or a question.
+type SpeechOptions struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Preset    SpeechPreset           `protobuf:"varint,1,opt,name=preset,proto3,enum=slopvoice.v1.SpeechPreset" json:"preset,omitempty"`
+	Verbosity SpeechVerbosity        `protobuf:"varint,2,opt,name=verbosity,proto3,enum=slopvoice.v1.SpeechVerbosity" json:"verbosity,omitempty"`
+	Tone      SpeechTone             `protobuf:"varint,3,opt,name=tone,proto3,enum=slopvoice.v1.SpeechTone" json:"tone,omitempty"`
+	Code      SpeechCode             `protobuf:"varint,4,opt,name=code,proto3,enum=slopvoice.v1.SpeechCode" json:"code,omitempty"`
+	// Spellings of people and projects to keep to: at most 20, of 40
+	// characters.
+	Names []string `protobuf:"bytes,5,rep,name=names,proto3" json:"names,omitempty"`
+	// The listener asked for more than was said the first time.
+	MoreDetail    bool `protobuf:"varint,6,opt,name=more_detail,json=moreDetail,proto3" json:"more_detail,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SpeechOptions) Reset() {
+	*x = SpeechOptions{}
+	mi := &file_slopvoice_v1_voice_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SpeechOptions) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SpeechOptions) ProtoMessage() {}
+
+func (x *SpeechOptions) ProtoReflect() protoreflect.Message {
+	mi := &file_slopvoice_v1_voice_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SpeechOptions.ProtoReflect.Descriptor instead.
+func (*SpeechOptions) Descriptor() ([]byte, []int) {
+	return file_slopvoice_v1_voice_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *SpeechOptions) GetPreset() SpeechPreset {
+	if x != nil {
+		return x.Preset
+	}
+	return SpeechPreset_SPEECH_PRESET_UNSPECIFIED
+}
+
+func (x *SpeechOptions) GetVerbosity() SpeechVerbosity {
+	if x != nil {
+		return x.Verbosity
+	}
+	return SpeechVerbosity_SPEECH_VERBOSITY_UNSPECIFIED
+}
+
+func (x *SpeechOptions) GetTone() SpeechTone {
+	if x != nil {
+		return x.Tone
+	}
+	return SpeechTone_SPEECH_TONE_UNSPECIFIED
+}
+
+func (x *SpeechOptions) GetCode() SpeechCode {
+	if x != nil {
+		return x.Code
+	}
+	return SpeechCode_SPEECH_CODE_UNSPECIFIED
+}
+
+func (x *SpeechOptions) GetNames() []string {
+	if x != nil {
+		return x.Names
+	}
+	return nil
+}
+
+func (x *SpeechOptions) GetMoreDetail() bool {
+	if x != nil {
+		return x.MoreDetail
+	}
+	return false
+}
+
+// SpeechPrepared comes before a playback's audio. A page that doesn't want
+// this class said now stops the playback.
+type SpeechPrepared struct {
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	PlaybackId  string                 `protobuf:"bytes,1,opt,name=playback_id,json=playbackId,proto3" json:"playback_id,omitempty"`
+	SpeechClass SpeechClass            `protobuf:"varint,2,opt,name=speech_class,json=speechClass,proto3,enum=slopvoice.v1.SpeechClass" json:"speech_class,omitempty"`
+	// Why the summariser's words aren't used, as in Component. Then only what
+	// must be heard is said. Blank when all is well.
+	Fallback      string `protobuf:"bytes,3,opt,name=fallback,proto3" json:"fallback,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SpeechPrepared) Reset() {
+	*x = SpeechPrepared{}
+	mi := &file_slopvoice_v1_voice_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SpeechPrepared) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SpeechPrepared) ProtoMessage() {}
+
+func (x *SpeechPrepared) ProtoReflect() protoreflect.Message {
+	mi := &file_slopvoice_v1_voice_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SpeechPrepared.ProtoReflect.Descriptor instead.
+func (*SpeechPrepared) Descriptor() ([]byte, []int) {
+	return file_slopvoice_v1_voice_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *SpeechPrepared) GetPlaybackId() string {
+	if x != nil {
+		return x.PlaybackId
+	}
+	return ""
+}
+
+func (x *SpeechPrepared) GetSpeechClass() SpeechClass {
+	if x != nil {
+		return x.SpeechClass
+	}
+	return SpeechClass_SPEECH_CLASS_UNSPECIFIED
+}
+
+func (x *SpeechPrepared) GetFallback() string {
+	if x != nil {
+		return x.Fallback
+	}
+	return ""
+}
+
 // StopPlayback ends a playback, and whatever is still being prepared for it.
 type StopPlayback struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -1069,7 +1651,7 @@ type StopPlayback struct {
 
 func (x *StopPlayback) Reset() {
 	*x = StopPlayback{}
-	mi := &file_slopvoice_v1_voice_proto_msgTypes[12]
+	mi := &file_slopvoice_v1_voice_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1081,7 +1663,7 @@ func (x *StopPlayback) String() string {
 func (*StopPlayback) ProtoMessage() {}
 
 func (x *StopPlayback) ProtoReflect() protoreflect.Message {
-	mi := &file_slopvoice_v1_voice_proto_msgTypes[12]
+	mi := &file_slopvoice_v1_voice_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1094,7 +1676,7 @@ func (x *StopPlayback) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopPlayback.ProtoReflect.Descriptor instead.
 func (*StopPlayback) Descriptor() ([]byte, []int) {
-	return file_slopvoice_v1_voice_proto_rawDescGZIP(), []int{12}
+	return file_slopvoice_v1_voice_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *StopPlayback) GetPlaybackId() string {
@@ -1116,7 +1698,7 @@ type PlaybackProgress struct {
 
 func (x *PlaybackProgress) Reset() {
 	*x = PlaybackProgress{}
-	mi := &file_slopvoice_v1_voice_proto_msgTypes[13]
+	mi := &file_slopvoice_v1_voice_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1128,7 +1710,7 @@ func (x *PlaybackProgress) String() string {
 func (*PlaybackProgress) ProtoMessage() {}
 
 func (x *PlaybackProgress) ProtoReflect() protoreflect.Message {
-	mi := &file_slopvoice_v1_voice_proto_msgTypes[13]
+	mi := &file_slopvoice_v1_voice_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1141,7 +1723,7 @@ func (x *PlaybackProgress) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlaybackProgress.ProtoReflect.Descriptor instead.
 func (*PlaybackProgress) Descriptor() ([]byte, []int) {
-	return file_slopvoice_v1_voice_proto_rawDescGZIP(), []int{13}
+	return file_slopvoice_v1_voice_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *PlaybackProgress) GetPlaybackId() string {
@@ -1168,7 +1750,7 @@ type SpeechAudio struct {
 
 func (x *SpeechAudio) Reset() {
 	*x = SpeechAudio{}
-	mi := &file_slopvoice_v1_voice_proto_msgTypes[14]
+	mi := &file_slopvoice_v1_voice_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1180,7 +1762,7 @@ func (x *SpeechAudio) String() string {
 func (*SpeechAudio) ProtoMessage() {}
 
 func (x *SpeechAudio) ProtoReflect() protoreflect.Message {
-	mi := &file_slopvoice_v1_voice_proto_msgTypes[14]
+	mi := &file_slopvoice_v1_voice_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1193,7 +1775,7 @@ func (x *SpeechAudio) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SpeechAudio.ProtoReflect.Descriptor instead.
 func (*SpeechAudio) Descriptor() ([]byte, []int) {
-	return file_slopvoice_v1_voice_proto_rawDescGZIP(), []int{14}
+	return file_slopvoice_v1_voice_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *SpeechAudio) GetPlaybackId() string {
@@ -1215,7 +1797,7 @@ type PlaybackEnded struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
 	PlaybackId string                 `protobuf:"bytes,1,opt,name=playback_id,json=playbackId,proto3" json:"playback_id,omitempty"`
 	Reason     PlaybackEndReason      `protobuf:"varint,2,opt,name=reason,proto3,enum=slopvoice.v1.PlaybackEndReason" json:"reason,omitempty"`
-	// For FAILED, a fixed code: speech_unavailable, no_such_voice, or a
+	// For FAILED, a fixed code: no_such_voice, no_such_option, or a
 	// provider's reason as in Component.
 	Failure       string `protobuf:"bytes,3,opt,name=failure,proto3" json:"failure,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -1224,7 +1806,7 @@ type PlaybackEnded struct {
 
 func (x *PlaybackEnded) Reset() {
 	*x = PlaybackEnded{}
-	mi := &file_slopvoice_v1_voice_proto_msgTypes[15]
+	mi := &file_slopvoice_v1_voice_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1236,7 +1818,7 @@ func (x *PlaybackEnded) String() string {
 func (*PlaybackEnded) ProtoMessage() {}
 
 func (x *PlaybackEnded) ProtoReflect() protoreflect.Message {
-	mi := &file_slopvoice_v1_voice_proto_msgTypes[15]
+	mi := &file_slopvoice_v1_voice_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1249,7 +1831,7 @@ func (x *PlaybackEnded) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlaybackEnded.ProtoReflect.Descriptor instead.
 func (*PlaybackEnded) Descriptor() ([]byte, []int) {
-	return file_slopvoice_v1_voice_proto_rawDescGZIP(), []int{15}
+	return file_slopvoice_v1_voice_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *PlaybackEnded) GetPlaybackId() string {
@@ -1282,7 +1864,7 @@ type Heartbeat struct {
 
 func (x *Heartbeat) Reset() {
 	*x = Heartbeat{}
-	mi := &file_slopvoice_v1_voice_proto_msgTypes[16]
+	mi := &file_slopvoice_v1_voice_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1294,7 +1876,7 @@ func (x *Heartbeat) String() string {
 func (*Heartbeat) ProtoMessage() {}
 
 func (x *Heartbeat) ProtoReflect() protoreflect.Message {
-	mi := &file_slopvoice_v1_voice_proto_msgTypes[16]
+	mi := &file_slopvoice_v1_voice_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1307,7 +1889,7 @@ func (x *Heartbeat) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Heartbeat.ProtoReflect.Descriptor instead.
 func (*Heartbeat) Descriptor() ([]byte, []int) {
-	return file_slopvoice_v1_voice_proto_rawDescGZIP(), []int{16}
+	return file_slopvoice_v1_voice_proto_rawDescGZIP(), []int{20}
 }
 
 type GetReadinessRequest struct {
@@ -1318,7 +1900,7 @@ type GetReadinessRequest struct {
 
 func (x *GetReadinessRequest) Reset() {
 	*x = GetReadinessRequest{}
-	mi := &file_slopvoice_v1_voice_proto_msgTypes[17]
+	mi := &file_slopvoice_v1_voice_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1330,7 +1912,7 @@ func (x *GetReadinessRequest) String() string {
 func (*GetReadinessRequest) ProtoMessage() {}
 
 func (x *GetReadinessRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_slopvoice_v1_voice_proto_msgTypes[17]
+	mi := &file_slopvoice_v1_voice_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1343,7 +1925,7 @@ func (x *GetReadinessRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetReadinessRequest.ProtoReflect.Descriptor instead.
 func (*GetReadinessRequest) Descriptor() ([]byte, []int) {
-	return file_slopvoice_v1_voice_proto_rawDescGZIP(), []int{17}
+	return file_slopvoice_v1_voice_proto_rawDescGZIP(), []int{21}
 }
 
 type GetReadinessResponse struct {
@@ -1356,7 +1938,7 @@ type GetReadinessResponse struct {
 
 func (x *GetReadinessResponse) Reset() {
 	*x = GetReadinessResponse{}
-	mi := &file_slopvoice_v1_voice_proto_msgTypes[18]
+	mi := &file_slopvoice_v1_voice_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1368,7 +1950,7 @@ func (x *GetReadinessResponse) String() string {
 func (*GetReadinessResponse) ProtoMessage() {}
 
 func (x *GetReadinessResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_slopvoice_v1_voice_proto_msgTypes[18]
+	mi := &file_slopvoice_v1_voice_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1381,7 +1963,7 @@ func (x *GetReadinessResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetReadinessResponse.ProtoReflect.Descriptor instead.
 func (*GetReadinessResponse) Descriptor() ([]byte, []int) {
-	return file_slopvoice_v1_voice_proto_rawDescGZIP(), []int{18}
+	return file_slopvoice_v1_voice_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *GetReadinessResponse) GetReady() bool {
@@ -1411,7 +1993,7 @@ type Component struct {
 
 func (x *Component) Reset() {
 	*x = Component{}
-	mi := &file_slopvoice_v1_voice_proto_msgTypes[19]
+	mi := &file_slopvoice_v1_voice_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1423,7 +2005,7 @@ func (x *Component) String() string {
 func (*Component) ProtoMessage() {}
 
 func (x *Component) ProtoReflect() protoreflect.Message {
-	mi := &file_slopvoice_v1_voice_proto_msgTypes[19]
+	mi := &file_slopvoice_v1_voice_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1436,7 +2018,7 @@ func (x *Component) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Component.ProtoReflect.Descriptor instead.
 func (*Component) Descriptor() ([]byte, []int) {
-	return file_slopvoice_v1_voice_proto_rawDescGZIP(), []int{19}
+	return file_slopvoice_v1_voice_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *Component) GetKind() string {
@@ -1475,7 +2057,7 @@ const file_slopvoice_v1_voice_proto_rawDesc = "" +
 	"\rstop_playback\x18\x05 \x01(\v2\x1a.slopvoice.v1.StopPlaybackH\x00R\fstopPlayback\x12M\n" +
 	"\x11playback_progress\x18\x06 \x01(\v2\x1e.slopvoice.v1.PlaybackProgressH\x00R\x10playbackProgress\x127\n" +
 	"\theartbeat\x18\a \x01(\v2\x17.slopvoice.v1.HeartbeatH\x00R\theartbeatB\x06\n" +
-	"\x04kind\"\xc8\x03\n" +
+	"\x04kind\"\x91\x04\n" +
 	"\x10ConverseResponse\x12+\n" +
 	"\x05ready\x18\x01 \x01(\v2\x13.slopvoice.v1.ReadyH\x00R\x05ready\x12D\n" +
 	"\x0einput_progress\x18\x02 \x01(\v2\x1b.slopvoice.v1.InputProgressH\x00R\rinputProgress\x12:\n" +
@@ -1485,7 +2067,8 @@ const file_slopvoice_v1_voice_proto_rawDesc = "" +
 	"\finput_failed\x18\x04 \x01(\v2\x19.slopvoice.v1.InputFailedH\x00R\vinputFailed\x12>\n" +
 	"\fspeech_audio\x18\x05 \x01(\v2\x19.slopvoice.v1.SpeechAudioH\x00R\vspeechAudio\x12D\n" +
 	"\x0eplayback_ended\x18\x06 \x01(\v2\x1b.slopvoice.v1.PlaybackEndedH\x00R\rplaybackEnded\x127\n" +
-	"\theartbeat\x18\a \x01(\v2\x17.slopvoice.v1.HeartbeatH\x00R\theartbeatB\x06\n" +
+	"\theartbeat\x18\a \x01(\v2\x17.slopvoice.v1.HeartbeatH\x00R\theartbeat\x12G\n" +
+	"\x0fspeech_prepared\x18\b \x01(\v2\x1c.slopvoice.v1.SpeechPreparedH\x00R\x0espeechPreparedB\x06\n" +
 	"\x04kind\"b\n" +
 	"\vAudioFormat\x122\n" +
 	"\bencoding\x18\x01 \x01(\x0e2\x16.slopvoice.v1.EncodingR\bencoding\x12\x1f\n" +
@@ -1512,15 +2095,35 @@ const file_slopvoice_v1_voice_proto_rawDesc = "" +
 	"\x05final\x18\x03 \x01(\bR\x05final\"C\n" +
 	"\vInputFailed\x12\x1c\n" +
 	"\tutterance\x18\x01 \x01(\x03R\tutterance\x12\x16\n" +
-	"\x06reason\x18\x02 \x01(\tR\x06reason\"{\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\"\xaa\x02\n" +
 	"\x05Speak\x12\x1f\n" +
 	"\vplayback_id\x18\x01 \x01(\tR\n" +
 	"playbackId\x121\n" +
-	"\x05reply\x18\x02 \x01(\v2\x19.slopvoice.v1.ReplySourceH\x00R\x05reply\x12\x14\n" +
-	"\x05voice\x18\x03 \x01(\tR\x05voiceB\b\n" +
+	"\x05reply\x18\x02 \x01(\v2\x19.slopvoice.v1.ReplySourceH\x00R\x05reply\x12:\n" +
+	"\bprogress\x18\x04 \x01(\v2\x1c.slopvoice.v1.ProgressSourceH\x00R\bprogress\x12:\n" +
+	"\bapproval\x18\x05 \x01(\v2\x1c.slopvoice.v1.ApprovalSourceH\x00R\bapproval\x12\x14\n" +
+	"\x05voice\x18\x03 \x01(\tR\x05voice\x125\n" +
+	"\aoptions\x18\x06 \x01(\v2\x1b.slopvoice.v1.SpeechOptionsR\aoptionsB\b\n" +
 	"\x06source\"!\n" +
 	"\vReplySource\x12\x12\n" +
-	"\x04text\x18\x01 \x01(\tR\x04text\"/\n" +
+	"\x04text\x18\x01 \x01(\tR\x04text\"$\n" +
+	"\x0eProgressSource\x12\x12\n" +
+	"\x04text\x18\x01 \x01(\tR\x04text\"$\n" +
+	"\x0eApprovalSource\x12\x12\n" +
+	"\x04text\x18\x01 \x01(\tR\x04text\"\x93\x02\n" +
+	"\rSpeechOptions\x122\n" +
+	"\x06preset\x18\x01 \x01(\x0e2\x1a.slopvoice.v1.SpeechPresetR\x06preset\x12;\n" +
+	"\tverbosity\x18\x02 \x01(\x0e2\x1d.slopvoice.v1.SpeechVerbosityR\tverbosity\x12,\n" +
+	"\x04tone\x18\x03 \x01(\x0e2\x18.slopvoice.v1.SpeechToneR\x04tone\x12,\n" +
+	"\x04code\x18\x04 \x01(\x0e2\x18.slopvoice.v1.SpeechCodeR\x04code\x12\x14\n" +
+	"\x05names\x18\x05 \x03(\tR\x05names\x12\x1f\n" +
+	"\vmore_detail\x18\x06 \x01(\bR\n" +
+	"moreDetail\"\x8b\x01\n" +
+	"\x0eSpeechPrepared\x12\x1f\n" +
+	"\vplayback_id\x18\x01 \x01(\tR\n" +
+	"playbackId\x12<\n" +
+	"\fspeech_class\x18\x02 \x01(\x0e2\x19.slopvoice.v1.SpeechClassR\vspeechClass\x12\x1a\n" +
+	"\bfallback\x18\x03 \x01(\tR\bfallback\"/\n" +
 	"\fStopPlayback\x12\x1f\n" +
 	"\vplayback_id\x18\x01 \x01(\tR\n" +
 	"playbackId\"Z\n" +
@@ -1550,7 +2153,38 @@ const file_slopvoice_v1_voice_proto_rawDesc = "" +
 	"\x06reason\x18\x03 \x01(\tR\x06reason*<\n" +
 	"\bEncoding\x12\x18\n" +
 	"\x14ENCODING_UNSPECIFIED\x10\x00\x12\x16\n" +
-	"\x12ENCODING_PCM_S16LE\x10\x01*\xc0\x01\n" +
+	"\x12ENCODING_PCM_S16LE\x10\x01*\xa3\x01\n" +
+	"\fSpeechPreset\x12\x1d\n" +
+	"\x19SPEECH_PRESET_UNSPECIFIED\x10\x00\x12\x19\n" +
+	"\x15SPEECH_PRESET_CONCISE\x10\x01\x12\x17\n" +
+	"\x13SPEECH_PRESET_COACH\x10\x02\x12!\n" +
+	"\x1dSPEECH_PRESET_PAIR_PROGRAMMER\x10\x03\x12\x1d\n" +
+	"\x19SPEECH_PRESET_STATUS_ONLY\x10\x04*\x8b\x01\n" +
+	"\x0fSpeechVerbosity\x12 \n" +
+	"\x1cSPEECH_VERBOSITY_UNSPECIFIED\x10\x00\x12\x1a\n" +
+	"\x16SPEECH_VERBOSITY_BRIEF\x10\x01\x12\x1b\n" +
+	"\x17SPEECH_VERBOSITY_NORMAL\x10\x02\x12\x1d\n" +
+	"\x19SPEECH_VERBOSITY_DETAILED\x10\x03*t\n" +
+	"\n" +
+	"SpeechTone\x12\x1b\n" +
+	"\x17SPEECH_TONE_UNSPECIFIED\x10\x00\x12\x17\n" +
+	"\x13SPEECH_TONE_NEUTRAL\x10\x01\x12\x18\n" +
+	"\x14SPEECH_TONE_FRIENDLY\x10\x02\x12\x16\n" +
+	"\x12SPEECH_TONE_FORMAL\x10\x03*Y\n" +
+	"\n" +
+	"SpeechCode\x12\x1b\n" +
+	"\x17SPEECH_CODE_UNSPECIFIED\x10\x00\x12\x13\n" +
+	"\x0fSPEECH_CODE_CUE\x10\x01\x12\x19\n" +
+	"\x15SPEECH_CODE_DESCRIBED\x10\x02*\xdf\x01\n" +
+	"\vSpeechClass\x12\x1c\n" +
+	"\x18SPEECH_CLASS_UNSPECIFIED\x10\x00\x12\x15\n" +
+	"\x11SPEECH_CLASS_NONE\x10\x01\x12\x19\n" +
+	"\x15SPEECH_CLASS_DECISION\x10\x02\x12\x18\n" +
+	"\x14SPEECH_CLASS_FAILURE\x10\x03\x12\x18\n" +
+	"\x14SPEECH_CLASS_BLOCKER\x10\x04\x12\x18\n" +
+	"\x14SPEECH_CLASS_WARNING\x10\x05\x12\x1a\n" +
+	"\x16SPEECH_CLASS_MILESTONE\x10\x06\x12\x16\n" +
+	"\x12SPEECH_CLASS_REPLY\x10\a*\xc0\x01\n" +
 	"\x11PlaybackEndReason\x12#\n" +
 	"\x1fPLAYBACK_END_REASON_UNSPECIFIED\x10\x00\x12 \n" +
 	"\x1cPLAYBACK_END_REASON_FINISHED\x10\x01\x12\x1f\n" +
@@ -1579,64 +2213,82 @@ func file_slopvoice_v1_voice_proto_rawDescGZIP() []byte {
 	return file_slopvoice_v1_voice_proto_rawDescData
 }
 
-var file_slopvoice_v1_voice_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_slopvoice_v1_voice_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
+var file_slopvoice_v1_voice_proto_enumTypes = make([]protoimpl.EnumInfo, 8)
+var file_slopvoice_v1_voice_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
 var file_slopvoice_v1_voice_proto_goTypes = []any{
 	(Encoding)(0),                // 0: slopvoice.v1.Encoding
-	(PlaybackEndReason)(0),       // 1: slopvoice.v1.PlaybackEndReason
-	(ComponentState)(0),          // 2: slopvoice.v1.ComponentState
-	(*ConverseRequest)(nil),      // 3: slopvoice.v1.ConverseRequest
-	(*ConverseResponse)(nil),     // 4: slopvoice.v1.ConverseResponse
-	(*AudioFormat)(nil),          // 5: slopvoice.v1.AudioFormat
-	(*Start)(nil),                // 6: slopvoice.v1.Start
-	(*Ready)(nil),                // 7: slopvoice.v1.Ready
-	(*InputAudio)(nil),           // 8: slopvoice.v1.InputAudio
-	(*EndOfInput)(nil),           // 9: slopvoice.v1.EndOfInput
-	(*InputProgress)(nil),        // 10: slopvoice.v1.InputProgress
-	(*Transcript)(nil),           // 11: slopvoice.v1.Transcript
-	(*InputFailed)(nil),          // 12: slopvoice.v1.InputFailed
-	(*Speak)(nil),                // 13: slopvoice.v1.Speak
-	(*ReplySource)(nil),          // 14: slopvoice.v1.ReplySource
-	(*StopPlayback)(nil),         // 15: slopvoice.v1.StopPlayback
-	(*PlaybackProgress)(nil),     // 16: slopvoice.v1.PlaybackProgress
-	(*SpeechAudio)(nil),          // 17: slopvoice.v1.SpeechAudio
-	(*PlaybackEnded)(nil),        // 18: slopvoice.v1.PlaybackEnded
-	(*Heartbeat)(nil),            // 19: slopvoice.v1.Heartbeat
-	(*GetReadinessRequest)(nil),  // 20: slopvoice.v1.GetReadinessRequest
-	(*GetReadinessResponse)(nil), // 21: slopvoice.v1.GetReadinessResponse
-	(*Component)(nil),            // 22: slopvoice.v1.Component
+	(SpeechPreset)(0),            // 1: slopvoice.v1.SpeechPreset
+	(SpeechVerbosity)(0),         // 2: slopvoice.v1.SpeechVerbosity
+	(SpeechTone)(0),              // 3: slopvoice.v1.SpeechTone
+	(SpeechCode)(0),              // 4: slopvoice.v1.SpeechCode
+	(SpeechClass)(0),             // 5: slopvoice.v1.SpeechClass
+	(PlaybackEndReason)(0),       // 6: slopvoice.v1.PlaybackEndReason
+	(ComponentState)(0),          // 7: slopvoice.v1.ComponentState
+	(*ConverseRequest)(nil),      // 8: slopvoice.v1.ConverseRequest
+	(*ConverseResponse)(nil),     // 9: slopvoice.v1.ConverseResponse
+	(*AudioFormat)(nil),          // 10: slopvoice.v1.AudioFormat
+	(*Start)(nil),                // 11: slopvoice.v1.Start
+	(*Ready)(nil),                // 12: slopvoice.v1.Ready
+	(*InputAudio)(nil),           // 13: slopvoice.v1.InputAudio
+	(*EndOfInput)(nil),           // 14: slopvoice.v1.EndOfInput
+	(*InputProgress)(nil),        // 15: slopvoice.v1.InputProgress
+	(*Transcript)(nil),           // 16: slopvoice.v1.Transcript
+	(*InputFailed)(nil),          // 17: slopvoice.v1.InputFailed
+	(*Speak)(nil),                // 18: slopvoice.v1.Speak
+	(*ReplySource)(nil),          // 19: slopvoice.v1.ReplySource
+	(*ProgressSource)(nil),       // 20: slopvoice.v1.ProgressSource
+	(*ApprovalSource)(nil),       // 21: slopvoice.v1.ApprovalSource
+	(*SpeechOptions)(nil),        // 22: slopvoice.v1.SpeechOptions
+	(*SpeechPrepared)(nil),       // 23: slopvoice.v1.SpeechPrepared
+	(*StopPlayback)(nil),         // 24: slopvoice.v1.StopPlayback
+	(*PlaybackProgress)(nil),     // 25: slopvoice.v1.PlaybackProgress
+	(*SpeechAudio)(nil),          // 26: slopvoice.v1.SpeechAudio
+	(*PlaybackEnded)(nil),        // 27: slopvoice.v1.PlaybackEnded
+	(*Heartbeat)(nil),            // 28: slopvoice.v1.Heartbeat
+	(*GetReadinessRequest)(nil),  // 29: slopvoice.v1.GetReadinessRequest
+	(*GetReadinessResponse)(nil), // 30: slopvoice.v1.GetReadinessResponse
+	(*Component)(nil),            // 31: slopvoice.v1.Component
 }
 var file_slopvoice_v1_voice_proto_depIdxs = []int32{
-	6,  // 0: slopvoice.v1.ConverseRequest.start:type_name -> slopvoice.v1.Start
-	8,  // 1: slopvoice.v1.ConverseRequest.input_audio:type_name -> slopvoice.v1.InputAudio
-	9,  // 2: slopvoice.v1.ConverseRequest.end_of_input:type_name -> slopvoice.v1.EndOfInput
-	13, // 3: slopvoice.v1.ConverseRequest.speak:type_name -> slopvoice.v1.Speak
-	15, // 4: slopvoice.v1.ConverseRequest.stop_playback:type_name -> slopvoice.v1.StopPlayback
-	16, // 5: slopvoice.v1.ConverseRequest.playback_progress:type_name -> slopvoice.v1.PlaybackProgress
-	19, // 6: slopvoice.v1.ConverseRequest.heartbeat:type_name -> slopvoice.v1.Heartbeat
-	7,  // 7: slopvoice.v1.ConverseResponse.ready:type_name -> slopvoice.v1.Ready
-	10, // 8: slopvoice.v1.ConverseResponse.input_progress:type_name -> slopvoice.v1.InputProgress
-	11, // 9: slopvoice.v1.ConverseResponse.transcript:type_name -> slopvoice.v1.Transcript
-	12, // 10: slopvoice.v1.ConverseResponse.input_failed:type_name -> slopvoice.v1.InputFailed
-	17, // 11: slopvoice.v1.ConverseResponse.speech_audio:type_name -> slopvoice.v1.SpeechAudio
-	18, // 12: slopvoice.v1.ConverseResponse.playback_ended:type_name -> slopvoice.v1.PlaybackEnded
-	19, // 13: slopvoice.v1.ConverseResponse.heartbeat:type_name -> slopvoice.v1.Heartbeat
-	0,  // 14: slopvoice.v1.AudioFormat.encoding:type_name -> slopvoice.v1.Encoding
-	5,  // 15: slopvoice.v1.Start.input:type_name -> slopvoice.v1.AudioFormat
-	5,  // 16: slopvoice.v1.Start.output:type_name -> slopvoice.v1.AudioFormat
-	14, // 17: slopvoice.v1.Speak.reply:type_name -> slopvoice.v1.ReplySource
-	1,  // 18: slopvoice.v1.PlaybackEnded.reason:type_name -> slopvoice.v1.PlaybackEndReason
-	22, // 19: slopvoice.v1.GetReadinessResponse.components:type_name -> slopvoice.v1.Component
-	2,  // 20: slopvoice.v1.Component.state:type_name -> slopvoice.v1.ComponentState
-	3,  // 21: slopvoice.v1.VoiceService.Converse:input_type -> slopvoice.v1.ConverseRequest
-	20, // 22: slopvoice.v1.VoiceService.GetReadiness:input_type -> slopvoice.v1.GetReadinessRequest
-	4,  // 23: slopvoice.v1.VoiceService.Converse:output_type -> slopvoice.v1.ConverseResponse
-	21, // 24: slopvoice.v1.VoiceService.GetReadiness:output_type -> slopvoice.v1.GetReadinessResponse
-	23, // [23:25] is the sub-list for method output_type
-	21, // [21:23] is the sub-list for method input_type
-	21, // [21:21] is the sub-list for extension type_name
-	21, // [21:21] is the sub-list for extension extendee
-	0,  // [0:21] is the sub-list for field type_name
+	11, // 0: slopvoice.v1.ConverseRequest.start:type_name -> slopvoice.v1.Start
+	13, // 1: slopvoice.v1.ConverseRequest.input_audio:type_name -> slopvoice.v1.InputAudio
+	14, // 2: slopvoice.v1.ConverseRequest.end_of_input:type_name -> slopvoice.v1.EndOfInput
+	18, // 3: slopvoice.v1.ConverseRequest.speak:type_name -> slopvoice.v1.Speak
+	24, // 4: slopvoice.v1.ConverseRequest.stop_playback:type_name -> slopvoice.v1.StopPlayback
+	25, // 5: slopvoice.v1.ConverseRequest.playback_progress:type_name -> slopvoice.v1.PlaybackProgress
+	28, // 6: slopvoice.v1.ConverseRequest.heartbeat:type_name -> slopvoice.v1.Heartbeat
+	12, // 7: slopvoice.v1.ConverseResponse.ready:type_name -> slopvoice.v1.Ready
+	15, // 8: slopvoice.v1.ConverseResponse.input_progress:type_name -> slopvoice.v1.InputProgress
+	16, // 9: slopvoice.v1.ConverseResponse.transcript:type_name -> slopvoice.v1.Transcript
+	17, // 10: slopvoice.v1.ConverseResponse.input_failed:type_name -> slopvoice.v1.InputFailed
+	26, // 11: slopvoice.v1.ConverseResponse.speech_audio:type_name -> slopvoice.v1.SpeechAudio
+	27, // 12: slopvoice.v1.ConverseResponse.playback_ended:type_name -> slopvoice.v1.PlaybackEnded
+	28, // 13: slopvoice.v1.ConverseResponse.heartbeat:type_name -> slopvoice.v1.Heartbeat
+	23, // 14: slopvoice.v1.ConverseResponse.speech_prepared:type_name -> slopvoice.v1.SpeechPrepared
+	0,  // 15: slopvoice.v1.AudioFormat.encoding:type_name -> slopvoice.v1.Encoding
+	10, // 16: slopvoice.v1.Start.input:type_name -> slopvoice.v1.AudioFormat
+	10, // 17: slopvoice.v1.Start.output:type_name -> slopvoice.v1.AudioFormat
+	19, // 18: slopvoice.v1.Speak.reply:type_name -> slopvoice.v1.ReplySource
+	20, // 19: slopvoice.v1.Speak.progress:type_name -> slopvoice.v1.ProgressSource
+	21, // 20: slopvoice.v1.Speak.approval:type_name -> slopvoice.v1.ApprovalSource
+	22, // 21: slopvoice.v1.Speak.options:type_name -> slopvoice.v1.SpeechOptions
+	1,  // 22: slopvoice.v1.SpeechOptions.preset:type_name -> slopvoice.v1.SpeechPreset
+	2,  // 23: slopvoice.v1.SpeechOptions.verbosity:type_name -> slopvoice.v1.SpeechVerbosity
+	3,  // 24: slopvoice.v1.SpeechOptions.tone:type_name -> slopvoice.v1.SpeechTone
+	4,  // 25: slopvoice.v1.SpeechOptions.code:type_name -> slopvoice.v1.SpeechCode
+	5,  // 26: slopvoice.v1.SpeechPrepared.speech_class:type_name -> slopvoice.v1.SpeechClass
+	6,  // 27: slopvoice.v1.PlaybackEnded.reason:type_name -> slopvoice.v1.PlaybackEndReason
+	31, // 28: slopvoice.v1.GetReadinessResponse.components:type_name -> slopvoice.v1.Component
+	7,  // 29: slopvoice.v1.Component.state:type_name -> slopvoice.v1.ComponentState
+	8,  // 30: slopvoice.v1.VoiceService.Converse:input_type -> slopvoice.v1.ConverseRequest
+	29, // 31: slopvoice.v1.VoiceService.GetReadiness:input_type -> slopvoice.v1.GetReadinessRequest
+	9,  // 32: slopvoice.v1.VoiceService.Converse:output_type -> slopvoice.v1.ConverseResponse
+	30, // 33: slopvoice.v1.VoiceService.GetReadiness:output_type -> slopvoice.v1.GetReadinessResponse
+	32, // [32:34] is the sub-list for method output_type
+	30, // [30:32] is the sub-list for method input_type
+	30, // [30:30] is the sub-list for extension type_name
+	30, // [30:30] is the sub-list for extension extendee
+	0,  // [0:30] is the sub-list for field type_name
 }
 
 func init() { file_slopvoice_v1_voice_proto_init() }
@@ -1661,17 +2313,20 @@ func file_slopvoice_v1_voice_proto_init() {
 		(*ConverseResponse_SpeechAudio)(nil),
 		(*ConverseResponse_PlaybackEnded)(nil),
 		(*ConverseResponse_Heartbeat)(nil),
+		(*ConverseResponse_SpeechPrepared)(nil),
 	}
 	file_slopvoice_v1_voice_proto_msgTypes[10].OneofWrappers = []any{
 		(*Speak_Reply)(nil),
+		(*Speak_Progress)(nil),
+		(*Speak_Approval)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_slopvoice_v1_voice_proto_rawDesc), len(file_slopvoice_v1_voice_proto_rawDesc)),
-			NumEnums:      3,
-			NumMessages:   20,
+			NumEnums:      8,
+			NumMessages:   24,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -5,10 +5,32 @@
 // last runs out, or after a loss.
 export type OpenReason = "first" | "renewal" | "recovery";
 
+// What a text to speak about is: an agent's finished reply, a message it sent
+// while working, or what it wants to be allowed.
+export type SpeechSource = "reply" | "progress" | "approval";
+
+// How to put it. The server keeps none of it, so send it each time. A failure,
+// a warning or a question is said whatever these are.
+export type SpeechOptions = {
+  preset?: "concise" | "coach" | "pair_programmer" | "status_only";
+  verbosity?: "brief" | "normal" | "detailed";
+  tone?: "neutral" | "friendly" | "formal";
+  code?: "cue" | "described";
+  names?: string[];
+  moreDetail?: boolean;
+};
+
+export type Speech = { source: SpeechSource; text: string; options: SpeechOptions };
+
+// What is about to be said. none: nothing is worth saying, and the playback
+// ends as finished. unknown: this page is older than the server.
+export type SpeechClass =
+  | "none" | "decision" | "failure" | "blocker" | "warning" | "milestone" | "reply" | "unknown";
+
 export type ClientMessage =
   | { kind: "input_audio"; pcm: Uint8Array<ArrayBuffer> }
   | { kind: "end_of_input" }
-  | { kind: "speak"; playbackId: string; reply: string; voice: string }
+  | ({ kind: "speak"; playbackId: string; voice: string } & Speech)
   | { kind: "stop_playback"; playbackId: string }
   | { kind: "playback_progress"; playbackId: string; playedSamples: number }
   | { kind: "heartbeat" };
@@ -20,6 +42,7 @@ export type ServerMessage =
   | { kind: "input_progress"; receivedSamples: number }
   | { kind: "transcript"; utterance: number; text: string; final: boolean }
   | { kind: "input_failed"; utterance: number; reason: string }
+  | { kind: "speech_prepared"; playbackId: string; speechClass: SpeechClass; fallback: string }
   | { kind: "speech_audio"; playbackId: string; pcm: Uint8Array }
   | { kind: "playback_ended"; playbackId: string; reason: PlaybackEndReason; failure: string }
   | { kind: "heartbeat" };

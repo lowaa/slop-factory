@@ -6,11 +6,9 @@ of an agent's reply, which is seldom the whole of it. It is a single Go
 binary.
 
 It is being built. So far it loads its providers, can change them while it
-runs, carries a conversation's audio to and from a page, and decides what is
-said of a reply. The last two aren't connected yet, so a page's request to
-speak is answered with `speech_unavailable`. That, Console's voice controls,
-the engines that run on this machine (and the models for them) and the
-installed service come next.
+runs, carries a conversation's audio to and from a page, and says what matters
+of a reply. Console's voice controls, the engines that run on this machine
+(and the models for them) and the installed service come next.
 
 ## Run it
 
@@ -136,6 +134,10 @@ They come with each request and are kept nowhere, so one conversation's never
 reach another. Of what an agent writes while it works, only milestones,
 blockers, failures, warnings and questions are said. An approval request is
 said without a model.
+
+A page is told what kind of thing comes (`SpeechPrepared`) before its audio,
+so it can stop what isn't wanted now. It is also told when a summary failed,
+and why. Stopping a playback or leaving ends its summary too.
 
 The rules know English words and common key formats. They can miss a warning
 in unusual words, or a password that looks like an ordinary word, and a model

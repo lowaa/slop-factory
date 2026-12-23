@@ -7,6 +7,11 @@ import {
   type ConverseResponse,
   Encoding,
   PlaybackEndReason as WireEnd,
+  SpeechClass as WireClass,
+  SpeechCode,
+  SpeechPreset,
+  SpeechTone,
+  SpeechVerbosity,
   VoiceService,
 } from "./gen/slopvoice/v1/voice_pb.ts";
 import { INPUT_RATE, OUTPUT_RATE } from "./pcm.ts";
@@ -17,11 +22,29 @@ import {
   type PlaybackEndReason,
   type Readiness,
   type ServerMessage,
+  type SpeechClass,
+  type SpeechOptions,
   StreamError,
   type VoiceTransport,
 } from "./transport.ts";
 
 type Kind = MessageInitShape<typeof ConverseRequestSchema>["kind"];
+
+const presets = {
+  concise: SpeechPreset.CONCISE, coach: SpeechPreset.COACH, pair_programmer: SpeechPreset.PAIR_PROGRAMMER, status_only: SpeechPreset.STATUS_ONLY,
+};
+const verbosities = { brief: SpeechVerbosity.BRIEF, normal: SpeechVerbosity.NORMAL, detailed: SpeechVerbosity.DETAILED };
+const tones = { neutral: SpeechTone.NEUTRAL, friendly: SpeechTone.FRIENDLY, formal: SpeechTone.FORMAL };
+const codes = { cue: SpeechCode.CUE, described: SpeechCode.DESCRIBED };
+
+const optionsToWire = ({ preset, verbosity, tone, code, names, moreDetail }: SpeechOptions) => ({
+  preset: preset && presets[preset],
+  verbosity: verbosity && verbosities[verbosity],
+  tone: tone && tones[tone],
+  code: code && codes[code],
+  names,
+  moreDetail,
+});
 
 function toWire(m: ClientMessage): Kind {
   switch (m.kind) {
@@ -30,7 +53,7 @@ function toWire(m: ClientMessage): Kind {
     case "end_of_input":
       return { case: "endOfInput", value: {} };
     case "speak":
-      return { case: "speak", value: { playbackId: m.playbackId, voice: m.voice, source: { case: "reply", value: { text: m.reply } } } };
+      return { case: "speak", value: { playbackId: m.playbackId, voice: m.voice, source: { case: m.source, value: { text: m.text } }, options: optionsToWire(m.options) } };
     case "stop_playback":
       return { case: "stopPlayback", value: { playbackId: m.playbackId } };
     case "playback_progress":
@@ -45,6 +68,17 @@ const ends: Record<WireEnd, PlaybackEndReason> = {
   [WireEnd.STOPPED]: "stopped",
   [WireEnd.INTERRUPTED]: "interrupted",
   [WireEnd.FAILED]: "failed",
+};
+
+const classes: Record<WireClass, SpeechClass> = {
+  [WireClass.UNSPECIFIED]: "unknown",
+  [WireClass.NONE]: "none",
+  [WireClass.DECISION]: "decision",
+  [WireClass.FAILURE]: "failure",
+  [WireClass.BLOCKER]: "blocker",
+  [WireClass.WARNING]: "warning",
+  [WireClass.MILESTONE]: "milestone",
+  [WireClass.REPLY]: "reply",
 };
 
 // Undefined for a kind that this page is too old to know.
@@ -63,6 +97,8 @@ function fromWire({ kind: k }: ConverseResponse): ServerMessage | undefined {
       return { kind: "transcript", utterance: Number(k.value.utterance), text: k.value.text, final: k.value.final };
     case "inputFailed":
       return { kind: "input_failed", utterance: Number(k.value.utterance), reason: k.value.reason };
+    case "speechPrepared":
+      return { kind: "speech_prepared", playbackId: k.value.playbackId, speechClass: classes[k.value.speechClass] ?? "unknown", fallback: k.value.fallback };
     case "speechAudio":
       return { kind: "speech_audio", playbackId: k.value.playbackId, pcm: k.value.pcm };
     case "playbackEnded":

@@ -14,7 +14,8 @@ import (
 	"github.com/lowaa/slop-factory/slop-voice/internal/config"
 	"github.com/lowaa/slop-factory/slop-voice/internal/content"
 	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
-	"github.com/lowaa/slop-factory/slop-voice/internal/voiceapi"
+	"github.com/lowaa/slop-factory/slop-voice/internal/speakable"
+	"github.com/lowaa/slop-factory/slop-voice/internal/summary"
 )
 
 // Adapter is the engine's name in a profile.
@@ -89,6 +90,6 @@ func note(hertz float64) []byte {
 type AsWritten struct{}
 
 // Prepare implements voiceapi.Preparer.
-func (AsWritten) Prepare(_ context.Context, s *voiceapi.Source) (content.Text, error) {
-	return s.Reply, nil
+func (AsWritten) Prepare(_ context.Context, _ *provider.Set, s *summary.Source) (*summary.Speech, error) {
+	return &summary.Speech{Class: speakable.Reply, Text: s.Text}, nil
 }
