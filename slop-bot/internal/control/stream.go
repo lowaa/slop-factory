@@ -186,11 +186,12 @@ func sleep(ctx context.Context, clk clock.Clock, d time.Duration) bool {
 func Unreachable(err error) bool {
 	var notRunning *NotRunningError
 	var transport *url.Error
+	var cut *CutOffError
 	var apiErr *APIError
 	switch {
 	case errors.As(err, &apiErr):
 		return apiErr.Status >= http.StatusInternalServerError
-	case errors.As(err, &notRunning), errors.As(err, &transport):
+	case errors.As(err, &notRunning), errors.As(err, &transport), errors.As(err, &cut):
 		return true
 	}
 	return false

@@ -3,9 +3,12 @@ package control
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"path/filepath"
+	"strconv"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -66,4 +69,71 @@ func TestAServerWithNoErrorCodesStillAnswers(t *testing.T) {
 	var apiErr *APIError
 	require.ErrorAs(t, err, &apiErr)
 	assert.Equal(t, http.StatusInternalServerError, apiErr.Status)
+}
+
+// cuttingDaemon is a daemon that stops partway through every answer, having
+// sent body of it: what a call meets as the daemon restarts.
+func cuttingDaemon(t *testing.T, body string) *Client {
+	t.Helper()
+	sock := filepath.Join(shortDir(t), "s.sock")
+	l, err := net.Listen("unix", sock)
+	require.NoError(t, err)
+	srv := &http.Server{ReadHeaderTimeout: time.Minute, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(RPCHeader, "1")
+		w.Header().Set(APIVersionHeader, strconv.Itoa(api.Version))
+		w.Header().Set("Content-Type", r.Header.Get("Content-Type"))
+		w.Header().Set("Content-Length", "100")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(body))
+		w.(http.Flusher).Flush()
+		panic(http.ErrAbortHandler)
+	})}
+	go func() { _ = srv.Serve(l) }()
+	t.Cleanup(func() { _ = srv.Close() })
+	return NewClient(sock, "")
+}
+
+// An answer cut off partway is the daemon going, as a connection refused
+// is: a follow's own call meeting it resumes the follow rather than ending
+// it on "unexpected EOF".
+func TestAnAnswerCutOffIsTheDaemonGoing(t *testing.T) {
+	t.Parallel()
+	for name, body := range map[string]string{"before its body": "", "partway through its body": "{"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, err := Call(context.Background(), cuttingDaemon(t, body), echoRoute, &echo{})
+			var cut *CutOffError
+			require.ErrorAs(t, err, &cut)
+			assert.True(t, Unreachable(err), "%v", err)
+			assert.False(t, Refused(err), "%v", err)
+			assert.ErrorIs(t, AsLost(err), ErrStreamLost)
+		})
+	}
+}
+
+func TestAFollowWhoseOwnCallIsCutOffIsResumed(t *testing.T) {
+	t.Parallel()
+	ts := serve(t, tokens{})
+	c, cutting := ts.client(""), cuttingDaemon(t, "{")
+	lost := 0
+	var opens []bool
+	var got []string
+	err := Follow(context.Background(), &FollowOptions[echo]{
+		Open: func(ctx context.Context) (*StreamReader[echo], error) { return OpenStream(ctx, c, countRoute, nil) },
+		Each: func(v *echo, _ []byte) error { got = append(got, v.Text); return nil },
+		Lost: func(error) { lost++ },
+		Opened: func(ctx context.Context, resumed bool) error {
+			opens = append(opens, resumed)
+			if !resumed {
+				_, err := Call(ctx, cutting, echoRoute, &echo{})
+				return AsLost(err)
+			}
+			return nil
+		},
+		RetryEvery: time.Millisecond, RetryMax: time.Millisecond,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []bool{false, true}, opens)
+	assert.Equal(t, 1, lost)
+	assert.Equal(t, []string{"one", "two"}, got)
 }
