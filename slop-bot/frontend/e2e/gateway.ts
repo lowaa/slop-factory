@@ -42,11 +42,50 @@ function tunnel(upstream: ClientRequest, socket: Duplex, head: Buffer) {
   upstream.end();
 }
 
+// Loses the connection to ChatService alone, at a chosen point in a reply.
+class ChatLink {
+  down = false;
+  // Set to lose the answer to the next prompt after the daemon gave it.
+  loseReceipt = false;
+  private cut?: { text: string; done: () => void };
+
+  // Cuts the stream that next carries this text, then stays down.
+  sever(text: string) {
+    return new Promise<void>(done => { this.cut = { text, done }; });
+  }
+
+  refuses(req: IncomingMessage) {
+    return this.down && req.url?.includes(".ChatService/");
+  }
+
+  loses(req: IncomingMessage, response: IncomingMessage, res: ServerResponse) {
+    if (!this.loseReceipt || !req.url?.endsWith("/SendPrompt")) return false;
+    this.loseReceipt = false;
+    // Headers first: Chromium itself repeats a request cut before them.
+    res.writeHead(response.statusCode!, response.headers).flushHeaders();
+    response.on("end", () => res.destroy()).resume();
+    return true;
+  }
+
+  watch(req: IncomingMessage, response: IncomingMessage, res: ServerResponse) {
+    if (!req.url?.endsWith("/FollowChat")) return;
+    response.on("data", (chunk: Buffer) => {
+      if (!this.cut || !chunk.includes(this.cut.text)) return;
+      this.down = true;
+      this.cut.done();
+      this.cut = undefined;
+      // The browser keeps the part of the reply it already has.
+      setImmediate(() => res.destroy());
+    });
+  }
+}
+
 // direct is a host the browser reaches without the gateway, if any.
 export async function gateway(home: string, backend: string, direct = "") {
   const { key, cert, pin } = certificate(home);
   const session = randomUUID();
   const streams = new Set<ServerResponse>();
+  const chat = new ChatLink();
   const state = { admitted: false, oldWorker: true, offline: false, upgradesDenied: 0, answers: [] as string[] };
   function admitted(req: IncomingMessage) {
     return req.headers.host === host && req.headers.cookie === "session=" + session;
@@ -63,7 +102,8 @@ export async function gateway(home: string, backend: string, direct = "") {
       res.writeHead(403).end("gateway denied");
       return;
     }
-    if (state.offline && req.url?.startsWith("/api/")) {
+    const down = state.offline || chat.refuses(req);
+    if (down && req.url?.startsWith("/api/")) {
       res.writeHead(503).end();
       return;
     }
@@ -75,9 +115,11 @@ export async function gateway(home: string, backend: string, direct = "") {
     const upstream = forward(req);
     upstream.on("response", response => {
       state.answers.push(`${req.method} ${req.url} ${response.statusCode}`);
+      if (chat.loses(req, response, res)) return;
       if (req.url?.endsWith("/FollowActivity")) streams.add(res);
       res.writeHead(response.statusCode!, response.headers);
       response.pipe(res);
+      chat.watch(req, response, res);
       response.on("error", () => res.destroy());
     });
     upstream.on("error", () => res.destroy());
@@ -110,7 +152,7 @@ export async function gateway(home: string, backend: string, direct = "") {
   const address = network.address();
   assert.ok(address && typeof address === "object");
   return {
-    state,
+    state, chat,
     cookie: { name: "session", value: session, url: origin, secure: true, httpOnly: true },
     args: [
       "--proxy-server=http://127.0.0.1:" + address.port, "--proxy-bypass-list=" + ["<-loopback>", direct].filter(Boolean).join(";"),

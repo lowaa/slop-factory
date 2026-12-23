@@ -28,6 +28,15 @@ export function problem(error: unknown) {
   }
 }
 
+// After a refusal nothing was accepted. After anything else the prompt may
+// have been, so only the same request ID can be sent again. A refused steer
+// counts as that too: it may have been recorded and then not delivered.
+export function refused(error: unknown, action: PromptAction) {
+  const { code } = ConnectError.from(error);
+  if (code === Code.FailedPrecondition) return action !== PromptAction.STEER;
+  return [Code.InvalidArgument, Code.NotFound, Code.ResourceExhausted].includes(code);
+}
+
 function entry(message: ChatMessage) {
   const { id, role, body, sentAt, action } = message;
   const kind = action === PromptAction.STEER ? "Steer" : action === PromptAction.QUEUE ? "Follow-up" : role;

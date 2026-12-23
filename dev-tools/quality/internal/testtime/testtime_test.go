@@ -87,6 +87,7 @@ func TestPruneKeepsTheBaseline(t *testing.T) {
 	t.Parallel()
 	base := &testtime.Snapshot{WallSeconds: 10}
 	assert.Same(t, base, (&testtime.Metric{}).Prune(base, &testtime.Snapshot{WallSeconds: 1}))
+	assert.Same(t, base, (&testtime.Metric{}).Sync(base, &testtime.Snapshot{WallSeconds: 1}))
 }
 
 func TestEncodeLeavesOutTheFullList(t *testing.T) {
