@@ -122,11 +122,11 @@ github.com/lowaa/go-server-kit v0.8.0/go.mod h1:uckRnpK1Xn2tQnuJC+JRWzlvoGJMwB50
 github.com/lowaa/go-statechart v0.8.0 h1:sM6j/M7mvBa5cXuVab8EWoI4H4Tb5k0nBZGhnxiG4oY=
 github.com/lowaa/go-statechart v0.8.0/go.mod h1:++hU8ZPSoBuxlSiWXV5Jj5XHlWf6HrQKGQK+cv0CDq0=
 github.com/lowaa/slop-factory v0.0.0-20261223035223-2f50aa5e02f1/go.mod h1:k+TJsRvs2JZDk+28Ex5FIWyyq41UEwxV+omHTnfbsnU=
-github.com/lowaa/slop-factory v0.0.0-20261223041920-d03d6a3b917d h1:cHHtiwQVi9pPsMlbqPjiA8bH6BEPoIJBzINn9U3AEwo=
+github.com/lowaa/slop-factory v0.0.0-20261223044951-ab2a6b6527e7 h1:JiSs6htG6cy6csUbuXWF/mTaQX9fEU7jP+f9pvM1Ynw=
 github.com/lowaa/slop-factory/ticketing v0.0.0-20261223024736-16ed472557ca h1:fnKYpz+3RUoE1lyyBB2+EIzii4Z+60gTnnb5Auyy8so=
 github.com/lowaa/slop-factory/ticketing v0.0.0-20261223024736-16ed472557ca/go.mod h1:L89bg20LiHz1sGocepTth5USgmFXIQxmbO8QqmkYw3w=
-github.com/lowaa/slop-factory/ticketing v0.0.0-20261223041920-d03d6a3b917d h1:6qQ4s+a/xHoYk8rsCODhZXC4wKknAf10sFG6t4D/dcY=
-github.com/lowaa/slop-factory/ticketing v0.0.0-20261223041920-d03d6a3b917d/go.mod h1:0L6zY//9jrUWSbuvM5gNVPFJV/vWi4ikMVRQVuQTjos=
+github.com/lowaa/slop-factory/ticketing v0.0.0-20261223044951-ab2a6b6527e7 h1:cGWTVqsyreXN5Patm8jNwi+dqmRTKu427hsbh4k3HRg=
+github.com/lowaa/slop-factory/ticketing v0.0.0-20261223044951-ab2a6b6527e7/go.mod h1:0L6zY//9jrUWSbuvM5gNVPFJV/vWi4ikMVRQVuQTjos=
 github.com/lucasb-eyer/go-colorful v1.4.1 h1:1EO+WB73+EH8EVbzlrG3KLAfEypQWVHIBqlTf+2hNss=
 github.com/lucasb-eyer/go-colorful v1.4.1/go.mod h1:R4dSotOR9KMtayYi1e77YzuveK+i7ruzyGqttikkLy0=
 github.com/lufia/plan9stats v0.0.0-20260330125221-c963978e514e h1:Q6MvJtQK/iRcRtzAscm/zF23XxJlbECiGPyRicsX+Ak=
