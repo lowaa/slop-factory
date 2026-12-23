@@ -12,8 +12,9 @@ import (
 	"net/http"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/lowaa/go-server-kit/clock"
+	"github.com/lowaa/go-server-kit/web/rpc"
 
 	"github.com/lowaa/slop-factory/ticketing/api"
 	pb "github.com/lowaa/slop-factory/ticketing/api/gen/sloptickets/v1"
@@ -21,16 +22,9 @@ import (
 )
 
 const (
-	// maxRequest bounds a request: far more than any ticket's text.
-	maxRequest = 4 << 20
-	// heartbeat is how often a quiet feed says it is still there, and has
-	// its token looked at again.
-	heartbeat = 15 * time.Second
-	// readTimeout bounds a request's arrival, and writeTimeout an answer's,
-	// or one message's of a feed, so a peer that went away holds nothing.
-	readTimeout  = 30 * time.Second
-	writeTimeout = 60 * time.Second
-	stopTimeout  = 10 * time.Second
+	// headerTimeout bounds a request's headers. The kit bounds the rest.
+	headerTimeout = 10 * time.Second
+	stopTimeout   = 10 * time.Second
 	// keep is how long handled events and request ids are kept.
 	keep       = 30 * 24 * time.Hour
 	pruneEvery = 6 * time.Hour
@@ -48,31 +42,34 @@ type Server struct {
 	store *local.System
 	log   *slog.Logger
 	clock clock.Clock
-	// stopping ends when the server is to stop, which its open feeds, never
-	// done by themselves, have to be told.
-	stopping context.Context
-	stop     context.CancelFunc
-	handler  http.Handler
+	calls *rpc.Server
+	mux   *http.ServeMux
 }
 
 // New is a server of o.Store, which stays the caller's to close.
 func New(o *Options) (*Server, error) {
-	if err := checkSchema(); err != nil {
-		return nil, err
+	p := newPolicy(o.Store)
+	calls, err := rpc.NewServer(&rpc.Config{
+		Access: access, Authenticator: p, Interceptors: []connect.ServerInterceptor{p.intercept},
+		// A bot is upgraded apart from its server, and a field the server
+		// ignored could change what a call does.
+		RefuseUnknownFields: true,
+		Logger:              o.Logger.Handler(), Clock: o.Clock,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("server: %w", err)
 	}
-	s := &Server{store: o.Store, log: o.Logger, clock: o.Clock}
-	s.stopping, s.stop = context.WithCancel(context.Background())
-	path, rpc := pb.NewTicketingServiceHandler(&service{s},
-		connect.WithInterceptors(&policy{s}), connect.WithReadMaxBytes(maxRequest), connect.WithCompression("gzip", nil, nil))
-	mux := http.NewServeMux()
-	mux.Handle(path, bounded(rpc))
-	mux.HandleFunc("GET /healthz", s.health)
-	s.handler = mux
+	s := &Server{store: o.Store, log: o.Logger, clock: o.Clock, calls: calls, mux: http.NewServeMux()}
+	pb.RegisterTicketingServiceHandler(calls.Connect(), &service{})
+	if err := calls.Mount(s.mux); err != nil {
+		return nil, fmt.Errorf("server: %w", err)
+	}
+	s.mux.HandleFunc("GET /healthz", s.health)
 	return s, nil
 }
 
 // ServeHTTP implements http.Handler.
-func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.handler.ServeHTTP(w, r) }
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.mux.ServeHTTP(w, r) }
 
 // Listen opens the one address the server is on, "<ip>:<port>": this host's
 // own, or a Tailscale one (api.CheckPlainHTTP).
@@ -85,12 +82,14 @@ func Listen(ctx context.Context, address string) (net.Listener, error) {
 
 // Serve serves on l until ctx ends, then lets the calls in progress finish.
 func (s *Server) Serve(ctx context.Context, l net.Listener) error {
-	hs := &http.Server{Handler: s, ReadHeaderTimeout: readTimeout, IdleTimeout: 2 * time.Minute,
+	hs := &http.Server{Handler: s, ReadHeaderTimeout: headerTimeout, IdleTimeout: 2 * time.Minute,
 		ErrorLog: slog.NewLogLogger(s.log.Handler(), slog.LevelWarn)}
+	pruning, stopPruning := context.WithCancel(ctx)
+	defer stopPruning()
 	pruned := make(chan struct{})
 	go func() {
 		defer close(pruned)
-		s.pruneLoop()
+		s.pruneLoop(pruning)
 	}()
 	served := make(chan error, 1)
 	go func() { served <- hs.Serve(l) }()
@@ -99,7 +98,8 @@ func (s *Server) Serve(ctx context.Context, l net.Listener) error {
 	case err = <-served:
 	case <-ctx.Done():
 	}
-	s.stop()
+	s.calls.EndStreams()
+	stopPruning()
 	<-pruned
 	// Its own context: ctx has ended.
 	stopCtx, cancel := context.WithTimeout(context.Background(), stopTimeout)
@@ -110,13 +110,13 @@ func (s *Server) Serve(ctx context.Context, l net.Listener) error {
 	return err
 }
 
-func (s *Server) pruneLoop() {
+func (s *Server) pruneLoop(ctx context.Context) {
 	for {
-		if err := s.store.PruneMachines(s.stopping, s.clock.Now().Add(-keep)); err != nil && s.stopping.Err() == nil {
+		if err := s.store.PruneMachines(ctx, s.clock.Now().Add(-keep)); err != nil && ctx.Err() == nil {
 			s.log.Error("pruning failed", "err", err)
 		}
 		select {
-		case <-s.stopping.Done():
+		case <-ctx.Done():
 			return
 		case <-s.clock.After(pruneEvery):
 		}
@@ -148,33 +148,4 @@ func fromHere(r *http.Request) bool {
 	ip := net.ParseIP(remote)
 	at, ok := r.Context().Value(http.LocalAddrContextKey).(*net.TCPAddr)
 	return ip != nil && (ip.IsLoopback() || (ok && ip.Equal(at.IP)))
-}
-
-type responseKey struct{}
-
-// bounded gives each call its deadlines, which a feed extends as it goes,
-// and refuses JSON, which has no way to show a field this build would
-// ignore (api.UnknownField).
-func bounded(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.Header.Get("Content-Type") {
-		case "application/proto", "application/connect+proto":
-		default:
-			http.Error(w, "this server speaks Connect with binary Protobuf only", http.StatusUnsupportedMediaType)
-			return
-		}
-		rc := http.NewResponseController(w)
-		_ = rc.SetReadDeadline(time.Now().Add(readTimeout))
-		_ = rc.SetWriteDeadline(time.Now().Add(writeTimeout))
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), responseKey{}, rc)))
-	})
-}
-
-// extend gives a feed's next message its own time to be written, and stops
-// the clock on reading: its request is in.
-func extend(ctx context.Context) {
-	if rc, ok := ctx.Value(responseKey{}).(*http.ResponseController); ok {
-		_ = rc.SetReadDeadline(time.Time{})
-		_ = rc.SetWriteDeadline(time.Now().Add(writeTimeout))
-	}
 }

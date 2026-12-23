@@ -21,8 +21,9 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-// ErrorDetail accompanies every error the server answers with. An error
-// without it isn't the server's own.
+// ErrorDetail accompanies every refusal of the server's own, and its
+// failures. go-server-kit's serverkit.rpc.v1.ErrorDetail, sent beside it, has
+// the same first two fields: this one is for builds that don't know that.
 type ErrorDetail struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The refusal's stable name, e.g. "claimed": what a client matches on.

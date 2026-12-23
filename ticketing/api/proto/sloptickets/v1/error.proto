@@ -4,8 +4,9 @@ package sloptickets.v1;
 
 option go_package = "github.com/lowaa/slop-factory/ticketing/api/gen/sloptickets/v1;slopticketsv1";
 
-// ErrorDetail accompanies every error the server answers with. An error
-// without it isn't the server's own.
+// ErrorDetail accompanies every refusal of the server's own, and its
+// failures. go-server-kit's serverkit.rpc.v1.ErrorDetail, sent beside it, has
+// the same first two fields: this one is for builds that don't know that.
 message ErrorDetail {
   // The refusal's stable name, e.g. "claimed": what a client matches on.
   string code = 1;

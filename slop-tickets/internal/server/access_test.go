@@ -3,6 +3,7 @@ package server_test
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,8 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
+	"connectrpc.com/connect/v2/connectproto"
 	"github.com/lowaa/go-server-kit/clock"
+	"github.com/lowaa/go-server-kit/web/rpc"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
@@ -31,43 +35,24 @@ type raw struct {
 	pb.TicketingServiceClient
 }
 
-func (r *rig) raw(secret ...string) raw {
-	return raw{pb.NewTicketingServiceClient(http.DefaultClient, r.url,
-		connect.WithInterceptors(headers{"Authorization": secret}))}
-}
-
-type headers http.Header
-
-func (h headers) set(to http.Header) {
-	for k, vs := range h {
-		for _, v := range vs {
-			to.Add(k, v)
+func (r *rig) raw(t *testing.T, authorization ...string) raw {
+	t.Helper()
+	with := func(next connect.ClientFunc) connect.ClientFunc {
+		return func(ctx context.Context, spec connect.Spec) (connect.ClientStream, error) {
+			info, _ := connect.CallInfoForClientContext(ctx)
+			info.RequestHeader().SetValues("Authorization", authorization)
+			return next(ctx, spec)
 		}
 	}
+	c, err := rpc.NewClient(&rpc.ClientConfig{HTTP: http.DefaultClient, URL: r.url, Errors: api.Errors,
+		Interceptors: []connect.ClientInterceptor{with, api.ReadDetail}})
+	require.NoError(t, err)
+	return raw{pb.NewTicketingServiceClient(c)}
 }
 
-func (h headers) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc {
-	return func(ctx context.Context, r connect.AnyRequest) (connect.AnyResponse, error) {
-		h.set(r.Header())
-		return next(ctx, r)
-	}
-}
-
-func (h headers) WrapStreamingClient(next connect.StreamingClientFunc) connect.StreamingClientFunc {
-	return func(ctx context.Context, s connect.Spec) connect.StreamingClientConn {
-		c := next(ctx, s)
-		h.set(c.RequestHeader())
-		return c
-	}
-}
-
-func (h headers) WrapStreamingHandler(next connect.StreamingHandlerFunc) connect.StreamingHandlerFunc {
-	return next
-}
-
-func call[Req, Res any](f func(context.Context, *connect.Request[Req]) (*connect.Response[Res], error), m *Req) func(*testing.T) error {
+func call[Req, Res any](f func(context.Context, *Req) (*Res, error), m *Req) func(*testing.T) error {
 	return func(t *testing.T) error {
-		_, err := f(t.Context(), connect.NewRequest(m))
+		_, err := f(t.Context(), m)
 		return err
 	}
 }
@@ -92,8 +77,6 @@ func calls(c raw, by *pb.Principal, id string) map[string]func(*testing.T) error
 		"UpdateTicket":                 call(c.UpdateTicket, &pb.UpdateTicketRequest{RequestId: id + "2", By: by, Id: "1", Title: proto.String("y")}),
 		"AssignTicket":                 call(c.AssignTicket, &pb.AssignTicketRequest{RequestId: id + "3", By: by, Id: "1", Assignee: "aaron"}),
 		"CommentOnTicket":              call(c.CommentOnTicket, &pb.CommentOnTicketRequest{RequestId: id + "4", By: by, Id: "2", Body: "hi"}),
-		"AddBlocker":                   call(c.AddBlocker, &pb.AddBlockerRequest{RequestId: id + "5", By: by, Ticket: "1", Blocker: "3"}),
-		"RemoveBlocker":                call(c.RemoveBlocker, &pb.RemoveBlockerRequest{RequestId: id + "6", By: by, Ticket: "1", Blocker: "2"}),
 		"GetWorkflow":                  call(c.GetWorkflow, &pb.GetWorkflowRequest{Ticket: "2"}),
 		"EnsureWorkflow": call(c.EnsureWorkflow, &pb.EnsureWorkflowRequest{RequestId: id + "7", By: by, Workflow: &pb.Workflow{
 			Ticket: "2", Stage: string(tickets.StageLeadIntake),
@@ -103,23 +86,22 @@ func calls(c raw, by *pb.Principal, id string) map[string]func(*testing.T) error
 			Ticket: "2", Stage: string(tickets.StageLeadIntake),
 			Ctx: &pb.WorkflowContext{Kind: string(tickets.WorkflowEpic), Lead: "builder"},
 		}}),
-		"ChangeWorkflow": call(c.ChangeWorkflow, &pb.ChangeWorkflowRequest{RequestId: id + "8", By: by, Ticket: "2", Change: &pb.WorkflowChange{
-			Event: wfEvent,
-		}}),
+		"ChangeWorkflow": call(c.ChangeWorkflow, &pb.ChangeWorkflowRequest{RequestId: id + "8", By: by, Ticket: "2",
+			Change: &pb.WorkflowChange{Event: wfEvent}}),
+		"AddBlocker":    call(c.AddBlocker, &pb.AddBlockerRequest{RequestId: id + "5", By: by, Ticket: "1", Blocker: "3"}),
+		"RemoveBlocker": call(c.RemoveBlocker, &pb.RemoveBlockerRequest{RequestId: id + "6", By: by, Ticket: "1", Blocker: "2"}),
 		"ClaimTicket":   call(c.ClaimTicket, &pb.ClaimTicketRequest{By: by, Id: "1", Machine: "m1"}),
 		"ReleaseTicket": call(c.ReleaseTicket, &pb.ReleaseTicketRequest{By: by, Id: "2", Machine: "m1"}),
 		"AckEvents":     call(c.AckEvents, &pb.AckEventsRequest{}),
 		"FollowEvents": func(t *testing.T) error {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			s, err := c.FollowEvents(ctx, connect.NewRequest(&pb.FollowEventsRequest{}))
+			s, err := c.FollowEvents(ctx, &pb.FollowEventsRequest{})
 			if err != nil {
 				return err
 			}
-			if !s.Receive() {
-				return s.Err()
-			}
-			return nil
+			_, err = s.Receive()
+			return err
 		},
 	}
 }
@@ -135,7 +117,7 @@ func withTickets(t *testing.T) *rig {
 	_, err := r.store.Claim(t.Context(), user, "1", &tickets.Machine{ID: "m1"})
 	require.NoError(t, err)
 	_, err = r.store.EnsureWorkflow(t.Context(), user, &tickets.Workflow{
-		Ticket: "2", Stage: tickets.StageLeadIntake,
+		Ticket: "2", Stage: tickets.StageLeadIntake, Parent: "1", Epic: "1",
 		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic, Lead: "builder"},
 	})
 	require.NoError(t, err)
@@ -167,20 +149,19 @@ func TestEveryMethodNeedsALiveToken(t *testing.T) {
 		"another scheme":     {"Basic " + good},
 		"two":                {"Bearer " + good, "Bearer " + good},
 	} {
-		all := calls(r.raw(header...), &pb.Principal{}, "x")
+		all := calls(r.raw(t, header...), &pb.Principal{}, "x")
 		for _, md := range methods() {
 			f, ok := all[string(md.Name())]
 			require.True(t, ok, "%s isn't tested: add it to calls", md.Name())
 			err := f(t)
 			assert.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err), "%s with %s: %v", md.Name(), name, err)
-			decoded, _ := api.DecodeError(err)
-			assert.ErrorIs(t, decoded, api.ErrUnauthenticated)
+			assert.ErrorIs(t, err, api.ErrUnauthenticated)
 		}
 	}
 	got, err := r.store.List(t.Context(), nil)
 	require.NoError(t, err)
 	assert.Len(t, got.Tickets, 3, "and nothing was written")
-	for name, f := range calls(r.raw("Bearer "+good), &pb.Principal{}, "x") {
+	for name, f := range calls(r.raw(t, "Bearer "+good), &pb.Principal{}, "x") {
 		assert.NoError(t, f(t), "%s with a good one", name)
 	}
 }
@@ -191,12 +172,11 @@ func TestAnotherMachinesClaimGivesNothing(t *testing.T) {
 	t.Parallel()
 	r := withTickets(t)
 	agent := &pb.Principal{Agent: "builder", Ticket: "1"}
-	m2 := calls(r.raw("Bearer "+r.secret(t, "m2")), agent, "x")
-	m2user := calls(r.raw("Bearer "+r.secret(t, "m2")), &pb.Principal{}, "y")
-	nobody := calls(r.raw("Bearer "+r.secret(t, "m1")), nil, "z")
+	m2 := calls(r.raw(t, "Bearer "+r.secret(t, "m2")), agent, "x")
+	m2user := calls(r.raw(t, "Bearer "+r.secret(t, "m2")), &pb.Principal{}, "y")
+	nobody := calls(r.raw(t, "Bearer "+r.secret(t, "m1")), nil, "z")
 	before, err := r.store.List(t.Context(), &tickets.Query{WithComments: true})
 	require.NoError(t, err)
-	refused := func(err error) error { decoded, _ := api.DecodeError(err); return decoded }
 	for _, md := range methods() {
 		name := string(md.Name())
 		switch api.AccessOf(md) {
@@ -205,11 +185,11 @@ func TestAnotherMachinesClaimGivesNothing(t *testing.T) {
 			if name == "AssignTicket" || name == "EnsureWorkflow" || name == "ImportWorkflow" {
 				want = tickets.ErrUserOnly // refused to any agent, before that
 			}
-			assert.ErrorIs(t, refused(m2[name](t)), want, name)
-			assert.ErrorIs(t, refused(nobody[name](t)), tickets.ErrInvalidPrincipal, name)
+			assert.ErrorIs(t, m2[name](t), want, name)
+			assert.ErrorIs(t, nobody[name](t), tickets.ErrInvalidPrincipal, name)
 		case pb.Access_ACCESS_CLAIM:
-			assert.ErrorIs(t, refused(m2user[name](t)), tickets.ErrOtherMachine, "%s for m1", name)
-			assert.ErrorIs(t, refused(nobody[name](t)), tickets.ErrInvalidPrincipal, name)
+			assert.ErrorIs(t, m2user[name](t), tickets.ErrOtherMachine, "%s for m1", name)
+			assert.ErrorIs(t, nobody[name](t), tickets.ErrInvalidPrincipal, name)
 		default:
 			assert.NoError(t, m2[name](t), name)
 		}
@@ -218,12 +198,10 @@ func TestAnotherMachinesClaimGivesNothing(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, before, after)
 
-	for name, f := range calls(r.raw("Bearer "+r.secret(t, "m1")), agent, "w") {
+	for name, f := range calls(r.raw(t, "Bearer "+r.secret(t, "m1")), agent, "w") {
 		switch name {
 		case "AssignTicket", "ClaimTicket", "ReleaseTicket", "EnsureWorkflow", "ImportWorkflow":
-			assert.ErrorIs(t, refused(f(t)), tickets.ErrUserOnly, name)
-		case "ChangeWorkflow":
-			assert.ErrorIs(t, refused(f(t)), tickets.ErrInvalidPrincipal, name)
+			assert.ErrorIs(t, f(t), tickets.ErrUserOnly, name)
 		default:
 			assert.NoError(t, f(t), "%s where the claim is", name)
 		}
@@ -264,9 +242,9 @@ func TestTwoMachinesClaimAtOnce(t *testing.T) {
 func TestWritesNeedARequestID(t *testing.T) {
 	t.Parallel()
 	r := withTickets(t)
-	c := r.raw("Bearer " + r.secret(t, "m1"))
+	c := r.raw(t, "Bearer "+r.secret(t, "m1"))
 	for _, id := range []string{"", strings.Repeat("x", 129)} {
-		_, err := c.CommentOnTicket(t.Context(), connect.NewRequest(&pb.CommentOnTicketRequest{RequestId: id, By: &pb.Principal{}, Id: "2", Body: "x"}))
+		_, err := c.CommentOnTicket(t.Context(), &pb.CommentOnTicketRequest{RequestId: id, By: &pb.Principal{}, Id: "2", Body: "x"})
 		assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 	}
 }
@@ -324,51 +302,83 @@ func TestRevokingATokenEndsItsFeed(t *testing.T) {
 	fake := clock.NewFake(time.Now())
 	r.clock = fake
 	r.start(t, "127.0.0.1:0")
-	c := r.raw("Bearer " + r.secret(t, "m1"))
-	s, err := c.FollowEvents(t.Context(), connect.NewRequest(&pb.FollowEventsRequest{}))
+	c := r.raw(t, "Bearer "+r.secret(t, "m1"))
+	s, err := c.FollowEvents(t.Context(), &pb.FollowEventsRequest{})
 	require.NoError(t, err)
 	defer func() { _ = s.Close() }()
-	require.True(t, s.Receive())
-	assert.Equal(t, int32(15), s.Msg().GetHeartbeat().GetEverySeconds())
-	for range 4 {
-		require.True(t, s.Receive())
-		assert.NotNil(t, s.Msg().GetEvent())
+	next := func() *pb.FollowEventsResponse {
+		m, err := s.Receive()
+		require.NoError(t, err)
+		return m
 	}
-	fake.BlockUntil(2) // the feed's wait and the pruning's
+	assert.Equal(t, int32(15), next().GetHeartbeat().GetEverySeconds())
+	for range 4 {
+		assert.NotNil(t, next().GetEvent())
+	}
+	fake.BlockUntil(3) // the feed's wait, its token's next look and the pruning's
 	fake.Advance(15 * time.Second)
-	require.True(t, s.Receive(), "%v", s.Err())
-	assert.NotNil(t, s.Msg().GetHeartbeat(), "a quiet feed says it is there")
+	assert.NotNil(t, next().GetHeartbeat(), "a quiet feed says it is there")
 
 	require.NoError(t, r.store.RevokeToken(t.Context(), 1))
-	fake.BlockUntil(2)
+	// No BlockUntil: the last look at the token may still be under way, and
+	// end the feed itself.
 	fake.Advance(15 * time.Second)
-	for s.Receive() {
-		assert.NotNil(t, s.Msg().GetHeartbeat())
+	for err == nil {
+		_, err = s.Receive()
 	}
-	assert.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(s.Err()))
+	require.ErrorIs(t, err, api.ErrUnauthenticated)
 }
 
 func TestAnUnknownFieldIsRefused(t *testing.T) {
 	t.Parallel()
 	r := withTickets(t)
-	c := r.raw("Bearer " + r.secret(t, "m1"))
+	c := r.raw(t, "Bearer "+r.secret(t, "m1"))
 	field99 := []byte{0x98, 0x06, 0x01}
 	get := &pb.GetTicketRequest{Id: "1"}
 	get.ProtoReflect().SetUnknown(field99)
-	_, err := c.GetTicket(t.Context(), connect.NewRequest(get))
-	decoded, _ := api.DecodeError(err)
-	require.ErrorIs(t, decoded, api.ErrUnsupported)
+	_, err := c.GetTicket(t.Context(), get)
+	require.ErrorIs(t, err, api.ErrUnsupported)
+	require.ErrorContains(t, err, "field number 99 of sloptickets.v1.GetTicketRequest")
 	follow := &pb.FollowEventsRequest{}
 	follow.ProtoReflect().SetUnknown(field99)
-	s, err := c.FollowEvents(t.Context(), connect.NewRequest(follow))
+	s, err := c.FollowEvents(t.Context(), follow)
 	require.NoError(t, err)
-	assert.False(t, s.Receive())
-	decoded, _ = api.DecodeError(s.Err())
-	require.ErrorIs(t, decoded, api.ErrUnsupported)
+	_, err = s.Receive()
+	require.ErrorIs(t, err, api.ErrUnsupported)
 
-	json := pb.NewTicketingServiceClient(http.DefaultClient, r.url, connect.WithProtoJSON())
-	_, err = json.WhoAmI(t.Context(), connect.NewRequest(&pb.WhoAmIRequest{}))
-	require.Error(t, err, "JSON would drop such a field unseen")
+	json := pb.NewTicketingServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, r.url, connecthttp.WithProtoJSON())))
+	_, err = json.WhoAmI(t.Context(), &pb.WhoAmIRequest{})
+	require.ErrorContains(t, err, "415", "JSON would drop such a field unseen")
+}
+
+// Builds on Connect v1 know an error by this schema's own detail alone.
+func TestErrorsCarryTheDetailOlderBuildsRead(t *testing.T) {
+	t.Parallel()
+	r := withTickets(t)
+	get := func(authorization string, m *pb.GetTicketRequest) string {
+		ctx, info := connect.NewClientContext(t.Context())
+		info.RequestHeader().Set("Authorization", authorization)
+		_, err := pb.NewTicketingServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, r.url))).GetTicket(ctx, m)
+		said := (*connect.Error)(nil)
+		require.ErrorAs(t, err, &said)
+		for _, d := range said.Details() {
+			m, err := connectproto.UnmarshalErrorDetail(d)
+			require.NoError(t, err)
+			if detail, ok := m.(*pb.ErrorDetail); ok {
+				assert.NotEmpty(t, detail.RequestId)
+				return detail.Code
+			}
+		}
+		return ""
+	}
+	token := "Bearer " + r.secret(t, "m1")
+	assert.Equal(t, "unauthenticated", get("", &pb.GetTicketRequest{}))
+	assert.Equal(t, "not_found", get(token, &pb.GetTicketRequest{Id: "99"}))
+	unknown := &pb.GetTicketRequest{}
+	unknown.ProtoReflect().SetUnknown([]byte{0x98, 0x06, 0x01})
+	assert.Equal(t, "unsupported", get(token, unknown))
+	require.NoError(t, r.store.Close())
+	assert.Equal(t, "internal", get(token, &pb.GetTicketRequest{Id: "1"}))
 }
 
 // The server's own trouble is told as such, without its detail.
@@ -399,7 +409,7 @@ func TestHealthAnswersThisHostAlone(t *testing.T) {
 	require.NoError(t, r.store.Close())
 	assert.Equal(t, http.StatusServiceUnavailable, get(), "it can't read its database")
 
-	s, err := server.New(&server.Options{Store: r.store, Clock: clock.Real{}})
+	s, err := server.New(&server.Options{Store: r.store, Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{}})
 	require.NoError(t, err)
 	for _, from := range []string{"100.64.0.9:5", "192.168.1.2:5", "nonsense"} {
 		w := httptest.NewRecorder()

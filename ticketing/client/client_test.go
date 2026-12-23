@@ -9,11 +9,16 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path"
+	"strings"
 	"sync"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
+	"connectrpc.com/connect/v2/connectproto"
 	"github.com/lowaa/go-server-kit/clock"
+	"github.com/lowaa/go-server-kit/web/rpc"
+	rpcv1 "github.com/lowaa/go-server-kit/web/rpc/gen/serverkit/rpc/v1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
@@ -54,7 +59,7 @@ func (a *answers) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	assert.NoError(a.t, err)
 	assert.NoError(a.t, proto.Unmarshal(body, a.sent))
 	if a.err != nil {
-		assert.NoError(a.t, connect.NewErrorWriter().Write(w, r, a.err))
+		assert.NoError(a.t, connecthttp.NewErrorWriter().Write(w, r, a.err))
 		return
 	}
 	out, err := proto.Marshal(a.answer)
@@ -241,7 +246,7 @@ func TestCallsCarryTheirArguments(t *testing.T) {
 		assert.True(t, proto.Equal(tc.sent, a.sent), "%s was sent %v", tc.method, a.sent)
 		tc.check(got)
 
-		a.err = api.EncodeError(tickets.ErrNotFound, "ref")
+		a.err = api.Refuse(tickets.ErrNotFound, "ref")
 		_, err = tc.call()
 		require.ErrorIs(t, err, tickets.ErrNotFound, tc.method)
 	}
@@ -338,4 +343,44 @@ func TestNoAnswer(t *testing.T) {
 	cancel()
 	_, err = c.Get(ctx, "1")
 	require.ErrorIs(t, err, context.Canceled)
+}
+
+// What the kit's own errors say of a call: that it is over, or only that
+// nobody knows.
+func TestTheServersWordOnACallItDidNotFinish(t *testing.T) {
+	t.Parallel()
+	a, url := serve(t)
+	c := newClient(t, url, clock.Real{})
+	say := func(name string, code connect.Code) {
+		d, err := connectproto.NewErrorDetail(&rpcv1.ErrorDetail{Code: name})
+		require.NoError(t, err)
+		a.err = connect.NewError(code, name).WithDetail(d)
+	}
+	for name, code := range map[string]connect.Code{
+		"timeout": connect.CodeDeadlineExceeded, "canceled": connect.CodeCanceled, "stopping": connect.CodeUnavailable,
+	} {
+		say(name, code)
+		_, err := c.Comment(t.Context(), user, "1", "x")
+		require.ErrorIs(t, err, tickets.ErrOutcomeUnknown, name)
+		_, err = c.Get(t.Context(), "1")
+		require.ErrorIs(t, err, tickets.ErrUnreachable, name)
+	}
+	say("too_large", connect.CodeResourceExhausted)
+	_, err := c.Comment(t.Context(), user, "1", "x")
+	require.ErrorIs(t, err, rpc.ErrTooLarge)
+	require.NotErrorIs(t, err, tickets.ErrUnreachable, "sent again it would be too large again")
+
+	a.err = connect.NewError(connect.CodeUnimplemented, "no such method")
+	_, err = c.Get(t.Context(), "1")
+	require.ErrorIs(t, err, api.ErrUnsupported)
+}
+
+// A page of long tickets is larger than Connect takes by default.
+func TestALargeAnswer(t *testing.T) {
+	t.Parallel()
+	a, url := serve(t)
+	a.answer = &pb.ListTicketsResponse{Tickets: []*pb.Ticket{{Body: strings.Repeat("x", 5<<20)}}}
+	page, err := newClient(t, url, clock.Real{}).List(t.Context(), nil)
+	require.NoError(t, err)
+	assert.Len(t, page.Tickets[0].Body, 5<<20)
 }

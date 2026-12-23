@@ -1,76 +1,20 @@
 {
-  "functions": 629,
+  "functions": 459,
   "cyclomatic": {
     "threshold": 15,
-    "mean": 3.29,
-    "p90": 8,
-    "max": 15,
+    "mean": 2.95,
+    "p90": 7,
+    "max": 14,
     "over_threshold": 0
   },
   "cognitive": {
     "threshold": 20,
-    "mean": 2.51,
-    "p90": 8,
-    "max": 20,
+    "mean": 2.21,
+    "p90": 7,
+    "max": 19,
     "over_threshold": 0
   },
   "longest": [
-    {
-      "file": "conformance/workflow.go",
-      "function": "workflowTaskChart",
-      "lines": 84,
-      "cyclomatic": 1,
-      "cognitive": 0
-    },
-    {
-      "file": "conformance/workflow.go",
-      "function": "workflowTicketStatus",
-      "lines": 71,
-      "cyclomatic": 2,
-      "cognitive": 1
-    },
-    {
-      "file": "conformance/workflow.go",
-      "function": "workflowStatusMatrix",
-      "lines": 67,
-      "cyclomatic": 3,
-      "cognitive": 3
-    },
-    {
-      "file": "conformance/workflow.go",
-      "function": "workflowRefusals",
-      "lines": 62,
-      "cyclomatic": 1,
-      "cognitive": 0
-    },
-    {
-      "file": "conformance/workflow.go",
-      "function": "workflowLeadRows",
-      "lines": 58,
-      "cyclomatic": 2,
-      "cognitive": 1
-    },
-    {
-      "file": "conformance/workflow.go",
-      "function": "workflowLegacyAndLinksRun",
-      "lines": 55,
-      "cyclomatic": 1,
-      "cognitive": 0
-    },
-    {
-      "file": "conformance/workflow.go",
-      "function": "ensurePermissions",
-      "lines": 52,
-      "cyclomatic": 3,
-      "cognitive": 2
-    },
-    {
-      "file": "conformance/workflow.go",
-      "function": "workflowEpicOpenChildren",
-      "lines": 52,
-      "cyclomatic": 1,
-      "cognitive": 0
-    },
     {
       "file": "conformance/feed.go",
       "function": "testFeedOpenWrite",
@@ -84,6 +28,62 @@
       "lines": 49,
       "cyclomatic": 9,
       "cognitive": 9
+    },
+    {
+      "file": "client/client.go",
+      "function": "New",
+      "lines": 46,
+      "cyclomatic": 13,
+      "cognitive": 13
+    },
+    {
+      "file": "conformance/claims.go",
+      "function": "testClaimOneMachine",
+      "lines": 46,
+      "cyclomatic": 1,
+      "cognitive": 0
+    },
+    {
+      "file": "conformance/crud.go",
+      "function": "testUpdate",
+      "lines": 46,
+      "cyclomatic": 2,
+      "cognitive": 1
+    },
+    {
+      "file": "conformance/feed.go",
+      "function": "testFeedUnblocked",
+      "lines": 46,
+      "cyclomatic": 1,
+      "cognitive": 0
+    },
+    {
+      "file": "conformance/crud.go",
+      "function": "testListByIDsAndComments",
+      "lines": 45,
+      "cyclomatic": 2,
+      "cognitive": 1
+    },
+    {
+      "file": "conformance/feed.go",
+      "function": "testFeedConcurrentWriters",
+      "lines": 45,
+      "cyclomatic": 10,
+      "cognitive": 14
+    },
+    {
+      "file": "conformance/status.go",
+      "function": "testPartialRefusalIsAtomic",
+      "lines": 43,
+      "cyclomatic": 2,
+      "cognitive": 1
+    },
+    {
+      "file": "tickets/rules.go",
+      "function": "CheckChange",
+      "lines": 43,
+      "cyclomatic": 14,
+      "cognitive": 15
     }
   ]
 }

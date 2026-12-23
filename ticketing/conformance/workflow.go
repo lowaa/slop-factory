@@ -1,11 +1,13 @@
 package conformance
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/ticketing/api"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -82,8 +84,16 @@ func userEvent(base tickets.WorkflowEventBase) tickets.WorkflowEventBase {
 	return base
 }
 
-func workflowTaskChart(t *testing.T, nb NewBackend) {
+func newWorkflowFixture(t *testing.T, nb NewBackend) *fixture {
 	f := newFixture(t, nb)
+	if _, err := f.sys.GetWorkflow(f.ctx, missing); errors.Is(err, api.ErrUnsupported) {
+		t.Skip("backend predates workflow calls")
+	}
+	return f
+}
+
+func workflowTaskChart(t *testing.T, nb NewBackend) {
+	f := newWorkflowFixture(t, nb)
 	tk := f.ticket("workflow task")
 	f.claimedAgent(tk.ID, "lead")
 
@@ -168,7 +178,7 @@ func workflowTaskChart(t *testing.T, nb NewBackend) {
 }
 
 func workflowEpicOpenChildren(t *testing.T, nb NewBackend) {
-	f := newFixture(t, nb)
+	f := newWorkflowFixture(t, nb)
 	epic := f.ticket("workflow epic")
 	lead := f.claimedAgent(epic.ID, "lead")
 	f.ensureWorkflow(epic.ID, &tickets.Workflow{
@@ -221,7 +231,7 @@ func workflowEpicOpenChildren(t *testing.T, nb NewBackend) {
 }
 
 func workflowRefusals(t *testing.T, nb NewBackend) {
-	f := newFixture(t, nb)
+	f := newWorkflowFixture(t, nb)
 	tk := f.ticket("refusal task")
 	f.claimedAgent(tk.ID, "dev")
 	f.importWorkflow(tk.ID, &tickets.Workflow{
@@ -284,7 +294,7 @@ func workflowRefusals(t *testing.T, nb NewBackend) {
 }
 
 func workflowEnsure(t *testing.T, nb NewBackend) {
-	f := newFixture(t, nb)
+	f := newWorkflowFixture(t, nb)
 	epic := f.ticket("epic initial")
 	w := ensureCreation(t, f, epic)
 	ensureImports(t, f, w)
@@ -478,7 +488,7 @@ func workflowBlockedTask(t *testing.T, f *fixture) {
 }
 
 func workflowTicketStatus(t *testing.T, nb NewBackend) {
-	f := newFixture(t, nb)
+	f := newWorkflowFixture(t, nb)
 	tk := f.ticket("status task")
 	f.ensureWorkflow(tk.ID, &tickets.Workflow{
 		Stage: tickets.StageDevReady, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Lead: "lead"},
@@ -552,7 +562,7 @@ func workflowTicketStatus(t *testing.T, nb NewBackend) {
 var workflowLegacyAndLinks = []test{{name: "workflow: unknown PR heads and links", run: workflowLegacyAndLinksRun}}
 
 func workflowLegacyAndLinksRun(t *testing.T, nb NewBackend) {
-	f := newFixture(t, nb)
+	f := newWorkflowFixture(t, nb)
 	// A child linked only by its workflow Parent/Epic counts as an open child.
 	epic := f.ticket("workflow parent epic")
 	f.importWorkflow(epic.ID, &tickets.Workflow{
@@ -608,7 +618,7 @@ func workflowLegacyAndLinksRun(t *testing.T, nb NewBackend) {
 }
 
 func workflowStatusMatrix(t *testing.T, nb NewBackend) {
-	f := newFixture(t, nb)
+	f := newWorkflowFixture(t, nb)
 	stages := []tickets.Stage{
 		tickets.StageDevReady, tickets.StageDevWorking, tickets.StageInReview, tickets.StageReviewing,
 		tickets.StageChangesRequested, tickets.StageApproved, tickets.StageMerging,
@@ -676,7 +686,7 @@ func workflowStatusMatrix(t *testing.T, nb NewBackend) {
 }
 
 func workflowLeadRows(t *testing.T, nb NewBackend) {
-	f := newFixture(t, nb)
+	f := newWorkflowFixture(t, nb)
 	epic := f.ticket("lead parent")
 	lead := f.claimedAgent(epic.ID, "lead")
 	child := func(stage tickets.Stage, ctx tickets.WorkflowCtx, status tickets.Status) ident.TicketID {
@@ -742,7 +752,7 @@ func (f *fixture) workflowStage(id ident.TicketID) tickets.Stage {
 }
 
 func workflowDiscussionGuard(t *testing.T, nb NewBackend) {
-	f := newFixture(t, nb)
+	f := newWorkflowFixture(t, nb)
 	epic := f.ticket("discussion parent")
 	lead := f.claimedAgent(epic.ID, "lead")
 	makeChild := func(stage tickets.Stage, ctx tickets.WorkflowCtx, withLead bool) ident.TicketID {
