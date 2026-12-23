@@ -136,10 +136,10 @@ func Limit(words content.Text, maximum int) content.Text {
 // unasked is words without the questions that the document doesn't ask: a
 // listener would answer them, and the agent would get an answer to nothing.
 func (d *Document) unasked(words content.Text) content.Text {
-	if slices.ContainsFunc(d.notices, func(n Notice) bool { return n.Class == Decision && !n.described }) {
-		return words
-	}
-	all := slices.DeleteFunc(sentences(words.Reveal()), func(s string) bool { return classify(s) == Decision })
+	asks := slices.ContainsFunc(d.notices, func(n Notice) bool { return n.Class == Decision && !n.described })
+	all := slices.DeleteFunc(sentences(words.Reveal()), func(s string) bool {
+		return classify(s) == Decision && !(asks && d.asked(s))
+	})
 	return content.NewText(strings.Join(all, " "))
 }
 

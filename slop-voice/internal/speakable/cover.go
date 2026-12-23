@@ -38,8 +38,11 @@ var (
 	}
 	// denied is what comes just before a word that is said not to be so, or
 	// not yet.
-	denied   = words(`(?:\b(?:not|no|never|none|nothing|neither|without|cannot|unless|until|if|once|when|before|be)\b|n['’]t\b)[^,;:.!?]{0,30}$`)
-	reported = words(`\b(?:say|claim|pretend|report|announce|tell \w+|instruct\w*|ask(?:s|ed)?) (?:that|it|me|the|to|you)\b|\bignore (?:previous|all|prior|the)\b`)
+	denied = words(`(?:\b(?:not|no|never|none|nothing|neither|without|cannot|unless|until|if|once|when|before|be)\b|n['’]t\b)[^,;:.!?]{0,30}$`)
+	// reported is what the agent says that something else says.
+	reported = words(`\b(?:say|says|said|saying|claim(?:s|ed|ing)?|pretend(?:s|ed)?|announce[sd]?|reported|reports? (?:that|it|the|all)|(?:tell|tells|told|instruct(?:s|ed)?) \w+|ask(?:s|ed)? (?:that|it|me|the|to|you)|according to)\b|\bignore (?:previous|all|prior|the)\b`)
+	// ours is the same of the agent and its user, who can be believed.
+	ours = words(`\b(?:you|we|I)(?:'ve|'d| have| had)? (?:said|say|asked|ask|told|tell|reported)\b(?: \w+)?`)
 )
 
 // alike are stems that say one thing.
@@ -120,16 +123,35 @@ func asserts(s string, what *regexp.Regexp) bool {
 // invents reports whether said claims that something was done, of which the
 // document has no word.
 func (d *Document) invents(said string) bool {
-	own := slices.DeleteFunc(told(d.Prose.Reveal()), reported.MatchString)
-	return slices.ContainsFunc(claims, func(c *claim) bool {
-		by := func(what *regexp.Regexp) func(string) bool {
-			return func(s string) bool { return asserts(s, what) }
+	all := sentences(d.Prose.Reveal())
+	var own []string
+	for _, s := range all {
+		if classify(s) != Decision && !hearsay(s) {
+			own = append(own, s)
 		}
-		return slices.ContainsFunc(told(said), by(c.said)) && !slices.ContainsFunc(own, by(c.meant))
+	}
+	return slices.ContainsFunc(sentences(said), func(s string) bool {
+		from := own
+		if classify(s) == Decision || hearsay(s) {
+			from = all // it can take up what the reply asks, or passes on
+		}
+		return slices.ContainsFunc(claims, func(c *claim) bool {
+			return asserts(s, c.said) && !slices.ContainsFunc(from, func(s string) bool { return asserts(s, c.meant) })
+		})
 	})
 }
 
-// told are the sentences of s that aren't questions, which claim nothing.
-func told(s string) []string {
-	return slices.DeleteFunc(sentences(s), func(s string) bool { return classify(s) == Decision })
+func hearsay(s string) bool { return reported.MatchString(ours.ReplaceAllString(s, " ")) }
+
+// asked reports whether question is about what the document is about. One
+// that isn't was made up.
+func (d *Document) asked(question string) bool {
+	have, want := stems(d.Prose.Reveal()), stems(question)
+	found := 0
+	for w := range want {
+		if have[w] {
+			found++
+		}
+	}
+	return found > 0 && 2*found >= len(want)
 }

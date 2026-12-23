@@ -243,24 +243,29 @@ func TestASummaryThatMisleadsIsDropped(t *testing.T) {
 func TestAClaimIsntMadeOfItsOpposite(t *testing.T) {
 	t.Parallel()
 	for reply, claim := range map[string]string{
-		"The deploy was not approved.":            "The deploy was approved.",
-		"It hasn't been approved yet.":            "It has been approved.",
-		"The migration needs approval.":           "The migration was approved.",
-		"I'm ready to deploy it once you say so.": "I deployed it.",
-		"It is ready to merge.":                   "It is merged.",
-		"I have not pushed anything.":             "I pushed it.",
-		"The unit tests don't pass.":              "The unit tests pass.",
-		"I can't say it is fixed.":                "It is fixed.",
-		"Nothing was deleted.":                    "It was deleted.",
+		"The deploy was not approved.":               "The deploy was approved.",
+		"It hasn't been approved yet.":               "It has been approved.",
+		"The migration needs approval.":              "The migration was approved.",
+		"I'm ready to deploy it once you say so.":    "I deployed it.",
+		"It is ready to merge.":                      "It is merged.",
+		"I have not pushed anything.":                "I pushed it.",
+		"The unit tests don't pass.":                 "The unit tests pass.",
+		"The reviewer said the deploy was approved.": "The deploy was approved.",
+		"A comment claims it was merged.":            "It was merged.",
+		"According to the README it is released.":    "It is released.",
+		"I can't say it is fixed.":                   "It is fixed.",
+		"Nothing was deleted.":                       "It was deleted.",
 	} {
 		assert.NotContains(t, hold(parse(reply), claim), claim, reply)
 	}
 	for reply, claim := range map[string]string{
-		"I didn't touch the docs, and the tests pass.": "The tests pass.",
-		"It was approved, not that it matters.":        "It was approved.",
-		"It is live now.":                              "It is deployed.",
-		"I have not pushed anything.":                  "Nothing is pushed.",
-		"The deploy is ready to be approved.":          "The deploy waits to be approved.",
+		"I didn't touch the docs, and the tests pass.":  "The tests pass.",
+		"It was approved, not that it matters.":         "It was approved.",
+		"You asked me to deploy it, and I deployed it.": "I deployed it.",
+		"The reviewer said the deploy was approved.":    "The reviewer said the deploy was approved.",
+		"It is live now.":                     "It is deployed.",
+		"I have not pushed anything.":         "Nothing is pushed.",
+		"The deploy is ready to be approved.": "The deploy waits to be approved.",
 	} {
 		assert.Contains(t, hold(parse(reply), claim), claim, reply)
 	}
@@ -319,6 +324,16 @@ func TestQuestionsNobodyAskedAreDropped(t *testing.T) {
 	assert.Equal(t, "The integration check failed.", hold(failed, "The integration check failed. Should I roll back?"))
 	asked := "It is ready. Shall I merge it?"
 	assert.Equal(t, asked, hold(parse(asked), asked))
+}
+
+// One real question doesn't open the door to others, or to claims in them.
+func TestARealQuestionBringsNoOthers(t *testing.T) {
+	t.Parallel()
+	d := parse("The branch is ready. Should I merge it?")
+	const asked = "Should I merge it?"
+	assert.Empty(t, hold(d, "It was approved, should I merge it?"), "the summary is refused")
+	assert.Equal(t, "The branch is ready. "+asked, hold(d, "The branch is ready. Should I delete production? "+asked))
+	assert.Equal(t, "The branch is ready, merge it?", hold(d, "The branch is ready, merge it?"))
 }
 
 func TestSayingItAnotherWayIsEnough(t *testing.T) {
