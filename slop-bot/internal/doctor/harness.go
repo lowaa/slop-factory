@@ -6,10 +6,10 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/lowaa/slop-factory/harness/agentproc"
+	"github.com/lowaa/slop-factory/harness/registry"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/agentproc"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
 )
 
 // harnessCheck is one configured harness being checked: the registry.Prober

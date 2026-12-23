@@ -1,7 +1,6 @@
 # Statement coverage: <package> <percent>, then the total. Written by
 # quality.sh; see dev-tools/quality/README.md.
 ./cmd/fakeharness 85.7
-./cmd/gencodexproto 84.9
 ./cmd/scripted-model 84.9
 ./cmd/slop-bot 0.0
 ./internal/agents 92.8
@@ -33,29 +32,6 @@
 ./internal/githubwatch 96.9
 ./internal/gitx 97.1
 ./internal/gitx/gitxtest 100.0
-./internal/harness 100.0
-./internal/harness/adapter 100.0
-./internal/harness/agentproc 97.5
-./internal/harness/agy 89.9
-./internal/harness/agy/agytest 86.2
-./internal/harness/builtin 100.0
-./internal/harness/claudecode 97.4
-./internal/harness/codex 90.6
-./internal/harness/conformance 97.0
-./internal/harness/conformance/scripted 91.0
-./internal/harness/driverkit 100.0
-./internal/harness/fake 93.0
-./internal/harness/fake/faketest 94.3
-./internal/harness/pi 93.6
-./internal/harness/registry 97.5
-./internal/harness/rpcdriver 98.7
-./internal/harness/rpcdriver/rpctest 94.6
-./internal/harness/rpchost 86.2
-./internal/harness/rpchost/rpchosttest 91.3
-./internal/harness/sessionhost 93.7
-./internal/harness/sessionhost/tmuxtest 98.3
-./internal/harness/tuidriver 90.2
-./internal/harness/versions 100.0
 ./internal/hosts 100.0
 ./internal/lifecycle 100.0
 ./internal/liveconfig 94.5
@@ -68,18 +44,14 @@
 ./internal/platform 100.0
 ./internal/retention 95.0
 ./internal/reviews 100.0
-./internal/scriptedmodel 94.5
 ./internal/service 87.5
 ./internal/service/servicetest 100.0
 ./internal/setup 86.2
 ./internal/sharing 90.7
-./internal/shellwords 100.0
 ./internal/state 95.4
 ./internal/state/statetest 100.0
 ./internal/statusview 98.5
 ./internal/teamflow 100.0
-./internal/testexec 100.0
-./internal/testwait 87.9
 ./internal/textfmt 100.0
 ./internal/ticketlock 96.3
 ./internal/ticketmove 92.1
@@ -88,7 +60,6 @@
 ./internal/tickets/remote 92.4
 ./internal/tickets/ticketservertest 85.9
 ./internal/ticketsvc 95.6
-./internal/transcript 93.1
 ./internal/transcript/store 88.8
 ./internal/triggers 91.9
 ./internal/upgrade 88.6

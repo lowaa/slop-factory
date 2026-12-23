@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
+	"github.com/lowaa/slop-factory/harness/registry"
 )
 
 // docKeys reads docs/configuration.md's key table: each key's Default cell.

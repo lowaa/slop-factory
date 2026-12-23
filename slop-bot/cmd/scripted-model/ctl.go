@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/scriptedmodel"
+	"github.com/lowaa/slop-factory/harness/scriptedmodel"
 )
 
 const ctlUsage = "usage: scripted-model ctl [-url URL] load FILE | reset | release GATE | held GATE | requests [-conversation] | errors | remaining"

@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/go-server-kit/clock"
-	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
+	"github.com/lowaa/slop-factory/harness/testwait"
 )
 
 func TestPeriodicRunsAtStartThenEveryPeriodUntilStopped(t *testing.T) {

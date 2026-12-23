@@ -15,9 +15,9 @@ import (
 
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/go-server-kit/clock/clocktest"
+	"github.com/lowaa/slop-factory/harness/testwait"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/statusview"
-	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 )
 
 var now = time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)

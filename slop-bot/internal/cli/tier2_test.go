@@ -14,13 +14,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	sbharness "github.com/lowaa/slop-factory/harness"
+	"github.com/lowaa/slop-factory/harness/conformance/scripted"
+	"github.com/lowaa/slop-factory/harness/registry"
+	"github.com/lowaa/slop-factory/harness/scriptedmodel"
+	"github.com/lowaa/slop-factory/harness/testexec"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/gitx/gitxtest"
-	sbharness "github.com/lowaa/slop-factory/slop-bot/internal/harness"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/conformance/scripted"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
-	"github.com/lowaa/slop-factory/slop-bot/internal/scriptedmodel"
-	"github.com/lowaa/slop-factory/slop-bot/internal/testexec"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 

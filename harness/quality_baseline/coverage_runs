@@ -1,0 +1,5 @@
+# --prune and --rebaseline run the suite this many times and count only the
+# blocks every run covers (dev-tools/quality/README.md, "Coverage that timing
+# moves"): the tests with real processes (tmux, the fake harness) reach some
+# error branches only when a teardown's cancellation lands mid-call.
+5

@@ -25,6 +25,7 @@ server.
 
 | Directory | Contents |
 | --- | --- |
+| [harness](harness/README.md) | One interface over the coding agents' CLIs (Claude Code, Codex, pi, agy), with a conformance suite, a fake harness and a scripted model for tests |
 | [ticketing](ticketing/README.md) | Ticket contracts, the SQLite store, slop-tickets' API and client, and conformance tests |
 | [js-components](js-components/) | React UI, authentication, privacy, routing, storage, logging and Storybook support |
 | [dev-tools](dev-tools/) | CI project selection, lint, security scans, quality checks, mutation testing, style tools and [gate](dev-tools/gate/README.md), which shares a machine between heavy checks |

@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
+	"github.com/lowaa/slop-factory/harness/transcript"
 )
 
 // AgentTokenEnv is the environment variable an agent's token reaches its

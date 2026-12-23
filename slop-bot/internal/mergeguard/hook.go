@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/lowaa/slop-factory/harness"
+	"github.com/lowaa/slop-factory/harness/shellwords"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
-	"github.com/lowaa/slop-factory/slop-bot/internal/shellwords"
 )
 
 // HookOptions configures RunHook.

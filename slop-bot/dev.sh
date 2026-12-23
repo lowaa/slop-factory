@@ -150,10 +150,10 @@ build_binary() {
 }
 
 # Every file whose change should rebuild/restart the daemon or rerun tests:
-# slop-bot and the in-repo ticketing module it resolves through go.work.
+# slop-bot and the in-repo modules it resolves through go.work.
 module_sources() {
   local dir
-  for dir in "${ROOT}" "${ROOT}/../ticketing"; do
+  for dir in "${ROOT}" "${ROOT}/../harness" "${ROOT}/../ticketing"; do
     [[ -d "${dir}" ]] || continue
     find "${dir}" \
       \( -path '*/.git' -o -path '*/testdata' -o -path '*/node_modules' \) -prune -o \

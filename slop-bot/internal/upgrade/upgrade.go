@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lowaa/slop-factory/harness/versions"
 	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/versions"
 )
 
 // DefaultRepo is slop-bot's canonical repository.
