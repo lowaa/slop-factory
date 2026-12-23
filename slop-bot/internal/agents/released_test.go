@@ -1,6 +1,7 @@
 package agents_test
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -112,8 +113,13 @@ func TestAHostThatLetATicketGoDoesntTakeItBackOnHearingSo(t *testing.T) {
 		_, p := f.waitingAgent("Add export", nil)
 		busy, _ := f.working("Add import")
 		f.drain(0)
-		testwait.Until(t, "the waiting agent to pause", func() bool { return f.mgr.IsParked(p.Agent) })
-		_, err := f.moveOff(p.Ticket, false)
+		// Refused, changing nothing, until the agent's own status says it
+		// is paused, which comes after the pool has it parked.
+		var err error
+		testwait.Until(t, "the waiting agent to be movable", func() bool {
+			_, err = f.moveOff(p.Ticket, false)
+			return !errors.Is(err, agents.ErrNotMovable)
+		})
 		require.NoError(t, err)
 		f.feedRead(p.Ticket)
 		f.noLiveAgent(p.Ticket)
