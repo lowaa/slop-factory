@@ -1,9 +1,8 @@
 package daemon
 
 import (
-	"crypto/subtle"
+	"cmp"
 	"encoding/json"
-	"errors"
 	"io"
 	"mime"
 	"net/http"
@@ -16,21 +15,20 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/githubhook"
-	"github.com/lowaa/slop-factory/slop-bot/internal/logx"
-	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/slop-bot/internal/lifecycle"
 )
 
-// webAPIHandler wraps the control server's routes with the web listener's
-// shared-token auth and supplies the API version header, so browser clients
-// don't have to know it.
+// webAPIHandler is the control server's routes for browser clients, behind
+// the web listener's Guard, which set the principal. It supplies the API
+// version header, so they don't have to know it.
 func (d *Daemon) webAPIHandler() http.Handler {
 	apiHandler := d.server.Handler(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == "/v1/activity" {
-				d.serveWebAPI(http.HandlerFunc(d.serveActivity), rw, r)
+				d.serveActivity(rw, r)
 				return
 			}
-			d.serveWebAPI(next, rw, r)
+			next.ServeHTTP(rw, r)
 		})
 	})
 	// Fill the API version header when a browser client leaves it out; the
@@ -45,94 +43,60 @@ func (d *Daemon) webAPIHandler() http.Handler {
 	})
 }
 
-// serveWebAPI checks the web listener's shared token (or an agent token) and
-// sets the principal the control routes see.
-func (d *Daemon) serveWebAPI(next http.Handler, rw http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	if r.URL.Path == "/v1/health" {
-		next.ServeHTTP(rw, r.WithContext(control.WithPrincipal(ctx, ident.UserPrincipal())))
-		return
-	}
-	token := bearerToken(r)
-	want := d.live.Current().Web.Token
-	if token == "" && want == "" {
-		next.ServeHTTP(rw, r.WithContext(control.WithPrincipal(ctx, ident.UserPrincipal())))
-		return
-	}
-	if token == "" {
-		writeWebError(rw, http.StatusUnauthorized, "unauthorized", "a bearer token is required")
-		return
-	}
-	if want != "" && subtle.ConstantTimeCompare([]byte(token), []byte(want)) == 1 {
-		next.ServeHTTP(rw, r.WithContext(control.WithPrincipal(ctx, ident.UserPrincipal())))
-		return
-	}
-	p, err := tokenResolver{d.state.Agents}.AgentForTokenHash(ctx, control.HashToken(token))
-	if err != nil {
-		if errors.Is(err, control.ErrUnknownToken) {
-			writeWebError(rw, http.StatusUnauthorized, "unauthorized", "unknown bearer token")
-			return
-		}
-		d.opts.Logger.Warn("web: looking up a bearer token", logx.Err, err)
-		writeWebError(rw, http.StatusInternalServerError, "internal", "could not check the token")
-		return
-	}
-	next.ServeHTTP(rw, r.WithContext(control.WithPrincipal(ctx, p)))
-}
-
-func bearerToken(r *http.Request) string {
-	const prefix = "Bearer "
-	h := r.Header.Get("Authorization")
-	if !strings.HasPrefix(h, prefix) {
-		return ""
-	}
-	return strings.TrimSpace(strings.TrimPrefix(h, prefix))
-}
-
 func writeWebError(w http.ResponseWriter, status int, code, message string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(map[string]string{"code": code, "error": message})
 }
 
-// legacyWebHandler serves the kanban REST API, the GitHub webhook receiver
-// and the optional kanban UI built from web.ui_dir. It is mounted into the
-// web API's handler and only claims its own paths, leaving the upstream web
-// app to serve the root.
-func (d *Daemon) legacyWebHandler() func(http.ResponseWriter, *http.Request) bool {
+// wireWebhook has the web listener receive GitHub's webhook deliveries, when
+// a secret to check them with is configured.
+func (d *Daemon) wireWebhook() {
 	cfg := d.opts.Config
-	mux := http.NewServeMux()
-	webhookPath := cfg.Web.GitHubWebhookPath
-	if webhookPath == "" {
-		webhookPath = config.DefaultGitHubWebhookPath
+	if !cfg.Web.Enabled || cfg.Web.GitHubWebhookSecret == "" {
+		return
 	}
-	if cfg.Web.GitHubWebhookSecret != "" {
-		projects := make([]string, 0, len(cfg.Repos))
-		for _, r := range cfg.Repos {
-			if r.Project != "" {
-				projects = append(projects, r.Project)
-			}
+	projects := make([]string, 0, len(cfg.Repos))
+	for _, r := range cfg.Repos {
+		if r.Project != "" {
+			projects = append(projects, r.Project)
 		}
-		mux.Handle(webhookPath, githubhook.NewHandler(githubhook.Options{
-			Secret:       cfg.Web.GitHubWebhookSecret,
-			AllowedRepos: projects,
-			Logger:       d.opts.Logger,
-			Dispatcher:   d.dispatchGitHub,
-		}))
 	}
+	d.webhooks = githubhook.NewQueue(githubhook.QueueOptions{Handle: d.handleGitHub, Logger: d.opts.Logger})
+	d.web.WebhookPath = cmp.Or(cfg.Web.GitHubWebhookPath, config.DefaultGitHubWebhookPath)
+	d.web.Webhook = githubhook.NewHandler(githubhook.Options{
+		Secret:       cfg.Web.GitHubWebhookSecret,
+		AllowedRepos: projects,
+		Logger:       d.opts.Logger,
+		Dispatcher:   d.webhooks.Add,
+	})
+}
+
+// webhookQueue is the queue behind the webhook, or nothing without one. It
+// comes before the web listener in the group, to stop after what fills it.
+func (d *Daemon) webhookQueue() lifecycle.Component {
+	if d.webhooks == nil {
+		return &noopComponent{name: "github webhook queue"}
+	}
+	return d.webhooks
+}
+
+// legacyWebHandler serves the kanban REST API and the optional kanban UI
+// built from web.ui_dir. It is mounted into the web API's handler and only
+// claims its own paths, leaving the upstream web app to serve the root.
+func (d *Daemon) legacyWebHandler() func(http.ResponseWriter, *http.Request) bool {
+	mux := http.NewServeMux()
 	// Attachment files are read straight from <img src>; control API paths
 	// stay private to the socket and are only mounted under /kanban/v1/.
 	mux.Handle("/v1/attachments/", &imageFiles{dir: d.attachmentsDir, store: d.artifacts})
 	apiHandler := http.StripPrefix("/kanban", d.webAPIHandler())
 	mux.Handle("/kanban/v1/", apiHandler)
 	mux.Handle("/kanban/v1", apiHandler)
-	uiDir := cfg.Web.UIDir
-	ui := legacyUI{uiDir: uiDir}
+	ui := legacyUI{uiDir: d.opts.Config.Web.UIDir}
 	mux.Handle("/kanban/", http.StripPrefix("/kanban", ui))
 	mux.Handle("/kanban", http.RedirectHandler("/kanban/", http.StatusMovedPermanently))
 	owns := func(path string) bool {
-		return strings.HasPrefix(path, "/v1/attachments/") || path == webhookPath ||
-			path == "/kanban" || strings.HasPrefix(path, "/kanban/")
+		return strings.HasPrefix(path, "/v1/attachments/") || path == "/kanban" || strings.HasPrefix(path, "/kanban/")
 	}
 	return func(rw http.ResponseWriter, r *http.Request) bool {
 		if !owns(r.URL.Path) {
@@ -199,5 +163,5 @@ func (w legacyUI) servePlaceholder(rw http.ResponseWriter) {
 	rw.WriteHeader(http.StatusOK)
 	_, _ = io.WriteString(rw, `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>slop-bot</title><body style="font-family:system-ui;margin:2rem">`+
 		`<h1>slop-bot</h1><p>The kanban UI isn't built or <code>web.ui_dir</code> isn't set yet.</p>`+
-		`<p>The API is served under <code>/v1/</code>; try <a href="/v1/health">/v1/health</a>.</p></body>`)
+		`<p>The API is served under <code>/kanban/v1/</code>; try <a href="/kanban/v1/health">/kanban/v1/health</a>.</p></body>`)
 }

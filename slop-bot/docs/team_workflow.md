@@ -90,8 +90,8 @@ reopen the ticket so it can act on them.
   issue: its title and description come from GitHub and local `PATCH` calls
   for those two fields are refused, and comments sync both ways through the
   GitHub projection. Local tickets remain local-only in this pass.
-- Webhook events are normalised by `internal/githubhook`; see
-  [github_webhooks.md](github_webhooks.md).
+- Webhook events reach a ticket's live agent as untrusted notices, never as
+  the user's message; see [github_webhooks.md](github_webhooks.md).
 
 ## State machine details
 

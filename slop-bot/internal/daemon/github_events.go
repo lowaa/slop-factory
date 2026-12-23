@@ -2,211 +2,212 @@ package daemon
 
 import (
 	"context"
-	"fmt"
+	"errors"
+	"slices"
 	"strings"
+	"sync"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
+	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/githubhook"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
-// dispatchGitHub is the githubhook dispatcher: it syncs the GitHub issue
-// projection now, refreshes reviews for matching tickets and wakes the live
-// agent on a ticket when something happened on the forge it should react to.
-// The same event can also arrive through the poll backstop, so this is safe
-// to repeat.
-func (d *Daemon) dispatchGitHub(ctx context.Context, ev githubhook.Event) error {
-	if s, ok := d.tickets.(interface{ SyncNow(context.Context) }); ok {
-		s.SyncNow(ctx)
+// handleGitHub works through one repo's webhook deliveries, on the webhook
+// queue: it brings the repo's issues up to date once, then acts on each
+// event. The same change can also arrive through the poll backstop, so all of
+// it is safe to repeat.
+func (d *Daemon) handleGitHub(ctx context.Context, repo string, events []githubhook.Event) {
+	if s, ok := d.tickets.(interface {
+		SyncProject(ctx context.Context, project string)
+	}); ok {
+		s.SyncProject(ctx, repo)
 	}
-	ids := d.githubEventTickets(ctx, ev)
+	for i := range events {
+		if ctx.Err() != nil {
+			return
+		}
+		d.dispatchGitHub(ctx, &events[i])
+	}
+}
+
+// dispatchGitHub refreshes the reviews of the tickets ev touches and tells
+// their live agents of it. A merge also goes to the lead: merging is a fact,
+// finishing the ticket is the lead's decision.
+func (d *Daemon) dispatchGitHub(ctx context.Context, ev *githubhook.Event) {
+	inWorkflow := d.githubWorkflowTickets(ctx, ev)
+	ids := inWorkflow
+	if id := d.githubIssueTicket(ctx, ev); id != "" && !slices.Contains(ids, id) {
+		ids = append([]ident.TicketID{id}, ids...)
+	}
 	for _, id := range ids {
 		d.reviews.RefreshSoon(id)
 		d.notifyGitHubEvent(ctx, id, ev)
 	}
 	if ev.Kind == "pull_request" && ev.Action == "closed" && ev.Merged {
-		d.markMerged(ctx, ev)
+		for _, id := range inWorkflow {
+			d.escalateMergedTicket(ctx, id, ev.HTMLURL)
+		}
 	}
-	return nil
 }
 
-// githubEventTickets resolves the local tickets a delivery touches: a GitHub
-// ticketing issue by repository + number, and a workflow ticket whose
-// recorded PR URL matches a pull request event.
-func (d *Daemon) githubEventTickets(ctx context.Context, ev githubhook.Event) []ident.TicketID {
-	var ids []ident.TicketID
-	seen := map[ident.TicketID]bool{}
-	add := func(id ident.TicketID) {
-		if id == "" || seen[id] {
-			return
-		}
-		if _, err := d.tickets.Get(ctx, id); err != nil {
-			return
-		}
-		seen[id] = true
-		ids = append(ids, id)
+// githubIssueTicket is the ticket that is the event's GitHub issue, or "".
+func (d *Daemon) githubIssueTicket(ctx context.Context, ev *githubhook.Event) ident.TicketID {
+	repo, number := d.githubRepoName(ev.Repo), ev.Subject()
+	if repo == "" || number == "" {
+		return ""
 	}
-	if repo := d.githubRepoName(ev.Repo); repo != "" {
-		for _, num := range []string{ev.IssueNumber, ev.Number} {
-			if num != "" {
-				add(ident.TicketID(repo + ":" + num))
-			}
-		}
+	id := ident.TicketID(repo + ":" + number)
+	if _, err := d.tickets.Get(ctx, id); err != nil {
+		return ""
 	}
+	return id
+}
+
+// githubWorkflowTickets are the workflow tickets whose pull request, or
+// failing that branch, the event is about.
+func (d *Daemon) githubWorkflowTickets(ctx context.Context, ev *githubhook.Event) []ident.TicketID {
 	rows, err := d.state.Workflow.List(ctx)
 	if err != nil {
 		d.opts.Logger.Warn("github: listing workflow tickets for a delivery", "err", err)
-		return ids
+		return nil
 	}
+	var ids []ident.TicketID
 	for _, wf := range rows {
-		if (wf.PR != "" && prMatches(wf.PR, ev)) || mergedBranchReview(ctx, d, wf.TicketID, ev) {
-			add(wf.TicketID)
+		if !ev.IsPull(wf.PR) && !d.reviewConcerns(ctx, wf.TicketID, ev) {
+			continue
+		}
+		if _, err := d.tickets.Get(ctx, wf.TicketID); err == nil {
+			ids = append(ids, wf.TicketID)
 		}
 	}
 	return ids
 }
 
+// reviewConcerns matches an event with the ticket's stored reviews, for a PR
+// the workflow row doesn't name (the lead opened it after approval).
+func (d *Daemon) reviewConcerns(ctx context.Context, id ident.TicketID, ev *githubhook.Event) bool {
+	reviews, err := d.state.Reviews.ForTicket(ctx, id)
+	if err != nil {
+		d.opts.Logger.Warn("github: reading a ticket's reviews for a delivery", "ticket", id, "err", err)
+		return false
+	}
+	return slices.ContainsFunc(reviews, func(r state.Review) bool {
+		if ev.PRNumber != "" && r.URL != "" {
+			return ev.IsPull(r.URL)
+		}
+		// A workflow run or a push names no PR, only its branch.
+		return ev.OnBranch(r.Branch) && d.githubRepoName(ev.Repo) == r.Repo
+	})
+}
+
 func (d *Daemon) githubRepoName(project string) string {
-	project = strings.ToLower(strings.TrimSpace(project))
 	if project == "" {
 		return ""
 	}
 	for _, r := range d.live.Current().Repos {
-		if strings.ToLower(strings.TrimSpace(r.Project)) == project {
+		if strings.EqualFold(strings.TrimSpace(r.Project), project) {
 			return r.Name
 		}
 	}
 	return ""
 }
 
-// mergedBranchReview matches a PR whose URL wasn't recorded in the workflow
-// row (the lead opened it after approval) by its head branch in the ticket's
-// stored reviews.
-func mergedBranchReview(ctx context.Context, d *Daemon, id ident.TicketID, ev githubhook.Event) bool {
-	if ev.Branch == "" {
-		return false
+func (d *Daemon) notifyGitHubEvent(ctx context.Context, id ident.TicketID, ev *githubhook.Event) {
+	msg := githubNotice(id, ev)
+	if msg == "" || d.causedByUs(ctx, id, ev) {
+		return
 	}
-	reviews, err := d.state.Reviews.ForTicket(ctx, id)
-	if err != nil {
-		return false
+	if err := d.agents.NoticeExternal(ctx, id, msg); err != nil && !errors.Is(err, agents.ErrNoLiveAgent) {
+		d.opts.Logger.Warn("github: telling an agent of an event", "ticket", id, "err", err)
 	}
-	for _, r := range reviews {
-		if r.Branch == ev.Branch && (ev.Repo == "" || d.githubRepoName(ev.Repo) == r.Repo) {
-			return true
-		}
+}
+
+// causedByUs reports whether slop-bot or one of its agents caused the event:
+// an agent told of its own comment would answer it. Agents usually share the
+// user's GitHub login, so the login alone never decides about words, only
+// about events that carry none (a push, a PR opened).
+func (d *Daemon) causedByUs(ctx context.Context, id ident.TicketID, ev *githubhook.Event) bool {
+	switch ev.Kind {
+	case "issue_comment":
+		return d.markedByAgent(ctx, ev, ev.CommentBody) || d.postedComment(ctx, id, ev.CommentID)
+	case "pull_request_review_comment":
+		return d.markedByAgent(ctx, ev, ev.CommentBody)
+	case "pull_request_review":
+		return d.markedByAgent(ctx, ev, ev.Body)
+	case "pull_request", "issues":
+		return ev.Actor != "" && strings.EqualFold(ev.Actor, d.githubLogin(ctx))
 	}
+	// A check's result is news, whoever pushed the commit it ran on.
 	return false
 }
 
-func prMatches(pr string, ev githubhook.Event) bool {
-	lower := strings.ToLower(strings.TrimRight(pr, "/"))
-	if ev.HTMLURL != "" && strings.HasPrefix(strings.ToLower(ev.HTMLURL), lower) {
-		return true
-	}
-	return ev.Repo != "" && ev.PRNumber != "" &&
-		strings.Contains(lower, "/"+strings.ToLower(ev.Repo)+"/pull/"+ev.PRNumber)
-}
-
-// githubActorIsSelf reports whether a delivery was caused by slop-bot's own
-// gh login. Agents post reviews and comments through it; not echoing those
-// back to the same agent avoids a loop.
-func (d *Daemon) githubActorIsSelf(ev githubhook.Event) bool {
-	if ev.Actor == "" {
+// markedByAgent reports whether text ends with the marker of one of this
+// slop-bot's agents. A stranger can copy a marker, so only a member's counts.
+func (d *Daemon) markedByAgent(ctx context.Context, ev *githubhook.Event, text string) bool {
+	agent := githubhook.MarkedBy(text)
+	if agent == "" || !ev.FromMember() {
 		return false
 	}
-	u, ok := d.tickets.(interface{ User() tickets.UserID })
+	_, err := d.state.Agents.Get(ctx, agent)
+	return err == nil
+}
+
+// postedComment reports whether the comment was posted through slop-bot, by
+// an agent's or the user's `ticket comment`. The user's has reached the agent
+// already, as the user's.
+func (d *Daemon) postedComment(ctx context.Context, id ident.TicketID, comment string) bool {
+	s, ok := d.tickets.(interface {
+		Posted(ctx context.Context, id ident.TicketID, commentID string) (bool, error)
+	})
 	if !ok {
 		return false
 	}
-	return strings.EqualFold(string(u.User()), ev.Actor)
-}
-
-func (d *Daemon) notifyGitHubEvent(ctx context.Context, id ident.TicketID, ev githubhook.Event) {
-	if d.githubActorIsSelf(ev) {
-		return
-	}
-	msg := githubEventMessage(id, ev)
-	if msg == "" {
-		return
-	}
-	d.agents.NoticeExternal(ctx, id, msg)
-}
-
-func githubEventMessage(id ident.TicketID, ev githubhook.Event) string {
-	who := ev.Actor
-	if who == "" {
-		who = "someone"
-	}
-	switch ev.Kind {
-	case "issue_comment", "pull_request_review_comment":
-		return githubCommentMessage(id, ev, who)
-	case "pull_request_review":
-		return githubReviewMessage(id, ev, who)
-	case "pull_request":
-		return githubPullMessage(id, ev, who)
-	case "issues":
-		if ev.Action != "" && ev.Action != "edited" {
-			return fmt.Sprintf("GitHub issue for ticket %s (#%s) is %s by %s%s", id, ev.Number, ev.Action, who, bodySuffix(ev.Body))
-		}
-	case "check_run", "workflow_run":
-		if ev.Action == "completed" {
-			return fmt.Sprintf("GitHub check %q on ticket %s completed: %s (%s)", ev.Title, id, ev.Body, ev.Branch)
-		}
-	}
-	return ""
-}
-
-func githubCommentMessage(id ident.TicketID, ev githubhook.Event, who string) string {
-	if ev.Action == "created" && ev.CommentBody != "" {
-		return fmt.Sprintf("GitHub comment on ticket %s (#%s) by %s:\n\n%s", id, ev.Number, who, ev.CommentBody)
-	}
-	return ""
-}
-
-func githubReviewMessage(id ident.TicketID, ev githubhook.Event, who string) string {
-	if ev.Action == "submitted" && ev.ReviewState != "" {
-		return fmt.Sprintf("GitHub review on ticket %s (#%s): %s by %s%s", id, ev.Number, strings.ToUpper(ev.ReviewState), who, bodySuffix(ev.Body))
-	}
-	return ""
-}
-
-func githubPullMessage(id ident.TicketID, ev githubhook.Event, who string) string {
-	switch ev.Action {
-	case "opened", "reopened", "ready_for_review", "synchronize", "closed":
-		state := ev.Action
-		if ev.Merged {
-			state = "merged"
-		}
-		return fmt.Sprintf("GitHub pull request on ticket %s (#%s) is %s by %s %s", id, ev.Number, state, who, ev.HTMLURL)
-	}
-	return ""
-}
-
-func bodySuffix(body string) string {
-	body = strings.TrimSpace(body)
-	if body == "" {
-		return ""
-	}
-	if len(body) > 2000 {
-		body = body[:2000] + "…"
-	}
-	return ":\n\n" + body
-}
-
-// markMerged escalates a merged pull request to the ticket's lead: merging is
-// a fact, finishing the ticket is the lead's decision.
-func (d *Daemon) markMerged(ctx context.Context, ev githubhook.Event) {
-	rows, err := d.state.Workflow.List(ctx)
+	ours, err := s.Posted(ctx, id, comment)
 	if err != nil {
-		return
+		d.opts.Logger.Warn("github: looking up who posted a comment", "ticket", id, "err", err)
 	}
-	for _, wf := range rows {
-		if wf.PR != "" && prMatches(wf.PR, ev) {
-			d.escalateMergedTicket(ctx, wf.TicketID, ev.HTMLURL)
-			continue
-		}
-		if mergedBranchReview(ctx, d, wf.TicketID, ev) {
-			d.escalateMergedTicket(ctx, wf.TicketID, ev.HTMLURL)
-		}
+	return ours
+}
+
+// githubLogin is the login agents' gh uses, or "" when it can't be told.
+func (d *Daemon) githubLogin(ctx context.Context) string {
+	if u, ok := d.tickets.(interface{ User() tickets.UserID }); ok {
+		return string(u.User())
 	}
+	login, err := d.ghLogin.get(ctx)
+	if err != nil {
+		d.opts.Logger.Warn("github: asking gh for its login", "err", err)
+	}
+	return login
+}
+
+// ghLogin asks gh who it is logged in as, once it can say.
+type ghLogin struct {
+	commands execx.Runner
+	mu       sync.Mutex
+	login    string
+}
+
+func (g *ghLogin) get(ctx context.Context) (string, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.login != "" {
+		return g.login, nil
+	}
+	gh, err := g.commands.LookPath("gh")
+	if err != nil {
+		return "", err
+	}
+	res, err := g.commands.Run(ctx, &execx.Command{Path: gh, Args: []string{"api", "user", "--jq", ".login"}})
+	if err != nil {
+		return "", err
+	}
+	if res.ExitCode != 0 {
+		return "", errors.New("gh api user: " + strings.TrimSpace(res.Stderr))
+	}
+	g.login = strings.TrimSpace(res.Stdout)
+	return g.login, nil
 }

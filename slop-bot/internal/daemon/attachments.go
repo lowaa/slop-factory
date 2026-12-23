@@ -101,7 +101,7 @@ func (a *attachmentRoutes) keep(r *control.Request, ticket ident.TicketID, up *a
 }
 
 // imageFiles serves uploaded images on GET /v1/attachments/<id>: the page
-// names them in <img src>, which can't send a token.
+// names them in <img src>, which can't send a bearer token.
 type imageFiles struct {
 	dir   string
 	store interface {
@@ -140,7 +140,8 @@ func (f *imageFiles) serveStored(rw http.ResponseWriter, r *http.Request, id str
 		return
 	}
 	defer func() { _ = body.Close() }()
-	// No token is asked for here, so what agents published isn't served.
+	// Without web.token nothing is asked for here, so what agents published
+	// isn't served.
 	if rev.Agent != "" {
 		http.NotFound(rw, r)
 		return

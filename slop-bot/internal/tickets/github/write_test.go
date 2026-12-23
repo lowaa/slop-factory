@@ -145,6 +145,11 @@ func TestLifecycleAndComments(t *testing.T) {
 	msg, err := s.Comment(ctx, agent, tk.ID, note.Body)
 	require.NoError(t, err)
 	assert.Equal(t, agent, msg.Author)
+	for id, want := range map[string]bool{"987": true, "988": false, "": false} {
+		ours, err := s.Posted(ctx, tk.ID, id)
+		require.NoError(t, err)
+		assert.Equal(t, want, ours, "comment %q", id)
+	}
 	a.Comments = 1
 	f.reply(get, a)
 	f.reply(get+"/comments?per_page=100&page=1", []comment{note})

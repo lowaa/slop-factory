@@ -7,6 +7,7 @@ socket.
 | Command | What it does |
 | --- | --- |
 | `./dev.sh daemon` | build and run the daemon, rebuilding and restarting it when Go code changes (`entr`) |
+| `./dev.sh web` | the kanban UI with hot reload on `127.0.0.1:5173`; `SLOP_WEB_NETWORK=1` opens it to your network |
 | `./dev.sh build` | build `bin/slop-bot` in the dev root |
 | `./dev.sh test [go args]` | fast `go test` without linters, vet or `-race`; defaults to `./...` |
 | `./dev.sh test-race [go args]` | `go test -race` only |
@@ -51,11 +52,14 @@ serves the web API on `127.0.0.1:8787` (`web.enabled`, `web.listen`); the
 kanban REST API and UI live under `/kanban/`, so open
 `http://127.0.0.1:8787/kanban/`, and the upstream web app is at
 `http://127.0.0.1:8787/`. The kanban UI lives in `web/`; build it once with
-`npm ci` at the repo root and `npm run build` in `web/`, and the daemon serves it (`web.ui_dir`).
-For live UI development run `npm run dev` in `web/` (Vite on
-`0.0.0.0:5173`, proxying `/v1` to the daemon) and poke
-`http://127.0.0.1:5173/`. Change `web.token` in the generated config if
-you want the listener to require a bearer token. Stop the `dev.sh daemon`
+`npm ci` at the repo root and `npm run build` in `web/`, and the daemon
+serves it (`web.ui_dir`).
+For live UI development run `./dev.sh web` (Vite on `127.0.0.1:5173`,
+proxying `/v1` to the daemon) and poke `http://127.0.0.1:5173/`. To use it
+from a phone or another computer, run `SLOP_WEB_NETWORK=1 ./dev.sh web`; see
+[the page's README](../web/README.md#from-a-phone-or-another-computer) for
+which names work and who can then reach it. Set `web.token` in the generated
+config if you want everything on the listener to need a password. Stop the `dev.sh daemon`
 process to stop both the daemon and its `entr` watch.
 
 ## External services

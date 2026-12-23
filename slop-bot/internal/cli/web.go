@@ -67,9 +67,8 @@ func (a *app) reportWeb(ctx context.Context, out *errWriter, s *installSummary) 
 	if !s.cfg.Web.Enabled || !webapi.Bundled {
 		return
 	}
-	addr, _ := s.cfg.Web.Address()
-	if !addr.Addr().IsLoopback() {
-		out.printf("WARNING: web listener outside loopback has NO LOGIN. Anyone who can reach it has developer access.\n")
+	if warning := s.cfg.Web.ExposureWarning(); warning != "" {
+		out.printf("%s\n", warning)
 	}
 	wait := a.deps.healthWait
 	if wait == 0 {

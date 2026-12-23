@@ -66,6 +66,9 @@ type Data struct {
 	// CLIReference is generated from the CLI's command tree.
 	CLIReference Commands
 	DebtRepos    []string
+	// GitHubMarker is what the agent ends its GitHub comments with
+	// (githubhook.Marker).
+	GitHubMarker string
 }
 
 // ErrUserBriefing means the configured user briefing couldn't be read. It is

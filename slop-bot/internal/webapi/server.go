@@ -27,8 +27,16 @@ type Server struct {
 	Reads      reads.Service
 	Media      media.Service
 	Terminals  terminal.Terminals
-	// Legacy claims extra paths (kanban API/UI, webhooks) before the web app.
-	Legacy   func(http.ResponseWriter, *http.Request) bool
+	// Legacy claims extra paths (kanban API/UI) before the web app.
+	Legacy func(http.ResponseWriter, *http.Request) bool
+	// Guard decides who may reach next: everything on the listener but the
+	// webhook. Nil lets everyone.
+	Guard func(next http.Handler, w http.ResponseWriter, r *http.Request)
+	// Webhook, when set, answers WebhookPath itself: a delivery proves who
+	// sent it by its signature, so it passes no Guard.
+	Webhook     http.Handler
+	WebhookPath string
+
 	listener net.Listener
 	http     *http.Server
 	done     chan struct{}
@@ -52,13 +60,13 @@ func Listen(ctx context.Context, cfg *config.Web, feed Feed, logger *slog.Logger
 	if err != nil {
 		return nil, err
 	}
+	if warning := cfg.ExposureWarning(); warning != "" {
+		logger.Error(warning, "target", ln.Addr().String())
+	}
 	return newServer(ctx, ln, feed, !addr.Addr().IsLoopback(), cfg.ExternalOrigin, logger), nil
 }
 
 func newServer(ctx context.Context, ln net.Listener, feed Feed, exposed bool, externalOrigin string, logger *slog.Logger) *Server {
-	if exposed {
-		logger.Error("WARNING: web listener outside loopback has NO LOGIN. Anyone who can reach it has developer access.", "target", ln.Addr().String())
-	}
 	s := &Server{
 		listener: ln,
 		done:     make(chan struct{}),
@@ -77,8 +85,24 @@ func newServer(ctx context.Context, ln net.Listener, feed Feed, exposed bool, ex
 		actions: &s.Actions, files: &s.Media, feed: feed,
 		exposed: exposed, externalOrigin: externalOrigin,
 		legacy: func() func(http.ResponseWriter, *http.Request) bool { return s.Legacy },
+		admit:  s.admit,
 	}, logger)
 	return s
+}
+
+// admit is read per request: the daemon sets its fields once the services
+// they need are built, after the port is taken.
+func (s *Server) admit(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case s.Webhook != nil && r.URL.Path == s.WebhookPath:
+			s.Webhook.ServeHTTP(w, r)
+		case s.Guard != nil:
+			s.Guard(next, w, r)
+		default:
+			next.ServeHTTP(w, r)
+		}
+	})
 }
 
 func (s *Server) Addr() string {

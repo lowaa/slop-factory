@@ -4,9 +4,10 @@
 //
 // Deliveries are verified against a shared secret and handed to a Dispatcher.
 // Anything unrecognised — an unknown event kind, an action we do not handle, a
-// repo we do not follow — is acknowledged with 204 and dropped: GitHub
-// redelivers non-2xx responses for 24 hours, so a 4xx or 5xx here buys a
-// retry storm and tells us nothing. The Poller is the backstop for
+// repo we do not follow — is acknowledged with 204 and dropped: a 4xx or 5xx
+// would mark the hook as failing on GitHub and tell us nothing. GitHub gives a
+// delivery 10 seconds, so the daemon's Dispatcher is a Queue, which works
+// through deliveries after they were answered. The Poller is the backstop for
 // deliveries that never arrive at all.
 package githubhook
 
@@ -52,22 +53,25 @@ type Event struct {
 	Branch      string
 	BaseBranch  string
 	Merged      bool
+	HeadRepo    string // "owner/name" the branch is in, lowercased: a fork's is another. "" when the payload doesn't say
 	Actor       string // sender login
 	Title       string
 	Body        string // description, commit message, or a check run's conclusion
 	ReviewState string // pull_request_review state: approved, changes_requested, ...
 	CommentID   string
 	CommentBody string
+	// Association is GitHub's author_association for whoever wrote the
+	// event's text (the comment, the review, or else the issue or pull
+	// request), who needn't be its Actor.
+	Association string
 	HTMLURL     string
 	Timestamp   time.Time // most specific timestamp the payload offers; zero if none
 }
 
-// Dispatcher receives every Event the handler decides to dispatch. Its
-// context carries the request's cancellation. A returned error is logged as
-// a warning and the delivery is still answered 204: GitHub redelivers on
-// 5xx, and redelivering a payload we already saw turns one bug into a
-// loop. Dispatcher failures are therefore the daemon's problem to observe,
-// not GitHub's to retry.
+// Dispatcher takes every Event the handler decides to dispatch, and must
+// return quickly: GitHub is waiting for the answer. An error means the event
+// wasn't taken: it is logged, and answered 503, so GitHub lists the delivery
+// as failed and a person can redeliver it.
 type Dispatcher func(ctx context.Context, ev Event) error
 
 // Options configures NewHandler.
@@ -103,6 +107,7 @@ type Options struct {
 //	413  body over the limit
 //	400  body is not JSON
 //	500  no secret configured
+//	503  the dispatcher couldn't take the event
 //
 // Responses carry no body; the status is the whole message.
 func NewHandler(o Options) http.Handler {
@@ -179,8 +184,7 @@ func (h *webhookHandler) serve(w http.ResponseWriter, r *http.Request) int {
 		h.logger.Debug("github webhook repo not followed", "repo", ev.Repo)
 		return http.StatusNoContent
 	}
-	h.dispatch(r.Context(), ev)
-	return http.StatusNoContent
+	return h.dispatch(r.Context(), ev)
 }
 
 // readBody reads at most h.limit bytes. It returns a non-zero status when
@@ -207,15 +211,17 @@ func (h *webhookHandler) followed(repo string) bool {
 	return ok
 }
 
-func (h *webhookHandler) dispatch(ctx context.Context, ev Event) {
+func (h *webhookHandler) dispatch(ctx context.Context, ev Event) int {
 	if h.dispatcher == nil {
-		return
+		return http.StatusNoContent
 	}
 	if err := h.dispatcher(ctx, ev); err != nil {
 		h.logger.Warn("github webhook dispatch failed",
 			"kind", ev.Kind, "action", ev.Action,
 			"delivery", ev.Delivery, "err", err)
+		return http.StatusServiceUnavailable
 	}
+	return http.StatusNoContent
 }
 
 // validSignature reports whether header is "sha256=<hex HMAC>" of body under
@@ -292,11 +298,14 @@ type ghPullReq struct {
 	UpdatedAt time.Time `json:"updated_at"`
 	Head      *ghRef    `json:"head"`
 	Base      *ghRef    `json:"base"`
+
+	Association string `json:"author_association"`
 }
 
 type ghRef struct {
-	SHA string `json:"sha"`
-	Ref string `json:"ref"`
+	SHA  string  `json:"sha"`
+	Ref  string  `json:"ref"`
+	Repo *ghRepo `json:"repo"`
 }
 
 type ghReview struct {
@@ -305,6 +314,7 @@ type ghReview struct {
 	Body        string    `json:"body"`
 	HTMLURL     string    `json:"html_url"`
 	SubmittedAt time.Time `json:"submitted_at"`
+	Association string    `json:"author_association"`
 }
 
 type ghComment struct {
@@ -313,6 +323,8 @@ type ghComment struct {
 	HTMLURL   string    `json:"html_url"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+
+	Association string `json:"author_association"`
 }
 
 type ghCheckRun struct {
@@ -322,6 +334,13 @@ type ghCheckRun struct {
 	HTMLURL     string        `json:"html_url"`
 	CompletedAt time.Time     `json:"completed_at"`
 	CheckSuite  *ghCheckSuite `json:"check_suite"`
+
+	PullRequests []ghPRRef `json:"pull_requests"`
+}
+
+type ghPRRef struct {
+	URL    string `json:"url"` // the API's: .../repos/<owner>/<name>/pulls/<number>
+	Number int64  `json:"number"`
 }
 
 type ghCheckSuite struct {
@@ -336,6 +355,7 @@ type ghWorkflow struct {
 	HTMLURL      string    `json:"html_url"`
 	RunStartedAt time.Time `json:"run_started_at"`
 	UpdatedAt    time.Time `json:"updated_at"`
+	HeadRepo     *ghRepo   `json:"head_repository"`
 }
 
 type ghIssue struct {
@@ -346,6 +366,7 @@ type ghIssue struct {
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
 	PullRequest *ghPRLink `json:"pull_request"`
+	Association string    `json:"author_association"`
 }
 
 // ghPRLink marks an issue that is really a pull request; GitHub nests an
@@ -408,8 +429,9 @@ func fillPullRequest(ev *Event, pr *ghPullReq) {
 	ev.PRNumber = ev.Number
 	ev.Merged = pr.Merged
 	ev.Title, ev.Body, ev.HTMLURL = pr.Title, pr.Body, pr.HTMLURL
+	ev.Association = pr.Association
 	if pr.Head != nil {
-		ev.HeadSHA, ev.Branch = pr.Head.SHA, pr.Head.Ref
+		ev.HeadSHA, ev.Branch, ev.HeadRepo = pr.Head.SHA, pr.Head.Ref, repoName(pr.Head.Repo)
 	}
 	if pr.Base != nil {
 		ev.BaseBranch = pr.Base.Ref
@@ -425,7 +447,7 @@ func fillReview(ev *Event, p *webhookPayload) {
 	if rev := p.Review; rev != nil {
 		ev.ReviewState = rev.State
 		ev.CommentID = numberString(rev.ID)
-		ev.Body, ev.HTMLURL = rev.Body, rev.HTMLURL
+		ev.Body, ev.HTMLURL, ev.Association = rev.Body, rev.HTMLURL, rev.Association
 		ev.Timestamp = firstTime(rev.SubmittedAt)
 	}
 }
@@ -439,7 +461,7 @@ func fillReviewComment(ev *Event, p *webhookPayload) {
 	}
 	if c := p.Comment; c != nil {
 		ev.CommentID = numberString(c.ID)
-		ev.CommentBody, ev.HTMLURL = c.Body, c.HTMLURL
+		ev.CommentBody, ev.HTMLURL, ev.Association = c.Body, c.HTMLURL, c.Association
 		ev.Timestamp = firstTime(c.UpdatedAt, c.CreatedAt)
 	}
 }
@@ -454,8 +476,8 @@ func fillIssueComment(ev *Event, p *webhookPayload) {
 	}
 	if c := p.Comment; c != nil {
 		ev.CommentID = numberString(c.ID)
-		ev.CommentBody = c.Body
-		if ev.HTMLURL == "" {
+		ev.CommentBody, ev.Association = c.Body, c.Association
+		if c.HTMLURL != "" {
 			ev.HTMLURL = c.HTMLURL
 		}
 		ev.Timestamp = firstTime(c.UpdatedAt, c.CreatedAt)
@@ -472,6 +494,7 @@ func fillIssue(ev *Event, iss *ghIssue) {
 		ev.PRNumber = ev.Number
 	}
 	ev.Title, ev.Body, ev.HTMLURL = iss.Title, iss.Body, iss.HTMLURL
+	ev.Association = iss.Association
 	ev.Timestamp = firstTime(iss.UpdatedAt, iss.CreatedAt)
 }
 
@@ -485,6 +508,14 @@ func fillCheckRun(ev *Event, cr *ghCheckRun) {
 	ev.Body = cr.Conclusion
 	ev.HeadSHA = cr.HeadSHA
 	ev.HTMLURL = cr.HTMLURL
+	// The payload doesn't say which repository the branch is in, but lists
+	// the commit's pull requests, and none for a fork's.
+	for _, pr := range cr.PullRequests {
+		if strings.HasSuffix(strings.ToLower(pr.URL), "/repos/"+ev.Repo+"/pulls/"+numberString(pr.Number)) {
+			ev.PRNumber = numberString(pr.Number)
+			break
+		}
+	}
 	if cr.CheckSuite != nil {
 		ev.Branch = cr.CheckSuite.HeadBranch
 	}
@@ -498,13 +529,13 @@ func fillWorkflowRun(ev *Event, wr *ghWorkflow) {
 	ev.Title = wr.Name
 	ev.Body = wr.Conclusion
 	ev.HeadSHA = wr.HeadSHA
-	ev.Branch = wr.HeadBranch
+	ev.Branch, ev.HeadRepo = wr.HeadBranch, repoName(wr.HeadRepo)
 	ev.HTMLURL = wr.HTMLURL
 	ev.Timestamp = firstTime(wr.UpdatedAt, wr.RunStartedAt)
 }
 
 func fillPush(ev *Event, p *webhookPayload) {
-	ev.Branch = strings.TrimPrefix(p.Ref, "refs/heads/")
+	ev.Branch, ev.HeadRepo = strings.TrimPrefix(p.Ref, "refs/heads/"), ev.Repo
 	ev.HeadSHA = p.After
 	if p.HeadCommit == nil {
 		return

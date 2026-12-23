@@ -271,17 +271,35 @@ func (m *Manager) NoticeChange(ctx context.Context, from ident.Principal, id ide
 	}
 }
 
-// NoticeExternal delivers a forge/GitHub event to the ticket's live agent,
-// waking it if parked. The dispatcher skips events the ticket's own bot
-// actor caused, so this is for things the agent has not already seen.
-func (m *Manager) NoticeExternal(ctx context.Context, id ident.TicketID, msg string) {
+// NoticeExternal tells the ticket's live agent of something that happened
+// outside slop-bot (a forge event), waking it if parked. It goes as
+// slop-bot's own notice, never as the user's message: so it answers none of
+// the agent's questions and authorises nothing, whoever caused it.
+// ErrNoLiveAgent when the ticket has no agent to tell.
+func (m *Manager) NoticeExternal(ctx context.Context, id ident.TicketID, msg string) error {
 	a, err := m.opts.State.Agents.LiveForTicket(ctx, id)
-	if err != nil || a == nil {
-		return
+	switch {
+	case errors.Is(err, state.ErrNotFound):
+		return ErrNoLiveAgent
+	case err != nil:
+		return err
 	}
-	if _, err := m.Tell(ctx, ident.UserPrincipal(), string(a.ID), msg, false); err != nil {
-		m.opts.Logger.Warn("agents: delivering a forge event to the agent", "ticket", id, "agent", a.ID, "err", err)
+	// The same thing said twice before the agent reads it is said once: a
+	// busy thread mustn't fill its context with repeats.
+	pending, err := m.opts.State.Messages.Pending(ctx, state.AgentParty(a.ID))
+	if err != nil {
+		return err
 	}
+	for i := range pending {
+		if pending[i].Kind == state.KindSystem && pending[i].Body == msg {
+			return nil
+		}
+	}
+	if err := m.deliver.notice(ctx, a.ID, msg); err != nil {
+		return err
+	}
+	m.notifyMessage(ctx, a.ID, a.Ticket, "slop-bot", false)
+	return nil
 }
 
 // Wait is `slop-bot wait`: park the agent between turns waiting for the

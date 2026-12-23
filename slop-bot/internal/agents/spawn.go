@@ -14,6 +14,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/agentspec"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
+	"github.com/lowaa/slop-factory/slop-bot/internal/githubhook"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
@@ -521,6 +522,7 @@ func (m *Manager) workspace(args *workspaceArgs) (ws *harness.Workspace, notice 
 		Autonomy:           m.autonomy(context.Background()),
 		AgentsMaySetUrgent: *cfg.AgentsMaySetUrgent,
 		CLIReference:       m.opts.CLIReference,
+		GitHubMarker:       githubhook.Marker(id),
 	}
 	for _, r := range cfg.Repos {
 		data.Repos = append(data.Repos, briefing.Repo{Name: r.Name, Path: r.Path})

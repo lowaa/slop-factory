@@ -22,6 +22,7 @@ func data() *Data {
 		AgentsMaySetUrgent: true,
 		CLIReference:       Commands{All: "- `slop-bot ask`"},
 		DebtRepos:          []string{"app"},
+		GitHubMarker:       "<!-- slop-bot:a1 -->",
 	}
 }
 
@@ -36,6 +37,7 @@ func TestBuiltinNamesTheTicketAndTheCLI(t *testing.T) {
 	assert.Contains(t, out, "after\n3 nudges")
 	assert.Contains(t, out, "- `slop-bot ask`", "the generated CLI reference is included")
 	assert.Contains(t, out, "A paydown merge must never\nlower coverage or mutation baselines")
+	assert.Contains(t, out, "end every\n  comment and review with the line `<!-- slop-bot:a1 -->`")
 	assert.NotContains(t, out, "The user's briefing", "no user briefing configured")
 }
 
