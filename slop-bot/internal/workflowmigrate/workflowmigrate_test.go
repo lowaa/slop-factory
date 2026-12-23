@@ -34,6 +34,7 @@ type oldRow struct {
 	dev      ident.AgentID
 	review   ident.AgentID
 	resume   ident.AgentID
+	status   tickets.Status
 	sessions map[ident.AgentID]string
 }
 
@@ -56,16 +57,40 @@ func seedState(t *testing.T, path string, rows []oldRow) {
 	require.NoError(t, st.Close())
 }
 
-func seedTickets(t *testing.T, path string, n int) {
+func seedTickets(t *testing.T, path string, rows []oldRow) {
 	t.Helper()
 	if _, err := os.Stat(path); err != nil {
 		statetest.SeedTickets(t, path)
 	}
 	s, err := local.Open(context.Background(), &local.Options{Path: path, Logger: slog.New(slog.DiscardHandler), Clock: clock.NewFake(t0)})
 	require.NoError(t, err)
-	for i := 0; i < n; i++ {
-		_, err := s.Create(context.Background(), ident.UserPrincipal(), &tickets.NewTicket{Title: fmt.Sprintf("ticket %d", i+1), Status: tickets.StatusOpen})
+	ctx := context.Background()
+	for i, r := range rows {
+		status := r.status
+		if status == "" {
+			switch tickets.Stage(r.stage) {
+			case tickets.StageDone:
+				status = tickets.StatusDone
+			case tickets.StageCancelled:
+				status = tickets.StatusCancelled
+			}
+		}
+		if status == "" {
+			status = tickets.StatusOpen
+		}
+		tk, err := s.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: fmt.Sprintf("ticket %d", i+1), Status: tickets.StatusOpen})
 		require.NoError(t, err)
+		switch status {
+		case tickets.StatusDone:
+			inProgress := tickets.StatusInProgress
+			_, err = s.Update(ctx, ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Status: &inProgress})
+			require.NoError(t, err)
+			_, err = s.Update(ctx, ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Status: &status})
+			require.NoError(t, err)
+		case tickets.StatusCancelled:
+			_, err = s.Update(ctx, ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Status: &status})
+			require.NoError(t, err)
+		}
 	}
 	require.NoError(t, s.Close())
 }
@@ -108,11 +133,23 @@ func workflowRows() []oldRow {
 			r.sessions = map[ident.AgentID]string{}
 		}
 		switch stage {
-		case tickets.StageApproved, tickets.StageMerging, tickets.StageDone:
+		case tickets.StageInReview, tickets.StageReviewing, tickets.StageChangesRequested,
+			tickets.StageApproved, tickets.StageMerging, tickets.StageDone:
 			r.pr = "https://github.com/lowaa/slop-factory/pull/" + string(id)
 		}
 		out = append(out, r)
 	}
+	id := ident.TicketID(fmt.Sprint(len(epicStages) + len(taskStages) + 1))
+	out = append(out, oldRow{
+		ticket: id, kind: "task", stage: string(tickets.StageDone),
+		parent: ident.TicketID("1"), epic: ident.TicketID("1"),
+		dev: ident.AgentID("old-dev-" + string(id)), resume: ident.AgentID("resume-" + string(id)),
+		review: ident.AgentID("review-" + string(id)),
+		sessions: map[ident.AgentID]string{
+			ident.AgentID("dev-" + string(id)):      "dev",
+			ident.AgentID("takeover-" + string(id)): "lead",
+		},
+	})
 	return out
 }
 
@@ -135,7 +172,7 @@ func TestRunImportsEveryStageFromACopyAndRerunsSafely(t *testing.T) {
 	ticketsPath := filepath.Join(dir, "tickets.db")
 	rows := workflowRows()
 	seedState(t, statePath, rows)
-	seedTickets(t, ticketsPath, len(rows))
+	seedTickets(t, ticketsPath, rows)
 
 	// Run against copies of a database holding work in every stage.
 	stateCopy := filepath.Join(dir, "state-copy.db")
@@ -156,6 +193,8 @@ func TestRunImportsEveryStageFromACopyAndRerunsSafely(t *testing.T) {
 		assert.Equal(t, tickets.WorkflowKind(r.kind), w.Ctx.Kind)
 		assert.Equal(t, r.parent, w.Parent)
 		assert.Equal(t, r.epic, w.Epic)
+		assert.Equal(t, t0, w.CreatedAt)
+		assert.Equal(t, t0, w.UpdatedAt)
 		started := r.stage != string(tickets.StageDevReady) && r.stage != string(tickets.StageCancelled)
 		if r.kind == "task" {
 			assert.Equal(t, started, w.Ctx.EverStarted, "ticket %s stage %s", r.ticket, r.stage)
@@ -182,13 +221,24 @@ func TestRunImportsEveryStageFromACopyAndRerunsSafely(t *testing.T) {
 			require.Len(t, w.Ctx.PRs, 1, "ticket %s", r.ticket)
 			assert.Equal(t, r.pr, w.Ctx.PRs[0].ID)
 			if r.kind == "task" {
-				assert.NotNil(t, w.Ctx.Approved)
-				assert.Contains(t, w.Ctx.Approved, r.pr)
+				assert.Equal(t, tickets.LegacyApproval, w.Ctx.Approved[r.pr])
 			}
 			if r.stage == string(tickets.StageMerging) || r.stage == string(tickets.StageDone) {
 				assert.True(t, w.Ctx.PRs[0].Merged)
 			}
 		}
+		if r.kind == "task" && r.pr == "" && r.stage == string(tickets.StageDone) {
+			assert.True(t, w.Ctx.NoPR)
+		}
+	}
+	epic, err := sys.GetWorkflow(ctx, ident.TicketID("1"))
+	require.NoError(t, err)
+	for i := 8; i <= 14; i++ {
+		id := ident.TicketID(fmt.Sprint(i))
+		assert.Contains(t, epic.Ctx.OpenChildren, id, "migrated child %s", id)
+	}
+	for _, id := range []ident.TicketID{"15", "16", "17"} {
+		assert.NotContains(t, epic.Ctx.OpenChildren, id, "closed child %s", id)
 	}
 	// Running it again imports nothing and changes nothing.
 	second, err := workflowmigrate.Run(ctx, workflowmigrate.Options{StatePath: stateCopy, Tickets: sys})
@@ -209,7 +259,7 @@ func TestRunResumesAfterAPartialImport(t *testing.T) {
 	ticketsPath := filepath.Join(dir, "tickets.db")
 	rows := workflowRows()
 	seedState(t, statePath, rows)
-	seedTickets(t, ticketsPath, len(rows))
+	seedTickets(t, ticketsPath, rows)
 
 	ctx := context.Background()
 	sys, err := local.Open(ctx, &local.Options{Path: ticketsPath, Logger: slog.New(slog.DiscardHandler), Clock: clock.NewFake(t0)})
@@ -235,7 +285,7 @@ func TestRunSkipsRowsWhoseTicketIsGone(t *testing.T) {
 	ticketsPath := filepath.Join(dir, "tickets.db")
 	rows := []oldRow{{ticket: "999", kind: "task", stage: string(tickets.StageDevWorking), sessions: map[ident.AgentID]string{}}}
 	seedState(t, statePath, rows)
-	seedTickets(t, ticketsPath, 1)
+	seedTickets(t, ticketsPath, rows)
 	ctx := context.Background()
 	sys, err := local.Open(ctx, &local.Options{Path: ticketsPath, Logger: slog.New(slog.DiscardHandler), Clock: clock.NewFake(t0)})
 	require.NoError(t, err)
@@ -244,4 +294,131 @@ func TestRunSkipsRowsWhoseTicketIsGone(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []ident.TicketID{"999"}, report.Missing)
 	assert.Equal(t, 0, report.Imported)
+}
+
+func TestRunMigratedTicketsContinueOnTheChart(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	statePath := filepath.Join(dir, "state.db")
+	ticketsPath := filepath.Join(dir, "tickets.db")
+	rows := workflowRows()
+	seedState(t, statePath, rows)
+	seedTickets(t, ticketsPath, rows)
+	ctx := context.Background()
+	sys, err := local.Open(ctx, &local.Options{Path: ticketsPath, Logger: slog.New(slog.DiscardHandler), Clock: clock.NewFake(t0)})
+	require.NoError(t, err)
+	defer func() { _ = sys.Close() }()
+	_, err = workflowmigrate.Run(ctx, workflowmigrate.Options{StatePath: statePath, Tickets: sys})
+	require.NoError(t, err)
+
+	byStage := map[string]oldRow{}
+	for _, r := range rows {
+		if r.kind == "task" {
+			byStage[r.stage] = r
+		}
+	}
+	rev := byStage[string(tickets.StageReviewing)]
+	w, err := sys.GetWorkflow(ctx, rev.ticket)
+	require.NoError(t, err)
+	require.Len(t, w.Ctx.PRs, 1)
+	require.Empty(t, w.Ctx.PRs[0].Head, "old state has no commit head")
+	approved, err := sys.ChangeWorkflow(ctx, ident.AgentPrincipal(rev.review, rev.ticket), rev.ticket, &tickets.WorkflowChange{
+		Event: tickets.WorkflowApprove{
+			WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorAgent, Agent: rev.review}},
+			Reviewed:          map[string]string{rev.pr: "h1"},
+		},
+	})
+	require.NoError(t, err)
+	require.Equal(t, tickets.StageApproved, approved.Workflow.Stage)
+	require.Equal(t, "h1", approved.Workflow.Ctx.PRs[0].Head)
+	require.Equal(t, "h1", approved.Workflow.Ctx.Approved[rev.pr])
+
+	merged, err := sys.ChangeWorkflow(ctx, ident.UserPrincipal(), rev.ticket, &tickets.WorkflowChange{
+		Event: tickets.WorkflowPRMerged{
+			WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorSystem}},
+			PR:                rev.pr, Head: "h1",
+		},
+	})
+	require.NoError(t, err)
+	require.Equal(t, tickets.StageMerging, merged.Workflow.Stage)
+	require.False(t, merged.Workflow.Ctx.MergedWithoutReview)
+
+	oldApproved := byStage[string(tickets.StageApproved)]
+	w, err = sys.GetWorkflow(ctx, oldApproved.ticket)
+	require.NoError(t, err)
+	require.Equal(t, tickets.LegacyApproval, w.Ctx.Approved[oldApproved.pr])
+	merged, err = sys.ChangeWorkflow(ctx, ident.UserPrincipal(), oldApproved.ticket, &tickets.WorkflowChange{
+		Event: tickets.WorkflowPRMerged{
+			WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorSystem}},
+			PR:                oldApproved.pr, Head: "h-legacy",
+		},
+	})
+	require.NoError(t, err)
+	require.Equal(t, tickets.StageMerging, merged.Workflow.Stage)
+	require.False(t, merged.Workflow.Ctx.MergedWithoutReview)
+}
+
+func TestRunMapsOldDoneWithCancelledTicketToCancelled(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	statePath := filepath.Join(dir, "state.db")
+	ticketsPath := filepath.Join(dir, "tickets.db")
+	rows := []oldRow{{
+		ticket: "1", kind: "task", stage: string(tickets.StageDone),
+		status: tickets.StatusCancelled, pr: "pr1", dev: "dev1", review: "rev1",
+		sessions: map[ident.AgentID]string{"dev1": "dev"},
+	}}
+	seedState(t, statePath, rows)
+	seedTickets(t, ticketsPath, rows)
+	ctx := context.Background()
+	sys, err := local.Open(ctx, &local.Options{Path: ticketsPath, Logger: slog.New(slog.DiscardHandler), Clock: clock.NewFake(t0)})
+	require.NoError(t, err)
+	defer func() { _ = sys.Close() }()
+	_, err = workflowmigrate.Run(ctx, workflowmigrate.Options{StatePath: statePath, Tickets: sys})
+	require.NoError(t, err)
+	w, err := sys.GetWorkflow(ctx, "1")
+	require.NoError(t, err)
+	require.Equal(t, tickets.StageCancelled, w.Stage)
+	require.Len(t, w.Ctx.PRs, 1)
+	require.False(t, w.Ctx.PRs[0].Merged)
+	require.Nil(t, w.Ctx.Approved)
+	require.False(t, w.Ctx.MergedWithoutReview)
+}
+
+func TestRunFallsBackToEpicLeadWhenParentHasNoLead(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	statePath := filepath.Join(dir, "state.db")
+	ticketsPath := filepath.Join(dir, "tickets.db")
+	rows := []oldRow{
+		{ticket: "1", kind: "task", stage: string(tickets.StageDevWorking), parent: "9", epic: "2",
+			sessions: map[ident.AgentID]string{"dev1": "dev"}},
+		{ticket: "2", kind: "epic", stage: string(tickets.StageLeadWorking),
+			sessions: map[ident.AgentID]string{"lead2": "lead"}},
+	}
+	seedState(t, statePath, rows)
+	seedTickets(t, ticketsPath, rows)
+	ctx := context.Background()
+	sys, err := local.Open(ctx, &local.Options{Path: ticketsPath, Logger: slog.New(slog.DiscardHandler), Clock: clock.NewFake(t0)})
+	require.NoError(t, err)
+	defer func() { _ = sys.Close() }()
+	_, err = workflowmigrate.Run(ctx, workflowmigrate.Options{StatePath: statePath, Tickets: sys})
+	require.NoError(t, err)
+	w, err := sys.GetWorkflow(ctx, "1")
+	require.NoError(t, err)
+	require.Equal(t, ident.AgentID("lead2"), w.Ctx.Lead)
+}
+
+func TestRunRefusesMissingStateFile(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	ticketsPath := filepath.Join(dir, "tickets.db")
+	statetest.SeedTickets(t, ticketsPath)
+	sys, err := local.Open(context.Background(), &local.Options{Path: ticketsPath, Logger: slog.New(slog.DiscardHandler), Clock: clock.NewFake(t0)})
+	require.NoError(t, err)
+	defer func() { _ = sys.Close() }()
+	_, err = workflowmigrate.Run(context.Background(), workflowmigrate.Options{
+		StatePath: filepath.Join(dir, "missing.db"), Tickets: sys,
+	})
+	require.ErrorIs(t, err, os.ErrNotExist)
 }

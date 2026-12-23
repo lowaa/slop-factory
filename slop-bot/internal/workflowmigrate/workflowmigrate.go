@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"sort"
 
 	"github.com/lowaa/go-server-kit/clock"
@@ -97,6 +98,9 @@ func openSource(ctx context.Context, opts Options) (*state.State, error) {
 	if opts.StatePath == "" || opts.Tickets == nil {
 		return nil, fmt.Errorf("workflowmigrate: StatePath and Tickets are required")
 	}
+	if _, err := os.Stat(opts.StatePath); err != nil {
+		return nil, fmt.Errorf("workflowmigrate: state.db %s: %w", opts.StatePath, err)
+	}
 	log := opts.Logger
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
@@ -125,15 +129,23 @@ func sourceLeads(ctx context.Context, src *state.State, rows []*state.Workflow) 
 }
 
 func (m *migrator) importRow(ctx context.Context, row *state.Workflow) error {
-	w, err := convert(ctx, m.src, row, m.leads)
-	if err != nil {
-		return err
-	}
-	if _, err := m.target.GetWorkflow(ctx, w.Ticket); err == nil {
+	if _, err := m.target.GetWorkflow(ctx, row.TicketID); err == nil {
 		m.report.Existing++
 		return nil
 	} else if !errors.Is(err, tickets.ErrNotFound) {
-		return fmt.Errorf("workflowmigrate: reading workflow for ticket %s: %w", w.Ticket, err)
+		return fmt.Errorf("workflowmigrate: reading workflow for ticket %s: %w", row.TicketID, err)
+	}
+	tk, err := m.target.Get(ctx, row.TicketID)
+	if err != nil {
+		if errors.Is(err, tickets.ErrNotFound) {
+			m.report.Missing = append(m.report.Missing, row.TicketID)
+			return nil
+		}
+		return fmt.Errorf("workflowmigrate: reading ticket %s: %w", row.TicketID, err)
+	}
+	w, err := convert(ctx, m.src, row, m.leads, tk.Status)
+	if err != nil {
+		return err
 	}
 	if _, err := m.target.EnsureWorkflow(ctx, m.by, w); err != nil {
 		if errors.Is(err, tickets.ErrNotFound) {
@@ -146,24 +158,36 @@ func (m *migrator) importRow(ctx context.Context, row *state.Workflow) error {
 	return nil
 }
 
-func convert(ctx context.Context, src *state.State, row *state.Workflow, leads map[ident.TicketID]ident.AgentID) (*tickets.Workflow, error) {
+func convert(ctx context.Context, src *state.State, row *state.Workflow, leads map[ident.TicketID]ident.AgentID, status tickets.Status) (*tickets.Workflow, error) {
 	kind := tickets.WorkflowKind(row.Kind)
 	if kind != tickets.WorkflowTask && kind != tickets.WorkflowEpic {
 		return nil, fmt.Errorf("workflowmigrate: ticket %s has unknown kind %q", row.TicketID, row.Kind)
 	}
 	stage := tickets.Stage(row.Stage)
+	if stage == tickets.StageDone && status == tickets.StatusCancelled {
+		stage = tickets.StageCancelled
+	}
 	sessions, err := src.WorkflowSessions.ForTicket(ctx, row.TicketID)
 	if err != nil {
 		return nil, err
 	}
-	lead := resolveLead(ctx, src, row, leads)
-	dev := latestRole(ctx, src, row.TicketID, "dev")
+	lead, err := resolveLead(ctx, src, row, leads)
+	if err != nil {
+		return nil, err
+	}
+	dev, err := latestRole(ctx, src, row.TicketID, "dev")
+	if err != nil {
+		return nil, err
+	}
 	if dev == "" {
 		dev = firstNonEmpty(row.ResumeAgent, row.DevAgent)
 	}
 	reviewer := row.ReviewAgent
 	if reviewer == "" {
-		reviewer = latestRole(ctx, src, row.TicketID, "review")
+		reviewer, err = latestRole(ctx, src, row.TicketID, "review")
+		if err != nil {
+			return nil, err
+		}
 	}
 	c := tickets.WorkflowCtx{
 		Kind: kind, Lead: lead, Dev: dev, Reviewer: reviewer,
@@ -177,26 +201,34 @@ func convert(ctx context.Context, src *state.State, row *state.Workflow, leads m
 	}, nil
 }
 
-func resolveLead(ctx context.Context, src *state.State, row *state.Workflow, leads map[ident.TicketID]ident.AgentID) ident.AgentID {
+func resolveLead(ctx context.Context, src *state.State, row *state.Workflow, leads map[ident.TicketID]ident.AgentID) (ident.AgentID, error) {
 	if lead := leads[row.TicketID]; lead != "" {
-		return lead
+		return lead, nil
 	}
-	parent := firstNonEmptyID(row.Parent, row.EpicID)
-	if parent == "" {
-		return ""
+	for _, candidate := range []ident.TicketID{row.Parent, row.EpicID} {
+		if candidate == "" {
+			continue
+		}
+		if lead := leads[candidate]; lead != "" {
+			return lead, nil
+		}
+		lead, err := latestRole(ctx, src, candidate, "lead")
+		if err != nil {
+			return "", err
+		}
+		if lead != "" {
+			return lead, nil
+		}
 	}
-	if lead := leads[parent]; lead != "" {
-		return lead
-	}
-	return latestRole(ctx, src, parent, "lead")
+	return "", nil
 }
 
-func latestRole(ctx context.Context, src *state.State, ticket ident.TicketID, role string) ident.AgentID {
+func latestRole(ctx context.Context, src *state.State, ticket ident.TicketID, role string) (ident.AgentID, error) {
 	id, err := src.WorkflowSessions.LatestForRole(ctx, ticket, role)
 	if err != nil {
-		return ""
+		return "", fmt.Errorf("workflowmigrate: reading latest %s session for ticket %s: %w", role, ticket, err)
 	}
-	return id
+	return id, nil
 }
 
 func firstNonEmpty(values ...ident.AgentID) ident.AgentID {
@@ -245,8 +277,16 @@ func convertWorkers(row *state.Workflow, kind tickets.WorkflowKind, sessions map
 
 func applyPRFacts(row *state.Workflow, kind tickets.WorkflowKind, stage tickets.Stage, c *tickets.WorkflowCtx) {
 	if row.PR == "" {
-		if kind == tickets.WorkflowTask && stage == tickets.StageApproved {
-			c.NoPR = true
+		if kind != tickets.WorkflowTask {
+			return
+		}
+		switch stage {
+		case tickets.StageInReview, tickets.StageReviewing, tickets.StageChangesRequested, tickets.StageApproved:
+			c.NoPR, c.NoPRReason = true, "migrated without a PR"
+		case tickets.StageDone, tickets.StageCancelled:
+			if c.EverStarted {
+				c.NoPR, c.NoPRReason = true, "migrated without a PR"
+			}
 		}
 		return
 	}
@@ -254,7 +294,7 @@ func applyPRFacts(row *state.Workflow, kind tickets.WorkflowKind, stage tickets.
 	c.PRs = []tickets.PullRequest{{ID: row.PR, Merged: merged}}
 	approved := stage == tickets.StageApproved || (merged && row.ReviewAgent != "")
 	if approved {
-		c.Approved = map[string]string{row.PR: ""}
+		c.Approved = map[string]string{row.PR: tickets.LegacyApproval}
 	}
 	if merged && !approved {
 		c.MergedWithoutReview = true
