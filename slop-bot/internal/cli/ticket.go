@@ -32,7 +32,7 @@ func (a *app) ticketCmd() *cobra.Command {
 	c := &cobra.Command{Use: "ticket", Short: "File, read and change tickets"}
 	c.AddCommand(
 		a.ticketCreateCmd(), a.ticketListCmd(), a.ticketShowCmd(), a.ticketSetCmd(),
-		a.ticketAssignCmd(), a.ticketCommentCmd(), a.ticketBlockCmd(true), a.ticketBlockCmd(false),
+		a.ticketAssignCmd(), a.ticketPutOffCmd(), a.ticketCommentCmd(), a.ticketBlockCmd(true), a.ticketBlockCmd(false),
 		a.ticketCancelCmd(), a.ticketDeleteCmd(), a.ticketRefreshReviewsCmd(), a.ticketMoveCmd(),
 		a.ticketDecisionCmd("approve"), a.ticketDecisionCmd("request-changes"),
 		a.ticketShareCmd(), a.ticketUnshareCmd(),
@@ -273,6 +273,31 @@ func (a *app) ticketSetCmd() *cobra.Command {
 	f.StringSliceVar(&s.repos, "repo", nil, "replace the repos it touches; repeat, primary first")
 	s.spec.add(c)
 	return agentCmd(c)
+}
+
+// ticketPutOffCmd is the user's: it takes the ticket from what waits on them.
+func (a *app) ticketPutOffCmd() *cobra.Command {
+	var reason string
+	var undo bool
+	c := &cobra.Command{
+		Use:   "put-off <id>",
+		Short: "Say \"not now\" to an agent-filed ticket, so it stops needing your attention",
+		Long: "Say \"not now\" to a ticket an agent filed and no one is assigned. It leaves the \"Needs attention\" count " +
+			"for a list of its own in `slop-bot status`, until you assign it, cancel it, or take this back with --undo.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			putOff := !undo
+			t, err := call(a, cmd, api.UpdateTicketRoute, &api.TicketChange{PutOff: &putOff, PutOffReason: reason}, control.Params(args[0]))
+			if err != nil {
+				return err
+			}
+			return a.printTicket(cmd, t)
+		},
+	}
+	c.Flags().StringVar(&reason, "reason", "", "why, for when you come back to it")
+	c.Flags().BoolVar(&undo, "undo", false, "take it back: the ticket needs your attention again")
+	c.MarkFlagsMutuallyExclusive("reason", "undo")
+	return c
 }
 
 func (a *app) ticketAssignCmd() *cobra.Command {
@@ -573,6 +598,9 @@ func flags(t *api.Ticket) string {
 	if t.Background {
 		fs = append(fs, "background")
 	}
+	if t.PutOff {
+		fs = append(fs, "put-off")
+	}
 	if t.AutoMerge {
 		fs = append(fs, "auto-merge")
 	}
@@ -617,6 +645,16 @@ func (a *app) printTicket(cmd *cobra.Command, t *api.Ticket) error {
 	return a.emit(cmd, t, func(w io.Writer) error { return writeTicket(w, t) })
 }
 
+func putOffLine(t *api.Ticket) string {
+	switch {
+	case !t.PutOff:
+		return ""
+	case t.PutOffReason == "":
+		return "\n- put off: true"
+	}
+	return "\n- put off: true (" + t.PutOffReason + ")"
+}
+
 func writeTicket(w io.Writer, t *api.Ticket) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# %s: %s\n\n", t.ID, t.Title)
@@ -629,6 +667,7 @@ func writeTicket(w io.Writer, t *api.Ticket) error {
 	if t.Background {
 		b.WriteString("\n- background: true")
 	}
+	b.WriteString(putOffLine(t))
 	fmt.Fprintf(&b, "\n- filed by: %s", who(t.CreatedBy))
 	if t.Parent != "" {
 		fmt.Fprintf(&b, " (from ticket %s)", t.Parent)

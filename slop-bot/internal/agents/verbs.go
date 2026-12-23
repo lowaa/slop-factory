@@ -248,7 +248,7 @@ func (v *agentVerbs) discuss(ctx context.Context, p ident.Principal, decision st
 	// The ticket's discussion is what its settle reads: what was declared
 	// before it no longer stands.
 	_ = v.declare(ctx, r, agentfsm.DeclNone, "")
-	v.tellUserOnce(ctx, r.id, fmt.Sprintf("ticket %s needs a decision: `slop-bot discussions`", r.ticket))
+	v.tellUserOnce(ctx, r.id, fmt.Sprintf("%s: `slop-bot discussions`", decisionNotice.head(r.ticket)))
 	return nil
 }
 
@@ -337,7 +337,7 @@ func (v *agentVerbs) readyToMerge(ctx context.Context, p ident.Principal, pr str
 	if err := v.declare(ctx, r, agentfsm.DeclMerge, ""); err != nil {
 		return err
 	}
-	v.tellUserOnce(ctx, r.id, fmt.Sprintf("ticket %s is ready to merge%s: `slop-bot tell %s merge` when it should", r.ticket, linksSuffix(links), r.id))
+	v.tellUserOnce(ctx, r.id, fmt.Sprintf("%s%s: `slop-bot tell %s merge` when it should", mergeNotice.head(r.ticket), linksSuffix(links), r.id))
 	return nil
 }
 

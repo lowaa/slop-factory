@@ -116,10 +116,16 @@ message HostAgent {
   string doing = 3;
 }
 
-// Attention is what needs the user; count is the items' counts summed.
+// Attention is what needs the user; count is the items' counts summed: the
+// decisions waiting for them.
 message Attention {
   int64 count = 1;
   repeated AttentionItem items = 2;
+  // The user's unread messages, asks aside, which count leaves out.
+  int64 unread_count = 3;
+  repeated AttentionItem unread = 4;
+  // The agent-filed tickets the user has said "not now" to.
+  repeated AttentionItem put_off = 5;
 }
 
 // AttentionItem is one thing that needs the user, or count repeats of it.
@@ -129,8 +135,8 @@ message Attention {
 // A doctor item is in none of the lists: it carries its check and text.
 message AttentionItem {
   // question, permission, discussion, merge, stalled, unassigned (an
-  // agent-filed ticket no one has taken), doctor (a failing check of the
-  // machine) or message.
+  // agent-filed ticket no one has taken) or doctor (a failing check of the
+  // machine); message among the unread, and put_off among those put off.
   string kind = 1;
   int64 count = 2;
   string agent = 3;
@@ -312,6 +318,9 @@ message Ticket {
   // The other host that works it, where hosts share the tickets.
   string worked_on = 21;
   Share share = 22;
+  // The user's "not now" to an agent-filed ticket, and why if they said.
+  bool put_off = 23;
+  string put_off_reason = 24;
 }
 
 // Share is the GitHub issue a ticket is published as.

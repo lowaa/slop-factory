@@ -34,8 +34,10 @@ export function useCommands() {
       setFeedback({ text: attempt.outcome });
     } catch (error) {
       const code = ConnectError.from(error).code;
-      if (code === Code.FailedPrecondition) {
+      if (code === Code.FailedPrecondition || code === Code.Aborted) {
         setFeedback({ text: "This item changed or was already handled. Check the refreshed list." });
+      } else if (code === Code.Unimplemented) {
+        setFeedback({ text: "The ticket server is too old for this. Nothing was saved. Upgrade it first." });
       } else if (code === Code.InvalidArgument || code === Code.ResourceExhausted) {
         setFeedback({ text: "Request rejected. Check the text and its length." });
       } else {

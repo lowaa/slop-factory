@@ -109,6 +109,9 @@ message Ticket {
   Workflow workflow = 26;
   GitHubIssue github_issue = 27;
   Share share = 28;
+  // The user's "not now" to an agent-filed ticket, and why if they said.
+  bool put_off = 29;
+  string put_off_reason = 30;
 }
 
 // Share is the GitHub issue a ticket is published as.
@@ -238,6 +241,9 @@ message UpdateTicketRequest {
   RepoList repos = 10;
   NeedList needs = 11;
   optional string comment = 12;
+  // The user's "not now" to an agent-filed ticket, or taking it back.
+  optional bool put_off = 13;
+  string put_off_reason = 14;
 }
 
 // AgentSpecChange changes the fields that are set; an empty one goes back to

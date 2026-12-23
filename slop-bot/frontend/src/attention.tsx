@@ -4,11 +4,11 @@ import { useRoute, validId } from "./routes";
 import { useQuery } from "@tanstack/react-query";
 import Button from "@slop-factory/ui/button";
 import { type Agent, type AttentionItem, type GetDashboardResponse as Snapshot, type MessageLink, type Question, type Ticket } from "../../webapi/gen/slopbot/web/v1/web_pb";
-import { client, ticketDetail } from "./queries";
+import { client, management, ticketDetail } from "./queries";
 import { CommandFeedback } from "./commands";
 import { useAction } from "./use_action";
 import { TicketLink, When } from "./work";
-import { attentionCount } from "./attention_items";
+import { attentionCount, unreadCount } from "./attention_items";
 import { ConversationSpeech } from "./speech/conversation";
 import { decisionText } from "./speech/readout";
 import "./attention.scss";
@@ -233,15 +233,49 @@ function StalledItem({ item, data, tickets }: ItemProps) {
   );
 }
 
-function UnassignedItem({ item, tickets }: ItemProps) {
-  const ticket = tickets.get(item.ticket);
-  return ticket && (
+function usePutOff({ id, version }: Ticket) {
+  const action = useAction("put-off-" + id);
+  const set = (on: boolean, outcome: string) => action.submit(outcome,
+    () => management.editTicket({ id, version, putOff: { on, reason: on ? action.text.trim() : "" } }, timeout));
+  return { ...action, set };
+}
+
+function Unassigned({ ticket }: { ticket: Ticket }) {
+  const action = usePutOff(ticket);
+  return (
     <section>
       <h3>Agent-filed ticket</h3>
       <TicketLink id={ticket.id} item={"unassigned-" + ticket.id}>{ticket.title}</TicketLink>
-      <p>No one has taken it. Assign it to start work, or cancel it.</p>
+      <p>No one has taken it. Open it to assign or cancel it, or put it off.</p>
+      <label>Reason to put it off (optional)
+        <textarea rows={1} value={action.text} disabled={action.disabled} maxLength={500}
+          onChange={e => action.edit(e.target.value)} />
+      </label>
+      <Button disabled={action.disabled} onClick={() => action.set(true, "Put off #" + ticket.id)}>Not now</Button>
     </section>
   );
+}
+
+function UnassignedItem({ item, tickets }: ItemProps) {
+  const ticket = tickets.get(item.ticket);
+  return ticket && <Unassigned ticket={ticket} />;
+}
+
+function PutOff({ ticket }: { ticket: Ticket }) {
+  const action = usePutOff(ticket);
+  return (
+    <section>
+      <TicketLink id={ticket.id} item={"put_off-" + ticket.id}>{ticket.title}</TicketLink>
+      {ticket.putOffReason && <p>{ticket.putOffReason}</p>}
+      <Button disabled={action.disabled} aria-label={"Bring back #" + ticket.id}
+        onClick={() => action.set(false, "Brought back #" + ticket.id)}>Bring back</Button>
+    </section>
+  );
+}
+
+function PutOffItem({ item, tickets }: ItemProps) {
+  const ticket = tickets.get(item.ticket);
+  return ticket && <PutOff ticket={ticket} />;
 }
 
 // The page can't fix the machine, and doctor's fixes are commands to run.
@@ -258,7 +292,7 @@ function DoctorItem({ item }: ItemProps) {
 
 const items: Record<string, (props: ItemProps) => ReactNode> = {
   question: AskItem, permission: AskItem, discussion: DiscussionItem, merge: MergeItem,
-  stalled: StalledItem, unassigned: UnassignedItem, doctor: DoctorItem, message: MessageItem,
+  stalled: StalledItem, unassigned: UnassignedItem, doctor: DoctorItem, message: MessageItem, put_off: PutOffItem,
 };
 
 function Item(props: ItemProps) {
@@ -266,11 +300,19 @@ function Item(props: ItemProps) {
   return Kind && <Kind {...props} />;
 }
 
+function Items({ list, ...props }: Omit<ItemProps, "item"> & { list?: AttentionItem[] }) {
+  return list?.map(i => (
+    <Item key={[i.kind, i.ask, i.ticket, i.agent, i.messageIds.at(-1), i.check].join("/")} item={i} {...props} />
+  ));
+}
+
 export function Attention({ data }: { data: Snapshot }) {
   const { scope: { item } } = useRoute();
   const ask = item?.startsWith("ask-") && item.slice(4);
   const tickets = new Map(data.queue.map(t => [t.id, t]));
   const count = attentionCount(data);
+  const unread = unreadCount(data);
+  const putOff = data.attention?.putOff;
   return (
     <div className="attention">
       <CommandFeedback />
@@ -278,9 +320,11 @@ export function Attention({ data }: { data: Snapshot }) {
       {ask && validId(ask) && !data.questions.some(q => String(q.id) === ask) &&
         <p id={item} tabIndex={-1}>Question #{ask} is no longer pending.</p>}
       {!count && <p>You’re all caught up</p>}
-      {data.attention?.items.map(i => (
-        <Item key={[i.kind, i.ask, i.ticket, i.agent, i.messageIds.at(-1), i.check].join("/")} item={i} data={data} tickets={tickets} />
-      ))}
+      <Items list={data.attention?.items} data={data} tickets={tickets} />
+      {!!putOff?.length && <h2>Put off · {putOff.length}</h2>}
+      <Items list={putOff} data={data} tickets={tickets} />
+      {!!unread && <h2>Unread messages · {unread}</h2>}
+      <Items list={data.attention?.unread} data={data} tickets={tickets} />
       {!!data.agents.length && <h2>Message an agent</h2>}
       {data.agents.map(a => (
         <section key={a.id}>

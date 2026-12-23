@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect } from "storybook/test";
 import { create } from "@bufbuild/protobuf";
-import { AttentionSchema, MessageSchema } from "../../webapi/gen/slopbot/web/v1/web_pb";
+import { AttentionSchema, MessageSchema, TicketSchema } from "../../webapi/gen/slopbot/web/v1/web_pb";
 import { Example } from "./test/example";
 import { busy } from "./test/fixtures";
 
@@ -28,18 +28,21 @@ const attention = {
       links: [{ label: "octo/app#4", url: "https://github.com/octo/app/pull/4" }, { label: "not one", url: "javascript:alert(1)" }],
     }),
   ],
-  attention: create(AttentionSchema, { count: 8n, items: [...busy.attention!.items, { kind: "merge", count: 1n, agent: "worker-8", ticket: "8" },
+  queue: [...busy.queue, create(TicketSchema, { id: "9", title: "Tidy the export helper", status: "open", repos: ["demo"],
+    putOff: true, putOffReason: "After the release" })],
+  attention: create(AttentionSchema, { count: 5n, items: [...busy.attention!.items, { kind: "merge", count: 1n, agent: "worker-8", ticket: "8" },
     { kind: "stalled", count: 1n, agent: "worker-7", ticket: "7", messageIds: [3n] }, { kind: "unassigned", count: 1n, ticket: "8" },
-    { kind: "doctor", count: 1n, check: "harness codex, signed in", text: "not signed in: Not logged in" },
-    { kind: "message", count: 2n, agent: "worker-8", ticket: "8", messageIds: [1n, 2n] },
-    { kind: "message", count: 1n, messageIds: [4n] }] }),
+    { kind: "doctor", count: 1n, check: "harness codex, signed in", text: "not signed in: Not logged in" }],
+    putOff: [{ kind: "put_off", count: 1n, ticket: "9" }],
+    unreadCount: 3n, unread: [{ kind: "message", count: 2n, agent: "worker-8", ticket: "8", messageIds: [1n, 2n] },
+      { kind: "message", count: 1n, messageIds: [4n] }] }),
 };
 
 export const Decisions: StoryObj = {
   render: () => <Example path="/?view=attention" initial={{ ...connected, snapshot: attention }} />,
   play: async ({ canvas, userEvent }) => {
     await expect(await canvas.findByText("Recommended · Yes")).toBeVisible();
-    await expect(canvas.getByRole("heading", { name: "Needs attention · 8" })).toBeVisible();
+    await expect(canvas.getByRole("heading", { name: "Needs attention · 5" })).toBeVisible();
     await expect(canvas.getByRole("heading", { name: "Stalled worker" })).toBeVisible();
     await expect(canvas.getByText(/worker-7 has gone quiet for 15m mid-turn\. Steer it/)).toBeVisible();
     await expect(canvas.getByRole("heading", { name: "Agent-filed ticket" })).toBeVisible();
@@ -47,6 +50,12 @@ export const Decisions: StoryObj = {
     await expect(canvas.getByText("harness codex, signed in")).toBeVisible();
     await expect(canvas.getByText("not signed in: Not logged in")).toBeVisible();
     await expect(canvas.getByRole("heading", { name: "Message from worker-8 · 2 times" })).toBeVisible();
+    await expect(canvas.getByRole("heading", { name: "Unread messages · 3" })).toBeVisible();
+    await expect(canvas.getByRole("heading", { name: "Put off · 1" })).toBeVisible();
+    await expect(canvas.getByText("After the release")).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Bring back #9" })).toBeEnabled();
+    await expect(canvas.getByRole("button", { name: "Not now" })).toBeEnabled();
+    await userEvent.type(canvas.getByLabelText("Reason to put it off (optional)"), "Later");
     await expect(canvas.getAllByText("worker-8 keeps stopping without saying why")).toHaveLength(1);
     await expect(canvas.getByRole("link", { name: "octo/app#4" })).toHaveAttribute("href", "https://github.com/octo/app/pull/4");
     await expect(canvas.queryByRole("link", { name: "not one" })).toBeNull();

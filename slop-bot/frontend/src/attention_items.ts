@@ -5,3 +5,7 @@ import type { GetDashboardResponse as Snapshot } from "../../webapi/gen/slopbot/
 export function attentionCount(data: Snapshot) {
   return Number(data.attention?.count ?? 0n);
 }
+
+export function unreadCount(data: Snapshot) {
+  return Number(data.attention?.unreadCount ?? 0n);
+}

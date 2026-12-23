@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"strconv"
 	"sync"
+	"syscall"
 	"time"
 
 	"connectrpc.com/connect/v2"
@@ -226,7 +227,7 @@ func (r *rpcCall) open(ctx context.Context, readMax int, in proto.Message) (conn
 	if err := stream.Receive(first); err != nil {
 		_ = stream.Close()
 		if errors.Is(err, io.EOF) {
-			err = io.ErrUnexpectedEOF
+			err = &CutOffError{Err: io.ErrUnexpectedEOF}
 		}
 		return nil, nil, err
 	}
@@ -284,7 +285,7 @@ func (r *rpcCall) failure(err error) error {
 	case !errors.As(err, &ce):
 		return err
 	case ce.Unwrap() != nil:
-		return ce.Unwrap()
+		return cutOff(ce.Unwrap())
 	}
 	body := ErrorBody{Error: ce.Message()}
 	for _, d := range ce.Details() {
@@ -302,6 +303,28 @@ func (r *rpcCall) failure(err error) error {
 		}
 	}
 	return r.c.refused(r.c.errors.status(body.Code, ce.Code()), &body, r.build)
+}
+
+// CutOffError is an answer the connection ended partway through: the daemon
+// stopping as it answered.
+type CutOffError struct{ Err error }
+
+func (e *CutOffError) Error() string {
+	return fmt.Sprintf("the daemon stopped partway through its answer: %v", e.Err)
+}
+
+func (e *CutOffError) Unwrap() error { return e.Err }
+
+// cutOff is err, as a CutOffError when it is the connection ending. Connect
+// reads an answer's body after the round trip, so a cut there is the bare
+// read error, not the *url.Error a cut before it would be.
+func cutOff(err error) error {
+	for _, cut := range []error{io.ErrUnexpectedEOF, io.EOF, syscall.ECONNRESET, syscall.EPIPE} {
+		if errors.Is(err, cut) {
+			return &CutOffError{Err: err}
+		}
+	}
+	return err
 }
 
 func (c *Client) apiSkew(resp *http.Response, daemon int) *APIError {

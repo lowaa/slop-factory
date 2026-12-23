@@ -135,7 +135,7 @@ func TestWebDashboardAndTicket(t *testing.T) {
 	_, err = st.Messages.Enqueue(ctx, &state.NewMessage{From: "a1", To: state.UserParty, Kind: state.KindTell, Body: "news",
 		Links: []state.MessageLink{{Label: "o/app#4", URL: "https://github.com/o/app/pull/4"}}})
 	require.NoError(t, err)
-	_, err = st.Messages.Enqueue(ctx, &state.NewMessage{From: "a1", To: state.UserParty, Kind: state.KindSystem, Body: "Reminder: agent a1 is waiting\n> canary"})
+	_, err = st.Messages.Enqueue(ctx, &state.NewMessage{From: "a1", To: state.UserParty, Kind: state.KindSystem, Body: "Reminder: agent a1 is still waiting for an answer:\n> canary\n`slop-bot asks` lists the open questions"})
 	require.NoError(t, err)
 	before, err := st.Messages.Unread(ctx, state.UserParty)
 	require.NoError(t, err)
@@ -152,18 +152,22 @@ func TestWebDashboardAndTicket(t *testing.T) {
 	require.Len(t, dash.Unread[0].Links, 1)
 	assert.Equal(t, []string{"o/app#4", "https://github.com/o/app/pull/4"}, []string{dash.Unread[0].Links[0].Label, dash.Unread[0].Links[0].Url})
 	assert.Equal(t, id, dash.Unread[0].Ticket)
-	assert.Equal(t, "Reminder: agent a1 is waiting", dash.Unread[1].Body)
+	assert.Equal(t, "Reminder: agent a1 is still waiting for an answer:", dash.Unread[1].Body)
 	require.Len(t, dash.Questions, 2)
 	assert.Equal(t, ask.ID, dash.Questions[0].Id)
 	assert.True(t, dash.Questions[1].Permission)
 	assert.NotContains(t, dash.String(), "canary")
 	status, err := control.Call(ctx, b.cli, api.StatusRoute, nil)
 	require.NoError(t, err)
-	require.Equal(t, int64(4), dash.Attention.GetCount(), "two questions and two messages")
+	require.Equal(t, int64(2), dash.Attention.GetCount(), "two questions")
 	assert.Equal(t, int64(status.Attention.Count), dash.Attention.Count)
+	require.Equal(t, int64(2), dash.Attention.UnreadCount, "two messages")
+	assert.Equal(t, int64(status.Attention.UnreadCount), dash.Attention.UnreadCount)
 	require.Len(t, dash.Attention.Items, len(status.Attention.Items))
-	for i, it := range status.Attention.Items {
-		got := dash.Attention.Items[i]
+	require.Len(t, dash.Attention.Unread, len(status.Attention.Unread))
+	page := slices.Concat(dash.Attention.Items, dash.Attention.Unread)
+	for i, it := range slices.Concat(status.Attention.Items, status.Attention.Unread) {
+		got := page[i]
 		assert.Equal(t, []any{it.Kind, int64(it.Count), it.Agent, it.Ticket, it.Ask, it.Messages},
 			[]any{got.Kind, got.Count, got.Agent, got.Ticket, got.Ask, got.MessageIds}, "the page's item %d is status's", i)
 	}

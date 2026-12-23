@@ -1,6 +1,6 @@
 import { WatchList } from "./watch";
 import { Attention } from "./attention";
-import { attentionCount } from "./attention_items";
+import { attentionCount, unreadCount } from "./attention_items";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@slop-factory/router";
@@ -111,13 +111,17 @@ function Audits({ data }: { data: Snapshot }) {
 }
 
 function Preview({ data }: { data: Snapshot }) {
+  const unread = unreadCount(data);
+  // A stalled agent's notices are part of its item, not messages to read.
+  const shown = new Set(data.attention?.unread.flatMap(i => i.messageIds));
   return (
     <section>
       <h2>Needs attention · {attentionCount(data)}</h2>
       {!attentionCount(data) && <p>You’re all caught up</p>}
       <Link to="/" search={{ view: "attention" }}>Review decisions and message agents</Link>
       <Questions items={data.questions} agents={data.agents} />
-      {data.unread.map(m => (
+      {!!unread && <h2>Unread messages · {unread}</h2>}
+      {data.unread.filter(m => shown.has(m.id)).map(m => (
         <div key={m.id}>
           <strong>{m.sender} · {m.kind}</strong>
           <p>{m.body}</p>

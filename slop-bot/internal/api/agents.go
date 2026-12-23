@@ -261,17 +261,26 @@ type Status struct {
 	TicketFeed *FeedProblem `json:"ticket_feed,omitempty"`
 }
 
-// Attention is what needs the user: Count is the items' counts summed.
+// Attention is what needs the user. Count is the items' counts summed: the
+// decisions waiting for them. What needs no decision is beside it, with
+// numbers of its own.
 type Attention struct {
 	Count int             `json:"count"`
 	Items []AttentionItem `json:"items"`
+	// Unread are the user's unread messages, asks aside, and UnreadCount
+	// how many there are.
+	UnreadCount int             `json:"unread_count"`
+	Unread      []AttentionItem `json:"unread"`
+	// PutOff are the agent-filed tickets the user has said "not now" to.
+	PutOff []AttentionItem `json:"put_off"`
 }
 
 // AttentionItem is one thing that needs the user, or Count repeats of it.
 type AttentionItem struct {
 	// Kind is question, permission, discussion, merge, stalled,
-	// unassigned (an agent-filed ticket no one has taken), doctor (a
-	// failing check of the machine) or message.
+	// unassigned (an agent-filed ticket no one has taken) or doctor (a
+	// failing check of the machine); message among the unread, and put_off
+	// among those put off.
 	Kind   string `json:"kind"`
 	Count  int    `json:"count"`
 	Agent  string `json:"agent,omitempty"`
@@ -279,6 +288,8 @@ type AttentionItem struct {
 	// Text is what it is about: the question, the ticket's title, the
 	// message's first line, what is wrong.
 	Text string `json:"text"`
+	// Reason is why a ticket is put off, when the user said.
+	Reason string `json:"reason,omitempty"`
 	// Check is the failing check a doctor item is about.
 	Check string `json:"check,omitempty"`
 	// Ask is a question's or permission's id.
