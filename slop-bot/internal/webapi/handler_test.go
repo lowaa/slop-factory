@@ -252,7 +252,7 @@ func TestTwoAddressesDontMix(t *testing.T) {
 	}}, slog.New(slog.DiscardHandler))
 	for _, tc := range []struct {
 		name, host, origin, site, mode, dest string
-		ok                             bool
+		ok                                   bool
 	}{
 		{"proxied", proxied, "https://" + proxied, "same-origin", "cors", "", true},
 		{"direct", direct, "http://" + direct, "", "", "", true},
