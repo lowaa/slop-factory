@@ -281,6 +281,22 @@ func TestHandlerAllowedRepos(t *testing.T) {
 	})
 }
 
+func TestHandlerHeardIsToldOfVerifiedEventsInAnyRepo(t *testing.T) {
+	var heard []string
+	h, rec := newRecordingHandler(t, githubhook.Options{
+		AllowedRepos: []string{"o/followed"},
+		Heard:        func(ev *githubhook.Event) { heard = append(heard, ev.Kind+" "+ev.Repo) },
+	})
+	payload := map[string]any{"action": "opened", "issue": map[string]any{"number": 1}, "repository": map[string]any{"full_name": "O/Watched"}}
+	assert.Equal(t, http.StatusUnauthorized, post(t, h, "issues", "d1", payload, noSignature).Code)
+	assert.Equal(t, http.StatusUnauthorized, post(t, h, "issues", "d1", payload, sign("wrong", []byte("{}"))).Code)
+	assert.Equal(t, http.StatusNoContent, post(t, h, "ping", "d2", payload, "").Code)
+	assert.Empty(t, heard)
+	assert.Equal(t, http.StatusNoContent, post(t, h, "issues", "d3", payload, "").Code)
+	assert.Equal(t, []string{"issues o/watched"}, heard)
+	assert.Empty(t, rec.got(), "the workflow doesn't follow it")
+}
+
 func TestHandlerUnsupportedEventsIgnored(t *testing.T) {
 	cases := []struct {
 		name string

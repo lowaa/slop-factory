@@ -53,7 +53,7 @@ func writeWebError(w http.ResponseWriter, status int, code, message string) {
 // a secret to check them with is configured.
 func (d *Daemon) wireWebhook() {
 	cfg := d.opts.Config
-	if !cfg.Web.Enabled || cfg.Web.GitHubWebhookSecret == "" {
+	if !cfg.Web.TakesWebhooks() {
 		return
 	}
 	projects := make([]string, 0, len(cfg.Repos))
@@ -69,6 +69,7 @@ func (d *Daemon) wireWebhook() {
 		AllowedRepos: projects,
 		Logger:       d.opts.Logger,
 		Dispatcher:   d.webhooks.Add,
+		Heard:        func(ev *githubhook.Event) { d.watcher.Delivered(ev.Repo, ev.Kind) },
 	})
 }
 
