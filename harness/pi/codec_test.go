@@ -206,6 +206,35 @@ func TestCompactionUsageIsCounted(t *testing.T) {
 	})
 }
 
+func TestACostIsBilledOnlyWhenEveryRequestsCostIs(t *testing.T) {
+	t.Parallel()
+	const billed, listPrice = `{"total":0.5,"totalFromProvider":true}`, `{"total":0.25}`
+	request := func(cost string) string {
+		return `{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"stop","usage":{"input":10,"output":2,"cost":` + cost + `}}}`
+	}
+	for name, tc := range map[string]struct {
+		costs     []string
+		want      float64
+		estimated bool
+	}{
+		"all billed":             {[]string{billed, billed}, 1, false},
+		"an estimate, then bill": {[]string{listPrice, billed}, 0.75, true},
+		"a bill, then estimate":  {[]string{billed, listPrice}, 0.75, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			lines := []string{agentStart}
+			for _, c := range tc.costs {
+				lines = append(lines, request(c))
+			}
+			evs := decodeAll(t, testCodec(), nil, append(lines, settled)...)
+			require.Equal(t, []harness.EventKind{harness.TurnStarted, harness.UsageReport, harness.TurnEnded}, kinds(evs))
+			assert.InDelta(t, tc.want, evs[1].Usage.CostUSD, 1e-9)
+			assert.Equal(t, tc.estimated, evs[1].Usage.CostEstimated)
+		})
+	}
+}
+
 // sent sends a message through c, returning the prompt's request id.
 func sent(t *testing.T, c *codec) string {
 	t.Helper()

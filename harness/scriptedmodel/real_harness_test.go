@@ -180,12 +180,12 @@ func piCommand(t *testing.T, serverURL, _, prompt string) ([]string, []string) {
 		}},
 	}}}
 	writeJSONFile(t, filepath.Join(agentDir, "models.json"), models)
-	writeJSONFile(t, filepath.Join(agentDir, "settings.json"), map[string]any{"enableInstallTelemetry": false, "collapseChangelog": true})
+	writeJSONFile(t, filepath.Join(agentDir, "settings.json"), map[string]any{"collapseChangelog": true})
 	return []string{"pi", "-p", "--provider", "scripted", "--model", "scripted-model-1", prompt},
 		[]string{
 			"PI_CODING_AGENT_DIR=" + agentDir,
 			"SCRIPTED_MODEL_API_KEY=scripted-model-not-a-real-key",
-			"PI_OFFLINE=1", "PI_SKIP_VERSION_CHECK=1", "PI_TELEMETRY=0",
+			"PI_OFFLINE=1", "PI_SKIP_VERSION_CHECK=1",
 		}
 }
 

@@ -228,7 +228,7 @@ func Pi(t *testing.T, o *TargetOptions) *Target {
 		Shell: PiShell,
 		Env: map[string]string{
 			"SCRIPTED_MODEL_API_KEY": "scripted-model-not-a-real-key",
-			"PI_OFFLINE":             "1", "PI_SKIP_VERSION_CHECK": "1", "PI_TELEMETRY": "0",
+			"PI_OFFLINE":             "1", "PI_SKIP_VERSION_CHECK": "1",
 		},
 		Harness: &pi.Harness{
 			Binary: o.Binary, Logger: discard(), Clock: clock.Real{}, PreToolHook: o.PreToolHook,
@@ -258,7 +258,7 @@ func piAgentDir(t *testing.T, serverURL string) string {
 	}}}
 	for name, v := range map[string]any{
 		"models.json":   models,
-		"settings.json": map[string]any{"enableInstallTelemetry": false, "collapseChangelog": true},
+		"settings.json": map[string]any{"collapseChangelog": true},
 	} {
 		b, err := json.Marshal(v)
 		require.NoError(t, err)
