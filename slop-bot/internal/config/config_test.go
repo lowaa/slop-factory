@@ -217,6 +217,24 @@ func TestARelativeConfigPathGivesAbsolutePaths(t *testing.T) {
 	assert.Equal(t, filepath.Join(dir, "repos", "a"), c.Repos[0].Path)
 }
 
+func TestWebExposureWarning(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ web, want string }{
+		{"{listen: '127.0.0.1:1'}", ""},
+		{"{listen: '[::1]:1', token: x}", ""},
+		{"{listen: '0.0.0.0:1'}", "NO LOGIN"},
+		{"{listen: '0.0.0.0:1', token: x}", "web.token unencrypted"},
+	} {
+		cfg, err := parse(t, "web: "+c.web)
+		require.NoError(t, err)
+		if c.want == "" {
+			assert.Empty(t, cfg.Web.ExposureWarning(), c.web)
+			continue
+		}
+		assert.Contains(t, cfg.Web.ExposureWarning(), c.want, c.web)
+	}
+}
+
 func TestWebConfig(t *testing.T) {
 	t.Parallel()
 	for _, yml := range []string{"", "web: {enabled: true}"} {

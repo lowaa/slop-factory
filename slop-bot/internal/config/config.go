@@ -84,8 +84,9 @@ type Web struct {
 	// UIDir is the built kanban UI to serve at /kanban/; blank serves
 	// the embedded UI if one is built in.
 	UIDir string `yaml:"ui_dir"`
-	// Token is the optional bearer token for the kanban REST API and
-	// webhook paths. Blank leaves the API open to loopback clients.
+	// Token, when set, is the password for everything on the listener but
+	// the webhook, which has its own signature. Blank means no login:
+	// whoever reaches the port has developer access.
 	Token               string   `yaml:"token"`
 	GitHubWebhookSecret string   `yaml:"github_webhook_secret"`
 	GitHubWebhookPath   string   `yaml:"github_webhook_path"`
@@ -103,6 +104,19 @@ func (w *Web) Address() (netip.AddrPort, error) {
 		return netip.AddrPort{}, errors.New("web.external_origin: expected https://name[:port] with a loopback listener")
 	}
 	return addr, nil
+}
+
+// ExposureWarning is what to tell the user of a listener other machines can
+// reach, or "" for one on loopback.
+func (w *Web) ExposureWarning() string {
+	addr, err := w.Address()
+	switch {
+	case err != nil || addr.Addr().IsLoopback():
+		return ""
+	case w.Token != "":
+		return "WARNING: web listener outside loopback sends web.token unencrypted. Anyone who has the token has developer access."
+	}
+	return "WARNING: web listener outside loopback has NO LOGIN. Anyone who can reach it has developer access."
 }
 
 var dnsLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)

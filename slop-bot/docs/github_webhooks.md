@@ -23,28 +23,79 @@ web:
   deliveries for other repos are acknowledged and dropped. With no projects
   configured, any correctly signed delivery is dispatched.
 
+## Exposing it
+
+GitHub has to reach the webhook from the internet. **The tunnel or proxy must
+forward `/hooks/github` and nothing else.** The same port serves the pages and
+API that control your agents, with no login unless `web.token` is set. For
+example, with Caddy:
+
+```
+hooks.example.com {
+    handle /hooks/github {
+        reverse_proxy 127.0.0.1:7842 {
+            header_up Host 127.0.0.1:7842
+        }
+    }
+    respond 404
+}
+```
+
+The listener refuses a `Host` it doesn't know, so the proxy sends the
+listener's own address, as above, unless its name is `web.external_origin`.
+Check from outside that `https://<host>/` and `https://<host>/kanban/` give
+`404`. A tunnel that can only forward the whole port isn't suitable.
+
+## Answers
+
 The handler verifies `X-Hub-Signature-256` over the raw body in constant time
 before parsing anything, and reads at most 2 MiB.
 
 | Status | Meaning |
 |---|---|
-| `204` | accepted: dispatched, ping, ignored event/action, or unfollowed repo |
+| `204` | accepted: queued, already seen, ping, ignored event/action, or unfollowed repo |
 | `400` | body is not JSON |
 | `401` | `X-Hub-Signature-256` missing or invalid |
 | `405` | not a `POST` |
 | `413` | body over 2 MiB |
 | `500` | no webhook secret configured |
+| `503` | 1,000 deliveries are waiting already, or the daemon is stopping |
 
-A dispatcher error is logged and the delivery still answers `204`: GitHub
-redelivers non-2xx responses, and retrying a payload we already accepted turns
-one bug into a loop.
+A delivery is answered before it is acted on: GitHub waits only 10 seconds.
+The queue works through one repository at a time. What arrived for it
+meanwhile goes together, so its issues are read once, and only its own. A
+delivery id already taken is ignored. Deliveries waiting at a shutdown are
+lost, which the poll backstop makes up for.
+
+## What agents are told
+
+An event about a ticket's issue or pull request reaches the ticket's live
+agent as a notice from slop-bot, marked untrusted. It never counts as the
+user's message: it answers no question the agent asked and approves no merge,
+even when the user wrote it. Answer agents and approve merges in slop-bot.
+
+- **Whose words are passed on:** those of the repository's owner, members and
+  collaborators, going by GitHub's `author_association`. For anyone else the
+  agent hears only that someone wrote there. GitHub may not say that a private
+  member of an organization is one; making the membership public fixes it.
+- **Which ticket:** the pull request must be exactly the ticket's (owner,
+  repository and number). A workflow run, which names only a branch, goes by
+  the branch, but never a fork's.
+- **Agents' own comments** aren't sent back. slop-bot knows the comments it
+  posted itself. Agents end what they post with `gh` with an invisible line,
+  `<!-- slop-bot:<agent> -->`, as their briefing asks. The login isn't used
+  for this, as it is usually yours too. It is used for events without words,
+  such as a push.
+
+An agent that reads a public issue or pull request for itself still sees
+everything written there.
 
 ## Events
 
 Each `Event` carries `Delivery`, `Kind`, `Action`, `Repo` (`owner/name`,
 lowercased), `Number`, `PRNumber`, `IssueNumber`, `HeadSHA`, `Branch`,
-`BaseBranch`, `Merged`, `Actor`, `Title`, `Body`, `ReviewState`, `CommentID`,
-`CommentBody`, `HTMLURL` and `Timestamp`. Every field may be empty; ids and
+`HeadRepo`, `BaseBranch`, `Merged`, `Actor`, `Title`, `Body`, `ReviewState`,
+`CommentID`, `CommentBody`, `Association`, `HTMLURL` and `Timestamp`. Every field may be empty; ids and
 numbers are decimal strings.
 
 | `Kind` | Actions |
@@ -76,14 +127,14 @@ curl -i -X POST "https://<host>/hooks/github" \
   --data-raw "$body"
 ```
 
-A `204` means the signature verified; the event was either dispatched or
+A `204` means the signature verified; the event was either queued or
 deliberately ignored (unknown event, unfollowed repo, `ping`).
 
 ## Poll backstop
 
-Webhooks are best-effort: GitHub retries a failed delivery, but a delivery that
-never arrives (our outage, a hook disabled upstream, a missed event) would go
-unnoticed. The `Poller` polls the followed repos on an interval, running one
+Webhooks are best-effort: GitHub doesn't send a failed delivery again by
+itself, and one that never arrives (our outage, a hook disabled upstream, a
+missed event) would go unnoticed. The `Poller` polls the followed repos on an interval, running one
 poll immediately on `Start` and then one per interval, using the injected
 `clock.Clock` so tests advance a fake clock rather than wait.
 

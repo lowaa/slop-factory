@@ -296,3 +296,20 @@ func TestOrderedAcrossProjectsAndRemoval(t *testing.T) {
 	}
 	require.ErrorContains(t, err, "two/app")
 }
+
+// A delivery about one repo reads that repo alone: the script fails the test
+// on a request it wasn't given.
+func TestSyncProjectReadsOnlyThatRepo(t *testing.T) {
+	t.Parallel()
+	opts, f := fixture(t)
+	s := start(t, opts, f)
+	f.reply("GET "+right+list, []issue{example("two/app", 222)})
+	s.SyncProject(t.Context(), "Two/App")
+	_, err := s.Snapshot(t.Context(), "beta:42")
+	require.NoError(t, err)
+	s.SyncProject(t.Context(), "someone/else")
+
+	f.reply("GET "+left+list, errors.New("rate limited"))
+	s.SyncProject(t.Context(), "one/app")
+	assert.NoError(t, s.Health().Err, "the timer reports health, for every repo")
+}

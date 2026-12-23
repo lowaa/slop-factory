@@ -2,7 +2,7 @@
 // development (see ../README.md). Everything lives in memory; restarting the
 // server or POSTing /reset restores the sample tickets.
 //
-//   node mock/server.mjs            # 0.0.0.0:8787
+//   node mock/server.mjs            # 127.0.0.1:8787
 //   PORT=9000 node mock/server.mjs  # another port
 //   SLOP_MOCK_TOKEN=*** node ...  # require "Authorization: Bearer <token>"
 //
@@ -11,7 +11,7 @@
 import http from "node:http";
 import { sampleTickets } from "./sample_tickets.mjs";
 
-const HOST = process.env.MOCK_HOST || "0.0.0.0";
+const HOST = process.env.MOCK_HOST || "127.0.0.1";
 const PORT = Number(process.env.PORT || process.env.MOCK_PORT || 8787);
 const TOKEN = process.env.SLOP_MOCK_TOKEN || "";
 const MAX_BODY = 1024 * 1024;

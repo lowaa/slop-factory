@@ -410,11 +410,11 @@ func TestHandlerNormalization(t *testing.T) {
 				"action": "created",
 				"issue": map[string]any{
 					"number": 12, "title": "PR title", "body": "PR body",
-					"html_url":     "https://example/pull/12",
+					"html_url": "https://example/pull/12", "author_association": "OWNER",
 					"pull_request": map[string]any{"url": "https://api.github.com/repos/owner/repo/pulls/12"},
 				},
 				"comment": map[string]any{
-					"id": 99, "body": "please rebase", "html_url": "https://example/comment/99",
+					"id": 99, "body": "please rebase", "html_url": "https://example/comment/99", "author_association": "NONE",
 					"updated_at": ts,
 				},
 				"repository": map[string]any{"full_name": "owner/repo"},
@@ -428,7 +428,8 @@ func TestHandlerNormalization(t *testing.T) {
 				assert.Equal(t, "please rebase", ev.CommentBody)
 				assert.Equal(t, "PR title", ev.Title)
 				assert.Equal(t, "dave", ev.Actor)
-				assert.Equal(t, "https://example/pull/12", ev.HTMLURL)
+				assert.Equal(t, "https://example/comment/99", ev.HTMLURL, "the comment, not the top of the thread")
+				assert.Equal(t, "NONE", ev.Association, "the comment's author, not the pull request's")
 				assert.Equal(t, wantTS, ev.Timestamp)
 			},
 		},
@@ -543,7 +544,8 @@ func TestHandlerNormalization(t *testing.T) {
 	}
 }
 
-func TestHandlerDispatchErrorStillAccepts(t *testing.T) {
+// GitHub lists a delivery nobody took as failed, for a person to redeliver.
+func TestHandlerSaysWhenAnEventWasntTaken(t *testing.T) {
 	var logs bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&logs, nil))
 	h, rec := newRecordingHandler(t, githubhook.Options{
@@ -557,7 +559,7 @@ func TestHandlerDispatchErrorStillAccepts(t *testing.T) {
 		"issue":      map[string]any{"number": 1},
 		"repository": map[string]any{"full_name": "owner/repo"},
 	}, "")
-	assert.Equal(t, http.StatusNoContent, res.Code)
+	assert.Equal(t, http.StatusServiceUnavailable, res.Code)
 	assert.Contains(t, logs.String(), "boom")
 	_ = rec
 }
