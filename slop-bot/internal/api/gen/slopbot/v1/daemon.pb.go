@@ -960,11 +960,17 @@ func (x *Status) GetWorkflow() bool {
 	return false
 }
 
-// Attention is what needs the user; count is the items' counts summed.
+// Attention is what needs the user; count is the items' counts summed: the
+// decisions waiting for them.
 type Attention struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Count         int64                  `protobuf:"varint,1,opt,name=count,proto3" json:"count,omitempty"`
-	Items         []*AttentionItem       `protobuf:"bytes,2,rep,name=items,proto3" json:"items,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Count int64                  `protobuf:"varint,1,opt,name=count,proto3" json:"count,omitempty"`
+	Items []*AttentionItem       `protobuf:"bytes,2,rep,name=items,proto3" json:"items,omitempty"`
+	// The user's unread messages, asks aside, which count leaves out.
+	UnreadCount int64            `protobuf:"varint,3,opt,name=unread_count,json=unreadCount,proto3" json:"unread_count,omitempty"`
+	Unread      []*AttentionItem `protobuf:"bytes,4,rep,name=unread,proto3" json:"unread,omitempty"`
+	// The agent-filed tickets the user has said "not now" to.
+	PutOff        []*AttentionItem `protobuf:"bytes,5,rep,name=put_off,json=putOff,proto3" json:"put_off,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1013,12 +1019,33 @@ func (x *Attention) GetItems() []*AttentionItem {
 	return nil
 }
 
+func (x *Attention) GetUnreadCount() int64 {
+	if x != nil {
+		return x.UnreadCount
+	}
+	return 0
+}
+
+func (x *Attention) GetUnread() []*AttentionItem {
+	if x != nil {
+		return x.Unread
+	}
+	return nil
+}
+
+func (x *Attention) GetPutOff() []*AttentionItem {
+	if x != nil {
+		return x.PutOff
+	}
+	return nil
+}
+
 // AttentionItem is one thing that needs the user, or count repeats of it.
 type AttentionItem struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// question, permission, discussion, merge, stalled, unassigned (an
-	// agent-filed ticket no one has taken), doctor (a failing check of the
-	// machine) or message.
+	// agent-filed ticket no one has taken) or doctor (a failing check of the
+	// machine); message among the unread, and put_off among those put off.
 	Kind   string `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
 	Count  int64  `protobuf:"varint,2,opt,name=count,proto3" json:"count,omitempty"`
 	Agent  string `protobuf:"bytes,3,opt,name=agent,proto3" json:"agent,omitempty"`
@@ -1031,7 +1058,9 @@ type AttentionItem struct {
 	Messages []int64                `protobuf:"varint,7,rep,packed,name=messages,proto3" json:"messages,omitempty"`
 	Since    *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=since,proto3" json:"since,omitempty"`
 	// The failing check a doctor item is about.
-	Check         string `protobuf:"bytes,9,opt,name=check,proto3" json:"check,omitempty"`
+	Check string `protobuf:"bytes,9,opt,name=check,proto3" json:"check,omitempty"`
+	// Why a ticket is put off, when the user said.
+	Reason        string `protobuf:"bytes,10,opt,name=reason,proto3" json:"reason,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1125,6 +1154,13 @@ func (x *AttentionItem) GetSince() *timestamppb.Timestamp {
 func (x *AttentionItem) GetCheck() string {
 	if x != nil {
 		return x.Check
+	}
+	return ""
+}
+
+func (x *AttentionItem) GetReason() string {
+	if x != nil {
+		return x.Reason
 	}
 	return ""
 }
@@ -1775,10 +1811,13 @@ const file_slopbot_v1_daemon_proto_rawDesc = "" +
 	"\bworkflow\x18\x0f \x01(\bR\bworkflow\x1a7\n" +
 	"\tDebtEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x01\"R\n" +
+	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x01\"\xdc\x01\n" +
 	"\tAttention\x12\x14\n" +
 	"\x05count\x18\x01 \x01(\x03R\x05count\x12/\n" +
-	"\x05items\x18\x02 \x03(\v2\x19.slopbot.v1.AttentionItemR\x05items\"\xf1\x01\n" +
+	"\x05items\x18\x02 \x03(\v2\x19.slopbot.v1.AttentionItemR\x05items\x12!\n" +
+	"\funread_count\x18\x03 \x01(\x03R\vunreadCount\x121\n" +
+	"\x06unread\x18\x04 \x03(\v2\x19.slopbot.v1.AttentionItemR\x06unread\x122\n" +
+	"\aput_off\x18\x05 \x03(\v2\x19.slopbot.v1.AttentionItemR\x06putOff\"\x89\x02\n" +
 	"\rAttentionItem\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x14\n" +
 	"\x05count\x18\x02 \x01(\x03R\x05count\x12\x14\n" +
@@ -1788,7 +1827,9 @@ const file_slopbot_v1_daemon_proto_rawDesc = "" +
 	"\x03ask\x18\x06 \x01(\x03R\x03ask\x12\x1a\n" +
 	"\bmessages\x18\a \x03(\x03R\bmessages\x120\n" +
 	"\x05since\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\x05since\x12\x14\n" +
-	"\x05check\x18\t \x01(\tR\x05check\"K\n" +
+	"\x05check\x18\t \x01(\tR\x05check\x12\x16\n" +
+	"\x06reason\x18\n" +
+	" \x01(\tR\x06reason\"K\n" +
 	"\x11UnstartableTicket\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x10\n" +
@@ -1920,32 +1961,34 @@ var file_slopbot_v1_daemon_proto_depIdxs = []int32{
 	3,  // 22: slopbot.v1.Status.host:type_name -> slopbot.v1.Host
 	11, // 23: slopbot.v1.Status.ticket_feed:type_name -> slopbot.v1.FeedProblem
 	16, // 24: slopbot.v1.Attention.items:type_name -> slopbot.v1.AttentionItem
-	24, // 25: slopbot.v1.AttentionItem.since:type_name -> google.protobuf.Timestamp
-	24, // 26: slopbot.v1.AgentStatus.since:type_name -> google.protobuf.Timestamp
-	24, // 27: slopbot.v1.AgentStatus.parked_at:type_name -> google.protobuf.Timestamp
-	24, // 28: slopbot.v1.AgentStatus.last_event_at:type_name -> google.protobuf.Timestamp
-	28, // 29: slopbot.v1.AgentStatus.reviews:type_name -> slopbot.v1.Review
-	24, // 30: slopbot.v1.TriggerProgress.last_fired_at:type_name -> google.protobuf.Timestamp
-	24, // 31: slopbot.v1.TriggerProgress.next_allowed_at:type_name -> google.protobuf.Timestamp
-	29, // 32: slopbot.v1.StreamEventsResponse.opened:type_name -> slopbot.v1.StreamOpened
-	30, // 33: slopbot.v1.StreamEventsResponse.event:type_name -> slopbot.v1.Event
-	0,  // 34: slopbot.v1.DaemonService.GetHealth:input_type -> slopbot.v1.GetHealthRequest
-	12, // 35: slopbot.v1.DaemonService.GetStatus:input_type -> slopbot.v1.GetStatusRequest
-	5,  // 36: slopbot.v1.DaemonService.CordonHost:input_type -> slopbot.v1.CordonHostRequest
-	7,  // 37: slopbot.v1.DaemonService.DrainHost:input_type -> slopbot.v1.DrainHostRequest
-	9,  // 38: slopbot.v1.DaemonService.UncordonHost:input_type -> slopbot.v1.UncordonHostRequest
-	21, // 39: slopbot.v1.DaemonService.StreamEvents:input_type -> slopbot.v1.StreamEventsRequest
-	1,  // 40: slopbot.v1.DaemonService.GetHealth:output_type -> slopbot.v1.GetHealthResponse
-	13, // 41: slopbot.v1.DaemonService.GetStatus:output_type -> slopbot.v1.GetStatusResponse
-	6,  // 42: slopbot.v1.DaemonService.CordonHost:output_type -> slopbot.v1.CordonHostResponse
-	8,  // 43: slopbot.v1.DaemonService.DrainHost:output_type -> slopbot.v1.DrainHostResponse
-	10, // 44: slopbot.v1.DaemonService.UncordonHost:output_type -> slopbot.v1.UncordonHostResponse
-	22, // 45: slopbot.v1.DaemonService.StreamEvents:output_type -> slopbot.v1.StreamEventsResponse
-	40, // [40:46] is the sub-list for method output_type
-	34, // [34:40] is the sub-list for method input_type
-	34, // [34:34] is the sub-list for extension type_name
-	34, // [34:34] is the sub-list for extension extendee
-	0,  // [0:34] is the sub-list for field type_name
+	16, // 25: slopbot.v1.Attention.unread:type_name -> slopbot.v1.AttentionItem
+	16, // 26: slopbot.v1.Attention.put_off:type_name -> slopbot.v1.AttentionItem
+	24, // 27: slopbot.v1.AttentionItem.since:type_name -> google.protobuf.Timestamp
+	24, // 28: slopbot.v1.AgentStatus.since:type_name -> google.protobuf.Timestamp
+	24, // 29: slopbot.v1.AgentStatus.parked_at:type_name -> google.protobuf.Timestamp
+	24, // 30: slopbot.v1.AgentStatus.last_event_at:type_name -> google.protobuf.Timestamp
+	28, // 31: slopbot.v1.AgentStatus.reviews:type_name -> slopbot.v1.Review
+	24, // 32: slopbot.v1.TriggerProgress.last_fired_at:type_name -> google.protobuf.Timestamp
+	24, // 33: slopbot.v1.TriggerProgress.next_allowed_at:type_name -> google.protobuf.Timestamp
+	29, // 34: slopbot.v1.StreamEventsResponse.opened:type_name -> slopbot.v1.StreamOpened
+	30, // 35: slopbot.v1.StreamEventsResponse.event:type_name -> slopbot.v1.Event
+	0,  // 36: slopbot.v1.DaemonService.GetHealth:input_type -> slopbot.v1.GetHealthRequest
+	12, // 37: slopbot.v1.DaemonService.GetStatus:input_type -> slopbot.v1.GetStatusRequest
+	5,  // 38: slopbot.v1.DaemonService.CordonHost:input_type -> slopbot.v1.CordonHostRequest
+	7,  // 39: slopbot.v1.DaemonService.DrainHost:input_type -> slopbot.v1.DrainHostRequest
+	9,  // 40: slopbot.v1.DaemonService.UncordonHost:input_type -> slopbot.v1.UncordonHostRequest
+	21, // 41: slopbot.v1.DaemonService.StreamEvents:input_type -> slopbot.v1.StreamEventsRequest
+	1,  // 42: slopbot.v1.DaemonService.GetHealth:output_type -> slopbot.v1.GetHealthResponse
+	13, // 43: slopbot.v1.DaemonService.GetStatus:output_type -> slopbot.v1.GetStatusResponse
+	6,  // 44: slopbot.v1.DaemonService.CordonHost:output_type -> slopbot.v1.CordonHostResponse
+	8,  // 45: slopbot.v1.DaemonService.DrainHost:output_type -> slopbot.v1.DrainHostResponse
+	10, // 46: slopbot.v1.DaemonService.UncordonHost:output_type -> slopbot.v1.UncordonHostResponse
+	22, // 47: slopbot.v1.DaemonService.StreamEvents:output_type -> slopbot.v1.StreamEventsResponse
+	42, // [42:48] is the sub-list for method output_type
+	36, // [36:42] is the sub-list for method input_type
+	36, // [36:36] is the sub-list for extension type_name
+	36, // [36:36] is the sub-list for extension extendee
+	0,  // [0:36] is the sub-list for field type_name
 }
 
 func init() { file_slopbot_v1_daemon_proto_init() }

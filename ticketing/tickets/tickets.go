@@ -213,6 +213,12 @@ type Ticket struct {
 	// after every other waiting ticket, and gives its place up to them. A
 	// ticket is never both Urgent and Background.
 	Background bool
+	// PutOff is the user's "not now" to an agent-filed ticket no one has
+	// taken: they have looked at it and it waits, so nothing needs to ask
+	// them about it again. PutOffReason is why, when they said. Taking the
+	// ticket up or finishing it clears both (DropPutOff).
+	PutOff       bool
+	PutOffReason string
 	// Needs are the labels a machine must provide to claim the ticket, as
 	// NormalLabels leaves them; empty runs anywhere. See Machine.
 	Needs []string
@@ -337,6 +343,8 @@ type TicketChange struct {
 	// work back to normal priority would take capacity the user kept for
 	// feature work.
 	Background *bool
+	// PutOff is user-only: see Ticket.PutOff.
+	PutOff *PutOffChange
 	// Needs replaces them all. An agent's list must keep the host pins the
 	// ticket has, and add none. The machine that holds the ticket's claim
 	// keeps it; the change counts at the next claim.
@@ -395,6 +403,13 @@ type DeleteOptions struct {
 // clearing it clears the stored reason.
 type UrgentChange struct {
 	Urgent bool
+	Reason string
+}
+
+// PutOffChange puts a ticket off, for Reason if one is given, or, with
+// PutOff false, takes that back.
+type PutOffChange struct {
+	PutOff bool
 	Reason string
 }
 

@@ -25,7 +25,10 @@ const (
 	KindStalled    = "stalled"
 	KindUnassigned = "unassigned"
 	KindDoctor     = "doctor"
-	KindMessage    = "message"
+
+	// These need no decision, so they are in lists of their own.
+	KindMessage = "message"
+	KindPutOff  = "put_off"
 )
 
 // Sources are what Collector reads. It only reads: in particular it
@@ -60,7 +63,8 @@ type Collector struct {
 // New is a Collector over src.
 func New(src *Sources) *Collector { return &Collector{src: src} }
 
-// Collect is every item, questions first and unread messages last. A
+// Collect is every item, questions first, with the unread messages and the
+// tickets put off beside them. A
 // source that can't be read is an error rather than a shorter list: "nothing
 // needs you" must not mean "couldn't tell".
 func (c *Collector) Collect(ctx context.Context) (*api.Attention, error) {
@@ -68,7 +72,7 @@ func (c *Collector) Collect(ctx context.Context) (*api.Attention, error) {
 	if err != nil {
 		return nil, fmt.Errorf("attention: %w", err)
 	}
-	r := &run{out: &api.Attention{Items: []api.AttentionItem{}}, live: live, stalled: map[ident.AgentID]int{}}
+	r := &run{out: &api.Attention{Items: []api.AttentionItem{}, Unread: []api.AttentionItem{}, PutOff: []api.AttentionItem{}}, live: live, stalled: map[ident.AgentID]int{}}
 	steps := []func(context.Context, *run) error{c.asks, c.discussions, c.merges, c.stalls, c.unassigned, c.checks, c.messages}
 	for _, step := range steps {
 		err := step(ctx, r)
@@ -81,10 +85,15 @@ func (c *Collector) Collect(ctx context.Context) (*api.Attention, error) {
 			return nil, fmt.Errorf("attention: %w", err)
 		}
 	}
-	for i := range r.out.Items {
-		r.out.Count += r.out.Items[i].Count
-	}
+	r.out.Count, r.out.UnreadCount = total(r.out.Items), total(r.out.Unread)
 	return r.out, nil
+}
+
+func total(items []api.AttentionItem) (n int) {
+	for i := range items {
+		n += items[i].Count
+	}
+	return n
 }
 
 // run is one Collect's reads so far.
@@ -195,7 +204,8 @@ func (c *Collector) stalls(_ context.Context, r *run) error {
 }
 
 // unassigned are agent-filed tickets that no one has taken: with autonomy
-// off, nothing else brings them to the user.
+// off, nothing else brings them to the user. One they have put off is no
+// longer a decision waiting.
 func (c *Collector) unassigned(ctx context.Context, r *run) error {
 	nobody := tickets.UserID("")
 	ts, err := c.src.Tickets.List(ctx, &tickets.Query{Assignee: &nobody})
@@ -204,9 +214,16 @@ func (c *Collector) unassigned(ctx context.Context, r *run) error {
 	}
 	for _, t := range ts {
 		// One in discussion is counted as that.
-		if t.AgentCreated() && !t.Status.Terminal() && t.Status != tickets.StatusDiscussion {
-			r.add(&api.AttentionItem{Kind: KindUnassigned, Count: 1, Ticket: string(t.ID), Text: t.Title, Since: t.CreatedAt})
+		if !t.AgentCreated() || t.Status.Terminal() || t.Status == tickets.StatusDiscussion {
+			continue
 		}
+		it := api.AttentionItem{Kind: KindUnassigned, Count: 1, Ticket: string(t.ID), Text: t.Title, Since: t.CreatedAt}
+		if t.PutOff {
+			it.Kind, it.Reason = KindPutOff, t.PutOffReason
+			r.out.PutOff = append(r.out.PutOff, it)
+			continue
+		}
+		r.add(&it)
 	}
 	return nil
 }
@@ -251,14 +268,14 @@ func (c *Collector) messages(ctx context.Context, r *run) error {
 			}
 			k := key{from, n.Body}
 			if at, ok := seen[k]; ok {
-				it := &r.out.Items[at]
+				it := &r.out.Unread[at]
 				it.Count++
 				it.Messages = append(it.Messages, n.ID)
 				continue
 			}
-			seen[k] = len(r.out.Items)
+			seen[k] = len(r.out.Unread)
 		}
-		r.add(&api.AttentionItem{Kind: KindMessage, Count: 1, Agent: from, Ticket: string(n.Ticket),
+		r.out.Unread = append(r.out.Unread, api.AttentionItem{Kind: KindMessage, Count: 1, Agent: from, Ticket: string(n.Ticket),
 			Text: firstLine(n.Body), Messages: []int64{n.ID}, Since: n.CreatedAt})
 	}
 	return nil

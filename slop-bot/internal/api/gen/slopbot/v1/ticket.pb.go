@@ -56,10 +56,13 @@ type Ticket struct {
 	// Why this host can't start it, when it lacks some of them.
 	UnmetNeeds string `protobuf:"bytes,24,opt,name=unmet_needs,json=unmetNeeds,proto3" json:"unmet_needs,omitempty"`
 	// The other host that works it, where hosts share the tickets.
-	WorkedOn      string       `protobuf:"bytes,25,opt,name=worked_on,json=workedOn,proto3" json:"worked_on,omitempty"`
-	Workflow      *Workflow    `protobuf:"bytes,26,opt,name=workflow,proto3" json:"workflow,omitempty"`
-	GithubIssue   *GitHubIssue `protobuf:"bytes,27,opt,name=github_issue,json=githubIssue,proto3" json:"github_issue,omitempty"`
-	Share         *Share       `protobuf:"bytes,28,opt,name=share,proto3" json:"share,omitempty"`
+	WorkedOn    string       `protobuf:"bytes,25,opt,name=worked_on,json=workedOn,proto3" json:"worked_on,omitempty"`
+	Workflow    *Workflow    `protobuf:"bytes,26,opt,name=workflow,proto3" json:"workflow,omitempty"`
+	GithubIssue *GitHubIssue `protobuf:"bytes,27,opt,name=github_issue,json=githubIssue,proto3" json:"github_issue,omitempty"`
+	Share       *Share       `protobuf:"bytes,28,opt,name=share,proto3" json:"share,omitempty"`
+	// The user's "not now" to an agent-filed ticket, and why if they said.
+	PutOff        bool   `protobuf:"varint,29,opt,name=put_off,json=putOff,proto3" json:"put_off,omitempty"`
+	PutOffReason  string `protobuf:"bytes,30,opt,name=put_off_reason,json=putOffReason,proto3" json:"put_off_reason,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -288,6 +291,20 @@ func (x *Ticket) GetShare() *Share {
 		return x.Share
 	}
 	return nil
+}
+
+func (x *Ticket) GetPutOff() bool {
+	if x != nil {
+		return x.PutOff
+	}
+	return false
+}
+
+func (x *Ticket) GetPutOffReason() string {
+	if x != nil {
+		return x.PutOffReason
+	}
+	return ""
 }
 
 // Share is the GitHub issue a ticket is published as.
@@ -1238,19 +1255,22 @@ func (x *GetTicketResponse) GetTicket() *Ticket {
 
 // UpdateTicketRequest changes the fields that are set.
 type UpdateTicketRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Title         *string                `protobuf:"bytes,2,opt,name=title,proto3,oneof" json:"title,omitempty"`
-	Body          *string                `protobuf:"bytes,3,opt,name=body,proto3,oneof" json:"body,omitempty"`
-	Status        *string                `protobuf:"bytes,4,opt,name=status,proto3,oneof" json:"status,omitempty"`
-	Agent         *AgentSpecChange       `protobuf:"bytes,5,opt,name=agent,proto3" json:"agent,omitempty"`
-	AutoMerge     *bool                  `protobuf:"varint,6,opt,name=auto_merge,json=autoMerge,proto3,oneof" json:"auto_merge,omitempty"`
-	Urgent        *bool                  `protobuf:"varint,7,opt,name=urgent,proto3,oneof" json:"urgent,omitempty"`
-	UrgentReason  string                 `protobuf:"bytes,8,opt,name=urgent_reason,json=urgentReason,proto3" json:"urgent_reason,omitempty"`
-	Background    *bool                  `protobuf:"varint,9,opt,name=background,proto3,oneof" json:"background,omitempty"`
-	Repos         *RepoList              `protobuf:"bytes,10,opt,name=repos,proto3" json:"repos,omitempty"`
-	Needs         *NeedList              `protobuf:"bytes,11,opt,name=needs,proto3" json:"needs,omitempty"`
-	Comment       *string                `protobuf:"bytes,12,opt,name=comment,proto3,oneof" json:"comment,omitempty"`
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	Id           string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Title        *string                `protobuf:"bytes,2,opt,name=title,proto3,oneof" json:"title,omitempty"`
+	Body         *string                `protobuf:"bytes,3,opt,name=body,proto3,oneof" json:"body,omitempty"`
+	Status       *string                `protobuf:"bytes,4,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	Agent        *AgentSpecChange       `protobuf:"bytes,5,opt,name=agent,proto3" json:"agent,omitempty"`
+	AutoMerge    *bool                  `protobuf:"varint,6,opt,name=auto_merge,json=autoMerge,proto3,oneof" json:"auto_merge,omitempty"`
+	Urgent       *bool                  `protobuf:"varint,7,opt,name=urgent,proto3,oneof" json:"urgent,omitempty"`
+	UrgentReason string                 `protobuf:"bytes,8,opt,name=urgent_reason,json=urgentReason,proto3" json:"urgent_reason,omitempty"`
+	Background   *bool                  `protobuf:"varint,9,opt,name=background,proto3,oneof" json:"background,omitempty"`
+	Repos        *RepoList              `protobuf:"bytes,10,opt,name=repos,proto3" json:"repos,omitempty"`
+	Needs        *NeedList              `protobuf:"bytes,11,opt,name=needs,proto3" json:"needs,omitempty"`
+	Comment      *string                `protobuf:"bytes,12,opt,name=comment,proto3,oneof" json:"comment,omitempty"`
+	// The user's "not now" to an agent-filed ticket, or taking it back.
+	PutOff        *bool  `protobuf:"varint,13,opt,name=put_off,json=putOff,proto3,oneof" json:"put_off,omitempty"`
+	PutOffReason  string `protobuf:"bytes,14,opt,name=put_off_reason,json=putOffReason,proto3" json:"put_off_reason,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1365,6 +1385,20 @@ func (x *UpdateTicketRequest) GetNeeds() *NeedList {
 func (x *UpdateTicketRequest) GetComment() string {
 	if x != nil && x.Comment != nil {
 		return *x.Comment
+	}
+	return ""
+}
+
+func (x *UpdateTicketRequest) GetPutOff() bool {
+	if x != nil && x.PutOff != nil {
+		return *x.PutOff
+	}
+	return false
+}
+
+func (x *UpdateTicketRequest) GetPutOffReason() string {
+	if x != nil {
+		return x.PutOffReason
 	}
 	return ""
 }
@@ -2944,7 +2978,7 @@ var File_slopbot_v1_ticket_proto protoreflect.FileDescriptor
 const file_slopbot_v1_ticket_proto_rawDesc = "" +
 	"\n" +
 	"\x17slopbot/v1/ticket.proto\x12\n" +
-	"slopbot.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x17slopbot/v1/common.proto\x1a\x15slopbot/v1/debt.proto\x1a\x18slopbot/v1/options.proto\"\xa6\b\n" +
+	"slopbot.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x17slopbot/v1/common.proto\x1a\x15slopbot/v1/debt.proto\x1a\x18slopbot/v1/options.proto\"\xe5\b\n" +
 	"\x06Ticket\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x12\n" +
@@ -2983,7 +3017,9 @@ const file_slopbot_v1_ticket_proto_rawDesc = "" +
 	"\tworked_on\x18\x19 \x01(\tR\bworkedOn\x120\n" +
 	"\bworkflow\x18\x1a \x01(\v2\x14.slopbot.v1.WorkflowR\bworkflow\x12:\n" +
 	"\fgithub_issue\x18\x1b \x01(\v2\x17.slopbot.v1.GitHubIssueR\vgithubIssue\x12'\n" +
-	"\x05share\x18\x1c \x01(\v2\x11.slopbot.v1.ShareR\x05share\"\x81\x01\n" +
+	"\x05share\x18\x1c \x01(\v2\x11.slopbot.v1.ShareR\x05share\x12\x17\n" +
+	"\aput_off\x18\x1d \x01(\bR\x06putOff\x12$\n" +
+	"\x0eput_off_reason\x18\x1e \x01(\tR\fputOffReason\"\x81\x01\n" +
 	"\x05Share\x12\x18\n" +
 	"\aproject\x18\x01 \x01(\tR\aproject\x12\x14\n" +
 	"\x05issue\x18\x02 \x01(\x03R\x05issue\x12\x10\n" +
@@ -3060,7 +3096,7 @@ const file_slopbot_v1_ticket_proto_rawDesc = "" +
 	"\x10GetTicketRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"?\n" +
 	"\x11GetTicketResponse\x12*\n" +
-	"\x06ticket\x18\x01 \x01(\v2\x12.slopbot.v1.TicketR\x06ticket\"\xfe\x03\n" +
+	"\x06ticket\x18\x01 \x01(\v2\x12.slopbot.v1.TicketR\x06ticket\"\xce\x04\n" +
 	"\x13UpdateTicketRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x19\n" +
 	"\x05title\x18\x02 \x01(\tH\x00R\x05title\x88\x01\x01\x12\x17\n" +
@@ -3077,7 +3113,9 @@ const file_slopbot_v1_ticket_proto_rawDesc = "" +
 	"\x05repos\x18\n" +
 	" \x01(\v2\x14.slopbot.v1.RepoListR\x05repos\x12*\n" +
 	"\x05needs\x18\v \x01(\v2\x14.slopbot.v1.NeedListR\x05needs\x12\x1d\n" +
-	"\acomment\x18\f \x01(\tH\x06R\acomment\x88\x01\x01B\b\n" +
+	"\acomment\x18\f \x01(\tH\x06R\acomment\x88\x01\x01\x12\x1c\n" +
+	"\aput_off\x18\r \x01(\bH\aR\x06putOff\x88\x01\x01\x12$\n" +
+	"\x0eput_off_reason\x18\x0e \x01(\tR\fputOffReasonB\b\n" +
 	"\x06_titleB\a\n" +
 	"\x05_bodyB\t\n" +
 	"\a_statusB\r\n" +
@@ -3085,7 +3123,9 @@ const file_slopbot_v1_ticket_proto_rawDesc = "" +
 	"\a_urgentB\r\n" +
 	"\v_backgroundB\n" +
 	"\n" +
-	"\b_comment\"\x89\x01\n" +
+	"\b_commentB\n" +
+	"\n" +
+	"\b_put_off\"\x89\x01\n" +
 	"\x0fAgentSpecChange\x12\x1d\n" +
 	"\aharness\x18\x01 \x01(\tH\x00R\aharness\x88\x01\x01\x12\x19\n" +
 	"\x05model\x18\x02 \x01(\tH\x01R\x05model\x88\x01\x01\x12\x1b\n" +

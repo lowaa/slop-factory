@@ -446,8 +446,11 @@ response schema for each method. Fixture cursors are for mocked streams.
   permission flag. Unread messages exclude asks, which appear separately.
   `host` is set while the user has the host cordoned or drained; an agent's
   `drain` says how far a drain has got with it.
-  `attention` is what needs the user, the daemon's own list and count,
-  which `slop-bot status` shows too. Render its items, rather than counting
+  `attention` is what waits on the user's decision, the daemon's own list
+  and count, which `slop-bot status` shows too. Beside them, and not in the
+  count, are the `unread` messages with their `unreadCount`, and `putOff`,
+  the agent-filed tickets the user said "not now" to (the reason is the
+  ticket's `putOffReason`). Render its items, rather than counting
   the lists: each names its details by ID (a question by `ask`, a ticket in
   the queue, an agent, unread messages by `messageIds`). A failing check
   (`doctor`) is in no list, so its item carries `check` and `text`.
@@ -551,6 +554,9 @@ identity. No command accepts a principal or delegates a decision to a model.
 - GetTicket supplies the discussion text. ResolveDiscussion posts the
   resolution and reopens the ticket conditional on its discussion status
   and version. Ordinary questions remain open.
+- EditTicket's `putOff` puts an agent-filed ticket off, with an optional
+  reason, or brings it back. It takes the ticket's version, so a repeat of
+  one that got through is refused as changed.
 - ApproveMerge requires the ticket ID and version, agent ID, and the exact
   waiting_merge snapshot (since and waitId). The receipt, grant and
   go-ahead message commit together. As with CLI approval, the grant covers

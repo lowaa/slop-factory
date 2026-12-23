@@ -158,6 +158,7 @@ func (snap *Snapshot) apply(cur *tickets.Ticket) *tickets.Ticket {
 	} else if cur.Status.Terminal() || cur.AssigneeID != snap.Assignee {
 		next.Status = tickets.StatusPreparing
 	}
+	tickets.DropPutOff(&next)
 	return &next
 }
 

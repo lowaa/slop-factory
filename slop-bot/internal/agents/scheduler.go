@@ -146,6 +146,7 @@ func (m *Manager) syncPending(ctx context.Context, s *syncState) {
 		}
 		delete(s.failed, id)
 	}
+	m.notices.settle(ctx) // a ticket's change may be the user's decision
 	if len(s.failed) == 0 {
 		s.backoff, s.retry = 0, nil
 		if s.unsaved {

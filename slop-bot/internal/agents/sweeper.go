@@ -10,7 +10,6 @@ import (
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
-	"github.com/lowaa/slop-factory/slop-bot/internal/msgfmt"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
@@ -20,7 +19,8 @@ import (
 const EventAskReminded = string(api.EventAskReminded)
 
 // sweeper is the periodic work no agent asks for: handing back attaches
-// whose lease has expired, and reminding the user of asks left open. The
+// whose lease has expired, reminding the user of asks left open, and marking
+// notices of what is over read. The
 // lease sweep's job is to post a hand-back (what the future agent machine's
 // HandBack{Why} event is); it owns no agent, and the hand-back decides what
 // becomes of it.
@@ -33,10 +33,13 @@ type sweeper struct {
 	handBack       func(ctx context.Context, req *handBackReq) (HandBackOutcome, error)
 	releaseExpired func(ctx context.Context, id ident.AgentID, holder string, at time.Time) error
 	streaming      func(id ident.AgentID) bool
-	event          func(ctx context.Context, typ string, agent ident.AgentID, ticket ident.TicketID, payload any)
-	config         *config.Config
-	clock          clock.Clock
-	logger         *slog.Logger
+	// settleNotices is noticeSettler.settle: here it catches what changed
+	// while this daemon was down, or without telling it.
+	settleNotices func(ctx context.Context)
+	event         func(ctx context.Context, typ string, agent ident.AgentID, ticket ident.TicketID, payload any)
+	config        *config.Config
+	clock         clock.Clock
+	logger        *slog.Logger
 }
 
 // expiredLeases lists the attaches to hand back (state.Agents).
@@ -64,8 +67,8 @@ func (m *Manager) newSweeper(agents *state.Agents, messages *state.Messages) *sw
 			return m.handOver.releaseExpired(ctx, id, holder, at)
 		},
 		streaming: m.slots.streaming,
-		event:     m.event,
-		config:    m.cfg(), clock: m.opts.Clock, logger: m.opts.Logger,
+		event:     m.event, settleNotices: m.notices.settle,
+		config: m.cfg(), clock: m.opts.Clock, logger: m.opts.Logger,
 	}
 }
 
@@ -89,6 +92,7 @@ func (s *sweeper) run(ctx context.Context, tick clock.Ticker, stop <-chan struct
 		case <-tick.C():
 			s.sweepLeases(ctx)
 			s.remindAsks(ctx)
+			s.settleNotices(ctx)
 		}
 	}
 }
@@ -172,9 +176,8 @@ func (s *sweeper) remind(ctx context.Context, ask *state.Ask, now time.Time) {
 	if ask.Permission != nil {
 		how = fmt.Sprintf("`slop-bot allow %d` or `slop-bot deny %d [reason]` answers it", ask.ID, ask.ID)
 	}
-	body := fmt.Sprintf("Reminder: agent %s (ticket %s) asked %s ago and is still waiting for an answer:\n%s\n"+
-		"`slop-bot asks` lists the open questions; %s.",
-		agent, ticket, now.Sub(ask.CreatedAt).Round(time.Minute), msgfmt.Quote(ask.Body), how)
+	body := fmt.Sprintf(reminderHead+"%s (ticket %s) asked %s ago and %s lists the open questions; %s.",
+		agent, ticket, now.Sub(ask.CreatedAt).Round(time.Minute), reminderAsk(ask.Body), how)
 	// The reminder and its mark are one write, so it goes once per ask.
 	reminded, err := s.messages.Remind(ctx, ask.ID, &state.NewMessage{
 		From: state.AgentParty(agent), To: state.UserParty, Kind: state.KindSystem, Body: body,

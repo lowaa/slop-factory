@@ -7,6 +7,7 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/backends"
+	"github.com/lowaa/slop-factory/ticketing/api"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 	"github.com/stretchr/testify/require"
 )
@@ -24,4 +25,11 @@ func TestAnUnknownFailureIsPrivate(t *testing.T) {
 	err := rpcError(errors.New("open /private/path"))
 	require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
 	require.NotContains(t, err.Error(), "private")
+}
+
+// An older ticket server refused the change, so its outcome isn't in doubt.
+func TestAnOlderTicketServerSavedNothing(t *testing.T) {
+	t.Parallel()
+	err := rpcError(fmt.Errorf("%w (unknown field)", api.ErrUnsupported))
+	require.Equal(t, connect.CodeUnimplemented, connect.CodeOf(err))
 }
