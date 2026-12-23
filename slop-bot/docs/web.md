@@ -10,7 +10,8 @@ web:
   listen: 127.0.0.1:7842
 ```
 
-**There is no login. Anyone who can reach this port has developer access.**
+**There is no login by default. Anyone who can reach this port has developer
+access.** `web.token` adds [a password](#a-password).
 That includes other accounts on the same machine. Keep the default loopback
 address on a trusted workstation. For a private development server, use SSH
 forwarding with the same local port. Never publish this listener to the
@@ -165,6 +166,23 @@ turn HTTP on a network IP into a
 Expect no service worker, [PWA installation](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Making_PWAs_installable)
 or [microphone capture](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia).
 Browsers can also omit fetch metadata needed for media reads.
+
+### A password
+
+`web.token` in the config (a long random one: `openssl rand -hex 32`) is
+needed for every page, file and call on the port, except the GitHub webhook,
+which checks its own signature. Restart the daemon after setting it. The
+browser asks for a name and password: any name, and the token. Scripts send
+`Authorization: Bearer <token>`, or the same as a Basic password.
+
+It is one shared password, sent with every request: over plain HTTP anyone on
+the way can read it. It doesn't replace restricting who can reach the port.
+Safari may not send it when opening a worker's terminal.
+
+Without a token, the kanban API (`/kanban/v1/`) still refuses a request whose
+`Authorization` header isn't a live agent's, so a mangled agent token never
+passes for you. With a gateway that logs people in through that header, have
+it remove the header before forwarding.
 
 ### Authenticated gateway
 

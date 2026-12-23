@@ -6,6 +6,9 @@
 # started by `dev.sh up` / `dev.sh daemon`.
 #
 #   dev.sh daemon           build + run daemon; rebuild/restart on Go changes (entr)
+#   dev.sh web              kanban UI with hot reload on 127.0.0.1:5173, for the running
+#                           daemon; SLOP_WEB_NETWORK=1 opens it to phones and other
+#                           computers on your network (web/README.md)
 #   dev.sh build            build the dev binary only
 #   dev.sh up               start external services in dev/compose.yaml (if any)
 #   dev.sh down             stop them
@@ -178,6 +181,13 @@ cmd_daemon() {
   module_sources | entr -rn "${SELF}" _daemon
 }
 
+cmd_web() {
+  # The UI is one of the repo root's npm workspaces.
+  [[ -d "${ROOT}/../node_modules" ]] || (cd "${ROOT}/.." && npm ci --ignore-scripts --no-audit --no-fund)
+  cd "${ROOT}/web"
+  exec npm run dev -- "$@"
+}
+
 cmd_up() {
   prepare
   if [[ -f "${DEV_COMPOSE}" ]]; then
@@ -260,6 +270,7 @@ command="${1:-}"
 case "${command}" in
   daemon) cmd_daemon "$@" ;;
   _daemon) run_daemon ;;
+  web) cmd_web "$@" ;;
   build)
     prepare
     dev_env

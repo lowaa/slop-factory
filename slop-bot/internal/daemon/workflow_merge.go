@@ -2,8 +2,10 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
@@ -34,21 +36,18 @@ func (d *Daemon) escalateMergedTicket(ctx context.Context, id ident.TicketID, pr
 	if link == "" {
 		link = "(PR url not recorded)"
 	}
-	msg := fmt.Sprintf("PR merged for ticket %s (%s): %s\n\nAssess the merge. If the ticket is done, mark it done with `slop-bot ticket set %s --status done --comment \"...\"`; if follow-up is needed, file/link it. The ticket is now in workflow stage merging.",
+	msg := fmt.Sprintf("PR merged for ticket %s (%q): %s\n\nAssess the merge. If the ticket is done, mark it done with `slop-bot ticket set %s --status done --comment \"...\"`; if follow-up is needed, file/link it. The ticket is now in workflow stage merging.",
 		id, t.Title, link, id)
-	if epic == "" {
-		d.escalateMergedNoLead(ctx, id, msg)
-		return
+	if epic != "" {
+		err := d.agents.NoticeExternal(ctx, epic, msg)
+		if err == nil {
+			return
+		}
+		if !errors.Is(err, agents.ErrNoLiveAgent) {
+			d.opts.Logger.Warn("workflow: waking the lead about a merged PR", "ticket", id, "epic", epic, "err", err)
+		}
 	}
-	lead, err := d.state.Agents.LiveForTicket(ctx, epic)
-	if err != nil || lead == nil {
-		d.escalateMergedNoLead(ctx, id, msg)
-		return
-	}
-	if _, err := d.agents.Tell(ctx, ident.UserPrincipal(), string(lead.ID), msg, false); err != nil {
-		d.opts.Logger.Warn("workflow: waking the lead about a merged PR", "ticket", id, "epic", epic, "err", err)
-		d.escalateMergedNoLead(ctx, id, msg)
-	}
+	d.escalateMergedNoLead(ctx, id, msg)
 }
 
 // escalateMergedNoLead leaves a durable ticket comment when there's no live

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -65,12 +66,33 @@ func (s *System) Health() tickets.FeedHealth {
 	return s.health
 }
 
-// SyncNow runs one issue/comment poll immediately. The webhook receiver calls
-// it so a delivery lands in the local projection without waiting for the
+// SyncNow runs one issue/comment poll immediately, without waiting for the
 // minute timer; it is safe to call alongside the timer because scans lock per
 // project.
 func (s *System) SyncNow(ctx context.Context) {
 	s.poll(ctx)
+}
+
+// SyncProject is SyncNow for the one repo whose project ("owner/name") is
+// given, for a webhook delivery about it. Another project's is ignored.
+func (s *System) SyncProject(ctx context.Context, project string) {
+	for _, r := range s.repos {
+		if !strings.EqualFold(r.project, project) {
+			continue
+		}
+		// Health stays the timer's to report: it covers every repo.
+		if err := s.scan(ctx, r); err != nil && ctx.Err() == nil {
+			s.log.Warn("github: polling issues", "repo", r.name, "err", err)
+		}
+	}
+}
+
+// Posted reports whether slop-bot itself posted the issue comment with
+// GitHub's id commentID on ticket id, for an agent or for the user.
+func (s *System) Posted(ctx context.Context, id ident.TicketID, commentID string) (bool, error) {
+	authors, err := s.CommentAuthors(ctx, id)
+	_, ours := authors["github:"+commentID]
+	return ours, err
 }
 
 func (s *System) poll(ctx context.Context) {
