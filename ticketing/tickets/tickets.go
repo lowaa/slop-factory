@@ -204,6 +204,8 @@ type Ticket struct {
 	Parent ident.TicketID
 	// Repos are the repositories the work touches, the primary one first.
 	Repos []string
+	// Share is the public issue the ticket is shared as; zero when it isn't.
+	Share Share
 	// Comments, oldest first. Only Get fills them.
 	Comments []Comment
 	// Version is an opaque tag of the ticket's own fields (what Update and
@@ -233,6 +235,22 @@ type AgentSpec struct {
 	Model   string
 	Effort  string
 }
+
+// Share links a ticket to the issue it is shared as, for people who can't
+// see the ticket. It is on the ticket, not kept by the machine that made
+// the issue, so that two machines sharing one ticket don't make two.
+type Share struct {
+	// Project is the issue's repository, owner/name in lowercase.
+	Project string
+	// Issue is its number; 0 while the link is only reserved, which is done
+	// before the issue is made.
+	Issue int
+	// Machine is the one that keeps the issue up to date.
+	Machine ident.MachineID
+}
+
+// Shared reports whether there is a link, reserved or made.
+func (s Share) Shared() bool { return s != Share{} }
 
 // TicketRef is the other end of a blocker edge.
 type TicketRef struct {
@@ -305,6 +323,9 @@ type TicketChange struct {
 	// keeps it; the change counts at the next claim.
 	Needs *[]string
 	Repos *[]string
+	// Share is user-only, as it publishes the ticket. The zero Share unlinks
+	// it. An issue another ticket has is refused with ErrIssueShared.
+	Share *Share
 	// IfStatus makes the change conditional: it applies only while the
 	// ticket still has that status, checked in the same write, and is
 	// refused with ErrStatusChanged otherwise. A caller acting on a status it
@@ -315,6 +336,10 @@ type TicketChange struct {
 	// refused with ErrSpecChanged: a partial spec edit merged onto a spec
 	// read earlier can't undo an edit made since.
 	IfAgent *AgentSpec
+	// IfShare likewise makes the change conditional on the link, refused
+	// with ErrShareChanged: of two machines sharing one ticket, one reserves
+	// the link and the other makes no issue.
+	IfShare *Share
 	// IfVersion makes the change conditional on the whole ticket being as
 	// it was read (Ticket.Version), refused with ErrVersionChanged: an edit
 	// made from a form a person filled in can't overwrite another made

@@ -8,6 +8,10 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/lowaa/slop-factory/ticketing/api"
+	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
 // lastV1 is the last commit on main that was built on Connect v1. Hosts are
@@ -21,7 +25,16 @@ func TestTheLastBuildOnConnectV1(t *testing.T) {
 	old := checkout(t)
 	t.Run("its server, this client", func(t *testing.T) {
 		t.Parallel()
-		against(t, build(t, filepath.Join(old, "slop-tickets")))
+		bin := build(t, filepath.Join(old, "slop-tickets"))
+		against(t, bin)
+		t.Run("refuses to share", func(t *testing.T) {
+			t.Parallel()
+			c := newProgram(t, bin, &tickets.Config{}).client(t, "m1")
+			made, err := c.Create(t.Context(), ident.UserPrincipal(), &tickets.NewTicket{Title: "x"})
+			require.NoError(t, err)
+			_, err = c.Update(t.Context(), ident.UserPrincipal(), made.ID, &tickets.TicketChange{Share: &tickets.Share{Project: "o/app", Machine: "m1"}})
+			require.ErrorIs(t, err, api.ErrUnsupported, "rather than drop the link, which would let two machines each make an issue")
+		})
 	})
 	t.Run("its client, this server", func(t *testing.T) {
 		t.Parallel()

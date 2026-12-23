@@ -184,6 +184,7 @@ func backend(t *testing.T, cfg *tickets.Config) conformance.Backend { return new
 func TestConformance(t *testing.T) {
 	t.Parallel()
 	conformance.Run(t, backend)
+	conformance.RunSharing(t, backend)
 }
 
 func TestConformanceTotalOrder(t *testing.T) {
