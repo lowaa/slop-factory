@@ -59,6 +59,11 @@ type Actor struct {
 	Agent ident.AgentID
 }
 
+// LegacyApproval marks a PR approved before commit tracking existed (a
+// migrated ticket). A matching merge still counts as reviewed; new approvals
+// record the actual commit.
+const LegacyApproval = "*"
+
 // PullRequest is one PR's slice of a ticket's work. Head is the commit
 // slop-bot last reported for it; MergedHead is the commit that was merged.
 type PullRequest struct {

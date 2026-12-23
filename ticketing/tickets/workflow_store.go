@@ -100,3 +100,41 @@ func checkWorkflowStage(kind WorkflowKind, stage Stage) (WorkflowKind, error) {
 	}
 	return kind, nil
 }
+
+// CheckWorkflowCaller keeps the event's actor tied to the authenticated
+// principal: an agent may only report events as itself, and a user may report
+// a person's or the system's event (the scheduler and forge calls come through
+// the user). It guards against a confused or misused token, not a malicious one.
+func CheckWorkflowCaller(by ident.Principal, ticket ident.TicketID, ev WorkflowEvent) error {
+	if !by.Valid() {
+		return fmt.Errorf("%w: %s", ErrInvalidPrincipal, by)
+	}
+	if ev == nil {
+		return fmt.Errorf("%w: workflow event is required", ErrInvalid)
+	}
+	caller := ev.Caller()
+	switch by.Kind {
+	case ident.User:
+		if caller.Kind != ActorUser && caller.Kind != ActorSystem {
+			return fmt.Errorf("%w: %s may not report a workflow event as an agent", ErrInvalidPrincipal, by)
+		}
+	case ident.Agent:
+		if caller.Kind != ActorAgent || caller.Agent != by.Agent {
+			return fmt.Errorf("%w: %s may not report a workflow event as %s", ErrInvalidPrincipal, by, callerString(caller))
+		}
+	}
+	return nil
+}
+
+func callerString(a Actor) string {
+	switch a.Kind {
+	case ActorUser:
+		return "user"
+	case ActorSystem:
+		return "system"
+	case ActorAgent:
+		return "agent " + string(a.Agent)
+	default:
+		return "unknown"
+	}
+}

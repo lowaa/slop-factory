@@ -2,6 +2,7 @@ package local_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -23,7 +24,8 @@ func TestDeletingATicketCascadesItsWorkflowAndMessages(t *testing.T) {
 		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic, Lead: "lead"},
 	})
 	require.NoError(t, err)
-	_, err = s.ChangeWorkflow(t.Context(), user, tk.ID, &tickets.WorkflowChange{
+	lead := ident.AgentPrincipal("lead", tk.ID)
+	_, err = s.ChangeWorkflow(t.Context(), lead, tk.ID, &tickets.WorkflowChange{
 		Event: tickets.WorkflowStartWork{WorkflowEventBase: tickets.WorkflowEventBase{
 			Who: tickets.Actor{Kind: tickets.ActorAgent, Agent: "lead"},
 		}},
@@ -102,4 +104,39 @@ func TestWorkflowRequestReplayRefusesCorruptEffects(t *testing.T) {
 	require.NoError(t, sqlitextest.Exec(t, s.DB(), `UPDATE machine_writes SET effects = '{' WHERE request_id = 'wf'`))
 	_, err = m.ChangeWorkflow(t.Context(), lead, tk.ID, change)
 	require.ErrorContains(t, err, "decoding workflow effects")
+}
+
+func TestEnsureWorkflowReplayTimestampsAndEvent(t *testing.T) {
+	t.Parallel()
+	b := newBackend(t, &tickets.Config{})
+	s := b.open(t)
+	user := ident.UserPrincipal()
+	created := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+	tk, err := s.Create(t.Context(), user, &tickets.NewTicket{Title: "timestamps", Status: tickets.StatusOpen})
+	require.NoError(t, err)
+	w, err := s.EnsureWorkflow(t.Context(), user, &tickets.Workflow{
+		Ticket: tk.ID, Stage: tickets.StageLeadIntake,
+		Ctx:       tickets.WorkflowCtx{Kind: tickets.WorkflowEpic, Lead: "lead"},
+		CreatedAt: created, UpdatedAt: created.Add(time.Minute),
+	})
+	require.NoError(t, err)
+	require.Equal(t, created, w.CreatedAt)
+	require.Equal(t, created.Add(time.Minute), w.UpdatedAt)
+
+	other, err := s.Create(t.Context(), user, &tickets.NewTicket{Title: "ensure replay", Status: tickets.StatusOpen})
+	require.NoError(t, err)
+	_, err = s.Claim(t.Context(), user, tk.ID, &tickets.Machine{ID: "m1"})
+	require.NoError(t, err)
+	m := s.ForMachine("m1", &local.Request{ID: "ensure-once"})
+	for range 2 {
+		_, err = m.EnsureWorkflow(t.Context(), user, &tickets.Workflow{
+			Ticket: other.ID, Stage: tickets.StageDevReady,
+			Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Dev: "dev"},
+		})
+		require.NoError(t, err)
+	}
+	var events int
+	require.NoError(t, s.DB().Reader().NewRaw("SELECT count(*) FROM events WHERE ticket_id = ? AND kind = ?",
+		other.ID, string(tickets.EventWorkflow)).Scan(t.Context(), &events))
+	require.Equal(t, 1, events)
 }

@@ -32,7 +32,8 @@ func (s *Store) EnsureWorkflow(_ context.Context, by ident.Principal, w *tickets
 	}
 	s.mu.Lock()
 	defer s.unlock()
-	if _, err := s.actorFor(by); err != nil {
+	a, err := s.actorFor(by)
+	if err != nil {
 		return nil, err
 	}
 	n, _, err := s.lookup(w.Ticket)
@@ -41,13 +42,21 @@ func (s *Store) EnsureWorkflow(_ context.Context, by ident.Principal, w *tickets
 	}
 	if _, ok := s.workflows[n]; !ok {
 		now := s.now()
+		created, updated := w.CreatedAt, w.UpdatedAt
+		if created.IsZero() {
+			created = now
+		}
+		if updated.IsZero() {
+			updated = created
+		}
 		ctx := *w.Ctx.Clone()
 		ctx.OpenChildren = nil
 		stored := &storedWorkflow{workflow: tickets.Workflow{
 			Ticket: ticketID(n), Stage: w.Stage, Ctx: ctx,
-			Parent: w.Parent, Epic: w.Epic, CreatedAt: now, UpdatedAt: now,
+			Parent: w.Parent, Epic: w.Epic, CreatedAt: created, UpdatedAt: updated,
 		}}
 		s.workflows[n] = stored
+		s.emit(a, tickets.EventWorkflow, n)
 	}
 	return s.workflowView(n)
 }
@@ -61,6 +70,9 @@ func (s *Store) ChangeWorkflow(_ context.Context, by ident.Principal, id ident.T
 	defer s.unlock()
 	a, err := s.actorFor(by)
 	if err != nil {
+		return nil, err
+	}
+	if err := tickets.CheckWorkflowCaller(by, id, change.Event); err != nil {
 		return nil, err
 	}
 	n, _, err := s.lookup(id)
@@ -115,13 +127,25 @@ func (s *Store) viewOf(stored *storedWorkflow, n int) *tickets.Workflow {
 }
 
 func (s *Store) openChildren(n int) []ident.TicketID {
-	var out []ident.TicketID
+	seen := map[int]bool{}
 	parent := ticketID(n)
 	for i, r := range s.recs {
-		if r.ticket.Parent != parent || r.ticket.Status.Terminal() {
+		if r.ticket.Parent == parent && !r.ticket.Status.Terminal() {
+			seen[i+1] = true
+		}
+	}
+	for child, sw := range s.workflows {
+		if child == n || child < 1 || child > len(s.recs) || (sw.workflow.Parent != parent && sw.workflow.Epic != parent) {
 			continue
 		}
-		out = append(out, ticketID(i+1))
+		if r := s.recs[child-1]; !r.ticket.Status.Terminal() {
+			seen[child] = true
+		}
 	}
+	out := make([]ident.TicketID, 0, len(seen))
+	for child := range seen {
+		out = append(out, ticketID(child))
+	}
+	slices.Sort(out)
 	return out
 }

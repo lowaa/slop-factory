@@ -291,7 +291,7 @@ func markDoneReason(kind WorkflowKind, stage Stage, c *WorkflowCtx, ev WorkflowE
 		return fmt.Sprintf("mark done is not allowed in stage %s until the user approves", stage)
 	}
 	if actorUser(ev) {
-		return fmt.Sprintf("only the lead or system may mark a task done (stage %s)", stage)
+		return fmt.Sprintf("mark done is not allowed in stage %s", stage)
 	}
 	if isAgent && c.Lead != "" && agent == c.Lead {
 		return taskLeadDoneReason(c, stage, ev)

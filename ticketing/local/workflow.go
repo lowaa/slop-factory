@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 
 	"github.com/uptrace/bun"
 
@@ -61,7 +62,8 @@ func (s *System) EnsureWorkflow(ctx context.Context, by ident.Principal, w *tick
 	}
 	var out *tickets.Workflow
 	err := s.write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
-		if _, err := s.actorFor(ctx, tx, by); err != nil {
+		a, err := s.actorFor(ctx, tx, by)
+		if err != nil {
 			return err
 		}
 		d, err := s.once(ctx, tx, func() (*done, error) {
@@ -69,11 +71,16 @@ func (s *System) EnsureWorkflow(ctx context.Context, by ident.Principal, w *tick
 			if err != nil {
 				return nil, err
 			}
-			wf, err := s.ensureWorkflow(ctx, tx, n, w)
+			created, err := s.ensureWorkflow(ctx, tx, n, w)
 			if err != nil {
 				return nil, err
 			}
-			return &done{TicketID: n, Changed: wf}, nil
+			if created {
+				if err := s.event(ctx, tx, a, tickets.EventWorkflow, n); err != nil {
+					return nil, err
+				}
+			}
+			return &done{TicketID: n, Changed: created}, nil
 		})
 		if err != nil {
 			return err
@@ -105,11 +112,18 @@ func (s *System) ensureWorkflow(ctx context.Context, tx *sqlitex.Tx, n int64, w 
 		return false, fmt.Errorf("%w: ticket %s", tickets.ErrNotFound, w.Ticket)
 	}
 	ctxJSON := encodeWorkflowCtx(w.Ctx)
-	now := s.now()
+	created, updated := s.now(), s.now()
+	if !w.CreatedAt.IsZero() {
+		created = sqlitex.Nanos.Encode(w.CreatedAt)
+	}
+	updated = created
+	if !w.UpdatedAt.IsZero() {
+		updated = sqlitex.Nanos.Encode(w.UpdatedAt)
+	}
 	row := &workflowRow{
 		TicketID: n, Kind: string(w.Ctx.Kind), Stage: string(w.Stage),
 		ParentID: string(w.Parent), EpicID: string(w.Epic), Ctx: ctxJSON,
-		CreatedAt: now, UpdatedAt: now,
+		CreatedAt: created, UpdatedAt: updated,
 	}
 	if _, err := tx.NewInsert().Model(row).Exec(ctx); err != nil {
 		return false, fmt.Errorf("local: saving workflow for ticket %d: %w", n, err)
@@ -130,6 +144,9 @@ func (s *System) ChangeWorkflow(ctx context.Context, by ident.Principal, id iden
 	err = s.write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
 		a, err := s.actorFor(ctx, tx, by)
 		if err != nil {
+			return err
+		}
+		if err := tickets.CheckWorkflowCaller(by, id, change.Event); err != nil {
 			return err
 		}
 		d, err := s.once(ctx, tx, func() (*done, error) {
@@ -235,8 +252,14 @@ func (s *System) loadWorkflow(ctx context.Context, db sqlitex.Q, n int64) (*tick
 
 func (s *System) openWorkflowChildren(ctx context.Context, db sqlitex.Q, n int64) ([]ident.TicketID, error) {
 	var ids []int64
-	err := db.NewRaw(`SELECT id FROM tickets WHERE parent_id = ? AND status NOT IN (?, ?) ORDER BY id`,
-		n, string(tickets.StatusDone), string(tickets.StatusCancelled)).Scan(ctx, &ids)
+	parent := strconv.FormatInt(n, 10)
+	err := db.NewRaw(`SELECT id FROM tickets WHERE parent_id = ? AND status NOT IN (?, ?)
+UNION
+SELECT t.id FROM tickets t JOIN workflows w ON w.ticket_id = t.id
+WHERE (w.parent_id = ? OR w.epic_id = ?) AND t.id != ? AND t.status NOT IN (?, ?)
+ORDER BY id`,
+		parent, string(tickets.StatusDone), string(tickets.StatusCancelled),
+		parent, parent, n, string(tickets.StatusDone), string(tickets.StatusCancelled)).Scan(ctx, &ids)
 	if err != nil {
 		return nil, fmt.Errorf("local: reading open children of ticket %d: %w", n, err)
 	}

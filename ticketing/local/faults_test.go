@@ -161,7 +161,7 @@ func TestAnyFailedStatementFailsTheWholeCall(t *testing.T) {
 		},
 		"revoke token": func(s *store) error { return s.RevokeToken(ctx, 1) },
 		"ensure workflow": func(s *store) error {
-			_, err := s.EnsureWorkflow(ctx, user, &tickets.Workflow{
+			_, err := s.m1.EnsureWorkflow(ctx, user, &tickets.Workflow{
 				Ticket: "2", Stage: tickets.StageLeadIntake,
 				Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic, Lead: "lead"},
 			})

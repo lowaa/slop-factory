@@ -242,8 +242,17 @@ func workflowRefusals(t *testing.T, nb NewBackend) {
 	assert.Contains(t, err.Error(), "PR moved")
 	assert.Contains(t, err.Error(), "not approved")
 
-	// A user may not start an epic as an agent; an agent may not reopen.
+	// A user may not report an agent's event; an agent may not reopen or claim user/system.
 	_, err = f.change(tk.ID, user,
+		tickets.WorkflowReopen{WorkflowEventBase: agentEvent(tickets.WorkflowEventBase{}, "dev")}, "user as dev")
+	require.ErrorIs(t, err, tickets.ErrInvalidPrincipal)
+	_, err = f.change(tk.ID, ident.AgentPrincipal("dev", tk.ID),
+		tickets.WorkflowApprove{WorkflowEventBase: userEvent(tickets.WorkflowEventBase{}), Reviewed: map[string]string{"pr1": "h1"}}, "dev as user")
+	require.ErrorIs(t, err, tickets.ErrInvalidPrincipal)
+	_, err = f.change(tk.ID, ident.AgentPrincipal("dev", tk.ID),
+		tickets.WorkflowPRMerged{WorkflowEventBase: systemEvent(tickets.WorkflowEventBase{}), PR: "pr1", Head: "h1"}, "dev as system")
+	require.ErrorIs(t, err, tickets.ErrInvalidPrincipal)
+	_, err = f.change(tk.ID, ident.AgentPrincipal("dev", tk.ID),
 		tickets.WorkflowReopen{WorkflowEventBase: agentEvent(tickets.WorkflowEventBase{}, "dev")}, "reopen")
 	require.ErrorIs(t, err, tickets.ErrWorkflowRefused)
 	assert.Contains(t, err.Error(), "only the user")
@@ -270,7 +279,9 @@ func workflowEnsure(t *testing.T, nb NewBackend) {
 		assert.Equal(t, ident.AgentID("lead"), again.Ctx.Lead)
 	}
 	taskStages := []tickets.Stage{
-		tickets.StageDevReady, tickets.StageDevWorking, tickets.StageReviewing, tickets.StageMerging,
+		tickets.StageDevReady, tickets.StageDevWorking, tickets.StageInReview, tickets.StageReviewing,
+		tickets.StageChangesRequested, tickets.StageApproved, tickets.StageMerging, tickets.StageDone,
+		tickets.StageCancelled,
 	}
 	for _, stage := range taskStages {
 		tk := f.ticket("task " + string(stage))
@@ -313,13 +324,57 @@ func workflowEnsure(t *testing.T, nb NewBackend) {
 		Event: tickets.WorkflowStartWork{WorkflowEventBase: agentEvent(tickets.WorkflowEventBase{}, "lead")},
 	})
 	require.ErrorIs(t, err, tickets.ErrInvalidPrincipal)
-	_, err = f.sys.ChangeWorkflow(f.ctx, user, missing, &tickets.WorkflowChange{
+	lead := ident.AgentPrincipal("lead", real.ID)
+	_, err = f.sys.ChangeWorkflow(f.ctx, lead, missing, &tickets.WorkflowChange{
 		Event: tickets.WorkflowStartWork{WorkflowEventBase: agentEvent(tickets.WorkflowEventBase{}, "lead")},
 	})
 	require.ErrorIs(t, err, tickets.ErrNotFound)
 	noWorkflow := f.ticket("no workflow")
-	_, err = f.sys.ChangeWorkflow(f.ctx, user, noWorkflow.ID, &tickets.WorkflowChange{
+	_, err = f.sys.ChangeWorkflow(f.ctx, lead, noWorkflow.ID, &tickets.WorkflowChange{
 		Event: tickets.WorkflowStartWork{WorkflowEventBase: agentEvent(tickets.WorkflowEventBase{}, "lead")},
 	})
 	require.ErrorIs(t, err, tickets.ErrNotFound)
+}
+
+var workflowLegacyAndLinks = []test{{name: "workflow: legacy approvals and links", run: workflowLegacyAndLinksRun}}
+
+func workflowLegacyAndLinksRun(t *testing.T, nb NewBackend) {
+	f := newFixture(t, nb)
+	// A child linked only by its workflow Parent/Epic counts as an open child.
+	epic := f.ticket("workflow parent epic")
+	f.ensureWorkflow(epic.ID, &tickets.Workflow{
+		Stage: tickets.StageLeadWorking,
+		Ctx:   tickets.WorkflowCtx{Kind: tickets.WorkflowEpic, Lead: "lead"},
+	})
+	child := f.ticket("workflow parent child")
+	f.ensureWorkflow(child.ID, &tickets.Workflow{
+		Stage: tickets.StageDevReady, Parent: epic.ID, Epic: epic.ID,
+		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Dev: "dev"},
+	})
+	w, err := f.sys.GetWorkflow(f.ctx, epic.ID)
+	require.NoError(t, err)
+	require.Contains(t, w.Ctx.OpenChildren, child.ID)
+	f.reach(child.ID, tickets.StatusCancelled)
+	w, err = f.sys.GetWorkflow(f.ctx, epic.ID)
+	require.NoError(t, err)
+	require.NotContains(t, w.Ctx.OpenChildren, child.ID)
+
+	// A migrated reviewing PR has no head yet; the reviewer names the commit
+	// they reviewed and it becomes the recorded head and approval.
+	legacy := f.ticket("legacy reviewing")
+	f.ensureWorkflow(legacy.ID, &tickets.Workflow{
+		Stage: tickets.StageReviewing,
+		Ctx: tickets.WorkflowCtx{
+			Kind: tickets.WorkflowTask, Lead: "lead", Dev: "dev", Reviewer: "rev",
+			Workers: []ident.AgentID{"dev"}, PRs: []tickets.PullRequest{{ID: "pr1"}},
+		},
+	})
+	res, err := f.change(legacy.ID, ident.AgentPrincipal("rev", legacy.ID), tickets.WorkflowApprove{
+		WorkflowEventBase: agentEvent(tickets.WorkflowEventBase{}, "rev"),
+		Reviewed:          map[string]string{"pr1": "h1"},
+	}, "approve legacy")
+	require.NoError(t, err)
+	require.Equal(t, tickets.StageApproved, res.Workflow.Stage)
+	require.Equal(t, "h1", res.Workflow.Ctx.PRs[0].Head)
+	require.Equal(t, "h1", res.Workflow.Ctx.Approved["pr1"])
 }

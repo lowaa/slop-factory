@@ -101,7 +101,7 @@ func TestWorkflowRefusalReasons(t *testing.T) {
 		{"done epic user", WorkflowEpic, StageApproved, lead, WorkflowMarkDone{WorkflowEventBase: userBase}, "refused"},
 		{"done epic wrong", WorkflowEpic, StageApproved, lead, WorkflowMarkDone{WorkflowEventBase: devBase}, "not the recorded lead"},
 		{"done epic lead stage", WorkflowEpic, StageLeadWorking, lead, WorkflowMarkDone{WorkflowEventBase: leadBase}, "not allowed"},
-		{"done task user", WorkflowTask, StageMerging, dev, WorkflowMarkDone{WorkflowEventBase: userBase}, "only the lead or system"},
+		{"done task user", WorkflowTask, StageDone, dev, WorkflowMarkDone{WorkflowEventBase: userBase}, "not allowed"},
 		{"done task wrong lead", WorkflowTask, StageMerging, dev, WorkflowMarkDone{WorkflowEventBase: revBase}, "not the recorded lead"},
 		{"done task lead started", WorkflowTask, StageDevReady, &WorkflowCtx{Kind: WorkflowTask, Lead: "lead", EverStarted: true}, WorkflowMarkDone{WorkflowEventBase: leadBase}, "already started"},
 		{"done task lead ready ok", WorkflowTask, StageDevReady, &WorkflowCtx{Kind: WorkflowTask, Lead: "lead"}, WorkflowMarkDone{WorkflowEventBase: leadBase}, "refused"},
@@ -238,4 +238,59 @@ func TestWorkflowValidation(t *testing.T) {
 	assert.Equal(t, "outbox", ch.Message.Kind)
 	ch.Message = nil
 	require.NoError(t, CheckWorkflowChange(ch))
+}
+
+func TestLegacyMigratedApprovals(t *testing.T) {
+	t.Parallel()
+	// A migrated reviewing PR has no head; the reviewer's verdict records it.
+	ctx := taskBase()
+	ctx.PRs = []PullRequest{{ID: "pr1"}}
+	tm := machineAt(t, WorkflowTask, StageReviewing, ctx)
+	got := allowed(t, tm.fire(t, approve("rev", map[string]string{"pr1": "h1"})), StageApproved)
+	assert.Equal(t, "h1", got.ctx.PRs[0].Head)
+	assert.Equal(t, "h1", got.ctx.Approved["pr1"])
+
+	// A legacy approved PR (sentinel) merges cleanly and records the merged commit.
+	ctx = taskBase()
+	ctx.PRs = []PullRequest{{ID: "pr1"}}
+	ctx.Approved = map[string]string{"pr1": LegacyApproval}
+	tm = machineAt(t, WorkflowTask, StageApproved, ctx)
+	got = allowed(t, tm.fire(t, merged("pr1", "h2")), StageMerging)
+	assert.False(t, got.ctx.MergedWithoutReview)
+	assert.Equal(t, "h2", got.ctx.Approved["pr1"])
+
+	// An unnamed human approval of an unknown head records the legacy sentinel.
+	tm = machineAt(t, WorkflowTask, StageInReview, ctx)
+	got = allowed(t, tm.fire(t, approve("user", nil)), StageApproved)
+	assert.Equal(t, LegacyApproval, got.ctx.Approved["pr1"])
+}
+
+func TestCheckWorkflowCaller(t *testing.T) {
+	t.Parallel()
+	ev := WorkflowReopen{WorkflowEventBase: whyBase(ActorUser, "")}
+	require.ErrorIs(t, CheckWorkflowCaller(ident.Principal{}, "1", ev), ErrInvalidPrincipal)
+	require.ErrorIs(t, CheckWorkflowCaller(ident.UserPrincipal(), "1", nil), ErrInvalid)
+	require.NoError(t, CheckWorkflowCaller(ident.UserPrincipal(), "1", ev))
+	agentEv := WorkflowReopen{WorkflowEventBase: whyBase(ActorAgent, "dev")}
+	require.ErrorIs(t, CheckWorkflowCaller(ident.UserPrincipal(), "1", agentEv), ErrInvalidPrincipal)
+	systemEv := WorkflowReopen{WorkflowEventBase: whyBase(ActorSystem, "")}
+	require.NoError(t, CheckWorkflowCaller(ident.UserPrincipal(), "1", systemEv))
+	dev := ident.AgentPrincipal("dev", "1")
+	require.NoError(t, CheckWorkflowCaller(dev, "1", agentEv))
+	require.ErrorIs(t, CheckWorkflowCaller(dev, "1", ev), ErrInvalidPrincipal)
+	require.ErrorIs(t, CheckWorkflowCaller(dev, "1", systemEv), ErrInvalidPrincipal)
+	require.ErrorIs(t, CheckWorkflowCaller(dev, "1", WorkflowReopen{WorkflowEventBase: whyBase(ActorAgent, "rev")}), ErrInvalidPrincipal)
+	unknown := WorkflowReopen{WorkflowEventBase: WorkflowEventBase{Who: Actor{Kind: ActorUnknown}}}
+	require.ErrorIs(t, CheckWorkflowCaller(dev, "1", unknown), ErrInvalidPrincipal)
+	assert.Equal(t, "unknown", callerString(Actor{Kind: ActorUnknown}))
+	assert.Equal(t, "user", callerString(Actor{Kind: ActorUser}))
+	assert.Equal(t, "system", callerString(Actor{Kind: ActorSystem}))
+	assert.Equal(t, "agent dev", callerString(Actor{Kind: ActorAgent, Agent: "dev"}))
+}
+
+func TestPREventFieldsFallback(t *testing.T) {
+	t.Parallel()
+	pr, head := prEventFields(WorkflowStartWork{WorkflowEventBase: whyBase(ActorUser, "")})
+	assert.Empty(t, pr)
+	assert.Empty(t, head)
 }
