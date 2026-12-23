@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -15,6 +17,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -835,4 +838,68 @@ func TestAStartThatIsNoLongerWantedClaimsNothing(t *testing.T) {
 			assert.Equal(t, tc.want, k.claims)
 		})
 	}
+}
+
+// adopted is storedAgent's record taken on again, as a restart does: parked,
+// with a message waiting if told is set.
+func adopted(t *testing.T, told bool) *Manager {
+	t.Helper()
+	a := storedAgent(t)
+	m := a.mgr()
+	m.opts.Harnesses, m.queue = oneHarness{}, m.opts.State.Queue
+	m.wire()
+	if told {
+		_, err := m.opts.State.Messages.Enqueue(t.Context(), &state.NewMessage{
+			From: state.UserParty, To: state.AgentParty(a.id), Kind: state.KindTell, Body: "hello",
+		})
+		require.NoError(t, err)
+	}
+	_, err := m.opts.State.Agents.SetState(t.Context(), &state.Transition{Agent: a.id, To: state.StateIdle})
+	require.NoError(t, err)
+	m.adoptParked(t.Context(), a.record(t))
+	r, ok := m.agentOf(a.id)
+	require.True(t, ok)
+	t.Cleanup(func() { _ = r.actor.Close(context.Background()) })
+	r.handled(t.Context())
+	assert.False(t, r.status.Load().LimitWait, "idle, not waiting out a limit")
+	return m
+}
+
+func TestAParkedAgentIsQueuedAtARestartOnlyForAMessage(t *testing.T) {
+	t.Parallel()
+	assert.Empty(t, adopted(t, false).slots.waiting())
+	assert.Equal(t, []ident.AgentID{"a1"}, adopted(t, true).slots.waiting())
+}
+
+// One whose message lost its queue place (a person was in its session) is
+// queued as the host comes back; one nothing came for stays as it is.
+func TestAnUncordonQueuesOnlyParkedAgentsWithAMessage(t *testing.T) {
+	t.Parallel()
+	for _, told := range []bool{false, true} {
+		m := adopted(t, told)
+		m.slots.dequeue("a1")
+		_, err := m.Cordon(t.Context(), ident.UserPrincipal())
+		require.NoError(t, err)
+		_, err = m.Uncordon(t.Context(), ident.UserPrincipal())
+		require.NoError(t, err)
+		assert.Equal(t, told, len(m.slots.waiting()) == 1, "told %v", told)
+	}
+}
+
+func TestAWorktreeFoundOnDiskIsAddedOnlyIfItIsntRecorded(t *testing.T) {
+	t.Parallel()
+	m := bareManager(t, 1)
+	m.cfg().WorkspaceDir = t.TempDir()
+	m.cfg().Repos = []config.Repo{{Name: "app"}, {Name: "lib"}}
+	withTickets(m, &tickets.Ticket{ID: "1", Repos: []string{"app", "lib", "not configured"}})
+	for _, repo := range []string{"app", "lib"} {
+		require.NoError(t, os.Mkdir(filepath.Join(m.cfg().WorkspaceDir, worktree.DirName("1", repo)), 0o700))
+	}
+	held, err := m.withUnrecorded(t.Context(), "1", []*heldWorktree{{wt: &worktree.Worktree{Ticket: "1", Repo: "app"}}})
+	require.NoError(t, err)
+	var repos []string
+	for _, h := range held {
+		repos = append(repos, h.wt.Repo)
+	}
+	assert.Equal(t, []string{"app", "lib"}, repos)
 }
