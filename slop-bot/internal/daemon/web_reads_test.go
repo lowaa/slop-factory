@@ -36,6 +36,7 @@ type browser struct {
 	webv1connect.SchedulingServiceClient
 	webv1connect.CapacityServiceClient
 	webv1connect.SettingsServiceClient
+	webv1connect.SharingServiceClient
 	d    *Daemon
 	cli  *control.Client
 	stop func() error
@@ -57,11 +58,13 @@ func browserWith(t *testing.T, p *paths.Paths, configure func(*Daemon, *fake.Con
 		return &fake.Harness{InProcess: true, Control: ctl.Socket(), TranscriptDir: dir, Logger: deps.Logger, Clock: deps.Clock}
 	}}
 	if configure != nil {
-		driver = configure(d, ctl)
+		if own := configure(d, ctl); own != nil {
+			driver = own
+		}
 	}
 	cfg := d.opts.Config
 	cfg.Web = config.Web{Enabled: true, Listen: "127.0.0.1:0"}
-	cfg.Repos = []config.Repo{{Name: "demo", Path: dir}}
+	cfg.Repos = []config.Repo{{Name: "demo", Path: dir, Project: "octo/demo"}}
 	cfg.Harnesses = map[string]*config.HarnessConfig{"claude-code": {Driver: "stream-json", Permissive: new(false)}, "codex": {Driver: "app-server", Permissive: new(false), Model: "example"}}
 	cfg.DefaultHarness = "claude-code"
 	d.opts.Harnesses = map[string]*registry.Driver{"claude-code": driver, "codex": driver}
@@ -83,6 +86,7 @@ func browserWith(t *testing.T, p *paths.Paths, configure func(*Daemon, *fake.Con
 		SchedulingServiceClient:    webv1connect.NewSchedulingServiceClient(client, base+"/api", origin),
 		CapacityServiceClient:      webv1connect.NewCapacityServiceClient(client, base+"/api", origin),
 		SettingsServiceClient:      webv1connect.NewSettingsServiceClient(client, base+"/api", origin),
+		SharingServiceClient:       webv1connect.NewSharingServiceClient(client, base+"/api", origin),
 		ManagementServiceClient:    webv1connect.NewManagementServiceClient(client, base+"/api", origin),
 		WebServiceClient:           webv1connect.NewWebServiceClient(client, base+"/api", origin),
 		d:                          d, cli: userClient(p), stop: stop, ctl: ctl,

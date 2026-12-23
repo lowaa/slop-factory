@@ -513,7 +513,7 @@ func (m *Manager) workspace(args *workspaceArgs) (ws *harness.Workspace, notice 
 	cfg := m.cfg()
 	data := &briefing.Data{
 		Ticket: briefing.Ticket{
-			ID: string(t.ID), Title: t.Title, AutoMerge: t.AutoMerge, Branches: worktree.TicketBranches(t.ID),
+			ID: string(t.ID), Title: t.Title, AutoMerge: t.AutoMerge, Branches: worktree.TicketBranches(t.ID), Issue: sharedIssue(t),
 		},
 		Role:               args.role,
 		RoleBrief:          args.roleBrief,

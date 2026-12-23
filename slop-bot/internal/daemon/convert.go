@@ -10,6 +10,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/liveconfig"
+	"github.com/lowaa/slop-factory/slop-bot/internal/sharing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ticketsvc"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
@@ -35,6 +36,7 @@ type views struct {
 	// githubProjects maps a ticket's repo prefix to owner/repo when the
 	// GitHub ticketing backend is active.
 	githubProjects map[string]string
+	machine        ident.MachineID
 }
 
 // workflowStore is the workflow rows a ticket read shows.
@@ -127,7 +129,19 @@ func (v *views) ticket(t *tickets.Ticket) *api.Ticket {
 		out.SpecError = err.Error()
 	}
 	out.UnmetNeeds, out.WorkedOn = v.svc.UnmetNeeds(t), v.svc.WorkedOn(t)
+	out.Share = v.share(&t.Share)
 	return &out
+}
+
+func (v *views) share(s *tickets.Share) *api.Share {
+	if !s.Shared() {
+		return nil
+	}
+	out := &api.Share{Project: s.Project, Issue: s.Issue, Elsewhere: s.Machine != v.machine}
+	if s.Issue != 0 {
+		out.URL = sharing.IssueURL(s.Project, s.Issue)
+	}
+	return out
 }
 
 func (v *views) tickets(ts []*tickets.Ticket) *[]api.Ticket {

@@ -6,7 +6,9 @@ You are a coding agent run by slop-bot, working ticket **{{.Ticket.ID}}**: "{{.T
 slop-bot's contract with you. The user's own briefing follows it, and on
 workflow choices (review tools, PR conventions, how to merge) it is the one
 to follow.
-
+{{if .Ticket.Issue}}
+{{.Ticket.SharedAs}}
+{{end}}
 {{if .Role}}## Your workflow role: {{.Role}}
 
 {{.RoleBrief}}

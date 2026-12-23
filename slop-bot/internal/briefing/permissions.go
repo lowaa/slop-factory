@@ -19,6 +19,8 @@ type Permissions struct {
 	Autonomy  bool       `json:"autonomy"`
 	Worktrees []Worktree `json:"worktrees"`
 	Repos     []Repo     `json:"repos"`
+	// Issue is Ticket.Issue.
+	Issue string `json:"issue,omitempty"`
 }
 
 const permissionsFile = "briefing-permissions.json"
@@ -37,7 +39,7 @@ func (n *Notice) Told() error { return writePermissions(n.dir, n.now) }
 
 func permissionsOf(d *Data) *Permissions {
 	return &Permissions{AutoMerge: d.Ticket.AutoMerge, Autonomy: d.Autonomy,
-		Worktrees: slices.Clone(d.Worktrees), Repos: slices.Clone(d.Repos)}
+		Worktrees: slices.Clone(d.Worktrees), Repos: slices.Clone(d.Repos), Issue: d.Ticket.Issue}
 }
 
 func writePermissions(dir string, p *Permissions) error {
@@ -82,6 +84,12 @@ func changeNotice(was, now *Permissions, ticket, cli string) string {
 	}
 	if was == nil || !slices.Equal(was.Repos, now.Repos) {
 		lines = append(lines, reposLine(now.Repos))
+	}
+	switch {
+	case now.Issue != "" && (was == nil || was.Issue != now.Issue):
+		lines = append(lines, IssueLine(now.Issue))
+	case now.Issue == "" && was != nil && was.Issue != "":
+		lines = append(lines, "The ticket is no longer shared as GitHub issue "+was.Issue+": don't mention the issue in a pull request.")
 	}
 	if len(lines) == 0 {
 		return ""

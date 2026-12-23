@@ -444,3 +444,33 @@ func TestTheLoopGuardTellsTheUserOnceAndLimitsMessagesToThem(t *testing.T) {
 	}
 	assert.Equal(t, 1, told, "once per window, not on every refused retry")
 }
+
+// The notice of the issue a ticket is shared as speaks with nobody's
+// authority: it reaches an agent at work, and answers and wakes none.
+func TestAnAgentHearsOfTheIssueItsTicketIsSharedAs(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	s, tk, agent := f.openAndStarted("t")
+	shared := *f.ticket(tk.ID)
+	shared.Share = tickets.Share{Project: "o/app", Machine: "m1"}
+	f.do(s, fake.Command{Cmd: fake.CmdTurnStart})
+	f.await(agents.EventState, toState(state.StateWorking))
+	f.mgr.NoticeShared(f.ctx(), &shared)
+	shared.Share.Issue = 7
+	f.mgr.NoticeShared(f.ctx(), &shared)
+	got := f.user(s)
+	assert.True(t, got.MidTurn)
+	assert.Contains(t, got.Text, "Closes o/app#7")
+	assert.NotContains(t, got.Text, "Message from the user")
+	assert.Equal(t, 1, f.systemMessages(agent.Agent, "GitHub issue"), "nothing until the issue is made")
+
+	f.ask(agent)
+	f.do(s, fake.Command{Cmd: fake.CmdTurnEnd})
+	f.await(agents.EventState, toState(state.StateWaitingUser))
+	shared.Share.Issue = 8
+	f.mgr.NoticeShared(f.ctx(), &shared)
+	assert.Equal(t, 1, f.openAsks(agent.Agent))
+	_, err := f.mgr.TellAll(f.ctx(), ident.UserPrincipal(), "main is red")
+	require.NoError(t, err)
+	assert.Contains(t, f.user(s).Text, "Closes o/app#8", "it comes with the next message")
+}

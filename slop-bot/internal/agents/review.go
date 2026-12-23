@@ -302,6 +302,38 @@ func (m *Manager) NoticeExternal(ctx context.Context, id ident.TicketID, msg str
 	return nil
 }
 
+// sharedIssue is the GitHub issue t is shared as, as a pull request names it;
+// "" for none, or one that isn't made yet.
+func sharedIssue(t *tickets.Ticket) string {
+	if t.Share.Issue == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%s#%d", t.Share.Project, t.Share.Issue)
+}
+
+// NoticeShared tells t's live agent of the issue the user shares t as. It is
+// slop-bot's own notice: it speaks with nobody's authority and answers no
+// ask. An agent started or resumed later hears it from its briefing.
+func (m *Manager) NoticeShared(ctx context.Context, t *tickets.Ticket) {
+	issue := sharedIssue(t)
+	if issue == "" || t.Status.Terminal() {
+		return
+	}
+	a, err := m.opts.State.Agents.LiveForTicket(ctx, t.ID)
+	if err != nil || a == nil {
+		return
+	}
+	// One at work hears it now, before it writes its pull request. Any other
+	// hears it with its next message: there's nothing to wake it for.
+	if !m.enqueueNotice(ctx, a.ID, briefing.IssueLine(issue)) {
+		return
+	}
+	switch a.State {
+	case state.StateStarting, state.StateRefining, state.StateWorking:
+		m.notifyMessage(ctx, a.ID, t.ID, "slop-bot", false)
+	}
+}
+
 // Wait is `slop-bot wait`: park the agent between turns waiting for the
 // workflow (a lead waiting for child PRs, say) without finishing or asking a
 // question. It uses the waiting merge activity state, which is wakeable by a

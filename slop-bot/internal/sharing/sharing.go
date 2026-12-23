@@ -22,6 +22,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/lowaa/go-server-kit/clock"
@@ -94,8 +95,8 @@ type Options struct {
 	AttemptFor time.Duration
 }
 
-// DefaultAttemptFor bounds the first try at publishing, which the user waits
-// for. The browser's API gives an answer 15 seconds in all.
+// DefaultAttemptFor bounds a preview, and sharing with its first try at
+// publishing, which the user waits for. The browser's API gives an answer 15 seconds in all.
 const DefaultAttemptFor = 8 * time.Second
 
 // Service shares tickets.
@@ -163,6 +164,8 @@ type Preview struct {
 
 // Preview is what sharing ticket id would publish, or why it is refused.
 func (s *Service) Preview(ctx context.Context, by ident.Principal, id ident.TicketID, req *Request) (*Preview, error) {
+	ctx, cancel := context.WithTimeout(ctx, s.o.AttemptFor)
+	defer cancel()
 	if !by.IsUser() {
 		return nil, tickets.ErrShareUserOnly
 	}
@@ -304,10 +307,28 @@ func (s *Service) creating(ctx context.Context, p *Preview) error {
 	if len(who) > 0 {
 		p.Notes = append(p.Notes, "GitHub notifies anyone these name: "+strings.Join(who, ", ")+".")
 	}
+	if odd := unseen(p.Title + p.Body); odd != "" {
+		p.Notes = append(p.Notes, "The text has characters that don't show: "+odd+".")
+	}
 	if t.Status.Terminal() {
 		p.Notes = append(p.Notes, "The issue is closed at once, as the ticket is "+string(t.Status)+".")
 	}
 	return nil
+}
+
+// unseen lists the characters of text that a reader wouldn't see, and so
+// wouldn't know they approve.
+func unseen(text string) string {
+	var odd []string
+	for _, r := range text {
+		if unicode.IsPrint(r) || r == '\n' || r == '\r' || r == '\t' {
+			continue
+		}
+		if code := fmt.Sprintf("%U", r); !slices.Contains(odd, code) {
+			odd = append(odd, code)
+		}
+	}
+	return strings.Join(odd, ", ")
 }
 
 func markLine(mark string) string { return "<!-- " + mark + " -->" }
@@ -336,16 +357,19 @@ func (s *Service) Share(ctx context.Context, by ident.Principal, id ident.Ticket
 		return nil, err
 	}
 	defer leave()
-	p, err := s.Preview(ctx, by, id, req)
+	// One budget for all that GitHub is asked. Past the preview the caller
+	// going away must not leave it half done.
+	attempt, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.o.AttemptFor)
+	defer cancel()
+	p, err := s.Preview(attempt, by, id, req)
 	if err != nil {
 		return nil, err
 	}
 	if req.Approval != p.Approval {
 		return nil, ErrChanged
 	}
-	// Past here the caller going away must not leave it half done.
 	ctx = context.WithoutCancel(ctx)
-	if err := s.endEarlier(ctx, id, p); err != nil {
+	if err := s.endEarlier(attempt, id, p); err != nil {
 		return nil, err
 	}
 	link := tickets.Share{Project: p.Project, Issue: p.Issue, Machine: s.o.Machine}
@@ -365,7 +389,7 @@ func (s *Service) Share(ctx context.Context, by ident.Principal, id ident.Ticket
 	if p.Issue != 0 {
 		s.o.Teller.NoticeShared(ctx, t)
 	}
-	return s.firstTry(ctx, r, link)
+	return s.settleFirst(ctx, r, link, s.publish(attempt, r))
 }
 
 // endEarlier closes off an issue the ticket was shared as before, which Sync
@@ -375,18 +399,14 @@ func (s *Service) endEarlier(ctx context.Context, id ident.TicketID, p *Preview)
 	if err != nil || was == nil || (was.Project == p.Project && was.Issue != 0 && was.Issue == p.Issue) {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(ctx, s.o.AttemptFor/2)
-	defer cancel()
 	if err := s.end(ctx, was); err != nil {
 		return fmt.Errorf("the issue it was shared as before can't be told yet that it isn't updated any more, try again in a minute: %w", err)
 	}
 	return nil
 }
 
-func (s *Service) firstTry(ctx context.Context, r *state.IssueShare, link tickets.Share) (*Result, error) {
-	attempt, cancel := context.WithTimeout(ctx, s.o.AttemptFor)
-	defer cancel()
-	err := s.publish(attempt, r)
+// settleFirst is settle for the try that the user waited for.
+func (s *Service) settleFirst(ctx context.Context, r *state.IssueShare, link tickets.Share, err error) (*Result, error) {
 	if err != nil && r.Issue == 0 && errors.Is(err, githubapi.ErrRefused) {
 		// It would be refused again: better said now than tried for ever.
 		_, undo := s.link(ctx, r.Ticket, link, tickets.Share{})

@@ -35,6 +35,7 @@ func (a *app) ticketCmd() *cobra.Command {
 		a.ticketAssignCmd(), a.ticketCommentCmd(), a.ticketBlockCmd(true), a.ticketBlockCmd(false),
 		a.ticketCancelCmd(), a.ticketDeleteCmd(), a.ticketRefreshReviewsCmd(), a.ticketMoveCmd(),
 		a.ticketDecisionCmd("approve"), a.ticketDecisionCmd("request-changes"),
+		a.ticketShareCmd(), a.ticketUnshareCmd(),
 	)
 	return agentCmd(c)
 }
@@ -74,7 +75,7 @@ func (a *app) ticketCreateCmd() *cobra.Command {
 	var in api.NewTicket
 	var spec specFlags
 	var bodyFile string
-	var autoMerge bool
+	var autoMerge, share bool
 	c := &cobra.Command{
 		Use:   "create --title <title>",
 		Short: "File a ticket",
@@ -88,11 +89,24 @@ func (a *app) ticketCreateCmd() *cobra.Command {
 				in.AutoMerge = &autoMerge
 			}
 			in.Agent = spec.spec()
+			// Refused before the ticket is filed, not after.
+			switch {
+			case share && a.deps.Token != "":
+				return errShareUserOnly
+			case share && len(in.Repos) == 0:
+				return errShareNoRepo
+			}
 			t, err := call(a, cmd, api.CreateTicketRoute, &in)
 			if err != nil {
 				return err
 			}
-			return a.printTicket(cmd, t)
+			if err := a.printTicket(cmd, t); err != nil || !share {
+				return err
+			}
+			if err := a.shareTicket(cmd, t.ID, &shareFlags{}); err != nil {
+				return fmt.Errorf("ticket %s is filed, but not shared (`slop-bot ticket share %s` tries again): %w", t.ID, t.ID, err)
+			}
+			return nil
 		},
 	}
 	f := c.Flags()
@@ -110,6 +124,7 @@ func (a *app) ticketCreateCmd() *cobra.Command {
 	f.StringSliceVar(&in.Repos, "repo", nil, "a repo it touches, from the repo lookup; repeat, primary first")
 	f.StringSliceVar(&in.BlockedOn, "blocked-on", nil, "a ticket it waits on; repeat")
 	f.BoolVar(&in.Assign, "assign", false, "assign it to slop-bot's user, so an agent picks it up")
+	f.BoolVar(&share, "share", false, "publish it as a GitHub issue too, after showing what will be published (user only; see ticket share)")
 	f.Int64SliceVar(&in.Debt, "debt", nil, "a debt item it pays down, closed when it is done; repeat")
 	spec.add(c)
 	_ = c.MarkFlagRequired("title")
@@ -575,6 +590,7 @@ func writeTicket(w io.Writer, t *api.Ticket) error {
 	if len(t.Needs) > 0 {
 		fmt.Fprintf(&b, "- needs: %s\n", strings.Join(t.Needs, ", "))
 	}
+	writeShare(&b, t.Share)
 	writeReviews(&b, t.Reviews)
 	writeHarnessHistory(&b, t.Harnesses)
 	writeTicketDebt(&b, t.Debt)
