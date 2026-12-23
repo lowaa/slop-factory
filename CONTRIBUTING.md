@@ -36,7 +36,7 @@ and [quality baselines](dev-tools/quality/README.md).
 | --- | --- |
 | slop-bot | `slop-bot/test.sh` |
 | slop-tickets | `slop-tickets/test.sh` |
-| slop-voice | `slop-voice/test.sh` |
+| slop-voice | `slop-voice/test.sh` and `slop-voice/e2e/test.sh` |
 | Harness | `harness/test.sh` |
 | Ticketing | `ticketing/test.sh` |
 | Review and reporting | `slop-review/test.sh` and `slop-review/report/test.sh` |

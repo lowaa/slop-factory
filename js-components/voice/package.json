@@ -1,0 +1,26 @@
+{
+  "name": "@slop-factory/voice",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "lint": "oxlint",
+    "typecheck": "../../node_modules/typescript-native/bin/tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@bufbuild/protobuf": "^2.17.0",
+    "@connectrpc/connect": "^2.4.1",
+    "@connectrpc/connect-web": "^2.4.1"
+  },
+  "devDependencies": {
+    "jsdom": "31.0.1",
+    "oxlint": "^1.96.0",
+    "typescript": "~6.0.2",
+    "vitest": "5.1.2"
+  }
+}

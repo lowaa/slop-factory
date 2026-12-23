@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 
 	"github.com/lowaa/go-server-kit/clock"
@@ -20,19 +21,18 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/lowaa/slop-factory/slop-voice/internal/config"
+	"github.com/lowaa/slop-factory/slop-voice/internal/content"
 	"github.com/lowaa/slop-factory/slop-voice/internal/control"
 	"github.com/lowaa/slop-factory/slop-voice/internal/devices"
 	"github.com/lowaa/slop-factory/slop-voice/internal/models"
 	"github.com/lowaa/slop-factory/slop-voice/internal/openaispeech"
 	"github.com/lowaa/slop-factory/slop-voice/internal/pisummary"
 	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
+	"github.com/lowaa/slop-factory/slop-voice/internal/secretfile"
 	voiceserver "github.com/lowaa/slop-factory/slop-voice/internal/server"
 	"github.com/lowaa/slop-factory/slop-voice/internal/service"
+	"github.com/lowaa/slop-factory/slop-voice/internal/voiceapi"
 )
-
-// listenAddress is where the service listens. It is loopback only because
-// there is nothing for other machines to call yet, not as a rule.
-const listenAddress = "127.0.0.1:7440"
 
 // Registry is the adapters this build has.
 func Registry() provider.Registry {
@@ -48,28 +48,39 @@ type app struct {
 	catalogue                        *config.Catalogue
 	store                            *models.Store
 	cards                            *devices.Finder
+	prepare                          voiceapi.Preparer
+	limits                           *voiceapi.Limits
+	pages                            http.Handler
 }
 
-// Options are what tests change. The zero value is production's.
+// Options are what tests, and the build they drive, change. The zero value
+// is production's.
 type Options struct {
+	// Listen replaces the config's.
 	Listen   string
 	Registry provider.Registry
 	// Sys is where the graphics cards are looked up.
 	Sys       string
 	Catalogue *config.Catalogue
+	// Prepare lets replies be spoken. Without it none are.
+	Prepare voiceapi.Preparer
+	Limits  *voiceapi.Limits
+	// Pages answers what no other route does.
+	Pages http.Handler
 }
 
 // New is the slop-voice command.
 func New(o *Options) *cobra.Command {
 	home, _ := os.UserHomeDir() // without one, --config is needed
 	a := &app{
-		home: home, listen: listenAddress, registry: Registry(), catalogue: o.Catalogue,
-		socket: config.SocketPath(os.LookupEnv, home),
-		store:  models.New(&models.Options{Dir: config.ModelsDir(os.LookupEnv, home)}),
-		cards:  &devices.Finder{Sys: o.Sys},
+		home: home, listen: o.Listen, registry: Registry(), catalogue: o.Catalogue,
+		socket:  config.SocketPath(os.LookupEnv, home),
+		store:   models.New(&models.Options{Dir: config.ModelsDir(os.LookupEnv, home)}),
+		cards:   &devices.Finder{Sys: o.Sys},
+		prepare: o.Prepare, limits: o.Limits, pages: o.Pages,
 	}
-	if o.Listen != "" {
-		a.listen = o.Listen
+	if a.prepare == nil {
+		a.prepare = voiceapi.NotAvailable{}
 	}
 	if o.Registry != nil {
 		a.registry = o.Registry
@@ -96,7 +107,16 @@ func (a *app) source() *config.Source {
 	return &config.Source{Path: a.configPath, Home: a.home, Adapters: a.registry.Infos(), Catalogue: a.catalogue}
 }
 
-func (a *app) load() (*config.Config, error) { return config.Load(a.source()) }
+func (a *app) load() (*config.Config, error) {
+	cfg, err := config.Load(a.source())
+	if err != nil {
+		return nil, err
+	}
+	if a.listen != "" {
+		cfg.Listen = a.listen
+	}
+	return cfg, nil
+}
 
 func (a *app) serve() *cobra.Command {
 	return &cobra.Command{
@@ -110,27 +130,44 @@ func (a *app) serve() *cobra.Command {
 			level.Set(cfg.Level())
 			logger := slog.New(slog.NewTextHandler(c.ErrOrStderr(), &slog.HandlerOptions{Level: level}))
 			defer silenceLibraries(logger)()
-			svc := service.New(&service.Options{
-				Config: cfg, Builder: &provider.Builder{Registry: a.registry, Models: a.store, Cards: a.cards},
-				Logger: logger, Clock: clock.Real{}, Reread: a.load,
-				Applied: func(c *config.Config) { level.Set(c.Level()) },
-			})
-			return a.run(c.Context(), svc, logger, *cfg.LocalOnly)
+			return a.run(c.Context(), cfg, logger, level)
 		},
 	}
 }
 
 // run serves from the start, so that a page can see the providers loading.
-func (a *app) run(ctx context.Context, svc *service.Service, logger *slog.Logger, localOnly bool) (err error) {
+func (a *app) run(ctx context.Context, cfg *config.Config, logger *slog.Logger, level *slog.LevelVar) (err error) {
 	path, err := filepath.Abs(a.configPath)
 	if err != nil {
 		return err
 	}
-	l, err := (&net.ListenConfig{}).Listen(ctx, "tcp", a.listen)
+	var secret content.Text
+	if cfg.SecretFile != "" {
+		if secret, err = secretfile.Read(cfg.SecretFile); err != nil {
+			return fmt.Errorf("secret_file: %w", err)
+		}
+	}
+	var applied atomic.Pointer[config.Config]
+	applied.Store(cfg)
+	svc := service.New(&service.Options{
+		Config: cfg, Builder: &provider.Builder{Registry: a.registry, Models: a.store, Cards: a.cards},
+		Logger: logger, Clock: clock.Real{}, Reread: a.load,
+		Applied: func(c *config.Config) { applied.Store(c); level.Set(c.Level()) },
+	})
+	voice, err := voiceapi.New(&voiceapi.Options{
+		Voice: svc, Prepare: a.prepare, Origins: cfg.AllowedOrigins, Secret: secret, Logger: logger.Handler(), Limits: a.limits,
+	})
 	if err != nil {
 		return err
 	}
-	commands, err := control.Listen(ctx, &control.Options{Socket: a.socket, Config: path, Reloader: svc, Logger: logger})
+	l, err := (&net.ListenConfig{}).Listen(ctx, "tcp", cfg.Listen)
+	if err != nil {
+		return err
+	}
+	commands, err := control.Listen(ctx, &control.Options{
+		Socket: a.socket, Config: path, Reloader: svc, Logger: logger,
+		NeedsRestart: func() []string { return cfg.NeedsRestart(applied.Load()) },
+	})
 	if err != nil {
 		return errors.Join(err, l.Close())
 	}
@@ -145,14 +182,41 @@ func (a *app) run(ctx context.Context, svc *service.Service, logger *slog.Logger
 	defer func() {
 		stop(nil)
 		<-loaded
+		voice.Close()
 		err = errors.Join(err, commands.Close(), svc.Close())
 	}()
-	logger.Info("serving", "address", l.Addr().String(), "local_only", localOnly)
-	err = server.New(a.listen, voiceserver.New(svc, logger.Handler()), nil).Serve(ctx, l)
+	logger.Info("serving", "address", l.Addr().String(), "local_only", *cfg.LocalOnly)
+	warn(logger, cfg, secret)
+	srv := server.New(cfg.Listen, a.routes(voiceserver.New(svc, voice, logger.Handler())), nil)
+	srv.OnShutdown(voice.EndStreams)
+	err = srv.Serve(ctx, l)
 	if cause := context.Cause(ctx); cause != nil && !errors.Is(cause, context.Canceled) {
 		err = errors.Join(cause, err)
 	}
 	return err
+}
+
+// warn says, once, what the owner may not have meant.
+func warn(logger *slog.Logger, cfg *config.Config, secret content.Text) {
+	if cfg.Exposed() && secret.Empty() {
+		logger.Warn("anyone who can reach this address can use slop-voice: it listens beyond this machine and no secret_file is set")
+	}
+	if len(cfg.AllowedOrigins) == 0 {
+		logger.Warn("no page can use slop-voice yet: list Console's address in allowed_origins")
+	}
+}
+
+// routes puts the test pages, if any, behind the service's own routes.
+func (a *app) routes(own http.Handler) http.Handler {
+	if a.pages == nil {
+		return own
+	}
+	mux := http.NewServeMux()
+	for _, path := range []string{voiceapi.Path, "/healthz", "/readyz"} {
+		mux.Handle(path, own)
+	}
+	mux.Handle("/", a.pages)
+	return mux
 }
 
 // silenceLibraries keeps the standard logger's text out of our log until
@@ -179,6 +243,10 @@ func (a *app) configCheck() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			c.Printf("listen: %s\n", cfg.Listen)
+			for _, o := range cfg.AllowedOrigins {
+				c.Printf("allowed_origins: %s\n", o)
+			}
 			for _, kind := range config.Kinds() {
 				uses := "off"
 				if p := cfg.SelectedProfile(kind); p != nil {
@@ -191,24 +259,43 @@ func (a *app) configCheck() *cobra.Command {
 	}
 }
 
+// address is where the service listens: the config's, which needn't exist.
+func (a *app) address() (string, error) {
+	if a.listen != "" {
+		return a.listen, nil
+	}
+	cfg, err := a.load()
+	if errors.Is(err, os.ErrNotExist) {
+		return config.DefaultListen, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return cfg.Listen, nil
+}
+
 func (a *app) health() *cobra.Command {
 	return &cobra.Command{
 		Use: "health", Short: "Show whether the running service is ready", Args: cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
 			ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 			defer cancel()
-			r, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+a.listen+"/readyz", nil)
+			listen, err := a.address()
+			if err != nil {
+				return err
+			}
+			r, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+listen+"/readyz", nil)
 			if err != nil {
 				return err
 			}
 			res, err := (&http.Client{Transport: &http.Transport{}}).Do(r)
 			if err != nil {
-				return fmt.Errorf("no service at %s: %w", a.listen, err)
+				return fmt.Errorf("no service at %s: %w", listen, err)
 			}
 			defer func() { _ = res.Body.Close() }()
 			var ready service.Readiness
 			if err := json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(&ready); err != nil {
-				return fmt.Errorf("what answers at %s isn't slop-voice", a.listen)
+				return fmt.Errorf("what answers at %s isn't slop-voice", listen)
 			}
 			for _, kind := range config.Kinds() {
 				if s := ready.Components[kind]; s != nil {

@@ -1,0 +1,20 @@
+{
+  "name": "@slop-factory/slop-voice-e2e",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "lint": "oxlint",
+    "typecheck": "../../node_modules/typescript-native/bin/tsc --noEmit",
+    "test:e2e": "node --experimental-strip-types --test"
+  },
+  "devDependencies": {
+    "@slop-factory/voice": "*",
+    "@types/node": "26.1.1",
+    "oxlint": "^1.96.0",
+    "playwright": "^1.65.2",
+    "sass": "^1.108.2",
+    "typescript": "~6.0.2",
+    "vite": "^8.4.1"
+  }
+}

@@ -44,6 +44,8 @@ type request struct {
 type Answer struct {
 	Config  string             `json:"config"`
 	Applied []*service.Applied `json:"applied,omitempty"`
+	// NeedsRestart is the settings that have changed and weren't applied.
+	NeedsRestart []string `json:"needs_restart,omitempty"`
 	// Error says why nothing was applied, and Problems which profiles are
 	// to blame, if any are.
 	Error    string             `json:"error,omitempty"`
@@ -56,7 +58,9 @@ type Options struct {
 	// Config is the path of the service's config.
 	Config   string
 	Reloader Reloader
-	Logger   *slog.Logger
+	// NeedsRestart, if set, is asked after a reload for the Answer's.
+	NeedsRestart func() []string
+	Logger       *slog.Logger
 }
 
 // Server takes commands until it is closed.
@@ -148,6 +152,9 @@ func (o *Options) reload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	answer.Applied = applied
+	if o.NeedsRestart != nil {
+		answer.NeedsRestart = o.NeedsRestart()
+	}
 	httpx.WriteJSON(w, http.StatusOK, answer)
 }
 

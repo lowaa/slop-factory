@@ -1,0 +1,73 @@
+body {
+  margin: 0;
+  font: 1rem/1.5 system-ui, sans-serif;
+}
+
+main {
+  display: grid;
+  gap: 1rem;
+  max-width: 36rem;
+  margin: auto;
+  padding: 1rem;
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+h1 {
+  font-size: var(--text-title);
+}
+
+h2 {
+  font-size: var(--text-heading);
+}
+
+#status {
+  font-weight: 600;
+}
+
+#microphone-note {
+  border-left: 4px solid var(--color-notice);
+  padding-left: 0.75rem;
+}
+
+.row {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 0.75rem;
+}
+
+button {
+  min-height: 3rem;
+  font: inherit;
+}
+
+.talk {
+  min-height: 5rem;
+
+  &[aria-pressed="true"] {
+    background: var(--color-live);
+    color: var(--color-on-live);
+  }
+}
+
+form {
+  display: grid;
+  gap: 0.5rem;
+}
+
+textarea {
+  box-sizing: border-box;
+  width: 100%;
+  font: inherit;
+}
+
+#events {
+  margin: 0;
+  padding-left: 1.5rem;
+  overflow-wrap: anywhere;
+}

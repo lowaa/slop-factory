@@ -38,6 +38,7 @@
 !testdata/go-server-kit/privacy/inventory/testdata
 
 !slop-bot/web/package.json
+!slop-voice/e2e/package.json
 !slop-bot/web-console/package.json
 !slop-bot/web-console/index.html
 !slop-bot/web-console/landing.html

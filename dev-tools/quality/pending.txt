@@ -8,3 +8,4 @@ slop-bot/web-console
 slop-bot/web
 slop-review
 slop-review/report
+slop-voice/e2e

@@ -11,7 +11,7 @@ slop-bots of several machines: that same SQLite store, behind a network API.
 
 [slop-voice](slop-voice/README.md) is the speech service for slop-bot's
 Console: speech recognition and synthesis through providers you choose. It is
-being built, and has no voice API yet.
+being built: a page can hold a conversation with it, but Console doesn't yet.
 
 [slop-review](slop-review/README.md) reviews a Git change in a fresh model
 session. It runs independently of slop-bot. Give it a file describing the

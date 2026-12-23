@@ -5,10 +5,12 @@ text into speech, through providers you choose. It also decides what is said
 of an agent's reply, which is seldom the whole of it. It is a single Go
 binary.
 
-It is being built. So far it loads its providers, says whether they are
-ready, and can change them while it runs. The API that carries audio, the
-engines that run on this machine (and the models for them) and the installed
-service come next, so there is nothing to talk to yet.
+It is being built. So far it loads its providers, can change them while it
+runs, carries a conversation's audio to and from a page, and decides what is
+said of a reply. The last two aren't connected yet, so a page's request to
+speak is answered with `speech_unavailable`. That, Console's voice controls,
+the engines that run on this machine (and the models for them) and the
+installed service come next.
 
 ## Run it
 
@@ -21,7 +23,7 @@ slop-voice config reload   # applies an edited config to the running service
 slop-voice summarise < reply.md   # shows what would be said of a reply
 ```
 
-It listens on `127.0.0.1:7440`.
+It listens on `127.0.0.1:7440` until you [let other devices in](#who-can-use-it).
 
 ## Configure it
 
@@ -64,9 +66,16 @@ optional.
 | Key | Default | |
 | --- | --- | --- |
 | `local_only` | `true` | refuse a selected profile that sends data off this machine |
+| `listen` | `127.0.0.1:7440` | the IP address and port. `0.0.0.0:7440` is every address of this machine |
+| `allowed_origins` | none | the addresses Console is opened at, exactly. No other page can use voice |
+| `secret_file` | none: no secret | a file with a secret that every request must then carry |
 | `log_level` | `info` | `debug`, `info`, `warn` or `error` |
 | `selected.<kind>` | none: off | the profile to use |
 | `models.<name>` | none | a model of your own to install: see [Add a model](#add-a-model) |
+
+A change takes effect on a [reload](#change-it-while-it-runs), but for `listen`,
+`allowed_origins` and `secret_file`, and what is in the secret's file: those
+need a restart.
 
 A profile:
 
@@ -136,6 +145,109 @@ A small local model is enough. The middle of a reply over 8,000 characters is
 left out for it, so a server with a context of 4096 tokens has room. What must
 always be said is still found in the whole reply.
 
+## Who can use it
+
+**Pages.** A browser can be made to call this service by any site that is
+open in it. So each request must say which page it is from, and that page must
+be in `allowed_origins`. List every address you open Console at, as the
+browser shows it, with no path and no slash at the end:
+
+```yaml
+allowed_origins:
+  - https://desk.example.ts.net      # over Tailscale
+  - http://192.168.1.20:7842         # over the Wi-Fi
+```
+
+There is no wildcard. A request from any other page, or with no `Origin`, is
+refused, one from a page on this service's own address included.
+
+**Devices.** This check doesn't stop a program, which can claim to be any
+page. Anyone who can reach the address can use voice: they can make this
+machine transcribe and speak, though they can't hear or read your
+conversations. That is the choice made for a home network and a tailnet, where
+nothing asks for a password. The service says so once, in its log, when it
+listens beyond this machine with no secret. Let a firewall admit only your own
+network, and never forward the port from the router.
+
+**A secret** is there for a network you trust less. Put one in a file that you
+alone can read and name it in `secret_file`. Every request to the voice API
+must then carry it in an `X-Slop-Voice-Secret` header. A page can't add that
+to a WebSocket, so this needs a gateway that adds the header, and that removes
+one a browser sends. Tailscale Serve can't add headers. `/healthz` and
+`/readyz` stay open.
+
+```sh
+(umask 077 && openssl rand -hex 32 > ~/.config/slop-voice/secret)
+```
+
+## On a phone, and across the house
+
+A browser gives a page the microphone only over HTTPS, or on the same machine.
+At `http://192.168.1.20:7842` you can listen but not talk, from a phone and
+from a computer alike. Tailscale Serve gives Console an HTTPS address that
+works for both, at home and away. To set it up on the machine that runs
+Console:
+
+1. Install [Tailscale](https://tailscale.com/download) on this machine and on
+   each device you will talk from, signed in to the same tailnet.
+2. In the admin console, under DNS, turn on MagicDNS and HTTPS certificates.
+   This publishes the machine's full name in the public certificate log.
+3. Let your own account manage Serve: `sudo tailscale set --operator=$USER`.
+4. Serve Console, and Slop Voice under the same address:
+
+   ```sh
+   tailscale serve --bg http://127.0.0.1:7842
+   tailscale serve --bg --set-path /slopvoice.v1.VoiceService \
+     http://127.0.0.1:7440/slopvoice.v1.VoiceService
+   ```
+
+   The path is there twice as Serve takes it off before passing a request on.
+5. `tailscale serve status` shows the address. Add it to `allowed_origins`
+   here, without a slash at the end, and restart. Console's own side is in
+   [slop-bot/docs/web.md](../slop-bot/docs/web.md#https-and-the-network-address-together).
+
+Both keep running after a reboot. `tailscale serve --https=443 off` stops them.
+Keep Funnel off: it would open them to the internet.
+
+**Straight over the Wi-Fi**, without Tailscale, set `listen: 0.0.0.0:7440` and
+list Console's Wi-Fi address. The two are then on different ports.
+
+| A page says | Look at |
+| --- | --- |
+| Voice can't be reached | whether the service runs and `listen` lets this device in; whether the page's address is in `allowed_origins`, as a browser doesn't tell a page why another address refused it |
+| Voice refused this page | the same list, the gateway's sign-in, or the secret |
+| The microphone needs a secure page | open the `https://` address |
+
+**To try it before Console has voice**, `e2e/phone.sh` serves a test page with
+tones for a speech model. After steps 1 to 3:
+
+```sh
+npm ci
+tailscale serve --bg --https=8443 http://127.0.0.1:7441
+slop-voice/e2e/phone.sh https://<machine>.<tailnet>.ts.net:8443
+```
+
+Open that address on the phone. Afterwards, `tailscale serve --https=8443 off`.
+
+## A conversation
+
+The page opens one two-way stream, over a WebSocket, that carries audio only:
+chat stays between the page and Console. The schema is
+`api/proto/slopvoice/v1/voice.proto`, and the browser's side is
+[`js-components/voice`](../js-components/voice).
+
+- **A stream lasts 30 minutes.** A gateway checks who is calling only as a
+  stream opens, so one mustn't last for ever. The page opens the next at 28
+  minutes and moves to it when nobody is speaking, with nothing for you to do.
+  If somebody is speaking at 30, the stream gets a minute more.
+- **Neither side runs far ahead.** The server sends at most 2 seconds of speech
+  that hasn't been heard, so stopping it is immediate. A page whose microphone
+  audio is 2 seconds behind ends the stream, rather than let it build up.
+- **Silence is noticed.** Each side says something every 5 seconds, and lets
+  go after 20 without a word from the other.
+- When a stream ends, however it ends, its audio is dropped and whatever was
+  being transcribed or said is cancelled.
+
 ## Change it while it runs
 
 `slop-voice config reload` has the service read its config again and load
@@ -149,6 +261,8 @@ the service goes on with the config and models it has. That covers an invalid
 config, a model that is missing, damaged or won't load, a graphics card that
 isn't there, and a new or changed endpoint that isn't ready.
 
+- `listen`, `allowed_origins` and `secret_file` stay as they were at the start.
+  If one has changed, the command says that it needs a restart.
 - What hasn't changed isn't loaded again, so another voice doesn't disturb
   transcription. An edited `credential_file` and an updated model are changes.
 - The new models are loaded beside the old ones. If there isn't memory for
@@ -307,5 +421,9 @@ and its model. `SLOP_VOICE_REAL_PI=1` runs the adapter's tests against the
 installed pi too, and `SLOP_VOICE_LIVE_ENDPOINT` with `SLOP_VOICE_LIVE_MODEL`
 tries every preset on a real model.
 
+`internal/voiceapi` serves the stream. `internal/voicetest` is an engine that
+needs no model, which only `cmd/slop-voice-test` has.
+
 `./test.sh` lints and tests; `./quality.sh` and `./scan.sh` are the other
-gates.
+gates. `e2e/test.sh` drives the page in a browser. After a change to the
+schema, run `api/generate.sh`.
