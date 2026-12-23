@@ -30,7 +30,12 @@ func TestAnUnansweredTicketWriteKeepsItsName(t *testing.T) {
 	assert.False(t, earlier, "it was answered: this is a new one")
 	assert.NotEqual(t, first, fresh)
 
-	f.clock.Advance(24*time.Hour + time.Second)
+	f.clock.Advance(23 * time.Hour)
+	again, earlier, err = f.Writes.Begin(ctx, "another comment")
+	require.NoError(t, err)
+	assert.True(t, earlier, "the answer may still be missing within the day")
+	assert.Equal(t, other, again)
+	f.clock.Advance(time.Hour + time.Second)
 	_, earlier, err = f.Writes.Begin(ctx, "another comment")
 	require.NoError(t, err)
 	assert.False(t, earlier, "after a day it is somebody saying it again")

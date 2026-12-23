@@ -113,6 +113,9 @@ func TestAPrunedCursorIsAnError(t *testing.T) {
 	evs, err = f.Events.ReadAfter(ctx, 0, 0)
 	require.NoError(t, err)
 	assert.Equal(t, []int64{kept}, seqs(evs))
+	evs, err = f.Events.Follow(ctx, 0, 0)
+	require.NoError(t, err)
+	assert.Equal(t, []int64{kept}, seqs(evs))
 }
 
 // Pruning the whole log doesn't take Latest back: a follower starting
