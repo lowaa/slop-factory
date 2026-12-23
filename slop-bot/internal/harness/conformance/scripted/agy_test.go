@@ -77,7 +77,9 @@ func TestAgyConformance(t *testing.T) {
 	optIn(t)
 	bin := binary(t, "agy")
 	conformance.Run(t, func(t *testing.T) *conformance.Subject {
-		return targetSubject(t, "agy", bin, &scripted.Options{Shell: agyShell, BootReply: agyBootReply}, agyTarget, scripted.TargetOptions{})
+		s := targetSubject(t, "agy", bin, &scripted.Options{Shell: agyShell, BootReply: agyBootReply, CrashResumeReply: agyBootReply}, agyTarget, scripted.TargetOptions{})
+		s.NoTextEvents = true
+		return s
 	})
 }
 

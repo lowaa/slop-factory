@@ -18,6 +18,9 @@ export const Standalone: StoryObj = {
 
 export const Empty: StoryObj = {
   render: () => <Example initial={{ state: "connected" }} />,
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole("link", { name: "All pages" })).toHaveAttribute("href", "/");
+  },
 };
 
 export const Error: StoryObj = {

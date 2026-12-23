@@ -11,6 +11,8 @@ import { useConnection } from "./connection";
 const cache = createCache();
 const preferences = browserLocalStore();
 const router = createAppRouter({
+  // The daemon serves the console here, and the landing page at /.
+  basepath: "/manage",
   context: {},
   routeTree: createRootRouteWithContext()({
     component: function Workspace() {
@@ -26,6 +28,8 @@ createRoot(document.getElementById("root")!).render(
 );
 
 if (import.meta.env.PROD && window.isSecureContext && "serviceWorker" in navigator) {
-  void navigator.serviceWorker.register("/worker.js", { updateViaCache: "none" })
+  // The scope stays /, as it was when the console lived there, so an
+  // installed app's registration updates in place.
+  void navigator.serviceWorker.register("/worker.js", { scope: "/", updateViaCache: "none" })
     .catch(() => { /* Storage may be disabled. Online use still works. */ });
 }

@@ -109,6 +109,16 @@ func (d *Daemon) legacyWebHandler() func(http.ResponseWriter, *http.Request) boo
 
 type legacyUI struct{ uiDir string }
 
+// built says the kanban is set up and built, so the landing page offers it.
+// web.ui_dir waits for a restart, but a build or a removal shows at once.
+func (w legacyUI) built() bool {
+	if w.uiDir == "" {
+		return false
+	}
+	st, err := os.Stat(filepath.Join(w.uiDir, "index.html")) // #nosec G703 -- fixed index.html under the configured uiDir
+	return err == nil && st.Mode().IsRegular()
+}
+
 func (w legacyUI) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	if w.uiDir == "" {
 		w.servePlaceholder(rw)

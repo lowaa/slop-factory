@@ -1,5 +1,6 @@
 import { h } from "../dom";
 import { hasToken } from "../api";
+import { LANDING_PATH } from "../pages";
 import type { Ticket } from "../types";
 import "./header.scss";
 
@@ -21,6 +22,8 @@ export interface HeaderView {
   setUnread(count: number): void;
   setAgents(count: number): void;
   setView(view: ViewMode): void;
+  // Shows the way back to the landing page, when there is a choice there.
+  setOtherPages(shown: boolean): void;
 }
 
 export function createHeader(handlers: HeaderHandlers): { el: HTMLElement; view: HeaderView } {
@@ -120,6 +123,14 @@ export function createHeader(handlers: HeaderHandlers): { el: HTMLElement; view:
     "New ticket",
   );
 
+  const pagesLink = h("a", {
+    class: "app-header__pages",
+    href: LANDING_PATH,
+    "data-testid": "all-pages",
+    hidden: true,
+    text: "All pages",
+  });
+
   const el = h(
     "header",
     { class: "app-header" },
@@ -127,6 +138,7 @@ export function createHeader(handlers: HeaderHandlers): { el: HTMLElement; view:
       "div",
       { class: "app-header__brand" },
       h("span", { class: "app-header__title", text: "slop-bot kanban" }),
+      pagesLink,
     ),
     summary,
     h(
@@ -172,6 +184,11 @@ export function createHeader(handlers: HeaderHandlers): { el: HTMLElement; view:
     setView(mode) {
       boardInput.checked = mode === "board";
       graphInput.checked = mode === "graph";
+    },
+    setOtherPages(shown) {
+      pagesLink.hidden = !shown;
+      // Says the answer is in, for tests that check the link stays hidden.
+      el.dataset.otherPages = String(shown);
     },
   };
 

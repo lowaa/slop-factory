@@ -26,6 +26,8 @@ const (
 const (
 	// WebServiceGetCapabilitiesProcedure is the procedure name of the WebService's GetCapabilities RPC.
 	WebServiceGetCapabilitiesProcedure = "/slopbot.web.v1.WebService/GetCapabilities"
+	// WebServiceListPagesProcedure is the procedure name of the WebService's ListPages RPC.
+	WebServiceListPagesProcedure = "/slopbot.web.v1.WebService/ListPages"
 	// WebServiceGetDashboardProcedure is the procedure name of the WebService's GetDashboard RPC.
 	WebServiceGetDashboardProcedure = "/slopbot.web.v1.WebService/GetDashboard"
 	// WebServiceListTicketsProcedure is the procedure name of the WebService's ListTickets RPC.
@@ -63,6 +65,13 @@ var (
 			StreamType: connect.StreamTypeUnary,
 			Schema:     v1.File_slopbot_web_v1_web_proto.Services().ByName("WebService").Methods().ByName("GetCapabilities"),
 			Procedure:  WebServiceGetCapabilitiesProcedure,
+		}
+	})
+	webServiceListPagesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_web_v1_web_proto.Services().ByName("WebService").Methods().ByName("ListPages"),
+			Procedure:  WebServiceListPagesProcedure,
 		}
 	})
 	webServiceGetDashboardSpec = sync.OnceValue(func() connect.Spec {
@@ -161,6 +170,7 @@ var (
 // WebServiceClient is a client for the slopbot.web.v1.WebService service.
 type WebServiceClient interface {
 	GetCapabilities(context.Context, *v1.GetCapabilitiesRequest) (*v1.GetCapabilitiesResponse, error)
+	ListPages(context.Context, *v1.ListPagesRequest) (*v1.ListPagesResponse, error)
 	GetDashboard(context.Context, *v1.GetDashboardRequest) (*v1.GetDashboardResponse, error)
 	ListTickets(context.Context, *v1.ListTicketsRequest) (*v1.ListTicketsResponse, error)
 	GetTicket(context.Context, *v1.GetTicketRequest) (*v1.GetTicketResponse, error)
@@ -227,6 +237,7 @@ func (s WebServiceFollowTranscriptClientStream) Close() error {
 // WebServiceHandler is an implementation of the slopbot.web.v1.WebService service.
 type WebServiceHandler interface {
 	GetCapabilities(context.Context, *v1.GetCapabilitiesRequest) (*v1.GetCapabilitiesResponse, error)
+	ListPages(context.Context, *v1.ListPagesRequest) (*v1.ListPagesResponse, error)
 	GetDashboard(context.Context, *v1.GetDashboardRequest) (*v1.GetDashboardResponse, error)
 	ListTickets(context.Context, *v1.ListTicketsRequest) (*v1.ListTicketsResponse, error)
 	GetTicket(context.Context, *v1.GetTicketRequest) (*v1.GetTicketResponse, error)
@@ -248,6 +259,7 @@ func RegisterWebServiceHandler(server *connect.Server, svc WebServiceHandler) {
 	adapter := webServiceHandler{svc: svc}
 	server.Register(
 		connect.Method{Spec: webServiceGetCapabilitiesSpec(), Handler: adapter.getCapabilities},
+		connect.Method{Spec: webServiceListPagesSpec(), Handler: adapter.listPages},
 		connect.Method{Spec: webServiceGetDashboardSpec(), Handler: adapter.getDashboard},
 		connect.Method{Spec: webServiceListTicketsSpec(), Handler: adapter.listTickets},
 		connect.Method{Spec: webServiceGetTicketSpec(), Handler: adapter.getTicket},
@@ -301,6 +313,10 @@ type UnimplementedWebServiceHandler struct{}
 
 func (UnimplementedWebServiceHandler) GetCapabilities(context.Context, *v1.GetCapabilitiesRequest) (*v1.GetCapabilitiesResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.web.v1.WebService.GetCapabilities is not implemented")
+}
+
+func (UnimplementedWebServiceHandler) ListPages(context.Context, *v1.ListPagesRequest) (*v1.ListPagesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.web.v1.WebService.ListPages is not implemented")
 }
 
 func (UnimplementedWebServiceHandler) GetDashboard(context.Context, *v1.GetDashboardRequest) (*v1.GetDashboardResponse, error) {
@@ -362,6 +378,14 @@ type webServiceClient struct {
 func (c *webServiceClient) GetCapabilities(ctx context.Context, req *v1.GetCapabilitiesRequest) (*v1.GetCapabilitiesResponse, error) {
 	var res v1.GetCapabilitiesResponse
 	if err := c.client.CallUnary(ctx, webServiceGetCapabilitiesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *webServiceClient) ListPages(ctx context.Context, req *v1.ListPagesRequest) (*v1.ListPagesResponse, error) {
+	var res v1.ListPagesResponse
+	if err := c.client.CallUnary(ctx, webServiceListPagesSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -479,6 +503,18 @@ func (h webServiceHandler) getCapabilities(ctx context.Context, _ connect.Spec, 
 		return err
 	}
 	res, err := h.svc.GetCapabilities(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h webServiceHandler) listPages(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListPagesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListPages(ctx, &req)
 	if err != nil {
 		return err
 	}
