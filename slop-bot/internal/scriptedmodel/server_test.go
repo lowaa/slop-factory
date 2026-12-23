@@ -365,3 +365,14 @@ func TestServerAppendExtendsTheLoadedScenarioAndKeepsTheRecording(t *testing.T) 
 	assert.Len(t, rec.Requests, 2, "the recording spans the append")
 	assert.Empty(t, rec.Errors)
 }
+
+// A control call to a server that is gone says which call, and why.
+func TestAClientsCallToNoServerFails(t *testing.T) {
+	t.Parallel()
+	s, err := scriptedmodel.New(nil)
+	require.NoError(t, err)
+	c := scriptedmodel.NewClient(s.URL(), http.DefaultClient)
+	require.NoError(t, s.Close())
+	_, err = c.Remaining(t.Context())
+	require.ErrorContains(t, err, "scripted model GET /remaining")
+}

@@ -5,7 +5,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -336,4 +338,66 @@ func TestResumingMissingIDIsGone(t *testing.T) {
 	code := fake.Main([]string{"--resume", fake.MissingID}, strings.NewReader(""), &out, func(string) string { return "" })
 	assert.Equal(t, 1, code)
 	assert.JSONEq(t, `{"ev":"gone","id":"`+fake.MissingID+`"}`, out.String())
+}
+
+// What only the rpc mode does: limits, warnings and permission requests,
+// whose answers come back as reports.
+func TestControlledLimitsWarningsAndPermissions(t *testing.T) {
+	t.Parallel()
+	p, s := controlled(t)
+	ctx := testwait.Context(t, "the fake's steps")
+	for _, tc := range []struct {
+		cmd  fake.Command
+		want map[string]any
+	}{
+		{fake.Command{Cmd: fake.CmdLimit, Window: "five_hour", Used: 97.5, ResetsAt: 12, Weekly: true},
+			map[string]any{"ev": "limit", "window": "five_hour", "used": 97.5, "resets_at": 12.0, "weekly": true}},
+		{fake.Command{Cmd: fake.CmdWarning, Text: "odd"}, map[string]any{"ev": "warning", "text": "odd"}},
+		{fake.Command{Cmd: fake.CmdPermission, Request: "r1", Tool: "Bash", Text: "{}"},
+			map[string]any{"ev": "permission", "id": "r1", "tool": "Bash", "text": "{}"}},
+		{fake.Command{Cmd: fake.CmdPermissionCancel, Request: "r1"}, map[string]any{"ev": "permission_cancel", "id": "r1"}},
+	} {
+		done := make(chan map[string]any, 1)
+		go func() { done <- p.next(t) }()
+		_, err := s.Do(ctx, tc.cmd)
+		require.NoError(t, err, tc.cmd.Cmd)
+		assert.Equal(t, tc.want, <-done, tc.cmd.Cmd)
+	}
+
+	p.send(t, map[string]any{"op": "permission", "id": "r2", "allow": true, "text": "fine"})
+	r, err := s.Expect(ctx, fake.RepPermission)
+	require.NoError(t, err)
+	assert.Equal(t, &fake.Report{Rep: fake.RepPermission, ID: "r2", Allow: true, Text: "fine"}, r)
+}
+
+func TestMainKeepsATranscript(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	p := startMain(t, nil, map[string]string{fake.EnvID: "kept", fake.EnvTranscripts: dir})
+	p.send(t, map[string]string{"op": "user", "text": "hi"})
+	for p.next(t)["ev"] != "turn_end" {
+	}
+	require.NoError(t, p.stdin.Close())
+	require.Equal(t, 0, <-p.exited)
+
+	r := (&fake.Harness{TranscriptDir: dir}).Transcripts()
+	path, err := r.Locate("kept")
+	require.NoError(t, err)
+	data, err := os.ReadFile(path) // #nosec G304 -- the test's own file
+	require.NoError(t, err)
+	entries, err := r.Parse(data)
+	require.NoError(t, err)
+	require.Len(t, entries, 2)
+	assert.Equal(t, "hi", entries[0].Text)
+	assert.Equal(t, "echo: hi", entries[1].Text)
+
+	_, err = (&fake.Harness{}).Transcripts().Locate("kept")
+	require.ErrorIs(t, err, transcript.ErrNotFound, "a fake that keeps none")
+}
+
+func TestMainWithNowhereToKeepItsTranscriptIsAnError(t *testing.T) {
+	t.Parallel()
+	p := startMain(t, nil, map[string]string{fake.EnvTranscripts: filepath.Join(t.TempDir(), "none")})
+	assert.Equal(t, "error", p.next(t)["ev"])
+	assert.Equal(t, 70, <-p.exited)
 }

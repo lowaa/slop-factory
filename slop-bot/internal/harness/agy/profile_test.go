@@ -401,3 +401,21 @@ func TestTheBriefingSaysWhereCommandsStart(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "Be terse.", string(briefing), "the worktree sorts first: nothing to say")
 }
+
+func TestForgetRemovesTheSidecarOnly(t *testing.T) {
+	t.Parallel()
+	ws := &harness.Workspace{Dir: filepath.Join(t.TempDir(), "wt")}
+	require.NoError(t, os.MkdirAll(ws.Dir, 0o700))
+	require.NoError(t, os.MkdirAll(filepath.Join(sidecar(ws), "hooks"), 0o700))
+	require.NoError(t, (&Harness{}).Features().Forget(ws))
+	assert.NoDirExists(t, sidecar(ws))
+	assert.DirExists(t, ws.Dir)
+}
+
+func TestADaemonlessHookGetsTheProfilesDefaultReply(t *testing.T) {
+	t.Parallel()
+	const event = "PreToolUse"
+	reply, err := Descriptor.Drivers[0].Profile().Offline(t.Context(), event, testdata(t, "hooks/"+event+".json"), nil)
+	require.NoError(t, err)
+	assert.Equal(t, defaultReply(event), string(reply))
+}

@@ -118,3 +118,15 @@ func TestGivingUpIsADeadline(t *testing.T) {
 	assert.EqualError(t, err, "calling: testwait: gave up after 1s waiting for an answer")
 	assert.True(t, os.IsTimeout(&gaveUpError{}))
 }
+
+// Its error once it has ended says how: the test's end, or the limit.
+func TestAnEndedContextSaysHowItEnded(t *testing.T) {
+	t.Parallel()
+	var ended context.Context
+	t.Run("a test", func(t *testing.T) { ended = Context(t, "its steps") })
+	require.ErrorIs(t, wait(ended), context.Canceled)
+
+	err := wait(within(t, time.Millisecond, "an answer"))
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.ErrorContains(t, err, "waiting for an answer")
+}

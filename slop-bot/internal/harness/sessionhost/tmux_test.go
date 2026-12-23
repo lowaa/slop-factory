@@ -318,3 +318,34 @@ func TestTagsAttachAndMissingSessions(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, st.Dead)
 }
+
+func TestAHostThatCantBeRunSafelyIsRefused(t *testing.T) {
+	t.Parallel()
+	_, err := sessionhost.NewTmux(&sessionhost.TmuxOptions{Binary: "/opt/my tmux/tmux"})
+	require.ErrorContains(t, err, "needs shell quoting")
+	_, err = sessionhost.NewTmux(&sessionhost.TmuxOptions{Binary: "/bin/tmux", Socket: "a b"})
+	require.ErrorContains(t, err, `invalid socket name "a b"`)
+}
+
+func TestASessionNeedsACommand(t *testing.T) {
+	t.Parallel()
+	err := tmuxtest.New(t).Start(ctxFor(t), &sessionhost.StartSpec{Name: "empty"})
+	require.ErrorContains(t, err, "no command")
+}
+
+// Input is a person's bytes as they typed them: no bracketed paste, and a
+// newline stays one.
+func TestInputIsLiteralBytes(t *testing.T) {
+	t.Parallel()
+	ctx := ctxFor(t)
+	host := tmuxtest.New(t)
+	dir := shell(ctx, t, host, "rec", `printf '\033[?2004h'; stty raw -echo; touch ready; dd bs=1 count=4 2>/dev/null | od -An -c > got.txt`)
+	testwait.Until(t, "the recorder to be ready", func() bool { _, err := os.Stat(filepath.Join(dir, "ready")); return err == nil })
+	require.NoError(t, host.Input(ctx, "rec", []byte("a\nb\r")))
+	waitDead(ctx, t, host, "rec")
+	b, err := os.ReadFile(filepath.Join(dir, "got.txt"))
+	require.NoError(t, err)
+	assert.Equal(t, `a \n b \r`, strings.Join(strings.Fields(string(b)), " "))
+
+	require.Error(t, host.Input(ctx, "gone", []byte("x")), "no such session")
+}

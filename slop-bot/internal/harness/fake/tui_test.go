@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -209,4 +211,46 @@ func TestTUIResumingMissingIDWarnsAndStartsANewConversation(t *testing.T) {
 	assert.False(t, p.s.Resumed)
 	screen := p.screenWith(t, "fake-tui t1")
 	assert.True(t, strings.HasPrefix(screen, "\x1b[H\x1b[2Jwarning: conversation \""+fake.MissingID+"\" not found\r\n"), screen)
+}
+
+func TestTUIRunsCommandsAndTheRestOfItsHooks(t *testing.T) {
+	t.Parallel()
+	p := startTUI(t)
+	p.do(t, fake.Command{Cmd: fake.CmdUsage})
+	assert.Contains(t, p.hooksThrough(t, fake.HookUsage), fake.HookUsage)
+	p.do(t, fake.Command{Cmd: fake.CmdStep})
+	p.hooksThrough(t, fake.HookStep)
+	p.do(t, fake.Command{Cmd: fake.CmdHook, Text: "a_new_hook"})
+	p.hooksThrough(t, "a_new_hook")
+
+	r, err := p.s.Do(p.ctx, fake.Command{Cmd: fake.CmdRun, Argv: []string{"sh", "-c", "exit 3"}})
+	require.NoError(t, err)
+	assert.Equal(t, 3, r.Code)
+	_, err = p.s.Do(p.ctx, fake.Command{Cmd: "bogus"})
+	require.ErrorContains(t, err, `unknown command "bogus"`)
+}
+
+func TestTUIBackspaceTakesTheLastRune(t *testing.T) {
+	t.Parallel()
+	p := startTUI(t)
+	p.press(t, "\x7fné\x7fo\r")
+	r, err := p.s.Await(p.ctx, fake.RepUser)
+	require.NoError(t, err)
+	assert.Equal(t, "no", r.Text)
+}
+
+// On its own, with no controller, the TUI answers each message with a turn
+// that echoes it.
+func TestTUIAutonomousEchoesEachMessage(t *testing.T) {
+	t.Parallel()
+	hooks := filepath.Join(t.TempDir(), "hooks")
+	hook, err := json.Marshal([]string{"sh", "-c", `cat >> "$0"; echo >> "$0"`, hooks})
+	require.NoError(t, err)
+	env := map[string]string{fake.EnvID: "alone", fake.EnvHookCmd: string(hook)}
+	code := fake.Main([]string{"--tui"}, strings.NewReader("hi\r"+fake.TUIQuit+"\r"), io.Discard, func(k string) string { return env[k] })
+	assert.Equal(t, 0, code)
+	got, err := os.ReadFile(hooks) // #nosec G304 -- the test's own file
+	require.NoError(t, err)
+	assert.Contains(t, string(got), `"text":"echo: hi"`)
+	assert.Contains(t, string(got), `"outcome":"completed"`)
 }

@@ -181,14 +181,15 @@ func (p *Peer) read(r *os.File) {
 // Recv is the next line the codec wrote.
 func (p *Peer) Recv() []byte {
 	p.t.Helper()
+	var line []byte
+	var ok bool
 	select {
-	case line, ok := <-p.lines:
+	case line, ok = <-p.lines:
 		require.True(p.t, ok, "the harness's input closed")
-		return line
 	case <-p.ctx.Done():
 		require.FailNow(p.t, "the codec wrote nothing")
 	}
-	return nil
+	return line
 }
 
 // RecvJSON decodes the next line the codec wrote into v.

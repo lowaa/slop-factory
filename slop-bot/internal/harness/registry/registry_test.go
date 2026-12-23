@@ -1,6 +1,7 @@
 package registry_test
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -132,4 +133,19 @@ func TestAnyCallReadsAnUnnamedHooksCallByEveryHarnesssNames(t *testing.T) {
 	c := r.AnyCall("gh/merge_pr", "", "")
 	assert.Equal(t, &harness.Call{Kind: harness.CallMCP, Server: "gh", Tool: "merge_pr"}, c)
 	assert.Equal(t, harness.CallOther, r.AnyCall("Read", "", "").Kind)
+}
+
+func TestDriverNames(t *testing.T) {
+	t.Parallel()
+	d := descriptor("a", func(d *registry.Descriptor) {
+		d.Drivers = append(d.Drivers, &registry.Driver{Name: "tui", Build: build})
+	})
+	assert.Equal(t, []string{"rpc", "tui"}, d.DriverNames())
+}
+
+func TestErrTextIsOneLine(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, "no such file", registry.ErrText(errors.New("no such file"), nil))
+	assert.Equal(t, "exited 2: bad flag", registry.ErrText(nil, &registry.ProbeResult{ExitCode: 2, Stderr: "\n bad flag\nusage: ...\n"}))
+	assert.Equal(t, "exited 3", registry.ErrText(nil, &registry.ProbeResult{ExitCode: 3}))
 }

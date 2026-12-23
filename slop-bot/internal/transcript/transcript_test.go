@@ -3,6 +3,8 @@ package transcript_test
 import (
 	"bytes"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -95,4 +97,34 @@ func TestALineFuncForks(t *testing.T) {
 		return []transcript.Entry{{Kind: transcript.User, Text: string(raw)}}
 	})
 	assert.Equal(t, p.Line([]byte("a")), p.Fork().Line([]byte("a")))
+}
+
+func TestFindTakesTheNewestFile(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	in := func(id string) string { return filepath.Join(dir, "*", id+".jsonl") }
+	_, err := transcript.Find("c1", in)
+	require.ErrorIs(t, err, transcript.ErrNotFound)
+	for i, sub := range []string{"new", "old"} {
+		path := filepath.Join(dir, sub, "c1.jsonl")
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+		require.NoError(t, os.WriteFile(path, nil, 0o600))
+		at := t0.Add(-time.Duration(i) * time.Hour)
+		require.NoError(t, os.Chtimes(path, at, at))
+	}
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "a_directory", "c1.jsonl"), 0o700))
+	got, err := transcript.Find("c1", in)
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(dir, "new", "c1.jsonl"), got)
+
+	_, err = transcript.Find("../c1", in)
+	require.ErrorContains(t, err, "isn't a conversation id")
+	_, err = transcript.Find("c1", func(string) string { return "[" })
+	require.ErrorIs(t, err, filepath.ErrBadPattern)
+}
+
+func TestParseTimeOfNothingIsZero(t *testing.T) {
+	t.Parallel()
+	assert.True(t, transcript.ParseTime("yesterday").IsZero())
+	assert.Equal(t, t0, transcript.ParseTime("2026-11-28T10:00:00+01:00"))
 }

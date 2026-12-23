@@ -133,3 +133,16 @@ func TestATailWithNoDirectoryFails(t *testing.T) {
 	_, err := gone.Read(make([]byte, 1))
 	require.ErrorIs(t, err, os.ErrNotExist)
 }
+
+// A harness that has gone has no wrapper to drop its hold on stdin: closing
+// is only this end's, with nothing to tell.
+func TestClosingStdinOnceTheHarnessHasGoneTellsNoWrapper(t *testing.T) {
+	t.Parallel()
+	r, w, err := os.Pipe()
+	require.NoError(t, err)
+	defer func() { _ = r.Close() }()
+	p := &Process{stdin: w, done: make(chan struct{})}
+	close(p.done)
+	require.NoError(t, stdinEnd{p}.Close(), "telling a wrapper would fail: there is none")
+	require.ErrorIs(t, w.Close(), os.ErrClosed)
+}

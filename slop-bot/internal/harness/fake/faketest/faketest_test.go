@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"os"
+	"os/exec"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -99,4 +102,40 @@ func TestEndFakesHasAFakeLetGoOfExitOnItsOwn(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, st.Dead, "exited before the server is killed")
 	assert.Equal(t, 0, st.ExitStatus, "its own exit, not a signal's")
+}
+
+// Consumers' tests start this binary as the fake with only what FakeEnv
+// adds.
+func TestFakeEnvMakesAChildTheFake(t *testing.T) {
+	t.Parallel()
+	bin, err := os.Executable()
+	require.NoError(t, err)
+	env := map[string]string{fake.EnvID: "child"}
+	FakeEnv(env)
+	cmd := exec.CommandContext(testwait.Context(t, "the child"), bin) // #nosec G204 -- this test binary
+	for k, v := range env {
+		cmd.Env = append(cmd.Env, k+"="+v)
+	}
+	cmd.Stdin = strings.NewReader(`{"op":"user","text":"hi"}` + "\n")
+	out, err := cmd.Output()
+	require.NoError(t, err)
+	assert.Contains(t, string(out), `echo: hi`)
+}
+
+func TestThePuppetSaysWhatTheFakeGotInstead(t *testing.T) {
+	t.Parallel()
+	ctl := controller(t)
+	ctx := testwait.Context(t, "the puppet's steps")
+	conn, err := net.Dial("unix", ctl.Socket())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+	enc := json.NewEncoder(conn)
+	require.NoError(t, enc.Encode(fake.Report{Rep: fake.RepStarted, ID: "a2"}))
+	p := &Puppet{ctl: ctl}
+	_, _, err = p.Started(ctx)
+	require.NoError(t, err)
+	require.ErrorContains(t, p.Remembers(ctx, ""), "not resumed")
+
+	require.NoError(t, enc.Encode(fake.Report{Rep: fake.RepUser, Text: "hi", MidTurn: true}))
+	require.ErrorContains(t, p.Received(ctx, "hi", false), `received "hi" (mid-turn true`)
 }

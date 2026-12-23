@@ -332,3 +332,49 @@ func TestYieldCannotKeepATurnGoing(t *testing.T) {
 	r.do(t, fake.Command{Cmd: fake.CmdTurnEnd})
 	next(r.ctx, t, r.conv, harness.TurnEnded)
 }
+
+// A browser attach types into the session through the plan, not the
+// terminal it displays.
+func TestAttachPlansInputReachesTheHarness(t *testing.T) {
+	t.Parallel()
+	r := start(t)
+	plan, err := r.conv.AttachPlan(r.ctx)
+	require.NoError(t, err)
+	require.NoError(t, plan.Input(r.ctx, []byte("typed\r")))
+	for {
+		if got := r.await(t, fake.RepUser); got.Text == "typed" {
+			assert.Equal(t, fake.ViaKeys, got.Via)
+			return
+		}
+	}
+}
+
+// gateFunc is a harness.ToolGate.
+type gateFunc func(*harness.Call) *harness.ToolVerdict
+
+func (g gateFunc) Check(_ context.Context, _ ident.Principal, call *harness.Call) *harness.ToolVerdict {
+	return g(call)
+}
+
+// A pre-tool hook's call is put to the gate, and what it refuses is what
+// the harness reads back.
+func TestTheGateAnswersAPreToolHook(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	r.Harness.Gate = gateFunc(func(c *harness.Call) *harness.ToolVerdict {
+		return &harness.ToolVerdict{Allow: c.Command != "merge it", Reason: "not yours to merge"}
+	})
+	r.conv = r.launch(t, nil)
+	r.inTurn(t)
+	reply := func(command string) string {
+		t.Helper()
+		r.do(t, fake.Command{Cmd: fake.CmdToolStart, Tool: "bash", Text: command})
+		for {
+			if got := r.await(t, fake.RepHook); got.Event == fake.HookToolStart {
+				return got.Reply
+			}
+		}
+	}
+	assert.NotContains(t, reply("ls"), "deny")
+	assert.JSONEq(t, `{"deny":"not yours to merge"}`, reply("merge it"))
+}

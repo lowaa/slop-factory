@@ -1,6 +1,8 @@
 package sessionhost
 
 import (
+	"os"
+	"os/exec"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -26,4 +28,13 @@ func TestSystemdScopeOnlyUnderAUserManager(t *testing.T) {
 		assert.Nil(t, systemdScope(cgroup, "/usr/bin/systemd-run", "s"), name)
 	}
 	assert.Nil(t, systemdScope(service, "", "s"), "no systemd-run")
+}
+
+// SystemdScope is systemdScope of where this process runs: a scope exactly
+// when it is under a user's manager.
+func TestSystemdScopeReadsThisProcesssCgroup(t *testing.T) {
+	t.Parallel()
+	cgroup, _ := os.ReadFile("/proc/self/cgroup")
+	run, _ := exec.LookPath("systemd-run")
+	assert.Equal(t, systemdScope(string(cgroup), run, "s"), SystemdScope("s"))
 }
