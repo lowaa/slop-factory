@@ -31,6 +31,15 @@ func webURL(addr string) string {
 	return "http://" + strings.TrimSuffix(netip.AddrPortFrom(ip, ap.Port()).String(), ":80")
 }
 
+// everyAddress says that webURL names only one of the addresses the listener
+// at addr answers on.
+func everyAddress(addr string) string {
+	if ap, err := netip.ParseAddrPort(addr); err != nil || !ap.Addr().IsUnspecified() {
+		return ""
+	}
+	return " (and this machine's network addresses)"
+}
+
 func (a *app) webCmd() *cobra.Command {
 	web := &cobra.Command{Use: "web", Short: "Use the daemon's web interface"}
 	web.AddCommand(&cobra.Command{Use: "open", Short: "Open the running web interface in your browser", Args: cobra.NoArgs, RunE: a.openWeb})

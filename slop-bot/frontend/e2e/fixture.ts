@@ -9,6 +9,9 @@ import { test, type TestContext } from "node:test";
 import { setTimeout } from "node:timers/promises";
 import type { Page } from "playwright";
 
+// The private namespace's stand-in for this machine's network address.
+export const network = "192.0.2.1";
+
 const app = resolve(import.meta.dirname, "../..");
 
 // Both only stop a hang, and a passing test on a loaded machine stays far
@@ -48,11 +51,14 @@ export function fixture(options: { attachLease?: string; require?: string } = {}
     run("git", "clone", "-q", "seed", repo);
   }
 
+  // Outside loopback with an external origin, the daemon listens on every
+  // address, for a proxy on loopback and for direct clients.
   async function start(external = false, port: string | null = "0", externalOrigin = "") {
-    const address = external ? "192.0.2.1" : "127.0.0.1";
-    if (external && !networkInterfaces().lo?.some(entry => entry.address === address)) {
+    if (external && !networkInterfaces().lo?.some(entry => entry.address === network)) {
       throw new Error("External HTTP test requires the private namespace");
     }
+    const both = external && externalOrigin !== "";
+    const address = both ? "0.0.0.0" : external ? network : "127.0.0.1";
     const config = join(env.XDG_CONFIG_HOME, "slop-bot");
     mkdirSync(config, { recursive: true });
     writeFileSync(join(config, "slop-bot-config.yaml"), [
@@ -60,7 +66,7 @@ export function fixture(options: { attachLease?: string; require?: string } = {}
       `agents: {attach_lease: ${options.attachLease ?? "30s"}}`,
       `doctor: {require: [${options.require ?? ""}]}`,
       "workspace_dir: ~/workspace", "repos: [{name: sample, path: ~/sample, forge: none}]",
-      port === null ? "" : `web: {enabled: true, listen: "${address}:${port}", external_origin: ${JSON.stringify(externalOrigin)}}`,
+      port === null ? "" : `web: {enabled: true, listen: "${address}:${port}", external_origin: ${JSON.stringify(externalOrigin)}, allow_direct_access: ${both}}`,
     ].join("\n"));
     const child = spawn(binary, ["daemon"], { env, cwd: home, stdio: ["ignore", "ignore", "pipe"] });
     const closed = once(child, "close");
