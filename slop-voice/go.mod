@@ -5,6 +5,7 @@ go 1.27.5
 require (
 	github.com/lowaa/go-server-kit v0.12.0
 	github.com/spf13/cobra v1.10.2
+	github.com/stretchr/testify v1.12.1
 	go.yaml.in/yaml/v3 v3.0.6
 )
 
