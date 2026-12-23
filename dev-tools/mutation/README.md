@@ -2,7 +2,7 @@
 
 Coverage says which lines the tests ran; mutation testing says whether they
 would notice if those lines were wrong. The tool changes the code one way at
-a time (`<` to `<=`, `+` to `-`, `==` to `!=`), runs the package's tests,
+a time (`<` to `<=`, `==` to `!=`, `&&` to `||`), runs the package's tests,
 and counts the mutant **killed** when a test fails, **survived** (lived)
 when they all pass. A survivor is a line the tests execute but don't check.
 
@@ -161,10 +161,13 @@ this module's own `go.sum`, as `dev-tools/quality` builds its CLI:
 | [avito-tech/go-mutesting](https://github.com/avito-tech/go-mutesting) | untagged (pseudo-version) | MIT | maintained, but no tagged releases to pin, text-only output to scrape, and no coverage guidance: it runs every mutant against its package's tests, covered or not |
 
 `mutation.sh` names every mutator (`MUTATION_MUTATORS`), so an upgrade that
-changes gremlins' defaults can't move the baselines: conditional boundary and
-negation, arithmetic, increment and decrement, and sign inversion are on, the
-rest off. A spec fails when gremlins gains one the list doesn't name. Turning
-one on changes every score, so it is a change of its own. The integration lives
+changes gremlins' defaults can't move the baselines. The nine gremlins v0.9.2
+runs by default are on: conditional boundary and negation, arithmetic,
+increment and decrement, sign inversion, logical operators (`&&` to `||`),
+and the compound assignments' three (`+=` to `-=`, `|=` to `&=`, and `+=` to
+`=`). Bitwise operators and loop control (`break` to `continue`) are off. A
+spec fails when gremlins gains one the list doesn't name. Turning one on
+changes every score, so it is a change of its own. The integration lives
 in `mutation.sh` and `internal/gremlins`, which reads its JSON output.
 
 Limits to know: a project must build from its own directory with `GOWORK=off`

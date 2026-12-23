@@ -199,9 +199,9 @@ mutation_build() {
 # turning one on is a change to every score, made on its own.
 MUTATION_MUTATORS=(--arithmetic-base=true --conditionals-boundary=true
   --conditionals-negation=true --increment-decrement=true
-  --invert-negatives=true --invert-assignments=false --invert-bitwise=false
-  --invert-bwassign=false --invert-logical=false --invert-loopctrl=false
-  --remove-self-assignments=false)
+  --invert-negatives=true --invert-assignments=true --invert-bitwise=false
+  --invert-bwassign=true --invert-logical=true --invert-loopctrl=false
+  --remove-self-assignments=true)
 
 # mutation_test_time LOG: how long the test binary ran, from the go test
 # output in LOG. Gremlins refuses a zero, so a fast package's 0.000s, like a
