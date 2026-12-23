@@ -85,17 +85,29 @@ func changeNotice(was, now *Permissions, ticket, cli string) string {
 	if was == nil || !slices.Equal(was.Repos, now.Repos) {
 		lines = append(lines, reposLine(now.Repos))
 	}
-	switch {
-	case now.Issue != "" && (was == nil || was.Issue != now.Issue):
-		lines = append(lines, IssueLine(now.Issue))
-	case now.Issue == "" && was != nil && was.Issue != "":
-		lines = append(lines, "The ticket is no longer shared as GitHub issue "+was.Issue+": don't mention the issue in a pull request.")
+	if line := issueChange(was, now); line != "" {
+		lines = append(lines, line)
 	}
 	if len(lines) == 0 {
 		return ""
 	}
 	return "Since your briefing was written, what it says about these has changed. Go by this, not the briefing:\n\n- " +
 		strings.Join(lines, "\n- ")
+}
+
+// issueChange is changeNotice's line on the issue the ticket is shared as.
+func issueChange(was, now *Permissions) string {
+	before := ""
+	if was != nil {
+		before = was.Issue
+	}
+	switch {
+	case before == now.Issue:
+		return ""
+	case now.Issue == "":
+		return "The ticket is no longer shared as GitHub issue " + before + ": don't mention the issue in a pull request."
+	}
+	return IssueLine(now.Issue)
 }
 
 func autoMergeLine(on bool, ticket, cli string) string {

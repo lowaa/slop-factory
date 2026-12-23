@@ -238,18 +238,22 @@ func (g *GitHub) serve(method, target, input string) (any, error) {
 	case m[2] == "":
 		return page(newestFirst(g.issues[repo]), q), nil
 	}
-	n, _ := strconv.Atoi(m[2])
+	return g.serveIssue(repo, m[2], method, m[3] != "", in, q)
+}
+
+func (g *GitHub) serveIssue(repo, number, method string, comments bool, in map[string]string, q url.Values) (any, error) {
+	n, _ := strconv.Atoi(number)
 	if n < 1 || n > len(g.issues[repo]) {
 		return nil, errNotFound
 	}
 	i := g.issues[repo][n-1]
 	switch {
-	case m[3] != "" && method == "POST":
+	case comments && method == "POST":
 		g.nextID++
 		c := &Comment{ID: g.nextID, Body: in["body"], User: Account{User}}
 		i.Comments = append(i.Comments, c)
 		return c, nil
-	case m[3] != "":
+	case comments:
 		return page(i.Comments, q), nil
 	case method == "PATCH":
 		edit(i, in)

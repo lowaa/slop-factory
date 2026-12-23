@@ -190,3 +190,37 @@ func TestDependencyFailures(t *testing.T) {
 	assert.False(t, change.Changed)
 	assert.Empty(t, f.writes)
 }
+
+// What GitHub can't give, or gives malformed, stops an edit before it writes.
+func TestNothingIsWrittenOnAnIssueThatCantBeRead(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	opts, f := fixture(t)
+	s := start(t, opts, f)
+	const get, other = "GET " + left + "/42", "GET " + right + "/42"
+	u := ident.UserPrincipal()
+	untitled, elsewhere := example("one/app", 111), example("one/app", 111)
+	untitled.Title, elsewhere.Repository = "", "https://forge.example/repos/one/app"
+	for _, tc := range []struct {
+		answer any
+		says   string
+	}{{errors.New("offline"), "offline"}, {untitled, "invalid issue"}, {elsewhere, "expected an issue"}} {
+		f.reply(get, tc.answer)
+		_, err := s.Assign(ctx, u, "alpha:42", "bob")
+		require.ErrorContains(t, err, tc.says)
+		f.reply(get, tc.answer)
+		_, err = s.Comment(ctx, u, "alpha:42", "hello")
+		require.ErrorContains(t, err, tc.says)
+		f.reply(get, tc.answer)
+		_, err = s.Blockers(ctx, "alpha:42")
+		require.ErrorContains(t, err, tc.says)
+		f.reply(other, example("two/app", 222))
+		f.reply(get, tc.answer)
+		_, err = s.AddBlocker(ctx, u, "alpha:42", "beta:42")
+		require.ErrorContains(t, err, tc.says)
+	}
+	f.reply(other, errors.New("offline"))
+	_, err := s.AddBlocker(ctx, u, "alpha:42", "beta:42")
+	require.ErrorContains(t, err, "offline")
+	assert.Empty(t, f.writes)
+}
