@@ -27,8 +27,15 @@ func newRepoHost(t *testing.T, srv *ticketservertest.Server, name, remote string
 	h := newHarness(t)
 	machine := machineID(t, h)
 	repo, ws := filepath.Join(h.home, "app"), filepath.Join(h.home, "ws")
-	_, err := gitxtest.New(t).Run(t.Context(), h.home, "clone", "-q", remote, repo)
+	git := gitxtest.New(t)
+	_, err := git.Run(t.Context(), h.home, "clone", "-q", remote, repo)
 	require.NoError(t, err)
+	// The daemon commits --wip's work as whoever the repo's git says, and
+	// not every machine has a global identity.
+	for key, val := range map[string]string{"user.name": "Ada", "user.email": "ada@example.com"} {
+		_, err := git.Run(t.Context(), repo, "config", key, val)
+		require.NoError(t, err)
+	}
 	cfg := serverConfig(name, srv.URL(), srv.TokenFile("ada", machine)) +
 		"workspace_dir: " + ws + "\nrepos: [{name: app, path: " + repo + "}]\n"
 	return &repoHost{host: &host{e2e: newE2EFrom(t, h, cfg, newFastClock()), name: name, machine: machine}, ws: ws}
