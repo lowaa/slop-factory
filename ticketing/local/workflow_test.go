@@ -1,14 +1,18 @@
 package local_test
 
 import (
+	"context"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/local"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex"
 	"github.com/lowaa/slop-factory/ticketing/sqlitex/sqlitextest"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -239,4 +243,50 @@ func TestChangeWorkflowHonoursContextRequestID(t *testing.T) {
 		}},
 	})
 	require.ErrorIs(t, err, tickets.ErrRequestReused)
+}
+
+func TestListWorkflowsReturnsUnfinishedRows(t *testing.T) {
+	t.Parallel()
+	b := newBackend(t, &tickets.Config{})
+	s := b.open(t)
+	user := ident.UserPrincipal()
+	open, err := s.Create(t.Context(), user, &tickets.NewTicket{Title: "open", Status: tickets.StatusOpen})
+	require.NoError(t, err)
+	done, err := s.Create(t.Context(), user, &tickets.NewTicket{Title: "done", Status: tickets.StatusOpen})
+	require.NoError(t, err)
+	_, err = s.ImportWorkflow(t.Context(), user, &tickets.Workflow{
+		Ticket: open.ID, Stage: tickets.StageDevReady, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask},
+	})
+	require.NoError(t, err)
+	_, err = s.ImportWorkflow(t.Context(), user, &tickets.Workflow{
+		Ticket: done.ID, Stage: tickets.StageDone, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask},
+	})
+	require.NoError(t, err)
+	cancelled, err := s.Create(t.Context(), user, &tickets.NewTicket{Title: "cancelled", Status: tickets.StatusOpen})
+	require.NoError(t, err)
+	_, err = s.ImportWorkflow(t.Context(), user, &tickets.Workflow{
+		Ticket: cancelled.ID, Stage: tickets.StageCancelled, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask},
+	})
+	require.NoError(t, err)
+	rows, err := s.ListWorkflows(t.Context())
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, open.ID, rows[0].Ticket)
+	assert.Equal(t, tickets.StageDevReady, rows[0].Stage)
+	// A corrupt row fails the listing, as does a missing table.
+	raw, err := sqlitex.Open(t.Context(), &sqlitex.Options{Path: b.path, Migrations: local.Migrations(), Logger: slog.New(slog.DiscardHandler)})
+	require.NoError(t, err)
+	require.NoError(t, raw.Write(t.Context(), func(ctx context.Context, tx *sqlitex.Tx) error {
+		_, err := tx.NewRaw(`UPDATE workflows SET ctx = '[]'`).Exec(ctx)
+		return err
+	}))
+	_, err = s.ListWorkflows(t.Context())
+	require.Error(t, err)
+	require.NoError(t, raw.Write(t.Context(), func(ctx context.Context, tx *sqlitex.Tx) error {
+		_, err := tx.NewRaw(`DROP TABLE workflows`).Exec(ctx)
+		return err
+	}))
+	require.NoError(t, raw.Close())
+	_, err = s.ListWorkflows(t.Context())
+	require.Error(t, err)
 }

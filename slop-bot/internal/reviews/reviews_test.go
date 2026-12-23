@@ -554,3 +554,22 @@ func TestBranchReviewsErrsWhenAForgeCantBeAsked(t *testing.T) {
 		})
 	}
 }
+
+type failingAgents struct{}
+
+func (failingAgents) LatestForTicket(context.Context, ident.TicketID) (*state.Agent, error) {
+	return nil, errors.New("agents store is down")
+}
+
+func TestARefreshThatCantReadTheAgentReturnsNothing(t *testing.T) {
+	t.Parallel()
+	clk := clock.NewFake(t0)
+	st := state.New(sqlitextest.Open(t, state.Migrations()), clk)
+	t.Cleanup(func() { _ = st.Close() })
+	svc := reviews.New(&reviews.Options{
+		Store: st.Reviews, Agents: failingAgents{}, Git: &fakeGit{}, Forges: fakeForges{&fakeForge{}}, Repos: fakeRepos{},
+		Logger: slog.New(slog.DiscardHandler), Clock: clk,
+	})
+	t.Cleanup(svc.Close)
+	assert.Empty(t, svc.Refresh(t.Context(), "7"))
+}

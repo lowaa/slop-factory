@@ -482,28 +482,38 @@ func nameApprovedCommits(a *app, cmd *cobra.Command, id string, decision *api.Re
 	if len(heads) == 0 {
 		return nil
 	}
-	if len(commits) > 0 {
-		named, nErr := namedCommits(heads, commits)
-		if nErr != nil {
-			return nErr
-		}
-		decision.Reviewed = named
-		return nil
-	}
-	if err := writeCommits(cmd.OutOrStdout(), heads); err != nil {
+	named, err := decideCommits(heads, commits, yes, cmd.OutOrStdout(), func(prompt string) (bool, error) {
+		return confirm(cmd, prompt)
+	})
+	if err != nil {
 		return err
 	}
+	decision.Reviewed = named
+	return nil
+}
+
+// decideCommits names the shown heads from --commit flags, or shows them and
+// asks before approving.
+func decideCommits(heads map[string]string, commits []string, yes bool, out io.Writer, ask func(string) (bool, error)) (map[string]string, error) {
+	if len(heads) == 0 {
+		return nil, nil
+	}
+	if len(commits) > 0 {
+		return namedCommits(heads, commits)
+	}
+	if err := writeCommits(out, heads); err != nil {
+		return nil, err
+	}
 	if !yes {
-		ok, pErr := confirm(cmd, "Approve these commits? [y/N] ")
-		if pErr != nil {
-			return pErr
+		ok, err := ask("Approve these commits? [y/N] ")
+		if err != nil {
+			return nil, err
 		}
 		if !ok {
-			return errors.New("not approved: the commits were not confirmed")
+			return nil, errors.New("not approved: the commits were not confirmed")
 		}
 	}
-	decision.Reviewed = heads
-	return nil
+	return heads, nil
 }
 
 // namedCommits checks a person's --commit flags name each shown head.

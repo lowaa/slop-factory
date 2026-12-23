@@ -211,3 +211,33 @@ func TestAnAgentIsToldOfTheDebtLogsOfItsOwnRepos(t *testing.T) {
 		})
 	}
 }
+
+func TestNoticeChangeDoesNotReopenAFinishedTicketAndNoPRTaskCloses(t *testing.T) {
+	t.Parallel()
+	m := storedAgent(t).mgr()
+	withTickets(m, &tickets.Ticket{ID: "1", Status: tickets.StatusDone})
+	workflowOf(t, m, &tickets.Workflow{Ticket: "1", Stage: tickets.StageDone, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Dev: "a1"}})
+	m.NoticeChange(t.Context(), ident.UserPrincipal(), "1", "title")
+	wf, err := m.flow.Of(t.Context(), "1")
+	require.NoError(t, err)
+	assert.Equal(t, tickets.StageDone, wf.Stage)
+
+}
+
+func TestASystemNoticeWakesAnEndedAgentWithoutAnsweringAnAsk(t *testing.T) {
+	t.Parallel()
+	a := storedAgent(t)
+	m := a.mgr()
+	live := &state.Agent{ID: "a1", Ticket: "1"}
+	require.NoError(t, m.notifyLiveOrHandoff(t.Context(), live, ownerNote{msg: "system one", notice: true}))
+	require.NoError(t, m.notifyLiveOrHandoff(t.Context(), live, ownerNote{from: ident.UserPrincipal(), msg: "user one"}))
+	_, err := m.opts.State.Agents.SetState(t.Context(), &state.Transition{Agent: "a1", To: state.StateDone, Reason: "test"})
+	require.NoError(t, err)
+	require.NoError(t, m.notifySystem(t.Context(), "a1", "system two"))
+	pending, err := m.opts.State.Messages.Pending(t.Context(), state.AgentParty("a1"))
+	require.NoError(t, err)
+	require.NotEmpty(t, pending)
+	last := pending[len(pending)-1]
+	assert.Equal(t, state.KindSystem, last.Kind)
+	assert.Equal(t, "system two", last.Body)
+}

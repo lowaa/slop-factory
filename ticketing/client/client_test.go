@@ -204,6 +204,16 @@ func TestCallsCarryTheirArguments(t *testing.T) {
 			},
 		},
 		{
+			"ListWorkflows", &pb.ListWorkflowsResponse{Workflows: []*pb.Workflow{{Ticket: "7", Stage: string(tickets.StageDevReady)}}},
+			func() (any, error) { return c.ListWorkflows(ctx) }, &pb.ListWorkflowsRequest{},
+			func(got any) {
+				rows := got.([]*tickets.Workflow)
+				require.Len(t, rows, 1)
+				assert.Equal(t, ident.TicketID("7"), rows[0].Ticket)
+				assert.Equal(t, tickets.StageDevReady, rows[0].Stage)
+			},
+		},
+		{
 			"EnsureWorkflow", &pb.EnsureWorkflowResponse{Workflow: &pb.Workflow{Ticket: "7", Stage: string(tickets.StageDevReady)}},
 			func() (any, error) {
 				return c.EnsureWorkflow(ctx, by, wf)

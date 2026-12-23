@@ -71,3 +71,37 @@ func TestListOfNoQueryIsEverything(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, page.Tickets, 1)
 }
+
+func TestListWorkflowsReturnsUnfinishedRows(t *testing.T) {
+	t.Parallel()
+	sys := memory.NewStore(&tickets.Config{}, time.Now).Open()
+	t.Cleanup(func() { assert.NoError(t, sys.Stop(context.Background())) })
+	open, err := sys.Create(t.Context(), ident.UserPrincipal(), &tickets.NewTicket{Title: "open"})
+	require.NoError(t, err)
+	done, err := sys.Create(t.Context(), ident.UserPrincipal(), &tickets.NewTicket{Title: "done"})
+	require.NoError(t, err)
+	_, err = sys.ImportWorkflow(t.Context(), ident.UserPrincipal(), &tickets.Workflow{
+		Ticket: open.ID, Stage: tickets.StageDevReady, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask},
+	})
+	require.NoError(t, err)
+	_, err = sys.ImportWorkflow(t.Context(), ident.UserPrincipal(), &tickets.Workflow{
+		Ticket: done.ID, Stage: tickets.StageDone, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask},
+	})
+	require.NoError(t, err)
+	cancelled, err := sys.Create(t.Context(), ident.UserPrincipal(), &tickets.NewTicket{Title: "cancelled"})
+	require.NoError(t, err)
+	_, err = sys.ImportWorkflow(t.Context(), ident.UserPrincipal(), &tickets.Workflow{
+		Ticket: cancelled.ID, Stage: tickets.StageCancelled, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask},
+	})
+	require.NoError(t, err)
+	second, err := sys.Create(t.Context(), ident.UserPrincipal(), &tickets.NewTicket{Title: "second"})
+	require.NoError(t, err)
+	_, err = sys.ImportWorkflow(t.Context(), ident.UserPrincipal(), &tickets.Workflow{
+		Ticket: second.ID, Stage: tickets.StageReviewing, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask},
+	})
+	require.NoError(t, err)
+	rows, err := sys.ListWorkflows(t.Context())
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	assert.Equal(t, open.ID, rows[0].Ticket)
+}

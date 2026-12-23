@@ -88,13 +88,7 @@ func (m *Manager) spawnAgent(ctx context.Context, t *tickets.Ticket, pool state.
 		m.failStart(ctx, c.id, t, err)
 		return err
 	}
-	if ar.role == briefing.RoleReview && m.opts.State != nil && m.opts.State.ReviewBases != nil && m.flow != nil {
-		if cur, gErr := m.flow.Of(ctx, t.ID); gErr == nil && cur != nil {
-			if sErr := m.opts.State.ReviewBases.Save(ctx, t.ID, c.id, reviewedHeads(cur)); sErr != nil {
-				m.opts.Logger.Warn("agents: recording the reviewer's given heads", "ticket", t.ID, "agent", c.id, "err", sErr)
-			}
-		}
-	}
+	m.recordReviewBasis(ctx, t.ID, c.id, ar.role)
 	if ar.role != "" {
 		if rErr := m.opts.State.WorkflowSessions.Add(ctx, c.id, t.ID, ar.role); rErr != nil {
 			m.opts.Logger.Warn("agents: recording workflow session role", "agent", c.id, "ticket", t.ID, "err", rErr)
@@ -958,6 +952,21 @@ func (m *Manager) roleResume(ctx context.Context, id ident.TicketID, wf *tickets
 		return nil, ""
 	}
 	return prev, prev.ConversationDir
+}
+
+// recordReviewBasis keeps the heads a reviewer is given when it starts, so
+// its approval names only what it read.
+func (m *Manager) recordReviewBasis(ctx context.Context, ticket ident.TicketID, agent ident.AgentID, role string) {
+	if role != briefing.RoleReview || m.flow == nil || m.opts.State == nil || m.opts.State.ReviewBases == nil {
+		return
+	}
+	cur, err := m.flow.Of(ctx, ticket)
+	if err != nil || cur == nil {
+		return
+	}
+	if err := m.opts.State.ReviewBases.Save(ctx, ticket, agent, reviewedHeads(cur)); err != nil {
+		m.opts.Logger.Warn("agents: recording the reviewer's given heads", "ticket", ticket, "agent", agent, "err", err)
+	}
 }
 
 // startWorkflowRole appoints the new agent to the role the chart's stage

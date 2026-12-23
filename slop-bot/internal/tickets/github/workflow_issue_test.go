@@ -65,3 +65,75 @@ func TestIssueReopenedOnGitHubBecomesAChartEvent(t *testing.T) {
 	assert.Equal(t, tickets.StageDone, wf.Stage)
 	assert.Equal(t, tickets.StatusDone, tk.Status)
 }
+
+func TestIssueClosedOnAnEpicWithChildrenGoesBackOpen(t *testing.T) {
+	ctx := t.Context()
+	opts, f := fixture(t)
+	s := start(t, opts, f)
+	a := example("one/app", 111)
+	epicIssue := a
+	epicIssue.ID, epicIssue.Number = 112, 43
+	f.reply("GET "+left+list, []issue{a, epicIssue})
+	f.reply("GET "+right+list, []issue{})
+	s.poll(ctx)
+	u := ident.UserPrincipal()
+	_, err := s.ImportWorkflow(ctx, u, &tickets.Workflow{
+		Ticket: "alpha:43", Stage: tickets.StageLeadWorking,
+		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic, Lead: "lead"},
+	})
+	require.NoError(t, err)
+	_, err = s.ImportWorkflow(ctx, u, &tickets.Workflow{
+		Ticket: "alpha:42", Stage: tickets.StageDevReady, Parent: "2", Epic: "2",
+		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask},
+	})
+	require.NoError(t, err)
+	route, _, err := s.route("alpha:42")
+	require.NoError(t, err)
+	closed := example("one/app", 111)
+	closed.State, closed.Reason = "closed", "completed"
+	f.reply("PATCH "+left+"/42", closed)
+	require.NoError(t, s.markIssueDone(ctx, route, &closed, "alpha:43"))
+	assert.Contains(t, f.writes, `PATCH repos/one/app/issues/42 {"state":"open","state_reason":"reopened"}`)
+
+	// A refused reopen is ignored; markIssueDone returns a real failure.
+	require.NoError(t, s.reopenIssue(ctx, "alpha:42"))
+	require.Error(t, s.markIssueDone(ctx, route, &issue{Number: 42}, "does-not-exist"))
+}
+
+func TestWorkflowIssueChangeErrorPathsAndCancelledStage(t *testing.T) {
+	ctx := t.Context()
+	s, f, a := setupWorkflowIssue(t)
+	route, _, err := s.route("alpha:42")
+	require.NoError(t, err)
+	// No workflow row: nothing to change and no override.
+	_, override, err := s.workflowIssueChange(ctx, route, &issue{Number: 42, State: "open"}, "missing", &tickets.Workflow{Stage: tickets.StageDevReady})
+	require.NoError(t, err)
+	assert.False(t, override)
+	// A failed close and a failed reopen surface their errors.
+	closed := a
+	closed.State, closed.Reason = "closed", "completed"
+	_, _, err = s.workflowIssueChange(ctx, route, &closed, "missing", &tickets.Workflow{Stage: tickets.StageDevReady})
+	require.Error(t, err)
+	reopened := a
+	reopened.State, reopened.Reason, reopened.Updated = "open", "reopened", time.Unix(300, 0).UTC()
+	_, _, err = s.workflowIssueChange(ctx, route, &reopened, "missing", &tickets.Workflow{Stage: tickets.StageDone})
+	require.Error(t, err)
+
+	// A cancelled row pins the local status, and a wrong-repo PATCH reply
+	// fails the check in markIssueDone.
+	cancelledIssue := a
+	cancelledIssue.State, cancelledIssue.Reason = "closed", "not_planned"
+	f.reply("PATCH "+left+"/42", cancelledIssue)
+	res, err := s.ChangeWorkflow(ctx, ident.UserPrincipal(), "alpha:42", &tickets.WorkflowChange{
+		Event: tickets.WorkflowCancel{WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorUser}}, WithChildren: true},
+	})
+	require.NoError(t, err)
+	t.Log("after cancel", res.Workflow.Stage)
+	staleOpen := a
+	staleOpen.State, staleOpen.Reason, staleOpen.Updated = "open", "", time.Unix(1, 0).UTC()
+	status, override, err := s.workflowIssueChange(ctx, route, &staleOpen, "alpha:42", res.Workflow)
+	require.NoError(t, err)
+	assert.True(t, override)
+	assert.Equal(t, tickets.StatusCancelled, status)
+	_ = f
+}

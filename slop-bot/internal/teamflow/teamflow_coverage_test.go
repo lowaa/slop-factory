@@ -124,3 +124,88 @@ func TestAnnotateLetsALeadCloseItsChildAndEnsureFilesARow(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, tickets.StageDevReady, wf.Stage)
 }
+
+func TestStatusChangeAndApplyStatusWalkTheChart(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	var nilFlow *Membership
+	handled, ev, err := nilFlow.StatusChange(ctx, ident.UserPrincipal(), "1", &tickets.TicketChange{})
+	require.NoError(t, err)
+	assert.False(t, handled)
+	assert.Nil(t, ev)
+	require.NoError(t, nilFlow.ApplyStatus(ctx, ident.UserPrincipal(), "1", nil))
+
+	f := newFlowFixture(t)
+	id := f.ticket("task")
+	// A ticket with no workflow row is not handled.
+	handled, _, err = f.flow.StatusChange(ctx, ident.UserPrincipal(), id, &tickets.TicketChange{Status: new(tickets.StatusDone)})
+	require.NoError(t, err)
+	assert.False(t, handled)
+	_, err = f.tix.ImportWorkflow(ctx, ident.UserPrincipal(), &tickets.Workflow{
+		Ticket: id, Stage: tickets.StageDevWorking, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Dev: "dev"},
+	})
+	require.NoError(t, err)
+
+	// A non-terminal status is a plain ticket edit.
+	handled, _, err = f.flow.StatusChange(ctx, ident.UserPrincipal(), id, &tickets.TicketChange{Status: new(tickets.StatusInProgress)})
+	require.NoError(t, err)
+	assert.False(t, handled)
+	// A move a status doesn't carry.
+	handled, _, err = f.flow.StatusChange(ctx, ident.UserPrincipal(), id, &tickets.TicketChange{})
+	require.NoError(t, err)
+	assert.False(t, handled)
+	discussion := tickets.StatusDiscussion
+	handled, _, err = f.flow.StatusChange(ctx, ident.UserPrincipal(), id, &tickets.TicketChange{Status: &discussion})
+	require.NoError(t, err)
+	assert.False(t, handled)
+
+	// Agent actor: cancel names the agent.
+	agent := ident.AgentPrincipal("dev", id)
+	handled, ev, err = f.flow.StatusChange(ctx, agent, id, &tickets.TicketChange{Status: new(tickets.StatusCancelled)})
+	require.NoError(t, err)
+	require.True(t, handled)
+	assert.Equal(t, tickets.Actor{Kind: tickets.ActorAgent, Agent: "dev"}, ev.(tickets.WorkflowCancel).Who)
+
+	// User done event, applied through the engine.
+	handled, ev, err = f.flow.StatusChange(ctx, ident.UserPrincipal(), id, &tickets.TicketChange{
+		Status: new(tickets.StatusDone), Comment: new("finished"),
+	})
+	require.NoError(t, err)
+	require.True(t, handled)
+	assert.Equal(t, "finished", ev.(tickets.WorkflowMarkDone).Reason)
+	require.NoError(t, f.flow.ApplyStatus(ctx, ident.UserPrincipal(), id, ev))
+	wf, err := f.tix.GetWorkflow(ctx, id)
+	require.NoError(t, err)
+	assert.Equal(t, tickets.StageDone, wf.Stage)
+
+	// Reopen as the user, but not as an agent.
+	handled, _, err = f.flow.StatusChange(ctx, agent, id, &tickets.TicketChange{Status: new(tickets.StatusOpen)})
+	require.ErrorIs(t, err, tickets.ErrUserOnly)
+	assert.False(t, handled)
+	handled, ev, err = f.flow.StatusChange(ctx, ident.UserPrincipal(), id, &tickets.TicketChange{Status: new(tickets.StatusOpen)})
+	require.NoError(t, err)
+	require.True(t, handled)
+	assert.Equal(t, tickets.ActorUser, ev.(tickets.WorkflowReopen).Who.Kind)
+	require.NoError(t, f.flow.ApplyStatus(ctx, ident.UserPrincipal(), id, ev))
+
+	// An event the chart refuses fails before anything is written.
+	epic := f.ticket("epic")
+	child := f.ticket("child")
+	_, err = f.tix.ImportWorkflow(ctx, ident.UserPrincipal(), &tickets.Workflow{
+		Ticket: epic, Stage: tickets.StageLeadWorking,
+		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic, Lead: "lead"},
+	})
+	require.NoError(t, err)
+	_, err = f.tix.ImportWorkflow(ctx, ident.UserPrincipal(), &tickets.Workflow{
+		Ticket: child, Stage: tickets.StageDevReady, Parent: epic, Epic: epic,
+		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask},
+	})
+	require.NoError(t, err)
+	handled, _, err = f.flow.StatusChange(ctx, ident.UserPrincipal(), epic, &tickets.TicketChange{Status: new(tickets.StatusCancelled)})
+	require.ErrorIs(t, err, tickets.ErrWorkflowRefused)
+	assert.False(t, handled)
+	// nil ptr helper path.
+	empty := ""
+	assert.Equal(t, "", ptr(nil))
+	assert.Equal(t, "", ptr(&empty))
+}
