@@ -3,7 +3,7 @@
 With Go, git and Node 22.18+ installed, run this from the repository root.
 
 ```sh
-npm ci && npm run dev -w slop-bot/frontend
+npm ci && npm run dev -w slop-bot/web-console
 ```
 
 Use the printed loopback URL. Ctrl-C stops both servers and removes the
@@ -19,13 +19,13 @@ scripted peer. The daemon PATH contains git, the fixture CLI and that peer.
 ## Checks
 
 Run `npx playwright install chromium` once for local browser tests.
-`slop-bot/frontend/test.sh unit` checks types, lint, styles, Vitest and the
-Vite build. `slop-bot/frontend/test.sh storybook` checks stories in mobile
+`slop-bot/web-console/test.sh unit` checks types, lint, styles, Vitest and the
+Vite build. `slop-bot/web-console/test.sh storybook` checks stories in mobile
 and desktop Chromium, including accessibility and control styling, then
 runs Playwright against a fresh loopback Vite server. Omit the argument
 for both suites. CI runs these through `js-components/test.sh`.
 
-From `slop-bot/frontend`, run `npm run test:e2e` for the integrated Playwright
+From `slop-bot/web-console`, run `npm run test:e2e` for the integrated Playwright
 and proxy tests. Run the files serially so the isolated daemon fixtures
 can reuse the first Go build on a cold cache. Each browser test keeps
 its own timeout and temporary home.
@@ -36,7 +36,7 @@ against local HEAD, then repeats the upgrade. Neither test installs a service.
 
 ### Packaged acceptance
 
-From the repository root run `npm ci`, then `slop-bot/frontend/test.sh`
+From the repository root run `npm ci`, then `slop-bot/web-console/test.sh`
 to compare the fresh Vite output with the distribution and exercise the
 desktop and phone stories. Run the following against the same commit.
 
@@ -44,7 +44,7 @@ desktop and phone stories. Run the following against the same commit.
 cd slop-bot
 go test ./internal/cli -run 'TestInstallWeb|TestWebOpen|TestInstallTwiceKeepsTheUsersConfigAndBriefing'
 go test -tags cli_only ./internal/cli -run TestNoAppInCLIOnlyBuild
-cd frontend
+cd web-console
 npm run test:e2e
 npm run test:upgrade
 ```
