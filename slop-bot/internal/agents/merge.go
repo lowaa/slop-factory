@@ -65,8 +65,9 @@ func (m *Manager) AuthoriseMerge(ctx context.Context, p ident.Principal, to stri
 		return err
 	}
 	if m.shouldEnd(t) {
-		// Nothing would clear it before a reopen; the guard ignores it anyway.
-		return fmt.Errorf("%w: ticket %s is %s", ErrTicketEnded, t.ID, t.Status)
+		// Nothing would clear it before a reopen or a reassignment; the
+		// guard ignores it anyway.
+		return m.noMerge(t)
 	}
 	if err := m.opts.State.MergeGrants.Grant(ctx, a.Ticket, state.UserParty); err != nil {
 		return err
@@ -80,7 +81,7 @@ func (m *Manager) AuthoriseMerge(ctx context.Context, p ident.Principal, to stri
 		if err != nil {
 			return err
 		}
-		return fmt.Errorf("%w: ticket %s is %s", ErrTicketEnded, t.ID, t.Status)
+		return m.noMerge(t)
 	}
 	m.notices.settle(ctx)
 	m.event(ctx, EventMergeAuthorised, a.ID, a.Ticket, nil)
@@ -121,6 +122,22 @@ func (m *Manager) endedTicket(ctx context.Context, t *tickets.Ticket) error {
 // ErrTicketEnded refuses a merge go-ahead for a ticket that is done or
 // cancelled.
 var ErrTicketEnded = errors.New("agents: the ticket has ended")
+
+// noMerge is why t, which shouldEnd, takes no merge go-ahead.
+func (m *Manager) noMerge(t *tickets.Ticket) error {
+	if !t.Status.Terminal() {
+		return fmt.Errorf("%w: ticket %s is assigned to %s", ErrNotAssigned, t.ID, assigneeText(t.AssigneeID))
+	}
+	return fmt.Errorf("%w: ticket %s is %s", ErrTicketEnded, t.ID, t.Status)
+}
+
+// assigneeText names an assignee in a sentence.
+func assigneeText(u tickets.UserID) string {
+	if u == "" {
+		return "no one"
+	}
+	return string(u)
+}
 
 // ApproveWaitingMerge only accepts the wait the user actually saw.
 // The live machine can be ahead of its database record. Check both.

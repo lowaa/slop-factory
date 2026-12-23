@@ -199,6 +199,11 @@ type AgentStatus struct {
 	// restart, mid-turn too, and the next daemon takes it back: a restart
 	// doesn't interrupt it.
 	OutlivesRestart bool `json:"outlives_restart,omitempty"`
+	// NotAssigned is an agent stopped because its ticket isn't assigned to
+	// slop-bot's user any more; Assignee is who has the ticket, "" for no
+	// one.
+	NotAssigned bool   `json:"not_assigned,omitempty"`
+	Assignee    string `json:"assignee,omitempty"`
 	// Drain is, on a draining host, DrainPaused or what the drain waits for
 	// the agent to end (DoingTurn and the rest).
 	Drain string `json:"drain,omitempty"`
@@ -223,6 +228,9 @@ var drainLabels = map[string]string{
 // StateLabel is the agent's state as `status` shows it: what it waits on,
 // and whether it is parked, or how far a drain has got with it.
 func (a *AgentStatus) StateLabel() string {
+	if a.NotAssigned {
+		return a.State + " (stopped: " + AssignmentText(a.Assignee) + ")"
+	}
 	if what, ok := drainLabels[a.Drain]; ok {
 		return a.State + " (" + what + ")"
 	}
@@ -230,6 +238,15 @@ func (a *AgentStatus) StateLabel() string {
 		return a.State + " (parked)"
 	}
 	return a.State
+}
+
+// AssignmentText says who a ticket is assigned to, when that isn't
+// slop-bot's user.
+func AssignmentText(assignee string) string {
+	if assignee == "" {
+		return "unassigned"
+	}
+	return "assigned to " + assignee
 }
 
 // Status answers GetStatus.

@@ -227,6 +227,10 @@ message AgentStatus {
   google.protobuf.Timestamp network_since = 20;
   // When slop-bot next tries its turn again (state network_wait).
   google.protobuf.Timestamp next_try_at = 21;
+  // Stopped because its ticket isn't assigned to slop-bot's user any more;
+  // assignee is who has it, empty for no one.
+  bool not_assigned = 22;
+  string assignee = 23;
 }
 
 message PoolUsage {

@@ -338,7 +338,7 @@ func isActivityEvent(t api.EventType) bool {
 	switch t {
 	case api.EventSpawned, api.EventResumed, api.EventState, api.EventNudged, api.EventAsked,
 		api.EventFinished, api.EventReleased, api.EventSpawnFailed, api.EventMisconfigure,
-		api.EventHeld, api.EventMoved, api.EventMovedOffHost, api.EventParked, api.EventParkRefused,
+		api.EventHeld, api.EventUnassigned, api.EventReassigned, api.EventMoved, api.EventMovedOffHost, api.EventParked, api.EventParkRefused,
 		api.EventMergeAuthorised, api.EventMergeRefused, api.EventAttached, api.EventHandedBack,
 		api.EventTicketCreated, api.EventTicketUpdated, api.EventTicketAssigned, api.EventTicketCommented,
 		api.EventTicketBlockersChanged, api.EventTicketUnblocked:
@@ -363,6 +363,9 @@ func (ar *agentRoutes) setAutonomy(r *control.Request, in *api.Autonomy) (*api.A
 // the slots, the plan limits and the autonomy budget; and, for the user
 // alone, what needs them.
 type statusReader struct {
+	// user is slop-bot's user: an agent of a ticket assigned to anyone else
+	// is stopped.
+	user     tickets.UserID
 	triggers interface{ Progress() []api.TriggerProgress }
 	agents   interface {
 		ListLive(ctx context.Context) ([]*state.Agent, error)
@@ -443,6 +446,9 @@ func (s *statusReader) read(ctx context.Context, by ident.Principal) (*api.Statu
 			act = &v
 		}
 		st := apiAgentStatus(a, byID[a.Ticket], act, reviews[a.Ticket])
+		if t := byID[a.Ticket]; t != nil && s.user != "" && t.AssigneeID != s.user {
+			st.NotAssigned, st.Assignee = true, string(t.AssigneeID)
+		}
 		st.Drain = draining[a.ID]
 		st.OutlivesRestart = s.live.OutlivesRestart(a.Harness)
 		out.Agents = append(out.Agents, st)

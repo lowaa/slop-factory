@@ -242,9 +242,9 @@ func (a *agent) deliver(ctx context.Context, w *agentWork, gen int, steer bool) 
 	if len(msgs) == 0 {
 		return
 	}
-	// A turn a drain waits for isn't given more to do: they go once the host
-	// is back in service.
-	if steer && a.deps.slots.hostDraining() {
+	// A turn a drain waits for, or one being cut for its ticket's
+	// assignment, isn't given more to do: they go once it may carry on.
+	if steer && a.deps.slots.paused(a.ticket) {
 		return
 	}
 	var out *delivery

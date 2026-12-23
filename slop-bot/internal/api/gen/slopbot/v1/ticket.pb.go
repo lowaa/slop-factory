@@ -61,8 +61,11 @@ type Ticket struct {
 	GithubIssue *GitHubIssue `protobuf:"bytes,27,opt,name=github_issue,json=githubIssue,proto3" json:"github_issue,omitempty"`
 	Share       *Share       `protobuf:"bytes,28,opt,name=share,proto3" json:"share,omitempty"`
 	// The user's "not now" to an agent-filed ticket, and why if they said.
-	PutOff        bool   `protobuf:"varint,29,opt,name=put_off,json=putOff,proto3" json:"put_off,omitempty"`
-	PutOffReason  string `protobuf:"bytes,30,opt,name=put_off_reason,json=putOffReason,proto3" json:"put_off_reason,omitempty"`
+	PutOff       bool   `protobuf:"varint,29,opt,name=put_off,json=putOff,proto3" json:"put_off,omitempty"`
+	PutOffReason string `protobuf:"bytes,30,opt,name=put_off_reason,json=putOffReason,proto3" json:"put_off_reason,omitempty"`
+	// On GetTicket, its live agent on this host while it isn't assigned to
+	// slop-bot's user: stopped until it is again.
+	StoppedAgent  string `protobuf:"bytes,31,opt,name=stopped_agent,json=stoppedAgent,proto3" json:"stopped_agent,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -303,6 +306,13 @@ func (x *Ticket) GetPutOff() bool {
 func (x *Ticket) GetPutOffReason() string {
 	if x != nil {
 		return x.PutOffReason
+	}
+	return ""
+}
+
+func (x *Ticket) GetStoppedAgent() string {
+	if x != nil {
+		return x.StoppedAgent
 	}
 	return ""
 }
@@ -2978,7 +2988,7 @@ var File_slopbot_v1_ticket_proto protoreflect.FileDescriptor
 const file_slopbot_v1_ticket_proto_rawDesc = "" +
 	"\n" +
 	"\x17slopbot/v1/ticket.proto\x12\n" +
-	"slopbot.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x17slopbot/v1/common.proto\x1a\x15slopbot/v1/debt.proto\x1a\x18slopbot/v1/options.proto\"\xe5\b\n" +
+	"slopbot.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x17slopbot/v1/common.proto\x1a\x15slopbot/v1/debt.proto\x1a\x18slopbot/v1/options.proto\"\x8a\t\n" +
 	"\x06Ticket\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x12\n" +
@@ -3019,7 +3029,8 @@ const file_slopbot_v1_ticket_proto_rawDesc = "" +
 	"\fgithub_issue\x18\x1b \x01(\v2\x17.slopbot.v1.GitHubIssueR\vgithubIssue\x12'\n" +
 	"\x05share\x18\x1c \x01(\v2\x11.slopbot.v1.ShareR\x05share\x12\x17\n" +
 	"\aput_off\x18\x1d \x01(\bR\x06putOff\x12$\n" +
-	"\x0eput_off_reason\x18\x1e \x01(\tR\fputOffReason\"\x81\x01\n" +
+	"\x0eput_off_reason\x18\x1e \x01(\tR\fputOffReason\x12#\n" +
+	"\rstopped_agent\x18\x1f \x01(\tR\fstoppedAgent\"\x81\x01\n" +
 	"\x05Share\x12\x18\n" +
 	"\aproject\x18\x01 \x01(\tR\aproject\x12\x14\n" +
 	"\x05issue\x18\x02 \x01(\x03R\x05issue\x12\x10\n" +

@@ -344,7 +344,7 @@ func (m *Manager) wakeAt(t time.Time) {
 // renew a plan's hold while the queue is being served.
 func (s *slotScheduler) canRetry(a *agent) (ok bool) {
 	s.do(func(p *pool) {
-		ok = !p.harnessHolds(a) && p.stop == running && !p.hostDraining() && p.canTake(a)
+		ok = !p.harnessHolds(a) && p.stop == running && !p.paused(a.ticket) && p.canTake(a)
 	})
 	return ok
 }
