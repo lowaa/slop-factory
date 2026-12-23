@@ -42,7 +42,7 @@ jobs:
           fetch-depth: 2
       - id: affected
         env:
-          PROJECTS: dev-tools dev-tools/gate dev-tools/mutation dev-tools/quality js-components slop-bot slop-bot/web slop-review slop-tickets slop-voice
+          PROJECTS: dev-tools dev-tools/gate dev-tools/mutation dev-tools/quality js-components slop-bot slop-bot/web slop-review slop-tickets slop-voice slop-voice/e2e
           GO_LIBRARIES: harness ticketing
         run: |
           affected() { dev-tools/ci/affected.sh --merge --json "$@"; }
@@ -181,6 +181,24 @@ jobs:
           go: "true"
       - run: slop-voice/test.sh
       - run: slop-voice/quality.sh
+
+  # Slop Voice's browser client against its server, with tones for a speech
+  # model.
+  slop-voice-e2e:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'slop-voice/e2e')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          go: "true"
+          npm-ci: root
+      - run: npx playwright install --with-deps chromium
+      - run: slop-voice/e2e/test.sh
 
   # slop-bot's lint and tests, and its quality ratchet, as two jobs on their
   # own runners: quality.sh runs the tests again for coverage, so serial
@@ -342,6 +360,7 @@ jobs:
       - slop-review
       - slop-tickets
       - slop-voice
+      - slop-voice-e2e
       - slop-bot
       - slop-bot-web
       - slop-bot-quality
