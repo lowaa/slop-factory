@@ -267,11 +267,8 @@ func (c *conversation) listen(pcm []byte) error {
 	in := &c.input
 	if in.utterance == nil && !in.failed {
 		in.number++
-		set, err := c.voice.Set()
-		if err == nil {
-			in.utterance, err = c.session.Listen(set, "")
-		}
-		if err != nil {
+		var err error
+		if in.utterance, err = c.session.Listen(c.voice, ""); err != nil {
 			c.inputFailed(reasonOf(err))
 		}
 	}

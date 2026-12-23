@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -26,10 +27,13 @@ var writers = map[string]bool{
 	".ParseMultipartForm": true, ".FormFile": true, ".FormValue": true, ".PostFormValue": true, ".ReadForm": true,
 }
 
-// Slop Voice keeps nothing of a conversation, so for now it writes no
-// file at all. A feature that has to (installing models) narrows this to
-// the packages that never handle audio or text.
-func TestNoFileIsEverWritten(t *testing.T) {
+// mayWrite are the packages that put something on disk: installed models,
+// and the directory of the control socket. Neither handles audio or text,
+// which TestTheWritersHandleNoContent holds them to.
+var mayWrite = []string{"models", "control"}
+
+// Slop Voice keeps nothing of a conversation, so nothing else writes files.
+func TestNoContentIsEverWritten(t *testing.T) {
 	t.Parallel()
 	files := 0
 	require.NoError(t, filepath.WalkDir("../..", func(path string, d fs.DirEntry, err error) error {
@@ -37,8 +41,9 @@ func TestNoFileIsEverWritten(t *testing.T) {
 			return err
 		}
 		files++
-		if strings.Contains(path, "speechtest") {
-			return nil // only tests use it
+		pkg := filepath.Base(filepath.Dir(path))
+		if strings.HasSuffix(pkg, "test") || slices.Contains(mayWrite, pkg) {
+			return nil // the first are only for tests
 		}
 		set := token.NewFileSet()
 		f, err := parser.ParseFile(set, path, nil, 0)
@@ -56,4 +61,20 @@ func TestNoFileIsEverWritten(t *testing.T) {
 		return nil
 	}))
 	assert.Greater(t, files, 10)
+}
+
+func TestTheWritersHandleNoContent(t *testing.T) {
+	t.Parallel()
+	for _, pkg := range mayWrite {
+		files, err := filepath.Glob(filepath.Join("../../internal", pkg, "*.go"))
+		require.NoError(t, err)
+		require.NotEmpty(t, files)
+		for _, path := range files {
+			f, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
+			require.NoError(t, err)
+			for _, i := range f.Imports {
+				assert.NotRegexp(t, `internal/(content|session)"$`, i.Path.Value, path)
+			}
+		}
+	}
 }

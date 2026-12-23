@@ -62,3 +62,10 @@ func TestAccessThatIsWrong(t *testing.T) {
 		require.ErrorContains(t, err, want, yaml)
 	}
 }
+
+func TestWhatNeedsARestart(t *testing.T) {
+	t.Parallel()
+	was := &config.Config{Listen: "127.0.0.1:1", AllowedOrigins: []config.Origin{"https://a.test"}, LogLevel: "info"}
+	assert.Empty(t, was.NeedsRestart(&config.Config{Listen: "127.0.0.1:1", AllowedOrigins: []config.Origin{"https://a.test"}, LogLevel: "debug"}))
+	assert.Equal(t, []string{"listen", "allowed_origins", "secret_file"}, was.NeedsRestart(&config.Config{Listen: "0.0.0.0:1", SecretFile: "/s"}))
+}

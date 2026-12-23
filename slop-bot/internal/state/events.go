@@ -228,14 +228,16 @@ func (e *Events) Retained(ctx context.Context, after, through int64, limit int) 
 
 // Recent returns up to limit of the newest non-harness events, oldest first:
 // the activity view reads this instead of paging the whole conversation log.
-func (e *Events) Recent(ctx context.Context, limit int) ([]Event, error) {
+func (e *Events) Recent(ctx context.Context, limit int, types ...EventType) ([]Event, error) {
 	if limit <= 0 {
 		limit = DefaultEventLimit
 	}
 	var rows []eventRow
-	err := e.db.Reader().NewSelect().Model(&rows).
-		Where("type NOT LIKE ?", "harness.%").
-		OrderExpr("seq DESC").
+	q := e.db.Reader().NewSelect().Model(&rows).Where("type NOT LIKE ?", "harness.%")
+	if len(types) > 0 {
+		q = q.Where("type IN (?)", bun.List(types))
+	}
+	err := q.OrderExpr("seq DESC").
 		Limit(int64(limit)).
 		Scan(ctx)
 	if err != nil {

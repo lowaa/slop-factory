@@ -175,7 +175,7 @@ func TestTheLogIsStillFilteredWithAttributes(t *testing.T) {
 
 func TestNoMethodIsPublic(t *testing.T) {
 	t.Parallel()
-	assert.ErrorIs(t, ownPage{}.Anonymous(t.Context(), nil), rpc.ErrForbidden)
+	assert.ErrorIs(t, OwnPage{}.Anonymous(t.Context(), nil), rpc.ErrForbidden)
 }
 
 func TestExposureAndPrivateFeedErrors(t *testing.T) {
@@ -313,7 +313,7 @@ func TestTwoAddressesDontMix(t *testing.T) {
 		{"another machine", "192.0.2.2:7842", "http://192.0.2.2:7842", "", "", "", false},
 		{"another name", "other.example.test", "https://other.example.test", "same-origin", "cors", "", false},
 	} {
-		for _, path := range []string{"/", procedure, "/kanban/v1/tickets", "/v1/attachments/a.png", "/media/x", "/terminal/a", "/hooks/github"} {
+		for _, path := range []string{"/", procedure, "/kanban/", "/api/slopbot.v1.TicketService/ListTickets", "/v1/attachments/a.png", "/media/x", "/terminal/a", "/hooks/github"} {
 			ctx := context.WithValue(t.Context(), http.LocalAddrContextKey, local)
 			r := httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil)
 			r.Host = tc.host

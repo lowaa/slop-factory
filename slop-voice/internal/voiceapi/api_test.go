@@ -20,6 +20,7 @@ import (
 	pb "github.com/lowaa/slop-factory/slop-voice/api/gen/slopvoice/v1"
 	"github.com/lowaa/slop-factory/slop-voice/internal/config"
 	"github.com/lowaa/slop-factory/slop-voice/internal/content"
+	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
 	"github.com/lowaa/slop-factory/slop-voice/internal/service"
 	"github.com/lowaa/slop-factory/slop-voice/internal/voiceapi"
 	"github.com/lowaa/slop-factory/slop-voice/internal/voicetest"
@@ -61,7 +62,7 @@ func serve(t *testing.T, change func(*voiceapi.Options)) *running {
 	r := voicetest.Registry()
 	c, err := config.Parse([]byte(voicetest.Config), &config.Source{Adapters: r.Infos()})
 	require.NoError(t, err)
-	svc := service.New(&service.Options{Config: c, Registry: r, Logger: logger})
+	svc := service.New(&service.Options{Config: c, Builder: &provider.Builder{Registry: r}, Logger: logger})
 	require.NoError(t, svc.Load(t.Context()))
 	o := &voiceapi.Options{Voice: svc, Prepare: voicetest.AsWritten{}, Origins: []config.Origin{console, wifi}, Logger: logger.Handler()}
 	if change != nil {

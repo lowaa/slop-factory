@@ -17,5 +17,5 @@ if [[ ! -x "${tools}/node_modules/.bin/buf" ]]; then
   npm --prefix "${tmp}" ci --ignore-scripts --no-audit --no-fund >&2
   [[ -d "${tools}" ]] || mv "${tmp}" "${tools}"
 fi
-# protoc-gen-es is beside it, for templates that generate TypeScript.
-PATH="${tools}/node_modules/.bin:${PATH}" "${tools}/node_modules/.bin/buf" "$@"
+# On the path for the plugins the lock pins beside it.
+PATH="${tools}/node_modules/.bin:${PATH}" buf "$@"

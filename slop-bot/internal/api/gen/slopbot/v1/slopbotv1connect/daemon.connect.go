@@ -36,6 +36,8 @@ const (
 	DaemonServiceUncordonHostProcedure = "/slopbot.v1.DaemonService/UncordonHost"
 	// DaemonServiceStreamEventsProcedure is the procedure name of the DaemonService's StreamEvents RPC.
 	DaemonServiceStreamEventsProcedure = "/slopbot.v1.DaemonService/StreamEvents"
+	// DaemonServiceListActivityProcedure is the procedure name of the DaemonService's ListActivity RPC.
+	DaemonServiceListActivityProcedure = "/slopbot.v1.DaemonService/ListActivity"
 )
 
 var (
@@ -81,6 +83,13 @@ var (
 			Procedure:  DaemonServiceStreamEventsProcedure,
 		}
 	})
+	daemonServiceListActivitySpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_daemon_proto.Services().ByName("DaemonService").Methods().ByName("ListActivity"),
+			Procedure:  DaemonServiceListActivityProcedure,
+		}
+	})
 )
 
 // DaemonServiceClient is a client for the slopbot.v1.DaemonService service.
@@ -98,6 +107,9 @@ type DaemonServiceClient interface {
 	// StreamEvents is the event log. An agent sees other agents' events
 	// redacted.
 	StreamEvents(context.Context, *v1.StreamEventsRequest) (DaemonServiceStreamEventsClientStream, error)
+	// ListActivity is what happened to tickets and agents lately, newest first,
+	// without the steps inside a turn.
+	ListActivity(context.Context, *v1.ListActivityRequest) (*v1.ListActivityResponse, error)
 }
 
 // NewDaemonServiceClient constructs a client for the slopbot.v1.DaemonService service. Multiple
@@ -142,6 +154,9 @@ type DaemonServiceHandler interface {
 	// StreamEvents is the event log. An agent sees other agents' events
 	// redacted.
 	StreamEvents(context.Context, *v1.StreamEventsRequest, DaemonServiceStreamEventsServerStream) error
+	// ListActivity is what happened to tickets and agents lately, newest first,
+	// without the steps inside a turn.
+	ListActivity(context.Context, *v1.ListActivityRequest) (*v1.ListActivityResponse, error)
 }
 
 // RegisterDaemonServiceHandler registers svc as the slopbot.v1.DaemonService implementation on
@@ -155,6 +170,7 @@ func RegisterDaemonServiceHandler(server *connect.Server, svc DaemonServiceHandl
 		connect.Method{Spec: daemonServiceDrainHostSpec(), Handler: adapter.drainHost},
 		connect.Method{Spec: daemonServiceUncordonHostSpec(), Handler: adapter.uncordonHost},
 		connect.Method{Spec: daemonServiceStreamEventsSpec(), Handler: adapter.streamEvents},
+		connect.Method{Spec: daemonServiceListActivitySpec(), Handler: adapter.listActivity},
 	)
 }
 
@@ -199,6 +215,10 @@ func (UnimplementedDaemonServiceHandler) UncordonHost(context.Context, *v1.Uncor
 
 func (UnimplementedDaemonServiceHandler) StreamEvents(context.Context, *v1.StreamEventsRequest, DaemonServiceStreamEventsServerStream) error {
 	return connect.NewError(connect.CodeUnimplemented, "slopbot.v1.DaemonService.StreamEvents is not implemented")
+}
+
+func (UnimplementedDaemonServiceHandler) ListActivity(context.Context, *v1.ListActivityRequest) (*v1.ListActivityResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.DaemonService.ListActivity is not implemented")
 }
 
 type daemonServiceClient struct {
@@ -251,6 +271,14 @@ func (c *daemonServiceClient) StreamEvents(ctx context.Context, req *v1.StreamEv
 		return DaemonServiceStreamEventsClientStream{}, err
 	}
 	return DaemonServiceStreamEventsClientStream{stream: stream}, nil
+}
+
+func (c *daemonServiceClient) ListActivity(ctx context.Context, req *v1.ListActivityRequest) (*v1.ListActivityResponse, error) {
+	var res v1.ListActivityResponse
+	if err := c.client.CallUnary(ctx, daemonServiceListActivitySpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
 }
 
 type daemonServiceHandler struct{ svc DaemonServiceHandler }
@@ -321,4 +349,16 @@ func (h daemonServiceHandler) streamEvents(ctx context.Context, _ connect.Spec, 
 		return err
 	}
 	return h.svc.StreamEvents(ctx, &req, DaemonServiceStreamEventsServerStream{stream: stream})
+}
+
+func (h daemonServiceHandler) listActivity(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListActivityRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListActivity(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
 }

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -45,6 +46,22 @@ func (v *validation) access() {
 	if c.SecretFile != "" {
 		c.SecretFile = v.file("secret_file", c.SecretFile)
 	}
+}
+
+// NeedsRestart is the settings in now that a service started with c can't
+// take up while it runs.
+func (c *Config) NeedsRestart(now *Config) []string {
+	var keys []string
+	if now.Listen != c.Listen {
+		keys = append(keys, "listen")
+	}
+	if !slices.Equal(now.AllowedOrigins, c.AllowedOrigins) {
+		keys = append(keys, "allowed_origins")
+	}
+	if now.SecretFile != c.SecretFile {
+		keys = append(keys, "secret_file")
+	}
+	return keys
 }
 
 // Exposed reports whether other machines can reach the service.

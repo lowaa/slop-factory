@@ -12,6 +12,7 @@ import (
 )
 
 func TestItServesUntilStopped(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", t.TempDir()) // not where a real service has its socket
 	path := filepath.Join(t.TempDir(), "config.yaml")
 	require.NoError(t, os.WriteFile(path, []byte("listen: 127.0.0.1:0\n"+voicetest.Config), 0o600))
 	ctx, stop := context.WithCancel(t.Context())

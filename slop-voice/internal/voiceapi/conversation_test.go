@@ -45,7 +45,12 @@ type fixedSet struct {
 	err error
 }
 
-func (f *fixedSet) Set() (*provider.Set, error)                { return f.set, f.err }
+func (f *fixedSet) Acquire() (*provider.Set, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.set.Acquire()
+}
 func (*fixedSet) Readiness(context.Context) *service.Readiness { return nil }
 
 type prepareFunc func(context.Context, *Source) (content.Text, error)
@@ -110,7 +115,7 @@ func newTalk(t *testing.T) *talk {
 	c, err := config.Parse([]byte("selected: {transcription: a, synthesis: a}\ntranscription: {a: {adapter: e, model: m}}\nsynthesis: {a: {adapter: e, model: m, voices: [v]}}"),
 		&config.Source{Adapters: r.Infos()})
 	require.NoError(t, err)
-	k.voice.set, err = provider.Build(t.Context(), c, r)
+	k.voice.set, err = (&provider.Builder{Registry: r}).Build(t.Context(), c, nil)
 	require.NoError(t, err)
 	return k
 }

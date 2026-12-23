@@ -49,7 +49,7 @@ class Server {
     ].join("\n"));
     const work = join(this.home, "work");
     this.#child = spawn(join(this.home, "slop-voice-test"), ["--config", config, "--page", page, ...flags], {
-      env: { HOME: work, TMPDIR: work }, cwd: work, stdio: ["ignore", "ignore", "pipe"],
+      env: { HOME: work, TMPDIR: work, XDG_RUNTIME_DIR: join(this.home, "run") }, cwd: work, stdio: ["ignore", "ignore", "pipe"],
     });
     const lines = createInterface({ input: this.#child.stderr! });
     await new Promise<void>((accept, reject) => {

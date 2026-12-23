@@ -204,11 +204,7 @@ func (ps *playbacks) say(p *playback) error {
 	if err != nil {
 		return err
 	}
-	set, err := ps.c.voice.Set()
-	if err != nil {
-		return err
-	}
-	reply, err := ps.c.session.Speak(set, "", &provider.Speech{Text: words, Voice: p.voice})
+	reply, err := ps.c.session.Speak(ps.c.voice, "", &provider.Speech{Text: words, Voice: p.voice})
 	if err != nil {
 		return err
 	}

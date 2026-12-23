@@ -12,6 +12,8 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
+	"sync/atomic"
 	"time"
 
 	"github.com/lowaa/go-server-kit/clock"
@@ -20,6 +22,9 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-voice/internal/config"
 	"github.com/lowaa/slop-factory/slop-voice/internal/content"
+	"github.com/lowaa/slop-factory/slop-voice/internal/control"
+	"github.com/lowaa/slop-factory/slop-voice/internal/devices"
+	"github.com/lowaa/slop-factory/slop-voice/internal/models"
 	"github.com/lowaa/slop-factory/slop-voice/internal/openaispeech"
 	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
 	"github.com/lowaa/slop-factory/slop-voice/internal/secretfile"
@@ -34,11 +39,14 @@ func Registry() provider.Registry {
 }
 
 type app struct {
-	configPath, listen string
-	registry           provider.Registry
-	prepare            voiceapi.Preparer
-	limits             *voiceapi.Limits
-	pages              http.Handler
+	configPath, home, listen, socket string
+	registry                         provider.Registry
+	catalogue                        *config.Catalogue
+	store                            *models.Store
+	cards                            *devices.Finder
+	prepare                          voiceapi.Preparer
+	limits                           *voiceapi.Limits
+	pages                            http.Handler
 }
 
 // Options are what tests, and the build they drive, change. The zero value
@@ -47,6 +55,9 @@ type Options struct {
 	// Listen replaces the config's.
 	Listen   string
 	Registry provider.Registry
+	// Sys is where the graphics cards are looked up.
+	Sys       string
+	Catalogue *config.Catalogue
 	// Prepare lets replies be spoken. Without it none are.
 	Prepare voiceapi.Preparer
 	Limits  *voiceapi.Limits
@@ -56,28 +67,44 @@ type Options struct {
 
 // New is the slop-voice command.
 func New(o *Options) *cobra.Command {
-	a := &app{listen: o.Listen, registry: o.Registry, prepare: o.Prepare, limits: o.Limits, pages: o.Pages}
-	if a.registry == nil {
-		a.registry = Registry()
+	home, _ := os.UserHomeDir() // without one, --config is needed
+	a := &app{
+		home: home, listen: o.Listen, registry: Registry(), catalogue: o.Catalogue,
+		socket:  config.SocketPath(os.LookupEnv, home),
+		store:   models.New(&models.Options{Dir: config.ModelsDir(os.LookupEnv, home)}),
+		cards:   &devices.Finder{Sys: o.Sys},
+		prepare: o.Prepare, limits: o.Limits, pages: o.Pages,
 	}
 	if a.prepare == nil {
 		a.prepare = voiceapi.NotAvailable{}
+	}
+	if o.Registry != nil {
+		a.registry = o.Registry
 	}
 	root := &cobra.Command{
 		Use: "slop-voice", Short: "Speech recognition and synthesis for Slop-bot's Console",
 		SilenceUsage: true, Args: cobra.NoArgs,
 	}
-	home, _ := os.UserHomeDir() // without one, --config is needed
+	root.SetOut(os.Stdout) // cobra's own default for Printf is stderr
+	root.PersistentPreRunE = func(*cobra.Command, []string) (err error) {
+		if a.catalogue == nil {
+			a.catalogue, err = models.Builtin()
+		}
+		return err
+	}
 	root.PersistentFlags().StringVar(&a.configPath, "config", config.DefaultPath(os.LookupEnv, home), "path to "+config.FileName)
 	cfg := &cobra.Command{Use: "config", Short: "The configuration"}
-	cfg.AddCommand(a.configCheck())
-	root.AddCommand(a.serve(), a.health(), cfg)
+	cfg.AddCommand(a.configCheck(), a.configReload())
+	root.AddCommand(a.serve(), a.health(), cfg, a.model())
 	return root
 }
 
+func (a *app) source() *config.Source {
+	return &config.Source{Path: a.configPath, Home: a.home, Adapters: a.registry.Infos(), Catalogue: a.catalogue}
+}
+
 func (a *app) load() (*config.Config, error) {
-	home, _ := os.UserHomeDir() // only "~" needs it
-	cfg, err := config.Load(&config.Source{Path: a.configPath, Home: home, Adapters: a.registry.Infos()})
+	cfg, err := config.Load(a.source())
 	if err != nil {
 		return nil, err
 	}
@@ -95,22 +122,34 @@ func (a *app) serve() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			logger := slog.New(slog.NewTextHandler(c.ErrOrStderr(), &slog.HandlerOptions{Level: cfg.Level()}))
+			level := &slog.LevelVar{}
+			level.Set(cfg.Level())
+			logger := slog.New(slog.NewTextHandler(c.ErrOrStderr(), &slog.HandlerOptions{Level: level}))
 			defer silenceLibraries(logger)()
-			return a.run(c.Context(), cfg, logger)
+			return a.run(c.Context(), cfg, logger, level)
 		},
 	}
 }
 
 // run serves from the start, so that a page can see the providers loading.
-func (a *app) run(ctx context.Context, cfg *config.Config, logger *slog.Logger) (err error) {
+func (a *app) run(ctx context.Context, cfg *config.Config, logger *slog.Logger, level *slog.LevelVar) (err error) {
+	path, err := filepath.Abs(a.configPath)
+	if err != nil {
+		return err
+	}
 	var secret content.Text
 	if cfg.SecretFile != "" {
 		if secret, err = secretfile.Read(cfg.SecretFile); err != nil {
 			return fmt.Errorf("secret_file: %w", err)
 		}
 	}
-	svc := service.New(&service.Options{Config: cfg, Registry: a.registry, Logger: logger, Clock: clock.Real{}})
+	var applied atomic.Pointer[config.Config]
+	applied.Store(cfg)
+	svc := service.New(&service.Options{
+		Config: cfg, Builder: &provider.Builder{Registry: a.registry, Models: a.store, Cards: a.cards},
+		Logger: logger, Clock: clock.Real{}, Reread: a.load,
+		Applied: func(c *config.Config) { applied.Store(c); level.Set(c.Level()) },
+	})
 	voice, err := voiceapi.New(&voiceapi.Options{
 		Voice: svc, Prepare: a.prepare, Origins: cfg.AllowedOrigins, Secret: secret, Logger: logger.Handler(), Limits: a.limits,
 	})
@@ -120,6 +159,13 @@ func (a *app) run(ctx context.Context, cfg *config.Config, logger *slog.Logger) 
 	l, err := (&net.ListenConfig{}).Listen(ctx, "tcp", cfg.Listen)
 	if err != nil {
 		return err
+	}
+	commands, err := control.Listen(ctx, &control.Options{
+		Socket: a.socket, Config: path, Reloader: svc, Logger: logger,
+		NeedsRestart: func() []string { return cfg.NeedsRestart(applied.Load()) },
+	})
+	if err != nil {
+		return errors.Join(err, l.Close())
 	}
 	ctx, stop := context.WithCancelCause(ctx)
 	loaded := make(chan struct{})
@@ -133,15 +179,10 @@ func (a *app) run(ctx context.Context, cfg *config.Config, logger *slog.Logger) 
 		stop(nil)
 		<-loaded
 		voice.Close()
-		err = errors.Join(err, svc.Close())
+		err = errors.Join(err, commands.Close(), svc.Close())
 	}()
 	logger.Info("serving", "address", l.Addr().String(), "local_only", *cfg.LocalOnly)
-	if cfg.Exposed() && secret.Empty() {
-		logger.Warn("anyone who can reach this address can use slop-voice: it listens beyond this machine and no secret_file is set")
-	}
-	if len(cfg.AllowedOrigins) == 0 {
-		logger.Warn("no page can use slop-voice yet: list Console's address in allowed_origins")
-	}
+	warn(logger, cfg, secret)
 	srv := server.New(cfg.Listen, a.routes(voiceserver.New(svc, voice, logger.Handler())), nil)
 	srv.OnShutdown(voice.EndStreams)
 	err = srv.Serve(ctx, l)
@@ -149,6 +190,16 @@ func (a *app) run(ctx context.Context, cfg *config.Config, logger *slog.Logger) 
 		err = errors.Join(cause, err)
 	}
 	return err
+}
+
+// warn says, once, what the owner may not have meant.
+func warn(logger *slog.Logger, cfg *config.Config, secret content.Text) {
+	if cfg.Exposed() && secret.Empty() {
+		logger.Warn("anyone who can reach this address can use slop-voice: it listens beyond this machine and no secret_file is set")
+	}
+	if len(cfg.AllowedOrigins) == 0 {
+		logger.Warn("no page can use slop-voice yet: list Console's address in allowed_origins")
+	}
 }
 
 // routes puts the test pages, if any, behind the service's own routes.
@@ -193,25 +244,15 @@ func (a *app) configCheck() *cobra.Command {
 				c.Printf("allowed_origins: %s\n", o)
 			}
 			for _, kind := range config.Kinds() {
-				c.Printf("%s: %s\n", kind, describe(cfg.SelectedProfile(kind)))
+				uses := "off"
+				if p := cfg.SelectedProfile(kind); p != nil {
+					uses = p.Describe()
+				}
+				c.Printf("%s: %s\n", kind, uses)
 			}
 			return nil
 		},
 	}
-}
-
-func describe(p *config.Profile) string {
-	if p == nil {
-		return "off"
-	}
-	to := p.Destination()
-	switch {
-	case to.OffHost:
-		return fmt.Sprintf("%s, model %s. SENDS DATA OFF THIS MACHINE, to or through %s", p.Name, p.Model, to.Host)
-	case to.Host != "":
-		return fmt.Sprintf("%s, model %s, on this machine at %s", p.Name, p.Model, to.Host)
-	}
-	return fmt.Sprintf("%s, model %s, on this machine's %s", p.Name, p.Model, p.Device)
 }
 
 // address is where the service listens: the config's, which needn't exist.

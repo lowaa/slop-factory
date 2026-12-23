@@ -35,4 +35,5 @@ YAML
 } > "${tmp}/config.yaml"
 # Ctrl-C reaches the server too, and this waits for it to stop.
 trap : INT
-"${tmp}/slop-voice-test" --config "${tmp}/config.yaml" --page "${tmp}/page"
+# Beside the real service, whose commands use a socket in the usual directory.
+XDG_RUNTIME_DIR="${tmp}/run" "${tmp}/slop-voice-test" --config "${tmp}/config.yaml" --page "${tmp}/page"

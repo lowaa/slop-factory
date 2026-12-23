@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net"
 	"net/http"
 	"os"
@@ -40,9 +41,25 @@ const (
 
 func write(t *testing.T, yaml string) string {
 	t.Helper()
+	isolate(t)
 	path := filepath.Join(t.TempDir(), config.FileName)
 	require.NoError(t, os.WriteFile(path, []byte(yaml), 0o600))
 	return path
+}
+
+// isolate gives the test directories of its own for models and the control
+// socket, whose path has to be short.
+func isolate(t *testing.T) {
+	t.Helper()
+	if os.Getenv("SLOP_VOICE_TEST") == t.Name() {
+		return
+	}
+	dir, err := os.MkdirTemp("", "sv")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	t.Setenv("SLOP_VOICE_TEST", t.Name())
+	t.Setenv("XDG_RUNTIME_DIR", dir)
+	t.Setenv("XDG_DATA_HOME", filepath.Join(dir, "data"))
 }
 
 func run(ctx context.Context, o *cli.Options, args ...string) (string, error) {
@@ -57,9 +74,9 @@ func run(ctx context.Context, o *cli.Options, args ...string) (string, error) {
 
 // running is a service started by its own command.
 type running struct {
-	address string
-	stop    context.CancelFunc
-	done    chan error
+	address, config string
+	stop            context.CancelFunc
+	done            chan error
 
 	mu   sync.Mutex
 	logs strings.Builder
@@ -79,10 +96,10 @@ func serve(t *testing.T, o *cli.Options, yaml string) *running {
 		o.Listen = "127.0.0.1:0"
 	}
 	ctx, stop := context.WithCancel(t.Context())
-	r := &running{stop: stop, done: make(chan error, 1)}
+	r := &running{config: write(t, yaml), stop: stop, done: make(chan error, 1)}
 	from, to := io.Pipe()
 	c := cli.New(o)
-	c.SetArgs([]string{"serve", "--config", write(t, yaml)})
+	c.SetArgs([]string{"serve", "--config", r.config})
 	c.SetErr(to)
 	c.SetOut(to)
 	go func() { r.done <- c.ExecuteContext(ctx); _ = to.Close() }()
@@ -295,31 +312,97 @@ func TestASecretThatCantBeReadStopsTheService(t *testing.T) {
 
 // The address and the listed page come from the config, and the real build
 // has no filter for replies, so it says none.
-func TestTheRealBuildSpeaksNoReplies(t *testing.T) {
-	const page = "http://192.0.2.20:7842"
-	r := serve(t, &cli.Options{Registry: voicetest.Registry()}, voicetest.Config+"allowed_origins: ['"+page+"']\n")
+const page = "http://192.0.2.20:7842"
+
+// caller is a page's side of one stream.
+type caller struct {
+	t *testing.T
+	pb.VoiceServiceConverseClientStream
+}
+
+func call(t *testing.T, r *running) *caller {
+	t.Helper()
 	c := pb.NewVoiceServiceClient(connect.NewClient(connecthttp.NewTransport(&http.Client{Transport: origin(page)}, "http://"+r.address,
 		connecthttp.WithWebSocket(), connecthttp.WithCodecs(connectproto.NewBinaryCodec()))))
 	s, err := c.Converse(t.Context())
 	require.NoError(t, err)
-	defer func() { _ = s.Close() }()
 	pcm := func(rate int32) *pb.AudioFormat {
 		return &pb.AudioFormat{Encoding: pb.Encoding_ENCODING_PCM_S16LE, SampleRate: rate}
 	}
 	require.NoError(t, s.Send(&pb.ConverseRequest{Kind: &pb.ConverseRequest_Start{Start: &pb.Start{Input: pcm(16000), Output: pcm(24000)}}}))
-	require.NoError(t, s.Send(&pb.ConverseRequest{Kind: &pb.ConverseRequest_Speak{Speak: &pb.Speak{PlaybackId: "a", Source: &pb.Speak_Reply{Reply: &pb.ReplySource{Text: "x"}}}}}))
-	for {
-		m, err := s.Receive()
-		require.NoError(t, err)
-		require.Nil(t, m.GetSpeechAudio())
+	return &caller{t: t, VoiceServiceConverseClientStream: s}
+}
+
+func (c *caller) speak(id, text string) {
+	c.t.Helper()
+	require.NoError(c.t, c.Send(&pb.ConverseRequest{Kind: &pb.ConverseRequest_Speak{Speak: &pb.Speak{
+		PlaybackId: id, Source: &pb.Speak_Reply{Reply: &pb.ReplySource{Text: text}},
+	}}}))
+}
+
+// hear plays speech as it comes, until it ends or n bytes of it are heard.
+func (c *caller) hear(id string, heard []byte, n int) ([]byte, *pb.PlaybackEnded) {
+	c.t.Helper()
+	for len(heard) < n {
+		m, err := c.Receive()
+		require.NoError(c.t, err)
 		if e := m.GetPlaybackEnded(); e != nil {
-			assert.Equal(t, "speech_unavailable", e.GetFailure())
-			break
+			return heard, e
+		}
+		if a := m.GetSpeechAudio(); a != nil {
+			heard = append(heard, a.GetPcm()...)
+			require.NoError(c.t, c.Send(&pb.ConverseRequest{Kind: &pb.ConverseRequest_PlaybackProgress{PlaybackProgress: &pb.PlaybackProgress{
+				PlaybackId: id, PlayedSamples: int64(len(heard) / 2),
+			}}}))
 		}
 	}
+	return heard, nil
+}
+
+func TestTheRealBuildSpeaksNoReplies(t *testing.T) {
+	r := serve(t, &cli.Options{Registry: voicetest.Registry()}, voicetest.Config+"allowed_origins: ['"+page+"']\n")
+	c := call(t, r)
+	defer func() { _ = c.Close() }()
+	c.speak("a", "x")
+	heard, ended := c.hear("a", nil, 1)
+	assert.Empty(t, heard)
+	assert.Equal(t, "speech_unavailable", ended.GetFailure())
 	// A stream that is still open doesn't hold up stopping.
 	r.stop()
 	require.NoError(t, <-r.done)
+}
+
+func TestAReloadDuringAConversation(t *testing.T) {
+	const words = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen"
+	o := &cli.Options{Registry: voicetest.Registry(), Prepare: voicetest.AsWritten{}}
+	r := serve(t, o, voicetest.Config+"allowed_origins: ['"+page+"']\n")
+	at := &cli.Options{Registry: voicetest.Registry(), Listen: r.address}
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		_, err := run(t.Context(), at, "health")
+		assert.NoError(c, err)
+	}, waitFor, tick)
+	c := call(t, r)
+	defer func() { _ = c.Close() }()
+	c.speak("whole", words)
+	whole, ended := c.hear("whole", nil, math.MaxInt)
+	require.Equal(t, pb.PlaybackEndReason_PLAYBACK_END_REASON_FINISHED, ended.GetReason())
+
+	c.speak("cut", words)
+	began, _ := c.hear("cut", nil, 1)
+	edited := strings.Replace(voicetest.Config, "[low, high]", "[high, low]", 1) + "allowed_origins: ['" + page + "', 'https://desk.example.test']\n"
+	require.NoError(t, os.WriteFile(r.config, []byte(edited), 0o600))
+	out, err := run(t.Context(), at, "config", "reload")
+	require.NoError(t, err)
+	assert.Contains(t, out, "synthesis: now scripted")
+	assert.Contains(t, out, "allowed_origins: changed, and needs a restart")
+	assert.NotContains(t, out, "listen:")
+	heard, _ := c.hear("cut", began, math.MaxInt)
+	assert.True(t, bytes.Equal(whole, heard), "a reply ends in the voice it began in")
+
+	c.speak("next", words)
+	next, _ := c.hear("next", nil, math.MaxInt)
+	assert.Len(t, next, len(whole))
+	assert.False(t, bytes.Equal(whole, next), "the next, on the same stream, has the new voice")
 }
 
 type origin string

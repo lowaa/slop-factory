@@ -9,13 +9,13 @@
 ./internal/agentspec 100.0
 ./internal/api 100.0
 ./internal/api/rpc 100.0
-./internal/api/wire 94.9
+./internal/api/wire 95.5
 ./internal/artifact 91.1
 ./internal/attention 94.9
 ./internal/briefing 88.6
 ./internal/cli 83.4
 ./internal/config 97.9
-./internal/control 89.5
+./internal/control 89.7
 ./internal/conversation 97.8
 ./internal/daemon 92.6
 ./internal/debt 100.0

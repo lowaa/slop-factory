@@ -20,4 +20,6 @@ type AdapterInfo struct {
 	// Local adapters run a model on this machine, so they take a device.
 	// The others call an endpoint, so they take that and a credential.
 	Local bool
+	// Managed adapters are local ones whose models are in the catalogue.
+	Managed bool
 }

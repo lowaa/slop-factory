@@ -43,6 +43,7 @@ type service struct {
 	exposed        bool
 	externalOrigin string
 	commands       *management.Service
+	control        func() http.Handler
 	legacy         func() func(http.ResponseWriter, *http.Request) bool
 	admit          func(http.Handler) http.Handler
 	pages          func() []Page
@@ -58,7 +59,7 @@ func (s *service) GetCapabilities(context.Context, *webv1.GetCapabilitiesRequest
 func newRPCs(s *service, logger *slog.Logger) *rpc.Server {
 	srv, err := rpc.NewServer(&rpc.Config{
 		Access:        func(protoreflect.MethodDescriptor) (*rpc.Rule, error) { return rpc.Authenticated(), nil },
-		Authenticator: ownPage{},
+		Authenticator: OwnPage{},
 		Logger:        problems{logger.Handler()},
 		Limits:        rpc.Limits{MaxMessage: maxRequestBytes, Handle: maxAnswerTime, Write: 15 * time.Second},
 		// The page calls in JSON.
@@ -79,6 +80,17 @@ func newRPCs(s *service, logger *slog.Logger) *rpc.Server {
 	return srv
 }
 
+// serveControl answers what under /api isn't the app's own.
+func (s *service) serveControl(w http.ResponseWriter, r *http.Request) {
+	if s.control != nil {
+		if h := s.control(); h != nil {
+			h.ServeHTTP(w, r)
+			return
+		}
+	}
+	http.NotFound(w, r)
+}
+
 // must is for the API's own set-up, which is the same for every daemon: every
 // test that serves it would meet the error too.
 func must(err error) {
@@ -92,20 +104,24 @@ type apiMux struct{ mux *http.ServeMux }
 
 // Handle implements connecthttp.ServeMux.
 func (m apiMux) Handle(pattern string, next http.Handler) {
-	m.mux.Handle("/api"+pattern, http.StripPrefix("/api", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	m.mux.Handle("/api"+pattern, underAPI(next))
+}
+
+func underAPI(next http.Handler) http.Handler {
+	return http.StripPrefix("/api", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		next.ServeHTTP(w, r)
-	})))
+	}))
 }
 
 var _ connecthttp.ServeMux = apiMux{}
 
-// ownPage admits the calls that the app's own page makes. There is no session
+// OwnPage admits the calls that the app's own page makes. There is no session
 // to tell a user by, so another site's page must not be able to call at all.
-type ownPage struct{}
+type OwnPage struct{}
 
 // Authenticate implements rpc.Authenticator.
-func (ownPage) Authenticate(ctx context.Context, call *rpc.Call) (context.Context, error) {
+func (OwnPage) Authenticate(ctx context.Context, call *rpc.Call) (context.Context, error) {
 	if !ownOrigin(call.Headers("Origin"), call.Headers("Sec-Fetch-Site")) ||
 		!slices.Equal(call.Headers("Connect-Protocol-Version"), []string{"1"}) {
 		return nil, rpc.ErrCrossOrigin
@@ -114,7 +130,7 @@ func (ownPage) Authenticate(ctx context.Context, call *rpc.Call) (context.Contex
 }
 
 // Anonymous implements rpc.Authenticator: no method is public.
-func (ownPage) Anonymous(context.Context, *rpc.Call) error { return rpc.ErrForbidden }
+func (OwnPage) Anonymous(context.Context, *rpc.Call) error { return rpc.ErrForbidden }
 
 // problems leaves a log the calls that failed: the page polls, and what it is
 // refused it shows.
@@ -144,6 +160,7 @@ func handler(s *service, logger *slog.Logger) http.Handler {
 	})
 	s.rpcs = newRPCs(s, logger)
 	must(s.rpcs.Mount(apiMux{mux}))
+	mux.Handle("/api/", underAPI(http.HandlerFunc(s.serveControl)))
 	s.files.Register(mux)
 	mux.Handle("GET /terminal/{agent}", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !browserOrigin(r) {

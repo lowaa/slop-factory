@@ -57,7 +57,7 @@ var wireErrors = rpc.NewErrors(
 
 // Voice is the running service's providers.
 type Voice interface {
-	Set() (*provider.Set, error)
+	provider.Source
 	Readiness(ctx context.Context) *service.Readiness
 }
 

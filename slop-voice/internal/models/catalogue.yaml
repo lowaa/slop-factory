@@ -1,0 +1,5 @@
+# The models Slop Voice can install, and presets of them. The README's
+# "Add a model" says what an entry needs. A changed checksum is a new version,
+# which `slop-voice model update` offers to whoever has the old one.
+models: {}
+presets: {}

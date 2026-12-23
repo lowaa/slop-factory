@@ -177,6 +177,7 @@ async function refusedByOther(page: Page, other: string, answers: string[]) {
     { path: "/api/slopbot.web.v1.WebService/GetCapabilities", method: "POST" },
     { path: "/kanban/v1/tickets", method: "GET" },
     { path: "/kanban/v1/tickets", method: "POST" },
+    { path: "/api/slopbot.v1.TicketService/ListTickets", method: "POST" },
   ];
   answers.length = 0;
   await page.evaluate(([base, requests]) => Promise.all(requests.map(({ path, method }) =>
