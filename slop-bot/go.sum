@@ -156,6 +156,8 @@ github.com/lowaa/slop-factory/harness v0.0.0-20261223170733-5a5b50476be8 h1:jDBM
 github.com/lowaa/slop-factory/harness v0.0.0-20261223170733-5a5b50476be8/go.mod h1:HO5USw3/IUN/7eUjSiaLN4HJTuBwDBH4l5a7TqiUPYs=
 github.com/lowaa/slop-factory/harness v0.0.0-20261223180307-2554d6ff2d0d h1:wdYf+3tGJnycAqlo0KfAc3PGG0SdIXCz2IQG4+hcmmQ=
 github.com/lowaa/slop-factory/harness v0.0.0-20261223180307-2554d6ff2d0d/go.mod h1:5aWsTh67j96btc7j/FpuG9pUZnGJi54HP0tTtAM28E0=
+github.com/lowaa/slop-factory/harness v0.0.0-20261223193047-7789b920bda3 h1:rhEmyNvADS5Is62roV8eqEF7sz7qLeMe3ILQoeicJWY=
+github.com/lowaa/slop-factory/harness v0.0.0-20261223193047-7789b920bda3/go.mod h1:XlbwrW//QebsfT84T/qufzwee2vYeicSkWB12dYSgoU=
 github.com/lowaa/slop-factory/ticketing v0.0.0-20261223145358-9753a0e393e1 h1:/qwN7zjA3RCNp+RpL1mT7tuHWTFm2dAIpxXKeCf+BeY=
 github.com/lowaa/slop-factory/ticketing v0.0.0-20261223145358-9753a0e393e1/go.mod h1:bFHPgOiNQdPV11RmBpXwsZpg2BjcS43wYZ3D0cw8ugM=
 github.com/lowaa/slop-factory/ticketing v0.0.0-20261223164016-fb90573e8db2 h1:/CYVzuGjxGio2jsGHAHvoGlkCWUjCOlrYSWf7OM22rM=
