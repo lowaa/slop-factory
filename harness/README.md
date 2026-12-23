@@ -46,7 +46,7 @@ with `Capabilities.ToolFree` runs one; every other refuses it with
 - refuses to start on a pi outside the tested range, with a pre-tool hook
   (an extension), hosted in tmux, or with any command still loaded;
 - ends the session, `Exited` carrying `ErrToolFree`, if pi reports that
-  something ran. A call pi refused is not that: the turn goes on;
+  something ran, or says anything the driver can't understand. A call pi refused is not that: the turn goes on;
 - can't be attached to, and refuses a file the model would need a tool to
   read.
 
