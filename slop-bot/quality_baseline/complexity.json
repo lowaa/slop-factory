@@ -1,15 +1,15 @@
 {
-  "functions": 4084,
+  "functions": 4172,
   "cyclomatic": {
     "threshold": 15,
-    "mean": 3.69,
+    "mean": 3.71,
     "p90": 8,
     "max": 15,
     "over_threshold": 0
   },
   "cognitive": {
     "threshold": 20,
-    "mean": 3.05,
+    "mean": 3.08,
     "p90": 9,
     "max": 20,
     "over_threshold": 0
@@ -18,7 +18,7 @@
     {
       "file": "internal/daemon/daemon.go",
       "function": "(*Daemon).build",
-      "lines": 96,
+      "lines": 97,
       "cyclomatic": 10,
       "cognitive": 10
     },
