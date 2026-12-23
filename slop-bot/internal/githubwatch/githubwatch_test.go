@@ -518,6 +518,15 @@ func TestNewCommitsOnOthersPullRequestsAreOneLine(t *testing.T) {
 	for _, c := range w.github.calls {
 		assert.NotContains(t, c, "1111111", "the user's own aren't compared")
 	}
+
+	// Back, and on again: each push is news.
+	w.open(4, "ann", "cccccccccc")
+	w.github.objects["repos/octo/app/compare/dddddddddd...cccccccccc"] = row{"status": "behind"}
+	require.Len(t, w.poll(), 1)
+	w.open(4, "ann", "dddddddddd")
+	got = w.poll()
+	require.Len(t, got, 1)
+	assert.Contains(t, got[0], "force-pushed, now at ddddddd")
 }
 
 // The new kinds start when the watch was widened, though comments are read

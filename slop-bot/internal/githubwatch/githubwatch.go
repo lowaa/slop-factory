@@ -482,8 +482,11 @@ func (r *reading) pushed(ctx context.Context) error {
 			if on == nil {
 				on = &issue{Number: p.Number, URL: p.URL, PullRequest: &pullPart{}}
 			}
+			// The kept heads tell each push once: the key need only be this
+			// look's, as a head can come back.
+			key := fmt.Sprintf("head:%d:%s..%s@%d", p.Number, old, p.Head.SHA, r.now.UnixMilli())
 			r.tell(p.Number, on, &item{
-				GitHubItem: state.GitHubItem{Key: "head:" + strconv.Itoa(p.Number) + ":" + p.Head.SHA, Written: r.now},
+				GitHubItem: state.GitHubItem{Key: key, Written: r.now},
 				did:        did, url: r.link(url),
 			})
 		}
