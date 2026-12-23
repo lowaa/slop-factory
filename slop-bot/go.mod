@@ -16,7 +16,7 @@ require (
 	github.com/lowaa/go-server-kit v0.12.0
 	github.com/lowaa/go-statechart v0.8.0
 	github.com/lowaa/slop-factory/harness v0.0.0-20261223180307-2554d6ff2d0d
-	github.com/lowaa/slop-factory/ticketing v0.0.0-20261223173148-ba87c8abc62a
+	github.com/lowaa/slop-factory/ticketing v0.0.0-20261223193016-dfd23655dce5
 	github.com/mattn/go-runewidth v0.0.31
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.1.0
