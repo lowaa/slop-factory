@@ -18,17 +18,17 @@ import (
 	"time"
 
 	"github.com/lowaa/go-server-kit/clock"
+	"github.com/lowaa/slop-factory/harness"
+	"github.com/lowaa/slop-factory/harness/transcript"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/fileinput"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/shutdown"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ticketlock"
-	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -334,7 +334,7 @@ func (m *Manager) wire() {
 		if st.WorkflowJournal != nil && m.opts.Tickets != nil {
 			m.flow = teamflow.New(teamflow.Options{
 				Tickets: m.opts.Tickets, Journal: st.WorkflowJournal,
-				Deliveries: st.WorkflowDeliveries, Sessions: st.WorkflowSessions,
+				Sessions: st.WorkflowSessions, Machine: m.opts.Machine,
 				Effects: m, Logger: m.opts.Logger,
 			})
 		}
@@ -754,5 +754,7 @@ const (
 	EventSpawnFailed  = string(api.EventSpawnFailed)
 	EventMisconfigure = string(api.EventMisconfigure)
 	EventHeld         = string(api.EventHeld)
+	EventUnassigned   = string(api.EventUnassigned)
+	EventReassigned   = string(api.EventReassigned)
 	EventRetained     = string(api.EventRetained)
 )

@@ -36,8 +36,10 @@ func Rows(st *api.Status, now time.Time) [][]string {
 // stateCell is the state, how long it has held, and the nudges it took to
 // get there: an idle agent nudged twice is close to stalled.
 func stateCell(a *api.AgentStatus, limits []api.HarnessLimit, now time.Time) string {
-	// Neither its plan's reset nor a slot starts an agent on a drained host.
-	if a.State == "limit_wait" && a.Drain == "" {
+	// Neither its plan's reset nor a slot starts an agent on a drained host,
+	// or one stopped as its ticket isn't the user's.
+	held := a.Drain != "" || a.NotAssigned
+	if a.State == "limit_wait" && !held {
 		var until time.Time
 		for _, l := range limits {
 			if l.Harness == a.Harness && l.Held && l.LapsesAt.After(until) {
@@ -49,7 +51,7 @@ func stateCell(a *api.AgentStatus, limits []api.HarnessLimit, now time.Time) str
 		}
 		return "plan reset, waiting for slot"
 	}
-	if cell := networkCell(a, now); cell != "" && a.Drain == "" {
+	if cell := networkCell(a, now); cell != "" && !held {
 		return cell
 	}
 	s := a.StateLabel() + " " + textfmt.Duration(now.Sub(a.Since))

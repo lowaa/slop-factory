@@ -80,6 +80,10 @@ type System struct {
 }
 
 var _ tickets.TicketingSystem = (*System)(nil)
+var _ tickets.LocalMode = (*System)(nil)
+
+// LocalMode reports that this is one host's own store, called directly.
+func (*System) LocalMode() bool { return true }
 
 // Open opens (creating and migrating if needed) the database at opts.Path.
 func Open(ctx context.Context, opts *Options) (*System, error) {

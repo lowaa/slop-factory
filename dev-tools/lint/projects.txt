@@ -7,10 +7,12 @@
 go dev-tools/gate
 go dev-tools/mutation
 go dev-tools/quality
+go harness
 go slop-bot
 go slop-review
 go slop-review/report
 go slop-tickets
+go slop-voice
 go ticketing
 oxlint js-components
 oxlint slop-bot/frontend

@@ -358,6 +358,24 @@ func (c *Client) ChangeWorkflow(ctx context.Context, by ident.Principal, id iden
 	return api.DecodeWorkflowResult(out.GetResult()), nil
 }
 
+// RecordWorkflowProgress implements tickets.TicketingSystem.
+func (c *Client) RecordWorkflowProgress(ctx context.Context, by ident.Principal, id ident.TicketID, machine ident.MachineID, progress *tickets.WorkflowProgress) (*tickets.Workflow, error) {
+	if progress == nil {
+		return nil, fmt.Errorf("%w: a workflow progress update is required", tickets.ErrInvalid)
+	}
+	if machine == "" {
+		return nil, fmt.Errorf("%w: recording workflow progress needs a machine", tickets.ErrInvalid)
+	}
+	out, err := write(ctx, c.calls.RecordWorkflowProgress, &pb.RecordWorkflowProgressRequest{
+		RequestId: requestID(ctx), By: api.EncodePrincipal(by), Ticket: string(id),
+		DeliveredMessageId: progress.DeliveredMessageID, AppliedEffects: progress.AppliedEffects,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return api.DecodeWorkflow(out.GetWorkflow()), nil
+}
+
 // Handled tells the server that this machine has handled every event up to
 // the cursor, so that it may prune them. Starting from a cursor says so too,
 // but a feed that runs for long has to be told now and then: the server

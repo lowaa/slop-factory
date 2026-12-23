@@ -101,18 +101,23 @@ agent as a notice from slop-bot, marked untrusted. It never counts as the
 user's message: it answers no question the agent asked and approves no merge,
 even when the user wrote it. Answer agents and approve merges in slop-bot.
 
-- **Whose words are passed on:** those of the repository's owner, members and
-  collaborators, going by GitHub's `author_association`. For anyone else the
-  agent hears only that someone wrote there. GitHub may not say that a private
-  member of an organization is one; making the membership public fixes it.
+- **Whose words are passed on:** going by the author of the text (the
+  comment, review, issue or pull request), never the event's sender. Without
+  [`web.github_comment_authors`](configuration.md#whose-github-words-reach-agents),
+  those of the repository's owner, members and collaborators, going by
+  GitHub's `author_association`; GitHub may not say that a private member of
+  an organization is one, and making the membership public fixes it. With
+  it, only those it lists. For anyone else the agent hears only that someone
+  wrote there.
 - **Which ticket:** the pull request must be exactly the ticket's (owner,
   repository and number). A workflow run, which names only a branch, goes by
   the branch, but never a fork's.
 - **Agents' own comments** aren't sent back. slop-bot knows the comments it
   posted itself. Agents end what they post with `gh` with an invisible line,
-  `<!-- slop-bot:<agent> -->`, as their briefing asks. The login isn't used
-  for this, as it is usually yours too. It is used for events without words,
-  such as a push.
+  `<!-- slop-bot:<agent> -->`, as their briefing asks. Anyone can copy that
+  line, so it counts only on text posted under the agents' own login. The
+  login alone isn't enough, as it is usually yours too, except for events
+  without words, such as a push.
 
 An agent that reads a public issue or pull request for itself still sees
 everything written there.
@@ -122,7 +127,7 @@ everything written there.
 Each `Event` carries `Delivery`, `Kind`, `Action`, `Repo` (`owner/name`,
 lowercased), `Number`, `PRNumber`, `IssueNumber`, `HeadSHA`, `Branch`,
 `HeadRepo`, `BaseBranch`, `Merged`, `Actor`, `ActorIsBot`, `Title`, `Body`, `ReviewState`,
-`CommentID`, `CommentBody`, `Association`, `HTMLURL` and `Timestamp`. Every field may be empty; ids and
+`CommentID`, `CommentBody`, `Author`, `Association`, `HTMLURL` and `Timestamp`. Every field may be empty; ids and
 numbers are decimal strings.
 
 | `Kind` | Actions |

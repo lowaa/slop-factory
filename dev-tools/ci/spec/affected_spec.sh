@@ -663,6 +663,21 @@ Describe 'the real repo'
     The output should not include 'slop-review'
   End
 
+  # Every consumer of the shared harness module runs for a change to it.
+  It 'selects harness and slop-bot for a change to harness'
+    When run real_affected harness/spec_probe.txt harness slop-bot slop-review slop-tickets ticketing
+    The status should be success
+    The output should eq 'harness
+slop-bot'
+  End
+
+  # The voice service shares no module with the others.
+  It 'selects slop-voice alone for a change to it'
+    When run real_affected slop-voice/spec_probe.txt harness slop-bot slop-review slop-tickets slop-voice ticketing
+    The status should be success
+    The output should eq 'slop-voice'
+  End
+
   Describe 'shared kit fixtures'
     Parameters
       testdata/go-server-kit/auth/login/testdata/local_redirect_cases.json
@@ -703,13 +718,14 @@ slop-bot'
     }
     Parameters
       dev-tools/gate/spec_probe.go 'dev-tools'
-      dev-tools/lint/revive.toml 'dev-tools dev-tools/quality slop-bot slop-review slop-review/report ticketing'
+      dev-tools/lint/revive.toml 'dev-tools dev-tools/quality slop-bot slop-review slop-review/report harness ticketing'
       dev-tools/quality/internal/testsupport/spec_probe.go 'dev-tools dev-tools/quality slop-review'
       bats/lib/repo_test/spec_probe.bash 'dev-tools slop-review'
       stylelint.config.mjs 'dev-tools'
       slop-review/spec_probe.go 'slop-review'
       slop-review/report/spec_probe.go 'slop-review slop-review/report'
-      ticketing/spec_probe.go 'slop-bot ticketing'
+      harness/spec_probe.go 'slop-bot harness'
+      ticketing/spec_probe.go 'slop-bot harness ticketing'
       .github/workflows/codeql.yml ''
     End
     It "runs $1's and no others"

@@ -135,6 +135,15 @@ something no delivery announced, it goes back to that until the next one.
 `slop-bot doctor` says which way each watched repo is heard and when its last
 delivery came, and warns when the webhook missed something.
 
+**Your inbox can hold strangers' words.** It keeps everyone's, whoever wrote
+them: [`web.github_comment_authors`](configuration.md#whose-github-words-reach-agents)
+decides only what reaches agents. Your own assistant may read your inbox
+(`slop-bot inbox -o json`), so a note that quotes someone that list doesn't pass
+(or, while it's unset, someone who isn't an owner, member or collaborator) says
+so: once at its top, and on a line of its own before each of their quotes,
+whose every line starts `> `. In JSON the message has `"quotes_strangers": true`,
+ahead of its `body`.
+
 With several machines, turn it on for a repo on the one that shares its
 tickets. On two, each sends you the same.
 

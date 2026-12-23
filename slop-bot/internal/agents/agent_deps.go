@@ -8,7 +8,7 @@ import (
 
 	"github.com/lowaa/go-server-kit/clock"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -58,7 +58,7 @@ type agentSlots interface {
 	claimed(id ident.AgentID) bool
 	answer(a *agent, want intent) bool
 	keep(a *agent, live bool) bool
-	hostDraining() bool
+	paused(ticket ident.TicketID) bool
 }
 
 // agentHost is the Manager's work an agent's effects hand on: what spans

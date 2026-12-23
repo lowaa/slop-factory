@@ -549,9 +549,12 @@ type Message struct {
 	Ticket     string                 `protobuf:"bytes,8,opt,name=ticket,proto3" json:"ticket,omitempty"`
 	Answerable bool                   `protobuf:"varint,9,opt,name=answerable,proto3" json:"answerable,omitempty"`
 	// slop-bot's own links, unlike any address in body, which may be anyone's.
-	Links         []*MessageLink `protobuf:"bytes,10,rep,name=links,proto3" json:"links,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Links []*MessageLink `protobuf:"bytes,10,rep,name=links,proto3" json:"links,omitempty"`
+	// The body quotes words written on GitHub by someone whose words aren't
+	// passed to agents: anyone can write them.
+	QuotesStrangers bool `protobuf:"varint,11,opt,name=quotes_strangers,json=quotesStrangers,proto3" json:"quotes_strangers,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *Message) Reset() {
@@ -652,6 +655,13 @@ func (x *Message) GetLinks() []*MessageLink {
 		return x.Links
 	}
 	return nil
+}
+
+func (x *Message) GetQuotesStrangers() bool {
+	if x != nil {
+		return x.QuotesStrangers
+	}
+	return false
 }
 
 type MessageLink struct {
@@ -837,7 +847,7 @@ const file_slopbot_v1_common_proto_rawDesc = "" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
 	"\x06source\x18\x02 \x01(\tR\x06source\x12\x12\n" +
 	"\x04file\x18\x03 \x01(\tR\x04file\x12\x18\n" +
-	"\aignored\x18\x04 \x01(\tR\aignored\"\x9f\x02\n" +
+	"\aignored\x18\x04 \x01(\tR\aignored\"\xca\x02\n" +
 	"\aMessage\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x12\n" +
 	"\x04from\x18\x02 \x01(\tR\x04from\x12\x0e\n" +
@@ -852,7 +862,8 @@ const file_slopbot_v1_common_proto_rawDesc = "" +
 	"answerable\x18\t \x01(\bR\n" +
 	"answerable\x12-\n" +
 	"\x05links\x18\n" +
-	" \x03(\v2\x17.slopbot.v1.MessageLinkR\x05links\"5\n" +
+	" \x03(\v2\x17.slopbot.v1.MessageLinkR\x05links\x12)\n" +
+	"\x10quotes_strangers\x18\v \x01(\bR\x0fquotesStrangers\"5\n" +
 	"\vMessageLink\x12\x14\n" +
 	"\x05label\x18\x01 \x01(\tR\x05label\x12\x10\n" +
 	"\x03url\x18\x02 \x01(\tR\x03url\"\xa1\x01\n" +

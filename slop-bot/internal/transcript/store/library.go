@@ -7,9 +7,9 @@ import (
 	"io/fs"
 	"os"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/harness"
+	"github.com/lowaa/slop-factory/harness/transcript"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
-	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
 )
 
 // Harnesses finds the implementation configured for a harness name.

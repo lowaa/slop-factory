@@ -370,6 +370,19 @@ func (s *System) ChangeWorkflow(ctx context.Context, by ident.Principal, id iden
 	})
 }
 
+// RecordWorkflowProgress implements tickets.TicketingSystem.
+func (s *System) RecordWorkflowProgress(ctx context.Context, by ident.Principal, id ident.TicketID, machine ident.MachineID, progress *tickets.WorkflowProgress) (*tickets.Workflow, error) {
+	if machine == "" {
+		return nil, fmt.Errorf("%w: recording workflow progress needs a machine", tickets.ErrInvalid)
+	}
+	if machine != s.o.Machine {
+		return nil, ErrWrongToken
+	}
+	return once(ctx, s, []any{"record-workflow-progress", by, id, machine, progress}, func(ctx context.Context) (*tickets.Workflow, error) {
+		return s.c.RecordWorkflowProgress(ctx, by, id, machine, progress)
+	})
+}
+
 // Handled tells the server which events it may prune (client.Client).
 func (s *System) Handled(ctx context.Context, upTo tickets.Cursor) error {
 	_, err := attempt(ctx, s, false, func(ctx context.Context) (struct{}, error) { return struct{}{}, s.c.Handled(ctx, upTo) })

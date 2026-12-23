@@ -15,6 +15,9 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/lowaa/go-server-kit/clock"
+	"github.com/lowaa/slop-factory/harness/registry"
+	"github.com/lowaa/slop-factory/harness/sessionhost"
+	"github.com/lowaa/slop-factory/harness/tuidriver"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/artifact"
@@ -31,9 +34,6 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/githubhook"
 	"github.com/lowaa/slop-factory/slop-bot/internal/githubwatch"
 	"github.com/lowaa/slop-factory/slop-bot/internal/gitx"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/sessionhost"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/tuidriver"
 	"github.com/lowaa/slop-factory/slop-bot/internal/lifecycle"
 	"github.com/lowaa/slop-factory/slop-bot/internal/liveconfig"
 	"github.com/lowaa/slop-factory/slop-bot/internal/mergeguard"
@@ -248,7 +248,7 @@ func (d *Daemon) open(ctx context.Context) error {
 	}); err != nil {
 		return err
 	}
-	if d.backend, err = backends.Open(ctx, &backends.Options{Config: o.Config, Paths: o.Paths, Logger: o.Logger, Clock: o.Clock,
+	if d.backend, err = backends.Open(ctx, &backends.Options{Config: o.Config, Live: d.live, Paths: o.Paths, Logger: o.Logger, Clock: o.Clock,
 		User: d.user, Machine: d.machine, Writes: d.state.Writes}); err != nil {
 		return err
 	}
@@ -317,7 +317,7 @@ func (d *Daemon) build(ctx context.Context) (*lifecycle.Group, error) {
 	}
 	d.guard = &toolGuard{
 		guard: mergeguard.New(&mergeguard.Options{
-			RequiredAssignee: d.backend.User, Machine: d.machine, Classifier: mergeguard.NewClassifier(git), Tickets: d.tickets, Grants: d.state.MergeGrants, Logger: o.Logger,
+			RequiredAssignee: d.user, Machine: d.machine, Classifier: mergeguard.NewClassifier(git), Tickets: d.tickets, Grants: d.state.MergeGrants, Logger: o.Logger,
 		}),
 		events: d.state.Events, logger: o.Logger,
 	}
@@ -502,7 +502,7 @@ func (d *Daemon) routes() {
 	ar := &agentRoutes{
 		agents: d.agents, history: d.state.Agents, inbox: d.state.Messages, asks: d.state.Messages, tickets: svc, views: views,
 		events: d.state.Events, autonomy: auto, guard: d.guard,
-		status: &statusReader{agents: d.state.Agents, live: d.agents, tickets: svc, activity: d.state.Events, reviews: d.state.Reviews,
+		status: &statusReader{user: d.user, agents: d.state.Agents, live: d.agents, tickets: svc, activity: d.state.Events, reviews: d.state.Reviews,
 			feed: d.tickets, now: o.Clock.Now,
 			debt: debts, autonomy: auto, cfg: o.Config, settings: d.live, workflow: workflowOn, triggers: d.triggers,
 			attention: d.attention(svc)},

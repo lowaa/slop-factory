@@ -57,3 +57,13 @@ func TestReviewBasesKeyedByAgent(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, ok)
 }
+
+func TestReviewBasesReportsAClosedStore(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	require.NoError(t, f.db.Close())
+	require.Error(t, f.ReviewBases.Save(ctx, ident.TicketID("1"), ident.AgentID("a"), map[string]string{"p": "h"}))
+	_, _, err := f.ReviewBases.Get(ctx, "1", "a")
+	require.Error(t, err)
+}

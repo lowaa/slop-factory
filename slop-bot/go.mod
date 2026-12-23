@@ -7,7 +7,6 @@ require (
 	charm.land/bubbletea/v2 v2.2.0
 	charm.land/lipgloss/v2 v2.1.1
 	connectrpc.com/connect/v2 v2.2.0
-	github.com/BurntSushi/toml v1.6.0
 	github.com/charmbracelet/x/ansi v0.12.0
 	github.com/charmbracelet/x/exp/golden v0.1.0
 	github.com/charmbracelet/x/exp/teatest/v2 v2.0.0-20261126095604-0c8f306be07e
@@ -16,7 +15,8 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/lowaa/go-server-kit v0.12.0
 	github.com/lowaa/go-statechart v0.8.0
-	github.com/lowaa/slop-factory/ticketing v0.0.0-20261223175606-019f12b9bbbe
+	github.com/lowaa/slop-factory/harness v0.0.0-20261223180307-2554d6ff2d0d
+	github.com/lowaa/slop-factory/ticketing v0.0.0-20261223173148-ba87c8abc62a
 	github.com/mattn/go-runewidth v0.0.31
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.1.0
@@ -36,6 +36,7 @@ require (
 	cel.dev/expr v0.25.3 // indirect
 	connectrpc.com/connect v1.21.1 // indirect
 	connectrpc.com/otelconnect v0.12.1 // indirect
+	github.com/BurntSushi/toml v1.6.0 // indirect
 	github.com/antlr4-go/antlr/v4 v4.13.1 // indirect
 	github.com/aws/aws-sdk-go-v2 v1.48.0 // indirect
 	github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.7.27 // indirect

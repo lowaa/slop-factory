@@ -68,6 +68,15 @@ func (m *Machine) Release(ctx context.Context, by ident.Principal, id ident.Tick
 	return m.System.Release(ctx, by, id, machine)
 }
 
+// RecordWorkflowProgress is System.RecordWorkflowProgress, for this machine's
+// tickets only.
+func (m *Machine) RecordWorkflowProgress(ctx context.Context, by ident.Principal, id ident.TicketID, machine ident.MachineID, progress *tickets.WorkflowProgress) (*tickets.Workflow, error) {
+	if err := tickets.CheckOwnClaim(m.id, machine); err != nil {
+		return nil, err
+	}
+	return m.System.RecordWorkflowProgress(ctx, by, id, machine, progress)
+}
+
 // onMachine refuses an agent of ticket when the calling machine doesn't
 // hold its claim.
 func (s *System) onMachine(ctx context.Context, tx sqlitex.Q, ticket int64) error {

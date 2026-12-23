@@ -42,7 +42,7 @@ func TestPatchFailureLosesTheEffects(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = st.Close() })
 	eff := &patchEffects{}
-	e := workflow.New(workflow.Options{Tickets: s, Journal: st.WorkflowJournal, Deliveries: st.WorkflowDeliveries, Sessions: st.WorkflowSessions, Effects: eff, Logger: slog.New(slog.DiscardHandler)})
+	e := workflow.New(workflow.Options{Tickets: s, Journal: st.WorkflowJournal, Sessions: st.WorkflowSessions, Effects: eff, Logger: slog.New(slog.DiscardHandler)})
 	f.reply("PATCH "+left+"/42", errors.New("gh: Bad Gateway (HTTP 502)"))
 	_, err = e.Change(ctx, ident.UserPrincipal(), "alpha:42", &tickets.WorkflowChange{Event: tickets.WorkflowMarkDone{WorkflowEventBase: patchUser()}})
 	require.Error(t, err)
@@ -76,7 +76,7 @@ func TestRefusedPatchStillStopsTheAgent(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = st.Close() })
 	eff := &patchEffects{}
-	e := workflow.New(workflow.Options{Tickets: s, Journal: st.WorkflowJournal, Deliveries: st.WorkflowDeliveries, Sessions: st.WorkflowSessions, Effects: eff, Logger: slog.New(slog.DiscardHandler)})
+	e := workflow.New(workflow.Options{Tickets: s, Journal: st.WorkflowJournal, Sessions: st.WorkflowSessions, Effects: eff, Logger: slog.New(slog.DiscardHandler)})
 	f.reply("PATCH "+left+"/42", fmt.Errorf("%w: HTTP 410", githubapi.ErrRefused))
 	_, _ = e.Change(ctx, ident.UserPrincipal(), "alpha:42", &tickets.WorkflowChange{Event: tickets.WorkflowMarkDone{WorkflowEventBase: patchUser()}})
 	wf, err := s.GetWorkflow(ctx, "alpha:42")

@@ -849,6 +849,10 @@ func writeTicket(w io.Writer, t *api.Ticket) error {
 	if t.WorkedOn != "" {
 		fmt.Fprintf(&b, "- **worked on:** %s, where its agent is\n", t.WorkedOn)
 	}
+	if t.StoppedAgent != "" {
+		fmt.Fprintf(&b, "- **agent stopped:** %s, as the ticket is %s: `slop-bot ticket assign %s` carries on, `slop-bot ticket cancel %s` ends it\n",
+			t.StoppedAgent, api.AssignmentText(t.Assignee), t.ID, t.ID)
+	}
 	if t.Blockers != nil {
 		for _, e := range t.Blockers.BlockedBy {
 			fmt.Fprintf(&b, "- waits on %s (%s, %s), added by %s\n", e.Ticket.ID, e.Ticket.Status, e.Ticket.Title, who(e.AddedBy))

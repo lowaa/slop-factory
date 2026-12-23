@@ -69,6 +69,7 @@ func (e *effective) general() {
 	e.ticketing()
 	e.add("web.enabled", strconv.FormatBool(c.Web.Enabled), "")
 	e.webAddresses()
+	e.commentAuthors()
 	e.add("artifacts.max_bytes", strconv.FormatInt(c.Artifacts.MaxBytes, 10), "")
 	e.add("artifacts.total_bytes", strconv.FormatInt(c.Artifacts.TotalBytes, 10), "")
 	e.add("log_level", c.LogLevel, "")
@@ -216,4 +217,10 @@ func (e *effective) duration(key string, d Duration, off string) {
 		note = off
 	}
 	e.add(key, ShortDuration(d.D()), note)
+}
+
+func (e *effective) commentAuthors() {
+	for _, a := range e.c.CommentAuthorLists() {
+		e.out = append(e.out, Setting{Key: a.Key(), Value: commentAuthorsValue(a.Logins), Source: a.Source, Note: commentAuthorsNote(a.Logins)})
+	}
 }

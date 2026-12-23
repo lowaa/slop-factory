@@ -22,10 +22,13 @@ guarded; see [Per harness](#per-harness) for what each leaves open.
    in-process. See the table below.)
 2. The hook asks the daemon (`slopbot.v1.HookService/CheckTool`) with the agent's
    token. The daemon classifies the command (`internal/mergeguard`). A merge
-   is allowed only when the ticket has `AutoMerge` or the user has authorised
-   one. Otherwise the hook answers `permissionDecision: deny`, with a reason
-   that tells the agent to run `ready-to-merge` and end its turn. Each refusal
-   is a `merge.refused` event.
+   is allowed only when the ticket is assigned to slop-bot's `user` and has
+   `AutoMerge` or the user has authorised one. Otherwise the hook answers
+   `permissionDecision: deny`, with a reason that tells the agent to run
+   `ready-to-merge` and end its turn; for a ticket no longer the user's, to
+   end its turn ([unassigning a ticket](concepts.md#unassigning-a-ticket)).
+   The assignment is read at the moment of the merge. Each refusal is a
+   `merge.refused` event.
 3. The user authorises with `slop-bot tell <agent|ticket> --merge [text]`, or
    with a tell whose whole text is `merge` to an agent in `waiting_merge`.
    To an agent with an open question, `merge` is an answer, not an
@@ -196,7 +199,7 @@ so nothing is cached or written to the user's rules.
 
 **The spike (codex-cli 0.172.0, the scripted model, a temp `CODEX_HOME`).**
 These are the messages, scrubbed, as recorded in
-`internal/harness/codex/testdata/turn_guarded.jsonl`:
+`harness/codex/testdata/turn_guarded.jsonl`:
 
 ```
 >> {"method":"thread/start","params":{"approvalPolicy":"untrusted","approvalsReviewer":"user","sandbox":"danger-full-access",...}}
@@ -276,7 +279,7 @@ request, the steered reason. What was measured:
 
 ### Tool names
 
-Each harness's descriptor (`internal/harness/<name>/descriptor.go`) names
+Each harness's descriptor (`harness/<name>/descriptor.go`) names
 its shell tools and its MCP naming; the hook and the adapters read a call
 into `harness.Call` with them.
 
@@ -294,7 +297,7 @@ as the merging-verb rule has always read it.
 
 - `internal/mergeguard`: the classifier (of canonical `harness.Call`s), the
   daemon-side `Guard`, and the hook (`RunHook`)
-- `internal/harness/gate.go`: the contract, `harness.ToolGate` and
+- `harness/gate.go`: the contract, `harness.ToolGate` and
   `harness.Call`, and the MCP namings; each harness's names are in its
   registry descriptor
 - `internal/cli/hook.go`: `slop-bot hook pre-tool [--harness <name>]` and `slop-bot hook tui`.
@@ -305,8 +308,8 @@ as the merging-verb rule has always read it.
 - `internal/agents/merge.go`: `AuthoriseMerge`, and clearing the grant when
   the ticket ends
 - `internal/state/merge_grants.go`: the `merge_grants` table
-- `internal/harness/claudecode`, `internal/harness/pi`: the hook wiring
-- `internal/harness/agy`, `internal/harness/tuidriver`: agy's sidecar hook
+- `harness/claudecode`, `harness/pi`: the hook wiring
+- `harness/agy`, `harness/tuidriver`: agy's sidecar hook
   and the TUI kit's guard
-- `internal/harness/codex/approvals.go`: Codex's approvals answered with the
+- `harness/codex/approvals.go`: Codex's approvals answered with the
   guard's verdict

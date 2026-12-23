@@ -7,10 +7,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/harness/codex"
+	"github.com/lowaa/slop-factory/harness/conformance/scripted"
+	"github.com/lowaa/slop-factory/harness/scriptedmodel"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/codex"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/conformance/scripted"
-	"github.com/lowaa/slop-factory/slop-bot/internal/scriptedmodel"
 )
 
 // The scenarios each harness runs, end to end through the daemon. Each

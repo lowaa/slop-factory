@@ -6,8 +6,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	_ "github.com/lowaa/slop-factory/harness/builtin"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
-	_ "github.com/lowaa/slop-factory/slop-bot/internal/harness/builtin"
 	"github.com/lowaa/slop-factory/slop-bot/internal/hosts"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )

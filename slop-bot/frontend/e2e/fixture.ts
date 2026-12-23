@@ -52,7 +52,7 @@ export function fixture(options: { attachLease?: string; require?: string; uiDir
     symlinkSync(executable("git"), join(bin, "git"));
     execFileSync(go, ["build", "-trimpath", "-o", binary, "./cmd/slop-bot"], { cwd: app });
     // Reuse the adapter's scripted RPC peer. No model, Node or tmux in PATH.
-    execFileSync(go, ["test", "-c", "-o", join(bin, "pi"), "./internal/harness/pi"], { cwd: app });
+    execFileSync(go, ["test", "-c", "-o", join(bin, "pi"), "../harness/pi"], { cwd: app });
     run("git", "init", "-q", "-b", "main", "seed");
     run("git", "-C", "seed", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
       "commit", "-qm", "Fixture", "--allow-empty");

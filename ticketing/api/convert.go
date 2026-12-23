@@ -482,8 +482,11 @@ func EncodeWorkflow(w *tickets.Workflow) *pb.Workflow {
 	return &pb.Workflow{
 		Ticket: string(w.Ticket), Stage: string(w.Stage), Ctx: EncodeWorkflowContext(&w.Ctx),
 		Parent: string(w.Parent), Epic: string(w.Epic),
-		Messages:  mapSlice(w.Messages, func(m tickets.WorkflowMessage) *pb.WorkflowMessage { return EncodeWorkflowMessage(&m) }),
-		CreatedAt: encodeTime(w.CreatedAt), UpdatedAt: encodeTime(w.UpdatedAt),
+		Messages:           mapSlice(w.Messages, func(m tickets.WorkflowMessage) *pb.WorkflowMessage { return EncodeWorkflowMessage(&m) }),
+		CreatedAt:          encodeTime(w.CreatedAt),
+		UpdatedAt:          encodeTime(w.UpdatedAt),
+		DeliveredMessageId: w.DeliveredMessageID,
+		AppliedEffects:     w.AppliedEffects,
 	}
 }
 
@@ -494,8 +497,11 @@ func DecodeWorkflow(w *pb.Workflow) *tickets.Workflow {
 	return &tickets.Workflow{
 		Ticket: ident.TicketID(w.GetTicket()), Stage: tickets.Stage(w.GetStage()),
 		Ctx: DecodeWorkflowContext(w.GetCtx()), Parent: ident.TicketID(w.GetParent()), Epic: ident.TicketID(w.GetEpic()),
-		Messages:  mapSlice(w.GetMessages(), func(m *pb.WorkflowMessage) tickets.WorkflowMessage { return *DecodeWorkflowMessage(m) }),
-		CreatedAt: decodeTime(w.GetCreatedAt()), UpdatedAt: decodeTime(w.GetUpdatedAt()),
+		Messages:           mapSlice(w.GetMessages(), func(m *pb.WorkflowMessage) tickets.WorkflowMessage { return *DecodeWorkflowMessage(m) }),
+		CreatedAt:          decodeTime(w.GetCreatedAt()),
+		UpdatedAt:          decodeTime(w.GetUpdatedAt()),
+		DeliveredMessageID: w.GetDeliveredMessageId(),
+		AppliedEffects:     w.GetAppliedEffects(),
 	}
 }
 

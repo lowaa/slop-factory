@@ -1,6 +1,7 @@
 package reviews_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"log/slog"
@@ -558,18 +559,24 @@ func TestBranchReviewsErrsWhenAForgeCantBeAsked(t *testing.T) {
 type failingAgents struct{}
 
 func (failingAgents) LatestForTicket(context.Context, ident.TicketID) (*state.Agent, error) {
-	return nil, errors.New("agents store is down")
+	return nil, errors.New("database is locked")
 }
 
-func TestARefreshThatCantReadTheAgentReturnsNothing(t *testing.T) {
+// Not knowing which repos a ticket is in is logged, and nobody is told that
+// it has a review.
+func TestATicketWhoseAgentCantBeReadHasNoReviews(t *testing.T) {
 	t.Parallel()
-	clk := clock.NewFake(t0)
-	st := state.New(sqlitextest.Open(t, state.Migrations()), clk)
-	t.Cleanup(func() { _ = st.Close() })
+	ff := &fakeForge{byBranch: map[string]*forge.Review{"slop-bot/t7/work": open(34, appPR, "slop-bot/t7/work")}}
+	f := newFixtureOf(t, ff, "app")
+	var logs bytes.Buffer
 	svc := reviews.New(&reviews.Options{
-		Store: st.Reviews, Agents: failingAgents{}, Git: &fakeGit{}, Forges: fakeForges{&fakeForge{}}, Repos: fakeRepos{},
-		Logger: slog.New(slog.DiscardHandler), Clock: clk,
+		Store: failingStore{}, Agents: failingAgents{}, Git: f.git, Forges: fakeForges{ff},
+		Repos:  fakeRepos{"app": {Name: "app", Path: "/src/app"}},
+		Logger: slog.New(slog.NewTextHandler(&logs, nil)), Clock: f.clock,
 	})
 	t.Cleanup(svc.Close)
 	assert.Empty(t, svc.Refresh(t.Context(), "7"))
+	assert.Contains(t, logs.String(), "database is locked")
+	found, _ := ff.calls()
+	assert.Empty(t, found)
 }

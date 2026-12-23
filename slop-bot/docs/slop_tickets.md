@@ -31,6 +31,8 @@ limits.
   Otherwise the ticket waits for a host that does, and says why.
 - A host claims a ticket before it starts an agent on it. The server gives a
   claim to one host, so two can't work the same ticket.
+- A ticket unassigned, or given to someone else, on any host has its agent
+  [stopped](concepts.md#unassigning-a-ticket) by the host that runs it.
 - `ticket show`, `ticket list` and the browser say which other host works a
   ticket. You can comment on it, block it, resolve its discussion or cancel it
   from anywhere. What is for its agent (`tell`, `ticket move`, `transcript`,

@@ -50,6 +50,8 @@ func (f *forgeDaemon) workflowTicket(title string, w *tickets.Workflow) ident.Ti
 	}
 	_, err = f.Daemon.tickets.ImportWorkflow(f.t.Context(), ident.UserPrincipal(), w)
 	require.NoError(f.t, err)
+	_, err = f.Daemon.tickets.Claim(f.t.Context(), ident.UserPrincipal(), id, &tickets.Machine{ID: f.Daemon.machine})
+	require.NoError(f.t, err)
 	return id
 }
 

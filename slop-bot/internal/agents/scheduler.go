@@ -232,10 +232,14 @@ func (m *Manager) sync(ctx context.Context, ticket ident.TicketID) error {
 	switch {
 	case errors.Is(err, tickets.ErrNotFound):
 		t = nil
+		m.slots.setUnassigned(ticket, false)
 	case err != nil:
 		return err
-	case m.shouldEnd(t):
+	case t.Status.Terminal():
 		m.background.forget(t.ID)
+		// A stop for its assignment ends with it: reopened, its next agent
+		// starts afresh.
+		m.slots.setUnassigned(t.ID, false)
 		if err := m.endedTicket(ctx, t); err != nil {
 			return err
 		}
@@ -255,8 +259,11 @@ func (m *Manager) sync(ctx context.Context, ticket ident.TicketID) error {
 	if m.leftToItself(a.ID) {
 		return nil
 	}
-	if m.shouldEnd(t) {
+	if t.Status.Terminal() {
 		m.endForTicket(ctx, a, t.Status)
+		return nil
+	}
+	if m.syncAssignment(ctx, a, t) {
 		return nil
 	}
 	if t, err = m.syncShared(ctx, a, t); err != nil || t == nil {
@@ -345,12 +352,11 @@ func (m *Manager) endNow(ctx context.Context, a *state.Agent, end agentfsm.End) 
 	}
 }
 
+// shouldEnd reports whether t has nothing more for an agent here to do:
+// it has ended, or isn't the user's. Only an ended one ends its agent; one
+// that isn't the user's has it stopped (syncAssignment).
 func (m *Manager) shouldEnd(t *tickets.Ticket) bool {
 	return t.Status.Terminal() || m.lostAssignment(t)
-}
-
-func (m *Manager) lostAssignment(t *tickets.Ticket) bool {
-	return m.opts.RequireAssignment && t.AssigneeID != m.opts.User
 }
 
 // A remote issue scan already wrote a snapshot before emitting the event.
@@ -366,7 +372,7 @@ func (m *Manager) syncTicket(ctx context.Context, id ident.TicketID) (*tickets.T
 
 func endReason(st tickets.Status) string {
 	if !st.Terminal() {
-		return "the ticket is no longer assigned to this user"
+		return "the ticket is no longer assigned to slop-bot's user"
 	}
 	if st == tickets.StatusDone {
 		return agentfsm.EndMarkedDone
@@ -444,6 +450,7 @@ func (m *Manager) evaluate(ctx context.Context) {
 		m.drainHost(ctx)
 		return
 	}
+	m.wakeAt(m.slots.pauseAgents())
 	m.autoMove(ctx)
 	m.watchNetwork(ctx)
 	var background []ident.AgentID

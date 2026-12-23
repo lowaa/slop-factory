@@ -5,7 +5,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpchost"
+	"github.com/lowaa/slop-factory/harness/rpchost"
 )
 
 // rpcHostCmd is the wrapper a programmatic harness runs under in its tmux

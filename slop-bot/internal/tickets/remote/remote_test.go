@@ -24,8 +24,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/harness/testwait"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
-	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/ticketservertest"
 	"github.com/lowaa/slop-factory/ticketing/conformance"
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -72,6 +72,10 @@ func (h *hosts) Claim(ctx context.Context, by ident.Principal, id ident.TicketID
 
 func (h *hosts) Release(ctx context.Context, by ident.Principal, id ident.TicketID, m ident.MachineID) (*tickets.Ticket, error) {
 	return h.on(m).Release(ctx, by, id, m)
+}
+
+func (h *hosts) RecordWorkflowProgress(ctx context.Context, by ident.Principal, id ident.TicketID, m ident.MachineID, p *tickets.WorkflowProgress) (*tickets.Workflow, error) {
+	return h.on(m).RecordWorkflowProgress(ctx, by, id, m, p)
 }
 
 type backend struct {
@@ -581,3 +585,20 @@ func TestAWriteTheCallerNamedIsMadeOnceUnderThatName(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// Only this machine's own progress can be recorded: the server takes the
+// machine from the token, so another's name would be passed over in silence.
+func TestProgressIsOnlyRecordedAsThisMachine(t *testing.T) {
+	t.Parallel()
+	srv := ticketservertest.New(t)
+	s := open(t, options(t, srv.URL(), srv.TokenFile("ada", "m1")))
+	for name, tc := range map[string]struct {
+		machine ident.MachineID
+		want    error
+	}{"no machine": {"", tickets.ErrInvalid}, "another machine": {"m2", ErrWrongToken}} {
+		t.Run(name, func(t *testing.T) {
+			_, err := s.RecordWorkflowProgress(t.Context(), user, "1", tc.machine, &tickets.WorkflowProgress{DeliveredMessageID: 1})
+			require.ErrorIs(t, err, tc.want)
+		})
+	}
+}

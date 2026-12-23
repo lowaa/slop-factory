@@ -1,0 +1,167 @@
+package workflow
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
+)
+
+// aTicketWithMessage leaves one workflow message waiting on the row.
+func aTicketWithMessage(t *testing.T, tix tickets.TicketingSystem) ident.TicketID {
+	t.Helper()
+	ctx := context.Background()
+	user := ident.UserPrincipal()
+	tk, err := tix.Create(ctx, user, &tickets.NewTicket{Title: "t", Status: tickets.StatusOpen})
+	require.NoError(t, err)
+	_, err = tix.ImportWorkflow(ctx, user, &tickets.Workflow{
+		Ticket: tk.ID, Stage: tickets.StageDevWorking,
+		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Dev: "dev", Lead: "lead"},
+	})
+	require.NoError(t, err)
+	_, err = tix.ChangeWorkflow(ctx, ident.AgentPrincipal("dev", tk.ID), tk.ID, &tickets.WorkflowChange{
+		Event: tickets.WorkflowSubmit{WorkflowEventBase: tickets.WorkflowEventBase{
+			Who: tickets.Actor{Kind: tickets.ActorAgent, Agent: "dev"}},
+			PRs: []tickets.PullRequest{{ID: "pr", Head: "h"}}},
+		Message: &tickets.NewWorkflowMessage{Body: "HANDOVER"},
+	})
+	require.NoError(t, err)
+	return tk.ID
+}
+
+// A refused close counts as pending: the ticket's messages stay held back by
+// both RetryTicket and Resume until the user ends the discussion.
+func TestDiscussionWaitingEntryHoldsMessagesUntilResolved(t *testing.T) {
+	for _, retry := range []string{"RetryTicket", "Resume"} {
+		t.Run(retry, func(t *testing.T) {
+			ctx, log, st, _, tix := openEngineTest(t)
+			user := ident.UserPrincipal()
+			id := aTicketWithMessage(t, tix)
+			status := tickets.StatusDiscussion
+			_, err := tix.Update(ctx, user, id, &tickets.TicketChange{Status: &status})
+			require.NoError(t, err)
+			h := &tally{}
+			eng := New(Options{Tickets: tix, Journal: st.WorkflowJournal,
+				Sessions: st.WorkflowSessions, Effects: h, Logger: log})
+
+			_, err = eng.Change(ctx, ident.AgentPrincipal("lead", id), id, &tickets.WorkflowChange{
+				Event: tickets.WorkflowCancel{WorkflowEventBase: tickets.WorkflowEventBase{
+					Who: tickets.Actor{Kind: tickets.ActorAgent, Agent: "lead"}}},
+			})
+			require.ErrorIs(t, err, tickets.ErrWorkflowRefused)
+			entries, err := st.WorkflowJournal.ForTicket(ctx, id)
+			require.NoError(t, err)
+			require.Len(t, entries, 1)
+			require.Equal(t, state.WorkflowWaiting, entries[0].State)
+
+			retryNow := eng.RetryTicket
+			if retry == "Resume" {
+				retryNow = func(ctx context.Context, id ident.TicketID) { assert.NoError(t, eng.Resume(ctx)) }
+			}
+			retryNow(ctx, id)
+			assert.Empty(t, h.messages, "messages wait for the discussion to end")
+
+			inProgress := tickets.StatusInProgress
+			_, err = tix.Update(ctx, user, id, &tickets.TicketChange{Status: &inProgress})
+			require.NoError(t, err)
+			retryNow(ctx, id)
+			assert.Equal(t, []string{"HANDOVER"}, h.messages)
+			entries, err = st.WorkflowJournal.ForTicket(ctx, id)
+			require.NoError(t, err)
+			assert.Empty(t, entries)
+		})
+	}
+}
+
+type failOnEffect struct {
+	*tally
+	fail tickets.Effect
+}
+
+func (f *failOnEffect) WorkflowEffect(ctx context.Context, id ident.TicketID, ev tickets.WorkflowEvent, wf *tickets.Workflow, e tickets.Effect, children []ident.TicketID) error {
+	if e == f.fail {
+		return errors.New("effect failed")
+	}
+	return f.tally.WorkflowEffect(ctx, id, ev, wf, e, children)
+}
+
+func seedEntry(t *testing.T, st *state.State, id ident.TicketID, requestID string, change *tickets.WorkflowChange, entry *state.WorkflowJournalEntry) {
+	t.Helper()
+	ctx := context.Background()
+	changeJSON, err := encodeChange(change)
+	require.NoError(t, err)
+	principalJSON, err := encodePrincipal(ident.UserPrincipal())
+	require.NoError(t, err)
+	entry.RequestID = requestID
+	entry.TicketID = id
+	entry.Principal = principalJSON
+	entry.Change = changeJSON
+	require.NoError(t, st.WorkflowJournal.Put(ctx, entry))
+}
+
+// An entry with some effects applied holds the ticket's messages back.
+func TestPartWayEffectsHoldMessagesBack(t *testing.T) {
+	ctx, log, st, _, tix := openEngineTest(t)
+	id := aTicketWithMessage(t, tix)
+	change := &tickets.WorkflowChange{Event: tickets.WorkflowPRMerged{
+		WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorSystem}}, PR: "pr", Head: "h"}}
+	seedEntry(t, st, id, "part-way", change, &state.WorkflowJournalEntry{
+		State: state.WorkflowEffects, Applied: 1,
+		Effects: []string{string(tickets.EffectStopLiveAgents), string(tickets.EffectTellUserMergedWithoutReview)},
+	})
+	h := &failOnEffect{tally: &tally{}, fail: tickets.EffectTellUserMergedWithoutReview}
+	eng := New(Options{Tickets: tix, Journal: st.WorkflowJournal,
+		Sessions: st.WorkflowSessions, Effects: h, Logger: log})
+	eng.RetryTicket(ctx, id)
+	assert.Empty(t, h.messages, "effects are part-way done, so the messages wait")
+
+	h.fail = ""
+	eng.RetryTicket(ctx, id)
+	assert.Equal(t, []string{"HANDOVER"}, h.messages)
+}
+
+// A plain pending entry applied nothing, so it does not hold messages back.
+func TestPendingEntryDoesNotHoldMessagesBack(t *testing.T) {
+	ctx, log, st, _, tix := openEngineTest(t)
+	id := aTicketWithMessage(t, tix)
+	change := &tickets.WorkflowChange{Event: tickets.WorkflowCancel{
+		WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorUser}}}}
+	seedEntry(t, st, id, "pending", change, &state.WorkflowJournalEntry{State: state.WorkflowPending})
+	h := &tally{}
+	eng := New(Options{Tickets: &unreachableTickets{TicketingSystem: tix}, Journal: st.WorkflowJournal,
+		Sessions: st.WorkflowSessions, Effects: h, Logger: log})
+	eng.RetryTicket(ctx, id)
+	assert.Equal(t, []string{"HANDOVER"}, h.messages)
+	entries, err := st.WorkflowJournal.ForTicket(ctx, id)
+	require.NoError(t, err)
+	assert.Len(t, entries, 1, "the pending entry stays for a later retry")
+}
+
+type unreachableTickets struct{ tickets.TicketingSystem }
+
+func (unreachableTickets) ChangeWorkflow(context.Context, ident.Principal, ident.TicketID, *tickets.WorkflowChange) (*tickets.WorkflowResult, error) {
+	return nil, tickets.ErrUnreachable
+}
+
+// An entry whose effects have not started holds nothing back either.
+func TestEffectsNotStartedDoNotHoldMessagesBack(t *testing.T) {
+	ctx, log, st, _, tix := openEngineTest(t)
+	id := aTicketWithMessage(t, tix)
+	change := &tickets.WorkflowChange{Event: tickets.WorkflowPRMerged{
+		WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorSystem}}, PR: "pr", Head: "h"}}
+	seedEntry(t, st, id, "unstarted", change, &state.WorkflowJournalEntry{
+		State: state.WorkflowEffects, Applied: 0,
+		Effects: []string{string(tickets.EffectTellUserMergedWithoutReview)},
+	})
+	h := &failOnEffect{tally: &tally{}, fail: tickets.EffectTellUserMergedWithoutReview}
+	eng := New(Options{Tickets: tix, Journal: st.WorkflowJournal,
+		Sessions: st.WorkflowSessions, Effects: h, Logger: log})
+	eng.RetryTicket(ctx, id)
+	assert.Equal(t, []string{"HANDOVER"}, h.messages)
+}

@@ -8,10 +8,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/harness/fake"
+	"github.com/lowaa/slop-factory/harness/testwait"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
-	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 	pb "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -100,7 +100,7 @@ func TestWebMerge(t *testing.T) {
 	t.Parallel()
 	ctx, p := t.Context(), testPaths(t)
 	b := openBrowser(t, p)
-	id := b.file(t, &api.NewTicket{Title: "Review"})
+	id := usersTicket(t, b.cli, &api.NewTicket{Title: "Review"})
 	liveAgent(t, b.d, p, id)
 	_, err := b.d.state.Agents.SetState(ctx, &state.Transition{Agent: "a1", To: state.StateWaitingMerge})
 	require.NoError(t, err)

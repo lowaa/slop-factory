@@ -71,7 +71,7 @@ func TestReplayAppliesStoredEffectsAndResumeToleratesOutages(t *testing.T) {
 	require.NoError(t, err)
 
 	eng := New(Options{
-		Tickets: tix, Journal: st.WorkflowJournal, Deliveries: st.WorkflowDeliveries,
+		Tickets: tix, Journal: st.WorkflowJournal,
 		Sessions: st.WorkflowSessions, Effects: noEffects{}, Logger: log,
 	})
 	by := ident.UserPrincipal()
@@ -166,7 +166,7 @@ func TestReplayRefusalAfterAppliedKeepsOwedEffects(t *testing.T) {
 	entry := &state.WorkflowJournalEntry{RequestID: "lost-reply", TicketID: tk.ID, Principal: principalJSON, Change: changeJSON, State: state.WorkflowPending, Meta: meta}
 	require.NoError(t, st.WorkflowJournal.Put(ctx, entry))
 	rec := &effectRecorder{}
-	eng := New(Options{Tickets: refuseTickets{tix}, Journal: st.WorkflowJournal, Deliveries: st.WorkflowDeliveries,
+	eng := New(Options{Tickets: refuseTickets{tix}, Journal: st.WorkflowJournal,
 		Sessions: st.WorkflowSessions, Effects: rec, Logger: log})
 	require.NoError(t, eng.Resume(ctx))
 	assert.Equal(t, []tickets.Effect{tickets.EffectStopLiveAgents}, rec.mu)

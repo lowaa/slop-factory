@@ -8,15 +8,15 @@ import (
 
 	"github.com/spf13/cobra"
 
+	sbharness "github.com/lowaa/slop-factory/harness"
+	"github.com/lowaa/slop-factory/harness/registry"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/gitx"
-	sbharness "github.com/lowaa/slop-factory/slop-bot/internal/harness"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
 	"github.com/lowaa/slop-factory/slop-bot/internal/mergeguard"
 
 	// The harnesses whose tool names a hook reads, in registry.Builtin.
-	_ "github.com/lowaa/slop-factory/slop-bot/internal/harness/builtin"
+	_ "github.com/lowaa/slop-factory/harness/builtin"
 )
 
 // hookAskTimeout bounds the hook's question to the daemon, which answers

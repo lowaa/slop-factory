@@ -144,6 +144,10 @@ func (f *fleet) Release(ctx context.Context, by ident.Principal, id ident.Ticket
 	return f.on(m).Release(ctx, by, id, m)
 }
 
+func (f *fleet) RecordWorkflowProgress(ctx context.Context, by ident.Principal, id ident.TicketID, m ident.MachineID, p *tickets.WorkflowProgress) (*tickets.Workflow, error) {
+	return f.on(m).RecordWorkflowProgress(ctx, by, id, m, p)
+}
+
 // Open implements conformance.Backend.
 func (r *rig) Open(t *testing.T) tickets.TicketingSystem {
 	t.Helper()

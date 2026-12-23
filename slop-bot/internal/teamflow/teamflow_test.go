@@ -114,8 +114,7 @@ func newFlowFixture(t *testing.T) *flowFixture {
 	eff := &effects{}
 	req := machineTickets{tix}
 	m := New(Options{
-		Tickets: req, Journal: st.WorkflowJournal, Deliveries: st.WorkflowDeliveries,
-		Sessions: st.WorkflowSessions, Effects: eff, Logger: log,
+		Tickets: req, Journal: st.WorkflowJournal, Sessions: st.WorkflowSessions, Effects: eff, Logger: log,
 	})
 	return &flowFixture{t: t, tix: tix, req: req, st: st, flow: m, effect: eff}
 }
@@ -352,8 +351,7 @@ func TestMessagesAreDeliveredOnceAndRebuiltFromTheWorkflowRowOnRestart(t *testin
 	// row and delivers the message once.
 	restartEff := &effects{}
 	restart := New(Options{
-		Tickets: f.req, Journal: f.st.WorkflowJournal, Deliveries: f.st.WorkflowDeliveries,
-		Sessions: f.st.WorkflowSessions, Effects: restartEff, Logger: slog.New(slog.DiscardHandler),
+		Tickets: f.req, Journal: f.st.WorkflowJournal, Sessions: f.st.WorkflowSessions, Effects: restartEff, Logger: slog.New(slog.DiscardHandler),
 	})
 	require.NoError(t, restart.Resume(ctx))
 	require.Len(t, restartEff.msgs, 1)

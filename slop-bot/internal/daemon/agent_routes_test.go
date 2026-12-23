@@ -31,9 +31,8 @@ func startAgentDaemon(t *testing.T) *started {
 	d := newDaemon(t, p)
 	run(t, d, p)
 	user := userClient(p)
-	tk, err := control.Call(context.Background(), user, api.CreateTicketRoute, &api.NewTicket{Title: "t", Status: "open"})
-	require.NoError(t, err)
-	return &started{d: d, user: user, agent: liveAgent(t, d, p, tk.ID), ticket: tk.ID}
+	id := usersTicket(t, user, &api.NewTicket{Title: "t"})
+	return &started{d: d, user: user, agent: liveAgent(t, d, p, id), ticket: id}
 }
 
 // payloadOf decodes an event's payload as the type its event type documents.
@@ -200,6 +199,45 @@ func TestThePreToolRouteRefusesAnAgentsMergeAndRecordsIt(t *testing.T) {
 	}
 	require.Len(t, recorded, 1, "one refusal, one event")
 	assert.Equal(t, "pr_merge", recorded[0].Kind)
+}
+
+// Whatever the ticketing system (the local store here), the merge guard
+// holds an agent to slop-bot's user: the merge of a ticket unassigned, or
+// given to someone else, is refused at the moment of the merge, AutoMerge
+// or not.
+func TestThePreToolRouteRefusesTheMergeOfATicketNoLongerTheUsers(t *testing.T) {
+	t.Parallel()
+	p := testPaths(t)
+	d := newDaemon(t, p)
+	run(t, d, p)
+	ctx := context.Background()
+	user := userClient(p)
+	auto := true
+	tk, err := control.Call(ctx, user, api.CreateTicketRoute, &api.NewTicket{Title: "t", Status: "open", AutoMerge: &auto})
+	require.NoError(t, err)
+	agent := liveAgent(t, d, p, tk.ID)
+	assign := func(who string) {
+		t.Helper()
+		_, err := control.Call(ctx, user, api.AssignRoute, &api.Assign{Assignee: who}, control.Params(tk.ID))
+		require.NoError(t, err)
+	}
+	merge := func() *api.PreToolVerdict {
+		t.Helper()
+		v, err := control.Call(ctx, agent, api.PreToolRoute, &api.PreTool{Tool: "Bash", Command: "gh pr merge 12", Cwd: "/"})
+		require.NoError(t, err)
+		return v
+	}
+
+	assign("me")
+	assert.True(t, merge().Allow, "the user's AutoMerge ticket merges")
+	for _, who := range []string{"", "grace"} {
+		assign(who)
+		v := merge()
+		assert.False(t, v.Allow, "assigned to %q", who)
+		assert.Contains(t, v.Reason, "isn't assigned to "+string(d.user)+" any more")
+	}
+	assign("me")
+	assert.True(t, merge().Allow, "the user's again")
 }
 
 func TestTheStatusRouteListsTheLiveAgentsWithTheirTickets(t *testing.T) {

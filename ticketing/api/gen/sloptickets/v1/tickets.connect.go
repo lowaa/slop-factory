@@ -73,6 +73,9 @@ const (
 	// TicketingServiceChangeWorkflowProcedure is the procedure name of the TicketingService's
 	// ChangeWorkflow RPC.
 	TicketingServiceChangeWorkflowProcedure = "/sloptickets.v1.TicketingService/ChangeWorkflow"
+	// TicketingServiceRecordWorkflowProgressProcedure is the procedure name of the TicketingService's
+	// RecordWorkflowProgress RPC.
+	TicketingServiceRecordWorkflowProgressProcedure = "/sloptickets.v1.TicketingService/RecordWorkflowProgress"
 	// TicketingServiceClaimTicketProcedure is the procedure name of the TicketingService's ClaimTicket
 	// RPC.
 	TicketingServiceClaimTicketProcedure = "/sloptickets.v1.TicketingService/ClaimTicket"
@@ -206,6 +209,13 @@ var (
 			Procedure:  TicketingServiceChangeWorkflowProcedure,
 		}
 	})
+	ticketingServiceRecordWorkflowProgressSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     File_sloptickets_v1_tickets_proto.Services().ByName("TicketingService").Methods().ByName("RecordWorkflowProgress"),
+			Procedure:  TicketingServiceRecordWorkflowProgressProcedure,
+		}
+	})
 	ticketingServiceClaimTicketSpec = sync.OnceValue(func() connect.Spec {
 		return connect.Spec{
 			StreamType: connect.StreamTypeUnary,
@@ -259,6 +269,7 @@ type TicketingServiceClient interface {
 	EnsureWorkflow(context.Context, *EnsureWorkflowRequest) (*EnsureWorkflowResponse, error)
 	ImportWorkflow(context.Context, *ImportWorkflowRequest) (*ImportWorkflowResponse, error)
 	ChangeWorkflow(context.Context, *ChangeWorkflowRequest) (*ChangeWorkflowResponse, error)
+	RecordWorkflowProgress(context.Context, *RecordWorkflowProgressRequest) (*RecordWorkflowProgressResponse, error)
 	ClaimTicket(context.Context, *ClaimTicketRequest) (*ClaimTicketResponse, error)
 	ReleaseTicket(context.Context, *ReleaseTicketRequest) (*ReleaseTicketResponse, error)
 	// FollowEvents is the feed after a cursor, for as long as the caller reads
@@ -321,6 +332,7 @@ type TicketingServiceHandler interface {
 	EnsureWorkflow(context.Context, *EnsureWorkflowRequest) (*EnsureWorkflowResponse, error)
 	ImportWorkflow(context.Context, *ImportWorkflowRequest) (*ImportWorkflowResponse, error)
 	ChangeWorkflow(context.Context, *ChangeWorkflowRequest) (*ChangeWorkflowResponse, error)
+	RecordWorkflowProgress(context.Context, *RecordWorkflowProgressRequest) (*RecordWorkflowProgressResponse, error)
 	ClaimTicket(context.Context, *ClaimTicketRequest) (*ClaimTicketResponse, error)
 	ReleaseTicket(context.Context, *ReleaseTicketRequest) (*ReleaseTicketResponse, error)
 	// FollowEvents is the feed after a cursor, for as long as the caller reads
@@ -355,6 +367,7 @@ func RegisterTicketingServiceHandler(server *connect.Server, svc TicketingServic
 		connect.Method{Spec: ticketingServiceEnsureWorkflowSpec(), Handler: adapter.ensureWorkflow},
 		connect.Method{Spec: ticketingServiceImportWorkflowSpec(), Handler: adapter.importWorkflow},
 		connect.Method{Spec: ticketingServiceChangeWorkflowSpec(), Handler: adapter.changeWorkflow},
+		connect.Method{Spec: ticketingServiceRecordWorkflowProgressSpec(), Handler: adapter.recordWorkflowProgress},
 		connect.Method{Spec: ticketingServiceClaimTicketSpec(), Handler: adapter.claimTicket},
 		connect.Method{Spec: ticketingServiceReleaseTicketSpec(), Handler: adapter.releaseTicket},
 		connect.Method{Spec: ticketingServiceFollowEventsSpec(), Handler: adapter.followEvents},
@@ -447,6 +460,10 @@ func (UnimplementedTicketingServiceHandler) ImportWorkflow(context.Context, *Imp
 
 func (UnimplementedTicketingServiceHandler) ChangeWorkflow(context.Context, *ChangeWorkflowRequest) (*ChangeWorkflowResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "sloptickets.v1.TicketingService.ChangeWorkflow is not implemented")
+}
+
+func (UnimplementedTicketingServiceHandler) RecordWorkflowProgress(context.Context, *RecordWorkflowProgressRequest) (*RecordWorkflowProgressResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "sloptickets.v1.TicketingService.RecordWorkflowProgress is not implemented")
 }
 
 func (UnimplementedTicketingServiceHandler) ClaimTicket(context.Context, *ClaimTicketRequest) (*ClaimTicketResponse, error) {
@@ -600,6 +617,14 @@ func (c *ticketingServiceClient) ImportWorkflow(ctx context.Context, req *Import
 func (c *ticketingServiceClient) ChangeWorkflow(ctx context.Context, req *ChangeWorkflowRequest) (*ChangeWorkflowResponse, error) {
 	var res ChangeWorkflowResponse
 	if err := c.client.CallUnary(ctx, ticketingServiceChangeWorkflowSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *ticketingServiceClient) RecordWorkflowProgress(ctx context.Context, req *RecordWorkflowProgressRequest) (*RecordWorkflowProgressResponse, error) {
+	var res RecordWorkflowProgressResponse
+	if err := c.client.CallUnary(ctx, ticketingServiceRecordWorkflowProgressSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -837,6 +862,18 @@ func (h ticketingServiceHandler) changeWorkflow(ctx context.Context, _ connect.S
 		return err
 	}
 	res, err := h.svc.ChangeWorkflow(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h ticketingServiceHandler) recordWorkflowProgress(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req RecordWorkflowProgressRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.RecordWorkflowProgress(ctx, &req)
 	if err != nil {
 		return err
 	}

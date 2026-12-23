@@ -11,11 +11,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/harness"
+	"github.com/lowaa/slop-factory/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentstore"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -346,6 +346,9 @@ func TestARecoveryWhoseCountCantBeWrittenIsTried(t *testing.T) {
 	f := newFixture(t, "")
 	tk := f.noAgentTicket()
 	a := f.deadAgent(tk)
+	// The user's, so its recovery resumes it; its dead agent has it, so
+	// nothing else starts for it.
+	f.assign(tk.ID, "ada")
 	f.failOn("BEFORE UPDATE OF recoveries ON agent_runs")
 
 	f.mgr.Recover(f.ctx(), a.ID)

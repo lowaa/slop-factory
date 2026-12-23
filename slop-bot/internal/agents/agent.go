@@ -11,9 +11,9 @@ import (
 	"github.com/lowaa/go-statechart"
 	"github.com/lowaa/go-statechart/chartactor"
 
+	"github.com/lowaa/slop-factory/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentstore"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
@@ -291,8 +291,10 @@ func (a *agent) afterEvent(ctx context.Context, h *agentHandled) {
 		a.deps.logger.Warn("agents: an event the agent's machine couldn't take", "agent", a.id, "event", h.Event.Kind(), "err", h.Err)
 	}
 	st := agentfsm.StatusOf(h.View, h.Ctx)
-	// Any way an agent comes to rest is one a drain of the host waits for.
-	if st.Pausable && !a.status.Load().Pausable {
+	// Any way an agent comes to rest is one a drain of the host waits for;
+	// a turn that may be cut is one a ticket no longer the user's is.
+	was := a.status.Load()
+	if st.Pausable && !was.Pausable || st.Cuttable && !was.Cuttable && a.deps.slots.paused(a.ticket) {
 		a.afterPublish.add(agentfsm.KickScheduler{})
 	}
 	a.publish(&st)

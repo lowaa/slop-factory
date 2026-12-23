@@ -11,7 +11,7 @@ import (
 	"github.com/uptrace/bun"
 
 	clock "github.com/lowaa/go-server-kit/clock"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/harness"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/sqlitex"
 )
@@ -84,17 +84,20 @@ type Message struct {
 	Files *MessageFiles
 	// Links are slop-bot's, for the reader to follow: unlike a URL in the
 	// body, which may be anyone's words.
-	Links        []MessageLink
-	ID           int64
-	From         Party
-	To           Party
-	Kind         MessageKind
-	Body         string
-	CreatedAt    time.Time
-	Status       MessageStatus
-	DeliveryPath DeliveryPath
-	DeliveredAt  *time.Time
-	ReadAt       *time.Time
+	Links []MessageLink
+	ID    int64
+	From  Party
+	To    Party
+	Kind  MessageKind
+	// QuotesStrangers says Body quotes words from GitHub whose author isn't
+	// one whose words are passed to agents.
+	QuotesStrangers bool
+	Body            string
+	CreatedAt       time.Time
+	Status          MessageStatus
+	DeliveryPath    DeliveryPath
+	DeliveredAt     *time.Time
+	ReadAt          *time.Time
 }
 
 // NewMessage is what Enqueue and Answer need.
@@ -105,6 +108,8 @@ type NewMessage struct {
 	To    Party
 	Kind  MessageKind
 	Body  string
+	// QuotesStrangers is Message.QuotesStrangers.
+	QuotesStrangers bool
 }
 
 // NewAsk is an agent's question to the user.
@@ -168,6 +173,7 @@ type messageCols struct {
 	Recipient    string        `bun:"recipient"`
 	Kind         string        `bun:"kind"`
 	Body         string        `bun:"body"`
+	Strangers    bool          `bun:"quotes_strangers"`
 	CreatedAt    int64         `bun:"created_at"`
 	Status       string        `bun:"status"`
 	DeliveryPath string        `bun:"delivery_path"`
@@ -178,7 +184,7 @@ type messageCols struct {
 func (r *messageCols) message() Message {
 	return Message{
 		Files: r.Files, Links: r.Links, ID: r.ID, From: Party(r.Sender), To: Party(r.Recipient), Kind: MessageKind(r.Kind), Body: r.Body,
-		CreatedAt: ms.Decode(r.CreatedAt), Status: MessageStatus(r.Status), DeliveryPath: DeliveryPath(r.DeliveryPath),
+		QuotesStrangers: r.Strangers, CreatedAt: ms.Decode(r.CreatedAt), Status: MessageStatus(r.Status), DeliveryPath: DeliveryPath(r.DeliveryPath),
 		DeliveredAt: ms.DecodePtr(r.DeliveredAt), ReadAt: ms.DecodePtr(r.ReadAt),
 	}
 }
@@ -724,7 +730,7 @@ func (m *Messages) exec(ctx context.Context, update func(tx *sqlitex.Tx) *bun.Up
 func (m *Messages) insert(ctx context.Context, tx *sqlitex.Tx, n *NewMessage) (*Message, error) {
 	row := &messageRow{messageCols: messageCols{
 		Files: n.Files, Links: n.Links, Sender: string(n.From), Recipient: string(n.To), Kind: string(n.Kind), Body: n.Body,
-		CreatedAt: ms.Encode(m.clock.Now()), Status: string(StatusQueued),
+		Strangers: n.QuotesStrangers, CreatedAt: ms.Encode(m.clock.Now()), Status: string(StatusQueued),
 	}}
 	if _, err := tx.NewInsert().Model(row).Exec(ctx); err != nil {
 		return nil, fmt.Errorf("state: queueing %s from %s to %s: %w", n.Kind, n.From, n.To, err)

@@ -170,6 +170,8 @@ func TestCrashBetweenSubmitAndHandover(t *testing.T) {
 		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Dev: dev},
 	})
 	require.NoError(t, err)
+	_, err = tix.Claim(ctx, ident.UserPrincipal(), tk.ID, &tickets.Machine{ID: "A"})
+	require.NoError(t, err)
 	by := ident.AgentPrincipal(dev, tk.ID)
 	_, err = tix.ChangeWorkflow(ctx, by, tk.ID, &tickets.WorkflowChange{
 		Event: tickets.WorkflowSubmit{
@@ -184,8 +186,8 @@ func TestCrashBetweenSubmitAndHandover(t *testing.T) {
 	// The dev agent's record survived the crash; no agent is loaded yet.
 	host.live[tk.ID] = &hostAgent{ID: dev, Pool: state.PoolDev, Live: true}
 	eng := New(Options{
-		Tickets: tix, Journal: st.WorkflowJournal, Deliveries: st.WorkflowDeliveries,
-		Sessions: st.WorkflowSessions, Effects: host, Logger: log,
+		Tickets: tix, Journal: st.WorkflowJournal,
+		Sessions: st.WorkflowSessions, Effects: host, Machine: "A", Logger: log,
 	})
 	// Resume runs before any agent does: it must not hand the message to dev
 	// and mark it delivered.
@@ -194,9 +196,7 @@ func TestCrashBetweenSubmitAndHandover(t *testing.T) {
 	wf, err := tix.GetWorkflow(ctx, tk.ID)
 	require.NoError(t, err)
 	require.NotEmpty(t, wf.Messages)
-	delivered, err := st.WorkflowDeliveries.Delivered(ctx, tk.ID, wf.Messages[0].ID)
-	require.NoError(t, err)
-	assert.False(t, delivered, "the hand-over is still owed until a reviewer starts")
+	assert.Zero(t, wf.DeliveredMessageID, "the hand-over is still owed until a reviewer starts")
 
 	reviewer := ident.AgentID("t1-review")
 	ok := assert.Eventually(t, func() bool {
@@ -213,9 +213,7 @@ func TestCrashBetweenSubmitAndHandover(t *testing.T) {
 	assert.Contains(t, host.toldMessages(a.ID), "Review ticket: HANDOVER")
 	wf, err = tix.GetWorkflow(ctx, tk.ID)
 	require.NoError(t, err)
-	delivered, err = st.WorkflowDeliveries.Delivered(ctx, tk.ID, wf.Messages[0].ID)
-	require.NoError(t, err)
-	assert.True(t, delivered)
+	assert.Equal(t, wf.Messages[0].ID, wf.DeliveredMessageID)
 }
 
 // stop_live_agents also runs during Resume, from the agent record.
@@ -234,7 +232,7 @@ func TestStopLiveTaskWorksFromRecord(t *testing.T) {
 	host.live[tk.ID] = &hostAgent{ID: dev, Pool: state.PoolDev, Live: true}
 	// No runtime agent loaded: the effect has to work from the record.
 	eng := New(Options{
-		Tickets: tix, Journal: st.WorkflowJournal, Deliveries: st.WorkflowDeliveries,
+		Tickets: tix, Journal: st.WorkflowJournal,
 		Sessions: st.WorkflowSessions, Effects: host, Logger: log,
 	})
 	_, err = eng.Change(ctx, ident.UserPrincipal(), tk.ID, &tickets.WorkflowChange{
@@ -259,7 +257,7 @@ func TestUserToldTwice(t *testing.T) {
 	require.NoError(t, err)
 	host := newTestHost(st)
 	eng := New(Options{
-		Tickets: tix, Journal: st.WorkflowJournal, Deliveries: st.WorkflowDeliveries,
+		Tickets: tix, Journal: st.WorkflowJournal,
 		Sessions: st.WorkflowSessions, Effects: host, Logger: log,
 	})
 	raw, err := sqlitex.Open(ctx, &sqlitex.Options{Path: statePath, Migrations: state.Migrations(), Logger: log})
@@ -283,7 +281,7 @@ func TestUserToldTwice(t *testing.T) {
 	require.NoError(t, raw.Close())
 
 	restarted := New(Options{
-		Tickets: tix, Journal: st.WorkflowJournal, Deliveries: st.WorkflowDeliveries,
+		Tickets: tix, Journal: st.WorkflowJournal,
 		Sessions: st.WorkflowSessions, Effects: host, Logger: log,
 	})
 	require.NoError(t, restarted.Resume(ctx))
@@ -318,7 +316,7 @@ func TestStaleJournalEntryEndsAndTellsUserOnce(t *testing.T) {
 	require.NoError(t, err)
 	host := newTestHost(st)
 	eng := New(Options{
-		Tickets: tix, Journal: st.WorkflowJournal, Deliveries: st.WorkflowDeliveries,
+		Tickets: tix, Journal: st.WorkflowJournal,
 		Sessions: st.WorkflowSessions, Effects: host, Logger: log,
 	})
 	entry := &state.WorkflowJournalEntry{
@@ -359,7 +357,7 @@ func TestRetryTicketRowEffectsRunOnce(t *testing.T) {
 	host := newTestHost(st)
 	host.live[tk.ID] = &hostAgent{ID: "a1", Pool: state.PoolDev, Live: true}
 	eng := New(Options{
-		Tickets: tix, Journal: st.WorkflowJournal, Deliveries: st.WorkflowDeliveries,
+		Tickets: tix, Journal: st.WorkflowJournal,
 		Sessions: st.WorkflowSessions, Effects: host, Machine: "A", Logger: log,
 	})
 	eng.RetryTicket(ctx, tk.ID)
@@ -378,6 +376,8 @@ func TestRetryTicketRowEffectsRunOnce(t *testing.T) {
 			PRs: []tickets.PullRequest{{ID: "pr1", Head: "h1"}},
 		},
 	})
+	require.NoError(t, err)
+	_, err = tix.Claim(ctx, u, closedTk.ID, &tickets.Machine{ID: "A"})
 	require.NoError(t, err)
 	_, err = eng.Change(ctx, u, closedTk.ID, &tickets.WorkflowChange{
 		Event: tickets.WorkflowPRClosed{WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorSystem}}, PR: "pr1"},

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"sync"
 
+	"github.com/lowaa/slop-factory/harness/transcript"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agentspec"
 	"github.com/lowaa/slop-factory/slop-bot/internal/artifact"
@@ -18,7 +19,6 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/sharing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ticketsvc"
-	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
 	ticketapi "github.com/lowaa/slop-factory/ticketing/api"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -101,6 +101,7 @@ var ErrorCodes = sync.OnceValue(func() *control.Errors {
 		// daemon.
 		// ErrHostDraining comes with ErrNoLiveAgent, and says more.
 		control.ErrorCode{Err: agents.ErrHostDraining, Code: "host_draining", Status: http.StatusConflict},
+		control.ErrorCode{Err: agents.ErrNotAssigned, Code: "not_assigned", Status: http.StatusConflict},
 		control.ErrorCode{Err: agents.ErrDrainTimeout, Code: "drain_timeout", Status: http.StatusBadRequest},
 		control.ErrorCode{Err: agents.ErrStopping, Code: "stopping", Status: http.StatusServiceUnavailable},
 		control.ErrorCode{Err: agents.ErrUnknownTarget, Code: "unknown_target", Status: http.StatusNotFound},
