@@ -332,7 +332,8 @@ after the upgrade, which `upgrade-build` does anyway.
 
 The optional artifact commands use the private control socket, on
 `ArtifactService`. A transfer is a stream: a first message says what it is,
-then the bytes come in chunks. Each has a five-minute deadline.
+then the bytes come in chunks. An upload has five minutes in all, and either
+end of a transfer may take as long over one message.
 
 - `UploadArtifact` starts with a title, the exact size in bytes and an
   optional repo. The daemon resolves the live worker and repo. The answer is
