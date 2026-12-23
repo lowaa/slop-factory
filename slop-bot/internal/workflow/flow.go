@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"sort"
 	"sync"
 
 	"google.golang.org/protobuf/encoding/protojson"
@@ -701,24 +700,39 @@ func (m *Engine) applyEntry(ctx context.Context, entry *state.WorkflowJournalEnt
 
 func (m *Engine) applyEffects(ctx context.Context, entry *state.WorkflowJournalEntry, ev tickets.WorkflowEvent, wf *tickets.Workflow, meta journalMeta) error {
 	for i := entry.Applied; i < len(entry.Effects); i++ {
-		effect := tickets.Effect(entry.Effects[i])
-		if err := m.applyEffect(ctx, entry.TicketID, ev, wf, effect, meta); err != nil {
-			if sErr := m.journal.Save(ctx, entry); sErr != nil {
-				return errors.Join(err, sErr)
-			}
+		if err := m.applyEffectAt(ctx, entry, ev, wf, meta, i); err != nil {
 			return err
 		}
-		if !meta.Remote {
-			if key := effectKey(ev, wf, effect); key != "" {
-				if kErr := m.recordProgress(ctx, wf, tickets.WorkflowProgress{AppliedEffects: []string{key}}); kErr != nil {
-					return kErr
-				}
-			}
+	}
+	return nil
+}
+
+func (m *Engine) applyEffectAt(ctx context.Context, entry *state.WorkflowJournalEntry, ev tickets.WorkflowEvent, wf *tickets.Workflow, meta journalMeta, i int) error {
+	effect := tickets.Effect(entry.Effects[i])
+	if err := m.applyEffect(ctx, entry.TicketID, ev, wf, effect, meta); err != nil {
+		if sErr := m.journal.Save(ctx, entry); sErr != nil {
+			return errors.Join(err, sErr)
 		}
-		entry.Applied = i + 1
-		if err := m.journal.Save(ctx, entry); err != nil {
-			return err
+		return err
+	}
+	entry.Applied = i + 1
+	if err := m.journal.Save(ctx, entry); err != nil {
+		return err
+	}
+	if meta.Remote {
+		return nil
+	}
+	key := effectKey(ev, wf, effect)
+	if key == "" {
+		return nil
+	}
+	if kErr := m.recordProgress(ctx, wf, tickets.WorkflowProgress{AppliedEffects: []string{key}}); kErr != nil {
+		if errors.Is(kErr, tickets.ErrClaimed) {
+			// The claim moved while the effect ran; the new host will
+			// finish from the row, so end this host's entry.
+			return m.journal.Delete(ctx, entry.RequestID)
 		}
+		return kErr
 	}
 	return nil
 }
@@ -822,18 +836,16 @@ func rowEffects(wf *tickets.Workflow) []rowEffect {
 }
 
 // recordProgress saves what this host has delivered and carried out on the
-// workflow row. The ticketing row is where a moved ticket's new host reads
-// it, so a host with no machine identity (single-host tests) has nowhere it
-// can claim progress and only updates its in-memory copy.
+// workflow row, where a moved ticket's new host reads it.
 func (m *Engine) recordProgress(ctx context.Context, wf *tickets.Workflow, progress tickets.WorkflowProgress) error {
 	if wf == nil {
 		return nil
 	}
-	if m.tickets == nil || m.machine == "" {
+	if m.tickets == nil {
 		if progress.DeliveredMessageID > wf.DeliveredMessageID {
 			wf.DeliveredMessageID = progress.DeliveredMessageID
 		}
-		wf.AppliedEffects = mergeEffects(wf.AppliedEffects, progress.AppliedEffects)
+		wf.AppliedEffects = tickets.MergeWorkflowEffects(wf.AppliedEffects, progress.AppliedEffects)
 		return nil
 	}
 	updated, err := m.tickets.RecordWorkflowProgress(ctx, ident.UserPrincipal(), wf.Ticket, m.machine, &progress)
@@ -845,24 +857,6 @@ func (m *Engine) recordProgress(ctx context.Context, wf *tickets.Workflow, progr
 		wf.AppliedEffects = updated.AppliedEffects
 	}
 	return nil
-}
-
-func mergeEffects(existing, added []string) []string {
-	out := append([]string(nil), existing...)
-	for _, key := range added {
-		found := false
-		for _, have := range out {
-			if have == key {
-				found = true
-				break
-			}
-		}
-		if !found {
-			out = append(out, key)
-		}
-	}
-	sort.Strings(out)
-	return out
 }
 
 func hasAppliedEffect(wf *tickets.Workflow, key string) bool {
