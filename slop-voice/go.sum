@@ -5,10 +5,10 @@ github.com/inconshreveable/mousetrap v1.1.0 h1:wN+x4NVGpMsO7ErUn/mUI3vEoE6Jt13X2
 github.com/inconshreveable/mousetrap v1.1.0/go.mod h1:vpF70FUmC8bwa3OWnCshd2FqLfsEA9PFc4w1p2J65bw=
 github.com/lowaa/go-server-kit v0.12.0 h1:6a0FGMz//nrcsg6V75THjkE6nj5rW7BfEkwv5cJ5vH0=
 github.com/lowaa/go-server-kit v0.12.0/go.mod h1:zlq1Q3odVz/xl8KMpUaxcSSQgA0pCRuBqvLfZnA0ACY=
-github.com/lowaa/slop-factory/harness v0.0.0-20261223195504-50b39e5e6757 h1:LbCfUWZz3Ldo4EskgotRnZ5hutypg1JrYcyf7rOhseA=
-github.com/lowaa/slop-factory/harness v0.0.0-20261223195504-50b39e5e6757/go.mod h1:5aWsTh67j96btc7j/FpuG9pUZnGJi54HP0tTtAM28E0=
-github.com/lowaa/slop-factory/ticketing v0.0.0-20261223173148-ba87c8abc62a h1:pTc4OaB5OjIutnpqVrCg8CI5iYWql90kznn/mFMOIaA=
-github.com/lowaa/slop-factory/ticketing v0.0.0-20261223173148-ba87c8abc62a/go.mod h1:bFHPgOiNQdPV11RmBpXwsZpg2BjcS43wYZ3D0cw8ugM=
+github.com/lowaa/slop-factory/harness v0.0.0-20261223210629-e617fe10fc9f h1:Im3vpLhxJJKUJwnbpPJ5KFJ/InbCVyrf9gbDuikrIq8=
+github.com/lowaa/slop-factory/harness v0.0.0-20261223210629-e617fe10fc9f/go.mod h1:Q3NHmaVUJAl9Rea1YB0NUSXxbVXXfKrGu7IKC5RJsdg=
+github.com/lowaa/slop-factory/ticketing v0.0.0-20261223190442-0368028b3bed h1:HCgsAQFfLFT2TDLiU+OgCireFbJcS9bxZ5rRLT7JUQk=
+github.com/lowaa/slop-factory/ticketing v0.0.0-20261223190442-0368028b3bed/go.mod h1:bFHPgOiNQdPV11RmBpXwsZpg2BjcS43wYZ3D0cw8ugM=
 github.com/russross/blackfriday/v2 v2.1.0/go.mod h1:+Rmxgy9KzJVeS9/2gXHxylqXiyQDYRxCVz55jmeOWTM=
 github.com/spf13/cobra v1.10.2 h1:DMTTonx5m65Ic0GOoRY2c16WCbHxOOw6xxezuLaBpcU=
 github.com/spf13/cobra v1.10.2/go.mod h1:7C1pvHqHw5A4vrJfjNwvOdzYu0Gml16OCs2GRiTUUS4=
