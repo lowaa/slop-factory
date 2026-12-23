@@ -100,7 +100,7 @@ func TestWebMerge(t *testing.T) {
 	t.Parallel()
 	ctx, p := t.Context(), testPaths(t)
 	b := openBrowser(t, p)
-	id := b.file(t, &api.NewTicket{Title: "Review"})
+	id := usersTicket(t, b.cli, &api.NewTicket{Title: "Review"})
 	liveAgent(t, b.d, p, id)
 	_, err := b.d.state.Agents.SetState(ctx, &state.Transition{Agent: "a1", To: state.StateWaitingMerge})
 	require.NoError(t, err)

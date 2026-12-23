@@ -585,3 +585,20 @@ func TestAWriteTheCallerNamedIsMadeOnceUnderThatName(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// Only this machine's own progress can be recorded: the server takes the
+// machine from the token, so another's name would be passed over in silence.
+func TestProgressIsOnlyRecordedAsThisMachine(t *testing.T) {
+	t.Parallel()
+	srv := ticketservertest.New(t)
+	s := open(t, options(t, srv.URL(), srv.TokenFile("ada", "m1")))
+	for name, tc := range map[string]struct {
+		machine ident.MachineID
+		want    error
+	}{"no machine": {"", tickets.ErrInvalid}, "another machine": {"m2", ErrWrongToken}} {
+		t.Run(name, func(t *testing.T) {
+			_, err := s.RecordWorkflowProgress(t.Context(), user, "1", tc.machine, &tickets.WorkflowProgress{DeliveredMessageID: 1})
+			require.ErrorIs(t, err, tc.want)
+		})
+	}
+}

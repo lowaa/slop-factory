@@ -346,6 +346,9 @@ func TestARecoveryWhoseCountCantBeWrittenIsTried(t *testing.T) {
 	f := newFixture(t, "")
 	tk := f.noAgentTicket()
 	a := f.deadAgent(tk)
+	// The user's, so its recovery resumes it; its dead agent has it, so
+	// nothing else starts for it.
+	f.assign(tk.ID, "ada")
 	f.failOn("BEFORE UPDATE OF recoveries ON agent_runs")
 
 	f.mgr.Recover(f.ctx(), a.ID)

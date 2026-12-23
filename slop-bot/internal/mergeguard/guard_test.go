@@ -203,13 +203,31 @@ func TestHookAllowsWhatItCantRead(t *testing.T) {
 	assert.Empty(t, runHook(t, ask, "not json"))
 }
 
+// A ticket no longer the user's is someone else's work: neither AutoMerge
+// nor the user's go-ahead lets its agent merge it, unassigned or given to
+// another, and the agent is told to stop, not to ask for a go-ahead.
 func TestAssigneeCheckPrecedesBothMergeGrants(t *testing.T) {
 	t.Parallel()
-	ticket := &tickets.Ticket{ID: "7", AutoMerge: true, Status: tickets.StatusInProgress, AssigneeID: "other"}
-	guard := mergeguard.New(&mergeguard.Options{Classifier: mergeguard.NewClassifier(&fakeGit{}), RequiredAssignee: "alice", Tickets: &fakeTickets{t: ticket}, Grants: &fakeGrants{granted: true}, Logger: slog.New(slog.DiscardHandler)})
-	assert.False(t, guard.Check(t.Context(), agent, merge).Allow)
-	ticket.AssigneeID = "alice"
-	assert.True(t, guard.Check(t.Context(), agent, merge).Allow)
+	for name, tc := range map[string]struct {
+		auto, granted bool
+	}{"auto-merge": {auto: true}, "go-ahead": {granted: true}, "both": {auto: true, granted: true}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ticket := &tickets.Ticket{ID: "7", AutoMerge: tc.auto, Status: tickets.StatusInProgress}
+			guard := mergeguard.New(&mergeguard.Options{Classifier: mergeguard.NewClassifier(&fakeGit{}), RequiredAssignee: "alice",
+				Tickets: &fakeTickets{t: ticket}, Grants: &fakeGrants{granted: tc.granted}, Logger: slog.New(slog.DiscardHandler)})
+			for _, other := range []tickets.UserID{"", "bob"} {
+				ticket.AssigneeID = other
+				v := guard.Check(t.Context(), agent, merge)
+				assert.False(t, v.Allow, "assigned to %q", other)
+				assert.Contains(t, v.Reason, "ticket 7 isn't assigned to alice any more")
+				assert.Contains(t, v.Reason, "end your turn")
+				assert.NotContains(t, v.Reason, "ready-to-merge")
+			}
+			ticket.AssigneeID = "alice"
+			assert.True(t, guard.Check(t.Context(), agent, merge).Allow)
+		})
+	}
 }
 
 func TestGuardOfSharedTickets(t *testing.T) {

@@ -1597,6 +1597,9 @@ func toldContaining(text string) func(*state.Event) bool {
 	}
 }
 
+// A GitHub issue given to someone else stops its agent, as any ticket does:
+// stopped, not ended, the ticket left open and still claimed here, so
+// assigning it back carries on here.
 func TestRemoteReassignmentStopsAgentWithoutClosingTicket(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "ticketing: {system: github}")
@@ -1605,14 +1608,20 @@ func TestRemoteReassignmentStopsAgentWithoutClosingTicket(t *testing.T) {
 	f.user(session)
 	f.do(session, fake.Command{Cmd: fake.CmdTurnStart})
 	f.await(agents.EventState, toState(state.StateRefining))
-	_, err := f.tickets.Assign(t.Context(), ident.UserPrincipal(), tk.ID, "grace")
+	a := f.agentFor(tk.ID)
+	f.assign(tk.ID, "grace")
+	_, err := session.Expect(f.ctx(), fake.RepInterrupt)
 	require.NoError(t, err)
-	f.await(agents.EventFinished, nil)
+	f.stopped(a.ID)
 	updated, err := f.tickets.Get(t.Context(), tk.ID)
 	require.NoError(t, err)
 	assert.Equal(t, tickets.UserID("grace"), updated.AssigneeID)
 	assert.False(t, updated.Status.Terminal())
-	assert.Empty(t, updated.ClaimedBy)
+	assert.Equal(t, machine, updated.ClaimedBy, "still this host's to carry on")
+	assert.Nil(t, f.agentFor(tk.ID).EndedAt)
+
+	f.assign(tk.ID, "ada")
+	assert.Equal(t, session.ID, f.session().ID)
 }
 
 func TestAManagerNeedsEachOfItsDependencies(t *testing.T) {

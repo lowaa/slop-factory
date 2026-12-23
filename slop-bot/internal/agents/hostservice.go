@@ -300,15 +300,19 @@ func (s *slotScheduler) left() (left []HostAgent, paused []ident.AgentID) {
 	return left, paused
 }
 
-// pauseAgents asks every agent that can be stopped now to park, and reports
-// when to look again without being asked to (zero for not at all): at the
-// drain's deadline, or to ask again of a session a person was in.
+// pauseAgents asks every agent a drain, or its ticket's assignment, stops
+// and that can be stopped now to park, and reports when to look again
+// without being asked to (zero for not at all): at the drain's deadline, or
+// to ask again of a session a person was in.
 func (s *slotScheduler) pauseAgents() (next time.Time) {
 	s.do(func(p *pool) {
-		if p.stop != running || !p.hostDraining() {
+		if p.stop != running {
 			return
 		}
 		for _, a := range p.live {
+			if !p.paused(a.ticket) {
+				continue
+			}
 			if at := p.pause(a); !at.IsZero() && (next.IsZero() || at.Before(next)) {
 				next = at
 			}
@@ -330,6 +334,9 @@ func (p *pool) pause(a *agent) (later time.Time) {
 	var ev agentfsm.Event = agentfsm.PauseChosen{When: a.now()}
 	switch {
 	case st.Pausable:
+	case st.Cuttable && p.away[a.ticket]:
+		// Someone else's work now: it stops at once, not at a turn's end.
+		ev = agentfsm.PauseCut{When: a.now()}
 	case st.Cuttable && !p.host.Deadline.IsZero():
 		from, ev = p.host.Deadline, agentfsm.PauseCut{When: a.now()}
 	default:

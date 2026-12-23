@@ -397,3 +397,37 @@ func TestADaemonStopPastItsDeadlineKillsTheAgentItWaitsOn(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, msg.Text, "slop-bot restarted")
 }
+
+// A ticket taken off the user stops its agent mid-turn, and `status` and
+// `ticket show` say so and why; assigned back, it carries on and says
+// nothing of it.
+func TestStatusAndTicketShowSayAnUnassignedTicketsAgentIsStopped(t *testing.T) {
+	t.Parallel()
+	e := newE2E(t)
+	s, tk := e.started()
+	for _, who := range []string{"", "grace"} {
+		e.h.ok(t, "ticket", "assign", tk.ID, who)
+		if who == "" {
+			// Given on to grace, it stays stopped: no new event.
+			e.await(api.EventUnassigned, nil)
+		}
+		label := "(stopped: unassigned)"
+		if who != "" {
+			label = "(stopped: assigned to " + who + ")"
+		}
+		assert.Contains(t, e.h.ok(t, "status"), label)
+		shown := e.h.ok(t, "ticket", "show", tk.ID)
+		assert.Contains(t, shown, "- **agent stopped:** ")
+		assert.Contains(t, shown, "`slop-bot ticket assign "+tk.ID+"` carries on")
+	}
+	e.h.ok(t, "ticket", "assign", tk.ID)
+	e.await(api.EventReassigned, nil)
+	assert.NotContains(t, e.h.ok(t, "status"), "stopped")
+	assert.NotContains(t, e.h.ok(t, "ticket", "show", tk.ID), "agent stopped")
+	resumed, err := e.ctl.Next(e.ctx())
+	require.NoError(t, err)
+	assert.Equal(t, s.ID, resumed.ID, "in its own conversation")
+	told, err := resumed.Expect(e.ctx(), fake.RepUser)
+	require.NoError(t, err)
+	assert.Contains(t, told.Text, "cut short", "it carries on")
+}

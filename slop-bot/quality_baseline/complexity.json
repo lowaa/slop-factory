@@ -1,5 +1,5 @@
 {
-  "functions": 3309,
+  "functions": 3318,
   "cyclomatic": {
     "threshold": 15,
     "mean": 3.84,
@@ -58,6 +58,20 @@
       "cognitive": 15
     },
     {
+      "file": "internal/agents/scheduler.go",
+      "function": "(*Manager).sync",
+      "lines": 61,
+      "cyclomatic": 15,
+      "cognitive": 11
+    },
+    {
+      "file": "internal/cli/ticket.go",
+      "function": "writeTicket",
+      "lines": 58,
+      "cyclomatic": 15,
+      "cognitive": 16
+    },
+    {
       "file": "internal/agents/effects.go",
       "function": "(*agent).ending",
       "lines": 57,
@@ -70,20 +84,6 @@
       "lines": 57,
       "cyclomatic": 12,
       "cognitive": 18
-    },
-    {
-      "file": "internal/cli/ticket.go",
-      "function": "(*app).ticketCreateCmd",
-      "lines": 56,
-      "cyclomatic": 9,
-      "cognitive": 12
-    },
-    {
-      "file": "internal/upgrade/source.go",
-      "function": "(*Builder).Checkout",
-      "lines": 56,
-      "cyclomatic": 14,
-      "cognitive": 13
     }
   ]
 }

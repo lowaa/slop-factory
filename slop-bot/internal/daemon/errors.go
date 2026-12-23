@@ -100,6 +100,7 @@ var ErrorCodes = sync.OnceValue(func() *control.Errors {
 		// daemon.
 		// ErrHostDraining comes with ErrNoLiveAgent, and says more.
 		control.ErrorCode{Err: agents.ErrHostDraining, Code: "host_draining", Status: http.StatusConflict},
+		control.ErrorCode{Err: agents.ErrNotAssigned, Code: "not_assigned", Status: http.StatusConflict},
 		control.ErrorCode{Err: agents.ErrDrainTimeout, Code: "drain_timeout", Status: http.StatusBadRequest},
 		control.ErrorCode{Err: agents.ErrStopping, Code: "stopping", Status: http.StatusServiceUnavailable},
 		control.ErrorCode{Err: agents.ErrUnknownTarget, Code: "unknown_target", Status: http.StatusNotFound},

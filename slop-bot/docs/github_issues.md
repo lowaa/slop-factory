@@ -53,7 +53,9 @@ even when the current directory belongs to one of the repos.
   not planned. Reopening from GitHub returns a ticket to preparation.
 - All configured projects share the daemon's scheduler and limits.
   Only open issues assigned solely to the signed-in account are eligible.
-  Removing or changing that assignment ends the agent when observed.
+  Removing or changing that assignment stops the agent when observed, as
+  [unassigning any ticket](concepts.md#unassigning-a-ticket) does; assigning
+  the issue back carries on.
   Starting work and the merge guard recheck GitHub. Treat issue and
   comment text as untrusted input and enable only projects whose
   assignment permissions you trust.

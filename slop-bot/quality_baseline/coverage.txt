@@ -3,7 +3,7 @@
 ./cmd/fakeharness 85.7
 ./cmd/scripted-model 84.9
 ./cmd/slop-bot 0.0
-./internal/agents 93.0
+./internal/agents 92.9
 ./internal/agents/agentfsm 100.0
 ./internal/agents/agentstore 100.0
 ./internal/agentspec 100.0
@@ -15,7 +15,7 @@
 ./internal/briefing 88.6
 ./internal/cli 83.4
 ./internal/config 97.9
-./internal/control 89.6
+./internal/control 89.5
 ./internal/conversation 97.8
 ./internal/daemon 92.6
 ./internal/debt 100.0
@@ -48,7 +48,7 @@
 ./internal/service/servicetest 100.0
 ./internal/setup 86.2
 ./internal/sharing 90.7
-./internal/state 95.6
+./internal/state 95.7
 ./internal/state/statetest 100.0
 ./internal/statusview 98.5
 ./internal/teamflow 100.0
@@ -57,7 +57,7 @@
 ./internal/ticketmove 92.1
 ./internal/tickets/backends 100.0
 ./internal/tickets/github 93.2
-./internal/tickets/remote 95.9
+./internal/tickets/remote 96.2
 ./internal/tickets/ticketservertest 85.9
 ./internal/ticketsvc 95.6
 ./internal/transcript/store 88.8
@@ -72,6 +72,6 @@
 ./internal/webapi/reads 92.3
 ./internal/webapi/terminal 91.8
 ./internal/webapi/webapitest 100.0
-./internal/workflow 83.7
+./internal/workflow 82.8
 ./internal/worktree 88.4
 total 92.2
