@@ -15,8 +15,9 @@ export async function hasOtherPages(): Promise<boolean> {
       body: "{}",
     });
     if (!res.ok) return false;
-    const body = (await res.json()) as { pages?: unknown[] };
-    return Array.isArray(body.pages) && body.pages.length > 1;
+    const body: unknown = await res.json();
+    return typeof body === "object" && body !== null && "pages" in body &&
+      Array.isArray(body.pages) && body.pages.length > 1;
   } catch {
     return false;
   }
