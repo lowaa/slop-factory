@@ -3,7 +3,7 @@
 ./cmd/fakeharness 85.7
 ./cmd/scripted-model 84.9
 ./cmd/slop-bot 0.0
-./internal/agents 92.9
+./internal/agents 93.0
 ./internal/agents/agentfsm 100.0
 ./internal/agents/agentstore 100.0
 ./internal/agentspec 100.0
