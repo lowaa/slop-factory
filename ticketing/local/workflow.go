@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
+	"sort"
 	"strconv"
+	"strings"
 
 	"github.com/uptrace/bun"
 
@@ -16,14 +19,16 @@ import (
 type workflowRow struct {
 	bun.BaseModel `bun:"table:workflows"`
 
-	TicketID  int64  `bun:"ticket_id,pk"`
-	Kind      string `bun:"kind,notnull"`
-	Stage     string `bun:"stage,notnull"`
-	ParentID  string `bun:"parent_id,notnull"`
-	EpicID    string `bun:"epic_id,notnull"`
-	Ctx       string `bun:"ctx,notnull"`
-	CreatedAt int64  `bun:"created_at,notnull"`
-	UpdatedAt int64  `bun:"updated_at,notnull"`
+	TicketID           int64  `bun:"ticket_id,pk"`
+	Kind               string `bun:"kind,notnull"`
+	Stage              string `bun:"stage,notnull"`
+	ParentID           string `bun:"parent_id,notnull"`
+	EpicID             string `bun:"epic_id,notnull"`
+	Ctx                string `bun:"ctx,notnull"`
+	DeliveredMessageID int64  `bun:"delivered_message_id,notnull"`
+	AppliedEffects     string `bun:"applied_effects,notnull"`
+	CreatedAt          int64  `bun:"created_at,notnull"`
+	UpdatedAt          int64  `bun:"updated_at,notnull"`
 }
 
 type workflowMessageRow struct {
@@ -163,6 +168,7 @@ func (s *System) ensureWorkflow(ctx context.Context, tx *sqlitex.Tx, n int64, w 
 	row := &workflowRow{
 		TicketID: n, Kind: string(w.Ctx.Kind), Stage: string(w.Stage),
 		ParentID: string(w.Parent), EpicID: string(w.Epic), Ctx: ctxJSON,
+		DeliveredMessageID: w.DeliveredMessageID, AppliedEffects: encodeAppliedEffects(mergeAppliedEffects(nil, w.AppliedEffects)),
 		CreatedAt: created, UpdatedAt: updated,
 	}
 	if _, err := tx.NewInsert().Model(row).Exec(ctx); err != nil {
@@ -338,12 +344,92 @@ func (s *System) loadWorkflow(ctx context.Context, db sqlitex.Q, n int64) (*tick
 			CreatedAt: sqlitex.Nanos.Decode(m.CreatedAt),
 		}
 	}
+	applied, err := decodeAppliedEffects(row.AppliedEffects)
+	if err != nil {
+		return nil, err
+	}
 	return &tickets.Workflow{
 		Ticket: s.ticketID(n), Stage: tickets.Stage(row.Stage), Ctx: ctxValue,
 		Parent: ident.TicketID(row.ParentID), Epic: ident.TicketID(row.EpicID),
-		Messages:  messages,
+		Messages: messages, DeliveredMessageID: row.DeliveredMessageID, AppliedEffects: applied,
 		CreatedAt: sqlitex.Nanos.Decode(row.CreatedAt), UpdatedAt: sqlitex.Nanos.Decode(row.UpdatedAt),
 	}, nil
+}
+
+// RecordWorkflowProgress implements tickets.TicketingSystem. It advances the
+// delivered message id monotonically and unions applied effects, so a repeat
+// or an out-of-order update leaves the row at least where it was.
+func (s *System) RecordWorkflowProgress(ctx context.Context, by ident.Principal, id ident.TicketID, machine ident.MachineID, progress *tickets.WorkflowProgress) (*tickets.Workflow, error) {
+	n, err := s.parseID(id)
+	if err != nil {
+		return nil, err
+	}
+	var out *tickets.Workflow
+	err = s.write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		if _, err := s.actorFor(ctx, tx, by); err != nil {
+			return err
+		}
+		cur, err := s.loadTicket(ctx, tx, n, false)
+		if err != nil {
+			return err
+		}
+		if err := tickets.CheckWorkflowProgress(by, cur, machine, progress); err != nil {
+			return err
+		}
+		wf, err := s.loadWorkflow(ctx, tx, n)
+		if err != nil {
+			return err
+		}
+		delivered := max(wf.DeliveredMessageID, progress.DeliveredMessageID)
+		applied := mergeAppliedEffects(wf.AppliedEffects, progress.AppliedEffects)
+		if delivered != wf.DeliveredMessageID || !slices.Equal(wf.AppliedEffects, applied) {
+			if _, err := tx.NewRaw("UPDATE workflows SET delivered_message_id = ?, applied_effects = ? WHERE ticket_id = ?",
+				delivered, encodeAppliedEffects(applied), n).Exec(ctx); err != nil {
+				return fmt.Errorf("local: recording workflow progress for ticket %d: %w", n, err)
+			}
+		}
+		out, err = s.loadWorkflow(ctx, tx, n)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func encodeAppliedEffects(effects []string) string {
+	quoted := make([]string, len(effects))
+	for i, key := range effects {
+		quoted[i] = strconv.Quote(key)
+	}
+	return "[" + strings.Join(quoted, ",") + "]"
+}
+
+func decodeAppliedEffects(raw string) ([]string, error) {
+	var effects []string
+	if err := json.Unmarshal([]byte(raw), &effects); err != nil {
+		return nil, fmt.Errorf("local: decoding workflow applied effects: %w", err)
+	}
+	if effects == nil {
+		effects = []string{}
+	}
+	return effects, nil
+}
+
+func mergeAppliedEffects(existing, added []string) []string {
+	seen := make(map[string]struct{}, len(existing)+len(added))
+	out := make([]string, 0, len(existing)+len(added))
+	for _, list := range [][]string{existing, added} {
+		for _, key := range list {
+			if _, ok := seen[key]; ok {
+				continue
+			}
+			seen[key] = struct{}{}
+			out = append(out, key)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 func (s *System) openWorkflowChildren(ctx context.Context, db sqlitex.Q, n int64) ([]ident.TicketID, error) {

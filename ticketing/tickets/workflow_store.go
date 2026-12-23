@@ -15,14 +15,28 @@ import (
 // transitions. OpenChildren in Ctx is filled from the ticket's children when
 // read; a persisted value is never trusted.
 type Workflow struct {
-	Ticket    ident.TicketID
-	Stage     Stage
-	Ctx       WorkflowCtx
-	Parent    ident.TicketID
-	Epic      ident.TicketID
-	Messages  []WorkflowMessage
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	Ticket   ident.TicketID
+	Stage    Stage
+	Ctx      WorkflowCtx
+	Parent   ident.TicketID
+	Epic     ident.TicketID
+	Messages []WorkflowMessage
+	// DeliveredMessageID is the highest workflow message id a host has
+	// delivered. AppliedEffects are the effect keys the claim holder has
+	// carried out. Both belong with the ticket so a host that takes a moved
+	// ticket on does not repeat them.
+	DeliveredMessageID int64
+	AppliedEffects     []string
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+}
+
+// WorkflowProgress is an update from the host holding the ticket's claim.
+// DeliveredMessageID advances the workflow's delivered marker; AppliedEffects
+// are added to the set of effects already carried out.
+type WorkflowProgress struct {
+	DeliveredMessageID int64
+	AppliedEffects     []string
 }
 
 // WorkflowMessage is one hand-over/outbox message saved with a transition.
@@ -55,6 +69,36 @@ type WorkflowChange struct {
 type WorkflowResult struct {
 	Workflow *Workflow
 	Effects  []Effect
+}
+
+// CheckWorkflowProgress validates a progress update from the machine holding
+// the ticket's claim. An unclaimed ticket has no host that may record
+// progress.
+func CheckWorkflowProgress(by ident.Principal, cur *Ticket, machine ident.MachineID, progress *WorkflowProgress) error {
+	if !by.Valid() {
+		return fmt.Errorf("%w: %s", ErrInvalidPrincipal, by)
+	}
+	if progress == nil {
+		return fmt.Errorf("%w: a workflow progress update is required", ErrInvalid)
+	}
+	if progress.DeliveredMessageID < 0 {
+		return fmt.Errorf("%w: delivered message id %d is negative", ErrInvalid, progress.DeliveredMessageID)
+	}
+	for _, key := range progress.AppliedEffects {
+		if strings.TrimSpace(key) == "" {
+			return fmt.Errorf("%w: an applied effect needs a key", ErrInvalid)
+		}
+	}
+	if machine == "" {
+		return fmt.Errorf("%w: recording workflow progress needs a machine", ErrInvalid)
+	}
+	if cur.ClaimedBy == "" || cur.ClaimedBy != machine {
+		if cur.ClaimedBy == "" {
+			return fmt.Errorf("%w: nothing holds ticket %s", ErrClaimed, cur.ID)
+		}
+		return fmt.Errorf("%w: %s holds ticket %s, not %s", ErrClaimed, cur.ClaimedBy, cur.ID, machine)
+	}
+	return nil
 }
 
 // WorkflowMessageKindHandover is the default kind for a hand-over message.

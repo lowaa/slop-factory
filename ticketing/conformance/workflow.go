@@ -21,6 +21,7 @@ var workflowTests = []test{
 	{"workflow: ticket status matrix and discussion guard", workflowStatusMatrix},
 	{"workflow: every lead row runs through ChangeWorkflow on a child", workflowLeadRows},
 	{"workflow: discussion refuses non-user finishing", workflowDiscussionGuard},
+	{"workflow: progress is recorded by the claim holder, repeats harmlessly and survives reopening", workflowProgress},
 }
 
 func (f *fixture) claimedAgent(ticketID ident.TicketID, agent string) ident.Principal {
@@ -821,4 +822,91 @@ func workflowDiscussionGuard(t *testing.T, nb NewBackend) {
 
 func cloneWorkflowCtx(c tickets.WorkflowCtx) tickets.WorkflowCtx {
 	return *c.Clone()
+}
+
+// Progress (the highest delivered message id and applied effect keys) lives
+// on the workflow row so a moved ticket doesn't repeat old hand-overs or
+// effects. Only the claim holder writes it; repeating, going backwards or
+// sending an older id changes nothing; applying a subset of keys adds to the
+// union; and a reopened store sees what the last one wrote.
+func workflowProgress(t *testing.T, nb NewBackend) {
+	f := newWorkflowFixture(t, nb)
+	tk := f.ticket("workflow progress")
+	f.claimedAgent(tk.ID, "dev")
+	f.ensureWorkflow(tk.ID, &tickets.Workflow{Stage: tickets.StageDevReady, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask}})
+
+	record := func(sys tickets.TicketingSystem, id ident.TicketID, by ident.Principal, m ident.MachineID, p *tickets.WorkflowProgress) (*tickets.Workflow, error) {
+		t.Helper()
+		return sys.RecordWorkflowProgress(f.ctx, by, id, m, p)
+	}
+
+	// A ticket with no claim has no host that may record progress.
+	loose := f.ticket("unclaimed workflow")
+	f.ensureWorkflow(loose.ID, &tickets.Workflow{Stage: tickets.StageDevReady, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask}})
+	_, err := record(f.sys, loose.ID, user, "m1", &tickets.WorkflowProgress{DeliveredMessageID: 1})
+	require.ErrorIs(t, err, tickets.ErrClaimed)
+
+	// m1 holds tk's claim; m2 does not.
+	_, err = record(f.sys, tk.ID, user, "m2", &tickets.WorkflowProgress{DeliveredMessageID: 4, AppliedEffects: []string{"b"}})
+	require.ErrorIs(t, err, tickets.ErrClaimed)
+	got, err := f.sys.GetWorkflow(f.ctx, tk.ID)
+	require.NoError(t, err)
+	assert.Zero(t, got.DeliveredMessageID, "a refused update changes nothing")
+	assert.Empty(t, got.AppliedEffects)
+
+	// Missing machine and invalid arguments are refused.
+	_, err = record(f.sys, tk.ID, user, "", &tickets.WorkflowProgress{DeliveredMessageID: 1})
+	require.ErrorIs(t, err, tickets.ErrInvalid)
+	_, err = record(f.sys, tk.ID, user, "m1", nil)
+	require.ErrorIs(t, err, tickets.ErrInvalid)
+	_, err = record(f.sys, tk.ID, user, "m1", &tickets.WorkflowProgress{DeliveredMessageID: -1})
+	require.ErrorIs(t, err, tickets.ErrInvalid)
+	_, err = record(f.sys, tk.ID, ident.Principal{}, "m1", &tickets.WorkflowProgress{DeliveredMessageID: 1})
+	require.ErrorIs(t, err, tickets.ErrInvalidPrincipal)
+	_, err = record(f.sys, missing, user, "m1", &tickets.WorkflowProgress{DeliveredMessageID: 1})
+	require.ErrorIs(t, err, tickets.ErrNotFound)
+	_, err = record(f.sys, tk.ID, user, "m1", &tickets.WorkflowProgress{DeliveredMessageID: 1, AppliedEffects: []string{" "}})
+	require.ErrorIs(t, err, tickets.ErrInvalid)
+
+	// A claimed ticket with no workflow has nowhere to record progress.
+	blank := f.ticket("workflow missing")
+	_, err = f.sys.Claim(f.ctx, user, blank.ID, &tickets.Machine{ID: "m1"})
+	require.NoError(t, err)
+	_, err = record(f.sys, blank.ID, user, "m1", &tickets.WorkflowProgress{DeliveredMessageID: 1})
+	require.ErrorIs(t, err, tickets.ErrNotFound)
+
+	// The claim holder records progress.
+	w, err := record(f.sys, tk.ID, user, "m1", &tickets.WorkflowProgress{DeliveredMessageID: 5, AppliedEffects: []string{"b", "a"}})
+	require.NoError(t, err)
+	assert.Equal(t, int64(5), w.DeliveredMessageID)
+	assert.Equal(t, []string{"a", "b"}, w.AppliedEffects)
+
+	// Repeating it is idempotent.
+	w, err = record(f.sys, tk.ID, user, "m1", &tickets.WorkflowProgress{DeliveredMessageID: 5, AppliedEffects: []string{"b", "a"}})
+	require.NoError(t, err)
+	assert.Equal(t, int64(5), w.DeliveredMessageID)
+	assert.Equal(t, []string{"a", "b"}, w.AppliedEffects)
+
+	// An older id doesn't move the marker back, and new effects join the set.
+	w, err = record(f.sys, tk.ID, user, "m1", &tickets.WorkflowProgress{DeliveredMessageID: 3, AppliedEffects: []string{"c", "a"}})
+	require.NoError(t, err)
+	assert.Equal(t, int64(5), w.DeliveredMessageID, "delivered id advances monotonically")
+	assert.Equal(t, []string{"a", "b", "c"}, w.AppliedEffects, "applied effects are unioned")
+
+	// A newer id advances it without dropping the effects.
+	w, err = record(f.sys, tk.ID, user, "m1", &tickets.WorkflowProgress{DeliveredMessageID: 9})
+	require.NoError(t, err)
+	assert.Equal(t, int64(9), w.DeliveredMessageID)
+	assert.Equal(t, []string{"a", "b", "c"}, w.AppliedEffects)
+
+	// Reopening the store (a restarted daemon) sees the same row.
+	reopened := f.backend.Open(t)
+	got, err = reopened.GetWorkflow(f.ctx, tk.ID)
+	require.NoError(t, err)
+	assert.Equal(t, int64(9), got.DeliveredMessageID)
+	assert.Equal(t, []string{"a", "b", "c"}, got.AppliedEffects)
+	w, err = record(reopened, tk.ID, user, "m1", &tickets.WorkflowProgress{DeliveredMessageID: 2, AppliedEffects: []string{"d"}})
+	require.NoError(t, err)
+	assert.Equal(t, int64(9), w.DeliveredMessageID)
+	assert.Equal(t, []string{"a", "b", "c", "d"}, w.AppliedEffects)
 }

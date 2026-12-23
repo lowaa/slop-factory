@@ -234,6 +234,21 @@ func TestCallsCarryTheirArguments(t *testing.T) {
 			},
 		},
 		{
+			"RecordWorkflowProgress", &pb.RecordWorkflowProgressResponse{Workflow: &pb.Workflow{
+				Ticket: "7", DeliveredMessageId: 4, AppliedEffects: []string{"e"},
+			}},
+			func() (any, error) {
+				return c.RecordWorkflowProgress(ctx, by, "7", "m1", &tickets.WorkflowProgress{
+					DeliveredMessageID: 4, AppliedEffects: []string{"e"},
+				})
+			},
+			&pb.RecordWorkflowProgressRequest{RequestId: "r1", By: me, Ticket: "7", DeliveredMessageId: 4, AppliedEffects: []string{"e"}},
+			func(got any) {
+				assert.Equal(t, int64(4), got.(*tickets.Workflow).DeliveredMessageID)
+				assert.Equal(t, []string{"e"}, got.(*tickets.Workflow).AppliedEffects)
+			},
+		},
+		{
 			"AckEvents", &pb.AckEventsResponse{},
 			func() (any, error) { return nil, c.Handled(ctx, "9") }, &pb.AckEventsRequest{UpTo: "9"}, func(any) {},
 		},
@@ -250,6 +265,18 @@ func TestCallsCarryTheirArguments(t *testing.T) {
 		_, err = tc.call()
 		require.ErrorIs(t, err, tickets.ErrNotFound, tc.method)
 	}
+}
+
+func TestRecordWorkflowProgressRefusesBadInput(t *testing.T) {
+	t.Parallel()
+	a, url := serve(t)
+	c := newClient(t, url, clock.Real{})
+	ctx := t.Context()
+	_, err := c.RecordWorkflowProgress(ctx, user, "7", "m1", nil)
+	require.ErrorIs(t, err, tickets.ErrInvalid)
+	_, err = c.RecordWorkflowProgress(ctx, user, "7", "", &tickets.WorkflowProgress{DeliveredMessageID: 1})
+	require.ErrorIs(t, err, tickets.ErrInvalid)
+	assert.Empty(t, a.method, "bad input never reaches the server")
 }
 
 func TestAWriteNamesItself(t *testing.T) {

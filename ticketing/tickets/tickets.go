@@ -159,6 +159,13 @@ type TicketingSystem interface {
 	// child tickets in that same transaction. A refused event is a
 	// *WorkflowRefusal saying why nothing changed.
 	ChangeWorkflow(ctx context.Context, by ident.Principal, id ident.TicketID, change *WorkflowChange) (*WorkflowResult, error)
+	// RecordWorkflowProgress records what the host holding the ticket's claim
+	// has delivered and carried out for its workflow: the highest workflow
+	// message id it has delivered and the effect keys it has applied. The call
+	// is idempotent: the delivered id advances monotonically and applied
+	// effects are unioned, so repeating an update changes nothing. A host that
+	// does not hold the ticket's claim is refused with ErrClaimed.
+	RecordWorkflowProgress(ctx context.Context, by ident.Principal, id ident.TicketID, machine ident.MachineID, progress *WorkflowProgress) (*Workflow, error)
 }
 
 // FeedHealth is the feed's state as Health reports it.
