@@ -3,7 +3,7 @@ import { reference, upload, type Input } from "./uploads";
 import { newRequestId } from "./request_id";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { PromptAction } from "../../webapi/gen/slopbot/web/v1/chat_pb";
-import { chats, problem, timeoutMs } from "./chat_api";
+import { chats, problem, refused, timeoutMs } from "./chat_api";
 import type { Bookmark } from "./transcript_reader";
 
 interface Attempt {
@@ -106,9 +106,8 @@ export class Draft {
     } catch (error) {
       const code = ConnectError.from(error).code;
       const steer = code === Code.FailedPrecondition && attempt.action === PromptAction.STEER;
-      const refused = !steer && [Code.FailedPrecondition, Code.InvalidArgument, Code.NotFound, Code.ResourceExhausted].includes(code);
       const notice = steer ? "Steer not confirmed. Retry targets only the original turn. Edit to start a separate request." : problem(error);
-      this.update({ text, inputs, error: notice, retry: refused ? undefined : attempt });
+      this.update({ text, inputs, error: notice, retry: refused(error, attempt.action) ? undefined : attempt });
       if (code === Code.FailedPrecondition) refresh();
     }
   }
