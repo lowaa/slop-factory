@@ -13,6 +13,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/hosts"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -134,9 +135,15 @@ func TestFinishingWaitsOutAnOutage(t *testing.T) {
 func (f *fixture) awaitElsewhere(id ident.TicketID, agent ident.AgentID) {
 	f.t.Helper()
 	f.await(agents.EventUserTold, toldThat("is worked on attic"))
+	// The user can be told before the agent's end is saved, or after.
+	var ended *state.Agent
+	testwait.Until(f.t, "the agent's end to be saved", func() bool {
+		var err error
+		ended, err = f.state.Agents.Get(f.ctx(), agent)
+		require.NoError(f.t, err)
+		return ended.EndedAt != nil
+	})
 	f.noLiveAgent(id)
-	ended, err := f.state.Agents.Get(f.ctx(), agent)
-	require.NoError(f.t, err)
 	assert.NotEmpty(f.t, ended.Worktrees)
 	assert.Equal(f.t, attic, f.ticket(id).ClaimedBy)
 }
