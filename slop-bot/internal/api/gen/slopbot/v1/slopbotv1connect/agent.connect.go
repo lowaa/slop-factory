@@ -5,273 +5,309 @@
 package slopbotv1connect
 
 import (
-	connect "connectrpc.com/connect"
+	connect "connectrpc.com/connect/v2"
 	context "context"
-	errors "errors"
 	v1 "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/v1"
-	http "net/http"
-	strings "strings"
+	sync "sync"
 )
-
-// This is a compile-time assertion to ensure that this generated file and the connect package are
-// compatible. If you get a compiler error that this constant is not defined, this code was
-// generated with a version of connect newer than the one compiled into your binary. You can fix the
-// problem by either regenerating this code with an older version of connect or updating the connect
-// version compiled into your binary.
-const _ = connect.IsAtLeastVersion1_13_0
 
 const (
 	// AgentServiceName is the fully-qualified name of the AgentService service.
 	AgentServiceName = "slopbot.v1.AgentService"
 )
 
-// These constants are the fully-qualified names of the RPCs defined in this package. They're
-// exposed at runtime as Spec.Procedure and as the final two segments of the HTTP route.
+// These constants are the procedure names of the RPCs defined in this package. They're exposed at
+// runtime as Spec.Procedure and as the final two segments of the HTTP route.
 //
 // Note that these are different from the fully-qualified method names used by
 // google.golang.org/protobuf/reflect/protoreflect. To convert from these constants to
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// AgentServiceAskProcedure is the fully-qualified name of the AgentService's Ask RPC.
+	// AgentServiceAskProcedure is the procedure name of the AgentService's Ask RPC.
 	AgentServiceAskProcedure = "/slopbot.v1.AgentService/Ask"
-	// AgentServiceDiscussProcedure is the fully-qualified name of the AgentService's Discuss RPC.
+	// AgentServiceDiscussProcedure is the procedure name of the AgentService's Discuss RPC.
 	AgentServiceDiscussProcedure = "/slopbot.v1.AgentService/Discuss"
-	// AgentServiceReadyToMergeProcedure is the fully-qualified name of the AgentService's ReadyToMerge
-	// RPC.
+	// AgentServiceReadyToMergeProcedure is the procedure name of the AgentService's ReadyToMerge RPC.
 	AgentServiceReadyToMergeProcedure = "/slopbot.v1.AgentService/ReadyToMerge"
-	// AgentServiceDoneProcedure is the fully-qualified name of the AgentService's Done RPC.
+	// AgentServiceDoneProcedure is the procedure name of the AgentService's Done RPC.
 	AgentServiceDoneProcedure = "/slopbot.v1.AgentService/Done"
-	// AgentServiceSetNoteProcedure is the fully-qualified name of the AgentService's SetNote RPC.
+	// AgentServiceSetNoteProcedure is the procedure name of the AgentService's SetNote RPC.
 	AgentServiceSetNoteProcedure = "/slopbot.v1.AgentService/SetNote"
-	// AgentServiceReviewProcedure is the fully-qualified name of the AgentService's Review RPC.
+	// AgentServiceReviewProcedure is the procedure name of the AgentService's Review RPC.
 	AgentServiceReviewProcedure = "/slopbot.v1.AgentService/Review"
-	// AgentServiceWaitProcedure is the fully-qualified name of the AgentService's Wait RPC.
+	// AgentServiceWaitProcedure is the procedure name of the AgentService's Wait RPC.
 	AgentServiceWaitProcedure = "/slopbot.v1.AgentService/Wait"
+)
+
+var (
+	agentServiceAskSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_agent_proto.Services().ByName("AgentService").Methods().ByName("Ask"),
+			Procedure:  AgentServiceAskProcedure,
+		}
+	})
+	agentServiceDiscussSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_agent_proto.Services().ByName("AgentService").Methods().ByName("Discuss"),
+			Procedure:  AgentServiceDiscussProcedure,
+		}
+	})
+	agentServiceReadyToMergeSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_agent_proto.Services().ByName("AgentService").Methods().ByName("ReadyToMerge"),
+			Procedure:  AgentServiceReadyToMergeProcedure,
+		}
+	})
+	agentServiceDoneSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_agent_proto.Services().ByName("AgentService").Methods().ByName("Done"),
+			Procedure:  AgentServiceDoneProcedure,
+		}
+	})
+	agentServiceSetNoteSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_agent_proto.Services().ByName("AgentService").Methods().ByName("SetNote"),
+			Procedure:  AgentServiceSetNoteProcedure,
+		}
+	})
+	agentServiceReviewSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_agent_proto.Services().ByName("AgentService").Methods().ByName("Review"),
+			Procedure:  AgentServiceReviewProcedure,
+		}
+	})
+	agentServiceWaitSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_agent_proto.Services().ByName("AgentService").Methods().ByName("Wait"),
+			Procedure:  AgentServiceWaitProcedure,
+		}
+	})
 )
 
 // AgentServiceClient is a client for the slopbot.v1.AgentService service.
 type AgentServiceClient interface {
-	Ask(context.Context, *connect.Request[v1.AskRequest]) (*connect.Response[v1.AskResponse], error)
-	Discuss(context.Context, *connect.Request[v1.DiscussRequest]) (*connect.Response[v1.DiscussResponse], error)
-	ReadyToMerge(context.Context, *connect.Request[v1.ReadyToMergeRequest]) (*connect.Response[v1.ReadyToMergeResponse], error)
-	Done(context.Context, *connect.Request[v1.DoneRequest]) (*connect.Response[v1.DoneResponse], error)
-	SetNote(context.Context, *connect.Request[v1.SetNoteRequest]) (*connect.Response[v1.SetNoteResponse], error)
-	Review(context.Context, *connect.Request[v1.ReviewRequest]) (*connect.Response[v1.ReviewResponse], error)
-	Wait(context.Context, *connect.Request[v1.WaitRequest]) (*connect.Response[v1.WaitResponse], error)
+	Ask(context.Context, *v1.AskRequest) (*v1.AskResponse, error)
+	Discuss(context.Context, *v1.DiscussRequest) (*v1.DiscussResponse, error)
+	ReadyToMerge(context.Context, *v1.ReadyToMergeRequest) (*v1.ReadyToMergeResponse, error)
+	Done(context.Context, *v1.DoneRequest) (*v1.DoneResponse, error)
+	SetNote(context.Context, *v1.SetNoteRequest) (*v1.SetNoteResponse, error)
+	Review(context.Context, *v1.ReviewRequest) (*v1.ReviewResponse, error)
+	Wait(context.Context, *v1.WaitRequest) (*v1.WaitResponse, error)
 }
 
-// NewAgentServiceClient constructs a client for the slopbot.v1.AgentService service. By default, it
-// uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses, and sends
-// uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the connect.WithGRPC() or
-// connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewAgentServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) AgentServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	agentServiceMethods := v1.File_slopbot_v1_agent_proto.Services().ByName("AgentService").Methods()
-	return &agentServiceClient{
-		ask: connect.NewClient[v1.AskRequest, v1.AskResponse](
-			httpClient,
-			baseURL+AgentServiceAskProcedure,
-			connect.WithSchema(agentServiceMethods.ByName("Ask")),
-			connect.WithClientOptions(opts...),
-		),
-		discuss: connect.NewClient[v1.DiscussRequest, v1.DiscussResponse](
-			httpClient,
-			baseURL+AgentServiceDiscussProcedure,
-			connect.WithSchema(agentServiceMethods.ByName("Discuss")),
-			connect.WithClientOptions(opts...),
-		),
-		readyToMerge: connect.NewClient[v1.ReadyToMergeRequest, v1.ReadyToMergeResponse](
-			httpClient,
-			baseURL+AgentServiceReadyToMergeProcedure,
-			connect.WithSchema(agentServiceMethods.ByName("ReadyToMerge")),
-			connect.WithClientOptions(opts...),
-		),
-		done: connect.NewClient[v1.DoneRequest, v1.DoneResponse](
-			httpClient,
-			baseURL+AgentServiceDoneProcedure,
-			connect.WithSchema(agentServiceMethods.ByName("Done")),
-			connect.WithClientOptions(opts...),
-		),
-		setNote: connect.NewClient[v1.SetNoteRequest, v1.SetNoteResponse](
-			httpClient,
-			baseURL+AgentServiceSetNoteProcedure,
-			connect.WithSchema(agentServiceMethods.ByName("SetNote")),
-			connect.WithClientOptions(opts...),
-		),
-		review: connect.NewClient[v1.ReviewRequest, v1.ReviewResponse](
-			httpClient,
-			baseURL+AgentServiceReviewProcedure,
-			connect.WithSchema(agentServiceMethods.ByName("Review")),
-			connect.WithClientOptions(opts...),
-		),
-		wait: connect.NewClient[v1.WaitRequest, v1.WaitResponse](
-			httpClient,
-			baseURL+AgentServiceWaitProcedure,
-			connect.WithSchema(agentServiceMethods.ByName("Wait")),
-			connect.WithClientOptions(opts...),
-		),
-	}
-}
-
-// agentServiceClient implements AgentServiceClient.
-type agentServiceClient struct {
-	ask          *connect.Client[v1.AskRequest, v1.AskResponse]
-	discuss      *connect.Client[v1.DiscussRequest, v1.DiscussResponse]
-	readyToMerge *connect.Client[v1.ReadyToMergeRequest, v1.ReadyToMergeResponse]
-	done         *connect.Client[v1.DoneRequest, v1.DoneResponse]
-	setNote      *connect.Client[v1.SetNoteRequest, v1.SetNoteResponse]
-	review       *connect.Client[v1.ReviewRequest, v1.ReviewResponse]
-	wait         *connect.Client[v1.WaitRequest, v1.WaitResponse]
-}
-
-// Ask calls slopbot.v1.AgentService.Ask.
-func (c *agentServiceClient) Ask(ctx context.Context, req *connect.Request[v1.AskRequest]) (*connect.Response[v1.AskResponse], error) {
-	return c.ask.CallUnary(ctx, req)
-}
-
-// Discuss calls slopbot.v1.AgentService.Discuss.
-func (c *agentServiceClient) Discuss(ctx context.Context, req *connect.Request[v1.DiscussRequest]) (*connect.Response[v1.DiscussResponse], error) {
-	return c.discuss.CallUnary(ctx, req)
-}
-
-// ReadyToMerge calls slopbot.v1.AgentService.ReadyToMerge.
-func (c *agentServiceClient) ReadyToMerge(ctx context.Context, req *connect.Request[v1.ReadyToMergeRequest]) (*connect.Response[v1.ReadyToMergeResponse], error) {
-	return c.readyToMerge.CallUnary(ctx, req)
-}
-
-// Done calls slopbot.v1.AgentService.Done.
-func (c *agentServiceClient) Done(ctx context.Context, req *connect.Request[v1.DoneRequest]) (*connect.Response[v1.DoneResponse], error) {
-	return c.done.CallUnary(ctx, req)
-}
-
-// SetNote calls slopbot.v1.AgentService.SetNote.
-func (c *agentServiceClient) SetNote(ctx context.Context, req *connect.Request[v1.SetNoteRequest]) (*connect.Response[v1.SetNoteResponse], error) {
-	return c.setNote.CallUnary(ctx, req)
-}
-
-// Review calls slopbot.v1.AgentService.Review.
-func (c *agentServiceClient) Review(ctx context.Context, req *connect.Request[v1.ReviewRequest]) (*connect.Response[v1.ReviewResponse], error) {
-	return c.review.CallUnary(ctx, req)
-}
-
-// Wait calls slopbot.v1.AgentService.Wait.
-func (c *agentServiceClient) Wait(ctx context.Context, req *connect.Request[v1.WaitRequest]) (*connect.Response[v1.WaitResponse], error) {
-	return c.wait.CallUnary(ctx, req)
+// NewAgentServiceClient constructs a client for the slopbot.v1.AgentService service. Multiple
+// service clients may share a single connect.Client.
+func NewAgentServiceClient(client *connect.Client) AgentServiceClient {
+	return &agentServiceClient{client: client}
 }
 
 // AgentServiceHandler is an implementation of the slopbot.v1.AgentService service.
 type AgentServiceHandler interface {
-	Ask(context.Context, *connect.Request[v1.AskRequest]) (*connect.Response[v1.AskResponse], error)
-	Discuss(context.Context, *connect.Request[v1.DiscussRequest]) (*connect.Response[v1.DiscussResponse], error)
-	ReadyToMerge(context.Context, *connect.Request[v1.ReadyToMergeRequest]) (*connect.Response[v1.ReadyToMergeResponse], error)
-	Done(context.Context, *connect.Request[v1.DoneRequest]) (*connect.Response[v1.DoneResponse], error)
-	SetNote(context.Context, *connect.Request[v1.SetNoteRequest]) (*connect.Response[v1.SetNoteResponse], error)
-	Review(context.Context, *connect.Request[v1.ReviewRequest]) (*connect.Response[v1.ReviewResponse], error)
-	Wait(context.Context, *connect.Request[v1.WaitRequest]) (*connect.Response[v1.WaitResponse], error)
+	Ask(context.Context, *v1.AskRequest) (*v1.AskResponse, error)
+	Discuss(context.Context, *v1.DiscussRequest) (*v1.DiscussResponse, error)
+	ReadyToMerge(context.Context, *v1.ReadyToMergeRequest) (*v1.ReadyToMergeResponse, error)
+	Done(context.Context, *v1.DoneRequest) (*v1.DoneResponse, error)
+	SetNote(context.Context, *v1.SetNoteRequest) (*v1.SetNoteResponse, error)
+	Review(context.Context, *v1.ReviewRequest) (*v1.ReviewResponse, error)
+	Wait(context.Context, *v1.WaitRequest) (*v1.WaitResponse, error)
 }
 
-// NewAgentServiceHandler builds an HTTP handler from the service implementation. It returns the
-// path on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	agentServiceMethods := v1.File_slopbot_v1_agent_proto.Services().ByName("AgentService").Methods()
-	agentServiceAskHandler := connect.NewUnaryHandler(
-		AgentServiceAskProcedure,
-		svc.Ask,
-		connect.WithSchema(agentServiceMethods.ByName("Ask")),
-		connect.WithHandlerOptions(opts...),
+// RegisterAgentServiceHandler registers svc as the slopbot.v1.AgentService implementation on
+// server.
+func RegisterAgentServiceHandler(server *connect.Server, svc AgentServiceHandler) {
+	adapter := agentServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: agentServiceAskSpec(), Handler: adapter.ask},
+		connect.Method{Spec: agentServiceDiscussSpec(), Handler: adapter.discuss},
+		connect.Method{Spec: agentServiceReadyToMergeSpec(), Handler: adapter.readyToMerge},
+		connect.Method{Spec: agentServiceDoneSpec(), Handler: adapter.done},
+		connect.Method{Spec: agentServiceSetNoteSpec(), Handler: adapter.setNote},
+		connect.Method{Spec: agentServiceReviewSpec(), Handler: adapter.review},
+		connect.Method{Spec: agentServiceWaitSpec(), Handler: adapter.wait},
 	)
-	agentServiceDiscussHandler := connect.NewUnaryHandler(
-		AgentServiceDiscussProcedure,
-		svc.Discuss,
-		connect.WithSchema(agentServiceMethods.ByName("Discuss")),
-		connect.WithHandlerOptions(opts...),
-	)
-	agentServiceReadyToMergeHandler := connect.NewUnaryHandler(
-		AgentServiceReadyToMergeProcedure,
-		svc.ReadyToMerge,
-		connect.WithSchema(agentServiceMethods.ByName("ReadyToMerge")),
-		connect.WithHandlerOptions(opts...),
-	)
-	agentServiceDoneHandler := connect.NewUnaryHandler(
-		AgentServiceDoneProcedure,
-		svc.Done,
-		connect.WithSchema(agentServiceMethods.ByName("Done")),
-		connect.WithHandlerOptions(opts...),
-	)
-	agentServiceSetNoteHandler := connect.NewUnaryHandler(
-		AgentServiceSetNoteProcedure,
-		svc.SetNote,
-		connect.WithSchema(agentServiceMethods.ByName("SetNote")),
-		connect.WithHandlerOptions(opts...),
-	)
-	agentServiceReviewHandler := connect.NewUnaryHandler(
-		AgentServiceReviewProcedure,
-		svc.Review,
-		connect.WithSchema(agentServiceMethods.ByName("Review")),
-		connect.WithHandlerOptions(opts...),
-	)
-	agentServiceWaitHandler := connect.NewUnaryHandler(
-		AgentServiceWaitProcedure,
-		svc.Wait,
-		connect.WithSchema(agentServiceMethods.ByName("Wait")),
-		connect.WithHandlerOptions(opts...),
-	)
-	return "/slopbot.v1.AgentService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case AgentServiceAskProcedure:
-			agentServiceAskHandler.ServeHTTP(w, r)
-		case AgentServiceDiscussProcedure:
-			agentServiceDiscussHandler.ServeHTTP(w, r)
-		case AgentServiceReadyToMergeProcedure:
-			agentServiceReadyToMergeHandler.ServeHTTP(w, r)
-		case AgentServiceDoneProcedure:
-			agentServiceDoneHandler.ServeHTTP(w, r)
-		case AgentServiceSetNoteProcedure:
-			agentServiceSetNoteHandler.ServeHTTP(w, r)
-		case AgentServiceReviewProcedure:
-			agentServiceReviewHandler.ServeHTTP(w, r)
-		case AgentServiceWaitProcedure:
-			agentServiceWaitHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
 }
 
 // UnimplementedAgentServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedAgentServiceHandler struct{}
 
-func (UnimplementedAgentServiceHandler) Ask(context.Context, *connect.Request[v1.AskRequest]) (*connect.Response[v1.AskResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.AgentService.Ask is not implemented"))
+func (UnimplementedAgentServiceHandler) Ask(context.Context, *v1.AskRequest) (*v1.AskResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.AgentService.Ask is not implemented")
 }
 
-func (UnimplementedAgentServiceHandler) Discuss(context.Context, *connect.Request[v1.DiscussRequest]) (*connect.Response[v1.DiscussResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.AgentService.Discuss is not implemented"))
+func (UnimplementedAgentServiceHandler) Discuss(context.Context, *v1.DiscussRequest) (*v1.DiscussResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.AgentService.Discuss is not implemented")
 }
 
-func (UnimplementedAgentServiceHandler) ReadyToMerge(context.Context, *connect.Request[v1.ReadyToMergeRequest]) (*connect.Response[v1.ReadyToMergeResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.AgentService.ReadyToMerge is not implemented"))
+func (UnimplementedAgentServiceHandler) ReadyToMerge(context.Context, *v1.ReadyToMergeRequest) (*v1.ReadyToMergeResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.AgentService.ReadyToMerge is not implemented")
 }
 
-func (UnimplementedAgentServiceHandler) Done(context.Context, *connect.Request[v1.DoneRequest]) (*connect.Response[v1.DoneResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.AgentService.Done is not implemented"))
+func (UnimplementedAgentServiceHandler) Done(context.Context, *v1.DoneRequest) (*v1.DoneResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.AgentService.Done is not implemented")
 }
 
-func (UnimplementedAgentServiceHandler) SetNote(context.Context, *connect.Request[v1.SetNoteRequest]) (*connect.Response[v1.SetNoteResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.AgentService.SetNote is not implemented"))
+func (UnimplementedAgentServiceHandler) SetNote(context.Context, *v1.SetNoteRequest) (*v1.SetNoteResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.AgentService.SetNote is not implemented")
 }
 
-func (UnimplementedAgentServiceHandler) Review(context.Context, *connect.Request[v1.ReviewRequest]) (*connect.Response[v1.ReviewResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.AgentService.Review is not implemented"))
+func (UnimplementedAgentServiceHandler) Review(context.Context, *v1.ReviewRequest) (*v1.ReviewResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.AgentService.Review is not implemented")
 }
 
-func (UnimplementedAgentServiceHandler) Wait(context.Context, *connect.Request[v1.WaitRequest]) (*connect.Response[v1.WaitResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.AgentService.Wait is not implemented"))
+func (UnimplementedAgentServiceHandler) Wait(context.Context, *v1.WaitRequest) (*v1.WaitResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.AgentService.Wait is not implemented")
+}
+
+type agentServiceClient struct {
+	client *connect.Client
+}
+
+func (c *agentServiceClient) Ask(ctx context.Context, req *v1.AskRequest) (*v1.AskResponse, error) {
+	var res v1.AskResponse
+	if err := c.client.CallUnary(ctx, agentServiceAskSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *agentServiceClient) Discuss(ctx context.Context, req *v1.DiscussRequest) (*v1.DiscussResponse, error) {
+	var res v1.DiscussResponse
+	if err := c.client.CallUnary(ctx, agentServiceDiscussSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *agentServiceClient) ReadyToMerge(ctx context.Context, req *v1.ReadyToMergeRequest) (*v1.ReadyToMergeResponse, error) {
+	var res v1.ReadyToMergeResponse
+	if err := c.client.CallUnary(ctx, agentServiceReadyToMergeSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *agentServiceClient) Done(ctx context.Context, req *v1.DoneRequest) (*v1.DoneResponse, error) {
+	var res v1.DoneResponse
+	if err := c.client.CallUnary(ctx, agentServiceDoneSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *agentServiceClient) SetNote(ctx context.Context, req *v1.SetNoteRequest) (*v1.SetNoteResponse, error) {
+	var res v1.SetNoteResponse
+	if err := c.client.CallUnary(ctx, agentServiceSetNoteSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *agentServiceClient) Review(ctx context.Context, req *v1.ReviewRequest) (*v1.ReviewResponse, error) {
+	var res v1.ReviewResponse
+	if err := c.client.CallUnary(ctx, agentServiceReviewSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *agentServiceClient) Wait(ctx context.Context, req *v1.WaitRequest) (*v1.WaitResponse, error) {
+	var res v1.WaitResponse
+	if err := c.client.CallUnary(ctx, agentServiceWaitSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type agentServiceHandler struct{ svc AgentServiceHandler }
+
+func (h agentServiceHandler) ask(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.AskRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.Ask(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h agentServiceHandler) discuss(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.DiscussRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.Discuss(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h agentServiceHandler) readyToMerge(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ReadyToMergeRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ReadyToMerge(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h agentServiceHandler) done(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.DoneRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.Done(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h agentServiceHandler) setNote(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.SetNoteRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.SetNote(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h agentServiceHandler) review(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ReviewRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.Review(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h agentServiceHandler) wait(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.WaitRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.Wait(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
 }

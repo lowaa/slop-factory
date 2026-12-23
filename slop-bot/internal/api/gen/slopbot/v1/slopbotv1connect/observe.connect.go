@@ -5,138 +5,200 @@
 package slopbotv1connect
 
 import (
-	connect "connectrpc.com/connect"
+	connect "connectrpc.com/connect/v2"
 	context "context"
-	errors "errors"
 	v1 "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/v1"
-	http "net/http"
-	strings "strings"
+	sync "sync"
 )
-
-// This is a compile-time assertion to ensure that this generated file and the connect package are
-// compatible. If you get a compiler error that this constant is not defined, this code was
-// generated with a version of connect newer than the one compiled into your binary. You can fix the
-// problem by either regenerating this code with an older version of connect or updating the connect
-// version compiled into your binary.
-const _ = connect.IsAtLeastVersion1_13_0
 
 const (
 	// ObserveServiceName is the fully-qualified name of the ObserveService service.
 	ObserveServiceName = "slopbot.v1.ObserveService"
 )
 
-// These constants are the fully-qualified names of the RPCs defined in this package. They're
-// exposed at runtime as Spec.Procedure and as the final two segments of the HTTP route.
+// These constants are the procedure names of the RPCs defined in this package. They're exposed at
+// runtime as Spec.Procedure and as the final two segments of the HTTP route.
 //
 // Note that these are different from the fully-qualified method names used by
 // google.golang.org/protobuf/reflect/protoreflect. To convert from these constants to
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// ObserveServiceStreamTranscriptProcedure is the fully-qualified name of the ObserveService's
+	// ObserveServiceStreamTranscriptProcedure is the procedure name of the ObserveService's
 	// StreamTranscript RPC.
 	ObserveServiceStreamTranscriptProcedure = "/slopbot.v1.ObserveService/StreamTranscript"
-	// ObserveServiceWatchAgentProcedure is the fully-qualified name of the ObserveService's WatchAgent
-	// RPC.
+	// ObserveServiceWatchAgentProcedure is the procedure name of the ObserveService's WatchAgent RPC.
 	ObserveServiceWatchAgentProcedure = "/slopbot.v1.ObserveService/WatchAgent"
+)
+
+var (
+	observeServiceStreamTranscriptSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeServer,
+			Schema:     v1.File_slopbot_v1_observe_proto.Services().ByName("ObserveService").Methods().ByName("StreamTranscript"),
+			Procedure:  ObserveServiceStreamTranscriptProcedure,
+		}
+	})
+	observeServiceWatchAgentSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeServer,
+			Schema:     v1.File_slopbot_v1_observe_proto.Services().ByName("ObserveService").Methods().ByName("WatchAgent"),
+			Procedure:  ObserveServiceWatchAgentProcedure,
+		}
+	})
 )
 
 // ObserveServiceClient is a client for the slopbot.v1.ObserveService service.
 type ObserveServiceClient interface {
-	StreamTranscript(context.Context, *connect.Request[v1.StreamTranscriptRequest]) (*connect.ServerStreamForClient[v1.StreamTranscriptResponse], error)
+	StreamTranscript(context.Context, *v1.StreamTranscriptRequest) (ObserveServiceStreamTranscriptClientStream, error)
 	// WatchAgent is every event about an agent and its ticket until it ends;
 	// the first is always "watch.started".
-	WatchAgent(context.Context, *connect.Request[v1.WatchAgentRequest]) (*connect.ServerStreamForClient[v1.WatchAgentResponse], error)
+	WatchAgent(context.Context, *v1.WatchAgentRequest) (ObserveServiceWatchAgentClientStream, error)
 }
 
-// NewObserveServiceClient constructs a client for the slopbot.v1.ObserveService service. By
-// default, it uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses,
-// and sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the
-// connect.WithGRPC() or connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewObserveServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) ObserveServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	observeServiceMethods := v1.File_slopbot_v1_observe_proto.Services().ByName("ObserveService").Methods()
-	return &observeServiceClient{
-		streamTranscript: connect.NewClient[v1.StreamTranscriptRequest, v1.StreamTranscriptResponse](
-			httpClient,
-			baseURL+ObserveServiceStreamTranscriptProcedure,
-			connect.WithSchema(observeServiceMethods.ByName("StreamTranscript")),
-			connect.WithClientOptions(opts...),
-		),
-		watchAgent: connect.NewClient[v1.WatchAgentRequest, v1.WatchAgentResponse](
-			httpClient,
-			baseURL+ObserveServiceWatchAgentProcedure,
-			connect.WithSchema(observeServiceMethods.ByName("WatchAgent")),
-			connect.WithClientOptions(opts...),
-		),
+// NewObserveServiceClient constructs a client for the slopbot.v1.ObserveService service. Multiple
+// service clients may share a single connect.Client.
+func NewObserveServiceClient(client *connect.Client) ObserveServiceClient {
+	return &observeServiceClient{client: client}
+}
+
+// ObserveServiceStreamTranscriptClientStream is the client stream for the ObserveService's
+// StreamTranscript RPC.
+type ObserveServiceStreamTranscriptClientStream struct {
+	stream connect.ClientStream
+}
+
+// Receive returns the next response message from the server.
+func (s ObserveServiceStreamTranscriptClientStream) Receive() (*v1.StreamTranscriptResponse, error) {
+	var res v1.StreamTranscriptResponse
+	if err := s.stream.Receive(&res); err != nil {
+		return nil, err
 	}
+	return &res, nil
 }
 
-// observeServiceClient implements ObserveServiceClient.
-type observeServiceClient struct {
-	streamTranscript *connect.Client[v1.StreamTranscriptRequest, v1.StreamTranscriptResponse]
-	watchAgent       *connect.Client[v1.WatchAgentRequest, v1.WatchAgentResponse]
+// Close releases the stream's resources. It is idempotent and is typically deferred to clean up a
+// stream abandoned before io.EOF.
+func (s ObserveServiceStreamTranscriptClientStream) Close() error {
+	return s.stream.Close()
 }
 
-// StreamTranscript calls slopbot.v1.ObserveService.StreamTranscript.
-func (c *observeServiceClient) StreamTranscript(ctx context.Context, req *connect.Request[v1.StreamTranscriptRequest]) (*connect.ServerStreamForClient[v1.StreamTranscriptResponse], error) {
-	return c.streamTranscript.CallServerStream(ctx, req)
+// ObserveServiceWatchAgentClientStream is the client stream for the ObserveService's WatchAgent
+// RPC.
+type ObserveServiceWatchAgentClientStream struct {
+	stream connect.ClientStream
 }
 
-// WatchAgent calls slopbot.v1.ObserveService.WatchAgent.
-func (c *observeServiceClient) WatchAgent(ctx context.Context, req *connect.Request[v1.WatchAgentRequest]) (*connect.ServerStreamForClient[v1.WatchAgentResponse], error) {
-	return c.watchAgent.CallServerStream(ctx, req)
+// Receive returns the next response message from the server.
+func (s ObserveServiceWatchAgentClientStream) Receive() (*v1.WatchAgentResponse, error) {
+	var res v1.WatchAgentResponse
+	if err := s.stream.Receive(&res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+// Close releases the stream's resources. It is idempotent and is typically deferred to clean up a
+// stream abandoned before io.EOF.
+func (s ObserveServiceWatchAgentClientStream) Close() error {
+	return s.stream.Close()
 }
 
 // ObserveServiceHandler is an implementation of the slopbot.v1.ObserveService service.
 type ObserveServiceHandler interface {
-	StreamTranscript(context.Context, *connect.Request[v1.StreamTranscriptRequest], *connect.ServerStream[v1.StreamTranscriptResponse]) error
+	StreamTranscript(context.Context, *v1.StreamTranscriptRequest, ObserveServiceStreamTranscriptServerStream) error
 	// WatchAgent is every event about an agent and its ticket until it ends;
 	// the first is always "watch.started".
-	WatchAgent(context.Context, *connect.Request[v1.WatchAgentRequest], *connect.ServerStream[v1.WatchAgentResponse]) error
+	WatchAgent(context.Context, *v1.WatchAgentRequest, ObserveServiceWatchAgentServerStream) error
 }
 
-// NewObserveServiceHandler builds an HTTP handler from the service implementation. It returns the
-// path on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewObserveServiceHandler(svc ObserveServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	observeServiceMethods := v1.File_slopbot_v1_observe_proto.Services().ByName("ObserveService").Methods()
-	observeServiceStreamTranscriptHandler := connect.NewServerStreamHandler(
-		ObserveServiceStreamTranscriptProcedure,
-		svc.StreamTranscript,
-		connect.WithSchema(observeServiceMethods.ByName("StreamTranscript")),
-		connect.WithHandlerOptions(opts...),
+// RegisterObserveServiceHandler registers svc as the slopbot.v1.ObserveService implementation on
+// server.
+func RegisterObserveServiceHandler(server *connect.Server, svc ObserveServiceHandler) {
+	adapter := observeServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: observeServiceStreamTranscriptSpec(), Handler: adapter.streamTranscript},
+		connect.Method{Spec: observeServiceWatchAgentSpec(), Handler: adapter.watchAgent},
 	)
-	observeServiceWatchAgentHandler := connect.NewServerStreamHandler(
-		ObserveServiceWatchAgentProcedure,
-		svc.WatchAgent,
-		connect.WithSchema(observeServiceMethods.ByName("WatchAgent")),
-		connect.WithHandlerOptions(opts...),
-	)
-	return "/slopbot.v1.ObserveService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case ObserveServiceStreamTranscriptProcedure:
-			observeServiceStreamTranscriptHandler.ServeHTTP(w, r)
-		case ObserveServiceWatchAgentProcedure:
-			observeServiceWatchAgentHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
+}
+
+// ObserveServiceStreamTranscriptServerStream is the server stream for the ObserveService's
+// StreamTranscript RPC.
+type ObserveServiceStreamTranscriptServerStream struct {
+	stream connect.ServerStream
+}
+
+// SendHeaders flushes the response headers without a message. The first Send does this implicitly.
+func (s ObserveServiceStreamTranscriptServerStream) SendHeaders() error {
+	return s.stream.SendHeaders()
+}
+
+// Send sends a response message to the client.
+func (s ObserveServiceStreamTranscriptServerStream) Send(res *v1.StreamTranscriptResponse) error {
+	return s.stream.Send(res)
+}
+
+// ObserveServiceWatchAgentServerStream is the server stream for the ObserveService's WatchAgent
+// RPC.
+type ObserveServiceWatchAgentServerStream struct {
+	stream connect.ServerStream
+}
+
+// SendHeaders flushes the response headers without a message. The first Send does this implicitly.
+func (s ObserveServiceWatchAgentServerStream) SendHeaders() error {
+	return s.stream.SendHeaders()
+}
+
+// Send sends a response message to the client.
+func (s ObserveServiceWatchAgentServerStream) Send(res *v1.WatchAgentResponse) error {
+	return s.stream.Send(res)
 }
 
 // UnimplementedObserveServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedObserveServiceHandler struct{}
 
-func (UnimplementedObserveServiceHandler) StreamTranscript(context.Context, *connect.Request[v1.StreamTranscriptRequest], *connect.ServerStream[v1.StreamTranscriptResponse]) error {
-	return connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.ObserveService.StreamTranscript is not implemented"))
+func (UnimplementedObserveServiceHandler) StreamTranscript(context.Context, *v1.StreamTranscriptRequest, ObserveServiceStreamTranscriptServerStream) error {
+	return connect.NewError(connect.CodeUnimplemented, "slopbot.v1.ObserveService.StreamTranscript is not implemented")
 }
 
-func (UnimplementedObserveServiceHandler) WatchAgent(context.Context, *connect.Request[v1.WatchAgentRequest], *connect.ServerStream[v1.WatchAgentResponse]) error {
-	return connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.ObserveService.WatchAgent is not implemented"))
+func (UnimplementedObserveServiceHandler) WatchAgent(context.Context, *v1.WatchAgentRequest, ObserveServiceWatchAgentServerStream) error {
+	return connect.NewError(connect.CodeUnimplemented, "slopbot.v1.ObserveService.WatchAgent is not implemented")
+}
+
+type observeServiceClient struct {
+	client *connect.Client
+}
+
+func (c *observeServiceClient) StreamTranscript(ctx context.Context, req *v1.StreamTranscriptRequest) (ObserveServiceStreamTranscriptClientStream, error) {
+	stream, err := c.client.CallServerStream(ctx, observeServiceStreamTranscriptSpec(), req)
+	if err != nil {
+		return ObserveServiceStreamTranscriptClientStream{}, err
+	}
+	return ObserveServiceStreamTranscriptClientStream{stream: stream}, nil
+}
+
+func (c *observeServiceClient) WatchAgent(ctx context.Context, req *v1.WatchAgentRequest) (ObserveServiceWatchAgentClientStream, error) {
+	stream, err := c.client.CallServerStream(ctx, observeServiceWatchAgentSpec(), req)
+	if err != nil {
+		return ObserveServiceWatchAgentClientStream{}, err
+	}
+	return ObserveServiceWatchAgentClientStream{stream: stream}, nil
+}
+
+type observeServiceHandler struct{ svc ObserveServiceHandler }
+
+func (h observeServiceHandler) streamTranscript(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.StreamTranscriptRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	return h.svc.StreamTranscript(ctx, &req, ObserveServiceStreamTranscriptServerStream{stream: stream})
+}
+
+func (h observeServiceHandler) watchAgent(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.WatchAgentRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	return h.svc.WatchAgent(ctx, &req, ObserveServiceWatchAgentServerStream{stream: stream})
 }

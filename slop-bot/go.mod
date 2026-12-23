@@ -14,7 +14,7 @@ require (
 	github.com/coder/websocket v1.8.15
 	github.com/creack/pty v1.1.24
 	github.com/google/uuid v1.6.0
-	github.com/lowaa/go-server-kit v0.9.0
+	github.com/lowaa/go-server-kit v0.12.0
 	github.com/lowaa/go-statechart v0.8.0
 	github.com/lowaa/slop-factory/ticketing v0.0.0-20261223065018-7b6b54ca2c88
 	github.com/mattn/go-runewidth v0.0.31
