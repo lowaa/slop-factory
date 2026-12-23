@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -224,6 +225,10 @@ func TestWebExposureWarning(t *testing.T) {
 		{"{listen: '[::1]:1', token: x}", ""},
 		{"{listen: '0.0.0.0:1'}", "NO LOGIN"},
 		{"{listen: '0.0.0.0:1', token: x}", "web.token unencrypted"},
+		{"{listen: '127.0.0.1:1', external_origin: 'https://desk.test', allow_direct_access: true}", ""},
+		{"{listen: '0.0.0.0:1', external_origin: 'https://desk.test', allow_direct_access: true}", "NO LOGIN"},
+		{"{listen: '0.0.0.0:1', external_origin: 'https://desk.test', allow_direct_access: true}", "goes round the HTTPS gateway"},
+		{"{listen: '0.0.0.0:1', external_origin: 'https://desk.test', allow_direct_access: true, token: x}", "goes round the HTTPS gateway"},
 	} {
 		cfg, err := parse(t, "web: "+c.web)
 		require.NoError(t, err)
@@ -232,6 +237,7 @@ func TestWebExposureWarning(t *testing.T) {
 			continue
 		}
 		assert.Contains(t, cfg.Web.ExposureWarning(), c.want, c.web)
+		assert.Equal(t, cfg.Web.ExternalOrigin != "", strings.Contains(cfg.Web.ExposureWarning(), "gateway"), c.web)
 	}
 }
 
@@ -265,8 +271,28 @@ func TestExternalOrigin(t *testing.T) {
 		_, err := parse(t, "web: {external_origin: '"+origin+"'}")
 		assert.ErrorContains(t, err, "web.external_origin", origin)
 	}
-	_, err := parse(t, "web: {listen: '0.0.0.0:7842', external_origin: 'https://desk.test'}")
-	assert.ErrorContains(t, err, "web.external_origin")
+}
+
+func TestAnExternalOriginBesideANetworkListener(t *testing.T) {
+	t.Parallel()
+	for _, listen := range []string{"0.0.0.0:7842", "[::]:7842", "192.0.2.1:7842"} {
+		both := "listen: '" + listen + "', external_origin: 'https://desk.test'"
+		for _, web := range []string{both, both + ", allow_direct_access: false"} {
+			_, err := parse(t, "web: {"+web+"}")
+			require.ErrorContains(t, err, "web.external_origin", web)
+			assert.ErrorContains(t, err, "web.allow_direct_access: true", web)
+		}
+		cfg, err := parse(t, "web: {enabled: true, "+both+", allow_direct_access: true}")
+		require.NoError(t, err)
+		notes := map[string]string{}
+		for _, s := range cfg.Effective() {
+			notes[s.Key] = s.Note
+		}
+		assert.Contains(t, notes["web.listen"], "round the HTTPS gateway")
+		assert.Contains(t, notes["web.external_origin"], "through the HTTPS gateway")
+	}
+	_, err := parse(t, "web: {listen: '0.0.0.0:7842', external_origin: 'http://desk.test', allow_direct_access: true}")
+	assert.ErrorContains(t, err, "expected https://name")
 }
 
 func TestArtifactQuotasMustBePositive(t *testing.T) {

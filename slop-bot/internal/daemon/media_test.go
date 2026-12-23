@@ -176,6 +176,25 @@ func TestMediaGuards(t *testing.T) {
 			b.do(req, http.StatusForbidden)
 		}
 	}
+	// Plain HTTP to a network address: no Origin on an element's request, and
+	// no fetch metadata.
+	host := b.request(http.MethodGet, "", "").Host
+	for referer, want := range map[string]int{
+		"http://" + host + "/?view=work": http.StatusOK, "https://" + host + "/": http.StatusForbidden,
+		"http://" + host: http.StatusForbidden, "http://" + host + ".other.invalid/": http.StatusForbidden,
+		"http://other.invalid/http://" + host + "/": http.StatusForbidden,
+	} {
+		req := b.request(http.MethodGet, "/"+item.Id+"/content", "")
+		req.Header.Del("Origin")
+		req.Header.Set("Referer", referer)
+		b.do(req, want)
+		req.Header.Set("Sec-Fetch-Site", "cross-site")
+		b.do(req, http.StatusForbidden)
+		post := b.request(http.MethodPost, "", "body")
+		post.Header.Del("Origin")
+		post.Header.Set("Referer", referer)
+		b.do(post, http.StatusForbidden)
+	}
 	for _, name := range []string{"", "%FF", "%", strings.Repeat("x", 257)} {
 		req := b.request(http.MethodPost, "", "")
 		req.Header.Set("X-File-Name", name)

@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { connect, createServer } from "node:net";
+import type { TestContext } from "node:test";
 import { chromium, type Page } from "playwright";
 import { audio } from "./speech.ts";
 import { terminalPeer } from "./terminal.ts";
-import { eventually, scenario, stepTimeout, type Fixture } from "./fixture.ts";
+import { eventually, network, scenario, stepTimeout, type Fixture } from "./fixture.ts";
 import { gateway, origin } from "./gateway.ts";
 
 // Model an SSH local forward without a login, sshd or a second machine.
@@ -139,15 +140,15 @@ async function checkMedia(page: Page) {
   return "/media/attachments/" + result.id + "/content";
 }
 
-async function handBack(page: Page, box: Fixture) {
+async function handBack(page: Page, box: Fixture, base = origin, ticket = 1) {
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   box.cli("ticket", "create", "--title", "Remote worker", "--repo", "sample", "--assign", "--status", "open");
-  await page.goto(origin + "/?view=watch");
-  await page.getByRole("link", { name: /#1 · stalled/ }).tap();
+  await page.goto(base + "/?view=watch");
+  await page.getByRole("link", { name: new RegExp(`#${ticket} · stalled`) }).tap();
   const upgrade = page.waitForEvent("websocket");
   await button("Take control").tap();
   const terminal = new URL((await upgrade).url());
-  assert.equal(terminal.protocol, "wss:");
+  assert.equal(terminal.origin, base.replace("http", "ws"));
   await page.getByText("This tab has control").waitFor();
   await button("Keyboard").tap();
   await page.keyboard.type("remote");
@@ -169,7 +170,102 @@ async function dictate(page: Page) {
   assert.equal(await page.getByLabel("Message", { exact: true }).inputValue(), "Remote draft");
 }
 
-await scenario("remote browser through an isolated HTTPS gateway", async (t, box) => {
+// What the page can't do to the other address, sent with its cookies. The
+// browser keeps the answers from the page, so the gateway reports them.
+async function refusedByOther(page: Page, other: string, answers: string[]) {
+  const calls = [
+    { path: "/api/slopbot.web.v1.WebService/GetCapabilities", method: "POST" },
+    { path: "/kanban/v1/tickets", method: "GET" },
+    { path: "/kanban/v1/tickets", method: "POST" },
+  ];
+  answers.length = 0;
+  await page.evaluate(([base, requests]) => Promise.all(requests.map(({ path, method }) =>
+    fetch(base + path, { method, mode: "no-cors", credentials: "include", ...(method === "POST" && { body: "{}" }) }).catch(() => undefined))),
+  [other, calls] as const);
+  assert.deepEqual(answers.toSorted(), calls.map(({ path, method }) => `${method} ${path} 403`).toSorted());
+  await page.evaluate(url => new Promise<void>((resolve, reject) => {
+    const ws = new WebSocket(url);
+    ws.addEventListener("open", () => { ws.close(); reject(new Error("The other address's terminal opened")); });
+    ws.addEventListener("error", () => resolve());
+  }), other.replace("http", "ws") + "/terminal/any");
+}
+
+async function shownImage(page: Page, path: string) {
+  // An element's request carries no Origin, as a preview's doesn't.
+  return page.evaluate(src => new Promise<number>(resolve => {
+    const image = new Image();
+    image.addEventListener("load", () => resolve(image.naturalWidth));
+    image.addEventListener("error", () => resolve(0));
+    image.src = src;
+  }), path);
+}
+
+async function uploadPixel(page: Page) {
+  return page.evaluate(async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1;
+    const blob = await new Promise<Blob | null>(accept => { canvas.toBlob(accept, "image/png"); });
+    const upload = await fetch("/media/attachments", {
+      method: "POST", body: blob, headers: { "Content-Type": "application/octet-stream", "X-File-Name": "pixel.png" },
+    });
+    return "/media/attachments/" + (await upload.json()).id + "/content";
+  });
+}
+
+async function bothAddresses(t: TestContext, box: Fixture) {
+  let stop: (() => Promise<void>) | undefined;
+  t.after(async () => { await stop?.(); });
+  terminalPeer(box);
+  const daemon = await box.start(true, "0", origin);
+  stop = daemon.stop;
+  const { port } = new URL(daemon.origin);
+  const direct = `http://${network}:${port}`;
+  const health = box.cli("health");
+  assert.ok(health.includes("this machine's network addresses") && health.includes("web " + origin), health);
+  const proxy = await gateway(box.home, "http://127.0.0.1:" + port, network);
+  t.after(() => proxy.close());
+  proxy.state.admitted = true;
+  proxy.state.oldWorker = false;
+  const browser = await chromium.launch({ args: proxy.args });
+  t.after(() => browser.close());
+  const context = await browser.newContext({ viewport: { width: 360, height: 720 }, isMobile: true, hasTouch: true });
+  context.setDefaultTimeout(stepTimeout);
+  // The gateway lets the other address's requests in, so that the refusals
+  // are the daemon's.
+  const cookie = { ...proxy.cookie, sameSite: "None" as const };
+  await context.addCookies([cookie]);
+  for (const [base, secure] of [[origin, true], [direct, false]] as const) {
+    /* oxlint-disable no-await-in-loop -- one address, then the other */
+    const page = await context.newPage();
+    await page.goto(base);
+    await page.getByText("Connected", { exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => isSecureContext), secure);
+    assert.equal(await page.evaluate(() => Boolean(navigator.mediaDevices)), secure);
+    const pixel = await uploadPixel(page);
+    assert.equal(await shownImage(page, pixel), 1, base);
+    assert.equal(await page.evaluate(async () => (await fetch("/kanban/v1/tickets")).status), 200);
+    await handBack(page, box, base, secure ? 1 : 2);
+    if (!secure) {
+      // Console's own content policy already stops its pages. Without it the
+      // daemon must. The other way round, no browser lets an HTTPS page call
+      // plain HTTP.
+      const lax = await browser.newContext({ bypassCSP: true });
+      lax.setDefaultTimeout(15000);
+      await lax.addCookies([cookie]);
+      const foreign = await lax.newPage();
+      await foreign.goto(direct);
+      await refusedByOther(foreign, origin, proxy.state.answers);
+      assert.equal(await shownImage(foreign, origin + pixel), 0);
+      await lax.close();
+    }
+    await page.close();
+    /* oxlint-enable no-await-in-loop */
+  }
+}
+
+if (process.argv.includes("--external")) {
+  await scenario("an HTTPS address and a network address at the same time", bothAddresses);
+} else await scenario("remote browser through an isolated HTTPS gateway", async (t, box) => {
   let stop: (() => Promise<void>) | undefined;
   t.after(async () => { await stop?.(); });
   terminalPeer(box);
