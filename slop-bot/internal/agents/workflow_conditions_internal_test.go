@@ -231,7 +231,7 @@ func TestAnAgentIsToldOfTheDebtLogsOfItsOwnRepos(t *testing.T) {
 			urgent := false
 			m.cfg().AgentsMaySetUrgent = &urgent
 			m.cfg().Repos = []config.Repo{{Name: "app"}, {Name: "lib"}, {Name: "off", Debt: config.Debt{Enabled: &off}}}
-			ws, err := m.workspace(&workspaceArgs{id: "a9", ticket: &tickets.Ticket{ID: "9", Repos: tc.repos}})
+			ws, _, err := m.workspace(&workspaceArgs{id: "a9", ticket: &tickets.Ticket{ID: "9", Repos: tc.repos}})
 			require.NoError(t, err)
 			if tc.want == "" {
 				assert.NotContains(t, ws.Briefing, "Record debt you notice")
