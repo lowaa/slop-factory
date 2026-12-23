@@ -178,3 +178,27 @@ func containsAll(s string, subs ...string) bool {
 	}
 	return true
 }
+
+// A ticket cancelled while its agent is stopped ends the agent as usual, and
+// leaves nothing of the stop behind: reopened and assigned, it gets a new
+// agent that starts at once, told nothing of an assignment it never lost.
+func TestAStoppedAgentsTicketCancelledAndReopenedStartsAfresh(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneSlot)
+	_, a := f.waitingAgent("t", nil)
+	f.assign(a.Ticket, "")
+	f.stopped(a.Agent)
+	f.setStatus(a.Ticket, tickets.StatusCancelled)
+	f.await(agents.EventFinished, of(a.Agent))
+
+	f.setStatus(a.Ticket, tickets.StatusPreparing)
+	f.assign(a.Ticket, "ada")
+	f.await(agents.EventSpawned, func(e *state.Event) bool { return e.Ticket == a.Ticket && e.Agent != a.Agent })
+	next := f.session()
+	kickoff := f.user(next).Text
+	assert.NotContains(t, kickoff, "assigned to them again")
+	require.NoError(t, f.mgr.Sync(f.ctx(), a.Ticket))
+	f.mgr.WaitStarts()
+	assert.Zero(t, f.count(ofType("", agents.EventReassigned)))
+	assert.Zero(t, f.pending(f.agentFor(a.Ticket).ID), "nothing told it of a stop")
+}

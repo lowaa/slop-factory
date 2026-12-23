@@ -231,10 +231,14 @@ func (m *Manager) sync(ctx context.Context, ticket ident.TicketID) error {
 	switch {
 	case errors.Is(err, tickets.ErrNotFound):
 		t = nil
+		m.slots.setUnassigned(ticket, false)
 	case err != nil:
 		return err
 	case t.Status.Terminal():
 		m.background.forget(t.ID)
+		// A stop for its assignment ends with it: reopened, its next agent
+		// starts afresh.
+		m.slots.setUnassigned(t.ID, false)
 		if err := m.endedTicket(ctx, t); err != nil {
 			return err
 		}
