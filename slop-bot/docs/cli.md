@@ -193,7 +193,7 @@ from the shell that installed it.
 
 In [GitHub mode](github_issues.md) use `repo:number` for every ticket ID. On create, the first `--repo` names the project to file in.
 
-`slop-bot ticket` is an **agent** command group, but `assign`, `refresh-reviews` and `move` are the user's.
+`slop-bot ticket` is an **agent** command group, but `assign`, `refresh-reviews`, `move`, `share` and `unshare` are the user's.
 Ticket ids are as `ticket list` prints them.
 
 | Command | Agent | Meaning |
@@ -209,6 +209,8 @@ Ticket ids are as `ticket list` prints them.
 | `ticket delete <id> [--yes]` | user | Delete a ticket, its comments and its history for good. `ticket cancel` is the usual way to drop a ticket, and keeps the record. It shows the ticket and asks you to type `delete`; `--yes` skips that, for scripts. An agent's token is refused. The [safe deletion settings](configuration.md#keys) refuse deleting a ticket others wait on (`ticket_waited_on`) and a GitHub issue's ticket (`ticket_github_backed`): the refusal names the setting and how to change it. With the GitHub setting off, only slop-bot's copy goes and the answer says the issue stays. |
 | `ticket refresh-reviews <id>` | user | Look the ticket's reviews up on its repos' forges now and print them. This updates the cache. The [periodic check](concepts.md#reviews) wakes the agent. |
 | `ticket move <id> --harness <name> [--model <m>] [--effort <level>]` | user | Move a started ticket to another harness: its agent stops, its worktrees and branch are kept, and a new agent starts on that harness with a handover. A blank model or effort is the new harness's default. Refused for a harness that isn't configured or built, one at its plan limit, the spec the agent already runs, an agent a person has attached, and a ticket with no live agent. See [moving a ticket](concepts.md#moving-a-ticket-to-another-harness). |
+| `ticket share <id> [--issue <n>] [--private-repo] [--yes]` | user | [Publish the ticket as a GitHub issue](sharing.md) in its first repo, and keep the issue's title, state and one status comment up to date. It shows exactly what will be published and asks you to type `share`; `--yes` skips that. `--issue` uses an issue there is already. `--private-repo` allows a private repo. |
+| `ticket unshare <id>` | user | Stop keeping the ticket's issue up to date. The issue stays. |
 | `ticket assign <id> [<user>\|me]` | user | Assign a ticket, by default to slop-bot's user, so an agent picks it up; with an empty user, unassign it. |
 
 `ticket create` flags:
@@ -229,6 +231,7 @@ Ticket ids are as `ticket list` prints them.
 | `--background` | run it only on spare capacity, after other work (see [background work](concepts.md#background-work)); never with `--urgent` |
 | `--need <label>` | what a host must provide to run it, such as `gpu`; `host:<name>` pins it to one host (user only); repeat. See [where a ticket runs](concepts.md#where-a-ticket-runs). |
 | `--auto-merge` | let the agent merge without a person (user only) |
+| `--share` | then [publish it as a GitHub issue](sharing.md), after showing what will be published (user only); needs `--repo` |
 | `--debt <id>` | implies `--background`. A [debt item](concepts.md#the-tech-debt-log) it pays down; repeat. Each must be open and paid down by no other ticket, or nothing is filed. They close when the ticket is done. An [audit agent](concepts.md#health-audits) must supply at least one link and stay within its filing cap. |
 
 `ticket set` takes the same `--body`, `--body-file`, `--harness`, `--model`,

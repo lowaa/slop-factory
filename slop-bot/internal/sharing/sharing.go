@@ -305,7 +305,7 @@ func (s *Service) creating(ctx context.Context, p *Preview) error {
 		}
 	}
 	if len(who) > 0 {
-		p.Notes = append(p.Notes, "GitHub notifies anyone these name: "+strings.Join(who, ", ")+".")
+		p.Notes = append(p.Notes, "GitHub notifies the people it names: "+strings.Join(who, ", ")+".")
 	}
 	if odd := unseen(p.Title + p.Body); odd != "" {
 		p.Notes = append(p.Notes, "The text has characters that don't show: "+odd+".")

@@ -701,7 +701,9 @@ The generated management clients use the same protected Connect transport
 as reads. `ManagementService` creates and edits tickets. `TicketContextService`
 handles comments and blockers. `SchedulingService` handles assignment and
 handovers. `CapacityService` changes concurrency. `SettingsService` changes
-the safe deletion settings. Commands run as the user.
+the safe deletion settings. `SharingService` [publishes a ticket as a GitHub
+issue](sharing.md): ShareTicket takes the approval that PreviewShare returned
+for the same request. Commands run as the user.
 These services omit agent credentials, raw settings, config reload,
 permission replies and discussion resolutions. The CLI continues to use the private control socket.
 

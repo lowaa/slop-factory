@@ -1,5 +1,8 @@
 # GitHub Issues
 
+This keeps every ticket as an issue. To publish single tickets of a local or
+slop-tickets queue, [share them](sharing.md) instead.
+
 Use one Slop-bot per GitHub login. The daemon uses the GitHub CLI on
 its own PATH and the account that `gh api --hostname github.com user`
 returns. The account needs access to each project and permission to

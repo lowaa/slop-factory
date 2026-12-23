@@ -106,13 +106,15 @@ func (b *backend) Open(t *testing.T) tickets.TicketingSystem {
 // The whole contract, through what slop-bot adds, against the real server.
 func TestConformance(t *testing.T) {
 	t.Parallel()
-	conformance.Run(t, func(t *testing.T, cfg *tickets.Config) conformance.Backend {
+	backend := func(t *testing.T, cfg *tickets.Config) conformance.Backend {
 		t.Helper()
 		return &backend{
 			srv:    ticketservertest.New(t, fmt.Sprintf("--agents-may-set-urgent=%t", cfg.AgentsMaySetUrgent)),
 			tokens: map[ident.MachineID]string{},
 		}
-	})
+	}
+	conformance.Run(t, backend)
+	conformance.RunSharing(t, backend)
 }
 
 // flaky is a proxy that loses what the server answers, or refuses to carry

@@ -6,7 +6,7 @@ import { createConnectTransport } from "@connectrpc/connect-web";
 import { QueryClient, queryOptions } from "@tanstack/react-query";
 import { ChatService } from "../../webapi/gen/slopbot/web/v1/chat_pb";
 import { WebService } from "../../webapi/gen/slopbot/web/v1/web_pb";
-import { ManagementService, TicketContextService, SchedulingService, CapacityService, SettingsService } from "../../webapi/gen/slopbot/web/v1/management_pb";
+import { ManagementService, TicketContextService, SchedulingService, CapacityService, SettingsService, SharingService } from "../../webapi/gen/slopbot/web/v1/management_pb";
 
 export const Connected = createContext(false);
 const transport = createConnectTransport({ baseUrl: "/api" });
@@ -21,6 +21,7 @@ export const management = {
   ...createClient(SchedulingService, commands),
   ...createClient(CapacityService, commands),
   ...createClient(SettingsService, commands),
+  ...createClient(SharingService, commands),
 };
 
 export function createCache() {

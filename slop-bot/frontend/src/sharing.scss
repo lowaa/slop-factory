@@ -1,0 +1,23 @@
+.share-preview {
+  margin-top: var(--space-3);
+
+  p {
+    margin: 0 0 var(--space-2);
+  }
+
+  h5 {
+    margin: var(--space-2) 0 var(--space-1);
+    overflow-wrap: anywhere;
+    font-size: var(--text-sm);
+  }
+
+  pre {
+    margin: 0 0 var(--space-2);
+    padding: var(--space-2);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    background: var(--color-bg-raised);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}
