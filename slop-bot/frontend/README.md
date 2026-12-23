@@ -85,10 +85,13 @@ every address of the namespace, behind the HTTPS gateway and beside it.
 
 ## Integration
 
-The app uses the root path and defaults to global chat. Set `view` to
+The daemon serves the app at `/manage/` (its router's base path), and a
+second entry, `landing.html`, at `/`: the landing page that lists the
+daemon's web pages ([pages](../docs/web.md#pages)). The app defaults to
+global chat. Set `view` to
 `chat`, `dashboard`, `attention`, `work`, `watch`, `agents`, `debt`, `history` or
 `settings`. The work views accept an opaque `ticket` ID.
-For example, `/?view=work&repo=demo&status=open&ticket=7` keeps the queue
+For example, `/manage/?view=work&repo=demo&status=open&ticket=7` keeps the queue
 filters while opening ticket 7. Use `useRoute` and `TicketLink` to preserve
 the originating view. The same detail pane becomes full screen on mobile.
 `menu=open` opens mobile navigation. Only appearance persists locally.
