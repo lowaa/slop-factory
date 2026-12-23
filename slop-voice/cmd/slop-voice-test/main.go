@@ -16,15 +16,11 @@ import (
 	"github.com/lowaa/slop-factory/slop-voice/internal/voicetest"
 )
 
-func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	if err := run(ctx, os.Args[1:]); err != nil {
-		os.Exit(1)
-	}
-}
+func main() { os.Exit(run(context.Background(), os.Args[1:])) }
 
-func run(ctx context.Context, args []string) error {
+func run(ctx context.Context, args []string) int {
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
 	limits := voiceapi.DefaultLimits()
 	flags := flag.NewFlagSet("slop-voice-test", flag.ContinueOnError)
 	config := flags.String("config", "", "the configuration file")
@@ -33,12 +29,15 @@ func run(ctx context.Context, args []string) error {
 	flags.DurationVar(&limits.Stream, "stream", limits.Stream, "how long a stream may last")
 	flags.DurationVar(&limits.Heartbeat, "heartbeat", limits.Heartbeat, "how often each side says something")
 	if err := flags.Parse(args); err != nil {
-		return err
+		return 2
 	}
 	c := cli.New(&cli.Options{
 		Registry: voicetest.Registry(), Prepare: voicetest.AsWritten{}, Limits: limits,
 		Pages: http.FileServer(http.Dir(*page)),
 	})
 	c.SetArgs([]string{"serve", "--config", *config})
-	return c.ExecuteContext(ctx)
+	if err := c.ExecuteContext(ctx); err != nil {
+		return 1
+	}
+	return 0
 }

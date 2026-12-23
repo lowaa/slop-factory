@@ -105,7 +105,7 @@ export class Gateway {
     upstream.on("error", () => browser.destroy());
     upstream.on("response", answer => {
       answer.resume();
-      browser.end(`HTTP/1.1 ${answer.statusCode ?? 502} Refused\r\nConnection: close\r\n\r\n`);
+      browser.end(`HTTP/1.1 ${answer.statusCode} Refused\r\nConnection: close\r\n\r\n`);
     });
     upstream.on("upgrade", (answer, voice: Duplex, rest) => {
       const pair: [Duplex, Duplex] = [browser, voice];
@@ -116,7 +116,7 @@ export class Gateway {
         this.#tunnels.delete(pair);
         voice.destroy();
       });
-      const headers = Object.entries(answer.headers).map(([name, value]) => `${name}: ${value}\r\n`).join("");
+      const headers = Object.entries(answer.headers).map(([name, value]) => `${name}: ${[value].flat().join(", ")}\r\n`).join("");
       browser.write(`HTTP/1.1 101 Switching Protocols\r\n${headers}\r\n`);
       if (rest.length) browser.write(rest);
       if (head.length) voice.write(head);

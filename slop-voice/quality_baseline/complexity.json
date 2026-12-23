@@ -1,20 +1,55 @@
 {
-  "functions": 130,
+  "functions": 194,
   "cyclomatic": {
     "threshold": 15,
-    "mean": 2.98,
+    "mean": 3.2,
     "p90": 6,
     "max": 14,
     "over_threshold": 0
   },
   "cognitive": {
     "threshold": 20,
-    "mean": 2.11,
+    "mean": 2.36,
     "p90": 6,
-    "max": 13,
+    "max": 15,
     "over_threshold": 0
   },
   "longest": [
+    {
+      "file": "internal/cli/cli.go",
+      "function": "(*app).run",
+      "lines": 47,
+      "cyclomatic": 12,
+      "cognitive": 13
+    },
+    {
+      "file": "internal/voiceapi/api.go",
+      "function": "New",
+      "lines": 39,
+      "cyclomatic": 9,
+      "cognitive": 6
+    },
+    {
+      "file": "internal/voiceapi/conversation.go",
+      "function": "(*conversation).loop",
+      "lines": 37,
+      "cyclomatic": 13,
+      "cognitive": 15
+    },
+    {
+      "file": "internal/voiceapi/playback.go",
+      "function": "(*playbacks).say",
+      "lines": 37,
+      "cyclomatic": 10,
+      "cognitive": 14
+    },
+    {
+      "file": "internal/cli/cli.go",
+      "function": "(*app).health",
+      "lines": 35,
+      "cyclomatic": 8,
+      "cognitive": 15
+    },
     {
       "file": "internal/config/config.go",
       "function": "(*validation).profile",
@@ -30,60 +65,25 @@
       "cognitive": 6
     },
     {
-      "file": "internal/cli/cli.go",
-      "function": "(*app).health",
+      "file": "internal/voiceapi/conversation.go",
+      "function": "(*conversation).endOfInput",
       "lines": 31,
-      "cyclomatic": 7,
-      "cognitive": 13
-    },
-    {
-      "file": "internal/openaispeech/synthesise.go",
-      "function": "(*synthesiser).copyAudio",
-      "lines": 28,
-      "cyclomatic": 8,
-      "cognitive": 12
-    },
-    {
-      "file": "internal/openaispeech/adapter.go",
-      "function": "(*client).do",
-      "lines": 27,
-      "cyclomatic": 8,
-      "cognitive": 7
-    },
-    {
-      "file": "internal/cli/cli.go",
-      "function": "(*app).run",
-      "lines": 26,
-      "cyclomatic": 6,
-      "cognitive": 6
-    },
-    {
-      "file": "internal/openaispeech/synthesise.go",
-      "function": "(*synthesiser).Synthesise",
-      "lines": 26,
-      "cyclomatic": 4,
-      "cognitive": 3
-    },
-    {
-      "file": "internal/openaispeech/transcribe.go",
-      "function": "(*transcriber).form",
-      "lines": 24,
       "cyclomatic": 5,
       "cognitive": 5
     },
     {
-      "file": "internal/config/config.go",
-      "function": "(*validation).endpoint",
-      "lines": 23,
-      "cyclomatic": 7,
-      "cognitive": 7
+      "file": "internal/voiceapi/conversation.go",
+      "function": "(*conversation).take",
+      "lines": 30,
+      "cyclomatic": 11,
+      "cognitive": 6
     },
     {
-      "file": "internal/content/audio.go",
-      "function": "(*Buffer).Append",
-      "lines": 23,
-      "cyclomatic": 6,
-      "cognitive": 2
+      "file": "internal/voiceapi/conversation.go",
+      "function": "(*conversation).listen",
+      "lines": 29,
+      "cyclomatic": 12,
+      "cognitive": 13
     }
   ]
 }

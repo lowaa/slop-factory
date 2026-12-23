@@ -29,6 +29,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-voice/internal/openaispeech"
 	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
 	"github.com/lowaa/slop-factory/slop-voice/internal/speechtest"
+	"github.com/lowaa/slop-factory/slop-voice/internal/voiceapi"
 	"github.com/lowaa/slop-factory/slop-voice/internal/voicetest"
 )
 
@@ -122,6 +123,49 @@ func TestServeAndHealth(t *testing.T) {
 	require.NoError(t, <-r.done)
 	_, err := run(t.Context(), at, "health")
 	require.ErrorContains(t, err, "no service at")
+}
+
+func TestHealthAsksWhereTheConfigSays(t *testing.T) {
+	r := serve(t, &cli.Options{}, "")
+	path := write(t, "listen: "+r.address)
+	_, err := run(t.Context(), &cli.Options{}, "health", "--config", path)
+	require.EqualError(t, err, "not ready")
+	_, err = run(t.Context(), &cli.Options{}, "health", "--config", write(t, "listen: here"))
+	require.ErrorContains(t, err, "listen: expected")
+	_, err = run(t.Context(), &cli.Options{}, "config", "check", "--config", write(t, "listen: here"))
+	require.ErrorContains(t, err, "listen: expected")
+	_, err = run(t.Context(), &cli.Options{Listen: "not an address"}, "health")
+	require.ErrorContains(t, err, "invalid character")
+	// With no config it asks at the usual address, where anything may answer.
+	missing := filepath.Join(t.TempDir(), "none.yaml")
+	if _, err = run(t.Context(), &cli.Options{}, "health", "--config", missing); err != nil {
+		assert.NotContains(t, err.Error(), missing)
+	}
+}
+
+func TestPagesAreBehindTheServicesOwnRoutes(t *testing.T) {
+	pages := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })
+	r := serve(t, &cli.Options{Pages: pages}, "")
+	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+	for path, want := range map[string]int{"/": 418, "/any": 418, "/healthz": 200, "/readyz": 503, voiceapi.Path + "GetReadiness": 403} {
+		res, err := client.Get("http://" + r.address + path)
+		require.NoError(t, err)
+		_ = res.Body.Close()
+		assert.Equal(t, want, res.StatusCode, path)
+	}
+}
+
+func TestLimitsThatCantWorkStopTheService(t *testing.T) {
+	limits := voiceapi.DefaultLimits()
+	limits.Renew = limits.Stream + time.Second
+	_, err := run(t.Context(), &cli.Options{Limits: limits}, "serve", "--config", write(t, ""))
+	require.ErrorContains(t, err, "Renew comes before Stream")
+}
+
+func TestAnAddressInUseStopsTheService(t *testing.T) {
+	r := serve(t, &cli.Options{}, "")
+	_, err := run(t.Context(), &cli.Options{Listen: r.address}, "serve", "--config", write(t, ""))
+	require.ErrorContains(t, err, "in use")
 }
 
 func TestHealthOfAServiceThatIsntReady(t *testing.T) {

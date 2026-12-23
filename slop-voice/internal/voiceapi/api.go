@@ -125,6 +125,10 @@ func New(o *Options) (*API, error) {
 	if a.limits == nil {
 		a.limits = DefaultLimits()
 	}
+	// Ready gives a page these in whole seconds.
+	if a.limits.Heartbeat < time.Second || a.limits.Renew < time.Second || a.limits.Renew > a.limits.Stream {
+		return nil, errors.New("voiceapi: Heartbeat and Renew are at least a second, and Renew comes before Stream")
+	}
 	var err error
 	a.rpc, err = rpc.NewServer(&rpc.Config{
 		// Whoever passes the checks below may use all of it.
