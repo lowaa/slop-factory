@@ -6,7 +6,7 @@ import (
 	"strings"
 	"unicode"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/google/uuid"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/artifact"
@@ -23,31 +23,29 @@ func validTicket(ticket string) bool {
 	return ticket == "" || ident.CheckTicketID(ident.TicketID(ticket)) == nil
 }
 
-func (s *Service) ListMedia(ctx context.Context, req *connect.Request[webv1.ListMediaRequest]) (*connect.Response[webv1.ListMediaResponse], error) {
-	m := req.Msg
+func (s *Service) ListMedia(ctx context.Context, m *webv1.ListMediaRequest) (*webv1.ListMediaResponse, error) {
 	if !validTicket(m.Ticket) || (m.AfterId != "" && uuid.Validate(m.AfterId) != nil) {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid scope or cursor"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "invalid scope or cursor")
 	}
 	rows, next, err := s.Store.Page(ctx, ident.UserPrincipal(), m.Ticket, m.AfterId)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.New("media unavailable"))
+		return nil, connect.NewError(connect.CodeInternal, "media unavailable")
 	}
-	return connect.NewResponse(&webv1.ListMediaResponse{Items: sqlitex.MapRows(rows, metadata), NextAfterId: next}), nil
+	return &webv1.ListMediaResponse{Items: sqlitex.MapRows(rows, metadata), NextAfterId: next}, nil
 }
 
-func (s *Service) GetMedia(ctx context.Context, req *connect.Request[webv1.GetMediaRequest]) (*connect.Response[webv1.GetMediaResponse], error) {
-	m := req.Msg
+func (s *Service) GetMedia(ctx context.Context, m *webv1.GetMediaRequest) (*webv1.GetMediaResponse, error) {
 	if !validTicket(m.Ticket) || uuid.Validate(m.Id) != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid scope or id"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "invalid scope or id")
 	}
 	r, err := s.Store.Resolve(ctx, ident.UserPrincipal(), artifact.Reference{ID: m.Id, Ticket: m.Ticket})
 	if errors.Is(err, artifact.ErrMissing) {
-		return nil, connect.NewError(connect.CodeNotFound, errors.New("media not found"))
+		return nil, connect.NewError(connect.CodeNotFound, "media not found")
 	}
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.New("media unavailable"))
+		return nil, connect.NewError(connect.CodeInternal, "media unavailable")
 	}
-	return connect.NewResponse(&webv1.GetMediaResponse{Item: metadata(r)}), nil
+	return &webv1.GetMediaResponse{Item: metadata(r)}, nil
 }
 
 func metadata(r *artifact.Revision) *webv1.Media {

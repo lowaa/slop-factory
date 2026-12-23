@@ -11,10 +11,12 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/go-server-kit/sectest"
+	"github.com/lowaa/go-server-kit/web/rpc"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	pb "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
@@ -82,7 +84,11 @@ func TestBrowserGuards(t *testing.T) {
 			change(req)
 			w := httptest.NewRecorder()
 			h.ServeHTTP(w, req)
-			assert.Equal(t, http.StatusForbidden, w.Code)
+			want := http.StatusForbidden
+			if name == "form" {
+				want = http.StatusUnsupportedMediaType
+			}
+			assert.Equal(t, want, w.Code)
 			assert.Empty(t, w.Header().Get("Access-Control-Allow-Origin"))
 		})
 	}
@@ -123,6 +129,53 @@ func TestRequestLimits(t *testing.T) {
 		assert.Less(t, w.Code, 500)
 	}
 	assert.Zero(t, f.calls)
+}
+
+// timedRecorder takes deadlines, as a connection does.
+type timedRecorder struct{ *httptest.ResponseRecorder }
+
+func (timedRecorder) SetReadDeadline(time.Time) error  { return nil }
+func (timedRecorder) SetWriteDeadline(time.Time) error { return nil }
+
+type brokenFeed struct{}
+
+func (brokenFeed) Health() tickets.FeedHealth { panic("private path") }
+
+// The page polls, so only what is the daemon's own fault is worth a line.
+func TestOnlyFaultsAreLogged(t *testing.T) {
+	t.Parallel()
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logs, nil))
+	call := func(f Feed, origin string) *httptest.ResponseRecorder {
+		req := browserRequest(t, "{}")
+		req.Header.Set("Origin", origin)
+		w := httptest.NewRecorder()
+		handler(&service{feed: f}, logger).ServeHTTP(timedRecorder{w}, req)
+		return w
+	}
+	const own = "http://127.0.0.1:7842"
+	assert.Equal(t, http.StatusOK, call(&feed{}, own).Code)
+	assert.Equal(t, http.StatusForbidden, call(&feed{}, "http://attacker.invalid").Code)
+	assert.Empty(t, logs.String())
+	w := call(brokenFeed{}, own)
+	assert.Equal(t, http.StatusInternalServerError, w.Code)
+	assert.Contains(t, logs.String(), "call panicked")
+	assert.NotContains(t, w.Body.String()+logs.String(), "private path")
+}
+
+func TestTheLogIsStillFilteredWithAttributes(t *testing.T) {
+	t.Parallel()
+	var logs bytes.Buffer
+	log := slog.New(problems{slog.NewTextHandler(&logs, nil)}).With("service", "x").WithGroup("call")
+	log.Info("refused")
+	assert.Empty(t, logs.String())
+	log.Warn("slow", "id", "r1")
+	assert.Contains(t, logs.String(), "service=x call.id=r1")
+}
+
+func TestNoMethodIsPublic(t *testing.T) {
+	t.Parallel()
+	assert.ErrorIs(t, ownPage{}.Anonymous(t.Context(), nil), rpc.ErrForbidden)
 }
 
 func TestExposureAndPrivateFeedErrors(t *testing.T) {
@@ -167,18 +220,6 @@ func TestHostMatchesDestination(t *testing.T) {
 	assert.True(t, allowedHost("192.0.2.1:7842", local))
 	assert.False(t, allowedHost("localhost:7842", local))
 	assert.False(t, allowedHost("127.0.0.1:7842", local))
-}
-
-// Middleware that strips deadline support must not silently turn a slow
-// stream into an unbounded write.
-func TestStreamRequiresWriteDeadline(t *testing.T) {
-	t.Parallel()
-	recorder := httptest.NewRecorder()
-	w := streamWriter{recorder}
-	n, err := w.Write([]byte("data"))
-	require.ErrorIs(t, err, http.ErrNotSupported)
-	assert.Zero(t, n)
-	assert.Empty(t, recorder.Body.Bytes())
 }
 
 func TestProxyOrigin(t *testing.T) {
@@ -322,9 +363,9 @@ func TestActionFailuresArePrivate(t *testing.T) {
 	assert.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
 	assert.NotContains(t, err.Error(), "private path")
 	s := &service{}
-	_, err = s.ResolveDiscussion(t.Context(), connect.NewRequest(&pb.ResolveDiscussionRequest{
+	_, err = s.ResolveDiscussion(t.Context(), &pb.ResolveDiscussionRequest{
 		RequestId: "request", Resolution: "\xff", Ticket: "ticket", Version: "1",
-	}))
+	})
 	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 }
 

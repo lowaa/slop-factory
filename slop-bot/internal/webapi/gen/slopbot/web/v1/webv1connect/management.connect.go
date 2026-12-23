@@ -5,20 +5,11 @@
 package webv1connect
 
 import (
-	connect "connectrpc.com/connect"
+	connect "connectrpc.com/connect/v2"
 	context "context"
-	errors "errors"
 	v1 "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
-	http "net/http"
-	strings "strings"
+	sync "sync"
 )
-
-// This is a compile-time assertion to ensure that this generated file and the connect package are
-// compatible. If you get a compiler error that this constant is not defined, this code was
-// generated with a version of connect newer than the one compiled into your binary. You can fix the
-// problem by either regenerating this code with an older version of connect or updating the connect
-// version compiled into your binary.
-const _ = connect.IsAtLeastVersion1_13_0
 
 const (
 	// ManagementServiceName is the fully-qualified name of the ManagementService service.
@@ -35,598 +26,625 @@ const (
 	SharingServiceName = "slopbot.web.v1.SharingService"
 )
 
-// These constants are the fully-qualified names of the RPCs defined in this package. They're
-// exposed at runtime as Spec.Procedure and as the final two segments of the HTTP route.
+// These constants are the procedure names of the RPCs defined in this package. They're exposed at
+// runtime as Spec.Procedure and as the final two segments of the HTTP route.
 //
 // Note that these are different from the fully-qualified method names used by
 // google.golang.org/protobuf/reflect/protoreflect. To convert from these constants to
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// ManagementServiceCreateTicketProcedure is the fully-qualified name of the ManagementService's
+	// ManagementServiceCreateTicketProcedure is the procedure name of the ManagementService's
 	// CreateTicket RPC.
 	ManagementServiceCreateTicketProcedure = "/slopbot.web.v1.ManagementService/CreateTicket"
-	// ManagementServiceEditTicketProcedure is the fully-qualified name of the ManagementService's
-	// EditTicket RPC.
+	// ManagementServiceEditTicketProcedure is the procedure name of the ManagementService's EditTicket
+	// RPC.
 	ManagementServiceEditTicketProcedure = "/slopbot.web.v1.ManagementService/EditTicket"
-	// TicketContextServiceCommentTicketProcedure is the fully-qualified name of the
-	// TicketContextService's CommentTicket RPC.
+	// TicketContextServiceCommentTicketProcedure is the procedure name of the TicketContextService's
+	// CommentTicket RPC.
 	TicketContextServiceCommentTicketProcedure = "/slopbot.web.v1.TicketContextService/CommentTicket"
-	// TicketContextServiceChangeBlockerProcedure is the fully-qualified name of the
-	// TicketContextService's ChangeBlocker RPC.
+	// TicketContextServiceChangeBlockerProcedure is the procedure name of the TicketContextService's
+	// ChangeBlocker RPC.
 	TicketContextServiceChangeBlockerProcedure = "/slopbot.web.v1.TicketContextService/ChangeBlocker"
-	// SchedulingServiceAssignTicketProcedure is the fully-qualified name of the SchedulingService's
+	// SchedulingServiceAssignTicketProcedure is the procedure name of the SchedulingService's
 	// AssignTicket RPC.
 	SchedulingServiceAssignTicketProcedure = "/slopbot.web.v1.SchedulingService/AssignTicket"
-	// SchedulingServiceMoveTicketProcedure is the fully-qualified name of the SchedulingService's
-	// MoveTicket RPC.
+	// SchedulingServiceMoveTicketProcedure is the procedure name of the SchedulingService's MoveTicket
+	// RPC.
 	SchedulingServiceMoveTicketProcedure = "/slopbot.web.v1.SchedulingService/MoveTicket"
-	// CapacityServiceChangeConcurrencyProcedure is the fully-qualified name of the CapacityService's
+	// CapacityServiceChangeConcurrencyProcedure is the procedure name of the CapacityService's
 	// ChangeConcurrency RPC.
 	CapacityServiceChangeConcurrencyProcedure = "/slopbot.web.v1.CapacityService/ChangeConcurrency"
-	// SettingsServiceChangeDeletionSafetyProcedure is the fully-qualified name of the SettingsService's
+	// SettingsServiceChangeDeletionSafetyProcedure is the procedure name of the SettingsService's
 	// ChangeDeletionSafety RPC.
 	SettingsServiceChangeDeletionSafetyProcedure = "/slopbot.web.v1.SettingsService/ChangeDeletionSafety"
-	// SharingServicePreviewShareProcedure is the fully-qualified name of the SharingService's
-	// PreviewShare RPC.
+	// SharingServicePreviewShareProcedure is the procedure name of the SharingService's PreviewShare
+	// RPC.
 	SharingServicePreviewShareProcedure = "/slopbot.web.v1.SharingService/PreviewShare"
-	// SharingServiceShareTicketProcedure is the fully-qualified name of the SharingService's
-	// ShareTicket RPC.
+	// SharingServiceShareTicketProcedure is the procedure name of the SharingService's ShareTicket RPC.
 	SharingServiceShareTicketProcedure = "/slopbot.web.v1.SharingService/ShareTicket"
-	// SharingServiceUnshareTicketProcedure is the fully-qualified name of the SharingService's
-	// UnshareTicket RPC.
+	// SharingServiceUnshareTicketProcedure is the procedure name of the SharingService's UnshareTicket
+	// RPC.
 	SharingServiceUnshareTicketProcedure = "/slopbot.web.v1.SharingService/UnshareTicket"
+)
+
+var (
+	managementServiceCreateTicketSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_web_v1_management_proto.Services().ByName("ManagementService").Methods().ByName("CreateTicket"),
+			Procedure:  ManagementServiceCreateTicketProcedure,
+		}
+	})
+	managementServiceEditTicketSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_web_v1_management_proto.Services().ByName("ManagementService").Methods().ByName("EditTicket"),
+			Procedure:  ManagementServiceEditTicketProcedure,
+		}
+	})
 )
 
 // ManagementServiceClient is a client for the slopbot.web.v1.ManagementService service.
 type ManagementServiceClient interface {
-	CreateTicket(context.Context, *connect.Request[v1.CreateTicketRequest]) (*connect.Response[v1.CreateTicketResponse], error)
-	EditTicket(context.Context, *connect.Request[v1.EditTicketRequest]) (*connect.Response[v1.EditTicketResponse], error)
+	CreateTicket(context.Context, *v1.CreateTicketRequest) (*v1.CreateTicketResponse, error)
+	EditTicket(context.Context, *v1.EditTicketRequest) (*v1.EditTicketResponse, error)
 }
 
 // NewManagementServiceClient constructs a client for the slopbot.web.v1.ManagementService service.
-// By default, it uses the Connect protocol with the binary Protobuf Codec, asks for gzipped
-// responses, and sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the
-// connect.WithGRPC() or connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewManagementServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) ManagementServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	managementServiceMethods := v1.File_slopbot_web_v1_management_proto.Services().ByName("ManagementService").Methods()
-	return &managementServiceClient{
-		createTicket: connect.NewClient[v1.CreateTicketRequest, v1.CreateTicketResponse](
-			httpClient,
-			baseURL+ManagementServiceCreateTicketProcedure,
-			connect.WithSchema(managementServiceMethods.ByName("CreateTicket")),
-			connect.WithClientOptions(opts...),
-		),
-		editTicket: connect.NewClient[v1.EditTicketRequest, v1.EditTicketResponse](
-			httpClient,
-			baseURL+ManagementServiceEditTicketProcedure,
-			connect.WithSchema(managementServiceMethods.ByName("EditTicket")),
-			connect.WithClientOptions(opts...),
-		),
-	}
-}
-
-// managementServiceClient implements ManagementServiceClient.
-type managementServiceClient struct {
-	createTicket *connect.Client[v1.CreateTicketRequest, v1.CreateTicketResponse]
-	editTicket   *connect.Client[v1.EditTicketRequest, v1.EditTicketResponse]
-}
-
-// CreateTicket calls slopbot.web.v1.ManagementService.CreateTicket.
-func (c *managementServiceClient) CreateTicket(ctx context.Context, req *connect.Request[v1.CreateTicketRequest]) (*connect.Response[v1.CreateTicketResponse], error) {
-	return c.createTicket.CallUnary(ctx, req)
-}
-
-// EditTicket calls slopbot.web.v1.ManagementService.EditTicket.
-func (c *managementServiceClient) EditTicket(ctx context.Context, req *connect.Request[v1.EditTicketRequest]) (*connect.Response[v1.EditTicketResponse], error) {
-	return c.editTicket.CallUnary(ctx, req)
+// Multiple service clients may share a single connect.Client.
+func NewManagementServiceClient(client *connect.Client) ManagementServiceClient {
+	return &managementServiceClient{client: client}
 }
 
 // ManagementServiceHandler is an implementation of the slopbot.web.v1.ManagementService service.
 type ManagementServiceHandler interface {
-	CreateTicket(context.Context, *connect.Request[v1.CreateTicketRequest]) (*connect.Response[v1.CreateTicketResponse], error)
-	EditTicket(context.Context, *connect.Request[v1.EditTicketRequest]) (*connect.Response[v1.EditTicketResponse], error)
+	CreateTicket(context.Context, *v1.CreateTicketRequest) (*v1.CreateTicketResponse, error)
+	EditTicket(context.Context, *v1.EditTicketRequest) (*v1.EditTicketResponse, error)
 }
 
-// NewManagementServiceHandler builds an HTTP handler from the service implementation. It returns
-// the path on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewManagementServiceHandler(svc ManagementServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	managementServiceMethods := v1.File_slopbot_web_v1_management_proto.Services().ByName("ManagementService").Methods()
-	managementServiceCreateTicketHandler := connect.NewUnaryHandler(
-		ManagementServiceCreateTicketProcedure,
-		svc.CreateTicket,
-		connect.WithSchema(managementServiceMethods.ByName("CreateTicket")),
-		connect.WithHandlerOptions(opts...),
+// RegisterManagementServiceHandler registers svc as the slopbot.web.v1.ManagementService
+// implementation on server.
+func RegisterManagementServiceHandler(server *connect.Server, svc ManagementServiceHandler) {
+	adapter := managementServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: managementServiceCreateTicketSpec(), Handler: adapter.createTicket},
+		connect.Method{Spec: managementServiceEditTicketSpec(), Handler: adapter.editTicket},
 	)
-	managementServiceEditTicketHandler := connect.NewUnaryHandler(
-		ManagementServiceEditTicketProcedure,
-		svc.EditTicket,
-		connect.WithSchema(managementServiceMethods.ByName("EditTicket")),
-		connect.WithHandlerOptions(opts...),
-	)
-	return "/slopbot.web.v1.ManagementService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case ManagementServiceCreateTicketProcedure:
-			managementServiceCreateTicketHandler.ServeHTTP(w, r)
-		case ManagementServiceEditTicketProcedure:
-			managementServiceEditTicketHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
 }
 
 // UnimplementedManagementServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedManagementServiceHandler struct{}
 
-func (UnimplementedManagementServiceHandler) CreateTicket(context.Context, *connect.Request[v1.CreateTicketRequest]) (*connect.Response[v1.CreateTicketResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.ManagementService.CreateTicket is not implemented"))
+func (UnimplementedManagementServiceHandler) CreateTicket(context.Context, *v1.CreateTicketRequest) (*v1.CreateTicketResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.web.v1.ManagementService.CreateTicket is not implemented")
 }
 
-func (UnimplementedManagementServiceHandler) EditTicket(context.Context, *connect.Request[v1.EditTicketRequest]) (*connect.Response[v1.EditTicketResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.ManagementService.EditTicket is not implemented"))
+func (UnimplementedManagementServiceHandler) EditTicket(context.Context, *v1.EditTicketRequest) (*v1.EditTicketResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.web.v1.ManagementService.EditTicket is not implemented")
 }
+
+type managementServiceClient struct {
+	client *connect.Client
+}
+
+func (c *managementServiceClient) CreateTicket(ctx context.Context, req *v1.CreateTicketRequest) (*v1.CreateTicketResponse, error) {
+	var res v1.CreateTicketResponse
+	if err := c.client.CallUnary(ctx, managementServiceCreateTicketSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *managementServiceClient) EditTicket(ctx context.Context, req *v1.EditTicketRequest) (*v1.EditTicketResponse, error) {
+	var res v1.EditTicketResponse
+	if err := c.client.CallUnary(ctx, managementServiceEditTicketSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type managementServiceHandler struct{ svc ManagementServiceHandler }
+
+func (h managementServiceHandler) createTicket(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.CreateTicketRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.CreateTicket(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h managementServiceHandler) editTicket(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.EditTicketRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.EditTicket(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+var (
+	ticketContextServiceCommentTicketSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_web_v1_management_proto.Services().ByName("TicketContextService").Methods().ByName("CommentTicket"),
+			Procedure:  TicketContextServiceCommentTicketProcedure,
+		}
+	})
+	ticketContextServiceChangeBlockerSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_web_v1_management_proto.Services().ByName("TicketContextService").Methods().ByName("ChangeBlocker"),
+			Procedure:  TicketContextServiceChangeBlockerProcedure,
+		}
+	})
+)
 
 // TicketContextServiceClient is a client for the slopbot.web.v1.TicketContextService service.
 type TicketContextServiceClient interface {
-	CommentTicket(context.Context, *connect.Request[v1.CommentTicketRequest]) (*connect.Response[v1.CommentTicketResponse], error)
-	ChangeBlocker(context.Context, *connect.Request[v1.ChangeBlockerRequest]) (*connect.Response[v1.ChangeBlockerResponse], error)
+	CommentTicket(context.Context, *v1.CommentTicketRequest) (*v1.CommentTicketResponse, error)
+	ChangeBlocker(context.Context, *v1.ChangeBlockerRequest) (*v1.ChangeBlockerResponse, error)
 }
 
 // NewTicketContextServiceClient constructs a client for the slopbot.web.v1.TicketContextService
-// service. By default, it uses the Connect protocol with the binary Protobuf Codec, asks for
-// gzipped responses, and sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply
-// the connect.WithGRPC() or connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewTicketContextServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) TicketContextServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	ticketContextServiceMethods := v1.File_slopbot_web_v1_management_proto.Services().ByName("TicketContextService").Methods()
-	return &ticketContextServiceClient{
-		commentTicket: connect.NewClient[v1.CommentTicketRequest, v1.CommentTicketResponse](
-			httpClient,
-			baseURL+TicketContextServiceCommentTicketProcedure,
-			connect.WithSchema(ticketContextServiceMethods.ByName("CommentTicket")),
-			connect.WithClientOptions(opts...),
-		),
-		changeBlocker: connect.NewClient[v1.ChangeBlockerRequest, v1.ChangeBlockerResponse](
-			httpClient,
-			baseURL+TicketContextServiceChangeBlockerProcedure,
-			connect.WithSchema(ticketContextServiceMethods.ByName("ChangeBlocker")),
-			connect.WithClientOptions(opts...),
-		),
-	}
-}
-
-// ticketContextServiceClient implements TicketContextServiceClient.
-type ticketContextServiceClient struct {
-	commentTicket *connect.Client[v1.CommentTicketRequest, v1.CommentTicketResponse]
-	changeBlocker *connect.Client[v1.ChangeBlockerRequest, v1.ChangeBlockerResponse]
-}
-
-// CommentTicket calls slopbot.web.v1.TicketContextService.CommentTicket.
-func (c *ticketContextServiceClient) CommentTicket(ctx context.Context, req *connect.Request[v1.CommentTicketRequest]) (*connect.Response[v1.CommentTicketResponse], error) {
-	return c.commentTicket.CallUnary(ctx, req)
-}
-
-// ChangeBlocker calls slopbot.web.v1.TicketContextService.ChangeBlocker.
-func (c *ticketContextServiceClient) ChangeBlocker(ctx context.Context, req *connect.Request[v1.ChangeBlockerRequest]) (*connect.Response[v1.ChangeBlockerResponse], error) {
-	return c.changeBlocker.CallUnary(ctx, req)
+// service. Multiple service clients may share a single connect.Client.
+func NewTicketContextServiceClient(client *connect.Client) TicketContextServiceClient {
+	return &ticketContextServiceClient{client: client}
 }
 
 // TicketContextServiceHandler is an implementation of the slopbot.web.v1.TicketContextService
 // service.
 type TicketContextServiceHandler interface {
-	CommentTicket(context.Context, *connect.Request[v1.CommentTicketRequest]) (*connect.Response[v1.CommentTicketResponse], error)
-	ChangeBlocker(context.Context, *connect.Request[v1.ChangeBlockerRequest]) (*connect.Response[v1.ChangeBlockerResponse], error)
+	CommentTicket(context.Context, *v1.CommentTicketRequest) (*v1.CommentTicketResponse, error)
+	ChangeBlocker(context.Context, *v1.ChangeBlockerRequest) (*v1.ChangeBlockerResponse, error)
 }
 
-// NewTicketContextServiceHandler builds an HTTP handler from the service implementation. It returns
-// the path on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewTicketContextServiceHandler(svc TicketContextServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	ticketContextServiceMethods := v1.File_slopbot_web_v1_management_proto.Services().ByName("TicketContextService").Methods()
-	ticketContextServiceCommentTicketHandler := connect.NewUnaryHandler(
-		TicketContextServiceCommentTicketProcedure,
-		svc.CommentTicket,
-		connect.WithSchema(ticketContextServiceMethods.ByName("CommentTicket")),
-		connect.WithHandlerOptions(opts...),
+// RegisterTicketContextServiceHandler registers svc as the slopbot.web.v1.TicketContextService
+// implementation on server.
+func RegisterTicketContextServiceHandler(server *connect.Server, svc TicketContextServiceHandler) {
+	adapter := ticketContextServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: ticketContextServiceCommentTicketSpec(), Handler: adapter.commentTicket},
+		connect.Method{Spec: ticketContextServiceChangeBlockerSpec(), Handler: adapter.changeBlocker},
 	)
-	ticketContextServiceChangeBlockerHandler := connect.NewUnaryHandler(
-		TicketContextServiceChangeBlockerProcedure,
-		svc.ChangeBlocker,
-		connect.WithSchema(ticketContextServiceMethods.ByName("ChangeBlocker")),
-		connect.WithHandlerOptions(opts...),
-	)
-	return "/slopbot.web.v1.TicketContextService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case TicketContextServiceCommentTicketProcedure:
-			ticketContextServiceCommentTicketHandler.ServeHTTP(w, r)
-		case TicketContextServiceChangeBlockerProcedure:
-			ticketContextServiceChangeBlockerHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
 }
 
 // UnimplementedTicketContextServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedTicketContextServiceHandler struct{}
 
-func (UnimplementedTicketContextServiceHandler) CommentTicket(context.Context, *connect.Request[v1.CommentTicketRequest]) (*connect.Response[v1.CommentTicketResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.TicketContextService.CommentTicket is not implemented"))
+func (UnimplementedTicketContextServiceHandler) CommentTicket(context.Context, *v1.CommentTicketRequest) (*v1.CommentTicketResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.web.v1.TicketContextService.CommentTicket is not implemented")
 }
 
-func (UnimplementedTicketContextServiceHandler) ChangeBlocker(context.Context, *connect.Request[v1.ChangeBlockerRequest]) (*connect.Response[v1.ChangeBlockerResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.TicketContextService.ChangeBlocker is not implemented"))
+func (UnimplementedTicketContextServiceHandler) ChangeBlocker(context.Context, *v1.ChangeBlockerRequest) (*v1.ChangeBlockerResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.web.v1.TicketContextService.ChangeBlocker is not implemented")
 }
+
+type ticketContextServiceClient struct {
+	client *connect.Client
+}
+
+func (c *ticketContextServiceClient) CommentTicket(ctx context.Context, req *v1.CommentTicketRequest) (*v1.CommentTicketResponse, error) {
+	var res v1.CommentTicketResponse
+	if err := c.client.CallUnary(ctx, ticketContextServiceCommentTicketSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *ticketContextServiceClient) ChangeBlocker(ctx context.Context, req *v1.ChangeBlockerRequest) (*v1.ChangeBlockerResponse, error) {
+	var res v1.ChangeBlockerResponse
+	if err := c.client.CallUnary(ctx, ticketContextServiceChangeBlockerSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type ticketContextServiceHandler struct{ svc TicketContextServiceHandler }
+
+func (h ticketContextServiceHandler) commentTicket(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.CommentTicketRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.CommentTicket(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h ticketContextServiceHandler) changeBlocker(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ChangeBlockerRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ChangeBlocker(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+var (
+	schedulingServiceAssignTicketSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_web_v1_management_proto.Services().ByName("SchedulingService").Methods().ByName("AssignTicket"),
+			Procedure:  SchedulingServiceAssignTicketProcedure,
+		}
+	})
+	schedulingServiceMoveTicketSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_web_v1_management_proto.Services().ByName("SchedulingService").Methods().ByName("MoveTicket"),
+			Procedure:  SchedulingServiceMoveTicketProcedure,
+		}
+	})
+)
 
 // SchedulingServiceClient is a client for the slopbot.web.v1.SchedulingService service.
 type SchedulingServiceClient interface {
-	AssignTicket(context.Context, *connect.Request[v1.AssignTicketRequest]) (*connect.Response[v1.AssignTicketResponse], error)
-	MoveTicket(context.Context, *connect.Request[v1.MoveTicketRequest]) (*connect.Response[v1.MoveTicketResponse], error)
+	AssignTicket(context.Context, *v1.AssignTicketRequest) (*v1.AssignTicketResponse, error)
+	MoveTicket(context.Context, *v1.MoveTicketRequest) (*v1.MoveTicketResponse, error)
 }
 
 // NewSchedulingServiceClient constructs a client for the slopbot.web.v1.SchedulingService service.
-// By default, it uses the Connect protocol with the binary Protobuf Codec, asks for gzipped
-// responses, and sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the
-// connect.WithGRPC() or connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewSchedulingServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) SchedulingServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	schedulingServiceMethods := v1.File_slopbot_web_v1_management_proto.Services().ByName("SchedulingService").Methods()
-	return &schedulingServiceClient{
-		assignTicket: connect.NewClient[v1.AssignTicketRequest, v1.AssignTicketResponse](
-			httpClient,
-			baseURL+SchedulingServiceAssignTicketProcedure,
-			connect.WithSchema(schedulingServiceMethods.ByName("AssignTicket")),
-			connect.WithClientOptions(opts...),
-		),
-		moveTicket: connect.NewClient[v1.MoveTicketRequest, v1.MoveTicketResponse](
-			httpClient,
-			baseURL+SchedulingServiceMoveTicketProcedure,
-			connect.WithSchema(schedulingServiceMethods.ByName("MoveTicket")),
-			connect.WithClientOptions(opts...),
-		),
-	}
-}
-
-// schedulingServiceClient implements SchedulingServiceClient.
-type schedulingServiceClient struct {
-	assignTicket *connect.Client[v1.AssignTicketRequest, v1.AssignTicketResponse]
-	moveTicket   *connect.Client[v1.MoveTicketRequest, v1.MoveTicketResponse]
-}
-
-// AssignTicket calls slopbot.web.v1.SchedulingService.AssignTicket.
-func (c *schedulingServiceClient) AssignTicket(ctx context.Context, req *connect.Request[v1.AssignTicketRequest]) (*connect.Response[v1.AssignTicketResponse], error) {
-	return c.assignTicket.CallUnary(ctx, req)
-}
-
-// MoveTicket calls slopbot.web.v1.SchedulingService.MoveTicket.
-func (c *schedulingServiceClient) MoveTicket(ctx context.Context, req *connect.Request[v1.MoveTicketRequest]) (*connect.Response[v1.MoveTicketResponse], error) {
-	return c.moveTicket.CallUnary(ctx, req)
+// Multiple service clients may share a single connect.Client.
+func NewSchedulingServiceClient(client *connect.Client) SchedulingServiceClient {
+	return &schedulingServiceClient{client: client}
 }
 
 // SchedulingServiceHandler is an implementation of the slopbot.web.v1.SchedulingService service.
 type SchedulingServiceHandler interface {
-	AssignTicket(context.Context, *connect.Request[v1.AssignTicketRequest]) (*connect.Response[v1.AssignTicketResponse], error)
-	MoveTicket(context.Context, *connect.Request[v1.MoveTicketRequest]) (*connect.Response[v1.MoveTicketResponse], error)
+	AssignTicket(context.Context, *v1.AssignTicketRequest) (*v1.AssignTicketResponse, error)
+	MoveTicket(context.Context, *v1.MoveTicketRequest) (*v1.MoveTicketResponse, error)
 }
 
-// NewSchedulingServiceHandler builds an HTTP handler from the service implementation. It returns
-// the path on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewSchedulingServiceHandler(svc SchedulingServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	schedulingServiceMethods := v1.File_slopbot_web_v1_management_proto.Services().ByName("SchedulingService").Methods()
-	schedulingServiceAssignTicketHandler := connect.NewUnaryHandler(
-		SchedulingServiceAssignTicketProcedure,
-		svc.AssignTicket,
-		connect.WithSchema(schedulingServiceMethods.ByName("AssignTicket")),
-		connect.WithHandlerOptions(opts...),
+// RegisterSchedulingServiceHandler registers svc as the slopbot.web.v1.SchedulingService
+// implementation on server.
+func RegisterSchedulingServiceHandler(server *connect.Server, svc SchedulingServiceHandler) {
+	adapter := schedulingServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: schedulingServiceAssignTicketSpec(), Handler: adapter.assignTicket},
+		connect.Method{Spec: schedulingServiceMoveTicketSpec(), Handler: adapter.moveTicket},
 	)
-	schedulingServiceMoveTicketHandler := connect.NewUnaryHandler(
-		SchedulingServiceMoveTicketProcedure,
-		svc.MoveTicket,
-		connect.WithSchema(schedulingServiceMethods.ByName("MoveTicket")),
-		connect.WithHandlerOptions(opts...),
-	)
-	return "/slopbot.web.v1.SchedulingService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case SchedulingServiceAssignTicketProcedure:
-			schedulingServiceAssignTicketHandler.ServeHTTP(w, r)
-		case SchedulingServiceMoveTicketProcedure:
-			schedulingServiceMoveTicketHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
 }
 
 // UnimplementedSchedulingServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedSchedulingServiceHandler struct{}
 
-func (UnimplementedSchedulingServiceHandler) AssignTicket(context.Context, *connect.Request[v1.AssignTicketRequest]) (*connect.Response[v1.AssignTicketResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.SchedulingService.AssignTicket is not implemented"))
+func (UnimplementedSchedulingServiceHandler) AssignTicket(context.Context, *v1.AssignTicketRequest) (*v1.AssignTicketResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.web.v1.SchedulingService.AssignTicket is not implemented")
 }
 
-func (UnimplementedSchedulingServiceHandler) MoveTicket(context.Context, *connect.Request[v1.MoveTicketRequest]) (*connect.Response[v1.MoveTicketResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.SchedulingService.MoveTicket is not implemented"))
+func (UnimplementedSchedulingServiceHandler) MoveTicket(context.Context, *v1.MoveTicketRequest) (*v1.MoveTicketResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.web.v1.SchedulingService.MoveTicket is not implemented")
 }
+
+type schedulingServiceClient struct {
+	client *connect.Client
+}
+
+func (c *schedulingServiceClient) AssignTicket(ctx context.Context, req *v1.AssignTicketRequest) (*v1.AssignTicketResponse, error) {
+	var res v1.AssignTicketResponse
+	if err := c.client.CallUnary(ctx, schedulingServiceAssignTicketSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *schedulingServiceClient) MoveTicket(ctx context.Context, req *v1.MoveTicketRequest) (*v1.MoveTicketResponse, error) {
+	var res v1.MoveTicketResponse
+	if err := c.client.CallUnary(ctx, schedulingServiceMoveTicketSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type schedulingServiceHandler struct{ svc SchedulingServiceHandler }
+
+func (h schedulingServiceHandler) assignTicket(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.AssignTicketRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.AssignTicket(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h schedulingServiceHandler) moveTicket(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.MoveTicketRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.MoveTicket(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+var (
+	capacityServiceChangeConcurrencySpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_web_v1_management_proto.Services().ByName("CapacityService").Methods().ByName("ChangeConcurrency"),
+			Procedure:  CapacityServiceChangeConcurrencyProcedure,
+		}
+	})
+)
 
 // CapacityServiceClient is a client for the slopbot.web.v1.CapacityService service.
 type CapacityServiceClient interface {
-	ChangeConcurrency(context.Context, *connect.Request[v1.ChangeConcurrencyRequest]) (*connect.Response[v1.ChangeConcurrencyResponse], error)
+	ChangeConcurrency(context.Context, *v1.ChangeConcurrencyRequest) (*v1.ChangeConcurrencyResponse, error)
 }
 
-// NewCapacityServiceClient constructs a client for the slopbot.web.v1.CapacityService service. By
-// default, it uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses,
-// and sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the
-// connect.WithGRPC() or connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewCapacityServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) CapacityServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	capacityServiceMethods := v1.File_slopbot_web_v1_management_proto.Services().ByName("CapacityService").Methods()
-	return &capacityServiceClient{
-		changeConcurrency: connect.NewClient[v1.ChangeConcurrencyRequest, v1.ChangeConcurrencyResponse](
-			httpClient,
-			baseURL+CapacityServiceChangeConcurrencyProcedure,
-			connect.WithSchema(capacityServiceMethods.ByName("ChangeConcurrency")),
-			connect.WithClientOptions(opts...),
-		),
-	}
-}
-
-// capacityServiceClient implements CapacityServiceClient.
-type capacityServiceClient struct {
-	changeConcurrency *connect.Client[v1.ChangeConcurrencyRequest, v1.ChangeConcurrencyResponse]
-}
-
-// ChangeConcurrency calls slopbot.web.v1.CapacityService.ChangeConcurrency.
-func (c *capacityServiceClient) ChangeConcurrency(ctx context.Context, req *connect.Request[v1.ChangeConcurrencyRequest]) (*connect.Response[v1.ChangeConcurrencyResponse], error) {
-	return c.changeConcurrency.CallUnary(ctx, req)
+// NewCapacityServiceClient constructs a client for the slopbot.web.v1.CapacityService service.
+// Multiple service clients may share a single connect.Client.
+func NewCapacityServiceClient(client *connect.Client) CapacityServiceClient {
+	return &capacityServiceClient{client: client}
 }
 
 // CapacityServiceHandler is an implementation of the slopbot.web.v1.CapacityService service.
 type CapacityServiceHandler interface {
-	ChangeConcurrency(context.Context, *connect.Request[v1.ChangeConcurrencyRequest]) (*connect.Response[v1.ChangeConcurrencyResponse], error)
+	ChangeConcurrency(context.Context, *v1.ChangeConcurrencyRequest) (*v1.ChangeConcurrencyResponse, error)
 }
 
-// NewCapacityServiceHandler builds an HTTP handler from the service implementation. It returns the
-// path on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewCapacityServiceHandler(svc CapacityServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	capacityServiceMethods := v1.File_slopbot_web_v1_management_proto.Services().ByName("CapacityService").Methods()
-	capacityServiceChangeConcurrencyHandler := connect.NewUnaryHandler(
-		CapacityServiceChangeConcurrencyProcedure,
-		svc.ChangeConcurrency,
-		connect.WithSchema(capacityServiceMethods.ByName("ChangeConcurrency")),
-		connect.WithHandlerOptions(opts...),
+// RegisterCapacityServiceHandler registers svc as the slopbot.web.v1.CapacityService implementation
+// on server.
+func RegisterCapacityServiceHandler(server *connect.Server, svc CapacityServiceHandler) {
+	adapter := capacityServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: capacityServiceChangeConcurrencySpec(), Handler: adapter.changeConcurrency},
 	)
-	return "/slopbot.web.v1.CapacityService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case CapacityServiceChangeConcurrencyProcedure:
-			capacityServiceChangeConcurrencyHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
 }
 
 // UnimplementedCapacityServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedCapacityServiceHandler struct{}
 
-func (UnimplementedCapacityServiceHandler) ChangeConcurrency(context.Context, *connect.Request[v1.ChangeConcurrencyRequest]) (*connect.Response[v1.ChangeConcurrencyResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.CapacityService.ChangeConcurrency is not implemented"))
+func (UnimplementedCapacityServiceHandler) ChangeConcurrency(context.Context, *v1.ChangeConcurrencyRequest) (*v1.ChangeConcurrencyResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.web.v1.CapacityService.ChangeConcurrency is not implemented")
 }
+
+type capacityServiceClient struct {
+	client *connect.Client
+}
+
+func (c *capacityServiceClient) ChangeConcurrency(ctx context.Context, req *v1.ChangeConcurrencyRequest) (*v1.ChangeConcurrencyResponse, error) {
+	var res v1.ChangeConcurrencyResponse
+	if err := c.client.CallUnary(ctx, capacityServiceChangeConcurrencySpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type capacityServiceHandler struct{ svc CapacityServiceHandler }
+
+func (h capacityServiceHandler) changeConcurrency(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ChangeConcurrencyRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ChangeConcurrency(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+var (
+	settingsServiceChangeDeletionSafetySpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_web_v1_management_proto.Services().ByName("SettingsService").Methods().ByName("ChangeDeletionSafety"),
+			Procedure:  SettingsServiceChangeDeletionSafetyProcedure,
+		}
+	})
+)
 
 // SettingsServiceClient is a client for the slopbot.web.v1.SettingsService service.
 type SettingsServiceClient interface {
-	ChangeDeletionSafety(context.Context, *connect.Request[v1.ChangeDeletionSafetyRequest]) (*connect.Response[v1.ChangeDeletionSafetyResponse], error)
+	ChangeDeletionSafety(context.Context, *v1.ChangeDeletionSafetyRequest) (*v1.ChangeDeletionSafetyResponse, error)
 }
 
-// NewSettingsServiceClient constructs a client for the slopbot.web.v1.SettingsService service. By
-// default, it uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses,
-// and sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the
-// connect.WithGRPC() or connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewSettingsServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) SettingsServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	settingsServiceMethods := v1.File_slopbot_web_v1_management_proto.Services().ByName("SettingsService").Methods()
-	return &settingsServiceClient{
-		changeDeletionSafety: connect.NewClient[v1.ChangeDeletionSafetyRequest, v1.ChangeDeletionSafetyResponse](
-			httpClient,
-			baseURL+SettingsServiceChangeDeletionSafetyProcedure,
-			connect.WithSchema(settingsServiceMethods.ByName("ChangeDeletionSafety")),
-			connect.WithClientOptions(opts...),
-		),
-	}
-}
-
-// settingsServiceClient implements SettingsServiceClient.
-type settingsServiceClient struct {
-	changeDeletionSafety *connect.Client[v1.ChangeDeletionSafetyRequest, v1.ChangeDeletionSafetyResponse]
-}
-
-// ChangeDeletionSafety calls slopbot.web.v1.SettingsService.ChangeDeletionSafety.
-func (c *settingsServiceClient) ChangeDeletionSafety(ctx context.Context, req *connect.Request[v1.ChangeDeletionSafetyRequest]) (*connect.Response[v1.ChangeDeletionSafetyResponse], error) {
-	return c.changeDeletionSafety.CallUnary(ctx, req)
+// NewSettingsServiceClient constructs a client for the slopbot.web.v1.SettingsService service.
+// Multiple service clients may share a single connect.Client.
+func NewSettingsServiceClient(client *connect.Client) SettingsServiceClient {
+	return &settingsServiceClient{client: client}
 }
 
 // SettingsServiceHandler is an implementation of the slopbot.web.v1.SettingsService service.
 type SettingsServiceHandler interface {
-	ChangeDeletionSafety(context.Context, *connect.Request[v1.ChangeDeletionSafetyRequest]) (*connect.Response[v1.ChangeDeletionSafetyResponse], error)
+	ChangeDeletionSafety(context.Context, *v1.ChangeDeletionSafetyRequest) (*v1.ChangeDeletionSafetyResponse, error)
 }
 
-// NewSettingsServiceHandler builds an HTTP handler from the service implementation. It returns the
-// path on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewSettingsServiceHandler(svc SettingsServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	settingsServiceMethods := v1.File_slopbot_web_v1_management_proto.Services().ByName("SettingsService").Methods()
-	settingsServiceChangeDeletionSafetyHandler := connect.NewUnaryHandler(
-		SettingsServiceChangeDeletionSafetyProcedure,
-		svc.ChangeDeletionSafety,
-		connect.WithSchema(settingsServiceMethods.ByName("ChangeDeletionSafety")),
-		connect.WithHandlerOptions(opts...),
+// RegisterSettingsServiceHandler registers svc as the slopbot.web.v1.SettingsService implementation
+// on server.
+func RegisterSettingsServiceHandler(server *connect.Server, svc SettingsServiceHandler) {
+	adapter := settingsServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: settingsServiceChangeDeletionSafetySpec(), Handler: adapter.changeDeletionSafety},
 	)
-	return "/slopbot.web.v1.SettingsService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case SettingsServiceChangeDeletionSafetyProcedure:
-			settingsServiceChangeDeletionSafetyHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
 }
 
 // UnimplementedSettingsServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedSettingsServiceHandler struct{}
 
-func (UnimplementedSettingsServiceHandler) ChangeDeletionSafety(context.Context, *connect.Request[v1.ChangeDeletionSafetyRequest]) (*connect.Response[v1.ChangeDeletionSafetyResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.SettingsService.ChangeDeletionSafety is not implemented"))
+func (UnimplementedSettingsServiceHandler) ChangeDeletionSafety(context.Context, *v1.ChangeDeletionSafetyRequest) (*v1.ChangeDeletionSafetyResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.web.v1.SettingsService.ChangeDeletionSafety is not implemented")
 }
+
+type settingsServiceClient struct {
+	client *connect.Client
+}
+
+func (c *settingsServiceClient) ChangeDeletionSafety(ctx context.Context, req *v1.ChangeDeletionSafetyRequest) (*v1.ChangeDeletionSafetyResponse, error) {
+	var res v1.ChangeDeletionSafetyResponse
+	if err := c.client.CallUnary(ctx, settingsServiceChangeDeletionSafetySpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type settingsServiceHandler struct{ svc SettingsServiceHandler }
+
+func (h settingsServiceHandler) changeDeletionSafety(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ChangeDeletionSafetyRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ChangeDeletionSafety(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+var (
+	sharingServicePreviewShareSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_web_v1_management_proto.Services().ByName("SharingService").Methods().ByName("PreviewShare"),
+			Procedure:  SharingServicePreviewShareProcedure,
+		}
+	})
+	sharingServiceShareTicketSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_web_v1_management_proto.Services().ByName("SharingService").Methods().ByName("ShareTicket"),
+			Procedure:  SharingServiceShareTicketProcedure,
+		}
+	})
+	sharingServiceUnshareTicketSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_web_v1_management_proto.Services().ByName("SharingService").Methods().ByName("UnshareTicket"),
+			Procedure:  SharingServiceUnshareTicketProcedure,
+		}
+	})
+)
 
 // SharingServiceClient is a client for the slopbot.web.v1.SharingService service.
 type SharingServiceClient interface {
 	// PreviewShare publishes nothing.
-	PreviewShare(context.Context, *connect.Request[v1.PreviewShareRequest]) (*connect.Response[v1.PreviewShareResponse], error)
-	ShareTicket(context.Context, *connect.Request[v1.ShareTicketRequest]) (*connect.Response[v1.ShareTicketResponse], error)
-	UnshareTicket(context.Context, *connect.Request[v1.UnshareTicketRequest]) (*connect.Response[v1.UnshareTicketResponse], error)
+	PreviewShare(context.Context, *v1.PreviewShareRequest) (*v1.PreviewShareResponse, error)
+	ShareTicket(context.Context, *v1.ShareTicketRequest) (*v1.ShareTicketResponse, error)
+	UnshareTicket(context.Context, *v1.UnshareTicketRequest) (*v1.UnshareTicketResponse, error)
 }
 
-// NewSharingServiceClient constructs a client for the slopbot.web.v1.SharingService service. By
-// default, it uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses,
-// and sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the
-// connect.WithGRPC() or connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewSharingServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) SharingServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	sharingServiceMethods := v1.File_slopbot_web_v1_management_proto.Services().ByName("SharingService").Methods()
-	return &sharingServiceClient{
-		previewShare: connect.NewClient[v1.PreviewShareRequest, v1.PreviewShareResponse](
-			httpClient,
-			baseURL+SharingServicePreviewShareProcedure,
-			connect.WithSchema(sharingServiceMethods.ByName("PreviewShare")),
-			connect.WithClientOptions(opts...),
-		),
-		shareTicket: connect.NewClient[v1.ShareTicketRequest, v1.ShareTicketResponse](
-			httpClient,
-			baseURL+SharingServiceShareTicketProcedure,
-			connect.WithSchema(sharingServiceMethods.ByName("ShareTicket")),
-			connect.WithClientOptions(opts...),
-		),
-		unshareTicket: connect.NewClient[v1.UnshareTicketRequest, v1.UnshareTicketResponse](
-			httpClient,
-			baseURL+SharingServiceUnshareTicketProcedure,
-			connect.WithSchema(sharingServiceMethods.ByName("UnshareTicket")),
-			connect.WithClientOptions(opts...),
-		),
-	}
-}
-
-// sharingServiceClient implements SharingServiceClient.
-type sharingServiceClient struct {
-	previewShare  *connect.Client[v1.PreviewShareRequest, v1.PreviewShareResponse]
-	shareTicket   *connect.Client[v1.ShareTicketRequest, v1.ShareTicketResponse]
-	unshareTicket *connect.Client[v1.UnshareTicketRequest, v1.UnshareTicketResponse]
-}
-
-// PreviewShare calls slopbot.web.v1.SharingService.PreviewShare.
-func (c *sharingServiceClient) PreviewShare(ctx context.Context, req *connect.Request[v1.PreviewShareRequest]) (*connect.Response[v1.PreviewShareResponse], error) {
-	return c.previewShare.CallUnary(ctx, req)
-}
-
-// ShareTicket calls slopbot.web.v1.SharingService.ShareTicket.
-func (c *sharingServiceClient) ShareTicket(ctx context.Context, req *connect.Request[v1.ShareTicketRequest]) (*connect.Response[v1.ShareTicketResponse], error) {
-	return c.shareTicket.CallUnary(ctx, req)
-}
-
-// UnshareTicket calls slopbot.web.v1.SharingService.UnshareTicket.
-func (c *sharingServiceClient) UnshareTicket(ctx context.Context, req *connect.Request[v1.UnshareTicketRequest]) (*connect.Response[v1.UnshareTicketResponse], error) {
-	return c.unshareTicket.CallUnary(ctx, req)
+// NewSharingServiceClient constructs a client for the slopbot.web.v1.SharingService service.
+// Multiple service clients may share a single connect.Client.
+func NewSharingServiceClient(client *connect.Client) SharingServiceClient {
+	return &sharingServiceClient{client: client}
 }
 
 // SharingServiceHandler is an implementation of the slopbot.web.v1.SharingService service.
 type SharingServiceHandler interface {
 	// PreviewShare publishes nothing.
-	PreviewShare(context.Context, *connect.Request[v1.PreviewShareRequest]) (*connect.Response[v1.PreviewShareResponse], error)
-	ShareTicket(context.Context, *connect.Request[v1.ShareTicketRequest]) (*connect.Response[v1.ShareTicketResponse], error)
-	UnshareTicket(context.Context, *connect.Request[v1.UnshareTicketRequest]) (*connect.Response[v1.UnshareTicketResponse], error)
+	PreviewShare(context.Context, *v1.PreviewShareRequest) (*v1.PreviewShareResponse, error)
+	ShareTicket(context.Context, *v1.ShareTicketRequest) (*v1.ShareTicketResponse, error)
+	UnshareTicket(context.Context, *v1.UnshareTicketRequest) (*v1.UnshareTicketResponse, error)
 }
 
-// NewSharingServiceHandler builds an HTTP handler from the service implementation. It returns the
-// path on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewSharingServiceHandler(svc SharingServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	sharingServiceMethods := v1.File_slopbot_web_v1_management_proto.Services().ByName("SharingService").Methods()
-	sharingServicePreviewShareHandler := connect.NewUnaryHandler(
-		SharingServicePreviewShareProcedure,
-		svc.PreviewShare,
-		connect.WithSchema(sharingServiceMethods.ByName("PreviewShare")),
-		connect.WithHandlerOptions(opts...),
+// RegisterSharingServiceHandler registers svc as the slopbot.web.v1.SharingService implementation
+// on server.
+func RegisterSharingServiceHandler(server *connect.Server, svc SharingServiceHandler) {
+	adapter := sharingServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: sharingServicePreviewShareSpec(), Handler: adapter.previewShare},
+		connect.Method{Spec: sharingServiceShareTicketSpec(), Handler: adapter.shareTicket},
+		connect.Method{Spec: sharingServiceUnshareTicketSpec(), Handler: adapter.unshareTicket},
 	)
-	sharingServiceShareTicketHandler := connect.NewUnaryHandler(
-		SharingServiceShareTicketProcedure,
-		svc.ShareTicket,
-		connect.WithSchema(sharingServiceMethods.ByName("ShareTicket")),
-		connect.WithHandlerOptions(opts...),
-	)
-	sharingServiceUnshareTicketHandler := connect.NewUnaryHandler(
-		SharingServiceUnshareTicketProcedure,
-		svc.UnshareTicket,
-		connect.WithSchema(sharingServiceMethods.ByName("UnshareTicket")),
-		connect.WithHandlerOptions(opts...),
-	)
-	return "/slopbot.web.v1.SharingService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case SharingServicePreviewShareProcedure:
-			sharingServicePreviewShareHandler.ServeHTTP(w, r)
-		case SharingServiceShareTicketProcedure:
-			sharingServiceShareTicketHandler.ServeHTTP(w, r)
-		case SharingServiceUnshareTicketProcedure:
-			sharingServiceUnshareTicketHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
 }
 
 // UnimplementedSharingServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedSharingServiceHandler struct{}
 
-func (UnimplementedSharingServiceHandler) PreviewShare(context.Context, *connect.Request[v1.PreviewShareRequest]) (*connect.Response[v1.PreviewShareResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.SharingService.PreviewShare is not implemented"))
+func (UnimplementedSharingServiceHandler) PreviewShare(context.Context, *v1.PreviewShareRequest) (*v1.PreviewShareResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.web.v1.SharingService.PreviewShare is not implemented")
 }
 
-func (UnimplementedSharingServiceHandler) ShareTicket(context.Context, *connect.Request[v1.ShareTicketRequest]) (*connect.Response[v1.ShareTicketResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.SharingService.ShareTicket is not implemented"))
+func (UnimplementedSharingServiceHandler) ShareTicket(context.Context, *v1.ShareTicketRequest) (*v1.ShareTicketResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.web.v1.SharingService.ShareTicket is not implemented")
 }
 
-func (UnimplementedSharingServiceHandler) UnshareTicket(context.Context, *connect.Request[v1.UnshareTicketRequest]) (*connect.Response[v1.UnshareTicketResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.SharingService.UnshareTicket is not implemented"))
+func (UnimplementedSharingServiceHandler) UnshareTicket(context.Context, *v1.UnshareTicketRequest) (*v1.UnshareTicketResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.web.v1.SharingService.UnshareTicket is not implemented")
+}
+
+type sharingServiceClient struct {
+	client *connect.Client
+}
+
+func (c *sharingServiceClient) PreviewShare(ctx context.Context, req *v1.PreviewShareRequest) (*v1.PreviewShareResponse, error) {
+	var res v1.PreviewShareResponse
+	if err := c.client.CallUnary(ctx, sharingServicePreviewShareSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *sharingServiceClient) ShareTicket(ctx context.Context, req *v1.ShareTicketRequest) (*v1.ShareTicketResponse, error) {
+	var res v1.ShareTicketResponse
+	if err := c.client.CallUnary(ctx, sharingServiceShareTicketSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *sharingServiceClient) UnshareTicket(ctx context.Context, req *v1.UnshareTicketRequest) (*v1.UnshareTicketResponse, error) {
+	var res v1.UnshareTicketResponse
+	if err := c.client.CallUnary(ctx, sharingServiceUnshareTicketSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type sharingServiceHandler struct{ svc SharingServiceHandler }
+
+func (h sharingServiceHandler) previewShare(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.PreviewShareRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.PreviewShare(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h sharingServiceHandler) shareTicket(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ShareTicketRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ShareTicket(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h sharingServiceHandler) unshareTicket(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.UnshareTicketRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.UnshareTicket(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
 }

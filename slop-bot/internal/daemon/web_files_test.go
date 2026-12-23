@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -61,7 +61,7 @@ func TestWebFilesResume(t *testing.T) {
 	const text = "ignore me; $(false)"
 	refs := []*pb.ArtifactRef{b.uploadInput(t, image), b.uploadInput(t, video), b.uploadInput(t, text)}
 	req := &pb.SendPromptRequest{Id: id, Action: send, RequestId: "first", Artifacts: refs}
-	response, err := b.SendPrompt(ctx, connect.NewRequest(req))
+	response, err := b.SendPrompt(ctx, req)
 	require.NoError(t, err)
 	s, err := b.ctl.Next(ctx)
 	require.NoError(t, err)
@@ -95,11 +95,11 @@ func TestWebFilesResume(t *testing.T) {
 	require.NoError(t, b.stop())
 	b = filesBrowser(t, p, harness.FileCapabilities{})
 	ctx = testwait.Context(t, "the restarted chat's steps")
-	again, err := b.SendPrompt(ctx, connect.NewRequest(req))
+	again, err := b.SendPrompt(ctx, req)
 	require.NoError(t, err)
-	assert.Equal(t, response.Msg.MessageId, again.Msg.MessageId)
+	assert.Equal(t, response.MessageId, again.MessageId)
 	req.Artifacts = refs[:1]
-	_, err = b.SendPrompt(ctx, connect.NewRequest(req))
+	_, err = b.SendPrompt(ctx, req)
 	require.Equal(t, connect.CodeAlreadyExists, connect.CodeOf(err))
 	prior, err := b.d.history.RecentFiles(ctx, id, 8)
 	require.NoError(t, err)
@@ -108,7 +108,7 @@ func TestWebFilesResume(t *testing.T) {
 	for i := range 6 {
 		req.Artifacts = append(req.Artifacts, b.uploadInput(t, strings.Repeat("x", i+1)))
 	}
-	_, err = b.SendPrompt(ctx, connect.NewRequest(req))
+	_, err = b.SendPrompt(ctx, req)
 	require.NoError(t, err)
 	s, err = b.ctl.Next(ctx)
 	require.NoError(t, err)
@@ -140,12 +140,12 @@ func TestWebFilesScope(t *testing.T) {
 	req := &pb.SendPromptRequest{Id: id, Action: send, RequestId: "first", Artifacts: []*pb.ArtifactRef{{RevisionId: rev.ID, Ticket: ticket}}}
 	for _, scope := range []string{ticket, "", other} {
 		req.Artifacts[0].Ticket = scope
-		_, err = b.SendPrompt(ctx, connect.NewRequest(req))
+		_, err = b.SendPrompt(ctx, req)
 		assert.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
 	}
 	assert.Empty(t, b.history(t, id).Messages)
 	req.Artifacts[0].RevisionId = p.StateDB()
-	_, err = b.SendPrompt(ctx, connect.NewRequest(req))
+	_, err = b.SendPrompt(ctx, req)
 	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 }
 
@@ -161,7 +161,7 @@ func TestWebFollowupFiles(t *testing.T) {
 	submit := func(action pb.PromptAction, key string) *pb.ArtifactRef {
 		ref := b.uploadInput(t, key)
 		req := &pb.SendPromptRequest{Id: id, RequestId: key, TurnId: first, Action: action, Artifacts: []*pb.ArtifactRef{ref}}
-		_, err := b.SendPrompt(ctx, connect.NewRequest(req))
+		_, err := b.SendPrompt(ctx, req)
 		require.NoError(t, err)
 		return ref
 	}
@@ -181,7 +181,7 @@ func TestWebFollowupFiles(t *testing.T) {
 	_, err = s.Do(ctx, fake.Command{Cmd: fake.CmdTurnStart})
 	require.NoError(t, err)
 	readUntil(t, stream, func(batch *pb.FollowChatResponse) bool { return batch.Chat.CanSteer && batch.Chat.TurnId != first })
-	_, err = b.StopTurn(ctx, connect.NewRequest(&pb.StopTurnRequest{Id: id, TurnId: stream.Msg().Chat.TurnId}))
+	_, err = b.StopTurn(ctx, &pb.StopTurnRequest{Id: id, TurnId: stream.Msg().Chat.TurnId})
 	require.NoError(t, err)
 	readUntil(t, stream, idle)
 	assert.NoFileExists(t, steered.Files[0].Path)
@@ -207,32 +207,32 @@ func TestWorkerFileRequests(t *testing.T) {
 	ref := b.uploadInput(t, "\x89PNG\r\n\x1a\n")
 	req := &pb.SendMessageRequest{Agent: "a1", RequestId: "files", Artifacts: []*pb.ArtifactRef{ref}}
 	req.Agent = "missing"
-	_, err = b.SendMessage(ctx, connect.NewRequest(req))
+	_, err = b.SendMessage(ctx, req)
 	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 	req.Agent = "a1"
 	ref.Ticket = ticket
-	_, err = b.SendMessage(ctx, connect.NewRequest(req))
+	_, err = b.SendMessage(ctx, req)
 	require.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
 	ref.Ticket = ""
-	sent, err := b.SendMessage(ctx, connect.NewRequest(req))
+	sent, err := b.SendMessage(ctx, req)
 	require.NoError(t, err)
-	require.Len(t, sent.Msg.Artifacts, 1)
-	assert.Equal(t, harness.Native, sent.Msg.Artifacts[0].Delivery)
+	require.Len(t, sent.Artifacts, 1)
+	assert.Equal(t, harness.Native, sent.Artifacts[0].Delivery)
 	require.Len(t, b.dashboard(t).Questions, 1)
 	other := b.uploadInput(t, "data")
 	req.Artifacts = []*pb.ArtifactRef{other}
-	_, err = b.SendMessage(ctx, connect.NewRequest(req))
+	_, err = b.SendMessage(ctx, req)
 	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 	answer := &pb.AnswerQuestionRequest{Agent: "a1", AskId: ask.ID, RequestId: "reply", Artifacts: req.Artifacts}
-	r, err := b.AnswerQuestion(ctx, connect.NewRequest(answer))
+	r, err := b.AnswerQuestion(ctx, answer)
 	require.NoError(t, err)
-	require.Len(t, r.Msg.Artifacts, 1)
-	assert.Equal(t, harness.Unsupported, r.Msg.Artifacts[0].Delivery)
+	require.Len(t, r.Artifacts, 1)
+	assert.Equal(t, harness.Unsupported, r.Artifacts[0].Delivery)
 	assert.Empty(t, b.dashboard(t).Questions)
 	inbox, err := control.Call(ctx, agent, api.InboxRoute, nil)
 	require.NoError(t, err)
 	require.Empty(t, *inbox)
-	require.NoError(t, b.d.state.Messages.MarkDelivered(ctx, r.Msg.MessageId, state.DeliveryPointer))
+	require.NoError(t, b.d.state.Messages.MarkDelivered(ctx, r.MessageId, state.DeliveryPointer))
 	inbox, err = control.Call(ctx, agent, api.InboxRoute, nil)
 	require.NoError(t, err)
 	require.Len(t, *inbox, 1)
@@ -244,11 +244,11 @@ func TestWorkerFileRequests(t *testing.T) {
 	require.NoError(t, os.RemoveAll(p.ObjectsDir()))
 	b = openBrowser(t, p)
 	req.Artifacts = []*pb.ArtifactRef{ref}
-	retry, err := b.SendMessage(ctx, connect.NewRequest(req))
+	retry, err := b.SendMessage(ctx, req)
 	require.NoError(t, err)
-	assert.Equal(t, sent.Msg.MessageId, retry.Msg.MessageId)
-	require.Len(t, retry.Msg.Artifacts, 1)
-	assert.Equal(t, harness.Native, retry.Msg.Artifacts[0].Delivery)
+	assert.Equal(t, sent.MessageId, retry.MessageId)
+	require.Len(t, retry.Artifacts, 1)
+	assert.Equal(t, harness.Native, retry.Artifacts[0].Delivery)
 }
 
 func TestQueuedFileGoneAtDelivery(t *testing.T) {
@@ -264,10 +264,10 @@ func TestQueuedFileGoneAtDelivery(t *testing.T) {
 	ref := b.uploadInput(t, "later")
 	ref.Ticket = "another"
 	req := &pb.SendPromptRequest{Id: id, RequestId: "later", TurnId: first, Action: queue, Artifacts: []*pb.ArtifactRef{ref}}
-	_, err := b.SendPrompt(ctx, connect.NewRequest(req))
+	_, err := b.SendPrompt(ctx, req)
 	require.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
 	ref.Ticket = ""
-	_, err = b.SendPrompt(ctx, connect.NewRequest(req))
+	_, err = b.SendPrompt(ctx, req)
 	require.NoError(t, err)
 	require.NoError(t, os.RemoveAll(p.ObjectsDir()))
 	_, err = s.Do(ctx, fake.Command{Cmd: fake.CmdTurnEnd})

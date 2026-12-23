@@ -5,504 +5,666 @@
 package webv1connect
 
 import (
-	connect "connectrpc.com/connect"
+	connect "connectrpc.com/connect/v2"
 	context "context"
-	errors "errors"
 	v1 "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
-	http "net/http"
-	strings "strings"
+	sync "sync"
 )
-
-// This is a compile-time assertion to ensure that this generated file and the connect package are
-// compatible. If you get a compiler error that this constant is not defined, this code was
-// generated with a version of connect newer than the one compiled into your binary. You can fix the
-// problem by either regenerating this code with an older version of connect or updating the connect
-// version compiled into your binary.
-const _ = connect.IsAtLeastVersion1_13_0
 
 const (
 	// WebServiceName is the fully-qualified name of the WebService service.
 	WebServiceName = "slopbot.web.v1.WebService"
 )
 
-// These constants are the fully-qualified names of the RPCs defined in this package. They're
-// exposed at runtime as Spec.Procedure and as the final two segments of the HTTP route.
+// These constants are the procedure names of the RPCs defined in this package. They're exposed at
+// runtime as Spec.Procedure and as the final two segments of the HTTP route.
 //
 // Note that these are different from the fully-qualified method names used by
 // google.golang.org/protobuf/reflect/protoreflect. To convert from these constants to
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// WebServiceGetCapabilitiesProcedure is the fully-qualified name of the WebService's
-	// GetCapabilities RPC.
+	// WebServiceGetCapabilitiesProcedure is the procedure name of the WebService's GetCapabilities RPC.
 	WebServiceGetCapabilitiesProcedure = "/slopbot.web.v1.WebService/GetCapabilities"
-	// WebServiceListPagesProcedure is the fully-qualified name of the WebService's ListPages RPC.
+	// WebServiceListPagesProcedure is the procedure name of the WebService's ListPages RPC.
 	WebServiceListPagesProcedure = "/slopbot.web.v1.WebService/ListPages"
-	// WebServiceGetDashboardProcedure is the fully-qualified name of the WebService's GetDashboard RPC.
+	// WebServiceGetDashboardProcedure is the procedure name of the WebService's GetDashboard RPC.
 	WebServiceGetDashboardProcedure = "/slopbot.web.v1.WebService/GetDashboard"
-	// WebServiceListTicketsProcedure is the fully-qualified name of the WebService's ListTickets RPC.
+	// WebServiceListTicketsProcedure is the procedure name of the WebService's ListTickets RPC.
 	WebServiceListTicketsProcedure = "/slopbot.web.v1.WebService/ListTickets"
-	// WebServiceGetTicketProcedure is the fully-qualified name of the WebService's GetTicket RPC.
+	// WebServiceGetTicketProcedure is the procedure name of the WebService's GetTicket RPC.
 	WebServiceGetTicketProcedure = "/slopbot.web.v1.WebService/GetTicket"
-	// WebServiceFollowActivityProcedure is the fully-qualified name of the WebService's FollowActivity
-	// RPC.
+	// WebServiceFollowActivityProcedure is the procedure name of the WebService's FollowActivity RPC.
 	WebServiceFollowActivityProcedure = "/slopbot.web.v1.WebService/FollowActivity"
-	// WebServiceSendMessageProcedure is the fully-qualified name of the WebService's SendMessage RPC.
+	// WebServiceSendMessageProcedure is the procedure name of the WebService's SendMessage RPC.
 	WebServiceSendMessageProcedure = "/slopbot.web.v1.WebService/SendMessage"
-	// WebServiceAnswerQuestionProcedure is the fully-qualified name of the WebService's AnswerQuestion
-	// RPC.
+	// WebServiceAnswerQuestionProcedure is the procedure name of the WebService's AnswerQuestion RPC.
 	WebServiceAnswerQuestionProcedure = "/slopbot.web.v1.WebService/AnswerQuestion"
-	// WebServiceGetPermissionProcedure is the fully-qualified name of the WebService's GetPermission
-	// RPC.
+	// WebServiceGetPermissionProcedure is the procedure name of the WebService's GetPermission RPC.
 	WebServiceGetPermissionProcedure = "/slopbot.web.v1.WebService/GetPermission"
-	// WebServiceDecidePermissionProcedure is the fully-qualified name of the WebService's
-	// DecidePermission RPC.
-	WebServiceDecidePermissionProcedure = "/slopbot.web.v1.WebService/DecidePermission"
-	// WebServiceGetTranscriptProcedure is the fully-qualified name of the WebService's GetTranscript
+	// WebServiceDecidePermissionProcedure is the procedure name of the WebService's DecidePermission
 	// RPC.
+	WebServiceDecidePermissionProcedure = "/slopbot.web.v1.WebService/DecidePermission"
+	// WebServiceGetTranscriptProcedure is the procedure name of the WebService's GetTranscript RPC.
 	WebServiceGetTranscriptProcedure = "/slopbot.web.v1.WebService/GetTranscript"
-	// WebServiceFollowTranscriptProcedure is the fully-qualified name of the WebService's
-	// FollowTranscript RPC.
+	// WebServiceFollowTranscriptProcedure is the procedure name of the WebService's FollowTranscript
+	// RPC.
 	WebServiceFollowTranscriptProcedure = "/slopbot.web.v1.WebService/FollowTranscript"
-	// WebServiceGetTerminalProcedure is the fully-qualified name of the WebService's GetTerminal RPC.
+	// WebServiceGetTerminalProcedure is the procedure name of the WebService's GetTerminal RPC.
 	WebServiceGetTerminalProcedure = "/slopbot.web.v1.WebService/GetTerminal"
-	// WebServiceResolveDiscussionProcedure is the fully-qualified name of the WebService's
-	// ResolveDiscussion RPC.
+	// WebServiceResolveDiscussionProcedure is the procedure name of the WebService's ResolveDiscussion
+	// RPC.
 	WebServiceResolveDiscussionProcedure = "/slopbot.web.v1.WebService/ResolveDiscussion"
-	// WebServiceApproveMergeProcedure is the fully-qualified name of the WebService's ApproveMerge RPC.
+	// WebServiceApproveMergeProcedure is the procedure name of the WebService's ApproveMerge RPC.
 	WebServiceApproveMergeProcedure = "/slopbot.web.v1.WebService/ApproveMerge"
+)
+
+var (
+	webServiceGetCapabilitiesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_web_v1_web_proto.Services().ByName("WebService").Methods().ByName("GetCapabilities"),
+			Procedure:  WebServiceGetCapabilitiesProcedure,
+		}
+	})
+	webServiceListPagesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_web_v1_web_proto.Services().ByName("WebService").Methods().ByName("ListPages"),
+			Procedure:  WebServiceListPagesProcedure,
+		}
+	})
+	webServiceGetDashboardSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_web_v1_web_proto.Services().ByName("WebService").Methods().ByName("GetDashboard"),
+			Procedure:  WebServiceGetDashboardProcedure,
+		}
+	})
+	webServiceListTicketsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_web_v1_web_proto.Services().ByName("WebService").Methods().ByName("ListTickets"),
+			Procedure:  WebServiceListTicketsProcedure,
+		}
+	})
+	webServiceGetTicketSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_web_v1_web_proto.Services().ByName("WebService").Methods().ByName("GetTicket"),
+			Procedure:  WebServiceGetTicketProcedure,
+		}
+	})
+	webServiceFollowActivitySpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeServer,
+			Schema:     v1.File_slopbot_web_v1_web_proto.Services().ByName("WebService").Methods().ByName("FollowActivity"),
+			Procedure:  WebServiceFollowActivityProcedure,
+		}
+	})
+	webServiceSendMessageSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_web_v1_web_proto.Services().ByName("WebService").Methods().ByName("SendMessage"),
+			Procedure:  WebServiceSendMessageProcedure,
+		}
+	})
+	webServiceAnswerQuestionSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_web_v1_web_proto.Services().ByName("WebService").Methods().ByName("AnswerQuestion"),
+			Procedure:  WebServiceAnswerQuestionProcedure,
+		}
+	})
+	webServiceGetPermissionSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_web_v1_web_proto.Services().ByName("WebService").Methods().ByName("GetPermission"),
+			Procedure:  WebServiceGetPermissionProcedure,
+		}
+	})
+	webServiceDecidePermissionSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_web_v1_web_proto.Services().ByName("WebService").Methods().ByName("DecidePermission"),
+			Procedure:  WebServiceDecidePermissionProcedure,
+		}
+	})
+	webServiceGetTranscriptSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_web_v1_web_proto.Services().ByName("WebService").Methods().ByName("GetTranscript"),
+			Procedure:  WebServiceGetTranscriptProcedure,
+		}
+	})
+	webServiceFollowTranscriptSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeServer,
+			Schema:     v1.File_slopbot_web_v1_web_proto.Services().ByName("WebService").Methods().ByName("FollowTranscript"),
+			Procedure:  WebServiceFollowTranscriptProcedure,
+		}
+	})
+	webServiceGetTerminalSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_web_v1_web_proto.Services().ByName("WebService").Methods().ByName("GetTerminal"),
+			Procedure:  WebServiceGetTerminalProcedure,
+		}
+	})
+	webServiceResolveDiscussionSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_web_v1_web_proto.Services().ByName("WebService").Methods().ByName("ResolveDiscussion"),
+			Procedure:  WebServiceResolveDiscussionProcedure,
+		}
+	})
+	webServiceApproveMergeSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_web_v1_web_proto.Services().ByName("WebService").Methods().ByName("ApproveMerge"),
+			Procedure:  WebServiceApproveMergeProcedure,
+		}
+	})
 )
 
 // WebServiceClient is a client for the slopbot.web.v1.WebService service.
 type WebServiceClient interface {
-	GetCapabilities(context.Context, *connect.Request[v1.GetCapabilitiesRequest]) (*connect.Response[v1.GetCapabilitiesResponse], error)
-	ListPages(context.Context, *connect.Request[v1.ListPagesRequest]) (*connect.Response[v1.ListPagesResponse], error)
-	GetDashboard(context.Context, *connect.Request[v1.GetDashboardRequest]) (*connect.Response[v1.GetDashboardResponse], error)
-	ListTickets(context.Context, *connect.Request[v1.ListTicketsRequest]) (*connect.Response[v1.ListTicketsResponse], error)
-	GetTicket(context.Context, *connect.Request[v1.GetTicketRequest]) (*connect.Response[v1.GetTicketResponse], error)
-	FollowActivity(context.Context, *connect.Request[v1.FollowActivityRequest]) (*connect.ServerStreamForClient[v1.FollowActivityResponse], error)
-	SendMessage(context.Context, *connect.Request[v1.SendMessageRequest]) (*connect.Response[v1.SendMessageResponse], error)
-	AnswerQuestion(context.Context, *connect.Request[v1.AnswerQuestionRequest]) (*connect.Response[v1.AnswerQuestionResponse], error)
-	GetPermission(context.Context, *connect.Request[v1.GetPermissionRequest]) (*connect.Response[v1.GetPermissionResponse], error)
-	DecidePermission(context.Context, *connect.Request[v1.DecidePermissionRequest]) (*connect.Response[v1.DecidePermissionResponse], error)
-	GetTranscript(context.Context, *connect.Request[v1.GetTranscriptRequest]) (*connect.Response[v1.GetTranscriptResponse], error)
-	FollowTranscript(context.Context, *connect.Request[v1.FollowTranscriptRequest]) (*connect.ServerStreamForClient[v1.FollowTranscriptResponse], error)
-	GetTerminal(context.Context, *connect.Request[v1.GetTerminalRequest]) (*connect.Response[v1.GetTerminalResponse], error)
-	ResolveDiscussion(context.Context, *connect.Request[v1.ResolveDiscussionRequest]) (*connect.Response[v1.ResolveDiscussionResponse], error)
-	ApproveMerge(context.Context, *connect.Request[v1.ApproveMergeRequest]) (*connect.Response[v1.ApproveMergeResponse], error)
+	GetCapabilities(context.Context, *v1.GetCapabilitiesRequest) (*v1.GetCapabilitiesResponse, error)
+	ListPages(context.Context, *v1.ListPagesRequest) (*v1.ListPagesResponse, error)
+	GetDashboard(context.Context, *v1.GetDashboardRequest) (*v1.GetDashboardResponse, error)
+	ListTickets(context.Context, *v1.ListTicketsRequest) (*v1.ListTicketsResponse, error)
+	GetTicket(context.Context, *v1.GetTicketRequest) (*v1.GetTicketResponse, error)
+	FollowActivity(context.Context, *v1.FollowActivityRequest) (WebServiceFollowActivityClientStream, error)
+	SendMessage(context.Context, *v1.SendMessageRequest) (*v1.SendMessageResponse, error)
+	AnswerQuestion(context.Context, *v1.AnswerQuestionRequest) (*v1.AnswerQuestionResponse, error)
+	GetPermission(context.Context, *v1.GetPermissionRequest) (*v1.GetPermissionResponse, error)
+	DecidePermission(context.Context, *v1.DecidePermissionRequest) (*v1.DecidePermissionResponse, error)
+	GetTranscript(context.Context, *v1.GetTranscriptRequest) (*v1.GetTranscriptResponse, error)
+	FollowTranscript(context.Context, *v1.FollowTranscriptRequest) (WebServiceFollowTranscriptClientStream, error)
+	GetTerminal(context.Context, *v1.GetTerminalRequest) (*v1.GetTerminalResponse, error)
+	ResolveDiscussion(context.Context, *v1.ResolveDiscussionRequest) (*v1.ResolveDiscussionResponse, error)
+	ApproveMerge(context.Context, *v1.ApproveMergeRequest) (*v1.ApproveMergeResponse, error)
 }
 
-// NewWebServiceClient constructs a client for the slopbot.web.v1.WebService service. By default, it
-// uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses, and sends
-// uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the connect.WithGRPC() or
-// connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewWebServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) WebServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	webServiceMethods := v1.File_slopbot_web_v1_web_proto.Services().ByName("WebService").Methods()
-	return &webServiceClient{
-		getCapabilities: connect.NewClient[v1.GetCapabilitiesRequest, v1.GetCapabilitiesResponse](
-			httpClient,
-			baseURL+WebServiceGetCapabilitiesProcedure,
-			connect.WithSchema(webServiceMethods.ByName("GetCapabilities")),
-			connect.WithClientOptions(opts...),
-		),
-		listPages: connect.NewClient[v1.ListPagesRequest, v1.ListPagesResponse](
-			httpClient,
-			baseURL+WebServiceListPagesProcedure,
-			connect.WithSchema(webServiceMethods.ByName("ListPages")),
-			connect.WithClientOptions(opts...),
-		),
-		getDashboard: connect.NewClient[v1.GetDashboardRequest, v1.GetDashboardResponse](
-			httpClient,
-			baseURL+WebServiceGetDashboardProcedure,
-			connect.WithSchema(webServiceMethods.ByName("GetDashboard")),
-			connect.WithClientOptions(opts...),
-		),
-		listTickets: connect.NewClient[v1.ListTicketsRequest, v1.ListTicketsResponse](
-			httpClient,
-			baseURL+WebServiceListTicketsProcedure,
-			connect.WithSchema(webServiceMethods.ByName("ListTickets")),
-			connect.WithClientOptions(opts...),
-		),
-		getTicket: connect.NewClient[v1.GetTicketRequest, v1.GetTicketResponse](
-			httpClient,
-			baseURL+WebServiceGetTicketProcedure,
-			connect.WithSchema(webServiceMethods.ByName("GetTicket")),
-			connect.WithClientOptions(opts...),
-		),
-		followActivity: connect.NewClient[v1.FollowActivityRequest, v1.FollowActivityResponse](
-			httpClient,
-			baseURL+WebServiceFollowActivityProcedure,
-			connect.WithSchema(webServiceMethods.ByName("FollowActivity")),
-			connect.WithClientOptions(opts...),
-		),
-		sendMessage: connect.NewClient[v1.SendMessageRequest, v1.SendMessageResponse](
-			httpClient,
-			baseURL+WebServiceSendMessageProcedure,
-			connect.WithSchema(webServiceMethods.ByName("SendMessage")),
-			connect.WithClientOptions(opts...),
-		),
-		answerQuestion: connect.NewClient[v1.AnswerQuestionRequest, v1.AnswerQuestionResponse](
-			httpClient,
-			baseURL+WebServiceAnswerQuestionProcedure,
-			connect.WithSchema(webServiceMethods.ByName("AnswerQuestion")),
-			connect.WithClientOptions(opts...),
-		),
-		getPermission: connect.NewClient[v1.GetPermissionRequest, v1.GetPermissionResponse](
-			httpClient,
-			baseURL+WebServiceGetPermissionProcedure,
-			connect.WithSchema(webServiceMethods.ByName("GetPermission")),
-			connect.WithClientOptions(opts...),
-		),
-		decidePermission: connect.NewClient[v1.DecidePermissionRequest, v1.DecidePermissionResponse](
-			httpClient,
-			baseURL+WebServiceDecidePermissionProcedure,
-			connect.WithSchema(webServiceMethods.ByName("DecidePermission")),
-			connect.WithClientOptions(opts...),
-		),
-		getTranscript: connect.NewClient[v1.GetTranscriptRequest, v1.GetTranscriptResponse](
-			httpClient,
-			baseURL+WebServiceGetTranscriptProcedure,
-			connect.WithSchema(webServiceMethods.ByName("GetTranscript")),
-			connect.WithClientOptions(opts...),
-		),
-		followTranscript: connect.NewClient[v1.FollowTranscriptRequest, v1.FollowTranscriptResponse](
-			httpClient,
-			baseURL+WebServiceFollowTranscriptProcedure,
-			connect.WithSchema(webServiceMethods.ByName("FollowTranscript")),
-			connect.WithClientOptions(opts...),
-		),
-		getTerminal: connect.NewClient[v1.GetTerminalRequest, v1.GetTerminalResponse](
-			httpClient,
-			baseURL+WebServiceGetTerminalProcedure,
-			connect.WithSchema(webServiceMethods.ByName("GetTerminal")),
-			connect.WithClientOptions(opts...),
-		),
-		resolveDiscussion: connect.NewClient[v1.ResolveDiscussionRequest, v1.ResolveDiscussionResponse](
-			httpClient,
-			baseURL+WebServiceResolveDiscussionProcedure,
-			connect.WithSchema(webServiceMethods.ByName("ResolveDiscussion")),
-			connect.WithClientOptions(opts...),
-		),
-		approveMerge: connect.NewClient[v1.ApproveMergeRequest, v1.ApproveMergeResponse](
-			httpClient,
-			baseURL+WebServiceApproveMergeProcedure,
-			connect.WithSchema(webServiceMethods.ByName("ApproveMerge")),
-			connect.WithClientOptions(opts...),
-		),
+// NewWebServiceClient constructs a client for the slopbot.web.v1.WebService service. Multiple
+// service clients may share a single connect.Client.
+func NewWebServiceClient(client *connect.Client) WebServiceClient {
+	return &webServiceClient{client: client}
+}
+
+// WebServiceFollowActivityClientStream is the client stream for the WebService's FollowActivity
+// RPC.
+type WebServiceFollowActivityClientStream struct {
+	stream connect.ClientStream
+}
+
+// Receive returns the next response message from the server.
+func (s WebServiceFollowActivityClientStream) Receive() (*v1.FollowActivityResponse, error) {
+	var res v1.FollowActivityResponse
+	if err := s.stream.Receive(&res); err != nil {
+		return nil, err
 	}
+	return &res, nil
 }
 
-// webServiceClient implements WebServiceClient.
-type webServiceClient struct {
-	getCapabilities   *connect.Client[v1.GetCapabilitiesRequest, v1.GetCapabilitiesResponse]
-	listPages         *connect.Client[v1.ListPagesRequest, v1.ListPagesResponse]
-	getDashboard      *connect.Client[v1.GetDashboardRequest, v1.GetDashboardResponse]
-	listTickets       *connect.Client[v1.ListTicketsRequest, v1.ListTicketsResponse]
-	getTicket         *connect.Client[v1.GetTicketRequest, v1.GetTicketResponse]
-	followActivity    *connect.Client[v1.FollowActivityRequest, v1.FollowActivityResponse]
-	sendMessage       *connect.Client[v1.SendMessageRequest, v1.SendMessageResponse]
-	answerQuestion    *connect.Client[v1.AnswerQuestionRequest, v1.AnswerQuestionResponse]
-	getPermission     *connect.Client[v1.GetPermissionRequest, v1.GetPermissionResponse]
-	decidePermission  *connect.Client[v1.DecidePermissionRequest, v1.DecidePermissionResponse]
-	getTranscript     *connect.Client[v1.GetTranscriptRequest, v1.GetTranscriptResponse]
-	followTranscript  *connect.Client[v1.FollowTranscriptRequest, v1.FollowTranscriptResponse]
-	getTerminal       *connect.Client[v1.GetTerminalRequest, v1.GetTerminalResponse]
-	resolveDiscussion *connect.Client[v1.ResolveDiscussionRequest, v1.ResolveDiscussionResponse]
-	approveMerge      *connect.Client[v1.ApproveMergeRequest, v1.ApproveMergeResponse]
+// Close releases the stream's resources. It is idempotent and is typically deferred to clean up a
+// stream abandoned before io.EOF.
+func (s WebServiceFollowActivityClientStream) Close() error {
+	return s.stream.Close()
 }
 
-// GetCapabilities calls slopbot.web.v1.WebService.GetCapabilities.
-func (c *webServiceClient) GetCapabilities(ctx context.Context, req *connect.Request[v1.GetCapabilitiesRequest]) (*connect.Response[v1.GetCapabilitiesResponse], error) {
-	return c.getCapabilities.CallUnary(ctx, req)
+// WebServiceFollowTranscriptClientStream is the client stream for the WebService's FollowTranscript
+// RPC.
+type WebServiceFollowTranscriptClientStream struct {
+	stream connect.ClientStream
 }
 
-// ListPages calls slopbot.web.v1.WebService.ListPages.
-func (c *webServiceClient) ListPages(ctx context.Context, req *connect.Request[v1.ListPagesRequest]) (*connect.Response[v1.ListPagesResponse], error) {
-	return c.listPages.CallUnary(ctx, req)
+// Receive returns the next response message from the server.
+func (s WebServiceFollowTranscriptClientStream) Receive() (*v1.FollowTranscriptResponse, error) {
+	var res v1.FollowTranscriptResponse
+	if err := s.stream.Receive(&res); err != nil {
+		return nil, err
+	}
+	return &res, nil
 }
 
-// GetDashboard calls slopbot.web.v1.WebService.GetDashboard.
-func (c *webServiceClient) GetDashboard(ctx context.Context, req *connect.Request[v1.GetDashboardRequest]) (*connect.Response[v1.GetDashboardResponse], error) {
-	return c.getDashboard.CallUnary(ctx, req)
-}
-
-// ListTickets calls slopbot.web.v1.WebService.ListTickets.
-func (c *webServiceClient) ListTickets(ctx context.Context, req *connect.Request[v1.ListTicketsRequest]) (*connect.Response[v1.ListTicketsResponse], error) {
-	return c.listTickets.CallUnary(ctx, req)
-}
-
-// GetTicket calls slopbot.web.v1.WebService.GetTicket.
-func (c *webServiceClient) GetTicket(ctx context.Context, req *connect.Request[v1.GetTicketRequest]) (*connect.Response[v1.GetTicketResponse], error) {
-	return c.getTicket.CallUnary(ctx, req)
-}
-
-// FollowActivity calls slopbot.web.v1.WebService.FollowActivity.
-func (c *webServiceClient) FollowActivity(ctx context.Context, req *connect.Request[v1.FollowActivityRequest]) (*connect.ServerStreamForClient[v1.FollowActivityResponse], error) {
-	return c.followActivity.CallServerStream(ctx, req)
-}
-
-// SendMessage calls slopbot.web.v1.WebService.SendMessage.
-func (c *webServiceClient) SendMessage(ctx context.Context, req *connect.Request[v1.SendMessageRequest]) (*connect.Response[v1.SendMessageResponse], error) {
-	return c.sendMessage.CallUnary(ctx, req)
-}
-
-// AnswerQuestion calls slopbot.web.v1.WebService.AnswerQuestion.
-func (c *webServiceClient) AnswerQuestion(ctx context.Context, req *connect.Request[v1.AnswerQuestionRequest]) (*connect.Response[v1.AnswerQuestionResponse], error) {
-	return c.answerQuestion.CallUnary(ctx, req)
-}
-
-// GetPermission calls slopbot.web.v1.WebService.GetPermission.
-func (c *webServiceClient) GetPermission(ctx context.Context, req *connect.Request[v1.GetPermissionRequest]) (*connect.Response[v1.GetPermissionResponse], error) {
-	return c.getPermission.CallUnary(ctx, req)
-}
-
-// DecidePermission calls slopbot.web.v1.WebService.DecidePermission.
-func (c *webServiceClient) DecidePermission(ctx context.Context, req *connect.Request[v1.DecidePermissionRequest]) (*connect.Response[v1.DecidePermissionResponse], error) {
-	return c.decidePermission.CallUnary(ctx, req)
-}
-
-// GetTranscript calls slopbot.web.v1.WebService.GetTranscript.
-func (c *webServiceClient) GetTranscript(ctx context.Context, req *connect.Request[v1.GetTranscriptRequest]) (*connect.Response[v1.GetTranscriptResponse], error) {
-	return c.getTranscript.CallUnary(ctx, req)
-}
-
-// FollowTranscript calls slopbot.web.v1.WebService.FollowTranscript.
-func (c *webServiceClient) FollowTranscript(ctx context.Context, req *connect.Request[v1.FollowTranscriptRequest]) (*connect.ServerStreamForClient[v1.FollowTranscriptResponse], error) {
-	return c.followTranscript.CallServerStream(ctx, req)
-}
-
-// GetTerminal calls slopbot.web.v1.WebService.GetTerminal.
-func (c *webServiceClient) GetTerminal(ctx context.Context, req *connect.Request[v1.GetTerminalRequest]) (*connect.Response[v1.GetTerminalResponse], error) {
-	return c.getTerminal.CallUnary(ctx, req)
-}
-
-// ResolveDiscussion calls slopbot.web.v1.WebService.ResolveDiscussion.
-func (c *webServiceClient) ResolveDiscussion(ctx context.Context, req *connect.Request[v1.ResolveDiscussionRequest]) (*connect.Response[v1.ResolveDiscussionResponse], error) {
-	return c.resolveDiscussion.CallUnary(ctx, req)
-}
-
-// ApproveMerge calls slopbot.web.v1.WebService.ApproveMerge.
-func (c *webServiceClient) ApproveMerge(ctx context.Context, req *connect.Request[v1.ApproveMergeRequest]) (*connect.Response[v1.ApproveMergeResponse], error) {
-	return c.approveMerge.CallUnary(ctx, req)
+// Close releases the stream's resources. It is idempotent and is typically deferred to clean up a
+// stream abandoned before io.EOF.
+func (s WebServiceFollowTranscriptClientStream) Close() error {
+	return s.stream.Close()
 }
 
 // WebServiceHandler is an implementation of the slopbot.web.v1.WebService service.
 type WebServiceHandler interface {
-	GetCapabilities(context.Context, *connect.Request[v1.GetCapabilitiesRequest]) (*connect.Response[v1.GetCapabilitiesResponse], error)
-	ListPages(context.Context, *connect.Request[v1.ListPagesRequest]) (*connect.Response[v1.ListPagesResponse], error)
-	GetDashboard(context.Context, *connect.Request[v1.GetDashboardRequest]) (*connect.Response[v1.GetDashboardResponse], error)
-	ListTickets(context.Context, *connect.Request[v1.ListTicketsRequest]) (*connect.Response[v1.ListTicketsResponse], error)
-	GetTicket(context.Context, *connect.Request[v1.GetTicketRequest]) (*connect.Response[v1.GetTicketResponse], error)
-	FollowActivity(context.Context, *connect.Request[v1.FollowActivityRequest], *connect.ServerStream[v1.FollowActivityResponse]) error
-	SendMessage(context.Context, *connect.Request[v1.SendMessageRequest]) (*connect.Response[v1.SendMessageResponse], error)
-	AnswerQuestion(context.Context, *connect.Request[v1.AnswerQuestionRequest]) (*connect.Response[v1.AnswerQuestionResponse], error)
-	GetPermission(context.Context, *connect.Request[v1.GetPermissionRequest]) (*connect.Response[v1.GetPermissionResponse], error)
-	DecidePermission(context.Context, *connect.Request[v1.DecidePermissionRequest]) (*connect.Response[v1.DecidePermissionResponse], error)
-	GetTranscript(context.Context, *connect.Request[v1.GetTranscriptRequest]) (*connect.Response[v1.GetTranscriptResponse], error)
-	FollowTranscript(context.Context, *connect.Request[v1.FollowTranscriptRequest], *connect.ServerStream[v1.FollowTranscriptResponse]) error
-	GetTerminal(context.Context, *connect.Request[v1.GetTerminalRequest]) (*connect.Response[v1.GetTerminalResponse], error)
-	ResolveDiscussion(context.Context, *connect.Request[v1.ResolveDiscussionRequest]) (*connect.Response[v1.ResolveDiscussionResponse], error)
-	ApproveMerge(context.Context, *connect.Request[v1.ApproveMergeRequest]) (*connect.Response[v1.ApproveMergeResponse], error)
+	GetCapabilities(context.Context, *v1.GetCapabilitiesRequest) (*v1.GetCapabilitiesResponse, error)
+	ListPages(context.Context, *v1.ListPagesRequest) (*v1.ListPagesResponse, error)
+	GetDashboard(context.Context, *v1.GetDashboardRequest) (*v1.GetDashboardResponse, error)
+	ListTickets(context.Context, *v1.ListTicketsRequest) (*v1.ListTicketsResponse, error)
+	GetTicket(context.Context, *v1.GetTicketRequest) (*v1.GetTicketResponse, error)
+	FollowActivity(context.Context, *v1.FollowActivityRequest, WebServiceFollowActivityServerStream) error
+	SendMessage(context.Context, *v1.SendMessageRequest) (*v1.SendMessageResponse, error)
+	AnswerQuestion(context.Context, *v1.AnswerQuestionRequest) (*v1.AnswerQuestionResponse, error)
+	GetPermission(context.Context, *v1.GetPermissionRequest) (*v1.GetPermissionResponse, error)
+	DecidePermission(context.Context, *v1.DecidePermissionRequest) (*v1.DecidePermissionResponse, error)
+	GetTranscript(context.Context, *v1.GetTranscriptRequest) (*v1.GetTranscriptResponse, error)
+	FollowTranscript(context.Context, *v1.FollowTranscriptRequest, WebServiceFollowTranscriptServerStream) error
+	GetTerminal(context.Context, *v1.GetTerminalRequest) (*v1.GetTerminalResponse, error)
+	ResolveDiscussion(context.Context, *v1.ResolveDiscussionRequest) (*v1.ResolveDiscussionResponse, error)
+	ApproveMerge(context.Context, *v1.ApproveMergeRequest) (*v1.ApproveMergeResponse, error)
 }
 
-// NewWebServiceHandler builds an HTTP handler from the service implementation. It returns the path
-// on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewWebServiceHandler(svc WebServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	webServiceMethods := v1.File_slopbot_web_v1_web_proto.Services().ByName("WebService").Methods()
-	webServiceGetCapabilitiesHandler := connect.NewUnaryHandler(
-		WebServiceGetCapabilitiesProcedure,
-		svc.GetCapabilities,
-		connect.WithSchema(webServiceMethods.ByName("GetCapabilities")),
-		connect.WithHandlerOptions(opts...),
+// RegisterWebServiceHandler registers svc as the slopbot.web.v1.WebService implementation on
+// server.
+func RegisterWebServiceHandler(server *connect.Server, svc WebServiceHandler) {
+	adapter := webServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: webServiceGetCapabilitiesSpec(), Handler: adapter.getCapabilities},
+		connect.Method{Spec: webServiceListPagesSpec(), Handler: adapter.listPages},
+		connect.Method{Spec: webServiceGetDashboardSpec(), Handler: adapter.getDashboard},
+		connect.Method{Spec: webServiceListTicketsSpec(), Handler: adapter.listTickets},
+		connect.Method{Spec: webServiceGetTicketSpec(), Handler: adapter.getTicket},
+		connect.Method{Spec: webServiceFollowActivitySpec(), Handler: adapter.followActivity},
+		connect.Method{Spec: webServiceSendMessageSpec(), Handler: adapter.sendMessage},
+		connect.Method{Spec: webServiceAnswerQuestionSpec(), Handler: adapter.answerQuestion},
+		connect.Method{Spec: webServiceGetPermissionSpec(), Handler: adapter.getPermission},
+		connect.Method{Spec: webServiceDecidePermissionSpec(), Handler: adapter.decidePermission},
+		connect.Method{Spec: webServiceGetTranscriptSpec(), Handler: adapter.getTranscript},
+		connect.Method{Spec: webServiceFollowTranscriptSpec(), Handler: adapter.followTranscript},
+		connect.Method{Spec: webServiceGetTerminalSpec(), Handler: adapter.getTerminal},
+		connect.Method{Spec: webServiceResolveDiscussionSpec(), Handler: adapter.resolveDiscussion},
+		connect.Method{Spec: webServiceApproveMergeSpec(), Handler: adapter.approveMerge},
 	)
-	webServiceListPagesHandler := connect.NewUnaryHandler(
-		WebServiceListPagesProcedure,
-		svc.ListPages,
-		connect.WithSchema(webServiceMethods.ByName("ListPages")),
-		connect.WithHandlerOptions(opts...),
-	)
-	webServiceGetDashboardHandler := connect.NewUnaryHandler(
-		WebServiceGetDashboardProcedure,
-		svc.GetDashboard,
-		connect.WithSchema(webServiceMethods.ByName("GetDashboard")),
-		connect.WithHandlerOptions(opts...),
-	)
-	webServiceListTicketsHandler := connect.NewUnaryHandler(
-		WebServiceListTicketsProcedure,
-		svc.ListTickets,
-		connect.WithSchema(webServiceMethods.ByName("ListTickets")),
-		connect.WithHandlerOptions(opts...),
-	)
-	webServiceGetTicketHandler := connect.NewUnaryHandler(
-		WebServiceGetTicketProcedure,
-		svc.GetTicket,
-		connect.WithSchema(webServiceMethods.ByName("GetTicket")),
-		connect.WithHandlerOptions(opts...),
-	)
-	webServiceFollowActivityHandler := connect.NewServerStreamHandler(
-		WebServiceFollowActivityProcedure,
-		svc.FollowActivity,
-		connect.WithSchema(webServiceMethods.ByName("FollowActivity")),
-		connect.WithHandlerOptions(opts...),
-	)
-	webServiceSendMessageHandler := connect.NewUnaryHandler(
-		WebServiceSendMessageProcedure,
-		svc.SendMessage,
-		connect.WithSchema(webServiceMethods.ByName("SendMessage")),
-		connect.WithHandlerOptions(opts...),
-	)
-	webServiceAnswerQuestionHandler := connect.NewUnaryHandler(
-		WebServiceAnswerQuestionProcedure,
-		svc.AnswerQuestion,
-		connect.WithSchema(webServiceMethods.ByName("AnswerQuestion")),
-		connect.WithHandlerOptions(opts...),
-	)
-	webServiceGetPermissionHandler := connect.NewUnaryHandler(
-		WebServiceGetPermissionProcedure,
-		svc.GetPermission,
-		connect.WithSchema(webServiceMethods.ByName("GetPermission")),
-		connect.WithHandlerOptions(opts...),
-	)
-	webServiceDecidePermissionHandler := connect.NewUnaryHandler(
-		WebServiceDecidePermissionProcedure,
-		svc.DecidePermission,
-		connect.WithSchema(webServiceMethods.ByName("DecidePermission")),
-		connect.WithHandlerOptions(opts...),
-	)
-	webServiceGetTranscriptHandler := connect.NewUnaryHandler(
-		WebServiceGetTranscriptProcedure,
-		svc.GetTranscript,
-		connect.WithSchema(webServiceMethods.ByName("GetTranscript")),
-		connect.WithHandlerOptions(opts...),
-	)
-	webServiceFollowTranscriptHandler := connect.NewServerStreamHandler(
-		WebServiceFollowTranscriptProcedure,
-		svc.FollowTranscript,
-		connect.WithSchema(webServiceMethods.ByName("FollowTranscript")),
-		connect.WithHandlerOptions(opts...),
-	)
-	webServiceGetTerminalHandler := connect.NewUnaryHandler(
-		WebServiceGetTerminalProcedure,
-		svc.GetTerminal,
-		connect.WithSchema(webServiceMethods.ByName("GetTerminal")),
-		connect.WithHandlerOptions(opts...),
-	)
-	webServiceResolveDiscussionHandler := connect.NewUnaryHandler(
-		WebServiceResolveDiscussionProcedure,
-		svc.ResolveDiscussion,
-		connect.WithSchema(webServiceMethods.ByName("ResolveDiscussion")),
-		connect.WithHandlerOptions(opts...),
-	)
-	webServiceApproveMergeHandler := connect.NewUnaryHandler(
-		WebServiceApproveMergeProcedure,
-		svc.ApproveMerge,
-		connect.WithSchema(webServiceMethods.ByName("ApproveMerge")),
-		connect.WithHandlerOptions(opts...),
-	)
-	return "/slopbot.web.v1.WebService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case WebServiceGetCapabilitiesProcedure:
-			webServiceGetCapabilitiesHandler.ServeHTTP(w, r)
-		case WebServiceListPagesProcedure:
-			webServiceListPagesHandler.ServeHTTP(w, r)
-		case WebServiceGetDashboardProcedure:
-			webServiceGetDashboardHandler.ServeHTTP(w, r)
-		case WebServiceListTicketsProcedure:
-			webServiceListTicketsHandler.ServeHTTP(w, r)
-		case WebServiceGetTicketProcedure:
-			webServiceGetTicketHandler.ServeHTTP(w, r)
-		case WebServiceFollowActivityProcedure:
-			webServiceFollowActivityHandler.ServeHTTP(w, r)
-		case WebServiceSendMessageProcedure:
-			webServiceSendMessageHandler.ServeHTTP(w, r)
-		case WebServiceAnswerQuestionProcedure:
-			webServiceAnswerQuestionHandler.ServeHTTP(w, r)
-		case WebServiceGetPermissionProcedure:
-			webServiceGetPermissionHandler.ServeHTTP(w, r)
-		case WebServiceDecidePermissionProcedure:
-			webServiceDecidePermissionHandler.ServeHTTP(w, r)
-		case WebServiceGetTranscriptProcedure:
-			webServiceGetTranscriptHandler.ServeHTTP(w, r)
-		case WebServiceFollowTranscriptProcedure:
-			webServiceFollowTranscriptHandler.ServeHTTP(w, r)
-		case WebServiceGetTerminalProcedure:
-			webServiceGetTerminalHandler.ServeHTTP(w, r)
-		case WebServiceResolveDiscussionProcedure:
-			webServiceResolveDiscussionHandler.ServeHTTP(w, r)
-		case WebServiceApproveMergeProcedure:
-			webServiceApproveMergeHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
+}
+
+// WebServiceFollowActivityServerStream is the server stream for the WebService's FollowActivity
+// RPC.
+type WebServiceFollowActivityServerStream struct {
+	stream connect.ServerStream
+}
+
+// SendHeaders flushes the response headers without a message. The first Send does this implicitly.
+func (s WebServiceFollowActivityServerStream) SendHeaders() error {
+	return s.stream.SendHeaders()
+}
+
+// Send sends a response message to the client.
+func (s WebServiceFollowActivityServerStream) Send(res *v1.FollowActivityResponse) error {
+	return s.stream.Send(res)
+}
+
+// WebServiceFollowTranscriptServerStream is the server stream for the WebService's FollowTranscript
+// RPC.
+type WebServiceFollowTranscriptServerStream struct {
+	stream connect.ServerStream
+}
+
+// SendHeaders flushes the response headers without a message. The first Send does this implicitly.
+func (s WebServiceFollowTranscriptServerStream) SendHeaders() error {
+	return s.stream.SendHeaders()
+}
+
+// Send sends a response message to the client.
+func (s WebServiceFollowTranscriptServerStream) Send(res *v1.FollowTranscriptResponse) error {
+	return s.stream.Send(res)
 }
 
 // UnimplementedWebServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedWebServiceHandler struct{}
 
-func (UnimplementedWebServiceHandler) GetCapabilities(context.Context, *connect.Request[v1.GetCapabilitiesRequest]) (*connect.Response[v1.GetCapabilitiesResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.WebService.GetCapabilities is not implemented"))
+func (UnimplementedWebServiceHandler) GetCapabilities(context.Context, *v1.GetCapabilitiesRequest) (*v1.GetCapabilitiesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.web.v1.WebService.GetCapabilities is not implemented")
 }
 
-func (UnimplementedWebServiceHandler) ListPages(context.Context, *connect.Request[v1.ListPagesRequest]) (*connect.Response[v1.ListPagesResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.WebService.ListPages is not implemented"))
+func (UnimplementedWebServiceHandler) ListPages(context.Context, *v1.ListPagesRequest) (*v1.ListPagesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.web.v1.WebService.ListPages is not implemented")
 }
 
-func (UnimplementedWebServiceHandler) GetDashboard(context.Context, *connect.Request[v1.GetDashboardRequest]) (*connect.Response[v1.GetDashboardResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.WebService.GetDashboard is not implemented"))
+func (UnimplementedWebServiceHandler) GetDashboard(context.Context, *v1.GetDashboardRequest) (*v1.GetDashboardResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.web.v1.WebService.GetDashboard is not implemented")
 }
 
-func (UnimplementedWebServiceHandler) ListTickets(context.Context, *connect.Request[v1.ListTicketsRequest]) (*connect.Response[v1.ListTicketsResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.WebService.ListTickets is not implemented"))
+func (UnimplementedWebServiceHandler) ListTickets(context.Context, *v1.ListTicketsRequest) (*v1.ListTicketsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.web.v1.WebService.ListTickets is not implemented")
 }
 
-func (UnimplementedWebServiceHandler) GetTicket(context.Context, *connect.Request[v1.GetTicketRequest]) (*connect.Response[v1.GetTicketResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.WebService.GetTicket is not implemented"))
+func (UnimplementedWebServiceHandler) GetTicket(context.Context, *v1.GetTicketRequest) (*v1.GetTicketResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.web.v1.WebService.GetTicket is not implemented")
 }
 
-func (UnimplementedWebServiceHandler) FollowActivity(context.Context, *connect.Request[v1.FollowActivityRequest], *connect.ServerStream[v1.FollowActivityResponse]) error {
-	return connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.WebService.FollowActivity is not implemented"))
+func (UnimplementedWebServiceHandler) FollowActivity(context.Context, *v1.FollowActivityRequest, WebServiceFollowActivityServerStream) error {
+	return connect.NewError(connect.CodeUnimplemented, "slopbot.web.v1.WebService.FollowActivity is not implemented")
 }
 
-func (UnimplementedWebServiceHandler) SendMessage(context.Context, *connect.Request[v1.SendMessageRequest]) (*connect.Response[v1.SendMessageResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.WebService.SendMessage is not implemented"))
+func (UnimplementedWebServiceHandler) SendMessage(context.Context, *v1.SendMessageRequest) (*v1.SendMessageResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.web.v1.WebService.SendMessage is not implemented")
 }
 
-func (UnimplementedWebServiceHandler) AnswerQuestion(context.Context, *connect.Request[v1.AnswerQuestionRequest]) (*connect.Response[v1.AnswerQuestionResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.WebService.AnswerQuestion is not implemented"))
+func (UnimplementedWebServiceHandler) AnswerQuestion(context.Context, *v1.AnswerQuestionRequest) (*v1.AnswerQuestionResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.web.v1.WebService.AnswerQuestion is not implemented")
 }
 
-func (UnimplementedWebServiceHandler) GetPermission(context.Context, *connect.Request[v1.GetPermissionRequest]) (*connect.Response[v1.GetPermissionResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.WebService.GetPermission is not implemented"))
+func (UnimplementedWebServiceHandler) GetPermission(context.Context, *v1.GetPermissionRequest) (*v1.GetPermissionResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.web.v1.WebService.GetPermission is not implemented")
 }
 
-func (UnimplementedWebServiceHandler) DecidePermission(context.Context, *connect.Request[v1.DecidePermissionRequest]) (*connect.Response[v1.DecidePermissionResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.WebService.DecidePermission is not implemented"))
+func (UnimplementedWebServiceHandler) DecidePermission(context.Context, *v1.DecidePermissionRequest) (*v1.DecidePermissionResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.web.v1.WebService.DecidePermission is not implemented")
 }
 
-func (UnimplementedWebServiceHandler) GetTranscript(context.Context, *connect.Request[v1.GetTranscriptRequest]) (*connect.Response[v1.GetTranscriptResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.WebService.GetTranscript is not implemented"))
+func (UnimplementedWebServiceHandler) GetTranscript(context.Context, *v1.GetTranscriptRequest) (*v1.GetTranscriptResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.web.v1.WebService.GetTranscript is not implemented")
 }
 
-func (UnimplementedWebServiceHandler) FollowTranscript(context.Context, *connect.Request[v1.FollowTranscriptRequest], *connect.ServerStream[v1.FollowTranscriptResponse]) error {
-	return connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.WebService.FollowTranscript is not implemented"))
+func (UnimplementedWebServiceHandler) FollowTranscript(context.Context, *v1.FollowTranscriptRequest, WebServiceFollowTranscriptServerStream) error {
+	return connect.NewError(connect.CodeUnimplemented, "slopbot.web.v1.WebService.FollowTranscript is not implemented")
 }
 
-func (UnimplementedWebServiceHandler) GetTerminal(context.Context, *connect.Request[v1.GetTerminalRequest]) (*connect.Response[v1.GetTerminalResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.WebService.GetTerminal is not implemented"))
+func (UnimplementedWebServiceHandler) GetTerminal(context.Context, *v1.GetTerminalRequest) (*v1.GetTerminalResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.web.v1.WebService.GetTerminal is not implemented")
 }
 
-func (UnimplementedWebServiceHandler) ResolveDiscussion(context.Context, *connect.Request[v1.ResolveDiscussionRequest]) (*connect.Response[v1.ResolveDiscussionResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.WebService.ResolveDiscussion is not implemented"))
+func (UnimplementedWebServiceHandler) ResolveDiscussion(context.Context, *v1.ResolveDiscussionRequest) (*v1.ResolveDiscussionResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.web.v1.WebService.ResolveDiscussion is not implemented")
 }
 
-func (UnimplementedWebServiceHandler) ApproveMerge(context.Context, *connect.Request[v1.ApproveMergeRequest]) (*connect.Response[v1.ApproveMergeResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.WebService.ApproveMerge is not implemented"))
+func (UnimplementedWebServiceHandler) ApproveMerge(context.Context, *v1.ApproveMergeRequest) (*v1.ApproveMergeResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.web.v1.WebService.ApproveMerge is not implemented")
+}
+
+type webServiceClient struct {
+	client *connect.Client
+}
+
+func (c *webServiceClient) GetCapabilities(ctx context.Context, req *v1.GetCapabilitiesRequest) (*v1.GetCapabilitiesResponse, error) {
+	var res v1.GetCapabilitiesResponse
+	if err := c.client.CallUnary(ctx, webServiceGetCapabilitiesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *webServiceClient) ListPages(ctx context.Context, req *v1.ListPagesRequest) (*v1.ListPagesResponse, error) {
+	var res v1.ListPagesResponse
+	if err := c.client.CallUnary(ctx, webServiceListPagesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *webServiceClient) GetDashboard(ctx context.Context, req *v1.GetDashboardRequest) (*v1.GetDashboardResponse, error) {
+	var res v1.GetDashboardResponse
+	if err := c.client.CallUnary(ctx, webServiceGetDashboardSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *webServiceClient) ListTickets(ctx context.Context, req *v1.ListTicketsRequest) (*v1.ListTicketsResponse, error) {
+	var res v1.ListTicketsResponse
+	if err := c.client.CallUnary(ctx, webServiceListTicketsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *webServiceClient) GetTicket(ctx context.Context, req *v1.GetTicketRequest) (*v1.GetTicketResponse, error) {
+	var res v1.GetTicketResponse
+	if err := c.client.CallUnary(ctx, webServiceGetTicketSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *webServiceClient) FollowActivity(ctx context.Context, req *v1.FollowActivityRequest) (WebServiceFollowActivityClientStream, error) {
+	stream, err := c.client.CallServerStream(ctx, webServiceFollowActivitySpec(), req)
+	if err != nil {
+		return WebServiceFollowActivityClientStream{}, err
+	}
+	return WebServiceFollowActivityClientStream{stream: stream}, nil
+}
+
+func (c *webServiceClient) SendMessage(ctx context.Context, req *v1.SendMessageRequest) (*v1.SendMessageResponse, error) {
+	var res v1.SendMessageResponse
+	if err := c.client.CallUnary(ctx, webServiceSendMessageSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *webServiceClient) AnswerQuestion(ctx context.Context, req *v1.AnswerQuestionRequest) (*v1.AnswerQuestionResponse, error) {
+	var res v1.AnswerQuestionResponse
+	if err := c.client.CallUnary(ctx, webServiceAnswerQuestionSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *webServiceClient) GetPermission(ctx context.Context, req *v1.GetPermissionRequest) (*v1.GetPermissionResponse, error) {
+	var res v1.GetPermissionResponse
+	if err := c.client.CallUnary(ctx, webServiceGetPermissionSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *webServiceClient) DecidePermission(ctx context.Context, req *v1.DecidePermissionRequest) (*v1.DecidePermissionResponse, error) {
+	var res v1.DecidePermissionResponse
+	if err := c.client.CallUnary(ctx, webServiceDecidePermissionSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *webServiceClient) GetTranscript(ctx context.Context, req *v1.GetTranscriptRequest) (*v1.GetTranscriptResponse, error) {
+	var res v1.GetTranscriptResponse
+	if err := c.client.CallUnary(ctx, webServiceGetTranscriptSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *webServiceClient) FollowTranscript(ctx context.Context, req *v1.FollowTranscriptRequest) (WebServiceFollowTranscriptClientStream, error) {
+	stream, err := c.client.CallServerStream(ctx, webServiceFollowTranscriptSpec(), req)
+	if err != nil {
+		return WebServiceFollowTranscriptClientStream{}, err
+	}
+	return WebServiceFollowTranscriptClientStream{stream: stream}, nil
+}
+
+func (c *webServiceClient) GetTerminal(ctx context.Context, req *v1.GetTerminalRequest) (*v1.GetTerminalResponse, error) {
+	var res v1.GetTerminalResponse
+	if err := c.client.CallUnary(ctx, webServiceGetTerminalSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *webServiceClient) ResolveDiscussion(ctx context.Context, req *v1.ResolveDiscussionRequest) (*v1.ResolveDiscussionResponse, error) {
+	var res v1.ResolveDiscussionResponse
+	if err := c.client.CallUnary(ctx, webServiceResolveDiscussionSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *webServiceClient) ApproveMerge(ctx context.Context, req *v1.ApproveMergeRequest) (*v1.ApproveMergeResponse, error) {
+	var res v1.ApproveMergeResponse
+	if err := c.client.CallUnary(ctx, webServiceApproveMergeSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type webServiceHandler struct{ svc WebServiceHandler }
+
+func (h webServiceHandler) getCapabilities(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetCapabilitiesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetCapabilities(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h webServiceHandler) listPages(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListPagesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListPages(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h webServiceHandler) getDashboard(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetDashboardRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetDashboard(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h webServiceHandler) listTickets(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListTicketsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListTickets(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h webServiceHandler) getTicket(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetTicketRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetTicket(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h webServiceHandler) followActivity(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.FollowActivityRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	return h.svc.FollowActivity(ctx, &req, WebServiceFollowActivityServerStream{stream: stream})
+}
+
+func (h webServiceHandler) sendMessage(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.SendMessageRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.SendMessage(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h webServiceHandler) answerQuestion(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.AnswerQuestionRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.AnswerQuestion(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h webServiceHandler) getPermission(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetPermissionRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetPermission(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h webServiceHandler) decidePermission(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.DecidePermissionRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.DecidePermission(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h webServiceHandler) getTranscript(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetTranscriptRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetTranscript(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h webServiceHandler) followTranscript(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.FollowTranscriptRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	return h.svc.FollowTranscript(ctx, &req, WebServiceFollowTranscriptServerStream{stream: stream})
+}
+
+func (h webServiceHandler) getTerminal(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetTerminalRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetTerminal(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h webServiceHandler) resolveDiscussion(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ResolveDiscussionRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ResolveDiscussion(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h webServiceHandler) approveMerge(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ApproveMergeRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ApproveMerge(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
 }

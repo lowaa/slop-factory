@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/lowaa/slop-factory/slop-bot/internal/retention"
 	"github.com/stretchr/testify/assert"
 )

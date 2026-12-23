@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	pb "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -17,14 +17,15 @@ func TestWebRetention(t *testing.T) {
 	c := b.createChat(t, "private", "global", "")
 	before := b.dashboard(t).RetentionGeneration
 	preview := func(kind, id string) *pb.PreviewRetentionResponse {
-		r, err := b.PreviewRetention(ctx, connect.NewRequest(&pb.PreviewRetentionRequest{Kind: kind, Id: id}))
+		ctx, info := connect.NewClientContext(ctx)
+		r, err := b.PreviewRetention(ctx, &pb.PreviewRetentionRequest{Kind: kind, Id: id})
 		require.NoError(t, err)
-		assert.Equal(t, "no-store", r.Header().Get("Cache-Control"))
-		assert.NotContains(t, r.Msg.String(), "private")
-		return r.Msg
+		assert.Equal(t, "no-store", info.ResponseHeader().Get("Cache-Control"))
+		assert.NotContains(t, r.String(), "private")
+		return r
 	}
 	confirm := func(p *pb.PreviewRetentionResponse, action string, early bool) error {
-		_, err := b.ConfirmRetention(ctx, connect.NewRequest(&pb.ConfirmRetentionRequest{Token: p.Token, Action: action, ConfirmEarly: early}))
+		_, err := b.ConfirmRetention(ctx, &pb.ConfirmRetentionRequest{Token: p.Token, Action: action, ConfirmEarly: early})
 		return err
 	}
 	p := preview("expired", "")
@@ -43,6 +44,6 @@ func TestWebRetention(t *testing.T) {
 	assert.NotEqual(t, before, b.dashboard(t).RetentionGeneration)
 	assert.Empty(t, preview("expired", "").Groups)
 	assert.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(confirm(p, "purge", true)))
-	_, err := b.PreviewRetention(ctx, connect.NewRequest(&pb.PreviewRetentionRequest{}))
+	_, err := b.PreviewRetention(ctx, &pb.PreviewRetentionRequest{})
 	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 }

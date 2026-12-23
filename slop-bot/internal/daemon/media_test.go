@@ -15,7 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -25,6 +26,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 	webv1 "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
 	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1/webv1connect"
+	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/webapitest"
 )
 
 type mediaClient struct {
@@ -45,7 +47,7 @@ func mediaBrowser(t *testing.T, limit int64) *mediaClient {
 	client := &http.Client{Transport: &http.Transport{}, Timeout: testwait.Limit}
 	t.Cleanup(client.CloseIdleConnections)
 	base := "http://" + d.WebAddr()
-	return &mediaClient{t: t, base: base, objects: p.ObjectsDir(), client: client, rpc: webv1connect.NewMediaServiceClient(client, base+"/api")}
+	return &mediaClient{t: t, base: base, objects: p.ObjectsDir(), client: client, rpc: webv1connect.NewMediaServiceClient(webapitest.Client(client, base))}
 }
 
 func (b *mediaClient) request(method, path, data string) *http.Request {
@@ -208,21 +210,20 @@ func TestMediaGuards(t *testing.T) {
 	b.do(b.request(http.MethodGet, "/"+uuid.NewString()+"/content", ""), http.StatusNotFound)
 
 	ctx := t.Context()
-	get := connect.NewRequest(&webv1.GetMediaRequest{Id: item.Id})
-	_, err := b.rpc.GetMedia(ctx, get)
+	get := &webv1.GetMediaRequest{Id: item.Id}
+	elsewhere := webv1connect.NewMediaServiceClient(connect.NewClient(connecthttp.NewTransport(b.client, b.base+"/api")))
+	_, err := elsewhere.GetMedia(ctx, get)
 	require.Error(t, err)
-	get.Header().Set("Origin", b.base)
 	result, err := b.rpc.GetMedia(ctx, get)
 	require.NoError(t, err)
-	assert.Equal(t, item.Sha256, result.Msg.Item.Sha256)
-	get.Msg.Ticket = "other"
+	assert.Equal(t, item.Sha256, result.Item.Sha256)
+	get.Ticket = "other"
 	_, err = b.rpc.GetMedia(ctx, get)
 	assert.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
-	get.Msg.Id = "bad"
+	get.Id = "bad"
 	_, err = b.rpc.GetMedia(ctx, get)
 	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
-	list := connect.NewRequest(&webv1.ListMediaRequest{AfterId: "bad"})
-	list.Header().Set("Origin", b.base)
+	list := &webv1.ListMediaRequest{AfterId: "bad"}
 	_, err = b.rpc.ListMedia(ctx, list)
 	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 }
@@ -251,10 +252,9 @@ func TestMediaInterruptedUpload(t *testing.T) {
 	_, err = io.Copy(io.Discard, reader)
 	require.NoError(t, err)
 	item := b.upload("retry", "full")
-	list := connect.NewRequest(&webv1.ListMediaRequest{})
-	list.Header().Set("Origin", b.base)
+	list := &webv1.ListMediaRequest{}
 	result, err := b.rpc.ListMedia(t.Context(), list)
 	require.NoError(t, err)
-	require.Len(t, result.Msg.Items, 1)
-	assert.Equal(t, item.Id, result.Msg.Items[0].Id)
+	require.Len(t, result.Items, 1)
+	assert.Equal(t, item.Id, result.Items[0].Id)
 }

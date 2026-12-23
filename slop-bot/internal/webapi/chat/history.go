@@ -8,9 +8,9 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	"connectrpc.com/connect"
 	"github.com/lowaa/slop-factory/slop-bot/internal/conversation"
 	pb "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
+	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1/webv1connect"
 	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/reads"
 	"github.com/lowaa/slop-factory/ticketing/sqlitex"
 )
@@ -38,8 +38,7 @@ func message(m *conversation.Message) *pb.ChatMessage {
 	return out
 }
 
-func (s *Service) ListChats(ctx context.Context, r *connect.Request[pb.ListChatsRequest]) (*connect.Response[pb.ListChatsResponse], error) {
-	m := r.Msg
+func (s *Service) ListChats(ctx context.Context, m *pb.ListChatsRequest) (*pb.ListChatsResponse, error) {
 	f := conversation.Filter{AllScopes: m.Scope == nil, Scope: scopeOf(m.Scope), Archived: m.Archived, PinnedOnly: m.PinnedOnly, Search: m.Search}
 	if len(m.Search) > 1024 {
 		return nil, rpcError(conversation.ErrInvalid)
@@ -64,11 +63,10 @@ func (s *Service) ListChats(ctx context.Context, r *connect.Request[pb.ListChats
 		}
 		out.NextPageToken = base64.RawURLEncoding.EncodeToString(data)
 	}
-	return connect.NewResponse(out), nil
+	return out, nil
 }
 
-func (s *Service) GetChat(ctx context.Context, r *connect.Request[pb.GetChatRequest]) (*connect.Response[pb.GetChatResponse], error) {
-	m := r.Msg
+func (s *Service) GetChat(ctx context.Context, m *pb.GetChatRequest) (*pb.GetChatResponse, error) {
 	if m.Id <= 0 || m.Before < 0 {
 		return nil, rpcError(conversation.ErrInvalid)
 	}
@@ -80,11 +78,11 @@ func (s *Service) GetChat(ctx context.Context, r *connect.Request[pb.GetChatRequ
 	if n := len(page.Messages); n > 0 {
 		out.Cursor = page.Messages[n-1].ID
 	}
-	return connect.NewResponse(out), nil
+	return out, nil
 }
 
-func (s *Service) FollowChat(ctx context.Context, r *connect.Request[pb.FollowChatRequest], stream *connect.ServerStream[pb.FollowChatResponse]) error {
-	id, after := r.Msg.Id, r.Msg.After
+func (s *Service) FollowChat(ctx context.Context, r *pb.FollowChatRequest, stream webv1connect.ChatServiceFollowChatServerStream) error {
+	id, after := r.Id, r.After
 	if id <= 0 || after < 0 {
 		return rpcError(conversation.ErrInvalid)
 	}
