@@ -47,6 +47,13 @@ on your branch, including dependants. Shared changes such as `go.work`,
 the root npm manifests, `.github/` or `dev-tools/` select every project.
 The [CI workflow](.github/workflows/ci.yml) always runs repo-wide lint
 and checks the shared fixtures. `ci-ok` summarizes the required jobs.
+
+GitHub is short of macOS machines, so on a pull request a macOS job runs only
+for what it tests or uses, not for every shared change; on `main` they all
+run. A job GitHub finds no machine for is cancelled unstarted: `ci-ok` is then
+red with "Not a full pass" and the jobs' names, rather than "Failed".
+The [macos-retry workflow](.github/workflows/macos_retry.yml) reruns those on
+`main`, and opens an issue when one has waited for days.
 [Mutation testing](dev-tools/mutation/README.md) runs weekly and on demand.
 
 ## Refresh shared fixtures

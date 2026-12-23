@@ -1,0 +1,39 @@
+name: macos-retry
+
+# GitHub is short of macOS machines and cancels a job it can't place. A pull
+# request skips the macOS jobs it doesn't affect because main runs them all,
+# so main's must get to run: this reruns the ones that never started, and
+# opens an issue when one has waited for days (dev-tools/ci/macos_retry.sh).
+on:
+  schedule:
+    - cron: "17 */4 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: macos-retry
+  cancel-in-progress: false
+
+jobs:
+  retry:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Write access, so this job runs nothing but main's own script.
+    permissions:
+      contents: read
+      actions: write
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            dev-tools/ci
+            dev-tools/require_bash.sh
+          sparse-checkout-cone-mode: false
+      - run: dev-tools/ci/macos_retry.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

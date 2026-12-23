@@ -407,7 +407,184 @@ web/ui'
     End
   End
 
+  Describe '--macos'
+    # A lockfile with bats and another package, at given versions.
+    lock() { printf '{"packages":{"node_modules/bats":{"version":"%s"},"node_modules/left-pad":{"version":"%s"}}}' "$1" "$2"; }
+    commit_file() { # commit_file FILE CONTENT
+      write_file "$1" "$2"
+      git_in "${REPO}" add -A
+      git_in "${REPO}" commit -q -m "$1"
+    }
+    # ci LIB_CMD SOLO_CMD [TOP] [SOLO_COMMENT]: a workflow with a macOS job each.
+    ci() {
+      printf 'name: %s\non: push\njobs:\n  # The library.\n  mac-lib:\n    steps:\n      - run: %s\n\n  # %s\n  mac-solo:\n    steps:\n      - run: %s\n' "${3:-ci}" "$1" "${4:-Solo.}" "$2"
+    }
+    macos_setup() {
+      commit_file .github/workflows/ci.yml "$(ci one two)"
+      commit_file package-lock.json "$(lock 1 1)"
+      BASE="$(git -C "${REPO}" rev-parse HEAD)"
+    }
+    BeforeEach 'macos_setup'
+    Describe 'shared for Linux, not for macOS'
+      Parameters
+        .github/workflows/other.yml
+        .github/dependabot.yml
+        dev-tools/anything/deep/file.txt
+        dev-tools/ci/affected.sh
+        stylelint.config.mjs
+        .gitignore
+      End
+      It "selects nothing for $1"
+        change "$1"
+        When run affected --macos lib-a@mac-lib solo@mac-solo
+        The status should be success
+        The output should eq ''
+      End
+    End
+
+    Describe 'shared for macOS too'
+      Parameters
+        .github/actions/setup/action.yml
+        go.work
+        go.work.sum
+      End
+      It "runs everything for $1"
+        change "$1"
+        When run affected --macos lib-a@mac-lib solo@mac-solo
+        The output should eq 'lib-a
+solo'
+        The stderr should include "$1 is shared: everything"
+      End
+    End
+
+    It 'still selects a project and its dependants'
+      change lib-a/a.go
+      When run affected --macos --json lib-a@mac-lib app@mac-app solo@mac-solo
+      The output should eq '["lib-a","app"]'
+    End
+
+    Describe 'what go.sh reads'
+      Parameters
+        dev-tools/lint/go.sh
+        dev-tools/lint/lib.sh
+        dev-tools/lint/go.sum
+        dev-tools/require_bash.sh
+      End
+      It "selects only the projects whose test.sh runs it for $1"
+        change "$1"
+        When run affected --macos lib-a@mac-lib solo@mac-solo
+        The output should eq 'lib-a'
+      End
+    End
+
+    It "selects a job when its own definition changes, and no other"
+      commit_file .github/workflows/ci.yml "$(ci one changed)"
+      When run affected --macos lib-a@mac-lib solo@mac-solo
+      The status should be success
+      The output should eq 'solo'
+    End
+
+    It "does not count another project's job as a dependency"
+      commit_file .github/workflows/ci.yml "$(ci changed two)"
+      When run affected --macos lib-a@mac-lib lib-b@mac-solo
+      The output should eq 'lib-a'
+    End
+
+    It 'does not count comments in ci.yml'
+      commit_file .github/workflows/ci.yml "$(ci one two ci Reworded.)"
+      When run affected --macos lib-a@mac-lib solo@mac-solo
+      The status should be success
+      The output should eq ''
+    End
+
+    It "runs everything when ci.yml's settings outside the jobs change"
+      commit_file .github/workflows/ci.yml "$(ci one two renamed)"
+      When run affected --macos lib-a@mac-lib solo@mac-solo
+      The output should eq 'lib-a
+solo'
+      The stderr should include 'settings outside its jobs changed: everything'
+    End
+
+    It 'runs everything when ci.yml has no such job'
+      commit_file .github/workflows/ci.yml "$(ci one changed)"
+      When run affected --macos lib-a@mac-lib solo@no-such-job
+      The output should eq 'lib-a
+solo'
+      The stderr should include 'has no job no-such-job'
+    End
+
+    It 'selects a bats suite when the locked bats changes'
+      commit_file package-lock.json "$(lock 2 1)"
+      When run affected --macos solo@mac-solo slop-review@mac-lib
+      The output should eq 'slop-review'
+    End
+
+    It 'does not run what installs no packages for a package.json change'
+      commit_file package.json '{"name":"renamed","workspaces":["web/ui","web/kit"]}'
+      When run affected --macos lib-a@mac-lib slop-bot@mac-solo
+      The output should eq 'slop-bot'
+    End
+
+    It 'does not for any other locked package'
+      commit_file package-lock.json "$(lock 1 2)"
+      When run affected --macos slop-review@mac-lib solo@mac-solo
+      The status should be success
+      The output should eq ''
+    End
+
+    It 'selects a job that installs every package for any of them'
+      commit_file package-lock.json "$(lock 1 2)"
+      When run affected --macos slop-review@mac-lib slop-bot@mac-solo
+      The output should eq 'slop-bot'
+    End
+
+    It 'runs everything when the lockfile cannot be read'
+      commit_file package-lock.json '{not json'
+      When run affected --macos lib-a@mac-lib solo@mac-solo
+      The output should eq 'lib-a
+solo'
+      The stderr should include 'failed'
+    End
+
+    Describe
+      Parameters
+        push
+        workflow_dispatch
+      End
+      It "runs everything for a $1 event"
+        change README.md
+        When run with_event "$1" --macos --json lib-a@mac-lib solo@mac-solo
+        The output should eq '["lib-a","solo"]'
+        The stderr should include 'everything'
+      End
+    End
+
+    It 'runs everything for an unknown base'
+      When run affected --base=0000000000000000000000000000000000000000 --macos solo@mac-solo
+      The output should eq 'solo'
+      The stderr should include 'no base to compare with: everything'
+    End
+  End
+
   Describe 'usage'
+    It 'exits 2 for --macos with no project'
+      When run affected --macos
+      The status should eq 2
+      The stderr should include 'usage:'
+    End
+
+    It 'exits 2 for --macos with a project that names no job'
+      When run affected --macos lib-a@mac-lib solo
+      The status should eq 2
+      The stderr should include 'usage:'
+    End
+
+    It 'exits 2 for a job without --macos'
+      When run affected lib-a@mac-lib
+      The status should eq 2
+      The stderr should include 'usage:'
+    End
+
     It 'exits 2 for an unknown flag'
       When run affected --bogus
       The status should eq 2
@@ -455,7 +632,7 @@ Describe 'the real repo'
     # CI's checkout is shallow, and git warns about that on stderr, which
     # shellspec counts as a hook's error: show it only on a failure.
     local out
-    out="$(git clone -q --local "${AFFECTED_REAL_ROOT}" "${CLONE_DIR}/repo" 2>&1)" || {
+    out="$(git clone -q "${AFFECTED_REAL_ROOT}" "${CLONE_DIR}/repo" 2>&1)" || {
       echo "${out}" >&2
       return 1
     }
@@ -512,12 +689,41 @@ slop-bot'
     End
   End
 
+  # The macOS jobs, for changes to what ran them all before --macos: what
+  # each job runs or reads, checked against the real scripts.
+  Describe 'macOS jobs'
+    macos_names() {
+      sed -nE 's/^[[:space:]]*MACOS_(PROJECTS|GO_LIBRARIES):[[:space:]]*//p' "${AFFECTED_REAL_ROOT}/.github/workflows/ci.yml" | tr ' ' '\n'
+    }
+    real_macos() { # real_macos FILE: the projects whose macOS jobs run, on one line
+      local -a names
+      mapfile -t names < <(macos_names)
+      real_affected "$1" --macos "${names[@]}" | paste -sd ' ' -
+    }
+    Parameters
+      dev-tools/gate/spec_probe.go 'dev-tools'
+      dev-tools/lint/revive.toml 'dev-tools dev-tools/quality slop-bot slop-review slop-review/report ticketing'
+      dev-tools/quality/internal/testsupport/spec_probe.go 'dev-tools dev-tools/quality slop-review'
+      bats/lib/repo_test/spec_probe.bash 'dev-tools slop-review'
+      stylelint.config.mjs 'dev-tools'
+      slop-review/spec_probe.go 'slop-review'
+      slop-review/report/spec_probe.go 'slop-review slop-review/report'
+      ticketing/spec_probe.go 'slop-bot ticketing'
+      .github/workflows/codeql.yml ''
+    End
+    It "runs $1's and no others"
+      When run real_macos "$1"
+      The status should be success
+      The output should eq "$2"
+    End
+  End
+
   # A job gated on a name the changes job never asks about would never run:
   # the changes job passes PROJECTS: <names> (and the library lists) to
   # affected.sh, and jobs gate on
   # contains(fromJSON(needs.changes.outputs.projects), '<name>').
   Describe 'ci.yml'
-    CI_YML="${AFFECTED_REAL_ROOT}/.github/workflows/ci.yml"
+    CI_YML="${CI_YML:-${AFFECTED_REAL_ROOT}/.github/workflows/ci.yml}"
 
     gated_names() {
       grep -oE "contains\(fromJSON\(needs\.changes\.outputs\.projects\), '[^']+'\)" "${CI_YML}" |
@@ -546,11 +752,37 @@ slop-bot'
       done < <(listed_names GO_LIBRARIES)
       while read -r name; do
         [[ " ${libs[*]} " == *" ${name} "* ]] || echo "${name}: on macOS but not in GO_LIBRARIES"
-      done < <(listed_names MACOS_GO_LIBRARIES)
+      done < <(listed_names MACOS_GO_LIBRARIES | sed 's/@.*//')
+    }
+    # Each macOS job as "<project>@<job>", by the gate it has: what
+    # MACOS_PROJECTS must list. "?" for one gated on anything else.
+    macos_gates() {
+      awk '
+        function done() {
+          if (macos && !libs) print (project == "" ? "?" : project) "@" job
+          macos = libs = 0; project = ""
+        }
+        /^  [a-z][a-z-]*:$/ { done(); job = $1; sub(/:$/, "", job) }
+        /^    runs-on: macos/ { macos = 1 }
+        /^    if: contains\(fromJSON\(needs\.changes\.outputs\.macos_projects\), / { project = $0; gsub(/^[^\047]*\047|\047.*$/, "", project) }
+        /^    if: needs\.changes\.outputs\.macos_go_libraries != / { libs = 1 }
+        END { done() }
+      ' "${CI_YML}" | sort
+    }
+    macos_mismatch() { # what is in only one of the gates and the list
+      [[ -n "$(macos_gates)" ]] || echo "no macOS job"
+      comm -3 <(macos_gates) <(listed_names MACOS_PROJECTS | sort)
+      listed_names MACOS_GO_LIBRARIES | grep -v '@macos-go-libraries$'
+      grep -q '^  macos-go-libraries:$' "${CI_YML}" || echo "no job macos-go-libraries"
     }
 
     It 'gates jobs only on projects that exist and that the changes job asks for'
       When call bad_names
+      The output should eq ''
+    End
+
+    It 'gates each macOS job on the project the changes job names it for'
+      When call macos_mismatch
       The output should eq ''
     End
 
@@ -567,6 +799,8 @@ slop-bot'
     NOT_IN_CI=(
       # Run by the dev-tools job, which is gated on dev-tools.
       dev-tools/ci
+      # Run by the slop-review job, whose project depends on it.
+      slop-review/report
       # Both modes run from js-components/native_test.sh in the js-components job.
       slop-bot/frontend
     )

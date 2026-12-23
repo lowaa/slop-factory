@@ -20,16 +20,12 @@ result="${1:-}"
   exit 2
 }
 
-# open_issue: the number of the open issue with the title, if any. Searched
-# by title, then matched exactly, as search is fuzzy.
-open_issue() {
-  gh issue list --state open --search "in:title \"${title}\"" --json number,title \
-    --jq ".[] | select(.title == \"${title}\") | .number" | head -n 1
-}
+# shellcheck source=SCRIPTDIR/gh_lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/gh_lib.sh"
 
 case "${result}" in
   failure)
-    n="$(open_issue)"
+    n="$(open_issue "${title}")"
     if [[ -n "${n}" ]]; then
       gh issue comment "${n}" --body "Failed again: ${RUN_URL}"
     else
@@ -39,7 +35,7 @@ The job's log says which packages weren't measured or regressed, and the run's \
     fi
     ;;
   success)
-    n="$(open_issue)"
+    n="$(open_issue "${title}")"
     [[ -z "${n}" ]] || gh issue close "${n}" --comment "Green again: ${RUN_URL}"
     ;;
   *) echo "mutation_issue.sh: nothing to do for a run that is ${result}" >&2 ;;
