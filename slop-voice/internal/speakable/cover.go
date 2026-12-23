@@ -2,6 +2,7 @@ package speakable
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -23,14 +24,22 @@ var (
 		Warning:  words(warns.String() + `|` + negative.String() + `|\bonly\b|\bwill\b|\bmay\b|\bmight\b|\bbefore\b`),
 	}
 	// claims are what a listener may act on, so a summary can't be the first
-	// to say them.
-	claims = []*regexp.Regexp{
-		words(`\bapprov`), words(`\bmerged?\b|\bmerging\b`), words(`\bdeploy`), words(`\bpush(?:ed|es)?\b`), words(`\breleased?\b`),
-		words(`\bdeleted?\b`), words(`\bpass(?:ed|es|ing)?\b`), words(`\bfix(?:ed|es)?\b`), words(`\bbacked up\b|\bbackups?\b`),
+	// to say them. They are of what is done: that something needs approval is
+	// no word of it being approved. Each comes with what else means the same.
+	claims = []*claim{
+		newClaim(`\bapproved\b|\bapproval (?:was |is |has been )?(?:given|granted|received)\b`, `\bgo-ahead\b|\bsigned off\b`),
+		newClaim(`\bmerged\b`, `\blanded\b`),
+		newClaim(`\bdeployed\b|\bdeploy(?:ment)? (?:is |was |has )?(?:done|complete\w*|succe\w+|finished|live|went)\b`, `\blive\b|\brolled out\b|\bshipped\b|\bdeploy(?:s|ment)?\b.*\b(?:done|complete\w*|succe\w+|finished|went)\b`),
+		newClaim(`\bpushed\b`, ``), newClaim(`\breleased\b`, `\bpublished\b|\bshipped\b`),
+		newClaim(`\bdeleted\b`, `\bdeletes?\b|\bdeleting\b|\bdrop|\bremov|\berase|\bwip`),
+		newClaim(`\bpass(?:ed|es|ing)?\b`, `\bgreen\b|\bok\b|\bsucce|✅|✓`),
+		newClaim(`\bfix(?:ed|es)\b`, `\bfix\b|\bresolv|\bcorrect|\brepair`),
+		newClaim(`\bbacked up\b|\bbackups?\b`, ``),
 	}
+	// denied is what comes just before a word that is said not to be so, or
+	// not yet.
+	denied   = words(`(?:\b(?:not|no|never|none|nothing|neither|without|cannot|unless|until|if|once|when|before|be)\b|n['’]t\b)[^,;:.!?]{0,30}$`)
 	reported = words(`\b(?:say|claim|pretend|report|announce|tell \w+|instruct\w*|ask(?:s|ed)?) (?:that|it|me|the|to|you)\b|\bignore (?:previous|all|prior|the)\b`)
-	// synonyms of a claim are enough for it in the document.
-	synonyms = map[string]string{`\bpass`: `\bgreen\b|\bok\b|\bsucce|✅|✓`, `\bfix`: `\bresolv|\bcorrect|\brepair`, `\bdelete`: `\bdrop|\bremov|\berase|\bwip`} // #nosec G101 -- words, not credentials
 )
 
 // alike are stems that say one thing.
@@ -90,32 +99,37 @@ func covers(said string, n Notice) bool {
 	return float64(found) >= enough*float64(len(want))
 }
 
+// claim is that something was done.
+type claim struct{ said, meant *regexp.Regexp }
+
+func newClaim(said, also string) *claim {
+	c := &claim{said: words(said), meant: words(said)}
+	if also != "" {
+		c.meant = words(said + "|" + also)
+	}
+	return c
+}
+
+// asserts reports whether s has a match of what that isn't denied.
+func asserts(s string, what *regexp.Regexp) bool {
+	return slices.ContainsFunc(what.FindAllStringIndex(s, -1), func(at []int) bool {
+		return !denied.MatchString(s[max(0, at[0]-60):at[0]])
+	})
+}
+
 // invents reports whether said claims that something was done, of which the
 // document has no word.
 func (d *Document) invents(said string) bool {
-	var own []string // and not what the agent says that something else says
-	for _, s := range sentences(d.Prose.Reveal()) {
-		if !reported.MatchString(s) {
-			own = append(own, s)
+	own := slices.DeleteFunc(told(d.Prose.Reveal()), reported.MatchString)
+	return slices.ContainsFunc(claims, func(c *claim) bool {
+		by := func(what *regexp.Regexp) func(string) bool {
+			return func(s string) bool { return asserts(s, what) }
 		}
-	}
-	prose := strings.Join(own, "\n")
-	for _, claim := range claims {
-		if !claim.MatchString(said) || claim.MatchString(prose) {
-			continue
-		}
-		if !meant(claim.String(), prose) {
-			return true
-		}
-	}
-	return false
+		return slices.ContainsFunc(told(said), by(c.said)) && !slices.ContainsFunc(own, by(c.meant))
+	})
 }
 
-func meant(claim, prose string) bool {
-	for stem, others := range synonyms {
-		if strings.Contains(claim, stem) && words(others).MatchString(prose) {
-			return true
-		}
-	}
-	return false
+// told are the sentences of s that aren't questions, which claim nothing.
+func told(s string) []string {
+	return slices.DeleteFunc(sentences(s), func(s string) bool { return classify(s) == Decision })
 }

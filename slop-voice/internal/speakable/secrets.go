@@ -13,7 +13,7 @@ const hiddenValue = "a hidden value"
 
 const (
 	// labelWords name a credential in prose or a setting.
-	labelWords = `(?:pass(?:word|wd|phrase|code)?|secret(?:[ _-]?(?:access[ _-]?)?key)?|(?:api|access|auth|private|signing|encryption)[ _-]?key|(?:access|auth|bearer|refresh|session|id|api)?[ _-]?token|credentials?|pin|pwd)`
+	labelWords = `(?:pass(?:word|wd|phrase|code)?|secret(?:[ _-]?(?:access[ _-]?)?key)?|(?:api|access|auth|private|signing|encryption)[ _-]?key|(?:access|auth|bearer|refresh|session|id|api)?[ _-]?token|credentials?|pin|pwd|otp|(?:one[ -]time|verification|2fa|mfa|login|recovery|security)[ _-]?code)`
 	// longToken is the length from which mixed letters and digits are taken
 	// for a credential. A commit's hash is caught too, and no loss to a listener.
 	longToken = 20
@@ -27,7 +27,9 @@ var (
 	scheme   = regexp.MustCompile(`(?i)\b(bearer|basic)\s+[\w.~+/=-]{8,}`)
 	userinfo = regexp.MustCompile(`(?i)\b([a-z][a-z0-9+.-]*://)[^/\s@]+@`)
 	query    = regexp.MustCompile(`([?&][\w-]*(?i:token|key|secret|sig|signature|password|code)=)[^&\s)>"'` + "`]+")
-	labelled = regexp.MustCompile(`(?i)(\b[\w-]*?` + labelWords + "[\"'`*_]*" + `(?:\s*(?:=|:=|:)[*_]*\s*|\s+(?:is|was|to|of)\s+)(?:now\s+|(?:re)?set to\s+|changed to\s+)?)(` +
+	// cookie is a session's, as a header or in passing.
+	cookie   = regexp.MustCompile(`(?i)\b((?:set-)?cookie:\s*|(?:session(?:[_-]?id)?|sid)=)[^\s"'` + "`" + `][^\n"'` + "`" + `]*`)
+	labelled = regexp.MustCompile(`(?i)(\b[\w-]*?` + labelWords + "[\"'`*_]*" + `(?:\s*(?:=|:=|:)[*_]*\s*|\s*\(\s*|\s+(?:is|was|to|of)\s+)(?:now\s+|(?:re)?set to\s+|changed to\s+)?)(` +
 		"`[^`\n]+`|\"[^\"\n]+\"|'[^'\n]+'|" + `[^\s,;)]+)`)
 	// repeats is a label with its value hidden, which says the same twice.
 	repeats = regexp.MustCompile(`(?i)(\b` + labelWords + "[\"'`*_]*" + `) (?:["'` + "`" + `]*)` + hiddenValue + `\b["'` + "`" + `]*`)
@@ -59,11 +61,8 @@ func hide(s string) string {
 		values = append(values, value)
 		return parts[1] + hiddenValue + end
 	})
-	for _, v := range values {
-		if len(v) >= 4 {
-			s = replaceWord(s, v)
-		}
-	}
+	s = hideAgain(s, values)
+	s = cookie.ReplaceAllString(s, "${1}"+hiddenValue)
 	s = userinfo.ReplaceAllString(s, "${1}")
 	s = query.ReplaceAllString(s, "${1}hidden")
 	s = scheme.ReplaceAllString(s, hiddenValue)
@@ -94,6 +93,36 @@ func secretValue(label, raw, value string) bool {
 	assigned := strings.ContainsAny(label, "=:")
 	quoted := raw != value && strings.ContainsRune("`\"'", rune(raw[0]))
 	return assigned || quoted || strings.ContainsFunc(value, func(r rune) bool { return !unicode.IsLetter(r) && r != '-' && r != '\'' })
+}
+
+// wordRun is what most values are one of.
+var wordRun = regexp.MustCompile(`[\p{L}\p{Nd}_]+`)
+
+// hideAgain hides values wherever else they stand. Those of one word go in a
+// single pass, or a reply with thousands would take minutes.
+func hideAgain(s string, values []string) string {
+	plainWords, others := map[string]bool{}, map[string]bool{}
+	for _, v := range values {
+		switch {
+		case len(v) < 4:
+		case wordRun.FindString(v) == v:
+			plainWords[v] = true
+		default:
+			others[v] = true
+		}
+	}
+	for v := range others {
+		s = replaceWord(s, v)
+	}
+	if len(plainWords) == 0 {
+		return s
+	}
+	return wordRun.ReplaceAllStringFunc(s, func(w string) string {
+		if plainWords[w] {
+			return hiddenValue
+		}
+		return w
+	})
 }
 
 // replaceWord hides v where it stands alone: inside a longer word it is

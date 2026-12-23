@@ -31,7 +31,7 @@ var (
 	rawFailure = regexp.MustCompile(`(?mi)^\s*(?:--- FAIL|FAIL\b|panic:|fatal(?: error)?:|error(?:\[\w+\])?:|traceback \(|.*\b(?:level=(?:error|fatal)|npm err!))|^.*\b(?:exit (?:code|status) [1-9])`)
 	rule       = regexp.MustCompile(`^\s*(?:[-*_]\s*){3,}$`)
 	alert      = regexp.MustCompile(`(?i)^\[!(note|tip|important|warning|caution)\]\s*`)
-	quote      = regexp.MustCompile(`^\s{0,3}(?:>\s?)+`)
+	quote      = regexp.MustCompile(`^\s*(?:>\s?)+`)
 	heading    = regexp.MustCompile(`^\s{0,3}#{1,6}\s+`)
 	comment    = regexp.MustCompile(`(?s)<!--.*?(?:-->|$)`)
 )
@@ -44,6 +44,8 @@ type reader struct {
 	para  []string
 	// list says that indented text belongs to a list, and isn't code.
 	list bool
+	// ownQuote says that this is a block quote with a warning of the agent's.
+	ownQuote bool
 }
 
 // read splits text, whose credentials are hidden already.
@@ -88,10 +90,16 @@ func (r *reader) next() {
 func (r *reader) prose(line string) {
 	if quote.MatchString(line) {
 		line = quote.ReplaceAllString(line, "")
-		if len(r.para) == 0 && !alert.MatchString(line) && classify(plain(line)) != Warning {
-			r.quoted()
-			return
+		if !r.ownQuote {
+			r.end()
+			if !alert.MatchString(line) && classify(plain(line)) != Warning {
+				r.quoted()
+				return
+			}
 		}
+		r.ownQuote = true
+	} else {
+		r.ownQuote = false
 	}
 	if rule.MatchString(line) {
 		r.end()
