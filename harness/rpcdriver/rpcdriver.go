@@ -45,7 +45,7 @@ type Codec interface {
 	Decode(line []byte, w *Wire) ([]harness.Event, error)
 }
 
-// ErrFatal, wrapped by an error from Decode or Oversized, ends the session:
+// ErrFatal ends the session, when an error from Decode or Oversized wraps it:
 // the harness did something the codec can't let it go on from. It is
 // killed, nothing it says after is reported, and Exited carries the error.
 // Any other error is a line the codec couldn't read, which is only counted.

@@ -57,10 +57,7 @@ func (h *Harness) Features() *harness.Features {
 
 // Start implements harness.AIHarness.
 func (h *Harness) Start(ctx context.Context, ws *harness.Workspace, resume *harness.ConversationRef) (harness.Conversation, error) {
-	if err := harness.RefuseToolFree(Name, Driver, ws); err != nil {
-		return nil, err
-	}
-	bin, err := h.LookPath(Descriptor)
+	bin, err := h.ToolBinary(Descriptor, Driver, ws)
 	if err != nil {
 		return nil, err
 	}
