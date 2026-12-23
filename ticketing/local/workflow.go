@@ -364,20 +364,26 @@ func (s *System) RecordWorkflowProgress(ctx context.Context, by ident.Principal,
 		if err := tickets.CheckWorkflowProgress(by, cur, machine, progress); err != nil {
 			return err
 		}
-		wf, err := s.loadWorkflow(ctx, tx, n)
-		if err != nil {
+		if _, err := s.once(ctx, tx, []any{"workflow-progress", id, machine, by, progress}, func() (*done, error) {
+			wf, err := s.loadWorkflow(ctx, tx, n)
+			if err != nil {
+				return nil, err
+			}
+			delivered := max(wf.DeliveredMessageID, progress.DeliveredMessageID)
+			applied := tickets.MergeWorkflowEffects(wf.AppliedEffects, progress.AppliedEffects)
+			if delivered != wf.DeliveredMessageID || !slices.Equal(wf.AppliedEffects, applied) {
+				if _, err := tx.NewRaw("UPDATE workflows SET delivered_message_id = ?, applied_effects = ? WHERE ticket_id = ?",
+					delivered, encodeAppliedEffects(applied), n).Exec(ctx); err != nil {
+					return nil, fmt.Errorf("local: recording workflow progress for ticket %d: %w", n, err)
+				}
+			}
+			return &done{TicketID: n}, nil
+		}); err != nil {
 			return err
 		}
-		delivered := max(wf.DeliveredMessageID, progress.DeliveredMessageID)
-		applied := tickets.MergeWorkflowEffects(wf.AppliedEffects, progress.AppliedEffects)
-		if delivered != wf.DeliveredMessageID || !slices.Equal(wf.AppliedEffects, applied) {
-			if _, err := tx.NewRaw("UPDATE workflows SET delivered_message_id = ?, applied_effects = ? WHERE ticket_id = ?",
-				delivered, encodeAppliedEffects(applied), n).Exec(ctx); err != nil {
-				return fmt.Errorf("local: recording workflow progress for ticket %d: %w", n, err)
-			}
-		}
-		out, err = s.loadWorkflow(ctx, tx, n)
-		return err
+		var loadErr error
+		out, loadErr = s.loadWorkflow(ctx, tx, n)
+		return loadErr
 	})
 	if err != nil {
 		return nil, err
