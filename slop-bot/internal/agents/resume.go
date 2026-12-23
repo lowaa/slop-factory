@@ -97,6 +97,12 @@ func (a *agent) resume(ctx context.Context, w *agentWork, e agentfsm.ResumeConv)
 		lost := a.settleAsks(ctx, s.conv, adopted)
 		_ = a.resumeNote(ctx, rec.State, adopted, e.Note, lost)
 	}
+	if s.notice != "" {
+		// Queued before the resume says it has landed, as resumeNote's is.
+		if op := a.noticeOp(s.notice); !a.pay(ctx, op) {
+			a.hand(op)
+		}
+	}
 	ev := agentfsm.Resumed{When: a.now(), Gen: e.Gen, Adopted: adopted, ConversationWas: was}
 	ev.InTurn, ev.Refining = a.takenBackInTurn(ctx, s.conv, adopted)
 	a.post(ev)

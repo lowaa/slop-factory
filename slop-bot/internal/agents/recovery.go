@@ -48,7 +48,7 @@ type recovery struct {
 	rotate func(ctx context.Context, id ident.AgentID) (string, error)
 	// workspace and worktreesOf make the resumed harness's workspace
 	// (Manager.workspace, Manager.worktreesOf).
-	workspace   func(args *workspaceArgs) (*harness.Workspace, error)
+	workspace   func(args *workspaceArgs) (*harness.Workspace, string, error)
 	worktreesOf func(a *state.Agent) []*worktree.Worktree
 	// workflow and roleBrief restore the role's briefing if the saved one is
 	// missing or stale, so a resumed reviewer/lead doesn't silently become a
@@ -220,7 +220,7 @@ func (v *recovery) start(ctx context.Context, a *state.Agent) (*started, error) 
 			roleBrief = v.roleBrief(role, t.ID)
 		}
 	}
-	ws, err := v.workspace(&workspaceArgs{
+	ws, notice, err := v.workspace(&workspaceArgs{
 		id: a.ID, ticket: t, spec: tickets.AgentSpec{Harness: a.Harness, Model: a.Model, Effort: a.Effort},
 		wts: v.worktreesOf(a), token: token, role: role, roleBrief: roleBrief, cwd: a.ConversationDir,
 	})
@@ -231,7 +231,7 @@ func (v *recovery) start(ctx context.Context, a *state.Agent) (*started, error) 
 	if err != nil {
 		return nil, err
 	}
-	return &started{conv: conv, caps: h.Capabilities(), dir: ws.Dir}, nil
+	return &started{conv: conv, caps: h.Capabilities(), dir: ws.Dir, notice: notice}, nil
 }
 
 // notResumed is why an agent given up on wasn't resumed (when, e.g. " after

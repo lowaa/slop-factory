@@ -69,12 +69,14 @@ func (s stubHarnesses) Harness(name string) (harness.AIHarness, bool) {
 // recovering is storedAgent's agent's recovery, over a ticket in progress
 // and a claude-code harness h, its workspace recorded rather than made.
 type recovering struct {
-	v   *recovery
-	r   *agent
-	h   *stubHarness
-	tk  *oneTicket
-	ws  []*workspaceArgs
-	run bool
+	// notice is what the workspace says a resumed agent must be told.
+	notice string
+	v      *recovery
+	r      *agent
+	h      *stubHarness
+	tk     *oneTicket
+	ws     []*workspaceArgs
+	run    bool
 }
 
 func newRecovering(t *testing.T) *recovering {
@@ -84,9 +86,9 @@ func newRecovering(t *testing.T) *recovering {
 	x.v = r.mgr().recovery
 	x.v.tickets, x.v.harnesses = x.tk, stubHarnesses{"claude-code": x.h}
 	x.v.running = func(ident.AgentID) bool { return x.run }
-	x.v.workspace = func(args *workspaceArgs) (*harness.Workspace, error) {
+	x.v.workspace = func(args *workspaceArgs) (*harness.Workspace, string, error) {
 		x.ws = append(x.ws, args)
-		return &harness.Workspace{Dir: "/work/" + string(args.id)}, nil
+		return &harness.Workspace{Dir: "/work/" + string(args.id)}, x.notice, nil
 	}
 	require.NoError(t, r.mgr().opts.State.Agents.SetConversation(context.Background(), r.id, "conv-1", "/started/here"))
 	return x
