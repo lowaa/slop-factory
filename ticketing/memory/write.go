@@ -141,6 +141,7 @@ func (s *Store) writeEditable(r *record, next *tickets.Ticket) {
 	t.Title, t.Body, t.Status, t.Agent = next.Title, next.Body, next.Status, next.Agent
 	t.AutoMerge, t.Urgent, t.UrgentReason, t.Repos = next.AutoMerge, next.Urgent, next.UrgentReason, next.Repos
 	t.Background, t.Needs, t.Share = next.Background, next.Needs, next.Share
+	t.PutOff, t.PutOffReason = next.PutOff, next.PutOffReason
 	r.version++
 	t.UpdatedAt = s.now()
 }
@@ -173,6 +174,7 @@ func (s *Store) Assign(_ context.Context, by ident.Principal, id ident.TicketID,
 	}
 	if r.ticket.AssigneeID != assignee {
 		r.ticket.AssigneeID = assignee
+		tickets.DropPutOff(&r.ticket)
 		r.version++
 		r.ticket.UpdatedAt = s.now()
 		s.emit(a, tickets.EventAssigned, n)

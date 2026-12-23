@@ -352,6 +352,15 @@ func TestCheckChange(t *testing.T) {
 		"scope lock beats the AutoMerge flag": {agent1, urgentOff, autoMerged, tickets.TicketChange{Title: ptr("t"), AutoMerge: ptr(true)}, tickets.ErrAutoMergeScopeLocked},
 		"agent edits filed without AutoMerge": {agent1, urgentOff, filedBy1(open), tickets.TicketChange{Title: ptr("t"), Body: ptr("b"), Repos: ptr([]string{}), Agent: &tickets.AgentSpec{}}, nil},
 
+		// put off
+		"user puts off a filing":           {user, urgentOff, filedBy1(preparing), tickets.TicketChange{PutOff: &tickets.PutOffChange{PutOff: true, Reason: "r"}}, nil},
+		"NUL in a put-off reason":          {user, urgentOff, filedBy1(preparing), tickets.TicketChange{PutOff: &tickets.PutOffChange{PutOff: true, Reason: "\x00"}}, tickets.ErrInvalid},
+		"put-off reason, not put off":      {user, urgentOff, filedBy1(preparing), tickets.TicketChange{PutOff: &tickets.PutOffChange{Reason: "r"}}, tickets.ErrInvalid},
+		"user puts off a finished filing":  {user, urgentOff, filedBy1(done), tickets.TicketChange{PutOff: &tickets.PutOffChange{PutOff: true}}, tickets.ErrNotPutOffable},
+		"user puts off while cancelling":   {user, urgentOff, filedBy1(preparing), tickets.TicketChange{Status: ptr(cancelled), PutOff: &tickets.PutOffChange{PutOff: true}}, tickets.ErrNotPutOffable},
+		"filer puts off its filing":        {agent1, urgentOff, filedBy1(preparing), tickets.TicketChange{PutOff: &tickets.PutOffChange{PutOff: true}}, tickets.ErrUserOnly},
+		"parent agent puts off as it ends": {agent1, urgentOff, filedBy1(inProgress), tickets.TicketChange{Status: ptr(done), PutOff: &tickets.PutOffChange{}, ParentTicket: "1", InWorkflow: true}, tickets.ErrNotEditable},
+
 		// urgent
 		"agent urgent, cfg off":        {agent1, urgentOff, ownTicket(open), tickets.TicketChange{Urgent: urgentSet}, tickets.ErrUrgentNotAllowed},
 		"agent clears urgent, cfg off": {agent1, urgentOff, ownTicket(open), tickets.TicketChange{Urgent: &tickets.UrgentChange{}}, tickets.ErrUrgentNotAllowed},

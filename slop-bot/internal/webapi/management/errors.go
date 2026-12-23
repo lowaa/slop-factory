@@ -14,6 +14,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/backends"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ticketsvc"
+	ticketapi "github.com/lowaa/slop-factory/ticketing/api"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
@@ -37,6 +38,7 @@ func rpcError(err error) error {
 	}{
 		{backends.ErrPartialWrite, connect.CodeAlreadyExists, "Remote write accepted but incomplete. Check the issue before submitting again."},
 		{tickets.ErrOutcomeUnknown, connect.CodeAlreadyExists, "The ticket server didn't answer, so this may have been saved. Check before submitting again."},
+		{ticketapi.ErrUnsupported, connect.CodeUnimplemented, "The ticket server is older than this host. Nothing was saved. Upgrade it first."},
 		{tickets.ErrUnreachable, connect.CodeUnavailable, "The ticket server can't be reached. Nothing was saved. Try again once it is back."},
 		{sharing.ErrServerOld, connect.CodeFailedPrecondition, "The ticket server is too old to share tickets. Upgrade it first. Nothing was published."},
 		{sharing.ErrPrivateRepo, connect.CodeFailedPrecondition, "The ticket's repository is private. Say so to share with the people who can read it."},
@@ -55,6 +57,7 @@ func rpcError(err error) error {
 		{tickets.ErrNotPermitted, connect.CodePermissionDenied, "Action not permitted. Resolve discussions in the inbox."},
 		{tickets.ErrInvalidTransition, connect.CodeFailedPrecondition, "This status change is unavailable."},
 		{tickets.ErrUrgentAndBackground, connect.CodeInvalidArgument, "Urgent tickets cannot run in the background."},
+		{tickets.ErrNotPutOffable, connect.CodeFailedPrecondition, "Only an agent-filed ticket no one has taken can be put off."},
 		{tickets.ErrInvalid, connect.CodeInvalidArgument, "Check the title, comment, status, needs and repository selection."},
 		{agentspec.ErrInvalid, connect.CodeInvalidArgument, "Check the harness and its supported effort levels."},
 		{liveconfig.ErrNotLoaded, connect.CodeFailedPrecondition, "This harness is unavailable. Choose a loaded harness."},

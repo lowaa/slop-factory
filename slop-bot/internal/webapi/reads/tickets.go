@@ -107,6 +107,7 @@ func summary(t *api.Ticket) *pb.Ticket {
 		AutoMerge: t.AutoMerge, Urgent: t.Urgent, UrgentReason: display(t.UrgentReason),
 		Background: t.Background, Parent: t.Parent, CreatedAt: stamp(t.CreatedAt),
 		UpdatedAt: stamp(t.UpdatedAt), Needs: t.Needs, UnmetNeeds: t.UnmetNeeds, WorkedOn: display(t.WorkedOn),
+		PutOff: t.PutOff, PutOffReason: display(t.PutOffReason),
 	}
 	if s := t.Share; s != nil {
 		out.Share = &pb.Share{Project: s.Project, Issue: int64(s.Issue), Url: s.URL, Elsewhere: s.Elsewhere, Behind: s.Problem != ""}

@@ -236,7 +236,10 @@ $ slop-bot status
   },
   "attention": {
     "count": 0,
-    "items": []
+    "items": [],
+    "unread_count": 0,
+    "unread": [],
+    "put_off": []
   }
 }
 
@@ -985,7 +988,10 @@ $ slop-bot status
   },
   "attention": {
     "count": 0,
-    "items": []
+    "items": [],
+    "unread_count": 0,
+    "unread": [],
+    "put_off": []
   }
 }
 

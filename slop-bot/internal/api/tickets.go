@@ -63,6 +63,10 @@ type Ticket struct {
 	Urgent       bool        `json:"urgent"`
 	UrgentReason string      `json:"urgent_reason,omitempty"`
 	Background   bool        `json:"background"`
+	// PutOff is the user's "not now" to an agent-filed ticket, and
+	// PutOffReason why, when they said.
+	PutOff       bool   `json:"put_off,omitempty"`
+	PutOffReason string `json:"put_off_reason,omitempty"`
 	// Needs are the labels a host must provide to work the ticket.
 	Needs []string `json:"needs,omitempty"`
 	// UnmetNeeds is set when this host lacks some and no machine works the
@@ -286,6 +290,8 @@ type TicketChange struct {
 	Urgent       *bool            `json:"urgent,omitempty"`
 	UrgentReason string           `json:"urgent_reason,omitempty"`
 	Background   *bool            `json:"background,omitempty"`
+	PutOff       *bool            `json:"put_off,omitempty"`
+	PutOffReason string           `json:"put_off_reason,omitempty"`
 	Needs        *[]string        `json:"needs,omitempty"`
 	Repos        *[]string        `json:"repos,omitempty"`
 	Comment      *string          `json:"comment,omitempty"`

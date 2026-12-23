@@ -266,6 +266,11 @@ func (m *Messages) Enqueue(ctx context.Context, n *NewMessage) (*Message, error)
 	return msg, err
 }
 
+// answeredSince is whether message m's sender was sent anything after it but
+// a message of the kind given.
+const answeredSince = `EXISTS (SELECT 1 FROM messages AS since
+	WHERE since.recipient = m.sender AND since.id > m.id AND since.kind <> ?)`
+
 // EnqueueOnce is Enqueue for a notice about its sender that may repeat: it
 // queues nothing, and reports false, while the same notice still stands
 // unread. Anything but a nudge sent to the agent since makes it a new one:
@@ -283,8 +288,7 @@ func (m *Messages) EnqueueOnce(ctx context.Context, n *NewMessage) (queued bool,
 		standing, err := tx.NewSelect().TableExpr("messages AS m").
 			Where("m.recipient = ? AND m.status <> ?", string(n.To), string(StatusRead)).
 			Where("m.sender = ? AND m.kind = ? AND m.body = ?", string(n.From), string(n.Kind), n.Body).
-			Where(`(m.sender = ? OR NOT EXISTS (SELECT 1 FROM messages AS since
-				WHERE since.recipient = m.sender AND since.id > m.id AND since.kind <> ?))`, string(UserParty), string(KindNudge)).
+			Where("(m.sender = ? OR NOT "+answeredSince+")", string(UserParty), string(KindNudge)).
 			Exists(ctx)
 		if err != nil {
 			return fmt.Errorf("state: looking for a standing notice from %s: %w", n.From, err)
@@ -436,6 +440,9 @@ func (m *Messages) Unread(ctx context.Context, to Party) ([]Message, error) {
 type Notice struct {
 	Message
 	Ticket ident.TicketID
+	// Answered is whether its sender has been given something to act on
+	// since, a nudge aside: when EnqueueOnce takes the same words for news.
+	Answered bool
 }
 
 // UnreadNotices includes the original worker's ticket even after a handover.
@@ -443,18 +450,22 @@ type Notice struct {
 func (m *Messages) UnreadNotices(ctx context.Context) ([]Notice, error) {
 	type row struct {
 		messageCols
-		Ticket string
+		Ticket   string
+		Answered bool
 	}
 	var rows []row
 	err := m.db.Reader().NewSelect().TableExpr("messages AS m").
 		ColumnExpr("m.*, coalesce(a.ticket_id, '') AS ticket").
+		ColumnExpr("("+answeredSince+") AS answered", string(KindNudge)).
 		Join("LEFT JOIN agents AS a ON a.id = m.sender").
 		Where("m.recipient = ? AND m.status <> ? AND m.kind <> ?", string(UserParty), string(StatusRead), string(KindAsk)).
 		Order("m.id").Scan(ctx, &rows)
 	if err != nil {
 		return nil, err
 	}
-	return sqlitex.MapRows(rows, func(r *row) Notice { return Notice{Message: r.message(), Ticket: ident.TicketID(r.Ticket)} }), nil
+	return sqlitex.MapRows(rows, func(r *row) Notice {
+		return Notice{Message: r.message(), Ticket: ident.TicketID(r.Ticket), Answered: r.Answered}
+	}), nil
 }
 
 // MarkDelivered records that a queued message reached its recipient by
@@ -484,6 +495,20 @@ func (m *Messages) MarkDelivered(ctx context.Context, id int64, path DeliveryPat
 		}
 		return fmt.Errorf("%w: message %d was already delivered", ErrConflict, id)
 	})
+}
+
+// ReadClosedAsks marks the user's asks that have closed read: there is
+// nothing left to answer.
+func (m *Messages) ReadClosedAsks(ctx context.Context) error {
+	var ids []int64
+	err := m.db.Reader().NewSelect().TableExpr("messages AS m").Join("JOIN asks AS a ON a.message_id = m.id").
+		ColumnExpr("m.id").Where("m.recipient = ? AND m.status <> ?", string(UserParty), string(StatusRead)).
+		Where("a.closed_at IS NOT NULL").Scan(ctx, &ids)
+	if err != nil {
+		return fmt.Errorf("state: listing closed asks not read: %w", err)
+	}
+	_, err = m.MarkRead(ctx, UserParty, ids)
+	return err
 }
 
 // MarkRead marks to's messages ids read and returns how many changed. Ids
