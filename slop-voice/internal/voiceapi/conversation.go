@@ -233,7 +233,7 @@ func (c *conversation) take(m *pb.ConverseRequest, started *bool) error {
 		c.send(&pb.ConverseResponse{Kind: &pb.ConverseResponse_Ready{Ready: &pb.Ready{
 			HeartbeatSeconds:      int32(c.limits.Heartbeat.Seconds()),
 			RenewAfterSeconds:     int32(c.limits.Renew.Seconds()),
-			MaxUnconfirmedInputMs: int32(c.limits.Ahead.Milliseconds()),
+			MaxUnconfirmedInputMs: int32(c.limits.Ahead.Seconds() * 1000),
 		}}})
 		return nil
 	}

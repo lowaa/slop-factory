@@ -37,6 +37,15 @@
       "entry": ["tests/*.spec.mjs", "playwright.config.mjs"],
       "project": ["src/**/*.ts", "tests/*.mjs", "mock/*.mjs", "*.config.mjs"]
     },
+    "slop-voice/e2e": {
+      "entry": ["voice.e2e.ts"],
+      "project": ["*.ts", "page/src/*.ts"],
+      "ignoreBinaries": ["go", "openssl"]
+    },
+    // Without the generated client, which exports the whole schema.
+    "js-components/voice": {
+      "project": ["src/**/*.ts", "!src/gen/**", "*.config.ts"]
+    },
     "js-components/*": {
       "project": ["src/**/*.{ts,tsx}", ".storybook/*.{ts,tsx}", "*.config.ts"]
     }

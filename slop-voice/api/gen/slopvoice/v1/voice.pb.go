@@ -4,8 +4,9 @@
 // 	protoc        (unknown)
 // source: slopvoice/v1/voice.proto
 
-// Slop Voice's API, for the browser. A chat isn't in it: the page talks to
-// Console for that. Nothing said here is kept or logged by the server.
+// Package slopvoicev1 is Slop Voice's API, for the browser. A chat isn't in
+// it: the page talks to Console for that. Nothing said here is kept or logged
+// by the server.
 
 package slopvoicev1
 

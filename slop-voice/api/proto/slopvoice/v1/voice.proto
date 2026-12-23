@@ -1,7 +1,8 @@
 syntax = "proto3";
 
-// Slop Voice's API, for the browser. A chat isn't in it: the page talks to
-// Console for that. Nothing said here is kept or logged by the server.
+// Package slopvoicev1 is Slop Voice's API, for the browser. A chat isn't in
+// it: the page talks to Console for that. Nothing said here is kept or logged
+// by the server.
 package slopvoice.v1;
 
 option go_package = "github.com/lowaa/slop-factory/slop-voice/api/gen/slopvoice/v1;slopvoicev1";

@@ -2,8 +2,9 @@
 // @generated from file slopvoice/v1/voice.proto (package slopvoice.v1, syntax proto3)
 /* eslint-disable */
 
-// Slop Voice's API, for the browser. A chat isn't in it: the page talks to
-// Console for that. Nothing said here is kept or logged by the server.
+// Package slopvoicev1 is Slop Voice's API, for the browser. A chat isn't in
+// it: the page talks to Console for that. Nothing said here is kept or logged
+// by the server.
 
 import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import { enumDesc, fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
