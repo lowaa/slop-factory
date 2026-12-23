@@ -165,7 +165,51 @@ turn HTTP on a network IP into a
 [secure context](https://developer.mozilla.org/en-US/docs/Web/Security/Defenses/Secure_Contexts).
 Expect no service worker, [PWA installation](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Making_PWAs_installable)
 or [microphone capture](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia).
-Browsers can also omit fetch metadata needed for media reads.
+
+### HTTPS and the network address together
+
+Browsers give a page the microphone only over HTTPS. To have that and keep
+the plain address on your own network, let one daemon answer both:
+
+```yaml
+web:
+  enabled: true
+  listen: 0.0.0.0:7842
+  external_origin: https://desk.example.test
+  allow_direct_access: true
+```
+
+**The network address goes round the HTTPS gateway and any sign-in it does.**
+Anyone who can reach the port has developer access, unless you set
+[`web.token`](#a-password), which covers both addresses. The daemon says so
+once as it starts. Without `web.allow_direct_access` it refuses to start with
+these two settings. Let a firewall admit only your own network to the port,
+and never forward it from the router.
+
+With Tailscale Serve as the gateway, on the daemon's machine:
+
+1. Turn on MagicDNS and HTTPS certificates for the tailnet. This publishes the
+   machine's full name in the public certificate log.
+2. Once, let your own account manage Serve: `sudo tailscale set --operator=$USER`.
+3. `tailscale serve --bg http://127.0.0.1:7842`. With `--bg` it keeps running
+   after the command ends and comes back after a reboot. `tailscale serve
+   status` shows the address: put exactly that in `web.external_origin`,
+   without a trailing slash, and restart the daemon.
+4. `slop-bot health` and `slop-bot doctor` list both addresses.
+
+| From | Open | Microphone, installation |
+| --- | --- | --- |
+| a phone with Tailscale on, anywhere | `https://desk.example.test/` | yes |
+| a computer on the same Wi-Fi, with Tailscale on | `https://desk.example.test/` | yes |
+| any device on the same Wi-Fi, without Tailscale | `http://192.0.2.1:7842/`, with the machine's own address | no |
+
+Everyone the tailnet's access rules let reach this machine on port 443 can
+use the HTTPS address, people it is shared with included: check those rules.
+Keep Funnel off (`tailscale funnel status`), as it would open Console to the
+internet. `tailscale serve --https=443 off` stops serving it.
+
+Each address is a site of its own. A page opened on one can't call the other,
+and settings the browser keeps, such as the theme, are kept for each.
 
 ### A password
 
@@ -285,12 +329,14 @@ curl --fail-with-body -H "Origin: $base" -H 'Connect-Protocol-Version: 1' \
 - `/media/` serves binary HTTP and `/terminal/` serves worker terminal WebSockets.
 - Use same-origin POST with `Connect-Protocol-Version: 1`. Host must be the
   destination IP and port, or `localhost` with the same port on loopback.
-  Omit the default HTTP port. On loopback, optional `web.external_origin`
+  Omit the default HTTP port. Optional `web.external_origin`
   adds one HTTPS origin with a lowercase ASCII DNS name and optional
   non-default port. Omit `:443`, paths, trailing slash and credentials.
   The proxy must preserve that authority. Each Host accepts only its
   matching Origin, including scheme and port. Local HTTP still works.
-  If sent, `Sec-Fetch-Site` must be `same-origin`. There is no CORS or
+  If sent, `Sec-Fetch-Site` must be `same-origin`. On paths that need no
+  Origin (pages, the kanban and its API) it may also be `none`, or anything on
+  a link followed to them. There is no CORS or
   forwarded-header trust. A development proxy must validate its own Host
   and Origin before translating both to the backend origin.
 - RPCs have a 64 KiB request limit on the wire and after decompression.
@@ -535,7 +581,8 @@ text as data for a safe renderer. Never insert raw markup or navigate to an
 active blob URL on this origin. No preview files are required.
 
 Use the exact browser Origin for all transfers. A GET or HEAD without
-Origin needs `Sec-Fetch-Site: same-origin`. Keep URLs free of query
+Origin needs `Sec-Fetch-Site: same-origin` or, where a browser leaves that
+out (plain HTTP to a network address), a `Referer` on the same address. Keep URLs free of query
 parameters, names and credentials. Responses are private and must stay
 out of service worker caches.
 

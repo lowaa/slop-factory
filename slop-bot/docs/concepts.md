@@ -647,7 +647,56 @@ and a drain leaves it alone: let an answer you are waiting for finish before
 switching off.
 
 The tickets stay with this host while it is drained: another host doesn't pick
-them up.
+them up unless you [move them](#moving-a-ticket-to-another-host).
+
+### Moving a ticket to another host
+
+Where hosts [share their tickets](slop_tickets.md), a drained one can let its
+tickets go for the others to work: `slop-bot ticket move <id> --off-host` for
+one whose agent is paused, or `slop-bot drain --move` for all of them once the
+host is drained. Only you can. You don't name the host: any that
+[provides what the ticket needs](#where-a-ticket-runs) takes it.
+
+In this order, so that a move cut short loses nothing:
+
+1. The ticket's own branches (`slop-bot/t<id>/...`) are pushed from each of its
+   worktrees, never forced.
+2. A handover is posted on the ticket as a comment, for the next agent to read:
+   the branches and how to check them out, the progress note, unanswered
+   questions, messages the agent hadn't had, reviews, and a digest of its last
+   steps.
+3. The claim is released, and a ticket `in_progress` goes back to `open`.
+4. The paused agent ends, and its worktrees here are removed. `uncordon` doesn't
+   bring it back.
+
+The next agent starts a new conversation in new worktrees, and asks again what
+still needs an answer. A ticket that was `in_progress` starts there at once if
+there is room; another host may take five minutes to notice one that was
+`preparing` or `open`.
+
+The ticket **stays**, and you are told why, when:
+
+- it has uncommitted or untracked files. `--wip` commits them to the ticket's
+  branch and pushes that too. It is off by default, as what a public repo has
+  been sent can't be taken back. Ignored files are never sent, and are lost
+  with the worktree as they are when a ticket ends;
+- a push is refused, or the repo's remote can't be reached or isn't set;
+- a submodule has work that isn't on its own remote;
+- commits are on a detached `HEAD` or a branch that isn't the ticket's, or a
+  rebase or merge is under way;
+- it is in `discussion`, in the team workflow, or pinned here (`host:<name>`);
+- a message waiting for its agent has files.
+
+A ticket this host holds without an agent (one parked, or between two
+harnesses) isn't moved: requeue it here, or
+[release its claim](slop_tickets.md#when-a-host-dies) once its work is pushed.
+
+The GitHub issue of a [shared ticket](sharing.md#several-machines) is still kept up
+to date by the host that shared it. Take it over from another before you retire
+that one.
+
+[Artifacts](cli.md#ticket-artifacts) aren't moved: they stay in this host's store, and
+the handover says how many there are.
 
 ## The autonomous loop and its budget
 

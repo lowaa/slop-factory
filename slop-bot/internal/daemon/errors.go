@@ -119,6 +119,7 @@ var ErrorCodes = sync.OnceValue(func() *control.Errors {
 		control.ErrorCode{Err: agents.ErrNotPending, Code: "not_pending", Status: http.StatusConflict},
 		control.ErrorCode{Err: agents.ErrHarnessHeld, Code: "harness_held", Status: http.StatusConflict},
 		control.ErrorCode{Err: agents.ErrNotMovable, Code: "not_movable", Status: http.StatusConflict},
+		control.ErrorCode{Err: agents.ErrStaysHere, Code: "stays_here", Status: http.StatusConflict},
 		control.ErrorCode{Err: agents.ErrSameSpec, Code: "same_spec", Status: http.StatusConflict},
 		control.ErrorCode{Err: state.ErrNoAsk, Code: "no_ask", Status: http.StatusNotFound},
 		control.ErrorCode{Err: errBadAskID, Code: "bad_ask_id", Status: http.StatusBadRequest},

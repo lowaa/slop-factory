@@ -103,6 +103,11 @@ $ slop-bot status
       "source": "default"
     },
     {
+      "key": "web.allow_direct_access",
+      "value": "false",
+      "source": "default"
+    },
+    {
       "key": "artifacts.max_bytes",
       "value": "134217728",
       "source": "default"
@@ -847,6 +852,11 @@ $ slop-bot status
     {
       "key": "web.external_origin",
       "value": "",
+      "source": "default"
+    },
+    {
+      "key": "web.allow_direct_access",
+      "value": "false",
       "source": "default"
     },
     {

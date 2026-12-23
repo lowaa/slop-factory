@@ -79,6 +79,10 @@ only the loopback device.
 unshare -Urn sh -ec 'ip link set lo up; ip addr add 192.0.2.1/32 dev lo; node --experimental-strip-types e2e/app.e2e.ts --external'
 ```
 
+Run it with `e2e/remote.e2e.ts --external` in place of the app test for the
+HTTPS address and the network address at the same time: the daemon listens on
+every address of the namespace, behind the HTTPS gateway and beside it.
+
 ## Integration
 
 The app uses the root path and defaults to global chat. Set `view` to

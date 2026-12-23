@@ -75,6 +75,7 @@ func TestEveryRouteCarriesWhatJSONWould(t *testing.T) {
 	parity(t, api.PreviewShareRoute)
 	parity(t, api.ShareRoute)
 	parity(t, api.UnshareRoute)
+	parity(t, api.MoveOffHostRoute)
 	parity(t, api.DebtAddRoute)
 	parity(t, api.DebtListRoute)
 	parity(t, api.DebtGetRoute)

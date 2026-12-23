@@ -672,6 +672,16 @@ func (m *Messages) ClosedByEnd(ctx context.Context, agent ident.AgentID) ([]*Ask
 	return out, nil
 }
 
+// AnsweredBy returns the questions the message answer answered, oldest
+// first.
+func (m *Messages) AnsweredBy(ctx context.Context, answer int64) ([]*Ask, error) {
+	out, err := scanAsks(ctx, anyAskSelect(m.db.Reader()).Where("a.answer_message_id = ?", answer))
+	if err != nil {
+		return nil, fmt.Errorf("state: listing the asks message %d answered: %w", answer, err)
+	}
+	return out, nil
+}
+
 // Readdress hands the tells and answers queued for from, and not yet
 // delivered, to to: a moved agent's successor reads what came for it. Its
 // system notices stay: they were about the agent that ended. It returns
