@@ -14,6 +14,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/forge"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -108,10 +109,12 @@ func (m *Manager) Done(ctx context.Context, p ident.Principal, summary string) e
 	return m.verbs.done(ctx, p, summary)
 }
 
-func canFinish(t *tickets.Ticket) error {
+// canFinish says whether t can get to done. Work under way can finish while
+// blocked, except in the team workflow, which holds a blocked ticket back.
+func canFinish(t *tickets.Ticket, inWorkflow bool) error {
 	switch t.Status {
 	case tickets.StatusInProgress:
-		if len(t.BlockedBy) > 0 {
+		if inWorkflow && len(t.BlockedBy) > 0 {
 			return fmt.Errorf("%w: %s is blocked by %s; unblock it before finishing", ErrCantFinish, t.ID, refs(t.BlockedBy))
 		}
 		return nil
@@ -151,6 +154,8 @@ type agentVerbs struct {
 	startDiscussion func(ctx context.Context, by ident.Principal, ticket ident.TicketID, comment string) error
 	shared          func() bool
 	syncNow         func(ctx context.Context, ticket ident.TicketID)
+	// workflow says which tickets are in the team workflow.
+	workflow *teamflow.Membership
 }
 
 // Reviews finds and keeps tickets' reviews on their forges
@@ -200,6 +205,7 @@ func (m *Manager) newAgentVerbs(agents *state.Agents, messages *state.Messages) 
 		tickets: m.opts.Tickets, messages: messages, agents: agents,
 		own: m.own, declare: m.declare, tellUserOnce: m.tellUserOnce, event: m.event, tell: m.tell,
 		reviews: m.opts.Reviews, startDiscussion: m.startDiscussion, shared: m.shared, syncNow: m.syncNow,
+		workflow: m.flow,
 	}
 }
 
@@ -344,7 +350,11 @@ func (v *agentVerbs) done(ctx context.Context, p ident.Principal, summary string
 	if err != nil {
 		return err
 	}
-	if err := canFinish(t); err != nil {
+	inWorkflow, err := v.workflow.In(ctx, t.ID)
+	if err != nil {
+		return err
+	}
+	if err := canFinish(t, inWorkflow); err != nil {
 		return err
 	}
 	// The ticket's last word on its reviews: once it ends, nothing looks
@@ -460,8 +470,10 @@ func (m *Manager) reportCleanup(ctx context.Context, id ident.AgentID, ticket id
 // forward is the order advanceTo walks a ticket in.
 var forward = []tickets.Status{tickets.StatusPreparing, tickets.StatusOpen, tickets.StatusInProgress, tickets.StatusDone}
 
-func blockedBeforeTarget(t *tickets.Ticket, target tickets.Status) error {
-	if len(t.BlockedBy) == 0 || t.Status == target {
+// blockedBeforeTarget refuses walking a workflow ticket with open blockers
+// on at all, rather than leaving it part of the way.
+func blockedBeforeTarget(t *tickets.Ticket, target tickets.Status, inWorkflow bool) error {
+	if !inWorkflow || len(t.BlockedBy) == 0 || t.Status == target {
 		return nil
 	}
 	if target != tickets.StatusInProgress && target != tickets.StatusDone {
@@ -491,7 +503,11 @@ func (m *Manager) advanceTo(ctx context.Context, by ident.Principal, id ident.Ti
 		if err != nil {
 			return false, err
 		}
-		if err := blockedBeforeTarget(t, target); err != nil {
+		inWorkflow, err := m.flow.In(ctx, id)
+		if err != nil {
+			return false, err
+		}
+		if err := blockedBeforeTarget(t, target, inWorkflow); err != nil {
 			return false, err
 		}
 		from := slices.Index(forward, t.Status)
@@ -506,6 +522,9 @@ func (m *Manager) advanceTo(ctx context.Context, by ident.Principal, id ident.Ti
 		ch := &tickets.TicketChange{Status: &st, IfStatus: &seen}
 		if st == target && comment != "" {
 			ch.Comment = &comment
+		}
+		if err := m.flow.Annotate(ctx, by, id, ch); err != nil {
+			return false, err
 		}
 		_, err = m.opts.Tickets.Update(ctx, by, id, ch)
 		if err == nil && st == target {

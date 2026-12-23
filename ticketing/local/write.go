@@ -295,8 +295,11 @@ func (s *System) comment(ctx context.Context, tx *sqlitex.Tx, by ident.Principal
 // Delete removes a local ticket and its comments, blockers and event rows.
 // Only the user may delete, and only a ticket with no child tickets; an
 // agent's ticket under an epic is left to be cancelled until the epic is
-// dealt with. It returns tickets.ErrNotFound when the ticket doesn't exist.
-func (s *System) Delete(ctx context.Context, by ident.Principal, id ident.TicketID) error {
+// dealt with. A ticket others wait on is refused with tickets.ErrWaitedOn,
+// naming them, unless opts says to unblock them: each edge then goes as
+// RemoveBlocker takes it away, with its comment and events, in the same
+// transaction. It returns tickets.ErrNotFound when the ticket doesn't exist.
+func (s *System) Delete(ctx context.Context, by ident.Principal, id ident.TicketID, opts *tickets.DeleteOptions) error {
 	if !by.IsUser() {
 		return tickets.ErrUserOnly
 	}
@@ -305,12 +308,9 @@ func (s *System) Delete(ctx context.Context, by ident.Principal, id ident.Ticket
 		return err
 	}
 	return s.write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
-		var exists int
-		if err := tx.NewRaw("SELECT EXISTS(SELECT 1 FROM tickets WHERE id = ?)", n).Scan(ctx, &exists); err != nil {
+		t, err := s.loadTicket(ctx, tx, n, false)
+		if err != nil {
 			return err
-		}
-		if exists == 0 {
-			return fmt.Errorf("%w: ticket %s", tickets.ErrNotFound, id)
 		}
 		var children int
 		if err := tx.NewRaw("SELECT count(*) FROM tickets WHERE parent_id = ?", n).Scan(ctx, &children); err != nil {
@@ -319,26 +319,68 @@ func (s *System) Delete(ctx context.Context, by ident.Principal, id ident.Ticket
 		if children > 0 {
 			return fmt.Errorf("%w: ticket %s has %d child ticket(s); delete them first", tickets.ErrInvalid, id, children)
 		}
-		// Comments and events written on other tickets reference this one
-		// through author_ticket/by_ticket, so delete those too or the
-		// foreign keys block removing a ticket that ever commented on its
-		// parent.
-		for _, q := range []string{
-			"DELETE FROM remote_comments WHERE ticket_id = ? OR author_ticket = ?",
-			"DELETE FROM remote_tickets WHERE ticket_id = ?",
-			"DELETE FROM comments WHERE ticket_id = ? OR author_ticket = ?",
-			"DELETE FROM blockers WHERE ticket_id = ? OR blocker_id = ?",
-			"DELETE FROM events WHERE ticket_id = ? OR by_ticket = ?",
-			"DELETE FROM tickets WHERE id = ?",
-		} {
-			args := []any{n}
-			if strings.Contains(q, " OR ") {
-				args = []any{n, n}
-			}
-			if _, err := tx.NewRaw(q, args...).Exec(ctx); err != nil {
-				return err
-			}
+		if err := s.releaseWaiting(ctx, tx, by, t, n, opts); err != nil {
+			return err
 		}
-		return nil
+		return deleteRows(ctx, tx, n)
 	})
+}
+
+// releaseWaiting refuses deleting t while it holds up other tickets, or
+// unblocks them first when opts allows. A finished ticket holds nothing up.
+func (s *System) releaseWaiting(ctx context.Context, tx *sqlitex.Tx, by ident.Principal, t *tickets.Ticket, n int64, opts *tickets.DeleteOptions) error {
+	if !tickets.RemovalMayUnblock(t) {
+		return nil
+	}
+	var waiting []int64
+	err := tx.NewRaw(`SELECT b.ticket_id FROM blockers b JOIN tickets w ON w.id = b.ticket_id
+		WHERE b.blocker_id = ? AND w.status NOT IN (?, ?) ORDER BY b.ticket_id`,
+		n, tickets.StatusDone, tickets.StatusCancelled).Scan(ctx, &waiting)
+	if err != nil {
+		return fmt.Errorf("local: reading tickets waiting on %s: %w", t.ID, err)
+	}
+	if len(waiting) == 0 {
+		return nil
+	}
+	if opts == nil || !opts.UnblockWaiting {
+		ids := make([]string, len(waiting))
+		for i, w := range waiting {
+			ids[i] = string(s.ticketID(w))
+		}
+		return fmt.Errorf("%w: %s waits on %s", tickets.ErrWaitedOn, strings.Join(ids, ", "), t.ID)
+	}
+	a, err := s.actorFor(ctx, tx, by)
+	if err != nil {
+		return err
+	}
+	for _, w := range waiting {
+		if _, err := s.removeBlocker(ctx, tx, a, w, n); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// deleteRows removes ticket n and every row naming it. Comments and events
+// written on other tickets reference it through author_ticket/by_ticket, so
+// those go too, or the foreign keys block removing a ticket that ever
+// commented on its parent.
+func deleteRows(ctx context.Context, tx *sqlitex.Tx, n int64) error {
+	for _, q := range []string{
+		"DELETE FROM remote_comments WHERE ticket_id = ? OR author_ticket = ?",
+		"DELETE FROM remote_tickets WHERE ticket_id = ?",
+		"DELETE FROM comments WHERE ticket_id = ? OR author_ticket = ?",
+		"DELETE FROM blockers WHERE ticket_id = ? OR blocker_id = ?",
+		"DELETE FROM events WHERE ticket_id = ? OR by_ticket = ?",
+		"DELETE FROM tickets WHERE id = ?",
+	} {
+		args := []any{n}
+		if strings.Contains(q, " OR ") {
+			args = []any{n, n}
+		}
+		if _, err := tx.NewRaw(q, args...).Exec(ctx); err != nil {
+			return err
+		}
+	}
+	return nil
 }

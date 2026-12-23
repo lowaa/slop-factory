@@ -324,12 +324,27 @@ type TicketChange struct {
 	// move can't land without the comment that explains it, nor the comment
 	// without the move. It is judged as Comment judges one.
 	Comment *string
-	// ParentTicket is set by the daemon from the workflow row for a parent
-	// agent closing its child's ticket; ticketing has no other way to know
-	// the workflow parent of a human-filed task. It only supplies the
-	// parent relation for the narrow parent-close rule, never authority on
-	// its own.
+	// ParentTicket and InWorkflow are set in-process by slop-bot for a
+	// ticket in its team workflow, and never travel on the wire: a caller
+	// across it could otherwise claim a parent's authority. Ticketing has
+	// no other way to know the workflow, which only slop-bot keeps.
+	//
+	// ParentTicket is the workflow parent of the ticket, given for its
+	// parent agent closing it: the only parent the parent-close rule
+	// accepts. It is never authority on its own.
 	ParentTicket ident.TicketID
+	// InWorkflow holds the ticket to the workflow's rule that a ticket with
+	// open blockers can't be marked done; outside the workflow, one whose
+	// work is under way may be.
+	InWorkflow bool
+}
+
+// DeleteOptions are the user's settings a delete is made under.
+type DeleteOptions struct {
+	// UnblockWaiting deletes a ticket others wait on, unblocking them as a
+	// removed blocker would. Without it, such a delete is refused with
+	// ErrWaitedOn.
+	UnblockWaiting bool
 }
 
 // UrgentChange sets or clears the Urgent flag. Setting it records Reason;

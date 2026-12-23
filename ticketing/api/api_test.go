@@ -94,10 +94,10 @@ func TestEveryFieldComesBack(t *testing.T) {
 	nt := filled[tickets.NewTicket](t)
 	assert.Equal(t, nt, api.DecodeNew(sent(t, api.EncodeNew(nt))))
 	change := filled[tickets.TicketChange](t)
-	// ParentTicket is set by the daemon after it checks the workflow row, not
-	// carried on the wire: untrusted callers must not be able to claim a
-	// parent relation to close tickets they don't own.
-	change.ParentTicket = ""
+	// ParentTicket and InWorkflow are set in-process by slop-bot from its
+	// workflow rows, never carried on the wire: untrusted callers must not
+	// be able to claim a parent relation to close tickets they don't own.
+	change.ParentTicket, change.InWorkflow = "", false
 	assert.Equal(t, change, api.DecodeChange(sent(t, api.EncodeChange(change))))
 	assert.Empty(t, api.DecodeChange(sent(t, api.EncodeChange(&tickets.TicketChange{ParentTicket: "7"}))).ParentTicket, "a parent relation is not a wire field")
 	event := filled[tickets.TicketEvent](t)

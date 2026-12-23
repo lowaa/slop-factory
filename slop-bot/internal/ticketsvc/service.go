@@ -17,6 +17,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/agentspec"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/hosts"
+	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -68,6 +69,9 @@ type Options struct {
 	Autonomy Autonomy
 	// Teller is told, once per filling-up, that agents hit the budget.
 	Teller UserTeller
+	// Workflow says which tickets are in the team workflow, for the rules
+	// that apply only there; nil is none.
+	Workflow *teamflow.Membership
 }
 
 // Service applies slop-bot's ticket rules over a ticketing system.
@@ -225,6 +229,9 @@ const specEditAttempts = 5
 // between: otherwise each of two partial edits at once would undo the
 // other's field.
 func (s *Service) Update(ctx context.Context, by ident.Principal, id ident.TicketID, ch *tickets.TicketChange, spec *SpecChange) (*tickets.Ticket, error) {
+	if err := s.o.Workflow.Annotate(ctx, by, id, ch); err != nil {
+		return nil, err
+	}
 	if ch.Repos != nil {
 		if err := s.checkRepos(*ch.Repos); err != nil {
 			if theirs, readErr := s.othersToWork(ctx, id, ch.Needs); readErr != nil || !theirs {

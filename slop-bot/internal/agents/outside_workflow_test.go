@@ -1,0 +1,98 @@
+package agents_test
+
+import (
+	"context"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
+	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
+)
+
+// leftoverRow is the workflow row a ticket keeps after the workflow is
+// turned off: it must not bring the workflow's rules back.
+func (f *fixture) leftoverRow(id ident.TicketID) {
+	f.t.Helper()
+	_, err := f.state.Workflow.Ensure(context.Background(), &state.Workflow{TicketID: id, Kind: "task", Role: briefing.RoleDev, Stage: "dev_working"})
+	require.NoError(f.t, err)
+}
+
+// underWay walks ticket id on to in_progress.
+func (f *fixture) underWay(id ident.TicketID) {
+	f.t.Helper()
+	for _, st := range []tickets.Status{tickets.StatusOpen, tickets.StatusInProgress} {
+		if f.ticket(id).Status == tickets.StatusInProgress {
+			return
+		}
+		_, err := f.tickets.Update(context.Background(), ident.UserPrincipal(), id, &tickets.TicketChange{Status: new(st)})
+		require.NoError(f.t, err)
+	}
+}
+
+// Outside the workflow a ticket comment of "merge" is a go-ahead only as a
+// tell of it is: to an agent waiting on one.
+func TestOutsideTheWorkflowAMergeCommentGrantsOnlyAnAgentWaitingToMerge(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	ctx := f.ctx()
+	s, tk, by := f.startedAgent("t", nil)
+	f.leftoverRow(tk.ID)
+
+	f.mgr.NoticeComment(ctx, ident.UserPrincipal(), tk.ID, "merge")
+	assert.False(t, f.mergeGranted(tk.ID), "the agent is working: \"merge\" is just a comment")
+
+	f.turn(s, func() { require.NoError(t, f.mgr.ReadyToMerge(ctx, by, "")) })
+	f.await(agents.EventState, func(e *state.Event) bool { return e.Agent == by.Agent && toState(state.StateWaitingMerge)(e) })
+	f.mgr.NoticeComment(ctx, ident.UserPrincipal(), tk.ID, "don't merge yet")
+	assert.False(t, f.mergeGranted(tk.ID), "only the bare word")
+	f.mgr.NoticeComment(ctx, ident.UserPrincipal(), tk.ID, "Merge.")
+	assert.True(t, f.mergeGranted(tk.ID), "waiting on the go-ahead")
+}
+
+// Outside the workflow an agent finishes its ticket's work while the
+// ticket is blocked, as before the workflow.
+func TestOutsideTheWorkflowAnAgentFinishesItsBlockedTicketUnderWay(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	ctx := f.ctx()
+	s, tk, by := f.startedAgent("t", nil)
+	f.leftoverRow(tk.ID)
+	f.underWay(tk.ID)
+	blocker, err := f.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "blocker"})
+	require.NoError(t, err)
+	_, err = f.tickets.AddBlocker(ctx, ident.UserPrincipal(), tk.ID, blocker.ID)
+	require.NoError(t, err)
+	assert.Contains(t, f.user(s).Text, "blocked", "the agent hears of its blocker first")
+
+	f.turn(s, func() { require.NoError(t, f.mgr.Done(ctx, by, "shipped")) })
+	f.await(agents.EventFinished, of(by.Agent))
+	assert.Equal(t, tickets.StatusDone, f.ticket(tk.ID).Status)
+}
+
+// In the workflow the same agent is held back until its blockers are done.
+func TestInTheWorkflowABlockedTicketCantBeFinished(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, roleCfg)
+	ctx := f.ctx()
+	tk := f.workflowTask("blocked dev work")
+	f.await(agents.EventSpawned, heldFor(tk.ID))
+	f.mgr.WaitStarts()
+	s := f.session()
+	f.user(s)
+	dev := f.agentFor(tk.ID)
+	f.underWay(tk.ID)
+	blocker, err := f.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "blocker"})
+	require.NoError(t, err)
+	_, err = f.tickets.AddBlocker(ctx, ident.UserPrincipal(), tk.ID, blocker.ID)
+	require.NoError(t, err)
+
+	f.roleTurn(s, func() {
+		require.ErrorIs(t, f.mgr.Done(ctx, ident.AgentPrincipal(dev.ID, tk.ID), "shipped"), agents.ErrCantFinish)
+	})
+	assert.Equal(t, tickets.StatusInProgress, f.ticket(tk.ID).Status)
+}

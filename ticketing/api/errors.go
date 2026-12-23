@@ -60,6 +60,7 @@ var codes = []code{
 	{tickets.ErrInvalidTransition, "invalid_transition", connect.CodeFailedPrecondition},
 	{tickets.ErrCycle, "cycle", connect.CodeFailedPrecondition},
 	{tickets.ErrBlocked, "blocked", connect.CodeFailedPrecondition},
+	{tickets.ErrWaitedOn, "waited_on", connect.CodeFailedPrecondition},
 	{tickets.ErrStatusChanged, "status_changed", connect.CodeAborted},
 	{tickets.ErrSpecChanged, "spec_changed", connect.CodeAborted},
 	{tickets.ErrVersionChanged, "version_changed", connect.CodeAborted},

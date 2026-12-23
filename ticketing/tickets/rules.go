@@ -44,6 +44,10 @@ var (
 	// holds.
 	ErrClaimed = errors.New("tickets: another machine holds the ticket's claim")
 
+	// ErrWaitedOn refuses deleting a ticket others wait on: deleting it
+	// would silently unblock them (DeleteOptions.UnblockWaiting).
+	ErrWaitedOn = errors.New("tickets: other tickets wait on this one")
+
 	// ErrRequestReused refuses a write whose request id (WithRequestID)
 	// already names a different one.
 	ErrRequestReused = fmt.Errorf("%w: the request id was used for a different write", ErrInvalid)
@@ -181,10 +185,9 @@ func CheckChange(by ident.Principal, cfg *Config, cur *Ticket, change *TicketCha
 	if err := CheckPrincipal(by); err != nil {
 		return err
 	}
-	parent := cur.Parent
-	if parent == "" {
-		parent = change.ParentTicket
-	}
+	// Only the workflow's parent counts: an agent that filed a ticket
+	// outside the workflow moves only its own ticket's status.
+	parent := change.ParentTicket
 	if err := checkPreconditions(by, cur, change); err != nil {
 		return err
 	}
@@ -193,7 +196,7 @@ func CheckChange(by ident.Principal, cfg *Config, cur *Ticket, change *TicketCha
 	// it isn't refused for the ticket having become uneditable.
 	retried := TicketChange{
 		Status: change.Status, IfStatus: change.IfStatus, IfAgent: change.IfAgent, IfVersion: change.IfVersion,
-		Comment: change.Comment,
+		Comment: change.Comment, ParentTicket: change.ParentTicket, InWorkflow: change.InWorkflow,
 	}
 	if change.Status != nil && *change.Status == cur.Status && *change == retried {
 		return nil
@@ -233,7 +236,7 @@ func checkStatusChange(by ident.Principal, cur *Ticket, change *TicketChange, pa
 	parentClose := !by.IsUser() && *change.Status == StatusDone && parent == by.Ticket &&
 		onlyStatusComment(change) && unfinishedWork(cur.Status)
 	if !parentClose {
-		return checkTransition(cur, *change.Status)
+		return checkTransition(cur, *change.Status, change.InWorkflow)
 	}
 	if len(cur.BlockedBy) > 0 {
 		return fmt.Errorf("%w: %s waits on %d open blocker(s)", ErrBlocked, cur.ID, len(cur.BlockedBy))
@@ -347,7 +350,7 @@ func onlyStatusComment(c *TicketChange) bool {
 		c.Urgent == nil && c.Background == nil && c.Repos == nil
 }
 
-func checkTransition(cur *Ticket, to Status) error {
+func checkTransition(cur *Ticket, to Status, inWorkflow bool) error {
 	if !to.Valid() {
 		return fmt.Errorf("%w: unknown status %q", ErrInvalid, to)
 	}
@@ -360,7 +363,10 @@ func checkTransition(cur *Ticket, to Status) error {
 	if to == StatusInProgress && cur.Status != StatusInProgress && len(cur.BlockedBy) > 0 {
 		return fmt.Errorf("%w: %s waits on %d open blocker(s)", ErrBlocked, cur.ID, len(cur.BlockedBy))
 	}
-	if to == StatusDone && cur.Status != StatusDone && len(cur.BlockedBy) > 0 {
+	// Outside the workflow a ticket gets to done only from in_progress, as
+	// the table has it, so work already under way can still finish; the
+	// workflow holds a blocked ticket back from done wherever it is.
+	if inWorkflow && to == StatusDone && cur.Status != StatusDone && len(cur.BlockedBy) > 0 {
 		return fmt.Errorf("%w: %s waits on %d open blocker(s)", ErrBlocked, cur.ID, len(cur.BlockedBy))
 	}
 	return nil

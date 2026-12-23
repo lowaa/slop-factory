@@ -311,3 +311,21 @@ func TestOpenProjectionReportsAnUnusableDatabase(t *testing.T) {
 	_, err := local.OpenProjection(t.Context(), &local.Options{Path: t.TempDir(), Clock: clock.NewFake(t0), Logger: slog.New(slog.DiscardHandler)})
 	require.Error(t, err)
 }
+
+// Deleting slop-bot's copy forgets the remote name too: the next sync of
+// the issue imports it afresh, under the same id, rather than reconcile a
+// ticket that is gone.
+func TestDeletingAProjectedTicketLetsTheIssueBeImportedAgain(t *testing.T) {
+	t.Parallel()
+	p := projection(t)
+	tk := importedWith(t, p, &tickets.NewTicket{Title: "from the issue"})
+	require.NoError(t, p.Delete(t.Context(), ident.UserPrincipal(), tk.ID, nil))
+	_, ok := p.Link(tk.ID)
+	assert.False(t, ok)
+	_, err := p.Get(t.Context(), tk.ID)
+	require.ErrorIs(t, err, tickets.ErrNotFound)
+
+	again := importedWith(t, p, &tickets.NewTicket{Title: "from the issue"})
+	assert.Equal(t, tk.ID, again.ID)
+	assert.Empty(t, again.Comments, "a fresh history")
+}

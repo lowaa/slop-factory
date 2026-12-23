@@ -40,6 +40,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/reviews"
 	"github.com/lowaa/slop-factory/slop-bot/internal/shutdown"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/backends"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ticketsvc"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript/store"
@@ -428,6 +429,7 @@ func (d *Daemon) routes() {
 	svc := ticketsvc.New(&ticketsvc.Options{
 		Tickets: d.tickets, Config: d.live, User: d.user, Machine: d.machine, Loaded: d.loaded,
 		Live: liveAgents{d.state.Agents}, Autonomy: auto, Teller: d.agents,
+		Workflow: teamflow.New(d.state.Workflow, func() bool { return d.live.Current().Workflow.Enabled }),
 	})
 	var githubProjects map[string]string
 	if o.Config.Ticketing.System == "github" {
