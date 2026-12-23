@@ -36,7 +36,7 @@ repo's `go.work`. Tests use go-server-kit's `clock` package's fake clock, never
 | `internal/harness` | the `AIHarness` and `Conversation` interfaces, and the kits and implementations below |
 | `internal/worktree`, `internal/gitx` | per-ticket worktrees and the git command runner |
 | `internal/transcript` | the common transcript model, a library over the harnesses' readers, and the retained-copy archive |
-| `internal/doctor`, `internal/setup`, `internal/service` | `doctor`, `install`'s config and briefing stubs, and the systemd and launchd managers |
+| `internal/doctor`, `internal/setup`, `internal/service` | `doctor`, `install`'s config and briefing stubs, and the daemon's service, which go-service-kit installs and controls |
 | `internal/upgrade` | `upgrade-build`'s sparse checkout, build, database copies, binary swap and rollback command; `upgradetest` is the fixture repo its tests build |
 | `internal/scriptedmodel` | a model server that plays back a script (see its README) |
 | `internal/lifecycle` | components with ordered `Start` and `Stop` |

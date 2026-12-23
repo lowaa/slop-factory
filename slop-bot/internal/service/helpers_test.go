@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lowaa/go-service-kit/servicekittest"
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
@@ -18,13 +19,22 @@ import (
 
 const testUID = 1000
 
+// awkwardHome has the characters the unit and plist must escape in a path:
+// a space (word splitting), % (systemd specifiers), $ (left literal in the
+// executable path) and & < > (XML). systemd refuses quotes and backslashes
+// in an executable path outright, so those go in awkwardPATH, through the
+// quoted Environment= values.
+const awkwardHome = `a b%h$x&<>`
+
+const awkwardPATH = `:/opt/q"x\y/bin:relative:/usr/bin`
+
 // fixture is a Manager over a temp home and a fake runner. Everything it
 // writes is under root.
 type fixture struct {
 	root, home string
-	runner     *servicetest.Runner
+	runner     *servicekittest.Runner
 	opts       *service.Options
-	mgr        service.Manager
+	mgr        *service.Manager
 }
 
 type fixtureOpts struct {
@@ -94,16 +104,6 @@ func newFixture(t *testing.T, fo *fixtureOpts) *fixture {
 	f.mgr, err = service.New(f.opts)
 	require.NoError(t, err)
 	return f
-}
-
-// stable swaps the temp root for a fixed one, so rendered files compare
-// against golden copies.
-func (f *fixture) stable(s string) string {
-	fixed := "/home"
-	if f.opts.OS == "darwin" {
-		fixed = "/Users"
-	}
-	return strings.ReplaceAll(s, f.root, fixed)
 }
 
 func readFile(t *testing.T, path string) string {

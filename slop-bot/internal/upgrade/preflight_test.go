@@ -10,8 +10,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/doctor/doctortest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
-	"github.com/lowaa/slop-factory/slop-bot/internal/service/servicetest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/upgrade"
 )
 
@@ -29,7 +29,7 @@ func (g *fakeGit) Run(_ context.Context, _ string, args ...string) (string, erro
 
 // goAt is a runner whose PATH finds go at path, or no go when path is "".
 type goAt struct {
-	*servicetest.Runner
+	*doctortest.Commands
 	path string
 }
 
@@ -44,9 +44,9 @@ const fakeGo = "/opt/go/bin/go"
 
 // goAnswering is a runner whose go answers `env GOVERSION` with res.
 func goAnswering(res *execx.Result) goAt {
-	r := servicetest.NewRunner()
-	r.Answer(fakeGo+" -C / env GOVERSION", res)
-	return goAt{Runner: r, path: fakeGo}
+	r := doctortest.NewCommands()
+	r.Answer("go -C / env GOVERSION", res)
+	return goAt{Commands: r, path: fakeGo}
 }
 
 func newBuilder(t *testing.T, git upgrade.Git, runner execx.Runner) *upgrade.Builder {
@@ -80,8 +80,8 @@ func TestPreflightRefusesMissingOrOldTools(t *testing.T) {
 		{"git missing", &fakeGit{err: errors.New("git binary not found")}, goOK, "git binary not found"},
 		{"git too old", &fakeGit{version: "git version 2.35.1\n"}, goOK, "git 2.35.1 is too old"},
 		{"git unreadable", &fakeGit{version: "who knows\n"}, goOK, `can't read git's version from "who knows"`},
-		{"go missing", &fakeGit{version: "git version 2.55.0\n"}, goAt{Runner: servicetest.NewRunner()}, "go isn't on PATH"},
-		{"go relative", &fakeGit{version: "git version 2.55.0\n"}, goAt{Runner: servicetest.NewRunner(), path: "bin/go"},
+		{"go missing", &fakeGit{version: "git version 2.55.0\n"}, goAt{Commands: doctortest.NewCommands()}, "go isn't on PATH"},
+		{"go relative", &fakeGit{version: "git version 2.55.0\n"}, goAt{Commands: doctortest.NewCommands(), path: "bin/go"},
 			"not an absolute path"},
 		{"go failing", &fakeGit{version: "git version 2.55.0\n"}, goFails, "go: broken"},
 	} {
