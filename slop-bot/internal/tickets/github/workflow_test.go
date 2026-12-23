@@ -109,12 +109,12 @@ func TestWorkflowStatusErrorPathsAndCancel(t *testing.T) {
 		assert.Contains(t, f.writes, `PATCH repos/one/app/issues/42 {"state":"closed","state_reason":"not_planned"}`)
 	})
 	t.Run("patch failure and bad responses", func(t *testing.T) {
-		s, f, a := setupWorkflowIssue(t)
+		s, f, _ := setupWorkflowIssue(t)
 		f.reply("PATCH "+left+"/42", errors.New("boom"))
 		_, err := s.ChangeWorkflow(ctx, u, "alpha:42", &done)
 		require.ErrorContains(t, err, "boom")
 
-		s, f, a = setupWorkflowIssue(t)
+		s, f, a := setupWorkflowIssue(t)
 		wrong := a
 		wrong.Number = 43
 		f.reply("PATCH "+left+"/42", wrong)
