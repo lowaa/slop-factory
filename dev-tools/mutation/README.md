@@ -116,8 +116,9 @@ mutant reruns them.
   net, and `-failfast` stops no test already started, which in a suite of
   parallel tests is all of them. A project can make its tests fail fast
   under a switch in `mutation_baseline/env`: `slop-bot`'s
-  `SLOP_BOT_MUTATION=1` shortens its tests' limit on each wait, and ends
-  `internal/agents`' test binary at the first failure.
+  `SLOP_BOT_MUTATION=1` shortens its tests' limit on each wait, ends
+  `internal/agents`' test binary at the first failure, and has `agentfsm`
+  skip its exhaustive exploration when a quicker test already fails.
 - One package may take `MUTATION_PACKAGE_TIMEOUT` seconds (default **7200**) in
   all; past that the run says how many mutants it decided and the package
   counts as not measured (2), not a quiet partial result. Gremlins gets 30s
@@ -175,8 +176,8 @@ Limits to know: a project must build from its own directory with `GOWORK=off`
 mutant over the source at build time, so a test that reads its package's `.go`
 files sees the original; its tests run in the module itself, several at once,
 so they mustn't write there; and it walks the directory it is given,
-subdirectories too, so `mutation.sh` keeps only the files directly in each
-package, which each subdirectory's own run covers. Tests that live in another
+subdirectories too, so `mutation.sh` excludes them (`--exclude-files /`): each
+subdirectory's own run covers it. Tests that live in another
 package (a shared conformance suite, as `ticketing/conformance`, which
 `ticketing/local` runs) don't kill the mutants of the
 package they exercise. A suite the package's own tests call (local's) counts;
