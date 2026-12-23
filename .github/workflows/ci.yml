@@ -207,8 +207,8 @@ jobs:
       - run: slop-bot/test.sh
       - run: go test -tags cli_only ./slop-bot/internal/cli -run TestNoAppInCLIOnlyBuild
       - run: npx playwright install --with-deps chromium
-      - run: npm run test:e2e -w slop-bot/frontend
-      - run: npm run test:upgrade -w slop-bot/frontend
+      - run: npm run test:e2e -w slop-bot/web-console
+      - run: npm run test:upgrade -w slop-bot/web-console
 
   # The kanban UI (slop-bot/web): types, build and its browser tests, against
   # a mocked API.
