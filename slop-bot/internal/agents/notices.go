@@ -91,33 +91,17 @@ func (s *noticeSettler) settle(ctx context.Context) {
 		s.warn(ctx, err)
 		return
 	}
-	var reminders, decisions, merges []*state.Notice
-	var ids []ident.TicketID
-	for i := range unread {
-		n := &unread[i]
-		if n.Kind != state.KindSystem {
-			continue
-		}
-		if IsAskReminder(n.Body) {
-			reminders = append(reminders, n)
-		} else if id, ok := decisionNotice.of(n.Body); ok {
-			n.Ticket = id
-			decisions, ids = append(decisions, n), append(ids, id)
-		} else if id, ok := mergeNotice.of(n.Body); ok {
-			n.Ticket = id
-			merges, ids = append(merges, n), append(ids, id)
-		}
-	}
+	n := sortNotices(unread)
 	var over []int64
-	if len(reminders) > 0 {
-		found, err := s.answered(ctx, reminders)
+	if len(n.reminders) > 0 {
+		found, err := s.answered(ctx, n.reminders)
 		if err != nil {
 			s.warn(ctx, err)
 		}
 		over = append(over, found...)
 	}
-	if len(ids) > 0 {
-		found, err := s.decided(ctx, ids, decisions, merges)
+	if len(n.tickets) > 0 {
+		found, err := s.decided(ctx, n)
 		if err != nil {
 			s.warn(ctx, err)
 		}
@@ -126,6 +110,33 @@ func (s *noticeSettler) settle(ctx context.Context) {
 	if _, err := s.messages.MarkRead(ctx, state.UserParty, over); err != nil {
 		s.warn(ctx, err)
 	}
+}
+
+// sortedNotices are the unread notices that can be settled, by what settles
+// them. tickets are those of the decisions and merges.
+type sortedNotices struct {
+	reminders, decisions, merges []*state.Notice
+	tickets                      []ident.TicketID
+}
+
+func sortNotices(unread []state.Notice) *sortedNotices {
+	out := &sortedNotices{}
+	for i := range unread {
+		n := &unread[i]
+		if n.Kind != state.KindSystem {
+			continue
+		}
+		if IsAskReminder(n.Body) {
+			out.reminders = append(out.reminders, n)
+		} else if id, ok := decisionNotice.of(n.Body); ok {
+			n.Ticket = id
+			out.decisions, out.tickets = append(out.decisions, n), append(out.tickets, id)
+		} else if id, ok := mergeNotice.of(n.Body); ok {
+			n.Ticket = id
+			out.merges, out.tickets = append(out.merges, n), append(out.tickets, id)
+		}
+	}
+	return out
 }
 
 func (s *noticeSettler) warn(ctx context.Context, err error) {
@@ -155,10 +166,10 @@ func (s *noticeSettler) answered(ctx context.Context, reminders []*state.Notice)
 	return over, nil
 }
 
-// decided are the notices whose ticket, one of ids, has left its discussion
-// or whose merge is over.
-func (s *noticeSettler) decided(ctx context.Context, ids []ident.TicketID, decisions, merges []*state.Notice) ([]int64, error) {
-	ts, err := tickets.ListAll(ctx, s.tickets, &tickets.Query{IDs: ids})
+// decided are the notices whose ticket has left its discussion or whose merge
+// is over.
+func (s *noticeSettler) decided(ctx context.Context, sorted *sortedNotices) ([]int64, error) {
+	ts, err := tickets.ListAll(ctx, s.tickets, &tickets.Query{IDs: sorted.tickets})
 	if err != nil {
 		return nil, err
 	}
@@ -167,12 +178,12 @@ func (s *noticeSettler) decided(ctx context.Context, ids []ident.TicketID, decis
 		byID[t.ID] = t
 	}
 	var over []int64
-	for _, n := range decisions {
+	for _, n := range sorted.decisions {
 		if t := byID[n.Ticket]; t == nil || t.Status != tickets.StatusDiscussion {
 			over = append(over, n.ID)
 		}
 	}
-	if len(merges) == 0 {
+	if len(sorted.merges) == 0 {
 		return over, nil
 	}
 	list, err := s.agents.ListLive(ctx)
@@ -183,7 +194,7 @@ func (s *noticeSettler) decided(ctx context.Context, ids []ident.TicketID, decis
 	for _, a := range list {
 		live[state.AgentParty(a.ID)] = a
 	}
-	for _, n := range merges {
+	for _, n := range sorted.merges {
 		done, err := s.mergeOver(ctx, n, byID[n.Ticket], live[n.From])
 		if err != nil {
 			return over, err
