@@ -133,13 +133,10 @@ func ready(ctx context.Context, t *testing.T, conv harness.Conversation) {
 	for {
 		ev, open := waitFor(ctx, t, eventOrClose(conv), "waiting for ready").get()
 		require.True(t, open, "events closed waiting for ready")
-		switch ev.Kind {
-		case harness.Ready:
+		require.NotContainsf(t, []harness.EventKind{harness.TurnStarted, harness.TurnEnded, harness.Exited}, ev.Kind,
+			"%s came before ready (%v)", ev.Kind, ev.Err)
+		if ev.Kind == harness.Ready {
 			return
-		case harness.TurnStarted, harness.TurnEnded:
-			require.FailNowf(t, "a turn before ready", "%s came before ready", ev.Kind)
-		case harness.Exited:
-			require.FailNowf(t, "exited", "waiting for ready, the harness exited: %v", ev.Err)
 		}
 	}
 }
@@ -584,34 +581,24 @@ func testSlowConsumer(t *testing.T, s *Subject) {
 	}
 }
 
-// drain reads Events until it closes, returning what came.
-func drain(ctx context.Context, t *testing.T, conv harness.Conversation) []harness.Event {
+// drain reads Events until it closes, returning the kinds that came.
+func drain(ctx context.Context, t *testing.T, conv harness.Conversation) []harness.EventKind {
 	t.Helper()
-	var evs []harness.Event
+	var kinds []harness.EventKind
 	for {
 		ev, open := waitFor(ctx, t, eventOrClose(conv), "Events to close").get()
 		if !open {
-			return evs
+			return kinds
 		}
-		evs = append(evs, ev)
+		kinds = append(kinds, ev.Kind)
 	}
-}
-
-func texts(msgs []*harness.Message) []string {
-	out := make([]string, 0, len(msgs))
-	for _, m := range msgs {
-		out = append(out, m.Text)
-	}
-	return out
 }
 
 // The agent's answer reaches the consumer as Text, between its turn's
 // TurnStarted and TurnEnded: what the core shows and summarises of a turn
-// is what came inside its brackets.
+// is what came inside its brackets. A driver with no text events still
+// brackets the turn.
 func testReplyText(t *testing.T, s *Subject) {
-	if s.NoTextEvents {
-		t.Skip("the driver reports no text in its events")
-	}
 	ctx := ctxFor(t, s)
 	conv := start(ctx, t, s, nil)
 	require.NoError(t, s.Puppet.Reply(ctx, "the answer is FIG"))
@@ -621,21 +608,19 @@ func testReplyText(t *testing.T, s *Subject) {
 	for {
 		ev, open := waitFor(ctx, t, eventOrClose(conv), "the turn's events").get()
 		require.True(t, open, "events closed in the turn")
-		switch ev.Kind {
-		case harness.TurnStarted:
-			inTurn = true
-		case harness.Text:
-			require.True(t, inTurn, "text %q came outside a turn", ev.Text)
+		inTurn = inTurn || ev.Kind == harness.TurnStarted
+		require.Falsef(t, ev.Kind == harness.Text && !inTurn, "text %q came outside a turn", ev.Text)
+		if ev.Kind == harness.Text {
 			said.WriteString(ev.Text)
-		case harness.Exited:
-			require.FailNowf(t, "exited", "in the turn, the harness exited: %v", ev.Err)
 		}
 		if ev.Kind == harness.TurnEnded {
 			assert.Equal(t, harness.TurnCompleted, ev.Outcome)
 			break
 		}
 	}
-	assert.Contains(t, said.String(), "the answer is FIG")
+	if !s.NoTextEvents {
+		assert.Contains(t, said.String(), "the answer is FIG")
+	}
 }
 
 // A session killed after a completed turn resumes by its id with that turn
@@ -671,7 +656,7 @@ func testNothingUndelivered(t *testing.T, s *Subject) {
 	require.NoError(t, s.Puppet.Received(ctx, "one turn's worth", false))
 	require.NoError(t, conv.Stop(ctx, false))
 	drain(ctx, t, conv)
-	assert.Empty(t, texts(conv.Undelivered()))
+	assert.Empty(t, conv.Undelivered())
 }
 
 // The daemon's shutdown gives a graceful Stop a deadline: when it passes
@@ -713,9 +698,7 @@ func testAdopt(t *testing.T, s *Subject) {
 	lasting, ok := conv.(harness.Lasting)
 	require.True(t, ok, "a harness that adopts has Lasting conversations")
 	require.NoError(t, lasting.Close())
-	for _, ev := range drain(ctx, t, conv) {
-		assert.NotEqual(t, harness.Exited, ev.Kind, "a let-go session hasn't exited")
-	}
+	assert.NotContains(t, drain(ctx, t, conv), harness.Exited, "a let-go session hasn't exited")
 
 	adopted, err := adopt(ctx, ws.Agent, ref.ID)
 	require.NoError(t, err)
