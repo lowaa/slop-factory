@@ -26,10 +26,15 @@ var feedTests = []test{
 	{"Feed/AFinishedTicketIsNeverUnblocked", testFeedNoUnblockForFinished},
 	{"Feed/NoOpsAndRefusalsRecordNothing", testFeedNoOps},
 	{"Feed/AChangesCommentComesWithItsEvent", testFeedChangeComment},
-	{"Feed/AReleasedClaimIsOnTheFeed", testFeedReleased},
 	{"Feed/Lifecycle", testFeedLifecycle},
 	{"Feed/HealthyWhileItReads", testFeedHealthy},
 	{"Feed/StopWhileTheConsumerIsAway", testFeedStopWhileBlocked},
+}
+
+// releaseTests are apart from feedTests only because a server built before
+// releases were on the feed is still held to the rest (RunReleases).
+var releaseTests = []test{
+	{"Feed/AReleasedClaimIsOnTheFeed", testFeedReleased},
 }
 
 // seen is an event without its cursor and time, for comparing.

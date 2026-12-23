@@ -67,6 +67,7 @@ func TestConformance(t *testing.T) {
 	t.Parallel()
 	conformance.Run(t, newConformanceBackend)
 	conformance.RunSharing(t, newConformanceBackend)
+	conformance.RunReleases(t, newConformanceBackend)
 }
 
 // One SQLite writer makes one order across tickets, which local mode keeps.

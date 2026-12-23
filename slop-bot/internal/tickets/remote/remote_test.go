@@ -115,6 +115,7 @@ func TestConformance(t *testing.T) {
 	}
 	conformance.Run(t, backend)
 	conformance.RunSharing(t, backend)
+	conformance.RunReleases(t, backend)
 }
 
 // flaky is a proxy that loses what the server answers, or refuses to carry

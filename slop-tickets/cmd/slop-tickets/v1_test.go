@@ -42,7 +42,12 @@ func TestTheLastBuildOnConnectV1(t *testing.T) {
 		suite, err := os.ReadFile("against_test.go")
 		require.NoError(t, err)
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "against_test.go"), suite, 0o600))
-		cmd := exec.CommandContext(t.Context(), "go", "test", "-count=1", "-v", "-run", "^TestAgainst$", ".")
+		// Its contract has releases off the feed, as this server's no longer
+		// does: its client hears one as an event of a kind it doesn't know,
+		// which it acts on like any (slop-bot's
+		// TestAnEventOfAKindNotKnownHereIsActedOn).
+		cmd := exec.CommandContext(t.Context(), "go", "test", "-count=1", "-v", "-run", "^TestAgainst$",
+			"-skip", "^TestAgainst/contract/Feed/NoOpsAndRefusalsRecordNothing$", ".")
 		cmd.Dir, cmd.Env = dir, append(cmd.Environ(), serverEnv+"="+build(t, "../.."))
 		out, err := cmd.CombinedOutput()
 		require.NoError(t, err, "%s", out)
