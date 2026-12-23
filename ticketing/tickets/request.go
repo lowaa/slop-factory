@@ -9,7 +9,8 @@ type requestIDKey struct{}
 // answers with what it did, rather than do it twice. Without it a client
 // can't retry a Create or a Comment whose reply was lost. An id names one
 // write: reusing it for another is ErrRequestReused. A system may forget ids
-// once they are old. Local systems, whose replies can't be lost, ignore it.
+// once they are old; local systems remember them for as long as a machine
+// write is kept.
 func WithRequestID(ctx context.Context, id string) context.Context {
 	return context.WithValue(ctx, requestIDKey{}, id)
 }

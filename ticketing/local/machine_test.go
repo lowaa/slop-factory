@@ -1,6 +1,7 @@
 package local_test
 
 import (
+	"bytes"
 	"context"
 	"io/fs"
 	"log/slog"
@@ -18,6 +19,7 @@ import (
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/local"
 	"github.com/lowaa/slop-factory/ticketing/sqlitex"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex/sqlitextest"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
@@ -504,4 +506,79 @@ func TestOneOfTwoMachinesClaims(t *testing.T) {
 		}
 	}
 	assert.Equal(t, 1, won)
+}
+
+// Local mode's request ids expire on reopen, since the server's
+// PruneMachines never runs for a local tickets.db.
+func TestLocalRequestIdsArePrunedAfterAWeek(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	b := newBackend(t, &tickets.Config{})
+	s := b.open(t)
+	tk, err := s.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "x"})
+	require.NoError(t, err)
+	reqCtx := tickets.WithRequestID(ctx, "old-request")
+	_, err = s.Update(reqCtx, ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Title: new("y")})
+	require.NoError(t, err)
+	_, err = s.Update(reqCtx, ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Title: new("z")})
+	require.ErrorIs(t, err, tickets.ErrRequestReused)
+	require.NoError(t, s.Close())
+
+	b.clock.(interface{ Advance(time.Duration) }).Advance(8 * 24 * time.Hour)
+	s2 := b.open(t)
+	_, err = s2.Update(reqCtx, ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Title: new("z")})
+	require.NoError(t, err, "the old request id was pruned")
+
+	require.NoError(t, sqlitextest.Exec(t, s2.DB(), `DROP TABLE machine_writes`))
+	require.Error(t, s2.PruneRequests(ctx, time.Now()), "a failed prune reports the error")
+}
+
+// A server opens the store with its own, longer retention: opening it must
+// not delete request ids sooner than that.
+func TestRequestRetentionKeepsRequestIDsLonger(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "tickets.db")
+	clk := clock.NewFake(t0)
+	open := func() *local.System {
+		s, err := local.Open(ctx, &local.Options{Path: path, Logger: slog.New(slog.DiscardHandler), Clock: clk, RequestRetention: 30 * 24 * time.Hour})
+		require.NoError(t, err)
+		return s
+	}
+	s := open()
+	tk, err := s.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "x"})
+	require.NoError(t, err)
+	reqCtx := tickets.WithRequestID(ctx, "server-request")
+	_, err = s.Update(reqCtx, ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Title: new("y")})
+	require.NoError(t, err)
+	require.NoError(t, s.Close())
+
+	clk.Advance(8 * 24 * time.Hour)
+	s2 := open()
+	_, err = s2.Update(reqCtx, ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Title: new("z")})
+	require.ErrorIs(t, err, tickets.ErrRequestReused, "eight days is inside the server's retention")
+	require.NoError(t, s2.Close())
+
+	clk.Advance(23 * 24 * time.Hour)
+	s3 := open()
+	_, err = s3.Update(reqCtx, ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Title: new("z")})
+	require.NoError(t, err, "thirty-one days is past the server's retention")
+	require.NoError(t, s3.Close())
+}
+
+// Open logs a prune that fails instead of dropping it.
+func TestOpenLogsAFailedRequestPrune(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "tickets.db")
+	s, err := local.Open(ctx, &local.Options{Path: path, Logger: slog.New(slog.DiscardHandler), Clock: clock.NewFake(t0)})
+	require.NoError(t, err)
+	require.NoError(t, sqlitextest.Exec(t, s.DB(), `DROP TABLE machine_writes`))
+	require.NoError(t, s.Close())
+
+	var logs bytes.Buffer
+	s2, err := local.Open(ctx, &local.Options{Path: path, Logger: slog.New(slog.NewTextHandler(&logs, nil)), Clock: clock.NewFake(t0)})
+	require.NoError(t, err)
+	require.NoError(t, s2.Close())
+	assert.Contains(t, logs.String(), "pruning request ids")
 }

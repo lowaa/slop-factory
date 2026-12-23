@@ -90,6 +90,7 @@ func (a *app) serve() *cobra.Command {
 			defer func() { _ = l.Close() }()
 			store, err := local.Open(c.Context(), &local.Options{
 				Path: a.db, Config: tickets.Config{AgentsMaySetUrgent: urgent}, Logger: log, Clock: clock.Real{},
+				RequestRetention: server.Keep,
 			})
 			if err != nil {
 				return err
@@ -138,7 +139,7 @@ func (a *app) store(ctx context.Context, fn func(s *local.System) error) error {
 	if _, err := os.Stat(a.db); err != nil {
 		return fmt.Errorf("no tickets database: %w", err)
 	}
-	s, err := local.Open(ctx, &local.Options{Path: a.db, Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{}})
+	s, err := local.Open(ctx, &local.Options{Path: a.db, Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{}, RequestRetention: server.Keep})
 	if err != nil {
 		return err
 	}
