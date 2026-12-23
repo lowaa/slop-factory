@@ -24,7 +24,7 @@ const (
 
 // LiveKeys are the keys a reload applies, in the order it reports them.
 var LiveKeys = []string{KeyDefaultHarness, KeyHarnesses, KeyRepos, KeyRepoRoots, KeyDebtEnabled, KeyDoctorRequire, KeyHost,
-	KeySafeLinkedDeletion, KeySafeGitHubDeletion}
+	KeySafeLinkedDeletion, KeySafeGitHubDeletion, KeyGitHubCommentAuthors}
 
 // ErrInvalidReload is a reload whose result wouldn't validate: the new
 // file's live keys against the settings that wait for a restart.
@@ -101,6 +101,7 @@ func (c *Config) Reload(next *Config) (*Reload, error) {
 	}
 	out.Repos, out.RepoRoots = next.Repos, next.RepoRoots
 	out.Debt = next.Debt
+	out.Web.GitHubCommentAuthors = next.Web.GitHubCommentAuthors
 	out.Doctor = next.Doctor
 	out.Host = next.Host
 	out.Ticketing.SafeLinkedTicketDeletion = next.Ticketing.SafeLinkedTicketDeletion
@@ -127,7 +128,7 @@ func (c *Config) Reload(next *Config) (*Reload, error) {
 		r.Applied = append(r.Applied, Change{Key: KeyDefaultHarness, What: Changed, Old: base.DefaultHarness, New: next.DefaultHarness})
 	}
 	r.Applied = append(r.Applied, diff(KeyHarnesses, base.Harnesses, next.Harnesses)...)
-	r.Applied = append(r.Applied, repoChanges(base.Repos, next.Repos)...)
+	r.Applied = append(r.Applied, repoChanges(withoutCommentAuthors(base.Repos), withoutCommentAuthors(next.Repos))...)
 	if !slices.Equal(base.RepoRoots, next.RepoRoots) {
 		r.Applied = append(r.Applied, Change{Key: KeyRepoRoots, What: Changed})
 	}
@@ -142,12 +143,16 @@ func (c *Config) Reload(next *Config) (*Reload, error) {
 		r.Applied = append(r.Applied, Change{Key: KeyHost, What: Changed, Old: strings.Join(old, ", "), New: strings.Join(now, ", ")})
 	}
 	r.Applied = append(r.Applied, base.deletionChanges(next)...)
+	r.Applied = append(r.Applied, commentAuthorChanges(base, next)...)
 	r.Pending = pending(base, next)
 	return r, nil
 }
 
 // isLive reports whether a written key is under a live key.
 func isLive(key string) bool {
+	if strings.HasPrefix(key, "repos[") {
+		return true
+	}
 	for _, k := range LiveKeys {
 		if key == k || strings.HasPrefix(key, k+".") {
 			return true
@@ -173,9 +178,10 @@ func repoChanges(old, next []Repo) []Change {
 
 // fixed is r without the settings nothing running relies on, neither its
 // worktrees nor GitHub ticketing: watching GitHub only reads GitHub, into
-// the user's inbox.
+// the user's inbox, and whose GitHub words reach agents is read at each one.
 func (r Repo) fixed() Repo {
 	r.WatchGitHub = false
+	r.GitHubCommentAuthors = nil
 	return r
 }
 
