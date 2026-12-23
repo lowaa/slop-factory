@@ -2,6 +2,7 @@
 # Which projects a change affects, so CI runs only their jobs.
 #
 #   dev-tools/ci/affected.sh [--base=REV | --merge] [--head=REV] [--json] [PROJECT...]
+#   dev-tools/ci/affected.sh [--base=REV | --merge] [--head=REV] [--json] --macos PROJECT@JOB...
 #   dev-tools/ci/affected.sh [--base=REV | --merge] [--head=REV] --codeql
 #
 # Prints the PROJECTs (directories from the repo root) the diff from --base
@@ -23,11 +24,17 @@
 # Markdown in a project counts as the project's: a test may read it, and
 # slop-review's personas are Markdown.
 #
+# --macos picks the PROJECTs whose macOS job, JOB in ci.yml, should run.
+# GitHub is short of macOS machines, so the SHARED paths below, which run
+# everything, don't: a job runs for MACOS_SHARED, for its own definition in
+# ci.yml, and for what its project depends on, MACOS_NEEDS included. What
+# that misses still runs on main.
+#
 # When in doubt, everything runs: every PROJECT (every project) is printed
 # when GITHUB_EVENT_NAME is set to anything but pull_request (a push to
 # main, a schedule, workflow_dispatch), when there is no base (or, with
 # --merge, --head is not a merge, so its parent isn't the base), when the diff
-# is empty, when a SHARED path changed, or when anything here fails. With
+# is empty, when a SHARED path (with --macos, MACOS_SHARED) changed, or when anything here fails. With
 # no PROJECT there is no list to fall back on, so a failure to read the
 # projects is an error; CI always names its projects.
 #
@@ -61,6 +68,27 @@ REPO_WIDE=(
   "dev-tools/quality */quality.sh"
 )
 
+# --macos's SHARED: what every macOS job builds on. The settings above ci.yml's
+# jobs are too (macos_markers).
+MACOS_SHARED=(.github/actions go.work go.work.sum)
+
+# --macos: what the macOS jobs use that SHARED otherwise covers, as
+# "<project or script> <path>...". A project's ../ references are followed
+# already, so go.sh and bats/run.sh list only what they read themselves.
+# NPM_BATS stands for the locked bats packages: a job that installs npm
+# packages only for bats shouldn't run for every other bump.
+NPM_BATS=npm:bats
+MACOS_NEEDS=(
+  "dev-tools/lint/go.sh dev-tools/lint/lib.sh dev-tools/lint/ratchet.sh dev-tools/lint/revive.toml dev-tools/lint/go.mod dev-tools/lint/go.sum dev-tools/require_bash.sh"
+  "bats/run.sh bats ${NPM_BATS}"
+  # The quality paths are go.sh's deadcode filter, for a project with a deadcode/.
+  "slop-review bats/run.sh dev-tools/quality/go.mod dev-tools/quality/go.sum dev-tools/quality/cmd/testsupport dev-tools/quality/internal/testsupport"
+  "slop-bot package.json package-lock.json"
+  "dev-tools/quality dev-tools/require_bash.sh dev-tools/lint/projects.txt"
+  "dev-tools bats package.json package-lock.json stylelint.config.mjs"
+)
+CI_YML=.github/workflows/ci.yml
+
 # CodeQL's Go extractor reads only Go and the module files; the JavaScript
 # one reads JS and TS, and HTML, JSON and YAML besides, so it is skipped only
 # for files it never reads (Go, Python, shell, SQL, Markdown, plain text) and the
@@ -69,13 +97,15 @@ CODEQL_GO=('*.go' go.mod '*/go.mod' go.sum '*/go.sum' go.work go.work.sum)
 CODEQL_NOT_JS=("${CODEQL_GO[@]}" '*.py' '*.sh' '*.bash' '*.bats' '*.sql' '*.md' '*.txt' LICENSE 'testdata/*' '*/testdata/*')
 
 usage() {
-  echo "usage: affected.sh [--base=REV | --merge] [--head=REV] [--json] [PROJECT...] | [--base=REV | --merge] [--head=REV] --codeql" >&2
+  echo "usage: affected.sh [--base=REV | --merge] [--head=REV] [--json] [PROJECT... | --macos PROJECT@JOB...] | [--base=REV | --merge] [--head=REV] --codeql" >&2
   exit 2
 }
 
 # DEPS[dir]: what dir, and anything under it, depends on, space separated.
 declare -A DEPS=()
 UNIVERSE=()
+# With --macos, each project's macOS job. Empty otherwise.
+declare -A MACOS_JOB=()
 
 # capture ARRAY CMD...: CMD's output, a line an element, into ARRAY. Unlike
 # mapfile from a process substitution, it fails when CMD does.
@@ -252,8 +282,9 @@ load_scripts() {
 
 load_repo_wide() {
   local line
-  local -a words
-  for line in "${REPO_WIDE[@]}"; do
+  local -a words lines=("${REPO_WIDE[@]}")
+  ((! ${#MACOS_JOB[@]})) || lines+=("${MACOS_NEEDS[@]}")
+  for line in "${lines[@]}"; do
     read -ra words <<< "${line}"
     add_dep "${words[0]}" "${words[@]:1}"
     UNIVERSE+=("${words[0]}")
@@ -307,6 +338,7 @@ shared() {
   for entry in "${SHARED[@]}"; do
     under "$1" "${entry}" && return 0
   done
+  ((! ${#MACOS_JOB[@]})) || return 1
   [[ "$1" == */* ]] && return 1
   for entry in "${ROOT_DOCS[@]}"; do
     # shellcheck disable=SC2053 # a pattern
@@ -325,10 +357,67 @@ matches_any() { # matches_any FILE PATTERN...
   return 1
 }
 
+# ci_job REV JOB: JOB's definition in REV's ci.yml, or with JOB empty,
+# everything outside the jobs. Without comments or blank lines.
+ci_job() {
+  local yml
+  yml="$(git -C "${ROOT}" show "$1:${CI_YML}")"
+  # shellcheck disable=SC2016 # awk's fields, not the shell's
+  awk -v want="$2" '
+    /^[[:space:]]*(#|$)/ { next }
+    /^[^[:space:]]/ { in_jobs = /^jobs:/; job = "" }
+    in_jobs && /^  [A-Za-z0-9_-]+:/ { job = $1; sub(/:.*/, "", job) }
+    in_jobs && job == "" { next }
+    job == want
+  ' <<< "${yml}"
+}
+
+# locked_bats REV: the lockfile's entries for bats and its libraries.
+locked_bats() {
+  local lock
+  lock="$(git -C "${ROOT}" show "$1:package-lock.json")"
+  jq -S '(.packages // {}) | with_entries(select(.key | test("^node_modules/bats(-[a-z]+)?$")))' <<< "${lock}"
+}
+
+# macos_markers BASE HEAD FILE...: what changed inside the changed FILEs that
+# the macOS jobs share: job:<JOB> for a job's definition, NPM_BATS, or
+# EVERYTHING for ci.yml's settings outside the jobs.
+macos_markers() {
+  local base="$1" head="$2" file job was now
+  shift 2
+  for file in "$@"; do
+    case "${file}" in
+      "${CI_YML}")
+        was="$(ci_job "${base}" "")"
+        now="$(ci_job "${head}" "")"
+        if [[ "${was}" != "${now}" ]]; then
+          echo "affected.sh: ${file}'s settings outside its jobs changed: everything" >&2
+          echo EVERYTHING
+          return
+        fi
+        for job in "${MACOS_JOB[@]}"; do
+          was="$(ci_job "${base}" "${job}")"
+          now="$(ci_job "${head}" "${job}")"
+          [[ -n "${now}" ]] || {
+            echo "affected.sh: ${CI_YML} has no job ${job}" >&2
+            return 1
+          }
+          [[ "${was}" == "${now}" ]] || echo "job:${job}"
+        done
+        ;;
+      package-lock.json)
+        was="$(locked_bats "${base}")"
+        now="$(locked_bats "${head}")"
+        [[ "${was}" == "${now}" ]] || echo "${NPM_BATS}"
+        ;;
+    esac
+  done
+}
+
 # changed BASE HEAD: the changed files, both sides of a rename. Prints
 # EVERYTHING, and why on stderr, when everything should run. BASE is a
 # revision, empty for the merge-base with main, or MERGE for HEAD's first
-# parent.
+# parent. With --macos, macos_markers' lines too.
 changed() {
   local base="$1" head="$2" ref mb
   if [[ -n "${GITHUB_EVENT_NAME:-}" && "${GITHUB_EVENT_NAME}" != pull_request ]]; then
@@ -373,6 +462,15 @@ changed() {
       return
     fi
   done
+  if ((${#MACOS_JOB[@]})); then
+    local -a markers
+    capture markers macos_markers "${base}" "${head}" "${files[@]}"
+    if [[ "${markers[0]:-}" == EVERYTHING ]]; then
+      echo EVERYTHING
+      return
+    fi
+    files+=("${markers[@]}")
+  fi
   printf '%s\n' "${files[@]}"
 }
 
@@ -391,6 +489,8 @@ affected() {
   local -a entries
   for project in "$@"; do
     capture entries closure "${project}"
+    # Only its own job: another project's isn't a dependency.
+    [[ -z "${MACOS_JOB["${project}"]:-}" ]] || entries+=("job:${MACOS_JOB["${project}"]}")
     for file in "${files[@]}"; do
       for entry in "${entries[@]}"; do
         if under "${file}" "${entry}"; then
@@ -434,7 +534,7 @@ emit() { # emit JSON ITEM...: the items a line each, or as a JSON array
 }
 
 main() {
-  local base="" head=HEAD json="" mode=projects
+  local base="" head=HEAD json="" mode=projects project
   local -a projects=()
   while (($#)); do
     case "$1" in
@@ -447,16 +547,29 @@ main() {
       --head=*) head="${1#*=}" ;;
       --json) json=1 ;;
       --codeql) mode=codeql ;;
+      --macos) mode=macos ;;
       -*) usage ;;
       *)
         # Names go into JSON and job conditions unescaped.
-        [[ "$1" =~ ^[A-Za-z0-9_./-]+$ ]] || usage
+        [[ "$1" =~ ^[A-Za-z0-9_./-]+(@[A-Za-z0-9_-]+)?$ ]] || usage
         projects+=("${1%/}")
         ;;
     esac
     shift
   done
-  [[ "${mode}" == projects || ${#projects[@]} -eq 0 ]] || usage
+  case "${mode}" in
+    codeql) ((! ${#projects[@]})) || usage ;;
+    macos)
+      ((${#projects[@]})) || usage
+      for project in "${projects[@]}"; do
+        [[ "${project}" == *@* ]] || usage
+        MACOS_JOB["${project%@*}"]="${project##*@}"
+      done
+      projects=("${projects[@]%@*}")
+      SHARED=("${MACOS_SHARED[@]}")
+      ;;
+    *) [[ "${projects[*]}" != *@* ]] || usage ;;
+  esac
 
   if [[ "${mode}" == codeql ]]; then
     json=1

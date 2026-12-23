@@ -7,8 +7,10 @@ name: ci
 # A pull request runs only the jobs of the projects it affects: the changes
 # job asks dev-tools/ci/affected.sh, which follows what each project depends
 # on and runs everything for a change to what they share (this file
-# included), and on any other event. ci-ok is the one check that sums the
-# run up, a skipped job counting as passed.
+# included), and on any other event. The macOS jobs are pickier (--macos):
+# GitHub is short of the machines, so there only what a job uses counts.
+# ci-ok is the one check that sums the run up, a skipped job counting as
+# passed.
 on:
   pull_request:
   push:
@@ -32,6 +34,7 @@ jobs:
     outputs:
       projects: ${{ steps.affected.outputs.projects }}
       go_libraries: ${{ steps.affected.outputs.go_libraries }}
+      macos_projects: ${{ steps.affected.outputs.macos_projects }}
       macos_go_libraries: ${{ steps.affected.outputs.macos_go_libraries }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -42,19 +45,23 @@ jobs:
           fetch-depth: 2
       - id: affected
         env:
-          PROJECTS: dev-tools dev-tools/gate dev-tools/mutation dev-tools/quality js-components slop-bot slop-bot/web slop-review slop-review/report slop-tickets
+          PROJECTS: dev-tools dev-tools/gate dev-tools/mutation dev-tools/quality js-components slop-bot slop-bot/web slop-review slop-tickets
           GO_LIBRARIES: ticketing
+          # <project>@<its macOS job below>.
+          MACOS_PROJECTS: dev-tools@macos-dev-tools dev-tools/quality@macos-dev-tools-quality slop-bot@slop-bot-macos slop-review@macos-slop-review slop-review/report@macos-slop-review-report
           # The Go libraries whose tests need no database: macOS runners have
           # no Docker to run Postgres in.
-          MACOS_GO_LIBRARIES: ticketing
+          MACOS_GO_LIBRARIES: ticketing@macos-go-libraries
         run: |
           affected() { dev-tools/ci/affected.sh --merge --json "$@"; }
           read -ra projects <<< "${PROJECTS}"
           read -ra libs <<< "${GO_LIBRARIES}"
+          read -ra macos_projects <<< "${MACOS_PROJECTS}"
           read -ra macos_libs <<< "${MACOS_GO_LIBRARIES}"
           out="projects=$(affected "${projects[@]}")"
           out+=$'\n'"go_libraries=$(affected "${libs[@]}")"
-          out+=$'\n'"macos_go_libraries=$(affected "${macos_libs[@]}")"
+          out+=$'\n'"macos_projects=$(affected --macos "${macos_projects[@]}")"
+          out+=$'\n'"macos_go_libraries=$(affected --macos "${macos_libs[@]}")"
           echo "${out}" | tee -a "${GITHUB_OUTPUT}"
 
   go-libraries:
@@ -269,7 +276,7 @@ jobs:
   # the ubuntu job covers them.
   slop-bot-macos:
     needs: changes
-    if: contains(fromJSON(needs.changes.outputs.projects), 'slop-bot')
+    if: contains(fromJSON(needs.changes.outputs.macos_projects), 'slop-bot')
     runs-on: macos-15
     timeout-minutes: 30
     continue-on-error: true
@@ -377,7 +384,7 @@ jobs:
   macos-slop-review:
     name: macos (slop-review)
     needs: changes
-    if: contains(fromJSON(needs.changes.outputs.projects), 'slop-review')
+    if: contains(fromJSON(needs.changes.outputs.macos_projects), 'slop-review')
     runs-on: macos-15
     timeout-minutes: 30
     steps:
@@ -396,7 +403,7 @@ jobs:
   macos-slop-review-report:
     name: macos (slop-review-report)
     needs: changes
-    if: contains(fromJSON(needs.changes.outputs.projects), 'slop-review/report')
+    if: contains(fromJSON(needs.changes.outputs.macos_projects), 'slop-review/report')
     runs-on: macos-15
     timeout-minutes: 30
     steps:
@@ -414,7 +421,7 @@ jobs:
   macos-dev-tools-quality:
     name: macos (dev-tools-quality)
     needs: changes
-    if: contains(fromJSON(needs.changes.outputs.projects), 'dev-tools/quality')
+    if: contains(fromJSON(needs.changes.outputs.macos_projects), 'dev-tools/quality')
     runs-on: macos-15
     timeout-minutes: 30
     steps:
@@ -460,7 +467,7 @@ jobs:
   macos-dev-tools:
     name: macos (dev-tools)
     needs: changes
-    if: contains(fromJSON(needs.changes.outputs.projects), 'dev-tools')
+    if: contains(fromJSON(needs.changes.outputs.macos_projects), 'dev-tools')
     runs-on: macos-15
     timeout-minutes: 30
     steps:
@@ -484,7 +491,9 @@ jobs:
 
   # The run's one verdict, for a required check to name: every job passed or
   # was skipped as unaffected. The changes job must pass, or nothing was
-  # decided. slop-bot-macos is advisory, so not here.
+  # decided. Red too when a macOS job never got a machine, but verdict.sh
+  # then says so apart from a failure. slop-bot-macos is advisory, so not
+  # here.
   ci-ok:
     if: always()
     needs:
@@ -510,16 +519,17 @@ jobs:
       - macos-dev-tools
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # The run's jobs: whether a cancelled one ever started.
     steps:
-      - env:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: dev-tools/ci
+      - run: dev-tools/ci/verdict.sh
+        env:
           NEEDS: ${{ toJSON(needs) }}
-        run: |
-          failed="$(jq -r '
-            to_entries[]
-            | select(.value.result != "success" and (.key == "changes" or .value.result != "skipped"))
-            | "\(.key): \(.value.result)"
-          ' <<< "${NEEDS}")"
-          if [[ -n "${failed}" ]]; then
-            echo "${failed}" >&2
-            exit 1
-          fi
+          RUN_ID: ${{ github.run_id }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
