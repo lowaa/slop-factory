@@ -705,6 +705,11 @@ func testAdopt(t *testing.T, s *Subject) {
 	t.Cleanup(func() { _ = adopted.Stop(context.Background(), true) })
 	assert.Equal(t, ref, adopted.Ref())
 	ready(ctx, t, adopted)
+	// A driver that reads the session's state off its screen may take it
+	// back as mid-turn (agy's screen lags its turn's end), and says so.
+	if tt, ok := adopted.(harness.TurnTeller); ok && tt.InTurn() {
+		next(ctx, t, adopted, harness.TurnEnded)
+	}
 	require.NoError(t, s.Puppet.Reply(ctx, "after the restart"))
 	send(ctx, t, adopted, "a turn after the restart")
 	require.Equal(t, harness.TurnCompleted, next(ctx, t, adopted, harness.TurnEnded).Outcome)
