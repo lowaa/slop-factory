@@ -426,8 +426,12 @@ type racingTickets struct {
 	onGet       func()
 	onGetTicket ident.TicketID
 	// lost are tickets whose feed events are dropped, as a remote backend
-	// might lose them.
-	lost map[ident.TicketID]bool
+	// might lose them; unsent, kinds of event dropped, as a server too old
+	// to send them would; relabelled, tickets whose events come as another
+	// kind, as a newer server's would to this slop-bot.
+	lost       map[ident.TicketID]bool
+	unsent     map[tickets.EventKind]bool
+	relabelled map[ident.TicketID]tickets.EventKind
 	// gets counts each ticket's reads, once countGets starts it.
 	gets map[ident.TicketID]int
 	// claimErr, when set, refuses every claim, reporting it on claimed.
@@ -472,7 +476,28 @@ func (r *racingTickets) lose(ticket ident.TicketID) {
 	r.lost[ticket] = true
 }
 
-// Events is the backend's feed less the lost tickets' events. One forwarder
+// dontSend drops every event of kind from now on.
+func (r *racingTickets) dontSend(kind tickets.EventKind) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.unsent == nil {
+		r.unsent = map[tickets.EventKind]bool{}
+	}
+	r.unsent[kind] = true
+}
+
+// relabel sends ticket's events as kind from now on.
+func (r *racingTickets) relabel(ticket ident.TicketID, kind tickets.EventKind) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.relabelled == nil {
+		r.relabelled = map[ident.TicketID]tickets.EventKind{}
+	}
+	r.relabelled[ticket] = kind
+}
+
+// Events is the backend's feed less the lost tickets' events and the unsent
+// kinds, with the relabelled tickets' as their new kind. One forwarder
 // serves every manager the test starts, as the backend's one feed does.
 func (r *racingTickets) Events() <-chan tickets.TicketEvent {
 	r.eventsOnce.Do(func() {
@@ -482,7 +507,10 @@ func (r *racingTickets) Events() <-chan tickets.TicketEvent {
 			defer close(r.events)
 			for ev := range src {
 				r.mu.Lock()
-				lost := r.lost[ev.Ticket]
+				lost := r.lost[ev.Ticket] || r.unsent[ev.Kind]
+				if kind, ok := r.relabelled[ev.Ticket]; ok {
+					ev.Kind = kind
+				}
 				r.mu.Unlock()
 				if lost {
 					continue
