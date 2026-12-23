@@ -219,6 +219,11 @@ func ModelsDir(lookup func(string) (string, bool), home string) string {
 	return filepath.Join(under(lookup, "XDG_DATA_HOME", filepath.Join(home, ".local", "share")), "models")
 }
 
+// EnginesDir is where the engines that run models are installed.
+func EnginesDir(lookup func(string) (string, bool), home string) string {
+	return filepath.Join(under(lookup, "XDG_DATA_HOME", filepath.Join(home, ".local", "share")), "engines")
+}
+
 // SocketPath is where the running service takes commands. The runtime
 // directory isn't always there, for a system service say.
 func SocketPath(lookup func(string) (string, bool), home string) string {
