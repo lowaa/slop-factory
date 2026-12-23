@@ -43,6 +43,10 @@ func TestCredentialsAreNeverSaid(t *testing.T) {
 		"in backticks":           {"The password is `hunter`.", "hunter"},
 		"a phrase":               {`The passphrase is "correct horse battery".`, "horse"},
 		"repeated":               {"The token is hunter2. Log in with hunter2 today.", "hunter2"},
+		"repeated, with symbols": {"The token is hunt-er2. Log in with hunt-er2 today.", "hunt-er2"},
+		"in brackets":            {"The password (hunter2) leaked.", "hunter2"},
+		"a one-time code":        {"The one-time code is 482913.", "482913"},
+		"a cookie":               {"It sent Set-Cookie: id=abc; Path=/ back.", "abc"},
 		"a bearer":               {"Send Authorization: Bearer abcdefgh.ijkl", "abcdefgh"},
 		"in an address":          {"Use postgres://app:hunter@db/x", "hunter"},
 		"in a query":             {"Open https://x.example/a?token=hunter now", "hunter"},
@@ -76,6 +80,11 @@ func TestOrdinaryWordsAreKept(t *testing.T) {
 	} {
 		assert.Equal(t, s, clean(s))
 	}
+}
+
+func TestAValueInsideAnotherWordIsKept(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, "The token is a hidden value. The file is xhunt-er2x.", parse("The token is hunt-er2. The file is xhunt-er2x.").Prose.Reveal())
 }
 
 func TestAWarningAboutACredentialSurvivesIt(t *testing.T) {
@@ -131,6 +140,7 @@ func TestMarkupIsRead(t *testing.T) {
 		assert.Equal(t, want, parse(text).Prose.Reveal(), text)
 	}
 	assert.False(t, parse("Just words.").OnScreen)
+	assert.False(t, parse("Empty:\n\n```\n```").OnScreen)
 }
 
 func TestNotices(t *testing.T) {
