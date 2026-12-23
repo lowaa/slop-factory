@@ -358,6 +358,40 @@ func TestABootReplyMustBePlayedByTheStart(t *testing.T) {
 	p.server.Reset() // the unplayed boot reply is the point, not a leftover
 }
 
+// A harness that answers a kill with a turn of its own on the next resume
+// (agy) has that turn's answer scripted then: not on a resume after no
+// kill, and once per kill.
+func TestACrashResumeReplyIsScriptedForTheResumeAfterAKill(t *testing.T) {
+	t.Parallel()
+	server, err := scriptedmodel.New(nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = server.Close() })
+	p, err := New(t, &Options{Server: server, Shell: &Shell{Tool: "Bash"}, CrashResumeReply: "resumed"})
+	require.NoError(t, err)
+	h := p.Harness(&fakeHarness{})
+	ref := &harness.ConversationRef{ID: "c1"}
+
+	_, err = h.Start(t.Context(), &harness.Workspace{}, ref)
+	require.NoError(t, err)
+	assert.Zero(t, p.server.Remaining(), "no kill, no turn of its own")
+
+	cmd := exec.CommandContext(t.Context(), "sleep", "60")
+	require.NoError(t, cmd.Start())
+	p.mu.Lock()
+	p.cur = &session{pid: cmd.Process.Pid}
+	p.mu.Unlock()
+	require.NoError(t, p.Crash(t.Context()))
+	_ = cmd.Wait()
+	_, err = h.Start(t.Context(), &harness.Workspace{}, ref)
+	require.NoError(t, err)
+	assert.Equal(t, 1, p.server.Remaining(), "the resume after the kill runs a turn of its own")
+	p.server.Reset() // nothing played it: the fake harness asks no model
+
+	_, err = h.Start(t.Context(), &harness.Workspace{}, ref)
+	require.NoError(t, err)
+	assert.Zero(t, p.server.Remaining(), "once per kill")
+}
+
 func TestStartedReturnsTheLaunchedConversation(t *testing.T) {
 	t.Parallel()
 	p := newBarePuppet(t)
