@@ -40,6 +40,7 @@
 !slop-bot/web/package.json
 !slop-bot/frontend/package.json
 !slop-bot/frontend/index.html
+!slop-bot/frontend/landing.html
 !slop-bot/frontend/test.sh
 !slop-bot/frontend/tsconfig.json
 !slop-bot/frontend/*.config.ts

@@ -19,6 +19,9 @@ export interface CreateAppRouterOptions<TRouteTree extends AnyRoute, TContext> {
   // instead of the router's bare default. The router catches those itself,
   // so an app's own error boundary above the router never sees them.
   errorComponent?: ErrorRouteComponent;
+  // The path the app is served under, for an app that shares its origin
+  // with others. Routes and links stay relative to it.
+  basepath?: string;
 }
 
 function historyFor(option: HistoryOption | undefined): RouterHistory {
@@ -44,5 +47,6 @@ export function createAppRouter<TRouteTree extends AnyRoute, TContext>(
     trailingSlash: "never",
     defaultPreload: false,
     defaultErrorComponent: options.errorComponent,
+    basepath: options.basepath,
   });
 }

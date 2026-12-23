@@ -118,14 +118,14 @@ func TestTheWebTokenCoversTheWholeListener(t *testing.T) {
 func TestWithoutATokenABadCredentialIsRefusedByTheAPI(t *testing.T) {
 	t.Parallel()
 	d := newWebDaemon(t, "")
-	for _, path := range []string{"/", "/kanban/", "/kanban/v1/tickets", "/kanban/v1/health"} {
+	for _, path := range []string{"/manage/", "/kanban/", "/kanban/v1/tickets", "/kanban/v1/health"} {
 		assert.Equal(t, http.StatusOK, d.status(path), path)
 	}
 	for _, header := range [][]string{{""}, {"Bearer"}, {"Bearer "}, {d.agentToken}, {"Bearer nope"}, {"Token " + d.agentToken}, {basic("me", "")},
 		{"Bearer " + d.agentToken, "Bearer " + d.agentToken}} {
 		assert.Equal(t, http.StatusUnauthorized, d.status("/kanban/v1/tickets", header...), "%q", header)
 	}
-	assert.Equal(t, http.StatusOK, d.status("/", basic("gateway", "user")), "a gateway's credential, where no caller is told apart")
+	assert.Equal(t, http.StatusOK, d.status("/manage/", basic("gateway", "user")), "a gateway's credential, where no caller is told apart")
 
 	comment := func(authorization ...string) string {
 		_, body := d.ask(http.MethodPost, "/kanban/v1/tickets/"+d.ticket+"/comments", `{"body":"hi"}`, authorization...)

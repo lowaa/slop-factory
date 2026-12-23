@@ -26,6 +26,32 @@ the daemon's startup log. A bind failure stops startup. An external IP,
 a startup warning and sets `exposed` even for local clients. Such binds
 require separate network access controls. The listener speaks plain HTTP.
 
+## Pages
+
+One listener serves every web page, behind the same Host and Origin
+checks:
+
+| Page | Path | There when |
+| --- | --- | --- |
+| Console | `/manage/` | the binary has the web app built in (not a `cli_only` build) |
+| Kanban | `/kanban/` | `web.ui_dir` is set and holds a built `index.html` |
+
+`/` is the landing page: it lists the pages that are there now, each
+with a line on what it is for, and goes straight to the page when there
+is only one. Each page links back to it (Console's navigation and the
+kanban's header have "All pages") when there is more than one. The daemon
+checks for the kanban's `index.html` on every request, so building or
+removing it shows at once. Changing `web.ui_dir` itself needs a restart.
+The browser learns the list from `WebService.ListPages`. A new page is one
+`webapi.Page` entry in `Server.Pages`.
+
+The console was at `/` before the landing page. Its links still work:
+`/` with a query string (`/?view=attention`, the console's only kind of
+link) redirects to `/manage/` with the same query. The installed app keeps
+its identity (the manifest's `id` and `start_url` are both still `/`) and
+opens on the landing page. The service worker stays at `/worker.js` with
+scope `/`, so it updates in place.
+
 ## Install and upgrade
 
 Run `slop-bot install --web`, then `slop-bot web open`. On a pre-web
