@@ -1,8 +1,6 @@
 import { test, expect } from "../../../dev-tools/browser/fixture.mjs";
 import { mockApi, ticket } from "./helpers.mjs";
 
-const ISO = "2026-01-01T00:00:00.000Z";
-
 function sampleTickets() {
   return [
     ticket({

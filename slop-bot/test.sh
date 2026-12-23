@@ -17,6 +17,12 @@ if [[ -n ${unformatted} ]]; then
   exit 1
 fi
 go vet ./...
+# dev.sh's specs.
+command -v shellspec > /dev/null || {
+  echo "test.sh: shellspec is not installed: see dev-tools/quality/README.md" >&2
+  exit 127
+}
+shellspec
 # The tests run it as their ticket server: say here if it doesn't build.
 # Named by its root, which is what dev-tools/ci/affected.sh goes by.
 go -C ../slop-tickets build -o /dev/null ./cmd/slop-tickets

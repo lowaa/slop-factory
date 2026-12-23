@@ -1,5 +1,5 @@
 import { h } from "../dom";
-import { COLUMNS, stageOf } from "../columns";
+import { columnOf, columnsFor, type ColumnDef } from "../columns";
 import { renderTicketCard, type CardHandlers } from "./ticket_card";
 import type { Ticket } from "../types";
 import "./graph.scss";
@@ -22,11 +22,6 @@ const TOP = 46;
 const SLOT_H = 176;
 const SVG_NS = "http://www.w3.org/2000/svg";
 
-function stageColumn(ticket: Ticket): number {
-  const stage = stageOf(ticket);
-  const index = COLUMNS.findIndex((column) => column.stages.includes(stage));
-  return index < 0 ? 0 : index;
-}
 
 function isEpic(ticket: Ticket): boolean {
   return ticket.workflow?.kind === "epic";
@@ -49,6 +44,8 @@ export class Graph {
   private showEpics = true;
   private lastTickets: readonly Ticket[] = [];
   private lastSelected: string | null = null;
+  private workflowOn = false;
+  private columns: readonly ColumnDef[] = [];
   private edges: GraphEdge[] = [];
   private width = 0;
   private height = 0;
@@ -63,9 +60,9 @@ export class Graph {
       onchange: () => {
         this.showEpics = this.showEpicsInput.checked;
         this.signature = "";
-        this.update(this.lastTickets, this.lastSelected);
+        this.update(this.lastTickets, this.lastSelected, this.workflowOn);
       },
-    }) as HTMLInputElement;
+    });
     this.showEpicsInput.checked = true;
     const toolbar = h(
       "div",
@@ -94,13 +91,19 @@ export class Graph {
 
   private readonly onWindowResize = () => this.drawEdges();
 
-  update(tickets: readonly Ticket[], selectedId: string | null): void {
+  update(tickets: readonly Ticket[], selectedId: string | null, workflowOn: boolean): void {
+    this.workflowOn = workflowOn;
+    this.columns = columnsFor(workflowOn);
     this.lastTickets = tickets;
     this.lastSelected = selectedId;
-    const signature = JSON.stringify({ tickets, selectedId, showEpics: this.showEpics });
+    const signature = JSON.stringify({ tickets, selectedId, workflowOn, showEpics: this.showEpics });
     if (signature === this.signature) return;
     this.signature = signature;
     this.render(tickets, selectedId);
+  }
+
+  private stageColumn(ticket: Ticket): number {
+    return Math.max(0, this.columns.indexOf(columnOf(ticket, this.workflowOn)));
   }
 
   private render(tickets: readonly Ticket[], selectedId: string | null): void {
@@ -125,11 +128,11 @@ export class Graph {
 
     this.canvas.replaceChildren();
     this.stageEls.length = 0;
-    for (let i = 0; i < COLUMNS.length; i++) {
+    for (let i = 0; i < this.columns.length; i++) {
       const stage = h("div", {
         class: "graph__stage",
-        "data-testid": `graph-stage-${COLUMNS[i].id}`,
-        text: COLUMNS[i].title,
+        "data-testid": `graph-stage-${this.columns[i].id}`,
+        text: this.columns[i].title,
       });
       stage.style.left = `${LEFT + i * (CARD_W + GAP_X)}px`;
       stage.style.width = `${CARD_W}px`;
@@ -166,7 +169,7 @@ export class Graph {
     // predecessors' rows where it can, so chains read horizontally.
     const byColumn = new Map<number, Ticket[]>();
     for (const ticket of visible) {
-      const column = stageColumn(ticket);
+      const column = this.stageColumn(ticket);
       const list = byColumn.get(column) ?? [];
       list.push(ticket);
       byColumn.set(column, list);
@@ -180,7 +183,7 @@ export class Graph {
       list.push(edge.from);
       predecessors.set(edge.to, list);
     }
-    const columnKeys = [...byColumn.keys()].sort((a, b) => a - b);
+    const columnKeys = [...byColumn.keys()].toSorted((a, b) => a - b);
     for (const column of columnKeys) {
       const list = byColumn.get(column) ?? [];
       list.sort((a, b) => Number(a.id) - Number(b.id) || a.id.localeCompare(b.id));
@@ -205,7 +208,7 @@ export class Graph {
     let maxRow = 0;
     const nodeById = new Map<string, HTMLElement>();
     for (const ticket of visible) {
-      const column = stageColumn(ticket);
+      const column = this.stageColumn(ticket);
       const row = rowOf.get(ticket.id) ?? 0;
       maxColumn = Math.max(maxColumn, column);
       maxRow = Math.max(maxRow, row);
@@ -239,7 +242,7 @@ export class Graph {
     if (this.el.hidden) return;
     const svg = this.canvas.querySelector<SVGSVGElement>(".graph__edges");
     if (!svg) return;
-    for (const old of [...svg.querySelectorAll(".graph__edge")]) old.remove();
+    for (const old of svg.querySelectorAll(".graph__edge")) old.remove();
     const nodeById = new Map<string, HTMLElement>();
     for (const node of this.canvas.querySelectorAll<HTMLElement>('[data-testid="graph-node"]')) {
       const id = node.dataset.ticketId ?? "";

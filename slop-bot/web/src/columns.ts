@@ -37,25 +37,27 @@ const STATUS_STAGES: Readonly<Record<string, string>> = {
   cancelled: "done",
 };
 
-export function stageOf(ticket: Ticket): string {
-  const stage = ticket.workflow?.stage;
-  if (stage) return stage;
-  return STATUS_STAGES[ticket.status] ?? "unknown";
+// Nothing is approved on the board without the team workflow: a ticket goes
+// from its open PR to done.
+export function columnsFor(workflowOn: boolean): readonly ColumnDef[] {
+  return workflowOn ? COLUMNS : COLUMNS.filter((c) => c.id !== "approved");
 }
 
-export function columnOf(ticket: Ticket): ColumnDef {
-  const stage = ticket.workflow?.stage;
-  if (stage) {
-    const column = COLUMNS.find((c) => c.stages.includes(stage));
-    // A stage with no column of its own (blocked) falls back to the status.
-    if (column) return column;
-  }
-  return columnForStatus(ticket.status);
+const columnWith = (stage: string) => COLUMNS.find((c) => c.stages.includes(stage));
+
+export function columnOf(ticket: Ticket, workflowOn: boolean): ColumnDef {
+  // A stage with no column of its own (blocked) falls back to the status.
+  const staged = workflowOn && ticket.workflow?.stage ? columnWith(ticket.workflow.stage) : undefined;
+  if (staged) return staged;
+  const stage = !workflowOn && inReview(ticket) ? "in_review" : (STATUS_STAGES[ticket.status] ?? "unknown");
+  return columnWith(stage) ?? COLUMNS[0];
 }
 
-function columnForStatus(status: string): ColumnDef {
-  const stage = STATUS_STAGES[status] ?? "unknown";
-  return COLUMNS.find((c) => c.stages.includes(stage)) ?? COLUMNS[0];
+// Without the workflow, an open PR is what says a ticket is in review. One in
+// discussion waits on a person first, PR or not.
+function inReview(ticket: Ticket): boolean {
+  if (["done", "cancelled", "discussion"].includes(ticket.status)) return false;
+  return (ticket.reviews ?? []).some((r) => r.state === "open");
 }
 
 export function isBlocked(ticket: Ticket): boolean {
@@ -63,10 +65,10 @@ export function isBlocked(ticket: Ticket): boolean {
 }
 
 // Tickets grouped per column, in the order COLUMNS declares them.
-export function groupByColumn(tickets: readonly Ticket[]): Map<string, Ticket[]> {
+export function groupByColumn(tickets: readonly Ticket[], workflowOn: boolean): Map<string, Ticket[]> {
   const groups = new Map<string, Ticket[]>(COLUMNS.map((c) => [c.id, []]));
   for (const ticket of tickets) {
-    groups.get(columnOf(ticket).id)?.push(ticket);
+    groups.get(columnOf(ticket, workflowOn).id)?.push(ticket);
   }
   return groups;
 }

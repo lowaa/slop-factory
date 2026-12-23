@@ -1,9 +1,9 @@
-import { wireImageInput } from "../attachments";
 import { h } from "../dom";
 import { humanize, isBlocked } from "../columns";
 import { formatDateTime, principalLabel, repoLabel, timeAgo } from "../format";
 import { githubIssueLink, prLabelFromUrl, prLink } from "../links";
 import { markdownElement } from "../markdown";
+import { CommentForm } from "./comment_form";
 import { TranscriptPanel } from "./transcript_panel";
 import type { Comment, Ticket } from "../types";
 import "./ticket_drawer.scss";
@@ -18,9 +18,9 @@ export interface DrawerHandlers {
   findTicket: (id: string) => Ticket | undefined;
 }
 
-// The ticket detail drawer. The skeleton (toolbar, comment form) is built
-// once and stays put across poll refreshes; only the detail region is
-// replaced, so the comment textarea never loses focus or half-typed text.
+// The ticket detail drawer. The toolbar and the comment form stay put across
+// poll refreshes; only the detail region is replaced, so the comment box never
+// loses focus or half-typed text.
 export class TicketDrawer {
   readonly el: HTMLElement;
   private readonly handlers: DrawerHandlers;
@@ -30,15 +30,12 @@ export class TicketDrawer {
   private readonly detailEl: HTMLElement;
   private readonly editBtn: HTMLButtonElement;
   private readonly deleteBtn: HTMLButtonElement;
-  private readonly commentInput: HTMLTextAreaElement;
-  private readonly commentSubmit: HTMLButtonElement;
-  private readonly commentError: HTMLElement;
-  private readonly commentForm: HTMLElement;
+  private readonly commentHost: HTMLElement;
+  private readonly commentForms = new Map<string, CommentForm>();
   private ticketId: string | null = null;
   private ticket: Ticket | null = null;
   private lastSignature = "";
-  private submitting = false;
-  private deciding = false;
+  private readonly deciding = new Set<string>();
   private activeTab: "comments" | "session" = "comments";
   private transcriptPanel: TranscriptPanel | null = null;
   private transcriptTicket: string | null = null;
@@ -73,36 +70,7 @@ export class TicketDrawer {
 
     this.detailEl = h("div", { class: "drawer__detail", "data-testid": "drawer-detail" });
 
-    this.commentInput = h("textarea", {
-      class: "textarea",
-      id: "comment-input",
-      "data-testid": "comment-input",
-      rows: "3",
-      placeholder: "Add a comment…",
-      "aria-label": "Add a comment",
-      oninput: () => this.syncCommentForm(),
-    });
-    this.commentError = h("p", { class: "drawer__error", "data-testid": "comment-error", role: "alert", hidden: true });
-    this.commentSubmit = h(
-      "button",
-      { type: "submit", class: "btn btn--primary", "data-testid": "comment-submit", disabled: true },
-      "Add comment",
-    );
-    this.commentForm = h(
-      "form",
-      {
-        class: "comment-form",
-        "data-testid": "comment-form",
-        onsubmit: (event: Event) => {
-          event.preventDefault();
-          void this.submitComment();
-        },
-      },
-      h("label", { class: "sr-only", for: "comment-input", text: "Add a comment" }),
-      this.commentInput,
-      this.commentError,
-      h("div", { class: "comment-form__actions" }, this.commentSubmit),
-    );
+    this.commentHost = h("div");
 
     this.el = h(
       "aside",
@@ -139,32 +107,10 @@ export class TicketDrawer {
         { class: "drawer__body" },
         h("div", { class: "drawer__toolbar" }, this.editBtn, this.deleteBtn),
         this.detailEl,
-        this.commentForm,
+        this.commentHost,
       ),
     );
 
-    this.commentInput.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-        event.preventDefault();
-        void this.submitComment();
-      }
-    });
-    wireImageInput(
-      this.commentInput,
-      (markdown) => {
-        const start = this.commentInput.selectionStart ?? this.commentInput.value.length;
-        const end = this.commentInput.selectionEnd ?? start;
-        const before = this.commentInput.value.slice(0, start);
-        const after = this.commentInput.value.slice(end);
-        const separator = before && !before.endsWith("\n") ? "\n" : "";
-        this.commentInput.value = `${before}${separator}${markdown}${after}`;
-        this.commentInput.dispatchEvent(new Event("input", { bubbles: true }));
-      },
-      (message) => {
-        this.commentError.textContent = message;
-        this.commentError.hidden = false;
-      },
-    );
   }
 
   isOpen(): boolean {
@@ -180,8 +126,10 @@ export class TicketDrawer {
   }
 
   // Opens the drawer on a ticket, clearing any state from a previous one.
+  // Its comment form is the one thing kept per ticket.
   show(ticketId: string): void {
     const switching = this.ticketId !== ticketId;
+    if (switching) this.leaveCommentForm();
     this.ticketId = ticketId;
     this.el.hidden = false;
     if (switching) {
@@ -189,29 +137,46 @@ export class TicketDrawer {
       this.lastSignature = "";
       this.activeTab = "comments";
       this.destroyTranscript();
-      this.commentForm.hidden = false;
-      this.commentInput.value = "";
-      this.commentError.hidden = true;
-      this.commentError.textContent = "";
+      this.commentHost.hidden = false;
+      this.commentHost.replaceChildren(this.commentForm(ticketId).el);
       this.titleEl.textContent = `Ticket #${ticketId}`;
       this.idEl.textContent = `#${ticketId}`;
       this.badgesEl.replaceChildren();
       this.detailEl.replaceChildren(h("p", { class: "drawer__placeholder", "data-testid": "drawer-loading", text: "Loading…" }));
       this.editBtn.disabled = true;
       this.deleteBtn.disabled = true;
-      this.syncCommentForm();
     }
   }
 
   close(): void {
+    this.leaveCommentForm();
     this.ticketId = null;
     this.ticket = null;
     this.lastSignature = "";
     this.activeTab = "comments";
     this.destroyTranscript();
-    this.commentForm.hidden = false;
     this.el.hidden = true;
     this.detailEl.replaceChildren();
+  }
+
+  // Drops what was kept for a ticket that no longer exists.
+  forget(ticketId: string): void {
+    this.commentForms.delete(ticketId);
+  }
+
+  private commentForm(ticketId: string): CommentForm {
+    let form = this.commentForms.get(ticketId);
+    if (!form) {
+      form = new CommentForm(ticketId, (body) => this.handlers.onAddComment(ticketId, body));
+      this.commentForms.set(ticketId, form);
+    }
+    return form;
+  }
+
+  private leaveCommentForm(): void {
+    const id = this.ticketId;
+    if (id && this.commentForms.get(id)?.isEmpty()) this.commentForms.delete(id);
+    this.commentHost.replaceChildren();
   }
 
   // Renders the selected ticket's detail, or a load error. Called on every
@@ -241,7 +206,7 @@ export class TicketDrawer {
     const body = this.el.querySelector<HTMLElement>(".drawer__body");
     const scrollTop = body?.scrollTop ?? 0;
     this.detailEl.replaceChildren(...this.renderDetail(detail));
-    this.commentForm.hidden = this.activeTab === "session";
+    this.commentHost.hidden = this.activeTab === "session";
     if (body) body.scrollTop = scrollTop;
   }
 
@@ -393,12 +358,12 @@ export class TicketDrawer {
               { class: "drawer__actions" },
               h(
                 "button",
-                { type: "button", class: "btn btn--primary", "data-testid": "review-approve", disabled: this.deciding, onclick: decide("approve") },
+                { type: "button", class: "btn btn--primary", "data-testid": "review-approve", disabled: this.deciding.has(ticket.id), onclick: decide("approve") },
                 "Approve",
               ),
               h(
                 "button",
-                { type: "button", class: "btn", "data-testid": "review-request-changes", disabled: this.deciding, onclick: decide("request-changes") },
+                { type: "button", class: "btn", "data-testid": "review-request-changes", disabled: this.deciding.has(ticket.id), onclick: decide("request-changes") },
                 "Request Changes",
               ),
             ),
@@ -497,21 +462,13 @@ export class TicketDrawer {
     if (this.activeTab === tab) return;
     this.activeTab = tab;
     if (tab === "comments") this.transcriptPanel?.pause();
-    this.lastSignature = "";
-    this.update(this.ticket, null);
+    this.rerender();
   }
 
   private renderSession(ticket: Ticket): HTMLElement {
     if (!this.ticketId) return h("p", { class: "drawer__muted", text: "No ticket selected." });
     const sessions = (ticket.harnesses ?? [])
-      .filter((run) => Boolean(run.agent))
-      .map((run) => ({
-        agent: run.agent as string,
-        role: run.role,
-        state: run.state,
-        started: run.started,
-        ended: run.ended,
-      }));
+      .flatMap(({ agent, role, state, started, ended }) => (agent ? [{ agent, role, state, started, ended }] : []));
     if (!this.transcriptPanel || this.transcriptTicket !== this.ticketId) {
       this.transcriptPanel?.destroy();
       this.transcriptPanel = new TranscriptPanel(sessions, () => this.el.querySelector<HTMLElement>(".drawer__body"));
@@ -529,55 +486,28 @@ export class TicketDrawer {
     this.transcriptTicket = null;
   }
 
-  private syncCommentForm(): void {
-    const empty = this.commentInput.value.trim() === "";
-    this.commentSubmit.disabled = this.submitting || empty;
-    this.commentSubmit.textContent = this.submitting ? "Adding…" : "Add comment";
-    this.commentInput.disabled = this.submitting;
-  }
-
   private async submitDecision(action: "approve" | "request-changes"): Promise<void> {
     const id = this.ticketId;
-    if (!id || this.deciding) return;
-    const comment = this.commentInput.value.trim();
-    this.deciding = true;
-    this.commentError.hidden = true;
-    this.commentError.textContent = "";
-    this.lastSignature = "";
-    this.update(this.ticket, null);
+    if (!id || this.deciding.has(id)) return;
+    const form = this.commentForm(id);
+    const comment = form.text();
+    this.deciding.add(id);
+    form.setError(null);
+    this.rerender();
     try {
       await this.handlers.onDecision(id, action, comment);
-      this.commentInput.value = "";
-      this.syncCommentForm();
+      form.clearSent(comment);
     } catch (error) {
-      this.commentError.textContent = error instanceof Error ? error.message : "Couldn't record the decision";
-      this.commentError.hidden = false;
+      form.setError(error instanceof Error ? error.message : "Couldn't record the decision");
     } finally {
-      this.deciding = false;
-      this.lastSignature = "";
-      this.update(this.ticket, null);
+      this.deciding.delete(id);
+      this.rerender();
     }
   }
 
-  private async submitComment(): Promise<void> {
-    const id = this.ticketId;
-    if (!id || this.submitting) return;
-    const body = this.commentInput.value.trim();
-    if (!body) return;
-    this.submitting = true;
-    this.commentError.hidden = true;
-    this.commentError.textContent = "";
-    this.syncCommentForm();
-    try {
-      await this.handlers.onAddComment(id, body);
-      this.commentInput.value = "";
-    } catch (error) {
-      this.commentError.textContent = error instanceof Error ? error.message : "Couldn't add comment";
-      this.commentError.hidden = false;
-    } finally {
-      this.submitting = false;
-      this.syncCommentForm();
-    }
+  private rerender(): void {
+    this.lastSignature = "";
+    this.update(this.ticket, null);
   }
 }
 

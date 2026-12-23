@@ -36,7 +36,7 @@ export function renderTicketCard(ticket: Ticket, selected: boolean, handlers: Ca
       role: "button",
       "aria-label": `Open ticket ${ticket.id}: ${ticket.title}`,
       onclick: (event: MouseEvent) => {
-        if ((event.target as Element | null)?.closest("a, button")) return;
+        if (event.target instanceof Element && event.target.closest("a, button")) return;
         open();
       },
       onkeydown: (event: KeyboardEvent) => {

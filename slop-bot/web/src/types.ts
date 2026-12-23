@@ -1,7 +1,7 @@
 // Shapes the daemon's /v1 ticket API returns (see slop-bot/internal/api).
 // Fields the UI does not use are left out; anything optional stays optional.
 
-export type TicketStatus =
+type TicketStatus =
   | "preparing"
   | "open"
   | "in_progress"
@@ -13,7 +13,7 @@ export type TicketStatus =
 // The lead/dev/review workflow the daemon layers on top of the ticket status.
 // Both are optional: tickets filed before it, or by systems that do not set
 // it, carry only `status`.
-export interface Workflow {
+interface Workflow {
   kind?: "epic" | "task" | "deploy" | (string & {});
   role?: "lead" | "dev" | "review" | "" | (string & {});
   stage?:
@@ -35,7 +35,7 @@ export interface Workflow {
 
 // A ticket whose title and body belong to a GitHub issue: the daemon refuses
 // edits to them (409), and the UI shows the fields as locked.
-export interface GithubIssue {
+interface GithubIssue {
   repo?: string;
   number?: number;
   url?: string;
@@ -48,13 +48,13 @@ export interface Principal {
   answerable?: boolean;
 }
 
-export interface TicketRef {
+interface TicketRef {
   id?: string;
   title?: string;
   status?: string;
 }
 
-export interface Review {
+interface Review {
   repo?: string;
   url?: string;
   number?: number;
@@ -70,13 +70,13 @@ export interface Comment {
   created_at?: string;
 }
 
-export interface AgentSpec {
+interface AgentSpec {
   harness?: string;
   model?: string;
   effort?: string;
 }
 
-export interface HarnessRun {
+interface HarnessRun {
   agent?: string;
   role?: string;
   spec?: AgentSpec;
@@ -134,7 +134,7 @@ export interface PatchTicketInput {
   // Edit form sends this as its own POST /v1/tickets/{id}/assign call.
   assignee?: string;
 }
-export interface TurnStats {
+interface TurnStats {
   models?: string[];
   backends?: string[];
   duration_ms?: number;
@@ -207,6 +207,8 @@ export interface Status {
   autonomy?: boolean;
   budget?: number;
   outstanding?: number;
+  // Whether the team workflow is on; an older daemon doesn't say.
+  workflow?: boolean;
 }
 
 

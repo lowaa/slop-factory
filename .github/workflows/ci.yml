@@ -194,6 +194,7 @@ jobs:
         with:
           go: "true"
           npm-ci: root
+          shellspec: "true"
       - run: slop-bot/test.sh
       - run: go test -tags cli_only ./slop-bot/internal/cli -run TestNoAppInCLIOnlyBuild
       - run: npx playwright install --with-deps chromium
@@ -213,7 +214,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
-          npm-ci: tools
+          npm-ci: root
       - run: npx playwright install --with-deps chromium
       - run: slop-bot/web/test.sh
 
