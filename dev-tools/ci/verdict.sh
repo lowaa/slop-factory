@@ -43,7 +43,7 @@ bad="$(jq -r '
 [[ -n "${bad}" ]] || exit 0
 
 jobs='[]'
-if grep -qE '^macos-[^ ]+ cancelled$' <<< "${bad}"; then
+if grep -qE '^macos-[^ ]+ (cancelled|abandoned)$' <<< "${bad}"; then
   jobs="$(run_jobs "${RUN_ID}")" || {
     echo "verdict.sh: could not read the run's jobs: a cancelled one counts as failed" >&2
     jobs='[]'
@@ -54,7 +54,9 @@ failed=() waiting=()
 while read -r key result; do
   # The needs context has a job's key, GitHub's record its name: macos-x is
   # named "macos (x)", which verdict_spec.sh holds ci.yml to.
-  if [[ "${key}" == macos-* && "${result}" == cancelled ]] &&
+  # The needs context calls a job GitHub gave up placing "abandoned"; its
+  # record calls that, and one cancelled while it waited, "cancelled".
+  if [[ "${key}" == macos-* && "${result}" =~ ^(cancelled|abandoned)$ ]] &&
     jq -e --arg name "macos (${key#macos-})" "${JQ_NEVER_STARTED}"'
       map(select(.name == $name)) | length == 1 and (.[0] | never_started)
     ' <<< "${jobs}" > /dev/null; then

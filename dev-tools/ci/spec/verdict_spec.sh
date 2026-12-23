@@ -61,7 +61,7 @@ STUB
   End
 
   It 'is not a full pass when a macOS job never got a machine, and names it'
-    needs lint=success macos-dev-tools=cancelled macos-slop-review=cancelled
+    needs lint=success macos-dev-tools=abandoned macos-slop-review=cancelled
     job 'macos (dev-tools)' cancelled 0 '[]'
     job 'macos (slop-review)' cancelled null '[]'
     When run verdict
@@ -90,6 +90,15 @@ STUB
       The stderr should not include 'Not a full pass'
       The output should include 'error'
     End
+  End
+
+  It 'fails for an abandoned macOS job whose record says it had a runner'
+    needs macos-dev-tools=abandoned
+    job 'macos (dev-tools)' cancelled 12 '[]'
+    When run verdict
+    The status should eq 1
+    The stderr should include 'macos-dev-tools: abandoned'
+    The output should include 'error'
   End
 
   It 'fails for a macOS job that ran and failed, whatever the record says'
