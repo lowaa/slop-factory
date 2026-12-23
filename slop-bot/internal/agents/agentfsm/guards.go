@@ -99,6 +99,10 @@ func deliverable(c *agentCtx, in view) bool {
 var (
 	currentConv = when("current conversation", func(c *agentCtx, ev Event, _ view) bool { return isCurrentConv(c, ev) })
 
+	showsAnswer = guardOn("current, its API answered", func(c *agentCtx, ev Progress, _ view) bool {
+		return ev.Answered && isCurrentConv(c, ev)
+	})
+
 	ticketRefining = when("ticket refining", func(_ *agentCtx, ev Event, _ view) bool {
 		t, ok := ev.(ticketFacts)
 		return ok && t.refining()
@@ -107,17 +111,17 @@ var (
 	parkStopped = guardOn("a park's stop", func(c *agentCtx, ev HarnessExited, _ view) bool {
 		return c.ParkStopping && isCurrentConv(c, ev)
 	})
-	canRetryLimit = when("ready to retry", func(c *agentCtx, _ Event, in view) bool { return deliverable(c, in) })
-	isParkable    = when("parkable", func(c *agentCtx, _ Event, in view) bool { return parkable(c, in) })
-	isPausable    = when("pausable", func(c *agentCtx, _ Event, in view) bool { return pausable(c, in) })
-	isCuttable    = when("in a turn of its own", func(c *agentCtx, _ Event, in view) bool { return cuttable(c, in) })
+	canRetry   = when("ready to retry", func(c *agentCtx, _ Event, in view) bool { return deliverable(c, in) })
+	isParkable = when("parkable", func(c *agentCtx, _ Event, in view) bool { return parkable(c, in) })
+	isPausable = when("pausable", func(c *agentCtx, _ Event, in view) bool { return pausable(c, in) })
+	isCuttable = when("in a turn of its own", func(c *agentCtx, _ Event, in view) bool { return cuttable(c, in) })
 	// Not while starting: the start's own delivery (a new agent's kick-off,
 	// sent outside the machine, or a hand-back's) is under way, and one
 	// racing it could take its messages from it. What comes meanwhile goes
 	// with the start's outcome: its turn's end, the queue, or its
 	// failure's delivery.
 	canDeliver = when("deliverable", func(c *agentCtx, _ Event, in view) bool {
-		return deliverable(c, in) && !in.Is(Starting) && !in.Is(LimitWait)
+		return deliverable(c, in) && !in.Is(Starting) && !in.Is(HarnessWait)
 	})
 	// A start that found nothing to send: a message that came while it
 	// started is delivered now. One that failed is the owner's to retry,
@@ -148,8 +152,8 @@ var (
 	})
 
 	// The agent's own turn, in its current conversation: a person's, in a
-	// session they are attached to, is theirs to answer.
-	permissionInTurn = when("permission asked in the agent's turn", func(c *agentCtx, ev Event, in view) bool {
+	// session they are attached to, is theirs to answer or wait on.
+	inOwnTurn = when("in the agent's turn", func(c *agentCtx, ev Event, in view) bool {
 		return isCurrentConv(c, ev) && in.Is(Turning) && !in.Is(Attached)
 	})
 	nonePending = guardOn("no request pending", func(c *agentCtx, ev PermissionClosed, _ view) bool {
@@ -167,10 +171,10 @@ var (
 		return c.Gens.Current(GenSettle, ev.Gen)
 	})
 	redeliverCurrent = guardOn("redelivery current", func(c *agentCtx, ev RedeliverDue, in view) bool {
-		return c.Gens.Current(GenRedeliver, ev.Gen) && deliverable(c, in) && !in.Is(LimitWait)
+		return c.Gens.Current(GenRedeliver, ev.Gen) && deliverable(c, in) && !in.Is(HarnessWait)
 	})
 	redeliverMoot = guardOn("redelivery moot", func(c *agentCtx, ev RedeliverDue, in view) bool {
-		return c.Gens.Current(GenRedeliver, ev.Gen) && (!deliverable(c, in) || in.Is(LimitWait))
+		return c.Gens.Current(GenRedeliver, ev.Gen) && (!deliverable(c, in) || in.Is(HarnessWait))
 	})
 	reposCurrent = guardOn("repos current", func(c *agentCtx, ev WorktreesSynced, _ view) bool {
 		return c.Gens.Current(GenRepos, ev.Gen)
@@ -480,7 +484,7 @@ var (
 
 // The Settle family: a turn's end, in priority order. What a person or the
 // agent asked for comes first (attached, declared done), then what stops
-// new work (quiet, a plan limit), then what is waiting to be said, then what
+// new work (quiet, a plan limit, a lost network), then what is waiting to be said, then what
 // the agent waits on (asks, a discussion, a merge), then how the turn ended,
 // and a nudge last. TestSettleTriesItsBranchesInOrder checks the order.
 
@@ -491,6 +495,7 @@ const (
 	settleFinish
 	settleQuiet
 	settleLimit
+	settleNetwork
 	settleDeliver
 	settleAsked
 	settleDiscussion
@@ -516,6 +521,8 @@ func classifySettle(c *agentCtx, ev Settle, in view) settleBranch {
 		return settleQuiet
 	case ev.Outcome == harness.TurnFailed && ev.Cause == harness.FailureLimit:
 		return settleLimit
+	case ev.Outcome == harness.TurnFailed && ev.Cause == harness.FailureNetwork:
+		return settleNetwork
 	}
 	return betweenTurns(c, ev)
 }

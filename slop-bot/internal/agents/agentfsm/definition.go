@@ -40,6 +40,13 @@ func activityLeaf(id, parent State) stateSpec {
 	return stateSpec{ID: id, Parent: parent, Entry: []action{l.entry()}, Exit: []action{l.exit()}}
 }
 
+// networkWaitLeaf is an Activity leaf whose retry time goes as it is left.
+func networkWaitLeaf() stateSpec {
+	s := activityLeaf(NetworkWait, HarnessWait)
+	s.Exit = append(s.Exit, retryOver)
+	return s
+}
+
 func states() []stateSpec {
 	return []stateSpec{
 		{ID: Agent, Type: statechart.Parallel, Entry: []action{spawned}},
@@ -61,7 +68,9 @@ func states() []stateSpec {
 		activityLeaf(Discussion, Between),
 		activityLeaf(WaitingMerge, Between),
 		activityLeaf(Stalled, Between),
-		activityLeaf(LimitWait, Between),
+		{ID: HarnessWait, Parent: Between, Type: statechart.Composite, Initial: LimitWait},
+		activityLeaf(LimitWait, HarnessWait),
+		networkWaitLeaf(),
 		activityLeaf(Attached, Live),
 		{ID: Dead, Parent: Activity, Type: statechart.Composite, Initial: Exited},
 		activityLeaf(Exited, Dead),
@@ -128,12 +137,16 @@ func activityTurns() []transition {
 		{From: Attached, On: KindTurnStarted, Type: statechart.Ignore},
 		{Name: "turn started", From: Live, On: KindTurnStarted, When: currentConv, To: BusyChoice},
 		{From: Live, On: KindTurnStarted, Else: true, Type: statechart.Ignore},
-		{Name: "active again", From: Stalled, On: KindProgress, When: currentConv, To: BusyChoice},
+		{Name: "active again", From: Stalled, On: KindProgress, When: currentConv, To: BusyChoice, Do: acts(answered)},
 		// Quiet in a turn a drain cuts short, it has that turn to pick up, so
 		// it isn't left waiting on the user.
 		{Name: "its turn cut short", From: Stalled, On: KindPauseCut, When: isCuttable, To: BusyChoice},
 		{From: Stalled, On: KindPauseCut, Else: true, Type: statechart.Ignore},
 		{From: Stalled, On: KindProgress, Else: true, Type: statechart.Ignore},
+		{Name: "its API answered", From: Live, On: KindProgress, When: showsAnswer, Type: statechart.Internal, Do: acts(answered)},
+		{From: Live, On: KindProgress, Else: true, Type: statechart.Ignore},
+		{Name: "network lost in its turn", From: Live, On: KindReconnecting, When: inOwnTurn, Type: statechart.Internal, Do: acts(networkLost)},
+		{From: Live, On: KindReconnecting, Else: true, Type: statechart.Ignore},
 		{Name: "no activity", From: Live, On: KindStallDue, When: stallable, To: Stalled, Do: acts(stallTell)},
 		{From: Live, On: KindStallDue, Else: true, Type: statechart.Ignore},
 	}
@@ -147,7 +160,7 @@ func activityTurns() []transition {
 func activityPermissions() []transition {
 	return []transition{
 		{From: AwaitingPermission, On: KindPermissionAsked, Type: statechart.Ignore},
-		{Name: "asked the user for permission", From: Live, On: KindPermissionAsked, When: permissionInTurn, To: AwaitingPermission},
+		{Name: "asked the user for permission", From: Live, On: KindPermissionAsked, When: inOwnTurn, To: AwaitingPermission},
 		{From: Live, On: KindPermissionAsked, Else: true, Type: statechart.Ignore},
 		{Name: "permission request closed", From: AwaitingPermission, On: KindPermissionClosed, When: nonePending, To: BusyChoice},
 		{From: AwaitingPermission, On: KindPermissionClosed, Else: true, Type: statechart.Ignore},
@@ -164,8 +177,11 @@ func activitySettle() []transition {
 		// Quiet, an attach, a park, a daemon stop or an end is under way.
 		{From: Live, On: KindSettle, When: settleIs("quiet", settleQuiet), Type: statechart.Ignore},
 		{Name: "plan limit reached", From: Live, On: KindSettle, When: settleIs("plan limit", settleLimit), To: LimitWait, Do: acts(consume, slotGivenBack, queueForSlot)},
-		{Name: "plan limit cleared", From: LimitWait, On: KindLimitCleared, When: canRetryLimit, To: Idle, Do: acts(limitReset, deliver)},
+		{Name: "plan limit cleared", From: LimitWait, On: KindLimitCleared, When: canRetry, To: Idle, Do: acts(limitReset, deliver)},
 		{From: LimitWait, On: KindLimitCleared, Else: true, Type: statechart.Ignore},
+		{Name: "network lost", From: Live, On: KindSettle, When: settleIs("network lost", settleNetwork), To: NetworkWait, Do: acts(consume, slotGivenBack, retryLater, queueForSlot)},
+		{Name: "trying the network again", From: NetworkWait, On: KindNetworkRetry, When: canRetry, To: Idle, Do: acts(networkRetry, deliver)},
+		{From: NetworkWait, On: KindNetworkRetry, Else: true, Type: statechart.Ignore},
 		{Name: "messages pending", From: Live, On: KindSettle, When: settleIs("pending", settleDeliver), Type: statechart.Internal, Do: acts(deliver)},
 		{Name: "asked the user", From: Live, On: KindSettle, When: settleIs("open asks", settleAsked), To: WaitingUser, Do: acts(consume)},
 		{Name: "raised a discussion", From: Live, On: KindSettle, When: settleIs("in discussion", settleDiscussion), To: Discussion, Do: acts(consume)},
@@ -186,7 +202,7 @@ func activityExits() []transition {
 		{Name: "attach abandoned", From: Live, On: KindHarnessExited, When: exitAbandons, To: Attached, Do: acts(handBackAbandoned)},
 		{Name: "turn cut short", From: Live, On: KindHarnessExited, When: exitCuts, To: Idle, Do: acts(turnCut)},
 		{Name: "joined exit", From: Live, On: KindHarnessExited, When: exitJoined, Type: statechart.Internal, Do: acts(joinedQuit)},
-		{Name: "recover during plan wait", From: LimitWait, On: KindHarnessExited, When: exitDuringWait, Type: statechart.Internal, Do: acts(exited)},
+		{Name: "recover during a wait", From: HarnessWait, On: KindHarnessExited, When: exitDuringWait, Type: statechart.Internal, Do: acts(exited)},
 		{Name: "exit 0", From: Live, On: KindHarnessExited, When: exitIsClean, To: Exited, Do: acts(exited)},
 		{Name: "exit non-zero", From: Live, On: KindHarnessExited, When: exitIsCrash, To: Crashed, Do: acts(exited)},
 		// Stale, or expected: an attach, a park, a daemon stop.
@@ -239,7 +255,7 @@ func activityResume() []transition {
 		{Name: "handed back", From: Attached, On: KindResumed, When: resumeRuns, To: Starting, Do: acts(resumedHandBack)},
 		{Name: "resumed while stopping", From: Attached, On: KindResumed, When: resumeLandsStopping, Type: statechart.Internal, Do: acts(letGo)},
 		{From: Attached, On: KindResumed, Else: true, Type: statechart.Ignore},
-		{Name: "resumed during plan wait", From: LimitWait, On: KindResumed, When: resumeRuns, Type: statechart.Internal, Do: acts(resumedLive, queueForSlot)},
+		{Name: "resumed during a wait", From: HarnessWait, On: KindResumed, When: resumeRuns, Type: statechart.Internal, Do: acts(resumedLive, queueForSlot)},
 		{Name: "resumed while stopping", From: Live, On: KindResumed, When: resumeLandsStopping, Type: statechart.Internal, Do: acts(letGo)},
 		{Name: "resumed", From: Live, On: KindResumed, When: resumeRuns, Type: statechart.Internal, Do: acts(resumedLive, deliverResumed)},
 		{From: Live, On: KindResumed, Else: true, Type: statechart.Ignore},
@@ -344,7 +360,7 @@ func activityEnd() []transition {
 // above don't take it: in Dead and Ended above all, which react to little.
 func activityIgnores() []transition {
 	return ignore(Activity,
-		KindLimitCleared, KindReady, KindTurnStarted, KindProgress, KindTurnEnded, KindLimitReport, KindUsageReport, KindWarning,
+		KindLimitCleared, KindNetworkRetry, KindReady, KindTurnStarted, KindProgress, KindReconnecting, KindTurnEnded, KindLimitReport, KindUsageReport, KindWarning,
 		KindHarnessExited, KindEventsClosed, KindPermissionAsked, KindPermissionClosed, KindStallDue, KindRedeliverDue, KindDeclare, KindBlockersChanged, KindBlockersTold,
 		KindReposAdded, KindWorktreesSynced, KindDeliveryWaiting, KindDeliveryHeld, KindDeliveryUnsubmitted,
 		KindDeliveryFailed, KindHandOverReady, KindHandOverFailed, KindResume, KindResumed, KindGiveUp, KindFinished, KindFinishFailed,
@@ -492,7 +508,7 @@ func turnTells() []transition {
 // the configuration they leave.
 func settlingIgnores() []transition {
 	return append(ignore(Settling,
-		KindLimitCleared, KindReady, KindProgress, KindTurnEnded, KindLimitReport, KindUsageReport, KindWarning, KindEventsClosed,
+		KindLimitCleared, KindNetworkRetry, KindReady, KindProgress, KindReconnecting, KindTurnEnded, KindLimitReport, KindUsageReport, KindWarning, KindEventsClosed,
 		KindPermissionAsked, KindPermissionClosed, KindStallDue, KindRedeliverDue, KindDeclare, KindAttach, KindAttachAbandoned, KindHandBack,
 		KindBlockersChanged, KindBlockersTold, KindReposAdded, KindWake, KindSlotServed, KindYieldRequested, KindParkChosen, KindPauseChosen, KindPauseCut, KindStopBegun, KindEnd,
 		KindDelivered, KindDeliveryWaiting, KindDeliveryHeld, KindDeliveryUnsubmitted, KindDeliveryFailed, KindParkRefused,

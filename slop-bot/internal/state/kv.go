@@ -76,6 +76,7 @@ const (
 	keyAutonomy       = "autonomy.enabled"
 	keyMachine        = "machine.id"
 	keyDefaultHarness = "harness.default"
+	keyOutageTold     = "network.outage_told"
 )
 
 // Settings holds what the daemon must persist that the user changes at run
@@ -199,6 +200,25 @@ func (s *Settings) HarnessLimits(ctx context.Context) ([]HarnessLimit, error) {
 		out = append(out, l)
 	}
 	return out, nil
+}
+
+// OutageTold reports whether the user has been told of the network outage
+// under way, so a restart in the middle of one doesn't tell them again.
+func (s *Settings) OutageTold(ctx context.Context) (bool, error) {
+	v, ok, err := s.get(ctx, keyOutageTold)
+	if err != nil || !ok {
+		return false, err
+	}
+	told, err := strconv.ParseBool(v)
+	if err != nil {
+		return false, fmt.Errorf("state: setting %s is %q: %w", keyOutageTold, v, err)
+	}
+	return told, nil
+}
+
+// SetOutageTold records whether the user has been told of an outage.
+func (s *Settings) SetOutageTold(ctx context.Context, told bool) error {
+	return s.set(ctx, keyOutageTold, strconv.FormatBool(told))
 }
 
 // DefaultHarness is the runtime override of the config's default_harness

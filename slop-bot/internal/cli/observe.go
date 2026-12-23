@@ -220,6 +220,8 @@ func describeEvent(ev *api.Event, loc *time.Location) string {
 		return fmt.Sprintf("usage: input %d, output %d", p.InputTokens, p.OutputTokens)
 	case api.EventLimit:
 		return describeLimitEvent(payload[api.HarnessPayload](ev), loc)
+	case api.EventReconnecting:
+		return withDetail("waiting for the network", payload[api.HarnessPayload](ev).Text)
 	case api.EventWarning:
 		return "warning: " + payload[api.HarnessPayload](ev).Text
 	case api.EventState:

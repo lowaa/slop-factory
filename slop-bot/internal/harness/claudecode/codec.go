@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -171,9 +172,13 @@ type record struct {
 	Errors         []string `json:"errors"`
 	TerminalReason string   `json:"terminal_reason"`
 	// StartupFailureReason says why a session failed before any turn.
-	StartupFailureReason string  `json:"startup_failure_reason"`
-	TotalCostUSD         float64 `json:"total_cost_usd"`
-	Usage                struct {
+	StartupFailureReason string `json:"startup_failure_reason"`
+	// APIError names what went wrong with the API, and APIErrorStatus is the
+	// HTTP status it answered with, if it answered.
+	APIError       string  `json:"api_error"`
+	APIErrorStatus int     `json:"api_error_status"`
+	TotalCostUSD   float64 `json:"total_cost_usd"`
+	Usage          struct {
 		InputTokens              int64 `json:"input_tokens"`
 		OutputTokens             int64 `json:"output_tokens"`
 		CacheReadInputTokens     int64 `json:"cache_read_input_tokens"`
@@ -340,6 +345,8 @@ func (c *codec) failed(r *record, text string) harness.Event {
 		return ev
 	case c.assistantError == "rate_limit" || (c.assistantError == "" && c.rejected != nil):
 		ev.Cause = harness.FailureLimit
+	case r.unreachable():
+		ev.Cause = harness.FailureNetwork
 	case c.assistantError == "":
 		msg := strings.ReplaceAll(strings.ToLower(text), "’", "'")
 		switch {
@@ -353,6 +360,20 @@ func (c *codec) failed(r *record, text string) harness.Event {
 		ev.Limit = c.failedLimit(text)
 	}
 	return ev
+}
+
+// How Claude Code names an API it got no answer from (testdata/
+// api_failures.jsonl). A certificate it doesn't trust, or an answer it
+// can't read, has a name of its own: waiting won't mend those.
+const (
+	apiConnectionFailed = "connection_failed"
+	apiRequestTimeout   = "request_timeout"
+)
+
+// unreachable reports whether the API couldn't be reached, or answered that
+// it was down or overloaded (529).
+func (r *record) unreachable() bool {
+	return r.APIError == apiConnectionFailed || r.APIError == apiRequestTimeout || r.APIErrorStatus >= http.StatusInternalServerError
 }
 
 func (c *codec) failedLimit(text string) *harness.Limit {
