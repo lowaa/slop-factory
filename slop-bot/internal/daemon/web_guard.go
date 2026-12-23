@@ -1,7 +1,6 @@
 package daemon
 
 import (
-	"crypto/sha256"
 	"crypto/subtle"
 	"errors"
 	"log/slog"
@@ -76,9 +75,8 @@ func (g *webGuard) principal(r *http.Request, kanban bool) (ident.Principal, err
 	return g.agents.AgentForTokenHash(r.Context(), control.HashToken(token))
 }
 
-// isToken compares digests, so the time taken says nothing of the token, its
-// length included.
+// isToken takes the same time however much of s is right. Only the token's
+// length can show, which is no help against a long random one.
 func (g *webGuard) isToken(s string) bool {
-	got, want := sha256.Sum256([]byte(s)), sha256.Sum256([]byte(g.token))
-	return g.token != "" && subtle.ConstantTimeCompare(got[:], want[:]) == 1
+	return g.token != "" && subtle.ConstantTimeCompare([]byte(s), []byte(g.token)) == 1
 }
