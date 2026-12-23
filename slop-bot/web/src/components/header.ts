@@ -67,8 +67,8 @@ export function createHeader(handlers: HeaderHandlers): { el: HTMLElement; view:
       "data-testid": testId,
       onchange: () => handlers.onViewChange(value),
     });
-  const boardInput = viewInput("board", "view-board") as HTMLInputElement;
-  const graphInput = viewInput("graph", "view-graph") as HTMLInputElement;
+  const boardInput = viewInput("board", "view-board");
+  const graphInput = viewInput("graph", "view-graph");
   boardInput.checked = true;
   const viewToggle = h(
     "div",

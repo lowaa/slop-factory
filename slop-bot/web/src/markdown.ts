@@ -7,14 +7,28 @@ marked.setOptions({ gfm: true, breaks: false });
 
 const SAFE_LINK = /^(https?:|mailto:)/i;
 
+// What markdown makes, and the HTML people write in it. The text is anyone's
+// who can write a ticket, so it gets nothing that could lay it over the page
+// (style, class, popovers, dialogs) or pass for a part of it (id, name, data-*).
+const TAGS = `
+  h1 h2 h3 h4 h5 h6 p br hr blockquote pre code div span
+  ul ol li dl dt dd table thead tbody tr th td
+  a img strong em b i u s del ins mark kbd sub sup details summary
+`
+  .trim()
+  .split(/\s+/);
+const ATTRIBUTES = ["href", "src", "alt", "title", "align", "start", "colspan", "rowspan", "open"];
+
 // Render a ticket description or comment as sanitized GitHub-flavoured
-// markdown. Raw HTML is stripped by DOMPurify; only http(s)/mailto links
-// survive, and they open in a new tab with noopener.
-export function renderMarkdown(source: string): DocumentFragment {
-  const raw = marked.parse(source, { async: false, gfm: true, breaks: false }) as string;
+// markdown. Only http(s)/mailto links survive, and they open in a new tab with
+// noopener.
+function renderMarkdown(source: string): DocumentFragment {
+  const raw = marked.parse(source, { async: false, gfm: true, breaks: false });
   const clean = DOMPurify.sanitize(raw, {
-    USE_PROFILES: { html: true },
-    FORBID_TAGS: ["iframe", "form", "input", "button", "style", "script"],
+    ALLOWED_TAGS: TAGS,
+    ALLOWED_ATTR: ATTRIBUTES,
+    ALLOW_DATA_ATTR: false,
+    ALLOW_ARIA_ATTR: false,
   });
   const tpl = document.createElement("template");
   tpl.innerHTML = clean;

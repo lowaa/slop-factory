@@ -30,11 +30,11 @@ func (p *planner) media(ctx context.Context, db *stores, keep time.Duration) err
 		p.files[r.RevisionID] = append(p.files[r.RevisionID], r.Owner)
 	}
 	var files []struct {
-		ID, Ticket      string
-		CreatedMs, Size int64
+		ID, Ticket, Kind string
+		CreatedMs, Size  int64
 	}
-	err = db.media.NewRaw(`SELECT r.id,r.ticket,r.created_ms,o.size FROM revisions r JOIN objects o USING(id)
- UNION ALL SELECT a.id,'',a.created_ms,o.size FROM attachments a JOIN objects o USING(id) ORDER BY 1`).Scan(ctx, &files)
+	err = db.media.NewRaw(`SELECT r.id,r.ticket,'artifacts' AS kind,r.created_ms,o.size FROM revisions r JOIN objects o USING(id)
+ UNION ALL SELECT a.id,a.ticket,'attachments',a.created_ms,o.size FROM attachments a JOIN objects o USING(id) ORDER BY 1`).Scan(ctx, &files)
 	if err != nil {
 		return err
 	}
@@ -42,7 +42,7 @@ func (p *planner) media(ctx context.Context, db *stores, keep time.Duration) err
 		var g *Group
 		if f.Ticket != "" {
 			g = p.group(f.Ticket)
-			g.Records["artifacts"]++
+			g.Records[f.Kind]++
 		} else {
 			g = &Group{ID: "upload/" + f.ID, Status: "attachment", Records: map[string]int64{"attachments": 1}}
 			g.window(sqlitex.Millis.Decode(f.CreatedMs), keep)

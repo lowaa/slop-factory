@@ -44,80 +44,102 @@ export function setToken(token: string | null): void {
 }
 
 // Set by the app so a 401 can prompt for a token; resolves true when a token
-// was saved, and the failed request is retried once with it.
-type UnauthorizedHandler = () => Promise<boolean>;
+// was saved, and the failed request is retried once with it. `background` is
+// true for reads, which polling makes without the user asking.
+type UnauthorizedHandler = (background: boolean) => Promise<boolean>;
 let unauthorizedHandler: UnauthorizedHandler | null = null;
 
 export function setUnauthorizedHandler(handler: UnauthorizedHandler | null): void {
   unauthorizedHandler = handler;
 }
 
-async function apiError(res: Response): Promise<ApiError> {
-  let fallback = res.statusText || `HTTP ${res.status}`;
+function apiError(answer: Answer): ApiError {
+  let message = answer.statusText || `HTTP ${answer.status}`;
   let code: string | undefined;
   try {
-    const data = (await res.json()) as { error?: unknown; message?: unknown; code?: unknown };
-    if (typeof data?.error === "string" && data.error) fallback = data.error;
-    else if (typeof data?.message === "string" && data.message) fallback = data.message;
+    const data: { error?: unknown; message?: unknown; code?: unknown } | null = JSON.parse(answer.text);
+    if (typeof data?.error === "string" && data.error) message = data.error;
+    else if (typeof data?.message === "string" && data.message) message = data.message;
     if (typeof data?.code === "string" && data.code) code = data.code;
   } catch {
-    // Not JSON: keep the status text.
+    // Not JSON: the status text will do.
   }
-  return new ApiError(res.status, fallback, code);
+  return new ApiError(answer.status, message, code);
 }
 
-async function request<T>(
-  method: string,
-  path: string,
-  body?: unknown,
-  allowAuthRetry = true,
-): Promise<T> {
-  const headers: Record<string, string> = { Accept: "application/json" };
-  if (body !== undefined) headers["Content-Type"] = "application/json";
-  const token = getToken();
-  if (token) headers.Authorization = `Bearer ${token}`;
+// The daemon gives an ordinary request 15 seconds to be answered.
+const TIMEOUT_MS = 20_000;
+// And an image five minutes, for a slow phone.
+const UPLOAD_TIMEOUT_MS = 5 * 60_000;
 
-  const res = await fetch(`${API_BASE}${path.replace(/^\/+/, "")}`, {
-    method,
-    headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-
-  if (res.status === 401 && allowAuthRetry && unauthorizedHandler) {
-    const saved = await unauthorizedHandler();
-    if (!saved) throw new ApiError(401, "not authenticated");
-    return request<T>(method, path, body, false);
-  }
-
-  if (!res.ok) throw await apiError(res);
-  if (res.status === 204) return undefined as T;
-  const text = await res.text();
-  return (text ? JSON.parse(text) : undefined) as T;
+interface Call {
+  method: string;
+  path: string;
+  accept?: string;
+  body?: unknown;
+  timeoutMs?: number;
 }
 
-async function streamRequest<T>(
-  path: string,
-  params: Record<string, string>,
-  allowAuthRetry = true,
-): Promise<T[]> {
-  const headers: Record<string, string> = { Accept: "application/x-ndjson" };
+interface Answer {
+  status: number;
+  ok: boolean;
+  statusText: string;
+  text: string;
+}
+
+function headersFor(call: Call): Record<string, string> {
+  const headers: Record<string, string> = { Accept: call.accept ?? "application/json" };
+  if (call.body !== undefined) headers["Content-Type"] = "application/json";
   const token = getToken();
   if (token) headers.Authorization = `Bearer ${token}`;
-  const qs = new URLSearchParams(params).toString();
-  const res = await fetch(`${API_BASE}${path.replace(/^\/+/, "")}${qs ? `?${qs}` : ""}`, { headers });
-  if (res.status === 401 && allowAuthRetry && unauthorizedHandler) {
-    const saved = await unauthorizedHandler();
-    if (!saved) throw new ApiError(401, "not authenticated");
-    return streamRequest<T>(path, params, false);
+  return headers;
+}
+
+// One request and its whole answer, or an error once its time is up: a
+// request that hangs would otherwise hold up whatever waits for it for good.
+async function exchange(call: Call): Promise<Answer> {
+  const abort = new AbortController();
+  const timer = window.setTimeout(() => abort.abort(), call.timeoutMs ?? TIMEOUT_MS);
+  try {
+    const res = await fetch(`${API_BASE}${call.path.replace(/^\/+/, "")}`, {
+      method: call.method,
+      headers: headersFor(call),
+      body: call.body === undefined ? undefined : JSON.stringify(call.body),
+      signal: abort.signal,
+    });
+    return { status: res.status, ok: res.ok, statusText: res.statusText, text: await res.text() };
+  } catch (error) {
+    if (!abort.signal.aborted) throw error;
+    const outcome = call.method === "GET" ? "" : " It may still have gone through.";
+    throw new ApiError(0, `The daemon didn't answer in time.${outcome}`);
+  } finally {
+    window.clearTimeout(timer);
   }
-  if (!res.ok) throw await apiError(res);
-  const text = await res.text();
-  const out: T[] = [];
-  for (const line of text.split("\n")) {
-    const trimmed = line.trim();
-    if (trimmed) out.push(JSON.parse(trimmed) as T);
+}
+
+async function send(call: Call): Promise<string> {
+  let answer = await exchange(call);
+  if (answer.status === 401 && unauthorizedHandler) {
+    if (!(await unauthorizedHandler(call.method === "GET"))) throw new ApiError(401, "not authenticated");
+    answer = await exchange(call);
   }
-  return out;
+  if (!answer.ok) throw apiError(answer);
+  return answer.text;
+}
+
+async function request<T>(method: string, path: string, body?: unknown, timeoutMs?: number): Promise<T> {
+  const text = await send({ method, path, body, timeoutMs });
+  const answer: T = text ? JSON.parse(text) : undefined;
+  return answer;
+}
+
+async function streamRequest<T>(path: string, params: Record<string, string>): Promise<T[]> {
+  const query = new URLSearchParams(params).toString();
+  const text = await send({ method: "GET", path: `${path}${query ? `?${query}` : ""}`, accept: "application/x-ndjson" });
+  return text
+    .split("\n")
+    .filter((line) => line.trim())
+    .map((line): T => JSON.parse(line));
 }
 
 const ticketPath = (id: string) => `/tickets/${encodeURIComponent(id)}`;
@@ -142,13 +164,13 @@ export const api = {
     request<Comment>("POST", `${ticketPath(id)}/comments`, { body }),
   decideTicket: (id: string, action: "approve" | "request-changes", comment: string): Promise<Ticket> =>
     request<Ticket>("POST", `${ticketPath(id)}/decision`, { action, comment }),
-  uploadAttachment: (input: { filename: string; content_type: string; data: string }): Promise<{
+  uploadAttachment: (input: { filename: string; content_type: string; data: string; ticket?: string }): Promise<{
     id: string;
     url: string;
     name: string;
     content_type: string;
     size: number;
-  }> => request("POST", "/attachments", input),
+  }> => request("POST", "/attachments", input, UPLOAD_TIMEOUT_MS),
   inbox: (): Promise<InboxMessage[]> => request<InboxMessage[]>("GET", "/inbox"),
   inboxLog: (): Promise<InboxMessage[]> =>
     request<InboxMessage[]>("GET", "/inbox/log?target=user"),

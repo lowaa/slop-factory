@@ -1,7 +1,7 @@
-import { wireImageInput } from "../attachments";
 import { h } from "../dom";
 import { markdownElement } from "../markdown";
 import type { InboxMessage } from "../types";
+import { ReplyComposer, type SendReply } from "./reply_composer";
 import "./inbox_popover.scss";
 
 export function inboxPeer(message: InboxMessage): string {
@@ -30,12 +30,12 @@ function conversationsOf(messages: InboxMessage[]): Conversation[] {
   }
   const out: Conversation[] = [];
   for (const [peer, list] of byPeer) {
-    const sorted = [...list].sort((a, b) => a.id - b.id);
+    const sorted = list.toSorted((a, b) => a.id - b.id);
     const ticket = list.find((m) => m.ticket)?.ticket ?? "";
     const answerable = list.some((m) => m.answerable !== false);
     out.push({ peer, ticket, answerable, messages: sorted, latest: sorted[sorted.length - 1] });
   }
-  return out.sort((a, b) => b.latest.id - a.latest.id);
+  return out.toSorted((a, b) => b.latest.id - a.latest.id);
 }
 
 function sender(message: InboxMessage): string {
@@ -54,9 +54,17 @@ function when(at: string): string {
 }
 
 function preview(message: InboxMessage): string {
-  const text = message.body.replace(/[#*_`>\-]+/g, " ").replace(/\s+/g, " ").trim();
+  const text = message.body.replace(/[#*_`>-]+/g, " ").replace(/\s+/g, " ").trim();
   if (!text) return "(empty)";
   return text.length > 140 ? `${text.slice(0, 140)}…` : text;
+}
+
+interface ConversationView {
+  peer: string;
+  messages: HTMLElement;
+  footerEl: HTMLElement;
+  // What the footer shows now, so it is only replaced when that changes.
+  footer: string | null;
 }
 
 export class InboxPopover {
@@ -64,7 +72,7 @@ export class InboxPopover {
   private readonly listEl: HTMLElement;
   private readonly closeBtn: HTMLButtonElement;
   private readonly onClose: () => void;
-  private readonly onReply: (peer: string, text: string, ticket: string) => Promise<string | void>;
+  private readonly onReply: SendReply;
   private readonly onConversationOpened: (peer: string) => void;
   private readonly onOpenTicket: (ticket: string) => void;
   private showEnded = false;
@@ -74,13 +82,13 @@ export class InboxPopover {
   private openFlag = false;
   private loading = false;
   private error: string | null = null;
-  private notice = "";
   private signature = "";
-  private readonly drafts = new Map<string, string>();
+  private view: ConversationView | null = null;
+  private readonly composers = new Map<string, ReplyComposer>();
 
   constructor(options: {
     onClose: () => void;
-    onReply: (peer: string, text: string, ticket: string) => Promise<string | void>;
+    onReply: SendReply;
     onConversationOpened: (peer: string) => void;
     onOpenTicket: (ticket: string) => void;
   }) {
@@ -94,21 +102,19 @@ export class InboxPopover {
       "×",
     );
     this.listEl = h("div", { class: "inbox__list", "data-testid": "inbox-list" });
-    const filter = h("label", { class: "inbox__filter" },
-      h("input", {
-        type: "checkbox",
-        "data-testid": "inbox-show-ended",
-        onchange: (event: Event) => {
-          this.showEnded = (event.target as HTMLInputElement).checked;
-          if (!this.showEnded && this.active) {
-            const active = conversationsOf(this.messages).find((c) => c.peer === this.active);
-            if (active && !active.answerable) this.active = null;
-          }
-          this.render();
-        },
-      }),
-      "Show unanswerable",
-    );
+    const showEnded = h("input", {
+      type: "checkbox",
+      "data-testid": "inbox-show-ended",
+      onchange: () => {
+        this.showEnded = showEnded.checked;
+        if (!this.showEnded && this.active) {
+          const active = conversationsOf(this.messages).find((c) => c.peer === this.active);
+          if (active && !active.answerable) this.active = null;
+        }
+        this.render();
+      },
+    });
+    const filter = h("label", { class: "inbox__filter" }, showEnded, "Show unanswerable");
     this.el = h(
       "aside",
       { class: "inbox", "data-testid": "inbox", hidden: true, "aria-label": "Inbox" },
@@ -166,22 +172,21 @@ export class InboxPopover {
 
   private openConversation(peer: string): void {
     this.active = peer;
-    this.notice = "";
+    this.composers.get(peer)?.clearNote();
     this.onConversationOpened(peer);
     this.render();
-    const history = this.listEl.querySelector<HTMLElement>(".inbox__messages");
-    if (history) history.scrollTop = history.scrollHeight;
-    const input = this.listEl.querySelector<HTMLInputElement>(".inbox__reply-input");
-    input?.focus();
+    if (!this.view) return;
+    this.view.messages.scrollTop = this.view.messages.scrollHeight;
+    if (this.view.footer === "reply") this.composers.get(peer)?.focus();
   }
 
   private backToList(): void {
     this.active = null;
-    this.notice = "";
     this.render();
   }
 
   private render(): void {
+    if (this.messages.length === 0) this.view = null;
     if (this.loading && this.messages.length === 0) {
       this.listEl.replaceChildren(h("p", { class: "inbox__empty", "data-testid": "inbox-loading", text: "Loading…" }));
       return;
@@ -194,7 +199,8 @@ export class InboxPopover {
     const visible = this.showEnded ? conversations : conversations.filter((c) => c.answerable);
     if (this.active) {
       const conversation = conversations.find((c) => c.peer === this.active);
-      if (!conversation || !visible.includes(conversation)) {
+      const inUse = this.composers.get(this.active)?.isInUse();
+      if (!conversation || !(inUse || visible.includes(conversation))) {
         this.active = null;
         this.render();
         return;
@@ -202,6 +208,7 @@ export class InboxPopover {
       this.renderConversation(conversation);
       return;
     }
+    this.view = null;
     if (visible.length === 0) {
       this.listEl.replaceChildren(
         h("p", { class: "inbox__empty", "data-testid": "inbox-empty", text: this.messages.length ? "No open sessions." : "No messages yet." }),
@@ -235,119 +242,90 @@ export class InboxPopover {
     return button;
   }
 
+  // The view is built once per conversation and only its messages replaced, so
+  // one arriving never takes the reply box's text or focus.
   private renderConversation(conversation: Conversation): void {
+    const messages = conversation.messages.map((message) => renderMessage(message));
+    const view = this.view?.peer === conversation.peer ? this.view : this.openView(conversation.peer);
+    const { scrollTop, scrollHeight, clientHeight } = view.messages;
+    const atBottom = scrollHeight - scrollTop - clientHeight <= 32;
+    view.messages.replaceChildren(...messages);
+    view.messages.scrollTop = atBottom ? view.messages.scrollHeight : scrollTop;
+    const footer = this.footerFor(conversation);
+    if (view.footer !== footer.kind) {
+      view.footer = footer.kind;
+      view.footerEl.replaceChildren(...footer.build());
+    }
+  }
+
+  private openView(peer: string): ConversationView {
     const back = h(
       "button",
       { type: "button", class: "btn btn--small", "data-testid": "inbox-back", onclick: () => this.backToList() },
       "← Inbox",
     );
-    const head = h(
+    const messages = h("div", { class: "inbox__messages", "data-testid": "inbox-messages" });
+    const footerEl = h("div");
+    const head = h("div", { class: "inbox__conv-head" }, back, h("strong", { class: "inbox__peer", text: peer }));
+    this.listEl.replaceChildren(head, messages, footerEl);
+    this.view = { peer, messages, footerEl, footer: null };
+    return this.view;
+  }
+
+  private footerFor(conversation: Conversation): { kind: string; build: () => HTMLElement[] } {
+    const { peer, ticket } = conversation;
+    if (peer === "slop-bot" && conversation.answerable) return { kind: "none", build: () => [] };
+    // A session that ends mid-reply keeps the box: the text can still go on
+    // its ticket.
+    if (conversation.answerable || this.composers.get(peer)?.isInUse()) {
+      const composer = this.composer(peer);
+      if (ticket) composer.ticket = ticket;
+      return { kind: "reply", build: () => [composer.el] };
+    }
+    return { kind: `ended ${ticket}`, build: () => [this.endedNote(peer, ticket)] };
+  }
+
+  private composer(peer: string): ReplyComposer {
+    let composer = this.composers.get(peer);
+    if (!composer) {
+      composer = new ReplyComposer(peer, this.onReply);
+      this.composers.set(peer, composer);
+    }
+    return composer;
+  }
+
+  private endedNote(peer: string, ticket: string): HTMLElement {
+    return h(
       "div",
-      { class: "inbox__conv-head" },
-      back,
-      h("strong", { class: "inbox__peer", text: conversation.peer }),
-    );
-    const messages = h(
-      "div",
-      { class: "inbox__messages" },
-      ...conversation.messages.map((message) =>
-        h(
-          "article",
-          { class: "inbox__item", "data-testid": "inbox-item", "data-id": String(message.id) },
-          h(
-            "header",
-            { class: "inbox__meta" },
-            h("span", { class: "inbox__from", text: sender(message) }),
-            h("span", { class: "inbox__kind", text: message.kind || "message" }),
-            h("time", { class: "inbox__time", text: when(message.created_at) }),
-          ),
-          markdownElement({ class: "inbox__body markdown" }, message.body),
-        ),
-      ),
-    );
-    const children: HTMLElement[] = [head, messages];
-    if (!conversation.answerable) {
-      const ended = h(
-        "div",
-        { class: "inbox__ended-note", "data-testid": "inbox-ended-note" },
-        h("span", { text: conversation.peer === "slop-bot" ? "This is a notice — no reply." : "This session has ended." }),
-      );
-      if (conversation.ticket) {
-        ended.append(
-          h(
+      { class: "inbox__ended-note", "data-testid": "inbox-ended-note" },
+      h("span", { text: peer === "slop-bot" ? "This is a notice — no reply." : "This session has ended." }),
+      ticket
+        ? h(
             "button",
             {
               type: "button",
               class: "btn btn--small",
               "data-testid": "inbox-open-ticket",
-              onclick: () => this.onOpenTicket(conversation.ticket),
+              onclick: () => this.onOpenTicket(ticket),
             },
-            `Open ticket #${conversation.ticket}`,
-          ),
-        );
-      }
-      children.push(ended);
-    } else if (conversation.peer !== "slop-bot") {
-      children.push(this.composer(conversation));
-    }
-    this.listEl.replaceChildren(...children);
+            `Open ticket #${ticket}`,
+          )
+        : null,
+    );
   }
+}
 
-  private composer(conversation: Conversation): HTMLElement {
-    const peer = conversation.peer;
-    const input = h("input", {
-      type: "text",
-      class: "inbox__reply-input",
-      "data-testid": "inbox-reply-input",
-      placeholder: `Message ${peer}…`,
-      value: this.drafts.get(peer) ?? "",
-    });
-    const error = h("span", { class: "inbox__reply-error" });
-    const note = h("span", {
-      class: "inbox__reply-note",
-      "data-testid": "inbox-reply-note",
-      text: this.notice,
-    });
-    const button = h(
-      "button",
-      { type: "submit", class: "btn btn--small", "data-testid": "inbox-reply-send" },
-      "Send",
-    );
-    const form = h("form", { class: "inbox__reply inbox__reply--bottom", "data-testid": "inbox-reply" }, input, button, error, note);
-    input.addEventListener("input", () => this.drafts.set(peer, input.value));
-    wireImageInput(
-      input,
-      (markdown) => {
-        const pos = input.selectionStart ?? input.value.length;
-        input.value = `${input.value.slice(0, pos)}${pos && !input.value.endsWith(" ") ? " " : ""}${markdown}${input.value.slice(pos)}`;
-        input.dispatchEvent(new Event("input", { bubbles: true }));
-      },
-      (message) => {
-        error.textContent = message;
-      },
-    );
-    form.addEventListener("submit", (event) => {
-      event.preventDefault();
-      const text = input.value.trim();
-      if (!text) return;
-      button.disabled = true;
-      error.textContent = "";
-      note.textContent = "";
-      this.notice = "";
-      void this.onReply(peer, text, conversation.ticket)
-        .then((notice) => {
-          this.drafts.delete(peer);
-          input.value = "";
-          button.disabled = false;
-          this.notice = typeof notice === "string" ? notice : "";
-          if (this.notice) this.render();
-          else note.textContent = "";
-        })
-        .catch((err: unknown) => {
-          error.textContent = err instanceof Error ? err.message : "Couldn't send";
-          button.disabled = false;
-        });
-    });
-    return form;
-  }
+function renderMessage(message: InboxMessage): HTMLElement {
+  return h(
+    "article",
+    { class: "inbox__item", "data-testid": "inbox-item", "data-id": String(message.id) },
+    h(
+      "header",
+      { class: "inbox__meta" },
+      h("span", { class: "inbox__from", text: sender(message) }),
+      h("span", { class: "inbox__kind", text: message.kind || "message" }),
+      h("time", { class: "inbox__time", text: when(message.created_at) }),
+    ),
+    markdownElement({ class: "inbox__body markdown" }, message.body),
+  );
 }

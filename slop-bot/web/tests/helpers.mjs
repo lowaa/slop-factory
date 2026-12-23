@@ -34,6 +34,30 @@ function clone(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
+const applyPatch = (t, body) => {
+  if (body.urgent_reason && body.urgent === undefined) {
+    throw new HttpProblem(400, "an urgent reason needs urgent set with it");
+  }
+  if (t.github_issue) {
+    const titleChanged = body.title !== undefined && body.title !== t.title;
+    const bodyChanged = body.body !== undefined && body.body !== t.body;
+    if (titleChanged || bodyChanged) {
+      throw new HttpProblem(
+        409,
+        `title and body are locked by the linked GitHub issue #${t.github_issue.number}`,
+      );
+    }
+  }
+  for (const field of ["title", "body", "status", "auto_merge", "urgent", "background", "urgent_reason"]) {
+    if (body[field] !== undefined) t[field] = body[field];
+  }
+  if (body.repos !== undefined) {
+    if (body.repos.length) t.repos = body.repos;
+    else delete t.repos;
+  }
+  t.updated_at = new Date().toISOString();
+};
+
 export function mockApi(initialTickets, options = {}) {
   const state = {
     tickets: clone(initialTickets),
@@ -49,6 +73,9 @@ export function mockApi(initialTickets, options = {}) {
     // error }), or the note its delete answers with.
     deleteRefusals: clone(options.deleteRefusals || {}),
     deleteNotes: clone(options.deleteNotes || {}),
+    workflow: options.workflow ?? true,
+    nextImage: 1,
+    held: [],
   };
   const token = options.token || null;
 
@@ -67,7 +94,7 @@ export function mockApi(initialTickets, options = {}) {
     state.requests.filter((r) => r.method === method && r.path.startsWith(pathPrefix)).length;
 
   const last = (method, pathPrefix) =>
-    [...state.requests].reverse().find((r) => r.method === method && r.path.startsWith(pathPrefix));
+    state.requests.toReversed().find((r) => r.method === method && r.path.startsWith(pathPrefix));
 
   const find = (id) => {
     const found = state.tickets.find((t) => t.id === id);
@@ -83,27 +110,6 @@ export function mockApi(initialTickets, options = {}) {
     return out;
   };
 
-  const applyPatch = (t, body) => {
-    if (t.github_issue) {
-      const titleChanged = body.title !== undefined && body.title !== t.title;
-      const bodyChanged = body.body !== undefined && body.body !== t.body;
-      if (titleChanged || bodyChanged) {
-        throw new HttpProblem(
-          409,
-          `title and body are locked by the linked GitHub issue #${t.github_issue.number}`,
-        );
-      }
-    }
-    for (const field of ["title", "body", "status", "auto_merge", "urgent", "background", "urgent_reason"]) {
-      if (body[field] !== undefined) t[field] = body[field];
-    }
-    if (body.repos !== undefined) {
-      if (body.repos.length) t.repos = body.repos;
-      else delete t.repos;
-    }
-    t.updated_at = new Date().toISOString();
-  };
-
   async function handle(route, request) {
     const url = new URL(request.url());
     const path = url.pathname;
@@ -117,6 +123,11 @@ export function mockApi(initialTickets, options = {}) {
       }
     }
     record(request, body);
+    const held = state.held.find((one) => one.method === method && path.startsWith(one.prefix));
+    if (held) {
+      held.arrived();
+      await held.released;
+    }
 
     if (token && path !== "/v1/health" && request.headers()["authorization"] !== `Bearer ${token}`) {
       return route.fulfill({
@@ -138,7 +149,7 @@ export function mockApi(initialTickets, options = {}) {
         return respond(200, state.tickets.map((t) => publicTicket(t)));
       }
       if (method === "GET" && path === "/v1/status") {
-        return respond(200, { agents: clone(state.agents), autonomy: true, budget: 170, outstanding: 0 });
+        return respond(200, { agents: clone(state.agents), autonomy: true, budget: 170, outstanding: 0, workflow: state.workflow });
       }
       if (method === "GET" && path === "/v1/activity") {
         return respond(200, clone(state.activity));
@@ -203,7 +214,7 @@ export function mockApi(initialTickets, options = {}) {
         const bodyJSON = body || {};
         const name = String(bodyJSON.filename || "image");
         const contentType = String(bodyJSON.content_type || "image/png");
-        const id = "a1b2c3d4e5f60718.png";
+        const id = `a1b2c3d4e5f6071${7 + state.nextImage++}.png`;
         return respond(200, {
           id,
           url: `/v1/attachments/${id}`,
@@ -272,7 +283,7 @@ export function mockApi(initialTickets, options = {}) {
           return respond(400, { error: "action must be approve or request-changes" });
         }
         target.workflow = {
-          ...(target.workflow || {}),
+          ...target.workflow,
           stage: action === "approve" ? "approved" : "changes_requested",
           role: target.workflow?.kind === "epic" ? "lead" : action === "approve" ? "" : "dev",
         };
@@ -329,6 +340,34 @@ export function mockApi(initialTickets, options = {}) {
     },
     setAgents(next) {
       state.agents = clone(next);
+    },
+    // Leaves matching requests unanswered until release(); arrived resolves
+    // once one is waiting.
+    hold(method, prefix) {
+      const held = { method, prefix };
+      const arrived = new Promise((resolve) => {
+        held.arrived = resolve;
+      });
+      held.released = new Promise((resolve) => {
+        held.release = resolve;
+      });
+      state.held.push(held);
+      return {
+        arrived,
+        release() {
+          state.held = state.held.filter((one) => one !== held);
+          held.release();
+        },
+      };
+    },
+    setWorkflow(on) {
+      state.workflow = on;
+    },
+    addMessage(message) {
+      state.inbox.push(clone(message));
+    },
+    addEntries(agent, entries) {
+      state.transcripts[agent] = [...(state.transcripts[agent] || []), ...clone(entries)];
     },
     async install(page) {
       await page.route("**/v1/**", handle);

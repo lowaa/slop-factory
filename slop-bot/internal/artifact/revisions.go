@@ -31,7 +31,7 @@ func (s *Store) publish(ctx context.Context, r *Revision) error {
 		}
 		if r.Agent == "" {
 			r.Series, r.Revision = r.ID, 1
-			_, err := tx.NewRaw("INSERT INTO attachments (id,name,created_ms) VALUES (?,?,?)", r.ID, r.Title, r.CreatedMS).Exec(ctx)
+			_, err := tx.NewRaw("INSERT INTO attachments (id,name,ticket,created_ms) VALUES (?,?,?,?)", r.ID, r.Title, r.Ticket, r.CreatedMS).Exec(ctx)
 			return err
 		}
 		found, err := sqlitex.ScanOne(ctx, tx.NewRaw(`SELECT series, revision FROM revisions
@@ -52,7 +52,7 @@ func (s *Store) publish(ctx context.Context, r *Revision) error {
 const metadata = `SELECT r.id, r.series, r.revision, r.ticket, r.agent, r.repo,
 	r.title, r.created_ms, o.size, o.sha256 FROM revisions r JOIN objects o ON r.id=o.id `
 
-const inputs = `SELECT r.id, r.id AS series, 1 AS revision, '' AS ticket, '' AS agent, '' AS repo,
+const inputs = `SELECT r.id, r.id AS series, 1 AS revision, r.ticket, '' AS agent, '' AS repo,
 	r.name AS title, r.created_ms, o.size, o.sha256 FROM attachments r JOIN objects o ON r.id=o.id `
 
 // Page returns one scope in publication order. A cursor in another scope
@@ -65,7 +65,7 @@ func (s *Store) Page(ctx context.Context, by ident.Principal, ticket, after stri
 	query := metadata + `WHERE r.ticket=? AND (?='' OR r.rowid > (SELECT rowid FROM revisions WHERE id=? AND ticket=?))`
 	args := []any{ticket, after, after, ticket}
 	if ticket == "" {
-		query = inputs + `WHERE (?='' OR r.rowid > (SELECT rowid FROM attachments WHERE id=?))`
+		query = inputs + `WHERE r.ticket='' AND (?='' OR r.rowid > (SELECT rowid FROM attachments WHERE id=? AND ticket=''))`
 		args = []any{after, after}
 	}
 	var rows []Revision

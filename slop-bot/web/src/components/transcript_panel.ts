@@ -153,7 +153,7 @@ export class TranscriptPanel {
 }
 
 // One agent's transcript: loaded lazily when its block opens, paged
-// backwards and polled for new entries while the agent is still live.
+// backwards, and polled for new entries until it has the last of them.
 export class SessionTranscript {
   readonly el: HTMLElement;
   private readonly agentId: string;
@@ -170,6 +170,8 @@ export class SessionTranscript {
   private collapsed = new Set<number>();
   private generation = 0;
   private timer: number | null = null;
+  // A read begun after the session ended found nothing new: it is all here.
+  private drained = false;
   private active = false;
   private host: HTMLElement | null = null;
   private follow = true;
@@ -186,7 +188,10 @@ export class SessionTranscript {
   }
 
   setEnded(ended: boolean): void {
+    if (this.ended === ended) return;
     this.ended = ended;
+    this.drained = false;
+    if (this.loaded) this.schedule();
   }
 
   resume(): void {
@@ -242,7 +247,7 @@ export class SessionTranscript {
   }
 
   private schedule(): void {
-    if (!this.active || this.ended || this.timer !== null) return;
+    if (!this.active || this.drained || this.timer !== null) return;
     this.timer = window.setTimeout(() => {
       this.timer = null;
       void this.poll().finally(() => this.schedule());
@@ -305,8 +310,9 @@ export class SessionTranscript {
   }
 
   private async poll(): Promise<void> {
-    if (!this.active || this.ended || !this.loaded || this.loading || this.loadingEarlier) return;
+    if (!this.active || this.drained || !this.loaded || this.loading || this.loadingEarlier) return;
     const gen = this.generation;
+    const ended = this.ended;
     try {
       const entries =
         this.newest > 0
@@ -314,8 +320,11 @@ export class SessionTranscript {
           : await api.transcript(this.agentId, { tail: PAGE });
       if (gen !== this.generation) return;
       if (this.append(entries)) this.renderPreservingScroll();
-    } catch {
-      // Keep what we have; the next poll tries again.
+      else this.drained = ended;
+    } catch (error) {
+      // Keep what we have; the next poll tries again, unless the session
+      // ended without a transcript.
+      this.drained = ended && error instanceof ApiError && error.status === 404;
     }
   }
 

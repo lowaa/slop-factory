@@ -809,7 +809,9 @@ type Status struct {
 	Host *Host `protobuf:"bytes,13,opt,name=host,proto3" json:"host,omitempty"`
 	// Set while the tickets can't be read: everything here that comes from
 	// them is then missing.
-	TicketFeed    *FeedProblem `protobuf:"bytes,14,opt,name=ticket_feed,json=ticketFeed,proto3" json:"ticket_feed,omitempty"`
+	TicketFeed *FeedProblem `protobuf:"bytes,14,opt,name=ticket_feed,json=ticketFeed,proto3" json:"ticket_feed,omitempty"`
+	// Whether the team workflow is on.
+	Workflow      bool `protobuf:"varint,15,opt,name=workflow,proto3" json:"workflow,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -940,6 +942,13 @@ func (x *Status) GetTicketFeed() *FeedProblem {
 		return x.TicketFeed
 	}
 	return nil
+}
+
+func (x *Status) GetWorkflow() bool {
+	if x != nil {
+		return x.Workflow
+	}
+	return false
 }
 
 // Attention is what needs the user; count is the items' counts summed.
@@ -1735,7 +1744,7 @@ const file_slopbot_v1_daemon_proto_rawDesc = "" +
 	"\x05since\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x05since\"\x12\n" +
 	"\x10GetStatusRequest\"?\n" +
 	"\x11GetStatusResponse\x12*\n" +
-	"\x06status\x18\x01 \x01(\v2\x12.slopbot.v1.StatusR\x06status\"\xde\x05\n" +
+	"\x06status\x18\x01 \x01(\v2\x12.slopbot.v1.StatusR\x06status\"\xfa\x05\n" +
 	"\x06Status\x127\n" +
 	"\btriggers\x18\x01 \x03(\v2\x1b.slopbot.v1.TriggerProgressR\btriggers\x12/\n" +
 	"\x06agents\x18\x02 \x03(\v2\x17.slopbot.v1.AgentStatusR\x06agents\x12\x1a\n" +
@@ -1752,7 +1761,8 @@ const file_slopbot_v1_daemon_proto_rawDesc = "" +
 	"\vunstartable\x18\f \x03(\v2\x1d.slopbot.v1.UnstartableTicketR\vunstartable\x12$\n" +
 	"\x04host\x18\r \x01(\v2\x10.slopbot.v1.HostR\x04host\x128\n" +
 	"\vticket_feed\x18\x0e \x01(\v2\x17.slopbot.v1.FeedProblemR\n" +
-	"ticketFeed\x1a7\n" +
+	"ticketFeed\x12\x1a\n" +
+	"\bworkflow\x18\x0f \x01(\bR\bworkflow\x1a7\n" +
 	"\tDebtEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x01\"R\n" +

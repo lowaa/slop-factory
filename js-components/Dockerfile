@@ -21,6 +21,7 @@ COPY js-components/storage/package.json ./js-components/storage/package.json
 COPY js-components/storybook-kit/package.json ./js-components/storybook-kit/package.json
 COPY js-components/ui/package.json ./js-components/ui/package.json
 COPY slop-bot/frontend/package.json ./slop-bot/frontend/package.json
+COPY slop-bot/web/package.json ./slop-bot/web/package.json
 RUN npm ci
 
 COPY js-components ./js-components

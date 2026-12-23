@@ -306,3 +306,26 @@ func TestWorkerFinishingAfterStateTransition(t *testing.T) {
 	x.service.ActiveTickets = func() []string { return nil }
 	require.True(t, x.plan(expired).Groups[0].Eligible)
 }
+
+func TestAnImageOnATicketExpiresWithIt(t *testing.T) {
+	t.Parallel()
+	x := systemFor(t)
+	ctx := t.Context()
+	id := x.create()
+	image, err := x.service.Media.AttachToTicket(ctx, ident.UserPrincipal(), id, upload())
+	require.NoError(t, err)
+	x.clk.Advance(400 * day)
+	r := x.plan(expired)
+	assert.False(t, r.Groups[0].Eligible, "its ticket is still open")
+	x.move(id, tickets.StatusCancelled)
+	x.handled()
+	x.clk.Advance(400 * day)
+	r = x.plan(expired)
+	require.Len(t, r.Groups, 1, "it isn't a group of its own")
+	assert.Equal(t, int64(1), r.Groups[0].Records["attachments"])
+	require.NoError(t, x.service.Confirm(ctx, r.Token, retention.Purge, false))
+	_, err = x.service.Media.Show(ctx, ident.UserPrincipal(), image.ID)
+	require.ErrorIs(t, err, artifact.ErrMissing)
+	_, err = x.service.Media.AttachToTicket(ctx, ident.UserPrincipal(), id, upload())
+	require.ErrorContains(t, err, "ticket expired")
+}

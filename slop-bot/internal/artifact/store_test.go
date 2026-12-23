@@ -249,3 +249,49 @@ func TestCollectCannotRemovePublishedBytes(t *testing.T) {
 	require.NoError(t, s.Collect(ctx, item.ID))
 	assert.Equal(t, []string{item.ID}, keys(t, s))
 }
+
+func TestATicketsAttachmentsGoWithIt(t *testing.T) {
+	t.Parallel()
+	o, agent := fixture(t)
+	s := openStore(t, o)
+	ctx := t.Context()
+	user := ident.UserPrincipal()
+	item := func() *Upload { return &Upload{Title: "a", Size: 1, Body: strings.NewReader("a")} }
+
+	mine, err := s.AttachToTicket(ctx, user, "1", item())
+	require.NoError(t, err)
+	theirs, err := s.AttachToTicket(ctx, agent, "1", item())
+	require.NoError(t, err)
+	other, err := s.AttachToTicket(ctx, user, "2", item())
+	require.NoError(t, err)
+	private, err := s.Attach(ctx, user, item())
+	require.NoError(t, err)
+	work, err := s.Add(ctx, agent, item())
+	require.NoError(t, err)
+
+	_, err = s.AttachToTicket(ctx, agent, "2", item())
+	require.ErrorIs(t, err, ErrScope, "an agent attaches only to its own ticket")
+	_, err = s.AttachToTicket(ctx, ident.AgentPrincipal("t1-bbbbbb", "1"), "1", item())
+	require.Error(t, err, "an unknown agent")
+	_, err = s.AttachToTicket(ctx, user, "", item())
+	require.ErrorIs(t, err, ErrScope)
+	_, err = s.Resolve(ctx, user, Reference{ID: mine.ID})
+	require.ErrorIs(t, err, ErrMissing, "a ticket's isn't a private input")
+	page, _, err := s.Page(ctx, user, "", "")
+	require.NoError(t, err)
+	require.Len(t, page, 1, "only the private input")
+	assert.Equal(t, private.ID, page[0].ID)
+
+	require.ErrorIs(t, s.DropTicket(ctx, ""), ErrScope, "it would drop every private input")
+	require.NoError(t, s.DropTicket(ctx, "1"))
+	require.NoError(t, s.DropTicket(ctx, "1"), "nothing left to drop")
+	assert.ElementsMatch(t, []string{other.ID, private.ID, work.ID}, keys(t, s))
+	for _, gone := range []string{mine.ID, theirs.ID} {
+		_, _, err = s.Get(ctx, user, gone)
+		require.ErrorIs(t, err, ErrMissing)
+	}
+	_, err = s.AttachToTicket(ctx, user, "2", item())
+	require.NoError(t, err, "what was dropped no longer counts towards the quota")
+	_, err = s.AttachToTicket(ctx, user, "2", &Upload{Title: "a", Size: 3, Body: strings.NewReader("abc")})
+	require.ErrorIs(t, err, ErrQuota)
+}

@@ -20,8 +20,8 @@ const proxy = {
       : {
           rewrite: (path) =>
             path.startsWith("/v1/attachments/") ? path : path.replace(/^\/v1/, "/kanban/v1"),
-          configure: (proxy) => {
-            proxy.on("proxyReq", (proxyReq) => {
+          configure: (server) => {
+            server.on("proxyReq", (proxyReq) => {
               proxyReq.setHeader("Origin", apiProxy);
             });
           },

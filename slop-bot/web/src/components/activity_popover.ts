@@ -8,7 +8,7 @@ import "./activity_popover.scss";
 function payloadOf(event: ActivityEvent): Record<string, unknown> {
   const payload = event.payload;
   return payload && typeof payload === "object" && !Array.isArray(payload)
-    ? (payload as Record<string, unknown>)
+    ? payload
     : {};
 }
 
@@ -57,7 +57,7 @@ function byLine(payload: Record<string, unknown>): string {
   return by.kind ? `by ${by.kind}` : "";
 }
 
-export function describeActivity(event: ActivityEvent, stage?: string): string {
+function describeActivity(event: ActivityEvent, stage?: string): string {
   const payload = payloadOf(event);
   const by = byLine(payload);
   switch (event.type) {
@@ -189,7 +189,7 @@ export class ActivityPopover {
   }
 
   private render(): void {
-    const sorted = [...this.events].sort((a, b) => {
+    const sorted = this.events.toSorted((a, b) => {
       const at = Date.parse(b.at) - Date.parse(a.at);
       return at !== 0 ? at : b.seq - a.seq;
     });

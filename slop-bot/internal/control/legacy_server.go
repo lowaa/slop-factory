@@ -39,8 +39,11 @@ func handleLegacy[In, Out any](s *Server, info RouteInfo, route api.Route[In, Ou
 		status = http.StatusOK
 	}
 	s.register(info, func(w http.ResponseWriter, r *Request) {
-		if _, ok := any(new(In)).(*api.Upload); ok {
-			_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(route.Timeout))
+		// The web listener's own limits are for small requests: a phone
+		// sending an image needs the route's.
+		if route.Timeout > 0 {
+			c, by := http.NewResponseController(w), time.Now().Add(route.Timeout)
+			_, _ = c.SetReadDeadline(by), c.SetWriteDeadline(by)
 		}
 		in, err := decodeBody[In](r, route.MaxBody)
 		if err != nil {

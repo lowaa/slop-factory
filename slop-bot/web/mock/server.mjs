@@ -202,7 +202,7 @@ function decideTicket(id, body) {
     throw new HttpError(400, "action must be approve or request-changes");
   }
   ticket.workflow = {
-    ...(ticket.workflow || {}),
+    ...ticket.workflow,
     stage: action === "approve" ? "approved" : "changes_requested",
     role: ticket.workflow?.kind === "epic" ? "lead" : action === "approve" ? "" : "dev",
   };
@@ -253,7 +253,7 @@ const routes = [
   {
     method: "GET",
     pattern: /^\/v1\/status$/,
-    handle: () => ({ status: 200, body: { agents: [], autonomy: true, budget: 170, outstanding: 0 } }),
+    handle: () => ({ status: 200, body: { agents: [], autonomy: true, budget: 170, outstanding: 0, workflow: true } }),
   },
   {
     method: "GET",

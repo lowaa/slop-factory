@@ -148,6 +148,8 @@ message Status {
   // Set while the tickets can't be read: everything here that comes from
   // them is then missing.
   FeedProblem ticket_feed = 14;
+  // Whether the team workflow is on.
+  bool workflow = 15;
 }
 
 // Attention is what needs the user; count is the items' counts summed.

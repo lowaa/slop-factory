@@ -15,7 +15,7 @@ socket.
 | `./dev.sh browser ...` | shared browser harness: CDP first, Playwright fallback, desktop + mobile |
 | `./dev.sh env COMMAND...` | run a command with the dev XDG dirs and the dev binary on `PATH` |
 | `./dev.sh up` / `down` | start or stop services in `dev/compose.yaml`, if one exists |
-| `./dev.sh clean` | remove the dev root |
+| `./dev.sh clean` | delete the dev root, if `dev.sh` made it |
 
 `GH_CONFIG_DIR` is pointed at the real `~/.config/gh` when it exists, since
 the dev `XDG_CONFIG_HOME` is isolated and workers inherit the daemon env; add
@@ -26,6 +26,12 @@ several isolated dev installs. Its config is generated on first use at
 `$SLOP_DEV_ROOT/config/slop-bot/slop-bot-config.yaml` (local SQLite
 ticketing, debug logging, workspace inside the dev root) and is never
 overwritten afterwards.
+
+`dev.sh` puts a `.slop-dev-root` file in a dev root that is new or empty, and
+`clean` deletes only a folder that has one. Point `SLOP_DEV_ROOT` at a folder
+with files of its own and it works, but you delete it yourself. `clean` also
+refuses your home folder, the checkout and any folder above them, whatever
+the path looks like.
 
 ## Driving the dev daemon
 
@@ -45,7 +51,7 @@ serves the web API on `127.0.0.1:8787` (`web.enabled`, `web.listen`); the
 kanban REST API and UI live under `/kanban/`, so open
 `http://127.0.0.1:8787/kanban/`, and the upstream web app is at
 `http://127.0.0.1:8787/`. The kanban UI lives in `web/`; build it once with
-`cd web && npm ci && npm run build` and the daemon serves it (`web.ui_dir`).
+`npm ci` at the repo root and `npm run build` in `web/`, and the daemon serves it (`web.ui_dir`).
 For live UI development run `npm run dev` in `web/` (Vite on
 `0.0.0.0:5173`, proxying `/v1` to the daemon) and poke
 `http://127.0.0.1:5173/`. Change `web.token` in the generated config if

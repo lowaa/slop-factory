@@ -27,6 +27,7 @@ $ slop-bot status
       "max": 1
     }
   ],
+  "workflow": false,
   "limits": [],
   "settings": [
     {
@@ -770,6 +771,7 @@ $ slop-bot status
       "max": 1
     }
   ],
+  "workflow": false,
   "limits": [],
   "settings": [
     {

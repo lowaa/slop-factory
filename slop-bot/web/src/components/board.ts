@@ -1,5 +1,5 @@
 import { h } from "../dom";
-import { COLUMNS, groupByColumn } from "../columns";
+import { COLUMNS, columnsFor, groupByColumn } from "../columns";
 import { renderTicketCard, type CardHandlers } from "./ticket_card";
 import type { Ticket } from "../types";
 import "./board.scss";
@@ -46,12 +46,14 @@ export class Board {
     }
   }
 
-  update(tickets: readonly Ticket[], selectedId: string | null): void {
-    const groups = groupByColumn(tickets);
+  update(tickets: readonly Ticket[], selectedId: string | null, workflowOn: boolean): void {
+    const groups = groupByColumn(tickets, workflowOn);
+    const shown = columnsFor(workflowOn);
     const epicTitle = (id: string) => tickets.find((t) => t.id === id)?.title ?? "";
     for (const column of COLUMNS) {
       const state = this.columns.get(column.id);
       if (!state) continue;
+      state.section.hidden = !shown.includes(column);
       const list = groups.get(column.id) ?? [];
       state.count.textContent = String(list.length);
 
