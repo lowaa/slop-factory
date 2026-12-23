@@ -114,6 +114,16 @@ changes. Ticket forms keep drafts and retry keys in the tab’s query cache
 outside `workKey`. Neither writes private content to browser storage.
 No dashboard or detail read starts a turn or acknowledges work.
 
+`src/voice/voice_chat.ts` is the only chat interface the voice UI may use: it
+lists, opens and follows chats, sends prompts and cancels a named turn.
+`DirectChat` implements it on Console's ChatService. Build the adapter once at
+startup and pass it down, so that another can replace it. Its rules, on
+retries, saved cursors and what may be spoken, are beside each method.
+`e2e/voice_contract.ts` holds the tests every adapter must pass, in a browser
+against a real daemon. `e2e/voice.e2e.ts` runs them for `DirectChat`.
+`Reconnector` keeps its stream and the transcript's going through lost
+connections, silence and page suspension.
+
 `useConnection` owns the single activity follower used by the sidebar and
 mounted work views. It coalesces notifications, including idle checkpoints,
 and resumes after the last batch cursor. An expired cursor requires a fresh
