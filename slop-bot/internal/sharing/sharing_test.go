@@ -666,6 +666,14 @@ func TestSomeoneAssignedOnTheSharedIssueIsToldOfOnce(t *testing.T) {
 	assert.Equal(t, tickets.UserID("robin"), tk.AssigneeID, "slop-bot unassigns nothing itself")
 	assert.Equal(t, writes, len(w.github.Writes()), "and writes nothing to GitHub for it")
 
+	w.github.Fail("GET repos/octo/app/issues/1", "gh: Server Error (HTTP 502)")
+	look()
+	calls := w.github.Calls()
+	w.clock.Advance(sharing.SyncEvery)
+	_ = m.Sync(t.Context())
+	assert.Equal(t, calls, w.github.Calls(), "a failed read waits its turn too")
+	w.github.Heal()
+
 	w.finish(id)
 	m.sync()
 	assign("cat")

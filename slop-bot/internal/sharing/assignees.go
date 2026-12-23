@@ -25,15 +25,17 @@ func (s *Service) watchAssignees(ctx context.Context, r *state.IssueShare, t *ti
 	if t.Status.Terminal() || r.Issue == 0 || now.Before(s.looked[r.Ticket].Add(AssigneesEvery)) {
 		return nil
 	}
-	i, err := s.readIssue(ctx, r.Project, r.Issue)
-	if err != nil {
-		return err
-	}
 	me, err := s.me(ctx)
 	if err != nil {
 		return err
 	}
+	// Counted before the read, so a failed one waits its turn too: the cap is
+	// on calls made, not on reads that worked.
 	s.looked[r.Ticket] = now
+	i, err := s.readIssue(ctx, r.Project, r.Issue)
+	if err != nil {
+		return err
+	}
 	others := otherLogins(i.Assignees, me)
 	seen := strings.Join(others, ",")
 	if seen == r.ToldAssignees {
