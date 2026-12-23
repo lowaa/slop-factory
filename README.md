@@ -27,7 +27,7 @@ server.
 | --- | --- |
 | [ticketing](ticketing/README.md) | Ticket contracts, the SQLite store, slop-tickets' API and client, and conformance tests |
 | [js-components](js-components/) | React UI, authentication, privacy, routing, storage, logging and Storybook support |
-| [dev-tools](dev-tools/) | CI project selection, lint, security scans, quality checks, mutation testing and style tools |
+| [dev-tools](dev-tools/) | CI project selection, lint, security scans, quality checks, mutation testing, style tools and [gate](dev-tools/gate/README.md), which shares a machine between heavy checks |
 | [testdata/go-server-kit](testdata/go-server-kit/) | Shared redirect and privacy fixtures for the JavaScript tests |
 
 See [Contributing](CONTRIBUTING.md) for the workspace setup, tests and

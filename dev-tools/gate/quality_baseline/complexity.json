@@ -1,0 +1,89 @@
+{
+  "functions": 80,
+  "cyclomatic": {
+    "threshold": 15,
+    "mean": 3.63,
+    "p90": 8,
+    "max": 11,
+    "over_threshold": 0
+  },
+  "cognitive": {
+    "threshold": 20,
+    "mean": 3.15,
+    "p90": 7,
+    "max": 14,
+    "over_threshold": 0
+  },
+  "longest": [
+    {
+      "file": "cmd/gate/app.go",
+      "function": "(*gate).run",
+      "lines": 55,
+      "cyclomatic": 10,
+      "cognitive": 11
+    },
+    {
+      "file": "internal/settings/settings.go",
+      "function": "Load",
+      "lines": 47,
+      "cyclomatic": 9,
+      "cognitive": 12
+    },
+    {
+      "file": "internal/ledger/ledger.go",
+      "function": "(*Ledger).Join",
+      "lines": 33,
+      "cyclomatic": 6,
+      "cognitive": 8
+    },
+    {
+      "file": "cmd/gate/app.go",
+      "function": "(*App).Run",
+      "lines": 32,
+      "cyclomatic": 11,
+      "cognitive": 6
+    },
+    {
+      "file": "internal/proc/proc.go",
+      "function": "(*Runner).Run",
+      "lines": 31,
+      "cyclomatic": 7,
+      "cognitive": 4
+    },
+    {
+      "file": "cmd/gate/history.go",
+      "function": "(*gate).lastDay",
+      "lines": 30,
+      "cyclomatic": 6,
+      "cognitive": 6
+    },
+    {
+      "file": "internal/runlog/runlog.go",
+      "function": "Learn",
+      "lines": 30,
+      "cyclomatic": 11,
+      "cognitive": 14
+    },
+    {
+      "file": "internal/queue/queue.go",
+      "function": "(*Rules).Line",
+      "lines": 29,
+      "cyclomatic": 8,
+      "cognitive": 10
+    },
+    {
+      "file": "internal/ledger/ledger.go",
+      "function": "(*Ledger).read",
+      "lines": 28,
+      "cyclomatic": 6,
+      "cognitive": 4
+    },
+    {
+      "file": "internal/settings/settings.go",
+      "function": "(*Machine).readFile",
+      "lines": 28,
+      "cyclomatic": 8,
+      "cognitive": 10
+    }
+  ]
+}

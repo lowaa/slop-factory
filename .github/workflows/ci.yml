@@ -42,7 +42,7 @@ jobs:
           fetch-depth: 2
       - id: affected
         env:
-          PROJECTS: dev-tools dev-tools/mutation dev-tools/quality js-components slop-bot slop-bot/web slop-review slop-review/report slop-tickets
+          PROJECTS: dev-tools dev-tools/gate dev-tools/mutation dev-tools/quality js-components slop-bot slop-bot/web slop-review slop-review/report slop-tickets
           GO_LIBRARIES: ticketing
           # The Go libraries whose tests need no database: macOS runners have
           # no Docker to run Postgres in.
@@ -351,6 +351,21 @@ jobs:
       - run: dev-tools/mutation/test.sh
       - run: dev-tools/mutation/quality.sh
 
+  dev-tools-gate:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'dev-tools/gate')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          go: "true"
+      - run: dev-tools/gate/test.sh
+      - run: dev-tools/gate/quality.sh
+
   # The host-side suites again on an Apple-silicon Mac: with only Linux above,
   # a GNU-only flag or a /proc read passes here and breaks a Mac developer's
   # run (CONTRIBUTING.md, macOS). GitHub's macOS runners have no Docker, so
@@ -487,6 +502,7 @@ jobs:
       - slop-bot-tier1
       - dev-tools-quality
       - dev-tools-mutation
+      - dev-tools-gate
       - macos-slop-review
       - macos-slop-review-report
       - macos-dev-tools-quality

@@ -1,0 +1,305 @@
+// Command gate runs a heavy check once this machine has the cores and memory
+// it needs. See dev-tools/gate/README.md.
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"math"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/lowaa/slop-factory/dev-tools/gate/internal/ledger"
+	"github.com/lowaa/slop-factory/dev-tools/gate/internal/proc"
+	"github.com/lowaa/slop-factory/dev-tools/gate/internal/queue"
+	"github.com/lowaa/slop-factory/dev-tools/gate/internal/runlog"
+	"github.com/lowaa/slop-factory/dev-tools/gate/internal/settings"
+)
+
+const (
+	exitError = 1
+	exitUsage = 2
+
+	// heldEnv tells a gate inside a gate that its share is reserved already.
+	heldEnv = "GATE_HELD"
+
+	measureEvery = 2 * time.Second
+	killAfter    = 30 * time.Second
+)
+
+const usage = `Run a heavy check once this machine has the cores and memory it needs.
+
+usage: gate [--cpus N] [--mem GB] [--expect MINUTES] [--all] [--urgent] [--timeout MINUTES] COMMAND [ARG...]
+       gate --status [-o json]
+       gate --history [COMMAND [ARG...]]
+
+`
+
+// App is the command with what it uses of the machine.
+type App struct {
+	In, Out, Err *os.File
+	Machine      *settings.Machine
+	// Poll is how often a waiting run looks whether it may start.
+	Poll time.Duration
+}
+
+type options struct {
+	cpus, mem, expect, timeout float64
+	all, urgent                bool
+	status, history            bool
+	output                     string
+	command                    []string
+}
+
+// gate is one invocation: its settings, and the files they name.
+type gate struct {
+	app      *App
+	settings *settings.Settings
+	ledger   *ledger.Ledger
+	log      *runlog.Log
+	stop     chan os.Signal
+}
+
+// Run executes args (without the program name) and returns the exit code.
+func (a *App) Run(args []string) int {
+	set, err := settings.Load(a.Machine)
+	if err != nil {
+		return a.fail(exitUsage, err)
+	}
+	opts, err := parse(args, set.Urgent, a.Err)
+	switch {
+	case errors.Is(err, flag.ErrHelp):
+		return 0
+	case err != nil:
+		return a.fail(exitUsage, err)
+	case !opts.status && !opts.history && a.Machine.Getenv(heldEnv) != "":
+		return a.become(opts.command)
+	}
+	led, err := ledger.Open(set.Dir)
+	if err != nil {
+		return a.fail(exitError, err)
+	}
+	g := &gate{app: a, settings: set, ledger: led, log: &runlog.Log{Path: set.Log}}
+	switch {
+	case opts.status:
+		err = g.status(opts.output == "json")
+	case opts.history:
+		err = g.history(opts.command)
+	default:
+		return g.run(opts)
+	}
+	if err != nil {
+		return a.fail(exitError, err)
+	}
+	return 0
+}
+
+func (a *App) fail(code int, err error) int {
+	_, _ = fmt.Fprintf(a.Err, "gate: %v\n", err)
+	return code
+}
+
+func parse(args []string, urgent bool, out io.Writer) (*options, error) {
+	o := &options{}
+	flags := flag.NewFlagSet("gate", flag.ContinueOnError)
+	flags.SetOutput(io.Discard) // the caller prints the error, once
+	flags.Float64Var(&o.cpus, "cpus", 0, "cores it needs (default: what its last runs used)")
+	flags.Float64Var(&o.mem, "mem", 0, "memory it needs, in GB (default: what its last runs used)")
+	flags.Float64Var(&o.expect, "expect", 0, "minutes it should take (default: what its last runs took). It isn't stopped after them")
+	flags.BoolVar(&o.all, "all", false, "the whole machine: only for a run that must be alone, such as a benchmark")
+	flags.BoolVar(&o.urgent, "urgent", urgent, "go ahead of other waiting runs: only for an urgent ticket. GATE_URGENT=1 does the same")
+	flags.Float64Var(&o.timeout, "timeout", 120, "stop the run after this many `minutes`")
+	flags.BoolVar(&o.status, "status", false, "show what is running and waiting")
+	flags.BoolVar(&o.history, "history", false, "show the last day's waits, or what was learnt for a command")
+	flags.StringVar(&o.output, "o", "text", "with --status, text or json")
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			_, _ = fmt.Fprint(out, usage)
+			flags.SetOutput(out)
+			flags.PrintDefaults()
+		}
+		return nil, err
+	}
+	if err := positive(flags); err != nil {
+		return nil, err
+	}
+	o.command = flags.Args()
+	return o, o.check()
+}
+
+// positive is an error unless every number given is one that makes sense.
+func positive(flags *flag.FlagSet) error {
+	var err error
+	flags.Visit(func(f *flag.Flag) {
+		v, isNumber := f.Value.(flag.Getter).Get().(float64)
+		if isNumber && (math.IsNaN(v) || math.IsInf(v, 0) || v <= 0) {
+			err = fmt.Errorf("--%s must be more than 0", f.Name)
+		}
+	})
+	return err
+}
+
+func (o *options) check() error {
+	switch {
+	case o.status && (o.history || len(o.command) > 0):
+		return errors.New("--status takes no command")
+	case o.output != "text" && (o.output != "json" || !o.status):
+		return errors.New("-o is text, or json with --status")
+	case !o.status && !o.history && len(o.command) == 0:
+		return errors.New("no command (gate --help shows the options)")
+	}
+	return nil
+}
+
+// become runs a nested gate's command in its place.
+func (a *App) become(command []string) int {
+	path, err := exec.LookPath(command[0])
+	if err == nil {
+		err = syscall.Exec(path, command, os.Environ()) // #nosec G204 G702 -- running a command is what gate is for
+	}
+	return a.fail(proc.NotStarted, err)
+}
+
+// here is the directory without symbolic links, as the script logs it.
+func here() (string, error) {
+	dir, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(dir)
+}
+
+func (g *gate) learnt(dir, command string) *runlog.Learnt {
+	runs, err := g.log.Runs()
+	if err != nil {
+		// Worth a warning, not the run: the defaults still work.
+		_ = g.app.fail(0, err)
+	}
+	return runlog.Learn(runs, runlog.JobOf(dir, command), g.settings.Default)
+}
+
+// request is what the run asks for: the options, else what was learnt.
+func (g *gate) request(o *options, dir, command string) *ledger.Request {
+	learnt, budget := g.learnt(dir, command), g.settings.Rules.Budget
+	q := &ledger.Request{Need: learnt.Need, Length: learnt.Length, Urgent: o.urgent, Dir: dir, Command: command}
+	if o.all {
+		q.Need = budget
+	}
+	if o.cpus > 0 {
+		q.Need.CPUs = o.cpus
+	}
+	if o.mem > 0 {
+		q.Need.MemGB = o.mem
+	}
+	if o.expect > 0 {
+		q.Length = minutes(o.expect)
+	}
+	// A run bigger than the machine's share gets all of it, rather than
+	// never starting.
+	q.Need.CPUs, q.Need.MemGB = min(q.Need.CPUs, budget.CPUs), min(q.Need.MemGB, budget.MemGB)
+	return q
+}
+
+func (g *gate) run(o *options) int {
+	// Before it waits, perhaps for an hour, for a command that isn't there.
+	if _, err := exec.LookPath(o.command[0]); err != nil {
+		return g.app.fail(proc.NotStarted, err)
+	}
+	dir, err := here()
+	if err != nil {
+		return g.app.fail(exitError, err)
+	}
+	command := runlog.Command(strings.Join(o.command, " "))
+	request := g.request(o, dir, command)
+
+	g.stop = make(chan os.Signal, 1)
+	for _, sig := range []os.Signal{syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP} {
+		// One that is ignored, as under nohup, stays so.
+		if !signal.Ignored(sig) {
+			signal.Notify(g.stop, sig)
+		}
+	}
+	defer signal.Stop(g.stop)
+
+	queued := time.Now()
+	place, err := g.ledger.Join(request)
+	if err != nil {
+		return g.app.fail(exitError, err)
+	}
+	sig, err := g.wait(place, request.Need)
+	if err != nil || sig != nil {
+		err = errors.Join(err, place.Release())
+		if err != nil {
+			return g.app.fail(exitError, err)
+		}
+		return proc.Signalled(sig)
+	}
+	started := time.Now()
+	outcome := (&proc.Runner{
+		Command: o.command, Env: append(os.Environ(), heldEnv+"=1"),
+		In: g.app.In, Out: g.app.Out, Err: g.app.Err, Warn: g.app.Err,
+		Limit: minutes(o.timeout), Grace: killAfter, Stop: g.stop,
+		Measure: proc.TreeGB, MeasureEvery: measureEvery,
+	}).Run()
+	ended := time.Now()
+	err = errors.Join(place.Release(), g.log.Append(&runlog.Run{
+		At: ended.UTC().Format("2006-01-02T15:04:05-07:00"), Dir: dir, Command: command,
+		Waited: started.Sub(queued).Seconds(), Ran: ended.Sub(started).Seconds(),
+		CPU: outcome.CPU.Seconds(), PeakGB: outcome.PeakGB,
+		CPUs: request.Need.CPUs, MemGB: request.Need.MemGB,
+		Exit: outcome.Code, TimedOut: outcome.TimedOut,
+	}))
+	if err != nil {
+		// The command's own exit code still says how it went.
+		_ = g.app.fail(0, err)
+	}
+	return outcome.Code
+}
+
+// wait returns once the place's share is reserved, or a signal ends the wait.
+func (g *gate) wait(place *ledger.Place, need queue.Need) (os.Signal, error) {
+	poll := time.NewTicker(g.app.Poll)
+	defer poll.Stop()
+	for announced := false; ; {
+		started, err := place.TryStart(&g.settings.Rules)
+		if started || err != nil {
+			return nil, err
+		}
+		if !announced {
+			if err := g.announce(need); err != nil {
+				return nil, err
+			}
+			announced = true
+		}
+		select {
+		case <-poll.C:
+		case sig := <-g.stop:
+			return sig, nil
+		}
+	}
+}
+
+func (g *gate) announce(need queue.Need) error {
+	entries, err := g.ledger.Entries()
+	if err != nil {
+		return err
+	}
+	var busy []string
+	for _, e := range queue.Running(entries) {
+		busy = append(busy, fmt.Sprintf("%s (%s)", e.Note, e.Need))
+	}
+	if len(busy) == 0 {
+		busy = []string{"nothing, others are ahead"}
+	}
+	_, _ = fmt.Fprintf(g.app.Err, "gate: waiting for %s. Running: %s\n", need, strings.Join(busy, "; "))
+	return nil
+}
+
+func minutes(m float64) time.Duration { return time.Duration(m * float64(time.Minute)) }

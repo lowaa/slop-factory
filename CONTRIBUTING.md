@@ -39,6 +39,7 @@ and [quality baselines](dev-tools/quality/README.md).
 | Review and reporting | `slop-review/test.sh` and `slop-review/report/test.sh` |
 | Shared frontend packages | `js-components/test.sh unit` and `js-components/test.sh storybook` |
 | CI and lint tooling | `dev-tools/ci/test.sh`, `dev-tools/lint/spec.sh` and `bats/run.sh --recursive dev-tools` |
+| Shared-machine tooling | `dev-tools/gate/test.sh` |
 | Quality and mutation tooling | `dev-tools/quality/test.sh` and `dev-tools/mutation/test.sh` |
 
 `dev-tools/ci/affected.sh` lists the projects affected by committed changes
