@@ -29,6 +29,15 @@ import (
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
+// LocalMode is implemented by a ticketing system that is one host's own
+// store, called directly rather than through a machine-authenticated server.
+// Such a store has no claims unless someone made them, so it may record
+// workflow progress on an unclaimed ticket; a caller through the server still
+// needs the ticket's claim.
+type LocalMode interface {
+	LocalMode() bool
+}
+
 // TicketingSystem is what slop-bot needs from a ticketing system.
 //
 // Every mutating call takes the acting principal: the user, or an agent

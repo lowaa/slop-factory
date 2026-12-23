@@ -92,8 +92,19 @@ func MergeWorkflowEffects(existing, added []string) []string {
 
 // CheckWorkflowProgress validates a progress update from the machine holding
 // the ticket's claim. An unclaimed ticket has no host that may record
-// progress.
+// progress through a server.
 func CheckWorkflowProgress(by ident.Principal, cur *Ticket, machine ident.MachineID, progress *WorkflowProgress) error {
+	return checkWorkflowProgress(by, cur, machine, progress, true)
+}
+
+// CheckLocalWorkflowProgress validates a progress update made directly on a
+// single host's local store: an unclaimed ticket may record progress there,
+// while a ticket that someone did claim still requires that claim holder.
+func CheckLocalWorkflowProgress(by ident.Principal, cur *Ticket, machine ident.MachineID, progress *WorkflowProgress) error {
+	return checkWorkflowProgress(by, cur, machine, progress, false)
+}
+
+func checkWorkflowProgress(by ident.Principal, cur *Ticket, machine ident.MachineID, progress *WorkflowProgress, requireClaim bool) error {
 	if !by.Valid() {
 		return fmt.Errorf("%w: %s", ErrInvalidPrincipal, by)
 	}
@@ -108,14 +119,25 @@ func CheckWorkflowProgress(by ident.Principal, cur *Ticket, machine ident.Machin
 			return fmt.Errorf("%w: an applied effect needs a key", ErrInvalid)
 		}
 	}
-	if machine == "" {
-		return fmt.Errorf("%w: recording workflow progress needs a machine", ErrInvalid)
-	}
-	if cur.ClaimedBy == "" || cur.ClaimedBy != machine {
-		if cur.ClaimedBy == "" {
-			return fmt.Errorf("%w: nothing holds ticket %s", ErrClaimed, cur.ID)
+	if requireClaim {
+		if machine == "" {
+			return fmt.Errorf("%w: recording workflow progress needs a machine", ErrInvalid)
 		}
-		return fmt.Errorf("%w: %s holds ticket %s, not %s", ErrClaimed, cur.ClaimedBy, cur.ID, machine)
+		if cur.ClaimedBy == "" || cur.ClaimedBy != machine {
+			if cur.ClaimedBy == "" {
+				return fmt.Errorf("%w: nothing holds ticket %s", ErrClaimed, cur.ID)
+			}
+			return fmt.Errorf("%w: %s holds ticket %s, not %s", ErrClaimed, cur.ClaimedBy, cur.ID, machine)
+		}
+		return nil
+	}
+	if cur.ClaimedBy != "" {
+		if machine == "" {
+			return fmt.Errorf("%w: recording workflow progress needs a machine", ErrInvalid)
+		}
+		if cur.ClaimedBy != machine {
+			return fmt.Errorf("%w: %s holds ticket %s, not %s", ErrClaimed, cur.ClaimedBy, cur.ID, machine)
+		}
 	}
 	return nil
 }

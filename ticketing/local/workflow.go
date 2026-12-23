@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/uptrace/bun"
 
@@ -361,7 +360,11 @@ func (s *System) loadWorkflow(ctx context.Context, db sqlitex.Q, n int64) (*tick
 func (s *System) RecordWorkflowProgress(ctx context.Context, by ident.Principal, id ident.TicketID, machine ident.MachineID, progress *tickets.WorkflowProgress) (*tickets.Workflow, error) {
 	var out *tickets.Workflow
 	err := s.withTicketTx(ctx, by, id, func(ctx context.Context, tx *sqlitex.Tx, n int64, cur *tickets.Ticket) error {
-		if err := tickets.CheckWorkflowProgress(by, cur, machine, progress); err != nil {
+		check := tickets.CheckLocalWorkflowProgress
+		if s.call != nil {
+			check = tickets.CheckWorkflowProgress
+		}
+		if err := check(by, cur, machine, progress); err != nil {
 			return err
 		}
 		if _, err := s.once(ctx, tx, []any{"workflow-progress", id, machine, by, progress}, func() (*done, error) {
@@ -392,11 +395,11 @@ func (s *System) RecordWorkflowProgress(ctx context.Context, by ident.Principal,
 }
 
 func encodeAppliedEffects(effects []string) string {
-	quoted := make([]string, len(effects))
-	for i, key := range effects {
-		quoted[i] = strconv.Quote(key)
+	if effects == nil {
+		effects = []string{}
 	}
-	return "[" + strings.Join(quoted, ",") + "]"
+	encoded, _ := json.Marshal(effects) // a []string always encodes
+	return string(encoded)
 }
 
 func decodeAppliedEffects(raw string) ([]string, error) {

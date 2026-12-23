@@ -166,7 +166,7 @@ func (s *Store) RecordWorkflowProgress(_ context.Context, by ident.Principal, id
 		return nil, fmt.Errorf("%w: ticket %d has no workflow", tickets.ErrNotFound, n)
 	}
 	cur := s.view(n, false)
-	if err := tickets.CheckWorkflowProgress(by, cur, machine, progress); err != nil {
+	if err := tickets.CheckLocalWorkflowProgress(by, cur, machine, progress); err != nil {
 		return nil, err
 	}
 	if progress.DeliveredMessageID > stored.workflow.DeliveredMessageID {

@@ -386,4 +386,11 @@ func TestCheckWorkflowProgress(t *testing.T) {
 	require.ErrorIs(t, CheckWorkflowProgress(ident.UserPrincipal(), &Ticket{ID: "1"}, "m1", ok), ErrClaimed)
 	require.ErrorIs(t, CheckWorkflowProgress(ident.UserPrincipal(), cur, "m2", ok), ErrClaimed)
 	require.NoError(t, CheckWorkflowProgress(ident.UserPrincipal(), cur, "m1", ok))
+
+	loose := &Ticket{ID: "2"}
+	require.NoError(t, CheckLocalWorkflowProgress(ident.UserPrincipal(), loose, "", ok))
+	require.NoError(t, CheckLocalWorkflowProgress(ident.UserPrincipal(), loose, "m1", ok))
+	require.NoError(t, CheckLocalWorkflowProgress(ident.UserPrincipal(), cur, "m1", ok))
+	require.ErrorIs(t, CheckLocalWorkflowProgress(ident.UserPrincipal(), cur, "m2", ok), ErrClaimed)
+	require.ErrorIs(t, CheckLocalWorkflowProgress(ident.Principal{}, loose, "", ok), ErrInvalidPrincipal)
 }
