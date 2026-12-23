@@ -45,6 +45,27 @@ func TestAToolFreeSessionRunsATurnAndCannotBeAttachedTo(t *testing.T) {
 	require.NoError(t, conv.Stop(ctx, false))
 }
 
+func TestTextFlags(t *testing.T) {
+	t.Parallel()
+	got, err := (&Harness{}).common(&harness.Workspace{SystemPrompt: "You summarise.", Briefing: "brief", Ephemeral: true})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"--model", DefaultModel, "--system-prompt", "You summarise.", "--append-system-prompt", "brief", "--no-session"}, got)
+}
+
+func TestAnEphemeralSessionCannotBeTakenUpAgain(t *testing.T) {
+	t.Parallel()
+	ctx := testwait.Context(t, "the conversation's steps")
+	h, ws := fakeHarness(t), &harness.Workspace{Dir: t.TempDir(), Ephemeral: true}
+	conv, err := h.Start(ctx, ws, nil)
+	require.NoError(t, err)
+	defer func() { _ = conv.Stop(context.Background(), true) }()
+	_, err = conv.AttachPlan(ctx)
+	require.Error(t, err)
+	ref := conv.Ref()
+	_, err = h.Start(ctx, ws, &ref)
+	assert.ErrorIs(t, err, harness.ErrUnsupported)
+}
+
 func TestToolFreeIsRefused(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {

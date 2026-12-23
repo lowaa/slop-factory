@@ -217,7 +217,7 @@ func Start(ctx context.Context, opts *Options, ws *harness.Workspace, resume *ha
 	if err != nil {
 		return nil, err
 	}
-	if err := harness.RefuseToolFree(o.Profile.Harness, Driver, ws); err != nil {
+	if err := harness.RefuseText(o.Profile.Harness, Driver, ws); err != nil {
 		return nil, err
 	}
 	spec, err := o.Profile.Command(ws, resume)
