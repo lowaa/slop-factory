@@ -165,3 +165,31 @@ func TestEffectsNotStartedDoNotHoldMessagesBack(t *testing.T) {
 	eng.RetryTicket(ctx, id)
 	assert.Equal(t, []string{"HANDOVER"}, h.messages)
 }
+
+// Resume must finish effects owed on the row even with no journal entry left
+// behind by a crash or a claim move.
+func TestResumeFinishesPendingRowEffects(t *testing.T) {
+	t.Parallel()
+	ctx, log, st, _, tix := openEngineTest(t)
+	user := ident.UserPrincipal()
+	tk, err := tix.Create(ctx, user, &tickets.NewTicket{Title: "t", Status: tickets.StatusOpen})
+	require.NoError(t, err)
+	_, err = tix.ImportWorkflow(ctx, user, &tickets.Workflow{
+		Ticket: tk.ID, Stage: tickets.StageDevWorking,
+		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Dev: "dev", MergedWithoutReview: true,
+			PRs: []tickets.PullRequest{{ID: "pr", Head: "h", Merged: true}}},
+	})
+	require.NoError(t, err)
+	_, err = tix.Claim(ctx, user, tk.ID, &tickets.Machine{ID: "A"})
+	require.NoError(t, err)
+	h := &tally{}
+	eng := New(Options{Tickets: tix, Journal: st.WorkflowJournal, Sessions: st.WorkflowSessions,
+		Effects: h, Machine: "A", Logger: log})
+	require.NoError(t, eng.Resume(ctx))
+	assert.Equal(t, []tickets.Effect{tickets.EffectTellUserMergedWithoutReview}, h.effects)
+	wf, err := tix.GetWorkflow(ctx, tk.ID)
+	require.NoError(t, err)
+	assert.Contains(t, wf.AppliedEffects, mergedWithoutReviewKey(tk.ID))
+	require.NoError(t, eng.Resume(ctx))
+	assert.Equal(t, []tickets.Effect{tickets.EffectTellUserMergedWithoutReview}, h.effects, "a recorded key is not repeated")
+}

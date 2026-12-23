@@ -135,5 +135,57 @@ func TestWorkflowIssueChangeErrorPathsAndCancelledStage(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, override)
 	assert.Equal(t, tickets.StatusCancelled, status)
-	_ = f
+}
+
+func TestNotPlannedCloseOnActiveWorkflowCancelsThroughTheChart(t *testing.T) {
+	ctx := t.Context()
+	s, _, a := setupWorkflowIssue(t)
+	route, _, err := s.route("alpha:42")
+	require.NoError(t, err)
+	wf, err := s.GetWorkflow(ctx, "alpha:42")
+	require.NoError(t, err)
+	closed := a
+	closed.State, closed.Reason = "closed", "not_planned"
+	status, override, err := s.workflowIssueChange(ctx, route, &closed, "alpha:42", wf)
+	require.NoError(t, err)
+	assert.True(t, override)
+	assert.Equal(t, tickets.StatusCancelled, status)
+	got, err := s.GetWorkflow(ctx, "alpha:42")
+	require.NoError(t, err)
+	assert.Equal(t, tickets.StageCancelled, got.Stage)
+}
+
+func TestNotPlannedCloseOnAnEpicWithChildrenGoesBackOpen(t *testing.T) {
+	ctx := t.Context()
+	opts, f := fixture(t)
+	s := start(t, opts, f)
+	a := example("one/app", 111)
+	epicIssue := a
+	epicIssue.ID, epicIssue.Number = 112, 43
+	f.reply("GET "+left+list, []issue{a, epicIssue})
+	f.reply("GET "+right+list, []issue{})
+	s.poll(ctx)
+	u := ident.UserPrincipal()
+	_, err := s.ImportWorkflow(ctx, u, &tickets.Workflow{
+		Ticket: "alpha:43", Stage: tickets.StageLeadWorking,
+		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic, Lead: "lead"},
+	})
+	require.NoError(t, err)
+	_, err = s.ImportWorkflow(ctx, u, &tickets.Workflow{
+		Ticket: "alpha:42", Stage: tickets.StageDevReady, Parent: "2", Epic: "2",
+		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask},
+	})
+	require.NoError(t, err)
+	route, _, err := s.route("alpha:43")
+	require.NoError(t, err)
+	closed := epicIssue
+	closed.State, closed.Reason = "closed", "not_planned"
+	opened := closed
+	opened.State, opened.Reason = "open", "reopened"
+	f.reply("PATCH "+left+"/43", opened)
+	require.NoError(t, s.markIssueTerminal(ctx, route, &closed, "alpha:43", tickets.StatusCancelled))
+	assert.Contains(t, f.writes, `PATCH repos/one/app/issues/43 {"state":"open","state_reason":"reopened"}`)
+	wf, err := s.GetWorkflow(ctx, "alpha:43")
+	require.NoError(t, err)
+	assert.Equal(t, tickets.StageLeadWorking, wf.Stage)
 }

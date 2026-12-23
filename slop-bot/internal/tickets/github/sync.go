@@ -344,8 +344,9 @@ func (s *System) Claim(ctx context.Context, by ident.Principal, id ident.TicketI
 // chart event, and reports whether a terminal stage pins the local status.
 func (s *System) workflowIssueChange(ctx context.Context, r *repo, i *issue, id ident.TicketID, wf *tickets.Workflow) (tickets.Status, bool, error) {
 	terminal := wf.Stage == tickets.StageDone || wf.Stage == tickets.StageCancelled
-	if i.closed() == tickets.StatusDone && !terminal {
-		if err := s.markIssueDone(ctx, r, i, id); err != nil {
+	closed := i.closed()
+	if (closed == tickets.StatusDone || closed == tickets.StatusCancelled) && !terminal {
+		if err := s.markIssueTerminal(ctx, r, i, id, closed); err != nil {
 			return "", false, err
 		}
 	} else if i.State == "open" && terminal && (i.Reason == "reopened" || i.Updated.After(wf.UpdatedAt)) {
@@ -370,9 +371,20 @@ func (s *System) workflowIssueChange(ctx context.Context, r *repo, i *issue, id 
 }
 
 func (s *System) markIssueDone(ctx context.Context, r *repo, i *issue, id ident.TicketID) error {
-	_, err := s.Projection.ChangeWorkflow(ctx, ident.UserPrincipal(), id, &tickets.WorkflowChange{
-		Event: tickets.WorkflowMarkDone{WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorUser}}},
-	})
+	return s.markIssueTerminal(ctx, r, i, id, tickets.StatusDone)
+}
+
+func (s *System) markIssueTerminal(ctx context.Context, r *repo, i *issue, id ident.TicketID, closed tickets.Status) error {
+	var ev tickets.WorkflowEvent
+	switch closed {
+	case tickets.StatusDone:
+		ev = tickets.WorkflowMarkDone{WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorUser}}}
+	case tickets.StatusCancelled:
+		ev = tickets.WorkflowCancel{WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorUser}}}
+	default:
+		return nil
+	}
+	_, err := s.Projection.ChangeWorkflow(ctx, ident.UserPrincipal(), id, &tickets.WorkflowChange{Event: ev})
 	if !errors.Is(err, tickets.ErrWorkflowRefused) {
 		return err
 	}

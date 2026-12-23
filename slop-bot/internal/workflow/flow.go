@@ -425,6 +425,9 @@ func (m *Engine) reconcileTicket(ctx context.Context, id ident.TicketID) {
 		return
 	}
 	m.syncSessions(ctx, wf)
+	if err := m.reconcileEffects(ctx, wf); err != nil {
+		m.logDebug("workflow: filling effect from the workflow row", "ticket", id, "err", err)
+	}
 	if err := m.deliverMessages(ctx, wf); err != nil && m.logger != nil {
 		m.logger.Debug("workflow: message still undelivered", "ticket", id, "err", err)
 	}
