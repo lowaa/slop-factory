@@ -299,7 +299,8 @@ func TestRevokingATokenEndsItsFeed(t *testing.T) {
 	assert.NotNil(t, next().GetHeartbeat(), "a quiet feed says it is there")
 
 	require.NoError(t, r.store.RevokeToken(t.Context(), 1))
-	fake.BlockUntil(3)
+	// No BlockUntil: the last look at the token may still be under way, and
+	// end the feed itself.
 	fake.Advance(15 * time.Second)
 	for err == nil {
 		_, err = s.Receive()
