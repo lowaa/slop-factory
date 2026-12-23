@@ -125,7 +125,10 @@ func against(t *testing.T, sock string) {
 			"a failure":     {func() error { _, err := Call(ctx, user, failRoute, nil, Params("other")); return err }, ErrInternal, http.StatusInternalServerError, "internal error: the daemon's log has the detail"},
 			"a stream":      {func() error { _, err := OpenStream(ctx, agent, myCountRoute, nil); return err }, ErrUserOnlyRoute, http.StatusForbidden, "only the user"},
 			"a download":    {func() error { _, err := Download(ctx, user, api.ArtifactGetRoute, Params("8")); return err }, errLocked, http.StatusConflict, "ticket is locked"},
-			"too large":     {func() error { _, err := Call(ctx, user, echoRoute, &echo{Text: strings.Repeat("x", 2<<20)}); return err }, ErrBadRequest, http.StatusBadRequest, ""},
+			"too large": {func() error {
+				_, err := Call(ctx, user, echoRoute, &echo{Text: strings.Repeat("x", 2<<20)})
+				return err
+			}, ErrBadRequest, http.StatusBadRequest, ""},
 			"a newer field": {func() error { _, err := Call(ctx, user, newerEchoRoute, &newerEcho{Extra: "x"}); return err }, ErrBadRequest, http.StatusBadRequest, "know"},
 			"a newer call":  {func() error { _, err := Call(ctx, user, newRoute, nil); return err }, ErrNoRoute, http.StatusNotFound, "no such route"},
 		} {
