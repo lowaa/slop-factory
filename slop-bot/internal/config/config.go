@@ -193,10 +193,12 @@ type Repo struct {
 	Forge string `yaml:"forge"`
 	// Project is the repo's path on its forge (owner/name), for an origin
 	// remote that doesn't say it; blank takes the remote's.
-	Project  string    `yaml:"project"`
-	Debt     Debt      `yaml:"debt"`
-	Audit    Audit     `yaml:"audit"`
-	Triggers []Trigger `yaml:"triggers"`
+	Project string `yaml:"project"`
+	// WatchGitHub puts what other people write there in the user's inbox.
+	WatchGitHub bool      `yaml:"watch_github"`
+	Debt        Debt      `yaml:"debt"`
+	Audit       Audit     `yaml:"audit"`
+	Triggers    []Trigger `yaml:"triggers"`
 }
 
 type ArtifactLimits struct {
