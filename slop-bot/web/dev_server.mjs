@@ -54,6 +54,8 @@ export function refusal({ headers }, access) {
   const opensPage = headers["sec-fetch-mode"] === "navigate" && headers["sec-fetch-dest"] === "document";
   if (site && site !== "same-origin" && site !== "none" && !opensPage) return "Requests from other sites are refused.";
   if (headers.origin === undefined) return "";
+  // Host and port, not the scheme: behind a TLS proxy the page is https and
+  // this server can't tell. Nothing else can serve a page on its own port.
   try {
     if (new URL(headers.origin).host === new URL(`http://${headers.host}`).host) return "";
   } catch {

@@ -1,9 +1,11 @@
 package githubhook_test
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/githubhook"
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -46,11 +48,31 @@ func TestFromMember(t *testing.T) {
 	}
 }
 
-func TestFromFork(t *testing.T) {
+func TestOnBranch(t *testing.T) {
 	t.Parallel()
-	assert.True(t, (&githubhook.Event{Repo: "o/a", HeadRepo: "stranger/a"}).FromFork())
-	assert.False(t, (&githubhook.Event{Repo: "o/a", HeadRepo: "o/a"}).FromFork())
-	assert.False(t, (&githubhook.Event{Repo: "o/a"}).FromFork(), "a payload that doesn't say")
+	assert.True(t, (&githubhook.Event{Repo: "o/a", HeadRepo: "o/a", Branch: "b"}).OnBranch("b"))
+	assert.False(t, (&githubhook.Event{Repo: "o/a", HeadRepo: "o/a", Branch: "b"}).OnBranch("bc"))
+	assert.False(t, (&githubhook.Event{Repo: "o/a", HeadRepo: "o/a"}).OnBranch(""))
+	assert.False(t, (&githubhook.Event{Repo: "o/a", HeadRepo: "stranger/a", Branch: "b"}).OnBranch("b"))
+	assert.False(t, (&githubhook.Event{Repo: "o/a", Branch: "b"}).OnBranch("b"), "a payload that doesn't say whose")
+}
+
+// The same commit can have pull requests in a fork too, and a fork's own
+// commit lists none.
+func TestACheckRunNamesItsRepositorysPullRequest(t *testing.T) {
+	t.Parallel()
+	pr := func(repo string, n int) map[string]any {
+		return map[string]any{"number": n, "url": fmt.Sprintf("https://api.github.com/repos/%s/pulls/%d", repo, n)}
+	}
+	for want, prs := range map[string][]any{"12": {pr("stranger/app", 3), pr("Owner/App", 12)}, "": {pr("stranger/app", 3)}} {
+		h, rec := newRecordingHandler(t, githubhook.Options{})
+		post(t, h, "check_run", "d", map[string]any{
+			"action": "completed", "repository": map[string]any{"full_name": "owner/app"},
+			"check_run": map[string]any{"name": "build", "pull_requests": prs, "check_suite": map[string]any{"head_branch": "b"}},
+		}, "")
+		require.Len(t, rec.got(), 1)
+		assert.Equal(t, want, rec.got()[0].PRNumber)
+	}
 }
 
 func TestMarkedBy(t *testing.T) {

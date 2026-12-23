@@ -79,8 +79,8 @@ even when the user wrote it. Answer agents and approve merges in slop-bot.
   agent hears only that someone wrote there. GitHub may not say that a private
   member of an organization is one; making the membership public fixes it.
 - **Which ticket:** the pull request must be exactly the ticket's (owner,
-  repository and number). A check, which names only a branch, goes by the
-  branch, but never a fork's.
+  repository and number). A workflow run, which names only a branch, goes by
+  the branch, but never a fork's.
 - **Agents' own comments** aren't sent back. slop-bot knows the comments it
   posted itself. Agents end what they post with `gh` with an invisible line,
   `<!-- slop-bot:<agent> -->`, as their briefing asks. The login isn't used

@@ -98,9 +98,8 @@ func (d *Daemon) reviewConcerns(ctx context.Context, id ident.TicketID, ev *gith
 		if ev.PRNumber != "" && r.URL != "" {
 			return ev.IsPull(r.URL)
 		}
-		// A check or a push names no PR, only its branch. A fork's branch may
-		// have any name, this ticket's included.
-		return ev.Branch != "" && !ev.FromFork() && r.Branch == ev.Branch && d.githubRepoName(ev.Repo) == r.Repo
+		// A workflow run or a push names no PR, only its branch.
+		return ev.OnBranch(r.Branch) && d.githubRepoName(ev.Repo) == r.Repo
 	})
 }
 

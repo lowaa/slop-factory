@@ -47,7 +47,8 @@ func (g *gh) Run(_ context.Context, c *execx.Command) (*execx.Result, error) {
 }
 
 // forgeDaemon is a daemon with a workflow ticket whose pull request is
-// owner/app#12, and a live agent on it.
+// owner/app#12, and a live agent on it. The workflow itself is off, so its
+// periodic sweeps don't write to the agent too.
 type forgeDaemon struct {
 	*Daemon
 	t      *testing.T
@@ -65,7 +66,7 @@ func newForgeDaemon(t *testing.T, extra string) *forgeDaemon {
 	t.Helper()
 	p := testPaths(t)
 	d := newDaemonWithConfig(t, p, fmt.Appendf(nil,
-		"user: ada\nharnesses: {claude-code: {}}\nworkflow: {enabled: true}\nrepos: [{name: app, path: %s, project: Owner/App}]\n%s", t.TempDir(), extra))
+		"user: ada\nharnesses: {claude-code: {}}\nrepos: [{name: app, path: %s, project: Owner/App}]\n%s", t.TempDir(), extra))
 	f := &forgeDaemon{Daemon: d, t: t, gh: &gh{login: "Ada-Login"}, user: userClient(p)}
 	d.ghLogin.commands = f.gh
 	run(t, d, p)
@@ -80,13 +81,7 @@ func (f *forgeDaemon) task(title, pr string) ident.TicketID {
 	tk, err := control.Call(f.t.Context(), f.user, api.CreateTicketRoute, &api.NewTicket{Title: title})
 	require.NoError(f.t, err)
 	id := ident.TicketID(tk.ID)
-	wf, err := f.state.Workflow.Find(f.t.Context(), id)
-	require.NoError(f.t, err)
-	if wf == nil {
-		wf = &state.Workflow{TicketID: id}
-	}
-	wf.Kind, wf.Role, wf.Stage, wf.PR = "task", "", "approved", pr
-	require.NoError(f.t, f.state.Workflow.Upsert(f.t.Context(), wf))
+	require.NoError(f.t, f.state.Workflow.Upsert(f.t.Context(), &state.Workflow{TicketID: id, Kind: "task", Stage: "approved", PR: pr}))
 	return id
 }
 
@@ -277,13 +272,15 @@ func TestAnEventMatchesTheTicketsStoredReview(t *testing.T) {
 		ev   *githubhook.Event
 		want []ident.TicketID
 	}{
-		"its pull request":              {merged("30"), []ident.TicketID{id}},
-		"one with a longer number":      {merged("301"), nil},
-		"another PR of the same branch": {onBranch, nil},
-		"a check on its branch":         {check("owner/app", "owner/app"), []ident.TicketID{id}},
-		"a check on a fork's":           {check("owner/app", "stranger/app"), nil},
-		"a check in another repo":       {check("owner/other", ""), nil},
-		"a check on no branch":          {&githubhook.Event{Kind: "check_run", Repo: "owner/app"}, nil},
+		"its pull request":               {merged("30"), []ident.TicketID{id}},
+		"one with a longer number":       {merged("301"), nil},
+		"another PR of the same branch":  {onBranch, nil},
+		"a check on its branch":          {check("owner/app", "owner/app"), []ident.TicketID{id}},
+		"a check on a fork's":            {check("owner/app", "stranger/app"), nil},
+		"a check in another repo":        {check("owner/other", ""), nil},
+		"a check on no branch":           {&githubhook.Event{Kind: "check_run", Repo: "owner/app", HeadRepo: "owner/app"}, nil},
+		"a check that doesn't say whose": {&githubhook.Event{Kind: "check_run", Repo: "owner/app", Branch: "slop-bot/t2"}, nil},
+		"a check on its pull request":    {&githubhook.Event{Kind: "check_run", Repo: "owner/app", PRNumber: "30"}, []ident.TicketID{id}},
 	} {
 		assert.Equal(t, c.want, f.githubWorkflowTickets(ctx, c.ev), name)
 	}
@@ -310,7 +307,7 @@ func TestAgentsDontHearTheirOwnEvents(t *testing.T) {
 	f.dispatchGitHub(ctx, comment("OWNER", "mine"))
 	f.dispatchGitHub(ctx, comment("OWNER", "theirs "+githubhook.Marker("elsewhere")))
 	require.NoError(t, f.state.Reviews.Put(ctx, &state.Review{Ticket: f.ticket, Repo: "app", URL: pull12, Number: 12, State: "open", Branch: "b"}))
-	f.dispatchGitHub(ctx, &githubhook.Event{Kind: "check_run", Action: "completed", Repo: "owner/app", Branch: "b", Actor: "ada-login", Title: "build", Body: "failure"})
+	f.dispatchGitHub(ctx, &githubhook.Event{Kind: "check_run", Action: "completed", Repo: "owner/app", HeadRepo: "owner/app", Branch: "b", Actor: "ada-login", Title: "build", Body: "failure"})
 	msgs := f.told()
 	require.Len(t, msgs, 3)
 	for i, want := range []string{"> mine", "> theirs", `"build"`} {

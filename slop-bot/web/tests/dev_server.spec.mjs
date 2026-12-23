@@ -142,7 +142,10 @@ test.describe("the dev server on the network", () => {
       const res = await server.ask(page(`${host}:5173`), { method: "POST" });
       expect(res.status, host).toBe(200);
     }
-    expect(server.seen.map((r) => r.origin)).toEqual(Array(7).fill(server.target));
+    // Behind a TLS proxy.
+    const res = await server.ask({ host: "box.example.net", origin: "https://box.example.net" }, { method: "POST" });
+    expect(res.status).toBe(200);
+    expect(server.seen.map((r) => r.origin)).toEqual(Array(8).fill(server.target));
   });
 
   test("still refuses other sites", async () => {

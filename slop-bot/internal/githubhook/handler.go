@@ -53,7 +53,7 @@ type Event struct {
 	Branch      string
 	BaseBranch  string
 	Merged      bool
-	HeadRepo    string // "owner/name" the branch is in, lowercased: another repo's for a fork
+	HeadRepo    string // "owner/name" the branch is in, lowercased: a fork's is another. "" when the payload doesn't say
 	Actor       string // sender login
 	Title       string
 	Body        string // description, commit message, or a check run's conclusion
@@ -334,6 +334,13 @@ type ghCheckRun struct {
 	HTMLURL     string        `json:"html_url"`
 	CompletedAt time.Time     `json:"completed_at"`
 	CheckSuite  *ghCheckSuite `json:"check_suite"`
+
+	PullRequests []ghPRRef `json:"pull_requests"`
+}
+
+type ghPRRef struct {
+	URL    string `json:"url"` // the API's: .../repos/<owner>/<name>/pulls/<number>
+	Number int64  `json:"number"`
 }
 
 type ghCheckSuite struct {
@@ -501,6 +508,14 @@ func fillCheckRun(ev *Event, cr *ghCheckRun) {
 	ev.Body = cr.Conclusion
 	ev.HeadSHA = cr.HeadSHA
 	ev.HTMLURL = cr.HTMLURL
+	// The payload doesn't say which repository the branch is in, but lists
+	// the commit's pull requests, and none for a fork's.
+	for _, pr := range cr.PullRequests {
+		if strings.HasSuffix(strings.ToLower(pr.URL), "/repos/"+ev.Repo+"/pulls/"+numberString(pr.Number)) {
+			ev.PRNumber = numberString(pr.Number)
+			break
+		}
+	}
 	if cr.CheckSuite != nil {
 		ev.Branch = cr.CheckSuite.HeadBranch
 	}
@@ -520,7 +535,7 @@ func fillWorkflowRun(ev *Event, wr *ghWorkflow) {
 }
 
 func fillPush(ev *Event, p *webhookPayload) {
-	ev.Branch = strings.TrimPrefix(p.Ref, "refs/heads/")
+	ev.Branch, ev.HeadRepo = strings.TrimPrefix(p.Ref, "refs/heads/"), ev.Repo
 	ev.HeadSHA = p.After
 	if p.HeadCommit == nil {
 		return

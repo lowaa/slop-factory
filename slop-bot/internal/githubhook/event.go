@@ -34,9 +34,12 @@ func (e *Event) IsPull(raw string) bool {
 	return ok && e.PRNumber != "" && number == e.PRNumber && strings.EqualFold(repo, e.Repo)
 }
 
-// FromFork reports whether the event's branch is in another repository, where
-// anyone can name a branch as they like.
-func (e *Event) FromFork() bool { return e.HeadRepo != "" && e.HeadRepo != e.Repo }
+// OnBranch reports whether the event is about branch of its own repository.
+// It isn't when the payload doesn't say whose branch it is: anyone can name a
+// fork's branch as they like.
+func (e *Event) OnBranch(branch string) bool {
+	return branch != "" && e.Branch == branch && e.HeadRepo != "" && e.HeadRepo == e.Repo
+}
 
 // parsePull takes https://<host>/<owner>/<name>/pull/<number> apart. A page
 // below the pull request (/files), a query and a fragment are the same one.
