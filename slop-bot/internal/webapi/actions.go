@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
@@ -21,7 +21,7 @@ import (
 )
 
 func invalidAction() error {
-	return connect.NewError(connect.CodeInvalidArgument, errors.New("missing or invalid action fields"))
+	return connect.NewError(connect.CodeInvalidArgument, "missing or invalid action fields")
 }
 
 func actionError(err error) error {
@@ -29,31 +29,29 @@ func actionError(err error) error {
 	case err == nil:
 		return nil
 	case errors.Is(err, artifact.ErrMissing):
-		return connect.NewError(connect.CodeNotFound, artifact.ErrMissing)
+		return connect.NewError(connect.CodeNotFound, artifact.ErrMissing.Error())
 	case errors.Is(err, tickets.ErrInvalid), errors.Is(err, artifact.ErrInvalid):
 		return invalidAction()
 	case errors.Is(err, state.ErrConflict), errors.Is(err, state.ErrNoAsk), errors.Is(err, agents.ErrNotPending),
 		errors.Is(err, agents.ErrTicketEnded), errors.Is(err, agents.ErrNotInDiscussion), errors.Is(err, tickets.ErrNotFound),
 		errors.Is(err, tickets.ErrVersionChanged), errors.Is(err, tickets.ErrStatusChanged):
-		return connect.NewError(connect.CodeFailedPrecondition, errors.New("target or request changed, refresh"))
+		return connect.NewError(connect.CodeFailedPrecondition, "target or request changed, refresh")
 	default:
-		return connect.NewError(connect.CodeUnavailable, errors.New("outcome unconfirmed"))
+		return connect.NewError(connect.CodeUnavailable, "outcome unconfirmed")
 	}
 }
 
 func validRequest(id string) bool { return len(id) <= 128 && strings.TrimSpace(id) != "" }
 
-func (s *service) SendMessage(ctx context.Context, r *connect.Request[pb.SendMessageRequest]) (*connect.Response[pb.SendMessageResponse], error) {
-	m := r.Msg
+func (s *service) SendMessage(ctx context.Context, m *pb.SendMessageRequest) (*pb.SendMessageResponse, error) {
 	id, files, err := s.workerMessage(ctx, m, 0)
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&pb.SendMessageResponse{MessageId: id, Artifacts: files}), nil
+	return &pb.SendMessageResponse{MessageId: id, Artifacts: files}, nil
 }
 
-func (s *service) AnswerQuestion(ctx context.Context, r *connect.Request[pb.AnswerQuestionRequest]) (*connect.Response[pb.AnswerQuestionResponse], error) {
-	m := r.Msg
+func (s *service) AnswerQuestion(ctx context.Context, m *pb.AnswerQuestionRequest) (*pb.AnswerQuestionResponse, error) {
 	if m.AskId <= 0 {
 		return nil, invalidAction()
 	}
@@ -61,7 +59,7 @@ func (s *service) AnswerQuestion(ctx context.Context, r *connect.Request[pb.Answ
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&pb.AnswerQuestionResponse{MessageId: id, Artifacts: files}), nil
+	return &pb.AnswerQuestionResponse{MessageId: id, Artifacts: files}, nil
 }
 
 type workerMessage interface {
@@ -128,8 +126,7 @@ func (s *service) decide(ctx context.Context, m command, run func(context.Contex
 	return err
 }
 
-func (s *service) ResolveDiscussion(ctx context.Context, r *connect.Request[pb.ResolveDiscussionRequest]) (*connect.Response[pb.ResolveDiscussionResponse], error) {
-	m := r.Msg
+func (s *service) ResolveDiscussion(ctx context.Context, m *pb.ResolveDiscussionRequest) (*pb.ResolveDiscussionResponse, error) {
 	if m.Ticket == "" || m.Version == "" || strings.TrimSpace(m.Resolution) == "" || strings.ContainsRune(m.Resolution, 0) {
 		return nil, invalidAction()
 	}
@@ -142,11 +139,10 @@ func (s *service) ResolveDiscussion(ctx context.Context, r *connect.Request[pb.R
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&pb.ResolveDiscussionResponse{}), nil
+	return &pb.ResolveDiscussionResponse{}, nil
 }
 
-func (s *service) ApproveMerge(ctx context.Context, r *connect.Request[pb.ApproveMergeRequest]) (*connect.Response[pb.ApproveMergeResponse], error) {
-	m := r.Msg
+func (s *service) ApproveMerge(ctx context.Context, m *pb.ApproveMergeRequest) (*pb.ApproveMergeResponse, error) {
 	since, err := time.Parse(time.RFC3339Nano, m.WaitingSince)
 	if err != nil || m.Ticket == "" || m.Agent == "" || m.Version == "" {
 		return nil, invalidAction()
@@ -158,7 +154,7 @@ func (s *service) ApproveMerge(ctx context.Context, r *connect.Request[pb.Approv
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&pb.ApproveMergeResponse{}), nil
+	return &pb.ApproveMergeResponse{}, nil
 }
 
 func (s *service) permission(ctx context.Context, agent string, id int64) (*pb.GetPermissionResponse, error) {
@@ -179,16 +175,15 @@ func (s *service) permission(ctx context.Context, agent string, id int64) (*pb.G
 	return reads.Permission(ask.Permission, a.Worktrees), nil
 }
 
-func (s *service) GetPermission(ctx context.Context, r *connect.Request[pb.GetPermissionRequest]) (*connect.Response[pb.GetPermissionResponse], error) {
-	out, err := s.permission(ctx, r.Msg.Agent, r.Msg.AskId)
+func (s *service) GetPermission(ctx context.Context, r *pb.GetPermissionRequest) (*pb.GetPermissionResponse, error) {
+	out, err := s.permission(ctx, r.Agent, r.AskId)
 	if err != nil {
 		return nil, actionError(err)
 	}
-	return connect.NewResponse(out), nil
+	return out, nil
 }
 
-func (s *service) DecidePermission(ctx context.Context, r *connect.Request[pb.DecidePermissionRequest]) (*connect.Response[pb.DecidePermissionResponse], error) {
-	m := r.Msg
+func (s *service) DecidePermission(ctx context.Context, m *pb.DecidePermissionRequest) (*pb.DecidePermissionResponse, error) {
 	allow := m.GetAllow()
 	if m.Agent == "" || m.AskId <= 0 || m.Allow == nil {
 		return nil, invalidAction()
@@ -209,5 +204,5 @@ func (s *service) DecidePermission(ctx context.Context, r *connect.Request[pb.De
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&pb.DecidePermissionResponse{}), nil
+	return &pb.DecidePermissionResponse{}, nil
 }

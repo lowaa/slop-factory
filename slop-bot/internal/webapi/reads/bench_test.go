@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/stretchr/testify/require"
 
@@ -79,9 +78,9 @@ func BenchmarkTranscript(b *testing.B) {
 			require.NoError(b, st.Agents.SetConversation(b.Context(), id, "conversation", dir))
 			s := &Service{Agents: st.Agents}
 			page := func(b *testing.B, before *pb.TranscriptCursor) *pb.GetTranscriptResponse {
-				r, err := s.GetTranscript(b.Context(), connect.NewRequest(&pb.GetTranscriptRequest{Agent: string(id), Before: before}))
+				r, err := s.GetTranscript(b.Context(), &pb.GetTranscriptRequest{Agent: string(id), Before: before})
 				require.NoError(b, err)
-				return r.Msg
+				return r
 			}
 			b.Run("opening", func(b *testing.B) {
 				b.ReportAllocs()
@@ -127,7 +126,7 @@ func BenchmarkDashboard(b *testing.B) {
 			b.ReportAllocs()
 			b.ResetTimer()
 			for b.Loop() {
-				_, err := s.GetDashboard(b.Context(), connect.NewRequest(&pb.GetDashboardRequest{}))
+				_, err := s.GetDashboard(b.Context(), &pb.GetDashboardRequest{})
 				require.NoError(b, err)
 			}
 		})

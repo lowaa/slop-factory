@@ -8,7 +8,7 @@ import (
 	"sync"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -18,6 +18,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 	pb "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
+	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/webapitest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
@@ -31,31 +32,31 @@ const (
 
 func (b *browser) createChat(t *testing.T, key, scope, target string) *pb.Chat {
 	t.Helper()
-	r, err := b.CreateChat(t.Context(), connect.NewRequest(&pb.CreateChatRequest{RequestId: key, Title: key, Scope: &pb.ChatScope{Kind: scope, Target: target}}))
+	r, err := b.CreateChat(t.Context(), &pb.CreateChatRequest{RequestId: key, Title: key, Scope: &pb.ChatScope{Kind: scope, Target: target}})
 	require.NoError(t, err)
-	return r.Msg.Chat
+	return r.Chat
 }
 
 func (b *browser) history(t *testing.T, id int64) *pb.GetChatResponse {
 	t.Helper()
-	r, err := b.GetChat(t.Context(), connect.NewRequest(&pb.GetChatRequest{Id: id}))
+	r, err := b.GetChat(t.Context(), &pb.GetChatRequest{Id: id})
 	require.NoError(t, err)
-	return r.Msg
+	return r
 }
 
 func TestWebChatSettings(t *testing.T) {
 	t.Parallel()
 	b := openBrowser(t, testPaths(t))
 	ctx := t.Context()
-	opts, err := b.GetChatOptions(ctx, connect.NewRequest(&pb.GetChatOptionsRequest{}))
+	opts, err := b.GetChatOptions(ctx, &pb.GetChatOptionsRequest{})
 	require.NoError(t, err)
-	assert.Equal(t, "claude-code", opts.Msg.DefaultHarness)
-	require.Len(t, opts.Msg.Harnesses, 2)
-	assert.True(t, opts.Msg.Harnesses[0].Available)
-	assert.True(t, opts.Msg.Harnesses[1].TurnScopedSteer)
-	assert.Equal(t, "example", opts.Msg.Harnesses[1].DefaultModel)
+	assert.Equal(t, "claude-code", opts.DefaultHarness)
+	require.Len(t, opts.Harnesses, 2)
+	assert.True(t, opts.Harnesses[0].Available)
+	assert.True(t, opts.Harnesses[1].TurnScopedSteer)
+	assert.Equal(t, "example", opts.Harnesses[1].DefaultModel)
 	dir := b.d.live.Current().Repos[0].Path
-	assert.NotContains(t, opts.Msg.String(), dir)
+	assert.NotContains(t, opts.String(), dir)
 	_, err = gitxtest.New(t).Run(ctx, dir, "init")
 	require.NoError(t, err)
 	c := b.createChat(t, "one", "repository", "demo")
@@ -65,34 +66,34 @@ func TestWebChatSettings(t *testing.T) {
 	d := b.createChat(t, "two", "ticket", ticket)
 	settings := &pb.ChatSettings{Harness: "codex", Model: "provider/model", Effort: "high", Mode: "management", Repository: "demo"}
 	edit := &pb.UpdateChatRequest{Id: d.Id, Settings: settings, Title: new("changed"), Pinned: new(true)}
-	updated, err := b.UpdateChat(ctx, connect.NewRequest(edit))
+	updated, err := b.UpdateChat(ctx, edit)
 	require.NoError(t, err)
-	assert.NotContains(t, updated.Msg.String(), dir)
-	assert.Equal(t, settings.String(), updated.Msg.Chat.Settings.String())
+	assert.NotContains(t, updated.String(), dir)
+	assert.Equal(t, settings.String(), updated.Chat.Settings.String())
 	again := b.createChat(t, "two", "ticket", ticket)
 	assert.Equal(t, d.Id, again.Id)
 	assert.Equal(t, "changed", again.Title)
 	assert.True(t, again.Pinned)
 	scope := &pb.ChatScope{Kind: "global"}
-	_, err = b.CreateChat(ctx, connect.NewRequest(&pb.CreateChatRequest{RequestId: "two", Title: "different", Scope: scope}))
+	_, err = b.CreateChat(ctx, &pb.CreateChatRequest{RequestId: "two", Title: "different", Scope: scope})
 	require.Equal(t, connect.CodeAlreadyExists, connect.CodeOf(err))
-	_, err = b.UpdateChat(ctx, connect.NewRequest(&pb.UpdateChatRequest{Id: d.Id, Archived: new(true)}))
+	_, err = b.UpdateChat(ctx, &pb.UpdateChatRequest{Id: d.Id, Archived: new(true)})
 	require.NoError(t, err)
 	assert.True(t, b.history(t, d.Id).Chat.Archived)
-	_, err = b.SendPrompt(ctx, connect.NewRequest(&pb.SendPromptRequest{Id: d.Id, RequestId: "a", Action: send, Text: "no"}))
+	_, err = b.SendPrompt(ctx, &pb.SendPromptRequest{Id: d.Id, RequestId: "a", Action: send, Text: "no"})
 	assert.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 	require.Empty(t, b.history(t, d.Id).Messages)
 	for _, v := range []*pb.ChatSettings{{Harness: "unknown"}, {Effort: "wrong"}, {Mode: "other"}, {Model: "--launch"}, {Repository: "../demo"}, {TicketWorktree: true}} {
-		_, err = b.CreateChat(ctx, connect.NewRequest(&pb.CreateChatRequest{RequestId: "bad", Scope: scope, Title: "x", Settings: v}))
+		_, err = b.CreateChat(ctx, &pb.CreateChatRequest{RequestId: "bad", Scope: scope, Title: "x", Settings: v})
 		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), v)
 	}
 	settings.TicketWorktree = true
-	_, err = b.UpdateChat(ctx, connect.NewRequest(edit))
+	_, err = b.UpdateChat(ctx, edit)
 	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 	assert.NotContains(t, err.Error(), dir)
-	_, err = b.CreateChat(ctx, connect.NewRequest(&pb.CreateChatRequest{RequestId: "a", Scope: &pb.ChatScope{Kind: "ticket", Target: "999"}, Title: "x"}))
+	_, err = b.CreateChat(ctx, &pb.CreateChatRequest{RequestId: "a", Scope: &pb.ChatScope{Kind: "ticket", Target: "999"}, Title: "x"})
 	require.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
-	_, err = b.CreateChat(ctx, connect.NewRequest(&pb.CreateChatRequest{}))
+	_, err = b.CreateChat(ctx, &pb.CreateChatRequest{})
 	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 }
 
@@ -110,36 +111,36 @@ func TestWebChatHistory(t *testing.T) {
 	}
 	ticket := b.file(t, &api.NewTicket{Title: "help", Repos: []string{"demo"}})
 	other := b.createChat(t, "needle-elsewhere", "ticket", ticket)
-	all, err := b.ListChats(ctx, connect.NewRequest(&pb.ListChatsRequest{Search: "needle"}))
+	all, err := b.ListChats(ctx, &pb.ListChatsRequest{Search: "needle"})
 	require.NoError(t, err)
-	require.Len(t, all.Msg.Chats, 3)
-	assert.Equal(t, other.Id, all.Msg.Chats[0].Id)
-	_, err = b.ListChats(ctx, connect.NewRequest(&pb.ListChatsRequest{Scope: &pb.ChatScope{}}))
+	require.Len(t, all.Chats, 3)
+	assert.Equal(t, other.Id, all.Chats[0].Id)
+	_, err = b.ListChats(ctx, &pb.ListChatsRequest{Scope: &pb.ChatScope{}})
 	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 	q := &pb.ListChatsRequest{Scope: a.Scope, PageSize: 1, Search: "NEEDLE"}
-	page, err := b.ListChats(ctx, connect.NewRequest(q))
+	page, err := b.ListChats(ctx, q)
 	require.NoError(t, err)
-	require.Len(t, page.Msg.Chats, 1)
-	assert.Equal(t, c.Id, page.Msg.Chats[0].Id)
-	q.PageToken = page.Msg.NextPageToken
-	page, err = b.ListChats(ctx, connect.NewRequest(q))
+	require.Len(t, page.Chats, 1)
+	assert.Equal(t, c.Id, page.Chats[0].Id)
+	q.PageToken = page.NextPageToken
+	page, err = b.ListChats(ctx, q)
 	require.NoError(t, err)
-	assert.Equal(t, a.Id, page.Msg.Chats[0].Id)
+	assert.Equal(t, a.Id, page.Chats[0].Id)
 	q.PinnedOnly = true
-	_, err = b.ListChats(ctx, connect.NewRequest(q))
+	_, err = b.ListChats(ctx, q)
 	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 	q.PageToken = "!"
-	_, err = b.ListChats(ctx, connect.NewRequest(q))
+	_, err = b.ListChats(ctx, q)
 	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
-	latest, err := b.GetChat(ctx, connect.NewRequest(&pb.GetChatRequest{Id: a.Id, PageSize: 2}))
+	latest, err := b.GetChat(ctx, &pb.GetChatRequest{Id: a.Id, PageSize: 2})
 	require.NoError(t, err)
-	assert.Equal(t, ids[34], latest.Msg.Cursor)
-	assert.Equal(t, ids[33], latest.Msg.Older)
-	older, err := b.GetChat(ctx, connect.NewRequest(&pb.GetChatRequest{Id: a.Id, Before: latest.Msg.Older}))
+	assert.Equal(t, ids[34], latest.Cursor)
+	assert.Equal(t, ids[33], latest.Older)
+	older, err := b.GetChat(ctx, &pb.GetChatRequest{Id: a.Id, Before: latest.Older})
 	require.NoError(t, err)
-	assert.Len(t, older.Msg.Messages, 33)
-	assert.Len(t, older.Msg.Messages[0].Artifacts, 1)
-	_, err = b.GetChat(ctx, connect.NewRequest(&pb.GetChatRequest{Id: c.Id, Before: ids[0]}))
+	assert.Len(t, older.Messages, 33)
+	assert.Len(t, older.Messages[0].Artifacts, 1)
+	_, err = b.GetChat(ctx, &pb.GetChatRequest{Id: c.Id, Before: ids[0]})
 	assert.Equal(t, connect.CodeOutOfRange, connect.CodeOf(err))
 	stream := b.chatStream(t, a.Id, 0)
 	require.True(t, stream.Receive())
@@ -151,13 +152,14 @@ func TestWebChatHistory(t *testing.T) {
 	assert.Equal(t, connect.CodeOutOfRange, connect.CodeOf(stale.Err()))
 }
 
-type chatStream = connect.ServerStreamForClient[pb.FollowChatResponse]
+type chatStream = webapitest.Stream[pb.FollowChatResponse]
 
 func (b *browser) chatStream(t *testing.T, id, after int64) *chatStream {
 	t.Helper()
 	ctx := testwait.Context(t, "the chat's steps")
-	st, err := b.FollowChat(ctx, streamRequest(b, &pb.FollowChatRequest{Id: id, After: after}))
+	from, err := b.FollowChat(ctx, &pb.FollowChatRequest{Id: id, After: after})
 	require.NoError(t, err)
+	st := webapitest.Read(from)
 	t.Cleanup(func() { _ = st.Close() })
 	return st
 }
@@ -180,9 +182,9 @@ func idle(batch *pb.FollowChatResponse) bool { return !batch.Chat.Live }
 
 func (b *browser) prompt(t *testing.T, id int64, key string, action pb.PromptAction, turn int64) int64 {
 	t.Helper()
-	r, err := b.SendPrompt(t.Context(), connect.NewRequest(&pb.SendPromptRequest{Id: id, RequestId: key, Text: key, Action: action, TurnId: turn}))
+	r, err := b.SendPrompt(t.Context(), &pb.SendPromptRequest{Id: id, RequestId: key, Text: key, Action: action, TurnId: turn})
 	require.NoError(t, err)
-	return r.Msg.MessageId
+	return r.MessageId
 }
 
 func (b *browser) session(t *testing.T, ctx context.Context, expected string) *fake.Session {
@@ -207,9 +209,9 @@ func TestWebChatTabsAndRestart(t *testing.T) {
 	results := make([]int64, 6)
 	for i := range results {
 		wg.Go(func() {
-			r, err := b.SendPrompt(ctx, connect.NewRequest(&pb.SendPromptRequest{Id: id, RequestId: "one", Text: "one", Action: send}))
+			r, err := b.SendPrompt(ctx, &pb.SendPromptRequest{Id: id, RequestId: "one", Text: "one", Action: send})
 			if assert.NoError(t, err) {
-				results[i] = r.Msg.MessageId
+				results[i] = r.MessageId
 			}
 		})
 	}
@@ -283,13 +285,13 @@ func TestWebChatControls(t *testing.T) {
 	otherSession := b.session(t, ctx, "work")
 	st := b.chatStream(t, a, first)
 	readUntil(t, st, func(v *pb.FollowChatResponse) bool { return v.Chat.CanSteer })
-	_, err := b.UpdateChat(ctx, connect.NewRequest(&pb.UpdateChatRequest{Id: a, Archived: new(true)}))
+	_, err := b.UpdateChat(ctx, &pb.UpdateChatRequest{Id: a, Archived: new(true)})
 	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 	for _, m := range []*pb.SendPromptRequest{
 		{Id: a, RequestId: "wrong", Text: "wrong", Action: steer, TurnId: second},
 		{Id: a, RequestId: "wrong", Text: "wrong", Action: send},
 	} {
-		_, err = b.SendPrompt(ctx, connect.NewRequest(m))
+		_, err = b.SendPrompt(ctx, m)
 		require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 	}
 	n := b.prompt(t, a, "focus", steer, first)
@@ -302,7 +304,7 @@ func TestWebChatControls(t *testing.T) {
 	assert.Equal(t, next, b.prompt(t, a, "later", queue, first))
 	last := b.prompt(t, a, "last", queue, first)
 	assert.Equal(t, []int64{next, last}, b.history(t, a).Chat.Queued)
-	_, err = b.SendPrompt(ctx, connect.NewRequest(&pb.SendPromptRequest{Id: a, RequestId: "later", Text: "later", Action: steer, TurnId: first}))
+	_, err = b.SendPrompt(ctx, &pb.SendPromptRequest{Id: a, RequestId: "later", Text: "later", Action: steer, TurnId: first})
 	require.Equal(t, connect.CodeAlreadyExists, connect.CodeOf(err))
 	_, err = s.Do(ctx, fake.Command{Cmd: fake.CmdTurnEnd})
 	require.NoError(t, err)
@@ -314,9 +316,9 @@ func TestWebChatControls(t *testing.T) {
 	require.NoError(t, err)
 	readUntil(t, st, func(v *pb.FollowChatResponse) bool { return v.Chat.TurnId == next && v.Chat.CanSteer })
 	assert.Equal(t, []int64{last}, st.Msg().Chat.Queued)
-	_, err = b.StopTurn(ctx, connect.NewRequest(&pb.StopTurnRequest{Id: a, TurnId: first}))
+	_, err = b.StopTurn(ctx, &pb.StopTurnRequest{Id: a, TurnId: first})
 	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
-	_, err = b.StopTurn(ctx, connect.NewRequest(&pb.StopTurnRequest{Id: a, TurnId: next}))
+	_, err = b.StopTurn(ctx, &pb.StopTurnRequest{Id: a, TurnId: next})
 	require.NoError(t, err)
 	msgs := readUntil(t, st, idle)
 	require.Len(t, msgs, 1)
@@ -364,7 +366,7 @@ func TestWebChatContinuation(t *testing.T) {
 	require.Len(t, msgs, 1)
 	assert.Contains(t, msgs[0].Body, "Native session unavailable")
 	assert.False(t, st.Msg().Chat.NativeResume)
-	_, err := b.SendPrompt(ctx, connect.NewRequest(&pb.SendPromptRequest{Id: id, RequestId: "next", Text: "next", Action: send}))
+	_, err := b.SendPrompt(ctx, &pb.SendPromptRequest{Id: id, RequestId: "next", Text: "next", Action: send})
 	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 	b.prompt(t, id, "explicit", continueChat, 0)
 	s := b.session(t, ctx, "before")
@@ -385,16 +387,16 @@ func TestWebChatBadRequests(t *testing.T) {
 		{}, {Id: 1, RequestId: "x", Action: queue, Text: "x"}, {Id: 1, RequestId: "x", Action: send, TurnId: 1, Text: "x"},
 		{Id: 1, RequestId: "x", Action: send, Text: " "}, {Id: 1, RequestId: "x", Action: send, Text: "x", Artifacts: []*pb.ArtifactRef{{RevisionId: "untrusted"}}},
 	} {
-		_, err := b.SendPrompt(ctx, connect.NewRequest(q))
+		_, err := b.SendPrompt(ctx, q)
 		assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 	}
-	_, err := b.UpdateChat(ctx, connect.NewRequest(&pb.UpdateChatRequest{}))
+	_, err := b.UpdateChat(ctx, &pb.UpdateChatRequest{})
 	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
-	_, err = b.StopTurn(ctx, connect.NewRequest(&pb.StopTurnRequest{}))
+	_, err = b.StopTurn(ctx, &pb.StopTurnRequest{})
 	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
-	_, err = b.GetChat(ctx, connect.NewRequest(&pb.GetChatRequest{}))
+	_, err = b.GetChat(ctx, &pb.GetChatRequest{})
 	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
-	_, err = b.GetChat(ctx, connect.NewRequest(&pb.GetChatRequest{Id: 1}))
+	_, err = b.GetChat(ctx, &pb.GetChatRequest{Id: 1})
 	assert.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
 }
 
@@ -407,7 +409,7 @@ func TestWebChatRetryAfterCheckoutDisappears(t *testing.T) {
 	require.NoError(t, err)
 	original := b.createChat(t, "retry", "repository", "demo")
 	require.NoError(t, os.Rename(filepath.Join(dir, ".git"), filepath.Join(dir, ".offline")))
-	_, err = b.CreateChat(ctx, connect.NewRequest(&pb.CreateChatRequest{RequestId: "fresh", Scope: original.Scope, Title: "fresh"}))
+	_, err = b.CreateChat(ctx, &pb.CreateChatRequest{RequestId: "fresh", Scope: original.Scope, Title: "fresh"})
 	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 	assert.Equal(t, original.Id, b.createChat(t, "retry", "repository", "demo").Id)
 }

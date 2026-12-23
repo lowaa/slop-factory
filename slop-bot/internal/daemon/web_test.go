@@ -8,7 +8,6 @@ import (
 	"syscall"
 	"testing"
 
-	"connectrpc.com/connect"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -17,6 +16,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	webv1 "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
 	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1/webv1connect"
+	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/webapitest"
 )
 
 func TestWebPortConflictAndDisabled(t *testing.T) {
@@ -56,13 +56,12 @@ func TestWebAndPrivateControl(t *testing.T) {
 	base := "http://" + addr
 	client := &http.Client{Transport: &http.Transport{}}
 	t.Cleanup(client.CloseIdleConnections)
-	rpc := webv1connect.NewWebServiceClient(client, base+"/api")
-	req := connect.NewRequest(&webv1.GetCapabilitiesRequest{})
-	req.Header().Set("Origin", base)
+	rpc := webv1connect.NewWebServiceClient(webapitest.Client(client, base))
+	req := &webv1.GetCapabilitiesRequest{}
 	result, err := rpc.GetCapabilities(t.Context(), req)
 	require.NoError(t, err)
-	assert.True(t, result.Msg.GetHealthy())
-	assert.False(t, result.Msg.GetExposed())
+	assert.True(t, result.GetHealthy())
+	assert.False(t, result.GetExposed())
 	h, err := control.Call(t.Context(), userClient(p), api.HealthRoute, nil)
 	require.NoError(t, err)
 	assert.Equal(t, p.Socket(), h.Socket)

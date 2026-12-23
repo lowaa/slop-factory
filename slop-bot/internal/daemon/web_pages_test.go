@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"connectrpc.com/connect"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -14,6 +13,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/webapi"
 	webv1 "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
 	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1/webv1connect"
+	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/webapitest"
 )
 
 // The kanban joins the landing page once it is built, with no restart.
@@ -41,14 +41,12 @@ func TestLandingOffersKanbanOnceBuilt(t *testing.T) {
 		require.NoError(t, res.Body.Close())
 		return res
 	}
-	rpc := webv1connect.NewWebServiceClient(client, base+"/api")
+	rpc := webv1connect.NewWebServiceClient(webapitest.Client(client, base))
 	pageIDs := func() []string {
-		req := connect.NewRequest(&webv1.ListPagesRequest{})
-		req.Header().Set("Origin", base)
-		res, err := rpc.ListPages(t.Context(), req)
+		res, err := rpc.ListPages(t.Context(), &webv1.ListPagesRequest{})
 		require.NoError(t, err)
 		var ids []string
-		for _, page := range res.Msg.GetPages() {
+		for _, page := range res.GetPages() {
 			ids = append(ids, page.GetId())
 		}
 		return ids
