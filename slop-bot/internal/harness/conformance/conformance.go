@@ -67,7 +67,7 @@ type Subject struct {
 	// Timeout, when set, bounds a check's steps in testwait's place: for a
 	// real model, which can take longer.
 	Timeout time.Duration
-	// NoTextEvents is a driver that reports none of the agent's own text in
+	// NoTextEvents says the driver reports none of the agent's own text in
 	// Events (agy's TUI: its text is in its transcript, not its hooks).
 	NoTextEvents bool
 }
