@@ -4,7 +4,6 @@ import (
 	"context"
 	"strings"
 
-	"connectrpc.com/connect"
 	"github.com/lowaa/slop-factory/slop-bot/internal/conversation"
 	"github.com/lowaa/slop-factory/slop-bot/internal/orchestrator"
 	pb "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
@@ -34,16 +33,16 @@ func prompt(m *pb.SendPromptRequest) (*conversation.Send, error) {
 	return &conversation.Send{Artifacts: refs, RequestID: m.RequestId, Role: "user", Body: m.Text, Action: a, TurnID: m.TurnId}, nil
 }
 
-func (s *Service) SendPrompt(ctx context.Context, r *connect.Request[pb.SendPromptRequest]) (*connect.Response[pb.SendPromptResponse], error) {
-	m, err := prompt(r.Msg)
+func (s *Service) SendPrompt(ctx context.Context, r *pb.SendPromptRequest) (*pb.SendPromptResponse, error) {
+	m, err := prompt(r)
 	if err != nil {
 		return nil, rpcError(err)
 	}
-	id, err := s.deliver(ctx, r.Msg.Id, m)
+	id, err := s.deliver(ctx, r.Id, m)
 	if err != nil {
 		return nil, rpcError(err)
 	}
-	return connect.NewResponse(&pb.SendPromptResponse{MessageId: id}), nil
+	return &pb.SendPromptResponse{MessageId: id}, nil
 }
 
 type attempt struct {
@@ -83,12 +82,12 @@ func (s *Service) deliver(ctx context.Context, id int64, m *conversation.Send) (
 	return s.History.Receipt(ctx, id, m)
 }
 
-func (s *Service) StopTurn(_ context.Context, r *connect.Request[pb.StopTurnRequest]) (*connect.Response[pb.StopTurnResponse], error) {
-	if r.Msg.Id <= 0 || r.Msg.TurnId <= 0 {
+func (s *Service) StopTurn(_ context.Context, r *pb.StopTurnRequest) (*pb.StopTurnResponse, error) {
+	if r.Id <= 0 || r.TurnId <= 0 {
 		return nil, rpcError(conversation.ErrInvalid)
 	}
-	if err := s.Runtime.StopTurn(ident.UserPrincipal(), r.Msg.Id, r.Msg.TurnId); err != nil {
+	if err := s.Runtime.StopTurn(ident.UserPrincipal(), r.Id, r.TurnId); err != nil {
 		return nil, rpcError(err)
 	}
-	return connect.NewResponse(&pb.StopTurnResponse{}), nil
+	return &pb.StopTurnResponse{}, nil
 }

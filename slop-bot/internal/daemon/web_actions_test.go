@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -29,17 +29,17 @@ func TestWebMessageAndSingleAnswer(t *testing.T) {
 	second, err := store.Ask(ctx, &state.NewAsk{From: "a1", Question: "Second?"})
 	require.NoError(t, err)
 	msg := &pb.SendMessageRequest{RequestId: "send", Agent: "a1", Text: "merge"}
-	sent, err := b.SendMessage(ctx, connect.NewRequest(msg))
+	sent, err := b.SendMessage(ctx, msg)
 	require.NoError(t, err)
 	require.Len(t, b.dashboard(t).Questions, 2)
 	granted, err := b.d.state.MergeGrants.Granted(ctx, ident.TicketID(id))
 	require.NoError(t, err)
 	assert.False(t, granted)
 	answer := &pb.AnswerQuestionRequest{RequestId: "answer", Agent: "a1", AskId: second.ID, Text: "allow"}
-	got, err := b.AnswerQuestion(ctx, connect.NewRequest(answer))
+	got, err := b.AnswerQuestion(ctx, answer)
 	require.NoError(t, err)
 	answer.RequestId = "competing"
-	_, err = b.AnswerQuestion(ctx, connect.NewRequest(answer))
+	_, err = b.AnswerQuestion(ctx, answer)
 	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 	open := b.dashboard(t).Questions
 	require.Len(t, open, 1)
@@ -51,15 +51,15 @@ func TestWebMessageAndSingleAnswer(t *testing.T) {
 	assert.Contains(t, pending[1].Body, "Second?")
 	require.NoError(t, b.stop())
 	b = openBrowser(t, p)
-	retry, err := b.SendMessage(ctx, connect.NewRequest(msg))
+	retry, err := b.SendMessage(ctx, msg)
 	require.NoError(t, err)
-	assert.Equal(t, sent.Msg.MessageId, retry.Msg.MessageId)
+	assert.Equal(t, sent.MessageId, retry.MessageId)
 	answer.RequestId = "answer"
-	again, err := b.AnswerQuestion(ctx, connect.NewRequest(answer))
+	again, err := b.AnswerQuestion(ctx, answer)
 	require.NoError(t, err)
-	assert.Equal(t, got.Msg.MessageId, again.Msg.MessageId)
+	assert.Equal(t, got.MessageId, again.MessageId)
 	answer.AskId = first.ID
-	_, err = b.AnswerQuestion(ctx, connect.NewRequest(answer))
+	_, err = b.AnswerQuestion(ctx, answer)
 	assert.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 }
 
@@ -71,23 +71,23 @@ func TestWebDiscussion(t *testing.T) {
 	change := &tickets.TicketChange{Status: new(tickets.StatusDiscussion), Comment: new("**Discussion: a risky decision needs review.**\n\nWhich?\nRecommendation: A")}
 	_, err := b.d.tickets.Update(ctx, ident.UserPrincipal(), id, change)
 	require.NoError(t, err)
-	detail, err := b.GetTicket(ctx, connect.NewRequest(&pb.GetTicketRequest{Id: string(id)}))
+	detail, err := b.GetTicket(ctx, &pb.GetTicketRequest{Id: string(id)})
 	require.NoError(t, err)
-	ticket := detail.Msg.Ticket
+	ticket := detail.Ticket
 	assert.Contains(t, ticket.Discussion, "Recommendation: A")
 	req := &pb.ResolveDiscussionRequest{RequestId: "resolve", Ticket: string(id), Version: ticket.Version, Resolution: "Use A"}
 	req.Resolution = "no\x00yes"
-	_, err = b.ResolveDiscussion(ctx, connect.NewRequest(req))
+	_, err = b.ResolveDiscussion(ctx, req)
 	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 	req.Resolution = "Use A"
-	_, err = b.ResolveDiscussion(ctx, connect.NewRequest(req))
+	_, err = b.ResolveDiscussion(ctx, req)
 	require.NoError(t, err)
 	_, err = b.d.tickets.Update(ctx, ident.UserPrincipal(), id, change)
 	require.NoError(t, err)
-	_, err = b.ResolveDiscussion(ctx, connect.NewRequest(req))
+	_, err = b.ResolveDiscussion(ctx, req)
 	require.NoError(t, err)
 	req.RequestId = "stale"
-	_, err = b.ResolveDiscussion(ctx, connect.NewRequest(req))
+	_, err = b.ResolveDiscussion(ctx, req)
 	assert.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 	current, err := b.d.tickets.Get(ctx, id)
 	require.NoError(t, err)
@@ -106,26 +106,26 @@ func TestWebMerge(t *testing.T) {
 	require.NoError(t, err)
 	dash := b.dashboard(t)
 	req := &pb.ApproveMergeRequest{RequestId: "old", Ticket: id, Version: dash.Queue[0].Version, Agent: "a1", WaitingSince: time.Unix(10, 0).UTC().Format(time.RFC3339Nano)}
-	_, err = b.ApproveMerge(ctx, connect.NewRequest(req))
+	_, err = b.ApproveMerge(ctx, req)
 	assert.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 	granted, err := b.d.state.MergeGrants.Granted(ctx, ident.TicketID(id))
 	require.NoError(t, err)
 	assert.False(t, granted)
 	req.RequestId = "wrong-wait"
 	req.WaitingSince = dash.Agents[0].Since
-	_, err = b.ApproveMerge(ctx, connect.NewRequest(req))
+	_, err = b.ApproveMerge(ctx, req)
 	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 	req.RequestId = "approve"
 	req.WaitId = dash.Agents[0].WaitId
 	require.Positive(t, req.WaitId)
-	_, err = b.ApproveMerge(ctx, connect.NewRequest(req))
+	_, err = b.ApproveMerge(ctx, req)
 	require.NoError(t, err)
 	granted, err = b.d.state.MergeGrants.Granted(ctx, ident.TicketID(id))
 	require.NoError(t, err)
 	assert.True(t, granted)
 	assert.True(t, b.dashboard(t).Agents[0].MergeGranted)
 	req.RequestId = "other"
-	_, err = b.ApproveMerge(ctx, connect.NewRequest(req))
+	_, err = b.ApproveMerge(ctx, req)
 	assert.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 	pending, err := b.d.state.Messages.Pending(ctx, "a1")
 	require.NoError(t, err)
@@ -134,7 +134,7 @@ func TestWebMerge(t *testing.T) {
 	require.NoError(t, b.stop())
 	b = openBrowser(t, p)
 	req.RequestId = "approve"
-	_, err = b.ApproveMerge(ctx, connect.NewRequest(req))
+	_, err = b.ApproveMerge(ctx, req)
 	require.NoError(t, err)
 	granted, err = b.d.state.MergeGrants.Granted(ctx, ident.TicketID(id))
 	require.NoError(t, err)
@@ -166,24 +166,24 @@ func TestWebPermission(t *testing.T) {
 		}
 		require.NotNil(t, q)
 		require.NoError(t, stream.Close())
-		detail, err := b.GetPermission(ctx, connect.NewRequest(&pb.GetPermissionRequest{Agent: q.Agent, AskId: q.Id}))
+		detail, err := b.GetPermission(ctx, &pb.GetPermissionRequest{Agent: q.Agent, AskId: q.Id})
 		require.NoError(t, err)
-		assert.Contains(t, detail.Msg.Call, "echo sample")
-		assert.True(t, detail.Msg.CanAllow)
+		assert.Contains(t, detail.Call, "echo sample")
+		assert.True(t, detail.CanAllow)
 		req := &pb.DecidePermissionRequest{Agent: q.Agent, AskId: q.Id, RequestId: id, Allow: new(id == "allow")}
-		_, err = b.DecidePermission(ctx, connect.NewRequest(req))
+		_, err = b.DecidePermission(ctx, req)
 		require.NoError(t, err)
 		result, err := session.Await(ctx, fake.RepPermission)
 		require.NoError(t, err)
 		assert.Equal(t, id, result.ID)
 		assert.Equal(t, id == "allow", result.Allow)
-		_, err = b.DecidePermission(ctx, connect.NewRequest(req))
+		_, err = b.DecidePermission(ctx, req)
 		require.NoError(t, err)
 		req.Allow = new(!result.Allow)
-		_, err = b.DecidePermission(ctx, connect.NewRequest(req))
+		_, err = b.DecidePermission(ctx, req)
 		require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 		req.RequestId = id + "-stale"
-		_, err = b.DecidePermission(ctx, connect.NewRequest(req))
+		_, err = b.DecidePermission(ctx, req)
 		assert.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 	}
 }
@@ -192,19 +192,19 @@ func TestWebRejectsIncompleteCommands(t *testing.T) {
 	t.Parallel()
 	b := openBrowser(t, testPaths(t))
 	ctx := t.Context()
-	_, err := b.SendMessage(ctx, connect.NewRequest(&pb.SendMessageRequest{Agent: "a1", RequestId: "a", Text: " "}))
+	_, err := b.SendMessage(ctx, &pb.SendMessageRequest{Agent: "a1", RequestId: "a", Text: " "})
 	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
-	_, err = b.AnswerQuestion(ctx, connect.NewRequest(&pb.AnswerQuestionRequest{Agent: "a1", RequestId: "a", Text: "merge"}))
+	_, err = b.AnswerQuestion(ctx, &pb.AnswerQuestionRequest{Agent: "a1", RequestId: "a", Text: "merge"})
 	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
-	_, err = b.ResolveDiscussion(ctx, connect.NewRequest(&pb.ResolveDiscussionRequest{Ticket: "1", Resolution: "A"}))
+	_, err = b.ResolveDiscussion(ctx, &pb.ResolveDiscussionRequest{Ticket: "1", Resolution: "A"})
 	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
-	_, err = b.ResolveDiscussion(ctx, connect.NewRequest(&pb.ResolveDiscussionRequest{Ticket: "1", Version: "1", Resolution: "A"}))
+	_, err = b.ResolveDiscussion(ctx, &pb.ResolveDiscussionRequest{Ticket: "1", Version: "1", Resolution: "A"})
 	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
-	_, err = b.ApproveMerge(ctx, connect.NewRequest(&pb.ApproveMergeRequest{Ticket: "1", RequestId: "a"}))
+	_, err = b.ApproveMerge(ctx, &pb.ApproveMergeRequest{Ticket: "1", RequestId: "a"})
 	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
-	_, err = b.DecidePermission(ctx, connect.NewRequest(&pb.DecidePermissionRequest{Agent: "a1", AskId: 1, RequestId: "a"}))
+	_, err = b.DecidePermission(ctx, &pb.DecidePermissionRequest{Agent: "a1", AskId: 1, RequestId: "a"})
 	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
-	_, err = b.GetPermission(ctx, connect.NewRequest(&pb.GetPermissionRequest{Agent: "a1", AskId: 1}))
+	_, err = b.GetPermission(ctx, &pb.GetPermissionRequest{Agent: "a1", AskId: 1})
 	assert.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 }
 
@@ -219,28 +219,28 @@ func TestWebPermissionScope(t *testing.T) {
 		RequestID: "call", Tool: "tool", Input: []byte(`{"token":"canary"}`),
 	}})
 	require.NoError(t, err)
-	detail, err := b.GetPermission(ctx, connect.NewRequest(&pb.GetPermissionRequest{Agent: "a1", AskId: ask.ID}))
+	detail, err := b.GetPermission(ctx, &pb.GetPermissionRequest{Agent: "a1", AskId: ask.ID})
 	require.NoError(t, err)
-	assert.False(t, detail.Msg.CanAllow)
-	assert.Empty(t, detail.Msg.Call)
+	assert.False(t, detail.CanAllow)
+	assert.Empty(t, detail.Call)
 	req := &pb.DecidePermissionRequest{RequestId: "allow", Agent: "a1", AskId: ask.ID, Allow: new(true)}
-	_, err = b.DecidePermission(ctx, connect.NewRequest(req))
+	_, err = b.DecidePermission(ctx, req)
 	assert.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
-	_, err = b.DecidePermission(ctx, connect.NewRequest(req))
+	_, err = b.DecidePermission(ctx, req)
 	assert.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 	req.Agent = "a2"
 	req.RequestId = "wrong"
-	_, err = b.DecidePermission(ctx, connect.NewRequest(req))
+	_, err = b.DecidePermission(ctx, req)
 	assert.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
-	_, err = b.SendMessage(ctx, connect.NewRequest(&pb.SendMessageRequest{RequestId: "wrong", Agent: "a1", Text: "merge"}))
+	_, err = b.SendMessage(ctx, &pb.SendMessageRequest{RequestId: "wrong", Agent: "a1", Text: "merge"})
 	assert.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
-	_, err = b.AnswerQuestion(ctx, connect.NewRequest(&pb.AnswerQuestionRequest{RequestId: "answer", Agent: "a1", AskId: ask.ID, Text: "yes"}))
+	_, err = b.AnswerQuestion(ctx, &pb.AnswerQuestionRequest{RequestId: "answer", Agent: "a1", AskId: ask.ID, Text: "yes"})
 	assert.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 	require.Len(t, b.dashboard(t).Questions, 1)
 	req.Agent = "a1"
 	req.RequestId = "deny"
 	req.Allow = new(false)
-	_, err = b.DecidePermission(ctx, connect.NewRequest(req))
+	_, err = b.DecidePermission(ctx, req)
 	assert.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 	assert.Empty(t, b.dashboard(t).Questions)
 }
@@ -258,6 +258,6 @@ func TestWebPermissionAfterAgentEnds(t *testing.T) {
 	require.NoError(t, err)
 	_, err = b.d.state.Agents.SetState(ctx, &state.Transition{Agent: "a1", To: state.StateDone})
 	require.NoError(t, err)
-	_, err = b.GetPermission(ctx, connect.NewRequest(&pb.GetPermissionRequest{Agent: "a1", AskId: ask.ID}))
+	_, err = b.GetPermission(ctx, &pb.GetPermissionRequest{Agent: "a1", AskId: ask.ID})
 	assert.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 }

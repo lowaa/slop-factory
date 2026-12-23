@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -158,9 +158,9 @@ func TestTheDashboardShowsItsAgentsWithoutTheTickets(t *testing.T) {
 	}
 	get := func() *pb.GetDashboardResponse {
 		t.Helper()
-		out, err := s.GetDashboard(t.Context(), connect.NewRequest(&pb.GetDashboardRequest{}))
+		out, err := s.GetDashboard(t.Context(), &pb.GetDashboardRequest{})
 		require.NoError(t, err)
-		return out.Msg
+		return out
 	}
 	out := get()
 	assert.Len(t, out.Agents, 1)

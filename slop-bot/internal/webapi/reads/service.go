@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
@@ -46,15 +46,15 @@ var errStale = errors.New("cursor expired")
 func rpcError(err error) error {
 	switch {
 	case errors.Is(err, errStale), errors.Is(err, state.ErrCursorPruned):
-		return connect.NewError(connect.CodeOutOfRange, errors.New("cursor expired, fetch a new snapshot"))
+		return connect.NewError(connect.CodeOutOfRange, "cursor expired, fetch a new snapshot")
 	case errors.Is(err, tickets.ErrInvalid):
-		return connect.NewError(connect.CodeInvalidArgument, errors.New("invalid request"))
+		return connect.NewError(connect.CodeInvalidArgument, "invalid request")
 	case errors.Is(err, state.ErrNotFound), errors.Is(err, tickets.ErrNotFound):
-		return connect.NewError(connect.CodeNotFound, errors.New("not found"))
+		return connect.NewError(connect.CodeNotFound, "not found")
 	case errors.Is(err, context.Canceled):
-		return connect.NewError(connect.CodeCanceled, context.Canceled)
+		return connect.NewError(connect.CodeCanceled, context.Canceled.Error())
 	default:
-		return connect.NewError(connect.CodeUnavailable, errors.New("read unavailable"))
+		return connect.NewError(connect.CodeUnavailable, "read unavailable")
 	}
 }
 
