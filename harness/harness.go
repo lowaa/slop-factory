@@ -146,6 +146,9 @@ var (
 	// Start returns it with nothing sent to the model; Exited carries it for
 	// a session ended because something ran in it after all.
 	ErrToolFree = errors.New("harness: the session can't be kept free of tools")
+	// ErrUnsupported means the workspace asks for something the driver can't
+	// do, so nothing was launched.
+	ErrUnsupported = errors.New("harness: the driver can't run such a session")
 )
 
 // Capabilities are what a harness's driver can do, so the core picks the best
@@ -167,6 +170,10 @@ type Capabilities struct {
 	// ToolFree means Start honours Workspace.ToolFree. Without it, Start
 	// refuses such a workspace with ErrToolFree.
 	ToolFree bool
+	// Ephemeral and SystemPrompt mean Start honours the Workspace's fields
+	// of those names. Without them, Start refuses with ErrUnsupported.
+	Ephemeral    bool
+	SystemPrompt bool
 }
 
 // ConversationRef is enough to resume a conversation later.
@@ -223,15 +230,28 @@ type Workspace struct {
 	// whoever is at it. It isn't a sandbox: the harness still runs as the
 	// user, on the user's own configuration.
 	ToolFree bool
+	// Ephemeral asks for a session whose conversation the harness never
+	// writes to disk. It can't be resumed, so nobody can attach to it.
+	Ephemeral bool
+	// SystemPrompt replaces the harness's own, which makes a coding agent of
+	// the model. Briefing still follows it. Other users of the machine can
+	// see it among the process's arguments.
+	SystemPrompt string
 }
 
-// RefuseToolFree is ErrToolFree if ws asks for a tool-free session: the
-// check a driver that can't run one makes before it launches anything.
-func RefuseToolFree(name, driver string, ws *Workspace) error {
-	if !ws.ToolFree {
-		return nil
+// RefuseText is the check a driver makes before it launches anything, if it
+// can't run a session for text alone: ErrToolFree if ws asks for one without
+// tools, and ErrUnsupported if for an ephemeral one or a system prompt.
+func RefuseText(name, driver string, ws *Workspace) error {
+	switch {
+	case ws.ToolFree:
+		return fmt.Errorf("%w: %s/%s can't turn its tools off", ErrToolFree, name, driver)
+	case ws.Ephemeral:
+		return fmt.Errorf("%w: %s/%s saves every conversation", ErrUnsupported, name, driver)
+	case ws.SystemPrompt != "":
+		return fmt.Errorf("%w: %s/%s can't replace the system prompt", ErrUnsupported, name, driver)
 	}
-	return fmt.Errorf("%w: %s/%s can't turn its tools off", ErrToolFree, name, driver)
+	return nil
 }
 
 // AttachKind is how attach takes a conversation over.

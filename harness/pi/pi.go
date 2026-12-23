@@ -88,6 +88,7 @@ func (h *Harness) Driver() string { return Driver }
 func (h *Harness) Capabilities() harness.Capabilities {
 	caps := h.SteeringCapabilities()
 	caps.ToolFree = h.toolFreeConflict() == nil
+	caps.Ephemeral, caps.SystemPrompt = true, true
 	return caps
 }
 
@@ -100,6 +101,9 @@ func (h *Harness) Features() *harness.Features {
 // with that id in the cwd's project, creating it if it is missing, so a new
 // conversation and a resumed one launch the same way.
 func (h *Harness) Start(ctx context.Context, ws *harness.Workspace, resume *harness.ConversationRef) (harness.Conversation, error) {
+	if ws.Ephemeral && resume != nil {
+		return nil, fmt.Errorf("%w: pi can't resume a conversation without saving it", harness.ErrUnsupported)
+	}
 	bin, err := h.LookPath(Descriptor)
 	if err != nil {
 		return nil, err
@@ -128,7 +132,7 @@ func (h *Harness) Start(ctx context.Context, ws *harness.Workspace, resume *harn
 		Codec: codec,
 		Spec:  spec, Logger: h.Logger, Clock: h.Clock, Tested: Descriptor.Tested, Launch: h.Launcher(ws.Agent),
 	}
-	if !ws.ToolFree {
+	if !ws.ToolFree && !ws.Ephemeral {
 		opts.Attach = func(id string) *harness.LaunchSpec {
 			return &harness.LaunchSpec{Path: bin, Args: append([]string{"--session", id}, flags...), Env: env, Dir: ws.Dir}
 		}
@@ -160,6 +164,9 @@ func (h *Harness) common(ws *harness.Workspace) ([]string, error) {
 		}
 		args = append(args, "--thinking", ws.Effort)
 	}
+	if ws.SystemPrompt != "" {
+		args = append(args, "--system-prompt", ws.SystemPrompt)
+	}
 	if b := briefingArg(ws); b != "" {
 		args = append(args, "--append-system-prompt", b)
 	}
@@ -172,6 +179,9 @@ func (h *Harness) common(ws *harness.Workspace) ([]string, error) {
 	}
 	if ws.ToolFree {
 		args = append(args, toolFreeFlags...)
+	}
+	if ws.Ephemeral {
+		args = append(args, "--no-session")
 	}
 	return args, nil
 }
