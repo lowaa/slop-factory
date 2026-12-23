@@ -35,7 +35,7 @@ type github struct {
 	lists   map[string][]row
 	objects map[string]row
 	fail    map[string]error
-	calls []string
+	calls   []string
 }
 
 func (g *github) Call(_ context.Context, method, target string, body, out any) error {
