@@ -1,7 +1,9 @@
 # GitHub webhooks
 
 `internal/githubhook` receives GitHub webhook deliveries and normalizes them
-into a small `Event` for the daemon. A `Poller` sits alongside it as a
+into a small `Event` for the daemon. They serve the team workflow and tickets
+kept as GitHub issues, and, with the workflow on or off, repos with
+[`watch_github`](sharing.md#polling-or-a-webhook). A `Poller` sits alongside it as a
 backstop for deliveries that never arrive.
 
 ## Configuration
@@ -21,7 +23,31 @@ web:
   webhook's Payload URL at `https://<host><path>`.
 - When `repos:` has projects configured, only those repos are dispatched;
   deliveries for other repos are acknowledged and dropped. With no projects
-  configured, any correctly signed delivery is dispatched.
+  configured, any correctly signed delivery is dispatched. This filter is the
+  workflow's: a repo with `watch_github` is heard without `project` too.
+
+## On GitHub
+
+In the repository's Settings, Webhooks, Add webhook:
+
+- **Payload URL:** `https://<host>/hooks/github`, or your
+  `web.github_webhook_path` in place of `/hooks/github`, here and below
+- **Content type:** `application/json`
+- **Secret:** the value of `web.github_webhook_secret`
+- **Which events:** "Let me select individual events", then:
+
+| Tick on GitHub | For `watch_github` | For the workflow |
+|---|---|---|
+| Issues | yes | yes |
+| Issue comments | yes | yes |
+| Pull requests | yes | yes |
+| Pull request reviews | yes | yes |
+| Pull request review comments | yes | yes |
+| Check runs, Workflow runs, Pushes | no | yes |
+
+With `watch_github`, tick all five: what an unticked one would announce is only
+found by the next poll. `slop-bot doctor` shows the last delivery of those five
+for each watched repo, once one has come. GitHub's own test `ping` doesn't count.
 
 ## Exposing it
 
@@ -95,7 +121,7 @@ everything written there.
 
 Each `Event` carries `Delivery`, `Kind`, `Action`, `Repo` (`owner/name`,
 lowercased), `Number`, `PRNumber`, `IssueNumber`, `HeadSHA`, `Branch`,
-`HeadRepo`, `BaseBranch`, `Merged`, `Actor`, `Title`, `Body`, `ReviewState`,
+`HeadRepo`, `BaseBranch`, `Merged`, `Actor`, `ActorIsBot`, `Title`, `Body`, `ReviewState`,
 `CommentID`, `CommentBody`, `Association`, `HTMLURL` and `Timestamp`. Every field may be empty; ids and
 numbers are decimal strings.
 

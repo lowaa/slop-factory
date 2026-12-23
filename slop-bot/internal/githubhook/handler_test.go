@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -279,6 +280,25 @@ func TestHandlerAllowedRepos(t *testing.T) {
 		require.Equal(t, http.StatusNoContent, res.Code)
 		assert.Len(t, rec.got(), 1, "unfollowed repo must be acknowledged and dropped")
 	})
+}
+
+func TestHandlerHeardIsToldOfVerifiedEventsInAnyRepo(t *testing.T) {
+	var heard []string
+	h, rec := newRecordingHandler(t, githubhook.Options{
+		AllowedRepos: []string{"o/followed"},
+		Heard: func(ev *githubhook.Event) {
+			heard = append(heard, fmt.Sprint(ev.Kind, " ", ev.Repo, " ", ev.Actor, " ", ev.ActorIsBot))
+		},
+	})
+	payload := map[string]any{"action": "opened", "issue": map[string]any{"number": 1}, "repository": map[string]any{"full_name": "O/Watched"},
+		"sender": map[string]any{"login": "Copilot", "type": "Bot"}}
+	assert.Equal(t, http.StatusUnauthorized, post(t, h, "issues", "d1", payload, noSignature).Code)
+	assert.Equal(t, http.StatusUnauthorized, post(t, h, "issues", "d1", payload, sign("wrong", []byte("{}"))).Code)
+	assert.Equal(t, http.StatusNoContent, post(t, h, "ping", "d2", payload, "").Code)
+	assert.Empty(t, heard)
+	assert.Equal(t, http.StatusNoContent, post(t, h, "issues", "d3", payload, "").Code)
+	assert.Equal(t, []string{"issues o/watched Copilot true"}, heard)
+	assert.Empty(t, rec.got(), "the workflow doesn't follow it")
 }
 
 func TestHandlerUnsupportedEventsIgnored(t *testing.T) {

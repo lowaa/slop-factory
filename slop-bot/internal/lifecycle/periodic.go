@@ -19,6 +19,8 @@ type Periodic struct {
 	Logger *slog.Logger
 	// Run is given a context Stop cancels.
 	Run func(context.Context) error
+	// Wake, which may be nil, asks for a run before the period is over.
+	Wake <-chan struct{}
 
 	cancel context.CancelFunc
 	done   chan struct{}
@@ -47,6 +49,7 @@ func (p *Periodic) loop(ctx context.Context) {
 		}
 		select {
 		case <-p.Clock.After(p.Every):
+		case <-p.Wake:
 		case <-ctx.Done():
 			return
 		}
