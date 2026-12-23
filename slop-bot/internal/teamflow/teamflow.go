@@ -6,6 +6,7 @@ package teamflow
 import (
 	"context"
 	"fmt"
+	"sync"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/workflow"
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -46,6 +47,7 @@ func (m *Membership) In(ctx context.Context, id ident.TicketID) (bool, error) {
 
 // Rows is a snapshot of workflow rows read once for a pass, list or sweep.
 type Rows struct {
+	mu   sync.RWMutex
 	byID map[ident.TicketID]*tickets.Workflow
 	list []*tickets.Workflow
 }
@@ -72,6 +74,8 @@ func (r *Rows) Of(id ident.TicketID) *tickets.Workflow {
 	if r == nil {
 		return nil
 	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	return r.byID[id]
 }
 
@@ -80,6 +84,8 @@ func (r *Rows) Put(wf *tickets.Workflow) {
 	if r == nil || wf == nil {
 		return
 	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	if r.byID == nil {
 		r.byID = map[ident.TicketID]*tickets.Workflow{}
 	}
@@ -94,7 +100,9 @@ func (r *Rows) All() []*tickets.Workflow {
 	if r == nil {
 		return nil
 	}
-	return r.list
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return append([]*tickets.Workflow(nil), r.list...)
 }
 
 // OfRows answers the row for id from rows, or reads it from ticketing when

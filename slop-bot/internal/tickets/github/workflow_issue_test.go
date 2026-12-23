@@ -1,6 +1,8 @@
 package github
 
 import (
+	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -188,4 +190,40 @@ func TestNotPlannedCloseOnAnEpicWithChildrenGoesBackOpen(t *testing.T) {
 	wf, err := s.GetWorkflow(ctx, "alpha:43")
 	require.NoError(t, err)
 	assert.Equal(t, tickets.StageLeadWorking, wf.Stage)
+}
+
+func TestWorkflowIssueChangeMissingRowErrorsAndPatchFailure(t *testing.T) {
+	ctx := t.Context()
+	opts, f := fixture(t)
+	s := start(t, opts, f)
+	a := example("one/app", 111)
+	epicIssue := a
+	epicIssue.ID, epicIssue.Number = 112, 43
+	f.reply("GET "+left+list, []issue{a, epicIssue})
+	f.reply("GET "+right+list, []issue{})
+	s.poll(ctx)
+	u := ident.UserPrincipal()
+	_, err := s.ImportWorkflow(ctx, u, &tickets.Workflow{
+		Ticket: "alpha:43", Stage: tickets.StageLeadWorking,
+		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic, Lead: "lead"},
+	})
+	require.NoError(t, err)
+	_, err = s.ImportWorkflow(ctx, u, &tickets.Workflow{
+		Ticket: "alpha:42", Stage: tickets.StageDevReady, Parent: "2", Epic: "2",
+		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask},
+	})
+	require.NoError(t, err)
+	route42, _, err := s.route("alpha:42")
+	require.NoError(t, err)
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	_, _, err = s.workflowIssueChange(canceled, route42, &a, "alpha:42", &tickets.Workflow{Stage: tickets.StageDevReady})
+	require.Error(t, err)
+
+	// A refused cancel on an epic with a child puts the issue back; a failed
+	// PATCH surfaces its error.
+	route43, _, err := s.route("alpha:43")
+	require.NoError(t, err)
+	f.reply("PATCH "+left+"/43", errors.New("offline"))
+	require.Error(t, s.markIssueTerminal(ctx, route43, &epicIssue, "alpha:43", tickets.StatusCancelled))
 }

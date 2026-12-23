@@ -260,3 +260,13 @@ func (m *Manager) DeferRowlessForTest(rows *teamflow.Rows, t *tickets.Ticket) bo
 func (m *Manager) ReadWorkflowRowsForTest(ctx context.Context, includeFinished bool) *teamflow.Rows {
 	return m.readWorkflowRows(ctx, includeFinished)
 }
+
+// WorkflowForForTest looks up a ticket's workflow row for a test.
+func (m *Manager) WorkflowForForTest(ctx context.Context, rows *teamflow.Rows, t *tickets.Ticket) (*tickets.Workflow, string, error) {
+	return m.workflowFor(ctx, rows, t)
+}
+
+// TicketStartedWorkForTest checks a ticket's started-work rule for a test.
+func (m *Manager) TicketStartedWorkForTest(ctx context.Context, rows *teamflow.Rows, t *tickets.Ticket) bool {
+	return m.ticketStartedWork(ctx, rows, t)
+}
