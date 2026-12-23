@@ -21,7 +21,7 @@ func TestIssueSharesRoundTrip(t *testing.T) {
 
 	want := &state.IssueShare{
 		Ticket: "7", Project: "o/app", Issue: 3, Mark: "mark", Tried: true, Title: "title", Body: "body", IssueState: "open",
-		CommentID: 9, Note: "note", Withheld: "withheld", Problem: "problem",
+		CommentID: 9, Note: "note", Withheld: "withheld", Problem: "problem", ToldAssignees: "ann,bob",
 	}
 	require.NoError(t, shares.Put(ctx, want))
 	assert.Equal(t, t0, want.CreatedAt.UTC())
@@ -32,7 +32,7 @@ func TestIssueSharesRoundTrip(t *testing.T) {
 
 	changed := &state.IssueShare{
 		Ticket: "7", Project: "o/lib", Issue: 4, Mark: "m2", Title: "t2", Body: "b2", IssueState: "completed",
-		CommentID: 10, Note: "n2", Withheld: "w2", Problem: "p2", CreatedAt: t0.Add(time.Hour),
+		CommentID: 10, Note: "n2", Withheld: "w2", Problem: "p2", ToldAssignees: "cat", CreatedAt: t0.Add(time.Hour),
 	}
 	require.NoError(t, shares.Put(ctx, changed))
 	all, err := shares.List(ctx)

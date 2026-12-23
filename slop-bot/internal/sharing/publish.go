@@ -84,6 +84,7 @@ type issue struct {
 	Title       string    `json:"title"`
 	Body        string    `json:"body"`
 	User        login     `json:"user"`
+	Assignees   []login   `json:"assignees"`
 }
 
 func (i *issue) state() string {
@@ -250,7 +251,10 @@ func (s *Service) publish(ctx context.Context, r *state.IssueShare) error {
 	if err := s.patch(ctx, r, t); err != nil {
 		return err
 	}
-	return s.note(ctx, r, statusLine(t.Status))
+	if err := s.note(ctx, r, statusLine(t.Status)); err != nil {
+		return err
+	}
+	return s.watchAssignees(ctx, r, t)
 }
 
 // make makes the issue with the approved text, unless an earlier try whose
