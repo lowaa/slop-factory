@@ -172,24 +172,36 @@ EOF
 
     It 'updates the open issue when the diff changed'
       measure
-      STUB_OPEN=7 STUB_BODY=$'old\n<!-- quality-prune diff 0000000000000000 -->'
+      STUB_OPEN=7 STUB_BODY=$'old\n<!-- quality-prune run 77 diff 0000000000000000 -->'
       When call prune issue "${SCRATCH}/dl"
       The status should be success
       The result of function writes should start with 'gh issue edit 7 --body'
       The result of function writes should include 'Closes #7.'
     End
 
-    It 'stays quiet when the open issue already has this diff'
-      measure
-      STUB_OPEN=7
-      # What the run would write, so its marker line matches.
+    # diff_hash: what the run's marker says of this diff.
+    diff_hash() {
       prune apply "${SCRATCH}/dl"
-      STUB_BODY="$(printf '%s' "$(git -C "${REPO}" diff)" | sha256sum | cut -c1-16)"
-      STUB_BODY="<!-- quality-prune diff ${STUB_BODY} -->"
+      printf '%s' "$(git -C "${REPO}" diff)" | sha256sum | cut -c1-16
       git -C "${REPO}" checkout -q -- .
+    }
+
+    It 'leaves the issue alone on a rerun of the run that wrote it'
+      measure
+      STUB_OPEN=7 STUB_BODY="<!-- quality-prune run 77 diff $(diff_hash) -->"
       When call prune issue "${SCRATCH}/dl"
       The status should be success
       The result of function writes should eq ''
+    End
+
+    It "points the issue at a later run's artifacts even when the diff is the same"
+      measure
+      STUB_OPEN=7 STUB_BODY="<!-- quality-prune run 70 diff $(diff_hash) -->"
+      When call prune issue "${SCRATCH}/dl"
+      The status should be success
+      The result of function writes should start with 'gh issue edit 7 --body'
+      The result of function writes should include 'gh run download 77'
+      The result of function writes should not include 'gh issue comment'
     End
 
     It 'closes the open issue when main has the numbers'

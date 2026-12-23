@@ -14,6 +14,12 @@ on:
 permissions:
   contents: read
 
+# One at a time, so two runs can't both find no issue open and both open one.
+# Queued, not cancelled: a week's measurement is too long to throw away.
+concurrency:
+  group: quality-prune
+  cancel-in-progress: false
+
 jobs:
   projects:
     runs-on: ubuntu-latest

@@ -13,8 +13,9 @@
 #                   one of those baselines since the run measured it
 #   issue DIR       apply DIR, then keep one issue holding the diff and the
 #                   commands to turn it into a pull request: opened or
-#                   updated when there is something to record, closed when
-#                   main has it, quiet otherwise
+#                   updated (an edit, which notifies no one) when there is
+#                   something to record, closed when main has it, quiet
+#                   otherwise
 #
 # Environment:
 #   QUALITY_PRUNE_RUNS  the fewest runs a prune takes (default 3); a
@@ -127,7 +128,8 @@ unmeasured() {
 }
 
 # issue_body DIFF MISSING NUMBER: the issue's text. Its last line marks the
-# diff, so an unchanged one is left alone.
+# run and the diff: each new run refreshes the body, since the commands name
+# its artifacts and an older run's expire, but a rerun of one leaves it.
 issue_body() {
   local diff="$1" missing="$2" n="$3" tmp shown="${1}"
   tmp="\${TMPDIR:-/tmp}/quality-prune-${RUN_ID}"
@@ -154,7 +156,7 @@ Not measured this run (its prune failed; see the run): ${missing//$'\n'/, }
 ${shown}
 \`\`\`
 
-<!-- quality-prune diff $(printf '%s' "${diff}" | sha256sum | cut -c1-16) -->
+<!-- quality-prune run ${RUN_ID} diff $(printf '%s' "${diff}" | sha256sum | cut -c1-16) -->
 EOF
 }
 
