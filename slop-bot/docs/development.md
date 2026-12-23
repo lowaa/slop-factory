@@ -64,7 +64,7 @@ registers, in order: the first is the default harness.
 ## The scripts
 
 All run from `slop-bot/`. CI runs `test.sh`, `quality.sh` and `tier1.sh` as
-separate jobs, `tier2.sh` in its own workflow, and an advisory macOS job;
+separate jobs, `tier2.sh` in its own workflow, and the macOS job on `main`;
 `scan.sh` is run locally. Before pushing, per the repo's `CLAUDE.md`, run
 `dev-tools/lint/lint.sh --changed` from the repo root, then `test.sh`,
 `scan.sh` and `quality.sh`.
@@ -166,8 +166,9 @@ the commit. Details: `dev-tools/mutation/README.md`.
 The `slop-bot-macos` CI job builds, vets and runs `go test -race ./...` on a
 Mac runner, for what only runs there: the peer-credential check
 (`LOCAL_PEERCRED`), launchd, the `$TMPDIR` socket-path limit and the BSD
-tools. It is advisory: `continue-on-error`, with the result in the job
-summary, and no linters or Docker suites.
+tools. It has no linters or Docker suites. It runs on `main` after a merge, or
+on a pull request labelled `macos`; a failure on `main` opens an issue
+([macOS jobs](../../CONTRIBUTING.md#macos-jobs)).
 
 ## Concurrency in `internal/agents`
 

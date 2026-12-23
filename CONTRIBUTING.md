@@ -22,7 +22,8 @@ npx playwright install chromium
 
 On Apple silicon, install Bash with `brew install bash` and put it before
 `/bin/bash` on `PATH`. Keep host scripts compatible with BSD and GNU tools.
-CI runs the host suites on Linux and macOS, and Docker suites on Linux.
+CI runs the host suites on Linux, and on macOS [after the merge](#macos-jobs);
+Docker suites run on Linux only.
 
 ## Check a change
 
@@ -48,13 +49,26 @@ the root npm manifests, `.github/` or `dev-tools/` select every project.
 The [CI workflow](.github/workflows/ci.yml) always runs repo-wide lint
 and checks the shared fixtures. `ci-ok` summarizes the required jobs.
 
-GitHub is short of macOS machines, so on a pull request a macOS job runs only
-for what it tests or uses, not for every shared change; on `main` they all
-run. A job GitHub finds no machine for is cancelled unstarted: `ci-ok` is then
-red with "Not a full pass" and the jobs' names, rather than "Failed".
-The [macos-retry workflow](.github/workflows/macos_retry.yml) reruns those on
-`main`, and opens an issue when one has waited for days.
 [Mutation testing](dev-tools/mutation/README.md) runs weekly and on demand.
+
+### macOS jobs
+
+GitHub is short of macOS machines, so the macOS jobs have
+[their own workflow](.github/workflows/macos.yml) and never hold up a merge.
+They run on `main` after it, and by hand (`gh workflow run macos.yml --ref
+<branch>`). For work that is about macOS, label the pull request `macos`: it
+then runs the macOS jobs for what it tests or uses, now and on each push.
+
+On `main`:
+
+- The [macos-retry workflow](.github/workflows/macos_retry.yml) reruns a job
+  GitHub found no machine for, and opens an issue when one has waited for days.
+- The [macos-report workflow](.github/workflows/macos_report.yml) opens an
+  issue for each job that failed, naming the merge it first failed on, and
+  closes it when the job passes. slop-bot is used on Macs, so fix one ahead of
+  other slop-bot work.
+- The tag `slop-bot-macos-ok` is the last commit slop-bot's macOS jobs all
+  passed on.
 
 ## Refresh shared fixtures
 

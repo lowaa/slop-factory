@@ -81,6 +81,12 @@ starts the service again. Anything written to the databases since the
 upgrade, tickets and comments included, isn't carried back: it is kept
 beside them as `<db>.rolled-back`. See [CLI](docs/cli.md#setup-and-health).
 
+On a Mac, `slop-bot upgrade-build --ref slop-bot-macos-ok` builds the last
+commit on `main` whose macOS tests all passed: they run after a merge, so the
+latest `main` may not have passed them. The tag stays put while they fail, so
+check it is newer than what you run: an older build may not open your
+databases.
+
 ## Documentation
 
 - [Configuration](docs/configuration.md): every config key, its default, an

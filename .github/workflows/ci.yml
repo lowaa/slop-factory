@@ -7,10 +7,9 @@ name: ci
 # A pull request runs only the jobs of the projects it affects: the changes
 # job asks dev-tools/ci/affected.sh, which follows what each project depends
 # on and runs everything for a change to what they share (this file
-# included), and on any other event. The macOS jobs are pickier (--macos):
-# GitHub is short of the machines, so there only what a job uses counts.
-# ci-ok is the one check that sums the run up, a skipped job counting as
-# passed.
+# included), and on any other event. ci-ok is the one check that sums the
+# run up, a skipped job counting as passed. All on Linux: the macOS jobs are
+# in macos.yml and hold nothing up.
 on:
   pull_request:
   push:
@@ -34,8 +33,6 @@ jobs:
     outputs:
       projects: ${{ steps.affected.outputs.projects }}
       go_libraries: ${{ steps.affected.outputs.go_libraries }}
-      macos_projects: ${{ steps.affected.outputs.macos_projects }}
-      macos_go_libraries: ${{ steps.affected.outputs.macos_go_libraries }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -47,21 +44,12 @@ jobs:
         env:
           PROJECTS: dev-tools dev-tools/gate dev-tools/mutation dev-tools/quality js-components slop-bot slop-bot/web slop-review slop-tickets
           GO_LIBRARIES: ticketing
-          # <project>@<its macOS job below>.
-          MACOS_PROJECTS: dev-tools@macos-dev-tools dev-tools/quality@macos-dev-tools-quality slop-bot@slop-bot-macos slop-review@macos-slop-review slop-review/report@macos-slop-review-report
-          # The Go libraries whose tests need no database: macOS runners have
-          # no Docker to run Postgres in.
-          MACOS_GO_LIBRARIES: ticketing@macos-go-libraries
         run: |
           affected() { dev-tools/ci/affected.sh --merge --json "$@"; }
           read -ra projects <<< "${PROJECTS}"
           read -ra libs <<< "${GO_LIBRARIES}"
-          read -ra macos_projects <<< "${MACOS_PROJECTS}"
-          read -ra macos_libs <<< "${MACOS_GO_LIBRARIES}"
           out="projects=$(affected "${projects[@]}")"
           out+=$'\n'"go_libraries=$(affected "${libs[@]}")"
-          out+=$'\n'"macos_projects=$(affected --macos "${macos_projects[@]}")"
-          out+=$'\n'"macos_go_libraries=$(affected --macos "${macos_libs[@]}")"
           echo "${out}" | tee -a "${GITHUB_OUTPUT}"
 
   go-libraries:
@@ -269,57 +257,6 @@ jobs:
           persist-credentials: false
       - run: slop-bot/tier1.sh
 
-  # slop-bot on a Mac, advisory (plan 10.2): the peer-credential check
-  # (LOCAL_PEERCRED), launchd, the $TMPDIR socket path limit and the BSD tools
-  # only run for real here. continue-on-error keeps a red run from blocking a
-  # merge, so the result is in the job summary rather than the check's colour.
-  # No lint: test.sh's linters run in Docker, which these runners lack, and
-  # the ubuntu job covers them.
-  slop-bot-macos:
-    needs: changes
-    if: contains(fromJSON(needs.changes.outputs.macos_projects), 'slop-bot')
-    runs-on: macos-15
-    timeout-minutes: 30
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-        with:
-          go: "true"
-      # tmux for the session host's tests; bash because /bin/bash is 3.2.
-      - run: brew install tmux bash
-      - name: Build and vet
-        working-directory: slop-bot
-        run: go build ./... && go vet ./...
-      - name: Test
-        working-directory: slop-bot
-        shell: bash
-        run: |
-          set -o pipefail
-          status=0
-          go test -race -count=1 ./... 2>&1 | tee "${RUNNER_TEMP}/slop_bot_macos.log" || status=$?
-          {
-            echo "### slop-bot on macOS (advisory): $([[ ${status} == 0 ]] && echo passed || echo FAILED)"
-            if [[ ${status} != 0 ]]; then
-              echo '```'
-              grep -E '^(--- FAIL|FAIL|panic)' "${RUNNER_TEMP}/slop_bot_macos.log" | head -50
-              echo '```'
-            fi
-          } >> "${GITHUB_STEP_SUMMARY}"
-          exit "${status}"
-      - uses: ./.github/actions/setup
-        with:
-          npm-ci: root
-      - run: npx playwright install chromium
-      - name: Packaged web journey
-        working-directory: slop-bot/frontend
-        # Keep the Unix socket within Darwin's path limit.
-        env:
-          TMPDIR: /private/tmp
-        run: node --experimental-strip-types --test e2e/release.e2e.ts
-
   dev-tools-quality:
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.projects), 'dev-tools/quality')
@@ -374,127 +311,9 @@ jobs:
       - run: dev-tools/gate/test.sh
       - run: dev-tools/gate/quality.sh
 
-  # The host-side suites again on an Apple-silicon Mac: with only Linux above,
-  # a GNU-only flag or a /proc read passes here and breaks a Mac developer's
-  # run (CONTRIBUTING.md, macOS). GitHub's macOS runners have no Docker, so
-  # only what runs without it: the Docker suites stay Linux-only. A job each,
-  # not a matrix, so each skips on its own: a matrix's entries can't, and
-  # the macOS runners are the scarcest. Five run at once per account, so a
-  # suite gets its own runner only when it would otherwise be the critical
-  # path when run together, as the two slop-review modules were.
-  macos-slop-review:
-    name: macos (slop-review)
-    needs: changes
-    if: contains(fromJSON(needs.changes.outputs.macos_projects), 'slop-review')
-    runs-on: macos-15
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-        with:
-          go: "true"
-          npm-ci: tools
-          shellspec: "true"
-      # What a Mac developer installs too (CONTRIBUTING.md): /bin/bash is 3.2.
-      - run: brew install bash
-      - run: slop-review/test.sh
-
-  macos-slop-review-report:
-    name: macos (slop-review-report)
-    needs: changes
-    if: contains(fromJSON(needs.changes.outputs.macos_projects), 'slop-review/report')
-    runs-on: macos-15
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-        with:
-          go: "true"
-      # What a Mac developer installs too (CONTRIBUTING.md): /bin/bash is 3.2.
-      - run: brew install bash
-      - run: slop-review/report/test.sh
-
-  # quality_lib.sh is host-side shell every project's quality.sh runs.
-  macos-dev-tools-quality:
-    name: macos (dev-tools-quality)
-    needs: changes
-    if: contains(fromJSON(needs.changes.outputs.macos_projects), 'dev-tools/quality')
-    runs-on: macos-15
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-        with:
-          go: "true"
-          shellspec: "true"
-      # What a Mac developer installs too (CONTRIBUTING.md): /bin/bash is 3.2.
-      - run: brew install bash
-      - run: dev-tools/quality/test.sh
-
-  # The affected Go libraries that need no database. One runner for them all,
-  # each run whatever the one before did, so one red hides nothing.
-  macos-go-libraries:
-    name: macos (go-libraries)
-    needs: changes
-    if: needs.changes.outputs.macos_go_libraries != '[]'
-    runs-on: macos-15
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-        with:
-          go: "true"
-      # What a Mac developer installs too (CONTRIBUTING.md): /bin/bash is 3.2.
-      - run: brew install bash
-      - env:
-          LIBS: ${{ join(fromJSON(needs.changes.outputs.macos_go_libraries), ' ') }}
-        run: |
-          failed=()
-          for lib in ${LIBS}; do "${lib}/test.sh" || failed+=("${lib}"); done
-          if ((${#failed[@]})); then echo "failed: ${failed[*]}"; exit 1; fi
-
-  # dev-tools' own tests, found rather than listed so a new one runs here
-  # too, less those that need Docker (shell.bats runs shellcheck and shfmt
-  # from images, reap_lib.bats real containers), ts.bats (oxlint needs every
-  # workspace's npm ci) and coverage.bats (Playwright's Chromium).
-  macos-dev-tools:
-    name: macos (dev-tools)
-    needs: changes
-    if: contains(fromJSON(needs.changes.outputs.macos_projects), 'dev-tools')
-    runs-on: macos-15
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-        with:
-          go: "true"
-          uv: "true"
-          npm-ci: tools
-      # What a Mac developer installs too (CONTRIBUTING.md): /bin/bash is 3.2.
-      - run: brew install bash
-      # An empty list fails rather than passing with no tests run.
-      - run: >-
-          find dev-tools -name '*.bats'
-          ! -name shell.bats ! -name reap_lib.bats ! -name ts.bats ! -name coverage.bats
-          | sort > "${RUNNER_TEMP}/bats_files"
-          && test -s "${RUNNER_TEMP}/bats_files"
-          && tr '\n' '\0' < "${RUNNER_TEMP}/bats_files" | xargs -0 bats/run.sh
-
   # The run's one verdict, for a required check to name: every job passed or
   # was skipped as unaffected. The changes job must pass, or nothing was
-  # decided. Red too when a macOS job never got a machine, but verdict.sh
-  # then says so apart from a failure. slop-bot-macos is advisory, so not
-  # here.
+  # decided.
   ci-ok:
     if: always()
     needs:
@@ -513,16 +332,8 @@ jobs:
       - dev-tools-quality
       - dev-tools-mutation
       - dev-tools-gate
-      - macos-slop-review
-      - macos-slop-review-report
-      - macos-dev-tools-quality
-      - macos-go-libraries
-      - macos-dev-tools
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions:
-      contents: read
-      actions: read # The run's jobs: whether a cancelled one ever started.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -531,6 +342,3 @@ jobs:
       - run: dev-tools/ci/verdict.sh
         env:
           NEEDS: ${{ toJSON(needs) }}
-          RUN_ID: ${{ github.run_id }}
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
