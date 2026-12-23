@@ -264,6 +264,9 @@ func validSubmit(c *WorkflowCtx, e WorkflowSubmit) bool {
 
 var aSubmitTask = a("record submitted PRs", func(c *WorkflowCtx, ev WorkflowEvent, _ workflowOut) {
 	e := ev.(WorkflowSubmit)
+	if a, ok := actorAgent(ev); ok {
+		c.addWorker(a)
+	}
 	c.clearApproval()
 	if len(e.PRs) == 0 {
 		c.NoPR = true
@@ -558,6 +561,9 @@ func aCancel(kind WorkflowKind) workflowAction {
 				c.OpenChildren = nil
 			}
 		}
+		if a, ok := actorAgent(ev); ok && a == c.Dev {
+			c.addWorker(a)
+		}
 		out.Emit(EffectStopLiveAgents)
 	})
 }
@@ -601,11 +607,7 @@ var aAppoint = a("record successor", func(c *WorkflowCtx, ev WorkflowEvent, _ wo
 	case RoleLead:
 		c.Lead = e.Agent
 	case RoleDev:
-		if c.Dev != "" {
-			c.addWorker(c.Dev)
-		}
 		c.Dev = e.Agent
-		c.addWorker(e.Agent)
 	case RoleReviewer:
 		c.Reviewer = e.Agent
 	}

@@ -10,8 +10,9 @@ dropped unchanged. `workflow_table_test.go` drives every row and refuses every
 other stage x event x caller combination.
 
 Context: `Lead`/`Dev`/`Reviewer` are current recorded owners; `Workers` is
-every agent id ever in the dev role plus any lead that took over a task's work
-(survives replacement, harness moves and reopen); `PRs` are the ticket's PRs;
+every agent id recorded while working the task in the dev role (start, resume,
+submit or dev cancel) plus any lead who took over that work; survives
+replacement, harness moves and reopen; `PRs` are the ticket's PRs;
 `Approved` stores the approved commit per PR; `MergedWithoutReview` remembers
 an unapproved merge; `OpenChildren` lists an epic's open children.
 
@@ -26,7 +27,8 @@ from `Approved[pr1]`; `hand_merge` has no matching approval; `merged`/
 `merged_without_review` mean `pr1@h1` merged with/without approval; `reason`
 is non-empty; `no_open_children`/`open_children` mean none/open `t1`;
 `with_children` has the user's cancel cancel `t1` too; `head_matches` names
-`pr1->h1` matching the head; `role_dev`/`role_lead` appoint a successor.
+`pr1->h1` matching the head; `role_dev`/`role_reviewer`/`role_lead` appoint a successor;
+`partial_merge` means one of two PRs merged, so the stage stays until all merge.
 
 | Chart | Stage | Event | Who | Condition | Result |
 | --- | --- | --- | --- | --- | --- |
@@ -35,37 +37,42 @@ is non-empty; `no_open_children`/`open_children` mean none/open `t1`;
 | task | dev_ready | mark_done | lead | never_started | done |
 | task | dev_ready | cancel | user,lead | - | cancelled |
 | task | dev_ready | pr_merged | system | hand_merge | merging |
-| task | dev_ready | appoint | system | role_dev | dev_ready |
+| task | dev_ready | pr_merged | system | partial_merge | dev_ready |
+| task | dev_ready | appoint | system | role_dev/role_reviewer/role_lead | dev_ready |
 | task | dev_working | submit | dev | prs | in_review |
 | task | dev_working | submit | dev | no_pr | in_review |
 | task | dev_working | mark_done | user | - | done |
 | task | dev_working | cancel | user,lead,dev | - | cancelled |
 | task | dev_working | pr_merged | system | hand_merge | merging |
-| task | dev_working | appoint | system | role_dev | dev_working |
+| task | dev_working | pr_merged | system | partial_merge | dev_working |
+| task | dev_working | appoint | system | role_dev/role_reviewer/role_lead | dev_working |
 | task | in_review | reviewer_start | reviewer | - | reviewing |
 | task | in_review | approve | user | - | approved |
 | task | in_review | request_changes | user | - | changes_requested |
 | task | in_review | mark_done | user | - | done |
 | task | in_review | cancel | user,lead | - | cancelled |
 | task | in_review | pr_merged | system | hand_merge | merging |
+| task | in_review | pr_merged | system | partial_merge | in_review |
 | task | in_review | pr_head_moved | system | pr_known | in_review |
 | task | in_review | pr_closed | system | pr_known | changes_requested |
-| task | in_review | appoint | system | role_dev | in_review |
+| task | in_review | appoint | system | role_dev/role_reviewer/role_lead | in_review |
 | task | reviewing | approve | user | - | approved |
 | task | reviewing | approve | reviewer | head_matches | approved |
 | task | reviewing | request_changes | user,reviewer | - | changes_requested |
 | task | reviewing | mark_done | user | - | done |
 | task | reviewing | cancel | user,lead | - | cancelled |
 | task | reviewing | pr_merged | system | hand_merge | merging |
+| task | reviewing | pr_merged | system | partial_merge | reviewing |
 | task | reviewing | pr_head_moved | system | pr_known | reviewing |
 | task | reviewing | pr_closed | system | pr_known | changes_requested |
-| task | reviewing | appoint | system | role_dev | reviewing |
+| task | reviewing | appoint | system | role_dev/role_reviewer/role_lead | reviewing |
 | task | changes_requested | start_work | dev | - | dev_working |
 | task | changes_requested | mark_done | user | - | done |
 | task | changes_requested | cancel | user,lead,dev | - | cancelled |
 | task | changes_requested | pr_merged | system | hand_merge | merging |
+| task | changes_requested | pr_merged | system | partial_merge | changes_requested |
 | task | changes_requested | pr_head_moved | system | pr_known | changes_requested |
-| task | changes_requested | appoint | system | role_dev | changes_requested |
+| task | changes_requested | appoint | system | role_dev/role_reviewer/role_lead | changes_requested |
 | task | approved | mark_done | user | - | done |
 | task | approved | mark_done | lead | no_pr | done |
 | task | approved | mark_done | system | no_pr,no_lead | done |
@@ -73,16 +80,17 @@ is non-empty; `no_open_children`/`open_children` mean none/open `t1`;
 | task | approved | pr_merged | system | approved_merge | merging |
 | task | approved | pr_merged | system | hand_merge | merging |
 | task | approved | pr_merged | system | approved_head_mismatch | merging |
+| task | approved | pr_merged | system | partial_merge | approved |
 | task | approved | pr_head_moved | system | pr_known,approved | in_review |
 | task | approved | pr_closed | system | pr_known,approved | changes_requested |
 | task | approved | cancel | user,lead | - | cancelled |
-| task | approved | appoint | system | role_dev | approved |
+| task | approved | appoint | system | role_dev/role_reviewer/role_lead | approved |
 | task | merging | mark_done | user | - | done |
 | task | merging | mark_done | lead | merged | done |
 | task | merging | mark_done | system | merged,no_lead | done |
 | task | merging | mark_done | lead | merged_without_review,reason | done |
 | task | merging | cancel | user | - | cancelled |
-| task | merging | appoint | system | role_dev | merging |
+| task | merging | appoint | system | role_dev/role_reviewer/role_lead | merging |
 | task | done | reopen | user | - | dev_ready |
 | task | cancelled | reopen | user | - | dev_ready |
 | epic | lead_intake | start_work | lead | - | lead_working |

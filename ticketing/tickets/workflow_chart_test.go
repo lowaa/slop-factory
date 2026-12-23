@@ -287,9 +287,10 @@ func TestAppointMovesOwnerAndKeepsWorkerSet(t *testing.T) {
 	refused(t, tm.fire(t, WorkflowAppoint{WorkflowEventBase: base("user"), Role: RoleDev, Agent: "dev2"}))
 	got := allowed(t, tm.fire(t, appoint(RoleDev, "dev2")), StageDevWorking)
 	assert.Equal(t, ident.AgentID("dev2"), got.ctx.Dev)
-	assert.Equal(t, []ident.AgentID{"dev1", "dev2"}, got.ctx.Workers)
+	assert.Equal(t, []ident.AgentID{"dev1"}, got.ctx.Workers, "a successor joins Workers when it works")
 	refused(t, tm.fire(t, submitPRs("dev", PullRequest{ID: "pr1", Head: "h1"})))
-	allowed(t, tm.fire(t, submitPRs("dev2", PullRequest{ID: "pr1", Head: "h1"})), StageInReview)
+	got = allowed(t, tm.fire(t, submitPRs("dev2", PullRequest{ID: "pr1", Head: "h1"})), StageInReview)
+	assert.Equal(t, []ident.AgentID{"dev1", "dev2"}, got.ctx.Workers)
 	got = allowed(t, tm.fire(t, appoint(RoleReviewer, "rev2")), StageInReview)
 	assert.Equal(t, ident.AgentID("rev2"), got.ctx.Reviewer)
 	refused(t, tm.fire(t, revStart("rev")))
@@ -337,6 +338,26 @@ func TestClosedEnoughRefusals(t *testing.T) {
 	ctx.Lead = ""
 	refused(t, machineAt(t, WorkflowTask, StageMerging, ctx).fire(t, done("system", "")))
 	refused(t, machineAt(t, WorkflowEpic, StageLeadIntake, epicBase()).fire(t, appoint(RoleDev, "dev1")))
+	refused(t, machineAt(t, WorkflowEpic, StageLeadIntake, epicBase()).fire(t, appoint(RoleReviewer, "rev1")))
+	ctx = taskBase()
+	ctx.Reviewer = "rev2"
+	refused(t, machineAt(t, WorkflowTask, StageInReview, ctx).fire(t, revStart("rev")))
+	ctx.Workers = []ident.AgentID{"dev1", "rev1"}
+	refused(t, machineAt(t, WorkflowTask, StageInReview, ctx).fire(t, revStart("rev")))
+	ctx.Reviewer = ""
+	refused(t, machineAt(t, WorkflowTask, StageInReview, ctx).fire(t, revStart("rev")))
+	ctx = taskBase()
+	ctx.Workers = []ident.AgentID{"dev1", "rev1"}
+	refused(t, machineAt(t, WorkflowTask, StageReviewing, ctx).fire(t, changes("rev", "why")))
+	ctx = taskBase()
+	ctx.Approved = map[string]string{"pr1": "h1"}
+	refused(t, machineAt(t, WorkflowTask, StageApproved, ctx).fire(t, changes("lead", "")))
+	ctx = epicBase()
+	ctx.OpenChildren = []ident.TicketID{"t1"}
+	refused(t, machineAt(t, WorkflowEpic, StageApproved, ctx).fire(t, done("user", "")))
+	ctx = taskBase()
+	ctx.Dev = ""
+	refused(t, machineAt(t, WorkflowTask, StageDevReady, ctx).fire(t, startEv("dev")))
 }
 
 func TestWorkflowEdgeRefusals(t *testing.T) {

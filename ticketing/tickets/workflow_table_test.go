@@ -113,6 +113,10 @@ func applyCondition(t *testing.T, event, cond string, ctx *WorkflowCtx, who stri
 			c.PRs = []PullRequest{{ID: "pr1", Head: "h1", Merged: true, MergedHead: "h1"}}
 			c.Approved, c.MergedWithoutReview = nil, true
 		},
+		"partial_merge": func(c *WorkflowCtx) {
+			c.PRs = []PullRequest{{ID: "pr1", Head: "h1"}, {ID: "pr2", Head: "h2"}}
+			c.Approved = map[string]string{"pr1": "h1", "pr2": "h2"}
+		},
 	} {
 		if tok[name] {
 			fn(ctx)
@@ -121,10 +125,11 @@ func applyCondition(t *testing.T, event, cond string, ctx *WorkflowCtx, who stri
 	}
 	delete(tok, "reason")
 	delete(tok, "head_matches")
-	withChildren, roleLead := tok["with_children"], tok["role_lead"]
+	withChildren, roleLead, roleReviewer := tok["with_children"], tok["role_lead"], tok["role_reviewer"]
 	delete(tok, "with_children")
 	delete(tok, "role_dev")
 	delete(tok, "role_lead")
+	delete(tok, "role_reviewer")
 	require.Empty(t, tok, "unknown condition in %q", cond)
 
 	base := WorkflowEventBase{Who: actorFor(who)}
@@ -165,6 +170,9 @@ func applyCondition(t *testing.T, event, cond string, ctx *WorkflowCtx, who stri
 		if roleLead {
 			return ctx, appoint(RoleLead, "lead2")
 		}
+		if roleReviewer {
+			return ctx, appoint(RoleReviewer, "rev2")
+		}
 		return ctx, appoint(RoleDev, "dev2")
 	default:
 		t.Fatalf("unknown event token %q", event)
@@ -178,10 +186,12 @@ func TestTheTableIsTheWholeChart(t *testing.T) {
 		for _, who := range strings.Split(row.Who, ",") {
 			who = strings.TrimSpace(who)
 			require.NotEmpty(t, eventKindOf(row.Event), "row %+v has unknown event", row)
-			ctx, ev := applyCondition(t, row.Event, row.Condition, baseCase(kind), who)
-			got := machineAt(t, kind, row.Stage, ctx).fire(t, ev)
-			assert.False(t, got.dropped, "row %+v (%s) was refused", row, who)
-			assert.Equal(t, row.Result, got.stage, "row %+v (%s)", row, who)
+			for _, cond := range strings.Split(row.Condition, "/") {
+				ctx, ev := applyCondition(t, row.Event, cond, baseCase(kind), who)
+				got := machineAt(t, kind, row.Stage, ctx).fire(t, ev)
+				assert.False(t, got.dropped, "row %+v (%s, %s) was refused", row, who, cond)
+				assert.Equal(t, row.Result, got.stage, "row %+v (%s, %s)", row, who, cond)
+			}
 		}
 	}
 }
