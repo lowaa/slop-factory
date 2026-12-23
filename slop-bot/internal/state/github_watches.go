@@ -28,6 +28,7 @@ type githubWatchRow struct {
 	bun.BaseModel `bun:"table:github_watches"`
 
 	Project string `bun:"project,pk"`
+	Repo    string `bun:"repo"`
 	Since   int64  `bun:"since"`
 }
 
@@ -45,13 +46,31 @@ type GitHubWatches struct {
 	messages *Messages
 }
 
-// Keep forgets every watch but those of projects: one turned on again later
-// starts afresh, not with all that was written meanwhile.
-func (g *GitHubWatches) Keep(ctx context.Context, projects []string) error {
+// GitHubWatch is a project that is watched, as the config's repo of that name.
+type GitHubWatch struct {
+	Repo string
+	// Project is blank when it can't be told for now.
+	Project string
+}
+
+// Keep forgets every watch but these: one turned on again later starts
+// afresh, not with all that was written meanwhile.
+func (g *GitHubWatches) Keep(ctx context.Context, watches []GitHubWatch) error {
+	var projects, repos []string
+	for _, w := range watches {
+		if w.Project == "" {
+			repos = append(repos, w.Repo)
+		} else {
+			projects = append(projects, w.Project)
+		}
+	}
 	err := g.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
 		q := tx.NewDelete().Model((*githubWatchRow)(nil)).Where("1 = 1")
 		if len(projects) > 0 {
 			q = q.Where("project NOT IN (?)", bun.List(projects))
+		}
+		if len(repos) > 0 {
+			q = q.Where("repo NOT IN (?)", bun.List(repos))
 		}
 		_, err := q.Exec(ctx)
 		return err
@@ -62,17 +81,17 @@ func (g *GitHubWatches) Keep(ctx context.Context, projects []string) error {
 	return nil
 }
 
-// Since is where to read project from: now, when it wasn't watched before.
-func (g *GitHubWatches) Since(ctx context.Context, project string, now time.Time) (time.Time, error) {
-	row := &githubWatchRow{Project: project, Since: ms.Encode(now)}
+// Since is where to read w's project from: now, when it wasn't watched before.
+func (g *GitHubWatches) Since(ctx context.Context, w GitHubWatch, now time.Time) (time.Time, error) {
+	row := &githubWatchRow{Project: w.Project, Repo: w.Repo, Since: ms.Encode(now)}
 	err := g.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
-		if _, err := tx.NewInsert().Model(row).On("CONFLICT (project) DO NOTHING").Exec(ctx); err != nil {
+		if _, err := tx.NewInsert().Model(row).On("CONFLICT (project) DO UPDATE").Set("repo = EXCLUDED.repo").Exec(ctx); err != nil {
 			return err
 		}
 		return tx.NewSelect().Model(row).WherePK().Scan(ctx)
 	})
 	if err != nil {
-		return time.Time{}, fmt.Errorf("state: reading the watch of %s: %w", project, err)
+		return time.Time{}, fmt.Errorf("state: reading the watch of %s: %w", w.Project, err)
 	}
 	return ms.Decode(row.Since), nil
 }

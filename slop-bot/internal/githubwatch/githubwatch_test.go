@@ -274,6 +274,34 @@ func TestARepoThatCantBePlacedKeepsItsWatch(t *testing.T) {
 	assert.Len(t, w.poll(), 1)
 }
 
+func TestOneRepoIsTurnedOffWhileAnotherCantBePlaced(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.cfg.Repos[1].WatchGitHub = true
+	w.poll()
+	w.cfg.Repos[1].Project = "not a project"
+	w.cfg.Repos[0].WatchGitHub = false
+	w.pull(4, nil)
+	w.comment(4, "ann", "meanwhile", nil)
+	assert.Empty(t, w.poll())
+	w.cfg.Repos[0].WatchGitHub = true
+	assert.Empty(t, w.poll())
+}
+
+// Two names for one project are one watch.
+func TestAProjectConfiguredTwiceIsToldOnce(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.cfg.Repos[1] = config.Repo{Name: "again", Project: "Octo/App", WatchGitHub: true}
+	w.poll()
+	calls := len(w.github.calls)
+	w.pull(4, nil)
+	w.comment(4, "ann", "one", nil)
+	assert.Len(t, w.poll(), 1)
+	assert.Len(t, w.github.calls, calls+4, "the project is read once")
+	assert.Empty(t, w.poll())
+}
+
 func TestStrangersWordsStayQuotedAndPlain(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)

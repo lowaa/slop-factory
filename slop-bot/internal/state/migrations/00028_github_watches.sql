@@ -3,6 +3,8 @@
 -- each has been read.
 CREATE TABLE github_watches (
     project TEXT PRIMARY KEY NOT NULL,
+    -- The repo's name in the config.
+    repo TEXT NOT NULL,
     -- What was written before this is old: from before the watching began, or
     -- told already.
     since INTEGER NOT NULL

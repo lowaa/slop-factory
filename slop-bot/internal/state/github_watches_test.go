@@ -16,7 +16,7 @@ func TestGitHubWatchesTellEachItemOnce(t *testing.T) {
 	ctx := t.Context()
 	w := f.GitHubWatches
 	for _, project := range []string{"o/app", "o/lib"} {
-		since, err := w.Since(ctx, project, t0)
+		since, err := w.Since(ctx, state.GitHubWatch{Repo: "r-" + project, Project: project}, t0)
 		require.NoError(t, err)
 		assert.True(t, since.Equal(t0))
 	}
@@ -44,19 +44,19 @@ func TestGitHubWatchesTellEachItemOnce(t *testing.T) {
 	assert.Equal(t, []string{"new: a"}, tell("o/lib", t0, "a"), "each project has its own")
 
 	assert.Empty(t, tell("o/app", t0.Add(time.Hour)))
-	since, err := w.Since(ctx, "o/app", t0.Add(2*time.Hour))
+	since, err := w.Since(ctx, state.GitHubWatch{Repo: "r-" + "o/app", Project: "o/app"}, t0.Add(2*time.Hour))
 	require.NoError(t, err)
 	assert.True(t, since.Equal(t0.Add(time.Hour)), "it goes on from where it was")
 	assert.Equal(t, []string{"new: a"}, tell("o/app", t0.Add(time.Hour), "a"), "what is older than since is let go of")
 
-	require.NoError(t, w.Keep(ctx, []string{"o/lib"}))
-	since, err = w.Since(ctx, "o/app", t0.Add(3*time.Hour))
+	require.NoError(t, w.Keep(ctx, []state.GitHubWatch{{Repo: "r-o/lib"}}))
+	since, err = w.Since(ctx, state.GitHubWatch{Repo: "r-" + "o/app", Project: "o/app"}, t0.Add(3*time.Hour))
 	require.NoError(t, err)
 	assert.True(t, since.Equal(t0.Add(3*time.Hour)), "afresh")
 	assert.Empty(t, tell("o/lib", t0, "a"), "the other is as it was")
 	require.NoError(t, w.Keep(ctx, nil))
 	assert.Equal(t, []string{"new: a"}, func() []string {
-		_, err := w.Since(ctx, "o/lib", t0)
+		_, err := w.Since(ctx, state.GitHubWatch{Repo: "r-" + "o/lib", Project: "o/lib"}, t0)
 		require.NoError(t, err)
 		return tell("o/lib", t0, "a")
 	}())

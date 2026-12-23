@@ -40,8 +40,8 @@ const (
 
 // Store keeps how far each project was read (state.GitHubWatches).
 type Store interface {
-	Keep(ctx context.Context, projects []string) error
-	Since(ctx context.Context, project string, now time.Time) (time.Time, error)
+	Keep(ctx context.Context, watches []state.GitHubWatch) error
+	Since(ctx context.Context, w state.GitHubWatch, now time.Time) (time.Time, error)
 	Tell(ctx context.Context, project string, news []state.GitHubNews, since time.Time) ([]string, error)
 }
 
@@ -86,17 +86,19 @@ func New(o *Options) *Watcher { return &Watcher{o: o, refused: map[string]bool{}
 
 // Poll reads every watched repo once.
 func (w *Watcher) Poll(ctx context.Context) error {
-	projects, all := w.watched(ctx)
-	if all {
-		if err := w.o.Store.Keep(ctx, projects); err != nil {
-			return err
-		}
+	watches := w.watched(ctx)
+	if err := w.o.Store.Keep(ctx, watches); err != nil {
+		return err
 	}
-	if len(projects) == 0 || w.o.Clock.Now().Before(w.after) {
+	if w.o.Clock.Now().Before(w.after) {
 		return nil
 	}
-	for _, project := range projects {
-		err := w.read(ctx, project)
+	for _, watch := range watches {
+		project := watch.Project
+		if project == "" {
+			continue
+		}
+		err := w.read(ctx, watch)
 		switch {
 		case ctx.Err() != nil:
 			return ctx.Err()
@@ -119,11 +121,11 @@ func (w *Watcher) Poll(ctx context.Context) error {
 	return nil
 }
 
-// watched are the projects of the repos whose config asks for it, and whether
-// that is all of them: one that can't be told for now is still watched.
-func (w *Watcher) watched(ctx context.Context) ([]string, bool) {
+// watched are the repos whose config asks for it, each project once.
+func (w *Watcher) watched(ctx context.Context) []state.GitHubWatch {
 	cfg := w.o.Config.Current()
-	projects, all := map[string]bool{}, true
+	seen := map[string]bool{}
+	var out []state.GitHubWatch
 	for i := range cfg.Repos {
 		r := &cfg.Repos[i]
 		if !r.WatchGitHub {
@@ -132,12 +134,14 @@ func (w *Watcher) watched(ctx context.Context) ([]string, bool) {
 		project, err := w.o.Projects.Of(ctx, r)
 		if err != nil {
 			w.o.Logger.Warn("github watch: a repo isn't on GitHub", "repo", r.Name, "err", err)
-			all = false
+			project = ""
+		} else if seen[project] {
 			continue
 		}
-		projects[project] = true
+		seen[project] = true
+		out = append(out, state.GitHubWatch{Repo: r.Name, Project: project})
 	}
-	return slices.Sorted(maps.Keys(projects)), all
+	return out
 }
 
 type user struct {
@@ -191,9 +195,10 @@ type reading struct {
 	threads map[int]*thread
 }
 
-func (w *Watcher) read(ctx context.Context, project string) error {
+func (w *Watcher) read(ctx context.Context, watch state.GitHubWatch) error {
+	project := watch.Project
 	now := w.o.Clock.Now()
-	since, err := w.o.Store.Since(ctx, project, now)
+	since, err := w.o.Store.Since(ctx, watch, now)
 	if err != nil {
 		return err
 	}
