@@ -12,7 +12,9 @@ import (
 	"sync"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
+	"connectrpc.com/connect/v2/connectproto"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
@@ -116,7 +118,8 @@ func Call[In, Out any](ctx context.Context, c *Client, route api.Route[In, Out],
 		if m, err = encodeCall(w, route, in, opts); err != nil {
 			return nil, err
 		}
-		answer, err = route.RPC.CallUnary(ctx, call.conn(), m)
+		answer = route.RPC.NewResponse()
+		err = call.client(0).CallUnary(ctx, route.RPC.Spec(connect.StreamTypeUnary), m, answer)
 	}
 	if err != nil {
 		return nil, call.failure(err)
@@ -136,24 +139,17 @@ func OpenStream[In, Out any](ctx context.Context, c *Client, route api.Route[In,
 	if err != nil {
 		return nil, err
 	}
-	stream, err := route.RPC.CallServerStream(ctx, call.conn(connect.WithReadMaxBytes(maxStreamItem)), m)
 	// The first message says the stream is open: a refusal comes in its
 	// place.
-	if err == nil && !stream.Receive() {
-		err = stream.Err()
-		_ = stream.Close()
-		if err == nil {
-			err = io.ErrUnexpectedEOF
-		}
-	}
+	stream, first, err := call.open(ctx, maxStreamItem, m)
 	switch {
 	case err != nil:
 		return nil, call.failure(err)
-	case !w.Opened(stream.Message()):
+	case !w.Opened(first):
 		_ = stream.Close()
 		return nil, fmt.Errorf("control: %s began with something other than its opening", route.RPC.Procedure())
 	}
-	return &StreamReader[Out]{stream: stream, w: w}, nil
+	return &StreamReader[Out]{stream: stream, method: route.RPC, w: w}, nil
 }
 
 // wires are the clients' mappings, each route's built at its first call.
@@ -213,10 +209,28 @@ func (c *Client) rpc(m *rpc.Method, unversioned bool) *rpcCall {
 	return &rpcCall{c: c, method: m, unversioned: unversioned}
 }
 
-// conn has no compression: both ends are on this machine.
-func (r *rpcCall) conn(opts ...connect.ClientOption) *rpc.Conn {
-	return &rpc.Conn{HTTP: &http.Client{Transport: r}, URL: rpcHost,
-		Options: append(opts, connect.WithAcceptCompression("gzip", nil, nil))}
+// client calls the daemon, taking no message over readMax bytes; 0 is any
+// size. It asks for no compression: both ends are on this machine.
+func (r *rpcCall) client(readMax int) *connect.Client {
+	return connect.NewClient(connecthttp.NewTransport(&http.Client{Transport: r}, rpcHost,
+		connecthttp.WithCompressors(), connecthttp.WithReadMaxBytes(readMax)))
+}
+
+// open calls the method, a server stream, and reads its first message.
+func (r *rpcCall) open(ctx context.Context, readMax int, in proto.Message) (connect.ClientStream, proto.Message, error) {
+	stream, err := r.client(readMax).CallServerStream(ctx, r.method.Spec(connect.StreamTypeServer), in)
+	if err != nil {
+		return nil, nil, err
+	}
+	first := r.method.NewResponse()
+	if err := stream.Receive(first); err != nil {
+		_ = stream.Close()
+		if errors.Is(err, io.EOF) {
+			err = io.ErrUnexpectedEOF
+		}
+		return nil, nil, err
+	}
+	return stream, first, nil
 }
 
 // rpcHost is ignored: the transport always dials the socket.
@@ -269,12 +283,12 @@ func (r *rpcCall) failure(err error) error {
 		return known
 	case !errors.As(err, &ce):
 		return err
-	case !connect.IsWireError(err):
+	case ce.Unwrap() != nil:
 		return ce.Unwrap()
 	}
 	body := ErrorBody{Error: ce.Message()}
 	for _, d := range ce.Details() {
-		if v, err := d.Value(); err == nil {
+		if v, err := connectproto.UnmarshalErrorDetail(d); err == nil {
 			if detail, ok := v.(*pb.ErrorDetail); ok {
 				body.Code, body.RequestID = detail.GetCode(), detail.GetRequestId()
 			}

@@ -4,12 +4,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"reflect"
 	"strings"
+	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
+	"connectrpc.com/connect/v2/connectproto"
+	kitrpc "github.com/lowaa/go-server-kit/web/rpc"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
@@ -24,7 +30,7 @@ import (
 var rpcPackage = string(pb.File_slopbot_v1_options_proto.Package())
 
 // rpcErrors writes a refusal made before its RPC's handler is reached.
-var rpcErrors = connect.NewErrorWriter()
+var rpcErrors = connecthttp.NewErrorWriter()
 
 // isRPC reports whether r calls an RPC, served or not.
 func isRPC(r *http.Request) bool { return strings.HasPrefix(r.URL.Path, "/slopbot.") }
@@ -35,14 +41,16 @@ type binding struct {
 	desc   protoreflect.MethodDescriptor
 	who    api.Who
 	// wire is nil for a download, whose handler makes its own messages.
-	wire    *wire.Route
-	maxBody int64
+	wire *wire.Route
+	info *RouteInfo
+	// limits are the call's own; what they leave zero is the server's.
+	limits kitrpc.Limits
 }
 
 // bind checks a route's RPC against the schema and its Go types. Anything
 // wrong is a programming error, found as the daemon starts: a method that
 // doesn't say who may call it, or a field on one side only.
-func (s *Server) bind(m *rpc.Method, shape *wire.Shape, maxBody int64) *binding {
+func (s *Server) bind(m *rpc.Method, shape *wire.Shape, limits *kitrpc.Limits) *binding {
 	if m == nil {
 		panic("control: a route with no RPC")
 	}
@@ -50,7 +58,7 @@ func (s *Server) bind(m *rpc.Method, shape *wire.Shape, maxBody int64) *binding 
 	if err != nil {
 		panic("control: " + err.Error())
 	}
-	b := &binding{method: m, desc: desc, maxBody: maxBody}
+	b := &binding{method: m, desc: desc, limits: *limits}
 	if b.who, err = whoMayCall(desc); err != nil {
 		panic(err.Error())
 	}
@@ -104,7 +112,6 @@ type servedCall struct {
 	// needs.
 	*Request
 	info *RouteInfo
-	http *http.ResponseController
 }
 
 func callFrom(ctx context.Context) *servedCall {
@@ -123,130 +130,212 @@ func (c *servedCall) request(ctx context.Context, params map[string]string, quer
 	return &out
 }
 
-// unknownFields refuses a message with a field this build doesn't have. A
-// field it dropped could be the one that mattered (a flag that narrows what
-// the call does), so a newer CLI's request is refused, not half-read.
-func (c *servedCall) unknownFields(m proto.Message) error {
-	if in := wire.UnknownField(m); in != "" {
-		return c.unreadable(fmt.Errorf("%s has a field this daemon doesn't know", in))
+// receive reads the call's next message into m; io.EOF is their end. A field
+// this build doesn't have is refused like any message it can't read: one it
+// dropped could be the one that mattered (a flag that narrows what the call
+// does), so a newer CLI's request is refused, not half-read.
+func (c *servedCall) receive(stream connect.ServerStream, m proto.Message) error {
+	err := stream.Receive(m)
+	switch {
+	case err == nil, errors.Is(err, io.EOF):
+		return err
+	case errors.Is(err, kitrpc.ErrTimeout), errors.Is(err, kitrpc.ErrCanceled):
+		// The caller's doing, whatever build it is.
+		return fmt.Errorf("%w: %v", ErrBadRequest, err)
 	}
-	return nil
+	return c.unreadable(err)
 }
 
-func (b *binding) bodyLimit() int {
-	if b.maxBody > 0 {
-		return int(b.maxBody)
+const (
+	// answerMargin is how much longer than its client a call may take, so
+	// that it is the client that gives up, and says so.
+	answerMargin = 10 * time.Second
+	// pausedReader is how long a stream's reader may take none of it: a
+	// person reading `slop-bot events` in a pager, not a fault to cut off.
+	pausedReader = 24 * time.Hour
+)
+
+// limitsOf are the limits of a call to route.
+func limitsOf[In, Out any](route api.Route[In, Out]) *kitrpc.Limits {
+	// A transfer's other end reads and writes at its own pace, for as long
+	// as the route allows.
+	l := &kitrpc.Limits{MaxMessage: int(route.MaxBody), Handle: DefaultTimeout + answerMargin, Read: route.Timeout, Write: route.Timeout}
+	if route.Timeout > 0 {
+		l.Handle = route.Timeout + answerMargin
 	}
-	return maxBody
+	if route.Stream {
+		l.Write = pausedReader
+	}
+	return l
 }
 
-func (s *Server) options(b *binding) []connect.HandlerOption {
-	return []connect.HandlerOption{
-		connect.WithSchema(b.desc),
-		connect.WithInterceptors(&policy{s}),
-		connect.WithReadMaxBytes(b.bodyLimit()),
-		// The other end is on this machine: compressing costs each call more
-		// than it saves.
-		connect.WithCompression("gzip", nil, nil),
+// newRPCs is the kit's server, which holds each call to its method's caller
+// option and its limits before its handler runs.
+func (s *Server) newRPCs() *kitrpc.Server {
+	may := func(who api.Who) *kitrpc.Rule {
+		return kitrpc.Allow(func(ctx context.Context) error {
+			call := callFrom(ctx)
+			return s.refuse(call, allowed(call.Request, who))
+		})
 	}
+	srv, err := kitrpc.NewServer(&kitrpc.Config{
+		Access: kitrpc.NewAccess(pb.E_Caller, map[pb.Caller]*kitrpc.Rule{
+			pb.Caller_CALLER_ANY: may(api.Any), pb.Caller_CALLER_USER_ONLY: may(api.UserOnly), pb.Caller_CALLER_AGENT_ONLY: may(api.AgentOnly),
+		}),
+		Authenticator: &versionCheck{s},
+		Logger:        &kitLog{s.logger.Handler()},
+		Limits:        kitrpc.Limits{MaxMessage: maxBody},
+		LimitsFor:     func(spec connect.Spec) *kitrpc.Limits { return &s.bindings[spec.Procedure].limits },
+		AllowJSON:     true, RefuseUnknownFields: true,
+		Interceptors: []connect.ServerInterceptor{func(next connect.ServerFunc) connect.ServerFunc {
+			return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
+				return s.refuse(callFrom(ctx), next(ctx, spec, stream))
+			}
+		}},
+	})
+	if err != nil {
+		panic("control: " + err.Error())
+	}
+	return srv
 }
 
-func (s *Server) serveRPC(info RouteInfo, h http.Handler) {
+// versionCheck admits a caller that speaks the daemon's API version. Who it
+// is, Authenticate has found already, for the routes that aren't RPCs too.
+type versionCheck struct{ s *Server }
+
+// Authenticate implements kitrpc.Authenticator.
+func (v *versionCheck) Authenticate(ctx context.Context, _ *kitrpc.Call) (context.Context, error) {
+	call := callFrom(ctx)
+	if err := v.s.speaks(call.Request, call.info.Unversioned); err != nil {
+		return nil, v.s.refuse(call, err)
+	}
+	return ctx, nil
+}
+
+// Anonymous implements kitrpc.Authenticator: no method is public.
+func (*versionCheck) Anonymous(context.Context, *kitrpc.Call) error { return kitrpc.ErrForbidden }
+
+// answered is an error as its client is told it, once it is in the log.
+type answered struct{ told *connect.Error }
+
+func (e *answered) Error() string { return e.told.Error() }
+func (e *answered) Unwrap() error { return e.told }
+
+// refuse is err as the client is told it.
+func (s *Server) refuse(call *servedCall, err error) error {
+	if err == nil {
+		return nil
+	}
+	if done := (*answered)(nil); errors.As(err, &done) {
+		return err
+	}
+	ec, msg := s.refusal(call.Request, err)
+	return &answered{rpcError(ec, msg, call.ID)}
+}
+
+func rpcError(ec *ErrorCode, message, requestID string) *connect.Error {
+	out := connect.NewError(connectCode(ec), message)
+	if d, err := connectproto.NewErrorDetail(&pb.ErrorDetail{Code: ec.Code, RequestId: requestID}); err == nil {
+		out = out.WithDetail(d)
+	}
+	return out
+}
+
+// kitLog leaves out of the kit's log the calls that were answered, a line for
+// each of which would drown the rest (every tool an agent uses is one), and
+// the refusals that refuse has logged. What is left is the kit's to report: a
+// panic, say.
+type kitLog struct{ slog.Handler }
+
+func (h *kitLog) Handle(ctx context.Context, r slog.Record) error {
+	var err error
+	r.Attrs(func(a slog.Attr) bool {
+		err, _ = a.Value.Any().(error)
+		return err == nil
+	})
+	if done := (*answered)(nil); errors.As(err, &done) || (err == nil && r.Level <= slog.LevelInfo) {
+		return nil
+	}
+	return h.Handler.Handle(ctx, r)
+}
+
+func (h *kitLog) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return &kitLog{h.Handler.WithAttrs(attrs)}
+}
+func (h *kitLog) WithGroup(name string) slog.Handler { return &kitLog{h.Handler.WithGroup(name)} }
+
+func (s *Server) serveRPC(info RouteInfo, b *binding, h connect.ServerFunc) {
 	s.routesMu.Lock()
 	s.routes = append(s.routes, info)
 	s.routesMu.Unlock()
-	s.mux.HandleFunc("POST "+info.Procedure, func(w http.ResponseWriter, r *http.Request) {
-		call := &servedCall{Request: s.request(r, info.Procedure), info: &info, http: http.NewResponseController(w)}
+	b.info = &info
+	s.bindings[info.Procedure] = b
+	spec := b.method.Spec(streamsOf(b.desc))
+	spec.Schema = b.desc
+	s.rpcs.Connect().Register(connect.Method{Spec: spec, Handler: h})
+}
+
+func streamsOf(md protoreflect.MethodDescriptor) connect.StreamType {
+	switch {
+	case md.IsStreamingClient():
+		return connect.StreamTypeClient
+	case md.IsStreamingServer():
+		return connect.StreamTypeServer
+	}
+	return connect.StreamTypeUnary
+}
+
+// mount serves the RPCs, once they are all registered.
+func (s *Server) mount() {
+	s.mounted.Do(func() {
+		if err := s.rpcs.Mount(&callMux{s}); err != nil {
+			panic("control: " + err.Error())
+		}
+	})
+}
+
+// callMux has each RPC begin as a servedCall. Only POST calls one: a method
+// the daemon doesn't have is answered as any other path it doesn't.
+type callMux struct{ s *Server }
+
+// Handle implements connecthttp.ServeMux.
+func (m *callMux) Handle(procedure string, h http.Handler) {
+	b := m.s.bindings[procedure]
+	if b == nil {
+		return // Connect's own answer to a service's unknown methods.
+	}
+	m.s.mux.HandleFunc("POST "+procedure, func(w http.ResponseWriter, r *http.Request) {
+		call := &servedCall{Request: m.s.request(r, procedure), info: b.info}
 		w.Header().Set(RequestIDHeader, call.ID)
 		h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), rpcCallKey{}, call)))
 	})
 }
 
-// policy is every RPC's interceptor: it holds a call to the caller option in
-// its method's schema before the handler runs, and answers errors with their
-// codes.
-type policy struct{ s *Server }
-
-func (p *policy) admit(ctx context.Context, spec connect.Spec, h http.Header) error {
-	md, ok := spec.Schema.(protoreflect.MethodDescriptor)
-	if !ok {
-		return fmt.Errorf("control: %s is served without its schema", spec.Procedure)
-	}
-	who, err := whoMayCall(md)
-	if err != nil {
-		return err
-	}
-	call := callFrom(ctx)
-	return p.s.admit(call.Request, h, who, call.info.Unversioned)
-}
-
-func (p *policy) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc {
-	return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
-		if err := p.admit(ctx, req.Spec(), req.Header()); err != nil {
-			return nil, p.refuse(ctx, err)
-		}
-		res, err := next(ctx, req)
-		if err != nil {
-			return nil, p.refuse(ctx, err)
-		}
-		return res, nil
-	}
-}
-
-func (p *policy) WrapStreamingHandler(next connect.StreamingHandlerFunc) connect.StreamingHandlerFunc {
-	return func(ctx context.Context, conn connect.StreamingHandlerConn) error {
-		if err := p.admit(ctx, conn.Spec(), conn.RequestHeader()); err != nil {
-			return p.refuse(ctx, err)
-		}
-		if err := next(ctx, conn); err != nil {
-			return p.refuse(ctx, err)
-		}
-		return nil
-	}
-}
-
-func (p *policy) WrapStreamingClient(next connect.StreamingClientFunc) connect.StreamingClientFunc {
-	return next
-}
-
-// refuse is err as the client is told it. A begun stream's end is already.
-func (p *policy) refuse(ctx context.Context, err error) error {
-	if ended, ok := err.(*streamEnded); ok {
-		return ended.err
-	}
-	call := callFrom(ctx)
-	if unreadable := (*rpc.UnreadableError)(nil); errors.As(err, &unreadable) {
-		err = call.unreadable(unreadable)
-	}
-	ec, msg := p.s.refusal(call.Request, err)
-	return rpcError(ec, msg, call.ID)
-}
-
-func rpcError(ec *ErrorCode, message, requestID string) *connect.Error {
-	out := connect.NewError(connectCode(ec), errors.New(message))
-	if d, err := connect.NewErrorDetail(&pb.ErrorDetail{Code: ec.Code, RequestId: requestID}); err == nil {
-		out.AddDetail(d)
-	}
-	return out
-}
-
 func handleRPC[In, Out any](s *Server, info RouteInfo, b *binding, h Handler[In, Out]) {
-	s.serveRPC(info, b.method.HandleUnary(func(ctx context.Context, m proto.Message) (proto.Message, error) {
-		r, in, err := readCall[In](ctx, b, m)
+	s.serveRPC(info, b, func(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+		r, in, err := readCall[In](ctx, b, stream)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		out, err := h(r, in)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		return b.answer(out)
-	}, s.options(b)...))
+		return b.send(stream, out)
+	})
 }
 
-func readCall[In any](ctx context.Context, b *binding, m proto.Message) (*Request, *In, error) {
-	call := callFrom(ctx)
-	if err := call.unknownFields(m); err != nil {
+func (b *binding) send(stream connect.ServerStream, out any) error {
+	m, err := b.answer(out)
+	if err != nil {
+		return err
+	}
+	return stream.Send(m)
+}
+
+func readCall[In any](ctx context.Context, b *binding, stream connect.ServerStream) (*Request, *In, error) {
+	call, m := callFrom(ctx), b.method.NewRequest()
+	if err := call.receive(stream, m); err != nil {
 		return nil, nil, err
 	}
 	in := new(In)
@@ -254,18 +343,13 @@ func readCall[In any](ctx context.Context, b *binding, m proto.Message) (*Reques
 	return call.request(ctx, r.Params, r.Query), in, nil
 }
 
-// streamEnded is how a stream that had begun ended, when not by finishing.
-type streamEnded struct{ err *connect.Error }
-
-func (e *streamEnded) Error() string { return e.err.Error() }
-
 func handleRPCStream[In, Out any](s *Server, info RouteInfo, b *binding, h StreamHandler[In, Out]) {
-	s.serveRPC(info, b.method.HandleServerStream(func(ctx context.Context, m proto.Message, send func(proto.Message) error) error {
-		r, in, err := readCall[In](ctx, b, m)
+	s.serveRPC(info, b, func(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+		r, in, err := readCall[In](ctx, b, stream)
 		if err != nil {
 			return err
 		}
-		out := &Stream[Out]{to: &sink{b: b, out: send}}
+		out := &Stream[Out]{to: &sink{b: b, out: stream}}
 		err = h(r, in, out)
 		switch {
 		case err != nil && !out.started:
@@ -274,7 +358,7 @@ func handleRPCStream[In, Out any](s *Server, info RouteInfo, b *binding, h Strea
 			return s.lost(ctx, r, err)
 		}
 		return out.start()
-	}, s.options(b)...))
+	})
 }
 
 // lost is how a stream that has begun ends when it isn't finished, so that a
@@ -282,31 +366,25 @@ func handleRPCStream[In, Out any](s *Server, info RouteInfo, b *binding, h Strea
 func (s *Server) lost(ctx context.Context, r *Request, err error) error {
 	if ctx.Err() != nil {
 		// The client went, or the daemon is stopping.
-		return &streamEnded{connect.NewError(connect.CodeUnavailable, errors.New("the daemon ended the stream before it finished"))}
+		return &answered{connect.NewError(connect.CodeUnavailable, "the daemon ended the stream before it finished")}
 	}
 	s.streamFailed(r, err)
-	return &streamEnded{connect.NewError(connect.CodeInternal, errors.New("the stream failed: the daemon's log has the detail under request "+r.ID))}
+	return &answered{connect.NewError(connect.CodeInternal, "the stream failed: the daemon's log has the detail under request "+r.ID)}
 }
 
 // sink writes a stream as its RPC's messages, each sent on at once.
 type sink struct {
 	b   *binding
-	out func(proto.Message) error
+	out connect.ServerStream
 }
 
 func (s *sink) open() error {
 	m := s.b.method.NewResponse()
 	s.b.wire.Open(m)
-	return s.out(m)
+	return s.out.Send(m)
 }
 
-func (s *sink) send(v any) error {
-	m, err := s.b.answer(v)
-	if err != nil {
-		return err
-	}
-	return s.out(m)
-}
+func (s *sink) send(v any) error { return s.b.send(s.out, v) }
 
 // unreadable is a request the daemon can't read: version skew from a CLI of
 // another build, else the caller's mistake.

@@ -5,368 +5,429 @@
 package slopbotv1connect
 
 import (
-	connect "connectrpc.com/connect"
+	connect "connectrpc.com/connect/v2"
 	context "context"
-	errors "errors"
 	v1 "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/v1"
-	http "net/http"
-	strings "strings"
+	sync "sync"
 )
-
-// This is a compile-time assertion to ensure that this generated file and the connect package are
-// compatible. If you get a compiler error that this constant is not defined, this code was
-// generated with a version of connect newer than the one compiled into your binary. You can fix the
-// problem by either regenerating this code with an older version of connect or updating the connect
-// version compiled into your binary.
-const _ = connect.IsAtLeastVersion1_13_0
 
 const (
 	// SettingsServiceName is the fully-qualified name of the SettingsService service.
 	SettingsServiceName = "slopbot.v1.SettingsService"
 )
 
-// These constants are the fully-qualified names of the RPCs defined in this package. They're
-// exposed at runtime as Spec.Procedure and as the final two segments of the HTTP route.
+// These constants are the procedure names of the RPCs defined in this package. They're exposed at
+// runtime as Spec.Procedure and as the final two segments of the HTTP route.
 //
 // Note that these are different from the fully-qualified method names used by
 // google.golang.org/protobuf/reflect/protoreflect. To convert from these constants to
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// SettingsServiceGetAutonomyProcedure is the fully-qualified name of the SettingsService's
-	// GetAutonomy RPC.
+	// SettingsServiceGetAutonomyProcedure is the procedure name of the SettingsService's GetAutonomy
+	// RPC.
 	SettingsServiceGetAutonomyProcedure = "/slopbot.v1.SettingsService/GetAutonomy"
-	// SettingsServiceSetAutonomyProcedure is the fully-qualified name of the SettingsService's
-	// SetAutonomy RPC.
+	// SettingsServiceSetAutonomyProcedure is the procedure name of the SettingsService's SetAutonomy
+	// RPC.
 	SettingsServiceSetAutonomyProcedure = "/slopbot.v1.SettingsService/SetAutonomy"
-	// SettingsServiceGetConcurrencyProcedure is the fully-qualified name of the SettingsService's
+	// SettingsServiceGetConcurrencyProcedure is the procedure name of the SettingsService's
 	// GetConcurrency RPC.
 	SettingsServiceGetConcurrencyProcedure = "/slopbot.v1.SettingsService/GetConcurrency"
-	// SettingsServiceSetConcurrencyProcedure is the fully-qualified name of the SettingsService's
+	// SettingsServiceSetConcurrencyProcedure is the procedure name of the SettingsService's
 	// SetConcurrency RPC.
 	SettingsServiceSetConcurrencyProcedure = "/slopbot.v1.SettingsService/SetConcurrency"
-	// SettingsServiceResetConcurrencyProcedure is the fully-qualified name of the SettingsService's
+	// SettingsServiceResetConcurrencyProcedure is the procedure name of the SettingsService's
 	// ResetConcurrency RPC.
 	SettingsServiceResetConcurrencyProcedure = "/slopbot.v1.SettingsService/ResetConcurrency"
-	// SettingsServiceListHarnessesProcedure is the fully-qualified name of the SettingsService's
+	// SettingsServiceListHarnessesProcedure is the procedure name of the SettingsService's
 	// ListHarnesses RPC.
 	SettingsServiceListHarnessesProcedure = "/slopbot.v1.SettingsService/ListHarnesses"
-	// SettingsServiceGetDefaultHarnessProcedure is the fully-qualified name of the SettingsService's
+	// SettingsServiceGetDefaultHarnessProcedure is the procedure name of the SettingsService's
 	// GetDefaultHarness RPC.
 	SettingsServiceGetDefaultHarnessProcedure = "/slopbot.v1.SettingsService/GetDefaultHarness"
-	// SettingsServiceSetDefaultHarnessProcedure is the fully-qualified name of the SettingsService's
+	// SettingsServiceSetDefaultHarnessProcedure is the procedure name of the SettingsService's
 	// SetDefaultHarness RPC.
 	SettingsServiceSetDefaultHarnessProcedure = "/slopbot.v1.SettingsService/SetDefaultHarness"
-	// SettingsServiceResetDefaultHarnessProcedure is the fully-qualified name of the SettingsService's
+	// SettingsServiceResetDefaultHarnessProcedure is the procedure name of the SettingsService's
 	// ResetDefaultHarness RPC.
 	SettingsServiceResetDefaultHarnessProcedure = "/slopbot.v1.SettingsService/ResetDefaultHarness"
-	// SettingsServiceReloadConfigProcedure is the fully-qualified name of the SettingsService's
-	// ReloadConfig RPC.
+	// SettingsServiceReloadConfigProcedure is the procedure name of the SettingsService's ReloadConfig
+	// RPC.
 	SettingsServiceReloadConfigProcedure = "/slopbot.v1.SettingsService/ReloadConfig"
+)
+
+var (
+	settingsServiceGetAutonomySpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_settings_proto.Services().ByName("SettingsService").Methods().ByName("GetAutonomy"),
+			Procedure:  SettingsServiceGetAutonomyProcedure,
+		}
+	})
+	settingsServiceSetAutonomySpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_settings_proto.Services().ByName("SettingsService").Methods().ByName("SetAutonomy"),
+			Procedure:  SettingsServiceSetAutonomyProcedure,
+		}
+	})
+	settingsServiceGetConcurrencySpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_settings_proto.Services().ByName("SettingsService").Methods().ByName("GetConcurrency"),
+			Procedure:  SettingsServiceGetConcurrencyProcedure,
+		}
+	})
+	settingsServiceSetConcurrencySpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_settings_proto.Services().ByName("SettingsService").Methods().ByName("SetConcurrency"),
+			Procedure:  SettingsServiceSetConcurrencyProcedure,
+		}
+	})
+	settingsServiceResetConcurrencySpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_settings_proto.Services().ByName("SettingsService").Methods().ByName("ResetConcurrency"),
+			Procedure:  SettingsServiceResetConcurrencyProcedure,
+		}
+	})
+	settingsServiceListHarnessesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_settings_proto.Services().ByName("SettingsService").Methods().ByName("ListHarnesses"),
+			Procedure:  SettingsServiceListHarnessesProcedure,
+		}
+	})
+	settingsServiceGetDefaultHarnessSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_settings_proto.Services().ByName("SettingsService").Methods().ByName("GetDefaultHarness"),
+			Procedure:  SettingsServiceGetDefaultHarnessProcedure,
+		}
+	})
+	settingsServiceSetDefaultHarnessSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_settings_proto.Services().ByName("SettingsService").Methods().ByName("SetDefaultHarness"),
+			Procedure:  SettingsServiceSetDefaultHarnessProcedure,
+		}
+	})
+	settingsServiceResetDefaultHarnessSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_settings_proto.Services().ByName("SettingsService").Methods().ByName("ResetDefaultHarness"),
+			Procedure:  SettingsServiceResetDefaultHarnessProcedure,
+		}
+	})
+	settingsServiceReloadConfigSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_settings_proto.Services().ByName("SettingsService").Methods().ByName("ReloadConfig"),
+			Procedure:  SettingsServiceReloadConfigProcedure,
+		}
+	})
 )
 
 // SettingsServiceClient is a client for the slopbot.v1.SettingsService service.
 type SettingsServiceClient interface {
-	GetAutonomy(context.Context, *connect.Request[v1.GetAutonomyRequest]) (*connect.Response[v1.GetAutonomyResponse], error)
-	SetAutonomy(context.Context, *connect.Request[v1.SetAutonomyRequest]) (*connect.Response[v1.SetAutonomyResponse], error)
-	GetConcurrency(context.Context, *connect.Request[v1.GetConcurrencyRequest]) (*connect.Response[v1.GetConcurrencyResponse], error)
-	SetConcurrency(context.Context, *connect.Request[v1.SetConcurrencyRequest]) (*connect.Response[v1.SetConcurrencyResponse], error)
-	ResetConcurrency(context.Context, *connect.Request[v1.ResetConcurrencyRequest]) (*connect.Response[v1.ResetConcurrencyResponse], error)
-	ListHarnesses(context.Context, *connect.Request[v1.ListHarnessesRequest]) (*connect.Response[v1.ListHarnessesResponse], error)
-	GetDefaultHarness(context.Context, *connect.Request[v1.GetDefaultHarnessRequest]) (*connect.Response[v1.GetDefaultHarnessResponse], error)
-	SetDefaultHarness(context.Context, *connect.Request[v1.SetDefaultHarnessRequest]) (*connect.Response[v1.SetDefaultHarnessResponse], error)
-	ResetDefaultHarness(context.Context, *connect.Request[v1.ResetDefaultHarnessRequest]) (*connect.Response[v1.ResetDefaultHarnessResponse], error)
+	GetAutonomy(context.Context, *v1.GetAutonomyRequest) (*v1.GetAutonomyResponse, error)
+	SetAutonomy(context.Context, *v1.SetAutonomyRequest) (*v1.SetAutonomyResponse, error)
+	GetConcurrency(context.Context, *v1.GetConcurrencyRequest) (*v1.GetConcurrencyResponse, error)
+	SetConcurrency(context.Context, *v1.SetConcurrencyRequest) (*v1.SetConcurrencyResponse, error)
+	ResetConcurrency(context.Context, *v1.ResetConcurrencyRequest) (*v1.ResetConcurrencyResponse, error)
+	ListHarnesses(context.Context, *v1.ListHarnessesRequest) (*v1.ListHarnessesResponse, error)
+	GetDefaultHarness(context.Context, *v1.GetDefaultHarnessRequest) (*v1.GetDefaultHarnessResponse, error)
+	SetDefaultHarness(context.Context, *v1.SetDefaultHarnessRequest) (*v1.SetDefaultHarnessResponse, error)
+	ResetDefaultHarness(context.Context, *v1.ResetDefaultHarnessRequest) (*v1.ResetDefaultHarnessResponse, error)
 	// ReloadConfig reads the config file again and applies its live keys.
-	ReloadConfig(context.Context, *connect.Request[v1.ReloadConfigRequest]) (*connect.Response[v1.ReloadConfigResponse], error)
+	ReloadConfig(context.Context, *v1.ReloadConfigRequest) (*v1.ReloadConfigResponse, error)
 }
 
-// NewSettingsServiceClient constructs a client for the slopbot.v1.SettingsService service. By
-// default, it uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses,
-// and sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the
-// connect.WithGRPC() or connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewSettingsServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) SettingsServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	settingsServiceMethods := v1.File_slopbot_v1_settings_proto.Services().ByName("SettingsService").Methods()
-	return &settingsServiceClient{
-		getAutonomy: connect.NewClient[v1.GetAutonomyRequest, v1.GetAutonomyResponse](
-			httpClient,
-			baseURL+SettingsServiceGetAutonomyProcedure,
-			connect.WithSchema(settingsServiceMethods.ByName("GetAutonomy")),
-			connect.WithClientOptions(opts...),
-		),
-		setAutonomy: connect.NewClient[v1.SetAutonomyRequest, v1.SetAutonomyResponse](
-			httpClient,
-			baseURL+SettingsServiceSetAutonomyProcedure,
-			connect.WithSchema(settingsServiceMethods.ByName("SetAutonomy")),
-			connect.WithClientOptions(opts...),
-		),
-		getConcurrency: connect.NewClient[v1.GetConcurrencyRequest, v1.GetConcurrencyResponse](
-			httpClient,
-			baseURL+SettingsServiceGetConcurrencyProcedure,
-			connect.WithSchema(settingsServiceMethods.ByName("GetConcurrency")),
-			connect.WithClientOptions(opts...),
-		),
-		setConcurrency: connect.NewClient[v1.SetConcurrencyRequest, v1.SetConcurrencyResponse](
-			httpClient,
-			baseURL+SettingsServiceSetConcurrencyProcedure,
-			connect.WithSchema(settingsServiceMethods.ByName("SetConcurrency")),
-			connect.WithClientOptions(opts...),
-		),
-		resetConcurrency: connect.NewClient[v1.ResetConcurrencyRequest, v1.ResetConcurrencyResponse](
-			httpClient,
-			baseURL+SettingsServiceResetConcurrencyProcedure,
-			connect.WithSchema(settingsServiceMethods.ByName("ResetConcurrency")),
-			connect.WithClientOptions(opts...),
-		),
-		listHarnesses: connect.NewClient[v1.ListHarnessesRequest, v1.ListHarnessesResponse](
-			httpClient,
-			baseURL+SettingsServiceListHarnessesProcedure,
-			connect.WithSchema(settingsServiceMethods.ByName("ListHarnesses")),
-			connect.WithClientOptions(opts...),
-		),
-		getDefaultHarness: connect.NewClient[v1.GetDefaultHarnessRequest, v1.GetDefaultHarnessResponse](
-			httpClient,
-			baseURL+SettingsServiceGetDefaultHarnessProcedure,
-			connect.WithSchema(settingsServiceMethods.ByName("GetDefaultHarness")),
-			connect.WithClientOptions(opts...),
-		),
-		setDefaultHarness: connect.NewClient[v1.SetDefaultHarnessRequest, v1.SetDefaultHarnessResponse](
-			httpClient,
-			baseURL+SettingsServiceSetDefaultHarnessProcedure,
-			connect.WithSchema(settingsServiceMethods.ByName("SetDefaultHarness")),
-			connect.WithClientOptions(opts...),
-		),
-		resetDefaultHarness: connect.NewClient[v1.ResetDefaultHarnessRequest, v1.ResetDefaultHarnessResponse](
-			httpClient,
-			baseURL+SettingsServiceResetDefaultHarnessProcedure,
-			connect.WithSchema(settingsServiceMethods.ByName("ResetDefaultHarness")),
-			connect.WithClientOptions(opts...),
-		),
-		reloadConfig: connect.NewClient[v1.ReloadConfigRequest, v1.ReloadConfigResponse](
-			httpClient,
-			baseURL+SettingsServiceReloadConfigProcedure,
-			connect.WithSchema(settingsServiceMethods.ByName("ReloadConfig")),
-			connect.WithClientOptions(opts...),
-		),
-	}
-}
-
-// settingsServiceClient implements SettingsServiceClient.
-type settingsServiceClient struct {
-	getAutonomy         *connect.Client[v1.GetAutonomyRequest, v1.GetAutonomyResponse]
-	setAutonomy         *connect.Client[v1.SetAutonomyRequest, v1.SetAutonomyResponse]
-	getConcurrency      *connect.Client[v1.GetConcurrencyRequest, v1.GetConcurrencyResponse]
-	setConcurrency      *connect.Client[v1.SetConcurrencyRequest, v1.SetConcurrencyResponse]
-	resetConcurrency    *connect.Client[v1.ResetConcurrencyRequest, v1.ResetConcurrencyResponse]
-	listHarnesses       *connect.Client[v1.ListHarnessesRequest, v1.ListHarnessesResponse]
-	getDefaultHarness   *connect.Client[v1.GetDefaultHarnessRequest, v1.GetDefaultHarnessResponse]
-	setDefaultHarness   *connect.Client[v1.SetDefaultHarnessRequest, v1.SetDefaultHarnessResponse]
-	resetDefaultHarness *connect.Client[v1.ResetDefaultHarnessRequest, v1.ResetDefaultHarnessResponse]
-	reloadConfig        *connect.Client[v1.ReloadConfigRequest, v1.ReloadConfigResponse]
-}
-
-// GetAutonomy calls slopbot.v1.SettingsService.GetAutonomy.
-func (c *settingsServiceClient) GetAutonomy(ctx context.Context, req *connect.Request[v1.GetAutonomyRequest]) (*connect.Response[v1.GetAutonomyResponse], error) {
-	return c.getAutonomy.CallUnary(ctx, req)
-}
-
-// SetAutonomy calls slopbot.v1.SettingsService.SetAutonomy.
-func (c *settingsServiceClient) SetAutonomy(ctx context.Context, req *connect.Request[v1.SetAutonomyRequest]) (*connect.Response[v1.SetAutonomyResponse], error) {
-	return c.setAutonomy.CallUnary(ctx, req)
-}
-
-// GetConcurrency calls slopbot.v1.SettingsService.GetConcurrency.
-func (c *settingsServiceClient) GetConcurrency(ctx context.Context, req *connect.Request[v1.GetConcurrencyRequest]) (*connect.Response[v1.GetConcurrencyResponse], error) {
-	return c.getConcurrency.CallUnary(ctx, req)
-}
-
-// SetConcurrency calls slopbot.v1.SettingsService.SetConcurrency.
-func (c *settingsServiceClient) SetConcurrency(ctx context.Context, req *connect.Request[v1.SetConcurrencyRequest]) (*connect.Response[v1.SetConcurrencyResponse], error) {
-	return c.setConcurrency.CallUnary(ctx, req)
-}
-
-// ResetConcurrency calls slopbot.v1.SettingsService.ResetConcurrency.
-func (c *settingsServiceClient) ResetConcurrency(ctx context.Context, req *connect.Request[v1.ResetConcurrencyRequest]) (*connect.Response[v1.ResetConcurrencyResponse], error) {
-	return c.resetConcurrency.CallUnary(ctx, req)
-}
-
-// ListHarnesses calls slopbot.v1.SettingsService.ListHarnesses.
-func (c *settingsServiceClient) ListHarnesses(ctx context.Context, req *connect.Request[v1.ListHarnessesRequest]) (*connect.Response[v1.ListHarnessesResponse], error) {
-	return c.listHarnesses.CallUnary(ctx, req)
-}
-
-// GetDefaultHarness calls slopbot.v1.SettingsService.GetDefaultHarness.
-func (c *settingsServiceClient) GetDefaultHarness(ctx context.Context, req *connect.Request[v1.GetDefaultHarnessRequest]) (*connect.Response[v1.GetDefaultHarnessResponse], error) {
-	return c.getDefaultHarness.CallUnary(ctx, req)
-}
-
-// SetDefaultHarness calls slopbot.v1.SettingsService.SetDefaultHarness.
-func (c *settingsServiceClient) SetDefaultHarness(ctx context.Context, req *connect.Request[v1.SetDefaultHarnessRequest]) (*connect.Response[v1.SetDefaultHarnessResponse], error) {
-	return c.setDefaultHarness.CallUnary(ctx, req)
-}
-
-// ResetDefaultHarness calls slopbot.v1.SettingsService.ResetDefaultHarness.
-func (c *settingsServiceClient) ResetDefaultHarness(ctx context.Context, req *connect.Request[v1.ResetDefaultHarnessRequest]) (*connect.Response[v1.ResetDefaultHarnessResponse], error) {
-	return c.resetDefaultHarness.CallUnary(ctx, req)
-}
-
-// ReloadConfig calls slopbot.v1.SettingsService.ReloadConfig.
-func (c *settingsServiceClient) ReloadConfig(ctx context.Context, req *connect.Request[v1.ReloadConfigRequest]) (*connect.Response[v1.ReloadConfigResponse], error) {
-	return c.reloadConfig.CallUnary(ctx, req)
+// NewSettingsServiceClient constructs a client for the slopbot.v1.SettingsService service. Multiple
+// service clients may share a single connect.Client.
+func NewSettingsServiceClient(client *connect.Client) SettingsServiceClient {
+	return &settingsServiceClient{client: client}
 }
 
 // SettingsServiceHandler is an implementation of the slopbot.v1.SettingsService service.
 type SettingsServiceHandler interface {
-	GetAutonomy(context.Context, *connect.Request[v1.GetAutonomyRequest]) (*connect.Response[v1.GetAutonomyResponse], error)
-	SetAutonomy(context.Context, *connect.Request[v1.SetAutonomyRequest]) (*connect.Response[v1.SetAutonomyResponse], error)
-	GetConcurrency(context.Context, *connect.Request[v1.GetConcurrencyRequest]) (*connect.Response[v1.GetConcurrencyResponse], error)
-	SetConcurrency(context.Context, *connect.Request[v1.SetConcurrencyRequest]) (*connect.Response[v1.SetConcurrencyResponse], error)
-	ResetConcurrency(context.Context, *connect.Request[v1.ResetConcurrencyRequest]) (*connect.Response[v1.ResetConcurrencyResponse], error)
-	ListHarnesses(context.Context, *connect.Request[v1.ListHarnessesRequest]) (*connect.Response[v1.ListHarnessesResponse], error)
-	GetDefaultHarness(context.Context, *connect.Request[v1.GetDefaultHarnessRequest]) (*connect.Response[v1.GetDefaultHarnessResponse], error)
-	SetDefaultHarness(context.Context, *connect.Request[v1.SetDefaultHarnessRequest]) (*connect.Response[v1.SetDefaultHarnessResponse], error)
-	ResetDefaultHarness(context.Context, *connect.Request[v1.ResetDefaultHarnessRequest]) (*connect.Response[v1.ResetDefaultHarnessResponse], error)
+	GetAutonomy(context.Context, *v1.GetAutonomyRequest) (*v1.GetAutonomyResponse, error)
+	SetAutonomy(context.Context, *v1.SetAutonomyRequest) (*v1.SetAutonomyResponse, error)
+	GetConcurrency(context.Context, *v1.GetConcurrencyRequest) (*v1.GetConcurrencyResponse, error)
+	SetConcurrency(context.Context, *v1.SetConcurrencyRequest) (*v1.SetConcurrencyResponse, error)
+	ResetConcurrency(context.Context, *v1.ResetConcurrencyRequest) (*v1.ResetConcurrencyResponse, error)
+	ListHarnesses(context.Context, *v1.ListHarnessesRequest) (*v1.ListHarnessesResponse, error)
+	GetDefaultHarness(context.Context, *v1.GetDefaultHarnessRequest) (*v1.GetDefaultHarnessResponse, error)
+	SetDefaultHarness(context.Context, *v1.SetDefaultHarnessRequest) (*v1.SetDefaultHarnessResponse, error)
+	ResetDefaultHarness(context.Context, *v1.ResetDefaultHarnessRequest) (*v1.ResetDefaultHarnessResponse, error)
 	// ReloadConfig reads the config file again and applies its live keys.
-	ReloadConfig(context.Context, *connect.Request[v1.ReloadConfigRequest]) (*connect.Response[v1.ReloadConfigResponse], error)
+	ReloadConfig(context.Context, *v1.ReloadConfigRequest) (*v1.ReloadConfigResponse, error)
 }
 
-// NewSettingsServiceHandler builds an HTTP handler from the service implementation. It returns the
-// path on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewSettingsServiceHandler(svc SettingsServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	settingsServiceMethods := v1.File_slopbot_v1_settings_proto.Services().ByName("SettingsService").Methods()
-	settingsServiceGetAutonomyHandler := connect.NewUnaryHandler(
-		SettingsServiceGetAutonomyProcedure,
-		svc.GetAutonomy,
-		connect.WithSchema(settingsServiceMethods.ByName("GetAutonomy")),
-		connect.WithHandlerOptions(opts...),
+// RegisterSettingsServiceHandler registers svc as the slopbot.v1.SettingsService implementation on
+// server.
+func RegisterSettingsServiceHandler(server *connect.Server, svc SettingsServiceHandler) {
+	adapter := settingsServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: settingsServiceGetAutonomySpec(), Handler: adapter.getAutonomy},
+		connect.Method{Spec: settingsServiceSetAutonomySpec(), Handler: adapter.setAutonomy},
+		connect.Method{Spec: settingsServiceGetConcurrencySpec(), Handler: adapter.getConcurrency},
+		connect.Method{Spec: settingsServiceSetConcurrencySpec(), Handler: adapter.setConcurrency},
+		connect.Method{Spec: settingsServiceResetConcurrencySpec(), Handler: adapter.resetConcurrency},
+		connect.Method{Spec: settingsServiceListHarnessesSpec(), Handler: adapter.listHarnesses},
+		connect.Method{Spec: settingsServiceGetDefaultHarnessSpec(), Handler: adapter.getDefaultHarness},
+		connect.Method{Spec: settingsServiceSetDefaultHarnessSpec(), Handler: adapter.setDefaultHarness},
+		connect.Method{Spec: settingsServiceResetDefaultHarnessSpec(), Handler: adapter.resetDefaultHarness},
+		connect.Method{Spec: settingsServiceReloadConfigSpec(), Handler: adapter.reloadConfig},
 	)
-	settingsServiceSetAutonomyHandler := connect.NewUnaryHandler(
-		SettingsServiceSetAutonomyProcedure,
-		svc.SetAutonomy,
-		connect.WithSchema(settingsServiceMethods.ByName("SetAutonomy")),
-		connect.WithHandlerOptions(opts...),
-	)
-	settingsServiceGetConcurrencyHandler := connect.NewUnaryHandler(
-		SettingsServiceGetConcurrencyProcedure,
-		svc.GetConcurrency,
-		connect.WithSchema(settingsServiceMethods.ByName("GetConcurrency")),
-		connect.WithHandlerOptions(opts...),
-	)
-	settingsServiceSetConcurrencyHandler := connect.NewUnaryHandler(
-		SettingsServiceSetConcurrencyProcedure,
-		svc.SetConcurrency,
-		connect.WithSchema(settingsServiceMethods.ByName("SetConcurrency")),
-		connect.WithHandlerOptions(opts...),
-	)
-	settingsServiceResetConcurrencyHandler := connect.NewUnaryHandler(
-		SettingsServiceResetConcurrencyProcedure,
-		svc.ResetConcurrency,
-		connect.WithSchema(settingsServiceMethods.ByName("ResetConcurrency")),
-		connect.WithHandlerOptions(opts...),
-	)
-	settingsServiceListHarnessesHandler := connect.NewUnaryHandler(
-		SettingsServiceListHarnessesProcedure,
-		svc.ListHarnesses,
-		connect.WithSchema(settingsServiceMethods.ByName("ListHarnesses")),
-		connect.WithHandlerOptions(opts...),
-	)
-	settingsServiceGetDefaultHarnessHandler := connect.NewUnaryHandler(
-		SettingsServiceGetDefaultHarnessProcedure,
-		svc.GetDefaultHarness,
-		connect.WithSchema(settingsServiceMethods.ByName("GetDefaultHarness")),
-		connect.WithHandlerOptions(opts...),
-	)
-	settingsServiceSetDefaultHarnessHandler := connect.NewUnaryHandler(
-		SettingsServiceSetDefaultHarnessProcedure,
-		svc.SetDefaultHarness,
-		connect.WithSchema(settingsServiceMethods.ByName("SetDefaultHarness")),
-		connect.WithHandlerOptions(opts...),
-	)
-	settingsServiceResetDefaultHarnessHandler := connect.NewUnaryHandler(
-		SettingsServiceResetDefaultHarnessProcedure,
-		svc.ResetDefaultHarness,
-		connect.WithSchema(settingsServiceMethods.ByName("ResetDefaultHarness")),
-		connect.WithHandlerOptions(opts...),
-	)
-	settingsServiceReloadConfigHandler := connect.NewUnaryHandler(
-		SettingsServiceReloadConfigProcedure,
-		svc.ReloadConfig,
-		connect.WithSchema(settingsServiceMethods.ByName("ReloadConfig")),
-		connect.WithHandlerOptions(opts...),
-	)
-	return "/slopbot.v1.SettingsService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case SettingsServiceGetAutonomyProcedure:
-			settingsServiceGetAutonomyHandler.ServeHTTP(w, r)
-		case SettingsServiceSetAutonomyProcedure:
-			settingsServiceSetAutonomyHandler.ServeHTTP(w, r)
-		case SettingsServiceGetConcurrencyProcedure:
-			settingsServiceGetConcurrencyHandler.ServeHTTP(w, r)
-		case SettingsServiceSetConcurrencyProcedure:
-			settingsServiceSetConcurrencyHandler.ServeHTTP(w, r)
-		case SettingsServiceResetConcurrencyProcedure:
-			settingsServiceResetConcurrencyHandler.ServeHTTP(w, r)
-		case SettingsServiceListHarnessesProcedure:
-			settingsServiceListHarnessesHandler.ServeHTTP(w, r)
-		case SettingsServiceGetDefaultHarnessProcedure:
-			settingsServiceGetDefaultHarnessHandler.ServeHTTP(w, r)
-		case SettingsServiceSetDefaultHarnessProcedure:
-			settingsServiceSetDefaultHarnessHandler.ServeHTTP(w, r)
-		case SettingsServiceResetDefaultHarnessProcedure:
-			settingsServiceResetDefaultHarnessHandler.ServeHTTP(w, r)
-		case SettingsServiceReloadConfigProcedure:
-			settingsServiceReloadConfigHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
 }
 
 // UnimplementedSettingsServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedSettingsServiceHandler struct{}
 
-func (UnimplementedSettingsServiceHandler) GetAutonomy(context.Context, *connect.Request[v1.GetAutonomyRequest]) (*connect.Response[v1.GetAutonomyResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.SettingsService.GetAutonomy is not implemented"))
+func (UnimplementedSettingsServiceHandler) GetAutonomy(context.Context, *v1.GetAutonomyRequest) (*v1.GetAutonomyResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.SettingsService.GetAutonomy is not implemented")
 }
 
-func (UnimplementedSettingsServiceHandler) SetAutonomy(context.Context, *connect.Request[v1.SetAutonomyRequest]) (*connect.Response[v1.SetAutonomyResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.SettingsService.SetAutonomy is not implemented"))
+func (UnimplementedSettingsServiceHandler) SetAutonomy(context.Context, *v1.SetAutonomyRequest) (*v1.SetAutonomyResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.SettingsService.SetAutonomy is not implemented")
 }
 
-func (UnimplementedSettingsServiceHandler) GetConcurrency(context.Context, *connect.Request[v1.GetConcurrencyRequest]) (*connect.Response[v1.GetConcurrencyResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.SettingsService.GetConcurrency is not implemented"))
+func (UnimplementedSettingsServiceHandler) GetConcurrency(context.Context, *v1.GetConcurrencyRequest) (*v1.GetConcurrencyResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.SettingsService.GetConcurrency is not implemented")
 }
 
-func (UnimplementedSettingsServiceHandler) SetConcurrency(context.Context, *connect.Request[v1.SetConcurrencyRequest]) (*connect.Response[v1.SetConcurrencyResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.SettingsService.SetConcurrency is not implemented"))
+func (UnimplementedSettingsServiceHandler) SetConcurrency(context.Context, *v1.SetConcurrencyRequest) (*v1.SetConcurrencyResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.SettingsService.SetConcurrency is not implemented")
 }
 
-func (UnimplementedSettingsServiceHandler) ResetConcurrency(context.Context, *connect.Request[v1.ResetConcurrencyRequest]) (*connect.Response[v1.ResetConcurrencyResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.SettingsService.ResetConcurrency is not implemented"))
+func (UnimplementedSettingsServiceHandler) ResetConcurrency(context.Context, *v1.ResetConcurrencyRequest) (*v1.ResetConcurrencyResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.SettingsService.ResetConcurrency is not implemented")
 }
 
-func (UnimplementedSettingsServiceHandler) ListHarnesses(context.Context, *connect.Request[v1.ListHarnessesRequest]) (*connect.Response[v1.ListHarnessesResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.SettingsService.ListHarnesses is not implemented"))
+func (UnimplementedSettingsServiceHandler) ListHarnesses(context.Context, *v1.ListHarnessesRequest) (*v1.ListHarnessesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.SettingsService.ListHarnesses is not implemented")
 }
 
-func (UnimplementedSettingsServiceHandler) GetDefaultHarness(context.Context, *connect.Request[v1.GetDefaultHarnessRequest]) (*connect.Response[v1.GetDefaultHarnessResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.SettingsService.GetDefaultHarness is not implemented"))
+func (UnimplementedSettingsServiceHandler) GetDefaultHarness(context.Context, *v1.GetDefaultHarnessRequest) (*v1.GetDefaultHarnessResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.SettingsService.GetDefaultHarness is not implemented")
 }
 
-func (UnimplementedSettingsServiceHandler) SetDefaultHarness(context.Context, *connect.Request[v1.SetDefaultHarnessRequest]) (*connect.Response[v1.SetDefaultHarnessResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.SettingsService.SetDefaultHarness is not implemented"))
+func (UnimplementedSettingsServiceHandler) SetDefaultHarness(context.Context, *v1.SetDefaultHarnessRequest) (*v1.SetDefaultHarnessResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.SettingsService.SetDefaultHarness is not implemented")
 }
 
-func (UnimplementedSettingsServiceHandler) ResetDefaultHarness(context.Context, *connect.Request[v1.ResetDefaultHarnessRequest]) (*connect.Response[v1.ResetDefaultHarnessResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.SettingsService.ResetDefaultHarness is not implemented"))
+func (UnimplementedSettingsServiceHandler) ResetDefaultHarness(context.Context, *v1.ResetDefaultHarnessRequest) (*v1.ResetDefaultHarnessResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.SettingsService.ResetDefaultHarness is not implemented")
 }
 
-func (UnimplementedSettingsServiceHandler) ReloadConfig(context.Context, *connect.Request[v1.ReloadConfigRequest]) (*connect.Response[v1.ReloadConfigResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.SettingsService.ReloadConfig is not implemented"))
+func (UnimplementedSettingsServiceHandler) ReloadConfig(context.Context, *v1.ReloadConfigRequest) (*v1.ReloadConfigResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.SettingsService.ReloadConfig is not implemented")
+}
+
+type settingsServiceClient struct {
+	client *connect.Client
+}
+
+func (c *settingsServiceClient) GetAutonomy(ctx context.Context, req *v1.GetAutonomyRequest) (*v1.GetAutonomyResponse, error) {
+	var res v1.GetAutonomyResponse
+	if err := c.client.CallUnary(ctx, settingsServiceGetAutonomySpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *settingsServiceClient) SetAutonomy(ctx context.Context, req *v1.SetAutonomyRequest) (*v1.SetAutonomyResponse, error) {
+	var res v1.SetAutonomyResponse
+	if err := c.client.CallUnary(ctx, settingsServiceSetAutonomySpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *settingsServiceClient) GetConcurrency(ctx context.Context, req *v1.GetConcurrencyRequest) (*v1.GetConcurrencyResponse, error) {
+	var res v1.GetConcurrencyResponse
+	if err := c.client.CallUnary(ctx, settingsServiceGetConcurrencySpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *settingsServiceClient) SetConcurrency(ctx context.Context, req *v1.SetConcurrencyRequest) (*v1.SetConcurrencyResponse, error) {
+	var res v1.SetConcurrencyResponse
+	if err := c.client.CallUnary(ctx, settingsServiceSetConcurrencySpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *settingsServiceClient) ResetConcurrency(ctx context.Context, req *v1.ResetConcurrencyRequest) (*v1.ResetConcurrencyResponse, error) {
+	var res v1.ResetConcurrencyResponse
+	if err := c.client.CallUnary(ctx, settingsServiceResetConcurrencySpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *settingsServiceClient) ListHarnesses(ctx context.Context, req *v1.ListHarnessesRequest) (*v1.ListHarnessesResponse, error) {
+	var res v1.ListHarnessesResponse
+	if err := c.client.CallUnary(ctx, settingsServiceListHarnessesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *settingsServiceClient) GetDefaultHarness(ctx context.Context, req *v1.GetDefaultHarnessRequest) (*v1.GetDefaultHarnessResponse, error) {
+	var res v1.GetDefaultHarnessResponse
+	if err := c.client.CallUnary(ctx, settingsServiceGetDefaultHarnessSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *settingsServiceClient) SetDefaultHarness(ctx context.Context, req *v1.SetDefaultHarnessRequest) (*v1.SetDefaultHarnessResponse, error) {
+	var res v1.SetDefaultHarnessResponse
+	if err := c.client.CallUnary(ctx, settingsServiceSetDefaultHarnessSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *settingsServiceClient) ResetDefaultHarness(ctx context.Context, req *v1.ResetDefaultHarnessRequest) (*v1.ResetDefaultHarnessResponse, error) {
+	var res v1.ResetDefaultHarnessResponse
+	if err := c.client.CallUnary(ctx, settingsServiceResetDefaultHarnessSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *settingsServiceClient) ReloadConfig(ctx context.Context, req *v1.ReloadConfigRequest) (*v1.ReloadConfigResponse, error) {
+	var res v1.ReloadConfigResponse
+	if err := c.client.CallUnary(ctx, settingsServiceReloadConfigSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type settingsServiceHandler struct{ svc SettingsServiceHandler }
+
+func (h settingsServiceHandler) getAutonomy(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetAutonomyRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetAutonomy(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h settingsServiceHandler) setAutonomy(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.SetAutonomyRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.SetAutonomy(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h settingsServiceHandler) getConcurrency(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetConcurrencyRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetConcurrency(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h settingsServiceHandler) setConcurrency(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.SetConcurrencyRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.SetConcurrency(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h settingsServiceHandler) resetConcurrency(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ResetConcurrencyRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ResetConcurrency(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h settingsServiceHandler) listHarnesses(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListHarnessesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListHarnesses(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h settingsServiceHandler) getDefaultHarness(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetDefaultHarnessRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetDefaultHarness(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h settingsServiceHandler) setDefaultHarness(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.SetDefaultHarnessRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.SetDefaultHarness(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h settingsServiceHandler) resetDefaultHarness(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ResetDefaultHarnessRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ResetDefaultHarness(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h settingsServiceHandler) reloadConfig(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ReloadConfigRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ReloadConfig(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
 }

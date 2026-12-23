@@ -265,16 +265,21 @@ daemon's unix socket. The schema is `slopbot.v1`, in
 (`routes.go`), binding its RPC to the Go types that commands and handlers use
 and `--json` prints. `internal/control` serves and calls them.
 
-- **Who may call a method** is its `caller` option in the schema. One
-  interceptor holds every call to it before the handler runs. A method
+- **Who may call a method** is its `caller` option in the schema.
+  [go-server-kit's `web/rpc`](https://github.com/lowaa/go-server-kit/tree/main/web/rpc)
+  holds every call to it, before its request is read. A method
   without the option stops the daemon (and every daemon test) from starting.
 - **The Go types map to the messages by JSON field name** (`internal/api/wire`).
   The daemon checks the whole mapping as it starts, so a field on one side
   only fails there. Values that say what a call acts on (`control.Params`) are
   the request's first fields, in order.
 - **Errors** are Connect errors with an `ErrorDetail`: the code from the
-  daemon's registry, and the request id its log has. Only a request too big to
-  read is refused without one, by Connect itself.
+  daemon's registry, and the request id its log has. The kit adds a detail of
+  its own, which no client reads: older builds know only ours. A handler
+  that panics is the kit's to answer: an internal error with no code of ours,
+  whose text names the request in the log.
+- **A call's limits** come from its route: its `MaxBody`, and a little longer
+  than its `Timeout`, so that it is the client that gives up.
 - **A stream's first message** is always `opened`. A stream that ends without
   an error was finished by the daemon; any other end is a lost one, which
   follows resume.
@@ -290,7 +295,7 @@ refuses a change that breaks a client built from `main` (`buf breaking`).
 The tools are pinned: buf (Apache-2.0) in `webapi/package-lock.json`, and
 `protoc-gen-go` (BSD-3-Clause) and `protoc-gen-connect-go` (Apache-2.0) in
 `webapi/buf.gen.control.yaml`, at the versions of `google.golang.org/protobuf`
-and `connectrpc.com/connect` in `go.mod`.
+and `connectrpc.com/connect/v2` in `go.mod`.
 
 ### Builds that differ
 
@@ -333,7 +338,8 @@ after the upgrade, which `upgrade-build` does anyway.
 
 The optional artifact commands use the private control socket, on
 `ArtifactService`. A transfer is a stream: a first message says what it is,
-then the bytes come in chunks. Each has a five-minute deadline.
+then the bytes come in chunks. An upload has five minutes in all, and either
+end of a transfer may take as long over one message.
 
 - `UploadArtifact` starts with a title, the exact size in bytes and an
   optional repo. The daemon resolves the live worker and repo. The answer is

@@ -25,14 +25,34 @@ On the host that will serve, from the repo root:
 
 ```sh
 go build -o ~/.local/bin/slop-tickets ./slop-tickets/cmd/slop-tickets
-mkdir -p ~/.config/slop-tickets ~/.config/systemd/user
+mkdir -p ~/.config/slop-tickets
 echo "SLOP_TICKETS_LISTEN=$(tailscale ip -4):7420" > ~/.config/slop-tickets/env
-cp slop-tickets/systemd/slop-tickets.service ~/.config/systemd/user/
-systemctl --user daemon-reload
-systemctl --user enable --now slop-tickets
+slop-tickets service install
 loginctl enable-linger   # so it runs while you are logged out
 slop-tickets health --listen "$(tailscale ip -4):7420"
 ```
+
+`service install` writes a systemd user unit that runs the binary you call it
+with, enables it and starts it. `slop-tickets service` also has `status`,
+`stop`, `start`, `restart` and `uninstall`, which leaves the database and
+settings. It needs systemd: on macOS, keep `slop-tickets serve` running
+yourself.
+
+The service's settings are `SLOP_TICKETS_LISTEN` and `SLOP_TICKETS_DB` in
+`~/.config/slop-tickets/env`, not those of your shell. After a change,
+`slop-tickets service restart`. For anything else, such as another flag for
+`serve`, use a drop-in (`systemctl --user edit slop-tickets`): an install
+replaces the unit, and leaves drop-ins alone.
+
+### If you copied the unit by hand
+
+Before `service install` there was a unit file to copy. To take it over, build
+the new binary and run `slop-tickets service install`. It writes the same path,
+`~/.config/systemd/user/slop-tickets.service`, and restarts the server on it.
+The settings and the database stay as they are. If you had edited the unit,
+move your changes to a drop-in first, as they are overwritten. A build from
+before this has no `service` commands: if you go back to one, use
+`systemctl --user start slop-tickets`, which works on either unit.
 
 The database is `~/.local/share/slop-tickets/tickets.db`, unless `--db` or
 `SLOP_TICKETS_DB` says otherwise. The commands below work on that file
@@ -108,9 +128,9 @@ in the `-wal` file beside it.
 To restore:
 
 ```sh
-systemctl --user stop slop-tickets
+slop-tickets service stop
 slop-tickets restore ~/backups/tickets-2026-01-31.db
-systemctl --user start slop-tickets
+slop-tickets service start
 ```
 
 - It checks the backup first, and refuses while a server uses the database.
@@ -140,7 +160,7 @@ and an older one refuses it after that. In a checkout of the new version:
 slop-tickets backup ~/backups/tickets-$(date +%F).db
 cp ~/.local/bin/slop-tickets ~/.local/bin/slop-tickets.prev
 go build -o ~/.local/bin/slop-tickets ./slop-tickets/cmd/slop-tickets
-systemctl --user restart slop-tickets
+slop-tickets service restart
 ```
 
 Agents carry on while it restarts. To go back, stop it, put
