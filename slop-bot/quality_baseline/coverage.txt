@@ -17,7 +17,7 @@
 ./internal/config 97.9
 ./internal/control 89.6
 ./internal/conversation 97.8
-./internal/daemon 92.5
+./internal/daemon 92.6
 ./internal/debt 100.0
 ./internal/doctor 96.9
 ./internal/doctor/doctortest 100.0
@@ -72,6 +72,6 @@
 ./internal/webapi/reads 92.3
 ./internal/webapi/terminal 91.8
 ./internal/webapi/webapitest 100.0
-./internal/workflow 82.3
+./internal/workflow 83.7
 ./internal/worktree 88.4
 total 92.2

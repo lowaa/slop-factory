@@ -161,6 +161,8 @@ type principalRecord struct {
 	Ticket ident.TicketID `json:"ticket,omitempty"`
 }
 
+var errEntryEnded = errors.New("workflow journal entry ended")
+
 type journalMeta struct {
 	OpenChildren []ident.TicketID `json:"open_children,omitempty"`
 	FromStage    tickets.Stage    `json:"from_stage,omitempty"`
@@ -342,20 +344,22 @@ func (m *Engine) Resume(ctx context.Context) error {
 	if m == nil {
 		return nil
 	}
-	if err := m.resumeJournal(ctx); err != nil {
+	pending, err := m.resumeJournal(ctx)
+	if err != nil {
 		return err
 	}
-	m.reconcileRows(ctx)
+	m.reconcileRows(ctx, pending)
 	return nil
 }
 
-func (m *Engine) resumeJournal(ctx context.Context) error {
+func (m *Engine) resumeJournal(ctx context.Context) (map[ident.TicketID]bool, error) {
+	pending := make(map[ident.TicketID]bool)
 	if m.journal == nil {
-		return nil
+		return pending, nil
 	}
 	entries, err := m.journal.List(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, e := range entries {
 		unlock, ok := m.tryLockTicket(ident.TicketID(e.TicketID))
@@ -363,18 +367,22 @@ func (m *Engine) resumeJournal(ctx context.Context) error {
 			if m.logger != nil {
 				m.logger.Debug("workflow: journal entry's call still in flight", "ticket", e.TicketID, "request_id", e.RequestID)
 			}
+			pending[ident.TicketID(e.TicketID)] = true
 			continue
 		}
 		_, rErr := m.runEntry(ctx, e)
 		unlock()
-		if rErr != nil && m.logger != nil {
-			m.logger.Debug("workflow: journal entry still pending", "ticket", e.TicketID, "request_id", e.RequestID, "err", rErr)
+		if rErr != nil {
+			pending[ident.TicketID(e.TicketID)] = true
+			if m.logger != nil {
+				m.logger.Debug("workflow: journal entry still pending", "ticket", e.TicketID, "request_id", e.RequestID, "err", rErr)
+			}
 		}
 	}
-	return nil
+	return pending, nil
 }
 
-func (m *Engine) reconcileRows(ctx context.Context) {
+func (m *Engine) reconcileRows(ctx context.Context, pending map[ident.TicketID]bool) {
 	if m.tickets == nil {
 		return
 	}
@@ -388,6 +396,9 @@ func (m *Engine) reconcileRows(ctx context.Context) {
 		return
 	}
 	for _, t := range all {
+		if pending[t.ID] {
+			continue
+		}
 		m.reconcileTicket(ctx, t.ID)
 	}
 }
@@ -454,10 +465,15 @@ func (m *Engine) RetryTicket(ctx context.Context, id ident.TicketID) {
 		}
 		return
 	}
+	pending := false
 	for _, e := range entries {
 		if _, rErr := m.runEntry(ctx, e); rErr != nil {
+			pending = true
 			m.logDebug("workflow: journal entry still pending", "ticket", id, "request_id", e.RequestID, "err", rErr)
 		}
+	}
+	if pending {
+		return
 	}
 	ok, err := m.owns(ctx, id, false)
 	if err != nil || !ok {
@@ -684,6 +700,9 @@ func (m *Engine) applyEntry(ctx context.Context, entry *state.WorkflowJournalEnt
 		return err
 	}
 	if err := m.applyEffects(ctx, entry, ch.Event, wf, meta); err != nil {
+		if errors.Is(err, errEntryEnded) {
+			return nil
+		}
 		return err
 	}
 	if meta.Remote {
@@ -692,6 +711,15 @@ func (m *Engine) applyEntry(ctx context.Context, entry *state.WorkflowJournalEnt
 		return m.journal.Delete(ctx, entry.RequestID)
 	}
 	if err := m.deliverMessages(ctx, wf); err != nil {
+		if errors.Is(err, tickets.ErrClaimed) {
+			// The claim moved while a message was being delivered; the new
+			// host will finish from the row, so end this host's entry.
+			if err := m.endClaimedEntry(ctx, entry, ch.Event, wf, meta); errors.Is(err, errEntryEnded) {
+				return nil
+			} else {
+				return err
+			}
+		}
 		return err
 	}
 	m.syncSessions(ctx, wf)
@@ -699,6 +727,11 @@ func (m *Engine) applyEntry(ctx context.Context, entry *state.WorkflowJournalEnt
 }
 
 func (m *Engine) applyEffects(ctx context.Context, entry *state.WorkflowJournalEntry, ev tickets.WorkflowEvent, wf *tickets.Workflow, meta journalMeta) error {
+	if !meta.Remote {
+		if err := m.recordAppliedProgress(ctx, entry, ev, wf, meta); err != nil {
+			return err
+		}
+	}
 	for i := entry.Applied; i < len(entry.Effects); i++ {
 		if err := m.applyEffectAt(ctx, entry, ev, wf, meta, i); err != nil {
 			return err
@@ -707,16 +740,30 @@ func (m *Engine) applyEffects(ctx context.Context, entry *state.WorkflowJournalE
 	return nil
 }
 
+// recordAppliedProgress retries the row update for effects the journal says
+// this host already carried out, after a transient ticketing failure left
+// their keys off the workflow row.
+func (m *Engine) recordAppliedProgress(ctx context.Context, entry *state.WorkflowJournalEntry, ev tickets.WorkflowEvent, wf *tickets.Workflow, meta journalMeta) error {
+	for i := 0; i < entry.Applied && i < len(entry.Effects); i++ {
+		key := effectKey(ev, wf, tickets.Effect(entry.Effects[i]))
+		if key == "" || hasAppliedEffect(wf, key) {
+			continue
+		}
+		if err := m.recordProgress(ctx, wf, tickets.WorkflowProgress{AppliedEffects: []string{key}}); err != nil {
+			if errors.Is(err, tickets.ErrClaimed) {
+				return m.endClaimedEntry(ctx, entry, ev, wf, meta)
+			}
+			return err
+		}
+	}
+	return nil
+}
+
 func (m *Engine) applyEffectAt(ctx context.Context, entry *state.WorkflowJournalEntry, ev tickets.WorkflowEvent, wf *tickets.Workflow, meta journalMeta, i int) error {
 	effect := tickets.Effect(entry.Effects[i])
-	if err := m.applyEffect(ctx, entry.TicketID, ev, wf, effect, meta); err != nil {
-		if sErr := m.journal.Save(ctx, entry); sErr != nil {
-			return errors.Join(err, sErr)
-		}
-		return err
-	}
-	entry.Applied = i + 1
-	if err := m.journal.Save(ctx, entry); err != nil {
+	if err := m.applyEffectStep(ctx, entry, i+1, func() error {
+		return m.applyEffect(ctx, entry.TicketID, ev, wf, effect, meta)
+	}); err != nil {
 		return err
 	}
 	if meta.Remote {
@@ -730,11 +777,44 @@ func (m *Engine) applyEffectAt(ctx context.Context, entry *state.WorkflowJournal
 		if errors.Is(kErr, tickets.ErrClaimed) {
 			// The claim moved while the effect ran; the new host will
 			// finish from the row, so end this host's entry.
-			return m.journal.Delete(ctx, entry.RequestID)
+			return m.endClaimedEntry(ctx, entry, ev, wf, meta)
 		}
 		return kErr
 	}
 	return nil
+}
+
+// endClaimedEntry carries out any stop_live_agents still owed before ending
+// an entry whose ticket claim moved: those agents run on this host, which
+// the new owner cannot stop, while the new owner finishes the row's rest.
+func (m *Engine) endClaimedEntry(ctx context.Context, entry *state.WorkflowJournalEntry, ev tickets.WorkflowEvent, wf *tickets.Workflow, meta journalMeta) error {
+	for i := entry.Applied; i < len(entry.Effects); i++ {
+		if tickets.Effect(entry.Effects[i]) != tickets.EffectStopLiveAgents {
+			continue
+		}
+		if err := m.applyEffectStep(ctx, entry, i+1, func() error {
+			return m.applyEffect(ctx, entry.TicketID, ev, wf, tickets.EffectStopLiveAgents, meta)
+		}); err != nil {
+			return err
+		}
+	}
+	if err := m.journal.Delete(ctx, entry.RequestID); err != nil {
+		return err
+	}
+	return errEntryEnded
+}
+
+// applyEffectStep carries out one effect and records its applied count in
+// the journal, keeping the entry pending if the effect fails.
+func (m *Engine) applyEffectStep(ctx context.Context, entry *state.WorkflowJournalEntry, applied int, apply func() error) error {
+	if err := apply(); err != nil {
+		if sErr := m.journal.Save(ctx, entry); sErr != nil {
+			return errors.Join(err, sErr)
+		}
+		return err
+	}
+	entry.Applied = applied
+	return m.journal.Save(ctx, entry)
 }
 
 func (m *Engine) applyEffect(ctx context.Context, ticket ident.TicketID, ev tickets.WorkflowEvent, wf *tickets.Workflow, effect tickets.Effect, meta journalMeta) error {
