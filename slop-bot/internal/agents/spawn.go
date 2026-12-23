@@ -25,6 +25,10 @@ import (
 // errMisconfigured is a ticket whose agent spec can't run here.
 var errMisconfigured = errors.New("agents: misconfigured")
 
+// errEndedStarting is a start overtaken by its agent's end: its ticket was
+// cancelled, say, before the agent had its kick-off.
+var errEndedStarting = errors.New("agents: the agent was ended as it started")
+
 // spawn starts an agent for t, which the scheduler found eligible. It runs
 // on its own goroutine (goStart), under a context Stop cancels.
 func (m *Manager) spawn(ctx context.Context, t *tickets.Ticket, pool state.Pool) {
@@ -58,7 +62,7 @@ func (m *Manager) spawn(ctx context.Context, t *tickets.Ticket, pool state.Pool)
 		}
 		t = claimed
 	}
-	if err := m.spawnAgent(ctx, t, pool); err != nil && !errors.Is(err, errMisconfigured) {
+	if err := m.spawnAgent(ctx, t, pool); err != nil && !errors.Is(err, errMisconfigured) && !errors.Is(err, errEndedStarting) {
 		m.opts.Logger.Warn("agents: spawning", "ticket", t.ID, "err", err)
 	}
 }
@@ -138,8 +142,7 @@ func (m *Manager) launchAgent(ctx context.Context, t *tickets.Ticket, pool state
 		pr = ar.wf.PR
 	}
 	if err := m.kickOff(ctx, a, m.kickoffBodyRole(ctx, from, id, t, wts, roleKickInfo{role: ar.role, pr: pr})); err != nil {
-		m.abortStart(ctx, a, t, err)
-		return nil, err
+		return nil, m.abortStart(ctx, a, t, err)
 	}
 	return a, nil
 }
@@ -293,6 +296,15 @@ func (m *Manager) failStart(ctx context.Context, id ident.AgentID, t *tickets.Ti
 		m.releaseRecord(ctx, a, "the daemon stopped while it started")
 		return
 	}
+	// Read again: a ticket that ended while its agent started has nothing
+	// to fix, and its agent ends as any other's does. An end the agent was
+	// given just before abortStart closed its machine was dropped with it.
+	if now, err := m.opts.Tickets.Get(ctx, t.ID); err == nil && m.shouldEnd(now) {
+		m.endRestored(ctx, a, func(at agentfsm.When) agentfsm.Event {
+			return agentfsm.End{When: at, Reason: endReason(now.Status)}
+		})
+		return
+	}
 	m.releaseRecord(ctx, a, "failed to start: "+cause.Error())
 	_ = m.misconfigure(ctx, t, fmt.Errorf("its agent failed to start: %w", cause))
 }
@@ -300,9 +312,18 @@ func (m *Manager) failStart(ctx context.Context, id ident.AgentID, t *tickets.Ti
 // abortStart is failStart for an agent whose harness started but couldn't
 // be given its first message: its machine is closed, before it can take
 // the harness's exit for a crash to recover from, and the harness stopped.
-func (m *Manager) abortStart(ctx context.Context, a *agent, t *tickets.Ticket, cause error) {
+//
+// One already ending is left to it: the end stops the conversation, which
+// is what refused the message, and closing the machine would cut the end
+// short, its cleanup and its finish never coming. It returns why there is
+// no agent.
+func (m *Manager) abortStart(ctx context.Context, a *agent, t *tickets.Ticket, cause error) error {
 	stopCtx, cancel := withTimeout(context.WithoutCancel(ctx), m.opts.Clock, ForceStopGrace)
 	defer cancel()
+	a.handled(stopCtx)
+	if st := a.status.Load(); st.Ending || st.Ended {
+		return fmt.Errorf("%w: %w", errEndedStarting, cause)
+	}
 	_ = a.actor.Close(stopCtx)
 	// Its pump went with the actor: the events are read to their end here.
 	if err := stopLate(a.session().conv, m.opts.Clock); err != nil {
@@ -311,6 +332,7 @@ func (m *Manager) abortStart(ctx context.Context, a *agent, t *tickets.Ticket, c
 	m.forget(a.id)
 	m.slots.drop(a)
 	m.failStart(ctx, a.id, t, cause)
+	return cause
 }
 
 // releaseRecord ends an agent this daemon runs no machine for, from its
