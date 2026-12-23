@@ -274,7 +274,10 @@ doctor:
 Text written on GitHub reaches agents in webhook notices
 ([GitHub webhooks](github_webhooks.md#what-agents-are-told)) and in the
 comments on a ticket that is a GitHub issue (`ticketing.system: github`).
-One check decides whose words are passed on, wherever GitHub text comes in. Anyone else's comment reaches the agent only as a note that
+One check decides whose words are passed on, wherever GitHub text comes in.
+What others write in a watched repo goes to your inbox only, with everyone's
+words; the same check marks there whose words agents wouldn't get
+([what others write on GitHub](sharing.md#what-others-write-on-github)). Anyone else's comment reaches the agent only as a note that
 someone wrote there, without their words, their login or a link.
 
 ```yaml

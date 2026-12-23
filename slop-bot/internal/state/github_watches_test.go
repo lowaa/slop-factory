@@ -33,7 +33,7 @@ func TestGitHubWatchesTellEachItemOnce(t *testing.T) {
 			for _, item := range fresh {
 				out += " " + item.Key
 			}
-			return &state.GitHubNote{Body: out}
+			return &state.GitHubNote{Body: out, QuotesStrangers: len(fresh) > 1}
 		}}
 		for _, key := range keys {
 			n.Items = append(n.Items, state.GitHubItem{Key: key, Written: t0.Add(time.Minute)})
@@ -72,6 +72,9 @@ func TestGitHubWatchesTellEachItemOnce(t *testing.T) {
 	inbox, err := f.Messages.Unread(ctx, state.UserParty)
 	require.NoError(t, err)
 	assert.Len(t, inbox, 5)
+	for _, m := range inbox {
+		assert.Equal(t, m.Body == "new: a b", m.QuotesStrangers, "the note's own say, kept: %s", m.Body)
+	}
 }
 
 // A watch that can't be read or kept says so: taken for a new one, it would
