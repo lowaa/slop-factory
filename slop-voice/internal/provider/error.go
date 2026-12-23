@@ -36,7 +36,9 @@ const (
 	ReasonHarnessUnavailable Reason = "harness_unavailable"
 	// ReasonNotToolFree is a harness that can't be held to text alone.
 	ReasonNotToolFree Reason = "not_tool_free"
-	ReasonInternal    Reason = "internal"
+	// ReasonUnconfigured is a kind that no profile is selected for.
+	ReasonUnconfigured Reason = "unconfigured"
+	ReasonInternal     Reason = "internal"
 )
 
 // Error is a provider's failure. It has no cause to unwrap: a provider's

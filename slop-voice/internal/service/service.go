@@ -148,7 +148,9 @@ func (s *Service) Readiness(ctx context.Context) *Readiness {
 	return s.last
 }
 
-// report asks about each selected kind at once.
+// report asks about each selected kind at once. Some kinds can be left out:
+// without detection a person marks their own turns, and without a summariser
+// only what must be heard is said of a reply.
 func (s *Service) report(ask func(config.Kind) *Component) *Readiness {
 	kinds := config.Kinds()
 	answers := make([]*Component, len(kinds))
@@ -164,8 +166,7 @@ func (s *Service) report(ask func(config.Kind) *Component) *Readiness {
 	r := &Readiness{Ready: true, Components: make(map[config.Kind]*Component, len(kinds))}
 	for i, kind := range kinds {
 		r.Components[kind] = answers[i]
-		// Detection is optional: without it a person marks their own turns.
-		optional := kind == config.SpeechDetection || kind == config.TurnDetection
+		optional := kind != config.Transcription && kind != config.Synthesis
 		if answers[i].State != Ready && (answers[i].State != Unconfigured || !optional) {
 			r.Ready = false
 		}

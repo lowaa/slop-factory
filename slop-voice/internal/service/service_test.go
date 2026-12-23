@@ -80,7 +80,8 @@ func TestReadinessFollowsLoadingAndClosing(t *testing.T) {
 
 	require.NoError(t, s.Load(t.Context()))
 	r = s.Readiness(t.Context())
-	assert.True(t, r.Ready, "the detectors are optional")
+	assert.True(t, r.Ready, "the others are optional")
+	assert.Equal(t, &service.Component{State: service.Unconfigured}, r.Components[config.Summary])
 	assert.Equal(t, &service.Component{State: service.Ready}, r.Components[config.Synthesis])
 	set, err := s.Set()
 	require.NoError(t, err)

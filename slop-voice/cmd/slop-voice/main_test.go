@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -26,10 +27,16 @@ var writers = map[string]bool{
 	".ParseMultipartForm": true, ".FormFile": true, ".FormValue": true, ".PostFormValue": true, ".ReadForm": true,
 }
 
-// Slop Voice keeps nothing of a conversation, so for now it writes no
-// file at all. A feature that has to (installing models) narrows this to
-// the packages that never handle audio or text.
-func TestNoFileIsEverWritten(t *testing.T) {
+// mayWrite are the packages that write files. None of them may handle audio
+// or text.
+var mayWrite = []string{"pihome"}
+
+// forTests are packages that only tests use.
+var forTests = []string{"speechtest", "pitest"}
+
+// Slop Voice keeps nothing of a conversation, so what handles one writes no
+// file at all.
+func TestNoContentIsEverWritten(t *testing.T) {
 	t.Parallel()
 	files := 0
 	require.NoError(t, filepath.WalkDir("../..", func(path string, d fs.DirEntry, err error) error {
@@ -37,13 +44,20 @@ func TestNoFileIsEverWritten(t *testing.T) {
 			return err
 		}
 		files++
-		if strings.Contains(path, "speechtest") {
-			return nil // only tests use it
+		pkg := filepath.Base(filepath.Dir(path))
+		if slices.Contains(forTests, pkg) {
+			return nil
 		}
 		set := token.NewFileSet()
 		f, err := parser.ParseFile(set, path, nil, 0)
 		if err != nil {
 			return err
+		}
+		if slices.Contains(mayWrite, pkg) {
+			for _, i := range f.Imports {
+				assert.NotRegexp(t, `/internal/(?:content|session)"$`, i.Path.Value, path)
+			}
+			return nil
 		}
 		ast.Inspect(f, func(n ast.Node) bool {
 			if s, ok := n.(*ast.SelectorExpr); ok {

@@ -20,6 +20,7 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-voice/internal/config"
 	"github.com/lowaa/slop-factory/slop-voice/internal/openaispeech"
+	"github.com/lowaa/slop-factory/slop-voice/internal/pisummary"
 	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
 	voiceserver "github.com/lowaa/slop-factory/slop-voice/internal/server"
 	"github.com/lowaa/slop-factory/slop-voice/internal/service"
@@ -31,7 +32,10 @@ const listenAddress = "127.0.0.1:7440"
 
 // Registry is the adapters this build has.
 func Registry() provider.Registry {
-	return provider.Registry{openaispeech.Name: openaispeech.Adapter()}
+	return provider.Registry{
+		openaispeech.Name: openaispeech.Adapter(),
+		pisummary.Name:    pisummary.Adapter(&pisummary.Options{}),
+	}
 }
 
 type app struct {
@@ -62,7 +66,7 @@ func New(o *Options) *cobra.Command {
 	root.PersistentFlags().StringVar(&a.configPath, "config", config.DefaultPath(os.LookupEnv, home), "path to "+config.FileName)
 	cfg := &cobra.Command{Use: "config", Short: "The configuration"}
 	cfg.AddCommand(a.configCheck())
-	root.AddCommand(a.serve(), a.health(), cfg)
+	root.AddCommand(a.serve(), a.health(), a.summarise(), cfg)
 	return root
 }
 

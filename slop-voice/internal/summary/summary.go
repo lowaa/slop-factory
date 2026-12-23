@@ -177,6 +177,9 @@ func fallBack(speech *Speech, err error, text content.Text) (*Speech, error) {
 // ask gets the model's answer.
 func (s *Speaker) ask(ctx context.Context, set *provider.Set, src *Source, p *provider.Prompt) (content.Text, error) {
 	with, profile, err := set.Summariser("")
+	if errors.Is(err, provider.ErrNoProfile) {
+		return content.Text{}, &provider.Error{Kind: config.Summary, Reason: provider.ReasonUnconfigured}
+	}
 	if err != nil {
 		return content.Text{}, err
 	}
