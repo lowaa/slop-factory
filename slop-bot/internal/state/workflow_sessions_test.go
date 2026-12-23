@@ -21,8 +21,11 @@ func TestTheCurrentHolderOfARoleIsItsLatestAgent(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	ctx := t.Context()
-	devs := map[ident.AgentID]string{"dev-a": "dev", "dev-b": "dev", "dev-c": "dev", "rev": "review"}
+	devs := map[ident.AgentID]string{"dev-a": "dev", "dev-b": "dev", "dev-c": "dev", "dev-late": "dev", "rev": "review"}
 	for _, now := range []ident.AgentID{"dev-c", "dev-a", "dev-b"} {
+		// Another dev was recorded after this one first was.
+		f.clock.Advance(time.Minute)
+		require.NoError(t, f.WorkflowSessions.Add(ctx, "dev-late", "1", "dev"))
 		f.clock.Advance(time.Minute)
 		require.NoError(t, f.WorkflowSessions.ReplaceForTicketWithCurrent(ctx, "1", devs,
 			map[ident.AgentID]bool{now: true, "rev": true}))
