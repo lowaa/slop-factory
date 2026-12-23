@@ -58,7 +58,7 @@ Describe 'dev.sh clean'
     Parameters
       'the home folder' "/home/me"
       'the home folder with a slash after it' "/home/me/"
-      'the home folder by way of ..' "/home/me/docs/.."
+      'the home folder through one of its own' "/home/me/docs/.."
       'a link to the home folder' "/link"
       'a folder above the home folder' "/home"
     End

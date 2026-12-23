@@ -120,7 +120,7 @@ func (f *imageFiles) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 }
 
 func (f *imageFiles) serveStored(rw http.ResponseWriter, r *http.Request, id string) {
-	_, body, err := f.store.Get(r.Context(), ident.UserPrincipal(), id)
+	rev, body, err := f.store.Get(r.Context(), ident.UserPrincipal(), id)
 	if errors.Is(err, artifact.ErrMissing) {
 		http.NotFound(rw, r)
 		return
@@ -130,6 +130,11 @@ func (f *imageFiles) serveStored(rw http.ResponseWriter, r *http.Request, id str
 		return
 	}
 	defer func() { _ = body.Close() }()
+	// No token is asked for here, so what agents published isn't served.
+	if rev.Agent != "" {
+		http.NotFound(rw, r)
+		return
+	}
 	head, err := io.ReadAll(io.LimitReader(body, 512))
 	if err != nil {
 		http.Error(rw, "image unavailable", http.StatusInternalServerError)

@@ -7,8 +7,10 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -160,14 +162,18 @@ func TestTheImagePathServesOnlyImages(t *testing.T) {
 	k := newKanbanPage(t, "", nil)
 	private, err := k.d.artifacts.Attach(t.Context(), ident.UserPrincipal(), &artifact.Upload{Title: "notes", Size: 5, Body: strings.NewReader("hello")})
 	require.NoError(t, err)
+	published, err := control.Call(t.Context(), liveAgent(t, k.d, k.p, k.ticket("one").ID), api.ArtifactAddRoute,
+		&api.Upload{Body: strings.NewReader(pngHead)}, control.Query(url.Values{"title": {"shot"}, "size": {strconv.Itoa(len(pngHead))}}))
+	require.NoError(t, err)
 	// Uploaded before images went into the store.
 	old := "0123456789abcdef0123456789abcdef.png"
 	require.NoError(t, os.MkdirAll(k.d.attachmentsDir, 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(k.d.attachmentsDir, old), []byte(pngHead), 0o600))
 	for path, want := range map[string]int{
-		old:                 http.StatusOK,
-		private.ID + ".png": http.StatusNotFound,
-		private.ID:          http.StatusNotFound,
+		old:                   http.StatusOK,
+		private.ID + ".png":   http.StatusNotFound,
+		private.ID:            http.StatusNotFound,
+		published.ID + ".png": http.StatusNotFound,
 		"00000000-0000-4000-8000-000000000000.png": http.StatusNotFound,
 		"..%2fstate.db": http.StatusNotFound,
 	} {
