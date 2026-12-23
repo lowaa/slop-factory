@@ -147,8 +147,8 @@ func TestWorkflowRefusalReasons(t *testing.T) {
 		{"pr already closed", WorkflowTask, StageInReview, &WorkflowCtx{Kind: WorkflowTask, PRs: []PullRequest{{ID: "pr1", Closed: true}}}, WorkflowPRHeadMoved{WorkflowEventBase: sysBase, PR: "pr1", Head: "h2"}, "already merged"},
 		{"pr head same", WorkflowTask, StageInReview, prCtx, WorkflowPRHeadMoved{WorkflowEventBase: sysBase, PR: "pr1", Head: "h1"}, "already has head"},
 		{"pr head moved", WorkflowTask, StageInReview, prCtx, WorkflowPRHeadMoved{WorkflowEventBase: sysBase, PR: "pr1", Head: "h2"}, "not allowed"},
-		{"pr merge before other", WorkflowTask, StageInReview, prCtx, WorkflowPRMerged{WorkflowEventBase: sysBase, PR: "pr1", Head: "h1"}, "cannot merge before"},
-		{"pr merge ok", WorkflowTask, StageInReview, &WorkflowCtx{Kind: WorkflowTask, PRs: []PullRequest{{ID: "pr1", Head: "h1"}}}, WorkflowPRMerged{WorkflowEventBase: sysBase, PR: "pr1", Head: "h1"}, "merge was refused"},
+		{"pr merge done stage", WorkflowTask, StageDone, prCtx, WorkflowPRMerged{WorkflowEventBase: sysBase, PR: "pr1", Head: "h1"}, "not allowed in stage"},
+		{"pr merge ok", WorkflowTask, StageInReview, &WorkflowCtx{Kind: WorkflowTask, PRs: []PullRequest{{ID: "pr1", Head: "h1"}}}, WorkflowPRMerged{WorkflowEventBase: sysBase, PR: "pr1", Head: "h1"}, "not allowed in stage"},
 		{"pr close ok", WorkflowTask, StageInReview, prCtx, WorkflowPRClosed{WorkflowEventBase: sysBase, PR: "pr1"}, "close was refused"},
 		{"unknown event", WorkflowTask, StageDevReady, dev, unknownWorkflowEvent{who: userBase.Who, kind: WorkflowEventKind(99)}, "not allowed"},
 	}
@@ -240,48 +240,50 @@ func TestWorkflowValidation(t *testing.T) {
 	require.NoError(t, CheckWorkflowChange(ch))
 }
 
-func TestLegacyMigratedApprovals(t *testing.T) {
+func TestUnknownHeadRefusedUntilHeadMove(t *testing.T) {
 	t.Parallel()
-	// A migrated reviewing PR has no head; the reviewer's verdict records it.
 	ctx := taskBase()
 	ctx.PRs = []PullRequest{{ID: "pr1"}}
 	tm := machineAt(t, WorkflowTask, StageReviewing, ctx)
-	got := allowed(t, tm.fire(t, approve("rev", map[string]string{"pr1": "h1"})), StageApproved)
+	refused(t, tm.fire(t, approve("rev", map[string]string{"pr1": "h1"})))
+	got := allowed(t, tm.fire(t, moved("pr1", "h1")), StageReviewing)
 	assert.Equal(t, "h1", got.ctx.PRs[0].Head)
+	got = allowed(t, tm.fire(t, approve("rev", map[string]string{"pr1": "h1"})), StageApproved)
 	assert.Equal(t, "h1", got.ctx.Approved["pr1"])
 
-	// A legacy approved PR (sentinel) merges cleanly and records the merged commit.
 	ctx = taskBase()
 	ctx.PRs = []PullRequest{{ID: "pr1"}}
-	ctx.Approved = map[string]string{"pr1": LegacyApproval}
-	tm = machineAt(t, WorkflowTask, StageApproved, ctx)
-	got = allowed(t, tm.fire(t, merged("pr1", "h2")), StageMerging)
-	assert.False(t, got.ctx.MergedWithoutReview)
-	assert.Equal(t, "h2", got.ctx.Approved["pr1"])
-
-	// An unnamed human approval of an unknown head records the legacy sentinel.
 	tm = machineAt(t, WorkflowTask, StageInReview, ctx)
+	refused(t, tm.fire(t, approve("user", nil)))
+	refused(t, tm.fire(t, approve("user", map[string]string{"pr1": "h1"})))
+	got = allowed(t, tm.fire(t, moved("pr1", "h1")), StageInReview)
+	assert.Equal(t, "h1", got.ctx.PRs[0].Head)
 	got = allowed(t, tm.fire(t, approve("user", nil)), StageApproved)
-	assert.Equal(t, LegacyApproval, got.ctx.Approved["pr1"])
+	assert.Equal(t, "h1", got.ctx.Approved["pr1"])
 }
 
 func TestCheckWorkflowCaller(t *testing.T) {
 	t.Parallel()
 	ev := WorkflowReopen{WorkflowEventBase: whyBase(ActorUser, "")}
-	require.ErrorIs(t, CheckWorkflowCaller(ident.Principal{}, "1", ev), ErrInvalidPrincipal)
-	require.ErrorIs(t, CheckWorkflowCaller(ident.UserPrincipal(), "1", nil), ErrInvalid)
-	require.NoError(t, CheckWorkflowCaller(ident.UserPrincipal(), "1", ev))
+	require.ErrorIs(t, CheckWorkflowCaller(ident.Principal{}, "1", "", "", ev), ErrInvalidPrincipal)
+	require.ErrorIs(t, CheckWorkflowCaller(ident.UserPrincipal(), "1", "", "", nil), ErrInvalid)
+	require.NoError(t, CheckWorkflowCaller(ident.UserPrincipal(), "1", "", "", ev))
 	agentEv := WorkflowReopen{WorkflowEventBase: whyBase(ActorAgent, "dev")}
-	require.ErrorIs(t, CheckWorkflowCaller(ident.UserPrincipal(), "1", agentEv), ErrInvalidPrincipal)
+	require.ErrorIs(t, CheckWorkflowCaller(ident.UserPrincipal(), "1", "", "", agentEv), ErrInvalidPrincipal)
 	systemEv := WorkflowReopen{WorkflowEventBase: whyBase(ActorSystem, "")}
-	require.NoError(t, CheckWorkflowCaller(ident.UserPrincipal(), "1", systemEv))
+	require.NoError(t, CheckWorkflowCaller(ident.UserPrincipal(), "1", "", "", systemEv))
 	dev := ident.AgentPrincipal("dev", "1")
-	require.NoError(t, CheckWorkflowCaller(dev, "1", agentEv))
-	require.ErrorIs(t, CheckWorkflowCaller(dev, "1", ev), ErrInvalidPrincipal)
-	require.ErrorIs(t, CheckWorkflowCaller(dev, "1", systemEv), ErrInvalidPrincipal)
-	require.ErrorIs(t, CheckWorkflowCaller(dev, "1", WorkflowReopen{WorkflowEventBase: whyBase(ActorAgent, "rev")}), ErrInvalidPrincipal)
+	require.NoError(t, CheckWorkflowCaller(dev, "1", "", "", agentEv))
+	require.ErrorIs(t, CheckWorkflowCaller(dev, "1", "", "", ev), ErrInvalidPrincipal)
+	require.ErrorIs(t, CheckWorkflowCaller(dev, "1", "", "", systemEv), ErrInvalidPrincipal)
+	require.ErrorIs(t, CheckWorkflowCaller(dev, "1", "", "", WorkflowReopen{WorkflowEventBase: whyBase(ActorAgent, "rev")}), ErrInvalidPrincipal)
+	require.NoError(t, CheckWorkflowCaller(dev, "1", "1", "lead", agentEv))
+	require.ErrorIs(t, CheckWorkflowCaller(dev, "2", "", "", agentEv), ErrInvalidPrincipal)
+	lead := ident.AgentPrincipal("lead", "1")
+	require.NoError(t, CheckWorkflowCaller(lead, "2", "1", "lead", WorkflowReopen{WorkflowEventBase: whyBase(ActorAgent, "lead")}))
+	require.ErrorIs(t, CheckWorkflowCaller(lead, "2", "3", "lead", WorkflowReopen{WorkflowEventBase: whyBase(ActorAgent, "lead")}), ErrInvalidPrincipal)
 	unknown := WorkflowReopen{WorkflowEventBase: WorkflowEventBase{Who: Actor{Kind: ActorUnknown}}}
-	require.ErrorIs(t, CheckWorkflowCaller(dev, "1", unknown), ErrInvalidPrincipal)
+	require.ErrorIs(t, CheckWorkflowCaller(dev, "1", "", "", unknown), ErrInvalidPrincipal)
 	assert.Equal(t, "unknown", callerString(Actor{Kind: ActorUnknown}))
 	assert.Equal(t, "user", callerString(Actor{Kind: ActorUser}))
 	assert.Equal(t, "system", callerString(Actor{Kind: ActorSystem}))
@@ -293,4 +295,42 @@ func TestPREventFieldsFallback(t *testing.T) {
 	pr, head := prEventFields(WorkflowStartWork{WorkflowEventBase: whyBase(ActorUser, "")})
 	assert.Empty(t, pr)
 	assert.Empty(t, head)
+}
+
+func TestTicketStatusForStageAndUpdateGate(t *testing.T) {
+	t.Parallel()
+	for stage, want := range map[Stage]Status{
+		StageDevReady: StatusOpen, StageLeadIntake: StatusOpen,
+		StageDevWorking: StatusInProgress, StageLeadWorking: StatusInProgress,
+		StageInReview: StatusInProgress, StageReviewing: StatusInProgress,
+		StageChangesRequested: StatusInProgress, StageApproved: StatusInProgress, StageMerging: StatusInProgress,
+		StageDone: StatusDone, StageCancelled: StatusCancelled,
+	} {
+		got, err := TicketStatusForStage(stage)
+		require.NoError(t, err)
+		assert.Equal(t, want, got, string(stage))
+	}
+	_, err := TicketStatusForStage(Stage("bogus"))
+	require.ErrorIs(t, err, ErrInvalid)
+
+	cur := &Ticket{ID: "1", Status: StatusInProgress}
+	done, cancelled, open := StatusDone, StatusCancelled, StatusOpen
+	require.NoError(t, CheckWorkflowUpdate(cur, nil))
+	require.NoError(t, CheckWorkflowUpdate(cur, &TicketChange{}))
+	require.NoError(t, CheckWorkflowUpdate(cur, &TicketChange{Status: &open}))
+	for _, to := range []Status{done, cancelled} {
+		err := CheckWorkflowUpdate(cur, &TicketChange{Status: &to})
+		require.ErrorIs(t, err, ErrNotPermitted)
+		assert.Contains(t, err.Error(), "ChangeWorkflow")
+	}
+	finished := &Ticket{ID: "2", Status: StatusDone}
+	for _, to := range []Status{open, StatusInProgress, cancelled} {
+		err := CheckWorkflowUpdate(finished, &TicketChange{Status: &to})
+		require.ErrorIs(t, err, ErrNotPermitted)
+		assert.Contains(t, err.Error(), "ChangeWorkflow")
+	}
+
+	unknown := &WorkflowCtx{Kind: WorkflowTask, PRs: []PullRequest{{ID: "pr1"}}}
+	why := userApproveReason(WorkflowTask, StageInReview, unknown, WorkflowApprove{WorkflowEventBase: whyBase(ActorUser, "")})
+	assert.Contains(t, why, "head is unknown")
 }

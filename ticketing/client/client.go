@@ -314,6 +314,17 @@ func (c *Client) EnsureWorkflow(ctx context.Context, by ident.Principal, w *tick
 	return api.DecodeWorkflow(out.GetWorkflow()), nil
 }
 
+// ImportWorkflow implements tickets.TicketingSystem.
+func (c *Client) ImportWorkflow(ctx context.Context, by ident.Principal, w *tickets.Workflow) (*tickets.Workflow, error) {
+	out, err := write(ctx, c.rpc.ImportWorkflow, &pb.ImportWorkflowRequest{
+		RequestId: requestID(ctx), By: api.EncodePrincipal(by), Workflow: api.EncodeWorkflow(w),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return api.DecodeWorkflow(out.GetWorkflow()), nil
+}
+
 // ChangeWorkflow implements tickets.TicketingSystem.
 func (c *Client) ChangeWorkflow(ctx context.Context, by ident.Principal, id ident.TicketID, change *tickets.WorkflowChange) (*tickets.WorkflowResult, error) {
 	out, err := write(ctx, c.rpc.ChangeWorkflow, &pb.ChangeWorkflowRequest{

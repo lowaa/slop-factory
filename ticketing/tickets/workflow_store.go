@@ -102,10 +102,10 @@ func checkWorkflowStage(kind WorkflowKind, stage Stage) (WorkflowKind, error) {
 }
 
 // CheckWorkflowCaller keeps the event's actor tied to the authenticated
-// principal: an agent may only report events as itself, and a user may report
-// a person's or the system's event (the scheduler and forge calls come through
-// the user). It guards against a confused or misused token, not a malicious one.
-func CheckWorkflowCaller(by ident.Principal, ticket ident.TicketID, ev WorkflowEvent) error {
+// principal and the ticket this workflow concerns: an agent may only report
+// events as itself and only on its own ticket or its child's as lead; a user
+// may report a person's or the system's event.
+func CheckWorkflowCaller(by ident.Principal, ticket, parent ident.TicketID, lead ident.AgentID, ev WorkflowEvent) error {
 	if !by.Valid() {
 		return fmt.Errorf("%w: %s", ErrInvalidPrincipal, by)
 	}
@@ -122,8 +122,49 @@ func CheckWorkflowCaller(by ident.Principal, ticket ident.TicketID, ev WorkflowE
 		if caller.Kind != ActorAgent || caller.Agent != by.Agent {
 			return fmt.Errorf("%w: %s may not report a workflow event as %s", ErrInvalidPrincipal, by, callerString(caller))
 		}
+		own := by.Ticket == ticket
+		childLead := parent != "" && by.Ticket == parent && (lead == "" || caller.Agent == lead)
+		if !own && !childLead {
+			return fmt.Errorf("%w: %s is not on ticket %s or its child's parent", ErrInvalidPrincipal, by, ticket)
+		}
 	}
 	return nil
+}
+
+// TicketStatusForStage maps a workflow stage to the ticket status it stands
+// for. Active waiting stages are open, active work/review stages in progress,
+// and the terminal stages are done and cancelled.
+func TicketStatusForStage(stage Stage) (Status, error) {
+	switch stage {
+	case StageDevReady, StageLeadIntake:
+		return StatusOpen, nil
+	case StageDevWorking, StageLeadWorking, StageInReview, StageReviewing,
+		StageChangesRequested, StageApproved, StageMerging:
+		return StatusInProgress, nil
+	case StageDone:
+		return StatusDone, nil
+	case StageCancelled:
+		return StatusCancelled, nil
+	default:
+		return "", fmt.Errorf("%w: unknown workflow stage %q", ErrInvalid, stage)
+	}
+}
+
+// CheckWorkflowUpdate refuses a ticket Update that would move a workflow
+// ticket's status to done or cancelled, or reopen a finished one: the chart
+// owns those moves, so ChangeWorkflow must make them with the stage.
+func CheckWorkflowUpdate(cur *Ticket, change *TicketChange) error {
+	if change == nil || change.Status == nil {
+		return nil
+	}
+	to := *change.Status
+	toTerminal := to == StatusDone || to == StatusCancelled
+	fromTerminal := cur.Status.Terminal() && to != cur.Status
+	if !toTerminal && !fromTerminal {
+		return nil
+	}
+	return fmt.Errorf("%w: ticket %s is in the team workflow; use ChangeWorkflow (mark_done, cancel or reopen) instead of Update for status %s",
+		ErrNotPermitted, cur.ID, to)
 }
 
 func callerString(a Actor) string {

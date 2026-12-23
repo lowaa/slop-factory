@@ -1,6 +1,7 @@
 package local_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -139,4 +140,31 @@ func TestEnsureWorkflowReplayTimestampsAndEvent(t *testing.T) {
 	require.NoError(t, s.DB().Reader().NewRaw("SELECT count(*) FROM events WHERE ticket_id = ? AND kind = ?",
 		other.ID, string(tickets.EventWorkflow)).Scan(t.Context(), &events))
 	require.Equal(t, 1, events)
+}
+
+func TestWorkflowContextJSONUsesLowerSnakeKeys(t *testing.T) {
+	t.Parallel()
+	b := newBackend(t, &tickets.Config{})
+	s := b.open(t)
+	user := ident.UserPrincipal()
+	tk, err := s.Create(t.Context(), user, &tickets.NewTicket{Title: "json tags", Status: tickets.StatusOpen})
+	require.NoError(t, err)
+	_, err = s.ImportWorkflow(t.Context(), user, &tickets.Workflow{
+		Ticket: tk.ID, Stage: tickets.StageReviewing,
+		Ctx: tickets.WorkflowCtx{
+			Kind: tickets.WorkflowTask, Lead: "lead", Dev: "dev", Reviewer: "rev",
+			Workers: []ident.AgentID{"dev"}, PRs: []tickets.PullRequest{{ID: "pr1", Head: "h1"}},
+			Approved: map[string]string{"pr1": "h1"}, NoPRReason: "why",
+		},
+	})
+	require.NoError(t, err)
+	var raw string
+	require.NoError(t, s.DB().Reader().NewRaw("SELECT ctx FROM workflows WHERE ticket_id = ?", tk.ID).Scan(t.Context(), &raw))
+	for _, key := range []string{`"kind"`, `"lead"`, `"dev"`, `"reviewer"`, `"workers"`, `"prs"`, `"approved"`, `"no_pr_reason"`} {
+		require.Contains(t, raw, key)
+	}
+	for _, key := range []string{`"Kind"`, `"Lead"`, `"Dev"`, `"Workers"`, `"PRs"`, `"Approved"`} {
+		require.NotContains(t, raw, key)
+	}
+	require.True(t, strings.HasPrefix(raw, "{"))
 }

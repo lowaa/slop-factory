@@ -13,7 +13,7 @@ Context: `Lead`/`Dev`/`Reviewer` are current recorded owners; `Workers` is
 every agent id recorded while working the task in the dev role (appointed dev,
 start, resume, submit or dev cancel) plus any lead who took over that work;
 survives replacement, harness moves and reopen; `PRs` are the ticket's PRs;
-`Approved` stores the approved commit per PR (migrated tickets use `*` as `LegacyApproval` when no commit hash existed); `MergedWithoutReview` remembers
+`Approved` stores the approved commit per PR; `MergedWithoutReview` remembers
 an unapproved merge; `OpenChildren` lists an epic's open children.
 
 Who: `dev`/`reviewer`/`lead` are the recorded owners (`reviewer` not in

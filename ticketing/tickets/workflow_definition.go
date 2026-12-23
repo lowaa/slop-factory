@@ -332,7 +332,7 @@ func reviewedMatches(c *WorkflowCtx, ev WorkflowEvent) bool {
 			if head != p.MergedHead && head != p.Head {
 				return false
 			}
-		} else if p.Closed || p.Head != "" && head != p.Head {
+		} else if p.Closed || p.Head == "" || head != p.Head {
 			return false
 		}
 		named[id] = true
@@ -345,11 +345,23 @@ func reviewedMatches(c *WorkflowCtx, ev WorkflowEvent) bool {
 	return true
 }
 
+func openHeadsKnown(prs []PullRequest) bool {
+	for _, p := range prs {
+		if !p.Merged && !p.Closed && p.Head == "" {
+			return false
+		}
+	}
+	return true
+}
+
 func gApprove(kind WorkflowKind, merged bool) workflowGuard {
 	return g("approve", func(c *WorkflowCtx, ev WorkflowEvent, in workflowView) bool {
 		if actorUser(ev) {
 			if e := ev.(WorkflowApprove); len(e.Reviewed) > 0 {
 				return allPRsMerged(c.PRs) == merged && reviewedMatches(c, ev)
+			}
+			if !openHeadsKnown(c.PRs) {
+				return false
 			}
 			return allPRsMerged(c.PRs) == merged
 		}
@@ -365,23 +377,14 @@ func gApprove(kind WorkflowKind, merged bool) workflowGuard {
 	})
 }
 
-var aApprove = a("record approved commits", func(c *WorkflowCtx, ev WorkflowEvent, _ workflowOut) {
-	e := ev.(WorkflowApprove)
+var aApprove = a("record approved commits", func(c *WorkflowCtx, _ WorkflowEvent, _ workflowOut) {
 	c.clearApproval()
 	if len(c.PRs) == 0 {
 		return
 	}
 	c.Approved = make(map[string]string, len(c.PRs))
-	for i, p := range c.PRs {
-		head := p.Head
-		if head == "" && e.Reviewed[p.ID] != "" {
-			head = e.Reviewed[p.ID]
-			c.PRs[i].Head = head
-		}
-		if head == "" && !p.Merged && !p.Closed {
-			head = LegacyApproval
-		}
-		c.Approved[p.ID] = head
+	for _, p := range c.PRs {
+		c.Approved[p.ID] = p.Head
 	}
 })
 
@@ -508,14 +511,7 @@ func allPRsMerged(prs []PullRequest) bool {
 
 var aRecordPRMerged = a("record merged PR", func(c *WorkflowCtx, ev WorkflowEvent, out workflowOut) {
 	e := ev.(WorkflowPRMerged)
-	approved := ""
-	if c.Approved != nil {
-		approved = c.Approved[e.PR]
-	}
-	reviewed := approved != "" && (approved == e.Head || approved == LegacyApproval)
-	if reviewed && approved == LegacyApproval {
-		c.Approved[e.PR] = e.Head
-	}
+	reviewed := c.Approved != nil && c.Approved[e.PR] != "" && c.Approved[e.PR] == e.Head
 	if i, found := c.findPR(e.PR); found {
 		c.PRs[i].Merged = true
 		c.PRs[i].MergedHead = e.Head

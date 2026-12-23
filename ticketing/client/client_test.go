@@ -207,6 +207,14 @@ func TestCallsCarryTheirArguments(t *testing.T) {
 			func(got any) { assert.Equal(t, ident.TicketID("7"), got.(*tickets.Workflow).Ticket) },
 		},
 		{
+			"ImportWorkflow", &pb.ImportWorkflowResponse{Workflow: &pb.Workflow{Ticket: "7", Stage: string(tickets.StageReviewing)}},
+			func() (any, error) {
+				return c.ImportWorkflow(ctx, by, wf)
+			},
+			&pb.ImportWorkflowRequest{RequestId: "r1", By: me, Workflow: api.EncodeWorkflow(wf)},
+			func(got any) { assert.Equal(t, ident.TicketID("7"), got.(*tickets.Workflow).Ticket) },
+		},
+		{
 			"ChangeWorkflow", &pb.ChangeWorkflowResponse{Result: &pb.WorkflowResult{
 				Workflow: &pb.Workflow{Ticket: "7", Stage: string(tickets.StageDevWorking)},
 				Effects:  []string{string(tickets.EffectStopLiveAgents)},

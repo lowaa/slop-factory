@@ -1,15 +1,15 @@
 {
-  "functions": 601,
+  "functions": 624,
   "cyclomatic": {
     "threshold": 15,
-    "mean": 3.27,
+    "mean": 3.3,
     "p90": 8,
     "max": 15,
     "over_threshold": 0
   },
   "cognitive": {
     "threshold": 20,
-    "mean": 2.51,
+    "mean": 2.52,
     "p90": 8,
     "max": 19,
     "over_threshold": 0
@@ -17,17 +17,17 @@
   "longest": [
     {
       "file": "conformance/workflow.go",
-      "function": "workflowEnsure",
-      "lines": 77,
-      "cyclomatic": 4,
-      "cognitive": 3
+      "function": "workflowTaskChart",
+      "lines": 84,
+      "cyclomatic": 1,
+      "cognitive": 0
     },
     {
       "file": "conformance/workflow.go",
-      "function": "workflowTaskChart",
+      "function": "workflowTicketStatus",
       "lines": 71,
-      "cyclomatic": 1,
-      "cognitive": 0
+      "cyclomatic": 2,
+      "cognitive": 1
     },
     {
       "file": "conformance/workflow.go",
@@ -35,6 +35,20 @@
       "lines": 62,
       "cyclomatic": 1,
       "cognitive": 0
+    },
+    {
+      "file": "conformance/workflow.go",
+      "function": "workflowLegacyAndLinksRun",
+      "lines": 55,
+      "cyclomatic": 1,
+      "cognitive": 0
+    },
+    {
+      "file": "conformance/workflow.go",
+      "function": "ensurePermissions",
+      "lines": 52,
+      "cyclomatic": 3,
+      "cognitive": 2
     },
     {
       "file": "conformance/workflow.go",
@@ -58,32 +72,18 @@
       "cognitive": 9
     },
     {
+      "file": "local/workflow.go",
+      "function": "(*System).ChangeWorkflow",
+      "lines": 48,
+      "cyclomatic": 11,
+      "cognitive": 18
+    },
+    {
       "file": "tickets/workflow_definition.go",
       "function": "taskTransitions",
       "lines": 48,
       "cyclomatic": 7,
       "cognitive": 6
-    },
-    {
-      "file": "conformance/claims.go",
-      "function": "testClaimOneMachine",
-      "lines": 46,
-      "cyclomatic": 1,
-      "cognitive": 0
-    },
-    {
-      "file": "conformance/crud.go",
-      "function": "testUpdate",
-      "lines": 46,
-      "cyclomatic": 2,
-      "cognitive": 1
-    },
-    {
-      "file": "conformance/feed.go",
-      "function": "testFeedUnblocked",
-      "lines": 46,
-      "cyclomatic": 1,
-      "cognitive": 0
     }
   ]
 }

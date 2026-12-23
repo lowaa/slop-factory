@@ -212,6 +212,9 @@ func userApproveReason(kind WorkflowKind, stage Stage, c *WorkflowCtx, ev Workfl
 	if e, ok := ev.(WorkflowApprove); ok && len(e.Reviewed) > 0 && !reviewedMatches(c, ev) {
 		return "approved commits do not match the current PR heads (the PR moved or was not approved)"
 	}
+	if e, ok := ev.(WorkflowApprove); ok && len(e.Reviewed) == 0 && !openHeadsKnown(c.PRs) {
+		return "a PR head is unknown; name the commits reviewed or have slop-bot report the head first"
+	}
 	return "approve was refused"
 }
 
@@ -451,12 +454,7 @@ func prChangeReason(kind WorkflowEventKind, stage Stage, c *WorkflowCtx, p PullR
 		}
 		return fmt.Sprintf("PR %s head move is not allowed in stage %s", p.ID, stage)
 	case WorkflowEventPRMerged:
-		for _, other := range c.PRs {
-			if other.ID != p.ID && !other.Merged {
-				return fmt.Sprintf("PR %s cannot merge before the other PRs (%s is open)", p.ID, other.ID)
-			}
-		}
-		return fmt.Sprintf("PR %s merge was refused", p.ID)
+		return fmt.Sprintf("PR %s merge is not allowed in stage %s", p.ID, stage)
 	default:
 		return fmt.Sprintf("PR %s close was refused", p.ID)
 	}

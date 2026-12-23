@@ -74,6 +74,9 @@ const (
 	// TicketingServiceEnsureWorkflowProcedure is the fully-qualified name of the TicketingService's
 	// EnsureWorkflow RPC.
 	TicketingServiceEnsureWorkflowProcedure = "/sloptickets.v1.TicketingService/EnsureWorkflow"
+	// TicketingServiceImportWorkflowProcedure is the fully-qualified name of the TicketingService's
+	// ImportWorkflow RPC.
+	TicketingServiceImportWorkflowProcedure = "/sloptickets.v1.TicketingService/ImportWorkflow"
 	// TicketingServiceChangeWorkflowProcedure is the fully-qualified name of the TicketingService's
 	// ChangeWorkflow RPC.
 	TicketingServiceChangeWorkflowProcedure = "/sloptickets.v1.TicketingService/ChangeWorkflow"
@@ -111,6 +114,7 @@ type TicketingServiceClient interface {
 	RemoveBlocker(context.Context, *connect.Request[RemoveBlockerRequest]) (*connect.Response[RemoveBlockerResponse], error)
 	GetWorkflow(context.Context, *connect.Request[GetWorkflowRequest]) (*connect.Response[GetWorkflowResponse], error)
 	EnsureWorkflow(context.Context, *connect.Request[EnsureWorkflowRequest]) (*connect.Response[EnsureWorkflowResponse], error)
+	ImportWorkflow(context.Context, *connect.Request[ImportWorkflowRequest]) (*connect.Response[ImportWorkflowResponse], error)
 	ChangeWorkflow(context.Context, *connect.Request[ChangeWorkflowRequest]) (*connect.Response[ChangeWorkflowResponse], error)
 	ClaimTicket(context.Context, *connect.Request[ClaimTicketRequest]) (*connect.Response[ClaimTicketResponse], error)
 	ReleaseTicket(context.Context, *connect.Request[ReleaseTicketRequest]) (*connect.Response[ReleaseTicketResponse], error)
@@ -219,6 +223,12 @@ func NewTicketingServiceClient(httpClient connect.HTTPClient, baseURL string, op
 			connect.WithSchema(ticketingServiceMethods.ByName("EnsureWorkflow")),
 			connect.WithClientOptions(opts...),
 		),
+		importWorkflow: connect.NewClient[ImportWorkflowRequest, ImportWorkflowResponse](
+			httpClient,
+			baseURL+TicketingServiceImportWorkflowProcedure,
+			connect.WithSchema(ticketingServiceMethods.ByName("ImportWorkflow")),
+			connect.WithClientOptions(opts...),
+		),
 		changeWorkflow: connect.NewClient[ChangeWorkflowRequest, ChangeWorkflowResponse](
 			httpClient,
 			baseURL+TicketingServiceChangeWorkflowProcedure,
@@ -268,6 +278,7 @@ type ticketingServiceClient struct {
 	removeBlocker                *connect.Client[RemoveBlockerRequest, RemoveBlockerResponse]
 	getWorkflow                  *connect.Client[GetWorkflowRequest, GetWorkflowResponse]
 	ensureWorkflow               *connect.Client[EnsureWorkflowRequest, EnsureWorkflowResponse]
+	importWorkflow               *connect.Client[ImportWorkflowRequest, ImportWorkflowResponse]
 	changeWorkflow               *connect.Client[ChangeWorkflowRequest, ChangeWorkflowResponse]
 	claimTicket                  *connect.Client[ClaimTicketRequest, ClaimTicketResponse]
 	releaseTicket                *connect.Client[ReleaseTicketRequest, ReleaseTicketResponse]
@@ -345,6 +356,11 @@ func (c *ticketingServiceClient) EnsureWorkflow(ctx context.Context, req *connec
 	return c.ensureWorkflow.CallUnary(ctx, req)
 }
 
+// ImportWorkflow calls sloptickets.v1.TicketingService.ImportWorkflow.
+func (c *ticketingServiceClient) ImportWorkflow(ctx context.Context, req *connect.Request[ImportWorkflowRequest]) (*connect.Response[ImportWorkflowResponse], error) {
+	return c.importWorkflow.CallUnary(ctx, req)
+}
+
 // ChangeWorkflow calls sloptickets.v1.TicketingService.ChangeWorkflow.
 func (c *ticketingServiceClient) ChangeWorkflow(ctx context.Context, req *connect.Request[ChangeWorkflowRequest]) (*connect.Response[ChangeWorkflowResponse], error) {
 	return c.changeWorkflow.CallUnary(ctx, req)
@@ -390,6 +406,7 @@ type TicketingServiceHandler interface {
 	RemoveBlocker(context.Context, *connect.Request[RemoveBlockerRequest]) (*connect.Response[RemoveBlockerResponse], error)
 	GetWorkflow(context.Context, *connect.Request[GetWorkflowRequest]) (*connect.Response[GetWorkflowResponse], error)
 	EnsureWorkflow(context.Context, *connect.Request[EnsureWorkflowRequest]) (*connect.Response[EnsureWorkflowResponse], error)
+	ImportWorkflow(context.Context, *connect.Request[ImportWorkflowRequest]) (*connect.Response[ImportWorkflowResponse], error)
 	ChangeWorkflow(context.Context, *connect.Request[ChangeWorkflowRequest]) (*connect.Response[ChangeWorkflowResponse], error)
 	ClaimTicket(context.Context, *connect.Request[ClaimTicketRequest]) (*connect.Response[ClaimTicketResponse], error)
 	ReleaseTicket(context.Context, *connect.Request[ReleaseTicketRequest]) (*connect.Response[ReleaseTicketResponse], error)
@@ -494,6 +511,12 @@ func NewTicketingServiceHandler(svc TicketingServiceHandler, opts ...connect.Han
 		connect.WithSchema(ticketingServiceMethods.ByName("EnsureWorkflow")),
 		connect.WithHandlerOptions(opts...),
 	)
+	ticketingServiceImportWorkflowHandler := connect.NewUnaryHandler(
+		TicketingServiceImportWorkflowProcedure,
+		svc.ImportWorkflow,
+		connect.WithSchema(ticketingServiceMethods.ByName("ImportWorkflow")),
+		connect.WithHandlerOptions(opts...),
+	)
 	ticketingServiceChangeWorkflowHandler := connect.NewUnaryHandler(
 		TicketingServiceChangeWorkflowProcedure,
 		svc.ChangeWorkflow,
@@ -554,6 +577,8 @@ func NewTicketingServiceHandler(svc TicketingServiceHandler, opts ...connect.Han
 			ticketingServiceGetWorkflowHandler.ServeHTTP(w, r)
 		case TicketingServiceEnsureWorkflowProcedure:
 			ticketingServiceEnsureWorkflowHandler.ServeHTTP(w, r)
+		case TicketingServiceImportWorkflowProcedure:
+			ticketingServiceImportWorkflowHandler.ServeHTTP(w, r)
 		case TicketingServiceChangeWorkflowProcedure:
 			ticketingServiceChangeWorkflowHandler.ServeHTTP(w, r)
 		case TicketingServiceClaimTicketProcedure:
@@ -627,6 +652,10 @@ func (UnimplementedTicketingServiceHandler) GetWorkflow(context.Context, *connec
 
 func (UnimplementedTicketingServiceHandler) EnsureWorkflow(context.Context, *connect.Request[EnsureWorkflowRequest]) (*connect.Response[EnsureWorkflowResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("sloptickets.v1.TicketingService.EnsureWorkflow is not implemented"))
+}
+
+func (UnimplementedTicketingServiceHandler) ImportWorkflow(context.Context, *connect.Request[ImportWorkflowRequest]) (*connect.Response[ImportWorkflowResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("sloptickets.v1.TicketingService.ImportWorkflow is not implemented"))
 }
 
 func (UnimplementedTicketingServiceHandler) ChangeWorkflow(context.Context, *connect.Request[ChangeWorkflowRequest]) (*connect.Response[ChangeWorkflowResponse], error) {

@@ -59,6 +59,9 @@ service TicketingService {
   rpc EnsureWorkflow(EnsureWorkflowRequest) returns (EnsureWorkflowResponse) {
     option (access) = ACCESS_WRITE;
   }
+  rpc ImportWorkflow(ImportWorkflowRequest) returns (ImportWorkflowResponse) {
+    option (access) = ACCESS_WRITE;
+  }
   rpc ChangeWorkflow(ChangeWorkflowRequest) returns (ChangeWorkflowResponse) {
     option (access) = ACCESS_WRITE;
   }
@@ -421,6 +424,16 @@ message EnsureWorkflowRequest {
 }
 
 message EnsureWorkflowResponse {
+  Workflow workflow = 1;
+}
+
+message ImportWorkflowRequest {
+  string request_id = 1;
+  Principal by = 2;
+  Workflow workflow = 3;
+}
+
+message ImportWorkflowResponse {
   Workflow workflow = 1;
 }
 

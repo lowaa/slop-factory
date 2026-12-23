@@ -1,12 +1,12 @@
 # Statement coverage: <package> <percent>, then the total. Written by
 # quality.sh; see dev-tools/quality/README.md.
 ./api 100.0
-./client 97.6
-./conformance 99.5
+./client 97.7
+./conformance 99.6
 ./ident 100.0
 ./internal/feedrun 100.0
 ./local 98.9
-./memory 99.3
+./memory 99.4
 ./sqlitex 97.5
 ./sqlitex/sqlitextest 100.0
 ./tickets 100.0

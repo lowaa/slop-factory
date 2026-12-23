@@ -144,10 +144,15 @@ type TicketingSystem interface {
 	// GetWorkflow returns the ticket's workflow with OpenChildren filled from
 	// its child tickets, or ErrNotFound when it has no workflow row.
 	GetWorkflow(ctx context.Context, id ident.TicketID) (*Workflow, error)
-	// EnsureWorkflow creates a workflow row for the ticket if it has none and
-	// returns the existing or newly written row. It never overwrites an
-	// existing row, so creation and migration can safely run it again.
+	// EnsureWorkflow creates a workflow row at its first stage for a ticket
+	// with none (user only) and returns the existing or newly written row.
+	// Creation records only the lead and links; ImportWorkflow is the
+	// later-stage call for migrations.
 	EnsureWorkflow(ctx context.Context, by ident.Principal, w *Workflow) (*Workflow, error)
+	// ImportWorkflow inserts a workflow at any stage with its recorded context
+	// for migrations (user only, insert-only); it never overwrites a row or
+	// changes the ticket's status.
+	ImportWorkflow(ctx context.Context, by ident.Principal, w *Workflow) (*Workflow, error)
 	// ChangeWorkflow runs the ticket's workflow event through the chart and
 	// saves the new stage, the hand-over/outbox message (when given), and the
 	// workflow ticket event in one transaction. OpenChildren is read from the

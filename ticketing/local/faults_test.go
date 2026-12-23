@@ -89,7 +89,7 @@ func TestAnyFailedStatementFailsTheWholeCall(t *testing.T) {
 	require.NoError(t, err)
 	_, err = s.AddToken(t.Context(), &local.Token{User: "aaron", Machine: "m1"}, "hash")
 	require.NoError(t, err)
-	_, err = s.EnsureWorkflow(t.Context(), user, &tickets.Workflow{
+	_, err = s.ImportWorkflow(t.Context(), user, &tickets.Workflow{
 		Ticket: "1", Stage: tickets.StageDevReady,
 		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Lead: "lead", Dev: "builder"},
 	})
@@ -168,9 +168,9 @@ func TestAnyFailedStatementFailsTheWholeCall(t *testing.T) {
 			return err
 		},
 		"change workflow": func(s *store) error {
-			_, err := s.m1.ChangeWorkflow(ctx, agent, "1", &tickets.WorkflowChange{
-				Event: tickets.WorkflowStartWork{WorkflowEventBase: tickets.WorkflowEventBase{
-					Who: tickets.Actor{Kind: tickets.ActorAgent, Agent: "builder"},
+			_, err := s.m1.ChangeWorkflow(ctx, user, "1", &tickets.WorkflowChange{
+				Event: tickets.WorkflowMarkDone{WorkflowEventBase: tickets.WorkflowEventBase{
+					Who: tickets.Actor{Kind: tickets.ActorUser},
 				}},
 				Message: &tickets.NewWorkflowMessage{Kind: "handover", Body: "go"},
 			})
