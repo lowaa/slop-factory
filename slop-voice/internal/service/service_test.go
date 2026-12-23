@@ -62,7 +62,7 @@ synthesis: {say: {adapter: engine, model: m, voices: [a]}}
 turn_detection: {turn: {adapter: engine, model: m}}
 `), &config.Source{Adapters: r.Infos()})
 	require.NoError(t, err)
-	return service.New(&service.Options{Config: c, Registry: r, Logger: slog.New(slog.DiscardHandler), Clock: o.clock})
+	return service.New(&service.Options{Config: c, Builder: &provider.Builder{Registry: r}, Logger: slog.New(slog.DiscardHandler), Clock: o.clock})
 }
 
 func ok(context.Context) error { return nil }
@@ -71,7 +71,7 @@ func TestReadinessFollowsLoadingAndClosing(t *testing.T) {
 	t.Parallel()
 	e := &engine{ready: ok}
 	s := start(t, e, &options{selected: both})
-	_, err := s.Set()
+	_, err := s.Acquire()
 	require.ErrorIs(t, err, service.ErrLoading)
 	r := s.Readiness(t.Context())
 	assert.False(t, r.Ready)
@@ -82,10 +82,11 @@ func TestReadinessFollowsLoadingAndClosing(t *testing.T) {
 	r = s.Readiness(t.Context())
 	assert.True(t, r.Ready, "the detectors are optional")
 	assert.Equal(t, &service.Component{State: service.Ready}, r.Components[config.Synthesis])
-	set, err := s.Set()
+	set, err := s.Acquire()
 	require.NoError(t, err)
 	_, _, err = set.Transcriber("")
 	require.NoError(t, err)
+	set.Release()
 
 	require.NoError(t, s.Close())
 	require.NoError(t, s.Close())
@@ -179,7 +180,7 @@ func TestACancelledLoadLeavesNothing(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	s := start(t, &engine{ready: ok}, &options{selected: both, build: func(context.Context, *config.Profile) error { cancel(); return nil }})
 	require.ErrorIs(t, s.Load(ctx), context.Canceled)
-	_, err := s.Set()
+	_, err := s.Acquire()
 	require.ErrorIs(t, err, service.ErrLoading)
 	require.NoError(t, s.Close())
 }

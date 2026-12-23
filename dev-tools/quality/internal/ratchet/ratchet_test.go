@@ -15,7 +15,7 @@ import (
 )
 
 // fakeMetric is a measure of one number, lower is better. It decides
-// nothing the test doesn't give it: Compare and Prune return the result
+// nothing the test doesn't give it: Compare, Prune and Sync return the result
 // and value the test set, and record what they were called with.
 type fakeMetric struct {
 	gated      bool
@@ -23,6 +23,7 @@ type fakeMetric struct {
 	measureErr error
 	result     *ratchet.Result
 	pruned     int
+	synced     int
 
 	comparedBase, comparedCur int
 	compared                  bool
@@ -43,6 +44,7 @@ func (f *fakeMetric) Compare(base, cur int) *ratchet.Result {
 	return f.result
 }
 func (f *fakeMetric) Prune(_, _ int) int { return f.pruned }
+func (f *fakeMetric) Sync(_, _ int) int  { return f.synced }
 func (f *fakeMetric) Encode(s int) ([]byte, error) {
 	return []byte(strconv.Itoa(s) + "\n"), nil
 }
@@ -70,7 +72,7 @@ func newEnv(t *testing.T, mode ratchet.Mode, baseline string) *env {
 	return &env{
 		runner: &ratchet.Runner{
 			Mode: mode, BaselineDir: dir, ReportDir: filepath.Join(t.TempDir(), "reports"),
-			PruneCmd: "proj/quality.sh --prune", Out: out,
+			SyncCmd: "proj/quality.sh --sync", Out: out,
 		},
 		out: out,
 	}
@@ -95,7 +97,7 @@ func TestCheckFailsOnARegression(t *testing.T) {
 	assert.Equal(t, "5\n", e.baseline(t), "a check never writes")
 }
 
-func TestCheckPassesAnImprovementWithAPruneHint(t *testing.T) {
+func TestCheckPassesAnImprovementAndSaysToLeaveItForTheWeeklyRun(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, ratchet.Check, "5\n")
 	m := &fakeMetric{gated: true, current: 4, result: &ratchet.Result{Improvements: []string{"x: 4, baseline 5"}}}
@@ -103,7 +105,67 @@ func TestCheckPassesAnImprovementWithAPruneHint(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, failed)
 	assert.Contains(t, e.out.String(), "fake improved: x: 4, baseline 5")
-	assert.Contains(t, e.out.String(), "proj/quality.sh --prune")
+	assert.Contains(t, e.out.String(), "leave quality_baseline/ as it is: the weekly quality-prune run on main records improvements")
+	assert.NotContains(t, e.out.String(), "--prune")
+	assert.NotContains(t, e.out.String(), "--sync")
+}
+
+func TestCheckFailsOnAnUnrecordedChangeWithASyncHint(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, ratchet.Check, "5\n")
+	m := &fakeMetric{gated: true, current: 5, result: &ratchet.Result{Unrecorded: []string{"./p: gone"}}}
+	failed, err := ratchet.Run(e.runner, m)
+	require.NoError(t, err)
+	assert.True(t, failed)
+	assert.Contains(t, e.out.String(), "fake unrecorded: ./p: gone")
+	assert.Contains(t, e.out.String(), "record the package change in this pull request: proj/quality.sh --sync")
+	assert.Equal(t, "5\n", e.baseline(t), "a check never writes")
+}
+
+func TestSyncWritesTheSyncedBaselineAndStillFailsOnARegression(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, ratchet.Sync, "5\n")
+	m := &fakeMetric{gated: true, current: 6, pruned: 1, synced: 7, result: &ratchet.Result{
+		Regressions: []string{"y"}, Unrecorded: []string{"./p: new"},
+	}}
+	failed, err := ratchet.Run(e.runner, m)
+	require.NoError(t, err)
+	assert.True(t, failed)
+	assert.Equal(t, "7\n", e.baseline(t), "Sync's value, not Prune's")
+	assert.Contains(t, e.out.String(), "fake recorded: ./p: new")
+	assert.NotContains(t, e.out.String(), "--sync", "no hint to run what just ran")
+}
+
+func TestSyncPassesWhenItOnlyRecords(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, ratchet.Sync, "5\n")
+	m := &fakeMetric{gated: true, current: 5, synced: 4, result: &ratchet.Result{Unrecorded: []string{"./p: gone"}}}
+	failed, err := ratchet.Run(e.runner, m)
+	require.NoError(t, err)
+	assert.False(t, failed)
+	assert.Equal(t, "4\n", e.baseline(t))
+}
+
+func TestSyncLeavesAnUnchangedBaselineUnwritten(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, ratchet.Sync, "5\n")
+	m := &fakeMetric{gated: true, current: 4, synced: 5, result: &ratchet.Result{Improvements: []string{"x"}}}
+	failed, err := ratchet.Run(e.runner, m)
+	require.NoError(t, err)
+	assert.False(t, failed)
+	assert.NotContains(t, e.out.String(), "wrote")
+	assert.Equal(t, "5\n", e.baseline(t))
+}
+
+func TestPruneRecordsUnrecordedChangesWithoutFailing(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, ratchet.Prune, "5\n")
+	m := &fakeMetric{gated: true, current: 4, pruned: 4, result: &ratchet.Result{Unrecorded: []string{"./p: new"}}}
+	failed, err := ratchet.Run(e.runner, m)
+	require.NoError(t, err)
+	assert.False(t, failed)
+	assert.Equal(t, "4\n", e.baseline(t))
+	assert.Contains(t, e.out.String(), "fake recorded: ./p: new")
 }
 
 func TestWarningsNeverFail(t *testing.T) {
@@ -118,7 +180,7 @@ func TestWarningsNeverFail(t *testing.T) {
 
 func TestAMissingGatedBaselineIsAnError(t *testing.T) {
 	t.Parallel()
-	for _, mode := range []ratchet.Mode{ratchet.Check, ratchet.Prune} {
+	for _, mode := range []ratchet.Mode{ratchet.Check, ratchet.Prune, ratchet.Sync} {
 		e := newEnv(t, mode, "")
 		_, err := ratchet.Run(e.runner, &fakeMetric{gated: true})
 		assert.ErrorIs(t, err, ratchet.ErrNoBaseline, mode)
@@ -205,7 +267,7 @@ func TestEncodeJSON(t *testing.T) {
 
 func TestParseMode(t *testing.T) {
 	t.Parallel()
-	for _, s := range []string{"check", "prune", "rebaseline", "report"} {
+	for _, s := range []string{"check", "prune", "sync", "rebaseline", "report"} {
 		m, err := ratchet.ParseMode(s)
 		require.NoError(t, err)
 		assert.Equal(t, ratchet.Mode(s), m)

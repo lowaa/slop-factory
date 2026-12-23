@@ -5,6 +5,7 @@ import (
 	"net/netip"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -81,12 +82,14 @@ func privateAddress(host string) bool {
 	return err == nil && (ip.IsPrivate() || tailscale.Contains(ip))
 }
 
-// Device is where a local model runs: cpu, gpu or gpu:<number>. What a
-// number stands for is the model manager's to say.
+// Device is where a local model runs: cpu, gpu or gpu:<number>. Package
+// devices says which card a number is.
 type Device string
 
 // CPU is the default.
 const CPU Device = "cpu"
+
+const gpu = "gpu"
 
 var gpuNumber = regexp.MustCompile(`^gpu(:(0|[1-9][0-9]{0,2}))?$`)
 
@@ -94,4 +97,14 @@ func (d Device) valid() bool { return d == CPU || gpuNumber.MatchString(string(d
 
 // GPU reports whether the device is a graphics card. A provider given one
 // uses it or fails: it never falls back to the CPU.
-func (d Device) GPU() bool { return strings.HasPrefix(string(d), "gpu") }
+func (d Device) GPU() bool { return strings.HasPrefix(string(d), gpu) }
+
+// Number is the card that gpu:<number> asks for. Plain gpu names none.
+func (d Device) Number() (int, bool) {
+	n, ok := strings.CutPrefix(string(d), gpu+":")
+	if !ok {
+		return 0, false
+	}
+	i, err := strconv.Atoi(n)
+	return i, err == nil
+}

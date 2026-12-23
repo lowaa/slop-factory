@@ -13,24 +13,26 @@ runs the other's checks.
 ## Before pushing
 
 ```sh
-slop-bot/quality.sh                    # check: fails on any regression
-slop-bot/quality.sh --prune            # after an improvement: tighten the baselines
+slop-bot/quality.sh                    # check: fails on a regression or an unrecorded package
+slop-bot/quality.sh --sync             # a package is new, moved or gone: record it
 slop-bot/quality.sh --report           # the full reports, to quality-reports/slop-bot/
 ```
 
 | Flag | |
 | --- | --- |
-| (none) | check: fail on any regression, naming the package or measure and both values |
-| `--prune` | tighten each baseline where its measure improved; never loosens, and still fails on a regression |
+| (none) | check: fail on any regression, naming the package or measure and both values, and on a package that is new or gone but not recorded |
+| `--sync` | record the packages that are new (at the floor) or gone, and move nothing else; still fails on a regression |
+| `--prune` | tighten each baseline where its measure improved; never loosens, and still fails on a regression. The weekly run does it, not pull requests (see [Who records an improvement](#who-records-an-improvement)) |
 | `--rebaseline` | rewrite the baselines from the current values. Deliberate: its commit says why |
 | `--report` | write the full reports to `${QUALITY_REPORT_DIR:-<repo>/quality-reports}/<project-slug>/`, and print the comparison; never fails |
 | `--only=MEASURE[,MEASURE]` | of `coverage`, `complexity`, `testtime` (default all three) |
-| `--runs=N` | run the suite N times; coverage counts only what every run covers (see [Coverage that timing moves](#coverage-that-timing-moves)). Default: `quality_baseline/coverage_runs` for `--prune` and `--rebaseline`, else 1 |
+| `--runs=N` | run the suite N times; coverage counts only what every run covers (see [Coverage that timing moves](#coverage-that-timing-moves)). Default: `quality_baseline/coverage_runs` for `--sync`, `--prune` and `--rebaseline`, else 1 |
 | `--coverprofile=FILE` | reuse a cover profile rather than running the tests; repeatable, merged. Test time is then skipped |
 | `--coverdir=DIR` | merge a `GOCOVERDIR` (an e2e run's, from a `-cover` binary) into the coverage; repeatable |
 | `--mutation[=changed\|all]` | not run here: mutation testing is `dev-tools/mutation/mutation.sh <project-dir>` (`dev-tools/mutation/README.md`); exits 2 |
 
-It exits 0 when every measure passes, 1 on a regression, and 2 on a usage
+It exits 0 when every measure passes, 1 on a regression or an unrecorded
+package, and 2 on a usage
 error or a measure that couldn't be taken. A failing test suite fails it
 too (1), showing the failed tests' output: measures of a broken suite mean
 nothing.
@@ -41,6 +43,37 @@ By default it runs the suite once:
 without tests of its own still counts, at what other tests reach. The one
 run feeds both coverage and test time; `-count=1` because a cached result
 replays in milliseconds (it is left out when test time isn't selected).
+
+## Who records an improvement
+
+Not the pull request. A check that finds one prints it and says to leave
+`quality_baseline/` as it is: when every pull request tightened the
+baselines, those that touched different code still conflicted there, and
+lost their place while main moved.
+
+The [quality-prune workflow](../../.github/workflows/quality_prune.yml)
+runs weekly on main (and by hand: `gh workflow run quality_prune.yml`). It
+runs each project's `--prune` on GitHub's runners over at least three runs
+(more where `coverage_runs` asks), so coverage counts only what every run
+covers, not one lucky run. It uploads the baselines as artifacts and keeps
+one issue, "Weekly quality prune: improvements to record", holding the
+diff and the commands that make it a pull request
+(`dev-tools/ci/quality_prune.sh apply` copies them in). The issue closes when
+main has those numbers, and nothing is said when there is nothing to record.
+`apply` refuses when main has changed one of those baselines since the run:
+run the workflow again then.
+
+What a pull request still changes in `quality_baseline/`:
+
+- **A package that is new, moved or gone.** A check fails on one the
+  baseline doesn't record, and `--sync` records just that: a new package
+  (at the floor) at its value, a gone one dropped. Nothing else moves.
+- **A deliberate regression**, with `--rebaseline --only=<measure>`,
+  alone and saying why in its commit.
+- **A new project's first baseline.**
+
+When the weekly pull request conflicts with yours, take main's version of
+the baseline and run `quality.sh`: an improvement doesn't fail it.
 
 ## The measures and their rules
 
@@ -54,9 +87,10 @@ replays in milliseconds (it is left out when test time isn't selected).
 `./internal/x`). The 0.1-point tolerance absorbs rounding (percentages are
 kept to one decimal); it can't accumulate, since the baseline never moves
 down. A new package must reach **80%** to land (and the total must still hold, so
-a large package at 85% can fail a module whose total is 93%); `--prune` then
-adds it to the baseline at its own value. A package that is gone (no source left) is a
-stale entry, `--prune` removes it. A package that still has source but is in
+a large package at 85% can fail a module whose total is 93%), and is
+recorded in the same pull request: a check fails until `--sync` adds it to
+the baseline at its own value. A package that is gone (no source left) is a
+stale entry: a check fails on it, and `--sync` (or `--prune`) removes it. A package that still has source but is in
 no profile, as with a `--coverprofile` of some packages' tests, regresses:
 the measurement is partial, and `--prune` keeps its entry and the total. Profiles merge by "covered or not", so a `set`-mode
 e2e profile and an `atomic` one from `-race` combine. A `GOCOVERDIR` is
@@ -104,7 +138,7 @@ teardown hits). Such a block can't fail a check against a baseline that
 never counted it; it fails one only once a lucky run has written it into
 the baseline. So a project whose coverage timing moves writes
 `quality_baseline/coverage_runs`, a number of runs (after any `#` comment
-lines saying why), and its `--prune` and `--rebaseline` run the suite that
+lines saying why), and its `--sync`, `--prune` and `--rebaseline` run the suite that
 many times, each with `-count=1` (a cached result would replay the first
 run), and count a block as covered only if every run covers it. A check
 stays one run, with the same tolerance: a run that misses only what timing
