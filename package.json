@@ -15,7 +15,7 @@
     "js-components/storage",
     "js-components/storybook-kit",
     "js-components/voice",
-    "slop-bot/frontend",
+    "slop-bot/web-console",
     "slop-bot/web",
     "slop-voice/e2e"
   ],
@@ -23,7 +23,7 @@
     "storybook:ui": "npm run storybook -w js-components/ui",
     "storybook:auth": "npm run storybook -w js-components/auth",
     "storybook:privacy": "npm run storybook -w js-components/privacy",
-    "storybook:slop-bot": "npm run storybook -w slop-bot/frontend"
+    "storybook:slop-bot": "npm run storybook -w slop-bot/web-console"
   },
   "overrides": {
     "@joshwooding/vite-plugin-react-docgen-typescript": "^0.9.1"

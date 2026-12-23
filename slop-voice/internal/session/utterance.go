@@ -73,7 +73,7 @@ func (u *Utterance) Transcribe(ctx context.Context) (content.Text, error) {
 	stop := context.AfterFunc(ctx, u.cancel)
 	defer stop()
 	var said content.Text
-	err := u.s.call(u.profile, func() (err error) {
+	err := u.s.calling.Call(u.profile, func() (err error) {
 		if said, err = u.with.Transcribe(u.ctx, u.audio); err != nil {
 			return err
 		}

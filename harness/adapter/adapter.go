@@ -104,10 +104,10 @@ func (b *Base) LookPath(d *registry.Descriptor) (string, error) {
 	return exec.LookPath(d.Binary)
 }
 
-// ToolBinary is LookPath for a driver of d that can't turn its harness's
-// tools off, so refuses a tool-free ws (harness.ErrToolFree).
+// ToolBinary is LookPath for a driver of d that only runs its harness as a
+// coding agent, so refuses a ws for text alone (harness.RefuseText).
 func (b *Base) ToolBinary(d *registry.Descriptor, driver string, ws *harness.Workspace) (string, error) {
-	if err := harness.RefuseToolFree(d.Name, driver, ws); err != nil {
+	if err := harness.RefuseText(d.Name, driver, ws); err != nil {
 		return "", err
 	}
 	return b.LookPath(d)

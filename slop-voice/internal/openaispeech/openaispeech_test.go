@@ -177,6 +177,7 @@ func TestFailures(t *testing.T) {
 		"not JSON or audio": {handler: answer("text/html", marker), transcribe: provider.ReasonBadResponse, synthesise: provider.ReasonBadResponse},
 		"other JSON":        {handler: answer("application/json", `{"error":"`+marker+`"}`), transcribe: provider.ReasonBadResponse, synthesise: provider.ReasonBadResponse},
 		"oversized":         {handler: answer("application/json", `{"text":"`+strings.Repeat("x", 4<<20)+`"}`), transcribe: provider.ReasonBadResponse, synthesise: provider.ReasonBadResponse},
+		"no such type":      {handler: answer("audio/;;", marker), transcribe: provider.ReasonBadResponse, synthesise: provider.ReasonBadResponse},
 		"half a sample":     {handler: answer("audio/pcm", "abc"), transcribe: provider.ReasonBadResponse, synthesise: provider.ReasonBadResponse},
 		"nothing":           {handler: answer("audio/pcm", ""), transcribe: provider.ReasonBadResponse, synthesise: provider.ReasonBadResponse},
 		"cut off":           {handler: cut, transcribe: provider.ReasonUnreachable, synthesise: provider.ReasonUnreachable},

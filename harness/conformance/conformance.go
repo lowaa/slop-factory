@@ -76,31 +76,33 @@ type Subject struct {
 // in parallel.
 func Run(t *testing.T, new func(t *testing.T) *Subject) {
 	tests := map[string]func(*testing.T, *Subject){
-		"starts ready, with an id":                              testStarts,
-		"an idle message runs a turn":                           testIdleTurn,
-		"a mid-turn message reaches the running turn":           testMidTurn,
-		"interrupt ends the turn and keeps the session":         testInterrupt,
-		"stop while idle exits cleanly":                         testStopIdle,
-		"stop waits for the running turn":                       testStopWaits,
-		"forced stop ends a running turn":                       testStopForce,
-		"resume continues the same conversation":                testResume,
-		"resuming a missing conversation fails as gone":         testResumeMissing,
-		"a crash is reported with its status":                   testCrash,
-		"send during stop is refused":                           testSendDuringStop,
-		"send and interrupt after exit are refused":             testAfterExit,
-		"stop with an ended context forces the stop":            testStopEnded,
-		"concurrent mid-turn messages all arrive":               testConcurrentSends,
-		"turns start and end in pairs":                          testTurnPairs,
-		"a crash mid-turn closes Events after Exited":           testCrashMidTurn,
-		"interrupt while idle does nothing":                     testInterruptIdle,
-		"without steering, a mid-turn message is the next turn": testBoundaryDelivery,
-		"a consumer that isn't reading holds nothing up":        testSlowConsumer,
-		"a reply's text arrives inside its turn":                testReplyText,
-		"resume continues a conversation after a crash":         testResumeAfterCrash,
-		"what a turn received is not undelivered":               testNothingUndelivered,
-		"a stop whose context ends while it waits forces it":    testStopEndedWhileWaiting,
-		"a let-go conversation is adopted where it was left":    testAdopt,
-		"a tool-free session is refused by a driver without it": testToolFreeRefused,
+		"starts ready, with an id":                               testStarts,
+		"an idle message runs a turn":                            testIdleTurn,
+		"a mid-turn message reaches the running turn":            testMidTurn,
+		"interrupt ends the turn and keeps the session":          testInterrupt,
+		"stop while idle exits cleanly":                          testStopIdle,
+		"stop waits for the running turn":                        testStopWaits,
+		"forced stop ends a running turn":                        testStopForce,
+		"resume continues the same conversation":                 testResume,
+		"resuming a missing conversation fails as gone":          testResumeMissing,
+		"a crash is reported with its status":                    testCrash,
+		"send during stop is refused":                            testSendDuringStop,
+		"send and interrupt after exit are refused":              testAfterExit,
+		"stop with an ended context forces the stop":             testStopEnded,
+		"concurrent mid-turn messages all arrive":                testConcurrentSends,
+		"turns start and end in pairs":                           testTurnPairs,
+		"a crash mid-turn closes Events after Exited":            testCrashMidTurn,
+		"interrupt while idle does nothing":                      testInterruptIdle,
+		"without steering, a mid-turn message is the next turn":  testBoundaryDelivery,
+		"a consumer that isn't reading holds nothing up":         testSlowConsumer,
+		"a reply's text arrives inside its turn":                 testReplyText,
+		"resume continues a conversation after a crash":          testResumeAfterCrash,
+		"what a turn received is not undelivered":                testNothingUndelivered,
+		"a stop whose context ends while it waits forces it":     testStopEndedWhileWaiting,
+		"a let-go conversation is adopted where it was left":     testAdopt,
+		"a tool-free session is refused by a driver without it":  testToolFreeRefused,
+		"an ephemeral session is refused by a driver without it": testEphemeralRefused,
+		"a system prompt is refused by a driver without it":      testSystemPromptRefused,
 	}
 	for name, fn := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -306,6 +308,24 @@ func testToolFreeRefused(t *testing.T, s *Subject) {
 	ws.ToolFree = true
 	_, err := s.Harness.Start(ctx, &ws, nil)
 	require.ErrorIs(t, err, harness.ErrToolFree)
+}
+
+// A driver that ignored Ephemeral would leave on disk what its caller promised
+// not to keep.
+func testEphemeralRefused(t *testing.T, s *Subject) {
+	onlyIf(t, !s.Harness.Capabilities().Ephemeral, "the driver runs ephemeral sessions")
+	ws := *s.Workspace(t)
+	ws.Ephemeral = true
+	_, err := s.Harness.Start(ctxFor(t, s), &ws, nil)
+	require.ErrorIs(t, err, harness.ErrUnsupported)
+}
+
+func testSystemPromptRefused(t *testing.T, s *Subject) {
+	onlyIf(t, !s.Harness.Capabilities().SystemPrompt, "the driver replaces the system prompt")
+	ws := *s.Workspace(t)
+	ws.SystemPrompt = "You summarise."
+	_, err := s.Harness.Start(ctxFor(t, s), &ws, nil)
+	require.ErrorIs(t, err, harness.ErrUnsupported)
 }
 
 func testCrash(t *testing.T, s *Subject) {

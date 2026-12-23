@@ -87,7 +87,7 @@ jobs:
           npm-ci: root
       - run: npx playwright install chromium
       - name: Packaged web journey
-        working-directory: slop-bot/frontend
+        working-directory: slop-bot/web-console
         # Keep the Unix socket within Darwin's path limit.
         env:
           TMPDIR: /private/tmp

@@ -66,3 +66,18 @@ type TurnDetector interface {
 	// EndOfTurn reports whether the speaker of audio has finished.
 	EndOfTurn(ctx context.Context, audio *content.Buffer) (bool, error)
 }
+
+// Prompt is one request to a Summariser.
+type Prompt struct {
+	// Instructions are the same for every request, and hold no content:
+	// other users of the machine may see them.
+	Instructions string
+	Text         content.Text
+}
+
+// Summariser is a language model that can do nothing but answer.
+type Summariser interface {
+	Provider
+	// Summarise answers p. It remembers nothing of it afterwards.
+	Summarise(ctx context.Context, p *Prompt) (content.Text, error)
+}

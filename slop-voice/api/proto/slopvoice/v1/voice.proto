@@ -175,7 +175,7 @@ enum ComponentState {
 }
 
 message Component {
-  // transcription, synthesis, speech_detection or turn_detection.
+  // transcription, synthesis, speech_detection, turn_detection or summary.
   string kind = 1;
   ComponentState state = 2;
   // For FAILED, a fixed code (slop-voice's README, "Readiness").

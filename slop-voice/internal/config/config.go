@@ -26,6 +26,7 @@ const (
 	// DefaultListen is this machine alone.
 	DefaultListen  = "127.0.0.1:7440"
 	defaultTimeout = 30 * time.Second
+	summaryTimeout = 10 * time.Second
 )
 
 // Config is slop-voice-config.yaml after defaults and validation.
@@ -51,6 +52,7 @@ type Config struct {
 	Synthesis       map[string]*Profile `yaml:"synthesis"`
 	SpeechDetection map[string]*Profile `yaml:"speech_detection"`
 	TurnDetection   map[string]*Profile `yaml:"turn_detection"`
+	Summary         map[string]*Profile `yaml:"summary"`
 
 	// Models are the user's own additions to the built-in catalogue.
 	Models    map[string]*Model `yaml:"models"`
@@ -63,6 +65,7 @@ type Selected struct {
 	Synthesis       string `yaml:"synthesis"`
 	SpeechDetection string `yaml:"speech_detection"`
 	TurnDetection   string `yaml:"turn_detection"`
+	Summary         string `yaml:"summary"`
 }
 
 // Profile is one configured provider.
@@ -84,8 +87,9 @@ type Profile struct {
 	Device Device `yaml:"device"`
 	// Voices are the output voices on offer, the first being the default.
 	Voices []string `yaml:"voices"`
-	// Timeout is the longest wait for the provider: for a transcript, or
-	// for the next of the speech. Default 30s.
+	// Timeout is the longest wait for the provider: for a transcript or a
+	// summary, or for the next of the speech. Default 30s, and 10s for a
+	// summary, which a listener waits for in silence.
 	Timeout time.Duration `yaml:"timeout"`
 }
 
@@ -132,6 +136,8 @@ func (c *Config) Profiles(kind Kind) map[string]*Profile {
 		return c.SpeechDetection
 	case TurnDetection:
 		return c.TurnDetection
+	case Summary:
+		return c.Summary
 	}
 	return nil
 }
@@ -147,6 +153,8 @@ func (c *Config) SelectedName(kind Kind) string {
 		return c.Selected.SpeechDetection
 	case TurnDetection:
 		return c.Selected.TurnDetection
+	case Summary:
+		return c.Selected.Summary
 	}
 	return ""
 }
@@ -295,6 +303,9 @@ func (v *validation) profile(kind Kind, name string, p *Profile) {
 	p.Name, p.Kind = name, kind
 	if p.Timeout == 0 {
 		p.Timeout = defaultTimeout
+		if kind == Summary {
+			p.Timeout = summaryTimeout
+		}
 	}
 	if p.Timeout < 0 {
 		v.add("%s.timeout: must be positive", at)

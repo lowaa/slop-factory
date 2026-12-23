@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/lowaa/slop-factory/slop-voice/internal/content"
+	"github.com/lowaa/slop-factory/slop-voice/internal/openaiapi"
 	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
 )
 
@@ -20,7 +21,7 @@ const speechRate = 24000
 
 const chunkSize = 4 << 10
 
-type synthesiser struct{ *client }
+type synthesiser struct{ *openaiapi.Client }
 
 // Encoding implements provider.Synthesiser.
 func (*synthesiser) Encoding() content.Format { return content.Format{SampleRate: speechRate} }
@@ -28,27 +29,27 @@ func (*synthesiser) Encoding() content.Format { return content.Format{SampleRate
 // Synthesise implements provider.Synthesiser.
 func (s *synthesiser) Synthesise(ctx context.Context, speech *provider.Speech, out provider.Sink) error {
 	body, err := json.Marshal(map[string]string{
-		"model": s.profile.Model, "input": speech.Text.Reveal(), "voice": speech.Voice, "response_format": "pcm",
+		"model": s.Profile.Model, "input": speech.Text.Reveal(), "voice": speech.Voice, "response_format": "pcm",
 	})
 	if err != nil {
-		return provider.NewError(s.profile, provider.ReasonInternal)
+		return provider.NewError(s.Profile, provider.ReasonInternal)
 	}
 	// The timeout is on the provider's silences, not on the whole reply: a
 	// listener takes as long as the speech lasts.
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	quiet := time.AfterFunc(s.profile.Timeout, func() { cancel(context.DeadlineExceeded) })
+	quiet := time.AfterFunc(s.Profile.Timeout, func() { cancel(context.DeadlineExceeded) })
 	defer quiet.Stop()
-	res, err := s.do(ctx, &call{
-		method: http.MethodPost, path: []string{"audio", "speech"}, contentType: "application/json",
-		body: bytes.NewReader(body), length: int64(len(body)),
+	res, err := s.Do(ctx, &openaiapi.Call{
+		Method: http.MethodPost, Path: []string{"audio", "speech"}, ContentType: "application/json",
+		Body: bytes.NewReader(body), Length: int64(len(body)),
 	})
 	if err != nil {
 		return err
 	}
 	defer func() { _ = res.Body.Close() }()
 	if !isAudio(res.Header.Get("Content-Type")) {
-		return provider.NewError(s.profile, provider.ReasonBadResponse)
+		return provider.NewError(s.Profile, provider.ReasonBadResponse)
 	}
 	return s.copyAudio(ctx, res.Body, out, quiet)
 }
@@ -64,7 +65,7 @@ func (s *synthesiser) copyAudio(ctx context.Context, from io.Reader, out provide
 		whole := n - n%content.BytesPerSample
 		if whole > 0 {
 			if werr := out.Write(ctx, chunk[:whole]); werr != nil {
-				return s.failure(ctx, werr)
+				return s.Failure(ctx, werr)
 			}
 		}
 		total += whole
@@ -72,13 +73,13 @@ func (s *synthesiser) copyAudio(ctx context.Context, from io.Reader, out provide
 		switch {
 		case errors.Is(err, io.EOF):
 			if total == 0 || odd != 0 {
-				return provider.NewError(s.profile, provider.ReasonBadResponse)
+				return provider.NewError(s.Profile, provider.ReasonBadResponse)
 			}
 			return nil
 		case err != nil:
-			return s.failure(ctx, err)
+			return s.Failure(ctx, err)
 		}
-		quiet.Reset(s.profile.Timeout)
+		quiet.Reset(s.Profile.Timeout)
 	}
 }
 

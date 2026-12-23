@@ -546,7 +546,7 @@ export const GetReadinessResponseSchema: GenMessage<GetReadinessResponse> = /*@_
  */
 export type Component = Message<"slopvoice.v1.Component"> & {
   /**
-   * transcription, synthesis, speech_detection or turn_detection.
+   * transcription, synthesis, speech_detection, turn_detection or summary.
    *
    * @generated from field: string kind = 1;
    */

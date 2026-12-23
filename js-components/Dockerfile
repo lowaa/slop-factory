@@ -21,13 +21,13 @@ COPY js-components/storage/package.json ./js-components/storage/package.json
 COPY js-components/storybook-kit/package.json ./js-components/storybook-kit/package.json
 COPY js-components/ui/package.json ./js-components/ui/package.json
 COPY js-components/voice/package.json ./js-components/voice/package.json
-COPY slop-bot/frontend/package.json ./slop-bot/frontend/package.json
+COPY slop-bot/web-console/package.json ./slop-bot/web-console/package.json
 COPY slop-bot/web/package.json ./slop-bot/web/package.json
 COPY slop-voice/e2e/package.json ./slop-voice/e2e/package.json
 RUN npm ci
 
 COPY js-components ./js-components
-COPY slop-bot/frontend ./slop-bot/frontend
+COPY slop-bot/web-console ./slop-bot/web-console
 COPY slop-bot/webapi/gen ./slop-bot/webapi/gen
 COPY slop-bot/webapi/fixtures/dashboard.json slop-bot/webapi/fixtures/ticket.json ./slop-bot/webapi/fixtures/
 COPY slop-bot/internal/webapi/dist ./slop-bot/internal/webapi/dist

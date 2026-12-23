@@ -1400,7 +1400,7 @@ func (x *GetReadinessResponse) GetComponents() []*Component {
 
 type Component struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// transcription, synthesis, speech_detection or turn_detection.
+	// transcription, synthesis, speech_detection, turn_detection or summary.
 	Kind  string         `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
 	State ComponentState `protobuf:"varint,2,opt,name=state,proto3,enum=slopvoice.v1.ComponentState" json:"state,omitempty"`
 	// For FAILED, a fixed code (slop-voice's README, "Readiness").

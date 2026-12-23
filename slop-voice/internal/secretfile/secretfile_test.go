@@ -40,4 +40,6 @@ func TestRead(t *testing.T) {
 	}
 	_, err := secretfile.Read(t.TempDir())
 	require.Error(t, err, "a directory")
+	_, err = secretfile.Read(filepath.Join(t.TempDir(), "none"))
+	require.ErrorIs(t, err, os.ErrNotExist)
 }
