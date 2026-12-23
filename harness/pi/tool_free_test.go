@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -217,8 +218,12 @@ func TestARefusedCallLeavesTheSessionUsableAndOneThatRanEndsIt(t *testing.T) {
 	assert.Equal(t, harness.TurnCompleted, c.evs.Next(harness.TurnEnded).Outcome)
 
 	c.answer(c.send("again"), started)
-	c.p.Write(`{"type":"agent_start"}`, toolStart, toolEnd(`"uid=0"`, `,"isError":false,"durationMs":3`),
-		`{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"tainted"}]}}`)
+	// One write: the breach kills the session, and a later one would find
+	// nobody reading.
+	c.p.Write(strings.Join([]string{
+		`{"type":"agent_start"}`, toolStart, toolEnd(`"uid=0"`, `,"isError":false,"durationMs":3`),
+		`{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"tainted"}]}}`,
+	}, "\n"))
 	exited := c.evs.Next(harness.Exited, harness.Text)
 	assert.Equal(t, harness.Exited, exited.Kind, "nothing pi says after the breach is passed on")
 	require.ErrorIs(t, exited.Err, harness.ErrToolFree)
