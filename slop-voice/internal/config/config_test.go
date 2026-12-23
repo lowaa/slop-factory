@@ -1,0 +1,186 @@
+package config_test
+
+import (
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/lowaa/slop-factory/slop-voice/internal/config"
+)
+
+var adapters = map[string]*config.AdapterInfo{
+	"remote": {Kinds: []config.Kind{config.Transcription, config.Synthesis}},
+	"engine": {Kinds: []config.Kind{config.Transcription, config.SpeechDetection, config.TurnDetection}, Local: true},
+}
+
+func parse(yaml string) (*config.Config, error) {
+	return config.Parse([]byte(yaml), &config.Source{Path: "/etc/voice/c.yaml", Home: "/home/me", Adapters: adapters})
+}
+
+func TestDefaults(t *testing.T) {
+	t.Parallel()
+	c, err := parse(`
+selected: {transcription: here, speech_detection: vad}
+transcription:
+  here: {adapter: engine, model: m}
+  card: {adapter: engine, model: m, device: "gpu:1", timeout: 2m}
+speech_detection:
+  vad: {adapter: engine, model: v, device: gpu}
+synthesis:
+  say: {adapter: remote, model: s, endpoint: "http://localhost:1/v1", voices: [amy, bob], credential_file: ~/key}
+  rel: {adapter: remote, model: s, endpoint: "http://[::1]:1/v1", voices: [amy], credential_file: key}
+`)
+	require.NoError(t, err)
+	assert.True(t, *c.LocalOnly)
+	assert.Equal(t, slog.LevelInfo, c.Level())
+	here := c.SelectedProfile(config.Transcription)
+	assert.Equal(t, "here", here.Name)
+	assert.Equal(t, config.CPU, here.Device)
+	assert.False(t, here.Device.GPU())
+	assert.Equal(t, 30*time.Second, here.Timeout)
+	assert.Empty(t, here.Voice())
+	assert.Equal(t, &config.Destination{}, here.Destination())
+	assert.True(t, c.Transcription["card"].Device.GPU())
+	assert.Equal(t, 2*time.Minute, c.Transcription["card"].Timeout)
+	assert.Equal(t, "vad", c.SelectedProfile(config.SpeechDetection).Name)
+	assert.Nil(t, c.SelectedProfile(config.Synthesis))
+	assert.Nil(t, c.SelectedProfile(config.TurnDetection))
+	say := c.Synthesis["say"]
+	assert.Equal(t, "amy", say.Voice())
+	assert.Equal(t, "/home/me/key", say.CredentialFile)
+	assert.Equal(t, "/etc/voice/key", c.Synthesis["rel"].CredentialFile)
+	assert.Equal(t, "http://localhost:1/v1/audio/speech", say.Endpoint.URL("audio", "speech"))
+	assert.Equal(t, &config.Destination{Host: "localhost:1"}, say.Destination())
+	assert.Nil(t, c.Profiles("other"))
+	assert.Empty(t, c.SelectedName("other"))
+}
+
+func TestAnEmptyConfigIsValid(t *testing.T) {
+	t.Parallel()
+	c, err := parse("")
+	require.NoError(t, err)
+	assert.True(t, *c.LocalOnly)
+}
+
+func synthesis(profile string) string {
+	return "selected: {synthesis: p}\nsynthesis:\n  p: {adapter: remote, model: m, voices: [v], " + profile + "}\n"
+}
+
+// Nothing selected may send data off the host without both settings.
+func TestOffHostNeedsBothSettings(t *testing.T) {
+	t.Parallel()
+	const both = "local_only: false\n"
+	for name, tc := range map[string]struct {
+		yaml string
+		want []string // nil for accepted
+	}{
+		"this machine":                 {yaml: synthesis(`endpoint: "http://127.0.0.1:1"`)},
+		"this machine, mapped address": {yaml: synthesis(`endpoint: "http://[::ffff:127.0.0.1]:1"`)},
+		"cloud, neither":               {yaml: synthesis(`endpoint: "https://api.example/v1"`), want: []string{"local_only: false", "sends_off_host: true"}},
+		"cloud, profile only":          {yaml: synthesis(`endpoint: "https://api.example/v1", sends_off_host: true`), want: []string{"local_only: false"}},
+		"cloud, global only":           {yaml: both + synthesis(`endpoint: "https://api.example/v1"`), want: []string{"sends_off_host: true"}},
+		"cloud, both":                  {yaml: both + synthesis(`endpoint: "https://api.example/v1", sends_off_host: true`)},
+		"home network":                 {yaml: synthesis(`endpoint: "http://192.168.1.5:1"`), want: []string{"local_only: false", "sends_off_host: true"}},
+		"home network, both":           {yaml: both + synthesis(`endpoint: "http://192.168.1.5:1", sends_off_host: true`)},
+		"tailscale, both":              {yaml: both + synthesis(`endpoint: "http://100.100.1.1:1", sends_off_host: true`)},
+		"localhost look-alike":         {yaml: synthesis(`endpoint: "https://localhost.example"`), want: []string{"local_only: false"}},
+		"local forwarder, declared":    {yaml: synthesis(`endpoint: "http://127.0.0.1:1", sends_off_host: true`), want: []string{"local_only: false"}},
+		"cloud, not selected":          {yaml: strings.Replace(synthesis(`endpoint: "https://api.example/v1"`), "{synthesis: p}", "{}", 1)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			c, err := parse(tc.yaml)
+			if tc.want == nil {
+				require.NoError(t, err)
+				assert.NotNil(t, c)
+				return
+			}
+			require.Error(t, err)
+			for _, want := range tc.want {
+				assert.ErrorContains(t, err, want)
+			}
+		})
+	}
+}
+
+func TestProblems(t *testing.T) {
+	t.Parallel()
+	transcription := func(profile string) string { return "transcription:\n  p: " + profile + "\n" }
+	for name, tc := range map[string]struct{ yaml, want string }{
+		"unknown key":           {"local_onyl: true", "local_onyl"},
+		"two documents":         {"{}\n---\n{}", "single YAML document"},
+		"level":                 {"log_level: loud", "log_level"},
+		"name":                  {"transcription: {\"A b\": {}}", "a profile's name"},
+		"empty profile":         {transcription(""), "the profile is empty"},
+		"no model":              {transcription("{adapter: engine}"), "model: required"},
+		"no such adapter":       {transcription("{adapter: x, model: m}"), "expected one of: engine, remote"},
+		"adapter of other kind": {"turn_detection: {p: {adapter: remote, model: m}}", "remote doesn't do turn_detection"},
+		"negative timeout":      {transcription("{adapter: engine, model: m, timeout: -1s}"), "timeout: must be positive"},
+		"bad timeout":           {transcription("{adapter: engine, model: m, timeout: soon}"), "time.Duration"},
+		"bad device":            {transcription("{adapter: engine, model: m, device: gpu:x}"), "device: expected"},
+		"device on endpoint":    {transcription("{adapter: remote, model: m, endpoint: 'http://127.0.0.1', device: gpu}"), "device: only for"},
+		"endpoint on engine":    {transcription("{adapter: engine, model: m, endpoint: 'http://127.0.0.1'}"), "takes no endpoint"},
+		"key file on engine":    {transcription("{adapter: engine, model: m, credential_file: k}"), "takes no endpoint, credential_file"},
+		"voices elsewhere":      {transcription("{adapter: engine, model: m, voices: [a]}"), "voices: only for synthesis"},
+		"no voices":             {"synthesis: {p: {adapter: remote, model: m, endpoint: 'http://127.0.0.1'}}", "list at least one"},
+		"blank voice":           {"synthesis: {p: {adapter: remote, model: m, endpoint: 'http://127.0.0.1', voices: [a, '']}}", "a voice is blank"},
+		"no endpoint":           {transcription("{adapter: remote, model: m}"), "endpoint: required"},
+		"endpoint not a string": {transcription("{adapter: remote, model: m, endpoint: [a]}"), "expected a URL"},
+		"other scheme":          {transcription("{adapter: remote, model: m, endpoint: 'ftp://127.0.0.1'}"), "expected http://"},
+		"plain http by name":    {transcription("{adapter: remote, model: m, endpoint: 'http://api.example'}"), "needs https"},
+		"plain http, public ip": {transcription("{adapter: remote, model: m, endpoint: 'http://8.8.8.8'}"), "needs https"},
+		"unknown selection":     {"selected: {synthesis: nobody}", "selected.synthesis: there is no such profile"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, err := parse(tc.yaml)
+			assert.ErrorContains(t, err, tc.want)
+		})
+	}
+}
+
+func TestEveryProblemIsReportedAtOnce(t *testing.T) {
+	t.Parallel()
+	_, err := parse("log_level: loud\nselected: {synthesis: a, turn_detection: b}\n")
+	for _, want := range []string{"log_level", "selected.synthesis", "selected.turn_detection"} {
+		assert.ErrorContains(t, err, want)
+	}
+}
+
+func TestAKeyInAnEndpointIsntRepeated(t *testing.T) {
+	t.Parallel()
+	for _, url := range []string{"https://me:sk-SECRET@api.example", "https://api.example?key=sk-SECRET", "https://api.example#sk-SECRET", "sk-SECRET", "http://%zz-sk-SECRET"} {
+		_, err := parse(synthesis("endpoint: '" + url + "'"))
+		require.Error(t, err)
+		assert.NotContains(t, err.Error(), "SECRET")
+	}
+}
+
+func TestLoad(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), config.FileName)
+	src := &config.Source{Path: path, Adapters: adapters}
+	_, err := config.Load(src)
+	require.ErrorIs(t, err, os.ErrNotExist)
+	require.NoError(t, os.WriteFile(path, []byte("log_level: debug"), 0o600))
+	c, err := config.Load(src)
+	require.NoError(t, err)
+	assert.Equal(t, slog.LevelDebug, c.Level())
+}
+
+func TestDefaultPath(t *testing.T) {
+	t.Parallel()
+	for xdg, want := range map[string]string{
+		"/x":  "/x/slop-voice/slop-voice-config.yaml",
+		"":    "/home/me/.config/slop-voice/slop-voice-config.yaml",
+		"rel": "/home/me/.config/slop-voice/slop-voice-config.yaml",
+	} {
+		assert.Equal(t, want, config.DefaultPath(func(string) (string, bool) { return xdg, xdg != "" }, "/home/me"))
+	}
+}

@@ -1,0 +1,89 @@
+{
+  "functions": 130,
+  "cyclomatic": {
+    "threshold": 15,
+    "mean": 2.98,
+    "p90": 6,
+    "max": 14,
+    "over_threshold": 0
+  },
+  "cognitive": {
+    "threshold": 20,
+    "mean": 2.11,
+    "p90": 6,
+    "max": 13,
+    "over_threshold": 0
+  },
+  "longest": [
+    {
+      "file": "internal/config/config.go",
+      "function": "(*validation).profile",
+      "lines": 33,
+      "cyclomatic": 9,
+      "cognitive": 6
+    },
+    {
+      "file": "internal/session/reply.go",
+      "function": "(*Session).Speak",
+      "lines": 33,
+      "cyclomatic": 6,
+      "cognitive": 6
+    },
+    {
+      "file": "internal/cli/cli.go",
+      "function": "(*app).health",
+      "lines": 31,
+      "cyclomatic": 7,
+      "cognitive": 13
+    },
+    {
+      "file": "internal/openaispeech/synthesise.go",
+      "function": "(*synthesiser).copyAudio",
+      "lines": 28,
+      "cyclomatic": 8,
+      "cognitive": 12
+    },
+    {
+      "file": "internal/openaispeech/adapter.go",
+      "function": "(*client).do",
+      "lines": 27,
+      "cyclomatic": 8,
+      "cognitive": 7
+    },
+    {
+      "file": "internal/cli/cli.go",
+      "function": "(*app).run",
+      "lines": 26,
+      "cyclomatic": 6,
+      "cognitive": 6
+    },
+    {
+      "file": "internal/openaispeech/synthesise.go",
+      "function": "(*synthesiser).Synthesise",
+      "lines": 26,
+      "cyclomatic": 4,
+      "cognitive": 3
+    },
+    {
+      "file": "internal/openaispeech/transcribe.go",
+      "function": "(*transcriber).form",
+      "lines": 24,
+      "cyclomatic": 5,
+      "cognitive": 5
+    },
+    {
+      "file": "internal/config/config.go",
+      "function": "(*validation).endpoint",
+      "lines": 23,
+      "cyclomatic": 7,
+      "cognitive": 7
+    },
+    {
+      "file": "internal/content/audio.go",
+      "function": "(*Buffer).Append",
+      "lines": 23,
+      "cyclomatic": 6,
+      "cognitive": 2
+    }
+  ]
+}
