@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/harness/fake"
+	"github.com/lowaa/slop-factory/harness/testwait"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -77,9 +78,9 @@ func TestAStalledChildTellsItsEpicLeadWithTheRunningTool(t *testing.T) {
 	assert.Contains(t, string(told.Payload), "last tool: bash")
 
 	want := "child ticket " + string(child.ID)
-	require.Eventually(t, func() bool {
+	testwait.Until(t, "the epic lead to be told a child stalled", func() bool {
 		return strings.Contains(f.messageText(lead.ID), want)
-	}, 2*time.Second, 10*time.Millisecond, "the epic lead is told a child stalled")
+	})
 	assert.Contains(t, f.messageText(lead.ID), "last tool: bash")
 	assert.Contains(t, f.messageText(lead.ID), "tell --interrupt "+string(childAgent.ID))
 }

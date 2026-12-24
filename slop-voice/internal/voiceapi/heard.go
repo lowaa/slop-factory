@@ -39,6 +39,7 @@ func (h *heard) Heard(samples int64, all bool) {
 }
 
 func (h *heard) SpeechStarted(utterance int64) {
+	h.c.interruptions.started(utterance)
 	h.c.send(&pb.ConverseResponse{Kind: &pb.ConverseResponse_SpeechStarted{SpeechStarted: &pb.SpeechStarted{Utterance: utterance}}})
 }
 

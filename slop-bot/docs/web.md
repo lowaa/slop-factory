@@ -779,7 +779,7 @@ a merge or resolve a discussion.
 
 ## Voice
 
-Hold a button on your phone, say what you want, and hear the agent's reply.
+Hold a button on your phone or talk hands-free, and hear the agent's reply.
 It needs [Slop Voice](../../slop-voice/README.md), which runs beside the
 daemon and is where speech is turned into text and back. Nothing said goes to
 the browser's maker, unlike with [Speech](#speech-in-conversations), which
@@ -811,8 +811,14 @@ The microphone needs HTTPS: at a plain HTTP address the page says so.
   space bar and Enter work too. The first hold may only bring the browser's
   question about the microphone: allow it and hold again.
 - **To discard**, slide off the button or press Escape. A phone call, leaving
-  the page or losing the connection discards too.
-- **The microphone is on only while you hold.** Recordings aren't kept.
+  the page or losing the connection discards what you are in the middle of
+  saying. If you had finished, the page still writes it down, and asks before
+  sending it if you have left the conversation.
+- **The microphone is on only while you hold,** or while a hands-free
+  conversation goes on. Recordings aren't kept.
+- **It leaves your input level alone.** If you are hard to hear, turn the
+  microphone up in the system's settings. A browser that did so itself would
+  turn you down while a reply plays, just when you talk over it.
 - **It asks first** when a word or number may have been misheard, and always
   when a command that is hard to undo names a number, such as "merge ticket
   234". It reads the question out with the ticket's title. Answer on screen,
@@ -838,8 +844,9 @@ last used first, or by voice:
 | "Which chat is this?" | Says its name |
 | "Show my chats" | Opens the list |
 
-- These are the only commands. Each has to be all that you say, and to say
-  "chat" or "conversation". Everything else goes to the agent.
+- Each has to be all that you say, and to say "chat" or "conversation". The page
+  acts on these itself, and on silencing and cancelling below. Everything else
+  goes to the agent.
 - The page says which conversation it is in after every change.
 - If several go by a name it asks which. If none does it never guesses: it
   shows the closest, and **Send as a message** gives your words to the agent
@@ -848,6 +855,34 @@ last used first, or by voice:
   list shows which are working, have something new or wait for your answer.
 - What you say goes to the conversation that was open when you began to say it.
   If you had left by the time it was written down, the page asks first.
+
+**Start hands-free** keeps the microphone on, so that you can just talk. It is
+there once Slop Voice has speech and turn detection.
+
+- What you say is sent when you have finished, not when you pause to think. The
+  same rules apply: doubts are asked about, and what you say while the agent
+  works waits.
+- **Talk over a reply** to silence it. The rest of it isn't read, and the agent
+  works on. **Interrupting a reply by talking** sets how readily that happens:
+  *Low* if noise, or the reply itself, sets it off; *High* if you have to raise
+  your voice; *Off* to use **Stop speaking** alone.
+- **Mute** turns the microphone off and drops an unfinished sentence. Replies are
+  still read aloud.
+- **It ends** with **End hands-free**, when you leave the page or switch to
+  another app, and when the connection is lost. It never starts again by itself.
+  The screen stays on meanwhile, if the browser lets it.
+- While the page asks you something, the microphone is off: answer on screen.
+  It is also off while the list of conversations is open.
+
+**To cancel the agent's work**, use **Cancel turn**, or say just "cancel the turn"
+or "stop the turn". Nothing else does. It cancels the turn that was running as you
+tapped or began to speak: if that has ended, the page says so and leaves the
+next one alone. Prompts waiting behind it are dropped too, and the page says how
+many. If the words may have been misheard, or the turn had only just begun, it
+asks first. "Stop", "cancel" or "quiet" alone only silences the reply, and isn't
+sent to the agent. In answer to a question, "stop" and "cancel" mean no.
+
+It is made for Chrome on Android. Safari on an iPhone is untested.
 
 ## Ticket management
 

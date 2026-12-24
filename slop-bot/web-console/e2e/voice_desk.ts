@@ -7,7 +7,7 @@ import { gateway, origin, voiceOrigin } from "./gateway.ts";
 import { countMicrophones, microphone, SlopVoice } from "./slop_voice.ts";
 
 // VoiceTab is a person with a phone.
-class VoiceTab {
+export class VoiceTab {
   readonly page: Page;
   // Every reply that the page asked to be read aloud.
   readonly spoken: string[] = [];
@@ -65,6 +65,12 @@ class VoiceTab {
     return eventually(async () => this.sent > seconds * 32_000, true);
   }
 
+  // Resolves once this much more has gone out.
+  sends(seconds: number) {
+    this.sent = 0;
+    return this.sentSeconds(seconds);
+  }
+
   // Half a second, which is long enough to be taken for speech.
   async utter() {
     await this.hold();
@@ -95,7 +101,8 @@ export class Desk {
     page.on("pageerror", error => this.errors.push(error));
   }
 
-  static async open(t: TestContext, box: Fixture) {
+  // Before the page's own scripts come those of prepare.
+  static async open(t: TestContext, box: Fixture, prepare: ((page: Page) => Promise<unknown>)[] = []) {
     const daemon = await box.start(false, "0", origin);
     t.after(() => daemon.stop());
     const voice = new SlopVoice(box, [origin]);
@@ -109,7 +116,8 @@ export class Desk {
     context.setDefaultTimeout(stepTimeout);
     await context.addCookies([proxy.cookie]);
     const page = await context.newPage();
-    await countMicrophones(page);
+    // oxlint-disable-next-line no-await-in-loop -- in this order
+    for (const script of [...prepare, countMicrophones]) await script(page);
     return new Desk(daemon.origin, voice, proxy, page);
   }
 
@@ -125,6 +133,16 @@ export class Desk {
   async create(title: string, model = "fixture/echo"): Promise<string> {
     const { chat } = await this.call("CreateChat", { requestId: randomUUID(), title, scope: { kind: "global" }, settings: { model } });
     return chat.id;
+  }
+
+  async setModel(model: string) {
+    const { chat } = await this.call("GetChat", { id: this.chat });
+    await this.call("UpdateChat", { id: this.chat, settings: { ...chat.settings, model } });
+  }
+
+  // type sends what nobody said, so that its reply isn't read aloud.
+  type(text: string) {
+    return this.call("SendPrompt", { id: this.chat, requestId: randomUUID(), text, action: "PROMPT_ACTION_SEND" });
   }
 
   async stored(chat = this.chat): Promise<{ role: string; body: string }[]> {

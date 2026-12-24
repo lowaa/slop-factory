@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 import { eventually, scenario } from "./fixture.ts";
 import { origin, voiceOrigin } from "./gateway.ts";
 import { Desk, follow, type Step } from "./voice_desk.ts";
@@ -134,7 +133,7 @@ await scenario("a spoken turn on the Voice page of a phone", async (t, box) => {
   desk.chat = await desk.create("Review");
   // Newer, and used less recently.
   await desk.create("Never used");
-  await desk.call("SendPrompt", { id: desk.chat, requestId: randomUUID(), text: "Typed before", action: "PROMPT_ACTION_SEND" });
+  await desk.type("Typed before");
   await desk.idle();
   await follow(t, desk, steps);
 });

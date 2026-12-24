@@ -1,0 +1,198 @@
+import assert from "node:assert/strict";
+import type { WebSocketRoute } from "playwright";
+import { eventually, scenario } from "./fixture.ts";
+import { origin, voiceOrigin } from "./gateway.ts";
+import { listenIn, talkingMicrophone } from "./slop_voice.ts";
+import { Desk } from "./voice_desk.ts";
+
+// Each word of a reply is a note of a fifth of a second, so this one lasts.
+const long = "word ".repeat(100).trim();
+const heard = [long, "And then the tests.", "Cancel the turn.", long, "Stop."];
+
+// HandsFree is someone who talks to a page that listens all the time.
+class HandsFree {
+  readonly desk: Desk;
+  // Every request to stop the agent's work, by its turn.
+  readonly cancelled: string[] = [];
+  // The last sound that Slop Voice sent, and what to send it again on.
+  private late?: { frame: Buffer; to: WebSocketRoute };
+
+  private constructor(desk: Desk) {
+    this.desk = desk;
+    desk.page.on("request", request => {
+      if (request.url().endsWith("/StopTurn")) this.cancelled.push(request.postDataBuffer()?.toString("latin1") ?? "");
+    });
+  }
+
+  static async open(desk: Desk) {
+    const user = new HandsFree(desk);
+    await desk.page.routeWebSocket(url => url.origin === voiceOrigin.replace("https", "wss"), socket => {
+      const server = socket.connectToServer();
+      server.onMessage(message => {
+        // Nothing else that it sends is as big.
+        if (typeof message !== "string" && message.length > 2000) user.late = { frame: message, to: socket };
+        socket.send(message);
+      });
+    });
+    return user;
+  }
+
+  get page() {
+    return this.desk.page;
+  }
+
+  button(name: string | RegExp) {
+    return this.page.getByRole("button", { name });
+  }
+
+  talk(on: boolean) {
+    return this.page.evaluate(talking => window.talk(talking), on);
+  }
+
+  // A sentence, long enough to be taken for a whole one.
+  async utter() {
+    await this.talk(true);
+    await this.desk.tab.status("Hearing you");
+    await this.desk.tab.sends(1.6);
+    await this.talk(false);
+  }
+
+  audible(yes: boolean) {
+    return this.page.waitForFunction(want => window.loudness() > 0.001 === want, yes);
+  }
+
+  // Has sound that was on its way arrive only now.
+  sendLate() {
+    assert.ok(this.late);
+    this.late.to.send(this.late.frame);
+  }
+
+  async steps() {
+    return (await this.desk.stored()).filter(m => /^Step \d+/.test(m.body)).length;
+  }
+
+  // Resolves once the agent has got further than it had.
+  async further() {
+    const before = await this.steps();
+    await eventually(async () => await this.steps() > before, true);
+  }
+
+  // The turn that is running.
+  async turn(): Promise<string | undefined> {
+    const { chat } = await this.desk.call("GetChat", { id: this.desk.chat });
+    return chat.live ? chat.turnId : undefined;
+  }
+}
+
+async function begins({ desk, page }: HandsFree) {
+  await page.goto(`${origin}/manage/?view=voice&chat=${desk.chat}`);
+  await desk.tab.status("The microphone is off.");
+  assert.equal(await page.evaluate(() => window.microphonesOpened()), 0);
+  await page.getByRole("button", { name: "Start hands-free" }).tap();
+  await desk.tab.status(/^Listening$/);
+  assert.equal(await desk.tab.microphones(), 1);
+}
+
+async function talksOver(user: HandsFree) {
+  const { desk, page } = user;
+  await user.utter();
+  await user.audible(true);
+  await desk.setModel("fixture/progress");
+  await desk.type("Typed work");
+  await desk.tab.says("Step 1.");
+  await user.audible(true);
+  const turn = await user.turn();
+  assert.ok(turn);
+
+  await user.talk(true);
+  await desk.tab.status("Hearing you");
+  await user.audible(false);
+  user.sendLate();
+  await user.further();
+  assert.equal(await page.evaluate(() => window.loudness()), 0);
+  assert.equal(await user.turn(), turn);
+  await desk.tab.sends(1.6);
+  await user.talk(false);
+
+  // It waits behind the turn, which goes on.
+  await user.button("Cancel turn and 1 waiting").waitFor();
+  await user.further();
+  assert.equal(await page.evaluate(() => window.loudness()), 0);
+  assert.equal(await user.turn(), turn);
+  assert.deepEqual(user.cancelled, []);
+}
+
+async function mutes(user: HandsFree) {
+  const { desk } = user;
+  await user.button("Mute").tap();
+  await desk.tab.status(/^Muted/);
+  assert.equal(await desk.tab.microphones(), 0);
+  await user.further();
+  await user.button("Unmute").tap();
+  await desk.tab.status(/^Listening/);
+  assert.equal(await desk.tab.microphones(), 1);
+  assert.deepEqual(user.cancelled, []);
+}
+
+async function cancels(user: HandsFree) {
+  const { desk, page } = user;
+  const prompts = await desk.prompts();
+  await user.utter();
+  await page.getByText("The turn was cancelled. What was waiting behind it (1) was dropped too.").waitFor();
+  assert.equal(user.cancelled.length, 1);
+  await desk.idle();
+  assert.deepEqual(await desk.prompts(), prompts);
+}
+
+async function neverInterrupted(user: HandsFree) {
+  const { desk, page } = user;
+  await desk.setModel("fixture/echo");
+  await page.getByRole("combobox", { name: "Interrupting a reply by talking" }).selectOption("off");
+  await user.utter();
+  await user.audible(true);
+  await user.talk(true);
+  // Heard by nobody, for twice as long as an interruption takes.
+  await desk.tab.sends(1);
+  await user.audible(true);
+  await desk.tab.status(/can’t be heard until it ends/);
+  await user.talk(false);
+  await user.button("Stop speaking").tap();
+  await user.audible(false);
+}
+
+async function ends(user: HandsFree) {
+  const { desk, page } = user;
+  await user.utter();
+  await page.getByText("Nothing was sent.").waitFor();
+  await user.button("End hands-free").tap();
+  await desk.tab.status("The microphone is off.");
+  assert.equal(await desk.tab.microphones(), 0);
+  assert.equal(user.cancelled.length, 1);
+}
+
+const steps: [string, (user: HandsFree) => Promise<void>][] = [
+  ["listens only once it is started", begins],
+  ["falls silent for the user, for good, while the agent works on", talksOver],
+  ["lets go of the microphone while muted", mutes],
+  ["cancels the turn when those words are said, and no more", cancels],
+  ["isn't interrupted where that is turned off", neverInterrupted],
+  ["keeps a bare stop from the agent, and ends with the microphone off", ends],
+];
+
+await scenario("a hands-free conversation on the Voice page of a phone", async (t, box) => {
+  box.options.voice = { [origin]: voiceOrigin };
+  const desk = await Desk.open(t, box, [talkingMicrophone, listenIn]);
+  desk.proxy.state.voice = await desk.voice.start(heard, { detectors: true });
+  desk.chat = await desk.create("Review");
+  const user = await HandsFree.open(desk);
+  for (const [name, step] of steps) {
+    let done = false;
+    // oxlint-disable-next-line no-await-in-loop -- each goes on from the last
+    await t.test(name, async () => {
+      await step(user);
+      done = true;
+    });
+    if (!done) break;
+  }
+  assert.deepEqual(desk.errors, []);
+});

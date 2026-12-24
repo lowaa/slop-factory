@@ -86,8 +86,10 @@ has its own Slop Voice address too.
 
 `e2e/voice_page.e2e.ts` is the [Voice](../docs/web.md#voice) page against
 Slop Voice's test build, whose engines need no model and hear what the test
-says they do. `e2e/voice_switching.e2e.ts` changes and makes conversations
-there, by voice and by touch.
+says they do. `e2e/voice_hands_free.e2e.ts` talks to it hands-free, with a
+microphone that the test holds and an ear on what the page plays.
+`e2e/voice_switching.e2e.ts` changes and makes conversations there, by voice
+and by touch.
 
 ## Integration
 

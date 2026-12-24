@@ -28,6 +28,7 @@ message ConverseRequest {
     PlaybackProgress playback_progress = 6;
     Heartbeat heartbeat = 7;
     DiscardInput discard_input = 8;
+    SetSensitivity set_sensitivity = 9;
   }
 }
 
@@ -112,8 +113,27 @@ message EndOfInput {}
 // had ended keeps its transcript. InputDiscarded answers.
 message DiscardInput {}
 
+enum Sensitivity {
+  // Normal.
+  SENSITIVITY_UNSPECIFIED = 0;
+  // Nothing is heard while speech is playing.
+  SENSITIVITY_OFF = 1;
+  // It takes louder and longer speech than NORMAL does.
+  SENSITIVITY_LOW = 2;
+  SENSITIVITY_NORMAL = 3;
+  SENSITIVITY_HIGH = 4;
+}
+
+// SetSensitivity is how readily a hands-free microphone hears someone talk
+// over speech that is playing, whose echo it hears too. It holds from now on,
+// for this stream.
+message SetSensitivity {
+  Sensitivity sensitivity = 1;
+}
+
 // SpeechStarted says that an utterance has begun. It comes as soon as that is
-// known. Push-to-talk has none.
+// known. Push-to-talk has none. The client silences what is playing: it alone
+// knows what can be heard.
 message SpeechStarted {
   int64 utterance = 1;
 }
@@ -294,6 +314,16 @@ message SpeechPrepared {
 // StopPlayback ends a playback, and whatever is still being prepared for it.
 message StopPlayback {
   string playback_id = 1;
+  // Set if someone talked over it.
+  Interruption interruption = 2;
+}
+
+message Interruption {
+  // The utterance that did.
+  int64 utterance = 1;
+  // How long the device goes on playing what it already has. The server adds
+  // it to the time since SpeechStarted, for its log.
+  int32 silent_in_ms = 2;
 }
 
 // PlaybackProgress is how much of a playback has been heard. The server
@@ -314,7 +344,7 @@ enum PlaybackEndReason {
   PLAYBACK_END_REASON_FINISHED = 1;
   // The client asked. Anything it hasn't played is dropped, as for the rest.
   PLAYBACK_END_REASON_STOPPED = 2;
-  // The server ended it, as someone started speaking.
+  // As STOPPED, because someone talked over it.
   PLAYBACK_END_REASON_INTERRUPTED = 3;
   PLAYBACK_END_REASON_FAILED = 4;
 }
