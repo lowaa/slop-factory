@@ -16,6 +16,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
 	"github.com/lowaa/slop-factory/slop-voice/internal/service"
 	"github.com/lowaa/slop-factory/slop-voice/internal/session"
+	"github.com/lowaa/slop-factory/slop-voice/internal/summary"
 )
 
 const (
@@ -347,8 +348,8 @@ func reasonOf(err error) string {
 		return "unconfigured"
 	case errors.Is(err, session.ErrNoVoice):
 		return "no_such_voice"
-	case errors.Is(err, errSpeechUnavailable):
-		return "speech_unavailable"
+	case errors.Is(err, summary.ErrOptions):
+		return "no_such_option"
 	}
 	return string(provider.ReasonOf(err))
 }

@@ -31,6 +31,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-voice/internal/secretfile"
 	voiceserver "github.com/lowaa/slop-factory/slop-voice/internal/server"
 	"github.com/lowaa/slop-factory/slop-voice/internal/service"
+	"github.com/lowaa/slop-factory/slop-voice/internal/summary"
 	"github.com/lowaa/slop-factory/slop-voice/internal/voiceapi"
 )
 
@@ -62,7 +63,7 @@ type Options struct {
 	// Sys is where the graphics cards are looked up.
 	Sys       string
 	Catalogue *config.Catalogue
-	// Prepare lets replies be spoken. Without it none are.
+	// Prepare replaces what decides what is said of a reply.
 	Prepare voiceapi.Preparer
 	Limits  *voiceapi.Limits
 	// Pages answers what no other route does.
@@ -78,9 +79,6 @@ func New(o *Options) *cobra.Command {
 		store:   models.New(&models.Options{Dir: config.ModelsDir(os.LookupEnv, home)}),
 		cards:   &devices.Finder{Sys: o.Sys},
 		prepare: o.Prepare, limits: o.Limits, pages: o.Pages,
-	}
-	if a.prepare == nil {
-		a.prepare = voiceapi.NotAvailable{}
 	}
 	if o.Registry != nil {
 		a.registry = o.Registry
@@ -154,8 +152,12 @@ func (a *app) run(ctx context.Context, cfg *config.Config, logger *slog.Logger, 
 		Logger: logger, Clock: clock.Real{}, Reread: a.load,
 		Applied: func(c *config.Config) { applied.Store(c); level.Set(c.Level()) },
 	})
+	prepare := a.prepare
+	if prepare == nil {
+		prepare = summary.New(&provider.Caller{Logger: logger, Clock: clock.Real{}})
+	}
 	voice, err := voiceapi.New(&voiceapi.Options{
-		Voice: svc, Prepare: a.prepare, Origins: cfg.AllowedOrigins, Secret: secret, Logger: logger.Handler(), Limits: a.limits,
+		Voice: svc, Prepare: prepare, Origins: cfg.AllowedOrigins, Secret: secret, Logger: logger.Handler(), Limits: a.limits,
 	})
 	if err != nil {
 		return err

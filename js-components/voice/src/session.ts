@@ -5,6 +5,8 @@ import {
   type OpenReason,
   type PlaybackEndReason,
   type ServerMessage,
+  type Speech,
+  type SpeechClass,
   StreamError,
   type VoiceTransport,
 } from "./transport.ts";
@@ -20,6 +22,9 @@ export type SessionEvents = {
   onTranscript?: (t: { utterance: number; text: string; final: boolean }) => void;
   // reason is a fixed code; "disconnected" is this package's own.
   onInputFailed?: (f: { utterance: number; reason: string }) => void;
+  // Before any of its audio. Stop the playback if this isn't wanted now.
+  // fallback is why the summary failed, or blank: only what must be heard is said.
+  onSpeechPrepared?: (e: { playbackId: string; speechClass: SpeechClass; fallback: string }) => void;
   // finished means heard to the end, not only sent.
   onPlaybackEnded?: (e: { playbackId: string; reason: PlaybackEndReason; failure: string }) => void;
   // The session has moved to a new stream. Nothing needs doing.
@@ -87,13 +92,13 @@ export class VoiceSession {
     return was === "yes" ? this.#utterances : undefined;
   }
 
-  // speak says reply after whatever is already being said.
-  speak(reply: string, voice = ""): string {
+  // speak says what matters of text after whatever is already being said.
+  speak(text: string, voice = "", { source = "reply", options = {} }: Partial<Omit<Speech, "text">> = {}): string {
     // Not a UUID: a browser makes those only on a secure page.
     const playbackId = `playback-${++this.#spoken}`;
     if (this.#current) {
       this.#playbacks.set(playbackId, { link: this.#current, received: 0, played: 0, sent: false });
-      this.#current.send({ kind: "speak", playbackId, reply, voice });
+      this.#current.send({ kind: "speak", playbackId, voice, source, text, options });
     } else {
       // Later, as the caller doesn't know the id yet.
       queueMicrotask(() => this.#options.onPlaybackEnded?.({ playbackId, reason: "failed", failure: "disconnected" }));
@@ -169,6 +174,13 @@ export class VoiceSession {
         break;
       case "input_failed":
         this.#inputFailed(link.before + message.utterance, message.reason);
+        break;
+      case "speech_prepared":
+        // Not of one that was stopped meanwhile.
+        if (this.#playbacks.has(message.playbackId)) {
+          const { playbackId, speechClass, fallback } = message;
+          this.#options.onSpeechPrepared?.({ playbackId, speechClass, fallback });
+        }
         break;
       case "speech_audio": {
         const playback = this.#playbacks.get(message.playbackId);

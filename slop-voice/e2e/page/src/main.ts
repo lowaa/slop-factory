@@ -71,6 +71,7 @@ class TestPage {
       player: this.#player,
       onTranscript: t => report(`Transcript ${t.utterance}: ${t.text}`),
       onInputFailed: f => report(`Utterance ${f.utterance} failed: ${f.reason}`),
+      onSpeechPrepared: e => report(`About to say: ${e.speechClass}`),
       onPlaybackEnded: e => this.#playbackEnded(e.playbackId, [e.reason, e.failure].filter(Boolean).join(": ")),
       onRenewed: () => report("Moved to a new stream"),
       onEnded: end => this.#ended(end),

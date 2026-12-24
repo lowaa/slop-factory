@@ -310,8 +310,7 @@ func TestASecretThatCantBeReadStopsTheService(t *testing.T) {
 	require.ErrorIs(t, err, os.ErrNotExist)
 }
 
-// The address and the listed page come from the config, and the real build
-// has no filter for replies, so it says none.
+// The address and the listed page come from the config.
 const page = "http://192.0.2.20:7842"
 
 // caller is a page's side of one stream.
@@ -357,19 +356,6 @@ func (c *caller) hear(id string, heard []byte, n int) ([]byte, *pb.PlaybackEnded
 		}
 	}
 	return heard, nil
-}
-
-func TestTheRealBuildSpeaksNoReplies(t *testing.T) {
-	r := serve(t, &cli.Options{Registry: voicetest.Registry()}, voicetest.Config+"allowed_origins: ['"+page+"']\n")
-	c := call(t, r)
-	defer func() { _ = c.Close() }()
-	c.speak("a", "x")
-	heard, ended := c.hear("a", nil, 1)
-	assert.Empty(t, heard)
-	assert.Equal(t, "speech_unavailable", ended.GetFailure())
-	// A stream that is still open doesn't hold up stopping.
-	r.stop()
-	require.NoError(t, <-r.done)
 }
 
 func TestAReloadDuringAConversation(t *testing.T) {
