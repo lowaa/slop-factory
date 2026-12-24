@@ -16,6 +16,7 @@ import (
 	"github.com/lowaa/slop-factory/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/mergeguard"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -38,26 +39,71 @@ func (f *fakeTickets) Get(_ context.Context, id ident.TicketID) (*tickets.Ticket
 
 // fakeGrants answers what it's given.
 type fakeGrants struct {
-	granted bool
-	err     error
+	grant *state.MergeGrant
+	err   error
 }
 
-func (f *fakeGrants) Granted(context.Context, ident.TicketID) (bool, error) { return f.granted, f.err }
+func (f *fakeGrants) Lookup(context.Context, ident.TicketID) (*state.MergeGrant, error) {
+	return f.grant, f.err
+}
+
+// fakeLinks answers what it's given.
+type fakeLinks struct {
+	links []state.Review
+	err   error
+}
+
+func (f *fakeLinks) ForTicket(context.Context, ident.TicketID) ([]state.Review, error) { return f.links, f.err }
 
 var agent = ident.AgentPrincipal("a1", "7")
 
+const (
+	ownPR      = "https://github.com/o/app/pull/3"
+	unprovenPR = "https://github.com/o/lib/pull/4"
+	ownBranch  = "slop-bot/s1a2b3c4d5e/t7/work"
+)
+
+// ticketLinks are ticket 7's: its own PR, and one linked before there was
+// evidence, which may be another slop-bot's.
+func ticketLinks() *fakeLinks {
+	return &fakeLinks{links: []state.Review{
+		{Ticket: "7", Repo: "app", URL: ownPR, Number: 3, Branch: ownBranch, Verified: true},
+		{Ticket: "7", Repo: "lib", URL: unprovenPR, Number: 4, Branch: "slop-bot/t7/work"},
+	}}
+}
+
+// inClone is /wt, a clone of o/app on the ticket's branch.
+func inClone() *fakeGit {
+	g := onBranch(ownBranch, "")
+	g.answers["/wt: remote get-url origin"] = "git@github.com:o/app.git"
+	return g
+}
+
 func newGuard(t *tickets.Ticket, g *fakeGrants, terr error) *mergeguard.Guard {
+	return newGuardWith(t, g, terr, ticketLinks())
+}
+
+func newGuardWith(t *tickets.Ticket, g *fakeGrants, terr error, links mergeguard.Links) *mergeguard.Guard {
 	return mergeguard.New(&mergeguard.Options{
-		Classifier: mergeguard.NewClassifier(&fakeGit{}),
+		Classifier: mergeguard.NewClassifier(inClone()),
 		Tickets:    &fakeTickets{t: t, err: terr},
 		Grants:     g,
+		Links:      links,
 		Logger:     slog.New(slog.DiscardHandler),
 	})
 }
 
+func shell(command string) *harness.Call {
+	return &harness.Call{Kind: harness.CallShell, Tool: "Bash", Command: command, Cwd: "/wt"}
+}
+
 var (
-	merge = &harness.Call{Kind: harness.CallShell, Tool: "Bash", Command: "gh pr merge 3", Cwd: "/wt"}
-	build = &harness.Call{Kind: harness.CallShell, Tool: "Bash", Command: "go build ./...", Cwd: "/wt"}
+	merge = shell("gh pr merge 3")
+	build = shell("go build ./...")
+	// named is a go-ahead for the ticket's own PR, legacy one from before
+	// go-aheads named theirs.
+	named  = &fakeGrants{grant: &state.MergeGrant{Named: true, PRs: []string{ownPR}}}
+	legacy = &fakeGrants{grant: &state.MergeGrant{}}
 )
 
 func TestGuardChecks(t *testing.T) {
@@ -78,16 +124,19 @@ func TestGuardChecks(t *testing.T) {
 		{name: "not a merge", ticket: open, grants: &fakeGrants{}, by: agent, call: build, allow: true},
 		{name: "a merge, not authorised", ticket: open, grants: &fakeGrants{}, by: agent, call: merge,
 			reason: "ticket 7 has no AutoMerge, and the user hasn't authorised a merge"},
-		{name: "a merge, authorised", ticket: open, grants: &fakeGrants{granted: true}, by: agent, call: merge, allow: true},
+		{name: "a merge, authorised", ticket: open, grants: named, by: agent, call: merge, allow: true},
+		{name: "a merge, authorised before go-aheads named their PRs", ticket: open, grants: legacy, by: agent, call: merge, allow: true},
 		{name: "a merge on an AutoMerge ticket", ticket: auto, grants: &fakeGrants{}, by: agent, call: merge, allow: true},
-		{name: "a merge on an ended ticket, even authorised", ticket: done, grants: &fakeGrants{granted: true}, by: agent, call: merge,
+		{name: "a merge on an ended ticket, even authorised", ticket: done, grants: named, by: agent, call: merge,
 			reason: "ticket 7 is done"},
-		{name: "the ticket can't be read", terr: errors.New("db gone"), grants: &fakeGrants{granted: true}, by: agent, call: merge,
+		{name: "the ticket can't be read", terr: errors.New("db gone"), grants: named, by: agent, call: merge,
 			reason: "couldn't read ticket 7"},
 		{name: "the ticket can't be read, not a merge", terr: errors.New("db gone"), grants: &fakeGrants{}, by: agent, call: build, allow: true},
-		{name: "the grant can't be read", ticket: open, grants: &fakeGrants{granted: true, err: errors.New("locked")}, by: agent, call: merge,
+		{name: "the grant can't be read", ticket: open, grants: &fakeGrants{grant: named.grant, err: errors.New("locked")}, by: agent, call: merge,
 			reason: "couldn't read whether the user authorised it"},
 		{name: "the user's own session", ticket: open, grants: &fakeGrants{}, by: ident.UserPrincipal(), call: merge, allow: true},
+		{name: "a push to the default branch on a go-ahead that named no PR", ticket: open,
+			grants: &fakeGrants{grant: &state.MergeGrant{Named: true}}, by: agent, call: shell("git push origin HEAD:develop"), allow: true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -101,6 +150,75 @@ func TestGuardChecks(t *testing.T) {
 			assert.Contains(t, v.Reason, tc.reason)
 			assert.Contains(t, v.Reason, "slop-bot ready-to-merge", "a refusal says what to do instead")
 			assert.Contains(t, v.Reason, "slop-bot tell a1 --merge")
+		})
+	}
+}
+
+// A pull request merge must be of one of the ticket's own pull requests, as
+// the command names it, and on a go-ahead one it named: a PR of another
+// slop-bot's ticket of the same number is never merged.
+func TestGuardHoldsAPullRequestMergeToItsTicketsOwn(t *testing.T) {
+	t.Parallel()
+	open := &tickets.Ticket{ID: "7", Status: tickets.StatusInProgress}
+	auto := &tickets.Ticket{ID: "7", Status: tickets.StatusInProgress, AutoMerge: true}
+	cases := []struct {
+		name    string
+		ticket  *tickets.Ticket
+		grants  *fakeGrants
+		links   mergeguard.Links
+		command string
+		reason  string
+	}{
+		{name: "by number", ticket: auto, command: "gh pr merge 3 --squash"},
+		{name: "by URL", ticket: auto, command: "gh pr merge " + ownPR},
+		{name: "by URL, spelt otherwise", ticket: auto, command: "gh pr merge https://github.com/O/App/pull/3/"},
+		{name: "the branch the clone is on", ticket: auto, command: "gh pr merge --merge"},
+		{name: "by branch", ticket: auto, command: "gh pr merge " + ownBranch},
+		{name: "in its repo, with its host", ticket: auto, command: "gh -R github.com/o/app pr merge 3"},
+		{name: "by REST", ticket: auto, command: "gh api -X PUT repos/o/app/pulls/3/merge"},
+		{name: "by REST, in the clone's repo", ticket: auto, command: "gh api -X PUT repos/{owner}/{repo}/pulls/3/merge"},
+		{name: "by curl", ticket: auto, command: "curl -X PUT https://api.github.com/repos/o/app/pulls/3/merge"},
+		{name: "on the go-ahead that named it", ticket: open, grants: named, command: "gh pr merge 3"},
+
+		{name: "another PR", ticket: auto, command: "gh pr merge 9", reason: "isn't a pull request slop-bot links to ticket 7"},
+		{name: "another repo's PR of the number", ticket: auto, command: "gh pr merge -R o/lib 3", reason: "isn't a pull request slop-bot links"},
+		{name: "a link that may be another slop-bot's", ticket: auto, command: "gh pr merge " + unprovenPR, reason: "isn't a pull request slop-bot links"},
+		{name: "another branch", ticket: auto, command: "gh pr merge slop-bot/t7/work", reason: "isn't a pull request slop-bot links"},
+		{name: "a computed PR", ticket: auto, command: `gh pr merge "$PR"`, reason: "the pull request it merges is computed"},
+		{name: "a computed repo", ticket: auto, command: `gh pr merge -R "$R" 3`, reason: "the repository it merges in is computed"},
+		{name: "after a checkout", ticket: auto, command: "git checkout other && gh pr merge", reason: "after a checkout"},
+		{name: "GraphQL", ticket: auto, command: `gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: "X"}) { clientMutationId } }'`,
+			reason: "GraphQL merge"},
+		{name: "a branch merge", ticket: auto, command: "gh api -X POST repos/o/app/merges -f base=main -f head=x", reason: "merges a branch"},
+		{name: "a GitLab project by id", ticket: auto, command: "glab api -X PUT projects/42/merge_requests/3/merge", reason: "by its id"},
+		{name: "the links can't be read", ticket: auto, links: &fakeLinks{err: errors.New("locked")}, command: "gh pr merge 3",
+			reason: "couldn't read ticket 7's pull requests"},
+		{name: "no links to read", ticket: auto, links: mergeguard.Links(nil), command: "gh pr merge 3", reason: "can't read ticket 7's pull requests"},
+		{name: "a go-ahead for another PR: the link changed", ticket: open,
+			grants: &fakeGrants{grant: &state.MergeGrant{Named: true, PRs: []string{"https://github.com/o/app/pull/2"}}},
+			command: "gh pr merge 3", reason: "the user's go-ahead for ticket 7 isn't for " + ownPR},
+		{name: "a go-ahead that named none", ticket: open, grants: &fakeGrants{grant: &state.MergeGrant{Named: true}},
+			command: "gh pr merge 3", reason: "it was for no pull request"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			links := tc.links
+			if links == nil && tc.name != "no links to read" {
+				links = ticketLinks()
+			}
+			grants := tc.grants
+			if grants == nil {
+				grants = &fakeGrants{}
+			}
+			v := newGuardWith(tc.ticket, grants, nil, links).Check(context.Background(), agent, shell(tc.command))
+			if tc.reason == "" {
+				assert.True(t, v.Allow, v.Reason)
+				return
+			}
+			assert.False(t, v.Allow)
+			assert.Contains(t, v.Reason, tc.reason)
+			assert.Contains(t, v.Reason, "slop-bot ready-to-merge", "a refusal says what to do instead")
 		})
 	}
 }
@@ -214,8 +332,12 @@ func TestAssigneeCheckPrecedesBothMergeGrants(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			ticket := &tickets.Ticket{ID: "7", AutoMerge: tc.auto, Status: tickets.StatusInProgress}
-			guard := mergeguard.New(&mergeguard.Options{Classifier: mergeguard.NewClassifier(&fakeGit{}), RequiredAssignee: "alice",
-				Tickets: &fakeTickets{t: ticket}, Grants: &fakeGrants{granted: tc.granted}, Logger: slog.New(slog.DiscardHandler)})
+			grants := &fakeGrants{}
+			if tc.granted {
+				grants = named
+			}
+			guard := mergeguard.New(&mergeguard.Options{Classifier: mergeguard.NewClassifier(inClone()), RequiredAssignee: "alice",
+				Tickets: &fakeTickets{t: ticket}, Grants: grants, Links: ticketLinks(), Logger: slog.New(slog.DiscardHandler)})
 			for _, other := range []tickets.UserID{"", "bob"} {
 				ticket.AssigneeID = other
 				v := guard.Check(t.Context(), agent, merge)
@@ -234,8 +356,8 @@ func TestGuardOfSharedTickets(t *testing.T) {
 	t.Parallel()
 	auto := &tickets.Ticket{ID: "7", Status: tickets.StatusInProgress, AutoMerge: true, ClaimedBy: "m-attic", ClaimedHost: "attic"}
 	guard := func(tk *tickets.Ticket, err error) *mergeguard.Guard {
-		return mergeguard.New(&mergeguard.Options{Machine: "m-den", Classifier: mergeguard.NewClassifier(&fakeGit{}),
-			Tickets: &fakeTickets{t: tk, err: err}, Grants: &fakeGrants{granted: true}, Logger: slog.New(slog.DiscardHandler)})
+		return mergeguard.New(&mergeguard.Options{Machine: "m-den", Classifier: mergeguard.NewClassifier(inClone()),
+			Tickets: &fakeTickets{t: tk, err: err}, Grants: named, Links: ticketLinks(), Logger: slog.New(slog.DiscardHandler)})
 	}
 	v := guard(auto, nil).Check(t.Context(), agent, merge)
 	assert.False(t, v.Allow)

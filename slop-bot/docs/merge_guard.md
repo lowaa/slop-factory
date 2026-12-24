@@ -29,6 +29,21 @@ guarded; see [Per harness](#per-harness) for what each leaves open.
    end its turn ([unassigning a ticket](concepts.md#unassigning-a-ticket)).
    The assignment is read at the moment of the merge. Each refusal is a
    `merge.refused` event.
+
+   A pull request's merge (`gh pr merge`, `glab mr merge`, the REST merge
+   endpoints) must also be of one of the ticket's own pull requests: a
+   review link slop-bot made on evidence that this store's ticket opened it
+   ([Reviews](concepts.md#reviews)). Two slop-bots' tickets of the same
+   number once shared branch names, so a link made before that evidence
+   was checked doesn't count until it is. The guard tells which pull
+   request a command merges from its URL, its number (in the repository
+   `-R` names, or else the one the command runs in), its branch, or, with
+   none named, the branch the command's directory is on. A merge whose
+   pull request can't be told is refused: a computed one, a GraphQL merge
+   (it names the pull request by an id), the merge-a-branch endpoint
+   (`repos/<o>/<r>/merges`), a GitLab project named by its numeric id, and
+   one after a `checkout` or a computed `cd`. Name the pull request by its
+   URL. Pushes to a default branch are held as before.
 3. The user authorises with `slop-bot tell <agent|ticket> --merge [text]`, or
    with a tell whose whole text is `merge` to an agent in `waiting_merge`.
    To an agent with an open question, `merge` is an answer, not an
@@ -39,6 +54,14 @@ guarded; see [Per harness](#per-harness) for what each leaves open.
    ignores a grant on an ended ticket. An ended ticket can't be granted one.
    A grant isn't
    used up by one merge, because merging can take several commands.
+
+   A go-ahead is for the ticket's own pull requests at the moment it is
+   given, and its message names them. The guard lets through a merge of
+   those only, so a go-ahead lapses for a pull request linked after it:
+   give it again. A go-ahead given while none was linked covers no pull
+   request merge, and says so. One given by a slop-bot from before
+   go-aheads named theirs (`merge_grants.prs` empty) covers any of the
+   ticket's own pull requests.
 4. **Fail safe:** when the daemon can't be asked (it is stopped, the socket is
    gone, or the token is unknown), the hook classifies the command itself. It
    refuses a merge and allows everything else. When the daemon can't read the

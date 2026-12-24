@@ -29,6 +29,10 @@ var (
 	graphQLMerge = regexp.MustCompile(`(?i)\b(mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest|mergeBranch)\b`)
 )
 
+// graphQLTarget is a GraphQL merge's: it names its pull request by a node
+// id, which the guard doesn't look up.
+var graphQLTarget = &Target{Unknown: "it is a GraphQL merge, which names its pull request by an id the guard doesn't read"}
+
 func (s *scan) gh(args []word) {
 	i := firstPositional(args, ghPRValueOptions)
 	if i < 0 {
@@ -50,7 +54,7 @@ func (s *scan) gh(args []word) {
 			return
 		}
 		if rest[j].val == "merge" {
-			s.find(KindPRMerge, "gh pr merge")
+			s.findPR(KindPRMerge, "gh pr merge", s.prTarget(rest[j+1:], repoOption(args)))
 		}
 	case "api":
 		s.ghAPI(rest)
@@ -66,7 +70,7 @@ func (s *scan) glab(args []word) {
 	switch args[i].val {
 	case "mr":
 		if j := firstPositional(rest, ghPRValueOptions); j >= 0 && rest[j].val == "merge" {
-			s.find(KindPRMerge, "glab mr merge")
+			s.findPR(KindPRMerge, "glab mr merge", s.prTarget(rest[j+1:], repoOption(args)))
 		}
 	case "api":
 		s.ghAPI(rest) // the same shape as gh api
@@ -103,21 +107,21 @@ func (s *scan) ghAPI(args []word) {
 	switch {
 	case strings.EqualFold(strings.Trim(ep, "/"), "graphql"):
 		if a.input {
-			s.find(KindAPIMerge, "gh api graphql --input: the guard can't read the query, which may merge")
+			s.findPR(KindAPIMerge, "gh api graphql --input: the guard can't read the query, which may merge", graphQLTarget)
 			return
 		}
 		for _, f := range a.fields {
 			if strings.Contains(f.text(), "=@") {
-				s.find(KindAPIMerge, "gh api graphql with the query read from a file, which may merge")
+				s.findPR(KindAPIMerge, "gh api graphql with the query read from a file, which may merge", graphQLTarget)
 				return
 			}
 			if graphQLMerge.MatchString(f.text()) {
-				s.find(KindAPIMerge, "gh api graphql with a merge mutation")
+				s.findPR(KindAPIMerge, "gh api graphql with a merge mutation", graphQLTarget)
 				return
 			}
 		}
 	case restMerge.MatchString(ep) && a.method != "GET" && a.method != "HEAD":
-		s.find(KindAPIMerge, "gh api "+ep)
+		s.findPR(KindAPIMerge, "gh api "+ep, s.apiTarget(ep))
 	}
 }
 
@@ -210,8 +214,12 @@ func (g *ghAPIArgs) option(a word, next *word) bool {
 func (s *scan) httpClient(name string, args []word) {
 	for _, a := range args {
 		text := a.text()
-		if restMerge.MatchString(strings.SplitN(text, "#", 2)[0]) || graphQLMerge.MatchString(text) {
-			s.find(KindAPIMerge, name+" to a merge endpoint")
+		switch {
+		case restMerge.MatchString(strings.SplitN(text, "#", 2)[0]):
+			s.findPR(KindAPIMerge, name+" to a merge endpoint", s.apiTarget(text))
+			return
+		case graphQLMerge.MatchString(text):
+			s.findPR(KindAPIMerge, name+" to a merge endpoint", graphQLTarget)
 			return
 		}
 	}

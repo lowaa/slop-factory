@@ -17,6 +17,7 @@ import (
 	"github.com/lowaa/slop-factory/harness/testwait"
 	"github.com/lowaa/slop-factory/slop-bot/internal/gitx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/mergeguard"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -153,7 +154,7 @@ func (o oneTicket) Get(_ context.Context, id ident.TicketID) (*tickets.Ticket, e
 // noGrants has none.
 type noGrants struct{}
 
-func (noGrants) Granted(context.Context, ident.TicketID) (bool, error) { return false, nil }
+func (noGrants) Lookup(context.Context, ident.TicketID) (*state.MergeGrant, error) { return nil, nil }
 
 // TestCodexMergeGuard: Codex has no hook under app-server, so the guard
 // answers its command approvals in-process. Permissive, it still runs

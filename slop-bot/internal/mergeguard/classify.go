@@ -55,6 +55,9 @@ type Finding struct {
 	Kind Kind `json:"kind"`
 	// Detail says what was found, for the agent and the log.
 	Detail string `json:"detail"`
+	// Target is the pull request a pull request merge is of (KindPRMerge,
+	// KindAPIMerge); nil for any other kind.
+	Target *Target `json:"target,omitempty"`
 }
 
 // Git runs git; *gitx.Git is one.
@@ -123,8 +126,13 @@ type scan struct {
 }
 
 func (s *scan) find(kind Kind, detail string) {
+	s.findPR(kind, detail, nil)
+}
+
+// findPR is find for a pull request merge of target.
+func (s *scan) findPR(kind Kind, detail string, target *Target) {
 	if s.found == nil {
-		s.found = &Finding{Kind: kind, Detail: detail}
+		s.found = &Finding{Kind: kind, Detail: detail, Target: target}
 	}
 }
 
