@@ -13,6 +13,7 @@ import (
 
 	"github.com/lowaa/slop-factory/harness"
 	"github.com/lowaa/slop-factory/harness/rpcdriver"
+	"github.com/lowaa/slop-factory/harness/testwait"
 )
 
 // These drive a prompt whose answer pi never sends: the codec's own timer
@@ -62,7 +63,16 @@ func TestAResponseWithinTheBoundIsNotFailedEvenWhenModelOutputIsLate(t *testing.
 	cmd := pc.send("hello")
 	fake.BlockUntil(1)
 	pc.answer(cmd, started)
-	assert.Equal(t, "hello", <-answered, "the answered seam runs after the timer is cleared")
+	var said string
+	testwait.Until(t, "pi's answer to be reported", func() bool {
+		select {
+		case said = <-answered:
+			return true
+		default:
+			return false
+		}
+	})
+	assert.Equal(t, "hello", said, "the answered seam runs after the timer is cleared")
 	assert.Zero(t, fake.Waiters(), "the answer stops the timer")
 	c.mu.Lock()
 	assert.Empty(t, c.prompts, "the answered prompt is removed")

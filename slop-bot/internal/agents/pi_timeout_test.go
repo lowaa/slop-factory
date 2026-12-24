@@ -77,6 +77,7 @@ while IFS= read -r line; do
         else
           printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"ok"}],"stopReason":"stop"}}\n'
           printf '{"type":"agent_settled","aborted":false}\n'
+          printf 'settled\n' > "$dir/settled-$n"
         fi
       fi
       ;;
@@ -157,6 +158,14 @@ func (p *fakePi) awaitStart(t *testing.T, n int) {
 	})
 }
 
+func (p *fakePi) awaitSettled(t *testing.T, n int) {
+	t.Helper()
+	testwait.Until(t, fmt.Sprintf("fake pi process %d's turn to settle", n), func() bool {
+		_, err := os.Stat(filepath.Join(p.dir, fmt.Sprintf("settled-%d", n)))
+		return err == nil
+	})
+}
+
 // A kick-off that pi never answers kills the stuck process, recovery starts
 // a new one in the same conversation, and the kick-off is sent once to it.
 func TestAPiKickOffThatIsNeverAnsweredIsRecovered(t *testing.T) {
@@ -178,6 +187,7 @@ func TestAPiKickOffThatIsNeverAnsweredIsRecovered(t *testing.T) {
 	told := f.await(agents.EventUserTold, func(e *state.Event) bool { return e.Agent == a.ID })
 	assert.Contains(t, payloadOf[api.UserToldPayload](t, told).Body, "did not answer")
 	f.await(agents.EventResumed, func(e *state.Event) bool { return e.Agent == a.ID })
+	fp.awaitSettled(t, 2)
 	settled := fp.log(2)
 	assert.Equal(t, 1, strings.Count(settled, `"type":"prompt"`), "still one kick-off after the recovered session settles")
 }
@@ -202,6 +212,7 @@ func TestAnUnansweredMessageToARunningPiReachesTheRecoveredSession(t *testing.T)
 	fp.awaitStart(t, 2)
 	fp.awaitPrompt(t, 2, "keep this message")
 	f.await(agents.EventResumed, func(e *state.Event) bool { return e.Agent == a.ID })
+	fp.awaitSettled(t, 2)
 	second := fp.log(2)
 	assert.Equal(t, 1, strings.Count(second, "keep this message"), "the unanswered message is sent once")
 }

@@ -21,15 +21,11 @@ import (
 type holdCodec struct {
 	mu   sync.Mutex
 	sent map[string]*harness.Message
-	wire *rpcdriver.Wire
 	// failing fails every Send, as a write to a harness that has gone does.
 	failing bool
 }
 
-func (c *holdCodec) Open(_ context.Context, w *rpcdriver.Wire, _ func(context.Context) ([]byte, error)) (string, error) {
-	c.mu.Lock()
-	c.wire = w
-	c.mu.Unlock()
+func (c *holdCodec) Open(_ context.Context, _ *rpcdriver.Wire, _ func(context.Context) ([]byte, error)) (string, error) {
 	return "id", nil
 }
 

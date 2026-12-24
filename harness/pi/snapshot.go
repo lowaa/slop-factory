@@ -11,7 +11,11 @@ import (
 	"github.com/lowaa/slop-factory/harness/rpcdriver"
 )
 
-var _ rpcdriver.Snapshotter = (*codec)(nil)
+var (
+	_ rpcdriver.Snapshotter  = (*codec)(nil)
+	_ rpcdriver.Unanswered   = (*codec)(nil)
+	_ rpcdriver.WireRestorer = (*codec)(nil)
+)
 
 // snapshot is the codec's state carried to the next daemon: what Decode and
 // Send have learnt since Open. pi's rpc session needs no workspace config
