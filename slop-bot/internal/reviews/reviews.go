@@ -223,12 +223,18 @@ func (s *Service) PullRequest(ctx context.Context, ticket ident.TicketID, url st
 type CheckResults struct {
 	Runs     []forge.CheckRun
 	Required []string
+	// RequiredUnknown is true when the forge could not say which checks are
+	// required; Runs are still returned and Required is nil.
+	RequiredUnknown bool
+	// RequiredErr is why the required list is unknown.
+	RequiredErr error
 }
 
 // Checks reads the finished check runs on r's head commit in repo, and the
 // check names required for it: the forge's own required-checks setting when
 // it has one, otherwise repo's configured list, otherwise none. In-progress
-// runs are ignored until they complete.
+// runs are ignored until they complete. If which checks are required can't be
+// read, the runs are returned with RequiredUnknown set.
 func (s *Service) Checks(ctx context.Context, repo string, r *forge.Review) (*CheckResults, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.o.Timeout)
 	defer cancel()
@@ -240,16 +246,19 @@ func (s *Service) Checks(ctx context.Context, repo string, r *forge.Review) (*Ch
 	if err != nil {
 		return nil, err
 	}
-	required, err := s.requiredChecks(ctx, cfg, f, p, r.Base)
-	if err != nil {
-		return nil, err
-	}
-	out := &CheckResults{Required: required}
+	out := &CheckResults{}
 	for _, run := range runs {
 		if run.Completed {
 			out.Runs = append(out.Runs, run)
 		}
 	}
+	required, err := s.requiredChecks(ctx, cfg, f, p, r.Base)
+	if err != nil {
+		out.RequiredUnknown = true
+		out.RequiredErr = err
+		return out, nil
+	}
+	out.Required = required
 	return out, nil
 }
 

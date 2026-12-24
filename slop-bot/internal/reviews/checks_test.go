@@ -27,6 +27,7 @@ func TestChecks(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, []forge.CheckRun{finished}, got.Runs)
 		assert.Equal(t, []string{"ci"}, got.Required)
+		assert.False(t, got.RequiredUnknown)
 		assert.Equal(t, []string{"abc123"}, ff.checksAsked)
 		assert.Equal(t, []string{"main"}, ff.requiredAsked)
 	})
@@ -51,12 +52,36 @@ func TestChecks(t *testing.T) {
 		assert.Empty(t, got.Required)
 	})
 
+	t.Run("required list failure keeps finished runs and marks required unknown", func(t *testing.T) {
+		t.Parallel()
+		ff := &fakeForge{
+			checks:      []forge.CheckRun{finished, inflight},
+			requiredErr: errors.New("gh api required checks: HTTP 502"),
+		}
+		f := newFixture(t, ff)
+		f.repos["app"].RequiredChecks = []string{"from-config"}
+		got, err := f.svc.Checks(ctx, "app", review)
+		require.NoError(t, err)
+		assert.Equal(t, []forge.CheckRun{finished}, got.Runs)
+		assert.Nil(t, got.Required)
+		assert.True(t, got.RequiredUnknown)
+		assert.EqualError(t, got.RequiredErr, "gh api required checks: HTTP 502")
+	})
+
 	t.Run("check read failure is returned", func(t *testing.T) {
 		t.Parallel()
 		// One repo isn't this ticket's lookup problem; Checks reads directly.
 		ff := &fakeForge{checksErr: errors.New("gh failed")}
 		f := newFixture(t, ff)
 		got, err := f.svc.Checks(ctx, "app", review)
+		require.Error(t, err)
+		assert.Nil(t, got)
+	})
+
+	t.Run("unknown repo is an error", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t, &fakeForge{})
+		got, err := f.svc.Checks(ctx, "missing", review)
 		require.Error(t, err)
 		assert.Nil(t, got)
 	})
@@ -101,6 +126,14 @@ func TestRequiredChecks(t *testing.T) {
 		ff := &fakeForge{requiredErr: errors.New("gh failed")}
 		f := newFixture(t, ff)
 		got, err := f.svc.RequiredChecks(ctx, "app", "main")
+		require.Error(t, err)
+		assert.Nil(t, got)
+	})
+
+	t.Run("unknown repo is an error", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t, &fakeForge{})
+		got, err := f.svc.RequiredChecks(ctx, "missing", "main")
 		require.Error(t, err)
 		assert.Nil(t, got)
 	})

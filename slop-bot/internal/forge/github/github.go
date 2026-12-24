@@ -161,9 +161,12 @@ func (g *GitHub) Review(ctx context.Context, p *forge.Project, raw string) (*for
 	return r, nil
 }
 
-// checkRuns is the check-runs endpoint's answer.
-type checkRuns struct {
-	CheckRuns []checkRun `json:"check_runs"`
+const checkPageSize = 100
+
+// checkRunsPage is the check-runs endpoint's answer.
+type checkRunsPage struct {
+	TotalCount int        `json:"total_count"`
+	CheckRuns  []checkRun `json:"check_runs"`
 }
 
 type checkRun struct {
@@ -174,66 +177,157 @@ type checkRun struct {
 	HeadSHA    string `json:"head_sha"`
 }
 
-// Checks implements forge.Forge: the check runs on r's head commit. A run
-// left from another commit isn't this review's and is ignored.
+// commitStatusesPage is the commit status endpoint's answer.
+type commitStatusesPage struct {
+	TotalCount int            `json:"total_count"`
+	Statuses   []commitStatus `json:"statuses"`
+}
+
+type commitStatus struct {
+	Context   string `json:"context"`
+	State     string `json:"state"`
+	TargetURL string `json:"target_url"`
+	URL       string `json:"url"`
+}
+
+func commitsEndpoint(p *forge.Project, head, suffix string) string {
+	return "repos/" + p.Path + "/commits/" + url.PathEscape(head) + "/" + suffix
+}
+
+func pageQuery(page int) string {
+	q := "?per_page=" + strconv.Itoa(checkPageSize)
+	if page > 1 {
+		q += "&page=" + strconv.Itoa(page)
+	}
+	return q
+}
+
+// Checks implements forge.Forge: the check runs and commit statuses on r's
+// head commit. A run left from another commit isn't this review's and is
+// ignored.
 func (g *GitHub) Checks(ctx context.Context, p *forge.Project, r *forge.Review) ([]forge.CheckRun, error) {
 	if strings.TrimSpace(r.Head) == "" {
 		return nil, fmt.Errorf("github: review %s has no head commit", r.URL)
 	}
-	endpoint := "repos/" + p.Path + "/commits/" + url.PathEscape(r.Head) + "/check-runs?per_page=100"
-	out, err := g.gh(ctx, "api", endpoint)
+	runs, err := g.headCheckRuns(ctx, p, r.Head)
 	if err != nil {
 		return nil, err
 	}
-	var res checkRuns
-	if err := json.Unmarshal([]byte(out), &res); err != nil {
-		return nil, fmt.Errorf("github: reading gh api check-runs output: %w", err)
+	statuses, err := g.headCommitStatuses(ctx, p, r.Head)
+	if err != nil {
+		return nil, err
 	}
+	return append(runs, statuses...), nil
+}
+
+func (g *GitHub) headCheckRuns(ctx context.Context, p *forge.Project, head string) ([]forge.CheckRun, error) {
 	var runs []forge.CheckRun
-	for _, cr := range res.CheckRuns {
-		if !strings.EqualFold(cr.HeadSHA, r.Head) {
-			continue
+	received, total := 0, 0
+	for page := 1; ; page++ {
+		out, err := g.gh(ctx, "api", commitsEndpoint(p, head, "check-runs")+pageQuery(page))
+		if err != nil {
+			return nil, err
 		}
-		runs = append(runs, forge.CheckRun{
-			Name:       cr.Name,
-			Status:     cr.Status,
-			Conclusion: cr.Conclusion,
-			URL:        cr.HTMLURL,
-			Completed:  cr.Status == "completed",
-		})
+		var res checkRunsPage
+		if err := json.Unmarshal([]byte(out), &res); err != nil {
+			return nil, fmt.Errorf("github: reading gh api check-runs output: %w", err)
+		}
+		if page == 1 {
+			total = res.TotalCount
+		}
+		received += len(res.CheckRuns)
+		for _, cr := range res.CheckRuns {
+			if !strings.EqualFold(cr.HeadSHA, head) {
+				continue
+			}
+			runs = append(runs, forge.CheckRun{
+				Name:       cr.Name,
+				Status:     cr.Status,
+				Conclusion: cr.Conclusion,
+				URL:        cr.HTMLURL,
+				Completed:  cr.Status == "completed",
+			})
+		}
+		if len(res.CheckRuns) < checkPageSize || (total > 0 && received >= total) {
+			break
+		}
+	}
+	if received < total {
+		return nil, fmt.Errorf("github: read %d of %d check runs for %s", received, total, head)
+	}
+	return runs, nil
+}
+
+func (g *GitHub) headCommitStatuses(ctx context.Context, p *forge.Project, head string) ([]forge.CheckRun, error) {
+	var runs []forge.CheckRun
+	received, total := 0, 0
+	for page := 1; ; page++ {
+		out, err := g.gh(ctx, "api", commitsEndpoint(p, head, "status")+pageQuery(page))
+		if err != nil {
+			return nil, err
+		}
+		var res commitStatusesPage
+		if err := json.Unmarshal([]byte(out), &res); err != nil {
+			return nil, fmt.Errorf("github: reading gh api status output: %w", err)
+		}
+		if page == 1 {
+			total = res.TotalCount
+		}
+		received += len(res.Statuses)
+		for _, st := range res.Statuses {
+			completed := st.State != "pending"
+			status, conclusion := "in_progress", ""
+			if completed {
+				status, conclusion = "completed", st.State
+			}
+			target := st.TargetURL
+			if target == "" {
+				target = st.URL
+			}
+			runs = append(runs, forge.CheckRun{
+				Name:       st.Context,
+				Status:     status,
+				Conclusion: conclusion,
+				URL:        target,
+				Completed:  completed,
+			})
+		}
+		if len(res.Statuses) < checkPageSize || (total > 0 && received >= total) {
+			break
+		}
+	}
+	if received < total {
+		return nil, fmt.Errorf("github: read %d of %d commit statuses for %s", received, total, head)
 	}
 	return runs, nil
 }
 
 // RequiredChecks implements forge.Forge: the required status checks on the
-// branch's protection, or else its ruleset rules. configured is false when
-// neither configures any.
+// branch's protection and its rulesets, together, since GitHub enforces both.
+// configured is false when neither configures any. A 403 (a private repo on a
+// free plan, or a token without admin rights) is no setting, not a failure.
 func (g *GitHub) RequiredChecks(ctx context.Context, p *forge.Project, branch string) (checks []string, configured bool, err error) {
 	if strings.TrimSpace(branch) == "" {
 		return nil, false, nil
 	}
 	escaped := url.PathEscape(branch)
-	checks, ok, protErr := g.protectionRequiredChecks(ctx, p, escaped)
-	if ok {
-		return checks, true, nil
+	prot, protConfigured, err := g.protectionRequiredChecks(ctx, p, escaped)
+	if err != nil {
+		return nil, false, err
 	}
-	checks, ok, ruleErr := g.rulesetRequiredChecks(ctx, p, escaped)
-	if ok {
-		return checks, true, nil
+	rules, ruleConfigured, err := g.rulesetRequiredChecks(ctx, p, escaped)
+	if err != nil {
+		return nil, false, err
 	}
-	if protErr != nil {
-		return nil, false, protErr
-	}
-	if ruleErr != nil {
-		return nil, false, ruleErr
-	}
-	return nil, false, nil
+	names := appendUnique(nil, prot...)
+	names = appendUnique(names, rules...)
+	return names, protConfigured || ruleConfigured, nil
 }
 
 func (g *GitHub) protectionRequiredChecks(ctx context.Context, p *forge.Project, escapedBranch string) ([]string, bool, error) {
 	out, err := g.gh(ctx, "api", "repos/"+p.Path+"/branches/"+escapedBranch+"/protection/required_status_checks")
 	if err != nil {
-		if isGitHubNotFound(err) {
+		if isGitHubNotFound(err) || isGitHubForbidden(err) {
 			return nil, false, nil
 		}
 		return nil, false, err
@@ -258,7 +352,7 @@ func (g *GitHub) protectionRequiredChecks(ctx context.Context, p *forge.Project,
 func (g *GitHub) rulesetRequiredChecks(ctx context.Context, p *forge.Project, escapedBranch string) ([]string, bool, error) {
 	out, err := g.gh(ctx, "api", "repos/"+p.Path+"/rules/branches/"+escapedBranch)
 	if err != nil {
-		if isGitHubNotFound(err) {
+		if isGitHubNotFound(err) || isGitHubForbidden(err) {
 			return nil, false, nil
 		}
 		return nil, false, err
@@ -289,8 +383,11 @@ func (g *GitHub) rulesetRequiredChecks(ctx context.Context, p *forge.Project, es
 }
 
 func isGitHubNotFound(err error) bool {
-	msg := strings.ToLower(err.Error())
-	return strings.Contains(msg, "404") || strings.Contains(msg, "not found") || strings.Contains(msg, "branch not protected")
+	return strings.Contains(err.Error(), "HTTP 404")
+}
+
+func isGitHubForbidden(err error) bool {
+	return strings.Contains(err.Error(), "HTTP 403")
 }
 
 func appendUnique(list []string, values ...string) []string {
