@@ -9,9 +9,11 @@ import { hasOtherPages } from "./pages";
 import { InboxPopover, inboxPeer } from "./components/inbox_popover";
 import { TicketDrawer } from "./components/ticket_drawer";
 import { openTicketForm } from "./components/ticket_form";
+import { openAppearanceDialog } from "./components/appearance_dialog";
 import type { ModalHandle } from "./components/modal";
 import { Refresher } from "./refresher";
 import { h, clear } from "./dom";
+import type { ThemeController } from "./theme";
 
 const POLL_MS = 3000;
 
@@ -63,6 +65,7 @@ export class App {
   };
 
   private readonly root: HTMLElement;
+  private readonly theme: ThemeController;
   private readonly headerView: HeaderView;
   private readonly board: Board;
   private readonly graph: Graph;
@@ -89,8 +92,9 @@ export class App {
   private inboxUnread: Message[] = [];
   private activityEvents: ActivityEvent[] = [];
 
-  constructor(root: HTMLElement) {
+  constructor(root: HTMLElement, theme: ThemeController) {
     this.root = root;
+    this.theme = theme;
     this.root.replaceChildren();
 
     const header = createHeader({
@@ -99,6 +103,7 @@ export class App {
       onInbox: () => void this.openInbox(),
       onAgents: () => void this.openAgents(),
       onActivity: () => void this.openActivity(),
+      onAppearance: () => this.openAppearance(),
       onViewChange: (view) => this.setView(view),
     });
     this.headerView = header.view;
@@ -223,6 +228,10 @@ export class App {
 
     this.renderState();
     this.renderBanner();
+  }
+
+  private openAppearance(): void {
+    openAppearanceDialog(this.theme);
   }
 
   start(): void {

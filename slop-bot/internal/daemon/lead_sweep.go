@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/lifecycle"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	ticketapi "github.com/lowaa/slop-factory/ticketing/api"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -16,6 +17,20 @@ import (
 // leadSweepEvery is the periodic "is anything stuck?" nudge to the lead of
 // each open epic. It only fires for epics with active tickets.
 const leadSweepEvery = 10 * time.Minute
+
+// compactLeadSweeps clears sweep notices piled up before sweeps coalesced. It
+// runs once as the daemon opens, before any component starts, and is idempotent.
+func (d *Daemon) compactLeadSweeps(ctx context.Context) error {
+	compactions, err := d.state.Messages.CompactLeadSweeps(ctx)
+	if err != nil {
+		return fmt.Errorf("daemon: compacting piled lead sweeps at startup: %w", err)
+	}
+	for _, c := range compactions {
+		d.opts.Logger.Info("daemon: compacted piled lead sweep notices",
+			"lead", c.Lead, "kept_id", c.KeptID, "removed", c.Removed, "updated", c.Updated)
+	}
+	return nil
+}
 
 func (d *Daemon) leadSweep() lifecycle.Component {
 	if d.agents.Flow() == nil {
@@ -52,12 +67,12 @@ func (d *Daemon) askLeads(ctx context.Context) error {
 		if err != nil || lead == nil {
 			continue
 		}
-		msg := fmt.Sprintf("Periodic sweep (every %s): epic %s is still open", leadSweepEvery, epic.Ticket)
+		msg := fmt.Sprintf("%s (every %s): epic %s is still open", state.LeadSweepPrefix, leadSweepEvery, epic.Ticket)
 		if len(active) > 0 {
 			msg += " with active tickets: " + strings.Join(active, ", ")
 		}
 		msg += ". Check whether anything is unexpectedly stuck (waiting on a human, an unmerged PR, a failed step) and progress it; leave deliberate waits alone."
-		if _, err := d.agents.Notice(ctx, ident.UserPrincipal(), string(lead.ID), msg, false); err != nil {
+		if _, err := d.agents.SweepNotice(ctx, string(lead.ID), msg); err != nil {
 			d.opts.Logger.Warn("workflow: periodic lead sweep nudge", "epic", epic.Ticket, "lead", lead.ID, "err", err)
 		}
 	}

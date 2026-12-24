@@ -44,6 +44,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/sharing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/shutdown"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/backends"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ticketsvc"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript/store"
@@ -231,7 +232,13 @@ func (d *Daemon) open(ctx context.Context) error {
 	if d.locks, err = acquireLocks(ctx, &lockOptions{Paths: lockPaths(o.Paths), Wait: o.LockWait, Clock: o.Clock}); err != nil {
 		return err
 	}
+	if err := d.checkLegacyWorkflowBeforeOpen(ctx); err != nil {
+		return err
+	}
 	if d.state, err = state.Open(ctx, &state.Options{Path: o.Paths.StateDB(), Logger: o.Logger, Clock: o.Clock}); err != nil {
+		return err
+	}
+	if err := d.compactLeadSweeps(ctx); err != nil {
 		return err
 	}
 	d.artifacts, err = artifact.Open(ctx, &artifact.Options{Paths: o.Paths, Logger: o.Logger, Clock: o.Clock, Agents: d.state.Agents,
@@ -257,29 +264,86 @@ func (d *Daemon) open(ctx context.Context) error {
 		return err
 	}
 	d.tickets = d.backend.System
-	_, historyErr := os.Stat(o.Paths.ConversationsDB())
-	if o.Config.Web.Enabled || !errors.Is(historyErr, os.ErrNotExist) {
-		if d.history, err = conversation.Open(ctx, o.Paths, o.Clock, o.Logger); err != nil {
-			return err
-		}
+	if err := d.openHistory(ctx); err != nil {
+		return err
 	}
 	if d.web, err = webapi.Listen(ctx, &o.Config.Web, d.tickets, o.Logger); err != nil {
 		return fmt.Errorf("web.listen: %w", err)
 	}
 	d.web.Media.Store = d.artifacts
 	d.generation.Store(new(uuid.NewString()))
-	if d.history != nil {
-		d.cleanup = &retention.Service{Paths: o.Paths, Config: o.Config, Clock: o.Clock, Media: d.artifacts, Changed: func() {
-			d.generation.Store(new(uuid.NewString()))
-			d.history.Changes.Notify()
-		}}
-		if err := d.cleanup.Recover(ctx); err != nil {
-			return err
-		}
-		d.web.Retention.Service = d.cleanup
+	if err := d.openRetention(ctx); err != nil {
+		return err
 	}
 	if d.backend.User != "" {
 		d.user = d.backend.User
+	}
+	return nil
+}
+
+// openHistory opens the Console's conversations: with the web on, or when
+// there are some from when it was.
+func (d *Daemon) openHistory(ctx context.Context) error {
+	o := d.opts
+	_, err := os.Stat(o.Paths.ConversationsDB())
+	if !o.Config.Web.Enabled && errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	d.history, err = conversation.Open(ctx, o.Paths, o.Clock, o.Logger)
+	return err
+}
+
+// openRetention sets up the clean-up of conversations, and finishes one
+// that was cut short.
+func (d *Daemon) openRetention(ctx context.Context) error {
+	if d.history == nil {
+		return nil
+	}
+	o := d.opts
+	d.cleanup = &retention.Service{Paths: o.Paths, Config: o.Config, Clock: o.Clock, Media: d.artifacts, Changed: func() {
+		d.generation.Store(new(uuid.NewString()))
+		d.history.Changes.Notify()
+	}}
+	if err := d.cleanup.Recover(ctx); err != nil {
+		return err
+	}
+	d.web.Retention.Service = d.cleanup
+	return nil
+}
+
+// checkLegacyWorkflowBeforeOpen refuses an enabled workflow with live old
+// workflow rows before state.db is migrated, so a refusal leaves the file as
+// the previous binary left it. Rows whose tickets are finished or gone are
+// ignored.
+func (d *Daemon) checkLegacyWorkflowBeforeOpen(ctx context.Context) error {
+	o := d.opts
+	if !o.Config.Workflow.Enabled {
+		return nil
+	}
+	ids, err := state.LegacyWorkflowTicketIDs(ctx, o.Paths.StateDB())
+	if err != nil || len(ids) == 0 {
+		return err
+	}
+	// Only Get runs on this temporary backend, before state opens; it is
+	// closed before the daemon opens its own. Reads do not depend on the
+	// backend's machine or the GitHub login User, and there are no writes.
+	backend, err := backends.Open(ctx, &backends.Options{
+		Config: o.Config, Paths: o.Paths, Logger: o.Logger, Clock: o.Clock, User: d.user,
+		PendingWorkflow: func(context.Context, ident.TicketID) (bool, error) { return false, nil },
+	})
+	if err != nil {
+		return fmt.Errorf("slop-bot: opening ticketing to check the old workflow rows: %w", err)
+	}
+	active, checkErr := teamflow.ActiveLegacyRows(ctx, backend.System, ids)
+	closeErr := backend.Close()
+	if checkErr != nil {
+		return fmt.Errorf("slop-bot: checking the old workflow rows against ticketing: %w", checkErr)
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	if len(active) > 0 {
+		return state.LegacyWorkflowError(len(active), o.Paths.StateDB())
 	}
 	return nil
 }

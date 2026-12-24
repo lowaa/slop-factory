@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 
+	servicekit "github.com/lowaa/go-service-kit"
+
 	"github.com/lowaa/slop-factory/harness/versions"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
@@ -292,7 +294,7 @@ func (d *Doctor) checkPlatform(ctx context.Context) {
 	if err := o.Service.Preflight(ctx); err != nil {
 		// The manager answered but disagrees with this shell; the message says how.
 		fix := "align the two as the message says, then re-run"
-		if errors.Is(err, service.ErrNoServiceManager) {
+		if errors.Is(err, servicekit.ErrNoServiceManager) {
 			fix = d.forOS(hint{
 				linux: "log in through a normal session (ssh or a desktop, not `su`) so systemd starts your user manager; " +
 					"on a headless box, also `loginctl enable-linger $USER`",
@@ -312,14 +314,14 @@ func (d *Doctor) checkPlatform(ctx context.Context) {
 	d.checkService(st)
 }
 
-func (d *Doctor) checkLinger(l service.Linger) {
+func (d *Doctor) checkLinger(l servicekit.Linger) {
 	const g, name = "platform", "linger"
 	switch l {
-	case service.LingerNotApplicable:
+	case servicekit.LingerNotApplicable:
 		return
-	case service.LingerOn:
+	case servicekit.LingerOn:
 		d.add(g, name, Pass, "on: slop-bot keeps running with nobody logged in", "")
-	case service.LingerOff:
+	case servicekit.LingerOff:
 		d.add(g, name, Warn, "off: systemd stops slop-bot when your last session ends",
 			"to keep it running with nobody logged in (a headless box): loginctl enable-linger $USER")
 	default:
@@ -330,7 +332,7 @@ func (d *Doctor) checkLinger(l service.Linger) {
 // checkService reports the installed service, and any location it resolves
 // differently from this shell: the CLI would then talk to a socket no
 // daemon listens on.
-func (d *Doctor) checkService(st *service.Status) {
+func (d *Doctor) checkService(st *servicekit.Status) {
 	const g = "platform"
 	o := d.opts
 	if !st.Installed {

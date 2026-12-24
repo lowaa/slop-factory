@@ -2,10 +2,13 @@ package state
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/uptrace/bun"
@@ -15,6 +18,38 @@ import (
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/sqlitex"
 )
+
+// LeadSweepPrefix starts every periodic lead sweep notice's body. A sweep is
+// a system notice from slop-bot (UserParty); older databases also hold sweep
+// piles queued as tells before sweeps had their own kind.
+const LeadSweepPrefix = "Periodic sweep"
+
+// IsLeadSweep reports whether m is a periodic lead sweep notice.
+func IsLeadSweep(m *Message) bool {
+	return m.Kind == KindSystem && m.From == UserParty && strings.HasPrefix(m.Body, LeadSweepPrefix)
+}
+
+// legacyLeadSweepBody matches the whole body of a sweep notice queued before
+// sweep notices had their own kind. A tell that merely starts with the same
+// words is not a sweep.
+var legacyLeadSweepBody = regexp.MustCompile(
+	`^` + regexp.QuoteMeta(LeadSweepPrefix) +
+		` \(every [0-9]+(?:\.[0-9]+)?(?:ns|us|µs|μs|ms|s|m|h)(?:[0-9]+(?:\.[0-9]+)?(?:ns|us|µs|μs|ms|s|m|h))*\):` +
+		` epic [A-Za-z0-9._~:-]{1,64} is still open` +
+		`(?: with active tickets: (#[A-Za-z0-9._~:-]{1,64} [a-z_]+/[a-z_]+)(?:, #[A-Za-z0-9._~:-]{1,64} [a-z_]+/[a-z_]+)*)?` +
+		`\. Check whether anything is unexpectedly stuck \(waiting on a human, an unmerged PR, a failed step\) and progress it; leave deliberate waits alone\.$`)
+
+func isLegacyLeadSweep(m *Message) bool {
+	return m.Kind == KindTell && m.From == UserParty && legacyLeadSweepBody.MatchString(m.Body)
+}
+
+// LeadSweepCompaction says what CompactLeadSweeps did for one lead.
+type LeadSweepCompaction struct {
+	Lead    Party
+	KeptID  int64
+	Removed int
+	Updated bool
+}
 
 // Party is a message's sender or recipient: the user, or an agent.
 type Party string
@@ -318,6 +353,131 @@ func (m *Messages) EnqueueOnce(ctx context.Context, n *NewMessage) (queued bool,
 		return err
 	})
 	return queued && err == nil, err
+}
+
+// EnqueueLeadSweep queues a lead's periodic sweep notice. While an earlier
+// sweep notice is still queued for that lead, it replaces its body in place
+// instead of queueing another, so the lead keeps one sweep at its original
+// place in the queue relative to other messages. Only system notices are
+// replaced; a user tell that happens to start with the same words is kept.
+func (m *Messages) EnqueueLeadSweep(ctx context.Context, n *NewMessage) (*Message, error) {
+	if n.Kind != KindSystem || n.From != UserParty || !strings.HasPrefix(n.Body, LeadSweepPrefix) {
+		return nil, fmt.Errorf("state: not a lead sweep notice")
+	}
+	var msg *Message
+	err := m.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		existing := new(messageRow)
+		err := tx.NewSelect().Model(existing).
+			Where("recipient = ?", string(n.To)).
+			Where("sender = ?", string(n.From)).
+			Where("kind = ?", string(n.Kind)).
+			Where("status = ?", string(StatusQueued)).
+			Where("substr(body, 1, ?) = ?", len(LeadSweepPrefix), LeadSweepPrefix).
+			Order("id").Limit(1).Scan(ctx)
+		switch {
+		case err == nil:
+			if _, err := tx.NewUpdate().Table("messages").Set("body = ?", n.Body).
+				Where("id = ?", existing.ID).Where("status = ?", string(StatusQueued)).Exec(ctx); err != nil {
+				return fmt.Errorf("state: updating queued lead sweep: %w", err)
+			}
+			existing.Body = n.Body
+			m := existing.message()
+			msg = &m
+			return nil
+		case !errors.Is(err, sql.ErrNoRows):
+			return fmt.Errorf("state: looking for a queued lead sweep: %w", err)
+		}
+		msg, err = m.insert(ctx, tx, n)
+		return err
+	})
+	return msg, err
+}
+
+// CompactLeadSweeps reduces the queued lead sweep notices piled up for each
+// lead before sweep coalescing existed to at most one: the earliest row keeps
+// its queue position relative to real messages, takes the latest sweep's
+// text, and becomes a system notice so EnqueueLeadSweep coalesces into it
+// from now on. It never touches delivered or read rows or non-sweep messages.
+// It is idempotent: a second call finds nothing to change.
+func (m *Messages) CompactLeadSweeps(ctx context.Context) ([]LeadSweepCompaction, error) {
+	var out []LeadSweepCompaction
+	err := m.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		byLead, leads, err := queuedLeadSweeps(ctx, tx)
+		if err != nil {
+			return err
+		}
+		for _, lead := range leads {
+			c, changed, err := compactLeadSweepRows(ctx, tx, lead, byLead[lead])
+			if err != nil {
+				return err
+			}
+			if changed {
+				out = append(out, c)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func queuedLeadSweeps(ctx context.Context, tx *sqlitex.Tx) (map[Party][]*messageRow, []Party, error) {
+	var rows []messageRow
+	err := tx.NewSelect().Model(&rows).
+		Where("sender = ?", string(UserParty)).
+		Where("status = ?", string(StatusQueued)).
+		Where("kind IN (?)", bun.List([]string{string(KindTell), string(KindSystem)})).
+		Where("substr(body, 1, ?) = ?", len(LeadSweepPrefix), LeadSweepPrefix).
+		Order("id").Scan(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("state: listing queued lead sweeps: %w", err)
+	}
+	byLead := map[Party][]*messageRow{}
+	var leads []Party
+	for i := range rows {
+		msg := rows[i].message()
+		if !IsLeadSweep(&msg) && !isLegacyLeadSweep(&msg) {
+			continue
+		}
+		lead := Party(rows[i].Recipient)
+		if _, ok := byLead[lead]; !ok {
+			leads = append(leads, lead)
+		}
+		byLead[lead] = append(byLead[lead], &rows[i])
+	}
+	return byLead, leads, nil
+}
+
+func compactLeadSweepRows(ctx context.Context, tx *sqlitex.Tx, lead Party, sweeps []*messageRow) (LeadSweepCompaction, bool, error) {
+	keep, latest := sweeps[0], sweeps[len(sweeps)-1]
+	removed := len(sweeps) - 1
+	if removed > 0 {
+		ids := make([]int64, 0, removed)
+		for _, r := range sweeps[1:] {
+			ids = append(ids, r.ID)
+		}
+		if _, err := tx.NewDelete().Table("messages").
+			Where("id IN (?)", bun.List(ids)).
+			Where("recipient = ?", string(lead)).
+			Where("sender = ?", string(UserParty)).
+			Where("status = ?", string(StatusQueued)).Exec(ctx); err != nil {
+			return LeadSweepCompaction{}, false, fmt.Errorf("state: removing piled lead sweeps for %s: %w", lead, err)
+		}
+	}
+	updated := keep.Kind != string(KindSystem) || keep.Body != latest.Body
+	if updated {
+		if _, err := tx.NewUpdate().Table("messages").
+			Set("kind = ?", string(KindSystem)).Set("body = ?", latest.Body).
+			Where("id = ?", keep.ID).
+			Where("recipient = ?", string(lead)).
+			Where("sender = ?", string(UserParty)).
+			Where("status = ?", string(StatusQueued)).Exec(ctx); err != nil {
+			return LeadSweepCompaction{}, false, fmt.Errorf("state: compacting lead sweep for %s: %w", lead, err)
+		}
+	}
+	return LeadSweepCompaction{Lead: lead, KeptID: keep.ID, Removed: removed, Updated: updated}, removed > 0 || updated, nil
 }
 
 // Ask queues an agent's question to the user, open until answered. An

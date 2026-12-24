@@ -67,6 +67,10 @@ func TestFind(t *testing.T) {
 		"Look at tickets 230. 4 today":  {"unclear 230", "unclear 4"},
 		"See #12, #13":                  nil,
 		"Look at go-server-kit? please": nil,
+		"Yes.":                          nil,
+		"Yes?":                          {"unclear Yes"},
+		"Yes, send it?":                 {"unclear Yes send it"},
+		"Yes? the tests pass":           nil,
 		"":                              nil,
 		"... - ,":                       nil,
 	} {
@@ -77,4 +81,5 @@ func TestFind(t *testing.T) {
 func TestAnEngineThatDoesntSayHowSureItIsIsNotSure(t *testing.T) {
 	t.Parallel()
 	assert.Equal(t, []string{"unclear Approve", "unclear 9"}, find(&provider.Transcription{Text: content.NewText("Approve ticket 9, it took 3 days.")}))
+	assert.Nil(t, find(&provider.Transcription{Text: content.NewText("Yes.")}), "or no yes would ever count")
 }

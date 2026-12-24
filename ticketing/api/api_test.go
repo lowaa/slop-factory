@@ -54,8 +54,10 @@ func fill(t *testing.T, v reflect.Value, n *int) {
 		v.SetString(fmt.Sprint("s", *n))
 	case reflect.Bool:
 		v.SetBool(true)
-	case reflect.Int:
+	case reflect.Int, reflect.Int64:
 		v.SetInt(int64(*n))
+	case reflect.Uint, reflect.Uint8:
+		v.SetUint(uint64(*n))
 	case reflect.Pointer:
 		v.Set(reflect.New(v.Type().Elem()))
 		fill(t, v.Elem(), n)
@@ -63,6 +65,12 @@ func fill(t *testing.T, v reflect.Value, n *int) {
 		v.Set(reflect.MakeSlice(v.Type(), 2, 2))
 		fill(t, v.Index(0), n)
 		fill(t, v.Index(1), n)
+	case reflect.Map:
+		v.Set(reflect.MakeMap(v.Type()))
+		k, vv := reflect.New(v.Type().Key()).Elem(), reflect.New(v.Type().Elem()).Elem()
+		fill(t, k, n)
+		fill(t, vv, n)
+		v.SetMapIndex(k, vv)
 	case reflect.Struct:
 		for i := range v.NumField() {
 			fill(t, v.Field(i), n)
@@ -96,6 +104,11 @@ func TestEveryFieldComesBack(t *testing.T) {
 	query := filled[tickets.Query](t)
 	assert.Equal(t, query, api.DecodeQuery(sent(t, api.EncodeQuery(query))))
 	nt := filled[tickets.NewTicket](t)
+	// A new ticket's workflow row carries only the caller's choices: the id
+	// and row-derived fields are the server's to assign.
+	nt.Workflow.Ticket, nt.Workflow.Messages = "", nil
+	nt.Workflow.DeliveredMessageID, nt.Workflow.AppliedEffects = 0, nil
+	nt.Workflow.CreatedAt, nt.Workflow.UpdatedAt = time.Time{}, time.Time{}
 	assert.Equal(t, nt, api.DecodeNew(sent(t, api.EncodeNew(nt))))
 	change := filled[tickets.TicketChange](t)
 	// ParentTicket and InWorkflow are set in-process by slop-bot from its
@@ -130,6 +143,7 @@ func TestWorkflowTypesComeBack(t *testing.T) {
 		tickets.WorkflowPRClosed{WorkflowEventBase: base, PR: "pr1"},
 		tickets.WorkflowAppoint{WorkflowEventBase: base, Role: tickets.RoleReviewer, Agent: "rev1"},
 		tickets.WorkflowPROpened{WorkflowEventBase: base, PR: "pr2", Head: "h2"},
+		tickets.WorkflowReviewPrompt{WorkflowEventBase: base, Agent: "rev1", Count: 2},
 	}
 	for _, ev := range events {
 		got := api.DecodeWorkflowEvent(sent(t, api.EncodeWorkflowEvent(ev)))
@@ -145,7 +159,8 @@ func TestWorkflowTypesComeBack(t *testing.T) {
 			Workers: []ident.AgentID{"dev", "lead"}, EverStarted: true,
 			PRs:      []tickets.PullRequest{{ID: "pr1", Head: "h1", Merged: true, MergedHead: "mh", Closed: true}},
 			Approved: map[string]string{"pr1": "h1"}, NoPR: true, NoPRReason: "because",
-			MergedWithoutReview: true, OpenChildren: []ident.TicketID{"9"}},
+			MergedWithoutReview: true, OpenChildren: []ident.TicketID{"9"},
+			ReviewPrompts: 2, ReviewPromptAgent: "rev"},
 		Parent: "1", Epic: "2",
 		Messages: []tickets.WorkflowMessage{{ID: 5, Ticket: "7", Kind: "handover", Body: "hi",
 			Stage: tickets.StageReviewing, Event: tickets.WorkflowEventApprove, CreatedAt: at}},

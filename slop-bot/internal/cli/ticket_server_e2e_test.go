@@ -177,11 +177,7 @@ func TestTwoHostsWorkEachTicketOnce(t *testing.T) {
 	for i := range 4 {
 		ids = append(ids, den.create(fmt.Sprintf("from den %d", i)).ID, attic.create(fmt.Sprintf("from attic %d", i)).ID)
 	}
-	den.fence()
-	attic.fence()
-	for _, id := range ids {
-		require.NotNil(t, worker(t, id, den, attic), "ticket %s is claimed by neither", id)
-	}
+	startedOnEither(t, ids, den, attic)
 
 	onDen, onAttic := den.spawned(), attic.spawned()
 	for _, id := range ids {
@@ -448,4 +444,45 @@ func TestAnAgentNeverSeesTheServersToken(t *testing.T) {
 	assert.NotContains(t, r.Stdout, strings.TrimSpace(string(token)))
 	assert.NotContains(t, r.Stdout, path)
 	assert.NotContains(t, r.Stdout, srv.Addr)
+}
+
+// startedOnEither waits until each ticket of ids has had an agent started
+// on one of hosts. A start claims its ticket on a goroutine of its own, so
+// nothing else a host says orders after the claim: only its agent's spawn.
+func startedOnEither(t *testing.T, ids []string, hosts ...*host) {
+	t.Helper()
+	ctx := testwait.Context(t, "each ticket's agent to start on some host")
+	spawned := make(chan string)
+	for _, h := range hosts {
+		s := h.events(ctx, 0, true)
+		t.Cleanup(func() { _ = s.Close() })
+		go func() {
+			for {
+				ev, err := s.Next()
+				if err != nil {
+					return
+				}
+				if ev.Type != api.EventSpawned {
+					continue
+				}
+				select {
+				case spawned <- ev.Ticket:
+				case <-ctx.Done():
+					return
+				}
+			}
+		}()
+	}
+	left := map[string]bool{}
+	for _, id := range ids {
+		left[id] = true
+	}
+	for len(left) > 0 {
+		select {
+		case id := <-spawned:
+			delete(left, id)
+		case <-ctx.Done():
+			require.FailNow(t, "tickets no host started", "%v: %v", left, ctx.Err())
+		}
+	}
 }

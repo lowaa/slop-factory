@@ -815,13 +815,39 @@ The microphone needs HTTPS: at a plain HTTP address the page says so.
 - **The microphone is on only while you hold.** Recordings aren't kept.
 - **It asks first** when a word or number may have been misheard, and always
   when a command that is hard to undo names a number, such as "merge ticket
-  234". It shows the ticket's title. Correct the text, send it or discard it.
+  234". It reads the question out with the ticket's title. Answer on screen,
+  or hold the button and say "yes", "no" or the right number. A corrected
+  number is read back and needs a "yes" of its own. An answer that isn't clear
+  sends nothing. After the connection to Slop Voice was lost, an open question
+  can only be answered on screen.
 - What you say while the agent works waits for its next turn.
 - **Replies** to what you said here are read aloud, one for each turn.
   History and replies to typed messages aren't. Talking again or **Stop
   speaking** silences a reply, and never stops the agent's work.
 - If an answer to a send is lost, the page says so. **Try again** can't send it
   twice.
+
+Change conversation by tapping its name at the top, which lists them with the
+last used first, or by voice:
+
+| Say | What happens |
+| --- | --- |
+| "Switch to the release planning chat", "Open the conversation about ticket 234" | Goes to it |
+| "Go back to the last chat" | Goes to the one before |
+| "New chat", "New chat for ticket 234", "New chat called release planning" | Makes one with this one's harness, model, effort and mode, and goes to it |
+| "Which chat is this?" | Says its name |
+| "Show my chats" | Opens the list |
+
+- These are the only commands. Each has to be all that you say, and to say
+  "chat" or "conversation". Everything else goes to the agent.
+- The page says which conversation it is in after every change.
+- If several go by a name it asks which. If none does it never guesses: it
+  shows the closest, and **Send as a message** gives your words to the agent
+  instead. It looks at the 200 last used that aren't archived.
+- **The one you leave keeps working.** Its reply isn't read out elsewhere. The
+  list shows which are working, have something new or wait for your answer.
+- What you say goes to the conversation that was open when you began to say it.
+  If you had left by the time it was written down, the page asks first.
 
 ## Ticket management
 

@@ -6,14 +6,32 @@
   font-size: var(--text-sm);
 
   > header {
-    padding: var(--space-2) var(--space-3);
     border-bottom: 1px solid var(--color-border);
     background: var(--color-rail);
 
+    a {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      column-gap: var(--space-3);
+      min-height: 44px;
+      padding: var(--space-2) var(--space-3);
+      color: inherit;
+      outline-offset: -3px;
+    }
+
+    strong {
+      overflow-wrap: anywhere;
+    }
+
     small {
-      display: block;
+      grid-row: 2;
       color: var(--color-text-muted);
       font-size: var(--text-xs);
+    }
+
+    svg {
+      grid-area: 1 / 2 / span 2;
     }
   }
 }
@@ -73,8 +91,18 @@
   text-align: center;
 
   // A long question scrolls here, so that the conversation keeps some room.
+  // The button to hold stays in view below it.
   max-height: 75%;
-  overflow: auto;
+
+  > * {
+    flex-shrink: 0;
+  }
+
+  > .voice-question {
+    flex-shrink: 1;
+    min-height: 8rem;
+    overflow: auto;
+  }
 
   p {
     margin: 0;
@@ -89,6 +117,10 @@
   [role="alert"] {
     color: var(--color-danger);
   }
+}
+
+.voice-announcement:empty {
+  display: none;
 }
 
 .voice-status {
@@ -183,9 +215,71 @@
   }
 }
 
+.voice-hint {
+  color: var(--color-text-muted);
+}
+
+.voice-choices {
+  display: grid;
+  gap: var(--space-2);
+  margin-block: var(--space-3);
+
+  .button {
+    justify-content: flex-start;
+    height: auto;
+    min-height: 44px;
+    text-align: start;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
 .voice-actions {
+  flex-wrap: wrap;
   display: flex;
   justify-content: flex-end;
   gap: var(--space-2);
-  margin-top: var(--space-3);
+
+  // In view however long the question is.
+  position: sticky;
+  bottom: calc(-1 * var(--space-3));
+  margin-bottom: calc(-1 * var(--space-3));
+  padding-block: var(--space-3);
+  background: var(--color-bg-raised);
+}
+
+.voice-chats {
+  width: min(100%, 38rem);
+  margin-inline: auto;
+
+  > .voice-link {
+    padding-inline: var(--space-3);
+  }
+
+  &.chat-form > .voice-link {
+    display: inline-flex;
+    padding-inline: 0;
+    border-top: 0;
+  }
+
+  &.chat-form > a:not(.voice-link) {
+    padding-inline: var(--space-3);
+
+    &[aria-current] {
+      border-radius: var(--radius-sm);
+    }
+  }
+
+  &.chat-form > label {
+    margin-bottom: var(--space-3);
+  }
+
+  .chat-actions {
+    justify-content: flex-start;
+    padding-inline: 0;
+  }
+
+  b {
+    color: var(--color-accent-text);
+  }
 }

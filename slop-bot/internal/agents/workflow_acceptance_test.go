@@ -22,14 +22,9 @@ import (
 
 func (f *fixture) workflowEpic(title string) *tickets.Ticket {
 	f.t.Helper()
-	tk, err := f.tickets.Create(context.Background(), ident.UserPrincipal(), &tickets.NewTicket{
+	tk := f.fileInWorkflow(ident.UserPrincipal(), &tickets.NewTicket{
 		Title: title, Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusOpen,
-	})
-	require.NoError(f.t, err)
-	f.importWorkflow(context.Background(), &tickets.Workflow{
-		Ticket: tk.ID, Stage: tickets.StageLeadIntake,
-		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic},
-	})
+	}, &tickets.Workflow{Stage: tickets.StageLeadIntake, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic}})
 	f.mgr.Kick()
 	return tk
 }
@@ -320,11 +315,9 @@ func TestWorkflowDevStartAdvancesPreparingTaskToInProgress(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, roleCfg)
 	ctx := f.ctx()
-	tk, err := f.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{
+	tk := f.fileInWorkflow(ident.UserPrincipal(), &tickets.NewTicket{
 		Title: "Agent task", Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusPreparing,
-	})
-	require.NoError(t, err)
-	f.importWorkflow(ctx, &tickets.Workflow{Ticket: tk.ID, Stage: tickets.StageDevReady, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask}})
+	}, &tickets.Workflow{Stage: tickets.StageDevReady, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask}})
 	f.mgr.Kick()
 	f.await(agents.EventSpawned, heldFor(tk.ID))
 	f.mgr.WaitStarts()
@@ -507,16 +500,11 @@ func TestADiscussionHeldCancelIsRetriedWhenTheUserResolvesIt(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, roleCfg)
 	ctx := context.Background()
-	tk, err := f.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{
+	tk := f.fileInWorkflow(ident.UserPrincipal(), &tickets.NewTicket{
 		Title: "Discussion cancel", Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusOpen,
-	})
-	require.NoError(t, err)
-	f.importWorkflow(ctx, &tickets.Workflow{
-		Ticket: tk.ID, Stage: tickets.StageDevWorking,
-		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Dev: "dev-1", Lead: "lead-1"},
-	})
+	}, &tickets.Workflow{Stage: tickets.StageDevWorking, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Dev: "dev-1", Lead: "lead-1"}})
 	discussion := tickets.StatusDiscussion
-	_, err = f.tickets.Update(ctx, ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Status: &discussion})
+	_, err := f.tickets.Update(ctx, ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Status: &discussion})
 	require.NoError(t, err)
 	lead := ident.AgentPrincipal("lead-1", tk.ID)
 	_, err = f.mgr.Flow().Change(ctx, lead, tk.ID, &tickets.WorkflowChange{
@@ -608,14 +596,9 @@ func TestALeadAppointmentIsRecordedOnItsOpenChildren(t *testing.T) {
 	f := newFixture(t, roleCfg)
 	ctx := context.Background()
 	epic := f.workflowEpic("Lead and child")
-	child, err := f.tickets.Create(ctx, ident.AgentPrincipal("lead-x", epic.ID), &tickets.NewTicket{
+	child := f.fileInWorkflow(ident.AgentPrincipal("lead-x", epic.ID), &tickets.NewTicket{
 		Title: "Child task", Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusPreparing,
-	})
-	require.NoError(t, err)
-	f.importWorkflow(ctx, &tickets.Workflow{
-		Ticket: child.ID, Stage: tickets.StageDevReady, Parent: epic.ID, Epic: epic.ID,
-		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask},
-	})
+	}, &tickets.Workflow{Stage: tickets.StageDevReady, Parent: epic.ID, Epic: epic.ID, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask}})
 	f.await(agents.EventSpawned, heldFor(epic.ID))
 	f.mgr.WaitStarts()
 	wf, err := f.workflow(ctx, epic.ID)
@@ -664,14 +647,9 @@ func TestATaskUnderAnEpicHandsApprovalAndMergeToItsLead(t *testing.T) {
 	sLead := f.session()
 	f.user(sLead)
 	lead := f.agentFor(epic.ID)
-	child, err := f.tickets.Create(ctx, ident.AgentPrincipal(lead.ID, epic.ID), &tickets.NewTicket{
+	child := f.fileInWorkflow(ident.AgentPrincipal(lead.ID, epic.ID), &tickets.NewTicket{
 		Title: "Login form", Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusPreparing,
-	})
-	require.NoError(t, err)
-	f.importWorkflow(ctx, &tickets.Workflow{
-		Ticket: child.ID, Stage: tickets.StageDevReady, Parent: epic.ID, Epic: epic.ID,
-		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Lead: lead.ID, Dev: "dev-1"},
-	})
+	}, &tickets.Workflow{Stage: tickets.StageDevReady, Parent: epic.ID, Epic: epic.ID, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Lead: lead.ID, Dev: "dev-1"}})
 	f.mgr.Kick()
 	f.await(agents.EventSpawned, heldFor(child.ID))
 	f.mgr.WaitStarts()
@@ -694,7 +672,7 @@ func TestATaskUnderAnEpicHandsApprovalAndMergeToItsLead(t *testing.T) {
 	testwait.Until(t, "the lead to hear the child was approved", func() bool {
 		return strings.Contains(f.messageText(lead.ID), "approved and ready to merge")
 	})
-	_, err = f.flowChange(ctx, child.ID, tickets.WorkflowPRMerged{
+	_, err := f.flowChange(ctx, child.ID, tickets.WorkflowPRMerged{
 		WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorSystem}},
 		PR:                "https://example.test/pr/7", Head: "https://example.test/pr/7",
 	}, &tickets.NewWorkflowMessage{Kind: tickets.WorkflowMessageKindHandover, Body: "PR merged for ticket 2"})
@@ -713,13 +691,9 @@ func TestSubmitUsesTheTicketsOpenReviewsWhenNoPRIsPassed(t *testing.T) {
 	f.reviews = testReviews{rv: &state.Review{URL: "https://example.test/pr/11", Head: "h11", State: "open"}}
 	f.restartWith(nil)
 	ctx := context.Background()
-	tk, err := f.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{
+	tk := f.fileInWorkflow(ident.UserPrincipal(), &tickets.NewTicket{
 		Title: "Review-headed submit", Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusOpen,
-	})
-	require.NoError(t, err)
-	f.importWorkflow(ctx, &tickets.Workflow{
-		Ticket: tk.ID, Stage: tickets.StageDevReady, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask},
-	})
+	}, &tickets.Workflow{Stage: tickets.StageDevReady, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask}})
 	f.mgr.Kick()
 	f.await(agents.EventSpawned, heldFor(tk.ID))
 	f.mgr.WaitStarts()

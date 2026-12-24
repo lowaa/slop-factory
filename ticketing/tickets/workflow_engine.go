@@ -133,6 +133,8 @@ func workflowRefusalReason(kind WorkflowKind, stage Stage, c *WorkflowCtx, ev Wo
 		return prOpenedReason(kind, stage, c, ev)
 	case WorkflowEventAppoint:
 		return appointReason(stage, c, ev)
+	case WorkflowEventReviewPrompt:
+		return reviewPromptReason(kind, stage, c, ev)
 	}
 	return fmt.Sprintf("event %s is not allowed in stage %s", ev.Kind(), stage)
 }
@@ -333,6 +335,29 @@ func reopenReason(stage Stage, ev WorkflowEvent) string {
 		return "only the user may reopen a done or cancelled ticket"
 	}
 	return fmt.Sprintf("reopen is not allowed in stage %s", stage)
+}
+
+func reviewPromptReason(kind WorkflowKind, stage Stage, c *WorkflowCtx, ev WorkflowEvent) string {
+	if kind != WorkflowTask {
+		return "review prompts are only for tasks"
+	}
+	if !actorSystem(ev) {
+		return "only the system may record a review prompt"
+	}
+	e, ok := ev.(WorkflowReviewPrompt)
+	if !ok || e.Agent == "" || e.Count <= 0 {
+		return "a review prompt needs an agent and a positive count"
+	}
+	if stage != StageInReview && stage != StageReviewing {
+		return fmt.Sprintf("review prompt is not allowed in stage %s", stage)
+	}
+	if c.Reviewer == "" || c.Reviewer != e.Agent {
+		return "not the recorded reviewer"
+	}
+	if c.ReviewPromptAgent == e.Agent && e.Count <= c.ReviewPrompts {
+		return fmt.Sprintf("review prompt %d is not past the recorded %d", e.Count, c.ReviewPrompts)
+	}
+	return "review prompt was refused"
 }
 
 func appointReason(stage Stage, c *WorkflowCtx, ev WorkflowEvent) string {

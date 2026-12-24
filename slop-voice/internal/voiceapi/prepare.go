@@ -42,7 +42,7 @@ var (
 		speakable.None: pb.SpeechClass_SPEECH_CLASS_NONE, speakable.Decision: pb.SpeechClass_SPEECH_CLASS_DECISION,
 		speakable.Failure: pb.SpeechClass_SPEECH_CLASS_FAILURE, speakable.Blocker: pb.SpeechClass_SPEECH_CLASS_BLOCKER,
 		speakable.Warning: pb.SpeechClass_SPEECH_CLASS_WARNING, speakable.Milestone: pb.SpeechClass_SPEECH_CLASS_MILESTONE,
-		speakable.Reply: pb.SpeechClass_SPEECH_CLASS_REPLY,
+		speakable.Reply: pb.SpeechClass_SPEECH_CLASS_REPLY, speakable.Announcement: pb.SpeechClass_SPEECH_CLASS_ANNOUNCEMENT,
 	}
 )
 
@@ -63,6 +63,8 @@ func sourceOf(s *pb.Speak) *summary.Source {
 		src.Kind, src.Text = summary.Progress, content.NewText(from.Progress.GetText())
 	case *pb.Speak_Approval:
 		src.Kind, src.Text = summary.Approval, content.NewText(from.Approval.GetText())
+	case *pb.Speak_Announcement:
+		src.Kind, src.Text = summary.Announcement, content.NewText(from.Announcement.GetText())
 	default:
 		return nil
 	}

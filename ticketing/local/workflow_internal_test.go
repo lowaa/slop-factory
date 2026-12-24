@@ -1,9 +1,17 @@
 package local
 
 import (
+	"context"
+	"log/slog"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/lowaa/go-server-kit/clock"
+	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex/sqlitextest"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
 func TestWorkflowCodecErrors(t *testing.T) {
@@ -32,4 +40,24 @@ func TestAppliedEffectsCodec(t *testing.T) {
 	require.Error(t, err)
 	_, err = decodeAppliedEffects("null")
 	require.NoError(t, err)
+}
+
+func TestCreateWithWorkflowRollsBackOnWriteFailures(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	for _, table := range []string{"workflows", "events"} {
+		s, err := Open(ctx, &Options{
+			Path: filepath.Join(t.TempDir(), "tickets.db"), Config: tickets.Config{AgentsMaySetUrgent: true},
+			Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{},
+		})
+		require.NoError(t, err)
+		require.NoError(t, sqlitextest.Exec(t, s.DB(), "DROP TABLE "+table))
+		_, err = s.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{
+			Title: "rollback", Status: tickets.StatusOpen,
+			Workflow: &tickets.Workflow{Stage: tickets.StageLeadIntake,
+				Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic, Lead: "lead"}},
+		})
+		require.Error(t, err, table)
+		require.NoError(t, s.Close())
+	}
 }

@@ -4,6 +4,18 @@ Lean, dependency-light kanban board for the slop-bot daemon: desktop
 columns by workflow stage, a mobile-width layout, ticket CRUD, comments, and
 locking of title/body when a ticket is linked to a GitHub issue.
 
+## Appearance
+
+The board follows the system light/dark preference (`prefers-color-scheme`) by
+default. The header's **Appearance** control offers System, Light and Dark,
+updates the page immediately and remembers the choice in `localStorage` under
+`slop-bot.theme` (values `system`, `light` or `dark`, shared with the web
+console). If browser storage is blocked the choice still applies for the rest
+of the visit. The stored theme is applied by a blocking `theme.js` boot script
+before first paint so a reload does not flash the wrong theme; `<html>` carries
+`data-theme="system"`, `"light"` or `"dark"`, and both palettes use the
+semantic colour tokens in `src/index.scss`.
+
 ## Run it
 
 ```sh

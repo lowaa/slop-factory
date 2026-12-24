@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	servicekit "github.com/lowaa/go-service-kit"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -109,8 +110,8 @@ doctor: {require: [gh]}
 	// Installed by a shell with the defaults; this one exports a data home.
 	_, err := f.opts.Service.Install(context.Background())
 	require.NoError(t, err)
-	f.runner.Answer("systemctl --user is-active slop-bot.service", &execx.Result{Stdout: "active\n"})
-	f.runner.Answer("systemctl --user is-enabled slop-bot.service", &execx.Result{Stdout: "enabled\n"})
+	f.runner.Answer("systemctl --user is-active slop-bot.service", &servicekit.Result{Stdout: "active\n"})
+	f.runner.Answer("systemctl --user is-enabled slop-bot.service", &servicekit.Result{Stdout: "enabled\n"})
 	f.vars["XDG_DATA_HOME"] = filepath.Join(f.home, "data")
 	cfg := f.opts.Config
 	f.resolve()
@@ -125,7 +126,7 @@ doctor: {require: [gh]}
 func TestReportGoldenDarwin(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "darwin")
-	f.runner.Answer("launchctl print gui/1000/dev.slop-bot.daemon", &execx.Result{ExitCode: 113})
+	f.runner.Answer("launchctl print gui/1000/dev.slop-bot.daemon", &servicekit.Result{ExitCode: 113})
 	r := f.run()
 	assert.False(t, r.Failed())
 	golden(t, "report_darwin", f.stable(f.text(r)))
@@ -137,7 +138,7 @@ func TestAllPassingReportSaysSo(t *testing.T) {
 	f.config("repos: [{name: a, path: " + f.repo("a") + "}]\n")
 	_, err := f.opts.Service.Install(context.Background())
 	require.NoError(t, err)
-	f.runner.Answer("systemctl --user is-active slop-bot.service", &execx.Result{Stdout: "active\n"})
+	f.runner.Answer("systemctl --user is-active slop-bot.service", &servicekit.Result{Stdout: "active\n"})
 	r := f.run()
 	assert.False(t, r.Failed())
 	assert.Contains(t, f.text(r), "all checks passed\n", f.text(r))
@@ -611,7 +612,7 @@ func TestSocketLengthIsReported(t *testing.T) {
 func TestNoUserManagerFailsWithALoginHint(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "linux")
-	f.runner.Answer("systemctl --user show-environment", &execx.Result{ExitCode: 1, Stderr: "Failed to connect to bus"})
+	f.runner.Answer("systemctl --user show-environment", &servicekit.Result{ExitCode: 1, Stderr: "Failed to connect to bus"})
 	res := f.result(f.run(), "platform", "service manager")
 	assert.Equal(t, doctor.Fail, res.Level)
 	assert.Contains(t, res.Detail, "Failed to connect to bus")
@@ -621,10 +622,19 @@ func TestNoUserManagerFailsWithALoginHint(t *testing.T) {
 func TestLingerOffWarns(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "linux")
-	f.runner.Answer("loginctl show-user 1000 -p Linger", &execx.Result{Stdout: "Linger=no\n"})
+	f.runner.Answer("loginctl show-user 1000 -p Linger", &servicekit.Result{Stdout: "Linger=no\n"})
 	res := f.result(f.run(), "platform", "linger")
 	assert.Equal(t, doctor.Warn, res.Level)
 	assert.Contains(t, res.Fix, "loginctl enable-linger $USER")
+}
+
+func TestLingerUnknownWarns(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "linux")
+	f.runner.Answer("loginctl show-user 1000 -p Linger", &servicekit.Result{ExitCode: 1, Stderr: "no such user"})
+	res := f.result(f.run(), "platform", "linger")
+	assert.Equal(t, doctor.Warn, res.Level)
+	assert.Contains(t, res.Detail, "loginctl couldn't say")
 }
 
 func TestServiceRuntimeMismatchIsNamed(t *testing.T) {

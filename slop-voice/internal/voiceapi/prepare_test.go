@@ -87,6 +87,8 @@ func TestWhatThePageAsksFor(t *testing.T) {
 	}}, got)
 	assert.Equal(t, &summary.Source{Kind: summary.Approval, Text: text, Options: &summary.Options{}},
 		sourceOf(&pb.Speak{Source: &pb.Speak_Approval{Approval: &pb.ApprovalSource{Text: "x"}}}))
+	assert.Equal(t, &summary.Source{Kind: summary.Announcement, Text: text, Options: &summary.Options{}},
+		sourceOf(&pb.Speak{Source: &pb.Speak_Announcement{Announcement: &pb.AnnouncementSource{Text: "x"}}}))
 	assert.Equal(t, summary.Reply, sourceOf(speak("a", "x").GetSpeak()).Kind)
 	assert.Nil(t, sourceOf(&pb.Speak{}))
 
