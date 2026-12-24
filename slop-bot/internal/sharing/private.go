@@ -159,7 +159,11 @@ func (s *Service) machineNames(n *names, cfg *config.Config, t *tickets.Ticket) 
 			n.keep(host, machine)
 		}
 	}
-	for _, raw := range []string{cfg.Ticketing.URL, cfg.Web.ExternalOrigin} {
+	private := []string{cfg.Ticketing.URL, cfg.Web.ExternalOrigin}
+	for console, voice := range cfg.Web.Voice {
+		private = append(private, console, voice)
+	}
+	for _, raw := range private {
 		if u, err := url.Parse(raw); err == nil {
 			n.keep(u.Hostname(), "a private address")
 		}

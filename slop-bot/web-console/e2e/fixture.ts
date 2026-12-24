@@ -23,7 +23,7 @@ export function executable(name: string) {
   return execFileSync("which", [name], { encoding: "utf8" }).trim();
 }
 
-export function fixture(options: { attachLease?: string; require?: string; uiDir?: string } = {}) {
+export function fixture(options: { attachLease?: string; require?: string; uiDir?: string; voice?: Record<string, string> } = {}) {
   const go = executable("go");
   const home = mkdtempSync(join(tmpdir(), "sb-"));
   const bin = join(home, "bin");
@@ -40,6 +40,7 @@ export function fixture(options: { attachLease?: string; require?: string; uiDir
   function webConfig(listen: string, externalOrigin: string, both: boolean) {
     const fields = ["enabled: true", `listen: "${listen}"`, `external_origin: ${JSON.stringify(externalOrigin)}`];
     if (both) fields.push("allow_direct_access: true");
+    if (options.voice) fields.push(`voice: ${JSON.stringify(options.voice)}`);
     if (options.uiDir) fields.push(`ui_dir: ${JSON.stringify(options.uiDir)}`);
     return `web: {${fields.join(", ")}}`;
   }
@@ -99,7 +100,7 @@ export function fixture(options: { attachLease?: string; require?: string; uiDir
       throw error;
     }
   }
-  return { build, start, cli, home, binary, env, go, clean: () => rmSync(home, { recursive: true, force: true }) };
+  return { options, build, start, cli, home, binary, env, go, clean: () => rmSync(home, { recursive: true, force: true }) };
 }
 
 export type Fixture = ReturnType<typeof fixture>;

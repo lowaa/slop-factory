@@ -24,24 +24,24 @@ const (
 	landingDocument = "/landing.html"
 )
 
-func serveApp(w http.ResponseWriter, r *http.Request, exposed bool) {
+func (s *service) serveApp(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case consolePath:
-		serveAsset(w, r, consoleDocument, exposed)
+		s.serveAsset(w, r, consoleDocument)
 	case strings.TrimSuffix(consolePath, "/"):
 		http.Redirect(w, r, withQuery(consolePath, r), http.StatusMovedPermanently) // #nosec G710 -- a fixed path on this origin; only the query is the request's
 	case consoleDocument, landingDocument:
 		http.NotFound(w, r)
 	default:
-		serveAsset(w, r, r.URL.Path, exposed)
+		s.serveAsset(w, r, r.URL.Path)
 	}
 }
 
-func serveLanding(w http.ResponseWriter, r *http.Request, exposed bool) {
-	serveAsset(w, r, landingDocument, exposed)
+func (s *service) serveLanding(w http.ResponseWriter, r *http.Request) {
+	s.serveAsset(w, r, landingDocument)
 }
 
-func serveAsset(w http.ResponseWriter, r *http.Request, path string, exposed bool) {
+func (s *service) serveAsset(w http.ResponseWriter, r *http.Request, path string) {
 	data, err := assets.ReadFile("dist" + path)
 	if err != nil || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
 		http.NotFound(w, r)
@@ -49,7 +49,7 @@ func serveAsset(w http.ResponseWriter, r *http.Request, path string, exposed boo
 	}
 	document := path == consoleDocument || path == landingDocument
 	// The warning must survive even a failed first capabilities call.
-	if exposed && document {
+	if s.exposed && document {
 		data = bytes.Replace(data, []byte(`<html `), []byte(`<html data-exposed="true" `), 1)
 	}
 	h := w.Header()
@@ -62,6 +62,10 @@ func serveAsset(w http.ResponseWriter, r *http.Request, path string, exposed boo
 		nonce := rand.Text()
 		policy += "; style-src 'self' 'nonce-" + nonce + "'"
 		data = bytes.Replace(data, []byte("<head>"), []byte(`<head><meta name="terminal-style" nonce="`+nonce+`">`), 1)
+	}
+	if voice := s.voiceAddress(r.Context()); voice != "" && document {
+		// Its WebSocket has a scheme of its own: http and https become ws and wss.
+		policy += "; connect-src 'self' " + voice + " ws" + strings.TrimPrefix(voice, "http")
 	}
 	h.Set("Content-Security-Policy", policy)
 	// A no-referrer document sends Origin: null on POST.

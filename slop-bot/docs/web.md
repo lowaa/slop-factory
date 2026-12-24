@@ -348,7 +348,8 @@ curl --fail-with-body -H "Origin: $base" -H 'Connect-Protocol-Version: 1' \
 
 - `/api/` is the Connect base. `slopbot.web.v1.WebService/GetCapabilities`
   returns `healthy` (the CLI's ticket feed health) and `exposed` (the bind
-  warning). Protobuf JSON omits false values. Feed errors, process details,
+  warning) and `voice_address` (Slop Voice for the address the request came
+  to). Protobuf JSON omits false values. Feed errors, process details,
   paths and credentials stay private. No CLI routes are mounted here.
 - `/media/` serves binary HTTP and `/terminal/` serves worker terminal WebSockets.
 - Use same-origin POST with `Connect-Protocol-Version: 1`. Host must be the
@@ -771,6 +772,52 @@ require reading the exact proposal on screen. To recover from playback
 failure, cancel review and mute before reviewing again. Editing or changing
 the target invalidates the review. Voice cannot grant permission, approve
 a merge or resolve a discussion.
+
+## Voice
+
+Hold a button on your phone, say what you want, and hear the agent's reply.
+It needs [Slop Voice](../../slop-voice/README.md), which runs beside the
+daemon and is where speech is turned into text and back. Nothing said goes to
+the browser's maker, unlike with [Speech](#speech-in-conversations), which
+stays as it was.
+
+Say where Slop Voice is for each address you open Console at, and restart the
+daemon:
+
+```yaml
+web:
+  voice:
+    https://desk.example.test: https://desk.example.test:7440
+    http://192.0.2.1:7842: http://192.0.2.1:7440
+```
+
+- Both sides are written as the browser shows them, with no path and no slash
+  at the end. A page opened over HTTPS can only use an HTTPS address. With
+  Tailscale Serve: `tailscale serve --bg --https=7440 http://127.0.0.1:7440`.
+- Put the same Console addresses in Slop Voice's `allowed_origins`.
+- A page may connect to the one address given for it, and to no other.
+- Slop Voice has no sign-in of its own. A gateway that asks for one on its
+  address must let the browser's cross-origin calls to it through.
+
+**Voice** appears in the navigation, and on the landing page, while Slop Voice
+is ready. It opens the conversation you came from, or else the one last used.
+The microphone needs HTTPS: at a plain HTTP address the page says so.
+
+- **Hold to talk**, and speak once it says *Listening*. Let go to send. The
+  space bar and Enter work too. The first hold may only bring the browser's
+  question about the microphone: allow it and hold again.
+- **To discard**, slide off the button or press Escape. A phone call, leaving
+  the page or losing the connection discards too.
+- **The microphone is on only while you hold.** Recordings aren't kept.
+- **It asks first** when a word or number may have been misheard, and always
+  when a command that is hard to undo names a number, such as "merge ticket
+  234". It shows the ticket's title. Correct the text, send it or discard it.
+- What you say while the agent works waits for its next turn.
+- **Replies** to what you said here are read aloud, one for each turn.
+  History and replies to typed messages aren't. Talking again or **Stop
+  speaking** silences a reply, and never stops the agent's work.
+- If an answer to a send is lost, the page says so. **Try again** can't send it
+  twice.
 
 ## Ticket management
 
