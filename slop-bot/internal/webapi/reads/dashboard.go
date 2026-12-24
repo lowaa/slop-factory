@@ -80,6 +80,9 @@ func (s *Service) capacity(out *pb.GetDashboardResponse, st *api.Status) {
 		if slices.Contains(config.DeletionKeys, v.Key) {
 			out.Deletion = append(out.Deletion, &pb.DeletionSetting{Key: v.Key, On: v.Value == "true", Source: v.Source})
 		}
+		if v.Key == config.KeyWorkflowEnabled {
+			out.WorkflowDefault = &pb.WorkflowDefault{On: v.Value == "true", Source: v.Source}
+		}
 	}
 	out.MaxLive = int64(cfg.Concurrency.MaxLive)
 	for _, a := range cfg.CommentAuthorLists() {

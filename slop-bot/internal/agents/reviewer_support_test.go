@@ -28,6 +28,7 @@ func TestTheEpicLeadMayInterruptItsChildAgent(t *testing.T) {
 
 	child, err := f.tickets.Create(ctx, ident.AgentPrincipal(lead.ID, epic.ID), &tickets.NewTicket{
 		Title: "child work", Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusPreparing,
+		Workflow: &tickets.Workflow{Stage: tickets.StageDevReady, Parent: epic.ID, Epic: epic.ID, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask}},
 	})
 	require.NoError(t, err)
 	require.Equal(t, epic.ID, child.Parent)
@@ -61,6 +62,7 @@ func TestAStalledChildTellsItsEpicLeadWithTheRunningTool(t *testing.T) {
 
 	child, err := f.tickets.Create(ctx, ident.AgentPrincipal(lead.ID, epic.ID), &tickets.NewTicket{
 		Title: "child work", Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusPreparing,
+		Workflow: &tickets.Workflow{Stage: tickets.StageDevReady, Parent: epic.ID, Epic: epic.ID, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask}},
 	})
 	require.NoError(t, err)
 	f.mgr.Kick()

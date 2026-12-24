@@ -14,7 +14,7 @@ Agents do not start or open tickets other than their own, agents file only
 blocked ticket cannot enter `in_progress` nor start work. `done` is reached
 from `in_progress`: outside the team workflow a blocked ticket under way may
 still get there, as it always could; a ticket in the workflow
-(`workflow.enabled` on and a workflow row) can't while blocked. In the
+(a workflow row, whichever way `workflow.enabled` is set) can't while blocked. In the
 workflow only, a parent agent may close its child `done` from `preparing`,
 `open` or `in_progress` with only a status and comment; a blocker still
 refuses it. The daemon supplies the parent from the child's workflow row, so

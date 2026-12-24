@@ -334,6 +334,54 @@ func TestWebDeletionSafety(t *testing.T) {
 	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 }
 
+func TestWebWorkflowDefault(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	p := testPaths(t)
+	b := openBrowser(t, p)
+	before := b.dashboard(t).WorkflowDefault
+	require.NotNil(t, before)
+	assert.False(t, before.On)
+	assert.Equal(t, "default", before.Source)
+
+	// The default reaches web-filed tickets, and an explicit out wins over it.
+	_, err := b.ChangeWorkflowDefault(ctx, &pb.ChangeWorkflowDefaultRequest{Expected: before, On: new(true)})
+	require.NoError(t, err)
+	now := b.dashboard(t).WorkflowDefault
+	assert.True(t, now.On)
+	assert.Equal(t, "override", now.Source)
+
+	in, err := b.CreateTicket(ctx, &pb.CreateTicketRequest{RequestId: "in", Title: "default in"})
+	require.NoError(t, err)
+	wf, err := b.d.agents.Flow().Of(ctx, ident.TicketID(in.Id))
+	require.NoError(t, err)
+	require.NotNil(t, wf)
+	assert.Equal(t, tickets.WorkflowEpic, wf.Ctx.Kind)
+
+	out, err := b.CreateTicket(ctx, &pb.CreateTicketRequest{RequestId: "out", Title: "explicit out", Workflow: new(false)})
+	require.NoError(t, err)
+	wf, err = b.d.agents.Flow().Of(ctx, ident.TicketID(out.Id))
+	require.NoError(t, err)
+	assert.Nil(t, wf)
+
+	// Stale expected is refused, and putting back the file's value works.
+	_, err = b.ChangeWorkflowDefault(ctx, &pb.ChangeWorkflowDefaultRequest{Expected: before, On: new(true)})
+	assert.Equal(t, connect.CodeAborted, connect.CodeOf(err))
+	_, err = b.ChangeWorkflowDefault(ctx, &pb.ChangeWorkflowDefaultRequest{Expected: now})
+	require.NoError(t, err)
+	back := b.dashboard(t).WorkflowDefault
+	assert.False(t, back.On)
+	assert.Equal(t, "default", back.Source)
+
+	// Kept in state.db across a restart.
+	_, err = b.ChangeWorkflowDefault(ctx, &pb.ChangeWorkflowDefaultRequest{Expected: back, On: new(true)})
+	require.NoError(t, err)
+	require.NoError(t, b.stop())
+	b = openBrowser(t, p)
+	assert.True(t, b.dashboard(t).WorkflowDefault.On)
+	assert.Equal(t, "override", b.dashboard(t).WorkflowDefault.Source)
+}
+
 // The Settings page shows whose GitHub words are passed on, as a reload
 // leaves it, and where each list comes from.
 func TestWebShowsWhoseGitHubWordsArePassedOn(t *testing.T) {

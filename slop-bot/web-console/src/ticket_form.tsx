@@ -57,6 +57,7 @@ function initial(detail?: GetTicketResponse) {
     title: t?.title ?? "", body: detail?.body ?? "", status: t?.status ?? "preparing",
     repos: t?.repos ?? [], spec: t?.spec ?? defaults, autoMerge: !!t?.autoMerge,
     background: !!t?.background, needs: needsText(t), assign: false, blockers: "", dependents: undecided,
+    workflow: "default" as "default" | "in" | "out",
   };
 }
 
@@ -122,8 +123,11 @@ export function TicketForm({ data, detail }: { data: Snapshot; detail?: GetTicke
       await management.editTicket(patch(value, t, detail));
       return;
     }
-    const { blockers, needs, dependents: _, ...fields } = value;
-    const result = await management.createTicket({ ...fields, requestId, needs: words(needs), blockedOn: words(blockers) });
+    const { blockers, needs, workflow, dependents: _, ...fields } = value;
+    const result = await management.createTicket({
+      ...fields, requestId, needs: words(needs), blockedOn: words(blockers),
+      workflow: workflow === "default" ? undefined : workflow === "in",
+    });
     void navigate({ to: "/", search: { ...scope, ticket: result.id } });
   }
   return (
@@ -158,6 +162,13 @@ export function TicketForm({ data, detail }: { data: Snapshot; detail?: GetTicke
             <>
               <label>Blocker IDs<input placeholder="Separate IDs with commas" value={value.blockers}
                 onChange={e => set({ blockers: e.target.value })} /></label>
+              <label>Team workflow
+                <select value={value.workflow} onChange={e => set({ workflow: e.target.value === "in" ? "in" : e.target.value === "out" ? "out" : "default" })}>
+                  <option value="default">Default for new tickets you file</option>
+                  <option value="in">In the workflow</option>
+                  <option value="out">Out of the workflow</option>
+                </select>
+                <small>Applies to the ticket you file only. A ticket's choice wins either way; an agent's ticket follows the ticket it was filed from.</small></label>
               <label><input type="checkbox" checked={value.assign} onChange={e => set({ assign: e.target.checked })} />
                 Assign to me and schedule</label>
             </>

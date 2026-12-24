@@ -24,6 +24,7 @@ import { screens, useRoute } from "./routes";
 import { Connected } from "./queries";
 import { Concurrency } from "./concurrency";
 import { DeletionSafety } from "./deletion_safety";
+import { WorkflowDefault } from "./workflow_default";
 import { GitHubWords } from "./github_words";
 import type { GetDashboardResponse as Snapshot } from "../../webapi/gen/slopbot/web/v1/web_pb";
 import "./shell.scss";
@@ -50,6 +51,7 @@ function ServiceSettings({ data }: { data: Snapshot }) {
   return (
     <>
       <Concurrency data={data} />
+      <WorkflowDefault data={data} />
       <DeletionSafety data={data} />
       <GitHubWords data={data} />
       <Retention />

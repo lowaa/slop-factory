@@ -293,5 +293,5 @@ func LegacyWorkflowError(n int, path string) error {
 	if path == "" {
 		path = "state.db"
 	}
-	return fmt.Errorf("slop-bot: %s has %d unfinished old workflow row(s) in workflow_tickets; this version does not migrate or read the old workflow, so it refuses to start the workflow while they remain. Stay on the old binary, run `slop-bot cordon`, and let in-flight tickets finish or cancel unwanted ones. When `SELECT count(*) FROM workflow_tickets WHERE stage NOT IN ('done','cancelled')` is 0, stop the service, copy state.db and tickets.db while stopped, then upgrade. Dropping rows to clear this check makes in-progress tickets restart as new epics at lead_intake", path, n)
+	return fmt.Errorf("slop-bot: %s has %d unfinished old workflow row(s) in workflow_tickets; this version does not migrate or read the old workflow, so it refuses to start the workflow while they remain. Stay on the old binary, run `slop-bot cordon`, and let in-flight tickets finish or cancel unwanted ones. When `SELECT count(*) FROM workflow_tickets WHERE stage NOT IN ('done','cancelled')` is 0, stop the service, copy state.db and tickets.db while stopped, then upgrade. Dropping rows to clear this check does not restart those tickets as epics; in-progress tickets carry on outside the workflow", path, n)
 }

@@ -115,14 +115,28 @@ func (s *Service) Create(ctx context.Context, by ident.Principal, nt *tickets.Ne
 		if filing.Assign {
 			nt.Assignee = s.o.User
 		}
-		return s.o.Tickets.Create(ctx, by, nt)
+		t, err := s.o.Tickets.Create(ctx, by, nt)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.EnsureCreatedWorkflow(ctx, t, nt.Workflow); err != nil {
+			return nil, err
+		}
+		return t, nil
 	}
 	filed, err := s.agentFiling(ctx, nt, filing)
 	if err != nil {
 		return nil, err
 	}
 	defer filed()
-	return s.o.Tickets.Create(ctx, by, nt)
+	t, err := s.o.Tickets.Create(ctx, by, nt)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.EnsureCreatedWorkflow(ctx, t, nt.Workflow); err != nil {
+		return nil, err
+	}
+	return t, nil
 }
 
 // forAnother reports whether what needs those labels is another host's to

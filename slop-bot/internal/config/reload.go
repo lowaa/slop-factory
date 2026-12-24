@@ -24,7 +24,7 @@ const (
 
 // LiveKeys are the keys a reload applies, in the order it reports them.
 var LiveKeys = []string{KeyDefaultHarness, KeyHarnesses, KeyRepos, KeyRepoRoots, KeyDebtEnabled, KeyDoctorRequire, KeyHost,
-	KeySafeLinkedDeletion, KeySafeGitHubDeletion, KeyGitHubCommentAuthors}
+	KeySafeLinkedDeletion, KeySafeGitHubDeletion, KeyWorkflowEnabled, KeyGitHubCommentAuthors}
 
 // ErrInvalidReload is a reload whose result wouldn't validate: the new
 // file's live keys against the settings that wait for a restart.
@@ -93,7 +93,7 @@ func (r *Reload) Gone(key string) []string {
 func (c *Config) Reload(next *Config) (*Reload, error) {
 	base := c.fileConfig()
 	out := *base
-	out.file, out.overrides, out.defaultOverride, out.deletionOverrides = nil, nil, false, nil
+	out.file, out.overrides, out.defaultOverride, out.switchOverrides = nil, nil, false, nil
 	out.DefaultHarness = next.DefaultHarness
 	out.Harnesses = next.Harnesses
 	if base.Ticketing.System == TicketingGitHub && !reflect.DeepEqual(fixedRepos(base.Repos), fixedRepos(next.Repos)) {
@@ -106,6 +106,7 @@ func (c *Config) Reload(next *Config) (*Reload, error) {
 	out.Host = next.Host
 	out.Ticketing.SafeLinkedTicketDeletion = next.Ticketing.SafeLinkedTicketDeletion
 	out.Ticketing.SafeGitHubBackedTicketDeletion = next.Ticketing.SafeGitHubBackedTicketDeletion
+	out.Workflow.Enabled = next.Workflow.Enabled
 	out.set = map[string]bool{}
 	for k := range base.set {
 		if !isLive(k) {
@@ -142,7 +143,7 @@ func (c *Config) Reload(next *Config) (*Reload, error) {
 	if old, now := base.Host.Labels(), next.Host.Labels(); !slices.Equal(old, now) {
 		r.Applied = append(r.Applied, Change{Key: KeyHost, What: Changed, Old: strings.Join(old, ", "), New: strings.Join(now, ", ")})
 	}
-	r.Applied = append(r.Applied, base.deletionChanges(next)...)
+	r.Applied = append(r.Applied, base.switchChanges(next)...)
 	r.Applied = append(r.Applied, commentAuthorChanges(base, next)...)
 	r.Pending = pending(base, next)
 	return r, nil

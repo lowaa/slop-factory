@@ -987,8 +987,12 @@ type CreateTicketRequest struct {
 	// The labels a host must provide to work it.
 	Needs []string `protobuf:"bytes,13,rep,name=needs,proto3" json:"needs,omitempty"`
 	// Team-workflow hints: epic or task, and an optional parent epic.
-	Kind          string `protobuf:"bytes,14,opt,name=kind,proto3" json:"kind,omitempty"`
-	Parent        string `protobuf:"bytes,15,opt,name=parent,proto3" json:"parent,omitempty"`
+	Kind   string `protobuf:"bytes,14,opt,name=kind,proto3" json:"kind,omitempty"`
+	Parent string `protobuf:"bytes,15,opt,name=parent,proto3" json:"parent,omitempty"`
+	// For the user's ticket, explicitly in (true) or out (false) of the team
+	// workflow; omitted uses workflow.enabled. An agent's ticket follows the
+	// ticket it was filed from.
+	Workflow      *bool `protobuf:"varint,16,opt,name=workflow,proto3,oneof" json:"workflow,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1126,6 +1130,13 @@ func (x *CreateTicketRequest) GetParent() string {
 		return x.Parent
 	}
 	return ""
+}
+
+func (x *CreateTicketRequest) GetWorkflow() bool {
+	if x != nil && x.Workflow != nil {
+		return *x.Workflow
+	}
+	return false
 }
 
 type CreateTicketResponse struct {
@@ -3271,7 +3282,7 @@ const file_slopbot_v1_ticket_proto_rawDesc = "" +
 	"\astarted\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\astarted\x120\n" +
 	"\x05ended\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\x05ended\x12\x19\n" +
 	"\bmoved_to\x18\x06 \x01(\tR\amovedTo\x12\x12\n" +
-	"\x04role\x18\a \x01(\tR\x04role\"\xb7\x03\n" +
+	"\x04role\x18\a \x01(\tR\x04role\"\xe5\x03\n" +
 	"\x13CreateTicketRequest\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12\x12\n" +
 	"\x04body\x18\x02 \x01(\tR\x04body\x12\x16\n" +
@@ -3292,8 +3303,10 @@ const file_slopbot_v1_ticket_proto_rawDesc = "" +
 	"\x04debt\x18\f \x03(\x03R\x04debt\x12\x14\n" +
 	"\x05needs\x18\r \x03(\tR\x05needs\x12\x12\n" +
 	"\x04kind\x18\x0e \x01(\tR\x04kind\x12\x16\n" +
-	"\x06parent\x18\x0f \x01(\tR\x06parentB\r\n" +
-	"\v_auto_merge\"B\n" +
+	"\x06parent\x18\x0f \x01(\tR\x06parent\x12\x1f\n" +
+	"\bworkflow\x18\x10 \x01(\bH\x01R\bworkflow\x88\x01\x01B\r\n" +
+	"\v_auto_mergeB\v\n" +
+	"\t_workflow\"B\n" +
 	"\x14CreateTicketResponse\x12*\n" +
 	"\x06ticket\x18\x01 \x01(\v2\x12.slopbot.v1.TicketR\x06ticket\"Z\n" +
 	"\x12ListTicketsRequest\x12\x16\n" +

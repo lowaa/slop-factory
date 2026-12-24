@@ -819,7 +819,7 @@ type Status struct {
 	// Set while the tickets can't be read: everything here that comes from
 	// them is then missing.
 	TicketFeed *FeedProblem `protobuf:"bytes,14,opt,name=ticket_feed,json=ticketFeed,proto3" json:"ticket_feed,omitempty"`
-	// Whether the team workflow is on.
+	// Whether the team workflow default for the user's new tickets is on.
 	Workflow      bool `protobuf:"varint,15,opt,name=workflow,proto3" json:"workflow,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

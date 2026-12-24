@@ -8,19 +8,22 @@ import (
 	"strconv"
 )
 
-// The safe deletion settings: live keys, which a reload applies, and which
-// the user may override at run time from the management page's Settings.
+// The switch settings: live keys, which a reload applies, and which the
+// user may override at run time from the management page's Settings.
 const (
 	KeySafeLinkedDeletion = "ticketing.safe_linked_ticket_deletion"
 	KeySafeGitHubDeletion = "ticketing.safe_github_backed_ticket_deletion"
+	KeyWorkflowEnabled    = "workflow.enabled"
 )
 
 // DeletionKeys is every safe deletion setting, in Effective's order.
 var DeletionKeys = []string{KeySafeLinkedDeletion, KeySafeGitHubDeletion}
 
-// ErrInvalidDeletionOverride is an override of a key that isn't a safe
-// deletion setting.
-var ErrInvalidDeletionOverride = errors.New("invalid safe deletion override")
+// SwitchKeys is every switch setting, in Effective's order.
+var SwitchKeys = append(append([]string{}, DeletionKeys...), KeyWorkflowEnabled)
+
+// ErrInvalidSwitchOverride is an override of a key that isn't a switch setting.
+var ErrInvalidSwitchOverride = errors.New("invalid setting override")
 
 // SafeLinkedDeletion is whether deleting a ticket others wait on is refused.
 func (c *Config) SafeLinkedDeletion() bool { return *c.Ticketing.SafeLinkedTicketDeletion }
@@ -28,25 +31,25 @@ func (c *Config) SafeLinkedDeletion() bool { return *c.Ticketing.SafeLinkedTicke
 // SafeGitHubDeletion is whether deleting a GitHub-backed ticket is refused.
 func (c *Config) SafeGitHubDeletion() bool { return *c.Ticketing.SafeGitHubBackedTicketDeletion }
 
-// FileDeletion is key's value in the config file, whatever overrides it.
-func (c *Config) FileDeletion(key string) bool { return *c.fileConfig().deletionField(key) }
+// FileSwitch is key's value in the config file, whatever overrides it.
+func (c *Config) FileSwitch(key string) bool { return *c.fileConfig().switchField(key) }
 
-// WithDeletionOverrides is c with overrides (a value by key) in place of
-// its safe deletion settings. The result is a copy: c is unchanged, and
+// WithSwitchOverrides is c with overrides (a value by key) in place of
+// its switch settings. The result is a copy: c is unchanged, and
 // its Effective names each overridden value's source as Override.
-func (c *Config) WithDeletionOverrides(overrides map[string]bool) (*Config, error) {
+func (c *Config) WithSwitchOverrides(overrides map[string]bool) (*Config, error) {
 	for _, key := range slices.Sorted(maps.Keys(overrides)) {
-		if !slices.Contains(DeletionKeys, key) {
-			return nil, fmt.Errorf("%w: %s isn't one (have: %v)", ErrInvalidDeletionOverride, key, DeletionKeys)
+		if !slices.Contains(SwitchKeys, key) {
+			return nil, fmt.Errorf("%w: %s isn't one (have: %v)", ErrInvalidSwitchOverride, key, SwitchKeys)
 		}
 	}
 	out := *c
 	out.file = c.fileConfig()
 	out.Ticketing.SafeLinkedTicketDeletion = ptr(*c.Ticketing.SafeLinkedTicketDeletion)
 	out.Ticketing.SafeGitHubBackedTicketDeletion = ptr(*c.Ticketing.SafeGitHubBackedTicketDeletion)
-	out.deletionOverrides = maps.Clone(overrides)
+	out.switchOverrides = maps.Clone(overrides)
 	for key, v := range overrides {
-		*out.deletionField(key) = v
+		*out.switchField(key) = v
 	}
 	return &out, nil
 }
@@ -61,32 +64,40 @@ func (t *Ticketing) defaultSafeDeletion() {
 	}
 }
 
-// deletionChanges are the safe deletion settings next changes from c, for
+// switchChanges are the switch settings next changes from c, for
 // a reload's Applied.
-func (c *Config) deletionChanges(next *Config) []Change {
+func (c *Config) switchChanges(next *Config) []Change {
 	var out []Change
-	for _, key := range DeletionKeys {
-		if was, is := *c.deletionField(key), *next.deletionField(key); was != is {
+	for _, key := range SwitchKeys {
+		if was, is := *c.switchField(key), *next.switchField(key); was != is {
 			out = append(out, Change{Key: key, What: Changed, Old: strconv.FormatBool(was), New: strconv.FormatBool(is)})
 		}
 	}
 	return out
 }
 
-func (c *Config) deletionField(key string) *bool {
+func (c *Config) switchField(key string) *bool {
 	switch key {
 	case KeySafeLinkedDeletion:
 		return c.Ticketing.SafeLinkedTicketDeletion
 	case KeySafeGitHubDeletion:
 		return c.Ticketing.SafeGitHubBackedTicketDeletion
+	case KeyWorkflowEnabled:
+		return &c.Workflow.Enabled
 	}
-	panic("config: no safe deletion setting " + strconv.Quote(key))
+	panic("config: no switch setting " + strconv.Quote(key))
 }
 
-// deletionNote says what a safe deletion setting turned off does. On, the
-// default, needs no note: doctor and install list the settings with notes,
-// and a guard in place is nothing to look at.
-func deletionNote(key string, on bool) string {
+// switchNote says what a switch setting turned off does. On, the default,
+// needs no note: doctor and install list the settings with notes, and a
+// guard in place is nothing to look at.
+func switchNote(key string, on bool) string {
+	if key == KeyWorkflowEnabled {
+		if on {
+			return "new tickets the user files start in the team workflow; agent tickets follow the one they were filed from"
+		}
+		return "new tickets the user files start outside the team workflow; agent tickets follow the one they were filed from"
+	}
 	switch {
 	case on:
 		return ""

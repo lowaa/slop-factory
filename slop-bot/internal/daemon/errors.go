@@ -137,7 +137,7 @@ var ErrorCodes = sync.OnceValue(func() *control.Errors {
 
 		// The concurrency overrides.
 		control.ErrorCode{Err: config.ErrInvalidOverride, Code: "concurrency_invalid", Status: http.StatusBadRequest},
-		control.ErrorCode{Err: config.ErrInvalidDeletionOverride, Code: "setting_invalid", Status: http.StatusBadRequest},
+		control.ErrorCode{Err: config.ErrInvalidSwitchOverride, Code: "setting_invalid", Status: http.StatusBadRequest},
 
 		// The default harness, and reloads.
 		control.ErrorCode{Err: config.ErrUnknownHarness, Code: "unknown_harness", Status: http.StatusBadRequest},

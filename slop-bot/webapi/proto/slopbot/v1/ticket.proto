@@ -218,6 +218,10 @@ message CreateTicketRequest {
   // Team-workflow hints: epic or task, and an optional parent epic.
   string kind = 14;
   string parent = 15;
+  // For the user's ticket, explicitly in (true) or out (false) of the team
+  // workflow; omitted uses workflow.enabled. An agent's ticket follows the
+  // ticket it was filed from.
+  optional bool workflow = 16;
 }
 
 message CreateTicketResponse {

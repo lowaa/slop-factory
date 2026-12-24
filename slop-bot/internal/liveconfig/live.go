@@ -130,7 +130,7 @@ func compose(base *config.Config, concurrency map[string]int, def string, switch
 	if err != nil || len(switches) == 0 {
 		return cfg, err
 	}
-	return cfg.WithDeletionOverrides(switches)
+	return cfg.WithSwitchOverrides(switches)
 }
 
 // Current is the config in force now.

@@ -471,7 +471,7 @@ export type Status = Message<"slopbot.v1.Status"> & {
   ticketFeed?: FeedProblem | undefined;
 
   /**
-   * Whether the team workflow is on.
+   * Whether the team workflow default for the user's new tickets is on.
    *
    * @generated from field: bool workflow = 15;
    */

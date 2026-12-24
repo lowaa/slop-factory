@@ -20,9 +20,10 @@ import (
 )
 
 const (
-	// Tolerance absorbs a percentage's rounding: one statement more or less
-	// in a big package moves it by less than this.
-	Tolerance = 0.1
+	// Tolerance absorbs a percentage's rounding, and the branches a test of
+	// concurrent code reaches only when the timing lines up: those move a big
+	// package by about 0.2 points between runs of the same code.
+	Tolerance = 0.3
 	// NewPackageFloor is what a package not yet in the baseline must reach.
 	NewPackageFloor = 80.0
 	totalKey        = "total"

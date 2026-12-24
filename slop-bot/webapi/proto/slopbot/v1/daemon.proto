@@ -155,7 +155,7 @@ message Status {
   // Set while the tickets can't be read: everything here that comes from
   // them is then missing.
   FeedProblem ticket_feed = 14;
-  // Whether the team workflow is on.
+  // Whether the team workflow default for the user's new tickets is on.
   bool workflow = 15;
 }
 
