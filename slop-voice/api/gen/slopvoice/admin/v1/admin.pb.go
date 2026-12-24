@@ -270,58 +270,58 @@ func (ModelResult) EnumDescriptor() ([]byte, []int) {
 	return file_slopvoice_admin_v1_admin_proto_rawDescGZIP(), []int{3}
 }
 
-type KindChange int32
+type ProfileChange int32
 
 const (
-	KindChange_KIND_CHANGE_UNSPECIFIED KindChange = 0
+	ProfileChange_PROFILE_CHANGE_UNSPECIFIED ProfileChange = 0
 	// New or changed, and loaded.
-	KindChange_KIND_CHANGE_LOADED KindChange = 1
+	ProfileChange_PROFILE_CHANGE_LOADED ProfileChange = 1
 	// The same provider goes on.
-	KindChange_KIND_CHANGE_KEPT KindChange = 2
-	// No profile is selected.
-	KindChange_KIND_CHANGE_OFF KindChange = 3
+	ProfileChange_PROFILE_CHANGE_KEPT ProfileChange = 2
+	// The kind has no profile selected.
+	ProfileChange_PROFILE_CHANGE_OFF ProfileChange = 3
 )
 
-// Enum value maps for KindChange.
+// Enum value maps for ProfileChange.
 var (
-	KindChange_name = map[int32]string{
-		0: "KIND_CHANGE_UNSPECIFIED",
-		1: "KIND_CHANGE_LOADED",
-		2: "KIND_CHANGE_KEPT",
-		3: "KIND_CHANGE_OFF",
+	ProfileChange_name = map[int32]string{
+		0: "PROFILE_CHANGE_UNSPECIFIED",
+		1: "PROFILE_CHANGE_LOADED",
+		2: "PROFILE_CHANGE_KEPT",
+		3: "PROFILE_CHANGE_OFF",
 	}
-	KindChange_value = map[string]int32{
-		"KIND_CHANGE_UNSPECIFIED": 0,
-		"KIND_CHANGE_LOADED":      1,
-		"KIND_CHANGE_KEPT":        2,
-		"KIND_CHANGE_OFF":         3,
+	ProfileChange_value = map[string]int32{
+		"PROFILE_CHANGE_UNSPECIFIED": 0,
+		"PROFILE_CHANGE_LOADED":      1,
+		"PROFILE_CHANGE_KEPT":        2,
+		"PROFILE_CHANGE_OFF":         3,
 	}
 )
 
-func (x KindChange) Enum() *KindChange {
-	p := new(KindChange)
+func (x ProfileChange) Enum() *ProfileChange {
+	p := new(ProfileChange)
 	*p = x
 	return p
 }
 
-func (x KindChange) String() string {
+func (x ProfileChange) String() string {
 	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
 }
 
-func (KindChange) Descriptor() protoreflect.EnumDescriptor {
+func (ProfileChange) Descriptor() protoreflect.EnumDescriptor {
 	return file_slopvoice_admin_v1_admin_proto_enumTypes[4].Descriptor()
 }
 
-func (KindChange) Type() protoreflect.EnumType {
+func (ProfileChange) Type() protoreflect.EnumType {
 	return &file_slopvoice_admin_v1_admin_proto_enumTypes[4]
 }
 
-func (x KindChange) Number() protoreflect.EnumNumber {
+func (x ProfileChange) Number() protoreflect.EnumNumber {
 	return protoreflect.EnumNumber(x)
 }
 
-// Deprecated: Use KindChange.Descriptor instead.
-func (KindChange) EnumDescriptor() ([]byte, []int) {
+// Deprecated: Use ProfileChange.Descriptor instead.
+func (ProfileChange) EnumDescriptor() ([]byte, []int) {
 	return file_slopvoice_admin_v1_admin_proto_rawDescGZIP(), []int{4}
 }
 
@@ -419,7 +419,8 @@ type GetHealthResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Whether voice can be used, as in slopvoice.v1.GetReadinessResponse.
 	Ready bool `protobuf:"varint,1,opt,name=ready,proto3" json:"ready,omitempty"`
-	// One for each kind.
+	// One for each profile that is selected or offered, a kind's selected one
+	// first, and one for each kind that is off.
 	Providers     []*ProviderHealth `protobuf:"bytes,2,rep,name=providers,proto3" json:"providers,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -472,8 +473,10 @@ func (x *GetHealthResponse) GetProviders() []*ProviderHealth {
 type ProviderHealth struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	Component *v1.Component          `protobuf:"bytes,1,opt,name=component,proto3" json:"component,omitempty"`
-	// The selected profile's name. Blank for a kind that is off.
-	Profile       string `protobuf:"bytes,2,opt,name=profile,proto3" json:"profile,omitempty"`
+	// Blank for a kind that is off.
+	Profile string `protobuf:"bytes,2,opt,name=profile,proto3" json:"profile,omitempty"`
+	// Otherwise it is only offered, and doesn't count for ready.
+	Selected      bool `protobuf:"varint,3,opt,name=selected,proto3" json:"selected,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -520,6 +523,13 @@ func (x *ProviderHealth) GetProfile() string {
 		return x.Profile
 	}
 	return ""
+}
+
+func (x *ProviderHealth) GetSelected() bool {
+	if x != nil {
+		return x.Selected
+	}
+	return false
 }
 
 type GetConfigurationRequest struct {
@@ -768,8 +778,10 @@ type Configuration struct {
 	// One for each kind.
 	Kinds           []*KindSettings `protobuf:"bytes,2,rep,name=kinds,proto3" json:"kinds,omitempty"`
 	VocabularyCount int32           `protobuf:"varint,3,opt,name=vocabulary_count,json=vocabularyCount,proto3" json:"vocabulary_count,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// How a new conversation is spoken. Its options.names is never set.
+	Defaults      *v1.SpokenDefaults `protobuf:"bytes,4,opt,name=defaults,proto3" json:"defaults,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Configuration) Reset() {
@@ -823,13 +835,23 @@ func (x *Configuration) GetVocabularyCount() int32 {
 	return 0
 }
 
+func (x *Configuration) GetDefaults() *v1.SpokenDefaults {
+	if x != nil {
+		return x.Defaults
+	}
+	return nil
+}
+
 type KindSettings struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// As in slopvoice.v1.Component.
 	Kind string `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
-	// The name of the profile in use. Blank for off.
-	Selected      string     `protobuf:"bytes,2,opt,name=selected,proto3" json:"selected,omitempty"`
-	Profiles      []*Profile `protobuf:"bytes,3,rep,name=profiles,proto3" json:"profiles,omitempty"`
+	// The profile of a conversation that hasn't chosen. Blank for off.
+	Selected string `protobuf:"bytes,2,opt,name=selected,proto3" json:"selected,omitempty"`
+	// All that there are, in use or not.
+	Profiles []*Profile `protobuf:"bytes,3,rep,name=profiles,proto3" json:"profiles,omitempty"`
+	// The profiles that a conversation may choose instead.
+	Offered       []string `protobuf:"bytes,4,rep,name=offered,proto3" json:"offered,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -881,6 +903,13 @@ func (x *KindSettings) GetSelected() string {
 func (x *KindSettings) GetProfiles() []*Profile {
 	if x != nil {
 		return x.Profiles
+	}
+	return nil
+}
+
+func (x *KindSettings) GetOffered() []string {
+	if x != nil {
+		return x.Offered
 	}
 	return nil
 }
@@ -1034,7 +1063,9 @@ type Destination struct {
 	// It leaves the machine that Slop Voice runs on. Say so wherever the
 	// profile is shown.
 	OffHost bool `protobuf:"varint,1,opt,name=off_host,json=offHost,proto3" json:"off_host,omitempty"`
-	// The endpoint's host and port alone. Blank for a model run here.
+	// The endpoint's host and port alone. Blank for a model run here. With
+	// off_host it can still be this machine, if what answers there passes the
+	// data on.
 	Host          string `protobuf:"bytes,2,opt,name=host,proto3" json:"host,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1365,8 +1396,8 @@ type Model struct {
 	// What it can run on: cpu, gpu.
 	Devices []string `protobuf:"bytes,8,rep,name=devices,proto3" json:"devices,omitempty"`
 	Voices  []string `protobuf:"bytes,9,rep,name=voices,proto3" json:"voices,omitempty"`
-	// Profiles that the file, as it is now, selects and that use the model. It
-	// can't be removed while there are any.
+	// Profiles that the file, as it is now, selects or offers and that use the
+	// model. It can't be removed while there are any.
 	SelectedBy    []*ProfileRef `protobuf:"bytes,10,rep,name=selected_by,json=selectedBy,proto3" json:"selected_by,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2530,8 +2561,9 @@ func (x *ModelOutcome) GetOldVersionLeft() bool {
 
 type ReloadResult struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// One for each kind.
-	Kinds []*AppliedKind `protobuf:"bytes,1,rep,name=kinds,proto3" json:"kinds,omitempty"`
+	// One for each profile that is selected or offered, and one for each kind
+	// that is off.
+	Profiles []*AppliedProfile `protobuf:"bytes,1,rep,name=profiles,proto3" json:"profiles,omitempty"`
 	// As in CheckConfigurationResponse.
 	NeedsRestart  []string `protobuf:"bytes,2,rep,name=needs_restart,json=needsRestart,proto3" json:"needs_restart,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -2568,9 +2600,9 @@ func (*ReloadResult) Descriptor() ([]byte, []int) {
 	return file_slopvoice_admin_v1_admin_proto_rawDescGZIP(), []int{39}
 }
 
-func (x *ReloadResult) GetKinds() []*AppliedKind {
+func (x *ReloadResult) GetProfiles() []*AppliedProfile {
 	if x != nil {
-		return x.Kinds
+		return x.Profiles
 	}
 	return nil
 }
@@ -2582,11 +2614,11 @@ func (x *ReloadResult) GetNeedsRestart() []string {
 	return nil
 }
 
-type AppliedKind struct {
+type AppliedProfile struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// As in slopvoice.v1.Component.
-	Kind   string     `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
-	Change KindChange `protobuf:"varint,2,opt,name=change,proto3,enum=slopvoice.admin.v1.KindChange" json:"change,omitempty"`
+	Kind   string        `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
+	Change ProfileChange `protobuf:"varint,2,opt,name=change,proto3,enum=slopvoice.admin.v1.ProfileChange" json:"change,omitempty"`
 	// Blank for OFF.
 	Profile string `protobuf:"bytes,3,opt,name=profile,proto3" json:"profile,omitempty"`
 	// For KEPT, why the provider isn't ready at the moment, if it isn't: as in
@@ -2596,20 +2628,20 @@ type AppliedKind struct {
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *AppliedKind) Reset() {
-	*x = AppliedKind{}
+func (x *AppliedProfile) Reset() {
+	*x = AppliedProfile{}
 	mi := &file_slopvoice_admin_v1_admin_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *AppliedKind) String() string {
+func (x *AppliedProfile) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*AppliedKind) ProtoMessage() {}
+func (*AppliedProfile) ProtoMessage() {}
 
-func (x *AppliedKind) ProtoReflect() protoreflect.Message {
+func (x *AppliedProfile) ProtoReflect() protoreflect.Message {
 	mi := &file_slopvoice_admin_v1_admin_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -2621,33 +2653,33 @@ func (x *AppliedKind) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use AppliedKind.ProtoReflect.Descriptor instead.
-func (*AppliedKind) Descriptor() ([]byte, []int) {
+// Deprecated: Use AppliedProfile.ProtoReflect.Descriptor instead.
+func (*AppliedProfile) Descriptor() ([]byte, []int) {
 	return file_slopvoice_admin_v1_admin_proto_rawDescGZIP(), []int{40}
 }
 
-func (x *AppliedKind) GetKind() string {
+func (x *AppliedProfile) GetKind() string {
 	if x != nil {
 		return x.Kind
 	}
 	return ""
 }
 
-func (x *AppliedKind) GetChange() KindChange {
+func (x *AppliedProfile) GetChange() ProfileChange {
 	if x != nil {
 		return x.Change
 	}
-	return KindChange_KIND_CHANGE_UNSPECIFIED
+	return ProfileChange_PROFILE_CHANGE_UNSPECIFIED
 }
 
-func (x *AppliedKind) GetProfile() string {
+func (x *AppliedProfile) GetProfile() string {
 	if x != nil {
 		return x.Profile
 	}
 	return ""
 }
 
-func (x *AppliedKind) GetReason() string {
+func (x *AppliedProfile) GetReason() string {
 	if x != nil {
 		return x.Reason
 	}
@@ -2800,10 +2832,11 @@ const file_slopvoice_admin_v1_admin_proto_rawDesc = "" +
 	"\x10GetHealthRequest\"k\n" +
 	"\x11GetHealthResponse\x12\x14\n" +
 	"\x05ready\x18\x01 \x01(\bR\x05ready\x12@\n" +
-	"\tproviders\x18\x02 \x03(\v2\".slopvoice.admin.v1.ProviderHealthR\tproviders\"a\n" +
+	"\tproviders\x18\x02 \x03(\v2\".slopvoice.admin.v1.ProviderHealthR\tproviders\"}\n" +
 	"\x0eProviderHealth\x125\n" +
 	"\tcomponent\x18\x01 \x01(\v2\x17.slopvoice.v1.ComponentR\tcomponent\x12\x18\n" +
-	"\aprofile\x18\x02 \x01(\tR\aprofile\"\x19\n" +
+	"\aprofile\x18\x02 \x01(\tR\aprofile\x12\x1a\n" +
+	"\bselected\x18\x03 \x01(\bR\bselected\"\x19\n" +
 	"\x17GetConfigurationRequest\"c\n" +
 	"\x18GetConfigurationResponse\x12G\n" +
 	"\rconfiguration\x18\x01 \x01(\v2!.slopvoice.admin.v1.ConfigurationR\rconfiguration\"\x1b\n" +
@@ -2815,16 +2848,18 @@ const file_slopvoice_admin_v1_admin_proto_rawDesc = "" +
 	"\x14ConfigurationProblem\x12\x18\n" +
 	"\asetting\x18\x01 \x01(\tR\asetting\x12\x17\n" +
 	"\x04line\x18\x02 \x01(\x05H\x00R\x04line\x88\x01\x01B\a\n" +
-	"\x05_line\"\x91\x01\n" +
+	"\x05_line\"\xcb\x01\n" +
 	"\rConfiguration\x12\x1d\n" +
 	"\n" +
 	"local_only\x18\x01 \x01(\bR\tlocalOnly\x126\n" +
 	"\x05kinds\x18\x02 \x03(\v2 .slopvoice.admin.v1.KindSettingsR\x05kinds\x12)\n" +
-	"\x10vocabulary_count\x18\x03 \x01(\x05R\x0fvocabularyCount\"w\n" +
+	"\x10vocabulary_count\x18\x03 \x01(\x05R\x0fvocabularyCount\x128\n" +
+	"\bdefaults\x18\x04 \x01(\v2\x1c.slopvoice.v1.SpokenDefaultsR\bdefaults\"\x91\x01\n" +
 	"\fKindSettings\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x1a\n" +
 	"\bselected\x18\x02 \x01(\tR\bselected\x127\n" +
-	"\bprofiles\x18\x03 \x03(\v2\x1b.slopvoice.admin.v1.ProfileR\bprofiles\"\x96\x04\n" +
+	"\bprofiles\x18\x03 \x03(\v2\x1b.slopvoice.admin.v1.ProfileR\bprofiles\x12\x18\n" +
+	"\aoffered\x18\x04 \x03(\tR\aoffered\"\x96\x04\n" +
 	"\aProfile\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\aadapter\x18\x02 \x01(\tR\aadapter\x12\x14\n" +
@@ -2950,13 +2985,13 @@ const file_slopvoice_admin_v1_admin_proto_rawDesc = "" +
 	"\afailure\x18\x03 \x01(\tR\afailure\x12?\n" +
 	"\vselected_by\x18\x04 \x03(\v2\x1e.slopvoice.admin.v1.ProfileRefR\n" +
 	"selectedBy\x12(\n" +
-	"\x10old_version_left\x18\x05 \x01(\bR\x0eoldVersionLeft\"j\n" +
-	"\fReloadResult\x125\n" +
-	"\x05kinds\x18\x01 \x03(\v2\x1f.slopvoice.admin.v1.AppliedKindR\x05kinds\x12#\n" +
-	"\rneeds_restart\x18\x02 \x03(\tR\fneedsRestart\"\x8b\x01\n" +
-	"\vAppliedKind\x12\x12\n" +
-	"\x04kind\x18\x01 \x01(\tR\x04kind\x126\n" +
-	"\x06change\x18\x02 \x01(\x0e2\x1e.slopvoice.admin.v1.KindChangeR\x06change\x12\x18\n" +
+	"\x10old_version_left\x18\x05 \x01(\bR\x0eoldVersionLeft\"s\n" +
+	"\fReloadResult\x12>\n" +
+	"\bprofiles\x18\x01 \x03(\v2\".slopvoice.admin.v1.AppliedProfileR\bprofiles\x12#\n" +
+	"\rneeds_restart\x18\x02 \x03(\tR\fneedsRestart\"\x91\x01\n" +
+	"\x0eAppliedProfile\x12\x12\n" +
+	"\x04kind\x18\x01 \x01(\tR\x04kind\x129\n" +
+	"\x06change\x18\x02 \x01(\x0e2!.slopvoice.admin.v1.ProfileChangeR\x06change\x12\x18\n" +
 	"\aprofile\x18\x03 \x01(\tR\aprofile\x12\x16\n" +
 	"\x06reason\x18\x04 \x01(\tR\x06reason\"\xa9\x01\n" +
 	"\n" +
@@ -2999,13 +3034,12 @@ const file_slopvoice_admin_v1_admin_proto_rawDesc = "" +
 	"\x17MODEL_RESULT_UP_TO_DATE\x10\x05\x12\x1d\n" +
 	"\x19MODEL_RESULT_UNCATALOGUED\x10\x06\x12\x17\n" +
 	"\x13MODEL_RESULT_INTACT\x10\a\x12\x18\n" +
-	"\x14MODEL_RESULT_REMOVED\x10\b*l\n" +
-	"\n" +
-	"KindChange\x12\x1b\n" +
-	"\x17KIND_CHANGE_UNSPECIFIED\x10\x00\x12\x16\n" +
-	"\x12KIND_CHANGE_LOADED\x10\x01\x12\x14\n" +
-	"\x10KIND_CHANGE_KEPT\x10\x02\x12\x13\n" +
-	"\x0fKIND_CHANGE_OFF\x10\x032\x92\n" +
+	"\x14MODEL_RESULT_REMOVED\x10\b*{\n" +
+	"\rProfileChange\x12\x1e\n" +
+	"\x1aPROFILE_CHANGE_UNSPECIFIED\x10\x00\x12\x19\n" +
+	"\x15PROFILE_CHANGE_LOADED\x10\x01\x12\x17\n" +
+	"\x13PROFILE_CHANGE_KEPT\x10\x02\x12\x16\n" +
+	"\x12PROFILE_CHANGE_OFF\x10\x032\x92\n" +
 	"\n" +
 	"\fAdminService\x12X\n" +
 	"\tGetHealth\x12$.slopvoice.admin.v1.GetHealthRequest\x1a%.slopvoice.admin.v1.GetHealthResponse\x12m\n" +
@@ -3042,7 +3076,7 @@ var file_slopvoice_admin_v1_admin_proto_goTypes = []any{
 	(JobKind)(0),                        // 1: slopvoice.admin.v1.JobKind
 	(JobState)(0),                       // 2: slopvoice.admin.v1.JobState
 	(ModelResult)(0),                    // 3: slopvoice.admin.v1.ModelResult
-	(KindChange)(0),                     // 4: slopvoice.admin.v1.KindChange
+	(ProfileChange)(0),                  // 4: slopvoice.admin.v1.ProfileChange
 	(*ProfileRef)(nil),                  // 5: slopvoice.admin.v1.ProfileRef
 	(*GetHealthRequest)(nil),            // 6: slopvoice.admin.v1.GetHealthRequest
 	(*GetHealthResponse)(nil),           // 7: slopvoice.admin.v1.GetHealthResponse
@@ -3083,11 +3117,12 @@ var file_slopvoice_admin_v1_admin_proto_goTypes = []any{
 	(*Download)(nil),                    // 42: slopvoice.admin.v1.Download
 	(*ModelOutcome)(nil),                // 43: slopvoice.admin.v1.ModelOutcome
 	(*ReloadResult)(nil),                // 44: slopvoice.admin.v1.ReloadResult
-	(*AppliedKind)(nil),                 // 45: slopvoice.admin.v1.AppliedKind
+	(*AppliedProfile)(nil),              // 45: slopvoice.admin.v1.AppliedProfile
 	(*JobFailure)(nil),                  // 46: slopvoice.admin.v1.JobFailure
 	(*ProviderProblem)(nil),             // 47: slopvoice.admin.v1.ProviderProblem
 	(*v1.Component)(nil),                // 48: slopvoice.v1.Component
-	(*timestamppb.Timestamp)(nil),       // 49: google.protobuf.Timestamp
+	(*v1.SpokenDefaults)(nil),           // 49: slopvoice.v1.SpokenDefaults
+	(*timestamppb.Timestamp)(nil),       // 50: google.protobuf.Timestamp
 }
 var file_slopvoice_admin_v1_admin_proto_depIdxs = []int32{
 	8,  // 0: slopvoice.admin.v1.GetHealthResponse.providers:type_name -> slopvoice.admin.v1.ProviderHealth
@@ -3096,68 +3131,69 @@ var file_slopvoice_admin_v1_admin_proto_depIdxs = []int32{
 	13, // 3: slopvoice.admin.v1.CheckConfigurationResponse.problems:type_name -> slopvoice.admin.v1.ConfigurationProblem
 	14, // 4: slopvoice.admin.v1.CheckConfigurationResponse.configuration:type_name -> slopvoice.admin.v1.Configuration
 	15, // 5: slopvoice.admin.v1.Configuration.kinds:type_name -> slopvoice.admin.v1.KindSettings
-	16, // 6: slopvoice.admin.v1.KindSettings.profiles:type_name -> slopvoice.admin.v1.Profile
-	17, // 7: slopvoice.admin.v1.Profile.destination:type_name -> slopvoice.admin.v1.Destination
-	20, // 8: slopvoice.admin.v1.GetHardwareResponse.graphics_cards:type_name -> slopvoice.admin.v1.GraphicsCard
-	5,  // 9: slopvoice.admin.v1.GraphicsCard.used_by:type_name -> slopvoice.admin.v1.ProfileRef
-	23, // 10: slopvoice.admin.v1.ListModelsResponse.models:type_name -> slopvoice.admin.v1.Model
-	24, // 11: slopvoice.admin.v1.ListModelsResponse.presets:type_name -> slopvoice.admin.v1.Preset
-	0,  // 12: slopvoice.admin.v1.Model.state:type_name -> slopvoice.admin.v1.ModelState
-	5,  // 13: slopvoice.admin.v1.Model.selected_by:type_name -> slopvoice.admin.v1.ProfileRef
-	41, // 14: slopvoice.admin.v1.ReloadConfigurationResponse.job:type_name -> slopvoice.admin.v1.Job
-	41, // 15: slopvoice.admin.v1.InstallModelsResponse.job:type_name -> slopvoice.admin.v1.Job
-	41, // 16: slopvoice.admin.v1.VerifyModelsResponse.job:type_name -> slopvoice.admin.v1.Job
-	41, // 17: slopvoice.admin.v1.UpdateModelsResponse.job:type_name -> slopvoice.admin.v1.Job
-	41, // 18: slopvoice.admin.v1.RemoveModelsResponse.job:type_name -> slopvoice.admin.v1.Job
-	41, // 19: slopvoice.admin.v1.GetJobResponse.job:type_name -> slopvoice.admin.v1.Job
-	41, // 20: slopvoice.admin.v1.ListJobsResponse.jobs:type_name -> slopvoice.admin.v1.Job
-	41, // 21: slopvoice.admin.v1.CancelJobResponse.job:type_name -> slopvoice.admin.v1.Job
-	1,  // 22: slopvoice.admin.v1.Job.kind:type_name -> slopvoice.admin.v1.JobKind
-	2,  // 23: slopvoice.admin.v1.Job.state:type_name -> slopvoice.admin.v1.JobState
-	49, // 24: slopvoice.admin.v1.Job.started_at:type_name -> google.protobuf.Timestamp
-	49, // 25: slopvoice.admin.v1.Job.finished_at:type_name -> google.protobuf.Timestamp
-	42, // 26: slopvoice.admin.v1.Job.download:type_name -> slopvoice.admin.v1.Download
-	43, // 27: slopvoice.admin.v1.Job.outcomes:type_name -> slopvoice.admin.v1.ModelOutcome
-	44, // 28: slopvoice.admin.v1.Job.reload:type_name -> slopvoice.admin.v1.ReloadResult
-	46, // 29: slopvoice.admin.v1.Job.failure:type_name -> slopvoice.admin.v1.JobFailure
-	3,  // 30: slopvoice.admin.v1.ModelOutcome.result:type_name -> slopvoice.admin.v1.ModelResult
-	5,  // 31: slopvoice.admin.v1.ModelOutcome.selected_by:type_name -> slopvoice.admin.v1.ProfileRef
-	45, // 32: slopvoice.admin.v1.ReloadResult.kinds:type_name -> slopvoice.admin.v1.AppliedKind
-	4,  // 33: slopvoice.admin.v1.AppliedKind.change:type_name -> slopvoice.admin.v1.KindChange
-	13, // 34: slopvoice.admin.v1.JobFailure.problems:type_name -> slopvoice.admin.v1.ConfigurationProblem
-	47, // 35: slopvoice.admin.v1.JobFailure.providers:type_name -> slopvoice.admin.v1.ProviderProblem
-	5,  // 36: slopvoice.admin.v1.ProviderProblem.profile:type_name -> slopvoice.admin.v1.ProfileRef
-	6,  // 37: slopvoice.admin.v1.AdminService.GetHealth:input_type -> slopvoice.admin.v1.GetHealthRequest
-	9,  // 38: slopvoice.admin.v1.AdminService.GetConfiguration:input_type -> slopvoice.admin.v1.GetConfigurationRequest
-	11, // 39: slopvoice.admin.v1.AdminService.CheckConfiguration:input_type -> slopvoice.admin.v1.CheckConfigurationRequest
-	18, // 40: slopvoice.admin.v1.AdminService.GetHardware:input_type -> slopvoice.admin.v1.GetHardwareRequest
-	21, // 41: slopvoice.admin.v1.AdminService.ListModels:input_type -> slopvoice.admin.v1.ListModelsRequest
-	25, // 42: slopvoice.admin.v1.AdminService.ReloadConfiguration:input_type -> slopvoice.admin.v1.ReloadConfigurationRequest
-	27, // 43: slopvoice.admin.v1.AdminService.InstallModels:input_type -> slopvoice.admin.v1.InstallModelsRequest
-	29, // 44: slopvoice.admin.v1.AdminService.VerifyModels:input_type -> slopvoice.admin.v1.VerifyModelsRequest
-	31, // 45: slopvoice.admin.v1.AdminService.UpdateModels:input_type -> slopvoice.admin.v1.UpdateModelsRequest
-	33, // 46: slopvoice.admin.v1.AdminService.RemoveModels:input_type -> slopvoice.admin.v1.RemoveModelsRequest
-	35, // 47: slopvoice.admin.v1.AdminService.GetJob:input_type -> slopvoice.admin.v1.GetJobRequest
-	37, // 48: slopvoice.admin.v1.AdminService.ListJobs:input_type -> slopvoice.admin.v1.ListJobsRequest
-	39, // 49: slopvoice.admin.v1.AdminService.CancelJob:input_type -> slopvoice.admin.v1.CancelJobRequest
-	7,  // 50: slopvoice.admin.v1.AdminService.GetHealth:output_type -> slopvoice.admin.v1.GetHealthResponse
-	10, // 51: slopvoice.admin.v1.AdminService.GetConfiguration:output_type -> slopvoice.admin.v1.GetConfigurationResponse
-	12, // 52: slopvoice.admin.v1.AdminService.CheckConfiguration:output_type -> slopvoice.admin.v1.CheckConfigurationResponse
-	19, // 53: slopvoice.admin.v1.AdminService.GetHardware:output_type -> slopvoice.admin.v1.GetHardwareResponse
-	22, // 54: slopvoice.admin.v1.AdminService.ListModels:output_type -> slopvoice.admin.v1.ListModelsResponse
-	26, // 55: slopvoice.admin.v1.AdminService.ReloadConfiguration:output_type -> slopvoice.admin.v1.ReloadConfigurationResponse
-	28, // 56: slopvoice.admin.v1.AdminService.InstallModels:output_type -> slopvoice.admin.v1.InstallModelsResponse
-	30, // 57: slopvoice.admin.v1.AdminService.VerifyModels:output_type -> slopvoice.admin.v1.VerifyModelsResponse
-	32, // 58: slopvoice.admin.v1.AdminService.UpdateModels:output_type -> slopvoice.admin.v1.UpdateModelsResponse
-	34, // 59: slopvoice.admin.v1.AdminService.RemoveModels:output_type -> slopvoice.admin.v1.RemoveModelsResponse
-	36, // 60: slopvoice.admin.v1.AdminService.GetJob:output_type -> slopvoice.admin.v1.GetJobResponse
-	38, // 61: slopvoice.admin.v1.AdminService.ListJobs:output_type -> slopvoice.admin.v1.ListJobsResponse
-	40, // 62: slopvoice.admin.v1.AdminService.CancelJob:output_type -> slopvoice.admin.v1.CancelJobResponse
-	50, // [50:63] is the sub-list for method output_type
-	37, // [37:50] is the sub-list for method input_type
-	37, // [37:37] is the sub-list for extension type_name
-	37, // [37:37] is the sub-list for extension extendee
-	0,  // [0:37] is the sub-list for field type_name
+	49, // 6: slopvoice.admin.v1.Configuration.defaults:type_name -> slopvoice.v1.SpokenDefaults
+	16, // 7: slopvoice.admin.v1.KindSettings.profiles:type_name -> slopvoice.admin.v1.Profile
+	17, // 8: slopvoice.admin.v1.Profile.destination:type_name -> slopvoice.admin.v1.Destination
+	20, // 9: slopvoice.admin.v1.GetHardwareResponse.graphics_cards:type_name -> slopvoice.admin.v1.GraphicsCard
+	5,  // 10: slopvoice.admin.v1.GraphicsCard.used_by:type_name -> slopvoice.admin.v1.ProfileRef
+	23, // 11: slopvoice.admin.v1.ListModelsResponse.models:type_name -> slopvoice.admin.v1.Model
+	24, // 12: slopvoice.admin.v1.ListModelsResponse.presets:type_name -> slopvoice.admin.v1.Preset
+	0,  // 13: slopvoice.admin.v1.Model.state:type_name -> slopvoice.admin.v1.ModelState
+	5,  // 14: slopvoice.admin.v1.Model.selected_by:type_name -> slopvoice.admin.v1.ProfileRef
+	41, // 15: slopvoice.admin.v1.ReloadConfigurationResponse.job:type_name -> slopvoice.admin.v1.Job
+	41, // 16: slopvoice.admin.v1.InstallModelsResponse.job:type_name -> slopvoice.admin.v1.Job
+	41, // 17: slopvoice.admin.v1.VerifyModelsResponse.job:type_name -> slopvoice.admin.v1.Job
+	41, // 18: slopvoice.admin.v1.UpdateModelsResponse.job:type_name -> slopvoice.admin.v1.Job
+	41, // 19: slopvoice.admin.v1.RemoveModelsResponse.job:type_name -> slopvoice.admin.v1.Job
+	41, // 20: slopvoice.admin.v1.GetJobResponse.job:type_name -> slopvoice.admin.v1.Job
+	41, // 21: slopvoice.admin.v1.ListJobsResponse.jobs:type_name -> slopvoice.admin.v1.Job
+	41, // 22: slopvoice.admin.v1.CancelJobResponse.job:type_name -> slopvoice.admin.v1.Job
+	1,  // 23: slopvoice.admin.v1.Job.kind:type_name -> slopvoice.admin.v1.JobKind
+	2,  // 24: slopvoice.admin.v1.Job.state:type_name -> slopvoice.admin.v1.JobState
+	50, // 25: slopvoice.admin.v1.Job.started_at:type_name -> google.protobuf.Timestamp
+	50, // 26: slopvoice.admin.v1.Job.finished_at:type_name -> google.protobuf.Timestamp
+	42, // 27: slopvoice.admin.v1.Job.download:type_name -> slopvoice.admin.v1.Download
+	43, // 28: slopvoice.admin.v1.Job.outcomes:type_name -> slopvoice.admin.v1.ModelOutcome
+	44, // 29: slopvoice.admin.v1.Job.reload:type_name -> slopvoice.admin.v1.ReloadResult
+	46, // 30: slopvoice.admin.v1.Job.failure:type_name -> slopvoice.admin.v1.JobFailure
+	3,  // 31: slopvoice.admin.v1.ModelOutcome.result:type_name -> slopvoice.admin.v1.ModelResult
+	5,  // 32: slopvoice.admin.v1.ModelOutcome.selected_by:type_name -> slopvoice.admin.v1.ProfileRef
+	45, // 33: slopvoice.admin.v1.ReloadResult.profiles:type_name -> slopvoice.admin.v1.AppliedProfile
+	4,  // 34: slopvoice.admin.v1.AppliedProfile.change:type_name -> slopvoice.admin.v1.ProfileChange
+	13, // 35: slopvoice.admin.v1.JobFailure.problems:type_name -> slopvoice.admin.v1.ConfigurationProblem
+	47, // 36: slopvoice.admin.v1.JobFailure.providers:type_name -> slopvoice.admin.v1.ProviderProblem
+	5,  // 37: slopvoice.admin.v1.ProviderProblem.profile:type_name -> slopvoice.admin.v1.ProfileRef
+	6,  // 38: slopvoice.admin.v1.AdminService.GetHealth:input_type -> slopvoice.admin.v1.GetHealthRequest
+	9,  // 39: slopvoice.admin.v1.AdminService.GetConfiguration:input_type -> slopvoice.admin.v1.GetConfigurationRequest
+	11, // 40: slopvoice.admin.v1.AdminService.CheckConfiguration:input_type -> slopvoice.admin.v1.CheckConfigurationRequest
+	18, // 41: slopvoice.admin.v1.AdminService.GetHardware:input_type -> slopvoice.admin.v1.GetHardwareRequest
+	21, // 42: slopvoice.admin.v1.AdminService.ListModels:input_type -> slopvoice.admin.v1.ListModelsRequest
+	25, // 43: slopvoice.admin.v1.AdminService.ReloadConfiguration:input_type -> slopvoice.admin.v1.ReloadConfigurationRequest
+	27, // 44: slopvoice.admin.v1.AdminService.InstallModels:input_type -> slopvoice.admin.v1.InstallModelsRequest
+	29, // 45: slopvoice.admin.v1.AdminService.VerifyModels:input_type -> slopvoice.admin.v1.VerifyModelsRequest
+	31, // 46: slopvoice.admin.v1.AdminService.UpdateModels:input_type -> slopvoice.admin.v1.UpdateModelsRequest
+	33, // 47: slopvoice.admin.v1.AdminService.RemoveModels:input_type -> slopvoice.admin.v1.RemoveModelsRequest
+	35, // 48: slopvoice.admin.v1.AdminService.GetJob:input_type -> slopvoice.admin.v1.GetJobRequest
+	37, // 49: slopvoice.admin.v1.AdminService.ListJobs:input_type -> slopvoice.admin.v1.ListJobsRequest
+	39, // 50: slopvoice.admin.v1.AdminService.CancelJob:input_type -> slopvoice.admin.v1.CancelJobRequest
+	7,  // 51: slopvoice.admin.v1.AdminService.GetHealth:output_type -> slopvoice.admin.v1.GetHealthResponse
+	10, // 52: slopvoice.admin.v1.AdminService.GetConfiguration:output_type -> slopvoice.admin.v1.GetConfigurationResponse
+	12, // 53: slopvoice.admin.v1.AdminService.CheckConfiguration:output_type -> slopvoice.admin.v1.CheckConfigurationResponse
+	19, // 54: slopvoice.admin.v1.AdminService.GetHardware:output_type -> slopvoice.admin.v1.GetHardwareResponse
+	22, // 55: slopvoice.admin.v1.AdminService.ListModels:output_type -> slopvoice.admin.v1.ListModelsResponse
+	26, // 56: slopvoice.admin.v1.AdminService.ReloadConfiguration:output_type -> slopvoice.admin.v1.ReloadConfigurationResponse
+	28, // 57: slopvoice.admin.v1.AdminService.InstallModels:output_type -> slopvoice.admin.v1.InstallModelsResponse
+	30, // 58: slopvoice.admin.v1.AdminService.VerifyModels:output_type -> slopvoice.admin.v1.VerifyModelsResponse
+	32, // 59: slopvoice.admin.v1.AdminService.UpdateModels:output_type -> slopvoice.admin.v1.UpdateModelsResponse
+	34, // 60: slopvoice.admin.v1.AdminService.RemoveModels:output_type -> slopvoice.admin.v1.RemoveModelsResponse
+	36, // 61: slopvoice.admin.v1.AdminService.GetJob:output_type -> slopvoice.admin.v1.GetJobResponse
+	38, // 62: slopvoice.admin.v1.AdminService.ListJobs:output_type -> slopvoice.admin.v1.ListJobsResponse
+	40, // 63: slopvoice.admin.v1.AdminService.CancelJob:output_type -> slopvoice.admin.v1.CancelJobResponse
+	51, // [51:64] is the sub-list for method output_type
+	38, // [38:51] is the sub-list for method input_type
+	38, // [38:38] is the sub-list for extension type_name
+	38, // [38:38] is the sub-list for extension extendee
+	0,  // [0:38] is the sub-list for field type_name
 }
 
 func init() { file_slopvoice_admin_v1_admin_proto_init() }

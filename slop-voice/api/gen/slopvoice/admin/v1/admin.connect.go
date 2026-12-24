@@ -156,7 +156,7 @@ var (
 
 // AdminServiceClient is a client for the slopvoice.admin.v1.AdminService service.
 type AdminServiceClient interface {
-	// GetHealth is how each kind of provider is doing now.
+	// GetHealth is how each provider in use is doing now.
 	GetHealth(context.Context, *GetHealthRequest) (*GetHealthResponse, error)
 	// GetConfiguration is what the service runs with, which the file may no
 	// longer say.
@@ -196,7 +196,7 @@ func NewAdminServiceClient(client *connect.Client) AdminServiceClient {
 
 // AdminServiceHandler is an implementation of the slopvoice.admin.v1.AdminService service.
 type AdminServiceHandler interface {
-	// GetHealth is how each kind of provider is doing now.
+	// GetHealth is how each provider in use is doing now.
 	GetHealth(context.Context, *GetHealthRequest) (*GetHealthResponse, error)
 	// GetConfiguration is what the service runs with, which the file may no
 	// longer say.
