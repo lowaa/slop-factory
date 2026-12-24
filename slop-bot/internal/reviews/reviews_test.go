@@ -101,6 +101,7 @@ func (f *fakeForge) Review(_ context.Context, p *forge.Project, url string) (*fo
 // projectOf is the project each test URL belongs to.
 var projectOf = map[string]string{
 	appPR: "o/app", appGone: "o/app", appOther: "o/app", appFork: "o/app", libPR: "o/lib",
+	ownPR: "o/app", otherPR: "o/app", mainPR: "o/app", donePR: "o/app",
 }
 
 const (
@@ -109,6 +110,10 @@ const (
 	appOther = "https://forge.example/o/app/pull/40"
 	appFork  = "https://forge.example/o/app/pull/41"
 	libPR    = "https://forge.example/o/lib/pull/2"
+	ownPR    = "https://forge.example/o/app/pull/50"
+	otherPR  = "https://forge.example/o/app/pull/51"
+	mainPR   = "https://forge.example/o/app/pull/52"
+	donePR   = "https://forge.example/o/app/pull/53"
 )
 
 // fakeForges resolves a remote to the fake forge and the project after
