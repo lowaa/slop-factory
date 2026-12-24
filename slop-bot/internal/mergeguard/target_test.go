@@ -12,10 +12,10 @@ import (
 func TestParsePR(t *testing.T) {
 	t.Parallel()
 	for raw, want := range map[string]mergeguard.PR{
-		"https://github.com/o/app/pull/3":                         {Project: "o/app", Number: 3},
-		"https://github.com/O/App/pull/3/files":                   {Project: "o/app", Number: 3},
-		"https://gitlab.example/group/sub/app/-/merge_requests/5": {Project: "group/sub/app", Number: 5},
-		"https://github.com/o/pull/pull/7":                        {Project: "o/pull", Number: 7},
+		"https://github.com/o/app/pull/3":                         {Host: "github.com", Project: "o/app", Number: 3},
+		"https://GitHub.com/O/App/pull/3/files":                   {Host: "github.com", Project: "o/app", Number: 3},
+		"https://gitlab.example/group/sub/app/-/merge_requests/5": {Host: "gitlab.example", Project: "group/sub/app", Number: 5},
+		"https://github.com/o/pull/pull/7":                        {Host: "github.com", Project: "o/pull", Number: 7},
 	} {
 		got, ok := mergeguard.ParsePR(raw)
 		assert.True(t, ok, raw)
@@ -38,4 +38,42 @@ func TestATargetWithNoGitToAsk(t *testing.T) {
 	f = mergeguard.NewClassifier(nil).Command(t.Context(), "/wt", "gh pr merge https://github.com/o/app/pull/3")
 	require.Len(t, f.Targets, 1)
 	assert.Equal(t, "https://github.com/o/app/pull/3", f.Targets[0].URL, "a URL needs none")
+}
+
+// What a command says it merges, read as the tool reads it: gh's -m is
+// --merge, a switch, and glab's takes a message; -R's value may be
+// attached; a host is part of a pull request's identity; and a variable
+// that redirects the tool, or a computed merge anywhere in the command,
+// leaves the pull request unknown.
+func TestTheTargetsACommandMerges(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		cmd  string
+		want []mergeguard.Target
+	}{
+		{"gh pr merge -m -R o/app 9", []mergeguard.Target{{Host: "github.com", Project: "o/app", Number: 9}}},
+		{"gh pr merge -m 9 -R o/app", []mergeguard.Target{{Host: "github.com", Project: "o/app", Number: 9}}},
+		{"glab mr merge -m 9 -R o/app 4", []mergeguard.Target{{Host: "gitlab.com", Project: "o/app", Number: 4}}},
+		{"gh pr merge -R=o/lib 3", []mergeguard.Target{{Host: "github.com", Project: "o/lib", Number: 3}}},
+		{"gh pr merge -Ro/lib 3", []mergeguard.Target{{Host: "github.com", Project: "o/lib", Number: 3}}},
+		{"gh pr merge -R ghe.example/o/app 3", []mergeguard.Target{{Host: "ghe.example", Project: "o/app", Number: 3}}},
+		{"gh api -X PUT repos/o/app/pulls/3/merge", []mergeguard.Target{{Host: "github.com", Project: "o/app", Number: 3}}},
+		{"gh api --hostname ghe.example -X PUT repos/o/app/pulls/3/merge", []mergeguard.Target{{Host: "ghe.example", Project: "o/app", Number: 3}}},
+		{"curl -X PUT https://api.github.com/repos/o/app/pulls/3/merge", []mergeguard.Target{{Host: "github.com", Project: "o/app", Number: 3}}},
+		{"curl -X PUT https://ghe.example/api/v3/repos/o/app/pulls/3/merge", []mergeguard.Target{{Host: "ghe.example", Project: "o/app", Number: 3}}},
+		{"GH_REPO=o/lib gh pr merge -R o/app 3", []mergeguard.Target{{Unknown: "the command sets GH_REPO, which can send it to another repository than the guard sees"}}},
+		{"export GH_HOST=ghe.example; gh api -X PUT repos/o/app/pulls/3/merge", []mergeguard.Target{{Unknown: "the command sets GH_HOST, which can send it to another host than the guard sees"}}},
+		{"GH_REPO=o/lib gh pr merge https://github.com/o/app/pull/3", []mergeguard.Target{{URL: "https://github.com/o/app/pull/3"}}},
+		{"gh api -X PUT repos/o/app/pulls/$N/merge", []mergeguard.Target{{Unknown: "gh api's endpoint is computed"}}},
+		{"gh pr merge https://github.com/o/app/pull/3 && gh api -X PUT repos/o/app/pulls/$N/merge",
+			[]mergeguard.Target{{URL: "https://github.com/o/app/pull/3"}, {Unknown: "gh api's endpoint is computed"}}},
+	} {
+		f := mergeguard.NewClassifier(nil).Command(t.Context(), "/wt", tc.cmd)
+		require.NotNil(t, f, tc.cmd)
+		got := make([]mergeguard.Target, 0, len(f.Targets))
+		for _, tg := range f.Targets {
+			got = append(got, *tg)
+		}
+		assert.Equal(t, tc.want, got, tc.cmd)
+	}
 }

@@ -38,12 +38,19 @@ guarded; see [Per harness](#per-harness) for what each leaves open.
    was checked doesn't count until it is. The guard tells which pull
    request a command merges from its URL, its number (in the repository
    `-R` names, or else the one the command runs in), its branch, or, with
-   none named, the branch the command's directory is on. A merge whose
-   pull request can't be told is refused: a computed one, a GraphQL merge
-   (it names the pull request by an id), the merge-a-branch endpoint
-   (`repos/<o>/<r>/merges`), a GitLab project named by its numeric id, and
-   one after a `checkout` or a computed `cd`. Name the pull request by its
-   URL. Pushes to a default branch are held as before.
+   none named, the branch the command's directory is on. Its host counts
+   too: the URL's, `-R HOST/OWNER/REPO`'s or `gh api --hostname`'s, the
+   clone's, or else the tool's own (github.com, gitlab.com). Every merge in
+   the command is held, and a merge whose pull request can't be told is
+   refused: a computed one, one anywhere in a command the guard can't take
+   apart (an `eval`, a computed endpoint), a GraphQL merge (it names the
+   pull request by an id), the merge-a-branch endpoint
+   (`repos/<o>/<r>/merges`), a GitLab project named by its numeric id, one
+   after a `checkout` or a computed `cd`, and one in a command that sets
+   `GH_REPO` or `GH_HOST` (`GITLAB_HOST`, `GL_HOST` for glab), which send
+   the tool elsewhere. Such a variable exported in the agent's environment
+   before the command isn't seen. Name the pull request by its URL. Pushes
+   to a default branch are held as before.
 3. The user authorises with `slop-bot tell <agent|ticket> --merge [text]`, or
    with a tell whose whole text is `merge` to an agent in `waiting_merge`.
    To an agent with an open question, `merge` is an answer, not an

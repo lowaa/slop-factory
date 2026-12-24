@@ -15,9 +15,9 @@ import (
 type Target struct {
 	// URL is a pull request named by its URL.
 	URL string `json:"url,omitempty"`
-	// Project is the forge project Number or Branch is on ("owner/repo",
-	// maybe with the host first), the command's repository's when it names
-	// none.
+	// Host and Project are the forge project Number or Branch is on
+	// ("owner/repo"), the command's repository's when it names none.
+	Host    string `json:"host,omitempty"`
 	Project string `json:"project,omitempty"`
 	Number  int    `json:"number,omitempty"`
 	// Branch is the pull request's head branch: named, or the one the
@@ -26,18 +26,53 @@ type Target struct {
 	Unknown string `json:"unknown,omitempty"`
 }
 
-// ghMergeValueOptions are `gh pr merge`'s and `glab mr merge`'s options
-// that take a separate argument.
-var ghMergeValueOptions = []string{
-	"-R", "--repo", "-b", "--body", "-F", "--body-file", "-t", "--subject", "-A", "--author-email",
-	"--match-head-commit", "-m", "--message", "--squash-message", "--sha",
+// forgeCLI is what the guard knows of a forge's command line tool.
+type forgeCLI struct {
+	// host is the forge the tool talks to when nothing names one.
+	host string
+	// mergeValues are the merge subcommand's options that take a
+	// separate argument. Not shared: gh's -m is --merge, a switch, and
+	// glab's is --message.
+	mergeValues []string
+	// env matches the variables that send the tool to another repository
+	// or host than the command shows.
+	env *regexp.Regexp
+}
+
+var (
+	ghCLI = &forgeCLI{
+		host: "github.com",
+		mergeValues: []string{"-R", "--repo", "-b", "--body", "-F", "--body-file", "-t", "--subject",
+			"-A", "--author-email", "--match-head-commit"},
+		env: regexp.MustCompile(`\b(GH_REPO|GH_HOST)\b`),
+	}
+	glabCLI = &forgeCLI{
+		host:        "gitlab.com",
+		mergeValues: []string{"-R", "--repo", "-m", "--message", "--squash-message", "--sha"},
+		env:         regexp.MustCompile(`\b(GITLAB_HOST|GL_HOST|GITLAB_REPO|GL_REPO)\b`),
+	}
+)
+
+// envSet is the first of cli's variables the command mentions, "" when
+// none: one set there sends the tool somewhere the guard can't follow.
+func (s *scan) envSet(cli *forgeCLI) string {
+	return cli.env.FindString(s.src)
 }
 
 // prTarget is the target of `gh pr merge` or `glab mr merge`, whose
 // arguments after the subcommand are args, and whose -R anywhere is repo.
-func (s *scan) prTarget(args []word, repo *word) *Target {
-	project, unknown := s.project(repo)
-	i := firstPositional(args, ghMergeValueOptions)
+func (s *scan) prTarget(cli *forgeCLI, args []word, repo *word) *Target {
+	i := firstPositional(args, cli.mergeValues)
+	if i >= 0 && !args[i].ok {
+		return &Target{Unknown: "the pull request it merges is computed"}
+	}
+	if i >= 0 && strings.Contains(args[i].val, "://") {
+		return &Target{URL: args[i].val}
+	}
+	if v := s.envSet(cli); v != "" {
+		return &Target{Unknown: "the command sets " + v + ", which can send it to another repository than the guard sees"}
+	}
+	host, project, unknown := s.project(cli, repo)
 	if i < 0 {
 		if s.unsure() {
 			return &Target{Unknown: "it merges the pull request of the branch the command is on, which the guard can't see after a checkout or a computed cd"}
@@ -50,21 +85,16 @@ func (s *scan) prTarget(args []word, repo *word) *Target {
 		if err != nil || branch == "" {
 			return &Target{Unknown: "it merges the pull request of the branch the command is on, and it is on none"}
 		}
-		return &Target{Project: project, Branch: branch}
+		return &Target{Host: host, Project: project, Branch: branch}
 	}
-	a := args[i]
-	switch {
-	case !a.ok:
-		return &Target{Unknown: "the pull request it merges is computed"}
-	case strings.Contains(a.val, "://"):
-		return &Target{URL: a.val}
-	case unknown != "":
+	if unknown != "" {
 		return &Target{Unknown: unknown}
 	}
+	a := args[i]
 	if n, err := strconv.Atoi(strings.TrimPrefix(a.val, "#")); err == nil && n > 0 {
-		return &Target{Project: project, Number: n}
+		return &Target{Host: host, Project: project, Number: n}
 	}
-	return &Target{Project: project, Branch: a.val}
+	return &Target{Host: host, Project: project, Branch: a.val}
 }
 
 // gitHere runs a read-only git query in the command's directory, as
@@ -86,32 +116,40 @@ func repoOption(args []word) *word {
 			return &args[i+1]
 		case strings.HasPrefix(a.val, "--repo="):
 			return &word{val: strings.TrimPrefix(a.val, "--repo="), ok: true}
+		case strings.HasPrefix(a.val, "-R"):
+			// -R=o/r and -Ro/r, which pflag takes as -R's value.
+			return &word{val: strings.TrimPrefix(a.val[2:], "="), ok: true}
 		}
 	}
 	return nil
 }
 
-// project is the project a merge names (repo), or else the one the
-// command's directory is a clone of; unknown says why it can't be told.
-func (s *scan) project(repo *word) (project, unknown string) {
+// project is the host and project a merge names (repo, [HOST/]OWNER/REPO,
+// on cli's own host when it names none), or else those of the clone the
+// command's directory is in; unknown says why they can't be told.
+func (s *scan) project(cli *forgeCLI, repo *word) (host, project, unknown string) {
 	if repo != nil {
 		if !repo.ok {
-			return "", "the repository it merges in is computed"
+			return "", "", "the repository it merges in is computed"
 		}
-		return strings.ToLower(strings.Trim(repo.val, "/")), ""
+		p := strings.ToLower(strings.Trim(repo.val, "/"))
+		if segs := strings.Split(p, "/"); len(segs) >= 3 && strings.Contains(segs[0], ".") {
+			return segs[0], strings.Join(segs[1:], "/"), ""
+		}
+		return cli.host, p, ""
 	}
 	if s.dirUnknown {
-		return "", "it merges in the repository the command is in, which a computed cd hides"
+		return "", "", "it merges in the repository the command is in, which a computed cd hides"
 	}
 	out, err := s.gitHere("remote", "get-url", "origin")
 	if err != nil {
-		return "", "it merges in the repository the command is in, which has no origin to tell it by"
+		return "", "", "it merges in the repository the command is in, which has no origin to tell it by"
 	}
 	r, err := forge.ParseRemote(out)
 	if err != nil {
-		return "", "it merges in the repository the command is in, whose origin isn't a forge's"
+		return "", "", "it merges in the repository the command is in, whose origin isn't a forge's"
 	}
-	return strings.ToLower(r.Path), ""
+	return strings.ToLower(r.Host), strings.ToLower(r.Path), ""
 }
 
 var (
@@ -121,8 +159,42 @@ var (
 	restMRMerge = regexp.MustCompile(`(?i)(?:^|/)projects/([^/?]+)/merge_requests/([^/?]+)/merge/?(?:\?|$)`)
 )
 
-// apiTarget is the target of a REST merge endpoint, ep.
-func (s *scan) apiTarget(ep string) *Target {
+// ghAPITarget is the target of `gh api` (or `glab api`) on a REST merge
+// endpoint, ep, sent to hostname when it is given.
+func (s *scan) ghAPITarget(cli *forgeCLI, ep string, hostname *word) *Target {
+	if v := s.envSet(cli); v != "" {
+		return &Target{Unknown: "the command sets " + v + ", which can send it to another host than the guard sees"}
+	}
+	host := cli.host
+	switch {
+	case hostname != nil && !hostname.ok:
+		return &Target{Unknown: "the host it merges on is computed"}
+	case hostname != nil:
+		host = strings.ToLower(hostname.val)
+	case cli == glabCLI:
+		// glab api talks to the host of the repository it runs in.
+		if h, _, unknown := s.project(cli, nil); unknown == "" {
+			host = h
+		}
+	}
+	return s.apiTarget(cli, ep, host)
+}
+
+// urlTarget is the target of an HTTP client's request to raw, a merge
+// endpoint's full URL.
+func (s *scan) urlTarget(raw string) *Target {
+	u, err := url.Parse(strings.SplitN(raw, "#", 2)[0])
+	if err != nil || u.Host == "" {
+		return &Target{Unknown: "it names no host"}
+	}
+	// api.github.com serves github.com; an enterprise or GitLab host
+	// serves its API under its own name.
+	host := strings.TrimPrefix(strings.ToLower(u.Hostname()), "api.")
+	return s.apiTarget(ghCLI, u.Path, host)
+}
+
+// apiTarget is the target of a REST merge endpoint, ep, on host.
+func (s *scan) apiTarget(cli *forgeCLI, ep, host string) *Target {
 	ep = strings.SplitN(ep, "#", 2)[0]
 	project, number := "", ""
 	if m := restPRMerge.FindStringSubmatch(ep); m != nil {
@@ -141,18 +213,19 @@ func (s *scan) apiTarget(ep string) *Target {
 		return &Target{Unknown: "the pull request it merges is computed"}
 	}
 	if strings.EqualFold(project, "{owner}/{repo}") || strings.EqualFold(project, ":owner/:repo") {
-		p, unknown := s.project(nil)
+		h, p, unknown := s.project(cli, nil)
 		if unknown != "" {
 			return &Target{Unknown: unknown}
 		}
-		project = p
+		host, project = h, p
 	}
-	return &Target{Project: strings.ToLower(project), Number: n}
+	return &Target{Host: host, Project: strings.ToLower(project), Number: n}
 }
 
 // PR is a pull request's project and number, read from its URL: a GitHub
 // pull request or a GitLab merge request.
 type PR struct {
+	Host    string
 	Project string
 	Number  int
 }
@@ -179,21 +252,12 @@ func ParsePR(raw string) (PR, bool) {
 		if len(project) < 2 {
 			return PR{}, false
 		}
-		return PR{Project: strings.ToLower(strings.Join(project, "/")), Number: n}, true
+		return PR{Host: strings.ToLower(u.Hostname()), Project: strings.ToLower(strings.Join(project, "/")), Number: n}, true
 	}
 	return PR{}, false
 }
 
-// sameProject reports whether a and b are the same project, one maybe
-// with its host first (gh's -R HOST/OWNER/REPO).
-func sameProject(a, b string) bool {
-	a, b = strings.ToLower(a), strings.ToLower(b)
-	if a == b {
-		return true
-	}
-	if len(a) < len(b) {
-		a, b = b, a
-	}
-	host, ok := strings.CutSuffix(a, "/"+b)
-	return ok && host != "" && !strings.Contains(host, "/") && strings.Contains(host, ".")
+// on reports whether pr is on host, in project.
+func (pr *PR) on(host, project string) bool {
+	return host != "" && strings.EqualFold(host, pr.Host) && strings.EqualFold(project, pr.Project)
 }

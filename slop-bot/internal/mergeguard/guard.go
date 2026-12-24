@@ -194,11 +194,11 @@ func (t *Target) matches(l *state.Review) bool {
 	switch {
 	case t.URL != "":
 		got, ok := ParsePR(t.URL)
-		return ok && got.Number == pr.Number && sameProject(got.Project, pr.Project)
+		return ok && got.Number == pr.Number && pr.on(got.Host, got.Project)
 	case t.Number > 0:
-		return t.Number == pr.Number && sameProject(t.Project, pr.Project)
+		return t.Number == pr.Number && pr.on(t.Host, t.Project)
 	case t.Branch != "":
-		return t.Branch == l.Branch && sameProject(t.Project, pr.Project)
+		return t.Branch == l.Branch && pr.on(t.Host, t.Project)
 	}
 	return false
 }
@@ -208,7 +208,7 @@ func namesPR(prs []string, pr string) bool {
 	want, ok := ParsePR(pr)
 	for _, p := range prs {
 		got, gotOK := ParsePR(p)
-		if p == pr || (ok && gotOK && got.Number == want.Number && sameProject(got.Project, want.Project)) {
+		if p == pr || (ok && gotOK && got.Number == want.Number && want.on(got.Host, got.Project)) {
 			return true
 		}
 	}

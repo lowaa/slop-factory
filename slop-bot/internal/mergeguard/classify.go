@@ -151,7 +151,15 @@ func (s *scan) opaque(why string) {
 	if mentions.MatchString(s.src) {
 		s.find(KindOpaque, why+", and it mentions a merge or a push")
 	}
+	if prMergeMention.MatchString(s.src) {
+		// Whatever else the command merges, the guard can't say this part
+		// merges only the ticket's own pull request.
+		s.targets = append(s.targets, &Target{Unknown: why})
+	}
 }
+
+// prMergeMention is a command line that may merge a pull request.
+var prMergeMention = regexp.MustCompile(`(?i)\b(pr|mr)\s+merge\b|/merges?\b|merge_requests|mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest|mergeBranch`)
 
 func (s *scan) script(src string, depth int) {
 	if depth > maxDepth {

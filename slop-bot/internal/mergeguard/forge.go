@@ -54,10 +54,10 @@ func (s *scan) gh(args []word) {
 			return
 		}
 		if rest[j].val == "merge" {
-			s.findPR(KindPRMerge, "gh pr merge", s.prTarget(rest[j+1:], repoOption(args)))
+			s.findPR(KindPRMerge, "gh pr merge", s.prTarget(ghCLI, rest[j+1:], repoOption(args)))
 		}
 	case "api":
-		s.ghAPI(rest)
+		s.ghAPI(ghCLI, rest)
 	}
 }
 
@@ -70,10 +70,10 @@ func (s *scan) glab(args []word) {
 	switch args[i].val {
 	case "mr":
 		if j := firstPositional(rest, ghPRValueOptions); j >= 0 && rest[j].val == "merge" {
-			s.findPR(KindPRMerge, "glab mr merge", s.prTarget(rest[j+1:], repoOption(args)))
+			s.findPR(KindPRMerge, "glab mr merge", s.prTarget(glabCLI, rest[j+1:], repoOption(args)))
 		}
 	case "api":
-		s.ghAPI(rest) // the same shape as gh api
+		s.ghAPI(glabCLI, rest) // the same shape as gh api
 	}
 }
 
@@ -94,7 +94,7 @@ func firstPositional(args []word, values []string) int {
 
 // ghAPI classifies `gh api <endpoint>`: a REST merge endpoint called with
 // a method that writes, or a GraphQL merge mutation.
-func (s *scan) ghAPI(args []word) {
+func (s *scan) ghAPI(cli *forgeCLI, args []word) {
 	a := parseGHAPI(args)
 	if a.endpoint == nil {
 		return
@@ -121,7 +121,7 @@ func (s *scan) ghAPI(args []word) {
 			}
 		}
 	case restMerge.MatchString(ep) && a.method != "GET" && a.method != "HEAD":
-		s.findPR(KindAPIMerge, "gh api "+ep, s.apiTarget(ep))
+		s.findPR(KindAPIMerge, "gh api "+ep, s.ghAPITarget(cli, ep, a.hostname))
 	}
 }
 
@@ -158,6 +158,9 @@ type ghAPIArgs struct {
 	method   string
 	fields   []word
 	input    bool
+	// hostname is --hostname's value: nil when not given, not ok when
+	// computed.
+	hostname *word
 }
 
 func parseGHAPI(args []word) *ghAPIArgs {
@@ -201,6 +204,8 @@ func (g *ghAPIArgs) option(a word, next *word) bool {
 		// An attached value: -fquery='mutation { ... }'.
 		g.fields = append(g.fields, word{val: a.val[2:], ok: true, node: a.node})
 		return false
+	case name == "--hostname":
+		g.hostname = &value
 	case slices.Contains(ghAPIValueOptions, name):
 		g.input = g.input || name == "--input"
 	default:
@@ -216,7 +221,7 @@ func (s *scan) httpClient(name string, args []word) {
 		text := a.text()
 		switch {
 		case restMerge.MatchString(strings.SplitN(text, "#", 2)[0]):
-			s.findPR(KindAPIMerge, name+" to a merge endpoint", s.apiTarget(text))
+			s.findPR(KindAPIMerge, name+" to a merge endpoint", s.urlTarget(text))
 			return
 		case graphQLMerge.MatchString(text):
 			s.findPR(KindAPIMerge, name+" to a merge endpoint", graphQLTarget)
