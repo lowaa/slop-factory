@@ -65,10 +65,7 @@ type Client struct {
 	feed  *feed
 }
 
-var (
-	_ tickets.TicketingSystem = (*Client)(nil)
-	_ tickets.Stores          = (*Client)(nil)
-)
+var _ tickets.TicketingSystem = (*Client)(nil)
 
 // New is a client of the server at o.URL. It connects as it is used, so it
 // may be made while the server is down.
@@ -195,8 +192,7 @@ func (c *Client) WhoAmI(ctx context.Context) (*Identity, error) {
 	return &Identity{User: tickets.UserID(out.User), Machine: ident.MachineID(out.Machine), Store: ident.StoreID(out.StoreId)}, nil
 }
 
-// StoreOf implements tickets.Stores: every ticket on a server is its
-// store's. "" from a server older than store ids.
+// StoreOf implements tickets.Stores: "" from a server older than store ids.
 func (c *Client) StoreOf(ctx context.Context, _ ident.TicketID) (ident.StoreID, error) {
 	who, err := c.WhoAmI(ctx)
 	if err != nil {
