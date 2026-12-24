@@ -655,9 +655,12 @@ func (*WhoAmIRequest) Descriptor() ([]byte, []int) {
 }
 
 type WhoAmIResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	User          string                 `protobuf:"bytes,1,opt,name=user,proto3" json:"user,omitempty"`
-	Machine       string                 `protobuf:"bytes,2,opt,name=machine,proto3" json:"machine,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	User    string                 `protobuf:"bytes,1,opt,name=user,proto3" json:"user,omitempty"`
+	Machine string                 `protobuf:"bytes,2,opt,name=machine,proto3" json:"machine,omitempty"`
+	// The server's store id (ident.StoreID), the same for every machine and
+	// for good. A server older than store ids leaves it empty.
+	StoreId       string `protobuf:"bytes,3,opt,name=store_id,json=storeId,proto3" json:"store_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -702,6 +705,13 @@ func (x *WhoAmIResponse) GetUser() string {
 func (x *WhoAmIResponse) GetMachine() string {
 	if x != nil {
 		return x.Machine
+	}
+	return ""
+}
+
+func (x *WhoAmIResponse) GetStoreId() string {
+	if x != nil {
+		return x.StoreId
 	}
 	return ""
 }
@@ -4257,10 +4267,11 @@ const file_sloptickets_v1_tickets_proto_rawDesc = "" +
 	"\vBlockerEdge\x121\n" +
 	"\x06ticket\x18\x01 \x01(\v2\x19.sloptickets.v1.TicketRefR\x06ticket\x124\n" +
 	"\badded_by\x18\x02 \x01(\v2\x19.sloptickets.v1.PrincipalR\aaddedBy\"\x0f\n" +
-	"\rWhoAmIRequest\">\n" +
+	"\rWhoAmIRequest\"Y\n" +
 	"\x0eWhoAmIResponse\x12\x12\n" +
 	"\x04user\x18\x01 \x01(\tR\x04user\x12\x18\n" +
-	"\amachine\x18\x02 \x01(\tR\amachine\"\"\n" +
+	"\amachine\x18\x02 \x01(\tR\amachine\x12\x19\n" +
+	"\bstore_id\x18\x03 \x01(\tR\astoreId\"\"\n" +
 	"\x10GetTicketRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"C\n" +
 	"\x11GetTicketResponse\x12.\n" +

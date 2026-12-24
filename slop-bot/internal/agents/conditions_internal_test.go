@@ -29,11 +29,18 @@ import (
 type knownTickets struct {
 	tickets.TicketingSystem
 	byID      map[ident.TicketID]*tickets.Ticket
+	failGet   map[ident.TicketID]error
 	workflows map[ident.TicketID]*tickets.Workflow
 	claims    int
 }
 
-func (k *knownTickets) Get(_ context.Context, id ident.TicketID) (*tickets.Ticket, error) {
+func (k *knownTickets) Get(ctx context.Context, id ident.TicketID) (*tickets.Ticket, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := k.failGet[id]; err != nil {
+		return nil, err
+	}
 	if t, ok := k.byID[id]; ok {
 		return t, nil
 	}

@@ -109,6 +109,11 @@ func serve(dir string) {
 			})
 		}
 	})
+	// The first to ask gets no answer, as from an engine not yet listening:
+	// otherwise only a slow start would show what that does.
+	if first, err := l.Accept(); err == nil {
+		_ = first.Close()
+	}
 	_ = http.Serve(l, nil)
 }
 

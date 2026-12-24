@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
+	"strings"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
+	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
@@ -424,6 +427,85 @@ func (m *Manager) stopKeeping(ctx context.Context, r *agent, reason string) {
 		case <-m.base.Done():
 		}
 	}()
+}
+
+// parentForBriefing is parentIssue for workspace: a failed read logs and
+// comes back as unreadable, so the briefing keeps what the agent was told.
+func (m *Manager) parentForBriefing(ctx context.Context, t *tickets.Ticket) (string, bool) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	issue, err := m.parentIssue(ctx, t)
+	if err != nil {
+		m.opts.Logger.Warn("agents: reading a ticket's parent for its briefing", "ticket", t.ID, "parent", t.Parent, "err", err)
+		return "", true
+	}
+	return issue, false
+}
+
+// parentIssue is the GitHub issue t's parent is shared as, as a child's pull
+// request names it; "" when t has no parent, its parent isn't shared as an
+// issue, or the parent's project isn't one of t's own repos. An error means
+// that couldn't be read, which is not the same as there being none.
+func (m *Manager) parentIssue(ctx context.Context, t *tickets.Ticket) (string, error) {
+	if t.Parent == "" || m.opts.Tickets == nil {
+		return "", nil
+	}
+	parent, err := m.opts.Tickets.Get(ctx, t.Parent)
+	if err != nil {
+		if errors.Is(err, tickets.ErrNotFound) {
+			return "", nil
+		}
+		return "", fmt.Errorf("reading parent %s: %w", t.Parent, err)
+	}
+	if parent == nil || parent.Share.Issue == 0 {
+		return "", nil
+	}
+	match, err := m.parentInChildRepos(ctx, t, parent.Share.Project)
+	if err != nil {
+		return "", err
+	}
+	if !match {
+		return "", nil
+	}
+	return sharedIssue(parent), nil
+}
+
+// parentInChildRepos reports whether project is one of t's own repos, so a
+// private parent repo's name never leaks into a child ticket's pull request.
+func (m *Manager) parentInChildRepos(ctx context.Context, t *tickets.Ticket, project string) (bool, error) {
+	cfg := m.cfg()
+	var errs []error
+	for i := range cfg.Repos {
+		r := &cfg.Repos[i]
+		if len(t.Repos) > 0 && !slices.Contains(t.Repos, r.Name) {
+			continue
+		}
+		p, err := m.repoProject(ctx, r)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if strings.EqualFold(p, project) {
+			return true, nil
+		}
+	}
+	return false, errors.Join(errs...)
+}
+
+// repoProject is r's project, as owner/repo in lowercase.
+func (m *Manager) repoProject(ctx context.Context, r *config.Repo) (string, error) {
+	if m.opts.Projects != nil {
+		p, err := m.opts.Projects.Of(ctx, r)
+		if err != nil {
+			return "", err
+		}
+		return strings.ToLower(p), nil
+	}
+	if r.Project == "" {
+		return "", fmt.Errorf("%s has no project", r.Name)
+	}
+	return strings.ToLower(r.Project), nil
 }
 
 func worktreeFromState(a *state.Agent, wt state.Worktree) *worktree.Worktree {
