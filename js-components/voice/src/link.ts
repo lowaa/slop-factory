@@ -78,13 +78,25 @@ export class Link {
   #sendWaiting() {
     const allowed = (this.#ready?.maxUnconfirmedInputMs ?? 0) * INPUT_RATE / 1000;
     let next = this.#waiting[0];
-    while (next && this.#sent + samplesOf(next) - this.#confirmed <= allowed) {
+    while (next) {
+      const samples = samplesOf(next);
+      const room = Math.max(0, Math.floor(allowed - (this.#sent - this.#confirmed)));
+      if (next.kind === "input_audio" && samples > room) {
+        // Split, as one piece may be more than is ever allowed.
+        if (room) this.#sendNow({ kind: "input_audio", pcm: next.pcm.slice(0, room * 2) });
+        this.#waiting[0] = { kind: "input_audio", pcm: next.pcm.slice(room * 2) };
+        return;
+      }
       this.#waiting.shift();
-      this.#waitingSamples -= samplesOf(next);
-      this.#sent += samplesOf(next);
-      this.send(next);
+      this.#sendNow(next);
       next = this.#waiting[0];
     }
+  }
+
+  #sendNow(input: Input) {
+    this.#waitingSamples -= samplesOf(input);
+    this.#sent += samplesOf(input);
+    this.send(input);
   }
 
   // Leaves the stream in order, once nothing more is wanted from it.
