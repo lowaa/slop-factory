@@ -126,3 +126,33 @@ func TestBranchesReportsAStoreItCouldNotRead(t *testing.T) {
 	_, err = service(&failingStore{cutErr: boom}, nil, &bytes.Buffer{}).Branches(t.Context(), "3", "app")
 	require.ErrorIs(t, err, boom)
 }
+
+// A ticket's branches in a repo are what it was recorded on there, of which
+// those cut for it are its own; those cut for other tickets there are
+// theirs, whichever this ticket's worktrees were on.
+func TestBranchesTellsTheTicketsOwnFromOnesItWasOn(t *testing.T) {
+	t.Parallel()
+	st, err := state.Open(t.Context(), &state.Options{Path: filepath.Join(t.TempDir(), "state.db"), Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{}})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = st.Close() })
+	ctx := t.Context()
+	for _, r := range []struct {
+		ticket       ident.TicketID
+		repo, branch string
+		how          state.How
+	}{
+		{"5", "app", "slop-bot/t5/work", state.HowCut},
+		{"5", "app", "feature", state.HowWorktree},
+		{"5", "lib", "slop-bot/t5/lib", state.HowCut},
+		{"3", "app", "feature", state.HowCut},
+		{"3", "lib", "other", state.HowCut},
+	} {
+		require.NoError(t, st.TicketBranches.Record(ctx, r.ticket, r.repo, r.branch, r.how))
+	}
+
+	got, err := service(st.TicketBranches, nil, &bytes.Buffer{}).Branches(ctx, "5", "app")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"feature", "slop-bot/t5/work"}, got.Recorded)
+	assert.Equal(t, []string{"slop-bot/t5/work"}, got.Cut)
+	assert.Equal(t, []string{"feature"}, got.Foreign)
+}
