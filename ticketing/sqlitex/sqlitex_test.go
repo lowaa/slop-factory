@@ -12,7 +12,6 @@ import (
 	"sync"
 	"testing"
 	"testing/fstest"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -159,7 +158,7 @@ func TestAWriteTransactionQueuesBehindAnother(t *testing.T) {
 	queued := make(chan struct{})
 	db := sqlitextest.Open(t, migrations(t), func(o *sqlitex.Options) { o.OnWriteQueued = func() { close(queued) } })
 	// A safety net, never a synchronisation.
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), sqlitextest.WaitLimit)
 	defer cancel()
 
 	release, inFirst := make(chan struct{}), make(chan struct{})
