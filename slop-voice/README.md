@@ -616,10 +616,8 @@ and its model. `SLOP_VOICE_REAL_PI=1` runs the adapter's tests against the
 installed pi too, and `SLOP_VOICE_LIVE_ENDPOINT` with `SLOP_VOICE_LIVE_MODEL`
 tries every preset on a real model.
 
-[docs/administration.md](docs/administration.md) is the contract for administering
-the service over the network, which nothing serves yet.
-
-`internal/adminapi` serves the administration API: who may call it, and what of
+`internal/adminapi` serves the administration API, whose contract is
+[docs/administration.md](docs/administration.md): who may call it, and what of
 the server's state goes into a message. `internal/manage` does the work, for it
 and for the commands alike, and runs what takes long as jobs. Its results are
 codes: the commands and the page each have their own words for them.
