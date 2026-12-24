@@ -161,7 +161,19 @@ func (s *System) StoreOf(ctx context.Context, _ ident.TicketID) (ident.StoreID, 
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.store, nil
+	return checkedStore(s.store)
+}
+
+// checkedStore is the store id a server gave, which goes into branch names:
+// a server's mistake must not. "" is a server older than store ids.
+func checkedStore(id ident.StoreID) (ident.StoreID, error) {
+	if id == "" {
+		return "", nil
+	}
+	if err := ident.CheckStoreID(id); err != nil {
+		return "", fmt.Errorf("the ticket server's store id: %w", err)
+	}
+	return id, nil
 }
 
 func unreachable(err error) error { return fmt.Errorf("%w: %w", tickets.ErrUnreachable, err) }
