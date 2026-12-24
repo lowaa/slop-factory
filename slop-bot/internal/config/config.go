@@ -140,8 +140,8 @@ func (w *Web) ExposureWarning() string {
 	if err != nil || addr.Addr().IsLoopback() {
 		return ""
 	}
-	// With both set, the non-loopback listener is an intentional
-	// counterpart to the HTTPS gateway, not an unguarded exposure.
+	// With both set the exposure is intentional: ExposureInfo says so
+	// calmly instead of warning.
 	if w.AllowDirectAccess && w.ExternalOrigin != "" {
 		return ""
 	}
@@ -153,6 +153,21 @@ func (w *Web) ExposureWarning() string {
 		warning += " Whoever reaches it goes round the HTTPS gateway of web.external_origin and any sign-in it does."
 	}
 	return warning
+}
+
+// ExposureInfo is the calm counterpart of ExposureWarning for a
+// non-loopback listener that pairs allow_direct_access with an
+// external_origin: the exposure was asked for, so it is stated, not
+// warned about. It is "" in every other case.
+func (w *Web) ExposureInfo() string {
+	addr, err := w.Address()
+	if err != nil || addr.Addr().IsLoopback() || !w.AllowDirectAccess || w.ExternalOrigin == "" {
+		return ""
+	}
+	if w.Token != "" {
+		return "INFO: web listener outside loopback sends web.token unencrypted, as web.allow_direct_access asks. Anyone who has the token has developer access."
+	}
+	return "INFO: web listener outside loopback has NO LOGIN, as web.allow_direct_access asks. Anyone who can reach it has developer access."
 }
 
 // VoiceAddress is where a page opened at origin finds Slop Voice, or "".

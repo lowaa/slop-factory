@@ -77,6 +77,9 @@ func Listen(ctx context.Context, cfg *config.Web, feed Feed, logger *slog.Logger
 	if warning := cfg.ExposureWarning(); warning != "" {
 		logger.Error(warning, "target", ln.Addr().String())
 	}
+	if info := cfg.ExposureInfo(); info != "" {
+		logger.Info(info, "target", ln.Addr().String())
+	}
 	return newServer(ctx, ln, feed, !addr.Addr().IsLoopback(), cfg, logger), nil
 }
 

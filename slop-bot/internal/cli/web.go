@@ -79,6 +79,9 @@ func (a *app) reportWeb(ctx context.Context, out *errWriter, s *installSummary) 
 	if warning := s.cfg.Web.ExposureWarning(); warning != "" {
 		out.printf("%s\n", warning)
 	}
+	if info := s.cfg.Web.ExposureInfo(); info != "" {
+		out.printf("%s\n", info)
+	}
 	wait := a.deps.healthWait
 	if wait == 0 {
 		wait = 10 * time.Second
