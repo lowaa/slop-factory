@@ -58,12 +58,12 @@ func (e *SelectedError) Error() string {
 	return fmt.Sprintf("selected by %s: select another, or none, first", Join(e.By))
 }
 
-// LeftoverError is a model that was installed, though the version it replaces
-// couldn't be deleted.
+// LeftoverError means that a version which has been replaced couldn't be
+// deleted. The rest worked, as the Outcome's Result says.
 type LeftoverError struct{ Err error }
 
 func (e *LeftoverError) Error() string {
-	return "installed, but its older version is still there: " + e.Err.Error()
+	return "its older version is still there: " + e.Err.Error()
 }
 
 func (e *LeftoverError) Unwrap() error { return e.Err }

@@ -207,7 +207,7 @@ func (a *app) run(ctx context.Context, cfg *config.Config, logger *slog.Logger, 
 	needsRestart := func() []string { return cfg.NeedsRestart(applied.Load()) }
 	jobs := manage.NewJobs(&manage.JobsOptions{Models: a.models, Reloader: svc, NeedsRestart: needsRestart, Logger: logger, Clock: clock.Real{}})
 	admin, err := adminapi.New(&adminapi.Options{
-		Service: svc, Models: a.models, Jobs: jobs, Cards: a.cards, Reread: a.load, NeedsRestart: cfg.NeedsRestart,
+		Service: svc, Models: a.models, Jobs: jobs, Cards: a.cards, Adapters: a.registry.Infos(), Reread: a.load, NeedsRestart: cfg.NeedsRestart,
 		Origins: cfg.AllowedOrigins, Secret: keys.admin, Logger: logger.Handler(),
 	})
 	if err != nil {

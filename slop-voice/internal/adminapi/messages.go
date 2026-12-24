@@ -110,12 +110,15 @@ var modelStates = map[manage.State]pb.ModelState{
 	manage.StateUncatalogued: pb.ModelState_MODEL_STATE_UNCATALOGUED,
 }
 
-func listing(l *manage.Listing) *pb.ListModelsResponse {
+func listing(l *manage.Listing, adapters map[string]*config.AdapterInfo) *pb.ListModelsResponse {
 	res := &pb.ListModelsResponse{}
 	for _, x := range l.Models {
 		m := &pb.Model{Name: x.Name, State: modelStates[x.State], SelectedBy: refs(x.SelectedBy)}
 		if of := x.Model; of != nil {
-			m.Kind, m.Adapter, m.SizeBytes = string(of.Kind), of.Adapter, of.Size()
+			m.Kind, m.SizeBytes = string(of.Kind), of.Size()
+			if adapters[of.Adapter] != nil {
+				m.Adapter = of.Adapter // of a model in the config, it could be anything
+			}
 			m.Licence, m.Description, m.Devices, m.Voices = of.Licence, of.Description, of.Devices, of.Voices
 		}
 		res.Models = append(res.Models, m)

@@ -153,6 +153,20 @@ func TestModelTroubles(t *testing.T) {
 	assert.Contains(t, s.must("model", "install", "mouth"), "voices: [amy, bob]", "before there is a config")
 }
 
+func TestAnOlderVersionThatStays(t *testing.T) {
+	s := newShop(t)
+	s.must("model", "install", "ears")
+	at := filepath.Join(os.Getenv("XDG_DATA_HOME"), "slop-voice", "models", "ears")
+	was := s.o.Catalogue.Models["ears"].Version()
+	require.NoError(t, os.Chmod(filepath.Join(at, was), 0o500))                   // #nosec G302 -- its files can't be deleted
+	t.Cleanup(func() { _ = os.Chmod(filepath.Join(at, ".tmp-old-"+was), 0o700) }) // #nosec G302 -- a directory
+	s.o.Catalogue.Models["ears"] = s.server.Model("ears", config.Transcription, "new ears")
+	out, err := s.run("model", "update")
+	require.EqualError(t, err, "1 of 1 failed")
+	assert.Contains(t, out, "ears: updated, from the next `slop-voice config reload` or restart, but its older version is still there: ")
+	assert.Contains(t, s.must("model", "list"), " installed")
+}
+
 func TestStoppingAnInstall(t *testing.T) {
 	s := newShop(t)
 	ctx, cancel := context.WithCancel(t.Context())

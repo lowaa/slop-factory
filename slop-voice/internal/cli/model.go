@@ -56,9 +56,13 @@ var did = map[manage.Result]string{
 	manage.Failed:       "failed",
 }
 
-// advise adds the command that would help to an error of package manage.
-func advise(name string, err error) string {
+// advise words what went wrong with a model, with the command that would help.
+func advise(o *manage.Outcome) string {
+	name, err := o.Model, o.Err
+	var leftover *manage.LeftoverError
 	switch {
+	case errors.As(err, &leftover):
+		return did[o.Result] + ", but " + err.Error()
 	case errors.Is(err, manage.ErrUnknownModel):
 		return err.Error() + ": `slop-voice model list` shows them"
 	case errors.Is(err, manage.ErrNothingToUpdate):
@@ -85,7 +89,7 @@ func (m *modelCommands) each(c *cobra.Command, names []string, do operation) (*m
 			r := &result{Model: o.Model, Result: did[o.Result]}
 			said := r.Result
 			if o.Err != nil {
-				r.Result, r.Error = did[manage.Failed], advise(o.Model, o.Err)
+				r.Result, r.Error = did[manage.Failed], advise(o)
 				said = r.Error
 			}
 			results = append(results, r)

@@ -148,7 +148,7 @@ func newRig(t *testing.T, change func(*adminapi.Options)) *rig {
 		Models: looking, Reloader: svc, Logger: logger, NeedsRestart: func() []string { return started.NeedsRestart(svc.Config()) },
 	})
 	o := &adminapi.Options{
-		Service: svc, Models: looking, Jobs: r.jobs, Cards: cards, Reread: read, NeedsRestart: started.NeedsRestart,
+		Service: svc, Models: looking, Jobs: r.jobs, Cards: cards, Adapters: registry.Infos(), Reread: read, NeedsRestart: started.NeedsRestart,
 		Origins: []config.Origin{console, wifi, local}, Secret: content.NewText(key), Logger: logger.Handler(),
 	}
 	if change != nil {
@@ -364,7 +364,11 @@ func TestWhatAnAdministratorSees(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, nil)
 	r.cat.Models["spare"].Files[0].URL += "?sig=" + pasted
-	r.yaml = strings.Replace(running, "bob]", "bob], pronunciations: {"+word+": "+spelling+"}", 1)
+	r.yaml = strings.Replace(running, "bob]", "bob], pronunciations: {"+word+": "+spelling+"}", 1) + `
+models:
+  own:
+    {kind: transcription, adapter: ` + pasted + `, files: [{name: f, size: 1, sha256: ` + strings.Repeat("0", 64) + `, url: "https://models.example.test/f?sig=` + pasted + `"}]}
+`
 	for name, call := range r.calls() {
 		got, err := call(t.Context())
 		if name == "GetJob" || name == "CancelJob" {

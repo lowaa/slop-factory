@@ -62,6 +62,8 @@ type Options struct {
 	Models  *manage.Models
 	Jobs    *manage.Jobs
 	Cards   *devices.Finder
+	// Adapters are those that this build has.
+	Adapters map[string]*config.AdapterInfo
 	// Reread is the configuration as the file has it now.
 	Reread func() (*config.Config, error)
 	// NeedsRestart is the settings of a configuration that the service would
@@ -81,7 +83,7 @@ type API struct {
 
 // New is the API, ready to serve requests under Path.
 func New(o *Options) (*API, error) {
-	if o.Service == nil || o.Models == nil || o.Jobs == nil || o.Cards == nil || o.Reread == nil || o.NeedsRestart == nil || o.Logger == nil {
+	if o.Service == nil || o.Models == nil || o.Jobs == nil || o.Cards == nil || o.Adapters == nil || o.Reread == nil || o.NeedsRestart == nil || o.Logger == nil {
 		return nil, errors.New("adminapi: only Secret and Origins may be left out")
 	}
 	server, err := rpc.NewServer(&rpc.Config{
@@ -147,7 +149,7 @@ func (a *API) ListModels(context.Context, *pb.ListModelsRequest) (*pb.ListModels
 	if err != nil {
 		return nil, err
 	}
-	return listing(l), nil
+	return listing(l, a.o.Adapters), nil
 }
 
 func (a *API) ReloadConfiguration(_ context.Context, r *pb.ReloadConfigurationRequest) (*pb.ReloadConfigurationResponse, error) {
