@@ -28,9 +28,9 @@ var writers = map[string]bool{
 }
 
 // mayWrite are the packages that put something on disk: installed models,
-// the directory of the control socket, and pi's configuration. None handles audio or text,
+// the directories of the control socket and of the engines' sockets, and pi's configuration. None handles audio or text,
 // which TestTheWritersHandleNoContent holds them to.
-var mayWrite = []string{"models", "control", "pihome"}
+var mayWrite = []string{"models", "control", "socketdir", "pihome"}
 
 // Slop Voice keeps nothing of a conversation, so nothing else writes files.
 func TestNoContentIsEverWritten(t *testing.T) {

@@ -65,6 +65,7 @@ func set(words string) map[string]bool {
 type word struct {
 	text, plain string
 	confidence  float64
+	comma       bool // after it
 }
 
 // Find is what to ask about said, in its order.
@@ -88,7 +89,7 @@ func Find(said *provider.Transcription) []Doubt {
 		if from, ok := corrected(words, at); ok {
 			found = slices.DeleteFunc(found, func(d Doubt) bool { return d.Words.Reveal() == from })
 			found = append(found, Doubt{Words: content.NewText(join(words[at:end])), Reason: Corrected})
-		} else if isReference(words, at) && slices.ContainsFunc(words[at:end], func(w word) bool { return w.confidence < sure }) {
+		} else if many, ok := reference(words, at); ok && (beside(words, at, end, many) || slices.ContainsFunc(words[at:end], func(w word) bool { return w.confidence < sure })) {
 			found = append(found, Doubt{Words: content.NewText(join(words[at:end])), Reason: Unclear})
 		}
 		at = end
@@ -99,12 +100,25 @@ func Find(said *provider.Transcription) []Doubt {
 // split is the transcript's words. Without confidences each has none.
 func split(said *provider.Transcription) []word {
 	var words []word
-	add := func(text string, confidence float64) {
+	one := func(text string, confidence float64) {
 		plain := strings.TrimFunc(strings.ToLower(text), func(r rune) bool {
 			return r != '#' && !unicode.IsLetter(r) && !unicode.IsDigit(r)
 		})
 		if plain != "" {
-			words = append(words, word{text: strings.TrimRightFunc(text, unicode.IsPunct), plain: plain, confidence: confidence})
+			words = append(words, word{text: strings.TrimRightFunc(text, unicode.IsPunct), plain: plain, confidence: confidence, comma: strings.HasSuffix(text, ",")})
+		}
+	}
+	// "4-no" is a number and its correction, whatever the engine writes.
+	add := func(text string, confidence float64) {
+		parts := strings.Split(text, "-")
+		if !slices.ContainsFunc(parts, func(p string) bool {
+			p = strings.ToLower(strings.TrimFunc(p, unicode.IsPunct))
+			return commands[p] || corrects[p] || refers[p]
+		}) {
+			parts = []string{text}
+		}
+		for _, p := range parts {
+			one(p, confidence)
 		}
 	}
 	if said.Words == nil {
@@ -143,21 +157,31 @@ func isSpelled(plain string) bool {
 
 func isNumber(w word) bool { return digits.MatchString(w.plain) || isSpelled(w.plain) }
 
-// isReference reports whether the number at is a ticket's or the like. "ticket
-// 12 and 14" refers twice.
-func isReference(words []word, at int) bool {
+// beside reports whether another number is right next to this one, but for a
+// list of many. "ticket 230. 4" is how an engine writes 234 when it is wrong,
+// and sure of it.
+func beside(words []word, from, end int, many bool) bool {
+	return (from > 0 && isNumber(words[from-1]) && !(many && words[from-1].comma)) ||
+		(end < len(words) && isNumber(words[end]) && !(many && words[end-1].comma))
+}
+
+// reference reports whether the number at is a ticket's or the like, and
+// whether it may be one of many. "tickets 12 and 14" refers twice.
+func reference(words []word, at int) (many, ok bool) {
 	if strings.HasPrefix(words[at].plain, "#") {
-		return true
+		return true, true
 	}
 	for i := at - 1; i >= 0; i-- {
 		switch w := words[i]; {
-		case refers[w.plain], commands[w.plain]:
-			return true
+		case refers[w.plain]:
+			return strings.HasSuffix(w.plain, "s"), true
+		case commands[w.plain]:
+			return false, true
 		case !between[w.plain] && !isNumber(w):
-			return false
+			return false, false
 		}
 	}
-	return false
+	return false, false
 }
 
 // corrected reports whether the number at replaces one just before it, and

@@ -29,9 +29,12 @@ import (
 	"github.com/lowaa/slop-factory/slop-voice/internal/config"
 	"github.com/lowaa/slop-factory/slop-voice/internal/openaispeech"
 	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
+	"github.com/lowaa/slop-factory/slop-voice/internal/silero"
+	"github.com/lowaa/slop-factory/slop-voice/internal/smartturn"
 	"github.com/lowaa/slop-factory/slop-voice/internal/speechtest"
 	"github.com/lowaa/slop-factory/slop-voice/internal/voiceapi"
 	"github.com/lowaa/slop-factory/slop-voice/internal/voicetest"
+	"github.com/lowaa/slop-factory/slop-voice/internal/whisper"
 )
 
 const (
@@ -415,4 +418,16 @@ func TestHealthOfSomethingElse(t *testing.T) {
 	defer func() { _ = other.Close() }()
 	_, err = run(t.Context(), &cli.Options{Listen: l.Addr().String()}, "health")
 	require.ErrorContains(t, err, "isn't slop-voice")
+}
+
+func TestSaysWhichEngineIsNotInstalled(t *testing.T) {
+	t.Parallel()
+	for name, kind := range map[string]config.Kind{
+		whisper.Name: config.Transcription, silero.Name: config.SpeechDetection, smartturn.Name: config.TurnDetection,
+	} {
+		_, err := cli.Registry(t.TempDir())[name].Load(t.Context(), &provider.Local{
+			Profile: &config.Profile{Kind: kind, Name: "here", Timeout: time.Minute}, Dir: t.TempDir(),
+		})
+		require.EqualError(t, err, string(kind)+" provider here: engine_not_installed")
+	}
 }

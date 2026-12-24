@@ -18,6 +18,7 @@
 ./internal/netguard 100.0
 ./internal/onnx 95.5
 ./internal/onnxhost 100.0
+./internal/onnxprovider 100.0
 ./internal/openaiapi 96.2
 ./internal/openaispeech 94.0
 ./internal/pihome 83.3
@@ -30,10 +31,15 @@
 ./internal/server 100.0
 ./internal/service 100.0
 ./internal/session 98.5
+./internal/silero 96.8
+./internal/smartturn 95.9
+./internal/socketdir 100.0
 ./internal/speakable 99.7
+./internal/speechform 92.1
 ./internal/speechtest 98.0
 ./internal/spoken 99.0
 ./internal/summary 98.4
 ./internal/voiceapi 98.6
 ./internal/voicetest 96.0
+./internal/whisper 91.7
 total 97.7
