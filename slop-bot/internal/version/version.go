@@ -12,11 +12,10 @@ func String() string { return value }
 // Revision returns the VCS revision this binary was built from, as the
 // Go toolchain stamped it into the build info. It is "" when the build
 // carries none: a dev build, or one stripped of its build info.
+// ReadBuildInfo returns nil when the build carries no build info, which
+// revisionFrom already treats as no revision.
 func Revision() string {
-	info, ok := debug.ReadBuildInfo()
-	if !ok {
-		return ""
-	}
+	info, _ := debug.ReadBuildInfo()
 	return revisionFrom(info)
 }
 

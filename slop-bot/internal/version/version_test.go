@@ -12,6 +12,16 @@ func TestStringDefaultsToDev(t *testing.T) {
 	assert.Equal(t, "dev", String())
 }
 
+func TestRevisionReadsTheBuildInfo(t *testing.T) {
+	t.Parallel()
+	info, ok := debug.ReadBuildInfo()
+	want := ""
+	if ok {
+		want = revisionFrom(info)
+	}
+	assert.Equal(t, want, Revision())
+}
+
 func TestRevisionFromBuildInfo(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
