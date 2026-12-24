@@ -1,0 +1,211 @@
+// What the Voice page itself takes notice of. Everything here is a fixed
+// phrase that has to be all that was said, as anything else is for the agent.
+
+export type Target =
+  | { kind: "ticket"; id: string }
+  | { kind: "repository"; name: string }
+  | { kind: "name"; name: string };
+
+export type Command =
+  | { do: "switch"; to: Target }
+  | { do: "create"; for?: Exclude<Target, { kind: "name" }>; title?: string }
+  | { do: "back" }
+  | { do: "which" }
+  | { do: "list" };
+
+export type Answer =
+  | { is: "yes" | "no" | "message" }
+  | { is: "number"; id: string }
+  // Counted from 0, and -1 for the last.
+  | { is: "choice"; at: number };
+
+const small = `zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen
+  sixteen seventeen eighteen nineteen`.split(/\s+/);
+const tens = ["twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
+const joining = new Set(["and", "hundred", "thousand"]);
+
+function plain(text: string) {
+  return text.normalize("NFKC").toLowerCase().replace(/[’‘]/g, "'").replace(/[^\p{L}\p{N}#'\s-]/gu, " ").replace(/\s+/g, " ").trim();
+}
+
+const numberWords = (text: string) => text.toLowerCase().split(/[\s-]+/).map(word => word === "oh" ? "zero" : word);
+
+// valueOf is what a number word adds.
+function valueOf(word: string) {
+  return tens.includes(word) ? 20 + 10 * tens.indexOf(word) : small.indexOf(word);
+}
+
+// isNumber reports whether words are all a number's, in digits or spelled.
+export function isNumber(text: string) {
+  return /^#?\d[\d,.-]*$/.test(text) || numberWords(text).every(word => valueOf(word) >= 0 || joining.has(word));
+}
+
+type Reading = (spelled: string[]) => number | undefined;
+
+const upTo99: Reading = spelled => {
+  const [first, second = 0] = spelled.map(valueOf);
+  if (spelled.length === 1) return first > 0 ? first : undefined;
+  return spelled.length === 2 && first >= 20 && second > 0 && second < 10 ? first + second : undefined;
+};
+
+// scaled reads what stands before and after "hundred" or "thousand".
+function scaled(word: string, by: number, part: Reading): Reading {
+  return spelled => {
+    const at = spelled.indexOf(word);
+    if (at < 0) return part(spelled);
+    const many = part(spelled.slice(0, at));
+    const rest = spelled.slice(at + 1);
+    const more = rest.length ? part(rest[0] === "and" ? rest.slice(1) : rest) : 0;
+    return many && more !== undefined ? many * by + more : undefined;
+  };
+}
+
+const counted = scaled("thousand", 1000, scaled("hundred", 100, upTo99));
+
+// "two thirty-nine" is 239.
+const clipped: Reading = ([first, ...rest]) => {
+  const hundreds = valueOf(first);
+  const more = upTo99(rest);
+  return hundreds > 0 && hundreds < 10 && more && more >= 10 ? hundreds * 100 + more : undefined;
+};
+
+// "239", "#239", "two three nine" and "two hundred and thirty-nine".
+function numberIn(text: string): string | undefined {
+  const digits = /^#?([1-9]\d{0,17})$/.exec(text);
+  if (digits) return digits[1];
+  const spelled = numberWords(text);
+  const each = spelled.map(valueOf);
+  if (each.length <= 6 && each[0] > 0 && each.every(value => value >= 0 && value < 10)) return each.join("");
+  return (counted(spelled) ?? clipped(spelled))?.toString();
+}
+
+const chat = "(?:chat|conversation)";
+const the = "(?:the |my |our |that |an? )?";
+const go = "(?:(?:switch|change|go|move|jump) (?:back |over )?to|take me (?:back )?to|open|show me)";
+const making = "(?:start|create|open|make|begin)";
+// More words than this aren't a name, but work for the agent.
+const longestName = 8;
+
+const politeStart = /^(?:(?:please|ok|okay|hey|now|then|so|can you|could you|would you|let's|i want to|i'd like to) )+/;
+const politeEnd = / (?:please|now|thanks|thank you)$/;
+
+function target(said: string): Target | undefined {
+  const named = /^(?:ticket|tickets)(?: number)? (.+)$/.exec(said);
+  const id = named && numberIn(named[1]);
+  if (id) return { kind: "ticket", id };
+  const repository = /^(?:the )?(?:repo|repository) (.+)$/.exec(said) ?? /^(?:the )?(.+) (?:repo|repository)$/.exec(said);
+  if (repository) return { kind: "repository", name: repository[1] };
+  if (/^#\d+$/.test(said)) return { kind: "ticket", id: said.slice(1) };
+  return said && said.split(" ").length <= longestName ? { kind: "name", name: said } : undefined;
+}
+
+type Rule = (said: string) => Command | undefined;
+
+function rule(pattern: string, make: (...groups: (string | undefined)[]) => Command | undefined): Rule {
+  const all = new RegExp(`^(?:${pattern})$`, "u");
+  return said => {
+    const match = all.exec(said);
+    return match ? make(...match.slice(1)) : undefined;
+  };
+}
+
+function creation(about?: string, called?: string): Command | undefined {
+  const subject = about ? target(about) : undefined;
+  if (about && !subject) return undefined;
+  if (called && called.split(" ").length > longestName) return undefined;
+  // "about release planning" is a name.
+  if (subject?.kind === "name") return called ? undefined : { do: "create", title: subject.name };
+  return { do: "create", for: subject, title: called };
+}
+
+function switching(name = ""): Command | undefined {
+  const to = target(name);
+  return to && { do: "switch", to };
+}
+
+// In this order, as "new" and "last" aren't names. Add a phrase as a rule.
+const rules: Rule[] = [
+  rule(`(?:${go} |go |switch )?${the}?(?:back to )?(?:the |my )?(?:last|previous) ${chat}|(?:go|switch|take me) back(?: to ${the}(?:last |previous )?${chat})`, () => ({ do: "back" })),
+  rule(`(?:which|what) ${chat} (?:is this|am i in|are we in|is open|is it)`, () => ({ do: "which" })),
+  rule(`(?:switch|change|show|list|open|show me)(?: ${the}| all | all the | )?(?:recent )?${chat}s?`, () => ({ do: "list" })),
+  rule(`(?:${making} )?(?:an? |the )?(?:brand )?new ${chat}(?: (?:for|about|on|in) (?!.* called )(.+))?`, about => creation(about)),
+  rule(`(?:${making} )?(?:an? |the )?(?:brand )?new ${chat}(?: (?:for|about|on|in) (.+))? (?:called|named|titled) (.+)`, creation),
+  rule(`(?:start|create|make|begin) (?:an? )?${chat} (?:for|about|on|in) (.+)`, about => creation(about)),
+  rule(`${go} ${the}${chat} (?:for|about|called|named|titled|on|with) (.+)`, switching),
+  rule(`${go} ${the}(.+) ${chat}`, switching),
+];
+
+export function parseCommand(text: string): Command | undefined {
+  const said = plain(text).replace(politeStart, "").replace(politeEnd, "");
+  for (const read of rules) {
+    const command = read(said);
+    if (command) return command.do === "create" && command.title ? { ...command, title: asSaid(text, command.title) } : command;
+  }
+  return undefined;
+}
+
+// The name with the capitals and marks it was written down with.
+function asSaid(text: string, name: string) {
+  const length = name.split(" ").length;
+  const all = text.trim().replace(/[.!?]+$/, "").split(/\s+/);
+  for (let end = all.length; end >= length; end--) {
+    const part = all.slice(end - length, end).join(" ");
+    if (plain(part) === name) return part.charAt(0).toUpperCase() + part.slice(1);
+  }
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
+const yes = /^(?:(?:yes|yeah|yep|yup|correct|right|confirm|confirmed|ok|okay|sure|that's right|that's correct|that is right|that is correct|go ahead|send it|do it|please)(?: |$))+$/;
+const no = /^(?:no|nope|nah|wrong|that's wrong|cancel|cancel it|cancel that|discard|discard it|discard that|don't|do not|don't send it|do not send it|stop|never mind|nevermind|forget it|neither|none|none of them|none of those)(?: (?:no|thanks|thank you|please|don't|don't send it|cancel|that's wrong|it's wrong|forget it))*$/;
+const asMessage = /^(?:no )?(?:just )?send (?:it|that|this) (?:as (?:a )?|to the )(?:message|prompt|agent)$/;
+const ordinals: Record<string, number> = { first: 0, second: 1, third: 2, last: -1, one: 0, two: 1, three: 2 };
+const nothing = new Set("no nope it's its it is i said say mean meant ticket tickets number the wrong sorry that's that should be make".split(" "));
+
+// Only one number that isn't being ruled out can be the right one.
+function corrected(said: string): string | undefined {
+  const kept = said.replace(/\bnot (?:ticket )?(?:number )?#?\d+\b/g, " ");
+  const rest = kept.split(" ").filter(word => word && !nothing.has(word));
+  return rest.length ? numberIn(rest.join(" ")) : undefined;
+}
+
+// parseAnswer is what an answer to a question says, if that is clear.
+export function parseAnswer(text: string): Answer | undefined {
+  const said = plain(text).replace(/ (?:please|thanks|thank you)$/, "");
+  if (asMessage.test(said)) return { is: "message" };
+  if (yes.test(said)) return { is: "yes" };
+  if (no.test(said)) return { is: "no" };
+  const which = /^(?:the )?(first|second|third|last)(?: one| chat| conversation)?$/.exec(said) ?? /^(?:number |option )(one|two|three)$/.exec(said);
+  if (which) return { is: "choice", at: ordinals[which[1]] };
+  const id = corrected(said);
+  return id ? { is: "number", id } : undefined;
+}
+
+const skipped = new Set(["the", "a", "an", "my", "our", "chat", "conversation", "about", "for"]);
+
+function words(text: string) {
+  return text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(word => word && !skipped.has(word));
+}
+
+export interface Named {
+  title: string;
+  // Other words it goes by, such as its repository.
+  also?: string;
+}
+
+// find looks for what goes by a name. clear: these do, and one is the answer.
+// Otherwise some may have been meant.
+export function find<T extends Named>(name: string, all: T[]): { clear: boolean; found: T[] } {
+  const wanted = words(name);
+  if (!wanted.length) return { clear: false, found: [] };
+  const joined = wanted.join("");
+  const exact = all.filter(({ title }) => words(title).join("") === joined);
+  if (exact.length) return { clear: true, found: exact };
+  const scored = all.map(one => {
+    const has = new Set(words(`${one.title} ${one.also ?? ""}`));
+    return { one, share: wanted.filter(word => has.has(word)).length / wanted.length };
+  });
+  const whole = scored.filter(({ share }) => share === 1);
+  if (whole.length) return { clear: true, found: whole.map(({ one }) => one) };
+  const near = scored.filter(({ share }) => share >= 0.5).toSorted((a, b) => b.share - a.share);
+  return { clear: false, found: near.map(({ one }) => one) };
+}

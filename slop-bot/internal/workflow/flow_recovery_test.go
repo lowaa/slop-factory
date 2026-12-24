@@ -16,6 +16,7 @@ import (
 
 	clock "github.com/lowaa/go-server-kit/clock"
 
+	"github.com/lowaa/slop-factory/harness/testwait"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/local"
@@ -199,12 +200,11 @@ func TestCrashBetweenSubmitAndHandover(t *testing.T) {
 	assert.Zero(t, wf.DeliveredMessageID, "the hand-over is still owed until a reviewer starts")
 
 	reviewer := ident.AgentID("t1-review")
-	ok := assert.Eventually(t, func() bool {
+	testwait.Until(t, "a reviewer to start", func() bool {
 		host.kick(ctx, eng, tk.ID, reviewer)
 		a := host.liveAgent(tk.ID)
 		return a.Live && a.ID != dev && a.Pool == state.PoolReview
-	}, 5*time.Second, 50*time.Millisecond, "no reviewer ever started")
-	require.True(t, ok)
+	})
 	a := host.liveAgent(tk.ID)
 	assert.NotEqual(t, dev, a.ID)
 	assert.Equal(t, state.PoolReview, a.Pool)

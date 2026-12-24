@@ -1,4 +1,4 @@
-import { VoiceChatError, type FollowEvent, type Prompt, type VoiceChat } from "../src/voice/voice_chat.ts";
+import { VoiceChatError, type ChatState, type FollowEvent, type NewChat, type Prompt, type VoiceChat } from "../src/voice/voice_chat.ts";
 
 interface Saved {
   cursor?: string;
@@ -58,14 +58,22 @@ export class Rig {
     return this.log(id).findLast(event => event.kind !== "status")?.chat;
   }
 
+  create(chat: NewChat): Promise<ChatState | string> {
+    return this.chat.create(chat).catch(failure);
+  }
+
   async send(prompt: Prompt) {
     try {
       return (await this.chat.send(prompt)).message;
     } catch (error) {
-      if (!(error instanceof VoiceChatError)) throw error;
-      return error.outcome + ": " + error.reason;
+      return failure(error);
     }
   }
+}
+
+function failure(error: unknown) {
+  if (!(error instanceof VoiceChatError)) throw error;
+  return error.outcome + ": " + error.reason;
 }
 
 declare global {

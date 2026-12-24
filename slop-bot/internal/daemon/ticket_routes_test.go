@@ -5,11 +5,11 @@ import (
 	"net/http"
 	"net/url"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/harness/testwait"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
@@ -275,7 +275,7 @@ func TestActivityListsRecentTicketEventsNewestFirst(t *testing.T) {
 	title := "renamed activity ticket"
 	_, err = control.Call(ctx, user, api.UpdateTicketRoute, &api.TicketChange{Title: &title}, control.Params(string(tk.ID)))
 	require.NoError(t, err)
-	assert.Eventually(t, func() bool {
+	testwait.Until(t, "the ticket's created and updated events", func() bool {
 		events, err := d.state.Events.Recent(ctx, 100)
 		if err != nil {
 			return false
@@ -287,7 +287,7 @@ func TestActivityListsRecentTicketEventsNewestFirst(t *testing.T) {
 			}
 		}
 		return len(types) >= 2 && types[0] == api.EventTicketCreated && types[1] == api.EventTicketUpdated
-	}, 5*time.Second, 20*time.Millisecond)
+	})
 }
 
 func TestApprovalNamesTheShownCommitsAndRefusesWhenTheyMoved(t *testing.T) {

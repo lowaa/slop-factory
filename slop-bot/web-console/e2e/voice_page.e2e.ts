@@ -1,137 +1,10 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import type { TestContext } from "node:test";
-import { chromium, type Page } from "playwright";
-import { eventually, scenario, stepTimeout, type Fixture } from "./fixture.ts";
-import { gateway, origin, voiceOrigin } from "./gateway.ts";
-import { countMicrophones, microphone, SlopVoice } from "./slop_voice.ts";
-
-// VoiceTab is a person with a phone.
-class VoiceTab {
-  readonly page: Page;
-  // Every text that the page asked to be read aloud.
-  readonly spoken: string[] = [];
-  // Bytes sent to Slop Voice since the last press.
-  private sent = 0;
-
-  constructor(page: Page) {
-    this.page = page;
-    page.on("websocket", socket => {
-      if (new URL(socket.url()).origin !== voiceOrigin.replace("https", "wss")) return;
-      socket.on("framesent", ({ payload }) => {
-        this.sent += payload.length;
-        const reply = /echo:[^:]*/.exec(payload.toString());
-        if (reply) this.spoken.push(reply[0]);
-      });
-    });
-  }
-
-  get talk() {
-    return this.page.getByRole("button", { name: /^(Hold to talk|Let go to send)$/ });
-  }
-
-  status(text: string | RegExp) {
-    return this.page.getByRole("status").filter({ hasText: text }).waitFor();
-  }
-
-  says(text: string) {
-    return this.page.getByRole("region", { name: "Conversation" }).getByText(text).first().waitFor();
-  }
-
-  microphones() {
-    return this.page.evaluate(() => window.microphones());
-  }
-
-  async hold() {
-    const box = (await this.talk.boundingBox())!;
-    await this.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    this.sent = 0;
-    await this.page.mouse.down();
-    await this.status(/^Listening$/);
-    assert.equal(await this.microphones(), 1);
-  }
-
-  // Resolves once this much speech has gone out since the press.
-  sentSeconds(seconds: number) {
-    return eventually(async () => this.sent > seconds * 32_000, true);
-  }
-
-  // Half a second, which is long enough to be taken for speech.
-  async utter() {
-    await this.hold();
-    // Looked at in every frame, as Chromium's microphone only beeps.
-    await this.page.waitForFunction(() => Number(document.querySelector("[role=meter]")?.getAttribute("aria-valuenow")) > 0);
-    await this.sentSeconds(0.5);
-    await this.page.mouse.up();
-    assert.equal(await this.microphones(), 0);
-  }
-}
+import { eventually, scenario } from "./fixture.ts";
+import { origin, voiceOrigin } from "./gateway.ts";
+import { Desk, follow, type Step } from "./voice_desk.ts";
 
 const heard = ["Summarise the review.", "Merge ticket 1.", "Say this once."];
-
-// Desk is the whole of it: the daemon, its gateway, Slop Voice and the phone.
-class Desk {
-  readonly voice: SlopVoice;
-  readonly proxy: Awaited<ReturnType<typeof gateway>>;
-  readonly page: Page;
-  readonly tab: VoiceTab;
-  readonly errors: Error[] = [];
-  readonly #backend: string;
-  chat = "";
-
-  private constructor(backend: string, voice: SlopVoice, proxy: Desk["proxy"], page: Page) {
-    this.#backend = backend;
-    this.voice = voice;
-    this.proxy = proxy;
-    this.page = page;
-    this.tab = new VoiceTab(page);
-    page.on("pageerror", error => this.errors.push(error));
-  }
-
-  static async open(t: TestContext, box: Fixture) {
-    const daemon = await box.start(false, "0", origin);
-    t.after(() => daemon.stop());
-    const voice = new SlopVoice(box, [origin]);
-    t.after(() => voice.stop());
-    const proxy = await gateway(box.home, daemon.origin);
-    t.after(() => proxy.close());
-    Object.assign(proxy.state, { admitted: true, oldWorker: false });
-    const browser = await chromium.launch({ args: [...proxy.args, ...microphone] });
-    t.after(() => browser.close());
-    const context = await browser.newContext({ viewport: { width: 360, height: 720 }, isMobile: true, hasTouch: true });
-    context.setDefaultTimeout(stepTimeout);
-    await context.addCookies([proxy.cookie]);
-    const page = await context.newPage();
-    await countMicrophones(page);
-    return new Desk(daemon.origin, voice, proxy, page);
-  }
-
-  async call(method: string, body: object) {
-    const response = await fetch(`${this.#backend}/api/slopbot.web.v1.ChatService/${method}`, {
-      method: "POST", body: JSON.stringify(body),
-      headers: { "Connect-Protocol-Version": "1", "Content-Type": "application/json", Origin: this.#backend },
-    });
-    assert.equal(response.status, 200, method);
-    return response.json();
-  }
-
-  async create(title: string): Promise<string> {
-    const { chat } = await this.call("CreateChat", { requestId: randomUUID(), title, scope: { kind: "global" }, settings: { model: "fixture/echo" } });
-    return chat.id;
-  }
-
-  async stored(): Promise<{ role: string; body: string }[]> {
-    return (await this.call("GetChat", { id: this.chat, pageSize: 100 })).messages ?? [];
-  }
-
-  async prompts() {
-    return (await this.stored()).filter(m => m.role === "user").map(m => m.body);
-  }
-
-  idle() {
-    return eventually(async () => Boolean((await this.call("GetChat", { id: this.chat })).chat.live), false);
-  }
-}
 
 async function offered({ page, proxy, voice, tab }: Desk) {
   await page.goto(origin + "/manage/?view=settings&menu=open");
@@ -167,7 +40,7 @@ async function hardToUndo(desk: Desk) {
   await tab.utter();
   await page.getByRole("heading", { name: "Is this right?" }).waitFor();
   await page.getByRole("list", { name: "Tickets named" }).getByText("Fix the login page").waitFor();
-  assert.ok(await tab.talk.isDisabled());
+  await tab.announces("Ticket 1 is Fix the login page. Is that right?");
   assert.equal((await desk.prompts()).length, 2);
   await page.getByRole("button", { name: "Send" }).tap();
   await eventually(async () => tab.spoken.at(-1), "echo:Merge ticket 1.");
@@ -176,10 +49,10 @@ async function hardToUndo(desk: Desk) {
 
 async function lostAnswer(desk: Desk) {
   const { page, proxy, tab } = desk;
-  proxy.chat.loseReceipt = true;
+  proxy.chat.loseReceipt = "SendPrompt";
   await tab.utter();
   await eventually(async () => tab.spoken.at(-1), "echo:Say this once.");
-  assert.equal(proxy.chat.loseReceipt, false);
+  assert.equal(proxy.chat.loseReceipt, undefined);
   assert.equal(await page.getByRole("button", { name: "Try again" }).count(), 0);
   assert.equal((await desk.prompts()).filter(text => text === "Say this once.").length, 1);
 }
@@ -241,7 +114,7 @@ async function lastUsed({ page, tab, chat }: Desk) {
   await tab.says("echo:After the loss.");
 }
 
-const steps: [string, (desk: Desk) => Promise<void>][] = [
+const steps: Step[] = [
   ["offers voice only once there is a Slop Voice, without a reload", offered],
   ["opens a conversation with the microphone off", opened],
   ["takes what is said to the agent and reads the reply aloud", wholeTurn],
@@ -263,15 +136,5 @@ await scenario("a spoken turn on the Voice page of a phone", async (t, box) => {
   await desk.create("Never used");
   await desk.call("SendPrompt", { id: desk.chat, requestId: randomUUID(), text: "Typed before", action: "PROMPT_ACTION_SEND" });
   await desk.idle();
-  for (const [name, step] of steps) {
-    // Each goes on from the last, so a failure ends them.
-    let done = false;
-    // oxlint-disable-next-line no-await-in-loop -- one after another
-    await t.test(name, async () => {
-      await step(desk);
-      done = true;
-    });
-    if (!done) break;
-  }
-  assert.deepEqual(desk.errors, []);
+  await follow(t, desk, steps);
 });
