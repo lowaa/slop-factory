@@ -26,7 +26,7 @@ func TestCanTransition(t *testing.T) {
 		preparing:     {discussion, open, misconfigured, cancelled},
 		discussion:    {preparing, open, inProgress, cancelled},
 		open:          {preparing, discussion, inProgress, misconfigured, cancelled},
-		inProgress:    {discussion, open, done, cancelled},
+		inProgress:    {discussion, open, misconfigured, done, cancelled},
 		misconfigured: {preparing, open, cancelled},
 		done:          {preparing, open},
 		cancelled:     {preparing, open},

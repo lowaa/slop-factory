@@ -45,7 +45,7 @@ var transitions = map[Status][]Status{
 	StatusPreparing:     {StatusDiscussion, StatusOpen, StatusMisconfigured, StatusCancelled},
 	StatusDiscussion:    {StatusPreparing, StatusOpen, StatusInProgress, StatusCancelled},
 	StatusOpen:          {StatusPreparing, StatusDiscussion, StatusInProgress, StatusMisconfigured, StatusCancelled},
-	StatusInProgress:    {StatusDiscussion, StatusOpen, StatusDone, StatusCancelled},
+	StatusInProgress:    {StatusDiscussion, StatusOpen, StatusMisconfigured, StatusDone, StatusCancelled},
 	StatusMisconfigured: {StatusPreparing, StatusOpen, StatusCancelled},
 	StatusDone:          {StatusPreparing, StatusOpen},
 	StatusCancelled:     {StatusPreparing, StatusOpen},

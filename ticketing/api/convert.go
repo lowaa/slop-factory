@@ -404,7 +404,7 @@ func EncodeWorkflowEvent(ev tickets.WorkflowEvent) *pb.WorkflowEvent {
 		out.Pr, out.Head = e.PR, e.Head
 	case tickets.WorkflowReviewPrompt:
 		out.Agent, out.Count = string(e.Agent), clampInt32(e.Count)
-	case tickets.WorkflowReviewAbandon:
+	case tickets.WorkflowReviewAbandon, tickets.WorkflowReviewAgain:
 	}
 	return out
 }
@@ -445,6 +445,8 @@ func DecodeWorkflowEvent(e *pb.WorkflowEvent) tickets.WorkflowEvent {
 		out = tickets.WorkflowReviewPrompt{WorkflowEventBase: base, Agent: ident.AgentID(e.GetAgent()), Count: int(e.GetCount())}
 	case tickets.WorkflowEventReviewAbandon:
 		out = tickets.WorkflowReviewAbandon{WorkflowEventBase: base}
+	case tickets.WorkflowEventReviewAgain:
+		out = tickets.WorkflowReviewAgain{WorkflowEventBase: base}
 	}
 	return out
 }

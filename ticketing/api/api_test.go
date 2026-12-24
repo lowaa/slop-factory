@@ -132,6 +132,7 @@ func TestWorkflowTypesComeBack(t *testing.T) {
 		tickets.WorkflowPROpened{WorkflowEventBase: base, PR: "pr2", Head: "h2"},
 		tickets.WorkflowReviewPrompt{WorkflowEventBase: base, Agent: "rev1", Count: 2},
 		tickets.WorkflowReviewAbandon{WorkflowEventBase: base},
+		tickets.WorkflowReviewAgain{WorkflowEventBase: base},
 	}
 	for _, ev := range events {
 		got := api.DecodeWorkflowEvent(sent(t, api.EncodeWorkflowEvent(ev)))

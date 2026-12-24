@@ -26,7 +26,7 @@ refused if slop-bot reported a PR/commits or a PR is known; `prs` submits
 from `Approved[pr1]`; `hand_merge` has no matching approval; `merged`/
 `merged_without_review` mean `pr1@h1` merged with/without approval; `reason`
 is non-empty; `no_open_children`/`open_children` mean none/open `t1`;
-`with_children` has the user's cancel cancel `t1` too; `review_prompt` records a positive prompt count for the recorded reviewer past any count already recorded for them; `review_abandon` means the round used its reviewer attempts without a verdict; `review_open` means the round has not been abandoned and has a reviewer attempt left; `head_matches` names
+`with_children` has the user's cancel cancel `t1` too; `review_prompt` records a positive prompt count for the recorded reviewer past any count already recorded for them; `review_abandon` means the round used its reviewer attempts without a verdict; `review_again` means a person commented on an abandoned review to start another round; `review_open` means the round has not been abandoned and has a reviewer attempt left; `head_matches` names
 `pr1->h1` matching the head (a user approval with no named commits is allowed;
 when it names commits it is held to them); `all_merged`/`not_all_merged`
 say whether every PR is already merged (an approval then goes straight to
@@ -54,6 +54,7 @@ all merge.
 | task | in_review | reviewer_start | reviewer | - | reviewing |
 | task | in_review | review_prompt | system | review_prompt | in_review |
 | task | in_review | review_abandon | system | review_abandon | in_review |
+| task | in_review | review_again | user | review_again | in_review |
 | task | in_review | approve | user | not_all_merged,head_matches | approved |
 | task | in_review | approve | user | all_merged,head_matches | merging |
 | task | in_review | request_changes | user | - | changes_requested |
@@ -67,6 +68,7 @@ all merge.
 | task | in_review | appoint | system | role_dev/role_lead/role_reviewer,not_worker,review_open | in_review |
 | task | reviewing | review_prompt | system | review_prompt | reviewing |
 | task | reviewing | review_abandon | system | review_abandon | reviewing |
+| task | reviewing | review_again | user | review_again | reviewing |
 | task | reviewing | approve | user | not_all_merged,head_matches | approved |
 | task | reviewing | approve | user | all_merged,head_matches | merging |
 | task | reviewing | approve | reviewer | not_all_merged,head_matches | approved |
@@ -167,9 +169,13 @@ the scheduler starts a fresh reviewer (a reviewer that dies or whose turn
 fails does the same after recovery gives up). Each review round allows two
 reviewer attempts, recorded as `ReviewAttempts` in the shared workflow row
 alongside the prompt count: the first reviewer and one fresh replacement.
+An attempt is counted when the reviewer is appointed, before its harness has
+finished starting, so stopping the daemon during a start uses up that attempt.
 When the replacement also records no verdict, the scheduler records
 `ReviewAbandoned`, tells the user with the ticket and PR context, and stops
 relaunching reviewers; the ticket stays unapproved. Verdicts (approve or
 request changes), a new submission, reopen, a PR head move and PR
 opened/closed reset the round's prompts, attempts and abandoned flag. PR
-comments are never verdicts.
+comments are never verdicts. A person's comment on an abandoned review opens a fresh round (clearing the prompt count, attempts and abandoned flag through `review_again`); an agent or system caller cannot. A
+starting failure that the chart refuses is parked `misconfigured` even from
+`in_progress`, so the scheduler fails it once, tells the user once and waits.

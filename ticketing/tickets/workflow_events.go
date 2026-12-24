@@ -22,11 +22,12 @@ const (
 	WorkflowEventPROpened
 	WorkflowEventReviewPrompt
 	WorkflowEventReviewAbandon
+	WorkflowEventReviewAgain
 )
 
 func (k WorkflowEventKind) String() string {
 	names := [...]string{"", "start_work", "submit", "reviewer_start", "approve", "request_changes",
-		"mark_done", "cancel", "reopen", "pr_merged", "pr_head_moved", "pr_closed", "appoint", "pr_opened", "review_prompt", "review_abandon"}
+		"mark_done", "cancel", "reopen", "pr_merged", "pr_head_moved", "pr_closed", "appoint", "pr_opened", "review_prompt", "review_abandon", "review_again"}
 	if int(k) < len(names) {
 		return names[k]
 	}
@@ -35,7 +36,7 @@ func (k WorkflowEventKind) String() string {
 
 // ParseWorkflowEventKind is the inverse of [WorkflowEventKind.String].
 func ParseWorkflowEventKind(s string) (WorkflowEventKind, bool) {
-	for k := WorkflowEventStartWork; k <= WorkflowEventReviewAbandon; k++ {
+	for k := WorkflowEventStartWork; k <= WorkflowEventReviewAgain; k++ {
 		if k.String() == s {
 			return k, true
 		}
@@ -170,3 +171,11 @@ type WorkflowReviewAbandon struct {
 }
 
 func (WorkflowReviewAbandon) Kind() WorkflowEventKind { return WorkflowEventReviewAbandon }
+
+// WorkflowReviewAgain records a person asking for another review round after
+// an abandoned review. Only a person may open the new round.
+type WorkflowReviewAgain struct {
+	WorkflowEventBase
+}
+
+func (WorkflowReviewAgain) Kind() WorkflowEventKind { return WorkflowEventReviewAgain }

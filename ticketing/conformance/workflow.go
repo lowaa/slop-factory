@@ -976,9 +976,19 @@ func workflowReviewReplacement(t *testing.T, nb NewBackend) {
 	assert.True(t, got.Ctx.ReviewAbandoned)
 	assert.Equal(t, tickets.StageReviewing, got.Stage)
 	assert.Equal(t, tickets.StatusInProgress, f.get(tk.ID).Status)
-	// A verdict clears the persisted replacement state for the next round.
-	res = f.mustChange(tk.ID, ident.AgentPrincipal("rev2", tk.ID), tickets.WorkflowRequestChanges{
-		WorkflowEventBase: agentEvent(tickets.WorkflowEventBase{}, "rev2"), Reason: "no",
+	// A person's comment opens another round in the shared row.
+	res = f.mustChange(tk.ID, user, tickets.WorkflowReviewAgain{WorkflowEventBase: userEvent(tickets.WorkflowEventBase{})}, "comment again")
+	assert.Zero(t, res.Workflow.Ctx.ReviewAttempts)
+	assert.False(t, res.Workflow.Ctx.ReviewAbandoned)
+	got, err = f.sys.GetWorkflow(f.ctx, tk.ID)
+	require.NoError(t, err)
+	assert.Zero(t, got.Ctx.ReviewAttempts)
+	assert.False(t, got.Ctx.ReviewAbandoned)
+	// The new round can appoint a reviewer, and a verdict still clears it.
+	res = f.mustChange(tk.ID, user, tickets.WorkflowAppoint{WorkflowEventBase: sys(), Role: tickets.RoleReviewer, Agent: "rev3"}, "another reviewer")
+	assert.Equal(t, 1, res.Workflow.Ctx.ReviewAttempts)
+	res = f.mustChange(tk.ID, ident.AgentPrincipal("rev3", tk.ID), tickets.WorkflowRequestChanges{
+		WorkflowEventBase: agentEvent(tickets.WorkflowEventBase{}, "rev3"), Reason: "no",
 	}, "changes")
 	assert.Zero(t, res.Workflow.Ctx.ReviewAttempts)
 	assert.False(t, res.Workflow.Ctx.ReviewAbandoned)

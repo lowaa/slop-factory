@@ -36,7 +36,7 @@ const workflowRoot Stage = "workflow"
 var allEventKinds = []WorkflowEventKind{
 	WorkflowEventStartWork, WorkflowEventSubmit, WorkflowEventReviewerStart, WorkflowEventApprove, WorkflowEventRequestChanges,
 	WorkflowEventMarkDone, WorkflowEventCancel, WorkflowEventReopen, WorkflowEventPRMerged, WorkflowEventPRHeadMoved, WorkflowEventPRClosed, WorkflowEventAppoint,
-	WorkflowEventPROpened, WorkflowEventReviewPrompt, WorkflowEventReviewAbandon,
+	WorkflowEventPROpened, WorkflowEventReviewPrompt, WorkflowEventReviewAbandon, WorkflowEventReviewAgain,
 }
 
 // WorkflowDefinition builds the task or epic chart. The two charts share
@@ -135,6 +135,8 @@ func taskTransitions() []workflowTransition {
 		stay(StageReviewing, WorkflowEventReviewPrompt, gReviewPrompt(WorkflowTask), aReviewPrompt),
 		stay(StageInReview, WorkflowEventReviewAbandon, gReviewAbandon(WorkflowTask), aReviewAbandon),
 		stay(StageReviewing, WorkflowEventReviewAbandon, gReviewAbandon(WorkflowTask), aReviewAbandon),
+		stay(StageInReview, WorkflowEventReviewAgain, gReviewAgain(WorkflowTask), aReviewAgain),
+		stay(StageReviewing, WorkflowEventReviewAgain, gReviewAgain(WorkflowTask), aReviewAgain),
 		tr(StageInReview, WorkflowEventReviewerStart, StageReviewing, gReviewerStart, aReviewerStart),
 		tr(StageInReview, WorkflowEventApprove, StageApproved, gApprove(WorkflowTask, false), aApprove),
 		tr(StageInReview, WorkflowEventApprove, StageMerging, gApprove(WorkflowTask, true), aApprove),
@@ -547,6 +549,16 @@ func gReviewAbandon(kind WorkflowKind) workflowGuard {
 
 var aReviewAbandon = a("abandon review after replacements", func(c *WorkflowCtx, _ WorkflowEvent, _ workflowOut) {
 	c.ReviewAbandoned = true
+})
+
+func gReviewAgain(kind WorkflowKind) workflowGuard {
+	return g("start another review round", func(c *WorkflowCtx, ev WorkflowEvent, in workflowView) bool {
+		return kind == WorkflowTask && actorUser(ev) && stageIn(in, StageInReview, StageReviewing) && c.ReviewAbandoned
+	})
+}
+
+var aReviewAgain = a("open another review round", func(c *WorkflowCtx, _ WorkflowEvent, _ workflowOut) {
+	c.clearReviewRound()
 })
 
 func gPRMerged(kind WorkflowKind, all bool) workflowGuard {

@@ -122,6 +122,7 @@ func applyCondition(t *testing.T, event, cond string, ctx *WorkflowCtx, who stri
 			c.PRs = []PullRequest{{ID: "pr1", Head: "h1", Merged: true, MergedHead: "h1"}}
 		},
 		"review_abandon": func(c *WorkflowCtx) { c.ReviewAttempts = ReviewAttemptLimit },
+		"review_again":   func(c *WorkflowCtx) { c.ReviewAttempts = ReviewAttemptLimit; c.ReviewAbandoned = true },
 	} {
 		if tok[name] {
 			fn(ctx)
@@ -131,6 +132,7 @@ func applyCondition(t *testing.T, event, cond string, ctx *WorkflowCtx, who stri
 	delete(tok, "reason")
 	delete(tok, "review_prompt")
 	delete(tok, "review_abandon")
+	delete(tok, "review_again")
 	delete(tok, "review_open")
 	delete(tok, "head_matches")
 	delete(tok, "pr_new")
@@ -181,6 +183,8 @@ func applyCondition(t *testing.T, event, cond string, ctx *WorkflowCtx, who stri
 		return ctx, WorkflowPROpened{WorkflowEventBase: base, PR: "pr2", Head: "h2"}
 	case "review_abandon":
 		return ctx, WorkflowReviewAbandon{base}
+	case "review_again":
+		return ctx, WorkflowReviewAgain{base}
 	case "review_prompt":
 		agent := ident.AgentID("rev1")
 		if roleReviewer {
@@ -241,6 +245,8 @@ func eventForKind(chart WorkflowKind, kind WorkflowEventKind, who string) Workfl
 		return WorkflowReviewPrompt{WorkflowEventBase: base(who), Agent: "rev1", Count: 1}
 	case WorkflowEventReviewAbandon:
 		return WorkflowReviewAbandon{WorkflowEventBase: base(who)}
+	case WorkflowEventReviewAgain:
+		return WorkflowReviewAgain{WorkflowEventBase: base(who)}
 	case WorkflowEventAppoint:
 		role := RoleDev
 		if chart == WorkflowEpic {
@@ -480,6 +486,9 @@ func conditionToken(tok string, c *WorkflowCtx, ev WorkflowEvent) bool {
 	case "review_abandon":
 		_, ok := ev.(WorkflowReviewAbandon)
 		return ok && !c.ReviewAbandoned && c.ReviewAttempts >= ReviewAttemptLimit
+	case "review_again":
+		_, ok := ev.(WorkflowReviewAgain)
+		return ok && c.ReviewAbandoned
 	case "review_open":
 		return !c.ReviewAbandoned && c.ReviewAttempts < ReviewAttemptLimit
 	case "role_dev", "role_lead", "role_reviewer":
@@ -668,6 +677,8 @@ func breakScenario(tokName string, c *WorkflowCtx, ev WorkflowEvent) (*WorkflowC
 		ev = e
 	case "review_abandon":
 		c.ReviewAttempts = 0
+	case "review_again":
+		c.ReviewAbandoned = false
 	case "review_open":
 		c.ReviewAbandoned = true
 	case "approved_merge", "hand_merge", "approved_head_mismatch", "partial_merge", "approved":

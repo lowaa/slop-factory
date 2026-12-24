@@ -153,6 +153,92 @@ func TestFreshReviewerThatAlsoRecordsNothingStopsAndTellsTheUser(t *testing.T) {
 	assert.Equal(t, tickets.StageReviewing, wf.Stage)
 }
 
+// If the chart refuses a start, the scheduler tries once, parks the ticket
+// as misconfigured, tells the user once, and then waits.
+func TestAChartRefusedStartFailsOnceThenWaits(t *testing.T) {
+	t.Parallel()
+	f, tk, s, _ := startReviewForPrompt(t)
+	ctx := context.Background()
+	rev := f.agentFor(tk.ID)
+	exhaustReviewerPrompts(t, f, s)
+	f.await(agents.EventFinished, of(rev.ID))
+	fresh, freshSession := awaitFreshReviewer(t, f, tk, rev.ID)
+	exhaustReviewerPrompts(t, f, freshSession)
+	f.inAnyOrder(
+		func() { f.await(agents.EventFinished, of(fresh.ID)) },
+		func() {
+			f.await(agents.EventUserTold, toldContaining("Comment on the ticket to ask for another review"))
+		},
+	)
+
+	// A ticket change revives the ended reviewer, and the scheduler starts a
+	// successor whose appointment the chart refuses: the round is used up.
+	f.mgr.NoticeChange(ctx, ident.UserPrincipal(), tk.ID, "title changed")
+	failed := f.await(agents.EventSpawnFailed, func(e *state.Event) bool { return e.Ticket == tk.ID })
+	told := f.await(agents.EventUserTold, toldContaining("won't be scheduled"))
+	assert.Contains(t, payloadOf[api.UserToldPayload](t, told).Body, string(tk.ID))
+	f.mgr.WaitStarts()
+
+	got, err := f.tickets.Get(ctx, tk.ID)
+	require.NoError(t, err)
+	assert.Equal(t, tickets.StatusMisconfigured, got.Status)
+	wf, err := f.workflow(ctx, tk.ID)
+	require.NoError(t, err)
+	assert.True(t, wf.Ctx.ReviewAbandoned)
+	assert.Equal(t, tickets.ReviewAttemptLimit, wf.Ctx.ReviewAttempts)
+
+	// More scheduler passes must not retry the refused start or tell again.
+	for range 3 {
+		require.NoError(t, f.mgr.SchedulerPass(ctx))
+		f.mgr.WaitStarts()
+	}
+	assert.Equal(t, 1, f.count(func(e *state.Event) bool {
+		return string(e.Type) == agents.EventSpawnFailed && e.Ticket == tk.ID
+	}))
+	assert.Equal(t, 1, f.count(func(e *state.Event) bool {
+		return string(e.Type) == agents.EventUserTold && toldContaining("won't be scheduled")(e)
+	}))
+	assert.Equal(t, 1, f.count(func(e *state.Event) bool {
+		return string(e.Type) == agents.EventUserTold && toldContaining("Comment on the ticket to ask for another review")(e)
+	}))
+	assert.GreaterOrEqual(t, failed.Seq, int64(0))
+}
+
+// What the user is told to do once reviews are given up has to work: the
+// comment starts a reviewer, whose verdict moves the ticket on.
+func TestACommentAfterAnAbandonedReviewGetsAnotherOne(t *testing.T) {
+	t.Parallel()
+	f, tk, s, _ := startReviewForPrompt(t)
+	ctx := context.Background()
+	rev := f.agentFor(tk.ID)
+	exhaustReviewerPrompts(t, f, s)
+	f.await(agents.EventFinished, of(rev.ID))
+	fresh, freshSession := awaitFreshReviewer(t, f, tk, rev.ID)
+	exhaustReviewerPrompts(t, f, freshSession)
+	f.inAnyOrder(
+		func() { f.await(agents.EventFinished, of(fresh.ID)) },
+		func() {
+			f.await(agents.EventUserTold, toldContaining("Comment on the ticket to ask for another review"))
+		},
+	)
+
+	_, err := f.tickets.Comment(ctx, ident.UserPrincipal(), tk.ID, "please review this again")
+	require.NoError(t, err)
+	f.mgr.NoticeComment(ctx, ident.UserPrincipal(), tk.ID, "please review this again")
+	f.await(agents.EventSpawned, heldFor(tk.ID))
+	f.mgr.WaitStarts()
+	again := f.agentFor(tk.ID)
+	assert.Equal(t, state.PoolReview, again.Pool)
+	third := f.session()
+	assert.Contains(t, f.user(third).Text, "please review this again")
+	f.roleTurn(third, func() {
+		require.NoError(t, f.mgr.Review(ctx, ident.AgentPrincipal(again.ID, tk.ID), "approve", "", "looks good"))
+	})
+	wf, err := f.workflow(ctx, tk.ID)
+	require.NoError(t, err)
+	assert.Equal(t, tickets.StageApproved, wf.Stage)
+}
+
 func TestAReviewerThatDiesIsReplacedByAFreshReviewer(t *testing.T) {
 	t.Parallel()
 	f, tk, s, _ := startReviewForPrompt(t)

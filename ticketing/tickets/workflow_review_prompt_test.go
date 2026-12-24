@@ -125,3 +125,34 @@ func TestReviewAttemptsAreBoundedAndReset(t *testing.T) {
 	assert.Zero(t, got.ctx.ReviewAttempts)
 	assert.False(t, got.ctx.ReviewAbandoned)
 }
+
+func TestAUsersCommentOpensANewRoundAfterAbandonment(t *testing.T) {
+	ctx := taskBase()
+	ctx.ReviewAttempts = ReviewAttemptLimit
+	ctx.ReviewAbandoned = true
+	ctx.ReviewPrompts = 2
+	ctx.ReviewPromptAgent = "rev1"
+	tm := machineAt(t, WorkflowTask, StageReviewing, ctx)
+	again := WorkflowReviewAgain{WorkflowEventBase: base("user")}
+	got := allowed(t, tm.fire(t, again), StageReviewing)
+	assert.Equal(t, ident.AgentID("rev1"), got.ctx.Reviewer)
+	assert.Zero(t, got.ctx.ReviewAttempts)
+	assert.False(t, got.ctx.ReviewAbandoned)
+	assert.Zero(t, got.ctx.ReviewPrompts)
+	assert.Empty(t, got.ctx.ReviewPromptAgent)
+	// The new round has its full budget again.
+	got = allowed(t, tm.fire(t, appoint(RoleReviewer, "rev2")), StageReviewing)
+	assert.Equal(t, 1, got.ctx.ReviewAttempts)
+
+	// An agent or system caller cannot open the round.
+	fresh := taskBase()
+	fresh.ReviewAttempts = ReviewAttemptLimit
+	fresh.ReviewAbandoned = true
+	for _, who := range []string{"rev", "system"} {
+		refused(t, machineAt(t, WorkflowTask, StageReviewing, fresh).fire(t,
+			WorkflowReviewAgain{WorkflowEventBase: base(who)}))
+	}
+	// A comment on a round that is not abandoned changes nothing.
+	refused(t, machineAt(t, WorkflowTask, StageReviewing, taskBase()).fire(t,
+		WorkflowReviewAgain{WorkflowEventBase: base("user")}))
+}

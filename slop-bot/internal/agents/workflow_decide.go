@@ -233,6 +233,7 @@ func (m *Manager) NoticeComment(ctx context.Context, from ident.Principal, id id
 	if !from.IsUser() {
 		return
 	}
+	m.reopenAbandonedReview(ctx, from, id)
 	text := body
 	if m.commentAuthorisesMerge(ctx, id, body) {
 		if a, err := m.opts.State.Agents.LiveForTicket(ctx, id); err == nil && a != nil {
@@ -246,6 +247,25 @@ func (m *Manager) NoticeComment(ctx context.Context, from ident.Principal, id id
 	msg := fmt.Sprintf("The user commented on ticket %s:\n\n%s\n\nReply on the ticket with `%s ticket comment %s \"...\"` (do not answer by telling user; that only lands in their inbox).", id, text, m.opts.CLI, id)
 	if err := m.notifyTicketOwner(ctx, ticketNoticeReq{from: from, id: id, msg: msg, reopen: true, answers: true}); err != nil {
 		m.opts.Logger.Warn("agents: delivering a user comment to the owner", "ticket", id, "err", err)
+	}
+}
+
+// reopenAbandonedReview lets a person's comment start another review round
+// after the previous one reached its replacement limit. The reset is a
+// workflow event so the shared row carries it to every host; agents cannot
+// trigger it.
+func (m *Manager) reopenAbandonedReview(ctx context.Context, from ident.Principal, id ident.TicketID) {
+	if m.flow == nil || !from.IsUser() {
+		return
+	}
+	wf, err := m.flow.Of(ctx, id)
+	if err != nil || wf == nil || !reviewWorkflow(wf) || !wf.Ctx.ReviewAbandoned {
+		return
+	}
+	if _, err := m.flow.Change(ctx, from, id, &tickets.WorkflowChange{
+		Event: tickets.WorkflowReviewAgain{WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorUser}}},
+	}); err != nil {
+		m.opts.Logger.Warn("agents: opening another review round from a comment", "ticket", id, "err", err)
 	}
 }
 
