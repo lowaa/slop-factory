@@ -222,6 +222,9 @@ go build -o ~/.local/bin/slop-voice ./slop-voice/cmd/slop-voice
 slop-voice service install --wait
 ```
 
+If a model runs [here](../README.md#engines), run its engine's script again
+before `service install`, so that both are of the same version.
+
 To go back, `mv ~/.local/bin/slop-voice.old ~/.local/bin/slop-voice` and install
 again. Slop Voice keeps nothing but its config and models, so there is no data
 to restore. An older version refuses a config with a setting that it doesn't

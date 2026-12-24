@@ -13,7 +13,7 @@ export interface DrawerHandlers {
   onEdit: (ticket: Ticket) => void;
   onDelete: (ticket: Ticket) => void;
   onAddComment: (id: string, body: string) => Promise<void>;
-  onDecision: (id: string, action: "approve" | "request-changes", comment: string) => Promise<void>;
+  onDecision: (id: string, action: "approve" | "request-changes", comment: string, reviewed?: Record<string, string>) => Promise<void>;
   onOpenTicket: (id: string) => void;
   findTicket: (id: string) => Ticket | undefined;
 }
@@ -290,6 +290,23 @@ export class TicketDrawer {
         h("a", { href: pr.href, target: "_blank", rel: "noopener noreferrer", "data-testid": "drawer-pr-link", text: pr.label }),
       );
     }
+    const commits = (wf?.prs ?? []).filter((p) => !p.closed);
+    if (commits.length) {
+      item(
+        "Commits",
+        h(
+          "span",
+          { "data-testid": "drawer-commits" },
+          ...commits.map((p) =>
+            h("span", {
+              class: "drawer__commit",
+              "data-testid": `drawer-commit-${p.id}`,
+              text: `${p.id} @ ${p.merged && p.merged_head ? p.merged_head : p.head ?? ""}`,
+            }),
+          ),
+        ),
+      );
+    }
     if (issue) {
       item(
         "GitHub issue",
@@ -329,47 +346,36 @@ export class TicketDrawer {
     sections.push(h("section", { class: "drawer__section" }, meta));
 
     const stage = ticket.workflow?.stage;
+    // A person can approve or request changes while a ticket is in review,
+    // task or epic: the chart names the commits the page shows on approval.
     if (stage === "in_review" || stage === "reviewing") {
-      if (ticket.workflow?.kind !== "epic") {
-        sections.push(
+      const decide = (action: "approve" | "request-changes") => () => void this.submitDecision(action);
+      const note =
+        ticket.workflow?.kind === "epic"
+          ? "Approve or request changes. Any text in the comment box below is sent with the decision."
+          : "A reviewer agent may also be reviewing this ticket. You can approve or request changes yourself; any text in the comment box below is sent with the decision.";
+      sections.push(
+        h(
+          "section",
+          { class: "drawer__section", "data-testid": "review-decision" },
+          h("h3", { class: "drawer__section-title", text: "Human review" }),
+          h("p", { class: "drawer__muted", text: note }),
           h(
-            "section",
-            { class: "drawer__section", "data-testid": "review-waiting" },
-            h("h3", { class: "drawer__section-title", text: "Agent review" }),
-            h("p", {
-              class: "drawer__muted",
-              text:
-                stage === "reviewing"
-                  ? "A reviewer agent is reviewing this ticket. No human approval is needed."
-                  : "Waiting for a reviewer agent. No human approval is needed.",
-            }),
-          ),
-        );
-      } else {
-        const decide = (action: "approve" | "request-changes") => () => void this.submitDecision(action);
-        sections.push(
-          h(
-            "section",
-            { class: "drawer__section", "data-testid": "review-decision" },
-            h("h3", { class: "drawer__section-title", text: "Human review" }),
-            h("p", { class: "drawer__muted", text: "Approve or request changes. Any text in the comment box below is sent with the decision." }),
+            "div",
+            { class: "drawer__actions" },
             h(
-              "div",
-              { class: "drawer__actions" },
-              h(
-                "button",
-                { type: "button", class: "btn btn--primary", "data-testid": "review-approve", disabled: this.deciding.has(ticket.id), onclick: decide("approve") },
-                "Approve",
-              ),
-              h(
-                "button",
-                { type: "button", class: "btn", "data-testid": "review-request-changes", disabled: this.deciding.has(ticket.id), onclick: decide("request-changes") },
-                "Request Changes",
-              ),
+              "button",
+              { type: "button", class: "btn btn--primary", "data-testid": "review-approve", disabled: this.deciding.has(ticket.id), onclick: decide("approve") },
+              "Approve",
+            ),
+            h(
+              "button",
+              { type: "button", class: "btn", "data-testid": "review-request-changes", disabled: this.deciding.has(ticket.id), onclick: decide("request-changes") },
+              "Request Changes",
             ),
           ),
-        );
-      }
+        ),
+      );
     }
 
     if (ticket.reviews?.length) {
@@ -495,7 +501,18 @@ export class TicketDrawer {
     form.setError(null);
     this.rerender();
     try {
-      await this.handlers.onDecision(id, action, comment);
+      // The commits the person is looking at now: approval names these
+      // heads, so the chart can refuse if a pull request moved meanwhile.
+      let reviewed: Record<string, string> | undefined;
+      if (action === "approve") {
+        reviewed = {};
+        for (const pr of this.ticket?.workflow?.prs ?? []) {
+          if (pr.closed) continue;
+          const head = pr.merged && pr.merged_head ? pr.merged_head : pr.head;
+          if (head) reviewed[pr.id] = head;
+        }
+      }
+      await this.handlers.onDecision(id, action, comment, reviewed);
       form.clearSent(comment);
     } catch (error) {
       form.setError(error instanceof Error ? error.message : "Couldn't record the decision");

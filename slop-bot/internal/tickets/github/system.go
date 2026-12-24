@@ -29,6 +29,9 @@ type Options struct {
 	Live   LiveConfig
 	Store  local.Options
 	Runner execx.Runner
+	// PendingWorkflow says whether this host still has a journal entry
+	// owed for a ticket; a finished ticket with one is left alone.
+	PendingWorkflow func(ctx context.Context, id ident.TicketID) (bool, error)
 }
 
 // LiveConfig is the config in force (liveconfig.Live).
@@ -56,6 +59,7 @@ type System struct {
 	done     chan struct{}
 	healthMu sync.Mutex
 	health   tickets.FeedHealth
+	pending  func(ctx context.Context, id ident.TicketID) (bool, error)
 	storesMu sync.Mutex
 	// stores is each repository's store id, by project, once asked.
 	stores map[string]ident.StoreID
@@ -64,7 +68,7 @@ type System struct {
 var _ tickets.TicketingSystem = (*System)(nil)
 
 func Open(ctx context.Context, o *Options) (*System, error) {
-	s := &System{api: api{githubapi.Client{Runner: o.Runner}}, repos: map[string]*repo{}, projects: map[string]*repo{}, stores: map[string]ident.StoreID{}, live: o.Live, cfg: o.Store.Config, clock: o.Store.Clock, log: o.Store.Logger}
+	s := &System{api: api{githubapi.Client{Runner: o.Runner}}, repos: map[string]*repo{}, projects: map[string]*repo{}, stores: map[string]ident.StoreID{}, live: o.Live, cfg: o.Store.Config, clock: o.Store.Clock, log: o.Store.Logger, pending: o.PendingWorkflow}
 	if s.live == nil {
 		s.live = staticConfig{o.Config}
 	}

@@ -108,3 +108,28 @@ func TestWorkflowJournalErrorsOnUnmigratedDB(t *testing.T) {
 	assert.Zero(t, n, "no old workflow table means no old rows")
 	require.Error(t, state.New(db, clock.NewFake(t0)).WorkflowSessions.ReplaceForTicketWithCurrent(ctx, "1", map[ident.AgentID]string{"a": "dev"}, nil))
 }
+
+func TestWorkflowJournalEmptyMetaAndClosedReader(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	require.NoError(t, f.WorkflowJournal.Put(ctx, &state.WorkflowJournalEntry{RequestID: "r", TicketID: "1", Principal: "{}", Change: "{}"}))
+	require.NoError(t, f.exec(t, `UPDATE workflow_journal SET meta = '' WHERE request_id = 'r'`))
+	got, err := f.WorkflowJournal.Get(ctx, "r")
+	require.NoError(t, err)
+	assert.JSONEq(t, "{}", string(got.Meta))
+	require.NoError(t, f.db.Close())
+	_, err = f.WorkflowJournal.ForTicket(ctx, "1")
+	require.Error(t, err)
+	_, err = f.WorkflowJournal.LegacyRows(ctx)
+	require.Error(t, err)
+}
+
+func TestOpenNeedsAClockAndAUsablePath(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	_, err := state.Open(ctx, &state.Options{})
+	require.Error(t, err)
+	_, err = state.Open(ctx, &state.Options{Path: t.TempDir(), Clock: clock.Real{}})
+	require.Error(t, err)
+}

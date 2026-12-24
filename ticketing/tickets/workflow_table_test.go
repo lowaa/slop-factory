@@ -129,6 +129,7 @@ func applyCondition(t *testing.T, event, cond string, ctx *WorkflowCtx, who stri
 	}
 	delete(tok, "reason")
 	delete(tok, "head_matches")
+	delete(tok, "pr_new")
 	delete(tok, "not_worker")
 	delete(tok, "not_all_merged")
 	withChildren, roleLead, roleReviewer := tok["with_children"], tok["role_lead"], tok["role_reviewer"]
@@ -172,6 +173,8 @@ func applyCondition(t *testing.T, event, cond string, ctx *WorkflowCtx, who stri
 		return ctx, moved("pr1", "h2")
 	case "pr_closed":
 		return ctx, closed("pr1")
+	case "pr_opened":
+		return ctx, WorkflowPROpened{WorkflowEventBase: base, PR: "pr2", Head: "h2"}
 	case "appoint":
 		if roleLead {
 			return ctx, appoint(RoleLead, "lead2")
@@ -220,6 +223,8 @@ func eventForKind(chart WorkflowKind, kind WorkflowEventKind, who string) Workfl
 		return WorkflowPRHeadMoved{WorkflowEventBase: base(who), PR: "pr1", Head: "h2"}
 	case WorkflowEventPRClosed:
 		return WorkflowPRClosed{WorkflowEventBase: base(who), PR: "pr1"}
+	case WorkflowEventPROpened:
+		return WorkflowPROpened{WorkflowEventBase: base(who), PR: "pr2", Head: "h2"}
 	case WorkflowEventAppoint:
 		role := RoleDev
 		if chart == WorkflowEpic {
@@ -388,6 +393,17 @@ func conditionToken(tok string, c *WorkflowCtx, ev WorkflowEvent) bool {
 				return false
 			}
 			seen[p.ID] = true
+		}
+		return true
+	case "pr_new":
+		e, ok := ev.(WorkflowPROpened)
+		if !ok || e.PR == "" || e.Head == "" {
+			return false
+		}
+		for _, p := range c.PRs {
+			if p.ID == e.PR {
+				return false
+			}
 		}
 		return true
 	case "pr_known":
@@ -614,6 +630,8 @@ func breakScenario(tokName string, c *WorkflowCtx, ev WorkflowEvent) (*WorkflowC
 	case "not_worker":
 		e := ev.(WorkflowAppoint)
 		c.Workers = append(c.Workers, e.Agent)
+	case "pr_new":
+		c.PRs = append(c.PRs, PullRequest{ID: "pr2", Head: "h2"})
 	case "approved_merge", "hand_merge", "approved_head_mismatch", "partial_merge", "approved":
 		return nil, nil
 	}

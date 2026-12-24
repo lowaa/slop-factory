@@ -49,9 +49,12 @@ func TestTicketDecisionCommandsReportTheDaemonsRefusal(t *testing.T) {
 	for _, args := range [][]string{
 		{"ticket", "approve", tk.ID, "--comment", "yes"},
 		{"ticket", "request-changes", tk.ID},
-		{"ticket", "approve", "999"},
 	} {
 		assert.Equal(t, 1, h.run(t, args...))
 		assert.Contains(t, h.err.String(), "the team workflow is not enabled")
 	}
+	// Approving reads the ticket first to send the commits shown, so a
+	// missing ticket is refused before the decision call.
+	assert.Equal(t, exitNoInput, h.run(t, "ticket", "approve", "999"))
+	assert.Contains(t, h.err.String(), "not found")
 }

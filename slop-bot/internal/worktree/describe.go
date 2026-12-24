@@ -14,6 +14,8 @@ const describeLimit = 20
 type Description struct {
 	// Branch is what HEAD is on; "" when detached.
 	Branch string
+	// Head is HEAD's commit, the head of the branch.
+	Head string
 	// Base is what Ahead is counted from: origin's default branch, or
 	// "" when the repo has none, and Ahead is then empty.
 	Base string
@@ -37,6 +39,9 @@ func (m *Manager) Describe(ctx context.Context, wt *Worktree) (*Description, err
 		return nil, err
 	}
 	d.Branch = strings.TrimSpace(out)
+	if head, err := m.git.Run(ctx, wt.Path, "rev-parse", "HEAD"); err == nil {
+		d.Head = strings.TrimSpace(head)
+	}
 	if base, ok, err := m.originHEAD(ctx, wt.RepoPath); err == nil && ok {
 		d.Base = strings.TrimPrefix(base, "refs/remotes/")
 		out, err := m.git.Run(ctx, wt.Path, "log", "--oneline", "--no-decorate", base+"..HEAD")

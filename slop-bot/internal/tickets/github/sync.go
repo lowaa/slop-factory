@@ -216,14 +216,17 @@ func (s *System) record(ctx context.Context, r *repo, i *issue, authoritative bo
 		return nil
 	}
 	snap := &local.Snapshot{ID: id, Title: i.Title, Body: i.Body, Assignee: i.assignee(), Closed: i.closed()}
-	// A ticket whose workflow row has reached a terminal stage keeps that
-	// status while a stale issue read catches up with the PATCH.
-	if wf, err := s.Projection.GetWorkflow(ctx, id); err == nil && wf != nil {
-		switch wf.Stage {
-		case tickets.StageDone:
-			snap.Closed = tickets.StatusDone
-		case tickets.StageCancelled:
-			snap.Closed = tickets.StatusCancelled
+	wf, wfErr := s.Projection.GetWorkflow(ctx, id)
+	if wfErr != nil && !errors.Is(wfErr, tickets.ErrNotFound) {
+		return wfErr
+	}
+	if wfErr == nil && wf != nil {
+		closed, override, err := s.workflowIssueChange(ctx, r, i, id, wf)
+		if err != nil {
+			return err
+		}
+		if override {
+			snap.Closed = closed
 		}
 	}
 	return s.Reconcile(ctx, snap)
@@ -335,4 +338,82 @@ func (s *System) Claim(ctx context.Context, by ident.Principal, id ident.TicketI
 	}
 	t.Comments = c.ticket.Comments
 	return t, nil
+}
+
+// workflowIssueChange turns a GitHub issue's close or reopen into the user's
+// chart event, and reports whether a terminal stage pins the local status.
+func (s *System) workflowIssueChange(ctx context.Context, r *repo, i *issue, id ident.TicketID, wf *tickets.Workflow) (tickets.Status, bool, error) {
+	terminal := wf.Stage == tickets.StageDone || wf.Stage == tickets.StageCancelled
+	closed := i.closed()
+	if (closed == tickets.StatusDone || closed == tickets.StatusCancelled) && !terminal {
+		if err := s.markIssueTerminal(ctx, r, i, id, closed); err != nil {
+			return "", false, err
+		}
+	} else if i.State == "open" && terminal && i.Updated.After(wf.UpdatedAt) {
+		if err := s.reopenUnlessPending(ctx, id); err != nil {
+			return "", false, err
+		}
+	}
+	cur, err := s.Projection.GetWorkflow(ctx, id)
+	if err != nil {
+		if errors.Is(err, tickets.ErrNotFound) {
+			return "", false, nil
+		}
+		return "", false, err
+	}
+	switch cur.Stage {
+	case tickets.StageDone:
+		return tickets.StatusDone, true, nil
+	case tickets.StageCancelled:
+		return tickets.StatusCancelled, true, nil
+	}
+	return "", false, nil
+}
+
+func (s *System) reopenUnlessPending(ctx context.Context, id ident.TicketID) error {
+	if s.pending != nil {
+		pending, err := s.pending(ctx, id)
+		if err != nil {
+			return err
+		}
+		if pending {
+			return nil
+		}
+	}
+	return s.reopenIssue(ctx, id)
+}
+
+func (s *System) markIssueDone(ctx context.Context, r *repo, i *issue, id ident.TicketID) error {
+	return s.markIssueTerminal(ctx, r, i, id, tickets.StatusDone)
+}
+
+func (s *System) markIssueTerminal(ctx context.Context, r *repo, i *issue, id ident.TicketID, closed tickets.Status) error {
+	ev := tickets.WorkflowEvent(tickets.WorkflowMarkDone{WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorUser}}})
+	if closed == tickets.StatusCancelled {
+		ev = tickets.WorkflowCancel{WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorUser}}}
+	}
+	_, err := s.Projection.ChangeWorkflow(ctx, ident.UserPrincipal(), id, &tickets.WorkflowChange{Event: ev})
+	if !errors.Is(err, tickets.ErrWorkflowRefused) {
+		return err
+	}
+	// The chart refused (an epic with open children): put the issue back.
+	var updated issue
+	if pErr := s.api.Call(ctx, "PATCH", r.path(i.Number), map[string]any{"state": "open", "state_reason": "reopened"}, &updated); pErr != nil {
+		return pErr
+	}
+	if err := updated.check(r, i.Number); err != nil {
+		return err
+	}
+	*i = updated
+	return nil
+}
+
+func (s *System) reopenIssue(ctx context.Context, id ident.TicketID) error {
+	_, err := s.Projection.ChangeWorkflow(ctx, ident.UserPrincipal(), id, &tickets.WorkflowChange{
+		Event: tickets.WorkflowReopen{WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorUser}}},
+	})
+	if errors.Is(err, tickets.ErrWorkflowRefused) {
+		return nil
+	}
+	return err
 }

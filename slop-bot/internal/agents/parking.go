@@ -288,5 +288,5 @@ func (m *Manager) syncParked(ctx context.Context, a *state.Agent, t *tickets.Tic
 		m.wakeParked(a.ID)
 		return
 	}
-	m.startWork(ctx, a, t, "a parked agent's ticket's")
+	m.startWork(ctx, nil, a, t, "a parked agent's ticket's")
 }

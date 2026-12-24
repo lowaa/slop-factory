@@ -18,6 +18,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/hosts"
 	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
+	"github.com/lowaa/slop-factory/ticketing/api"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -229,16 +230,122 @@ const specEditAttempts = 5
 // between: otherwise each of two partial edits at once would undo the
 // other's field.
 func (s *Service) Update(ctx context.Context, by ident.Principal, id ident.TicketID, ch *tickets.TicketChange, spec *SpecChange) (*tickets.Ticket, error) {
-	if err := s.o.Workflow.Annotate(ctx, by, id, ch); err != nil {
+	// Check the whole edit before applying any of it: the chart decides a
+	// workflow status, and the rest of the change is validated first.
+	handledStatus, statusEvent, err := s.workflowStatusChange(ctx, by, id, ch)
+	if err != nil {
 		return nil, err
 	}
-	if ch.Repos != nil {
-		if err := s.checkRepos(*ch.Repos); err != nil {
-			if theirs, readErr := s.othersToWork(ctx, id, ch.Needs); readErr != nil || !theirs {
-				return nil, errors.Join(err, readErr)
-			}
+	if !handledStatus {
+		return s.updatePlain(ctx, by, id, ch, spec)
+	}
+	// Leave the caller's change intact: the daemon builds its notice summary
+	// from it after this returns.
+	workflowCh := *ch
+	comment := workflowCh.Comment
+	workflowCh.Status, workflowCh.Comment = nil, nil
+	if err := s.checkWorkflowConditions(ctx, id, ch); err != nil {
+		return nil, err
+	}
+	if comment != nil {
+		if err := tickets.CheckComment(by, *comment); err != nil {
+			return nil, err
 		}
 	}
+	if err := s.prepareFields(ctx, by, id, &workflowCh); err != nil {
+		return nil, err
+	}
+	if hasChangeFields(&workflowCh) || spec != nil {
+		if _, err := s.updateFields(ctx, by, id, &workflowCh, spec); err != nil {
+			return nil, err
+		}
+	}
+	if err := s.o.Workflow.ApplyStatus(ctx, by, id, statusEvent); err != nil {
+		return nil, err
+	}
+	if comment != nil {
+		if _, err := s.Comment(ctx, by, id, *comment); err != nil {
+			return nil, err
+		}
+	}
+	t, _, err := s.Get(ctx, id)
+	return t, err
+}
+
+// checkWorkflowConditions enforces a workflow status change's conditional
+// guards before anything else in the edit is written.
+func (s *Service) checkWorkflowConditions(ctx context.Context, id ident.TicketID, ch *tickets.TicketChange) error {
+	if ch.IfStatus == nil && ch.IfAgent == nil && ch.IfShare == nil && ch.IfVersion == nil {
+		return nil
+	}
+	cur, err := s.o.Tickets.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if ch.IfStatus != nil && *ch.IfStatus != cur.Status {
+		return fmt.Errorf("%w: it is %s, not %s", tickets.ErrStatusChanged, cur.Status, *ch.IfStatus)
+	}
+	if ch.IfAgent != nil && *ch.IfAgent != cur.Agent {
+		return fmt.Errorf("%w: it is %+v, not %+v", tickets.ErrSpecChanged, cur.Agent, *ch.IfAgent)
+	}
+	if ch.IfShare != nil && *ch.IfShare != cur.Share {
+		return fmt.Errorf("%w: it is %+v, not %+v", tickets.ErrShareChanged, cur.Share, *ch.IfShare)
+	}
+	if ch.IfVersion != nil && *ch.IfVersion != cur.Version {
+		return fmt.Errorf("%w: it is at version %q, not %q", tickets.ErrVersionChanged, cur.Version, *ch.IfVersion)
+	}
+	return nil
+}
+
+func (s *Service) workflowStatusChange(ctx context.Context, by ident.Principal, id ident.TicketID, ch *tickets.TicketChange) (bool, tickets.WorkflowEvent, error) {
+	if s.o.Workflow == nil || ch.Status == nil {
+		return false, nil, nil
+	}
+	handled, ev, err := s.o.Workflow.StatusChange(ctx, by, id, ch)
+	if err != nil && s.workflowOffUnsupported(err) {
+		return false, nil, nil
+	}
+	return handled, ev, err
+}
+
+// workflowOffUnsupported treats an older ticket server that has no workflow
+// endpoints as having no workflow when the workflow is off; with it on, the
+// server has to be upgraded.
+func (s *Service) workflowOffUnsupported(err error) bool {
+	if !errors.Is(err, api.ErrUnsupported) {
+		return false
+	}
+	return s.o.Config == nil || !s.o.Config.Current().Workflow.Enabled
+}
+
+func (s *Service) updatePlain(ctx context.Context, by ident.Principal, id ident.TicketID, ch *tickets.TicketChange, spec *SpecChange) (*tickets.Ticket, error) {
+	if err := s.prepareFields(ctx, by, id, ch); err != nil {
+		return nil, err
+	}
+	return s.updateFields(ctx, by, id, ch, spec)
+}
+
+func (s *Service) prepareFields(ctx context.Context, by ident.Principal, id ident.TicketID, ch *tickets.TicketChange) error {
+	if err := s.o.Workflow.Annotate(ctx, by, id, ch); err != nil && !s.workflowOffUnsupported(err) {
+		return err
+	}
+	if ch.Repos == nil {
+		return nil
+	}
+	if err := s.checkRepos(*ch.Repos); err != nil {
+		if theirs, readErr := s.othersToWork(ctx, id, ch.Needs); readErr != nil || !theirs {
+			return errors.Join(err, readErr)
+		}
+	}
+	return nil
+}
+
+func hasChangeFields(ch *tickets.TicketChange) bool {
+	return ch.Title != nil || ch.Body != nil || ch.Agent != nil || ch.AutoMerge != nil ||
+		ch.Urgent != nil || ch.Background != nil || ch.Repos != nil || ch.Needs != nil || ch.PutOff != nil
+}
+
+func (s *Service) updateFields(ctx context.Context, by ident.Principal, id ident.TicketID, ch *tickets.TicketChange, spec *SpecChange) (*tickets.Ticket, error) {
 	if spec == nil {
 		return s.o.Tickets.Update(ctx, by, id, ch)
 	}

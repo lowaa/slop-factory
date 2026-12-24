@@ -19,8 +19,8 @@ import (
 	"github.com/lowaa/slop-factory/harness/testwait"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
-	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
 type v1Page struct{ *kanbanPage }
@@ -126,10 +126,13 @@ func TestV1LeftoverWorkflowRowsShowOnlyWhileTheWorkflowIsOn(t *testing.T) {
 				cfg = "workflow: {enabled: true}\n"
 			}
 			k := newV1Page(t, cfg, nil)
-			tk := k.ticket("epic")
-			require.NoError(t, k.d.state.Workflow.Upsert(context.Background(), &state.Workflow{
-				TicketID: ident.TicketID(tk.ID), Kind: "epic", Role: "lead", Stage: "in_review",
-			}))
+			raw, err := k.d.tickets.Create(context.Background(), ident.UserPrincipal(), &tickets.NewTicket{Title: "epic", Status: tickets.StatusOpen})
+			require.NoError(t, err)
+			_, err = k.d.tickets.ImportWorkflow(context.Background(), ident.UserPrincipal(), &tickets.Workflow{
+				Ticket: raw.ID, Stage: tickets.StageInReview,
+				Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic},
+			})
+			require.NoError(t, err)
 			var st api.Status
 			k.call(http.MethodGet, "/kanban/v1/status", nil, &st)
 			assert.Equal(t, on, st.Workflow)
@@ -137,14 +140,12 @@ func TestV1LeftoverWorkflowRowsShowOnlyWhileTheWorkflowIsOn(t *testing.T) {
 			k.call(http.MethodGet, "/kanban/v1/tickets", nil, &list)
 			require.Len(t, list, 1)
 			var one api.Ticket
-			k.call(http.MethodGet, "/kanban/v1/tickets/"+tk.ID, nil, &one)
+			k.call(http.MethodGet, "/kanban/v1/tickets/"+string(raw.ID), nil, &one)
 			for _, got := range []api.Ticket{list[0], one} {
-				if on {
-					require.NotNil(t, got.Workflow)
-					assert.Equal(t, "in_review", got.Workflow.Stage)
-				} else {
-					assert.Nil(t, got.Workflow)
-				}
+				// A workflow row is with the ticket in ticketing: an explicit
+				// workflow ticket uses the chart even when the default is off.
+				require.NotNil(t, got.Workflow)
+				assert.Equal(t, "in_review", got.Workflow.Stage)
 			}
 		})
 	}

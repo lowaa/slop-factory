@@ -1,48 +1,42 @@
 # Team workflow: lead / dev / reviewer
 
-The opt-in team workflow (`workflow.enabled: true`) adds role hand-offs over
-the existing ticket and agent machinery. It is stored in `state.db`
-(`workflow_tickets`), so it works with local and GitHub ticketing alike; with
-the workflow off (the default) slop-bot keeps its single-agent briefing.
+The opt-in team workflow adds role hand-offs over the existing ticket and
+agent machinery. Its chart lives in the ticketing module and the state is
+stored with the ticket (a workflow row in the ticketing database), so it
+works with local and GitHub ticketing and across machines sharing the
+ticketing service. `slop-bot/internal/teamflow` is the one place slop-bot
+asks whether a ticket is in the workflow and sends its changes to the chart.
+`workflow.enabled` (default off) decides whether new tickets start in the
+workflow; a ticket that already has a workflow row stays in it. With no
+workflow row, slop-bot keeps its single-agent briefing.
+
+An installation that has never used the workflow has no workflow rows and
+behaves exactly as before. Old workflow rows in `state.db`'s
+`workflow_tickets` table are not read or migrated: starting the workflow
+refuses with a plain message that says how many old rows it found, so they
+can be dealt with deliberately.
 
 ## Roles and stages
 
 | Kind | Role | What it does |
 | --- | --- | --- |
-| `epic` | `lead` | Takes a human request, breaks it into child dev tickets (with blockers for ordering), wakes when a child PR is ready to merge, merges it and marks the child done; may file a deploy ticket. Submits the epic for human review (`slop-bot review submit`) and closes it done once approved. |
-| `task` | `dev` | Implements one ticket in its worktrees, tests locally, opens/updates the PR, then runs `slop-bot review submit --pr <url>`. It is released after submitting and its conversation is kept for a fix round. |
-| `task` | `review` | A fresh agent context (no dev transcript) reviews the PR, runs checks, comments with `gh`, then runs `slop-bot review approve` or `slop-bot review request-changes --note ...`. It never merges. |
+| `epic` | `lead` | Takes a human request, files child dev tickets, wakes when a child PR is ready to merge, merges it and closes the child; submits the epic for human review and closes it once approved and its children are done or cancelled. |
+| `task` | `dev` | Implements one ticket in its worktrees, opens/updates the PR and submits for review (`slop-bot review submit --pr <url>`). Its conversation is kept for a fix round. |
+| `task` | `review` | A fresh agent reviews the PR, comments and runs `slop-bot review approve` (naming the commits it reviewed) or `request-changes --note ...`; it never merges and cannot approve its own dev's work. |
 
-Stages shown in the API/UI: `lead_intake`, `lead_working`, `dev_ready`,
-`dev_working`, `in_review`, `reviewing`, `changes_requested`, `approved`,
-`merging`, `done`, `blocked`.
-
-Epic lifecycle:
-
-```
-human request -> epic/lead (lead_intake)
-lead starts work -> lead_working
-lead --review submit--> in_review (lead stays live/parked)
-human --approve--> approved -> lead woken, closes epic done
-human --request-changes--> changes_requested -> lead woken to act and resubmit
-```
-
-```
-human request -> epic/lead
-lead -> child dev tickets (task/dev, blocked-on edges)
-dev --review submit--> fresh reviewer (task/review, dev context kept)
-reviewer --request-changes--> dev resumed in its old conversation (worktrees kept)
-dev --review submit--> fresh reviewer
-reviewer --approve--> approved (lead woken to merge); lead merges, marks child done
-```
+Chart stages: `lead_intake`, `lead_working`, `dev_ready`, `dev_working`,
+`in_review`, `reviewing`, `changes_requested`, `approved`, `merging`, `done`,
+`cancelled`. A task finishes the way it started: `dev_ready` -> `dev_working`
+-> `in_review` -> `reviewing` -> `approved` -> `merging` -> `done` (with
+`changes_requested` sending it back to `dev_working` and `done`); an epic
+needs a person to approve it and all its children to be finished before the
+lead closes it.
 
 Role instructions are built into the briefing; add site-specific notes with
 `workflow.lead_instructions`, `workflow.dev_instructions` and
 `workflow.review_instructions` in the config.
 
 ## Commands
-
-Rules are enforced by the daemon (the agent's token names its ticket):
 
 ```sh
 slop-bot review submit --pr https://github.com/OWNER/REPO/pull/N [--note ...]
@@ -51,16 +45,26 @@ slop-bot review request-changes --note "..."   # itemised feedback
 slop-bot wait --note "..."                     # park between turns waiting for the workflow
 ```
 
-A person accepts or sends back a ticket in review (epic or task) from the UI
-drawer's **Human review** buttons, or:
+A person accepts or sends back a ticket in review from the UI drawer's
+**Human review** buttons, or:
 
 ```sh
-slop-bot ticket approve <id> [--comment "..."]
+slop-bot ticket approve <id> [--comment "..."] [--commit pr=commit ...] [--yes]
 slop-bot ticket request-changes <id> [--comment "..."]
+slop-bot ticket cancel <id> --with-children   # an epic with open children needs this
 ```
 
+Approvals name the commits the approver was shown. The CLI and web drawer
+show the ticket's current PR heads (the CLI prints them and asks, or takes
+`--commit pr=commit`), send those commits with the approval, and reload (a
+moved head refuses the approval) rather than approving commits that changed
+underneath them. A reviewer agent sends the heads it was given when it
+started, so a commit pushed during its review is never covered. `review submit`
+says "no PR" only when there is genuinely no PR: it is refused if slop-bot
+knows a PR for the ticket or commits on its branch.
+
 The API equivalent is `POST /v1/tickets/{id}/decision` with
-`{"action": "approve" | "request-changes", "comment": "..."}`.
+`{"action": "approve" | "request-changes", "comment": "...", "reviewed": {pr: commit}}`.
 
 Humans and agents can also use the CLI or the stdio MCP server:
 
@@ -69,15 +73,19 @@ slop-bot mcp   # stdio MCP: ticket_list/get/create/update/delete/comment/assign/
                #            review_*, wait, status, tell
 ```
 
-The MCP and CLI cover the same human/agent operations, except things that
-only make sense at a terminal (`attach`, `detach`, `watch`, `transcript`).
+Cancelling an epic that still has open children refuses unless the caller
+names those children explicitly: `--with-children` on the CLI/API, the
+checkbox listing them in the web edit dialog, the same field in the MCP tool
+and the Connect management API. The open children are cancelled too, even
+when a child has no workflow row.
 
 A human comment or ticket edit through the API/UI/CLI is delivered to the
 ticket's owner: the lead for an epic, the dev for a task — never the
 reviewer. If the owner is parked or idle it is woken with `slop-bot tell`;
 if it has ended it is revived (a successor resumes its conversation) and the
 comment is handed to it. Comments on a finished ticket revive the owner and
-reopen the ticket so it can act on them.
+reopen the ticket so it can act on them; the edit that finished or cancelled
+it does not reopen it.
 
 ## GitHub
 
@@ -92,53 +100,57 @@ reopen the ticket so it can act on them.
   GitHub projection. Local tickets remain local-only in this pass.
 - Webhook events reach a ticket's live agent as untrusted notices, never as
   the user's message; see [github_webhooks.md](github_webhooks.md).
+- PR merged, new commits after approval, and PR closed without merging are
+  reported to the chart as workflow events; the chart moves stage and ticket
+  status in one transaction. A commit after approval sends the task back to
+  `in_review`; a merge checks the approved commit; a hand merge before
+  approval is flagged merged-without-review, tells the user when it happens,
+  and needs the user or the lead with a reason to close; closing a PR without
+  merging sends it back to `changes_requested` and tells the owner.
+
+## Durable effects and restart
+
+`ChangeWorkflow` writes the stage, context and hand-over message in one
+ticketing transaction and returns the effects the chart asks for. slop-bot
+records a durable journal entry in `state.db` first, calls ticketing with a
+request id, stores the returned effects and applies them idempotently
+(stopping live agents, telling the user or owner, cancelling an epic's open
+children, delivering messages) with per-effect progress. If slop-bot stops
+after the transition and before an effect, the next start replays the same
+request id (getting the stored effects without moving the stage again) and
+finishes what is owed. Messages are acknowledged per ticket and message id;
+on restart the role journal and undelivered messages are reconciled from the
+ticketing workflow rows without changing their worker set or approved
+commits.
+
+If a non-user close or cancel is refused because the ticket is in
+`discussion` ("waiting for the user's decision"), the journal entry stays
+waiting and is retried when the user resolves the discussion.
 
 ## State machine details
 
-- In the team workflow, a human `ticket create --kind task` starts status
-  `open`; an agent-filed workflow task starts `preparing` (ticketing still
-  allows an agent to file only preparing) and moves to `in_progress` when its
-  dev role starts. A task that is still blocked stays unstarted — no agent is
-  spawned for it and its status is not advanced — until its blockers are
-  done, so a blocked ticket doesn't hold a worker slot; the lead's ticket
-  carries the plan instead. See [state_machine.md](state_machine.md) for the
-  full trigger table.
+- The chart in `ticketing` is the single source of truth for a workflow
+  ticket's stage, recorded role owners, worker set, PRs and approved commits.
+  A person can mark a workflow ticket done from any active stage; a lead may
+  close a merged child, a no-PR approved task, or a never-started child; an
+  epic closes only after human approval and when its children are all done or
+  cancelled.
+- A task's dev and reviewer are recorded by the scheduler as successors; the
+  worker set keeps every agent that worked the task (including a lead who
+  took over its work) so none of them can review it. `workflow.enabled` off
+  stops new tickets starting in the workflow but does not rewrite existing
+  rows.
+- A blocked ticket stays unstarted — no agent is spawned for it and the
+  workflow does not advance it — until its blockers are done.
+- Closing or reopening the GitHub issue for a workflow ticket is a chart event
+  as the user: closing marks a nonterminal ticket done (or puts the issue back
+  if the chart refuses), and reopening a finished ticket starts a new round.
+- The PR poll still sweeps workflow rows when `workflow.enabled` is off; the
+  flag stops new tickets entering the workflow, not existing ones finishing.
 - A periodic backstop (`leadSweep`, every 10 minutes) nudges the live lead of
-  each open epic that still has active tickets to check for anything stuck
-  (waiting on a human, an unmerged PR, a failed step). It does not wake a
-  lead for closed epics with nothing active.
-- A dev submits with `review submit`: the workflow row becomes
-  `role=review, stage=in_review`, `PR` is recorded, and the dev agent ends
-  with its worktrees kept (`moved_to` marks the successor). The scheduler
-  starts a fresh reviewer agent on the same ticket.
-- `request-changes`: `role=dev, stage=changes_requested`; the reviewer ends,
-  the scheduler starts a dev agent that resumes the previous dev's harness
-  conversation in the same worktrees (with the review feedback in its
-  handover brief).
-- `approve`: `role="", stage=approved`; the reviewer ends with no successor.
-  The lead agent on the ticket's parent epic is woken with the PR URL.
-- Tasks are reviewed automatically by the fresh reviewer agent; the UI only
-  offers Approve / Request Changes for an epic's human review. The API/CLI
-  still accept a person's approve/request-changes on a task as an explicit
-  override applying the same transitions. On an epic it moves `in_review` to
-  `approved` or `changes_requested` and wakes (or revives) the epic's live
-  lead, which acts and resubmits or, once approved, marks the epic done.
-- The lead stays live and parked across `in_review`; one lead serves each
-  epic until it closes, and leads, devs and reviewers each run in their own
-  concurrency pool (`concurrency.leads/devs/reviewers.max_active`).
-- `ticket set --status done|cancelled` (optionally with `--comment`) moves
-  the workflow row to `done`. A parent lead may close a merged child from
-  `preparing`, `open` or `in_progress` with status+comment only; blockers and
-  other agents are still refused.
-- When a PR merges, the webhook's `pull_request closed/merged` event or the
-  poll backstop's review refresh does **not** close the ticket itself. It
-  records stage `merging` (role cleared) and escalates to the epic's lead
-  (`slop-bot ticket set <id> --status done --comment ...`); the lead assesses
-  the merge and either marks the ticket done or files any follow-up/deploy
-  ticket. A parent (lead) agent is allowed to move a child ticket to `done`;
-  if no lead is live the escalation leaves a ticket comment for the person.
-  A reviewer still running after the merge may `review approve`: its verdict
-  and comment are recorded, the reviewer ends cleanly, and the workflow stays
-  in `merging` for the lead's close.
-  With no forge, a person marks it done with the UI edit dialog, CLI, or MCP
-  `ticket_update`.
+  each open epic with active tickets to check for anything stuck. It does not
+  wake a lead for closed epics with nothing active.
+- Reopening a workflow ticket is a user action and starts a new round,
+  clearing approval, reviewer, PR and merge records while keeping history,
+  the worker set and the ever-started flag. Cancelling or finishing stays so
+  unless the user reopens it.

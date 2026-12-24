@@ -1,0 +1,86 @@
+package agents_test
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
+)
+
+type feedbackReviews struct{ rvs []state.Review }
+
+func (s feedbackReviews) Check(_ context.Context, _ ident.TicketID, url string) (*state.Review, error) {
+	for i := range s.rvs {
+		if s.rvs[i].URL == url {
+			return &s.rvs[i], nil
+		}
+	}
+	return nil, nil
+}
+func (s feedbackReviews) Refresh(context.Context, ident.TicketID) []state.Review { return s.rvs }
+func (s feedbackReviews) RefreshSoon(ident.TicketID)                             {}
+
+var feedbackSystem = tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorSystem}}
+
+// The reviewer read h1; h2 lands; its approve must not cover h2.
+func TestReviewerApprovesUnseenCommit(t *testing.T) {
+	f := newFixture(t, roleCfg)
+	f.reviews = feedbackReviews{[]state.Review{{URL: "https://example.test/pr/1", Head: "h1", State: "open"}}}
+	f.restartWith(nil)
+	ctx := context.Background()
+	tk := f.workflowTask("x")
+	f.await(agents.EventSpawned, heldFor(tk.ID))
+	f.mgr.WaitStarts()
+	s1 := f.session()
+	f.user(s1)
+	dev := f.agentFor(tk.ID)
+	f.roleTurn(s1, func() {
+		require.NoError(t, f.mgr.Review(ctx, ident.AgentPrincipal(dev.ID, tk.ID), "submit", "https://example.test/pr/1", "ready"))
+	})
+	f.await(agents.EventFinished, of(dev.ID))
+	f.await(agents.EventSpawned, heldFor(tk.ID))
+	f.mgr.WaitStarts()
+	s2 := f.session()
+	f.user(s2)
+	rev := f.agentFor(tk.ID)
+	require.Equal(t, state.PoolReview, rev.Pool)
+	_, err := f.flowChange(ctx, tk.ID, tickets.WorkflowPRHeadMoved{WorkflowEventBase: feedbackSystem, PR: "https://example.test/pr/1", Head: "h2"}, nil)
+	require.NoError(t, err)
+	t.Logf("reviewer was told of h2: %v", strings.Contains(f.messageText(rev.ID), "h2"))
+	f.roleTurn(s2, func() {
+		err = f.mgr.Review(ctx, ident.AgentPrincipal(rev.ID, tk.ID), "approve", "", "h1 looks good")
+	})
+	wf, gErr := f.workflow(ctx, tk.ID)
+	require.NoError(t, gErr)
+	assert.Error(t, err, "stage %s approved %v", wf.Stage, wf.Ctx.Approved)
+}
+
+// Two open PRs, the dev names one.
+func TestSubmitHidesSecondPR(t *testing.T) {
+	f := newFixture(t, roleCfg)
+	f.reviews = feedbackReviews{[]state.Review{
+		{URL: "https://example.test/pr/1", Head: "h1", State: "open", Repo: "app"},
+		{URL: "https://example.test/pr/2", Head: "k1", State: "open", Repo: "lib"},
+	}}
+	f.restartWith(nil)
+	ctx := context.Background()
+	tk := f.workflowTask("x")
+	f.await(agents.EventSpawned, heldFor(tk.ID))
+	f.mgr.WaitStarts()
+	s1 := f.session()
+	f.user(s1)
+	dev := f.agentFor(tk.ID)
+	f.roleTurn(s1, func() {
+		require.NoError(t, f.mgr.Review(ctx, ident.AgentPrincipal(dev.ID, tk.ID), "submit", "https://example.test/pr/1", "ready"))
+	})
+	wf, err := f.workflow(ctx, tk.ID)
+	require.NoError(t, err)
+	assert.Len(t, wf.Ctx.PRs, 2, "%+v", wf.Ctx.PRs)
+}

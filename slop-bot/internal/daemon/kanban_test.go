@@ -250,24 +250,26 @@ func TestLeftoverWorkflowRowsShowOnlyWhileTheWorkflowIsOn(t *testing.T) {
 				cfg = "workflow: {enabled: true}\n"
 			}
 			k := newKanbanPage(t, cfg, nil)
-			tk := k.ticket("epic")
-			require.NoError(t, k.d.state.Workflow.Upsert(context.Background(), &state.Workflow{
-				TicketID: ident.TicketID(tk.GetId()), Kind: "epic", Role: "lead", Stage: "in_review",
-			}))
+			raw, err := k.d.tickets.Create(context.Background(), ident.UserPrincipal(), &tickets.NewTicket{Title: "epic", Status: tickets.StatusOpen})
+			require.NoError(t, err)
+			_, err = k.d.tickets.ImportWorkflow(context.Background(), ident.UserPrincipal(), &tickets.Workflow{
+				Ticket: raw.ID, Stage: tickets.StageInReview,
+				Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic},
+			})
+			require.NoError(t, err)
 			st, err := k.daemon.GetStatus(t.Context(), &pb.GetStatusRequest{})
 			require.NoError(t, err)
 			assert.Equal(t, on, st.GetStatus().GetWorkflow())
 			list, err := k.tickets.ListTickets(t.Context(), &pb.ListTicketsRequest{})
 			require.NoError(t, err)
 			require.Len(t, list.GetTickets(), 1)
-			one, err := k.tickets.GetTicket(t.Context(), &pb.GetTicketRequest{Id: tk.GetId()})
+			one, err := k.tickets.GetTicket(t.Context(), &pb.GetTicketRequest{Id: string(raw.ID)})
 			require.NoError(t, err)
 			for _, got := range []*pb.Ticket{list.GetTickets()[0], one.GetTicket()} {
-				if on {
-					assert.Equal(t, "in_review", got.GetWorkflow().GetStage())
-				} else {
-					assert.Nil(t, got.GetWorkflow())
-				}
+				// A workflow row is with the ticket in ticketing: an explicit
+				// workflow ticket uses the chart even when the default is off.
+				require.NotNil(t, got.GetWorkflow())
+				assert.Equal(t, "in_review", got.GetWorkflow().GetStage())
 			}
 		})
 	}

@@ -73,7 +73,14 @@ func TestReviewWatchesMigrateExistingWaiters(t *testing.T) {
 	insertOldAgent(t, db, "b", "2")
 	put := func(r *state.Review) {
 		t.Helper()
-		require.NoError(t, old.Reviews.Put(ctx, r))
+		err := db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+			_, err := tx.NewRaw(`INSERT INTO reviews
+				(ticket_id, repo, url, number, state, branch, checked_at)
+				VALUES (?, ?, ?, ?, ?, '', ?)`,
+				string(r.Ticket), r.Repo, r.URL, r.Number, r.State, sqlitex.Millis.Encode(clk.Now())).Exec(ctx)
+			return err
+		})
+		require.NoError(t, err)
 	}
 	put(&state.Review{Ticket: "1", Repo: "app", URL: "first", Number: 1, State: "open"})
 	put(&state.Review{Ticket: "1", Repo: "old", URL: "old", Number: 2, State: "closed"})

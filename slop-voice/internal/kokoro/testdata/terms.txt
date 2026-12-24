@@ -1,0 +1,351 @@
+kubernetes | kˌuːbənˈɛtiːz | kˌubəɹnˈɛɾiz
+postgres | pˈQst ɡɹˈɛs | pˈOst ɡɹˈɛs
+postgresql | pˈQst ɡɹˈɛs kjˌuːˈɛl | pˈOst ɡɹˈɛs kjˌuˈɛl
+sqlite | sˈiːkwᵊl lˈIt | sˈikwəl lˈIt
+mysql | mI sˈiːkwᵊl | mI sˈikwəl
+nginx | ˈɛnʤɪn ˈɛks | ˈɛnʤən ˈɛks
+grafana | ɡɹəfˈɑːnə | ɡɹəfˈɑnə
+kubectl | kjˈuːb kəntɹˈQl | kjˈub kəntɹˈOl
+kubelet | kjˈuːb lˈɛt | kjˈub lˈɛt
+github | ɡˈɪt hˈʌb | ɡˈɪt hˈʌb
+gitlab | ɡˈɪt lˈab | ɡˈɪt lˈæb
+bitbucket | bˈɪtbˌʌkɪt | bɪtbˈʌkət
+json | ʤˈAsᵊn | ʤˈAsᵊn
+jsonl | ʤˈAsᵊn ˈɛl | ʤˈAsᵊn ˈɛl
+yaml | jˈamᵊl | jˈæmᵊl
+toml | tˈɒmᵊl | tˈɑmᵊl
+xml | ˌɛksˌɛmˈɛl | ˌɛksˌɛmˈɛl
+html | ˌAʧtˌiːˌɛmˈɛl | ˌAʧtˌiˌɛmˈɛl
+css | sˌiːˌɛsˈɛs | sˌiˌɛsˈɛs
+scss | ˌɛssˌiːˌɛsˈɛs | ˌɛssˌiˌɛsˈɛs
+sass | sˈas | sˈæs
+url | jˌuːˌɑːˈɛl | jˌuˌɑɹˈɛl
+uri | jˌuːˌɑːˈI | jˌuˌɑɹˈI
+uuid | jˌuːjˌuːˌIdˈiː | jˌujˌuˌIdˈi
+sql | sˈiːkwᵊl | sˈikwəl
+nosql | nˈQ sˈiːkwᵊl | nˈO sˈikwəl
+redis | ɹˈɛdɪs | ɹˈɛdᵻs
+kafka | kˈafkə | kˈæfkə
+rabbitmq | ɹˈabɪt ˌɛmkjˈuː | ɹˈæbət ˌɛmkjˈu
+mongodb | mˈɒŋɡQ dˌiːbˈiː | mˈɑŋɡO dˌibˈi
+elasticsearch | ɪlˈastɪksˌɜːʧ | əlˈæstɪksˌɜɹʧ
+prometheus | pɹəmˈiːθɪəs | pɹəmˈiθiəs
+docker | dˈɒkə | dˈɑkəɹ
+dockerfile | dˈɒkəfIl | dˈɑkəɹfˌIl
+containerd | kəntˈAnəd | kəntˈAnəɹd
+podman | pˈɒdmən | pˈɑdmˌæn
+helm | hˈɛlm | hˈɛlm
+k8s | kˈA ˈAt ˈɛs | kˈA ˈAt ˈɛs
+k3s | kˈA θɹˈiː ˈɛs | kˈA θɹˈi ˈɛs
+etcd | ˌɛtsˌiːdˈiː | ˌɛtsˌidˈi
+istio | ˈɪstɪˌQ | ˈɪstiO
+envoy | ˈɛnvY | ˈɛnvˌY
+terraform | tˈɛɹəfɔːm | tˈɛɹəfˌɔɹm
+ansible | ˈansɪbᵊl | ˈænsəbᵊl
+jenkins | ʤˈɛŋkɪnz | ʤˈɛŋkɪnz
+golang | ɡQlˈaŋ | ɡOlˈæŋ
+rustc | ɹˈʌst sˈiː | ɹˈʌst sˈi
+python | pˈIθn | pˈIθˌɑn
+pytest | pˈI tˈɛst | pˈI tˈɛst
+numpy | nˈʌmpi | nˈʌmpi
+pytorch | pItˈɔːʧ | pItˈɔɹʧ
+tensorflow | tˈɛnsɔːflQ | tˈɛnsɔɹflˌO
+onnx | ˈɒnɪks | ˈɑnɪks
+whisper | wˈɪspə | wˈɪspəɹ
+kokoro | kˈQkəɹQ | kˈOkəɹO
+ollama | ɒlˈɑːmə | ɑlˈɑmə
+llama | lˈɑːmə | lˈɑmə
+qwen | kwˈɛn | kwˈɛn
+gemma | ʤˈɛmə | ʤˈɛmə
+mistral | mˈɪstɹᵊl | mˈɪstɹᵊl
+openai | ˈQpᵊn ˈAˌI | ˈOpᵊn ˈAˌI
+anthropic | anθɹˈɒpɪk | ænθɹˈɑpɪk
+claude | klˈɔːd | klˈɔd
+codex | kˈQdɛks | kˈOdˌɛks
+gemini | ʤˈɛmɪniː | ʤˈɛmənˌI
+gpt | ʤˌiːpˌiːtˈiː | ʤˌipˌitˈi
+llm | ˌɛlˌɛlˈɛm | ˌɛlˌɛlˈɛm
+webgpu | wˈɛb ʤˌiːpˌiːjˈuː | wˈɛb ʤˌipˌijˈu
+vulkan | vˈʌlkən | vˈʌlkən
+cuda | kjˈuːdə | kjˈudə
+rocm | ɹˈɒk ˈɛm | ɹˈɑk ˈɛm
+radeon | ɹˈAdiːɒn | ɹˈAdiˌɑn
+nvidia | ɛnvˈɪdɪə | ɛnvˈɪdiə
+amd | ˌAˌɛmdˈiː | ˌAˌɛmdˈi
+linux | lˈɪnəks | lˈɪnəks
+ubuntu | uːbˈʊntuː | ubˈuntu
+debian | dˈiːbɪən | dˈibiən
+arch | ˈɑːʧ | ˈɑɹʧ
+cachyos | kˈaʃi ˌQˈɛs | kˈæʃi ˌOˈɛs
+systemd | sˈɪstɪm dˈiː | sˈɪstəm dˈi
+systemctl | sˈɪstɪm kəntɹˈQl | sˈɪstəm kəntɹˈOl
+journald | ʤˈɜːnᵊld | ʤˈɜɹnᵊld
+cron | kɹˈɒn | kɹˈɑn
+sudo | sˈuːdQ | sˈudO
+chmod | ʧˈAnʤ mˈɒd | ʧˈAnʤ mˈɑd
+chown | ʧˈWn | ʧˈWn
+grep | ɡɹˈɛp | ɡɹˈɛp
+sed | sˈɛd | sˈɛd
+awk | ˈɔːk | ˈɔk
+bash | bˈaʃ | bˈæʃ
+zsh | zˌɛdˌɛsˈAʧ | zˌiˌɛsˈAʧ
+sh | ˌɛsˈAʧ | ˌɛsˈAʧ
+vim | vˈɪm | vˈɪm
+neovim | nˈiːQvɪm | nˈiOvˌɪm
+emacs | ˈiːmaks | ˈimˌæks
+vscode | vˌiːˈɛs kˈQd | vˌiˈɛs kˈOd
+tmux | tˈiː mˈʌks | tˈi mˈʌks
+ssh | ˌɛsˌɛsˈAʧ | ˌɛsˌɛsˈAʧ
+sshd | ˌɛsˌɛsˌAʧdˈiː | ˌɛsˌɛsˌAʧdˈi
+tls | tˌiːˌɛlˈɛs | tˌiˌɛlˈɛs
+ssl | ˌɛsˌɛsˈɛl | ˌɛsˌɛsˈɛl
+https | ˌAʧtˌiːtˌiːpˌiːˈɛs | ˌAʧtˌitˌipˌiˈɛs
+http | ˌAʧtˌiːtˌiːpˈiː | ˌAʧtˌitˌipˈi
+tcp | tˌiːsˌiːpˈiː | tˌisˌipˈi
+udp | jˌuːdˌiːpˈiː | jˌudˌipˈi
+dns | dˌiːˌɛnˈɛs | dˌiˌɛnˈɛs
+dhcp | dˌiːˌAʧsˌiːpˈiː | dˌiˌAʧsˌipˈi
+ip | ˌIpˈiː | ˌIpˈi
+ipv6 | ˌIpˈiː vˈiː sˈɪks | ˌIpˈi vˈi sˈɪks
+localhost | lˈQkᵊl hˈQst | lˈOkəl hˈOst
+websocket | wˈɛb sˈɒkɪt | wˈɛb sˈɑkət
+webhook | wˈɛbhʊk | wˈɛbhʊk
+webrtc | wˈɛb ˌɑːtˌiːsˈiː | wˈɛb ˌɑɹtˌisˈi
+grpc | ʤˌiːˌɑːpˌiːsˈiː | ʤˌiˌɑɹpˌisˈi
+protobuf | pɹˈQtQbʌf | pɹˈOɾObˌʌf
+rpc | ˌɑːpˌiːsˈiː | ˌɑɹpˌisˈi
+api | ˌApˌiːˈI | ˌApˌiˈI
+apis | ˌApˌiːˈIz | ˌApˌiˈIz
+cli | sˌiːˌɛlˈI | sˌiˌɛlˈI
+gui | ɡˈuːi | ɡˈui
+ui | jˌuːˈI | jˌuˈI
+ux | jˌuːˈɛks | jˌuˈɛks
+ide | ˌIdˌiːˈiː | ˌIdˌiˈi
+sdk | ˌɛsdˌiːkˈA | ˌɛsdˌikˈA
+jwt | ʤˌAdˌʌbᵊljuːtˈiː | ʤˌAdˌʌbᵊljutˈi
+oauth | ˈQ ˈɔːθ | ˈO ˈɔθ
+saml | sˈamᵊl | sˈæmᵊl
+csrf | sˌiːˌɛsˌɑːˈɛf | sˌiˌɛsˌɑɹˈɛf
+cors | kˈɔːz | kˈɔɹz
+xss | ˌɛksˌɛsˈɛs | ˌɛksˌɛsˈɛs
+auth | ˈɔːθ | ˈɔθ
+authn | ˈɔːθ ˈɛn | ˈɔθ ˈɛn
+authz | ˈɔːθ zˈiː | ˈɔθ zˈi
+middleware | mˈɪdlwɛː | mˈɪdᵊlwˌɛɹ
+frontend | fɹʌntˈɛnd | fɹˌʌntˈɛnd
+backend | bˈakɛnd | bˈækɛnd
+fullstack | fˈʊlstak | fˈʊlstæk
+monorepo | mˌɒnQɹˈɛpQ | mˌɑnəɹˈɛpO
+submodule | səbmˈɒdjuːl | səbmˈɑʤul
+worktree | wˈɜːktɹiː | wˈɜɹktɹi
+rebase | ɹˌiːbˈAs | ɹəbˈAs
+rebased | ɹˌiːbˈAst | ɹəbˈAst
+refactor | ɹiːfˈaktə | ɹifˈæktəɹ
+refactored | ɹiːfˈaktəd | ɹifˈæktəɹd
+linter | lˈɪntə | lˈɪntəɹ
+lint | lˈɪnt | lˈɪnt
+gofmt | ɡˌQ fˈɔːmat | ɡˌO fˈɔɹmˌæt
+eslint | ˌiːˈɛs lˈɪnt | ˌiˈɛs lˈɪnt
+prettier | pɹˈɪtɪə | pɹˈɪɾiəɹ
+vite | vˈiːt | vˈit
+vitest | vˈiː tˈɛst | vˈi tˈɛst
+webpack | wˈɛbpak | wˈɛbpˌæk
+esbuild | ˌiːˈɛs bˈɪld | ˌiˈɛs bˈɪld
+npm | ˌɛnpˌiːˈɛm | ˌɛnpˌiˈɛm
+npx | ˌɛnpˌiːˈɛks | ˌɛnpˌiˈɛks
+pnpm | pˌiːˌɛnpˌiːˈɛm | pˌiˌɛnpˌiˈɛm
+yarn | jˈɑːn | jˈɑɹn
+node | nˈQd | nˈOd
+nodejs | nˈQd ʤˌAˈɛs | nˈOd ʤˌAˈɛs
+deno | dˈɛnQ | dˈɛnO
+typescript | tˈIpskɹɪpt | tˈIpskɹˌɪpt
+javascript | ʤˈɑːvəskɹˌɪpt | ʤˈɑvəskɹˌɪpt
+js | ʤˌAˈɛs | ʤˌAˈɛs
+ts | tˌiːˈɛs | tˌiˈɛs
+tsx | tˌiːˌɛsˈɛks | tˌiˌɛsˈɛks
+jsx | ʤˌAˌɛsˈɛks | ʤˌAˌɛsˈɛks
+react | ɹɪˈakt | ɹiˈækt
+vue | vjˈuː | vjˈu
+svelte | svˈɛlt | svˈɛlt
+nextjs | nˈɛkst ʤˌAˈɛs | nˈɛkst ʤˌAˈɛs
+redux | ɹˈiːdʌks | ɹˈidˌʌks
+storybook | stˈɔːɹɪbʊk | stˈɔɹibˌʊk
+playwright | plˈAɹIt | plˈAɹˌIt
+cypress | sˈIpɹɪs | sˈIpɹəs
+selenium | sɪlˈiːnɪəm | səlˈiniəm
+jest | ʤˈɛst | ʤˈɛst
+mocha | mˈɒkə | mˈOkə
+goroutine | ɡˌɔːɹuːtˈiːn | ɡˈɔɹətˌin
+goroutines | ɡˌɔːɹuːtˈiːnz | ɡˌɔɹutˈinz
+mutex | mjˈuːtɛks | mjˈutˌɛks
+mutexes | mjˈuːtɛksɪz | mjˈutˌɛksᵻz
+semaphore | sˈɛməfɔː | sˈɛməfˌɔɹ
+async | əsˈɪŋk | əsˈɪŋk
+await | əwˈAt | əwˈAt
+stdin | stˈandəd ɪn | stˈændəɹd ɪn
+stdout | stˈandəd ˈWt | stˈændəɹd ˈWt
+stderr | stˈandəd ˈɛɹə | stˈændəɹd ˈɛɹəɹ
+stdlib | stˈandəd lˈɪb | stˈændəɹd lˈɪb
+stacktrace | stˈaktɹAs | stˈæktɹAs
+backtrace | bˈaktɹAs | bˈæktɹAs
+segfault | sˈɛɡfɔːlt | sˈɛɡfˌɔlt
+coredump | kˈɔːdʌmp | kˈɔɹdˌʌmp
+changelog | ʧˈAnʤ lˈɒɡ | ʧˈAnʤ lˈɔɡ
+readme | ɹˈiːd mˌiː | ɹˈid mˌi
+todo | tˈQdQ | tˈOdˌO
+config | kˈɒnfɪɡ | kˈɑnfɪɡ
+configs | kˈɒnfɪɡz | kˈɑnfɪɡz
+repo | ɹˈiːpQ | ɹˈipˌO
+repos | ɹˈiːpQz | ɹˈipˌOz
+param | pˈaɹəm | pˈɛɹəm
+params | pˈaɹəmz | pˈɛɹəmz
+args | ˈɑːɡz | ˈɑɹɡz
+argv | ˈɑːɡ vˈiː | ˈɑɹɡ vˈi
+env | ˈɛnv | ˈɛnv
+dotenv | dˈQtɛnv | dˈOtɛnv
+cwd | sˌiːdˌʌbᵊljuːdˈiː | sˌidˌʌbᵊljudˈi
+tmp | tˌiːˌɛmpˈiː | tˌiˌɛmpˈi
+usr | jˈuːzə | jˈuzəɹ
+etc | ɪt sˈɛtəɹə | ɪt sˈɛɾəɹə
+src | ˌɛsˌɑːsˈiː | ˌɛsˌɑɹsˈi
+dist | dˈɪst | dˈɪst
+bin | bˈɪn | bˈɪn
+lib | lˈɪb | lˈɪb
+libs | lˈɪbz | lˈɪbz
+init | ɪnˈɪt | ɪnˈɪt
+deinit | dˌiːɪnˈɪt | dˌiɪnˈɪt
+exec | ɪɡzˈɛk | ɛɡzˈɛk
+eval | iːvˈal | ivˈæl
+regex | ɹˈɛɡɛks | ɹˈɛɡɛks
+regexp | ɹˈɛɡɛksp | ɹˈɛɡɛksp
+enum | ˈiː nˈʌm | ˈi nˈʌm
+enums | ˈiː nˈʌmz | ˈi nˈʌmz
+struct | stɹˈʌkt | stɹˈʌkt
+structs | stɹˈʌkts | stɹˈʌkts
+int | ɪnt | ˈɪnt
+bool | bˈuːl | bˈul
+boolean | bˈuːlɪən | bˈuliən
+uint8 | jˈuːɪnt ˈAt | jˈuənt ˈAt
+int64 | ɪnt sˈɪksti fˈɔː | ˈɪnt sˈɪksti fˈɔɹ
+float32 | flˈQt θˈɜːti tˈuː | flˈOt θˈɜɹɾi tˈu
+utf | jˌuːtˌiːˈɛf | jˌutˌiˈɛf
+ascii | ˈaski | ˈæski
+unicode | jˈuːnɪkQd | jˈunəkˌOd
+emoji | ɪmˈQʤi | ɪmˈOʤi
+cache | kˈaʃ | kˈæʃ
+caching | kˈaʃɪŋ | kˈæʃɪŋ
+cached | kˈaʃt | kˈæʃt
+queue | kjˈuː | kjˈu
+enqueue | ɪnkjˈuː | ɪnkjˈu
+dequeue | dˌiːkjˈuː | dikjˈu
+daemon | dˈiːmən | dˈimᵊn
+daemons | dˈiːmənz | dˈimᵊnz
+proxy | pɹˈɒksi | pɹˈɑksi
+proxies | pɹˈɒksiz | pɹˈɑksiz
+tailscale | tˈAlskAl | tˈAlskˌAl
+wireguard | wˈIəɡɑːd | wˈIəɹɡˌɑɹd
+cloudflare | klˈWdflɛː | klˈWdflˌɛɹ
+vercel | vˈɜːsᵊl | vˈɜɹsᵊl
+netlify | nˈɛtlɪfI | nˈɛtləfˌI
+heroku | hˈɪəɹQkˌuː | hˈɪɹOkˌu
+aws | ˌAdˌʌbᵊljuːˈɛs | ˌAdˌʌbᵊljuˈɛs
+gcp | ʤˌiːsˌiːpˈiː | ʤˌisˌipˈi
+azure | ˈaʒə | ˈæʒəɹ
+s3 | ˈɛs θɹˈiː | ˈɛs θɹˈi
+ec2 | ˌiːsˈiː tˈuː | ˌisˈi tˈu
+iam | ˌIˌAˈɛm | ˌIˌAˈɛm
+lambda | lˈamdə | lˈæmdə
+dependabot | dɪpˈɛndəbɒt | dəpˈɛndəbˌɑt
+codeql | kˈQd kjˌuːˈɛl | kˈOd kjˌuˈɛl
+semgrep | sˈɛmɡɹɛp | sˈɛmɡɹˌɛp
+trivy | tɹˈɪvi | tɹˈɪvi
+gosec | ɡˌQ sˈɛk | ɡˌO sˈɛk
+govulncheck | ɡˌQ vˈʌln ʧˈɛk | ɡˌO vˈʌln ʧˈɛk
+gitleaks | ɡˈɪtliːks | ɡˈɪtliks
+shellcheck | ʃˈɛl ʧˈɛk | ʃˈɛl ʧˈɛk
+hadolint | hˈadəlɪnt | hˈædəlˌɪnt
+cobra | kˈQbɹə | kˈObɹə
+viper | vˈIpə | vˈIpəɹ
+testify | tˈɛstɪfI | tˈɛstəfˌI
+slog | slˈɒɡ | slˈɑɡ
+sayso | sˈA sˌQ | sˈA sˌO
+misaki | mɪsˈaki | məsˈɑki
+espeak | ˈiː spˈiːk | ˈi spˈik
+silero | sɪlˈɛːɹQ | səlˈɛɹO
+slop | slˈɒp | slˈɑp
+drover | dɹˈQvə | dɹˈOvəɹ
+gopls | ɡˈɒpᵊlz | ɡˈɑpᵊlz
+dlv | dˌiːˌɛlvˈiː | dˌiˌɛlvˈi
+pprof | pˈiː pɹˈɒf | pˈi pɹˈɑf
+ci | sˌiːˈI | sˌiˈI
+cd | sˌiːdˈiː | sˌidˈi
+pr | pˌiːˈɑː | pˌiˈɑɹ
+prs | pˌiːˈɑːz | pˌiˈɑɹz
+diff | dˈɪf | dˈɪf
+diffs | dˈɪfs | dˈɪfs
+hotfix | hˈɒtfɪks | hˈɑtfˌɪks
+hotfixes | hˈɒtfɪksɪz | hˈɑtfˌɪksᵻz
+rollback | ɹˈQlbak | ɹˈOlbˌæk
+rollout | ɹˈQlWt | ɹˈOlWt
+backport | bˈakpɔːt | bˈækpˌɔɹt
+cherrypick | ʧˈɛɹɪpɪk | ʧˈɛɹəpˌɪk
+upstream | ˌʌpstɹˈiːm | ˌʌpstɹˈim
+downstream | dˌWnstɹˈiːm | dˌWnstɹˈim
+timestamp | tˈImstamp | tˈImstˌæmp
+timestamps | tˈImstamps | tˈImstˌæmps
+timezone | tˈImzQn | tˈImzˌOn
+utc | jˌuːtˌiːsˈiː | jˌutˌisˈi
+gmt | ʤˌiːˌɛmtˈiː | ʤˌiˌɛmtˈi
+changeset | ʧˈAnʤsɛt | ʧˈAnʤsɛt
+lockfile | lˈɒkfIl | lˈɑkfˌIl
+gitignore | ɡˈɪt ɪɡnˈɔː | ɡˈɪt ɪɡnˈɔɹ
+plugin | plˈʌɡ ɪn | plˈʌɡ ɪn
+plugins | plˈʌɡ ɪnz | plˈʌɡ ɪnz
+nullable | nˈʌləbᵊl | nˈʌləbᵊl
+null | nˈʌl | nˈʌl
+nil | nˈɪl | nˈɪl
+NaN | nˈan | nˈæn
+idempotent | ˌɪdɛmpˈQtᵊnt | ˌIdɛmpˈOtᵊnt
+memoize | mˈɛmQIz | mˈɛmOˌIz
+deduplicate | diːdjˈuːplɪkAt | didˈupləkˌAt
+dedupe | dɪdjˈuːp | dᵻdˈup
+serialise | sˈɪəɹɪəlIz | sˈɪɹiəlˌIz
+deserialize | diːsˈɪəɹɪəlIz | disˈɪɹiəlˌIz
+tokenizer | tˈQkənIzə | tˈOkənˌIzəɹ
+tokeniser | tˈQkənIzə | tˈOkənˌIzəɹ
+tokenise | tˈQkənIz | tˈOkənˌIz
+embeddings | ɛmbˈɛdɪŋz | əmbˈɛdɪŋz
+quantized | kwˈɒntIzd | kwˈɑntˌIzd
+parser | pˈɑːzə | pˈɑɹsəɹ
+lexer | lˈɛksə | lˈɛksəɹ
+ast | ˈast | ˈæst
+wasm | wˈɒzəm | wˈɑzəm
+sqlc | ˌɛskjˌuːˌɛlsˈiː | ˌɛskjˌuˌɛlsˈi
+goose | ɡˈuːs | ɡˈus
+pgx | pˌiːʤˌiːˈɛks | pˌiʤˌiˈɛks
+hono | hˈQnQ | hˈOnˌO
+zod | zˈɒd | zˈɑd
+trpc | tˌiːˌɑːpˌiːsˈiː | tˌiˌɑɹpˌisˈi
+graphql | ɡɹˈɑːf kjˌuːˈɛl | ɡɹˈæf kjˌuˈɛl
+apollo | əpˈɒlQ | əpˈɑlO
+prisma | pɹˈɪzmə | pɹˈɪzmə
+drizzle | dɹˈɪzᵊl | dɹˈɪzᵊl
+supabase | sˈuːpəbAs | sˈupəbˌAs
+firebase | fˈIəbAs | fˈIəɹbˌAs
+stripe | stɹˈIp | stɹˈIp
+sentry | sˈɛntɹi | sˈɛntɹi
+datadog | dˈAtədɒɡ | dˈAɾədˌɔɡ
+splunk | splˈʌŋk | splˈʌŋk
+loki | lˈQki | lˈOkˌi
+tempo | tˈɛmpQ | tˈɛmpO
+jaeger | jˈA ʤˈɜː | jˈA ʤˈɜɹ
+otel | ˈQ tˈɛl | ˈO tˈɛl
+opentelemetry | Qpˌɛntəlˈɛmɪtɹi | Opˌɛntəlˈɛmətɹi
+ipv4 | ˌIpˈiː vˈiː fˈɔː | ˌIpˈi vˈi fˈɔɹ
+IPv6 | ˌIpˈiː vˈiː sˈɪks | ˌIpˈi vˈi sˈɪks
+IP | ˌIpˈiː | ˌIpˈi
+UDP | jˌuːdˌiːpˈiː | jˌudˌipˈi
+AMD | ˌAˌɛmdˈiː | ˌAˌɛmdˈi
+GUI | ɡˈuːi | ɡˈui
+AST | ˌAˌɛstˈiː | ˌAˌɛstˈi
+GitHub | ɡˈɪt hˈʌb | ɡˈɪt hˈʌb

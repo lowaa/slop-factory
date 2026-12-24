@@ -101,8 +101,12 @@ func readForm(r *http.Request) map[string]string {
 }
 
 func readJSON(r *http.Request) map[string]string {
+	var body map[string]any
+	_ = json.NewDecoder(r.Body).Decode(&body)
 	form := map[string]string{}
-	_ = json.NewDecoder(r.Body).Decode(&form)
+	for name, value := range body {
+		form[name] = fmt.Sprint(value)
+	}
 	return form
 }
 

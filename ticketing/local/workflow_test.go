@@ -1,14 +1,18 @@
 package local_test
 
 import (
+	"context"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/local"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex"
 	"github.com/lowaa/slop-factory/ticketing/sqlitex/sqlitextest"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -207,4 +211,143 @@ func TestChangeWorkflowReplaysAfterLeadReplaced(t *testing.T) {
 	// though the caller check would now refuse a fresh call.
 	_, err = m.ChangeWorkflow(t.Context(), lead, child.ID, change)
 	require.NoError(t, err)
+}
+
+func TestChangeWorkflowHonoursContextRequestID(t *testing.T) {
+	t.Parallel()
+	b := newBackend(t, &tickets.Config{})
+	s := b.open(t)
+	user := ident.UserPrincipal()
+	tk, err := s.Create(t.Context(), user, &tickets.NewTicket{Title: "ctx replay", Status: tickets.StatusOpen})
+	require.NoError(t, err)
+	_, err = s.EnsureWorkflow(t.Context(), user, &tickets.Workflow{
+		Ticket: tk.ID, Stage: tickets.StageDevReady, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Lead: "lead"},
+	})
+	require.NoError(t, err)
+	ctx := tickets.WithRequestID(t.Context(), "ctx-request-1")
+	change := &tickets.WorkflowChange{
+		Event: tickets.WorkflowMarkDone{WorkflowEventBase: tickets.WorkflowEventBase{
+			Who: tickets.Actor{Kind: tickets.ActorUser},
+		}},
+		Message: &tickets.NewWorkflowMessage{Kind: "handover", Body: "closed"},
+	}
+	first, err := s.ChangeWorkflow(ctx, user, tk.ID, change)
+	require.NoError(t, err)
+	require.Equal(t, tickets.StageDone, first.Workflow.Stage)
+	require.Len(t, first.Workflow.Messages, 1)
+	again, err := s.ChangeWorkflow(ctx, user, tk.ID, change)
+	require.NoError(t, err)
+	require.Equal(t, tickets.StageDone, again.Workflow.Stage)
+	require.Len(t, again.Workflow.Messages, 1, "replaying the request does not write again")
+	_, err = s.ChangeWorkflow(ctx, user, tk.ID, &tickets.WorkflowChange{
+		Event: tickets.WorkflowCancel{WorkflowEventBase: tickets.WorkflowEventBase{
+			Who: tickets.Actor{Kind: tickets.ActorUser},
+		}},
+	})
+	require.ErrorIs(t, err, tickets.ErrRequestReused)
+}
+
+func TestListWorkflowsReturnsUnfinishedRows(t *testing.T) {
+	t.Parallel()
+	b := newBackend(t, &tickets.Config{})
+	s := b.open(t)
+	user := ident.UserPrincipal()
+	open, err := s.Create(t.Context(), user, &tickets.NewTicket{Title: "open", Status: tickets.StatusOpen})
+	require.NoError(t, err)
+	done, err := s.Create(t.Context(), user, &tickets.NewTicket{Title: "done", Status: tickets.StatusOpen})
+	require.NoError(t, err)
+	_, err = s.ImportWorkflow(t.Context(), user, &tickets.Workflow{
+		Ticket: open.ID, Stage: tickets.StageDevReady, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask},
+	})
+	require.NoError(t, err)
+	_, err = s.ImportWorkflow(t.Context(), user, &tickets.Workflow{
+		Ticket: done.ID, Stage: tickets.StageDone, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask},
+	})
+	require.NoError(t, err)
+	cancelled, err := s.Create(t.Context(), user, &tickets.NewTicket{Title: "cancelled", Status: tickets.StatusOpen})
+	require.NoError(t, err)
+	_, err = s.ImportWorkflow(t.Context(), user, &tickets.Workflow{
+		Ticket: cancelled.ID, Stage: tickets.StageCancelled, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask},
+	})
+	require.NoError(t, err)
+	rows, err := s.ListWorkflows(t.Context(), false)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, open.ID, rows[0].Ticket)
+	assert.Equal(t, tickets.StageDevReady, rows[0].Stage)
+	all, err := s.ListWorkflows(t.Context(), true)
+	require.NoError(t, err)
+	require.Len(t, all, 3, "the list view needs finished rows too")
+	// A corrupt row fails the listing, as does a missing table.
+	raw, err := sqlitex.Open(t.Context(), &sqlitex.Options{Path: b.path, Migrations: local.Migrations(), Logger: slog.New(slog.DiscardHandler)})
+	require.NoError(t, err)
+	require.NoError(t, raw.Write(t.Context(), func(ctx context.Context, tx *sqlitex.Tx) error {
+		_, err := tx.NewRaw(`UPDATE workflows SET ctx = '[]'`).Exec(ctx)
+		return err
+	}))
+	_, err = s.ListWorkflows(t.Context(), false)
+	require.Error(t, err)
+	require.NoError(t, raw.Write(t.Context(), func(ctx context.Context, tx *sqlitex.Tx) error {
+		_, err := tx.NewRaw(`DROP TABLE workflows`).Exec(ctx)
+		return err
+	}))
+	require.NoError(t, raw.Close())
+	_, err = s.ListWorkflows(t.Context(), false)
+	require.Error(t, err)
+}
+
+func TestRecordWorkflowProgressAcceptsParentHostDelivery(t *testing.T) {
+	t.Parallel()
+	b := newBackend(t, &tickets.Config{})
+	s := b.open(t)
+	ctx := t.Context()
+	user := ident.UserPrincipal()
+	epic, err := s.Create(ctx, user, &tickets.NewTicket{Title: "epic", Status: tickets.StatusOpen})
+	require.NoError(t, err)
+	child, err := s.Create(ctx, user, &tickets.NewTicket{Title: "child", Status: tickets.StatusOpen})
+	require.NoError(t, err)
+	orphan, err := s.Create(ctx, user, &tickets.NewTicket{Title: "orphan", Status: tickets.StatusOpen})
+	require.NoError(t, err)
+	_, err = s.ImportWorkflow(ctx, user, &tickets.Workflow{
+		Ticket: epic.ID, Stage: tickets.StageLeadWorking,
+		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic, Lead: "lead"},
+	})
+	require.NoError(t, err)
+	_, err = s.ImportWorkflow(ctx, user, &tickets.Workflow{
+		Ticket: child.ID, Stage: tickets.StageApproved, Parent: epic.ID, Epic: epic.ID,
+		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Lead: "lead"},
+	})
+	require.NoError(t, err)
+	_, err = s.ImportWorkflow(ctx, user, &tickets.Workflow{
+		Ticket: orphan.ID, Stage: tickets.StageDevReady,
+		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask},
+	})
+	require.NoError(t, err)
+	_, err = s.Claim(ctx, user, epic.ID, &tickets.Machine{ID: "epic-host"})
+	require.NoError(t, err)
+	_, err = s.Claim(ctx, user, child.ID, &tickets.Machine{ID: "task-host"})
+	require.NoError(t, err)
+	_, err = s.Claim(ctx, user, orphan.ID, &tickets.Machine{ID: "task-host"})
+	require.NoError(t, err)
+
+	wf, err := s.RecordWorkflowProgress(ctx, user, child.ID, "epic-host", &tickets.WorkflowProgress{DeliveredMessageID: 1})
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, wf.DeliveredMessageID)
+	_, err = s.RecordWorkflowProgress(ctx, user, child.ID, "epic-host", &tickets.WorkflowProgress{
+		DeliveredMessageID: 2, AppliedEffects: []string{"effect"},
+	})
+	require.ErrorIs(t, err, tickets.ErrClaimed)
+	_, err = s.RecordWorkflowProgress(ctx, user, orphan.ID, "epic-host", &tickets.WorkflowProgress{DeliveredMessageID: 1})
+	require.ErrorIs(t, err, tickets.ErrClaimed)
+	_, err = s.RecordWorkflowProgress(ctx, user, child.ID, "other-host", &tickets.WorkflowProgress{DeliveredMessageID: 2})
+	require.ErrorIs(t, err, tickets.ErrClaimed)
+	_, err = s.RecordWorkflowProgress(ctx, user, child.ID, "task-host", nil)
+	require.ErrorIs(t, err, tickets.ErrInvalid)
+
+	noRow, err := s.Create(ctx, user, &tickets.NewTicket{Title: "no row", Status: tickets.StatusOpen})
+	require.NoError(t, err)
+	_, err = s.Claim(ctx, user, noRow.ID, &tickets.Machine{ID: "task-host"})
+	require.NoError(t, err)
+	_, err = s.RecordWorkflowProgress(ctx, user, noRow.ID, "epic-host", &tickets.WorkflowProgress{DeliveredMessageID: 1})
+	require.ErrorIs(t, err, tickets.ErrClaimed)
 }

@@ -153,13 +153,16 @@ func (l *leaving) mayLeave(ctx context.Context) error {
 	case slices.Contains(t.Needs, tickets.HostLabel(m.hostName())):
 		return staysHere("ticket %s is pinned to this host (%s)", t.ID, tickets.HostLabel(m.hostName()))
 	}
-	wf, err := m.opts.State.Workflow.Find(ctx, t.ID)
-	if err != nil {
-		return err
+	if m.flow != nil {
+		in, err := m.flow.In(ctx, t.ID)
+		if err != nil {
+			return err
+		}
+		if in {
+			return staysHere("ticket %s is in the team workflow, which this host keeps", t.ID)
+		}
 	}
-	if wf != nil {
-		return staysHere("ticket %s is in the team workflow, which this host keeps", t.ID)
-	}
+	var err error
 	if l.waiting, err = m.unread(ctx, l.rec.ID); err != nil {
 		return err
 	}

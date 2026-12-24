@@ -8,19 +8,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
-	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
-
-// leftoverRow is the workflow row a ticket keeps after the workflow is
-// turned off: it must not bring the workflow's rules back.
-func (f *fixture) leftoverRow(id ident.TicketID) {
-	f.t.Helper()
-	_, err := f.state.Workflow.Ensure(context.Background(), &state.Workflow{TicketID: id, Kind: "task", Role: briefing.RoleDev, Stage: "dev_working"})
-	require.NoError(f.t, err)
-}
 
 // underWay walks ticket id on to in_progress.
 func (f *fixture) underWay(id ident.TicketID) {
@@ -41,7 +32,6 @@ func TestOutsideTheWorkflowAMergeCommentGrantsOnlyAnAgentWaitingToMerge(t *testi
 	f := newFixture(t, "")
 	ctx := f.ctx()
 	s, tk, by := f.startedAgent("t", nil)
-	f.leftoverRow(tk.ID)
 
 	f.mgr.NoticeComment(ctx, ident.UserPrincipal(), tk.ID, "merge")
 	assert.False(t, f.mergeGranted(tk.ID), "the agent is working: \"merge\" is just a comment")
@@ -61,7 +51,6 @@ func TestOutsideTheWorkflowAnAgentFinishesItsBlockedTicketUnderWay(t *testing.T)
 	f := newFixture(t, "")
 	ctx := f.ctx()
 	s, tk, by := f.startedAgent("t", nil)
-	f.leftoverRow(tk.ID)
 	f.underWay(tk.ID)
 	blocker, err := f.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "blocker"})
 	require.NoError(t, err)
@@ -95,4 +84,23 @@ func TestInTheWorkflowABlockedTicketCantBeFinished(t *testing.T) {
 		require.ErrorIs(t, f.mgr.Done(ctx, ident.AgentPrincipal(dev.ID, tk.ID), "shipped"), agents.ErrCantFinish)
 	})
 	assert.Equal(t, tickets.StatusInProgress, f.ticket(tk.ID).Status)
+}
+
+func TestReviewOutsideTheWorkflowIsRefusedAsWorkflowOff(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	ctx := context.Background()
+	plain, err := f.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{
+		Title: "Plain ticket", Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusOpen,
+	})
+	require.NoError(t, err)
+	f.mgr.Kick()
+	f.await(agents.EventSpawned, heldFor(plain.ID))
+	f.mgr.WaitStarts()
+	s := f.session()
+	f.user(s)
+	dev := f.agentFor(plain.ID)
+	f.roleTurn(s, func() {
+		require.ErrorIs(t, f.mgr.Review(ctx, ident.AgentPrincipal(dev.ID, plain.ID), "submit", "", "done"), agents.ErrWorkflowOff)
+	})
 }

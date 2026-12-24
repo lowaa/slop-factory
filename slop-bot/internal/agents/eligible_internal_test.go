@@ -69,12 +69,12 @@ func TestAMovedTicketWhoseAgentEndsBetweenTheReadsKeepsItsClaim(t *testing.T) {
 		ended = true
 	}}
 
-	ts, _ := m.eligible(ctx)
+	ts, _ := m.eligible(ctx, nil)
 	require.True(t, ended, "the agent ended during the pass")
 	assert.Empty(t, sys.released, "the claim is kept")
 	assert.Empty(t, ts, "left for the pass the agent's end brings")
 
-	ts, moved := m.eligible(ctx)
+	ts, moved := m.eligible(ctx, nil)
 	require.Len(t, ts, 1, "which starts its successor")
 	assert.True(t, moved[a.ticket])
 	assert.Empty(t, sys.released)
