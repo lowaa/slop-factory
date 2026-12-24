@@ -220,16 +220,7 @@ func (c *conversation) settle() {
 
 func (c *conversation) take(m *pb.ConverseRequest) error {
 	if start := m.GetStart(); start != nil || c.listener == nil {
-		if c.listener != nil || !understood(start) {
-			return errBadMessage
-		}
-		c.listen(modes[start.GetMode()])
-		c.send(&pb.ConverseResponse{Kind: &pb.ConverseResponse_Ready{Ready: &pb.Ready{
-			HeartbeatSeconds:      int32(c.limits.Heartbeat.Seconds()),
-			RenewAfterSeconds:     int32(c.limits.Renew.Seconds()),
-			MaxUnconfirmedInputMs: int32(c.limits.Ahead.Seconds() * 1000),
-		}}})
-		return nil
+		return c.start(start)
 	}
 	switch k := m.GetKind().(type) {
 	case *pb.ConverseRequest_InputAudio:
@@ -254,6 +245,19 @@ func (c *conversation) take(m *pb.ConverseRequest) error {
 	default:
 		return errBadMessage // a client newer than the server
 	}
+	return nil
+}
+
+func (c *conversation) start(m *pb.Start) error {
+	if c.listener != nil || !understood(m) {
+		return errBadMessage
+	}
+	c.listen(modes[m.GetMode()])
+	c.send(&pb.ConverseResponse{Kind: &pb.ConverseResponse_Ready{Ready: &pb.Ready{
+		HeartbeatSeconds:      int32(c.limits.Heartbeat.Seconds()),
+		RenewAfterSeconds:     int32(c.limits.Renew.Seconds()),
+		MaxUnconfirmedInputMs: int32(c.limits.Ahead.Seconds() * 1000),
+	}}})
 	return nil
 }
 
