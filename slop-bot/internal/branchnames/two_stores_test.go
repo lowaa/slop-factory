@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -74,6 +75,10 @@ func (f *fakeForge) Review(_ context.Context, _ *forge.Project, url string) (*fo
 
 func (*fakeForge) Checks(context.Context, *forge.Project, *forge.Review) ([]forge.CheckRun, error) {
 	return nil, nil
+}
+
+func (*fakeForge) ReviewURL(p *forge.Project, n int) string {
+	return "https://" + p.Host + "/" + p.Path + "/pull/" + strconv.Itoa(n)
 }
 
 func (*fakeForge) RequiredChecks(context.Context, *forge.Project, string) ([]string, bool, error) {

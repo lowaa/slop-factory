@@ -215,8 +215,10 @@ func TestGuardHoldsAPullRequestMergeToItsTicketsOwn(t *testing.T) {
 		{name: "a go-ahead for another PR: the link changed", ticket: open,
 			grants:  &fakeGrants{grant: &state.MergeGrant{Named: true, PRs: []string{"https://github.com/o/app/pull/2"}}},
 			command: "gh pr merge 3", reason: "the user's go-ahead for ticket 7 isn't for " + ownPR},
-		{name: "a go-ahead that named none", ticket: open, grants: &fakeGrants{grant: &state.MergeGrant{Named: true}},
-			command: "gh pr merge 3", reason: "it was for no pull request"},
+		{name: "a go-ahead given before the link", ticket: open, grants: &fakeGrants{grant: &state.MergeGrant{Named: true}},
+			command: "gh pr merge 3"},
+		{name: "a go-ahead given before the link, another PR", ticket: open, grants: &fakeGrants{grant: &state.MergeGrant{Named: true}},
+			command: "gh pr merge 9", reason: "a pull request slop-bot doesn't link"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -236,7 +238,7 @@ func TestGuardHoldsAPullRequestMergeToItsTicketsOwn(t *testing.T) {
 			}
 			assert.False(t, v.Allow)
 			assert.Contains(t, v.Reason, tc.reason)
-			assert.Contains(t, v.Reason, "slop-bot ready-to-merge", "a refusal says what to do instead")
+			assert.Regexp(t, "by its URL|slop-bot ready-to-merge|isn't yours to merge", v.Reason, "a refusal says what to do instead")
 		})
 	}
 }

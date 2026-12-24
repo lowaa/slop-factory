@@ -139,6 +139,11 @@ func (g *GitHub) FindReview(ctx context.Context, p *forge.Project, branch string
 	return newest, nil
 }
 
+// ReviewURL implements forge.Forge.
+func (g *GitHub) ReviewURL(p *forge.Project, n int) string {
+	return "https://" + p.Host + "/" + p.Path + "/pull/" + strconv.Itoa(n)
+}
+
 // Review implements forge.Forge.
 func (g *GitHub) Review(ctx context.Context, p *forge.Project, raw string) (*forge.Review, error) {
 	n, err := pullNumber(p, raw)

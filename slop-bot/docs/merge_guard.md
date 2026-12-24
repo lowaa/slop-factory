@@ -39,7 +39,11 @@ guarded; see [Per harness](#per-harness) for what each leaves open.
    proven its own (slop-bot couldn't link it, or linked it before there
    was evidence) has nothing to hold a merge to: there the go-ahead, or
    AutoMerge, decides alone, and only a ticket with one is refused a merge
-   of anything else. The guard tells which pull
+   of anything else. A pull request no link is of yet (the agent's second,
+   opened a moment ago) is asked about on the spot, by the same evidence
+   as any link, and linked if it is the ticket's; it is refused if it
+   isn't, or if the forge can't be asked within a few seconds, and the
+   refusal says which, and what the agent can do. The guard tells which pull
    request a command merges from its URL, its number (in the repository
    `-R` names, or else the one the command runs in), its branch, or, with
    none named, the branch the command's directory is on. Its host counts
@@ -69,10 +73,10 @@ guarded; see [Per harness](#per-harness) for what each leaves open.
    A go-ahead is for the ticket's own pull requests at the moment it is
    given, and its message names them. The guard lets through a merge of
    those only, so a go-ahead lapses for a pull request linked after it:
-   give it again. A go-ahead given while none was linked covers no pull
-   request merge, and says so. One given by a slop-bot from before
-   go-aheads named theirs (`merge_grants.prs` empty) covers any of the
-   ticket's own pull requests.
+   give it again. A go-ahead given while none was linked is for the
+   ticket's own work, and says so: like one given by a slop-bot from
+   before go-aheads named theirs (`merge_grants.prs` empty), it covers any
+   pull request shown to be the ticket's, linked before or after it.
 4. **Fail safe:** when the daemon can't be asked (it is stopped, the socket is
    gone, or the token is unknown), the hook classifies the command itself. It
    refuses a merge and allows everything else. When the daemon can't read the

@@ -21,8 +21,8 @@ const EventMergeAuthorised = string(api.EventMergeAuthorised)
 func MergeGoAhead(prs []string) string {
 	if len(prs) == 0 {
 		return "You're authorised to merge this ticket's work now: merge it as your briefing says. " +
-			"slop-bot links no pull request to this ticket on evidence yet, so the go-ahead covers none: " +
-			"to merge one, have it linked (`slop-bot ready-to-merge --pr <url>`) and ask again."
+			"slop-bot links no pull request to this ticket yet, so the go-ahead is for the ticket's own work: " +
+			"any pull request shown to be this ticket's, named by its URL."
 	}
 	return "You're authorised to merge this ticket's work now: " + strings.Join(prs, ", ") +
 		". Merge it as your briefing says. The go-ahead covers only these pull requests: " +

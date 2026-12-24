@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/lowaa/slop-factory/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/hosts"
@@ -31,6 +32,23 @@ type Links interface {
 	ForTicket(ctx context.Context, ticket ident.TicketID) ([]state.Review, error)
 }
 
+// ErrNotTicketsPR is a Prover's answer for a pull request shown not to be
+// the ticket's.
+var ErrNotTicketsPR = errors.New("not the ticket's pull request")
+
+// Prover links a pull request to a ticket on the spot, when the evidence
+// shows it is the ticket's own (reviews.Service.Prove): an agent's second
+// pull request is merged before any refresh has linked it. It answers the
+// link it made; ErrNotTicketsPR when the pull request isn't the ticket's;
+// nil, with no error, when that can't be told.
+type Prover interface {
+	Prove(ctx context.Context, ticket ident.TicketID, t *Target) (*state.Review, error)
+}
+
+// DefaultProveTimeout bounds asking the forge about a pull request while
+// the agent's command waits on the guard.
+const DefaultProveTimeout = 15 * time.Second
+
 // Options configures a Guard.
 type Options struct {
 	// RequiredAssignee is slop-bot's user: a ticket assigned to anyone
@@ -43,7 +61,12 @@ type Options struct {
 	Tickets    Tickets
 	Grants     Grants
 	Links      Links
-	Logger     *slog.Logger
+	// Prover, when set, is asked about a pull request a merge names that
+	// isn't linked to the ticket yet.
+	Prover Prover
+	// ProveTimeout bounds each Prover call; DefaultProveTimeout when 0.
+	ProveTimeout time.Duration
+	Logger       *slog.Logger
 }
 
 // Guard decides, in the daemon, whether an agent's tool call may run.
@@ -113,9 +136,9 @@ func (g *Guard) Check(ctx context.Context, p ident.Principal, call *harness.Call
 	if why != "" {
 		return deny(why)
 	}
-	prs, why := g.targets(ctx, t.ID, f)
-	if why != "" {
-		return refuse(why, prRefusal(f, why))
+	prs, held := g.targets(ctx, t.ID, f)
+	if held != nil {
+		return refuse(held.why, held.refusal(f, t))
 	}
 	if why := notNamed(t.ID, grant, prs); why != "" {
 		return deny(why)
@@ -142,7 +165,10 @@ func (g *Guard) goAhead(ctx context.Context, t *tickets.Ticket) (grant *state.Me
 // notNamed says which of prs a go-ahead that named its pull requests
 // didn't; "" when it named them all, or there is no such go-ahead.
 func notNamed(ticket ident.TicketID, grant *state.MergeGrant, prs []string) string {
-	if grant == nil || !grant.Named {
+	// One that named none was given before any pull request was linked:
+	// it is for the ticket's own work, whichever pull request is proven
+	// its own, as a go-ahead from before go-aheads named theirs.
+	if grant == nil || !grant.Named || len(grant.PRs) == 0 {
 		return ""
 	}
 	for _, pr := range prs {
@@ -153,41 +179,82 @@ func notNamed(ticket ident.TicketID, grant *state.MergeGrant, prs []string) stri
 	return ""
 }
 
+// held is why a pull request merge may not go ahead, and so what the
+// agent can do about it.
+type held struct {
+	why string
+	// unknown: the guard can't tell which pull request it merges.
+	unknown bool
+	// unasked: whether it is the ticket's couldn't be told now.
+	unasked bool
+}
+
 // targets are the links of ticket that the pull request merges in f are
-// of; why says why they may not go ahead. A ticket with no link proven its
-// own (slop-bot couldn't link its pull request, or it has none yet) has
-// nothing to hold a merge to, so the go-ahead alone decides, as it did
-// before links were proven: only a merge clearly of something else than
-// the ticket's own pull request is refused.
-func (g *Guard) targets(ctx context.Context, ticket ident.TicketID, f *Finding) (prs []string, why string) {
+// of, or why they may not go ahead. A ticket with no link proven its own
+// (slop-bot couldn't link its pull request, or it has none yet) has nothing
+// to hold a merge to, so the go-ahead alone decides, as it did before links
+// were proven: only a merge clearly of something else than the ticket's own
+// pull request is refused. A target no link is of is asked about now (its
+// agent may have opened it a moment ago), and linked if it is proven the
+// ticket's.
+func (g *Guard) targets(ctx context.Context, ticket ident.TicketID, f *Finding) ([]string, *held) {
 	if len(f.Targets) == 0 && f.Kind != KindPRMerge && f.Kind != KindAPIMerge {
-		return nil, ""
+		return nil, nil
 	}
 	if g.opts.Links == nil {
-		return nil, "slop-bot can't read ticket " + string(ticket) + "'s pull requests"
+		return nil, &held{why: "slop-bot can't read ticket " + string(ticket) + "'s pull requests", unasked: true}
 	}
 	links, err := g.opts.Links.ForTicket(ctx, ticket)
 	if err != nil {
-		return nil, fmt.Sprintf("slop-bot couldn't read ticket %s's pull requests (%v)", ticket, err)
+		return nil, &held{why: fmt.Sprintf("slop-bot couldn't read ticket %s's pull requests (%v)", ticket, err), unasked: true}
 	}
 	links = slices.DeleteFunc(links, func(l state.Review) bool { return !l.Verified })
 	if len(links) == 0 {
-		return nil, ""
+		return nil, nil
 	}
 	if len(f.Targets) == 0 {
-		return nil, "the guard can't tell which pull request it merges"
+		return nil, &held{why: "the guard can't tell which pull request it merges", unknown: true}
 	}
+	var prs []string
 	for _, t := range f.Targets {
 		if t.Unknown != "" {
-			return nil, "the guard can't tell which pull request it merges: " + t.Unknown
+			return nil, &held{why: "the guard can't tell which pull request it merges: " + t.Unknown, unknown: true}
 		}
-		i := slices.IndexFunc(links, func(l state.Review) bool { return t.matches(&l) })
-		if i < 0 {
-			return nil, fmt.Sprintf("it merges a pull request slop-bot doesn't link to ticket %s on evidence that this ticket made it", ticket)
+		if i := slices.IndexFunc(links, func(l state.Review) bool { return t.matches(&l) }); i >= 0 {
+			prs = append(prs, links[i].URL)
+			continue
 		}
-		prs = append(prs, links[i].URL)
+		url, h := g.prove(ctx, ticket, t)
+		if h != nil {
+			return nil, h
+		}
+		prs = append(prs, url)
 	}
-	return prs, ""
+	return prs, nil
+}
+
+// prove asks the Prover about t, a pull request no link of ticket's is of.
+func (g *Guard) prove(ctx context.Context, ticket ident.TicketID, t *Target) (string, *held) {
+	notLinked := fmt.Sprintf("it merges a pull request slop-bot doesn't link to ticket %s", ticket)
+	if g.opts.Prover == nil {
+		return "", &held{why: notLinked, unasked: true}
+	}
+	timeout := g.opts.ProveTimeout
+	if timeout <= 0 {
+		timeout = DefaultProveTimeout
+	}
+	pctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	rv, err := g.opts.Prover.Prove(pctx, ticket, t)
+	switch {
+	case errors.Is(err, ErrNotTicketsPR):
+		return "", &held{why: notLinked + ", and the forge shows it isn't this ticket's (" + err.Error() + ")"}
+	case err != nil:
+		return "", &held{why: notLinked + ", and the forge couldn't be asked whether it is this ticket's (" + err.Error() + ")", unasked: true}
+	case rv == nil || !rv.Verified:
+		return "", &held{why: notLinked + ", and whether it is this ticket's can't be told now", unasked: true}
+	}
+	return rv.URL, nil
 }
 
 // matches reports whether t is l's pull request.
@@ -227,13 +294,22 @@ func prsText(prs []string) string {
 	return strings.Join(prs, ", ")
 }
 
-// prRefusal is what an agent whose pull request merge wasn't of one of its
-// ticket's own reads.
-func prRefusal(f *Finding, why string) string {
-	return fmt.Sprintf("slop-bot's merge guard refused this: it looks like a pull request merge (%s), and %s. "+
-		"Merge only your ticket's own pull request, named by its URL (`gh pr merge <url>`). If it is yours and "+
-		"slop-bot doesn't link it, link it with `slop-bot ready-to-merge --pr <url>`; a pull request another "+
-		"slop-bot's ticket of the same number opened isn't yours to merge.", f.Detail, why)
+// refusal is what an agent whose pull request merge was held reads: why,
+// and what it can do, which for an AutoMerge ticket isn't ready-to-merge
+// (that is for a ticket the user merges).
+func (h *held) refusal(f *Finding, t *tickets.Ticket) string {
+	msg := fmt.Sprintf("slop-bot's merge guard refused this: it looks like a pull request merge (%s), and %s. ", f.Detail, h.why)
+	switch {
+	case h.unknown:
+		msg += "Name the pull request you merge by its URL (`gh pr merge <url>`), one command per merge."
+	case h.unasked && t.AutoMerge:
+		msg += "If it is your ticket's, try the merge again in a moment, naming it by its URL: slop-bot asks the forge each time."
+	case h.unasked:
+		msg += "If it is your ticket's, run `slop-bot ready-to-merge --pr <url>` and end your turn: slop-bot checks it, and the user's go-ahead covers it."
+	default:
+		msg += "Merge only your ticket's own pull request: one another ticket opened, or another slop-bot's ticket of the same number, isn't yours to merge."
+	}
+	return msg
 }
 
 // refusal is what the agent reads in place of the command's output: why,

@@ -223,7 +223,7 @@ func TestAGoAheadIsForTheTicketsVerifiedPullRequests(t *testing.T) {
 	text := agents.MergeGoAhead(prs)
 	assert.Contains(t, text, own)
 	assert.NotContains(t, text, unproven)
-	assert.Contains(t, agents.MergeGoAhead(nil), "covers none", "a go-ahead with no PR says so")
+	assert.Contains(t, agents.MergeGoAhead(nil), "the go-ahead is for the ticket's own work", "a go-ahead with no PR linked is for any PR proven the ticket's")
 }
 
 func TestApprovingAWaitingMergeNamesItsPullRequests(t *testing.T) {

@@ -3,6 +3,7 @@ package forge_test
 import (
 	"context"
 	"errors"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -84,6 +85,10 @@ func (*fakeForge) Review(context.Context, *forge.Project, string) (*forge.Review
 
 func (*fakeForge) Checks(context.Context, *forge.Project, *forge.Review) ([]forge.CheckRun, error) {
 	return nil, nil
+}
+
+func (*fakeForge) ReviewURL(p *forge.Project, n int) string {
+	return "https://" + p.Host + "/" + p.Path + "/pull/" + strconv.Itoa(n)
 }
 
 func (*fakeForge) RequiredChecks(context.Context, *forge.Project, string) ([]string, bool, error) {
