@@ -2,7 +2,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ReadinessWatch } from "./readiness_watch.ts";
 import type { Readiness } from "./transport.ts";
 
-const RETRY_MS = 10_000;
+const LOADING_MS = 5_000;
+const LONGEST_MS = 30_000;
 const loading: Readiness = { status: "not_ready", components: [] };
 let answers: (Readiness | Promise<Readiness>)[];
 const readiness = vi.fn((_signal?: AbortSignal) => Promise.resolve(answers.shift() ?? { status: "ready" as const, handsFree: true }));
@@ -39,11 +40,11 @@ it("asks again until voice is ready, and then only when the page is returned to"
   expect(watch.snapshot()).toBeUndefined();
   await start();
   expect(watch.snapshot()).toEqual({ status: "unreachable" });
-  await vi.advanceTimersByTimeAsync(RETRY_MS);
+  await vi.advanceTimersByTimeAsync(500);
   expect(watch.snapshot()).toEqual(loading);
-  await vi.advanceTimersByTimeAsync(RETRY_MS);
+  await vi.advanceTimersByTimeAsync(LOADING_MS);
   expect(watch.snapshot()).toEqual({ status: "ready", handsFree: true });
-  await vi.advanceTimersByTimeAsync(RETRY_MS * 10);
+  await vi.advanceTimersByTimeAsync(LONGEST_MS * 3);
   expect(readiness).toHaveBeenCalledTimes(3);
   answers = [{ status: "refused" }];
   globalThis.dispatchEvent(new Event("focus"));
@@ -52,11 +53,26 @@ it("asks again until voice is ready, and then only when the page is returned to"
   expect(told).toHaveBeenCalledTimes(4);
 });
 
+it.each(["unreachable", "refused"] as const)("asks less and less often while it is %s, and starts over for a return", async status => {
+  vi.spyOn(Math, "random").mockReturnValue(0);
+  answers = Array.from({ length: 100 }, () => ({ status }));
+  await start();
+  await vi.advanceTimersByTimeAsync(500 + 1000 + 2000 + 4000 + 8000 + 16_000);
+  expect(readiness).toHaveBeenCalledTimes(7);
+  await vi.advanceTimersByTimeAsync(LONGEST_MS - 1);
+  expect(readiness).toHaveBeenCalledTimes(7);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(readiness).toHaveBeenCalledTimes(8);
+  globalThis.dispatchEvent(new Event("focus"));
+  await vi.advanceTimersByTimeAsync(500);
+  expect(readiness).toHaveBeenCalledTimes(10);
+});
+
 it("asks nothing while hidden, and at once when shown", async () => {
   answers = [loading];
   await start();
   visible("hidden");
-  await vi.advanceTimersByTimeAsync(RETRY_MS * 10);
+  await vi.advanceTimersByTimeAsync(LONGEST_MS * 3);
   expect(readiness).toHaveBeenCalledTimes(1);
   visible("visible");
   document.dispatchEvent(new Event("visibilitychange"));
@@ -81,6 +97,6 @@ it("asks nothing when nobody is listening", async () => {
   stop();
   watch.recheck();
   globalThis.dispatchEvent(new Event("focus"));
-  await vi.advanceTimersByTimeAsync(RETRY_MS * 2);
+  await vi.advanceTimersByTimeAsync(LONGEST_MS);
   expect(readiness).toHaveBeenCalledTimes(1);
 });

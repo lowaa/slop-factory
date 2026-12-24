@@ -14,6 +14,14 @@ const engine = "{scripted: {adapter: scripted, model: none";
 
 // SlopVoice is Slop Voice's test build: a real server whose engines need no
 // model. It hears what the test says it does.
+interface Setup {
+  detectors?: boolean;
+  voices?: boolean;
+  cloud?: CloudVoice;
+  origins?: string[];
+  limits?: string[];
+}
+
 export class SlopVoice {
   readonly #home: string;
   readonly #binary: string;
@@ -34,12 +42,13 @@ export class SlopVoice {
   // start resolves with its address once it listens, the same one each time.
   // Hands-free needs detectors, to which Chromium's own beeps aren't speech.
   // Beside the scripted voice it can offer one that needs the user's consent.
-  async start(heard: string[] = [], { detectors = false, cloud }: { detectors?: boolean; cloud?: CloudVoice } = {}) {
-    const selected = ["transcription", "synthesis", ...(detectors ? ["speech_detection", "turn_detection"] : [])];
+  // Without voices it is up, and not ready.
+  async start(heard: string[] = [], { detectors = false, voices = true, cloud, origins = this.#origins, limits = [] }: Setup = {}) {
+    const selected = ["transcription", ...(voices ? ["synthesis"] : []), ...(detectors ? ["speech_detection", "turn_detection"] : [])];
     const config = join(this.#home, "config.yaml");
     writeFileSync(config, [
       `listen: ${this.#host}:${this.#port}`,
-      `allowed_origins: ${JSON.stringify(this.#origins)}`,
+      `allowed_origins: ${JSON.stringify(origins)}`,
       `selected: {${selected.map(kind => kind + ": scripted").join(", ")}}`,
       `transcription: ${engine}}}`,
       `synthesis: ${engine}, voices: [low]}${cloud ? `, cloud: ${this.#cloudProfile(cloud)}` : ""}}`,
@@ -47,7 +56,7 @@ export class SlopVoice {
       `speech_detection: ${engine}}}`,
       `turn_detection: ${engine}}}`,
     ].join("\n"));
-    const child = spawn(this.#binary, ["--config", config, ...heard.flatMap(line => ["--heard", line])], {
+    const child = spawn(this.#binary, ["--config", config, ...limits, ...heard.flatMap(line => ["--heard", line])], {
       env: { HOME: this.#home, XDG_RUNTIME_DIR: join(this.#home, "run") }, cwd: this.#home, stdio: ["ignore", "ignore", "pipe"],
     });
     this.#child = child;

@@ -1,5 +1,5 @@
 import { MemoryStore, type KeyValueStore } from "@slop-factory/storage";
-import { ReadinessWatch, type Choices, type MicrophoneOptions, type Readiness } from "@slop-factory/voice";
+import { MicrophoneError, ReadinessWatch, type Choices, type MicrophoneOptions, type MicrophoneProblem, type Readiness } from "@slop-factory/voice";
 import { TestPlayer, TestTransport } from "@slop-factory/voice/testing";
 
 import { SettingsStore } from "../voice/settings_store";
@@ -23,7 +23,6 @@ export const earlier = [said("1", "How is the review going?"), reply("2", "1", "
 export class TestChat implements VoiceChat {
   readonly sent: Prompt[] = [];
   readonly opened: string[] = [];
-  readonly followed: string[] = [];
   snapshots: Record<string, Snapshot> = { 7: { chat: idle, messages: earlier, cursor: "2" } };
   recent: ChatState[] = [idle];
   // Each prompt's answer. The message's ID counts up from 10 otherwise.
@@ -33,7 +32,8 @@ export class TestChat implements VoiceChat {
   readonly created: NewChat[] = [];
   // Each creation's answer. The chat's ID counts up from 20 otherwise.
   creations: (() => Promise<ChatState>)[] = [];
-  private listen?: (event: FollowEvent) => void;
+  // Who follows which chat, from where.
+  readonly listeners: { chat: string; cursor: string; listen: (event: FollowEvent) => void }[] = [];
 
   // Whether a chat belongs in a list is the daemon's rule: a test says which
   // chats a scope has.
@@ -67,13 +67,14 @@ export class TestChat implements VoiceChat {
     return this.answers.shift()?.() ?? Promise.resolve({ message: String(9 + this.sent.length) });
   }
 
-  follow(chat: string, _cursor: string, listen: (event: FollowEvent) => void) {
-    this.followed.push(chat);
-    this.listen = listen;
-    return () => {
-      this.followed.splice(this.followed.indexOf(chat), 1);
-      if (this.listen === listen) this.listen = undefined;
-    };
+  follow(chat: string, cursor: string, listen: (event: FollowEvent) => void) {
+    const listener = { chat, cursor, listen };
+    this.listeners.push(listener);
+    return () => { if (this.listeners.includes(listener)) this.listeners.splice(this.listeners.indexOf(listener), 1); };
+  }
+
+  get followed() {
+    return this.listeners.map(({ chat }) => chat);
   }
 
   // Every request to stop the agent's work.
@@ -86,7 +87,7 @@ export class TestChat implements VoiceChat {
   }
 
   give(event: FollowEvent) {
-    this.listen?.(event);
+    this.listeners.at(0)?.listen(event);
   }
 
   update(change: Partial<ChatState>, messages: VoiceMessage[] = []) {
@@ -115,6 +116,7 @@ export class VoiceBench {
   readonly speakers: TestSpeaker[] = [];
   readiness: Readiness = { status: "ready", handsFree: true };
   microphones = 0;
+  microphoneFails?: MicrophoneProblem;
   private microphone?: MicrophoneOptions;
   readonly desk: VoiceDesk;
   private said = 0;
@@ -129,13 +131,14 @@ export class VoiceBench {
   // The transport's own unless a test takes longer.
   renewAfterMs?: number;
 
+  // store is what another page of the same browser and tab has left.
   constructor(store: KeyValueStore = new MemoryStore()) {
     this.settings = new SettingsStore(store);
     this.transport.choices = () => Promise.resolve(this.choices);
     this.transport.readiness = () => Promise.resolve(this.readiness);
     this.desk = new VoiceDesk({
       chat: this.chat, transport: this.transport, settings: this.settings, now: () => this.now, readiness: new ReadinessWatch(this.transport),
-      ticket: id => Promise.resolve(this.tickets[id] ? { title: this.tickets[id] } : "missing"),
+      storage: store, ticket: id => Promise.resolve(this.tickets[id] ? { title: this.tickets[id] } : "missing"),
       repositories: () => Promise.resolve(["slop-factory", "sample"]),
       speaker: () => {
         const speaker = new TestSpeaker();
@@ -143,6 +146,7 @@ export class VoiceBench {
         return speaker;
       },
       openMicrophone: options => {
+        if (this.microphoneFails) return Promise.reject(new MicrophoneError(this.microphoneFails));
         this.microphone = options;
         this.microphones++;
         return Promise.resolve({ release: () => { this.microphones--; } });

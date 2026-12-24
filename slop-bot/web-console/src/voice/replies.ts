@@ -10,8 +10,9 @@ interface Awaited {
 export interface Heard {
   // What was said on the way in turns that go on or just ended.
   progress: VoiceMessage[];
-  // The turns that are now over, by their reply. A missed one has none.
-  over: { reply?: VoiceMessage }[];
+  // The turns that are now over, by their reply. missed: it came while
+  // disconnected.
+  over: { reply: VoiceMessage; missed: boolean }[];
 }
 
 // Replies picks out what to read aloud: the last word of each turn that a
@@ -44,7 +45,7 @@ export class Replies {
     for (const [turn, { last, missed }] of this.turns) {
       if (!last || (chat.working && chat.turn === turn)) continue;
       this.turns.delete(turn);
-      over.push(missed ? {} : { reply: last });
+      over.push({ reply: last, missed });
     }
     return { progress, over };
   }

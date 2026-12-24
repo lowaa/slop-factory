@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { MemoryStore } from "@slop-factory/storage";
 import { StreamError, type Readiness } from "@slop-factory/voice";
-import { expect, waitFor } from "storybook/test";
+import { expect, waitFor, within } from "storybook/test";
 import { Example } from "../test/example";
 import { snapshot } from "../test/fixtures";
 import { idle, reply, said, type VoiceBench } from "../test/voice";
@@ -233,23 +234,97 @@ const gettingReady: Readiness = { status: "not_ready", components: [{ kind: "tra
 export const GettingReady: StoryObj = story(async ({ canvas }) => {
   await expect(await canvas.findByText(/Voice is getting ready/)).toBeVisible();
   await expect(canvas.queryByRole("button", { name: "Hold to talk" })).toBeNull();
-  await expect(canvas.getByRole("link", { name: "Type instead" })).toHaveAttribute("href", "/?view=chat&chat=7");
+  await expect(canvas.getByRole("link", { name: "Open in Conversations" })).toHaveAttribute("href", "/?view=chat&chat=7");
   bench.readiness = { status: "ready", handsFree: true };
   bench.desk.readiness.recheck();
   await expect(await talkButton(canvas)).toBeVisible();
 }, b => { b.readiness = gettingReady; });
 
-export const Lost: StoryObj = story(async ({ canvas }) => {
+const down: Readiness = { status: "unreachable" };
+
+const lost: StoryObj["play"] = async ({ canvas }) => {
   await connected(canvas);
-  bench.readiness = { status: "unreachable" };
+  bench.readiness = down;
   await bench.stream.receive(new StreamError("lost", "gone"));
   await expect(await canvas.findByText(/The connection to Slop Voice was lost. Can’t reach Slop Voice/)).toBeVisible();
+  await expect(canvas.queryByRole("button", { name: "Hold to talk" })).toBeNull();
   await expect(canvas.getByText("Two findings are left.")).toBeInTheDocument();
-  bench.readiness = { status: "ready", handsFree: true };
-  bench.desk.readiness.recheck();
-  await expect(await canvas.findByText(/Hold the button to connect again/)).toBeVisible();
-});
+  await expect(canvas.getByRole("textbox", { name: "Type to Review component" })).not.toHaveFocus();
+};
+export const Lost: StoryObj = story(lost);
 export const MobileLost: StoryObj = variants(Lost).mobile;
+export const DarkLost: StoryObj = variants(Lost).dark;
+export const MobileDarkLost: StoryObj = variants(Lost).mobileDark;
+
+const missed = (canvas: Canvas) => within(canvas.getByText("Not spoken").closest("article")!);
+
+// Typed while voice is away, answered, and read aloud once it is back.
+const recovered: StoryObj["play"] = async context => {
+  const { canvas, userEvent } = context;
+  await lost(context);
+  const box = canvas.getByRole("textbox", { name: "Type to Review component" });
+  await userEvent.type(box, "Go on.");
+  await userEvent.click(canvas.getByRole("button", { name: "Send" }));
+  await expect(bench.chat.sent).toMatchObject([{ text: "Go on.", action: "start" }]);
+  await expect(box).toHaveValue("");
+  bench.chat.update({}, [said("10", "Go on."), reply("11", "10", "Both findings are fixed.")]);
+  await expect(await canvas.findByText("Not spoken")).toBeVisible();
+  await expect(canvas.queryByRole("button", { name: "Read aloud" })).toBeNull();
+  await userEvent.type(box, "And the te");
+  bench.readiness = { status: "ready", handsFree: true };
+  const before = bench.transport.streams.length;
+  window.dispatchEvent(new Event("focus"));
+  await waitFor(() => expect(bench.transport.streams).toHaveLength(before + 1));
+  await bench.connect();
+  await expect(await canvas.findByText(/Connected again. The microphone is off/)).toBeVisible();
+  await expect(bench.microphones).toBe(0);
+  await expect(bench.spoken).toEqual([]);
+  await expect(box).toHaveValue("And the te");
+  await expect(canvas.getByRole("button", { name: "Hold to talk" })).toBeVisible();
+  await expect(missed(canvas).getByRole("button", { name: "Read aloud" })).toBeVisible();
+};
+export const Recovered: StoryObj = story(async context => {
+  await recovered(context);
+  const { canvas, userEvent } = context;
+  await userEvent.click(missed(canvas).getByRole("button", { name: "Read aloud" }));
+  await expect(bench.spoken).toEqual(["Both findings are fixed."]);
+  await waitFor(() => expect(canvas.queryByText("Not spoken")).toBeNull());
+});
+export const MobileRecovered: StoryObj = { ...story(recovered), globals: phone };
+export const DarkRecovered: StoryObj = { render: () => <Page dark />, play: recovered };
+export const MobileDarkRecovered: StoryObj = { ...DarkRecovered, globals: phone };
+
+// Its words stay, and wait for the chat.
+export const ChatAway: StoryObj = story(async context => {
+  await lost(context);
+  const { canvas, userEvent } = context;
+  await userEvent.type(canvas.getByRole("textbox", { name: "Type to Review component" }), "Wait.");
+  bench.chat.give({ kind: "status", status: "offline" });
+  await expect(await canvas.findByText(/once the conversation is connected again/)).toBeVisible();
+  await expect(canvas.getByRole("button", { name: "Send" })).toBeDisabled();
+  bench.chat.give({ kind: "status", status: "live" });
+  await waitFor(() => expect(canvas.getByRole("button", { name: "Send" })).toBeEnabled());
+});
+
+const reloaded: StoryObj["play"] = async ({ canvas }) => {
+  await connected(canvas);
+  bench.chat.listeners[1].listen({ kind: "status", status: "live" });
+  await expect(await canvas.findByRole("heading", { name: "Your last message may not have arrived" })).toBeVisible();
+};
+const midSend = () => {
+  const storage = new MemoryStore();
+  storage.set("slop-bot-voice-sending", JSON.stringify([{ chat: "7", requestId: "lost", cursor: "1" }]));
+  return storage;
+};
+export const Reloaded: StoryObj = story(async context => {
+  await reloaded(context);
+  const { canvas, userEvent } = context;
+  await userEvent.click(canvas.getByRole("button", { name: "OK" }));
+  await waitFor(() => expect(canvas.queryByText("Your last message may not have arrived")).toBeNull());
+});
+Reloaded.render = () => <Page storage={midSend()} />;
+export const MobileReloaded: StoryObj = { render: () => <Page storage={midSend()} />, play: reloaded, globals: phone };
+export const MobileDarkReloaded: StoryObj = { render: () => <Page dark storage={midSend()} />, play: reloaded, globals: phone };
 
 export const Archived: StoryObj = story(async ({ canvas }) => {
   await expect(await canvas.findByText(/This conversation is archived/)).toBeVisible();

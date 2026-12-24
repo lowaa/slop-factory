@@ -830,7 +830,8 @@ The microphone needs HTTPS: at a plain HTTP address the page says so.
 - **Replies** to what you said here are read aloud, one for each turn.
   History and replies to typed messages aren't, but **Read aloud** says any of
   them. Talking again or **Stop speaking** silences a reply, and never stops
-  the agent's work.
+  the agent's work. One that should have been read aloud and couldn't be is
+  marked *Not spoken*.
 - **For more of a reply** that was read aloud, use **More detail aloud** or say
   just "give me more detail". It says more of the same reply and asks the agent
   nothing. "Give me more detail about the migration" goes to the agent.
@@ -876,7 +877,8 @@ there once Slop Voice has speech and turn detection.
 - **Mute** turns the microphone off and drops an unfinished sentence. Replies are
   still read aloud.
 - **It ends** with **End hands-free**, when you leave the page or switch to
-  another app, and when the connection is lost. It never starts again by itself.
+  another app, and [when the connection is lost](#when-voice-is-lost), with a
+  falling tone. It never starts again by itself.
   The screen stays on meanwhile, if the browser lets it.
 - While the page asks you something, the microphone is off: answer on screen.
   It is also off while the list of conversations is open.
@@ -888,6 +890,29 @@ next one alone. Prompts waiting behind it are dropped too, and the page says how
 many. If the words may have been misheard, or the turn had only just begun, it
 asks first. "Stop", "cancel" or "quiet" alone only silences the reply, and isn't
 sent to the agent. In answer to a question, "stop" and "cancel" mean no.
+
+### When voice is lost
+
+Losing the connection turns the microphone off and silences playback at once.
+The agent goes on with its work.
+
+- **Type instead** in the box that appears. The same rules apply as to speech,
+  and the reply is read aloud if voice is back by then. The page never clears or
+  sends what you typed. The box goes once you talk again, unless there is text
+  in it.
+- **It connects again by itself,** at first after half a second and then less and
+  less often, up to every half a minute. Coming back to the page or to the
+  network has it try at once. A page out of sight waits until you look.
+- **The microphone stays off** until you hold the button or start hands-free. What
+  was cut off isn't played again.
+- **If only Console is out of reach** for more than ten seconds, the microphone
+  goes off as well, as nobody would get what you say.
+- **If the page is reloaded** while something is being sent, it looks whether
+  that arrived and says so if it didn't. It sends nothing again by itself.
+  Until then the browser's tab keeps which message it was, and never its words.
+- *Can't reach Slop Voice* can mean that it is down, that a gateway wants you to
+  sign in again, or that this address isn't in its `allowed_origins`: a browser
+  can't tell them apart.
 
 ### Voice settings
 
