@@ -334,7 +334,9 @@ func (d *Daemon) build(ctx context.Context) (*lifecycle.Group, error) {
 	}
 	d.transcripts = store.NewLibrary(harnesses, d.archive)
 	d.reviews = reviews.New(&reviews.Options{
-		Store: d.state.Reviews, Agents: d.state.Agents, Repos: d.live, Git: git,
+		Store: d.state.Reviews, Agents: d.state.Agents, Workflow: d.state.Workflow,
+		WorkflowEnabled: func() bool { return d.live.Current().Workflow.Enabled },
+		Repos:           d.live, Git: git,
 		Forges: forges.New(execx.Exec{Timeout: reviews.DefaultTimeout}), Logger: o.Logger, Clock: o.Clock,
 	})
 	wts, err := worktree.NewManager(&worktree.Options{WorkspaceDir: o.Config.WorkspaceDir, Repos: d.live, Git: git, Reviews: d.reviews, Logger: o.Logger})
