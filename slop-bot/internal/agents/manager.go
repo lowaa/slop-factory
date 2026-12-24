@@ -202,8 +202,9 @@ type Manager struct {
 	// slots owns the pool: agents, slot queue, parked agents, starts in
 	// flight, streams and the stop's phase (pool.go).
 	slots *slotScheduler
-	// startBusy, set by tests, runs when a start on the caller's goroutine
-	// (claimStart) finds its ticket's place taken.
+	// startBusy, set by tests, runs when a caller finds its ticket's start
+	// in flight: a start on the caller's goroutine (claimStart), or an
+	// agent's call that waits for its own start (awaitStart).
 	startBusy func(ident.TicketID)
 	// parkChosen, set by tests, runs when a park's agent has had
 	// ParkChosen, before the park reads what came of it.

@@ -663,3 +663,14 @@ func (p *pool) hasRunner(ticket ident.TicketID) bool {
 	}
 	return false
 }
+
+// startSettled is closed once ticket's start in flight settles; nil when
+// none is.
+func (s *slotScheduler) startSettled(ticket ident.TicketID) (settled <-chan struct{}) {
+	s.do(func(p *pool) {
+		if place, ok := p.starting[ticket]; ok {
+			settled = place.settled
+		}
+	})
+	return settled
+}

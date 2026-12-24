@@ -34,6 +34,15 @@ var (
 // Review is the dev/reviewer hand-off: submit for review, approve, or
 // request changes. Action is "submit", "approve" or "request-changes".
 func (m *Manager) Review(ctx context.Context, p ident.Principal, action, pr, note string) error {
+	// An agent's review can come while its own start is still settling: it
+	// is sent its kick-off before the start's last steps. It waits for them
+	// rather than be refused as still starting; one whose start fails is
+	// then refused as not running.
+	if !p.IsUser() && p.Valid() {
+		if err := m.awaitStart(ctx, p.Ticket); err != nil {
+			return err
+		}
+	}
 	r, a, t, wf, err := m.reviewTarget(ctx, p)
 	if err != nil {
 		return err
