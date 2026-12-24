@@ -7,7 +7,7 @@ require (
 	github.com/creack/pty v1.1.24
 	github.com/google/uuid v1.6.0
 	github.com/lowaa/go-server-kit v0.12.0
-	github.com/lowaa/slop-factory/ticketing v0.0.0-20261224090915-6536a9d78c7f
+	github.com/lowaa/slop-factory/ticketing v0.0.0-20261224095046-a356196e6d45
 	github.com/stretchr/testify v1.12.1
 	golang.org/x/sys v0.51.0
 	golang.org/x/term v0.48.0
