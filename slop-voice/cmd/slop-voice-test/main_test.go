@@ -18,6 +18,7 @@ func TestItServesUntilStopped(t *testing.T) {
 	ctx, stop := context.WithCancel(t.Context())
 	stop()
 	require.Zero(t, run(ctx, []string{"--config", path, "--page", t.TempDir(), "--renew", "1s", "--heard", "one", "--heard", "two"}))
+	require.Zero(t, run(t.Context(), []string{"--config", path, "config", "check"}))
 	require.Equal(t, 1, run(t.Context(), []string{"--config", path + ".missing"}))
 	require.Equal(t, 2, run(t.Context(), []string{"--renew", "soon"}))
 }

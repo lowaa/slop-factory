@@ -33,6 +33,15 @@ var (
 	ErrBusy = errors.New("another command is installing or removing it")
 )
 
+// DownloadError is a file that couldn't be fetched and kept.
+type DownloadError struct {
+	File string
+	Err  error
+}
+
+func (e *DownloadError) Error() string { return e.File + ": " + e.Err.Error() }
+func (e *DownloadError) Unwrap() error { return e.Err }
+
 // Options configures New.
 type Options struct {
 	Dir   string
@@ -321,7 +330,7 @@ func (s *Store) install(ctx context.Context, m *config.Model, progress Progress)
 	made := &manifest{InstalledAt: s.clock.Now().UTC()}
 	for _, f := range m.Files {
 		if err := s.download(ctx, f, filepath.Join(dir, f.Name), progress); err != nil {
-			return fmt.Errorf("%s: %w", f.Name, err)
+			return &DownloadError{File: f.Name, Err: err}
 		}
 		made.Files = append(made.Files, f)
 	}

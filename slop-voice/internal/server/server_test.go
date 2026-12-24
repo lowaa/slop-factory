@@ -32,7 +32,7 @@ func TestRoutes(t *testing.T) {
 	answer := &service.Readiness{Components: map[config.Kind]*service.Component{
 		config.Synthesis: {State: service.Failed, Reason: provider.ReasonTimeout},
 	}}
-	h := server.New(health(func() *service.Readiness { return answer }), http.NotFoundHandler(), slog.DiscardHandler)
+	h := server.New(health(func() *service.Readiness { return answer }), http.NotFoundHandler(), http.NotFoundHandler(), slog.DiscardHandler)
 	assert.Equal(t, http.StatusOK, get(t, h, http.MethodGet, "/healthz").Code)
 	w := get(t, h, http.MethodGet, "/readyz")
 	assert.Equal(t, http.StatusServiceUnavailable, w.Code)
@@ -47,7 +47,7 @@ func TestRoutes(t *testing.T) {
 func TestAPanicsValueIsntLogged(t *testing.T) {
 	t.Parallel()
 	var logs bytes.Buffer
-	h := server.New(health(func() *service.Readiness { panic("MARKER") }), http.NotFoundHandler(), slog.NewTextHandler(&logs, nil))
+	h := server.New(health(func() *service.Readiness { panic("MARKER") }), http.NotFoundHandler(), http.NotFoundHandler(), slog.NewTextHandler(&logs, nil))
 	assert.Equal(t, http.StatusInternalServerError, get(t, h, http.MethodGet, "/readyz").Code)
 	assert.Contains(t, logs.String(), "panic recovered")
 	assert.NotContains(t, logs.String(), "MARKER")

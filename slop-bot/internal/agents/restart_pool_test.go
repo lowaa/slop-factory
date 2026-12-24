@@ -81,10 +81,16 @@ func (f *fixture) restartMidTurn(agentsIn []ident.Principal, between func()) []*
 		f.cursor = latest
 		f.hooks.set(func(h *harnessHooks) {
 			h.adopt = func(ctx context.Context, id ident.AgentID, known string) (harness.Conversation, error) {
-				if err := byID[id].adoption.pass(ctx); err != nil {
+				s, ok := byID[id]
+				if !ok {
+					// An agent started since: the test's cleanup ends the
+					// fakes before the manager, which then recovers it.
+					return nil, harness.ErrNoSession
+				}
+				if err := s.adoption.pass(ctx); err != nil {
 					return nil, err
 				}
-				ws := &harness.Workspace{Agent: id, Ticket: byID[id].Ticket, Dir: f.t.TempDir(), Env: map[string]string{}}
+				ws := &harness.Workspace{Agent: id, Ticket: s.Ticket, Dir: f.t.TempDir(), Env: map[string]string{}}
 				faketest.FakeEnv(ws.Env)
 				conv, err := f.fakeHarness().Start(ctx, ws, &harness.ConversationRef{Harness: fake.Name, Driver: fake.Driver, ID: known})
 				if err != nil {

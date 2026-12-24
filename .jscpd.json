@@ -12,6 +12,7 @@
     "**/dist/**",
     "slop-bot/internal/api/gen/**",
     "slop-bot/internal/webapi/gen/**",
+    "slop-voice/api/gen/**",
     "ticketing/api/gen/**",
     "**/*_test.go",
     "**/*.test.ts",

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"maps"
 	"net/url"
 	"slices"
@@ -15,10 +14,11 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-voice/internal/config"
 	"github.com/lowaa/slop-factory/slop-voice/internal/devices"
+	"github.com/lowaa/slop-factory/slop-voice/internal/manage"
 	"github.com/lowaa/slop-factory/slop-voice/internal/models"
 )
 
-// modelCommands work on the files alone, whether or not the service runs.
+// modelCommands word what package manage does, whether or not the service runs.
 type modelCommands struct {
 	*app
 	asJSON bool
@@ -44,91 +44,70 @@ type result struct {
 	Error  string `json:"error,omitempty"`
 }
 
-// each runs do on every name, and fails if any did. One model's trouble
-// doesn't keep the others from their turn, except when the user stops it.
-func (m *modelCommands) each(c *cobra.Command, names []string, do func(name string) (string, error)) error {
-	results := []*result{}
-	failed := 0
-	for _, name := range names {
-		done, err := do(name)
-		r := &result{Model: name, Result: done}
-		if err != nil {
-			failed++
-			r.Result, r.Error = "failed", err.Error()
-			done = r.Error
-		}
-		results = append(results, r)
-		if !m.asJSON {
-			c.Printf("%s: %s\n", name, done)
-		}
-		if c.Context().Err() != nil {
-			break
-		}
+// did words what was done. The rest is worded by outcome.
+var did = map[manage.Result]string{
+	manage.Installed:    "installed",
+	manage.Already:      "already installed, and its files are intact",
+	manage.Updated:      "updated, from the next `slop-voice config reload` or restart",
+	manage.UpToDate:     "up to date",
+	manage.Uncatalogued: "no longer in the catalogue, so there is nothing newer",
+	manage.Intact:       "intact",
+	manage.Removed:      "removed",
+	manage.Failed:       "failed",
+}
+
+// advise words what went wrong with a model, with the command that would help.
+func advise(o *manage.Outcome) string {
+	name, err := o.Model, o.Err
+	var leftover *manage.LeftoverError
+	switch {
+	case errors.As(err, &leftover):
+		return did[o.Result] + ", but " + err.Error()
+	case errors.Is(err, manage.ErrUnknownModel):
+		return err.Error() + ": `slop-voice model list` shows them"
+	case errors.Is(err, manage.ErrNothingToUpdate):
+		return err.Error() + ". To install it: slop-voice model install " + name
+	case errors.Is(err, models.ErrDamaged):
+		return err.Error() + ". To replace it: slop-voice model install " + name
+	case errors.Is(err, models.ErrInUse):
+		return err.Error() + ": run `slop-voice config reload` first"
 	}
-	var err error
+	return err.Error()
+}
+
+// operation is one of manage's.
+type operation = func(context.Context, *manage.Request) (*manage.Report, error)
+
+// each runs one of manage's operations on names, says what came of each, and
+// fails if any did.
+func (m *modelCommands) each(c *cobra.Command, names []string, do operation) (*manage.Report, error) {
+	results := []*result{}
+	report, err := do(c.Context(), &manage.Request{
+		Names:    names,
+		Progress: func(model *config.Model) models.Progress { return progress(c, model) },
+		Done: func(o *manage.Outcome) {
+			r := &result{Model: o.Model, Result: did[o.Result]}
+			said := r.Result
+			if o.Err != nil {
+				r.Result, r.Error = did[manage.Failed], advise(o)
+				said = r.Error
+			}
+			results = append(results, r)
+			if !m.asJSON {
+				c.Printf("%s: %s\n", o.Model, said)
+			}
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
 	if m.asJSON {
 		err = printJSON(c, results)
 	}
-	if failed > 0 {
-		err = errors.Join(err, fmt.Errorf("%d of %d failed", failed, len(names)))
+	if failed := report.Failed(); failed > 0 {
+		err = errors.Join(err, fmt.Errorf("%d of %d failed", failed, len(report.Names)))
 	}
-	return errors.Join(c.Context().Err(), err)
-}
-
-// settings is the configuration, or an empty one before there is any: a
-// model may well be installed first.
-func (m *modelCommands) settings() (*config.Config, error) {
-	cfg, err := m.load()
-	if errors.Is(err, fs.ErrNotExist) {
-		return config.Parse(nil, m.source())
-	}
-	return cfg, err
-}
-
-// expand is names with each preset replaced by its models.
-func expand(cat *config.Catalogue, names []string) []string {
-	var all []string
-	for _, name := range names {
-		add := []string{name}
-		if p := cat.Presets[name]; p != nil && cat.Models[name] == nil {
-			add = p.Models
-		}
-		for _, n := range add {
-			if !slices.Contains(all, n) {
-				all = append(all, n)
-			}
-		}
-	}
-	return all
-}
-
-// find is the model called name, or why there is none.
-func find(cfg *config.Config, name string) (*config.Model, error) {
-	if model := cfg.Catalogue().Models[name]; model != nil {
-		return model, nil
-	}
-	for _, kind := range config.Kinds() {
-		for _, p := range cfg.Profiles(kind) {
-			if p.Model == name && p.Endpoint.Host() != "" {
-				return nil, fmt.Errorf("belongs to the server at %s, which looks after its own models", p.Endpoint.Host())
-			}
-		}
-	}
-	return nil, errors.New("no such model: `slop-voice model list` shows them")
-}
-
-// users are the profiles that have model: only those in use, or all.
-func users(cfg *config.Config, model string, inUse bool) []string {
-	var found []string
-	for _, kind := range config.Kinds() {
-		for _, name := range slices.Sorted(maps.Keys(cfg.Profiles(kind))) {
-			p := cfg.Profiles(kind)[name]
-			if p.Model == model && p.Endpoint.Host() == "" && (!inUse || slices.Contains(cfg.InUse(kind), p)) {
-				found = append(found, string(kind)+"."+name)
-			}
-		}
-	}
-	return found
+	return report, errors.Join(c.Context().Err(), err)
 }
 
 type listed struct {
@@ -147,17 +126,30 @@ type listing struct {
 	Presets map[string]*config.Preset `json:"presets,omitempty"`
 }
 
+// states words a model's state.
+var states = map[manage.State]string{
+	manage.StateNotInstalled: "not installed",
+	manage.StateInstalled:    "installed",
+	manage.StateOutdated:     "update available",
+	manage.StateUncatalogued: "installed, but no longer in the catalogue",
+}
+
 func (m *modelCommands) list() *cobra.Command {
 	return &cobra.Command{
 		Use: "list", Short: "Show the models and presets, and which are installed", Args: cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
-			cfg, err := m.settings()
+			found, err := m.models.List()
 			if err != nil {
 				return err
 			}
-			l, err := m.listing(cfg)
-			if err != nil {
-				return err
+			l := &listing{Models: []*listed{}, Presets: found.Presets}
+			for _, x := range found.Models {
+				row := &listed{Model: x.Name, State: states[x.State], SelectedBy: manage.Strings(x.SelectedBy)}
+				if model := x.Model; model != nil {
+					row.Kind, row.Size, row.Licence = model.Kind, model.Size(), model.Licence
+					row.Description, row.Devices = model.Description, model.Devices
+				}
+				l.Models = append(l.Models, row)
 			}
 			if m.asJSON {
 				return printJSON(c, l)
@@ -165,39 +157,6 @@ func (m *modelCommands) list() *cobra.Command {
 			return l.print(c)
 		},
 	}
-}
-
-func (m *modelCommands) listing(cfg *config.Config) (*listing, error) {
-	cat := cfg.Catalogue()
-	l := &listing{Models: []*listed{}, Presets: cat.Presets}
-	for _, name := range slices.Sorted(maps.Keys(cat.Models)) {
-		model := cat.Models[name]
-		status, err := m.store.Status(model)
-		if err != nil {
-			return nil, err
-		}
-		state := "not installed"
-		switch {
-		case status.Outdated:
-			state = "update available"
-		case status.Installed:
-			state = "installed"
-		}
-		l.Models = append(l.Models, &listed{
-			Model: name, Kind: model.Kind, State: state, Size: model.Size(), Licence: model.Licence,
-			Description: model.Description, Devices: model.Devices, SelectedBy: users(cfg, name, true),
-		})
-	}
-	installed, err := m.store.Installed()
-	if err != nil {
-		return nil, err
-	}
-	for _, name := range installed {
-		if cat.Models[name] == nil {
-			l.Models = append(l.Models, &listed{Model: name, State: "installed, but no longer in the catalogue"})
-		}
-	}
-	return l, nil
 }
 
 func (l *listing) print(c *cobra.Command) error {
@@ -232,38 +191,13 @@ func (m *modelCommands) install() *cobra.Command {
 	return &cobra.Command{
 		Use: "install <model or preset>...", Short: "Download models, without using them yet", Args: cobra.MinimumNArgs(1),
 		RunE: func(c *cobra.Command, names []string) error {
-			cfg, err := m.settings()
-			if err != nil {
-				return err
-			}
-			names = expand(cfg.Catalogue(), names)
-			err = m.each(c, names, func(name string) (string, error) {
-				model, err := find(cfg, name)
-				if err != nil {
-					return "", err
-				}
-				return m.fetch(c, model, "installed")
-			})
-			if !m.asJSON {
-				suggest(c, cfg, names)
+			report, err := m.each(c, names, m.models.Install)
+			if report != nil && !m.asJSON {
+				suggest(c, report.Config, report.Names)
 			}
 			return err
 		},
 	}
-}
-
-func (m *modelCommands) fetch(c *cobra.Command, model *config.Model, done string) (string, error) {
-	fresh, err := m.store.Install(c.Context(), model, progress(c, model))
-	if err != nil {
-		return "", err
-	}
-	if err := m.store.Prune(model); err != nil {
-		return "", fmt.Errorf("%s, but its older version is still there: %w", done, err)
-	}
-	if !fresh {
-		return "already installed, and its files are intact", nil
-	}
-	return done, nil
 }
 
 // progress says what is being downloaded, and how far a large file is.
@@ -295,10 +229,10 @@ func progress(c *cobra.Command, model *config.Model) models.Progress {
 func suggest(c *cobra.Command, cfg *config.Config, names []string) {
 	for _, name := range names {
 		model := cfg.Catalogue().Models[name]
-		if model == nil || len(users(cfg, name, true)) > 0 {
+		if model == nil || len(manage.Users(cfg, name, true)) > 0 {
 			continue
 		}
-		if by := users(cfg, name, false); len(by) > 0 {
+		if by := manage.Users(cfg, name, false); len(by) > 0 {
 			c.Printf("\nto use %s, select %s, and run `slop-voice config reload`\n", name, by[0])
 			continue
 		}
@@ -314,49 +248,8 @@ func suggest(c *cobra.Command, cfg *config.Config, names []string) {
 func (m *modelCommands) verify() *cobra.Command {
 	return &cobra.Command{
 		Use: "verify [model or preset]...", Short: "Check installed models' files against their checksums",
-		RunE: func(c *cobra.Command, names []string) error {
-			cfg, err := m.settings()
-			if err != nil {
-				return err
-			}
-			if names, err = m.named(cfg, names); err != nil {
-				return err
-			}
-			return m.each(c, names, func(name string) (string, error) {
-				model := cfg.Catalogue().Models[name]
-				if model == nil {
-					model = &config.Model{Name: name} // installed, and no longer in the catalogue
-				}
-				return "intact", m.check(c.Context(), cfg, model)
-			})
-		},
+		RunE: m.run(m.models.Verify),
 	}
-}
-
-func (m *modelCommands) check(ctx context.Context, cfg *config.Config, model *config.Model) error {
-	h, err := m.store.Open(model)
-	if errors.Is(err, models.ErrNotInstalled) {
-		if _, unknown := find(cfg, model.Name); unknown != nil {
-			return unknown
-		}
-	}
-	if err != nil {
-		return err
-	}
-	defer h.Close()
-	err = h.Verify(ctx)
-	if errors.Is(err, models.ErrDamaged) {
-		err = fmt.Errorf("%w. To replace it: slop-voice model install %s", err, model.Name)
-	}
-	return err
-}
-
-// named is names' models, or every installed one for none.
-func (m *modelCommands) named(cfg *config.Config, names []string) ([]string, error) {
-	if len(names) > 0 {
-		return expand(cfg.Catalogue(), names), nil
-	}
-	return m.store.Installed()
 }
 
 func (m *modelCommands) update() *cobra.Command {
@@ -364,63 +257,22 @@ func (m *modelCommands) update() *cobra.Command {
 		Use: "update [model or preset]...", Short: "Install the newer versions of installed models",
 		Long: "Install the version that this slop-voice's catalogue, or your configuration, now has of each installed " +
 			"model. A running service uses it from the next `config reload` or restart, and keeps the old one until then.",
-		RunE: func(c *cobra.Command, names []string) error {
-			cfg, err := m.settings()
-			if err != nil {
-				return err
-			}
-			asked := len(names) > 0
-			if names, err = m.named(cfg, names); err != nil {
-				return err
-			}
-			return m.each(c, names, func(name string) (string, error) {
-				model, err := find(cfg, name)
-				if err != nil {
-					if !asked {
-						return "no longer in the catalogue, so there is nothing newer", nil
-					}
-					return "", err
-				}
-				status, err := m.store.Status(model)
-				if err != nil {
-					return "", err
-				}
-				if !status.Installed {
-					return "", fmt.Errorf("%w. To install it: slop-voice model install %s", models.ErrNotInstalled, name)
-				}
-				if !status.Outdated {
-					return "up to date", m.store.Prune(model)
-				}
-				return m.fetch(c, model, "updated, from the next `slop-voice config reload` or restart")
-			})
-		},
+		RunE: m.run(m.models.Update),
 	}
 }
 
 func (m *modelCommands) remove() *cobra.Command {
 	return &cobra.Command{
 		Use: "remove <model or preset>...", Short: "Delete installed models that nothing uses", Args: cobra.MinimumNArgs(1),
-		RunE: func(c *cobra.Command, names []string) error {
-			cfg, err := m.settings()
-			if err != nil {
-				return err // whether it is selected can't be told
-			}
-			return m.each(c, expand(cfg.Catalogue(), names), func(name string) (string, error) {
-				if by := users(cfg, name, true); len(by) > 0 {
-					return "", fmt.Errorf("used by %s: take that out of selected and offered first", strings.Join(by, ", "))
-				}
-				err := m.store.Remove(name)
-				switch {
-				case errors.Is(err, models.ErrInUse):
-					return "", fmt.Errorf("%w: run `slop-voice config reload` first", err)
-				case errors.Is(err, models.ErrNotInstalled):
-					if _, unknown := find(cfg, name); unknown != nil {
-						return "", unknown
-					}
-				}
-				return "removed", err
-			})
-		},
+		RunE: m.run(m.models.Remove),
+	}
+}
+
+// run is a command that does nothing but do.
+func (m *modelCommands) run(do operation) func(*cobra.Command, []string) error {
+	return func(c *cobra.Command, names []string) error {
+		_, err := m.each(c, names, do)
+		return err
 	}
 }
 

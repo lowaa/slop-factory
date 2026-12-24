@@ -1,0 +1,421 @@
+syntax = "proto3";
+
+// Package adminv1 is how an administrator looks after a running
+// Slop Voice from another program or page. slop-voice/docs/administration.md
+// has who may call it, what each refusal means, and what is never in it.
+//
+// It is a package of its own so that a gateway's rule for slopvoice.v1, which
+// is for everyone who may talk, never lets anyone in here.
+package slopvoice.admin.v1;
+
+import "google/protobuf/timestamp.proto";
+import "slopvoice/v1/voice.proto";
+
+option go_package = "github.com/lowaa/slop-factory/slop-voice/api/gen/slopvoice/admin/v1;adminv1";
+
+// AdminService needs the admin key on every call. None of its methods may be
+// called with GET, or be served without that check.
+service AdminService {
+  // GetHealth is how each provider in use is doing now.
+  rpc GetHealth(GetHealthRequest) returns (GetHealthResponse);
+  // GetConfiguration is what the service runs with, which the file may no
+  // longer say.
+  rpc GetConfiguration(GetConfigurationRequest) returns (GetConfigurationResponse);
+  // CheckConfiguration reads the file as it is now and changes nothing. An
+  // invalid file is an answer, not an error.
+  rpc CheckConfiguration(CheckConfigurationRequest) returns (CheckConfigurationResponse);
+  // GetHardware is the graphics cards, and what uses them.
+  rpc GetHardware(GetHardwareRequest) returns (GetHardwareResponse);
+  // ListModels is the models that Slop Voice can install and run itself.
+  rpc ListModels(ListModelsRequest) returns (ListModelsResponse);
+
+  // The rest start a job and answer at once. The job goes on if the caller
+  // leaves.
+
+  // ReloadConfiguration takes up the file. If anything is wrong the job fails
+  // and the service goes on as it was.
+  rpc ReloadConfiguration(ReloadConfigurationRequest) returns (ReloadConfigurationResponse);
+  // InstallModels downloads models without using them.
+  rpc InstallModels(InstallModelsRequest) returns (InstallModelsResponse);
+  // VerifyModels compares installed files with their checksums.
+  rpc VerifyModels(VerifyModelsRequest) returns (VerifyModelsResponse);
+  // UpdateModels installs the catalogue's version of installed models. A
+  // reload then uses it.
+  rpc UpdateModels(UpdateModelsRequest) returns (UpdateModelsResponse);
+  // RemoveModels deletes models that nothing uses or selects.
+  rpc RemoveModels(RemoveModelsRequest) returns (RemoveModelsResponse);
+
+  rpc GetJob(GetJobRequest) returns (GetJobResponse);
+  // ListJobs is what is running and what finished lately, the newest first.
+  rpc ListJobs(ListJobsRequest) returns (ListJobsResponse);
+  // CancelJob asks a job to stop, which may take a moment. What it has done
+  // stays done. One that has finished is answered as it is.
+  rpc CancelJob(CancelJobRequest) returns (CancelJobResponse);
+}
+
+// ProfileRef names a profile of the configuration.
+message ProfileRef {
+  // As in slopvoice.v1.Component.
+  string kind = 1;
+  string name = 2;
+}
+
+message GetHealthRequest {}
+
+message GetHealthResponse {
+  // Whether voice can be used, as in slopvoice.v1.GetReadinessResponse.
+  bool ready = 1;
+  // One for each profile that is selected or offered, a kind's selected one
+  // first, and one for each kind that is off.
+  repeated ProviderHealth providers = 2;
+}
+
+message ProviderHealth {
+  slopvoice.v1.Component component = 1;
+  // Blank for a kind that is off.
+  string profile = 2;
+  // Otherwise it is only offered, and doesn't count for ready.
+  bool selected = 3;
+}
+
+message GetConfigurationRequest {}
+
+message GetConfigurationResponse {
+  Configuration configuration = 1;
+}
+
+message CheckConfigurationRequest {}
+
+message CheckConfigurationResponse {
+  // What is wrong. If there is anything, nothing else here is set.
+  repeated ConfigurationProblem problems = 1;
+  // What a reload would take up.
+  Configuration configuration = 2;
+  // Settings that differ from the running service's and that only a restart
+  // takes up, such as listen.
+  repeated string needs_restart = 3;
+}
+
+// ConfigurationProblem is where the file is wrong. What is wrong there is
+// only for `slop-voice config check` to say, as that can quote a key pasted
+// into the wrong place.
+message ConfigurationProblem {
+  // Such as synthesis.kokoro.voices. Blank if that can't be told.
+  string setting = 1;
+  // Unset if it isn't known.
+  optional int32 line = 2;
+}
+
+// Configuration is what an administrator may see of the settings. Where a
+// credential, a file or somebody's own words are, it only says that they are
+// there.
+message Configuration {
+  bool local_only = 1;
+  // One for each kind.
+  repeated KindSettings kinds = 2;
+  int32 vocabulary_count = 3;
+  // How a new conversation is spoken. Its options.names is never set.
+  slopvoice.v1.SpokenDefaults defaults = 4;
+}
+
+message KindSettings {
+  // As in slopvoice.v1.Component.
+  string kind = 1;
+  // The profile of a conversation that hasn't chosen. Blank for off.
+  string selected = 2;
+  // All that there are, in use or not.
+  repeated Profile profiles = 3;
+  // The profiles that a conversation may choose instead.
+  repeated string offered = 4;
+}
+
+message Profile {
+  string name = 1;
+  string adapter = 2;
+  string model = 3;
+  Destination destination = 4;
+  bool credential_configured = 5;
+  // cpu, gpu or gpu:<number>. Blank for a profile with an endpoint.
+  string device = 6;
+  // For synthesis, the default first.
+  repeated string voices = 7;
+  int32 pronunciation_count = 8;
+  int32 timeout_ms = 9;
+  // For detection. Unset where it doesn't apply, as for the three below.
+  optional double threshold = 10;
+  optional int32 min_speech_ms = 11;
+  optional int32 pause_ms = 12;
+  optional int32 max_pause_ms = 13;
+}
+
+// Destination is where a profile's voice and conversation data goes.
+message Destination {
+  // It leaves the machine that Slop Voice runs on. Say so wherever the
+  // profile is shown.
+  bool off_host = 1;
+  // The endpoint's host and port alone. Blank for a model run here. With
+  // off_host it can still be this machine, if what answers there passes the
+  // data on.
+  string host = 2;
+}
+
+message GetHardwareRequest {}
+
+message GetHardwareResponse {
+  // Empty if there is none: models then run on the CPU.
+  repeated GraphicsCard graphics_cards = 1;
+}
+
+message GraphicsCard {
+  // As in a profile's gpu:<number>.
+  int32 number = 1;
+  string vendor = 2;
+  // The PCI vendor and device, such as 1002:7550.
+  string pci_id = 3;
+  // Unset where the driver doesn't say, as for the next.
+  optional int64 memory_bytes = 4;
+  // Used by any program, not only Slop Voice.
+  optional int64 memory_used_bytes = 5;
+  // Plain gpu means this card. No card has it if that isn't clear.
+  bool default = 6;
+  // The running service's profiles whose model Slop Voice runs on it. A server
+  // behind an endpoint may use the card too, which only the memory shows.
+  repeated ProfileRef used_by = 7;
+}
+
+message ListModelsRequest {}
+
+message ListModelsResponse {
+  repeated Model models = 1;
+  repeated Preset presets = 2;
+}
+
+enum ModelState {
+  MODEL_STATE_UNSPECIFIED = 0;
+  MODEL_STATE_NOT_INSTALLED = 1;
+  MODEL_STATE_INSTALLED = 2;
+  // Installed, and the catalogue has another version.
+  MODEL_STATE_OUTDATED = 3;
+  // Installed, but no longer in the catalogue. Only its name is known.
+  MODEL_STATE_UNCATALOGUED = 4;
+}
+
+message Model {
+  string name = 1;
+  // As in slopvoice.v1.Component.
+  string kind = 2;
+  string adapter = 3;
+  ModelState state = 4;
+  int64 size_bytes = 5;
+  string licence = 6;
+  string description = 7;
+  // What it can run on: cpu, gpu.
+  repeated string devices = 8;
+  repeated string voices = 9;
+  // Profiles that the file, as it is now, selects or offers and that use the
+  // model. It can't be removed while there are any.
+  repeated ProfileRef selected_by = 10;
+}
+
+// Preset is models to install together. Its name goes where a model's does.
+message Preset {
+  string name = 1;
+  string description = 2;
+  repeated string models = 3;
+}
+
+// Each request that starts a job has a request_id: the caller's own, new for
+// each thing the user asks for, of 1 to 64 letters, digits and dashes. If the
+// answer is lost, sending the same request again gets the job that it
+// started. The id with a different request is refused.
+//
+// A name that couldn't be a model's, as config checks them, is refused before a
+// job starts, and so are more than 100. An unknown one is that model's outcome.
+
+message ReloadConfigurationRequest {
+  string request_id = 1;
+}
+
+message ReloadConfigurationResponse {
+  Job job = 1;
+}
+
+message InstallModelsRequest {
+  string request_id = 1;
+  // Models or presets, at least one.
+  repeated string names = 2;
+}
+
+message InstallModelsResponse {
+  Job job = 1;
+}
+
+message VerifyModelsRequest {
+  string request_id = 1;
+  // Models or presets. None is every installed model.
+  repeated string names = 2;
+}
+
+message VerifyModelsResponse {
+  Job job = 1;
+}
+
+message UpdateModelsRequest {
+  string request_id = 1;
+  // Models or presets. None is every installed model.
+  repeated string names = 2;
+}
+
+message UpdateModelsResponse {
+  Job job = 1;
+}
+
+message RemoveModelsRequest {
+  string request_id = 1;
+  // Models or presets, at least one.
+  repeated string names = 2;
+}
+
+message RemoveModelsResponse {
+  Job job = 1;
+}
+
+message GetJobRequest {
+  string id = 1;
+}
+
+message GetJobResponse {
+  Job job = 1;
+}
+
+message ListJobsRequest {}
+
+message ListJobsResponse {
+  repeated Job jobs = 1;
+}
+
+message CancelJobRequest {
+  string id = 1;
+}
+
+message CancelJobResponse {
+  Job job = 1;
+}
+
+enum JobKind {
+  JOB_KIND_UNSPECIFIED = 0;
+  JOB_KIND_RELOAD = 1;
+  JOB_KIND_INSTALL = 2;
+  JOB_KIND_VERIFY = 3;
+  JOB_KIND_UPDATE = 4;
+  JOB_KIND_REMOVE = 5;
+}
+
+enum JobState {
+  JOB_STATE_UNSPECIFIED = 0;
+  JOB_STATE_RUNNING = 1;
+  JOB_STATE_SUCCEEDED = 2;
+  // Some or all of it failed. For models, each outcome says how it went.
+  JOB_STATE_FAILED = 3;
+  JOB_STATE_CANCELLED = 4;
+}
+
+// Job is work that goes on after the call that started it. The service
+// forgets all jobs when it stops, and the oldest finished ones in time.
+message Job {
+  string id = 1;
+  JobKind kind = 2;
+  JobState state = 3;
+  google.protobuf.Timestamp started_at = 4;
+  google.protobuf.Timestamp finished_at = 5;
+  // Names as they were asked for.
+  repeated string names = 6;
+  // The latest download, for install and update.
+  Download download = 7;
+  // What has come of each model so far.
+  repeated ModelOutcome outcomes = 8;
+  // For a reload that succeeded.
+  ReloadResult reload = 9;
+  // Why the job as a whole failed.
+  JobFailure failure = 10;
+}
+
+message Download {
+  string model = 1;
+  int64 received_bytes = 2;
+  int64 total_bytes = 3;
+}
+
+enum ModelResult {
+  MODEL_RESULT_UNSPECIFIED = 0;
+  MODEL_RESULT_FAILED = 1;
+  MODEL_RESULT_INSTALLED = 2;
+  // Its files are intact, so nothing was downloaded.
+  MODEL_RESULT_ALREADY_INSTALLED = 3;
+  MODEL_RESULT_UPDATED = 4;
+  MODEL_RESULT_UP_TO_DATE = 5;
+  // Installed, but no longer in the catalogue, so nothing newer is known.
+  MODEL_RESULT_UNCATALOGUED = 6;
+  MODEL_RESULT_INTACT = 7;
+  MODEL_RESULT_REMOVED = 8;
+}
+
+message ModelOutcome {
+  string model = 1;
+  ModelResult result = 2;
+  // For FAILED, a fixed code (docs/administration.md, "Failures").
+  string failure = 3;
+  // For the failure selected, by which profiles.
+  repeated ProfileRef selected_by = 4;
+  // It worked, but the version it replaces couldn't be deleted. The next
+  // install or update tries again.
+  bool old_version_left = 5;
+}
+
+enum ProfileChange {
+  PROFILE_CHANGE_UNSPECIFIED = 0;
+  // New or changed, and loaded.
+  PROFILE_CHANGE_LOADED = 1;
+  // The same provider goes on.
+  PROFILE_CHANGE_KEPT = 2;
+  // The kind has no profile selected.
+  PROFILE_CHANGE_OFF = 3;
+}
+
+message ReloadResult {
+  // One for each profile that is selected or offered, and one for each kind
+  // that is off.
+  repeated AppliedProfile profiles = 1;
+  // As in CheckConfigurationResponse.
+  repeated string needs_restart = 2;
+}
+
+message AppliedProfile {
+  // As in slopvoice.v1.Component.
+  string kind = 1;
+  ProfileChange change = 2;
+  // Blank for OFF.
+  string profile = 3;
+  // For KEPT, why the provider isn't ready at the moment, if it isn't: as in
+  // slopvoice.v1.Component.
+  string reason = 4;
+}
+
+message JobFailure {
+  // A fixed code (docs/administration.md, "Failures").
+  string code = 1;
+  // For the code configuration_invalid.
+  repeated ConfigurationProblem problems = 2;
+  // For the code providers_failed.
+  repeated ProviderProblem providers = 3;
+}
+
+// ProviderProblem is a profile that kept a reload from being applied.
+message ProviderProblem {
+  ProfileRef profile = 1;
+  string model = 2;
+  // As in slopvoice.v1.Component.
+  string reason = 3;
+  // The HTTP status that an endpoint refused with, or 0.
+  int32 http_status = 4;
+}
