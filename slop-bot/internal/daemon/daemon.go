@@ -106,6 +106,10 @@ type Options struct {
 	// StopTimeout bounds the shutdown; 0 is StopTimeout. Tests shorten it to
 	// see what a drain past its deadline does.
 	StopTimeout time.Duration
+	// StartTimeout bounds starting one agent (agents.Options.StartTimeout);
+	// 0 is agents.DefaultStartTimeout. Tests on a sped-up clock lengthen it
+	// to the wall's.
+	StartTimeout time.Duration
 }
 
 // Daemon is the running slop-bot. Run builds it in two phases: it opens
@@ -470,7 +474,7 @@ func (d *Daemon) build(ctx context.Context) (*lifecycle.Group, error) {
 		Config: d.live, Concurrency: d.live, Paths: o.Paths, State: d.state, Tickets: d.tickets,
 		RequireAssignment: d.backend.User != "", CursorKey: d.backend.CursorKey, Machine: d.machine, Harnesses: harnesses, Worktrees: wts, User: d.user, Logger: o.Logger,
 		Clock: o.Clock, CLI: o.CLIPath, CLIReference: o.CLIReference, Transcripts: d.transcripts,
-		Credentials: control.AgentTokens{}, Reviews: d.reviews, Projects: projects,
+		Credentials: control.AgentTokens{}, Reviews: d.reviews, Projects: projects, StartTimeout: o.StartTimeout,
 	}); err != nil {
 		return nil, err
 	}

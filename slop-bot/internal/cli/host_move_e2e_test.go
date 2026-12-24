@@ -38,7 +38,7 @@ func newRepoHost(t *testing.T, srv *ticketservertest.Server, name, remote string
 	}
 	cfg := serverConfig(name, srv.URL(), srv.TokenFile("ada", machine)) +
 		"workspace_dir: " + ws + "\nrepos: [{name: app, path: " + repo + "}]\n"
-	return &repoHost{host: &host{e2e: newE2EFrom(t, h, cfg, newFastClock()), name: name, machine: machine}, ws: ws}
+	return &repoHost{host: &host{e2e: newFastE2E(t, h, cfg), name: name, machine: machine}, ws: ws}
 }
 
 func (h *repoHost) worktree(ticket string) string { return filepath.Join(h.ws, "t"+ticket+"-app") }

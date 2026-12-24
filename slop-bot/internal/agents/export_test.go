@@ -296,3 +296,6 @@ func (m *Manager) EndAgentForTest(ctx context.Context, id ident.AgentID, reason 
 	m.endNow(ctx, a, agentfsm.End{Forced: true, Reason: reason})
 	return nil
 }
+
+// IsStarting reports whether a start of ticket's agent is in flight.
+func (m *Manager) IsStarting(ticket ident.TicketID) bool { return m.isStarting(ticket) }

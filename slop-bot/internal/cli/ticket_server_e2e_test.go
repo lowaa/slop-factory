@@ -16,6 +16,7 @@ import (
 
 	"github.com/lowaa/slop-factory/harness/fake"
 	"github.com/lowaa/slop-factory/harness/testwait"
+	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state/statetest"
@@ -40,6 +41,16 @@ func (c fastClock) NewTicker(d time.Duration) clock.Ticker {
 	return clock.Real{}.NewTicker(d)
 }
 
+// newFastE2E is newE2EFrom on a fastClock. An agent's start keeps the
+// default start timeout in the wall's time: sped up, it would be seconds,
+// which a busy machine running every suite at once can take to start one,
+// and the start would be given up on.
+func newFastE2E(t *testing.T, h *harness, cfg string) *e2e {
+	t.Helper()
+	h.startTimeout = agents.DefaultStartTimeout * speedUp
+	return newE2EFrom(t, h, cfg, newFastClock())
+}
+
 // host is one machine's slop-bot, with a home, state and fakes of its own.
 type host struct {
 	*e2e
@@ -52,7 +63,7 @@ func newHost(t *testing.T, srv *ticketservertest.Server, name string, provides .
 	h := newHarness(t)
 	machine := machineID(t, h)
 	cfg := serverConfig(name, srv.URL(), srv.TokenFile("ada", machine), provides...)
-	return &host{e2e: newE2EFrom(t, h, cfg, newFastClock()), name: name, machine: machine}
+	return &host{e2e: newFastE2E(t, h, cfg), name: name, machine: machine}
 }
 
 func serverConfig(name, url, tokenFile string, provides ...string) string {

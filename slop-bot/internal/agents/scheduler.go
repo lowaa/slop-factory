@@ -679,6 +679,8 @@ func (m *Manager) eligible(ctx context.Context, rows *teamflow.Rows) (ts []*tick
 	}
 	ts = slices.DeleteFunc(ts, func(t *tickets.Ticket) bool { return taken[t.ID] })
 	ts = slices.DeleteFunc(ts, func(t *tickets.Ticket) bool { return m.abandonExhaustedReview(ctx, rows, t) })
+	retries := m.startRetries(ctx, ts)
+	ts = slices.DeleteFunc(ts, func(t *tickets.Ticket) bool { return retries[t.ID] })
 	moved, err = m.moved(ctx, rows, ts, cordoned)
 	if err != nil {
 		return nil, nil
