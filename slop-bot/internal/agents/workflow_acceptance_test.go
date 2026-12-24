@@ -360,39 +360,93 @@ func TestBlockedWorkflowTaskDoesNotSpawnOrAdvance(t *testing.T) {
 	assert.Equal(t, tickets.StatusInProgress, f.ticket(tk.ID).Status)
 }
 
-// The workflow can be attached to a blocked ticket whose agent is already
-// starting. The start is refused, but nothing in the ticket is wrong: it
-// waits, and starts once it is unblocked.
+// A blocker that arrives while a ticket's agent starts refuses the start's
+// move to in_progress. Nothing in the ticket is wrong: no later pass claims
+// it while it is blocked, and it starts once it is unblocked.
 func TestATicketBlockedAsItStartsWaitsForItsBlocker(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, roleCfg)
 	ctx := f.ctx()
 	user := ident.UserPrincipal()
-	blocker := f.unassigned("blocker")
+	held, late := f.unassigned("held"), f.unassigned("late")
+	// Filed blocked, so no pass can take it before its row is in.
+	tk, err := f.tickets.Create(ctx, user, &tickets.NewTicket{
+		Title: "t", Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusPreparing, BlockedOn: []ident.TicketID{held.ID},
+	})
+	require.NoError(t, err)
+	f.importWorkflow(ctx, &tickets.Workflow{Ticket: tk.ID, Stage: tickets.StageDevReady, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask}})
 	var once sync.Once
 	f.wts.mu.Lock()
 	f.wts.beforeCreate = func(context.Context) error {
 		once.Do(func() {
-			f.importWorkflow(ctx, &tickets.Workflow{Ticket: "2", Stage: tickets.StageDevReady, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask}})
+			_, err := f.tickets.AddBlocker(ctx, user, tk.ID, late.ID)
+			require.NoError(t, err)
 		})
 		return nil
 	}
 	f.wts.mu.Unlock()
-	tk, err := f.tickets.Create(ctx, user, &tickets.NewTicket{
-		Title: "t", Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusPreparing, BlockedOn: []ident.TicketID{blocker.ID},
-	})
+	_, err = f.tickets.RemoveBlocker(ctx, user, tk.ID, held.ID)
 	require.NoError(t, err)
-	require.Equal(t, ident.TicketID("2"), tk.ID)
 	f.await(agents.EventSpawnFailed, heldFor(tk.ID))
+	f.mgr.WaitStarts()
+	// A pass of its own, and any start it began, before looking.
+	f.pass()
 	f.mgr.WaitStarts()
 	assert.Equal(t, tickets.StatusPreparing, f.ticket(tk.ID).Status)
 	assert.Empty(t, f.ticket(tk.ID).ClaimedBy, "another host may start it")
+	assert.Equal(t, 1, f.eventsFor(tk.ID, agents.EventSpawnFailed), "it isn't started again while blocked")
 
-	_, err = f.tickets.RemoveBlocker(ctx, user, tk.ID, blocker.ID)
+	_, err = f.tickets.RemoveBlocker(ctx, user, tk.ID, late.ID)
 	require.NoError(t, err)
 	f.await(agents.EventSpawned, heldFor(tk.ID))
 	f.mgr.WaitStarts()
 	assert.Equal(t, tickets.StatusInProgress, f.ticket(tk.ID).Status)
+}
+
+// A blocked epic's lead would move it to in_progress, which its blockers
+// refuse: it gets no agent and no claim until it is unblocked, and then
+// starts once. Leads don't refine a blocked epic for now.
+func TestABlockedEpicWaitsForItsBlockerThenStartsOnce(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, roleCfg)
+	ctx := f.ctx()
+	user := ident.UserPrincipal()
+	blocker := f.unassigned("blocker")
+	epic, err := f.tickets.Create(ctx, user, &tickets.NewTicket{
+		Title: "epic", Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusPreparing, BlockedOn: []ident.TicketID{blocker.ID},
+	})
+	require.NoError(t, err)
+	f.importWorkflow(ctx, &tickets.Workflow{Ticket: epic.ID, Stage: tickets.StageLeadIntake, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic}})
+	for range 3 {
+		f.pass()
+		f.mgr.WaitStarts()
+	}
+	assert.Empty(t, f.ticket(epic.ID).ClaimedBy, "no claim while blocked")
+	assert.Zero(t, f.eventsFor(epic.ID, agents.EventSpawned)+f.eventsFor(epic.ID, agents.EventSpawnFailed), "no agent while blocked")
+
+	_, err = f.tickets.RemoveBlocker(ctx, user, epic.ID, blocker.ID)
+	require.NoError(t, err)
+	f.await(agents.EventSpawned, heldFor(epic.ID))
+	f.mgr.WaitStarts()
+	f.pass()
+	f.mgr.WaitStarts()
+	assert.Equal(t, 1, f.eventsFor(epic.ID, agents.EventSpawned), "started once")
+	assert.Zero(t, f.eventsFor(epic.ID, agents.EventSpawnFailed))
+	assert.Equal(t, tickets.StatusInProgress, f.ticket(epic.ID).Status)
+}
+
+// eventsFor counts the events of typ on ticket id so far.
+func (f *fixture) eventsFor(id ident.TicketID, typ string) int {
+	f.t.Helper()
+	evs, err := f.state.Events.Recent(context.Background(), 1000, state.EventType(typ))
+	require.NoError(f.t, err)
+	n := 0
+	for i := range evs {
+		if evs[i].Ticket == id {
+			n++
+		}
+	}
+	return n
 }
 
 func TestWorkflowRolesUseTheirConfiguredModels(t *testing.T) {

@@ -805,22 +805,35 @@ func (m *Manager) moved(ctx context.Context, rows *teamflow.Rows, ts []*tickets.
 // hand-off may start its reviewer while the ticket is still blocked, because
 // blockers gate the implementation/merge, not a second pair of eyes; and a
 // task review whose reviewer ended without recording a verdict is workable
-// again so the scheduler starts a fresh reviewer. A workflow task waiting in
-// preparing on a blocker must not start an agent or hold a worker slot. An
-// epic waiting on a human is role=lead, so it is untouched here.
+// again so the scheduler starts a fresh reviewer. A blocked ticket whose
+// role's start would move it to in_progress (a dev at dev_ready, a lead at
+// lead_intake, epics included) must not start an agent or hold a worker
+// slot: blockers refuse that move, so for now a lead doesn't refine a
+// blocked epic either.
 //
 // workable itself requires what this host provides, unless the ticket was
 // moved here, which parked its worktrees on this machine.
-func (m *Manager) blockedWorkflowTask(ctx context.Context, rows *teamflow.Rows, t *tickets.Ticket) bool {
-	if m.flow == nil || t.Status != tickets.StatusPreparing || len(t.BlockedBy) == 0 {
+// blockedStart reports whether t's blockers would refuse its role's start.
+// Such a start fails, gives back its claim and kicks the scheduler, whose
+// next pass claims and starts it again, for as long as the blocker stands.
+// A ticket with no row yet would be filed as an epic at lead_intake.
+func (m *Manager) blockedStart(ctx context.Context, rows *teamflow.Rows, t *tickets.Ticket) bool {
+	if m.flow == nil || len(t.BlockedBy) == 0 || t.Status == tickets.StatusInProgress {
 		return false
 	}
 	wf, err := m.flow.OfRows(ctx, rows, t.ID)
-	return err == nil && wf != nil && wf.Ctx.Kind == tickets.WorkflowTask
+	if err != nil {
+		return false
+	}
+	if wf == nil {
+		return m.cfg().Workflow.Enabled
+	}
+	_, starts := startWorkflowEvent(wf, teamflow.AgentRoleFor(wf), "").(tickets.WorkflowStartWork)
+	return starts
 }
 
 func (m *Manager) isWorkable(ctx context.Context, rows *teamflow.Rows, t *tickets.Ticket, moved bool) bool {
-	if m.blockedWorkflowTask(ctx, rows, t) {
+	if m.blockedStart(ctx, rows, t) {
 		return false
 	}
 	return m.workable(t, moved) || m.reviewNeedsAgent(ctx, rows, t, moved)
