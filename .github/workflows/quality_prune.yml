@@ -51,6 +51,9 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           go: "true"
+      # As in CI, or its coverage would seem to have fallen.
+      - if: matrix.project == 'slop-voice'
+        uses: ./.github/actions/slop_voice_onnx
       - id: slug
         run: echo "slug=${PROJECT//\//-}" >> "${GITHUB_OUTPUT}"
       - run: dev-tools/ci/quality_prune.sh run "${PROJECT}" "${RUNNER_TEMP}/out"

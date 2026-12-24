@@ -432,7 +432,7 @@ provider an engine of its own, so that one crashing on a new model leaves the
 others alone.
 
 `SLOP_VOICE_REAL_ONNX=<directory>` runs the tests of the ONNX engine that need
-the library, from where `engines/onnx.sh <directory>` put it.
+the library, from where `engines/onnx.sh <directory>` put it. CI sets it too.
 
 `internal/speechtest` is a stub speech server for tests, `internal/modeltest`
 made-up models and an engine for them, and `internal/pitest` a stand-in for pi

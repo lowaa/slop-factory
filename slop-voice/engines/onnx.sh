@@ -5,6 +5,8 @@
 #
 #   ./onnx.sh [DIRECTORY]
 #
+# SLOP_VOICE_DOWNLOADS=<directory> keeps the download there, for CI's cache.
+#
 # The version is pinned here, and goes with onnxruntime_go's in go.mod: a newer
 # onnxruntime_go refuses this library. ONNX Runtime 1.29 and later report usage
 # to Microsoft by default on Linux, and 1.28.0 has no code for it. Before an
@@ -28,9 +30,18 @@ tmp="$(mktemp -d "${to}/.onnx.XXXXXX")"
 trap 'rm -rf "${tmp}"' EXIT
 
 name="onnxruntime-linux-x64-${VERSION}"
-curl --proto '=https' --tlsv1.2 -fsSL -o "${tmp}/ort.tgz" \
-  "https://github.com/microsoft/onnxruntime/releases/download/v${VERSION}/${name}.tgz"
+kept="${SLOP_VOICE_DOWNLOADS:+${SLOP_VOICE_DOWNLOADS}/${name}.tgz}"
+if [[ -n "${kept}" && -f "${kept}" ]]; then
+  cp "${kept}" "${tmp}/ort.tgz"
+else
+  curl --proto '=https' --tlsv1.2 -fsSL -o "${tmp}/ort.tgz" \
+    "https://github.com/microsoft/onnxruntime/releases/download/v${VERSION}/${name}.tgz"
+fi
 echo "${SHA256}  ${tmp}/ort.tgz" | sha256sum --check --quiet
+if [[ -n "${kept}" && ! -f "${kept}" ]]; then
+  mkdir -p "${SLOP_VOICE_DOWNLOADS}"
+  cp "${tmp}/ort.tgz" "${kept}"
+fi
 mkdir "${tmp}/ort"
 tar -xzf "${tmp}/ort.tgz" -C "${tmp}/ort" --strip-components=1
 CGO_ENABLED=1 go build -trimpath -o "${tmp}/slop-voice-onnx" ./cmd/slop-voice-onnx
