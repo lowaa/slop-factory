@@ -1,6 +1,7 @@
 package api
 
 import (
+	"maps"
 	"time"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -328,20 +329,16 @@ func DecodeWorkflowActor(a *pb.WorkflowActor) tickets.Actor {
 	return tickets.Actor{Kind: parseActorKind(a.GetKind()), Agent: ident.AgentID(a.GetAgent())}
 }
 
-func encodeWorkflowPR(p tickets.PullRequest) *pb.WorkflowPR {
-	return &pb.WorkflowPR{Id: p.ID, Head: p.Head, Merged: p.Merged, MergedHead: p.MergedHead, Closed: p.Closed}
-}
-
-func decodeWorkflowPR(p *pb.WorkflowPR) tickets.PullRequest {
-	return tickets.PullRequest{ID: p.GetId(), Head: p.GetHead(), Merged: p.GetMerged(), MergedHead: p.GetMergedHead(), Closed: p.GetClosed()}
-}
-
 func encodeWorkflowPRs(prs []tickets.PullRequest) []*pb.WorkflowPR {
-	return mapSlice(prs, encodeWorkflowPR)
+	return mapSlice(prs, func(p tickets.PullRequest) *pb.WorkflowPR {
+		return &pb.WorkflowPR{Id: p.ID, Head: p.Head, Merged: p.Merged, MergedHead: p.MergedHead, Closed: p.Closed}
+	})
 }
 
 func decodeWorkflowPRs(prs []*pb.WorkflowPR) []tickets.PullRequest {
-	return mapSlice(prs, func(p *pb.WorkflowPR) tickets.PullRequest { return decodeWorkflowPR(p) })
+	return mapSlice(prs, func(p *pb.WorkflowPR) tickets.PullRequest {
+		return tickets.PullRequest{ID: p.GetId(), Head: p.GetHead(), Merged: p.GetMerged(), MergedHead: p.GetMergedHead(), Closed: p.GetClosed()}
+	})
 }
 
 // EncodeWorkflowContext and DecodeWorkflowContext carry a tickets.WorkflowCtx.
@@ -361,18 +358,11 @@ func DecodeWorkflowContext(c *pb.WorkflowContext) tickets.WorkflowCtx {
 	if c == nil {
 		return tickets.WorkflowCtx{}
 	}
-	approved := map[string]string(nil)
-	if c.GetApproved() != nil {
-		approved = make(map[string]string, len(c.GetApproved()))
-		for k, v := range c.GetApproved() {
-			approved[k] = v
-		}
-	}
 	return tickets.WorkflowCtx{
 		Kind: tickets.WorkflowKind(c.GetKind()), Lead: ident.AgentID(c.GetLead()),
 		Dev: ident.AgentID(c.GetDev()), Reviewer: ident.AgentID(c.GetReviewer()),
 		Workers: fromStrings[ident.AgentID](c.GetWorkers()), EverStarted: c.GetEverStarted(),
-		PRs: decodeWorkflowPRs(c.GetPrs()), Approved: approved, NoPRReason: c.GetNoPrReason(),
+		PRs: decodeWorkflowPRs(c.GetPrs()), Approved: maps.Clone(c.GetApproved()), NoPRReason: c.GetNoPrReason(),
 		NoPR: c.GetNoPr(), MergedWithoutReview: c.GetMergedWithoutReview(),
 		OpenChildren: fromStrings[ident.TicketID](c.GetOpenChildren()),
 	}
@@ -388,10 +378,8 @@ func EncodeWorkflowEvent(ev tickets.WorkflowEvent) *pb.WorkflowEvent {
 	switch e := ev.(type) {
 	case tickets.WorkflowStartWork, tickets.WorkflowReviewerStart, tickets.WorkflowReopen:
 	case tickets.WorkflowSubmit:
-		out.Prs = encodeWorkflowPRs(e.PRs)
-		out.NoPrReason = e.NoPRReason
-		out.ReportedPr = e.ReportedPR
-		out.CommitsOnBranch = e.CommitsOnBranch
+		out.Prs, out.NoPrReason = encodeWorkflowPRs(e.PRs), e.NoPRReason
+		out.ReportedPr, out.CommitsOnBranch = e.ReportedPR, e.CommitsOnBranch
 	case tickets.WorkflowApprove:
 		out.Reviewed = e.Reviewed
 	case tickets.WorkflowRequestChanges:
@@ -493,11 +481,9 @@ func EncodeWorkflow(w *tickets.Workflow) *pb.Workflow {
 	return &pb.Workflow{
 		Ticket: string(w.Ticket), Stage: string(w.Stage), Ctx: EncodeWorkflowContext(&w.Ctx),
 		Parent: string(w.Parent), Epic: string(w.Epic),
-		Messages:           mapSlice(w.Messages, func(m tickets.WorkflowMessage) *pb.WorkflowMessage { return EncodeWorkflowMessage(&m) }),
-		CreatedAt:          encodeTime(w.CreatedAt),
-		UpdatedAt:          encodeTime(w.UpdatedAt),
-		DeliveredMessageId: w.DeliveredMessageID,
-		AppliedEffects:     w.AppliedEffects,
+		Messages:  mapSlice(w.Messages, func(m tickets.WorkflowMessage) *pb.WorkflowMessage { return EncodeWorkflowMessage(&m) }),
+		CreatedAt: encodeTime(w.CreatedAt), UpdatedAt: encodeTime(w.UpdatedAt),
+		DeliveredMessageId: w.DeliveredMessageID, AppliedEffects: w.AppliedEffects,
 	}
 }
 
@@ -508,11 +494,9 @@ func DecodeWorkflow(w *pb.Workflow) *tickets.Workflow {
 	return &tickets.Workflow{
 		Ticket: ident.TicketID(w.GetTicket()), Stage: tickets.Stage(w.GetStage()),
 		Ctx: DecodeWorkflowContext(w.GetCtx()), Parent: ident.TicketID(w.GetParent()), Epic: ident.TicketID(w.GetEpic()),
-		Messages:           mapSlice(w.GetMessages(), func(m *pb.WorkflowMessage) tickets.WorkflowMessage { return *DecodeWorkflowMessage(m) }),
-		CreatedAt:          decodeTime(w.GetCreatedAt()),
-		UpdatedAt:          decodeTime(w.GetUpdatedAt()),
-		DeliveredMessageID: w.GetDeliveredMessageId(),
-		AppliedEffects:     w.GetAppliedEffects(),
+		Messages:  mapSlice(w.GetMessages(), func(m *pb.WorkflowMessage) tickets.WorkflowMessage { return *DecodeWorkflowMessage(m) }),
+		CreatedAt: decodeTime(w.GetCreatedAt()), UpdatedAt: decodeTime(w.GetUpdatedAt()),
+		DeliveredMessageID: w.GetDeliveredMessageId(), AppliedEffects: w.GetAppliedEffects(),
 	}
 }
 
