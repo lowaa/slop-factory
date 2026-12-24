@@ -20,6 +20,11 @@ var (
 	ErrClosed = errors.New("session: closed")
 	// ErrNoVoice means the profile doesn't list the voice asked for.
 	ErrNoVoice = errors.New("session: the profile has no such voice")
+	// ErrRate means speech was asked for too slow or too fast to follow.
+	ErrRate = errors.New("session: the rate is from 0.5 to 2")
+	// ErrPronunciations means the request's own aren't pronounce.Entries.
+	// Which one is wrong isn't said: they can be from a conversation.
+	ErrPronunciations = errors.New("session: a pronunciation isn't in the right form")
 )
 
 const (

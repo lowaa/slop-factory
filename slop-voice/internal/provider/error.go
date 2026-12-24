@@ -29,7 +29,11 @@ const (
 	ReasonModelDamaged Reason = "model_damaged"
 	// ReasonDeviceUnavailable is a local model whose device isn't there. It
 	// is never run on another one instead.
-	ReasonDeviceUnavailable     Reason = "device_unavailable"
+	ReasonDeviceUnavailable Reason = "device_unavailable"
+	// ReasonEngineNotInstalled is a local model whose engine isn't here.
+	ReasonEngineNotInstalled Reason = "engine_not_installed"
+	// ReasonEngineFailed is an engine that crashed, or couldn't do it.
+	ReasonEngineFailed          Reason = "engine_failed"
 	ReasonCredentialUnavailable Reason = "credential_unavailable" // #nosec G101 -- a reason, not a credential
 	// ReasonDestinationRefused is a local endpoint that led elsewhere.
 	ReasonDestinationRefused Reason = "destination_refused"

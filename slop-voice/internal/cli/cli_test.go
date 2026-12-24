@@ -264,7 +264,7 @@ func TestConfigCheckSaysWhereDataGoes(t *testing.T) {
 	assert.Contains(t, out, "turn_detection: off")
 	assert.Empty(t, stub.Requests(), "it only reads the file")
 
-	registry := cli.Registry()
+	registry := cli.Registry(t.TempDir())
 	registry["engine"] = &provider.Adapter{Info: config.AdapterInfo{Kinds: config.Kinds(), Local: true}}
 	out, err = run(t.Context(), &cli.Options{Registry: registry}, "config", "check", "--config", write(t, `
 local_only: false
@@ -275,6 +275,14 @@ synthesis: {cloud: {adapter: openai-compatible, model: m, endpoint: "https://api
 	require.NoError(t, err)
 	assert.Contains(t, out, "transcription: card, model m, on this machine's gpu")
 	assert.Contains(t, out, "synthesis: cloud, model m. SENDS DATA OFF THIS MACHINE, to or through api.example")
+
+	// As the README has it, of this build's own catalogue.
+	const own = "selected: {synthesis: own}\nsynthesis: {own: {adapter: kokoro, model: kokoro, voices: [bf_emma, af_heart], pronunciations: {nginx: engine ex, GIF: /ʤˈɪf/}, device: %s}}"
+	out, err = run(t.Context(), &cli.Options{}, "config", "check", "--config", write(t, fmt.Sprintf(own, "cpu")))
+	require.NoError(t, err)
+	assert.Contains(t, out, "synthesis: own, model kokoro, on this machine's cpu")
+	_, err = run(t.Context(), &cli.Options{}, "config", "check", "--config", write(t, fmt.Sprintf(own, "gpu")))
+	require.ErrorContains(t, err, "kokoro runs only on: cpu")
 
 	_, err = run(t.Context(), &cli.Options{}, "config", "check", "--config", write(t, "nope: 1"))
 	require.ErrorContains(t, err, "nope")
