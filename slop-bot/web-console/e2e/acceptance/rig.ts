@@ -25,11 +25,9 @@ export interface RigOptions {
   clips: string;
   // Where results go, a line each.
   results: string;
-  // Console's and Slop Voice's HTTPS addresses, for a phone.
-  phone?: { console: string; voice: string };
-  // This machine's address on the network, to open Console and Slop Voice at
-  // over plain HTTP too. Needs phone.
-  lan?: string;
+  // Console's and Slop Voice's HTTPS addresses, for a phone. lan is this
+  // machine's address on the network, to open both at over plain HTTP too.
+  phone?: { console: string; voice: string; lan?: string };
   // Slop Voice's data directory, with its engines and models.
   data?: string;
   device?: string;
@@ -69,7 +67,8 @@ export class RealVoice {
 
   // configure writes the file. transcriber is the profile that is selected.
   configure({ transcriber = "first", second = "", logLevel = "info" }: { transcriber?: string; second?: string; logLevel?: string } = {}) {
-    const { phone, lan, device = "gpu" } = this.#options;
+    const { phone, device = "gpu" } = this.#options;
+    const lan = phone?.lan;
     writeFileSync(this.config, [
       `listen: ${lan ? "0.0.0.0" : "127.0.0.1"}:${PORTS.voice}`,
       `metrics: {listen: 127.0.0.1:${PORTS.metrics}}`,
@@ -174,7 +173,8 @@ export class Rig {
   constructor(options: RigOptions) {
     this.#options = options;
     this.finished = new Promise(done => { this.#finish = done; });
-    const { phone, lan } = options;
+    const { phone } = options;
+    const lan = phone?.lan;
     // The front gives the daemon its own address for the local one.
     const voice = { [`http://127.0.0.1:${PORTS.daemon}`]: `http://127.0.0.1:${PORTS.voice}`, ...(phone && { [phone.console]: phone.voice }),
       ...(lan && { [`http://${lan}:${PORTS.daemon}`]: `http://${lan}:${PORTS.voice}` }) };
@@ -198,8 +198,8 @@ export class Rig {
   }
 
   async startDaemon() {
-    const { phone, lan = "" } = this.#options;
-    const daemon = await this.box.start(!!lan, String(PORTS.daemon), phone?.console ?? "", lan);
+    const { console: address = "", lan } = this.#options.phone ?? {};
+    const daemon = await this.box.start(!!lan, String(PORTS.daemon), address, !!lan);
     this.#stopDaemon = daemon.stop;
   }
 

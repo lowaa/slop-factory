@@ -7,10 +7,10 @@ import { samples } from "./scores.ts";
 //
 //   latency.ts CLIPS RESULTS [turns]
 //   latency.ts CLIPS RESULTS --phone CONSOLE VOICE
-//   LAN=<this machine's address> adds plain HTTP there, with no password
+//   LAN=<this machine's address> adds plain HTTP there for a phone, with no password
 const [clips, results, how = "20", consoleAddress, voiceAddress] = process.argv.slice(2);
-const phone = how === "--phone" ? { console: consoleAddress, voice: voiceAddress } : undefined;
-const rig = new Rig({ clips, results, phone, lan: process.env.LAN, device: process.env.DEVICE });
+const phone = how === "--phone" ? { console: consoleAddress, voice: voiceAddress, lan: process.env.LAN } : undefined;
+const rig = new Rig({ clips, results, phone, device: process.env.DEVICE });
 
 async function inChromium() {
   const browser = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required"] });
