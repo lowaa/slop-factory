@@ -61,6 +61,7 @@ func sourceOf(s *pb.Speak) *summary.Source {
 		src.Kind, src.Text = summary.Reply, content.NewText(from.Reply.GetText())
 	case *pb.Speak_Progress:
 		src.Kind, src.Text = summary.Progress, content.NewText(from.Progress.GetText())
+		src.NoMilestone = from.Progress.GetNoMilestone()
 	case *pb.Speak_Approval:
 		src.Kind, src.Text = summary.Approval, content.NewText(from.Approval.GetText())
 	case *pb.Speak_Announcement:
@@ -73,8 +74,15 @@ func sourceOf(s *pb.Speak) *summary.Source {
 		Preset: option(presets, o.GetPreset()), Verbosity: option(verbosities, o.GetVerbosity()),
 		Tone: option(tones, o.GetTone()), Code: option(codes, o.GetCode()), MoreDetail: o.GetMoreDetail(),
 	}
-	for _, n := range o.GetNames() {
-		src.Options.Names = append(src.Options.Names, content.NewText(n))
-	}
+	src.Options.Names = texts(o.GetNames())
+	src.Consents = s.GetConsents()
 	return src
+}
+
+func texts(all []string) []content.Text {
+	var out []content.Text
+	for _, s := range all {
+		out = append(out, content.NewText(s))
+	}
+	return out
 }

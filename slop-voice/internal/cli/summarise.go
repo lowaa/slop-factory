@@ -48,7 +48,7 @@ func (a *app) summariseReply(c *cobra.Command, kind summary.Kind, o *summary.Opt
 		return err
 	}
 	// The other kinds aren't needed, and could take long to load.
-	cfg.Selected = config.Selected{Summary: cfg.SelectedName(config.Summary)}
+	cfg.Selected, cfg.Offered = config.Selected{Summary: cfg.SelectedName(config.Summary)}, config.Offered{}
 	raw, err := io.ReadAll(io.LimitReader(c.InOrStdin(), maxReply+1))
 	if err != nil {
 		return err
@@ -64,7 +64,11 @@ func (a *app) summariseReply(c *cobra.Command, kind summary.Kind, o *summary.Opt
 	}
 	defer func() { err = errors.Join(err, set.Close()) }()
 	speaker := summary.New(&provider.Caller{Logger: logger, Clock: clock.Real{}})
-	said, err := speaker.Prepare(c.Context(), set, &summary.Source{Kind: kind, Text: content.NewText(string(raw)), Options: o})
+	src := &summary.Source{Kind: kind, Text: content.NewText(string(raw)), Options: o}
+	if p := cfg.SelectedProfile(config.Summary); p != nil {
+		src.Consents = []string{p.Consent()} // whoever runs this has the config at hand
+	}
+	said, err := speaker.Prepare(c.Context(), set, src)
 	if err != nil {
 		return err
 	}

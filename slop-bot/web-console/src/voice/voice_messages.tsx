@@ -1,16 +1,27 @@
 import { memo, useLayoutEffect, useRef } from "react";
 import { Link } from "@slop-factory/router";
+import Button from "@slop-factory/ui/button";
 import MarkdownView from "@slop-factory/ui/markdown_view";
+import { Volume2 } from "lucide-react";
 import { chatLink } from "../chat_link";
 import type { VoiceMessage } from "./voice_chat";
 
 const names: Record<string, string> = { user: "You", assistant: "Assistant", system: "System" };
 
-const Message = memo(function Message({ role, text }: { role: string; text: string }) {
+// ReadAloud is what can be asked of a reply. told: it was read aloud already.
+export type ReadAloud = (id: string, how: { moreDetail: boolean }) => void;
+
+const Message = memo(function Message({ id, role, text, told, read }: { id: string; role: string; text: string; told: boolean; read?: ReadAloud }) {
   return (
     <article data-role={role}>
       <strong>{names[role]}</strong>
       <MarkdownView text={text} renderLink={role === "assistant" ? chatLink : undefined} />
+      {read && role === "assistant" && (
+        <div className="voice-read">
+          <Button size="sm" variant="ghost" onClick={() => read(id, { moreDetail: false })}><Volume2 aria-hidden size={15} />{told ? "Read again" : "Read aloud"}</Button>
+          {told && <Button size="sm" variant="ghost" onClick={() => read(id, { moreDetail: true })}>More detail aloud</Button>}
+        </div>
+      )}
     </article>
   );
 });
@@ -20,7 +31,9 @@ function toEnd(node: HTMLElement) {
 }
 
 // The conversation since the page was opened, and a little before it.
-export const VoiceMessages = memo(function VoiceMessages({ chat, messages }: { chat: string; messages: VoiceMessage[] }) {
+export const VoiceMessages = memo(function VoiceMessages({ chat, messages, told, read }: {
+  chat: string; messages: VoiceMessage[]; told: string[]; read?: ReadAloud;
+}) {
   const list = useRef<HTMLElement>(null);
   // Whoever has scrolled back to read stays where they are.
   const following = useRef(true);
@@ -40,7 +53,7 @@ export const VoiceMessages = memo(function VoiceMessages({ chat, messages }: { c
     }}>
       <Link to="/" search={{ view: "chat", chat }}>Full history in Conversations</Link>
       {!shown.length && <p>Nothing here yet. Hold the button below and talk.</p>}
-      {shown.map(({ id, role, text }) => <Message key={id} role={role} text={text} />)}
+      {shown.map(({ id, role, text }) => <Message key={id} id={id} role={role} text={text} told={told.includes(id)} read={read} />)}
     </section>
   );
 });

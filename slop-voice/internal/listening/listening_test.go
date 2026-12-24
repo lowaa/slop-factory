@@ -633,6 +633,25 @@ func TestPushToTalk(t *testing.T) {
 	})
 }
 
+func TestAChoiceIsForWhatIsSaidAfterIt(t *testing.T) {
+	t.Parallel()
+	listen(t, listening.PushToTalk, "selected: {transcription: a}\ntranscription: {a: {adapter: e, model: m}}", func(t *testing.T, d *desk) {
+		telling, told := make(chan struct{}), make(chan struct{})
+		d.onSaid = sync.OnceFunc(func() { close(telling); <-told })
+		d.say("a")
+		require.NoError(t, d.End())
+		<-telling
+		// The listener is busy, so all of this waits.
+		require.NoError(t, d.Hear(bytes.Repeat([]byte{'b'}, 200)))
+		require.NoError(t, d.Choose(&session.Choice{Profile: "missing"}))
+		require.NoError(t, d.End())
+		close(told)
+		assert.Equal(t, []string{"ended 1 at -1", "said 1: a", "ended 2 at -1", "said 2: b"}, d.told())
+		d.say("c")
+		assert.Equal(t, []string{"failed 3: " + provider.ErrNotOffered.Error() + " for transcription"}, d.told())
+	})
+}
+
 func TestDictation(t *testing.T) {
 	t.Parallel()
 	run := func(name string, f func(t *testing.T, d *desk)) {

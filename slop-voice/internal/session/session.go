@@ -12,6 +12,7 @@ import (
 
 	"github.com/lowaa/go-server-kit/clock"
 
+	"github.com/lowaa/slop-factory/slop-voice/internal/content"
 	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
 )
 
@@ -34,6 +35,25 @@ const (
 	defaultMaxUtterance = 5 * time.Minute
 	defaultMaxAhead     = 2 * time.Second
 )
+
+// Choice is what a conversation wants of a kind. Nil is the selected profile.
+type Choice struct {
+	// Profile is an offered profile's name, or "" for the selected one.
+	Profile string
+	// Consents are what the user has agreed to, as config.Profile.Consent. A
+	// profile that sends data off this machine is refused without its own.
+	Consents []string
+	// Names are ones that this conversation's speech may contain. They are
+	// for transcription.
+	Names []content.Text
+}
+
+func (c *Choice) orDefault() *Choice {
+	if c == nil {
+		return &Choice{}
+	}
+	return c
+}
 
 // Options configures New. Zero limits take their defaults.
 type Options struct {

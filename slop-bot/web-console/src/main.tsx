@@ -17,7 +17,7 @@ const router = createAppRouter({
   context: {},
   routeTree: createRootRouteWithContext()({
     component: function Workspace() {
-      return <Shell preferences={preferences} connection={useConnection()} voice={useVoiceDesk()} />;
+      return <Shell preferences={preferences} connection={useConnection()} voice={useVoiceDesk(preferences)} />;
     },
   }),
 });

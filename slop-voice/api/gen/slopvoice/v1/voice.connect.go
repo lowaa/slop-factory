@@ -30,6 +30,8 @@ const (
 	VoiceServiceConverseProcedure = "/slopvoice.v1.VoiceService/Converse"
 	// VoiceServiceGetReadinessProcedure is the procedure name of the VoiceService's GetReadiness RPC.
 	VoiceServiceGetReadinessProcedure = "/slopvoice.v1.VoiceService/GetReadiness"
+	// VoiceServiceGetChoicesProcedure is the procedure name of the VoiceService's GetChoices RPC.
+	VoiceServiceGetChoicesProcedure = "/slopvoice.v1.VoiceService/GetChoices"
 )
 
 var (
@@ -47,6 +49,13 @@ var (
 			Procedure:  VoiceServiceGetReadinessProcedure,
 		}
 	})
+	voiceServiceGetChoicesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     File_slopvoice_v1_voice_proto.Services().ByName("VoiceService").Methods().ByName("GetChoices"),
+			Procedure:  VoiceServiceGetChoicesProcedure,
+		}
+	})
 )
 
 // VoiceServiceClient is a client for the slopvoice.v1.VoiceService service.
@@ -58,6 +67,10 @@ type VoiceServiceClient interface {
 	// GetReadiness says whether voice can be used. A browser can't see why a
 	// WebSocket was refused, so it is also how a page tells the reasons apart.
 	GetReadiness(context.Context, *GetReadinessRequest) (*GetReadinessResponse, error)
+	// GetChoices is what a conversation may choose from, and where each choice
+	// sends data. It never has a credential, nor more of an endpoint's address
+	// than its host.
+	GetChoices(context.Context, *GetChoicesRequest) (*GetChoicesResponse, error)
 }
 
 // NewVoiceServiceClient constructs a client for the slopvoice.v1.VoiceService service. Multiple
@@ -111,6 +124,10 @@ type VoiceServiceHandler interface {
 	// GetReadiness says whether voice can be used. A browser can't see why a
 	// WebSocket was refused, so it is also how a page tells the reasons apart.
 	GetReadiness(context.Context, *GetReadinessRequest) (*GetReadinessResponse, error)
+	// GetChoices is what a conversation may choose from, and where each choice
+	// sends data. It never has a credential, nor more of an endpoint's address
+	// than its host.
+	GetChoices(context.Context, *GetChoicesRequest) (*GetChoicesResponse, error)
 }
 
 // RegisterVoiceServiceHandler registers svc as the slopvoice.v1.VoiceService implementation on
@@ -120,6 +137,7 @@ func RegisterVoiceServiceHandler(server *connect.Server, svc VoiceServiceHandler
 	server.Register(
 		connect.Method{Spec: voiceServiceConverseSpec(), Handler: adapter.converse},
 		connect.Method{Spec: voiceServiceGetReadinessSpec(), Handler: adapter.getReadiness},
+		connect.Method{Spec: voiceServiceGetChoicesSpec(), Handler: adapter.getChoices},
 	)
 }
 
@@ -158,6 +176,10 @@ func (UnimplementedVoiceServiceHandler) GetReadiness(context.Context, *GetReadin
 	return nil, connect.NewError(connect.CodeUnimplemented, "slopvoice.v1.VoiceService.GetReadiness is not implemented")
 }
 
+func (UnimplementedVoiceServiceHandler) GetChoices(context.Context, *GetChoicesRequest) (*GetChoicesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopvoice.v1.VoiceService.GetChoices is not implemented")
+}
+
 type voiceServiceClient struct {
 	client *connect.Client
 }
@@ -178,6 +200,14 @@ func (c *voiceServiceClient) GetReadiness(ctx context.Context, req *GetReadiness
 	return &res, nil
 }
 
+func (c *voiceServiceClient) GetChoices(ctx context.Context, req *GetChoicesRequest) (*GetChoicesResponse, error) {
+	var res GetChoicesResponse
+	if err := c.client.CallUnary(ctx, voiceServiceGetChoicesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
 type voiceServiceHandler struct{ svc VoiceServiceHandler }
 
 func (h voiceServiceHandler) converse(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
@@ -190,6 +220,18 @@ func (h voiceServiceHandler) getReadiness(ctx context.Context, _ connect.Spec, s
 		return err
 	}
 	res, err := h.svc.GetReadiness(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h voiceServiceHandler) getChoices(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req GetChoicesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetChoices(ctx, &req)
 	if err != nil {
 		return err
 	}
