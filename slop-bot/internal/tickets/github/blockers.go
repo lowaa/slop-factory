@@ -142,14 +142,28 @@ func (s *System) Blockers(ctx context.Context, id ident.TicketID) (*tickets.Bloc
 // readBlocking brings in what GitHub has waiting on c. Without the issue to
 // say how many there are, it looks.
 func (s *System) readBlocking(ctx context.Context, c *current) error {
-	switch {
-	case c.issue == nil:
-	case c.issue.Dependencies == nil:
+	if c.issue == nil {
+		return s.readEdges(ctx, c, true)
+	}
+	if c.issue.Dependencies == nil {
 		return nil
-	case c.issue.Dependencies.TotalBlocking == 0:
+	}
+	if c.issue.Dependencies.TotalBlocking == 0 {
 		return s.reconcileEdges(ctx, c, nil, true)
 	}
 	return s.readEdges(ctx, c, true)
+}
+
+// readReplacement brings in what GitHub has the ticket to wait on instead
+// waiting on, as edit does for a new blocker, so that a cycle is refused
+// before the issue is closed. It takes that ticket's repo lock: call it
+// holding none.
+func (s *System) readReplacement(ctx context.Context, d *tickets.DependentsDecision) error {
+	if d == nil || d.Choice != tickets.DependentsReplace {
+		return nil
+	}
+	_, err := s.Get(ctx, d.ReplaceWith)
+	return err
 }
 
 func (s *System) AddBlocker(ctx context.Context, by ident.Principal, id, other ident.TicketID) (*tickets.BlockerChange, error) {

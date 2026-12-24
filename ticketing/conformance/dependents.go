@@ -266,6 +266,7 @@ func (f *cancelFixture) badDecisions() {
 		"no replacement":               {replaceWith(""), tickets.ErrInvalid},
 		"a replacement and unblocking": {&tickets.DependentsDecision{Choice: tickets.DependentsUnblock, ReplaceWith: gone.ID}, tickets.ErrInvalid},
 		"a missing replacement":        {replaceWith(missing), tickets.ErrNotFound},
+		"a malformed replacement":      {replaceWith("no-such-id"), tickets.ErrNotFound},
 		"itself":                       {replaceWith(prereq.ID), tickets.ErrInvalid},
 		"a cancelled replacement":      {replaceWith(gone.ID), tickets.ErrInvalid},
 		"the waiting ticket":           {replaceWith(work.ID), tickets.ErrCycle},

@@ -210,6 +210,9 @@ func (s *System) checkStart(ctx context.Context, c *current) error {
 }
 
 func (s *System) Update(ctx context.Context, by ident.Principal, id ident.TicketID, ch *tickets.TicketChange) (*tickets.Ticket, error) {
+	if err := s.readReplacement(ctx, ch.Dependents); err != nil {
+		return nil, err
+	}
 	c, err := s.lockWrite(ctx, by, id)
 	if err != nil {
 		return nil, err

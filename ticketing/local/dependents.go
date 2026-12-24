@@ -35,16 +35,22 @@ func (s *System) settleDependents(ctx context.Context, tx *sqlitex.Tx, a *actor,
 	if err := tickets.CheckDependents(c); err != nil || !c.Lifts() {
 		return err
 	}
-	var replacement *tickets.Ticket
+	var instead *replacement
 	if of.decision.Choice == tickets.DependentsReplace {
-		if replacement, err = s.replacementFor(ctx, tx, of); err != nil {
+		if instead, err = s.replacementFor(ctx, tx, of); err != nil {
 			return err
 		}
 	}
-	return s.repoint(ctx, tx, a, edges, replacement)
+	return s.repoint(ctx, tx, a, edges, instead)
 }
 
-func (s *System) replacementFor(ctx context.Context, tx *sqlitex.Tx, of *cancelled) (*tickets.Ticket, error) {
+// replacement is the ticket to wait on instead, and its row.
+type replacement struct {
+	ticket *tickets.Ticket
+	n      int64
+}
+
+func (s *System) replacementFor(ctx context.Context, tx *sqlitex.Tx, of *cancelled) (*replacement, error) {
 	n, err := s.parseID(of.decision.ReplaceWith)
 	if err != nil {
 		return nil, err
@@ -53,12 +59,12 @@ func (s *System) replacementFor(ctx context.Context, tx *sqlitex.Tx, of *cancell
 	if err != nil {
 		return nil, err
 	}
-	return t, tickets.CheckReplacement(t, sqlitex.MapRows(of.ids, func(n *int64) ident.TicketID { return s.ticketID(*n) }))
+	return &replacement{t, n}, tickets.CheckReplacement(t, sqlitex.MapRows(of.ids, func(n *int64) ident.TicketID { return s.ticketID(*n) }))
 }
 
 // repoint lifts edges, a ticket's together, and has their tickets wait on
-// replacement instead, or on nothing when it is nil.
-func (s *System) repoint(ctx context.Context, tx *sqlitex.Tx, a *actor, edges []blockerRow, replacement *tickets.Ticket) error {
+// instead, or on nothing when it is nil.
+func (s *System) repoint(ctx context.Context, tx *sqlitex.Tx, a *actor, edges []blockerRow, instead *replacement) error {
 	// All of them before any replacement goes in, so that a cycle through a
 	// lifted edge isn't one.
 	var order []int64
@@ -71,8 +77,8 @@ func (s *System) repoint(ctx context.Context, tx *sqlitex.Tx, a *actor, edges []
 		}
 	}
 	for _, ticket := range order {
-		if replacement != nil {
-			if err := s.waitInstead(ctx, tx, a, ticket, replacement); err != nil {
+		if instead != nil {
+			if _, err := s.insertEdge(ctx, tx, a, ticket, instead.ticket, instead.n); err != nil {
 				return err
 			}
 		}
@@ -84,15 +90,6 @@ func (s *System) repoint(ctx context.Context, tx *sqlitex.Tx, a *actor, edges []
 		}
 	}
 	return nil
-}
-
-func (s *System) waitInstead(ctx context.Context, tx *sqlitex.Tx, a *actor, ticket int64, replacement *tickets.Ticket) error {
-	with, err := s.parseID(replacement.ID)
-	if err != nil {
-		return err
-	}
-	_, err = s.insertEdge(ctx, tx, a, ticket, replacement, with)
-	return err
 }
 
 // waitingOn is every edge from an unfinished ticket outside blockers to one

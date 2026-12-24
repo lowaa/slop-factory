@@ -168,6 +168,7 @@ func TestWorkflowTypesComeBack(t *testing.T) {
 		CreatedAt: at, UpdatedAt: at,
 	}
 	assert.Equal(t, wf, api.DecodeWorkflow(sent(t, api.EncodeWorkflow(wf))))
+	assert.Equal(t, []*tickets.Workflow{wf}, api.DecodeWorkflows(api.EncodeWorkflows([]*tickets.Workflow{wf})))
 	res := &tickets.WorkflowResult{Workflow: wf, Effects: []tickets.Effect{tickets.EffectStopLiveAgents, tickets.EffectCancelChildren}}
 	assert.Equal(t, res, api.DecodeWorkflowResult(sent(t, api.EncodeWorkflowResult(res))))
 	ch := &tickets.WorkflowChange{Event: events[0], Message: &tickets.NewWorkflowMessage{Kind: "handover", Body: "go"}}

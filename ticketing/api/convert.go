@@ -408,32 +408,33 @@ func DecodeWorkflowEvent(e *pb.WorkflowEvent) tickets.WorkflowEvent {
 		return nil
 	}
 	base := tickets.WorkflowEventBase{Who: DecodeWorkflowActor(e.GetCaller())}
+	var out tickets.WorkflowEvent
 	switch kind {
 	case tickets.WorkflowEventStartWork:
-		return tickets.WorkflowStartWork{WorkflowEventBase: base}
+		out = tickets.WorkflowStartWork{WorkflowEventBase: base}
 	case tickets.WorkflowEventSubmit:
-		return tickets.WorkflowSubmit{WorkflowEventBase: base, PRs: decodeWorkflowPRs(e.GetPrs()),
+		out = tickets.WorkflowSubmit{WorkflowEventBase: base, PRs: decodeWorkflowPRs(e.GetPrs()),
 			NoPRReason: e.GetNoPrReason(), ReportedPR: e.GetReportedPr(), CommitsOnBranch: e.GetCommitsOnBranch()}
 	case tickets.WorkflowEventReviewerStart:
-		return tickets.WorkflowReviewerStart{WorkflowEventBase: base}
+		out = tickets.WorkflowReviewerStart{WorkflowEventBase: base}
 	case tickets.WorkflowEventApprove:
-		return tickets.WorkflowApprove{WorkflowEventBase: base, Reviewed: e.GetReviewed()}
+		out = tickets.WorkflowApprove{WorkflowEventBase: base, Reviewed: e.GetReviewed()}
 	case tickets.WorkflowEventRequestChanges:
-		return tickets.WorkflowRequestChanges{WorkflowEventBase: base, Reason: e.GetReason()}
+		out = tickets.WorkflowRequestChanges{WorkflowEventBase: base, Reason: e.GetReason()}
 	case tickets.WorkflowEventMarkDone:
-		return tickets.WorkflowMarkDone{WorkflowEventBase: base, Reason: e.GetReason()}
+		out = tickets.WorkflowMarkDone{WorkflowEventBase: base, Reason: e.GetReason()}
 	case tickets.WorkflowEventCancel:
-		return tickets.WorkflowCancel{WorkflowEventBase: base, WithChildren: e.GetWithChildren(), Dependents: decodeDecision(e.GetDependents())}
+		out = tickets.WorkflowCancel{WorkflowEventBase: base, WithChildren: e.GetWithChildren(), Dependents: decodeDecision(e.GetDependents())}
 	case tickets.WorkflowEventReopen:
-		return tickets.WorkflowReopen{WorkflowEventBase: base}
+		out = tickets.WorkflowReopen{WorkflowEventBase: base}
 	case tickets.WorkflowEventPRMerged, tickets.WorkflowEventPRHeadMoved, tickets.WorkflowEventPRClosed, tickets.WorkflowEventPROpened:
 		return decodeWorkflowPREvent(kind, e, base)
 	case tickets.WorkflowEventAppoint:
-		return tickets.WorkflowAppoint{WorkflowEventBase: base, Role: tickets.Role(e.GetRole()), Agent: ident.AgentID(e.GetAgent())}
+		out = tickets.WorkflowAppoint{WorkflowEventBase: base, Role: tickets.Role(e.GetRole()), Agent: ident.AgentID(e.GetAgent())}
 	case tickets.WorkflowEventReviewPrompt:
-		return tickets.WorkflowReviewPrompt{WorkflowEventBase: base, Agent: ident.AgentID(e.GetAgent()), Count: int(e.GetCount())}
+		out = tickets.WorkflowReviewPrompt{WorkflowEventBase: base, Agent: ident.AgentID(e.GetAgent()), Count: int(e.GetCount())}
 	}
-	return nil
+	return out
 }
 
 func decodeWorkflowPREvent(kind tickets.WorkflowEventKind, e *pb.WorkflowEvent, base tickets.WorkflowEventBase) tickets.WorkflowEvent {

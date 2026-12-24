@@ -28,12 +28,16 @@ func result[T any](out *T, err error) (*T, error) {
 
 // dependentsMessage names what waits on a ticket whose cancellation was refused
 // for want of a choice.
-func dependentsMessage(e *tickets.DependentsError) string {
+func dependentsMessage(e *tickets.DependentsError, restSaved bool) string {
 	waits := make([]string, len(e.Dependents))
 	for i, d := range e.Dependents {
 		waits[i] = "#" + string(d.Ticket.ID) + " waits on #" + string(d.WaitsOn)
 	}
-	return "Unfinished tickets wait on this: " + strings.Join(waits, ", ") + ". Nothing was saved. Refresh and choose what they do."
+	saved := "Nothing was saved."
+	if restSaved {
+		saved = "The rest of your edit was saved, but the ticket wasn't cancelled."
+	}
+	return "Unfinished tickets wait on this: " + strings.Join(waits, ", ") + ". " + saved + " Refresh and choose what they do."
 }
 
 // Backend errors may include private config, paths and forge responses.
@@ -43,7 +47,7 @@ func rpcError(err error) error {
 		return connect.NewError(connect.CodeFailedPrecondition, private.Error())
 	}
 	if waiting := (*tickets.DependentsError)(nil); errors.As(err, &waiting) {
-		return connect.NewError(connect.CodeFailedPrecondition, dependentsMessage(waiting))
+		return connect.NewError(connect.CodeFailedPrecondition, dependentsMessage(waiting, errors.Is(err, ticketsvc.ErrRestSaved)))
 	}
 	for _, entry := range []struct {
 		match   error

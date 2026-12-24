@@ -120,6 +120,7 @@ func TestCancellingAnIssueKeepsWhatWaitsBlocked(t *testing.T) {
 func TestCancellingAnIssueMovesItsEdgesOnGitHub(t *testing.T) {
 	t.Parallel()
 	eachCancelling(t, func(c *cancelling) {
+		c.f.reply("GET "+left+"/43", c.new)
 		c.closes()
 		c.f.reply("GET "+right+"/42"+deps, []issue{c.target})
 		c.f.reply("POST "+right+"/42/dependencies/blocked_by", nil)
@@ -132,6 +133,31 @@ func TestCancellingAnIssueMovesItsEdgesOnGitHub(t *testing.T) {
 		assert.Equal(c, []string{closeIt, addIt, liftIt}, c.f.writes[:3])
 		assert.Equal(c, tickets.StatusCancelled, c.status())
 		assert.Equal(c, []ident.TicketID{"alpha:43"}, c.blockers())
+	})
+}
+
+// The ticket to wait on instead has come to wait on the dependent, on GitHub
+// since the last poll: refused before the issue is closed.
+func TestAReplacementCycleMadeOnGitHubIsRefused(t *testing.T) {
+	t.Parallel()
+	eachCancelling(t, func(c *cancelling) {
+		c.new.Dependencies = &dependencySummary{TotalBlockedBy: 1}
+		c.f.reply("GET "+left+"/43", c.new)
+		c.f.reply("GET "+left+"/43"+deps, []issue{c.waits})
+		err := c.cancel(&tickets.DependentsDecision{Choice: tickets.DependentsReplace, ReplaceWith: "alpha:43"})
+		require.ErrorIs(c, err, tickets.ErrCycle)
+		assert.Empty(c, c.f.writes)
+		assert.NotEqual(c, tickets.StatusCancelled, c.status())
+	})
+}
+
+func TestAReplacementGitHubCannotShowIsRefused(t *testing.T) {
+	t.Parallel()
+	eachCancelling(t, func(c *cancelling) {
+		c.f.reply("GET "+left+"/43", errors.New("boom"))
+		err := c.cancel(&tickets.DependentsDecision{Choice: tickets.DependentsReplace, ReplaceWith: "alpha:43"})
+		require.ErrorContains(c, err, "boom")
+		assert.Empty(c, c.f.writes)
 	})
 }
 

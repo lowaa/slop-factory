@@ -24,6 +24,11 @@ func (s *System) ChangeWorkflow(ctx context.Context, by ident.Principal, id iden
 	if err != nil {
 		return nil, err
 	}
+	if cancel, ok := change.Event.(tickets.WorkflowCancel); ok {
+		if err := s.readReplacement(ctx, cancel.Dependents); err != nil {
+			return nil, retried(err)
+		}
+	}
 	unlock, err := s.locks.Lock(ctx, ident.TicketID(r.name))
 	if err != nil {
 		return nil, err
