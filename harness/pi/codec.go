@@ -292,16 +292,26 @@ func (c *codec) watchPrompt(id string, p *pendingPrompt, w *rpcdriver.Wire, time
 		return
 	case <-p.timer.C():
 	}
-	c.mu.Lock()
-	cur, awaiting := c.prompts[id]
-	if !awaiting || cur != p {
-		c.mu.Unlock()
-		return
+	// Deleting the prompt and ending its turn are one step, so a handoff
+	// either carries the prompt (and the adopter re-arms it) or sees it
+	// gone with the turn ended: never one without the other. The turn end
+	// alone: a steer whose run settled before its answer timed out must not
+	// announce a phantom failed turn.
+	expired := false
+	w.EmitStep(func() []harness.Event {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		cur, awaiting := c.prompts[id]
+		if !awaiting || cur != p {
+			return nil
+		}
+		delete(c.prompts, id)
+		expired = true
+		return []harness.Event{{Kind: harness.TurnEnded, Outcome: harness.TurnFailed, Text: fmt.Sprintf("pi did not answer prompt %s within %s", id, timeout)}}
+	})
+	if expired {
+		c.log.Warn("pi: prompt timed out", "id", id, "timeout", timeout)
 	}
-	delete(c.prompts, id)
-	c.mu.Unlock()
-	c.log.Warn("pi: prompt timed out", "id", id, "timeout", timeout)
-	w.Emit(noRun(harness.TurnFailed, fmt.Sprintf("pi did not answer prompt %s within %s", id, timeout))...)
 }
 
 // Interrupt sends abort: pi kills the running tool, ends the run with

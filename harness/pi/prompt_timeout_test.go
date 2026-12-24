@@ -166,8 +166,51 @@ func TestARestoredPromptGetsItsTimerOnTheNewWire(t *testing.T) {
 	fake.Advance(time.Second)
 
 	evs := <-emitted
-	require.Len(t, evs, 2)
-	assert.Equal(t, harness.TurnEnded, evs[1].Kind)
-	assert.Equal(t, harness.TurnFailed, evs[1].Outcome)
-	assert.Contains(t, evs[1].Text, "did not answer")
+	require.Len(t, evs, 1, "the turn end alone: no TurnStarted for a turn that may already be over")
+	assert.Equal(t, harness.TurnEnded, evs[0].Kind)
+	assert.Equal(t, harness.TurnFailed, evs[0].Outcome)
+	assert.Contains(t, evs[0].Text, "did not answer")
+}
+
+// A timed-out prompt reports the turn end alone: no TurnStarted, so a steer
+// whose run already settled cannot announce a phantom failed turn.
+func TestATimedOutPromptReportsOnlyTheTurnEnd(t *testing.T) {
+	t.Parallel()
+	fake := newFakeClock()
+	c := fakeCodec(fake)
+	emitted := make(chan []harness.Event, 1)
+	w := rpcdriver.NewWire(&bytes.Buffer{})
+	w.Observe(&rpcdriver.Observer{Emit: func(evs []harness.Event) { emitted <- evs }})
+	require.NoError(t, c.Send(t.Context(), w, &harness.Message{Text: "steer"}, false))
+	fake.BlockUntil(1)
+	fake.Advance(time.Second)
+
+	evs := <-emitted
+	require.Len(t, evs, 1)
+	assert.Equal(t, harness.TurnEnded, evs[0].Kind)
+	assert.Equal(t, harness.TurnFailed, evs[0].Outcome)
+}
+
+// A timeout racing a handoff leaves the prompt for the adopter to carry: the
+// codec's state change and its events only apply with the session, never if
+// it is already let go of.
+func TestATimeoutAfterHandoffLeavesThePromptToCarry(t *testing.T) {
+	t.Parallel()
+	fake := newFakeClock()
+	c := fakeCodec(fake)
+	var sent bytes.Buffer
+	w := rpcdriver.NewWire(&sent)
+	// A wire whose conversation is already detached: EmitStep's action must
+	// not run, or the prompt would vanish from Snapshot without its turn
+	// end ever reaching the old conversation.
+	skipped := make(chan struct{}, 1)
+	w.Observe(&rpcdriver.Observer{EmitStep: func(func() []harness.Event) { skipped <- struct{}{} }})
+	require.NoError(t, c.Send(t.Context(), w, &harness.Message{Text: "carried"}, false))
+	fake.BlockUntil(1)
+	fake.Advance(time.Second)
+	<-skipped // the watcher reached the step, and it refused to run the action
+
+	c.mu.Lock()
+	assert.Len(t, c.prompts, 1, "the prompt stays for the handoff to snapshot")
+	c.mu.Unlock()
 }

@@ -29,6 +29,7 @@ type notes interface {
 	hold(msg *harness.Message)
 	retry()
 	emit(evs []harness.Event)
+	emitStep(action func() []harness.Event)
 }
 
 // Wire is the codec's handle on the process: writes are serialised, so a
@@ -112,6 +113,18 @@ func (w *Wire) Emit(evs ...harness.Event) {
 	}
 }
 
+// EmitStep hands the conversation action to run in the same step as the
+// events it returns: action runs under the conversation's permission lock
+// with the session's state, so a codec's state change (a timed-out prompt
+// deleted from its pending map) cannot be separated from its events, and it
+// is not run at all once the session is detached, ending or failed (the
+// handoff snapshots the state as it was, and the adopter carries it).
+func (w *Wire) EmitStep(action func() []harness.Event) {
+	if w != nil && w.notes != nil && action != nil {
+		w.notes.emitStep(action)
+	}
+}
+
 // NewWire wraps w, writing in WriteLine itself. Codec tests use it to
 // capture what a codec writes.
 func NewWire(w io.Writer) *Wire { return &Wire{w: w} }
@@ -132,6 +145,7 @@ type Observer struct {
 	Hold             func(*harness.Message)
 	Retry            func()
 	Emit             func([]harness.Event)
+	EmitStep         func(func() []harness.Event)
 }
 
 func (o *Observer) version(v string) {
@@ -161,6 +175,17 @@ func (o *Observer) retry() {
 func (o *Observer) emit(evs []harness.Event) {
 	if o.Emit != nil {
 		o.Emit(evs)
+	}
+}
+
+func (o *Observer) emitStep(action func() []harness.Event) {
+	switch {
+	case o.EmitStep != nil:
+		o.EmitStep(action)
+	case o.Emit != nil:
+		if evs := action(); len(evs) > 0 {
+			o.Emit(evs)
+		}
 	}
 }
 

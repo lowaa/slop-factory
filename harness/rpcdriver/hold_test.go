@@ -21,11 +21,15 @@ import (
 type holdCodec struct {
 	mu   sync.Mutex
 	sent map[string]*harness.Message
+	wire *rpcdriver.Wire
 	// failing fails every Send, as a write to a harness that has gone does.
 	failing bool
 }
 
-func (c *holdCodec) Open(context.Context, *rpcdriver.Wire, func(context.Context) ([]byte, error)) (string, error) {
+func (c *holdCodec) Open(_ context.Context, w *rpcdriver.Wire, _ func(context.Context) ([]byte, error)) (string, error) {
+	c.mu.Lock()
+	c.wire = w
+	c.mu.Unlock()
 	return "id", nil
 }
 
@@ -132,6 +136,21 @@ func TestAMessageHeldAgainAtTheSettleLetsTheTurnEnd(t *testing.T) {
 	require.NoError(t, c.conv.Send(context.Background(), &harness.Message{Text: "three"}))
 	assert.Equal(t, "two", string(c.p.Recv()), "held messages go ahead of the next Send's")
 	assert.Equal(t, "three", string(c.p.Recv()))
+}
+
+func TestATurnEndFromTheCodecsOwnStepResendsWhatIsHeld(t *testing.T) {
+	t.Parallel()
+	c := inTurn(t)
+	// A timer out of band, as a prompt's answer timeout is: not inside a
+	// Decode call, where the conversation already holds its permission lock.
+	c.codec.wire.EmitStep(func() []harness.Event {
+		return []harness.Event{{Kind: harness.TurnEnded, Outcome: harness.TurnCompleted}}
+	})
+	assert.Equal(t, "two", string(c.p.Recv()), "a resend from a turn end the codec reported itself")
+	c.p.Write("hold:two")
+	end := c.next()
+	require.Equal(t, harness.TurnEnded, end.Kind, "held back until the resend's fate was known")
+	assert.Equal(t, harness.TurnCompleted, end.Outcome)
 }
 
 func TestAFailedTurnSaysSoAndItsHeldMessagesStartTheNext(t *testing.T) {

@@ -172,8 +172,22 @@ func (c *Conversation) emit(evs []harness.Event) {
 	if len(evs) == 0 {
 		return
 	}
+	c.emitStep(func() []harness.Event { return evs })
+}
+
+// emitStep runs action in the same step as a line: under permMu, so what a
+// codec changes in its own state and the events it returns for that change
+// are committed together, or not at all once the session is detached,
+// ending or failed (a handoff snapshots the state as it was, and the
+// adopter carries it).
+func (c *Conversation) emitStep(action func() []harness.Event) {
 	c.permMu.Lock()
 	if c.detached || c.ending || c.fatal != nil {
+		c.permMu.Unlock()
+		return
+	}
+	evs := action()
+	if len(evs) == 0 {
 		c.permMu.Unlock()
 		return
 	}

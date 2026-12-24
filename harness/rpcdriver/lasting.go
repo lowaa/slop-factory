@@ -35,8 +35,9 @@ type Snapshotter interface {
 
 // WireRestorer is a Snapshotter whose restored state needs the new
 // conversation's Wire: carried pending work, such as a prompt's response
-// timer, reports on the wire. Adopt calls it after Restore and before reading
-// starts.
+// timer, reports on the wire. Adopt calls it after Restore, once Ready (and
+// a running turn) has been delivered, and before reading starts: an event it
+// emits then is ordered after what was pending.
 type WireRestorer interface {
 	Restored(w *Wire)
 }
@@ -191,9 +192,6 @@ func Adopt(ctx context.Context, opts *Options, proc Process, h *Handoff) (*Conve
 		opts = &o
 	}
 	c := newConversation(opts, proc)
-	if wr, ok := opts.Codec.(WireRestorer); ok {
-		wr.Restored(c.wire)
-	}
 	c.start, c.pos = h.Offset, h.Offset
 	c.id, c.interrupted, c.late = st.ID, st.Interrupted, st.Late
 	c.failureWait = st.FailureWait
@@ -202,6 +200,11 @@ func Adopt(ctx context.Context, opts *Options, proc Process, h *Handoff) (*Conve
 		evs = append(evs, harness.Event{Kind: harness.TurnStarted})
 	}
 	c.deliver(append(evs, pending...))
+	// After the pending events, so a restored timer that fires at once
+	// reports after them, and before reading starts, so no line races it.
+	if wr, ok := opts.Codec.(WireRestorer); ok {
+		wr.Restored(c.wire)
+	}
 	go c.read()
 	go c.dispatch()
 	return c, nil
