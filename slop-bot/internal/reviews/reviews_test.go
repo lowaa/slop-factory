@@ -240,6 +240,15 @@ func urls(rs []state.Review) map[string]string {
 	return out
 }
 
+func TestHasForge(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, &fakeForge{})
+	assert.True(t, f.svc.HasForge(t.Context(), "app"))
+	assert.True(t, f.svc.HasForge(t.Context(), "lib"))
+	assert.False(t, f.svc.HasForge(t.Context(), "scratch"), "a repo with no remote has no forge")
+	assert.False(t, f.svc.HasForge(t.Context(), "missing"), "a repo not in the config has no forge")
+}
+
 func TestRefreshStoresEachRepoReviewOfTheTicketBranch(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, &fakeForge{byBranch: map[string]*forge.Review{"slop-bot/t7/work": open(34, appPR, "slop-bot/t7/work")}})

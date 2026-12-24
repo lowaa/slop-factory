@@ -85,21 +85,9 @@ func TestCreateWithoutABranchNameMakesNothing(t *testing.T) {
 
 // The branch a deleted worktree was on is gone too: the worktree comes back
 // on the ticket's first branch rather than failing on a missing one.
-func TestCreateRecoversOnTheFirstBranchWhenTheRecordedOneIsGone(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t, "a")
-	wt := f.create("22", []string{"a"}, "a")[0]
-	next, err := f.m.NewBranch(context.Background(), wt, "second")
-	require.NoError(t, err)
-	require.NoError(t, os.RemoveAll(wt.Path))
-	f.run(wt.RepoPath, "update-ref", "-d", "refs/heads/"+next.Branch)
-
-	again := f.create("22", []string{"a"}, "a")[0]
-	assert.Equal(t, wt.Branch, again.Branch)
-	assert.Equal(t, wt.Branch, f.run(again.Path, "branch", "--show-current"))
-}
-
-func TestRecoveryWithoutABranchNameKeepsTheRegistration(t *testing.T) {
+// A worktree whose recorded branch is gone is refused, not put on a new
+// branch: the names store isn't asked for one.
+func TestRecoveryOfAGoneBranchNamesNoNewOne(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "a")
 	wt := f.create("22", []string{"a"}, "a")[0]
@@ -108,7 +96,26 @@ func TestRecoveryWithoutABranchNameKeepsTheRegistration(t *testing.T) {
 	f.breakNames().prefix = errNames
 
 	_, err := f.m.Create(context.Background(), "22", []string{"a"}, "a")
-	require.ErrorIs(t, err, errNames)
+	require.ErrorIs(t, err, ErrBranchRefused)
+	assert.NotErrorIs(t, err, errNames)
+}
+
+// A branch the ticket is recorded as having is its own: a worktree is put
+// back on it, commits and all, with no forge to show it is current work.
+// Where nothing recorded it, the same branch is refused
+// (TestCreateRefusesAnExistingDefaultBranchWithNoPR).
+func TestCreateAttachesARecordedBranchWithoutAskingTheForge(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "a")
+	wt := f.create("3", []string{"a"}, "a")[0]
+	head := f.commit(wt.Path, "old", "the ticket's own work")
+	require.NoError(t, os.RemoveAll(wt.Path))
+	f.run(wt.RepoPath, "worktree", "prune")
+
+	got := f.create("3", []string{"a"}, "a")[0]
+	assert.Equal(t, wt.Branch, got.Branch)
+	assert.Equal(t, head, f.run(got.Path, "rev-parse", "HEAD"))
+	assert.Empty(t, f.forge.asked, "the record is the evidence")
 }
 
 func TestNewBranchFailsCleanlyWhenTheNamesStoreDoes(t *testing.T) {
@@ -324,4 +331,22 @@ func TestCleanupChecksNothingWhenAnyOfTheTicketsBranchesCantBeLookedUp(t *testin
 	require.Error(t, r.Err)
 	assert.False(t, r.Removed)
 	assert.True(t, onDisk(t, wt.Path))
+}
+
+// A branch refused as not shown to be the ticket's isn't recorded as its
+// own: the record would be evidence for its PR's link.
+func TestARefusedBranchIsNotRecorded(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "a")
+	wt := f.create("3", []string{"a"}, "a")[0]
+	f.commit(wt.Path, "old", "another store's ticket 3's work")
+	require.NoError(t, os.RemoveAll(wt.Path))
+	f.run(wt.RepoPath, "worktree", "prune")
+	f.names.forget()
+
+	_, err := f.m.Create(context.Background(), "3", []string{"a"}, "a")
+	require.ErrorIs(t, err, ErrBranchRefused)
+	b, err := f.names.Branches(context.Background(), "3", "a")
+	require.NoError(t, err)
+	assert.NotContains(t, b.Recorded, wt.Branch)
 }

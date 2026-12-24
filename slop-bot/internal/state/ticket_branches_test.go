@@ -39,6 +39,29 @@ func TestAWorktreesBranchIsRecordedAsItsTickets(t *testing.T) {
 	assert.Empty(t, none)
 }
 
+// A branch a worktree is seen to have moved to is learnt as the ticket's,
+// as one it was made on is: one place records both. A conflicting write
+// learns nothing.
+func TestAWorktreesNewBranchIsRecordedAsItsTickets(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	n := newAgent("a", "3")
+	n.Worktrees = []state.Worktree{{Repo: "app", Path: "/w/t3-app", Branch: "slop-bot/s0a1b2c3d4e/t3/work", Primary: true}}
+	_, err := f.Agents.Create(ctx, n)
+	require.NoError(t, err)
+
+	require.NoError(t, f.Agents.SetWorktreeBranch(ctx, "a", "app", "slop-bot/s0a1b2c3d4e/t3/work", "fix-the-thing"))
+	assert.ErrorIs(t, f.Agents.SetWorktreeBranch(ctx, "a", "app", "stale", "not-learnt"), state.ErrConflict)
+
+	got, err := f.TicketBranches.Of(ctx, "3")
+	require.NoError(t, err)
+	assert.Equal(t, []state.TicketBranch{
+		{Ticket: "3", Repo: "app", Branch: "fix-the-thing", How: state.HowWorktree},
+		{Ticket: "3", Repo: "app", Branch: "slop-bot/s0a1b2c3d4e/t3/work", How: state.HowWorktree},
+	}, got)
+}
+
 func TestATicketsNamesAreChosenOnce(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

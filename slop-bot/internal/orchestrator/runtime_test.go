@@ -445,6 +445,8 @@ func (noReviews) BranchReviews(context.Context, string, []string) (map[string]*f
 	return nil, nil
 }
 
+func (noReviews) HasForge(context.Context, string) bool { return false }
+
 // oldNames names branches as before store ids, and records nothing.
 type oldNames struct{}
 

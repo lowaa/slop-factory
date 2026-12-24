@@ -76,6 +76,8 @@ type Worktrees interface {
 	// Prefix is what the ticket's new branches are named under, which its
 	// agent is told to keep to.
 	Prefix(ctx context.Context, ticket ident.TicketID) (string, error)
+	// CurrentBranch is the branch a worktree is on, "" when detached.
+	CurrentBranch(ctx context.Context, wt *worktree.Worktree) (string, error)
 }
 
 // Config is the config in force, read afresh at each use: a reload or an
@@ -414,6 +416,7 @@ func (m *Manager) Start(ctx context.Context) (err error) {
 	}
 	// Before any start or resume can make a worktree of its own.
 	m.sweepUnrecorded(ctx)
+	m.reconcileWorktreeBranches(ctx)
 	if err := m.resumeAll(ctx); err != nil {
 		return err
 	}
