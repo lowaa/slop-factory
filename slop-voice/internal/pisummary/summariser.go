@@ -43,6 +43,8 @@ type Options struct {
 	Binary string
 	// Environ is what the service's own environment is, os.Environ by default.
 	Environ func() []string
+	// Clock measures the profile's Timeout; the wall clock when nil.
+	Clock clock.Clock
 }
 
 // Adapter registers it.
@@ -64,7 +66,7 @@ func build(o *Options, p *config.Profile) (*summariser, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &summariser{Client: api}
+	s := &summariser{Client: api, clock: clock.Or(o.Clock)}
 	if s.relay, err = newRelay(api); err != nil {
 		return nil, errors.Join(err, api.Close())
 	}
@@ -77,7 +79,7 @@ func build(o *Options, p *config.Profile) (*summariser, error) {
 	}
 	s.harness = &pi.Harness{
 		Base: adapter.Base{
-			Binary: o.Binary, Clock: clock.Real{}, Environ: func() []string { return needed(environ()) },
+			Binary: o.Binary, Clock: s.clock, Environ: func() []string { return needed(environ()) },
 			// The harness's own log can quote what pi says.
 			Logger: slog.New(slog.DiscardHandler),
 		},
@@ -98,6 +100,7 @@ func needed(environ []string) []string {
 
 type summariser struct {
 	*openaiapi.Client
+	clock   clock.Clock
 	relay   *relay
 	home    *pihome.Home
 	harness *pi.Harness
@@ -193,7 +196,7 @@ func (s *summariser) startFailure(ctx context.Context, err error) error {
 
 // Summarise implements provider.Summariser.
 func (s *summariser) Summarise(ctx context.Context, p *provider.Prompt) (content.Text, error) {
-	ctx, cancel := context.WithTimeout(ctx, s.Profile.Timeout)
+	ctx, cancel := provider.WithTimeout(ctx, s.clock, s.Profile)
 	defer cancel()
 	key, c := s.relay.begin(ctx)
 	defer s.relay.end(key)

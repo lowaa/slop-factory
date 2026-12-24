@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lowaa/go-server-kit/clock"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -25,10 +26,20 @@ import (
 
 const marker = "MARKER-private-words"
 
-var registry = provider.Registry{openaispeech.Name: openaispeech.Adapter()}
+var registry = registryOn(nil)
+
+func registryOn(c clock.Clock) provider.Registry {
+	return provider.Registry{openaispeech.Name: openaispeech.Adapter(&openaispeech.Options{Clock: c})}
+}
 
 func build(t *testing.T, s *speechtest.Server, change func(*config.Config)) *provider.Set {
 	t.Helper()
+	return buildOn(t, nil, s, change)
+}
+
+func buildOn(t *testing.T, clk clock.Clock, s *speechtest.Server, change func(*config.Config)) *provider.Set {
+	t.Helper()
+	registry := registryOn(clk)
 	c := speechtest.Config(t, registry, openaispeech.Name, s, s)
 	if change != nil {
 		change(c)
@@ -53,9 +64,10 @@ func synthesiser(t *testing.T, s *speechtest.Server, change func(*config.Config)
 	return p
 }
 
-func quick(c *config.Config) {
-	c.Transcription["hear"].Timeout = 50 * time.Millisecond
-	c.Synthesis["say"].Timeout = 50 * time.Millisecond
+// patient has a test that waits in real time hang.
+func patient(c *config.Config) {
+	c.Transcription["hear"].Timeout = time.Hour
+	c.Synthesis["say"].Timeout = time.Hour
 }
 
 func speech(t *testing.T, pcm string) *content.Buffer {
@@ -165,19 +177,11 @@ func TestFailures(t *testing.T) {
 		w.Header().Set("Content-Length", "100")
 		_, _ = io.WriteString(w, marker)
 	}
-	hang := func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }
-	hangAfterSome := func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "audio/pcm")
-		_, _ = io.WriteString(w, marker)
-		w.(http.Flusher).Flush()
-		<-r.Context().Done()
-	}
 	for name, tc := range map[string]struct {
-		handler     http.HandlerFunc
-		transcribe  provider.Reason
-		synthesise  provider.Reason
-		status      int
-		shortenWait bool
+		handler    http.HandlerFunc
+		transcribe provider.Reason
+		synthesise provider.Reason
+		status     int
 	}{
 		"unauthorised": {handler: status(401), transcribe: provider.ReasonUnauthorised, synthesise: provider.ReasonUnauthorised, status: 401},
 		"forbidden":    {handler: status(403), transcribe: provider.ReasonUnauthorised, synthesise: provider.ReasonUnauthorised, status: 403},
@@ -193,24 +197,18 @@ func TestFailures(t *testing.T) {
 		"half a sample":     {handler: answer("audio/pcm", "abc"), transcribe: provider.ReasonBadResponse, synthesise: provider.ReasonBadResponse},
 		"nothing":           {handler: answer("audio/pcm", ""), transcribe: provider.ReasonBadResponse, synthesise: provider.ReasonBadResponse},
 		"cut off":           {handler: cut, transcribe: provider.ReasonUnreachable, synthesise: provider.ReasonUnreachable},
-		"no answer":         {handler: hang, transcribe: provider.ReasonTimeout, synthesise: provider.ReasonTimeout, shortenWait: true},
-		"stalls part-way":   {handler: hangAfterSome, transcribe: provider.ReasonTimeout, synthesise: provider.ReasonTimeout, shortenWait: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			s := speechtest.New(t)
 			s.Transcribe, s.Speak = tc.handler, tc.handler
-			var change func(*config.Config)
-			if tc.shortenWait {
-				change = quick
-			}
-			said, err := transcriber(t, s, change).Transcribe(t.Context(), utterance(t, "ab"))
+			said, err := transcriber(t, s, nil).Transcribe(t.Context(), utterance(t, "ab"))
 			assertReason(t, err, tc.transcribe)
 			assert.Nil(t, said)
 			var known *provider.Error
 			require.ErrorAs(t, err, &known)
 			assert.Equal(t, tc.status, known.Status)
-			err = synthesiser(t, s, change).Synthesise(t.Context(), &provider.Speech{Text: content.NewText(marker)}, &sink{})
+			err = synthesiser(t, s, nil).Synthesise(t.Context(), &provider.Speech{Text: content.NewText(marker)}, &sink{})
 			assertReason(t, err, tc.synthesise)
 		})
 	}
@@ -224,33 +222,53 @@ func TestUnreachable(t *testing.T) {
 	assertReason(t, transcriber(t, s, nil).Ready(t.Context()), provider.ReasonUnreachable)
 }
 
-func TestSlowListenersArentATimeout(t *testing.T) {
+func TestGivesUpOnASilentServer(t *testing.T) {
 	t.Parallel()
-	s := speechtest.New(t)
-	s.Audio = make([]byte, 64<<10)
-	// The stub has to answer within it, however busy the machine is.
-	const timeout = 500 * time.Millisecond
-	waited := false
-	out := sinkFunc(func(ctx context.Context) error {
-		if waited {
-			return nil
-		}
-		waited = true
-		// Past the provider's timeout, which must not be running.
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(timeout + 100*time.Millisecond):
-			return nil
-		}
-	})
-	require.NoError(t, synthesiser(t, s, func(c *config.Config) { c.Synthesis["say"].Timeout = timeout }).
-		Synthesise(t.Context(), &provider.Speech{}, out))
+	for name, tc := range map[string]struct {
+		starts bool // to answer
+		// waits is how many times a synthesis has begun to wait by the time
+		// the server is silent for good.
+		waits int
+	}{"no answer": {waits: 1}, "stalls part-way": {starts: true, waits: 2}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := speechtest.New(t)
+			silent := make(chan struct{}, 1)
+			s.Transcribe = func(w http.ResponseWriter, r *http.Request) {
+				if tc.starts {
+					w.Header().Set("Content-Type", "audio/pcm")
+					_, _ = io.WriteString(w, marker)
+					w.(http.Flusher).Flush()
+				}
+				silent <- struct{}{}
+				<-r.Context().Done()
+			}
+			s.Speak = s.Transcribe
+			// Set by the real time: a connection has it as its deadline too.
+			hearing, saying := clock.NewFake(time.Now()), clock.NewFake(time.Now())
+			ended := make(chan error, 1)
+
+			set := buildOn(t, hearing, s, patient)
+			hear, p, err := set.Transcriber("")
+			require.NoError(t, err)
+			go func() { _, err := hear.Transcribe(t.Context(), utterance(t, "ab")); ended <- err }()
+			<-silent
+			hearing.Advance(p.Timeout)
+			assertReason(t, <-ended, provider.ReasonTimeout)
+
+			set = buildOn(t, saying, s, patient)
+			say, p, err := set.Synthesiser("")
+			require.NoError(t, err)
+			go func() {
+				ended <- say.Synthesise(t.Context(), &provider.Speech{Text: content.NewText(marker)}, &sink{})
+			}()
+			<-silent
+			saying.BlockUntil(tc.waits)
+			saying.Advance(p.Timeout)
+			assertReason(t, <-ended, provider.ReasonTimeout)
+		})
+	}
 }
-
-type sinkFunc func(context.Context) error
-
-func (f sinkFunc) Write(ctx context.Context, _ []byte) error { return f(ctx) }
 
 func TestCancellationAndDiscard(t *testing.T) {
 	t.Parallel()

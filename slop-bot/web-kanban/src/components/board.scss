@@ -69,7 +69,7 @@
   &__empty {
     margin: 0;
     padding: 0.6rem 0.4rem;
-    border: 1px dashed #b8c2d3;
+    border: 1px dashed var(--line-strong);
     border-radius: var(--radius);
     color: var(--ink-muted);
     font-size: 0.8rem;

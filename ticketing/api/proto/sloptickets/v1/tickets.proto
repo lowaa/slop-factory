@@ -241,6 +241,7 @@ message CreateTicketRequest {
   repeated string needs = 12;
   repeated string repos = 13;
   repeated string blocked_on = 14;
+  Workflow workflow = 15;
 }
 
 message CreateTicketResponse {

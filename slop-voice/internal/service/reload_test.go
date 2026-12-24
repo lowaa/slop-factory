@@ -72,7 +72,7 @@ func newTalk(t *testing.T) *talk {
 		}
 	}
 	registry := k.engine.Registry()
-	registry[openaispeech.Name] = openaispeech.Adapter()
+	registry[openaispeech.Name] = openaispeech.Adapter(&openaispeech.Options{})
 	k.breakAdapter = func() {
 		registry[modeltest.Adapter].Load = func(context.Context, *provider.Local) (provider.Provider, error) { return &engine{}, nil }
 	}
