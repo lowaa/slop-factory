@@ -72,6 +72,14 @@ func (f *fakeForge) Review(_ context.Context, _ *forge.Project, url string) (*fo
 	return &c, nil
 }
 
+func (*fakeForge) Checks(context.Context, *forge.Project, *forge.Review) ([]forge.CheckRun, error) {
+	return nil, nil
+}
+
+func (*fakeForge) RequiredChecks(context.Context, *forge.Project, string) ([]string, bool, error) {
+	return nil, false, nil
+}
+
 // open opens a review of branch at head.
 func (f *fakeForge) open(url, branch, head string) {
 	f.mu.Lock()

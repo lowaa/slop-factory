@@ -268,6 +268,10 @@ type Repo struct {
 	// Project is the repo's path on its forge (owner/name), for an origin
 	// remote that doesn't say it; blank takes the remote's.
 	Project string `yaml:"project"`
+	// RequiredChecks are the check names that must pass before a review into
+	// the repo can merge, when the forge has no required-checks setting of
+	// its own. Empty means none.
+	RequiredChecks []string `yaml:"required_checks"`
 	// WatchGitHub puts what other people write there in the user's inbox.
 	WatchGitHub bool      `yaml:"watch_github"`
 	Debt        Debt      `yaml:"debt"`
@@ -884,11 +888,27 @@ func (c *Config) validateUser(v *validation) {
 	}
 }
 
+func validateRequiredChecks(v *validation, repo int, checks []string) {
+	seen := map[string]bool{}
+	for j, name := range checks {
+		key := fmt.Sprintf("repos[%d].required_checks[%d]", repo, j)
+		if strings.TrimSpace(name) == "" {
+			v.add("%s: is empty", key)
+			continue
+		}
+		if seen[name] {
+			v.add("%s: %q is listed twice", key, name)
+		}
+		seen[name] = true
+	}
+}
+
 func (c *Config) validateRepos(v *validation) {
 	seen := map[string]bool{}
 	paths := map[string]int{}
 	for i, r := range c.Repos {
 		r.validateTriggers(v, i)
+		validateRequiredChecks(v, i, r.RequiredChecks)
 		validateGitHubLogins(v, fmt.Sprintf("repos[%d].github_comment_authors", i), r.GitHubCommentAuthors)
 		// The list is found by the project GitHub names; without one written
 		// here, web's list would quietly apply instead.

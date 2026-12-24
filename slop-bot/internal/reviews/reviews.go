@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -215,6 +216,76 @@ func (s *Service) PullRequest(ctx context.Context, ticket ident.TicketID, url st
 	defer cancel()
 	rv, _, err := s.lookup(ctx, ticket, url)
 	return rv, err
+}
+
+// CheckResults are a review's finished check runs and the checks that must
+// pass for it.
+type CheckResults struct {
+	Runs     []forge.CheckRun
+	Required []string
+	// RequiredUnknown is true when the forge could not say which checks are
+	// required; Runs are still returned and Required is nil.
+	RequiredUnknown bool
+	// RequiredErr is why the required list is unknown.
+	RequiredErr error
+}
+
+// Checks reads the finished check runs on r's head commit in repo, and the
+// check names required for it: the forge's own required-checks setting when
+// it has one, otherwise repo's configured list, otherwise none. In-progress
+// runs are ignored until they complete. If which checks are required can't be
+// read, the runs are returned with RequiredUnknown set.
+func (s *Service) Checks(ctx context.Context, repo string, r *forge.Review) (*CheckResults, error) {
+	ctx, cancel := context.WithTimeout(ctx, s.o.Timeout)
+	defer cancel()
+	cfg, f, p, err := s.forge(ctx, repo)
+	if err != nil {
+		return nil, err
+	}
+	runs, err := f.Checks(ctx, p, r)
+	if err != nil {
+		return nil, err
+	}
+	out := &CheckResults{}
+	for _, run := range runs {
+		if run.Completed {
+			out.Runs = append(out.Runs, run)
+		}
+	}
+	required, err := s.requiredChecks(ctx, cfg, f, p, r.Base)
+	if err != nil {
+		out.RequiredUnknown = true
+		out.RequiredErr = err
+		return out, nil
+	}
+	out.Required = required
+	return out, nil
+}
+
+// RequiredChecks is the check names a review into branch in repo must pass:
+// the forge's own required-checks setting when it has one, otherwise repo's
+// configured list, otherwise none.
+func (s *Service) RequiredChecks(ctx context.Context, repo, branch string) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, s.o.Timeout)
+	defer cancel()
+	cfg, f, p, err := s.forge(ctx, repo)
+	if err != nil {
+		return nil, err
+	}
+	return s.requiredChecks(ctx, cfg, f, p, branch)
+}
+
+func (s *Service) requiredChecks(ctx context.Context, cfg *config.Repo, f forge.Forge, p *forge.Project, branch string) ([]string, error) {
+	if strings.TrimSpace(branch) != "" {
+		checks, configured, err := f.RequiredChecks(ctx, p, branch)
+		if err != nil {
+			return nil, err
+		}
+		if configured {
+			return checks, nil
+		}
+	}
+	return slices.Clone(cfg.RequiredChecks), nil
 }
 
 func (s *Service) lookup(ctx context.Context, ticket ident.TicketID, url string) (*forge.Review, string, error) {
