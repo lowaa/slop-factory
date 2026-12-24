@@ -88,8 +88,11 @@ type Web struct {
 	// Voice is where a browser finds Slop Voice, by the address it opened
 	// Console at. Empty means that Console offers no voice.
 	Voice map[string]string `yaml:"voice"`
-	// UIDir is the built kanban UI to serve at /kanban/; blank serves
-	// the embedded UI if one is built in.
+	// Kanban serves the kanban page at /kanban/ and the calls it makes: nil
+	// is on (ServesKanban).
+	Kanban *bool `yaml:"kanban"`
+	// UIDir is a build of the kanban page to serve instead of the one in the
+	// binary, for working on the page.
 	UIDir string `yaml:"ui_dir"`
 	// Token, when set, is the password for everything on the listener but
 	// the webhook, which has its own signature. Blank means no login:
@@ -103,6 +106,11 @@ type Web struct {
 	GitHubCommentAuthors *[]string `yaml:"github_comment_authors"`
 	PollInterval         Duration  `yaml:"poll_interval"`
 }
+
+// ServesKanban reports whether the listener has the kanban page and its calls.
+func (w *Web) ServesKanban() bool { return w.Enabled && w.kanbanOn() }
+
+func (w *Web) kanbanOn() bool { return w.Kanban == nil || *w.Kanban }
 
 // TakesWebhooks reports whether the listener takes GitHub's webhook
 // deliveries: it needs a secret to check them with.

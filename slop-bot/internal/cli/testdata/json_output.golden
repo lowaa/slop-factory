@@ -93,6 +93,11 @@ $ slop-bot status
       "source": "default"
     },
     {
+      "key": "web.kanban",
+      "value": "true",
+      "source": "default"
+    },
+    {
       "key": "web.listen",
       "value": "127.0.0.1:7842",
       "source": "default"
@@ -854,6 +859,11 @@ $ slop-bot status
     {
       "key": "web.enabled",
       "value": "false",
+      "source": "default"
+    },
+    {
+      "key": "web.kanban",
+      "value": "true",
       "source": "default"
     },
     {

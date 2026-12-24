@@ -23,7 +23,7 @@ export function executable(name: string) {
   return execFileSync("which", [name], { encoding: "utf8" }).trim();
 }
 
-export function fixture(options: { attachLease?: string; require?: string; uiDir?: string; voice?: Record<string, string> } = {}) {
+export function fixture(options: { attachLease?: string; require?: string; uiDir?: string; kanban?: boolean; voice?: Record<string, string> } = {}) {
   const go = executable("go");
   const home = mkdtempSync(join(tmpdir(), "sb-"));
   const bin = join(home, "bin");
@@ -42,6 +42,7 @@ export function fixture(options: { attachLease?: string; require?: string; uiDir
     if (both) fields.push("allow_direct_access: true");
     if (options.voice) fields.push(`voice: ${JSON.stringify(options.voice)}`);
     if (options.uiDir) fields.push(`ui_dir: ${JSON.stringify(options.uiDir)}`);
+    if (options.kanban !== undefined) fields.push(`kanban: ${options.kanban}`);
     return `web: {${fields.join(", ")}}`;
   }
   const run = (command: string, ...args: string[]) =>

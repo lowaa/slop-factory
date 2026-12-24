@@ -177,7 +177,8 @@ Durations are Go duration strings: `15m`, `24h`, `720h`.
 | `workflow.roles.review.harness` | string | blank: `default_harness` | Harness default for reviewer agents whose ticket names none. |
 | `workflow.roles.review.model` | string | blank: `harnesses.<harness>.model` | Model default for reviewer agents whose ticket names none. |
 | `workflow.roles.review.effort` | string | blank: harness default | Effort default for reviewer agents whose ticket names none. |
-| `web.ui_dir` | string | empty | Directory of the built kanban UI, served by the optional HTTP server at `/kanban/`, and offered on the landing page at `/` once built. Empty serves the embedded placeholder. Needs a restart. |
+| `web.kanban` | bool | `true` | Serve the kanban page at `/kanban/` when `web.enabled` is on. `false` turns off the page and [the calls it makes](web.md#the-kanbans-calls). Requires a restart. |
+| `web.ui_dir` | string | empty | Development only: a folder with a build of the kanban page, served instead of the one in the binary. The landing page offers it once it is built. Requires a restart. |
 | `web.token` | string | empty (no auth) | Password for everything on the web listener except the GitHub webhook, which has its own signature. [How to use it](web.md#a-password). Empty means no login: whoever reaches the port has developer access. Requires a restart. |
 | `web.github_webhook_secret` | string | empty (webhook off) | HMAC secret for GitHub's `X-Hub-Signature-256` webhook deliveries. Empty disables the webhook route. |
 | `web.github_webhook_path` | string | `/hooks/github` | Path the optional HTTP server serves GitHub webhooks on. A tunnel or proxy for it must [forward this path and nothing else](github_webhooks.md#exposing-it). |

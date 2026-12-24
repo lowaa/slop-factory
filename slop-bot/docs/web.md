@@ -34,14 +34,17 @@ checks:
 | Page | Path | There when |
 | --- | --- | --- |
 | Console | `/manage/` | the binary has the web app built in (not a `cli_only` build) |
-| Kanban | `/kanban/` | `web.ui_dir` is set and holds a built `index.html` |
+| Kanban | `/kanban/` | `web.kanban` is on, as it is by default, and the binary has the page built in |
 
 `/` is the landing page: it lists the pages that are there now, each
 with a line on what it is for, and goes straight to the page when there
 is only one. Each page links back to it (Console's navigation and the
-kanban's header have "All pages") when there is more than one. The daemon
-checks for the kanban's `index.html` on every request, so building or
-removing it shows at once. Changing `web.ui_dir` itself needs a restart.
+kanban's header have "All pages") when there is more than one. Changing
+`web.kanban` needs a restart.
+
+To work on the kanban, point `web.ui_dir` at a build of it, which is then
+served instead of the one in the binary. The daemon checks that folder on
+every request, so building or removing the page shows at once.
 The browser learns the list from `WebService.ListPages`. A new page is one
 `webapi.Page` entry in `Server.Pages`.
 
@@ -310,12 +313,13 @@ results separate from [browser emulation](../web-console/README.md#remote-browse
 ## Distribution
 
 From the repository root, `go build -trimpath -o /path/to/slop-bot
-./slop-bot/cmd/slop-bot` includes the checked-in Vite output in
-`slop-bot/internal/webapi/dist`. Use `-tags cli_only` to omit the shell
+./slop-bot/cmd/slop-bot` includes the checked-in Vite output: the console's
+in `slop-bot/internal/webapi/dist` and the kanban's in
+`slop-bot/internal/webapi/kanban_dist`. Use `-tags cli_only` to omit both
 for API-only development. Both builds work without Node. After changing
-the UI, run `npm ci` and `npm run package -w slop-bot/web-console`, then commit
-the generated directory with the source. The frontend suite compares
-a fresh build to this directory. See the [frontend guide](../web-console/README.md)
+a page, run `npm ci` and `npm run package -w slop-bot/web-console` (or
+`-w slop-bot/web-kanban`), then commit the generated directory with the
+source. Each page's `test.sh` compares a fresh build to its directory. See the [frontend guide](../web-console/README.md)
 for hot reload and the isolated browser and upgrade tests.
 
 ## Development without Node

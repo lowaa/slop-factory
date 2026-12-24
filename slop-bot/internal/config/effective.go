@@ -70,6 +70,7 @@ func (e *effective) general() {
 	e.add(KeyDebtEnabled, strconv.FormatBool(*c.Debt.Enabled), "")
 	e.ticketing()
 	e.add("web.enabled", strconv.FormatBool(c.Web.Enabled), "")
+	e.add("web.kanban", strconv.FormatBool(c.Web.kanbanOn()), "")
 	e.webAddresses()
 	e.commentAuthors()
 	e.add("artifacts.max_bytes", strconv.FormatInt(c.Artifacts.MaxBytes, 10), "")
