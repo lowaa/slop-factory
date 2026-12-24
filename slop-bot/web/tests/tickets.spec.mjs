@@ -5,6 +5,8 @@ const card = (page, id) => page.locator(`[data-testid="ticket-card"][data-ticket
 
 // jscpd:ignore-start -- Playwright dialog tests share setup/assert idioms; each covers a distinct flow.
 
+const reviewing = (head) => ticket({ id: "5", status: "in_progress", workflow: { kind: "task", stage: "reviewing", prs: [{ id: "pr-1", head }] } });
+
 test.describe("ticket dialogs and drawer", () => {
   test("creates a ticket from the dialog and validates the title", async ({ page }) => {
     const api = mockApi([ticket({ id: "1", title: "Existing ticket" })]);
@@ -506,7 +508,6 @@ test.describe("ticket dialogs and drawer", () => {
   });
 
   test("shows the commits there are now when an approval is refused", async ({ page }) => {
-    const reviewing = (head) => ticket({ id: "5", status: "in_progress", workflow: { kind: "task", stage: "reviewing", prs: [{ id: "pr-1", head }] } });
     const api = mockApi([reviewing("h1")]);
     await page.clock.install();
     await api.install(page);
