@@ -55,6 +55,10 @@ func EventPayload(ev *harness.Event) map[string]any {
 // starting what it watches.
 func (m *Manager) OnStartBusy(f func(ident.TicketID)) { m.startBusy = f }
 
+// OnReviewReopened makes f run in NoticeComment after it opens an abandoned
+// review round and before it arms the reviewer.
+func (m *Manager) OnReviewReopened(f func()) { m.afterReviewReopen = f }
+
 // DeliverPending runs one delivery for id's runner, as a tell, the
 // scheduler or a turn's end does: the seam a test fails the inbox read
 // through, with a ctx that has ended. It reports false for no runner.

@@ -211,6 +211,9 @@ type Manager struct {
 	// parkChosen, set by tests, runs when a park's agent has had
 	// ParkChosen, before the park reads what came of it.
 	parkChosen func(id ident.AgentID)
+	// afterReviewReopen, set by tests, runs in NoticeComment after opening
+	// an abandoned review round and before arming its reviewer.
+	afterReviewReopen func()
 
 	// host is the host's state in force, nil until Start loads it; hostMu
 	// makes a change of it one step with its record (hostservice.go).

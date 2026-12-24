@@ -87,14 +87,14 @@ func TestReopenAbandonedReviewBranches(t *testing.T) {
 	ctx := context.Background()
 
 	m := bareManager(t, 1)
-	m.reopenAbandonedReview(ctx, ident.UserPrincipal(), "9")
+	_ = m.reopenAbandonedReview(ctx, ident.UserPrincipal(), "9")
 
 	abandoned := exhaustedReviewWorkflow()
 	abandoned.Ctx.ReviewAbandoned = true
 	ts := &promptTickets{wf: abandoned, changeErr: errors.New("boom")}
 	m = promptManager(t, true, "/bin/slop-bot", ts, nil)
-	m.reopenAbandonedReview(ctx, ident.AgentPrincipal("a", "9"), "9")
-	m.reopenAbandonedReview(ctx, ident.UserPrincipal(), "9")
+	_ = m.reopenAbandonedReview(ctx, ident.AgentPrincipal("a", "9"), "9")
+	_ = m.reopenAbandonedReview(ctx, ident.UserPrincipal(), "9")
 	require.Len(t, ts.changes, 1, "the agent's comment opened no round")
 
 	// A comment whose owner lookup fails is logged and kept in the ticket.

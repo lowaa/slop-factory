@@ -70,7 +70,16 @@ func (m *Manager) movedFrom(ctx context.Context, t ident.TicketID) (*state.Agent
 		return m.opts.State.Agents.Get(ctx, a.HandoverFrom)
 	}
 	if a.MovedTo.Harness == "" {
-		return nil, nil
+		// A start can overtake a revival's arm. Messages queued for the last
+		// ended agent are still owed to the ticket's successor, so take them
+		// over even when no move was armed.
+		pending, pErr := m.opts.State.Messages.Pending(ctx, state.AgentParty(a.ID))
+		if pErr != nil {
+			return nil, pErr
+		}
+		if len(pending) == 0 {
+			return nil, nil
+		}
 	}
 	// The ended row becomes visible before the old actor has finished
 	// requeueing messages, removing harness trust and saving its transcript.

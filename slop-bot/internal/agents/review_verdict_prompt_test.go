@@ -224,6 +224,10 @@ func TestACommentAfterAnAbandonedReviewGetsAnotherOne(t *testing.T) {
 
 	_, err := f.tickets.Comment(ctx, ident.UserPrincipal(), tk.ID, "please review this again")
 	require.NoError(t, err)
+	f.mgr.OnReviewReopened(func() {
+		require.NoError(t, f.mgr.SchedulerPass(ctx))
+		f.mgr.WaitStarts()
+	})
 	f.mgr.NoticeComment(ctx, ident.UserPrincipal(), tk.ID, "please review this again")
 	f.await(agents.EventSpawned, heldFor(tk.ID))
 	f.mgr.WaitStarts()
