@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The kanban UI's checks: lint, types, the production build, and the browser
-# tests (every one mocks the API, so no daemon is needed).
+# tests (every one mocks the API, so no daemon is needed). Its client for the
+# API, and the mocks, are generated into ../webapi/gen.
 #
 #   slop-bot/web/test.sh [PLAYWRIGHT ARGS...]
 #

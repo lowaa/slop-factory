@@ -1,7 +1,8 @@
 import { h } from "../dom";
+import { signatureOf } from "../signature";
 import { columnOf, columnsFor, type ColumnDef } from "../columns";
 import { renderTicketCard, type CardHandlers } from "./ticket_card";
-import type { Ticket } from "../types";
+import type { Ticket } from "../api";
 import "./graph.scss";
 
 interface GraphOptions {
@@ -28,7 +29,7 @@ function isEpic(ticket: Ticket): boolean {
 }
 
 function epicOf(ticket: Ticket): string {
-  return ticket.workflow?.epic_id || ticket.parent || "";
+  return ticket.workflow?.epicId || ticket.parent || "";
 }
 
 // The dependency graph view. Cards are positioned left-to-right by lifecycle
@@ -96,7 +97,7 @@ export class Graph {
     this.columns = columnsFor(workflowOn);
     this.lastTickets = tickets;
     this.lastSelected = selectedId;
-    const signature = JSON.stringify({ tickets, selectedId, workflowOn, showEpics: this.showEpics });
+    const signature = signatureOf({ tickets, selectedId, workflowOn, showEpics: this.showEpics });
     if (signature === this.signature) return;
     this.signature = signature;
     this.render(tickets, selectedId);
@@ -111,8 +112,8 @@ export class Graph {
     const byId = new Map(visible.map((ticket) => [ticket.id, ticket]));
     const edges: GraphEdge[] = [];
     for (const ticket of visible) {
-      for (const blocker of ticket.blocked_by ?? []) {
-        const from = blocker.id ?? "";
+      for (const blocker of ticket.blockedBy) {
+        const from = blocker.id;
         if (from && from !== ticket.id && byId.has(from)) {
           edges.push({ from, to: ticket.id, kind: "blocker" });
         }

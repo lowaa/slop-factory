@@ -5,7 +5,7 @@ import { contextOptionsFor } from "../../dev-tools/browser/lib.mjs";
 
 // Browser tests run against the Vite dev server (started below unless one is
 // already listening, e.g. a dev server you have open). Every test mocks
-// /v1/** with page.route, so no daemon or mock API is needed.
+// the daemon's calls with page.route, so no daemon or mock API is needed.
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.SLOP_WEB_PORT || 5173);

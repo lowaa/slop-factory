@@ -1,7 +1,6 @@
 package control
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,15 +8,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strconv"
-	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
@@ -56,44 +51,6 @@ func TestATokenLookupFailureIsUnavailableNotUnauthorised(t *testing.T) {
 	}
 }
 
-// An attachment is sent base64 in JSON and can be megabytes, so its route
-// raises the body bound beyond the default one; the limit must reach both
-// the legacy JSON path and the RPC path.
-func TestAUploadRouteDecodesBodiesLargerThanTheDefaultLimit(t *testing.T) {
-	t.Parallel()
-	s := NewServer(&ServerOptions{Logger: quiet})
-	Handle(s, api.UploadAttachmentRoute, func(_ *Request, in *api.NewImage) (*api.Image, error) {
-		return &api.Image{ID: "abc", URL: "/v1/attachments/abc.png", Name: in.Filename, ContentType: in.ContentType, Size: len(in.Data)}, nil
-	})
-	ts := httptest.NewServer(s.Handler(nil))
-	defer ts.Close()
-
-	body, err := json.Marshal(api.NewImage{Filename: "big.png", ContentType: "image/png", Data: strings.Repeat("A", 2<<20)})
-	require.NoError(t, err)
-	req, err := http.NewRequest(http.MethodPost, ts.URL+"/v1/attachments", bytes.NewReader(body))
-	require.NoError(t, err)
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set(APIVersionHeader, strconv.Itoa(api.Version))
-	resp, err := http.DefaultClient.Do(req)
-	require.NoError(t, err)
-	defer func() { _ = resp.Body.Close() }()
-	require.Equal(t, http.StatusOK, resp.StatusCode)
-	var got api.Image
-	require.NoError(t, json.NewDecoder(resp.Body).Decode(&got))
-	assert.Equal(t, 2<<20, got.Size)
-}
-
-func TestDecodeJSONRefusesTrailingData(t *testing.T) {
-	t.Parallel()
-	var v struct {
-		A int `json:"a"`
-	}
-	req := httptest.NewRequest(http.MethodPost, "/x", strings.NewReader(`{"a":1}{"a":2}`))
-	assert.Error(t, DecodeJSON(req, &v))
-	req = httptest.NewRequest(http.MethodPost, "/x", strings.NewReader("{\"a\":1}\n"))
-	assert.NoError(t, DecodeJSON(req, &v), "a trailing newline is no second value")
-}
-
 // The socket never exists at its path with the process's umask applied:
 // it is bound out of reach and only moved into place once it is 0600.
 func TestTheSocketIsNeverReachableBeforeItIsOwnerOnly(t *testing.T) {
@@ -127,28 +84,4 @@ func TestMalformedCredentialsNeverGrantUserAccess(t *testing.T) {
 		h.ServeHTTP(rec, req)
 		assert.Equal(t, http.StatusUnauthorized, rec.Code)
 	}
-}
-
-// The web listener gives a small request seconds; a phone sending an image
-// needs minutes. A route that sets no time of its own keeps the listener's.
-func TestARoutesTimeoutReplacesTheListeners(t *testing.T) {
-	t.Parallel()
-	s := NewServer(&ServerOptions{Logger: quiet})
-	Handle(s, api.UploadAttachmentRoute, func(*Request, *api.NewImage) (*api.Image, error) { return &api.Image{}, nil })
-	Handle(s, api.TellRoute, func(*Request, *api.Tell) (*api.Told, error) { return &api.Told{}, nil })
-	call := func(path string) *deadlines {
-		w := &deadlines{ResponseRecorder: httptest.NewRecorder()}
-		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader("{}"))
-		req.Header.Set(APIVersionHeader, strconv.Itoa(api.Version))
-		s.Handler(nil).ServeHTTP(w, req)
-		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-		return w
-	}
-	before := time.Now()
-	up := call("/v1/attachments")
-	assert.False(t, up.read[0].Before(before.Add(api.TransferTimeout)), "read by %s", up.read[0])
-	assert.False(t, up.write[0].Before(before.Add(api.TransferTimeout)), "written by %s", up.write[0])
-	small := call("/v1/tell")
-	assert.Empty(t, small.read)
-	assert.Empty(t, small.write)
 }

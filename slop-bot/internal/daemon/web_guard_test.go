@@ -1,11 +1,7 @@
 package daemon
 
 import (
-	"context"
-	"encoding/json"
-	"errors"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -90,65 +86,32 @@ func TestTheWebTokenCoversTheWholeListener(t *testing.T) {
 	d := newWebDaemon(t, "token: pw")
 	d.storeImage()
 	pages := []string{"/", "/kanban", "/kanban/", "/v1/attachments/" + storedImage, "/media/x", "/terminal/a1", "/hooks/github",
-		"/api/slopbot.web.v1.WebService/GetCapabilities"}
-	calls := []string{"/kanban/v1/tickets", "/kanban/v1/activity", "/kanban/v1/health"}
-	for _, path := range append(append([]string{}, pages...), calls...) {
+		"/api/slopbot.web.v1.WebService/GetCapabilities", "/api/slopbot.v1.TicketService/ListTickets", "/api/none"}
+	for _, path := range pages {
 		for name, header := range map[string][]string{
 			"none": nil, "wrong": {"Bearer nope"}, "wrong password": {basic("me", "nope")}, "token as the name": {basic("pw", "")},
 			"no scheme": {"pw"}, "empty": {""}, "bare scheme": {"Bearer "}, "two": {"Bearer pw", "Bearer pw"}, "two basic": {basic("", "pw"), "x"},
+			"an agent's": {"Bearer " + d.agentToken},
 		} {
-			assert.Equal(t, http.StatusUnauthorized, d.status(path, header...), "%s with %s", path, name)
+			res, _ := d.ask(http.MethodGet, path, "", header...)
+			assert.Equal(t, http.StatusUnauthorized, res.StatusCode, "%s with %s", path, name)
+			assert.True(t, strings.HasPrefix(res.Header.Get("WWW-Authenticate"), "Basic "), "%s: the browser asks for it", path)
 		}
 		for _, header := range []string{"Bearer pw", "bearer pw", basic("anyone", "pw"), basic("", "pw")} {
 			assert.NotEqual(t, http.StatusUnauthorized, d.status(path, header), "%s with %q", path, header)
 		}
 	}
-	for path, scheme := range map[string]string{"/": "Basic ", "/v1/attachments/" + storedImage: "Basic ", "/kanban/v1/tickets": "Bearer "} {
-		res, _ := d.ask(http.MethodGet, path, "")
-		assert.True(t, strings.HasPrefix(res.Header.Get("WWW-Authenticate"), scheme), "%s: %s", path, res.Header.Get("WWW-Authenticate"))
-	}
-	// An agent's token is good for the API it has a use for.
-	assert.Equal(t, http.StatusOK, d.status("/kanban/v1/tickets", "Bearer "+d.agentToken))
-	assert.Equal(t, http.StatusUnauthorized, d.status("/", "Bearer "+d.agentToken))
-	assert.Equal(t, http.StatusOK, d.status("/kanban/v1/tickets", basic("me", "pw")))
 }
 
-// Without a web.token the listener has no login, but a request that shows a
-// credential is never the user's unless it is good.
-func TestWithoutATokenABadCredentialIsRefusedByTheAPI(t *testing.T) {
+// Without a web.token the listener has no login, and a credential on a request
+// is a gateway's in front of it.
+func TestWithoutATokenACredentialIsntJudged(t *testing.T) {
 	t.Parallel()
 	d := newWebDaemon(t, "")
-	for _, path := range []string{"/manage/", "/kanban/", "/kanban/v1/tickets", "/kanban/v1/health"} {
+	for _, path := range []string{"/manage/", "/kanban/"} {
 		assert.Equal(t, http.StatusOK, d.status(path), path)
+		assert.Equal(t, http.StatusOK, d.status(path, basic("gateway", "user")), path)
 	}
-	for _, header := range [][]string{{""}, {"Bearer"}, {"Bearer "}, {d.agentToken}, {"Bearer nope"}, {"Token " + d.agentToken}, {basic("me", "")},
-		{"Bearer " + d.agentToken, "Bearer " + d.agentToken}} {
-		assert.Equal(t, http.StatusUnauthorized, d.status("/kanban/v1/tickets", header...), "%q", header)
-	}
-	assert.Equal(t, http.StatusOK, d.status("/manage/", basic("gateway", "user")), "a gateway's credential, where no caller is told apart")
-
-	comment := func(authorization ...string) string {
-		_, body := d.ask(http.MethodPost, "/kanban/v1/tickets/"+d.ticket+"/comments", `{"body":"hi"}`, authorization...)
-		return body
-	}
-	assert.Contains(t, comment(), `"kind":"user"`)
-	assert.Contains(t, comment("Bearer "+d.agentToken), `"agent":"a1"`)
-}
-
-type brokenResolver struct{}
-
-func (brokenResolver) AgentForTokenHash(context.Context, string) (ident.Principal, error) {
-	return ident.Principal{}, errors.New("disk")
-}
-
-func TestAFailedTokenLookupIsntARefusal(t *testing.T) {
-	t.Parallel()
-	g := &webGuard{agents: brokenResolver{}, logger: slog.New(slog.DiscardHandler)}
-	r := httptest.NewRequest(http.MethodGet, "/kanban/v1/tickets", nil)
-	r.Header.Set("Authorization", "Bearer x")
-	w := httptest.NewRecorder()
-	g.serve(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("let in") }), w, r)
-	assert.Equal(t, http.StatusInternalServerError, w.Code)
 }
 
 func TestTheWebhookIsServedOnlyWithASecret(t *testing.T) {
@@ -163,19 +126,6 @@ func TestTheWebhookIsServedOnlyWithASecret(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, res.StatusCode, "unsigned")
 	res, _ = d.ask(http.MethodPost, "/hooks/github", "{}")
 	assert.NotEqual(t, http.StatusUnauthorized, res.StatusCode, "the default path isn't the webhook's now")
-}
-
-func TestActivityOverTheWeb(t *testing.T) {
-	t.Parallel()
-	d := newWebDaemon(t, "")
-	_, err := d.state.Events.Append(t.Context(), &state.NewEvent{Type: state.EventType(api.EventAsked), Agent: "a1", Payload: json.RawMessage(`{"question":"?"}`)})
-	require.NoError(t, err)
-	res, body := d.ask(http.MethodGet, "/kanban/v1/activity?limit=5", "")
-	assert.Equal(t, http.StatusOK, res.StatusCode)
-	assert.Contains(t, body, `"a1"`)
-	assert.Equal(t, http.StatusBadRequest, d.status("/kanban/v1/activity?limit=0"))
-	res, _ = d.ask(http.MethodPost, "/kanban/v1/activity", "")
-	assert.Equal(t, http.StatusMethodNotAllowed, res.StatusCode)
 }
 
 func TestTheKanbanPageIsServed(t *testing.T) {

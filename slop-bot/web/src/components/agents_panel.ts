@@ -1,7 +1,8 @@
 import { h } from "../dom";
+import { signatureOf } from "../signature";
 import { agentStateLabel } from "../agent_state";
 import { timeAgo } from "../format";
-import type { AgentStatus, Ticket } from "../types";
+import type { AgentStatus, Ticket } from "../api";
 import { SessionTranscript } from "./transcript_panel";
 import "./agents_panel.scss";
 
@@ -158,7 +159,7 @@ export class AgentsPanel {
       this.renderDetail(this.activeMeta);
       return;
     }
-    const signature = JSON.stringify({
+    const signature = signatureOf({
       loading: this.loading,
       error: this.error,
       agents: this.agents,
@@ -183,8 +184,8 @@ export class AgentsPanel {
       ...this.agents.map((agent) => {
         const meta = [agent.pool, agent.harness, agent.model, agent.effort].filter(Boolean).join(" · ");
         const activity = [
-          agent.last_event_at ? `last ${timeAgo(agent.last_event_at)}` : "",
-          agent.last_tool ? `tool ${agent.last_tool}` : "",
+          agent.lastEventAt ? `last ${timeAgo(agent.lastEventAt)}` : "",
+          agent.lastTool ? `tool ${agent.lastTool}` : "",
           agent.since ? `in state ${timeAgo(agent.since)}` : "",
         ].filter(Boolean);
         const stage = this.stages.get(agent.ticket);
@@ -200,7 +201,7 @@ export class AgentsPanel {
           h(
             "div",
             { class: "agents__row-head" },
-            h("span", { class: `agents__state agents__state--${agent.state}`, "data-testid": "agent-row-state", text: agentStateLabel(agent.state, stage, Boolean(agent.parked_at)) }),
+            h("span", { class: `agents__state agents__state--${agent.state}`, "data-testid": "agent-row-state", text: agentStateLabel(agent.state, stage, Boolean(agent.parkedAt)) }),
             h("span", { class: "agents__id", text: agent.id }),
           ),
           h(
@@ -279,7 +280,7 @@ export class AgentsPanel {
     const view = this.detail;
     if (!view) return;
     view.stateEl.className = `agents__state agents__state--${agent.state}`;
-    view.stateEl.textContent = agentStateLabel(agent.state, this.stages.get(agent.ticket), Boolean(agent.parked_at));
+    view.stateEl.textContent = agentStateLabel(agent.state, this.stages.get(agent.ticket), Boolean(agent.parkedAt));
     view.idEl.textContent = agent.id;
     view.endedEl.hidden = !this.activeEnded;
 
@@ -296,8 +297,8 @@ export class AgentsPanel {
 
     view.activityEl.textContent = [
       agent.since ? `in state ${timeAgo(agent.since)}` : "",
-      agent.last_event_at ? `last event ${timeAgo(agent.last_event_at)}` : "",
-      agent.last_tool ? `last tool ${agent.last_tool}` : "",
+      agent.lastEventAt ? `last event ${timeAgo(agent.lastEventAt)}` : "",
+      agent.lastTool ? `last tool ${agent.lastTool}` : "",
     ]
       .filter(Boolean)
       .join(" · ");

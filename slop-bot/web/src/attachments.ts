@@ -12,13 +12,8 @@ async function dataBase64(file: File): Promise<string> {
 
 async function uploadImage(file: File, ticket: string): Promise<string> {
   const name = file.name || "image";
-  const attachment = await api.uploadAttachment({
-    filename: name,
-    content_type: file.type,
-    data: await dataBase64(file),
-    ...(ticket ? { ticket } : {}),
-  });
-  return `![${name}](${attachment.url})`;
+  const url = await api.uploadAttachment({ filename: name, contentType: file.type, data: await dataBase64(file), ticket });
+  return `![${name}](${url})`;
 }
 
 function imageFiles(list: FileList | null | undefined): File[] {

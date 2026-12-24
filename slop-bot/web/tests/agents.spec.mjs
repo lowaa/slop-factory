@@ -135,12 +135,12 @@ test.describe("agents panel", () => {
     await expect(page.getByTestId("agent-detail-note")).toContainText("updated while following", { timeout: 5000 });
     await expect.poll(() => scroll.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThan(40);
 
-    api.state.transcripts["t1-live"].push({
+    api.addEntries("t1-live", [{
       pos: 26,
       at: ISO,
       kind: "assistant",
       text: "fresh entry after follow",
-    });
+    }]);
     await expect(page.getByTestId("transcript-entry")).toHaveCount(26, { timeout: 5000 });
     await expect(page.getByTestId("transcript-entry").nth(25)).toContainText("fresh entry after follow");
     await expect.poll(() => scroll.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThan(40);

@@ -5,6 +5,8 @@ const card = (page, id) => page.locator(`[data-testid="ticket-card"][data-ticket
 
 // jscpd:ignore-start -- Playwright dialog tests share setup/assert idioms; each covers a distinct flow.
 
+const reviewing = (head) => ticket({ id: "5", status: "in_progress", workflow: { kind: "task", stage: "reviewing", prs: [{ id: "pr-1", head }] } });
+
 test.describe("ticket dialogs and drawer", () => {
   test("creates a ticket from the dialog and validates the title", async ({ page }) => {
     const api = mockApi([ticket({ id: "1", title: "Existing ticket" })]);
@@ -18,7 +20,7 @@ test.describe("ticket dialogs and drawer", () => {
 
     await dialog.getByTestId("form-submit").click();
     await expect(dialog.getByTestId("form-error")).toHaveText("Title is required");
-    expect(api.count("POST", "/v1/tickets")).toBe(0);
+    expect(api.count("CreateTicket")).toBe(0);
 
     await dialog.getByTestId("form-title").fill("New widget");
     await dialog.getByTestId("form-body").fill("Build a widget");
@@ -29,7 +31,7 @@ test.describe("ticket dialogs and drawer", () => {
     await dialog.getByTestId("form-submit").click();
 
     await expect(dialog).toBeHidden();
-    const post = api.last("POST", "/v1/tickets");
+    const post = api.last("CreateTicket");
     expect(post.body).toEqual({
       title: "New widget",
       body: "Build a widget",
@@ -81,11 +83,12 @@ test.describe("ticket dialogs and drawer", () => {
     await dialog.getByTestId("form-submit").click();
 
     await expect(dialog).toBeHidden();
-    expect(api.count("PATCH", "/v1/tickets/2")).toBe(1);
-    expect(api.last("PATCH", "/v1/tickets/2").body).toEqual({
+    expect(api.count("UpdateTicket", "2")).toBe(1);
+    expect(api.last("UpdateTicket", "2").body).toEqual({
+      id: "2",
       title: "Renamed task",
       body: "New body",
-      repos: ["lowaa/a", "lowaa/b"],
+      repos: { repos: ["lowaa/a", "lowaa/b"] },
       status: "done",
       auto_merge: true,
       urgent: true,
@@ -143,8 +146,8 @@ test.describe("ticket dialogs and drawer", () => {
     const drawer = page.getByTestId("ticket-drawer");
     await expect(drawer.getByTestId("tab-comments")).toHaveAttribute("aria-selected", "true");
     await expect(drawer.getByTestId("comment-list")).toBeVisible();
-    expect(api.count("GET", "/v1/transcript/a1")).toBe(0);
-    expect(api.count("GET", "/v1/transcript/a2")).toBe(0);
+    expect(api.count("StreamTranscript", "a1")).toBe(0);
+    expect(api.count("StreamTranscript", "a2")).toBe(0);
 
     await drawer.getByTestId("tab-session").click();
     const blocks = drawer.getByTestId("session-block");
@@ -153,8 +156,8 @@ test.describe("ticket dialogs and drawer", () => {
     await expect(blocks.nth(1).getByTestId("session-header")).toContainText("REVIEW");
     await expect(blocks.nth(0)).not.toHaveAttribute("open", "");
     await expect(blocks.nth(1)).toHaveAttribute("open", "");
-    expect(api.count("GET", "/v1/transcript/a2")).toBeGreaterThan(0);
-    expect(api.count("GET", "/v1/transcript/a1")).toBe(0);
+    expect(api.count("StreamTranscript", "a2")).toBeGreaterThan(0);
+    expect(api.count("StreamTranscript", "a1")).toBe(0);
     await expect(drawer.getByTestId("comment-form")).toBeHidden();
     await expect(blocks.nth(1).locator("strong")).toHaveText("the plan");
 
@@ -177,7 +180,7 @@ test.describe("ticket dialogs and drawer", () => {
 
     await blocks.nth(0).getByTestId("session-header").click();
     await expect(blocks.nth(0)).toHaveAttribute("open", "");
-    await expect.poll(() => api.count("GET", "/v1/transcript/a1")).toBeGreaterThan(0);
+    await expect.poll(() => api.count("StreamTranscript", "a1")).toBeGreaterThan(0);
     await expect(blocks.nth(0).getByTestId("transcript-entry").first()).toContainText("Please do the thing");
 
     await drawer.getByTestId("tab-comments").click();
@@ -214,7 +217,7 @@ test.describe("ticket dialogs and drawer", () => {
       el.scrollTop = 0;
       el.dispatchEvent(new Event("scroll"));
     });
-    api.state.transcripts.a1.push({ pos: 31, at: stamp, kind: "assistant", text: "entry 31" });
+    api.addEntries("a1", [{ pos: 31, at: stamp, kind: "assistant", text: "entry 31" }]);
     await page.clock.fastForward(2050);
     await expect(drawer.getByTestId("transcript-entry")).toHaveCount(31);
     expect(await body.evaluate((el) => el.scrollTop)).toBeLessThan(50);
@@ -223,7 +226,7 @@ test.describe("ticket dialogs and drawer", () => {
       el.scrollTop = el.scrollHeight;
       el.dispatchEvent(new Event("scroll"));
     });
-    api.state.transcripts.a1.push({ pos: 32, at: stamp, kind: "assistant", text: "entry 32" });
+    api.addEntries("a1", [{ pos: 32, at: stamp, kind: "assistant", text: "entry 32" }]);
     await page.clock.fastForward(2050);
     await expect(drawer.getByTestId("transcript-entry")).toHaveCount(32);
     await expect.poll(atBottom).toBe(true);
@@ -242,7 +245,7 @@ test.describe("ticket dialogs and drawer", () => {
       el.dispatchEvent(new DragEvent("drop", { dataTransfer: data, bubbles: true, cancelable: true }));
     });
     await expect(input).toHaveValue("![screen.png](/v1/attachments/a1b2c3d4e5f60718.png)");
-    expect(api.last("POST", "/v1/attachments").body.content_type).toBe("image/png");
+    expect(api.last("UploadAttachment").body.content_type).toBe("image/png");
     await drawer.getByTestId("comment-submit").click();
     await expect(drawer.locator('[data-testid="comment"] img')).toHaveAttribute(
       "src",
@@ -315,7 +318,7 @@ test.describe("ticket dialogs and drawer", () => {
     await expect(dialog).toBeVisible();
     await dialog.getByTestId("form-submit").click();
     await expect(dialog).toBeHidden();
-    expect(api.count("PATCH", "/v1/tickets/2")).toBe(0);
+    expect(api.count("UpdateTicket", "2")).toBe(0);
   });
 
   test("deletes a ticket only after confirmation", async ({ page }) => {
@@ -337,23 +340,21 @@ test.describe("ticket dialogs and drawer", () => {
     await confirm.getByTestId("confirm-cancel").click();
     await expect(confirm).toHaveCount(0);
     await expect(drawer).toBeVisible();
-    expect(api.count("DELETE", "/v1/tickets/2")).toBe(0);
+    expect(api.count("DeleteTicket", "2")).toBe(0);
 
     await drawer.getByTestId("ticket-delete").click();
     await page.getByTestId("confirm-dialog").getByTestId("confirm-accept").click();
     await expect(drawer).toBeHidden();
     await expect(card(page, "2")).toHaveCount(0);
     await expect(card(page, "1")).toBeVisible();
-    expect(api.count("DELETE", "/v1/tickets/2")).toBe(1);
+    expect(api.count("DeleteTicket", "2")).toBe(1);
   });
 
   test("explains a safe deletion refusal and links to the Settings page", async ({ page }) => {
-    const api = mockApi([ticket({ id: "2", title: "Waited on" }), ticket({ id: "3", title: "Plain" })], {
-      deleteRefusals: {
-        2: { status: 409, code: "ticket_waited_on", error: "tickets: other tickets wait on this one: 5 waits on 2" },
-        3: { status: 403, code: "ticket_user_only", error: "only the user may do this" },
-      },
-    });
+    const api = mockApi([ticket({ id: "2", title: "Waited on" }), ticket({ id: "3", title: "Plain" })]);
+    const waitedOn = { code: "failed_precondition", reason: "ticket_waited_on", message: "tickets: other tickets wait on this one: 5 waits on 2" };
+    api.refuse("DeleteTicket", waitedOn, "2");
+    api.refuse("DeleteTicket", { code: "permission_denied", reason: "ticket_user_only", message: "only the user may do this" }, "3");
     await api.install(page);
     await page.goto("/");
 
@@ -411,7 +412,7 @@ test.describe("ticket dialogs and drawer", () => {
     await expect(page.getByTestId("ticket-drawer")).toBeHidden();
     await expect(card(page, "2")).toHaveCount(0);
     await expect(card(page, "1")).toBeVisible();
-    expect(api.count("DELETE", "/v1/tickets/2")).toBe(1);
+    expect(api.count("DeleteTicket", "2")).toBe(1);
   });
 
   test("adds a comment and keeps a half-typed draft across a poll refresh", async ({ page }) => {
@@ -438,16 +439,16 @@ test.describe("ticket dialogs and drawer", () => {
     await expect(drawer.getByTestId("comment-submit")).toBeEnabled();
 
     // A poll tick refreshes the list and the selected ticket; the draft stays.
-    const detailBefore = api.count("GET", "/v1/tickets/2");
+    const detailBefore = api.count("GetTicket", "2");
     await page.clock.fastForward(3050);
-    await expect.poll(() => api.count("GET", "/v1/tickets/2")).toBeGreaterThan(detailBefore);
+    await expect.poll(() => api.count("GetTicket", "2")).toBeGreaterThan(detailBefore);
     await expect(drawer.getByTestId("comment-input")).toHaveValue("A draft comment");
     await expect(drawer).toBeVisible();
     await expect(card(page, "2").getByTestId("card-comments")).toContainText("1");
 
     await drawer.getByTestId("comment-submit").click();
-    await expect.poll(() => api.count("POST", "/v1/tickets/2/comments")).toBe(1);
-    expect(api.last("POST", "/v1/tickets/2/comments").body).toEqual({ body: "A draft comment" });
+    await expect.poll(() => api.count("CommentOnTicket", "2")).toBe(1);
+    expect(api.last("CommentOnTicket", "2").body).toEqual({ id: "2", body: "A draft comment" });
     await expect(drawer.getByTestId("comment")).toHaveCount(2);
     await expect(drawer.getByTestId("comment").last()).toContainText("A draft comment");
     await expect(drawer.getByTestId("comment-input")).toHaveValue("");
@@ -482,8 +483,9 @@ test.describe("ticket dialogs and drawer", () => {
     await expect(drawer.getByTestId("review-decision")).toBeVisible();
     await drawer.getByTestId("comment-input").fill("Split the API work");
     await drawer.getByTestId("review-request-changes").click();
-    await expect.poll(() => api.count("POST", "/v1/tickets/4/decision")).toBe(1);
-    expect(api.last("POST", "/v1/tickets/4/decision").body).toEqual({
+    await expect.poll(() => api.count("ReviewDecision", "4")).toBe(1);
+    expect(api.last("ReviewDecision", "4").body).toEqual({
+      id: "4",
       action: "request-changes",
       comment: "Split the API work",
     });
@@ -496,12 +498,30 @@ test.describe("ticket dialogs and drawer", () => {
     await expect(drawer.getByTestId("drawer-commits")).toContainText("pr-1 @ h1");
     await drawer.getByTestId("comment-input").fill("LGTM");
     await drawer.getByTestId("review-approve").click();
-    await expect.poll(() => api.count("POST", "/v1/tickets/5/decision")).toBe(1);
-    expect(api.last("POST", "/v1/tickets/5/decision").body).toEqual({
+    await expect.poll(() => api.count("ReviewDecision", "5")).toBe(1);
+    expect(api.last("ReviewDecision", "5").body).toEqual({
+      id: "5",
       action: "approve",
       comment: "LGTM",
       reviewed: { "pr-1": "h1" },
     });
+  });
+
+  test("shows the commits there are now when an approval is refused", async ({ page }) => {
+    const api = mockApi([reviewing("h1")]);
+    await page.clock.install();
+    await api.install(page);
+    await page.goto("/");
+    await card(page, "5").click();
+    const drawer = page.getByTestId("ticket-drawer");
+    await expect(drawer.getByTestId("drawer-commits")).toContainText("pr-1 @ h1");
+    // With no poll to bring them.
+    await page.clock.pauseAt(Date.now() + 60_000);
+    api.setTickets([reviewing("h2")]);
+    api.refuse("ReviewDecision", { code: "failed_precondition", message: "pr-1 has moved", reason: "workflow_refused" });
+    await drawer.getByTestId("review-approve").click();
+    await expect(drawer).toContainText("pr-1 has moved");
+    await expect(drawer.getByTestId("drawer-commits")).toContainText("pr-1 @ h2");
   });
 
   test("confirms cancelling an epic's open children by listing them", async ({ page }) => {
@@ -525,8 +545,8 @@ test.describe("ticket dialogs and drawer", () => {
     await expect(dialog).toContainText("#10, #11");
     await withChildren.check();
     await dialog.getByTestId("form-submit").click();
-    await expect.poll(() => api.count("PATCH", "/v1/tickets/9")).toBe(1);
-    expect(api.last("PATCH", "/v1/tickets/9").body).toMatchObject({ status: "cancelled", with_children: true });
+    await expect.poll(() => api.count("UpdateTicket", "9")).toBe(1);
+    expect(api.last("UpdateTicket", "9").body).toMatchObject({ status: "cancelled", with_children: true });
   });
 
   test("locks title and body when the ticket is linked to a GitHub issue", async ({ page }) => {
@@ -568,8 +588,9 @@ test.describe("ticket dialogs and drawer", () => {
     await dialog.getByTestId("form-status").selectOption("done");
     await dialog.getByTestId("form-submit").click();
     await expect(dialog).toBeHidden();
-    expect(api.last("PATCH", "/v1/tickets/5").body).toEqual({
-      repos: ["lowaa/other"],
+    expect(api.last("UpdateTicket", "5").body).toEqual({
+      id: "5",
+      repos: { repos: ["lowaa/other"] },
       status: "done",
     });
     await expect(drawer.getByTestId("drawer-title")).toHaveText("Linked title");
@@ -589,8 +610,8 @@ test.describe("ticket dialogs and drawer", () => {
     await dialog.getByTestId("form-assign").check();
     await dialog.getByTestId("form-submit").click();
     await expect(dialog).toBeHidden();
-    expect(api.last("POST", "/v1/tickets/1/assign").body).toEqual({ assignee: "me" });
-    expect(api.count("PATCH", "/v1/tickets/1")).toBe(0);
+    expect(api.last("AssignTicket", "1").body).toEqual({ id: "1", assignee: "me" });
+    expect(api.count("UpdateTicket", "1")).toBe(0);
     await expect(drawer.getByTestId("drawer-assignee")).toHaveText("maintainer");
 
     await drawer.getByTestId("ticket-edit").click();
@@ -599,7 +620,7 @@ test.describe("ticket dialogs and drawer", () => {
     await dialog.getByTestId("form-assign").uncheck();
     await dialog.getByTestId("form-submit").click();
     await expect(dialog).toBeHidden();
-    expect(api.last("POST", "/v1/tickets/1/assign").body).toEqual({ assignee: "" });
+    expect(api.last("AssignTicket", "1").body).toEqual({ id: "1" });
     await expect(drawer.getByTestId("drawer-assignee")).toHaveCount(0);
   });
 
@@ -621,7 +642,7 @@ test.describe("ticket dialogs and drawer", () => {
     await expect(drawer).toBeHidden();
   });
 
-  test("shows the daemon's 409 error in the form and keeps it open", async ({ page }) => {
+  test("shows the daemon's refusal in the form and keeps it open", async ({ page }) => {
     const api = mockApi([
       ticket({
         id: "77",
@@ -631,16 +652,7 @@ test.describe("ticket dialogs and drawer", () => {
       }),
     ]);
     await api.install(page);
-    await page.route("**/v1/tickets/77", async (route) => {
-      if (route.request().method() === "PATCH") {
-        return route.fulfill({
-          status: 409,
-          contentType: "application/json",
-          body: JSON.stringify({ error: "title and body are locked by the linked GitHub issue #946" }),
-        });
-      }
-      return route.fallback();
-    });
+    api.refuse("UpdateTicket", { code: "failed_precondition", message: "title and body are locked by the linked GitHub issue #946" });
     await page.goto("/");
 
     await card(page, "77").click();
