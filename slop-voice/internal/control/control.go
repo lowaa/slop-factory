@@ -26,8 +26,9 @@ import (
 var ErrNotRunning = errors.New("slop-voice isn't running (or runs under another account)")
 
 const (
-	reloadPath = "/reload"
-	maxBody    = 1 << 20
+	reloadPath  = "/reload"
+	addressPath = "/address"
+	maxBody     = 1 << 20
 )
 
 // Reloader is the service.
@@ -52,11 +53,17 @@ type Answer struct {
 	Problems []*service.Problem `json:"problems,omitempty"`
 }
 
+type listening struct {
+	Address string `json:"address"`
+}
+
 // Options configures Listen.
 type Options struct {
 	Socket string
 	// Config is the path of the service's config.
-	Config   string
+	Config string
+	// Address is where the service listens.
+	Address  string
 	Reloader Reloader
 	// NeedsRestart, if set, is asked after a reload for the Answer's.
 	NeedsRestart func() []string
@@ -92,6 +99,9 @@ func Listen(ctx context.Context, o *Options) (*Server, error) {
 	s := &Server{served: make(chan struct{}), cancel: cancel}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST "+reloadPath, o.reload)
+	mux.HandleFunc("GET "+addressPath, func(w http.ResponseWriter, _ *http.Request) {
+		httpx.WriteJSON(w, http.StatusOK, &listening{Address: o.Address})
+	})
 	s.http = &http.Server{
 		Handler:           middleware.Recover(mux, o.Logger.Handler(), middleware.WithPanicSites()),
 		BaseContext:       func(net.Listener) context.Context { return ctx },
@@ -165,9 +175,24 @@ func Reload(ctx context.Context, socket, config string) (*Answer, error) {
 	if err != nil {
 		return nil, err
 	}
-	r, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://slop-voice"+reloadPath, bytes.NewReader(body))
-	if err != nil {
+	answer := &Answer{}
+	if err := call(ctx, socket, http.MethodPost, reloadPath, body, answer); err != nil {
 		return nil, err
+	}
+	return answer, nil
+}
+
+// Address is where the service at socket listens.
+func Address(ctx context.Context, socket string) (string, error) {
+	at := &listening{}
+	err := call(ctx, socket, http.MethodGet, addressPath, nil, at)
+	return at.Address, err
+}
+
+func call(ctx context.Context, socket, method, path string, body []byte, answer any) error {
+	r, err := http.NewRequestWithContext(ctx, method, "http://slop-voice"+path, bytes.NewReader(body))
+	if err != nil {
+		return err
 	}
 	var unreachable error
 	t := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -179,14 +204,13 @@ func Reload(ctx context.Context, socket, config string) (*Answer, error) {
 	res, err := (&http.Client{Transport: t}).Do(r)
 	if err != nil {
 		if ctx.Err() == nil && unreachable != nil {
-			return nil, fmt.Errorf("%w: %w", ErrNotRunning, unreachable)
+			return fmt.Errorf("%w: %w", ErrNotRunning, unreachable)
 		}
-		return nil, fmt.Errorf("control: %w", err)
+		return fmt.Errorf("control: %w", err)
 	}
 	defer func() { _ = res.Body.Close() }()
-	answer := &Answer{}
 	if err := json.NewDecoder(io.LimitReader(res.Body, maxBody)).Decode(answer); err != nil {
-		return nil, fmt.Errorf("control: the service answered %d, and nothing readable", res.StatusCode)
+		return fmt.Errorf("control: the service answered %d, and nothing readable", res.StatusCode)
 	}
-	return answer, nil
+	return nil
 }

@@ -19,15 +19,10 @@ type Caller struct {
 }
 
 // Call runs fn, a call of p's provider, and answers with its error as
-// Contain leaves it. A panic is a failure like any other: its value could
-// quote the conversation, and a crash would print it.
+// Guard leaves it.
 func (c *Caller) Call(p *config.Profile, fn func() error) (err error) {
 	started := c.Clock.Now()
 	defer func() {
-		if recover() != nil {
-			err = NewError(p, ReasonInternal)
-		}
-		err = Contain(p, err)
 		at := []any{"kind", p.Kind, "profile", p.Name, "duration", clock.Since(c.Clock, started)}
 		switch {
 		case err == nil:
@@ -37,6 +32,19 @@ func (c *Caller) Call(p *config.Profile, fn func() error) (err error) {
 		default:
 			c.Logger.Warn("provider call failed", append(at, "reason", ReasonOf(err))...)
 		}
+	}()
+	return Guard(p, fn)
+}
+
+// Guard is Call without the log, for a call made many times a second. A
+// panic is a failure like any other: its value could quote the conversation,
+// and a crash would print it.
+func Guard(p *config.Profile, fn func() error) (err error) {
+	defer func() {
+		if recover() != nil {
+			err = NewError(p, ReasonInternal)
+		}
+		err = Contain(p, err)
 	}()
 	return fn()
 }

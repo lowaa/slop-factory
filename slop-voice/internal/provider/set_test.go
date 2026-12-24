@@ -25,8 +25,8 @@ type engine struct {
 
 func (*engine) Ready(context.Context) error { return nil }
 func (e *engine) Close() error              { e.closed++; return e.err }
-func (*engine) Transcribe(context.Context, *content.Buffer) (content.Text, error) {
-	return content.Text{}, nil
+func (*engine) Transcribe(context.Context, *provider.Recording) (*provider.Transcription, error) {
+	return &provider.Transcription{}, nil
 }
 func (*engine) Encoding() content.Format { return content.Format{} }
 func (*engine) Synthesise(context.Context, *provider.Speech, provider.Sink) error {

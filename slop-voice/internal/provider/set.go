@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/lowaa/slop-factory/slop-voice/internal/config"
+	"github.com/lowaa/slop-factory/slop-voice/internal/content"
 )
 
 // ErrNoProfile means a set has no profile of that name, or that nothing is
@@ -80,8 +81,9 @@ type Entry struct {
 // configuration is a new set. The two share the providers that stay the
 // same, and each provider is closed once no set has it.
 type Set struct {
-	entries  []*Entry
-	selected map[config.Kind]string
+	entries    []*Entry
+	selected   map[config.Kind]string
+	vocabulary []content.Text
 
 	mu     sync.Mutex
 	users  int // the owner, and everyone who acquired it
@@ -138,6 +140,9 @@ func (s *Set) leave() error {
 	}
 	return errors.Join(errs...)
 }
+
+// Vocabulary is the configuration's names and terms.
+func (s *Set) Vocabulary() []content.Text { return s.vocabulary }
 
 // Entries are the set's profiles.
 func (s *Set) Entries() []*Entry { return s.entries }
