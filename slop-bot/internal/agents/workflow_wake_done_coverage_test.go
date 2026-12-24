@@ -4,11 +4,11 @@ import (
 	"context"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/harness/testwait"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -25,12 +25,9 @@ func TestAnEndedEpicLeadIsWokenOnceWhenAChildIsApproved(t *testing.T) {
 	sLead := f.session()
 	f.user(sLead)
 	lead := f.agentFor(epic.ID)
-	child, err := f.tickets.Create(ctx, ident.AgentPrincipal(lead.ID, epic.ID), &tickets.NewTicket{
-		Title: "Login form", Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusPreparing,
-	})
-	require.NoError(t, err)
-	f.importWorkflow(ctx, &tickets.Workflow{
-		Ticket: child.ID, Stage: tickets.StageDevReady, Parent: epic.ID, Epic: epic.ID,
+	child := f.fileInWorkflow(ident.AgentPrincipal(lead.ID, epic.ID), &tickets.NewTicket{
+		Title: "Login form", Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusPreparing}, &tickets.Workflow{
+		Stage: tickets.StageDevReady, Parent: epic.ID, Epic: epic.ID,
 		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Lead: lead.ID},
 	})
 	f.mgr.Kick()
@@ -60,9 +57,9 @@ func TestAnEndedEpicLeadIsWokenOnceWhenAChildIsApproved(t *testing.T) {
 	f.mgr.WaitStarts()
 	newLead := spawned.Agent
 	require.NotEqual(t, lead.ID, newLead)
-	require.Eventually(t, func() bool {
+	testwait.Until(t, "the woken lead to have the approval", func() bool {
 		return strings.Contains(f.messageText(newLead), "approved and ready to merge")
-	}, 2*time.Second, 10*time.Millisecond)
+	})
 	assert.Equal(t, 1, strings.Count(f.messageText(newLead), "approved and ready to merge"))
 	f.uncordon()
 }
@@ -101,14 +98,14 @@ func TestANoticeForDevWhileReviewerIsLiveHandsOffAndStopsReviewer(t *testing.T) 
 	revived := f.agentFor(tk.ID)
 	assert.Equal(t, state.PoolDev, revived.Pool)
 	assert.NotEqual(t, reviewer.ID, revived.ID)
-	require.Eventually(t, func() bool {
+	testwait.Until(t, "the reviewer to end", func() bool {
 		old, err := f.state.Agents.Get(ctx, reviewer.ID)
 		return err == nil && old.EndedAt != nil
-	}, 2*time.Second, 10*time.Millisecond)
+	})
 	s3 := f.session()
-	require.Eventually(t, func() bool {
+	testwait.Until(t, "the dev to hear of the request", func() bool {
 		return strings.Contains(f.user(s3).Text, "please fix the tests")
-	}, 2*time.Second, 10*time.Millisecond)
+	})
 }
 
 func TestAHandoverForDevGoesToTheLiveDevAndStopsReviewer(t *testing.T) {
@@ -123,13 +120,10 @@ func TestAHandoverForDevGoesToTheLiveDevAndStopsReviewer(t *testing.T) {
 	f.user(sOther)
 	dev := f.agentFor(other.ID)
 	// A reviewer is live on this ticket, whose recorded dev is that live dev.
-	tk, err := f.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{
-		Title: "Add export", Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusPreparing,
-	})
-	require.NoError(t, err)
-	f.importWorkflow(ctx, &tickets.Workflow{
-		Ticket: tk.ID, Stage: tickets.StageInReview,
-		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Dev: dev.ID},
+	tk := f.fileInWorkflow(ident.UserPrincipal(), &tickets.NewTicket{
+		Title: "Add export", Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusPreparing}, &tickets.Workflow{
+		Stage: tickets.StageInReview,
+		Ctx:   tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Dev: dev.ID},
 	})
 	f.mgr.Kick()
 	f.await(agents.EventSpawned, heldFor(tk.ID))
@@ -137,7 +131,7 @@ func TestAHandoverForDevGoesToTheLiveDevAndStopsReviewer(t *testing.T) {
 	s2 := f.session()
 	f.user(s2)
 	reviewer := f.agentFor(tk.ID)
-	_, err = f.flowChange(ctx, tk.ID, tickets.WorkflowRequestChanges{
+	_, err := f.flowChange(ctx, tk.ID, tickets.WorkflowRequestChanges{
 		WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorUser}},
 		Reason:            "fix it",
 	}, nil)
@@ -150,13 +144,13 @@ func TestAHandoverForDevGoesToTheLiveDevAndStopsReviewer(t *testing.T) {
 			Kind: tickets.WorkflowMessageKindHandover, Stage: tickets.StageChangesRequested, Body: "fix the review",
 		}))
 	})
-	require.Eventually(t, func() bool {
+	testwait.Until(t, "the live dev to hear of the request", func() bool {
 		return strings.Contains(f.user(sOther).Text, "fix the review")
-	}, 2*time.Second, 10*time.Millisecond)
-	require.Eventually(t, func() bool {
+	})
+	testwait.Until(t, "the reviewer to end", func() bool {
 		old, err := f.state.Agents.Get(ctx, reviewer.ID)
 		return err == nil && old.EndedAt != nil
-	}, 2*time.Second, 10*time.Millisecond, "the other role's agent is stopped")
+	})
 }
 
 func TestAnEpicAlreadyDoneLeavesItsClosingCommentOnce(t *testing.T) {
@@ -236,26 +230,28 @@ func TestATaskApprovalFallsBackToTheLeadSessionRecord(t *testing.T) {
 	f.user(sLead)
 	lead := f.agentFor(epic.ID)
 	child, err := f.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{
-		Title: "Follow up", Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusPreparing,
+		Title: "Follow up", Repos: []string{"app"}, Status: tickets.StatusPreparing,
 	})
 	require.NoError(t, err)
 	wf := &tickets.Workflow{Ticket: child.ID, Stage: tickets.StageApproved, Parent: epic.ID, Epic: epic.ID,
 		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask}}
 	f.importWorkflow(ctx, wf)
+	f.assign(child.ID, "ada")
 	require.NoError(t, f.state.WorkflowSessions.Add(ctx, lead.ID, child.ID, "lead"))
 	require.NoError(t, f.mgr.DeliverWorkflowMessage(ctx, wf, tickets.WorkflowMessage{
 		Kind: tickets.WorkflowMessageKindHandover, Stage: tickets.StageApproved, Body: "approved, no lead recorded",
 	}))
-	require.Eventually(t, func() bool {
+	testwait.Until(t, "the recorded lead to hear of the approval", func() bool {
 		return strings.Contains(f.messageText(lead.ID), "approved, no lead recorded")
-	}, 2*time.Second, 10*time.Millisecond)
+	})
 	orphan, err := f.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{
-		Title: "Orphan", Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusPreparing,
+		Title: "Orphan", Repos: []string{"app"}, Status: tickets.StatusPreparing,
 	})
 	require.NoError(t, err)
 	owf := &tickets.Workflow{Ticket: orphan.ID, Stage: tickets.StageApproved, Parent: epic.ID, Epic: epic.ID,
 		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask}}
 	f.importWorkflow(ctx, owf)
+	f.assign(orphan.ID, "ada")
 	require.NoError(t, f.mgr.DeliverWorkflowMessage(ctx, owf, tickets.WorkflowMessage{
 		Kind: tickets.WorkflowMessageKindHandover, Stage: tickets.StageApproved, Body: "no owner at all",
 	}))
@@ -272,19 +268,20 @@ func TestAPRClosedNoticeGoesToAnOwnerOnAnotherTicket(t *testing.T) {
 	f.user(sOther)
 	dev := f.agentFor(other.ID)
 	tk, err := f.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{
-		Title: "Owner on another ticket", Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusPreparing,
+		Title: "Owner on another ticket", Repos: []string{"app"}, Status: tickets.StatusPreparing,
 	})
 	require.NoError(t, err)
 	wf := &tickets.Workflow{Ticket: tk.ID, Stage: tickets.StageChangesRequested,
 		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Dev: dev.ID}}
 	f.importWorkflow(ctx, wf)
+	f.assign(tk.ID, "ada")
 	require.NoError(t, f.mgr.DeliverWorkflowMessage(ctx, wf, tickets.WorkflowMessage{
 		Kind: tickets.WorkflowMessageKindHandover, Event: tickets.WorkflowEventPRClosed,
 		Stage: tickets.StageChangesRequested, Body: "PR closed on the other ticket",
 	}))
-	require.Eventually(t, func() bool {
+	testwait.Until(t, "the owner on the other ticket to hear its PR closed", func() bool {
 		return strings.Contains(f.messageText(dev.ID), "PR closed on the other ticket")
-	}, 2*time.Second, 10*time.Millisecond)
+	})
 }
 
 func TestANoticeForDevHandsOffFromAnUntrackedLiveReviewer(t *testing.T) {
@@ -324,10 +321,10 @@ func TestANoticeForDevHandsOffFromAnUntrackedLiveReviewer(t *testing.T) {
 	}, nil)
 	require.NoError(t, err)
 	f.mgr.NoticeComment(ctx, ident.UserPrincipal(), tk.ID, "go back to dev")
-	require.Eventually(t, func() bool {
+	testwait.Until(t, "the notice to wait for the reviewer that nothing tracks", func() bool {
 		pending, err := f.state.Messages.Pending(ctx, state.AgentParty("ghost"))
 		return err == nil && len(pending) == 1 && strings.Contains(pending[0].Body, "go back to dev")
-	}, 2*time.Second, 10*time.Millisecond)
+	})
 }
 
 func TestPRClosedEffectsOnEpicAndUnknownRole(t *testing.T) {
@@ -375,13 +372,11 @@ func TestApprovingANoPRTaskWithoutALeadClosesIt(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, roleCfg)
 	ctx := context.Background()
-	tk, err := f.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{
+	tk := f.fileInWorkflow(ident.UserPrincipal(), &tickets.NewTicket{
 		Title: "No PR change", Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusPreparing,
-	})
-	require.NoError(t, err)
-	f.importWorkflow(ctx, &tickets.Workflow{
-		Ticket: tk.ID, Stage: tickets.StageInReview,
-		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, NoPR: true},
+	}, &tickets.Workflow{
+		Stage: tickets.StageInReview,
+		Ctx:   tickets.WorkflowCtx{Kind: tickets.WorkflowTask, NoPR: true},
 	})
 	f.mgr.Kick()
 	f.await(agents.EventSpawned, heldFor(tk.ID))
@@ -441,11 +436,8 @@ func TestUserRequestChangesOnAnEpicWithoutLead(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, roleCfg)
 	ctx := context.Background()
-	epic, err := f.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{
-		Title: "Epic", Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusPreparing,
-	})
-	require.NoError(t, err)
-	f.importWorkflow(ctx, &tickets.Workflow{Ticket: epic.ID, Stage: tickets.StageInReview,
+	epic := f.fileInWorkflow(ident.UserPrincipal(), &tickets.NewTicket{
+		Title: "Epic", Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusPreparing}, &tickets.Workflow{Stage: tickets.StageInReview,
 		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic}})
 	require.NoError(t, f.mgr.Decide(ctx, ident.UserPrincipal(), epic.ID, "request-changes", "redo the plan", nil))
 	wf, err := f.workflow(ctx, epic.ID)
