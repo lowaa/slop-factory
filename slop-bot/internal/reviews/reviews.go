@@ -223,11 +223,29 @@ func (s *Service) PullRequest(ctx context.Context, ticket ident.TicketID, url st
 type CheckResults struct {
 	Runs     []forge.CheckRun
 	Required []string
+	// RequiredSet is true when a required list was actually set: the forge's
+	// own setting, or the repo's configured list. False means no list
+	// anywhere, which is different from a set-but-empty list: with no list
+	// there is nothing to leave checks out by.
+	RequiredSet bool
 	// RequiredUnknown is true when the forge could not say which checks are
 	// required; Runs are still returned and Required is nil.
 	RequiredUnknown bool
 	// RequiredErr is why the required list is unknown.
 	RequiredErr error
+}
+
+// ReviewURL reads url's review from repo's forge now, without storing it or
+// checking that it is one of any ticket's. Callers must already have shown
+// the review is theirs.
+func (s *Service) ReviewURL(ctx context.Context, repo, url string) (*forge.Review, error) {
+	ctx, cancel := context.WithTimeout(ctx, s.o.Timeout)
+	defer cancel()
+	_, f, p, err := s.forge(ctx, repo)
+	if err != nil {
+		return nil, err
+	}
+	return f.Review(ctx, p, url)
 }
 
 // Checks reads the finished check runs on r's head commit in repo, and the
@@ -252,13 +270,13 @@ func (s *Service) Checks(ctx context.Context, repo string, r *forge.Review) (*Ch
 			out.Runs = append(out.Runs, run)
 		}
 	}
-	required, err := s.requiredChecks(ctx, cfg, f, p, r.Base)
+	required, set, err := s.requiredChecks(ctx, cfg, f, p, r.Base)
 	if err != nil {
 		out.RequiredUnknown = true
 		out.RequiredErr = err
 		return out, nil
 	}
-	out.Required = required
+	out.Required, out.RequiredSet = required, set
 	return out, nil
 }
 
@@ -272,20 +290,27 @@ func (s *Service) RequiredChecks(ctx context.Context, repo, branch string) ([]st
 	if err != nil {
 		return nil, err
 	}
-	return s.requiredChecks(ctx, cfg, f, p, branch)
+	checks, _, err := s.requiredChecks(ctx, cfg, f, p, branch)
+	return checks, err
 }
 
-func (s *Service) requiredChecks(ctx context.Context, cfg *config.Repo, f forge.Forge, p *forge.Project, branch string) ([]string, error) {
+// requiredChecks reads the required list for branch, and whether one was
+// set at all: the forge's own setting, or the repo's configured list. A
+// set-but-empty list is set; no list anywhere is not.
+func (s *Service) requiredChecks(ctx context.Context, cfg *config.Repo, f forge.Forge, p *forge.Project, branch string) ([]string, bool, error) {
 	if strings.TrimSpace(branch) != "" {
 		checks, configured, err := f.RequiredChecks(ctx, p, branch)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		if configured {
-			return checks, nil
+			return checks, true, nil
 		}
 	}
-	return slices.Clone(cfg.RequiredChecks), nil
+	if cfg.RequiredChecks != nil {
+		return slices.Clone(cfg.RequiredChecks), true, nil
+	}
+	return nil, false, nil
 }
 
 func (s *Service) lookup(ctx context.Context, ticket ident.TicketID, url string) (*forge.Review, string, error) {

@@ -86,6 +86,7 @@ type State struct {
 	WorkflowJournal  *WorkflowJournal
 	IssueShares      *IssueShares
 	GitHubWatches    *GitHubWatches
+	CheckNotices     *CheckNotices
 	Pruner           *Pruner
 
 	// db is set only when State opened it, and so owns it.
@@ -133,6 +134,7 @@ func New(db *sqlitex.DB, clk clock.Clock) *State {
 		WorkflowJournal:  &WorkflowJournal{db: db, clock: clk},
 		IssueShares:      &IssueShares{db: db, clock: clk},
 		GitHubWatches:    &GitHubWatches{db: db, messages: messages},
+		CheckNotices:     &CheckNotices{db: db, clock: clk},
 		Pruner:           &Pruner{db: db, chunk: pruneChunk},
 	}
 }

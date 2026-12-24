@@ -372,8 +372,91 @@ func (m *Manager) NoticeExternal(ctx context.Context, id ident.TicketID, msg str
 	case err != nil:
 		return err
 	}
-	// The same thing said twice before the agent reads it is said once: a
-	// busy thread mustn't fill its context with repeats.
+	return m.noticeLiveAgentOnce(ctx, a, msg)
+}
+
+// NoticeCheckFailure delivers a failed-check notice for ticket id to its
+// live agent; when there is none, to the epic's live lead for a task; and
+// when there is no live lead either, to the user's inbox. It never drops
+// the notice, logs the path it took when it falls back, and returns where
+// it went: "agent", "lead" or "user". Like NoticeExternal it is slop-bot's
+// own notice: it answers no open question and authorises nothing.
+func (m *Manager) NoticeCheckFailure(ctx context.Context, id ident.TicketID, msg string) (string, error) {
+	a, err := m.opts.State.Agents.LiveForTicket(ctx, id)
+	switch {
+	case err == nil && a != nil:
+		if err := m.noticeLiveAgentOnce(ctx, a, msg); err != nil {
+			return "", err
+		}
+		return "agent", nil
+	case err == nil, errors.Is(err, state.ErrNotFound):
+		// No live agent on the ticket: try the epic lead below.
+	default:
+		return "", err
+	}
+	leadID, err := m.epicLead(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	if leadID != "" {
+		lead, gErr := m.opts.State.Agents.Get(ctx, leadID)
+		switch {
+		case gErr == nil && lead.EndedAt == nil:
+			if err := m.noticeLiveAgentOnce(ctx, lead, msg); err != nil {
+				return "", err
+			}
+			m.opts.Logger.Warn("agents: failed-check notice fell back to the epic lead", "ticket", id, "lead", leadID)
+			return "lead", nil
+		case gErr == nil, errors.Is(gErr, state.ErrNotFound):
+			// The lead has ended too; fall back to the user.
+		default:
+			return "", gErr
+		}
+	}
+	if err := m.queueUserNote(ctx, "", msg); err != nil {
+		return "", err
+	}
+	m.opts.Logger.Warn("agents: failed-check notice fell back to the user", "ticket", id)
+	return "user", nil
+}
+
+// epicLead is the lead of id's parent epic, or "" when id is not a task
+// under an epic or the epic has no recorded lead.
+func (m *Manager) epicLead(ctx context.Context, id ident.TicketID) (ident.AgentID, error) {
+	t, err := m.opts.Tickets.Get(ctx, id)
+	if err != nil {
+		if errors.Is(err, tickets.ErrNotFound) {
+			return "", nil
+		}
+		return "", err
+	}
+	if m.flow == nil {
+		return "", nil
+	}
+	parent := t.Parent
+	if parent == "" {
+		twf, err := m.flow.Of(ctx, id)
+		if err != nil || twf == nil {
+			return "", nil
+		}
+		parent = twf.Parent
+		if parent == "" {
+			parent = twf.Epic
+		}
+	}
+	if parent == "" {
+		return "", nil
+	}
+	ewf, err := m.flow.Of(ctx, parent)
+	if err != nil || ewf == nil || ewf.Ctx.Kind != tickets.WorkflowEpic {
+		return "", nil
+	}
+	return m.ownerSession(ctx, ewf, briefing.RoleLead)
+}
+
+// noticeLiveAgentOnce queues msg as slop-bot's own notice for live agent a,
+// skipping an identical notice already waiting for it.
+func (m *Manager) noticeLiveAgentOnce(ctx context.Context, a *state.Agent, msg string) error {
 	pending, err := m.opts.State.Messages.Pending(ctx, state.AgentParty(a.ID))
 	if err != nil {
 		return err

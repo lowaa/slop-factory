@@ -318,7 +318,7 @@ func TestAgentsDontHearTheirOwnEvents(t *testing.T) {
 	f.dispatchGitHub(ctx, comment("OWNER", "mine"))
 	f.dispatchGitHub(ctx, comment("OWNER", "theirs "+githubhook.Marker("elsewhere")))
 	require.NoError(t, f.state.Reviews.Put(ctx, &state.Review{Ticket: f.ticket, Repo: "app", URL: pull12, Number: 12, State: "open", Branch: "b", Verified: true}))
-	f.dispatchGitHub(ctx, &githubhook.Event{Kind: "check_run", Action: "completed", Repo: "owner/app", HeadRepo: "owner/app", Branch: "b", Actor: "ada-login", Title: "build", Body: "failure"})
+	f.dispatchGitHub(ctx, &githubhook.Event{Kind: "check_run", Action: "completed", Repo: "owner/app", HeadRepo: "owner/app", Branch: "b", Actor: "ada-login", Title: "build", Body: "success"})
 	msgs := f.told()
 	require.Len(t, msgs, 3)
 	for i, want := range []string{"> mine", "> theirs", `"build"`} {
