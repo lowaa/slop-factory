@@ -7,7 +7,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -168,13 +167,34 @@ func TestWhatCouldntStartIsntInstalledOrRestarted(t *testing.T) {
 			require.NoError(t, os.WriteFile(good, []byte(tc.yaml), 0o600))
 			_, err = run(t.Context(), m.options(), "service", "restart")
 			require.ErrorContains(t, err, tc.want)
-			assert.False(t, slices.Contains(m.Calls(), restart))
+			assert.NotContains(t, m.Calls(), restart)
 		})
 	}
 	m := newMachine(t)
 	m.Fail("systemctl --user show-environment", errors.New("no bus"))
 	_, err = run(t.Context(), m.options(), "service", "install", "--config", write(t, ""))
 	require.ErrorIs(t, err, servicekit.ErrNoServiceManager)
+}
+
+// A service that runs is left running when the address it is to move to is
+// another program's.
+func TestARunningServiceIsntMovedToATakenAddress(t *testing.T) {
+	taken, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer func() { _ = taken.Close() }()
+	m := newMachine(t)
+	path := ready(t, m)
+	_, err = run(t.Context(), m.options(), "service", "install", "--config", path)
+	require.NoError(t, err)
+	unit := m.unit(t)
+	m.Reset()
+	require.NoError(t, os.WriteFile(path, []byte("listen: "+taken.Addr().String()), 0o600))
+	for _, args := range [][]string{{"restart"}, {"install", "--config", path}} {
+		_, err = run(t.Context(), m.options(), append([]string{"service"}, args...)...)
+		require.ErrorContains(t, err, "something else is listening")
+	}
+	assert.NotContains(t, m.Calls(), restart)
+	assert.Equal(t, unit, m.unit(t))
 }
 
 func TestStartingAndStoppingTheService(t *testing.T) {

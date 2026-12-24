@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/lowaa/slop-factory/slop-voice/internal/config"
+	"github.com/lowaa/slop-factory/slop-voice/internal/control"
 	"github.com/lowaa/slop-factory/slop-voice/internal/service"
 )
 
@@ -125,15 +126,31 @@ func (a *app) startable(ctx context.Context, m servicekit.Manager) (*config.Conf
 	if err != nil {
 		return nil, err
 	}
-	if st.Running {
+	if st.Running && a.has(ctx, cfg.Listen) {
 		return cfg, nil
 	}
-	// Otherwise what holds the address would be taken for the service.
+	// The service couldn't have it, and what does would be taken for the
+	// service.
 	if conn, err := (&net.Dialer{Timeout: time.Second}).DialContext(ctx, "tcp", cfg.Listen); err == nil {
 		_ = conn.Close()
 		return nil, fmt.Errorf("something else is listening at %s: stop it first, or change `listen`", cfg.Listen)
 	}
 	return cfg, nil
+}
+
+// has reports whether the running service is what holds listen. The port
+// decides, as 0.0.0.0 has every address's. One that can't be asked has it, so
+// that it can still be restarted.
+func (a *app) has(ctx context.Context, listen string) bool {
+	ctx, cancel := context.WithTimeout(ctx, askTimeout)
+	defer cancel()
+	now, err := control.Address(ctx, a.socket)
+	if err != nil {
+		return true
+	}
+	_, held, _ := net.SplitHostPort(now)
+	_, wanted, _ := net.SplitHostPort(listen)
+	return held == wanted
 }
 
 // waiting is how long a command waits for voice.

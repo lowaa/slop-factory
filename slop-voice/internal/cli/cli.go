@@ -182,7 +182,7 @@ func (a *app) run(ctx context.Context, cfg *config.Config, logger *slog.Logger, 
 		return err
 	}
 	commands, err := control.Listen(ctx, &control.Options{
-		Socket: a.socket, Config: path, Reloader: svc, Logger: logger,
+		Socket: a.socket, Config: path, Address: l.Addr().String(), Reloader: svc, Logger: logger,
 		NeedsRestart: func() []string { return cfg.NeedsRestart(applied.Load()) },
 	})
 	if err != nil {
