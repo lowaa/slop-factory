@@ -73,6 +73,8 @@ type Worktrees interface {
 	Publish(ctx context.Context, ticket ident.TicketID, wt *worktree.Worktree, wip bool) (*worktree.Published, error)
 	// Describe is where a worktree's work stands, for a handover.
 	Describe(ctx context.Context, wt *worktree.Worktree) (*worktree.Description, error)
+	// CurrentBranch is the branch a worktree is on, "" when detached.
+	CurrentBranch(ctx context.Context, wt *worktree.Worktree) (string, error)
 }
 
 // Config is the config in force, read afresh at each use: a reload or an
@@ -411,6 +413,7 @@ func (m *Manager) Start(ctx context.Context) (err error) {
 	}
 	// Before any start or resume can make a worktree of its own.
 	m.sweepUnrecorded(ctx)
+	m.reconcileWorktreeBranches(ctx)
 	if err := m.resumeAll(ctx); err != nil {
 		return err
 	}

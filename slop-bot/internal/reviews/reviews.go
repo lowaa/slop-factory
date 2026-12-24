@@ -206,6 +206,13 @@ func (s *Service) Check(ctx context.Context, ticket ident.TicketID, url string) 
 	return nil, fmt.Errorf("%w: %s isn't a review of ticket %s's repos (%s)", ErrMismatch, url, ticket, strings.Join(projects, ", "))
 }
 
+// HasForge reports whether the repo resolves to a forge, using the same
+// resolver as BranchReviews; a config resolution error means no forge.
+func (s *Service) HasForge(ctx context.Context, name string) bool {
+	_, _, err := s.forge(ctx, name)
+	return err == nil
+}
+
 // BranchReviews is the review of each of branches in the repo named name that
 // has one, by branch, looked up now and not stored: what a branch's review is
 // said to be here decides whether its commits are deleted (worktree.Reviews),

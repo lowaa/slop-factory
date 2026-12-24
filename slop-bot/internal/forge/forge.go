@@ -25,6 +25,9 @@ var (
 	ErrNotFound = errors.New("forge: no such review")
 	// ErrNotRemote is a remote that isn't a network URL: a local path.
 	ErrNotRemote = errors.New("forge: not a network remote")
+	// ErrEmptyBranch is a review lookup with no branch: listing PRs with an
+	// empty head would return the newest PRs, not this ticket's.
+	ErrEmptyBranch = errors.New("forge: empty branch")
 )
 
 // State is a review's state, the same words for every forge.
@@ -71,7 +74,8 @@ type Forge interface {
 	// this forge's hosts.
 	Detect(remote *Remote) (*Project, bool)
 	// FindReview is branch's review: its open one, or else its most recent.
-	// Nil, with no error, when it has none.
+	// Nil, with no error, when it has none. An empty or whitespace branch is
+	// ErrEmptyBranch: it is not a lookup.
 	FindReview(ctx context.Context, p *Project, branch string) (*Review, error)
 	// Review is the review url names, which must be p's
 	// (ErrNotThisProject otherwise, and ErrNotFound when it isn't there).
