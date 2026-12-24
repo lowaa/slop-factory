@@ -10,6 +10,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
@@ -103,4 +104,25 @@ func TestReviewOutsideTheWorkflowIsRefusedAsWorkflowOff(t *testing.T) {
 	f.roleTurn(s, func() {
 		require.ErrorIs(t, f.mgr.Review(ctx, ident.AgentPrincipal(dev.ID, plain.ID), "submit", "", "done"), agents.ErrWorkflowOff)
 	})
+}
+
+// The manager's late check still refuses old rows if a start reaches it.
+func TestStartRefusesLegacyWorkflowRows(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, roleCfg)
+	ctx := context.Background()
+	tk, err := f.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "old"})
+	require.NoError(t, err)
+	require.NoError(t, f.mgr.Stop(ctx))
+	require.NoError(t, f.stateDB.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		_, err := tx.NewRaw(`INSERT INTO workflow_tickets
+			(ticket_id, kind, role, stage, created_at, updated_at)
+			VALUES (?, 'epic', 'lead', 'lead_intake', 1, 1)`, string(tk.ID)).Exec(ctx)
+		return err
+	}))
+	m := f.newManager(&fakeHarness{h: f.fakeHarness(), names: f.names, hooks: f.hooks})
+	err = m.Start(ctx)
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "old workflow row")
+	assert.Contains(t, err.Error(), "slop-bot cordon")
 }
