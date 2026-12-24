@@ -20,7 +20,7 @@ type Reviews interface {
 	BranchReviews(ctx context.Context, repo string, branches []string) (map[string]*forge.Review, error)
 	// HasForge reports whether repo resolves to a forge at all, using the
 	// same resolver as BranchReviews (an unknown host has none).
-	HasForge(ctx context.Context, repo string) (bool, error)
+	HasForge(ctx context.Context, repo string) bool
 }
 
 // Landing is work whose commits are on no remote, but which has landed on

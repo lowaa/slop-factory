@@ -68,8 +68,8 @@ type fakeReviews struct {
 	noForge  bool
 }
 
-func (r *fakeReviews) HasForge(context.Context, string) (bool, error) {
-	return !r.noForge, nil
+func (r *fakeReviews) HasForge(context.Context, string) bool {
+	return !r.noForge
 }
 
 func (r *fakeReviews) BranchReviews(_ context.Context, _ string, branches []string) (map[string]*forge.Review, error) {

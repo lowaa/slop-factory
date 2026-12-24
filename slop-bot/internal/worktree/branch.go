@@ -127,11 +127,7 @@ func (m *Manager) hasForge(ctx context.Context, wt *Worktree) (bool, error) {
 	if _, err := forge.ParseRemote(raw); err != nil {
 		return false, nil
 	}
-	ok, err := m.reviews.HasForge(ctx, wt.Repo)
-	if err != nil {
-		return false, fmt.Errorf("worktree: checking the repo's forge: %w", err)
-	}
-	return ok, nil
+	return m.reviews.HasForge(ctx, wt.Repo), nil
 }
 
 func (m *Manager) branchTip(ctx context.Context, repoPath, branch string) (string, error) {

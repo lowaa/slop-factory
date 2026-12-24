@@ -208,11 +208,9 @@ func (s *Service) Check(ctx context.Context, ticket ident.TicketID, url string) 
 
 // HasForge reports whether the repo resolves to a forge, using the same
 // resolver as BranchReviews; a config resolution error means no forge.
-func (s *Service) HasForge(ctx context.Context, name string) (bool, error) {
-	if _, _, err := s.forge(ctx, name); err != nil {
-		return false, nil
-	}
-	return true, nil
+func (s *Service) HasForge(ctx context.Context, name string) bool {
+	_, _, err := s.forge(ctx, name)
+	return err == nil
 }
 
 // BranchReviews is the review of each of branches in the repo named name that
