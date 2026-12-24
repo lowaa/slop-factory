@@ -37,7 +37,7 @@ func speaking(t *testing.T) *spoken {
 func (s *spoken) start(t *testing.T) {
 	t.Helper()
 	s.run = serve(t, &cli.Options{Registry: provider.Registry{
-		openaispeech.Name: openaispeech.Adapter(),
+		openaispeech.Name: openaispeech.Adapter(&openaispeech.Options{}),
 		pisummary.Name:    pisummary.Adapter(&pisummary.Options{Binary: pitest.Binary(t, "", "")}),
 	}}, fmt.Sprintf(`
 log_level: debug

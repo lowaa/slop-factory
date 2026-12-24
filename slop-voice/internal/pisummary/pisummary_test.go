@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lowaa/go-server-kit/clock"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -39,6 +40,7 @@ type setup struct {
 	binary  string
 	profile string // more of the profile's YAML
 	environ []string
+	clock   clock.Clock
 }
 
 func summariser(t *testing.T, m *pitest.Model, o *setup) (provider.Summariser, *config.Profile) {
@@ -47,7 +49,7 @@ func summariser(t *testing.T, m *pitest.Model, o *setup) (provider.Summariser, *
 		o.binary = pitest.Binary(t, "", "")
 	}
 	environ := func() []string { return append([]string{"PATH=" + os.Getenv("PATH")}, o.environ...) }
-	r := provider.Registry{pisummary.Name: pisummary.Adapter(&pisummary.Options{Binary: o.binary, Environ: environ})}
+	r := provider.Registry{pisummary.Name: pisummary.Adapter(&pisummary.Options{Binary: o.binary, Environ: environ, Clock: o.clock})}
 	dir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "key"), []byte("the-real-key"), 0o600))
 	c, err := config.Parse([]byte(fmt.Sprintf("selected: {summary: s}\nsummary:\n  s: {adapter: pi, model: %q, endpoint: %q, %s}\n", pitest.ModelName, m.URL, o.profile)),
@@ -222,10 +224,7 @@ func TestALocalNameThatLeadsAwayIsRefused(t *testing.T) {
 
 func TestStoppingEndsTheRequest(t *testing.T) {
 	t.Parallel()
-	for name, tc := range map[string]struct {
-		profile string
-		stop    bool
-	}{"cancelled": {stop: true}, "too slow": {profile: "timeout: 1500ms"}} {
+	for name, stop := range map[string]bool{"cancelled": true, "too slow": false} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			m := pitest.NewModel(t, "")
@@ -235,18 +234,21 @@ func TestStoppingEndsTheRequest(t *testing.T) {
 				<-r.Context().Done()
 				close(gone)
 			}
-			s, _ := summariser(t, m, &setup{profile: tc.profile})
+			clk := clock.NewFake(time.Now())
+			s, p := summariser(t, m, &setup{profile: "timeout: 1h", clock: clk}) // an hour, so as to hang in real time
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			ended := make(chan error, 1)
 			go func() { _, err := ask(ctx, s); ended <- err }()
 			<-asked
-			if tc.stop {
+			if stop {
 				cancel()
+			} else {
+				clk.Advance(p.Timeout)
 			}
 			err := <-ended
 			<-gone
-			if tc.stop {
+			if stop {
 				require.ErrorIs(t, err, context.Canceled)
 				return
 			}

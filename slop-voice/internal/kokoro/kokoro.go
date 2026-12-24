@@ -179,7 +179,7 @@ func (s *synthesiser) Synthesise(ctx context.Context, speech *provider.Speech, o
 
 // timeout is ctx with the profile's Timeout, which is read for each reply.
 func (s *synthesiser) timeout(ctx context.Context) (context.Context, context.CancelFunc) {
-	return clock.WithDeadline(ctx, s.clock, s.clock.Now().Add(s.profile.Timeout))
+	return provider.WithTimeout(ctx, s.clock, s.profile)
 }
 
 func (s *synthesiser) piece(ctx context.Context, v *voice, p *piece, rate float32) ([]byte, error) {
