@@ -31,6 +31,12 @@ function reposConfig(trial: boolean | undefined) {
 
 // trial is a second repo, cloned like sample, with its own team workflow
 // default: on or off.
+function requirePrivateNamespace() {
+  if (!networkInterfaces().lo?.some(entry => entry.address === network)) {
+    throw new Error("External HTTP test requires the private namespace");
+  }
+}
+
 export function fixture(options: { attachLease?: string; require?: string; uiDir?: string; kanban?: boolean; workflow?: boolean; voice?: Record<string, string>; trial?: boolean } = {}) {
   const go = executable("go");
   const home = mkdtempSync(join(tmpdir(), "sb-"));
@@ -74,10 +80,9 @@ export function fixture(options: { attachLease?: string; require?: string; uiDir
 
   // Outside loopback with an external origin, the daemon listens on every
   // address, for a proxy on loopback and for direct clients.
-  async function start(external = false, port: string | null = "0", externalOrigin = "") {
-    if (external && !networkInterfaces().lo?.some(entry => entry.address === network)) {
-      throw new Error("External HTTP test requires the private namespace");
-    }
+  // on is an address of this machine that whoever runs it chose to open.
+  async function start(external = false, port: string | null = "0", externalOrigin = "", on = "") {
+    if (external && !on) requirePrivateNamespace();
     const both = external && externalOrigin !== "";
     const address = both ? "0.0.0.0" : external ? network : "127.0.0.1";
     const config = join(env.XDG_CONFIG_HOME, "slop-bot");

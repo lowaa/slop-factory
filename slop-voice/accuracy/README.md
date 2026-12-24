@@ -7,7 +7,7 @@ on a machine with the models, not in CI:
 slop-voice/engines/onnx.sh && slop-voice/engines/whisper.sh
 slop-voice model install listen-gpu     # or listen-cpu
 cd slop-voice
-uv run accuracy/fetch.py /tmp/clips     # 90 MB
+uv run accuracy/fetch.py /tmp/clips     # 270 MB
 SLOP_VOICE_ACCURACY=/tmp/clips go test ./internal/cli -run "Accuracy|EnginesKeep" -v -count=1
 uv run accuracy/score.py /tmp/clips
 ```
@@ -17,10 +17,11 @@ engine's version, a model or a threshold's default.
 
 | Test | Hears | Asks |
 | --- | --- | --- |
-| words | 35 sentences read by Australians, in quiet and with four others talking 10 dB below | under 5% of words wrong in quiet, under 15% in noise |
+| words | 335 sentences read by Australians, in quiet and with four others talking 10 dB below | under 5% of words wrong in quiet, under 15% in noise |
 | a soft voice | 30 recordings made as quiet as -35 dB, with nothing to raise them. The words test has them too | that all are noticed |
 | turns | 200 real and 100 made turns, finished or not, some with an "um" in them or at the end | at least 75% right of each sort |
 | conversation | an unfinished sentence, 1.5 s of thought and more talk, all through | that the thought ends no turn in at least 80% |
+| sentences | 396 requests to an assistant, of one sentence or more, at five settings of `pause` | nothing: it shows how many become several prompts |
 | interruptions | a voice over a reply, and a reply, a room and noise alone, at each sensitivity | nothing: it shows what gets through |
 | engines keep to themselves | one sentence, while it watches the engine | that the engine opens no network connection and writes no file |
 | phrases | `phrases.txt`, commands with fillers, corrections and names | what is heard, and what the user would be asked about |
@@ -29,7 +30,7 @@ engine's version, a model or a threshold's default.
 
 On 23 December 2026, on a Radeon RX 9070 XT and a Ryzen 7 7800X3D:
 
-| | `listen-gpu` | `listen-cpu` |
+| of 35 sentences | `listen-gpu` | `listen-cpu` |
 | --- | --- | --- |
 | words wrong in quiet | 4.5% | 6.0% |
 | words wrong in noise | 12.7% | 20.8% |
@@ -40,6 +41,18 @@ On 23 December 2026, on a Radeon RX 9070 XT and a Ryzen 7 7800X3D:
 `listen-cpu` misses both targets: its small model is what a processor can keep
 up with. Use it where there is no graphics card, and expect to repeat yourself
 in noise. The times are from a machine that was busy with other work.
+
+On 24 December 2026, with 300 more sentences by other Australians, `listen-gpu`:
+
+| of 335 sentences | words wrong | 95% sure it is within | a transcript, 95% within |
+| --- | --- | --- | --- |
+| in quiet | 7.1%, **over the 5% target** | 5.9% to 8.3% | 181 ms |
+| in noise | 14.3% | 11.9% to 17.2% | 207 ms |
+| at -35 dB, in quiet | 7.2% | 6.1% to 8.4% | 181 ms |
+
+So the 35 were easier than most. Many of the errors are in names of people and
+places, but not all: "Bedbugs drop from the higher bunks" became "Pet bugs drop
+from the higher bones". 200 of the 335 had no error in quiet.
 
 Turn detection was right on 290 of the 300 turns, and 28 of 30 pauses for
 thought ended no turn. It takes tens of milliseconds.
@@ -54,6 +67,27 @@ seconds of talk this often:
 | `400ms` | 31 | 26 of 30 |
 | `600ms` | 16 | 27 of 30 |
 | `800ms` | 10 | 28 of 30 |
+
+### Requests that become several prompts
+
+Each request is one recording of somebody asking an assistant for something.
+It is split if a turn ends inside it: the agent then gets the first part alone,
+and the rest as another prompt. On 24 December 2026:
+
+| `pause` | several sentences, with a question | several, with none | one sentence | silence before the end is noticed, for half |
+| --- | --- | --- | --- | --- |
+| `200ms`, the default | 66 of 84 | 53 of 72 | 105 of 240 | 232 ms |
+| `400ms` | 45 | 41 | 56 | 424 ms |
+| `600ms` | 25 | 16 | 24 | 616 ms |
+| `800ms` | 8 | 4 | 8 | 808 ms |
+| `1s` | 4 | 3 | 8 | 1032 ms |
+
+A longer `pause` delays every reply by as much. Speech that goes on within a
+second of a turn's end could be joined to that turn instead, which delays none:
+at `200ms` that would leave 2, 3 and 5 split.
+
+The requests were sorted by their transcripts, so a few may be in the wrong
+column, and people who record requests for a data set may pause more than in talk.
 
 ## Talking over a reply
 

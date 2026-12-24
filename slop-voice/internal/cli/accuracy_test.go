@@ -56,11 +56,13 @@ func newReal(t *testing.T) *real {
 	if os.Getenv("SLOP_VOICE_ACCURACY_DEVICE") == "cpu" {
 		model, device = "whisper-small-en", "cpu"
 	}
-	return newRealWith(t, fmt.Sprintf("{adapter: whisper.cpp, model: %s, device: %s}", model, device))
+	return newRealWith(t, fmt.Sprintf("{adapter: whisper.cpp, model: %s, device: %s}", model, device), 200*time.Millisecond)
 }
 
-// newRealWith has another transcriber, for what no transcript is needed for.
-func newRealWith(t *testing.T, transcriber string) *real {
+// noTranscriber is for what no transcript is needed for.
+const noTranscriber = "{adapter: scripted, model: none}"
+
+func newRealWith(t *testing.T, transcriber string, pause time.Duration) *real {
 	t.Helper()
 	dir := os.Getenv("SLOP_VOICE_ACCURACY")
 	if dir == "" {
@@ -76,9 +78,9 @@ func newRealWith(t *testing.T, transcriber string) *real {
 vocabulary: [Slop Voice, Tailscale, Kokoro, ONNX Runtime, whisper.cpp, Drover, go-server-kit, Playwright]
 selected: {transcription: a, speech_detection: a, turn_detection: a}
 transcription: {a: %s}
-speech_detection: {a: {adapter: silero, model: silero-vad}}
+speech_detection: {a: {adapter: silero, model: silero-vad, pause: %s}}
 turn_detection: {a: {adapter: smart-turn, model: smart-turn}}
-`, transcriber)), &config.Source{Adapters: registry.Infos(), Catalogue: catalogue})
+`, transcriber, pause)), &config.Source{Adapters: registry.Infos(), Catalogue: catalogue})
 	require.NoError(t, err)
 	r := &real{clips: map[string][]*clip{}, logs: &strings.Builder{}}
 	r.log = slog.New(slog.NewTextHandler(r.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
@@ -339,7 +341,7 @@ func trimmed(pcm []int16) []int16 {
 // and finish. Turns that end elsewhere are counted apart: the recordings are
 // of people who say several sentences.
 func TestAccuracyOfAConversation(t *testing.T) {
-	r := newRealWith(t, "{adapter: scripted, model: none}")
+	r := newRealWith(t, noTranscriber, 200*time.Millisecond)
 	const turns = 30
 	kept, elsewhere, talk := 0, 0, 0
 	var waited []time.Duration
@@ -366,6 +368,40 @@ func TestAccuracyOfAConversation(t *testing.T) {
 	t.Logf("%d of %d turns went on after a pause for thought; %d turns ended elsewhere, in %d s of talk", kept, turns, elsewhere, talk/second)
 	t.Logf("silence before a turn's end was noticed: half within %v, 95%% within %v", percentile(waited, 50), percentile(waited, 95))
 	assert.GreaterOrEqual(t, kept, turns*8/10)
+}
+
+// TestAccuracyOfSentences counts the requests that become several prompts, at
+// each pause, and those that still would if speech within a second of a turn's
+// end were joined to it.
+func TestAccuracyOfSentences(t *testing.T) {
+	for _, pause := range []time.Duration{200, 400, 600, 800, 1000} {
+		pause *= time.Millisecond
+		t.Run(pause.String(), func(t *testing.T) {
+			t.Parallel()
+			r := newRealWith(t, noTranscriber, pause)
+			var waited []time.Duration
+			for _, set := range []string{"sentences_asking", "sentences", "one_sentence"} {
+				require.NotEmpty(t, r.clips[set])
+				split, apart := 0, 0
+				for _, c := range r.clips[set] {
+					f := r.listen(t, slices.Concat(c.pcm, make([]int16, 4*second)), nil)
+					require.NotEmpty(t, f.ends, c.File)
+					last := len(f.ends) - 1
+					waited = append(waited, time.Duration(f.at[last]-f.ends[last])*time.Second/second)
+					if last > 0 {
+						split++
+					}
+					if slices.ContainsFunc(f.at[:last], func(end int64) bool {
+						return !slices.ContainsFunc(f.starts, func(start int64) bool { return start > end && start <= end+second })
+					}) {
+						apart++
+					}
+				}
+				t.Logf("%s: %d of %d split, %d if joined within a second", set, split, len(r.clips[set]), apart)
+			}
+			t.Logf("silence before the last turn's end was noticed: half within %v, 95%% within %v", percentile(waited, 50), percentile(waited, 95))
+		})
+	}
 }
 
 // at is pcm made so loud on average, in dB below the loudest there is.
@@ -417,7 +453,7 @@ func taps(samples int) []int16 {
 // TestAccuracyOfASoftVoice has nothing played, and nothing raise the level of
 // the microphone.
 func TestAccuracyOfASoftVoice(t *testing.T) {
-	r := newRealWith(t, "{adapter: scripted, model: none}")
+	r := newRealWith(t, noTranscriber, 200*time.Millisecond)
 	const people = 30
 	for _, level := range []float64{-25, -35, -45} {
 		heard := 0
@@ -437,7 +473,7 @@ func TestAccuracyOfASoftVoice(t *testing.T) {
 // TestAccuracyOfInterruptions has a reply played all along, so that only what
 // reaches the sensitivity's bar is taken for the user.
 func TestAccuracyOfInterruptions(t *testing.T) {
-	r := newRealWith(t, "{adapter: scripted, model: none}")
+	r := newRealWith(t, noTranscriber, 200*time.Millisecond)
 	const people, long = 30, 4 * second
 	reply := func(i int) []int16 { return trimmed(r.clips["finished"][i].pcm) }
 	room := func(i int) []int16 {
