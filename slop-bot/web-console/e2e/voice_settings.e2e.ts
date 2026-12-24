@@ -8,7 +8,7 @@ const heard = ["Summarise the review.", "And the tests?", "Give me more detail."
 
 const cloud = new CloudVoice();
 let other = "";
-// Everything that reached the browser.
+// Everything that Slop Voice sent the browser.
 const received: Promise<string>[] = [];
 
 const open = ({ page }: Desk, chat: string, panel = "") => page.goto(`${origin}/manage/?view=voice&chat=${chat}${panel && "&panel=" + panel}`);
@@ -113,7 +113,10 @@ await scenario("a conversation's own voice on a phone", async (t, box) => {
   t.after(() => cloud.stop());
   const desk = await Desk.open(t, box);
   desk.proxy.state.voice = await desk.voice.start(heard, { cloud });
-  desk.page.on("response", response => { received.push(response.text().catch(() => "")); });
+  desk.page.on("response", response => {
+    // Of all the servers here, only Slop Voice has the key.
+    if (response.url().startsWith(voiceOrigin)) received.push(response.text().catch(() => ""));
+  });
   desk.page.on("websocket", socket => socket.on("framereceived", ({ payload }) => { received.push(Promise.resolve(payload.toString())); }));
   other = await desk.create("Another");
   desk.chat = await desk.create("Review");
