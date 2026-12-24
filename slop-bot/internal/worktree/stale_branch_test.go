@@ -77,6 +77,7 @@ func TestCreateRefusesAStaleBranchMergedIntoTheDefaultBranch(t *testing.T) {
 	f.review("slop-bot/t3/work", forge.StateMerged, oldHead)
 	f.run(f.repos["a"], "merge", "--no-ff", "-q", "-m", "Merge PR #97", "slop-bot/t3/work")
 	f.run(f.repos["a"], "push", "-q", "origin", "main")
+	f.run(f.repos["a"], "fetch", "-q", "origin")
 	require.NoError(t, os.RemoveAll(wt.Path))
 	f.run(wt.RepoPath, "worktree", "prune")
 
@@ -84,6 +85,19 @@ func TestCreateRefusesAStaleBranchMergedIntoTheDefaultBranch(t *testing.T) {
 	require.ErrorIs(t, err, ErrBranchRefused)
 	assert.Contains(t, err.Error(), "slop-bot/t3/work")
 	assert.NoDirExists(t, wt.Path)
+}
+
+func TestAFailedFirstCheckoutRetriesWithoutAskingTheForge(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "a")
+	wt := f.create("3", []string{"a"}, "a")[0]
+	require.NoError(t, os.RemoveAll(wt.Path))
+	f.run(wt.RepoPath, "worktree", "prune")
+	f.forge.err = errors.New("forge unavailable")
+
+	got := f.create("3", []string{"a"}, "a")[0]
+	assert.Equal(t, "slop-bot/t3/work", got.Branch)
+	assert.Empty(t, f.forge.asked, "a branch left at the default head needs no forge check")
 }
 
 func TestCreateRefusesAnExistingDefaultBranchWithNoPR(t *testing.T) {

@@ -138,7 +138,9 @@ type repoRef struct {
 // reused as it stands, whatever branch it is on, since one ticket makes
 // several PRs from the same worktree. One whose directory was deleted is
 // re-added on the branch it was on (a detached HEAD's commits are first
-// saved to a ticket branch). On error, the worktrees made so far are returned
+// saved to a ticket branch). It never guesses a branch: a missing worktree
+// whose recorded branch is gone, or an existing branch that isn't current
+// work, is refused with ErrBranchRefused. On error, the worktrees made so far are returned
 // with it, so the caller can record them, including the one that failed if
 // git got as far as making it (a post-checkout hook can fail after that).
 func (m *Manager) Create(ctx context.Context, ticket ident.TicketID, repos []string, primary string) ([]*Worktree, error) {
@@ -377,6 +379,12 @@ func (m *Manager) add(ctx context.Context, op *repoOp, wt *Worktree, branch stri
 			}
 		}
 		_, err = op.admin(ctx, addArgs(wt.Path, branch)...)
+		if err != nil && recorded {
+			if gone, checkErr := m.branchExists(ctx, wt.RepoPath, branch); checkErr == nil && !gone {
+				return nil, nil, fmt.Errorf("%w: the worktree's recorded branch %s no longer exists; refusing to recreate it",
+					ErrBranchRefused, branch)
+			}
+		}
 	} else {
 		if recorded {
 			return nil, nil, fmt.Errorf("%w: the worktree's recorded branch %s no longer exists; refusing to recreate it",

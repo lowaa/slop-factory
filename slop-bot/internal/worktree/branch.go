@@ -16,10 +16,15 @@ import (
 // an open PR on the branch shows it is the ticket's current work; the rest
 // are refused, saying whether the branch holds commits not on any remote.
 func (m *Manager) checkUnrecordedBranch(ctx context.Context, wt *Worktree, branch string) error {
-	base, err := m.base(ctx, wt.RepoPath)
+	baseRef, err := m.base(ctx, wt.RepoPath)
 	if err != nil {
 		return err
 	}
+	baseOut, err := m.git.Run(ctx, wt.RepoPath, "rev-parse", "--verify", "--quiet", baseRef+"^{commit}")
+	if err != nil {
+		return fmt.Errorf("worktree: resolving the default branch %s: %w", baseRef, err)
+	}
+	base := strings.TrimSpace(baseOut)
 	tip, err := m.branchTip(ctx, wt.RepoPath, branch)
 	if err != nil {
 		return err
