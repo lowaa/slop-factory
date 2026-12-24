@@ -50,15 +50,8 @@ github.com/lowaa/go-server-kit v0.12.0 h1:6a0FGMz//nrcsg6V75THjkE6nj5rW7BfEkwv5c
 github.com/lowaa/go-server-kit v0.12.0/go.mod h1:zlq1Q3odVz/xl8KMpUaxcSSQgA0pCRuBqvLfZnA0ACY=
 github.com/lowaa/go-service-kit v0.1.0 h1:e0KprWP23k4KWTRw3XC6MJrjRDX9nop/C8G7gScA3Gk=
 github.com/lowaa/go-service-kit v0.1.0/go.mod h1:JnpERKlqaDvaRh43EnoPo4my18R2c7PZk++kXFaROVk=
-github.com/lowaa/slop-factory v0.0.0-20261224034909-bdc24d54e034 h1:c+WJGx67Lp5qmkbbkU/JqSc5jzB/rls9GV2lESbii00=
-github.com/lowaa/slop-factory/harness v0.0.0-20261223232842-93032b8c294e h1:FGUwZxIgBxnZPGVcOHyofXDzyjsgSMg6pFWf1shpEeo=
-github.com/lowaa/slop-factory/harness v0.0.0-20261223232842-93032b8c294e/go.mod h1:m6+2U5gozmHV+RXpoH3cIsDJ0LW8+qyxQfvikt1snQA=
-github.com/lowaa/slop-factory/harness v0.0.0-20261224014927-148f3fdd6e69 h1:VbxEB8mJR4eB3ZLwgSdzJ6zi7IUiMAvnoam3Onk2t0s=
-github.com/lowaa/slop-factory/harness v0.0.0-20261224014927-148f3fdd6e69/go.mod h1:m6+2U5gozmHV+RXpoH3cIsDJ0LW8+qyxQfvikt1snQA=
-github.com/lowaa/slop-factory/harness v0.0.0-20261224034909-bdc24d54e034 h1:2J/0hsdAeXhN+x6cPJ0Fz3dvoGNLHBA9DD5T2EeE27o=
-github.com/lowaa/slop-factory/harness v0.0.0-20261224034909-bdc24d54e034/go.mod h1:m6+2U5gozmHV+RXpoH3cIsDJ0LW8+qyxQfvikt1snQA=
-github.com/lowaa/slop-factory/harness v0.0.0-20261224035601-eaac89cce919 h1:lEJJJfVEjWa1ctKZ5Dc9ADC8iRUGcByh5o+e/cU/0H0=
-github.com/lowaa/slop-factory/harness v0.0.0-20261224035601-eaac89cce919/go.mod h1:m6+2U5gozmHV+RXpoH3cIsDJ0LW8+qyxQfvikt1snQA=
+github.com/lowaa/slop-factory/harness v0.0.0-20261224040141-1129e65129f8 h1:ORvSL0Nj+lN37krpiRSwquyk7200QOVG8wuacmhadCo=
+github.com/lowaa/slop-factory/harness v0.0.0-20261224040141-1129e65129f8/go.mod h1:m6+2U5gozmHV+RXpoH3cIsDJ0LW8+qyxQfvikt1snQA=
 github.com/lowaa/slop-factory/ticketing v0.0.0-20261223212111-63062094370e h1:c9flFuvU+8ZxqfzQ5HJLaO3kTJTcLiaKbCmGbU5+b6o=
 github.com/lowaa/slop-factory/ticketing v0.0.0-20261223212111-63062094370e/go.mod h1:bFHPgOiNQdPV11RmBpXwsZpg2BjcS43wYZ3D0cw8ugM=
 github.com/rodaine/protogofakeit v0.1.1 h1:ZKouljuRM3A+TArppfBqnH8tGZHOwM/pjvtXe9DaXH8=
