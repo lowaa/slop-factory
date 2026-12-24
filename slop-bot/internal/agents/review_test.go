@@ -21,16 +21,31 @@ const roleCfg = "harnesses: {claude-code: {}}\nagents: {move_grace: 1m}\nworkflo
 
 func (f *fixture) workflowTask(title string) *tickets.Ticket {
 	f.t.Helper()
-	tk, err := f.tickets.Create(context.Background(), ident.UserPrincipal(), &tickets.NewTicket{
+	tk := f.fileInWorkflow(ident.UserPrincipal(), &tickets.NewTicket{
 		Title: title, Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusOpen,
-	})
-	require.NoError(f.t, err)
-	f.importWorkflow(context.Background(), &tickets.Workflow{
-		Ticket: tk.ID, Stage: tickets.StageDevReady,
-		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask},
-	})
+	}, &tickets.Workflow{Stage: tickets.StageDevReady, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask}})
 	f.mgr.Kick()
 	return tk
+}
+
+// fileInWorkflow files nt as by with its workflow row wf in place before a
+// pass can see it: unassigned, then given the row, then assigned. Filed
+// assigned, a pass in between would start it as a ticket with no row, an
+// epic in the lead pool, and the import would then change nothing.
+func (f *fixture) fileInWorkflow(by ident.Principal, nt *tickets.NewTicket, wf *tickets.Workflow) *tickets.Ticket {
+	f.t.Helper()
+	ctx := context.Background()
+	unassigned := *nt
+	unassigned.Assignee = ""
+	tk, err := f.tickets.Create(ctx, by, &unassigned)
+	require.NoError(f.t, err)
+	row := *wf
+	row.Ticket = tk.ID
+	f.importWorkflow(ctx, &row)
+	if nt.Assignee != "" {
+		f.assign(tk.ID, nt.Assignee)
+	}
+	return f.ticket(tk.ID)
 }
 
 // importWorkflow seeds a ticket's workflow row in ticketing at w's stage.

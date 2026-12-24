@@ -155,6 +155,11 @@ func TestAnAgentWhoseTicketWasTakenInAnOutageIsNotResumed(t *testing.T) {
 	f := newFixture(t, sharedYAML)
 	_, p := f.waitingAgent("Add export", nil)
 	tk := f.ticket(p.Ticket)
+	// The outage's retries need the clock ticked, and the resume's own bound
+	// is on that clock: at a second a millisecond, 2 minutes is less than a
+	// loaded machine takes to read the agent's record, and a resume cut
+	// short isn't the one that finds the ticket elsewhere.
+	f.tune = func(o *agents.Options) { o.StartTimeout = 24 * time.Hour }
 	f.restartWith(func() {
 		f.release(tk.ID)
 		f.claimFromAttic(tk.ID)
