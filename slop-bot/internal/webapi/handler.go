@@ -42,15 +42,29 @@ type service struct {
 	rpcs           *rpc.Server
 	exposed        bool
 	externalOrigin string
-	commands       *management.Service
-	control        func() http.Handler
-	legacy         func() func(http.ResponseWriter, *http.Request) bool
-	admit          func(http.Handler) http.Handler
-	pages          func() []Page
+	// voice is where a page opened at an origin finds Slop Voice, or "".
+	voice    func(origin string) string
+	commands *management.Service
+	control  func() http.Handler
+	legacy   func() func(http.ResponseWriter, *http.Request) bool
+	admit    func(http.Handler) http.Handler
+	pages    func() []Page
 }
 
-func (s *service) GetCapabilities(context.Context, *webv1.GetCapabilitiesRequest) (*webv1.GetCapabilitiesResponse, error) {
-	return &webv1.GetCapabilitiesResponse{Healthy: s.feed.Health().Healthy(), Exposed: s.exposed}, nil
+func (s *service) GetCapabilities(ctx context.Context, _ *webv1.GetCapabilitiesRequest) (*webv1.GetCapabilitiesResponse, error) {
+	return &webv1.GetCapabilitiesResponse{Healthy: s.feed.Health().Healthy(), Exposed: s.exposed, VoiceAddress: s.voiceAddress(ctx)}, nil
+}
+
+// openedAt is the context key of the origin a request was made to, as
+// checkHost settled it.
+type openedAt struct{}
+
+func (s *service) voiceAddress(ctx context.Context) string {
+	origin, _ := ctx.Value(openedAt{}).(string)
+	if s.voice == nil {
+		return ""
+	}
+	return s.voice(origin)
 }
 
 // newRPCs serves s's methods. Who may use the web app at all is settled before
@@ -156,7 +170,7 @@ func handler(s *service, logger *slog.Logger) http.Handler {
 			s.serveRoot(w, r)
 			return
 		}
-		serveApp(w, r, s.exposed)
+		s.serveApp(w, r)
 	})
 	s.rpcs = newRPCs(s, logger)
 	must(s.rpcs.Mount(apiMux{mux}))
@@ -197,7 +211,7 @@ func checkHost(next http.Handler, external string) http.Handler {
 			http.Error(w, "cross-site request", http.StatusForbidden)
 			return
 		}
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), openedAt{}, expected)))
 	})
 }
 

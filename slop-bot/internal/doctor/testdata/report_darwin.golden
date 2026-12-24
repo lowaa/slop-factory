@@ -7,6 +7,7 @@ settings
   ok    user             - (the OS user)
   ok    briefing_path    - (none)
   ok    host.name        - (the machine's hostname)
+  ok    web.voice        - (Console offers no voice)
   ok    web.github_comment_authors - (GitHub's owners, members and collaborators)
   ok    concurrency.leads.max_active 4 (workflow off: role pools not used)
   ok    concurrency.devs.max_active 4 (workflow off: role pools not used)

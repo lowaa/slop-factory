@@ -92,6 +92,7 @@ func TestEffectiveSaysWhereEachValueCameFrom(t *testing.T) {
 	assert.Equal(t, Setting{Key: "retention.agents", Value: "2400h", Source: Derived, Note: "at least retention.transcripts"},
 		got["retention.agents"])
 	assert.Equal(t, Setting{Key: "autonomy.budget", Value: "30", Source: Derived, Note: "tickets_per_agent × 3 slots"}, got["autonomy.budget"])
+	assert.Equal(t, Setting{Key: "web.kanban", Value: "true", Source: FromDefault}, got["web.kanban"])
 	assert.Equal(t, Setting{Key: "user", Value: "", Source: FromDefault, Note: "the OS user"}, got["user"])
 }
 

@@ -444,3 +444,5 @@ type noReviews struct{}
 func (noReviews) BranchReviews(context.Context, string, []string) (map[string]*forge.Review, error) {
 	return nil, nil
 }
+
+func (noReviews) HasForge(context.Context, string) bool { return false }

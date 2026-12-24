@@ -6,6 +6,7 @@ import { sections } from "./routes";
 import "./empty.scss";
 
 const empty = {
+  voice: ["No conversations yet", "Start one in Conversations, then talk to it here."],
   dashboard: ["No work yet", "Workspace activity will appear here."],
   watch: ["No active workers", "Live workers appear here."],
   agents: ["No agents", "No active or waiting agents."],

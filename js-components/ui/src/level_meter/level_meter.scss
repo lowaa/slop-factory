@@ -1,0 +1,30 @@
+.level-meter {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  height: 20px;
+
+  span {
+    width: 6px;
+    height: 6px;
+    border-radius: 3px;
+    background: var(--color-border-strong);
+    transition: height 80ms linear;
+
+    &[data-lit="true"] {
+      height: 100%;
+      background: var(--color-accent-text);
+    }
+  }
+}
+
+@media (forced-colors: active) {
+  .level-meter span {
+    border: 1px solid CanvasText;
+
+    &[data-lit="true"] {
+      background: Highlight;
+    }
+  }
+}

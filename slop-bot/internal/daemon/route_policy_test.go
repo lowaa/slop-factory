@@ -150,7 +150,7 @@ func TestEveryRouteRefusesAClientStillSendingItsRequest(t *testing.T) {
 	p := testPaths(t)
 	d := newDaemon(t, p)
 	run(t, d, p)
-	late := controltest.ServeLateBodies(t, p.Socket()+".late", d.server.Handler(nil))
+	late := controltest.ServeLateBodies(t, p.Socket()+".late", d.server.Handler(tokenResolver{d.state.Agents}))
 	for _, r := range d.server.Routes() {
 		if !r.Unversioned {
 			assert.Equal(t, "version_skew", rpcRefusal(t, late.Dial, "", r.Procedure, 0), r.Procedure)
