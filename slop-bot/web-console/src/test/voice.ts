@@ -1,11 +1,12 @@
 import { ReadinessWatch, type MicrophoneOptions, type Readiness } from "@slop-factory/voice";
 import { TestPlayer, TestTransport } from "@slop-factory/voice/testing";
-import type { ChatState, FollowEvent, Prompt, Snapshot, VoiceChat, VoiceMessage } from "../voice/voice_chat";
+import type { ChatQuery, ChatState, FollowEvent, NewChat, Prompt, Snapshot, VoiceChat, VoiceMessage } from "../voice/voice_chat";
 import { VoiceDesk } from "../voice/voice_desk";
 
 export const idle: ChatState = {
   id: "7", title: "Review component", scope: { kind: "ticket", target: "7" }, archived: false, working: false,
   canSteer: false, queued: [], resumable: true, workspaceUnavailable: false,
+  activity: "2026-01-01T12:00:00Z", settings: { harness: "example", model: "", effort: "", mode: "management" },
 };
 
 export const said = (id: string, text: string, requestId?: string): VoiceMessage =>
@@ -25,10 +26,32 @@ export class TestChat implements VoiceChat {
   // Each prompt's answer. The message's ID counts up from 10 otherwise.
   answers: (() => Promise<{ message: string }>)[] = [];
   openFails?: Error;
+  readonly listed: ChatQuery[] = [];
+  readonly created: NewChat[] = [];
+  // Each creation's answer. The chat's ID counts up from 20 otherwise.
+  creations: (() => Promise<ChatState>)[] = [];
   private listen?: (event: FollowEvent) => void;
 
-  list() {
-    return Promise.resolve({ chats: this.recent });
+  // Whether a chat belongs in a list is the daemon's rule: a test says which
+  // chats a scope has.
+  scoped: Record<string, ChatState[]> = {};
+
+  list(query: ChatQuery) {
+    this.listed.push(query);
+    return Promise.resolve({ chats: query.scope ? this.scoped[query.scope.target] ?? [] : this.recent });
+  }
+
+  // add is a chat that the daemon has.
+  add(change: Partial<ChatState> & { id: string }) {
+    const chat = { ...idle, scope: { kind: "global", target: "" }, ...change };
+    this.recent = [...this.recent, chat];
+    this.snapshots[chat.id] = { chat, messages: [], cursor: "0" };
+    return chat;
+  }
+
+  create(wanted: NewChat) {
+    this.created.push(wanted);
+    return this.creations.shift()?.() ?? Promise.resolve(this.add({ id: String(19 + this.created.length), title: wanted.title, scope: wanted.scope, resumable: false }));
   }
 
   open(chat: string) {
@@ -87,11 +110,17 @@ export class VoiceBench {
   private microphone?: MicrophoneOptions;
   readonly desk: VoiceDesk;
   private said = 0;
+  // Tickets' titles. Others don't exist.
+  tickets: Record<string, string> = { 7: "Fix the sweep" };
+  // What the desk asked its page to show.
+  readonly shown: string[] = [];
 
   constructor() {
     this.transport.readiness = () => Promise.resolve(this.readiness);
     this.desk = new VoiceDesk({
       chat: this.chat, transport: this.transport, readiness: new ReadinessWatch(this.transport),
+      ticket: id => Promise.resolve(this.tickets[id] ? { title: this.tickets[id] } : "missing"),
+      repositories: () => Promise.resolve(["slop-factory", "sample"]),
       speaker: () => {
         const speaker = new TestSpeaker();
         this.speakers.push(speaker);
@@ -115,9 +144,18 @@ export class VoiceBench {
     return this.transport.streams.at(-1)!;
   }
 
+  // A page that goes wherever it is told.
+  readonly page = {
+    go: (chat: string) => {
+      this.shown.push(chat);
+      this.desk.select(chat);
+    },
+    showList: () => { this.shown.push("list"); },
+  };
+
   // The page is shown on a chat, connected to Slop Voice.
   async enter(chat = "7") {
-    this.desk.enter();
+    this.desk.enter(this.page);
     this.desk.select(chat);
     await settle();
     this.chat.give({ kind: "status", status: "live" });
@@ -152,8 +190,13 @@ export class VoiceBench {
     await settle();
   }
 
-  // What has been asked to be read aloud, on this stream.
+  // The replies that were asked to be read aloud, on this stream.
   get spoken() {
-    return this.stream.sent.flatMap(m => m.kind === "speak" ? [m.text] : []);
+    return this.stream.sent.flatMap(m => m.kind === "speak" && m.source === "reply" ? [m.text] : []);
+  }
+
+  // What the page said of itself.
+  get announced() {
+    return this.stream.sent.flatMap(m => m.kind === "speak" && m.source === "announcement" ? [m.text] : []);
   }
 }

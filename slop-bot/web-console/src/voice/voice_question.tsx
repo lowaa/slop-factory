@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { Doubt } from "@slop-factory/voice";
@@ -6,6 +6,7 @@ import Button from "@slop-factory/ui/button";
 import { ticketDetail } from "../queries";
 import { ticketReferences, type Reference } from "./ticket_references";
 import type { Question } from "./outbox";
+import { hint } from "./questions";
 
 function Ticket({ id, named }: Reference) {
   const { data, error } = useQuery(ticketDetail(id));
@@ -17,7 +18,7 @@ function Ticket({ id, named }: Reference) {
 
 // Which tickets a text names, by title: a number that was misheard still
 // looks like a ticket's.
-function TicketsNamed({ text }: { text: string }) {
+export function TicketsNamed({ text }: { text: string }) {
   const references = ticketReferences(text);
   if (!references.length) return null;
   return <ul className="voice-tickets" aria-label="Tickets named">{references.map(r => <Ticket key={r.id} {...r} />)}</ul>;
@@ -28,6 +29,11 @@ const doubtText: Record<Doubt["reason"], (words: string) => string> = {
   corrected: words => `You gave more than one number. Is ${words} right?`,
   critical: words => `This can be hard to undo. Is ${words} right?`,
 };
+
+export function Doubts({ doubts }: { doubts: Doubt[] }) {
+  // oxlint-disable-next-line react/no-array-index-key -- the same words may be doubted twice
+  return <ul>{doubts.map(({ words, reason }, i) => <li key={i}>{doubtText[reason](words)}</li>)}</ul>;
+}
 
 const headings: Record<Question["why"], string> = {
   doubts: "Is this right?",
@@ -58,12 +64,11 @@ const actions: Record<Question["why"], string> = {
 };
 
 // Give it a key of the question's own and why it is asked, so that each asking
-// starts afresh.
-export function VoiceQuestion({ question, answer, forget }: {
-  question: Question; answer: (text: string) => void; forget: () => void;
+// has the focus.
+export function VoiceQuestion({ question, revise, answer, forget }: {
+  question: Question; revise: (text: string) => void; answer: (text: string) => void; forget: () => void;
 }) {
-  const { why, doubts, chat } = question;
-  const [text, setText] = useState(question.text);
+  const { why, doubts, chat, text } = question;
   const heading = useRef<HTMLHeadingElement>(null);
   // Not the text, which would open a phone's keyboard over the question.
   useEffect(() => { heading.current?.focus(); }, []);
@@ -75,13 +80,11 @@ export function VoiceQuestion({ question, answer, forget }: {
     }}>
       <h2 id="voice-question" ref={heading} tabIndex={-1}>{headings[why]}</h2>
       {more && <p>{more}</p>}
-      {why === "doubts" && (
-        // oxlint-disable-next-line react/no-array-index-key -- the same words may be doubted twice
-        <ul>{doubts.map(({ words, reason }, i) => <li key={i}>{doubtText[reason](words)}</li>)}</ul>
-      )}
+      {why === "doubts" && <Doubts doubts={doubts} />}
       <textarea aria-label={`Message to ${chat.title}`} rows={2} value={text} readOnly={why === "unknown"}
-        onChange={event => setText(event.target.value)} />
+        onChange={event => revise(event.target.value)} />
       <TicketsNamed text={text} />
+      {question.aloud && <p className="voice-hint">Or hold the button. {hint(question)}</p>}
       <div className="voice-actions">
         <Button onClick={forget}>Discard</Button>
         <Button type="submit" variant="primary" disabled={!text.trim()}>{actions[why]}</Button>

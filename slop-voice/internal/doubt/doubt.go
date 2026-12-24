@@ -1,6 +1,6 @@
 // Package doubt finds what in a transcript to ask the user about before
-// anyone acts on it: a command that is hard to undo, or a ticket's number,
-// that may have been misheard.
+// anyone acts on it: a command that is hard to undo, a ticket's number, or a
+// bare yes, that may have been misheard.
 package doubt
 
 import (
@@ -51,7 +51,9 @@ var (
 	spelled = set(`zero oh one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen
 		sixteen seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand`)
 	corrects = set("no sorry wait actually rather oops correction mean meant scratch instead not")
-	digits   = regexp.MustCompile(`^#?\d[\d,.-]*$`)
+	// What a yes is made of. On its own it may let something through.
+	agrees = set("yes yeah yep yup correct right that's confirm confirmed ok okay sure send it go ahead do please")
+	digits = regexp.MustCompile(`^#?\d[\d,.-]*$`)
 )
 
 // near is how many words may come between a number and its correction.
@@ -74,6 +76,9 @@ type word struct {
 // Find is what to ask about said, in its order.
 func Find(said *provider.Transcription) []Doubt {
 	words := split(said)
+	if said.Words != nil && agreement(words) {
+		return []Doubt{{Words: content.NewText(join(words)), Reason: Unclear}}
+	}
 	commanded := slices.ContainsFunc(words, func(w word) bool { return commands[w.plain] })
 	var found []Doubt
 	for at := 0; at < len(words); {
@@ -105,6 +110,13 @@ func Find(said *provider.Transcription) []Doubt {
 		at = end
 	}
 	return found
+}
+
+// agreement reports whether words only say yes, and weren't heard clearly. An
+// engine that never says how clearly would have every yes asked about.
+func agreement(words []word) bool {
+	return !slices.ContainsFunc(words, func(w word) bool { return !agrees[w.plain] }) &&
+		slices.ContainsFunc(words, func(w word) bool { return w.confidence < sure })
 }
 
 // split is the transcript's words. Without confidences each has none.

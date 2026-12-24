@@ -5,20 +5,24 @@ import { microphoneHelp, type Readiness } from "@slop-factory/voice";
 import Button from "@slop-factory/ui/button";
 import HoldButton from "@slop-factory/ui/hold_button";
 import LevelMeter from "@slop-factory/ui/level_meter";
-import { MessagesSquare, Mic, VolumeX } from "lucide-react";
+import { ChevronDown, MessagesSquare, Mic, VolumeX } from "lucide-react";
+import type { Ticket } from "../../../webapi/gen/slopbot/web/v1/web_pb";
 import { useRoute, validId } from "../routes";
+import { ChatSwitcher, NewVoiceChat } from "./chat_switcher";
+import { CommandCard } from "./command_card";
 import { useReadiness } from "./use_voice";
 import type { DeskState, VoiceDesk } from "./voice_desk";
 import { VoiceMessages } from "./voice_messages";
 import { VoiceQuestion } from "./voice_question";
+import { scopeName } from "./wording";
 import "./voice_page.scss";
 
 function TextChat({ chat, children = "Type instead" }: { chat?: string; children?: ReactNode }) {
   return <Link className="voice-link" to="/" search={{ view: "chat", chat }}><MessagesSquare aria-hidden size={17} />{children}</Link>;
 }
 
-export function VoicePage({ desk }: { desk?: VoiceDesk }) {
-  const { scope: { chat } } = useRoute();
+export function VoicePage({ desk, tickets }: { desk?: VoiceDesk; tickets: Ticket[] }) {
+  const { scope: { chat, panel } } = useRoute();
   if (!desk) {
     return (
       <div className="voice-notice">
@@ -27,9 +31,9 @@ export function VoicePage({ desk }: { desk?: VoiceDesk }) {
       </div>
     );
   }
-  if (!chat) return <Latest desk={desk} />;
+  if (!chat) return panel === "new" ? <NewVoiceChat tickets={tickets} /> : <Latest desk={desk} />;
   if (!validId(chat)) return <p className="voice-notice" role="alert">Invalid conversation ID.</p>;
-  return <Conversation desk={desk} id={chat} />;
+  return <Conversation desk={desk} id={chat} tickets={tickets} />;
 }
 
 // Opened from no chat in particular: the one last used, whatever it is about.
@@ -47,26 +51,41 @@ function Latest({ desk }: { desk: VoiceDesk }) {
   return (
     <div className="voice-notice">
       <p>There is no conversation to talk to yet.</p>
-      <TextChat>Start one in Conversations</TextChat>
+      <Link className="voice-link" to="/" search={{ view: "voice", panel: "new" }}>Start one</Link>
     </div>
   );
 }
 
-function Conversation({ desk, id }: { desk: VoiceDesk; id: string }) {
-  const state = useSyncExternalStore(desk.state.subscribe, desk.state.snapshot);
-  const readiness = useReadiness(desk.readiness);
+function useDesk(desk: VoiceDesk, id: string) {
+  const router = useRouter();
   useEffect(() => {
-    desk.enter();
+    desk.enter({
+      go: chat => { void router.navigate({ to: "/", search: { view: "voice", chat } }); },
+      showList: chat => { void router.navigate({ to: "/", search: { view: "voice", chat, panel: "history" } }); },
+    });
     return () => desk.leave();
-  }, [desk]);
+  }, [desk, router]);
   useEffect(() => desk.select(id), [desk, id]);
-  const { chat, problem, messages, question } = state;
+  return useSyncExternalStore(desk.state.subscribe, desk.state.snapshot);
+}
+
+function Conversation({ desk, id, tickets }: { desk: VoiceDesk; id: string; tickets: Ticket[] }) {
+  const state = useDesk(desk, id);
+  const { scope: { panel } } = useRoute();
+  if (panel === "new") return <NewVoiceChat tickets={tickets} chat={id} />;
+  if (panel === "history") return <ChatSwitcher desk={desk} selected={id} state={state} />;
+  return <Open desk={desk} id={id} state={state} />;
+}
+
+function Open({ desk, id, state }: { desk: VoiceDesk; id: string; state: DeskState }) {
+  const readiness = useReadiness(desk.readiness);
+  const { chat, problem, messages } = state;
   if (problem) {
     return (
       <div className="voice-notice" role="alert">
         <p>{problem === "missing" ? "This conversation isn’t available any more." : "Couldn’t open the conversation."}</p>
         {problem === "unreachable" && <Button onClick={() => desk.retry()}>Try again</Button>}
-        <TextChat>Go to Conversations</TextChat>
+        <Link className="voice-link" to="/" search={{ view: "voice", chat: id, panel: "history" }}>Choose another</Link>
       </div>
     );
   }
@@ -74,22 +93,29 @@ function Conversation({ desk, id }: { desk: VoiceDesk; id: string }) {
   return (
     <div className="voice-page">
       <header>
-        <strong>{chat.title}</strong>
-        <small>{scopeName(chat.scope)}{state.following !== "live" && " · " + connecting[state.following]}</small>
+        <Link to="/" search={{ view: "voice", chat: id, panel: "history" }} aria-label={`${chat.title}. Change conversation`}>
+          <strong>{chat.title}</strong>
+          <small>{scopeName(chat.scope)}{state.following !== "live" && " · " + connecting[state.following]}</small>
+          <ChevronDown aria-hidden size={20} />
+        </Link>
       </header>
       <VoiceMessages key={id} chat={id} messages={messages} />
       <section className="voice-controls" aria-label="Talk">
-        {question && <VoiceQuestion key={question.key + question.why} question={question}
-          answer={text => desk.answer(question.key, text)} forget={() => desk.forget(question.key)} />}
+        <Asked desk={desk} state={state} />
+        <output className="voice-announcement">{state.announcement}</output>
         <Talk desk={desk} state={state} readiness={readiness} />
       </section>
     </div>
   );
 }
 
-function scopeName({ kind, target }: { kind: string; target: string }) {
-  if (kind === "global") return "Global chat";
-  return kind === "ticket" ? "Ticket #" + target : "Repository " + target;
+function Asked({ desk, state: { command, question } }: { desk: VoiceDesk; state: DeskState }) {
+  if (command) return <CommandCard key={"command" + command.key} question={command} board={desk.switchboard} unlock={() => desk.unlock()} />;
+  if (!question) return null;
+  return (
+    <VoiceQuestion key={question.key + question.why} question={question} revise={text => desk.revise(question.key, text)}
+      answer={text => desk.answer(question.key, text)} forget={() => desk.forget(question.key)} />
+  );
 }
 
 const connecting: Record<DeskState["following"], string> = {
@@ -127,6 +153,11 @@ function Talk({ desk, state, readiness }: { desk: VoiceDesk; state: DeskState; r
       </div>
     );
   }
+  return <Controls desk={desk} state={state} />;
+}
+
+function Controls({ desk, state }: { desk: VoiceDesk; state: DeskState }) {
+  const open = state.command ?? state.question;
   return (
     <>
       <output className="voice-status" data-talk={state.talk}>{doing(state)}</output>
@@ -134,11 +165,11 @@ function Talk({ desk, state, readiness }: { desk: VoiceDesk; state: DeskState; r
       {state.talk === "listening" && <Level desk={desk} />}
       <div className="voice-buttons">
         {state.speaking && <Button onClick={() => desk.stopSpeaking()}><VolumeX aria-hidden size={18} />Stop speaking</Button>}
-        <HoldButton disabled={!!state.question} onPress={() => desk.press()} onRelease={() => desk.release()} onCancel={() => desk.discard()}>
-          <Mic aria-hidden size={22} />{state.talk === "off" ? "Hold to talk" : "Let go to send"}
+        <HoldButton disabled={!!open && !open.aloud} onPress={() => desk.press()} onRelease={() => desk.release()} onCancel={() => desk.discard()}>
+          <Mic aria-hidden size={22} />{(state.talk === "off" ? "Hold to " : "Let go to ") + (open ? "answer" : state.talk === "off" ? "talk" : "send")}
         </HoldButton>
       </div>
-      {!state.question && <small>Slide off the button to discard.</small>}
+      {!open && <small>Slide off the button to discard.</small>}
     </>
   );
 }
@@ -148,13 +179,14 @@ function Level({ desk }: { desk: VoiceDesk }) {
 }
 
 // The one thing that matters most now.
-function doing({ talk, question, transcribing, sending, speaking, voice, chat }: DeskState) {
+function doing({ talk, question, command, transcribing, sending, seeking, speaking, reading, voice, chat }: DeskState) {
   if (talk === "listening") return "Listening";
   if (talk === "opening") return "Starting the microphone. Wait for “Listening”.";
-  if (question) return "Waiting for your answer. The microphone is off.";
   if (transcribing) return "Writing down what you said…";
+  if (command || question) return "Waiting for your answer. The microphone is off.";
+  if (seeking) return "Looking for the conversation…";
   if (sending) return "Sending…";
-  if (speaking) return "Reading the reply aloud. The microphone is off.";
+  if (speaking) return reading ? "Reading the reply aloud. The microphone is off." : "Speaking. The microphone is off.";
   if (voice === "lost") return "The connection to Slop Voice was lost. Hold the button to connect again.";
   if (chat!.working) return "The agent is working. The microphone is off.";
   return "The microphone is off.";

@@ -240,6 +240,9 @@ func (d *Daemon) open(ctx context.Context) error {
 	if d.state, err = state.Open(ctx, &state.Options{Path: o.Paths.StateDB(), Logger: o.Logger, Clock: o.Clock}); err != nil {
 		return err
 	}
+	if err := d.compactLeadSweeps(ctx); err != nil {
+		return err
+	}
 	d.artifacts, err = artifact.Open(ctx, &artifact.Options{Paths: o.Paths, Logger: o.Logger, Clock: o.Clock, Agents: d.state.Agents,
 		MaxBytes: o.Config.Artifacts.MaxBytes, TotalBytes: o.Config.Artifacts.TotalBytes})
 	if err != nil {
@@ -263,30 +266,50 @@ func (d *Daemon) open(ctx context.Context) error {
 		return err
 	}
 	d.tickets = d.backend.System
-	_, historyErr := os.Stat(o.Paths.ConversationsDB())
-	if o.Config.Web.Enabled || !errors.Is(historyErr, os.ErrNotExist) {
-		if d.history, err = conversation.Open(ctx, o.Paths, o.Clock, o.Logger); err != nil {
-			return err
-		}
+	if err := d.openHistory(ctx); err != nil {
+		return err
 	}
 	if d.web, err = webapi.Listen(ctx, &o.Config.Web, d.tickets, o.Logger); err != nil {
 		return fmt.Errorf("web.listen: %w", err)
 	}
 	d.web.Media.Store = d.artifacts
 	d.generation.Store(new(uuid.NewString()))
-	if d.history != nil {
-		d.cleanup = &retention.Service{Paths: o.Paths, Config: o.Config, Clock: o.Clock, Media: d.artifacts, Changed: func() {
-			d.generation.Store(new(uuid.NewString()))
-			d.history.Changes.Notify()
-		}}
-		if err := d.cleanup.Recover(ctx); err != nil {
-			return err
-		}
-		d.web.Retention.Service = d.cleanup
+	if err := d.openRetention(ctx); err != nil {
+		return err
 	}
 	if d.backend.User != "" {
 		d.user = d.backend.User
 	}
+	return nil
+}
+
+// openHistory opens the Console's conversations: with the web on, or when
+// there are some from when it was.
+func (d *Daemon) openHistory(ctx context.Context) error {
+	o := d.opts
+	_, err := os.Stat(o.Paths.ConversationsDB())
+	if !o.Config.Web.Enabled && errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	d.history, err = conversation.Open(ctx, o.Paths, o.Clock, o.Logger)
+	return err
+}
+
+// openRetention sets up the clean-up of conversations, and finishes one
+// that was cut short.
+func (d *Daemon) openRetention(ctx context.Context) error {
+	if d.history == nil {
+		return nil
+	}
+	o := d.opts
+	d.cleanup = &retention.Service{Paths: o.Paths, Config: o.Config, Clock: o.Clock, Media: d.artifacts, Changed: func() {
+		d.generation.Store(new(uuid.NewString()))
+		d.history.Changes.Notify()
+	}}
+	if err := d.cleanup.Recover(ctx); err != nil {
+		return err
+	}
+	d.web.Retention.Service = d.cleanup
 	return nil
 }
 
