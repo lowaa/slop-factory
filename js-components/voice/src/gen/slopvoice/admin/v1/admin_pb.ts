@@ -472,7 +472,8 @@ export type GraphicsCard = Message<"slopvoice.admin.v1.GraphicsCard"> & {
   default: boolean;
 
   /**
-   * The running service's profiles whose model is on it.
+   * The running service's profiles whose model Slop Voice runs on it. A server
+   * behind an endpoint may use the card too, which only the memory shows.
    *
    * @generated from field: repeated slopvoice.admin.v1.ProfileRef used_by = 7;
    */

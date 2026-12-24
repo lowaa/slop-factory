@@ -47,7 +47,8 @@ administration still needs its own key.
 The voice API doesn't accept the admin key in place of its own secret, and its
 checks don't change. Only `/slopvoice.admin.v1.AdminService/` allows the admin
 key's header in a CORS preflight. Every call is a POST with a body, so another site
-can't make one without a preflight.
+can't make one without a preflight. Requests are binary Protobuf only, as for the voice
+API: a browser's client needs `useBinaryFormat`.
 
 ### Over HTTPS or from this machine
 
@@ -123,6 +124,11 @@ starts a job and answers at once.
   [Change it while it runs](../README.md#change-it-while-it-runs).
 - The command line may change things at the same time. Whichever comes second gets
   the failure `busy`.
+
+A configuration file that is missing or can't be read is `configuration_invalid`,
+with one problem that has neither a setting nor a line. `ListModels` and the
+model jobs take a missing one as empty settings, as the command line does: a
+model may well be installed first.
 
 ### Failures
 

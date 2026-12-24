@@ -1178,7 +1178,8 @@ type GraphicsCard struct {
 	MemoryUsedBytes *int64 `protobuf:"varint,5,opt,name=memory_used_bytes,json=memoryUsedBytes,proto3,oneof" json:"memory_used_bytes,omitempty"`
 	// Plain gpu means this card. No card has it if that isn't clear.
 	Default bool `protobuf:"varint,6,opt,name=default,proto3" json:"default,omitempty"`
-	// The running service's profiles whose model is on it.
+	// The running service's profiles whose model Slop Voice runs on it. A server
+	// behind an endpoint may use the card too, which only the memory shows.
 	UsedBy        []*ProfileRef `protobuf:"bytes,7,rep,name=used_by,json=usedBy,proto3" json:"used_by,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
