@@ -7,8 +7,8 @@ binary.
 
 It is being built. So far it loads its providers, can change them while it
 runs, carries a conversation's audio to and from a page, and says what matters
-of a reply, with a voice that can run on this machine. Console's voice controls,
-and recognising speech without a server of your own, come next.
+of a reply. It can listen and speak with models on this machine. Console's
+voice controls come next.
 
 ## Run it
 
@@ -61,7 +61,7 @@ summary:
 There are five kinds of provider: `transcription`, `synthesis`,
 `speech_detection`, `turn_detection` and `summary`. Each has its own named
 profiles, and `selected` picks one of each, so changing one leaves the others
-alone. No adapter does the two kinds of detection yet. They and `summary` are
+alone. The two kinds of detection and `summary` are
 optional: without detection, voice is push-to-talk only.
 
 | Key | Default | |
@@ -83,9 +83,9 @@ A profile:
 
 | Key | Default | |
 | --- | --- | --- |
-| `adapter` | required | `openai-compatible` for speech, `kokoro` for `synthesis`, `pi` for `summary` |
+| `adapter` | required | `openai-compatible` for speech, `pi` for `summary`, or one that runs [models here](#models): `kokoro` for `synthesis`, `whisper.cpp` for `transcription`, `silero` for `speech_detection`, `smart-turn` for `turn_detection` |
 | `model` | required | the model, as the provider names it |
-| `endpoint` | required, but not for `kokoro` | the API's base URL, `/v1` included. Plain `http` is for this machine, or a private or Tailscale IP address; anything else needs `https` |
+| `endpoint` | required, but for models here | the API's base URL, `/v1` included. Plain `http` is for this machine, or a private or Tailscale IP address; anything else needs `https` |
 | `credential_file` | none | a file with the API key, readable by you alone (`chmod 600`). A relative path is from the config's directory |
 | `sends_off_host` | `false` | allow this profile to send data to another machine |
 | `voices` | required for `synthesis` | the voices on offer, the default first |
@@ -95,7 +95,7 @@ A profile:
 | `min_speech` | `100ms` | for `speech_detection`, the shortest sound that is speech |
 | `pause` | `200ms` | for `speech_detection`, the silence after which to ask whether the turn is over |
 | `max_pause` | `3s` | for `turn_detection`, the silence that ends a turn in any case |
-| `device` | `cpu` | `cpu`, `gpu` or `gpu:<number>`, for models Slop Voice runs itself. `kokoro` runs only on the `cpu`. See [Graphics cards](#graphics-cards) |
+| `device` | `cpu` | `cpu`, `gpu` or `gpu:<number>`, for models Slop Voice runs itself. Detection and `kokoro` are for the CPU alone. See [Graphics cards](#graphics-cards) |
 
 **`openai-compatible`** calls `/audio/transcriptions` and `/audio/speech`
 under the endpoint, and `/models` to check that it is ready. It asks for
@@ -103,6 +103,11 @@ speech as `pcm`, which that API defines as 24 kHz. It downloads nothing.
 
 **`kokoro`** speaks English with the Kokoro model, on this machine's CPU and
 with no server: see [Kokoro](#kokoro).
+
+**`whisper.cpp`** runs its server as a child process that only Slop Voice can
+reach, over a private socket. English only so far. It says how sure it is of
+each word, so only what wasn't clear is [asked about](#what-to-ask-about).
+**`silero`** and **`smart-turn`** each run their model in a process of their own.
 
 **`pi`** runs the pi coding agent for one turn per summary, against any
 endpoint with an OpenAI-style `/chat/completions`. pi must be on `PATH`, in a
@@ -354,8 +359,8 @@ these commands refuse it.
 
 ### Add a model
 
-Slop Voice comes with [Kokoro](#kokoro). A model of your own goes in the
-config, where its checksum is required:
+Slop Voice comes with [Kokoro](#kokoro) and with models to listen with. One of
+your own goes in the config, where its checksum is required:
 
 ```yaml
 models:
@@ -393,15 +398,25 @@ the call it was on and no more: it is started again for the next. An engine
 is built from this repo, with Go, a C compiler and curl:
 
 ```sh
-slop-voice/engines/onnx.sh    # ONNX Runtime, for models in that format
+slop-voice/engines/onnx.sh      # ONNX Runtime, for kokoro and both kinds of detection
+slop-voice/engines/whisper.sh   # whisper.cpp, for transcription. Needs Docker too
 ```
 
-It goes in `~/.local/share/slop-voice/engines` (under `$XDG_DATA_HOME` if that
-is set). `kokoro` uses it.
+They go in `~/.local/share/slop-voice/engines` (under `$XDG_DATA_HOME` if that
+is set). To listen with a graphics card, for example, build both, then
+`slop-voice model install listen-gpu`, and select what it prints. `listen-cpu` is
+for a machine without one. [accuracy](accuracy/README.md) says how well each
+hears.
 
 ONNX Runtime is pinned at 1.28.0. Its later builds for Linux report usage to
 Microsoft unless told not to. Slop Voice tells it not to in any case, and a
 test checks that it opens no connection and writes no file.
+
+whisper.cpp uses the graphics card through Vulkan, and needs its loader
+(`libvulkan.so.1`) to start even on the CPU. That it runs on the right card is
+checked by whose memory the kernel says it holds, which works for AMD's and
+Intel's open drivers. With a driver that doesn't tell, such as NVIDIA's own,
+`gpu` is refused: use `cpu`.
 
 ## What leaves this machine
 
@@ -456,10 +471,10 @@ here.
 | `unauthorised` | the provider refused the key |
 | `credential_unavailable` | the key's file is missing, blank, or readable by others |
 | `model_not_found` | the endpoint doesn't list the model |
+| `engine_not_installed` | the program that runs a model here is missing: see [Engines](#engines) |
+| `engine_failed` | it crashed, or couldn't do its work. It is started again for the next call |
 | `model_not_installed`, `model_damaged` | a model run here lacks its files, or they aren't what was installed |
 | `device_unavailable` | a model run here lacks its GPU, or didn't run on it |
-| `engine_not_installed` | the program that runs the model isn't here: see [Engines](#engines) |
-| `engine_failed` | that program crashed, or couldn't run the model |
 | `destination_refused` | a local endpoint led to another machine |
 | `rejected`, `bad_response` | the provider answered with an error, or not as its API should |
 | `harness_unavailable` | pi isn't installed, or doesn't start |
