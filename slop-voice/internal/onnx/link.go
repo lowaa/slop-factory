@@ -12,8 +12,9 @@ import (
 
 // link is the talk with one engine process.
 type link struct {
-	process *child.Process
-	done    chan struct{}
+	process  *child.Process
+	done     chan struct{}
+	finished chan struct{} // closed once read is over, as done is part way
 
 	writing sync.Mutex
 	flush   *bufio.Writer
@@ -31,7 +32,7 @@ func connect(o *child.Options) (*link, error) {
 	}
 	flush := bufio.NewWriterSize(p.In, 64<<10)
 	l := &link{
-		process: p, done: make(chan struct{}), flush: flush, out: gob.NewEncoder(flush),
+		process: p, done: make(chan struct{}), finished: make(chan struct{}), flush: flush, out: gob.NewEncoder(flush),
 		waiting: map[uint64]chan *onnxhost.Response{},
 	}
 	go l.read()
@@ -41,14 +42,16 @@ func connect(o *child.Options) (*link, error) {
 // Done implements child.Instance.
 func (l *link) Done() <-chan struct{} { return l.done }
 
-// Stop implements child.Instance. It waits for read too, or the next call
-// could still be given this link.
+// Stop implements child.Instance. It waits for all of read too, not just
+// done: until then a call could still be sent to this link, and fail one way
+// or another depending on who got there first.
 func (l *link) Stop() {
 	l.process.Stop()
-	<-l.done
+	<-l.finished
 }
 
 func (l *link) read() {
+	defer close(l.finished)
 	from := gob.NewDecoder(bufio.NewReaderSize(l.process.Out, 64<<10))
 	for {
 		a := &onnxhost.Response{}
