@@ -31,7 +31,9 @@ func (m *Manager) reconcileAgentWorktrees(ctx context.Context, a *state.Agent) {
 			}
 			continue
 		}
-		if branch == a.Worktrees[i].Branch {
+		// A worktree mid-rebase (or detached) is on no branch: keep the
+		// last recorded branch rather than clearing it.
+		if branch == "" || branch == a.Worktrees[i].Branch {
 			continue
 		}
 		if err := m.opts.State.Agents.SetWorktreeBranch(ctx, a.ID, wt.Repo, a.Worktrees[i].Branch, branch); err != nil {

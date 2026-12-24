@@ -134,7 +134,7 @@ func TestPeriodicReconcileUpdatesTheRecordedBranch(t *testing.T) {
 	require.Len(t, kept[0].Worktrees, 2)
 	assert.Equal(t, "slop-bot/t2/part3b", kept[0].Worktrees[0].Branch)
 
-	// A detached worktree is on no branch, so its record follows git.
+	// A worktree on no branch (detached, or mid-rebase) keeps its record.
 	f.wts.mu.Lock()
 	f.wts.describe = func(wt *worktree.Worktree) (*worktree.Description, error) {
 		if wt.Repo == "other" {
@@ -147,6 +147,64 @@ func TestPeriodicReconcileUpdatesTheRecordedBranch(t *testing.T) {
 	kept, err = f.state.Agents.WithWorktrees(ctx)
 	require.NoError(t, err)
 	require.Len(t, kept[0].Worktrees, 2)
-	assert.Empty(t, kept[0].Worktrees[0].Branch)
+	assert.Equal(t, "slop-bot/t2/part3b", kept[0].Worktrees[0].Branch)
 	assert.Equal(t, "slop-bot/t1/other", kept[0].Worktrees[1].Branch)
+}
+
+// A real worktree stopped mid-rebase has a detached HEAD and no current
+// branch; the periodic pass must leave its recorded branch alone.
+func TestMidRebaseWorktreeKeepsItsRecordedBranch(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	tk := f.file("t", func(nt *tickets.NewTicket) { nt.Assignee = "" })
+	ctx := context.Background()
+	repo := filepath.Join(filepath.Dir(f.wts.dir), "repo")
+	path := filepath.Join(f.cfg.WorkspaceDir, "t"+string(tk.ID)+"-app")
+	require.NoError(t, os.MkdirAll(repo, 0o700))
+	g := gitxtest.New(t)
+	run := func(dir string, args ...string) string {
+		t.Helper()
+		out, err := g.Run(ctx, dir, args...)
+		require.NoError(t, err, strings.Join(args, " "))
+		return strings.TrimSpace(out)
+	}
+	run(repo, "init", "-q", "-b", "main")
+	require.NoError(t, os.WriteFile(filepath.Join(repo, "file.txt"), []byte("base\n"), 0o600))
+	run(repo, "add", "-A")
+	run(repo, "commit", "-q", "-m", "base")
+	run(repo, "worktree", "add", "-q", "-b", "slop-bot/t2/part3b", path)
+	require.NoError(t, os.WriteFile(filepath.Join(path, "file.txt"), []byte("branch side\n"), 0o600))
+	run(path, "add", "-A")
+	run(path, "commit", "-q", "-m", "branch side")
+	require.NoError(t, os.WriteFile(filepath.Join(repo, "file.txt"), []byte("main side\n"), 0o600))
+	run(repo, "add", "-A")
+	run(repo, "commit", "-q", "-m", "main side")
+	out, err := g.Run(ctx, path, "rebase", "main")
+	require.Error(t, err, "the rebase stops on the conflict")
+	_ = out
+	assert.Empty(t, run(path, "branch", "--show-current"), "a worktree mid-rebase has no current branch")
+	assert.DirExists(t, filepath.Join(repo, ".git", "worktrees", filepath.Base(path), "rebase-merge"),
+		"the worktree is really stopped mid-rebase")
+
+	_, err = f.state.Agents.Create(ctx, &state.NewAgent{
+		ID: "t3-rebasing", Ticket: tk.ID, Harness: "claude-code", Driver: "rpc", Pool: state.PoolNormal,
+		State: state.StateWorking, TokenHash: control.HashToken("token-t3-rebasing"),
+		Worktrees: []state.Worktree{{Repo: "app", Path: path, Branch: "slop-bot/t2/part3b", Primary: true}},
+	})
+	require.NoError(t, err)
+	_, err = f.state.Agents.SetState(ctx, &state.Transition{Agent: "t3-rebasing", To: state.StateDone})
+	require.NoError(t, err)
+	f.wts.mu.Lock()
+	f.wts.describe = func(wt *worktree.Worktree) (*worktree.Description, error) {
+		out, err := g.Run(ctx, wt.Path, "branch", "--show-current")
+		return &worktree.Description{Branch: strings.TrimSpace(out), Base: "origin/main"}, err
+	}
+	f.wts.mu.Unlock()
+	f.mgr.ReconcilePass(ctx)
+
+	kept, err := f.state.Agents.WithWorktrees(ctx)
+	require.NoError(t, err)
+	require.Len(t, kept, 1)
+	require.Len(t, kept[0].Worktrees, 1)
+	assert.Equal(t, "slop-bot/t2/part3b", kept[0].Worktrees[0].Branch)
 }

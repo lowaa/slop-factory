@@ -25,6 +25,9 @@ var (
 	ErrNotFound = errors.New("forge: no such review")
 	// ErrNotRemote is a remote that isn't a network URL: a local path.
 	ErrNotRemote = errors.New("forge: not a network remote")
+	// ErrEmptyBranch is a review lookup with no branch: listing PRs with an
+	// empty head would return the newest PRs, not this ticket's.
+	ErrEmptyBranch = errors.New("forge: empty branch")
 )
 
 // State is a review's state, the same words for every forge.

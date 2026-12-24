@@ -16,15 +16,10 @@ import (
 // an open PR on the branch shows it is the ticket's current work; the rest
 // are refused, saying whether the branch holds commits not on any remote.
 func (m *Manager) checkUnrecordedBranch(ctx context.Context, wt *Worktree, branch string) error {
-	baseRef, err := m.base(ctx, wt.RepoPath)
+	base, err := m.defaultBranchCommit(ctx, wt)
 	if err != nil {
 		return err
 	}
-	baseOut, err := m.git.Run(ctx, wt.RepoPath, "rev-parse", "--verify", "--quiet", baseRef+"^{commit}")
-	if err != nil {
-		return fmt.Errorf("worktree: resolving the default branch %s: %w", baseRef, err)
-	}
-	base := strings.TrimSpace(baseOut)
 	tip, err := m.branchTip(ctx, wt.RepoPath, branch)
 	if err != nil {
 		return err
@@ -33,34 +28,64 @@ func (m *Manager) checkUnrecordedBranch(ctx context.Context, wt *Worktree, branc
 		m.logger.Info("using the unsuccessful first checkout's branch", "ticket", wt.Ticket, "repo", wt.Repo, "branch", branch)
 		return nil
 	}
-	_, err = m.git.Run(ctx, wt.RepoPath, "merge-base", "--is-ancestor", tip, base)
-	inDefault := err == nil
-	if err != nil && !gitx.IsExit(err, 1) {
+	inDefault, err := m.ancestorOf(ctx, wt.RepoPath, tip, base)
+	if err != nil {
 		return fmt.Errorf("worktree: comparing branch %s with the default branch: %w", branch, err)
 	}
 	if !inDefault {
-		reviews, err := m.reviews.BranchReviews(ctx, wt.Repo, []string{branch})
-		if err != nil {
-			return m.refuseBranch(ctx, wt.RepoPath, branch,
-				fmt.Sprintf("branch %s already exists with commits beyond the default branch and its PR couldn't be checked: %v", branch, err))
-		}
-		rv := reviews[branch]
-		if rv == nil {
-			return m.refuseBranch(ctx, wt.RepoPath, branch,
-				fmt.Sprintf("branch %s already exists with commits beyond the default branch and has no open PR showing it is ticket %s's current work", branch, wt.Ticket))
-		}
-		if rv.State != forge.StateOpen {
-			return m.refuseBranch(ctx, wt.RepoPath, branch,
-				fmt.Sprintf("branch %s already exists with commits beyond the default branch and belongs to %s PR #%d (%s), not ticket %s's current work",
-					branch, rv.State, rv.Number, rv.URL, wt.Ticket))
-		}
-		m.logger.Info("using the existing branch's open PR", "ticket", wt.Ticket, "repo", wt.Repo, "branch", branch, "pr", rv.Number)
-		return nil
+		return m.checkUnrecordedBeyondDefault(ctx, wt, branch)
 	}
-	// The branch has no commits beyond the default branch, but its tip is
-	// older: either a failed first checkout before default moved, or an old
-	// branch whose PR landed. A merged/closed PR means the latter, but a
-	// repo with no forge can have no PR to have landed.
+	return m.checkUnrecordedBehindDefault(ctx, wt, branch)
+}
+
+func (m *Manager) defaultBranchCommit(ctx context.Context, wt *Worktree) (string, error) {
+	ref, err := m.base(ctx, wt.RepoPath)
+	if err != nil {
+		return "", err
+	}
+	out, err := m.git.Run(ctx, wt.RepoPath, "rev-parse", "--verify", "--quiet", ref+"^{commit}")
+	if err != nil {
+		return "", fmt.Errorf("worktree: resolving the default branch %s: %w", ref, err)
+	}
+	return strings.TrimSpace(out), nil
+}
+
+func (m *Manager) ancestorOf(ctx context.Context, repoPath, tip, base string) (bool, error) {
+	_, err := m.git.Run(ctx, repoPath, "merge-base", "--is-ancestor", tip, base)
+	if err == nil {
+		return true, nil
+	}
+	if gitx.IsExit(err, 1) {
+		return false, nil
+	}
+	return false, err
+}
+
+func (m *Manager) checkUnrecordedBeyondDefault(ctx context.Context, wt *Worktree, branch string) error {
+	reviews, err := m.reviews.BranchReviews(ctx, wt.Repo, []string{branch})
+	if err != nil {
+		return m.refuseBranch(ctx, wt.RepoPath, branch,
+			fmt.Sprintf("branch %s already exists with commits beyond the default branch and its PR couldn't be checked: %v", branch, err))
+	}
+	rv := reviews[branch]
+	if rv == nil {
+		return m.refuseBranch(ctx, wt.RepoPath, branch,
+			fmt.Sprintf("branch %s already exists with commits beyond the default branch and has no open PR showing it is ticket %s's current work", branch, wt.Ticket))
+	}
+	if rv.State != forge.StateOpen {
+		return m.refuseBranch(ctx, wt.RepoPath, branch,
+			fmt.Sprintf("branch %s already exists with commits beyond the default branch and belongs to %s PR #%d (%s), not ticket %s's current work",
+				branch, rv.State, rv.Number, rv.URL, wt.Ticket))
+	}
+	m.logger.Info("using the existing branch's open PR", "ticket", wt.Ticket, "repo", wt.Repo, "branch", branch, "pr", rv.Number)
+	return nil
+}
+
+// checkUnrecordedBehindDefault covers a branch with no commits beyond the
+// default branch whose tip is older than it: either a failed first checkout
+// before default moved, or an old branch whose PR landed. A merged/closed PR
+// means the latter, but a repo with no forge can have no PR to have landed.
+func (m *Manager) checkUnrecordedBehindDefault(ctx context.Context, wt *Worktree, branch string) error {
 	hasForge, err := m.hasForge(ctx, wt)
 	if err != nil {
 		return err
