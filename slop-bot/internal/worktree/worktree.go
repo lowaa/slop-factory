@@ -261,7 +261,7 @@ func (m *Manager) ensure(ctx context.Context, ticket ident.TicketID, r repoRef) 
 		// An earlier recover dropped the registration but never re-added it.
 		return m.reAdd(ctx, op, wt, res)
 	}
-	return m.add(ctx, op, wt, BranchName(ticket, FirstBranch), "")
+	return m.add(ctx, op, wt, BranchName(ticket, FirstBranch), false)
 }
 
 // recover re-adds a worktree whose directory was deleted, on the branch it
@@ -328,11 +328,20 @@ func (m *Manager) reAdd(ctx context.Context, op *repoOp, wt *Worktree, res *resu
 			got, made, err = m.finishAdd(ctx, op, wt)
 		}
 	} else {
-		branch, start, branchErr := m.resumeBranch(ctx, wt, res.Branch)
-		if branchErr != nil {
-			return nil, nil, branchErr
+		if res.Branch == "" {
+			return nil, nil, fmt.Errorf("%w: the deleted worktree %s has no recorded branch; "+
+				"refusing to guess or fall back to %s", ErrBroken, wt.Path, BranchName(wt.Ticket, FirstBranch))
 		}
-		got, made, err = m.add(ctx, op, wt, branch, start)
+		ok, existsErr := m.branchExists(ctx, wt.RepoPath, res.Branch)
+		if existsErr != nil {
+			return nil, nil, existsErr
+		}
+		if !ok {
+			return nil, nil, fmt.Errorf("%w: the deleted worktree's recorded branch %s no longer exists; "+
+				"refusing to fall back to %s or another branch; recover %s (e.g. from origin) or remove its stale branches before trying again",
+				ErrBroken, res.Branch, BranchName(wt.Ticket, FirstBranch), res.Branch)
+		}
+		got, made, err = m.add(ctx, op, wt, res.Branch, true)
 	}
 	if got != nil || made != nil {
 		m.dropResume(wt.Ticket, wt.Repo)
@@ -347,14 +356,17 @@ func addArgs(rest ...string) []string {
 	return append([]string{"worktree", "add", "--quiet", "--no-checkout", "--lock", "--reason", lockPopulating}, rest...)
 }
 
-// add makes the worktree on branch, cutting the branch from start, or the
-// default branch if start is empty, when it doesn't exist yet.
-func (m *Manager) add(ctx context.Context, op *repoOp, wt *Worktree, branch, start string) (*Worktree, *Worktree, error) {
+// add makes the worktree on branch, cutting the branch from the default
+// branch if it doesn't exist yet.
+func (m *Manager) add(ctx context.Context, op *repoOp, wt *Worktree, branch string, recorded bool) (*Worktree, *Worktree, error) {
 	ok, err := m.branchExists(ctx, wt.RepoPath, branch)
 	if err != nil {
 		return nil, nil, err
 	}
 	if ok {
+		if err = m.checkAttach(ctx, wt, branch, recorded); err != nil {
+			return nil, nil, err
+		}
 		_, err = op.admin(ctx, addArgs(wt.Path, branch)...)
 	} else {
 		base := start
