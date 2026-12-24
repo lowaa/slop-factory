@@ -55,6 +55,9 @@ type Finding struct {
 	Kind Kind `json:"kind"`
 	// Detail says what was found, for the agent and the log.
 	Detail string `json:"detail"`
+	// Targets are the pull requests the command merges, every one of them,
+	// whatever merge it was found to be first.
+	Targets []*Target `json:"targets,omitempty"`
 }
 
 // Git runs git; *gitx.Git is one.
@@ -95,6 +98,9 @@ func (c *Classifier) Classify(ctx context.Context, call *harness.Call) *Finding 
 func (c *Classifier) Command(ctx context.Context, cwd, command string) *Finding {
 	s := &scan{c: c, ctx: ctx, dir: cwd, src: command}
 	s.script(command, 0)
+	if s.found != nil {
+		s.found.Targets = s.targets
+	}
 	return s.found
 }
 
@@ -120,11 +126,20 @@ type scan struct {
 	switched bool
 	src      string
 	found    *Finding
+	targets  []*Target
 }
 
 func (s *scan) find(kind Kind, detail string) {
+	s.findPR(kind, detail, nil)
+}
+
+// findPR is find for a pull request merge of target.
+func (s *scan) findPR(kind Kind, detail string, target *Target) {
 	if s.found == nil {
 		s.found = &Finding{Kind: kind, Detail: detail}
+	}
+	if target != nil {
+		s.targets = append(s.targets, target)
 	}
 }
 
@@ -136,7 +151,15 @@ func (s *scan) opaque(why string) {
 	if mentions.MatchString(s.src) {
 		s.find(KindOpaque, why+", and it mentions a merge or a push")
 	}
+	if prMergeMention.MatchString(s.src) {
+		// Whatever else the command merges, the guard can't say this part
+		// merges only the ticket's own pull request.
+		s.targets = append(s.targets, &Target{Unknown: why})
+	}
 }
+
+// prMergeMention is a command line that may merge a pull request.
+var prMergeMention = regexp.MustCompile(`(?i)\b(pr|mr)\s+merge\b|/merges?\b|merge_requests|mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest|mergeBranch`)
 
 func (s *scan) script(src string, depth int) {
 	if depth > maxDepth {
@@ -148,14 +171,13 @@ func (s *scan) script(src string, depth int) {
 		s.opaque("the command doesn't parse")
 		return
 	}
+	// The whole command, not up to its first merge: each pull request it
+	// merges is held to the ticket's own (Finding.Targets).
 	syntax.Walk(f, func(n syntax.Node) bool {
-		if s.found != nil {
-			return false
-		}
 		if call, ok := n.(*syntax.CallExpr); ok && len(call.Args) > 0 {
 			s.call(call, depth)
 		}
-		return s.found == nil
+		return true
 	})
 }
 

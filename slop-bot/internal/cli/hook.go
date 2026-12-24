@@ -20,8 +20,9 @@ import (
 )
 
 // hookAskTimeout bounds the hook's question to the daemon, which answers
-// from memory and state.db; past it the hook decides alone rather than
-// holding the agent's tool call.
+// from memory and state.db, but for a merge of a pull request not linked yet
+// asks the forge, within mergeguard.DefaultProveTimeout. Past it the hook
+// decides alone rather than holding the agent's tool call.
 const hookAskTimeout = 10 * time.Second
 
 // hookCmd is what harnesses run from their hooks. It isn't an agent verb:

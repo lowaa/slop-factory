@@ -574,8 +574,11 @@ identity. No command accepts a principal or delegates a decision to a model.
   one that got through is refused as changed.
 - ApproveMerge requires the ticket ID and version, agent ID, and the exact
   waiting_merge snapshot (since and waitId). The receipt, grant and
-  go-ahead message commit together. As with CLI approval, the grant covers
-  the ticket until it ends, including a change of worker.
+  go-ahead message commit together. As with CLI approval, the grant lasts
+  until the ticket ends, including a change of worker, and covers the pull
+  requests shown to be the ticket's when it was given, which its message
+  names; given while none was linked, it covers any shown to be the
+  ticket's ([merge guard](merge_guard.md)).
 
 Give every command a fresh requestId of at most 128 bytes. Retry an
 unconfirmed submission with the same ID and identical payload. A confirmed

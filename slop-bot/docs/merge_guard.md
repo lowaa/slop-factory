@@ -29,6 +29,37 @@ guarded; see [Per harness](#per-harness) for what each leaves open.
    end its turn ([unassigning a ticket](concepts.md#unassigning-a-ticket)).
    The assignment is read at the moment of the merge. Each refusal is a
    `merge.refused` event.
+
+   A pull request's merge (`gh pr merge`, `glab mr merge`, the REST merge
+   endpoints) must also be of one of the ticket's own pull requests: a
+   review link slop-bot made on evidence that this store's ticket opened it
+   ([Reviews](concepts.md#reviews)). Two slop-bots' tickets of the same
+   number once shared branch names, so a link made before that evidence
+   was checked doesn't count until it is. A ticket with no pull request
+   proven its own (slop-bot couldn't link it, or linked it before there
+   was evidence) has nothing to hold a merge to: there the go-ahead, or
+   AutoMerge, decides alone, and only a ticket with one is refused a merge
+   of anything else. A pull request no link is of yet (the agent's second,
+   opened a moment ago) is asked about on the spot, by the same evidence
+   as any link, and linked if it is the ticket's; it is refused if it
+   isn't, or if the forge can't be asked within 7 seconds for the whole
+   command (below the hook's wait on the daemon), and the
+   refusal says which, and what the agent can do. The guard tells which pull
+   request a command merges from its URL, its number (in the repository
+   `-R` names, or else the one the command runs in), its branch, or, with
+   none named, the branch the command's directory is on. Its host counts
+   too: the URL's, `-R HOST/OWNER/REPO`'s or `gh api --hostname`'s, the
+   clone's, or else the tool's own (github.com, gitlab.com). Every merge in
+   the command is held, and a merge whose pull request can't be told is
+   refused: a computed one, one anywhere in a command the guard can't take
+   apart (an `eval`, a computed endpoint), a GraphQL merge (it names the
+   pull request by an id), the merge-a-branch endpoint
+   (`repos/<o>/<r>/merges`), a GitLab project named by its numeric id, one
+   after a `checkout` or a computed `cd`, and one in a command that sets
+   `GH_REPO` or `GH_HOST` (`GITLAB_HOST`, `GL_HOST` for glab), which send
+   the tool elsewhere. Such a variable exported in the agent's environment
+   before the command isn't seen. Name the pull request by its URL. Pushes
+   to a default branch are held as before.
 3. The user authorises with `slop-bot tell <agent|ticket> --merge [text]`, or
    with a tell whose whole text is `merge` to an agent in `waiting_merge`.
    To an agent with an open question, `merge` is an answer, not an
@@ -39,6 +70,14 @@ guarded; see [Per harness](#per-harness) for what each leaves open.
    ignores a grant on an ended ticket. An ended ticket can't be granted one.
    A grant isn't
    used up by one merge, because merging can take several commands.
+
+   A go-ahead is for the ticket's own pull requests at the moment it is
+   given, and its message names them. The guard lets through a merge of
+   those only, so a go-ahead lapses for a pull request linked after it:
+   give it again. A go-ahead given while none was linked is for the
+   ticket's own work, and says so: like one given by a slop-bot from
+   before go-aheads named theirs (`merge_grants.prs` empty), it covers any
+   pull request shown to be the ticket's, linked before or after it.
 4. **Fail safe:** when the daemon can't be asked (it is stopped, the socket is
    gone, or the token is unknown), the hook classifies the command itself. It
    refuses a merge and allows everything else. When the daemon can't read the

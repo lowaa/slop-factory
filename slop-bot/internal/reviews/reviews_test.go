@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"runtime"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -112,6 +113,10 @@ func (f *fakeForge) Checks(_ context.Context, _ *forge.Project, r *forge.Review)
 		return nil, f.checksErr
 	}
 	return f.checks, nil
+}
+
+func (*fakeForge) ReviewURL(p *forge.Project, n int) string {
+	return "https://" + p.Host + "/" + p.Path + "/pull/" + strconv.Itoa(n)
 }
 
 func (f *fakeForge) RequiredChecks(_ context.Context, _ *forge.Project, branch string) ([]string, bool, error) {

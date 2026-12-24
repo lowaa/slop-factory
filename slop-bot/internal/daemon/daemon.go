@@ -436,7 +436,8 @@ func (d *Daemon) build(ctx context.Context) (*lifecycle.Group, error) {
 	}
 	d.guard = &toolGuard{
 		guard: mergeguard.New(&mergeguard.Options{
-			RequiredAssignee: d.user, Machine: d.machine, Classifier: mergeguard.NewClassifier(git), Tickets: d.tickets, Grants: d.state.MergeGrants, Logger: o.Logger,
+			RequiredAssignee: d.user, Machine: d.machine, Classifier: mergeguard.NewClassifier(git), Tickets: d.tickets, Grants: d.state.MergeGrants, Links: d.state.Reviews,
+			Prover: guardProver{d}, Logger: o.Logger,
 		}),
 		events: d.state.Events, logger: o.Logger,
 	}

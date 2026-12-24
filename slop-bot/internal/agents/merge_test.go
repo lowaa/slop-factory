@@ -21,16 +21,23 @@ func (f *fixture) mergeGranted(ticket ident.TicketID) bool {
 	return ok
 }
 
+// authorise is AuthoriseMerge's error, for a test that doesn't look at the
+// pull requests it names.
+func (f *fixture) authorise(p ident.Principal, to string) error {
+	_, err := f.mgr.AuthoriseMerge(f.ctx(), p, to)
+	return err
+}
+
 func TestAMergeAuthorisationIsTheUsersAndEndsWithTheTicket(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
 	s, tk, agent := f.startedAgent("t", nil)
 
-	assert.ErrorIs(t, f.mgr.AuthoriseMerge(f.ctx(), agent, string(agent.Agent)), agents.ErrUserOnly)
+	assert.ErrorIs(t, f.authorise(agent, string(agent.Agent)), agents.ErrUserOnly)
 	assert.False(t, f.mergeGranted(tk.ID))
-	assert.ErrorIs(t, f.mgr.AuthoriseMerge(f.ctx(), ident.UserPrincipal(), "nobody"), agents.ErrUnknownTarget)
+	assert.ErrorIs(t, f.authorise(ident.UserPrincipal(), "nobody"), agents.ErrUnknownTarget)
 
-	require.NoError(t, f.mgr.AuthoriseMerge(f.ctx(), ident.UserPrincipal(), string(tk.ID)), "by the ticket's id")
+	require.NoError(t, f.authorise(ident.UserPrincipal(), string(tk.ID)), "by the ticket's id")
 	f.await(agents.EventMergeAuthorised, nil)
 	assert.True(t, f.mergeGranted(tk.ID))
 
@@ -43,7 +50,7 @@ func TestACancelledTicketLosesItsMergeAuthorisation(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
 	s, tk, agent := f.startedAgent("t", nil)
-	require.NoError(t, f.mgr.AuthoriseMerge(f.ctx(), ident.UserPrincipal(), string(agent.Agent)), "by the agent's id")
+	require.NoError(t, f.authorise(ident.UserPrincipal(), string(agent.Agent)), "by the agent's id")
 	f.do(s, fake.Command{Cmd: fake.CmdTurnStart})
 	st := tickets.StatusCancelled
 	_, err := f.tickets.Update(context.Background(), ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Status: &st})
@@ -56,7 +63,7 @@ func TestATicketMarkedDoneByHandLosesItsMergeAuthorisation(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
 	s, tk, _ := f.startedAgent("t", nil)
-	require.NoError(t, f.mgr.AuthoriseMerge(f.ctx(), ident.UserPrincipal(), string(tk.ID)))
+	require.NoError(t, f.authorise(ident.UserPrincipal(), string(tk.ID)))
 	f.do(s, fake.Command{Cmd: fake.CmdTurnStart})
 	for _, st := range []tickets.Status{tickets.StatusOpen, tickets.StatusInProgress, tickets.StatusDone} {
 		cur := f.ticket(tk.ID).Status
@@ -70,7 +77,7 @@ func TestATicketMarkedDoneByHandLosesItsMergeAuthorisation(t *testing.T) {
 	f.await(agents.EventFinished, nil)
 	assert.False(t, f.mergeGranted(tk.ID))
 
-	err := f.mgr.AuthoriseMerge(f.ctx(), ident.UserPrincipal(), string(tk.ID))
+	err := f.authorise(ident.UserPrincipal(), string(tk.ID))
 	assert.Error(t, err, "nothing to authorise: the ticket's agent has ended")
 }
 
@@ -83,7 +90,7 @@ func TestAnEndedTicketCantBeAuthorised(t *testing.T) {
 	require.NoError(t, err)
 	// Whether or not its agent has been ended yet (then there's no target),
 	// an ended ticket gets no go-ahead.
-	assert.Error(t, f.mgr.AuthoriseMerge(f.ctx(), ident.UserPrincipal(), string(tk.ID)))
+	assert.Error(t, f.authorise(ident.UserPrincipal(), string(tk.ID)))
 	assert.False(t, f.mergeGranted(tk.ID))
 }
 
@@ -101,7 +108,7 @@ func TestAGrantRacingTheTicketsEndDoesntOutliveIt(t *testing.T) {
 		f.setStatus(a.Ticket, tickets.StatusCancelled)
 		f.await(agents.EventFinished, of(a.Agent)) // its revoke has run
 	})
-	err := f.mgr.AuthoriseMerge(f.ctx(), ident.UserPrincipal(), string(a.Agent))
+	err := f.authorise(ident.UserPrincipal(), string(a.Agent))
 	require.ErrorIs(t, err, agents.ErrTicketEnded)
 	assert.False(t, f.mergeGranted(a.Ticket))
 }
@@ -182,4 +189,67 @@ func TestWaitingApprovalRollsBackIfTicketChanges(t *testing.T) {
 			assert.Empty(t, msgs)
 		})
 	}
+}
+
+// linkReviews links tk to a PR shown to be its own and one from before
+// there was evidence, which may be another slop-bot's.
+func (f *fixture) linkReviews(tk ident.TicketID) (own, unproven string) {
+	f.t.Helper()
+	own, unproven = "https://github.com/o/app/pull/3", "https://github.com/o/lib/pull/3"
+	require.NoError(f.t, f.state.Reviews.Put(f.ctx(), &state.Review{Ticket: tk, Repo: "app", URL: own, Number: 3, State: "open", Verified: true}))
+	require.NoError(f.t, f.state.Reviews.Put(f.ctx(), &state.Review{Ticket: tk, Repo: "lib", URL: unproven, Number: 3, State: "open"}))
+	return own, unproven
+}
+
+func (f *fixture) grantedPRs(tk ident.TicketID) []string {
+	f.t.Helper()
+	g, err := f.state.MergeGrants.Lookup(f.ctx(), tk)
+	require.NoError(f.t, err)
+	require.NotNil(f.t, g)
+	require.True(f.t, g.Named)
+	return g.PRs
+}
+
+func TestAGoAheadIsForTheTicketsVerifiedPullRequests(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	_, tk, _ := f.startedAgent("t", nil)
+	own, unproven := f.linkReviews(tk.ID)
+
+	prs, err := f.mgr.AuthoriseMerge(f.ctx(), ident.UserPrincipal(), string(tk.ID))
+	require.NoError(t, err)
+	assert.Equal(t, []string{own}, prs, "not the link that may be another slop-bot's")
+	assert.Equal(t, []string{own}, f.grantedPRs(tk.ID))
+	text := agents.MergeGoAhead(prs)
+	assert.Contains(t, text, own)
+	assert.NotContains(t, text, unproven)
+	assert.Contains(t, agents.MergeGoAhead(nil), "the go-ahead is for the ticket's own work", "a go-ahead with no PR linked is for any PR proven the ticket's")
+}
+
+func TestApprovingAWaitingMergeNamesItsPullRequests(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	ctx := f.ctx()
+	s, tk, by := f.startedAgent("ready", nil)
+	own, _ := f.linkReviews(tk.ID)
+	f.turn(s, func() { require.NoError(t, f.mgr.ReadyToMerge(ctx, by, "")) })
+	f.await(agents.EventState, toState(state.StateWaitingMerge))
+	f.mgr.WaitStarts()
+	a, err := f.state.Agents.Get(ctx, by.Agent)
+	require.NoError(t, err)
+	move, err := f.state.Agents.LatestMove(ctx, by.Agent)
+	require.NoError(t, err)
+	ticket, err := f.tickets.Get(ctx, tk.ID)
+	require.NoError(t, err)
+	receipt := &state.Decision{RequestID: "approve", Digest: []byte("approval")}
+	_, err = f.state.Messages.BeginDecision(ctx, receipt)
+	require.NoError(t, err)
+
+	req := &state.MergeApproval{Agent: a.ID, Ticket: tk.ID, Since: a.StateSince, WaitID: move, Receipt: receipt}
+	require.NoError(t, f.mgr.ApproveWaitingMerge(ctx, ident.UserPrincipal(), req, ticket.Version))
+	assert.Equal(t, []string{own}, f.grantedPRs(tk.ID))
+	msgs, err := f.state.Messages.Log(ctx, &state.LogQuery{Party: state.AgentParty(by.Agent)})
+	require.NoError(t, err)
+	require.NotEmpty(t, msgs)
+	assert.Contains(t, msgs[len(msgs)-1].Body, own, "the go-ahead names the pull request")
 }

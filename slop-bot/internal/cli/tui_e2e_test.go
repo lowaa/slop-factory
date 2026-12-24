@@ -311,7 +311,7 @@ func TestTheMergeGuardRefusesATUIAgentsMergeUntilAuthorised(t *testing.T) {
 	assert.Equal(t, agent, refused.Agent)
 
 	e.h.ok(t, "tell", agent, "--merge")
-	assert.Empty(t, e.toolReply(s, "gh pr merge 12 --squash"), "authorised, the merge runs")
+	assert.Empty(t, e.toolReply(s, "git push origin HEAD:main"), "authorised, the merge runs")
 }
 
 func TestATUIHookAnswersForTheDaemonWhenItsAway(t *testing.T) {

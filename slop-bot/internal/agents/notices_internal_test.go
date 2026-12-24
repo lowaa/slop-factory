@@ -104,7 +104,7 @@ func TestANoticeOfAMergeIsReadOnceTheMergeIsOver(t *testing.T) {
 	}{
 		"still waiting": {func(*settling) {}, false},
 		"granted": {func(x *settling) {
-			require.NoError(x, x.st.MergeGrants.Grant(x.Context(), "1", state.UserParty))
+			require.NoError(x, x.st.MergeGrants.Grant(x.Context(), "1", state.UserParty, nil))
 		}, true},
 		"AutoMerge set":   {func(x *settling) { x.ticket.AutoMerge = true }, true},
 		"ticket done":     {func(x *settling) { x.ticket.Status = tickets.StatusDone }, true},

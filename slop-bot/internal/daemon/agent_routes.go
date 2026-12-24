@@ -26,7 +26,7 @@ type agentVerbs interface {
 	Tell(ctx context.Context, from ident.Principal, to, text string, interrupt bool) (*state.Message, error)
 	TellAll(ctx context.Context, from ident.Principal, text string) (int, error)
 	IsMergeGoAhead(ctx context.Context, to, text string) bool
-	AuthoriseMerge(ctx context.Context, p ident.Principal, to string) error
+	AuthoriseMerge(ctx context.Context, p ident.Principal, to string) ([]string, error)
 	Ask(ctx context.Context, p ident.Principal, question string, options []string, recommend string) (*state.Ask, error)
 	Discuss(ctx context.Context, p ident.Principal, decision string, options []string, recommend string) error
 	ResolveDiscussion(ctx context.Context, p ident.Principal, ticket ident.TicketID, resolution string) error
@@ -139,13 +139,14 @@ func (ar *agentRoutes) authoriseMerge(r *control.Request, in *api.Tell) (string,
 	if in.All {
 		return "", fmt.Errorf("%w: a merge is authorised for one agent's ticket, not --all", control.ErrBadRequest)
 	}
-	if err := ar.agents.AuthoriseMerge(r.Context(), r.By, in.To); err != nil {
+	prs, err := ar.agents.AuthoriseMerge(r.Context(), r.By, in.To)
+	if err != nil {
 		return "", err
 	}
 	if in.Text == "" || agents.SaysMerge(in.Text) {
-		return agents.MergeGoAhead, nil
+		return agents.MergeGoAhead(prs), nil
 	}
-	return agents.MergeGoAhead + "\n\n" + in.Text, nil
+	return agents.MergeGoAhead(prs) + "\n\n" + in.Text, nil
 }
 
 // readInbox is the caller's unread messages, left unread until the reader

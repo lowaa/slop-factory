@@ -82,7 +82,7 @@ func TestAFailedMergeRevokeIsWarnedOf(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
 	tk := f.noAgentTicket()
-	require.NoError(t, f.state.MergeGrants.Grant(f.ctx(), tk.ID, state.UserParty))
+	require.NoError(t, f.state.MergeGrants.Grant(f.ctx(), tk.ID, state.UserParty, nil))
 	f.failOn("BEFORE DELETE ON merge_grants")
 
 	f.mgr.RevokeMerge(f.ctx(), tk.ID)

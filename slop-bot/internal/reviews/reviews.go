@@ -201,6 +201,54 @@ func (s *Service) Check(ctx context.Context, ticket ident.TicketID, url string) 
 	return s.put(ctx, ticket, repo, rv), nil
 }
 
+// PRRef is a pull request as a merge command names it: by URL, or by
+// number or head branch on a forge host's project.
+type PRRef struct {
+	URL, Host, Project string
+	Number             int
+	Branch             string
+}
+
+// Prove is Check for ref: the pull request is linked to ticket now if the
+// evidence shows it is the ticket's own. ErrMismatch when it isn't; nil,
+// with no error, when it can't be told (no forge of the ticket's repos is
+// on ref's project, or the forge couldn't be asked).
+func (s *Service) Prove(ctx context.Context, ticket ident.TicketID, ref *PRRef) (*state.Review, error) {
+	url := ref.URL
+	if url == "" {
+		var err error
+		if url, err = s.refURL(ctx, ticket, ref); err != nil || url == "" {
+			return nil, err
+		}
+	}
+	return s.Check(ctx, ticket, url)
+}
+
+// refURL is the URL of the pull request ref names by number or branch, on
+// whichever of ticket's repos is ref's project; "" when none is, or the
+// branch has no pull request.
+func (s *Service) refURL(ctx context.Context, ticket ident.TicketID, ref *PRRef) (string, error) {
+	repos, _ := s.repos(ctx, ticket)
+	for _, r := range repos {
+		if !strings.EqualFold(r.project.Host, ref.Host) || !strings.EqualFold(r.project.Path, ref.Project) {
+			continue
+		}
+		if ref.Number > 0 {
+			return r.forge.ReviewURL(r.project, ref.Number), nil
+		}
+		rv, err := r.forge.FindReview(ctx, r.project, ref.Branch)
+		if err != nil {
+			s.o.Logger.Warn("reviews: finding a branch's review", "ticket", ticket, "branch", ref.Branch, "err", err)
+			return "", nil
+		}
+		if rv == nil {
+			return "", fmt.Errorf("%w: branch %s has no pull request in %s", ErrMismatch, ref.Branch, r.project)
+		}
+		return rv.URL, nil
+	}
+	return "", nil
+}
+
 // PullRequest is url's review with its body and closing issues, when it is
 // one of ticket's: on one of its repos' projects, merging one of its
 // branches. ErrMismatch when it isn't the ticket's. Nil, with no error, when

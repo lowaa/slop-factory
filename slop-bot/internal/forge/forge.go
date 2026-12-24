@@ -106,6 +106,8 @@ type Forge interface {
 	// Nil, with no error, when it has none. An empty or whitespace branch is
 	// ErrEmptyBranch: it is not a lookup.
 	FindReview(ctx context.Context, p *Project, branch string) (*Review, error)
+	// ReviewURL is the URL of p's review number n.
+	ReviewURL(p *Project, n int) string
 	// Review is the review url names, which must be p's
 	// (ErrNotThisProject otherwise, and ErrNotFound when it isn't there).
 	Review(ctx context.Context, p *Project, url string) (*Review, error)
