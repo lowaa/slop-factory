@@ -9,9 +9,14 @@ import { webConfig } from "../dev_server.mjs";
 
 // A daemon that answers with what it was asked, behind a dev server with the
 // page's own config.
-async function serve(env) {
+async function serve(env, { login = "" } = {}) {
   const seen = [];
   const daemon = createHTTPServer((req, res) => {
+    if (login && req.headers.authorization !== `Basic ${Buffer.from(login).toString("base64")}`) {
+      res.writeHead(401, { "WWW-Authenticate": 'Basic realm="slop-bot", charset="UTF-8"' });
+      res.end();
+      return;
+    }
     seen.push({ method: req.method, url: req.url, host: req.headers.host, origin: req.headers.origin });
     res.end("daemon");
   });
@@ -163,4 +168,22 @@ test.describe("the dev server on the network", () => {
     }
     expect(server.seen).toEqual([]);
   });
+});
+
+// Unlike the daemon, this server gives the page itself to anyone, so it is a
+// call that the browser is first asked for the login by.
+test("a daemon's login is the browser's to answer through the dev server", async ({ browser }) => {
+  const server = await serve({}, { login: "any:pw" });
+  try {
+    for (const [httpCredentials, status] of [[{ username: "any", password: "pw" }, 200], [undefined, 401]]) {
+      const context = await browser.newContext({ httpCredentials });
+      const page = await context.newPage();
+      await page.goto(`http://127.0.0.1:${server.port}/`);
+      const got = await page.evaluate(async () => (await fetch("/api/slopbot.v1.TicketService/ListTickets", { method: "POST" })).status);
+      expect(got).toBe(status);
+      await context.close();
+    }
+  } finally {
+    await server.close();
+  }
 });
