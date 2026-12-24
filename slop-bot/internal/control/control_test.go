@@ -66,9 +66,10 @@ type echo struct {
 }
 
 var (
-	errLocked   = errors.New("ticket is locked")
-	testErrors  = NewErrors(ErrorCode{Err: errLocked, Code: "locked", Status: http.StatusConflict})
-	whoamiRoute = api.Route[api.None, whoami]{
+	errLocked       = errors.New("ticket is locked")
+	errAgentWaiting = errors.New("the agent is finishing")
+	testErrors      = NewErrors(ErrorCode{Err: errLocked, Code: "locked", Status: http.StatusConflict}).Quiet(errAgentWaiting)
+	whoamiRoute     = api.Route[api.None, whoami]{
 		RPC: rpc.Of[pb.WhoAmIRequest, pb.WhoAmIResponse](pbconnect.ControlTestServiceWhoAmIProcedure)}
 	mineRoute = api.Route[api.None, api.OK]{
 		RPC: rpc.Of[pb.MineRequest, pb.MineResponse](pbconnect.ControlTestServiceMineProcedure)}
@@ -146,7 +147,7 @@ func serveWith(t *testing.T, resolver TokenResolver, o *ServerOptions) *testServ
 		hang: make(chan struct{})}
 	l, err := Listen(ts.sock, quiet)
 	require.NoError(t, err)
-	o.Logger, o.Errors = slog.New(slog.NewTextHandler(ts.logs, nil)), testErrors
+	o.Logger, o.Errors = slog.New(slog.NewTextHandler(ts.logs, &slog.HandlerOptions{Level: slog.LevelDebug})), testErrors
 	ts.s = NewServer(o)
 	Handle(ts.s, whoamiRoute, func(r *Request, _ *api.None) (*whoami, error) {
 		return &whoami{Kind: int(r.By.Kind), Agent: string(r.By.Agent), Ticket: string(r.By.Ticket), PID: PeerPID(r.Context())}, nil
@@ -157,6 +158,9 @@ func serveWith(t *testing.T, resolver TokenResolver, o *ServerOptions) *testServ
 	Handle(ts.s, failRoute, func(r *Request, _ *api.None) (*api.OK, error) {
 		if r.PathValue("what") == "locked" {
 			return nil, fmt.Errorf("ticket 7: %w", errLocked)
+		}
+		if r.PathValue("what") == "finishing" {
+			return nil, fmt.Errorf("ticket 7: %w: %w", errLocked, errAgentWaiting)
 		}
 		return nil, errors.New("disk I/O error at /secret/path")
 	})
@@ -312,6 +316,18 @@ func TestARefusalIsLoggedUnderItsRequestID(t *testing.T) {
 	assert.Contains(t, logs, "request_id="+apiErr.RequestID)
 	assert.Contains(t, logs, "status=409 code=locked")
 	assert.Contains(t, logs, failRoute.RPC.Procedure())
+}
+
+func TestAQuietRefusalIsLoggedAtDebugNotInfo(t *testing.T) {
+	t.Parallel()
+	ts := serve(t, tokens{})
+	for range 3 {
+		_, err := Call(context.Background(), ts.client(""), failRoute, nil, Params("finishing"))
+		assert.ErrorIs(t, err, errLocked)
+	}
+	logs := ts.logs.String()
+	assert.NotContains(t, logs, `level=INFO msg="control: request refused"`)
+	assert.Equal(t, 3, strings.Count(logs, `level=DEBUG msg="control: request refused"`))
 }
 
 func TestABodyRoundTrips(t *testing.T) {

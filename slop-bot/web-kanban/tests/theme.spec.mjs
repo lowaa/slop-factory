@@ -143,8 +143,8 @@ function contrastRatio(fg, bg) {
 // Reads the text colour and the effective opaque background of each matched
 // element (compositing translucent ancestors), so the assertion checks what is
 // actually painted rather than one token in isolation.
-async function expectReadable(locator, label, minimum = 4.5) {
-  const samples = await locator.evaluateAll((els) =>
+async function expectReadable(locator, label, minimum = 4.5, pseudo = null) {
+  const samples = await locator.evaluateAll((els, pseudoElement) =>
     els.map((el) => {
       // Serialized into the page, so these helpers cannot be hoisted.
       // oxlint-disable-next-line unicorn/consistent-function-scoping -- serialized into page context
@@ -169,12 +169,14 @@ async function expectReadable(locator, label, minimum = 4.5) {
       }
       let bg = { r: 255, g: 255, b: 255, a: 1 };
       for (let i = layers.length - 1; i >= 0; i--) bg = blend(layers[i], bg);
+      const style = pseudoElement ? getComputedStyle(el, pseudoElement) : getComputedStyle(el);
       return {
         text: (el.textContent || "").trim().slice(0, 40),
-        fg: parse(getComputedStyle(el).color),
+        fg: parse(style.color),
         bg,
       };
     }),
+    pseudo,
   );
   expect(samples.length, `${label}: expected at least one visible element`).toBeGreaterThan(0);
   for (const sample of samples) {
@@ -406,6 +408,16 @@ for (const scheme of ["light", "dark"]) {
       const create = page.getByTestId("create-ticket-dialog");
       await expect(create).toBeVisible();
       await expectSurface(create, "--surface", expected);
+      await expect(create.locator(".dialog__footer")).toHaveCount(1);
+      const placeholderFields = create.locator("input[placeholder], textarea[placeholder]");
+      await expect(placeholderFields.first()).toBeVisible();
+      await expectReadable(placeholderFields, "create dialog placeholder", 4.5, "::placeholder");
+      const placeholderColors = await placeholderFields.evaluateAll((els) =>
+        els.map((el) => getComputedStyle(el, "::placeholder").color),
+      );
+      for (const color of placeholderColors) {
+        expect(color).toBe(cssRgb(expected["--ink-muted"]));
+      }
       await create.getByTestId("form-submit").click();
       await expect(create.getByTestId("form-error")).toBeVisible();
       await expectReadable(create.locator(".dialog__title, .field__label, .btn, .field__hint, .ticket-form__error"), "create dialog");

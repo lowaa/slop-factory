@@ -159,6 +159,9 @@ type Daemon struct {
 	tui      *tuidriver.Sessions
 	// reloads serialises reloads of the config file.
 	reloads sync.Mutex
+	// leadSweeps serialises lead sweeps: two at once could let the older
+	// snapshot's text overwrite the newer sweep's coalesced notice.
+	leadSweeps sync.Mutex
 }
 
 // New checks the daemon's options; nothing opens or starts until Run.

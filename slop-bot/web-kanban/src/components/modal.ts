@@ -1,4 +1,4 @@
-import { h } from "../dom";
+import { h, type Child } from "../dom";
 import "./modal.scss";
 
 export interface ModalHandle {
@@ -13,7 +13,7 @@ export function openModal(options: {
   testId: string;
   title: string;
   content: HTMLElement;
-  footer?: HTMLElement;
+  footer?: Child[];
   small?: boolean;
   onClose?: () => void;
 }): ModalHandle {
@@ -43,7 +43,7 @@ export function openModal(options: {
       ),
     ),
     h("div", { class: "dialog__content" }, options.content),
-    options.footer ? h("div", { class: "dialog__footer" }, options.footer) : null,
+    options.footer?.length ? h("div", { class: "dialog__footer" }, ...options.footer) : null,
   );
 
   let closed = false;
