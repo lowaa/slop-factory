@@ -19,6 +19,9 @@ type Health struct {
 	WebExternalOrigin string `json:"web_external_origin,omitempty"`
 	ConfigFile        string `json:"config_file,omitempty"`
 	Version           string `json:"version"`
+	// Revision is the VCS revision the daemon was built from, or ""
+	// when its build carries none.
+	Revision string `json:"revision,omitempty"`
 	// APIVersion is the daemon's Version; 0 from a daemon that predates it.
 	APIVersion int       `json:"api_version"`
 	PID        int       `json:"pid"`

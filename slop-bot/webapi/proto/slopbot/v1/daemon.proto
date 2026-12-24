@@ -66,6 +66,9 @@ message Health {
   string machine = 10;
   // The HTTPS address a proxy serves web_addr at, when one is configured.
   string web_external_origin = 11;
+  // The VCS revision the daemon was built from; empty when its build
+  // carries none.
+  string revision = 12;
 }
 
 // Host is a host the user has taken out of service.
@@ -158,6 +161,9 @@ message Status {
   // Whether a team workflow default for the user's new tickets is on:
   // workflow.enabled, or some repo's own.
   bool workflow = 15;
+  // The VCS revision the daemon was built from; empty when its build
+  // carries none.
+  string revision = 16;
 }
 
 // Attention is what needs the user; count is the items' counts summed: the

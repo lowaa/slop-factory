@@ -17,6 +17,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/liveconfig"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ticketsvc"
+	"github.com/lowaa/slop-factory/slop-bot/internal/version"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -448,7 +449,7 @@ func (s *statusReader) read(ctx context.Context, by ident.Principal) (*api.Statu
 	if err != nil {
 		return nil, err
 	}
-	out := &api.Status{Agents: []api.AgentStatus{}, Autonomy: s.autonomy.Autonomous(ctx), Budget: s.cfg.AutonomyBudget(), Workflow: s.workflow(),
+	out := &api.Status{Revision: version.Revision(), Agents: []api.AgentStatus{}, Autonomy: s.autonomy.Autonomous(ctx), Budget: s.cfg.AutonomyBudget(), Workflow: s.workflow(),
 		Limits: []api.HarnessLimit{}, Settings: apiSettings(s.settings.Effective()), DefaultHarness: apiDefault(s.settings.Default())}
 	host, err := s.live.Host(ctx)
 	if err != nil {

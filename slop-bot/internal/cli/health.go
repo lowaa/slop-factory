@@ -50,9 +50,22 @@ func localHealth(h *api.Health) {
 	}
 }
 
+// shortRevision truncates a full VCS revision for display; a revision
+// already short enough is shown whole.
+func shortRevision(rev string) string {
+	const shortLen = 12
+	if len(rev) <= shortLen {
+		return rev
+	}
+	return rev[:shortLen]
+}
+
 func writeHealth(w io.Writer, h *api.Health, now time.Time) error {
 	o := &errWriter{w: w}
 	o.printf("daemon %s running (pid %d) since %s on %s\n", h.Version, h.PID, h.StartedAt.Format("2006-01-02 15:04:05"), h.Socket)
+	if h.Revision != "" {
+		o.printf("revision %s\n", shortRevision(h.Revision))
+	}
 	if h.WebAddr != "" {
 		o.printf("web %s%s\n", webURL(h.WebAddr), everyAddress(h.WebAddr))
 		if h.WebExternalOrigin != "" {

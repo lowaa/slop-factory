@@ -509,6 +509,9 @@ func writeStatus(w io.Writer, st *api.Status, now time.Time, settings bool) erro
 	if st.Attention != nil {
 		out.printf("%s\n", statusview.Attention(st.Attention))
 	}
+	if st.Revision != "" {
+		out.printf("revision %s\n", shortRevision(st.Revision))
+	}
 	out.printf("%s\n", statusview.Summary(st))
 	if d := st.DefaultHarness; d != nil && (d.Source == string(config.Override) || d.Ignored != "") {
 		out.printf("default harness: %s\n", describeDefault(d))
