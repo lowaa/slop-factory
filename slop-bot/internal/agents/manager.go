@@ -284,12 +284,22 @@ func (m *Manager) checkLegacyWorkflow(ctx context.Context) error {
 	if m.opts.State == nil || m.opts.State.WorkflowJournal == nil {
 		return nil
 	}
-	n, err := m.opts.State.WorkflowJournal.LegacyRows(ctx)
+	ids, err := m.opts.State.WorkflowJournal.LegacyTicketIDs(ctx)
 	if err != nil {
 		return err
 	}
-	if n > 0 {
-		return fmt.Errorf("slop-bot: state.db has %d unfinished old workflow row(s) in workflow_tickets; this version does not migrate or read the old workflow, so clear them first (e.g. DROP TABLE workflow_tickets in state.db) before starting the workflow", n)
+	if len(ids) > 0 && m.opts.Tickets != nil {
+		ids, err = teamflow.ActiveLegacyRows(ctx, m.opts.Tickets, ids)
+		if err != nil {
+			return fmt.Errorf("slop-bot: checking the old workflow rows against ticketing: %w", err)
+		}
+	}
+	if len(ids) > 0 {
+		path := ""
+		if m.opts.Paths != nil {
+			path = m.opts.Paths.StateDB()
+		}
+		return state.LegacyWorkflowError(len(ids), path)
 	}
 	return nil
 }

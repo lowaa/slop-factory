@@ -214,7 +214,7 @@ func EncodeNew(nt *tickets.NewTicket) *pb.CreateTicketRequest {
 	return &pb.CreateTicketRequest{
 		Title: nt.Title, Body: nt.Body, Status: string(nt.Status), Assignee: string(nt.Assignee), Agent: encodeSpec(&nt.Agent),
 		AutoMerge: nt.AutoMerge, Urgent: nt.Urgent, UrgentReason: nt.UrgentReason, Background: nt.Background,
-		Needs: nt.Needs, Repos: nt.Repos, BlockedOn: toStrings(nt.BlockedOn),
+		Needs: nt.Needs, Repos: nt.Repos, BlockedOn: toStrings(nt.BlockedOn), Workflow: encodeNewWorkflow(nt.Workflow),
 	}
 }
 
@@ -227,6 +227,7 @@ func DecodeNew(r *pb.CreateTicketRequest) *tickets.NewTicket {
 	if spec := decodeSpec(r.Agent); spec != nil {
 		nt.Agent = *spec
 	}
+	nt.Workflow = DecodeWorkflow(r.Workflow)
 	return nt
 }
 
@@ -514,6 +515,15 @@ func DecodeWorkflow(w *pb.Workflow) *tickets.Workflow {
 		DeliveredMessageID: w.GetDeliveredMessageId(),
 		AppliedEffects:     w.GetAppliedEffects(),
 	}
+}
+
+// encodeNewWorkflow carries the workflow filed with a new ticket, without
+// the ticket's server-assigned id or any derived fields.
+func encodeNewWorkflow(w *tickets.Workflow) *pb.Workflow {
+	if w == nil {
+		return nil
+	}
+	return &pb.Workflow{Stage: string(w.Stage), Ctx: EncodeWorkflowContext(&w.Ctx), Parent: string(w.Parent), Epic: string(w.Epic)}
 }
 
 // EncodeWorkflowChange and DecodeWorkflowChange carry a tickets.WorkflowChange.

@@ -350,6 +350,12 @@ type NewTicket struct {
 	// BlockedOn are blockers added with the ticket, owned by its creator as
 	// if added with AddBlocker. A missing one files nothing.
 	BlockedOn []ident.TicketID
+	// Workflow, when set, files the ticket's team-workflow row in the same
+	// write as the ticket. slop-bot always sets it inside the workflow; a
+	// separate EnsureWorkflow call would leave a window where the scheduler
+	// sees a task before its row exists. Only the user may file an epic; an
+	// agent may file a task under its own ticket.
+	Workflow *Workflow
 }
 
 // TicketChange is an edit; nil fields are left as they are.

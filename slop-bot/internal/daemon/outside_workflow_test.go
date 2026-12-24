@@ -2,16 +2,21 @@ package daemon
 
 import (
 	"context"
+	"io/fs"
 	"log/slog"
 	"testing"
+	"testing/fstest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
+	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/local"
 	"github.com/lowaa/slop-factory/ticketing/sqlitex"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -122,12 +127,49 @@ func TestABlockedTicketUnderWayCanBeMarkedDoneOnlyOutsideTheWorkflow(t *testing.
 }
 
 // state.db rows from the old slop-bot stage machine are never silently
-// ignored: starting the workflow refuses with a plain message.
+// ignored when their ticket is still live: starting the workflow refuses
+// with a plain message, before migrating state.db, saying how to clear them.
 func TestOldWorkflowRowsRefuseToStartTheWorkflow(t *testing.T) {
 	t.Parallel()
 	p := testPaths(t)
 	ctx := context.Background()
-	db, err := sqlitex.Open(ctx, &sqlitex.Options{Path: p.StateDB(), Migrations: state.Migrations(), Logger: slog.New(slog.DiscardHandler)})
+	ticket := seedLocalTicket(t, p, tickets.StatusOpen)
+	seedOldWorkflowRows(t, p, string(ticket), "99")
+	d := newDaemonWithConfig(t, p, []byte(workflowOn))
+	runErr := d.Run(ctx)
+	require.Error(t, runErr)
+	assert.Contains(t, runErr.Error(), "old workflow row")
+	assert.Contains(t, runErr.Error(), "workflow_tickets")
+	assert.Contains(t, runErr.Error(), "DELETE FROM workflow_tickets")
+}
+
+// Old rows whose tickets are finished or gone do not stop the workflow
+// starting.
+func TestOldWorkflowRowsForFinishedOrGoneTicketsAreIgnored(t *testing.T) {
+	t.Parallel()
+	p := testPaths(t)
+	ctx := context.Background()
+	done := seedLocalTicket(t, p, tickets.StatusOpen)
+	sys, err := local.Open(ctx, &local.Options{Path: p.TicketsDB(), Config: tickets.Config{AgentsMaySetUrgent: true}, Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{}})
+	require.NoError(t, err)
+	for _, st := range []tickets.Status{tickets.StatusInProgress, tickets.StatusDone} {
+		_, err = sys.Update(ctx, ident.UserPrincipal(), done, &tickets.TicketChange{Status: statusPtr(st)})
+		require.NoError(t, err)
+	}
+	require.NoError(t, sys.Close())
+	seedOldWorkflowRows(t, p, string(done), "99")
+	d := newDaemonWithConfig(t, p, []byte(workflowOn))
+	run(t, d, p)
+}
+
+// A refusal leaves state.db at the schema the old binary wrote, so rolling
+// back to it still opens the database.
+func TestOldWorkflowRowsRefusalDoesNotMigrateStateDB(t *testing.T) {
+	t.Parallel()
+	p := freshPaths(t)
+	ctx := context.Background()
+	old := migrationsBeforeLast(t)
+	db, err := sqlitex.Open(ctx, &sqlitex.Options{Path: p.StateDB(), Migrations: old, Logger: slog.New(slog.DiscardHandler)})
 	require.NoError(t, err)
 	now := int64(1)
 	err = db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
@@ -138,9 +180,58 @@ func TestOldWorkflowRowsRefuseToStartTheWorkflow(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.NoError(t, db.Close())
+	ticket := seedLocalTicket(t, p, tickets.StatusOpen)
+	assert.Equal(t, ident.TicketID("1"), ticket)
 	d := newDaemonWithConfig(t, p, []byte(workflowOn))
-	runErr := d.Run(ctx)
-	require.Error(t, runErr)
-	assert.Contains(t, runErr.Error(), "old workflow row")
-	assert.Contains(t, runErr.Error(), "workflow_tickets")
+	require.Error(t, d.Run(ctx))
+	// The older binary's migrations still open it: nothing migrated it on
+	// to the current schema.
+	check, err := sqlitex.Open(ctx, &sqlitex.Options{Path: p.StateDB(), Migrations: old, Logger: slog.New(slog.DiscardHandler)})
+	require.NoError(t, err)
+	require.NoError(t, check.Close())
 }
+
+func seedLocalTicket(t *testing.T, p *paths.Paths, status tickets.Status) ident.TicketID {
+	t.Helper()
+	ctx := context.Background()
+	sys, err := local.Open(ctx, &local.Options{Path: p.TicketsDB(), Config: tickets.Config{AgentsMaySetUrgent: true}, Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{}})
+	require.NoError(t, err)
+	tk, err := sys.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "old", Status: status})
+	require.NoError(t, err)
+	require.NoError(t, sys.Close())
+	return tk.ID
+}
+
+func seedOldWorkflowRows(t *testing.T, p *paths.Paths, ids ...string) {
+	t.Helper()
+	ctx := context.Background()
+	db, err := sqlitex.Open(ctx, &sqlitex.Options{Path: p.StateDB(), Migrations: state.Migrations(), Logger: slog.New(slog.DiscardHandler)})
+	require.NoError(t, err)
+	now := int64(1)
+	for _, id := range ids {
+		err = db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+			_, err := tx.NewRaw(`INSERT INTO workflow_tickets
+				(ticket_id, kind, role, stage, created_at, updated_at)
+				VALUES (?, 'epic', 'lead', 'lead_intake', ?, ?)`, id, now, now).Exec(ctx)
+			return err
+		})
+		require.NoError(t, err)
+	}
+	require.NoError(t, db.Close())
+}
+
+func migrationsBeforeLast(t *testing.T) fs.FS {
+	t.Helper()
+	entries, err := fs.ReadDir(state.Migrations(), ".")
+	require.NoError(t, err)
+	require.Greater(t, len(entries), 1)
+	out := fstest.MapFS{}
+	for _, e := range entries[:len(entries)-1] {
+		b, err := fs.ReadFile(state.Migrations(), e.Name())
+		require.NoError(t, err)
+		out[e.Name()] = &fstest.MapFile{Data: b}
+	}
+	return out
+}
+
+func statusPtr(s tickets.Status) *tickets.Status { return &s }

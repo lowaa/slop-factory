@@ -44,6 +44,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/sharing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/shutdown"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/backends"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ticketsvc"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript/store"
@@ -231,6 +232,9 @@ func (d *Daemon) open(ctx context.Context) error {
 	if d.locks, err = acquireLocks(ctx, &lockOptions{Paths: lockPaths(o.Paths), Wait: o.LockWait, Clock: o.Clock}); err != nil {
 		return err
 	}
+	if err := d.checkLegacyWorkflowBeforeOpen(ctx); err != nil {
+		return err
+	}
 	if d.state, err = state.Open(ctx, &state.Options{Path: o.Paths.StateDB(), Logger: o.Logger, Clock: o.Clock}); err != nil {
 		return err
 	}
@@ -280,6 +284,40 @@ func (d *Daemon) open(ctx context.Context) error {
 	}
 	if d.backend.User != "" {
 		d.user = d.backend.User
+	}
+	return nil
+}
+
+// checkLegacyWorkflowBeforeOpen refuses an enabled workflow with live old
+// workflow rows before state.db is migrated, so a refusal leaves the file as
+// the previous binary left it. Rows whose tickets are finished or gone are
+// ignored.
+func (d *Daemon) checkLegacyWorkflowBeforeOpen(ctx context.Context) error {
+	o := d.opts
+	if !o.Config.Workflow.Enabled {
+		return nil
+	}
+	ids, err := state.LegacyWorkflowTicketIDs(ctx, o.Paths.StateDB())
+	if err != nil || len(ids) == 0 {
+		return err
+	}
+	backend, err := backends.Open(ctx, &backends.Options{
+		Config: o.Config, Paths: o.Paths, Logger: o.Logger, Clock: o.Clock, User: d.user,
+		PendingWorkflow: func(context.Context, ident.TicketID) (bool, error) { return false, nil },
+	})
+	if err != nil {
+		return fmt.Errorf("slop-bot: opening ticketing to check the old workflow rows: %w", err)
+	}
+	active, checkErr := teamflow.ActiveLegacyRows(ctx, backend.System, ids)
+	closeErr := backend.Close()
+	if checkErr != nil {
+		return fmt.Errorf("slop-bot: checking the old workflow rows against ticketing: %w", checkErr)
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	if len(active) > 0 {
+		return state.LegacyWorkflowError(len(active), o.Paths.StateDB())
 	}
 	return nil
 }
