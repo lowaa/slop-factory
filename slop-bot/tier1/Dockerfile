@@ -6,7 +6,10 @@
 # Build context is the repo root: slop-bot depends on harness and ticketing
 # through go.work, not tagged releases, so their source has to be in the
 # context.
-FROM golang:1.27.5-bookworm AS test
+# Docker Official Images from AWS's mirror of them (the same digests):
+# Docker Hub limits and at times refuses anonymous pulls from CI's shared
+# addresses.
+FROM public.ecr.aws/docker/library/golang:1.27.5-bookworm AS test
 
 # gcc comes with the golang image (for -race); procps because tests signal
 # and inspect processes.
@@ -18,8 +21,11 @@ RUN apt-get update \
   && chown bot:bot /srv /gopath /gocache
 # One cache for the unprivileged and the root run; made writable for both
 # below.
+# GORACE as test.sh sets it: the suite re-runs its own test binary as fake
+# agents and hooks, and under -race each of their exits would sleep a second.
 ENV GOPATH=/gopath \
     GOCACHE=/gocache \
+    GORACE=atexit_sleep_ms=0 \
     GOTOOLCHAIN=local \
     GIT_CONFIG_GLOBAL=/etc/slop-bot-gitconfig
 # Tests commit, and no identity comes from a home directory.

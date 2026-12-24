@@ -6,6 +6,8 @@
 # machine.
 #
 #   ./tier1.sh [go test args]   in Docker (the default, ATTACH=0, what CI runs)
+#   SLOP_BOT_EXPLORE=1 ./tier1.sh   the same, then the agent machine's
+#                               exhaustive exploration (CI's run)
 #   ATTACH=1 ./tier1.sh         a shell in that image, offline too, with slop-bot,
 #                               harness, slop-tickets and ticketing mounted, for iterating on
 #                               the host's edits
@@ -76,4 +78,15 @@ if (($#)); then exit 0; fi
 "${RUN[@]}" --user root "${IMAGE}" \
   go test -race -count=1 -run '^TestPeerUIDOfAnotherUser$' -v ./internal/control &
 wait "$!" || status=$?
+if ((status)); then exit "${status}"; fi
+
+# SLOP_BOT_EXPLORE=1 (CI sets it): the agent machine's exhaustive
+# exploration, which the suite skips. After the suite, not beside it: it
+# takes every core for minutes, and the e2e tests waiting on real processes
+# failed under that load.
+if [[ "${SLOP_BOT_EXPLORE:-}" == 1 ]]; then
+  "${RUN[@]}" -e SLOP_BOT_EXPLORE=1 "${IMAGE}" \
+    go test -race -count=1 ./internal/agents/agentfsm &
+  wait "$!" || status=$?
+fi
 exit "${status}"

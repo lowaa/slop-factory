@@ -15,6 +15,11 @@ if [[ -n ${unformatted} ]]; then
   exit 1
 fi
 go vet ./...
+# CI runs the suite once, in quality.sh straight after this: the same -race
+# run, with coverage on.
+if [[ "${SKIP_GO_TESTS:-}" == 1 ]]; then
+  exit 0
+fi
 if (($#)); then
   go test -race "$@"
 else

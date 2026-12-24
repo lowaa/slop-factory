@@ -96,8 +96,8 @@ var (
 )
 
 // exploreEnv turns the shared exploration on. It takes a few minutes under
-// -race, so the default suite skips it and CI runs it as its own job
-// (slop-bot-explore), as does the mutation run (mutation_baseline/env),
+// -race, so the default suite skips it and CI runs it in the tier-1 job
+// (tier1.sh passes it on), as does the mutation run (mutation_baseline/env),
 // whose agentfsm score rests on it.
 const exploreEnv = "SLOP_BOT_EXPLORE"
 

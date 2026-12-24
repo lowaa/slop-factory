@@ -6,11 +6,14 @@
 # Build context is the repo root: slop-bot depends on harness and ticketing
 # through go.work, not tagged releases, so their source has to be in the
 # context.
-FROM golang:1.27.5-bookworm AS go
+# Docker Official Images from AWS's mirror of them (the same digests):
+# Docker Hub limits and at times refuses anonymous pulls from CI's shared
+# addresses.
+FROM public.ecr.aws/docker/library/golang:1.27.5-bookworm AS go
 
 # node for the harnesses that ship on npm (Claude Code, Codex, pi); pi needs
 # >= 22.19.
-FROM node:22.23.3-bookworm-slim AS base
+FROM public.ecr.aws/docker/library/node:22.23.3-bookworm-slim AS base
 
 # gcc and libc6-dev for -race (cgo); git and procps because the harnesses'
 # tools run them; ca-certificates for npm, agy's download and the module

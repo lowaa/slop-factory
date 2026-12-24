@@ -48,6 +48,8 @@ and [quality baselines](dev-tools/quality/README.md).
 `dev-tools/ci/affected.sh` lists the projects affected by committed changes
 on your branch, including dependants. Shared changes such as `go.work`,
 the root npm manifests, `.github/` or `dev-tools/` select every project.
+A pull request's CI run and each push to `main` run the affected projects'
+jobs; a nightly run tests everything and keeps an issue open while it fails.
 The [CI workflow](.github/workflows/ci.yml) always runs repo-wide lint
 and checks the shared fixtures. `ci-ok` summarizes the required jobs.
 
