@@ -11,6 +11,7 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -72,4 +73,55 @@ func TestTheLeadOfAnOpenEpicIsToldWhatIsActive(t *testing.T) {
 	cancel(epic)
 	require.NoError(t, d.sweepLeads(ctx))
 	assert.Len(t, toldLead(), 1, "an epic that has ended needs nobody")
+}
+
+func TestTheLeadSweepDoesNotAnswerTheLeadsOpenAsk(t *testing.T) {
+	t.Parallel()
+	p := testPaths(t)
+	d := newDaemonWithConfig(t, p, []byte("user: ada\nharnesses: {claude-code: {}}\nworkflow: {enabled: true}\n"))
+	run(t, d, p)
+	ctx, user := t.Context(), userClient(p)
+	tk, err := d.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "epic"})
+	require.NoError(t, err)
+	epic := ident.TicketID(tk.ID)
+	_, err = d.tickets.ImportWorkflow(ctx, ident.UserPrincipal(), &tickets.Workflow{
+		Ticket: epic, Stage: tickets.StageLeadIntake, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic},
+	})
+	require.NoError(t, err)
+	child, err := d.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "child"})
+	require.NoError(t, err)
+	_, err = d.tickets.ImportWorkflow(ctx, ident.UserPrincipal(), &tickets.Workflow{
+		Ticket: ident.TicketID(child.ID), Stage: tickets.StageDevWorking,
+		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask}, Parent: epic, Epic: epic,
+	})
+	require.NoError(t, err)
+	liveAgent(t, d, p, string(epic))
+	_, err = d.state.Messages.Ask(ctx, &state.NewAsk{From: "a1", Question: "CSV or XLSX?"})
+	require.NoError(t, err)
+	openAsks := func() int {
+		asks, err := d.state.Messages.OpenAsksFrom(ctx, "a1")
+		require.NoError(t, err)
+		return len(asks)
+	}
+	require.Equal(t, 1, openAsks())
+
+	require.NoError(t, d.sweepLeads(ctx))
+	assert.Equal(t, 1, openAsks(), "the sweep does not answer the lead's question")
+	log, err := d.state.Messages.Log(ctx, &state.LogQuery{Party: state.AgentParty("a1"), Limit: 100})
+	require.NoError(t, err)
+	answers, sweep := 0, false
+	for _, msg := range log {
+		if msg.Kind == state.KindAnswer {
+			answers++
+		}
+		if strings.HasPrefix(msg.Body, "Periodic sweep") {
+			sweep = true
+		}
+	}
+	assert.Zero(t, answers, "no answer message is recorded for the sweep")
+	assert.True(t, sweep, "the sweep notice still reaches the lead")
+
+	_, err = control.Call(ctx, user, api.TellRoute, &api.Tell{To: "a1", Text: "use the new schema"})
+	require.NoError(t, err)
+	assert.Zero(t, openAsks(), "a genuine user tell answers it")
 }

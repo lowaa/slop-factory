@@ -89,7 +89,9 @@ func TestAMessageForATicketOutsideTheWorkflowGoesToItsAgent(t *testing.T) {
 	m := a.mgr()
 	m.cfg().Workflow.Enabled = true
 	withTickets(m, &tickets.Ticket{ID: a.ticket})
-	require.NoError(t, m.notifyTicketOwner(t.Context(), ident.UserPrincipal(), a.ticket, "look at this", true))
+	require.NoError(t, m.notifyTicketOwner(t.Context(), ticketNoticeReq{
+		from: ident.UserPrincipal(), id: a.ticket, msg: "look at this", reopen: true, answers: true,
+	}))
 	pending, err := m.opts.State.Messages.Pending(t.Context(), state.AgentParty(a.id))
 	require.NoError(t, err)
 	require.Len(t, pending, 1)
