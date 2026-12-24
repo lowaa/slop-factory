@@ -156,6 +156,34 @@ func TestCheckCannotTellWhenTheWorkflowsPRCantBeAskedAbout(t *testing.T) {
 	require.ErrorIs(t, err, reviews.ErrMismatch, "with the row's PR answered, the branch decides")
 }
 
+// unprovenUnreadable is a store whose unproven links can't be read.
+type unprovenUnreadable struct{ reviews.Store }
+
+func (unprovenUnreadable) Unproven(context.Context, ident.TicketID) (map[string]bool, error) {
+	return nil, errBroken
+}
+
+// Whether the row's word counts can't be told when the ticket's unproven
+// links can't be read, so a review of another branch isn't called a
+// mismatch, nor linked.
+func TestCheckCannotTellWhenTheUnprovenLinksCantBeRead(t *testing.T) {
+	t.Parallel()
+	ff := &fakeForge{byURL: map[string]*forge.Review{}}
+	f := newEvidenceFixture(t, ff)
+	ff.byURL[otherPR] = headed(51, otherPR, "slop-bot/t6/work", f.clone.own)
+	svc := f.serviceOver(t, fakeForges{ff}, func(o *reviews.Options) {
+		o.Workflow = fakeWorkflow{pr: otherPR}
+		o.Store = unprovenUnreadable{f.store}
+	})
+
+	r, err := svc.Check(t.Context(), "5", otherPR)
+	require.NoError(t, err)
+	assert.Nil(t, r)
+	stored, err := f.store.ForTicket(t.Context(), "5")
+	require.NoError(t, err)
+	assert.Empty(t, stored)
+}
+
 // A refresh links only a review shown to be the ticket's.
 func TestRefreshDoesNotLinkAReviewOfAnotherTicketsBranch(t *testing.T) {
 	t.Parallel()
