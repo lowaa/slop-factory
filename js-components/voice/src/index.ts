@@ -17,5 +17,5 @@ export type { SessionEnd, SessionEvents, SessionOptions } from "./session.ts";
 export type { TalkState } from "./talk.ts";
 export type {
   Choice, Choices, Doubt, Listening, Mode, OpenReason, PlaybackEndReason, ProgressFrequency, Readiness, Sensitivity, Speech, SpeechClass, SpeechOptions, SpeechSource,
-  SpokenDefaults, VoiceTransport,
+  SpokenDefaults, TurnOutcome, TurnReport, VoiceTransport,
 } from "./transport.ts";

@@ -2,10 +2,12 @@ package voiceapi
 
 import (
 	"strings"
+	"time"
 
 	pb "github.com/lowaa/slop-factory/slop-voice/api/gen/slopvoice/v1"
 	"github.com/lowaa/slop-factory/slop-voice/internal/doubt"
 	"github.com/lowaa/slop-factory/slop-voice/internal/listening"
+	"github.com/lowaa/slop-factory/slop-voice/internal/metrics"
 	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
 )
 
@@ -26,7 +28,10 @@ var (
 type heard struct {
 	c         *conversation
 	dictation bool
-	confirmed int64 // the listener's own goroutine alone uses it
+	input     metrics.Input
+	// The listener's own goroutine alone uses the rest.
+	confirmed int64
+	ended     map[int64]time.Time // the turns with no transcript yet
 }
 
 // Heard implements listening.Events, as do the rest.
@@ -43,15 +48,20 @@ func (h *heard) SpeechStarted(utterance int64) {
 	h.c.send(&pb.ConverseResponse{Kind: &pb.ConverseResponse_SpeechStarted{SpeechStarted: &pb.SpeechStarted{Utterance: utterance}}})
 }
 
-func (h *heard) TurnEnded(utterance, lastSpeech int64) {
+func (h *heard) TurnEnded(utterance, lastSpeech int64, since time.Duration) {
 	ended := &pb.TurnEnded{Utterance: utterance}
+	if !h.dictation {
+		h.ended[utterance] = time.Now()
+	}
 	if lastSpeech >= 0 {
+		h.c.metrics.TurnDetected(h.input, since)
 		ended.LastSpeechSample = &lastSpeech
 	}
 	h.c.send(&pb.ConverseResponse{Kind: &pb.ConverseResponse_TurnEnded{TurnEnded: ended}})
 }
 
 func (h *heard) Transcribed(utterance int64, said *provider.Transcription) {
+	h.written(utterance, said)
 	res := &pb.Transcript{Utterance: utterance, Text: valid(said.Text.Reveal()), Final: true}
 	if !h.dictation {
 		for _, d := range doubt.Find(said) {
@@ -61,15 +71,43 @@ func (h *heard) Transcribed(utterance int64, said *provider.Transcription) {
 	h.c.send(&pb.ConverseResponse{Kind: &pb.ConverseResponse_Transcript{Transcript: res}})
 }
 
+// written counts a transcript. One with no words is no measure of how long
+// writing down takes, and begins no turn.
+func (h *heard) written(utterance int64, said *provider.Transcription) {
+	ended, timed := h.ended[utterance]
+	delete(h.ended, utterance)
+	if strings.TrimSpace(said.Text.Reveal()) == "" {
+		h.c.metrics.Utterance(h.input, metrics.NothingHeard)
+		return
+	}
+	h.c.metrics.Utterance(h.input, metrics.Transcribed)
+	if timed {
+		h.c.metrics.TranscriptReady(h.input, time.Since(ended))
+		h.c.api.owe()
+	}
+}
+
 // valid is s fit for a message: a provider's bad UTF-8 would fail the whole
 // stream.
 func valid(s string) string { return strings.ToValidUTF8(s, "\uFFFD") }
 
+// Undetected needs no message: the utterance goes on.
+func (h *heard) Undetected(err error) { h.c.failed(metrics.Listening, err) }
+
 func (h *heard) Failed(utterance int64, err error) {
+	delete(h.ended, utterance)
+	h.c.failed(metrics.Listening, err)
+	if utterance != 0 {
+		h.c.metrics.Utterance(h.input, metrics.Unheard)
+	}
 	h.c.send(&pb.ConverseResponse{Kind: &pb.ConverseResponse_InputFailed{InputFailed: &pb.InputFailed{Utterance: utterance, Reason: reasonOf(err)}}})
 }
 
 func (h *heard) Discarded(utterance int64) {
+	delete(h.ended, utterance)
+	if utterance != 0 {
+		h.c.metrics.Utterance(h.input, metrics.Discarded)
+	}
 	h.c.send(&pb.ConverseResponse{Kind: &pb.ConverseResponse_InputDiscarded{InputDiscarded: &pb.InputDiscarded{Utterance: utterance}}})
 }
 

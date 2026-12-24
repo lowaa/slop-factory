@@ -99,8 +99,15 @@ function voiceServer(identity: { key: Buffer; cert: Buffer }, backend: () => str
     upstream.on("error", () => res.destroy());
     req.pipe(upstream);
   });
-  server.on("upgrade", (req, socket, head) => tunnel(forward(req), socket, head));
-  return server;
+  const calls = new Set<Duplex>();
+  server.on("upgrade", (req, socket, head) => {
+    calls.add(socket);
+    socket.on("close", () => calls.delete(socket));
+    tunnel(forward(req), socket, head);
+  });
+  // Cuts every connection with no goodbye, as a phone out of reach does.
+  const lose = () => { for (const socket of calls) socket.destroy(); };
+  return { server, lose };
 }
 
 function signedIn(req: IncomingMessage, backend: string) {
@@ -124,7 +131,7 @@ export async function gateway(home: string, backend: string, direct = "") {
     return req.headers.host === host && req.headers.cookie === "session=" + session;
   }
   const forward = (req: IncomingMessage) => signedIn(req, backend);
-  const voice = voiceServer({ key, cert }, () => state.voice, () => state.voiceSignIn);
+  const { server: voice, lose: loseVoice } = voiceServer({ key, cert }, () => state.voice, () => state.voiceSignIn);
   const tls = tlsServer({ key, cert }, (req, res) => {
     if (!admitted(req)) {
       res.writeHead(403).end("gateway denied");
@@ -181,7 +188,7 @@ export async function gateway(home: string, backend: string, direct = "") {
   const address = network.address();
   assert.ok(address && typeof address === "object");
   return {
-    state, chat,
+    state, chat, loseVoice,
     cookie: { name: "session", value: session, url: origin, secure: true, httpOnly: true },
     args: [
       "--proxy-server=http://127.0.0.1:" + address.port, "--proxy-bypass-list=" + ["<-loopback>", direct].filter(Boolean).join(";"),

@@ -70,6 +70,8 @@ optional: without detection, voice is push-to-talk only.
 | `allowed_origins` | none | the addresses Console is opened at, exactly. No other page can use voice |
 | `secret_file` | none: no secret | a file with a secret that every request must then carry |
 | `admin_secret_file` | none: off | a file with the key to [administer it from Console](docs/administration.md), of at least 32 characters |
+| `metrics.listen` | `127.0.0.1:7442` | the IP address and port for [monitoring](docs/deployment.md#monitoring) |
+| `metrics.allowed_clients` | none: this machine | the other machines that may read the metrics, each an IP address or a range such as `10.0.0.0/24` |
 | `log_level` | `info` | `debug`, `info`, `warn` or `error` |
 | `selected.<kind>` | none: off | the profile to use |
 | `offered.transcription`, `offered.synthesis` | none | more profiles, which [a conversation can choose](#what-a-conversation-can-choose) |
@@ -78,8 +80,8 @@ optional: without detection, voice is push-to-talk only.
 | `models.<name>` | none | a model of your own to install: see [Add a model](#add-a-model) |
 
 A change takes effect on a [reload](#change-it-while-it-runs), but for `listen`,
-`allowed_origins`, `secret_file` and `admin_secret_file`, and what is in the
-secrets' files: those need a restart.
+`allowed_origins`, `secret_file`, `admin_secret_file` and `metrics`, and what is
+in the secrets' files: those need a restart.
 
 A profile:
 
@@ -406,8 +408,8 @@ the service goes on with the config and models it has. That covers an invalid
 config, a model that is missing, damaged or won't load, a graphics card that
 isn't there, and a new or changed endpoint that isn't ready.
 
-- `listen`, `allowed_origins`, `secret_file` and `admin_secret_file` stay as they
-  were at the start.
+- `listen`, `allowed_origins`, `secret_file`, `admin_secret_file` and `metrics`
+  stay as they were at the start.
   If one has changed, the command says that it needs a restart.
 - What hasn't changed isn't loaded again, so another voice doesn't disturb
   transcription. An edited `credential_file` and an updated model are changes.
@@ -543,6 +545,11 @@ Logs have the kind, profile, duration and a fixed reason for each call, and
 never what was said, a key or a provider's own words. That makes a failing provider
 harder to diagnose from here: look in its own log.
 
+Metrics have counts and times alone, under labels whose every value is on a fixed
+list: no text, no model's or voice's name, and nothing that tells one person or
+conversation from another. A page sends how long the parts of each turn took, for
+them.
+
 ## Readiness
 
 `GET /healthz` answers while the process runs. `GET /readyz` answers 200 when
@@ -555,7 +562,7 @@ voice can be used and 503 when it can't, with each kind's state:
 A state is `unconfigured`, `loading`, `ready` or `failed`. Transcription and
 synthesis must be ready, and so must any other kind you have selected.
 Providers are asked at most every 5 seconds, and only when someone asks
-here.
+here or reads the [metrics](docs/deployment.md#monitoring).
 
 | Reason | |
 | --- | --- |
@@ -573,6 +580,9 @@ here.
 | `not_tool_free` | this pi can't be held to text alone, or its version is untested |
 | `unconfigured` | a summary was wanted, and no profile is selected |
 | `internal` | a bug here or in an adapter |
+
+[Monitoring](docs/deployment.md#monitoring) has the same as metrics, and shows how
+quickly voice answers.
 
 ## Inside
 
@@ -621,6 +631,13 @@ tries every preset on a real model.
 the server's state goes into a message. `internal/manage` does the work, for it
 and for the commands alike, and runs what takes long as jobs. Its results are
 codes: the commands and the page each have their own words for them.
+
+`internal/metrics` has every metric and serves them on a port of their own. A new
+one belongs on the dashboard in `deploy/monitoring` too: a test holds the two
+together. `e2e/monitoring/run.sh` shows the dashboard, imported by hand into a real
+Grafana, with what a real VictoriaMetrics scraped from a conversation in a browser.
+CI doesn't run it, so run it after changing either. `SCREENSHOTS=<dir>` keeps a
+picture.
 
 `internal/voiceapi` serves the stream. `internal/voicetest` is an engine that
 needs no model, which only `cmd/slop-voice-test` has.

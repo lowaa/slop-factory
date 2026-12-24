@@ -67,6 +67,24 @@ export type Doubt = { words: string; reason: "unclear" | "corrected" | "critical
 // How readily someone is heard over speech that is playing. off: not at all.
 export type Sensitivity = "off" | "low" | "normal" | "high";
 
+// How a spoken prompt's turn went. awaited_user: the user held it up, as they
+// were asked about it or were talking when the reply came. awaited_speech: other
+// speech came before it. not_spoken: the reply wasn't heard.
+export type TurnOutcome = "spoken" | "awaited_user" | "awaited_speech" | "not_spoken";
+
+// TurnReport is how long each part took on the page's own clock, without what
+// isn't known. It says nothing of which turn it was.
+export type TurnReport = {
+  input: "push_to_talk" | "hands_free";
+  outcome: TurnOutcome;
+  // From the last spoken sound to sending the prompt.
+  speechToPromptMs?: number;
+  // From there to having the whole reply.
+  agentWaitMs?: number;
+  // From there to the user hearing it.
+  replyToAudioMs?: number;
+};
+
 export type ClientMessage =
   | { kind: "input_audio"; pcm: Uint8Array<ArrayBuffer> }
   | { kind: "end_of_input" }
@@ -77,12 +95,16 @@ export type ClientMessage =
   | { kind: "set_sensitivity"; sensitivity: Sensitivity }
   | ({ kind: "set_listening" } & Listening)
   | { kind: "playback_progress"; playbackId: string; playedSamples: number }
+  // For the server's metrics alone, and only if it takes timings. afterMs is
+  // since the playback was asked for.
+  | { kind: "playback_audible"; playbackId: string; afterMs: number }
+  | ({ kind: "turn_report" } & TurnReport)
   | { kind: "heartbeat" };
 
 export type PlaybackEndReason = "finished" | "stopped" | "interrupted" | "failed";
 
 export type ServerMessage =
-  | { kind: "ready"; heartbeatMs: number; renewAfterMs: number; maxUnconfirmedInputMs: number }
+  | { kind: "ready"; heartbeatMs: number; renewAfterMs: number; maxUnconfirmedInputMs: number; takesTimings: boolean }
   | { kind: "input_progress"; receivedSamples: number }
   | { kind: "transcript"; utterance: number; text: string; final: boolean; doubts: Doubt[] }
   | { kind: "speech_started"; utterance: number }

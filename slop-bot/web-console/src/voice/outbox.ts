@@ -1,6 +1,7 @@
 import type { Doubt } from "@slop-factory/voice";
 import { newRequestId } from "../request_id";
 import { isNumber } from "./phrases";
+import type { Spoken, Submitted } from "./turn_times";
 import { VoiceChatError, type ChatState, type Prompt, type Snapshot } from "./voice_chat";
 
 export type ChatName = Pick<ChatState, "id" | "title">;
@@ -10,6 +11,8 @@ export interface Utterance {
   chat: ChatName;
   text: string;
   doubts: Doubt[];
+  // Without it, it was typed.
+  spoken?: Spoken;
 }
 
 // Why something said isn't sent by itself. doubts: it may have been misheard,
@@ -35,6 +38,10 @@ interface Pending extends Utterance {
   read: boolean;
   // The user has agreed to a new session.
   continuing: boolean;
+  // The user was asked about it, or about what it is behind.
+  waited: boolean;
+  // When the prompt was first sent, by performance.now().
+  sentAt?: number;
   // As it was sent. While its outcome is unknown, only this may be sent again.
   prompt?: Prompt;
   asking?: { why: Why; aloud: boolean; reason?: VoiceChatError["reason"] };
@@ -49,7 +56,7 @@ export interface OutboxPorts {
   sending: (prompt: Prompt, cursor: string) => void;
   // Nobody wonders any longer whether that one arrived.
   settled: (requestId: string) => void;
-  delivered: (chat: string, message: string) => void;
+  delivered: (chat: string, message: string, submitted: Submitted | undefined) => void;
   changed: () => void;
 }
 
@@ -92,7 +99,7 @@ export class Outbox {
     const { id } = utterance.chat;
     const stray = id !== this.ports.selected();
     const lane = this.lanes.get(id) ?? [];
-    lane.push({ ...utterance, key: ++this.keys, stray, read, continuing: false });
+    lane.push({ ...utterance, key: ++this.keys, stray, read, continuing: false, waited: read || !!lane[0]?.asking });
     this.lanes.set(id, lane);
     this.advance(id);
   }
@@ -176,10 +183,16 @@ export class Outbox {
     const item = this.lanes.get(chat)?.[0];
     if (item && !item.asking && !this.busy.has(chat)) {
       const why = item.read ? undefined : item.doubts.length ? "doubts" : item.stray ? "moved" : undefined;
-      if (why) item.asking = { why, aloud: true };
+      if (why) this.ask(item, { why, aloud: true });
       else void this.deliver(item);
     }
     this.ports.changed();
+  }
+
+  private ask(item: Pending, asking: NonNullable<Pending["asking"]>) {
+    item.asking = asking;
+    // What has been sent is only wondered about.
+    for (const held of this.lanes.get(item.chat.id) ?? []) held.waited ||= !held.prompt;
   }
 
   private async deliver(item: Pending) {
@@ -187,15 +200,18 @@ export class Outbox {
     this.busy.add(id);
     const asking = await this.attempt(item);
     this.busy.delete(id);
-    item.asking = asking && { ...asking, aloud: false };
+    if (asking) this.ask(item, { ...asking, aloud: false });
     this.advance(id);
   }
 
   // attempt returns what to ask the user, if it wasn't sent for certain.
   private async attempt(item: Pending, fresh = false): Promise<Omit<NonNullable<Pending["asking"]>, "aloud"> | undefined> {
     try {
-      item.prompt ??= await this.compose(item, fresh);
-      if (!item.prompt) return { why: "continue" };
+      if (!item.prompt) {
+        item.prompt = await this.compose(item, fresh);
+        if (!item.prompt) return { why: "continue" };
+        item.sentAt = performance.now();
+      }
       this.settle(item, (await this.ports.send(item.prompt)).message);
       return undefined;
     } catch (error) {
@@ -223,7 +239,8 @@ export class Outbox {
 
   private settle(item: Pending, message: string) {
     if (!this.lanes.get(item.chat.id)?.includes(item)) return;
-    this.ports.delivered(item.chat.id, message);
+    const { chat, spoken, sentAt, waited } = item;
+    this.ports.delivered(chat.id, message, spoken && sentAt !== undefined ? { spoken, at: sentAt, waited } : undefined);
     this.remove(item);
   }
 }

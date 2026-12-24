@@ -13,6 +13,7 @@ import {
   type Speech,
   type SpeechClass,
   StreamError,
+  type TurnReport,
   type VoiceTransport,
 } from "./transport.ts";
 
@@ -32,7 +33,8 @@ export type SessionEvents = {
   // Utterances are counted from 1 over the whole session.
   // If there are doubts, ask the user before acting on the text. A dictation
   // has none, as it is never to be acted on by itself.
-  onTranscript?: (t: { utterance: number; text: string; final: boolean; doubts: Doubt[] }) => void;
+  // spokenAt is when its last sound was, by performance.now(), if known.
+  onTranscript?: (t: { utterance: number; text: string; final: boolean; doubts: Doubt[]; spokenAt: number | undefined }) => void;
   // Not with push-to-talk, where the page knows.
   onSpeechStarted?: (e: { utterance: number }) => void;
   // The speaker has finished, and the transcript is on its way. A dictation's
@@ -46,6 +48,9 @@ export type SessionEvents = {
   // Before any of its audio. Stop the playback if this isn't wanted now.
   // fallback is why the summary failed, or blank: only what must be heard is said.
   onSpeechPrepared?: (e: { playbackId: string; speechClass: SpeechClass; fallback: string }) => void;
+  // The user began to hear it at that time, by performance.now(), device
+  // included. waited is what kept it back: the user, by talking, or other speech.
+  onAudible?: (e: { playbackId: string; at: number; waited: "user" | "speech" | undefined }) => void;
   // finished means heard to the end, not only sent. interrupted: the user
   // talked over it. The device may go on for silentInMs with what it has.
   onPlaybackEnded?: (e: { playbackId: string; reason: PlaybackEndReason; failure: string; silentInMs: number }) => void;
@@ -57,7 +62,7 @@ export type SessionEvents = {
 
 export type SessionOptions = SessionEvents & { mode: Mode; transport: VoiceTransport; player: Player };
 
-type Playback = { link: Link; received: number; played: number; sent: boolean };
+type Playback = { link: Link; received: number; played: number; sent: boolean; askedAt: number; waited: "user" | "speech" | undefined };
 
 // VoiceSession is one conversation, over as many streams as it takes: a
 // stream lasts half an hour at most, and the next is opened before then.
@@ -67,6 +72,8 @@ export class VoiceSession {
   // Utterances with no transcript yet, and the stream each was sent on. With
   // push-to-talk one is here once it has ended.
   readonly #awaited = new Map<number, Link>();
+  // When the last sound was of those whose turn is over.
+  readonly #spokenAt = new Map<number, number>();
   // Left behind by a renewal, until their transcripts are in.
   readonly #draining = new Set<Link>();
   #current: Link | undefined;
@@ -93,6 +100,7 @@ export class VoiceSession {
   constructor(options: SessionOptions) {
     this.#options = options;
     options.player.onProgress = (id, samples) => this.#progress(id, samples);
+    options.player.onAudible = (id, agoMs) => this.#audible(id, agoMs);
   }
 
   // start resolves when the server is ready, and throws a StreamError if it
@@ -117,6 +125,7 @@ export class VoiceSession {
     if (this.#speaking === "no") {
       this.#speaking = "yes";
       this.#utterances++;
+      this.#holdUp();
     }
     this.#current.sendInput({ kind: "input_audio", pcm: toBytes(samples) });
   }
@@ -180,7 +189,9 @@ export class VoiceSession {
     // Not a UUID: a browser makes those only on a secure page.
     const playbackId = `playback-${++this.#spoken}`;
     if (this.#current) {
-      this.#playbacks.set(playbackId, { link: this.#current, received: 0, played: 0, sent: false });
+      const talking = this.#speaking !== "no" || this.#hearing !== undefined;
+      const waited = talking ? "user" : this.#playbacks.size ? "speech" : undefined;
+      this.#playbacks.set(playbackId, { link: this.#current, received: 0, played: 0, sent: false, askedAt: performance.now(), waited });
       this.#current.send({ kind: "speak", playbackId, voice, source, text, options, ...rest });
     } else {
       // Later, as the caller doesn't know the id yet.
@@ -195,6 +206,14 @@ export class VoiceSession {
     if (!playback) return;
     playback.link.send({ kind: "stop_playback", playbackId });
     this.#endPlayback(playbackId, "stopped");
+  }
+
+  // reportTurn is for the server's metrics. It reports whether there was an
+  // open stream to a server that wants it.
+  reportTurn(report: TurnReport): boolean {
+    if (!this.#current?.takesTimings) return false;
+    this.#current.send({ kind: "turn_report", ...report });
+    return true;
   }
 
   close() {
@@ -284,6 +303,7 @@ export class VoiceSession {
         this.#speechStarted(link, link.before + message.utterance);
         break;
       case "turn_ended":
+        this.#noteSpoken(link, message);
         if (link === this.#current) this.#turnEnded(message.utterance && link.before + message.utterance);
         break;
       case "input_discarded":
@@ -301,12 +321,18 @@ export class VoiceSession {
     }
   }
 
+  #noteSpoken(link: Link, { utterance, lastSpeechSample }: Extract<ServerMessage, { kind: "turn_ended" }>) {
+    const at = lastSpeechSample === undefined || !this.#knows(link, utterance) ? undefined : link.capturedAt(lastSpeechSample);
+    if (at !== undefined) this.#spokenAt.set(link.before + utterance, at);
+  }
+
   #transcribed(link: Link, message: Extract<ServerMessage, { kind: "transcript" }>) {
     const utterance = link.before + message.utterance;
     const { text, final, doubts } = message;
+    const spokenAt = this.#spokenAt.get(utterance); // which settling forgets
     if (final && this.#settled(utterance)) return;
     if (this.#dropped.has(utterance)) return;
-    this.#options.onTranscript?.({ utterance, text, final, doubts });
+    this.#options.onTranscript?.({ utterance, text, final, doubts, spokenAt });
   }
 
   #speechStarted(link: Link, utterance: number) {
@@ -315,7 +341,13 @@ export class VoiceSession {
     this.#utterances = this.#hearing = utterance;
     this.#awaited.set(utterance, link);
     if (this.#options.mode === "hands_free") this.#giveWay(link, utterance);
+    this.#holdUp();
     this.#options.onSpeechStarted?.({ utterance });
+  }
+
+  // holdUp marks the speech that the user, by talking, has wait.
+  #holdUp() {
+    for (const playback of this.#playbacks.values()) playback.waited = "user";
   }
 
   // giveWay is silent for the user, who may be talking over a playback. That
@@ -345,6 +377,7 @@ export class VoiceSession {
   // settled is done with an utterance, and reports whether it was discarded.
   #settled(utterance: number) {
     const known = this.#awaited.delete(utterance);
+    this.#spokenAt.delete(utterance);
     if (utterance === this.#hearing) this.#heard();
     const dropped = this.#dropped.delete(utterance);
     if (dropped && known) this.#options.onInputDiscarded?.({ utterance });
@@ -393,6 +426,15 @@ export class VoiceSession {
     playback.played = playedSamples;
     playback.link.send({ kind: "playback_progress", playbackId, playedSamples });
     if (playback.sent && playedSamples >= playback.received) this.#endPlayback(playbackId, "finished");
+  }
+
+  #audible(playbackId: string, agoMs: number) {
+    const playback = this.#playbacks.get(playbackId);
+    if (!playback) return;
+    const { link, askedAt, waited } = playback;
+    const at = performance.now() - agoMs;
+    if (!waited && link.takesTimings) link.send({ kind: "playback_audible", playbackId, afterMs: at - askedAt });
+    this.#options.onAudible?.({ playbackId, at, waited });
   }
 
   #endPlayback(playbackId: string, reason: PlaybackEndReason, failure = "") {

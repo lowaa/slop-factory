@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"net/netip"
 	"path/filepath"
 	"testing"
 
@@ -70,5 +71,33 @@ func TestWhatNeedsARestart(t *testing.T) {
 	t.Parallel()
 	was := &config.Config{Listen: "127.0.0.1:1", AllowedOrigins: []config.Origin{"https://a.test"}, LogLevel: "info"}
 	assert.Empty(t, was.NeedsRestart(&config.Config{Listen: "127.0.0.1:1", AllowedOrigins: []config.Origin{"https://a.test"}, LogLevel: "debug"}))
+	assert.Equal(t, []string{"metrics.listen", "metrics.allowed_clients"}, was.NeedsRestart(&config.Config{Listen: "127.0.0.1:1",
+		AllowedOrigins: []config.Origin{"https://a.test"}, Metrics: config.Metrics{Listen: "0.0.0.0:2", AllowedClients: []config.Client{"10.0.0.1"}}}))
 	assert.Equal(t, []string{"listen", "allowed_origins", "secret_file", "admin_secret_file"}, was.NeedsRestart(&config.Config{Listen: "0.0.0.0:1", SecretFile: "/s", AdminSecretFile: "/a"}))
+}
+
+func TestWhoMayReadTheMetrics(t *testing.T) {
+	t.Parallel()
+	parse := func(yaml string) (*config.Config, error) { return config.Parse([]byte(yaml), &config.Source{}) }
+	c, err := parse("")
+	require.NoError(t, err)
+	assert.Equal(t, config.DefaultMetricsListen, c.Metrics.Listen)
+	assert.Empty(t, c.Metrics.Clients())
+
+	c, err = parse("metrics: {listen: '0.0.0.0:7442', allowed_clients: [192.168.1.30, 10.1.2.3/16, 'fd00::/8', '::ffff:192.168.1.31']}")
+	require.NoError(t, err)
+	assert.Equal(t, []netip.Prefix{netip.MustParsePrefix("192.168.1.30/32"), netip.MustParsePrefix("10.1.0.0/16"),
+		netip.MustParsePrefix("fd00::/8"), netip.MustParsePrefix("192.168.1.31/32")}, c.Metrics.Clients())
+
+	for yaml, want := range map[string]string{
+		"listen: here":                 "metrics.listen: expected an IP address and port",
+		"listen: '0.0.0.0:7442'":       "metrics.allowed_clients: metrics.listen lets other machines",
+		"listen: '192.168.1.2:7442'":   "metrics.allowed_clients: metrics.listen lets other machines",
+		"allowed_clients: [desk.lan]":  `metrics.allowed_clients: "desk.lan": expected an IP address`,
+		"allowed_clients: [0.0.0.0/0]": "that is everybody",
+		"allowed_clients: ['::/0']":    "that is everybody",
+	} {
+		_, err := parse("metrics: {" + yaml + "}")
+		require.ErrorContains(t, err, want, yaml)
+	}
 }

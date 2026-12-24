@@ -27,7 +27,11 @@ const (
 	// FileName is the config's, in slop-voice's config directory.
 	FileName = "slop-voice-config.yaml"
 	// DefaultListen is this machine alone.
-	DefaultListen  = "127.0.0.1:7440"
+	DefaultListen = "127.0.0.1:7440"
+	// DefaultMetricsListen isn't the voice API's address: a gateway in front
+	// of that one passes on whatever is there.
+	DefaultMetricsListen = "127.0.0.1:7442"
+
 	defaultTimeout = 30 * time.Second
 	summaryTimeout = 10 * time.Second
 	// The two kinds of detection run while someone talks, so a slow answer
@@ -60,6 +64,8 @@ type Config struct {
 	// AdminSecretFile holds the key that administering the service over its
 	// API needs. Blank, the default, turns that off.
 	AdminSecretFile string `yaml:"admin_secret_file"`
+	// Metrics is the page that monitoring reads.
+	Metrics Metrics `yaml:"metrics"`
 
 	// Vocabulary is names and terms that transcription should expect.
 	Vocabulary []string `yaml:"vocabulary"`

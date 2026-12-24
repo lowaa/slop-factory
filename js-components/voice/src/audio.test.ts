@@ -6,6 +6,9 @@ import { Resampler } from "./resampler.ts";
 
 afterEach(() => vi.unstubAllGlobals());
 
+// A second of which the first so many samples are silent.
+const speech = (silent: number) => toBytes(new Int16Array(24_000).fill(3000, silent));
+
 describe("pcm", () => {
   it("survives the trip, from an odd offset too", () => {
     const bytes = toBytes(Int16Array.of(0, 0x4000, -0x8000));
@@ -70,7 +73,8 @@ class FakeContext {
   sources: FakeSource[] = [];
 
   createBuffer(_channels: number, length: number, rate: number) {
-    return { length, duration: length / rate, copyToChannel: () => {} };
+    let data = new Float32Array(length);
+    return { length, duration: length / rate, copyToChannel: (samples: Float32Array<ArrayBuffer>) => { data = samples; }, getChannelData: () => data };
   }
 
   createBufferSource() {
@@ -108,8 +112,10 @@ const setup = () => {
   const context = new FakeContext();
   const player = new WebAudioPlayer(context as unknown as AudioContext);
   const progress: [string, number][] = [];
+  const audible: [string, number][] = [];
   player.onProgress = (id, n) => progress.push([id, n]);
-  return { context, player, progress };
+  player.onAudible = (id, agoMs) => audible.push([id, Math.round(agoMs)]);
+  return { context, player, progress, audible };
 };
 
 describe("WebAudioPlayer", () => {
@@ -167,6 +173,44 @@ describe("WebAudioPlayer", () => {
     player.play("b", second());
     expect(context.sources).toHaveLength(3);
     expect(player.hold()).toBeUndefined();
+  });
+
+  it("tells once when a playback was first heard, without its silence", () => {
+    const { context, player, audible } = setup();
+    Object.assign(context, { outputLatency: 0.2 });
+    player.play("a", second());
+    player.play("a", speech(12_000));
+    player.play("a", speech(0));
+    context.advance(1.1);
+    expect(audible).toEqual([]);
+    context.advance(2.1); // it was heard at 0.03 + 1.5 + 0.2
+    expect(audible).toEqual([["a", 370]]);
+    context.advance(5);
+    expect(audible).toHaveLength(1);
+  });
+
+  it("tells it of one that is cut short, if it had begun", () => {
+    const { context, player, audible } = setup();
+    player.play("a", speech(12_000));
+    player.play("b", speech(0));
+    context.advance(0.4);
+    player.hold();
+    expect(audible).toEqual([]);
+    player.resume();
+    context.advance(1); // it began again at 0.43
+    player.hold();
+    expect(audible).toEqual([["a", 70]]);
+  });
+
+  it("tells it of one that is stopped while it sounds", () => {
+    const { context, player, audible } = setup();
+    player.play("a", speech(12_000));
+    context.advance(0.63);
+    player.stop("a");
+    expect(audible).toEqual([["a", 100]]);
+    player.play("a", speech(0));
+    context.advance(3);
+    expect(audible).toHaveLength(2);
   });
 
   it("says how far behind the device is, as far as the browser knows", () => {

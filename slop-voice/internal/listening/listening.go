@@ -66,9 +66,13 @@ type Events interface {
 	SpeechStarted(utterance int64)
 	// TurnEnded gives the sample after the last speech, or -1 if there was
 	// none or no detector to hear it. A dictation's comes at End alone, and
-	// always, with 0 for the utterance if there was none.
-	TurnEnded(utterance, lastSpeech int64)
+	// always, with 0 for the utterance if there was none. since is how long
+	// ago that speech arrived, if there was any.
+	TurnEnded(utterance, lastSpeech int64, since time.Duration)
 	Transcribed(utterance int64, said *provider.Transcription)
+	// Undetected is push-to-talk's speech detection failing. The utterance goes
+	// on without it.
+	Undetected(err error)
 	// Failed with 0 means nothing can be heard until End or Discard.
 	Failed(utterance int64, err error)
 	// Discarded answers Discard, with 0 if there was nothing to drop.
@@ -116,6 +120,8 @@ type Listener struct {
 	number   int64
 	received int64
 	last     int64 // the sample after the last speech since off, or -1
+	lastAt   time.Time
+	arrived  time.Time // when what is being listened to did
 	deaf     bool
 	choice   *session.Choice // for the next utterance; nil is the selected profile
 }
@@ -133,6 +139,7 @@ const (
 type command struct {
 	action action
 	pcm    []byte
+	at     time.Time // when pcm arrived
 	choice *session.Choice
 	// A transcript comes the same way as what the client asks, so that one is
 	// either told before a discard is answered or not at all.
@@ -168,7 +175,7 @@ func New(o *Options) *Listener {
 
 // Hear takes a copy of the microphone's next audio, in whole samples.
 func (l *Listener) Hear(pcm []byte) error {
-	return l.add(&command{action: hear, pcm: append([]byte(nil), pcm...)})
+	return l.add(&command{action: hear, pcm: append([]byte(nil), pcm...), at: l.Clock.Now()})
 }
 
 // End says the microphone is off. What was being said is transcribed.
@@ -249,7 +256,7 @@ func (l *Listener) Run(ctx context.Context) {
 		}
 		switch c.action {
 		case hear:
-			l.hear(ctx, c.pcm)
+			l.hear(ctx, c.pcm, c.at)
 			clear(c.pcm)
 			l.Events.Heard(l.received, false)
 		case end:
@@ -265,7 +272,7 @@ func (l *Listener) Run(ctx context.Context) {
 	}
 }
 
-func (l *Listener) hear(ctx context.Context, pcm []byte) {
+func (l *Listener) hear(ctx context.Context, pcm []byte, at time.Time) {
 	if l.Mode == PushToTalk {
 		if l.speech == nil {
 			l.press()
@@ -282,6 +289,8 @@ func (l *Listener) hear(ctx context.Context, pcm []byte) {
 		if l.ear != nil && l.ear.stream != nil {
 			n = min(n, l.ear.left)
 		}
+		// The end of pcm is what arrived then: the rest is older.
+		l.arrived = at.Add(-lasting((len(pcm)-n)/content.BytesPerSample, l.Format))
 		l.listen(ctx, pcm[:n])
 		pcm = pcm[n:]
 	}
@@ -301,13 +310,14 @@ func (l *Listener) listen(ctx context.Context, pcm []byte) {
 	}
 	heard, err := l.ear.push(ctx, l.Clock, pcm, bar)
 	if l.ear.speaking && l.ear.quiet == 0 && heard {
-		l.last = l.received
+		l.last, l.lastAt = l.received, l.arrived
 	}
 	switch {
 	case ctx.Err() != nil:
 	case err != nil && l.Mode == PushToTalk:
 		// The button says where the utterance ends, so this can be done without.
 		l.Logger.Warn("speech detection failed", "profile", l.ear.hearing.Name, "reason", provider.ReasonOf(err))
+		l.Events.Undetected(err)
 		l.ear.closeStream()
 	case err != nil:
 		l.goDeaf(err)
@@ -460,7 +470,7 @@ func (l *Listener) end(ctx context.Context) {
 		if l.last < 0 {
 			utterance = 0
 		}
-		l.Events.TurnEnded(utterance, l.last)
+		l.Events.TurnEnded(utterance, l.last, l.sinceSpeech())
 		if l.speech != nil && l.speech.audio != nil {
 			l.finish(ctx)
 		}
@@ -477,7 +487,7 @@ func (l *Listener) endTurn(ctx context.Context) {
 	if l.ear.stream != nil {
 		last = l.last
 	}
-	l.Events.TurnEnded(l.speech.number, last)
+	l.Events.TurnEnded(l.speech.number, last, l.sinceSpeech())
 	if l.Mode == PushToTalk && l.ear.stream != nil && last < 0 {
 		// Whisper makes words up for silence.
 		l.speech.audio.Discard()
@@ -487,6 +497,13 @@ func (l *Listener) endTurn(ctx context.Context) {
 		return
 	}
 	l.finish(ctx)
+}
+
+func (l *Listener) sinceSpeech() time.Duration {
+	if l.last < 0 {
+		return 0
+	}
+	return l.Clock.Now().Sub(l.lastAt)
 }
 
 // finish has the current utterance transcribed, and is ready for the next.

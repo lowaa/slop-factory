@@ -582,3 +582,98 @@ describe("a dictation", () => {
     expect(b.events).toEqual([["turn ended", 0], ["renewed"]]);
   });
 });
+
+const lastSound = (utterance: number, lastSpeechSample: number) => ({ kind: "turn_ended" as const, utterance, lastSpeechSample });
+const setup = async (mode: Mode = "push_to_talk", takesTimings = true) => {
+  const transport = new TestTransport();
+  const player = new TestPlayer();
+  const spokenAt: (number | undefined)[] = [];
+  const audible: unknown[] = [];
+  const session = new VoiceSession({
+    mode, transport, player, onTranscript: t => spokenAt.push(t.spokenAt),
+    onAudible: e => audible.push([e.playbackId, e.at, e.waited]),
+  });
+  const opened = session.start();
+  transport.streams[0].takesTimings = takesTimings;
+  await transport.streams[0].ready();
+  await opened;
+  const reports = () => transport.streams.flatMap(({ sent }) => sent.filter(m => m.kind === "playback_audible" || m.kind === "turn_report"));
+  return { transport, player, session, stream: transport.streams[0], spokenAt, audible, reports };
+};
+
+describe("timings", () => {
+  it("know when the last sound was, however late the server says so", async () => {
+    const { session, stream, spokenAt } = await setup();
+    const began = performance.now();
+    vi.advanceTimersByTime(1000);
+    session.sendAudio(sound(16_000)); // heard since it began
+    vi.advanceTimersByTime(500);
+    session.sendAudio(sound(8000));
+    session.endInput();
+    vi.advanceTimersByTime(300);
+    await stream.receive(lastSound(1, 4000), transcript(1, "one"));
+    session.sendAudio(sound(1600));
+    session.endInput();
+    await stream.receive(turnEnded(2), transcript(2, "two"));
+    session.sendAudio(sound(1600));
+    session.endInput();
+    // The stream's samples, not the utterance's.
+    await stream.receive(lastSound(3, 24_000 + 1600 + 800), transcript(3, "three"));
+    expect(spokenAt).toEqual([began + 250, undefined, performance.now() - 50]);
+  });
+
+  it("know it on a new stream, whose samples are counted anew", async () => {
+    const { session, transport, stream, spokenAt } = await setup("hands_free");
+    session.sendAudio(sound(32_000));
+    await stream.receive(started(1), lastSound(1, 100)); // whose transcript is yet to come
+    vi.advanceTimersByTime(RENEW_MS);
+    await transport.streams[1].ready();
+    await transport.streams[1].receive(started(1), lastSound(1, 1600));
+    await stream.receive(started(2), lastSound(2, 100)); // it had begun to hear the same
+    await transport.streams[1].receive(transcript(1, "two"));
+    // It was given the last fifth of a second at once.
+    expect(spokenAt).toEqual([performance.now() - 100]);
+  });
+
+  it("tell when a playback is heard, once, by the page's own clock", async () => {
+    const { session, player, audible, reports } = await setup();
+    const id = session.speak("Hello.");
+    vi.advanceTimersByTime(900);
+    player.onAudible(id, 100);
+    expect(audible).toEqual([[id, performance.now() - 100, undefined]]);
+    expect(reports()).toEqual([{ kind: "playback_audible", playbackId: id, afterMs: 800 }]);
+  });
+
+  it("don't time what had to wait for other speech or for the user", async () => {
+    const { session, player, stream, audible, reports } = await setup("hands_free");
+    const [first, second] = [session.speak("One."), session.speak("Two.")];
+    player.hold = () => { player.onAudible(first, 0); return first; }; // it was being heard
+    await stream.receive(started(1));
+    const third = session.speak("Three.");
+    player.onAudible(second, 0);
+    player.onAudible(third, 0);
+    expect(audible.map(e => (e as unknown[])[2])).toEqual([undefined, "user", "user"]);
+    expect(reports()).toHaveLength(1);
+    const fourth = session.speak("Four.");
+    await stream.receive(turnEnded(1), transcript(1, "x"));
+    const fifth = session.speak("Five.");
+    player.onAudible(fourth, 0);
+    player.onAudible(fifth, 0);
+    expect(audible.slice(3).map(e => (e as unknown[])[2])).toEqual(["user", "speech"]);
+    expect(reports()).toHaveLength(1);
+  });
+
+  it("go only to a server that takes them", async () => {
+    const report = { input: "push_to_talk", outcome: "spoken", agentWaitMs: 5 } as const;
+    const old = await setup("push_to_talk", false);
+    expect(old.session.reportTurn(report)).toBe(false);
+    old.player.onAudible(old.session.speak("Hello."), 0);
+    expect(old.audible).toHaveLength(1);
+    expect(old.reports()).toEqual([]);
+    const now = await setup();
+    expect(now.session.reportTurn(report)).toBe(true);
+    expect(now.reports()).toEqual([{ kind: "turn_report", ...report }]);
+    now.session.close();
+    expect(now.session.reportTurn(report)).toBe(false);
+  });
+});

@@ -1,0 +1,31 @@
+# For the test in this directory alone: nobody has to sign in to this Grafana,
+# and it forgets everything. Slop Voice ships neither of these. They use the
+# host's network to reach what listens on this machine only, and do so
+# themselves too.
+services:
+  metrics:
+    image: victoriametrics/victoria-metrics:v1.159.0@sha256:96d3d5b7f49e031b9fab57f4972ac792486fa0efa562bcc3b3113dffb6e1ea14
+    network_mode: host
+    command:
+      - -httpListenAddr=127.0.0.1:${METRICS_PORT:?}
+      - -promscrape.config=/scrape/scrape.yaml
+      - -promscrape.config.strictParse=true
+      - -storageDataPath=/storage
+      - -search.latencyOffset=0s
+    volumes: ["${SCRAPE:?}:/scrape:ro"]
+    tmpfs: [/storage]
+  grafana:
+    image: grafana/grafana:13.4.1@sha256:5733544633c2af3000acf7cb689848aaa9a87f8562d15e3f27b3f0f1341263a7
+    network_mode: host
+    environment:
+      GF_SERVER_HTTP_ADDR: 127.0.0.1
+      GF_SERVER_HTTP_PORT: ${GRAFANA_PORT:?}
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+    tmpfs: [/var/lib/grafana]

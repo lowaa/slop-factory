@@ -14,7 +14,7 @@ import type { Message, UnknownEnum } from "@bufbuild/protobuf";
  * Describes the file slopvoice/v1/voice.proto.
  */
 export const file_slopvoice_v1_voice: GenFile = /*@__PURE__*/
-  fileDesc("ChhzbG9wdm9pY2UvdjEvdm9pY2UucHJvdG8SDHNsb3B2b2ljZS52MSKLBAoPQ29udmVyc2VSZXF1ZXN0EiQKBXN0YXJ0GAEgASgLMhMuc2xvcHZvaWNlLnYxLlN0YXJ0SAASLwoLaW5wdXRfYXVkaW8YAiABKAsyGC5zbG9wdm9pY2UudjEuSW5wdXRBdWRpb0gAEjAKDGVuZF9vZl9pbnB1dBgDIAEoCzIYLnNsb3B2b2ljZS52MS5FbmRPZklucHV0SAASJAoFc3BlYWsYBCABKAsyEy5zbG9wdm9pY2UudjEuU3BlYWtIABIzCg1zdG9wX3BsYXliYWNrGAUgASgLMhouc2xvcHZvaWNlLnYxLlN0b3BQbGF5YmFja0gAEjsKEXBsYXliYWNrX3Byb2dyZXNzGAYgASgLMh4uc2xvcHZvaWNlLnYxLlBsYXliYWNrUHJvZ3Jlc3NIABIsCgloZWFydGJlYXQYByABKAsyFy5zbG9wdm9pY2UudjEuSGVhcnRiZWF0SAASMwoNZGlzY2FyZF9pbnB1dBgIIAEoCzIaLnNsb3B2b2ljZS52MS5EaXNjYXJkSW5wdXRIABIzCg1zZXRfbGlzdGVuaW5nGAogASgLMhouc2xvcHZvaWNlLnYxLlNldExpc3RlbmluZ0gAEjcKD3NldF9zZW5zaXRpdml0eRgJIAEoCzIcLnNsb3B2b2ljZS52MS5TZXRTZW5zaXRpdml0eUgAQgYKBGtpbmQiygQKEENvbnZlcnNlUmVzcG9uc2USJAoFcmVhZHkYASABKAsyEy5zbG9wdm9pY2UudjEuUmVhZHlIABI1Cg5pbnB1dF9wcm9ncmVzcxgCIAEoCzIbLnNsb3B2b2ljZS52MS5JbnB1dFByb2dyZXNzSAASLgoKdHJhbnNjcmlwdBgDIAEoCzIYLnNsb3B2b2ljZS52MS5UcmFuc2NyaXB0SAASMQoMaW5wdXRfZmFpbGVkGAQgASgLMhkuc2xvcHZvaWNlLnYxLklucHV0RmFpbGVkSAASMQoMc3BlZWNoX2F1ZGlvGAUgASgLMhkuc2xvcHZvaWNlLnYxLlNwZWVjaEF1ZGlvSAASNQoOcGxheWJhY2tfZW5kZWQYBiABKAsyGy5zbG9wdm9pY2UudjEuUGxheWJhY2tFbmRlZEgAEiwKCWhlYXJ0YmVhdBgHIAEoCzIXLnNsb3B2b2ljZS52MS5IZWFydGJlYXRIABI3Cg9zcGVlY2hfcHJlcGFyZWQYCCABKAsyHC5zbG9wdm9pY2UudjEuU3BlZWNoUHJlcGFyZWRIABI1Cg5zcGVlY2hfc3RhcnRlZBgJIAEoCzIbLnNsb3B2b2ljZS52MS5TcGVlY2hTdGFydGVkSAASLQoKdHVybl9lbmRlZBgKIAEoCzIXLnNsb3B2b2ljZS52MS5UdXJuRW5kZWRIABI3Cg9pbnB1dF9kaXNjYXJkZWQYCyABKAsyHC5zbG9wdm9pY2UudjEuSW5wdXREaXNjYXJkZWRIAEIGCgRraW5kIkwKC0F1ZGlvRm9ybWF0EigKCGVuY29kaW5nGAEgASgOMhYuc2xvcHZvaWNlLnYxLkVuY29kaW5nEhMKC3NhbXBsZV9yYXRlGAIgASgFIn4KBVN0YXJ0EigKBWlucHV0GAEgASgLMhkuc2xvcHZvaWNlLnYxLkF1ZGlvRm9ybWF0EikKBm91dHB1dBgCIAEoCzIZLnNsb3B2b2ljZS52MS5BdWRpb0Zvcm1hdBIgCgRtb2RlGAMgASgOMhIuc2xvcHZvaWNlLnYxLk1vZGUiYQoFUmVhZHkSGQoRaGVhcnRiZWF0X3NlY29uZHMYASABKAUSGwoTcmVuZXdfYWZ0ZXJfc2Vjb25kcxgCIAEoBRIgChhtYXhfdW5jb25maXJtZWRfaW5wdXRfbXMYAyABKAUiGQoKSW5wdXRBdWRpbxILCgNwY20YASABKAwiDAoKRW5kT2ZJbnB1dCIOCgxEaXNjYXJkSW5wdXQiQAoOU2V0U2Vuc2l0aXZpdHkSLgoLc2Vuc2l0aXZpdHkYASABKA4yGS5zbG9wdm9pY2UudjEuU2Vuc2l0aXZpdHkiQAoMU2V0TGlzdGVuaW5nEg8KB3Byb2ZpbGUYASABKAkSDQoFbmFtZXMYAiADKAkSEAoIY29uc2VudHMYAyADKAkiIgoNU3BlZWNoU3RhcnRlZBIRCgl1dHRlcmFuY2UYASABKAMiVgoJVHVybkVuZGVkEhEKCXV0dGVyYW5jZRgBIAEoAxIfChJsYXN0X3NwZWVjaF9zYW1wbGUYAiABKANIAIgBAUIVChNfbGFzdF9zcGVlY2hfc2FtcGxlIiMKDklucHV0RGlzY2FyZGVkEhEKCXV0dGVyYW5jZRgBIAEoAyIpCg1JbnB1dFByb2dyZXNzEhgKEHJlY2VpdmVkX3NhbXBsZXMYASABKAMiYQoKVHJhbnNjcmlwdBIRCgl1dHRlcmFuY2UYASABKAMSDAoEdGV4dBgCIAEoCRINCgVmaW5hbBgDIAEoCBIjCgZkb3VidHMYBCADKAsyEy5zbG9wdm9pY2UudjEuRG91YnQiQQoFRG91YnQSDQoFd29yZHMYASABKAkSKQoGcmVhc29uGAIgASgOMhkuc2xvcHZvaWNlLnYxLkRvdWJ0UmVhc29uIjAKC0lucHV0RmFpbGVkEhEKCXV0dGVyYW5jZRgBIAEoAxIOCgZyZWFzb24YAiABKAki1gMKBVNwZWFrEhMKC3BsYXliYWNrX2lkGAEgASgJEioKBXJlcGx5GAIgASgLMhkuc2xvcHZvaWNlLnYxLlJlcGx5U291cmNlSAASMAoIcHJvZ3Jlc3MYBCABKAsyHC5zbG9wdm9pY2UudjEuUHJvZ3Jlc3NTb3VyY2VIABIwCghhcHByb3ZhbBgFIAEoCzIcLnNsb3B2b2ljZS52MS5BcHByb3ZhbFNvdXJjZUgAEjgKDGFubm91bmNlbWVudBgHIAEoCzIgLnNsb3B2b2ljZS52MS5Bbm5vdW5jZW1lbnRTb3VyY2VIABINCgV2b2ljZRgDIAEoCRIsCgdvcHRpb25zGAYgASgLMhsuc2xvcHZvaWNlLnYxLlNwZWVjaE9wdGlvbnMSDwoHcHJvZmlsZRgIIAEoCRIMCgRyYXRlGAkgASgCEj8KDnByb251bmNpYXRpb25zGAogAygLMicuc2xvcHZvaWNlLnYxLlNwZWFrLlByb251bmNpYXRpb25zRW50cnkSEAoIY29uc2VudHMYCyADKAkaNQoTUHJvbnVuY2lhdGlvbnNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBQggKBnNvdXJjZSIbCgtSZXBseVNvdXJjZRIMCgR0ZXh0GAEgASgJIjQKDlByb2dyZXNzU291cmNlEgwKBHRleHQYASABKAkSFAoMbm9fbWlsZXN0b25lGAIgASgIIh4KDkFwcHJvdmFsU291cmNlEgwKBHRleHQYASABKAkiIgoSQW5ub3VuY2VtZW50U291cmNlEgwKBHRleHQYASABKAki4QEKDVNwZWVjaE9wdGlvbnMSKgoGcHJlc2V0GAEgASgOMhouc2xvcHZvaWNlLnYxLlNwZWVjaFByZXNldBIwCgl2ZXJib3NpdHkYAiABKA4yHS5zbG9wdm9pY2UudjEuU3BlZWNoVmVyYm9zaXR5EiYKBHRvbmUYAyABKA4yGC5zbG9wdm9pY2UudjEuU3BlZWNoVG9uZRImCgRjb2RlGAQgASgOMhguc2xvcHZvaWNlLnYxLlNwZWVjaENvZGUSDQoFbmFtZXMYBSADKAkSEwoLbW9yZV9kZXRhaWwYBiABKAgiaAoOU3BlZWNoUHJlcGFyZWQSEwoLcGxheWJhY2tfaWQYASABKAkSLwoMc3BlZWNoX2NsYXNzGAIgASgOMhkuc2xvcHZvaWNlLnYxLlNwZWVjaENsYXNzEhAKCGZhbGxiYWNrGAMgASgJIlUKDFN0b3BQbGF5YmFjaxITCgtwbGF5YmFja19pZBgBIAEoCRIwCgxpbnRlcnJ1cHRpb24YAiABKAsyGi5zbG9wdm9pY2UudjEuSW50ZXJydXB0aW9uIjcKDEludGVycnVwdGlvbhIRCgl1dHRlcmFuY2UYASABKAMSFAoMc2lsZW50X2luX21zGAIgASgFIj8KEFBsYXliYWNrUHJvZ3Jlc3MSEwoLcGxheWJhY2tfaWQYASABKAkSFgoOcGxheWVkX3NhbXBsZXMYAiABKAMiLwoLU3BlZWNoQXVkaW8SEwoLcGxheWJhY2tfaWQYASABKAkSCwoDcGNtGAIgASgMImYKDVBsYXliYWNrRW5kZWQSEwoLcGxheWJhY2tfaWQYASABKAkSLwoGcmVhc29uGAIgASgOMh8uc2xvcHZvaWNlLnYxLlBsYXliYWNrRW5kUmVhc29uEg8KB2ZhaWx1cmUYAyABKAkiCwoJSGVhcnRiZWF0IhUKE0dldFJlYWRpbmVzc1JlcXVlc3QiUgoUR2V0UmVhZGluZXNzUmVzcG9uc2USDQoFcmVhZHkYASABKAgSKwoKY29tcG9uZW50cxgCIAMoCzIXLnNsb3B2b2ljZS52MS5Db21wb25lbnQiVgoJQ29tcG9uZW50EgwKBGtpbmQYASABKAkSKwoFc3RhdGUYAiABKA4yHC5zbG9wdm9pY2UudjEuQ29tcG9uZW50U3RhdGUSDgoGcmVhc29uGAMgASgJIhMKEUdldENob2ljZXNSZXF1ZXN0ImsKEkdldENob2ljZXNSZXNwb25zZRIlCgdjaG9pY2VzGAEgAygLMhQuc2xvcHZvaWNlLnYxLkNob2ljZRIuCghkZWZhdWx0cxgCIAEoCzIcLnNsb3B2b2ljZS52MS5TcG9rZW5EZWZhdWx0cyLWAQoGQ2hvaWNlEgwKBGtpbmQYASABKAkSDAoEbmFtZRgCIAEoCRINCgVtb2RlbBgDIAEoCRIQCghzZWxlY3RlZBgEIAEoCBIrCgVzdGF0ZRgFIAEoDjIcLnNsb3B2b2ljZS52MS5Db21wb25lbnRTdGF0ZRIOCgZyZWFzb24YBiABKAkSDgoGdm9pY2VzGAcgAygJEhIKCnByb25vdW5jZXMYCCABKAgSLgoLZGVzdGluYXRpb24YCSABKAsyGS5zbG9wdm9pY2UudjEuRGVzdGluYXRpb24iPQoLRGVzdGluYXRpb24SDAoEaG9zdBgBIAEoCRIPCgdyZWxheWVkGAIgASgIEg8KB2NvbnNlbnQYAyABKAkixAEKDlNwb2tlbkRlZmF1bHRzEiwKB29wdGlvbnMYASABKAsyGy5zbG9wdm9pY2UudjEuU3BlZWNoT3B0aW9ucxIxCghwcm9ncmVzcxgCIAEoDjIfLnNsb3B2b2ljZS52MS5Qcm9ncmVzc0ZyZXF1ZW5jeRIuCgtzZW5zaXRpdml0eRgDIAEoDjIZLnNsb3B2b2ljZS52MS5TZW5zaXRpdml0eRIMCgRyYXRlGAQgASgCEhMKC3F1aWV0X2hvdXJzGAUgASgJKjwKCEVuY29kaW5nEhgKFEVOQ09ESU5HX1VOU1BFQ0lGSUVEEAASFgoSRU5DT0RJTkdfUENNX1MxNkxFEAEqXAoETW9kZRIUChBNT0RFX1VOU1BFQ0lGSUVEEAASFQoRTU9ERV9QVVNIX1RPX1RBTEsQARITCg9NT0RFX0hBTkRTX0ZSRUUQAhISCg5NT0RFX0RJQ1RBVElPThADKoIBCgtTZW5zaXRpdml0eRIbChdTRU5TSVRJVklUWV9VTlNQRUNJRklFRBAAEhMKD1NFTlNJVElWSVRZX09GRhABEhMKD1NFTlNJVElWSVRZX0xPVxACEhYKElNFTlNJVElWSVRZX05PUk1BTBADEhQKEFNFTlNJVElWSVRZX0hJR0gQBCp8CgtEb3VidFJlYXNvbhIcChhET1VCVF9SRUFTT05fVU5TUEVDSUZJRUQQABIYChRET1VCVF9SRUFTT05fVU5DTEVBUhABEhoKFkRPVUJUX1JFQVNPTl9DT1JSRUNURUQQAhIZChVET1VCVF9SRUFTT05fQ1JJVElDQUwQAyqjAQoMU3BlZWNoUHJlc2V0Eh0KGVNQRUVDSF9QUkVTRVRfVU5TUEVDSUZJRUQQABIZChVTUEVFQ0hfUFJFU0VUX0NPTkNJU0UQARIXChNTUEVFQ0hfUFJFU0VUX0NPQUNIEAISIQodU1BFRUNIX1BSRVNFVF9QQUlSX1BST0dSQU1NRVIQAxIdChlTUEVFQ0hfUFJFU0VUX1NUQVRVU19PTkxZEAQqiwEKD1NwZWVjaFZlcmJvc2l0eRIgChxTUEVFQ0hfVkVSQk9TSVRZX1VOU1BFQ0lGSUVEEAASGgoWU1BFRUNIX1ZFUkJPU0lUWV9CUklFRhABEhsKF1NQRUVDSF9WRVJCT1NJVFlfTk9STUFMEAISHQoZU1BFRUNIX1ZFUkJPU0lUWV9ERVRBSUxFRBADKnQKClNwZWVjaFRvbmUSGwoXU1BFRUNIX1RPTkVfVU5TUEVDSUZJRUQQABIXChNTUEVFQ0hfVE9ORV9ORVVUUkFMEAESGAoUU1BFRUNIX1RPTkVfRlJJRU5ETFkQAhIWChJTUEVFQ0hfVE9ORV9GT1JNQUwQAypZCgpTcGVlY2hDb2RlEhsKF1NQRUVDSF9DT0RFX1VOU1BFQ0lGSUVEEAASEwoPU1BFRUNIX0NPREVfQ1VFEAESGQoVU1BFRUNIX0NPREVfREVTQ1JJQkVEEAIq/gEKC1NwZWVjaENsYXNzEhwKGFNQRUVDSF9DTEFTU19VTlNQRUNJRklFRBAAEhUKEVNQRUVDSF9DTEFTU19OT05FEAESGQoVU1BFRUNIX0NMQVNTX0RFQ0lTSU9OEAISGAoUU1BFRUNIX0NMQVNTX0ZBSUxVUkUQAxIYChRTUEVFQ0hfQ0xBU1NfQkxPQ0tFUhAEEhgKFFNQRUVDSF9DTEFTU19XQVJOSU5HEAUSGgoWU1BFRUNIX0NMQVNTX01JTEVTVE9ORRAGEhYKElNQRUVDSF9DTEFTU19SRVBMWRAHEh0KGVNQRUVDSF9DTEFTU19BTk5PVU5DRU1FTlQQCCrAAQoRUGxheWJhY2tFbmRSZWFzb24SIwofUExBWUJBQ0tfRU5EX1JFQVNPTl9VTlNQRUNJRklFRBAAEiAKHFBMQVlCQUNLX0VORF9SRUFTT05fRklOSVNIRUQQARIfChtQTEFZQkFDS19FTkRfUkVBU09OX1NUT1BQRUQQAhIjCh9QTEFZQkFDS19FTkRfUkVBU09OX0lOVEVSUlVQVEVEEAMSHgoaUExBWUJBQ0tfRU5EX1JFQVNPTl9GQUlMRUQQBCqnAQoOQ29tcG9uZW50U3RhdGUSHwobQ09NUE9ORU5UX1NUQVRFX1VOU1BFQ0lGSUVEEAASIAocQ09NUE9ORU5UX1NUQVRFX1VOQ09ORklHVVJFRBABEhsKF0NPTVBPTkVOVF9TVEFURV9MT0FESU5HEAISGQoVQ09NUE9ORU5UX1NUQVRFX1JFQURZEAMSGgoWQ09NUE9ORU5UX1NUQVRFX0ZBSUxFRBAEKpIBChFQcm9ncmVzc0ZyZXF1ZW5jeRIiCh5QUk9HUkVTU19GUkVRVUVOQ1lfVU5TUEVDSUZJRUQQABIgChxQUk9HUkVTU19GUkVRVUVOQ1lfSU1QT1JUQU5UEAESGwoXUFJPR1JFU1NfRlJFUVVFTkNZX1NPTUUQAhIaChZQUk9HUkVTU19GUkVRVUVOQ1lfQUxMEAMyhQIKDFZvaWNlU2VydmljZRJNCghDb252ZXJzZRIdLnNsb3B2b2ljZS52MS5Db252ZXJzZVJlcXVlc3QaHi5zbG9wdm9pY2UudjEuQ29udmVyc2VSZXNwb25zZSgBMAESVQoMR2V0UmVhZGluZXNzEiEuc2xvcHZvaWNlLnYxLkdldFJlYWRpbmVzc1JlcXVlc3QaIi5zbG9wdm9pY2UudjEuR2V0UmVhZGluZXNzUmVzcG9uc2USTwoKR2V0Q2hvaWNlcxIfLnNsb3B2b2ljZS52MS5HZXRDaG9pY2VzUmVxdWVzdBogLnNsb3B2b2ljZS52MS5HZXRDaG9pY2VzUmVzcG9uc2VCS1pJZ2l0aHViLmNvbS9sb3dhYS9zbG9wLWZhY3Rvcnkvc2xvcC12b2ljZS9hcGkvZ2VuL3Nsb3B2b2ljZS92MTtzbG9wdm9pY2V2MWIGcHJvdG8z");
+  fileDesc("ChhzbG9wdm9pY2UvdjEvdm9pY2UucHJvdG8SDHNsb3B2b2ljZS52MSL3BAoPQ29udmVyc2VSZXF1ZXN0EiQKBXN0YXJ0GAEgASgLMhMuc2xvcHZvaWNlLnYxLlN0YXJ0SAASLwoLaW5wdXRfYXVkaW8YAiABKAsyGC5zbG9wdm9pY2UudjEuSW5wdXRBdWRpb0gAEjAKDGVuZF9vZl9pbnB1dBgDIAEoCzIYLnNsb3B2b2ljZS52MS5FbmRPZklucHV0SAASJAoFc3BlYWsYBCABKAsyEy5zbG9wdm9pY2UudjEuU3BlYWtIABIzCg1zdG9wX3BsYXliYWNrGAUgASgLMhouc2xvcHZvaWNlLnYxLlN0b3BQbGF5YmFja0gAEjsKEXBsYXliYWNrX3Byb2dyZXNzGAYgASgLMh4uc2xvcHZvaWNlLnYxLlBsYXliYWNrUHJvZ3Jlc3NIABIsCgloZWFydGJlYXQYByABKAsyFy5zbG9wdm9pY2UudjEuSGVhcnRiZWF0SAASMwoNZGlzY2FyZF9pbnB1dBgIIAEoCzIaLnNsb3B2b2ljZS52MS5EaXNjYXJkSW5wdXRIABIzCg1zZXRfbGlzdGVuaW5nGAogASgLMhouc2xvcHZvaWNlLnYxLlNldExpc3RlbmluZ0gAEjcKD3NldF9zZW5zaXRpdml0eRgJIAEoCzIcLnNsb3B2b2ljZS52MS5TZXRTZW5zaXRpdml0eUgAEjkKEHBsYXliYWNrX2F1ZGlibGUYCyABKAsyHS5zbG9wdm9pY2UudjEuUGxheWJhY2tBdWRpYmxlSAASLwoLdHVybl9yZXBvcnQYDCABKAsyGC5zbG9wdm9pY2UudjEuVHVyblJlcG9ydEgAQgYKBGtpbmQiygQKEENvbnZlcnNlUmVzcG9uc2USJAoFcmVhZHkYASABKAsyEy5zbG9wdm9pY2UudjEuUmVhZHlIABI1Cg5pbnB1dF9wcm9ncmVzcxgCIAEoCzIbLnNsb3B2b2ljZS52MS5JbnB1dFByb2dyZXNzSAASLgoKdHJhbnNjcmlwdBgDIAEoCzIYLnNsb3B2b2ljZS52MS5UcmFuc2NyaXB0SAASMQoMaW5wdXRfZmFpbGVkGAQgASgLMhkuc2xvcHZvaWNlLnYxLklucHV0RmFpbGVkSAASMQoMc3BlZWNoX2F1ZGlvGAUgASgLMhkuc2xvcHZvaWNlLnYxLlNwZWVjaEF1ZGlvSAASNQoOcGxheWJhY2tfZW5kZWQYBiABKAsyGy5zbG9wdm9pY2UudjEuUGxheWJhY2tFbmRlZEgAEiwKCWhlYXJ0YmVhdBgHIAEoCzIXLnNsb3B2b2ljZS52MS5IZWFydGJlYXRIABI3Cg9zcGVlY2hfcHJlcGFyZWQYCCABKAsyHC5zbG9wdm9pY2UudjEuU3BlZWNoUHJlcGFyZWRIABI1Cg5zcGVlY2hfc3RhcnRlZBgJIAEoCzIbLnNsb3B2b2ljZS52MS5TcGVlY2hTdGFydGVkSAASLQoKdHVybl9lbmRlZBgKIAEoCzIXLnNsb3B2b2ljZS52MS5UdXJuRW5kZWRIABI3Cg9pbnB1dF9kaXNjYXJkZWQYCyABKAsyHC5zbG9wdm9pY2UudjEuSW5wdXREaXNjYXJkZWRIAEIGCgRraW5kIkwKC0F1ZGlvRm9ybWF0EigKCGVuY29kaW5nGAEgASgOMhYuc2xvcHZvaWNlLnYxLkVuY29kaW5nEhMKC3NhbXBsZV9yYXRlGAIgASgFIqgBCgVTdGFydBIoCgVpbnB1dBgBIAEoCzIZLnNsb3B2b2ljZS52MS5BdWRpb0Zvcm1hdBIpCgZvdXRwdXQYAiABKAsyGS5zbG9wdm9pY2UudjEuQXVkaW9Gb3JtYXQSIAoEbW9kZRgDIAEoDjISLnNsb3B2b2ljZS52MS5Nb2RlEigKBnJlYXNvbhgEIAEoDjIYLnNsb3B2b2ljZS52MS5PcGVuUmVhc29uIngKBVJlYWR5EhkKEWhlYXJ0YmVhdF9zZWNvbmRzGAEgASgFEhsKE3JlbmV3X2FmdGVyX3NlY29uZHMYAiABKAUSIAoYbWF4X3VuY29uZmlybWVkX2lucHV0X21zGAMgASgFEhUKDXRha2VzX3RpbWluZ3MYBCABKAgiGQoKSW5wdXRBdWRpbxILCgNwY20YASABKAwiDAoKRW5kT2ZJbnB1dCIOCgxEaXNjYXJkSW5wdXQiQAoOU2V0U2Vuc2l0aXZpdHkSLgoLc2Vuc2l0aXZpdHkYASABKA4yGS5zbG9wdm9pY2UudjEuU2Vuc2l0aXZpdHkiQAoMU2V0TGlzdGVuaW5nEg8KB3Byb2ZpbGUYASABKAkSDQoFbmFtZXMYAiADKAkSEAoIY29uc2VudHMYAyADKAkiIgoNU3BlZWNoU3RhcnRlZBIRCgl1dHRlcmFuY2UYASABKAMiVgoJVHVybkVuZGVkEhEKCXV0dGVyYW5jZRgBIAEoAxIfChJsYXN0X3NwZWVjaF9zYW1wbGUYAiABKANIAIgBAUIVChNfbGFzdF9zcGVlY2hfc2FtcGxlIiMKDklucHV0RGlzY2FyZGVkEhEKCXV0dGVyYW5jZRgBIAEoAyIpCg1JbnB1dFByb2dyZXNzEhgKEHJlY2VpdmVkX3NhbXBsZXMYASABKAMiYQoKVHJhbnNjcmlwdBIRCgl1dHRlcmFuY2UYASABKAMSDAoEdGV4dBgCIAEoCRINCgVmaW5hbBgDIAEoCBIjCgZkb3VidHMYBCADKAsyEy5zbG9wdm9pY2UudjEuRG91YnQiQQoFRG91YnQSDQoFd29yZHMYASABKAkSKQoGcmVhc29uGAIgASgOMhkuc2xvcHZvaWNlLnYxLkRvdWJ0UmVhc29uIjAKC0lucHV0RmFpbGVkEhEKCXV0dGVyYW5jZRgBIAEoAxIOCgZyZWFzb24YAiABKAki1gMKBVNwZWFrEhMKC3BsYXliYWNrX2lkGAEgASgJEioKBXJlcGx5GAIgASgLMhkuc2xvcHZvaWNlLnYxLlJlcGx5U291cmNlSAASMAoIcHJvZ3Jlc3MYBCABKAsyHC5zbG9wdm9pY2UudjEuUHJvZ3Jlc3NTb3VyY2VIABIwCghhcHByb3ZhbBgFIAEoCzIcLnNsb3B2b2ljZS52MS5BcHByb3ZhbFNvdXJjZUgAEjgKDGFubm91bmNlbWVudBgHIAEoCzIgLnNsb3B2b2ljZS52MS5Bbm5vdW5jZW1lbnRTb3VyY2VIABINCgV2b2ljZRgDIAEoCRIsCgdvcHRpb25zGAYgASgLMhsuc2xvcHZvaWNlLnYxLlNwZWVjaE9wdGlvbnMSDwoHcHJvZmlsZRgIIAEoCRIMCgRyYXRlGAkgASgCEj8KDnByb251bmNpYXRpb25zGAogAygLMicuc2xvcHZvaWNlLnYxLlNwZWFrLlByb251bmNpYXRpb25zRW50cnkSEAoIY29uc2VudHMYCyADKAkaNQoTUHJvbnVuY2lhdGlvbnNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBQggKBnNvdXJjZSIbCgtSZXBseVNvdXJjZRIMCgR0ZXh0GAEgASgJIjQKDlByb2dyZXNzU291cmNlEgwKBHRleHQYASABKAkSFAoMbm9fbWlsZXN0b25lGAIgASgIIh4KDkFwcHJvdmFsU291cmNlEgwKBHRleHQYASABKAkiIgoSQW5ub3VuY2VtZW50U291cmNlEgwKBHRleHQYASABKAki4QEKDVNwZWVjaE9wdGlvbnMSKgoGcHJlc2V0GAEgASgOMhouc2xvcHZvaWNlLnYxLlNwZWVjaFByZXNldBIwCgl2ZXJib3NpdHkYAiABKA4yHS5zbG9wdm9pY2UudjEuU3BlZWNoVmVyYm9zaXR5EiYKBHRvbmUYAyABKA4yGC5zbG9wdm9pY2UudjEuU3BlZWNoVG9uZRImCgRjb2RlGAQgASgOMhguc2xvcHZvaWNlLnYxLlNwZWVjaENvZGUSDQoFbmFtZXMYBSADKAkSEwoLbW9yZV9kZXRhaWwYBiABKAgiaAoOU3BlZWNoUHJlcGFyZWQSEwoLcGxheWJhY2tfaWQYASABKAkSLwoMc3BlZWNoX2NsYXNzGAIgASgOMhkuc2xvcHZvaWNlLnYxLlNwZWVjaENsYXNzEhAKCGZhbGxiYWNrGAMgASgJIlUKDFN0b3BQbGF5YmFjaxITCgtwbGF5YmFja19pZBgBIAEoCRIwCgxpbnRlcnJ1cHRpb24YAiABKAsyGi5zbG9wdm9pY2UudjEuSW50ZXJydXB0aW9uIjcKDEludGVycnVwdGlvbhIRCgl1dHRlcmFuY2UYASABKAMSFAoMc2lsZW50X2luX21zGAIgASgFIj8KEFBsYXliYWNrUHJvZ3Jlc3MSEwoLcGxheWJhY2tfaWQYASABKAkSFgoOcGxheWVkX3NhbXBsZXMYAiABKAMiOAoPUGxheWJhY2tBdWRpYmxlEhMKC3BsYXliYWNrX2lkGAEgASgJEhAKCGFmdGVyX21zGAIgASgFIvkBCgpUdXJuUmVwb3J0EiEKBWlucHV0GAEgASgOMhIuc2xvcHZvaWNlLnYxLk1vZGUSKgoHb3V0Y29tZRgCIAEoDjIZLnNsb3B2b2ljZS52MS5UdXJuT3V0Y29tZRIgChNzcGVlY2hfdG9fcHJvbXB0X21zGAMgASgFSACIAQESGgoNYWdlbnRfd2FpdF9tcxgEIAEoBUgBiAEBEh4KEXJlcGx5X3RvX2F1ZGlvX21zGAUgASgFSAKIAQFCFgoUX3NwZWVjaF90b19wcm9tcHRfbXNCEAoOX2FnZW50X3dhaXRfbXNCFAoSX3JlcGx5X3RvX2F1ZGlvX21zIi8KC1NwZWVjaEF1ZGlvEhMKC3BsYXliYWNrX2lkGAEgASgJEgsKA3BjbRgCIAEoDCJmCg1QbGF5YmFja0VuZGVkEhMKC3BsYXliYWNrX2lkGAEgASgJEi8KBnJlYXNvbhgCIAEoDjIfLnNsb3B2b2ljZS52MS5QbGF5YmFja0VuZFJlYXNvbhIPCgdmYWlsdXJlGAMgASgJIgsKCUhlYXJ0YmVhdCIVChNHZXRSZWFkaW5lc3NSZXF1ZXN0IlIKFEdldFJlYWRpbmVzc1Jlc3BvbnNlEg0KBXJlYWR5GAEgASgIEisKCmNvbXBvbmVudHMYAiADKAsyFy5zbG9wdm9pY2UudjEuQ29tcG9uZW50IlYKCUNvbXBvbmVudBIMCgRraW5kGAEgASgJEisKBXN0YXRlGAIgASgOMhwuc2xvcHZvaWNlLnYxLkNvbXBvbmVudFN0YXRlEg4KBnJlYXNvbhgDIAEoCSITChFHZXRDaG9pY2VzUmVxdWVzdCJrChJHZXRDaG9pY2VzUmVzcG9uc2USJQoHY2hvaWNlcxgBIAMoCzIULnNsb3B2b2ljZS52MS5DaG9pY2USLgoIZGVmYXVsdHMYAiABKAsyHC5zbG9wdm9pY2UudjEuU3Bva2VuRGVmYXVsdHMi1gEKBkNob2ljZRIMCgRraW5kGAEgASgJEgwKBG5hbWUYAiABKAkSDQoFbW9kZWwYAyABKAkSEAoIc2VsZWN0ZWQYBCABKAgSKwoFc3RhdGUYBSABKA4yHC5zbG9wdm9pY2UudjEuQ29tcG9uZW50U3RhdGUSDgoGcmVhc29uGAYgASgJEg4KBnZvaWNlcxgHIAMoCRISCgpwcm9ub3VuY2VzGAggASgIEi4KC2Rlc3RpbmF0aW9uGAkgASgLMhkuc2xvcHZvaWNlLnYxLkRlc3RpbmF0aW9uIj0KC0Rlc3RpbmF0aW9uEgwKBGhvc3QYASABKAkSDwoHcmVsYXllZBgCIAEoCBIPCgdjb25zZW50GAMgASgJIsQBCg5TcG9rZW5EZWZhdWx0cxIsCgdvcHRpb25zGAEgASgLMhsuc2xvcHZvaWNlLnYxLlNwZWVjaE9wdGlvbnMSMQoIcHJvZ3Jlc3MYAiABKA4yHy5zbG9wdm9pY2UudjEuUHJvZ3Jlc3NGcmVxdWVuY3kSLgoLc2Vuc2l0aXZpdHkYAyABKA4yGS5zbG9wdm9pY2UudjEuU2Vuc2l0aXZpdHkSDAoEcmF0ZRgEIAEoAhITCgtxdWlldF9ob3VycxgFIAEoCSo8CghFbmNvZGluZxIYChRFTkNPRElOR19VTlNQRUNJRklFRBAAEhYKEkVOQ09ESU5HX1BDTV9TMTZMRRABKlwKBE1vZGUSFAoQTU9ERV9VTlNQRUNJRklFRBAAEhUKEU1PREVfUFVTSF9UT19UQUxLEAESEwoPTU9ERV9IQU5EU19GUkVFEAISEgoOTU9ERV9ESUNUQVRJT04QAypzCgpPcGVuUmVhc29uEhsKF09QRU5fUkVBU09OX1VOU1BFQ0lGSUVEEAASFQoRT1BFTl9SRUFTT05fRklSU1QQARIXChNPUEVOX1JFQVNPTl9SRU5FV0FMEAISGAoUT1BFTl9SRUFTT05fUkVDT1ZFUlkQAyqCAQoLU2Vuc2l0aXZpdHkSGwoXU0VOU0lUSVZJVFlfVU5TUEVDSUZJRUQQABITCg9TRU5TSVRJVklUWV9PRkYQARITCg9TRU5TSVRJVklUWV9MT1cQAhIWChJTRU5TSVRJVklUWV9OT1JNQUwQAxIUChBTRU5TSVRJVklUWV9ISUdIEAQqfAoLRG91YnRSZWFzb24SHAoYRE9VQlRfUkVBU09OX1VOU1BFQ0lGSUVEEAASGAoURE9VQlRfUkVBU09OX1VOQ0xFQVIQARIaChZET1VCVF9SRUFTT05fQ09SUkVDVEVEEAISGQoVRE9VQlRfUkVBU09OX0NSSVRJQ0FMEAMqowEKDFNwZWVjaFByZXNldBIdChlTUEVFQ0hfUFJFU0VUX1VOU1BFQ0lGSUVEEAASGQoVU1BFRUNIX1BSRVNFVF9DT05DSVNFEAESFwoTU1BFRUNIX1BSRVNFVF9DT0FDSBACEiEKHVNQRUVDSF9QUkVTRVRfUEFJUl9QUk9HUkFNTUVSEAMSHQoZU1BFRUNIX1BSRVNFVF9TVEFUVVNfT05MWRAEKosBCg9TcGVlY2hWZXJib3NpdHkSIAocU1BFRUNIX1ZFUkJPU0lUWV9VTlNQRUNJRklFRBAAEhoKFlNQRUVDSF9WRVJCT1NJVFlfQlJJRUYQARIbChdTUEVFQ0hfVkVSQk9TSVRZX05PUk1BTBACEh0KGVNQRUVDSF9WRVJCT1NJVFlfREVUQUlMRUQQAyp0CgpTcGVlY2hUb25lEhsKF1NQRUVDSF9UT05FX1VOU1BFQ0lGSUVEEAASFwoTU1BFRUNIX1RPTkVfTkVVVFJBTBABEhgKFFNQRUVDSF9UT05FX0ZSSUVORExZEAISFgoSU1BFRUNIX1RPTkVfRk9STUFMEAMqWQoKU3BlZWNoQ29kZRIbChdTUEVFQ0hfQ09ERV9VTlNQRUNJRklFRBAAEhMKD1NQRUVDSF9DT0RFX0NVRRABEhkKFVNQRUVDSF9DT0RFX0RFU0NSSUJFRBACKv4BCgtTcGVlY2hDbGFzcxIcChhTUEVFQ0hfQ0xBU1NfVU5TUEVDSUZJRUQQABIVChFTUEVFQ0hfQ0xBU1NfTk9ORRABEhkKFVNQRUVDSF9DTEFTU19ERUNJU0lPThACEhgKFFNQRUVDSF9DTEFTU19GQUlMVVJFEAMSGAoUU1BFRUNIX0NMQVNTX0JMT0NLRVIQBBIYChRTUEVFQ0hfQ0xBU1NfV0FSTklORxAFEhoKFlNQRUVDSF9DTEFTU19NSUxFU1RPTkUQBhIWChJTUEVFQ0hfQ0xBU1NfUkVQTFkQBxIdChlTUEVFQ0hfQ0xBU1NfQU5OT1VOQ0VNRU5UEAgqoQEKC1R1cm5PdXRjb21lEhwKGFRVUk5fT1VUQ09NRV9VTlNQRUNJRklFRBAAEhcKE1RVUk5fT1VUQ09NRV9TUE9LRU4QARIdChlUVVJOX09VVENPTUVfQVdBSVRFRF9VU0VSEAISHwobVFVSTl9PVVRDT01FX0FXQUlURURfU1BFRUNIEAMSGwoXVFVSTl9PVVRDT01FX05PVF9TUE9LRU4QBCrAAQoRUGxheWJhY2tFbmRSZWFzb24SIwofUExBWUJBQ0tfRU5EX1JFQVNPTl9VTlNQRUNJRklFRBAAEiAKHFBMQVlCQUNLX0VORF9SRUFTT05fRklOSVNIRUQQARIfChtQTEFZQkFDS19FTkRfUkVBU09OX1NUT1BQRUQQAhIjCh9QTEFZQkFDS19FTkRfUkVBU09OX0lOVEVSUlVQVEVEEAMSHgoaUExBWUJBQ0tfRU5EX1JFQVNPTl9GQUlMRUQQBCqnAQoOQ29tcG9uZW50U3RhdGUSHwobQ09NUE9ORU5UX1NUQVRFX1VOU1BFQ0lGSUVEEAASIAocQ09NUE9ORU5UX1NUQVRFX1VOQ09ORklHVVJFRBABEhsKF0NPTVBPTkVOVF9TVEFURV9MT0FESU5HEAISGQoVQ09NUE9ORU5UX1NUQVRFX1JFQURZEAMSGgoWQ09NUE9ORU5UX1NUQVRFX0ZBSUxFRBAEKpIBChFQcm9ncmVzc0ZyZXF1ZW5jeRIiCh5QUk9HUkVTU19GUkVRVUVOQ1lfVU5TUEVDSUZJRUQQABIgChxQUk9HUkVTU19GUkVRVUVOQ1lfSU1QT1JUQU5UEAESGwoXUFJPR1JFU1NfRlJFUVVFTkNZX1NPTUUQAhIaChZQUk9HUkVTU19GUkVRVUVOQ1lfQUxMEAMyhQIKDFZvaWNlU2VydmljZRJNCghDb252ZXJzZRIdLnNsb3B2b2ljZS52MS5Db252ZXJzZVJlcXVlc3QaHi5zbG9wdm9pY2UudjEuQ29udmVyc2VSZXNwb25zZSgBMAESVQoMR2V0UmVhZGluZXNzEiEuc2xvcHZvaWNlLnYxLkdldFJlYWRpbmVzc1JlcXVlc3QaIi5zbG9wdm9pY2UudjEuR2V0UmVhZGluZXNzUmVzcG9uc2USTwoKR2V0Q2hvaWNlcxIfLnNsb3B2b2ljZS52MS5HZXRDaG9pY2VzUmVxdWVzdBogLnNsb3B2b2ljZS52MS5HZXRDaG9pY2VzUmVzcG9uc2VCS1pJZ2l0aHViLmNvbS9sb3dhYS9zbG9wLWZhY3Rvcnkvc2xvcC12b2ljZS9hcGkvZ2VuL3Nsb3B2b2ljZS92MTtzbG9wdm9pY2V2MWIGcHJvdG8z");
 
 /**
  * ConverseRequest is one message from the browser. Start comes first, once.
@@ -85,6 +85,18 @@ export type ConverseRequest = Message<"slopvoice.v1.ConverseRequest"> & {
      */
     value: SetSensitivity;
     case: "setSensitivity";
+  } | {
+    /**
+     * @generated from field: slopvoice.v1.PlaybackAudible playback_audible = 11;
+     */
+    value: PlaybackAudible;
+    case: "playbackAudible";
+  } | {
+    /**
+     * @generated from field: slopvoice.v1.TurnReport turn_report = 12;
+     */
+    value: TurnReport;
+    case: "turnReport";
   } | { case: undefined; value?: undefined };
 };
 
@@ -228,6 +240,11 @@ export type Start = Message<"slopvoice.v1.Start"> & {
    * @generated from field: slopvoice.v1.Mode mode = 3;
    */
   mode: Mode;
+
+  /**
+   * @generated from field: slopvoice.v1.OpenReason reason = 4;
+   */
+  reason: OpenReason;
 };
 
 /**
@@ -264,6 +281,14 @@ export type Ready = Message<"slopvoice.v1.Ready"> & {
    * @generated from field: int32 max_unconfirmed_input_ms = 3;
    */
   maxUnconfirmedInputMs: number;
+
+  /**
+   * The server takes PlaybackAudible and TurnReport. An older one would end
+   * the stream over them.
+   *
+   * @generated from field: bool takes_timings = 4;
+   */
+  takesTimings: boolean;
 };
 
 /**
@@ -919,6 +944,82 @@ export const PlaybackProgressSchema: GenMessage<PlaybackProgress> = /*@__PURE__*
   messageDesc(file_slopvoice_v1_voice, 26);
 
 /**
+ * PlaybackAudible says when the user began to hear a playback, for the
+ * server's metrics. It is left out if other speech was in the way.
+ *
+ * @generated from message slopvoice.v1.PlaybackAudible
+ */
+export type PlaybackAudible = Message<"slopvoice.v1.PlaybackAudible"> & {
+  /**
+   * @generated from field: string playback_id = 1;
+   */
+  playbackId: string;
+
+  /**
+   * Since the client sent Speak. It includes what the device takes to sound.
+   *
+   * @generated from field: int32 after_ms = 2;
+   */
+  afterMs: number;
+};
+
+/**
+ * Describes the message slopvoice.v1.PlaybackAudible.
+ * Use `create(PlaybackAudibleSchema)` to create a new message.
+ */
+export const PlaybackAudibleSchema: GenMessage<PlaybackAudible> = /*@__PURE__*/
+  messageDesc(file_slopvoice_v1_voice, 27);
+
+/**
+ * TurnReport is how long a spoken prompt's turn took on the client's own
+ * clock, for the server's metrics. It says nothing of which turn it was.
+ *
+ * @generated from message slopvoice.v1.TurnReport
+ */
+export type TurnReport = Message<"slopvoice.v1.TurnReport"> & {
+  /**
+   * PUSH_TO_TALK or HANDS_FREE.
+   *
+   * @generated from field: slopvoice.v1.Mode input = 1;
+   */
+  input: Mode;
+
+  /**
+   * @generated from field: slopvoice.v1.TurnOutcome outcome = 2;
+   */
+  outcome: TurnOutcome;
+
+  /**
+   * From the last spoken sound to sending the prompt. Like the rest it is
+   * unset if it isn't known.
+   *
+   * @generated from field: optional int32 speech_to_prompt_ms = 3;
+   */
+  speechToPromptMs?: number | undefined;
+
+  /**
+   * From there to having the whole reply.
+   *
+   * @generated from field: optional int32 agent_wait_ms = 4;
+   */
+  agentWaitMs?: number | undefined;
+
+  /**
+   * From there to the user hearing it.
+   *
+   * @generated from field: optional int32 reply_to_audio_ms = 5;
+   */
+  replyToAudioMs?: number | undefined;
+};
+
+/**
+ * Describes the message slopvoice.v1.TurnReport.
+ * Use `create(TurnReportSchema)` to create a new message.
+ */
+export const TurnReportSchema: GenMessage<TurnReport> = /*@__PURE__*/
+  messageDesc(file_slopvoice_v1_voice, 28);
+
+/**
  * @generated from message slopvoice.v1.SpeechAudio
  */
 export type SpeechAudio = Message<"slopvoice.v1.SpeechAudio"> & {
@@ -938,7 +1039,7 @@ export type SpeechAudio = Message<"slopvoice.v1.SpeechAudio"> & {
  * Use `create(SpeechAudioSchema)` to create a new message.
  */
 export const SpeechAudioSchema: GenMessage<SpeechAudio> = /*@__PURE__*/
-  messageDesc(file_slopvoice_v1_voice, 27);
+  messageDesc(file_slopvoice_v1_voice, 29);
 
 /**
  * PlaybackEnded is the last message about a playback.
@@ -970,7 +1071,7 @@ export type PlaybackEnded = Message<"slopvoice.v1.PlaybackEnded"> & {
  * Use `create(PlaybackEndedSchema)` to create a new message.
  */
 export const PlaybackEndedSchema: GenMessage<PlaybackEnded> = /*@__PURE__*/
-  messageDesc(file_slopvoice_v1_voice, 28);
+  messageDesc(file_slopvoice_v1_voice, 30);
 
 /**
  * Heartbeat says the sender is still there.
@@ -985,7 +1086,7 @@ export type Heartbeat = Message<"slopvoice.v1.Heartbeat"> & {
  * Use `create(HeartbeatSchema)` to create a new message.
  */
 export const HeartbeatSchema: GenMessage<Heartbeat> = /*@__PURE__*/
-  messageDesc(file_slopvoice_v1_voice, 29);
+  messageDesc(file_slopvoice_v1_voice, 31);
 
 /**
  * @generated from message slopvoice.v1.GetReadinessRequest
@@ -998,7 +1099,7 @@ export type GetReadinessRequest = Message<"slopvoice.v1.GetReadinessRequest"> & 
  * Use `create(GetReadinessRequestSchema)` to create a new message.
  */
 export const GetReadinessRequestSchema: GenMessage<GetReadinessRequest> = /*@__PURE__*/
-  messageDesc(file_slopvoice_v1_voice, 30);
+  messageDesc(file_slopvoice_v1_voice, 32);
 
 /**
  * @generated from message slopvoice.v1.GetReadinessResponse
@@ -1020,7 +1121,7 @@ export type GetReadinessResponse = Message<"slopvoice.v1.GetReadinessResponse"> 
  * Use `create(GetReadinessResponseSchema)` to create a new message.
  */
 export const GetReadinessResponseSchema: GenMessage<GetReadinessResponse> = /*@__PURE__*/
-  messageDesc(file_slopvoice_v1_voice, 31);
+  messageDesc(file_slopvoice_v1_voice, 33);
 
 /**
  * @generated from message slopvoice.v1.Component
@@ -1051,7 +1152,7 @@ export type Component = Message<"slopvoice.v1.Component"> & {
  * Use `create(ComponentSchema)` to create a new message.
  */
 export const ComponentSchema: GenMessage<Component> = /*@__PURE__*/
-  messageDesc(file_slopvoice_v1_voice, 32);
+  messageDesc(file_slopvoice_v1_voice, 34);
 
 /**
  * @generated from message slopvoice.v1.GetChoicesRequest
@@ -1064,7 +1165,7 @@ export type GetChoicesRequest = Message<"slopvoice.v1.GetChoicesRequest"> & {
  * Use `create(GetChoicesRequestSchema)` to create a new message.
  */
 export const GetChoicesRequestSchema: GenMessage<GetChoicesRequest> = /*@__PURE__*/
-  messageDesc(file_slopvoice_v1_voice, 33);
+  messageDesc(file_slopvoice_v1_voice, 35);
 
 /**
  * @generated from message slopvoice.v1.GetChoicesResponse
@@ -1089,7 +1190,7 @@ export type GetChoicesResponse = Message<"slopvoice.v1.GetChoicesResponse"> & {
  * Use `create(GetChoicesResponseSchema)` to create a new message.
  */
 export const GetChoicesResponseSchema: GenMessage<GetChoicesResponse> = /*@__PURE__*/
-  messageDesc(file_slopvoice_v1_voice, 34);
+  messageDesc(file_slopvoice_v1_voice, 36);
 
 /**
  * @generated from message slopvoice.v1.Choice
@@ -1158,7 +1259,7 @@ export type Choice = Message<"slopvoice.v1.Choice"> & {
  * Use `create(ChoiceSchema)` to create a new message.
  */
 export const ChoiceSchema: GenMessage<Choice> = /*@__PURE__*/
-  messageDesc(file_slopvoice_v1_voice, 35);
+  messageDesc(file_slopvoice_v1_voice, 37);
 
 /**
  * @generated from message slopvoice.v1.Destination
@@ -1192,7 +1293,7 @@ export type Destination = Message<"slopvoice.v1.Destination"> & {
  * Use `create(DestinationSchema)` to create a new message.
  */
 export const DestinationSchema: GenMessage<Destination> = /*@__PURE__*/
-  messageDesc(file_slopvoice_v1_voice, 36);
+  messageDesc(file_slopvoice_v1_voice, 38);
 
 /**
  * SpokenDefaults are how a new conversation starts out. One that is blank, 0
@@ -1234,7 +1335,7 @@ export type SpokenDefaults = Message<"slopvoice.v1.SpokenDefaults"> & {
  * Use `create(SpokenDefaultsSchema)` to create a new message.
  */
 export const SpokenDefaultsSchema: GenMessage<SpokenDefaults> = /*@__PURE__*/
-  messageDesc(file_slopvoice_v1_voice, 37);
+  messageDesc(file_slopvoice_v1_voice, 39);
 
 /**
  * @generated from enum slopvoice.v1.Encoding
@@ -1317,6 +1418,54 @@ export const ModeSchema: GenEnum<Mode> = /*@__PURE__*/
   enumDesc(file_slopvoice_v1_voice, 1);
 
 /**
+ * OpenReason is why the client opens a stream. The server only counts them.
+ *
+ * @generated from enum slopvoice.v1.OpenReason
+ */
+export const OpenReason = {
+  /**
+   * As FIRST.
+   *
+   * @generated from enum value: OPEN_REASON_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED: 0,
+
+  /**
+   * A session begins.
+   *
+   * @generated from enum value: OPEN_REASON_FIRST = 1;
+   */
+  FIRST: 1,
+
+  /**
+   * The last stream's time is nearly up.
+   *
+   * @generated from enum value: OPEN_REASON_RENEWAL = 2;
+   */
+  RENEWAL: 2,
+
+  /**
+   * The last one was lost.
+   *
+   * @generated from enum value: OPEN_REASON_RECOVERY = 3;
+   */
+  RECOVERY: 3,
+} as const;
+
+/**
+ * OpenReason is why the client opens a stream. The server only counts them.
+ *
+ * @generated from enum slopvoice.v1.OpenReason
+ */
+export type OpenReason = (typeof OpenReason)[keyof typeof OpenReason] | UnknownEnum;
+
+/**
+ * Describes the enum slopvoice.v1.OpenReason.
+ */
+export const OpenReasonSchema: GenEnum<OpenReason> = /*@__PURE__*/
+  enumDesc(file_slopvoice_v1_voice, 2);
+
+/**
  * @generated from enum slopvoice.v1.Sensitivity
  */
 export const Sensitivity = {
@@ -1361,7 +1510,7 @@ export type Sensitivity = (typeof Sensitivity)[keyof typeof Sensitivity] | Unkno
  * Describes the enum slopvoice.v1.Sensitivity.
  */
 export const SensitivitySchema: GenEnum<Sensitivity> = /*@__PURE__*/
-  enumDesc(file_slopvoice_v1_voice, 2);
+  enumDesc(file_slopvoice_v1_voice, 3);
 
 /**
  * @generated from enum slopvoice.v1.DoubtReason
@@ -1404,7 +1553,7 @@ export type DoubtReason = (typeof DoubtReason)[keyof typeof DoubtReason] | Unkno
  * Describes the enum slopvoice.v1.DoubtReason.
  */
 export const DoubtReasonSchema: GenEnum<DoubtReason> = /*@__PURE__*/
-  enumDesc(file_slopvoice_v1_voice, 3);
+  enumDesc(file_slopvoice_v1_voice, 4);
 
 /**
  * @generated from enum slopvoice.v1.SpeechPreset
@@ -1447,7 +1596,7 @@ export type SpeechPreset = (typeof SpeechPreset)[keyof typeof SpeechPreset] | Un
  * Describes the enum slopvoice.v1.SpeechPreset.
  */
 export const SpeechPresetSchema: GenEnum<SpeechPreset> = /*@__PURE__*/
-  enumDesc(file_slopvoice_v1_voice, 4);
+  enumDesc(file_slopvoice_v1_voice, 5);
 
 /**
  * @generated from enum slopvoice.v1.SpeechVerbosity
@@ -1485,7 +1634,7 @@ export type SpeechVerbosity = (typeof SpeechVerbosity)[keyof typeof SpeechVerbos
  * Describes the enum slopvoice.v1.SpeechVerbosity.
  */
 export const SpeechVerbositySchema: GenEnum<SpeechVerbosity> = /*@__PURE__*/
-  enumDesc(file_slopvoice_v1_voice, 5);
+  enumDesc(file_slopvoice_v1_voice, 6);
 
 /**
  * @generated from enum slopvoice.v1.SpeechTone
@@ -1523,7 +1672,7 @@ export type SpeechTone = (typeof SpeechTone)[keyof typeof SpeechTone] | UnknownE
  * Describes the enum slopvoice.v1.SpeechTone.
  */
 export const SpeechToneSchema: GenEnum<SpeechTone> = /*@__PURE__*/
-  enumDesc(file_slopvoice_v1_voice, 6);
+  enumDesc(file_slopvoice_v1_voice, 7);
 
 /**
  * @generated from enum slopvoice.v1.SpeechCode
@@ -1560,7 +1709,7 @@ export type SpeechCode = (typeof SpeechCode)[keyof typeof SpeechCode] | UnknownE
  * Describes the enum slopvoice.v1.SpeechCode.
  */
 export const SpeechCodeSchema: GenEnum<SpeechCode> = /*@__PURE__*/
-  enumDesc(file_slopvoice_v1_voice, 7);
+  enumDesc(file_slopvoice_v1_voice, 8);
 
 /**
  * @generated from enum slopvoice.v1.SpeechClass
@@ -1625,7 +1774,55 @@ export type SpeechClass = (typeof SpeechClass)[keyof typeof SpeechClass] | Unkno
  * Describes the enum slopvoice.v1.SpeechClass.
  */
 export const SpeechClassSchema: GenEnum<SpeechClass> = /*@__PURE__*/
-  enumDesc(file_slopvoice_v1_voice, 8);
+  enumDesc(file_slopvoice_v1_voice, 9);
+
+/**
+ * @generated from enum slopvoice.v1.TurnOutcome
+ */
+export const TurnOutcome = {
+  /**
+   * @generated from enum value: TURN_OUTCOME_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED: 0,
+
+  /**
+   * @generated from enum value: TURN_OUTCOME_SPOKEN = 1;
+   */
+  SPOKEN: 1,
+
+  /**
+   * Spoken, but the user held it up: they were asked about the transcript, or
+   * were talking when the reply came.
+   *
+   * @generated from enum value: TURN_OUTCOME_AWAITED_USER = 2;
+   */
+  AWAITED_USER: 2,
+
+  /**
+   * Spoken, once other speech had ended.
+   *
+   * @generated from enum value: TURN_OUTCOME_AWAITED_SPEECH = 3;
+   */
+  AWAITED_SPEECH: 3,
+
+  /**
+   * The reply wasn't heard.
+   *
+   * @generated from enum value: TURN_OUTCOME_NOT_SPOKEN = 4;
+   */
+  NOT_SPOKEN: 4,
+} as const;
+
+/**
+ * @generated from enum slopvoice.v1.TurnOutcome
+ */
+export type TurnOutcome = (typeof TurnOutcome)[keyof typeof TurnOutcome] | UnknownEnum;
+
+/**
+ * Describes the enum slopvoice.v1.TurnOutcome.
+ */
+export const TurnOutcomeSchema: GenEnum<TurnOutcome> = /*@__PURE__*/
+  enumDesc(file_slopvoice_v1_voice, 10);
 
 /**
  * @generated from enum slopvoice.v1.PlaybackEndReason
@@ -1672,7 +1869,7 @@ export type PlaybackEndReason = (typeof PlaybackEndReason)[keyof typeof Playback
  * Describes the enum slopvoice.v1.PlaybackEndReason.
  */
 export const PlaybackEndReasonSchema: GenEnum<PlaybackEndReason> = /*@__PURE__*/
-  enumDesc(file_slopvoice_v1_voice, 9);
+  enumDesc(file_slopvoice_v1_voice, 11);
 
 /**
  * @generated from enum slopvoice.v1.ComponentState
@@ -1713,7 +1910,7 @@ export type ComponentState = (typeof ComponentState)[keyof typeof ComponentState
  * Describes the enum slopvoice.v1.ComponentState.
  */
 export const ComponentStateSchema: GenEnum<ComponentState> = /*@__PURE__*/
-  enumDesc(file_slopvoice_v1_voice, 10);
+  enumDesc(file_slopvoice_v1_voice, 12);
 
 /**
  * ProgressFrequency is how often a page has milestones said.
@@ -1755,7 +1952,7 @@ export type ProgressFrequency = (typeof ProgressFrequency)[keyof typeof Progress
  * Describes the enum slopvoice.v1.ProgressFrequency.
  */
 export const ProgressFrequencySchema: GenEnum<ProgressFrequency> = /*@__PURE__*/
-  enumDesc(file_slopvoice_v1_voice, 11);
+  enumDesc(file_slopvoice_v1_voice, 13);
 
 /**
  * @generated from service slopvoice.v1.VoiceService

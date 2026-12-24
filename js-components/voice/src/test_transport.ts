@@ -21,6 +21,7 @@ export class TestStream implements VoiceStream {
   readonly signal: AbortSignal;
   readonly sent: ClientMessage[] = [];
   finished = false;
+  takesTimings = true;
   readonly #incoming = new PushQueue<ServerMessage | StreamError>();
 
   constructor(mode: Mode, reason: OpenReason, signal: AbortSignal) {
@@ -54,7 +55,7 @@ export class TestStream implements VoiceStream {
   }
 
   ready(renewAfterMs = RENEW_MS) {
-    return this.receive({ kind: "ready", heartbeatMs: 5000, renewAfterMs, maxUnconfirmedInputMs: 2000 });
+    return this.receive({ kind: "ready", heartbeatMs: 5000, renewAfterMs, maxUnconfirmedInputMs: 2000, takesTimings: this.takesTimings });
   }
 
   kinds() {
@@ -83,6 +84,7 @@ export class TestTransport implements VoiceTransport {
 // TestPlayer is heard when the test says so.
 export class TestPlayer implements Player {
   onProgress: Player["onProgress"] = () => {};
+  onAudible: Player["onAudible"] = () => {};
   readonly log: string[] = [];
   readonly lagMs = 40;
   // What is being heard, as the test says.

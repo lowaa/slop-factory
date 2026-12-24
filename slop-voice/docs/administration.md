@@ -170,8 +170,8 @@ Fixed codes. Show one that you don't know as "failed", with the code.
 | the text of an error from a provider, a download or the system | a fixed code |
 | audio, transcripts, replies and summaries | nothing |
 
-`allowed_origins` and `listen` are named in `needs_restart` if they change, but not
-shown. `slop-voice config check` shows them.
+`allowed_origins`, `listen` and the `metrics` settings are named in `needs_restart` if
+they change, but not shown. `slop-voice config check` shows them.
 
 `api/contract_test.go` holds the schema to this: a new text field fails it until
 someone has said there what it carries.

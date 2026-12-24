@@ -10,7 +10,9 @@ import (
 	"time"
 
 	pb "github.com/lowaa/slop-factory/slop-voice/api/gen/slopvoice/v1"
+	"github.com/lowaa/slop-factory/slop-voice/internal/config"
 	"github.com/lowaa/slop-factory/slop-voice/internal/content"
+	"github.com/lowaa/slop-factory/slop-voice/internal/metrics"
 	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
 	"github.com/lowaa/slop-factory/slop-voice/internal/session"
 	"github.com/lowaa/slop-factory/slop-voice/internal/speakable"
@@ -35,7 +37,11 @@ type playback struct {
 	// audio still queued then is dropped, not sent.
 	over atomic.Bool
 
+	at time.Time // when it was asked for
+
 	// The rest is guarded by playbacks.mu.
+	began        time.Time // when the synthesiser got its text
+	told         bool      // the client has said when it was heard
 	sent, played int64
 	complete     bool // all of it has been sent
 }
@@ -87,7 +93,7 @@ func (ps *playbacks) add(s *pb.Speak) error {
 	if id == "" || len(id) > maxPlaybackID || source == nil {
 		return errBadMessage
 	}
-	p := &playback{id: id, asked: s, source: source}
+	p := &playback{id: id, asked: s, source: source, at: time.Now()}
 	p.ctx, p.cancel = context.WithCancel(ps.c.ctx)
 	ps.mu.Lock()
 	taken, full := ps.live[id] != nil, len(ps.live) >= maxPending
@@ -102,6 +108,7 @@ func (ps *playbacks) add(s *pb.Speak) error {
 		return errBadMessage
 	case full:
 		p.cancel()
+		ps.c.metrics.Failed(metrics.Speaking, "too_many")
 		ps.sendEnded(p, pb.PlaybackEndReason_PLAYBACK_END_REASON_FAILED, "too_many")
 		return nil
 	}
@@ -207,6 +214,7 @@ func (ps *playbacks) finish(p *playback, err error) {
 	if err != nil {
 		p.over.Store(true)
 		if ps.remove(p) {
+			ps.c.failed(metrics.Speaking, err)
 			ps.sendEnded(p, pb.PlaybackEndReason_PLAYBACK_END_REASON_FAILED, reasonOf(err))
 		}
 		return
@@ -233,16 +241,19 @@ func (ps *playbacks) say(p *playback) error {
 	if len(p.asked.GetPronunciations()) > maxPronunciations {
 		return summary.ErrOptions
 	}
+	started := time.Now()
 	speech, err := ps.prepare(p, set)
 	if err != nil {
 		return err
 	}
+	ps.prepared(p, speech, time.Since(started))
 	ps.c.sendOf(p, &pb.ConverseResponse{Kind: &pb.ConverseResponse_SpeechPrepared{SpeechPrepared: &pb.SpeechPrepared{
 		PlaybackId: p.id, SpeechClass: classes[speech.Class], Fallback: string(speech.Fallback),
 	}}})
 	if speech.Class == speakable.None {
 		return nil
 	}
+	began := ps.synthesising(p)
 	reply, err := ps.c.session.Speak(set, &session.Choice{Profile: p.asked.GetProfile(), Consents: p.asked.GetConsents()}, &provider.Speech{
 		Text: speech.Text, Voice: p.asked.GetVoice(), Rate: p.asked.GetRate(), Pronunciations: p.asked.GetPronunciations(),
 	})
@@ -258,6 +269,10 @@ func (ps *playbacks) say(p *playback) error {
 	for {
 		n, err := reply.Read(p.ctx, pcm)
 		if n > 0 {
+			if !began.IsZero() {
+				ps.c.metrics.FirstAudio(time.Since(began))
+				began = time.Time{}
+			}
 			if err := ps.room(p, int64(n/content.BytesPerSample)); err != nil {
 				return err
 			}
@@ -271,6 +286,18 @@ func (ps *playbacks) say(p *playback) error {
 		if err != nil {
 			return err
 		}
+	}
+}
+
+// prepared counts how a reply was put into words. Going without a summariser
+// is a choice, not a failure.
+func (ps *playbacks) prepared(p *playback, speech *summary.Speech, took time.Duration) {
+	switch {
+	case speech.Fallback == provider.ReasonUnconfigured:
+	case speech.Fallback != "":
+		ps.c.metrics.Failed(string(config.Summary), speech.Fallback)
+	case p.source.Kind == summary.Reply:
+		ps.c.metrics.Summarised(took)
 	}
 }
 

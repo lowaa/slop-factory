@@ -188,6 +188,7 @@ type desk struct {
 	onSaid func() // as a transcript is told
 	bar    *listening.Bar
 	heard  int64
+	since  []time.Duration // of each TurnEnded
 }
 
 func (d *desk) note(format string, a ...any) {
@@ -196,9 +197,13 @@ func (d *desk) note(format string, a ...any) {
 	d.events = append(d.events, fmt.Sprintf(format, a...))
 }
 
-func (d *desk) Heard(samples int64, _ bool)       { d.mu.Lock(); defer d.mu.Unlock(); d.heard = samples }
-func (d *desk) SpeechStarted(utterance int64)     { d.note("started %d", utterance) }
-func (d *desk) TurnEnded(utterance, last int64)   { d.note("ended %d at %d", utterance, last) }
+func (d *desk) Heard(samples int64, _ bool)   { d.mu.Lock(); defer d.mu.Unlock(); d.heard = samples }
+func (d *desk) SpeechStarted(utterance int64) { d.note("started %d", utterance) }
+func (d *desk) TurnEnded(utterance, last int64, since time.Duration) {
+	d.note("ended %d at %d", utterance, last)
+	d.since = append(d.since, since)
+}
+func (d *desk) Undetected(err error)              { d.note("undetected %s", provider.ReasonOf(err)) }
 func (d *desk) Failed(utterance int64, err error) { d.note("failed %d: %v", utterance, err) }
 func (d *desk) Discarded(utterance int64)         { d.note("discarded %d", utterance) }
 func (*desk) Settled()                            {}
@@ -583,6 +588,18 @@ func TestPushToTalk(t *testing.T) {
 		require.NoError(t, d.End())
 		assert.Empty(t, d.told())
 	})
+	run("it says how long ago the last speech arrived", func(t *testing.T, d *desk) {
+		d.say("aa") // the clock stands still while it is heard
+		d.told()
+		d.clock.Advance(300 * time.Millisecond)
+		// Speech and then silence, all at once: the speech is that much older.
+		require.NoError(t, d.Hear(append(bytes.Repeat([]byte{'a'}, 2*100), make([]byte, 2*400)...)))
+		d.told()
+		d.clock.Advance(50 * time.Millisecond)
+		require.NoError(t, d.End())
+		d.told()
+		assert.Equal(t, []time.Duration{450 * time.Millisecond}, d.since)
+	})
 	run("silence isn't transcribed", func(t *testing.T, d *desk) {
 		d.engine.transcribe = func(context.Context, *provider.Recording) (*provider.Transcription, error) {
 			return &provider.Transcription{Text: content.NewText("Thank you.")}, nil
@@ -596,7 +613,7 @@ func TestPushToTalk(t *testing.T) {
 		d.engine.push = func([]byte) error { return errors.New("aaa") }
 		d.say("aa")
 		require.NoError(t, d.End())
-		assert.Equal(t, []string{"ended 1 at -1", "said 1: aaa"}, d.told())
+		assert.Equal(t, []string{"undetected internal", "ended 1 at -1", "said 1: aaa"}, d.told())
 		assert.Contains(t, d.logs.String(), "speech detection failed")
 	})
 	run("letting go of the button elsewhere drops it", func(t *testing.T, d *desk) {

@@ -13,6 +13,7 @@ import (
 	pb "github.com/lowaa/slop-factory/slop-voice/api/gen/slopvoice/v1"
 	"github.com/lowaa/slop-factory/slop-voice/internal/content"
 	"github.com/lowaa/slop-factory/slop-voice/internal/listening"
+	"github.com/lowaa/slop-factory/slop-voice/internal/metrics"
 	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
 	"github.com/lowaa/slop-factory/slop-voice/internal/service"
 	"github.com/lowaa/slop-factory/slop-voice/internal/session"
@@ -44,6 +45,8 @@ type outgoing struct {
 // conversation is one open stream. Its loop alone handles what arrives;
 // transcribing and speaking go on beside it.
 type conversation struct {
+	api     *API
+	metrics *metrics.Metrics
 	voice   Voice
 	prepare Preparer
 	limits  *Limits
@@ -63,11 +66,12 @@ type conversation struct {
 	playbacks *playbacks
 
 	interruptions *interruptions
+	goodbye       bool // the client closed the stream; ended sets it
 }
 
 func newConversation(a *API, w wire) *conversation {
 	c := &conversation{
-		voice: a.voice, prepare: a.prepare, limits: a.limits, wire: w, log: a.log,
+		api: a, metrics: a.metrics, voice: a.voice, prepare: a.prepare, limits: a.limits, wire: w, log: a.log,
 		session: session.New(&session.Options{Logger: a.log, MaxAhead: a.limits.Ahead}),
 		in:      make(chan *pb.ConverseRequest), out: make(chan *outgoing, maxPending),
 		settled: make(chan struct{}, 1), interruptions: newInterruptions(),
@@ -192,7 +196,8 @@ func (c *conversation) loop(ctx context.Context) error {
 
 // ended is why the stream was cut short, in words fit for the log.
 func (c *conversation) ended(ctx context.Context) error {
-	cause := context.Cause(c.ctx)
+	cause := reallyWhy(ctx, context.Cause(c.ctx))
+	c.goodbye = saidGoodbye(cause)
 	for _, known := range []error{
 		errTooSlow, rpc.ErrStopping, rpc.ErrUnauthenticated, rpc.ErrTooLarge, rpc.ErrUnreadable,
 	} {
@@ -238,6 +243,10 @@ func (c *conversation) take(m *pb.ConverseRequest) error {
 		return c.setListening(k.SetListening)
 	case *pb.ConverseRequest_PlaybackProgress:
 		c.playbacks.progress(k.PlaybackProgress)
+	case *pb.ConverseRequest_PlaybackAudible:
+		c.playbacks.audibleAfter(k.PlaybackAudible)
+	case *pb.ConverseRequest_TurnReport:
+		c.turnOver(k.TurnReport)
 	case *pb.ConverseRequest_Heartbeat:
 	default:
 		return errBadMessage // a client newer than the server
@@ -249,11 +258,14 @@ func (c *conversation) start(m *pb.Start) error {
 	if c.listener != nil || !understood(m) {
 		return errBadMessage
 	}
-	c.listen(modes[m.GetMode()])
+	mode := modes[m.GetMode()]
+	c.metrics.StreamOpened(openings[m.GetReason()], inputs[mode])
+	c.listen(mode)
 	c.send(&pb.ConverseResponse{Kind: &pb.ConverseResponse_Ready{Ready: &pb.Ready{
 		HeartbeatSeconds:      int32(c.limits.Heartbeat.Seconds()),
 		RenewAfterSeconds:     int32(c.limits.Renew.Seconds()),
 		MaxUnconfirmedInputMs: int32(c.limits.Ahead.Seconds() * 1000),
+		TakesTimings:          true,
 	}}})
 	return nil
 }
@@ -277,6 +289,9 @@ func (c *conversation) stopPlayback(m *pb.StopPlayback) {
 	reason := pb.PlaybackEndReason_PLAYBACK_END_REASON_STOPPED
 	if m.GetInterruption() != nil {
 		reason = pb.PlaybackEndReason_PLAYBACK_END_REASON_INTERRUPTED
+		if c.playbacks.get(m.GetPlaybackId()) != nil {
+			c.metrics.Interrupted()
+		}
 		if took, ok := c.interruptions.silent(m.GetInterruption()); ok {
 			c.log.Info("a reply was talked over", "silent_after", took.Round(time.Millisecond))
 		}
@@ -297,7 +312,7 @@ func (c *conversation) listen(mode listening.Mode) {
 		Source: c.voice, Session: c.session, Logger: c.log, Mode: mode, Format: content.Format{SampleRate: inputRate},
 		// A client keeps to Ahead, give or take the message it is sending.
 		Backlog: 2 * c.limits.Ahead,
-		Events:  &heard{c: c, dictation: mode == listening.Dictation},
+		Events:  &heard{c: c, dictation: mode == listening.Dictation, input: inputs[mode], ended: map[int64]time.Time{}},
 		Bar:     c.bar,
 	})
 	c.work.Go(func() { c.listener.Run(c.ctx) })

@@ -280,9 +280,12 @@ type follower struct {
 
 func (f *follower) Heard(samples int64, _ bool) { f.heard <- samples }
 func (f *follower) SpeechStarted(int64)         { f.starts = append(f.starts, f.now) }
-func (f *follower) TurnEnded(_, last int64)     { f.ends, f.at = append(f.ends, last), append(f.at, f.now) }
-func (f *follower) Discarded(int64)             {}
-func (f *follower) Failed(_ int64, err error)   { f.failed = append(f.failed, err) }
+func (*follower) Undetected(error)              {}
+func (f *follower) TurnEnded(_, last int64, _ time.Duration) {
+	f.ends, f.at = append(f.ends, last), append(f.at, f.now)
+}
+func (f *follower) Discarded(int64)           {}
+func (f *follower) Failed(_ int64, err error) { f.failed = append(f.failed, err) }
 func (f *follower) Settled() {
 	select {
 	case f.settled <- struct{}{}:
