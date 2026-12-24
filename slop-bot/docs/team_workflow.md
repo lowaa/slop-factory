@@ -166,7 +166,9 @@ it does not reopen it.
 - Incoming webhooks: `web.enabled` + `web.listen` + `web.github_webhook_secret`, served at
   `web.github_webhook_path` (default `/hooks/github`). The poll backstop
   (`web.poll_interval`, default 2m) refreshes PR reviews for tickets in the
-  review half of the workflow, and the GitHub ticketing backend keeps its own
+  review half of the workflow and reads their check results the same way,
+  so a failed required check is noticed even when no webhook arrives or
+  webhooks are disabled, and the GitHub ticketing backend keeps its own
   issue/comment poll.
 - With the GitHub ticketing backend, every ticket is backed by a GitHub
   issue: its title and description come from GitHub and local `PATCH` calls
@@ -183,8 +185,9 @@ it does not reopen it.
   list, only required checks notify; with no list set, or the list
   unreadable, every finished failed check notifies and says required-ness
   is unknown. Each run notifies once across `check_run` and `workflow_run`
-  deliveries, keyed by run id, so a re-run failing again on the same commit
-  notifies again. Stale commits and unfinished runs do not notify.
+  deliveries and poll reads, keyed by run id, so a re-run failing again on
+  the same commit notifies again. Stale commits and unfinished runs do not
+  notify.
 - PR merged, new commits after approval, and PR closed without merging are
   reported to the chart as workflow events; the chart moves stage and ticket
   status in one transaction. A commit after approval sends the task back to
