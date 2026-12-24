@@ -374,6 +374,7 @@ func TestPullRequestReturnsBodyAndClosingIssues(t *testing.T) {
 	require.NotNil(t, r)
 	assert.Equal(t, pr.Body, r.Body)
 	assert.Equal(t, pr.ClosingIssuesReferences, r.ClosingIssuesReferences)
+	assert.Equal(t, "o/app", r.Project)
 	stored, serr := f.svc.Reviews(t.Context(), "7")
 	require.NoError(t, serr)
 	assert.Empty(t, stored, "reading a PR to verify it doesn't store it")

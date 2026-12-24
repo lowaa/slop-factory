@@ -124,6 +124,7 @@ func (g *GitHub) FindReview(ctx context.Context, p *forge.Project, branch string
 			continue
 		}
 		r := prs[i].review()
+		r.Project = p.Path
 		if r.State == forge.StateOpen {
 			return r, nil
 		}
@@ -151,7 +152,9 @@ func (g *GitHub) Review(ctx context.Context, p *forge.Project, raw string) (*for
 	if err := json.Unmarshal([]byte(out), &pr); err != nil {
 		return nil, fmt.Errorf("github: reading gh pr view's output: %w", err)
 	}
-	return pr.review(), nil
+	r := pr.review()
+	r.Project = p.Path
+	return r, nil
 }
 
 // pullNumber is the number of the pull request raw names, which must be

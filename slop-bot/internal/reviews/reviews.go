@@ -223,6 +223,7 @@ func (s *Service) lookup(ctx context.Context, ticket ident.TicketID, url string)
 		if prefix := worktree.TicketBranches(ticket); !strings.HasPrefix(rv.Branch, prefix) {
 			return nil, "", fmt.Errorf("%w: %s merges %s, not one of ticket %s's branches (%s...)", ErrMismatch, url, rv.Branch, ticket, prefix)
 		}
+		rv.Project = r.project.Path
 		return rv, r.name, nil
 	}
 	if len(projects) == 0 || unchecked {

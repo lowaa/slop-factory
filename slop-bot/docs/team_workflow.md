@@ -67,12 +67,13 @@ The API equivalent is `POST /v1/tickets/{id}/decision` with
 `{"action": "approve" | "request-changes", "comment": "...", "reviewed": {pr: commit}}`.
 
 For a child ticket whose parent epic is shared as a GitHub issue, `review
-submit` also checks each submitted PR's body and closing issue references
-before moving the ticket to `in_review`: the body must say `Part of #N` (or
-`Part of owner/repo#N`), and the parent must not be one of GitHub's closing
-issues (which includes a negated "do not close #N"). On failure it refuses
+submit` also checks each open submitted PR's body and closing issue references
+before moving the ticket to `in_review`: a PR in the parent issue's own
+project must say `Part of #N` (or `Part of owner/repo#N`), and every PR must
+not have the parent among GitHub's closing issues (which includes a negated
+"do not close #N"). Already-merged PRs are skipped. On failure it refuses
 with the parent issue and how to fix the body, leaving the ticket with the
-dev.
+dev; if the forge couldn't be read it asks the agent to try submitting again.
 
 Humans and agents can also use the CLI or the stdio MCP server:
 

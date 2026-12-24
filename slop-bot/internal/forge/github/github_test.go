@@ -103,7 +103,7 @@ func TestFindReview(t *testing.T) {
 		f := newFakeGH(t, "["+mergedPR+","+openPR+","+closedPR+"]", "", 0)
 		r, err := f.gh.FindReview(ctx, project, "feat")
 		require.NoError(t, err)
-		assert.Equal(t, &forge.Review{URL: "https://github.com/o/r/pull/2", Number: 2, State: forge.StateOpen, Branch: "feat", Head: "abc123", Base: "main"}, r)
+		assert.Equal(t, &forge.Review{URL: "https://github.com/o/r/pull/2", Number: 2, State: forge.StateOpen, Branch: "feat", Head: "abc123", Base: "main", Project: "o/r"}, r)
 	})
 
 	t.Run("none open returns the newest merged", func(t *testing.T) {
@@ -232,6 +232,7 @@ func TestReview(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "Part of #34 — do not close #34", r.Body)
 		assert.Equal(t, []forge.IssueRef{{Project: "o/r", Number: 34}}, r.ClosingIssuesReferences)
+		assert.Equal(t, "o/r", r.Project)
 	})
 
 	t.Run("not found", func(t *testing.T) {

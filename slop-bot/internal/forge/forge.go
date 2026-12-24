@@ -59,6 +59,8 @@ type Review struct {
 	Head string
 	// Base is the branch it merges into.
 	Base string
+	// Project is the review's project path, owner/name.
+	Project string
 	// Body is the review's description text.
 	Body string
 	// ClosingIssuesReferences are the issues the review says it closes.

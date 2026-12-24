@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/forge"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
 func TestBodyLinksParentIssue(t *testing.T) {
@@ -61,4 +62,15 @@ func TestSplitIssueRef(t *testing.T) {
 		_, _, ok := splitIssueRef(bad)
 		assert.False(t, ok, bad)
 	}
+}
+
+func TestWorkflowPRMerged(t *testing.T) {
+	t.Parallel()
+	wf := &tickets.Workflow{Ctx: tickets.WorkflowCtx{PRs: []tickets.PullRequest{
+		{ID: "https://example.test/pr/1", Merged: true},
+		{ID: "https://example.test/pr/2"},
+	}}}
+	assert.True(t, workflowPRMerged(wf, "https://example.test/pr/1"))
+	assert.False(t, workflowPRMerged(wf, "https://example.test/pr/2"))
+	assert.False(t, workflowPRMerged(nil, "https://example.test/pr/1"))
 }

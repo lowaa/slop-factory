@@ -228,7 +228,7 @@ func (m *Manager) reviewSubmit(ctx context.Context, p ident.Principal, a *state.
 	if err != nil {
 		return err
 	}
-	if err := m.verifyParentIssue(ctx, t, prs); err != nil {
+	if err := m.verifyParentIssue(ctx, t, wf, prs); err != nil {
 		return err
 	}
 	noPR := ""

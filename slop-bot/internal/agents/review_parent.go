@@ -15,7 +15,7 @@ import (
 // links its parent epic's GitHub issue with "Part of", without closing it.
 // GitHub parses a closing keyword anywhere in the body, even a negated one,
 // into closingIssuesReferences, which would auto-close the epic.
-func (m *Manager) verifyParentIssue(ctx context.Context, t *tickets.Ticket, prs []tickets.PullRequest) error {
+func (m *Manager) verifyParentIssue(ctx context.Context, t *tickets.Ticket, wf *tickets.Workflow, prs []tickets.PullRequest) error {
 	if len(prs) == 0 {
 		return nil
 	}
@@ -31,21 +31,41 @@ func (m *Manager) verifyParentIssue(ctx context.Context, t *tickets.Ticket, prs 
 		return fmt.Errorf("parent epic issue %q of ticket %s isn't in owner/repo#number form", issue, t.ID)
 	}
 	for _, pr := range prs {
+		if workflowPRMerged(wf, pr.ID) {
+			continue
+		}
 		rv, err := m.opts.Reviews.PullRequest(ctx, t.ID, pr.ID)
 		if err != nil {
 			return fmt.Errorf("reading pull request %s to verify it links parent epic issue %s: %w", pr.ID, issue, err)
 		}
 		if rv == nil {
-			return fmt.Errorf("could not read pull request %s to verify it links parent epic issue %s: add \"Part of #%d\" (or \"Part of %s\") to the PR body and remove any closing keyword next to it, then retry", pr.ID, issue, number, issue)
+			return fmt.Errorf("couldn't verify pull request %s links parent epic issue %s: the forge could not be read; try submitting again", pr.ID, issue)
+		}
+		if rv.State == forge.StateMerged {
+			continue
 		}
 		if closesIssue(rv.ClosingIssuesReferences, project, number) {
 			return fmt.Errorf("pull request %s closes parent epic issue %s: remove any closing keyword next to it (GitHub treats negated wording as closing too) and use \"Part of #%d\" (or \"Part of %s\") in the PR body", pr.ID, issue, number, issue)
 		}
-		if !bodyLinksParentIssue(rv.Body, project, number) {
+		// Only PRs in the parent issue's own project need the link: a PR in
+		// another of the child's repos mustn't be made to name a private repo.
+		if (rv.Project == "" || strings.EqualFold(rv.Project, project)) && !bodyLinksParentIssue(rv.Body, project, number) {
 			return fmt.Errorf("pull request %s must link parent epic issue %s without closing it: add \"Part of #%d\" (or \"Part of %s\") to the PR body and remove any closing keyword next to it", pr.ID, issue, number, issue)
 		}
 	}
 	return nil
+}
+
+func workflowPRMerged(wf *tickets.Workflow, id string) bool {
+	if wf == nil {
+		return false
+	}
+	for _, pr := range wf.Ctx.PRs {
+		if pr.ID == id && pr.Merged {
+			return true
+		}
+	}
+	return false
 }
 
 func splitIssueRef(issue string) (string, int, bool) {

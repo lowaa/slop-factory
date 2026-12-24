@@ -892,12 +892,19 @@ func newFixtureFor(t *testing.T, cfgYAML string, names []string) *fixture {
 // newFixtureWith is newFixtureFor with creds issuing the tokens.
 func newFixtureWith(t *testing.T, cfgYAML string, names []string, creds agents.Credentials) *fixture {
 	t.Helper()
+	return newFixtureWithRepos(t, cfgYAML, names, creds, "")
+}
+
+// newFixtureWithRepos is newFixtureWith with extra repos appended to the app
+// repo's entry in the config.
+func newFixtureWithRepos(t *testing.T, cfgYAML string, names []string, creds agents.Credentials, extraRepos string) *fixture {
+	t.Helper()
 	dir := t.TempDir()
 	ctx := context.Background()
 	quiet := slog.New(slog.DiscardHandler)
 	ctl, err := fake.NewController()
 	require.NoError(t, err)
-	cfg, err := config.Parse([]byte(cfgYAML+"\nrepos: [{name: app, path: "+filepath.Join(dir, "repo")+"}]\n"), dir, dir)
+	cfg, err := config.Parse([]byte(cfgYAML+"\nrepos: [{name: app, path: "+filepath.Join(dir, "repo")+"}"+extraRepos+"]\n"), dir, dir)
 	require.NoError(t, err)
 	p := pathstest.Linux(t, dir, "/tmp")
 	clk := clock.NewFake(t0)
