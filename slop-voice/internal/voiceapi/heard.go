@@ -18,6 +18,7 @@ var (
 	doubtReasons = map[doubt.Reason]pb.DoubtReason{
 		doubt.Unclear:   pb.DoubtReason_DOUBT_REASON_UNCLEAR,
 		doubt.Corrected: pb.DoubtReason_DOUBT_REASON_CORRECTED,
+		doubt.Critical:  pb.DoubtReason_DOUBT_REASON_CRITICAL,
 	}
 )
 
