@@ -194,7 +194,9 @@ func TestExecWithoutATimeoutRunsToTheContext(t *testing.T) {
 // with its group, so the command finishes instead of waiting on it.
 func TestExecKillsAChildThatIgnoresTheEnd(t *testing.T) {
 	t.Parallel()
-	res, err := execx.Exec{Timeout: testTimeout, WaitDelay: time.Millisecond, GroupDelay: 20 * time.Millisecond}.Run(
+	// WaitDelay is also how long the output has to arrive once sh exits, so it
+	// is long enough for a busy machine.
+	res, err := execx.Exec{Timeout: testTimeout, WaitDelay: 500 * time.Millisecond, GroupDelay: 20 * time.Millisecond}.Run(
 		context.Background(), &execx.Command{
 			Path: "/bin/sh", Args: []string{"-c", `trap "" TERM; (sleep 3600) & echo ok`},
 		})
