@@ -288,6 +288,19 @@ message UpdateTicketRequest {
   PutOffChange put_off = 20;
   // Explicit choice to cancel an epic's open children too.
   bool with_children = 21;
+  // Only with status cancelled.
+  DependentsDecision dependents = 22;
+}
+
+// DependentsDecision is what a cancellation does about the unfinished
+// tickets that wait on the cancelled one.
+message DependentsDecision {
+  // keep_blocked, unblock or replace.
+  string choice = 1;
+  // The ticket to wait on instead, for replace.
+  string replace_with = 2;
+  // The waiting tickets the choice was made for, when they were shown.
+  repeated string expect = 3;
 }
 
 message UpdateTicketResponse {
@@ -415,6 +428,7 @@ message WorkflowEvent {
   string role = 12;
   string agent = 13;
   int32 count = 14;
+  DependentsDecision dependents = 15;
 }
 
 message WorkflowMessage {

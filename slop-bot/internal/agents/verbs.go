@@ -165,6 +165,10 @@ type Reviews interface {
 	// Check is url's review when it is the ticket's, stored;
 	// reviews.ErrMismatch when it isn't; nil, nil when it can't be told.
 	Check(ctx context.Context, ticket ident.TicketID, url string) (*state.Review, error)
+	// PullRequest is url's review with its body and closing issues, when it
+	// is the ticket's; reviews.ErrMismatch when it isn't; nil, nil when it
+	// can't be told.
+	PullRequest(ctx context.Context, ticket ident.TicketID, url string) (*forge.Review, error)
 	// Refresh looks the ticket's reviews up now, and returns them stored.
 	Refresh(ctx context.Context, ticket ident.TicketID) []state.Review
 	// RefreshSoon looks them up in the background, at most so often.
@@ -175,6 +179,9 @@ type Reviews interface {
 type noReviews struct{}
 
 func (noReviews) Check(context.Context, ident.TicketID, string) (*state.Review, error) {
+	return nil, nil
+}
+func (noReviews) PullRequest(context.Context, ident.TicketID, string) (*forge.Review, error) {
 	return nil, nil
 }
 func (noReviews) Refresh(context.Context, ident.TicketID) []state.Review { return nil }

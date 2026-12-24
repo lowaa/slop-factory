@@ -4,7 +4,7 @@ import { createConnectTransport } from "@connectrpc/connect-web";
 import { AttachmentService, type UploadAttachmentRequestSchema } from "../../webapi/gen/slopbot/v1/attachment_pb";
 import type { Event, Message } from "../../webapi/gen/slopbot/v1/common_pb";
 import { DaemonService, type Status } from "../../webapi/gen/slopbot/v1/daemon_pb";
-import { ErrorDetailSchema } from "../../webapi/gen/slopbot/v1/error_pb";
+import { type CancelDependents, ErrorDetailSchema } from "../../webapi/gen/slopbot/v1/error_pb";
 import { MessageService } from "../../webapi/gen/slopbot/v1/message_pb";
 import { ObserveService, type StreamTranscriptRequestSchema, type TranscriptEntry } from "../../webapi/gen/slopbot/v1/observe_pb";
 import {
@@ -20,6 +20,7 @@ export type { Event, Message, Principal } from "../../webapi/gen/slopbot/v1/comm
 export type { AgentStatus } from "../../webapi/gen/slopbot/v1/daemon_pb";
 export type { TranscriptEntry } from "../../webapi/gen/slopbot/v1/observe_pb";
 export type { Comment, HarnessRun, Ticket, WorkflowPR } from "../../webapi/gen/slopbot/v1/ticket_pb";
+export type { CancelDependents } from "../../webapi/gen/slopbot/v1/error_pb";
 export type NewTicket = MessageInitShape<typeof CreateTicketRequestSchema>;
 export type TicketChange = Omit<MessageInitShape<typeof UpdateTicketRequestSchema>, "id" | "$typeName">;
 
@@ -43,13 +44,17 @@ export class ApiError extends Error {
   // The daemon's own name for the refusal ("ticket_waited_on"), for the UI to
   // act on one without matching its text.
   readonly reason: string;
+  // What waits on a ticket whose cancelling needs a choice about it.
+  readonly dependents?: CancelDependents;
 
   constructor(cause: unknown, message?: string) {
     const error = ConnectError.from(cause);
     super(message ?? error.rawMessage, { cause });
     this.name = "ApiError";
     this.code = error.code;
-    this.reason = error.findDetails(ErrorDetailSchema)[0]?.code ?? "";
+    const detail = error.findDetails(ErrorDetailSchema)[0];
+    this.reason = detail?.code ?? "";
+    this.dependents = detail?.dependents;
   }
 
   get notFound(): boolean {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"mime"
 	"net/http"
@@ -18,6 +19,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/version"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
 // mcpCmd runs a stdio MCP server exposing the daemon's ticket and review
@@ -136,9 +138,21 @@ func (a *app) mcpToolCall(ctx context.Context, req *mcpRequest) (mcpResponse, bo
 	text, err := a.callMCPTool(ctx, p.Name, p.Arguments)
 	res := mcpToolResult{Content: []mcpContent{{Type: "text", Text: text}}}
 	if err != nil {
-		res.Content[0].Text, res.IsError = err.Error(), true
+		res.Content[0].Text, res.IsError = mcpErrorText(err), true
 	}
 	return mcpResponse{JSONRPC: "2.0", ID: req.ID, Result: res}, true
+}
+
+// mcpErrorText is a refusal as an agent reads it: the message, or all of a
+// refusal it has to choose from.
+func mcpErrorText(err error) string {
+	refused := (*control.APIError)(nil)
+	if errors.As(err, &refused) && refused.Dependents != nil {
+		if text, jsonErr := prettyJSON(refused.Body()); jsonErr == nil {
+			return text
+		}
+	}
+	return err.Error()
 }
 
 // mcpArgs are a tool call's JSON arguments, with required-field helpers.
@@ -327,8 +341,12 @@ func mcpTicketCancel(ctx context.Context, c *control.Client, args mcpArgs) (stri
 	if err := args.decode("with_children", &withChildren); err != nil {
 		return "", err
 	}
+	var dependents *api.DependentsDecision
+	if err := args.decode("dependents", &dependents); err != nil {
+		return "", fmt.Errorf("invalid dependents: %w", err)
+	}
 	status := "cancelled"
-	change := api.TicketChange{Status: &status, WithChildren: withChildren}
+	change := api.TicketChange{Status: &status, WithChildren: withChildren, Dependents: dependents}
 	if comment != "" {
 		change.Comment = &comment
 	}
@@ -482,6 +500,19 @@ func mcpTools() []mcpTool {
 	return append(tools, mcpHumanTools()...)
 }
 
+// dependentsProp is an api.DependentsDecision.
+func dependentsProp() map[string]any {
+	p := toolSchema(map[string]any{
+		"choice": map[string]any{"type": "string",
+			"enum":        []tickets.DependentsChoice{tickets.DependentsKeepBlocked, tickets.DependentsUnblock, tickets.DependentsReplace},
+			"description": "keep_blocked leaves them waiting, unblock lifts this blocker only, replace has them wait on replace_with"},
+		"replace_with": prop("string", "the ticket to wait on instead, for replace"),
+		"expect":       strListProp("the waiting tickets you decided for: any other is refused, to be decided afresh"),
+	}, "choice")
+	p["description"] = "when cancelling: what the unfinished tickets that wait on this one do"
+	return p
+}
+
 func mcpTicketTools() []mcpTool {
 	return []mcpTool{
 		{Name: "ticket_list", Description: "List slop-bot tickets, optionally filtered by status or assignee.", InputSchema: toolSchema(map[string]any{
@@ -503,6 +534,7 @@ func mcpTicketTools() []mcpTool {
 			"id": prop("string", "ticket id"), "title": prop("string", "new title"), "body": prop("string", "new body"),
 			"status": prop("string", "new status"), "comment": prop("string", "comment to post with the change"),
 			"with_children": prop("boolean", "also cancel an epic's open children"),
+			"dependents":    dependentsProp(),
 			"auto_merge":    prop("boolean", "allow auto merge"),
 			"urgent":        prop("boolean", "queue urgently"), "background": prop("boolean", "background priority"),
 			"repos": strListProp("new repos, primary first"),
@@ -510,9 +542,10 @@ func mcpTicketTools() []mcpTool {
 		{Name: "ticket_assign", Description: "Assign or unassign a ticket (\"me\", a user id, or blank). Assigned tickets become schedulable.", InputSchema: toolSchema(map[string]any{
 			"id": prop("string", "ticket id"), "assignee": prop("string", "assignee: me, a user id, or blank"),
 		}, "id", "assignee")},
-		{Name: "ticket_cancel", Description: "Cancel a ticket (cancel it before deleting a ticket whose agent is live). Pass with_children to cancel an epic's open children too.", InputSchema: toolSchema(map[string]any{
+		{Name: "ticket_cancel", Description: "Cancel a ticket (cancel it before deleting a ticket whose agent is live). Pass with_children to cancel an epic's open children too. Refused with their ids and your choices when unfinished tickets wait on it: call again with dependents.", InputSchema: toolSchema(map[string]any{
 			"id": prop("string", "ticket id"), "comment": prop("string", "optional comment"),
 			"with_children": prop("boolean", "also cancel an epic's open children"),
+			"dependents":    dependentsProp(),
 		}, "id")},
 		{Name: "ticket_delete", Description: "Delete a ticket (human only; local tickets with no live agent; cancel first to retire a live agent).", InputSchema: toolSchema(map[string]any{
 			"id": prop("string", "ticket id"),

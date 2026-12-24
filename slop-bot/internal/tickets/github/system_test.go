@@ -72,6 +72,8 @@ const (
 	right = "repos/two/app/issues"
 	list  = "?state=all&sort=created&direction=asc&per_page=100&page=1"
 	deps  = "/dependencies/blocked_by?per_page=100&page=1"
+	// blocking is the other direction: what waits on the issue.
+	blocking = "/dependencies/blocking?per_page=100&page=1"
 )
 
 func fixture(t *testing.T) (*Options, *script) {

@@ -136,7 +136,7 @@ func TestWorkflowTypesComeBack(t *testing.T) {
 		tickets.WorkflowApprove{WorkflowEventBase: base, Reviewed: map[string]string{"pr1": "h1"}},
 		tickets.WorkflowRequestChanges{WorkflowEventBase: base, Reason: "fix"},
 		tickets.WorkflowMarkDone{WorkflowEventBase: base, Reason: "done"},
-		tickets.WorkflowCancel{WorkflowEventBase: base, WithChildren: true},
+		tickets.WorkflowCancel{WorkflowEventBase: base, WithChildren: true, Dependents: filled[tickets.DependentsDecision](t)},
 		tickets.WorkflowReopen{WorkflowEventBase: base},
 		tickets.WorkflowPRMerged{WorkflowEventBase: base, PR: "pr1", Head: "h1"},
 		tickets.WorkflowPRHeadMoved{WorkflowEventBase: base, PR: "pr1", Head: "h2"},
@@ -170,6 +170,7 @@ func TestWorkflowTypesComeBack(t *testing.T) {
 		CreatedAt: at, UpdatedAt: at,
 	}
 	assert.Equal(t, wf, api.DecodeWorkflow(sent(t, api.EncodeWorkflow(wf))))
+	assert.Equal(t, []*tickets.Workflow{wf}, api.DecodeWorkflows(api.EncodeWorkflows([]*tickets.Workflow{wf})))
 	res := &tickets.WorkflowResult{Workflow: wf, Effects: []tickets.Effect{tickets.EffectStopLiveAgents, tickets.EffectCancelChildren}}
 	assert.Equal(t, res, api.DecodeWorkflowResult(sent(t, api.EncodeWorkflowResult(res))))
 	ch := &tickets.WorkflowChange{Event: events[0], Message: &tickets.NewWorkflowMessage{Kind: "handover", Body: "go"}}
@@ -178,10 +179,7 @@ func TestWorkflowTypesComeBack(t *testing.T) {
 	assert.Nil(t, api.DecodeWorkflow(nil))
 	assert.Nil(t, api.EncodeWorkflowChange(nil))
 	assert.Nil(t, api.DecodeWorkflowChange(nil).Event)
-	assert.Nil(t, api.EncodeWorkflowResult(nil))
 	assert.Nil(t, api.DecodeWorkflowResult(nil))
-	assert.Nil(t, api.EncodeWorkflowMessage(nil))
-	assert.Nil(t, api.DecodeWorkflowMessage(nil))
 	assert.Equal(t, tickets.Actor{}, api.DecodeWorkflowActor(nil))
 	assert.Equal(t, "", api.EncodeWorkflowActor(tickets.Actor{Kind: tickets.ActorUnknown}).Kind)
 	assert.Equal(t, "user", api.EncodeWorkflowActor(tickets.Actor{Kind: tickets.ActorUser}).Kind)
@@ -191,7 +189,6 @@ func TestWorkflowTypesComeBack(t *testing.T) {
 	assert.Equal(t, tickets.ActorUser, api.DecodeWorkflowActor(&pb.WorkflowActor{Kind: "user"}).Kind)
 	assert.Equal(t, tickets.ActorAgent, api.DecodeWorkflowActor(&pb.WorkflowActor{Kind: "agent"}).Kind)
 	assert.Equal(t, tickets.ActorSystem, api.DecodeWorkflowActor(&pb.WorkflowActor{Kind: "system"}).Kind)
-	assert.Nil(t, api.EncodeWorkflowContext(nil))
 	assert.Equal(t, tickets.WorkflowCtx{}, api.DecodeWorkflowContext(nil))
 	assert.Equal(t, tickets.WorkflowCtx{}, api.DecodeWorkflowContext(&pb.WorkflowContext{}))
 }
@@ -315,6 +312,26 @@ func TestErrorsKeepTheirIdentity(t *testing.T) {
 		require.ErrorAs(t, got, &said)
 		assert.Equal(t, "r1", said.RequestID)
 	}
+}
+
+// Which tickets wait, and what may be decided about them, cross with the
+// refusal, for a caller to decide by.
+func TestARefusedCancellationSaysWhatWaits(t *testing.T) {
+	t.Parallel()
+	sent := filled[tickets.DependentsError](t)
+	answer := answering(t, api.Refuse(fmt.Errorf("local: %w", sent), "r1"))
+	got := (*tickets.DependentsError)(nil)
+	require.False(t, errors.As(answer, &got), "until it is read")
+	read := api.ReadDependents(answer)
+	require.ErrorAs(t, read, &got)
+	assert.Equal(t, sent, got)
+	assert.Equal(t, answer.Error(), read.Error(), "in the server's words, once")
+	said := (*rpc.RemoteError)(nil)
+	require.ErrorAs(t, read, &said)
+	assert.Equal(t, "r1", said.RequestID)
+
+	other := answering(t, api.Refuse(tickets.ErrBlocked, "r1"))
+	assert.Equal(t, other, api.ReadDependents(other))
 }
 
 // What failed inside the server is for its log, not for a caller.

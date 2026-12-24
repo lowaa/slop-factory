@@ -390,7 +390,10 @@ func (s *System) markIssueDone(ctx context.Context, r *repo, i *issue, id ident.
 func (s *System) markIssueTerminal(ctx context.Context, r *repo, i *issue, id ident.TicketID, closed tickets.Status) error {
 	ev := tickets.WorkflowEvent(tickets.WorkflowMarkDone{WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorUser}}})
 	if closed == tickets.StatusCancelled {
-		ev = tickets.WorkflowCancel{WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorUser}}}
+		// It is closed already, so nobody is left to ask: what waits on it
+		// stays blocked, and the user is shown it.
+		ev = tickets.WorkflowCancel{WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorUser}},
+			Dependents: &tickets.DependentsDecision{Choice: tickets.DependentsKeepBlocked}}
 	}
 	_, err := s.Projection.ChangeWorkflow(ctx, ident.UserPrincipal(), id, &tickets.WorkflowChange{Event: ev})
 	if !errors.Is(err, tickets.ErrWorkflowRefused) {

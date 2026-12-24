@@ -152,7 +152,9 @@ moved PR head is refused; `approved` -> `changes_requested` without a reason
 is refused; a lead closing a started `dev_ready` task, an epic with open
 children, a system closing a `merged_without_review` ticket, an appointed
 reviewer already in `Workers`, or a `submit` claiming no PR when slop-bot
-reported a PR/commits/a known PR are all refused. Effects: `pr_closed` tells
+reported a PR/commits/a known PR are all refused. So is a `cancel` that would
+leave unfinished tickets waiting on the ticket, or on a child cancelled with
+it, unless it carries a decision about them (`dependents`). Effects: `pr_closed` tells
 the owner; every merge without approval tells the user as it happens;
 `WithChildren` emits a cancel-children effect; done and cancel stop live
 agents. A submit keeps a merged PR (and carries a merged PR forward even if

@@ -40,6 +40,14 @@ const (
 	StateClosed State = "closed"
 )
 
+// IssueRef is an issue in a project on the forge.
+type IssueRef struct {
+	// Project is the issue's project path, owner/name.
+	Project string
+	// Number is the issue's number in that project.
+	Number int
+}
+
 // Review is one review of a branch.
 type Review struct {
 	URL    string
@@ -54,6 +62,12 @@ type Review struct {
 	Head string
 	// Base is the branch it merges into.
 	Base string
+	// Project is the review's project path, owner/name.
+	Project string
+	// Body is the review's description text.
+	Body string
+	// ClosingIssuesReferences are the issues the review says it closes.
+	ClosingIssuesReferences []IssueRef
 }
 
 // Project is a repository on a forge.

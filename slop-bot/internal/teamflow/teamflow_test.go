@@ -315,6 +315,158 @@ func TestUserCancelEpicWithChildrenCancelsTheChildren(t *testing.T) {
 	assert.Empty(t, entries)
 }
 
+// waitOn has a new ticket wait on another.
+func (f *flowFixture) waitOn(title string, on ident.TicketID) ident.TicketID {
+	f.t.Helper()
+	tk, err := f.tix.Create(context.Background(), ident.UserPrincipal(), &tickets.NewTicket{Title: title, BlockedOn: []ident.TicketID{on}})
+	require.NoError(f.t, err)
+	return tk.ID
+}
+
+func (f *flowFixture) blockers(id ident.TicketID) []ident.TicketID {
+	f.t.Helper()
+	set, err := f.tix.Blockers(context.Background(), id)
+	require.NoError(f.t, err)
+	var out []ident.TicketID
+	for _, e := range set.BlockedBy {
+		out = append(out, e.Ticket.ID)
+	}
+	return out
+}
+
+func userCancel(d *tickets.DependentsDecision) *tickets.WorkflowChange {
+	return &tickets.WorkflowChange{Event: tickets.WorkflowCancel{
+		WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorUser}}, WithChildren: true, Dependents: d}}
+}
+
+// The user decides once, for the epic: the cascade after it neither asks
+// again nor stops at a child others wait on.
+func TestCancellingAnEpicDecidesForWhatWaitsOnItsChildren(t *testing.T) {
+	t.Parallel()
+	for choice, still := range map[tickets.DependentsChoice]bool{tickets.DependentsKeepBlocked: true, tickets.DependentsUnblock: false} {
+		t.Run(string(choice), func(t *testing.T) {
+			t.Parallel()
+			f := newFlowFixture(t)
+			ctx := context.Background()
+			epic, first := f.ticket("epic"), f.ticket("child")
+			second := f.waitOn("child that waits on its sibling", first)
+			_, err := f.tix.EnsureWorkflow(ctx, ident.UserPrincipal(), &tickets.Workflow{
+				Ticket: epic, Stage: tickets.StageLeadIntake,
+				Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic, OpenChildren: []ident.TicketID{first, second}},
+			})
+			require.NoError(t, err)
+			for _, child := range []ident.TicketID{first, second} {
+				_, err = f.tix.EnsureWorkflow(ctx, ident.UserPrincipal(), &tickets.Workflow{
+					Ticket: child, Stage: tickets.StageDevReady, Parent: epic, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask},
+				})
+				require.NoError(t, err)
+			}
+			onFirst, onSecond := f.waitOn("outside, waits on a child", first), f.waitOn("outside, waits on the other", second)
+
+			cancelled := new(tickets.StatusCancelled)
+			_, _, err = f.flow.StatusChange(ctx, ident.UserPrincipal(), epic, &tickets.TicketChange{Status: cancelled, WithChildren: true})
+			var needs *tickets.DependentsError
+			require.ErrorAs(t, err, &needs)
+			require.Len(t, needs.Dependents, 2, "the tickets outside the epic")
+			entries, err := f.st.WorkflowJournal.List(ctx)
+			require.NoError(t, err)
+			assert.Empty(t, entries, "a refusal is no change to try again")
+
+			_, err = f.flow.Change(ctx, ident.UserPrincipal(), epic, userCancel(&tickets.DependentsDecision{Choice: choice}))
+			require.NoError(t, err)
+			for _, id := range []ident.TicketID{epic, first, second} {
+				tk, err := f.tix.Get(ctx, id)
+				require.NoError(t, err)
+				assert.Equal(t, tickets.StatusCancelled, tk.Status, "%s", tk.Title)
+			}
+			assert.Equal(t, still, len(f.blockers(onFirst)) == 1)
+			assert.Equal(t, still, len(f.blockers(onSecond)) == 1)
+			entries, err = f.st.WorkflowJournal.List(ctx)
+			require.NoError(t, err)
+			assert.Empty(t, entries)
+		})
+	}
+}
+
+func TestStatusChangeJudgesTheReplacementBeforeWriting(t *testing.T) {
+	t.Parallel()
+	f := newFlowFixture(t)
+	ctx := context.Background()
+	id, gone := f.ticket("prerequisite"), f.ticket("cancelled already")
+	f.ensureTask(id, tickets.StageDevReady)
+	waiting := f.waitOn("waits", id)
+	cancelled := new(tickets.StatusCancelled)
+	_, err := f.tix.Update(ctx, ident.UserPrincipal(), gone, &tickets.TicketChange{Status: cancelled})
+	require.NoError(t, err)
+	with := func(d *tickets.DependentsDecision) error {
+		_, _, err := f.flow.StatusChange(ctx, ident.UserPrincipal(), id, &tickets.TicketChange{Status: cancelled, Dependents: d})
+		return err
+	}
+	replace := func(with ident.TicketID) *tickets.DependentsDecision {
+		return &tickets.DependentsDecision{Choice: tickets.DependentsReplace, ReplaceWith: with}
+	}
+	require.ErrorIs(t, with(&tickets.DependentsDecision{Choice: "no such choice"}), tickets.ErrInvalid)
+	require.ErrorIs(t, with(replace("999")), tickets.ErrNotFound)
+	require.ErrorIs(t, with(replace(gone)), tickets.ErrInvalid)
+	require.ErrorIs(t, with(replace(id)), tickets.ErrInvalid)
+	require.NoError(t, with(replace(f.ticket("instead"))))
+	assert.Equal(t, []ident.TicketID{id}, f.blockers(waiting), "judged, not written")
+}
+
+// toldEffects also records what the user was told.
+type toldEffects struct {
+	effects
+	told []string
+}
+
+func (e *toldEffects) TellUser(_ context.Context, _ ident.TicketID, text string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.told = append(e.told, text)
+	return nil
+}
+
+// awayTickets is a ticket server that can't be reached for changes.
+type awayTickets struct {
+	machineTickets
+	away bool
+}
+
+func (a *awayTickets) ChangeWorkflow(ctx context.Context, by ident.Principal, id ident.TicketID, ch *tickets.WorkflowChange) (*tickets.WorkflowResult, error) {
+	if a.away {
+		return nil, tickets.ErrUnreachable
+	}
+	return a.machineTickets.ChangeWorkflow(ctx, by, id, ch)
+}
+
+// A cancellation kept to be sent again can come to need a choice by then,
+// with no one there to be asked.
+func TestACancellationRefusedOnRetryIsToldToTheUser(t *testing.T) {
+	t.Parallel()
+	f := newFlowFixture(t)
+	ctx := context.Background()
+	eff, away := &toldEffects{}, &awayTickets{machineTickets: f.req, away: true}
+	flow := New(Options{Tickets: away, Journal: f.st.WorkflowJournal, Sessions: f.st.WorkflowSessions, Effects: eff, Logger: slog.New(slog.DiscardHandler)})
+	id := f.ticket("prerequisite")
+	f.ensureTask(id, tickets.StageDevReady)
+	_, err := flow.Change(ctx, ident.UserPrincipal(), id, userCancel(nil))
+	require.ErrorIs(t, err, tickets.ErrUnreachable)
+
+	waiting := f.waitOn("began to wait meanwhile", id)
+	away.away = false
+	flow.RetryTicket(ctx, id)
+	flow.RetryTicket(ctx, id)
+	require.Len(t, eff.told, 1)
+	assert.Contains(t, eff.told[0], "was not cancelled")
+	assert.Contains(t, eff.told[0], string(waiting)+" waits on "+string(id))
+	wf, err := f.tix.GetWorkflow(ctx, id)
+	require.NoError(t, err)
+	assert.Equal(t, tickets.StageDevReady, wf.Stage)
+	entries, err := f.st.WorkflowJournal.ForTicket(ctx, id)
+	require.NoError(t, err)
+	assert.Empty(t, entries)
+}
+
 func TestMessagesAreDeliveredOnceAndRebuiltFromTheWorkflowRowOnRestart(t *testing.T) {
 	t.Parallel()
 	f := newFlowFixture(t)

@@ -177,6 +177,11 @@ func CheckWorkflowChange(ch *WorkflowChange) error {
 	if ch.Event.Kind() < WorkflowEventStartWork || ch.Event.Kind() > WorkflowEventReviewAgain {
 		return fmt.Errorf("%w: unknown workflow event %d", ErrInvalid, ch.Event.Kind())
 	}
+	if e, ok := ch.Event.(WorkflowCancel); ok {
+		if err := CheckDecision(e.Dependents, true); err != nil {
+			return err
+		}
+	}
 	if m := ch.Message; m != nil {
 		if strings.TrimSpace(m.Body) == "" {
 			return fmt.Errorf("%w: a workflow message needs a body", ErrInvalid)
@@ -250,12 +255,16 @@ func TicketStatusForStage(stage Stage) (Status, error) {
 
 // CheckWorkflowUpdate refuses a ticket Update that would move a workflow
 // ticket's status to done or cancelled, or reopen a finished one: the chart
-// owns those moves, so ChangeWorkflow must make them with the stage.
+// owns those moves, so ChangeWorkflow must make them with the stage. Deciding
+// what waits on a cancelled ticket moves nothing, so an Update may do it.
 func CheckWorkflowUpdate(cur *Ticket, change *TicketChange) error {
 	if change == nil || change.Status == nil {
 		return nil
 	}
 	to := *change.Status
+	if to == cur.Status && change.Dependents != nil {
+		return nil
+	}
 	toTerminal := to == StatusDone || to == StatusCancelled
 	fromTerminal := cur.Status.Terminal() && to != cur.Status
 	if !toTerminal && !fromTerminal {

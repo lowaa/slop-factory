@@ -303,7 +303,8 @@ type Attention struct {
 // AttentionItem is one thing that needs the user, or Count repeats of it.
 type AttentionItem struct {
 	// Kind is question, permission, discussion, merge, stalled,
-	// unassigned (an agent-filed ticket no one has taken) or doctor (a
+	// unassigned (an agent-filed ticket no one has taken), cancelled_blocker
+	// (a cancelled ticket that unfinished ones still wait on) or doctor (a
 	// failing check of the machine); message among the unread, and put_off
 	// among those put off.
 	Kind   string `json:"kind"`
@@ -321,8 +322,10 @@ type AttentionItem struct {
 	Ask int64 `json:"ask,omitempty"`
 	// Messages are the unread messages a message item stands for, or a
 	// stalled agent's stall notices, which it counts as one.
-	Messages []int64   `json:"messages,omitempty"`
-	Since    time.Time `json:"since,omitzero"`
+	Messages []int64 `json:"messages,omitempty"`
+	// Dependents are the unfinished tickets that wait on a cancelled blocker.
+	Dependents []string  `json:"dependents,omitempty"`
+	Since      time.Time `json:"since,omitzero"`
 }
 
 // UnstartableTicket is a ticket this host can't start, and why.

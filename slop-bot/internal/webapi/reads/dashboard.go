@@ -175,9 +175,12 @@ func attentionItems(items []api.AttentionItem) []*pb.AttentionItem {
 	for i := range items {
 		it := &items[i]
 		item := &pb.AttentionItem{Kind: it.Kind, Count: int64(it.Count), Agent: it.Agent, Ticket: it.Ticket,
-			Ask: it.Ask, MessageIds: it.Messages}
+			Ask: it.Ask, MessageIds: it.Messages, Dependents: it.Dependents}
 		if it.Check != "" {
 			item.Check, item.Text = display(it.Check), display(it.Text)
+		}
+		if len(it.Dependents) > 0 {
+			item.Text = display(it.Text)
 		}
 		out = append(out, item)
 	}

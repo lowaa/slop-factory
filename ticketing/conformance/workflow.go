@@ -546,6 +546,8 @@ func workflowTicketStatus(t *testing.T, nb NewBackend) {
 	f.mustChange(tk.ID, user, tickets.WorkflowReopen{WorkflowEventBase: userEvent(tickets.WorkflowEventBase{})}, "reopen again")
 	assert.Equal(t, tickets.StatusOpen, f.get(tk.ID).Status)
 
+	_, err = f.sys.RemoveBlocker(f.ctx, user, waiting.ID, tk.ID)
+	require.NoError(t, err)
 	res = f.mustChange(tk.ID, user, tickets.WorkflowCancel{WorkflowEventBase: userEvent(tickets.WorkflowEventBase{})}, "cancel")
 	assert.Equal(t, tickets.StageCancelled, res.Workflow.Stage)
 	assert.Equal(t, tickets.StatusCancelled, f.get(tk.ID).Status)

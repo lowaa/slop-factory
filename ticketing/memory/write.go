@@ -111,6 +111,13 @@ func (s *Store) Update(_ context.Context, by ident.Principal, id ident.TicketID,
 	if err := s.checkIssueFree(r, next.Share); err != nil {
 		return nil, err
 	}
+	settled := &settlement{}
+	if next.Status == tickets.StatusCancelled {
+		of := &cancelled{ns: []int{n}, decision: change.Dependents, decided: cur.Status == tickets.StatusCancelled}
+		if settled, err = s.judgeDependents(by, of); err != nil {
+			return nil, err
+		}
+	}
 	changed := !tickets.SameEditable(cur, next)
 	if changed {
 		s.writeEditable(r, next)
@@ -127,6 +134,7 @@ func (s *Store) Update(_ context.Context, by ident.Principal, id ident.TicketID,
 	if changed && tickets.BlockerOpenChanged(cur, next) {
 		s.blockerOpenChanged(a, r)
 	}
+	s.settle(a, settled)
 	return s.view(n, true), nil
 }
 

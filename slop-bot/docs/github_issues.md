@@ -50,7 +50,8 @@ even when the current directory belongs to one of the repos.
 
 - GitHub holds issue titles, bodies, assignees, comments, dependencies
   and open/closed state. Done closes as completed. Cancellation closes as
-  not planned. Reopening from GitHub returns a ticket to preparation.
+  not planned, and moves or removes the dependencies of the issues that
+  waited on it as [you chose](concepts.md#cancelling-a-ticket-others-wait-on). Reopening from GitHub returns a ticket to preparation.
 - All configured projects share the daemon's scheduler and limits.
   Only open issues assigned solely to the signed-in account are eligible.
   Removing or changing that assignment stops the agent when observed, as

@@ -61,6 +61,13 @@ export function fixtureCache() {
       ticket, body: "Check the keyboard order and contrast of the navigation links.",
     }));
   }
+  cache.setQueryData(ticketDetail("4").queryKey, create(GetTicketResponseSchema, {
+    ticket: tickets[3], transitions: ["cancelled"],
+    blocks: [{ id: "5", title: "Waits", status: "open" }, { id: "6", title: "Finished", status: "done" }],
+  }));
+  cache.setQueryData(ticketDetail("12").queryKey, create(GetTicketResponseSchema, {
+    ticket: create(TicketSchema, { id: "12", version: "3", title: "Move the parser", status: "cancelled" }),
+  }));
   cache.setQueryData(ticketDetail("7").queryKey, fromJsonString(GetTicketResponseSchema, detail));
   cache.setQueryData(historyPage("").queryKey, create(ListTicketsResponseSchema, {}));
   cache.getQueryCache().build(cache, { queryKey: ticketDetail("999").queryKey }).setState({

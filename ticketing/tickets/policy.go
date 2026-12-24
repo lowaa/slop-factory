@@ -19,7 +19,11 @@ import (
 //   - Update: UpdateEvent, then, when BlockerOpenChanged, for each ticket
 //     waiting on this one, EventBlockersChanged and, if Unblocked,
 //     EventUnblocked. A new urgent reason (UrgentNews) is posted as
-//     UrgentComment.
+//     UrgentComment. A cancellation whose decision lifts edges (Lifts)
+//     records after that, for each waiting ticket, UnblockedOnComment per
+//     edge, BlockedOnComment when it now waits on a replacement, then one
+//     EventBlockersChanged and, if Unblocked, EventUnblocked: a replacement
+//     never shows the ticket unblocked in between.
 //   - Assign: EventAssigned, when the assignee changed. Taking the ticket
 //     clears its PutOff (DropPutOff).
 //   - Comment: EventCommented.

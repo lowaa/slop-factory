@@ -136,7 +136,7 @@ func failed(err error, write bool) error {
 	case errors.Is(err, rpc.ErrTimeout), errors.Is(err, rpc.ErrCanceled), errors.Is(err, rpc.ErrStopping):
 		// The server's word, but not on what became of the call.
 	case errors.As(err, &said):
-		return err
+		return api.ReadDependents(err)
 	}
 	var op *net.OpError
 	if neverSent := errors.As(err, &op) && op.Op == "dial"; write && !neverSent {
@@ -316,10 +316,7 @@ func (c *Client) Release(ctx context.Context, by ident.Principal, id ident.Ticke
 // GetWorkflow implements tickets.TicketingSystem.
 func (c *Client) GetWorkflow(ctx context.Context, id ident.TicketID) (*tickets.Workflow, error) {
 	out, err := read(ctx, c.calls.GetWorkflow, &pb.GetWorkflowRequest{Ticket: string(id)})
-	if err != nil {
-		return nil, err
-	}
-	return api.DecodeWorkflow(out.GetWorkflow()), nil
+	return workflowOf(out, err)
 }
 
 // ListWorkflows implements tickets.TicketingSystem.
@@ -328,11 +325,7 @@ func (c *Client) ListWorkflows(ctx context.Context, includeFinished bool) ([]*ti
 	if err != nil {
 		return nil, err
 	}
-	var rows []*tickets.Workflow
-	for _, wf := range out.GetWorkflows() {
-		rows = append(rows, api.DecodeWorkflow(wf))
-	}
-	return rows, nil
+	return api.DecodeWorkflows(out.GetWorkflows()), nil
 }
 
 // EnsureWorkflow implements tickets.TicketingSystem.
@@ -340,10 +333,7 @@ func (c *Client) EnsureWorkflow(ctx context.Context, by ident.Principal, w *tick
 	out, err := write(ctx, c.calls.EnsureWorkflow, &pb.EnsureWorkflowRequest{
 		RequestId: requestID(ctx), By: api.EncodePrincipal(by), Workflow: api.EncodeWorkflow(w),
 	})
-	if err != nil {
-		return nil, err
-	}
-	return api.DecodeWorkflow(out.GetWorkflow()), nil
+	return workflowOf(out, err)
 }
 
 // ImportWorkflow implements tickets.TicketingSystem.
@@ -351,10 +341,7 @@ func (c *Client) ImportWorkflow(ctx context.Context, by ident.Principal, w *tick
 	out, err := write(ctx, c.calls.ImportWorkflow, &pb.ImportWorkflowRequest{
 		RequestId: requestID(ctx), By: api.EncodePrincipal(by), Workflow: api.EncodeWorkflow(w),
 	})
-	if err != nil {
-		return nil, err
-	}
-	return api.DecodeWorkflow(out.GetWorkflow()), nil
+	return workflowOf(out, err)
 }
 
 // ChangeWorkflow implements tickets.TicketingSystem.
@@ -381,10 +368,7 @@ func (c *Client) RecordWorkflowProgress(ctx context.Context, by ident.Principal,
 		RequestId: requestID(ctx), By: api.EncodePrincipal(by), Ticket: string(id),
 		DeliveredMessageId: progress.DeliveredMessageID, AppliedEffects: progress.AppliedEffects,
 	})
-	if err != nil {
-		return nil, err
-	}
-	return api.DecodeWorkflow(out.GetWorkflow()), nil
+	return workflowOf(out, err)
 }
 
 // Handled tells the server that this machine has handled every event up to
@@ -404,6 +388,13 @@ func ticketOf(out interface{ GetTicket() *pb.Ticket }, err error) (*tickets.Tick
 		return nil, err
 	}
 	return api.DecodeTicket(out.GetTicket()), nil
+}
+
+func workflowOf(out interface{ GetWorkflow() *pb.Workflow }, err error) (*tickets.Workflow, error) {
+	if err != nil {
+		return nil, err
+	}
+	return api.DecodeWorkflow(out.GetWorkflow()), nil
 }
 
 func changeOf(out interface {

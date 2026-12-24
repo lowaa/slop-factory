@@ -3,7 +3,7 @@
 // schema's own field names, and what it answers goes through the generated
 // messages, which refuse a field the schema doesn't have.
 
-import { create, fromJson, toJson } from "@bufbuild/protobuf";
+import { fromJson, toJson } from "@bufbuild/protobuf";
 import { AttachmentService } from "../../webapi/gen/slopbot/v1/attachment_pb.ts";
 import { DaemonService } from "../../webapi/gen/slopbot/v1/daemon_pb.ts";
 import { ErrorDetailSchema } from "../../webapi/gen/slopbot/v1/error_pb.ts";
@@ -23,14 +23,16 @@ const METHODS = new Map(
 
 // A refusal: Connect's name for its kind, and the daemon's own.
 export class Refusal extends Error {
-  constructor(code, message, reason = "") {
+  constructor(code, message, reason = "", dependents) {
     super(message);
     this.code = code;
     this.reason = reason;
+    // What waits on a ticket whose cancelling needs a choice, as the schema has it.
+    this.dependents = dependents;
   }
 
   toJSON() {
-    const detail = create(ErrorDetailSchema, { code: this.reason });
+    const detail = fromJson(ErrorDetailSchema, { code: this.reason, ...(this.dependents && { dependents: this.dependents }) });
     return { code: this.code, message: this.message, details: [errorDetail(ErrorDetailSchema, detail)] };
   }
 }
@@ -143,7 +145,9 @@ export class FakeApi {
       throw new Refusal("failed_precondition", `title and body are locked by the linked GitHub issue #${ticket.github_issue.number}`);
     }
     Object.assign(ticket, fields, repos && { repos: repos.repos ?? [] }, { updated_at: now() });
-    delete ticket.with_children; // What the change is to do, not the ticket's own.
+    // What the change is to do, not the ticket's own.
+    delete ticket.with_children;
+    delete ticket.dependents;
     return { ticket };
   }
 
