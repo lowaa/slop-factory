@@ -23,6 +23,9 @@ type Turns struct {
 	// started counts announced turns, so a driver that opened a turn can
 	// tell whether the harness's start for it has come (and maybe gone).
 	started uint64
+	// fed says a message went into the running turn, or opened it: a turn
+	// that has had one is the agent's, not one to forget (Forget).
+	fed bool
 	// settled is closed while no turn runs, and replaced as one opens, so a
 	// Stop can wait for "not in a turn" without polling.
 	settled  chan struct{}
@@ -59,6 +62,26 @@ func (t *Turns) Open() {
 	}
 }
 
+// Feed opens a turn if none runs, and marks it as having had a message.
+func (t *Turns) Feed() {
+	t.Open()
+	t.fed = true
+}
+
+// Forget ends the running turn if it is announced and no message went into
+// it, reporting whether it did: the consumer saw nothing of it, and the
+// harness reported a turn start for something that wasn't one. The caller
+// queues its TurnEnded (harness.TurnForgotten) in the same step. A Stop
+// under way doesn't refuse it: its wait for the turn to settle would
+// otherwise wait on a turn that never ends.
+func (t *Turns) Forget() bool {
+	if !t.running || !t.announced || t.fed || t.gone {
+		return false
+	}
+	t.End()
+	return true
+}
+
 // Announce marks the running turn announced, opening one if none runs. It
 // reports false when the turn was announced already: the caller drops its
 // TurnStarted.
@@ -81,7 +104,7 @@ func (t *Turns) End() (ended, announced bool) {
 		return false, false
 	}
 	announced = t.announced
-	t.running, t.announced = false, false
+	t.running, t.announced, t.fed = false, false, false
 	close(t.settled)
 	return true, announced
 }

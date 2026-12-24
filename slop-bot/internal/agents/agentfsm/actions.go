@@ -135,6 +135,17 @@ func (p *Policy) networkDelay(tries int, jitter float64) time.Duration {
 
 // turnWorked resets the recovery count on a completed turn. A turn that
 // ended any way but for the network shows its outage over.
+// turnShown records whether the turn under way is shown to be one, and stops
+// its EmptyTurnAfter timer either way: once shown, a turn is watched for
+// going quiet (StallDue), not for being none.
+func turnShown(c *agentCtx, o out, is bool) {
+	c.TurnShown = is
+	if c.armed(GenEmptyTurn) {
+		c.Gens.Disarm(GenEmptyTurn)
+		o.Emit(StopTimer{Name: TimerEmptyTurn})
+	}
+}
+
 func turnWorked(c *agentCtx, ev TurnEnded) {
 	if ev.Cause != harness.FailureNetwork {
 		networkOver(c)
@@ -244,10 +255,40 @@ var (
 		c.Yielding, c.RefusedAt = false, time.Time{}
 		c.Begun = true
 	})
-	turnSince   = do("time the turn", func(c *agentCtx, ev Event, _ out) { c.TurnSince = ev.at() })
+	turnSince = do("time the turn", func(c *agentCtx, ev Event, _ out) { c.TurnSince = ev.at() })
+	// A turn nothing was sent into has EmptyTurnAfter to show it is one.
+	armEmptyTurn = do("give the turn time to show itself", func(c *agentCtx, ev Event, o out) {
+		if c.TurnShown || c.Policy.EmptyTurnAfter <= 0 {
+			return
+		}
+		o.Emit(StartTimer{Name: TimerEmptyTurn, At: ev.at().Add(c.Policy.EmptyTurnAfter), Gen: c.Gens.Arm(GenEmptyTurn)})
+	})
+	shown    = do("the turn is one", func(c *agentCtx, _ Event, o out) { turnShown(c, o, true) })
+	turnOver = do("the turn is over", func(c *agentCtx, _ Event, o out) { turnShown(c, o, false) })
+	// noteBefore keeps the Between leaf a turn's start left, for a dropped
+	// turn to go back to. A wait on the harness's API goes back to idle: its
+	// retry went as it was left.
+	noteBefore = do("note what it was doing", func(c *agentCtx, _ Event, _ out) {
+		switch {
+		case betweenLeaf(c.left):
+			c.Before = c.left
+		case c.left == LimitWait || c.left == NetworkWait:
+			c.Before = Idle
+		}
+	})
+	dropEmpty = do("drop the turn", func(c *agentCtx, ev Event, o out) {
+		o.Raise(DropTurn{When: When{At: ev.at()}, Why: "nothing sent into it and nothing shown in " + c.Policy.EmptyTurnAfter.String()})
+	})
+	dropInterrupted = do("drop the turn", func(_ *agentCtx, ev Event, o out) {
+		o.Raise(DropTurn{When: When{At: ev.at()}, Why: "interrupted, with nothing shown", Interrupt: true})
+	})
+	noteDrop   = doOn("say why", func(_ *agentCtx, ev DropTurn, o out) { note(o, ev.Why) })
+	forgetTurn = doOn("have the conversation forget it", func(c *agentCtx, ev DropTurn, o out) {
+		o.Emit(ForgetTurn{Gen: genOrNone(c, GenConv), Interrupt: ev.Interrupt})
+	})
 	leaveSettle = do("drop the settle", func(c *agentCtx, _ Event, _ out) { c.Gens.Disarm(GenSettle) })
 	noteWaiting = do("note a message", func(c *agentCtx, _ Event, _ out) { c.Waiting = true })
-	slotTaken   = do("slot taken", func(c *agentCtx, _ Event, _ out) { c.HoldsSlot = false })
+	slotTaken   = do("slot taken", func(c *agentCtx, _ Event, o out) { c.HoldsSlot = false; turnShown(c, o, true) })
 	// A carried slot given back is free for the queue: the scheduler looks
 	// again, as nothing else that frees it would.
 	slotGivenBack = do("slot given back", func(c *agentCtx, _ Event, o out) {

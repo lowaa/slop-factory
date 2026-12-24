@@ -12,6 +12,7 @@ stateDiagram-v2
                     AwaitingPermission
                 }
                 state BusyChoice <<choice>>
+                state BeforeChoice <<choice>>
                 state Between {
                     [*] --> Idle
                     Idle
@@ -64,7 +65,8 @@ stateDiagram-v2
             Settling
         }
     }
-    Live --> BusyChoice : turn started: TurnStarted [current conversation]
+    Live --> BusyChoice : turn started: TurnStarted [current conversation] / note what it was doing
+    Live --> BeforeChoice : empty turn dropped: DropTurn [not attached] / say why
     Stalled --> BusyChoice : active again: Progress [current conversation] / end an outage
     Stalled --> BusyChoice : its turn cut short: PauseCut [in a turn of its own]
     Live --> Live : its API answered: Progress (internal) [current, its API answered] / end an outage
@@ -201,11 +203,23 @@ stateDiagram-v2
     Settling --> NoTurn : conversation gone: HarnessExited [current conversation] / conversation gone
     NoTurn --> NoTurn : conversation gone: HarnessExited (internal) [current conversation] / conversation gone
     NoTurn --> NoTurn : slot served: SlotServed (internal) [deliverable] / deliver
+    Turning --> Turning : turn shown: Progress (internal) [current, not shown yet] / the turn is one
+    Turning --> Turning : turn shown: PermissionAsked (internal) [current, not shown yet] / the turn is one
+    Turning --> Turning : turn shown: Delivered (internal) [current, not shown yet] / the turn is one
+    Turning --> Turning : empty turn dropped: EmptyTurnDue (internal) [its turn showed nothing] / drop the turn
+    Turning --> NoTurn : empty turn dropped: DropTurn [a stop, park, attach or end under way] / have the conversation forget it
+    Turning --> NoTurn : empty turn dropped: DropTurn [else] / have the conversation forget it, deliver
     Turning --> NoTurn : turn gone with the session: HandBack [session gone]
     Turning --> Turning : yield: YieldRequested (internal) [steerable background turn] / request a safe stop
+    Turning --> Turning : interrupt a turn that showed nothing: Tell (internal) [interrupt a turn that showed nothing] / drop the turn
     Turning --> Turning : interrupt: Tell (internal) [interrupt] / interrupt
     Turning --> Turning : steer: Tell (internal) [steer] / steer
     NoTurn --> NoTurn : deliver: Tell (internal) [deliverable] / deliver
     Settling --> Settling : message while settling: Tell (internal) / note a message
     BusyChoice --> Refining : 1. ticket refining
     BusyChoice --> Working : 2. else
+    BeforeChoice --> WaitingUser : 1. was WaitingUser
+    BeforeChoice --> Discussion : 2. was Discussion
+    BeforeChoice --> WaitingMerge : 3. was WaitingMerge
+    BeforeChoice --> Stalled : 4. was Stalled
+    BeforeChoice --> Idle : 5. else

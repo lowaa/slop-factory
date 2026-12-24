@@ -53,12 +53,12 @@ type permCodec struct {
 
 func newPermCodec(gate harness.ToolGate) *permCodec {
 	out := &bytes.Buffer{}
-	return &permCodec{
-		c: &codec{permissions: permissions{
-			gate: gate, by: ident.AgentPrincipal("t1-a", "t1"), call: Descriptor.Call, cwd: "/work",
-		}},
-		out: out, w: rpcdriver.NewWire(out),
-	}
+	c := &codec{permissions: permissions{
+		gate: gate, by: ident.AgentPrincipal("t1-a", "t1"), call: Descriptor.Call, cwd: "/work",
+	}}
+	// Each test's turn is one slop-bot asked for: its init opens it.
+	c.sent.Store(true)
+	return &permCodec{c: c, out: out, w: rpcdriver.NewWire(out)}
 }
 
 func (p *permCodec) decode(t *testing.T, lines ...string) []harness.Event {

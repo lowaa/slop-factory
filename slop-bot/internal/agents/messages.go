@@ -275,6 +275,12 @@ func (m *Manager) enqueueNotice(ctx context.Context, id ident.AgentID, text stri
 	return true
 }
 
+// emptyTurnAfter is how long a turn nothing was sent into gets to show
+// anything before it is dropped (agentfsm.Policy.EmptyTurnAfter): longer
+// than a model takes to start answering, short enough that a turn start
+// with nothing behind it doesn't hold a slot for long.
+const emptyTurnAfter = 2 * time.Minute
+
 // heldRetry is how often messages held for a person in an agent's TUI
 // session are tried again. Nothing says when they leave: tmux signals no
 // detach, and one attached without slop-bot has no hand-back.

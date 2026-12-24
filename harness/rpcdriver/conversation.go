@@ -326,6 +326,9 @@ func (c *Conversation) steerOnly(ctx context.Context, msg *harness.Message) (uin
 	if err := c.opts.Codec.Send(ctx, c.wire, msg, true); err != nil {
 		return 0, err
 	}
+	c.mu.Lock()
+	c.turns.Feed()
+	c.mu.Unlock()
 	return c.wire.mark(), nil
 }
 
@@ -349,7 +352,7 @@ func (c *Conversation) take(ctx context.Context, msg *harness.Message) (uint64, 
 	}
 	mid := c.turns.Running()
 	c.failureWait = false
-	c.turns.Open()
+	c.turns.Feed()
 	if c.interrupted {
 		c.late = true
 	}
@@ -395,6 +398,29 @@ func (c *Conversation) Interrupt(ctx context.Context) error {
 		return err
 	}
 	return nil
+}
+
+// ForgetTurn implements harness.TurnForgetter. It runs as a step between
+// lines, as Decode does, so the codec's own turn state (TurnForgetter) is
+// reset with the kit's. A turn with a permission request pending is one:
+// the harness waits on the answer.
+func (c *Conversation) ForgetTurn() bool {
+	c.permMu.Lock()
+	defer c.permMu.Unlock()
+	if c.detached || c.fatal != nil || (c.perms != nil && len(c.perms.Pending()) > 0) {
+		return false
+	}
+	c.mu.Lock()
+	forgot := c.turns.Forget()
+	if forgot {
+		c.interrupted, c.late = false, false
+		c.events.Push(harness.Event{Kind: harness.TurnEnded, Outcome: harness.TurnForgotten, At: c.opts.Clock.Now()})
+	}
+	c.mu.Unlock()
+	if f, ok := c.opts.Codec.(TurnForgetter); ok && forgot {
+		f.ForgetTurn()
+	}
+	return forgot
 }
 
 // Events implements harness.Conversation.

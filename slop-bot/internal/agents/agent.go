@@ -183,7 +183,7 @@ func (m *Manager) newAgent(args *agentArgs) (*agent, error) {
 		ID: args.id, Ticket: args.ticket, Caps: args.caps, Since: since,
 		Policy: agentfsm.Policy{
 			Nudges: m.cfg().Agents.Nudges, Recoveries: recoveryLimit, HeldRetry: heldRetry, ParkGrace: parkGrace,
-			NetworkFirst: networkRetryFirst, NetworkMax: NetworkRetryMax,
+			NetworkFirst: networkRetryFirst, NetworkMax: NetworkRetryMax, EmptyTurnAfter: emptyTurnAfter,
 		},
 	}
 	args.recorded.Restore(c)

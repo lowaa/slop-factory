@@ -269,6 +269,11 @@ func (c *hookedConversation) PendingPermissions() []string {
 	return nil
 }
 
+func (c *hookedConversation) ForgetTurn() bool {
+	f, ok := c.Conversation.(harness.TurnForgetter)
+	return ok && f.ForgetTurn()
+}
+
 func (c *hookedConversation) Undelivered() []*harness.Message {
 	c.mu.Lock()
 	defer c.mu.Unlock()

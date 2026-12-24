@@ -27,7 +27,7 @@ func TestWhichEffectsRunAfterThePublish(t *testing.T) {
 		SyncWorktrees{}: false, Cleanup{}: false, RevokeMerge{}: false, HandOver{}: false,
 		ReleaseLease{}: false, ResumeConv{}: false, Finish{}: false, Notify{}: false,
 		TellUser{}: false, Record{}: false, QueueForSlot{}: false, Dequeue{}: false,
-		Reply{}: false, Defer{}: false,
+		Reply{}: false, Defer{}: false, ForgetTurn{}: false,
 	}
 	var listed []string
 	for f, want := range after {

@@ -18,3 +18,10 @@ set to:
 | `untrusted certificate` | one with a self-signed certificate |
 
 Session and message ids are scrubbed to `00000000-0000-7000-8000-<n>`.
+
+`commands_changed.jsonl` is a turn's `result`, then the status line that
+followed it, as one session's stdout had them (2.1.356, 2026-12-23): Claude
+Code re-sent its slash-command list to every session on the host at once,
+with no message behind it and no turn. The `commands` list is cut to its
+first two entries, the result to the fields the codec reads, and the ids
+scrubbed.

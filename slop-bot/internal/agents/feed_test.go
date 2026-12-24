@@ -223,12 +223,12 @@ func TestAFullPoolListsNoTickets(t *testing.T) {
 	f.await(agents.EventState, toState(state.StateRefining))
 	lists := f.racing.countLists(nil)
 
-	f.mgr.Evaluate(f.ctx())
+	f.pass()
 	assert.Zero(t, lists.Load())
 
 	f.ask(ident.AgentPrincipal(f.agentFor(f.ticketTitled("busy")).ID, f.ticketTitled("busy")))
 	f.do(s, fake.Command{Cmd: fake.CmdTurnEnd})
 	f.await(agents.EventState, toState(state.StateWaitingUser))
-	f.mgr.Evaluate(f.ctx())
+	f.pass()
 	assert.Positive(t, lists.Load(), "a free slot lists")
 }

@@ -206,6 +206,9 @@ type Manager struct {
 	// outageTold is whether the user has been told of the outage under way
 	// (network.go). Only the scheduler goroutine touches it, once started.
 	outageTold bool
+	// overfull is the pools over their limit (overfull.go). Only the
+	// scheduler goroutine touches it.
+	overfull overfull
 	// spawning fences the config changes that take a harness or repo away
 	// (Reconfigure, the write side) from the starts that may be about to
 	// use one (createAgent, the read side).
@@ -281,7 +284,7 @@ func newManager(opts *Options) *Manager {
 	m := &Manager{
 		opts:       opts,
 		limits:     newLimits(),
-		background: newBackgroundTickets(),
+		background: newBackgroundTickets(), overfull: overfull{},
 		base:       base,
 		cancelBase: cancel,
 		kick:       make(chan struct{}, 1),

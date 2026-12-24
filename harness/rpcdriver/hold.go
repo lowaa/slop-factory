@@ -84,7 +84,7 @@ func (c *Conversation) ended(ev *harness.Event) (out []harness.Event, resend boo
 	}
 	out = append(out, *ev)
 	if held && (ev.Outcome != harness.TurnInterrupted || late) {
-		c.turns.Open()
+		c.turns.Feed()
 		c.bridge = &bridge{resent: map[*harness.Message]bool{}}
 		resend = true
 	}
@@ -122,9 +122,9 @@ func (c *Conversation) resend() {
 	}
 	mid := c.turns.Running()
 	if !mid {
-		c.turns.Open()
 		c.bridge = &bridge{resent: map[*harness.Message]bool{}}
 	}
+	c.turns.Feed()
 	held := c.takeHeld()
 	c.mu.Unlock()
 	if err := c.sendHeld(held, mid); err != nil {

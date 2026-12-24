@@ -66,6 +66,8 @@ func (a *agent) runStop(ctx context.Context, f agentfsm.Effect, w *agentWork) bo
 				a.deps.logger.Warn("agents: interrupting", "agent", a.id, "err", err)
 			}
 		}
+	case agentfsm.ForgetTurn:
+		a.forgetTurn(ctx, e)
 	case agentfsm.StopConv:
 		a.stopConv(w, e)
 	case agentfsm.Shutdown:
@@ -133,13 +135,36 @@ func (a *agent) runBooks(ctx context.Context, f agentfsm.Effect, w *agentWork) b
 	return true
 }
 
-// startTimer arms the held-delivery retry for the time the machine set it
-// to, however late the actor gets to it.
+// forgetTurn has the conversation forget the turn the machine dropped. An
+// interrupt's drop interrupts it first: the harness may have been in a turn
+// after all (one taken back from before a restart), and the interrupt then
+// stops it; with none, it has nothing to stop. Interrupted first, as the
+// driver takes an interrupt only in a turn it knows of.
+func (a *agent) forgetTurn(ctx context.Context, e agentfsm.ForgetTurn) {
+	s, ok := a.currentSession(e.Gen)
+	if !ok {
+		return
+	}
+	if e.Interrupt {
+		if err := s.conv.Interrupt(ctx); err != nil {
+			a.deps.logger.Warn("agents: interrupting a turn that showed nothing", "agent", a.id, "err", err)
+		}
+	}
+	f, ok := s.conv.(harness.TurnForgetter)
+	forgot := ok && f.ForgetTurn()
+	a.deps.logger.Warn("agents: dropped a turn that showed nothing", "agent", a.id, "harness", a.harness, "forgotten", forgot)
+}
+
+// startTimer arms the named timer for the time the machine set it to,
+// however late the actor gets to it.
 func (a *agent) startTimer(w *agentWork, e agentfsm.StartTimer) {
 	due := a.timerDue(e)
 	w.Go(func(ctx context.Context) (agentfsm.Event, bool) {
 		select {
 		case <-due:
+			if e.Name == agentfsm.TimerEmptyTurn {
+				return agentfsm.EmptyTurnDue{When: a.now(), Gen: e.Gen}, true
+			}
 			return agentfsm.RedeliverDue{When: a.now(), Gen: e.Gen}, true
 		case <-ctx.Done():
 			return nil, false

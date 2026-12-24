@@ -67,7 +67,7 @@ func TestTurns(t *testing.T) {
 				return r
 			},
 			ev:   func(r *harnessRun) Event { return Progress{Conv: r.conv(), Refining: true} },
-			leaf: Refining, turn: Turning, reason: []string{"active again"},
+			leaf: Refining, turn: Turning, reason: []string{"active again", "turn shown"},
 		},
 		"a waiting agent's progress changes nothing": {
 			setup: func(t testing.TB) *harnessRun { return restored(t, withConv(newCtx()), WaitingUser) },
@@ -833,7 +833,7 @@ func TestTells(t *testing.T) {
 		none   bool
 	}{
 		"between turns, delivered": {setup: func(t testing.TB) *harnessRun { return restored(t, withConv(newCtx()), Idle) }, effect: Deliver{}},
-		"mid-turn, interrupted":    {setup: working, ev: Tell{Interrupt: true}, effect: Interrupt{}},
+		"mid-turn, interrupted":    {setup: shownTurn, ev: Tell{Interrupt: true}, effect: Interrupt{}},
 		"mid-turn, steered": {setup: func(t testing.TB) *harnessRun {
 			return restored(t, steering(withConv(newCtx())), Working, Turning)
 		}, effect: Steer{}},

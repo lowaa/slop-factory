@@ -81,6 +81,7 @@ func TestAHarnessEventIsTheMachinesOwn(t *testing.T) {
 		"ready":     {ev: harness.Event{Kind: harness.Ready}, want: agentfsm.Ready{Conv: cv}},
 		"progress":  {ev: harness.Event{Kind: harness.ToolStarted}, want: agentfsm.Progress{Conv: cv, Answered: true}},
 		"text":      {ev: harness.Event{Kind: harness.Text}, want: agentfsm.Progress{Conv: cv}},
+		"thinking":  {ev: harness.Event{Kind: harness.Thinking}, want: agentfsm.Progress{Conv: cv}},
 		"lost":      {ev: harness.Event{Kind: harness.Reconnecting}, want: agentfsm.Reconnecting{Conv: cv}},
 		"turn end":  {ev: harness.Event{Kind: harness.TurnEnded, Outcome: harness.TurnFailed, Text: "boom"}, want: agentfsm.TurnEnded{Conv: cv, Outcome: harness.TurnFailed, Text: "boom", Jitter: 0.5}},
 		"limit":     {ev: harness.Event{Kind: harness.LimitReport}, want: agentfsm.LimitReport{Conv: cv}},
