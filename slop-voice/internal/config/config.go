@@ -57,6 +57,9 @@ type Config struct {
 	// SecretFile holds a secret that every call must then carry. Blank, the
 	// default, asks for none.
 	SecretFile string `yaml:"secret_file"`
+	// AdminSecretFile holds the key that administering the service over its
+	// API needs. Blank, the default, turns that off.
+	AdminSecretFile string `yaml:"admin_secret_file"`
 
 	// Vocabulary is names and terms that transcription should expect.
 	Vocabulary []string `yaml:"vocabulary"`
@@ -253,11 +256,12 @@ type Source struct {
 	Catalogue *Catalogue
 }
 
-// Load reads, defaults and validates the config at src.Path.
+// Load reads, defaults and validates the config at src.Path. Every error is an
+// *InvalidError.
 func Load(src *Source) (*Config, error) {
 	raw, err := os.ReadFile(src.Path)
 	if err != nil {
-		return nil, fmt.Errorf("config: %w", err)
+		return nil, &InvalidError{Problems: []*Problem{{}}, err: err}
 	}
 	return Parse(raw, src)
 }

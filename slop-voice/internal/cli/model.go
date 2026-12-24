@@ -140,7 +140,7 @@ func (m *modelCommands) list() *cobra.Command {
 			}
 			l := &listing{Models: []*listed{}, Presets: found.Presets}
 			for _, x := range found.Models {
-				row := &listed{Model: x.Name, State: states[x.State], SelectedBy: x.SelectedBy}
+				row := &listed{Model: x.Name, State: states[x.State], SelectedBy: manage.Strings(x.SelectedBy)}
 				if model := x.Model; model != nil {
 					row.Kind, row.Size, row.Licence = model.Kind, model.Size(), model.Licence
 					row.Description, row.Devices = model.Description, model.Devices

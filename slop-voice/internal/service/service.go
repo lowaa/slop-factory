@@ -138,6 +138,30 @@ func (s *Service) current() (*config.Config, *provider.Set, error) {
 	return s.cfg, set, err
 }
 
+// Config is what the service runs with now.
+func (s *Service) Config() *config.Config {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.cfg
+}
+
+// Cards are the profiles in use whose model is on a graphics card, by the
+// card's PCI address.
+func (s *Service) Cards() map[string][]*config.Profile {
+	_, set, err := s.current()
+	if err != nil {
+		return nil // nothing is loaded
+	}
+	defer set.Release()
+	on := map[string][]*config.Profile{}
+	for _, e := range set.Entries() {
+		if at, ok := e.Provider.(provider.Placed); ok && at.Card() != "" {
+			on[at.Card()] = append(on[at.Card()], e.Profile)
+		}
+	}
+	return on
+}
+
 // Close frees the providers. Every session is closed by then. It waits for
 // Load or Reload to return, so cancel theirs first.
 func (s *Service) Close() error {

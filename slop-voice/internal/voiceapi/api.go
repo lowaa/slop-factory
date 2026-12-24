@@ -21,6 +21,7 @@ import (
 	pb "github.com/lowaa/slop-factory/slop-voice/api/gen/slopvoice/v1"
 	"github.com/lowaa/slop-factory/slop-voice/internal/config"
 	"github.com/lowaa/slop-factory/slop-voice/internal/content"
+	"github.com/lowaa/slop-factory/slop-voice/internal/originguard"
 	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
 	"github.com/lowaa/slop-factory/slop-voice/internal/service"
 )
@@ -144,16 +145,16 @@ func New(o *Options) (*API, error) {
 	mux := http.NewServeMux()
 	// The kit's own Mount refuses a two-way stream and has no WebSockets, as
 	// any site can open one with a visitor's cookies. No cookie counts here,
-	// and guard turns away every page that isn't listed. The calls keep the
+	// and originguard turns away every page that isn't listed. The calls keep the
 	// kit's rules, errors and logging, which are the server's and not Mount's.
 	connecthttp.Mount(mux, a.rpc.Connect(),
 		connecthttp.WithCodecs(connectproto.NewBinaryCodec()),
 		connecthttp.WithReadMaxBytes(maxMessage),
 		connecthttp.WithWebSocket(),
 		// Connect would refuse a listed origin that isn't the host it was
-		// called at. It allows the host itself, which guard doesn't.
+		// called at. It allows the host itself, which originguard doesn't.
 		connecthttp.WithWebSocketAllowedOrigins(asStrings(o.Origins)...))
-	a.handler = newGuard(o.Origins, mux)
+	a.handler = originguard.New(o.Origins, mux)
 	return a, nil
 }
 
@@ -221,13 +222,18 @@ var states = map[service.State]pb.ComponentState{
 // GetReadiness implements the generated handler.
 func (a *API) GetReadiness(ctx context.Context, _ *pb.GetReadinessRequest) (*pb.GetReadinessResponse, error) {
 	now := a.voice.Readiness(ctx)
-	res := &pb.GetReadinessResponse{Ready: now.Ready}
+	return &pb.GetReadinessResponse{Ready: now.Ready, Components: Components(now)}, nil
+}
+
+// Components is now as a page is told it.
+func Components(now *service.Readiness) []*pb.Component {
+	var all []*pb.Component
 	for _, kind := range config.Kinds() {
 		if c := now.Components[kind]; c != nil {
-			res.Components = append(res.Components, &pb.Component{Kind: string(kind), State: states[c.State], Reason: string(c.Reason)})
+			all = append(all, &pb.Component{Kind: string(kind), State: states[c.State], Reason: string(c.Reason)})
 		}
 	}
-	return res, nil
+	return all
 }
 
 // gate is the kit's Authenticator for a secret that is optional.

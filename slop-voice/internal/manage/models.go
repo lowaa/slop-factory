@@ -29,14 +29,33 @@ func (e *ExternalError) Error() string {
 	return fmt.Sprintf("belongs to the server at %s, which looks after its own models", e.Host)
 }
 
+// ProfileRef names a profile of the configuration.
+type ProfileRef struct {
+	Kind config.Kind
+	Name string
+}
+
+func (r *ProfileRef) String() string { return string(r.Kind) + "." + r.Name }
+
+// Join is refs in one line.
+func Join(refs []*ProfileRef) string { return strings.Join(Strings(refs), ", ") }
+
+// Strings is refs, each as <kind>.<name>.
+func Strings(refs []*ProfileRef) []string {
+	all := make([]string, len(refs))
+	for i, r := range refs {
+		all[i] = r.String()
+	}
+	return all
+}
+
 // SelectedError is a model that the configuration selects.
 type SelectedError struct {
-	// By is the profiles, as <kind>.<name>.
-	By []string
+	By []*ProfileRef
 }
 
 func (e *SelectedError) Error() string {
-	return fmt.Sprintf("selected by %s: select another, or none, first", strings.Join(e.By, ", "))
+	return fmt.Sprintf("selected by %s: select another, or none, first", Join(e.By))
 }
 
 // LeftoverError is a model that was installed, though the version it replaces
@@ -168,13 +187,17 @@ func (m *Models) fetch(ctx context.Context, r *Request, model *config.Model, don
 	if err != nil {
 		return "", err
 	}
-	if err := m.store.Prune(model); err != nil {
-		return done, &LeftoverError{Err: err}
-	}
 	if !fresh {
-		return Already, nil
+		done = Already
 	}
-	return done, nil
+	return done, m.prune(model)
+}
+
+func (m *Models) prune(model *config.Model) error {
+	if err := m.store.Prune(model); err != nil {
+		return &LeftoverError{Err: err}
+	}
+	return nil
 }
 
 // Verify checks models' files against their checksums.
@@ -232,7 +255,7 @@ func (m *Models) Update(ctx context.Context, r *Request) (*Report, error) {
 		case !status.Installed:
 			return "", ErrNothingToUpdate
 		case !status.Outdated:
-			return UpToDate, m.store.Prune(model)
+			return UpToDate, m.prune(model)
 		}
 		return m.fetch(ctx, r, model, Updated)
 	}), nil
@@ -297,15 +320,14 @@ func find(cfg *config.Config, name string) (*config.Model, error) {
 	return nil, ErrUnknownModel
 }
 
-// Users are the profiles that have model, as <kind>.<name>: only the selected
-// ones, or all.
-func Users(cfg *config.Config, model string, selected bool) []string {
-	var found []string
+// Users are the profiles that have model: only the selected ones, or all.
+func Users(cfg *config.Config, model string, selected bool) []*ProfileRef {
+	var found []*ProfileRef
 	for _, kind := range config.Kinds() {
 		for _, name := range slices.Sorted(maps.Keys(cfg.Profiles(kind))) {
 			p := cfg.Profiles(kind)[name]
 			if p.Model == model && p.Endpoint.Host() == "" && (!selected || cfg.SelectedName(kind) == name) {
-				found = append(found, string(kind)+"."+name)
+				found = append(found, &ProfileRef{Kind: kind, Name: name})
 			}
 		}
 	}
@@ -330,7 +352,7 @@ type Listed struct {
 	State State
 	// Model is nil for one that is no longer in the catalogue.
 	Model      *config.Model
-	SelectedBy []string
+	SelectedBy []*ProfileRef
 }
 
 // Listing is every model, and the presets to install some of them by.

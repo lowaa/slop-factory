@@ -22,6 +22,7 @@ import (
 	servicekit "github.com/lowaa/go-service-kit"
 	"github.com/spf13/cobra"
 
+	"github.com/lowaa/slop-factory/slop-voice/internal/adminapi"
 	"github.com/lowaa/slop-factory/slop-voice/internal/config"
 	"github.com/lowaa/slop-factory/slop-voice/internal/content"
 	"github.com/lowaa/slop-factory/slop-voice/internal/control"
@@ -182,7 +183,7 @@ func (a *app) run(ctx context.Context, cfg *config.Config, logger *slog.Logger, 
 	if err != nil {
 		return err
 	}
-	secret, err := readSecret(cfg)
+	keys, err := readSecrets(cfg)
 	if err != nil {
 		return err
 	}
@@ -198,7 +199,16 @@ func (a *app) run(ctx context.Context, cfg *config.Config, logger *slog.Logger, 
 		prepare = summary.New(&provider.Caller{Logger: logger, Clock: clock.Real{}})
 	}
 	voice, err := voiceapi.New(&voiceapi.Options{
-		Voice: svc, Prepare: prepare, Origins: cfg.AllowedOrigins, Secret: secret, Logger: logger.Handler(), Limits: a.limits,
+		Voice: svc, Prepare: prepare, Origins: cfg.AllowedOrigins, Secret: keys.voice, Logger: logger.Handler(), Limits: a.limits,
+	})
+	if err != nil {
+		return err
+	}
+	needsRestart := func() []string { return cfg.NeedsRestart(applied.Load()) }
+	jobs := manage.NewJobs(&manage.JobsOptions{Models: a.models, Reloader: svc, NeedsRestart: needsRestart, Logger: logger, Clock: clock.Real{}})
+	admin, err := adminapi.New(&adminapi.Options{
+		Service: svc, Models: a.models, Jobs: jobs, Cards: a.cards, Reread: a.load, NeedsRestart: cfg.NeedsRestart,
+		Origins: cfg.AllowedOrigins, Secret: keys.admin, Logger: logger.Handler(),
 	})
 	if err != nil {
 		return err
@@ -209,7 +219,7 @@ func (a *app) run(ctx context.Context, cfg *config.Config, logger *slog.Logger, 
 	}
 	commands, err := control.Listen(ctx, &control.Options{
 		Socket: a.socket, Config: path, Address: l.Addr().String(), Reloader: svc, Logger: logger,
-		NeedsRestart: func() []string { return cfg.NeedsRestart(applied.Load()) },
+		NeedsRestart: needsRestart,
 	})
 	if err != nil {
 		return errors.Join(err, l.Close())
@@ -226,11 +236,12 @@ func (a *app) run(ctx context.Context, cfg *config.Config, logger *slog.Logger, 
 		stop(nil)
 		<-loaded
 		voice.Close()
+		jobs.Close()
 		err = errors.Join(err, commands.Close(), svc.Close())
 	}()
 	logger.Info("serving", "address", l.Addr().String(), "local_only", *cfg.LocalOnly)
-	warn(logger, cfg, secret)
-	srv := server.New(cfg.Listen, a.routes(voiceserver.New(svc, voice, logger.Handler())), nil)
+	warn(logger, cfg, keys.voice)
+	srv := server.New(cfg.Listen, a.routes(voiceserver.New(svc, voice, admin, logger.Handler())), nil)
 	srv.OnShutdown(voice.EndStreams)
 	err = srv.Serve(ctx, l)
 	if cause := context.Cause(ctx); cause != nil && !errors.Is(cause, context.Canceled) {
@@ -239,15 +250,37 @@ func (a *app) run(ctx context.Context, cfg *config.Config, logger *slog.Logger, 
 	return err
 }
 
-func readSecret(cfg *config.Config) (content.Text, error) {
-	if cfg.SecretFile == "" {
-		return content.Text{}, nil
+// secrets are what callers of each API must send. An empty one asks for
+// nothing of who talks, and lets nobody administer.
+type secrets struct{ voice, admin content.Text }
+
+// minAdminSecret is long enough that a random one can't be guessed.
+const minAdminSecret = 32
+
+func readSecrets(cfg *config.Config) (*secrets, error) {
+	s := &secrets{}
+	for _, one := range []struct {
+		setting, path string
+		into          *content.Text
+	}{{"secret_file", cfg.SecretFile, &s.voice}, {"admin_secret_file", cfg.AdminSecretFile, &s.admin}} {
+		if one.path == "" {
+			continue
+		}
+		var err error
+		if *one.into, err = secretfile.Read(one.path); err != nil {
+			return nil, fmt.Errorf("%s: %w", one.setting, err)
+		}
 	}
-	secret, err := secretfile.Read(cfg.SecretFile)
-	if err != nil {
-		return content.Text{}, fmt.Errorf("secret_file: %w", err)
+	if s.admin.Empty() {
+		return s, nil
 	}
-	return secret, nil
+	if len(s.admin.Reveal()) < minAdminSecret {
+		return nil, fmt.Errorf("admin_secret_file: the key needs at least %d characters: `openssl rand -hex 32` makes one", minAdminSecret)
+	}
+	if s.admin.Reveal() == s.voice.Reveal() {
+		return nil, errors.New("admin_secret_file: holds the same as secret_file, so whoever may talk would be an administrator too")
+	}
+	return s, nil
 }
 
 // warn says, once, what the owner may not have meant.
@@ -266,7 +299,7 @@ func (a *app) routes(own http.Handler) http.Handler {
 		return own
 	}
 	mux := http.NewServeMux()
-	for _, path := range []string{voiceapi.Path, "/healthz", "/readyz"} {
+	for _, path := range []string{voiceapi.Path, adminapi.Path, "/healthz", "/readyz"} {
 		mux.Handle(path, own)
 	}
 	mux.Handle("/", a.pages)

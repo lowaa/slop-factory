@@ -18,6 +18,7 @@ func TestAccessDefaults(t *testing.T) {
 	assert.False(t, c.Exposed())
 	assert.Empty(t, c.AllowedOrigins)
 	assert.Empty(t, c.SecretFile)
+	assert.Empty(t, c.AdminSecretFile)
 }
 
 func TestAccess(t *testing.T) {
@@ -26,10 +27,12 @@ func TestAccess(t *testing.T) {
 listen: 0.0.0.0:7440
 allowed_origins: ["https://desk.example.ts.net", "http://192.168.1.20:7842", "http://[fd00::1]:7842"]
 secret_file: secret
+admin_secret_file: admin-secret
 `), &config.Source{Path: "/etc/slop-voice/config.yaml"})
 	require.NoError(t, err)
 	assert.Len(t, c.AllowedOrigins, 3)
 	assert.Equal(t, filepath.Join("/etc/slop-voice", "secret"), c.SecretFile)
+	assert.Equal(t, filepath.Join("/etc/slop-voice", "admin-secret"), c.AdminSecretFile)
 }
 
 func TestExposed(t *testing.T) {
@@ -67,5 +70,5 @@ func TestWhatNeedsARestart(t *testing.T) {
 	t.Parallel()
 	was := &config.Config{Listen: "127.0.0.1:1", AllowedOrigins: []config.Origin{"https://a.test"}, LogLevel: "info"}
 	assert.Empty(t, was.NeedsRestart(&config.Config{Listen: "127.0.0.1:1", AllowedOrigins: []config.Origin{"https://a.test"}, LogLevel: "debug"}))
-	assert.Equal(t, []string{"listen", "allowed_origins", "secret_file"}, was.NeedsRestart(&config.Config{Listen: "0.0.0.0:1", SecretFile: "/s"}))
+	assert.Equal(t, []string{"listen", "allowed_origins", "secret_file", "admin_secret_file"}, was.NeedsRestart(&config.Config{Listen: "0.0.0.0:1", SecretFile: "/s", AdminSecretFile: "/a"}))
 }

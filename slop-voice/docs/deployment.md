@@ -46,7 +46,7 @@ says if it isn't. To turn it on, for everything your account runs:
 | Command | |
 | --- | --- |
 | `slop-voice service status` | installed, running, ready, and which config. `--json` for a script |
-| `slop-voice service restart` | after a change to `listen`, `allowed_origins` or `secret_file`. The config is checked first. Conversations end, and pages reconnect |
+| `slop-voice service restart` | after a change to `listen`, `allowed_origins`, `secret_file` or `admin_secret_file`. The config is checked first. Conversations end, and pages reconnect |
 | `slop-voice service stop`, `start` | `stop` lasts until the next boot or login |
 | `slop-voice service uninstall` | removes the unit. The config and models stay |
 | `slop-voice config reload` | for any other change to the config, without a restart |

@@ -3,6 +3,7 @@ package manage_test
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -48,6 +49,7 @@ func newDesk(t *testing.T) *desk {
 		}}),
 		Reloader:     reloader(func(ctx context.Context) ([]*service.Applied, error) { return d.reload(ctx) }),
 		NeedsRestart: func() []string { return []string{"listen"} },
+		Logger:       slog.New(slog.DiscardHandler),
 	})
 	t.Cleanup(d.Close)
 	return d
@@ -96,7 +98,7 @@ func TestJobsLookAfterModels(t *testing.T) {
 	assert.Equal(t, map[string]manage.Result{"ears": manage.Failed, "mouth": manage.Removed, "nope": manage.Failed}, results(got))
 	var selected *manage.SelectedError
 	require.ErrorAs(t, got.Outcomes[0].Err, &selected)
-	assert.Equal(t, []string{"transcription.hear"}, selected.By)
+	assert.Equal(t, "transcription.hear", manage.Join(selected.By))
 	require.ErrorIs(t, got.Outcomes[2].Err, manage.ErrUnknownModel)
 	left, err := d.store.Installed()
 	require.NoError(t, err)
@@ -156,6 +158,11 @@ func TestAReloadJob(t *testing.T) {
 	assert.Equal(t, manage.Unsuccessful, got.State)
 	require.ErrorIs(t, got.Err, service.ErrBusy)
 	assert.Nil(t, got.Reloaded)
+
+	d.reload = func(context.Context) ([]*service.Applied, error) { panic("oops") }
+	got = d.start(t, manage.ReloadJob)
+	assert.Equal(t, manage.Unsuccessful, got.State)
+	assert.Equal(t, manage.FailureInternal, manage.FailureOf(got.Err))
 }
 
 func TestARequestAskedAgainStartsNothing(t *testing.T) {
@@ -183,7 +190,7 @@ func TestJobsAreBounded(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		d := &desk{}
 		d.Jobs = manage.NewJobs(&manage.JobsOptions{
-			Models: manage.NewModels(&manage.Options{}), NeedsRestart: func() []string { return nil },
+			Models: manage.NewModels(&manage.Options{}), NeedsRestart: func() []string { return nil }, Logger: slog.New(slog.DiscardHandler),
 			Reloader: reloader(func(ctx context.Context) ([]*service.Applied, error) { return d.reload(ctx) }),
 		})
 		d.reload = func(ctx context.Context) ([]*service.Applied, error) { <-ctx.Done(); return nil, context.Cause(ctx) }

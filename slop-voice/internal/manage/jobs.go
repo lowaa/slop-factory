@@ -4,6 +4,9 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
+	"log/slog"
+	"runtime/debug"
 	"slices"
 	"sync"
 	"time"
@@ -24,6 +27,8 @@ var (
 	ErrTooManyJobs = errors.New("too many jobs are running")
 	// ErrStopping means the service is.
 	ErrStopping = errors.New("the service is stopping")
+
+	errPanicked = errors.New("the job panicked")
 )
 
 const (
@@ -96,6 +101,7 @@ type JobsOptions struct {
 	Models       *Models
 	Reloader     Reloader
 	NeedsRestart func() []string
+	Logger       *slog.Logger
 	Clock        clock.Clock
 }
 
@@ -173,16 +179,30 @@ func (j *Jobs) Start(kind JobKind, names []string, request string) (*Job, error)
 	j.jobs = append(j.jobs, started)
 	j.done.Go(func() {
 		defer cancel()
-		err := do(ctx, started)
+		err := j.contained(ctx, started, do)
 		j.finish(started, err, ctx.Err() != nil)
 	})
 	return started.copy(), nil
+}
+
+// contained is do, with a panic as a failure like any other: a job that goes
+// wrong mustn't end the conversations.
+func (j *Jobs) contained(ctx context.Context, on *job, do func(context.Context, *job) error) (err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			// The value itself could quote a file.
+			j.o.Logger.Error("a job panicked", "job", on.ID, "panic_type", fmt.Sprintf("%T", v), "stack", string(debug.Stack()))
+			err = errPanicked
+		}
+	}()
+	return do(ctx, on)
 }
 
 func (j *Jobs) finish(ended *job, err error, stopped bool) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	ended.Finished = j.clock.Now()
+	j.log(ended, err)
 	failed := err != nil
 	for _, o := range ended.Outcomes {
 		failed = failed || o.Result == Failed
@@ -201,6 +221,23 @@ func (j *Jobs) finish(ended *job, err error, stopped bool) {
 		forgotten := j.finished[0]
 		j.finished = slices.Delete(j.finished, 0, 1)
 		j.jobs = slices.DeleteFunc(j.jobs, func(one *job) bool { return one == forgotten })
+	}
+}
+
+// log has the words that callers of the API aren't told.
+func (j *Jobs) log(ended *job, err error) {
+	at := j.o.Logger.With("job", ended.ID, "kind", ended.Kind)
+	for _, o := range ended.Outcomes {
+		if o.Err != nil {
+			at.Warn("a model's job had trouble", "model", o.Model, "result", o.Result, "failure", FailureOf(o.Err), "err", o.Err)
+		}
+	}
+	if err != nil {
+		attrs := []any{"failure", FailureOf(err)}
+		if FailureOf(err) != FailureConfiguration { // its words quote the file, and so perhaps a key
+			attrs = append(attrs, "err", err)
+		}
+		at.Warn("a job failed", attrs...)
 	}
 }
 
