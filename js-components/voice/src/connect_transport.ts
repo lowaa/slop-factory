@@ -2,6 +2,7 @@ import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { Code, ConnectError, createClient } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-web";
 import {
+  type Choice as WireChoice,
   ComponentState as WireState,
   ConverseRequestSchema,
   type ConverseResponse,
@@ -9,17 +10,21 @@ import {
   Encoding,
   Mode as WireMode,
   PlaybackEndReason as WireEnd,
+  ProgressFrequency as WireFrequency,
   Sensitivity as WireSensitivity,
   SpeechClass as WireClass,
   SpeechCode,
   SpeechPreset,
   SpeechTone,
   SpeechVerbosity,
+  type SpokenDefaults as WireDefaults,
   VoiceService,
 } from "./gen/slopvoice/v1/voice_pb.ts";
 import { INPUT_RATE, OUTPUT_RATE } from "./pcm.ts";
 import { PushQueue } from "./push_queue.ts";
 import {
+  type Choice,
+  type Choices,
   type ClientMessage,
   type ComponentState,
   type Doubt,
@@ -30,6 +35,7 @@ import {
   type ServerMessage,
   type SpeechClass,
   type SpeechOptions,
+  type SpokenDefaults,
   StreamError,
   type VoiceTransport,
 } from "./transport.ts";
@@ -65,7 +71,16 @@ function toWire(m: ClientMessage): Kind {
     case "discard_input":
       return { case: "discardInput", value: {} };
     case "speak":
-      return { case: "speak", value: { playbackId: m.playbackId, voice: m.voice, source: { case: m.source, value: { text: m.text } }, options: optionsToWire(m.options) } };
+      return {
+        case: "speak",
+        value: {
+          playbackId: m.playbackId, voice: m.voice, options: optionsToWire(m.options),
+          source: m.source === "progress" ? { case: m.source, value: { text: m.text, noMilestone: m.noMilestone } } : { case: m.source, value: { text: m.text } },
+          profile: m.profile, rate: m.rate, pronunciations: m.pronunciations, consents: m.consents,
+        },
+      };
+    case "set_listening":
+      return { case: "setListening", value: { profile: m.profile, names: m.names, consents: m.consents } };
     case "stop_playback":
       return { case: "stopPlayback", value: { playbackId: m.playbackId, interruption: m.over && { utterance: BigInt(m.over.utterance), silentInMs: Math.round(m.over.silentInMs) } } };
     case "set_sensitivity":
@@ -175,6 +190,31 @@ const states: Record<WireState, ComponentState> = {
   [WireState.FAILED]: "failed",
 };
 
+// keyOf is the name for a wire value, or undefined for none or a newer one.
+function keyOf<K extends string>(names: Record<K, number>, value: number | undefined): K | undefined {
+  return (Object.keys(names) as K[]).find(name => names[name] === value);
+}
+
+const frequencies = { important: WireFrequency.IMPORTANT, some: WireFrequency.SOME, all: WireFrequency.ALL };
+
+const choiceFromWire = ({ kind, name, model, selected, state, reason, voices, pronounces, destination }: WireChoice): Choice => ({
+  kind, name, model, selected, state: states[state] ?? "failed", reason, voices, pronounces,
+  destination: destination && { host: destination.host, relayed: destination.relayed, consent: destination.consent },
+});
+
+const defaultsFromWire = (d: WireDefaults | undefined): SpokenDefaults => ({
+  options: {
+    preset: keyOf(presets, d?.options?.preset),
+    verbosity: keyOf(verbosities, d?.options?.verbosity),
+    tone: keyOf(tones, d?.options?.tone),
+    code: keyOf(codes, d?.options?.code),
+  },
+  progress: keyOf(frequencies, d?.progress),
+  sensitivity: keyOf(sensitivities, d?.sensitivity),
+  rate: d?.rate || undefined,
+  quietHours: d?.quietHours || undefined,
+});
+
 // ConnectVoiceTransport speaks slopvoice.v1 over a WebSocket. baseUrl is
 // where Slop Voice is reached: "/" when it shares the page's address.
 export class ConnectVoiceTransport implements VoiceTransport {
@@ -213,6 +253,16 @@ export class ConnectVoiceTransport implements VoiceTransport {
         }
       })(),
     };
+  }
+
+  async choices(signal?: AbortSignal): Promise<Choices> {
+    try {
+      const { choices, defaults } = await this.#client.getChoices({}, { signal, timeoutMs: 10_000 });
+      return { choices: choices.map(choiceFromWire), defaults: defaultsFromWire(defaults) };
+    } catch (err) {
+      signal?.throwIfAborted();
+      throw streamError(err);
+    }
   }
 
   async readiness(signal?: AbortSignal): Promise<Readiness> {

@@ -41,11 +41,16 @@ func (m *model) last() string { return m.prompts[len(m.prompts)-1].Text.Reveal()
 
 func setOf(t *testing.T, m *model, selected string) *provider.Set {
 	t.Helper()
+	return configured(t, m, selected+"\nsummary: {s: {adapter: stub, model: m, endpoint: 'http://127.0.0.1:1'}}")
+}
+
+func configured(t *testing.T, m *model, yaml string) *provider.Set {
+	t.Helper()
 	r := provider.Registry{"stub": {
 		Info: config.AdapterInfo{Kinds: []config.Kind{config.Summary}},
 		New:  func(context.Context, *config.Profile) (provider.Provider, error) { return m, nil },
 	}}
-	c, err := config.Parse([]byte(selected+"\nsummary: {s: {adapter: stub, model: m, endpoint: 'http://127.0.0.1:1'}}"), &config.Source{Adapters: r.Infos()})
+	c, err := config.Parse([]byte(yaml), &config.Source{Adapters: r.Infos()})
 	require.NoError(t, err)
 	set, err := (&provider.Builder{Registry: r}).Build(t.Context(), c, nil)
 	require.NoError(t, err)
@@ -220,7 +225,7 @@ func TestFixedWordsNeedNoModel(t *testing.T) {
 	t.Parallel()
 	m := &model{}
 	say := func(kind summary.Kind, text string) *summary.Speech {
-		return prepare(t, m, &summary.Source{Kind: kind, Text: content.NewText(text), Allow: func(*config.Destination) error { return errors.New("no") }})
+		return prepare(t, m, &summary.Source{Kind: kind, Text: content.NewText(text)})
 	}
 	got := say(summary.Approval, "The agent wants to run `rm -rf /tmp/x` with token="+credential)
 	assert.Equal(t, speakable.Decision, got.Class)
@@ -269,19 +274,36 @@ func TestOptions(t *testing.T) {
 	assert.Equal(t, plain, ask(nil), "one request's options aren't the next one's")
 }
 
-func TestARefusedDestinationGetsNothing(t *testing.T) {
+func TestADestinationNobodyAgreedToGetsNothing(t *testing.T) {
 	t.Parallel()
-	refused := errors.New("not confirmed")
+	const away = "local_only: false\nselected: {summary: away}\nsummary: {away: {adapter: stub, model: m, endpoint: 'https://cloud.example/v1', sends_off_host: true}}"
 	for _, kind := range []summary.Kind{summary.Reply, summary.Progress} {
 		m := &model{answer: "Fine."}
-		var asked *config.Destination
-		_, err := speaker.Prepare(t.Context(), setOf(t, m, "selected: {summary: s}"), &summary.Source{
-			Kind: kind, Text: content.NewText("Fine."), Allow: func(d *config.Destination) error { asked = d; return refused },
-		})
-		require.ErrorIs(t, err, refused)
-		assert.Equal(t, &config.Destination{Host: "127.0.0.1:1"}, asked)
+		set := configured(t, m, away)
+		ask := func(consents ...string) (*summary.Speech, error) {
+			return speaker.Prepare(t.Context(), set, &summary.Source{Kind: kind, Text: content.NewText("Fine."), Consents: consents})
+		}
+		for _, other := range [][]string{nil, {""}, {"summary>other.example"}, {"synthesis>cloud.example"}} {
+			_, err := ask(other...)
+			require.ErrorIs(t, err, provider.ErrConsent)
+		}
 		assert.Empty(t, m.prompts)
+		_, err := ask("summary>cloud.example")
+		require.NoError(t, err)
+		assert.Len(t, m.prompts, 1)
 	}
+}
+
+func TestAMilestoneCanBeLeftOut(t *testing.T) {
+	t.Parallel()
+	m := &model{answer: "The tests are written."}
+	say := func(text string) *summary.Speech {
+		return prepare(t, m, &summary.Source{Kind: summary.Progress, Text: content.NewText(text), NoMilestone: true})
+	}
+	assert.Equal(t, speakable.None, say("The tests are written.").Class)
+	assert.Empty(t, m.prompts)
+	assert.Equal(t, speakable.Failure, say("The build failed.").Class)
+	assert.Equal(t, speakable.Decision, say("Shall I go on?").Class)
 }
 
 func TestALongReplyIsCutInTheMiddle(t *testing.T) {

@@ -532,6 +532,30 @@ describe("talking over a reply", () => {
   });
 });
 
+describe("how to listen", () => {
+  it("is what the page last chose, on every stream", async () => {
+    b = new Bench();
+    b.session.setListening({ profile: "cloud", names: ["Aoife"], consents: ["transcription>ears.example"] });
+    const first = await b.open();
+    const chosen = { kind: "set_listening", profile: "cloud", names: ["Aoife"], consents: ["transcription>ears.example"] };
+    expect(first.sent).toEqual([chosen]);
+    b.session.sendAudio(sound());
+    const next = await b.renewing();
+    expect(next.sent).toEqual([chosen]);
+    b.session.setListening({ names: [] });
+    expect(first.sent.at(-1)).toEqual({ kind: "set_listening", names: [] });
+    expect(next.sent.at(-1)).toEqual({ kind: "set_listening", names: [] });
+  });
+
+  it("goes with each speak too", async () => {
+    b = new Bench();
+    const s = await b.open();
+    const own = { profile: "b", rate: 1.5, pronunciations: { nginx: "engine ex" }, consents: ["synthesis>x"], noMilestone: true };
+    const playbackId = b.session.speak("hm", "amy", { source: "progress", ...own });
+    expect(s.sent.at(-1)).toEqual({ kind: "speak", playbackId, voice: "amy", source: "progress", text: "hm", options: {}, ...own });
+  });
+});
+
 describe("a dictation", () => {
   beforeEach(() => { b = new Bench("dictation"); });
 

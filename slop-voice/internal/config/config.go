@@ -44,7 +44,7 @@ const (
 
 // Config is slop-voice-config.yaml after defaults and validation.
 type Config struct {
-	// LocalOnly refuses every selected profile that sends data off this
+	// LocalOnly refuses every selected or offered profile that sends data off this
 	// machine. Default true.
 	LocalOnly *bool `yaml:"local_only"`
 	// LogLevel is debug, info, warn or error.
@@ -63,6 +63,10 @@ type Config struct {
 
 	// Selected names the profile each kind uses. A blank one is off.
 	Selected Selected `yaml:"selected"`
+	// Offered names more profiles, which a conversation may choose instead.
+	Offered Offered `yaml:"offered"`
+	// Defaults are how conversations are spoken unless they say otherwise.
+	Defaults Defaults `yaml:"defaults"`
 
 	Transcription   map[string]*Profile `yaml:"transcription"`
 	Synthesis       map[string]*Profile `yaml:"synthesis"`
@@ -106,6 +110,8 @@ type Profile struct {
 	// Pronunciations say how to say words that the voice gets wrong, as
 	// pronounce.Entries.
 	Pronunciations map[string]string `yaml:"pronunciations"`
+	// Pronounces is the adapter's: a request can bring pronunciations too.
+	Pronounces bool `yaml:"-"`
 	// Timeout is the longest wait for the provider: for a transcript or a
 	// summary, or for the next of the speech. Default 30s, and 10s for a
 	// summary, which a listener waits for in silence.
@@ -317,6 +323,7 @@ func (v *validation) run() {
 	}
 	v.access()
 	v.vocabulary()
+	v.defaults()
 	for _, name := range slices.Sorted(maps.Keys(v.c.Models)) {
 		v.problems = append(v.problems, checkModel(name, v.c.Models[name])...)
 	}
@@ -326,7 +333,10 @@ func (v *validation) run() {
 		for _, name := range slices.Sorted(maps.Keys(profiles)) {
 			v.profile(kind, name, profiles[name])
 		}
-		v.selection(kind)
+		if name := v.c.SelectedName(kind); name != "" {
+			v.use("selected."+string(kind), kind, name)
+		}
+		v.offers(kind)
 	}
 }
 
@@ -363,6 +373,7 @@ func (v *validation) profile(kind Kind, name string, p *Profile) {
 	v.voices(at, p)
 	v.detection(at, p)
 	info := v.src.Adapters[p.Adapter]
+	p.Pronounces = info != nil && info.Pronounces && kind == Synthesis
 	v.pronunciations(at, p, info)
 	switch {
 	case info == nil:
@@ -495,16 +506,12 @@ func (v *validation) file(at, path string) string {
 	return filepath.Join(dir, path)
 }
 
-// selection holds what will be used to the off-host rules. A cloud profile
-// that is only listed sends nothing, so it may stay in a local-only config.
-func (v *validation) selection(kind Kind) {
-	name := v.c.SelectedName(kind)
-	if name == "" {
-		return
-	}
-	p := v.c.SelectedProfile(kind)
+// use holds a profile that can be used to the off-host rules. A cloud profile
+// that is only defined sends nothing, so it may stay in a local-only config.
+func (v *validation) use(at string, kind Kind, name string) {
+	p := v.c.Profiles(kind)[name]
 	if p == nil {
-		v.add("selected.%s: there is no such profile under %s", kind, kind)
+		v.add("%s: there is no such profile under %s", at, kind)
 		return
 	}
 	to := p.Destination()
@@ -512,7 +519,7 @@ func (v *validation) selection(kind Kind) {
 		return
 	}
 	if *v.c.LocalOnly {
-		v.add("selected.%s: %s sends data to %s, off this machine: set local_only: false to allow that", kind, name, to.Host)
+		v.add("%s: %s sends data to %s, off this machine: set local_only: false to allow that", at, name, to.Host)
 	}
 	if !p.SendsOffHost {
 		v.add("%s.%s: sends data to %s, off this machine: set sends_off_host: true to allow that", kind, name, to.Host)

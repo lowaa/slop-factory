@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/lowaa/go-server-kit/web/rpc"
@@ -63,6 +64,8 @@ type conversation struct {
 	playbacks *playbacks
 
 	interruptions *interruptions
+	// hearing is what the client chose for the next utterance, or nil.
+	hearing atomic.Pointer[session.Choice]
 }
 
 func newConversation(a *API, w wire) *conversation {
@@ -243,12 +246,23 @@ func (c *conversation) take(m *pb.ConverseRequest) error {
 		if !c.interruptions.set(k.SetSensitivity.GetSensitivity()) {
 			return errBadMessage
 		}
+	case *pb.ConverseRequest_SetListening:
+		return c.setListening(k.SetListening)
 	case *pb.ConverseRequest_PlaybackProgress:
 		c.playbacks.progress(k.PlaybackProgress)
 	case *pb.ConverseRequest_Heartbeat:
 	default:
 		return errBadMessage // a client newer than the server
 	}
+	return nil
+}
+
+func (c *conversation) setListening(m *pb.SetListening) error {
+	names := texts(m.GetNames())
+	if !summary.Names(names) {
+		return errBadMessage
+	}
+	c.hearing.Store(&session.Choice{Profile: m.GetProfile(), Consents: m.GetConsents(), Names: names})
 	return nil
 }
 
@@ -285,6 +299,7 @@ func (c *conversation) listen(mode listening.Mode) {
 		Backlog: 2 * c.limits.Ahead,
 		Events:  &heard{c: c, dictation: mode == listening.Dictation},
 		Bar:     c.bar,
+		Choice:  c.hearing.Load,
 	})
 	c.work.Go(func() { c.listener.Run(c.ctx) })
 }
@@ -305,21 +320,30 @@ func tooFast(err error) error {
 	return nil
 }
 
+// reasons are this package's and those below it, for what isn't a provider's
+// failure.
+var reasons = []struct {
+	err  error
+	code string
+}{
+	{service.ErrLoading, "loading"},
+	{provider.ErrNoProfile, "unconfigured"},
+	{provider.ErrNotOffered, "no_such_profile"},
+	{content.ErrFull, "too_long"},
+	{listening.ErrTooMany, "too_many"},
+	{provider.ErrConsent, "consent_needed"},
+	{session.ErrNoVoice, "no_such_voice"},
+	{session.ErrRate, "no_such_option"},
+	{session.ErrPronunciations, "no_such_option"},
+	{summary.ErrOptions, "no_such_option"},
+}
+
 // reasonOf is err as a fixed code for the page.
 func reasonOf(err error) string {
-	switch {
-	case errors.Is(err, service.ErrLoading):
-		return "loading"
-	case errors.Is(err, provider.ErrNoProfile):
-		return "unconfigured"
-	case errors.Is(err, content.ErrFull):
-		return "too_long"
-	case errors.Is(err, listening.ErrTooMany):
-		return "too_many"
-	case errors.Is(err, session.ErrNoVoice):
-		return "no_such_voice"
-	case errors.Is(err, summary.ErrOptions):
-		return "no_such_option"
+	for _, r := range reasons {
+		if errors.Is(err, r.err) {
+			return r.code
+		}
 	}
 	return string(provider.ReasonOf(err))
 }

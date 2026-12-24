@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 
@@ -17,26 +18,31 @@ type Utterance struct {
 	release func()
 	with    provider.Transcriber
 	profile *config.Profile
+	names   []content.Text
 	audio   *content.Buffer
 	ctx     context.Context
 	cancel  context.CancelFunc
 }
 
-// Listen starts an utterance, transcribed by the profile called name, or the
-// selected one for "". It keeps to from's set of this moment until it ends.
-func (s *Session) Listen(from provider.Source, name string) (*Utterance, error) {
+// Listen starts an utterance, transcribed by the profile that want chooses. It
+// keeps to from's set of this moment until it ends.
+func (s *Session) Listen(from provider.Source, want *Choice) (*Utterance, error) {
 	set, err := from.Acquire()
 	if err != nil {
 		return nil, err
 	}
-	with, profile, err := set.Transcriber(name)
+	want = want.orDefault()
+	with, profile, err := set.Transcriber(want.Profile)
+	if err == nil && !profile.Agreed(want.Consents) {
+		err = provider.ErrConsent
+	}
 	if err != nil {
 		set.Release()
 		return nil, err
 	}
 	f := content.Format{SampleRate: microphoneRate}
 	u := &Utterance{
-		s: s, set: set, release: sync.OnceFunc(set.Release), with: with, profile: profile,
+		s: s, set: set, release: sync.OnceFunc(set.Release), with: with, profile: profile, names: want.Names,
 		audio: content.NewBuffer(f, bytesIn(f, s.maxUtterance)),
 	}
 	u.ctx, u.cancel = context.WithCancel(s.ctx)
@@ -76,7 +82,7 @@ func (u *Utterance) Transcribe(ctx context.Context) (*provider.Transcription, er
 	stop := context.AfterFunc(ctx, u.cancel)
 	defer stop()
 	var said *provider.Transcription
-	recording := &provider.Recording{Audio: u.audio, Vocabulary: u.set.Vocabulary()}
+	recording := &provider.Recording{Audio: u.audio, Vocabulary: u.vocabulary()}
 	err := u.s.calling.Call(u.profile, func() (err error) {
 		if said, err = u.with.Transcribe(u.ctx, recording); err != nil {
 			return err
@@ -87,6 +93,12 @@ func (u *Utterance) Transcribe(ctx context.Context) (*provider.Transcription, er
 		return nil, err
 	}
 	return said, nil
+}
+
+// vocabulary has the conversation's own names last: an engine that can't take
+// all of it drops the start.
+func (u *Utterance) vocabulary() []content.Text {
+	return slices.Concat(u.set.Vocabulary(), u.names)
 }
 
 // Discard drops the audio, and stops transcribing it if that has begun.

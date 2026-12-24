@@ -272,11 +272,13 @@ func TestConfigCheckSaysWhereDataGoes(t *testing.T) {
 	out, err = run(t.Context(), &cli.Options{Registry: registry}, "config", "check", "--config", write(t, `
 local_only: false
 selected: {transcription: card, synthesis: cloud}
-transcription: {card: {adapter: engine, model: m, device: gpu}}
+offered: {transcription: [spare]}
+transcription: {card: {adapter: engine, model: m, device: gpu}, spare: {adapter: engine, model: n}}
 synthesis: {cloud: {adapter: openai-compatible, model: m, endpoint: "https://api.example/v1", sends_off_host: true, voices: [a]}}
 `))
 	require.NoError(t, err)
 	assert.Contains(t, out, "transcription: card, model m, on this machine's gpu")
+	assert.Contains(t, out, "transcription: also offered, spare, model n, on this machine's cpu")
 	assert.Contains(t, out, "synthesis: cloud, model m. SENDS DATA OFF THIS MACHINE, to or through api.example")
 
 	// As the README has it, of this build's own catalogue.

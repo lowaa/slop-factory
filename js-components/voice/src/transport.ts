@@ -21,7 +21,32 @@ export type SpeechOptions = {
   moreDetail?: boolean;
 };
 
-export type Speech = { source: SpeechSource; text: string; options: SpeechOptions };
+export type Speech = {
+  source: SpeechSource;
+  text: string;
+  options: SpeechOptions;
+  // A synthesis profile that is offered. Without it, the selected one speaks.
+  profile?: string;
+  // How fast, from 0.5 to 2.
+  rate?: number;
+  // Words, and how to say them: what sounds like it, or /phonemes/.
+  pronunciations?: Record<string, string>;
+  // Of each destination the user has agreed to. Without its consent, nothing
+  // is sent to another machine and the playback fails as "consent_needed".
+  consents?: string[];
+  // Of progress, say only what must be heard.
+  noMilestone?: boolean;
+};
+
+// How to hear a conversation. The server keeps it for as long as a stream.
+export type Listening = {
+  // A transcription profile that is offered. Without it, the selected one.
+  profile?: string;
+  // Names that may be said. Few, as they can be heard in other words too.
+  names?: string[];
+  // As in Speech.
+  consents?: string[];
+};
 
 // What is about to be said. none: nothing is worth saying, and the playback
 // ends as finished. unknown: this page is older than the server.
@@ -50,6 +75,7 @@ export type ClientMessage =
   // over: someone talked over it, and the sound is gone in silentInMs.
   | { kind: "stop_playback"; playbackId: string; over?: { utterance: number; silentInMs: number } }
   | { kind: "set_sensitivity"; sensitivity: Sensitivity }
+  | ({ kind: "set_listening" } & Listening)
   | { kind: "playback_progress"; playbackId: string; playedSamples: number }
   | { kind: "heartbeat" };
 
@@ -105,7 +131,42 @@ export type Readiness =
   // another site to sign in: the browser hides those answers.
   | { status: "unreachable" };
 
+// Choice is a configured provider that a conversation can use.
+export type Choice = {
+  // transcription, synthesis, speech_detection, turn_detection or summary.
+  kind: string;
+  name: string;
+  model: string;
+  // Used where nothing else is chosen.
+  selected: boolean;
+  state: ComponentState;
+  reason: string;
+  // The default first.
+  voices: string[];
+  pronounces: boolean;
+  // Set if it sends data to another machine. relayed: the host is the
+  // server's own, but passes the data on.
+  destination?: { host: string; relayed: boolean; consent: string };
+};
+
+// How often a page has milestones said. important: never.
+export type ProgressFrequency = "important" | "some" | "all";
+
+// What the server's configuration has a new conversation start with.
+export type SpokenDefaults = {
+  options: SpeechOptions;
+  progress?: ProgressFrequency;
+  sensitivity?: Sensitivity;
+  rate?: number;
+  // Such as "22:00-07:00", in the listener's own time.
+  quietHours?: string;
+};
+
+export type Choices = { choices: Choice[]; defaults: SpokenDefaults };
+
 export interface VoiceTransport {
   open(options: { mode: Mode; reason: OpenReason; signal: AbortSignal }): VoiceStream;
   readiness(signal?: AbortSignal): Promise<Readiness>;
+  // Throws a StreamError if there is no answer.
+  choices(signal?: AbortSignal): Promise<Choices>;
 }

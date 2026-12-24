@@ -77,7 +77,7 @@ type Events interface {
 	Settled()
 }
 
-// Options configures New. All but Bar and Clock are required.
+// Options configures New. All but Bar, Choice and Clock are required.
 type Options struct {
 	Source  provider.Source
 	Session *session.Session
@@ -92,6 +92,8 @@ type Options struct {
 	// Bar is asked, hands-free alone, as long as nobody is speaking. Nil
 	// leaves it to the profile, as does an answer of nil.
 	Bar func() *Bar
+	// Choice is asked as each utterance begins. Nil is the selected profile.
+	Choice func() *session.Choice
 }
 
 // Listener is one microphone. Run does the listening; the rest only leaves
@@ -394,7 +396,11 @@ func (l *Listener) press() {
 }
 
 func (l *Listener) open(set *provider.Set) {
-	u, err := l.Session.Listen(set, "")
+	var want *session.Choice
+	if l.Choice != nil {
+		want = l.Choice()
+	}
+	u, err := l.Session.Listen(set, want)
 	if err != nil {
 		l.fail(err)
 		return
