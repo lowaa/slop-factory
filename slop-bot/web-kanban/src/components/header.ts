@@ -11,6 +11,7 @@ export interface HeaderHandlers {
   onInbox: () => void;
   onAgents: () => void;
   onActivity: () => void;
+  onAppearance: () => void;
   onViewChange: (view: ViewMode) => void;
 }
 
@@ -88,6 +89,17 @@ export function createHeader(handlers: HeaderHandlers): { el: HTMLElement; view:
     },
     "Activity",
   );
+  const appearanceBtn = h(
+    "button",
+    {
+      type: "button",
+      class: "btn",
+      "data-testid": "appearance-button",
+      title: "Appearance settings",
+      onclick: handlers.onAppearance,
+    },
+    "Appearance",
+  );
   const refreshBtn = h(
     "button",
     {
@@ -134,6 +146,7 @@ export function createHeader(handlers: HeaderHandlers): { el: HTMLElement; view:
       agentsBtn,
       inboxBtn,
       activityBtn,
+      appearanceBtn,
       viewToggle,
       refreshBtn,
       newBtn,

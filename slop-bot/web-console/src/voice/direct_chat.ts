@@ -2,7 +2,7 @@ import { Code, ConnectError, type Client } from "@connectrpc/connect";
 import { PromptAction, type Chat, type ChatMessage, type ChatService, type FollowChatResponse } from "../../../webapi/gen/slopbot/web/v1/chat_pb";
 import { refused, timeoutMs } from "../chat_api";
 import { Reconnector, type Heard } from "../reconnector";
-import { VoiceChatError, type ChatState, type FollowEvent, type Prompt, type Snapshot, type VoiceChat, type VoiceMessage } from "./voice_chat";
+import { VoiceChatError, type ChatQuery, type ChatState, type FollowEvent, type NewChat, type Prompt, type Snapshot, type VoiceChat, type VoiceMessage } from "./voice_chat";
 
 type Service = Client<typeof ChatService>;
 
@@ -35,9 +35,11 @@ function identifier(value: string) {
 }
 
 function chatState(chat: Chat): ChatState {
-  const { title, archived, live, canSteer, workspaceUnavailable } = chat;
+  const { title, archived, live, canSteer, workspaceUnavailable, activity } = chat;
+  const { harness = "", model = "", effort = "", mode = "" } = chat.settings ?? {};
   return {
-    id: String(chat.id), title, archived, canSteer, workspaceUnavailable,
+    id: String(chat.id), title, archived, canSteer, workspaceUnavailable, activity,
+    settings: { harness, model, effort, mode },
     scope: { kind: chat.scope?.kind ?? "", target: chat.scope?.target ?? "" },
     working: live, turn: chat.turnId ? String(chat.turnId) : undefined,
     queued: chat.queued.map(String), resumable: chat.nativeResume,
@@ -154,10 +156,20 @@ export class DirectChat implements VoiceChat {
     this.service = service;
   }
 
-  async list({ search, page, recent }: { search?: string; page?: string; recent?: boolean }, signal?: AbortSignal) {
+  async list({ search, page, recent, scope, size = pageSize }: ChatQuery, signal?: AbortSignal) {
     try {
-      const { chats, nextPageToken } = await this.service.listChats({ search, pageToken: page, pageSize, recent }, { signal, timeoutMs });
+      const { chats, nextPageToken } = await this.service.listChats({ search, pageToken: page, pageSize: size, recent, scope }, { signal, timeoutMs });
       return { chats: chats.map(chatState), next: nextPageToken || undefined };
+    } catch (error) {
+      throw failure(error);
+    }
+  }
+
+  async create(wanted: NewChat) {
+    try {
+      const { chat } = await this.service.createChat(wanted, { timeoutMs });
+      if (!chat) throw new Error("No conversation in the answer");
+      return chatState(chat);
     } catch (error) {
       throw failure(error);
     }

@@ -1,0 +1,65 @@
+import { useEffect, useRef } from "react";
+import Button from "@slop-factory/ui/button";
+import { hint } from "./questions";
+import type { Ask, CommandQuestion, Switchboard } from "./switchboard";
+import { Doubts, TicketsNamed } from "./voice_question";
+import { describe, scopeName, targetName } from "./wording";
+
+function heading(ask: Ask) {
+  switch (ask.kind) {
+    case "confirm": return "Is this right?";
+    case "which": return "Which conversation?";
+    case "near": return `No conversation is called “${ask.name}”`;
+    case "none": return "Start a new conversation?";
+    default: return "Couldn’t confirm that was made";
+  }
+}
+
+function explanation(ask: Ask) {
+  switch (ask.kind) {
+    case "confirm": return describe(ask.command) + ".";
+    case "which": return ask.more ? `These were used last of those that match “${ask.name}”. The list has the rest.` : `These match “${ask.name}”.`;
+    case "near": return ask.choices.length ? "Did you mean one of these?" : undefined;
+    case "none": return `There is none for ${targetName(ask.target)} yet.`;
+    default: return `“${ask.wanted.title}” may have been made. Trying again is safe: it can’t be made twice.`;
+  }
+}
+
+const accepting: Partial<Record<Ask["kind"], string>> = { confirm: "Go ahead", none: "Start", unconfirmed: "Try again" };
+
+function named(ask: Ask) {
+  const target = ask.kind === "confirm" && (ask.command.do === "switch" ? ask.command.to : ask.command.do === "create" && ask.command.for);
+  return target && target.kind === "ticket" ? target.id : ask.kind === "none" && ask.target.kind === "ticket" ? ask.target.id : undefined;
+}
+
+// What the page asks about a command to itself. Give it the question's key,
+// so that each has the focus.
+export function CommandCard({ question, board, unlock }: { question: CommandQuestion; board: Switchboard; unlock: () => void }) {
+  const { key, ask, text, aloud } = question;
+  const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { title.current?.focus(); }, []);
+  const more = explanation(ask);
+  const ticket = named(ask);
+  const accept = accepting[ask.kind];
+  return (
+    <section className="voice-question" aria-labelledby="voice-command">
+      <h2 id="voice-command" ref={title} tabIndex={-1}>{heading(ask)}</h2>
+      {more && <p>{more}</p>}
+      {ask.kind === "confirm" && <Doubts doubts={ask.doubts} />}
+      {ticket && <TicketsNamed text={"ticket " + ticket} />}
+      {(ask.kind === "which" || ask.kind === "near") && (
+        <div className="voice-choices">
+          {ask.choices.map(({ id, title: name, scope }) => (
+            <Button key={id} onClick={() => { unlock(); board.pick(key, id); }}>{name} · {scopeName(scope)}</Button>
+          ))}
+        </div>
+      )}
+      {aloud && <p className="voice-hint">Or hold the button. {hint(question)}</p>}
+      <div className="voice-actions">
+        <Button onClick={() => board.drop(key)}>{ask.kind === "unconfirmed" ? "Leave it" : "Cancel"}</Button>
+        {text && ask.kind !== "unconfirmed" && <Button onClick={() => board.asMessage(key)}>Send as a message</Button>}
+        {accept && <Button variant="primary" onClick={() => { unlock(); board.accept(key); }}>{accept}</Button>}
+      </div>
+    </section>
+  );
+}
