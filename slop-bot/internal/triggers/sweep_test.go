@@ -77,6 +77,7 @@ func TestAuditThresholdsAndGapSurviveRestart(t *testing.T) {
 	s := New(o)
 	assert.Equal(t, api.TriggerProgress{Repo: "app", Name: "check", MergedPRThreshold: 2, ChangedLineThreshold: 10}, sweep(t, s))
 	h.head = "one"
+	require.NoError(t, o.State.TicketBranches.Record(ctx, paydown.ID, "app", "slop-bot/t1/work", state.HowCut))
 	h.changes = []Change{{PR: 3, Lines: 42}, {PR: 5, Branch: "slop-bot/t1/work", Lines: 50}, {PR: 4, Lines: 7}, {Lines: 2}}
 	p := sweep(t, s)
 	assert.Equal(t, "base", h.from)
@@ -357,4 +358,32 @@ func TestASharedTriggersTicketIsPinnedToItsHost(t *testing.T) {
 		require.Len(t, filed, 1, name)
 		assert.ElementsMatch(t, tc.want, filed[0].Needs, name)
 	}
+}
+
+// A paydown's own merged work doesn't count towards the next audit; another
+// store's ticket of the same number, merging a branch of the same old-style
+// name, is someone else's work, and does.
+func TestOnlyATicketsOwnBranchesAreItsWork(t *testing.T) {
+	t.Parallel()
+	o, h, _ := fixture(t)
+	ctx := t.Context()
+	s := New(o)
+	sweep(t, s)
+	tk, err := o.Tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "debt", Repos: []string{"app"}, Background: true})
+	require.NoError(t, err)
+	_, err = o.State.TicketBranches.ChooseNames(ctx, tk.ID, "s0a1b2c3d4e")
+	require.NoError(t, err)
+	require.NoError(t, o.State.TicketBranches.Record(ctx, tk.ID, "app", "elsewhere", state.HowWorktree))
+	h.head = "changed"
+	h.changes = []Change{
+		{PR: 1, Branch: "slop-bot/s0a1b2c3d4e/t" + string(tk.ID) + "/work", Lines: 100},
+		{PR: 2, Branch: "elsewhere", Lines: 100},
+		{PR: 3, Branch: "slop-bot/t" + string(tk.ID) + "/work", Lines: 4},
+	}
+	p := sweep(t, s)
+	assert.Equal(t, 1, p.MergedPRs, "the threshold is 2")
+	assert.Equal(t, 4, p.ChangedLines)
+	h.head = "again"
+	h.changes = []Change{{PR: 4, Branch: "slop-bot/sffffffffff/t" + string(tk.ID) + "/work", Lines: 3}}
+	assert.Equal(t, 3, sweep(t, s).ChangedLines, "another store's ticket of the same number")
 }

@@ -779,7 +779,7 @@ a merge or resolve a discussion.
 
 ## Voice
 
-Hold a button on your phone, say what you want, and hear the agent's reply.
+Hold a button on your phone or talk hands-free, and hear the agent's reply.
 It needs [Slop Voice](../../slop-voice/README.md), which runs beside the
 daemon and is where speech is turned into text and back. Nothing said goes to
 the browser's maker, unlike with [Speech](#speech-in-conversations), which
@@ -811,8 +811,14 @@ The microphone needs HTTPS: at a plain HTTP address the page says so.
   space bar and Enter work too. The first hold may only bring the browser's
   question about the microphone: allow it and hold again.
 - **To discard**, slide off the button or press Escape. A phone call, leaving
-  the page or losing the connection discards too.
-- **The microphone is on only while you hold.** Recordings aren't kept.
+  the page or losing the connection discards what you are in the middle of
+  saying. If you had finished, the page still writes it down, and asks before
+  sending it if you have left the conversation.
+- **The microphone is on only while you hold,** or while a hands-free
+  conversation goes on. Recordings aren't kept.
+- **It leaves your input level alone.** If you are hard to hear, turn the
+  microphone up in the system's settings. A browser that did so itself would
+  turn you down while a reply plays, just when you talk over it.
 - **It asks first** when a word or number may have been misheard, and always
   when a command that is hard to undo names a number, such as "merge ticket
   234". It reads the question out with the ticket's title. Answer on screen,
@@ -838,8 +844,9 @@ last used first, or by voice:
 | "Which chat is this?" | Says its name |
 | "Show my chats" | Opens the list |
 
-- These are the only commands. Each has to be all that you say, and to say
-  "chat" or "conversation". Everything else goes to the agent.
+- Each has to be all that you say, and to say "chat" or "conversation". The page
+  acts on these itself, and on silencing and cancelling below. Everything else
+  goes to the agent.
 - The page says which conversation it is in after every change.
 - If several go by a name it asks which. If none does it never guesses: it
   shows the closest, and **Send as a message** gives your words to the agent
@@ -849,28 +856,61 @@ last used first, or by voice:
 - What you say goes to the conversation that was open when you began to say it.
   If you had left by the time it was written down, the page asks first.
 
+**Start hands-free** keeps the microphone on, so that you can just talk. It is
+there once Slop Voice has speech and turn detection.
+
+- What you say is sent when you have finished, not when you pause to think. The
+  same rules apply: doubts are asked about, and what you say while the agent
+  works waits.
+- **Talk over a reply** to silence it. The rest of it isn't read, and the agent
+  works on. **Interrupting a reply by talking** sets how readily that happens:
+  *Low* if noise, or the reply itself, sets it off; *High* if you have to raise
+  your voice; *Off* to use **Stop speaking** alone.
+- **Mute** turns the microphone off and drops an unfinished sentence. Replies are
+  still read aloud.
+- **It ends** with **End hands-free**, when you leave the page or switch to
+  another app, and when the connection is lost. It never starts again by itself.
+  The screen stays on meanwhile, if the browser lets it.
+- While the page asks you something, the microphone is off: answer on screen.
+  It is also off while the list of conversations is open.
+
+**To cancel the agent's work**, use **Cancel turn**, or say just "cancel the turn"
+or "stop the turn". Nothing else does. It cancels the turn that was running as you
+tapped or began to speak: if that has ended, the page says so and leaves the
+next one alone. Prompts waiting behind it are dropped too, and the page says how
+many. If the words may have been misheard, or the turn had only just begun, it
+asks first. "Stop", "cancel" or "quiet" alone only silences the reply, and isn't
+sent to the agent. In answer to a question, "stop" and "cancel" mean no.
+
+It is made for Chrome on Android. Safari on an iPhone is untested.
+
 ## Ticket management
 
 Use **New ticket** in Dashboard or Work. Preparing requests refinement.
 Open skips refinement and waits for unresolved dependencies before work
 starts. Assignment to `me` schedules the ticket. Leave the assignee empty
 to keep it off the scheduler. Repository order matters on GitHub, where
-the first repository owns the issue. A cancelled blocker still blocks.
+the first repository owns the issue. **Team workflow** chooses whether this
+ticket is in or out of the chart, overriding the default for new tickets the
+user files; a ticket keeps that choice. A cancelled blocker still blocks.
 **Needs** says [what a host must provide](concepts.md#where-a-ticket-runs).
 Use **Hand over agent** to change a live run. The daemon checks plan
 limits, stops the outgoing worker and keeps its worktrees for the successor.
 **Settings** shows effective concurrency limits and their sources. A reset
 removes a runtime override. Raising a limit can start work immediately.
 It also has a switch for each [safe deletion setting](configuration.md#keys),
-saying what turning it off does. A switch overrides the config file, says so,
-and can be put back to the file's value. The kanban's refusal of a delete one
-of them guards (codes `ticket_waited_on`, `ticket_github_backed`) links here.
+and for the team workflow default for new tickets the user files, saying what
+each does. A switch overrides the config file, says so, and can be put back to
+the file's value; the workflow default changes only new tickets the user files
+(an agent's ticket follows the ticket it was filed from), never an existing
+ticket's row, kind or stage. The kanban's refusal of a delete one of them
+guards (codes `ticket_waited_on`, `ticket_github_backed`) links here.
 
 The generated management clients use the same protected Connect transport
 as reads. `ManagementService` creates and edits tickets. `TicketContextService`
 handles comments and blockers. `SchedulingService` handles assignment and
 handovers. `CapacityService` changes concurrency. `SettingsService` changes
-the safe deletion settings. `SharingService` [publishes a ticket as a GitHub
+the safe deletion settings and the team workflow default for new tickets the user files. `SharingService` [publishes a ticket as a GitHub
 issue](sharing.md): ShareTicket takes the approval that PreviewShare returned
 for the same request. Commands run as the user.
 These services omit agent credentials, raw settings, config reload,

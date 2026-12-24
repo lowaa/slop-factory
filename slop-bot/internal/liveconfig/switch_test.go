@@ -58,6 +58,28 @@ func TestASwitchOverrideIsInForceAtOnceAfterARestartAndThroughAReload(t *testing
 	}, events[api.SettingChangedPayload](f, api.EventSettingChanged))
 }
 
+func TestTheWorkflowDefaultIsASwitchKeptInState(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, file)
+	l := f.load()
+	ctx := context.Background()
+	seen := l.WorkflowDefault()
+	assert.Equal(t, "false", seen.Value)
+	require.NoError(t, l.OverrideSwitch(ctx, user, &seen, bptr(true)))
+	assert.True(t, l.Current().Workflow.Enabled)
+	assert.Equal(t, config.Override, l.WorkflowDefault().Source)
+	assert.True(t, f.load().Current().Workflow.Enabled, "kept in state.db")
+
+	_, err := l.Reload(ctx, user, f.parse(file+"workflow: {enabled: false}\n"), accept)
+	require.NoError(t, err)
+	assert.True(t, l.Current().Workflow.Enabled, "the override stands over the reload")
+
+	expected := l.WorkflowDefault()
+	require.NoError(t, l.OverrideSwitch(ctx, user, &expected, nil))
+	assert.False(t, l.Current().Workflow.Enabled)
+	assert.Equal(t, config.FromFile, l.WorkflowDefault().Source)
+}
+
 func TestOnlyTheUserMayOverrideASwitch(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, file)
@@ -78,7 +100,7 @@ func TestASwitchOverrideIsRefusedWhenStaleOrNotASwitch(t *testing.T) {
 	require.NoError(t, l.OverrideSwitch(ctx, user, seen, bptr(false)))
 	require.ErrorIs(t, l.OverrideSwitch(ctx, user, seen, bptr(false)), state.ErrConflict, "it changed since")
 	require.ErrorIs(t, l.OverrideSwitch(ctx, user, &config.Setting{Key: config.KeyMaxActive, Value: "2", Source: config.FromFile}, bptr(false)),
-		config.ErrInvalidDeletionOverride)
+		config.ErrInvalidSwitchOverride)
 	// Putting back what isn't overridden changes nothing, so records nothing.
 	require.NoError(t, l.OverrideSwitch(ctx, user, linked(l), nil))
 	require.NoError(t, l.OverrideSwitch(ctx, user, linked(l), nil))
@@ -92,7 +114,7 @@ func TestSwitchesNeedSomewhereToBeKept(t *testing.T) {
 		Config: f.cfg, Concurrency: f.state.Concurrency, Defaults: f.state.Settings, Events: f.state.Events, Logger: slog.New(slog.DiscardHandler),
 	})
 	require.NoError(t, err)
-	require.ErrorIs(t, l.OverrideSwitch(context.Background(), user, linked(l), bptr(false)), config.ErrInvalidDeletionOverride)
+	require.ErrorIs(t, l.OverrideSwitch(context.Background(), user, linked(l), bptr(false)), config.ErrInvalidSwitchOverride)
 }
 
 // A later slop-bot's override left in state.db is ignored, and doesn't stop

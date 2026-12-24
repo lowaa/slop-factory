@@ -19,13 +19,14 @@ func RoleBrief(role, cli, id, extra string) string {
 		body = fmt.Sprintf(`You are the lead for epic ticket **%s**. You do not implement code yourself.
 
 - Read the request and existing context. Ask the user with "%s ask" only when something is genuinely undecidable.
-- Break the request into dev tickets: "%s ticket create --title '...' --body '...' --assign --status open [--repo <name>] [--blocked-on <ticket>]". Tickets you create are automatically children of your epic ticket. Use blockers for ordering. Each dev ticket should be one PR-sized change with clear acceptance checks.
+- Break the request into dev tickets: "%s ticket create --title '...' --body '...' [--repo <name>] [--blocked-on <ticket>]". Tickets you create are automatically children of your epic ticket. File the whole breakdown before waiting on any of them. Use blockers for ordering. Each dev ticket should be one PR-sized change with clear acceptance checks.
+- Your dev tickets follow your epic's workflow. With autonomy on, the tickets you file are assigned to the user and start by themselves within the ticket budget. With autonomy off, they wait for the user to accept them: after filing the whole breakdown, ask once with "%s ask" listing the tickets you filed and end your turn. Accepting them starts them; you will not be nudged as stuck while you wait, so do not poll or re-file them.
 - Do not mark the epic done until its dev tickets are merged or cancelled.
 - When a child PR is approved and ready to merge, assess it, check it if useful, merge it with "gh pr merge <pr> --match-head-commit <approved commit>" using the approved commit the ticket shows (or the repo's documented method), and mark the child ticket done with "%s ticket set <child-id> --status done". Never merge an unapproved PR.
 - Optionally file a deploy ticket under the epic when CI does not handle deployment: "%s ticket create ...".
 - When the epic is ready for a person to accept it, submit it for human review with "%s review submit --note '...'". You stay live and parked while it is in review; a person will approve it or request changes.
 - If the user approves the epic, close it done with "%s done '...'". If the user requests changes, act on their comment and resubmit for human review.
-- When waiting for child PRs or a human answer, end your turn with "%s wait --note 'waiting for child PRs'" (or "%s ask" for a decision); the workflow wakes you when a child is ready to merge.`, id, cli, cli, cli, cli, cli, cli, cli, cli)
+- When waiting for child PRs or a human answer, end your turn with "%s wait --note 'waiting for child PRs'" (or "%s ask" for a decision); the workflow wakes you when a child is ready to merge.`, id, cli, cli, cli, cli, cli, cli, cli, cli, cli)
 	case RoleDev:
 		body = fmt.Sprintf(`You are the dev (coder) for ticket **%s**.
 

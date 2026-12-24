@@ -267,7 +267,12 @@ func TestAnEventMatchesTheTicketsStoredReview(t *testing.T) {
 	ctx := t.Context()
 	id := f.task("no PR recorded", "")
 	require.NoError(t, f.state.Reviews.Put(ctx, &state.Review{
-		Ticket: id, Repo: "app", URL: "https://github.com/owner/app/pull/30", Number: 30, State: "open", Branch: "slop-bot/t2",
+		Ticket: id, Repo: "app", URL: "https://github.com/owner/app/pull/30", Number: 30, State: "open", Branch: "slop-bot/t2", Verified: true,
+	}))
+	// Linked before there was evidence: maybe another slop-bot's PR.
+	unproven := f.task("unproven", "")
+	require.NoError(t, f.state.Reviews.Put(ctx, &state.Review{
+		Ticket: unproven, Repo: "app", URL: "https://github.com/owner/app/pull/30", Number: 30, State: "open", Branch: "slop-bot/t2",
 	}))
 	check := func(repo, head string) *githubhook.Event {
 		return &githubhook.Event{Kind: "workflow_run", Action: "completed", Repo: repo, HeadRepo: head, Branch: "slop-bot/t2"}
@@ -312,7 +317,7 @@ func TestAgentsDontHearTheirOwnEvents(t *testing.T) {
 	// and a check on the agent's own push.
 	f.dispatchGitHub(ctx, comment("OWNER", "mine"))
 	f.dispatchGitHub(ctx, comment("OWNER", "theirs "+githubhook.Marker("elsewhere")))
-	require.NoError(t, f.state.Reviews.Put(ctx, &state.Review{Ticket: f.ticket, Repo: "app", URL: pull12, Number: 12, State: "open", Branch: "b"}))
+	require.NoError(t, f.state.Reviews.Put(ctx, &state.Review{Ticket: f.ticket, Repo: "app", URL: pull12, Number: 12, State: "open", Branch: "b", Verified: true}))
 	f.dispatchGitHub(ctx, &githubhook.Event{Kind: "check_run", Action: "completed", Repo: "owner/app", HeadRepo: "owner/app", Branch: "b", Actor: "ada-login", Title: "build", Body: "failure"})
 	msgs := f.told()
 	require.Len(t, msgs, 3)

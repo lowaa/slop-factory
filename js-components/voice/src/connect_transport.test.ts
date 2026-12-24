@@ -1,16 +1,22 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { create, toBinary } from "@bufbuild/protobuf";
 import { ConnectVoiceTransport } from "./connect_transport.ts";
+import { ComponentState, GetReadinessResponseSchema } from "./gen/slopvoice/v1/voice_pb.ts";
 
 afterEach(() => vi.unstubAllGlobals());
 
 const answer = (body: BodyInit | null, status: number, type: string) => () =>
   Promise.resolve(new Response(body, { status, headers: { "Content-Type": type } }));
 
+const works = (...kinds: string[]) => toBinary(GetReadinessResponseSchema, create(GetReadinessResponseSchema, {
+  ready: true, components: kinds.map(kind => ({ kind, state: ComponentState.READY })),
+}));
+
 // Streams are covered against the real server, in slop-voice/e2e.
 describe("readiness", () => {
   const cases: [string, () => Promise<Response>, unknown][] = [
-    // GetReadinessResponse{ready: true}
-    ["ready", answer(Uint8Array.of(8, 1), 200, "application/proto"), { status: "ready" }],
+    ["what works for push-to-talk alone", answer(works("transcription", "speech_detection"), 200, "application/proto"), { status: "ready", handsFree: false }],
+    ["what works hands-free too", answer(works("speech_detection", "turn_detection"), 200, "application/proto"), { status: "ready", handsFree: true }],
     // {components: [{kind: "a", state: LOADING}]}
     ["what isn't", answer(Uint8Array.of(18, 5, 10, 1, 97, 16, 2), 200, "application/proto"),
       { status: "not_ready", components: [{ kind: "a", state: "loading", reason: "" }] }],

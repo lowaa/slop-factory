@@ -67,7 +67,7 @@ func rpcError(err error) error {
 		{agents.ErrNoLiveAgent, connect.CodeFailedPrecondition, "The agent has ended. Edit the ticket instead."},
 		{ticketsvc.ErrAgentLive, connect.CodeFailedPrecondition, "Use handover to change a running agent."},
 		{config.ErrInvalidOverride, connect.CodeInvalidArgument, "Check pool limits. Live capacity must cover active slots."},
-		{config.ErrInvalidDeletionOverride, connect.CodeInvalidArgument, "That isn't a safe deletion setting."},
+		{config.ErrInvalidSwitchOverride, connect.CodeInvalidArgument, "That isn't a setting this page can change."},
 		{state.ErrUnconfirmed, connect.CodeAlreadyExists, "Submission unconfirmed. Check the queue or issue before submitting again."},
 	} {
 		if errors.Is(err, entry.match) {

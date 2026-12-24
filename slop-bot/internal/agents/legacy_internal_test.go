@@ -13,6 +13,7 @@ import (
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/sqlitex"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -60,4 +61,43 @@ func TestCheckLegacyWorkflowUsesTicketingAndRefuses(t *testing.T) {
 	err = m.checkLegacyWorkflow(ctx)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "workflow_tickets")
+}
+
+type failingRows struct {
+	tickets.TicketingSystem
+	err error
+}
+
+func (f failingRows) ListWorkflows(context.Context, bool) ([]*tickets.Workflow, error) {
+	return nil, f.err
+}
+
+func TestAWorkflowRowsReadErrorKeepsTheKnownPools(t *testing.T) {
+	t.Parallel()
+	cfg := &config.Config{Concurrency: config.Concurrency{MaxLive: 1}}
+	m := newManager(&Options{Config: legacyCfg{cfg}, Concurrency: cfg, Logger: slog.New(slog.DiscardHandler)})
+	m.flow = teamflow.New(teamflow.Options{Tickets: failingRows{err: errors.New("boom")}})
+	m.workflowInUse.Store(true)
+
+	m.readWorkflowRows(context.Background(), false)
+	require.True(t, m.workflowInUse.Load(), "one failed read must not hide the role pools")
+
+	var leads bool
+	for _, u := range m.PoolUsage() {
+		if u.Pool == state.PoolLead {
+			leads = true
+		}
+	}
+	assert.True(t, leads, "the role pools stay visible after a failed read")
+}
+
+func TestASuccessfulEmptyRowsReadClearsTheWorkflowPools(t *testing.T) {
+	t.Parallel()
+	cfg := &config.Config{Concurrency: config.Concurrency{MaxLive: 1}}
+	m := newManager(&Options{Config: legacyCfg{cfg}, Concurrency: cfg, Logger: slog.New(slog.DiscardHandler)})
+	m.flow = teamflow.New(teamflow.Options{Tickets: legacyTickets{}})
+	m.workflowInUse.Store(true)
+
+	m.readWorkflowRows(context.Background(), false)
+	assert.False(t, m.workflowInUse.Load())
 }

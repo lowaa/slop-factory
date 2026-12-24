@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 
+	ticketapi "github.com/lowaa/slop-factory/ticketing/api"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -16,10 +17,10 @@ import (
 // agent is not a reviewer with an open review) and the number of prompts
 // already recorded for it in the workflow row.
 func (m *Manager) reviewPrompt(ctx context.Context, agent ident.AgentID, ticket ident.TicketID) (string, int, error) {
-	if m.flow == nil || m.opts.Config == nil || !m.cfg().Workflow.Enabled {
+	if m.flow == nil || m.opts.Config == nil {
 		return "", 0, nil
 	}
-	wf, err := m.flow.Of(ctx, ticket)
+	wf, err := m.reviewPromptRow(ctx, ticket)
 	if err != nil {
 		return "", 0, err
 	}
@@ -45,6 +46,20 @@ func (m *Manager) reviewPrompt(ctx context.Context, agent ident.AgentID, ticket 
 		cli = "slop-bot"
 	}
 	return reviewPromptMessage(cli, ticket, wf, basis), count, nil
+}
+
+// reviewPromptRow reads the ticket's workflow row for prompting. An older
+// ticket server cannot read rows, which counts as no row while the default is
+// off.
+func (m *Manager) reviewPromptRow(ctx context.Context, ticket ident.TicketID) (*tickets.Workflow, error) {
+	wf, err := m.flow.Of(ctx, ticket)
+	if errors.Is(err, ticketapi.ErrUnsupported) && !m.cfg().Workflow.Enabled {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return wf, nil
 }
 
 // recordReviewPrompt records the prompt in the shared workflow row before it

@@ -11,29 +11,46 @@
   <body>
     <main>
       <h1>Slop Voice test</h1>
-      <p>No speech model runs here. It answers with how long you spoke, and says each word as a note.</p>
+      <p>It writes down only how long you spoke, never what you said.</p>
       <p id="status" role="status">Not connected</p>
-      <p id="microphone-note" hidden></p>
+      <p id="listening" data-on="false">The microphone is OFF. Nothing you say is heard.</p>
+      <p id="microphone-note" role="alert" hidden></p>
       <div class="row">
         <button id="connect">Connect</button>
         <button id="disconnect" disabled>Disconnect</button>
       </div>
       <label for="mode">Microphone</label>
       <select id="mode">
-        <option value="push_to_talk">While I talk</option>
         <option value="hands_free">Hands-free</option>
+        <option value="push_to_talk">While I talk</option>
         <option value="dictation">Dictation</option>
+      </select>
+      <label for="sensitivity">Interrupting speech by talking</label>
+      <select id="sensitivity">
+        <option value="off">Off</option>
+        <option value="low">Low</option>
+        <option value="normal" selected>Normal</option>
+        <option value="high">High</option>
+      </select>
+      <label for="gain">Input level</label>
+      <select id="gain">
+        <option value="fixed">Left alone</option>
+        <option value="auto">Set by the browser</option>
       </select>
       <button id="talk" class="talk" disabled>Talk</button>
       <button id="drop" disabled>Discard</button>
       <form id="speak">
         <label for="reply">Text to speak</label>
-        <textarea id="reply" rows="3">one two three four five six seven eight nine ten eleven twelve</textarea>
+        <textarea id="reply" rows="3">The review is finished. Two findings are left, and both are about what the caller is told when a connection is lost. The first is in the gateway: it closes the stream without a reason, so the page can't tell a restart from a refusal. The second is in the page itself, which tries again at once and never says so. I would fix the gateway first, as the page can then show the reason it is given. Neither of them loses any data. The tests pass, the scan is clean, and nothing else in the change needs another look before it is merged.</textarea>
         <div class="row">
           <button id="say" disabled>Speak</button>
           <button id="stop" type="button" disabled>Stop</button>
         </div>
       </form>
+      <button id="compare" class="talk" disabled>Guided test</button>
+      <small>About two minutes. It tells you when to talk and when to be quiet, once for each way of setting the input level.</small>
+      <button id="measure">Measure silence</button>
+      <small>Plays a tone, stops it, and times how long the microphone still hears it. Turn the volume up and stay quiet.</small>
       <h2>What happened</h2>
       <ol id="events"></ol>
     </main>

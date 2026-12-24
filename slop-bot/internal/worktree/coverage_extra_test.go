@@ -148,6 +148,7 @@ func TestCreateBehindDefaultChecksItsForge(t *testing.T) {
 		head := f.run(wt.Path, "rev-parse", "HEAD")
 		require.NoError(t, os.RemoveAll(wt.Path))
 		f.run(wt.RepoPath, "worktree", "prune")
+		f.names.forget()
 		f.commit(f.repos["a"], "README", "main moved on")
 		f.run(f.repos["a"], "push", "-q", "origin", "main")
 		f.run(f.repos["a"], "fetch", "-q", "origin")
@@ -193,6 +194,7 @@ func TestDefaultBranchCommitReportsADanglingOriginHead(t *testing.T) {
 	wt := f.create("3", []string{"a"}, "a")[0]
 	require.NoError(t, os.RemoveAll(wt.Path))
 	f.run(wt.RepoPath, "worktree", "prune")
+	f.names.forget()
 	f.run(f.repos["a"], "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/gone")
 
 	_, err := f.m.Create(context.Background(), "3", []string{"a"}, "a")

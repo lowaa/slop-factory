@@ -158,6 +158,49 @@ await describe("an open microphone", { concurrency: 4 }, () => {
     assert.deepEqual(desk.server.written(), []);
   });
 
+  void it("talking silences speech within a fifth of a second, unless that is turned off", async t => {
+    const desk = await Desk.open(t, { microphone: [1.6, 1.2] });
+    await desk.connect(origin, "Hands-free");
+    await desk.status("Connected");
+    await desk.page.getByLabel("Interrupting speech by talking").selectOption("off");
+    await desk.button("Talk").click();
+    await desk.event("Speaking 1").waitFor();
+    await desk.say("word ".repeat(15));
+    await desk.event("Speech finished").waitFor();
+    assert.equal(await desk.event("Speech interrupted").count(), 0);
+    await desk.event(/heard up to -\d+ dB/).waitFor();
+    await desk.page.getByLabel("Interrupting speech by talking").selectOption("normal");
+    for (const nth of [0, 1, 2]) {
+      await desk.say(long); // oxlint-disable-line no-await-in-loop -- one after another
+      await desk.event("Speech interrupted, silent in").nth(nth).waitFor(); // oxlint-disable-line no-await-in-loop -- as above
+    }
+    await desk.server.stop();
+    // From when the server heard someone to when the page was silent. A
+    // machine that is busy may be late now and then, but not each time.
+    const took = [...desk.server.log.matchAll(/silent_after=(\d+)ms/g)].map(([, ms]) => Number(ms));
+    assert.ok(took.length >= 3 && Math.min(...took) < 200, `silent after ${took.join(", ")} ms`);
+  });
+
+  void it("says whether it is listening, and compares the ways to set the input level", async t => {
+    const desk = await Desk.open(t, { microphone: [1.6, 1.2] });
+    await desk.connect(origin + "/?part=2400", "Hands-free");
+    await desk.status("Connected");
+    await desk.page.getByText("The microphone is OFF.").waitFor();
+    await desk.say("one");
+    await desk.page.getByRole("alert").filter({ hasText: "talking over this can't work" }).waitFor();
+    await desk.event("Speech finished").waitFor();
+    await desk.page.getByLabel("Text to speak").fill(long);
+    await desk.button("Guided test").click();
+    await desk.page.getByText("The microphone is ON.").waitFor();
+    // The microphone here is never quiet for long.
+    await desk.event(/set by the browser: your voice was -\d+ dB before, .* (interrupted it|repeat the test)/).waitFor();
+    await desk.event(/left alone: your voice was -\d+ dB before, .* (interrupted it|repeat the test)/).waitFor();
+    await desk.page.getByText("The microphone is OFF.").waitFor();
+    await desk.button("Talk").click();
+    // Newest first. The library's own default leaves the input level alone.
+    assert.match((await desk.event("Listening, with").first().textContent())!, /echoCancellation, noiseSuppression$/);
+  });
+
   void it("a dictation goes on through its pauses until it is ended", async t => {
     const desk = await Desk.open(t, { microphone: [0.6, 1.2], flags: ["--renew", "2s"] });
     await desk.connect(origin, "Dictation");

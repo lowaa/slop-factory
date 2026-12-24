@@ -151,7 +151,7 @@ func TestOldWorkflowRowsRefuseToStartTheWorkflow(t *testing.T) {
 	assert.Contains(t, runErr.Error(), "workflow_tickets")
 	assert.Contains(t, runErr.Error(), "slop-bot cordon")
 	assert.Contains(t, runErr.Error(), "copy state.db and tickets.db while stopped")
-	assert.Contains(t, runErr.Error(), "lead_intake")
+	assert.Contains(t, runErr.Error(), "carry on outside the workflow")
 	assert.NotContains(t, runErr.Error(), "DROP")
 	assert.NotContains(t, runErr.Error(), "DELETE FROM workflow_tickets")
 }
@@ -256,6 +256,65 @@ func migrationsBeforeLast(t *testing.T) fs.FS {
 
 func statusPtr(s tickets.Status) *tickets.Status { return &s }
 
+// A ticket's explicit in/out workflow choice wins either way; the default
+// applies only to new tickets and never converts one that already exists.
+func TestPerTicketWorkflowChoiceAndDefaultChange(t *testing.T) {
+	t.Parallel()
+	p := testPaths(t)
+	d := newDaemonWithConfig(t, p, []byte(workflowOff))
+	run(t, d, p)
+	ctx := context.Background()
+	user := userClient(p)
+	row := func(id string) *tickets.Workflow {
+		t.Helper()
+		wf, err := d.agents.Flow().Of(ctx, ident.TicketID(id))
+		require.NoError(t, err)
+		return wf
+	}
+
+	plain, err := control.Call(ctx, user, api.CreateTicketRoute, &api.NewTicket{Title: "default out"})
+	require.NoError(t, err)
+	assert.Nil(t, row(plain.ID))
+
+	task, err := control.Call(ctx, user, api.CreateTicketRoute, &api.NewTicket{Title: "explicit task", Kind: "task"})
+	require.NoError(t, err)
+	assert.Equal(t, "open", task.Status, "a human task starts dev-ready")
+	require.NotNil(t, row(task.ID))
+	assert.Equal(t, tickets.WorkflowTask, row(task.ID).Ctx.Kind)
+	assert.Equal(t, tickets.StageDevReady, row(task.ID).Stage)
+
+	epic, err := control.Call(ctx, user, api.CreateTicketRoute, &api.NewTicket{Title: "explicit epic", Workflow: new(true)})
+	require.NoError(t, err)
+	require.NotNil(t, row(epic.ID))
+	assert.Equal(t, tickets.WorkflowEpic, row(epic.ID).Ctx.Kind)
+
+	out, err := control.Call(ctx, user, api.CreateTicketRoute, &api.NewTicket{Title: "explicit out", Workflow: new(false)})
+	require.NoError(t, err)
+	assert.Nil(t, row(out.ID))
+
+	_, err = control.Call(ctx, user, api.CreateTicketRoute, &api.NewTicket{Title: "conflict", Kind: "task", Workflow: new(false)})
+	require.ErrorIs(t, err, tickets.ErrInvalid)
+
+	// Turning the default on affects only new tickets, and keeps each
+	// existing ticket's kind and stage as it started.
+	seen := d.live.WorkflowDefault()
+	require.NoError(t, d.live.OverrideSwitch(ctx, ident.UserPrincipal(), &seen, new(true)))
+	assert.Nil(t, row(plain.ID), "an existing rowless ticket is never turned into an epic")
+	assert.Equal(t, tickets.WorkflowTask, row(task.ID).Ctx.Kind)
+	assert.Equal(t, tickets.StageDevReady, row(task.ID).Stage)
+	assert.Equal(t, tickets.WorkflowEpic, row(epic.ID).Ctx.Kind)
+	assert.Equal(t, tickets.StageLeadIntake, row(epic.ID).Stage)
+
+	newDefault, err := control.Call(ctx, user, api.CreateTicketRoute, &api.NewTicket{Title: "default in"})
+	require.NoError(t, err)
+	require.NotNil(t, row(newDefault.ID))
+	assert.Equal(t, tickets.WorkflowEpic, row(newDefault.ID).Ctx.Kind)
+
+	newOut, err := control.Call(ctx, user, api.CreateTicketRoute, &api.NewTicket{Title: "explicit out under default on", Workflow: new(false)})
+	require.NoError(t, err)
+	assert.Nil(t, row(newOut.ID))
+}
+
 // oldTickets is a slop-tickets server from before NewTicket carried Workflow:
 // it drops the field on Create, and can be made to fail the fallback.
 type oldTickets struct {
@@ -295,7 +354,7 @@ func oldServerRoutes(srv tickets.TicketingSystem) *ticketRoutes {
 	cfg.Workflow.Enabled = true
 	flow := teamflow.New(teamflow.Options{Tickets: srv})
 	svc := ticketsvc.New(&ticketsvc.Options{Tickets: srv, Config: staticConfig{cfg}, User: "ada", Workflow: flow})
-	return &ticketRoutes{svc: svc, views: &views{svc: svc, workflow: flow}, flow: flow, cfg: staticConfig{cfg}}
+	return &ticketRoutes{svc: svc, views: &views{svc: svc, workflow: flow}, cfg: staticConfig{cfg}}
 }
 
 func TestCreateRouteFilesTheWorkflowRowWhenAnOldServerDropsIt(t *testing.T) {
@@ -330,6 +389,104 @@ func TestCreateRouteFilesTheWorkflowRowWhenAnOldServerDropsIt(t *testing.T) {
 	readFailing := oldTickets{TicketingSystem: sys, failGet: errors.New("read failed")}
 	tr = oldServerRoutes(readFailing)
 	_, err = tr.create(r, &api.NewTicket{Title: "task 3", Kind: "task"})
+	require.ErrorContains(t, err, "read failed")
+}
+
+// With the default off, an agent's ticket follows the ticket it was filed
+// from: only the user puts work in the workflow.
+func TestAnAgentsTicketFollowsTheOneItWasFiledFrom(t *testing.T) {
+	t.Parallel()
+	p := testPaths(t)
+	d := newDaemonWithConfig(t, p, []byte(workflowOff))
+	run(t, d, p)
+	ctx := context.Background()
+	svc := ticketsvc.New(&ticketsvc.Options{Tickets: d.tickets, Config: d.live, User: "ada", Workflow: d.agents.Flow()})
+	plain, err := d.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "plain"})
+	require.NoError(t, err)
+	epic, err := d.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "epic",
+		Workflow: &tickets.Workflow{Stage: tickets.StageLeadIntake, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic}}})
+	require.NoError(t, err)
+
+	for name, hint := range map[string][2]string{"parent": {"", string(plain.ID)}, "kind": {"task", ""}} {
+		wf, err := svc.NewWorkflow(ctx, ident.AgentPrincipal("a", plain.ID), nil, hint[0], hint[1])
+		if err == nil {
+			assert.Nil(t, wf, "%s from an agent on a plain ticket put it in the workflow the user has off", name)
+		}
+	}
+	wf, err := svc.NewWorkflow(ctx, ident.AgentPrincipal("lead", epic.ID), nil, "", "")
+	require.NoError(t, err)
+	if assert.NotNil(t, wf, "a lead's child ticket is left out of its epic's workflow") {
+		assert.Equal(t, epic.ID, wf.Epic)
+	}
+}
+
+func TestAnAgentsFilingFollowsItsParentWhateverItPasses(t *testing.T) {
+	t.Parallel()
+	p := testPaths(t)
+	d := newDaemonWithConfig(t, p, []byte(workflowOff))
+	run(t, d, p)
+	ctx := context.Background()
+	svc := ticketsvc.New(&ticketsvc.Options{Tickets: d.tickets, Config: d.live, User: "ada", Workflow: d.agents.Flow()})
+	plain, err := d.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "plain"})
+	require.NoError(t, err)
+	epic, err := d.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "epic",
+		Workflow: &tickets.Workflow{Stage: tickets.StageLeadIntake,
+			Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic, Lead: "lead1"}}})
+	require.NoError(t, err)
+
+	_, err = svc.NewWorkflow(ctx, ident.AgentPrincipal("a", plain.ID), new(true), "", "")
+	require.ErrorIs(t, err, tickets.ErrNotPermitted, "an agent outside may not put its ticket in the workflow")
+
+	// Hints do not pull an agent's plain ticket into the workflow.
+	wf, err := svc.NewWorkflow(ctx, ident.AgentPrincipal("a", plain.ID), new(false), "task", string(plain.ID))
+	require.NoError(t, err)
+	assert.Nil(t, wf)
+
+	// Inside the workflow it is a task under its parent's epic, hints ignored.
+	wf, err = svc.NewWorkflow(ctx, ident.AgentPrincipal("lead", epic.ID), new(true), "epic", string(plain.ID))
+	require.NoError(t, err)
+	require.NotNil(t, wf)
+	assert.Equal(t, tickets.StageDevReady, wf.Stage)
+	assert.Equal(t, tickets.WorkflowTask, wf.Ctx.Kind)
+	assert.Equal(t, epic.ID, wf.Epic)
+	assert.Equal(t, ident.TicketID(epic.ID), wf.Parent)
+	assert.Equal(t, ident.AgentID("lead1"), wf.Ctx.Lead)
+
+	_, err = svc.NewWorkflow(ctx, ident.AgentPrincipal("lead", epic.ID), new(false), "", "")
+	require.ErrorIs(t, err, tickets.ErrNotPermitted, "an agent in the workflow may not take its ticket out")
+
+	// A child filed from a task stays under the same epic, not a new one.
+	task, err := d.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "task",
+		Workflow: &tickets.Workflow{Stage: tickets.StageDevReady, Parent: epic.ID, Epic: epic.ID,
+			Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Lead: "lead1"}}})
+	require.NoError(t, err)
+	wf, err = svc.NewWorkflow(ctx, ident.AgentPrincipal("dev", task.ID), nil, "", "")
+	require.NoError(t, err)
+	require.NotNil(t, wf)
+	assert.Equal(t, task.ID, wf.Parent)
+	assert.Equal(t, epic.ID, wf.Epic)
+	assert.Equal(t, tickets.WorkflowTask, wf.Ctx.Kind)
+}
+
+func TestAnUnreadableParentRowFailsTheFiling(t *testing.T) {
+	t.Parallel()
+	p := testPaths(t)
+	d := newDaemonWithConfig(t, p, []byte(workflowOff))
+	run(t, d, p)
+	ctx := context.Background()
+	plain, err := d.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "plain"})
+	require.NoError(t, err)
+	epic, err := d.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "epic",
+		Workflow: &tickets.Workflow{Stage: tickets.StageLeadIntake, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic}}})
+	require.NoError(t, err)
+	broken := oldTickets{TicketingSystem: d.tickets, failGet: errors.New("read failed")}
+	svc := ticketsvc.New(&ticketsvc.Options{Tickets: broken, Config: d.live, User: "ada",
+		Workflow: teamflow.New(teamflow.Options{Tickets: broken})})
+
+	_, err = svc.NewWorkflow(ctx, ident.AgentPrincipal("lead", epic.ID), nil, "", "")
+	require.ErrorContains(t, err, "read failed")
+
+	_, err = svc.NewWorkflow(ctx, ident.UserPrincipal(), nil, "", string(plain.ID))
 	require.ErrorContains(t, err, "read failed")
 }
 
@@ -449,8 +606,8 @@ func TestOldDatabasesMigrateWhenStartIsNotRefused(t *testing.T) {
 			seedOldDatabases(t, p, tc.stage)
 			stop := run(t, newDaemonWithConfig(t, p, []byte(tc.cfg)), p)
 			require.NoError(t, stop())
-			assertSchemaVersion(t, p.StateDB(), 39)
-			assertSchemaVersion(t, p.TicketsDB(), 13)
+			assertSchemaVersion(t, p.StateDB(), latestMigration(t, state.Migrations()))
+			assertSchemaVersion(t, p.TicketsDB(), latestMigration(t, local.Migrations()))
 		})
 	}
 }
@@ -466,6 +623,24 @@ func TestLegacyWorkflowPreflightReportsReadError(t *testing.T) {
 	assert.ErrorContains(t, runErr, "state: inspecting")
 	assert.ErrorContains(t, runErr, "old workflow rows")
 	assert.NoFileExists(t, p.TicketsDB(), "tickets.db must not be created")
+}
+
+// latestMigration is the highest version in a goose migration set, so the
+// next migration added doesn't have to update the tests that expect a fully
+// migrated database.
+func latestMigration(t *testing.T, migrations fs.FS) int {
+	t.Helper()
+	names, err := fs.Glob(migrations, "*.sql")
+	require.NoError(t, err)
+	latest := 0
+	for _, name := range names {
+		var v int
+		_, err := fmt.Sscanf(name, "%d_", &v)
+		require.NoError(t, err, name)
+		latest = max(latest, v)
+	}
+	require.Positive(t, latest)
+	return latest
 }
 
 func assertSchemaVersion(t *testing.T, path string, want int) {

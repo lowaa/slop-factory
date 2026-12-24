@@ -277,6 +277,17 @@ func TestEnsureTellsAnAgentFrozenWithoutARecordItsPermissions(t *testing.T) {
 	assert.Contains(t, unreadable.Notice.Text, "Autonomy is **off**", "an unreadable record is no record")
 }
 
+func TestTheLeadIsToldToFileTicketsThatCanStartAndToWaitOnce(t *testing.T) {
+	t.Parallel()
+	body := RoleBrief(RoleLead, "slop-bot", "23", "")
+	assert.Contains(t, body, `slop-bot ticket create --title '...' --body '...' [--repo <name>]`)
+	assert.NotContains(t, body, "--assign", "autonomy decides assignment, not the briefing")
+	assert.NotContains(t, body, "--status open", "an agent's ticket starts preparing")
+	assert.Contains(t, body, "File the whole breakdown")
+	assert.Contains(t, body, "ask once with \"slop-bot ask\" listing the tickets you filed and end your turn")
+	assert.Contains(t, body, "will not be nudged as stuck")
+}
+
 func TestTheReviewerIsToldToPreferSmokeScriptsAndTimeBoxLongCommands(t *testing.T) {
 	t.Parallel()
 	body := RoleBrief(RoleReview, "slop-bot", "23", "")

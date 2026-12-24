@@ -13,6 +13,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
+	ticketapi "github.com/lowaa/slop-factory/ticketing/api"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -62,14 +63,22 @@ func TestReviewPromptFactBranches(t *testing.T) {
 	ctx := context.Background()
 	agent := ident.AgentID("rev")
 
-	// Workflow off returns before touching the ticket server, even when it
-	// would fail (an older server without workflow support).
-	ts := &promptTickets{getErr: errors.New("unsupported")}
+	// Workflow default off and an older server without workflow support
+	// returns no prompt.
+	ts := &promptTickets{getErr: ticketapi.ErrUnsupported}
 	m := promptManager(t, false, "/bin/slop-bot", ts, nil)
 	text, count, err := m.reviewPrompt(ctx, agent, "9")
 	require.NoError(t, err)
 	assert.Empty(t, text)
 	assert.Zero(t, count)
+
+	// An explicit workflow ticket uses the chart even with the default off.
+	ts = &promptTickets{wf: reviewingWorkflow(agent)}
+	m = promptManager(t, false, "/bin/slop-bot", ts, nil)
+	text, count, err = m.reviewPrompt(ctx, agent, "9")
+	require.NoError(t, err)
+	assert.Equal(t, 1, count)
+	assert.Contains(t, text, "slop-bot review approve --note")
 
 	// Workflow on but not this agent's open review returns no prompt.
 	m = promptManager(t, true, "/bin/slop-bot", &promptTickets{wf: reviewingWorkflow("other")}, nil)

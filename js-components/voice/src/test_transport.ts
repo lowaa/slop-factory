@@ -71,7 +71,7 @@ export class TestTransport implements VoiceTransport {
   }
 
   readiness(): Promise<Readiness> {
-    return Promise.resolve({ status: "ready" });
+    return Promise.resolve({ status: "ready", handsFree: true });
   }
 }
 
@@ -79,6 +79,18 @@ export class TestTransport implements VoiceTransport {
 export class TestPlayer implements Player {
   onProgress: Player["onProgress"] = () => {};
   readonly log: string[] = [];
+  readonly lagMs = 40;
+  // What is being heard, as the test says.
+  heard: string | undefined;
+
+  hold() {
+    this.log.push("hold");
+    return this.heard;
+  }
+
+  resume() {
+    this.log.push("resume");
+  }
 
   play(playbackId: string, pcm: Uint8Array) {
     this.log.push(`play ${playbackId} ${pcm.byteLength / 2}`);

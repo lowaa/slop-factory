@@ -166,22 +166,21 @@ func (s *Service) count(ctx context.Context, changes []Change, p *api.TriggerPro
 	if err != nil {
 		return err
 	}
-	var ids []ident.TicketID
-	branches := map[string]bool{}
+	var ids, own []ident.TicketID
 	for _, item := range items {
 		id := item.Paydown
 		if id == "" {
 			id = item.ClosedBy
 		}
-		if id != "" && !branches[ident.PathSafe(id)] {
+		if id != "" && !slices.Contains(ids, id) {
 			ids = append(ids, id)
-			branches[ident.PathSafe(id)] = true
+			own = append(own, id)
 		}
 	}
 	for _, t := range bg {
 		ids = append(ids, t.ID)
 		if slices.Contains(t.Repos, p.Repo) {
-			branches[ident.PathSafe(t.ID)] = true
+			own = append(own, t.ID)
 		}
 	}
 	reviews, err := s.opts.State.Reviews.ForTickets(ctx, ids)
@@ -196,15 +195,47 @@ func (s *Service) count(ctx context.Context, changes []Change, p *api.TriggerPro
 			}
 		}
 	}
-	addChanges(p, changes, exclude, branches)
+	ours, err := s.ownBranches(ctx, p.Repo, own)
+	if err != nil {
+		return err
+	}
+	addChanges(p, changes, exclude, ours)
 	return nil
 }
 
-func addChanges(p *api.TriggerProgress, changes []Change, exclude map[int]bool, branches map[string]bool) {
+// ownBranches tells the branches of tickets in repo: those recorded as
+// theirs, and those under a ticket's store-named prefix. A name of the kind
+// from before store ids proves nothing on its own: another store's ticket
+// of the same number has it too.
+func (s *Service) ownBranches(ctx context.Context, repo string, ids []ident.TicketID) (func(string) bool, error) {
+	recorded, err := s.opts.State.TicketBranches.ForTickets(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	exact := map[string]bool{}
+	for _, b := range recorded {
+		if b.Repo == repo {
+			exact[b.Branch] = true
+		}
+	}
+	var prefixes []string
+	for _, id := range ids {
+		names, ok, err := s.opts.State.TicketBranches.Names(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if ok && names.Store != "" {
+			prefixes = append(prefixes, worktree.TicketBranches(names.Store, id))
+		}
+	}
+	return func(branch string) bool {
+		return branch != "" && (exact[branch] || slices.ContainsFunc(prefixes, func(p string) bool { return strings.HasPrefix(branch, p) }))
+	}, nil
+}
+
+func addChanges(p *api.TriggerProgress, changes []Change, exclude map[int]bool, ours func(string) bool) {
 	for _, c := range changes {
-		branch, bot := strings.CutPrefix(c.Branch, worktree.BranchPrefix+"t")
-		ticket, _, ok := strings.Cut(branch, "/")
-		if exclude[c.PR] || (bot && ok && branches[ticket]) {
+		if exclude[c.PR] || ours(c.Branch) {
 			continue
 		}
 		if c.PR > 0 || c.Merge {

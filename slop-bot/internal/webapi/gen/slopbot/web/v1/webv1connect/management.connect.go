@@ -58,6 +58,9 @@ const (
 	// SettingsServiceChangeDeletionSafetyProcedure is the procedure name of the SettingsService's
 	// ChangeDeletionSafety RPC.
 	SettingsServiceChangeDeletionSafetyProcedure = "/slopbot.web.v1.SettingsService/ChangeDeletionSafety"
+	// SettingsServiceChangeWorkflowDefaultProcedure is the procedure name of the SettingsService's
+	// ChangeWorkflowDefault RPC.
+	SettingsServiceChangeWorkflowDefaultProcedure = "/slopbot.web.v1.SettingsService/ChangeWorkflowDefault"
 	// SharingServicePreviewShareProcedure is the procedure name of the SharingService's PreviewShare
 	// RPC.
 	SharingServicePreviewShareProcedure = "/slopbot.web.v1.SharingService/PreviewShare"
@@ -451,11 +454,19 @@ var (
 			Procedure:  SettingsServiceChangeDeletionSafetyProcedure,
 		}
 	})
+	settingsServiceChangeWorkflowDefaultSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_web_v1_management_proto.Services().ByName("SettingsService").Methods().ByName("ChangeWorkflowDefault"),
+			Procedure:  SettingsServiceChangeWorkflowDefaultProcedure,
+		}
+	})
 )
 
 // SettingsServiceClient is a client for the slopbot.web.v1.SettingsService service.
 type SettingsServiceClient interface {
 	ChangeDeletionSafety(context.Context, *v1.ChangeDeletionSafetyRequest) (*v1.ChangeDeletionSafetyResponse, error)
+	ChangeWorkflowDefault(context.Context, *v1.ChangeWorkflowDefaultRequest) (*v1.ChangeWorkflowDefaultResponse, error)
 }
 
 // NewSettingsServiceClient constructs a client for the slopbot.web.v1.SettingsService service.
@@ -467,6 +478,7 @@ func NewSettingsServiceClient(client *connect.Client) SettingsServiceClient {
 // SettingsServiceHandler is an implementation of the slopbot.web.v1.SettingsService service.
 type SettingsServiceHandler interface {
 	ChangeDeletionSafety(context.Context, *v1.ChangeDeletionSafetyRequest) (*v1.ChangeDeletionSafetyResponse, error)
+	ChangeWorkflowDefault(context.Context, *v1.ChangeWorkflowDefaultRequest) (*v1.ChangeWorkflowDefaultResponse, error)
 }
 
 // RegisterSettingsServiceHandler registers svc as the slopbot.web.v1.SettingsService implementation
@@ -475,6 +487,7 @@ func RegisterSettingsServiceHandler(server *connect.Server, svc SettingsServiceH
 	adapter := settingsServiceHandler{svc: svc}
 	server.Register(
 		connect.Method{Spec: settingsServiceChangeDeletionSafetySpec(), Handler: adapter.changeDeletionSafety},
+		connect.Method{Spec: settingsServiceChangeWorkflowDefaultSpec(), Handler: adapter.changeWorkflowDefault},
 	)
 }
 
@@ -483,6 +496,10 @@ type UnimplementedSettingsServiceHandler struct{}
 
 func (UnimplementedSettingsServiceHandler) ChangeDeletionSafety(context.Context, *v1.ChangeDeletionSafetyRequest) (*v1.ChangeDeletionSafetyResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.web.v1.SettingsService.ChangeDeletionSafety is not implemented")
+}
+
+func (UnimplementedSettingsServiceHandler) ChangeWorkflowDefault(context.Context, *v1.ChangeWorkflowDefaultRequest) (*v1.ChangeWorkflowDefaultResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.web.v1.SettingsService.ChangeWorkflowDefault is not implemented")
 }
 
 type settingsServiceClient struct {
@@ -497,6 +514,14 @@ func (c *settingsServiceClient) ChangeDeletionSafety(ctx context.Context, req *v
 	return &res, nil
 }
 
+func (c *settingsServiceClient) ChangeWorkflowDefault(ctx context.Context, req *v1.ChangeWorkflowDefaultRequest) (*v1.ChangeWorkflowDefaultResponse, error) {
+	var res v1.ChangeWorkflowDefaultResponse
+	if err := c.client.CallUnary(ctx, settingsServiceChangeWorkflowDefaultSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
 type settingsServiceHandler struct{ svc SettingsServiceHandler }
 
 func (h settingsServiceHandler) changeDeletionSafety(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
@@ -505,6 +530,18 @@ func (h settingsServiceHandler) changeDeletionSafety(ctx context.Context, _ conn
 		return err
 	}
 	res, err := h.svc.ChangeDeletionSafety(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h settingsServiceHandler) changeWorkflowDefault(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ChangeWorkflowDefaultRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ChangeWorkflowDefault(ctx, &req)
 	if err != nil {
 		return err
 	}
