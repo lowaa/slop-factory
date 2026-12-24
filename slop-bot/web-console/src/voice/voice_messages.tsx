@@ -11,11 +11,22 @@ const names: Record<string, string> = { user: "You", assistant: "Assistant", sys
 // ReadAloud is what can be asked of a reply. told: it was read aloud already.
 export type ReadAloud = (id: string, how: { moreDetail: boolean }) => void;
 
-const Message = memo(function Message({ id, role, text, told, read }: { id: string; role: string; text: string; told: boolean; read?: ReadAloud }) {
+interface MessageProps {
+  id: string;
+  role: string;
+  text: string;
+  told: boolean;
+  // It should have been read aloud, and wasn't.
+  unspoken: boolean;
+  read?: ReadAloud;
+}
+
+const Message = memo(function Message({ id, role, text, told, unspoken, read }: MessageProps) {
   return (
     <article data-role={role}>
       <strong>{names[role]}</strong>
       <MarkdownView text={text} renderLink={role === "assistant" ? chatLink : undefined} />
+      {unspoken && <p className="voice-unspoken">Not spoken</p>}
       {read && role === "assistant" && (
         <div className="voice-read">
           <Button size="sm" variant="ghost" onClick={() => read(id, { moreDetail: false })}><Volume2 aria-hidden size={15} />{told ? "Read again" : "Read aloud"}</Button>
@@ -31,8 +42,8 @@ function toEnd(node: HTMLElement) {
 }
 
 // The conversation since the page was opened, and a little before it.
-export const VoiceMessages = memo(function VoiceMessages({ chat, messages, told, read }: {
-  chat: string; messages: VoiceMessage[]; told: string[]; read?: ReadAloud;
+export const VoiceMessages = memo(function VoiceMessages({ chat, messages, told, unspoken, read }: {
+  chat: string; messages: VoiceMessage[]; told: string[]; unspoken: readonly string[]; read?: ReadAloud;
 }) {
   const list = useRef<HTMLElement>(null);
   // Whoever has scrolled back to read stays where they are.
@@ -53,7 +64,7 @@ export const VoiceMessages = memo(function VoiceMessages({ chat, messages, told,
     }}>
       <Link to="/" search={{ view: "chat", chat }}>Full history in Conversations</Link>
       {!shown.length && <p>Nothing here yet. Hold the button below and talk.</p>}
-      {shown.map(({ id, role, text }) => <Message key={id} id={id} role={role} text={text} told={told.includes(id)} read={read} />)}
+      {shown.map(({ id, role, text }) => <Message key={id} id={id} role={role} text={text} told={told.includes(id)} unspoken={unspoken.includes(id)} read={read} />)}
     </section>
   );
 });

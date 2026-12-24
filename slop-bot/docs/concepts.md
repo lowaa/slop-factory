@@ -168,7 +168,9 @@ doesn't reset it. Past 3, or when a resume fails, the agent is `released`
 and its worktrees are cleaned up (any holding work are kept, and the user
 is told; `slop-bot worktrees` lists them, and `worktrees clean` removes them). A `preparing` or `open` ticket is then parked as `misconfigured`,
 so a new agent isn't started into the same failure. A harness that fails to
-start is treated the same way. `slop-bot ticket set <id> --status preparing`
+start is treated the same way: an `in_progress` ticket is stepped back to
+`open` before being parked as `misconfigured`, so a refused start is not
+retried forever. `slop-bot ticket set <id> --status preparing`
 puts a parked ticket back in line. A resume happens in the directory the
 conversation started in, with any worktree gained since added.
 
@@ -481,6 +483,15 @@ than read an agent's note.
   declaring `done`. A closed PR might have been squash-merged locally or
   abandoned. The notice grants no merge permission. Dependants still wait
   for the ticket to finish.
+- **Checks and required checks.** A review's check runs and commit statuses
+  are read for its current head commit, every page; runs left from an
+  earlier commit are ignored, and a run still in progress is ignored until
+  it completes. The required checks come from the union of the repo's
+  GitHub branch protection and ruleset required-checks settings where it has
+  them; a 403 means no setting, otherwise `repos[].required_checks` applies,
+  and with neither nothing is required. If the forge's required list can't be
+  read, the runs are still returned with the required list marked unknown.
+  See [configuration](configuration.md#keys).
 - **Which review.** A branch's open review, or else its most recent. A
   branch with none (one just cut) leaves the repo's last review in place: a
   ticket that opens a second review in a repo shows it once it exists.

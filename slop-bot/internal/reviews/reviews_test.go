@@ -43,6 +43,14 @@ type fakeForge struct {
 	gateFirst bool
 	// seq, when set, is what each FindReview returns, in turn.
 	seq []*forge.Review
+	// checks and required answer the check reads; their errors fail them.
+	checks             []forge.CheckRun
+	checksErr          error
+	required           []string
+	requiredConfigured bool
+	requiredErr        error
+	checksAsked        []string
+	requiredAsked      []string
 }
 
 func (f *fakeForge) Name() string                                { return "fake" }
@@ -96,6 +104,22 @@ func (f *fakeForge) Review(_ context.Context, p *forge.Project, url string) (*fo
 		return nil, forge.ErrNotFound
 	}
 	return r, nil
+}
+
+func (f *fakeForge) Checks(_ context.Context, _ *forge.Project, r *forge.Review) ([]forge.CheckRun, error) {
+	f.record(&f.checksAsked, r.Head)
+	if f.checksErr != nil {
+		return nil, f.checksErr
+	}
+	return f.checks, nil
+}
+
+func (f *fakeForge) RequiredChecks(_ context.Context, _ *forge.Project, branch string) ([]string, bool, error) {
+	f.record(&f.requiredAsked, branch)
+	if f.requiredErr != nil {
+		return nil, false, f.requiredErr
+	}
+	return f.required, f.requiredConfigured, nil
 }
 
 // projectOf is the project each test URL belongs to.
@@ -187,6 +211,7 @@ type fixture struct {
 	git   *fakeGit
 	store *state.Reviews
 	clock *clock.Fake
+	repos fakeRepos
 }
 
 // newFixture is ticket 7, whose agent has worktrees of app and lib (each
@@ -216,16 +241,17 @@ func newFixtureWith(t *testing.T, ff *fakeForge, wf reviews.Workflow, repos ...s
 	for _, r := range repos {
 		agent.Worktrees = append(agent.Worktrees, state.Worktree{Repo: r, Path: "/wt/" + r, Branch: "slop-bot/t7/work"})
 	}
+	configRepos := fakeRepos{
+		"app": {Name: "app", Path: "/src/app"}, "lib": {Name: "lib", Path: "/src/lib"},
+		"scratch": {Name: "scratch", Path: "/src/scratch"},
+	}
 	svc := reviews.New(&reviews.Options{
 		Store: st.Reviews, Agents: fakeAgents{agent}, Names: fakeNames{}, Workflow: wf, Git: git, Forges: fakeForges{ff},
-		Repos: fakeRepos{
-			"app": {Name: "app", Path: "/src/app"}, "lib": {Name: "lib", Path: "/src/lib"},
-			"scratch": {Name: "scratch", Path: "/src/scratch"},
-		},
+		Repos:  configRepos,
 		Logger: slog.New(slog.DiscardHandler), Clock: clk,
 	})
 	t.Cleanup(svc.Close)
-	return &fixture{svc: svc, forge: ff, git: git, store: st.Reviews, clock: clk}
+	return &fixture{svc: svc, forge: ff, git: git, store: st.Reviews, clock: clk, repos: configRepos}
 }
 
 func open(n int, url, branch string) *forge.Review {

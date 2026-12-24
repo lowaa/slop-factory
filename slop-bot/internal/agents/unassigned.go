@@ -55,7 +55,7 @@ func (m *Manager) syncAssignment(ctx context.Context, a *state.Agent, t *tickets
 	}
 	m.opts.Logger.Info("agents: a stopped agent's ticket is assigned to the user again", "agent", a.ID, "ticket", t.ID)
 	m.event(ctx, EventReassigned, a.ID, t.ID, &api.AssignmentPayload{Assignee: string(t.AssigneeID)})
-	if m.enqueueNotice(ctx, a.ID, fmt.Sprintf(assignedNote, t.ID)) {
+	if m.enqueueTicketNotice(ctx, a.ID, fmt.Sprintf(assignedNote, t.ID)) {
 		m.notifyMessage(ctx, a.ID, a.Ticket, state.UserParty, false)
 	}
 	m.Kick()

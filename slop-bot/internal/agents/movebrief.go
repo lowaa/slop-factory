@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/lowaa/slop-factory/harness/transcript"
@@ -51,6 +52,15 @@ type handedWorktree struct {
 	Err        error
 }
 
+// takesOverMessages reports whether pending holds anything Readdress hands
+// over: waiting tells, answers and notices about the ticket, never nudges or
+// notices about the agent that ended.
+func takesOverMessages(pending []state.Message) bool {
+	return slices.ContainsFunc(pending, func(m state.Message) bool {
+		return m.Kind == state.KindTell || m.Kind == state.KindAnswer || (m.Kind == state.KindSystem && m.FollowsTicket)
+	})
+}
+
 // An unreadable history must not turn a handover into an ordinary start
 // whose failure would clean up the existing worktrees.
 func (m *Manager) movedFrom(ctx context.Context, t ident.TicketID) (*state.Agent, error) {
@@ -70,7 +80,16 @@ func (m *Manager) movedFrom(ctx context.Context, t ident.TicketID) (*state.Agent
 		return m.opts.State.Agents.Get(ctx, a.HandoverFrom)
 	}
 	if a.MovedTo.Harness == "" {
-		return nil, nil
+		// A start can overtake a revival's arm. Messages queued for the last
+		// ended agent are still owed to the ticket's successor, so take them
+		// over even when no move was armed.
+		pending, pErr := m.opts.State.Messages.Pending(ctx, state.AgentParty(a.ID))
+		if pErr != nil {
+			return nil, pErr
+		}
+		if !takesOverMessages(pending) {
+			return nil, nil
+		}
 	}
 	// The ended row becomes visible before the old actor has finished
 	// requeueing messages, removing harness trust and saving its transcript.
@@ -341,8 +360,9 @@ func (m *Manager) handoverFiles(ctx context.Context, from *state.Agent, to ident
 	}
 	_, err = msgs.Enqueue(ctx, &state.NewMessage{
 		From: state.UserParty, To: state.AgentParty(to), Kind: state.KindSystem,
-		Body:  "Files from the previous worker are context only.",
-		Files: &state.MessageFiles{Ticket: from.Ticket, Refs: refs},
+		Body:          "Files from the previous worker are context only.",
+		Files:         &state.MessageFiles{Ticket: from.Ticket, Refs: refs},
+		FollowsTicket: true,
 	})
 	return err
 }

@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { useMemo, useSyncExternalStore } from "react";
-import type { KeyValueStore } from "@slop-factory/storage";
+import { browserSessionStore, type KeyValueStore } from "@slop-factory/storage";
 import { ConnectVoiceTransport, ReadinessWatch, WebAudioPlayer } from "@slop-factory/voice";
 import { chatOptions } from "../chat_api";
 import { capabilities, chats, ticketDetail } from "../queries";
@@ -35,7 +35,7 @@ export function useVoiceDesk(store: KeyValueStore): VoiceDesk | undefined {
     return new VoiceDesk({
       transport, readiness: new ReadinessWatch(transport), chat: new DirectChat(chats), speaker: () => new WebAudioPlayer(),
       ticket: id => ticketTitle(cache, id), repositories: async () => (await cache.fetchQuery(chatOptions)).repositories,
-      settings: new SettingsStore(store),
+      settings: new SettingsStore(store), storage: browserSessionStore(),
     });
   }, [address, cache, store]);
 }

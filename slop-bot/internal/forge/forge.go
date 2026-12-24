@@ -70,6 +70,17 @@ type Review struct {
 	ClosingIssuesReferences []IssueRef
 }
 
+// CheckRun is one check run on a review's head commit.
+type CheckRun struct {
+	Name       string
+	Status     string
+	Conclusion string
+	URL        string
+	// Completed is true once the run has finished; only finished runs are
+	// actionable, and a run in progress is ignored until it completes.
+	Completed bool
+}
+
 // Project is a repository on a forge.
 type Project struct {
 	// Host is the forge's host name, e.g. github.com.
@@ -94,6 +105,13 @@ type Forge interface {
 	// Review is the review url names, which must be p's
 	// (ErrNotThisProject otherwise, and ErrNotFound when it isn't there).
 	Review(ctx context.Context, p *Project, url string) (*Review, error)
+	// Checks reads the check runs on r's current head commit. Runs left
+	// from an earlier commit are ignored.
+	Checks(ctx context.Context, p *Project, r *Review) ([]CheckRun, error)
+	// RequiredChecks is the check names a review into branch must pass, as
+	// the forge's own setting gives them; configured is false when the
+	// forge has no required-check setting for the branch.
+	RequiredChecks(ctx context.Context, p *Project, branch string) (checks []string, configured bool, err error)
 }
 
 // Remote is a git remote's URL, taken apart.

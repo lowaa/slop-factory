@@ -89,7 +89,8 @@ Slop Voice's test build, whose engines need no model and hear what the test
 says they do. `e2e/voice_hands_free.e2e.ts` talks to it hands-free, with a
 microphone that the test holds and an ear on what the page plays.
 `e2e/voice_switching.e2e.ts` changes and makes conversations there, by voice
-and by touch.
+and by touch. `e2e/voice_recovery.e2e.ts` takes Slop Voice, the daemon and the
+network away from it, and gives them back.
 
 ## Integration
 
@@ -131,6 +132,10 @@ retries, saved cursors and what may be spoken, are beside each method.
 against a real daemon. `e2e/voice.e2e.ts` runs them for `DirectChat`.
 `Reconnector` keeps its stream and the transcript's going through lost
 connections, silence and page suspension.
+
+`src/voice/unconfirmed.ts` keeps the IDs of a prompt on its way in the tab's
+session storage, so that a reloaded page can find out whether it arrived. Keep
+the prompt's text out of it.
 
 What the Voice page itself obeys is the list of rules in
 `src/voice/phrases.ts`. Add a phrase there, and what it does in

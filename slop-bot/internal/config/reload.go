@@ -184,10 +184,12 @@ func repoChanges(old, next []Repo) []Change {
 
 // fixed is r without the settings nothing running relies on, neither its
 // worktrees nor GitHub ticketing: watching GitHub only reads GitHub, into
-// the user's inbox, whose GitHub words reach agents is read at each one, and
-// the workflow default is read only when a ticket is filed.
+// the user's inbox, whose GitHub words reach agents is read at each one,
+// required checks are read at each check, and the workflow default is read
+// only when a ticket is filed.
 func (r Repo) fixed() Repo {
 	r.WatchGitHub = false
+	r.RequiredChecks = nil
 	r.GitHubCommentAuthors = nil
 	r.Workflow = RepoWorkflow{}
 	return r

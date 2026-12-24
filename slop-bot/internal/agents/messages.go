@@ -64,7 +64,7 @@ func (m *Manager) SweepNotice(ctx context.Context, to, text string) (*state.Mess
 		return nil, err
 	}
 	msg, err := m.opts.State.Messages.EnqueueLeadSweep(ctx, &state.NewMessage{
-		From: state.UserParty, To: state.AgentParty(a.ID), Kind: state.KindSystem, Body: text,
+		From: state.UserParty, To: state.AgentParty(a.ID), Kind: state.KindSystem, Body: text, FollowsTicket: true,
 	})
 	if err != nil {
 		return nil, err
@@ -299,7 +299,17 @@ func (m *Manager) enqueueGuarded(ctx context.Context, n *state.NewMessage) (*sta
 // enqueueNotice queues a notice from slop-bot for agent id, to go with its
 // next delivery.
 func (m *Manager) enqueueNotice(ctx context.Context, id ident.AgentID, text string) bool {
-	if err := m.deliver.notice(ctx, id, text); err != nil {
+	return m.queueNotice(ctx, id, text, m.deliver.notice)
+}
+
+// enqueueTicketNotice queues a notice about the ticket, which follows it to
+// a successor on hand-over.
+func (m *Manager) enqueueTicketNotice(ctx context.Context, id ident.AgentID, text string) bool {
+	return m.queueNotice(ctx, id, text, m.deliver.ticketNotice)
+}
+
+func (m *Manager) queueNotice(ctx context.Context, id ident.AgentID, text string, send func(context.Context, ident.AgentID, string) error) bool {
+	if err := send(ctx, id, text); err != nil {
 		m.opts.Logger.Warn("agents: queueing a notice", "agent", id, "err", err)
 		return false
 	}

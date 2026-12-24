@@ -84,9 +84,13 @@ class ChatLink {
 
 // Slop Voice needs no sign-in here: a browser doesn't send one with a call to
 // another origin.
-function voiceServer(identity: { key: Buffer; cert: Buffer }, backend: () => string) {
+function voiceServer(identity: { key: Buffer; cert: Buffer }, backend: () => string, signIn: () => boolean) {
   const forward = ({ method, url, headers }: IncomingMessage) => request(backend(), { method, path: url, headers });
   const server = tlsServer(identity, (req, res) => {
+    if (signIn()) {
+      res.writeHead(302, { Location: "https://sign-in.example.test/" }).end();
+      return;
+    }
     const upstream = forward(req);
     upstream.on("response", response => {
       res.writeHead(response.statusCode!, response.headers);
@@ -114,13 +118,13 @@ export async function gateway(home: string, backend: string, direct = "") {
   const streams = new Set<ServerResponse>();
   const chat = new ChatLink();
   const state = { admitted: false, oldWorker: true, offline: false, upgradesDenied: 0, answers: [] as string[],
-    // Where Slop Voice listens.
-    voice: "" };
+    // Where Slop Voice listens, and whether its gateway wants a sign-in first.
+    voice: "", voiceSignIn: false };
   function admitted(req: IncomingMessage) {
     return req.headers.host === host && req.headers.cookie === "session=" + session;
   }
   const forward = (req: IncomingMessage) => signedIn(req, backend);
-  const voice = voiceServer({ key, cert }, () => state.voice);
+  const voice = voiceServer({ key, cert }, () => state.voice, () => state.voiceSignIn);
   const tls = tlsServer({ key, cert }, (req, res) => {
     if (!admitted(req)) {
       res.writeHead(403).end("gateway denied");

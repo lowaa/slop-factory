@@ -45,6 +45,10 @@ export interface OutboxPorts {
   // fresh: ask the daemon, as what the page knows was out of date.
   look: (chat: string, fresh: boolean) => Promise<Pick<Snapshot, "chat" | "cursor">>;
   send: (prompt: Prompt) => Promise<{ message: string }>;
+  // A prompt is about to be sent to a chat that had got as far as cursor.
+  sending: (prompt: Prompt, cursor: string) => void;
+  // Nobody wonders any longer whether that one arrived.
+  settled: (requestId: string) => void;
   delivered: (chat: string, message: string) => void;
   changed: () => void;
 }
@@ -155,10 +159,17 @@ export class Outbox {
 
   private remove(item: Pending) {
     const { id } = item.chat;
+    this.unsend(item);
     const rest = this.lanes.get(id)?.filter(other => other !== item) ?? [];
     if (rest.length) this.lanes.set(id, rest);
     else this.lanes.delete(id);
     this.advance(id);
+  }
+
+  // unsend drops the prompt as it was sent.
+  private unsend(item: Pending) {
+    if (item.prompt) this.ports.settled(item.prompt.requestId);
+    item.prompt = undefined;
   }
 
   private advance(chat: string) {
@@ -191,7 +202,7 @@ export class Outbox {
       const { outcome, reason } = error instanceof VoiceChatError ? error : new VoiceChatError("unknown", "unreachable", error);
       // Nothing was sent if there was nothing yet to send.
       if (outcome === "unknown" && item.prompt) return { why: "unknown" };
-      item.prompt = undefined;
+      this.unsend(item);
       // Such as a turn that ended as this was sent. Look again, once.
       if (reason === "changed" && !fresh) return this.attempt(item, true);
       return { why: "refused", reason };
@@ -200,14 +211,14 @@ export class Outbox {
 
   private async compose({ chat, text, continuing }: Pending, fresh: boolean): Promise<Prompt | undefined> {
     const now = await this.ports.look(chat.id, fresh);
-    const prompt = { chat: chat.id, text, requestId: newRequestId() };
     const { working, turn, resumable } = now.chat;
-    if (working) {
-      if (!turn) throw new VoiceChatError("refused", "changed");
-      return { ...prompt, action: "queue", turn };
-    }
-    if (resumable || !begun(now.cursor)) return { ...prompt, action: "start" };
-    return continuing ? { ...prompt, action: "continue" } : undefined;
+    if (working && !turn) throw new VoiceChatError("refused", "changed");
+    if (!working && !resumable && begun(now.cursor) && !continuing) return undefined;
+    const common = { chat: chat.id, text, requestId: newRequestId() };
+    const prompt: Prompt = working ? { ...common, action: "queue", turn: turn! }
+      : { ...common, action: resumable || !begun(now.cursor) ? "start" : "continue" };
+    this.ports.sending(prompt, now.cursor);
+    return prompt;
   }
 
   private settle(item: Pending, message: string) {
