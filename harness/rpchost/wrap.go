@@ -51,10 +51,12 @@ type wrapper struct {
 	max int64
 
 	// hold is the wrapper's own read-write end of stdin: while it is open,
-	// the FIFO always has a writer, so the harness never reads EOF between
+	// the FIFO always has a writer, so the copy never reads EOF between
 	// daemons. ctlEOF closes it.
 	hold     *os.File
 	holdOnce sync.Once
+	// stdin is the copy from the stdin FIFO into the pipe the harness reads.
+	stdin *stdinCopy
 	// ctl is held read-write too, so it never reads EOF between daemons,
 	// from before the harness is said to be ready until its exit is
 	// recorded: a daemon can open it to write whenever it may look.
@@ -72,6 +74,7 @@ func (w *wrapper) run() int {
 	go w.control(p)
 	stop := w.onHangup(p)
 	defer stop()
+	defer w.stdin.stop()
 	out, err := newSegWriter(w.l, w.max)
 	if err == nil {
 		// Only once the stream's first segment exists: the daemon reads
@@ -99,7 +102,7 @@ func (w *wrapper) run() int {
 	return code
 }
 
-// start opens stdin, holding it, and runs the harness on it.
+// start opens stdin, holding it, and runs the harness on a pipe fed from it.
 func (w *wrapper) start() (*agentproc.Process, error) {
 	spec, err := w.l.takeSpec()
 	if err != nil {
@@ -114,16 +117,18 @@ func (w *wrapper) start() (*agentproc.Process, error) {
 		w.release()
 		return nil, err
 	}
-	// The harness's own end reads only: were it a writer too, closing ours
-	// and the daemon's would never bring it EOF.
-	in, err := os.OpenFile(w.l.path(stdinFIFO), os.O_RDONLY, 0)
+	stdin, in, err := newStdinPipe(w.l.path(stdinFIFO))
 	if err != nil {
 		w.releaseAll()
 		return nil, err
 	}
-	defer func() { _ = in.Close() }()
+	w.stdin = stdin
 	p, err := agentproc.StartWith(context.Background(), spec, &agentproc.StartOptions{Stdin: in})
+	// The child has its own copy of the pipe's read end; ours must go, or
+	// it never sees EOF and the copy never sees EPIPE.
+	_ = in.Close()
 	if err != nil {
+		stdin.stop()
 		w.releaseAll()
 		return nil, err
 	}
