@@ -380,11 +380,22 @@ func (s *System) loadWorkflow(ctx context.Context, db sqlitex.Q, n int64) (*tick
 	}, nil
 }
 
-func (s *System) parentAllowsDelivery(ctx context.Context, tx *sqlitex.Tx, n int64, machine ident.MachineID, by ident.Principal, cur *tickets.Ticket, progress *tickets.WorkflowProgress) (bool, error) {
-	if progress == nil || progress.DeliveredMessageID <= 0 || len(progress.AppliedEffects) > 0 {
+type progressAttempt struct {
+	ctx      context.Context
+	tx       *sqlitex.Tx
+	n        int64
+	machine  ident.MachineID
+	by       ident.Principal
+	cur      *tickets.Ticket
+	progress *tickets.WorkflowProgress
+	check    func(ident.Principal, *tickets.Ticket, ident.MachineID, *tickets.WorkflowProgress) error
+}
+
+func (s *System) parentAllowsDelivery(p progressAttempt) (bool, error) {
+	if p.progress == nil || p.progress.DeliveredMessageID <= 0 || len(p.progress.AppliedEffects) > 0 {
 		return false, nil
 	}
-	wf, err := s.loadWorkflow(ctx, tx, n)
+	wf, err := s.loadWorkflow(p.ctx, p.tx, p.n)
 	if err != nil {
 		return false, nil
 	}
@@ -394,22 +405,22 @@ func (s *System) parentAllowsDelivery(ctx context.Context, tx *sqlitex.Tx, n int
 	}
 	pn, _ := s.parseID(parent)
 	var claimed string
-	_ = tx.NewRaw("SELECT COALESCE(claimed_by, '') FROM tickets WHERE id = ?", pn).Scan(ctx, &claimed)
-	if claimed == "" || claimed != string(machine) {
+	_ = p.tx.NewRaw("SELECT COALESCE(claimed_by, '') FROM tickets WHERE id = ?", pn).Scan(p.ctx, &claimed)
+	if claimed == "" || claimed != string(p.machine) {
 		return false, nil
 	}
-	return tickets.CheckWorkflowProgressFromParent(by, cur, progress) == nil, nil
+	return tickets.CheckWorkflowProgressFromParent(p.by, p.cur, p.progress) == nil, nil
 }
 
-func (s *System) checkProgress(by ident.Principal, cur *tickets.Ticket, machine ident.MachineID, progress *tickets.WorkflowProgress, check func(ident.Principal, *tickets.Ticket, ident.MachineID, *tickets.WorkflowProgress) error, ctx context.Context, tx *sqlitex.Tx, n int64) error {
-	err := check(by, cur, machine, progress)
+func (s *System) checkProgress(p progressAttempt) error {
+	err := p.check(p.by, p.cur, p.machine, p.progress)
 	if err == nil {
 		return nil
 	}
 	if !errors.Is(err, tickets.ErrClaimed) {
 		return err
 	}
-	allowed, _ := s.parentAllowsDelivery(ctx, tx, n, machine, by, cur, progress)
+	allowed, _ := s.parentAllowsDelivery(p)
 	if allowed {
 		return nil
 	}
@@ -426,7 +437,8 @@ func (s *System) RecordWorkflowProgress(ctx context.Context, by ident.Principal,
 		if s.call != nil {
 			check = tickets.CheckWorkflowProgress
 		}
-		if err := s.checkProgress(by, cur, machine, progress, check, ctx, tx, n); err != nil {
+		attempt := progressAttempt{ctx: ctx, tx: tx, n: n, machine: machine, by: by, cur: cur, progress: progress, check: check}
+		if err := s.checkProgress(attempt); err != nil {
 			return err
 		}
 		if _, err := s.once(ctx, tx, []any{"workflow-progress", id, machine, by, progress}, func() (*done, error) {

@@ -67,9 +67,6 @@ func mustTicket(ctx context.Context, m *Manager, id ident.TicketID) *tickets.Tic
 	return t
 }
 
-// DeliverWorkflowMessage delivers a hand-over or outbox message saved on a
-// workflow row. It is called from teamflow's journal and on restart from
-// the rows themselves; the same message id is delivered once.
 // WorkflowMessageRole tells the engine which role a row message is for.
 func (m *Manager) WorkflowMessageRole(wf *tickets.Workflow, msg tickets.WorkflowMessage) string {
 	if wf == nil || msg.Kind == "outbox" {
@@ -78,6 +75,9 @@ func (m *Manager) WorkflowMessageRole(wf *tickets.Workflow, msg tickets.Workflow
 	return handoverRole(wf, msg)
 }
 
+// DeliverWorkflowMessage delivers a hand-over or outbox message saved on a
+// workflow row. It is called from teamflow's journal and on restart from
+// the rows themselves; the same message id is delivered once.
 func (m *Manager) DeliverWorkflowMessage(ctx context.Context, wf *tickets.Workflow, msg tickets.WorkflowMessage) error {
 	if wf == nil {
 		return nil
