@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { TestContext } from "node:test";
 import type { Page } from "playwright";
-import type { ChatState, Prompt } from "../src/voice/voice_chat.ts";
+import type { ChatQuery, ChatState, NewChat, Prompt } from "../src/voice/voice_chat.ts";
 import { eventually } from "./fixture.ts";
 
 interface StoredMessage { id: string; role: string; body: string; requestId?: string }
@@ -15,8 +15,8 @@ export interface World {
   stored(chat: string): Promise<{ live: boolean; turn?: string; messages: StoredMessage[] }>;
   create(title: string, model: string): Promise<string>;
   setModel(chat: string, model: string): Promise<void>;
-  // Loses the response to the next prompt after the daemon accepted it.
-  loseReceipt(): void;
+  // Loses the response to the next such call after the daemon accepted it.
+  loseReceipt(call: "SendPrompt" | "CreateChat"): void;
   // Cuts the stream that next carries this text, until restore.
   sever(text: string): Promise<void>;
   restore(): void;
@@ -25,6 +25,8 @@ export interface World {
 }
 
 const prompt = (chat: string, text: string, requestId: string = randomUUID()): Prompt => ({ chat, text, requestId, action: "start" });
+const create = (page: Page, chat: NewChat) => page.evaluate(c => window.voice.create(c), chat);
+const list = (page: Page, query: ChatQuery) => page.evaluate(async q => (await window.voice.chat.list(q)).chats.map(({ id }) => id), query);
 const send = (page: Page, value: Prompt) => page.evaluate(p => window.voice.send(p), value);
 const follow = (page: Page, chat: string) => page.evaluate(id => window.voice.follow(id), chat);
 const leave = (page: Page, chat: string) => page.evaluate(id => window.voice.leave(id), chat);
@@ -74,12 +76,52 @@ async function selection(world: World) {
   assert.equal((await saved(page, one)).given.length, 2);
 }
 
+async function latestFirst(world: World) {
+  const { page } = world;
+  const search = "Latest";
+  const old = await world.create("Latest one", "fixture/echo");
+  const recent = await world.create("Latest two", "fixture/echo");
+  await send(page, prompt(old, "back to this one"));
+  await idle(world, old);
+  assert.deepEqual(await list(page, { search, recent: true }), [old, recent]);
+  assert.deepEqual(await list(page, { search }), [recent, old]);
+  const first = await page.evaluate(q => window.voice.chat.list(q), { search, recent: true, size: 1 });
+  assert.deepEqual(first.chats.map(({ id }) => id), [old]);
+  assert.deepEqual(await list(page, { search, recent: true, size: 1, page: first.next }), [recent]);
+}
+
+async function creation(world: World) {
+  const { page } = world;
+  const title = "Created once";
+  const settings = { harness: "pi", model: "fixture/hold", effort: "", mode: "management" };
+  const scope = { kind: "repository", target: "sample" };
+  const wanted = { requestId: randomUUID(), title, scope, settings };
+  world.loseReceipt("CreateChat");
+  assert.equal(await create(page, wanted), "unknown: unreachable");
+  const made = await create(page, wanted);
+  assert.ok(typeof made === "object");
+  assert.deepEqual([made.title, made.scope, made.settings, made.working], [title, scope, settings, false]);
+  assert.equal(await create(page, { ...wanted, title: "Another" }), "refused: conflict");
+  assert.deepEqual(await list(page, { scope, search: title }), [made.id]);
+  assert.deepEqual(await list(page, { scope: { kind: "global", target: "" }, search: title }), []);
+  const nowhere = { requestId: randomUUID(), title: "Nowhere", scope: { kind: "ticket", target: "999" } };
+  assert.equal(await create(page, nowhere), "refused: missing");
+  assert.deepEqual(await list(page, { search: "Nowhere" }), []);
+  await follow(page, made.id);
+  await send(page, prompt(made.id, "to the new one"));
+  assert.deepEqual((await world.stored(made.id)).messages.map(m => m.body), ["to the new one"]);
+  assert.equal(await cancel(page, made.id, (await world.stored(made.id)).turn!), "cancelled");
+  await idle(world, made.id);
+  // A browser has six connections to a host, and each chat followed takes one.
+  await leave(page, made.id);
+}
+
 async function idempotentSends(world: World) {
   const { page } = world;
   const chat = await world.create("Sends", "fixture/hold");
   await follow(page, chat);
   const first = prompt(chat, "only once");
-  world.loseReceipt();
+  world.loseReceipt("SendPrompt");
   assert.equal(await send(page, first), "unknown: unreachable");
   const accepted = (await world.stored(chat)).messages;
   assert.deepEqual(accepted.map(m => m.requestId), [first.requestId]);
@@ -218,6 +260,8 @@ async function cancellation(world: World) {
 
 const cases = {
   "selects chats without their messages crossing": selection,
+  "lists the chats last used first": latestFirst,
+  "creates a chat once when its answer is lost": creation,
   "accepts a prompt once when its receipt is lost": idempotentSends,
   "recovers a stream dropped mid-turn": droppedMidTurn,
   "leaves a turn running through an offline spell and a reload": offlineMidTurn,

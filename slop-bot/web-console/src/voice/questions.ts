@@ -1,0 +1,69 @@
+import type { Question } from "./outbox";
+import { isNumber } from "./phrases";
+import type { CommandQuestion } from "./switchboard";
+import { ticketReferences } from "./ticket_references";
+import { clip, describe, targetName, ticketLine, type TicketTitle } from "./wording";
+
+// How questions sound. None says "yes" or "no", in case the microphone picks
+// one up. What there is to answer is on screen.
+
+type Lookup = (ticket: string) => Promise<TicketTitle>;
+type Open = Question | CommandQuestion;
+
+const isCommand = (open: Open): open is CommandQuestion => "ask" in open;
+
+const longestQuote = 80;
+
+async function aboutSending({ why, text, doubts, chat }: Question, lookup: Lookup) {
+  if (why === "moved") return `You said that to ${clip(chat.title)}. Send it there?`;
+  const whole = Array.from(text).length <= longestQuote;
+  const quoted = whole ? `You said: ${clip(text.replace(/[.!?]+$/, ""), longestQuote)}.` : `Your message says ${clip(doubts.map(({ words }) => words).join(", "))}.`;
+  // One title at most. The screen has them all.
+  const [reference] = ticketReferences(text);
+  const line = reference ? ticketLine(reference.id, await lookup(reference.id)) : "";
+  return [quoted, reference?.named ? line : "", "Is that right?"].filter(Boolean).join(" ");
+}
+
+const numbers = ["First", "Second", "Third"];
+
+async function aboutCommand({ ask }: CommandQuestion, lookup: Lookup) {
+  switch (ask.kind) {
+    case "confirm": {
+      const { command } = ask;
+      const target = command.do === "switch" ? command.to : command.do === "create" ? command.for : undefined;
+      const line = target?.kind === "ticket" ? ticketLine(target.id, await lookup(target.id)) : "";
+      return [describe(command) + "?", line].filter(Boolean).join(" ");
+    }
+    case "which":
+      // Three names have to fit.
+      return `Which one? ${ask.choices.map(({ title }, i) => `${numbers[i]}, ${clip(title, 45)}.`).join(" ")}`;
+    case "near": {
+      const none = `No conversation is called ${clip(ask.name, 40)}.`;
+      if (!ask.choices.length) return none;
+      return ask.choices.length === 1 ? `${none} Did you mean ${clip(ask.choices[0].title)}?` : `${none} The closest are on screen.`;
+    }
+    case "none": return `There is no conversation for ${targetName(ask.target)} yet. Start one?`;
+    default: return "";
+  }
+}
+
+export function askAloud(open: Open, lookup: Lookup): Promise<string> {
+  return isCommand(open) ? aboutCommand(open, lookup) : aboutSending(open, lookup);
+}
+
+export function askAgain(open: Open) {
+  const choosing = isCommand(open) && (open.ask.kind === "which" || open.ask.kind === "near");
+  return "I didn’t catch that. " + (choosing ? "Which conversation?" : "Is it right?");
+}
+
+// What can be said in answer.
+export function hint(open: Open): string {
+  if (!isCommand(open)) {
+    const number = open.why === "doubts" && open.doubts.some(({ words }) => isNumber(words));
+    return number ? "Say “yes”, “no” or the right number." : "Say “yes” or “no”.";
+  }
+  const { ask } = open;
+  if (ask.kind === "which") return "Say its name, or “the first one”.";
+  if (ask.kind === "near") return ask.choices.length ? "Say its name, “the first one” or “no”." : "Say “no” to leave it.";
+  return "Say “yes” or “no”.";
+}

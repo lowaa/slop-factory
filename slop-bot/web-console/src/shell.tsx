@@ -77,7 +77,7 @@ function Content({ connection, preferences, voice, memory }: ShellProps & { memo
       </div>
     );
   }
-  if (section.id === "voice" && connection.snapshot) return <VoicePage desk={voice} />;
+  if (section.id === "voice" && connection.snapshot) return <VoicePage desk={voice} tickets={connection.snapshot.queue} />;
   if (section.id !== "chat" && connection.snapshot) return <Dashboard data={connection.snapshot} />;
   if (section.id === "chat" && connection.chat) return connection.chat;
   if (connection.snapshot) return <ChatWorkspace memory={memory} data={connection.snapshot} />;
