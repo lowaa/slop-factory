@@ -169,6 +169,12 @@ func (s *System) update(ctx context.Context, tx *sqlitex.Tx, by ident.Principal,
 			return err
 		}
 	}
+	if next.Status == tickets.StatusCancelled {
+		of := &cancelled{ids: []int64{n}, decision: change.Dependents, decided: cur.Status == tickets.StatusCancelled}
+		if err := s.settleDependents(ctx, tx, a, of); err != nil {
+			return err
+		}
+	}
 	return s.changeComment(ctx, tx, a, n, e, changed)
 }
 

@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package sloptickets.v1;
 
+import "sloptickets/v1/tickets.proto";
+
 option go_package = "github.com/lowaa/slop-factory/ticketing/api/gen/sloptickets/v1;slopticketsv1";
 
 // ErrorDetail accompanies every refusal of the server's own, and its
@@ -12,4 +14,19 @@ message ErrorDetail {
   string code = 1;
   // Names the request in the server's log.
   string request_id = 2;
+}
+
+// CancelDependents goes with a "needs_dependents_decision" refusal, as a
+// detail of its own (the kit's ErrorDetail has other fields after these): the unfinished tickets waiting on one that was to be
+// cancelled, and the choices the caller may make about them.
+message CancelDependents {
+  string ticket = 1;
+  repeated Dependent dependents = 2;
+  repeated string choices = 3;
+}
+
+message Dependent {
+  TicketRef ticket = 1;
+  // The cancelled ticket or, cancelling an epic, a child of it.
+  string waits_on = 2;
 }

@@ -230,6 +230,9 @@ func CheckChange(by ident.Principal, cfg *Config, cur *Ticket, change *TicketCha
 	// Only the workflow's parent counts: an agent that filed a ticket
 	// outside the workflow moves only its own ticket's status.
 	parent := change.ParentTicket
+	if err := CheckDecision(change.Dependents, change.Status != nil && *change.Status == StatusCancelled); err != nil {
+		return err
+	}
 	if err := checkPreconditions(by, cur, change); err != nil {
 		return err
 	}
@@ -239,6 +242,8 @@ func CheckChange(by ident.Principal, cfg *Config, cur *Ticket, change *TicketCha
 	retried := TicketChange{
 		Status: change.Status, IfStatus: change.IfStatus, IfAgent: change.IfAgent, IfShare: change.IfShare, IfVersion: change.IfVersion,
 		Comment: change.Comment, ParentTicket: change.ParentTicket, InWorkflow: change.InWorkflow,
+		// It edits the waiting tickets, not this one: see CheckDependents.
+		Dependents: change.Dependents,
 	}
 	if change.Status != nil && *change.Status == cur.Status && *change == retried {
 		return nil

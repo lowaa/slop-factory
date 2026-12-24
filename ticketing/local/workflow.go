@@ -327,10 +327,23 @@ func (s *System) syncWorkflowStatus(ctx context.Context, w workflowStatusSync) e
 		return err
 	}
 	next, changed, err := tickets.PlanWorkflowStatus(cur, w.oldStage, w.newStage, w.event)
-	if err != nil || !changed {
+	if err != nil {
 		return err
 	}
-	return s.writeChange(ctx, w.tx, w.a, w.n, cur, next)
+	if changed {
+		if err := s.writeChange(ctx, w.tx, w.a, w.n, cur, next); err != nil {
+			return err
+		}
+	}
+	cancel, ok := w.event.(tickets.WorkflowCancel)
+	if !ok {
+		return nil
+	}
+	ids, err := s.cancelledWith(ctx, w.tx, w.n, cancel.WithChildren)
+	if err != nil {
+		return err
+	}
+	return s.settleDependents(ctx, w.tx, w.a, &cancelled{ids: ids, decision: cancel.Dependents, decided: !changed})
 }
 
 func (s *System) loadWorkflow(ctx context.Context, db sqlitex.Q, n int64) (*tickets.Workflow, error) {

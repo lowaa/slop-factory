@@ -115,7 +115,8 @@ func TestAWriteSentAgainIsDoneOnce(t *testing.T) {
 		require.NoError(t, err)
 		assert.True(t, added.Changed, "what it did the first time")
 	}
-	moved := &tickets.TicketChange{Status: ptr(tickets.StatusCancelled), IfStatus: ptr(tickets.StatusOpen), Comment: ptr("no")}
+	moved := &tickets.TicketChange{Status: ptr(tickets.StatusCancelled), IfStatus: ptr(tickets.StatusOpen), Comment: ptr("no"),
+		Dependents: &tickets.DependentsDecision{Choice: tickets.DependentsKeepBlocked}}
 	for range 2 {
 		got, err := send("d", "1").Update(ctx, theUser, blocker, moved)
 		require.NoError(t, err, "its condition held when it was done")
