@@ -41,7 +41,7 @@ func (m *Manager) spawn(ctx context.Context, rows *teamflow.Rows, t *tickets.Tic
 		return
 	}
 	spawnPool := m.poolFor(ctx, rows, t)
-	if m.cfg().Workflow.Enabled {
+	if m.flow != nil {
 		// The row can land between the pass and this spawn; check the pool
 		// against what ticketing says now so a task never starts as a lead.
 		spawnPool = m.poolFor(ctx, nil, t)

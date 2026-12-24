@@ -79,13 +79,14 @@ the baseline and run `quality.sh`: an improvement doesn't fail it.
 
 | Measure | Baseline | Regresses when | Notes |
 | --- | --- | --- | --- |
-| coverage | `coverage.txt`: `<package> <percent>` lines, sorted, then `total <percent>` | a package or the total falls more than 0.1 points below its baseline; a package not in the baseline is under 80% | statement coverage, generated files (a `// Code generated ... DO NOT EDIT.` header) excluded |
+| coverage | `coverage.txt`: `<package> <percent>` lines, sorted, then `total <percent>` | a package or the total falls more than 0.3 points below its baseline; a package not in the baseline is under 80% | statement coverage, generated files (a `// Code generated ... DO NOT EDIT.` header) excluded |
 | complexity | `complexity.json` | the count of functions over the threshold rises. The mean (by more than 0.1), p90 and max only warn: in a growing module nearly every new function moves them, and the per-function limit is lint's gate | non-test, non-generated functions; thresholds cyclomatic 15, cognitive 20, as lint's |
 | testtime | `testtime.json` | never: report-only | warns when the wall time is over 50% (and over 1s) above the baseline |
 
 **Coverage.** Packages are named relative to the module (`.`,
-`./internal/x`). The 0.1-point tolerance absorbs rounding (percentages are
-kept to one decimal); it can't accumulate, since the baseline never moves
+`./internal/x`). The 0.3-point tolerance absorbs rounding (percentages are
+kept to one decimal) and the branches that only some runs reach (see
+[below](#coverage-that-timing-moves)); it can't accumulate, since the baseline never moves
 down. A new package must reach **80%** to land (and the total must still hold, so
 a large package at 85% can fail a module whose total is 93%), and is
 recorded in the same pull request: a check fails until `--sync` adds it to

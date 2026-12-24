@@ -97,13 +97,14 @@ func TestATasksAgentLeadsNothing(t *testing.T) {
 	assert.Empty(t, f.told())
 }
 
-func TestNoLeadIsAskedWithTheWorkflowOff(t *testing.T) {
+func TestAnExplicitWorkflowEpicIsSweptWithTheDefaultOff(t *testing.T) {
 	t.Parallel()
 	f, p := newWorkflowDaemon(t, "")
 	epicID := f.workflowTicket("epic", &tickets.Workflow{Stage: tickets.StageLeadIntake, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic}})
 	liveAgent(t, f.Daemon, p, string(epicID))
 	require.NoError(t, f.sweepLeads(t.Context()))
-	assert.Empty(t, f.told())
+	require.Len(t, f.told(), 1)
+	assert.Contains(t, f.told()[0].Body, "Periodic sweep")
 }
 
 func TestThePollFindsAMergeThatNoWebhookToldOf(t *testing.T) {

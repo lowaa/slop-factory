@@ -294,9 +294,15 @@ type NewTicket struct {
 	Debt []int64 `json:"debt,omitempty"`
 	// Kind and Parent are team-workflow hints for a human-filed ticket:
 	// epic (lead intake, the default) or task (dev-ready, optionally under
-	// a parent epic ticket).
+	// a parent epic ticket). They put the ticket in the workflow even when
+	// workflow.enabled is off.
 	Kind   string `json:"kind,omitempty"`
 	Parent string `json:"parent,omitempty"`
+	// For the user's ticket, Workflow explicitly puts the ticket in the team
+	// workflow (true) or keeps it out (false). Omitted takes workflow.enabled,
+	// the default for new tickets the user files. An agent's ticket follows
+	// the ticket it was filed from.
+	Workflow *bool `json:"workflow,omitempty"`
 }
 
 // TicketChange is an UpdateTicket request; absent fields are left alone.
