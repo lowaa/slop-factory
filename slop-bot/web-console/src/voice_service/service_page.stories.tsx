@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { Code } from "@connectrpc/connect";
-import { JobKind, JobState, ModelResult, ProfileChange } from "@slop-factory/voice/admin";
+import { JobKind, JobState, ModelResult, ModelState, ProfileChange } from "@slop-factory/voice/admin";
 import { useState } from "react";
 import { expect, waitFor, within } from "storybook/test";
 import { Example } from "../test/example";
@@ -184,12 +184,30 @@ export const InvalidFile = opened(async context => {
   b.answers.checkConfiguration = () => ({ problems: [{ setting: "synthesis.kokoro.voices", line: 12 }] });
 });
 
+// The page doesn't wait until it next asks for the models.
+export const FileFoundInvalid = opened(async context => {
+  const settings = await region(context, "Configuration");
+  const listed = await region(context, "Models");
+  await listed.findByRole("button", { name: "Verify kokoro" });
+  bench.answers.listModels = refuse(Code.FailedPrecondition);
+  bench.answers.checkConfiguration = () => ({ problems: [{ setting: "listen" }] });
+  await context.userEvent.click(await settings.findByRole("button", { name: "Check the file" }));
+  await expect(await listed.findByRole("alert")).toHaveTextContent("the models can’t be told");
+}, undefined, never);
+
+export const ModelStateFromANewerService = opened(async ({ canvas }) => {
+  await expect(await canvas.findByText("State unknown")).toBeVisible();
+  await expect(canvas.queryByRole("button", { name: / later$/ })).toBeNull();
+}, b => { b.answers.listModels = () => ({ models: [{ name: "later", state: 99 as ModelState }] }); });
+
 export const Install = opened(async context => {
   const { canvas, userEvent } = context;
   await userEvent.click(await canvas.findByRole("button", { name: "Install whisper-small" }));
   const jobs = await region(context, "Jobs");
   await expect(await jobs.findByText(/95 MB of 190 MB/)).toBeVisible();
   await expect(canvas.getByRole("button", { name: "Install listen-cpu" })).toBeDisabled();
+  await expect(canvas.getByRole("button", { name: "Verify all installed" })).toBeDisabled();
+  await expect(canvas.getByRole("button", { name: "Verify kokoro" })).toBeEnabled();
   await userEvent.click(jobs.getByRole("button", { name: "Cancel" }));
   bench.jobs = [job(JobKind.INSTALL, JobState.CANCELLED, { names: ["whisper-small"], outcomes: [{ model: "whisper-small", result: ModelResult.FAILED, failure: "cancelled" }] })];
   await expect(await jobs.findByText("Install of whisper-small: cancelled")).toBeVisible();

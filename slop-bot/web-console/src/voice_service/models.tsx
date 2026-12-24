@@ -12,6 +12,7 @@ export function Models({ admin, work, check, jobs }: { admin: VoiceAdmin; work: 
   const query = useQuery(parts(admin).models);
   const untold = !!query.error && ConnectError.from(query.error).code === Code.FailedPrecondition;
   const { refetch } = check;
+  const { refetch: list } = query;
   const wrong = !!check.data?.problems.length;
   const latest = useRef({ untold: false, wrong });
   // The models depend on the file, so what is wrong with it is what to show,
@@ -20,7 +21,8 @@ export function Models({ admin, work, check, jobs }: { admin: VoiceAdmin; work: 
     const before = latest.current;
     latest.current = { untold, wrong };
     if (untold !== before.untold && (untold || wrong)) void refetch();
-  }, [untold, wrong, refetch]);
+    else if (wrong !== before.wrong && wrong !== untold) void list();
+  }, [untold, wrong, refetch, list]);
   return (
     <Part title="Models" query={query} explained={untold ? <p role="alert">The configuration file is invalid, so the models can’t be told. What is wrong is under Configuration.</p> : undefined}>
       {listing => <Listing listing={listing} work={work} jobs={jobs} />}
@@ -28,12 +30,14 @@ export function Models({ admin, work, check, jobs }: { admin: VoiceAdmin; work: 
   );
 }
 
-const installed = ({ state }: Model) => state !== ModelState.NOT_INSTALLED && state !== ModelState.UNSPECIFIED;
+// Nothing is offered for a state that this page is too old to know.
+const installed = ({ state }: Model) => [ModelState.INSTALLED, ModelState.OUTDATED, ModelState.UNCATALOGUED].some(known => known === state);
 
 function Listing({ listing: { models, presets }, work, jobs }: { listing: ListModelsResponse; work: Starter; jobs: Job[] }) {
-  const running = jobs.filter(({ state }) => state === JobState.RUNNING);
+  const running = jobs.filter(({ kind, state }) => state === JobState.RUNNING && kind !== JobKind.RELOAD);
+  const bulk = work.starting || running.length > 0;
   // A job without names is about every installed model.
-  const busy = (names: string[]) => work.starting || running.some(job => job.kind !== JobKind.RELOAD && (!job.names.length || job.names.some(name => names.includes(name))));
+  const busy = (names: string[]) => work.starting || running.some(job => !job.names.length || job.names.some(name => names.includes(name)));
   const members = (name: string) => presets.filter(preset => preset.models.includes(name)).map(preset => preset.name);
   const any = models.some(installed);
   return (
@@ -41,8 +45,8 @@ function Listing({ listing: { models, presets }, work, jobs }: { listing: ListMo
       <p>Installing a model doesn’t use it: a profile in the configuration does, after a reload.</p>
       {any && (
         <div className="buttons">
-          <Button disabled={work.starting} onClick={() => work.start({ kind: "verify", names: [] })}>Verify all installed</Button>
-          <Button disabled={work.starting} onClick={() => work.start({ kind: "update", names: [] })}>Update all installed</Button>
+          <Button disabled={bulk} onClick={() => work.start({ kind: "verify", names: [] })}>Verify all installed</Button>
+          <Button disabled={bulk} onClick={() => work.start({ kind: "update", names: [] })}>Update all installed</Button>
         </div>
       )}
       {presets.length > 0 && (
