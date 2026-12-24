@@ -295,6 +295,41 @@ func TestAnExternalOriginBesideANetworkListener(t *testing.T) {
 	assert.ErrorContains(t, err, "expected https://name")
 }
 
+func TestVoiceAddresses(t *testing.T) {
+	t.Parallel()
+	const both = "enabled: true, listen: '0.0.0.0:7842', external_origin: 'https://desk.test', allow_direct_access: true, "
+	cfg, err := parse(t, "web: {"+both+"voice: {'https://desk.test': 'https://desk.test:7440', 'http://192.0.2.1:7842': 'http://192.0.2.1:7440', "+
+		"'http://localhost:7842': 'http://localhost:7440', 'http://[2001:db8::1]': 'http://192.0.2.1'}}")
+	require.NoError(t, err)
+	assert.Equal(t, "https://desk.test:7440", cfg.Web.VoiceAddress("https://desk.test"))
+	assert.Equal(t, "http://192.0.2.1:7440", cfg.Web.VoiceAddress("http://192.0.2.1:7842"))
+	assert.Empty(t, cfg.Web.VoiceAddress("http://192.0.2.2:7842"))
+	effective := map[string]string{}
+	for _, s := range cfg.Effective() {
+		effective[s.Key] = s.Value
+	}
+	assert.Contains(t, effective["web.voice"], "http://192.0.2.1:7842 -> http://192.0.2.1:7440, http://[2001:db8::1] -> http://192.0.2.1, http://localhost:7842 -> ")
+
+	const ip = "http://192.0.2.1:7842"
+	for pair, want := range map[[2]string]string{
+		{"https://other.test", "https://desk.test:7440"}: "isn't web.external_origin",
+		{"https://desk.test", ip}:                        "give Slop Voice an https address",
+		{ip, "http://192.0.2.1:7440/"}:                   "no path or slash",
+		{ip, "http://desk.test:7440"}:                    "no path or slash",
+		{ip, "http://192.0.2.1:80"}:                      "no path or slash",
+		{ip, "http://192.0.2.1:0"}:                       "no path or slash",
+		{ip, "http://192.0.2.1; script-src *"}:           "no path or slash",
+		{ip, "https://desk.test script-src"}:             "no path or slash",
+		{ip, "ws://192.0.2.1:7440"}:                      "no path or slash",
+		{ip, ""}:                                         "no path or slash",
+		{"192.0.2.1:7842", ip}:                           "no path or slash",
+	} {
+		_, err := parse(t, fmt.Sprintf("web: {%svoice: {%q: %q}}", both, pair[0], pair[1]))
+		require.ErrorContains(t, err, "web.voice", pair)
+		assert.ErrorContains(t, err, want, pair)
+	}
+}
+
 func TestArtifactQuotasMustBePositive(t *testing.T) {
 	t.Parallel()
 	for _, yaml := range []string{"artifacts: {max_bytes: 0}", "artifacts: {total_bytes: -1}"} {

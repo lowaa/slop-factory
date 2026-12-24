@@ -93,6 +93,11 @@ $ slop-bot status
       "source": "default"
     },
     {
+      "key": "web.kanban",
+      "value": "true",
+      "source": "default"
+    },
+    {
       "key": "web.listen",
       "value": "127.0.0.1:7842",
       "source": "default"
@@ -106,6 +111,12 @@ $ slop-bot status
       "key": "web.allow_direct_access",
       "value": "false",
       "source": "default"
+    },
+    {
+      "key": "web.voice",
+      "value": "",
+      "source": "default",
+      "note": "Console offers no voice"
     },
     {
       "key": "web.github_comment_authors",
@@ -851,6 +862,11 @@ $ slop-bot status
       "source": "default"
     },
     {
+      "key": "web.kanban",
+      "value": "true",
+      "source": "default"
+    },
+    {
       "key": "web.listen",
       "value": "127.0.0.1:7842",
       "source": "default"
@@ -864,6 +880,12 @@ $ slop-bot status
       "key": "web.allow_direct_access",
       "value": "false",
       "source": "default"
+    },
+    {
+      "key": "web.voice",
+      "value": "",
+      "source": "default",
+      "note": "Console offers no voice"
     },
     {
       "key": "web.github_comment_authors",

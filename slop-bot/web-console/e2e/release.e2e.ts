@@ -140,7 +140,7 @@ async function cleanup(page: Page, phone: Page, path: string) {
   console.log({ previewMs, purgeMs: performance.now() - purge });
   assert.equal(await phone.evaluate(async url => (await fetch(url)).status, path), 404);
   await phone.getByRole("dialog").waitFor({ state: "detached" });
-  await page.goto(new URL("/", page.url()).href);
+  await page.goto(new URL("/manage/", page.url()).href);
   await page.getByText(/echo:Check palette work/).waitFor();
 }
 
@@ -162,7 +162,7 @@ await scenario("packaged CLI ticket through discussion, approval, worker feedbac
   const phone = await browser.newPage({ viewport: { width: 360, height: 720 }, isMobile: true, hasTouch: true, colorScheme: "dark" });
   for (const page of [desktop, phone]) page.setDefaultTimeout(stepTimeout);
   box.cli("ticket", "assign", "1");
-  await desktop.goto(daemon.origin);
+  await desktop.goto(daemon.origin + "/manage/");
   await discuss(desktop);
   const other = await context.newPage();
   other.setDefaultTimeout(stepTimeout);

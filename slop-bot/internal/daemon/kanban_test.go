@@ -28,6 +28,8 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	webv1 "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
+	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1/webv1connect"
 	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/webapitest"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -441,9 +443,25 @@ func TestTheKanbanPageIsServedFromItsBuild(t *testing.T) {
 		assert.Equal(t, want, string(body), path)
 		assert.Contains(t, h.Get("Content-Security-Policy"), "script-src 'self'", path)
 	}
-	bare := newKanbanPage(t, "", nil)
-	_, _, body := bare.do(http.MethodGet, "/kanban/")
-	assert.Contains(t, string(body), "isn't built")
+}
+
+func TestTheKanbanCanBeTurnedOff(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "index.html"), []byte("the page"), 0o600))
+	off := false
+	k := newKanbanPage(t, "", func(c *config.Config) { c.Web.Kanban, c.Web.UIDir = &off, dir })
+	for _, path := range []string{"/kanban/", "/kanban", "/kanban/app.js"} {
+		status, _, _ := k.do(http.MethodGet, path)
+		assert.Equal(t, http.StatusNotFound, status, path)
+	}
+	_, err := k.tickets.ListTickets(t.Context(), &pb.ListTicketsRequest{})
+	require.Error(t, err, "its calls go with it")
+	pages, err := webv1connect.NewWebServiceClient(webapitest.Client(k.http, k.base)).ListPages(t.Context(), &webv1.ListPagesRequest{})
+	require.NoError(t, err)
+	for _, page := range pages.GetPages() {
+		assert.NotEqual(t, "kanban", page.GetId())
+	}
 }
 
 func TestGitHubTicketsLinkToTheirIssue(t *testing.T) {

@@ -85,7 +85,6 @@ workflow:
 web:
   enabled: true
   listen: 127.0.0.1:8787
-  ui_dir: ${ROOT}/web-kanban/dist
   token: ""
 EOF
   echo "dev.sh: wrote ${CONFIG_FILE}" >&2

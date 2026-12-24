@@ -140,6 +140,9 @@ const (
 	DoubtReason_DOUBT_REASON_UNCLEAR DoubtReason = 1
 	// The speaker gave one number and then another.
 	DoubtReason_DOUBT_REASON_CORRECTED DoubtReason = 2
+	// It seemed clear, but a command that is hard to undo names this number,
+	// and an engine can be sure of a wrong one.
+	DoubtReason_DOUBT_REASON_CRITICAL DoubtReason = 3
 )
 
 // Enum value maps for DoubtReason.
@@ -148,11 +151,13 @@ var (
 		0: "DOUBT_REASON_UNSPECIFIED",
 		1: "DOUBT_REASON_UNCLEAR",
 		2: "DOUBT_REASON_CORRECTED",
+		3: "DOUBT_REASON_CRITICAL",
 	}
 	DoubtReason_value = map[string]int32{
 		"DOUBT_REASON_UNSPECIFIED": 0,
 		"DOUBT_REASON_UNCLEAR":     1,
 		"DOUBT_REASON_CORRECTED":   2,
+		"DOUBT_REASON_CRITICAL":    3,
 	}
 )
 
@@ -2620,11 +2625,12 @@ const file_slopvoice_v1_voice_proto_rawDesc = "" +
 	"\x10MODE_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11MODE_PUSH_TO_TALK\x10\x01\x12\x13\n" +
 	"\x0fMODE_HANDS_FREE\x10\x02\x12\x12\n" +
-	"\x0eMODE_DICTATION\x10\x03*a\n" +
+	"\x0eMODE_DICTATION\x10\x03*|\n" +
 	"\vDoubtReason\x12\x1c\n" +
 	"\x18DOUBT_REASON_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14DOUBT_REASON_UNCLEAR\x10\x01\x12\x1a\n" +
-	"\x16DOUBT_REASON_CORRECTED\x10\x02*\xa3\x01\n" +
+	"\x16DOUBT_REASON_CORRECTED\x10\x02\x12\x19\n" +
+	"\x15DOUBT_REASON_CRITICAL\x10\x03*\xa3\x01\n" +
 	"\fSpeechPreset\x12\x1d\n" +
 	"\x19SPEECH_PRESET_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15SPEECH_PRESET_CONCISE\x10\x01\x12\x17\n" +

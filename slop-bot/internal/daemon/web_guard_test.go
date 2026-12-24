@@ -13,8 +13,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/webapi"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
@@ -132,7 +134,11 @@ func TestTheKanbanPageIsServed(t *testing.T) {
 	t.Parallel()
 	d := newWebDaemon(t, "")
 	res, body := d.ask(http.MethodGet, "/kanban/", "")
-	assert.Contains(t, body, "isn't built")
+	if webapi.Bundled {
+		assert.Contains(t, body, `src="./assets/`, "the build in the binary, with nothing set")
+	} else {
+		assert.Contains(t, body, "no built kanban page")
+	}
 	assert.Contains(t, res.Header.Get("Content-Security-Policy"), "frame-ancestors 'none'")
 	res, _ = d.ask(http.MethodGet, "/kanban", "")
 	assert.Equal(t, "/kanban/", res.Header.Get("Location"))
@@ -141,13 +147,13 @@ func TestTheKanbanPageIsServed(t *testing.T) {
 	outside := filepath.Join(filepath.Dir(dir), "outside.txt")
 	require.NoError(t, os.WriteFile(outside, []byte("private"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "app.js"), []byte("js"), 0o600))
-	ui := http.StripPrefix("/kanban", legacyUI{uiDir: dir})
+	ui := http.StripPrefix("/kanban", newKanbanUI(&config.Web{UIDir: dir}))
 	get := func(path string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
 		ui.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
 		return w
 	}
-	assert.Contains(t, get("/kanban/").Body.String(), "isn't built", "a ui_dir with no page in it yet")
+	assert.Contains(t, get("/kanban/").Body.String(), "no built kanban page", "a ui_dir with no page in it yet")
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "index.html"), []byte("the page"), 0o600))
 	js := get("/kanban/app.js")
 	assert.Equal(t, "js", js.Body.String())
@@ -156,7 +162,11 @@ func TestTheKanbanPageIsServed(t *testing.T) {
 	for _, path := range []string{"/kanban/", "/kanban/ticket/5", "/kanban/../outside.txt", "/kanban/..%2f..%2foutside.txt"} {
 		assert.Equal(t, "the page", get(path).Body.String(), path)
 	}
-	w := httptest.NewRecorder()
-	serveLegacyFile(w, httptest.NewRequest(http.MethodGet, "/", nil), filepath.Join(dir, "gone"))
-	assert.Equal(t, http.StatusNotFound, w.Code)
+	assert.Empty(t, js.Header().Get("Cache-Control"), "a name that says nothing of its content")
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "assets"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "assets", "index-abc.js"), []byte("hashed"), 0o600))
+	assert.Contains(t, get("/kanban/assets/index-abc.js").Header().Get("Cache-Control"), "immutable")
+	gone := get("/kanban/assets/index-old.js")
+	assert.Equal(t, "the page", gone.Body.String())
+	assert.Empty(t, gone.Header().Get("Cache-Control"), "the page isn't kept under an asset's name")
 }

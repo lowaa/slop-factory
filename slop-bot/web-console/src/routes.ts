@@ -1,11 +1,12 @@
 import { optionalOneOf, optionalString, useSearch } from "@slop-factory/router";
 import { createBreakpoints } from "@slop-factory/ui/styles";
-import { Bell, Bot, Eye, History, Layers, LayoutDashboard, MessagesSquare, Settings, Wrench } from "lucide-react";
+import { Bell, Bot, Eye, History, Layers, LayoutDashboard, MessagesSquare, Mic, Settings, Wrench } from "lucide-react";
 
 export const screens = createBreakpoints({ mobile: 959 });
 
 export const sections = [
   { id: "chat", label: "Conversations", title: "Global chat", icon: MessagesSquare },
+  { id: "voice", label: "Voice", title: "Voice", icon: Mic },
   { id: "dashboard", label: "Dashboard", title: "Dashboard", icon: LayoutDashboard },
   { id: "attention", label: "Attention", title: "Attention", icon: Bell },
   { id: "work", label: "Work", title: "Work", icon: Layers },
@@ -26,7 +27,7 @@ export function useRoute() {
   const search = useSearch({ strict: false });
   const section = sections.find(item => item.id === optionalString(search, "view")) ?? sections[0];
   const view = section.id;
-  const chat = view === "chat" ? optionalString(search, "chat") : undefined;
+  const chat = view === "chat" || view === "voice" ? optionalString(search, "chat") : undefined;
   const panel = view === "chat" ? optionalOneOf(search, "panel", ["new", "history", "answer"]) : undefined;
   const ticket = view === "settings" || view === "watch" ? undefined : optionalString(search, "ticket");
   const menu = optionalOneOf(search, "menu", ["open"]) === "open";
@@ -36,6 +37,6 @@ export function useRoute() {
   const part = ticket ? optionalOneOf(search, "part", ["status", "review"]) : undefined;
   const ask = view === "chat" ? optionalString(search, "ask") : undefined;
   const subject = ask ? optionalString(search, "subject") : undefined;
-  const title = chat || panel || ask ? "Conversations" : section.title;
+  const title = view === "chat" && (chat || panel || ask) ? "Conversations" : section.title;
   return { section, title, ticket, part, menu, scope: { ask, subject, view, repo, status, agent, chat, panel, item: optionalString(search, "item") } };
 }

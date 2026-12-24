@@ -3,10 +3,11 @@ import { TestRouterProvider } from "@slop-factory/router/testing/provider";
 import { MemoryStore } from "@slop-factory/storage";
 import type { Connection } from "../model";
 import { Shell } from "../shell";
+import type { VoiceDesk } from "../voice/voice_desk";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { fixtureCache, snapshot } from "./fixtures";
 
-export function Example({ path = "/", initial, dark }: { path?: string; initial: Connection; dark?: boolean }) {
+export function Example({ path = "/", initial, dark, voice }: { path?: string; initial: Connection; dark?: boolean; voice?: VoiceDesk }) {
   const [cache] = useState(fixtureCache);
   const [store] = useState(() => {
     const preferences = new MemoryStore();
@@ -18,7 +19,7 @@ export function Example({ path = "/", initial, dark }: { path?: string; initial:
   return (
     <TestRouterProvider initialPath={path}>
       <QueryClientProvider client={cache}>
-        <Shell preferences={store} connection={connection.state === "error" ? { ...connection, retry: recover } : connection} />
+        <Shell voice={voice} preferences={store} connection={connection.state === "error" ? { ...connection, retry: recover } : connection} />
       </QueryClientProvider>
     </TestRouterProvider>
   );

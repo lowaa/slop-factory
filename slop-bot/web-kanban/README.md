@@ -54,14 +54,16 @@ Do this only on a network you trust, or set `web.token` as well. Requests made
 by other websites are refused either way, and so are names not listed above:
 a website can point a name of its own at your machine.
 
-Production build:
+## The build in the binary
 
 ```sh
-npm run build           # writes slop-bot/web-kanban/dist
+npm run package         # writes slop-bot/internal/webapi/kanban_dist
 ```
 
-Point the daemon's `web.ui_dir` at `slop-bot/web-kanban/dist` and it serves the UI
-on its own origin (same port as `/api` and `/hooks/github`).
+The daemon serves that build at `/kanban/`, so **commit it with every change to
+the page**: `test.sh` fails when it isn't what the source builds. To serve a
+build without rebuilding the daemon, run `npm run build` and point `web.ui_dir`
+at `slop-bot/web-kanban/dist`.
 
 ## With the team workflow off
 
