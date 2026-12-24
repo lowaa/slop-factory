@@ -5,6 +5,7 @@ package teamflow
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 
@@ -315,4 +316,24 @@ func ptr(s *string) string {
 		return ""
 	}
 	return *s
+}
+
+// ActiveLegacyRows drops old workflow rows whose tickets are finished or gone:
+// only unfinished tickets still in the ticketing system stop the workflow.
+func ActiveLegacyRows(ctx context.Context, sys Tickets, ids []ident.TicketID) ([]ident.TicketID, error) {
+	out := make([]ident.TicketID, 0, len(ids))
+	for _, id := range ids {
+		tk, err := sys.Get(ctx, id)
+		if errors.Is(err, tickets.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if tk.Status.Terminal() {
+			continue
+		}
+		out = append(out, id)
+	}
+	return out, nil
 }
