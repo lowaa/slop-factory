@@ -18,6 +18,32 @@ import (
 	"github.com/lowaa/slop-factory/harness/testwait"
 )
 
+// fillFIFO writes into the session's stdin FIFO until the kernel refuses
+// more, leaving the copy blocked on a full harness pipe and the FIFO full.
+func fillFIFO(t *testing.T, w *wrapped) int {
+	t.Helper()
+	fd, err := syscall.Open(w.l.path(stdinFIFO), syscall.O_WRONLY|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
+	require.NoError(t, err)
+	defer func() { _ = syscall.Close(fd) }()
+	chunk := []byte(strings.Repeat("x", 4096) + "\n")
+	total := 0
+	for total < 1<<20 {
+		n, werr := syscall.Write(fd, chunk)
+		if n > 0 {
+			total += n
+		}
+		if werr != nil {
+			if errors.Is(werr, syscall.EINTR) {
+				continue
+			}
+			require.True(t, errors.Is(werr, syscall.EAGAIN) || errors.Is(werr, syscall.EWOULDBLOCK), "writing FIFO: %v", werr)
+			return total
+		}
+	}
+	t.Fatal("the FIFO never filled")
+	return 0
+}
+
 // lines reads out's lines into a channel, so tests wait on them under
 // testwait.Recv instead of blocking the test goroutine.
 func lines(out *bufio.Reader) <-chan string {
@@ -63,36 +89,10 @@ echo EOF`), &WrapOptions{})
 	out := lines(w.output())
 	require.Equal(t, "ready\n", nextLine(t, out))
 
-	fd, err := syscall.Open(w.l.path(stdinFIFO), syscall.O_WRONLY|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
-	require.NoError(t, err)
-	defer func() {
-		if fd >= 0 {
-			_ = syscall.Close(fd)
-		}
-	}()
-	chunk := []byte(strings.Repeat("x", 4096) + "\n")
-	total := 0
-	for total < 1<<20 {
-		n, werr := syscall.Write(fd, chunk)
-		if n > 0 {
-			total += n
-		}
-		if werr != nil {
-			if errors.Is(werr, syscall.EINTR) {
-				continue
-			}
-			if errors.Is(werr, syscall.EAGAIN) || errors.Is(werr, syscall.EWOULDBLOCK) {
-				break
-			}
-			require.NoError(t, werr)
-		}
-	}
-	require.Greater(t, total, 0, "some data sat in the FIFO and pipe")
+	total := fillFIFO(t, w)
 
-	_, err = ctl.WriteString(ctlEOF + "\n")
+	_, err := ctl.WriteString(ctlEOF + "\n")
 	require.NoError(t, err)
-	require.NoError(t, syscall.Close(fd))
-	fd = -1
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "go"), nil, 0o600))
 
 	assert.Equal(t, fmt.Sprintf("%d\n", total), nextLine(t, out), "every byte arrived before EOF")
@@ -152,6 +152,30 @@ exit 0`), &WrapOptions{})
 	}()
 	writeErr, _ := testwait.Recv(t, "the daemon's write to a gone harness to fail", wrote)
 	require.Error(t, writeErr, "the daemon's writer is not left blocked by a full FIFO")
+}
+
+// A harness that exits while the copy is blocked writing a full pipe still
+// ends the copy promptly and leaves no daemon writer stuck.
+func TestTheStdinCopyEndsWhenItsPipeIsFullAndTheHarnessExits(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	w := wrap(t, shSpecIn(t, dir, `echo up
+while [ ! -e go ]; do sleep 0.01; done
+exit 0`), &WrapOptions{})
+	in := w.open(stdinFIFO)
+	out := lines(w.output())
+	require.Equal(t, "up\n", nextLine(t, out))
+
+	fillFIFO(t, w)
+	wrote := make(chan error, 1)
+	go func() {
+		_, err := in.Write(make([]byte, 1<<20))
+		wrote <- err
+	}()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "go"), nil, 0o600))
+	assert.Equal(t, 0, w.exit(), "the wrapper wakes a copy blocked writing the full pipe")
+	writeErr, _ := testwait.Recv(t, "the daemon's blocked write to fail", wrote)
+	require.Error(t, writeErr, "the daemon's writer is not left blocked")
 }
 
 func TestNewStdinPipeFailsWithoutItsFIFO(t *testing.T) {
