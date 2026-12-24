@@ -95,6 +95,11 @@ func (d *Daemon) reviewConcerns(ctx context.Context, id ident.TicketID, ev *gith
 		return false
 	}
 	return slices.ContainsFunc(reviews, func(r state.Review) bool {
+		// One linked before there was evidence may be another slop-bot's
+		// PR, of a ticket of the same number.
+		if !r.Verified {
+			return false
+		}
 		if ev.PRNumber != "" && r.URL != "" {
 			return ev.IsPull(r.URL)
 		}

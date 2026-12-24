@@ -3,11 +3,9 @@ package state_test
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io/fs"
 	"log/slog"
 	"testing"
-	"testing/fstest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -15,6 +13,7 @@ import (
 	clock "github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state/statetest"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/sqlitex"
 	"github.com/lowaa/slop-factory/ticketing/sqlitex/sqlitextest"
@@ -102,29 +101,8 @@ func insertOldAgent(t *testing.T, db *sqlitex.DB, id ident.AgentID, ticket ident
 		`INSERT INTO agent_state_changes (agent_id, to_state, at) VALUES (?, 'starting', 0)`, string(id)))
 }
 
-// migrationsUpTo is state.db's migrations through version n: a database as
-// an older slop-bot left it.
-func migrationsUpTo(t *testing.T, n int) fs.FS {
-	t.Helper()
-	all := state.Migrations()
-	entries, err := fs.ReadDir(all, ".")
-	require.NoError(t, err)
-	out := fstest.MapFS{}
-	for _, e := range entries {
-		var v int
-		// Whatever the width: dbtool create-migration writes six digits,
-		// the older files have five.
-		_, err := fmt.Sscanf(e.Name(), "%d_", &v)
-		require.NoError(t, err)
-		if v > n {
-			continue
-		}
-		b, err := fs.ReadFile(all, e.Name())
-		require.NoError(t, err)
-		out[e.Name()] = &fstest.MapFile{Data: b}
-	}
-	return out
-}
+// migrationsUpTo is state.db's migrations through version n.
+func migrationsUpTo(t *testing.T, n int) fs.FS { return statetest.MigrationsUpTo(t, n) }
 
 func isConflict(err error) bool { return errors.Is(err, state.ErrConflict) }
 

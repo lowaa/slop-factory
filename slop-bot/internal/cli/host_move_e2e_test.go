@@ -84,15 +84,18 @@ func TestADrainedHostsTicketsGoToTheOtherHost(t *testing.T) {
 
 	// The other host is there only once den has both tickets.
 	attic := newRepoHost(t, srv, "attic", remote)
+	// Branches are named with the server's store id, which both hosts get.
+	store := strings.TrimSuffix(den.git(den.worktree(dirty), "branch", "--show-current"), "t"+dirty+"/work")
+	require.Regexp(t, `^slop-bot/s[0-9a-f]{10}/$`, store)
 	assert.NotZero(t, den.h.run(t, "drain", "--move"), "one of them stays")
 	out := den.h.out.String()
-	assert.Contains(t, out, "ticket "+clean+" is off this host, and waits for one that can work it; pushed app slop-bot/t"+clean+"/work")
+	assert.Contains(t, out, "ticket "+clean+" is off this host, and waits for one that can work it; pushed app "+store+"t"+clean+"/work")
 	assert.Contains(t, out, "ticket "+dirty+" stays: ")
 	assert.Contains(t, out, "1 untracked file (--wip commits and pushes it)")
 	assert.NoDirExists(t, den.worktree(clean))
 	assert.DirExists(t, den.worktree(dirty))
 
-	branch := "slop-bot/t" + clean + "/work"
+	branch := store + "t" + clean + "/work"
 	s, err := attic.ctl.Next(attic.ctx())
 	require.NoError(t, err)
 	kick, err := s.Expect(attic.ctx(), fake.RepUser)
@@ -103,6 +106,8 @@ func TestADrainedHostsTicketsGoToTheOtherHost(t *testing.T) {
 	take := "git fetch origin && git switch -C " + branch + " origin/" + branch
 	require.Contains(t, kick.Text, take)
 	attic.git(attic.worktree(clean), "fetch", "-q", "origin")
+	assert.Equal(t, branch, attic.git(attic.worktree(clean), "branch", "--show-current"),
+		"the other host names the ticket's branch as this one did")
 	attic.git(attic.worktree(clean), "switch", "-q", "-C", branch, "origin/"+branch)
 	assert.FileExists(t, filepath.Join(attic.worktree(clean), "export.go"))
 	assert.Equal(t, "attic", den.h.ticket(t, "ticket", "show", clean).WorkedOn)
@@ -110,7 +115,7 @@ func TestADrainedHostsTicketsGoToTheOtherHost(t *testing.T) {
 	moved := den.h.ok(t, "ticket", "move", dirty, "--off-host", "--wip")
 	assert.Contains(t, moved, "ticket "+dirty+" is off this host")
 	attic.await(api.EventSpawned, func(ev *api.Event) bool { return ev.Ticket == dirty })
-	assert.Contains(t, attic.git(attic.worktree(clean), "ls-remote", "origin"), "refs/heads/slop-bot/t"+dirty+"/work")
+	assert.Contains(t, attic.git(attic.worktree(clean), "ls-remote", "origin"), "refs/heads/"+store+"t"+dirty+"/work")
 	assert.Contains(t, den.h.ok(t, "drain", "--move"), "has no tickets to move")
 
 	den.h.ok(t, "uncordon")

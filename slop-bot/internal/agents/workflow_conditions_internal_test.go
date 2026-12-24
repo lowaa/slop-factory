@@ -228,6 +228,7 @@ func TestAnAgentIsToldOfTheDebtLogsOfItsOwnRepos(t *testing.T) {
 			m := storedAgent(t).mgr()
 			dir := t.TempDir()
 			m.opts.Paths = pathstest.Linux(t, dir, "/tmp")
+			m.opts.Worktrees = prefixOnly{}
 			urgent := false
 			m.cfg().AgentsMaySetUrgent = &urgent
 			m.cfg().Repos = []config.Repo{{Name: "app"}, {Name: "lib"}, {Name: "off", Debt: config.Debt{Enabled: &off}}}
@@ -240,4 +241,12 @@ func TestAnAgentIsToldOfTheDebtLogsOfItsOwnRepos(t *testing.T) {
 			assert.Contains(t, ws.Briefing, "Record debt you notice and leave unfixed only in "+tc.want+".")
 		})
 	}
+}
+
+// prefixOnly is Worktrees for a test that only renders a briefing: any other
+// call panics.
+type prefixOnly struct{ Worktrees }
+
+func (prefixOnly) Prefix(_ context.Context, ticket ident.TicketID) (string, error) {
+	return worktree.TicketBranches("", ticket), nil
 }

@@ -339,6 +339,11 @@ func (w *recordingWorktrees) Publish(_ context.Context, ticket ident.TicketID, w
 	return &worktree.Published{Pushed: []string{branch}, Remote: []string{branch}}, nil
 }
 
+// Prefix names every ticket's branches as before store ids.
+func (*recordingWorktrees) Prefix(_ context.Context, ticket ident.TicketID) (string, error) {
+	return worktree.TicketBranches("", ticket), nil
+}
+
 func (w *recordingWorktrees) Describe(_ context.Context, wt *worktree.Worktree) (*worktree.Description, error) {
 	return &worktree.Description{Branch: "slop-bot/t" + string(wt.Ticket) + "/work", Base: "origin/main"}, nil
 }

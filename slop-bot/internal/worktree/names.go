@@ -1,21 +1,23 @@
 package worktree
 
 import (
+	"context"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
-// BranchPrefix namespaces every branch slop-bot cuts. A ticket's branches are
-// all under BranchPrefix + "t<ticket>/", which is how Cleanup finds them
-// without state.db having to record each one.
+// BranchPrefix namespaces every branch slop-bot cuts. A ticket's branches
+// are under BranchPrefix + "<store>/t<ticket>/" (TicketBranches): its store's
+// id keeps two stores' ticket 3 apart.
 const BranchPrefix = "slop-bot/"
 
 // FirstBranch is the leaf name of the branch Create cuts, so a ticket's first
-// PR is from slop-bot/t<ticket>/work.
+// PR is from slop-bot/<store>/t<ticket>/work.
 const FirstBranch = "work"
 
 const maxLeafLen = 100
@@ -57,14 +59,43 @@ func DirName(ticket ident.TicketID, repo string) string {
 	return "t" + ident.PathSafe(ticket) + "-" + repo
 }
 
-// TicketBranches is the branch prefix holding all of ticket's branches:
-// slop-bot/t<ticket>/. The trailing slash matters: it keeps t4's branches
+// TicketBranches is the branch prefix holding ticket's branches:
+// slop-bot/<store>/t<ticket>/, or, with no store, the names from before
+// store ids, slop-bot/t<ticket>/. A store id never starts with 't', so the
+// two can't be read as each other. The trailing slash keeps t4's branches
 // from matching t42's.
-func TicketBranches(ticket ident.TicketID) string {
-	return BranchPrefix + "t" + ident.PathSafe(ticket) + "/"
+func TicketBranches(store ident.StoreID, ticket ident.TicketID) string {
+	if store == "" {
+		return BranchPrefix + "t" + ident.PathSafe(ticket) + "/"
+	}
+	return BranchPrefix + string(store) + "/t" + ident.PathSafe(ticket) + "/"
 }
 
-func ticketBranchPrefix(ticket ident.TicketID) string { return "refs/heads/" + TicketBranches(ticket) }
+// Names is what slop-bot knows of a ticket's branches (branchnames.Service).
+type Names interface {
+	// Prefix is the prefix (TicketBranches) ticket's new branches are cut
+	// under, chosen now if it isn't yet. It errors when it can't be told,
+	// rather than cut a branch another store's ticket may have.
+	Prefix(ctx context.Context, ticket ident.TicketID) (string, error)
+	// Branches is ticket's branches in repo, as far as this host knows.
+	Branches(ctx context.Context, ticket ident.TicketID, repo string) (*Branches, error)
+	// Record records branch as ticket's in repo.
+	Record(ctx context.Context, ticket ident.TicketID, repo, branch string) error
+}
 
-// BranchName is the branch slop-bot cuts for ticket with leaf name leaf.
-func BranchName(ticket ident.TicketID, leaf string) string { return TicketBranches(ticket) + leaf }
+// Branches is a ticket's branches in one repo: every one recorded as its,
+// and, in this host's clone, every one under Prefix, which this host cut it
+// (or its agent did, as told). Prefix is "" while the ticket has none.
+type Branches struct {
+	Prefix string
+	// Named is a Prefix with the store's id in it. One without (the names
+	// from before store ids) another store's ticket of the same number
+	// shares, so a branch under it on a remote is nothing to go by.
+	Named    bool
+	Recorded []string
+}
+
+// Has reports whether branch, a short name, is one of the ticket's here.
+func (b *Branches) Has(branch string) bool {
+	return branch != "" && (b.Prefix != "" && strings.HasPrefix(branch, b.Prefix) || slices.Contains(b.Recorded, branch))
+}

@@ -58,10 +58,12 @@ func (d *Daemon) escalateMergedNoLead(ctx context.Context, id ident.TicketID, ms
 	}
 }
 
-// mergedReview reports the first merged review among ticket's stored reviews.
+// mergedReview reports the first merged review among ticket's stored
+// reviews that is shown to be its own: one linked before there was evidence
+// may be another slop-bot's ticket of the same number.
 func mergedReview(reviews []state.Review) (string, bool) {
 	for _, r := range reviews {
-		if r.State == "merged" {
+		if r.State == "merged" && r.Verified {
 			return r.URL, true
 		}
 	}

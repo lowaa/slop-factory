@@ -19,6 +19,7 @@ import (
 	"github.com/lowaa/slop-factory/harness/sessionhost"
 	"github.com/lowaa/slop-factory/harness/tuidriver"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
+	"github.com/lowaa/slop-factory/slop-bot/internal/branchnames"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/artifact"
 	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
@@ -129,6 +130,7 @@ type Daemon struct {
 	artifacts  *artifact.Store
 	copies     *fileinput.Copies
 	backend    *backends.Backend
+	names      *branchnames.Service
 	tickets    tickets.TicketingSystem
 	machine    ident.MachineID
 	// live is the config in force: the file's, with the user's runtime
@@ -333,11 +335,13 @@ func (d *Daemon) build(ctx context.Context) (*lifecycle.Group, error) {
 		return nil, err
 	}
 	d.transcripts = store.NewLibrary(harnesses, d.archive)
+	stores, _ := d.backend.System.(tickets.Stores)
+	d.names = branchnames.New(&branchnames.Options{Store: d.state.TicketBranches, Stores: stores, Logger: o.Logger})
 	d.reviews = reviews.New(&reviews.Options{
-		Store: d.state.Reviews, Agents: d.state.Agents, Repos: d.live, Git: git,
+		Store: d.state.Reviews, Agents: d.state.Agents, Names: d.names, Repos: d.live, Git: git,
 		Forges: forges.New(execx.Exec{Timeout: reviews.DefaultTimeout}), Logger: o.Logger, Clock: o.Clock,
 	})
-	wts, err := worktree.NewManager(&worktree.Options{WorkspaceDir: o.Config.WorkspaceDir, Repos: d.live, Git: git, Reviews: d.reviews, Logger: o.Logger})
+	wts, err := worktree.NewManager(&worktree.Options{WorkspaceDir: o.Config.WorkspaceDir, Repos: d.live, Git: git, Reviews: d.reviews, Names: d.names, Logger: o.Logger})
 	if err != nil {
 		return nil, err
 	}
@@ -398,6 +402,7 @@ func (d *Daemon) build(ctx context.Context) (*lifecycle.Group, error) {
 		&agentsComponent{manager: d.agents},
 		d.orphanedSessions(),
 		&lifecycle.Periodic{N: "repo triggers", Every: time.Hour, Clock: o.Clock, Logger: o.Logger, Run: d.triggers.Sweep},
+		&lifecycle.Periodic{N: "review links", Every: time.Hour, Clock: o.Clock, Logger: o.Logger, Run: d.recheckReviewLinks},
 		// Stopped before the agents, which it tells of an issue it made.
 		&lifecycle.Periodic{N: "shared tickets", Every: sharing.SyncEvery, Clock: o.Clock, Logger: o.Logger, Run: d.sharing.Sync},
 		&lifecycle.Periodic{N: "github watch", Every: d.watcher.Tick(), Clock: o.Clock, Logger: o.Logger, Run: d.watcher.Poll, Wake: d.watcher.Wake()},

@@ -9,8 +9,6 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
-	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
-	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
 func (a *app) worktreesCmd() *cobra.Command {
@@ -94,7 +92,8 @@ func (a *app) worktreesCleanCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "clean <ticket>",
 		Short: "Remove a ticket's worktrees that hold no work; --force discards them whatever they hold",
-		Long: "Remove the ticket's recorded worktrees and its local slop-bot/t<ticket>/ branches, keeping any that " +
+		Long: "Remove the ticket's recorded worktrees and its local branches (those recorded as its, and those under its " +
+			"slop-bot/<store>/t<ticket>/ prefix), keeping any that " +
 			"would lose work, as at the ticket's end. With --force, after you confirm, they go whatever they " +
 			"hold: uncommitted files, unpushed commits, a lock. Without --force, a worktree released to you by " +
 			"attach --no-resume is left alone. A worktree holding another worktree is still refused, and so is " +
@@ -174,7 +173,7 @@ func (a *app) confirmDiscard(cmd *cobra.Command, out *errWriter, ticket string) 
 			mine = append(mine, &wts[i])
 		}
 	}
-	out.printf("--force discards ticket %s's worktrees, and its %s branches, whatever they hold:\n", ticket, worktree.TicketBranches(ident.TicketID(ticket)))
+	out.printf("--force discards ticket %s's worktrees, and its local branches, whatever they hold:\n", ticket)
 	for _, w := range mine {
 		out.printf("  %s\n", w.Path)
 		for _, r := range w.Reasons {

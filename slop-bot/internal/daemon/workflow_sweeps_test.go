@@ -76,16 +76,17 @@ func TestThePollFindsAMergeThatNoWebhookToldOf(t *testing.T) {
 	t.Parallel()
 	f := newForgeDaemon(t, "")
 	ctx := t.Context()
-	child, open, working := f.task("child", ""), f.task("open", ""), f.task("working", "")
+	child, open, working, unproven := f.task("child", ""), f.task("open", ""), f.task("working", ""), f.task("unproven", "")
 	f.row(child, func(wf *state.Workflow) { wf.EpicID = f.ticket })
 	f.row(working, func(wf *state.Workflow) { wf.Stage = "dev_working" })
-	for id, st := range map[ident.TicketID]string{child: "merged", open: "open", working: "merged"} {
-		require.NoError(t, f.state.Reviews.Put(ctx, &state.Review{Ticket: id, Repo: "app", URL: pull12, Number: 12, State: st}))
+	for id, st := range map[ident.TicketID]string{child: "merged", open: "open", working: "merged", unproven: "merged"} {
+		require.NoError(t, f.state.Reviews.Put(ctx, &state.Review{Ticket: id, Repo: "app", URL: pull12, Number: 12, State: st, Verified: id != unproven}))
 	}
 
 	require.NoError(t, f.sweepWorkflow(ctx))
 	assert.Equal(t, "merging", f.stage(child))
 	assert.Equal(t, "approved", f.stage(open))
+	assert.Equal(t, "approved", f.stage(unproven), "a link from before store ids may be another slop-bot's PR")
 	assert.Equal(t, "dev_working", f.stage(working), "it isn't in review")
 	require.NoError(t, f.sweepWorkflow(ctx))
 	told := 0

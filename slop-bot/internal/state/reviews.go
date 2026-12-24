@@ -19,8 +19,12 @@ type Review struct {
 	URL    string
 	Number int
 	// State is the forge-neutral state: open, merged or closed.
-	State     string
-	Branch    string
+	State  string
+	Branch string
+	// Verified is a review linked on evidence that this store's ticket made
+	// it (package reviews). One linked before there was such a check isn't,
+	// until it is checked.
+	Verified  bool
 	CheckedAt time.Time
 }
 
@@ -33,13 +37,14 @@ type reviewRow struct {
 	Number    int    `bun:"number"`
 	State     string `bun:"state"`
 	Branch    string `bun:"branch"`
+	Verified  bool   `bun:"verified"`
 	CheckedAt int64  `bun:"checked_at"`
 }
 
 func (r *reviewRow) review() Review {
 	return Review{
 		Ticket: ident.TicketID(r.Ticket), Repo: r.Repo, URL: r.URL, Number: r.Number, State: r.State,
-		Branch: r.Branch, CheckedAt: ms.Decode(r.CheckedAt),
+		Branch: r.Branch, Verified: r.Verified, CheckedAt: ms.Decode(r.CheckedAt),
 	}
 }
 
@@ -54,9 +59,9 @@ type Reviews struct {
 func (s *Reviews) Put(ctx context.Context, r *Review) error {
 	row := &reviewRow{
 		Ticket: string(r.Ticket), Repo: r.Repo, URL: r.URL, Number: r.Number, State: r.State, Branch: r.Branch,
-		CheckedAt: ms.Encode(s.clock.Now()),
+		Verified: r.Verified, CheckedAt: ms.Encode(s.clock.Now()),
 	}
-	if err := upsert(ctx, s.db, row, "ticket_id, repo", "url", "number", "state", "branch", "checked_at"); err != nil {
+	if err := upsert(ctx, s.db, row, "ticket_id, repo", "url", "number", "state", "branch", "verified", "checked_at"); err != nil {
 		return fmt.Errorf("state: recording ticket %s's review in %s: %w", r.Ticket, r.Repo, err)
 	}
 	return nil
@@ -88,4 +93,78 @@ func (s *Reviews) ForTicket(ctx context.Context, ticket ident.TicketID) ([]Revie
 		return nil, err
 	}
 	return m[ticket], nil
+}
+
+// Unverified is every review linked before there was evidence to link on, in
+// ticket then repo order.
+func (s *Reviews) Unverified(ctx context.Context) ([]Review, error) {
+	var rows []reviewRow
+	if err := s.db.Reader().NewSelect().Model(&rows).Where("verified = 0").Order("ticket_id", "repo").Scan(ctx); err != nil {
+		return nil, fmt.Errorf("state: reading unverified reviews: %w", err)
+	}
+	out := make([]Review, 0, len(rows))
+	for i := range rows {
+		out = append(out, rows[i].review())
+	}
+	return out, nil
+}
+
+// DroppedReview is a review link dropped as not its ticket's.
+type DroppedReview struct {
+	Review
+	Why       string
+	DroppedAt time.Time
+}
+
+type droppedReviewRow struct {
+	bun.BaseModel `bun:"table:dropped_reviews"`
+
+	Ticket    string `bun:"ticket_id,pk"`
+	Repo      string `bun:"repo,pk"`
+	URL       string `bun:"url,pk"`
+	Number    int    `bun:"number"`
+	Branch    string `bun:"branch"`
+	Why       string `bun:"why"`
+	DroppedAt int64  `bun:"dropped_at"`
+}
+
+// Drop forgets r as its ticket's review, if it still is, and keeps it, with
+// why, among the dropped. False when the link had changed meanwhile.
+func (s *Reviews) Drop(ctx context.Context, r *Review, why string) (bool, error) {
+	var dropped bool
+	err := s.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		res, err := tx.NewDelete().Model((*reviewRow)(nil)).Where("ticket_id = ?", string(r.Ticket)).
+			Where("repo = ?", r.Repo).Where("url = ?", r.URL).Where("verified = 0").Exec(ctx)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil || n == 0 {
+			return err
+		}
+		dropped = true
+		row := &droppedReviewRow{Ticket: string(r.Ticket), Repo: r.Repo, URL: r.URL, Number: r.Number, Branch: r.Branch,
+			Why: why, DroppedAt: ms.Encode(s.clock.Now())}
+		_, err = tx.NewInsert().Model(row).On("CONFLICT DO UPDATE").Set("why = EXCLUDED.why, dropped_at = EXCLUDED.dropped_at").Exec(ctx)
+		return err
+	})
+	if err != nil {
+		return false, fmt.Errorf("state: dropping ticket %s's review %s: %w", r.Ticket, r.URL, err)
+	}
+	return dropped, nil
+}
+
+// Dropped is every dropped review link, in ticket then repo order.
+func (s *Reviews) Dropped(ctx context.Context) ([]DroppedReview, error) {
+	var rows []droppedReviewRow
+	if err := s.db.Reader().NewSelect().Model(&rows).Order("ticket_id", "repo", "url").Scan(ctx); err != nil {
+		return nil, fmt.Errorf("state: reading dropped reviews: %w", err)
+	}
+	out := make([]DroppedReview, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, DroppedReview{
+			Review: Review{Ticket: ident.TicketID(r.Ticket), Repo: r.Repo, URL: r.URL, Number: r.Number, Branch: r.Branch},
+			Why:    r.Why, DroppedAt: ms.Decode(r.DroppedAt),
+		})
+	}
+	return out, nil
 }

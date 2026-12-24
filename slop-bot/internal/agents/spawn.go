@@ -543,9 +543,13 @@ func (m *Manager) workspace(args *workspaceArgs) (ws *harness.Workspace, notice 
 		return nil, nil, err
 	}
 	cfg := m.cfg()
+	branches, err := m.opts.Worktrees.Prefix(context.Background(), t.ID)
+	if err != nil {
+		return nil, nil, err
+	}
 	data := &briefing.Data{
 		Ticket: briefing.Ticket{
-			ID: string(t.ID), Title: t.Title, AutoMerge: t.AutoMerge, Branches: worktree.TicketBranches(t.ID), Issue: sharedIssue(t),
+			ID: string(t.ID), Title: t.Title, AutoMerge: t.AutoMerge, Branches: branches, Issue: sharedIssue(t),
 		},
 		Role:               args.role,
 		RoleBrief:          args.roleBrief,

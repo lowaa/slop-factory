@@ -64,7 +64,7 @@ func setup(t *testing.T) *fixture {
 	h := &scripted{Harness: &fake.Harness{InProcess: true, Control: ctl.Socket(), Clock: clock.Real{}, Logger: log}}
 	cfg := &config.Config{WorkspaceDir: t.TempDir(), Harnesses: map[string]*config.HarnessConfig{"fake": {Model: "fallback"}}}
 	git := gitxtest.New(t)
-	wts, err := worktree.NewManager(&worktree.Options{WorkspaceDir: cfg.WorkspaceDir, Repos: cfg, Git: git, Reviews: noReviews{}, Logger: log})
+	wts, err := worktree.NewManager(&worktree.Options{WorkspaceDir: cfg.WorkspaceDir, Repos: cfg, Git: git, Reviews: noReviews{}, Names: oldNames{}, Logger: log})
 	require.NoError(t, err)
 	r := New(&Options{History: history, Current: func() *config.Config { return cfg }, Driver: func(string, *config.HarnessConfig) harness.AIHarness { return h },
 		Git: git, Worktrees: wts, CLI: "slop-bot"})
@@ -444,3 +444,16 @@ type noReviews struct{}
 func (noReviews) BranchReviews(context.Context, string, []string) (map[string]*forge.Review, error) {
 	return nil, nil
 }
+
+// oldNames names branches as before store ids, and records nothing.
+type oldNames struct{}
+
+func (oldNames) Prefix(_ context.Context, ticket ident.TicketID) (string, error) {
+	return worktree.TicketBranches("", ticket), nil
+}
+
+func (oldNames) Branches(context.Context, ident.TicketID, string) (*worktree.Branches, error) {
+	return &worktree.Branches{}, nil
+}
+
+func (oldNames) Record(context.Context, ident.TicketID, string, string) error { return nil }

@@ -72,6 +72,9 @@ type Worktrees interface {
 	Publish(ctx context.Context, ticket ident.TicketID, wt *worktree.Worktree, wip bool) (*worktree.Published, error)
 	// Describe is where a worktree's work stands, for a handover.
 	Describe(ctx context.Context, wt *worktree.Worktree) (*worktree.Description, error)
+	// Prefix is what the ticket's new branches are named under, which its
+	// agent is told to keep to.
+	Prefix(ctx context.Context, ticket ident.TicketID) (string, error)
 }
 
 // Config is the config in force, read afresh at each use: a reload or an

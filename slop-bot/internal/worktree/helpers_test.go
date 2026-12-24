@@ -5,7 +5,9 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -14,6 +16,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/forge"
 	"github.com/lowaa/slop-factory/slop-bot/internal/gitx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/gitx/gitxtest"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
 // lookup is a repo lookup from a map.
@@ -37,6 +40,47 @@ type fixture struct {
 	repos lookup
 	m     *Manager
 	forge *fakeReviews
+	names *fakeNames
+}
+
+// fakeNames names every ticket's branches with store ("" for the names
+// from before store ids), and keeps what is recorded.
+type fakeNames struct {
+	mu       sync.Mutex
+	store    ident.StoreID
+	err      error
+	recorded map[string][]string
+}
+
+func (n *fakeNames) Prefix(_ context.Context, ticket ident.TicketID) (string, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.err != nil {
+		return "", n.err
+	}
+	return TicketBranches(n.store, ticket), nil
+}
+
+func (n *fakeNames) Branches(_ context.Context, ticket ident.TicketID, repo string) (*Branches, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.err != nil {
+		return nil, n.err
+	}
+	return &Branches{Prefix: TicketBranches(n.store, ticket), Named: n.store != "", Recorded: slices.Clone(n.recorded[string(ticket)+" "+repo])}, nil
+}
+
+func (n *fakeNames) Record(_ context.Context, ticket ident.TicketID, repo, branch string) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.err != nil {
+		return n.err
+	}
+	key := string(ticket) + " " + repo
+	if !slices.Contains(n.recorded[key], branch) {
+		n.recorded[key] = append(n.recorded[key], branch)
+	}
+	return nil
 }
 
 // fakeReviews answers with the reviews the test gives it, and records the
@@ -59,11 +103,11 @@ func newFixture(t *testing.T, names ...string) *fixture {
 	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
-	f := &fixture{t: t, git: gitxtest.New(t), root: root, ws: filepath.Join(root, "workspace"), repos: lookup{}, forge: &fakeReviews{}}
+	f := &fixture{t: t, git: gitxtest.New(t), root: root, ws: filepath.Join(root, "workspace"), repos: lookup{}, forge: &fakeReviews{}, names: &fakeNames{recorded: map[string][]string{}}}
 	for _, n := range names {
 		f.repos[n] = f.newRepo(n)
 	}
-	f.m, err = NewManager(&Options{WorkspaceDir: f.ws, Repos: f.repos, Git: f.git, Reviews: f.forge, Logger: slog.New(slog.DiscardHandler)})
+	f.m, err = NewManager(&Options{WorkspaceDir: f.ws, Repos: f.repos, Git: f.git, Reviews: f.forge, Names: f.names, Logger: slog.New(slog.DiscardHandler)})
 	require.NoError(t, err)
 	return f
 }
