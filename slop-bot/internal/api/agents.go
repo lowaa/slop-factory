@@ -261,7 +261,8 @@ type Status struct {
 	Budget      int         `json:"budget"`
 	Outstanding int         `json:"outstanding"`
 	Pools       []PoolUsage `json:"pools,omitempty"`
-	// Workflow is whether the team workflow is on.
+	// Workflow is whether a team workflow default for the user's new
+	// tickets is on: workflow.enabled, or some repo's own.
 	Workflow bool `json:"workflow"`
 	// Limits are the harnesses' plan allowances, as last reported.
 	Limits []HarnessLimit `json:"limits"`

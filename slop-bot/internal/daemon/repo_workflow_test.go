@@ -202,3 +202,20 @@ func liveAgentAs(t *testing.T, d *Daemon, p *paths.Paths, id, ticket string) *co
 	require.NoError(t, err)
 	return agentClient(p, token)
 }
+
+// Status says a workflow default is on while only a repo's own is, which
+// the board goes by for its stage columns.
+func TestStatusSaysAWorkflowDefaultIsOnForARepoOfItsOwn(t *testing.T) {
+	t.Parallel()
+	for cfg, want := range map[string]bool{
+		workflowOff + "repos: [{name: quiet, path: /src/quiet, workflow: {enabled: false}}]\n": false,
+		workflowOff + repoDefaults: true,
+	} {
+		p := testPaths(t)
+		d := newDaemonWithConfig(t, p, []byte(cfg))
+		run(t, d, p)
+		st, err := control.Call(context.Background(), userClient(p), api.StatusRoute, nil)
+		require.NoError(t, err)
+		assert.Equal(t, want, st.Workflow, cfg)
+	}
+}

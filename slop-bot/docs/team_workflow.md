@@ -74,7 +74,8 @@ ticket filed without a row is never enrolled later.
 To go back to inheriting, delete the repo's `workflow` key and run
 `slop-bot config reload`; no restart is needed, even with agents working in
 the repo. The Settings page lists each repo's own default; only the file
-sets them.
+sets them. The kanban board columns tickets by workflow stage while any
+default is on or any ticket it shows is in the workflow.
 
 ## Roles and stages
 

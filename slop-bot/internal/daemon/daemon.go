@@ -617,7 +617,7 @@ func (d *Daemon) routes() {
 			githubProjects[r.Name] = r.Project
 		}
 	}
-	workflowOn := func() bool { return d.live.Current().Workflow.Enabled }
+	workflowOn := func() bool { return d.live.Current().WorkflowDefaultsOn() }
 	views := &views{svc: svc, reviews: d.state.Reviews, workflow: d.agents.Flow(), githubProjects: githubProjects, machine: d.machine}
 	debts := debt.New(&debt.Options{Store: d.state.Debts, Tickets: ticketStatus{d.tickets}, Config: d.live})
 	tr := &ticketRoutes{svc: svc, views: views, reviews: d.reviews, mover: d.agents, history: d.state.Agents,
