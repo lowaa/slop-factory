@@ -109,28 +109,48 @@ func (g *Guard) Check(ctx context.Context, p ident.Principal, call *harness.Call
 	}
 	// The go-ahead first: an agent that has none is told to ask for one,
 	// whichever pull request it tried.
-	var grant *state.MergeGrant
-	if !t.AutoMerge {
-		var err error
-		if grant, err = g.opts.Grants.Lookup(ctx, t.ID); err != nil {
-			return deny(fmt.Sprintf("slop-bot couldn't read whether the user authorised it (%v)", err))
-		}
-		if grant == nil {
-			return deny(fmt.Sprintf("ticket %s has no AutoMerge, and the user hasn't authorised a merge", t.ID))
-		}
+	grant, why := g.goAhead(ctx, t)
+	if why != "" {
+		return deny(why)
 	}
 	prs, why := g.targets(ctx, t.ID, f)
 	if why != "" {
 		return refuse(why, prRefusal(f, why))
 	}
-	if grant != nil && grant.Named {
-		for _, pr := range prs {
-			if !namesPR(grant.PRs, pr) {
-				return deny(fmt.Sprintf("the user's go-ahead for ticket %s isn't for %s (it was for %s)", t.ID, pr, prsText(grant.PRs)))
-			}
-		}
+	if why := notNamed(t.ID, grant, prs); why != "" {
+		return deny(why)
 	}
 	return &Verdict{Allow: true, Finding: f}
+}
+
+// goAhead is t's go-ahead to merge, nil for an AutoMerge ticket, which
+// needs none; why says why there is none to merge on.
+func (g *Guard) goAhead(ctx context.Context, t *tickets.Ticket) (grant *state.MergeGrant, why string) {
+	if t.AutoMerge {
+		return nil, ""
+	}
+	grant, err := g.opts.Grants.Lookup(ctx, t.ID)
+	switch {
+	case err != nil:
+		return nil, fmt.Sprintf("slop-bot couldn't read whether the user authorised it (%v)", err)
+	case grant == nil:
+		return nil, fmt.Sprintf("ticket %s has no AutoMerge, and the user hasn't authorised a merge", t.ID)
+	}
+	return grant, ""
+}
+
+// notNamed says which of prs a go-ahead that named its pull requests
+// didn't; "" when it named them all, or there is no such go-ahead.
+func notNamed(ticket ident.TicketID, grant *state.MergeGrant, prs []string) string {
+	if grant == nil || !grant.Named {
+		return ""
+	}
+	for _, pr := range prs {
+		if !namesPR(grant.PRs, pr) {
+			return fmt.Sprintf("the user's go-ahead for ticket %s isn't for %s (it was for %s)", ticket, pr, prsText(grant.PRs))
+		}
+	}
+	return ""
 }
 
 // targets are the links of ticket that the pull request merges in f are
