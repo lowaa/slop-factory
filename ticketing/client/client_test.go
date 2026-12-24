@@ -117,6 +117,11 @@ func TestCallsCarryTheirArguments(t *testing.T) {
 			func(got any) { assert.Equal(t, &client.Identity{User: "aaron", Machine: "m1"}, got) },
 		},
 		{
+			"WhoAmI", &pb.WhoAmIResponse{User: "aaron", Machine: "m1", StoreId: "s0a1b2c3d4e"},
+			func() (any, error) { return c.StoreOf(ctx, "7") }, &pb.WhoAmIRequest{},
+			func(got any) { assert.Equal(t, ident.StoreID("s0a1b2c3d4e"), got) },
+		},
+		{
 			"GetTicket", &pb.GetTicketResponse{Ticket: ticket},
 			func() (any, error) { return c.Get(ctx, "7") }, &pb.GetTicketRequest{Id: "7"}, isTicket,
 		},
