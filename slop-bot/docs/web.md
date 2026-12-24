@@ -811,7 +811,9 @@ The microphone needs HTTPS: at a plain HTTP address the page says so.
   space bar and Enter work too. The first hold may only bring the browser's
   question about the microphone: allow it and hold again.
 - **To discard**, slide off the button or press Escape. A phone call, leaving
-  the page or losing the connection discards too.
+  the page or losing the connection discards what you are in the middle of
+  saying. If you had finished, the page still writes it down, and asks before
+  sending it if you have left the conversation.
 - **The microphone is on only while you hold,** or while a hands-free
   conversation goes on. Recordings aren't kept.
 - **It leaves your input level alone.** If you are hard to hear, turn the
@@ -842,8 +844,9 @@ last used first, or by voice:
 | "Which chat is this?" | Says its name |
 | "Show my chats" | Opens the list |
 
-- Each has to be all that you say, and to say "chat" or "conversation". But for
-  these, and for silencing and cancelling below, everything goes to the agent.
+- Each has to be all that you say, and to say "chat" or "conversation". The page
+  acts on these itself, and on silencing and cancelling below. Everything else
+  goes to the agent.
 - The page says which conversation it is in after every change.
 - If several go by a name it asks which. If none does it never guesses: it
   shows the closest, and **Send as a message** gives your words to the agent
