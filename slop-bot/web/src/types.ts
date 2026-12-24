@@ -13,9 +13,18 @@ type TicketStatus =
 // The lead/dev/review workflow the daemon layers on top of the ticket status.
 // Both are optional: tickets filed before it, or by systems that do not set
 // it, carry only `status`.
+interface WorkflowPR {
+  id: string;
+  head?: string;
+  merged_head?: string;
+  merged?: boolean;
+  closed?: boolean;
+}
+
 interface Workflow {
   kind?: "epic" | "task" | "deploy" | (string & {});
   role?: "lead" | "dev" | "review" | "" | (string & {});
+  open_children?: string[];
   stage?:
     | "lead_intake"
     | "lead_working"
@@ -31,6 +40,7 @@ interface Workflow {
     | (string & {});
   epic_id?: string;
   pr?: string;
+  prs?: WorkflowPR[];
 }
 
 // A ticket whose title and body belong to a GitHub issue: the daemon refuses
@@ -125,6 +135,7 @@ export interface PatchTicketInput {
   title?: string;
   body?: string;
   status?: TicketStatus | (string & {});
+  with_children?: boolean;
   agent?: AgentSpec;
   auto_merge?: boolean;
   urgent?: boolean;

@@ -13,6 +13,10 @@ export interface TicketFormOptions {
   onDelete?: () => void;
 }
 
+function payloadStatusIsCancelled(status: string | undefined): boolean {
+  return status === "cancelled";
+}
+
 function parseRepos(value: string): string[] {
   const seen = new Set<string>();
   for (const part of value.split(",")) {
@@ -136,6 +140,8 @@ export function openTicketForm(options: TicketFormOptions): ModalHandle {
   let urgentInput: HTMLInputElement | null = null;
   let urgentReasonInput: HTMLInputElement | null = null;
   let urgentReasonField: HTMLElement | null = null;
+  let withChildrenInput: HTMLInputElement | null = null;
+  let withChildrenField: HTMLElement | null = null;
   if (editingTicket) {
     const current = editingTicket;
     const statuses = STATUSES.includes(current.status) ? STATUSES : [...STATUSES, current.status];
@@ -187,7 +193,30 @@ export function openTicketForm(options: TicketFormOptions): ModalHandle {
     urgentCheckbox.addEventListener("change", syncUrgentReason);
     syncUrgentReason();
 
+    const openChildren = current.workflow?.open_children ?? [];
+    withChildrenInput = h("input", {
+      type: "checkbox",
+      id: `${formId}-with-children`,
+      "data-testid": "form-with-children",
+    });
+    withChildrenField = field(
+      "Cancel these children too",
+      h(
+        "label",
+        { class: "checkbox", for: `${formId}-with-children` },
+        withChildrenInput,
+        `Also cancel these open child tickets: ${openChildren.map((id) => `#${id}`).join(", ")}`,
+      ),
+    );
+    withChildrenField.hidden = true;
+    const syncWithChildren = () => {
+      withChildrenField!.hidden = !(statusSelect!.value === "cancelled" && openChildren.length > 0);
+    };
+    statusSelect.addEventListener("change", syncWithChildren);
+    syncWithChildren();
+
     fields.push(field("Status", statusSelect));
+    fields.push(withChildrenField);
     fields.push(
       h(
         "div",
@@ -288,6 +317,7 @@ export function openTicketForm(options: TicketFormOptions): ModalHandle {
     const repos = parseRepos(reposInput.value);
     if (JSON.stringify(repos) !== JSON.stringify(editingTicket.repos ?? [])) patch.repos = repos;
     if (statusSelect && statusSelect.value !== editingTicket.status) patch.status = statusSelect.value;
+    if (payloadStatusIsCancelled(patch.status) && withChildrenInput?.checked) patch.with_children = true;
     const assigned = Boolean(editAssignInput?.checked);
     if (assigned !== Boolean(editingTicket.assignee)) patch.assignee = assigned ? "me" : "";
     const autoMerge = Boolean(autoMergeInput?.checked);

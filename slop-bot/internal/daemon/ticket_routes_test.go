@@ -13,6 +13,8 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -119,13 +121,13 @@ func TestTheTicketRoutesAnswerWhatTheRulesRefuse(t *testing.T) {
 	require.ErrorAs(t, err, &apiErr)
 	assert.Equal(t, http.StatusNotFound, apiErr.Status)
 
-	_, err = control.Call(ctx, user, api.AddBlockerRoute, &api.NewBlocker{On: tk.ID}, control.Params(tk.ID))
+	_, err = control.Call(ctx, user, api.AddBlockerRoute, &api.NewBlocker{On: tk.ID}, control.Params(string(tk.ID)))
 	assert.ErrorIs(t, err, tickets.ErrCycle, "a ticket waiting on itself")
 	_, err = control.Call(ctx, user, api.AssignRoute, &api.Assign{}, control.Params("999"))
 	assert.ErrorIs(t, err, tickets.ErrNotFound)
-	_, err = control.Call(ctx, user, api.CommentRoute, &api.NewComment{Body: "a\x00b"}, control.Params(tk.ID))
+	_, err = control.Call(ctx, user, api.CommentRoute, &api.NewComment{Body: "a\x00b"}, control.Params(string(tk.ID)))
 	assert.ErrorIs(t, err, tickets.ErrInvalid)
-	_, err = control.Call(ctx, user, api.UpdateTicketRoute, &api.TicketChange{Status: new("done")}, control.Params(tk.ID))
+	_, err = control.Call(ctx, user, api.UpdateTicketRoute, &api.TicketChange{Status: new("done")}, control.Params(string(tk.ID)))
 	assert.ErrorIs(t, err, tickets.ErrInvalidTransition, "open can't go straight to done")
 }
 
@@ -137,25 +139,26 @@ func TestAReviewDecisionOverTheSocketUpdatesTheWorkflow(t *testing.T) {
 	ctx := context.Background()
 	user := userClient(p)
 
-	tk, err := control.Call(ctx, user, api.CreateTicketRoute, &api.NewTicket{Title: "epic", Status: "open"})
+	tk, err := d.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "epic", Status: tickets.StatusOpen})
 	require.NoError(t, err)
-	wf, err := d.state.Workflow.Get(ctx, ident.TicketID(tk.ID))
+	_, err = d.tickets.ImportWorkflow(ctx, ident.UserPrincipal(), &tickets.Workflow{
+		Ticket: tk.ID, Stage: tickets.StageInReview,
+		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic},
+	})
 	require.NoError(t, err)
-	wf.Stage, wf.Role = "in_review", "lead"
-	require.NoError(t, d.state.Workflow.Upsert(ctx, wf))
 
-	approved, err := control.Call(ctx, user, api.ReviewDecisionRoute, &api.ReviewDecision{Action: "approve", Comment: "looks good"}, control.Params(tk.ID))
+	approved, err := control.Call(ctx, user, api.ReviewDecisionRoute, &api.ReviewDecision{Action: "approve", Comment: "looks good"}, control.Params(string(tk.ID)))
 	require.NoError(t, err)
 	require.NotNil(t, approved.Workflow)
 	assert.Equal(t, "approved", approved.Workflow.Stage)
-	shown, err := control.Call(ctx, user, api.GetTicketRoute, nil, control.Params(tk.ID))
+	shown, err := control.Call(ctx, user, api.GetTicketRoute, nil, control.Params(string(tk.ID)))
 	require.NoError(t, err)
 	require.Len(t, shown.Comments, 1)
 	assert.Equal(t, "looks good", shown.Comments[0].Body)
 
-	_, err = control.Call(ctx, user, api.ReviewDecisionRoute, &api.ReviewDecision{Action: "request-changes"}, control.Params(tk.ID))
+	_, err = control.Call(ctx, user, api.ReviewDecisionRoute, &api.ReviewDecision{Action: "request-changes"}, control.Params(string(tk.ID)))
 	assert.Equal(t, http.StatusConflict, errStatus(t, err), "already approved, not in review")
-	_, err = control.Call(ctx, user, api.ReviewDecisionRoute, &api.ReviewDecision{Action: "reject"}, control.Params(tk.ID))
+	_, err = control.Call(ctx, user, api.ReviewDecisionRoute, &api.ReviewDecision{Action: "reject"}, control.Params(string(tk.ID)))
 	assert.ErrorIs(t, err, agents.ErrUnknownAction)
 	_, err = control.Call(ctx, user, api.ReviewDecisionRoute, &api.ReviewDecision{Action: "approve"}, control.Params("999"))
 	assert.Equal(t, http.StatusNotFound, errStatus(t, err))
@@ -177,13 +180,13 @@ func TestCreatingAHumanTaskFilesADevReadyRowUnderItsParent(t *testing.T) {
 	require.NotNil(t, task.Workflow)
 	assert.Equal(t, "task", task.Workflow.Kind)
 
-	wf, err := d.state.Workflow.Get(ctx, ident.TicketID(task.ID))
+	wf, err := d.tickets.GetWorkflow(ctx, ident.TicketID(task.ID))
 	require.NoError(t, err)
-	assert.Equal(t, "task", wf.Kind)
-	assert.Equal(t, "dev", wf.Role)
-	assert.Equal(t, "dev_ready", wf.Stage)
+	assert.Equal(t, tickets.WorkflowTask, wf.Ctx.Kind)
+	assert.Equal(t, "dev", teamflow.AgentRoleFor(wf))
+	assert.Equal(t, tickets.StageDevReady, wf.Stage)
 	assert.Equal(t, ident.TicketID(epic.ID), wf.Parent)
-	assert.Equal(t, ident.TicketID(epic.ID), wf.EpicID)
+	assert.Equal(t, ident.TicketID(epic.ID), wf.Epic)
 }
 
 func TestAnAgentFiledWorkflowTaskStartsPreparing(t *testing.T) {
@@ -216,20 +219,22 @@ func TestLeadClosesMergedWorkflowChildFromPreparing(t *testing.T) {
 
 	epic, err := control.Call(ctx, user, api.CreateTicketRoute, &api.NewTicket{Title: "epic", Kind: "epic"})
 	require.NoError(t, err)
-	child, err := control.Call(ctx, user, api.CreateTicketRoute, &api.NewTicket{Title: "child", Kind: "task", Parent: epic.ID, Status: "preparing"})
-	require.NoError(t, err)
-	wf, err := d.state.Workflow.Get(ctx, ident.TicketID(child.ID))
-	require.NoError(t, err)
-	wf.Stage, wf.Role = "merging", ""
-	require.NoError(t, d.state.Workflow.Upsert(ctx, wf))
-
 	lead := liveAgent(t, d, p, epic.ID)
+	childTk, err := d.tickets.Create(ctx, ident.AgentPrincipal("a1", ident.TicketID(epic.ID)), &tickets.NewTicket{Title: "child", Status: tickets.StatusPreparing})
+	require.NoError(t, err)
+	child := api.Ticket{ID: string(childTk.ID)}
+	_, err = d.tickets.ImportWorkflow(ctx, ident.UserPrincipal(), &tickets.Workflow{
+		Ticket: childTk.ID, Stage: tickets.StageDevReady, Parent: ident.TicketID(epic.ID), Epic: ident.TicketID(epic.ID),
+		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Lead: "a1"},
+	})
+	require.NoError(t, err)
 	closed, err := control.Call(ctx, lead, api.UpdateTicketRoute, &api.TicketChange{Status: new("done"), Comment: new("merged and verified")}, control.Params(child.ID))
 	require.NoError(t, err)
 	assert.Equal(t, "done", closed.Status)
 	require.NotNil(t, closed.Workflow)
 	assert.Equal(t, "done", closed.Workflow.Stage)
 	assert.Equal(t, "", closed.Workflow.Role)
+	_ = lead
 	shown, err := control.Call(ctx, user, api.GetTicketRoute, nil, control.Params(child.ID))
 	require.NoError(t, err)
 	require.Len(t, shown.Comments, 1)
@@ -268,7 +273,7 @@ func TestActivityListsRecentTicketEventsNewestFirst(t *testing.T) {
 	tk, err := control.Call(ctx, user, api.CreateTicketRoute, &api.NewTicket{Title: "activity ticket", Status: "open"})
 	require.NoError(t, err)
 	title := "renamed activity ticket"
-	_, err = control.Call(ctx, user, api.UpdateTicketRoute, &api.TicketChange{Title: &title}, control.Params(tk.ID))
+	_, err = control.Call(ctx, user, api.UpdateTicketRoute, &api.TicketChange{Title: &title}, control.Params(string(tk.ID)))
 	require.NoError(t, err)
 	assert.Eventually(t, func() bool {
 		events, err := d.state.Events.Recent(ctx, 100)
@@ -283,4 +288,145 @@ func TestActivityListsRecentTicketEventsNewestFirst(t *testing.T) {
 		}
 		return len(types) >= 2 && types[0] == api.EventTicketCreated && types[1] == api.EventTicketUpdated
 	}, 5*time.Second, 20*time.Millisecond)
+}
+
+func TestApprovalNamesTheShownCommitsAndRefusesWhenTheyMoved(t *testing.T) {
+	t.Parallel()
+	p := testPaths(t)
+	d := newDaemonWithConfig(t, p, []byte(workflowOn))
+	run(t, d, p)
+	ctx := context.Background()
+	user := userClient(p)
+	raw, err := d.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "PR task", Status: tickets.StatusOpen})
+	require.NoError(t, err)
+	_, err = d.tickets.ImportWorkflow(ctx, ident.UserPrincipal(), &tickets.Workflow{
+		Ticket: raw.ID, Stage: tickets.StageInReview,
+		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, PRs: []tickets.PullRequest{{ID: "pr-1", Head: "h1"}}},
+	})
+	require.NoError(t, err)
+	shown, err := control.Call(ctx, user, api.GetTicketRoute, nil, control.Params(string(raw.ID)))
+	require.NoError(t, err)
+	require.NotNil(t, shown.Workflow)
+	require.Len(t, shown.Workflow.PRs, 1)
+	assert.Equal(t, "pr-1", shown.Workflow.PRs[0].ID)
+	assert.Equal(t, "h1", shown.Workflow.PRs[0].Head)
+
+	_, err = control.Call(ctx, user, api.ReviewDecisionRoute, &api.ReviewDecision{
+		Action: "approve", Reviewed: map[string]string{"pr-1": "old-head"},
+	}, control.Params(string(raw.ID)))
+	require.Error(t, err)
+	wf, err := d.tickets.GetWorkflow(ctx, raw.ID)
+	require.NoError(t, err)
+	assert.Equal(t, tickets.StageInReview, wf.Stage, "a moved head refuses the approval")
+
+	// The pull request moves; approving the head the page was drawn with is
+	// refused again, and approving the new head succeeds.
+	_, err = d.agents.Flow().Change(ctx, ident.UserPrincipal(), raw.ID, &tickets.WorkflowChange{
+		Event: tickets.WorkflowPRHeadMoved{
+			WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorSystem}},
+			PR:                "pr-1", Head: "h2",
+		},
+	})
+	require.NoError(t, err)
+	_, err = control.Call(ctx, user, api.ReviewDecisionRoute, &api.ReviewDecision{
+		Action: "approve", Reviewed: map[string]string{"pr-1": "h1"},
+	}, control.Params(string(raw.ID)))
+	require.Error(t, err)
+	_, err = control.Call(ctx, user, api.ReviewDecisionRoute, &api.ReviewDecision{
+		Action: "approve", Reviewed: map[string]string{"pr-1": "h2"},
+	}, control.Params(string(raw.ID)))
+	require.NoError(t, err)
+	wf, err = d.tickets.GetWorkflow(ctx, raw.ID)
+	require.NoError(t, err)
+	assert.Equal(t, tickets.StageApproved, wf.Stage)
+}
+
+func TestTheSweepReportsEveryPRStateAndTheChartMovesTheTicket(t *testing.T) {
+	t.Parallel()
+	f := newForgeDaemon(t, "")
+	ctx := context.Background()
+	id := f.task("sweep", pull12)
+	// Closed PR returns the ticket to the dev.
+	f.reportPRClosed(ctx, id, pull12)
+	assert.Equal(t, "changes_requested", f.stage(id))
+
+	id2 := f.task("head moved", pull12)
+	f.reportPRHeadMoved(ctx, id2, pull12, "new-head")
+	wf, err := f.tickets.GetWorkflow(ctx, id2)
+	require.NoError(t, err)
+	assert.Equal(t, "new-head", wf.Ctx.PRs[0].Head)
+
+	id3 := f.task("sweep state", pull12)
+	wf3, err := f.tickets.GetWorkflow(ctx, id3)
+	require.NoError(t, err)
+	f.reportReviewState(ctx, id3, wf3.Ctx.PRs[0], state.Review{URL: pull12, State: "open", Head: "seen"})
+	wf3, err = f.tickets.GetWorkflow(ctx, id3)
+	require.NoError(t, err)
+	assert.Equal(t, "seen", wf3.Ctx.PRs[0].Head)
+	f.reportReviewState(ctx, id3, wf3.Ctx.PRs[0], state.Review{URL: pull12, State: "closed"})
+	assert.Equal(t, "changes_requested", f.stage(id3))
+	id4 := f.task("merged", pull12)
+	wf4, err := f.tickets.GetWorkflow(ctx, id4)
+	require.NoError(t, err)
+	f.reportReviewState(ctx, id4, wf4.Ctx.PRs[0], state.Review{URL: pull12, State: "merged", Head: "seen"})
+	// Merged before approval is flagged, so the system won't close it.
+	assert.Equal(t, "merging", f.stage(id4))
+	assert.True(t, sweepableStage(tickets.StageInReview))
+	assert.False(t, sweepableStage(tickets.StageDone))
+
+	// The sweep helpers walk a ticket's PRs too.
+	id5 := f.task("sweep ticket", pull12)
+	wf5, err := f.tickets.GetWorkflow(ctx, id5)
+	require.NoError(t, err)
+	f.sweepTicket(ctx, wf5, []state.Review{{URL: pull12, State: "open", Head: "moved"}})
+	f.sweepPR(ctx, wf5, wf5.Ctx.PRs[0], []state.Review{{URL: "other", State: "merged"}})
+}
+
+func TestCancellingAndReopeningAWorkflowTicketGoesThroughTheChart(t *testing.T) {
+	t.Parallel()
+	f := newForgeDaemon(t, "")
+	ctx := context.Background()
+	id := f.task("cancel me", "")
+	// The lead/agent path can cancel an open workflow task.
+	other, err := f.Daemon.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "cancel", Status: tickets.StatusOpen})
+	require.NoError(t, err)
+	_, err = f.Daemon.tickets.ImportWorkflow(ctx, ident.UserPrincipal(), &tickets.Workflow{
+		Ticket: other.ID, Stage: tickets.StageDevWorking, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask},
+	})
+	require.NoError(t, err)
+	_, err = control.Call(ctx, f.user, api.UpdateTicketRoute, &api.TicketChange{Status: new("cancelled")}, control.Params(string(other.ID)))
+	require.NoError(t, err)
+	wf, err := f.tickets.GetWorkflow(ctx, other.ID)
+	require.NoError(t, err)
+	assert.Equal(t, tickets.StageCancelled, wf.Stage)
+	// A person cancelling an epic also cancels its open children.
+	epic, err := f.Daemon.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "epic", Status: tickets.StatusOpen})
+	require.NoError(t, err)
+	_, err = f.Daemon.tickets.ImportWorkflow(ctx, ident.UserPrincipal(), &tickets.Workflow{
+		Ticket: epic.ID, Stage: tickets.StageLeadWorking, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic, Lead: "lead"},
+	})
+	require.NoError(t, err)
+	child, err := f.Daemon.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "child", Status: tickets.StatusOpen})
+	require.NoError(t, err)
+	_, err = f.Daemon.tickets.ImportWorkflow(ctx, ident.UserPrincipal(), &tickets.Workflow{
+		Ticket: child.ID, Stage: tickets.StageDevWorking, Parent: epic.ID, Epic: epic.ID,
+		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Lead: "lead", Dev: "dev"},
+	})
+	require.NoError(t, err)
+	_, err = control.Call(ctx, f.user, api.UpdateTicketRoute, &api.TicketChange{Status: new("cancelled"), WithChildren: true}, control.Params(string(epic.ID)))
+	require.NoError(t, err)
+	childWf, err := f.tickets.GetWorkflow(ctx, child.ID)
+	require.NoError(t, err)
+	assert.Equal(t, tickets.StageCancelled, childWf.Stage)
+	childTicket, err := f.tickets.Get(ctx, child.ID)
+	require.NoError(t, err)
+	assert.Equal(t, tickets.StatusCancelled, childTicket.Status)
+
+	// Only a person reopens a cancelled workflow ticket.
+	_, err = control.Call(ctx, f.user, api.UpdateTicketRoute, &api.TicketChange{Status: new("open")}, control.Params(string(other.ID)))
+	require.NoError(t, err)
+	wf, err = f.tickets.GetWorkflow(ctx, other.ID)
+	require.NoError(t, err)
+	assert.Equal(t, tickets.StageDevReady, wf.Stage)
+	_ = id
 }

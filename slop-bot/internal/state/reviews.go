@@ -21,6 +21,7 @@ type Review struct {
 	// State is the forge-neutral state: open, merged or closed.
 	State     string
 	Branch    string
+	Head      string
 	CheckedAt time.Time
 }
 
@@ -33,13 +34,14 @@ type reviewRow struct {
 	Number    int    `bun:"number"`
 	State     string `bun:"state"`
 	Branch    string `bun:"branch"`
+	Head      string `bun:"head"`
 	CheckedAt int64  `bun:"checked_at"`
 }
 
 func (r *reviewRow) review() Review {
 	return Review{
 		Ticket: ident.TicketID(r.Ticket), Repo: r.Repo, URL: r.URL, Number: r.Number, State: r.State,
-		Branch: r.Branch, CheckedAt: ms.Decode(r.CheckedAt),
+		Branch: r.Branch, Head: r.Head, CheckedAt: ms.Decode(r.CheckedAt),
 	}
 }
 
@@ -53,10 +55,10 @@ type Reviews struct {
 // there, stamped as checked now.
 func (s *Reviews) Put(ctx context.Context, r *Review) error {
 	row := &reviewRow{
-		Ticket: string(r.Ticket), Repo: r.Repo, URL: r.URL, Number: r.Number, State: r.State, Branch: r.Branch,
+		Ticket: string(r.Ticket), Repo: r.Repo, URL: r.URL, Number: r.Number, State: r.State, Branch: r.Branch, Head: r.Head,
 		CheckedAt: ms.Encode(s.clock.Now()),
 	}
-	if err := upsert(ctx, s.db, row, "ticket_id, repo", "url", "number", "state", "branch", "checked_at"); err != nil {
+	if err := upsert(ctx, s.db, row, "ticket_id, repo", "url", "number", "state", "branch", "head", "checked_at"); err != nil {
 		return fmt.Errorf("state: recording ticket %s's review in %s: %w", r.Ticket, r.Repo, err)
 	}
 	return nil

@@ -11,9 +11,10 @@ import (
 	"github.com/lowaa/slop-factory/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
-	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
 	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
 // Loop-guard limits: they stop two agents ping-ponging, or one flooding.
@@ -93,8 +94,11 @@ func (m *Manager) leadMayInterrupt(ctx context.Context, from ident.Principal, ta
 	if err != nil || t.Parent != from.Ticket {
 		return false
 	}
-	wf, err := m.opts.State.Workflow.Find(ctx, from.Ticket)
-	return err == nil && wf != nil && wf.Kind == "epic" && wf.Role == briefing.RoleLead
+	if m.flow == nil {
+		return false
+	}
+	wf, err := m.flow.Of(ctx, from.Ticket)
+	return err == nil && wf != nil && wf.Ctx.Kind == tickets.WorkflowEpic && teamflow.RoleFor(wf) == teamflow.RoleLead
 }
 
 // SendMessage sends user text without answering any question or authorising an action.

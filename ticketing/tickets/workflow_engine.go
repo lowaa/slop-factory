@@ -129,6 +129,8 @@ func workflowRefusalReason(kind WorkflowKind, stage Stage, c *WorkflowCtx, ev Wo
 		return reopenReason(stage, ev)
 	case WorkflowEventPRMerged, WorkflowEventPRHeadMoved, WorkflowEventPRClosed:
 		return prEventReason(ev, kind, stage, c)
+	case WorkflowEventPROpened:
+		return prOpenedReason(kind, stage, c, ev)
 	case WorkflowEventAppoint:
 		return appointReason(stage, c, ev)
 	}
@@ -410,6 +412,23 @@ func taskSystemDoneReason(c *WorkflowCtx, stage Stage) string {
 		return fmt.Sprintf("mark done is not allowed in stage %s", stage)
 	}
 	return "mark done was refused"
+}
+
+func prOpenedReason(kind WorkflowKind, stage Stage, c *WorkflowCtx, ev WorkflowEvent) string {
+	if kind != WorkflowTask {
+		return "an epic has no pull request to open"
+	}
+	if !actorSystem(ev) {
+		return "only the system may report an opened pull request"
+	}
+	e := ev.(WorkflowPROpened)
+	if e.PR == "" || e.Head == "" {
+		return "an opened pull request needs an id and head"
+	}
+	if _, found := c.findPR(e.PR); found {
+		return fmt.Sprintf("pull request %s is already recorded on this ticket", e.PR)
+	}
+	return fmt.Sprintf("pr_opened is not allowed in stage %s", stage)
 }
 
 func prEventReason(ev WorkflowEvent, kind WorkflowKind, stage Stage, c *WorkflowCtx) string {

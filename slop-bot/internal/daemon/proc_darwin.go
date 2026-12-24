@@ -4,6 +4,7 @@ package daemon
 
 import (
 	"fmt"
+	"math"
 	"syscall"
 
 	"golang.org/x/sys/unix"
@@ -16,9 +17,20 @@ type startedProcess struct {
 	started unix.Timeval
 }
 
+func asPid(pid int) (int32, bool) {
+	if pid < 0 || pid > math.MaxInt32 {
+		return 0, false
+	}
+	return int32(pid), true
+}
+
 func pinChild(pid, parent int) (tuiProcess, error) {
+	kpid, ok := asPid(pid)
+	if !ok {
+		return nil, fmt.Errorf("%w: pid %d is out of range", errNotTheTUI, pid)
+	}
 	k, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
-	if err != nil || k.Proc.P_pid != int32(pid) {
+	if err != nil || k.Proc.P_pid != kpid {
 		return nil, fmt.Errorf("%w: pid %d: no such process", errNotTheTUI, pid)
 	}
 	if int(k.Eproc.Ppid) != parent {
@@ -29,8 +41,12 @@ func pinChild(pid, parent int) (tuiProcess, error) {
 
 // same reports whether pid is still the process pinned.
 func (p *startedProcess) same() bool {
+	pid, ok := asPid(p.pid)
+	if !ok {
+		return false
+	}
 	k, err := unix.SysctlKinfoProc("kern.proc.pid", p.pid)
-	return err == nil && k.Proc.P_pid == int32(p.pid) && k.Proc.P_starttime == p.started
+	return err == nil && k.Proc.P_pid == pid && k.Proc.P_starttime == p.started
 }
 
 // signal checks the pid is still the pinned process, then signals it. A

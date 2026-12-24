@@ -11,7 +11,6 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
-	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -22,26 +21,36 @@ func TestTheLeadOfAnOpenEpicIsToldWhatIsActive(t *testing.T) {
 	d := newDaemonWithConfig(t, p, []byte("user: ada\nharnesses: {claude-code: {}}\nworkflow: {enabled: true}\n"))
 	run(t, d, p)
 	ctx, user := t.Context(), userClient(p)
-	file := func(title string, row *state.Workflow) string {
-		tk, err := control.Call(ctx, user, api.CreateTicketRoute, &api.NewTicket{Title: title, Status: "open"})
+	file := func(title string, kind tickets.WorkflowKind, stage tickets.Stage, parent, epic ident.TicketID) string {
+		tk, err := d.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: title})
 		require.NoError(t, err)
-		row.TicketID = ident.TicketID(tk.ID)
-		require.NoError(t, d.state.Workflow.Upsert(ctx, row))
-		return tk.ID
+		id := ident.TicketID(tk.ID)
+		if kind == "" {
+			kind = tickets.WorkflowTask
+		}
+		if stage == "" {
+			stage = tickets.StageApproved
+		}
+		_, err = d.tickets.ImportWorkflow(ctx, ident.UserPrincipal(), &tickets.Workflow{
+			Ticket: id, Stage: stage, Ctx: tickets.WorkflowCtx{Kind: kind}, Parent: parent, Epic: epic,
+		})
+		require.NoError(t, err)
+		return string(id)
 	}
-	// In the store itself, so that nobody is told of it.
 	cancel := func(id string) {
-		_, err := d.tickets.Update(ctx, ident.UserPrincipal(), ident.TicketID(id), &tickets.TicketChange{Status: new(tickets.StatusCancelled)})
+		_, err := d.agents.Flow().Change(ctx, ident.UserPrincipal(), ident.TicketID(id), &tickets.WorkflowChange{
+			Event: tickets.WorkflowCancel{WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorUser}}, WithChildren: true},
+		})
 		require.NoError(t, err)
 	}
-	epic := file("epic", &state.Workflow{Kind: "epic"})
+	epic := file("epic", tickets.WorkflowEpic, tickets.StageLeadIntake, "", "")
 	of := ident.TicketID(epic)
-	child := file("child", &state.Workflow{Kind: "task", Stage: "dev_working", Parent: of})
-	grandchild := file("by its epic", &state.Workflow{Kind: "task", Stage: "in_review", EpicID: of})
-	ended := file("ended", &state.Workflow{Kind: "task", Parent: of})
+	child := file("child", tickets.WorkflowTask, tickets.StageDevWorking, of, of)
+	grandchild := file("by its epic", tickets.WorkflowTask, tickets.StageInReview, "", of)
+	ended := file("ended", tickets.WorkflowTask, "", of, of)
 	cancel(ended)
-	file("another epic's", &state.Workflow{Kind: "task", Stage: "dev_working", Parent: ident.TicketID(child)})
-	file("an epic with no lead", &state.Workflow{Kind: "epic"})
+	file("another epic's", tickets.WorkflowTask, tickets.StageDevWorking, ident.TicketID(child), "")
+	file("an epic with no lead", tickets.WorkflowEpic, tickets.StageLeadIntake, "", "")
 	liveAgent(t, d, p, epic)
 	toldLead := func() []api.Message {
 		sent, err := control.Call(ctx, user, api.InboxLogRoute, nil, control.Query(url.Values{"target": {"a1"}}))
@@ -54,8 +63,10 @@ func TestTheLeadOfAnOpenEpicIsToldWhatIsActive(t *testing.T) {
 	require.Len(t, told, 1)
 	body := told[0].Body
 	assert.Contains(t, body, "epic "+epic+" is still open with active tickets: ")
-	assert.Contains(t, body, "#"+child+" open/dev_working")
-	assert.Contains(t, body, "#"+grandchild+" open/in_review")
+	assert.Contains(t, body, "#"+child+" ")
+	assert.Contains(t, body, "/dev_working")
+	assert.Contains(t, body, "#"+grandchild+" ")
+	assert.Contains(t, body, "/in_review")
 	assert.Equal(t, 2, strings.Count(body, "#"), body)
 
 	cancel(epic)

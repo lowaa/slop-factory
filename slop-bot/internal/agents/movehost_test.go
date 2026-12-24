@@ -203,7 +203,10 @@ func TestAMoveOffTheHostIsRefused(t *testing.T) {
 			require.NoError(f.t, err)
 		}},
 		{"in the team workflow", "team workflow", func(f *fixture, tk *tickets.Ticket, _ ident.Principal) {
-			require.NoError(f.t, f.state.Workflow.Upsert(f.ctx(), &state.Workflow{TicketID: tk.ID, Kind: "task", Stage: "in_progress", Role: "dev"}))
+			_, err := f.tickets.ImportWorkflow(f.ctx(), ident.UserPrincipal(), &tickets.Workflow{
+				Ticket: tk.ID, Stage: tickets.StageDevWorking, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask},
+			})
+			require.NoError(f.t, err)
 		}},
 		{"with files waiting for it", "has files", func(f *fixture, tk *tickets.Ticket, p ident.Principal) {
 			_, err := f.state.Messages.Enqueue(f.ctx(), &state.NewMessage{From: state.UserParty, To: state.AgentParty(p.Agent), Kind: state.KindTell,
