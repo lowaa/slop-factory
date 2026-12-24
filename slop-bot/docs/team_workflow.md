@@ -114,6 +114,14 @@ it does not reopen it.
   GitHub projection. Local tickets remain local-only in this pass.
 - Webhook events reach a ticket's live agent as untrusted notices, never as
   the user's message; see [github_webhooks.md](github_webhooks.md).
+- A failed required check on a PR's current head reaches the ticket's live
+  agent as a notice; if its agent has ended it goes to the epic's live lead
+  for a task, and if no lead is live it goes to the user's inbox. The fallback
+  is logged and the notice is never dropped. It answers no open question and
+  authorises nothing: approval stays until a new push clears it, and the lead
+  decides whether to re-run or request changes. Each (PR, commit, check) is
+  notified once across `check_run` and `workflow_run` deliveries, and
+  non-required checks, stale commits and unfinished runs do not notify.
 - PR merged, new commits after approval, and PR closed without merging are
   reported to the chart as workflow events; the chart moves stage and ticket
   status in one transaction. A commit after approval sends the task back to

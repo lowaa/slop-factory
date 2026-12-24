@@ -230,6 +230,19 @@ type CheckResults struct {
 	RequiredErr error
 }
 
+// ReviewURL reads url's review from repo's forge now, without storing it or
+// checking that it is one of any ticket's. Callers must already have shown
+// the review is theirs.
+func (s *Service) ReviewURL(ctx context.Context, repo, url string) (*forge.Review, error) {
+	ctx, cancel := context.WithTimeout(ctx, s.o.Timeout)
+	defer cancel()
+	_, f, p, err := s.forge(ctx, repo)
+	if err != nil {
+		return nil, err
+	}
+	return f.Review(ctx, p, url)
+}
+
 // Checks reads the finished check runs on r's head commit in repo, and the
 // check names required for it: the forge's own required-checks setting when
 // it has one, otherwise repo's configured list, otherwise none. In-progress

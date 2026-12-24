@@ -184,9 +184,16 @@ func (d *Daemon) githubRepoName(project string) string {
 }
 
 func (d *Daemon) notifyGitHubEvent(ctx context.Context, id ident.TicketID, ev *githubhook.Event) {
+	if d.causedByUs(ctx, id, ev) {
+		return
+	}
+	if isFailedCheckEvent(ev) {
+		d.notifyFailedChecks(ctx, id, ev)
+		return
+	}
 	heard := d.live.Current().PassesGitHubWords(ev.Repo, ev.Author, ev.Association)
 	msg := githubNotice(id, ev, heard)
-	if msg == "" || d.causedByUs(ctx, id, ev) {
+	if msg == "" {
 		return
 	}
 	if err := d.agents.NoticeExternal(ctx, id, msg); err != nil && !errors.Is(err, agents.ErrNoLiveAgent) {

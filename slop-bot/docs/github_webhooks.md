@@ -100,6 +100,10 @@ An event about a ticket's issue or pull request reaches the ticket's live
 agent as a notice from slop-bot, marked untrusted. It never counts as the
 user's message: it answers no question the agent asked and approves no merge,
 even when the user wrote it. Answer agents and approve merges in slop-bot.
+A failed required check notice is never dropped: if the ticket's agent has
+ended it goes to the epic's live lead for a task, and if no lead is live it
+goes to the user's inbox. The fallback path is logged, and the notice still
+answers no question and leaves approval alone (a new push clears approval).
 
 - **Whose words are passed on:** going by the author of the text (the
   comment, review, issue or pull request), never the event's sender. Without
@@ -142,6 +146,14 @@ numbers are decimal strings.
 
 `ping` is answered `204`. Any other kind or action is acknowledged `204` and
 dropped.
+
+A completed `check_run` or `workflow_run` that failed is acted on only when
+it names a required check (from the forge's required-checks setting or the
+repo's `required_checks`), on the pull request's current head commit, and once
+the run has finished. The notice is durable-deduped per (PR, commit, check),
+so repeated deliveries and a `workflow_run` after its `check_run` do not
+notify twice; non-required checks (such as macOS jobs) and in-progress or
+stale-commit runs are ignored. Passing check notices keep working as before.
 
 ## Signing a delivery by hand
 
