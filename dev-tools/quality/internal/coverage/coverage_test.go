@@ -276,16 +276,16 @@ func TestCompare(t *testing.T) {
 		improvements int
 	}{
 		{name: "same", cur: snap(80, map[string]float64{"./a": 90, "./b": 70})},
-		{name: "within the tolerance", cur: snap(79.9, map[string]float64{"./a": 89.9, "./b": 70})},
+		{name: "within the tolerance", cur: snap(79.7, map[string]float64{"./a": 89.7, "./b": 70})},
 		{
 			name:        "a package below the tolerance",
-			cur:         snap(80, map[string]float64{"./a": 89.8, "./b": 70}),
-			regressions: []string{"./a: 89.8%, baseline 90.0% (tolerance 0.1)"},
+			cur:         snap(80, map[string]float64{"./a": 89.6, "./b": 70}),
+			regressions: []string{"./a: 89.6%, baseline 90.0% (tolerance 0.3)"},
 		},
 		{
 			name:        "the total below the tolerance",
-			cur:         snap(79.8, map[string]float64{"./a": 90, "./b": 70}),
-			regressions: []string{"total: 79.8%, baseline 80.0% (tolerance 0.1)"},
+			cur:         snap(79.6, map[string]float64{"./a": 90, "./b": 70}),
+			regressions: []string{"total: 79.6%, baseline 80.0% (tolerance 0.3)"},
 		},
 		{name: "improved", cur: snap(81, map[string]float64{"./a": 91, "./b": 70}), improvements: 2},
 		{
