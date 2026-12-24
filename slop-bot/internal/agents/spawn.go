@@ -268,8 +268,45 @@ func (m *Manager) kickOff(ctx context.Context, a *agent, body string) error {
 // is theirs, and is left for its next agent.
 func (m *Manager) misconfigure(ctx context.Context, t *tickets.Ticket, cause error) error {
 	ctx = context.WithoutCancel(ctx)
+	status := t.Status
+	// An in_progress ticket has no direct move to misconfigured, so step it
+	// back to open first; releasing the claim is left until after the park.
+	if status == tickets.StatusInProgress {
+		open := tickets.StatusOpen
+		if _, err := m.opts.Tickets.Update(ctx, ident.UserPrincipal(), t.ID, &tickets.TicketChange{Status: &open, IfStatus: &status}); err != nil {
+			if handled := m.misconfigureError(ctx, t, cause, err); handled != nil {
+				return handled
+			}
+		} else {
+			status = open
+		}
+	}
+	parked := false
 	st := tickets.StatusMisconfigured
-	_, err := m.opts.Tickets.Update(ctx, ident.UserPrincipal(), t.ID, &tickets.TicketChange{Status: &st, IfStatus: &t.Status})
+	_, err := m.opts.Tickets.Update(ctx, ident.UserPrincipal(), t.ID, &tickets.TicketChange{Status: &st, IfStatus: &status})
+	if err != nil {
+		if handled := m.misconfigureError(ctx, t, cause, err); handled != nil {
+			return handled
+		}
+	} else {
+		parked = true
+	}
+	if !parked {
+		return fmt.Errorf("%w: ticket %s: %w", errMisconfigured, t.ID, cause)
+	}
+	// What this machine can't run, another of the user's may.
+	if _, err := m.opts.Tickets.Release(ctx, ident.UserPrincipal(), t.ID, m.opts.Machine); err != nil {
+		m.opts.Logger.Warn("agents: releasing a misconfigured ticket's claim", "ticket", t.ID, "err", err)
+	}
+	m.event(ctx, EventMisconfigure, "", t.ID, &api.ErrorPayload{Error: cause.Error()})
+	m.tellUser(ctx, "", fmt.Sprintf("ticket %s won't be scheduled: %v. Fix it with `slop-bot ticket set %s ...`, "+
+		"then `slop-bot ticket set %s --status preparing`.", t.ID, cause, t.ID, t.ID))
+	return fmt.Errorf("%w: ticket %s: %w", errMisconfigured, t.ID, cause)
+}
+
+// misconfigureError handles a failed park update; nil means it was logged
+// and the caller should carry on, otherwise the returned error stops here.
+func (m *Manager) misconfigureError(ctx context.Context, t *tickets.Ticket, cause, err error) error {
 	switch {
 	case errors.Is(err, tickets.ErrStatusChanged):
 		m.tellUser(ctx, "", fmt.Sprintf("ticket %s's agent couldn't run: %v. The ticket changed meanwhile, so it wasn't parked as misconfigured.", t.ID, cause))
@@ -281,14 +318,7 @@ func (m *Manager) misconfigure(ctx context.Context, t *tickets.Ticket, cause err
 	case err != nil:
 		m.opts.Logger.Warn("agents: marking a ticket misconfigured", "ticket", t.ID, "err", err)
 	}
-	// What this machine can't run, another of the user's may.
-	if _, err := m.opts.Tickets.Release(ctx, ident.UserPrincipal(), t.ID, m.opts.Machine); err != nil {
-		m.opts.Logger.Warn("agents: releasing a misconfigured ticket's claim", "ticket", t.ID, "err", err)
-	}
-	m.event(ctx, EventMisconfigure, "", t.ID, &api.ErrorPayload{Error: cause.Error()})
-	m.tellUser(ctx, "", fmt.Sprintf("ticket %s won't be scheduled: %v. Fix it with `slop-bot ticket set %s ...`, "+
-		"then `slop-bot ticket set %s --status preparing`.", t.ID, cause, t.ID, t.ID))
-	return fmt.Errorf("%w: ticket %s: %w", errMisconfigured, t.ID, cause)
+	return nil
 }
 
 // failStart releases an agent that never got going, keeping any worktrees
