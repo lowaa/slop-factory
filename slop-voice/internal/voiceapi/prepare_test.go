@@ -77,14 +77,14 @@ func TestOneSetPreparesAndSpeaks(t *testing.T) {
 func TestWhatThePageAsksFor(t *testing.T) {
 	t.Parallel()
 	text := content.NewText("x")
-	got := sourceOf(&pb.Speak{Source: &pb.Speak_Progress{Progress: &pb.ProgressSource{Text: "x"}}, Options: &pb.SpeechOptions{
+	got := sourceOf(&pb.Speak{Source: &pb.Speak_Progress{Progress: &pb.ProgressSource{Text: "x", NoMilestone: true}}, Consents: []string{"summary>h"}, Options: &pb.SpeechOptions{
 		Preset: pb.SpeechPreset_SPEECH_PRESET_PAIR_PROGRAMMER, Verbosity: pb.SpeechVerbosity_SPEECH_VERBOSITY_DETAILED,
 		Tone: pb.SpeechTone_SPEECH_TONE_FRIENDLY, Code: pb.SpeechCode_SPEECH_CODE_DESCRIBED, Names: []string{"Drover"}, MoreDetail: true,
 	}})
 	assert.Equal(t, &summary.Source{Kind: summary.Progress, Text: text, Options: &summary.Options{
 		Preset: summary.PairProgrammer, Verbosity: summary.Detailed, Tone: summary.Friendly, Code: summary.Described,
 		Names: []content.Text{content.NewText("Drover")}, MoreDetail: true,
-	}}, got)
+	}, NoMilestone: true, Consents: []string{"summary>h"}}, got)
 	assert.Equal(t, &summary.Source{Kind: summary.Approval, Text: text, Options: &summary.Options{}},
 		sourceOf(&pb.Speak{Source: &pb.Speak_Approval{Approval: &pb.ApprovalSource{Text: "x"}}}))
 	assert.Equal(t, &summary.Source{Kind: summary.Announcement, Text: text, Options: &summary.Options{}},

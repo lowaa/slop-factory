@@ -107,9 +107,18 @@ func TestInstallAPresetThenLookAfterIt(t *testing.T) {
 
 	out, err := s.run("model", "remove", "basic", "big-ears")
 	require.EqualError(t, err, "2 of 3 failed")
-	assert.Contains(t, out, "ears: selected by transcription.hear")
-	assert.Contains(t, out, "mouth: selected by synthesis.say")
+	assert.Contains(t, out, "ears: used by transcription.hear")
+	assert.Contains(t, out, "mouth: used by synthesis.say")
 	assert.Contains(t, out, "big-ears: removed")
+
+	s.must("model", "install", "big-ears")
+	s.configure(`
+selected: {transcription: hear}
+offered: {transcription: [better]}
+transcription: {hear: {adapter: test-engine, model: ears}, better: {adapter: test-engine, model: big-ears}}`)
+	out, err = s.run("model", "remove", "big-ears")
+	require.Error(t, err)
+	assert.Contains(t, out, "big-ears: used by transcription.better")
 }
 
 func TestModelTroubles(t *testing.T) {

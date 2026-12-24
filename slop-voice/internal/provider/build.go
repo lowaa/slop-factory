@@ -22,27 +22,25 @@ type Builder struct {
 	Cards  *devices.Finder
 }
 
-// Build builds the selected profiles of c, but for those that before, which
-// may be nil, has loaded already and that haven't changed. A provider that
-// can't be built for a reason of its own (a model that isn't installed, say)
-// is an entry with an Err, so that the others still work. Anything else
-// fails the whole, with what was built closed again.
+// Build builds the selected and offered profiles of c, but for those that
+// before, which may be nil, has loaded already and that haven't changed. A
+// provider that can't be built for a reason of its own (a model that isn't
+// installed, say) is an entry with an Err, so that the others still work.
+// Anything else fails the whole, with what was built closed again.
 func (b *Builder) Build(ctx context.Context, c *config.Config, before *Set) (*Set, error) {
 	s := &Set{selected: map[config.Kind]string{}, users: 1}
 	for _, term := range c.Vocabulary {
 		s.vocabulary = append(s.vocabulary, content.NewText(term))
 	}
 	for _, kind := range config.Kinds() {
-		p := c.SelectedProfile(kind)
-		if p == nil {
-			continue
+		s.selected[kind] = c.SelectedName(kind)
+		for _, p := range c.InUse(kind) {
+			e, err := b.entry(ctx, c, p, before)
+			if err != nil {
+				return nil, errors.Join(err, s.Close())
+			}
+			s.entries = append(s.entries, e)
 		}
-		s.selected[kind] = p.Name
-		e, err := b.entry(ctx, c, p, before)
-		if err != nil {
-			return nil, errors.Join(err, s.Close())
-		}
-		s.entries = append(s.entries, e)
 	}
 	return s, nil
 }

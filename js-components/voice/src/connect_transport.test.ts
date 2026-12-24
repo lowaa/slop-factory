@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { create, toBinary } from "@bufbuild/protobuf";
 import { ConnectVoiceTransport } from "./connect_transport.ts";
-import { ComponentState, GetReadinessResponseSchema } from "./gen/slopvoice/v1/voice_pb.ts";
+import { StreamError } from "./transport.ts";
+import {
+  ComponentState, GetChoicesResponseSchema, GetReadinessResponseSchema, ProgressFrequency, Sensitivity, SpeechPreset, SpeechTone,
+} from "./gen/slopvoice/v1/voice_pb.ts";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -30,5 +33,37 @@ describe("readiness", () => {
   it.each(cases)("tells %s", async (_, fetch, want) => {
     vi.stubGlobal("fetch", fetch);
     expect(await new ConnectVoiceTransport("https://voice.example").readiness()).toEqual(want);
+  });
+});
+
+describe("choices", () => {
+  it("are what is offered and where it sends data", async () => {
+    vi.stubGlobal("fetch", answer(toBinary(GetChoicesResponseSchema, create(GetChoicesResponseSchema, {
+      choices: [
+        { kind: "synthesis", name: "here", model: "m", selected: true, state: ComponentState.READY, voices: ["amy", "bob"], pronounces: true },
+        { kind: "synthesis", name: "cloud", model: "n", state: ComponentState.FAILED, reason: "unreachable", destination: { host: "api.example", consent: "synthesis>api.example" } },
+      ],
+      defaults: {
+        options: { preset: SpeechPreset.COACH, tone: SpeechTone.FORMAL }, progress: ProgressFrequency.SOME, sensitivity: Sensitivity.LOW, rate: 1.5, quietHours: "22:00-07:00",
+      },
+    })), 200, "application/proto"));
+    expect(await new ConnectVoiceTransport("https://voice.example").choices()).toEqual({
+      choices: [
+        { kind: "synthesis", name: "here", model: "m", selected: true, state: "ready", reason: "", voices: ["amy", "bob"], pronounces: true },
+        { kind: "synthesis", name: "cloud", model: "n", selected: false, state: "failed", reason: "unreachable", voices: [], pronounces: false,
+          destination: { host: "api.example", relayed: false, consent: "synthesis>api.example" } },
+      ],
+      defaults: { options: { preset: "coach", tone: "formal" }, progress: "some", sensitivity: "low", rate: 1.5, quietHours: "22:00-07:00" },
+    });
+  });
+
+  it("have no defaults that the server doesn't give", async () => {
+    vi.stubGlobal("fetch", answer(null, 200, "application/proto"));
+    expect(await new ConnectVoiceTransport("https://voice.example").choices()).toEqual({ choices: [], defaults: { options: {} } });
+  });
+
+  it("say so when there is no answer", async () => {
+    vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
+    await expect(new ConnectVoiceTransport("https://voice.example").choices()).rejects.toBeInstanceOf(StreamError);
   });
 });

@@ -217,16 +217,7 @@ func (c *conversation) settle() {
 
 func (c *conversation) take(m *pb.ConverseRequest) error {
 	if start := m.GetStart(); start != nil || c.listener == nil {
-		if c.listener != nil || !understood(start) {
-			return errBadMessage
-		}
-		c.listen(modes[start.GetMode()])
-		c.send(&pb.ConverseResponse{Kind: &pb.ConverseResponse_Ready{Ready: &pb.Ready{
-			HeartbeatSeconds:      int32(c.limits.Heartbeat.Seconds()),
-			RenewAfterSeconds:     int32(c.limits.Renew.Seconds()),
-			MaxUnconfirmedInputMs: int32(c.limits.Ahead.Seconds() * 1000),
-		}}})
-		return nil
+		return c.start(start)
 	}
 	switch k := m.GetKind().(type) {
 	case *pb.ConverseRequest_InputAudio:
@@ -243,6 +234,8 @@ func (c *conversation) take(m *pb.ConverseRequest) error {
 		if !c.interruptions.set(k.SetSensitivity.GetSensitivity()) {
 			return errBadMessage
 		}
+	case *pb.ConverseRequest_SetListening:
+		return c.setListening(k.SetListening)
 	case *pb.ConverseRequest_PlaybackProgress:
 		c.playbacks.progress(k.PlaybackProgress)
 	case *pb.ConverseRequest_Heartbeat:
@@ -250,6 +243,27 @@ func (c *conversation) take(m *pb.ConverseRequest) error {
 		return errBadMessage // a client newer than the server
 	}
 	return nil
+}
+
+func (c *conversation) start(m *pb.Start) error {
+	if c.listener != nil || !understood(m) {
+		return errBadMessage
+	}
+	c.listen(modes[m.GetMode()])
+	c.send(&pb.ConverseResponse{Kind: &pb.ConverseResponse_Ready{Ready: &pb.Ready{
+		HeartbeatSeconds:      int32(c.limits.Heartbeat.Seconds()),
+		RenewAfterSeconds:     int32(c.limits.Renew.Seconds()),
+		MaxUnconfirmedInputMs: int32(c.limits.Ahead.Seconds() * 1000),
+	}}})
+	return nil
+}
+
+func (c *conversation) setListening(m *pb.SetListening) error {
+	names := texts(m.GetNames())
+	if !summary.Names(names) {
+		return errBadMessage
+	}
+	return tooFast(c.listener.Choose(&session.Choice{Profile: m.GetProfile(), Consents: m.GetConsents(), Names: names}))
 }
 
 func understood(s *pb.Start) bool {
@@ -305,21 +319,30 @@ func tooFast(err error) error {
 	return nil
 }
 
+// reasons are this package's and those below it, for what isn't a provider's
+// failure.
+var reasons = []struct {
+	err  error
+	code string
+}{
+	{service.ErrLoading, "loading"},
+	{provider.ErrNoProfile, "unconfigured"},
+	{provider.ErrNotOffered, "no_such_profile"},
+	{content.ErrFull, "too_long"},
+	{listening.ErrTooMany, "too_many"},
+	{provider.ErrConsent, "consent_needed"},
+	{session.ErrNoVoice, "no_such_voice"},
+	{session.ErrRate, "no_such_option"},
+	{session.ErrPronunciations, "no_such_option"},
+	{summary.ErrOptions, "no_such_option"},
+}
+
 // reasonOf is err as a fixed code for the page.
 func reasonOf(err error) string {
-	switch {
-	case errors.Is(err, service.ErrLoading):
-		return "loading"
-	case errors.Is(err, provider.ErrNoProfile):
-		return "unconfigured"
-	case errors.Is(err, content.ErrFull):
-		return "too_long"
-	case errors.Is(err, listening.ErrTooMany):
-		return "too_many"
-	case errors.Is(err, session.ErrNoVoice):
-		return "no_such_voice"
-	case errors.Is(err, summary.ErrOptions):
-		return "no_such_option"
+	for _, r := range reasons {
+		if errors.Is(err, r.err) {
+			return r.code
+		}
 	}
 	return string(provider.ReasonOf(err))
 }

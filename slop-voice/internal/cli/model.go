@@ -117,13 +117,13 @@ func find(cfg *config.Config, name string) (*config.Model, error) {
 	return nil, errors.New("no such model: `slop-voice model list` shows them")
 }
 
-// users are the profiles that have model: only the selected ones, or all.
-func users(cfg *config.Config, model string, selected bool) []string {
+// users are the profiles that have model: only those in use, or all.
+func users(cfg *config.Config, model string, inUse bool) []string {
 	var found []string
 	for _, kind := range config.Kinds() {
 		for _, name := range slices.Sorted(maps.Keys(cfg.Profiles(kind))) {
 			p := cfg.Profiles(kind)[name]
-			if p.Model == model && p.Endpoint.Host() == "" && (!selected || cfg.SelectedName(kind) == name) {
+			if p.Model == model && p.Endpoint.Host() == "" && (!inUse || slices.Contains(cfg.InUse(kind), p)) {
 				found = append(found, string(kind)+"."+name)
 			}
 		}
@@ -407,7 +407,7 @@ func (m *modelCommands) remove() *cobra.Command {
 			}
 			return m.each(c, expand(cfg.Catalogue(), names), func(name string) (string, error) {
 				if by := users(cfg, name, true); len(by) > 0 {
-					return "", fmt.Errorf("selected by %s: select another, or none, first", strings.Join(by, ", "))
+					return "", fmt.Errorf("used by %s: take that out of selected and offered first", strings.Join(by, ", "))
 				}
 				err := m.store.Remove(name)
 				switch {

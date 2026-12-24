@@ -2,6 +2,7 @@ package summary
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -97,15 +98,15 @@ func (o *Options) filled() (*Options, error) {
 	f.Tone = or(f.Tone, Neutral)
 	f.Code = or(f.Code, Cue)
 	_, tone := tones[f.Tone]
-	if styles[f.Preset] == nil || amounts[f.Verbosity] == 0 || !tone || (f.Code != Cue && f.Code != Described) || len(f.Names) > maxHints {
+	if styles[f.Preset] == nil || amounts[f.Verbosity] == 0 || !tone || (f.Code != Cue && f.Code != Described) || !Names(f.Names) {
 		return nil, ErrOptions
 	}
-	for _, n := range f.Names {
-		if !hint(n.Reveal()) {
-			return nil, ErrOptions
-		}
-	}
 	return &f, nil
+}
+
+// Names reports whether all are names, and not too many.
+func Names(all []content.Text) bool {
+	return len(all) <= maxHints && !slices.ContainsFunc(all, func(n content.Text) bool { return !hint(n.Reveal()) })
 }
 
 func or[T comparable](v, otherwise T) T {

@@ -42,9 +42,12 @@ type Source struct {
 	Kind    Kind
 	Text    content.Text
 	Options *Options
-	// Allow, when set, is asked before anything is sent to the summariser,
-	// and its error ends the request.
-	Allow func(*config.Destination) error
+	// NoMilestone leaves out progress that needn't be heard.
+	NoMilestone bool
+	// Consents are what the user has agreed to, as config.Profile.Consent.
+	// Without its own, a summariser that sends data off this machine isn't
+	// used, and the request ends with provider.ErrConsent.
+	Consents []string
 }
 
 // Speech is what to say.
@@ -66,7 +69,8 @@ type Speaker struct{ calling *provider.Caller }
 func New(calling *provider.Caller) *Speaker { return &Speaker{calling: calling} }
 
 // Prepare says what is to be said of src, with set's selected summariser.
-// It never tries another. Its error is ErrKind, ErrOptions, Allow's or ctx's.
+// It never tries another. Its error is ErrKind, ErrOptions,
+// provider.ErrConsent or ctx's.
 func (s *Speaker) Prepare(ctx context.Context, set *provider.Set, src *Source) (*Speech, error) {
 	o, err := src.Options.filled()
 	if err != nil {
@@ -138,7 +142,7 @@ func (s *Speaker) progress(ctx context.Context, set *provider.Set, src *Source, 
 		return &Speech{Class: d.Class(speakable.None), Text: d.Notices()}, nil
 	}
 	quiet := &Speech{Class: speakable.None}
-	if d.Prose.Empty() || speakable.Intends(d.Prose) {
+	if src.NoMilestone || d.Prose.Empty() || speakable.Intends(d.Prose) {
 		return quiet, nil
 	}
 	answer, err := s.ask(ctx, set, src, milestonePrompt(d, o))
@@ -158,16 +162,10 @@ func (s *Speaker) progress(ctx context.Context, set *provider.Set, src *Source, 
 // errUnusable is an answer that broke the rules.
 var errUnusable = &provider.Error{Kind: config.Summary, Reason: provider.ReasonBadResponse}
 
-// refusal is Allow's error, which isn't the model's failure.
-type refusal struct{ error }
-
-func (r refusal) Unwrap() error { return r.error }
-
 // fallBack is speech with text in place of the model's words, unless the
 // request is over or was refused.
 func fallBack(speech *Speech, err error, text content.Text) (*Speech, error) {
-	var refused refusal
-	if errors.Is(err, context.Canceled) || errors.As(err, &refused) {
+	if errors.Is(err, context.Canceled) || errors.Is(err, provider.ErrConsent) {
 		return nil, err
 	}
 	speech.Text, speech.Fallback = text, provider.ReasonOf(err)
@@ -183,10 +181,8 @@ func (s *Speaker) ask(ctx context.Context, set *provider.Set, src *Source, p *pr
 	if err != nil {
 		return content.Text{}, err
 	}
-	if src.Allow != nil {
-		if err := src.Allow(profile.Destination()); err != nil {
-			return content.Text{}, refusal{err}
-		}
+	if !profile.Agreed(src.Consents) {
+		return content.Text{}, provider.ErrConsent
 	}
 	var answer content.Text
 	err = s.calling.Call(profile, func() (err error) {

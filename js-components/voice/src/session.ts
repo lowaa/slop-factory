@@ -4,6 +4,7 @@ import { INPUT_RATE, toBytes } from "./pcm.ts";
 import { Recent } from "./recent.ts";
 import {
   type Doubt,
+  type Listening,
   type Mode,
   type OpenReason,
   type PlaybackEndReason,
@@ -81,6 +82,7 @@ export class VoiceSession {
   #hearing: number | undefined;
   // Hands-free alone.
   #sensitivity: Sensitivity = "normal";
+  #listening: Listening | undefined;
   // A dictation has been ended, and the server hasn't said so yet.
   #ending = false;
   readonly #recent = new Recent(OVERLAP_SAMPLES);
@@ -166,14 +168,20 @@ export class VoiceSession {
     if (this.#options.mode === "hands_free") link.send({ kind: "set_sensitivity", sensitivity: this.#sensitivity });
   }
 
+  // setListening is how to hear what is said from the next utterance on.
+  setListening(listening: Listening) {
+    this.#listening = listening;
+    for (const link of [this.#current, this.#next]) link?.send({ kind: "set_listening", ...listening });
+  }
+
   // speak says what matters of text after whatever is already being said, and
   // once the user has finished talking.
-  speak(text: string, voice = "", { source = "reply", options = {} }: Partial<Omit<Speech, "text">> = {}): string {
+  speak(text: string, voice = "", { source = "reply", options = {}, ...rest }: Partial<Omit<Speech, "text">> = {}): string {
     // Not a UUID: a browser makes those only on a secure page.
     const playbackId = `playback-${++this.#spoken}`;
     if (this.#current) {
       this.#playbacks.set(playbackId, { link: this.#current, received: 0, played: 0, sent: false });
-      this.#current.send({ kind: "speak", playbackId, voice, source, text, options });
+      this.#current.send({ kind: "speak", playbackId, voice, source, text, options, ...rest });
     } else {
       // Later, as the caller doesn't know the id yet.
       queueMicrotask(() => this.#options.onPlaybackEnded?.({ playbackId, reason: "failed", failure: "disconnected", silentInMs: 0 }));
@@ -207,6 +215,7 @@ export class VoiceSession {
       onEnd: (link, error) => this.#linkEnded(link, error),
     });
     if (this.#sensitivity !== "normal") this.#tellSensitivity(this.#next); // which a stream begins with
+    if (this.#listening) this.#next.send({ kind: "set_listening", ...this.#listening });
   }
 
   // safeToSwitch: a stream can't take over an utterance or a playback that

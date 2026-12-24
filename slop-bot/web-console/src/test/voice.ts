@@ -1,5 +1,8 @@
-import { ReadinessWatch, type MicrophoneOptions, type Readiness } from "@slop-factory/voice";
+import { MemoryStore, type KeyValueStore } from "@slop-factory/storage";
+import { ReadinessWatch, type Choices, type MicrophoneOptions, type Readiness } from "@slop-factory/voice";
 import { TestPlayer, TestTransport } from "@slop-factory/voice/testing";
+
+import { SettingsStore } from "../voice/settings_store";
 import type { ChatQuery, ChatState, FollowEvent, NewChat, Prompt, Snapshot, VoiceChat, VoiceMessage } from "../voice/voice_chat";
 import { VoiceDesk } from "../voice/voice_desk";
 
@@ -119,11 +122,19 @@ export class VoiceBench {
   tickets: Record<string, string> = { 7: "Fix the sweep" };
   // What the desk asked its page to show.
   readonly shown: string[] = [];
+  // What Slop Voice offers, and the device's clock.
+  choices: Choices = { choices: [], defaults: { options: {} } };
+  now = new Date(2026, 0, 1, 12);
+  readonly settings: SettingsStore;
+  // The transport's own unless a test takes longer.
+  renewAfterMs?: number;
 
-  constructor() {
+  constructor(store: KeyValueStore = new MemoryStore()) {
+    this.settings = new SettingsStore(store);
+    this.transport.choices = () => Promise.resolve(this.choices);
     this.transport.readiness = () => Promise.resolve(this.readiness);
     this.desk = new VoiceDesk({
-      chat: this.chat, transport: this.transport, readiness: new ReadinessWatch(this.transport),
+      chat: this.chat, transport: this.transport, settings: this.settings, now: () => this.now, readiness: new ReadinessWatch(this.transport),
       ticket: id => Promise.resolve(this.tickets[id] ? { title: this.tickets[id] } : "missing"),
       repositories: () => Promise.resolve(["slop-factory", "sample"]),
       speaker: () => {
@@ -169,7 +180,7 @@ export class VoiceBench {
 
   async connect() {
     this.said = 0;
-    await this.stream.ready();
+    await this.stream.ready(this.renewAfterMs);
     await settle();
   }
 

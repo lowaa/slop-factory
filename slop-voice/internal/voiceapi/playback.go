@@ -12,22 +12,25 @@ import (
 	pb "github.com/lowaa/slop-factory/slop-voice/api/gen/slopvoice/v1"
 	"github.com/lowaa/slop-factory/slop-voice/internal/content"
 	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
+	"github.com/lowaa/slop-factory/slop-voice/internal/session"
 	"github.com/lowaa/slop-factory/slop-voice/internal/speakable"
 	"github.com/lowaa/slop-factory/slop-voice/internal/summary"
 )
 
 const (
-	maxPlaybackID = 64
+	maxPlaybackID     = 64
+	maxPronunciations = 50
 	// speechChunk is a tenth of a second.
 	speechChunk = outputRate / 10 * content.BytesPerSample
 )
 
 // playback is one thing being said, or waiting to be.
 type playback struct {
-	id, voice string
-	source    *summary.Source
-	ctx       context.Context
-	cancel    context.CancelFunc
+	id     string
+	asked  *pb.Speak
+	source *summary.Source
+	ctx    context.Context
+	cancel context.CancelFunc
 	// over is set before its PlaybackEnded is queued, except for FINISHED:
 	// audio still queued then is dropped, not sent.
 	over atomic.Bool
@@ -84,7 +87,7 @@ func (ps *playbacks) add(s *pb.Speak) error {
 	if id == "" || len(id) > maxPlaybackID || source == nil {
 		return errBadMessage
 	}
-	p := &playback{id: id, voice: s.GetVoice(), source: source}
+	p := &playback{id: id, asked: s, source: source}
 	p.ctx, p.cancel = context.WithCancel(ps.c.ctx)
 	ps.mu.Lock()
 	taken, full := ps.live[id] != nil, len(ps.live) >= maxPending
@@ -227,6 +230,9 @@ func (ps *playbacks) say(p *playback) error {
 		return err
 	}
 	defer set.Release()
+	if len(p.asked.GetPronunciations()) > maxPronunciations {
+		return summary.ErrOptions
+	}
 	speech, err := ps.prepare(p, set)
 	if err != nil {
 		return err
@@ -237,7 +243,9 @@ func (ps *playbacks) say(p *playback) error {
 	if speech.Class == speakable.None {
 		return nil
 	}
-	reply, err := ps.c.session.Speak(set, "", &provider.Speech{Text: speech.Text, Voice: p.voice})
+	reply, err := ps.c.session.Speak(set, &session.Choice{Profile: p.asked.GetProfile(), Consents: p.asked.GetConsents()}, &provider.Speech{
+		Text: speech.Text, Voice: p.asked.GetVoice(), Rate: p.asked.GetRate(), Pronunciations: p.asked.GetPronunciations(),
+	})
 	if err != nil {
 		return err
 	}

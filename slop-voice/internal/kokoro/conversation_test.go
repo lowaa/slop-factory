@@ -120,7 +120,7 @@ synthesis:
 
 func (k *talk) hears(t *testing.T) string {
 	t.Helper()
-	u, err := k.session.Listen(k.service, "")
+	u, err := k.session.Listen(k.service, nil)
 	require.NoError(t, err)
 	require.NoError(t, u.Write([]byte{1, 2}))
 	text, err := u.Transcribe(t.Context())
@@ -130,7 +130,7 @@ func (k *talk) hears(t *testing.T) string {
 
 func (k *talk) speak(t *testing.T, text string) *session.Reply {
 	t.Helper()
-	r, err := k.session.Speak(k.service, "", &provider.Speech{Text: content.NewText(text)})
+	r, err := k.session.Speak(k.service, nil, &provider.Speech{Text: content.NewText(text)})
 	require.NoError(t, err)
 	return r
 }
