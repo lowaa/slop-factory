@@ -61,7 +61,7 @@ func (m *Manager) retryTimedOutStart(ctx context.Context, t *tickets.Ticket, cau
 				m.opts.Logger.Warn("agents: releasing the claim of a ticket whose start timed out", "ticket", t.ID, "err", err)
 			}
 			m.opts.Logger.Info("agents: a ticket's start timed out, and will be tried again",
-				"ticket", t.ID, "tries", tries, "wait", startRetryWait(tries), "err", cause)
+				"ticket", t.ID, "count", tries, "retry_in", startRetryWait(tries), "err", cause)
 			return fmt.Errorf("%w: ticket %s, try %d of %d: %w", errStartTimedOut, t.ID, tries, MaxStartTimeouts, cause)
 		}
 	}
