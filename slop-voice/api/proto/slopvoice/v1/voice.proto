@@ -188,6 +188,7 @@ message Speak {
     ReplySource reply = 2;
     ProgressSource progress = 4;
     ApprovalSource approval = 5;
+    AnnouncementSource announcement = 7;
   }
   // Blank for the default voice.
   string voice = 3;
@@ -209,6 +210,13 @@ message ProgressSource {
 // ApprovalSource is an agent waiting to be allowed something. The text says
 // what, in the page's words.
 message ApprovalSource {
+  string text = 1;
+}
+
+// AnnouncementSource is the page's own short words, such as which chat is open
+// now, said as they are. Never an agent's: nothing here looks for a warning
+// that was cut off.
+message AnnouncementSource {
   string text = 1;
 }
 
@@ -270,6 +278,7 @@ enum SpeechClass {
   SPEECH_CLASS_WARNING = 5;
   SPEECH_CLASS_MILESTONE = 6;
   SPEECH_CLASS_REPLY = 7;
+  SPEECH_CLASS_ANNOUNCEMENT = 8;
 }
 
 // SpeechPrepared comes before a playback's audio. A page that doesn't want

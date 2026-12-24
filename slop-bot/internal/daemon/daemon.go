@@ -238,6 +238,9 @@ func (d *Daemon) open(ctx context.Context) error {
 	if d.state, err = state.Open(ctx, &state.Options{Path: o.Paths.StateDB(), Logger: o.Logger, Clock: o.Clock}); err != nil {
 		return err
 	}
+	if err := d.compactLeadSweeps(ctx); err != nil {
+		return err
+	}
 	d.artifacts, err = artifact.Open(ctx, &artifact.Options{Paths: o.Paths, Logger: o.Logger, Clock: o.Clock, Agents: d.state.Agents,
 		MaxBytes: o.Config.Artifacts.MaxBytes, TotalBytes: o.Config.Artifacts.TotalBytes})
 	if err != nil {
