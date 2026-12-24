@@ -28,6 +28,7 @@ type notes interface {
 	unknown(kind string)
 	hold(msg *harness.Message)
 	retry()
+	emit(evs []harness.Event)
 }
 
 // Wire is the codec's handle on the process: writes are serialised, so a
@@ -102,9 +103,27 @@ func (w *Wire) Retry() {
 	}
 }
 
+// Emit hands the conversation events a codec makes on its own, between
+// lines: a prompt's answer timed out with no record from the harness to
+// decode. It is applied as a step of its own, in order with the lines.
+func (w *Wire) Emit(evs ...harness.Event) {
+	if w != nil && w.notes != nil && len(evs) > 0 {
+		w.notes.emit(evs)
+	}
+}
+
 // NewWire wraps w, writing in WriteLine itself. Codec tests use it to
 // capture what a codec writes.
 func NewWire(w io.Writer) *Wire { return &Wire{w: w} }
+
+// Done is closed once a queued Wire has stopped writing (closed, aborted or
+// detached); nil for NewWire's, whose writes are immediate.
+func (w *Wire) Done() <-chan struct{} {
+	if w == nil {
+		return nil
+	}
+	return w.stopped
+}
 
 // Observer hears what a codec reports, for a codec test to check. A nil
 // func ignores its report.
@@ -112,6 +131,7 @@ type Observer struct {
 	Version, Unknown func(string)
 	Hold             func(*harness.Message)
 	Retry            func()
+	Emit             func([]harness.Event)
 }
 
 func (o *Observer) version(v string) {
@@ -135,6 +155,12 @@ func (o *Observer) hold(msg *harness.Message) {
 func (o *Observer) retry() {
 	if o.Retry != nil {
 		o.Retry()
+	}
+}
+
+func (o *Observer) emit(evs []harness.Event) {
+	if o.Emit != nil {
+		o.Emit(evs)
 	}
 }
 

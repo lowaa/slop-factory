@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -69,6 +70,10 @@ type Harness struct {
 	// `slop-bot hook pre-tool`. The extension is written beside the
 	// briefing file, outside the worktree.
 	PreToolHook []string
+	// PromptTimeout bounds how long pi takes to answer a prompt (its
+	// response record, before any model work) before the turn fails. Zero
+	// uses DefaultPromptTimeout.
+	PromptTimeout time.Duration
 }
 
 //go:embed merge_guard.ts
@@ -235,5 +240,11 @@ func (h *Harness) newCodec(id string, resumed bool) *codec {
 func (h *Harness) bareCodec() *codec {
 	c := newCodec("", false, h.Logger)
 	c.answered = h.answered
+	if h.Clock != nil {
+		c.clock = h.Clock
+	}
+	if h.PromptTimeout > 0 {
+		c.promptTimeout = h.PromptTimeout
+	}
 	return c
 }

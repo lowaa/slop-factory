@@ -34,9 +34,13 @@ type snapshot struct {
 func (c *codec) Snapshot() (json.RawMessage, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	prompts := make(map[string]*harness.Message, len(c.prompts))
+	for id, p := range c.prompts {
+		prompts[id] = p.msg
+	}
 	return json.Marshal(&snapshot{
 		ID: c.id, Request: c.request.Load(), InRun: c.inRun, Compacting: c.compacting,
-		Usage: c.usage, Failure: c.failure, Prompts: c.prompts,
+		Usage: c.usage, Failure: c.failure, Prompts: prompts,
 	})
 }
 
@@ -55,10 +59,10 @@ func (c *codec) Restore(state json.RawMessage) ([]harness.Event, error) {
 	defer c.mu.Unlock()
 	c.id, c.inRun, c.compacting, c.usage, c.failure = s.ID, s.InRun, s.Compacting, s.Usage, s.Failure
 	c.request.Store(s.Request)
-	c.prompts = map[string]*harness.Message{}
+	c.prompts = map[string]*pendingPrompt{}
 	for id, m := range s.Prompts {
 		if m != nil {
-			c.prompts[id] = m
+			c.prompts[id] = &pendingPrompt{msg: m}
 		}
 	}
 	return nil, nil

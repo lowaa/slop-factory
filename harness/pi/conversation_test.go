@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/lowaa/go-server-kit/clock"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -34,7 +35,12 @@ type piConv struct {
 
 func startConv(t *testing.T) *piConv {
 	t.Helper()
-	conv, p := rpctest.Start(t, &rpcdriver.Options{Codec: testCodec()}, func(p *rpctest.Peer) {
+	return startConvWith(t, testCodec(), clock.Real{})
+}
+
+func startConvWith(t *testing.T, c *codec, clk clock.Clock) *piConv {
+	t.Helper()
+	conv, p := rpctest.Start(t, &rpcdriver.Options{Codec: c, Clock: clk}, func(p *rpctest.Peer) {
 		var cmd command
 		p.RecvJSON(&cmd)
 		require.Equal(t, "get_state", cmd.Type)

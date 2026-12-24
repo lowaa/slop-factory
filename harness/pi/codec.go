@@ -12,13 +12,21 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
+	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/harness"
 	"github.com/lowaa/slop-factory/harness/rpcdriver"
 )
 
 // handshakeID is the get_state request Open waits on.
 const handshakeID = "slop-bot-handshake"
+
+// DefaultPromptTimeout is how long pi gets to answer a prompt (its response
+// record) before the turn fails. pi answers from its own event loop before
+// any model work, so this can be short: a slow local model start is not an
+// unanswered prompt and must not be killed.
+const DefaultPromptTimeout = 20 * time.Second
 
 // ErrEmptySession is a resume that found no conversation: pi made a new,
 // empty session in its place.
@@ -40,12 +48,17 @@ type codec struct {
 	toolFree bool
 	log      *slog.Logger
 	request  atomic.Int64
+	clock    clock.Clock
+	// promptTimeout bounds pi's answer to a prompt; zero is
+	// DefaultPromptTimeout.
+	promptTimeout time.Duration
 
 	mu sync.Mutex
 	// prompts are the messages whose prompt awaits its response, by request
 	// id, so a rejected or handled one can be told apart from other
-	// commands' and a rejected one can be held (Wire.Hold).
-	prompts map[string]*harness.Message
+	// commands' and a rejected one can be held (Wire.Hold). A prompt whose
+	// answer doesn't arrive in promptTimeout is deleted and its turn failed.
+	prompts map[string]*pendingPrompt
 
 	// The rest is touched only by Decode, which rpcdriver calls from a single
 	// goroutine.
@@ -59,10 +72,33 @@ type codec struct {
 	failure string
 }
 
+// pendingPrompt is a prompt awaiting pi's response, with the timer that
+// fails its turn if the response doesn't come.
+type pendingPrompt struct {
+	msg     *harness.Message
+	done    chan struct{}
+	timer   clock.Ticker
+	stopOne sync.Once
+}
+
+func (p *pendingPrompt) stop() {
+	p.stopOne.Do(func() {
+		if p.timer != nil {
+			p.timer.Stop()
+		}
+		if p.done != nil {
+			close(p.done)
+		}
+	})
+}
+
 // newCodec is pi's codec for session id. answered, Harness.answered, is
 // set by the Harness.
 func newCodec(id string, resumed bool, log *slog.Logger) *codec {
-	return &codec{id: id, resumed: resumed, log: log, prompts: map[string]*harness.Message{}}
+	return &codec{
+		id: id, resumed: resumed, log: log, clock: clock.Real{},
+		promptTimeout: DefaultPromptTimeout, prompts: map[string]*pendingPrompt{},
+	}
 }
 
 func (c *codec) nextID() string { return "slop-bot-" + strconv.FormatInt(c.request.Add(1), 10) }
@@ -200,7 +236,8 @@ func (c *codec) Send(_ context.Context, w *rpcdriver.Wire, msg *harness.Message,
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	id := c.nextID()
-	c.prompts[id] = msg
+	p := &pendingPrompt{msg: msg}
+	c.prompts[id] = p
 	var images []imageInput
 	for _, f := range msg.Files {
 		if f.Delivery == harness.Native {
@@ -211,7 +248,60 @@ func (c *codec) Send(_ context.Context, w *rpcdriver.Wire, msg *harness.Message,
 		delete(c.prompts, id)
 		return err
 	}
+	c.armPrompt(id, p, w)
 	return nil
+}
+
+// armPrompt starts p's response timer. It runs under c.mu.
+func (c *codec) armPrompt(id string, p *pendingPrompt, w *rpcdriver.Wire) {
+	timeout := c.promptTimeout
+	if timeout <= 0 {
+		timeout = DefaultPromptTimeout
+	}
+	clk := c.clock
+	if clk == nil {
+		clk = clock.Real{}
+	}
+	p.done = make(chan struct{})
+	p.timer = clk.NewTicker(timeout)
+	go c.watchPrompt(id, p, w, timeout)
+}
+
+// Restored implements rpcdriver.WireRestorer: a prompt carried over a
+// handoff was awaiting an answer with no timer, so arm it on the new wire.
+func (c *codec) Restored(w *rpcdriver.Wire) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for id, p := range c.prompts {
+		if p.timer == nil {
+			c.armPrompt(id, p, w)
+		}
+	}
+}
+
+// watchPrompt fails the prompt's turn if pi doesn't answer it within the
+// timeout: pi has read the request but never sent its response, so no record
+// will fail the turn and rpcdriver would wait for ever. The ticker is
+// stopped when the response arrives (pendingPrompt.stop) or the wire ends.
+func (c *codec) watchPrompt(id string, p *pendingPrompt, w *rpcdriver.Wire, timeout time.Duration) {
+	defer p.timer.Stop()
+	select {
+	case <-p.done:
+		return
+	case <-w.Done():
+		return
+	case <-p.timer.C():
+	}
+	c.mu.Lock()
+	cur, awaiting := c.prompts[id]
+	if !awaiting || cur != p {
+		c.mu.Unlock()
+		return
+	}
+	delete(c.prompts, id)
+	c.mu.Unlock()
+	c.log.Warn("pi: prompt timed out", "id", id, "timeout", timeout)
+	w.Emit(noRun(harness.TurnFailed, fmt.Sprintf("pi did not answer prompt %s within %s", id, timeout))...)
 }
 
 // Interrupt sends abort: pi kills the running tool, ends the run with
@@ -425,7 +515,7 @@ func (c *codec) compactionEnd(r *record, w *rpcdriver.Wire) []harness.Event {
 // the message was meant to start.
 func (c *codec) response(r *record, w *rpcdriver.Wire) []harness.Event {
 	c.mu.Lock()
-	msg, isPrompt := c.prompts[r.ID]
+	p, isPrompt := c.prompts[r.ID]
 	delete(c.prompts, r.ID)
 	c.mu.Unlock()
 	if !isPrompt {
@@ -434,6 +524,8 @@ func (c *codec) response(r *record, w *rpcdriver.Wire) []harness.Event {
 		}
 		return nil
 	}
+	p.stop()
+	msg := p.msg
 	var d disposition
 	_ = json.Unmarshal(r.Data, &d) // absent on failure
 	if c.answered != nil {

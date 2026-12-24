@@ -414,6 +414,37 @@ func TestAPermissionRequestPendingAtALetGoIsTheNextDaemons(t *testing.T) {
 	assert.Contains(t, summary(next(t, d)), ":answered", "the answer reached the harness")
 }
 
+// wireRestorerCodec is countingCodec that also takes the new wire after
+// Restore, as a codec with carried timers does.
+type wireRestorerCodec struct {
+	countingCodec
+	restored chan *rpcdriver.Wire
+}
+
+func (c *wireRestorerCodec) Restored(w *rpcdriver.Wire) { c.restored <- w }
+
+func TestAdoptGivesARestoredCodecItsWire(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	o := r.options()
+	o.Codec = &wireRestorerCodec{}
+	c := r.startWith(o)
+	nextIs(t, c, "ready")
+	require.NoError(t, c.Close())
+	rest(t, c)
+
+	restored := make(chan *rpcdriver.Wire, 1)
+	adopt := adapter.Adopter(r.base, &registry.Descriptor{Name: "test"}, "test", func() *wireRestorerCodec {
+		return &wireRestorerCodec{restored: restored}
+	})
+	conv, err := adopt(ctx(t), agent, "")
+	require.NoError(t, err)
+	d := conv.(*rpcdriver.Conversation)
+	t.Cleanup(func() { _ = d.Stop(context.Background(), true) })
+	nextIs(t, d, "ready")
+	assert.NotNil(t, <-restored)
+}
+
 // plainCodec is countingCodec without Snapshotter: its state can't be
 // carried.
 type plainCodec struct{ c countingCodec }

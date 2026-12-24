@@ -33,6 +33,14 @@ type Snapshotter interface {
 	Restore(state json.RawMessage) ([]harness.Event, error)
 }
 
+// WireRestorer is a Snapshotter whose restored state needs the new
+// conversation's Wire: carried pending work, such as a prompt's response
+// timer, reports on the wire. Adopt calls it after Restore and before reading
+// starts.
+type WireRestorer interface {
+	Restored(w *Wire)
+}
+
 // Handoff is what a daemon letting go of a session leaves the next one:
 // how far into stdout it had dealt with, and the driver's state at that
 // point.
@@ -183,6 +191,9 @@ func Adopt(ctx context.Context, opts *Options, proc Process, h *Handoff) (*Conve
 		opts = &o
 	}
 	c := newConversation(opts, proc)
+	if wr, ok := opts.Codec.(WireRestorer); ok {
+		wr.Restored(c.wire)
+	}
 	c.start, c.pos = h.Offset, h.Offset
 	c.id, c.interrupted, c.late = st.ID, st.Interrupted, st.Late
 	c.failureWait = st.FailureWait

@@ -52,3 +52,13 @@ func TestABrokenWireReportsTheWriteError(t *testing.T) {
 	w.mu.Unlock()
 	assert.ErrorIs(t, w.WriteLine([]byte("next")), io.ErrClosedPipe)
 }
+
+func TestAWireWithNoNotesIgnoresEmitAndDone(t *testing.T) {
+	t.Parallel()
+	var nilWire *Wire
+	assert.Nil(t, nilWire.Done())
+	nilWire.Emit()
+	w := NewWire(io.Discard)
+	assert.Nil(t, w.Done(), "an immediate wire writes at once, so it has no stop to wait on")
+	w.Emit()
+}

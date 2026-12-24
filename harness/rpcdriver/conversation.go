@@ -164,6 +164,27 @@ func (c *Conversation) release() {
 	}
 }
 
+// emit applies events the codec made between lines (Wire.Emit), in step
+// with Decode: it takes permMu as a line does, so the turn state and the
+// held messages are seen the same way. It is ignored once the session is
+// let go of or its exit is being reported.
+func (c *Conversation) emit(evs []harness.Event) {
+	if len(evs) == 0 {
+		return
+	}
+	c.permMu.Lock()
+	if c.detached || c.ending || c.fatal != nil {
+		c.permMu.Unlock()
+		return
+	}
+	resend := c.deliver(evs)
+	resend = c.denyStopping() || resend
+	c.permMu.Unlock()
+	if resend {
+		c.resend()
+	}
+}
+
 // deliver applies one line's events to the turn state and queues them for
 // the consumer, as one step under mu. The kit owns the bracketing, whatever
 // a codec reports: a TurnStarted inside a turn is dropped, a TurnEnded with
