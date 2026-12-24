@@ -547,7 +547,7 @@ func (m *Manager) withAttachMarker(ctx context.Context, wt *Worktree, branch str
 func (m *Manager) refuseCheckedOutBranch(regs []*registration, wt *Worktree, branch string) error {
 	for _, reg := range regs {
 		if reg.branch == branch && reg.path != wt.Path {
-			return fmt.Errorf("%w: branch %s is already checked out in %s", ErrBranchRefused, branch, reg.path)
+			return fmt.Errorf("%w: branch %s is already checked out in %s", ErrBranchRefused, branch, m.holderDescription(reg.path))
 		}
 	}
 	return nil

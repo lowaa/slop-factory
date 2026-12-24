@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -51,6 +52,21 @@ func (m *Manager) Scan(ctx context.Context) ([]*Worktree, error) {
 		out = append(out, &Worktree{Ticket: ticket, Repo: repo, RepoPath: r.Path, Path: path, Branch: reg.branch})
 	}
 	return out, nil
+}
+
+// holderDescription names the worktree holding a branch: its path, plus
+// the ticket when the holder is a slop-bot workspace worktree, whose
+// directory is t<ticket>-<repo> directly under the workspace. Anything
+// else (the main checkout, a hand-made worktree, a rebase admin dir) is
+// named by path alone: a ticket is never guessed from a name that merely
+// looks like one outside the workspace.
+func (m *Manager) holderDescription(path string) string {
+	if filepath.Dir(path) == m.workspace {
+		if ticket, _, ok := parseDirName(filepath.Base(path)); ok {
+			return fmt.Sprintf("%s (ticket %s)", path, ticket)
+		}
+	}
+	return path
 }
 
 // parseDirName is DirName backwards. A path-safe ticket id has no '-', so
