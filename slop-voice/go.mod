@@ -5,7 +5,7 @@ go 1.27.5
 require (
 	connectrpc.com/connect/v2 v2.2.0
 	github.com/lowaa/go-server-kit v0.12.0
-	github.com/lowaa/slop-factory/harness v0.0.0-20261223232842-93032b8c294e
+	github.com/lowaa/slop-factory/harness v0.0.0-20261224001835-b0de3214a797
 	github.com/spf13/cobra v1.10.2
 	github.com/stretchr/testify v1.12.1
 	go.yaml.in/yaml/v3 v3.0.6
@@ -27,7 +27,7 @@ require (
 	github.com/go-logr/stdr v1.2.2 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
-	github.com/lowaa/slop-factory/ticketing v0.0.0-20261223234538-1c6afc5ae969 // indirect
+	github.com/lowaa/slop-factory/ticketing v0.0.0-20261224001806-e306ef6cf771 // indirect
 	github.com/spf13/pflag v1.1.0 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
 	go.opentelemetry.io/otel v1.47.0 // indirect
