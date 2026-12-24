@@ -172,10 +172,37 @@ func (tr *ticketRoutes) create(r *control.Request, in *api.NewTicket) (*api.Tick
 	if err != nil {
 		return nil, err
 	}
+	if err := tr.ensureCreatedWorkflow(r.Context(), t, wf); err != nil {
+		return nil, err
+	}
 	out := tr.views.ticket(t)
 	one := []api.Ticket{*out}
 	tr.views.withWorkflow(r.Context(), one)
 	return &one[0], nil
+}
+
+// ensureCreatedWorkflow makes sure a ticket filed with a workflow row has it.
+// A current server writes it inside Create; an older slop-tickets ignores the
+// field, so read it back and file it with EnsureWorkflow (as the user) to
+// avoid a rowless ticket. A failed fallback fails the request clearly rather
+// than returning a ticket without its row.
+func (tr *ticketRoutes) ensureCreatedWorkflow(ctx context.Context, t *tickets.Ticket, wf *tickets.Workflow) error {
+	if wf == nil {
+		return nil
+	}
+	got, err := tr.flow.Of(ctx, t.ID)
+	if err != nil {
+		return err
+	}
+	if got != nil {
+		return nil
+	}
+	w := *wf
+	w.Ticket = t.ID
+	if _, err := tr.flow.Ensure(ctx, &w); err != nil {
+		return fmt.Errorf("tickets: ticket %s was filed without its workflow row; upgrade slop-tickets: %w", t.ID, err)
+	}
+	return nil
 }
 
 // newWorkflow is the workflow row filed with a ticket when the workflow is
@@ -213,8 +240,6 @@ func (tr *ticketRoutes) workflowLinks(r *control.Request, by ident.Principal, pa
 	par = ident.TicketID(parent)
 	if !by.IsUser() && by.Ticket != "" {
 		par, epic = by.Ticket, by.Ticket
-	} else if par != "" && !by.IsUser() {
-		epic = by.Ticket
 	}
 	if par == "" {
 		return par, epic, ""

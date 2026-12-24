@@ -2,8 +2,12 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
 	"testing"
 	"testing/fstest"
 
@@ -12,9 +16,12 @@ import (
 
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
+	"github.com/lowaa/slop-factory/slop-bot/internal/ticketsvc"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/local"
 	"github.com/lowaa/slop-factory/ticketing/sqlitex"
@@ -235,3 +242,80 @@ func migrationsBeforeLast(t *testing.T) fs.FS {
 }
 
 func statusPtr(s tickets.Status) *tickets.Status { return &s }
+
+// oldTickets is a slop-tickets server from before NewTicket carried Workflow:
+// it drops the field on Create, and can be made to fail the fallback.
+type oldTickets struct {
+	tickets.TicketingSystem
+	failGet    error
+	failEnsure error
+}
+
+func (o oldTickets) Create(ctx context.Context, by ident.Principal, nt *tickets.NewTicket) (*tickets.Ticket, error) {
+	c := *nt
+	c.Workflow = nil
+	return o.TicketingSystem.Create(ctx, by, &c)
+}
+
+func (o oldTickets) GetWorkflow(ctx context.Context, id ident.TicketID) (*tickets.Workflow, error) {
+	if o.failGet != nil {
+		return nil, o.failGet
+	}
+	return o.TicketingSystem.GetWorkflow(ctx, id)
+}
+
+func (o oldTickets) EnsureWorkflow(ctx context.Context, by ident.Principal, w *tickets.Workflow) (*tickets.Workflow, error) {
+	if o.failEnsure != nil {
+		return nil, o.failEnsure
+	}
+	return o.TicketingSystem.EnsureWorkflow(ctx, by, w)
+}
+
+type staticConfig struct{ c *config.Config }
+
+func (s staticConfig) Current() *config.Config { return s.c }
+
+func oldServerRoutes(srv tickets.TicketingSystem) *ticketRoutes {
+	agentsUrgent := true
+	cfg := &config.Config{DefaultHarness: "claude-code", AgentsMaySetUrgent: &agentsUrgent,
+		Harnesses: map[string]*config.HarnessConfig{"claude-code": {}}}
+	cfg.Workflow.Enabled = true
+	flow := teamflow.New(teamflow.Options{Tickets: srv})
+	svc := ticketsvc.New(&ticketsvc.Options{Tickets: srv, Config: staticConfig{cfg}, User: "ada", Workflow: flow})
+	return &ticketRoutes{svc: svc, views: &views{svc: svc, workflow: flow}, flow: flow, cfg: staticConfig{cfg}}
+}
+
+func TestCreateRouteFilesTheWorkflowRowWhenAnOldServerDropsIt(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	sys, err := local.Open(ctx, &local.Options{
+		Path: filepath.Join(t.TempDir(), "tickets.db"), Config: tickets.Config{AgentsMaySetUrgent: true},
+		Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{},
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sys.Close() })
+
+	// The old server drops NewTicket.Workflow on Create; the route reads the
+	// row back, finds it missing, and files it with EnsureWorkflow.
+	old := oldTickets{TicketingSystem: sys}
+	tr := oldServerRoutes(old)
+	r := &control.Request{Request: httptest.NewRequest(http.MethodPost, "/", nil), By: ident.UserPrincipal()}
+	tk, err := tr.create(r, &api.NewTicket{Title: "task", Kind: "task"})
+	require.NoError(t, err)
+	got, err := sys.GetWorkflow(ctx, ident.TicketID(tk.ID))
+	require.NoError(t, err)
+	assert.Equal(t, tickets.StageDevReady, got.Stage)
+	assert.Equal(t, tickets.WorkflowTask, got.Ctx.Kind)
+
+	// If the fallback itself fails, the request fails clearly, not silently.
+	failing := oldTickets{TicketingSystem: sys, failEnsure: errors.New("old server has no workflow route")}
+	tr = oldServerRoutes(failing)
+	_, err = tr.create(r, &api.NewTicket{Title: "task 2", Kind: "task"})
+	require.ErrorContains(t, err, "upgrade slop-tickets")
+
+	// A failed read of the row also fails the request.
+	readFailing := oldTickets{TicketingSystem: sys, failGet: errors.New("read failed")}
+	tr = oldServerRoutes(readFailing)
+	_, err = tr.create(r, &api.NewTicket{Title: "task 3", Kind: "task"})
+	require.ErrorContains(t, err, "read failed")
+}

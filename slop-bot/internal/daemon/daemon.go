@@ -301,6 +301,9 @@ func (d *Daemon) checkLegacyWorkflowBeforeOpen(ctx context.Context) error {
 	if err != nil || len(ids) == 0 {
 		return err
 	}
+	// Only Get runs on this temporary backend, before state opens; it is
+	// closed before the daemon opens its own. Reads do not depend on the
+	// backend's machine or the GitHub login User, and there are no writes.
 	backend, err := backends.Open(ctx, &backends.Options{
 		Config: o.Config, Paths: o.Paths, Logger: o.Logger, Clock: o.Clock, User: d.user,
 		PendingWorkflow: func(context.Context, ident.TicketID) (bool, error) { return false, nil },
