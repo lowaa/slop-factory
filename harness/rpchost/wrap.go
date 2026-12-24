@@ -52,8 +52,10 @@ type wrapper struct {
 
 	// hold is the wrapper's own read-write end of stdin: while it is open,
 	// the FIFO always has a writer, so the copy never reads EOF between
-	// daemons. ctlEOF closes it.
+	// daemons. ctlEOF closes it. It is non-blocking so a wake write can
+	// never park the wrapper on a full FIFO.
 	hold     *os.File
+	holdMu   sync.Mutex
 	holdOnce sync.Once
 	// stdin is the copy from the stdin FIFO into the pipe the harness reads.
 	stdin *stdinCopy
@@ -74,7 +76,7 @@ func (w *wrapper) run() int {
 	go w.control(p)
 	stop := w.onHangup(p)
 	defer stop()
-	defer w.stdin.stop()
+	defer func() { w.stdin.stop(w.wakeStdin) }()
 	out, err := newSegWriter(w.l, w.max)
 	if err == nil {
 		// Only once the stream's first segment exists: the daemon reads
@@ -110,7 +112,7 @@ func (w *wrapper) start() (*agentproc.Process, error) {
 	}
 	// Read-write: on Linux and macOS a FIFO opened so never blocks, and
 	// counts as a writer.
-	if w.hold, err = os.OpenFile(w.l.path(stdinFIFO), os.O_RDWR, 0); err != nil {
+	if w.hold, err = os.OpenFile(w.l.path(stdinFIFO), os.O_RDWR|syscall.O_NONBLOCK, 0); err != nil {
 		return nil, err
 	}
 	if w.ctl, err = os.OpenFile(w.l.path(ctlFIFO), os.O_RDWR, 0); err != nil {
@@ -128,7 +130,7 @@ func (w *wrapper) start() (*agentproc.Process, error) {
 	// it never sees EOF and the copy never sees EPIPE.
 	_ = in.Close()
 	if err != nil {
-		stdin.stop()
+		stdin.stop(w.wakeStdin)
 		w.releaseAll()
 		return nil, err
 	}
@@ -143,9 +145,29 @@ func (w *wrapper) releaseAll() {
 
 func (w *wrapper) release() {
 	w.holdOnce.Do(func() {
+		w.holdMu.Lock()
+		defer w.holdMu.Unlock()
 		if w.hold != nil {
 			_ = w.hold.Close()
 		}
+	})
+}
+
+// wakeStdin puts one byte into the FIFO through the hold so the copy's
+// blocked read returns even if the session's directory has gone. It does
+// not block: a full FIFO already has data for the reader.
+func (w *wrapper) wakeStdin() {
+	w.holdMu.Lock()
+	defer w.holdMu.Unlock()
+	if w.hold == nil {
+		return
+	}
+	rc, err := w.hold.SyscallConn()
+	if err != nil {
+		return
+	}
+	_ = rc.Control(func(fd uintptr) {
+		_, _ = syscall.Write(int(fd), []byte{0})
 	})
 }
 

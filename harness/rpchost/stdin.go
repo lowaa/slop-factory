@@ -16,9 +16,8 @@ import (
 // what it reads into the pipe; the FIFO keeps its ordering, EOF and
 // between-daemon semantics, and only the wrapper touches it.
 type stdinCopy struct {
-	fifo string
-	in   *os.File // FIFO read end: plain blocking reads
-	out  *os.File // pipe write end: the harness reads the other end
+	in  *os.File // FIFO read end: plain blocking reads
+	out *os.File // pipe write end: the harness reads the other end
 
 	done     chan struct{} // closed when the copy goroutine has returned
 	stopCh   chan struct{} // closed to end the copy
@@ -44,7 +43,6 @@ func newStdinPipe(fifo string) (*stdinCopy, *os.File, error) {
 		return nil, nil, err
 	}
 	c := &stdinCopy{
-		fifo:   fifo,
 		in:     in,
 		out:    w,
 		done:   make(chan struct{}),
@@ -88,24 +86,17 @@ func (c *stdinCopy) closeOut() {
 }
 
 // stop ends the copy once the harness has gone, and waits for it so nothing
-// is left reading the FIFO or writing the pipe.
-func (c *stdinCopy) stop() {
+// is left reading the FIFO or writing the pipe. wake puts a byte into the
+// FIFO so a blocked read returns, and the copy drops it because stopCh is
+// closed; the wrapper passes a write through the hold it already owns, so
+// this works even once the session's directory has been removed.
+func (c *stdinCopy) stop(wake func()) {
 	c.stopOnce.Do(func() {
 		close(c.stopCh)
 		c.closeOut() // wakes a copy blocked writing to a pipe nobody reads
-		c.wakeRead() // wakes a copy blocked reading an empty FIFO
+		if wake != nil {
+			wake()
+		}
 		<-c.done
 	})
-}
-
-// wakeRead puts one byte into the FIFO so a blocked read returns: the copy
-// sees stopCh closed and drops it. A full FIFO already has data for the
-// reader, and no reader means there is no blocked read to wake.
-func (c *stdinCopy) wakeRead() {
-	fd, err := syscall.Open(c.fifo, syscall.O_WRONLY|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
-	if err != nil {
-		return
-	}
-	defer func() { _ = syscall.Close(fd) }()
-	_, _ = syscall.Write(fd, []byte{0})
 }

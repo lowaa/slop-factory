@@ -113,9 +113,7 @@ func TestTheStdinCopyKeepsAMessageAcrossADaemonRestart(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, in1.Close())
 
-	in2, err := os.OpenFile(w.l.path(stdinFIFO), os.O_WRONLY, 0)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = in2.Close() })
+	in2 := w.open(stdinFIFO)
 	_, err = in2.WriteString("lo\n")
 	require.NoError(t, err)
 
@@ -178,23 +176,36 @@ exit 0`), &WrapOptions{})
 	require.Error(t, writeErr, "the daemon's writer is not left blocked")
 }
 
+// The wrapper still ends the copy when its session directory has been
+// removed under it: the wake goes through the hold it already owns, not
+// the FIFO's path.
+func TestTheStdinCopyEndsWhenItsSessionDirectoryWasRemoved(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	w := wrap(t, shSpecIn(t, dir, `echo up
+while [ ! -e go ]; do sleep 0.01; done
+exit 0`), &WrapOptions{})
+	out := lines(w.output())
+	require.Equal(t, "up\n", nextLine(t, out))
+	require.NoError(t, os.RemoveAll(w.l.dir))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "go"), nil, 0o600))
+	assert.Equal(t, 0, w.exit(), "the wrapper ends even with its session directory removed")
+}
+
 func TestNewStdinPipeFailsWithoutItsFIFO(t *testing.T) {
 	_, _, err := newStdinPipe(filepath.Join(t.TempDir(), "missing"))
 	require.Error(t, err)
 }
 
-// stop after the copy has already ended on EOF leaves nothing to wake, and
-// a FIFO with no reader makes the wake a no-op.
+// stop after the copy has already ended on EOF leaves nothing to wake.
 func TestStdinCopyStopWhenItHasAlreadyEnded(t *testing.T) {
-	fifo := filepath.Join(t.TempDir(), "stdin")
-	require.NoError(t, syscall.Mkfifo(fifo, 0o600))
 	devnull, err := os.Open(os.DevNull)
 	require.NoError(t, err)
 	_, w, err := os.Pipe()
 	require.NoError(t, err)
-	c := &stdinCopy{fifo: fifo, in: devnull, out: w, done: make(chan struct{}), stopCh: make(chan struct{})}
+	c := &stdinCopy{in: devnull, out: w, done: make(chan struct{}), stopCh: make(chan struct{})}
 	go c.copy()
-	c.stop()
+	c.stop(nil)
 }
 
 // A copy writing to a pipe whose reader has gone returns at once.
