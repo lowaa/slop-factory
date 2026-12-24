@@ -54,8 +54,7 @@ func TestARefusalReachesAClientStillSendingItsRequest(t *testing.T) {
 		for name, call := range calls {
 			t.Run(name+" with "+tc.name, func(t *testing.T) {
 				t.Parallel()
-				late := controltest.ServeLateBodies(t, filepath.Join(shortDir(t), "s"),
-					ts.s.Handler(func(next http.Handler) http.Handler { return Authenticate(tokens{}, quiet, next) }))
+				late := controltest.ServeLateBodies(t, filepath.Join(shortDir(t), "s"), ts.s.Handler(tokens{}))
 				c := NewClient("unused", tc.token)
 				c.api = tc.api
 				// A daemon too busy to answer an upload before its bytes come.

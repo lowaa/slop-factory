@@ -278,6 +278,3 @@ func AddWorkflowPRsForTest(open map[string]string, wf *tickets.Workflow) { addWo
 
 // EmptyTurnAfter is emptyTurnAfter, for a test to move the clock by.
 const EmptyTurnAfter = emptyTurnAfter
-
-// Evaluate runs one scheduler pass for a test.
-func (m *Manager) Evaluate(ctx context.Context) { m.evaluate(ctx) }

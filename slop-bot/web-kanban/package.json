@@ -1,0 +1,29 @@
+{
+  "name": "@slop-factory/slop-bot-kanban",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Kanban web UI for the slop-bot daemon.",
+  "scripts": {
+    "dev": "vite",
+    "mock": "node mock/server.mjs",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "../../node_modules/typescript-native/bin/tsc --noEmit",
+    "test": "../../node_modules/.bin/playwright test",
+    "test:desktop": "../../node_modules/.bin/playwright test --project=desktop",
+    "test:mobile": "../../node_modules/.bin/playwright test --project=mobile"
+  },
+  "devDependencies": {
+    "sass": "^1.108.2",
+    "typescript": "~6.0.2",
+    "vite": "^8.4.1"
+  },
+  "dependencies": {
+    "@bufbuild/protobuf": "^2.17.0",
+    "@connectrpc/connect": "^2.4.1",
+    "@connectrpc/connect-web": "^2.4.1",
+    "dompurify": "^3.5.1",
+    "marked": "^18.4.2"
+  }
+}

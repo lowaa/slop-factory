@@ -465,7 +465,7 @@ func (d *Daemon) wireWeb(o *Options) {
 	d.routes()
 	d.web.ControlAPI = newKanbanAPI(d.server)
 	d.web.Legacy = d.legacyWebHandler()
-	d.web.Guard = (&webGuard{token: o.Config.Web.Token, agents: tokenResolver{d.state.Agents}, logger: o.Logger}).serve
+	d.web.Guard = (&webGuard{token: o.Config.Web.Token}).serve
 	d.wireWebhook()
 	d.web.Pages = append(d.web.Pages, webapi.Page{
 		ID: "kanban", Name: "Kanban", Summary: "See every ticket and where it's up to",
