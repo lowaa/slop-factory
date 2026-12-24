@@ -68,6 +68,7 @@ func TestConformance(t *testing.T) {
 	conformance.Run(t, newConformanceBackend)
 	conformance.RunSharing(t, newConformanceBackend)
 	conformance.RunReleases(t, newConformanceBackend)
+	conformance.RunStores(t, newConformanceBackend)
 }
 
 // machineBackend opens local systems through a machine view, the way a

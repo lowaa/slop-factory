@@ -38,6 +38,15 @@ type LocalMode interface {
 	LocalMode() bool
 }
 
+// Stores is implemented by a ticketing system that can say which store a
+// ticket is in (ident.StoreID).
+type Stores interface {
+	// StoreOf is the id of the store that issued id. It is "", with no
+	// error, when the system can't say: a slop-tickets server too old to
+	// report one.
+	StoreOf(ctx context.Context, id ident.TicketID) (ident.StoreID, error)
+}
+
 // TicketingSystem is what slop-bot needs from a ticketing system.
 //
 // Every mutating call takes the acting principal: the user, or an agent
