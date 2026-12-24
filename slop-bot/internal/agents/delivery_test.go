@@ -16,6 +16,7 @@ import (
 	"github.com/lowaa/slop-factory/harness"
 	"github.com/lowaa/slop-factory/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
+	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentstore"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -268,6 +269,73 @@ func TestAFailedDeliveryGivesItsSlotBack(t *testing.T) {
 	// The only slot is free again: new work gets it.
 	second := f.file("second", nil)
 	f.await(agents.EventSpawned, func(e *state.Event) bool { return e.Ticket == second.ID })
+}
+
+func TestRepeatedDeliveryRetriesWarnOnceAndOnceStillWaiting(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	s, _, agent := f.startedAgent("t", nil)
+	f.turn(s, func() { f.ask(agent) })
+	f.await(agents.EventState, toState(state.StateWaitingUser))
+	attempts := make(chan struct{}, 32)
+	f.hooks.set(func(h *harnessHooks) {
+		h.send = func(_ context.Context, a ident.AgentID, _ *harness.Message) error {
+			if a == agent.Agent {
+				attempts <- struct{}{}
+				return errors.New("the pipe broke")
+			}
+			return nil
+		}
+	})
+	timers := f.clock.Waiters()
+	_, err := f.mgr.Tell(f.ctx(), ident.UserPrincipal(), string(agent.Agent), "go ahead", false)
+	require.NoError(t, err)
+	<-attempts
+	<-f.logs.seen("agents: delivering; tried again later")
+	f.mgr.Handled(f.ctx(), agent.Agent)
+	f.blockUntil(timers + 1)
+
+	for range 12 {
+		f.clock.Advance(agentstore.DefaultBackoff.First)
+		<-attempts
+		f.mgr.Handled(f.ctx(), agent.Agent)
+		f.blockUntil(timers + 1)
+	}
+	logs := f.logs.String()
+	assert.Equal(t, 1, strings.Count(logs, `level=WARN msg="agents: delivering; tried again later"`))
+	assert.Equal(t, 1, strings.Count(logs, `level=WARN msg="agents: delivering; still waiting"`))
+}
+
+func TestRepeatedDeliveryRetriesWhileAnAgentIsFinishingWarnNever(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	s, _, agent := f.startedAgent("t", nil)
+	f.turn(s, func() { f.ask(agent) })
+	f.await(agents.EventState, toState(state.StateWaitingUser))
+	attempts := make(chan struct{}, 32)
+	f.hooks.set(func(h *harnessHooks) {
+		h.send = func(_ context.Context, a ident.AgentID, _ *harness.Message) error {
+			if a == agent.Agent {
+				attempts <- struct{}{}
+				return fmt.Errorf("delivering: %w", agentfsm.ErrFinishing)
+			}
+			return nil
+		}
+	})
+	timers := f.clock.Waiters()
+	_, err := f.mgr.Tell(f.ctx(), ident.UserPrincipal(), string(agent.Agent), "go ahead", false)
+	require.NoError(t, err)
+	<-attempts
+	f.mgr.Handled(f.ctx(), agent.Agent)
+	f.blockUntil(timers + 1)
+
+	for range 3 {
+		f.clock.Advance(agentstore.DefaultBackoff.First)
+		<-attempts
+		f.mgr.Handled(f.ctx(), agent.Agent)
+		f.blockUntil(timers + 1)
+	}
+	assert.NotContains(t, f.logs.String(), `level=WARN msg="agents: delivering`)
 }
 
 func TestMessagesQueuedBeforeARestartAreDeliveredAfterIt(t *testing.T) {

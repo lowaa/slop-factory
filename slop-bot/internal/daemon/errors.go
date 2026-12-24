@@ -158,5 +158,5 @@ var ErrorCodes = sync.OnceValue(func() *control.Errors {
 		control.ErrorCode{Err: errNoHookRoute, Code: "no_hook_route", Status: http.StatusNotFound},
 		control.ErrorCode{Err: errNotYourSession, Code: "not_your_session", Status: http.StatusForbidden},
 		control.ErrorCode{Err: errHubClosed, Code: "hook_hub_closed", Status: http.StatusServiceUnavailable},
-	)
+	).Quiet(agents.ErrAgentFinishing)
 })
