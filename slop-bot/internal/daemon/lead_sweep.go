@@ -45,6 +45,8 @@ func (d *Daemon) leadSweep() lifecycle.Component {
 func (d *Daemon) sweepLeads(ctx context.Context) error { return d.askLeads(ctx) }
 
 func (d *Daemon) askLeads(ctx context.Context) error {
+	d.leadSweeps.Lock()
+	defer d.leadSweeps.Unlock()
 	rows := d.workflowRows(ctx)
 	for _, epic := range rows {
 		if err := ctx.Err(); err != nil {
@@ -92,7 +94,11 @@ func (d *Daemon) childWork(ctx context.Context, rows []*tickets.Workflow, epic i
 			continue
 		}
 		ct, err := d.tickets.Get(ctx, child.Ticket)
-		if err != nil || ct.Status.Terminal() {
+		if err != nil {
+			d.opts.Logger.Warn("workflow: periodic lead sweep reading a child", "epic", epic, "ticket", child.Ticket, "err", err)
+			continue
+		}
+		if ct.Status.Terminal() {
 			continue
 		}
 		if ct.AgentCreated() && ct.AssigneeID == "" {
@@ -102,6 +108,13 @@ func (d *Daemon) childWork(ctx context.Context, rows []*tickets.Workflow, epic i
 		active = append(active, fmt.Sprintf("#%s %s/%s", child.Ticket, ct.Status, child.Stage))
 	}
 	return active, waiting
+}
+
+// activeChildren lists a ticket's non-terminal task children under epic that
+// are active (not waiting for the user to accept them).
+func (d *Daemon) activeChildren(ctx context.Context, rows []*tickets.Workflow, epic ident.TicketID) []string {
+	active, _ := d.childWork(ctx, rows, epic)
+	return active
 }
 
 // workflowRows lists every ticket that has a workflow row in ticketing.
