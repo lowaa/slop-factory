@@ -66,6 +66,14 @@ knows a PR for the ticket or commits on its branch.
 The API equivalent is `POST /v1/tickets/{id}/decision` with
 `{"action": "approve" | "request-changes", "comment": "...", "reviewed": {pr: commit}}`.
 
+For a child ticket whose parent epic is shared as a GitHub issue, `review
+submit` also checks each submitted PR's body and closing issue references
+before moving the ticket to `in_review`: the body must say `Part of #N` (or
+`Part of owner/repo#N`), and the parent must not be one of GitHub's closing
+issues (which includes a negated "do not close #N"). On failure it refuses
+with the parent issue and how to fix the body, leaving the ticket with the
+dev.
+
 Humans and agents can also use the CLI or the stdio MCP server:
 
 ```sh

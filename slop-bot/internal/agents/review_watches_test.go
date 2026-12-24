@@ -10,6 +10,7 @@ import (
 
 	"github.com/lowaa/slop-factory/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
+	"github.com/lowaa/slop-factory/slop-bot/internal/forge"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -20,12 +21,19 @@ const watchedPR = "https://github.com/example/app/pull/34"
 type reviewChecks struct {
 	stored []state.Review
 	check  func(context.Context, ident.TicketID, string) (*state.Review, error)
+	pull   func(context.Context, ident.TicketID, string) (*forge.Review, error)
 }
 
 func (r *reviewChecks) Check(ctx context.Context, id ident.TicketID, url string) (*state.Review, error) {
 	return r.check(ctx, id, url)
 }
 
+func (r *reviewChecks) PullRequest(ctx context.Context, id ident.TicketID, url string) (*forge.Review, error) {
+	if r.pull != nil {
+		return r.pull(ctx, id, url)
+	}
+	return nil, nil
+}
 func (r *reviewChecks) Refresh(context.Context, ident.TicketID) []state.Review { return r.stored }
 func (*reviewChecks) RefreshSoon(ident.TicketID)                               {}
 

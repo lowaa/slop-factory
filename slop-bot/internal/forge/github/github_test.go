@@ -19,6 +19,8 @@ import (
 
 const jsonFields = "number,url,state,headRefName,headRefOid,baseRefName,isCrossRepository,headRepositoryOwner"
 
+const reviewFields = jsonFields + ",body,closingIssuesReferences"
+
 var project = &forge.Project{Host: "github.com", Path: "o/r"}
 
 // fakeGH is a gh that logs its arguments, one call per line, and answers
@@ -219,7 +221,17 @@ func TestReview(t *testing.T) {
 		f := newFakeGH(t, openPR, "", 0)
 		_, err := f.gh.Review(ctx, project, "https://github.com/o/r/pull/34/files")
 		require.NoError(t, err)
-		assert.Equal(t, []string{"pr view 34 --repo github.com/o/r --json " + jsonFields}, f.calls(t))
+		assert.Equal(t, []string{"pr view 34 --repo github.com/o/r --json " + reviewFields}, f.calls(t))
+	})
+
+	t.Run("body and closing issues", func(t *testing.T) {
+		t.Parallel()
+		pr := `{"number":2,"url":"https://github.com/o/r/pull/2","state":"OPEN","headRefName":"feat","headRefOid":"abc123","baseRefName":"main","isCrossRepository":false,"headRepositoryOwner":{"login":"o"},"body":"Part of #34 — do not close #34","closingIssuesReferences":[{"number":34,"repository":{"name":"r","owner":{"login":"o"}}}]}`
+		f := newFakeGH(t, pr, "", 0)
+		r, err := f.gh.Review(ctx, project, "https://github.com/o/r/pull/2")
+		require.NoError(t, err)
+		assert.Equal(t, "Part of #34 — do not close #34", r.Body)
+		assert.Equal(t, []forge.IssueRef{{Project: "o/r", Number: 34}}, r.ClosingIssuesReferences)
 	})
 
 	t.Run("not found", func(t *testing.T) {

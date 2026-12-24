@@ -61,12 +61,30 @@ type pullRequest struct {
 	HeadOwner         struct {
 		Login string `json:"login"`
 	} `json:"headRepositoryOwner"`
+	Body                    string         `json:"body"`
+	ClosingIssuesReferences []closingIssue `json:"closingIssuesReferences"`
+}
+
+// closingIssue is one entry of gh's closingIssuesReferences: the issue's
+// number and the repository it belongs to.
+type closingIssue struct {
+	Number     int `json:"number"`
+	Repository struct {
+		Name  string `json:"name"`
+		Owner struct {
+			Login string `json:"login"`
+		} `json:"owner"`
+	} `json:"repository"`
 }
 
 const fields = "number,url,state,headRefName,headRefOid,baseRefName,isCrossRepository,headRepositoryOwner"
 
+// reviewFields adds the body and closing issues, which only a single review
+// read needs.
+const reviewFields = fields + ",body,closingIssuesReferences"
+
 func (pr *pullRequest) review() *forge.Review {
-	r := &forge.Review{URL: pr.URL, Number: pr.Number, Branch: pr.HeadRefName, Head: pr.HeadRefOID, Base: pr.BaseRefName}
+	r := &forge.Review{URL: pr.URL, Number: pr.Number, Branch: pr.HeadRefName, Head: pr.HeadRefOID, Base: pr.BaseRefName, Body: pr.Body}
 	switch pr.State {
 	case "MERGED":
 		r.State = forge.StateMerged
@@ -78,6 +96,12 @@ func (pr *pullRequest) review() *forge.Review {
 	if pr.IsCrossRepository {
 		// A fork's branch of the same name isn't the project's branch.
 		r.Branch = pr.HeadOwner.Login + ":" + pr.HeadRefName
+	}
+	for _, ref := range pr.ClosingIssuesReferences {
+		r.ClosingIssuesReferences = append(r.ClosingIssuesReferences, forge.IssueRef{
+			Project: ref.Repository.Owner.Login + "/" + ref.Repository.Name,
+			Number:  ref.Number,
+		})
 	}
 	return r
 }
@@ -116,7 +140,7 @@ func (g *GitHub) Review(ctx context.Context, p *forge.Project, raw string) (*for
 	if err != nil {
 		return nil, err
 	}
-	out, err := g.gh(ctx, "pr", "view", strconv.Itoa(n), "--repo", p.String(), "--json", fields)
+	out, err := g.gh(ctx, "pr", "view", strconv.Itoa(n), "--repo", p.String(), "--json", reviewFields)
 	if err != nil {
 		if strings.Contains(err.Error(), "Could not resolve to a PullRequest") {
 			return nil, fmt.Errorf("%w: %s", forge.ErrNotFound, raw)

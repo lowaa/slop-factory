@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
+	"github.com/lowaa/slop-factory/slop-bot/internal/forge"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -22,6 +23,9 @@ func (s feedbackReviews) Check(_ context.Context, _ ident.TicketID, url string) 
 			return &s.rvs[i], nil
 		}
 	}
+	return nil, nil
+}
+func (s feedbackReviews) PullRequest(context.Context, ident.TicketID, string) (*forge.Review, error) {
 	return nil, nil
 }
 func (s feedbackReviews) Refresh(context.Context, ident.TicketID) []state.Review { return s.rvs }

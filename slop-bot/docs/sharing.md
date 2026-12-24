@@ -80,6 +80,15 @@ keeps its own `Closes` line when it is shared as an issue too. If the parent
 ticket can't be read on a resume, the agent keeps what it was last told and
 hears nothing about the parent issue until the read succeeds again.
 
+Before a child ticket is submitted for review, slop-bot checks every pull
+request in the submission against the parent issue through the forge: the
+body must contain `Part of #34` or `Part of owner/repo#34`, and the forge's
+closing issue references must not contain the parent. A missing `Part of`, or
+any wording that GitHub parsed as closing the parent (including negated
+wording such as "do not close #34"), is refused with the parent issue named
+and how to fix the body; the ticket stays with the dev until it is fixed. A
+parent with no shared issue is not checked.
+
 ## When GitHub is away
 
 Work never waits for it. The ticket is shared, and its issue is made or
