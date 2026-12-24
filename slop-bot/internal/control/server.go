@@ -136,6 +136,10 @@ func (s *Server) refusal(req *Request, err error) (*ErrorCode, string) {
 		s.logger.Error("control: request failed", attrs...)
 		return ec, "internal error: the daemon's log has the detail under request " + req.ID
 	}
+	if s.errors.IsQuiet(err) {
+		s.logger.Debug("control: request refused", attrs...)
+		return ec, err.Error()
+	}
 	s.logger.Info("control: request refused", attrs...)
 	return ec, err.Error()
 }

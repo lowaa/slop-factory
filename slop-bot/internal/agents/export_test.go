@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/lowaa/slop-factory/harness"
+	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
@@ -273,3 +274,19 @@ func AddWorkflowPRsForTest(open map[string]string, wf *tickets.Workflow) { addWo
 
 // EmptyTurnAfter is emptyTurnAfter, for a test to move the clock by.
 const EmptyTurnAfter = emptyTurnAfter
+
+// AdvanceToWithCommentForTest is advanceTo with a closing comment.
+func (m *Manager) AdvanceToWithCommentForTest(ctx context.Context, by ident.Principal, id ident.TicketID, target tickets.Status, comment string) error {
+	_, err := m.advanceTo(ctx, by, id, target, comment)
+	return err
+}
+
+// EndAgentForTest ends a live agent through its actor, as a forced end.
+func (m *Manager) EndAgentForTest(ctx context.Context, id ident.AgentID, reason string) error {
+	a, err := m.opts.State.Agents.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	m.endNow(ctx, a, agentfsm.End{Forced: true, Reason: reason})
+	return nil
+}

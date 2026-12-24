@@ -284,6 +284,43 @@ func (d *Daemon) open(ctx context.Context) error {
 	return nil
 }
 
+// legacyInspectPaths gives the ticketing paths used for the pre-migration
+// old-workflow check. Local ticketing works on a temporary copy of
+// tickets.db (and its WAL sidecars) so opening the backend for the check
+// cannot migrate or otherwise touch the real file: a refused start leaves
+// both state.db and tickets.db as the old binary left them. Other backends
+// do not open tickets.db.
+func legacyInspectPaths(o *Options) (*paths.Paths, func(), error) {
+	if o.Config.Ticketing.System != config.TicketingLocal {
+		return o.Paths, func() {}, nil
+	}
+	dir, err := os.MkdirTemp("", "slop-bot-legacy-inspect-")
+	if err != nil {
+		return nil, nil, err
+	}
+	cleanup := func() { _ = os.RemoveAll(dir) }
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		if err := copyFileIfExists(o.Paths.TicketsDB()+suffix, filepath.Join(dir, "tickets.db"+suffix)); err != nil {
+			cleanup()
+			return nil, nil, err
+		}
+	}
+	p := *o.Paths
+	p.Data.Path = dir
+	return &p, cleanup, nil
+}
+
+func copyFileIfExists(src, dst string) error {
+	b, err := os.ReadFile(src) // #nosec G304 -- the daemon's own data file
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(dst, b, 0o600) // #nosec G304,G703 -- inside the temporary inspect dir
+}
+
 // openHistory opens the Console's conversations: with the web on, or when
 // there are some from when it was.
 func (d *Daemon) openHistory(ctx context.Context) error {
@@ -315,9 +352,9 @@ func (d *Daemon) openRetention(ctx context.Context) error {
 }
 
 // checkLegacyWorkflowBeforeOpen refuses an enabled workflow with live old
-// workflow rows before state.db is migrated, so a refusal leaves the file as
-// the previous binary left it. Rows whose tickets are finished or gone are
-// ignored.
+// workflow rows before either database is migrated, so a refusal leaves
+// state.db and tickets.db as the previous binary left them. Rows whose
+// tickets are finished or gone are ignored.
 func (d *Daemon) checkLegacyWorkflowBeforeOpen(ctx context.Context) error {
 	o := d.opts
 	if !o.Config.Workflow.Enabled {
@@ -327,11 +364,16 @@ func (d *Daemon) checkLegacyWorkflowBeforeOpen(ctx context.Context) error {
 	if err != nil || len(ids) == 0 {
 		return err
 	}
+	inspectPaths, cleanup, err := legacyInspectPaths(o)
+	if err != nil {
+		return fmt.Errorf("slop-bot: preparing to check the old workflow rows: %w", err)
+	}
+	defer cleanup()
 	// Only Get runs on this temporary backend, before state opens; it is
 	// closed before the daemon opens its own. Reads do not depend on the
 	// backend's machine or the GitHub login User, and there are no writes.
 	backend, err := backends.Open(ctx, &backends.Options{
-		Config: o.Config, Paths: o.Paths, Logger: o.Logger, Clock: o.Clock, User: d.user,
+		Config: o.Config, Paths: inspectPaths, Logger: o.Logger, Clock: o.Clock, User: d.user,
 		PendingWorkflow: func(context.Context, ident.TicketID) (bool, error) { return false, nil },
 	})
 	if err != nil {
