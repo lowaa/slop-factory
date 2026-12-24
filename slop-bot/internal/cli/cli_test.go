@@ -49,6 +49,9 @@ type harness struct {
 	// test makes it otherwise.
 	stopTimeout time.Duration
 	wantExit    int
+	// startTimeout is the daemon's bound on one agent's start; 0 is the
+	// default.
+	startTimeout time.Duration
 	// fakes are the harness names newE2EFrom runs its fake as; nil is
 	// claude-code alone.
 	fakes []string
@@ -171,6 +174,7 @@ func startDaemon(t *testing.T, h *harness) (stop func()) {
 	daemonDeps := *h.deps
 	daemonDeps.newDaemon = func(o *daemon.Options) (*daemon.Daemon, error) {
 		o.Harnesses, o.TUIGrace, o.TmuxSocket, o.StopTimeout = h.builders, h.tuiGrace, h.tmuxSocket, h.stopTimeout
+		o.StartTimeout = h.startTimeout
 		if h.deps.Commands == nil {
 			o.Doctor = nil // nothing to check a machine with
 		}

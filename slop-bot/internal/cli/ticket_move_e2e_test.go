@@ -81,7 +81,7 @@ func TestTicketsMoveToAServerAndBackWithTheirAgents(t *testing.T) {
 	t.Parallel()
 	local := "user: ada\nhost: {name: den}\nconcurrency: {max_active: 10, max_live: 20}\n"
 	h := newHarness(t)
-	den := &host{name: "den", machine: machineID(t, h), e2e: newE2EFrom(t, h, local, newFastClock())}
+	den := &host{name: "den", machine: machineID(t, h), e2e: newFastE2E(t, h, local)}
 	id, agent, _ := den.usedTickets()
 
 	// A dry run, on a copy, while the daemon goes on.
@@ -155,7 +155,7 @@ func TestCheckingAMoveSaysWhatItNeedsAndWhatItFound(t *testing.T) {
 	assert.NotZero(t, code)
 	assert.Contains(t, said, "has no id yet")
 
-	den := &host{name: "den", machine: machineID(t, h), e2e: newE2EFrom(t, h, "user: ada\nhost: {name: den}\n", newFastClock())}
+	den := &host{name: "den", machine: machineID(t, h), e2e: newFastE2E(t, h, "user: ada\nhost: {name: den}\n")}
 	h.ticket(t, "ticket", "create", "--title", "one")
 	said, code = check(at...)
 	assert.NotZero(t, code)

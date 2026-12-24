@@ -80,6 +80,7 @@ type State struct {
 	Reviews          *Reviews
 	TicketBranches   *TicketBranches
 	ReviewBases      *ReviewBases
+	StartTimeouts    *StartTimeouts
 	Debts            *Debts
 	WorkflowSessions *WorkflowSessions
 	WorkflowJournal  *WorkflowJournal
@@ -126,6 +127,7 @@ func New(db *sqlitex.DB, clk clock.Clock) *State {
 		Reviews:          &Reviews{db: db, clock: clk},
 		TicketBranches:   &TicketBranches{db: db},
 		ReviewBases:      &ReviewBases{db: db},
+		StartTimeouts:    &StartTimeouts{db: db},
 		Debts:            &Debts{db: db, clock: clk},
 		WorkflowSessions: &WorkflowSessions{db: db, clock: clk},
 		WorkflowJournal:  &WorkflowJournal{db: db, clock: clk},

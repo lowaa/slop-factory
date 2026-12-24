@@ -69,7 +69,7 @@ func (m *Manager) spawn(ctx context.Context, rows *teamflow.Rows, t *tickets.Tic
 		}
 		t = claimed
 	}
-	if err := m.spawnAgent(ctx, rows, t, pool); err != nil && !errors.Is(err, errMisconfigured) && !errors.Is(err, errEndedStarting) {
+	if err := m.spawnAgent(ctx, rows, t, pool); err != nil && !errors.Is(err, errMisconfigured) && !errors.Is(err, errEndedStarting) && !errors.Is(err, errStartTimedOut) {
 		m.opts.Logger.Warn("agents: spawning", "ticket", t.ID, "err", err)
 	}
 }
@@ -107,6 +107,7 @@ func (m *Manager) spawnAgent(ctx context.Context, rows *teamflow.Rows, t *ticket
 	if err != nil {
 		return err
 	}
+	m.clearStartTimeouts(ctx, t.ID)
 	// The agent has its kick-off, so its first call (a review, which waits
 	// in awaitStart) can come before what follows is done. Nothing here may
 	// wait on the agent's turn, or that call would hold the start up.
@@ -247,6 +248,9 @@ func (m *Manager) createWorktrees(ctx context.Context, t *tickets.Ticket, handov
 	if m.base.Err() != nil {
 		return nil, fmt.Errorf("agents: creating worktrees for ticket %s: %w", t.ID, err)
 	}
+	if m.startTimedOut(ctx) {
+		return nil, m.retryTimedOutStart(ctx, t, fmt.Errorf("creating worktrees: %w", err))
+	}
 	return nil, m.misconfigure(ctx, t, fmt.Errorf("creating worktrees: %w%s", err, brokenHint(t.ID, err)))
 }
 
@@ -327,9 +331,11 @@ func (m *Manager) misconfigureError(ctx context.Context, t *tickets.Ticket, caus
 // failStart releases an agent that never got going, keeping any worktrees
 // it inherited. A harness that won't start is a spec that can't run here,
 // so the ticket is parked as misconfigured rather than retried in a loop;
-// a start cut short by the daemon stopping is retried on the next start.
+// a start cut short by the daemon stopping is retried on the next start,
+// and one that ran out of time after a wait (retryTimedOutStart).
 func (m *Manager) failStart(ctx context.Context, id ident.AgentID, t *tickets.Ticket, cause error) {
 	stopped := m.base.Err() != nil
+	timedOut := m.startTimedOut(ctx)
 	ctx = context.WithoutCancel(ctx)
 	m.event(ctx, EventSpawnFailed, id, t.ID, &api.ErrorPayload{Error: cause.Error()})
 	a, err := m.opts.State.Agents.Get(ctx, id)
@@ -357,6 +363,12 @@ func (m *Manager) failStart(ctx context.Context, id ident.AgentID, t *tickets.Ti
 		if _, err := m.opts.Tickets.Release(ctx, ident.UserPrincipal(), t.ID, m.opts.Machine); err != nil {
 			m.opts.Logger.Warn("agents: releasing a blocked ticket's claim", "ticket", t.ID, "err", err)
 		}
+		return
+	}
+	if timedOut {
+		retry := m.countTimedOutStart(ctx, t, cause)
+		m.releaseRecord(ctx, a, "failed to start: "+cause.Error())
+		_ = m.settleTimedOutStart(ctx, retry)
 		return
 	}
 	m.releaseRecord(ctx, a, "failed to start: "+cause.Error())

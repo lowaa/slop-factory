@@ -592,7 +592,7 @@ func (p *pool) goStart(ticket ident.TicketID, pl state.Pool, admit admission, st
 	p.holdStart(ticket, pl)
 	m.starts.Go(func() {
 		defer m.settled(ticket)
-		ctx, cancel := withTimeout(m.base, m.opts.Clock, m.startTimeout())
+		ctx, cancel := m.startContext()
 		defer cancel()
 		start(ctx)
 	})
