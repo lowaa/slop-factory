@@ -58,6 +58,8 @@ jobs:
         shell: bash
         run: |
           go work edit -json | jq -r '.Use[].DiskPath' | while read -r mod; do
+            # Slop Voice runs on Linux only and doesn't compile on a Mac.
+            if [[ "${RUNNER_OS}" == macOS && "${mod}" == ./slop-voice ]]; then continue; fi
             (
               cd "${mod}"
               pkgs="$(go list ./... | paste -sd, -)"
