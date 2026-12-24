@@ -162,7 +162,7 @@ func talked(t *testing.T, c pb.VoiceServiceClient) string {
 	}
 	half := make([]byte, 16000*2/2)
 	for _, m := range []*pb.ConverseRequest{
-		{Kind: &pb.ConverseRequest_Start{Start: &pb.Start{Input: pcm(16000), Output: pcm(24000)}}},
+		{Kind: &pb.ConverseRequest_Start{Start: &pb.Start{Input: pcm(16000), Output: pcm(24000), Mode: pb.Mode_MODE_PUSH_TO_TALK}}},
 		{Kind: &pb.ConverseRequest_InputAudio{InputAudio: &pb.InputAudio{Pcm: half}}},
 		{Kind: &pb.ConverseRequest_EndOfInput{EndOfInput: &pb.EndOfInput{}}},
 	} {
