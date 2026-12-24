@@ -192,7 +192,8 @@ const states: Record<WireState, ComponentState> = {
 
 // keyOf is the name for a wire value, or undefined for none or a newer one.
 function keyOf<K extends string>(names: Record<K, number>, value: number | undefined): K | undefined {
-  return (Object.keys(names) as K[]).find(name => names[name] === value);
+  for (const name in names) if (names[name] === value) return name;
+  return undefined;
 }
 
 const frequencies = { important: WireFrequency.IMPORTANT, some: WireFrequency.SOME, all: WireFrequency.ALL };
