@@ -168,7 +168,9 @@ doesn't reset it. Past 3, or when a resume fails, the agent is `released`
 and its worktrees are cleaned up (any holding work are kept, and the user
 is told; `slop-bot worktrees` lists them, and `worktrees clean` removes them). A `preparing` or `open` ticket is then parked as `misconfigured`,
 so a new agent isn't started into the same failure. A harness that fails to
-start is treated the same way. `slop-bot ticket set <id> --status preparing`
+start is treated the same way: an `in_progress` ticket is stepped back to
+`open` before being parked as `misconfigured`, so a refused start is not
+retried forever. `slop-bot ticket set <id> --status preparing`
 puts a parked ticket back in line. A resume happens in the directory the
 conversation started in, with any worktree gained since added.
 
