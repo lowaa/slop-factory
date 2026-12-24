@@ -1,6 +1,6 @@
 syntax = "proto3";
 
-// Package slopvoice.admin.v1 is how an administrator looks after a running
+// Package adminv1 is how an administrator looks after a running
 // Slop Voice from another program or page. slop-voice/docs/administration.md
 // has who may call it, what each refusal means, and what is never in it.
 //
@@ -168,7 +168,8 @@ message GraphicsCard {
   optional int64 memory_used_bytes = 5;
   // Plain gpu means this card. No card has it if that isn't clear.
   bool default = 6;
-  // The running service's profiles whose model is on it.
+  // The running service's profiles whose model Slop Voice runs on it. A server
+  // behind an endpoint may use the card too, which only the memory shows.
   repeated ProfileRef used_by = 7;
 }
 

@@ -2,7 +2,7 @@
 // @generated from file slopvoice/admin/v1/admin.proto (package slopvoice.admin.v1, syntax proto3)
 /* eslint-disable */
 
-// Package slopvoice.admin.v1 is how an administrator looks after a running
+// Package adminv1 is how an administrator looks after a running
 // Slop Voice from another program or page. slop-voice/docs/administration.md
 // has who may call it, what each refusal means, and what is never in it.
 //
@@ -472,7 +472,8 @@ export type GraphicsCard = Message<"slopvoice.admin.v1.GraphicsCard"> & {
   default: boolean;
 
   /**
-   * The running service's profiles whose model is on it.
+   * The running service's profiles whose model Slop Voice runs on it. A server
+   * behind an endpoint may use the card too, which only the memory shows.
    *
    * @generated from field: repeated slopvoice.admin.v1.ProfileRef used_by = 7;
    */
