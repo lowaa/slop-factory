@@ -22,7 +22,7 @@ const promptPR = "https://example.test/pr/1"
 func startReviewForPrompt(t *testing.T) (*fixture, *tickets.Ticket, *fake.Session, ident.Principal) {
 	t.Helper()
 	f := newFixture(t, roleCfg)
-	f.reviews = feedbackReviews{[]state.Review{{URL: promptPR, Head: "h1", State: "open"}}}
+	f.reviews = feedbackReviews{[]state.Review{{URL: promptPR, Head: "h1", State: "open", Verified: true}}}
 	f.restartWith(nil)
 	ctx := context.Background()
 	tk := f.workflowTask("review verdict prompt")

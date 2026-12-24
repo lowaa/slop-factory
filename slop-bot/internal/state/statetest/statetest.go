@@ -3,10 +3,12 @@
 package statetest
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/fstest"
 
 	"github.com/stretchr/testify/require"
 
@@ -44,4 +46,28 @@ func seed(t testing.TB, path string, migrations fs.FS) {
 	}
 	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
 	sqlitextest.Seed(t, path, migrations)
+}
+
+// MigrationsUpTo is state.db's migrations through version n: a database as
+// an older slop-bot left it.
+func MigrationsUpTo(t testing.TB, n int) fs.FS {
+	t.Helper()
+	all := state.Migrations()
+	entries, err := fs.ReadDir(all, ".")
+	require.NoError(t, err)
+	out := fstest.MapFS{}
+	for _, e := range entries {
+		var v int
+		// Whatever the width: dbtool create-migration writes six digits,
+		// the older files have five.
+		_, err := fmt.Sscanf(e.Name(), "%d_", &v)
+		require.NoError(t, err)
+		if v > n {
+			continue
+		}
+		b, err := fs.ReadFile(all, e.Name())
+		require.NoError(t, err)
+		out[e.Name()] = &fstest.MapFile{Data: b}
+	}
+	return out
 }

@@ -321,19 +321,25 @@ func (m *Manager) unsaved(ctx context.Context, dir, tip string, keep ...string) 
 // rescue puts a detached HEAD's commits on a ticket branch, so they survive
 // the worktree registration that alone holds them. Cleanup then treats them
 // like any other ticket branch.
-func (m *Manager) rescue(ctx context.Context, repoPath string, ticket ident.TicketID, head string) error {
+func (m *Manager) rescue(ctx context.Context, repo, repoPath string, ticket ident.TicketID, head string) error {
 	n, err := m.unsaved(ctx, repoPath, head, "--branches")
 	if err != nil || n == 0 {
 		return err
 	}
 	// The full id: no branch holds head (unsaved said so), so a branch of
 	// this name that exists has been moved, and must not be taken as saving it.
-	branch := BranchName(ticket, "detached-"+head)
+	branch, err := m.branchName(ctx, ticket, "detached-"+head)
+	if err != nil {
+		return err
+	}
 	if ok, err := m.branchExists(ctx, repoPath, branch); err != nil {
 		return err
 	} else if ok {
 		return fmt.Errorf("worktree: %w: %s exists but no longer holds %s; detached commits there are unsaved",
 			ErrUnsavedWork, branch, head)
+	}
+	if err := m.names.Record(ctx, ticket, repo, branch); err != nil {
+		return err
 	}
 	m.logger.Warn("saving a detached HEAD's commits to a branch", "repo", repoPath, "branch", branch, "head", head)
 	_, err = m.git.Run(ctx, repoPath, "branch", "--", branch, head)

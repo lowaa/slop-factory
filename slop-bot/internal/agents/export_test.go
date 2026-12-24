@@ -270,7 +270,9 @@ func (m *Manager) TicketStartedWorkForTest(ctx context.Context, rows *teamflow.R
 	return m.ticketStartedWork(ctx, rows, t)
 }
 
-func AddWorkflowPRsForTest(open map[string]string, wf *tickets.Workflow) { addWorkflowPRs(open, wf) }
+func AddWorkflowPRsForTest(open map[string]string, wf *tickets.Workflow) {
+	addWorkflowPRs(open, wf, nil)
+}
 
 // EmptyTurnAfter is emptyTurnAfter, for a test to move the clock by.
 const EmptyTurnAfter = emptyTurnAfter

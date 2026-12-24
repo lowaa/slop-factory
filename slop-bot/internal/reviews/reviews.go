@@ -22,6 +22,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/ticketlock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
 	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
 // ErrMismatch is a review URL given for a ticket that isn't one of its
@@ -40,12 +41,24 @@ const (
 type Store interface {
 	Put(ctx context.Context, r *state.Review) error
 	ForTicket(ctx context.Context, ticket ident.TicketID) ([]state.Review, error)
+	Unproven(ctx context.Context, ticket ident.TicketID) (map[string]bool, error)
+}
+
+// Names is which branches are a ticket's (branchnames.Service).
+type Names interface {
+	Branches(ctx context.Context, ticket ident.TicketID, repo string) (*worktree.Branches, error)
 }
 
 // Agents finds the agent whose worktrees a ticket's branches are in
 // (state.Agents).
 type Agents interface {
 	LatestForTicket(ctx context.Context, ticket ident.TicketID) (*state.Agent, error)
+}
+
+// Workflow reads a ticket's workflow row (tickets.TicketingSystem), whose
+// PRs are ones this store's ticket recorded.
+type Workflow interface {
+	GetWorkflow(ctx context.Context, id ident.TicketID) (*tickets.Workflow, error)
 }
 
 // Repos is the repo lookup (config.Config).
@@ -67,11 +80,14 @@ type Forges interface {
 type Options struct {
 	Store  Store
 	Agents Agents
-	Repos  Repos
-	Git    Git
-	Forges Forges
-	Logger *slog.Logger
-	Clock  clock.Clock
+	Names  Names
+	// Workflow is optional.
+	Workflow Workflow
+	Repos    Repos
+	Git      Git
+	Forges   Forges
+	Logger   *slog.Logger
+	Clock    clock.Clock
 	// Timeout is DefaultTimeout when zero.
 	Timeout time.Duration
 	// MinInterval is DefaultMinInterval when zero.
@@ -165,10 +181,10 @@ func (s *Service) RefreshSoon(ticket ident.TicketID) {
 }
 
 // Check is the review url names, when it is one of ticket's: on one of its
-// repos' projects, merging one of its branches. It is stored as that repo's
-// review. ErrMismatch when it isn't the ticket's. Nil, with no error, when
-// it can't be told: none of the ticket's repos has a forge, or a forge
-// couldn't be asked (which is logged).
+// repos' projects, and shown to be the ticket's (judge). It is stored as
+// that repo's review. ErrMismatch when it isn't the ticket's. Nil, with no
+// error, when it can't be told: none of the ticket's repos has a forge, a
+// forge couldn't be asked (which is logged), or the evidence can't say.
 func (s *Service) Check(ctx context.Context, ticket ident.TicketID, url string) (*state.Review, error) {
 	unlock, err := s.lookups.Lock(ctx, ticket)
 	if err != nil {
@@ -195,8 +211,12 @@ func (s *Service) Check(ctx context.Context, ticket ident.TicketID, url string) 
 			unchecked = true
 			continue
 		}
-		if prefix := worktree.TicketBranches(ticket); !strings.HasPrefix(rv.Branch, prefix) {
-			return nil, fmt.Errorf("%w: %s merges %s, not one of ticket %s's branches (%s...)", ErrMismatch, url, rv.Branch, ticket, prefix)
+		switch j := s.judge(ctx, ticket, &r, rv, s.linked(ctx, ticket), true); j.verdict {
+		case notOurs:
+			return nil, fmt.Errorf("%w: %s: %s", ErrMismatch, url, j.why)
+		case untold:
+			s.o.Logger.Info("reviews: can't tell whether a review is the ticket's", "ticket", ticket, "url", url, "why", j.why)
+			return nil, nil
 		}
 		return s.put(ctx, ticket, r.name, rv), nil
 	}
@@ -209,7 +229,7 @@ func (s *Service) Check(ctx context.Context, ticket ident.TicketID, url string) 
 // HasForge reports whether the repo resolves to a forge, using the same
 // resolver as BranchReviews; a config resolution error means no forge.
 func (s *Service) HasForge(ctx context.Context, name string) bool {
-	_, _, err := s.forge(ctx, name)
+	_, _, _, err := s.forge(ctx, name)
 	return err == nil
 }
 
@@ -220,12 +240,15 @@ func (s *Service) HasForge(ctx context.Context, name string) bool {
 func (s *Service) BranchReviews(ctx context.Context, name string, branches []string) (map[string]*forge.Review, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.o.Timeout)
 	defer cancel()
-	f, p, err := s.forge(ctx, name)
+	_, f, p, err := s.forge(ctx, name)
 	if err != nil {
 		return nil, err
 	}
 	out := make(map[string]*forge.Review, len(branches))
 	for _, b := range branches {
+		if b == "" {
+			continue
+		}
 		rv, err := f.FindReview(ctx, p, b)
 		if err != nil {
 			return nil, err
@@ -246,7 +269,15 @@ func (s *Service) refresh(ctx context.Context, ticket ident.TicketID) {
 	ctx, cancel := context.WithTimeout(ctx, s.o.Timeout)
 	defer cancel()
 	repos, _ := s.repos(ctx, ticket)
+	if len(repos) == 0 {
+		return
+	}
+	linked := s.linked(ctx, ticket)
 	for _, r := range repos {
+		if r.branch == "" {
+			// A forge asked for no branch's review lists every one.
+			continue
+		}
 		rv, err := r.forge.FindReview(ctx, r.project, r.branch)
 		if err != nil {
 			s.o.Logger.Warn("reviews: looking a branch's review up", "ticket", ticket, "repo", r.name, "branch", r.branch, "err", err)
@@ -254,14 +285,30 @@ func (s *Service) refresh(ctx context.Context, ticket ident.TicketID) {
 		}
 		// None for this branch keeps what an earlier branch had: a branch
 		// just cut doesn't undo the ticket's merged review.
-		if rv != nil {
-			s.put(ctx, ticket, r.name, rv)
+		if rv == nil {
+			continue
 		}
+		if j := s.judge(ctx, ticket, &r, rv, linked, true); j.verdict != ours {
+			s.o.Logger.Info("reviews: a branch's review isn't shown to be the ticket's, so it isn't linked",
+				"ticket", ticket, "repo", r.name, "url", rv.URL, "why", j.why)
+			continue
+		}
+		s.put(ctx, ticket, r.name, rv)
 	}
 }
 
+// linked is ticket's stored reviews; none when they can't be read, which
+// only means none is taken as proven before.
+func (s *Service) linked(ctx context.Context, ticket ident.TicketID) []state.Review {
+	out, err := s.o.Store.ForTicket(ctx, ticket)
+	if err != nil {
+		s.o.Logger.Warn("reviews: reading a ticket's reviews", "ticket", ticket, "err", err)
+	}
+	return out
+}
+
 func (s *Service) put(ctx context.Context, ticket ident.TicketID, repo string, rv *forge.Review) *state.Review {
-	out := &state.Review{Ticket: ticket, Repo: repo, URL: rv.URL, Number: rv.Number, State: string(rv.State), Branch: rv.Branch, Head: rv.Head}
+	out := &state.Review{Ticket: ticket, Repo: repo, URL: rv.URL, Number: rv.Number, State: string(rv.State), Branch: rv.Branch, Head: rv.Head, Verified: true}
 	if err := s.o.Store.Put(ctx, out); err != nil {
 		s.o.Logger.Warn("reviews: storing a review", "ticket", ticket, "repo", repo, "err", err)
 	}
@@ -271,7 +318,9 @@ func (s *Service) put(ctx context.Context, ticket ident.TicketID, repo string, r
 // repo is one of a ticket's repos that has a forge, and the branch its
 // worktree is on.
 type repo struct {
-	name    string
+	name string
+	// path is the repo's main checkout, whose branches its worktrees share.
+	path    string
 	branch  string
 	forge   forge.Forge
 	project *forge.Project
@@ -288,24 +337,25 @@ func (s *Service) repos(ctx context.Context, ticket ident.TicketID) (out []repo,
 		return nil, 0
 	}
 	for _, w := range a.Worktrees {
-		f, p, err := s.forge(ctx, w.Repo)
+		cfg, f, p, err := s.forge(ctx, w.Repo)
 		if err != nil {
 			s.o.Logger.Debug("reviews: the repo has no forge", "repo", w.Repo, "err", err)
 			forgeless++
 			continue
 		}
-		out = append(out, repo{name: w.Repo, branch: s.branch(ctx, ticket, &w), forge: f, project: p})
+		out = append(out, repo{name: w.Repo, path: cfg.Path, branch: s.branch(ctx, ticket, &w), forge: f, project: p})
 	}
 	return out, forgeless
 }
 
-// forge is the forge and project of the repo named name.
-func (s *Service) forge(ctx context.Context, name string) (forge.Forge, *forge.Project, error) {
+// forge is the config, forge and project of the repo named name.
+func (s *Service) forge(ctx context.Context, name string) (*config.Repo, forge.Forge, *forge.Project, error) {
 	cfg, ok := s.o.Repos.Repo(name)
 	if !ok {
-		return nil, nil, fmt.Errorf("reviews: %s isn't in the config's repos", name)
+		return nil, nil, nil, fmt.Errorf("reviews: %s isn't in the config's repos", name)
 	}
-	return s.o.Forges.Resolve(s.remote(ctx, cfg), cfg.ForgeSetting())
+	f, p, err := s.o.Forges.Resolve(s.remote(ctx, cfg), cfg.ForgeSetting())
+	return cfg, f, p, err
 }
 
 // remote is the repo's origin URL, "" when it has none.
@@ -319,12 +369,14 @@ func (s *Service) remote(ctx context.Context, cfg *config.Repo) string {
 }
 
 // branch is the ticket's branch w has checked out, which the agent may
-// have cut since the worktree was made; the one it was made on when it has
+// have cut since the worktree was made; the one recorded for it when it has
 // none of the ticket's checked out.
 func (s *Service) branch(ctx context.Context, ticket ident.TicketID, w *state.Worktree) string {
 	out, err := s.o.Git.Run(ctx, w.Path, "symbolic-ref", "--quiet", "--short", "HEAD")
-	if b := strings.TrimSpace(out); err == nil && strings.HasPrefix(b, worktree.TicketBranches(ticket)) {
-		return b
+	if b := strings.TrimSpace(out); err == nil && b != "" {
+		if names, err := s.o.Names.Branches(ctx, ticket, w.Repo); err == nil && names.Has(b) && !names.Others(b) {
+			return b
+		}
 	}
 	return w.Branch
 }

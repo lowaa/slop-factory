@@ -267,7 +267,9 @@ func (m *Manager) reviewSubmitEpic(ctx context.Context, p ident.Principal, t *ti
 // chart refuses a no-PR submit when either is true, so slop-bot must not
 // pretend "no PR" to get past it.
 func (m *Manager) submitPRs(ctx context.Context, a *state.Agent, wf *tickets.Workflow, pr string) ([]tickets.PullRequest, bool, bool, error) {
-	heads := m.refreshReviews(ctx, a.Ticket)
+	// Only links shown to be the ticket's: one from before there was
+	// evidence may be another slop-bot's ticket's PR.
+	heads := slices.DeleteFunc(m.refreshReviews(ctx, a.Ticket), func(r state.Review) bool { return !r.Verified })
 	reported := pr != "" || len(heads) > 0
 	open := openReviewHeads(heads)
 	repos := reviewRepos(heads)
@@ -281,7 +283,11 @@ func (m *Manager) submitPRs(ctx context.Context, a *state.Agent, wf *tickets.Wor
 			repos[url] = repo
 		}
 	}
-	addWorkflowPRs(open, wf)
+	unproven, err := m.opts.State.Reviews.Unproven(ctx, a.Ticket)
+	if err != nil {
+		return nil, reported, false, err
+	}
+	addWorkflowPRs(open, wf, unproven)
 	ids := sortedPRIDs(open)
 	prs := make([]tickets.PullRequest, 0, len(ids))
 	for _, id := range ids {
@@ -318,9 +324,11 @@ func reviewRepos(heads []state.Review) map[string]string {
 	return repos
 }
 
-func addWorkflowPRs(open map[string]string, wf *tickets.Workflow) {
+// addWorkflowPRs adds the PRs wf names, but for the ticket's unproven links
+// (state.Reviews.Unproven), which a slop-bot from before reported to it.
+func addWorkflowPRs(open map[string]string, wf *tickets.Workflow, unproven map[string]bool) {
 	for _, p := range wf.Ctx.PRs {
-		if p.ID == "" {
+		if p.ID == "" || unproven[p.ID] {
 			continue
 		}
 		if _, ok := open[p.ID]; !ok {
