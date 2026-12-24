@@ -17,7 +17,7 @@ func TestItServesUntilStopped(t *testing.T) {
 	require.NoError(t, os.WriteFile(path, []byte("listen: 127.0.0.1:0\n"+voicetest.Config), 0o600))
 	ctx, stop := context.WithCancel(t.Context())
 	stop()
-	require.Zero(t, run(ctx, []string{"--config", path, "--page", t.TempDir(), "--renew", "1s"}))
+	require.Zero(t, run(ctx, []string{"--config", path, "--page", t.TempDir(), "--renew", "1s", "--heard", "one", "--heard", "two"}))
 	require.Equal(t, 1, run(t.Context(), []string{"--config", path + ".missing"}))
 	require.Equal(t, 2, run(t.Context(), []string{"--renew", "soon"}))
 }

@@ -30,15 +30,25 @@ type Description struct {
 	ChangeCount int
 }
 
+// CurrentBranch is the branch wt is on, "" when HEAD is detached. It runs
+// one git command, for callers that only need the branch.
+func (m *Manager) CurrentBranch(ctx context.Context, wt *Worktree) (string, error) {
+	out, err := m.git.Run(ctx, wt.Path, "branch", "--show-current")
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(out), nil
+}
+
 // Describe reads where wt stands. It changes nothing, and takes no lock: a
 // stale read only makes the brief a moment old.
 func (m *Manager) Describe(ctx context.Context, wt *Worktree) (*Description, error) {
 	d := &Description{}
-	out, err := m.git.Run(ctx, wt.Path, "branch", "--show-current")
+	var err error
+	d.Branch, err = m.CurrentBranch(ctx, wt)
 	if err != nil {
 		return nil, err
 	}
-	d.Branch = strings.TrimSpace(out)
 	if head, err := m.git.Run(ctx, wt.Path, "rev-parse", "HEAD"); err == nil {
 		d.Head = strings.TrimSpace(head)
 	}
@@ -50,7 +60,7 @@ func (m *Manager) Describe(ctx context.Context, wt *Worktree) (*Description, err
 		}
 		d.Ahead, d.AheadCount = capped(out)
 	}
-	out, err = m.git.Run(ctx, wt.Path, "status", "--short", "--untracked-files=all")
+	out, err := m.git.Run(ctx, wt.Path, "status", "--short", "--untracked-files=all")
 	if err != nil {
 		return nil, err
 	}

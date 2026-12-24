@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	servicekit "github.com/lowaa/go-service-kit"
+	"github.com/lowaa/go-service-kit/servicekittest"
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/harness/testexec"
@@ -31,7 +33,7 @@ type fixture struct {
 	goos       platform.OS
 	vars       map[string]string
 	cmds       *doctortest.Commands
-	runner     *servicetest.Runner
+	runner     *servicekittest.Runner
 	opts       *doctor.Options
 }
 
@@ -48,7 +50,7 @@ func newFixture(t *testing.T, goos platform.OS) *fixture {
 		f.vars["TMPDIR"] = "/tmp/sbt"
 	} else {
 		f.vars["XDG_RUNTIME_DIR"] = "/run/user/1000"
-		f.runner.Answer("loginctl show-user 1000 -p Linger", &execx.Result{Stdout: "Linger=yes\n"})
+		f.runner.Answer("loginctl show-user 1000 -p Linger", &servicekit.Result{Stdout: "Linger=yes\n"})
 	}
 	f.opts = &doctor.Options{OS: goos, Lookup: f.lookup, Environ: f.environ, Commands: f.cmds}
 	f.resolve()
@@ -77,7 +79,7 @@ func (f *fixture) resolve() {
 	f.opts.Service = f.manager(p)
 }
 
-func (f *fixture) manager(p *paths.Paths) service.Manager {
+func (f *fixture) manager(p *paths.Paths) *service.Manager {
 	f.t.Helper()
 	bin := filepath.Join(f.home, ".local", "bin", "slop-bot")
 	require.NoError(f.t, os.MkdirAll(filepath.Dir(bin), 0o700))

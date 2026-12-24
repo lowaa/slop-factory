@@ -324,6 +324,9 @@ type recordingWorktrees struct {
 	head        string
 	ahead       []string
 	describeErr error
+	// describe, when set, answers Describe; otherwise every worktree is on
+	// its ticket's first branch.
+	describe func(*worktree.Worktree) (*worktree.Description, error)
 }
 
 type publishCall struct {
@@ -343,16 +346,29 @@ func (w *recordingWorktrees) Publish(_ context.Context, ticket ident.TicketID, w
 	return &worktree.Published{Pushed: []string{branch}, Remote: []string{branch}}, nil
 }
 
-func (w *recordingWorktrees) Describe(_ context.Context, wt *worktree.Worktree) (*worktree.Description, error) {
+func (w *recordingWorktrees) Describe(ctx context.Context, wt *worktree.Worktree) (*worktree.Description, error) {
 	w.mu.Lock()
-	defer w.mu.Unlock()
-	if w.describeErr != nil {
-		return nil, w.describeErr
+	describe := w.describe
+	head, ahead, describeErr := w.head, w.ahead, w.describeErr
+	w.mu.Unlock()
+	if describe != nil {
+		return describe(wt)
+	}
+	if describeErr != nil {
+		return nil, describeErr
 	}
 	return &worktree.Description{
 		Branch: "slop-bot/t" + string(wt.Ticket) + "/work", Base: "origin/main",
-		Head: w.head, Ahead: w.ahead, AheadCount: len(w.ahead),
+		Head: head, Ahead: ahead, AheadCount: len(ahead),
 	}, nil
+}
+
+func (w *recordingWorktrees) CurrentBranch(ctx context.Context, wt *worktree.Worktree) (string, error) {
+	d, err := w.Describe(ctx, wt)
+	if err != nil {
+		return "", err
+	}
+	return d.Branch, nil
 }
 
 func (w *recordingWorktrees) Scan(context.Context) ([]*worktree.Worktree, error) {
@@ -379,7 +395,7 @@ func (w *recordingWorktrees) Create(ctx context.Context, ticket ident.TicketID, 
 		if err := os.MkdirAll(p, 0o700); err != nil {
 			return nil, err
 		}
-		out = append(out, &worktree.Worktree{Ticket: ticket, Repo: r, Path: p, Branch: "slop-bot/t" + string(ticket), Primary: r == primary})
+		out = append(out, &worktree.Worktree{Ticket: ticket, Repo: r, Path: p, Branch: "slop-bot/t" + string(ticket) + "/work", Primary: r == primary})
 	}
 	return out, nil
 }

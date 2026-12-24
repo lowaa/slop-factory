@@ -50,7 +50,8 @@ export type FollowEvent =
   | ({ kind: "history" } & Snapshot);
 
 export interface VoiceChat {
-  list(query: { search?: string; page?: string }, signal?: AbortSignal): Promise<{ chats: ChatState[]; next?: string }>;
+  // recent: the most recently active first, in place of the newest.
+  list(query: { search?: string; page?: string; recent?: boolean }, signal?: AbortSignal): Promise<{ chats: ChatState[]; next?: string }>;
   open(chat: string, signal?: AbortSignal): Promise<Snapshot>;
   // Never retried here. After an "unknown" outcome, send the same prompt
   // again unchanged: it is accepted once however often it is sent.

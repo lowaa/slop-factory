@@ -176,7 +176,7 @@ type Options struct {
 	ConfigMissing bool
 	ConfigErr     error
 	// Service is nil when the OS has no service manager.
-	Service  service.Manager
+	Service  *service.Manager
 	Commands execx.Runner
 	// Installing is set by `slop-bot install`, which is about to write the
 	// default briefing and (re)install the service: neither is missing yet.

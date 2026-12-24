@@ -5,7 +5,7 @@
 # other projects stay listed until it can measure them.
 js-components
 slop-bot/web-console
-slop-bot/web
+slop-bot/web-kanban
 slop-review
 slop-review/report
 slop-voice/e2e

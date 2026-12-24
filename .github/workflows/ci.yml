@@ -46,7 +46,7 @@ jobs:
       - run: dev-tools/ci/migrations.sh
       - id: affected
         env:
-          PROJECTS: dev-tools dev-tools/gate dev-tools/mutation dev-tools/quality js-components slop-bot slop-bot/web slop-review slop-tickets slop-voice slop-voice/e2e
+          PROJECTS: dev-tools dev-tools/gate dev-tools/mutation dev-tools/quality js-components slop-bot slop-bot/web-kanban slop-review slop-tickets slop-voice slop-voice/e2e
           GO_LIBRARIES: harness ticketing
         run: |
           affected() { dev-tools/ci/affected.sh --merge --json "$@"; }
@@ -230,11 +230,11 @@ jobs:
       - run: npm run test:e2e -w slop-bot/web-console
       - run: npm run test:upgrade -w slop-bot/web-console
 
-  # The kanban UI (slop-bot/web): types, build and its browser tests, against
+  # The kanban UI (slop-bot/web-kanban): types, build and its browser tests, against
   # a mocked API.
   slop-bot-web:
     needs: changes
-    if: contains(fromJSON(needs.changes.outputs.projects), 'slop-bot/web')
+    if: contains(fromJSON(needs.changes.outputs.projects), 'slop-bot/web-kanban')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -245,7 +245,7 @@ jobs:
         with:
           npm-ci: root
       - run: npx playwright install --with-deps chromium
-      - run: slop-bot/web/test.sh
+      - run: slop-bot/web-kanban/test.sh
 
   slop-bot-quality:
     needs: changes

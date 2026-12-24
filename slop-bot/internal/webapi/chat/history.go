@@ -39,7 +39,7 @@ func message(m *conversation.Message) *pb.ChatMessage {
 }
 
 func (s *Service) ListChats(ctx context.Context, m *pb.ListChatsRequest) (*pb.ListChatsResponse, error) {
-	f := conversation.Filter{AllScopes: m.Scope == nil, Scope: scopeOf(m.Scope), Archived: m.Archived, PinnedOnly: m.PinnedOnly, Search: m.Search}
+	f := conversation.Filter{AllScopes: m.Scope == nil, Scope: scopeOf(m.Scope), Archived: m.Archived, PinnedOnly: m.PinnedOnly, Search: m.Search, Recent: m.Recent}
 	if len(m.Search) > 1024 {
 		return nil, rpcError(conversation.ErrInvalid)
 	}

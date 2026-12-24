@@ -35,7 +35,7 @@ repo's `go.work`. Tests use go-server-kit's `clock` package's fake clock, never
 | `internal/worktree`, `internal/gitx` | per-ticket worktrees and the git command runner |
 | `internal/transcript/store` | the transcripts kept: a library over the harnesses' readers, and the retained-copy archive |
 | `internal/harnesstest` | the harness adapters tested with slop-bot's own parts: the merge guard, tier 2's pins, a fifth harness |
-| `internal/doctor`, `internal/setup`, `internal/service` | `doctor`, `install`'s config and briefing stubs, and the systemd and launchd managers |
+| `internal/doctor`, `internal/setup`, `internal/service` | `doctor`, `install`'s config and briefing stubs, and the daemon's service, which go-service-kit installs and controls |
 | `internal/upgrade` | `upgrade-build`'s sparse checkout, build, database copies, binary swap and rollback command; `upgradetest` is the fixture repo its tests build |
 | `internal/lifecycle` | components with ordered `Start` and `Stop` |
 | `tier1/` | the tier 1 Dockerfile (and its `.dockerignore` allowlist) |
