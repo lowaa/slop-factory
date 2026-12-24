@@ -17,7 +17,7 @@ function Ticket({ id, named }: Reference) {
 
 // Which tickets a text names, by title: a number that was misheard still
 // looks like a ticket's.
-export function TicketsNamed({ text }: { text: string }) {
+function TicketsNamed({ text }: { text: string }) {
   const references = ticketReferences(text);
   if (!references.length) return null;
   return <ul className="voice-tickets" aria-label="Tickets named">{references.map(r => <Ticket key={r.id} {...r} />)}</ul>;
@@ -45,11 +45,11 @@ const refusals: Partial<Record<NonNullable<Question["reason"]>, string>> = {
 
 function explanation({ why, reason, chat }: Question) {
   switch (why) {
-    case "doubts": return undefined;
     case "moved": return `You said it to “${chat.title}”, and have opened another conversation since.`;
     case "continue": return "The agent’s last session can’t be resumed. A new one starts with a limited excerpt of this conversation. Check for unfinished work first.";
     case "refused": return (reason && refusals[reason]) ?? "The conversation changed as it was sent. Check it, then try again.";
     case "unknown": return "It may have arrived. Trying again is safe: it can’t be sent twice.";
+    default: return undefined;
   }
 }
 

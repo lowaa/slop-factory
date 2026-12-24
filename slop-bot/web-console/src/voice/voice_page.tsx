@@ -99,12 +99,12 @@ const connecting: Record<DeskState["following"], string> = {
 function unavailable(readiness: Readiness | undefined) {
   switch (readiness?.status) {
     case undefined: return "Checking whether voice is ready…";
-    case "ready": return undefined;
     case "not_ready":
       return readiness.components.some(({ state }) => state === "failed") ? "Voice isn’t working on the server right now. It comes back here by itself once it is fixed."
         : "Voice is getting ready. It starts here by itself.";
     case "refused": return "Slop Voice didn’t accept this browser. Sign in to it, then come back.";
     case "unreachable": return "Can’t reach Slop Voice. It comes back here by itself when it can be.";
+    default: return undefined;
   }
 }
 

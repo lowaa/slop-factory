@@ -7,7 +7,7 @@ import { Replies } from "./replies";
 import { Store } from "./store";
 import { VoiceChatError, type ChatState, type FollowEvent, type VoiceChat, type VoiceMessage } from "./voice_chat";
 
-export type Speaker = Player & { unlock(): Promise<void>; close(): Promise<void> };
+type Speaker = Player & { unlock(): Promise<void>; close(): Promise<void> };
 
 export interface DeskParts {
   chat: VoiceChat;

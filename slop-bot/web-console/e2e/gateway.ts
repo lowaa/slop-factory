@@ -99,6 +99,14 @@ function voiceServer(identity: { key: Buffer; cert: Buffer }, backend: () => str
   return server;
 }
 
+function signedIn(req: IncomingMessage, backend: string) {
+  // Keep Host and Origin intact. Never pass gateway credentials upstream.
+  const headers = { ...req.headers };
+  delete headers.cookie;
+  delete headers.authorization;
+  return request(backend, { method: req.method, path: req.url, headers });
+}
+
 // direct is a host the browser reaches without the gateway, if any.
 export async function gateway(home: string, backend: string, direct = "") {
   const { key, cert, pin } = certificate(home);
@@ -111,13 +119,7 @@ export async function gateway(home: string, backend: string, direct = "") {
   function admitted(req: IncomingMessage) {
     return req.headers.host === host && req.headers.cookie === "session=" + session;
   }
-  function forward(req: IncomingMessage) {
-    // Keep Host and Origin intact. Never pass gateway credentials upstream.
-    const headers = { ...req.headers };
-    delete headers.cookie;
-    delete headers.authorization;
-    return request(backend, { method: req.method, path: req.url, headers });
-  }
+  const forward = (req: IncomingMessage) => signedIn(req, backend);
   const voice = voiceServer({ key, cert }, () => state.voice);
   const tls = tlsServer({ key, cert }, (req, res) => {
     if (!admitted(req)) {

@@ -36,6 +36,21 @@ func (f Filter) valid(after *Cursor, limit int) bool {
 	return after == nil || (after.Filter == f && after.Before > 0 && after.LastMessage >= 0)
 }
 
+// from is the condition for what comes after a cursor in f's order.
+func (f *Filter) from(after *Cursor) (condition string, args []any) {
+	if f.Recent {
+		return "(activity, id) < (?, ?)", []any{after.Activity, after.Before}
+	}
+	return "id < ?", []any{after.Before}
+}
+
+func (f *Filter) order() string {
+	if f.Recent {
+		return "activity DESC, id DESC"
+	}
+	return "id DESC"
+}
+
 // List uses immutable creation order, unless asked for the most recently
 // active, which writes can reorder between pages. Freeze the searchable message range
 // on page one so replies cannot pull older conversations into the result.
@@ -54,11 +69,8 @@ func (s *Service) List(ctx context.Context, f Filter, after *Cursor, limit int) 
 		}
 		var last int64
 		if after != nil {
-			if f.Recent {
-				query = query.Where("(activity, id) < (?, ?)", after.Activity, after.Before)
-			} else {
-				query = query.Where("id < ?", after.Before)
-			}
+			condition, args := f.from(after)
+			query = query.Where(condition, args...)
 			last = after.LastMessage
 		} else if f.Search != "" {
 			if err := q.NewRaw("SELECT coalesce(max(id),0) FROM messages").Scan(ctx, &last); err != nil {
@@ -70,10 +82,7 @@ func (s *Service) List(ctx context.Context, f Filter, after *Cursor, limit int) 
                 SELECT 1 FROM messages m WHERE m.conversation_id=conversations.id AND m.id<=?
                 AND instr(lower(m.body),lower(?)) > 0))`, f.Search, last, f.Search)
 		}
-		if f.Recent {
-			query = query.Order("activity DESC")
-		}
-		if err := query.Order("id DESC").Limit(int64(limit+1)).Scan(ctx, &page.Items); err != nil {
+		if err := query.OrderExpr(f.order()).Limit(int64(limit+1)).Scan(ctx, &page.Items); err != nil {
 			return err
 		}
 		if len(page.Items) > limit {

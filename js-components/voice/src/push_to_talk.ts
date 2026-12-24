@@ -64,7 +64,7 @@ export class PushToTalk {
   }
 
   async #openMicrophone(hold: Hold) {
-    const open = this.#options.openMicrophone ?? Microphone.open;
+    const open = this.#options.openMicrophone ?? (options => Microphone.open(options));
     try {
       const mic = await open({ onAudio: samples => this.#heard(hold, samples), onLost: () => this.#failed(hold, "busy") });
       // Let go meanwhile, perhaps to answer the browser's question.
