@@ -9,8 +9,10 @@ import { countMicrophones, microphone, SlopVoice } from "./slop_voice.ts";
 // VoiceTab is a person with a phone.
 export class VoiceTab {
   readonly page: Page;
-  // Every text that the page asked to be read aloud.
+  // Every reply that the page asked to be read aloud.
   readonly spoken: string[] = [];
+  // Everything it asked to be read aloud, whatever that was.
+  private aloud = "";
   // Bytes sent to Slop Voice since the last press.
   private sent = 0;
 
@@ -20,6 +22,7 @@ export class VoiceTab {
       if (new URL(socket.url()).origin !== voiceOrigin.replace("https", "wss")) return;
       socket.on("framesent", ({ payload }) => {
         this.sent += payload.length;
+        this.aloud += payload.toString();
         const reply = /echo:[^:]*/.exec(payload.toString());
         if (reply) this.spoken.push(reply[0]);
       });
@@ -27,7 +30,7 @@ export class VoiceTab {
   }
 
   get talk() {
-    return this.page.getByRole("button", { name: /^(Hold to talk|Let go to send)$/ });
+    return this.page.getByRole("button", { name: /^(Hold to (talk|answer)|Let go to (send|answer))$/ });
   }
 
   status(text: string | RegExp) {
@@ -36,6 +39,12 @@ export class VoiceTab {
 
   says(text: string) {
     return this.page.getByRole("region", { name: "Conversation" }).getByText(text).first().waitFor();
+  }
+
+  // Resolves once the page has said this aloud, and forgets it.
+  async announces(text: string) {
+    await eventually(async () => this.aloud.includes(text), true);
+    this.aloud = "";
   }
 
   microphones() {
@@ -121,8 +130,8 @@ export class Desk {
     return response.json();
   }
 
-  async create(title: string): Promise<string> {
-    const { chat } = await this.call("CreateChat", { requestId: randomUUID(), title, scope: { kind: "global" }, settings: { model: "fixture/echo" } });
+  async create(title: string, model = "fixture/echo"): Promise<string> {
+    const { chat } = await this.call("CreateChat", { requestId: randomUUID(), title, scope: { kind: "global" }, settings: { model } });
     return chat.id;
   }
 
@@ -136,15 +145,31 @@ export class Desk {
     return this.call("SendPrompt", { id: this.chat, requestId: randomUUID(), text, action: "PROMPT_ACTION_SEND" });
   }
 
-  async stored(): Promise<{ role: string; body: string }[]> {
-    return (await this.call("GetChat", { id: this.chat, pageSize: 100 })).messages ?? [];
+  async stored(chat = this.chat): Promise<{ role: string; body: string }[]> {
+    return (await this.call("GetChat", { id: chat, pageSize: 100 })).messages ?? [];
   }
 
-  async prompts() {
-    return (await this.stored()).filter(m => m.role === "user").map(m => m.body);
+  async prompts(chat = this.chat) {
+    return (await this.stored(chat)).filter(m => m.role === "user").map(m => m.body);
   }
 
   idle() {
     return eventually(async () => Boolean((await this.call("GetChat", { id: this.chat })).chat.live), false);
   }
+}
+
+export type Step = [string, (desk: Desk) => Promise<void>];
+
+// Each step goes on from the last, so a failure ends them.
+export async function follow(t: TestContext, desk: Desk, steps: Step[]) {
+  for (const [name, step] of steps) {
+    let done = false;
+    // oxlint-disable-next-line no-await-in-loop -- one after another
+    await t.test(name, async () => {
+      await step(desk);
+      done = true;
+    });
+    if (!done) break;
+  }
+  assert.deepEqual(desk.errors, []);
 }

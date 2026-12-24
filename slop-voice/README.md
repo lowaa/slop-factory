@@ -149,7 +149,9 @@ A summary that fails, takes too long or is refused isn't tried again. Then
 They come with each request and are kept nowhere, so one conversation's never
 reach another. Of what an agent writes while it works, only milestones,
 blockers, failures, warnings and questions are said. An approval request is
-said without a model.
+said without a model, and so are a page's own short announcements ("Now in
+Release planning."). Those are cut at 200 characters, and credentials and code
+are left out of them too.
 
 A page is told what kind of thing comes (`SpeechPrepared`) before its audio,
 so it can stop what isn't wanted now. It is also told when a summary failed,
@@ -276,12 +278,14 @@ sensitivity lets through.
 ### What to ask about
 
 A transcript carries doubts: words to check with the user before acting. They
-are commands that are hard to undo (merge, delete, deploy and so on) and ticket
-or pull request numbers, when the engine wasn't sure it heard them, and a
-number that was corrected while speaking ("234, no, 235"). An engine that doesn't
-say how sure it is counts as not sure, so all of them are marked. A number that
-a hard-to-undo command names is marked even when the engine was sure, as it
-can be sure of a wrong one. The page must ask. Slop Voice itself acts on nothing.
+are commands that are hard to undo (merge, delete, deploy and so on) and
+ticket or pull request numbers, when the engine wasn't sure it heard them, and
+a number that was corrected while speaking ("234, no, 235"). So is a bare
+"yes" that wasn't heard clearly, as it may be the answer to a question. An
+engine that doesn't say how sure it is counts as not sure, so all of them are
+marked, except a bare "yes". A number that a hard-to-undo command names is
+marked even when the engine was sure, as it can be sure of a wrong one. The
+page must ask. Slop Voice itself acts on nothing.
 
 ## Kokoro
 

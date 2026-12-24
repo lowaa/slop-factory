@@ -6,8 +6,9 @@
 export type OpenReason = "first" | "renewal" | "recovery";
 
 // What a text to speak about is: an agent's finished reply, a message it sent
-// while working, or what it wants to be allowed.
-export type SpeechSource = "reply" | "progress" | "approval";
+// while working, or what it wants to be allowed. announcement: the page's own
+// short words, said as they are.
+export type SpeechSource = "reply" | "progress" | "approval" | "announcement";
 
 // How to put it. The server keeps none of it, so send it each time. A failure,
 // a warning or a question is said whatever these are.
@@ -25,7 +26,7 @@ export type Speech = { source: SpeechSource; text: string; options: SpeechOption
 // What is about to be said. none: nothing is worth saying, and the playback
 // ends as finished. unknown: this page is older than the server.
 export type SpeechClass =
-  | "none" | "decision" | "failure" | "blocker" | "warning" | "milestone" | "reply" | "unknown";
+  | "none" | "decision" | "failure" | "blocker" | "warning" | "milestone" | "reply" | "announcement" | "unknown";
 
 // How the microphone is used. push_to_talk: an utterance is all that is sent
 // up to endInput. hands_free: the server hears where each turn begins and

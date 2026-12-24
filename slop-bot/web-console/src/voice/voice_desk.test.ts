@@ -84,7 +84,7 @@ describe("a spoken turn", () => {
 
 describe("what isn't recorded", () => {
   it("is anything before the stream is open", async () => {
-    b.desk.enter();
+    b.desk.enter(b.page);
     b.desk.select("7");
     await b.settle();
     b.desk.press();
@@ -138,9 +138,10 @@ describe("what isn't recorded", () => {
     expect(b.state.notice).toContain("too long");
   });
 
-  it("is anything while a question is open", async () => {
+  it("is anything while a question can only be answered on screen", async () => {
+    b.chat.answers = [uncertain];
     await b.enter();
-    await b.say("Merge ticket 234.", merge);
+    await b.say("Only once.");
     b.desk.press();
     expect(b.microphones).toBe(0);
   });
@@ -373,7 +374,7 @@ describe("the page", () => {
   it("connects by itself once voice is ready", async () => {
     vi.useFakeTimers();
     b.readiness = { status: "unreachable" };
-    b.desk.enter();
+    b.desk.enter(b.page);
     b.desk.select("7");
     await vi.advanceTimersByTimeAsync(0);
     expect(b.transport.streams).toHaveLength(0);
@@ -399,7 +400,7 @@ describe("the page", () => {
   });
 
   it("follows a chat once, however often it is opened", async () => {
-    b.desk.enter();
+    b.desk.enter(b.page);
     b.desk.select("7");
     b.desk.leave();
     await b.enter();

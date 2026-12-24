@@ -23,12 +23,17 @@ export function validId(value: string) {
   return /^[1-9]\d{0,18}$/.test(value) && BigInt(value) <= 9223372036854775807n;
 }
 
+function panelOf(view: Section, search: Record<string, unknown>) {
+  if (view === "chat") return optionalOneOf(search, "panel", ["new", "history", "answer"]);
+  return view === "voice" ? optionalOneOf(search, "panel", ["new", "history"]) : undefined;
+}
+
 export function useRoute() {
   const search = useSearch({ strict: false });
   const section = sections.find(item => item.id === optionalString(search, "view")) ?? sections[0];
   const view = section.id;
   const chat = view === "chat" || view === "voice" ? optionalString(search, "chat") : undefined;
-  const panel = view === "chat" ? optionalOneOf(search, "panel", ["new", "history", "answer"]) : undefined;
+  const panel = panelOf(view, search);
   const ticket = view === "settings" || view === "watch" ? undefined : optionalString(search, "ticket");
   const menu = optionalOneOf(search, "menu", ["open"]) === "open";
   const repo = optionalString(search, "repo");

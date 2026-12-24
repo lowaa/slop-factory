@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { eventually, scenario } from "./fixture.ts";
 import { origin, voiceOrigin } from "./gateway.ts";
-import { Desk } from "./voice_desk.ts";
+import { Desk, follow, type Step } from "./voice_desk.ts";
 
 const heard = ["Summarise the review.", "Merge ticket 1.", "Say this once."];
 
@@ -39,7 +39,7 @@ async function hardToUndo(desk: Desk) {
   await tab.utter();
   await page.getByRole("heading", { name: "Is this right?" }).waitFor();
   await page.getByRole("list", { name: "Tickets named" }).getByText("Fix the login page").waitFor();
-  assert.ok(await tab.talk.isDisabled());
+  await tab.announces("Ticket 1 is Fix the login page. Is that right?");
   assert.equal((await desk.prompts()).length, 2);
   await page.getByRole("button", { name: "Send" }).tap();
   await eventually(async () => tab.spoken.at(-1), "echo:Merge ticket 1.");
@@ -48,10 +48,10 @@ async function hardToUndo(desk: Desk) {
 
 async function lostAnswer(desk: Desk) {
   const { page, proxy, tab } = desk;
-  proxy.chat.loseReceipt = true;
+  proxy.chat.loseReceipt = "SendPrompt";
   await tab.utter();
   await eventually(async () => tab.spoken.at(-1), "echo:Say this once.");
-  assert.equal(proxy.chat.loseReceipt, false);
+  assert.equal(proxy.chat.loseReceipt, undefined);
   assert.equal(await page.getByRole("button", { name: "Try again" }).count(), 0);
   assert.equal((await desk.prompts()).filter(text => text === "Say this once.").length, 1);
 }
@@ -113,7 +113,7 @@ async function lastUsed({ page, tab, chat }: Desk) {
   await tab.says("echo:After the loss.");
 }
 
-const steps: [string, (desk: Desk) => Promise<void>][] = [
+const steps: Step[] = [
   ["offers voice only once there is a Slop Voice, without a reload", offered],
   ["opens a conversation with the microphone off", opened],
   ["takes what is said to the agent and reads the reply aloud", wholeTurn],
@@ -135,15 +135,5 @@ await scenario("a spoken turn on the Voice page of a phone", async (t, box) => {
   await desk.create("Never used");
   await desk.type("Typed before");
   await desk.idle();
-  for (const [name, step] of steps) {
-    // Each goes on from the last, so a failure ends them.
-    let done = false;
-    // oxlint-disable-next-line no-await-in-loop -- one after another
-    await t.test(name, async () => {
-      await step(desk);
-      done = true;
-    });
-    if (!done) break;
-  }
-  assert.deepEqual(desk.errors, []);
+  await follow(t, desk, steps);
 });
