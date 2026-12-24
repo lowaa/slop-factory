@@ -730,6 +730,7 @@ func submitWithLink(t *testing.T, verified bool) *submitFixture {
 	s := f.session()
 	f.user(s)
 	dev := f.agentFor(tk.ID)
+	var err error
 	f.roleTurn(s, func() {
 		err = f.mgr.Review(ctx, ident.AgentPrincipal(dev.ID, tk.ID), "submit", "", "ready")
 	})
