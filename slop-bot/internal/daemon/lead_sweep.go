@@ -36,6 +36,8 @@ func (d *Daemon) sweepLeads(ctx context.Context) error {
 }
 
 func (d *Daemon) askLeads(ctx context.Context) error {
+	d.leadSweeps.Lock()
+	defer d.leadSweeps.Unlock()
 	rows := d.workflowRows(ctx)
 	for _, epic := range rows {
 		if err := ctx.Err(); err != nil {
@@ -77,7 +79,11 @@ func (d *Daemon) activeChildren(ctx context.Context, rows []*tickets.Workflow, e
 			continue
 		}
 		ct, err := d.tickets.Get(ctx, child.Ticket)
-		if err != nil || ct.Status.Terminal() {
+		if err != nil {
+			d.opts.Logger.Warn("workflow: periodic lead sweep reading a child", "epic", epic, "ticket", child.Ticket, "err", err)
+			continue
+		}
+		if ct.Status.Terminal() {
 			continue
 		}
 		active = append(active, fmt.Sprintf("#%s %s/%s", child.Ticket, ct.Status, child.Stage))
