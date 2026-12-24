@@ -33,10 +33,17 @@ type scripted struct {
 	*fake.Harness
 	ws  *harness.Workspace
 	err error
+	// starting, when set, is closed by Start, which then fails with err once
+	// its context ends, as a harness killed while it starts does.
+	starting chan struct{}
 }
 
 func (h *scripted) Start(ctx context.Context, ws *harness.Workspace, ref *harness.ConversationRef) (harness.Conversation, error) {
 	h.ws = ws
+	if h.starting != nil {
+		close(h.starting)
+		<-ctx.Done()
+	}
 	if h.err != nil {
 		return nil, h.err
 	}
@@ -241,6 +248,34 @@ func TestTurnFailures(t *testing.T) {
 			require.NoError(t, err)
 			assert.False(t, c.Live)
 			assert.Equal(t, s.ID, c.NativeID)
+		})
+	}
+}
+
+// Stopping a turn kills its harness, whose own error can come back before the
+// stop does. The turn was still cancelled: it didn't fail, and the session it
+// was resuming isn't gone.
+func TestAStoppedTurnIsCancelledWhateverItsHarnessSays(t *testing.T) {
+	t.Parallel()
+	for _, said := range []error{errors.New("signal: killed"), harness.ErrConversationGone} {
+		t.Run(said.Error(), func(t *testing.T) {
+			t.Parallel()
+			f := setup(t)
+			f.h.starting = make(chan struct{})
+			f.h.err = said
+			id := f.chat()
+			native := "native"
+			require.NoError(t, f.opts.History.Update(f.ctx, id, &conversation.Change{NativeID: &native}))
+			turn := f.submit(Prompt{ConversationID: id, RequestID: "1", Text: "run"})
+			<-f.h.starting
+			require.NoError(t, f.Stop(f.ctx))
+			require.ErrorIs(t, turn.Wait(), context.Canceled)
+			rows := f.rows(id)
+			require.Len(t, rows, 2)
+			assert.Contains(t, rows[1].Body, "Turn cancelled.")
+			c, err := f.opts.History.Get(f.ctx, id)
+			require.NoError(t, err)
+			assert.Equal(t, native, c.NativeID)
 		})
 	}
 }
