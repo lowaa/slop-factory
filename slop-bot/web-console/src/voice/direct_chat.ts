@@ -154,9 +154,9 @@ export class DirectChat implements VoiceChat {
     this.service = service;
   }
 
-  async list({ search, page }: { search?: string; page?: string }, signal?: AbortSignal) {
+  async list({ search, page, recent }: { search?: string; page?: string; recent?: boolean }, signal?: AbortSignal) {
     try {
-      const { chats, nextPageToken } = await this.service.listChats({ search, pageToken: page, pageSize }, { signal, timeoutMs });
+      const { chats, nextPageToken } = await this.service.listChats({ search, pageToken: page, pageSize, recent }, { signal, timeoutMs });
       return { chats: chats.map(chatState), next: nextPageToken || undefined };
     } catch (error) {
       throw failure(error);

@@ -198,7 +198,7 @@ const views = { watch: WatchList, dashboard: Overview, work: Queue, agents: Work
 
 export function Dashboard({ data }: { data: Snapshot }) {
   const { section } = useRoute();
-  if (section.id === "settings" || section.id === "chat") return null;
+  if (section.id === "settings" || section.id === "chat" || section.id === "voice") return null;
   const View = views[section.id];
   return (
     <div className="work">

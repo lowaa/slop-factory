@@ -6,7 +6,8 @@ import { chromium, type Page } from "playwright";
 import { audio } from "./speech.ts";
 import { terminalPeer } from "./terminal.ts";
 import { eventually, network, scenario, stepTimeout, type Fixture } from "./fixture.ts";
-import { gateway, origin } from "./gateway.ts";
+import { gateway, origin, voiceOrigin } from "./gateway.ts";
+import { SlopVoice } from "./slop_voice.ts";
 
 // Model an SSH local forward without a login, sshd or a second machine.
 // Map the browser's same-port URL to the relay's ephemeral local socket.
@@ -212,20 +213,53 @@ async function uploadPixel(page: Page) {
   });
 }
 
+// Each address has a Slop Voice address of its own, which its pages alone may
+// call. Without HTTPS there is no microphone, and the page says what to do.
+async function voiceAt(page: Page, base: string, [own, other]: string[]) {
+  await page.goto(base + "/manage/?view=settings&menu=open");
+  await page.getByRole("link", { name: "Voice" }).waitFor();
+  // Slop Voice itself would answer either page.
+  const answered = (url: string) => page.evaluate(address => fetch(address + "/slopvoice.v1.VoiceService/GetReadiness", {
+    method: "POST", headers: { "Connect-Protocol-Version": "1", "Content-Type": "application/proto" },
+  }).then(response => response.ok, () => false), url);
+  assert.equal(await answered(own), true, own);
+  assert.equal(await answered(other), false, other);
+  const id = await page.evaluate(async () => {
+    const response = await fetch("/api/slopbot.web.v1.ChatService/CreateChat", {
+      method: "POST", headers: { "Connect-Protocol-Version": "1", "Content-Type": "application/json" },
+      body: JSON.stringify({ requestId: String(Math.random()).slice(2).padEnd(32, "0"), title: "Voice", scope: { kind: "global" }, settings: {} }),
+    });
+    return (await response.json()).chat.id;
+  });
+  await page.goto(`${base}/manage/?view=voice&chat=${id}`);
+  const secure = base.startsWith("https:");
+  await page.getByText(secure ? "The microphone is off." : /only on a secure page.*starts with https:/).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Hold to talk" }).count(), secure ? 1 : 0);
+}
+
 async function bothAddresses(t: TestContext, box: Fixture) {
   let stop: (() => Promise<void>) | undefined;
   t.after(async () => { await stop?.(); });
   terminalPeer(box);
-  const daemon = await box.start(true, "0", origin);
-  stop = daemon.stop;
-  const { port } = new URL(daemon.origin);
+  // Its port is part of the config of a Slop Voice at each address.
+  const first = await box.start(true, "0", origin);
+  const { port } = new URL(first.origin);
+  await first.stop();
   const direct = `http://${network}:${port}`;
+  const voice = new SlopVoice(box, [origin, direct], "0.0.0.0");
+  t.after(() => voice.stop());
+  const { port: voicePort } = new URL(await voice.start());
+  const directVoice = `http://${network}:${voicePort}`;
+  box.options.voice = { [origin]: voiceOrigin, [direct]: directVoice };
+  const daemon = await box.start(true, port, origin);
+  stop = daemon.stop;
   const health = box.cli("health");
   assert.ok(health.includes("this machine's network addresses") && health.includes("web " + origin), health);
   const proxy = await gateway(box.home, "http://127.0.0.1:" + port, network);
   t.after(() => proxy.close());
   proxy.state.admitted = true;
   proxy.state.oldWorker = false;
+  proxy.state.voice = "http://127.0.0.1:" + voicePort;
   const browser = await chromium.launch({ args: proxy.args });
   t.after(() => browser.close());
   const context = await browser.newContext({ viewport: { width: 360, height: 720 }, isMobile: true, hasTouch: true });
@@ -247,6 +281,7 @@ async function bothAddresses(t: TestContext, box: Fixture) {
       method: "POST", body: "{}", headers: { "Content-Type": "application/json", "Connect-Protocol-Version": "1" },
     })).status), 200);
     await handBack(page, box, base, secure ? 1 : 2);
+    await voiceAt(page, base, secure ? [voiceOrigin, directVoice] : [directVoice, voiceOrigin]);
     if (!secure) {
       // Console's own content policy already stops its pages. Without it the
       // daemon must. The other way round, no browser lets an HTTPS page call

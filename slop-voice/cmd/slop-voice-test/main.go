@@ -25,6 +25,11 @@ func run(ctx context.Context, args []string) int {
 	flags := flag.NewFlagSet("slop-voice-test", flag.ContinueOnError)
 	config := flags.String("config", "", "the configuration file")
 	page := flags.String("page", "", "the built page's directory")
+	var script []string
+	flags.Func("heard", "what the next utterance is heard as (repeat for the ones after it)", func(line string) error {
+		script = append(script, line)
+		return nil
+	})
 	flags.DurationVar(&limits.Renew, "renew", limits.Renew, "when a page is told to open its next stream")
 	flags.DurationVar(&limits.Stream, "stream", limits.Stream, "how long a stream may last")
 	flags.DurationVar(&limits.Heartbeat, "heartbeat", limits.Heartbeat, "how often each side says something")
@@ -32,7 +37,7 @@ func run(ctx context.Context, args []string) int {
 		return 2
 	}
 	c := cli.New(&cli.Options{
-		Registry: voicetest.Registry(), Prepare: voicetest.AsWritten{}, Limits: limits,
+		Registry: voicetest.Registry(script...), Prepare: voicetest.AsWritten{}, Limits: limits,
 		Pages: http.FileServer(http.Dir(*page)),
 	})
 	c.SetArgs([]string{"serve", "--config", *config})
