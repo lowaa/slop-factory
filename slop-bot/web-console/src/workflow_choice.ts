@@ -7,7 +7,7 @@ const globalSources: Record<string, string> = {
 // The precedence mirrors ticketsvc.NewWorkflow, which decides at filing:
 // the primary repo's own default, then workflow.enabled. This only says
 // in advance what that will be.
-export function workflowDefaultFor(data: Snapshot, primary: string | undefined) {
+function workflowDefaultFor(data: Snapshot, primary: string | undefined) {
   const repo = data.repositories.find(r => r.name === primary);
   if (repo?.workflowDefault !== undefined) {
     return { on: repo.workflowDefault, source: "repo " + repo.name + "'s own default" };

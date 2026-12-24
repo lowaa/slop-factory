@@ -25,7 +25,7 @@ await scenario("the ticket form shows and files the primary repository's team wo
     assert.equal(await choice.locator("option:checked").innerText(), shown);
     const created = page.waitForResponse(r => r.url().endsWith("/CreateTicket"));
     await page.getByRole("button", { name: "Create ticket", exact: true }).click();
-    const { id } = await (await created).json() as { id: string };
+    const id: string = (await (await created).json()).id;
     await page.getByRole("complementary").getByRole("heading", { name: title }).waitFor();
     return id;
   }
