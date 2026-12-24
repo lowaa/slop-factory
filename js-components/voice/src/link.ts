@@ -1,6 +1,7 @@
 import { INPUT_RATE } from "./pcm.ts";
 import {
   type ClientMessage,
+  type Mode,
   type OpenReason,
   type ServerMessage,
   StreamError,
@@ -16,6 +17,7 @@ type Ready = Extract<ServerMessage, { kind: "ready" }>;
 
 type Options = {
   transport: VoiceTransport;
+  mode: Mode;
   reason: OpenReason;
   onReady: (link: Link, ready: Ready) => void;
   onMessage: (link: Link, message: ServerMessage) => void;
@@ -26,7 +28,6 @@ type Options = {
 // Link is one stream, kept alive and watched for silence and for falling
 // behind. The session above it moves from one to the next.
 export class Link {
-  // Utterances the session had begun before this stream's first.
   // Utterances the session had begun before it moved here.
   before = 0;
   renewAfterMs = 0;
@@ -42,7 +43,7 @@ export class Link {
   constructor(options: Options) {
     this.#options = options;
     this.#silence = this.#expectWithin(OPEN_MS);
-    this.#stream = options.transport.open({ reason: options.reason, signal: this.#abort.signal });
+    this.#stream = options.transport.open({ mode: options.mode, reason: options.reason, signal: this.#abort.signal });
     void this.#read();
   }
 

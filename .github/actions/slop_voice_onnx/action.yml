@@ -1,0 +1,24 @@
+name: slop-voice's ONNX engine
+description: Builds slop-voice-onnx with the ONNX Runtime that engines/onnx.sh pins, for the tests that need the library. They make their own tiny models, so no real one is downloaded. Needs Go, from setup.
+runs:
+  using: composite
+  steps:
+    # onnx.sh checks the archive's checksum each time, a cached one's too.
+    - id: restore
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/slop-voice-downloads
+        key: slop-voice-onnx-${{ hashFiles('slop-voice/engines/onnx.sh') }}
+    - shell: bash
+      run: |
+        SLOP_VOICE_DOWNLOADS="${HOME}/.cache/slop-voice-downloads" slop-voice/engines/onnx.sh "${RUNNER_TEMP}/engines"
+        {
+          echo "SLOP_VOICE_REAL_ONNX=${RUNNER_TEMP}/engines"
+          echo "ORT_DISABLE_TELEMETRY=1"
+        } >> "${GITHUB_ENV}"
+    # From main alone, as for the Go caches.
+    - if: github.ref == 'refs/heads/main' && steps.restore.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/slop-voice-downloads
+        key: ${{ steps.restore.outputs.cache-primary-key }}

@@ -1,15 +1,26 @@
 import { Link } from "./link.ts";
-import { toBytes } from "./pcm.ts";
 import type { Player } from "./player.ts";
+import { INPUT_RATE, toBytes } from "./pcm.ts";
+import { Recent } from "./recent.ts";
 import {
+  type Doubt,
+  type Mode,
   type OpenReason,
   type PlaybackEndReason,
   type ServerMessage,
+  type Speech,
+  type SpeechClass,
   StreamError,
   type VoiceTransport,
 } from "./transport.ts";
 
 const RETRY_RENEWAL_MS = 10_000;
+// What an open microphone gives a new stream of what the last one had: it may
+// hold the start of a word that the server hadn't noticed yet.
+const OVERLAP_SAMPLES = INPUT_RATE;
+// The part of it that is still of use once an utterance is over: less than
+// the pause that ended it.
+const PAUSE_SAMPLES = INPUT_RATE / 5;
 
 // What a session's end leaves to do. closed: the page asked. lost and
 // failed: start another as a "recovery". refused: sign in first.
@@ -17,9 +28,22 @@ export type SessionEnd = { reason: "closed" | "lost" | "refused" | "failed"; det
 
 export type SessionEvents = {
   // Utterances are counted from 1 over the whole session.
-  onTranscript?: (t: { utterance: number; text: string; final: boolean }) => void;
-  // reason is a fixed code; "disconnected" is this package's own.
+  // If there are doubts, ask the user before acting on the text. A dictation
+  // has none, as it is never to be acted on by itself.
+  onTranscript?: (t: { utterance: number; text: string; final: boolean; doubts: Doubt[] }) => void;
+  // Not with push-to-talk, where the page knows.
+  onSpeechStarted?: (e: { utterance: number }) => void;
+  // The speaker has finished, and the transcript is on its way. A dictation's
+  // comes after endInput alone, with 0 if nothing was said since the last
+  // stream was opened.
+  onTurnEnded?: (e: { utterance: number }) => void;
+  onInputDiscarded?: (e: { utterance: number }) => void;
+  // reason is a fixed code; "disconnected" is this package's own. Utterance 0
+  // means that nothing can be heard: turn the microphone off.
   onInputFailed?: (f: { utterance: number; reason: string }) => void;
+  // Before any of its audio. Stop the playback if this isn't wanted now.
+  // fallback is why the summary failed, or blank: only what must be heard is said.
+  onSpeechPrepared?: (e: { playbackId: string; speechClass: SpeechClass; fallback: string }) => void;
   // finished means heard to the end, not only sent.
   onPlaybackEnded?: (e: { playbackId: string; reason: PlaybackEndReason; failure: string }) => void;
   // The session has moved to a new stream. Nothing needs doing.
@@ -28,7 +52,7 @@ export type SessionEvents = {
   onEnded?: (end: SessionEnd) => void;
 };
 
-export type SessionOptions = SessionEvents & { transport: VoiceTransport; player: Player };
+export type SessionOptions = SessionEvents & { mode: Mode; transport: VoiceTransport; player: Player };
 
 type Playback = { link: Link; received: number; played: number; sent: boolean };
 
@@ -37,7 +61,8 @@ type Playback = { link: Link; received: number; played: number; sent: boolean };
 export class VoiceSession {
   readonly #options: SessionOptions;
   readonly #playbacks = new Map<string, Playback>();
-  // Ended utterances with no transcript yet, and the stream each was sent on.
+  // Utterances with no transcript yet, and the stream each was sent on. With
+  // push-to-talk one is here once it has ended.
   readonly #awaited = new Map<number, Link>();
   // Left behind by a renewal, until their transcripts are in.
   readonly #draining = new Set<Link>();
@@ -47,7 +72,16 @@ export class VoiceSession {
   #opening: { resolve: () => void; reject: (err: StreamError) => void } | undefined;
   #utterances = 0;
   #spoken = 0;
+  // Push-to-talk's button.
   #speaking: "no" | "yes" | "cut_short" = "no";
+  // An open microphone, and the utterance the server hears in it.
+  #open = false;
+  #hearing: number | undefined;
+  // A dictation has been ended, and the server hasn't said so yet.
+  #ending = false;
+  readonly #recent = new Recent(OVERLAP_SAMPLES);
+  // Discarded here, whatever the server has yet to say of them.
+  readonly #dropped = new Set<number>();
   #state: "new" | "open" | "ended" = "new";
 
   constructor(options: SessionOptions) {
@@ -65,9 +99,15 @@ export class VoiceSession {
     });
   }
 
-  // sendAudio is more of the utterance, or the start of the next.
+  // sendAudio is more of what the microphone hears.
   sendAudio(samples: Int16Array) {
     if (!samples.length || !this.#current || this.#speaking === "cut_short") return;
+    if (this.#options.mode !== "push_to_talk") {
+      this.#open = true;
+      this.#recent.add(samples);
+      this.#current.sendAudio(toBytes(samples));
+      return;
+    }
     if (this.#speaking === "no") {
       this.#speaking = "yes";
       this.#utterances++;
@@ -75,8 +115,15 @@ export class VoiceSession {
     this.#current.sendAudio(toBytes(samples));
   }
 
-  // endInput asks for the utterance's transcript, and returns its number.
+  // endInput says that the microphone is off: what was being said is
+  // transcribed. With push-to-talk it returns the utterance's number.
   endInput(): number | undefined {
+    if (this.#open) {
+      this.#close();
+      this.#ending = this.#options.mode === "dictation" && this.#current !== undefined;
+      this.#current?.send({ kind: "end_of_input" });
+      return undefined;
+    }
     const was = this.#speaking;
     this.#speaking = "no";
     if (was === "no" || !this.#current) return undefined;
@@ -87,13 +134,31 @@ export class VoiceSession {
     return was === "yes" ? this.#utterances : undefined;
   }
 
-  // speak says reply after whatever is already being said.
-  speak(reply: string, voice = ""): string {
+  // discardInput says that the microphone is off, and drops what was being
+  // said. Of a dictation that is all that has no transcript yet.
+  discardInput() {
+    if (this.#open) {
+      this.#close();
+      if (this.#hearing !== undefined) this.#dropped.add(this.#hearing);
+      if (this.#options.mode === "dictation") for (const utterance of this.#awaited.keys()) this.#dropped.add(utterance);
+    } else if (this.#speaking === "no") {
+      return;
+    } else if (this.#speaking === "yes" && this.#current) {
+      this.#awaited.set(this.#utterances, this.#current);
+      this.#dropped.add(this.#utterances);
+    }
+    this.#speaking = "no";
+    this.#current?.send({ kind: "discard_input" });
+    this.#maybeSwitch();
+  }
+
+  // speak says what matters of text after whatever is already being said.
+  speak(text: string, voice = "", { source = "reply", options = {} }: Partial<Omit<Speech, "text">> = {}): string {
     // Not a UUID: a browser makes those only on a secure page.
     const playbackId = `playback-${++this.#spoken}`;
     if (this.#current) {
       this.#playbacks.set(playbackId, { link: this.#current, received: 0, played: 0, sent: false });
-      this.#current.send({ kind: "speak", playbackId, reply, voice });
+      this.#current.send({ kind: "speak", playbackId, voice, source, text, options });
     } else {
       // Later, as the caller doesn't know the id yet.
       queueMicrotask(() => this.#options.onPlaybackEnded?.({ playbackId, reason: "failed", failure: "disconnected" }));
@@ -117,6 +182,7 @@ export class VoiceSession {
     clearTimeout(this.#renewal);
     this.#next = new Link({
       transport: this.#options.transport,
+      mode: this.#options.mode,
       reason,
       onReady: (link, ready) => {
         link.renewAfterMs = ready.renewAfterMs;
@@ -130,7 +196,15 @@ export class VoiceSession {
   // safeToSwitch: a stream can't take over an utterance or a playback that
   // another has begun. The transcripts still to come are waited for apart.
   get #safeToSwitch() {
-    return this.#speaking !== "yes" && this.#playbacks.size === 0;
+    if (this.#speaking === "yes" || this.#hearing !== undefined || this.#ending || this.#playbacks.size > 0) return false;
+    // Moving discards what the server is hearing, which for a dictation would
+    // take in the pieces it is still transcribing.
+    return this.#options.mode !== "dictation" || this.#awaited.size === 0;
+  }
+
+  #close() {
+    this.#open = false;
+    this.#recent.clear();
   }
 
   #maybeSwitch() {
@@ -141,6 +215,11 @@ export class VoiceSession {
     this.#current = next;
     next.before = this.#utterances;
     this.#renewal = setTimeout(() => this.#openNext("renewal"), next.renewAfterMs);
+    if (this.#open) {
+      old?.send({ kind: "discard_input" });
+      const recent = this.#recent.samples();
+      if (recent.length) next.sendAudio(toBytes(recent));
+    }
     if (old) {
       this.#draining.add(old);
       this.#drain();
@@ -162,21 +241,35 @@ export class VoiceSession {
     }
   }
 
+  // knows reports whether link is where the utterance was begun. A stream left
+  // behind may have begun one that its successor counts as its own.
+  #knows(link: Link, utterance: number) {
+    return this.#options.mode === "push_to_talk" || this.#awaited.get(link.before + utterance) === link;
+  }
+
   #take(link: Link, message: ServerMessage) {
     switch (message.kind) {
       case "transcript":
-        this.#transcribed(link, message);
+        if (this.#knows(link, message.utterance)) this.#transcribed(link, message);
         break;
       case "input_failed":
-        this.#inputFailed(link.before + message.utterance, message.reason);
+        this.#serverFailed(link, message);
         break;
-      case "speech_audio": {
-        const playback = this.#playbacks.get(message.playbackId);
-        if (!playback) return; // stopped, and this was on its way
-        playback.received += message.pcm.byteLength / 2;
-        this.#options.player.play(message.playbackId, message.pcm);
+      case "speech_started":
+        this.#speechStarted(link, link.before + message.utterance);
         break;
-      }
+      case "turn_ended":
+        if (link === this.#current) this.#turnEnded(message.utterance && link.before + message.utterance);
+        break;
+      case "input_discarded":
+        if (message.utterance && this.#knows(link, message.utterance)) this.#settled(link.before + message.utterance);
+        break;
+      case "speech_prepared":
+        this.#prepared(message);
+        break;
+      case "speech_audio":
+        this.#play(message);
+        break;
       case "playback_ended":
         this.#playbackEnded(message);
         break;
@@ -185,17 +278,65 @@ export class VoiceSession {
 
   #transcribed(link: Link, message: Extract<ServerMessage, { kind: "transcript" }>) {
     const utterance = link.before + message.utterance;
-    if (message.final) this.#awaited.delete(utterance);
-    this.#options.onTranscript?.({ utterance, text: message.text, final: message.final });
+    const { text, final, doubts } = message;
+    if (final && this.#settled(utterance)) return;
+    if (this.#dropped.has(utterance)) return;
+    this.#options.onTranscript?.({ utterance, text, final, doubts });
+  }
+
+  #speechStarted(link: Link, utterance: number) {
+    // The next stream has this too, from the overlap.
+    if (link !== this.#current) return;
+    this.#utterances = this.#hearing = utterance;
+    this.#awaited.set(utterance, link);
+    this.#options.onSpeechStarted?.({ utterance });
+  }
+
+  #turnEnded(utterance: number) {
+    this.#ending = false;
+    if (this.#dropped.has(utterance)) return;
+    if (this.#options.mode === "hands_free" && utterance === this.#hearing) this.#heard();
+    this.#options.onTurnEnded?.({ utterance });
+    this.#maybeSwitch();
+  }
+
+  #heard() {
+    this.#hearing = undefined;
+    this.#recent.keep(PAUSE_SAMPLES);
+  }
+
+  // settled is done with an utterance, and reports whether it was discarded.
+  #settled(utterance: number) {
+    const known = this.#awaited.delete(utterance);
+    if (utterance === this.#hearing) this.#heard();
+    const dropped = this.#dropped.delete(utterance);
+    if (dropped && known) this.#options.onInputDiscarded?.({ utterance });
     this.#drain();
+    this.#maybeSwitch();
+    return dropped;
+  }
+
+  #serverFailed(link: Link, { utterance, reason }: Extract<ServerMessage, { kind: "input_failed" }>) {
+    if (utterance === 0) this.#options.onInputFailed?.({ utterance, reason });
+    else if (this.#knows(link, utterance)) this.#inputFailed(link.before + utterance, reason);
   }
 
   #inputFailed(utterance: number, reason: string) {
     // It may fail while still being said: the rest of it isn't wanted.
     if (utterance === this.#utterances && this.#speaking === "yes") this.#speaking = "cut_short";
-    this.#awaited.delete(utterance);
-    this.#options.onInputFailed?.({ utterance, reason });
-    this.#drain();
+    if (!this.#settled(utterance)) this.#options.onInputFailed?.({ utterance, reason });
+  }
+
+  #prepared({ playbackId, speechClass, fallback }: Extract<ServerMessage, { kind: "speech_prepared" }>) {
+    if (!this.#playbacks.has(playbackId)) return; // stopped meanwhile
+    this.#options.onSpeechPrepared?.({ playbackId, speechClass, fallback });
+  }
+
+  #play({ playbackId, pcm }: Extract<ServerMessage, { kind: "speech_audio" }>) {
+    const playback = this.#playbacks.get(playbackId);
+    if (!playback) return; // stopped, and this was on its way
+    playback.received += pcm.byteLength / 2;
+    this.#options.player.play(playbackId, pcm);
   }
 
   #playbackEnded({ playbackId, reason, failure }: Extract<ServerMessage, { kind: "playback_ended" }>) {
@@ -235,7 +376,10 @@ export class VoiceSession {
       return;
     }
     const wasCurrent = link === this.#current;
-    if (wasCurrent) this.#current = undefined;
+    if (wasCurrent) {
+      this.#current = undefined;
+      this.#ending = false;
+    }
     this.#draining.delete(link);
     this.#abandon(link);
     // Abandoning the last playback may have let the next stream take over.

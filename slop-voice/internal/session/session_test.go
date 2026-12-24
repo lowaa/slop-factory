@@ -28,8 +28,9 @@ type voice struct {
 func (*voice) Ready(context.Context) error { return nil }
 func (*voice) Close() error                { return nil }
 func (*voice) Encoding() content.Format    { return content.Format{SampleRate: 1000} }
-func (v *voice) Transcribe(ctx context.Context, b *content.Buffer) (content.Text, error) {
-	return v.transcribe(ctx, b)
+func (v *voice) Transcribe(ctx context.Context, b *provider.Recording) (*provider.Transcription, error) {
+	text, err := v.transcribe(ctx, b.Audio)
+	return &provider.Transcription{Text: text}, err
 }
 func (v *voice) Synthesise(ctx context.Context, s *provider.Speech, out provider.Sink) error {
 	return v.synthesise(ctx, s, out)
@@ -183,7 +184,7 @@ func TestAnInterruptedTranscriptionHasNoAnswer(t *testing.T) {
 	require.NoError(t, err)
 	said, err := u.Transcribe(t.Context())
 	require.ErrorIs(t, err, context.Canceled)
-	assert.True(t, said.Empty())
+	assert.Nil(t, said)
 }
 
 // The audio's length is sent ahead of it, so it can't grow meanwhile.

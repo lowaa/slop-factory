@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -27,6 +28,16 @@ const (
 	DefaultListen  = "127.0.0.1:7440"
 	defaultTimeout = 30 * time.Second
 	summaryTimeout = 10 * time.Second
+	// The two kinds of detection run while someone talks, so a slow answer
+	// is worth no more than none.
+	detectionTimeout = 2 * time.Second
+
+	defaultThreshold = 0.5
+	defaultMinSpeech = 100 * time.Millisecond
+	defaultPause     = 200 * time.Millisecond
+	defaultMaxPause  = 3 * time.Second
+
+	maxVocabulary, maxTerm = 100, 60
 )
 
 // Config is slop-voice-config.yaml after defaults and validation.
@@ -44,6 +55,9 @@ type Config struct {
 	// SecretFile holds a secret that every call must then carry. Blank, the
 	// default, asks for none.
 	SecretFile string `yaml:"secret_file"`
+
+	// Vocabulary is names and terms that transcription should expect.
+	Vocabulary []string `yaml:"vocabulary"`
 
 	// Selected names the profile each kind uses. A blank one is off.
 	Selected Selected `yaml:"selected"`
@@ -91,6 +105,17 @@ type Profile struct {
 	// summary, or for the next of the speech. Default 30s, and 10s for a
 	// summary, which a listener waits for in silence.
 	Timeout time.Duration `yaml:"timeout"`
+
+	// Threshold is how sure a detector must be, between 0 and 1: that
+	// someone is speaking, or that they have finished. Default 0.5.
+	Threshold float64 `yaml:"threshold"`
+	// MinSpeech is how long a sound must last to be speech, and Pause how
+	// long a silence must be to ask whether the turn is over. They are
+	// speech detection's.
+	MinSpeech time.Duration `yaml:"min_speech"`
+	Pause     time.Duration `yaml:"pause"`
+	// MaxPause is the silence that ends a turn whatever turn detection says.
+	MaxPause time.Duration `yaml:"max_pause"`
 }
 
 // Voice is the profile's default voice.
@@ -177,14 +202,26 @@ func parseLevel(s string) (slog.Level, error) {
 	return l, nil
 }
 
-// DefaultPath is where the config is unless told otherwise.
+// PathVariable names the environment variable that has the config's path. The
+// installed service is told its config this way.
+const PathVariable = "SLOP_VOICE_CONFIG"
+
+// DefaultPath is where the config is unless a flag says otherwise.
 func DefaultPath(lookup func(string) (string, bool), home string) string {
+	if path, ok := lookup(PathVariable); ok && path != "" {
+		return path
+	}
 	return filepath.Join(under(lookup, "XDG_CONFIG_HOME", filepath.Join(home, ".config")), FileName)
 }
 
 // ModelsDir is where models are installed.
 func ModelsDir(lookup func(string) (string, bool), home string) string {
 	return filepath.Join(under(lookup, "XDG_DATA_HOME", filepath.Join(home, ".local", "share")), "models")
+}
+
+// EnginesDir is where the engines that run models are installed.
+func EnginesDir(lookup func(string) (string, bool), home string) string {
+	return filepath.Join(under(lookup, "XDG_DATA_HOME", filepath.Join(home, ".local", "share")), "engines")
 }
 
 // SocketPath is where the running service takes commands. The runtime
@@ -274,6 +311,7 @@ func (v *validation) run() {
 		v.problems = append(v.problems, err)
 	}
 	v.access()
+	v.vocabulary()
 	for _, name := range slices.Sorted(maps.Keys(v.c.Models)) {
 		v.problems = append(v.problems, checkModel(name, v.c.Models[name])...)
 	}
@@ -302,9 +340,13 @@ func (v *validation) profile(kind Kind, name string, p *Profile) {
 	}
 	p.Name, p.Kind = name, kind
 	if p.Timeout == 0 {
-		p.Timeout = defaultTimeout
-		if kind == Summary {
+		switch kind {
+		case Summary:
 			p.Timeout = summaryTimeout
+		case SpeechDetection, TurnDetection:
+			p.Timeout = detectionTimeout
+		default:
+			p.Timeout = defaultTimeout
 		}
 	}
 	if p.Timeout < 0 {
@@ -314,6 +356,7 @@ func (v *validation) profile(kind Kind, name string, p *Profile) {
 		v.add("%s.model: required", at)
 	}
 	v.voices(at, p)
+	v.detection(at, p)
 	info := v.src.Adapters[p.Adapter]
 	switch {
 	case info == nil:
@@ -340,6 +383,54 @@ func (v *validation) voices(at string, p *Profile) {
 		v.add("%s.voices: list at least one, the default first", at)
 	case slices.Contains(p.Voices, ""):
 		v.add("%s.voices: a voice is blank", at)
+	}
+}
+
+// detection defaults and checks the settings that only detectors have.
+func (v *validation) detection(at string, p *Profile) {
+	hears, judges := p.Kind == SpeechDetection, p.Kind == TurnDetection
+	switch {
+	case !hears && !judges:
+		if p.Threshold != 0 {
+			v.add("%s.threshold: only for %s and %s", at, SpeechDetection, TurnDetection)
+		}
+	case p.Threshold == 0:
+		p.Threshold = defaultThreshold
+	case !(p.Threshold > 0 && p.Threshold < 1): // NaN too
+		v.add("%s.threshold: expected a number between 0 and 1", at)
+	}
+	for _, d := range []struct {
+		name      string
+		value     *time.Duration
+		has       bool
+		only      Kind
+		otherwise time.Duration
+	}{
+		{"min_speech", &p.MinSpeech, hears, SpeechDetection, defaultMinSpeech},
+		{"pause", &p.Pause, hears, SpeechDetection, defaultPause},
+		{"max_pause", &p.MaxPause, judges, TurnDetection, defaultMaxPause},
+	} {
+		switch {
+		case !d.has:
+			if *d.value != 0 {
+				v.add("%s.%s: only for %s", at, d.name, d.only)
+			}
+		case *d.value == 0:
+			*d.value = d.otherwise
+		case *d.value < 0 || *d.value > time.Minute:
+			v.add("%s.%s: expected a time up to a minute", at, d.name)
+		}
+	}
+}
+
+func (v *validation) vocabulary() {
+	if len(v.c.Vocabulary) > maxVocabulary {
+		v.add("vocabulary: at most %d entries", maxVocabulary)
+	}
+	for i, term := range v.c.Vocabulary {
+		if strings.TrimSpace(term) == "" || len(term) > maxTerm || strings.ContainsFunc(term, unicode.IsControl) {
+			v.add("vocabulary[%d]: expected a name or term on one line, of at most %d bytes", i, maxTerm)
+		}
 	}
 }
 

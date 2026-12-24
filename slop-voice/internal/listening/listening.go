@@ -1,0 +1,523 @@
+// Package listening follows a microphone: where an utterance begins, where
+// its speaker has finished rather than paused to think, and what was said.
+package listening
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"slices"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/lowaa/go-server-kit/clock"
+
+	"github.com/lowaa/slop-factory/slop-voice/internal/content"
+	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
+	"github.com/lowaa/slop-factory/slop-voice/internal/session"
+)
+
+// Mode is how the microphone is used.
+type Mode int
+
+const (
+	// PushToTalk makes one utterance of everything up to End.
+	PushToTalk Mode = iota + 1
+	// HandsFree finds the turns in an open microphone's audio.
+	HandsFree
+	// Dictation has the microphone open until End, and cuts what is said
+	// into pieces at pauses. None of them ends the dictation.
+	Dictation
+)
+
+const (
+	// maxPending is how many transcripts may be wanted at once.
+	maxPending = 16
+	// maxQueued bounds what is waiting whatever it is: ends and discards have
+	// no audio to count.
+	maxQueued = 4096
+	// lead is the audio kept from before speech was noticed: it starts
+	// quietly.
+	lead = 300 * time.Millisecond
+	// Text reads better in whole sentences, so a dictation is cut at longer
+	// pauses than a turn is judged at, until a piece gets long.
+	dictationPause = 700 * time.Millisecond
+	longPiece      = 20 * time.Second
+	// quieter is how far below the threshold speech must fall to have
+	// stopped. Without it a voice near the threshold would flicker.
+	quieter = 0.15
+)
+
+var (
+	// ErrBehind means more is sent than is listened to.
+	ErrBehind = errors.New("listening: too much is waiting")
+	// ErrTooMany means too many transcripts are being waited for.
+	ErrTooMany = errors.New("listening: too many transcripts are waiting")
+)
+
+// Events is told what is heard. Utterances count from 1. Each ends with one
+// of Transcribed, Failed and Discarded. All calls come from Run.
+type Events interface {
+	// Heard says how many samples have been listened to so far. End has all
+	// set: nothing before it is still waiting.
+	Heard(samples int64, all bool)
+	// SpeechStarted isn't called for push-to-talk.
+	SpeechStarted(utterance int64)
+	// TurnEnded gives the sample after the last speech, or -1 if there was
+	// none or no detector to hear it. A dictation's comes at End alone, and
+	// always, with 0 for the utterance if there was none.
+	TurnEnded(utterance, lastSpeech int64)
+	Transcribed(utterance int64, said *provider.Transcription)
+	// Failed with 0 means nothing can be heard until End or Discard.
+	Failed(utterance int64, err error)
+	// Discarded answers Discard, with 0 if there was nothing to drop.
+	Discarded(utterance int64)
+	// Settled says that Idle may have changed.
+	Settled()
+}
+
+// Options configures New. All are required.
+type Options struct {
+	Source  provider.Source
+	Session *session.Session
+	Logger  *slog.Logger
+	Mode    Mode
+	Format  content.Format
+	// Backlog is how much audio may wait to be listened to.
+	Backlog time.Duration
+	Events  Events
+}
+
+// Listener is one microphone. Run does the listening; the rest only leaves
+// it something to do.
+type Listener struct {
+	Options
+	calling *provider.Caller
+	work    sync.WaitGroup
+	pending atomic.Int32
+
+	mu      sync.Mutex
+	queue   []*command
+	waiting int // bytes of audio in queue
+	busy    bool
+	added   chan struct{}
+
+	// The rest is Run's alone.
+	ear      *ear
+	recent   *recent
+	speech   *speech
+	pieces   []*speech // of the dictation in progress, being transcribed
+	number   int64
+	received int64
+	last     int64 // the sample after the last speech since off, or -1
+	deaf     bool
+}
+
+type action int
+
+const (
+	hear action = iota
+	end
+	discard
+	transcribed
+)
+
+type command struct {
+	action action
+	pcm    []byte
+	// A transcript comes the same way as what the client asks, so that one is
+	// either told before a discard is answered or not at all.
+	speech *speech
+	said   *provider.Transcription
+	err    error
+}
+
+// speech is an utterance. It has no audio once it has failed: the rest of it
+// is then ignored.
+type speech struct {
+	number  int64
+	audio   *session.Utterance
+	settled bool // it has been told how it ended
+}
+
+// settle is for whoever is about to tell it, and false if that has been done.
+func (s *speech) settle() bool {
+	was := s.settled
+	s.settled = true
+	return !was
+}
+
+// New is a listener that has heard nothing.
+func New(o *Options) *Listener {
+	return &Listener{
+		Options: *o, added: make(chan struct{}, 1), recent: &recent{}, last: -1,
+		calling: &provider.Caller{Logger: o.Logger, Clock: clock.Real{}},
+	}
+}
+
+// Hear takes a copy of the microphone's next audio, in whole samples.
+func (l *Listener) Hear(pcm []byte) error {
+	return l.add(&command{action: hear, pcm: append([]byte(nil), pcm...)})
+}
+
+// End says the microphone is off. What was being said is transcribed.
+func (l *Listener) End() error { return l.add(&command{action: end}) }
+
+// Discard is End, but drops what was being said.
+func (l *Listener) Discard() error { return l.add(&command{action: discard}) }
+
+func (l *Listener) add(c *command) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(l.queue) >= maxQueued || (len(c.pcm) > 0 && l.waiting+len(c.pcm) > l.bytes(l.Backlog)) {
+		clear(c.pcm)
+		return ErrBehind
+	}
+	l.enqueue(c)
+	return nil
+}
+
+func (l *Listener) enqueue(c *command) {
+	l.queue = append(l.queue, c)
+	l.waiting += len(c.pcm)
+	select {
+	case l.added <- struct{}{}:
+	default:
+	}
+}
+
+// next takes the first command, or nil if there is none.
+func (l *Listener) next() *command {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(l.queue) == 0 {
+		l.busy = l.speech != nil
+		return nil
+	}
+	c := l.queue[0]
+	l.queue[0] = nil
+	l.queue = l.queue[1:]
+	l.waiting -= len(c.pcm)
+	l.busy = true
+	return c
+}
+
+// Idle reports whether nobody is speaking and nothing said is still to be
+// transcribed.
+func (l *Listener) Idle() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.queue) == 0 && !l.busy && l.pending.Load() == 0
+}
+
+// Run listens until ctx ends, and lets go of everything.
+func (l *Listener) Run(ctx context.Context) {
+	defer l.work.Wait()
+	defer func() {
+		for c := l.next(); c != nil; c = l.next() {
+			clear(c.pcm)
+		}
+		l.recent.clear()
+		l.closeEar()
+	}()
+	for ctx.Err() == nil {
+		c := l.next()
+		if c == nil {
+			l.Events.Settled()
+			select {
+			case <-ctx.Done():
+			case <-l.added:
+			}
+			continue
+		}
+		switch c.action {
+		case hear:
+			l.hear(ctx, c.pcm)
+			clear(c.pcm)
+			l.Events.Heard(l.received, false)
+		case end:
+			l.Events.Heard(l.received, true)
+			l.end(ctx)
+		case discard:
+			l.discard()
+		case transcribed:
+			l.transcribed(c)
+		}
+	}
+}
+
+func (l *Listener) hear(ctx context.Context, pcm []byte) {
+	if l.Mode == PushToTalk {
+		if l.speech == nil {
+			l.press()
+		}
+	} else if !l.deaf && l.speech == nil {
+		if err := l.refresh(); err != nil {
+			l.goDeaf(err)
+		}
+	}
+	// In steps that each complete at most one frame, so that a turn can end
+	// anywhere in pcm.
+	for len(pcm) > 0 {
+		n := len(pcm)
+		if l.ear != nil && l.ear.stream != nil {
+			n = min(n, l.ear.left)
+		}
+		l.listen(ctx, pcm[:n])
+		pcm = pcm[n:]
+	}
+}
+
+// listen takes audio in and acts on what it completes.
+func (l *Listener) listen(ctx context.Context, pcm []byte) {
+	l.received += int64(len(pcm) / content.BytesPerSample)
+	if l.speech != nil {
+		l.record(pcm)
+	} else if !l.deaf {
+		l.recent.add(pcm, l.bytes(lead+l.ear.hearing.MinSpeech))
+	}
+	if l.ear == nil || l.ear.stream == nil {
+		return
+	}
+	heard, err := l.ear.push(ctx, pcm)
+	if l.ear.speaking && l.ear.quiet == 0 && heard {
+		l.last = l.received
+	}
+	switch {
+	case ctx.Err() != nil:
+	case err != nil && l.Mode == PushToTalk:
+		// The button says where the utterance ends, so this can be done without.
+		l.Logger.Warn("speech detection failed", "profile", l.ear.hearing.Name, "reason", provider.ReasonOf(err))
+		l.ear.closeStream()
+	case err != nil:
+		l.goDeaf(err)
+	case heard && l.Mode != PushToTalk:
+		l.step(ctx)
+	}
+}
+
+// step follows an open microphone by one frame.
+func (l *Listener) step(ctx context.Context) {
+	e := l.ear
+	if l.speech == nil {
+		if e.speaking {
+			l.begin()
+		}
+		return
+	}
+	if e.quiet == 0 {
+		return
+	}
+	quiet := lasting(e.quiet, l.Format)
+	switch {
+	case l.speech.audio == nil:
+		if quiet >= e.hearing.Pause {
+			l.forget() // it failed, and now it is over
+		}
+	case l.Mode == Dictation:
+		if quiet >= dictationPause || (quiet >= e.hearing.Pause && l.length(l.speech) >= longPiece) {
+			l.finish(ctx)
+		}
+	case quiet >= e.judging.MaxPause:
+		l.endTurn(ctx)
+	case quiet >= e.hearing.Pause && !e.asked:
+		e.asked = true
+		done, err := l.finished(ctx)
+		if err != nil {
+			l.fail(err)
+			l.forget()
+		} else if done {
+			l.endTurn(ctx)
+		}
+	}
+}
+
+// finished asks whether the turn is over, or its speaker is thinking.
+func (l *Listener) finished(ctx context.Context) (done bool, err error) {
+	e := l.ear
+	err = l.calling.Call(e.judging, func() (err error) {
+		ctx, cancel := context.WithTimeout(ctx, e.judging.Timeout)
+		defer cancel()
+		done, err = e.judge.EndOfTurn(ctx, l.speech.audio.Audio())
+		return err
+	})
+	return done, err
+}
+
+// begin starts an utterance with what led up to it.
+func (l *Listener) begin() {
+	l.number++
+	l.speech = &speech{number: l.number}
+	l.Events.SpeechStarted(l.number)
+	l.open(l.ear.set)
+	l.recent.take(func(pcm []byte) { l.record(pcm) })
+}
+
+// press starts a push-to-talk utterance.
+func (l *Listener) press() {
+	l.number++
+	l.speech = &speech{number: l.number}
+	set, err := l.Source.Acquire()
+	if err != nil {
+		l.fail(err)
+		return
+	}
+	l.ear = newEar(set, l.Format)
+	l.open(set)
+}
+
+func (l *Listener) open(set *provider.Set) {
+	u, err := l.Session.Listen(set, "")
+	if err != nil {
+		l.fail(err)
+		return
+	}
+	l.speech.audio = u
+}
+
+func (l *Listener) record(pcm []byte) {
+	if l.speech.audio == nil {
+		return
+	}
+	if err := l.speech.audio.Write(pcm); err != nil {
+		l.fail(err)
+	}
+}
+
+// fail gives up on the current utterance.
+func (l *Listener) fail(err error) {
+	if l.speech.audio != nil {
+		l.speech.audio.Discard()
+		l.speech.audio = nil
+	}
+	if l.speech.settle() {
+		l.Events.Failed(l.speech.number, err)
+	}
+}
+
+// goDeaf gives up on the microphone until it is turned off.
+func (l *Listener) goDeaf(err error) {
+	l.deaf = true
+	if l.speech != nil {
+		l.fail(err)
+	}
+	last := l.last
+	l.off()
+	l.last = last // for End to tell
+	l.Events.Failed(0, err)
+}
+
+// forget is done with the current utterance, and ready for the next.
+func (l *Listener) forget() {
+	l.speech = nil
+	if l.ear != nil {
+		l.ear.rest()
+	}
+}
+
+func (l *Listener) end(ctx context.Context) {
+	switch {
+	case l.Mode == Dictation:
+		utterance := l.number
+		if l.last < 0 {
+			utterance = 0
+		}
+		l.Events.TurnEnded(utterance, l.last)
+		if l.speech != nil && l.speech.audio != nil {
+			l.finish(ctx)
+		}
+	case l.speech != nil && l.speech.audio != nil:
+		l.endTurn(ctx)
+	}
+	l.pieces = nil
+	l.deaf = false
+	l.off()
+}
+
+func (l *Listener) endTurn(ctx context.Context) {
+	last := int64(-1)
+	if l.ear.stream != nil {
+		last = l.last
+	}
+	l.Events.TurnEnded(l.speech.number, last)
+	if l.Mode == PushToTalk && l.ear.stream != nil && last < 0 {
+		// Whisper makes words up for silence.
+		l.speech.audio.Discard()
+		l.speech.settle()
+		l.Events.Transcribed(l.speech.number, &provider.Transcription{Text: content.NewText("")})
+		l.forget()
+		return
+	}
+	l.finish(ctx)
+}
+
+// finish has the current utterance transcribed, and is ready for the next.
+func (l *Listener) finish(ctx context.Context) {
+	s := l.speech
+	if l.pending.Load() >= maxPending {
+		l.fail(ErrTooMany)
+		l.forget()
+		return
+	}
+	if l.Mode == Dictation {
+		l.pieces = append(slices.DeleteFunc(l.pieces, func(p *speech) bool { return p.settled }), s)
+	}
+	l.pending.Add(1)
+	l.work.Go(func() {
+		said, err := s.audio.Transcribe(ctx)
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		l.enqueue(&command{action: transcribed, speech: s, said: said, err: err})
+	})
+	l.forget()
+}
+
+func (l *Listener) transcribed(c *command) {
+	defer l.pending.Add(-1)
+	switch {
+	case !c.speech.settle(): // discarded meanwhile
+	case c.err != nil:
+		l.Events.Failed(c.speech.number, c.err)
+	default:
+		l.Events.Transcribed(c.speech.number, c.said)
+	}
+}
+
+func (l *Listener) discard() {
+	dropped := false
+	for _, s := range append(l.pieces, l.speech) {
+		if s == nil || !s.settle() {
+			continue
+		}
+		dropped = true
+		s.audio.Discard()
+		l.Events.Discarded(s.number)
+	}
+	if !dropped {
+		l.Events.Discarded(0)
+	}
+	l.pieces = nil
+	l.deaf = false
+	l.off()
+}
+
+// off lets go of the microphone's state, for a fresh start.
+func (l *Listener) off() {
+	l.speech = nil
+	l.last = -1
+	l.recent.clear()
+	l.closeEar()
+}
+
+func (l *Listener) bytes(d time.Duration) int {
+	return int(d*time.Duration(l.Format.SampleRate)/time.Second) * content.BytesPerSample
+}
+
+func (l *Listener) length(s *speech) time.Duration {
+	return lasting(s.audio.Audio().Len()/content.BytesPerSample, l.Format)
+}
+
+func lasting(samples int, f content.Format) time.Duration {
+	return time.Duration(samples) * time.Second / time.Duration(f.SampleRate)
+}
