@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { chromium, type Page } from "playwright";
-import { scenario, stepTimeout, type Fixture } from "./fixture.ts";
+import type { Page } from "playwright";
+import { scenario, startWithPage, type Fixture } from "./fixture.ts";
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
@@ -80,14 +80,9 @@ async function onTheKanban(page: Page, origin: string, box: Fixture) {
 
 function cancels(workflow: boolean) {
   return scenario(`cancelling a prerequisite asks what waits on it, workflow ${workflow ? "on" : "off"}`, async (t, box) => {
-    const daemon = await box.start();
-    t.after(daemon.stop);
-    const browser = await chromium.launch();
-    t.after(() => browser.close());
-    const page = await browser.newPage();
-    page.setDefaultTimeout(stepTimeout);
-    await inTheConsole(page, daemon.origin, box);
-    await onTheKanban(page, daemon.origin, box);
+    const { origin, page } = await startWithPage(t, box);
+    await inTheConsole(page, origin, box);
+    await onTheKanban(page, origin, box);
   }, { workflow });
 }
 

@@ -1,18 +1,12 @@
 import assert from "node:assert/strict";
-import { chromium } from "playwright";
-import { scenario, stepTimeout } from "./fixture.ts";
+import { scenario, startWithPage } from "./fixture.ts";
 
 // trial opts into the team workflow while the global default is off. The
 // form says which default a new ticket gets as its primary repository
 // changes, and the ticket is filed as it said.
 await scenario("the ticket form shows and files the primary repository's team workflow default", async (t, box) => {
-  const daemon = await box.start();
-  t.after(daemon.stop);
-  const browser = await chromium.launch();
-  t.after(() => browser.close());
-  const page = await browser.newPage();
-  page.setDefaultTimeout(stepTimeout);
-  await page.goto(daemon.origin + "/manage/?view=settings");
+  const { origin, page } = await startWithPage(t, box);
+  await page.goto(origin + "/manage/?view=settings");
   await page.getByRole("heading", { name: "Repository defaults" }).waitFor();
   await page.getByText("Repo trial", { exact: true }).waitFor();
 
