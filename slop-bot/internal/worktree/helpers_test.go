@@ -96,7 +96,11 @@ func (f *fixture) newRepo(name string) string {
 	repo := filepath.Join(f.root, "repos", name)
 	f.run(f.root, "init", "-q", "--bare", bare)
 	f.run(f.root, "init", "-q", repo)
-	f.run(repo, "remote", "add", "origin", bare)
+	// origin reads as a network remote (what a forge expects) while git
+	// rewrites it to the local bare repo for fetch and push.
+	remoteURL := "https://example.invalid/" + name + ".git"
+	f.run(repo, "remote", "add", "origin", remoteURL)
+	f.run(repo, "config", "url."+bare+".insteadOf", remoteURL)
 	f.commit(repo, "README", "init")
 	f.run(repo, "push", "-q", "-u", "origin", "main")
 	f.run(repo, "remote", "set-head", "origin", "--auto")

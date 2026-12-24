@@ -100,6 +100,20 @@ func TestAFailedFirstCheckoutRetriesWithoutAskingTheForge(t *testing.T) {
 	assert.Empty(t, f.forge.asked, "a branch left at the default head needs no forge check")
 }
 
+func TestAddArgsDoNotRecreateAMissingBranchFromOrigin(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "a")
+	wt := f.create("3", []string{"a"}, "a")[0]
+	f.run(wt.Path, "push", "-q", "origin", "slop-bot/t3/work")
+	require.NoError(t, os.RemoveAll(wt.Path))
+	f.run(wt.RepoPath, "worktree", "prune")
+	f.run(wt.RepoPath, "branch", "-D", "slop-bot/t3/work")
+
+	_, err := f.git.Run(context.Background(), f.repos["a"], addArgs(wt.Path, "slop-bot/t3/work")...)
+	require.Error(t, err, "worktree add must fail rather than guess the branch from origin")
+	assert.False(t, f.branchExists("a", "slop-bot/t3/work"))
+}
+
 func TestCreateRefusesAnExistingDefaultBranchWithNoPR(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "a")
@@ -189,6 +203,13 @@ func TestCreateUsesABranchBehindDefaultWhenTheRepoHasNoForge(t *testing.T) {
 			setup: func(f *fixture) {
 				f.repoForge["a"] = ""
 				f.run(f.repos["a"], "remote", "remove", "origin")
+			},
+		},
+		{
+			name: "local origin remote",
+			setup: func(f *fixture) {
+				local := f.run(f.repos["a"], "remote", "get-url", "origin")
+				f.run(f.repos["a"], "remote", "set-url", "origin", local)
 			},
 		},
 	} {

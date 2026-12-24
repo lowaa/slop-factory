@@ -61,7 +61,11 @@ func (m *Manager) checkUnrecordedBranch(ctx context.Context, wt *Worktree, branc
 	// older: either a failed first checkout before default moved, or an old
 	// branch whose PR landed. A merged/closed PR means the latter, but a
 	// repo with no forge can have no PR to have landed.
-	if !m.hasForge(ctx, wt) {
+	hasForge, err := m.hasForge(ctx, wt)
+	if err != nil {
+		return err
+	}
+	if !hasForge {
 		m.logger.Info("using a branch with no commits beyond the default branch; the repo has no forge",
 			"ticket", wt.Ticket, "repo", wt.Repo, "branch", branch)
 		return nil
@@ -80,21 +84,25 @@ func (m *Manager) checkUnrecordedBranch(ctx context.Context, wt *Worktree, branc
 	return nil
 }
 
-func (m *Manager) hasForge(ctx context.Context, wt *Worktree) bool {
-	if repo, ok := m.repos.Repo(wt.Repo); ok {
-		if repo.Forge == forge.None {
-			return false
-		}
-		if repo.Forge != "" {
-			return true
-		}
+func (m *Manager) hasForge(ctx context.Context, wt *Worktree) (bool, error) {
+	if repo, ok := m.repos.Repo(wt.Repo); ok && repo.Forge == forge.None {
+		return false, nil
 	}
-	out, err := m.git.Run(ctx, wt.RepoPath, "remote", "get-url", "origin")
+	out, err := m.git.Run(ctx, wt.RepoPath, "config", "--get", "remote.origin.url")
 	if err != nil {
-		return false
+		if gitx.IsExit(err, 1) {
+			return false, nil
+		}
+		return false, fmt.Errorf("worktree: reading origin remote: %w", err)
 	}
-	_, err = forge.ParseRemote(strings.TrimSpace(out))
-	return err == nil
+	raw := strings.TrimSpace(out)
+	if raw == "" {
+		return false, nil
+	}
+	if _, err := forge.ParseRemote(raw); err != nil {
+		return false, nil
+	}
+	return true, nil
 }
 
 func (m *Manager) branchTip(ctx context.Context, repoPath, branch string) (string, error) {

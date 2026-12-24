@@ -285,9 +285,10 @@ func (m *Manager) recover(ctx context.Context, op *repoOp, wt *Worktree, reg *re
 		if !ok {
 			return nil, nil, fmt.Errorf("%w: the deleted worktree's recorded branch %s no longer exists; "+
 				"refusing to fall back to %s or another branch and leaving %s's git worktree registration intact "+
-				"so its reflog/ORIG_HEAD can still help recover %s; recover %s (e.g. from origin or the reflog) "+
-				"or prune the registration (git worktree prune) to start fresh",
-				ErrBranchRefused, reg.branch, BranchName(wt.Ticket, FirstBranch), wt.Path, reg.branch, reg.branch)
+				"so its reflog/ORIG_HEAD can still help recover %s; recover %s (e.g. from origin or the reflog), "+
+				"or remove only this worktree's registration with `git -C %s worktree remove --force --force %s` to start fresh",
+				ErrBranchRefused, reg.branch, BranchName(wt.Ticket, FirstBranch), wt.Path, reg.branch, reg.branch,
+				wt.RepoPath, wt.Path)
 		}
 	}
 	res := &resume{Branch: reg.branch}
@@ -375,7 +376,7 @@ func (m *Manager) reAdd(ctx context.Context, op *repoOp, wt *Worktree, res *resu
 // for finishAdd: the checkout runs the post-checkout hook, which can take
 // as long as it likes, and must not do so under the repo's lock.
 func addArgs(rest ...string) []string {
-	return append([]string{"worktree", "add", "--quiet", "--no-checkout", "--lock", "--reason", lockPopulating}, rest...)
+	return append([]string{"worktree", "add", "--quiet", "--no-checkout", "--no-guess-remote", "--lock", "--reason", lockPopulating}, rest...)
 }
 
 // add makes the worktree on branch, cutting the branch from the default
