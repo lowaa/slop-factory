@@ -190,12 +190,10 @@ exit 0`), &WrapOptions{})
 func TestTheStdinCopyEndsWhenItsSessionDirectoryWasRemoved(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	w := wrap(t, shSpecIn(t, dir, `touch up
-while [ ! -e go ]; do sleep 0.01; done
+	w := wrap(t, shSpecIn(t, dir, `while [ ! -e go ]; do sleep 0.01; done
 exit 0`), &WrapOptions{})
-	testwait.Until(t, "the harness to start", func() bool {
-		_, err := os.Stat(filepath.Join(dir, "up"))
-		return err == nil
+	testwait.Until(t, "the wrapper to say the harness is ready", func() bool {
+		return w.l.exists(readyFile)
 	})
 	require.NoError(t, os.RemoveAll(w.l.dir))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "go"), nil, 0o600))
@@ -214,8 +212,9 @@ func TestNewStdinPipeFailsWithoutItsFIFO(t *testing.T) {
 func TestStdinCopyStopWhenItHasAlreadyEnded(t *testing.T) {
 	devnull, err := os.Open(os.DevNull)
 	require.NoError(t, err)
-	_, w, err := os.Pipe()
+	r, w, err := os.Pipe()
 	require.NoError(t, err)
+	require.NoError(t, r.Close())
 	c := &stdinCopy{in: devnull, out: w, done: make(chan struct{}), stopCh: make(chan struct{})}
 	go c.copy()
 	c.stop(nil)
