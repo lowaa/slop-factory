@@ -96,8 +96,9 @@ A page goes by the Connect code. The text is for a person, and the detail
 | `unavailable` | `stopping`, or none | the service is stopping, or can't be reached | keeps what it shows, marked as old, and tries again |
 | `internal` | `internal` | a bug here | says to look in the service's log |
 
-To find out where it stands, a page calls `GetHealth` without a key.
-`unauthenticated` means that administration is on. A Slop Voice from before this
+No method works without the key. To find out where it stands before it has one, a
+page calls `GetHealth` anyway, which is always refused, and goes by the refusal:
+`unauthenticated` means that administration is on and wants the key. A Slop Voice from before this
 API answers in a way that a browser reports as a failed connection, so
 one whose `GetReadiness` answers and whose `GetHealth` can't be reached has no
 administration either.
