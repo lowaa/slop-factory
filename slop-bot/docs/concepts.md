@@ -552,8 +552,11 @@ its own store, so never share a branch name, even for tickets of one number.
   A worktree on no branch (mid-rebase or detached) keeps its record. Seeing
   a branch isn't owning it: an agent can switch to another ticket's branch.
   Clean-up deletes, and publishing commits to and pushes, only a ticket's own
-  branches: those under its prefix and those cut for it, each matched by its
-  whole name. Work on any other branch is kept, never pushed. Hand-overs and
+  branches: those under its prefix and those slop-bot cut for it, each matched
+  by its whole name. A worktree made again on a branch that exists records it
+  as seen, not cut, unless it is under the ticket's prefix. A branch another
+  ticket has as cut is never this ticket's, whatever its record says: it is
+  kept, and the daemon's log says so. Work on any other branch is kept, never pushed. Hand-overs and
   review lookups use every recorded branch, and no forge is ever asked about
   an empty branch.
 - **The remote** is never renamed or pruned by the upgrade. An old-named

@@ -113,3 +113,9 @@ func (s *Service) Branches(ctx context.Context, ticket ident.TicketID, repo stri
 func (s *Service) Record(ctx context.Context, ticket ident.TicketID, repo, branch string) error {
 	return s.o.Store.Record(ctx, ticket, repo, branch, state.HowCut)
 }
+
+// RecordSeen implements worktree.Names: an existing branch a worktree of
+// ticket's was put on.
+func (s *Service) RecordSeen(ctx context.Context, ticket ident.TicketID, repo, branch string) error {
+	return s.o.Store.Record(ctx, ticket, repo, branch, state.HowWorktree)
+}

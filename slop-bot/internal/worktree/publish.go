@@ -119,7 +119,7 @@ func (m *Manager) askRemote(ctx context.Context, op *repoOp, ticket ident.Ticket
 func (m *Manager) recordedSpecs(ctx context.Context, op *repoOp, names *Branches) ([]string, []Reason, error) {
 	var outside []string
 	for _, b := range names.Cut {
-		if !names.under(b) {
+		if !names.under(b) && names.Owns(b) {
 			outside = append(outside, b)
 		}
 	}
@@ -224,11 +224,14 @@ func (f *Findings) beyondPushing(wip bool) []Reason {
 // for secrets must have its say before a push.
 func (m *Manager) commitWIP(ctx context.Context, op *repoOp, st *state) ([]Reason, error) {
 	if !st.names.Owns(st.reg.branch) {
-		on := "a detached HEAD"
+		on, whose := "a detached HEAD", "which isn't one of the ticket's branches"
 		if st.reg.branch != "" {
 			on = "branch " + st.reg.branch
 		}
-		return []Reason{{Kind: Uncommitted, Detail: "uncommitted work is on " + on + ", which isn't one of the ticket's branches"}}, nil
+		if st.names.Others(st.reg.branch) {
+			whose = "which is another ticket's"
+		}
+		return []Reason{{Kind: Uncommitted, Detail: "uncommitted work is on " + on + ", " + whose}}, nil
 	}
 	for _, args := range [][]string{{"add", "--all"}, {"commit", "--quiet", "-m", wipMessage}} {
 		if _, err := op.inWorktree(ctx, st.path, args...); err != nil {

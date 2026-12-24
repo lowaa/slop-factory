@@ -692,6 +692,11 @@ func (m *Manager) ticketBranches(ctx context.Context, repoPath string, names *Br
 		args = append(args, "refs/heads/"+names.Prefix)
 	}
 	for _, b := range names.Cut {
+		if !names.Owns(b) {
+			m.logger.Warn("keeping a branch recorded as cut for this ticket that another ticket has as cut too",
+				"repo", repoPath, "branch", b)
+			continue
+		}
 		args = append(args, "refs/heads/"+b)
 	}
 	if len(args) == 2 {

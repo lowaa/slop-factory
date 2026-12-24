@@ -156,3 +156,20 @@ func TestBranchesTellsTheTicketsOwnFromOnesItWasOn(t *testing.T) {
 	assert.Equal(t, []string{"slop-bot/t5/work"}, got.Cut)
 	assert.Equal(t, []string{"feature"}, got.Foreign)
 }
+
+// A branch a worktree is attached to is recorded as seen; a later cut of
+// the same name doesn't make it cut for the ticket.
+func TestAnAttachedBranchIsRecordedAsSeen(t *testing.T) {
+	t.Parallel()
+	st, err := state.Open(t.Context(), &state.Options{Path: filepath.Join(t.TempDir(), "state.db"), Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{}})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = st.Close() })
+	s := service(st.TicketBranches, nil, &bytes.Buffer{})
+	require.NoError(t, s.RecordSeen(t.Context(), "5", "app", "slop-bot/t3/work"))
+	require.NoError(t, s.Record(t.Context(), "5", "app", "slop-bot/t3/work"))
+
+	got, err := s.Branches(t.Context(), "5", "app")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"slop-bot/t3/work"}, got.Recorded)
+	assert.Empty(t, got.Cut)
+}

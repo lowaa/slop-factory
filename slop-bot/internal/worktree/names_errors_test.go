@@ -48,6 +48,13 @@ func (n *failingNames) Record(ctx context.Context, ticket ident.TicketID, repo, 
 	return n.fakeNames.Record(ctx, ticket, repo, branch)
 }
 
+func (n *failingNames) RecordSeen(ctx context.Context, ticket ident.TicketID, repo, branch string) error {
+	if n.record != nil {
+		return n.record
+	}
+	return n.fakeNames.RecordSeen(ctx, ticket, repo, branch)
+}
+
 // breakNames swaps f's names for ones that fail as the returned value says;
 // set its fields after the worktree is made to break a later step only.
 func (f *fixture) breakNames() *failingNames {
@@ -332,7 +339,8 @@ func (emptyNames) Prefix(context.Context, ident.TicketID) (string, error) { retu
 func (emptyNames) Branches(context.Context, ident.TicketID, string) (*Branches, error) {
 	return &Branches{}, nil
 }
-func (emptyNames) Record(context.Context, ident.TicketID, string, string) error { return nil }
+func (emptyNames) Record(context.Context, ident.TicketID, string, string) error     { return nil }
+func (emptyNames) RecordSeen(context.Context, ident.TicketID, string, string) error { return nil }
 
 func TestCleanupChecksNothingWhenAnyOfTheTicketsBranchesCantBeLookedUp(t *testing.T) {
 	t.Parallel()

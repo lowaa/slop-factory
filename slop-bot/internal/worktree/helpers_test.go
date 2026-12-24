@@ -112,6 +112,8 @@ func (n *fakeNames) see(ticket ident.TicketID, repo, branch string) {
 	n.seen[key] = append(n.seen[key], branch)
 }
 
+// Record records branch as cut for ticket. As in state.db, a branch keeps
+// how it was first learnt.
 func (n *fakeNames) Record(_ context.Context, ticket ident.TicketID, repo, branch string) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -119,9 +121,21 @@ func (n *fakeNames) Record(_ context.Context, ticket ident.TicketID, repo, branc
 		return n.err
 	}
 	key := string(ticket) + " " + repo
-	if !slices.Contains(n.recorded[key], branch) {
+	if !slices.Contains(n.recorded[key], branch) && !slices.Contains(n.seen[key], branch) {
 		n.recorded[key] = append(n.recorded[key], branch)
 	}
+	return nil
+}
+
+func (n *fakeNames) RecordSeen(_ context.Context, ticket ident.TicketID, repo, branch string) error {
+	n.mu.Lock()
+	err := n.err
+	cut := slices.Contains(n.recorded[string(ticket)+" "+repo], branch)
+	n.mu.Unlock()
+	if err != nil || cut {
+		return err
+	}
+	n.see(ticket, repo, branch)
 	return nil
 }
 

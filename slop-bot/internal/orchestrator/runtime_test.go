@@ -458,4 +458,5 @@ func (oldNames) Branches(context.Context, ident.TicketID, string) (*worktree.Bra
 	return &worktree.Branches{}, nil
 }
 
-func (oldNames) Record(context.Context, ident.TicketID, string, string) error { return nil }
+func (oldNames) Record(context.Context, ident.TicketID, string, string) error     { return nil }
+func (oldNames) RecordSeen(context.Context, ident.TicketID, string, string) error { return nil }

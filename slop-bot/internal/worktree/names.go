@@ -79,8 +79,11 @@ type Names interface {
 	Prefix(ctx context.Context, ticket ident.TicketID) (string, error)
 	// Branches is ticket's branches in repo, as far as this host knows.
 	Branches(ctx context.Context, ticket ident.TicketID, repo string) (*Branches, error)
-	// Record records branch as ticket's in repo.
+	// Record records branch as one slop-bot cut for ticket in repo.
 	Record(ctx context.Context, ticket ident.TicketID, repo, branch string) error
+	// RecordSeen records branch, which existed already, as one a worktree
+	// of ticket's was put on in repo: seen, not cut for it.
+	RecordSeen(ctx context.Context, ticket ident.TicketID, repo, branch string) error
 }
 
 // Branches is a ticket's branches in one repo: every one recorded as its,
@@ -109,10 +112,18 @@ func (b *Branches) Has(branch string) bool {
 }
 
 // Owns reports whether branch is the ticket's to push or delete: under its
-// prefix, or cut for it. A branch its worktree was only seen on may be
-// another ticket's.
+// prefix, or cut for it and for no other ticket. A branch its worktree was
+// only seen on may be another ticket's; one another ticket has as cut stays
+// that ticket's whatever this one's record says, so a wrong record can't
+// lose another ticket's only copy.
 func (b *Branches) Owns(branch string) bool {
-	return branch != "" && (b.under(branch) || slices.Contains(b.Cut, branch))
+	if branch == "" {
+		return false
+	}
+	if b.under(branch) {
+		return true
+	}
+	return slices.Contains(b.Cut, branch) && !slices.Contains(b.Foreign, branch)
 }
 
 // Others reports whether branch is another ticket's here: cut for one, or

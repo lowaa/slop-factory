@@ -434,10 +434,7 @@ func (m *Manager) add(ctx context.Context, op *repoOp, wt *Worktree, branch stri
 		return nil, nil, fmt.Errorf("%w: the worktree's recorded branch %s no longer exists; refusing to recreate it; "+
 			"recover it or remove %s to start fresh", ErrBranchRefused, branch, m.resumePath(wt.Ticket, wt.Repo))
 	}
-	// Recorded before it is made or attached, once it is known to be the
-	// ticket's: a branch recorded and never made is harmless, one made and
-	// never recorded would be nobody's.
-	if err := m.names.Record(ctx, wt.Ticket, wt.Repo, branch); err != nil {
+	if err := m.recordAdded(ctx, wt, branch, ok); err != nil {
 		return nil, nil, err
 	}
 	if ok {
@@ -461,6 +458,26 @@ func (m *Manager) add(ctx context.Context, op *repoOp, wt *Worktree, branch stri
 		m.dropResume(wt.Ticket, wt.Repo)
 	}
 	return got, made, err
+}
+
+// recordAdded records the branch add puts wt on, before it is made or
+// attached: a branch recorded and never made is harmless, one made and never
+// recorded would be nobody's. Only a branch add cuts, or one under the
+// ticket's own prefix, is recorded as cut for it. An existing one elsewhere
+// may be another ticket's that the worktree was lost on, so attaching it
+// again records it as seen.
+func (m *Manager) recordAdded(ctx context.Context, wt *Worktree, branch string, existed bool) error {
+	if !existed {
+		return m.names.Record(ctx, wt.Ticket, wt.Repo, branch)
+	}
+	names, err := m.names.Branches(ctx, wt.Ticket, wt.Repo)
+	if err != nil {
+		return fmt.Errorf("worktree: reading ticket %s's branches: %w", wt.Ticket, err)
+	}
+	if names.under(branch) {
+		return m.names.Record(ctx, wt.Ticket, wt.Repo, branch)
+	}
+	return m.names.RecordSeen(ctx, wt.Ticket, wt.Repo, branch)
 }
 
 // attachExisting adds a worktree on an existing local branch without giving
