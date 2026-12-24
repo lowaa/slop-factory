@@ -11,9 +11,16 @@ import (
 	"github.com/lowaa/slop-factory/slop-voice/internal/content"
 )
 
-// ErrNoProfile means a set has no profile of that name, or that nothing is
-// selected. It is never answered with another profile.
+// ErrNoProfile means that nothing is selected. It is never answered with
+// another profile.
 var ErrNoProfile = errors.New("provider: no such profile")
+
+// ErrNotOffered means a conversation asked for a profile that this set hasn't.
+var ErrNotOffered = errors.New("provider: that profile isn't on offer")
+
+// ErrConsent means that a profile sends data to another machine, and the user
+// hasn't agreed to that one.
+var ErrConsent = errors.New("provider: the user hasn't agreed to where this profile sends data")
 
 // ErrRetired means a set has been replaced and its providers are closed.
 var ErrRetired = errors.New("provider: this configuration has been replaced")
@@ -144,6 +151,9 @@ func (s *Set) leave() error {
 // Vocabulary is the configuration's names and terms.
 func (s *Set) Vocabulary() []content.Text { return s.vocabulary }
 
+// Selected is the name of kind's selected profile, or "".
+func (s *Set) Selected(kind config.Kind) string { return s.selected[kind] }
+
 // Entries are the set's profiles.
 func (s *Set) Entries() []*Entry { return s.entries }
 
@@ -166,15 +176,16 @@ func does(kind config.Kind, p Provider) bool {
 
 // Entry is kind's profile called name, or the selected one for "".
 func (s *Set) Entry(kind config.Kind, name string) (*Entry, error) {
+	missing := ErrNotOffered
 	if name == "" {
-		name = s.selected[kind]
+		name, missing = s.selected[kind], ErrNoProfile
 	}
 	for _, e := range s.entries {
 		if e.Profile.Kind == kind && e.Profile.Name == name {
 			return e, nil
 		}
 	}
-	return nil, fmt.Errorf("%w for %s", ErrNoProfile, kind)
+	return nil, fmt.Errorf("%w for %s", missing, kind)
 }
 
 // Transcriber is the transcription profile called name, or the selected

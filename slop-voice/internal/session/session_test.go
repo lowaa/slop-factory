@@ -65,7 +65,7 @@ func open(t *testing.T, o session.Options) *session.Session {
 func TestAnUtteranceIsBounded(t *testing.T) {
 	t.Parallel()
 	s := open(t, session.Options{MaxUtterance: time.Second})
-	u, err := s.Listen(scripted(t, &voice{}), "")
+	u, err := s.Listen(scripted(t, &voice{}), nil)
 	require.NoError(t, err)
 	assert.Equal(t, 16000, u.Encoding().SampleRate)
 	require.NoError(t, u.Write(make([]byte, 32000)))
@@ -81,13 +81,13 @@ func TestTheVoiceIsOneTheProfileLists(t *testing.T) {
 	}})
 	s := open(t, session.Options{})
 	for _, asked := range []string{"", "bob"} {
-		r, err := s.Speak(set, "", &provider.Speech{Voice: asked})
+		r, err := s.Speak(set, nil, &provider.Speech{Voice: asked})
 		require.NoError(t, err)
 		_, err = r.Read(t.Context(), make([]byte, 2))
 		require.ErrorIs(t, err, io.EOF)
 	}
 	assert.Equal(t, []string{"amy", "bob"}, got)
-	_, err := s.Speak(set, "", &provider.Speech{Voice: "eve"})
+	_, err := s.Speak(set, nil, &provider.Speech{Voice: "eve"})
 	require.ErrorIs(t, err, session.ErrNoVoice)
 }
 
@@ -101,7 +101,7 @@ func TestTheRateAndPronunciationsAreChecked(t *testing.T) {
 	s := open(t, session.Options{})
 	own := map[string]string{"kubectl": "cube control"}
 	for _, rate := range []float32{0, 0.5, 2} {
-		r, err := s.Speak(set, "", &provider.Speech{Rate: rate, Pronunciations: own})
+		r, err := s.Speak(set, nil, &provider.Speech{Rate: rate, Pronunciations: own})
 		require.NoError(t, err)
 		_, err = r.Read(t.Context(), make([]byte, 2))
 		require.ErrorIs(t, err, io.EOF)
@@ -110,10 +110,10 @@ func TestTheRateAndPronunciationsAreChecked(t *testing.T) {
 	assert.InDelta(t, 2, got[2].Rate, 0)
 	assert.Equal(t, own, got[2].Pronunciations)
 	for _, rate := range []float32{-1, 0.49, 2.01, float32(math.NaN()), float32(math.Inf(1))} {
-		_, err := s.Speak(set, "", &provider.Speech{Rate: rate})
+		_, err := s.Speak(set, nil, &provider.Speech{Rate: rate})
 		require.ErrorIs(t, err, session.ErrRate)
 	}
-	_, err := s.Speak(set, "", &provider.Speech{Pronunciations: map[string]string{"MARKER": "/MARKER1/"}})
+	_, err := s.Speak(set, nil, &provider.Speech{Pronunciations: map[string]string{"MARKER": "/MARKER1/"}})
 	require.ErrorIs(t, err, session.ErrPronunciations)
 	assert.NotContains(t, err.Error(), "MARKER")
 	assert.Len(t, got, 3)
@@ -129,7 +129,7 @@ func TestTheCallerMayReuseItsPronunciations(t *testing.T) {
 		return nil
 	}})
 	own := map[string]string{"kubectl": "cube control"}
-	r, err := open(t, session.Options{}).Speak(set, "", &provider.Speech{Pronunciations: own})
+	r, err := open(t, session.Options{}).Speak(set, nil, &provider.Speech{Pronunciations: own})
 	require.NoError(t, err)
 	clear(own)
 	close(changed)
@@ -142,10 +142,10 @@ func TestAnUnknownProfileIsRefused(t *testing.T) {
 	t.Parallel()
 	s := open(t, session.Options{})
 	set := scripted(t, &voice{})
-	_, err := s.Listen(set, "nobody")
-	require.ErrorIs(t, err, provider.ErrNoProfile)
-	_, err = s.Speak(set, "nobody", &provider.Speech{})
-	require.ErrorIs(t, err, provider.ErrNoProfile)
+	_, err := s.Listen(set, &session.Choice{Profile: "nobody"})
+	require.ErrorIs(t, err, provider.ErrNotOffered)
+	_, err = s.Speak(set, &session.Choice{Profile: "nobody"}, &provider.Speech{})
+	require.ErrorIs(t, err, provider.ErrNotOffered)
 }
 
 func TestSynthesisWaitsForTheListener(t *testing.T) {
@@ -163,7 +163,7 @@ func TestSynthesisWaitsForTheListener(t *testing.T) {
 		}})
 		s := session.New(&session.Options{Logger: slog.New(slog.DiscardHandler), MaxAhead: time.Second})
 		defer s.Close()
-		r, err := s.Speak(set, "", &provider.Speech{})
+		r, err := s.Speak(set, nil, &provider.Speech{})
 		require.NoError(t, err)
 		assert.Equal(t, 1000, r.Encoding().SampleRate)
 		synctest.Wait()
@@ -193,11 +193,11 @@ func TestCloseWaitsForProviders(t *testing.T) {
 			synthesise: func(ctx context.Context, _ *provider.Speech, _ provider.Sink) error { return stubborn(ctx) },
 		})
 		s := session.New(&session.Options{Logger: slog.New(slog.DiscardHandler)})
-		u, err := s.Listen(set, "")
+		u, err := s.Listen(set, nil)
 		require.NoError(t, err)
 		heard := make(chan error, 1)
 		go func() { _, err := u.Transcribe(t.Context()); heard <- err }()
-		_, err = s.Speak(set, "", &provider.Speech{})
+		_, err = s.Speak(set, nil, &provider.Speech{})
 		require.NoError(t, err)
 		synctest.Wait()
 		closed := make(chan struct{})
@@ -212,9 +212,9 @@ func TestCloseWaitsForProviders(t *testing.T) {
 		<-closed
 		require.ErrorIs(t, <-heard, context.Canceled)
 
-		_, err = s.Listen(set, "")
+		_, err = s.Listen(set, nil)
 		require.ErrorIs(t, err, session.ErrClosed)
-		_, err = s.Speak(set, "", &provider.Speech{})
+		_, err = s.Speak(set, nil, &provider.Speech{})
 		require.ErrorIs(t, err, session.ErrClosed)
 		_, err = u.Transcribe(t.Context())
 		require.ErrorIs(t, err, session.ErrClosed)
@@ -228,7 +228,7 @@ func TestAnInterruptedTranscriptionHasNoAnswer(t *testing.T) {
 		u.Discard()
 		return content.NewText("too late"), nil
 	}})
-	u, err := open(t, session.Options{}).Listen(set, "")
+	u, err := open(t, session.Options{}).Listen(set, nil)
 	require.NoError(t, err)
 	said, err := u.Transcribe(t.Context())
 	require.ErrorIs(t, err, context.Canceled)
@@ -244,7 +244,7 @@ func TestAudioThatComesTooLateIsRefused(t *testing.T) {
 		assert.Equal(t, 2, b.Len())
 		return content.Text{}, nil
 	}})
-	u, err := open(t, session.Options{}).Listen(set, "")
+	u, err := open(t, session.Options{}).Listen(set, nil)
 	require.NoError(t, err)
 	require.NoError(t, u.Write([]byte{1, 2}))
 	_, err = u.Transcribe(t.Context())
@@ -259,7 +259,7 @@ func TestTheCallersContextStopsATranscription(t *testing.T) {
 		<-ctx.Done()
 		return content.Text{}, ctx.Err()
 	}})
-	u, err := open(t, session.Options{}).Listen(set, "")
+	u, err := open(t, session.Options{}).Listen(set, nil)
 	require.NoError(t, err)
 	_, err = u.Transcribe(ctx)
 	require.ErrorIs(t, err, context.Canceled)
@@ -276,12 +276,12 @@ func TestSynthesisChangesMidConversation(t *testing.T) {
 	for i, say := range []*speechtest.Server{first, second} {
 		set, err := (&provider.Builder{Registry: r}).Build(t.Context(), speechtest.Config(t, r, openaispeech.Name, hear, say), nil)
 		require.NoError(t, err)
-		u, err := s.Listen(set, "")
+		u, err := s.Listen(set, nil)
 		require.NoError(t, err)
 		require.NoError(t, u.Write([]byte("ab")))
 		_, err = u.Transcribe(t.Context())
 		require.NoError(t, err)
-		reply, err := s.Speak(set, "", &provider.Speech{})
+		reply, err := s.Speak(set, nil, &provider.Speech{})
 		require.NoError(t, err)
 		heard, end := readAll(t.Context(), reply)
 		require.ErrorIs(t, end, io.EOF)
@@ -295,9 +295,9 @@ func TestAClosedSessionLeavesTheProvidersFree(t *testing.T) {
 	set := scripted(t, &voice{})
 	s := open(t, session.Options{})
 	s.Close()
-	_, err := s.Listen(set, "")
+	_, err := s.Listen(set, nil)
 	require.ErrorIs(t, err, session.ErrClosed)
-	_, err = s.Speak(set, "", &provider.Speech{})
+	_, err = s.Speak(set, nil, &provider.Speech{})
 	require.ErrorIs(t, err, session.ErrClosed)
 	require.NoError(t, set.Close())
 	_, err = set.Acquire()

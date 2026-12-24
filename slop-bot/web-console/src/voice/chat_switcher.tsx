@@ -2,20 +2,17 @@ import { useState } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@slop-factory/router";
 import Button from "@slop-factory/ui/button";
-import { ArrowLeft, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import type { Ticket } from "../../../webapi/gen/slopbot/web/v1/web_pb";
 import { chatOptions } from "../chat_api";
 import { NewChat } from "../new_chat";
 import { When } from "../work";
+import { BackToTalking } from "./back_to_talking";
 import { CommandCard } from "./command_card";
 import type { ChatState } from "./voice_chat";
 import type { DeskState, VoiceDesk } from "./voice_desk";
 import { scopeName } from "./wording";
 import "../chat.scss";
-
-function Back({ chat }: { chat?: string }) {
-  return <Link className="voice-link" to="/" search={{ view: "voice", chat }} activeOptions={{ exact: true }}><ArrowLeft aria-hidden size={17} />Back to talking</Link>;
-}
 
 const marks = { waiting: "Waiting for your answer", working: "Working", new: "New since you left" };
 
@@ -42,7 +39,7 @@ export function ChatSwitcher({ desk, selected, state }: { desk: VoiceDesk; selec
   const chats = data?.pages.flatMap(page => page.chats) ?? [];
   return (
     <div className="chat"><div className="chat-form voice-chats">
-      <Back chat={selected} />
+      <BackToTalking chat={selected} />
       <h2>Conversations</h2>
       <div className="chat-actions">
         <Button variant="primary" disabled={seeking} onClick={() => { desk.unlock(); desk.switchboard.create(); }}>
@@ -68,7 +65,7 @@ export function NewVoiceChat({ tickets, chat }: { tickets: Ticket[]; chat?: stri
   const { data, isError, refetch } = useQuery(chatOptions);
   return (
     <div className="chat"><div className="voice-chats">
-      <Back chat={chat} />
+      <BackToTalking chat={chat} />
       {isError && <p role="alert">Couldn’t load the options. <Button onClick={() => void refetch()}>Retry</Button></p>}
       {data && <NewChat options={data} tickets={tickets} view="voice" />}
     </div></div>

@@ -11,4 +11,7 @@ export { OUTPUT_RATE } from "./pcm.ts";
 export type { Player } from "./player.ts";
 export type { SessionEnd, SessionEvents, SessionOptions } from "./session.ts";
 export type { TalkState } from "./talk.ts";
-export type { Doubt, Mode, OpenReason, PlaybackEndReason, Readiness, Sensitivity, Speech, SpeechClass, SpeechOptions, SpeechSource, VoiceTransport } from "./transport.ts";
+export type {
+  Choice, Choices, Doubt, Listening, Mode, OpenReason, PlaybackEndReason, ProgressFrequency, Readiness, Sensitivity, Speech, SpeechClass, SpeechOptions, SpeechSource,
+  SpokenDefaults, VoiceTransport,
+} from "./transport.ts";

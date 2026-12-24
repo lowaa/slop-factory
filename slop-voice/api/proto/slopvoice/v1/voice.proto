@@ -15,6 +15,10 @@ service VoiceService {
   // GetReadiness says whether voice can be used. A browser can't see why a
   // WebSocket was refused, so it is also how a page tells the reasons apart.
   rpc GetReadiness(GetReadinessRequest) returns (GetReadinessResponse);
+  // GetChoices is what a conversation may choose from, and where each choice
+  // sends data. It never has a credential, nor more of an endpoint's address
+  // than its host.
+  rpc GetChoices(GetChoicesRequest) returns (GetChoicesResponse);
 }
 
 // ConverseRequest is one message from the browser. Start comes first, once.
@@ -28,6 +32,7 @@ message ConverseRequest {
     PlaybackProgress playback_progress = 6;
     Heartbeat heartbeat = 7;
     DiscardInput discard_input = 8;
+    SetListening set_listening = 10;
     SetSensitivity set_sensitivity = 9;
   }
 }
@@ -131,6 +136,18 @@ message SetSensitivity {
   Sensitivity sensitivity = 1;
 }
 
+// SetListening is how to hear this conversation, from the next utterance on.
+// A stream begins with none of it.
+message SetListening {
+  // A transcription profile of GetChoices, or blank for the selected one.
+  string profile = 1;
+  // Names that may be said: at most 20, of 40 characters. An engine makes use
+  // of only so many, and they can lead it to mishear similar words.
+  repeated string names = 2;
+  // As for Speak.
+  repeated string consents = 3;
+}
+
 // SpeechStarted says that an utterance has begun. It comes as soon as that is
 // known. Push-to-talk has none. The client silences what is playing: it alone
 // knows what can be heard.
@@ -195,7 +212,8 @@ message InputFailed {
   // 0 when nothing can be heard at all: audio is ignored until EndOfInput or
   // DiscardInput.
   int64 utterance = 1;
-  // A fixed code: too_long, too_many, or a provider's reason as in Component.
+  // A fixed code: too_long, too_many, no_such_profile, consent_needed, or a
+  // provider's reason as in Component.
   string reason = 2;
 }
 
@@ -214,6 +232,18 @@ message Speak {
   string voice = 3;
   // How to put it, this time only: the server keeps none of it.
   SpeechOptions options = 6;
+  // A synthesis profile of GetChoices, or blank for the selected one.
+  string profile = 8;
+  // How fast to speak, from 0.5 to 2. 0 is 1, as usual.
+  float rate = 9;
+  // How to say words, before the configuration's own: other English words
+  // that sound like it, or phonemes between slashes. At most 50. A profile
+  // that doesn't say pronounces ignores them.
+  map<string, string> pronunciations = 10;
+  // The Choice.consent of each destination that the user has agreed to. A
+  // profile that sends data off the server's machine is refused without its
+  // own.
+  repeated string consents = 11;
 }
 
 // ReplySource is an agent's finished reply, whole and as written.
@@ -225,6 +255,9 @@ message ReplySource {
 // worth saying.
 message ProgressSource {
   string text = 1;
+  // Leave out a milestone, as there was one a moment ago. A failure, a
+  // warning, a blocker or a question is said all the same.
+  bool no_milestone = 2;
 }
 
 // ApprovalSource is an agent waiting to be allowed something. The text says
@@ -353,8 +386,8 @@ enum PlaybackEndReason {
 message PlaybackEnded {
   string playback_id = 1;
   PlaybackEndReason reason = 2;
-  // For FAILED, a fixed code: no_such_voice, no_such_option, or a
-  // provider's reason as in Component.
+  // For FAILED, a fixed code: no_such_profile, no_such_voice, no_such_option,
+  // consent_needed, or a provider's reason as in Component.
   string failure = 3;
 }
 
@@ -382,4 +415,61 @@ message Component {
   ComponentState state = 2;
   // For FAILED, a fixed code (slop-voice's README, "Readiness").
   string reason = 3;
+}
+
+message GetChoicesRequest {}
+
+message GetChoicesResponse {
+  // By kind, the selected one of each first. Only transcription and synthesis
+  // can have more than one.
+  repeated Choice choices = 1;
+  SpokenDefaults defaults = 2;
+}
+
+message Choice {
+  // As Component's.
+  string kind = 1;
+  // The profile's name.
+  string name = 2;
+  string model = 3;
+  // Used by a conversation that hasn't chosen.
+  bool selected = 4;
+  ComponentState state = 5;
+  string reason = 6;
+  // For synthesis, the default first.
+  repeated string voices = 7;
+  // For synthesis: Speak.pronunciations have an effect.
+  bool pronounces = 8;
+  // Set if it sends data to another machine.
+  Destination destination = 9;
+}
+
+message Destination {
+  // The host, and the port if there is one.
+  string host = 1;
+  // The host is the server's own machine, but passes the data on.
+  bool relayed = 2;
+  // What to put in consents once the user has agreed. It changes if the
+  // profile is pointed elsewhere.
+  string consent = 3;
+}
+
+// SpokenDefaults are how a new conversation starts out. One that is blank, 0
+// or UNSPECIFIED is the page's to choose.
+message SpokenDefaults {
+  SpeechOptions options = 1;
+  ProgressFrequency progress = 2;
+  Sensitivity sensitivity = 3;
+  float rate = 4;
+  // Such as 22:00-07:00, in the listener's own time.
+  string quiet_hours = 5;
+}
+
+// ProgressFrequency is how often a page has milestones said.
+enum ProgressFrequency {
+  PROGRESS_FREQUENCY_UNSPECIFIED = 0;
+  // Never: only what must be heard.
+  PROGRESS_FREQUENCY_IMPORTANT = 1;
+  PROGRESS_FREQUENCY_SOME = 2;
+  PROGRESS_FREQUENCY_ALL = 3;
 }

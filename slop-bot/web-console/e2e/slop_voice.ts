@@ -1,8 +1,11 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
+import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
+import { text } from "node:stream/consumers";
 import type { Page } from "playwright";
 import type { Fixture } from "./fixture.ts";
 
@@ -30,7 +33,8 @@ export class SlopVoice {
 
   // start resolves with its address once it listens, the same one each time.
   // Hands-free needs detectors, to which Chromium's own beeps aren't speech.
-  async start(heard: string[] = [], { detectors = false } = {}) {
+  // Beside the scripted voice it can offer one that needs the user's consent.
+  async start(heard: string[] = [], { detectors = false, cloud }: { detectors?: boolean; cloud?: CloudVoice } = {}) {
     const selected = ["transcription", "synthesis", ...(detectors ? ["speech_detection", "turn_detection"] : [])];
     const config = join(this.#home, "config.yaml");
     writeFileSync(config, [
@@ -38,7 +42,8 @@ export class SlopVoice {
       `allowed_origins: ${JSON.stringify(this.#origins)}`,
       `selected: {${selected.map(kind => kind + ": scripted").join(", ")}}`,
       `transcription: ${engine}}}`,
-      `synthesis: ${engine}, voices: [low]}}`,
+      `synthesis: ${engine}, voices: [low]}${cloud ? `, cloud: ${this.#cloudProfile(cloud)}` : ""}}`,
+      ...(cloud ? ["local_only: false", "offered: {synthesis: [cloud]}"] : []),
       `speech_detection: ${engine}}}`,
       `turn_detection: ${engine}}}`,
     ].join("\n"));
@@ -60,12 +65,53 @@ export class SlopVoice {
     return "http://" + address;
   }
 
+  #cloudProfile({ endpoint, key }: CloudVoice) {
+    const file = join(this.#home, "key");
+    writeFileSync(file, key, { mode: 0o600 });
+    return `{adapter: openai-compatible, model: speech-1, endpoint: "${endpoint}/v1", credential_file: ${file}, sends_off_host: true, voices: [alloy, verse]}`;
+  }
+
   async stop() {
     const child = this.#child;
     this.#child = undefined;
     if (!child || child.exitCode !== null) return;
     const closed = once(child, "close");
     child.kill();
+    await closed;
+  }
+}
+
+// CloudVoice stands in for a speech service on another machine. It is on this
+// one, so its profile says that it passes on what it is sent.
+export class CloudVoice {
+  readonly key = "canary-" + randomUUID();
+  // What it was sent, and with which key.
+  readonly asked: { input: string; voice: string; authorization?: string }[] = [];
+  endpoint = "";
+  readonly #server = createServer((request, response) => void this.#answer(request, response));
+
+  async start() {
+    this.#server.listen(Number(this.endpoint.split(":").at(2) ?? 0), "127.0.0.1");
+    await once(this.#server, "listening");
+    const address = this.#server.address();
+    if (typeof address === "object") this.endpoint = `http://127.0.0.1:${address!.port}`;
+  }
+
+  async #answer(request: IncomingMessage, response: ServerResponse) {
+    if (request.url === "/v1/models") {
+      response.writeHead(200, { "Content-Type": "application/json" }).end('{"data":[{"id":"speech-1"}]}');
+      return;
+    }
+    const { input, voice }: { input: string; voice: string } = JSON.parse(await text(request));
+    this.asked.push({ input, voice, authorization: request.headers.authorization });
+    response.writeHead(200, { "Content-Type": "audio/pcm" }).end(Buffer.alloc(9600));
+  }
+
+  async stop() {
+    if (!this.#server.listening) return;
+    const closed = once(this.#server, "close");
+    this.#server.close();
+    this.#server.closeAllConnections();
     await closed;
   }
 }

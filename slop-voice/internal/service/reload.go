@@ -25,7 +25,7 @@ const (
 	Off Change = "off"
 )
 
-// Applied is one kind after a reload.
+// Applied is one profile in use after a reload, or a kind that is off.
 type Applied struct {
 	Kind    config.Kind `json:"kind"`
 	Change  Change      `json:"change"`
@@ -120,7 +120,7 @@ func (s *Service) judge(ctx context.Context, cfg *config.Config, next *provider.
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	byKind := map[config.Kind]*Applied{}
+	byKind := map[config.Kind][]*Applied{}
 	failed := &ReloadError{}
 	for i, e := range entries {
 		p := e.Profile
@@ -128,7 +128,7 @@ func (s *Service) judge(ctx context.Context, cfg *config.Config, next *provider.
 		if e.Kept {
 			a.Change = Kept
 		}
-		byKind[p.Kind] = a
+		byKind[p.Kind] = append(byKind[p.Kind], a)
 		if answers[i] == nil {
 			continue
 		}
@@ -147,11 +147,10 @@ func (s *Service) judge(ctx context.Context, cfg *config.Config, next *provider.
 	}
 	var applied []*Applied
 	for _, kind := range config.Kinds() {
-		a := byKind[kind]
-		if a == nil {
-			a = &Applied{Kind: kind, Change: Off}
+		if byKind[kind] == nil {
+			applied = append(applied, &Applied{Kind: kind, Change: Off})
 		}
-		applied = append(applied, a)
+		applied = append(applied, byKind[kind]...)
 	}
 	return applied, nil
 }
