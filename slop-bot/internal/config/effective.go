@@ -2,6 +2,8 @@ package config
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -86,6 +88,15 @@ func (e *effective) webAddresses() {
 	e.add("web.listen", w.Listen, direct)
 	e.add("web.external_origin", w.ExternalOrigin, proxied)
 	e.add("web.allow_direct_access", strconv.FormatBool(w.AllowDirectAccess), "")
+	var voice []string
+	for _, console := range slices.Sorted(maps.Keys(w.Voice)) {
+		voice = append(voice, console+" -> "+w.Voice[console])
+	}
+	note := ""
+	if len(voice) == 0 {
+		note = "Console offers no voice"
+	}
+	e.add("web.voice", strings.Join(voice, ", "), note)
 }
 
 func (e *effective) concurrency() {

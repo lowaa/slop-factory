@@ -12,10 +12,14 @@ type Filter struct {
 	Archived   bool
 	PinnedOnly bool
 	Search     string
+	// Recent orders by activity, in place of creation.
+	Recent bool
 }
 
 type Cursor struct {
-	Before      int64
+	Before int64
+	// Activity is that of Before, when ordered by it.
+	Activity    int64
 	LastMessage int64
 	Filter      Filter
 }
@@ -32,7 +36,8 @@ func (f Filter) valid(after *Cursor, limit int) bool {
 	return after == nil || (after.Filter == f && after.Before > 0 && after.LastMessage >= 0)
 }
 
-// List uses immutable creation order. Freeze the searchable message range
+// List uses immutable creation order, unless asked for the most recently
+// active, which writes can reorder between pages. Freeze the searchable message range
 // on page one so replies cannot pull older conversations into the result.
 func (s *Service) List(ctx context.Context, f Filter, after *Cursor, limit int) (*Page, error) {
 	if !f.valid(after, limit) {
@@ -49,7 +54,11 @@ func (s *Service) List(ctx context.Context, f Filter, after *Cursor, limit int) 
 		}
 		var last int64
 		if after != nil {
-			query = query.Where("id < ?", after.Before)
+			if f.Recent {
+				query = query.Where("(activity, id) < (?, ?)", after.Activity, after.Before)
+			} else {
+				query = query.Where("id < ?", after.Before)
+			}
 			last = after.LastMessage
 		} else if f.Search != "" {
 			if err := q.NewRaw("SELECT coalesce(max(id),0) FROM messages").Scan(ctx, &last); err != nil {
@@ -61,12 +70,16 @@ func (s *Service) List(ctx context.Context, f Filter, after *Cursor, limit int) 
                 SELECT 1 FROM messages m WHERE m.conversation_id=conversations.id AND m.id<=?
                 AND instr(lower(m.body),lower(?)) > 0))`, f.Search, last, f.Search)
 		}
+		if f.Recent {
+			query = query.Order("activity DESC")
+		}
 		if err := query.Order("id DESC").Limit(int64(limit+1)).Scan(ctx, &page.Items); err != nil {
 			return err
 		}
 		if len(page.Items) > limit {
 			page.Items = page.Items[:limit]
-			page.Next = &Cursor{Before: page.Items[limit-1].ID, LastMessage: last, Filter: f}
+			end := page.Items[limit-1]
+			page.Next = &Cursor{Before: end.ID, Activity: end.Activity, LastMessage: last, Filter: f}
 		}
 		return nil
 	})

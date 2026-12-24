@@ -77,10 +77,10 @@ func Listen(ctx context.Context, cfg *config.Web, feed Feed, logger *slog.Logger
 	if warning := cfg.ExposureWarning(); warning != "" {
 		logger.Error(warning, "target", ln.Addr().String())
 	}
-	return newServer(ctx, ln, feed, !addr.Addr().IsLoopback(), cfg.ExternalOrigin, logger), nil
+	return newServer(ctx, ln, feed, !addr.Addr().IsLoopback(), cfg, logger), nil
 }
 
-func newServer(ctx context.Context, ln net.Listener, feed Feed, exposed bool, externalOrigin string, logger *slog.Logger) *Server {
+func newServer(ctx context.Context, ln net.Listener, feed Feed, exposed bool, cfg *config.Web, logger *slog.Logger) *Server {
 	s := &Server{
 		Pages:    []Page{consolePage()},
 		listener: ln,
@@ -98,7 +98,7 @@ func newServer(ctx context.Context, ln net.Listener, feed Feed, exposed bool, ex
 	svc := &service{
 		Service: &s.Reads, Terminals: &s.Terminals, chats: &s.Chat, retention: &s.Retention, commands: &s.Management,
 		actions: &s.Actions, files: &s.Media, feed: feed,
-		exposed: exposed, externalOrigin: externalOrigin,
+		exposed: exposed, externalOrigin: cfg.ExternalOrigin, voice: cfg.VoiceAddress,
 		control: func() http.Handler { return s.ControlAPI },
 		legacy:  func() func(http.ResponseWriter, *http.Request) bool { return s.Legacy },
 		admit:   s.admit,

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/netip"
 	"net/url"
 	"os"
@@ -84,6 +85,9 @@ type Web struct {
 	// AllowDirectAccess lets ExternalOrigin sit beside a listener outside
 	// loopback, whose clients go round that proxy.
 	AllowDirectAccess bool `yaml:"allow_direct_access"`
+	// Voice is where a browser finds Slop Voice, by the address it opened
+	// Console at. Empty means that Console offers no voice.
+	Voice map[string]string `yaml:"voice"`
 	// UIDir is the built kanban UI to serve at /kanban/; blank serves
 	// the embedded UI if one is built in.
 	UIDir string `yaml:"ui_dir"`
@@ -136,6 +140,49 @@ func (w *Web) ExposureWarning() string {
 		warning += " Whoever reaches it goes round the HTTPS gateway of web.external_origin and any sign-in it does."
 	}
 	return warning
+}
+
+// VoiceAddress is where a page opened at origin finds Slop Voice, or "".
+func (w *Web) VoiceAddress(origin string) string { return w.Voice[origin] }
+
+func (w *Web) validateVoice(v *validation) {
+	for _, console := range slices.Sorted(maps.Keys(w.Voice)) {
+		voice := w.Voice[console]
+		switch {
+		case !validOrigin(console) || !validOrigin(voice):
+			v.add("web.voice: %q: %q: expected two addresses as a browser shows them, such as https://name[:port] or http://ip:port, with no path or slash at the end", console, voice)
+		case strings.HasPrefix(console, "https:") && console != w.ExternalOrigin:
+			v.add("web.voice: %q isn't web.external_origin, the only https address Console answers", console)
+		case strings.HasPrefix(console, "https:") && !strings.HasPrefix(voice, "https:"):
+			v.add("web.voice: %q: a browser doesn't let a page opened over https use %q: give Slop Voice an https address too", console, voice)
+		}
+	}
+}
+
+// validOrigin is for an address in the form that a browser sends as Origin,
+// as it is compared with one and goes into a security policy.
+func validOrigin(origin string) bool {
+	if validExternalOrigin(origin) {
+		return true
+	}
+	scheme, authority, _ := strings.Cut(origin, "://")
+	if scheme != "http" {
+		return false
+	}
+	if port, ok := strings.CutPrefix(authority, "localhost:"); ok {
+		authority = "127.0.0.1:" + port
+	}
+	if strings.HasSuffix(authority, ":80") {
+		return false
+	}
+	addr, err := netip.ParseAddrPort(authority)
+	if err != nil {
+		var ip netip.Addr
+		ip, err = netip.ParseAddr(strings.TrimSuffix(strings.TrimPrefix(authority, "["), "]"))
+		addr = netip.AddrPortFrom(ip, 80)
+		authority += ":80"
+	}
+	return err == nil && addr.Port() != 0 && addr.Addr().Zone() == "" && !addr.Addr().Is4In6() && addr.String() == authority
 }
 
 var dnsLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
@@ -809,6 +856,7 @@ func (c *Config) validateTicketing(v *validation) {
 }
 
 func (c *Config) validateWeb(v *validation) {
+	c.Web.validateVoice(v)
 	if !strings.HasPrefix(c.Web.GitHubWebhookPath, "/") {
 		v.add("web.github_webhook_path: %q must start with /", c.Web.GitHubWebhookPath)
 	}
