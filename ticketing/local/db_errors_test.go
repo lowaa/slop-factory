@@ -2,6 +2,7 @@ package local_test
 
 import (
 	"context"
+	"log/slog"
 	"path/filepath"
 	"testing"
 	"time"
@@ -197,4 +198,16 @@ func TestAChangeWhoseCommentFailsChangesNothing(t *testing.T) {
 	preparing := tickets.StatusPreparing
 	_, err = s.Update(ctx, user, "1", &tickets.TicketChange{Status: &preparing, Comment: ptr("a retried move's comment")})
 	require.ErrorContains(t, err, "comments refused")
+}
+
+func TestOpenFailsWithoutTheStoresID(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "tickets.db")
+	opts := &local.Options{Path: path, Logger: slog.New(slog.DiscardHandler), Clock: clock.NewFake(time.Unix(0, 0))}
+	s, err := local.Open(t.Context(), opts)
+	require.NoError(t, err)
+	require.NoError(t, sqlitextest.Exec(t, s.DB(), `DELETE FROM store`))
+	require.NoError(t, s.Close())
+	_, err = local.Open(t.Context(), opts)
+	assert.ErrorContains(t, err, "local: reading the store's id")
 }
