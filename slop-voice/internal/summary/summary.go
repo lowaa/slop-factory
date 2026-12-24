@@ -69,8 +69,8 @@ type Speaker struct{ calling *provider.Caller }
 func New(calling *provider.Caller) *Speaker { return &Speaker{calling: calling} }
 
 // Prepare says what is to be said of src, with set's selected summariser.
-// It never tries another. Its error is ErrKind,
-// ErrOptions, provider.ErrConsent or ctx's.
+// It never tries another. Its error is ErrKind, ErrOptions,
+// provider.ErrConsent or ctx's.
 func (s *Speaker) Prepare(ctx context.Context, set *provider.Set, src *Source) (*Speech, error) {
 	o, err := src.Options.filled()
 	if err != nil {

@@ -44,8 +44,8 @@ const (
 
 // Config is slop-voice-config.yaml after defaults and validation.
 type Config struct {
-	// LocalOnly refuses every selected or offered profile that sends data off this
-	// machine. Default true.
+	// LocalOnly refuses every selected or offered profile that sends data off
+	// this machine. Default true.
 	LocalOnly *bool `yaml:"local_only"`
 	// LogLevel is debug, info, warn or error.
 	LogLevel string `yaml:"log_level"`

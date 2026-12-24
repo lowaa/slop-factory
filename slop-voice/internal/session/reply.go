@@ -18,9 +18,9 @@ type Reply struct {
 	cancel context.CancelFunc
 }
 
-// Speak starts saying speech with the profile that want chooses. It keeps to from's set of this moment until all of it is
-// synthesised. A blank voice is the profile's default; one it doesn't list
-// is refused.
+// Speak starts saying speech with the profile that want chooses. It keeps to
+// from's set of this moment until all of it is synthesised. A blank voice is
+// the profile's default; one it doesn't list is refused.
 func (s *Session) Speak(from provider.Source, want *Choice, speech *provider.Speech) (_ *Reply, err error) {
 	set, err := from.Acquire()
 	if err != nil {

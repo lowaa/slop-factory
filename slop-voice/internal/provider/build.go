@@ -22,11 +22,11 @@ type Builder struct {
 	Cards  *devices.Finder
 }
 
-// Build builds the selected and offered profiles of c, but for those that before, which
-// may be nil, has loaded already and that haven't changed. A provider that
-// can't be built for a reason of its own (a model that isn't installed, say)
-// is an entry with an Err, so that the others still work. Anything else
-// fails the whole, with what was built closed again.
+// Build builds the selected and offered profiles of c, but for those that
+// before, which may be nil, has loaded already and that haven't changed. A
+// provider that can't be built for a reason of its own (a model that isn't
+// installed, say) is an entry with an Err, so that the others still work.
+// Anything else fails the whole, with what was built closed again.
 func (b *Builder) Build(ctx context.Context, c *config.Config, before *Set) (*Set, error) {
 	s := &Set{selected: map[config.Kind]string{}, users: 1}
 	for _, term := range c.Vocabulary {
