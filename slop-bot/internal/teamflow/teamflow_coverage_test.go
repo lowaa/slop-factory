@@ -289,3 +289,84 @@ func TestActiveLegacyRowsIgnoresFinishedAndGoneTickets(t *testing.T) {
 	_, err = ActiveLegacyRows(ctx, getFailTickets{TicketingSystem: f.tix, err: errors.New("boom")}, []ident.TicketID{open})
 	require.Error(t, err)
 }
+
+// unreadable fails one read of one ticket.
+type unreadable struct {
+	tickets.TicketingSystem
+	read string
+	id   ident.TicketID
+	hit  bool
+}
+
+func (u *unreadable) fails(read string, id ident.TicketID) error {
+	if read != u.read || id != u.id {
+		return nil
+	}
+	u.hit = true
+	return errors.New("boom")
+}
+
+func (u *unreadable) Get(ctx context.Context, id ident.TicketID) (*tickets.Ticket, error) {
+	if err := u.fails("ticket", id); err != nil {
+		return nil, err
+	}
+	return u.TicketingSystem.Get(ctx, id)
+}
+
+func (u *unreadable) GetWorkflow(ctx context.Context, id ident.TicketID) (*tickets.Workflow, error) {
+	if err := u.fails("workflow", id); err != nil {
+		return nil, err
+	}
+	return u.TicketingSystem.GetWorkflow(ctx, id)
+}
+
+func (u *unreadable) Blockers(ctx context.Context, id ident.TicketID) (*tickets.BlockerSet, error) {
+	if err := u.fails("blockers", id); err != nil {
+		return nil, err
+	}
+	return u.TicketingSystem.Blockers(ctx, id)
+}
+
+// What the early check of a cancellation can't read, it leaves to the store,
+// which judges it again: it neither fails the edit nor asks for a choice.
+func TestACancellationWhoseDependentsCannotBeReadIsLeftToTheStore(t *testing.T) {
+	t.Parallel()
+	f := newFlowFixture(t)
+	ctx := t.Context()
+	user := ident.UserPrincipal()
+	outer, inner, task := f.ticket("epic"), f.ticket("epic within"), f.ticket("task of both")
+	waiting, instead := f.waitOn("outside", task), f.ticket("instead")
+	for _, w := range []*tickets.Workflow{
+		{Ticket: outer, Stage: tickets.StageLeadIntake, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic}},
+		{Ticket: inner, Parent: outer, Stage: tickets.StageLeadIntake, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic}},
+		{Ticket: task, Parent: inner, Epic: outer, Stage: tickets.StageDevReady, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask}},
+	} {
+		_, err := f.tix.ImportWorkflow(ctx, user, w)
+		require.NoError(t, err)
+	}
+	cancel := func(sys tickets.TicketingSystem, d *tickets.DependentsDecision) (bool, error) {
+		handled, _, err := New(Options{Tickets: sys}).StatusChange(ctx, user, outer,
+			&tickets.TicketChange{Status: new(tickets.StatusCancelled), WithChildren: true, Dependents: d})
+		return handled, err
+	}
+	refused := (*tickets.DependentsError)(nil)
+	_, err := cancel(f.tix, nil)
+	require.ErrorAs(t, err, &refused)
+	require.Len(t, refused.Dependents, 1, "a ticket under both epics is asked about once")
+	assert.Equal(t, waiting, refused.Dependents[0].Ticket.ID)
+
+	replace := &tickets.DependentsDecision{Choice: tickets.DependentsReplace, ReplaceWith: instead}
+	for _, u := range []*unreadable{
+		{read: "workflow", id: inner}, {read: "blockers", id: task}, {read: "ticket", id: waiting}, {read: "ticket", id: instead},
+	} {
+		u.TicketingSystem = f.tix
+		var d *tickets.DependentsDecision
+		if u.id == instead {
+			d = replace
+		}
+		handled, err := cancel(u, d)
+		require.NoError(t, err, "%s of %s", u.read, u.id)
+		assert.True(t, handled)
+		assert.True(t, u.hit, "%s of %s was read", u.read, u.id)
+	}
+}

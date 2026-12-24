@@ -83,6 +83,15 @@ type hookedTickets struct {
 	getErr     error
 	commentErr error
 	changeErr  error
+	// beforeUpdate runs ahead of every Update.
+	beforeUpdate func()
+}
+
+func (h *hookedTickets) Update(ctx context.Context, by ident.Principal, id ident.TicketID, ch *tickets.TicketChange) (*tickets.Ticket, error) {
+	if h.beforeUpdate != nil {
+		h.beforeUpdate()
+	}
+	return h.TicketingSystem.Update(ctx, by, id, ch)
 }
 
 func (h *hookedTickets) Delete(ctx context.Context, by ident.Principal, id ident.TicketID, opts *tickets.DeleteOptions) error {
@@ -805,4 +814,59 @@ func TestWorkflowStatusChangeReportsGuardAndStoreErrors(t *testing.T) {
 	after2, err := r.store.Get(ctx, tk2.ID)
 	require.NoError(t, err)
 	assert.Empty(t, after2.Comments, "a refused status change writes no comment")
+}
+
+// taskWaitedOn is a rig with the workflow on, and a task in it another
+// ticket waits on.
+func taskWaitedOn(t *testing.T) (r *rig, task, waiting *tickets.Ticket) {
+	t.Helper()
+	r = newRig(t)
+	r.svc = ticketsvc.New(&ticketsvc.Options{
+		Tickets: r.store, Config: r.cfg, User: user, Live: r.live, Autonomy: r.autonomy, Teller: r.teller,
+		Workflow: teamflow.New(teamflow.Options{Tickets: r.store}),
+	})
+	task, waiting = r.userTicket(t, &tickets.NewTicket{Title: "task"}), r.userTicket(t, &tickets.NewTicket{Title: "waiting"})
+	_, err := r.store.ImportWorkflow(t.Context(), ident.UserPrincipal(), &tickets.Workflow{
+		Ticket: task.ID, Stage: tickets.StageDevReady, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask},
+	})
+	require.NoError(t, err)
+	return r, task, waiting
+}
+
+func TestAWorkflowCancellationGoesWithOtherEdits(t *testing.T) {
+	t.Parallel()
+	r, task, waiting := taskWaitedOn(t)
+	by := ident.UserPrincipal()
+	_, err := r.store.AddBlocker(t.Context(), by, waiting.ID, task.ID)
+	require.NoError(t, err)
+	got, err := r.svc.Update(t.Context(), by, task.ID, &tickets.TicketChange{
+		Title: new("superseded"), Status: new(tickets.StatusCancelled),
+		Dependents: &tickets.DependentsDecision{Choice: tickets.DependentsUnblock},
+	}, nil)
+	require.NoError(t, err)
+	assert.Equal(t, "superseded", got.Title)
+	assert.Equal(t, tickets.StatusCancelled, got.Status)
+	freed, err := r.store.Get(t.Context(), waiting.ID)
+	require.NoError(t, err)
+	assert.Empty(t, freed.BlockedBy)
+}
+
+// A ticket that starts to wait between the check of the edit and the
+// cancellation still refuses it, and the answer says what was written.
+func TestACancellationRefusedLateSaysTheRestWasSaved(t *testing.T) {
+	t.Parallel()
+	r, task, waiting := taskWaitedOn(t)
+	by := ident.UserPrincipal()
+	r.store.beforeUpdate = func() {
+		_, err := r.store.AddBlocker(context.Background(), by, waiting.ID, task.ID)
+		assert.NoError(t, err)
+	}
+	_, err := r.svc.Update(t.Context(), by, task.ID, &tickets.TicketChange{Title: new("superseded"), Status: new(tickets.StatusCancelled)}, nil)
+	require.ErrorIs(t, err, ticketsvc.ErrRestSaved)
+	refused := (*tickets.DependentsError)(nil)
+	require.ErrorAs(t, err, &refused)
+	got, err := r.store.Get(t.Context(), task.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "superseded", got.Title)
+	assert.False(t, got.Status.Terminal())
 }

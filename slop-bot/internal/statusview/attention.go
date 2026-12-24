@@ -25,6 +25,8 @@ var attentionKinds = []struct{ kind, one, many, command string }{
 	{"stalled", "stalled agent", "stalled agents", "`slop-bot tell <agent> ...` steers it"},
 	{"unassigned", "agent-filed ticket waiting for you", "agent-filed tickets waiting for you",
 		"`slop-bot ticket assign <id>` starts it, `slop-bot ticket put-off <id>` says not now, `slop-bot ticket cancel <id>` drops it"},
+	{"cancelled_blocker", "cancelled ticket that others still wait on", "cancelled tickets that others still wait on",
+		"`slop-bot ticket cancel <id> --unblock-dependents` lifts it from them, `--replace-with <other>` has them wait on that instead"},
 	{"doctor", "failing check", "failing checks", "`slop-bot doctor` says how to fix it"},
 }
 
@@ -90,6 +92,10 @@ func attentionItem(it *api.AttentionItem) string {
 	}
 	if it.Check != "" {
 		who = append(who, it.Check)
+	}
+	if len(it.Dependents) > 0 {
+		// Before the title, which may be cut short.
+		who = append(who, "holds up "+strings.Join(it.Dependents, ", "))
 	}
 	if len(who) == 0 {
 		who = append(who, "slop-bot")

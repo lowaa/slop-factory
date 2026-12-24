@@ -126,11 +126,7 @@ func (*service) ListWorkflows(ctx context.Context, r *pb.ListWorkflowsRequest) (
 	if err != nil {
 		return nil, err
 	}
-	out := make([]*pb.Workflow, 0, len(rows))
-	for _, w := range rows {
-		out = append(out, api.EncodeWorkflow(w))
-	}
-	return &pb.ListWorkflowsResponse{Workflows: out}, nil
+	return &pb.ListWorkflowsResponse{Workflows: api.EncodeWorkflows(rows)}, nil
 }
 
 func (*service) EnsureWorkflow(ctx context.Context, r *pb.EnsureWorkflowRequest) (*pb.EnsureWorkflowResponse, error) {

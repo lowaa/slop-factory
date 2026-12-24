@@ -80,6 +80,20 @@ keeps its own `Closes` line when it is shared as an issue too. If the parent
 ticket can't be read on a resume, the agent keeps what it was last told and
 hears nothing about the parent issue until the read succeeds again.
 
+Before a child ticket is submitted for review, slop-bot checks each open
+pull request in the submission against the parent issue through the forge.
+For a pull request in the parent issue's own project, the body must contain
+`Part of #34` or `Part of owner/repo#34` (a pull request in another of the
+child's repos doesn't need the line, so it isn't made to name a private
+repo). Every pull request, whichever repo it is in, must not have the parent
+issue among its closing issue references. A missing `Part of`, or any wording
+that GitHub parsed as closing the parent (including negated wording such as
+"do not close #34"), is refused with the parent issue named and how to fix
+the body; the ticket stays with the dev until it is fixed. Already-merged pull
+requests are skipped, and a parent with no shared issue is not checked. If
+the forge can't be read to check a pull request, submit refuses and asks the
+agent to try again later.
+
 ## When GitHub is away
 
 Work never waits for it. The ticket is shared, and its issue is made or

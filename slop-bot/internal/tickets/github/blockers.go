@@ -3,10 +3,12 @@ package github
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/githubapi"
 	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/local"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
@@ -64,6 +66,9 @@ func (s *System) readEdges(ctx context.Context, c *current, reverse bool) error 
 	for i := range rows {
 		other := &rows[i]
 		r := s.projects[other.project()]
+		if r == nil && reverse {
+			continue // an issue that is no ticket here: there is nothing to say of it
+		}
 		if r == nil {
 			return fmt.Errorf("%w: %s has a dependency outside the configured projects", tickets.ErrBlocked, c.ticket.ID)
 		}
@@ -128,17 +133,37 @@ func (s *System) Blockers(ctx context.Context, id ident.TicketID) (*tickets.Bloc
 	if err := s.readEdges(ctx, c, false); err != nil {
 		return nil, err
 	}
-	if summary := c.issue.Dependencies; summary != nil {
-		if summary.TotalBlocking > 0 {
-			err = s.readEdges(ctx, c, true)
-		} else {
-			err = s.reconcileEdges(ctx, c, nil, true)
-		}
-		if err != nil {
-			return nil, err
-		}
+	if err := s.readBlocking(ctx, c); err != nil {
+		return nil, err
 	}
 	return s.Projection.Blockers(ctx, id)
+}
+
+// readBlocking brings in what GitHub has waiting on c. Without the issue to
+// say how many there are, it looks.
+func (s *System) readBlocking(ctx context.Context, c *current) error {
+	if c.issue == nil {
+		return s.readEdges(ctx, c, true)
+	}
+	if c.issue.Dependencies == nil {
+		return nil
+	}
+	if c.issue.Dependencies.TotalBlocking == 0 {
+		return s.reconcileEdges(ctx, c, nil, true)
+	}
+	return s.readEdges(ctx, c, true)
+}
+
+// readReplacement brings in what GitHub has the ticket to wait on instead
+// waiting on, as edit does for a new blocker, so that a cycle is refused
+// before the issue is closed. It takes that ticket's repo lock: call it
+// holding none.
+func (s *System) readReplacement(ctx context.Context, d *tickets.DependentsDecision) error {
+	if d == nil || d.Choice != tickets.DependentsReplace {
+		return nil
+	}
+	_, err := s.Get(ctx, d.ReplaceWith)
+	return err
 }
 
 func (s *System) AddBlocker(ctx context.Context, by ident.Principal, id, other ident.TicketID) (*tickets.BlockerChange, error) {
@@ -205,4 +230,68 @@ func (s *System) changeEdge(ctx context.Context, c *current, by ident.Principal,
 		return s.Projection.AddBlocker(ctx, by, id, other)
 	}
 	return s.Projection.RemoveBlocker(ctx, by, id, other)
+}
+
+// cancellation is a write that cancels a ticket: judged by what waits on it,
+// then made on GitHub before it is made here.
+type cancellation struct {
+	c *current
+	// try judges the write and says which edges it moves.
+	try func() (*local.EdgeMoves, error)
+}
+
+// settle moves what waits on a ticket being cancelled as the write decides.
+// It closes the issue before it moves an edge: cut short after that, the
+// ticket is one closed on GitHub, whose blockers stay and are shown to the
+// user, where edges moved first would free tickets for a cancellation that
+// never was. The caller holds graphMu until its local write.
+func (s *System) settle(ctx context.Context, of *cancellation, closeIssue func() error) error {
+	// Edges made on GitHub count, whether or not a poll has seen them.
+	if err := s.readBlocking(ctx, of.c); err != nil {
+		return err
+	}
+	moves, err := of.try()
+	if err != nil {
+		return err
+	}
+	if len(moves.Lifted)+len(moves.Added) == 0 {
+		return nil
+	}
+	if err := closeIssue(); err != nil {
+		return err
+	}
+	// Every new edge before any goes, so that nobody looking at GitHub sees
+	// a ticket free in between.
+	for _, e := range moves.Added {
+		if err := s.moveEdge(ctx, e, true); err != nil {
+			return err
+		}
+	}
+	for _, e := range moves.Lifted {
+		if err := s.moveEdge(ctx, e, false); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// moveEdge makes or lifts e on GitHub, unless an earlier try did already.
+func (s *System) moveEdge(ctx context.Context, e local.Edge, add bool) error {
+	r, n, err := s.route(e.Ticket)
+	if err != nil {
+		return err
+	}
+	link, ok := s.Link(e.Blocker)
+	if !ok {
+		return tickets.ErrNotFound
+	}
+	rows, err := githubapi.Pages[issue](ctx, s.api, r.path(n)+blockedBy)
+	if err != nil {
+		return err
+	}
+	there := slices.ContainsFunc(rows, func(i issue) bool { return strconv.FormatInt(i.ID, 10) == link.RemoteKey })
+	if there == add {
+		return nil
+	}
+	return s.dependency(ctx, r.path(n), e.Blocker, add)
 }

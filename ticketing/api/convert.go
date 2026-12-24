@@ -88,7 +88,12 @@ func decodeSpec(s *pb.AgentSpec) *tickets.AgentSpec {
 	if s == nil {
 		return nil
 	}
-	return &tickets.AgentSpec{Harness: s.Harness, Model: s.Model, Effort: s.Effort}
+	return new(specOf(s))
+}
+
+// specOf is the zero spec for none.
+func specOf(s *pb.AgentSpec) tickets.AgentSpec {
+	return tickets.AgentSpec{Harness: s.GetHarness(), Model: s.GetModel(), Effort: s.GetEffort()}
 }
 
 // encodeShare keeps a zero Share as a message: in a change it unlinks.
@@ -148,15 +153,12 @@ func DecodeTicket(t *pb.Ticket) *tickets.Ticket {
 	out := &tickets.Ticket{
 		ID: ident.TicketID(t.GetId()), Title: t.GetTitle(), Body: t.GetBody(), Status: tickets.Status(t.GetStatus()),
 		AssigneeID: tickets.UserID(t.GetAssignee()), BlockedBy: mapSlice(t.GetBlockedBy(), decodeRef),
-		AutoMerge: t.GetAutoMerge(), Urgent: t.GetUrgent(), UrgentReason: t.GetUrgentReason(), Background: t.GetBackground(),
+		Agent: specOf(t.GetAgent()), AutoMerge: t.GetAutoMerge(), Urgent: t.GetUrgent(), UrgentReason: t.GetUrgentReason(), Background: t.GetBackground(),
 		PutOff: t.GetPutOff(), PutOffReason: t.GetPutOffReason(),
 		Needs: t.GetNeeds(), CreatedBy: DecodePrincipal(t.GetCreatedBy()), Parent: ident.TicketID(t.GetParent()), Repos: t.GetRepos(),
 		Comments: mapSlice(t.GetComments(), func(c *pb.Comment) tickets.Comment { return *DecodeComment(c) }),
 		Version:  t.GetVersion(), ClaimedBy: ident.MachineID(t.GetClaimedBy()), ClaimedHost: t.GetClaimedHost(),
 		CreatedAt: decodeTime(t.GetCreatedAt()), UpdatedAt: decodeTime(t.GetUpdatedAt()),
-	}
-	if spec := decodeSpec(t.GetAgent()); spec != nil {
-		out.Agent = *spec
 	}
 	if share := decodeShare(t.GetShare()); share != nil {
 		out.Share = *share
@@ -220,15 +222,11 @@ func EncodeNew(nt *tickets.NewTicket) *pb.CreateTicketRequest {
 }
 
 func DecodeNew(r *pb.CreateTicketRequest) *tickets.NewTicket {
-	nt := &tickets.NewTicket{
+	return &tickets.NewTicket{
 		Title: r.Title, Body: r.Body, Status: tickets.Status(r.Status), Assignee: tickets.UserID(r.Assignee),
-		AutoMerge: r.AutoMerge, Urgent: r.Urgent, UrgentReason: r.UrgentReason, Background: r.Background,
+		Agent: specOf(r.Agent), AutoMerge: r.AutoMerge, Urgent: r.Urgent, UrgentReason: r.UrgentReason, Background: r.Background,
 		Needs: r.Needs, Repos: r.Repos, BlockedOn: fromStrings[ident.TicketID](r.BlockedOn), Workflow: DecodeWorkflow(r.Workflow),
 	}
-	if spec := decodeSpec(r.Agent); spec != nil {
-		nt.Agent = *spec
-	}
-	return nt
 }
 
 func encodeList(l *[]string) *pb.StringList {
@@ -245,6 +243,32 @@ func decodeList(l *pb.StringList) *[]string {
 	return &l.Values
 }
 
+func encodeDecision(d *tickets.DependentsDecision) *pb.DependentsDecision {
+	if d == nil {
+		return nil
+	}
+	return &pb.DependentsDecision{Choice: string(d.Choice), ReplaceWith: string(d.ReplaceWith), Expect: toStrings(d.Expect)}
+}
+
+func decodeDecision(d *pb.DependentsDecision) *tickets.DependentsDecision {
+	if d == nil {
+		return nil
+	}
+	return tickets.NewDependentsDecision(d.Choice, d.ReplaceWith, d.Expect)
+}
+
+func encodeDependents(e *tickets.DependentsError) *pb.CancelDependents {
+	return &pb.CancelDependents{Ticket: string(e.Ticket), Choices: toStrings(e.Choices), Dependents: mapSlice(e.Dependents, func(d tickets.Dependent) *pb.Dependent {
+		return &pb.Dependent{Ticket: encodeRef(d.Ticket), WaitsOn: string(d.WaitsOn)}
+	})}
+}
+
+func decodeDependents(e *pb.CancelDependents) *tickets.DependentsError {
+	return &tickets.DependentsError{Ticket: ident.TicketID(e.Ticket), Choices: fromStrings[tickets.DependentsChoice](e.Choices), Dependents: mapSlice(e.Dependents, func(d *pb.Dependent) tickets.Dependent {
+		return tickets.Dependent{Ticket: decodeRef(d.Ticket), WaitsOn: ident.TicketID(d.WaitsOn)}
+	})}
+}
+
 // EncodeChange and DecodeChange carry a tickets.TicketChange. The request's
 // id, principal and ticket are the caller's to set.
 func EncodeChange(c *tickets.TicketChange) *pb.UpdateTicketRequest {
@@ -252,7 +276,7 @@ func EncodeChange(c *tickets.TicketChange) *pb.UpdateTicketRequest {
 		Title: c.Title, Body: c.Body, Status: convertPtr[tickets.Status, string](c.Status), Agent: encodeSpec(c.Agent),
 		AutoMerge: c.AutoMerge, Background: c.Background, Needs: encodeList(c.Needs), Repos: encodeList(c.Repos),
 		IfStatus: convertPtr[tickets.Status, string](c.IfStatus), IfAgent: encodeSpec(c.IfAgent), IfVersion: c.IfVersion, Comment: c.Comment,
-		Share: encodeShare(c.Share), IfShare: encodeShare(c.IfShare), WithChildren: c.WithChildren,
+		Share: encodeShare(c.Share), IfShare: encodeShare(c.IfShare), WithChildren: c.WithChildren, Dependents: encodeDecision(c.Dependents),
 	}
 	if c.Urgent != nil {
 		out.Urgent = &pb.UrgentChange{Urgent: c.Urgent.Urgent, Reason: c.Urgent.Reason}
@@ -268,7 +292,7 @@ func DecodeChange(r *pb.UpdateTicketRequest) *tickets.TicketChange {
 		Title: r.Title, Body: r.Body, Status: convertPtr[string, tickets.Status](r.Status), Agent: decodeSpec(r.Agent),
 		AutoMerge: r.AutoMerge, Background: r.Background, Needs: decodeList(r.Needs), Repos: decodeList(r.Repos),
 		IfStatus: convertPtr[string, tickets.Status](r.IfStatus), IfAgent: decodeSpec(r.IfAgent), IfVersion: r.IfVersion, Comment: r.Comment,
-		Share: decodeShare(r.Share), IfShare: decodeShare(r.IfShare), WithChildren: r.WithChildren,
+		Share: decodeShare(r.Share), IfShare: decodeShare(r.IfShare), WithChildren: r.WithChildren, Dependents: decodeDecision(r.Dependents),
 	}
 	if r.Urgent != nil {
 		out.Urgent = &tickets.UrgentChange{Urgent: r.Urgent.Urgent, Reason: r.Urgent.Reason}
@@ -291,42 +315,17 @@ func DecodeEvent(e *pb.Event) *tickets.TicketEvent {
 	}
 }
 
-func actorKindText(k tickets.ActorKind) string {
-	switch k {
-	case tickets.ActorUser:
-		return "user"
-	case tickets.ActorAgent:
-		return "agent"
-	case tickets.ActorSystem:
-		return "system"
-	default:
-		return ""
-	}
-}
-
-func parseActorKind(s string) tickets.ActorKind {
-	switch s {
-	case "user":
-		return tickets.ActorUser
-	case "agent":
-		return tickets.ActorAgent
-	case "system":
-		return tickets.ActorSystem
-	default:
-		return tickets.ActorUnknown
-	}
-}
+// actorKinds and actorKindsByText name the kinds; an unknown one is blank.
+var actorKinds = map[tickets.ActorKind]string{tickets.ActorUser: "user", tickets.ActorAgent: "agent", tickets.ActorSystem: "system"}
+var actorKindsByText = map[string]tickets.ActorKind{"user": tickets.ActorUser, "agent": tickets.ActorAgent, "system": tickets.ActorSystem}
 
 // EncodeWorkflowActor and DecodeWorkflowActor carry a tickets.Actor.
 func EncodeWorkflowActor(a tickets.Actor) *pb.WorkflowActor {
-	return &pb.WorkflowActor{Kind: actorKindText(a.Kind), Agent: string(a.Agent)}
+	return &pb.WorkflowActor{Kind: actorKinds[a.Kind], Agent: string(a.Agent)}
 }
 
 func DecodeWorkflowActor(a *pb.WorkflowActor) tickets.Actor {
-	if a == nil {
-		return tickets.Actor{}
-	}
-	return tickets.Actor{Kind: parseActorKind(a.GetKind()), Agent: ident.AgentID(a.GetAgent())}
+	return tickets.Actor{Kind: actorKindsByText[a.GetKind()], Agent: ident.AgentID(a.GetAgent())}
 }
 
 func encodeWorkflowPRs(prs []tickets.PullRequest) []*pb.WorkflowPR {
@@ -343,9 +342,6 @@ func decodeWorkflowPRs(prs []*pb.WorkflowPR) []tickets.PullRequest {
 
 // EncodeWorkflowContext and DecodeWorkflowContext carry a tickets.WorkflowCtx.
 func EncodeWorkflowContext(c *tickets.WorkflowCtx) *pb.WorkflowContext {
-	if c == nil {
-		return nil
-	}
 	return &pb.WorkflowContext{
 		Kind: string(c.Kind), Lead: string(c.Lead), Dev: string(c.Dev), Reviewer: string(c.Reviewer),
 		Workers: toStrings(c.Workers), EverStarted: c.EverStarted, Prs: encodeWorkflowPRs(c.PRs),
@@ -357,9 +353,6 @@ func EncodeWorkflowContext(c *tickets.WorkflowCtx) *pb.WorkflowContext {
 }
 
 func DecodeWorkflowContext(c *pb.WorkflowContext) tickets.WorkflowCtx {
-	if c == nil {
-		return tickets.WorkflowCtx{}
-	}
 	return tickets.WorkflowCtx{
 		Kind: tickets.WorkflowKind(c.GetKind()), Lead: ident.AgentID(c.GetLead()),
 		Dev: ident.AgentID(c.GetDev()), Reviewer: ident.AgentID(c.GetReviewer()),
@@ -391,7 +384,7 @@ func EncodeWorkflowEvent(ev tickets.WorkflowEvent) *pb.WorkflowEvent {
 	case tickets.WorkflowMarkDone:
 		out.Reason = e.Reason
 	case tickets.WorkflowCancel:
-		out.WithChildren = e.WithChildren
+		out.WithChildren, out.Dependents = e.WithChildren, encodeDecision(e.Dependents)
 	case tickets.WorkflowPRMerged:
 		out.Pr, out.Head = e.PR, e.Head
 	case tickets.WorkflowPRHeadMoved:
@@ -428,7 +421,7 @@ func DecodeWorkflowEvent(e *pb.WorkflowEvent) tickets.WorkflowEvent {
 	case tickets.WorkflowEventMarkDone:
 		out = tickets.WorkflowMarkDone{WorkflowEventBase: base, Reason: e.GetReason()}
 	case tickets.WorkflowEventCancel:
-		out = tickets.WorkflowCancel{WorkflowEventBase: base, WithChildren: e.GetWithChildren()}
+		out = tickets.WorkflowCancel{WorkflowEventBase: base, WithChildren: e.GetWithChildren(), Dependents: decodeDecision(e.GetDependents())}
 	case tickets.WorkflowEventReopen:
 		out = tickets.WorkflowReopen{WorkflowEventBase: base}
 	case tickets.WorkflowEventPRMerged, tickets.WorkflowEventPRHeadMoved, tickets.WorkflowEventPRClosed, tickets.WorkflowEventPROpened:
@@ -474,9 +467,6 @@ func decodeWorkflowPREvent(kind tickets.WorkflowEventKind, e *pb.WorkflowEvent, 
 
 // EncodeWorkflowMessage and DecodeWorkflowMessage carry a stored message.
 func EncodeWorkflowMessage(m *tickets.WorkflowMessage) *pb.WorkflowMessage {
-	if m == nil {
-		return nil
-	}
 	return &pb.WorkflowMessage{
 		Id: m.ID, Ticket: string(m.Ticket), Kind: m.Kind, Body: m.Body, Stage: string(m.Stage),
 		Event: m.Event.String(), CreatedAt: encodeTime(m.CreatedAt),
@@ -484,9 +474,6 @@ func EncodeWorkflowMessage(m *tickets.WorkflowMessage) *pb.WorkflowMessage {
 }
 
 func DecodeWorkflowMessage(m *pb.WorkflowMessage) *tickets.WorkflowMessage {
-	if m == nil {
-		return nil
-	}
 	event, _ := tickets.ParseWorkflowEventKind(m.GetEvent())
 	return &tickets.WorkflowMessage{
 		ID: m.GetId(), Ticket: ident.TicketID(m.GetTicket()), Kind: m.GetKind(), Body: m.GetBody(),
@@ -521,6 +508,10 @@ func DecodeWorkflow(w *pb.Workflow) *tickets.Workflow {
 	}
 }
 
+func EncodeWorkflows(ws []*tickets.Workflow) []*pb.Workflow { return mapSlice(ws, EncodeWorkflow) }
+
+func DecodeWorkflows(ws []*pb.Workflow) []*tickets.Workflow { return mapSlice(ws, DecodeWorkflow) }
+
 // EncodeWorkflowChange and DecodeWorkflowChange carry a tickets.WorkflowChange.
 func EncodeWorkflowChange(ch *tickets.WorkflowChange) *pb.WorkflowChange {
 	if ch == nil {
@@ -546,9 +537,6 @@ func DecodeWorkflowChange(ch *pb.WorkflowChange) *tickets.WorkflowChange {
 
 // EncodeWorkflowResult and DecodeWorkflowResult carry a tickets.WorkflowResult.
 func EncodeWorkflowResult(r *tickets.WorkflowResult) *pb.WorkflowResult {
-	if r == nil {
-		return nil
-	}
 	return &pb.WorkflowResult{Workflow: EncodeWorkflow(r.Workflow), Effects: toStrings(r.Effects)}
 }
 

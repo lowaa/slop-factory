@@ -63,24 +63,40 @@ func (s *Store) addEdge(a *actor, ticket, blocker int) (bool, error) {
 	if _, err := s.at(blocker); err != nil {
 		return false, err
 	}
+	if err := s.checkCycle(ticket, blocker); err != nil {
+		return false, err
+	}
+	added := s.putEdge(a, ticket, blocker)
+	if added {
+		s.emit(a, tickets.EventBlockersChanged, ticket)
+	}
+	return added, nil
+}
+
+func (s *Store) checkCycle(ticket, blocker int) error {
 	if ticket == blocker {
-		return false, fmt.Errorf("%w: %d cannot wait on itself", tickets.ErrCycle, ticket)
+		return fmt.Errorf("%w: %d cannot wait on itself", tickets.ErrCycle, ticket)
 	}
 	// The new edge closes a cycle exactly when blocker already reaches ticket.
 	if s.waitsOn(blocker, ticket) {
-		return false, fmt.Errorf("%w: %d already waits on %d", tickets.ErrCycle, blocker, ticket)
+		return fmt.Errorf("%w: %d already waits on %d", tickets.ErrCycle, blocker, ticket)
 	}
+	return nil
+}
+
+// putEdge records a judged edge with its comment, and reports whether it is
+// new. The event is the caller's.
+func (s *Store) putEdge(a *actor, ticket, blocker int) bool {
 	r := s.recs[ticket-1]
 	// Re-adding keeps whoever added the edge first: an agent re-adding a
 	// person's edge must not gain the right to remove it.
 	if _, there := r.blockedBy[blocker]; there {
-		return false, nil
+		return false
 	}
 	r.blockedBy[blocker] = a.by
 	s.recs[blocker-1].blocks[ticket] = true
 	s.addComment(a, ticket, tickets.BlockedOnComment(s.view(blocker, false)))
-	s.emit(a, tickets.EventBlockersChanged, ticket)
-	return true, nil
+	return true
 }
 
 // removeEdge lifts the edge, if there is one and the actor may remove it.
@@ -93,15 +109,21 @@ func (s *Store) removeEdge(a *actor, ticket, blocker int) (bool, error) {
 	if err := tickets.CheckBlockerRemoval(a.by, addedBy); err != nil {
 		return false, err
 	}
-	delete(r.blockedBy, blocker)
-	delete(s.recs[blocker-1].blocks, ticket)
-	b := s.view(blocker, false)
-	s.addComment(a, ticket, tickets.UnblockedOnComment(b))
+	b := s.dropEdge(a, ticket, blocker)
 	s.emit(a, tickets.EventBlockersChanged, ticket)
 	if tickets.RemovalMayUnblock(b) && tickets.Unblocked(s.view(ticket, false)) {
 		s.emit(a, tickets.EventUnblocked, ticket)
 	}
 	return true, nil
+}
+
+// dropEdge lifts a judged edge, with its comment. The events are the caller's.
+func (s *Store) dropEdge(a *actor, ticket, blocker int) *tickets.Ticket {
+	delete(s.recs[ticket-1].blockedBy, blocker)
+	delete(s.recs[blocker-1].blocks, ticket)
+	b := s.view(blocker, false)
+	s.addComment(a, ticket, tickets.UnblockedOnComment(b))
+	return b
 }
 
 // waitsOn reports whether from waits on to, directly or not.

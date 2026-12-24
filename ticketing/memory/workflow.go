@@ -219,18 +219,32 @@ type workflowStatusSync struct {
 func (s *Store) syncWorkflowStatus(w workflowStatusSync) error {
 	cur := s.view(w.n, false)
 	next, changed, err := tickets.PlanWorkflowStatus(cur, w.oldStage, w.newStage, w.event)
-	if err != nil || !changed {
+	if err != nil {
 		return err
 	}
-	r := s.recs[w.n-1]
+	settled := &settlement{}
+	if e, ok := w.event.(tickets.WorkflowCancel); ok {
+		of := &cancelled{ns: s.cancelledWith(w.n, e.WithChildren), decision: e.Dependents, decided: !changed}
+		if settled, err = s.judgeDependents(w.by, of); err != nil {
+			return err
+		}
+	}
+	if changed {
+		s.writeStatus(w.a, w.n, cur, next)
+	}
+	s.settle(w.a, settled)
+	return nil
+}
+
+func (s *Store) writeStatus(a *actor, n int, cur, next *tickets.Ticket) {
+	r := s.recs[n-1]
 	s.writeEditable(r, next)
 	if kind, ok := tickets.UpdateEvent(true, false); ok {
-		s.emit(w.a, kind, w.n)
+		s.emit(a, kind, n)
 	}
 	if tickets.BlockerOpenChanged(cur, next) {
-		s.blockerOpenChanged(w.a, r)
+		s.blockerOpenChanged(a, r)
 	}
-	return nil
 }
 
 // workflowView returns the stored workflow with fresh OpenChildren and a copy

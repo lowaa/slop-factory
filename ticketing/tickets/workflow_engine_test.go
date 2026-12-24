@@ -145,6 +145,7 @@ func TestWorkflowRefusalReasons(t *testing.T) {
 		{"review prompt stage", WorkflowTask, StageDevReady, dev, WorkflowReviewPrompt{WorkflowEventBase: sysBase, Agent: "rev", Count: 1}, "not allowed"},
 		{"review prompt other reviewer", WorkflowTask, StageReviewing, dev, WorkflowReviewPrompt{WorkflowEventBase: sysBase, Agent: "dev", Count: 1}, "not the recorded reviewer"},
 		{"review prompt old count", WorkflowTask, StageReviewing, &WorkflowCtx{Kind: WorkflowTask, Lead: "lead", Dev: "dev", Reviewer: "rev", ReviewPromptAgent: "rev", ReviewPrompts: 2}, WorkflowReviewPrompt{WorkflowEventBase: sysBase, Agent: "rev", Count: 2}, "not past the recorded"},
+		{"review prompt ok", WorkflowTask, StageReviewing, dev, WorkflowReviewPrompt{WorkflowEventBase: sysBase, Agent: "rev", Count: 1}, "was refused"},
 
 		{"pr epic", WorkflowEpic, StageInReview, lead, WorkflowPRMerged{WorkflowEventBase: sysBase, PR: "pr1", Head: "h1"}, "tasks only"},
 		{"pr wrong actor", WorkflowTask, StageInReview, prCtx, WorkflowPRMerged{WorkflowEventBase: userBase, PR: "pr1", Head: "h1"}, "only the system"},

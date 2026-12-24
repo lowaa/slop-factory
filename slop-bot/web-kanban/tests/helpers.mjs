@@ -99,8 +99,8 @@ export function mockApi(tickets, options = {}) {
       };
     },
     // Refuses matching calls until the returned function is called.
-    refuse(rpc, { code, message, reason }, id) {
-      const one = { matches: about(rpc, id), refusal: new Refusal(code, message, reason) };
+    refuse(rpc, { code, message, reason, dependents }, id) {
+      const one = { matches: about(rpc, id), refusal: new Refusal(code, message, reason, dependents) };
       refusals.push(one);
       return () => {
         refusals = refusals.filter((other) => other !== one);
