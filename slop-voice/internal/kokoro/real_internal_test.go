@@ -47,7 +47,7 @@ func real(t *testing.T) (*synthesiser, *config.Model) {
 	require.NoError(t, err)
 	m := catalogue.Models[Name]
 	p := &config.Profile{Kind: config.Synthesis, Name: "real", Voices: m.Voices, Timeout: time.Minute}
-	made, err := Adapter(engines).Load(t.Context(), &provider.Local{Profile: p, Dir: dir})
+	made, err := Adapter(&Options{Dir: engines}).Load(t.Context(), &provider.Local{Profile: p, Dir: dir})
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, made.Close()) })
 	return made.(*synthesiser), m

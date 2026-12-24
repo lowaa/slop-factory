@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/lowaa/go-server-kit/clock"
+
 	"github.com/lowaa/slop-factory/slop-voice/internal/config"
 	"github.com/lowaa/slop-factory/slop-voice/internal/content"
 	"github.com/lowaa/slop-factory/slop-voice/internal/onnx"
@@ -37,18 +39,27 @@ const (
 	threads    = 6
 )
 
-// Adapter registers it. engines is where its engine is installed.
-func Adapter(engines string) *provider.Adapter {
+// Options are what an Adapter needs besides a profile.
+type Options struct {
+	// Dir is where its engine is installed.
+	Dir string
+	// Clock measures the profile's Timeout; the wall clock when nil.
+	Clock clock.Clock
+}
+
+// Adapter registers it.
+func Adapter(o *Options) *provider.Adapter {
 	return &provider.Adapter{
 		Info: config.AdapterInfo{Kinds: []config.Kind{config.Synthesis}, Local: true, Pronounces: true},
 		Load: func(ctx context.Context, l *provider.Local) (provider.Provider, error) {
-			return load(ctx, l, &onnx.Options{Dir: engines})
+			return load(ctx, l, o)
 		},
 	}
 }
 
 type synthesiser struct {
 	profile *config.Profile
+	clock   clock.Clock
 	engine  *onnx.Engine
 	model   *onnx.Session
 	tokens  tokens
@@ -56,9 +67,9 @@ type synthesiser struct {
 	speech  map[pronounce.Dialect]*pronounce.Voice
 }
 
-func load(ctx context.Context, l *provider.Local, o *onnx.Options) (_ provider.Provider, err error) {
+func load(ctx context.Context, l *provider.Local, o *Options) (_ provider.Provider, err error) {
 	s := &synthesiser{
-		profile: l.Profile, engine: onnx.New(o),
+		profile: l.Profile, clock: clock.Or(o.Clock), engine: onnx.New(&onnx.Options{Dir: o.Dir}),
 		voices: map[string]*voice{}, speech: map[pronounce.Dialect]*pronounce.Voice{},
 	}
 	defer func() {
@@ -146,7 +157,7 @@ func (s *synthesiser) Synthesise(ctx context.Context, speech *provider.Speech, o
 	if v == nil {
 		return provider.NewError(s.profile, provider.ReasonInternal)
 	}
-	saying, cancel := context.WithTimeout(ctx, s.profile.Timeout)
+	saying, cancel := s.timeout(ctx)
 	sounds, err := s.speech[v.dialect].With(speech.Pronunciations).Say(saying, speech.Text.Reveal())
 	cancel()
 	if err != nil {
@@ -166,8 +177,13 @@ func (s *synthesiser) Synthesise(ctx context.Context, speech *provider.Speech, o
 	return nil
 }
 
+// timeout is ctx with the profile's Timeout, which is read for each reply.
+func (s *synthesiser) timeout(ctx context.Context) (context.Context, context.CancelFunc) {
+	return clock.WithDeadline(ctx, s.clock, s.clock.Now().Add(s.profile.Timeout))
+}
+
 func (s *synthesiser) piece(ctx context.Context, v *voice, p *piece, rate float32) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, s.profile.Timeout)
+	ctx, cancel := s.timeout(ctx)
 	defer cancel()
 	ids := s.tokens.of(p.phonemes)
 	if len(ids) == 2 {
