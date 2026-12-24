@@ -224,6 +224,24 @@ func (d *Daemon) Ready() <-chan struct{} { return d.ready }
 // WebAddr returns the bound listener after Ready, or empty when disabled.
 func (d *Daemon) WebAddr() string { return d.web.Addr() }
 
+// refuseLegacyWorkflow refuses a workflow-enabled start before migrating
+// either database while state.db still has old workflow rows: a refused
+// start must leave both files as the old binary left them, so it can still
+// run.
+func (d *Daemon) refuseLegacyWorkflow(ctx context.Context) error {
+	if !d.opts.Config.Workflow.Enabled {
+		return nil
+	}
+	n, err := state.LegacyRowsFile(ctx, d.opts.Paths.StateDB())
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		return state.LegacyWorkflowRefusal(n)
+	}
+	return nil
+}
+
 // open takes the instance locks and opens the databases.
 func (d *Daemon) open(ctx context.Context) error {
 	o := d.opts
@@ -231,16 +249,8 @@ func (d *Daemon) open(ctx context.Context) error {
 	if d.locks, err = acquireLocks(ctx, &lockOptions{Paths: lockPaths(o.Paths), Wait: o.LockWait, Clock: o.Clock}); err != nil {
 		return err
 	}
-	// Refuse before migrating either database: a refused start must leave
-	// both files as the old binary left them, so it can still run.
-	if o.Config.Workflow.Enabled {
-		n, err := state.LegacyRowsFile(ctx, o.Paths.StateDB())
-		if err != nil {
-			return err
-		}
-		if n > 0 {
-			return state.LegacyWorkflowRefusal(n)
-		}
+	if err := d.refuseLegacyWorkflow(ctx); err != nil {
+		return err
 	}
 	if d.state, err = state.Open(ctx, &state.Options{Path: o.Paths.StateDB(), Logger: o.Logger, Clock: o.Clock}); err != nil {
 		return err

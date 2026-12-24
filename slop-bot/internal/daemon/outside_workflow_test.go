@@ -14,6 +14,7 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
+	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/local"
@@ -174,29 +175,39 @@ func migrationsThrough(t *testing.T, all fs.FS, n int) fs.FS {
 	return out
 }
 
-// A refused start must refuse before migrating either database, so an
-// operator can still run the old binary on the files.
-func TestOldWorkflowRowsRefuseBeforeMigratingEitherDatabase(t *testing.T) {
-	t.Parallel()
-	p := freshPaths(t)
+// seedOldDatabases makes a state.db at schema 37 and a tickets.db at schema
+// 12; stage, when set, adds one unfinished old workflow row to state.db.
+func seedOldDatabases(t *testing.T, p *paths.Paths, stage string) {
+	t.Helper()
 	ctx := context.Background()
 	logger := slog.New(slog.DiscardHandler)
 	stateDB, err := sqlitex.Open(ctx, &sqlitex.Options{
 		Path: p.StateDB(), Migrations: migrationsThrough(t, state.Migrations(), 37), Logger: logger,
 	})
 	require.NoError(t, err)
-	require.NoError(t, stateDB.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
-		_, err := tx.NewRaw(`INSERT INTO workflow_tickets
-			(ticket_id, kind, role, stage, created_at, updated_at)
-			VALUES ('1', 'epic', 'lead', 'lead_intake', 1, 1)`).Exec(ctx)
-		return err
-	}))
+	if stage != "" {
+		require.NoError(t, stateDB.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+			_, err := tx.NewRaw(`INSERT INTO workflow_tickets
+				(ticket_id, kind, role, stage, created_at, updated_at)
+				VALUES ('1', 'epic', 'lead', ?, 1, 1)`, stage).Exec(ctx)
+			return err
+		}))
+	}
 	require.NoError(t, stateDB.Close())
 	ticketsDB, err := sqlitex.Open(ctx, &sqlitex.Options{
 		Path: p.TicketsDB(), Migrations: migrationsThrough(t, local.Migrations(), 12), Logger: logger, Durable: true,
 	})
 	require.NoError(t, err)
 	require.NoError(t, ticketsDB.Close())
+}
+
+// A refused start must refuse before migrating either database, so an
+// operator can still run the old binary on the files.
+func TestOldWorkflowRowsRefuseBeforeMigratingEitherDatabase(t *testing.T) {
+	t.Parallel()
+	p := freshPaths(t)
+	ctx := context.Background()
+	seedOldDatabases(t, p, "lead_intake")
 	stateBefore, err := os.ReadFile(p.StateDB()) // #nosec G304 -- the test's temp dir
 	require.NoError(t, err)
 	ticketsBefore, err := os.ReadFile(p.TicketsDB()) // #nosec G304 -- the test's temp dir
@@ -233,4 +244,51 @@ func TestOldWorkflowRowsRefuseBeforeMigratingEitherDatabase(t *testing.T) {
 			return nil
 		}))
 	}
+}
+
+// When the check does not refuse, old databases migrate as before: no old
+// rows with the workflow on, or unfinished rows with the workflow off
+// (which ignores the old stage machine).
+func TestOldDatabasesMigrateWhenStartIsNotRefused(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		cfg, stage string
+	}{
+		"workflow on, no old rows":     {cfg: workflowOn},
+		"workflow off, unfinished row": {cfg: workflowOff, stage: "lead_intake"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p := freshPaths(t)
+			seedOldDatabases(t, p, tc.stage)
+			stop := run(t, newDaemonWithConfig(t, p, []byte(tc.cfg)), p)
+			require.NoError(t, stop())
+			assertSchemaVersion(t, p.StateDB(), 38)
+			assertSchemaVersion(t, p.TicketsDB(), 13)
+		})
+	}
+}
+
+// A state.db the pre-migration check cannot read is an error, not a reason
+// to create or migrate anything.
+func TestLegacyWorkflowPreflightReportsReadError(t *testing.T) {
+	t.Parallel()
+	p := freshPaths(t)
+	require.NoError(t, os.MkdirAll(p.StateDB(), 0o700))
+	runErr := newDaemonWithConfig(t, p, []byte(workflowOn)).Run(context.Background())
+	require.Error(t, runErr)
+	assert.ErrorContains(t, runErr, "state: counting old workflow rows")
+	assert.NoFileExists(t, p.TicketsDB(), "tickets.db must not be created")
+}
+
+func assertSchemaVersion(t *testing.T, path string, want int) {
+	t.Helper()
+	require.NoError(t, sqlitex.ReadFile(context.Background(), path, func(ctx context.Context, q sqlitex.Q) error {
+		var got int
+		if err := q.NewRaw(`SELECT max(version_id) FROM goose_db_version`).Scan(ctx, &got); err != nil {
+			return err
+		}
+		assert.Equal(t, want, got, path)
+		return nil
+	}))
 }
