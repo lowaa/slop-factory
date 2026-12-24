@@ -698,8 +698,13 @@ func (d *Daemon) retentionSweep() lifecycle.Component {
 
 func (d *Daemon) sweep(ctx context.Context) error {
 	now, r := d.opts.Clock.Now(), &d.opts.Config.Retention
+	// Check notices dedupe only matters for recent runs, so they share
+	// the events retention: a claim older than it can never suppress a
+	// live re-notification.
+	eventsCutoff := cutoff(now, r.Events)
 	_, err := d.state.Pruner.Prune(ctx, &state.PruneCutoffs{
-		Events: cutoff(now, r.Events),
+		Events:       eventsCutoff,
+		CheckNotices: eventsCutoff,
 	})
 	if err == nil && d.cleanup != nil {
 		return d.cleanup.Sweep(ctx)

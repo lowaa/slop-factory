@@ -98,6 +98,37 @@ func openTickets(t *testing.T, cfg *config.Config, dir string, clk clock.Clock) 
 	return b
 }
 
+// The sweep prunes check-notice claims on the events retention: a claim
+// older than it can no longer suppress a live re-notification.
+func TestTheRetentionSweepPrunesOldCheckNotices(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	ctx := context.Background()
+	clk := clock.NewFake(time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC))
+	cfg, err := config.Parse([]byte("retention: {events: 24h}\n"), dir, dir)
+	require.NoError(t, err)
+	statetest.SeedState(t, filepath.Join(dir, "state.db"))
+	statetest.SeedTickets(t, filepath.Join(dir, "tickets.db"))
+	st, err := state.Open(ctx, &state.Options{Path: filepath.Join(dir, "state.db"), Logger: slog.New(slog.DiscardHandler), Clock: clk})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = st.Close() })
+	b := openTickets(t, cfg, dir, clk)
+	d := &Daemon{opts: &Options{Config: cfg, Clock: clk}, state: st, backend: b, tickets: b.System}
+
+	claim := func(runID string) bool {
+		claimed, err := st.CheckNotices.Claim(ctx, "https://forge/o/app/pull/1", "h1", "ci-ok", runID)
+		require.NoError(t, err)
+		return claimed
+	}
+	assert.True(t, claim("old"))
+	clk.Advance(25 * time.Hour)
+	assert.True(t, claim("fresh"))
+
+	require.NoError(t, d.sweep(ctx))
+	assert.True(t, claim("old"), "the claim older than the events retention is pruned")
+	assert.False(t, claim("fresh"), "a fresh claim still dedupes")
+}
+
 func TestRetentionKeepsHistoryEvenWhenTicketLinksAreStale(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

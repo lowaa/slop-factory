@@ -205,3 +205,43 @@ func TestPruneReportsAFailedStepAndKeepsTheStepsBeforeIt(t *testing.T) {
 	assert.Zero(t, f.count(t, "events"))
 	assert.EqualValues(t, 2, f.count(t, "agent_state_changes"))
 }
+
+func TestPruneCheckNoticesDeletesOnlyRowsOlderThanTheCutoff(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	claim := func(runID string) bool {
+		claimed, err := f.CheckNotices.Claim(ctx, "https://forge/o/app/pull/1", "h1", "ci-ok", runID)
+		require.NoError(t, err)
+		return claimed
+	}
+	assert.True(t, claim("old"))
+	f.clock.Advance(time.Hour)
+	cutoff := f.clock.Now()
+	assert.True(t, claim("at the cutoff"))
+	f.clock.Advance(time.Hour)
+	assert.True(t, claim("fresh"))
+
+	r, err := f.Pruner.Prune(ctx, &state.PruneCutoffs{CheckNotices: cutoff})
+	require.NoError(t, err)
+	assert.Equal(t, &state.PruneResult{CheckNotices: 1}, r)
+	assert.EqualValues(t, 2, f.count(t, "check_notices"))
+	assert.True(t, claim("old"), "the pruned claim can be claimed again")
+	assert.False(t, claim("at the cutoff"), "a claim at the cutoff is kept")
+	assert.False(t, claim("fresh"), "a fresh claim is kept")
+}
+
+func TestPruneCheckNoticesZeroCutoffKeepsAll(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	claimed, err := f.CheckNotices.Claim(ctx, "https://forge/o/app/pull/1", "h1", "ci-ok", "1")
+	require.NoError(t, err)
+	assert.True(t, claimed)
+	f.clock.Advance(365 * 24 * time.Hour)
+
+	r, err := f.Pruner.Prune(ctx, &state.PruneCutoffs{})
+	require.NoError(t, err)
+	assert.Equal(t, &state.PruneResult{}, r)
+	assert.EqualValues(t, 1, f.count(t, "check_notices"))
+}
