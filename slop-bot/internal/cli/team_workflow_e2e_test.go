@@ -12,7 +12,10 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 )
 
-const teamWorkflowCfg = "user: ada\nharnesses: {claude-code: {}}\nworkflow: {enabled: true}\n"
+const (
+	teamWorkflowCfg    = "user: ada\nharnesses: {claude-code: {}}\nworkflow: {enabled: true}\n"
+	teamWorkflowOffCfg = "user: ada\nharnesses: {claude-code: {}}\nworkflow: {enabled: false}\n"
+)
 
 // The team workflow's whole path, as a team using it drives it: the lead
 // files a task, a dev works it and submits, a fresh reviewer approves, the
@@ -21,8 +24,29 @@ const teamWorkflowCfg = "user: ada\nharnesses: {claude-code: {}}\nworkflow: {ena
 // workflow must leave every step of it as it is.
 func TestTheTeamWorkflowRunsFromEpicToClose(t *testing.T) {
 	t.Parallel()
-	e := newE2EWithConfig(t, teamWorkflowCfg)
-	epic := e.h.ticket(t, "ticket", "create", "--title", "Build auth", "--assign")
+	for _, tc := range []struct {
+		name     string
+		cfg      string
+		explicit bool
+	}{
+		{name: "default on", cfg: teamWorkflowCfg},
+		{name: "default off with an explicit epic", cfg: teamWorkflowOffCfg, explicit: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			runTeamWorkflowEpicToClose(t, tc.cfg, tc.explicit)
+		})
+	}
+}
+
+func runTeamWorkflowEpicToClose(t *testing.T, cfg string, explicitEpic bool) {
+	t.Helper()
+	e := newE2EWithConfig(t, cfg)
+	args := []string{"ticket", "create", "--title", "Build auth", "--assign"}
+	if explicitEpic {
+		args = append(args, "--workflow")
+	}
+	epic := e.h.ticket(t, args...)
 	require.NotNil(t, epic.Workflow)
 	assert.Equal(t, "epic", epic.Workflow.Kind)
 

@@ -511,10 +511,9 @@ func (m *Manager) readWorkflowRows(ctx context.Context, includeFinished bool) *t
 	}
 	rows, err := m.flow.ReadRows(ctx, includeFinished)
 	if err != nil {
+		// Keep the last known value: one failed read must not hide the role
+		// pools from the next pass.
 		m.opts.Logger.Debug("agents: reading workflow rows for a pass", "err", err)
-		if !includeFinished {
-			m.workflowInUse.Store(false)
-		}
 		return &teamflow.Rows{}
 	}
 	if !includeFinished {

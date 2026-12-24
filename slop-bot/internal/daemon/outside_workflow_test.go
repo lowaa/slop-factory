@@ -378,3 +378,89 @@ func TestCreateRouteFilesTheWorkflowRowWhenAnOldServerDropsIt(t *testing.T) {
 	_, err = tr.create(r, &api.NewTicket{Title: "task 3", Kind: "task"})
 	require.ErrorContains(t, err, "read failed")
 }
+
+// With the default off, an agent's ticket follows the ticket it was filed
+// from: only the user puts work in the workflow.
+func TestAnAgentsTicketFollowsTheOneItWasFiledFrom(t *testing.T) {
+	t.Parallel()
+	p := testPaths(t)
+	d := newDaemonWithConfig(t, p, []byte(workflowOff))
+	run(t, d, p)
+	ctx := context.Background()
+	svc := ticketsvc.New(&ticketsvc.Options{Tickets: d.tickets, Config: d.live, User: "ada", Workflow: d.agents.Flow()})
+	plain, err := d.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "plain"})
+	require.NoError(t, err)
+	epic, err := d.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "epic",
+		Workflow: &tickets.Workflow{Stage: tickets.StageLeadIntake, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic}}})
+	require.NoError(t, err)
+
+	for name, hint := range map[string][2]string{"parent": {"", string(plain.ID)}, "kind": {"task", ""}} {
+		wf, err := svc.NewWorkflow(ctx, ident.AgentPrincipal("a", plain.ID), nil, hint[0], hint[1])
+		if err == nil {
+			assert.Nil(t, wf, "%s from an agent on a plain ticket put it in the workflow the user has off", name)
+		}
+	}
+	wf, err := svc.NewWorkflow(ctx, ident.AgentPrincipal("lead", epic.ID), nil, "", "")
+	require.NoError(t, err)
+	if assert.NotNil(t, wf, "a lead's child ticket is left out of its epic's workflow") {
+		assert.Equal(t, epic.ID, wf.Epic)
+	}
+}
+
+func TestAnAgentsFilingFollowsItsParentWhateverItPasses(t *testing.T) {
+	t.Parallel()
+	p := testPaths(t)
+	d := newDaemonWithConfig(t, p, []byte(workflowOff))
+	run(t, d, p)
+	ctx := context.Background()
+	svc := ticketsvc.New(&ticketsvc.Options{Tickets: d.tickets, Config: d.live, User: "ada", Workflow: d.agents.Flow()})
+	plain, err := d.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "plain"})
+	require.NoError(t, err)
+	epic, err := d.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "epic",
+		Workflow: &tickets.Workflow{Stage: tickets.StageLeadIntake,
+			Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic, Lead: "lead1"}}})
+	require.NoError(t, err)
+
+	_, err = svc.NewWorkflow(ctx, ident.AgentPrincipal("a", plain.ID), new(true), "", "")
+	require.ErrorIs(t, err, tickets.ErrNotPermitted, "an agent outside may not put its ticket in the workflow")
+
+	// Hints do not pull an agent's plain ticket into the workflow.
+	wf, err := svc.NewWorkflow(ctx, ident.AgentPrincipal("a", plain.ID), new(false), "task", string(plain.ID))
+	require.NoError(t, err)
+	assert.Nil(t, wf)
+
+	// Inside the workflow it is a task under its parent's epic, hints ignored.
+	wf, err = svc.NewWorkflow(ctx, ident.AgentPrincipal("lead", epic.ID), new(true), "epic", string(plain.ID))
+	require.NoError(t, err)
+	require.NotNil(t, wf)
+	assert.Equal(t, tickets.StageDevReady, wf.Stage)
+	assert.Equal(t, tickets.WorkflowTask, wf.Ctx.Kind)
+	assert.Equal(t, epic.ID, wf.Epic)
+	assert.Equal(t, ident.TicketID(epic.ID), wf.Parent)
+	assert.Equal(t, ident.AgentID("lead1"), wf.Ctx.Lead)
+
+	_, err = svc.NewWorkflow(ctx, ident.AgentPrincipal("lead", epic.ID), new(false), "", "")
+	require.ErrorIs(t, err, tickets.ErrNotPermitted, "an agent in the workflow may not take its ticket out")
+}
+
+func TestAnUnreadableParentRowFailsTheFiling(t *testing.T) {
+	t.Parallel()
+	p := testPaths(t)
+	d := newDaemonWithConfig(t, p, []byte(workflowOff))
+	run(t, d, p)
+	ctx := context.Background()
+	plain, err := d.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "plain"})
+	require.NoError(t, err)
+	epic, err := d.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "epic",
+		Workflow: &tickets.Workflow{Stage: tickets.StageLeadIntake, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic}}})
+	require.NoError(t, err)
+	broken := oldTickets{TicketingSystem: d.tickets, failGet: errors.New("read failed")}
+	svc := ticketsvc.New(&ticketsvc.Options{Tickets: broken, Config: d.live, User: "ada",
+		Workflow: teamflow.New(teamflow.Options{Tickets: broken})})
+
+	_, err = svc.NewWorkflow(ctx, ident.AgentPrincipal("lead", epic.ID), nil, "", "")
+	require.ErrorContains(t, err, "read failed")
+
+	_, err = svc.NewWorkflow(ctx, ident.UserPrincipal(), nil, "", string(plain.ID))
+	require.ErrorContains(t, err, "read failed")
+}
