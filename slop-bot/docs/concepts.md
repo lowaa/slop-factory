@@ -1112,10 +1112,13 @@ one agy's sessions use, see [agy](#agy)). tmux only keeps the process; a
 small wrapper, `slop-bot rpc-host`, runs the harness in it:
 
 - **stdin** is a FIFO in the agent's state directory
-  (`agents/<agent>/session/`). The wrapper holds it open itself, so the
-  harness never reads EOF just because no daemon is writing. Ending a
-  session closes the daemon's end and tells the wrapper to let go of its
-  own, and the harness reads EOF.
+  (`agents/<agent>/session/`) that the wrapper reads with plain blocking
+  reads and copies into an ordinary pipe the harness reads, so a macOS
+  kqueue harness (Node) never waits on a FIFO. The wrapper holds the FIFO
+  open itself, so the harness never reads EOF just because no daemon is
+  writing. Ending a session closes the daemon's end and tells the wrapper
+  to let go of its own, and the harness reads EOF once the copy has passed
+  everything on.
 - **stdout** goes to files, not a pipe: the wrapper copies it into
   segments, starting a new one at the next line past 8MiB. The daemon
   tails them and deletes each one it has read past, so a session keeps

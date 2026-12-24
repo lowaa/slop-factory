@@ -249,10 +249,8 @@ It is one shared password, sent with every request: over plain HTTP anyone on
 the way can read it. It doesn't replace restricting who can reach the port.
 Safari may not send it when opening a worker's terminal.
 
-Without a token, the kanban API (`/kanban/v1/`) still refuses a request whose
-`Authorization` header isn't a live agent's, so a mangled agent token never
-passes for you. With a gateway that logs people in through that header, have
-it remove the header before forwarding.
+An agent's own token is good for nothing on this port: agents call the daemon
+over its socket.
 
 ### Authenticated gateway
 
@@ -361,7 +359,7 @@ curl --fail-with-body -H "Origin: $base" -H 'Connect-Protocol-Version: 1' \
   The proxy must preserve that authority. Each Host accepts only its
   matching Origin, including scheme and port. Local HTTP still works.
   If sent, `Sec-Fetch-Site` must be `same-origin`. On paths that need no
-  Origin (pages, the kanban and its API) it may also be `none`, or anything on
+  Origin (pages, the kanban's too) it may also be `none`, or anything on
   a link followed to them. There is no CORS or
   forwarded-header trust. A development proxy must validate its own Host
   and Origin before translating both to the backend origin.
@@ -514,13 +512,13 @@ descriptor with base URL `/api`. Go builds and tests use the checked-in files.
 
 ## The kanban's calls
 
-The calls the kanban makes are served from `slopbot.v1`, the API that the CLI
-uses over the daemon's socket, on the same `/api` and under the same browser
-checks. Only those calls are (`kanbanCalls` in `internal/daemon/web.go`): the
-rest of that API can't be reached from a browser. They act as you. An upload
-may be 12 MiB and take five minutes. A followed transcript is one Connect
-stream. The page itself still calls the older `/kanban/v1/`, which goes once it
-has moved.
+The kanban calls `slopbot.v1`, the API that the CLI uses over the daemon's
+socket, on the same `/api` and under the same browser checks. Only the calls
+the page makes are served there (`kanbanCalls` in `internal/daemon/web.go`):
+the rest of that API can't be reached from a browser. They act as you. An
+upload may be 12 MiB and take five minutes. A followed transcript is one
+Connect stream, which the page resumes after the last entry it has when the
+stream is lost.
 
 Images in tickets are at `/v1/attachments/<id>`, which the tickets link to.
 

@@ -51,10 +51,14 @@ type wrapper struct {
 	max int64
 
 	// hold is the wrapper's own read-write end of stdin: while it is open,
-	// the FIFO always has a writer, so the harness never reads EOF between
-	// daemons. ctlEOF closes it.
+	// the FIFO always has a writer, so the copy never reads EOF between
+	// daemons. ctlEOF closes it. It is non-blocking so a wake write can
+	// never park the wrapper on a full FIFO.
 	hold     *os.File
+	holdMu   sync.Mutex
 	holdOnce sync.Once
+	// stdin is the copy from the stdin FIFO into the pipe the harness reads.
+	stdin *stdinCopy
 	// ctl is held read-write too, so it never reads EOF between daemons,
 	// from before the harness is said to be ready until its exit is
 	// recorded: a daemon can open it to write whenever it may look.
@@ -72,6 +76,7 @@ func (w *wrapper) run() int {
 	go w.control(p)
 	stop := w.onHangup(p)
 	defer stop()
+	defer func() { w.stdin.stop(w.wakeStdin) }()
 	out, err := newSegWriter(w.l, w.max)
 	if err == nil {
 		// Only once the stream's first segment exists: the daemon reads
@@ -99,7 +104,7 @@ func (w *wrapper) run() int {
 	return code
 }
 
-// start opens stdin, holding it, and runs the harness on it.
+// start opens stdin, holding it, and runs the harness on a pipe fed from it.
 func (w *wrapper) start() (*agentproc.Process, error) {
 	spec, err := w.l.takeSpec()
 	if err != nil {
@@ -107,23 +112,25 @@ func (w *wrapper) start() (*agentproc.Process, error) {
 	}
 	// Read-write: on Linux and macOS a FIFO opened so never blocks, and
 	// counts as a writer.
-	if w.hold, err = os.OpenFile(w.l.path(stdinFIFO), os.O_RDWR, 0); err != nil {
+	if w.hold, err = os.OpenFile(w.l.path(stdinFIFO), os.O_RDWR|syscall.O_NONBLOCK, 0); err != nil {
 		return nil, err
 	}
 	if w.ctl, err = os.OpenFile(w.l.path(ctlFIFO), os.O_RDWR, 0); err != nil {
 		w.release()
 		return nil, err
 	}
-	// The harness's own end reads only: were it a writer too, closing ours
-	// and the daemon's would never bring it EOF.
-	in, err := os.OpenFile(w.l.path(stdinFIFO), os.O_RDONLY, 0)
+	stdin, in, err := newStdinPipe(w.l.path(stdinFIFO))
 	if err != nil {
 		w.releaseAll()
 		return nil, err
 	}
-	defer func() { _ = in.Close() }()
+	w.stdin = stdin
 	p, err := agentproc.StartWith(context.Background(), spec, &agentproc.StartOptions{Stdin: in})
+	// The child has its own copy of the pipe's read end; ours must go, or
+	// it never sees EOF and the copy never sees EPIPE.
+	_ = in.Close()
 	if err != nil {
+		stdin.stop(w.wakeStdin)
 		w.releaseAll()
 		return nil, err
 	}
@@ -138,9 +145,31 @@ func (w *wrapper) releaseAll() {
 
 func (w *wrapper) release() {
 	w.holdOnce.Do(func() {
+		w.holdMu.Lock()
+		defer w.holdMu.Unlock()
 		if w.hold != nil {
 			_ = w.hold.Close()
 		}
+	})
+}
+
+// wakeStdin puts one byte into the FIFO through the hold so the copy's
+// blocked read returns even if the session's directory has gone. It does
+// not block: a full FIFO already has data for the reader. The daemon
+// closes its stdin before ctlEOF, so a hold already closed on ctlEOF means
+// the copy is seeing EOF without a wake.
+func (w *wrapper) wakeStdin() {
+	w.holdMu.Lock()
+	defer w.holdMu.Unlock()
+	if w.hold == nil {
+		return
+	}
+	rc, err := w.hold.SyscallConn()
+	if err != nil {
+		return
+	}
+	_ = rc.Control(func(fd uintptr) {
+		_, _ = syscall.Write(int(fd), []byte{0})
 	})
 }
 
