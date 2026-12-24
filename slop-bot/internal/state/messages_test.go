@@ -2,6 +2,8 @@ package state_test
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -256,6 +258,122 @@ func TestEnqueueLeadSweepDoesNotReplaceADeliveredSweep(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, pending, 1)
 	assert.Equal(t, state.LeadSweepPrefix+" two", pending[0].Body)
+}
+
+func legacySweepBody(every, epic string, active ...string) string {
+	body := fmt.Sprintf("%s (every %s): epic %s is still open", state.LeadSweepPrefix, every, epic)
+	if len(active) > 0 {
+		body += " with active tickets: " + strings.Join(active, ", ")
+	}
+	return body + ". Check whether anything is unexpectedly stuck (waiting on a human, an unmerged PR, a failed step) and progress it; leave deliberate waits alone."
+}
+
+func legacySweep(to state.Party, epic string, active ...string) *state.NewMessage {
+	return tell(state.UserParty, to, legacySweepBody("10m0s", epic, active...))
+}
+
+func TestCompactLeadSweepsClearsPilesKeepingTheLatestInPlace(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	before := f.enqueue(t, tell(state.UserParty, "a1", "real before"))
+	first := f.enqueue(t, legacySweep("a1", "7"))
+	middle := f.enqueue(t, tell(state.UserParty, "a1", "real middle"))
+	userTell := f.enqueue(t, tell(state.UserParty, "a1", "Periodic sweep (every 10m0s): epic 7 is still open, typing"))
+	f.enqueue(t, legacySweep("a1", "7", "#8 in_progress/dev_working"))
+	latestBody := legacySweepBody("10m0s", "7", "#8 in_progress/dev_working", "#9 in_review/in_review")
+	f.enqueue(t, tell(state.UserParty, "a1", latestBody))
+	after := f.enqueue(t, tell(state.UserParty, "a1", "real after"))
+	only := f.enqueue(t, legacySweep("a2", "9"))
+	nonSweep := f.enqueue(t, tell(state.UserParty, "a3", "carry on"))
+	delivered := f.enqueue(t, legacySweep("a1", "7"))
+	require.NoError(t, f.Messages.MarkDelivered(ctx, delivered.ID, state.DeliveryInbox))
+	read := f.enqueue(t, legacySweep("a1", "7"))
+	_, err := f.Messages.MarkRead(ctx, "a1", []int64{read.ID})
+	require.NoError(t, err)
+
+	cleared, err := f.Messages.CompactLeadSweeps(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, []state.LeadSweepCompaction{
+		{Lead: "a1", KeptID: first.ID, Removed: 2, Updated: true},
+		{Lead: "a2", KeptID: only.ID, Removed: 0, Updated: true},
+	}, cleared, "a3 had no sweep, and delivered/read sweeps are history")
+
+	pending, err := f.Messages.Pending(ctx, "a1")
+	require.NoError(t, err)
+	assert.Equal(t, []int64{before.ID, first.ID, middle.ID, userTell.ID, after.ID}, messageIDs(pending))
+	assert.Equal(t, []string{"real before", latestBody, "real middle", "Periodic sweep (every 10m0s): epic 7 is still open, typing", "real after"}, bodies(pending))
+	assert.Equal(t, state.KindSystem, pending[1].Kind)
+	assert.True(t, state.IsLeadSweep(&pending[1]), "the kept sweep takes the new marker for future coalescing")
+
+	pending, err = f.Messages.Pending(ctx, "a2")
+	require.NoError(t, err)
+	require.Len(t, pending, 1)
+	assert.Equal(t, only.ID, pending[0].ID)
+	assert.Equal(t, legacySweepBody("10m0s", "9"), pending[0].Body)
+	assert.Equal(t, state.KindSystem, pending[0].Kind, "a lead whose only pending message is an old sweep keeps it as a sweep")
+
+	pending, err = f.Messages.Pending(ctx, "a3")
+	require.NoError(t, err)
+	assert.Equal(t, []int64{nonSweep.ID}, messageIDs(pending))
+
+	log, err := f.Messages.Log(ctx, &state.LogQuery{Party: "a1", Limit: 100})
+	require.NoError(t, err)
+	byID := map[int64]state.Message{}
+	for _, m := range log {
+		byID[m.ID] = m
+	}
+	assert.Equal(t, state.StatusDelivered, byID[delivered.ID].Status)
+	assert.Equal(t, legacySweepBody("10m0s", "7"), byID[delivered.ID].Body)
+	assert.Equal(t, state.KindTell, byID[delivered.ID].Kind)
+	assert.Equal(t, state.StatusRead, byID[read.ID].Status)
+	assert.Equal(t, legacySweepBody("10m0s", "7"), byID[read.ID].Body)
+	assert.Equal(t, state.KindTell, byID[read.ID].Kind)
+
+	total := f.count(t, "messages")
+	pendingBefore := append([]state.Message(nil), pending...)
+	cleared, err = f.Messages.CompactLeadSweeps(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, cleared, "a second run changes nothing")
+	assert.EqualValues(t, total, f.count(t, "messages"))
+	pending, err = f.Messages.Pending(ctx, "a3")
+	require.NoError(t, err)
+	assert.Equal(t, pendingBefore, pending)
+	pending, err = f.Messages.Pending(ctx, "a2")
+	require.NoError(t, err)
+	require.Len(t, pending, 1)
+	assert.Equal(t, state.KindSystem, pending[0].Kind)
+}
+
+func TestCompactLeadSweepsLeavesRealTellsAloneAndHandlesNone(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	cleared, err := f.Messages.CompactLeadSweeps(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, cleared)
+
+	lookalikes := []*state.NewMessage{
+		tell(state.UserParty, "a1", "Periodic sweep (every 10m0s): epic 7 is still open, typing"),
+		tell(state.UserParty, "a1", "Periodic sweep (every 10m0s): epic 7 is still open. Check whether anything is unexpectedly stuck (waiting on a human, an unmerged PR, a failed step) and progress it; leave deliberate waits alone"),
+		tell(state.UserParty, "a1", legacySweepBody("10m0s", "7")+" "),
+		tell(state.UserParty, "a1", legacySweepBody("10m0s", "7", "#8 weird")),
+		tell("a2", "a1", legacySweepBody("10m0s", "7")),
+	}
+	var ids []int64
+	for _, n := range lookalikes {
+		ids = append(ids, f.enqueue(t, n).ID)
+	}
+
+	cleared, err = f.Messages.CompactLeadSweeps(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, cleared)
+	pending, err := f.Messages.Pending(ctx, "a1")
+	require.NoError(t, err)
+	assert.Equal(t, ids, messageIDs(pending))
+	for _, m := range pending {
+		assert.Equal(t, state.KindTell, m.Kind)
+	}
 }
 
 func TestEnqueueLeadSweepIsForLeadSweepsOnly(t *testing.T) {
