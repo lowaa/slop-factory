@@ -46,12 +46,10 @@ github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 h1:iCEnooe7Ulw
 github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761/go.mod h1:5TJZWKEWniPve33vlWYSoGYefn3gLQRzjfDlhSJ9ZKM=
 github.com/jackc/pgx/v5 v5.13.0 h1:Hl08k64maU0nrRyVUEbwCnK6/gT0EhMrtAqBHz9/gA4=
 github.com/jackc/pgx/v5 v5.13.0/go.mod h1:u2Fi6no03HCSBYE+ZVdLxbwdu3xyi2vU+K/YNJioSds=
-github.com/lowaa/go-server-kit v0.12.0 h1:6a0FGMz//nrcsg6V75THjkE6nj5rW7BfEkwv5cJ5vH0=
-github.com/lowaa/go-server-kit v0.12.0/go.mod h1:zlq1Q3odVz/xl8KMpUaxcSSQgA0pCRuBqvLfZnA0ACY=
+github.com/lowaa/go-server-kit v0.13.0 h1:2C60fLDYN5CMkEySgu2vNbiQuSctTPKYRf128zPypu4=
+github.com/lowaa/go-server-kit v0.13.0/go.mod h1:zlq1Q3odVz/xl8KMpUaxcSSQgA0pCRuBqvLfZnA0ACY=
 github.com/lowaa/go-service-kit v0.1.0 h1:e0KprWP23k4KWTRw3XC6MJrjRDX9nop/C8G7gScA3Gk=
 github.com/lowaa/go-service-kit v0.1.0/go.mod h1:JnpERKlqaDvaRh43EnoPo4my18R2c7PZk++kXFaROVk=
-github.com/lowaa/slop-factory/harness v0.0.0-20261224042345-88dbc9546022 h1:QfSjUGFV7B1u/FSZYIuQ1KG+4QWVXvBSpxSwN4N6CYM=
-github.com/lowaa/slop-factory/harness v0.0.0-20261224042345-88dbc9546022/go.mod h1:XkvBvHrZzSD0Wm+mkh4xnTAsrHIo/eU7De944BHC6hY=
 github.com/lowaa/slop-factory/harness v0.0.0-20261224051952-264f40c63041 h1:nSfcGu1A5Ya4avj+LZ/C+O9tvJYUchK3fzm7231x8JI=
 github.com/lowaa/slop-factory/harness v0.0.0-20261224051952-264f40c63041/go.mod h1:XkvBvHrZzSD0Wm+mkh4xnTAsrHIo/eU7De944BHC6hY=
 github.com/lowaa/slop-factory/ticketing v0.0.0-20261224042321-d800844f31cd h1:VXvHWHVmql4x8LL+17gBUXCkCrsawfo19+9iz+mE/jU=
