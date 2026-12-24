@@ -2,7 +2,9 @@ package reviews
 
 import (
 	"context"
+	"errors"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/forge"
@@ -33,11 +35,10 @@ type judgement struct {
 // judge says whether rv, a review on repo's project, is ticket's. A number
 // or a branch name that matches is never enough on its own: two stores
 // both have a ticket 3, and before store ids both named its branches
-// slop-bot/t3/.... A branch under the ticket's store-named prefix is
-// evidence, since no other store names a branch so. Any other branch must
-// be one the ticket is recorded as having, and the review's head one of its
-// own commits: on the ticket's branch in this clone, and not on the default
-// branch, where every ticket's branch starts from.
+// slop-bot/t3/.... A review the ticket's workflow row names is evidence, as
+// is a branch under the ticket's store-named prefix, since no other store
+// names a branch so. Any other branch must be one the ticket is recorded as
+// having, and the review's head one of its own commits (byCommits).
 func (s *Service) judge(ctx context.Context, ticket ident.TicketID, r *repo, rv *forge.Review, linked []state.Review) judgement {
 	if rv.Branch == "" {
 		return judgement{notOurs, "it merges no branch"}
@@ -45,6 +46,10 @@ func (s *Service) judge(ctx context.Context, ticket ident.TicketID, r *repo, rv 
 	// Proven once, it stays the ticket's: a merge commit takes the head onto
 	// the default branch, after which nothing could prove it again.
 	if slices.ContainsFunc(linked, func(l state.Review) bool { return l.Repo == r.name && l.URL == rv.URL && l.Verified }) {
+		return judgement{verdict: ours}
+	}
+	// The workflow row is this store's own: the PR its agent or lead named.
+	if s.workflowNames(ctx, ticket, r, rv) {
 		return judgement{verdict: ours}
 	}
 	b, err := s.o.Names.Branches(ctx, ticket, r.name)
@@ -61,23 +66,75 @@ func (s *Service) judge(ctx context.Context, ticket ident.TicketID, r *repo, rv 
 }
 
 // byCommits judges a review of one of the ticket's branches whose name
-// another store may share.
+// another store may share. Its head must be one of this clone's own commits
+// on the branch: on the branch now, or before a rebase or a reset (its
+// reflog, which only this clone writes), and past where the branch was cut,
+// since every store's branch of that name starts from the default branch.
 func (s *Service) byCommits(ctx context.Context, r *repo, rv *forge.Review) judgement {
 	head := rv.Head
 	if head == "" || strings.Trim(head, "0123456789abcdef") != "" {
 		return judgement{untold, "the forge gave no head commit for it"}
 	}
-	tip, err := s.o.Git.Run(ctx, r.path, "rev-parse", "--verify", "--quiet", "refs/heads/"+rv.Branch+"^{commit}")
+	ref := "refs/heads/" + rv.Branch
+	tip, err := s.o.Git.Run(ctx, r.path, "rev-parse", "--verify", "--quiet", ref+"^{commit}")
 	if err != nil {
 		return judgement{untold, "this clone has no branch " + rv.Branch + " to compare it with"}
 	}
-	if in, err := s.ancestor(ctx, r.path, head, strings.TrimSpace(tip)); err != nil || !in {
-		return judgement{untold, "its head " + short(head) + " isn't on this clone's " + rv.Branch}
+	tips := []string{strings.TrimSpace(tip)}
+	// Newest first; none when the clone keeps no reflog for it.
+	reflog := s.reflog(ctx, r.path, ref)
+	tips = append(tips, reflog...)
+	if !slices.ContainsFunc(tips, func(t string) bool { in, err := s.ancestor(ctx, r.path, head, t); return err == nil && in }) {
+		return judgement{untold, "its head " + short(head) + " isn't on this clone's " + rv.Branch + ", now or before"}
 	}
-	if on, err := s.ancestor(ctx, r.path, head, "refs/remotes/origin/HEAD"); err != nil || on {
-		return judgement{untold, "its head " + short(head) + " is on the default branch, so it can't be told from a review that landed before the branch was cut"}
+	base, why := "refs/remotes/origin/HEAD", "it is on the default branch, so it can't be told from a review that landed before the branch was cut"
+	if len(reflog) > 0 {
+		base, why = reflog[len(reflog)-1], "it is where this clone's "+rv.Branch+" was cut from"
+	}
+	if on, err := s.ancestor(ctx, r.path, head, base); err != nil || on {
+		return judgement{untold, "its head " + short(head) + ": " + why}
 	}
 	return judgement{verdict: ours}
+}
+
+// maxReflog bounds how far back a branch's reflog is read.
+const maxReflog = 200
+
+// reflog is the commits ref has pointed at in this clone, newest first.
+func (s *Service) reflog(ctx context.Context, dir, ref string) []string {
+	out, err := s.o.Git.Run(ctx, dir, "reflog", "show", "--format=%H", "-n", strconv.Itoa(maxReflog), ref, "--")
+	if err != nil {
+		return nil
+	}
+	var oids []string
+	for _, l := range strings.Fields(out) {
+		if len(oids) == 0 || oids[len(oids)-1] != l {
+			oids = append(oids, l)
+		}
+	}
+	return oids
+}
+
+// workflowNames reports whether ticket's workflow row names rv, a review on
+// r's project. The row's URL may be spelt another way than the forge's, so
+// a URL that differs is asked about; what can't be asked is no evidence.
+func (s *Service) workflowNames(ctx context.Context, ticket ident.TicketID, r *repo, rv *forge.Review) bool {
+	if s.o.Workflow == nil {
+		return false
+	}
+	wf, err := s.o.Workflow.Find(ctx, ticket)
+	if err != nil || wf == nil || strings.TrimSpace(wf.PR) == "" {
+		if err != nil && !errors.Is(err, state.ErrNotFound) {
+			s.o.Logger.Warn("reviews: reading a ticket's workflow", "ticket", ticket, "err", err)
+		}
+		return false
+	}
+	pr := strings.TrimSpace(wf.PR)
+	if pr == rv.URL {
+		return true
+	}
+	named, err := r.forge.Review(ctx, r.project, pr)
+	return err == nil && named != nil && named.URL == rv.URL
 }
 
 // ancestor reports whether commit is ref or an ancestor of it.

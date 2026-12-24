@@ -101,7 +101,8 @@ func (f *fakeForge) Review(_ context.Context, p *forge.Project, url string) (*fo
 // projectOf is the project each test URL belongs to.
 var projectOf = map[string]string{
 	appPR: "o/app", appGone: "o/app", appOther: "o/app", appFork: "o/app", libPR: "o/lib",
-	ownPR: "o/app", otherPR: "o/app", mainPR: "o/app", donePR: "o/app",
+	ownPR: "o/app", otherPR: "o/app", mainPR: "o/app", donePR: "o/app", appOther + "/": "o/app",
+	"https://forge.example/o/app/pull/60": "o/app",
 }
 
 const (
@@ -198,6 +199,12 @@ func newFixture(t *testing.T, ff *fakeForge) *fixture {
 // newFixtureOf is newFixture with only the named repos' worktrees.
 func newFixtureOf(t *testing.T, ff *fakeForge, repos ...string) *fixture {
 	t.Helper()
+	return newFixtureWith(t, ff, nil, repos...)
+}
+
+// newFixtureWith is newFixtureOf with a workflow row store.
+func newFixtureWith(t *testing.T, ff *fakeForge, wf reviews.Workflow, repos ...string) *fixture {
+	t.Helper()
 	clk := clock.NewFake(t0)
 	st := state.New(sqlitextest.Open(t, state.Migrations()), clk)
 	t.Cleanup(func() { _ = st.Close() })
@@ -210,7 +217,7 @@ func newFixtureOf(t *testing.T, ff *fakeForge, repos ...string) *fixture {
 		agent.Worktrees = append(agent.Worktrees, state.Worktree{Repo: r, Path: "/wt/" + r, Branch: "slop-bot/t7/work"})
 	}
 	svc := reviews.New(&reviews.Options{
-		Store: st.Reviews, Agents: fakeAgents{agent}, Names: fakeNames{}, Git: git, Forges: fakeForges{ff},
+		Store: st.Reviews, Agents: fakeAgents{agent}, Names: fakeNames{}, Workflow: wf, Git: git, Forges: fakeForges{ff},
 		Repos: fakeRepos{
 			"app": {Name: "app", Path: "/src/app"}, "lib": {Name: "lib", Path: "/src/lib"},
 			"scratch": {Name: "scratch", Path: "/src/scratch"},

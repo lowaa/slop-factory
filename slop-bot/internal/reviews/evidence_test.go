@@ -2,6 +2,7 @@ package reviews_test
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -77,12 +78,17 @@ type evidenceFixture struct {
 
 func newEvidenceFixture(t *testing.T, ff *fakeForge) *evidenceFixture {
 	t.Helper()
+	return newEvidenceFixtureWith(t, ff, nil)
+}
+
+func newEvidenceFixtureWith(t *testing.T, ff *fakeForge, wf reviews.Workflow) *evidenceFixture {
+	t.Helper()
 	c := newClone(t)
 	st := state.New(sqlitextest.Open(t, state.Migrations()), clock.NewFake(t0))
 	t.Cleanup(func() { _ = st.Close() })
 	agent := &state.Agent{ID: "t5-a", Ticket: "5", Worktrees: []state.Worktree{{Repo: "app", Path: c.path, Branch: "slop-bot/t5/work"}}}
 	svc := reviews.New(&reviews.Options{
-		Store: st.Reviews, Agents: fakeAgents{agent}, Names: legacyNames, Git: c.git, Forges: fakeForges{ff},
+		Store: st.Reviews, Agents: fakeAgents{agent}, Names: legacyNames, Workflow: wf, Git: c.git, Forges: fakeForges{ff},
 		Repos: fakeRepos{"app": {Name: "app", Path: c.path}}, Logger: slog.New(slog.DiscardHandler), Clock: clock.NewFake(t0),
 	})
 	t.Cleanup(svc.Close)
@@ -210,4 +216,171 @@ func urlsOf(rs []state.Review) []string {
 		out = append(out, r.URL)
 	}
 	return out
+}
+
+// fakeWorkflow is the ticket's workflow row as the test gives it.
+type fakeWorkflow struct {
+	pr  string
+	err error
+}
+
+func (w fakeWorkflow) Find(_ context.Context, ticket ident.TicketID) (*state.Workflow, error) {
+	if w.err != nil {
+		return nil, w.err
+	}
+	if w.pr == "" {
+		return nil, state.ErrNotFound
+	}
+	return &state.Workflow{TicketID: ticket, PR: w.pr}, nil
+}
+
+// An agent on a branch named before store ids rebases its work and hasn't
+// pushed it yet: the PR's head is its old commit, now only in the branch's
+// reflog. It is still this clone's own work, so the link holds, and so it
+// does once the PR merges and its head is on the default branch.
+func TestALegacyBranchsPRStaysLinkedAcrossARebaseAndItsMerge(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		after func(c *clone)
+		// kept is the branch still at the PR's head.
+		kept bool
+	}{
+		{name: "rebased onto a moved main, not pushed", after: func(c *clone) {
+			c.run(c.path, "checkout", "-q", "main")
+			c.main = c.commit("other", "someone else's work")
+			c.run(c.path, "update-ref", "refs/remotes/origin/main", c.main)
+			c.run(c.path, "checkout", "-q", "slop-bot/t5/work")
+			c.run(c.path, "rebase", "-q", "main")
+			c.run(c.path, "checkout", "-q", "main")
+		}},
+		{name: "amended, not pushed", after: func(c *clone) {
+			c.run(c.path, "checkout", "-q", "slop-bot/t5/work")
+			c.run(c.path, "commit", "-q", "--amend", "-m", "ticket 5's work, reworded")
+			c.run(c.path, "checkout", "-q", "main")
+		}},
+		{name: "merged with a merge commit", kept: true, after: func(c *clone) {
+			c.run(c.path, "merge", "-q", "--no-ff", "-m", "merge", "slop-bot/t5/work")
+			c.run(c.path, "update-ref", "refs/remotes/origin/main", c.run(c.path, "rev-parse", "HEAD"))
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ff := &fakeForge{byURL: map[string]*forge.Review{}}
+			f := newEvidenceFixture(t, ff)
+			ff.byURL[ownPR] = headed(50, ownPR, "slop-bot/t5/work", f.clone.own)
+			require.NoError(t, f.store.Put(t.Context(), &state.Review{Ticket: "5", Repo: "app", URL: ownPR, Number: 50, State: "open", Branch: "slop-bot/t5/work"}))
+			tc.after(f.clone)
+			if !tc.kept {
+				require.NotEqual(t, f.clone.own, f.clone.run(f.clone.path, "rev-parse", "slop-bot/t5/work^{commit}"), "the branch has moved off the PR's head")
+			}
+
+			done, err := f.svc.Recheck(t.Context(), f.store, func(ident.TicketID) bool { return true })
+			require.NoError(t, err)
+			require.Len(t, done, 1)
+			assert.Equal(t, reviews.OutcomeVerified, done[0].Outcome, done[0].Why)
+			r, err := f.svc.Check(t.Context(), "5", ownPR)
+			require.NoError(t, err)
+			require.NotNil(t, r)
+			assert.True(t, r.Verified)
+		})
+	}
+}
+
+// The PR the ticket's workflow row names is this store's own, whatever its
+// branch is called; a row that names nothing, names a PR that is gone, or
+// can't be read is no evidence either way, and the branch decides.
+func TestTheWorkflowsPRIsTheTicketsOwn(t *testing.T) {
+	t.Parallel()
+	const elsewhere = "https://forge.example/o/app/pull/60"
+	for _, tc := range []struct {
+		name     string
+		wf       fakeWorkflow
+		url      string
+		state    forge.State
+		repos    []string
+		linked   bool
+		mismatch string
+	}{
+		{name: "open", wf: fakeWorkflow{pr: appOther}, url: appOther, state: forge.StateOpen, linked: true},
+		{name: "merged", wf: fakeWorkflow{pr: appOther}, url: appOther, state: forge.StateMerged, linked: true},
+		{name: "spelt another way", wf: fakeWorkflow{pr: appOther + "/"}, url: appOther, state: forge.StateOpen, linked: true},
+		{name: "another PR than the row's", wf: fakeWorkflow{pr: elsewhere}, url: appOther, state: forge.StateOpen,
+			mismatch: "merges slop-bot/t8/work, which isn't one of ticket 7's branches"},
+		{name: "the row's PR is gone", wf: fakeWorkflow{pr: appGone}, url: appOther, state: forge.StateOpen,
+			mismatch: "merges slop-bot/t8/work"},
+		{name: "the row can't be read", wf: fakeWorkflow{err: errors.New("database is locked")}, url: appOther, state: forge.StateOpen,
+			mismatch: "merges slop-bot/t8/work"},
+		{name: "no row", url: appOther, state: forge.StateOpen, mismatch: "merges slop-bot/t8/work"},
+		{name: "on another of the ticket's repos", wf: fakeWorkflow{pr: libPR}, url: libPR, state: forge.StateOpen, repos: []string{"app", "lib"}, linked: true},
+		{name: "a repo other than the row's", wf: fakeWorkflow{pr: libPR}, url: appOther, state: forge.StateOpen, repos: []string{"app", "lib"},
+			mismatch: "merges slop-bot/t8/work"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			other := open(40, appOther, "slop-bot/t8/work")
+			other.State = tc.state
+			lib := open(2, libPR, "feature/lib")
+			ff := &fakeForge{byURL: map[string]*forge.Review{appOther: other, appOther + "/": other, libPR: lib, appGone: nil, elsewhere: open(60, elsewhere, "x")}}
+			repos := tc.repos
+			if repos == nil {
+				repos = []string{"app"}
+			}
+			f := newFixtureWith(t, ff, tc.wf, repos...)
+			r, err := f.svc.Check(t.Context(), "7", tc.url)
+			if tc.mismatch != "" {
+				require.ErrorIs(t, err, reviews.ErrMismatch)
+				assert.ErrorContains(t, err, tc.mismatch)
+				return
+			}
+			require.NoError(t, err)
+			require.NotNil(t, r)
+			assert.Equal(t, tc.url, r.URL)
+			assert.Equal(t, string(tc.state), r.State)
+			assert.True(t, r.Verified)
+		})
+	}
+}
+
+// A worktree on the default branch, or on no branch mid-rebase, is looked
+// up by the branch recorded for it, never by an empty one.
+func TestRefreshOfAWorktreeOffItsBranchLooksTheRecordedBranchUp(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		leave func(c *clone)
+	}{
+		{name: "on main", leave: func(*clone) {}},
+		{name: "detached", leave: func(c *clone) { c.run(c.path, "checkout", "-q", "--detach", "slop-bot/t5/work") }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ff := &fakeForge{byURL: map[string]*forge.Review{}, byBranch: map[string]*forge.Review{}}
+			f := newEvidenceFixture(t, ff)
+			tc.leave(f.clone)
+			pr := headed(50, ownPR, "slop-bot/t5/work", f.clone.own)
+			ff.byURL[ownPR], ff.byBranch["slop-bot/t5/work"] = pr, pr
+			got := f.svc.Refresh(t.Context(), "5")
+			require.Len(t, got, 1)
+			assert.Equal(t, ownPR, got[0].URL)
+			found, _ := ff.calls()
+			assert.Equal(t, []string{"slop-bot/t5/work"}, found)
+		})
+	}
+}
+
+// What the forge can't be asked leaves a link as it was, to be judged again.
+func TestRecheckKeepsALinkTheForgeCantBeAskedAbout(t *testing.T) {
+	t.Parallel()
+	ff := &fakeForge{byURL: map[string]*forge.Review{}, viewErr: errors.New("gh: rate limited")}
+	f := newEvidenceFixture(t, ff)
+	ff.byURL[ownPR] = headed(50, ownPR, "slop-bot/t6/work", f.clone.own)
+	require.NoError(t, f.store.Put(t.Context(), &state.Review{Ticket: "5", Repo: "app", URL: ownPR, Number: 50, State: "open", Branch: "slop-bot/t6/work"}))
+	done, err := f.svc.Recheck(t.Context(), f.store, func(ident.TicketID) bool { return true })
+	require.NoError(t, err)
+	require.Len(t, done, 1)
+	assert.Equal(t, reviews.OutcomeKept, done[0].Outcome)
+	left, err := f.store.Unverified(t.Context())
+	require.NoError(t, err)
+	assert.Len(t, left, 1)
 }

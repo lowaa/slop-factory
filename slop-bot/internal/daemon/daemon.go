@@ -338,7 +338,7 @@ func (d *Daemon) build(ctx context.Context) (*lifecycle.Group, error) {
 	stores, _ := d.backend.System.(tickets.Stores)
 	d.names = branchnames.New(&branchnames.Options{Store: d.state.TicketBranches, Stores: stores, Logger: o.Logger})
 	d.reviews = reviews.New(&reviews.Options{
-		Store: d.state.Reviews, Agents: d.state.Agents, Names: d.names, Repos: d.live, Git: git,
+		Store: d.state.Reviews, Agents: d.state.Agents, Names: d.names, Workflow: d.state.Workflow, Repos: d.live, Git: git,
 		Forges: forges.New(execx.Exec{Timeout: reviews.DefaultTimeout}), Logger: o.Logger, Clock: o.Clock,
 	})
 	wts, err := worktree.NewManager(&worktree.Options{WorkspaceDir: o.Config.WorkspaceDir, Repos: d.live, Git: git, Reviews: d.reviews, Names: d.names, Logger: o.Logger})

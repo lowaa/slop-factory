@@ -200,7 +200,7 @@ func (a *app) recheckLinks(ctx context.Context, cfg *config.Config, st *state.St
 		return nil, err
 	}
 	svc := reviews.New(&reviews.Options{
-		Store: st.Reviews, Agents: st.Agents, Repos: cfg, Git: git, Logger: logger, Clock: a.clock(),
+		Store: st.Reviews, Agents: st.Agents, Workflow: st.Workflow, Repos: cfg, Git: git, Logger: logger, Clock: a.clock(),
 		Names:  branchnames.New(&branchnames.Options{Store: st.TicketBranches, Logger: logger}),
 		Forges: forges.New(execx.Exec{Timeout: reviews.DefaultTimeout}),
 	})

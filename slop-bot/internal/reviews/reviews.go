@@ -53,6 +53,12 @@ type Agents interface {
 	LatestForTicket(ctx context.Context, ticket ident.TicketID) (*state.Agent, error)
 }
 
+// Workflow is the ticket's workflow rows (state.WorkflowTickets), whose PR
+// is one this store's ticket named.
+type Workflow interface {
+	Find(ctx context.Context, ticket ident.TicketID) (*state.Workflow, error)
+}
+
 // Repos is the repo lookup (config.Config).
 type Repos interface {
 	Repo(name string) (*config.Repo, bool)
@@ -73,11 +79,13 @@ type Options struct {
 	Store  Store
 	Agents Agents
 	Names  Names
-	Repos  Repos
-	Git    Git
-	Forges Forges
-	Logger *slog.Logger
-	Clock  clock.Clock
+	// Workflow is optional.
+	Workflow Workflow
+	Repos    Repos
+	Git      Git
+	Forges   Forges
+	Logger   *slog.Logger
+	Clock    clock.Clock
 	// Timeout is DefaultTimeout when zero.
 	Timeout time.Duration
 	// MinInterval is DefaultMinInterval when zero.
