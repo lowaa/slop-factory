@@ -65,6 +65,11 @@ func speech(t *testing.T, pcm string) *content.Buffer {
 	return b
 }
 
+func utterance(t *testing.T, pcm string, vocabulary ...content.Text) *provider.Recording {
+	t.Helper()
+	return &provider.Recording{Audio: speech(t, pcm), Vocabulary: vocabulary}
+}
+
 type sink struct {
 	got []byte
 	err error
@@ -88,13 +93,15 @@ func TestTranscribeUploadsAWAV(t *testing.T) {
 	t.Parallel()
 	s := speechtest.New(t)
 	s.Transcript = marker
-	said, err := transcriber(t, s, nil).Transcribe(t.Context(), speech(t, "abcdef"))
+	said, err := transcriber(t, s, nil).Transcribe(t.Context(), utterance(t, "abcdef", content.NewText("Slop Voice"), content.NewText("Connect")))
 	require.NoError(t, err)
-	assert.Equal(t, marker, said.Reveal())
+	assert.Equal(t, marker, said.Text.Reveal())
 	require.Len(t, s.Requests(), 1)
 	got := s.Requests()[0]
 	assert.Equal(t, speechtest.Model, got.Form["model"])
 	assert.Equal(t, "json", got.Form["response_format"])
+	assert.Equal(t, "Slop Voice, Connect.", got.Form["prompt"])
+	assert.Nil(t, said.Words, "it doesn't say how sure it is")
 	assert.Empty(t, got.Authorization)
 	wav := []byte(got.Form["file"])
 	require.Len(t, wav, 44+6)
@@ -192,9 +199,9 @@ func TestFailures(t *testing.T) {
 			if tc.shortenWait {
 				change = quick
 			}
-			said, err := transcriber(t, s, change).Transcribe(t.Context(), speech(t, "ab"))
+			said, err := transcriber(t, s, change).Transcribe(t.Context(), utterance(t, "ab"))
 			assertReason(t, err, tc.transcribe)
-			assert.True(t, said.Empty())
+			assert.Nil(t, said)
 			var known *provider.Error
 			require.ErrorAs(t, err, &known)
 			assert.Equal(t, tc.status, known.Status)
@@ -245,12 +252,12 @@ func TestCancellationAndDiscard(t *testing.T) {
 	s := speechtest.New(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	s.Transcribe = func(_ http.ResponseWriter, r *http.Request) { cancel(); <-r.Context().Done() }
-	_, err := transcriber(t, s, nil).Transcribe(ctx, speech(t, "ab"))
+	_, err := transcriber(t, s, nil).Transcribe(ctx, utterance(t, "ab"))
 	require.ErrorIs(t, err, context.Canceled)
 
 	gone := speech(t, "ab")
 	gone.Discard()
-	_, err = transcriber(t, s, nil).Transcribe(t.Context(), gone)
+	_, err = transcriber(t, s, nil).Transcribe(t.Context(), &provider.Recording{Audio: gone})
 	require.ErrorIs(t, err, content.ErrDiscarded)
 
 	err = synthesiser(t, s, nil).Synthesise(t.Context(), &provider.Speech{}, &sink{err: content.ErrDiscarded})

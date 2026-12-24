@@ -1,5 +1,6 @@
 // Package voicetest is a speech engine that needs no model: what it hears it
-// describes by its length, and what it says is a tone. It is for tests and
+// describes by its length, and what it says is a tone. Any loud sound is
+// speech to it, and a short utterance an unfinished one. It is for tests and
 // for the build that a phone is tried against, never for the real one.
 package voicetest
 
@@ -24,23 +25,29 @@ const Adapter = "scripted"
 // Fail in a reply makes the engine fail on it, half-way.
 const Fail = "[fail]"
 
-// Config uses the engine for both directions.
+// Config uses the engine for everything.
 const Config = `
-selected: {transcription: scripted, synthesis: scripted}
+selected: {transcription: scripted, synthesis: scripted, speech_detection: scripted, turn_detection: scripted}
 transcription: {scripted: {adapter: scripted, model: none}}
 synthesis: {scripted: {adapter: scripted, model: none, voices: [low, high]}}
+speech_detection: {scripted: {adapter: scripted, model: none}}
+turn_detection: {scripted: {adapter: scripted, model: none}}
 `
 
 const (
 	rate = 24000
 	// perWord is how long each word's note lasts.
 	perWord = 200 * time.Millisecond
+	// finished is how long an utterance lasts at least, pauses included.
+	finished = 1500 * time.Millisecond
+	// loud is the level that counts as speech, of a sample's 32767.
+	loud = 500
 )
 
 // Registry has the engine alone.
 func Registry() provider.Registry {
 	return provider.Registry{Adapter: {
-		Info: config.AdapterInfo{Kinds: []config.Kind{config.Transcription, config.Synthesis}, Local: true},
+		Info: config.AdapterInfo{Kinds: []config.Kind{config.Transcription, config.Synthesis, config.SpeechDetection, config.TurnDetection}, Local: true},
 		New:  func(context.Context, *config.Profile) (provider.Provider, error) { return engine{}, nil },
 	}}
 }
@@ -52,9 +59,10 @@ func (engine) Close() error                { return nil }
 func (engine) Encoding() content.Format    { return content.Format{SampleRate: rate} }
 
 // Transcribe implements provider.Transcriber.
-func (engine) Transcribe(_ context.Context, audio *content.Buffer) (content.Text, error) {
+func (engine) Transcribe(_ context.Context, r *provider.Recording) (*provider.Transcription, error) {
+	audio := r.Audio
 	seconds := float64(audio.Len()) / float64(audio.Encoding().BytesPerSecond())
-	return content.NewText(fmt.Sprintf("heard %.1f seconds", seconds)), nil
+	return &provider.Transcription{Text: content.NewText(fmt.Sprintf("heard %.1f seconds", seconds)), Words: []provider.Word{}}, nil
 }
 
 // Synthesise implements provider.Synthesiser: a rising note for each word.
@@ -74,13 +82,46 @@ func (engine) Synthesise(ctx context.Context, s *provider.Speech, out provider.S
 	return nil
 }
 
+// EndOfTurn implements provider.TurnDetector.
+func (engine) EndOfTurn(_ context.Context, audio *content.Buffer) (bool, error) {
+	return audio.Len() >= int(finished.Seconds()*float64(audio.Encoding().BytesPerSecond())), nil
+}
+
+// Detect implements provider.SpeechDetector.
+func (engine) Detect(f content.Format) (provider.SpeechStream, error) {
+	return &level{frame: f.SampleRate / 50}, nil
+}
+
+// level hears by loudness.
+type level struct{ frame, seen, peak int }
+
+func (l *level) Frame() int { return l.frame }
+func (*level) Close() error { return nil }
+
+func (l *level) Push(_ context.Context, pcm []byte) (frames []float64, _ error) {
+	for i := 0; i+1 < len(pcm); i += content.BytesPerSample {
+		v := int(int16(binary.LittleEndian.Uint16(pcm[i:]))) // #nosec G115 -- the sample's own bits
+		l.peak = max(l.peak, v, -v)
+		if l.seen++; l.seen < l.frame {
+			continue
+		}
+		likely := 0.0
+		if l.peak >= loud {
+			likely = 1
+		}
+		frames = append(frames, likely)
+		l.seen, l.peak = 0, 0
+	}
+	return frames, nil
+}
+
 func note(hertz float64) []byte {
 	samples := int(perWord.Seconds() * rate)
 	pcm := make([]byte, 0, samples*content.BytesPerSample)
 	for i := range samples {
 		at := float64(i) / float64(samples)
-		loud := 6000 * math.Sin(math.Pi*at) // no click at either end
-		v := loud * math.Sin(2*math.Pi*hertz*float64(i)/rate)
+		volume := 6000 * math.Sin(math.Pi*at) // no click at either end
+		v := volume * math.Sin(2*math.Pi*hertz*float64(i)/rate)
 		pcm = binary.LittleEndian.AppendUint16(pcm, uint16(int16(v))) // #nosec G115 -- the sample's own bits
 	}
 	return pcm

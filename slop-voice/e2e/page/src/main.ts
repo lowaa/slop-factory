@@ -2,6 +2,7 @@ import {
   ConnectVoiceTransport,
   Microphone,
   MicrophoneError,
+  type Mode,
   microphoneHelp,
   microphoneProblem,
   type Readiness,
@@ -20,6 +21,10 @@ function element<T extends HTMLElement>(id: string, kind: new () => T): T {
 const connect = element("connect", HTMLButtonElement);
 const disconnect = element("disconnect", HTMLButtonElement);
 const talk = element("talk", HTMLButtonElement);
+const drop = element("drop", HTMLButtonElement);
+const mode = element("mode", HTMLSelectElement);
+const SECOND = 16_000; // samples
+const modes: Record<string, Mode> = { hands_free: "hands_free", dictation: "dictation" };
 const say = element("say", HTMLButtonElement);
 const stop = element("stop", HTMLButtonElement);
 const status = element("status", HTMLElement);
@@ -51,8 +56,8 @@ class TestPage {
   #session: VoiceSession | undefined;
   #microphone: Microphone | undefined;
   #talking = false;
-  // Audio has arrived since talking began.
-  #hearing = false;
+  // How much audio has arrived since talking began.
+  #heard = 0;
   #lost = false;
   readonly #speaking = new Set<string>();
 
@@ -68,8 +73,15 @@ class TestPage {
     }
     const session = new VoiceSession({
       transport: this.#transport,
+      mode: modes[mode.value] ?? "push_to_talk",
       player: this.#player,
-      onTranscript: t => report(`Transcript ${t.utterance}: ${t.text}`),
+      onTranscript: t => {
+        report(`Transcript ${t.utterance}: ${t.text}`);
+        for (const { words, reason } of t.doubts) report(`Ask about "${words}": ${reason}`);
+      },
+      onSpeechStarted: e => report(`Speaking ${e.utterance}`),
+      onTurnEnded: e => report(`Turn ${e.utterance} ended`),
+      onInputDiscarded: e => report(`Discarded ${e.utterance}`),
       onInputFailed: f => report(`Utterance ${f.utterance} failed: ${f.reason}`),
       onSpeechPrepared: e => report(`About to say: ${e.speechClass}`),
       onPlaybackEnded: e => this.#playbackEnded(e.playbackId, [e.reason, e.failure].filter(Boolean).join(": ")),
@@ -86,6 +98,7 @@ class TestPage {
     this.#lost = false;
     status.textContent = "Connected";
     disconnect.disabled = say.disabled = false;
+    mode.disabled = true;
     talk.disabled = microphoneProblem() !== undefined;
   }
 
@@ -122,11 +135,18 @@ class TestPage {
     this.#setTalking(true);
   }
 
+  discard() {
+    this.#setTalking(false);
+    this.#session?.discardInput();
+  }
+
   #hear(samples: Int16Array) {
     if (!this.#talking || !this.#session) return;
     this.#session.sendAudio(samples);
-    if (this.#hearing || !this.#microphone) return;
-    this.#hearing = true;
+    const before = this.#heard;
+    this.#heard += samples.length;
+    if (before < SECOND && this.#heard >= SECOND) report("A second of sound");
+    if (before || !this.#microphone) return;
     const { echoCancellation, noiseSuppression } = this.#microphone.processing;
     report(`Listening, echo cancellation ${echoCancellation ? "on" : "off"}, noise suppression ${noiseSuppression ? "on" : "off"}`);
   }
@@ -154,7 +174,8 @@ class TestPage {
 
   #setTalking(on: boolean) {
     this.#talking = on;
-    this.#hearing = false;
+    this.#heard = 0;
+    drop.disabled = !on;
     talk.textContent = on ? "Done talking" : "Talk";
     talk.setAttribute("aria-pressed", String(on));
   }
@@ -181,7 +202,7 @@ class TestPage {
 
   #idle(why: string) {
     status.textContent = why;
-    connect.disabled = false;
+    connect.disabled = mode.disabled = false;
     connect.textContent = this.#lost ? "Reconnect" : "Connect";
     disconnect.disabled = talk.disabled = say.disabled = stop.disabled = true;
   }
@@ -192,6 +213,7 @@ page.showMicrophoneProblem();
 connect.addEventListener("click", () => void page.connect());
 disconnect.addEventListener("click", () => page.disconnect());
 talk.addEventListener("click", () => void page.toggleTalk());
+drop.addEventListener("click", () => page.discard());
 stop.addEventListener("click", () => page.stopSpeaking());
 element("speak", HTMLElement).addEventListener("submit", event => {
   event.preventDefault();

@@ -18,6 +18,9 @@ type Options = {
   origins?: string[];
   secret?: string;
   flags?: string[];
+  // What the microphone hears, over and over: seconds of sound and of silence
+  // by turns. Chromium's own beeps otherwise.
+  microphone?: number[];
 };
 
 // Server is the built slop-voice-test, in a home of its own.
@@ -43,7 +46,9 @@ class Server {
       `listen: 127.0.0.1:${port}`,
       `allowed_origins: ${JSON.stringify(origins)}`,
       secret ? "secret_file: secret" : "",
-      "selected: {transcription: scripted, synthesis: scripted}",
+      "selected: {transcription: scripted, synthesis: scripted, speech_detection: scripted, turn_detection: scripted}",
+      "speech_detection: {scripted: {adapter: scripted, model: none}}",
+      "turn_detection: {scripted: {adapter: scripted, model: none}}",
       "transcription: {scripted: {adapter: scripted, model: none}}",
       "synthesis: {scripted: {adapter: scripted, model: none, voices: [low, high]}}",
     ].join("\n"));
@@ -74,6 +79,31 @@ class Server {
   written() {
     return readdirSync(join(this.home, "work"), { recursive: true });
   }
+}
+
+function recording(dir: string, seconds: number[]) {
+  const rate = 16_000;
+  const pcm = Buffer.concat(seconds.map((s, i) => {
+    const part = Buffer.alloc(Math.round(s * rate) * 2);
+    if (i % 2 === 0) for (let at = 0; at < part.length / 2; at++) part.writeInt16LE(Math.round(8000 * Math.sin(at * 440 * 2 * Math.PI / rate)), at * 2);
+    return part;
+  }));
+  const header = Buffer.alloc(44);
+  header.write("RIFF");
+  header.writeUInt32LE(36 + pcm.length, 4);
+  header.write("WAVEfmt ", 8);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(1, 22);
+  header.writeUInt32LE(rate, 24);
+  header.writeUInt32LE(rate * 2, 28);
+  header.writeUInt16LE(2, 32);
+  header.writeUInt16LE(16, 34);
+  header.write("data", 36);
+  header.writeUInt32LE(pcm.length, 40);
+  const path = join(dir, "microphone.wav");
+  writeFileSync(path, Buffer.concat([header, pcm]));
+  return path;
 }
 
 // Desk is Slop Voice behind its gateway, and a browser to use it from. The
@@ -107,6 +137,7 @@ export class Desk {
         `--host-resolver-rules=MAP ${host}:443 127.0.0.1:${port}, MAP ${plain}:80 ${server.address}, MAP * ~NOTFOUND`,
         "--ignore-certificate-errors-spki-list=" + gateway.pin,
         "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
+        ...(options.microphone ? ["--use-file-for-fake-audio-capture=" + recording(server.home, options.microphone)] : []),
       ],
     });
     t.after(() => browser.close());
@@ -127,18 +158,25 @@ export class Desk {
 
   // status waits for the page to say it.
   async status(text: string | RegExp) {
-    await this.page.getByRole("status").filter({ hasText: text }).waitFor();
+    const status = this.page.getByRole("status");
+    try {
+      await status.filter({ hasText: text }).waitFor();
+    } catch (cause) {
+      throw new Error(`the page says "${await status.textContent()}", not "${text}"`, { cause });
+    }
   }
 
-  async connect(at = origin) {
+  async connect(at = origin, mode = "While I talk") {
     await this.page.goto(at);
+    await this.page.getByLabel("Microphone").selectOption(mode);
     await this.button("Connect").click();
   }
 
   // talk says something for the nth time, for as long as it takes to be heard.
   async talk(nth: number) {
     await this.button("Talk").click();
-    await this.event("Listening").nth(nth - 1).waitFor();
+    // Less than a tenth of a second isn't speech.
+    await this.event("A second of sound").nth(nth - 1).waitFor();
     await this.button("Done talking").click();
   }
 

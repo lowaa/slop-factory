@@ -1,12 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { VoiceSession } from "./session.ts";
 import { RENEW_MS, TestPlayer, type TestStream, TestTransport } from "./test_transport.ts";
-import { StreamError } from "./transport.ts";
+import { type Mode, StreamError } from "./transport.ts";
 
 const sound = (samples = 160) => new Int16Array(samples).fill(7);
 const speech = (playbackId: string, samples: number) => ({ kind: "speech_audio" as const, playbackId, pcm: new Uint8Array(samples * 2) });
 const prepared = (playbackId: string) => ({ kind: "speech_prepared" as const, playbackId, speechClass: "failure" as const, fallback: "" });
-const transcript = (utterance: number, text: string) => ({ kind: "transcript" as const, utterance, text, final: true });
+const transcript = (utterance: number, text: string) => ({ kind: "transcript" as const, utterance, text, final: true, doubts: [] });
+const started = (utterance: number) => ({ kind: "speech_started" as const, utterance });
+const turnEnded = (utterance: number) => ({ kind: "turn_ended" as const, utterance, lastSpeechSample: undefined });
+const discarded = (utterance: number) => ({ kind: "input_discarded" as const, utterance });
 const ended = (playbackId: string, reason: "finished" | "stopped" | "interrupted" | "failed", failure = "") =>
   ({ kind: "playback_ended" as const, playbackId, reason, failure });
 
@@ -14,25 +17,33 @@ class Bench {
   readonly transport = new TestTransport();
   readonly player = new TestPlayer();
   readonly events: unknown[] = [];
-  readonly session = new VoiceSession({
+  readonly session: VoiceSession;
+
+  constructor(mode: Mode = "push_to_talk") {
+    this.session = new VoiceSession({
+    mode,
     transport: this.transport,
     player: this.player,
+    onSpeechStarted: e => this.events.push(["started", e.utterance]),
+    onTurnEnded: e => this.events.push(["turn ended", e.utterance]),
+    onInputDiscarded: e => this.events.push(["discarded", e.utterance]),
     onTranscript: t => this.events.push(["transcript", t.utterance, t.text]),
     onInputFailed: f => this.events.push(["input failed", f.utterance, f.reason]),
     onSpeechPrepared: e => this.events.push(["prepared", e.playbackId, e.speechClass]),
     onPlaybackEnded: e => this.events.push(["playback", e.playbackId, e.reason, e.failure]),
     onRenewed: () => this.events.push(["renewed"]),
     onEnded: e => this.events.push(["ended", e.reason]),
-  });
+    });
+  }
 
   stream(n: number): TestStream {
     return this.transport.streams[n];
   }
 
   async open(renewAfterMs?: number) {
-    const started = this.session.start();
+    const opened = this.session.start();
     await this.stream(0).ready(renewAfterMs);
-    await started;
+    await opened;
     return this.stream(0);
   }
 
@@ -64,8 +75,8 @@ describe("starting", () => {
   });
 
   it("throws when the server refuses, with no other event", async () => {
-    const started = b.session.start();
-    const failed = expect(started).rejects.toMatchObject({ failure: "refused" });
+    const opened = b.session.start();
+    const failed = expect(opened).rejects.toMatchObject({ failure: "refused" });
     await b.stream(0).receive(new StreamError("refused", "sign in"));
     await failed;
     expect(b.events).toEqual([]);
@@ -317,5 +328,134 @@ describe("renewing", () => {
     await first.receive(new StreamError("limit", "old"));
     await b.stream(1).receive(new StreamError("lost", "gone"));
     expect(b.events).toEqual([["ended", "lost"]]);
+  });
+});
+
+describe("discarding", () => {
+  it("drops what is being said, and nothing before it", async () => {
+    const s = await b.open();
+    b.session.sendAudio(sound());
+    b.session.endInput();
+    b.session.sendAudio(sound());
+    b.session.discardInput();
+    b.session.discardInput();
+    expect(s.kinds()).toEqual(["input_audio", "end_of_input", "input_audio", "discard_input"]);
+    await s.receive(transcript(1, "one"), discarded(2));
+    b.session.sendAudio(sound());
+    expect(b.session.endInput()).toBe(3);
+    await s.receive(transcript(3, "three"));
+    expect(b.events).toEqual([["transcript", 1, "one"], ["discarded", 2], ["transcript", 3, "three"]]);
+  });
+
+  it("wins over a turn that the server took for finished", async () => {
+    b = new Bench("hands_free");
+    const s = await b.open();
+    b.session.sendAudio(sound());
+    await s.receive(started(1));
+    b.session.discardInput();
+    await s.receive(turnEnded(1), transcript(1, "merge it"), discarded(0));
+    expect(b.events).toEqual([["started", 1], ["discarded", 1]]);
+  });
+
+  it("drops the pieces of a dictation that have no transcript", async () => {
+    b = new Bench("dictation");
+    const s = await b.open();
+    b.session.sendAudio(sound());
+    await s.receive(started(1), transcript(1, "one"), started(2), started(3));
+    b.session.discardInput();
+    await s.receive(transcript(2, "two"), discarded(3));
+    expect(b.events.slice(2)).toEqual([["started", 2], ["started", 3], ["discarded", 2], ["discarded", 3]]);
+  });
+});
+
+describe("an open microphone", () => {
+  beforeEach(() => { b = new Bench("hands_free"); });
+
+  it("says how it is used on every stream", async () => {
+    await b.open();
+    await b.renewing();
+    expect(b.transport.streams.map(s => s.mode)).toEqual(["hands_free", "hands_free"]);
+  });
+
+  it("leaves turns to the server", async () => {
+    const s = await b.open();
+    b.session.sendAudio(sound());
+    await s.receive(started(1), turnEnded(1), transcript(1, "one"), started(2));
+    expect(b.session.endInput()).toBeUndefined();
+    await s.receive(turnEnded(2), transcript(2, "two"));
+    expect(b.session.endInput()).toBeUndefined();
+    expect(s.kinds()).toEqual(["input_audio", "end_of_input"]);
+    expect(b.events).toEqual([
+      ["started", 1], ["turn ended", 1], ["transcript", 1, "one"], ["started", 2], ["turn ended", 2], ["transcript", 2, "two"],
+    ]);
+  });
+
+  it("says when nothing can be heard", async () => {
+    const s = await b.open();
+    await s.receive({ kind: "input_failed", utterance: 0, reason: "unconfigured" });
+    expect(b.events).toEqual([["input failed", 0, "unconfigured"]]);
+  });
+
+  it("moves between turns, and gives the next stream what the last may not have noticed", async () => {
+    const first = await b.open();
+    b.session.sendAudio(sound(100));
+    await first.receive(started(1));
+    const second = await b.renewing();
+    expect(second.sent).toEqual([]);
+    b.session.sendAudio(sound(20_000));
+    await first.receive(turnEnded(1));
+    expect(b.events).toEqual([["started", 1], ["turn ended", 1], ["renewed"]]);
+    expect(first.kinds()).toEqual(["input_audio", "input_audio", "discard_input"]);
+    expect(first.finished).toBe(false);
+    // Of the turn's own audio only the pause that ended it.
+    expect(second.sent.map(m => m.kind === "input_audio" && m.pcm.length / 2)).toEqual([3200]);
+    // The old stream noticed the same speech before it was told to stop.
+    await second.receive(started(1));
+    await first.receive(started(2), transcript(2, "tw"), transcript(1, "one"));
+    expect(first.finished).toBe(true);
+    await second.receive(turnEnded(1), transcript(1, "two"));
+    expect(b.events.slice(3)).toEqual([["started", 2], ["transcript", 1, "one"], ["turn ended", 2], ["transcript", 2, "two"]]);
+  });
+
+  it("takes a second of silence along when it moves in one", async () => {
+    await b.open();
+    for (let i = 0; i < 30; i++) b.session.sendAudio(sound(1000));
+    // The server is behind in confirming, which a real one isn't.
+    const second = await b.renewing();
+    expect(second.sent.map(m => m.kind === "input_audio" && m.pcm.length / 2)).toEqual([16_000]);
+  });
+
+  it("reports the turn it was in when the connection goes", async () => {
+    const s = await b.open();
+    b.session.sendAudio(sound());
+    await s.receive(started(1), new StreamError("lost", "gone"));
+    expect(b.events).toEqual([["started", 1], ["input failed", 1, "disconnected"], ["ended", "lost"]]);
+  });
+});
+
+describe("a dictation", () => {
+  beforeEach(() => { b = new Bench("dictation"); });
+
+  it("moves only once every piece has its transcript", async () => {
+    const first = await b.open();
+    b.session.sendAudio(sound());
+    await first.receive(started(1), started(2));
+    await b.renewing();
+    await first.receive(transcript(2, "two"));
+    expect(b.events).not.toContainEqual(["renewed"]);
+    await first.receive(transcript(1, "one"));
+    expect(b.events).toContainEqual(["renewed"]);
+    expect(first.finished).toBe(true);
+  });
+
+  it("ends when the server says so, on the stream it was ended on", async () => {
+    const first = await b.open();
+    b.session.sendAudio(sound());
+    b.session.endInput();
+    await b.renewing();
+    expect(first.finished).toBe(false);
+    await first.receive(turnEnded(0));
+    expect(first.finished).toBe(true);
+    expect(b.events).toEqual([["turn ended", 0], ["renewed"]]);
   });
 });
