@@ -18,6 +18,8 @@ import (
 	"unicode"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/lowaa/slop-factory/slop-voice/internal/pronounce"
 )
 
 const (
@@ -101,6 +103,9 @@ type Profile struct {
 	Device Device `yaml:"device"`
 	// Voices are the output voices on offer, the first being the default.
 	Voices []string `yaml:"voices"`
+	// Pronunciations say how to say words that the voice gets wrong, as
+	// pronounce.Entries.
+	Pronunciations map[string]string `yaml:"pronunciations"`
 	// Timeout is the longest wait for the provider: for a transcript or a
 	// summary, or for the next of the speech. Default 30s, and 10s for a
 	// summary, which a listener waits for in silence.
@@ -358,6 +363,7 @@ func (v *validation) profile(kind Kind, name string, p *Profile) {
 	v.voices(at, p)
 	v.detection(at, p)
 	info := v.src.Adapters[p.Adapter]
+	v.pronunciations(at, p, info)
 	switch {
 	case info == nil:
 		v.add("%s.adapter: expected one of: %s", at, strings.Join(slices.Sorted(maps.Keys(v.src.Adapters)), ", "))
@@ -430,6 +436,20 @@ func (v *validation) vocabulary() {
 	for i, term := range v.c.Vocabulary {
 		if strings.TrimSpace(term) == "" || len(term) > maxTerm || strings.ContainsFunc(term, unicode.IsControl) {
 			v.add("vocabulary[%d]: expected a name or term on one line, of at most %d bytes", i, maxTerm)
+		}
+	}
+}
+
+func (v *validation) pronunciations(at string, p *Profile, info *AdapterInfo) {
+	switch {
+	case len(p.Pronunciations) == 0 || info == nil:
+	case p.Kind != Synthesis:
+		v.add("%s.pronunciations: only for %s", at, Synthesis)
+	case !info.Pronounces:
+		v.add("%s.pronunciations: %s can't be told how to say a word", at, p.Adapter)
+	default:
+		if err := pronounce.Entries(p.Pronunciations).Check(); err != nil {
+			v.add("%s.pronunciations, in the order of the words: %w", at, err)
 		}
 	}
 }

@@ -25,6 +25,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-voice/internal/content"
 	"github.com/lowaa/slop-factory/slop-voice/internal/control"
 	"github.com/lowaa/slop-factory/slop-voice/internal/devices"
+	"github.com/lowaa/slop-factory/slop-voice/internal/kokoro"
 	"github.com/lowaa/slop-factory/slop-voice/internal/models"
 	"github.com/lowaa/slop-factory/slop-voice/internal/openaispeech"
 	"github.com/lowaa/slop-factory/slop-voice/internal/pisummary"
@@ -36,9 +37,11 @@ import (
 	"github.com/lowaa/slop-factory/slop-voice/internal/voiceapi"
 )
 
-// Registry is the adapters this build has.
-func Registry() provider.Registry {
+// Registry is the adapters this build has. engines is where the programs
+// that run local models are.
+func Registry(engines string) provider.Registry {
 	return provider.Registry{
+		kokoro.Name:       kokoro.Adapter(engines),
 		openaispeech.Name: openaispeech.Adapter(),
 		pisummary.Name:    pisummary.Adapter(&pisummary.Options{}),
 	}
@@ -85,7 +88,7 @@ type Options struct {
 func New(o *Options) *cobra.Command {
 	home, _ := os.UserHomeDir() // without one, --config is needed
 	a := &app{
-		home: home, listen: o.Listen, registry: Registry(), catalogue: o.Catalogue,
+		home: home, listen: o.Listen, registry: Registry(config.EnginesDir(os.LookupEnv, home)), catalogue: o.Catalogue,
 		socket: config.SocketPath(os.LookupEnv, home),
 		host:   o.Host, runner: o.Runner, answerIn: o.AnswerIn,
 		modelsDir: config.ModelsDir(os.LookupEnv, home),

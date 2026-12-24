@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"math"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -88,6 +89,53 @@ func TestTheVoiceIsOneTheProfileLists(t *testing.T) {
 	assert.Equal(t, []string{"amy", "bob"}, got)
 	_, err := s.Speak(set, "", &provider.Speech{Voice: "eve"})
 	require.ErrorIs(t, err, session.ErrNoVoice)
+}
+
+func TestTheRateAndPronunciationsAreChecked(t *testing.T) {
+	t.Parallel()
+	var got []*provider.Speech
+	set := scripted(t, &voice{synthesise: func(_ context.Context, s *provider.Speech, _ provider.Sink) error {
+		got = append(got, s)
+		return nil
+	}})
+	s := open(t, session.Options{})
+	own := map[string]string{"kubectl": "cube control"}
+	for _, rate := range []float32{0, 0.5, 2} {
+		r, err := s.Speak(set, "", &provider.Speech{Rate: rate, Pronunciations: own})
+		require.NoError(t, err)
+		_, err = r.Read(t.Context(), make([]byte, 2))
+		require.ErrorIs(t, err, io.EOF)
+	}
+	require.Len(t, got, 3)
+	assert.InDelta(t, 2, got[2].Rate, 0)
+	assert.Equal(t, own, got[2].Pronunciations)
+	for _, rate := range []float32{-1, 0.49, 2.01, float32(math.NaN()), float32(math.Inf(1))} {
+		_, err := s.Speak(set, "", &provider.Speech{Rate: rate})
+		require.ErrorIs(t, err, session.ErrRate)
+	}
+	_, err := s.Speak(set, "", &provider.Speech{Pronunciations: map[string]string{"MARKER": "/MARKER1/"}})
+	require.ErrorIs(t, err, session.ErrPronunciations)
+	assert.NotContains(t, err.Error(), "MARKER")
+	assert.Len(t, got, 3)
+}
+
+func TestTheCallerMayReuseItsPronunciations(t *testing.T) {
+	t.Parallel()
+	changed := make(chan struct{})
+	var got map[string]string
+	set := scripted(t, &voice{synthesise: func(_ context.Context, s *provider.Speech, _ provider.Sink) error {
+		<-changed
+		got = s.Pronunciations
+		return nil
+	}})
+	own := map[string]string{"kubectl": "cube control"}
+	r, err := open(t, session.Options{}).Speak(set, "", &provider.Speech{Pronunciations: own})
+	require.NoError(t, err)
+	clear(own)
+	close(changed)
+	_, err = r.Read(t.Context(), make([]byte, 2))
+	require.ErrorIs(t, err, io.EOF)
+	assert.Equal(t, map[string]string{"kubectl": "cube control"}, got)
 }
 
 func TestAnUnknownProfileIsRefused(t *testing.T) {

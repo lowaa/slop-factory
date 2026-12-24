@@ -7,8 +7,8 @@ binary.
 
 It is being built. So far it loads its providers, can change them while it
 runs, carries a conversation's audio to and from a page, and says what matters
-of a reply. Console's voice controls, and the engines that run on this machine
-(and the models for them), come next.
+of a reply, with a voice that can run on this machine. Console's voice controls,
+and recognising speech without a server of your own, come next.
 
 ## Run it
 
@@ -46,10 +46,10 @@ transcription:
 
 synthesis:
   kokoro:
-    adapter: openai-compatible
+    adapter: kokoro               # runs here: see Kokoro below
     model: kokoro
-    endpoint: http://127.0.0.1:8880/v1
-    voices: [af_heart, bf_emma]   # the first is the default
+    voices: [bf_emma, af_heart]   # the first is the default
+    pronunciations: {kubectl: cube control}
 
 summary:
   qwen:
@@ -83,22 +83,26 @@ A profile:
 
 | Key | Default | |
 | --- | --- | --- |
-| `adapter` | required | `openai-compatible` for speech, `pi` for `summary` |
+| `adapter` | required | `openai-compatible` for speech, `kokoro` for `synthesis`, `pi` for `summary` |
 | `model` | required | the model, as the provider names it |
-| `endpoint` | required | the API's base URL, `/v1` included. Plain `http` is for this machine, or a private or Tailscale IP address; anything else needs `https` |
+| `endpoint` | required, but not for `kokoro` | the API's base URL, `/v1` included. Plain `http` is for this machine, or a private or Tailscale IP address; anything else needs `https` |
 | `credential_file` | none | a file with the API key, readable by you alone (`chmod 600`). A relative path is from the config's directory |
 | `sends_off_host` | `false` | allow this profile to send data to another machine |
 | `voices` | required for `synthesis` | the voices on offer, the default first |
+| `pronunciations` | none | how to say words that the voice gets wrong, for `kokoro`: see [Pronunciation](#pronunciation) |
 | `timeout` | `30s`, `10s` for `summary`, `2s` for detection | the longest wait for a transcript, for the next of the speech, or for a whole summary |
 | `threshold` | `0.5` | for detection, how sure to be, between 0 and 1: that somebody is speaking, or that they have finished |
 | `min_speech` | `100ms` | for `speech_detection`, the shortest sound that is speech |
 | `pause` | `200ms` | for `speech_detection`, the silence after which to ask whether the turn is over |
 | `max_pause` | `3s` | for `turn_detection`, the silence that ends a turn in any case |
-| `device` | `cpu` | `cpu`, `gpu` or `gpu:<number>`, for models Slop Voice runs itself. No adapter does yet. See [Graphics cards](#graphics-cards) |
+| `device` | `cpu` | `cpu`, `gpu` or `gpu:<number>`, for models Slop Voice runs itself. `kokoro` runs only on the `cpu`. See [Graphics cards](#graphics-cards) |
 
 **`openai-compatible`** calls `/audio/transcriptions` and `/audio/speech`
 under the endpoint, and `/models` to check that it is ready. It asks for
 speech as `pcm`, which that API defines as 24 kHz. It downloads nothing.
+
+**`kokoro`** speaks English with the Kokoro model, on this machine's CPU and
+with no server: see [Kokoro](#kokoro).
 
 **`pi`** runs the pi coding agent for one turn per summary, against any
 endpoint with an OpenAI-style `/chat/completions`. pi must be on `PATH`, in a
@@ -242,6 +246,60 @@ number that was corrected while speaking ("234, no, 235"). An engine that doesn'
 say how sure it is counts as not sure, so all of them are marked. The page must
 ask. Slop Voice itself acts on nothing.
 
+## Kokoro
+
+```sh
+slop-voice/engines/onnx.sh          # once: the engine
+slop-voice model install kokoro     # 375 MB
+```
+
+Then select it as above, and reload. The voices are Kokoro's own English ones,
+which `internal/models/catalogue.yaml` lists. The first letter is the accent
+(`a` American, `b` British) and the second `f` or `m` for a female or a male
+voice. There is no Australian one.
+
+It speaks a reply piece by piece, so that the first words are heard while the
+rest is being made. Interrupting stops the piece that is being made too. It
+doesn't run on a graphics card: on a Radeon the sound came out damaged.
+
+### Pronunciation
+
+Numbers, dates, versions, paths and names such as `fooBar` are first turned
+into words. Each word is then looked up in `pronunciations`, in a list of
+technical terms that comes with Slop Voice
+(`internal/pronounce/corrections.yaml`) and in Misaki's dictionaries. A small
+model, Sayso, guesses what is in none of them.
+
+An entry is a word, and either other words that sound like it or Kokoro's
+phonemes between slashes:
+
+```yaml
+pronunciations:
+  nginx: engine ex
+  GIF: /ʤˈɪf/
+```
+
+A word in small letters, or with only its first one a capital, stands for
+itself in any case; one like `US` only for itself. A word that is written the
+same for two sounds ("read", "lead") is sometimes said the wrong way.
+
+### Licences
+
+None is copyleft. Slop Voice contains none of these files: they are downloaded
+when you install them.
+
+| | Licence |
+| --- | --- |
+| Kokoro 82M v1.0, and its ONNX form | Apache-2.0 |
+| Misaki's dictionaries | Apache-2.0 |
+| Sayso | Apache-2.0 |
+| ONNX Runtime, and its Go wrapper | MIT |
+
+By its authors' account, Kokoro was trained on public domain and openly
+licensed audio, and on synthetic speech from commercial providers that they
+don't name. Whether those providers' terms allowed that isn't known. eSpeak,
+which Kokoro is often used with, is GPL and isn't used here.
+
 ## Change it while it runs
 
 `slop-voice config reload` has the service read its config again and load
@@ -296,8 +354,8 @@ these commands refuse it.
 
 ### Add a model
 
-This version comes with no models. One of your own goes in the config, where
-its checksum is required:
+Slop Voice comes with [Kokoro](#kokoro). A model of your own goes in the
+config, where its checksum is required:
 
 ```yaml
 models:
@@ -339,7 +397,7 @@ slop-voice/engines/onnx.sh    # ONNX Runtime, for models in that format
 ```
 
 It goes in `~/.local/share/slop-voice/engines` (under `$XDG_DATA_HOME` if that
-is set). No adapter uses it yet.
+is set). `kokoro` uses it.
 
 ONNX Runtime is pinned at 1.28.0. Its later builds for Linux report usage to
 Microsoft unless told not to. Slop Voice tells it not to in any case, and a
@@ -400,6 +458,8 @@ here.
 | `model_not_found` | the endpoint doesn't list the model |
 | `model_not_installed`, `model_damaged` | a model run here lacks its files, or they aren't what was installed |
 | `device_unavailable` | a model run here lacks its GPU, or didn't run on it |
+| `engine_not_installed` | the program that runs the model isn't here: see [Engines](#engines) |
+| `engine_failed` | that program crashed, or couldn't run the model |
 | `destination_refused` | a local endpoint led to another machine |
 | `rejected`, `bad_response` | the provider answered with an error, or not as its API should |
 | `harness_unavailable` | pi isn't installed, or doesn't start |
@@ -433,6 +493,15 @@ others alone.
 
 `SLOP_VOICE_REAL_ONNX=<directory>` runs the tests of the ONNX engine that need
 the library, from where `engines/onnx.sh <directory>` put it. CI sets it too.
+
+With `SLOP_VOICE_REAL_KOKORO=<directory>` too, an installed Kokoro's own, its
+tests have every voice speak and compare how technical terms are said with
+`internal/kokoro/testdata/terms.txt`. After a change to the corrections, set
+`SLOP_VOICE_UPDATE_TERMS=1` to write that file, and read what changed.
+
+`internal/kokoro` is the adapter for Kokoro, `internal/spoken` turns text into
+words, `internal/pronounce` words into phonemes and `internal/sayso` guesses.
+`internal/kokorotest` is a made-up Kokoro for tests.
 
 `internal/speechtest` is a stub speech server for tests, `internal/modeltest`
 made-up models and an engine for them, and `internal/pitest` a stand-in for pi
