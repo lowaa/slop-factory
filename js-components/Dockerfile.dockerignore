@@ -36,6 +36,9 @@
 !testdata/go-server-kit/auth/login/testdata/local_redirect_cases.json
 # The legal tables privacy's legal_table_fixtures.test.ts holds its fixtures to.
 !testdata/go-server-kit/privacy/inventory/testdata
+# The codes that the Console's words.test.ts holds its wording to.
+!slop-voice/README.md
+!slop-voice/docs/administration.md
 
 !slop-bot/web-kanban/package.json
 !slop-voice/e2e/package.json
