@@ -112,6 +112,15 @@ describe("what isn't recorded", () => {
     expect(b.state.notice).toBe("Discarded. Nothing was sent.");
   });
 
+  it("is a hold that the browser's question about the microphone ended", async () => {
+    await b.enter();
+    b.desk.press();
+    b.desk.discard();
+    await b.settle();
+    expect(b.microphones).toBe(0);
+    expect(b.state.notice).toContain("Nothing was recorded");
+  });
+
   it("is silence", async () => {
     await b.enter();
     await b.say("  ");

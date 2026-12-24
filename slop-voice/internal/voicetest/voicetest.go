@@ -1,6 +1,6 @@
 // Package voicetest is a speech engine that needs no model: what it hears it
-// describes by its length or takes from a script, and what it says is a tone. Any loud sound is
-// speech to it, and a short utterance an unfinished one. It is for tests and
+// describes by its length or takes from a script, and what it says is a tone.
+// Any loud sound is speech to it, and a short utterance an unfinished one. It is for tests and
 // for the build that a phone is tried against, never for the real one.
 package voicetest
 

@@ -53,6 +53,7 @@ const inputFailures: Record<string, string> = {
   disconnected: "The connection was lost before that was written down, so it wasn’t sent. Say it again.",
 };
 
+const unrecorded = "Nothing was recorded. Hold until it says Listening, then talk.";
 const unread = "Couldn’t read the reply aloud. It’s on screen.";
 
 // VoiceDesk is a spoken conversation with one chat after another. It outlives
@@ -159,16 +160,18 @@ export class VoiceDesk {
   release() {
     if (this.talk.state === "off") return;
     const utterance = this.talk.release();
-    if (utterance === undefined) this.update({ notice: "Nothing was recorded. Hold until it says Listening, then talk." });
+    if (utterance === undefined) this.update({ notice: unrecorded });
     else this.call?.said.set(utterance, this.talkingTo!);
     this.transcribing();
     this.sayUnsaid();
   }
 
   discard() {
-    if (this.talk.state === "off") return;
+    const { state } = this.talk;
+    if (state === "off") return;
     this.talk.discard();
-    this.update({ notice: "Discarded. Nothing was sent." });
+    // The browser's question about the microphone ends the first hold.
+    this.update({ notice: state === "opening" ? unrecorded : "Discarded. Nothing was sent." });
     this.sayUnsaid();
   }
 
