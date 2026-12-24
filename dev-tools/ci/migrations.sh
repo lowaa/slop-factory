@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # migrations.sh [DIR...]: checks each goose migrations directory (default:
-# state.db's and tickets.db's) for two migrations with one number, and for a
-# LATEST that doesn't name the last migration.
+# state.db's and tickets.db's) for two migrations with one number, for a number
+# left out, and for a LATEST that doesn't name the last migration.
+#
+# A database that has run the migration after a gap refuses the missing one
+# when it comes, so a gap must never reach main.
 #
 # Two pull requests that each add the next migration both pass alone and
 # merge without a conflict, and main then fails in every test that opens the
@@ -26,7 +29,7 @@ listed() {
 
 # check DIR: prints each problem, one a line; returns 1 if there were any.
 check() {
-  local dir="$1" f base num last="" latest bad=0
+  local dir="$1" f base num last="" lastnum="" latest bad=0
   local -A seen=()
   local dups=()
   [[ -d "${dir}" ]] || {
@@ -44,9 +47,13 @@ check() {
     num=$((10#${BASH_REMATCH[1]}))
     if [[ -n "${seen[${num}]:-}" ]]; then
       dups+=("${seen[${num}]}.sql and ${f}")
+    elif [[ -n "${lastnum}" ]] && ((num != lastnum + 1)); then
+      printf '%s: %s follows %s.sql: %05d is missing: take the next free number, or merge the pull request that has it first\n' \
+        "${dir}" "${f}" "${last}" $((lastnum + 1))
+      bad=1
     fi
     seen[${num}]="${base}"
-    last="${base}"
+    last="${base}" lastnum="${num}"
   done < <(listed "${dir}")
 
   # The next free number is past the last, whichever of a pair is yours.

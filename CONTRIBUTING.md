@@ -74,8 +74,8 @@ each add the next number would otherwise both pass and break main together.
 So take the next free number **just before merging**, not when you start:
 fetch `main`, renumber yours past its last if it moved, and update
 `LATEST`. CI's first job runs `dev-tools/ci/migrations.sh`, which fails
-with a plain message when two migrations share a number or `LATEST`
-isn't the last. Run it yourself after renumbering.
+with a plain message when two migrations share a number, one is left
+out, or `LATEST` isn't the last. Run it yourself after renumbering.
 
 ### macOS jobs
 
