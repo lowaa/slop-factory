@@ -2,6 +2,9 @@ package agents
 
 import (
 	"context"
+	"errors"
+	"os"
+	"path/filepath"
 	"regexp"
 	"testing"
 	"time"
@@ -211,6 +214,16 @@ func TestOnlyAHarnessWhoseSessionsOutliveTheDaemonIsAdoptable(t *testing.T) {
 	assert.True(t, m.adoptable(rec))
 }
 
+// projectsOf is a Projects map for a test's repos.
+type projectsOf map[string]string
+
+func (p projectsOf) Of(_ context.Context, r *config.Repo) (string, error) {
+	if project, ok := p[r.Name]; ok {
+		return project, nil
+	}
+	return "", errors.New("no project")
+}
+
 // parentClosingNear matches a GitHub closing keyword on the same line as
 // issue, which would make GitHub close the issue from the pull request body.
 func parentClosingNear(issue string) *regexp.Regexp {
@@ -227,20 +240,24 @@ func TestAChildAgentIsToldItsParentEpicsGitHubIssue(t *testing.T) {
 		absent []string
 	}{
 		"child of a shared parent": {
-			ticket: &tickets.Ticket{ID: "9", Parent: "1"},
+			ticket: &tickets.Ticket{ID: "9", Parent: "1", Repos: []string{"app"}},
 			want:   []string{"Put `Part of o/app#34` in the description of your pull request", "keep that issue open"},
 			absent: []string{"Closes o/app#34"},
 		},
 		"no parent": {
-			ticket: &tickets.Ticket{ID: "9"},
+			ticket: &tickets.Ticket{ID: "9", Repos: []string{"app"}},
 			absent: []string{"Part of", "GitHub issue"},
 		},
 		"unshared parent": {
-			ticket: &tickets.Ticket{ID: "9", Parent: "2"},
+			ticket: &tickets.Ticket{ID: "9", Parent: "2", Repos: []string{"app"}},
 			absent: []string{"Part of", "GitHub issue"},
 		},
+		"parent shared in another repo": {
+			ticket: &tickets.Ticket{ID: "9", Parent: "3", Repos: []string{"app"}},
+			absent: []string{"Part of", "GitHub issue", "o/private"},
+		},
 		"own share and shared parent": {
-			ticket: &tickets.Ticket{ID: "9", Parent: "1", Share: tickets.Share{Project: "o/app", Issue: 7}},
+			ticket: &tickets.Ticket{ID: "9", Parent: "1", Repos: []string{"app"}, Share: tickets.Share{Project: "o/app", Issue: 7}},
 			want:   []string{"Put `Closes o/app#7` in the description", "Put `Part of o/app#34` in the description"},
 			absent: []string{"Closes o/app#34"},
 		},
@@ -251,12 +268,15 @@ func TestAChildAgentIsToldItsParentEpicsGitHubIssue(t *testing.T) {
 			m.opts.Paths = pathstest.Linux(t, t.TempDir(), "/tmp")
 			urgent := false
 			m.cfg().AgentsMaySetUrgent = &urgent
+			m.cfg().Repos = []config.Repo{{Name: "app", Path: "/app"}}
+			m.opts.Projects = projectsOf{"app": "o/app"}
 			withTickets(m,
 				&tickets.Ticket{ID: "1", Share: tickets.Share{Project: "o/app", Issue: 34}},
 				&tickets.Ticket{ID: "2", Share: tickets.Share{Project: "o/app"}},
+				&tickets.Ticket{ID: "3", Share: tickets.Share{Project: "o/private", Issue: 34}},
 				tc.ticket,
 			)
-			ws, _, err := m.workspace(&workspaceArgs{id: "a9", ticket: tc.ticket})
+			ws, _, err := m.workspace(&workspaceArgs{ctx: t.Context(), id: "a9", ticket: tc.ticket})
 			require.NoError(t, err)
 			for _, want := range tc.want {
 				assert.Contains(t, ws.Briefing, want)
@@ -269,6 +289,74 @@ func TestAChildAgentIsToldItsParentEpicsGitHubIssue(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A transient failure reading the parent keeps the parent issue the agent
+// was last told, and doesn't claim it stopped being shared.
+func TestAResumeKeepsTheParentsIssueWhenItCantBeRead(t *testing.T) {
+	t.Parallel()
+	m := storedAgent(t).mgr()
+	dir := pathstest.Linux(t, t.TempDir(), "/tmp")
+	m.opts.Paths = dir
+	urgent := false
+	m.cfg().AgentsMaySetUrgent = &urgent
+	m.cfg().Repos = []config.Repo{{Name: "app", Path: "/app"}}
+	m.opts.Projects = projectsOf{"app": "o/app"}
+	ticket := &tickets.Ticket{ID: "9", Parent: "1", Repos: []string{"app"}}
+	k := withTickets(m,
+		&tickets.Ticket{ID: "1", Share: tickets.Share{Project: "o/app", Issue: 34}},
+		ticket,
+	)
+	args := &workspaceArgs{ctx: t.Context(), id: "a9", ticket: ticket}
+	first, notice, err := m.workspace(args)
+	require.NoError(t, err)
+	require.Nil(t, notice)
+	require.Contains(t, first.Briefing, "Put `Part of o/app#34` in the description")
+
+	perms := filepath.Join(dir.AgentDir("a9"), "briefing-permissions.json")
+	b, err := os.ReadFile(perms)
+	require.NoError(t, err)
+	require.Contains(t, string(b), `"parent_issue":"o/app#34"`)
+
+	k.failGet = map[ident.TicketID]error{"1": errors.New("tickets: unreachable")}
+	_, notice, err = m.workspace(args)
+	require.NoError(t, err)
+	assert.Nil(t, notice, "a failed read says nothing")
+	b, err = os.ReadFile(perms)
+	require.NoError(t, err)
+	assert.Contains(t, string(b), `"parent_issue":"o/app#34"`, "saved parent issue unchanged")
+
+	ticket.AutoMerge = true
+	_, notice, err = m.workspace(args)
+	require.NoError(t, err)
+	require.NotNil(t, notice, "another permission change still gets a notice")
+	assert.NotContains(t, notice.Text, "parent ticket is no longer shared")
+	require.NoError(t, notice.Told())
+	b, err = os.ReadFile(perms)
+	require.NoError(t, err)
+	assert.Contains(t, string(b), `"parent_issue":"o/app#34"`, "saved parent issue survives the notice")
+}
+
+// Reading the parent uses the start's context, not a background one a
+// cancelled start would outlive.
+func TestReadingAParentUsesTheStartsContext(t *testing.T) {
+	t.Parallel()
+	m := storedAgent(t).mgr()
+	m.opts.Paths = pathstest.Linux(t, t.TempDir(), "/tmp")
+	urgent := false
+	m.cfg().AgentsMaySetUrgent = &urgent
+	m.cfg().Repos = []config.Repo{{Name: "app", Path: "/app"}}
+	m.opts.Projects = projectsOf{"app": "o/app"}
+	ticket := &tickets.Ticket{ID: "9", Parent: "1", Repos: []string{"app"}}
+	withTickets(m,
+		&tickets.Ticket{ID: "1", Share: tickets.Share{Project: "o/app", Issue: 34}},
+		ticket,
+	)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	ws, _, err := m.workspace(&workspaceArgs{ctx: ctx, id: "a9", ticket: ticket})
+	require.NoError(t, err)
+	assert.NotContains(t, ws.Briefing, "Part of", "a cancelled read gives no parent line")
 }
 
 // An agent logs debt only in repos that keep it, and of those only its

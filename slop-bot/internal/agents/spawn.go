@@ -109,7 +109,7 @@ func (m *Manager) spawnAgent(ctx context.Context, t *tickets.Ticket, pool state.
 func (m *Manager) launchAgent(ctx context.Context, t *tickets.Ticket, pool state.Pool, from *state.Agent, c *created, ar *agentRole) (*agent, error) {
 	id, h, spec, wts, token, blocked := c.id, c.h, c.spec, c.wts, c.token, c.blocked
 	// A new agent's briefing is its own, so it has nothing to be told.
-	ws, _, err := m.workspace(&workspaceArgs{id: id, ticket: t, spec: spec, wts: wts, token: token, role: ar.role, roleBrief: ar.brief, cwd: ar.cwd})
+	ws, _, err := m.workspace(&workspaceArgs{ctx: ctx, id: id, ticket: t, spec: spec, wts: wts, token: token, role: ar.role, roleBrief: ar.brief, cwd: ar.cwd})
 	if err != nil {
 		m.failStart(ctx, id, t, err)
 		return nil, err
@@ -520,6 +520,9 @@ type started struct {
 
 // workspaceArgs are what a workspace is made from.
 type workspaceArgs struct {
+	// ctx is the start or resume's own, so reading the parent ticket can't
+	// outlive it; nil is a background context.
+	ctx       context.Context
 	id        ident.AgentID
 	ticket    *tickets.Ticket
 	spec      tickets.AgentSpec
@@ -543,19 +546,21 @@ func (m *Manager) workspace(args *workspaceArgs) (ws *harness.Workspace, notice 
 		return nil, nil, err
 	}
 	cfg := m.cfg()
+	parentIssue, parentUnreadable := m.parentForBriefing(args.ctx, t)
 	data := &briefing.Data{
 		Ticket: briefing.Ticket{
 			ID: string(t.ID), Title: t.Title, AutoMerge: t.AutoMerge, Branches: worktree.TicketBranches(t.ID),
-			Issue: sharedIssue(t), ParentIssue: m.parentIssue(context.Background(), t),
+			Issue: sharedIssue(t), ParentIssue: parentIssue,
 		},
-		Role:               args.role,
-		RoleBrief:          args.roleBrief,
-		CLI:                m.opts.CLI,
-		Nudges:             cfg.Agents.Nudges,
-		Autonomy:           m.autonomy(context.Background()),
-		AgentsMaySetUrgent: *cfg.AgentsMaySetUrgent,
-		CLIReference:       m.opts.CLIReference,
-		GitHubMarker:       githubhook.Marker(id),
+		ParentIssueUnreadable: parentUnreadable,
+		Role:                  args.role,
+		RoleBrief:             args.roleBrief,
+		CLI:                   m.opts.CLI,
+		Nudges:                cfg.Agents.Nudges,
+		Autonomy:              m.autonomy(context.Background()),
+		AgentsMaySetUrgent:    *cfg.AgentsMaySetUrgent,
+		CLIReference:          m.opts.CLIReference,
+		GitHubMarker:          githubhook.Marker(id),
 	}
 	for _, r := range cfg.Repos {
 		data.Repos = append(data.Repos, briefing.Repo{Name: r.Name, Path: r.Path})

@@ -72,10 +72,13 @@ A shared ticket's agent is told of the issue, and to put `Closes owner/repo#34`
 in the pull request that finishes the work.
 
 A child ticket whose parent is shared is told its parent's issue too, and to
-put `Part of owner/repo#34` in its pull request. It is never told to pair a
-GitHub closing keyword with the parent's issue: GitHub scans the whole pull
-request body, so that would close the parent before the rest of the epic is
-done. The child keeps its own `Closes` line when it is shared as an issue too.
+put `Part of owner/repo#34` in its pull request, when the parent issue's repo
+is one of the child's own repos. It is never told to pair a GitHub closing
+keyword with the parent's issue: GitHub scans the whole pull request body, so
+that would close the parent before the rest of the epic is done. The child
+keeps its own `Closes` line when it is shared as an issue too. If the parent
+ticket can't be read on a resume, the agent keeps what it was last told and
+hears nothing about the parent issue until the read succeeds again.
 
 ## When GitHub is away
 

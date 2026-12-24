@@ -350,12 +350,17 @@ func (d *Daemon) build(ctx context.Context) (*lifecycle.Group, error) {
 		return nil, err
 	}
 	files := fileinput.Target{Store: d.artifacts, Copies: d.copies}
+	githubRunner := o.GitHub
+	if githubRunner == nil {
+		githubRunner = execx.Exec{Timeout: githubTimeout}
+	}
+	projects := &githubapi.Projects{Git: git, Forges: forges.New(githubRunner)}
 	if d.agents, err = agents.New(&agents.Options{
 		Files:  files,
 		Config: d.live, Concurrency: d.live, Paths: o.Paths, State: d.state, Tickets: d.tickets,
 		RequireAssignment: d.backend.User != "", CursorKey: d.backend.CursorKey, Machine: d.machine, Harnesses: harnesses, Worktrees: wts, User: d.user, Logger: o.Logger,
 		Clock: o.Clock, CLI: o.CLIPath, CLIReference: o.CLIReference, Transcripts: d.transcripts,
-		Credentials: control.AgentTokens{}, Reviews: d.reviews,
+		Credentials: control.AgentTokens{}, Reviews: d.reviews, Projects: projects,
 	}); err != nil {
 		return nil, err
 	}
@@ -363,7 +368,7 @@ func (d *Daemon) build(ctx context.Context) (*lifecycle.Group, error) {
 		d.cleanup.ActiveTickets = d.agents.RetentionHolds
 	}
 	d.triggers = triggers.New(&triggers.Options{Config: d.live, History: triggers.GitHistory{Git: git}, State: d.state, Tickets: d.tickets, User: d.user, Clock: o.Clock})
-	d.buildSharing(git)
+	d.buildSharing(githubRunner, projects)
 	checks := d.machineChecks()
 	d.wireWeb(o)
 	chats := d.buildChats(&files, wts, git)
@@ -423,15 +428,10 @@ func (d *Daemon) buildChats(files *fileinput.Target, wts *worktree.Manager, git 
 // githubTimeout bounds one call to GitHub.
 const githubTimeout = 10 * time.Second
 
-func (d *Daemon) buildSharing(git *gitx.Git) {
-	runner := d.opts.GitHub
-	if runner == nil {
-		runner = execx.Exec{Timeout: githubTimeout}
-	}
+func (d *Daemon) buildSharing(runner execx.Runner, projects *githubapi.Projects) {
 	// Without one there is no home for a text to name.
 	home, _ := os.UserHomeDir()
 	client := &githubapi.Client{Runner: runner}
-	projects := &githubapi.Projects{Git: git, Forges: forges.New(runner)}
 	d.watcher = githubwatch.New(&githubwatch.Options{
 		Config: d.live, Store: d.state.GitHubWatches, Shares: d.state.IssueShares, GitHub: client, Projects: projects,
 		Webhook:  d.opts.Config.Web.TakesWebhooks(),

@@ -45,6 +45,20 @@ func permissionsOf(d *Data) *Permissions {
 		Issue: d.Ticket.Issue, ParentIssue: d.Ticket.ParentIssue}
 }
 
+// permissionsToRecord is permissionsOf, keeping the parent issue already on
+// record when d couldn't say what it is: an unreadable parent is not an
+// unshared one.
+func permissionsToRecord(dir string, d *Data) *Permissions {
+	p := permissionsOf(d)
+	if !d.ParentIssueUnreadable {
+		return p
+	}
+	if was, err := readPermissions(dir); err == nil && was != nil {
+		p.ParentIssue = was.ParentIssue
+	}
+	return p
+}
+
 func writePermissions(dir string, p *Permissions) error {
 	b, err := json.Marshal(p)
 	if err != nil {

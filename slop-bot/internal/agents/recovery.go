@@ -229,7 +229,7 @@ func (v *recovery) start(ctx context.Context, a *state.Agent) (*started, error) 
 		}
 	}
 	ws, notice, err := v.workspace(&workspaceArgs{
-		id: a.ID, ticket: t, spec: tickets.AgentSpec{Harness: a.Harness, Model: a.Model, Effort: a.Effort},
+		ctx: ctx, id: a.ID, ticket: t, spec: tickets.AgentSpec{Harness: a.Harness, Model: a.Model, Effort: a.Effort},
 		wts: v.worktreesOf(a), token: token, role: role, roleBrief: roleBrief, cwd: a.ConversationDir,
 	})
 	if err != nil {

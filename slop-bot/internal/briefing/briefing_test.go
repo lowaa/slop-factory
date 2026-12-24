@@ -339,6 +339,36 @@ func TestTheBriefingNamesASharedTicketsParentIssue(t *testing.T) {
 	assert.False(t, closingNear("o/app#34").MatchString(both), "the child's own Closes doesn't name its parent issue")
 }
 
+func TestAResumedAgentKeepsItsParentsIssueWhenItCantBeRead(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	d := data()
+	d.Ticket.ParentIssue = "o/app#34"
+	_, err := Ensure(dir, d, "")
+	require.NoError(t, err)
+
+	unreadable := data()
+	unreadable.ParentIssueUnreadable = true
+	got, err := Ensure(dir, unreadable, "")
+	require.NoError(t, err)
+	assert.Nil(t, got.Notice, "an unreadable parent isn't an unshared one")
+	recorded, err := readPermissions(dir)
+	require.NoError(t, err)
+	require.NotNil(t, recorded)
+	assert.Equal(t, "o/app#34", recorded.ParentIssue)
+
+	unreadable.Ticket.AutoMerge = true
+	got, err = Ensure(dir, unreadable, "")
+	require.NoError(t, err)
+	require.NotNil(t, got.Notice)
+	assert.NotContains(t, got.Notice.Text, "parent ticket is no longer shared")
+	require.NoError(t, got.Notice.Told())
+	recorded, err = readPermissions(dir)
+	require.NoError(t, err)
+	require.NotNil(t, recorded)
+	assert.Equal(t, "o/app#34", recorded.ParentIssue, "the saved parent issue survives another notice")
+}
+
 func TestTheBriefingNamesASharedTicketsIssue(t *testing.T) {
 	t.Parallel()
 	d := data()

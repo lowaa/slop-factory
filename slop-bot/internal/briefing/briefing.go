@@ -97,6 +97,10 @@ type Data struct {
 	// GitHubMarker is what the agent ends its GitHub comments with
 	// (githubhook.Marker).
 	GitHubMarker string
+	// ParentIssueUnreadable says Ticket.ParentIssue couldn't be read, not
+	// that there isn't one: Ensure keeps what the agent was last told, and
+	// says nothing about it.
+	ParentIssueUnreadable bool
 }
 
 // ErrUserBriefing means the configured user briefing couldn't be read. It is
@@ -140,7 +144,7 @@ func Write(dir string, d *Data, userPath string) (path, text string, err error) 
 	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 		return "", "", err
 	}
-	if err := writePermissions(dir, permissionsOf(d)); err != nil {
+	if err := writePermissions(dir, permissionsToRecord(dir, d)); err != nil {
 		return "", "", err
 	}
 	return path, text, nil
@@ -172,7 +176,7 @@ func Ensure(dir string, d *Data, userPath string) (*Ensured, error) {
 		if err != nil {
 			return nil, err
 		}
-		now := permissionsOf(d)
+		now := permissionsToRecord(dir, d)
 		e := &Ensured{Path: path, Text: string(b)}
 		if text := changeNotice(was, now, d.Ticket.ID, d.CLI); text != "" {
 			e.Notice = &Notice{Text: text, dir: dir, now: now}
