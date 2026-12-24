@@ -40,17 +40,28 @@ type judgement struct {
 // names a branch so. Any other branch must be one the ticket is recorded as
 // having, and the review's head one of its own commits (byCommits).
 func (s *Service) judge(ctx context.Context, ticket ident.TicketID, r *repo, rv *forge.Review, linked []state.Review) judgement {
-	if rv.Branch == "" {
-		return judgement{notOurs, "it merges no branch"}
-	}
 	// Proven once, it stays the ticket's: a merge commit takes the head onto
 	// the default branch, after which nothing could prove it again.
 	if slices.ContainsFunc(linked, func(l state.Review) bool { return l.Repo == r.name && l.URL == rv.URL && l.Verified }) {
 		return judgement{verdict: ours}
 	}
 	// The workflow row is this store's own: the PR its agent or lead named.
-	if s.workflowNames(ctx, ticket, r, rv) {
+	named, asked := s.workflowNames(ctx, ticket, r, rv)
+	if named {
 		return judgement{verdict: ours}
+	}
+	j := s.byBranch(ctx, ticket, r, rv)
+	if j.verdict == notOurs && !asked {
+		// The row might have named it: a lookup that failed refuses nothing.
+		return judgement{untold, j.why + ", and the ticket's workflow couldn't be asked whether it names it"}
+	}
+	return j
+}
+
+// byBranch judges rv by the branch it merges.
+func (s *Service) byBranch(ctx context.Context, ticket ident.TicketID, r *repo, rv *forge.Review) judgement {
+	if rv.Branch == "" {
+		return judgement{notOurs, "it merges no branch"}
 	}
 	b, err := s.o.Names.Branches(ctx, ticket, r.name)
 	if err != nil {
@@ -116,25 +127,37 @@ func (s *Service) reflog(ctx context.Context, dir, ref string) []string {
 }
 
 // workflowNames reports whether ticket's workflow row names rv, a review on
-// r's project. The row's URL may be spelt another way than the forge's, so
-// a URL that differs is asked about; what can't be asked is no evidence.
-func (s *Service) workflowNames(ctx context.Context, ticket ident.TicketID, r *repo, rv *forge.Review) bool {
+// r's project, and asked false when that couldn't be told. The row's URL may
+// be spelt another way than the forge's, so a URL that differs is asked
+// about.
+func (s *Service) workflowNames(ctx context.Context, ticket ident.TicketID, r *repo, rv *forge.Review) (named, asked bool) {
 	if s.o.Workflow == nil {
-		return false
+		return false, true
 	}
 	wf, err := s.o.Workflow.Find(ctx, ticket)
-	if err != nil || wf == nil || strings.TrimSpace(wf.PR) == "" {
-		if err != nil && !errors.Is(err, state.ErrNotFound) {
-			s.o.Logger.Warn("reviews: reading a ticket's workflow", "ticket", ticket, "err", err)
-		}
-		return false
+	switch {
+	case errors.Is(err, state.ErrNotFound):
+		return false, true
+	case err != nil:
+		s.o.Logger.Warn("reviews: reading a ticket's workflow", "ticket", ticket, "err", err)
+		return false, false
 	}
 	pr := strings.TrimSpace(wf.PR)
-	if pr == rv.URL {
-		return true
+	switch {
+	case pr == "":
+		return false, true
+	case pr == rv.URL:
+		return true, true
 	}
-	named, err := r.forge.Review(ctx, r.project, pr)
-	return err == nil && named != nil && named.URL == rv.URL
+	got, err := r.forge.Review(ctx, r.project, pr)
+	switch {
+	case err == nil:
+		return got != nil && got.URL == rv.URL, true
+	case errors.Is(err, forge.ErrNotThisProject), errors.Is(err, forge.ErrNotFound):
+		return false, true
+	}
+	s.o.Logger.Warn("reviews: asking the forge about the workflow's PR", "ticket", ticket, "url", pr, "err", err)
+	return false, false
 }
 
 // ancestor reports whether commit is ref or an ancestor of it.

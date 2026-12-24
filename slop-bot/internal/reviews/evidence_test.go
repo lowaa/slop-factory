@@ -288,8 +288,9 @@ func TestALegacyBranchsPRStaysLinkedAcrossARebaseAndItsMerge(t *testing.T) {
 }
 
 // The PR the ticket's workflow row names is this store's own, whatever its
-// branch is called; a row that names nothing, names a PR that is gone, or
-// can't be read is no evidence either way, and the branch decides.
+// branch is called; a row that names nothing, or names a PR that is gone,
+// is no evidence, and the branch decides. A row that can't be read refuses
+// nothing: it might have named it.
 func TestTheWorkflowsPRIsTheTicketsOwn(t *testing.T) {
 	t.Parallel()
 	const elsewhere = "https://forge.example/o/app/pull/60"
@@ -300,6 +301,7 @@ func TestTheWorkflowsPRIsTheTicketsOwn(t *testing.T) {
 		state    forge.State
 		repos    []string
 		linked   bool
+		untold   bool
 		mismatch string
 	}{
 		{name: "open", wf: fakeWorkflow{pr: appOther}, url: appOther, state: forge.StateOpen, linked: true},
@@ -309,8 +311,7 @@ func TestTheWorkflowsPRIsTheTicketsOwn(t *testing.T) {
 			mismatch: "merges slop-bot/t8/work, which isn't one of ticket 7's branches"},
 		{name: "the row's PR is gone", wf: fakeWorkflow{pr: appGone}, url: appOther, state: forge.StateOpen,
 			mismatch: "merges slop-bot/t8/work"},
-		{name: "the row can't be read", wf: fakeWorkflow{err: errors.New("database is locked")}, url: appOther, state: forge.StateOpen,
-			mismatch: "merges slop-bot/t8/work"},
+		{name: "the row can't be read", wf: fakeWorkflow{err: errors.New("database is locked")}, url: appOther, state: forge.StateOpen, untold: true},
 		{name: "no row", url: appOther, state: forge.StateOpen, mismatch: "merges slop-bot/t8/work"},
 		{name: "on another of the ticket's repos", wf: fakeWorkflow{pr: libPR}, url: libPR, state: forge.StateOpen, repos: []string{"app", "lib"}, linked: true},
 		{name: "a repo other than the row's", wf: fakeWorkflow{pr: libPR}, url: appOther, state: forge.StateOpen, repos: []string{"app", "lib"},
@@ -328,6 +329,11 @@ func TestTheWorkflowsPRIsTheTicketsOwn(t *testing.T) {
 			}
 			f := newFixtureWith(t, ff, tc.wf, repos...)
 			r, err := f.svc.Check(t.Context(), "7", tc.url)
+			if tc.untold {
+				require.NoError(t, err)
+				assert.Nil(t, r)
+				return
+			}
 			if tc.mismatch != "" {
 				require.ErrorIs(t, err, reviews.ErrMismatch)
 				assert.ErrorContains(t, err, tc.mismatch)
@@ -383,4 +389,48 @@ func TestRecheckKeepsALinkTheForgeCantBeAskedAbout(t *testing.T) {
 	left, err := f.store.Unverified(t.Context())
 	require.NoError(t, err)
 	assert.Len(t, left, 1)
+}
+
+// A link a failing workflow lookup can't settle is kept, never dropped.
+func TestRecheckKeepsALinkWhenTheWorkflowCantBeRead(t *testing.T) {
+	t.Parallel()
+	ff := &fakeForge{byURL: map[string]*forge.Review{}}
+	f := newEvidenceFixtureWith(t, ff, fakeWorkflow{err: errors.New("database is locked")})
+	ff.byURL[otherPR] = headed(51, otherPR, "slop-bot/t6/work", f.clone.own)
+	require.NoError(t, f.store.Put(t.Context(), &state.Review{Ticket: "5", Repo: "app", URL: otherPR, Number: 51, State: "open", Branch: "slop-bot/t6/work"}))
+	done, err := f.svc.Recheck(t.Context(), f.store, func(ident.TicketID) bool { return true })
+	require.NoError(t, err)
+	require.Len(t, done, 1)
+	assert.Equal(t, reviews.OutcomeKept, done[0].Outcome)
+	dropped, err := f.store.Dropped(t.Context())
+	require.NoError(t, err)
+	assert.Empty(t, dropped)
+}
+
+// A review that merges no branch is no ticket's, unless its workflow row
+// names it.
+func TestABranchlessReviewIsLinkedOnlyWhenTheWorkflowNamesIt(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		wf     fakeWorkflow
+		linked bool
+	}{
+		{name: "named", wf: fakeWorkflow{pr: appOther}, linked: true},
+		{name: "not named"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ff := &fakeForge{byURL: map[string]*forge.Review{appOther: open(40, appOther, "")}}
+			f := newFixtureWith(t, ff, tc.wf, "app")
+			r, err := f.svc.Check(t.Context(), "7", appOther)
+			if !tc.linked {
+				require.ErrorIs(t, err, reviews.ErrMismatch)
+				assert.ErrorContains(t, err, "merges no branch")
+				return
+			}
+			require.NoError(t, err)
+			require.NotNil(t, r)
+		})
+	}
 }
