@@ -170,6 +170,34 @@ func patch(cur, next *tickets.Ticket) map[string]any {
 	return fields
 }
 
+func cancels(ch *tickets.TicketChange) bool {
+	return ch.Status != nil && *ch.Status == tickets.StatusCancelled
+}
+
+// patchSettled writes ch to its issue and, when it cancels it, what becomes of
+// the issues waiting on it. A cancellation needs graphMu.
+func (s *System) patchSettled(ctx context.Context, by ident.Principal, c *current, ch *tickets.TicketChange) error {
+	if !cancels(ch) {
+		return s.patchIssue(ctx, c, ch)
+	}
+	patched := false
+	patchOnce := func() error {
+		if patched {
+			return nil
+		}
+		patched = true
+		return s.patchIssue(ctx, c, ch)
+	}
+	of := &cancellation{c: c, try: func() (*local.EdgeMoves, error) { return s.TryUpdate(ctx, by, c.ticket.ID, ch) }}
+	if err := s.settle(ctx, of, patchOnce); err != nil {
+		if patched {
+			err = fmt.Errorf("%w: %w", ErrPartialWrite, err)
+		}
+		return err
+	}
+	return patchOnce()
+}
+
 // checkStart refuses starting work on an issue that GitHub has blocked.
 func (s *System) checkStart(ctx context.Context, c *current) error {
 	if err := s.dependencies(ctx, c); err != nil {
@@ -198,26 +226,12 @@ func (s *System) Update(ctx context.Context, by ident.Principal, id ident.Ticket
 	if err := tickets.CheckChange(by, &s.cfg, c.ticket, ch); err != nil {
 		return nil, err
 	}
-	patched := false
-	patchOnce := func() error {
-		if patched {
-			return nil
-		}
-		patched = true
-		return s.patchIssue(ctx, c, ch)
-	}
-	if ch.Status != nil && *ch.Status == tickets.StatusCancelled {
+	if cancels(ch) {
+		// Until the projection has the edges too.
 		s.graphMu.Lock()
 		defer s.graphMu.Unlock()
-		of := &cancellation{c: c, try: func() (*local.EdgeMoves, error) { return s.TryUpdate(ctx, by, id, ch) }}
-		if err := s.settle(ctx, of, patchOnce); err != nil {
-			if patched {
-				err = fmt.Errorf("%w: %w", ErrPartialWrite, err)
-			}
-			return nil, err
-		}
 	}
-	if err := patchOnce(); err != nil {
+	if err := s.patchSettled(ctx, by, c, ch); err != nil {
 		return nil, err
 	}
 	if ch.Comment == nil {
