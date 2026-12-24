@@ -301,20 +301,49 @@ type NewTicket struct {
 
 // TicketChange is an UpdateTicket request; absent fields are left alone.
 type TicketChange struct {
-	Title        *string          `json:"title,omitempty"`
-	Body         *string          `json:"body,omitempty"`
-	Status       *string          `json:"status,omitempty"`
-	WithChildren bool             `json:"with_children,omitempty"`
-	Agent        *AgentSpecChange `json:"agent,omitempty"`
-	AutoMerge    *bool            `json:"auto_merge,omitempty"`
-	Urgent       *bool            `json:"urgent,omitempty"`
-	UrgentReason string           `json:"urgent_reason,omitempty"`
-	Background   *bool            `json:"background,omitempty"`
-	PutOff       *bool            `json:"put_off,omitempty"`
-	PutOffReason string           `json:"put_off_reason,omitempty"`
-	Needs        *[]string        `json:"needs,omitempty"`
-	Repos        *[]string        `json:"repos,omitempty"`
-	Comment      *string          `json:"comment,omitempty"`
+	Title        *string `json:"title,omitempty"`
+	Body         *string `json:"body,omitempty"`
+	Status       *string `json:"status,omitempty"`
+	WithChildren bool    `json:"with_children,omitempty"`
+	// Dependents says what becomes of the unfinished tickets that wait on a
+	// ticket this cancels. Needed when there are any.
+	Dependents   *DependentsDecision `json:"dependents,omitempty"`
+	Agent        *AgentSpecChange    `json:"agent,omitempty"`
+	AutoMerge    *bool               `json:"auto_merge,omitempty"`
+	Urgent       *bool               `json:"urgent,omitempty"`
+	UrgentReason string              `json:"urgent_reason,omitempty"`
+	Background   *bool               `json:"background,omitempty"`
+	PutOff       *bool               `json:"put_off,omitempty"`
+	PutOffReason string              `json:"put_off_reason,omitempty"`
+	Needs        *[]string           `json:"needs,omitempty"`
+	Repos        *[]string           `json:"repos,omitempty"`
+	Comment      *string             `json:"comment,omitempty"`
+}
+
+// DependentsDecision is the choice a cancellation carries about the tickets
+// that wait on the cancelled one: keep_blocked, unblock or replace.
+type DependentsDecision struct {
+	Choice      string `json:"choice"`
+	ReplaceWith string `json:"replace_with,omitempty"`
+	// Expect is the waiting tickets the choice was made for: any other is
+	// refused, to be decided afresh. Empty decides for whichever there are.
+	Expect []string `json:"expect,omitempty"`
+}
+
+// CancelDependents is what a cancellation refused for want of a decision
+// needs one about.
+type CancelDependents struct {
+	Ticket     string      `json:"ticket"`
+	Dependents []Dependent `json:"dependents"`
+	// Choices are the DependentsDecision choices the caller may make.
+	Choices []string `json:"choices"`
+}
+
+// Dependent is an unfinished ticket a cancellation would leave waiting.
+type Dependent struct {
+	Ticket TicketRef `json:"ticket"`
+	// WaitsOn is the ticket being cancelled, or a child cancelled with it.
+	WaitsOn string `json:"waits_on"`
 }
 
 // Assign is an AssignTicket request. A blank Assignee unassigns; "me"

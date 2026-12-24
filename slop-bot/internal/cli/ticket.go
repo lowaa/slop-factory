@@ -184,6 +184,7 @@ type setFlags struct {
 	autoMerge, urgent, background, withChildren    bool
 	repos, needs                                   []string
 	spec                                           specFlags
+	dependents                                     dependentsFlags
 }
 
 // change builds the edit from the flags the user gave.
@@ -257,6 +258,7 @@ func (a *app) ticketSetCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			ch.Dependents = s.dependents.decision(cmd)
 			t, err := call(a, cmd, api.UpdateTicketRoute, ch, control.Params(args[0]))
 			if err != nil {
 				return err
@@ -278,6 +280,7 @@ func (a *app) ticketSetCmd() *cobra.Command {
 	f.StringSliceVar(&s.needs, "need", nil, "replace what a host must provide to run it; repeat, \"\" for nothing. An agent already on it carries on")
 	f.StringSliceVar(&s.repos, "repo", nil, "replace the repos it touches; repeat, primary first")
 	s.spec.add(c)
+	s.dependents.add(c)
 	return agentCmd(c)
 }
 
@@ -376,21 +379,28 @@ func (a *app) ticketBlockCmd(add bool) *cobra.Command {
 
 func (a *app) ticketCancelCmd() *cobra.Command {
 	var withChildren bool
+	var dependents dependentsFlags
 	c := &cobra.Command{
 		Use:   "cancel <id>",
 		Short: "Cancel a ticket (agents: their own, unless it is in discussion, or one they filed)",
-		Args:  cobra.ExactArgs(1),
+		Long: "Cancel a ticket. A cancelled blocker still blocks, so when unfinished tickets wait on it this is refused, " +
+			"and nothing changed, until you say what they do: --keep-blocked, --unblock-dependents or --replace-with. " +
+			"The refusal names them; with -o json it is an object with their ids and the choices open to you.",
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cancelled := "cancelled"
-			t, err := call(a, cmd, api.UpdateTicketRoute, &api.TicketChange{Status: &cancelled, WithChildren: withChildren}, control.Params(args[0]))
+			t, err := call(a, cmd, api.UpdateTicketRoute, &api.TicketChange{Status: &cancelled, WithChildren: withChildren, Dependents: dependents.decision(cmd)}, control.Params(args[0]))
 			if err != nil {
 				return err
 			}
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s cancelled\n", t.ID)
-			return err
+			return a.emit(cmd, t, func(w io.Writer) error {
+				_, err := fmt.Fprintf(w, "%s cancelled\n", t.ID)
+				return err
+			})
 		},
 	}
 	c.Flags().BoolVar(&withChildren, "with-children", false, "also cancel the epic's open children (explicit choice)")
+	dependents.add(c)
 	return agentCmd(c)
 }
 

@@ -1,6 +1,7 @@
 import { h } from "../dom";
 import { githubIssueLink } from "../links";
-import type { NewTicket, Ticket, TicketChange } from "../api";
+import { ApiError, type NewTicket, type Ticket, type TicketChange } from "../api";
+import { DependentsField } from "./dependents_field";
 import { openModal, type ModalHandle } from "./modal";
 import "./ticket_form.scss";
 
@@ -141,6 +142,7 @@ export function openTicketForm(options: TicketFormOptions): ModalHandle {
   let urgentReasonField: HTMLElement | null = null;
   let withChildrenInput: HTMLInputElement | null = null;
   let withChildrenField: HTMLElement | null = null;
+  const dependents = new DependentsField(formId);
   if (editingTicket) {
     const current = editingTicket;
     const statuses = STATUSES.includes(current.status) ? STATUSES : [...STATUSES, current.status];
@@ -212,10 +214,13 @@ export function openTicketForm(options: TicketFormOptions): ModalHandle {
       withChildrenField!.hidden = !(statusSelect!.value === "cancelled" && openChildren.length > 0);
     };
     statusSelect.addEventListener("change", syncWithChildren);
+    // Either changes what would be cancelled, so what waits on it is asked anew.
+    for (const input of [statusSelect, withChildrenInput]) input.addEventListener("change", () => dependents.reset());
     syncWithChildren();
 
     fields.push(field("Status", statusSelect));
     fields.push(withChildrenField);
+    fields.push(dependents.el);
     fields.push(
       h(
         "div",
@@ -314,6 +319,7 @@ export function openTicketForm(options: TicketFormOptions): ModalHandle {
     if (repos.join() !== ticket.repos.join()) changed.repos = { repos };
     if (statusSelect && statusSelect.value !== ticket.status) changed.status = statusSelect.value;
     if (changed.status === "cancelled" && withChildrenInput?.checked) changed.withChildren = true;
+    if (changed.status === "cancelled") changed.dependents = dependents.decision();
     const autoMerge = Boolean(autoMergeInput?.checked);
     if (autoMerge !== ticket.autoMerge) changed.autoMerge = autoMerge;
     const urgent = Boolean(urgentInput?.checked);
@@ -360,7 +366,8 @@ export function openTicketForm(options: TicketFormOptions): ModalHandle {
       await save();
       modal.close();
     } catch (error) {
-      showError(error instanceof Error ? error.message : "Something went wrong");
+      if (error instanceof ApiError && error.dependents) dependents.ask(error.dependents);
+      else showError(error instanceof Error ? error.message : "Something went wrong");
     } finally {
       busy = false;
       submitBtn.disabled = false;

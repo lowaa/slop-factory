@@ -262,6 +262,21 @@ message UpdateTicketRequest {
   string put_off_reason = 14;
   // Explicit choice to cancel an epic's open children too.
   bool with_children = 15;
+  // What becomes of the unfinished tickets that wait on a ticket this
+  // cancels. Needed when there are any.
+  DependentsDecision dependents = 16;
+}
+
+// DependentsDecision is what a cancellation does about the unfinished tickets
+// that wait on the cancelled one: a cancelled blocker still blocks.
+message DependentsDecision {
+  // keep_blocked, unblock (lifts this blocker only) or replace.
+  string choice = 1;
+  // The ticket they wait on instead, for replace.
+  string replace_with = 2;
+  // The waiting tickets the choice was made for: any other is refused, to be
+  // decided afresh. Empty decides for whichever there are.
+  repeated string expect = 3;
 }
 
 // AgentSpecChange changes the fields that are set; an empty one goes back to

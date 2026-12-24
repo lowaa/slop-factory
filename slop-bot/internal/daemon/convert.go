@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
+	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/liveconfig"
 	"github.com/lowaa/slop-factory/slop-bot/internal/sharing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
@@ -263,6 +265,12 @@ func newTicketFrom(in *api.NewTicket) *tickets.NewTicket {
 
 func ticketChangeFrom(in *api.TicketChange) (*tickets.TicketChange, *ticketsvc.SpecChange) {
 	ch := &tickets.TicketChange{Title: in.Title, Body: in.Body, WithChildren: in.WithChildren, AutoMerge: in.AutoMerge, Repos: in.Repos, Background: in.Background, Needs: in.Needs, Comment: in.Comment}
+	if d := in.Dependents; d != nil {
+		ch.Dependents = &tickets.DependentsDecision{Choice: tickets.DependentsChoice(d.Choice), ReplaceWith: ident.TicketID(d.ReplaceWith)}
+		for _, id := range d.Expect {
+			ch.Dependents.Expect = append(ch.Dependents.Expect, ident.TicketID(id))
+		}
+	}
 	if in.Status != nil {
 		st := tickets.Status(*in.Status)
 		ch.Status = &st
@@ -277,6 +285,23 @@ func ticketChangeFrom(in *api.TicketChange) (*tickets.TicketChange, *ticketsvc.S
 		return ch, nil
 	}
 	return ch, &ticketsvc.SpecChange{Harness: in.Agent.Harness, Model: in.Agent.Model, Effort: in.Agent.Effort}
+}
+
+// tellDependents is err with what a refused cancellation needs a decision
+// about, for the caller to be told.
+func tellDependents(err error) error {
+	refused := (*tickets.DependentsError)(nil)
+	if !errors.As(err, &refused) {
+		return err
+	}
+	out := &api.CancelDependents{Ticket: string(refused.Ticket)}
+	for _, d := range refused.Dependents {
+		out.Dependents = append(out.Dependents, api.Dependent{Ticket: apiRef(d.Ticket), WaitsOn: string(d.WaitsOn)})
+	}
+	for _, c := range refused.Choices {
+		out.Choices = append(out.Choices, string(c))
+	}
+	return control.WithDependents(err, out)
 }
 
 func apiMessages(msgs []state.Message) []api.Message {

@@ -141,8 +141,9 @@ message Attention {
 // A doctor item is in none of the lists: it carries its check and text.
 message AttentionItem {
   // question, permission, discussion, merge, stalled, unassigned (an
-  // agent-filed ticket no one has taken) or doctor (a failing check of the
-  // machine); message among the unread, and put_off among those put off.
+  // agent-filed ticket no one has taken), cancelled_blocker (a cancelled
+  // ticket that unfinished ones still wait on) or doctor (a failing check of
+  // the machine); message among the unread, and put_off among those put off.
   string kind = 1;
   int64 count = 2;
   string agent = 3;
@@ -151,7 +152,10 @@ message AttentionItem {
   repeated int64 message_ids = 6;
   // A doctor item's failing check and what is wrong, which no list has.
   string check = 7;
+  // Also a cancelled blocker's title: the queue has no ended tickets.
   string text = 8;
+  // The unfinished tickets that wait on a cancelled blocker.
+  repeated string dependents = 9;
 }
 
 message Repository {

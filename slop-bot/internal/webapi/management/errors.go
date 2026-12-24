@@ -2,6 +2,7 @@ package management
 
 import (
 	"errors"
+	"strings"
 
 	"connectrpc.com/connect/v2"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
@@ -25,11 +26,24 @@ func result[T any](out *T, err error) (*T, error) {
 	return out, nil
 }
 
+// dependentsMessage names what waits on a ticket whose cancellation was refused
+// for want of a choice.
+func dependentsMessage(e *tickets.DependentsError) string {
+	waits := make([]string, len(e.Dependents))
+	for i, d := range e.Dependents {
+		waits[i] = "#" + string(d.Ticket.ID) + " waits on #" + string(d.WaitsOn)
+	}
+	return "Unfinished tickets wait on this: " + strings.Join(waits, ", ") + ". Nothing was saved. Refresh and choose what they do."
+}
+
 // Backend errors may include private config, paths and forge responses.
 func rpcError(err error) error {
 	// What it quotes is the user's own ticket, which they have to reword.
 	if private := (*sharing.PrivateError)(nil); errors.As(err, &private) {
 		return connect.NewError(connect.CodeFailedPrecondition, private.Error())
+	}
+	if waiting := (*tickets.DependentsError)(nil); errors.As(err, &waiting) {
+		return connect.NewError(connect.CodeFailedPrecondition, dependentsMessage(waiting))
 	}
 	for _, entry := range []struct {
 		match   error

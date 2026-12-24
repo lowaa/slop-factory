@@ -23,7 +23,7 @@ export function executable(name: string) {
   return execFileSync("which", [name], { encoding: "utf8" }).trim();
 }
 
-export function fixture(options: { attachLease?: string; require?: string; uiDir?: string; kanban?: boolean; voice?: Record<string, string> } = {}) {
+export function fixture(options: { attachLease?: string; require?: string; uiDir?: string; kanban?: boolean; workflow?: boolean; voice?: Record<string, string> } = {}) {
   const go = executable("go");
   const home = mkdtempSync(join(tmpdir(), "sb-"));
   const bin = join(home, "bin");
@@ -75,6 +75,7 @@ export function fixture(options: { attachLease?: string; require?: string; uiDir
       "user: fixture", "default_harness: pi", "harnesses: {pi: {}}",
       `agents: {attach_lease: ${options.attachLease ?? "30s"}}`,
       `doctor: {require: [${options.require ?? ""}]}`,
+      options.workflow === undefined ? "" : `workflow: {enabled: ${options.workflow}}`,
       "workspace_dir: ~/workspace", "repos: [{name: sample, path: ~/sample, forge: none}]",
       port === null ? "" : webConfig(`${address}:${port}`, externalOrigin, both),
     ].join("\n"));

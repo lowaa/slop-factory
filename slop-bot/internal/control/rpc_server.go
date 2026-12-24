@@ -232,12 +232,16 @@ func (s *Server) refuse(call *servedCall, err error) error {
 		return err
 	}
 	ec, msg := s.refusal(call.Request, err)
-	return &answered{rpcError(ec, msg, call.ID)}
+	detail := &pb.ErrorDetail{Code: ec.Code, RequestId: call.ID}
+	if waiting := (*dependentsError)(nil); errors.As(err, &waiting) {
+		detail.Dependents = dependentsToWire(waiting.dependents)
+	}
+	return &answered{rpcError(detail, ec, msg)}
 }
 
-func rpcError(ec *ErrorCode, message, requestID string) *connect.Error {
+func rpcError(detail *pb.ErrorDetail, ec *ErrorCode, message string) *connect.Error {
 	out := connect.NewError(connectCode(ec), message)
-	if d, err := connectproto.NewErrorDetail(&pb.ErrorDetail{Code: ec.Code, RequestId: requestID}); err == nil {
+	if d, err := connectproto.NewErrorDetail(detail); err == nil {
 		out = out.WithDetail(d)
 	}
 	return out

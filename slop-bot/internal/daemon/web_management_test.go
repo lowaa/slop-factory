@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/harness/fake"
+	"github.com/lowaa/slop-factory/harness/registry"
 	"github.com/lowaa/slop-factory/harness/testwait"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
@@ -116,6 +117,54 @@ func TestWebEdits(t *testing.T) {
 	_, err = b.ChangeBlocker(ctx, edge)
 	require.NoError(t, err)
 	assert.Empty(t, b.detail(t, id).AllBlockers)
+}
+
+func TestWebCancelsAPrerequisiteWithAChoice(t *testing.T) {
+	t.Parallel()
+	for name, on := range map[string]bool{"workflow=off": false, "workflow=on": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			b := browserWith(t, testPaths(t), func(d *Daemon, _ *fake.Controller) *registry.Driver {
+				d.opts.Config.Workflow.Enabled = on
+				return nil
+			})
+			before, instead := b.file(t, &api.NewTicket{Title: "prerequisite"}), b.file(t, &api.NewTicket{Title: "instead"})
+			waiting := b.file(t, &api.NewTicket{Title: "waits", BlockedOn: []string{before}})
+			cancel := func(id string, d *pb.DependentsDecision) error {
+				_, err := b.EditTicket(ctx, &pb.EditTicketRequest{Id: id, Version: b.detail(t, id).Ticket.Version, Status: new("cancelled"), Dependents: d})
+				return err
+			}
+			blockers := func() []string {
+				var out []string
+				for _, r := range b.detail(t, waiting).AllBlockers {
+					out = append(out, r.Id)
+				}
+				return out
+			}
+
+			err := cancel(before, nil)
+			assert.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+			require.ErrorContains(t, err, "#"+waiting+" waits on #"+before)
+			// Decided for a ticket the page wasn't showing.
+			require.ErrorContains(t, cancel(before, &pb.DependentsDecision{Choice: "unblock", Expect: []string{instead}}), "#"+waiting)
+			assert.NotEqual(t, "cancelled", b.detail(t, before).Ticket.Status)
+
+			require.NoError(t, cancel(before, &pb.DependentsDecision{Choice: "keep_blocked", Expect: []string{waiting}}))
+			assert.Equal(t, []string{before}, blockers())
+			items := b.dashboard(t).Attention.Items
+			require.Len(t, items, 1)
+			assert.Equal(t, "cancelled_blocker", items[0].Kind)
+			assert.Equal(t, before, items[0].Ticket)
+			assert.Equal(t, "prerequisite", items[0].Text)
+			assert.Equal(t, []string{waiting}, items[0].Dependents)
+
+			// Settled from there, the ticket cancelled already.
+			require.NoError(t, cancel(before, &pb.DependentsDecision{Choice: "replace", ReplaceWith: instead, Expect: []string{waiting}}))
+			assert.Equal(t, []string{instead}, blockers())
+			assert.Empty(t, b.dashboard(t).Attention.Items)
+		})
+	}
 }
 
 func TestWebPutsAFilingOff(t *testing.T) {

@@ -108,6 +108,12 @@ func (s *Service) EditTicket(ctx context.Context, in *pb.EditTicketRequest) (*pb
 		}
 		ch.Status = &to
 	}
+	if d := in.Dependents; d != nil {
+		ch.Dependents = &tickets.DependentsDecision{Choice: tickets.DependentsChoice(d.Choice), ReplaceWith: ident.TicketID(d.ReplaceWith)}
+		for _, id := range d.Expect {
+			ch.Dependents.Expect = append(ch.Dependents.Expect, ident.TicketID(id))
+		}
+	}
 	var change *ticketsvc.SpecChange
 	if a := in.Spec; a != nil {
 		if !s.available(a.Harness) {

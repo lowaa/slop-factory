@@ -347,7 +347,7 @@ func (tr *ticketRoutes) update(r *control.Request, in *api.TicketChange) (*api.T
 	ch, spec := ticketChangeFrom(in)
 	t, err := tr.applyTicketChange(r, ticketID(r), ch, spec)
 	if err != nil {
-		return nil, err
+		return nil, tellDependents(err)
 	}
 	if tr.notify != nil && r.By.IsUser() {
 		tr.notify.NoticeChange(r.Context(), r.By, t.ID, changeSummary(ch))
