@@ -73,7 +73,7 @@ func (m *machine) unit(t *testing.T) string {
 func ready(t *testing.T, m *machine) (path string) {
 	t.Helper()
 	stub := speechtest.New(t)
-	return runs(t, m, cli.Registry(), speechtest.YAML(openaispeech.Name, stub, stub))
+	return runs(t, m, cli.Registry(t.TempDir()), speechtest.YAML(openaispeech.Name, stub, stub))
 }
 
 // runs has m run a service with registry's providers and yaml's config, whose
@@ -291,7 +291,7 @@ func TestStartedButNotReady(t *testing.T) {
 func TestWaitingForAProvider(t *testing.T) {
 	stub := speechtest.New(t)
 	load := make(chan struct{})
-	registry := cli.Registry()
+	registry := cli.Registry(t.TempDir())
 	usual := registry[openaispeech.Name]
 	late := *usual
 	late.New = func(ctx context.Context, p *config.Profile) (provider.Provider, error) {
