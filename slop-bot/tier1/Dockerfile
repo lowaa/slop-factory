@@ -6,10 +6,11 @@
 # Build context is the repo root: slop-bot depends on harness and ticketing
 # through go.work, not tagged releases, so their source has to be in the
 # context.
-# Docker Official Images from AWS's mirror of them (the same digests):
-# Docker Hub limits and at times refuses anonymous pulls from CI's shared
-# addresses.
-FROM public.ecr.aws/docker/library/golang:1.27.5-bookworm AS test
+# Docker Official Images from whichever registry serves them
+# (dev-tools/ci/docker_lib.sh's docker_build picks LIBRARY): each refuses
+# anonymous pulls from CI's shared addresses at times.
+ARG LIBRARY=mirror.gcr.io/library
+FROM ${LIBRARY}/golang:1.27.5-bookworm AS test
 
 # gcc comes with the golang image (for -race); procps because tests signal
 # and inspect processes.

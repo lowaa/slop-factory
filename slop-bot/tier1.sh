@@ -33,17 +33,11 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 # Image builds resolve the base image and modules over the network, and a
-# registry timeout there is not a test failure: retry the build, never the tests.
-build() {
-  local attempt
-  for attempt in 1 2 3; do
-    docker build --iidfile "${WORK}/image.iid" -f slop-bot/tier1/Dockerfile . && return 0
-    echo "tier1.sh: build failed (attempt ${attempt}/3)" >&2
-    sleep $((attempt * 10))
-  done
-  return 1
-}
-build
+# registry refusing or timing out there is not a test failure: docker_build
+# retries the build, from another registry, and nothing retries the tests.
+# shellcheck source=SCRIPTDIR/../dev-tools/ci/docker_lib.sh
+. dev-tools/ci/docker_lib.sh
+docker_build --iidfile "${WORK}/image.iid" -f slop-bot/tier1/Dockerfile .
 # Run by the ID this build produced, not a tag: a concurrent run on the same
 # daemon would retag a shared name between the build and the run.
 IMAGE="$(cat "${WORK}/image.iid")"

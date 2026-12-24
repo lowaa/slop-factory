@@ -5,10 +5,11 @@
 # One npm ci, in deps, shared by both test stages: unit runs on it as is,
 # and storybook copies it onto the browser image. Both are Debian (glibc),
 # so the native binaries some packages ship carry across the switch.
-# Docker Official Images from AWS's mirror of them (the same digests):
-# Docker Hub limits and at times refuses anonymous pulls from CI's shared
-# addresses.
-FROM public.ecr.aws/docker/library/node:22-bookworm-slim AS deps
+# Docker Official Images from whichever registry serves them
+# (dev-tools/ci/docker_lib.sh's docker_build picks LIBRARY): each refuses
+# anonymous pulls from CI's shared addresses at times.
+ARG LIBRARY=mirror.gcr.io/library
+FROM ${LIBRARY}/node:22-bookworm-slim AS deps
 
 # storybook's browser comes from ci-playwright; nothing here needs one.
 ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
