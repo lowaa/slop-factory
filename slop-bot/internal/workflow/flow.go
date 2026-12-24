@@ -569,6 +569,19 @@ func (m *Engine) retryEntries(ctx context.Context, entries []*state.WorkflowJour
 	return pending
 }
 
+func (m *Engine) retryChildOnParentHost(ctx context.Context, id ident.TicketID) {
+	rows, err := m.tickets.ListWorkflows(ctx, false)
+	if err != nil {
+		return
+	}
+	for _, rwf := range rows {
+		if rwf.Ticket == id {
+			m.deliverChildLeadMessages(ctx, rwf)
+			return
+		}
+	}
+}
+
 // RetryTicket retries the journal entries for one ticket. It is called when
 // a ticket event arrives, so a close/cancel refused while the ticket was in
 // discussion runs once the person resolves the discussion.
@@ -594,14 +607,7 @@ func (m *Engine) RetryTicket(ctx context.Context, id ident.TicketID) {
 	}
 	owned, err := m.owns(ctx, id, false)
 	if err != nil || !owned {
-		if rows, rErr := m.tickets.ListWorkflows(ctx, false); rErr == nil {
-			for _, rwf := range rows {
-				if rwf.Ticket == id {
-					m.deliverChildLeadMessages(ctx, rwf)
-					break
-				}
-			}
-		}
+		m.retryChildOnParentHost(ctx, id)
 		return
 	}
 	wf, err := m.Of(ctx, id)

@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -73,6 +74,8 @@ func TestWorkflowForAndStartedWorkReadFreshRows(t *testing.T) {
 	})
 	_, _, err := f.mgr.WorkflowForForTest(ctx, rows, tk)
 	assert.ErrorIs(t, err, boom)
+	_, _, err = f.mgr.WorkflowForForTest(ctx, nil, tk)
+	assert.ErrorIs(t, err, boom)
 	f.restartWith(func() {
 		f.racing.TicketingSystem = listFailTickets{TicketingSystem: base, noRow: true, ensureErr: boom}
 	})
@@ -87,4 +90,16 @@ func TestWorkflowForAndStartedWorkReadFreshRows(t *testing.T) {
 	})
 	assert.NoError(t, err)
 	assert.False(t, f.mgr.TicketStartedWorkForTest(ctx, &teamflow.Rows{}, &tickets.Ticket{ID: real.ID, Status: tickets.StatusOpen}))
+}
+
+func TestWorkflowMessageRoleAndEmptyPRs(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, rolePoolCfg)
+	wf := &tickets.Workflow{Ticket: "1", Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Dev: "dev"}}
+	assert.Equal(t, "", f.mgr.WorkflowMessageRole(nil, tickets.WorkflowMessage{}))
+	assert.Equal(t, "", f.mgr.WorkflowMessageRole(wf, tickets.WorkflowMessage{Kind: "outbox"}))
+	assert.NotEmpty(t, f.mgr.WorkflowMessageRole(wf, tickets.WorkflowMessage{Stage: tickets.StageDevWorking}))
+	open := map[string]string{}
+	agents.AddWorkflowPRsForTest(open, &tickets.Workflow{Ctx: tickets.WorkflowCtx{PRs: []tickets.PullRequest{{}, {ID: "p", Head: "h"}}}})
+	assert.Equal(t, map[string]string{"p": "h"}, open)
 }

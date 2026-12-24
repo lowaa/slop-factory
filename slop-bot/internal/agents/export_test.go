@@ -270,3 +270,5 @@ func (m *Manager) WorkflowForForTest(ctx context.Context, rows *teamflow.Rows, t
 func (m *Manager) TicketStartedWorkForTest(ctx context.Context, rows *teamflow.Rows, t *tickets.Ticket) bool {
 	return m.ticketStartedWork(ctx, rows, t)
 }
+
+func AddWorkflowPRsForTest(open map[string]string, wf *tickets.Workflow) { addWorkflowPRs(open, wf) }
