@@ -197,9 +197,12 @@ const (
 	OutcomeKept     = "kept unverified"
 )
 
-// Dropper forgets a review link that isn't its ticket's (state.Reviews).
-type Dropper interface {
+// Unproven is the review links not yet shown to be their tickets'
+// (state.Reviews). Verify and Drop change a link only if it is still the
+// one read, unverified: false when it changed meanwhile.
+type Unproven interface {
 	Unverified(ctx context.Context) ([]state.Review, error)
+	Verify(ctx context.Context, r *state.Review) (bool, error)
 	Drop(ctx context.Context, r *state.Review, why string) (bool, error)
 }
 
@@ -209,7 +212,7 @@ type Dropper interface {
 // one the evidence can't settle is kept, unverified, which nothing acts on.
 // A finished ticket's are history, and left alone. What the forge or git
 // couldn't be asked is kept, to be checked again next time.
-func (s *Service) Recheck(ctx context.Context, d Dropper, live func(ident.TicketID) bool) ([]Rechecked, error) {
+func (s *Service) Recheck(ctx context.Context, d Unproven, live func(ident.TicketID) bool) ([]Rechecked, error) {
 	rows, err := d.Unverified(ctx)
 	if err != nil {
 		return nil, err
@@ -224,11 +227,13 @@ func (s *Service) Recheck(ctx context.Context, d Dropper, live func(ident.Ticket
 		j := s.recheckOne(ctx, &row)
 		switch j.verdict {
 		case ours:
-			row.Verified = true
-			if err := s.o.Store.Put(ctx, &row); err != nil {
+			verified, err := d.Verify(ctx, &row)
+			if err != nil {
 				return out, err
 			}
-			res.Outcome = OutcomeVerified
+			if verified {
+				res.Outcome = OutcomeVerified
+			}
 		case notOurs:
 			dropped, err := d.Drop(ctx, &row, j.why)
 			if err != nil {

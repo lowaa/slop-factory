@@ -133,6 +133,39 @@ func TestAReviewVerifiedMeanwhileIsNotDropped(t *testing.T) {
 	assert.Empty(t, gone)
 }
 
+// Verify marks only the link it was given, and only while it is unverified:
+// one replaced since it was read is left as the replacement made it.
+func TestVerifyingAReviewMarksOnlyTheLinkRead(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	r := state.Review{Ticket: "7", Repo: "app", URL: "https://f/app/3", Number: 3, State: "open", Branch: "b", Head: "h1"}
+	putUnverified(t, f, r)
+
+	verified, err := f.Reviews.Verify(ctx, &r)
+	require.NoError(t, err)
+	assert.True(t, verified)
+	got, err := f.Reviews.ForTicket(ctx, "7")
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.True(t, got[0].Verified)
+	assert.Equal(t, "h1", got[0].Head, "only the mark changes")
+
+	verified, err = f.Reviews.Verify(ctx, &r)
+	require.NoError(t, err)
+	assert.False(t, verified, "already verified")
+
+	putUnverified(t, f, state.Review{Ticket: "7", Repo: "app", URL: "https://f/app/4", Number: 4, State: "open", Branch: "b"})
+	verified, err = f.Reviews.Verify(ctx, &r)
+	require.NoError(t, err)
+	assert.False(t, verified, "the link was replaced")
+	got, err = f.Reviews.ForTicket(ctx, "7")
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, "https://f/app/4", got[0].URL)
+	assert.False(t, got[0].Verified)
+}
+
 func TestDroppingReviewsReportsWhatFailed(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -154,4 +187,6 @@ func TestDroppingReviewsReportsWhatFailed(t *testing.T) {
 	assert.ErrorContains(t, err, "state: reading unverified reviews")
 	_, err = f.Reviews.Drop(ctx, &r, "why")
 	assert.ErrorContains(t, err, "state: dropping")
+	_, err = f.Reviews.Verify(ctx, &r)
+	assert.ErrorContains(t, err, "state: verifying ticket 7's review https://f/app/3")
 }

@@ -111,6 +111,27 @@ func (s *Reviews) Unverified(ctx context.Context) ([]Review, error) {
 	return out, nil
 }
 
+// Verify marks r verified, if it is still its ticket's unverified link:
+// false when the link changed meanwhile, so a judgement of an old link
+// never overwrites a newer one.
+func (s *Reviews) Verify(ctx context.Context, r *Review) (bool, error) {
+	var verified bool
+	err := s.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		res, err := tx.NewUpdate().Model((*reviewRow)(nil)).Set("verified = 1").Where("ticket_id = ?", string(r.Ticket)).
+			Where("repo = ?", r.Repo).Where("url = ?", r.URL).Where("verified = 0").Exec(ctx)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		verified = n > 0
+		return err
+	})
+	if err != nil {
+		return false, fmt.Errorf("state: verifying ticket %s's review %s: %w", r.Ticket, r.URL, err)
+	}
+	return verified, nil
+}
+
 // DroppedReview is a review link dropped as not its ticket's.
 type DroppedReview struct {
 	Review

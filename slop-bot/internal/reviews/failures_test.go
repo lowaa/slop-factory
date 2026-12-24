@@ -207,24 +207,32 @@ func TestBranchReviewsSkipsABlankBranch(t *testing.T) {
 	assert.Equal(t, []string{"slop-bot/t7/work"}, found)
 }
 
-// dropper is a state.Reviews whose reads or drops fail as the test says.
+// dropper is a state.Reviews whose reads, verifies or drops fail as the
+// test says.
 type dropper struct {
-	reviews.Dropper
-	unverified, drop error
+	reviews.Unproven
+	unverified, verify, drop error
 }
 
 func (d dropper) Unverified(ctx context.Context) ([]state.Review, error) {
 	if d.unverified != nil {
 		return nil, d.unverified
 	}
-	return d.Dropper.Unverified(ctx)
+	return d.Unproven.Unverified(ctx)
+}
+
+func (d dropper) Verify(ctx context.Context, r *state.Review) (bool, error) {
+	if d.verify != nil {
+		return false, d.verify
+	}
+	return d.Unproven.Verify(ctx, r)
 }
 
 func (d dropper) Drop(ctx context.Context, r *state.Review, why string) (bool, error) {
 	if d.drop != nil {
 		return false, d.drop
 	}
-	return d.Dropper.Drop(ctx, r, why)
+	return d.Unproven.Drop(ctx, r, why)
 }
 
 func TestRecheckStopsWhenTheStoreFails(t *testing.T) {
@@ -236,15 +244,14 @@ func TestRecheckStopsWhenTheStoreFails(t *testing.T) {
 	ff.byURL[otherPR] = headed(51, otherPR, "slop-bot/t6/work", f.clone.own)
 	require.NoError(t, f.store.Put(t.Context(), &state.Review{Ticket: "5", Repo: "app", URL: ownPR, Number: 50, State: "open", Branch: "slop-bot/t5/work"}))
 
-	_, err := f.svc.Recheck(t.Context(), dropper{Dropper: f.store, unverified: errBroken}, live)
+	_, err := f.svc.Recheck(t.Context(), dropper{Unproven: f.store, unverified: errBroken}, live)
 	require.ErrorIs(t, err, errBroken, "the unverified links can't be read")
 
-	broken := f.serviceOver(t, fakeForges{ff}, func(o *reviews.Options) { o.Store = failingStore{} })
-	_, err = broken.Recheck(t.Context(), f.store, live)
-	require.Error(t, err, "a link shown to be the ticket's can't be marked so")
+	_, err = f.svc.Recheck(t.Context(), dropper{Unproven: f.store, verify: errBroken}, live)
+	require.ErrorIs(t, err, errBroken, "a link shown to be the ticket's can't be marked so")
 
 	require.NoError(t, f.store.Put(t.Context(), &state.Review{Ticket: "5", Repo: "app", URL: otherPR, Number: 51, State: "open", Branch: "slop-bot/t6/work"}))
-	_, err = f.svc.Recheck(t.Context(), dropper{Dropper: f.store, drop: errBroken}, live)
+	_, err = f.svc.Recheck(t.Context(), dropper{Unproven: f.store, drop: errBroken}, live)
 	require.ErrorIs(t, err, errBroken, "a link that isn't the ticket's can't be dropped")
 }
 
@@ -258,4 +265,38 @@ func TestRecheckKeepsALinkOfARepoWhoseForgeCantBeTold(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, done, 1)
 	assert.Equal(t, reviews.OutcomeKept, done[0].Outcome)
+}
+
+// staleRead is a state.Reviews whose unverified links are as they were
+// read before a refresh replaced one.
+type staleRead struct {
+	reviews.Unproven
+	rows []state.Review
+}
+
+func (s staleRead) Unverified(context.Context) ([]state.Review, error) { return s.rows, nil }
+
+// A refresh that links the repo's newer PR while a recheck is asking the
+// forge about the old one: the recheck's verdict on the old link mustn't
+// write it back over the new one.
+func TestRecheckLeavesALinkReplacedMeanwhile(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	ff := &fakeForge{byURL: map[string]*forge.Review{}}
+	f := newEvidenceFixture(t, ff)
+	ff.byURL[ownPR] = headed(50, ownPR, "slop-bot/t5/work", f.clone.own)
+	require.NoError(t, f.store.Put(ctx, &state.Review{Ticket: "5", Repo: "app", URL: ownPR, Number: 50, State: "open", Branch: "slop-bot/t5/work"}))
+	read, err := f.store.Unverified(ctx)
+	require.NoError(t, err)
+	newer := &state.Review{Ticket: "5", Repo: "app", URL: mainPR, Number: 52, State: "open", Branch: "slop-bot/t5/work", Verified: true}
+	require.NoError(t, f.store.Put(ctx, newer))
+
+	done, err := f.svc.Recheck(ctx, staleRead{Unproven: f.store, rows: read}, func(ident.TicketID) bool { return true })
+	require.NoError(t, err)
+	require.Len(t, done, 1)
+	assert.Equal(t, reviews.OutcomeKept, done[0].Outcome, "the link judged is no longer there to verify")
+	got, err := f.store.ForTicket(ctx, "5")
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, mainPR, got[0].URL, "the newer link stands")
 }
