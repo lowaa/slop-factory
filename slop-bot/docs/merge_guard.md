@@ -42,7 +42,8 @@ guarded; see [Per harness](#per-harness) for what each leaves open.
    of anything else. A pull request no link is of yet (the agent's second,
    opened a moment ago) is asked about on the spot, by the same evidence
    as any link, and linked if it is the ticket's; it is refused if it
-   isn't, or if the forge can't be asked within a few seconds, and the
+   isn't, or if the forge can't be asked within 7 seconds for the whole
+   command (below the hook's wait on the daemon), and the
    refusal says which, and what the agent can do. The guard tells which pull
    request a command merges from its URL, its number (in the repository
    `-R` names, or else the one the command runs in), its branch, or, with

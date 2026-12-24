@@ -21,14 +21,17 @@ const secondPR = "https://github.com/o/app/pull/5"
 
 // fakeProver answers what the test gives it and records what it was asked.
 type fakeProver struct {
-	rv    *state.Review
-	err   error
-	block bool
-	asked []mergeguard.Target
+	rv        *state.Review
+	err       error
+	block     bool
+	asked     []mergeguard.Target
+	deadlines []time.Time
 }
 
 func (p *fakeProver) Prove(ctx context.Context, _ ident.TicketID, t *mergeguard.Target) (*state.Review, error) {
 	p.asked = append(p.asked, *t)
+	d, _ := ctx.Deadline()
+	p.deadlines = append(p.deadlines, d)
 	if p.block {
 		<-ctx.Done()
 		return nil, ctx.Err()
@@ -106,4 +109,21 @@ func TestTheGuardAsksNothingOfALinkedPullRequest(t *testing.T) {
 	v := guardProving(auto, &fakeGrants{}, p).Check(context.Background(), agent, shell("gh pr merge 3"))
 	assert.True(t, v.Allow, v.Reason)
 	assert.Empty(t, p.asked)
+}
+
+// One command's proving is bounded as a whole, not per pull request, so a
+// slow forge can't hold the hook past its own wait.
+func TestTheGuardBoundsACommandsProvingTogether(t *testing.T) {
+	t.Parallel()
+	auto := &tickets.Ticket{ID: "7", Status: tickets.StatusInProgress, AutoMerge: true}
+	p := &fakeProver{rv: &state.Review{Ticket: "7", Repo: "app", URL: secondPR, Number: 5, Verified: true}}
+	g := mergeguard.New(&mergeguard.Options{
+		Classifier: mergeguard.NewClassifier(inClone()), Tickets: &fakeTickets{t: auto}, Grants: &fakeGrants{}, Links: ticketLinks(),
+		Prover: p, Logger: slog.New(slog.DiscardHandler),
+	})
+	v := g.Check(context.Background(), agent, shell("gh pr merge 5 && gh pr merge 6"))
+	require.True(t, v.Allow, v.Reason)
+	require.Len(t, p.deadlines, 2)
+	assert.False(t, p.deadlines[0].IsZero())
+	assert.Equal(t, p.deadlines[0], p.deadlines[1], "both pull requests share one deadline")
 }

@@ -45,9 +45,11 @@ type Prover interface {
 	Prove(ctx context.Context, ticket ident.TicketID, t *Target) (*state.Review, error)
 }
 
-// DefaultProveTimeout bounds asking the forge about a pull request while
-// the agent's command waits on the guard.
-const DefaultProveTimeout = 15 * time.Second
+// DefaultProveTimeout bounds asking the forge about all of one command's
+// pull requests together. The agent's hook waits only so long on the
+// daemon before deciding alone, so it must stay below that wait (a test in
+// cli holds it there): past it, the agent would be told the wrong thing.
+const DefaultProveTimeout = 7 * time.Second
 
 // Options configures a Guard.
 type Options struct {
@@ -64,7 +66,8 @@ type Options struct {
 	// Prover, when set, is asked about a pull request a merge names that
 	// isn't linked to the ticket yet.
 	Prover Prover
-	// ProveTimeout bounds each Prover call; DefaultProveTimeout when 0.
+	// ProveTimeout bounds one command's Prover calls together;
+	// DefaultProveTimeout when 0.
 	ProveTimeout time.Duration
 	Logger       *slog.Logger
 }
@@ -215,6 +218,12 @@ func (g *Guard) targets(ctx context.Context, ticket ident.TicketID, f *Finding) 
 	if len(f.Targets) == 0 {
 		return nil, &held{why: "the guard can't tell which pull request it merges", unknown: true}
 	}
+	timeout := g.opts.ProveTimeout
+	if timeout <= 0 {
+		timeout = DefaultProveTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
 	var prs []string
 	for _, t := range f.Targets {
 		if t.Unknown != "" {
@@ -233,19 +242,14 @@ func (g *Guard) targets(ctx context.Context, ticket ident.TicketID, f *Finding) 
 	return prs, nil
 }
 
-// prove asks the Prover about t, a pull request no link of ticket's is of.
+// prove asks the Prover about t, a pull request no link of ticket's is of,
+// within ctx's bound for the whole command.
 func (g *Guard) prove(ctx context.Context, ticket ident.TicketID, t *Target) (string, *held) {
 	notLinked := fmt.Sprintf("it merges a pull request slop-bot doesn't link to ticket %s", ticket)
 	if g.opts.Prover == nil {
 		return "", &held{why: notLinked, unasked: true}
 	}
-	timeout := g.opts.ProveTimeout
-	if timeout <= 0 {
-		timeout = DefaultProveTimeout
-	}
-	pctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	rv, err := g.opts.Prover.Prove(pctx, ticket, t)
+	rv, err := g.opts.Prover.Prove(ctx, ticket, t)
 	switch {
 	case errors.Is(err, ErrNotTicketsPR):
 		return "", &held{why: notLinked + ", and the forge shows it isn't this ticket's (" + err.Error() + ")"}
