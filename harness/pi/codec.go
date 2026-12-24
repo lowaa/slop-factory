@@ -23,9 +23,11 @@ import (
 const handshakeID = "slop-bot-handshake"
 
 // DefaultPromptTimeout is how long pi gets to answer a prompt (its response
-// record) before the session is treated as broken and killed. pi answers
-// from its own event loop before any model work, so a slow local model start
-// is not an unanswered prompt and must not be killed.
+// record) before the session is treated as broken and killed. pi's answer is
+// its event-loop preflight, not model work, so a slow local-model start is
+// not an unanswered prompt. While pi is compacting first the timer is
+// suspended and a full fresh bound starts when compaction ends; a compaction
+// that never ends is not bounded by this timer.
 const DefaultPromptTimeout = 60 * time.Second
 
 // ErrEmptySession is a resume that found no conversation: pi made a new,
@@ -59,42 +61,34 @@ type codec struct {
 	// commands' and a rejected one can be held (Wire.Hold). promptOrder is
 	// those ids in Send order, for Undelivered. A prompt whose answer doesn't
 	// arrive in promptTimeout stays marked expired and fails the session.
+	// compacting suspends every pending prompt's timer: pi may compact before
+	// it answers, and a fresh full bound starts when compaction ends. Guarded
+	// by mu because Send and Restored also read it.
 	prompts     map[string]*pendingPrompt
 	promptOrder []string
+	compacting  bool
 
 	// The rest is touched only by Decode, which rpcdriver calls from a single
 	// goroutine.
 	// inRun is pi's run, from agent_start to agent_settled, during which a
 	// refused prompt is pi being busy rather than failing.
-	inRun      bool
-	compacting bool
-	usage      *harness.Usage
+	inRun bool
+	usage *harness.Usage
 	// failure is the run's last model error, cleared when a later request
 	// succeeds (a retry), and reported if the run ends on it.
 	failure string
 }
 
 // pendingPrompt is a prompt awaiting pi's response, with the timer that
-// fails the session if the response doesn't come.
+// fails the session if the response doesn't come. timer and done are the
+// current arm, nil while suspended for a compaction or not yet armed.
 type pendingPrompt struct {
-	msg     *harness.Message
-	done    chan struct{}
-	timer   clock.Ticker
-	stopOne sync.Once
+	msg   *harness.Message
+	done  chan struct{}
+	timer clock.Ticker
 	// expired is set when the response timed out; guarded by codec.mu. The
 	// message stays unanswered for Undelivered and a late response is ignored.
 	expired bool
-}
-
-func (p *pendingPrompt) stop() {
-	p.stopOne.Do(func() {
-		if p.timer != nil {
-			p.timer.Stop()
-		}
-		if p.done != nil {
-			close(p.done)
-		}
-	})
 }
 
 // newCodec is pi's codec for session id. answered, Harness.answered, is
@@ -250,39 +244,72 @@ func (c *codec) Send(_ context.Context, w *rpcdriver.Wire, msg *harness.Message,
 			images = append(images, imageInput{Type: "image", MediaType: f.MediaType, Data: f.Data})
 		}
 	}
-	c.armPrompt(id, p, w)
+	c.armPromptLocked(id, p, w)
 	if err := rpcdriver.WriteJSON(w, command{Images: images, ID: id, Type: "prompt", Message: msg.Text, StreamingBehavior: "steer"}, msg); err != nil {
-		p.stop()
 		c.forgetPromptLocked(id)
 		return err
 	}
 	return nil
 }
 
-// armPrompt starts p's response timer. It runs under c.mu.
-func (c *codec) armPrompt(id string, p *pendingPrompt, w *rpcdriver.Wire) {
+// armPromptLocked starts p's response timer unless pi is compacting, which
+// suspends it until compaction_end. It runs under c.mu.
+func (c *codec) armPromptLocked(id string, p *pendingPrompt, w *rpcdriver.Wire) {
+	if c.compacting || p.expired || p.timer != nil {
+		return
+	}
 	p.done = make(chan struct{})
 	p.timer = c.clock.NewTicker(c.promptTimeout)
-	go c.watchPrompt(id, p, w, c.promptTimeout)
+	go c.watchPrompt(id, p, w, p.timer, p.done, c.promptTimeout)
+}
+
+// suspendPromptLocked stops p's response timer and wakes its watcher. It runs
+// under c.mu.
+func (c *codec) suspendPromptLocked(p *pendingPrompt) {
+	if p.timer != nil {
+		p.timer.Stop()
+		p.timer = nil
+	}
+	if p.done != nil {
+		close(p.done)
+		p.done = nil
+	}
+}
+
+// compactionStart suspends every pending prompt's timer: pi compacts before
+// answering a prompt, so the answer bound must wait until compaction ends.
+func (c *codec) compactionStart() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.compacting = true
+	for _, id := range c.promptOrder {
+		if p := c.prompts[id]; p != nil {
+			c.suspendPromptLocked(p)
+		}
+	}
 }
 
 // Restored implements rpcdriver.WireRestorer: a prompt carried over a
 // handoff was awaiting an answer with no timer, so arm it on the new wire.
 // The bound starts again from the handoff: the snapshot carries no send time,
-// so a prompt that was already waiting gets a full promptTimeout.
+// so a prompt that was already waiting gets a full promptTimeout. If the
+// handoff was mid-compaction the timer stays suspended until compaction ends.
 func (c *codec) Restored(w *rpcdriver.Wire) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, id := range c.promptOrder {
 		if p := c.prompts[id]; p != nil && !p.expired && p.timer == nil {
-			c.armPrompt(id, p, w)
+			c.armPromptLocked(id, p, w)
 		}
 	}
 }
 
-// forgetPromptLocked removes id from the pending prompts and their order.
-// It runs under c.mu.
+// forgetPromptLocked removes id from the pending prompts and their order,
+// stopping its timer. It runs under c.mu.
 func (c *codec) forgetPromptLocked(id string) {
+	if p := c.prompts[id]; p != nil {
+		c.suspendPromptLocked(p)
+	}
 	delete(c.prompts, id)
 	for i, got := range c.promptOrder {
 		if got == id {
@@ -310,30 +337,34 @@ func (c *codec) Unanswered() []*harness.Message {
 // timeout: pi has read the request but never sent its response, so it is
 // stuck and no record will come. rpcdriver kills it and reports its exit,
 // which slop-bot recovers from; the prompt stays unanswered so the message
-// is sent again on the new session. The ticker is stopped when the response
-// arrives (pendingPrompt.stop) or the wire ends.
-func (c *codec) watchPrompt(id string, p *pendingPrompt, w *rpcdriver.Wire, timeout time.Duration) {
-	defer p.timer.Stop()
+// is sent again on the new session. The timer is stopped when the response
+// arrives (forgetPromptLocked), suspended for a compaction (compactionStart)
+// or when the wire ends.
+func (c *codec) watchPrompt(id string, p *pendingPrompt, w *rpcdriver.Wire, timer clock.Ticker, done <-chan struct{}, timeout time.Duration) {
+	defer timer.Stop()
 	select {
-	case <-p.done:
+	case <-done:
 		return
 	case <-w.Done():
 		return
-	case <-p.timer.C():
+	case <-timer.C():
 	}
 	// Marking the prompt expired and failing the session are one step, so a
 	// handoff either carries the prompt (and the adopter re-arms it) or sees
 	// it unanswered in a session that is going away: never one without the
-	// other.
+	// other. A timer suspended or re-armed for a compaction is stale and must
+	// not expire the prompt.
 	expired := false
 	w.FatalStep(func() error {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		cur, awaiting := c.prompts[id]
-		if !awaiting || cur != p || p.expired {
+		if !awaiting || cur != p || p.expired || c.compacting || p.timer != timer || p.done != done {
 			return nil
 		}
 		p.expired = true
+		p.timer = nil
+		p.done = nil
 		expired = true
 		return fmt.Errorf("%w: pi did not answer prompt %s within %s", rpcdriver.ErrFatal, id, timeout)
 	})
@@ -463,7 +494,7 @@ func (c *codec) decode(line []byte, w *rpcdriver.Wire) ([]harness.Event, error) 
 			c.failure = r.FinalError
 		}
 	case "compaction_start":
-		c.compacting = true
+		c.compactionStart()
 	case "compaction_end":
 		return c.compactionEnd(&r, w), nil
 	case "extension_ui_request":
@@ -533,7 +564,14 @@ func (c *codec) decodeMessageEnd(r *record) ([]harness.Event, error) {
 }
 
 func (c *codec) compactionEnd(r *record, w *rpcdriver.Wire) []harness.Event {
+	c.mu.Lock()
 	c.compacting = false
+	for _, id := range c.promptOrder {
+		if p := c.prompts[id]; p != nil && !p.expired {
+			c.armPromptLocked(id, p, w)
+		}
+	}
+	c.mu.Unlock()
 	evs := c.compacted(r)
 	switch {
 	case !r.Aborted:
@@ -561,9 +599,9 @@ func (c *codec) response(r *record, w *rpcdriver.Wire) []harness.Event {
 		}
 		return nil
 	}
+	compacting := c.compacting
 	c.forgetPromptLocked(r.ID)
 	c.mu.Unlock()
-	p.stop()
 	msg := p.msg
 	var d disposition
 	_ = json.Unmarshal(r.Data, &d) // absent on failure
@@ -571,7 +609,7 @@ func (c *codec) response(r *record, w *rpcdriver.Wire) []harness.Event {
 		c.answered(msg.Text, d.Disposition)
 	}
 	switch {
-	case !r.Success && (c.inRun || c.compacting):
+	case !r.Success && (c.inRun || compacting):
 		c.log.Warn("pi: a message was rejected while pi was busy; holding it to send again", "err", r.Error)
 		w.Hold(msg)
 	case !r.Success:

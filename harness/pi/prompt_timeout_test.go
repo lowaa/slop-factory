@@ -157,7 +157,7 @@ func TestARestoredPromptGetsItsTimerOnTheNewWire(t *testing.T) {
 	require.NoError(t, err)
 	old.mu.Lock()
 	for _, p := range old.prompts {
-		p.stop() // the old conversation let the prompt go
+		old.suspendPromptLocked(p) // the old conversation let the prompt go
 	}
 	old.mu.Unlock()
 
@@ -260,7 +260,7 @@ func TestRestoredPromptsKeepTheirSendOrder(t *testing.T) {
 	require.NoError(t, err)
 	old.mu.Lock()
 	for _, p := range old.prompts {
-		p.stop()
+		old.suspendPromptLocked(p)
 	}
 	old.mu.Unlock()
 
@@ -277,4 +277,160 @@ func TestRestoredPromptsKeepTheirSendOrder(t *testing.T) {
 	assert.Zero(t, requestNumber("not-a-request"))
 	_, err = testCodec().Restore([]byte("{"))
 	require.Error(t, err)
+}
+
+// pi may compact before answering a prompt; the prompt timer is suspended
+// for the compaction and a fresh full bound starts when it ends.
+func TestACompactionSuspendsAndRestartsThePromptBound(t *testing.T) {
+	t.Parallel()
+	fake := newFakeClock()
+	c := fakeCodec(fake)
+	pc := startConvWith(t, c, fake)
+	cmd := pc.send("hello")
+	fake.BlockUntil(1)
+
+	pc.p.Write(compactStart)
+	testwait.Until(t, "the prompt timer to suspend for compaction", func() bool {
+		return fake.Waiters() == 0
+	})
+	fake.Advance(10 * time.Second)
+	c.mu.Lock()
+	p := c.prompts["slop-bot-1"]
+	require.NotNil(t, p)
+	assert.True(t, c.compacting)
+	assert.False(t, p.expired, "a healthy compaction does not expire the prompt")
+	c.mu.Unlock()
+
+	pc.p.Write(compactEnd)
+	testwait.Until(t, "the prompt timer to restart after compaction", func() bool {
+		return fake.Waiters() == 1
+	})
+	pc.answer(cmd, started)
+	pc.p.Write(agentStart, text("after compaction"), settled)
+	assert.Equal(t, harness.TurnStarted, pc.turn().Kind)
+	assert.Equal(t, "after compaction", pc.turn().Text)
+	end := pc.turn()
+	require.Equal(t, harness.TurnEnded, end.Kind)
+	assert.Equal(t, harness.TurnCompleted, end.Outcome)
+}
+
+// After compaction ends, an unanswered prompt gets one full fresh bound
+// (including an aborted compaction), then fails the session.
+func TestAPromptUnansweredAfterCompactionFailsOneFullBoundLater(t *testing.T) {
+	t.Parallel()
+	fake := newFakeClock()
+	c := fakeCodec(fake)
+	pc := startConvWith(t, c, fake)
+	pc.send("hello")
+	fake.BlockUntil(1)
+
+	pc.p.Write(compactStart)
+	testwait.Until(t, "the prompt timer to suspend for compaction", func() bool {
+		return fake.Waiters() == 0
+	})
+	fake.Advance(10 * time.Second)
+	pc.p.Write(compactAbort)
+	testwait.Until(t, "the prompt timer to restart after aborted compaction", func() bool {
+		return fake.Waiters() == 1
+	})
+
+	fake.Advance(999 * time.Millisecond)
+	c.mu.Lock()
+	assert.False(t, c.prompts["slop-bot-1"].expired, "the fresh bound has not elapsed yet")
+	c.mu.Unlock()
+	fake.Advance(time.Millisecond)
+	exited := pc.evs.Next(harness.Exited)
+	require.ErrorIs(t, exited.Err, rpcdriver.ErrFatal)
+	assert.Contains(t, exited.Err.Error(), "did not answer")
+	assert.Equal(t, []string{"hello"}, undelivered(pc))
+}
+
+// A prompt sent while pi is compacting starts with its timer suspended, and
+// gets its full bound only after compaction ends.
+func TestAPromptSentWhileCompactingStartsSuspended(t *testing.T) {
+	t.Parallel()
+	fake := newFakeClock()
+	c := fakeCodec(fake)
+	pc := startConvWith(t, c, fake)
+	pc.p.Write(compactStart)
+	testwait.Until(t, "pi to report compacting", func() bool {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return c.compacting
+	})
+
+	cmd := pc.send("during compaction")
+	assert.Zero(t, fake.Waiters(), "no timer is armed while pi is compacting")
+	fake.Advance(10 * time.Second)
+	c.mu.Lock()
+	assert.False(t, c.prompts["slop-bot-1"].expired)
+	c.mu.Unlock()
+
+	pc.p.Write(compactEnd)
+	testwait.Until(t, "the prompt timer to restart after compaction", func() bool {
+		return fake.Waiters() == 1
+	})
+	pc.answer(cmd, started)
+	pc.p.Write(agentStart, text("done"), settled)
+	assert.Equal(t, harness.TurnStarted, pc.turn().Kind)
+	assert.Equal(t, "done", pc.turn().Text)
+	end := pc.turn()
+	require.Equal(t, harness.TurnEnded, end.Kind)
+	assert.Equal(t, harness.TurnCompleted, end.Outcome)
+}
+
+// A handoff taken mid-compaction carries Compacting; the adopter keeps the
+// prompt timer suspended until compaction ends, then gets a full bound.
+func TestAHandoffMidCompactionDoesNotTimeOutTheAdopter(t *testing.T) {
+	t.Parallel()
+	fake := newFakeClock()
+	old := testCodec()
+	old.clock = fake
+	old.promptTimeout = time.Second
+	var sent bytes.Buffer
+	w := rpcdriver.NewWire(&sent)
+	msg := &harness.Message{Text: "carried"}
+	require.NoError(t, old.Send(t.Context(), w, msg, false))
+	fake.BlockUntil(1)
+	_, err := old.Decode([]byte(compactStart), w)
+	require.NoError(t, err)
+	assert.Zero(t, fake.Waiters(), "the old session suspended the timer")
+	state, err := old.Snapshot()
+	require.NoError(t, err)
+
+	h := &Harness{PromptTimeout: time.Second}
+	h.Logger = slog.New(slog.DiscardHandler)
+	h.Clock = fake
+	c := h.bareCodec()
+	_, err = c.Restore(state)
+	require.NoError(t, err)
+	fatal := make(chan error, 1)
+	w2 := rpcdriver.NewWire(&bytes.Buffer{})
+	w2.Observe(&rpcdriver.Observer{FatalStep: func(action func() error) {
+		if err := action(); err != nil {
+			fatal <- err
+		}
+	}})
+	c.Restored(w2)
+	assert.Zero(t, fake.Waiters(), "an adopted prompt stays suspended while compacting")
+	fake.Advance(10 * time.Second)
+	select {
+	case err := <-fatal:
+		t.Fatalf("adopter timed out mid-compaction: %v", err)
+	default:
+	}
+
+	_, err = c.Decode([]byte(compactEnd), w2)
+	require.NoError(t, err)
+	assert.Equal(t, 1, fake.Waiters(), "compaction_end gives the adopted prompt a full fresh bound")
+	fake.Advance(999 * time.Millisecond)
+	select {
+	case err := <-fatal:
+		t.Fatalf("adopter timed out before the fresh bound elapsed: %v", err)
+	default:
+	}
+	fake.Advance(time.Millisecond)
+	err = <-fatal
+	require.ErrorIs(t, err, rpcdriver.ErrFatal)
+	assert.Contains(t, err.Error(), "did not answer")
 }

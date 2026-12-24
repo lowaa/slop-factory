@@ -73,7 +73,9 @@ type Harness struct {
 	// PromptTimeout bounds how long pi takes to answer a prompt (its
 	// response record, before any model work) before the session is treated
 	// as broken: the process is killed, its exit reported and slop-bot
-	// recovers the agent. Zero uses DefaultPromptTimeout.
+	// recovers the agent. While pi is compacting before answering, the timer
+	// is suspended and a fresh full bound starts at compaction_end; a
+	// compaction that never ends has no bound. Zero uses DefaultPromptTimeout.
 	PromptTimeout time.Duration
 }
 

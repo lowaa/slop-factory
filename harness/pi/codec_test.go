@@ -385,7 +385,7 @@ func TestSendAlwaysPromptsWithSteerAndInterruptAborts(t *testing.T) {
 
 	c.mu.Lock()
 	for _, p := range c.prompts {
-		p.stop()
+		c.suspendPromptLocked(p)
 	}
 	c.mu.Unlock()
 }
@@ -495,7 +495,7 @@ func TestNativeImageInput(t *testing.T) {
 	require.NotContains(t, buf.String(), "ignored")
 	c.mu.Lock()
 	for _, p := range c.prompts {
-		p.stop()
+		c.suspendPromptLocked(p)
 	}
 	c.mu.Unlock()
 }

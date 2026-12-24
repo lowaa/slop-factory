@@ -43,7 +43,7 @@ func TestTheCodecsStateCarriesOverToABareCodec(t *testing.T) {
 	require.NoError(t, err)
 	old.mu.Lock()
 	for _, p := range old.prompts {
-		p.stop()
+		old.suspendPromptLocked(p)
 	}
 	old.mu.Unlock()
 
@@ -87,7 +87,7 @@ func TestACompactionOutsideARunCarriesOver(t *testing.T) {
 	require.NoError(t, err)
 	old.mu.Lock()
 	for _, p := range old.prompts {
-		p.stop()
+		old.suspendPromptLocked(p)
 	}
 	old.mu.Unlock()
 
