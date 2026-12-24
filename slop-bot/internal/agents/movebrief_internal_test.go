@@ -11,8 +11,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/harness/transcript"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
-	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -126,7 +126,7 @@ func TestMoveWithAnUnreadableStore(t *testing.T) {
 	ticket := &tickets.Ticket{ID: a.ticket}
 	_, err = m.movedFrom(ctx, ticket.ID)
 	require.Error(t, err)
-	require.Error(t, m.spawnAgent(ctx, ticket, state.PoolNormal))
+	require.Error(t, m.spawnAgent(ctx, nil, ticket, state.PoolNormal))
 	_, err = m.Move(ctx, ident.UserPrincipal(), &MoveRequest{Ticket: a.ticket, Spec: tickets.AgentSpec{Harness: "codex"}})
 	require.Error(t, err)
 	assert.NotErrorIs(t, err, ErrNoLiveAgent)

@@ -4,8 +4,8 @@ import (
 	"errors"
 	"time"
 
+	"github.com/lowaa/slop-factory/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 )
 
@@ -17,10 +17,15 @@ type Effect interface{ effect() }
 // TimerName names one of the machine's timers.
 type TimerName string
 
-// TimerRedeliver is the held-delivery retry.
-const TimerRedeliver TimerName = "redeliver"
+// The timers.
+const (
+	// TimerRedeliver is the held-delivery retry: RedeliverDue.
+	TimerRedeliver TimerName = "redeliver"
+	// TimerEmptyTurn is a turn's time to show it is one: EmptyTurnDue.
+	TimerEmptyTurn TimerName = "empty turn"
+)
 
-// StartTimer asks for RedeliverDue{Gen} at At. It is a time, not a wait,
+// StartTimer asks for the named timer's event, stamped Gen, at At. It is a time, not a wait,
 // so a clock that moves before the owner arms the timer moves it too: a
 // timer armed after its time is due at once.
 type StartTimer struct {
@@ -31,6 +36,16 @@ type StartTimer struct {
 
 // StopTimer asks for the named timer to be stopped.
 type StopTimer struct{ Name TimerName }
+
+// ForgetTurn asks the conversation Gen to forget the turn it reports, as
+// none is running (harness.TurnForgetter). One that can't, or that finds
+// the turn is one after all (a message went into it), is left be, and the
+// turn end it reports later is settled as any; for an interrupt, it is
+// interrupted as well, so a turn that was one still stops.
+type ForgetTurn struct {
+	Gen       int
+	Interrupt bool
+}
 
 // PumpConv asks for the conversation the agent was started with to be read,
 // its events stamped with Gen.
@@ -150,6 +165,8 @@ const (
 	NoticeUnblocked
 	NoticeRepos
 	NoticeLimitReset
+	// NoticeNetworkRetry is a turn cut off by the harness losing its API.
+	NoticeNetworkRetry
 	NoticeContinue
 	// NoticeTurnCut is a turn cut short because the host was being drained.
 	NoticeTurnCut
@@ -298,6 +315,7 @@ func (RunEnd) afterPublish()        {}
 func (StartTimer) effect()      {}
 func (StopTimer) effect()       {}
 func (PumpConv) effect()        {}
+func (ForgetTurn) effect()      {}
 func (LoadSettleFacts) effect() {}
 func (Deliver) effect()         {}
 func (Steer) effect()           {}

@@ -78,9 +78,10 @@ type State struct {
 	Concurrency      *Concurrency
 	MergeGrants      *MergeGrants
 	Reviews          *Reviews
+	ReviewBases      *ReviewBases
 	Debts            *Debts
-	Workflow         *WorkflowTickets
 	WorkflowSessions *WorkflowSessions
+	WorkflowJournal  *WorkflowJournal
 	IssueShares      *IssueShares
 	GitHubWatches    *GitHubWatches
 	Pruner           *Pruner
@@ -122,9 +123,10 @@ func New(db *sqlitex.DB, clk clock.Clock) *State {
 		Concurrency:      &Concurrency{db: db, clock: clk, events: events},
 		MergeGrants:      &MergeGrants{db: db, clock: clk},
 		Reviews:          &Reviews{db: db, clock: clk},
+		ReviewBases:      &ReviewBases{db: db},
 		Debts:            &Debts{db: db, clock: clk},
-		Workflow:         &WorkflowTickets{db: db, clock: clk},
 		WorkflowSessions: &WorkflowSessions{db: db, clock: clk},
+		WorkflowJournal:  &WorkflowJournal{db: db, clock: clk},
 		IssueShares:      &IssueShares{db: db, clock: clk},
 		GitHubWatches:    &GitHubWatches{db: db, messages: messages},
 		Pruner:           &Pruner{db: db, chunk: pruneChunk},

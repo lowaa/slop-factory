@@ -13,11 +13,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/go-server-kit/clock"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
+	"github.com/lowaa/slop-factory/harness"
+	"github.com/lowaa/slop-factory/harness/fake"
+	"github.com/lowaa/slop-factory/harness/transcript"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state/statetest"
-	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript/store"
 )
 

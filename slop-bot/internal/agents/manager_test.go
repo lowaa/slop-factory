@@ -22,19 +22,19 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/go-server-kit/clock"
+	"github.com/lowaa/slop-factory/harness"
+	"github.com/lowaa/slop-factory/harness/fake"
+	"github.com/lowaa/slop-factory/harness/fake/faketest"
+	"github.com/lowaa/slop-factory/harness/testwait"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/fileinput"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake/faketest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/liveconfig"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths/pathstest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
-	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript/store"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -269,6 +269,11 @@ func (c *hookedConversation) PendingPermissions() []string {
 	return nil
 }
 
+func (c *hookedConversation) ForgetTurn() bool {
+	f, ok := c.Conversation.(harness.TurnForgetter)
+	return ok && f.ForgetTurn()
+}
+
 func (c *hookedConversation) Undelivered() []*harness.Message {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -315,6 +320,10 @@ type recordingWorktrees struct {
 	beforeCleanup func()
 	// onDisk is what Scan finds.
 	onDisk []*worktree.Worktree
+	// head and ahead are what Describe reports for each worktree.
+	head        string
+	ahead       []string
+	describeErr error
 }
 
 type publishCall struct {
@@ -335,7 +344,15 @@ func (w *recordingWorktrees) Publish(_ context.Context, ticket ident.TicketID, w
 }
 
 func (w *recordingWorktrees) Describe(_ context.Context, wt *worktree.Worktree) (*worktree.Description, error) {
-	return &worktree.Description{Branch: "slop-bot/t" + string(wt.Ticket) + "/work", Base: "origin/main"}, nil
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.describeErr != nil {
+		return nil, w.describeErr
+	}
+	return &worktree.Description{
+		Branch: "slop-bot/t" + string(wt.Ticket) + "/work", Base: "origin/main",
+		Head: w.head, Ahead: w.ahead, AheadCount: len(w.ahead),
+	}, nil
 }
 
 func (w *recordingWorktrees) Scan(context.Context) ([]*worktree.Worktree, error) {
@@ -426,8 +443,12 @@ type racingTickets struct {
 	onGet       func()
 	onGetTicket ident.TicketID
 	// lost are tickets whose feed events are dropped, as a remote backend
-	// might lose them.
-	lost map[ident.TicketID]bool
+	// might lose them; unsent, kinds of event dropped, as a server too old
+	// to send them would; relabelled, tickets whose events come as another
+	// kind, as a newer server's would to this slop-bot.
+	lost       map[ident.TicketID]bool
+	unsent     map[tickets.EventKind]bool
+	relabelled map[ident.TicketID]tickets.EventKind
 	// gets counts each ticket's reads, once countGets starts it.
 	gets map[ident.TicketID]int
 	// claimErr, when set, refuses every claim, reporting it on claimed.
@@ -472,7 +493,28 @@ func (r *racingTickets) lose(ticket ident.TicketID) {
 	r.lost[ticket] = true
 }
 
-// Events is the backend's feed less the lost tickets' events. One forwarder
+// dontSend drops every event of kind from now on.
+func (r *racingTickets) dontSend(kind tickets.EventKind) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.unsent == nil {
+		r.unsent = map[tickets.EventKind]bool{}
+	}
+	r.unsent[kind] = true
+}
+
+// relabel sends ticket's events as kind from now on.
+func (r *racingTickets) relabel(ticket ident.TicketID, kind tickets.EventKind) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.relabelled == nil {
+		r.relabelled = map[ident.TicketID]tickets.EventKind{}
+	}
+	r.relabelled[ticket] = kind
+}
+
+// Events is the backend's feed less the lost tickets' events and the unsent
+// kinds, with the relabelled tickets' as their new kind. One forwarder
 // serves every manager the test starts, as the backend's one feed does.
 func (r *racingTickets) Events() <-chan tickets.TicketEvent {
 	r.eventsOnce.Do(func() {
@@ -482,7 +524,10 @@ func (r *racingTickets) Events() <-chan tickets.TicketEvent {
 			defer close(r.events)
 			for ev := range src {
 				r.mu.Lock()
-				lost := r.lost[ev.Ticket]
+				lost := r.lost[ev.Ticket] || r.unsent[ev.Kind]
+				if kind, ok := r.relabelled[ev.Ticket]; ok {
+					ev.Kind = kind
+				}
 				r.mu.Unlock()
 				if lost {
 					continue
@@ -1097,6 +1142,54 @@ func (f *fixture) startSettled(ticket ident.TicketID) *state.Agent {
 	return a
 }
 
+// passDuringKickOff has a scheduler pass come as each new agent's start is
+// about to send its kick-off, as one an event for its ticket can: the
+// ticket synced, the pass the sync asks for run, and the park of an agent
+// whose ticket isn't the user's landed before the kick-off goes.
+func (f *fixture) passDuringKickOff() {
+	f.t.Helper()
+	ctx := f.ctx()
+	var seen sync.Map
+	f.hooks.set(func(h *harnessHooks) {
+		h.send = func(_ context.Context, id ident.AgentID, _ *harness.Message) error {
+			if _, again := seen.LoadOrStore(id, true); !again {
+				f.passBefore(ctx, id)
+			}
+			return nil
+		}
+	})
+}
+
+// passBefore is passDuringKickOff's pass for agent id. It runs on the
+// start's goroutine, so it reports failures without stopping it.
+func (f *fixture) passBefore(ctx context.Context, id ident.AgentID) {
+	a, err := f.state.Agents.Get(ctx, id)
+	if !assert.NoError(f.t, err) {
+		return
+	}
+	tk, err := f.tickets.Get(ctx, a.Ticket)
+	if !assert.NoError(f.t, err) {
+		return
+	}
+	assert.NoError(f.t, f.mgr.Sync(ctx, tk.ID))
+	assert.NoError(f.t, f.mgr.SchedulerPass(ctx))
+	if tk.AssigneeID == "ada" {
+		return
+	}
+	for cursor := int64(0); ; {
+		evs, err := f.state.Events.Follow(ctx, cursor, 100)
+		if !assert.NoError(f.t, err, "waiting for agent %s's park", id) {
+			return
+		}
+		for i := range evs {
+			cursor = evs[i].Seq
+			if evs[i].Agent == id && string(evs[i].Type) == agents.EventParked {
+				return
+			}
+		}
+	}
+}
+
 // kickedOff reads the kick-off of ticket's new agent from s, and waits for
 // its start to settle.
 func (f *fixture) kickedOff(s *fake.Session, ticket ident.TicketID) *state.Agent {
@@ -1597,6 +1690,9 @@ func toldContaining(text string) func(*state.Event) bool {
 	}
 }
 
+// A GitHub issue given to someone else stops its agent, as any ticket does:
+// stopped, not ended, the ticket left open and still claimed here, so
+// assigning it back carries on here.
 func TestRemoteReassignmentStopsAgentWithoutClosingTicket(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "ticketing: {system: github}")
@@ -1605,14 +1701,20 @@ func TestRemoteReassignmentStopsAgentWithoutClosingTicket(t *testing.T) {
 	f.user(session)
 	f.do(session, fake.Command{Cmd: fake.CmdTurnStart})
 	f.await(agents.EventState, toState(state.StateRefining))
-	_, err := f.tickets.Assign(t.Context(), ident.UserPrincipal(), tk.ID, "grace")
+	a := f.agentFor(tk.ID)
+	f.assign(tk.ID, "grace")
+	_, err := session.Expect(f.ctx(), fake.RepInterrupt)
 	require.NoError(t, err)
-	f.await(agents.EventFinished, nil)
+	f.stopped(a.ID)
 	updated, err := f.tickets.Get(t.Context(), tk.ID)
 	require.NoError(t, err)
 	assert.Equal(t, tickets.UserID("grace"), updated.AssigneeID)
 	assert.False(t, updated.Status.Terminal())
-	assert.Empty(t, updated.ClaimedBy)
+	assert.Equal(t, machine, updated.ClaimedBy, "still this host's to carry on")
+	assert.Nil(t, f.agentFor(tk.ID).EndedAt)
+
+	f.assign(tk.ID, "ada")
+	assert.Equal(t, session.ID, f.session().ID)
 }
 
 func TestAManagerNeedsEachOfItsDependencies(t *testing.T) {

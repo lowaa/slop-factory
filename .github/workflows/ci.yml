@@ -40,10 +40,14 @@ jobs:
           # The merge commit a pull request's run checks out, and its
           # parents: affected.sh --merge compares with the first, the base.
           fetch-depth: 2
+      # Here, first, so two migrations with one number (or a LATEST behind
+      # the last) stop the whole run with a plain message, rather than as
+      # goose errors in every test that opens the database.
+      - run: dev-tools/ci/migrations.sh
       - id: affected
         env:
-          PROJECTS: dev-tools dev-tools/gate dev-tools/mutation dev-tools/quality js-components slop-bot slop-bot/web slop-review slop-tickets
-          GO_LIBRARIES: ticketing
+          PROJECTS: dev-tools dev-tools/gate dev-tools/mutation dev-tools/quality js-components slop-bot slop-bot/web slop-review slop-tickets slop-voice slop-voice/e2e
+          GO_LIBRARIES: harness ticketing
         run: |
           affected() { dev-tools/ci/affected.sh --merge --json "$@"; }
           read -ra projects <<< "${PROJECTS}"
@@ -72,6 +76,8 @@ jobs:
       # The API's schema: linted, generated and compatible with main's.
       - if: matrix.lib == 'ticketing'
         run: ticketing/api/check.sh
+      - if: matrix.lib == 'harness'
+        run: harness/quality.sh
 
   # The repo-wide linters (knip, jscpd, gopins, shellcheck, shfmt): what
   # `lint.sh --changed` runs beside the changed projects' runners, which
@@ -165,6 +171,41 @@ jobs:
       - run: slop-tickets/test.sh
       - run: slop-tickets/quality.sh
 
+  slop-voice:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'slop-voice')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          go: "true"
+          uv: "true"
+      - uses: ./.github/actions/slop_voice_onnx
+      - run: slop-voice/test.sh
+      - run: slop-voice/quality.sh
+
+  # Slop Voice's browser client against its server, with tones for a speech
+  # model.
+  slop-voice-e2e:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'slop-voice/e2e')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          go: "true"
+          npm-ci: root
+      - run: npx playwright install --with-deps chromium
+      - run: slop-voice/e2e/test.sh
+
   # slop-bot's lint and tests, and its quality ratchet, as two jobs on their
   # own runners: quality.sh runs the tests again for coverage, so serial
   # they'd take twice as long.
@@ -186,8 +227,8 @@ jobs:
       - run: slop-bot/test.sh
       - run: go test -tags cli_only ./slop-bot/internal/cli -run TestNoAppInCLIOnlyBuild
       - run: npx playwright install --with-deps chromium
-      - run: npm run test:e2e -w slop-bot/frontend
-      - run: npm run test:upgrade -w slop-bot/frontend
+      - run: npm run test:e2e -w slop-bot/web-console
+      - run: npm run test:upgrade -w slop-bot/web-console
 
   # The kanban UI (slop-bot/web): types, build and its browser tests, against
   # a mocked API.
@@ -324,6 +365,8 @@ jobs:
       - dev-tools
       - slop-review
       - slop-tickets
+      - slop-voice
+      - slop-voice-e2e
       - slop-bot
       - slop-bot-web
       - slop-bot-quality

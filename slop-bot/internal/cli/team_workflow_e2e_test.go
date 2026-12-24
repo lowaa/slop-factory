@@ -7,9 +7,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 )
 
 const teamWorkflowCfg = "user: ada\nharnesses: {claude-code: {}}\nworkflow: {enabled: true}\n"
@@ -41,7 +41,7 @@ func TestTheTeamWorkflowRunsFromEpicToClose(t *testing.T) {
 	e.h.ok(t, "ticket", "assign", filed.ID, "me")
 	dev := e.next("You are the dev for ticket " + filed.ID)
 	e.do(dev, fake.CmdTurnStart)
-	e.agentOnceStarted(dev, "review", "submit", "--pr", "https://example.test/pr/7", "--note", "form and route done")
+	e.agentOnceStarted(dev, "review", "submit", "--note", "form and route done, no PR for this one")
 	e.do(dev, fake.CmdTurnEnd)
 
 	reviewer := e.next("Review ticket " + filed.ID)
@@ -52,7 +52,7 @@ func TestTheTeamWorkflowRunsFromEpicToClose(t *testing.T) {
 	// The lead is woken to merge, and closes its child done.
 	woken, err := lead.Expect(e.ctx(), fake.RepUser)
 	require.NoError(t, err)
-	assert.Contains(t, woken.Text, filed.ID+" (Login form) is approved and ready to merge: https://example.test/pr/7")
+	assert.Contains(t, woken.Text, filed.ID+" (Login form) is approved and ready to merge")
 	e.do(lead, fake.CmdTurnStart)
 	closed := e.agentTicket(lead, "ticket", "set", filed.ID, "--status", "done", "--comment", "merged #7")
 	assert.Equal(t, "done", closed.Status)

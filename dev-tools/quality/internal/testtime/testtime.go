@@ -169,6 +169,10 @@ func (m *Metric) Compare(base, cur *Snapshot) *ratchet.Result {
 // moves it.
 func (m *Metric) Prune(base, _ *Snapshot) *Snapshot { return base }
 
+// Sync implements ratchet.Metric: test time has nothing per package to
+// record.
+func (m *Metric) Sync(base, _ *Snapshot) *Snapshot { return base }
+
 // Encode implements ratchet.Metric.
 func (m *Metric) Encode(s *Snapshot) ([]byte, error) {
 	c := *s

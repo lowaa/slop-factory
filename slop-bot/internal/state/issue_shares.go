@@ -36,33 +36,38 @@ type IssueShare struct {
 	// Withheld is a later title that wasn't published.
 	Withheld string
 	// Problem is why the last try failed.
-	Problem   string
-	CreatedAt time.Time
+	Problem string
+	// ToldAssignees are the logins other than gh's the issue was last seen
+	// assigned to, sorted and comma-separated (logins have no commas): the
+	// user was told of each. A string, so a share stays comparable.
+	ToldAssignees string
+	CreatedAt     time.Time
 }
 
 type issueShareRow struct {
 	bun.BaseModel `bun:"table:issue_shares"`
 
-	TicketID   string `bun:"ticket_id,pk"`
-	Project    string `bun:"project"`
-	Issue      int    `bun:"issue"`
-	Mark       string `bun:"mark"`
-	Tried      bool   `bun:"tried"`
-	Title      string `bun:"title"`
-	Body       string `bun:"body"`
-	IssueState string `bun:"issue_state"`
-	CommentID  int64  `bun:"comment_id"`
-	Note       string `bun:"note"`
-	Withheld   string `bun:"withheld"`
-	Problem    string `bun:"problem"`
-	CreatedAt  int64  `bun:"created_at"`
+	TicketID      string `bun:"ticket_id,pk"`
+	Project       string `bun:"project"`
+	Issue         int    `bun:"issue"`
+	Mark          string `bun:"mark"`
+	Tried         bool   `bun:"tried"`
+	Title         string `bun:"title"`
+	Body          string `bun:"body"`
+	IssueState    string `bun:"issue_state"`
+	CommentID     int64  `bun:"comment_id"`
+	Note          string `bun:"note"`
+	Withheld      string `bun:"withheld"`
+	Problem       string `bun:"problem"`
+	ToldAssignees string `bun:"told_assignees"`
+	CreatedAt     int64  `bun:"created_at"`
 }
 
 func (r *issueShareRow) share() *IssueShare {
 	return &IssueShare{
 		Ticket: ident.TicketID(r.TicketID), Project: r.Project, Issue: r.Issue, Mark: r.Mark, Tried: r.Tried,
 		Title: r.Title, Body: r.Body, IssueState: r.IssueState, CommentID: r.CommentID, Note: r.Note,
-		Withheld: r.Withheld, Problem: r.Problem, CreatedAt: ms.Decode(r.CreatedAt),
+		Withheld: r.Withheld, Problem: r.Problem, ToldAssignees: r.ToldAssignees, CreatedAt: ms.Decode(r.CreatedAt),
 	}
 }
 
@@ -81,14 +86,14 @@ func (i *IssueShares) Put(ctx context.Context, s *IssueShare) error {
 	row := &issueShareRow{
 		TicketID: string(s.Ticket), Project: s.Project, Issue: s.Issue, Mark: s.Mark, Tried: s.Tried,
 		Title: s.Title, Body: s.Body, IssueState: s.IssueState, CommentID: s.CommentID, Note: s.Note,
-		Withheld: s.Withheld, Problem: s.Problem, CreatedAt: ms.Encode(s.CreatedAt),
+		Withheld: s.Withheld, Problem: s.Problem, ToldAssignees: s.ToldAssignees, CreatedAt: ms.Encode(s.CreatedAt),
 	}
 	err := i.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
 		_, err := tx.NewInsert().Model(row).On("CONFLICT (ticket_id) DO UPDATE").
 			Set("project = EXCLUDED.project, issue = EXCLUDED.issue, mark = EXCLUDED.mark, tried = EXCLUDED.tried").
 			Set("title = EXCLUDED.title, body = EXCLUDED.body, issue_state = EXCLUDED.issue_state").
 			Set("comment_id = EXCLUDED.comment_id, note = EXCLUDED.note, withheld = EXCLUDED.withheld").
-			Set("problem = EXCLUDED.problem, created_at = EXCLUDED.created_at").Exec(ctx)
+			Set("problem = EXCLUDED.problem, told_assignees = EXCLUDED.told_assignees, created_at = EXCLUDED.created_at").Exec(ctx)
 		return err
 	})
 	if err != nil {

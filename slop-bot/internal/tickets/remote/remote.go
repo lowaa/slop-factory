@@ -344,6 +344,11 @@ func (s *System) GetWorkflow(ctx context.Context, id ident.TicketID) (*tickets.W
 	return read(ctx, s, func(ctx context.Context) (*tickets.Workflow, error) { return s.c.GetWorkflow(ctx, id) })
 }
 
+// ListWorkflows implements tickets.TicketingSystem.
+func (s *System) ListWorkflows(ctx context.Context, includeFinished bool) ([]*tickets.Workflow, error) {
+	return read(ctx, s, func(ctx context.Context) ([]*tickets.Workflow, error) { return s.c.ListWorkflows(ctx, includeFinished) })
+}
+
 // EnsureWorkflow implements tickets.TicketingSystem.
 func (s *System) EnsureWorkflow(ctx context.Context, by ident.Principal, w *tickets.Workflow) (*tickets.Workflow, error) {
 	return once(ctx, s, []any{"ensure-workflow", by, w}, func(ctx context.Context) (*tickets.Workflow, error) {
@@ -362,6 +367,19 @@ func (s *System) ImportWorkflow(ctx context.Context, by ident.Principal, w *tick
 func (s *System) ChangeWorkflow(ctx context.Context, by ident.Principal, id ident.TicketID, change *tickets.WorkflowChange) (*tickets.WorkflowResult, error) {
 	return once(ctx, s, []any{"change-workflow", by, id, change}, func(ctx context.Context) (*tickets.WorkflowResult, error) {
 		return s.c.ChangeWorkflow(ctx, by, id, change)
+	})
+}
+
+// RecordWorkflowProgress implements tickets.TicketingSystem.
+func (s *System) RecordWorkflowProgress(ctx context.Context, by ident.Principal, id ident.TicketID, machine ident.MachineID, progress *tickets.WorkflowProgress) (*tickets.Workflow, error) {
+	if machine == "" {
+		return nil, fmt.Errorf("%w: recording workflow progress needs a machine", tickets.ErrInvalid)
+	}
+	if machine != s.o.Machine {
+		return nil, ErrWrongToken
+	}
+	return once(ctx, s, []any{"record-workflow-progress", by, id, machine, progress}, func(ctx context.Context) (*tickets.Workflow, error) {
+		return s.c.RecordWorkflowProgress(ctx, by, id, machine, progress)
 	})
 }
 

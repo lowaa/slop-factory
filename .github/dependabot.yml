@@ -24,10 +24,12 @@ updates:
       - /dev-tools/lint
       - /dev-tools/mutation
       - /dev-tools/quality
+      - /harness
       - /slop-bot
       - /slop-review
       - /slop-review/report
       - /slop-tickets
+      - /slop-voice
       - /ticketing
     schedule:
       interval: weekly
@@ -37,6 +39,10 @@ updates:
       go:
         patterns: ["*"]
         update-types: ["minor", "patch"]
+    ignore:
+      # It goes with the ONNX Runtime that slop-voice/engines/onnx.sh pins,
+      # which a newer one refuses.
+      - dependency-name: "github.com/yalue/onnxruntime_go"
 
   # The root lockfile resolves every npm workspace.
   - package-ecosystem: npm

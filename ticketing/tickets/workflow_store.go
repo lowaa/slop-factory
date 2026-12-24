@@ -2,6 +2,7 @@ package tickets
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -15,14 +16,28 @@ import (
 // transitions. OpenChildren in Ctx is filled from the ticket's children when
 // read; a persisted value is never trusted.
 type Workflow struct {
-	Ticket    ident.TicketID
-	Stage     Stage
-	Ctx       WorkflowCtx
-	Parent    ident.TicketID
-	Epic      ident.TicketID
-	Messages  []WorkflowMessage
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	Ticket   ident.TicketID
+	Stage    Stage
+	Ctx      WorkflowCtx
+	Parent   ident.TicketID
+	Epic     ident.TicketID
+	Messages []WorkflowMessage
+	// DeliveredMessageID is the highest workflow message id a host has
+	// delivered. AppliedEffects are the effect keys the claim holder has
+	// carried out. Both belong with the ticket so a host that takes a moved
+	// ticket on does not repeat them.
+	DeliveredMessageID int64
+	AppliedEffects     []string
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+}
+
+// WorkflowProgress is an update from the host holding the ticket's claim.
+// DeliveredMessageID advances the workflow's delivered marker; AppliedEffects
+// are added to the set of effects already carried out.
+type WorkflowProgress struct {
+	DeliveredMessageID int64
+	AppliedEffects     []string
 }
 
 // WorkflowMessage is one hand-over/outbox message saved with a transition.
@@ -57,6 +72,89 @@ type WorkflowResult struct {
 	Effects  []Effect
 }
 
+// MergeWorkflowEffects returns the sorted union of existing and added effect
+// keys, so a repeated or overlapping progress update is idempotent.
+func MergeWorkflowEffects(existing, added []string) []string {
+	seen := make(map[string]struct{}, len(existing)+len(added))
+	out := make([]string, 0, len(existing)+len(added))
+	for _, list := range [][]string{existing, added} {
+		for _, key := range list {
+			if _, ok := seen[key]; ok {
+				continue
+			}
+			seen[key] = struct{}{}
+			out = append(out, key)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// CheckWorkflowProgress validates a progress update from the machine holding
+// the ticket's claim. An unclaimed ticket has no host that may record
+// progress through a server.
+func CheckWorkflowProgress(by ident.Principal, cur *Ticket, machine ident.MachineID, progress *WorkflowProgress) error {
+	return checkWorkflowProgress(by, cur, machine, progress, true)
+}
+
+// CheckLocalWorkflowProgress validates a progress update made directly on a
+// single host's local store: an unclaimed ticket may record progress there,
+// while a ticket that someone did claim still requires that claim holder.
+func CheckLocalWorkflowProgress(by ident.Principal, cur *Ticket, machine ident.MachineID, progress *WorkflowProgress) error {
+	return checkWorkflowProgress(by, cur, machine, progress, false)
+}
+
+func checkWorkflowProgress(by ident.Principal, cur *Ticket, machine ident.MachineID, progress *WorkflowProgress, requireClaim bool) error {
+	if err := checkWorkflowProgressFields(by, cur, progress); err != nil {
+		return err
+	}
+	if requireClaim {
+		if machine == "" {
+			return fmt.Errorf("%w: recording workflow progress needs a machine", ErrInvalid)
+		}
+		if cur.ClaimedBy == "" || cur.ClaimedBy != machine {
+			if cur.ClaimedBy == "" {
+				return fmt.Errorf("%w: nothing holds ticket %s", ErrClaimed, cur.ID)
+			}
+			return fmt.Errorf("%w: %s holds ticket %s, not %s", ErrClaimed, cur.ClaimedBy, cur.ID, machine)
+		}
+		return nil
+	}
+	if cur.ClaimedBy != "" {
+		if machine == "" {
+			return fmt.Errorf("%w: recording workflow progress needs a machine", ErrInvalid)
+		}
+		if cur.ClaimedBy != machine {
+			return fmt.Errorf("%w: %s holds ticket %s, not %s", ErrClaimed, cur.ClaimedBy, cur.ID, machine)
+		}
+	}
+	return nil
+}
+
+// CheckWorkflowProgressFromParent validates a delivery-only progress update
+// made by the host holding the ticket's parent epic claim.
+func CheckWorkflowProgressFromParent(by ident.Principal, cur *Ticket, progress *WorkflowProgress) error {
+	return checkWorkflowProgressFields(by, cur, progress)
+}
+
+func checkWorkflowProgressFields(by ident.Principal, cur *Ticket, progress *WorkflowProgress) error {
+	if !by.Valid() {
+		return fmt.Errorf("%w: %s", ErrInvalidPrincipal, by)
+	}
+	if progress == nil {
+		return fmt.Errorf("%w: a workflow progress update is required", ErrInvalid)
+	}
+	if progress.DeliveredMessageID < 0 {
+		return fmt.Errorf("%w: delivered message id %d is negative", ErrInvalid, progress.DeliveredMessageID)
+	}
+	for _, key := range progress.AppliedEffects {
+		if strings.TrimSpace(key) == "" {
+			return fmt.Errorf("%w: an applied effect needs a key", ErrInvalid)
+		}
+	}
+	return nil
+}
+
 // WorkflowMessageKindHandover is the default kind for a hand-over message.
 const WorkflowMessageKindHandover = "handover"
 
@@ -76,7 +174,7 @@ func CheckWorkflowChange(ch *WorkflowChange) error {
 	if ch == nil || ch.Event == nil {
 		return fmt.Errorf("%w: a workflow change needs an event", ErrInvalid)
 	}
-	if ch.Event.Kind() < WorkflowEventStartWork || ch.Event.Kind() > WorkflowEventAppoint {
+	if ch.Event.Kind() < WorkflowEventStartWork || ch.Event.Kind() > WorkflowEventPROpened {
 		return fmt.Errorf("%w: unknown workflow event %d", ErrInvalid, ch.Event.Kind())
 	}
 	if m := ch.Message; m != nil {

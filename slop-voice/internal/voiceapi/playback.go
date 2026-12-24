@@ -1,0 +1,284 @@
+package voiceapi
+
+import (
+	"context"
+	"errors"
+	"io"
+	"slices"
+	"sync"
+	"sync/atomic"
+
+	pb "github.com/lowaa/slop-factory/slop-voice/api/gen/slopvoice/v1"
+	"github.com/lowaa/slop-factory/slop-voice/internal/content"
+	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
+	"github.com/lowaa/slop-factory/slop-voice/internal/speakable"
+	"github.com/lowaa/slop-factory/slop-voice/internal/summary"
+)
+
+const (
+	maxPlaybackID = 64
+	// speechChunk is a tenth of a second.
+	speechChunk = outputRate / 10 * content.BytesPerSample
+)
+
+// playback is one thing being said, or waiting to be.
+type playback struct {
+	id, voice string
+	source    *summary.Source
+	ctx       context.Context
+	cancel    context.CancelFunc
+	// over is set before its PlaybackEnded is queued, except for FINISHED:
+	// audio still queued then is dropped, not sent.
+	over atomic.Bool
+
+	// The rest is guarded by playbacks.mu.
+	sent, played int64
+	complete     bool // all of it has been sent
+}
+
+// playbacks says what is asked for, one at a time and in order.
+type playbacks struct {
+	c *conversation
+
+	mu    sync.Mutex
+	live  map[string]*playback // until heard to the end
+	queue []*playback          // those of live yet to be said
+	added chan struct{}
+	// moved is told when there is less speech unheard.
+	moved chan struct{}
+}
+
+func newPlaybacks(c *conversation) *playbacks {
+	return &playbacks{c: c, added: make(chan struct{}, 1), moved: make(chan struct{}, 1), live: map[string]*playback{}}
+}
+
+func (ps *playbacks) none() bool {
+	ps.mu.Lock()
+	defer ps.mu.Unlock()
+	return len(ps.live) == 0
+}
+
+func (ps *playbacks) get(id string) *playback {
+	ps.mu.Lock()
+	defer ps.mu.Unlock()
+	return ps.live[id]
+}
+
+func (ps *playbacks) add(s *pb.Speak) error {
+	id := s.GetPlaybackId()
+	source := sourceOf(s)
+	if id == "" || len(id) > maxPlaybackID || source == nil {
+		return errBadMessage
+	}
+	p := &playback{id: id, voice: s.GetVoice(), source: source}
+	p.ctx, p.cancel = context.WithCancel(ps.c.ctx)
+	ps.mu.Lock()
+	taken, full := ps.live[id] != nil, len(ps.live) >= maxPending
+	if !taken && !full {
+		ps.live[id] = p
+		ps.queue = append(ps.queue, p)
+	}
+	ps.mu.Unlock()
+	switch {
+	case taken:
+		p.cancel()
+		return errBadMessage
+	case full:
+		p.cancel()
+		ps.sendEnded(p, pb.PlaybackEndReason_PLAYBACK_END_REASON_FAILED, "too_many")
+		return nil
+	}
+	wake(ps.added)
+	return nil
+}
+
+// wake leaves a word for whoever waits on c, unless there is one already.
+func wake(c chan struct{}) {
+	select {
+	case c <- struct{}{}:
+	default:
+	}
+}
+
+// next takes the first playback waiting to be said, or nil.
+func (ps *playbacks) next() *playback {
+	ps.mu.Lock()
+	defer ps.mu.Unlock()
+	if len(ps.queue) == 0 {
+		return nil
+	}
+	p := ps.queue[0]
+	ps.queue = slices.Delete(ps.queue, 0, 1)
+	return p
+}
+
+// remove lets go of p, and reports whether it was still live.
+func (ps *playbacks) remove(p *playback) bool {
+	ps.mu.Lock()
+	was := ps.live[p.id] == p
+	if was {
+		delete(ps.live, p.id)
+		ps.queue = slices.DeleteFunc(ps.queue, func(q *playback) bool { return q == p })
+	}
+	ps.mu.Unlock()
+	p.cancel()
+	if was {
+		wake(ps.moved)
+		ps.c.settle()
+	}
+	return was
+}
+
+func (ps *playbacks) stop(id string) {
+	p := ps.get(id)
+	if p == nil {
+		return // it ended as the client asked
+	}
+	ps.mu.Lock()
+	complete := p.complete
+	ps.mu.Unlock()
+	p.over.Store(true)
+	if ps.remove(p) && !complete {
+		ps.sendEnded(p, pb.PlaybackEndReason_PLAYBACK_END_REASON_STOPPED, "")
+	}
+}
+
+func (ps *playbacks) progress(m *pb.PlaybackProgress) {
+	p := ps.get(m.GetPlaybackId())
+	if p == nil {
+		return
+	}
+	ps.mu.Lock()
+	if n := m.GetPlayedSamples(); n > p.played && n <= p.sent {
+		p.played = n
+	}
+	heard := p.complete && p.played == p.sent
+	ps.mu.Unlock()
+	wake(ps.moved)
+	if heard {
+		ps.remove(p)
+	}
+}
+
+func (ps *playbacks) sendEnded(p *playback, reason pb.PlaybackEndReason, failure string) {
+	ps.c.send(&pb.ConverseResponse{Kind: &pb.ConverseResponse_PlaybackEnded{PlaybackEnded: &pb.PlaybackEnded{
+		PlaybackId: p.id, Reason: reason, Failure: failure,
+	}}})
+}
+
+// run speaks until the stream ends.
+func (ps *playbacks) run() {
+	for {
+		if p := ps.next(); p != nil {
+			ps.finish(p, ps.say(p))
+			continue
+		}
+		select {
+		case <-ps.c.ctx.Done():
+			return
+		case <-ps.added:
+		}
+	}
+}
+
+// finish reports how p went, unless a stop already has.
+func (ps *playbacks) finish(p *playback, err error) {
+	if err != nil {
+		p.over.Store(true)
+		if ps.remove(p) {
+			ps.sendEnded(p, pb.PlaybackEndReason_PLAYBACK_END_REASON_FAILED, reasonOf(err))
+		}
+		return
+	}
+	ps.mu.Lock()
+	p.complete = true
+	heard := p.played == p.sent
+	ps.mu.Unlock()
+	if !p.over.Load() {
+		ps.sendEnded(p, pb.PlaybackEndReason_PLAYBACK_END_REASON_FINISHED, "")
+	}
+	if heard {
+		ps.remove(p)
+	}
+}
+
+func (ps *playbacks) say(p *playback) error {
+	// One set for both, so that a reload can't come between them.
+	set, err := ps.c.voice.Acquire()
+	if err != nil {
+		return err
+	}
+	defer set.Release()
+	speech, err := ps.prepare(p, set)
+	if err != nil {
+		return err
+	}
+	ps.c.sendOf(p, &pb.ConverseResponse{Kind: &pb.ConverseResponse_SpeechPrepared{SpeechPrepared: &pb.SpeechPrepared{
+		PlaybackId: p.id, SpeechClass: classes[speech.Class], Fallback: string(speech.Fallback),
+	}}})
+	if speech.Class == speakable.None {
+		return nil
+	}
+	reply, err := ps.c.session.Speak(set, "", &provider.Speech{Text: speech.Text, Voice: p.voice})
+	if err != nil {
+		return err
+	}
+	defer reply.Discard()
+	if reply.Encoding().SampleRate != outputRate {
+		return errors.New("voiceapi: the synthesiser's sample rate isn't the stream's")
+	}
+	pcm := make([]byte, speechChunk)
+	defer clear(pcm)
+	for {
+		n, err := reply.Read(p.ctx, pcm)
+		if n > 0 {
+			if err := ps.room(p, int64(n/content.BytesPerSample)); err != nil {
+				return err
+			}
+			ps.c.sendOf(p, &pb.ConverseResponse{Kind: &pb.ConverseResponse_SpeechAudio{SpeechAudio: &pb.SpeechAudio{
+				PlaybackId: p.id, Pcm: slices.Clone(pcm[:n]),
+			}}})
+		}
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
+}
+
+// prepare contains a panic, whose value could quote the reply.
+func (ps *playbacks) prepare(p *playback, set *provider.Set) (speech *summary.Speech, err error) {
+	defer func() {
+		if recover() != nil {
+			err = errors.New("voiceapi: preparing the speech panicked")
+		}
+	}()
+	return ps.c.prepare.Prepare(p.ctx, set, p.source)
+}
+
+// room waits until the listener is close enough behind to be sent n more
+// samples of p, and counts them as sent. What is unheard of the playbacks
+// before p counts too, or a queue of them would run far ahead.
+func (ps *playbacks) room(p *playback, n int64) error {
+	ahead := int64(ps.c.limits.Ahead.Seconds() * outputRate)
+	for {
+		ps.mu.Lock()
+		var unheard int64
+		for _, q := range ps.live {
+			unheard += q.sent - q.played
+		}
+		if unheard == 0 || unheard+n <= ahead {
+			p.sent += n
+			ps.mu.Unlock()
+			return nil
+		}
+		ps.mu.Unlock()
+		select {
+		case <-ps.moved:
+		case <-p.ctx.Done():
+			return p.ctx.Err()
+		}
+	}
+}

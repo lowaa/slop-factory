@@ -19,7 +19,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
+	"github.com/lowaa/slop-factory/harness/registry"
 	"go.yaml.in/yaml/v3"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/forge"
@@ -90,11 +90,19 @@ type Web struct {
 	// Token, when set, is the password for everything on the listener but
 	// the webhook, which has its own signature. Blank means no login:
 	// whoever reaches the port has developer access.
-	Token               string   `yaml:"token"`
-	GitHubWebhookSecret string   `yaml:"github_webhook_secret"`
-	GitHubWebhookPath   string   `yaml:"github_webhook_path"`
-	PollInterval        Duration `yaml:"poll_interval"`
+	Token               string `yaml:"token"`
+	GitHubWebhookSecret string `yaml:"github_webhook_secret"`
+	GitHubWebhookPath   string `yaml:"github_webhook_path"`
+	// GitHubCommentAuthors are the logins whose words on GitHub are
+	// passed to agents (PassesGitHubWords): nil leaves it to GitHub's
+	// roles, an empty list passes nobody's.
+	GitHubCommentAuthors *[]string `yaml:"github_comment_authors"`
+	PollInterval         Duration  `yaml:"poll_interval"`
 }
+
+// TakesWebhooks reports whether the listener takes GitHub's webhook
+// deliveries: it needs a secret to check them with.
+func (w *Web) TakesWebhooks() bool { return w.Enabled && w.GitHubWebhookSecret != "" }
 
 // Address requires an explicit IP so DNS and an omitted host cannot turn
 // a local listener into a network listener.
@@ -210,6 +218,8 @@ type Repo struct {
 	Debt        Debt      `yaml:"debt"`
 	Audit       Audit     `yaml:"audit"`
 	Triggers    []Trigger `yaml:"triggers"`
+	// GitHubCommentAuthors, when set, replaces web's list for this repo.
+	GitHubCommentAuthors *[]string `yaml:"github_comment_authors"`
 }
 
 type ArtifactLimits struct {
@@ -805,6 +815,7 @@ func (c *Config) validateWeb(v *validation) {
 	if c.Web.PollInterval < 0 {
 		v.add("web.poll_interval: must not be negative")
 	}
+	validateGitHubLogins(v, KeyGitHubCommentAuthors, c.Web.GitHubCommentAuthors)
 }
 
 func (c *Config) validateUser(v *validation) {
@@ -822,6 +833,12 @@ func (c *Config) validateRepos(v *validation) {
 	paths := map[string]int{}
 	for i, r := range c.Repos {
 		r.validateTriggers(v, i)
+		validateGitHubLogins(v, fmt.Sprintf("repos[%d].github_comment_authors", i), r.GitHubCommentAuthors)
+		// The list is found by the project GitHub names; without one written
+		// here, web's list would quietly apply instead.
+		if r.GitHubCommentAuthors != nil && r.Project == "" {
+			v.add("repos[%d].github_comment_authors: set repos[%d].project (owner/name), which the list is matched by", i, i)
+		}
 		if r.Name == "" {
 			v.add("repos[%d].name: is empty", i)
 		} else if err := CheckRepoName(r.Name); err != nil {

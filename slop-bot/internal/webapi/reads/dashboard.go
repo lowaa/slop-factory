@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lowaa/slop-factory/harness/registry"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	pb "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -82,6 +82,13 @@ func (s *Service) capacity(out *pb.GetDashboardResponse, st *api.Status) {
 		}
 	}
 	out.MaxLive = int64(cfg.Concurrency.MaxLive)
+	for _, a := range cfg.CommentAuthorLists() {
+		row := &pb.GitHubCommentAuthors{Key: display(a.Key()), Repo: display(a.Repo), Set: a.Logins != nil, Source: string(a.Source)}
+		if a.Logins != nil {
+			row.Logins = slices.Clone(*a.Logins)
+		}
+		out.GithubCommentAuthors = append(out.GithubCommentAuthors, row)
+	}
 	for i := range cfg.Repos {
 		r := &cfg.Repos[i]
 		out.Repositories = append(out.Repositories, &pb.Repository{
@@ -191,10 +198,14 @@ func (s *Service) details(ctx context.Context, out *pb.GetDashboardResponse) err
 		if m.Kind == state.KindSystem && agents.IsAskReminder(m.Body) {
 			m.Body, _, _ = strings.Cut(m.Body, "\n")
 		}
-		out.Unread = append(out.Unread, &pb.Message{
+		msg := &pb.Message{
 			Ticket: string(m.Ticket), Id: m.ID, Sender: string(m.From), Kind: string(m.Kind), Body: display(m.Body),
 			CreatedAt: stamp(m.CreatedAt),
-		})
+		}
+		for _, l := range m.Links {
+			msg.Links = append(msg.Links, &pb.MessageLink{Label: display(l.Label), Url: l.URL})
+		}
+		out.Unread = append(out.Unread, msg)
 	}
 	return nil
 }

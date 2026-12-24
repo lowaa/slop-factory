@@ -11,8 +11,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/harness/testwait"
 	"github.com/lowaa/slop-factory/slop-bot/internal/githubhook"
-	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 )
 
 type batch struct {

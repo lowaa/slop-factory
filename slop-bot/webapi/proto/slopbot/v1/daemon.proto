@@ -35,6 +35,11 @@ service DaemonService {
   rpc StreamEvents(StreamEventsRequest) returns (stream StreamEventsResponse) {
     option (caller) = CALLER_ANY;
   }
+  // ListActivity is what happened to tickets and agents lately, newest first,
+  // without the steps inside a turn.
+  rpc ListActivity(ListActivityRequest) returns (ListActivityResponse) {
+    option (caller) = CALLER_USER_ONLY;
+  }
 }
 
 message GetHealthRequest {}
@@ -222,6 +227,15 @@ message AgentStatus {
   // On a draining host: "paused", or what the drain waits for it to end
   // (HostAgent.doing).
   string drain = 19;
+  // Since when its harness hasn't been able to reach its API; unset while it
+  // can.
+  google.protobuf.Timestamp network_since = 20;
+  // When slop-bot next tries its turn again (state network_wait).
+  google.protobuf.Timestamp next_try_at = 21;
+  // Stopped because its ticket isn't assigned to slop-bot's user any more;
+  // assignee is who has it, empty for no one.
+  bool not_assigned = 22;
+  string assignee = 23;
 }
 
 message PoolUsage {
@@ -242,6 +256,15 @@ message TriggerProgress {
   google.protobuf.Timestamp next_allowed_at = 8;
   string open_ticket = 9;
   bool failed = 10;
+}
+
+message ListActivityRequest {
+  // At most this many, up to 500; 0 is 150.
+  int64 limit = 1;
+}
+
+message ListActivityResponse {
+  repeated Event events = 1;
 }
 
 message StreamEventsRequest {

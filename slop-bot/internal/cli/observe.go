@@ -13,10 +13,10 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/lowaa/slop-factory/harness/transcript"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/textfmt"
-	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
 )
 
 // The observation commands are the user's: they aren't annotated as agent
@@ -220,6 +220,8 @@ func describeEvent(ev *api.Event, loc *time.Location) string {
 		return fmt.Sprintf("usage: input %d, output %d", p.InputTokens, p.OutputTokens)
 	case api.EventLimit:
 		return describeLimitEvent(payload[api.HarnessPayload](ev), loc)
+	case api.EventReconnecting:
+		return withDetail("waiting for the network", payload[api.HarnessPayload](ev).Text)
 	case api.EventWarning:
 		return "warning: " + payload[api.HarnessPayload](ev).Text
 	case api.EventState:
@@ -330,6 +332,13 @@ var loggedRenderers = map[api.EventType]renderer{
 	api.EventMoved: typed(func(p *api.MovedPayload, _ *api.Event, _ *time.Location) string {
 		return fmt.Sprintf("ticket moved: %s → %s (%s)", p.From, p.To, p.Why)
 	}),
+	api.EventUnassigned: typed(func(p *api.AssignmentPayload, _ *api.Event, _ *time.Location) string {
+		if p.Assignee == "" {
+			return "stopped: its ticket is unassigned"
+		}
+		return "stopped: its ticket is assigned to " + p.Assignee
+	}),
+	api.EventReassigned: plain("carrying on: its ticket is assigned to you again"),
 	api.EventMovedOffHost: typed(func(p *api.MovedOffHostPayload, _ *api.Event, _ *time.Location) string {
 		return withDetail("ticket moved off this host", pushedText(p.Pushed))
 	}),

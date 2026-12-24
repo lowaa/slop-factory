@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/lowaa/go-server-kit/clock"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/uptrace/bun"
 
@@ -46,7 +47,7 @@ func newRig(t *testing.T, cfg *tickets.Config) *rig {
 func (r *rig) start(t *testing.T, address string) {
 	t.Helper()
 	log := slog.New(slog.DiscardHandler)
-	store, err := local.Open(context.Background(), &local.Options{Path: r.path, Config: r.cfg, Logger: log, Clock: clock.Real{}, QueryHook: r.hold})
+	store, err := local.Open(context.Background(), &local.Options{Path: r.path, Config: r.cfg, Logger: log, Clock: clock.Real{}, QueryHook: r.hold, RequestRetention: server.Keep})
 	require.NoError(t, err)
 	s, err := server.New(&server.Options{Store: store, Logger: log, Clock: r.clock})
 	require.NoError(t, err)
@@ -143,6 +144,10 @@ func (f *fleet) Release(ctx context.Context, by ident.Principal, id ident.Ticket
 	return f.on(m).Release(ctx, by, id, m)
 }
 
+func (f *fleet) RecordWorkflowProgress(ctx context.Context, by ident.Principal, id ident.TicketID, m ident.MachineID, p *tickets.WorkflowProgress) (*tickets.Workflow, error) {
+	return f.on(m).RecordWorkflowProgress(ctx, by, id, m, p)
+}
+
 // Open implements conformance.Backend.
 func (r *rig) Open(t *testing.T) tickets.TicketingSystem {
 	t.Helper()
@@ -185,9 +190,26 @@ func TestConformance(t *testing.T) {
 	t.Parallel()
 	conformance.Run(t, backend)
 	conformance.RunSharing(t, backend)
+	conformance.RunReleases(t, backend)
 }
 
 func TestConformanceTotalOrder(t *testing.T) {
 	t.Parallel()
 	conformance.RunTotalOrder(t, backend)
+}
+
+func TestListWorkflowsOverTheWire(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, &tickets.Config{})
+	sys := r.Open(t)
+	tk, err := sys.Create(t.Context(), ident.UserPrincipal(), &tickets.NewTicket{Title: "open"})
+	require.NoError(t, err)
+	_, err = sys.ImportWorkflow(t.Context(), ident.UserPrincipal(), &tickets.Workflow{
+		Ticket: tk.ID, Stage: tickets.StageDevReady, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask},
+	})
+	require.NoError(t, err)
+	rows, err := sys.ListWorkflows(t.Context(), false)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, tk.ID, rows[0].Ticket)
 }

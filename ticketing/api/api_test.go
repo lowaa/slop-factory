@@ -129,6 +129,7 @@ func TestWorkflowTypesComeBack(t *testing.T) {
 		tickets.WorkflowPRHeadMoved{WorkflowEventBase: base, PR: "pr1", Head: "h2"},
 		tickets.WorkflowPRClosed{WorkflowEventBase: base, PR: "pr1"},
 		tickets.WorkflowAppoint{WorkflowEventBase: base, Role: tickets.RoleReviewer, Agent: "rev1"},
+		tickets.WorkflowPROpened{WorkflowEventBase: base, PR: "pr2", Head: "h2"},
 	}
 	for _, ev := range events {
 		got := api.DecodeWorkflowEvent(sent(t, api.EncodeWorkflowEvent(ev)))
@@ -148,6 +149,7 @@ func TestWorkflowTypesComeBack(t *testing.T) {
 		Parent: "1", Epic: "2",
 		Messages: []tickets.WorkflowMessage{{ID: 5, Ticket: "7", Kind: "handover", Body: "hi",
 			Stage: tickets.StageReviewing, Event: tickets.WorkflowEventApprove, CreatedAt: at}},
+		DeliveredMessageID: 5, AppliedEffects: []string{"stop", "merged"},
 		CreatedAt: at, UpdatedAt: at,
 	}
 	assert.Equal(t, wf, api.DecodeWorkflow(sent(t, api.EncodeWorkflow(wf))))

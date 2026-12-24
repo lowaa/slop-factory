@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 )
 
@@ -23,7 +23,7 @@ func awaiting(t testing.TB) *harnessRun {
 func TestAPermissionRequestPutsTheAgentInWaitingUser(t *testing.T) {
 	t.Parallel()
 	r := awaiting(t)
-	assert.Equal(t, []string{"asked the user for permission"}, r.names())
+	assert.Equal(t, []string{"asked the user for permission", "turn shown"}, r.names())
 	recorded, ok := ToAgentState(r.leaf())
 	require.True(t, ok)
 	assert.Equal(t, state.StateWaitingUser, recorded, "status shows it as needing the user")

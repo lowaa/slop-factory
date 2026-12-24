@@ -13,9 +13,9 @@ import (
 	servicekit "github.com/lowaa/go-service-kit"
 	"github.com/spf13/cobra"
 
+	"github.com/lowaa/slop-factory/harness/sessionhost"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/sessionhost"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/platform"
 	"github.com/lowaa/slop-factory/slop-bot/internal/service"

@@ -8,12 +8,13 @@ import (
 	"time"
 
 	"github.com/lowaa/go-statechart/chartactor"
+	"github.com/lowaa/slop-factory/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
-	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
 	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
 // Loop-guard limits: they stop two agents ping-ponging, or one flooding.
@@ -93,8 +94,11 @@ func (m *Manager) leadMayInterrupt(ctx context.Context, from ident.Principal, ta
 	if err != nil || t.Parent != from.Ticket {
 		return false
 	}
-	wf, err := m.opts.State.Workflow.Find(ctx, from.Ticket)
-	return err == nil && wf != nil && wf.Kind == "epic" && wf.Role == briefing.RoleLead
+	if m.flow == nil {
+		return false
+	}
+	wf, err := m.flow.Of(ctx, from.Ticket)
+	return err == nil && wf != nil && wf.Ctx.Kind == tickets.WorkflowEpic && teamflow.RoleFor(wf) == teamflow.RoleLead
 }
 
 // SendMessage sends user text without answering any question or authorising an action.
@@ -274,6 +278,12 @@ func (m *Manager) enqueueNotice(ctx context.Context, id ident.AgentID, text stri
 	}
 	return true
 }
+
+// emptyTurnAfter is how long a turn nothing was sent into gets to show
+// anything before it is dropped (agentfsm.Policy.EmptyTurnAfter): longer
+// than a model takes to start answering, short enough that a turn start
+// with nothing behind it doesn't hold a slot for long.
+const emptyTurnAfter = 2 * time.Minute
 
 // heldRetry is how often messages held for a person in an agent's TUI
 // session are tried again. Nothing says when they leave: tmux signals no

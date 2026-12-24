@@ -64,6 +64,7 @@ applies these keys while it runs:
 | `host` | Tickets waiting for what the host now provides may start. One an agent already works stays with it. |
 | `ticketing.safe_linked_ticket_deletion` | The next delete goes by the new value. A switch on the Settings page stays over it. |
 | `ticketing.safe_github_backed_ticket_deletion` | The same. |
+| `web.github_comment_authors` | The next comment read from GitHub goes by the new list. So does a change to `repos[].github_comment_authors`, which isn't a change to the repo: agents working in it don't hold the reload up, and with `ticketing.system: github` it needs no restart. |
 
 A reload is refused, and nothing of it is applied, when it would:
 
@@ -118,9 +119,10 @@ Durations are Go duration strings: `15m`, `24h`, `720h`.
 | `repos[].git_remote` | string | none | Accepted and kept, but nothing reads it yet (reserved for multi-machine use). |
 | `repos[].forge` | string | blank: detected from the `origin` remote | Where the repo's reviews (pull requests) are: `github`, or `none` to never look them up. Blank detects `github` from an `origin` on github.com, and none otherwise. Set `github` for a GitHub Enterprise host. See [reviews](concepts.md#reviews). |
 | `repos[].project` | string | blank: the `origin` remote's path | The repo's project on its forge (`owner/name`), when the `origin` remote's path isn't it. |
-| `repos[].watch_github` | bool | `false` | Put what other people write on the repo's shared issues and open pull requests in your inbox. See [what others write on GitHub](sharing.md#what-others-write-on-github). |
+| `repos[].watch_github` | bool | `false` | Put what other people do in the repo on GitHub in your inbox: issues they open, comments, pull requests they open, mark ready, merge or close, reviews, new commits, and who takes an issue. A reload turns it on or off, even while agents work in the repo. See [what others do on GitHub](sharing.md#what-others-do-on-github). Heard by [polling or a webhook](sharing.md#polling-or-a-webhook). |
 | `debt.enabled` | bool | `true` | Allow agents to [record new debt](#agent-debt-recording) by default. |
 | `repos[].debt.enabled` | bool | inherits `debt.enabled` | Allow or refuse agent adds for this repo. |
+| `repos[].github_comment_authors` | list of GitHub logins | unset: `web.github_comment_authors` | This repo's own list in place of `web.github_comment_authors`, for GitHub text on its `project`, which must then be set. `[]` passes nobody's words here. |
 | `repos[].audit.max_paydown_tickets` | integer | `5` | Maximum new tickets per [health audit](concepts.md#health-audits). Zero means report only. Negative values are refused. |
 | `repos[].triggers[].name` | string | none | Unique within this repo, with the same spelling rules as a repo name. Names the saved baseline. |
 | `repos[].triggers[].when.merged_prs` | integer | 0 | Fire at this many merged PRs. Zero disables this threshold. |
@@ -178,6 +180,7 @@ Durations are Go duration strings: `15m`, `24h`, `720h`.
 | `web.token` | string | empty (no auth) | Password for everything on the web listener except the GitHub webhook, which has its own signature. [How to use it](web.md#a-password). Empty means no login: whoever reaches the port has developer access. Requires a restart. |
 | `web.github_webhook_secret` | string | empty (webhook off) | HMAC secret for GitHub's `X-Hub-Signature-256` webhook deliveries. Empty disables the webhook route. |
 | `web.github_webhook_path` | string | `/hooks/github` | Path the optional HTTP server serves GitHub webhooks on. A tunnel or proxy for it must [forward this path and nothing else](github_webhooks.md#exposing-it). |
+| `web.github_comment_authors` | list of GitHub logins | unset: GitHub's owners, members and collaborators | Whose words written on GitHub are passed to agents: [whose words reach agents](#whose-github-words-reach-agents). Unset, GitHub's `author_association` decides; set, only these logins, matched without regard to case, whatever GitHub calls them; `[]` passes nobody's. |
 | `web.poll_interval` | duration | `2m` | Poll backstop interval for GitHub projects/events; `0s` turns polling off. |
 
 If `harnesses` is empty, it holds just the default harness with all
@@ -265,6 +268,53 @@ retention:
 doctor:
   require: [gh]
 ```
+
+## Whose GitHub words reach agents
+
+Text written on GitHub reaches agents in webhook notices
+([GitHub webhooks](github_webhooks.md#what-agents-are-told)) and in the
+comments on a ticket that is a GitHub issue (`ticketing.system: github`).
+One check decides whose words are passed on, wherever GitHub text comes in.
+What others write in a watched repo goes to your inbox only, with everyone's
+words; the same check marks there whose words agents wouldn't get
+([what others write on GitHub](sharing.md#what-others-write-on-github)). Anyone else's comment reaches the agent only as a note that
+someone wrote there, without their words, their login or a link.
+
+```yaml
+web:
+  github_comment_authors: [your-login, a-colleague]
+repos:
+  - name: app
+    path: ~/src/app
+    project: owner/app
+    github_comment_authors: [your-login, an-outside-reviewer]
+  - name: quiet
+    path: ~/src/quiet
+    project: owner/quiet
+    github_comment_authors: []   # nobody's words
+```
+
+- **Unset** (both keys left out): the words of the repository's owner,
+  members and collaborators pass, going by GitHub's `author_association`.
+- **Set:** only the logins listed, matched without regard to case, whatever
+  GitHub calls them. A list can leave out a collaborator or let in someone
+  outside the repository. A repo's own list replaces `web`'s for that repo.
+  `[]` passes nobody's words.
+- **A deleted account** shows on GitHub as `ghost`. Its words never pass,
+  and `ghost` can't be listed: whoever wrote them can't be told apart.
+- **A renamed account** is known by its new login only. A login someone gave
+  up can be taken by someone else, whose words then pass: take a login off
+  the list when its owner renames it.
+
+**This decides what an agent may read, never what anyone may do.** A listed
+person's words still reach the agent as an untrusted notice: they can't
+answer a question, approve a merge or a decision, or start an agent. Agents
+post on GitHub under your login, so words under your login may be an
+agent's own: listing yourself doesn't make what is written there yours.
+
+The Settings page of the console shows the list in force, for `web` and each
+repo that has its own, and where it comes from. Only you change it: edit the
+file and run `slop-bot config reload`.
 
 ## Agent debt recording
 

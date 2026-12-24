@@ -21,6 +21,10 @@ type System struct {
 }
 
 var _ tickets.TicketingSystem = (*System)(nil)
+var _ tickets.LocalMode = (*System)(nil)
+
+// LocalMode reports that this is one host's own store, called directly.
+func (*System) LocalMode() bool { return true }
 
 // Open returns a new System over the store, which sees the tickets and the
 // log every other System over it does, as a restarted daemon sees what the

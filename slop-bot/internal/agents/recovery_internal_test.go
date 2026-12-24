@@ -10,9 +10,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -237,24 +237,34 @@ func TestWhyAResumeFailedIsSaidPlainly(t *testing.T) {
 	assert.Equal(t, "it couldn't be resumed: boom", notResumed("", errors.New("boom")))
 }
 
-func TestRemoteRecoveryRequiresCurrentAssignment(t *testing.T) {
+// A ticket no longer the user's has its agent recovered stopped, not ended:
+// a session that outlived the daemon is taken back, to be stopped, but no
+// conversation is started again for it. A remote owner's ticket is read
+// before its session is taken back.
+func TestARecoveryOfATicketNoLongerTheUsersStartsNoConversation(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	x := newRecovering(t)
-	x.v.requiredAssignee = "ada"
+	x.v.requiredAssignee, x.v.remoteOwner = "ada", true
 	x.tk.t.AssigneeID = "grace"
 	a := x.agent(t)
+	assert.Equal(t, recoverResume, x.v.verdict(ctx, a.ID).kind, "stopped, not ended")
+	_, err := x.v.start(ctx, a)
+	require.ErrorIs(t, err, tickets.ErrNotPermitted)
+
 	x.h.adopt = func(context.Context, ident.AgentID, string) (harness.Conversation, error) {
-		t.Fatal("adopted without a current assignment")
-		return nil, nil
+		return nil, harness.ErrNoSession
 	}
-	assert.Equal(t, recoverEnd, x.v.verdict(ctx, a.ID).kind)
-	_, _, err := x.v.resumeConv(ctx, a, false)
-	require.ErrorIs(t, err, tickets.ErrNotPermitted)
-	_, err = x.v.start(ctx, a)
-	require.ErrorIs(t, err, tickets.ErrNotPermitted)
+	_, adopted, err := x.v.resumeConv(ctx, a, true)
+	require.NoError(t, err)
+	assert.False(t, adopted, "no session, and none started")
+	x.h.adopt = func(context.Context, ident.AgentID, string) (harness.Conversation, error) { return idleConv{}, nil }
+	_, adopted, err = x.v.resumeConv(ctx, a, true)
+	require.NoError(t, err)
+	assert.True(t, adopted, "taken back, for its machine to stop")
+
 	x.tk.err = errors.New("offline")
-	_, _, err = x.v.resumeConv(ctx, a, false)
+	_, _, err = x.v.resumeConv(ctx, a, true)
 	require.ErrorIs(t, err, x.tk.err)
 	assert.Empty(t, x.h.started)
 }
@@ -312,7 +322,7 @@ func TestGitHubClaimSeesNewBlockerBeforeSpawn(t *testing.T) {
 	blocked.BlockedBy = []tickets.TicketRef{{ID: "lib:42"}}
 	remote := &remoteRead{fresh: tk, claimed: &blocked}
 	m.opts.Tickets = remote
-	m.spawn(t.Context(), tk, state.PoolNormal)
+	m.spawn(t.Context(), nil, tk, state.PoolNormal)
 	assert.Equal(t, 1, remote.claims)
 	_, err := m.opts.State.Agents.LiveForTicket(t.Context(), tk.ID)
 	require.ErrorIs(t, err, state.ErrNotFound)
@@ -325,7 +335,7 @@ func TestGitHubReassignmentForbidsMergeGoAhead(t *testing.T) {
 	m.opts.User = "ada"
 	m.opts.Tickets = &remoteRead{fresh: &tickets.Ticket{ID: "1", Status: tickets.StatusInProgress, AssigneeID: "grace"}}
 	err := m.AuthoriseMerge(t.Context(), ident.UserPrincipal(), "a1")
-	require.ErrorIs(t, err, ErrTicketEnded)
+	require.ErrorIs(t, err, ErrNotAssigned)
 	granted, err := m.opts.State.MergeGrants.Granted(t.Context(), "1")
 	require.NoError(t, err)
 	assert.False(t, granted)

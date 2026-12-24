@@ -9,8 +9,8 @@ import (
 
 	"github.com/lowaa/go-statechart"
 
+	"github.com/lowaa/slop-factory/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 )
 
 type (
@@ -111,8 +111,45 @@ func tellBlockers(c *agentCtx, ev BlockersChanged, o out) bool {
 	return true
 }
 
-// turnWorked resets the recovery count on a completed turn.
+// networkOver ends an outage: the harness's API answered.
+func networkOver(c *agentCtx) { c.NetworkSince, c.NetworkTries = time.Time{}, 0 }
+
+// networkDown notes an outage from when it was first seen.
+func networkDown(c *agentCtx, at time.Time) {
+	if c.NetworkSince.IsZero() {
+		c.NetworkSince = at
+	}
+}
+
+// networkDelay is how long the tries-th failure in a row waits: from half of
+// a delay that doubles to all of it, by jitter, in whole milliseconds, as
+// state.db keeps it.
+func (p *Policy) networkDelay(tries int, jitter float64) time.Duration {
+	d := p.NetworkFirst
+	for ; tries > 1 && d < p.NetworkMax; tries-- {
+		d *= 2
+	}
+	d = min(d, p.NetworkMax)
+	return (d/2 + time.Duration(jitter*float64(d/2))).Truncate(time.Millisecond)
+}
+
+// turnWorked resets the recovery count on a completed turn. A turn that
+// ended any way but for the network shows its outage over.
+// turnShown records whether the turn under way is shown to be one, and stops
+// its EmptyTurnAfter timer either way: once shown, a turn is watched for
+// going quiet (StallDue), not for being none.
+func turnShown(c *agentCtx, o out, is bool) {
+	c.TurnShown = is
+	if c.armed(GenEmptyTurn) {
+		c.Gens.Disarm(GenEmptyTurn)
+		o.Emit(StopTimer{Name: TimerEmptyTurn})
+	}
+}
+
 func turnWorked(c *agentCtx, ev TurnEnded) {
+	if ev.Cause != harness.FailureNetwork {
+		networkOver(c)
+	}
 	if ev.Outcome == harness.TurnCompleted {
 		c.Recoveries = 0
 	}
@@ -218,10 +255,40 @@ var (
 		c.Yielding, c.RefusedAt = false, time.Time{}
 		c.Begun = true
 	})
-	turnSince   = do("time the turn", func(c *agentCtx, ev Event, _ out) { c.TurnSince = ev.at() })
+	turnSince = do("time the turn", func(c *agentCtx, ev Event, _ out) { c.TurnSince = ev.at() })
+	// A turn nothing was sent into has EmptyTurnAfter to show it is one.
+	armEmptyTurn = do("give the turn time to show itself", func(c *agentCtx, ev Event, o out) {
+		if c.TurnShown || c.Policy.EmptyTurnAfter <= 0 {
+			return
+		}
+		o.Emit(StartTimer{Name: TimerEmptyTurn, At: ev.at().Add(c.Policy.EmptyTurnAfter), Gen: c.Gens.Arm(GenEmptyTurn)})
+	})
+	shown    = do("the turn is one", func(c *agentCtx, _ Event, o out) { turnShown(c, o, true) })
+	turnOver = do("the turn is over", func(c *agentCtx, _ Event, o out) { turnShown(c, o, false) })
+	// noteBefore keeps the Between leaf a turn's start left, for a dropped
+	// turn to go back to. A wait on the harness's API goes back to idle: its
+	// retry went as it was left.
+	noteBefore = do("note what it was doing", func(c *agentCtx, _ Event, _ out) {
+		switch {
+		case betweenLeaf(c.left):
+			c.Before = c.left
+		case c.left == LimitWait || c.left == NetworkWait:
+			c.Before = Idle
+		}
+	})
+	dropEmpty = do("drop the turn", func(c *agentCtx, ev Event, o out) {
+		o.Raise(DropTurn{When: When{At: ev.at()}, Why: "nothing sent into it and nothing shown in " + c.Policy.EmptyTurnAfter.String()})
+	})
+	dropInterrupted = do("drop the turn", func(_ *agentCtx, ev Event, o out) {
+		o.Raise(DropTurn{When: When{At: ev.at()}, Why: "interrupted, with nothing shown", Interrupt: true})
+	})
+	noteDrop   = doOn("say why", func(_ *agentCtx, ev DropTurn, o out) { note(o, ev.Why) })
+	forgetTurn = doOn("have the conversation forget it", func(c *agentCtx, ev DropTurn, o out) {
+		o.Emit(ForgetTurn{Gen: genOrNone(c, GenConv), Interrupt: ev.Interrupt})
+	})
 	leaveSettle = do("drop the settle", func(c *agentCtx, _ Event, _ out) { c.Gens.Disarm(GenSettle) })
 	noteWaiting = do("note a message", func(c *agentCtx, _ Event, _ out) { c.Waiting = true })
-	slotTaken   = do("slot taken", func(c *agentCtx, _ Event, _ out) { c.HoldsSlot = false })
+	slotTaken   = do("slot taken", func(c *agentCtx, _ Event, o out) { c.HoldsSlot = false; turnShown(c, o, true) })
 	// A carried slot given back is free for the queue: the scheduler looks
 	// again, as nothing else that frees it would.
 	slotGivenBack = do("slot given back", func(c *agentCtx, _ Event, o out) {
@@ -246,14 +313,14 @@ var (
 
 	loadFacts = doOn("load the settle facts", func(c *agentCtx, ev TurnEnded, o out) {
 		gen := c.Gens.Arm(GenSettle)
-		// A limit takes precedence over mail and ticket facts. Settle it in
+		turnWorked(c, ev)
+		// A wait takes precedence over mail and ticket facts. Settle it in
 		// this step so an immediate harness exit cannot overtake the wait.
-		if ev.Outcome == harness.TurnFailed && ev.Cause == harness.FailureLimit {
-			o.Raise(SettleFacts{When: ev.When, Gen: gen, Outcome: ev.Outcome, Cause: ev.Cause, Text: ev.Text})
+		if ev.Outcome == harness.TurnFailed && ev.Cause.Waits() {
+			o.Raise(SettleFacts{When: ev.When, Gen: gen, Outcome: ev.Outcome, Cause: ev.Cause, Text: ev.Text, Jitter: ev.Jitter})
 			return
 		}
 		o.Emit(LoadSettleFacts{Gen: gen, Outcome: ev.Outcome, Text: ev.Text})
-		turnWorked(c, ev)
 	})
 
 	// A completed turn shows the harness works again after a recovery; a
@@ -301,7 +368,21 @@ var (
 
 	consume = do("consume the declaration", func(c *agentCtx, _ Event, _ out) { consumeDecl(c) })
 
-	limitReset = emit("notify of the reset", Notify{Notice: NoticeLimitReset})
+	limitReset   = emit("notify of the reset", Notify{Notice: NoticeLimitReset})
+	networkRetry = emit("notify of the cut turn", Notify{Notice: NoticeNetworkRetry})
+	retryLater   = doOn("retry later", func(c *agentCtx, ev Settle, o out) {
+		networkDown(c, ev.At)
+		c.NetworkTries++
+		c.NetworkRetryAt = ev.At.Add(c.Policy.networkDelay(c.NetworkTries, ev.Jitter))
+		note(o, ev.Text)
+	})
+	retryOver   = do("drop the retry", func(c *agentCtx, _ Event, _ out) { c.NetworkRetryAt = time.Time{} })
+	networkLost = do("note the outage", func(c *agentCtx, ev Event, _ out) { networkDown(c, ev.at()) })
+	answered    = doOn("end an outage", func(c *agentCtx, ev Progress, _ out) {
+		if ev.Answered {
+			networkOver(c)
+		}
+	})
 	turnFailed = doOn("tell the user it failed", func(c *agentCtx, ev Settle, o out) {
 		consumeDecl(c)
 		note(o, ev.Text)

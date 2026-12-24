@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -23,6 +24,7 @@ import (
 	pb "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/v1"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api/rpc"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
+	"github.com/lowaa/slop-factory/slop-bot/internal/control/controltest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
@@ -54,6 +56,7 @@ var routePolicy = map[string]api.Who{
 	"/slopbot.v1.DaemonService/DrainHost":             api.UserOnly,
 	"/slopbot.v1.DaemonService/UncordonHost":          api.UserOnly,
 	"/slopbot.v1.DaemonService/StreamEvents":          api.Any,
+	"/slopbot.v1.DaemonService/ListActivity":          api.UserOnly,
 	"/slopbot.v1.SettingsService/GetAutonomy":         api.Any,
 	"/slopbot.v1.SettingsService/SetAutonomy":         api.UserOnly,
 	"/slopbot.v1.SettingsService/GetConcurrency":      api.Any,
@@ -126,13 +129,13 @@ func TestEveryRouteHoldsItsPolicy(t *testing.T) {
 		assert.Equal(t, want, r.Who, r.Procedure)
 		assert.Equal(t, r.Procedure == api.HealthRoute.RPC.Procedure(), r.Unversioned, "%s: only health answers every API version", r.Procedure)
 		if !r.Unversioned {
-			assert.Equal(t, "version_skew", rpcRefusal(t, p.Socket(), "", r.Procedure, 0), "%s answers a CLI from before API versions", r.Procedure)
+			assert.Equal(t, "version_skew", rpcRefusal(t, control.Dialer(p.Socket()), "", r.Procedure, 0), "%s answers a CLI from before API versions", r.Procedure)
 		}
 		switch r.Who {
 		case api.UserOnly:
-			assert.Equal(t, "user_only_route", rpcRefusal(t, p.Socket(), token, r.Procedure, api.Version), r.Procedure)
+			assert.Equal(t, "user_only_route", rpcRefusal(t, control.Dialer(p.Socket()), token, r.Procedure, api.Version), r.Procedure)
 		case api.AgentOnly:
-			assert.Equal(t, "agent_only_route", rpcRefusal(t, p.Socket(), "", r.Procedure, api.Version), r.Procedure)
+			assert.Equal(t, "agent_only_route", rpcRefusal(t, control.Dialer(p.Socket()), "", r.Procedure, api.Version), r.Procedure)
 		}
 	}
 	for procedure := range routePolicy {
@@ -140,16 +143,38 @@ func TestEveryRouteHoldsItsPolicy(t *testing.T) {
 	}
 }
 
-// rpcRefusal calls procedure as token ("" for the user), speaking
+// Every route's refusal reaches a client that is still sending its request:
+// a CLI of another version is told so, not that its write failed.
+func TestEveryRouteRefusesAClientStillSendingItsRequest(t *testing.T) {
+	t.Parallel()
+	p := testPaths(t)
+	d := newDaemon(t, p)
+	run(t, d, p)
+	late := controltest.ServeLateBodies(t, p.Socket()+".late", d.server.Handler(nil))
+	for _, r := range d.server.Routes() {
+		if !r.Unversioned {
+			assert.Equal(t, "version_skew", rpcRefusal(t, late.Dial, "", r.Procedure, 0), r.Procedure)
+		}
+	}
+}
+
+// dialer is an http.Transport's DialContext.
+type dialer func(ctx context.Context, network, addr string) (net.Conn, error)
+
+// rpcRefusal calls procedure over dial, as token ("" for the user), speaking
 // apiVersion, with an empty request, and returns the error code it is
 // refused with. It knows the method from the schema alone, as a proxy
 // would.
-func rpcRefusal(t *testing.T, socket, token, procedure string, apiVersion int) string {
+func rpcRefusal(t *testing.T, dial dialer, token, procedure string, apiVersion int) string {
 	t.Helper()
 	d, err := protoregistry.GlobalFiles.FindDescriptorByName(protoreflect.FullName(strings.ReplaceAll(procedure[1:], "/", ".")))
 	require.NoError(t, err)
 	md := d.(protoreflect.MethodDescriptor)
-	hc := &http.Client{Transport: &http.Transport{DialContext: control.Dialer(socket), DisableKeepAlives: true}}
+	// Kept alive, as the CLI's connection is. Told it is to close, the daemon
+	// may refuse and hang up before the request is all sent, and the client
+	// then reports its failed write.
+	hc := &http.Client{Transport: &http.Transport{DialContext: dial}}
+	defer hc.CloseIdleConnections()
 	c := connect.NewClient(connecthttp.NewTransport(hc, "http://slop-bot"))
 	ctx, info := connect.NewClientContext(context.Background())
 	if token != "" {

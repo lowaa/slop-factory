@@ -3,7 +3,7 @@ package agentfsm
 import (
 	"github.com/lowaa/go-statechart"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/harness"
 )
 
 type (
@@ -96,8 +96,44 @@ func deliverable(c *agentCtx, in view) bool {
 	return in.Is(Live) && in.Is(NoTurn) && convUp(c) && !c.Resuming && !held(in) && !quiet(in)
 }
 
+// emptyTurn is a turn under way that nothing was sent into and that has
+// shown nothing: the harness reported a turn start for something that
+// wasn't one. Not one a person has, nor one held up on the user. A zero
+// EmptyTurnAfter turns the check off.
+func emptyTurn(c *agentCtx, in view) bool {
+	return c.Policy.EmptyTurnAfter > 0 && in.Is(Turning) && !c.TurnShown && !heldBy(c, in) && !in.Is(AwaitingPermission) && convUp(c) && !c.Resuming
+}
+
+// betweenLeaf is an Activity leaf a dropped turn goes back to.
+func betweenLeaf(s State) bool {
+	switch s {
+	case Idle, WaitingUser, Discussion, WaitingMerge, Stalled:
+		return true
+	}
+	return false
+}
+
+// wasBefore is the Between leaf the agent left as its turn started.
+func wasBefore(s State) guard {
+	return when("was "+s.String(), func(c *agentCtx, _ Event, _ view) bool { return c.Before == s })
+}
+
 var (
+	emptyTurnDue = guardOn("its turn showed nothing", func(c *agentCtx, ev EmptyTurnDue, in view) bool {
+		return c.Gens.Current(GenEmptyTurn, ev.Gen) && emptyTurn(c, in)
+	})
+	tellInterruptsEmpty = guardOn("interrupt a turn that showed nothing", func(c *agentCtx, ev Tell, in view) bool {
+		return !held(in) && ev.Interrupt && emptyTurn(c, in)
+	})
+	unshown     = when("current, not shown yet", func(c *agentCtx, ev Event, _ view) bool { return isCurrentConv(c, ev) && !c.TurnShown })
+	isQuiet     = when("a stop, park, attach or end under way", func(_ *agentCtx, _ Event, in view) bool { return quiet(in) })
+	notAttached = when("not attached", func(_ *agentCtx, _ Event, in view) bool { return !in.Is(Attached) })
+
 	currentConv = when("current conversation", func(c *agentCtx, ev Event, _ view) bool { return isCurrentConv(c, ev) })
+
+	showsAnswer = guardOn("current, its API answered", func(c *agentCtx, ev Progress, _ view) bool {
+		return ev.Answered && isCurrentConv(c, ev)
+	})
 
 	ticketRefining = when("ticket refining", func(_ *agentCtx, ev Event, _ view) bool {
 		t, ok := ev.(ticketFacts)
@@ -107,17 +143,17 @@ var (
 	parkStopped = guardOn("a park's stop", func(c *agentCtx, ev HarnessExited, _ view) bool {
 		return c.ParkStopping && isCurrentConv(c, ev)
 	})
-	canRetryLimit = when("ready to retry", func(c *agentCtx, _ Event, in view) bool { return deliverable(c, in) })
-	isParkable    = when("parkable", func(c *agentCtx, _ Event, in view) bool { return parkable(c, in) })
-	isPausable    = when("pausable", func(c *agentCtx, _ Event, in view) bool { return pausable(c, in) })
-	isCuttable    = when("in a turn of its own", func(c *agentCtx, _ Event, in view) bool { return cuttable(c, in) })
+	canRetry   = when("ready to retry", func(c *agentCtx, _ Event, in view) bool { return deliverable(c, in) })
+	isParkable = when("parkable", func(c *agentCtx, _ Event, in view) bool { return parkable(c, in) })
+	isPausable = when("pausable", func(c *agentCtx, _ Event, in view) bool { return pausable(c, in) })
+	isCuttable = when("in a turn of its own", func(c *agentCtx, _ Event, in view) bool { return cuttable(c, in) })
 	// Not while starting: the start's own delivery (a new agent's kick-off,
 	// sent outside the machine, or a hand-back's) is under way, and one
 	// racing it could take its messages from it. What comes meanwhile goes
 	// with the start's outcome: its turn's end, the queue, or its
 	// failure's delivery.
 	canDeliver = when("deliverable", func(c *agentCtx, _ Event, in view) bool {
-		return deliverable(c, in) && !in.Is(Starting) && !in.Is(LimitWait)
+		return deliverable(c, in) && !in.Is(Starting) && !in.Is(HarnessWait)
 	})
 	// A start that found nothing to send: a message that came while it
 	// started is delivered now. One that failed is the owner's to retry,
@@ -148,29 +184,31 @@ var (
 	})
 
 	// The agent's own turn, in its current conversation: a person's, in a
-	// session they are attached to, is theirs to answer.
-	permissionInTurn = when("permission asked in the agent's turn", func(c *agentCtx, ev Event, in view) bool {
+	// session they are attached to, is theirs to answer or wait on.
+	inOwnTurn = when("in the agent's turn", func(c *agentCtx, ev Event, in view) bool {
 		return isCurrentConv(c, ev) && in.Is(Turning) && !in.Is(Attached)
 	})
 	nonePending = guardOn("no request pending", func(c *agentCtx, ev PermissionClosed, _ view) bool {
 		return isCurrentConv(c, ev) && ev.Pending == 0
 	})
 
+	// A forgotten turn's end closes the driver's bracket for a drop the
+	// machine has made already (DropTurn): there is nothing to settle.
 	personsTurn = guardOn("person's turn", func(c *agentCtx, ev TurnEnded, in view) bool {
-		return isCurrentConv(c, ev) && in.Is(Attached)
+		return isCurrentConv(c, ev) && in.Is(Attached) && ev.Outcome != harness.TurnForgotten
 	})
 	agentsTurn = guardOn("agent's turn", func(c *agentCtx, ev TurnEnded, in view) bool {
-		return isCurrentConv(c, ev) && !in.Is(Attached)
+		return isCurrentConv(c, ev) && !in.Is(Attached) && ev.Outcome != harness.TurnForgotten
 	})
 
 	settleCurrent = guardOn("settle current", func(c *agentCtx, ev SettleFacts, _ view) bool {
 		return c.Gens.Current(GenSettle, ev.Gen)
 	})
 	redeliverCurrent = guardOn("redelivery current", func(c *agentCtx, ev RedeliverDue, in view) bool {
-		return c.Gens.Current(GenRedeliver, ev.Gen) && deliverable(c, in) && !in.Is(LimitWait)
+		return c.Gens.Current(GenRedeliver, ev.Gen) && deliverable(c, in) && !in.Is(HarnessWait)
 	})
 	redeliverMoot = guardOn("redelivery moot", func(c *agentCtx, ev RedeliverDue, in view) bool {
-		return c.Gens.Current(GenRedeliver, ev.Gen) && (!deliverable(c, in) || in.Is(LimitWait))
+		return c.Gens.Current(GenRedeliver, ev.Gen) && (!deliverable(c, in) || in.Is(HarnessWait))
 	})
 	reposCurrent = guardOn("repos current", func(c *agentCtx, ev WorktreesSynced, _ view) bool {
 		return c.Gens.Current(GenRepos, ev.Gen)
@@ -193,8 +231,10 @@ var (
 	canYield = when("steerable background turn", func(c *agentCtx, _ Event, in view) bool {
 		return !c.Yielding && !heldBy(c, in) && in.Is(LifeLive) && c.Caps.MidTurnSteer && c.Caps.TurnScopedSteer
 	})
-	tellInterrupts = guardOn("interrupt", func(_ *agentCtx, ev Tell, in view) bool { return !held(in) && ev.Interrupt })
-	tellSteers     = guardOn("steer", func(c *agentCtx, ev Tell, in view) bool {
+	tellInterrupts = guardOn("interrupt", func(c *agentCtx, ev Tell, in view) bool {
+		return !held(in) && ev.Interrupt && !emptyTurn(c, in)
+	})
+	tellSteers = guardOn("steer", func(c *agentCtx, ev Tell, in view) bool {
 		return !held(in) && !ev.Interrupt && c.Caps.MidTurnSteer
 	})
 
@@ -480,7 +520,7 @@ var (
 
 // The Settle family: a turn's end, in priority order. What a person or the
 // agent asked for comes first (attached, declared done), then what stops
-// new work (quiet, a plan limit), then what is waiting to be said, then what
+// new work (quiet, a plan limit, a lost network), then what is waiting to be said, then what
 // the agent waits on (asks, a discussion, a merge), then how the turn ended,
 // and a nudge last. TestSettleTriesItsBranchesInOrder checks the order.
 
@@ -491,6 +531,7 @@ const (
 	settleFinish
 	settleQuiet
 	settleLimit
+	settleNetwork
 	settleDeliver
 	settleAsked
 	settleDiscussion
@@ -516,6 +557,8 @@ func classifySettle(c *agentCtx, ev Settle, in view) settleBranch {
 		return settleQuiet
 	case ev.Outcome == harness.TurnFailed && ev.Cause == harness.FailureLimit:
 		return settleLimit
+	case ev.Outcome == harness.TurnFailed && ev.Cause == harness.FailureNetwork:
+		return settleNetwork
 	}
 	return betweenTurns(c, ev)
 }

@@ -50,7 +50,7 @@ jobs:
           MACOS_PROJECTS: dev-tools@macos-dev-tools dev-tools/quality@macos-dev-tools-quality slop-bot@slop-bot-macos slop-review@macos-slop-review slop-review/report@macos-slop-review-report
           # The Go libraries whose tests need no database: macOS runners have
           # no Docker to run Postgres in.
-          MACOS_GO_LIBRARIES: ticketing@macos-go-libraries
+          MACOS_GO_LIBRARIES: harness@macos-go-libraries ticketing@macos-go-libraries
         run: |
           affected() { dev-tools/ci/affected.sh --merge --json --macos "$@"; }
           read -ra projects <<< "${MACOS_PROJECTS}"
@@ -87,7 +87,7 @@ jobs:
           npm-ci: root
       - run: npx playwright install chromium
       - name: Packaged web journey
-        working-directory: slop-bot/frontend
+        working-directory: slop-bot/web-console
         # Keep the Unix socket within Darwin's path limit.
         env:
           TMPDIR: /private/tmp
@@ -168,7 +168,8 @@ jobs:
         with:
           go: "true"
       # What a Mac developer installs too (CONTRIBUTING.md): /bin/bash is 3.2.
-      - run: brew install bash
+      # tmux for harness's session host tests.
+      - run: brew install bash tmux
       - env:
           LIBS: ${{ join(fromJSON(needs.changes.outputs.macos_go_libraries), ' ') }}
         run: |

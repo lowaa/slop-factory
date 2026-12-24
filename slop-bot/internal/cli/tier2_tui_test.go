@@ -8,7 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/conformance/scripted"
+	"github.com/lowaa/slop-factory/harness/conformance/scripted"
 )
 
 // tuiScript is how a person gets through a harness's TUI in an attach: what

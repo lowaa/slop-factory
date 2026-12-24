@@ -11,16 +11,16 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/harness"
+	"github.com/lowaa/slop-factory/harness/fake"
+	"github.com/lowaa/slop-factory/harness/registry"
+	"github.com/lowaa/slop-factory/harness/testwait"
+	"github.com/lowaa/slop-factory/harness/transcript"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
-	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
-	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
 	pb "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
 	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1/webv1connect"
 	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/webapitest"
@@ -123,7 +123,8 @@ func TestWebDashboardAndTicket(t *testing.T) {
 	require.NoError(t, err)
 	_, err = st.Messages.Ask(ctx, &state.NewAsk{From: "a1", Question: "canary", Permission: &state.Permission{RequestID: "p", Tool: "shell", Cwd: "canary", Input: []byte(`{"command":"canary"}`)}})
 	require.NoError(t, err)
-	_, err = st.Messages.Enqueue(ctx, &state.NewMessage{From: "a1", To: state.UserParty, Kind: state.KindTell, Body: "news"})
+	_, err = st.Messages.Enqueue(ctx, &state.NewMessage{From: "a1", To: state.UserParty, Kind: state.KindTell, Body: "news",
+		Links: []state.MessageLink{{Label: "o/app#4", URL: "https://github.com/o/app/pull/4"}}})
 	require.NoError(t, err)
 	_, err = st.Messages.Enqueue(ctx, &state.NewMessage{From: "a1", To: state.UserParty, Kind: state.KindSystem, Body: "Reminder: agent a1 is still waiting for an answer:\n> canary\n`slop-bot asks` lists the open questions"})
 	require.NoError(t, err)
@@ -139,6 +140,8 @@ func TestWebDashboardAndTicket(t *testing.T) {
 	assert.Equal(t, int64(1), dash.Repositories[0].OpenDebt)
 	assert.Equal(t, "simplify", dash.Debt[0].Body)
 	assert.Equal(t, "news", dash.Unread[0].Body)
+	require.Len(t, dash.Unread[0].Links, 1)
+	assert.Equal(t, []string{"o/app#4", "https://github.com/o/app/pull/4"}, []string{dash.Unread[0].Links[0].Label, dash.Unread[0].Links[0].Url})
 	assert.Equal(t, id, dash.Unread[0].Ticket)
 	assert.Equal(t, "Reminder: agent a1 is still waiting for an answer:", dash.Unread[1].Body)
 	require.Len(t, dash.Questions, 2)

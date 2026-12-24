@@ -1,0 +1,89 @@
+{
+  "functions": 1030,
+  "cyclomatic": {
+    "threshold": 15,
+    "mean": 3.32,
+    "p90": 8,
+    "max": 15,
+    "over_threshold": 0
+  },
+  "cognitive": {
+    "threshold": 20,
+    "mean": 2.57,
+    "p90": 7,
+    "max": 19,
+    "over_threshold": 0
+  },
+  "longest": [
+    {
+      "file": "agy/profile.go",
+      "function": "(*Harness).command",
+      "lines": 59,
+      "cyclomatic": 13,
+      "cognitive": 13
+    },
+    {
+      "file": "tuidriver/stop.go",
+      "function": "(*Conversation).Stop",
+      "lines": 53,
+      "cyclomatic": 15,
+      "cognitive": 10
+    },
+    {
+      "file": "agentproc/process.go",
+      "function": "start",
+      "lines": 52,
+      "cyclomatic": 8,
+      "cognitive": 9
+    },
+    {
+      "file": "rpcdriver/lasting.go",
+      "function": "(*Conversation).Close",
+      "lines": 51,
+      "cyclomatic": 7,
+      "cognitive": 6
+    },
+    {
+      "file": "scriptedmodel/openai_chat.go",
+      "function": "(openAIChat).encode",
+      "lines": 51,
+      "cyclomatic": 8,
+      "cognitive": 8
+    },
+    {
+      "file": "fake/process.go",
+      "function": "run",
+      "lines": 50,
+      "cyclomatic": 8,
+      "cognitive": 10
+    },
+    {
+      "file": "rpcdriver/conversation.go",
+      "function": "(*Conversation).dispatch",
+      "lines": 50,
+      "cyclomatic": 8,
+      "cognitive": 10
+    },
+    {
+      "file": "fake/process.go",
+      "function": "(*proc).command",
+      "lines": 47,
+      "cyclomatic": 15,
+      "cognitive": 1
+    },
+    {
+      "file": "tuidriver/conversation.go",
+      "function": "Start",
+      "lines": 47,
+      "cyclomatic": 11,
+      "cognitive": 12
+    },
+    {
+      "file": "codex/doctor.go",
+      "function": "models",
+      "lines": 46,
+      "cyclomatic": 10,
+      "cognitive": 11
+    }
+  ]
+}

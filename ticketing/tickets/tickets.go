@@ -29,6 +29,15 @@ import (
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
+// LocalMode is implemented by a ticketing system that is one host's own
+// store, called directly rather than through a machine-authenticated server.
+// Such a store has no claims unless someone made them, so it may record
+// workflow progress on an unclaimed ticket; a caller through the server still
+// needs the ticket's claim.
+type LocalMode interface {
+	LocalMode() bool
+}
+
 // TicketingSystem is what slop-bot needs from a ticketing system.
 //
 // Every mutating call takes the acting principal: the user, or an agent
@@ -133,17 +142,24 @@ type TicketingSystem interface {
 	// to need: needs gate taking work up, not carrying it on where it is.
 	// Only the host's name the claim shows (ClaimedHost) follows the latest.
 	// Only the user (slop-bot's daemon, for the user) claims. A claim says
-	// where the work runs, not what the ticket is, so it isn't on the feed
-	// and doesn't change Version.
+	// where the work runs, not what the ticket is, so it doesn't change
+	// Version, and taking one isn't on the feed: the machines that lost the
+	// race have nothing to do about it.
 	Claim(ctx context.Context, by ident.Principal, id ident.TicketID, machine *Machine) (*Ticket, error)
 	// Release lets go of machine's claim. Releasing an unclaimed ticket
 	// changes nothing; one another machine holds is refused with
 	// ErrClaimed, so a person clearing a dead machine's claim names it.
+	// Letting a claim go is on the feed (EventReleased): the other machines
+	// passed the ticket over while it was held, and nothing else may come to
+	// say it is free.
 	Release(ctx context.Context, by ident.Principal, id ident.TicketID, machine ident.MachineID) (*Ticket, error)
 
 	// GetWorkflow returns the ticket's workflow with OpenChildren filled from
 	// its child tickets, or ErrNotFound when it has no workflow row.
 	GetWorkflow(ctx context.Context, id ident.TicketID) (*Workflow, error)
+	// ListWorkflows returns the workflow rows in one call; only unfinished
+	// ones unless includeFinished is set.
+	ListWorkflows(ctx context.Context, includeFinished bool) ([]*Workflow, error)
 	// EnsureWorkflow creates a workflow row at its first stage for a ticket
 	// with none (user only) and returns the existing or newly written row.
 	// Creation records only the lead and links; ImportWorkflow is the
@@ -159,6 +175,13 @@ type TicketingSystem interface {
 	// child tickets in that same transaction. A refused event is a
 	// *WorkflowRefusal saying why nothing changed.
 	ChangeWorkflow(ctx context.Context, by ident.Principal, id ident.TicketID, change *WorkflowChange) (*WorkflowResult, error)
+	// RecordWorkflowProgress records what the host holding the ticket's claim
+	// has delivered and carried out for its workflow: the highest workflow
+	// message id it has delivered and the effect keys it has applied. The call
+	// is idempotent: the delivered id advances monotonically and applied
+	// effects are unioned, so repeating an update changes nothing. A host that
+	// does not hold the ticket's claim is refused with ErrClaimed.
+	RecordWorkflowProgress(ctx context.Context, by ident.Principal, id ident.TicketID, machine ident.MachineID, progress *WorkflowProgress) (*Workflow, error)
 }
 
 // FeedHealth is the feed's state as Health reports it.
@@ -334,7 +357,10 @@ type TicketChange struct {
 	Title  *string
 	Body   *string
 	Status *Status
-	Agent  *AgentSpec
+	// WithChildren is the caller's explicit choice to cancel an epic's open
+	// children too; it is never implied.
+	WithChildren bool
+	Agent        *AgentSpec
 	// AutoMerge is user-only: an agent passing it at all is refused, even on
 	// its own ticket and even to the value it has.
 	AutoMerge *bool

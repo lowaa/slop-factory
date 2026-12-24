@@ -8,9 +8,11 @@ Agent (parallel)
     on ResumeFailed (ignore) [else]
     delivered: on Delivered (internal) do count the delivery
     on LimitCleared (ignore)
+    on NetworkRetry (ignore)
     on Ready (ignore)
     on TurnStarted (ignore)
     on Progress (ignore)
+    on Reconnecting (ignore)
     on TurnEnded (ignore)
     on LimitReport (ignore)
     on UsageReport (ignore)
@@ -42,16 +44,25 @@ Agent (parallel)
     on EndWorkDone (ignore)
     on Restored (ignore)
     on PauseCut (ignore)
+    on EmptyTurnDue (ignore)
+    on DropTurn (ignore)
     Live (composite) initial Starting
-      turn started: on TurnStarted -> BusyChoice [current conversation]
+      turn started: on TurnStarted -> BusyChoice [current conversation] do note what it was doing
+      empty turn dropped: on DropTurn -> BeforeChoice [not attached] do say why
+      on DropTurn (ignore) [else]
       on TurnStarted (ignore) [else]
+      its API answered: on Progress (internal) [current, its API answered] do end an outage
+      on Progress (ignore) [else]
+      network lost in its turn: on Reconnecting (internal) [in the agent's turn] do note the outage
+      on Reconnecting (ignore) [else]
       no activity: on StallDue -> Stalled [stallable] do tell the user it's quiet
       on StallDue (ignore) [else]
-      asked the user for permission: on PermissionAsked -> AwaitingPermission [permission asked in the agent's turn]
+      asked the user for permission: on PermissionAsked -> AwaitingPermission [in the agent's turn]
       on PermissionAsked (ignore) [else]
       declared done: on Settle (internal) [done] do finish
       on Settle (ignore) [quiet]
       plan limit reached: on Settle -> LimitWait [plan limit] do consume the declaration, slot given back, queue for a slot
+      network lost: on Settle -> NetworkWait [network lost] do consume the declaration, slot given back, retry later, queue for a slot
       messages pending: on Settle (internal) [pending] do deliver
       asked the user: on Settle -> WaitingUser [open asks] do consume the declaration
       raised a discussion: on Settle -> Discussion [in discussion] do consume the declaration
@@ -118,21 +129,31 @@ Agent (parallel)
       BusyChoice (choice)
         1. ticket refining -> Refining
         2. else -> Working
+      BeforeChoice (choice)
+        1. was WaitingUser -> WaitingUser
+        2. was Discussion -> Discussion
+        3. was WaitingMerge -> WaitingMerge
+        4. was Stalled -> Stalled
+        5. else -> Idle
       Between (composite) initial Idle
         Idle (leaf)
         WaitingUser (leaf)
         Discussion (leaf)
         WaitingMerge (leaf)
         Stalled (leaf)
-          active again: on Progress -> BusyChoice [current conversation]
+          active again: on Progress -> BusyChoice [current conversation] do end an outage
           its turn cut short: on PauseCut -> BusyChoice [in a turn of its own]
           on PauseCut (ignore) [else]
           on Progress (ignore) [else]
-        LimitWait (leaf)
-          plan limit cleared: on LimitCleared -> Idle [ready to retry] do notify of the reset, deliver
-          on LimitCleared (ignore) [else]
-          recover during plan wait: on HarnessExited (internal) [unexpected exit] do tell the user, recover
-          resumed during plan wait: on Resumed (internal) [resume current, not stopping] do resumed, queue for a slot
+        HarnessWait (composite) initial LimitWait
+          recover during a wait: on HarnessExited (internal) [unexpected exit] do tell the user, recover
+          resumed during a wait: on Resumed (internal) [resume current, not stopping] do resumed, queue for a slot
+          LimitWait (leaf)
+            plan limit cleared: on LimitCleared -> Idle [ready to retry] do notify of the reset, deliver
+            on LimitCleared (ignore) [else]
+          NetworkWait (leaf)
+            trying the network again: on NetworkRetry -> Idle [ready to retry] do notify of the cut turn, deliver
+            on NetworkRetry (ignore) [else]
       Attached (leaf)
         on TurnStarted (ignore)
         on Settle (ignore)
@@ -189,6 +210,8 @@ Agent (parallel)
     on SlotServed (ignore)
     on ReposAdded (ignore)
     on Restored (ignore)
+    on EmptyTurnDue (ignore)
+    on DropTurn (ignore)
     Overridable (composite) initial LifeLive
       stopping: on StopBegun -> Stopping do let go
       LifeLive (leaf)
@@ -255,6 +278,9 @@ Agent (parallel)
     on Restored (ignore)
     on PermissionAsked (ignore)
     on PermissionClosed (ignore)
+    on Progress (ignore)
+    on EmptyTurnDue (ignore)
+    on DropTurn (ignore)
     NoTurn (leaf)
       turn started: on TurnStarted -> Turning [current conversation] do turn began
       slot taken: on Delivered -> Turning [took a turn] do slot taken
@@ -267,8 +293,19 @@ Agent (parallel)
       person's turn ended: on TurnEnded -> NoTurn [person's turn] do reset the recoveries
       turn ended: on TurnEnded -> Settling [agent's turn] do load the settle facts
       conversation gone: on HarnessExited -> NoTurn [current conversation] do conversation gone
+      turn shown: on Progress (internal) [current, not shown yet] do the turn is one
+      on Progress (ignore) [else]
+      turn shown: on PermissionAsked (internal) [current, not shown yet] do the turn is one
+      on PermissionAsked (ignore) [else]
+      turn shown: on Delivered (internal) [current, not shown yet] do the turn is one
+      on Delivered (ignore) [else]
+      empty turn dropped: on EmptyTurnDue (internal) [its turn showed nothing] do drop the turn
+      empty turn dropped: on DropTurn -> NoTurn [a stop, park, attach or end under way] do have the conversation forget it
+      empty turn dropped: on DropTurn -> NoTurn [else] do have the conversation forget it, deliver
+      on EmptyTurnDue (ignore) [else]
       turn gone with the session: on HandBack -> NoTurn [session gone]
       yield: on YieldRequested (internal) [steerable background turn] do request a safe stop
+      interrupt a turn that showed nothing: on Tell (internal) [interrupt a turn that showed nothing] do drop the turn
       interrupt: on Tell (internal) [interrupt] do interrupt
       steer: on Tell (internal) [steer] do steer
     Settling (leaf)
@@ -276,8 +313,10 @@ Agent (parallel)
       settled: on SettleFacts -> NoTurn [settle current] do settle
       conversation gone: on HarnessExited -> NoTurn [current conversation] do conversation gone
       on LimitCleared (ignore)
+      on NetworkRetry (ignore)
       on Ready (ignore)
       on Progress (ignore)
+      on Reconnecting (ignore)
       on TurnEnded (ignore)
       on LimitReport (ignore)
       on UsageReport (ignore)
@@ -321,6 +360,8 @@ Agent (parallel)
       on FinishBegun (ignore)
       on EndWorkDone (ignore)
       on Restored (ignore)
+      on EmptyTurnDue (ignore)
+      on DropTurn (ignore)
       on TurnStarted (ignore) [else]
       on SettleFacts (ignore) [else]
       on HarnessExited (ignore) [else]

@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
+	"github.com/lowaa/slop-factory/harness/transcript"
 )
 
 // AgentTokenEnv is the environment variable an agent's token reaches its
@@ -82,17 +82,28 @@ type TranscriptEntry struct {
 
 // Message is one inbox message.
 type Message struct {
-	ID        int64     `json:"id"`
-	From      string    `json:"from"`
-	To        string    `json:"to"`
-	Kind      string    `json:"kind"`
-	Body      string    `json:"body"`
-	Status    string    `json:"status"`
-	CreatedAt time.Time `json:"created_at"`
+	ID   int64  `json:"id"`
+	From string `json:"from"`
+	To   string `json:"to"`
+	Kind string `json:"kind"`
+	// QuotesStrangers says Body quotes words written on GitHub by someone
+	// whose words aren't passed to agents: anyone can write them.
+	QuotesStrangers bool      `json:"quotes_strangers"`
+	Body            string    `json:"body"`
+	Status          string    `json:"status"`
+	CreatedAt       time.Time `json:"created_at"`
 	// Ticket is the ticket the sending/receiving agent belongs to, when known.
 	Ticket string `json:"ticket,omitempty"`
 	// Answerable says the peer agent is still live and can receive a reply.
 	Answerable bool `json:"answerable"`
+	// Links are slop-bot's own, unlike any address in Body.
+	Links []MessageLink `json:"links,omitempty"`
+}
+
+// MessageLink is a link slop-bot puts with a message.
+type MessageLink struct {
+	Label string `json:"label"`
+	URL   string `json:"url"`
 }
 
 // NewAsk is a question an agent asks.
@@ -191,9 +202,19 @@ type AgentStatus struct {
 	// restart, mid-turn too, and the next daemon takes it back: a restart
 	// doesn't interrupt it.
 	OutlivesRestart bool `json:"outlives_restart,omitempty"`
+	// NotAssigned is an agent stopped because its ticket isn't assigned to
+	// slop-bot's user any more; Assignee is who has the ticket, "" for no
+	// one.
+	NotAssigned bool   `json:"not_assigned,omitempty"`
+	Assignee    string `json:"assignee,omitempty"`
 	// Drain is, on a draining host, DrainPaused or what the drain waits for
 	// the agent to end (DoingTurn and the rest).
 	Drain string `json:"drain,omitempty"`
+	// NetworkSince is when the agent's harness lost its API, nil while it has
+	// it. NextTryAt is when slop-bot tries its turn again (state
+	// network_wait); nil in a turn, where the harness is trying.
+	NetworkSince *time.Time `json:"network_since,omitempty"`
+	NextTryAt    *time.Time `json:"next_try_at,omitempty"`
 }
 
 // drainLabels are what a drain adds to an agent's state. An attached one's
@@ -210,6 +231,9 @@ var drainLabels = map[string]string{
 // StateLabel is the agent's state as `status` shows it: what it waits on,
 // and whether it is parked, or how far a drain has got with it.
 func (a *AgentStatus) StateLabel() string {
+	if a.NotAssigned {
+		return a.State + " (stopped: " + AssignmentText(a.Assignee) + ")"
+	}
 	if what, ok := drainLabels[a.Drain]; ok {
 		return a.State + " (" + what + ")"
 	}
@@ -217,6 +241,15 @@ func (a *AgentStatus) StateLabel() string {
 		return a.State + " (parked)"
 	}
 	return a.State
+}
+
+// AssignmentText says who a ticket is assigned to, when that isn't
+// slop-bot's user.
+func AssignmentText(assignee string) string {
+	if assignee == "" {
+		return "unassigned"
+	}
+	return "assigned to " + assignee
 }
 
 // Status answers GetStatus.

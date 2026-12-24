@@ -24,9 +24,22 @@ import (
 
 type Options struct {
 	Config *config.Config
+	// Live is the config in force, which a reload changes; nil keeps to
+	// Config. Whose comments' words are shown is read from it each time.
+	Live   LiveConfig
 	Store  local.Options
 	Runner execx.Runner
+	// PendingWorkflow says whether this host still has a journal entry
+	// owed for a ticket; a finished ticket with one is left alone.
+	PendingWorkflow func(ctx context.Context, id ident.TicketID) (bool, error)
 }
+
+// LiveConfig is the config in force (liveconfig.Live).
+type LiveConfig interface{ Current() *config.Config }
+
+type staticConfig struct{ c *config.Config }
+
+func (s staticConfig) Current() *config.Config { return s.c }
 
 type System struct {
 	*local.Projection
@@ -34,6 +47,7 @@ type System struct {
 	repos    map[string]*repo
 	projects map[string]*repo
 	user     tickets.UserID
+	live     LiveConfig
 	cfg      tickets.Config
 	clock    clock.Clock
 	log      *slog.Logger
@@ -45,12 +59,16 @@ type System struct {
 	done     chan struct{}
 	healthMu sync.Mutex
 	health   tickets.FeedHealth
+	pending  func(ctx context.Context, id ident.TicketID) (bool, error)
 }
 
 var _ tickets.TicketingSystem = (*System)(nil)
 
 func Open(ctx context.Context, o *Options) (*System, error) {
-	s := &System{api: api{githubapi.Client{Runner: o.Runner}}, repos: map[string]*repo{}, projects: map[string]*repo{}, cfg: o.Store.Config, clock: o.Store.Clock, log: o.Store.Logger}
+	s := &System{api: api{githubapi.Client{Runner: o.Runner}}, repos: map[string]*repo{}, projects: map[string]*repo{}, live: o.Live, cfg: o.Store.Config, clock: o.Store.Clock, log: o.Store.Logger, pending: o.PendingWorkflow}
+	if s.live == nil {
+		s.live = staticConfig{o.Config}
+	}
 	if err := s.resolve(ctx, o.Config); err != nil {
 		return nil, err
 	}

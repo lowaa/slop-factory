@@ -13,11 +13,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/go-server-kit/clock"
+	"github.com/lowaa/slop-factory/harness/testwait"
+	"github.com/lowaa/slop-factory/harness/transcript"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
-	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ticketsvc"
-	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/local"
 	"github.com/lowaa/slop-factory/ticketing/sqlitex"
@@ -252,6 +252,13 @@ func TestPlanWaitStatus(t *testing.T) {
 	t.Parallel()
 	a := &state.Agent{State: state.StateIdle, Run: state.Run{LimitWait: true}}
 	assert.Equal(t, "limit_wait", apiAgentStatus(a, nil, nil, nil).State)
+	since, due := time.Unix(1, 0), time.Unix(2, 0)
+	got := apiAgentStatus(&state.Agent{State: state.StateIdle, Run: state.Run{NetworkSince: &since, NetworkRetryAt: &due}}, nil, nil, nil)
+	assert.Equal(t, "network_wait", got.State)
+	assert.Equal(t, &since, got.NetworkSince)
+	assert.Equal(t, &due, got.NextTryAt)
+	got = apiAgentStatus(&state.Agent{State: state.StateWorking, Run: state.Run{NetworkSince: &since}}, nil, nil, nil)
+	assert.Equal(t, "working", got.State, "its harness is trying")
 }
 
 type fixedTriggers []api.TriggerProgress

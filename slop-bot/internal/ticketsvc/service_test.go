@@ -2,6 +2,7 @@ package ticketsvc_test
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"path/filepath"
 	"sync"
@@ -15,6 +16,7 @@ import (
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/hosts"
+	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ticketsvc"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/local"
@@ -72,12 +74,15 @@ func (f *fakeTeller) count() int {
 // its write.
 type hookedTickets struct {
 	tickets.TicketingSystem
-	deleter  *local.System
-	mu       sync.Mutex
-	inCreate func()
-	afterGet func()
-	gets     atomic.Int32
-	lists    atomic.Int32
+	deleter    *local.System
+	mu         sync.Mutex
+	inCreate   func()
+	afterGet   func()
+	gets       atomic.Int32
+	lists      atomic.Int32
+	getErr     error
+	commentErr error
+	changeErr  error
 }
 
 func (h *hookedTickets) Delete(ctx context.Context, by ident.Principal, id ident.TicketID, opts *tickets.DeleteOptions) error {
@@ -90,6 +95,9 @@ func (h *hookedTickets) List(ctx context.Context, q *tickets.Query) (*tickets.Ti
 }
 
 func (h *hookedTickets) Get(ctx context.Context, id ident.TicketID) (*tickets.Ticket, error) {
+	if h.getErr != nil {
+		return nil, h.getErr
+	}
 	h.gets.Add(1)
 	h.mu.Lock()
 	hook := h.afterGet
@@ -111,6 +119,20 @@ func (h *hookedTickets) Create(ctx context.Context, by ident.Principal, nt *tick
 		hook()
 	}
 	return h.TicketingSystem.Create(ctx, by, nt)
+}
+
+func (h *hookedTickets) Comment(ctx context.Context, by ident.Principal, id ident.TicketID, body string) (*tickets.Comment, error) {
+	if h.commentErr != nil {
+		return nil, h.commentErr
+	}
+	return h.TicketingSystem.Comment(ctx, by, id, body)
+}
+
+func (h *hookedTickets) ChangeWorkflow(ctx context.Context, by ident.Principal, id ident.TicketID, ch *tickets.WorkflowChange) (*tickets.WorkflowResult, error) {
+	if h.changeErr != nil {
+		return nil, h.changeErr
+	}
+	return h.TicketingSystem.ChangeWorkflow(ctx, by, id, ch)
 }
 
 // A ticket says why this host won't start it only while it waits for one:
@@ -600,4 +622,187 @@ func TestReposThisHostLacksMayBeSetOnlyOnAnothersTicket(t *testing.T) {
 	own := alone.userTicket(t, &tickets.NewTicket{Title: "own"})
 	_, err := alone.svc.Update(t.Context(), ident.UserPrincipal(), own.ID, &tickets.TicketChange{Repos: &repos}, nil)
 	require.Error(t, err)
+}
+
+func TestAWorkflowTicketStatusGoesThroughTheChartAndValidatesFieldsFirst(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	r.svc = ticketsvc.New(&ticketsvc.Options{
+		Tickets: r.store, Config: r.cfg, User: user, Live: r.live, Autonomy: r.autonomy, Teller: r.teller,
+		Workflow: teamflow.New(teamflow.Options{Tickets: r.store}),
+	})
+	ctx := context.Background()
+	tk := r.userTicket(t, &tickets.NewTicket{Title: "workflow task"})
+	_, err := r.store.ImportWorkflow(ctx, ident.UserPrincipal(), &tickets.Workflow{
+		Ticket: tk.ID, Stage: tickets.StageDevReady, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask},
+	})
+	require.NoError(t, err)
+	// done plus a title is checked and applied, moving the stage too.
+	title, done := "new title", tickets.StatusDone
+	got, err := r.svc.Update(ctx, ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Title: &title, Status: &done}, nil)
+	require.NoError(t, err)
+	assert.Equal(t, "new title", got.Title)
+	wf, err := r.store.GetWorkflow(ctx, tk.ID)
+	require.NoError(t, err)
+	assert.Equal(t, tickets.StageDone, wf.Stage)
+	// An invalid title fails before the workflow event is applied.
+	blank, cancelled := " ", tickets.StatusCancelled
+	_, err = r.svc.Update(ctx, ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Title: &blank, Status: &cancelled}, nil)
+	require.Error(t, err)
+	wf, err = r.store.GetWorkflow(ctx, tk.ID)
+	require.NoError(t, err)
+	assert.Equal(t, tickets.StageDone, wf.Stage)
+	// Comment plus status uses the chart path too.
+	comment, reopen := "please look", tickets.StatusOpen
+	got, err = r.svc.Update(ctx, ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Status: &reopen, Comment: &comment}, nil)
+	require.NoError(t, err)
+	assert.Equal(t, tickets.StatusOpen, got.Status)
+	// A bad repo on a workflow status edit fails validation first.
+	bad := r.userTicket(t, &tickets.NewTicket{Title: "bad"})
+	_, err = r.store.ImportWorkflow(ctx, ident.UserPrincipal(), &tickets.Workflow{
+		Ticket: bad.ID, Stage: tickets.StageDevReady, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask},
+	})
+	require.NoError(t, err)
+	doneBad, missing := tickets.StatusDone, []string{"missing"}
+	_, err = r.svc.Update(ctx, ident.UserPrincipal(), bad.ID, &tickets.TicketChange{Status: &doneBad, Repos: &missing}, nil)
+	require.Error(t, err)
+	// A blank title with a workflow status fails before the workflow moves.
+	bad2 := r.userTicket(t, &tickets.NewTicket{Title: "bad2"})
+	_, err = r.store.ImportWorkflow(ctx, ident.UserPrincipal(), &tickets.Workflow{
+		Ticket: bad2.ID, Stage: tickets.StageDevReady, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask},
+	})
+	require.NoError(t, err)
+	blank2, badCancel := " ", tickets.StatusCancelled
+	_, err = r.svc.Update(ctx, ident.UserPrincipal(), bad2.ID, &tickets.TicketChange{Title: &blank2, Status: &badCancel}, nil)
+	require.Error(t, err)
+	// A blank comment with a workflow status fails when it is posted, and
+	// nothing was written first.
+	bad3 := r.userTicket(t, &tickets.NewTicket{Title: "bad3"})
+	_, err = r.store.ImportWorkflow(ctx, ident.UserPrincipal(), &tickets.Workflow{
+		Ticket: bad3.ID, Stage: tickets.StageDevReady, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask},
+	})
+	require.NoError(t, err)
+	beforeBad3, err := r.store.Get(ctx, bad3.ID)
+	require.NoError(t, err)
+	blankComment, badDone, editedTitle := "   ", tickets.StatusDone, "renamed"
+	_, err = r.svc.Update(ctx, ident.UserPrincipal(), bad3.ID, &tickets.TicketChange{
+		Title: &editedTitle, Status: &badDone, Comment: &blankComment,
+	}, nil)
+	require.Error(t, err)
+	afterBad3, err := r.store.Get(ctx, bad3.ID)
+	require.NoError(t, err)
+	assert.Equal(t, beforeBad3.Version, afterBad3.Version)
+	assert.Equal(t, "bad3", afterBad3.Title)
+	wf, err = r.store.GetWorkflow(ctx, bad3.ID)
+	require.NoError(t, err)
+	assert.Equal(t, tickets.StageDevReady, wf.Stage)
+
+	// A stale conditional guard refuses a workflow status change before any
+	// of the edit is written.
+	guarded := r.userTicket(t, &tickets.NewTicket{Title: "guarded"})
+	_, err = r.store.ImportWorkflow(ctx, ident.UserPrincipal(), &tickets.Workflow{
+		Ticket: guarded.ID, Stage: tickets.StageDevReady, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask},
+	})
+	require.NoError(t, err)
+	beforeGuarded, err := r.store.Get(ctx, guarded.ID)
+	require.NoError(t, err)
+	wrongStatus := tickets.StatusInProgress
+	doneGuarded, note := tickets.StatusDone, "note"
+	_, err = r.svc.Update(ctx, ident.UserPrincipal(), guarded.ID, &tickets.TicketChange{
+		Title: &editedTitle, Status: &doneGuarded, Comment: &note, IfStatus: &wrongStatus,
+	}, nil)
+	require.ErrorIs(t, err, tickets.ErrStatusChanged)
+	afterGuarded, err := r.store.Get(ctx, guarded.ID)
+	require.NoError(t, err)
+	assert.Equal(t, beforeGuarded.Version, afterGuarded.Version)
+	assert.Equal(t, "guarded", afterGuarded.Title)
+	assert.Equal(t, beforeGuarded.Status, afterGuarded.Status)
+	assert.Equal(t, beforeGuarded.Comments, afterGuarded.Comments)
+	// Guards on a status-only change still refuse it.
+	_, err = r.svc.Update(ctx, ident.UserPrincipal(), guarded.ID, &tickets.TicketChange{
+		Status: &doneGuarded, IfStatus: &wrongStatus,
+	}, nil)
+	require.ErrorIs(t, err, tickets.ErrStatusChanged)
+	wrongVersion := beforeGuarded.Version + "-stale"
+	_, err = r.svc.Update(ctx, ident.UserPrincipal(), guarded.ID, &tickets.TicketChange{
+		Status: &doneGuarded, IfVersion: &wrongVersion,
+	}, nil)
+	require.ErrorIs(t, err, tickets.ErrVersionChanged)
+	afterGuarded, err = r.store.Get(ctx, guarded.ID)
+	require.NoError(t, err)
+	assert.Equal(t, beforeGuarded.Version, afterGuarded.Version)
+	assert.Equal(t, beforeGuarded.Status, afterGuarded.Status)
+	wf, err = r.store.GetWorkflow(ctx, guarded.ID)
+	require.NoError(t, err)
+	assert.Equal(t, tickets.StageDevReady, wf.Stage)
+	// Matching conditions apply the whole edit.
+	rightVersion := beforeGuarded.Version
+	_, err = r.svc.Update(ctx, ident.UserPrincipal(), guarded.ID, &tickets.TicketChange{
+		Title: &editedTitle, Status: &doneGuarded, Comment: &note, IfVersion: &rightVersion,
+	}, nil)
+	require.NoError(t, err)
+	final, err := r.store.Get(ctx, guarded.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "renamed", final.Title)
+	assert.Equal(t, tickets.StatusDone, final.Status)
+	require.Len(t, final.Comments, 1)
+	assert.Equal(t, "note", final.Comments[0].Body)
+	// A ticket with no workflow row takes the plain path.
+	plain := r.userTicket(t, &tickets.NewTicket{Title: "plain"})
+	plainCancel := tickets.StatusCancelled
+	_, err = r.svc.Update(ctx, ident.UserPrincipal(), plain.ID, &tickets.TicketChange{Status: &plainCancel}, nil)
+	require.NoError(t, err)
+}
+
+func TestWorkflowStatusChangeReportsGuardAndStoreErrors(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	ctx := context.Background()
+	tk := r.userTicket(t, &tickets.NewTicket{Title: "task"})
+	r.svc = ticketsvc.New(&ticketsvc.Options{
+		Tickets: r.store, Config: r.cfg, User: user, Live: r.live, Autonomy: r.autonomy, Teller: r.teller,
+		Workflow: teamflow.New(teamflow.Options{Tickets: r.store}),
+	})
+	_, err := r.store.ImportWorkflow(ctx, ident.UserPrincipal(), &tickets.Workflow{
+		Ticket: tk.ID, Stage: tickets.StageDevReady, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask},
+	})
+	require.NoError(t, err)
+	cur, err := r.store.Get(ctx, tk.ID)
+	require.NoError(t, err)
+	boom := errors.New("boom")
+	done := tickets.StatusDone
+	version := cur.Version
+	r.store.getErr = boom
+	_, err = r.svc.Update(ctx, ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Status: &done, IfVersion: &version}, nil)
+	require.ErrorIs(t, err, boom)
+	r.store.getErr = nil
+
+	wrongAgent := tickets.AgentSpec{Harness: "other"}
+	_, err = r.svc.Update(ctx, ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Status: &done, IfAgent: &wrongAgent}, nil)
+	require.ErrorIs(t, err, tickets.ErrSpecChanged)
+	wrongShare := tickets.Share{Project: "owner/app", Issue: 1}
+	_, err = r.svc.Update(ctx, ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Status: &done, IfShare: &wrongShare}, nil)
+	require.ErrorIs(t, err, tickets.ErrShareChanged)
+
+	note := "note"
+	r.store.commentErr = boom
+	_, err = r.svc.Update(ctx, ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Status: &done, Comment: &note}, nil)
+	require.ErrorIs(t, err, boom)
+	r.store.commentErr = nil
+	after, err := r.store.Get(ctx, tk.ID)
+	require.NoError(t, err)
+	assert.Empty(t, after.Comments, "a failed comment leaves none behind")
+
+	tk2 := r.userTicket(t, &tickets.NewTicket{Title: "task2"})
+	_, err = r.store.ImportWorkflow(ctx, ident.UserPrincipal(), &tickets.Workflow{
+		Ticket: tk2.ID, Stage: tickets.StageDevReady, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask},
+	})
+	require.NoError(t, err)
+	r.store.changeErr = boom
+	_, err = r.svc.Update(ctx, ident.UserPrincipal(), tk2.ID, &tickets.TicketChange{Status: &done, Comment: &note}, nil)
+	require.ErrorIs(t, err, boom)
+	r.store.changeErr = nil
+	after2, err := r.store.Get(ctx, tk2.ID)
+	require.NoError(t, err)
+	assert.Empty(t, after2.Comments, "a refused status change writes no comment")
 }

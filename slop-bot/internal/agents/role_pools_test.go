@@ -22,10 +22,15 @@ func (f *fixture) roleTicket(title, kind, role, stage string) *tickets.Ticket {
 		Title: title, Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusOpen,
 	})
 	require.NoError(f.t, err)
-	_, err = f.state.Workflow.Ensure(context.Background(), &state.Workflow{
-		TicketID: tk.ID, Kind: kind, Role: role, Stage: stage,
+	kindW := tickets.WorkflowTask
+	if kind == "epic" {
+		kindW = tickets.WorkflowEpic
+	}
+	_ = role
+	f.importWorkflow(context.Background(), &tickets.Workflow{
+		Ticket: tk.ID, Stage: tickets.Stage(stage),
+		Ctx: tickets.WorkflowCtx{Kind: kindW},
 	})
-	require.NoError(f.t, err)
 	f.mgr.Kick()
 	return tk
 }
@@ -38,7 +43,7 @@ func TestWorkflowRolesTakeTheirOwnSlotPoolsAndQueues(t *testing.T) {
 	f.await(agents.EventSpawned, func(e *state.Event) bool { return e.Ticket == dev1.ID })
 	dev2 := f.roleTicket("dev two", "task", briefing.RoleDev, "dev_ready")
 	// Wait for dev2 to settle as queued (or spawned if wrongly admitted).
-	f.mgr.Evaluate(f.ctx())
+	f.pass()
 	f.mgr.WaitStarts()
 	live, err := f.state.Agents.LiveForTicket(context.Background(), dev2.ID)
 	if err == nil {

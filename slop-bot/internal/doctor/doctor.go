@@ -22,9 +22,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/lowaa/slop-factory/harness/registry"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/platform"
 	"github.com/lowaa/slop-factory/slop-bot/internal/service"
@@ -222,6 +222,7 @@ func (d *Doctor) Run(ctx context.Context) *Report {
 			d.checkHarness(ctx, name, cfg.Harnesses[name])
 		}
 		d.checkRepos(ctx, cfg)
+		d.checkGitHubWatch(ctx, cfg)
 		d.checkTicketServer(ctx, cfg)
 	}
 	if !d.opts.InDaemon {

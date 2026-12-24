@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/harness"
 )
 
 func TestNames(t *testing.T) {
@@ -109,8 +109,11 @@ func TestEveryEventReportsItsOwnKind(t *testing.T) {
 		{EventsClosed{}, KindEventsClosed},
 		{PermissionAsked{}, KindPermissionAsked},
 		{PermissionClosed{}, KindPermissionClosed},
+		{Reconnecting{}, KindReconnecting},
 		{StallDue{}, KindStallDue},
 		{RedeliverDue{}, KindRedeliverDue},
+		{EmptyTurnDue{}, KindEmptyTurnDue},
+		{DropTurn{}, KindDropTurn},
 		{Tell{}, KindTell},
 		{Declare{}, KindDeclare},
 		{Attach{}, KindAttach},
@@ -122,6 +125,7 @@ func TestEveryEventReportsItsOwnKind(t *testing.T) {
 		{Wake{}, KindWake},
 		{SlotServed{}, KindSlotServed}, {YieldRequested{}, KindYieldRequested},
 		{LimitCleared{}, KindLimitCleared},
+		{NetworkRetry{}, KindNetworkRetry},
 		{ParkChosen{}, KindParkChosen},
 		{PauseChosen{}, KindPauseChosen},
 		{PauseCut{}, KindPauseCut},

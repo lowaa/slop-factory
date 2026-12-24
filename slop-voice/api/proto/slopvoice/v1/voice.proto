@@ -1,0 +1,343 @@
+syntax = "proto3";
+
+// Package slopvoicev1 is Slop Voice's API, for the browser. A chat isn't in
+// it: the page talks to Console for that. Nothing said here is kept or logged
+// by the server.
+package slopvoice.v1;
+
+option go_package = "github.com/lowaa/slop-factory/slop-voice/api/gen/slopvoice/v1;slopvoicev1";
+
+service VoiceService {
+  // Converse carries microphone audio one way, and transcripts and speech the
+  // other. A stream lasts for a limited time: Ready says when to open the
+  // next one. Whichever way a stream ends, its audio is gone.
+  rpc Converse(stream ConverseRequest) returns (stream ConverseResponse);
+  // GetReadiness says whether voice can be used. A browser can't see why a
+  // WebSocket was refused, so it is also how a page tells the reasons apart.
+  rpc GetReadiness(GetReadinessRequest) returns (GetReadinessResponse);
+}
+
+// ConverseRequest is one message from the browser. Start comes first, once.
+message ConverseRequest {
+  oneof kind {
+    Start start = 1;
+    InputAudio input_audio = 2;
+    EndOfInput end_of_input = 3;
+    Speak speak = 4;
+    StopPlayback stop_playback = 5;
+    PlaybackProgress playback_progress = 6;
+    Heartbeat heartbeat = 7;
+    DiscardInput discard_input = 8;
+  }
+}
+
+// ConverseResponse is one message from the server. A client ignores a kind
+// it doesn't know.
+message ConverseResponse {
+  oneof kind {
+    Ready ready = 1;
+    InputProgress input_progress = 2;
+    Transcript transcript = 3;
+    InputFailed input_failed = 4;
+    SpeechAudio speech_audio = 5;
+    PlaybackEnded playback_ended = 6;
+    Heartbeat heartbeat = 7;
+    SpeechPrepared speech_prepared = 8;
+    SpeechStarted speech_started = 9;
+    TurnEnded turn_ended = 10;
+    InputDiscarded input_discarded = 11;
+  }
+}
+
+enum Encoding {
+  ENCODING_UNSPECIFIED = 0;
+  // Signed 16-bit little-endian mono samples.
+  ENCODING_PCM_S16LE = 1;
+}
+
+message AudioFormat {
+  Encoding encoding = 1;
+  int32 sample_rate = 2;
+}
+
+// Mode is how the microphone is used, which decides where utterances begin
+// and end.
+enum Mode {
+  // Refused: a client says what it wants.
+  MODE_UNSPECIFIED = 0;
+  // An utterance is all the audio up to EndOfInput.
+  MODE_PUSH_TO_TALK = 1;
+  // The microphone stays open. The server hears where each turn begins and
+  // ends, and a pause for thought doesn't end one.
+  MODE_HANDS_FREE = 2;
+  // The microphone stays open until EndOfInput, and what is said comes in
+  // pieces, each an utterance. It is text to edit: never submit it by itself.
+  MODE_DICTATION = 3;
+}
+
+// Start settles the mode and the audio formats, which then hold for the
+// whole stream.
+message Start {
+  // Microphone audio: PCM at 16 kHz.
+  AudioFormat input = 1;
+  // Speech: PCM at 24 kHz.
+  AudioFormat output = 2;
+  Mode mode = 3;
+}
+
+// Ready answers Start, and says what the server holds the client to.
+message Ready {
+  // Send something at least this often. The server does too.
+  int32 heartbeat_seconds = 1;
+  // From here, open the next stream and move to it when nobody is speaking.
+  int32 renew_after_seconds = 2;
+  // The most microphone audio to send ahead of InputProgress. A client
+  // further behind than this can't keep up, and should end the stream.
+  int32 max_unconfirmed_input_ms = 3;
+}
+
+// InputAudio is more of what the microphone hears, at most 64 KiB.
+message InputAudio {
+  bytes pcm = 1;
+}
+
+// EndOfInput says the microphone is off: what was being said is transcribed.
+// Utterances are counted from 1 on each stream. With push-to-talk the first
+// audio after an EndOfInput or a DiscardInput begins the next, otherwise
+// SpeechStarted does.
+message EndOfInput {}
+
+// DiscardInput says the microphone is off, and drops what was being said. For
+// a dictation that is all of it that has no transcript yet. An utterance that
+// had ended keeps its transcript. InputDiscarded answers.
+message DiscardInput {}
+
+// SpeechStarted says that an utterance has begun. It comes as soon as that is
+// known. Push-to-talk has none.
+message SpeechStarted {
+  int64 utterance = 1;
+}
+
+// TurnEnded says that the speaker has finished, before there is a transcript.
+// A dictation's comes once, for its last piece, after EndOfInput.
+message TurnEnded {
+  // 0 for a dictation in which nothing was said.
+  int64 utterance = 1;
+  // Where the last speech ended, in samples from the start of the stream.
+  // Unset if none was heard, or if no speech detection is configured.
+  optional int64 last_speech_sample = 2;
+}
+
+// InputDiscarded is the last message about an utterance. A transcript already
+// on its way when the client sent DiscardInput comes before it.
+message InputDiscarded {
+  // 0 if there was nothing to discard.
+  int64 utterance = 1;
+}
+
+// InputProgress is how many samples have arrived on this stream.
+message InputProgress {
+  int64 received_samples = 1;
+}
+
+message Transcript {
+  int64 utterance = 1;
+  string text = 2;
+  // More of a transcript that isn't final replaces it.
+  bool final = 3;
+  // What to ask the user about before acting on the text. If there is any,
+  // never submit it unasked. A dictation has none, as it isn't submitted.
+  repeated Doubt doubts = 4;
+}
+
+enum DoubtReason {
+  DOUBT_REASON_UNSPECIFIED = 0;
+  // It wasn't heard clearly, or the engine doesn't say how clearly.
+  DOUBT_REASON_UNCLEAR = 1;
+  // The speaker gave one number and then another.
+  DOUBT_REASON_CORRECTED = 2;
+}
+
+// Doubt is a command that is hard to undo, or a ticket's number, that may not
+// be what was meant.
+message Doubt {
+  // As in the transcript's text.
+  string words = 1;
+  DoubtReason reason = 2;
+}
+
+// InputFailed says an utterance won't be transcribed. With an open microphone
+// the next one still will, unless utterance is 0.
+message InputFailed {
+  // 0 when nothing can be heard at all: audio is ignored until EndOfInput or
+  // DiscardInput.
+  int64 utterance = 1;
+  // A fixed code: too_long, too_many, or a provider's reason as in Component.
+  string reason = 2;
+}
+
+// Speak asks for something to be said, after what is already waiting.
+message Speak {
+  // The client's own name for this playback, never used twice on a stream.
+  string playback_id = 1;
+  // What it is about. The server decides what is said.
+  oneof source {
+    ReplySource reply = 2;
+    ProgressSource progress = 4;
+    ApprovalSource approval = 5;
+  }
+  // Blank for the default voice.
+  string voice = 3;
+  // How to put it, this time only: the server keeps none of it.
+  SpeechOptions options = 6;
+}
+
+// ReplySource is an agent's finished reply, whole and as written.
+message ReplySource {
+  string text = 1;
+}
+
+// ProgressSource is a message an agent sent while it works. Most have nothing
+// worth saying.
+message ProgressSource {
+  string text = 1;
+}
+
+// ApprovalSource is an agent waiting to be allowed something. The text says
+// what, in the page's words.
+message ApprovalSource {
+  string text = 1;
+}
+
+enum SpeechPreset {
+  // Concise.
+  SPEECH_PRESET_UNSPECIFIED = 0;
+  SPEECH_PRESET_CONCISE = 1;
+  SPEECH_PRESET_COACH = 2;
+  SPEECH_PRESET_PAIR_PROGRAMMER = 3;
+  SPEECH_PRESET_STATUS_ONLY = 4;
+}
+
+enum SpeechVerbosity {
+  // Normal.
+  SPEECH_VERBOSITY_UNSPECIFIED = 0;
+  SPEECH_VERBOSITY_BRIEF = 1;
+  SPEECH_VERBOSITY_NORMAL = 2;
+  SPEECH_VERBOSITY_DETAILED = 3;
+}
+
+enum SpeechTone {
+  // Neutral.
+  SPEECH_TONE_UNSPECIFIED = 0;
+  SPEECH_TONE_NEUTRAL = 1;
+  SPEECH_TONE_FRIENDLY = 2;
+  SPEECH_TONE_FORMAL = 3;
+}
+
+enum SpeechCode {
+  // Cue.
+  SPEECH_CODE_UNSPECIFIED = 0;
+  // Only mention that there is something on screen.
+  SPEECH_CODE_CUE = 1;
+  // Say what the code does. It is never read out.
+  SPEECH_CODE_DESCRIBED = 2;
+}
+
+// SpeechOptions never keep back a failure, a warning or a question.
+message SpeechOptions {
+  SpeechPreset preset = 1;
+  SpeechVerbosity verbosity = 2;
+  SpeechTone tone = 3;
+  SpeechCode code = 4;
+  // Spellings of people and projects to keep to: at most 20, of 40
+  // characters.
+  repeated string names = 5;
+  // The listener asked for more than was said the first time.
+  bool more_detail = 6;
+}
+
+enum SpeechClass {
+  SPEECH_CLASS_UNSPECIFIED = 0;
+  // Nothing is worth saying. The playback ends as finished, with no audio.
+  SPEECH_CLASS_NONE = 1;
+  // A question, or something waiting for approval.
+  SPEECH_CLASS_DECISION = 2;
+  SPEECH_CLASS_FAILURE = 3;
+  SPEECH_CLASS_BLOCKER = 4;
+  SPEECH_CLASS_WARNING = 5;
+  SPEECH_CLASS_MILESTONE = 6;
+  SPEECH_CLASS_REPLY = 7;
+}
+
+// SpeechPrepared comes before a playback's audio. A page that doesn't want
+// this class said now stops the playback.
+message SpeechPrepared {
+  string playback_id = 1;
+  SpeechClass speech_class = 2;
+  // Why the summariser's words aren't used, as in Component. Then only what
+  // must be heard is said. Blank when all is well.
+  string fallback = 3;
+}
+
+// StopPlayback ends a playback, and whatever is still being prepared for it.
+message StopPlayback {
+  string playback_id = 1;
+}
+
+// PlaybackProgress is how much of a playback has been heard. The server
+// stays only a little ahead of it, so that stopping takes effect at once.
+message PlaybackProgress {
+  string playback_id = 1;
+  int64 played_samples = 2;
+}
+
+message SpeechAudio {
+  string playback_id = 1;
+  bytes pcm = 2;
+}
+
+enum PlaybackEndReason {
+  PLAYBACK_END_REASON_UNSPECIFIED = 0;
+  // All of the speech has been sent. The client still has some to play.
+  PLAYBACK_END_REASON_FINISHED = 1;
+  // The client asked. Anything it hasn't played is dropped, as for the rest.
+  PLAYBACK_END_REASON_STOPPED = 2;
+  // The server ended it, as someone started speaking.
+  PLAYBACK_END_REASON_INTERRUPTED = 3;
+  PLAYBACK_END_REASON_FAILED = 4;
+}
+
+// PlaybackEnded is the last message about a playback.
+message PlaybackEnded {
+  string playback_id = 1;
+  PlaybackEndReason reason = 2;
+  // For FAILED, a fixed code: no_such_voice, no_such_option, or a
+  // provider's reason as in Component.
+  string failure = 3;
+}
+
+// Heartbeat says the sender is still there.
+message Heartbeat {}
+
+message GetReadinessRequest {}
+
+message GetReadinessResponse {
+  bool ready = 1;
+  repeated Component components = 2;
+}
+
+enum ComponentState {
+  COMPONENT_STATE_UNSPECIFIED = 0;
+  COMPONENT_STATE_UNCONFIGURED = 1;
+  COMPONENT_STATE_LOADING = 2;
+  COMPONENT_STATE_READY = 3;
+  COMPONENT_STATE_FAILED = 4;
+}
+
+message Component {
+  // transcription, synthesis, speech_detection, turn_detection or summary.
+  string kind = 1;
+  ComponentState state = 2;
+  // For FAILED, a fixed code (slop-voice's README, "Readiness").
+  string reason = 3;
+}

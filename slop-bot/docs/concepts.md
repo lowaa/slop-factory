@@ -27,7 +27,8 @@ gets an agent, and a blocked `open` one waits.
 
 A ticket gets an agent when it is `preparing` or `open`, assigned to the
 configured `user`, not blocked (if `open`), has no live agent, and needs
-nothing this host lacks. Oldest first, those that need something ahead of
+nothing this host lacks. An agent whose ticket stops being assigned to the
+user is [stopped](#unassigning-a-ticket) until it is again. Oldest first, those that need something ahead of
 the rest.
 
 ## Where a ticket runs
@@ -145,6 +146,7 @@ Agent states:
 | `discussion` | raised a `discuss` |
 | `waiting_merge` | said `ready-to-merge` |
 | `limit_wait` | the plan interrupted a turn. The agent waits for the [hold](#plan-limit-holds) and a free slot |
+| `network_wait` | the harness couldn't reach its API, so the turn failed. slop-bot [tries it again](#when-the-network-drops) by itself |
 | `stalled` | needs a person after too many nudges, another kind of turn failure, or silence mid-turn |
 | `attached` | a person has taken over in the harness's TUI (see [attach](#attach-and-hand-back)) |
 | `released` | handed to a person with `attach --no-resume`, or given up on (see below) |
@@ -215,14 +217,14 @@ It has three parallel regions:
 
 | Region | What it is | Leaves |
 | --- | --- | --- |
-| **Activity** | what the agent is doing or waiting on. The only persisted one: its leaf is the state in the table above (`AwaitingPermission` is recorded as `waiting_user`, and restored as `WaitingUser`. A `LimitWait` is stored as `idle` with a flag in `agent_runs`). | `Starting`; `Refining`, `Working`, `AwaitingPermission`; `Idle`, `WaitingUser`, `Discussion`, `WaitingMerge`, `LimitWait`, `Stalled`; `Attached`; `Exited`, `Crashed`; `Released`, `Done` |
+| **Activity** | what the agent is doing or waiting on. The only persisted one: its leaf is the state in the table above (`AwaitingPermission` is recorded as `waiting_user`, and restored as `WaitingUser`. A `LimitWait` or a `NetworkWait` is stored as `idle`, told apart in `agent_runs`). | `Starting`; `Refining`, `Working`, `AwaitingPermission`; `Idle`, `WaitingUser`, `Discussion`, `WaitingMerge`, `LimitWait`, `NetworkWait`, `Stalled`; `Attached`; `Exited`, `Crashed`; `Released`, `Done` |
 | **Lifecycle** | an attach, a finish, a park, the daemon's stop or an end under way. Memory only. | `LifeLive`, `Attaching`, `Finishing`, `Parking`, `Parked`, `Stopping`; `EndUnderWay`, `Over` |
 | **Turn** | the conversation's turn, and the fetch of the facts its end settles on. Memory only. | `NoTurn`, `Turning`, `Settling` |
 
 Activity groups its leaves, so a rule is stated once for the group: `Live`
 (everything running: `Busy` is `Refining`, `Working` and `AwaitingPermission`, a turn held up on a
-[permission ask](#permission-asks), `Between` the six
-waiting states), `Dead` (`Exited`, `Crashed`) and `Ended` (`Released`,
+[permission ask](#permission-asks), `Between` the seven
+waiting states, of which `HarnessWait` is `LimitWait` and `NetworkWait`), `Dead` (`Exited`, `Crashed`) and `Ended` (`Released`,
 `Done`). Lifecycle's `Ending` is `EndUnderWay` and `Over`: entering `Ended`
 asks the owner for the end's work (`RunEnd`: the worktrees cleaned up, then
 the end's records), and its `EndWorkDone` makes the agent `Over`, after which
@@ -232,9 +234,9 @@ its actor stops once its last writes land. What moves between them:
   `working`, by the ticket's status. A person's turn in a joined session
   leaves it `attached`.
 - **A turn ends** (`TurnEnded`): the Turn region enters `Settling`. A plan
-  rejection settles immediately, before the harness can exit. Other turns
-  fetch the ticket and message facts first. A declared `done` takes priority,
-  followed by a plan wait. Otherwise the agent handles pending messages, then
+  rejection or a lost network settles immediately, before the harness can
+  exit. Other turns fetch the ticket and message facts first. A declared
+  `done` takes priority, followed by a plan or network wait. Otherwise the agent handles pending messages, then
   open asks, a discussion, a declared merge, an interruption, a failed turn
   (`stalled`), blockers (`idle`), and last a nudge. That is the order of
   [declarations, nudges and stalls](#declarations-nudges-and-stalls).
@@ -369,6 +371,16 @@ Separately, an agent that is in a turn but emits no event for
 how to `watch` it or `tell --interrupt` it. It returns to working when
 events resume. `stall_after: 0s` turns this off. An agent waiting on a
 permission ask is never stalled: its harness waits on you.
+
+A turn that nothing was sent into and that shows nothing (no text, tool,
+thinking or permission ask) for 2 minutes is taken for none: a harness
+reported a turn start for something that wasn't one. The agent goes back
+to what it was doing (`idle`, `waiting_merge` and so on), gives up its
+slot, the move is logged as `empty turn dropped`, and anything sent to it
+meanwhile is delivered. `tell --interrupt` to such an agent drops the turn
+at once and delivers the message. A turn that has shown anything, or that
+a message went into, is never dropped: once it has shown itself, only
+`stall_after` watches it.
 
 ## Permission asks
 
@@ -586,7 +598,10 @@ Two limits bound how many agents run. Both are counted per daemon.
 is stopped or parked for it. Below what is in use, nothing new starts until
 there is room: turns end under a lowered `max_active`, and under a lowered
 `max_live` agents end, since a start still parks at most one agent, and so
-waits while more are live than the limit. A restart resumes every agent that
+waits while more are live than the limit. A pool with more agents in a turn
+than its limit for 5 minutes is told to you once, as nothing new starts in
+it until enough of them end; it is told again only after it has been back
+within its limit. A restart resumes every agent that
 was running, whatever the limit, as it does after the file is edited: they
 are running agents, not new admissions. One that was in a turn keeps its slot
 through the restart, so nothing new starts in it while the daemon takes the
@@ -601,6 +616,39 @@ An urgent ticket is one the user marked `--urgent`, or an agent did, when
 `agents_may_set_urgent` is true, with a required `--reason` that goes on the
 ticket as a comment; the user isn't told separately. The briefing tells
 agents to use it only for something breaking the pipeline.
+
+## Unassigning a ticket
+
+A ticket's agent works it only while the ticket is assigned to slop-bot's
+`user`. Unassign it (`slop-bot ticket assign <id> ""`), or give it to someone
+else, and its agent **stops**, whatever it is doing:
+
+- In a turn, the turn is interrupted at once, not left to finish: what the
+  agent did next could be work someone else now owns.
+- Waiting (on you, a merge, a blocker, a plan limit), idle or
+  [parked](#slots), it is parked where it is, and keeps what it waits on.
+- Nothing starts it again. A message, comment, nudge, its blockers finishing,
+  a plan reset or a daemon restart queues for it. Attaching to it is refused.
+- It merges nothing. The [merge guard](merge_guard.md) refuses an agent's
+  merge on a ticket not assigned to the user at the moment of the merge,
+  `AutoMerge` or not, and a go-ahead you gave (`tell --merge`) is cleared.
+- It isn't ended: its conversation, worktrees, branch and claim stay, as do
+  the ticket's status and what was pushed. `ticket cancel` ends it.
+
+`status` shows its state with `(stopped: unassigned)` or `(stopped: assigned
+to ann)`, and `ticket show` names it. Assign the ticket back to the user
+(`slop-bot ticket assign <id>`) and the agent carries on in its own
+conversation, told it was stopped and to read the ticket for what changed
+meanwhile.
+
+It is the same with every [ticketing system](configuration.md#keys): the local
+store, a [slop-tickets server](slop_tickets.md) and [GitHub
+Issues](github_issues.md). Where hosts share tickets, the host that has the
+agent stops it. With a slop-tickets server that can't be read when the daemon
+starts, an agent resumes as it was, and is stopped once its ticket can be read;
+the merge guard refuses its merges until then. With GitHub Issues the daemon
+reads every live agent's issue before it resumes any, and doesn't start until
+it can.
 
 ## Taking a host out of service
 
@@ -908,6 +956,32 @@ default (see [the default harness](#the-default-harness-and-reloads)).
 `slop-bot ticket move` takes a started one to another harness by hand, and
 `agents.auto_move` does it for you after a hold has lasted long enough: see
 [moving a ticket](#moving-a-ticket-to-another-harness).
+
+## When the network drops
+
+A turn that failed only because the harness couldn't reach its API is tried
+again by slop-bot itself. That is a DNS failure, a connection refused, reset
+or cut off, a timeout, or the API answering that it is down or overloaded (a
+5xx). The agent is told its turn was cut off, and to carry on.
+
+- The first retry comes within 30 seconds. Each failure in a row doubles the
+  wait, up to 10 minutes, for as long as the outage lasts. Every wait is
+  shortened by a random part of up to half, so agents that failed together
+  don't all come back at once. A tool call, or a turn that ends any other
+  way, starts the count afresh.
+- Meanwhile the agent is in `network_wait`. It holds no slot, its messages
+  wait in its inbox, and it isn't stalled. `slop-bot status` says "waiting for
+  the network, next try in 2m" (`network_since` and `next_try_at` in
+  `-o json`). The wait survives a daemon restart, or the harness exiting.
+- Codex doesn't end its turn when it can't connect at all: it keeps trying,
+  at most a minute apart. The agent stays in its turn, with its slot, and
+  `status` says "waiting for the network, trying now".
+- After an hour the user is told once for the host, not once per agent.
+
+A lost login, a refused request, a certificate that isn't trusted, a usage
+limit, or a failure slop-bot can't place is not retried: the agent stalls, or
+[waits for its plan](#plan-limit-holds). `pi` and `agy` don't say what kind of
+failure ended a turn, so theirs stall too.
 
 ## Moving a ticket to another harness
 

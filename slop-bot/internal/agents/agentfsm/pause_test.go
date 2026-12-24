@@ -7,8 +7,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 )
 
@@ -23,7 +23,7 @@ func TestADrainPausesAnAgentWhereverItWaits(t *testing.T) {
 	t.Parallel()
 	for leaf, recorded := range map[State]state.AgentState{
 		Idle: state.StateIdle, WaitingUser: state.StateWaitingUser, Discussion: state.StateDiscussion,
-		WaitingMerge: state.StateWaitingMerge, Stalled: state.StateStalled, LimitWait: state.StateIdle,
+		WaitingMerge: state.StateWaitingMerge, Stalled: state.StateStalled, LimitWait: state.StateIdle, NetworkWait: state.StateIdle,
 	} {
 		t.Run(leaf.String(), func(t *testing.T) {
 			t.Parallel()
@@ -227,7 +227,7 @@ func TestADrainPausesAnAgentWithNoProcess(t *testing.T) {
 		queued bool
 	}{
 		Crashed: {Idle, true}, Exited: {Idle, true}, Working: {Idle, true}, Refining: {Idle, true}, Starting: {Idle, true}, Stalled: {Idle, true},
-		Idle: {to: Idle}, WaitingUser: {to: WaitingUser}, Discussion: {to: Discussion}, WaitingMerge: {to: WaitingMerge}, LimitWait: {to: LimitWait},
+		Idle: {to: Idle}, WaitingUser: {to: WaitingUser}, Discussion: {to: Discussion}, WaitingMerge: {to: WaitingMerge}, LimitWait: {to: LimitWait}, NetworkWait: {to: NetworkWait},
 	} {
 		t.Run(leaf.String(), func(t *testing.T) {
 			t.Parallel()

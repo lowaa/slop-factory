@@ -1,0 +1,55 @@
+{
+  "wall_seconds": 3.85,
+  "slowest": [
+    {
+      "package": "./rpchost",
+      "test": "TestAWriteWaitsForAHarnessSlowToRead",
+      "seconds": 0.64
+    },
+    {
+      "package": "./rpchost",
+      "test": "TestAnOldSessionsLateExitDoesntEndTheNewOne",
+      "seconds": 0.42
+    },
+    {
+      "package": "./tuidriver",
+      "test": "TestAResumedConversationIsAdoptedWithItsID",
+      "seconds": 0.38
+    },
+    {
+      "package": "./rpchost",
+      "test": "TestAWrapperThatFailsOrHangsFailsTheStart",
+      "seconds": 0.33
+    },
+    {
+      "package": "./tuidriver",
+      "test": "TestATmuxFailureIsNotAnExit",
+      "seconds": 0.32
+    },
+    {
+      "package": "./tuidriver",
+      "test": "TestAnUntaggedSessionIsAdoptedWithTheKnownID",
+      "seconds": 0.29
+    },
+    {
+      "package": "./sessionhost",
+      "test": "TestWaitExitIsBounded",
+      "seconds": 0.23
+    },
+    {
+      "package": "./tuidriver",
+      "test": "TestAdoptAfterADaemonRestart",
+      "seconds": 0.21
+    },
+    {
+      "package": "./rpcdriver",
+      "test": "TestCloseRefusesASessionStopping",
+      "seconds": 0.2
+    },
+    {
+      "package": "./tuidriver",
+      "test": "TestAHeldMessageIsRetriedOnAnIdleAgent",
+      "seconds": 0.2
+    }
+  ]
+}

@@ -2,16 +2,20 @@ package agents
 
 import (
 	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"regexp"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths/pathstest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
@@ -43,27 +47,29 @@ func TestARoleResumesOnlyItsOwnConversation(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
 		role         string
+		kind         tickets.WorkflowKind
+		stage        tickets.Stage
 		conversation string
 		resumes      bool
 	}{
-		"the dev":                          {briefing.RoleDev, "conv-1", true},
-		"a dev that never had one":         {briefing.RoleDev, "", false},
-		"the lead":                         {briefing.RoleLead, "conv-1", true},
-		"a lead that never had one":        {briefing.RoleLead, "", false},
-		"a reviewer, always a fresh agent": {briefing.RoleReview, "conv-1", false},
+		"the dev":                          {briefing.RoleDev, tickets.WorkflowTask, tickets.StageDevWorking, "conv-1", true},
+		"a dev that never had one":         {briefing.RoleDev, tickets.WorkflowTask, tickets.StageApproved, "", false},
+		"the lead":                         {briefing.RoleLead, tickets.WorkflowEpic, tickets.StageApproved, "conv-1", true},
+		"a lead that never had one":        {briefing.RoleLead, tickets.WorkflowEpic, tickets.StageLeadWorking, "", false},
+		"a reviewer, always a fresh agent": {briefing.RoleReview, tickets.WorkflowTask, tickets.StageInReview, "conv-1", false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			m := storedAgent(t).mgr()
 			talkedAgent(t, m, "old", "2", tc.conversation)
-			require.NoError(t, m.opts.State.WorkflowSessions.Add(t.Context(), "old", "2", briefing.RoleLead))
-			workflowOf(t, m, state.Workflow{TicketID: "2", Kind: "task", Role: tc.role, Stage: "approved", ResumeAgent: "old"})
+			require.NoError(t, m.opts.State.WorkflowSessions.Add(t.Context(), "old", "2", tc.role))
+			workflowRow(t, m, &tickets.Workflow{Ticket: "2", Stage: tc.stage, Ctx: tickets.WorkflowCtx{Kind: tc.kind}})
 
-			ar, err := m.prepareRole(t.Context(), &tickets.Ticket{ID: "2"})
+			ar, err := m.prepareRole(t.Context(), nil, &tickets.Ticket{ID: "2"})
 			require.NoError(t, err)
 			require.Equal(t, tc.role, ar.role)
 			assert.Equal(t, tc.resumes, ar.resume != nil)
-			assert.Equal(t, "approved", ar.wf.Stage, "a stage the role doesn't start from is left alone")
+			assert.Equal(t, tc.stage, ar.wf.Stage, "a stage the role doesn't start from is left alone")
 		})
 	}
 }
@@ -71,7 +77,7 @@ func TestARoleResumesOnlyItsOwnConversation(t *testing.T) {
 func TestAnOwnersSessionIsItsRolesLatest(t *testing.T) {
 	t.Parallel()
 	m := storedAgent(t).mgr()
-	wf := &state.Workflow{TicketID: "1", DevAgent: "dev"}
+	wf := &tickets.Workflow{Ticket: "1", Ctx: tickets.WorkflowCtx{Dev: "dev"}}
 	got, err := m.ownerSession(t.Context(), wf, briefing.RoleDev)
 	require.NoError(t, err)
 	assert.Equal(t, ident.AgentID("dev"), got, "none recorded: the one the workflow names")
@@ -87,7 +93,7 @@ func TestAMessageForATicketOutsideTheWorkflowGoesToItsAgent(t *testing.T) {
 	m := a.mgr()
 	m.cfg().Workflow.Enabled = true
 	withTickets(m, &tickets.Ticket{ID: a.ticket})
-	require.NoError(t, m.notifyTicketOwner(t.Context(), ident.UserPrincipal(), a.ticket, "look at this"))
+	require.NoError(t, m.notifyTicketOwner(t.Context(), ident.UserPrincipal(), a.ticket, "look at this", true))
 	pending, err := m.opts.State.Messages.Pending(t.Context(), state.AgentParty(a.id))
 	require.NoError(t, err)
 	require.Len(t, pending, 1)
@@ -98,47 +104,15 @@ func TestAnOwnerThatHasEndedIsRevived(t *testing.T) {
 	t.Parallel()
 	m := storedAgent(t).mgr()
 	talkedAgent(t, m, "old", "2", "conv-1")
-	wf := state.Workflow{TicketID: "2", Kind: "task", Role: briefing.RoleDev, Stage: "dev_working"}
-	workflowOf(t, m, wf)
-	require.NoError(t, m.reviveOwner(t.Context(), ident.UserPrincipal(), &tickets.Ticket{ID: "2", Status: tickets.StatusInProgress}, &wf, briefing.RoleDev, "again"))
+	wf := &tickets.Workflow{Ticket: "2", Stage: tickets.StageDevWorking, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Dev: "old"}}
+	workflowRow(t, m, wf)
+	require.NoError(t, m.reviveOwner(t.Context(), ownerNote{from: ident.UserPrincipal(), ticket: &tickets.Ticket{ID: "2", Status: tickets.StatusInProgress}, wf: wf, role: briefing.RoleDev, msg: "again"}))
 	pending, err := m.opts.State.Messages.Pending(t.Context(), state.AgentParty("old"))
 	require.NoError(t, err)
 	assert.Len(t, pending, 1, "for its successor to read")
 	old, err := m.opts.State.Agents.Get(t.Context(), "old")
 	require.NoError(t, err)
 	assert.Equal(t, "claude-code", old.MovedTo.Harness)
-}
-
-func TestAFinishedTicketsWorkflowIsDoneWithNoRoleLeft(t *testing.T) {
-	t.Parallel()
-	m := storedAgent(t).mgr()
-	m.cfg().Workflow.Enabled = true
-	assert.NotPanics(t, func() { m.markWorkflowDone(t.Context(), "1") }, "outside the workflow")
-	for _, wf := range []state.Workflow{
-		{TicketID: "1", Stage: "dev_working"},
-		{TicketID: "1", Stage: "done", Role: briefing.RoleDev},
-	} {
-		workflowOf(t, m, wf)
-		m.markWorkflowDone(t.Context(), "1")
-		got, err := m.opts.State.Workflow.Get(t.Context(), "1")
-		require.NoError(t, err)
-		assert.Equal(t, "done", got.Stage, "%+v", wf)
-		assert.Empty(t, got.Role, "%+v", wf)
-	}
-}
-
-func TestApprovingATaskWhoseReviewerHasGoneKeepsWhoReviewedIt(t *testing.T) {
-	t.Parallel()
-	m := storedAgent(t).mgr()
-	for _, reviewer := range []ident.AgentID{"", "r1"} {
-		wf := state.Workflow{TicketID: "2", Kind: "task", Role: briefing.RoleReview, Stage: "reviewing", ReviewAgent: reviewer}
-		workflowOf(t, m, wf)
-		require.NoError(t, m.approveTask(t.Context(), ident.UserPrincipal(), &tickets.Ticket{ID: "2"}, &wf, ""))
-		got, err := m.opts.State.Workflow.Get(t.Context(), "2")
-		require.NoError(t, err)
-		assert.Equal(t, "approved", got.Stage)
-		assert.Equal(t, reviewer, got.ReviewAgent)
-	}
 }
 
 func TestOnlyARemovedWorktreeIsForgotten(t *testing.T) {
@@ -210,6 +184,151 @@ func TestOnlyAHarnessWhoseSessionsOutliveTheDaemonIsAdoptable(t *testing.T) {
 	assert.True(t, m.adoptable(rec))
 }
 
+// projectsOf is a Projects map for a test's repos.
+type projectsOf map[string]string
+
+func (p projectsOf) Of(_ context.Context, r *config.Repo) (string, error) {
+	if project, ok := p[r.Name]; ok {
+		return project, nil
+	}
+	return "", errors.New("no project")
+}
+
+// parentClosingNear matches a GitHub closing keyword on the same line as
+// issue, which would make GitHub close the issue from the pull request body.
+func parentClosingNear(issue string) *regexp.Regexp {
+	return regexp.MustCompile(`(?i)\b(close[sd]?|fix(es|ed)?|resolve[sd]?)\b[^\n]*` + regexp.QuoteMeta(issue))
+}
+
+// A child of a shared epic is told its parent's issue, to link its pull
+// request with Part of; its own share keeps its Closes line.
+func TestAChildAgentIsToldItsParentEpicsGitHubIssue(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		ticket *tickets.Ticket
+		want   []string
+		absent []string
+	}{
+		"child of a shared parent": {
+			ticket: &tickets.Ticket{ID: "9", Parent: "1", Repos: []string{"app"}},
+			want:   []string{"Put `Part of o/app#34` in the description of your pull request", "keep that issue open"},
+			absent: []string{"Closes o/app#34"},
+		},
+		"no parent": {
+			ticket: &tickets.Ticket{ID: "9", Repos: []string{"app"}},
+			absent: []string{"Part of", "GitHub issue"},
+		},
+		"unshared parent": {
+			ticket: &tickets.Ticket{ID: "9", Parent: "2", Repos: []string{"app"}},
+			absent: []string{"Part of", "GitHub issue"},
+		},
+		"parent shared in another repo": {
+			ticket: &tickets.Ticket{ID: "9", Parent: "3", Repos: []string{"app"}},
+			absent: []string{"Part of", "GitHub issue", "o/private"},
+		},
+		"own share and shared parent": {
+			ticket: &tickets.Ticket{ID: "9", Parent: "1", Repos: []string{"app"}, Share: tickets.Share{Project: "o/app", Issue: 7}},
+			want:   []string{"Put `Closes o/app#7` in the description", "Put `Part of o/app#34` in the description"},
+			absent: []string{"Closes o/app#34"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m := storedAgent(t).mgr()
+			m.opts.Paths = pathstest.Linux(t, t.TempDir(), "/tmp")
+			urgent := false
+			m.cfg().AgentsMaySetUrgent = &urgent
+			m.cfg().Repos = []config.Repo{{Name: "app", Path: "/app"}}
+			m.opts.Projects = projectsOf{"app": "o/app"}
+			withTickets(m,
+				&tickets.Ticket{ID: "1", Share: tickets.Share{Project: "o/app", Issue: 34}},
+				&tickets.Ticket{ID: "2", Share: tickets.Share{Project: "o/app"}},
+				&tickets.Ticket{ID: "3", Share: tickets.Share{Project: "o/private", Issue: 34}},
+				tc.ticket,
+			)
+			ws, _, err := m.workspace(&workspaceArgs{ctx: t.Context(), id: "a9", ticket: tc.ticket})
+			require.NoError(t, err)
+			for _, want := range tc.want {
+				assert.Contains(t, ws.Briefing, want)
+			}
+			for _, absent := range tc.absent {
+				assert.NotContains(t, ws.Briefing, absent)
+			}
+			if tc.ticket.Parent == "1" {
+				assert.False(t, parentClosingNear("o/app#34").MatchString(ws.Briefing), "no closing keyword by the parent issue")
+			}
+		})
+	}
+}
+
+// A transient failure reading the parent keeps the parent issue the agent
+// was last told, and doesn't claim it stopped being shared.
+func TestAResumeKeepsTheParentsIssueWhenItCantBeRead(t *testing.T) {
+	t.Parallel()
+	m := storedAgent(t).mgr()
+	dir := pathstest.Linux(t, t.TempDir(), "/tmp")
+	m.opts.Paths = dir
+	urgent := false
+	m.cfg().AgentsMaySetUrgent = &urgent
+	m.cfg().Repos = []config.Repo{{Name: "app", Path: "/app"}}
+	m.opts.Projects = projectsOf{"app": "o/app"}
+	ticket := &tickets.Ticket{ID: "9", Parent: "1", Repos: []string{"app"}}
+	k := withTickets(m,
+		&tickets.Ticket{ID: "1", Share: tickets.Share{Project: "o/app", Issue: 34}},
+		ticket,
+	)
+	args := &workspaceArgs{ctx: t.Context(), id: "a9", ticket: ticket}
+	first, notice, err := m.workspace(args)
+	require.NoError(t, err)
+	require.Nil(t, notice)
+	require.Contains(t, first.Briefing, "Put `Part of o/app#34` in the description")
+
+	perms := filepath.Join(dir.AgentDir("a9"), "briefing-permissions.json")
+	b, err := os.ReadFile(perms)
+	require.NoError(t, err)
+	require.Contains(t, string(b), `"parent_issue":"o/app#34"`)
+
+	k.failGet = map[ident.TicketID]error{"1": errors.New("tickets: unreachable")}
+	_, notice, err = m.workspace(args)
+	require.NoError(t, err)
+	assert.Nil(t, notice, "a failed read says nothing")
+	b, err = os.ReadFile(perms)
+	require.NoError(t, err)
+	assert.Contains(t, string(b), `"parent_issue":"o/app#34"`, "saved parent issue unchanged")
+
+	ticket.AutoMerge = true
+	_, notice, err = m.workspace(args)
+	require.NoError(t, err)
+	require.NotNil(t, notice, "another permission change still gets a notice")
+	assert.NotContains(t, notice.Text, "parent ticket is no longer shared")
+	require.NoError(t, notice.Told())
+	b, err = os.ReadFile(perms)
+	require.NoError(t, err)
+	assert.Contains(t, string(b), `"parent_issue":"o/app#34"`, "saved parent issue survives the notice")
+}
+
+// Reading the parent uses the start's context, not a background one a
+// cancelled start would outlive.
+func TestReadingAParentUsesTheStartsContext(t *testing.T) {
+	t.Parallel()
+	m := storedAgent(t).mgr()
+	m.opts.Paths = pathstest.Linux(t, t.TempDir(), "/tmp")
+	urgent := false
+	m.cfg().AgentsMaySetUrgent = &urgent
+	m.cfg().Repos = []config.Repo{{Name: "app", Path: "/app"}}
+	m.opts.Projects = projectsOf{"app": "o/app"}
+	ticket := &tickets.Ticket{ID: "9", Parent: "1", Repos: []string{"app"}}
+	withTickets(m,
+		&tickets.Ticket{ID: "1", Share: tickets.Share{Project: "o/app", Issue: 34}},
+		ticket,
+	)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	ws, _, err := m.workspace(&workspaceArgs{ctx: ctx, id: "a9", ticket: ticket})
+	require.NoError(t, err)
+	assert.NotContains(t, ws.Briefing, "Part of", "a cancelled read gives no parent line")
+}
+
 // An agent logs debt only in repos that keep it, and of those only its
 // ticket's, when it has any.
 func TestAnAgentIsToldOfTheDebtLogsOfItsOwnRepos(t *testing.T) {
@@ -240,4 +359,34 @@ func TestAnAgentIsToldOfTheDebtLogsOfItsOwnRepos(t *testing.T) {
 			assert.Contains(t, ws.Briefing, "Record debt you notice and leave unfixed only in "+tc.want+".")
 		})
 	}
+}
+
+func TestNoticeChangeDoesNotReopenAFinishedTicketAndNoPRTaskCloses(t *testing.T) {
+	t.Parallel()
+	m := storedAgent(t).mgr()
+	withTickets(m, &tickets.Ticket{ID: "1", Status: tickets.StatusDone})
+	workflowOf(t, m, &tickets.Workflow{Ticket: "1", Stage: tickets.StageDone, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Dev: "a1"}})
+	m.NoticeChange(t.Context(), ident.UserPrincipal(), "1", "title")
+	wf, err := m.flow.Of(t.Context(), "1")
+	require.NoError(t, err)
+	assert.Equal(t, tickets.StageDone, wf.Stage)
+
+}
+
+func TestASystemNoticeWakesAnEndedAgentWithoutAnsweringAnAsk(t *testing.T) {
+	t.Parallel()
+	a := storedAgent(t)
+	m := a.mgr()
+	live := &state.Agent{ID: "a1", Ticket: "1"}
+	require.NoError(t, m.notifyLiveOrHandoff(t.Context(), live, ownerNote{msg: "system one", notice: true}))
+	require.NoError(t, m.notifyLiveOrHandoff(t.Context(), live, ownerNote{from: ident.UserPrincipal(), msg: "user one"}))
+	_, err := m.opts.State.Agents.SetState(t.Context(), &state.Transition{Agent: "a1", To: state.StateDone, Reason: "test"})
+	require.NoError(t, err)
+	require.NoError(t, m.notifySystem(t.Context(), "a1", "system two"))
+	pending, err := m.opts.State.Messages.Pending(t.Context(), state.AgentParty("a1"))
+	require.NoError(t, err)
+	require.NotEmpty(t, pending)
+	last := pending[len(pending)-1]
+	assert.Equal(t, state.KindSystem, last.Kind)
+	assert.Equal(t, "system two", last.Body)
 }

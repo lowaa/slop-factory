@@ -17,7 +17,6 @@ repo's `go.work`. Tests use go-server-kit's `clock` package's fake clock, never
 | `cmd/slop-bot` | the one binary: daemon and CLI |
 | `cmd/fakeharness` | the fake harness as a standalone binary |
 | `cmd/scripted-model` | the scripted model server as a binary, for tier 2's containers |
-| `cmd/gencodexproto` | generates the Go types for Codex's app-server protocol (output marked generated) |
 | `internal/cli` | every cobra command, and the generated agent CLI reference |
 | `internal/config`, `internal/paths` | the config file and XDG locations |
 | `internal/daemon` | the daemon's components and HTTP routes, started and stopped in order |
@@ -29,38 +28,26 @@ repo's `go.work`. Tests use go-server-kit's `clock` package's fake clock, never
 | `internal/briefing` | the built-in briefing template and its renderer |
 | `internal/tickets` | the ticketing backends: [`github` (GitHub Issues)](github_issues.md), `remote` ([a slop-tickets server](slop_tickets.md)) and the factory (`backends`) that picks one from the config. The `TicketingSystem` interface, the rules, the event policy, the `conformance` suite and `local` (the SQLite store) are the repo-level `ticketing` module |
 | `internal/githubapi`, `internal/sharing` | the `gh api` client, with an in-memory GitHub for tests (`githubtest`); and [sharing a ticket as an issue](sharing.md) on it |
-| `internal/githubwatch` | [what others write on GitHub](sharing.md#what-others-write-on-github), polled into the user's inbox |
+| `internal/githubwatch` | [what others do on GitHub](sharing.md#what-others-do-on-github), polled into the user's inbox |
 | `internal/hosts` | what one of several hosts makes of a ticket: whether it can work it, and which other does |
 | `internal/ticketmove` | `ticketing check`'s comparison of two ticket stores |
-| `internal/state` | `state.db`: agents, messages, events, cursors, transcripts index, pruning (goose migrations in `migrations/`) |
-| `internal/harness` | the `AIHarness` and `Conversation` interfaces, and the kits and implementations below |
+| `internal/state` | `state.db`: agents, messages, events, cursors, transcripts index, pruning (goose migrations in `migrations/`, numbered, with `LATEST` naming the last: see [CONTRIBUTING.md](../../CONTRIBUTING.md#database-migrations)) |
 | `internal/worktree`, `internal/gitx` | per-ticket worktrees and the git command runner |
-| `internal/transcript` | the common transcript model, a library over the harnesses' readers, and the retained-copy archive |
+| `internal/transcript/store` | the transcripts kept: a library over the harnesses' readers, and the retained-copy archive |
+| `internal/harnesstest` | the harness adapters tested with slop-bot's own parts: the merge guard, tier 2's pins, a fifth harness |
 | `internal/doctor`, `internal/setup`, `internal/service` | `doctor`, `install`'s config and briefing stubs, and the daemon's service, which go-service-kit installs and controls |
 | `internal/upgrade` | `upgrade-build`'s sparse checkout, build, database copies, binary swap and rollback command; `upgradetest` is the fixture repo its tests build |
-| `internal/scriptedmodel` | a model server that plays back a script (see its README) |
 | `internal/lifecycle` | components with ordered `Start` and `Stop` |
 | `tier1/` | the tier 1 Dockerfile (and its `.dockerignore` allowlist) |
 | `tier2/` | the tier 2 Dockerfile, `harness_versions.env`, `install_agy.sh`, and `run_tests.sh`, its default run |
 | `quality_baseline/`, `deadcode/`, `mutation_baseline/` | ratchet baselines (mutation: `score.txt`, and `packages.txt` naming the packages a run covers) |
 
-Under `internal/harness`:
-
-| Path | What |
-| --- | --- |
-| `registry` | the harness registry: one `Descriptor` per harness, which config, agentspec, doctor, setup, the daemon and the merge guard's hooks read; `builtin` registers this build's |
-| `adapter` | `Base`, what every adapter embeds: its binary, the environment its agents get, logger and clock |
-| `agentproc` | an `os/exec` child in its own process group, with the harness environment (denylist) and exit capture |
-| `rpcdriver` | the kit behind every programmatic driver |
-| `rpchost` | runs a programmatic harness's process in its own tmux session, under `slop-bot rpc-host`: stdin on a FIFO the wrapper holds open, stdout copied into segment files the daemon tails, the exit recorded in a file, and a handoff left for the next daemon to take the session up from (see [hosted harnesses](concepts.md#hosted-harness-processes)) |
-| `tuidriver` | the kit behind every TUI driver, over `sessionhost` (tmux) |
-| `claudecode`, `codex`, `pi`, `agy` | the real harness adapters. `agy` is a TUI harness: its `Profile` for `tuidriver`, with its hooks and briefing in a sidecar folder (see [agy](concepts.md#agy)) |
-| `sessionhost` | the tmux session host behind `tuidriver` and `rpchost`: a tmux server on its own socket (`-L slop-bot`), started in a systemd scope of its own when the daemon runs under a user's systemd manager, so sessions outlive a daemon restart |
-| `fake` | the fake harness, as `fake/rpc` and `fake/tui`, and its controller |
-| `conformance` | the `Conversation` suite every harness runs; `conformance/scripted` runs it against the real CLIs |
-
-The harnesses this build runs are the descriptors `internal/harness/builtin`
-registers, in order: the first is the default harness.
+The harnesses are the repo-level [`harness` module](../../harness/README.md),
+which other apps share: the `AIHarness` and `Conversation` interfaces, the
+driver kits, the adapters, the conformance suite, the fake harness and the
+scripted model. It knows nothing of slop-bot, which gives it what is its
+own (the tool gate, the client version, the hook commands) through
+`registry.Deps` and the harnesses' fields.
 
 ## The scripts
 
@@ -78,7 +65,7 @@ against the invariants) takes a few minutes under `-race`, so it is opt-in
 run turns it on (`mutation_baseline/env`). Run it after changing the machine's definition:
 `SLOP_BOT_EXPLORE=1 ./test.sh -count=1 ./internal/agents/agentfsm`.
 The mutation run also sets `SLOP_BOT_MUTATION=1`, under which tests fail
-fast (`internal/testwait`'s limit is 10s, `internal/agents`' test binary
+fast (`harness/testwait`'s limit is 10s, `internal/agents`' test binary
 ends at the first failure, and `agentfsm` explores only once its quicker tests
 pass); it is not for ordinary runs.
 
@@ -86,9 +73,9 @@ pass); it is not for ordinary runs.
 | --- | --- |
 | `test.sh [go test args]` | the linters and the deadcode check (`dev-tools/lint/go.sh`), `gofmt -l`, `go vet`, then `go test -race ./...`. Arguments replace `./...`, so `./test.sh -run TestScheduler ./internal/agents` filters. |
 | `scan.sh` | the repo's security scan: `scan_go` and `scan_secrets` (`dev-tools/security/README.md`), SARIF to `$SCAN_REPORT_DIR` |
-| `quality.sh` | coverage, complexity and test time, ratcheted against `quality_baseline/` (`dev-tools/quality/README.md`). `--prune` after an improvement, `--rebaseline --only=<measure>` only for a deliberate regression, `--report` for the full reports. |
-| `tier1.sh` | the same tests as `test.sh` in a Docker container: a clean Linux with git and tmux, an unprivileged user, no network. A second run, as root, covers the control socket's peer-uid check against another uid, which skips elsewhere |
-| `tier2.sh` | the real harness CLIs driven through slop-bot's adapters, and through a real daemon, against the scripted model |
+| `quality.sh` | coverage, complexity and test time, ratcheted against `quality_baseline/` (`dev-tools/quality/README.md`). `--sync` when a package is new, moved or gone (an improvement is left to the weekly quality-prune run), `--rebaseline --only=<measure>` only for a deliberate regression, `--report` for the full reports. |
+| `tier1.sh` | the same tests as `test.sh`, and the `harness` module's, in a Docker container: a clean Linux with git and tmux, an unprivileged user, no network. A second run, as root, covers the control socket's peer-uid check against another uid, which skips elsewhere |
+| `tier2.sh` | the real harness CLIs driven through the harness adapters, and through a real daemon, against the scripted model |
 
 Mutation testing is repo-wide tooling, not a slop-bot script:
 `dev-tools/mutation/mutation.sh slop-bot` (see [below](#mutation-testing)).
@@ -98,7 +85,7 @@ Mutation testing is repo-wide tooling, not a slop-bot script:
 `./tier1.sh [go test args]` builds `tier1/Dockerfile` and runs `go test -race
 -count=1` offline in it; arguments filter as in `test.sh`, and a filtered run
 skips the root-only second run. `ATTACH=1 ./tier1.sh` is a shell in that image
-with `slop-bot` and `ticketing` mounted, for iterating. It is not a substitute
+with `slop-bot`, `harness` and `ticketing` mounted, for iterating. It is not a substitute
 for `test.sh`, which also runs the linters.
 
 ### Tier 2
@@ -113,7 +100,7 @@ for it was found), though never a model request. The tests are opt-in
 harness code, weekly, and on demand; a second job runs each harness at its
 latest release, as a signal rather than a gate.
 
-It has two parts. The conformance suite (`internal/harness/conformance/scripted`)
+It has two parts. The conformance suite (`harness/conformance/scripted`)
 drives each adapter directly. The daemon scenarios (`TestTier2Scenarios` in
 `internal/cli`) run a real daemon in-process with each harness, the scripted
 model making the agent run the real CLI from its shell: ask and answer,
@@ -126,27 +113,33 @@ harness's setup (temp config dirs, dummy keys, its shell tool) is one
 | Invocation | What |
 | --- | --- |
 | `./tier2.sh [go test args]` | in Docker, each harness at its pin in `tier2/harness_versions.env`, source baked into the image, `--network none` |
-| `ATTACH=1 ./tier2.sh` | a shell in that image, offline, with `slop-bot` and `ticketing` mounted, for iterating |
+| `ATTACH=1 ./tier2.sh` | a shell in that image, offline, with `slop-bot`, `harness` and `ticketing` mounted, for iterating |
 | `NATIVE=1 ./tier2.sh [args]` | on this machine with the harnesses installed (a missing one skips); each gets a temp config dir or `HOME`, so yours are untouched |
 | `HARNESS_LATEST=1 ./tier2.sh` | each harness at its latest release instead of the pin |
 
 The tested version ranges, which `doctor` and the drivers check, are each
-harness's descriptor's `Tested` (`internal/harness/<name>/descriptor.go`;
+harness's descriptor's `Tested` (`harness/<name>/descriptor.go`;
 tmux's is `versions.Tmux`). To bump a harness:
 
 1. Edit its line in `tier2/harness_versions.env`. agy's pin is four lines,
    bumped together: its version, the release in its download URL, and the
    two SHA-512s, all from its release manifests (see the file).
 2. Codex only, with the new codex on `PATH`: regenerate its protocol types
-   (`go generate ./internal/harness/codex/protocol`) and re-record the
-   codec's fixtures (`internal/harness/codex/testdata/README.md`).
+   (`go generate ./codex/protocol`, in `harness/`) and re-record the
+   codec's fixtures (`harness/codex/testdata/README.md`).
 3. Run `tier2.sh`, and the live tests (see Live test gates) on the new version.
 4. Once they pass, move the descriptor's `Tested` range to take the new pin.
 5. Commit all of it together, with whatever the new release changed.
 
+pi 1.11.x was checked against the scripted model only, not a live one: pi
+had no login on the host that moved its pin. Its live test
+(`SLOP_BOT_LIVE_PI=1`) hasn't been run on 1.11, and `harness/pi/testdata`
+is still 1.4.0's. Over the same scripted conversation, 1.11.0 wrote the same
+records as 1.4.0, with two fields added and none changed or missing.
+
 `./test.sh` checks that each pin is inside its harness's `Tested` range and
 that Codex's protocol was generated from the pinned version
-(`internal/harness/builtin/pins_test.go`), so a forgotten step 2's
+(`internal/harnesstest/pins_test.go`), so a forgotten step 2's
 `go generate` or step 4 fails there; nothing checks the fixtures' version.
 
 ### Mutation testing
@@ -284,18 +277,21 @@ and `--json` prints. `internal/control` serves and calls them.
   an error was finished by the daemon; any other end is a lost one, which
   follows resume.
 - Services are split so that a proxy could forward or refuse a whole one by
-  name. Only the peer-uid check is the socket's own.
+  name. Only the peer-uid check is the socket's own. The kanban page is given
+  the calls it makes, [on the web listener](web.md#the-kanbans-calls).
 
 To add a call: add its method, with a `caller`, and its messages to the
 schema, run `webapi/generate.sh`, declare the route in `internal/api/routes.go`,
 and serve it with `control.Handle`. `webapi/check.sh`, which `quality.sh` runs,
-lints the schema, checks that the committed Go is what it generates, and
-refuses a change that breaks a client built from `main` (`buf breaking`).
+lints the schema, checks that the committed Go and TypeScript are what it
+generates, and refuses a change that breaks a client built from `main`
+(`buf breaking`).
 
 The tools are pinned: buf (Apache-2.0) in `webapi/package-lock.json`, and
 `protoc-gen-go` (BSD-3-Clause) and `protoc-gen-connect-go` (Apache-2.0) in
 `webapi/buf.gen.control.yaml`, at the versions of `google.golang.org/protobuf`
-and `connectrpc.com/connect/v2` in `go.mod`.
+and `connectrpc.com/connect/v2` in `go.mod`. The TypeScript, for the kanban
+page, is `buf.gen.kanban.yaml`'s.
 
 ### Builds that differ
 
@@ -374,7 +370,7 @@ object ID. See [browser transfers](web.md#attachments-and-artifacts).
 against a real SQLite (`sqlitextest`). Layers above use hand-written fakes
 that return what they're given and record calls.
 
-**The fake harness.** `internal/harness/fake` speaks a minimal JSON protocol
+**The fake harness.** `harness/fake` speaks a minimal JSON protocol
 and is scripted through its own control socket (`fake.Controller`): reply,
 ask, hang, crash, ignore an interrupt, go quiet. It records what it
 received and decides nothing. It registers as `fake/rpc` and `fake/tui` (the
@@ -403,7 +399,7 @@ The fake harness reads its wiring from `SLOP_BOT_FAKE_CONTROL`,
 **Synchronise on events.** Tests wait on the event log, a channel or the
 fake clock, never on sleeps.
 
-**Bound waits with `internal/testwait`.** Its limit only stops a hang, and
+**Bound waits with `harness/testwait`.** Its limit only stops a hang, and
 fails the test saying what it waited for. It is one generous limit for every
 test, since a loaded machine can make any step take many times longer: don't
 pick a deadline of your own. Make a `testwait.Context` after the test's
@@ -435,11 +431,11 @@ it isn't installed.
 
 A harness is one `AIHarness` implementation under one driver, described by
 one `registry.Descriptor`. The core sees only `harness.AIHarness` and
-`harness.Conversation` (`internal/harness/harness.go`); everything else
+`harness.Conversation` (`harness/harness.go`); everything else
 that knows harnesses by name (config, agentspec, doctor, setup, the
 daemon, the merge guard's hooks) reads the registry. Nothing else lists
 them: a fifth harness registered in a test is taken up everywhere
-(`internal/harness/registry/fifth`).
+(`internal/harnesstest/fifth`).
 
 1. **Pick the driver kit.**
    - Programmatic (stdio, JSON lines): `rpcdriver`. Write a `Codec` for the
@@ -470,11 +466,12 @@ them: a fifth harness registered in a test is taken up everywhere
      call into the canonical `harness.Call` with the descriptor's `Call`,
      and `Deny` refuses one. The kit pastes pointers while idle, never
      while a person is attached.
-2. **Write the adapter** (`internal/harness/<name>/`), embedding
+2. **Write the adapter** (`harness/<name>/`), embedding
    `adapter.Base` (`Binary`, `Environ`, `Logger`, `Clock`): `Name`,
    `Driver`, `Capabilities` (mid-turn steer; `OutlivesDaemon` and
    `Joinable` for a TUI whose sessions outlive the daemon and that a person
-   joins), `Features` (the optional
+   joins; `ToolFree` if it can run a session with no tools, else `Start`
+   refuses one with `harness.RefuseToolFree`), `Features` (the optional
    ones, each nil where it has none: `Adopt` for sessions that outlive the
    daemon, `Forget` for what it keeps outside the workspace, `Transcripts`
    for a `transcript.Reader` of its session files), and `Start` (build the
@@ -498,7 +495,7 @@ them: a fifth harness registered in a test is taken up everywhere
    its `Briefing` channel; `NoPermissionPrompts` if it can't run
    restricted; and doctor's `Probe` (in `doctor.go`: sign-in and model,
    spending no tokens, reported through the `registry.Prober`). Add it to
-   the list in `internal/harness/builtin`.
+   the list in `harness/builtin`.
 4. **Run the conformance suite.** `conformance.Run(t, func(t) *Subject)`
    needs a `Subject` (the harness, a fresh `Workspace` per test, a
    `Puppet`, and a timeout). It covers start, an idle and a mid-turn
@@ -507,7 +504,8 @@ them: a fifth harness registered in a test is taken up everywhere
    (`Puppet.Missing` names one), a crash (idle and mid-turn), Send and
    Interrupt during a Stop and after the exit, concurrent mid-turn
    messages, turn pairing, a consumer that isn't reading, and, for a
-   harness without `MidTurnSteer`, a mid-turn message as the next turn. Run it
+   harness without `MidTurnSteer`, a mid-turn message as the next turn, and,
+   for one without `ToolFree`, that it refuses a tool-free workspace. Run it
    against the fake for the kit (`fake_test.go`), and for the real CLI
    through `conformance/scripted` (the puppet drives the scripted model).
    Give it a `scripted.Target` constructor in `conformance/scripted/targets.go`,
@@ -515,7 +513,7 @@ them: a fifth harness registered in a test is taken up everywhere
    `tuiScript` (ready marker, quit command) in `tier2_tui_test.go`, so the
    daemon scenarios run it.
 5. **Teach the scripted model the wire API** the harness uses
-   (`internal/scriptedmodel`: Anthropic, OpenAI responses and chat, Gemini
+   (`harness/scriptedmodel`: Anthropic, OpenAI responses and chat, Gemini
    adapters exist), and add the harness to `tier2/Dockerfile` and
    `harness_versions.env`.
 6. **Test the adapter's own parts**: codec tests from recorded protocol

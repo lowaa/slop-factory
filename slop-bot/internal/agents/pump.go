@@ -6,11 +6,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lowaa/slop-factory/harness"
+	"github.com/lowaa/slop-factory/harness/transcript"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
-	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -80,6 +80,12 @@ func (r *pumpRun) handle(ev *harness.Event) {
 	switch ev.Kind {
 	case harness.ToolStarted:
 		r.lastProgressLog = r.a.now().At
+	case harness.Thinking:
+		// Streamed as the model thinks: life, too often to log.
+		if e := r.a.machineEvent(r.ctx, agentfsm.Conv{When: r.a.now(), Gen: r.gen}, ev); e != nil {
+			r.a.handle(r.ctx, e)
+		}
+		return
 	case harness.ToolProgress:
 		when := r.a.now()
 		if when.At.Sub(r.lastProgressLog) >= toolProgressLogEvery {
@@ -152,12 +158,14 @@ func (a *agent) machineEvent(ctx context.Context, cv agentfsm.Conv, ev *harness.
 		return agentfsm.Ready{Conv: cv}
 	case harness.TurnStarted:
 		return agentfsm.TurnStarted{Conv: cv, Refining: a.refining(ctx)}
-	case harness.ToolStarted, harness.ToolProgress, harness.ToolEnded, harness.Text:
+	case harness.ToolStarted, harness.ToolProgress, harness.ToolEnded, harness.Text, harness.Thinking:
 		// Only a stalled agent moves on it, to refining or working: the
 		// ticket is read only then.
-		return agentfsm.Progress{Conv: cv, Refining: a.status.Load().State == state.StateStalled && a.refining(ctx)}
+		return agentfsm.Progress{Conv: cv, Refining: a.status.Load().State == state.StateStalled && a.refining(ctx), Answered: ev.Kind == harness.ToolStarted}
 	case harness.TurnEnded:
-		return agentfsm.TurnEnded{Conv: cv, Outcome: ev.Outcome, Cause: ev.Cause, Text: ev.Text}
+		return agentfsm.TurnEnded{Conv: cv, Outcome: ev.Outcome, Cause: ev.Cause, Text: ev.Text, Jitter: a.deps.jitter()}
+	case harness.Reconnecting:
+		return agentfsm.Reconnecting{Conv: cv}
 	case harness.LimitReport:
 		return agentfsm.LimitReport{Conv: cv}
 	case harness.UsageReport:

@@ -121,6 +121,18 @@ func (*service) GetWorkflow(ctx context.Context, r *pb.GetWorkflowRequest) (*pb.
 	return &pb.GetWorkflowResponse{Workflow: api.EncodeWorkflow(w)}, nil
 }
 
+func (*service) ListWorkflows(ctx context.Context, r *pb.ListWorkflowsRequest) (*pb.ListWorkflowsResponse, error) {
+	rows, err := callerOf(ctx).store.ListWorkflows(ctx, r.GetIncludeFinished())
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*pb.Workflow, 0, len(rows))
+	for _, w := range rows {
+		out = append(out, api.EncodeWorkflow(w))
+	}
+	return &pb.ListWorkflowsResponse{Workflows: out}, nil
+}
+
 func (*service) EnsureWorkflow(ctx context.Context, r *pb.EnsureWorkflowRequest) (*pb.EnsureWorkflowResponse, error) {
 	c := callerOf(ctx)
 	w, err := c.store.EnsureWorkflow(ctx, c.by, api.DecodeWorkflow(r.Workflow))
@@ -146,6 +158,19 @@ func (*service) ChangeWorkflow(ctx context.Context, r *pb.ChangeWorkflowRequest)
 		return nil, err
 	}
 	return &pb.ChangeWorkflowResponse{Result: api.EncodeWorkflowResult(res)}, nil
+}
+
+func (*service) RecordWorkflowProgress(ctx context.Context, r *pb.RecordWorkflowProgressRequest) (*pb.RecordWorkflowProgressResponse, error) {
+	c := callerOf(ctx)
+	// The machine is the token's, never a value the request asks to act as:
+	// only the host holding the ticket's claim may record its progress.
+	wf, err := c.store.RecordWorkflowProgress(ctx, c.by, ident.TicketID(r.Ticket), c.token.Machine, &tickets.WorkflowProgress{
+		DeliveredMessageID: r.DeliveredMessageId, AppliedEffects: r.AppliedEffects,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &pb.RecordWorkflowProgressResponse{Workflow: api.EncodeWorkflow(wf)}, nil
 }
 
 func (*service) ClaimTicket(ctx context.Context, r *pb.ClaimTicketRequest) (*pb.ClaimTicketResponse, error) {

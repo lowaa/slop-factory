@@ -7,8 +7,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 )
 
 // One table test per transition family: each case drives a machine from a
@@ -67,7 +67,7 @@ func TestTurns(t *testing.T) {
 				return r
 			},
 			ev:   func(r *harnessRun) Event { return Progress{Conv: r.conv(), Refining: true} },
-			leaf: Refining, turn: Turning, reason: []string{"active again"},
+			leaf: Refining, turn: Turning, reason: []string{"active again", "turn shown"},
 		},
 		"a waiting agent's progress changes nothing": {
 			setup: func(t testing.TB) *harnessRun { return restored(t, withConv(newCtx()), WaitingUser) },
@@ -154,6 +154,9 @@ func TestSettleTriesItsBranchesInOrder(t *testing.T) {
 		{settleQuiet, func(c *agentCtx, _ *Settle) { c.Decl = DeclMerge }, Stopping},
 		{settleLimit, func(c *agentCtx, ev *Settle) {
 			c.Decl, ev.Outcome, ev.Cause = DeclNone, harness.TurnFailed, harness.FailureLimit
+		}, LifeLive},
+		{settleNetwork, func(c *agentCtx, ev *Settle) {
+			c.Decl, ev.Outcome, ev.Cause = DeclNone, harness.TurnFailed, harness.FailureNetwork
 		}, LifeLive},
 		{settleDeliver, func(c *agentCtx, _ *Settle) { c.Decl = DeclMerge }, LifeLive},
 		{settleAsked, func(c *agentCtx, ev *Settle) { c.Decl, ev.Pending = DeclMerge, false }, LifeLive},
@@ -830,7 +833,7 @@ func TestTells(t *testing.T) {
 		none   bool
 	}{
 		"between turns, delivered": {setup: func(t testing.TB) *harnessRun { return restored(t, withConv(newCtx()), Idle) }, effect: Deliver{}},
-		"mid-turn, interrupted":    {setup: working, ev: Tell{Interrupt: true}, effect: Interrupt{}},
+		"mid-turn, interrupted":    {setup: shownTurn, ev: Tell{Interrupt: true}, effect: Interrupt{}},
 		"mid-turn, steered": {setup: func(t testing.TB) *harnessRun {
 			return restored(t, steering(withConv(newCtx())), Working, Turning)
 		}, effect: Steer{}},
@@ -1108,7 +1111,7 @@ func TestAnExitDuringAPlanWaitIsRecoveredWhateverItsCode(t *testing.T) {
 			require.Equal(t, LimitWait, r.leaf())
 			r.names()
 			r.fire(HarnessExited{Conv: r.conv(), Code: code})
-			assert.Equal(t, "recover during plan wait", r.names()[0])
+			assert.Equal(t, "recover during a wait", r.names()[0])
 			assert.Equal(t, LimitWait, r.leaf())
 		})
 	}

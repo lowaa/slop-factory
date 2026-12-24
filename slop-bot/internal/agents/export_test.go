@@ -3,9 +3,11 @@ package agents
 import (
 	"context"
 	"encoding/json"
+	"time"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -121,7 +123,7 @@ func (m *Manager) AdvanceTo(ctx context.Context, by ident.Principal, id ident.Ti
 
 // SpawnAgent is spawnAgent.
 func (m *Manager) SpawnAgent(ctx context.Context, t *tickets.Ticket, pool state.Pool) error {
-	return m.spawnAgent(ctx, t, pool)
+	return m.spawnAgent(ctx, nil, t, pool)
 }
 
 // Sync is sync: it keeps the ticket's agent in step with it, now.
@@ -198,9 +200,6 @@ func (m *Manager) WaitStart(ctx context.Context, ticket ident.TicketID) error {
 // SlotSchedulerStopped reports whether the slotScheduler refuses requests.
 func (m *Manager) SlotSchedulerStopped() bool { return !m.slots.do(func(*pool) {}) }
 
-// Evaluate runs one scheduler pass now, on the caller's goroutine.
-func (m *Manager) Evaluate(ctx context.Context) { m.evaluate(ctx) }
-
 // SchedulerPass waits for a pass of the scheduler begun since the call to
 // end. The kick channel holds one: that a third fits means the second was
 // read, so the pass the first began is over.
@@ -214,6 +213,10 @@ func (m *Manager) SchedulerPass(ctx context.Context) error {
 	}
 	return nil
 }
+
+// WakeTime is when the scheduler last meant to look again by itself. Only
+// once Stop has returned: it is the scheduler goroutine's own.
+func (m *Manager) WakeTime() time.Time { return m.wakeTime }
 
 // KicksPending is how many kicks wait for the scheduler: at most one.
 func (m *Manager) KicksPending() int { return len(m.kick) }
@@ -244,3 +247,31 @@ func (m *Manager) SpawningFenced() bool {
 
 // CheckWaitingReviews completes one poll, including any inbox writes.
 func (m *Manager) CheckWaitingReviews(ctx context.Context) { m.checkWaitingReviews(ctx) }
+
+// DeferRowlessForTest runs the rowless-ticket check on the caller's snapshot.
+func (m *Manager) DeferRowlessForTest(rows *teamflow.Rows, t *tickets.Ticket) bool {
+	return m.deferRowless(rows, t)
+}
+
+// ReadWorkflowRowsForTest reads one workflow row snapshot for a test.
+func (m *Manager) ReadWorkflowRowsForTest(ctx context.Context, includeFinished bool) *teamflow.Rows {
+	return m.readWorkflowRows(ctx, includeFinished)
+}
+
+// WorkflowForForTest looks up a ticket's workflow row for a test.
+func (m *Manager) WorkflowForForTest(ctx context.Context, rows *teamflow.Rows, t *tickets.Ticket) (*tickets.Workflow, string, error) {
+	return m.workflowFor(ctx, rows, t)
+}
+
+// TicketStartedWorkForTest checks a ticket's started-work rule for a test.
+func (m *Manager) TicketStartedWorkForTest(ctx context.Context, rows *teamflow.Rows, t *tickets.Ticket) bool {
+	return m.ticketStartedWork(ctx, rows, t)
+}
+
+func AddWorkflowPRsForTest(open map[string]string, wf *tickets.Workflow) { addWorkflowPRs(open, wf) }
+
+// EmptyTurnAfter is emptyTurnAfter, for a test to move the clock by.
+const EmptyTurnAfter = emptyTurnAfter
+
+// Evaluate runs one scheduler pass for a test.
+func (m *Manager) Evaluate(ctx context.Context) { m.evaluate(ctx) }

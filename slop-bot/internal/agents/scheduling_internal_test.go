@@ -13,9 +13,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/go-server-kit/clock"
+	"github.com/lowaa/slop-factory/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -67,7 +67,7 @@ func TestOnlyPreparingAndOpenTicketsWantAnAgent(t *testing.T) {
 	t.Parallel()
 	m := bareManager(t, 1)
 	for _, st := range []tickets.Status{tickets.StatusDone, tickets.StatusCancelled, tickets.StatusMisconfigured} {
-		assert.False(t, m.wantsAgent(context.Background(), &tickets.Ticket{ID: "1", Status: st}), "%s", st)
+		assert.False(t, m.wantsAgent(context.Background(), nil, &tickets.Ticket{ID: "1", Status: st}), "%s", st)
 	}
 }
 
@@ -100,7 +100,7 @@ func TestATicketClaimedElsewhereIsntWorkableHere(t *testing.T) {
 	assert.True(t, m.workable(open(""), false))
 	assert.True(t, m.workable(open("here"), false))
 	assert.False(t, m.workable(open("there"), false))
-	assert.False(t, m.wantsAgent(context.Background(), open("there")), "decided before any store is asked")
+	assert.False(t, m.wantsAgent(context.Background(), nil, open("there")), "decided before any store is asked")
 }
 
 // What the feed has ready joins the event that woke the scheduler, each

@@ -25,7 +25,8 @@ func (f *fixture) context(t *testing.T, id ident.AgentID) state.Run {
 	return a.Run
 }
 
-var seeded = state.Run{Nudges: 2, Recoveries: 1, BlockedTold: true, Declared: "done", DeclaredSummary: "shipped", HoldsSlot: true}
+var seeded = state.Run{Nudges: 2, Recoveries: 1, BlockedTold: true, Declared: "done", DeclaredSummary: "shipped", HoldsSlot: true,
+	NetworkSince: ptr(t0), NetworkTries: 2, NetworkRetryAt: ptr(t0.Add(time.Minute))}
 
 // newAttached is an agent attached with seeded as its run, one minute after
 // t0.
@@ -55,6 +56,8 @@ func TestSetStateWritesTheRunItSetsWithTheMove(t *testing.T) {
 	}{
 		{name: "none set", want: seeded},
 		{name: "set, written whole", run: &state.Run{Declared: "ask", DeclaredSummary: "which?"}, want: state.Run{Declared: "ask", DeclaredSummary: "which?"}},
+		{name: "waiting for the network", run: &state.Run{NetworkSince: ptr(t0), NetworkTries: 3, NetworkRetryAt: ptr(t0.Add(time.Minute))},
+			want: state.Run{NetworkSince: ptr(t0), NetworkTries: 3, NetworkRetryAt: ptr(t0.Add(time.Minute))}},
 		{name: "zero, cleared", run: &state.Run{}, want: state.Run{}},
 		{name: "parked", run: &parked, want: parked},
 	}

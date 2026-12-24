@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/go-server-kit/clock"
-	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
+	"github.com/lowaa/slop-factory/harness/testwait"
 )
 
 func TestPeriodicRunsAtStartThenEveryPeriodUntilStopped(t *testing.T) {
@@ -93,4 +93,16 @@ func TestPeriodicNeedsItsFields(t *testing.T) {
 	// Never started: nothing to stop, and nothing still running.
 	assert.NoError(t, p.Stop(context.Background()))
 	<-p.Exited()
+}
+
+func TestPeriodicRunsEarlyWhenWoken(t *testing.T) {
+	t.Parallel()
+	runs, wake := make(chan struct{}), make(chan struct{}, 1)
+	p := &Periodic{N: "sweep", Every: time.Hour, Clock: clock.NewFake(time.Now()), Logger: slog.New(slog.DiscardHandler), Wake: wake,
+		Run: func(context.Context) error { runs <- struct{}{}; return nil }}
+	require.NoError(t, p.Start(context.Background()))
+	<-runs
+	wake <- struct{}{}
+	<-runs
+	require.NoError(t, p.Stop(context.Background()))
 }

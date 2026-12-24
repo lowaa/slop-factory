@@ -153,13 +153,16 @@ func (l *leaving) mayLeave(ctx context.Context) error {
 	case slices.Contains(t.Needs, tickets.HostLabel(m.hostName())):
 		return staysHere("ticket %s is pinned to this host (%s)", t.ID, tickets.HostLabel(m.hostName()))
 	}
-	wf, err := m.opts.State.Workflow.Find(ctx, t.ID)
-	if err != nil {
-		return err
+	if m.flow != nil {
+		in, err := m.flow.In(ctx, t.ID)
+		if err != nil {
+			return err
+		}
+		if in {
+			return staysHere("ticket %s is in the team workflow, which this host keeps", t.ID)
+		}
 	}
-	if wf != nil {
-		return staysHere("ticket %s is in the team workflow, which this host keeps", t.ID)
-	}
+	var err error
 	if l.waiting, err = m.unread(ctx, l.rec.ID); err != nil {
 		return err
 	}
@@ -267,11 +270,10 @@ func (l *leaving) handOver(ctx context.Context) error {
 	return nil
 }
 
-// letGo releases the claim, then has a ticket in progress wait to be started
-// again: no scheduler starts one that is. In that order, as the feed carries
-// the status and not the claim, so the other hosts look when it is free. If
-// the second fails the agent is still live here, and its sync takes the
-// ticket back.
+// letGo releases the claim, which the other hosts hear of on the feed, then
+// has a ticket in progress wait to be started again: no scheduler starts one
+// that is. If the second fails the agent is still live here, and its sync
+// takes the ticket back.
 func (l *leaving) letGo(ctx context.Context) error {
 	m, t := l.m, l.ticket
 	if _, err := m.opts.Tickets.Release(ctx, ident.UserPrincipal(), t.ID, m.opts.Machine); err != nil {

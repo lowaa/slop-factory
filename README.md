@@ -9,6 +9,10 @@ repository and a harness.
 [slop-tickets](slop-tickets/README.md) serves one ticket list to the
 slop-bots of several machines: that same SQLite store, behind a network API.
 
+[slop-voice](slop-voice/README.md) is the speech service for slop-bot's
+Console: speech recognition and synthesis through providers you choose. It is
+being built: a page can hold a conversation with it, but Console doesn't yet.
+
 [slop-review](slop-review/README.md) reviews a Git change in a fresh model
 session. It runs independently of slop-bot. Give it a file describing the
 intended change and run it from the directory you want reviewed.
@@ -25,6 +29,7 @@ server.
 
 | Directory | Contents |
 | --- | --- |
+| [harness](harness/README.md) | One interface over the coding agents' CLIs (Claude Code, Codex, pi, agy), with a conformance suite, a fake harness and a scripted model for tests |
 | [ticketing](ticketing/README.md) | Ticket contracts, the SQLite store, slop-tickets' API and client, and conformance tests |
 | [js-components](js-components/) | React UI, authentication, privacy, routing, storage, logging and Storybook support |
 | [dev-tools](dev-tools/) | CI project selection, lint, security scans, quality checks, mutation testing, style tools and [gate](dev-tools/gate/README.md), which shares a machine between heavy checks |

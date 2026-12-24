@@ -63,6 +63,9 @@ func (b *Backend) Close() error { return b.closer.Close() }
 // Options configures Open.
 type Options struct {
 	Config *config.Config
+	// Live is the config in force, for what a reload changes; nil keeps to
+	// Config.
+	Live   github.LiveConfig
 	Paths  *paths.Paths
 	Logger *slog.Logger
 	Clock  clock.Clock
@@ -71,6 +74,9 @@ type Options struct {
 	User    tickets.UserID
 	Machine ident.MachineID
 	Writes  remote.Writes
+	// PendingWorkflow says whether the host has a journal entry owed for a
+	// ticket (GitHub mode leaves pending tickets alone).
+	PendingWorkflow func(ctx context.Context, id ident.TicketID) (bool, error)
 }
 
 // opener opens one system by name.
@@ -123,7 +129,7 @@ func openSlopTickets(_ context.Context, o *Options) (*Backend, error) {
 }
 
 func openGitHub(ctx context.Context, o *Options) (*Backend, error) {
-	sys, err := github.Open(ctx, &github.Options{Config: o.Config, Runner: execx.Exec{Timeout: 30 * time.Second}, Store: local.Options{
+	sys, err := github.Open(ctx, &github.Options{Config: o.Config, Live: o.Live, Runner: execx.Exec{Timeout: 30 * time.Second}, PendingWorkflow: o.PendingWorkflow, Store: local.Options{
 		Path: o.Paths.GitHubDB(), Config: tickets.Config{AgentsMaySetUrgent: *o.Config.AgentsMaySetUrgent}, Logger: o.Logger, Clock: o.Clock,
 	}})
 	if err != nil {

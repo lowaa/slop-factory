@@ -1,0 +1,299 @@
+package voiceapi
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/lowaa/go-server-kit/web/rpc"
+
+	pb "github.com/lowaa/slop-factory/slop-voice/api/gen/slopvoice/v1"
+	"github.com/lowaa/slop-factory/slop-voice/internal/content"
+	"github.com/lowaa/slop-factory/slop-voice/internal/listening"
+	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
+	"github.com/lowaa/slop-factory/slop-voice/internal/service"
+	"github.com/lowaa/slop-factory/slop-voice/internal/session"
+	"github.com/lowaa/slop-factory/slop-voice/internal/summary"
+)
+
+const (
+	inputRate  = 16000
+	outputRate = 24000
+	// confirmEvery is how much microphone audio one InputProgress covers.
+	confirmEvery = inputRate / 10
+	// maxPending is how many playbacks may be wanted at once.
+	maxPending = 16
+)
+
+// wire is the stream's two directions. A blocked call of either returns only
+// once the handler has, as the kit's cancellation doesn't reach them.
+type wire interface {
+	Receive() (*pb.ConverseRequest, error)
+	Send(res *pb.ConverseResponse) error
+}
+
+// outgoing is a message to send, and the playback it is audio of.
+type outgoing struct {
+	res *pb.ConverseResponse
+	of  *playback
+}
+
+// conversation is one open stream. Its loop alone handles what arrives;
+// transcribing and speaking go on beside it.
+type conversation struct {
+	voice   Voice
+	prepare Preparer
+	limits  *Limits
+	wire    wire
+	session *session.Session
+
+	ctx  context.Context
+	end  context.CancelCauseFunc
+	in   chan *pb.ConverseRequest
+	out  chan *outgoing
+	work sync.WaitGroup
+	// settled is told when a transcript or a playback is done with.
+	settled chan struct{}
+
+	log       *slog.Logger
+	listener  *listening.Listener // from Start on
+	playbacks *playbacks
+}
+
+func newConversation(a *API, w wire) *conversation {
+	c := &conversation{
+		voice: a.voice, prepare: a.prepare, limits: a.limits, wire: w, log: a.log,
+		session: session.New(&session.Options{Logger: a.log, MaxAhead: a.limits.Ahead}),
+		in:      make(chan *pb.ConverseRequest), out: make(chan *outgoing, maxPending),
+		settled: make(chan struct{}, 1),
+	}
+	c.playbacks = newPlaybacks(c)
+	return c
+}
+
+// run serves the stream to its end. Its errors are the kit's or this
+// package's: a client's reason for closing is its own words, and the kit
+// would log them.
+func (c *conversation) run(ctx context.Context) error {
+	c.ctx, c.end = context.WithCancelCause(ctx)
+	defer func() {
+		c.end(context.Canceled)
+		c.session.Close()
+		c.work.Wait()
+	}()
+	go c.receive()
+	written := make(chan struct{})
+	go func() { defer close(written); c.write() }()
+	c.work.Go(c.playbacks.run)
+	err := c.loop(ctx)
+	// Whatever is being sent goes out whole before the stream's end does,
+	// unless the client has stopped reading.
+	c.end(context.Canceled)
+	select {
+	case <-written:
+	case <-time.After(time.Second):
+	}
+	return err
+}
+
+func (c *conversation) receive() {
+	for {
+		m, err := c.wire.Receive()
+		if errors.Is(err, io.EOF) {
+			close(c.in)
+			return
+		}
+		if err != nil {
+			c.end(err)
+			return
+		}
+		select {
+		case c.in <- m:
+		case <-c.ctx.Done():
+			clear(m.GetInputAudio().GetPcm())
+			return
+		}
+	}
+}
+
+func (c *conversation) write() {
+	for {
+		select {
+		case <-c.ctx.Done():
+			return
+		case o := <-c.out:
+			// Audio of a playback that has ended meanwhile isn't wanted.
+			if o.of == nil || !o.of.over.Load() {
+				late := time.AfterFunc(c.limits.Write, func() { c.end(errTooSlow) })
+				err := c.wire.Send(o.res)
+				late.Stop()
+				if err != nil {
+					c.end(err)
+				}
+			}
+			clear(o.res.GetSpeechAudio().GetPcm())
+		}
+	}
+}
+
+// send queues res. It is dropped if the stream ends first.
+func (c *conversation) send(res *pb.ConverseResponse) { c.sendOf(nil, res) }
+
+func (c *conversation) sendOf(p *playback, res *pb.ConverseResponse) {
+	select {
+	case c.out <- &outgoing{res: res, of: p}:
+	case <-c.ctx.Done():
+		clear(res.GetSpeechAudio().GetPcm())
+	}
+}
+
+func (c *conversation) loop(ctx context.Context) error {
+	silence := time.NewTimer(c.limits.Silence)
+	defer silence.Stop()
+	beat := time.NewTicker(c.limits.Heartbeat)
+	defer beat.Stop()
+	limit := time.NewTimer(c.limits.Stream)
+	defer limit.Stop()
+	expiring := false
+	for {
+		if expiring && c.idle() {
+			return errStreamLimit
+		}
+		select {
+		case <-c.ctx.Done():
+			return c.ended(ctx)
+		case m, more := <-c.in:
+			if !more {
+				return nil // the client has moved to another stream, or is done
+			}
+			silence.Reset(c.limits.Silence)
+			if err := c.take(m); err != nil {
+				return err
+			}
+		case <-silence.C:
+			return errSilent
+		case <-beat.C:
+			c.send(&pb.ConverseResponse{Kind: &pb.ConverseResponse_Heartbeat{Heartbeat: &pb.Heartbeat{}}})
+		case <-limit.C:
+			if expiring {
+				return errStreamLimit
+			}
+			expiring = true
+			limit.Reset(c.limits.Grace)
+		case <-c.settled:
+		}
+	}
+}
+
+// ended is why the stream was cut short, in words fit for the log.
+func (c *conversation) ended(ctx context.Context) error {
+	cause := context.Cause(c.ctx)
+	for _, known := range []error{
+		errTooSlow, rpc.ErrStopping, rpc.ErrUnauthenticated, rpc.ErrTooLarge, rpc.ErrUnreadable,
+	} {
+		if errors.Is(cause, known) {
+			return known
+		}
+	}
+	if ctx.Err() != nil || errors.Is(cause, rpc.ErrCanceled) {
+		return rpc.ErrCanceled // the client went away
+	}
+	return rpc.ErrInternal
+}
+
+// idle reports whether ending the stream would cut nobody off.
+func (c *conversation) idle() bool {
+	return (c.listener == nil || c.listener.Idle()) && c.playbacks.none()
+}
+
+func (c *conversation) settle() {
+	wake(c.settled)
+}
+
+func (c *conversation) take(m *pb.ConverseRequest) error {
+	if start := m.GetStart(); start != nil || c.listener == nil {
+		if c.listener != nil || !understood(start) {
+			return errBadMessage
+		}
+		c.listen(modes[start.GetMode()])
+		c.send(&pb.ConverseResponse{Kind: &pb.ConverseResponse_Ready{Ready: &pb.Ready{
+			HeartbeatSeconds:      int32(c.limits.Heartbeat.Seconds()),
+			RenewAfterSeconds:     int32(c.limits.Renew.Seconds()),
+			MaxUnconfirmedInputMs: int32(c.limits.Ahead.Seconds() * 1000),
+		}}})
+		return nil
+	}
+	switch k := m.GetKind().(type) {
+	case *pb.ConverseRequest_InputAudio:
+		return c.hear(k.InputAudio.GetPcm())
+	case *pb.ConverseRequest_EndOfInput:
+		return tooFast(c.listener.End())
+	case *pb.ConverseRequest_DiscardInput:
+		return tooFast(c.listener.Discard())
+	case *pb.ConverseRequest_Speak:
+		return c.playbacks.add(k.Speak)
+	case *pb.ConverseRequest_StopPlayback:
+		c.playbacks.stop(k.StopPlayback.GetPlaybackId())
+	case *pb.ConverseRequest_PlaybackProgress:
+		c.playbacks.progress(k.PlaybackProgress)
+	case *pb.ConverseRequest_Heartbeat:
+	default:
+		return errBadMessage // a client newer than the server
+	}
+	return nil
+}
+
+func understood(s *pb.Start) bool {
+	pcm := func(f *pb.AudioFormat, rate int32) bool {
+		return f.GetEncoding() == pb.Encoding_ENCODING_PCM_S16LE && f.GetSampleRate() == rate
+	}
+	return modes[s.GetMode()] != 0 && pcm(s.GetInput(), inputRate) && pcm(s.GetOutput(), outputRate)
+}
+
+func (c *conversation) listen(mode listening.Mode) {
+	c.listener = listening.New(&listening.Options{
+		Source: c.voice, Session: c.session, Logger: c.log, Mode: mode, Format: content.Format{SampleRate: inputRate},
+		// A client keeps to Ahead, give or take the message it is sending.
+		Backlog: 2 * c.limits.Ahead,
+		Events:  &heard{c: c, dictation: mode == listening.Dictation},
+	})
+	c.work.Go(func() { c.listener.Run(c.ctx) })
+}
+
+func (c *conversation) hear(pcm []byte) error {
+	defer clear(pcm) // the listener has its own copy
+	if len(pcm) == 0 || len(pcm) > maxChunk || len(pcm)%content.BytesPerSample != 0 {
+		return errBadMessage
+	}
+	return tooFast(c.listener.Hear(pcm))
+}
+
+// tooFast ends a stream whose client was told how much may wait, and sends more.
+func tooFast(err error) error {
+	if err != nil {
+		return errBadMessage
+	}
+	return nil
+}
+
+// reasonOf is err as a fixed code for the page.
+func reasonOf(err error) string {
+	switch {
+	case errors.Is(err, service.ErrLoading):
+		return "loading"
+	case errors.Is(err, provider.ErrNoProfile):
+		return "unconfigured"
+	case errors.Is(err, content.ErrFull):
+		return "too_long"
+	case errors.Is(err, listening.ErrTooMany):
+		return "too_many"
+	case errors.Is(err, session.ErrNoVoice):
+		return "no_such_voice"
+	case errors.Is(err, summary.ErrOptions):
+		return "no_such_option"
+	}
+	return string(provider.ReasonOf(err))
+}

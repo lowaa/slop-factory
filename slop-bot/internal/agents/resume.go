@@ -7,9 +7,9 @@ import (
 	"slices"
 	"time"
 
+	"github.com/lowaa/slop-factory/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
 	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/hosts"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
@@ -285,7 +285,7 @@ func (m *Manager) recover(ctx context.Context, id ident.AgentID) {
 	case recoverEnd:
 		a.fireToEnd(ctx, agentfsm.End{When: a.now(), Reason: v.why})
 	case recoverResume:
-		_, _ = a.resumeAndWait(ctx, agentfsm.Resume{When: a.now(), Note: v.note, Recovery: true, AdoptOnly: m.slots.hostDraining()})
+		_, _ = a.resumeAndWait(ctx, agentfsm.Resume{When: a.now(), Note: v.note, Recovery: true, AdoptOnly: m.slots.paused(a.ticket)})
 	}
 }
 

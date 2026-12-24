@@ -2,9 +2,9 @@ package chat
 
 import (
 	"github.com/google/uuid"
+	"github.com/lowaa/slop-factory/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/conversation"
 	"github.com/lowaa/slop-factory/slop-bot/internal/fileinput"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	pb "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
 )
 

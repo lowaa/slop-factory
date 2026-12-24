@@ -176,6 +176,12 @@ func TestAnyFailedStatementFailsTheWholeCall(t *testing.T) {
 			})
 			return err
 		},
+		"record workflow progress": func(s *store) error {
+			_, err := s.m1.RecordWorkflowProgress(ctx, user, "1", "m1", &tickets.WorkflowProgress{
+				DeliveredMessageID: 4, AppliedEffects: []string{"stop"},
+			})
+			return err
+		},
 	}
 	onRemote := map[string]func(s *store) error{
 		"import": func(s *store) error {

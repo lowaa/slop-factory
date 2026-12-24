@@ -28,6 +28,11 @@ const (
 	// EventMoved is a ticket moved to another harness: its agent stops,
 	// and the next starts there with a handover.
 	EventMoved EventType = "ticket.moved" // MovedPayload
+	// EventUnassigned is an agent stopped because its ticket isn't assigned
+	// to slop-bot's user any more; EventReassigned is it carrying on, the
+	// ticket theirs again.
+	EventUnassigned EventType = "agent.unassigned" // AssignmentPayload
+	EventReassigned EventType = "agent.reassigned" // AssignmentPayload
 	// EventMovedOffHost is a ticket this host let go of for another to work.
 	EventMovedOffHost EventType = "ticket.moved_off_host" // MovedOffHostPayload
 	// The ticket feed's changes, recorded for the activity view.
@@ -94,6 +99,9 @@ const (
 	EventText        EventType = harnessPrefix + "text"
 	EventUsage       EventType = harnessPrefix + "usage"
 	EventLimit       EventType = harnessPrefix + "limit"
+	// EventReconnecting is a harness that can't reach its API mid-turn and
+	// keeps trying: Text is what it said.
+	EventReconnecting EventType = harnessPrefix + "reconnecting"
 	// EventWarning is the driver's: Text says what looks wrong.
 	EventWarning EventType = harnessPrefix + "warning"
 	// EventPermissionAsked is the harness asking whether Tool may run;
@@ -120,6 +128,12 @@ type StatePayload struct {
 type HostPayload struct {
 	// Deadline is when a drain cuts short the turns still running.
 	Deadline time.Time `json:"deadline,omitzero"`
+}
+
+// AssignmentPayload is EventUnassigned's and EventReassigned's.
+type AssignmentPayload struct {
+	// Assignee is who the ticket is assigned to now; empty for no one.
+	Assignee string `json:"assignee,omitempty"`
 }
 
 // QueuedPayload is EventQueued's.

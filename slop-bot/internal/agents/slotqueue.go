@@ -89,17 +89,29 @@ func (p *pool) ahead(pl state.Pool, id ident.AgentID, ticket ident.TicketID) boo
 	return false
 }
 
-// Keep an allowance waiter's FIFO place, but let agents on other
-// harnesses use this pool until the hold clears.
+// harnessHolds reports whether a waits for its harness, not for a slot: a
+// plan at its limit, or a network retry not yet due.
+func (p *pool) harnessHolds(a *agent) bool {
+	st := a.status.Load()
+	if st.LimitWait {
+		_, held := p.m.heldUntil(a.harness)
+		return held
+	}
+	return p.m.opts.Clock.Now().Before(st.NetworkRetryAt)
+}
+
+// Keep a waiter's FIFO place, but let other agents use this pool until what
+// it waits for clears.
 func (p *pool) held(w slotWait) bool {
+	if p.away[w.ticket] {
+		return true
+	}
 	a := p.live[w.agent]
 	if a == nil {
 		return false
 	}
-	if a.status.Load().LimitWait {
-		if _, held := p.m.heldUntil(a.harness); held {
-			return true
-		}
+	if p.harnessHolds(a) {
+		return true
 	}
 	if !p.m.background.has(w.ticket) {
 		return false

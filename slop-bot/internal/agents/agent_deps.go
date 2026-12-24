@@ -3,11 +3,12 @@ package agents
 import (
 	"context"
 	"log/slog"
+	"math/rand/v2"
 	"time"
 
 	"github.com/lowaa/go-server-kit/clock"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -25,6 +26,8 @@ type agentDeps struct {
 	// stallAfter is how long a conversation may say nothing before it is
 	// stalled (0: never); startTimeout bounds a start, resume or sync.
 	stallAfter, startTimeout time.Duration
+	// jitter draws a TurnEnded's (agentfsm).
+	jitter func() float64
 	// base is cancelled by Stop: a start or resume under way gives up.
 	base context.Context
 
@@ -55,7 +58,7 @@ type agentSlots interface {
 	claimed(id ident.AgentID) bool
 	answer(a *agent, want intent) bool
 	keep(a *agent, live bool) bool
-	hostDraining() bool
+	paused(ticket ident.TicketID) bool
 }
 
 // agentHost is the Manager's work an agent's effects hand on: what spans
@@ -90,6 +93,7 @@ func (m *Manager) newAgentDeps(stores *agentStores) *agentDeps {
 	return &agentDeps{
 		logger: m.opts.Logger, clock: m.opts.Clock,
 		stallAfter: m.cfg().Agents.StallAfter.D(), startTimeout: m.startTimeout(),
+		jitter: rand.Float64, // #nosec G404 -- it spreads retries, and guards nothing
 		base:   m.base,
 		stores: stores, worktrees: m.opts.Worktrees, slots: m.slots,
 		deliver: m.deliver, handOver: m.handOver, recovery: m.recovery,

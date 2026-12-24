@@ -10,8 +10,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 )
 
 // A worktree sync that can't read the agent says it is over all the same,
@@ -72,14 +72,18 @@ func TestAHarnessEventIsTheMachinesOwn(t *testing.T) {
 	t.Parallel()
 	a := idleAgent("a1", time.Time{})
 	a.runBy(bareManager(t, 4))
+	a.deps.jitter = func() float64 { return 0.5 }
 	cv := agentfsm.Conv{When: agentfsm.When{At: t0Park}, Gen: 3}
 	for name, c := range map[string]struct {
 		ev   harness.Event
 		want agentfsm.Event
 	}{
 		"ready":     {ev: harness.Event{Kind: harness.Ready}, want: agentfsm.Ready{Conv: cv}},
-		"progress":  {ev: harness.Event{Kind: harness.ToolStarted}, want: agentfsm.Progress{Conv: cv}},
-		"turn end":  {ev: harness.Event{Kind: harness.TurnEnded, Outcome: harness.TurnFailed, Text: "boom"}, want: agentfsm.TurnEnded{Conv: cv, Outcome: harness.TurnFailed, Text: "boom"}},
+		"progress":  {ev: harness.Event{Kind: harness.ToolStarted}, want: agentfsm.Progress{Conv: cv, Answered: true}},
+		"text":      {ev: harness.Event{Kind: harness.Text}, want: agentfsm.Progress{Conv: cv}},
+		"thinking":  {ev: harness.Event{Kind: harness.Thinking}, want: agentfsm.Progress{Conv: cv}},
+		"lost":      {ev: harness.Event{Kind: harness.Reconnecting}, want: agentfsm.Reconnecting{Conv: cv}},
+		"turn end":  {ev: harness.Event{Kind: harness.TurnEnded, Outcome: harness.TurnFailed, Text: "boom"}, want: agentfsm.TurnEnded{Conv: cv, Outcome: harness.TurnFailed, Text: "boom", Jitter: 0.5}},
 		"limit":     {ev: harness.Event{Kind: harness.LimitReport}, want: agentfsm.LimitReport{Conv: cv}},
 		"usage":     {ev: harness.Event{Kind: harness.UsageReport}, want: agentfsm.UsageReport{Conv: cv}},
 		"warning":   {ev: harness.Event{Kind: harness.Warning}, want: agentfsm.Warning{Conv: cv}},

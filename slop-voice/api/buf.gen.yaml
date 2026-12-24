@@ -1,0 +1,14 @@
+version: v2
+plugins:
+  - local: [go, run, google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12]
+    out: slop-voice/api/gen
+    opt: paths=source_relative
+  - local: [go, run, connectrpc.com/connect/v2/cmd/protoc-gen-connect-go@v2.2.0]
+    out: slop-voice/api/gen
+    opt:
+      - paths=source_relative
+      - package_suffix
+  # buf.sh puts it on the PATH.
+  - local: protoc-gen-es
+    out: js-components/voice/src/gen
+    opt: target=ts,erasable_syntax=true

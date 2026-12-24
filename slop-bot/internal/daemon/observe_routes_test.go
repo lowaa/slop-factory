@@ -9,11 +9,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/harness/transcript"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
-	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
@@ -43,6 +43,7 @@ func TestATranscriptViewNumbersThenFilters(t *testing.T) {
 	assert.Len(t, view(&transcriptQuery{tail: 2}, 1, false), 4, "a later read isn't tailed")
 	assert.Len(t, view(&transcriptQuery{tail: 9}, 1, true), 4)
 	assert.Equal(t, []got{{4, "3"}}, view(&transcriptQuery{after: 3, tail: 1}, 1, true), "a resumed read starts after its position, untailed")
+	assert.Equal(t, []got{{2, "2"}, {3, "unstamped"}}, view(&transcriptQuery{before: 4, tail: 2}, 1, true), "the page that ends before a position")
 	assert.Equal(t, []got{{7, "unstamped"}, {8, "3"}}, view(&transcriptQuery{after: 6}, 5, false), "a later batch numbers on")
 }
 

@@ -14,11 +14,11 @@ import (
 
 	"github.com/lowaa/go-server-kit/clock"
 
+	"github.com/lowaa/slop-factory/harness/fake"
+	"github.com/lowaa/slop-factory/harness/testwait"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state/statetest"
-	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/ticketservertest"
 )
 
@@ -116,8 +116,40 @@ func (h *host) spawned() map[string]int {
 	}
 }
 
+// startedHere waits for h to have started an agent for ticket, however
+// long ago, and leaves h's place in its events where it was.
+func (h *host) startedHere(ticket string) {
+	h.t.Helper()
+	s := h.events(h.ctx(), 0, true)
+	defer func() { _ = s.Close() }()
+	for {
+		ev, err := s.Next()
+		require.NoError(h.t, err, "waiting for ticket %s's agent on %s", ticket, h.name)
+		if ev.Type == api.EventSpawned && ev.Ticket == ticket {
+			return
+		}
+	}
+}
+
+// worker is which of hosts holds ticket's claim, by the others' word for
+// it, once its start has settled; nil if none does.
+func worker(t *testing.T, ticket string, hosts ...*host) *host {
+	t.Helper()
+	for _, h := range hosts {
+		on := h.h.ticket(t, "ticket", "show", ticket).WorkedOn
+		for _, w := range hosts {
+			if w.name == on {
+				w.startedHere(ticket)
+				return w
+			}
+		}
+	}
+	return nil
+}
+
 // fence starts a ticket only h may work, and waits for its agent: the pass
-// that started it has been over every ticket filed before.
+// that started it has been over every ticket filed before, and claimed
+// those it took. Their agents may still be starting (worker waits for one).
 func (h *host) fence() {
 	h.t.Helper()
 	tk := h.create("fence "+h.name, "--need", "host:"+h.name)
@@ -147,6 +179,9 @@ func TestTwoHostsWorkEachTicketOnce(t *testing.T) {
 	}
 	den.fence()
 	attic.fence()
+	for _, id := range ids {
+		require.NotNil(t, worker(t, id, den, attic), "ticket %s is claimed by neither", id)
+	}
 
 	onDen, onAttic := den.spawned(), attic.spawned()
 	for _, id := range ids {
@@ -338,6 +373,39 @@ func TestADeadHostKeepsItsTicketUntilItIsReleased(t *testing.T) {
 	den.await(api.EventUserTold, toldContaining("ticket "+tk.ID+" is worked on attic now, so its agent "+agent+" here was stopped"))
 	assert.Equal(t, "attic", den.h.ticket(t, "ticket", "show", tk.ID).WorkedOn)
 	assert.Empty(t, attic.h.ticket(t, "ticket", "show", tk.ID).WorkedOn)
+}
+
+// A dead host's claim let go is all the feed says, and every host hears it
+// at once: one of them takes the ticket, and the rest leave it be.
+func TestADeadHostsTicketLetGoIsTakenByOneOfTheHostsThatHearOfIt(t *testing.T) {
+	t.Parallel()
+	srv := ticketservertest.New(t)
+	den := newHost(t, srv, "den")
+	tk := den.create("Add export")
+	s, _ := den.works(tk.ID)
+	den.agent(s, "ask", "CSV or XLSX?")
+	den.do(s, fake.CmdTurnEnd)
+	den.await(api.EventState, toState("waiting_user"))
+	den.stop()
+
+	attic, loft := newHost(t, srv, "attic"), newHost(t, srv, "loft")
+	attic.fence()
+	loft.fence()
+	require.Zero(t, attic.spawned()[tk.ID]+loft.spawned()[tk.ID], "it is den's still")
+	srv.Run("claim", "release", "--machine", den.machine, tk.ID)
+	var took *host
+	testwait.Until(t, "a host to take the ticket", func() bool {
+		took = worker(t, tk.ID, attic, loft)
+		return took != nil
+	})
+	attic.fence()
+	loft.fence()
+	assert.Equal(t, 1, attic.spawned()[tk.ID]+loft.spawned()[tk.ID], "taken by %s, once", took.name)
+	for _, h := range []*host{attic, loft} {
+		if h != took {
+			assert.Equal(t, took.name, h.h.ticket(t, "ticket", "show", tk.ID).WorkedOn, "%s left it be", h.name)
+		}
+	}
 }
 
 func (h *host) config() string {

@@ -311,6 +311,19 @@ func (c *Client) GetWorkflow(ctx context.Context, id ident.TicketID) (*tickets.W
 	return api.DecodeWorkflow(out.GetWorkflow()), nil
 }
 
+// ListWorkflows implements tickets.TicketingSystem.
+func (c *Client) ListWorkflows(ctx context.Context, includeFinished bool) ([]*tickets.Workflow, error) {
+	out, err := read(ctx, c.calls.ListWorkflows, &pb.ListWorkflowsRequest{IncludeFinished: includeFinished})
+	if err != nil {
+		return nil, err
+	}
+	var rows []*tickets.Workflow
+	for _, wf := range out.GetWorkflows() {
+		rows = append(rows, api.DecodeWorkflow(wf))
+	}
+	return rows, nil
+}
+
 // EnsureWorkflow implements tickets.TicketingSystem.
 func (c *Client) EnsureWorkflow(ctx context.Context, by ident.Principal, w *tickets.Workflow) (*tickets.Workflow, error) {
 	out, err := write(ctx, c.calls.EnsureWorkflow, &pb.EnsureWorkflowRequest{
@@ -343,6 +356,24 @@ func (c *Client) ChangeWorkflow(ctx context.Context, by ident.Principal, id iden
 		return nil, err
 	}
 	return api.DecodeWorkflowResult(out.GetResult()), nil
+}
+
+// RecordWorkflowProgress implements tickets.TicketingSystem.
+func (c *Client) RecordWorkflowProgress(ctx context.Context, by ident.Principal, id ident.TicketID, machine ident.MachineID, progress *tickets.WorkflowProgress) (*tickets.Workflow, error) {
+	if progress == nil {
+		return nil, fmt.Errorf("%w: a workflow progress update is required", tickets.ErrInvalid)
+	}
+	if machine == "" {
+		return nil, fmt.Errorf("%w: recording workflow progress needs a machine", tickets.ErrInvalid)
+	}
+	out, err := write(ctx, c.calls.RecordWorkflowProgress, &pb.RecordWorkflowProgressRequest{
+		RequestId: requestID(ctx), By: api.EncodePrincipal(by), Ticket: string(id),
+		DeliveredMessageId: progress.DeliveredMessageID, AppliedEffects: progress.AppliedEffects,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return api.DecodeWorkflow(out.GetWorkflow()), nil
 }
 
 // Handled tells the server that this machine has handled every event up to

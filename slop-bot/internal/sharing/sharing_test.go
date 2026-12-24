@@ -608,3 +608,75 @@ func TestSwitchingToGitHubTicketsEndsNoShare(t *testing.T) {
 	m.sync()
 	assert.Contains(t, w.only().Comments[0].Body, status("No longer updated here"), "a deleted ticket's is told")
 }
+
+// Someone else assigned on the shared issue may have taken the work: the
+// user is told, once for each new login, and the ticket is left as it is.
+// gh's own account is no one else; nor is anyone on a finished ticket.
+func TestSomeoneAssignedOnTheSharedIssueIsToldOfOnce(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	m := w.machine("m1")
+	id := w.ticket("one", "")
+	_, err := w.system.Assign(t.Context(), user, id, "robin")
+	require.NoError(t, err)
+	m.share(id, sharing.Request{})
+	writes := len(w.github.Writes())
+	assign := func(logins ...string) {
+		w.github.Edit(app, 1, func(i *githubtest.Issue) {
+			i.Assignees = nil
+			for _, l := range logins {
+				i.Assignees = append(i.Assignees, githubtest.Account{Login: l})
+			}
+		})
+	}
+	look := func() {
+		t.Helper()
+		w.clock.Advance(sharing.AssigneesEvery)
+		require.NoError(t, m.Sync(t.Context()))
+	}
+
+	assign(githubtest.User)
+	look()
+	assert.Empty(t, m.teller.told, "gh's own account")
+
+	assign(githubtest.User, "ann")
+	w.clock.Advance(sharing.SyncEvery)
+	require.NoError(t, m.Sync(t.Context()))
+	assert.Empty(t, m.teller.told, "not read again before its time")
+	look()
+	require.Len(t, m.teller.told, 1)
+	assert.Contains(t, m.teller.told[0], "ticket "+string(id)+"'s shared issue (https://github.com/octo/app/issues/1) is assigned to ann on GitHub")
+	assert.Contains(t, m.teller.told[0], "`slop-bot ticket assign "+string(id)+" \"\"`")
+	look()
+	assert.Len(t, m.teller.told, 1, "told once")
+
+	assign("ann", "bob")
+	look()
+	require.Len(t, m.teller.told, 2)
+	assert.Contains(t, m.teller.told[1], "is assigned to bob on GitHub", "only the new one")
+
+	assign()
+	look()
+	assign("ann")
+	look()
+	require.Len(t, m.teller.told, 3, "unassigned and assigned again is news again")
+
+	tk, err := w.system.Get(t.Context(), id)
+	require.NoError(t, err)
+	assert.Equal(t, tickets.UserID("robin"), tk.AssigneeID, "slop-bot unassigns nothing itself")
+	assert.Equal(t, writes, len(w.github.Writes()), "and writes nothing to GitHub for it")
+
+	w.github.Fail("GET repos/octo/app/issues/1", "gh: Server Error (HTTP 502)")
+	look()
+	calls := w.github.Calls()
+	w.clock.Advance(sharing.SyncEvery)
+	_ = m.Sync(t.Context())
+	assert.Equal(t, calls, w.github.Calls(), "a failed read waits its turn too")
+	w.github.Heal()
+
+	w.finish(id)
+	m.sync()
+	assign("cat")
+	look()
+	assert.Len(t, m.teller.told, 3, "a finished ticket's issue isn't watched")
+}

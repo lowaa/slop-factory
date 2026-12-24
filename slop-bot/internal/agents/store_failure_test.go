@@ -11,11 +11,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/harness"
+	"github.com/lowaa/slop-factory/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentstore"
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -26,11 +27,43 @@ import (
 // that can't answer: it warns and carries on, or gives the failure back,
 // never leaves a half-done change it doesn't say.
 
-// noAgentTicket files a ticket nobody is assigned, so the scheduler leaves it
-// alone and the test decides what runs for it.
+// noAgentTicket files a ticket nobody is assigned, so the scheduler starts
+// nothing for it: for a test in which no agent runs (a start that fails
+// first, a record nothing drives). One whose agent runs takes
+// usersBlockedTicket, since a pass stops the agent of a ticket that isn't
+// the user's.
+//
+// It returns once the scheduler is done with the ticket's creation, so a test
+// that then gives it an agent doesn't race the creation's sync, which would
+// find that agent on a ticket that isn't the user's and stop it.
 func (f *fixture) noAgentTicket() *tickets.Ticket {
 	f.t.Helper()
-	return f.file("t", func(nt *tickets.NewTicket) { nt.Assignee = "" })
+	tk := f.file("t", func(nt *tickets.NewTicket) { nt.Assignee = "" })
+	// The scheduler records a ticket event, syncs its ticket and evaluates
+	// in one pass: the event recorded, the next pass to end follows them.
+	f.await(string(api.EventTicketCreated), func(e *state.Event) bool { return e.Ticket == tk.ID })
+	require.NoError(f.t, f.mgr.SchedulerPass(f.ctx()))
+	return tk
+}
+
+// usersBlockedTicket files a ticket of the user's, so its agent isn't
+// stopped and its recovery resumes it, but blocked, so the scheduler doesn't
+// start one of its own.
+func (f *fixture) usersBlockedTicket() *tickets.Ticket {
+	f.t.Helper()
+	return f.usersBlockedTicketWith(nil)
+}
+
+// usersBlockedTicketWith is usersBlockedTicket with mut applied to it first.
+func (f *fixture) usersBlockedTicketWith(mut func(*tickets.NewTicket)) *tickets.Ticket {
+	f.t.Helper()
+	blocker := f.unassigned("blocker")
+	return f.file("t", func(nt *tickets.NewTicket) {
+		if mut != nil {
+			mut(nt)
+		}
+		nt.Status, nt.BlockedOn = tickets.StatusOpen, []ident.TicketID{blocker.ID}
+	})
 }
 
 // deadAgent records a live agent for tk that no process runs, as one whose
@@ -266,7 +299,7 @@ func TestASyncThatCantReadItsTicketLeavesTheAgentAlone(t *testing.T) {
 func TestRecoveringAnAgentThatIsGoneOrEndedDoesNothing(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
-	tk := f.noAgentTicket()
+	tk := f.usersBlockedTicket()
 	f.mgr.Recover(f.ctx(), "no-such-agent")
 
 	a := f.deadAgent(tk)
@@ -289,7 +322,7 @@ func TestAnAgentThatCantBeResumedIsGivenUpOnUnlessTheDaemonIsStopping(t *testing
 		t.Parallel()
 		f := newFixture(t, "")
 		f.hooks.set(func(h *harnessHooks) { h.start = cantStart })
-		tk := f.noAgentTicket()
+		tk := f.usersBlockedTicket()
 		a := f.deadAgent(tk)
 
 		f.mgr.Recover(f.ctx(), a.ID)
@@ -303,7 +336,7 @@ func TestAnAgentThatCantBeResumedIsGivenUpOnUnlessTheDaemonIsStopping(t *testing
 		t.Parallel()
 		f := newFixture(t, "")
 		f.hooks.set(func(h *harnessHooks) { h.start = cantStart })
-		tk := f.noAgentTicket()
+		tk := f.usersBlockedTicket()
 		a := f.deadAgent(tk)
 		f.mgr.CancelBase()
 
@@ -330,6 +363,9 @@ func TestAnAgentGivenUpOnAnInProgressTicketTellsTheUser(t *testing.T) {
 	tk := f.noAgentTicket()
 	f.setStatus(tk.ID, tickets.StatusOpen)
 	f.setStatus(tk.ID, tickets.StatusInProgress)
+	// The user's, so its agent isn't stopped, given after the move, so the
+	// scheduler doesn't start one of its own for it.
+	f.assign(tk.ID, "ada")
 	a := f.deadAgent(tk)
 
 	f.mgr.Recover(f.ctx(), a.ID)
@@ -344,7 +380,7 @@ func TestAnAgentGivenUpOnAnInProgressTicketTellsTheUser(t *testing.T) {
 func TestARecoveryWhoseCountCantBeWrittenIsTried(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
-	tk := f.noAgentTicket()
+	tk := f.usersBlockedTicket()
 	a := f.deadAgent(tk)
 	f.failOn("BEFORE UPDATE OF recoveries ON agent_runs")
 
@@ -360,7 +396,7 @@ func TestARecoveryWhoseCountCantBeWrittenIsTried(t *testing.T) {
 func TestARecoveryThatWaitedForAStartRunsWhenItSettles(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
-	tk := f.noAgentTicket()
+	tk := f.usersBlockedTicket()
 	a := f.deadAgent(tk)
 	hold := make(chan struct{})
 

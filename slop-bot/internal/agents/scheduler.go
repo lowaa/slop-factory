@@ -11,6 +11,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/hosts"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -220,6 +221,10 @@ func (m *Manager) ackFeed(ctx context.Context, s *syncState) {
 // It fails when it couldn't read what it compares, so the caller can try
 // again: what goes wrong after that (a notice that didn't send) is logged.
 func (m *Manager) sync(ctx context.Context, ticket ident.TicketID) error {
+	return m.syncWithRows(ctx, m.readWorkflowRows(ctx, false), ticket)
+}
+
+func (m *Manager) syncWithRows(ctx context.Context, rows *teamflow.Rows, ticket ident.TicketID) error {
 	unlock, err := m.syncLocks.Lock(ctx, ticket)
 	if err != nil {
 		return err
@@ -231,10 +236,14 @@ func (m *Manager) sync(ctx context.Context, ticket ident.TicketID) error {
 	switch {
 	case errors.Is(err, tickets.ErrNotFound):
 		t = nil
+		m.slots.setUnassigned(ticket, false)
 	case err != nil:
 		return err
-	case m.shouldEnd(t):
+	case t.Status.Terminal():
 		m.background.forget(t.ID)
+		// A stop for its assignment ends with it: reopened, its next agent
+		// starts afresh.
+		m.slots.setUnassigned(t.ID, false)
 		if err := m.endedTicket(ctx, t); err != nil {
 			return err
 		}
@@ -254,8 +263,11 @@ func (m *Manager) sync(ctx context.Context, ticket ident.TicketID) error {
 	if m.leftToItself(a.ID) {
 		return nil
 	}
-	if m.shouldEnd(t) {
+	if t.Status.Terminal() {
 		m.endForTicket(ctx, a, t.Status)
+		return nil
+	}
+	if m.syncAssignment(ctx, a, t) {
 		return nil
 	}
 	if t, err = m.syncShared(ctx, a, t); err != nil || t == nil {
@@ -270,15 +282,15 @@ func (m *Manager) sync(ctx context.Context, ticket ident.TicketID) error {
 	}
 	m.syncBlocked(r, t)
 	m.syncWorktrees(r, a, t)
-	m.startWork(ctx, a, t, "a ticket's")
+	m.startWork(ctx, rows, a, t, "a ticket's")
 	return nil
 }
 
 // startWork puts a's ticket in progress when the agent's work has started:
 // an unblocked open ticket, or a workflow ticket in preparing whose role has
 // started its working stage.
-func (m *Manager) startWork(ctx context.Context, a *state.Agent, t *tickets.Ticket, whose string) {
-	if !m.ticketStartedWork(ctx, t) {
+func (m *Manager) startWork(ctx context.Context, rows *teamflow.Rows, a *state.Agent, t *tickets.Ticket, whose string) {
+	if !m.ticketStartedWork(ctx, rows, t) {
 		return
 	}
 	if _, err := m.advanceTo(ctx, ident.AgentPrincipal(a.ID, a.Ticket), t.ID, tickets.StatusInProgress, ""); err != nil {
@@ -289,18 +301,22 @@ func (m *Manager) startWork(ctx context.Context, a *state.Agent, t *tickets.Tick
 // ticketStartedWork reports whether a live agent's ticket should move to
 // in_progress: an unblocked open ticket, or a workflow ticket in preparing
 // whose role has started its working stage.
-func (m *Manager) ticketStartedWork(ctx context.Context, t *tickets.Ticket) bool {
+func (m *Manager) ticketStartedWork(ctx context.Context, rows *teamflow.Rows, t *tickets.Ticket) bool {
 	if len(t.BlockedBy) > 0 {
 		return false
 	}
-	if t.Status == tickets.StatusOpen {
-		return true
+	if m.flow != nil {
+		if wf, err := m.flow.OfRows(ctx, rows, t.ID); err == nil && wf != nil {
+			// The chart moves a workflow ticket's status with its stage.
+			return false
+		}
+		if rows != nil && m.cfg().Workflow.Enabled {
+			if wf, err := m.flow.Of(ctx, t.ID); err == nil && wf != nil {
+				return false
+			}
+		}
 	}
-	if t.Status != tickets.StatusPreparing || !m.cfg().Workflow.Enabled {
-		return false
-	}
-	wf, err := m.opts.State.Workflow.Find(ctx, t.ID)
-	return err == nil && workflowRoleWorking(wf)
+	return t.Status == tickets.StatusOpen
 }
 
 // leftToItself reports whether agent id is finishing (its own done
@@ -317,7 +333,11 @@ func (m *Manager) leftToItself(id ident.AgentID) bool {
 // syncNow is sync for a start that has just brought an agent up: a failure
 // is only logged, since the scheduler's periodic pass syncs it again.
 func (m *Manager) syncNow(ctx context.Context, ticket ident.TicketID) {
-	if err := m.sync(ctx, ticket); err != nil && ctx.Err() == nil {
+	m.syncNowWithRows(ctx, nil, ticket)
+}
+
+func (m *Manager) syncNowWithRows(ctx context.Context, rows *teamflow.Rows, ticket ident.TicketID) {
+	if err := m.syncWithRows(ctx, rows, ticket); err != nil && ctx.Err() == nil {
 		m.opts.Logger.Warn("agents: keeping a started agent in step with its ticket", "ticket", ticket, "err", err)
 	}
 }
@@ -345,12 +365,11 @@ func (m *Manager) endNow(ctx context.Context, a *state.Agent, end agentfsm.End) 
 	}
 }
 
+// shouldEnd reports whether t has nothing more for an agent here to do:
+// it has ended, or isn't the user's. Only an ended one ends its agent; one
+// that isn't the user's has it stopped (syncAssignment).
 func (m *Manager) shouldEnd(t *tickets.Ticket) bool {
 	return t.Status.Terminal() || m.lostAssignment(t)
-}
-
-func (m *Manager) lostAssignment(t *tickets.Ticket) bool {
-	return m.opts.RequireAssignment && t.AssigneeID != m.opts.User
 }
 
 // A remote issue scan already wrote a snapshot before emitting the event.
@@ -366,7 +385,7 @@ func (m *Manager) syncTicket(ctx context.Context, id ident.TicketID) (*tickets.T
 
 func endReason(st tickets.Status) string {
 	if !st.Terminal() {
-		return "the ticket is no longer assigned to this user"
+		return "the ticket is no longer assigned to slop-bot's user"
 	}
 	if st == tickets.StatusDone {
 		return agentfsm.EndMarkedDone
@@ -414,15 +433,26 @@ func (m *Manager) syncWorktrees(r *agent, a *state.Agent, t *tickets.Ticket) {
 }
 
 func (m *Manager) serveWaiting(r *agent) {
-	if !r.status.Load().LimitWait {
+	st := r.status.Load()
+	if !st.LimitWait && st.NetworkRetryAt.IsZero() {
 		r.post(agentfsm.SlotServed{When: r.now()})
 		return
 	}
-	if until, held := m.heldUntil(r.harness); held {
-		m.wakeAt(until)
-	} else if m.slots.canRetryLimit(r) {
-		r.post(agentfsm.LimitCleared{When: r.now()})
+	if st.LimitWait {
+		if until, held := m.heldUntil(r.harness); held {
+			m.wakeAt(until)
+			return
+		}
 	}
+	// watchNetwork wakes the scheduler for a network retry not yet due.
+	if !m.slots.canRetry(r) {
+		return
+	}
+	if st.LimitWait {
+		r.post(agentfsm.LimitCleared{When: r.now()})
+		return
+	}
+	r.post(agentfsm.NetworkRetry{When: r.now()})
 }
 
 func (m *Manager) evaluate(ctx context.Context) {
@@ -433,7 +463,10 @@ func (m *Manager) evaluate(ctx context.Context) {
 		m.drainHost(ctx)
 		return
 	}
+	m.wakeAt(m.slots.pauseAgents())
 	m.autoMove(ctx)
+	m.watchNetwork(ctx)
+	m.watchOverfull(ctx)
 	var background []ident.AgentID
 	for _, id := range m.slots.waiting() {
 		if a, ok := m.agentOf(id); ok && m.background.has(a.ticket) {
@@ -443,7 +476,8 @@ func (m *Manager) evaluate(ctx context.Context) {
 		m.serve(id)
 	}
 	turns, spare := m.backgroundCapacity()
-	pending, normalWaits := m.offerNormal(ctx, len(turns) > 0)
+	rows := m.readWorkflowRows(ctx, false)
+	pending, normalWaits := m.offerNormal(ctx, rows, len(turns) > 0)
 	m.requestYields(turns, normalWaits)
 	m.parkBackground()
 	// A pass may have listed tickets for the urgent pool while normal
@@ -458,7 +492,7 @@ func (m *Manager) evaluate(ctx context.Context) {
 		}
 	}
 	for _, o := range pending {
-		m.offerStart(ctx, o.t, o.moved)
+		m.offerStart(ctx, rows, o.t, o.moved)
 	}
 }
 
@@ -468,19 +502,33 @@ type offer struct {
 	moved bool
 }
 
+// readWorkflowRows reads the workflow rows once for a scheduler pass, so
+// each ticket isn't a GetWorkflow call to the ticket server.
+func (m *Manager) readWorkflowRows(ctx context.Context, includeFinished bool) *teamflow.Rows {
+	if m.flow == nil {
+		return &teamflow.Rows{}
+	}
+	rows, err := m.flow.ReadRows(ctx, includeFinished)
+	if err != nil {
+		m.opts.Logger.Debug("agents: reading workflow rows for a pass", "err", err)
+		return &teamflow.Rows{}
+	}
+	return rows
+}
+
 // Even a full pool needs to know about new work when a background
 // turn could make room for it.
-func (m *Manager) offerNormal(ctx context.Context, canYield bool) (pending []offer, waits int) {
+func (m *Manager) offerNormal(ctx context.Context, rows *teamflow.Rows, canYield bool) (pending []offer, waits int) {
 	if !canYield && !m.couldStartNew() {
 		return nil, 0
 	}
-	ts, moved := m.eligible(ctx)
+	ts, moved := m.eligible(ctx, rows)
 	for _, t := range ts {
 		if t.Background {
 			pending = append(pending, offer{t: t, moved: moved[t.ID]})
 			continue
 		}
-		if m.offerStart(ctx, t, moved[t.ID]) && m.poolFor(ctx, t) == state.PoolNormal {
+		if m.offerStart(ctx, rows, t, moved[t.ID]) && m.poolFor(ctx, rows, t) == state.PoolNormal {
 			waits++
 		}
 	}
@@ -499,12 +547,12 @@ func (m *Manager) serve(id ident.AgentID) {
 // offerStart starts t's agent if its pool has room and its harness isn't
 // held, and reports whether t still waits for a slot: one held by its
 // harness's plan limit doesn't, since a slot wouldn't start it.
-func (m *Manager) offerStart(ctx context.Context, t *tickets.Ticket, moved bool) (waits bool) {
-	pool := m.poolFor(ctx, t)
+func (m *Manager) offerStart(ctx context.Context, rows *teamflow.Rows, t *tickets.Ticket, moved bool) (waits bool) {
+	pool := m.poolFor(ctx, rows, t)
 	// Noted before admits, which reads it: a background ticket queues
 	// behind everyone.
 	m.background.note(t)
-	spec, err := m.specFor(ctx, t)
+	spec, err := m.specFor(ctx, rows, t)
 	var hold *errHeld
 	if errors.As(err, &hold) {
 		m.wakeAt(hold.until)
@@ -534,33 +582,48 @@ func (m *Manager) offerStart(ctx context.Context, t *tickets.Ticket, moved bool)
 	if moved {
 		admit = admitSuccessor
 	}
-	return !m.goStart(t.ID, pool, admit, func(ctx context.Context) { m.spawn(ctx, t, pool) })
+	return !m.goStart(t.ID, pool, admit, func(ctx context.Context) { m.spawn(ctx, rows, t, pool) })
 }
 
 // poolFor is the pool t's agent starts in. With the team workflow on,
 // lead, dev and reviewer agents each have their own pool; without it the
 // ordinary urgent and normal pools are unchanged.
-func (m *Manager) poolFor(ctx context.Context, t *tickets.Ticket) state.Pool {
-	if m.cfg().Workflow.Enabled {
-		wf, err := m.opts.State.Workflow.Find(ctx, t.ID)
-		if err == nil {
-			if wf == nil {
-				return state.PoolLead
-			}
-			switch wf.Role {
-			case "lead":
-				return state.PoolLead
-			case "dev":
-				return state.PoolDev
-			case "review":
-				return state.PoolReview
-			}
-		}
+func (m *Manager) poolFor(ctx context.Context, rows *teamflow.Rows, t *tickets.Ticket) state.Pool {
+	if p, ok := m.workflowPool(ctx, rows, t); ok {
+		return p
 	}
 	if t.Urgent && m.cfg().UrgentPool() {
 		return state.PoolUrgent
 	}
 	return state.PoolNormal
+}
+
+func (m *Manager) workflowPool(ctx context.Context, rows *teamflow.Rows, t *tickets.Ticket) (state.Pool, bool) {
+	if m.flow == nil {
+		return state.PoolNormal, m.cfg().Workflow.Enabled
+	}
+	wf, err := m.flow.OfRows(ctx, rows, t.ID)
+	if err != nil {
+		return state.PoolNormal, false
+	}
+	if wf == nil {
+		return state.PoolLead, m.cfg().Workflow.Enabled
+	}
+	switch teamflow.AgentRoleFor(wf) {
+	case teamflow.RoleLead:
+		return state.PoolLead, true
+	case teamflow.RoleDev:
+		return state.PoolDev, true
+	case teamflow.RoleReview:
+		return state.PoolReview, true
+	default:
+		return state.PoolNormal, false
+	}
+}
+
+// schedulerRoleFor is the role the scheduler starts on this ticket itself.
+func schedulerRoleFor(wf *tickets.Workflow) string {
+	return teamflow.AgentRoleFor(wf)
 }
 
 // eligible is every ticket an agent should be started for: assigned to
@@ -575,7 +638,7 @@ func (m *Manager) poolFor(ctx context.Context, t *tickets.Ticket) state.Pool {
 //
 // A cordoned host starts none but the next agents of moved tickets, which it
 // also says apart (moved).
-func (m *Manager) eligible(ctx context.Context) (ts []*tickets.Ticket, moved map[ident.TicketID]bool) {
+func (m *Manager) eligible(ctx context.Context, rows *teamflow.Rows) (ts []*tickets.Ticket, moved map[ident.TicketID]bool) {
 	user := m.opts.User
 	cordoned := m.slots.hostCordoned()
 	ts, err := tickets.ListAll(ctx, m.opts.Tickets, &tickets.Query{
@@ -608,13 +671,16 @@ func (m *Manager) eligible(ctx context.Context) (ts []*tickets.Ticket, moved map
 		return nil, nil
 	}
 	ts = slices.DeleteFunc(ts, func(t *tickets.Ticket) bool { return taken[t.ID] })
-	moved, err = m.moved(ctx, ts, cordoned)
+	moved, err = m.moved(ctx, rows, ts, cordoned)
 	if err != nil {
 		return nil, nil
 	}
 	ts = slices.DeleteFunc(ts, func(t *tickets.Ticket) bool {
+		if m.deferRowless(rows, t) {
+			return true
+		}
 		if !m.strandedHere(t, moved[t.ID]) {
-			return !m.isWorkable(ctx, t, moved[t.ID]) || (cordoned && !moved[t.ID])
+			return !m.isWorkable(ctx, rows, t, moved[t.ID]) || (cordoned && !moved[t.ID])
 		}
 		if !starting[t.ID] {
 			m.letGo(ctx, t)
@@ -623,6 +689,26 @@ func (m *Manager) eligible(ctx context.Context) (ts []*tickets.Ticket, moved map
 	})
 	slices.SortStableFunc(ts, func(a, b *tickets.Ticket) int { return needsRank(a) - needsRank(b) })
 	return ts, moved
+}
+
+// deferRowless skips a ticket a pass saw before its workflow row landed; a
+// ticket still rowless on the next pass is a legacy ticket that becomes an
+// epic. A route files the row right after creating the ticket, so reading
+// the gap as an epic would turn the ticket into the wrong kind and pool.
+func (m *Manager) deferRowless(rows *teamflow.Rows, t *tickets.Ticket) bool {
+	if rows == nil || !m.cfg().Workflow.Enabled || m.flow == nil {
+		return false
+	}
+	if rows.Of(t.ID) != nil {
+		m.workflowWaits.Delete(t.ID)
+		return false
+	}
+	if _, seen := m.workflowWaits.LoadOrStore(t.ID, struct{}{}); !seen {
+		m.Kick()
+		return true
+	}
+	m.workflowWaits.Delete(t.ID)
+	return false
 }
 
 // ticketAgents is what the scheduler asks of the agents tickets have had
@@ -667,16 +753,16 @@ func (m *Manager) letGo(ctx context.Context, t *tickets.Ticket) {
 
 // wantsAgent reports whether t, as read, should have an agent started:
 // workable here, with no live agent, and not taken over by a person.
-func (m *Manager) wantsAgent(ctx context.Context, t *tickets.Ticket) bool {
-	if m.cfg().Workflow.Enabled {
-		if wf, err := m.opts.State.Workflow.Find(ctx, t.ID); err == nil && wf != nil && wf.Role == "" {
-			// A workflow row with no role is waiting on a person or the
-			// lead (approved/done), not on another agent.
+func (m *Manager) wantsAgent(ctx context.Context, rows *teamflow.Rows, t *tickets.Ticket) bool {
+	if m.flow != nil {
+		if wf, err := m.flow.OfRows(ctx, rows, t.ID); err == nil && wf != nil && schedulerRoleFor(wf) == "" {
+			// A workflow row with no startable role is waiting on a person
+			// or a hand-over, not on another agent here.
 			return false
 		}
 	}
-	moved, err := m.moved(ctx, []*tickets.Ticket{t}, false)
-	if err != nil || !m.isWorkable(ctx, t, moved[t.ID]) || m.lostAssignment(t) {
+	moved, err := m.moved(ctx, rows, []*tickets.Ticket{t}, false)
+	if err != nil || !m.isWorkable(ctx, rows, t, moved[t.ID]) || m.lostAssignment(t) {
 		return false
 	}
 	taken, err := m.taken(ctx, t)
@@ -689,15 +775,17 @@ func (m *Manager) wantsAgent(ctx context.Context, t *tickets.Ticket) bool {
 // discussion, which nothing else would start, and ones claimed here that
 // need what this host lacks (strandedHere); or all of them, for a cordoned
 // host, where it decides whether any may start.
-func (m *Manager) moved(ctx context.Context, ts []*tickets.Ticket, all bool) (map[ident.TicketID]bool, error) {
+func (m *Manager) moved(ctx context.Context, rows *teamflow.Rows, ts []*tickets.Ticket, all bool) (map[ident.TicketID]bool, error) {
 	var ids []ident.TicketID
 	for _, t := range ts {
 		if all || t.Status == tickets.StatusInProgress || t.Status == tickets.StatusDiscussion || m.strandedHere(t, false) {
 			ids = append(ids, t.ID)
 			continue
 		}
-		if t.Status == tickets.StatusOpen && m.opts.State != nil && m.cfg().Workflow.Enabled {
-			ids = append(ids, t.ID)
+		if t.Status == tickets.StatusOpen && m.opts.State != nil && m.flow != nil {
+			if wf, err := m.flow.OfRows(ctx, rows, t.ID); err == nil && wf != nil {
+				ids = append(ids, t.ID)
+			}
 		}
 	}
 	if len(ids) == 0 {
@@ -723,37 +811,44 @@ func (m *Manager) moved(ctx context.Context, ts []*tickets.Ticket, all bool) (ma
 //
 // workable itself requires what this host provides, unless the ticket was
 // moved here, which parked its worktrees on this machine.
-func (m *Manager) blockedWorkflowTask(ctx context.Context, t *tickets.Ticket) bool {
-	if !m.cfg().Workflow.Enabled || t.Status != tickets.StatusPreparing || len(t.BlockedBy) == 0 {
+func (m *Manager) blockedWorkflowTask(ctx context.Context, rows *teamflow.Rows, t *tickets.Ticket) bool {
+	if m.flow == nil || t.Status != tickets.StatusPreparing || len(t.BlockedBy) == 0 {
 		return false
 	}
-	wf, err := m.opts.State.Workflow.Find(ctx, t.ID)
-	return err == nil && wf != nil && wf.Kind == "task"
+	wf, err := m.flow.OfRows(ctx, rows, t.ID)
+	return err == nil && wf != nil && wf.Ctx.Kind == tickets.WorkflowTask
 }
 
-func (m *Manager) isWorkable(ctx context.Context, t *tickets.Ticket, moved bool) bool {
-	if m.blockedWorkflowTask(ctx, t) {
+func (m *Manager) isWorkable(ctx context.Context, rows *teamflow.Rows, t *tickets.Ticket, moved bool) bool {
+	if m.blockedWorkflowTask(ctx, rows, t) {
 		return false
 	}
-	return m.workable(t, moved) || m.reviewNeedsAgent(ctx, t, moved)
+	return m.workable(t, moved) || m.reviewNeedsAgent(ctx, rows, t, moved)
 }
 
 // reviewNeedsAgent is the review-handoff exception: a submitted review may
 // start its reviewer while the ticket is still blocked, and a review-stage
 // ticket that lost its reviewer is workable again so a fresh one starts.
-func (m *Manager) reviewNeedsAgent(ctx context.Context, t *tickets.Ticket, moved bool) bool {
-	if !m.cfg().Workflow.Enabled {
+func (m *Manager) reviewNeedsAgent(ctx context.Context, rows *teamflow.Rows, t *tickets.Ticket, moved bool) bool {
+	if t.ClaimedBy != "" && t.ClaimedBy != m.opts.Machine {
+		return false
+	}
+	if m.flow == nil {
 		return false
 	}
 	if t.Status == tickets.StatusInProgress {
-		return m.reviewStage(ctx, t)
+		return m.reviewStage(ctx, rows, t)
 	}
-	return moved && t.Status == tickets.StatusOpen && len(t.BlockedBy) > 0 && m.reviewStage(ctx, t)
+	return moved && t.Status == tickets.StatusOpen && len(t.BlockedBy) > 0 && m.reviewStage(ctx, rows, t)
 }
 
-func (m *Manager) reviewStage(ctx context.Context, t *tickets.Ticket) bool {
-	wf, err := m.opts.State.Workflow.Find(ctx, t.ID)
-	return err == nil && wf != nil && wf.Role == "review" && (wf.Stage == "in_review" || wf.Stage == "reviewing")
+func (m *Manager) reviewStage(ctx context.Context, rows *teamflow.Rows, t *tickets.Ticket) bool {
+	if m.flow == nil {
+		return false
+	}
+	wf, err := m.flow.OfRows(ctx, rows, t.ID)
+	return err == nil && wf != nil && teamflow.RoleFor(wf) == teamflow.RoleReview &&
+		(wf.Stage == tickets.StageInReview || wf.Stage == tickets.StageReviewing)
 }
 
 func (m *Manager) workable(t *tickets.Ticket, moved bool) bool {

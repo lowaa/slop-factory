@@ -36,6 +36,8 @@ and [quality baselines](dev-tools/quality/README.md).
 | --- | --- |
 | slop-bot | `slop-bot/test.sh` |
 | slop-tickets | `slop-tickets/test.sh` |
+| slop-voice | `slop-voice/test.sh` and `slop-voice/e2e/test.sh` |
+| Harness | `harness/test.sh` |
 | Ticketing | `ticketing/test.sh` |
 | Review and reporting | `slop-review/test.sh` and `slop-review/report/test.sh` |
 | Shared frontend packages | `js-components/test.sh unit` and `js-components/test.sh storybook` |
@@ -50,6 +52,28 @@ The [CI workflow](.github/workflows/ci.yml) always runs repo-wide lint
 and checks the shared fixtures. `ci-ok` summarizes the required jobs.
 
 [Mutation testing](dev-tools/mutation/README.md) runs weekly and on demand.
+
+### Quality baselines
+
+A pull request leaves an improvement out of `quality_baseline/`: the
+[weekly quality-prune run](dev-tools/quality/README.md#who-records-an-improvement)
+records improvements on main, in one pull request, so pull requests that
+touch different code don't conflict there. A pull request still changes
+the baseline for a package it adds, moves or removes (`quality.sh --sync`,
+which a check asks for) and for a deliberate regression
+(`--rebaseline --only=<measure>`, saying why). A regression fails as ever.
+
+### Database migrations
+
+`state.db` (`slop-bot/internal/state/migrations/`) and `tickets.db`
+(`ticketing/local/migrations/`) take goose migrations numbered in order,
+and each directory's `LATEST` names the last one. Two pull requests that
+each add the next number would otherwise both pass and break main together.
+So take the next free number **just before merging**, not when you start:
+fetch `main`, renumber yours past its last if it moved, and update
+`LATEST`. CI's first job runs `dev-tools/ci/migrations.sh`, which fails
+with a plain message when two migrations share a number or `LATEST`
+isn't the last. Run it yourself after renumbering.
 
 ### macOS jobs
 

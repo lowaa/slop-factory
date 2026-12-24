@@ -5,6 +5,7 @@ config
 settings
   ok    user             - (the OS user)
   ok    host.name        - (the machine's hostname)
+  ok    web.github_comment_authors - (GitHub's owners, members and collaborators)
   ok    concurrency.leads.max_active 4 (workflow off: role pools not used)
   ok    concurrency.devs.max_active 4 (workflow off: role pools not used)
   ok    concurrency.reviewers.max_active 4 (workflow off: role pools not used)
@@ -40,7 +41,7 @@ harness codex
 
 harness pi
   ok    binary           /home/ada/.local/bin/pi
-  ok    version          pi 1.4.0 (tested 1.4.0 up to 1.5)
+  ok    version          pi 1.11.0 (tested 1.11.0 up to 1.12)
   ok    signed in        ready for openai/gpt-6.2-sol (openai, oauth)
   warn  model            harnesses.pi.model is blank: agents run on slop-bot's fallback, openai/gpt-6.2-sol (in pi's model list)
                          fix: set harnesses.pi.model to a provider/model your login serves (pi --list-models); pi's own default was rejected for a ChatGPT login in testing

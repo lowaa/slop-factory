@@ -20,7 +20,7 @@ import (
 func TestAStartHoldsTheFenceAReloadWaitsOn(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
-	tk := f.noAgentTicket()
+	tk := f.usersBlockedTicket()
 	var fenced bool
 	f.wts.mu.Lock()
 	f.wts.beforeCreate = func(context.Context) error { fenced = f.mgr.SpawningFenced(); return nil }
@@ -46,12 +46,10 @@ func TestAStartHoldsTheFenceAReloadWaitsOn(t *testing.T) {
 func TestAStartResolvesABlankHarnessAgainstTheDefaultInForce(t *testing.T) {
 	t.Parallel()
 	f := newFixtureFor(t, "harnesses: {claude-code: {model: current}, pi: {}}\n", []string{"claude-code", "pi"})
-	blank := f.noAgentTicket()
-	named := f.file("named", func(nt *tickets.NewTicket) {
-		nt.Assignee = ""
-		nt.Agent.Harness = "claude-code"
-	})
+	blank := f.usersBlockedTicket()
+	named := f.usersBlockedTicketWith(func(nt *tickets.NewTicket) { nt.Agent.Harness = "claude-code" })
 	require.NoError(t, f.limits.SetDefault(f.ctx(), ident.UserPrincipal(), "pi"))
+	f.passDuringKickOff()
 
 	require.NoError(t, f.mgr.SpawnAgent(f.ctx(), blank, state.PoolNormal))
 	require.NoError(t, f.mgr.SpawnAgent(f.ctx(), named, state.PoolNormal))

@@ -239,15 +239,21 @@ func (s *Store) rewrite(ctx context.Context, w *work) {
 	}
 }
 
+// timePtr is t for state.db, nil for the zero time.
+func timePtr(t time.Time) *time.Time {
+	if t.IsZero() {
+		return nil
+	}
+	return &t
+}
+
 // runOf is what state.db keeps of p beside its state.
 func runOf(p *agentfsm.Persisted) *state.Run {
 	r := &state.Run{
 		Nudges: p.Nudges, Recoveries: p.Recoveries, BlockedTold: p.BlockedTold,
 		Declared: string(p.Decl), DeclaredSummary: p.Summary, HoldsSlot: p.HoldsSlot, LimitWait: p.LimitWait,
 	}
-	if !p.ParkedAt.IsZero() {
-		at := p.ParkedAt
-		r.ParkedAt = &at
-	}
+	r.ParkedAt = timePtr(p.ParkedAt)
+	r.NetworkSince, r.NetworkTries, r.NetworkRetryAt = timePtr(p.NetworkSince), p.NetworkTries, timePtr(p.NetworkRetryAt)
 	return r
 }

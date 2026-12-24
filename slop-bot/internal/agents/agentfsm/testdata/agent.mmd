@@ -12,6 +12,7 @@ stateDiagram-v2
                     AwaitingPermission
                 }
                 state BusyChoice <<choice>>
+                state BeforeChoice <<choice>>
                 state Between {
                     [*] --> Idle
                     Idle
@@ -19,7 +20,11 @@ stateDiagram-v2
                     Discussion
                     WaitingMerge
                     Stalled
-                    LimitWait
+                    state HarnessWait {
+                        [*] --> LimitWait
+                        LimitWait
+                        NetworkWait
+                    }
                 }
                 Attached
             }
@@ -60,15 +65,20 @@ stateDiagram-v2
             Settling
         }
     }
-    Live --> BusyChoice : turn started: TurnStarted [current conversation]
-    Stalled --> BusyChoice : active again: Progress [current conversation]
+    Live --> BusyChoice : turn started: TurnStarted [current conversation] / note what it was doing
+    Live --> BeforeChoice : empty turn dropped: DropTurn [not attached] / say why
+    Stalled --> BusyChoice : active again: Progress [current conversation] / end an outage
     Stalled --> BusyChoice : its turn cut short: PauseCut [in a turn of its own]
+    Live --> Live : its API answered: Progress (internal) [current, its API answered] / end an outage
+    Live --> Live : network lost in its turn: Reconnecting (internal) [in the agent's turn] / note the outage
     Live --> Stalled : no activity: StallDue [stallable] / tell the user it's quiet
-    Live --> AwaitingPermission : asked the user for permission: PermissionAsked [permission asked in the agent's turn]
+    Live --> AwaitingPermission : asked the user for permission: PermissionAsked [in the agent's turn]
     AwaitingPermission --> BusyChoice : permission request closed: PermissionClosed [no request pending]
     Live --> Live : declared done: Settle (internal) [done] / finish
     Live --> LimitWait : plan limit reached: Settle [plan limit] / consume the declaration, slot given back, queue for a slot
     LimitWait --> Idle : plan limit cleared: LimitCleared [ready to retry] / notify of the reset, deliver
+    Live --> NetworkWait : network lost: Settle [network lost] / consume the declaration, slot given back, retry later, queue for a slot
+    NetworkWait --> Idle : trying the network again: NetworkRetry [ready to retry] / notify of the cut turn, deliver
     Live --> Live : messages pending: Settle (internal) [pending] / deliver
     Live --> WaitingUser : asked the user: Settle [open asks] / consume the declaration
     Live --> Discussion : raised a discussion: Settle [in discussion] / consume the declaration
@@ -82,7 +92,7 @@ stateDiagram-v2
     Live --> Attached : attach abandoned: HarnessExited [attach given up] / hand back
     Live --> Idle : turn cut short: HarnessExited [stopped mid-turn] / tell the agent, queue for a slot
     Live --> Live : joined exit: HarnessExited (internal) [joined session quit] / joined session gone
-    LimitWait --> LimitWait : recover during plan wait: HarnessExited (internal) [unexpected exit] / tell the user, recover
+    HarnessWait --> HarnessWait : recover during a wait: HarnessExited (internal) [unexpected exit] / tell the user, recover
     Live --> Exited : exit 0: HarnessExited [exit 0] / tell the user, recover
     Live --> Crashed : exit non-zero: HarnessExited [exit non-zero] / tell the user, recover
     Live --> Attached : attached: Attach [joins] / join
@@ -104,7 +114,7 @@ stateDiagram-v2
     Dead --> Dead : resumed while stopping: Resumed (internal) [resume current, stopping] / let go
     Attached --> Starting : handed back: Resumed [resume current, not stopping] / resumed for the hand-back
     Attached --> Attached : resumed while stopping: Resumed (internal) [resume current, stopping] / let go
-    LimitWait --> LimitWait : resumed during plan wait: Resumed (internal) [resume current, not stopping] / resumed, queue for a slot
+    HarnessWait --> HarnessWait : resumed during a wait: Resumed (internal) [resume current, not stopping] / resumed, queue for a slot
     Live --> Live : resumed while stopping: Resumed (internal) [resume current, stopping] / let go
     Live --> Live : resumed: Resumed (internal) [resume current, not stopping] / resumed, deliver, or go on with its turn
     Attached --> Crashed : couldn't resume after an attach: ResumeFailed [resume current, not stopping] / tell the user, recover
@@ -193,11 +203,23 @@ stateDiagram-v2
     Settling --> NoTurn : conversation gone: HarnessExited [current conversation] / conversation gone
     NoTurn --> NoTurn : conversation gone: HarnessExited (internal) [current conversation] / conversation gone
     NoTurn --> NoTurn : slot served: SlotServed (internal) [deliverable] / deliver
+    Turning --> Turning : turn shown: Progress (internal) [current, not shown yet] / the turn is one
+    Turning --> Turning : turn shown: PermissionAsked (internal) [current, not shown yet] / the turn is one
+    Turning --> Turning : turn shown: Delivered (internal) [current, not shown yet] / the turn is one
+    Turning --> Turning : empty turn dropped: EmptyTurnDue (internal) [its turn showed nothing] / drop the turn
+    Turning --> NoTurn : empty turn dropped: DropTurn [a stop, park, attach or end under way] / have the conversation forget it
+    Turning --> NoTurn : empty turn dropped: DropTurn [else] / have the conversation forget it, deliver
     Turning --> NoTurn : turn gone with the session: HandBack [session gone]
     Turning --> Turning : yield: YieldRequested (internal) [steerable background turn] / request a safe stop
+    Turning --> Turning : interrupt a turn that showed nothing: Tell (internal) [interrupt a turn that showed nothing] / drop the turn
     Turning --> Turning : interrupt: Tell (internal) [interrupt] / interrupt
     Turning --> Turning : steer: Tell (internal) [steer] / steer
     NoTurn --> NoTurn : deliver: Tell (internal) [deliverable] / deliver
     Settling --> Settling : message while settling: Tell (internal) / note a message
     BusyChoice --> Refining : 1. ticket refining
     BusyChoice --> Working : 2. else
+    BeforeChoice --> WaitingUser : 1. was WaitingUser
+    BeforeChoice --> Discussion : 2. was Discussion
+    BeforeChoice --> WaitingMerge : 3. was WaitingMerge
+    BeforeChoice --> Stalled : 4. was Stalled
+    BeforeChoice --> Idle : 5. else

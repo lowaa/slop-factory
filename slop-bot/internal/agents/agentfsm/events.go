@@ -6,7 +6,7 @@ import (
 
 	"github.com/lowaa/go-statechart/chartactor"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/harness"
 )
 
 // Kind is an event's kind, which transitions match on. It starts at 1, so a
@@ -29,11 +29,13 @@ const (
 	KindEventsClosed
 	KindPermissionAsked
 	KindPermissionClosed
+	KindReconnecting
 
 	// Timers.
 
 	KindStallDue
 	KindRedeliverDue
+	KindEmptyTurnDue
 
 	// API calls.
 
@@ -52,6 +54,7 @@ const (
 	KindSlotServed
 	KindYieldRequested
 	KindLimitCleared
+	KindNetworkRetry
 	KindParkChosen
 	KindPauseChosen
 	KindPauseCut
@@ -84,6 +87,7 @@ const (
 
 	KindSettle
 	KindFinishBegun
+	KindDropTurn
 
 	// KindSpawned is only ever a Start's event, never matched.
 	KindSpawned
@@ -95,11 +99,11 @@ var kindNames = [...]string{
 	KindReady: "Ready", KindTurnStarted: "TurnStarted", KindProgress: "Progress", KindTurnEnded: "TurnEnded",
 	KindLimitReport: "LimitReport", KindUsageReport: "UsageReport", KindWarning: "Warning",
 	KindHarnessExited: "HarnessExited", KindEventsClosed: "EventsClosed",
-	KindPermissionAsked: "PermissionAsked", KindPermissionClosed: "PermissionClosed", KindStallDue: "StallDue",
-	KindRedeliverDue: "RedeliverDue", KindTell: "Tell", KindDeclare: "Declare", KindAttach: "Attach",
+	KindPermissionAsked: "PermissionAsked", KindPermissionClosed: "PermissionClosed", KindReconnecting: "Reconnecting", KindStallDue: "StallDue",
+	KindRedeliverDue: "RedeliverDue", KindEmptyTurnDue: "EmptyTurnDue", KindDropTurn: "DropTurn", KindTell: "Tell", KindDeclare: "Declare", KindAttach: "Attach",
 	KindAttachAbandoned: "AttachAbandoned", KindHandBack: "HandBack", KindBlockersChanged: "BlockersChanged",
 	KindBlockersTold: "BlockersTold",
-	KindReposAdded:   "ReposAdded", KindWake: "Wake", KindSlotServed: "SlotServed", KindYieldRequested: "YieldRequested", KindLimitCleared: "LimitCleared", KindParkChosen: "ParkChosen",
+	KindReposAdded:   "ReposAdded", KindWake: "Wake", KindSlotServed: "SlotServed", KindYieldRequested: "YieldRequested", KindLimitCleared: "LimitCleared", KindNetworkRetry: "NetworkRetry", KindParkChosen: "ParkChosen",
 	KindPauseChosen: "PauseChosen", KindPauseCut: "PauseCut",
 	KindStopBegun: "StopBegun", KindEnd: "End", KindSettleFacts: "SettleFacts", KindDelivered: "Delivered",
 	KindDeliveryWaiting: "DeliveryWaiting", KindDeliveryHeld: "DeliveryHeld",
@@ -164,6 +168,9 @@ type TurnStarted struct {
 type Progress struct {
 	Conv
 	Refining bool
+	// Answered says the harness's API must have answered: a tool started.
+	// Text doesn't show it, as a harness can word its own failure as text.
+	Answered bool
 }
 
 // TurnEnded is the conversation's turn ending.
@@ -172,7 +179,14 @@ type TurnEnded struct {
 	Cause   harness.FailureCause
 	Outcome harness.TurnOutcome
 	Text    string
+	// Jitter, from 0 to 1, spreads the retries of agents whose turns failed
+	// together. The owner draws it: the machine has no randomness.
+	Jitter float64
 }
+
+// Reconnecting is the harness unable to reach its API mid-turn, and trying
+// again itself: the turn is still under way.
+type Reconnecting struct{ Conv }
 
 // LimitReport, UsageReport and Warning are recorded by the owner; they
 // change nothing in the machine.
@@ -220,6 +234,13 @@ type StallDue struct {
 
 // RedeliverDue is a held delivery due to be tried again.
 type RedeliverDue struct {
+	When
+	Gen int
+}
+
+// EmptyTurnDue is the time a turn gets to show it is one (EmptyTurnAfter):
+// one nothing was sent into and that has shown nothing by then is dropped.
+type EmptyTurnDue struct {
 	When
 	Gen int
 }
@@ -331,6 +352,16 @@ type LimitCleared struct{ When }
 
 func (LimitCleared) Kind() Kind { return KindLimitCleared }
 
+// NetworkRetry is a network wait whose retry is due, and that the scheduler
+// can serve on a free slot.
+type NetworkRetry struct{ When }
+
+// Kind implements Event.
+func (NetworkRetry) Kind() Kind { return KindNetworkRetry }
+
+// Kind implements Event.
+func (Reconnecting) Kind() Kind { return KindReconnecting }
+
 // YieldRequested asks the running turn to stop at a safe point.
 type YieldRequested struct{ When }
 
@@ -390,6 +421,7 @@ type SettleFacts struct {
 	Cause      harness.FailureCause
 	Outcome    harness.TurnOutcome
 	Text       string
+	Jitter     float64
 }
 
 // The delivery outcomes carry the generation of the conversation the
@@ -557,6 +589,16 @@ type Settle struct {
 // FinishBegun is raised by the Activity region for the Lifecycle region.
 type FinishBegun struct{ When }
 
+// DropTurn is the turn under way found to be none: nothing was sent into it
+// and it showed nothing. The Activity region goes back to what the agent
+// was doing before it, the Turn region to no turn.
+type DropTurn struct {
+	When
+	Why string
+	// Interrupt is a drop a tell's interrupt made.
+	Interrupt bool
+}
+
 func (e TurnStarted) refining() bool { return e.Refining }
 func (e Progress) refining() bool    { return e.Refining }
 func (e HandBack) refining() bool    { return e.Refining }
@@ -577,6 +619,8 @@ func (PermissionAsked) Kind() Kind     { return KindPermissionAsked }
 func (PermissionClosed) Kind() Kind    { return KindPermissionClosed }
 func (StallDue) Kind() Kind            { return KindStallDue }
 func (RedeliverDue) Kind() Kind        { return KindRedeliverDue }
+func (EmptyTurnDue) Kind() Kind        { return KindEmptyTurnDue }
+func (DropTurn) Kind() Kind            { return KindDropTurn }
 func (Tell) Kind() Kind                { return KindTell }
 func (Declare) Kind() Kind             { return KindDeclare }
 func (Attach) Kind() Kind              { return KindAttach }

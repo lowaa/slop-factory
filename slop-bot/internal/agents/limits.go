@@ -9,10 +9,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/lowaa/slop-factory/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agentspec"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -241,9 +242,9 @@ func (e *errHeld) Error() string {
 // ticket's conversation lives in its harness, so neither is moved. A model
 // or effort is one harness's, and not every harness's efforts are checked
 // before a spawn.
-func (m *Manager) specFor(ctx context.Context, t *tickets.Ticket) (tickets.AgentSpec, error) {
+func (m *Manager) specFor(ctx context.Context, rows *teamflow.Rows, t *tickets.Ticket) (tickets.AgentSpec, error) {
 	cfg := m.cfg()
-	asked, err := m.asked(ctx, t)
+	asked, err := m.asked(ctx, rows, t)
 	if err != nil {
 		return asked, err
 	}
@@ -285,8 +286,8 @@ func (m *Manager) specFor(ctx context.Context, t *tickets.Ticket) (tickets.Agent
 
 // asked is t's own spec, with a blank harness filled from its last agent
 // when it has been started (specFor). Never guess on a failed lookup.
-func (m *Manager) asked(ctx context.Context, t *tickets.Ticket) (tickets.AgentSpec, error) {
-	asked := withRoleDefaults(t.Agent, m.roleDefaults(ctx, t.ID))
+func (m *Manager) asked(ctx context.Context, rows *teamflow.Rows, t *tickets.Ticket) (tickets.AgentSpec, error) {
+	asked := withRoleDefaults(t.Agent, m.roleDefaults(ctx, rows, t.ID))
 	if asked.Harness != "" {
 		return asked, nil
 	}
@@ -339,11 +340,12 @@ func (m *Manager) wakeAt(t time.Time) {
 	m.wake = m.opts.Clock.After(t.Sub(m.opts.Clock.Now()))
 }
 
-// A second rejection can renew the hold while the queue is being served.
-func (s *slotScheduler) canRetryLimit(a *agent) (ok bool) {
+// canRetry reports whether a, waiting out its harness (LimitWait or
+// NetworkWait), may have its turn tried again now: a second rejection can
+// renew a plan's hold while the queue is being served.
+func (s *slotScheduler) canRetry(a *agent) (ok bool) {
 	s.do(func(p *pool) {
-		_, held := p.m.heldUntil(a.harness)
-		ok = !held && p.stop == running && !p.hostDraining() && p.canTake(a)
+		ok = !p.harnessHolds(a) && p.stop == running && !p.paused(a.ticket) && p.canTake(a)
 	})
 	return ok
 }

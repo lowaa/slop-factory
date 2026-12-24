@@ -16,12 +16,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/harness/testwait"
+	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/githubhook"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
-	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -78,18 +78,26 @@ func newForgeDaemon(t *testing.T, extra string) *forgeDaemon {
 // task files a workflow ticket whose recorded pull request is pr.
 func (f *forgeDaemon) task(title, pr string) ident.TicketID {
 	f.t.Helper()
-	tk, err := control.Call(f.t.Context(), f.user, api.CreateTicketRoute, &api.NewTicket{Title: title})
+	tk, err := f.Daemon.tickets.Create(f.t.Context(), ident.UserPrincipal(), &tickets.NewTicket{Title: title})
 	require.NoError(f.t, err)
 	id := ident.TicketID(tk.ID)
-	require.NoError(f.t, f.state.Workflow.Upsert(f.t.Context(), &state.Workflow{TicketID: id, Kind: "task", Stage: "approved", PR: pr}))
+	w := &tickets.Workflow{Ticket: id, Stage: tickets.StageApproved, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask}}
+	if pr != "" {
+		w.Ctx.PRs = []tickets.PullRequest{{ID: pr, Head: pr}}
+	}
+	_, err = f.Daemon.tickets.ImportWorkflow(f.t.Context(), ident.UserPrincipal(), w)
+	require.NoError(f.t, err)
+	_, err = f.Daemon.tickets.Claim(f.t.Context(), ident.UserPrincipal(), id, &tickets.Machine{ID: f.Daemon.machine})
+	require.NoError(f.t, err)
 	return id
 }
 
 func (f *forgeDaemon) stage(id ident.TicketID) string {
 	f.t.Helper()
-	wf, err := f.state.Workflow.Get(f.t.Context(), id)
+	wf, err := f.Daemon.agents.Flow().Of(f.t.Context(), id)
 	require.NoError(f.t, err)
-	return wf.Stage
+	require.NotNil(f.t, wf)
+	return string(wf.Stage)
 }
 
 // told is what the live agent has been sent.
@@ -104,14 +112,15 @@ func (f *forgeDaemon) told() []state.Message {
 func comment(association, body string) *githubhook.Event {
 	return &githubhook.Event{
 		Kind: "issue_comment", Action: "created", Repo: "owner/app", PRNumber: "12", IssueNumber: "12", CommentID: "7",
-		Actor: "ada-login", Association: association, CommentBody: body, HTMLURL: pull12 + "#issuecomment-7",
+		Actor: "ada-login", Author: "ada-login", Association: association, CommentBody: body, HTMLURL: pull12 + "#issuecomment-7",
 	}
 }
 
 func merged(number string) *githubhook.Event {
+	url := "https://github.com/owner/app/pull/" + number
 	return &githubhook.Event{
 		Kind: "pull_request", Action: "closed", Merged: true, Repo: "owner/app", Number: number, PRNumber: number,
-		Actor: "bob", HTMLURL: "https://github.com/owner/app/pull/" + number,
+		Actor: "bob", HTMLURL: url, HeadSHA: "head-" + number,
 	}
 }
 
@@ -145,7 +154,7 @@ func TestAnOutsidersWordsAreLeftOut(t *testing.T) {
 	review := comment("CONTRIBUTOR", "")
 	review.Kind, review.Action, review.ReviewState, review.Body = "pull_request_review", "submitted", "approved", "SECRET"
 	issue := comment("NONE", "")
-	issue.Kind, issue.Action, issue.Body, issue.Actor = "issues", "opened", "SECRET", "stranger"
+	issue.Kind, issue.Action, issue.Body, issue.Actor, issue.Author = "issues", "opened", "SECRET", "stranger", "stranger"
 	inline := comment("", "SECRET")
 	inline.Kind = "pull_request_review_comment"
 	for name, ev := range map[string]*githubhook.Event{
@@ -154,8 +163,8 @@ func TestAnOutsidersWordsAreLeftOut(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			got := githubNotice("5", ev)
-			assert.Contains(t, got, "someone who isn't an owner, member or collaborator")
+			got := githubNotice("5", ev, false)
+			assert.Contains(t, got, "someone whose words slop-bot doesn't pass on")
 			for _, leak := range []string{"SECRET", "issuecomment", "approved", ev.Actor} {
 				assert.NotContains(t, got, leak)
 			}
@@ -196,7 +205,7 @@ func TestGitHubNotices(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			got := githubNotice("5", c.ev)
+			got := githubNotice("5", c.ev, true)
 			if c.want == "" {
 				assert.Empty(t, got)
 				return
@@ -205,7 +214,7 @@ func TestGitHubNotices(t *testing.T) {
 			assert.Contains(t, got, "untrusted")
 		})
 	}
-	long := githubNotice("5", comment("OWNER", strings.Repeat("é", maxNoticeText+1)))
+	long := githubNotice("5", comment("OWNER", strings.Repeat("é", maxNoticeText+1)), true)
 	assert.Contains(t, long, strings.Repeat("é", maxNoticeText)+"…\n")
 }
 
@@ -222,13 +231,10 @@ func TestAMergedPullRequestMovesOnlyItsOwnTicket(t *testing.T) {
 	assert.Empty(t, f.told())
 
 	f.dispatchGitHub(t.Context(), merged("12"))
+	// The task was never approved, so the chart flags a merge without review
+	// and the system won't close it: it waits in merging for the user.
 	assert.Equal(t, "merging", f.stage(f.ticket))
-	require.Len(t, f.told(), 1)
-	// With no lead to tell, the merge is on the ticket for a person.
-	tk, err := f.tickets.Get(t.Context(), one)
-	require.NoError(t, err)
-	require.Len(t, tk.Comments, 1)
-	assert.Contains(t, tk.Comments[0].Body, "PR merged for ticket")
+	require.Len(t, f.told(), 1, "the live agent gets the GitHub notice, no lead hand-over")
 }
 
 // The lead hears of a child's merge as a notice: it mustn't take it for the
@@ -238,10 +244,10 @@ func TestAMergeDoesntAnswerTheLeadsQuestion(t *testing.T) {
 	f := newForgeDaemon(t, "")
 	ctx := t.Context()
 	child := f.task("child", "https://github.com/owner/app/pull/3")
-	wf, err := f.state.Workflow.Get(ctx, child)
+	_, err := f.Daemon.tickets.ChangeWorkflow(ctx, ident.UserPrincipal(), child, &tickets.WorkflowChange{
+		Event: tickets.WorkflowAppoint{WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorSystem}}, Role: tickets.RoleLead, Agent: "a1"},
+	})
 	require.NoError(t, err)
-	wf.EpicID = f.ticket
-	require.NoError(t, f.state.Workflow.Upsert(ctx, wf))
 	_, err = f.state.Messages.Ask(ctx, &state.NewAsk{From: "a1", Question: "?"})
 	require.NoError(t, err)
 
@@ -315,13 +321,21 @@ func TestAgentsDontHearTheirOwnEvents(t *testing.T) {
 	}
 }
 
-// A stranger can copy an agent's marker, and doesn't go unnoticed for it.
-func TestAStrangersMarkerDoesntHideTheirComment(t *testing.T) {
+// Anyone can copy an agent's marker, and doesn't go unnoticed for it: only
+// the agents' own login's counts, whatever GitHub calls the author.
+func TestACopiedMarkerDoesntHideTheComment(t *testing.T) {
 	t.Parallel()
 	f := newForgeDaemon(t, "")
-	f.dispatchGitHub(t.Context(), comment("NONE", "hello "+githubhook.Marker("a1")))
-	require.Len(t, f.told(), 1)
-	assert.Contains(t, f.told()[0].Body, "someone who isn't an owner")
+	stranger := comment("NONE", "hello "+githubhook.Marker("a1"))
+	stranger.Actor, stranger.Author = "mallory", "mallory"
+	collaborator := comment("COLLABORATOR", "quoting you "+githubhook.Marker("a1"))
+	collaborator.Actor, collaborator.Author = "bea", "bea"
+	f.dispatchGitHub(t.Context(), stranger)
+	f.dispatchGitHub(t.Context(), collaborator)
+	msgs := f.told()
+	require.Len(t, msgs, 2)
+	assert.Contains(t, msgs[0].Body, "someone whose words slop-bot doesn't pass on")
+	assert.Contains(t, msgs[1].Body, "> quoting you")
 }
 
 // Not knowing the login, slop-bot passes the event on, and asks again.
@@ -431,4 +445,66 @@ func TestAWebhookDeliveryReachesTheAgent(t *testing.T) {
 	msgs := f.told()
 	require.Len(t, msgs, 1)
 	assert.Contains(t, msgs[0].Body, "> please rebase")
+}
+
+// written is a comment on owner/app#12 by login, whom GitHub calls
+// association.
+func written(login, association, body string) *githubhook.Event {
+	ev := comment(association, body)
+	ev.Actor, ev.Author = login, login
+	return ev
+}
+
+// With a list, whose words reach the agent is its call alone, in any case:
+// it can leave out an owner and let in someone GitHub calls no one.
+func TestTheListDecidesWhoseGitHubWordsAreHeard(t *testing.T) {
+	t.Parallel()
+	f := newForgeDaemon(t, "web: {github_comment_authors: [Bea]}\n")
+	f.dispatchGitHub(t.Context(), written("bea", "NONE", "from bea"))
+	f.dispatchGitHub(t.Context(), written("carl", "OWNER", "from carl"))
+	msgs := f.told()
+	require.Len(t, msgs, 2)
+	assert.Contains(t, msgs[0].Body, `"bea" (none) commented`)
+	assert.Contains(t, msgs[0].Body, "> from bea")
+	assert.Contains(t, msgs[0].Body, "untrusted")
+	assert.NotContains(t, msgs[1].Body, "from carl")
+	assert.NotContains(t, msgs[1].Body, "carl")
+	assert.Contains(t, msgs[1].Body, "someone whose words slop-bot doesn't pass on")
+}
+
+// A reload changes whose words are heard from the next comment on.
+func TestAReloadChangesWhoseGitHubWordsAreHeard(t *testing.T) {
+	t.Parallel()
+	f := newForgeDaemon(t, "")
+	file := func(extra string) {
+		f.opts.LoadConfig = func() (*config.Config, error) {
+			return config.Parse(fmt.Appendf(nil, "user: ada\nharnesses: {claude-code: {}}\nrepos: [{name: app, path: %s, project: Owner/App%s}]\n",
+				f.live.Current().Repos[0].Path, extra), f.opts.Paths.Config.Path, f.t.TempDir())
+		}
+	}
+	ctx := t.Context()
+	assert.NotContains(t, f.notice(written("bea", "NONE", "one")), "> one")
+	file(", github_comment_authors: [bea]")
+	plan, err := f.reload(ctx, ident.UserPrincipal())
+	require.NoError(t, err)
+	assert.Empty(t, plan.Gone(config.KeyRepos), "the repo itself is unchanged, so its agents don't hold the reload up")
+	assert.Contains(t, f.notice(written("bea", "NONE", "two")), "> two")
+	file(", github_comment_authors: []")
+	_, err = f.reload(ctx, ident.UserPrincipal())
+	require.NoError(t, err)
+	assert.NotContains(t, f.notice(written("bea", "NONE", "three")), "> three")
+	assert.NotContains(t, f.notice(written("carl", "OWNER", "four")), "> four")
+}
+
+// notice is what the agent is told of ev alone: what it was told before is
+// marked read, so an identical notice isn't folded into an earlier one.
+func (f *forgeDaemon) notice(ev *githubhook.Event) string {
+	f.t.Helper()
+	before := len(f.told())
+	f.dispatchGitHub(f.t.Context(), ev)
+	msgs := f.told()
+	require.Len(f.t, msgs, before+1)
+	_, err := f.state.Messages.MarkRead(f.t.Context(), state.AgentParty("a1"), []int64{msgs[before].ID})
+	require.NoError(f.t, err)
+	return msgs[before].Body
 }

@@ -12,8 +12,8 @@ import (
 
 	servicekit "github.com/lowaa/go-service-kit"
 
+	"github.com/lowaa/slop-factory/harness/versions"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/versions"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/platform"
 	"github.com/lowaa/slop-factory/slop-bot/internal/service"

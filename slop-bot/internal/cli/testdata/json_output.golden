@@ -108,6 +108,12 @@ $ slop-bot status
       "source": "default"
     },
     {
+      "key": "web.github_comment_authors",
+      "value": "",
+      "source": "default",
+      "note": "GitHub's owners, members and collaborators"
+    },
+    {
       "key": "artifacts.max_bytes",
       "value": "134217728",
       "source": "default"
@@ -858,6 +864,12 @@ $ slop-bot status
       "key": "web.allow_direct_access",
       "value": "false",
       "source": "default"
+    },
+    {
+      "key": "web.github_comment_authors",
+      "value": "",
+      "source": "default",
+      "note": "GitHub's owners, members and collaborators"
     },
     {
       "key": "artifacts.max_bytes",

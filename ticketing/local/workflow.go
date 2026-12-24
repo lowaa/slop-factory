@@ -3,7 +3,9 @@ package local
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 
 	"github.com/uptrace/bun"
@@ -16,14 +18,16 @@ import (
 type workflowRow struct {
 	bun.BaseModel `bun:"table:workflows"`
 
-	TicketID  int64  `bun:"ticket_id,pk"`
-	Kind      string `bun:"kind,notnull"`
-	Stage     string `bun:"stage,notnull"`
-	ParentID  string `bun:"parent_id,notnull"`
-	EpicID    string `bun:"epic_id,notnull"`
-	Ctx       string `bun:"ctx,notnull"`
-	CreatedAt int64  `bun:"created_at,notnull"`
-	UpdatedAt int64  `bun:"updated_at,notnull"`
+	TicketID           int64  `bun:"ticket_id,pk"`
+	Kind               string `bun:"kind,notnull"`
+	Stage              string `bun:"stage,notnull"`
+	ParentID           string `bun:"parent_id,notnull"`
+	EpicID             string `bun:"epic_id,notnull"`
+	Ctx                string `bun:"ctx,notnull"`
+	DeliveredMessageID int64  `bun:"delivered_message_id,notnull"`
+	AppliedEffects     string `bun:"applied_effects,notnull"`
+	CreatedAt          int64  `bun:"created_at,notnull"`
+	UpdatedAt          int64  `bun:"updated_at,notnull"`
 }
 
 type workflowMessageRow struct {
@@ -55,6 +59,31 @@ func (s *System) GetWorkflow(ctx context.Context, id ident.TicketID) (*tickets.W
 	return wf, nil
 }
 
+// ListWorkflows returns the workflow rows, unfinished ones unless
+// includeFinished is set.
+func (s *System) ListWorkflows(ctx context.Context, includeFinished bool) ([]*tickets.Workflow, error) {
+	var out []*tickets.Workflow
+	err := s.read(ctx, func(ctx context.Context, q sqlitex.Q) error {
+		var ids []int64
+		query := `SELECT ticket_id FROM workflows WHERE stage NOT IN ('done', 'cancelled') ORDER BY ticket_id`
+		if includeFinished {
+			query = `SELECT ticket_id FROM workflows ORDER BY ticket_id`
+		}
+		if err := q.NewRaw(query).Scan(ctx, &ids); err != nil {
+			return fmt.Errorf("local: listing workflow rows: %w", err)
+		}
+		for _, n := range ids {
+			wf, err := s.loadWorkflow(ctx, q, n)
+			if err != nil {
+				return err
+			}
+			out = append(out, wf)
+		}
+		return nil
+	})
+	return out, err
+}
+
 // EnsureWorkflow implements tickets.TicketingSystem. Only the user creates
 // a workflow, and it always starts at the first stage with only the lead and
 // links recorded; a later stage/context is an import (ImportWorkflow).
@@ -66,7 +95,7 @@ func (s *System) EnsureWorkflow(ctx context.Context, by ident.Principal, w *tick
 	if err != nil {
 		return nil, err
 	}
-	return s.writeWorkflow(ctx, by, clean)
+	return s.writeWorkflow(ctx, by, "ensure", clean)
 }
 
 // ImportWorkflow implements tickets.TicketingSystem: it inserts a workflow
@@ -80,17 +109,17 @@ func (s *System) ImportWorkflow(ctx context.Context, by ident.Principal, w *tick
 	if err := tickets.CheckWorkflow(w); err != nil {
 		return nil, err
 	}
-	return s.writeWorkflow(ctx, by, w)
+	return s.writeWorkflow(ctx, by, "import", w)
 }
 
-func (s *System) writeWorkflow(ctx context.Context, by ident.Principal, w *tickets.Workflow) (*tickets.Workflow, error) {
+func (s *System) writeWorkflow(ctx context.Context, by ident.Principal, op string, w *tickets.Workflow) (*tickets.Workflow, error) {
 	var out *tickets.Workflow
 	err := s.write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
 		a, err := s.actorFor(ctx, tx, by)
 		if err != nil {
 			return err
 		}
-		d, err := s.writeWorkflowOnce(ctx, tx, a, w)
+		d, err := s.writeWorkflowOnce(ctx, tx, a, op, w)
 		if err != nil {
 			return err
 		}
@@ -103,8 +132,8 @@ func (s *System) writeWorkflow(ctx context.Context, by ident.Principal, w *ticke
 	return out, nil
 }
 
-func (s *System) writeWorkflowOnce(ctx context.Context, tx *sqlitex.Tx, a *actor, w *tickets.Workflow) (*done, error) {
-	return s.once(ctx, tx, func() (*done, error) {
+func (s *System) writeWorkflowOnce(ctx context.Context, tx *sqlitex.Tx, a *actor, op string, w *tickets.Workflow) (*done, error) {
+	return s.once(ctx, tx, []any{"workflow", op, w}, func() (*done, error) {
 		n, err := s.parseID(w.Ticket)
 		if err != nil {
 			return nil, err
@@ -163,6 +192,7 @@ func (s *System) ensureWorkflow(ctx context.Context, tx *sqlitex.Tx, n int64, w 
 	row := &workflowRow{
 		TicketID: n, Kind: string(w.Ctx.Kind), Stage: string(w.Stage),
 		ParentID: string(w.Parent), EpicID: string(w.Epic), Ctx: ctxJSON,
+		DeliveredMessageID: w.DeliveredMessageID, AppliedEffects: encodeAppliedEffects(tickets.MergeWorkflowEffects(nil, w.AppliedEffects)),
 		CreatedAt: created, UpdatedAt: updated,
 	}
 	if _, err := tx.NewInsert().Model(row).Exec(ctx); err != nil {
@@ -186,20 +216,8 @@ func (s *System) ChangeWorkflow(ctx context.Context, by ident.Principal, id iden
 		if err != nil {
 			return err
 		}
-		d, err := s.once(ctx, tx, func() (*done, error) {
-			wf, err := s.loadWorkflow(ctx, tx, n)
-			if err != nil {
-				return nil, err
-			}
-			if err := tickets.CheckWorkflowCaller(by, id, tickets.WorkflowParent(wf), wf.Ctx.Lead, change.Event); err != nil {
-				return nil, err
-			}
-			effects, err := s.changeWorkflow(ctx, tx, a, by, n, change)
-			if err != nil {
-				return nil, err
-			}
-			encoded, _ := json.Marshal(effects)
-			return &done{TicketID: n, Changed: true, Effects: string(encoded)}, nil
+		d, err := s.once(ctx, tx, []any{"change-workflow", by, id, change}, func() (*done, error) {
+			return s.applyWorkflowChange(ctx, tx, workflowChangeOp{a: a, by: by, id: id, n: n, change: change})
 		})
 		if err != nil {
 			return err
@@ -219,6 +237,41 @@ func (s *System) ChangeWorkflow(ctx context.Context, by ident.Principal, id iden
 		return nil, err
 	}
 	return out, nil
+}
+
+type workflowChangeOp struct {
+	a      *actor
+	by     ident.Principal
+	id     ident.TicketID
+	n      int64
+	change *tickets.WorkflowChange
+}
+
+func (s *System) applyWorkflowChange(ctx context.Context, tx *sqlitex.Tx, op workflowChangeOp) (*done, error) {
+	wf, err := s.loadWorkflow(ctx, tx, op.n)
+	if err != nil {
+		return nil, err
+	}
+	if err := tickets.CheckWorkflowCaller(op.by, op.id, tickets.WorkflowParent(wf), wf.Ctx.Lead, op.change.Event); err != nil {
+		return nil, err
+	}
+	effects, err := s.changeWorkflow(ctx, tx, op.a, op.by, op.n, op.change)
+	if err != nil {
+		return nil, err
+	}
+	encoded, err := encodeWorkflowEffects(effects)
+	if err != nil {
+		return nil, fmt.Errorf("local: encoding workflow effects for ticket %d: %w", op.n, err)
+	}
+	return &done{TicketID: op.n, Changed: true, Effects: encoded}, nil
+}
+
+func encodeWorkflowEffects(v any) (string, error) {
+	encoded, err := json.Marshal(v)
+	if err != nil {
+		return "", err
+	}
+	return string(encoded), nil
 }
 
 func (s *System) changeWorkflow(ctx context.Context, tx *sqlitex.Tx, a *actor, by ident.Principal, n int64, change *tickets.WorkflowChange) ([]tickets.Effect, error) {
@@ -315,12 +368,123 @@ func (s *System) loadWorkflow(ctx context.Context, db sqlitex.Q, n int64) (*tick
 			CreatedAt: sqlitex.Nanos.Decode(m.CreatedAt),
 		}
 	}
+	applied, err := decodeAppliedEffects(row.AppliedEffects)
+	if err != nil {
+		return nil, err
+	}
 	return &tickets.Workflow{
 		Ticket: s.ticketID(n), Stage: tickets.Stage(row.Stage), Ctx: ctxValue,
 		Parent: ident.TicketID(row.ParentID), Epic: ident.TicketID(row.EpicID),
-		Messages:  messages,
+		Messages: messages, DeliveredMessageID: row.DeliveredMessageID, AppliedEffects: applied,
 		CreatedAt: sqlitex.Nanos.Decode(row.CreatedAt), UpdatedAt: sqlitex.Nanos.Decode(row.UpdatedAt),
 	}, nil
+}
+
+type progressAttempt struct {
+	ctx      context.Context
+	tx       *sqlitex.Tx
+	n        int64
+	machine  ident.MachineID
+	by       ident.Principal
+	cur      *tickets.Ticket
+	progress *tickets.WorkflowProgress
+	check    func(ident.Principal, *tickets.Ticket, ident.MachineID, *tickets.WorkflowProgress) error
+}
+
+func (s *System) parentAllowsDelivery(p progressAttempt) (bool, error) {
+	if p.progress == nil || p.progress.DeliveredMessageID <= 0 || len(p.progress.AppliedEffects) > 0 {
+		return false, nil
+	}
+	wf, err := s.loadWorkflow(p.ctx, p.tx, p.n)
+	if err != nil {
+		return false, nil
+	}
+	parent := tickets.WorkflowParent(wf)
+	if parent == "" {
+		return false, nil
+	}
+	pn, _ := s.parseID(parent)
+	var claimed string
+	_ = p.tx.NewRaw("SELECT COALESCE(claimed_by, '') FROM tickets WHERE id = ?", pn).Scan(p.ctx, &claimed)
+	if claimed == "" || claimed != string(p.machine) {
+		return false, nil
+	}
+	return tickets.CheckWorkflowProgressFromParent(p.by, p.cur, p.progress) == nil, nil
+}
+
+func (s *System) checkProgress(p progressAttempt) error {
+	err := p.check(p.by, p.cur, p.machine, p.progress)
+	if err == nil {
+		return nil
+	}
+	if !errors.Is(err, tickets.ErrClaimed) {
+		return err
+	}
+	allowed, _ := s.parentAllowsDelivery(p)
+	if allowed {
+		return nil
+	}
+	return err
+}
+
+// RecordWorkflowProgress implements tickets.TicketingSystem. It advances the
+// delivered message id monotonically and unions applied effects, so a repeat
+// or an out-of-order update leaves the row at least where it was.
+func (s *System) RecordWorkflowProgress(ctx context.Context, by ident.Principal, id ident.TicketID, machine ident.MachineID, progress *tickets.WorkflowProgress) (*tickets.Workflow, error) {
+	var out *tickets.Workflow
+	err := s.withTicketTx(ctx, by, id, func(ctx context.Context, tx *sqlitex.Tx, _ *actor, n int64, cur *tickets.Ticket) error {
+		check := tickets.CheckLocalWorkflowProgress
+		if s.call != nil {
+			check = tickets.CheckWorkflowProgress
+		}
+		attempt := progressAttempt{ctx: ctx, tx: tx, n: n, machine: machine, by: by, cur: cur, progress: progress, check: check}
+		if err := s.checkProgress(attempt); err != nil {
+			return err
+		}
+		if _, err := s.once(ctx, tx, []any{"workflow-progress", id, machine, by, progress}, func() (*done, error) {
+			wf, err := s.loadWorkflow(ctx, tx, n)
+			if err != nil {
+				return nil, err
+			}
+			delivered := max(wf.DeliveredMessageID, progress.DeliveredMessageID)
+			applied := tickets.MergeWorkflowEffects(wf.AppliedEffects, progress.AppliedEffects)
+			if delivered != wf.DeliveredMessageID || !slices.Equal(wf.AppliedEffects, applied) {
+				if _, err := tx.NewRaw("UPDATE workflows SET delivered_message_id = ?, applied_effects = ? WHERE ticket_id = ?",
+					delivered, encodeAppliedEffects(applied), n).Exec(ctx); err != nil {
+					return nil, fmt.Errorf("local: recording workflow progress for ticket %d: %w", n, err)
+				}
+			}
+			return &done{TicketID: n}, nil
+		}); err != nil {
+			return err
+		}
+		var loadErr error
+		out, loadErr = s.loadWorkflow(ctx, tx, n)
+		return loadErr
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func encodeAppliedEffects(effects []string) string {
+	if effects == nil {
+		effects = []string{}
+	}
+	encoded, _ := json.Marshal(effects) // a []string always encodes
+	return string(encoded)
+}
+
+func decodeAppliedEffects(raw string) ([]string, error) {
+	var effects []string
+	if err := json.Unmarshal([]byte(raw), &effects); err != nil {
+		return nil, fmt.Errorf("local: decoding workflow applied effects: %w", err)
+	}
+	if effects == nil {
+		effects = []string{}
+	}
+	return effects, nil
 }
 
 func (s *System) openWorkflowChildren(ctx context.Context, db sqlitex.Q, n int64) ([]ident.TicketID, error) {

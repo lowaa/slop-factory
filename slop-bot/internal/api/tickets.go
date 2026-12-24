@@ -90,6 +90,10 @@ type Ticket struct {
 	// Harnesses are the agents the ticket has had, oldest first, on GET of
 	// one ticket only: where it ran, and where a move took it.
 	Harnesses []HarnessRun `json:"harnesses,omitempty"`
+	// StoppedAgent is, on GET of one ticket, its live agent on this host
+	// when the ticket isn't assigned to slop-bot's user: stopped until it is
+	// again.
+	StoppedAgent string `json:"stopped_agent,omitempty"`
 	// Workflow is set when the opt-in team workflow has a record for the
 	// ticket: its kind, current role and stage, epic link and PR.
 	Workflow *Workflow `json:"workflow,omitempty"`
@@ -114,6 +118,21 @@ type Workflow struct {
 	EpicID string `json:"epic_id,omitempty"`
 	Parent string `json:"parent,omitempty"`
 	PR     string `json:"pr,omitempty"`
+	// PRs are the pull requests the ticket is reviewed through, with the
+	// commit heads a person is shown and approves.
+	PRs []WorkflowPR `json:"prs,omitempty"`
+	// OpenChildren are the epic's open child ticket ids, so a cancellation
+	// confirmation can name them.
+	OpenChildren []string `json:"open_children,omitempty"`
+}
+
+// WorkflowPR is one pull request the chart tracks for a ticket.
+type WorkflowPR struct {
+	ID         string `json:"id"`
+	Head       string `json:"head,omitempty"`
+	MergedHead string `json:"merged_head,omitempty"`
+	Merged     bool   `json:"merged,omitempty"`
+	Closed     bool   `json:"closed,omitempty"`
 }
 
 // GitHubIssue links a ticket to a GitHub issue.
@@ -285,6 +304,7 @@ type TicketChange struct {
 	Title        *string          `json:"title,omitempty"`
 	Body         *string          `json:"body,omitempty"`
 	Status       *string          `json:"status,omitempty"`
+	WithChildren bool             `json:"with_children,omitempty"`
 	Agent        *AgentSpecChange `json:"agent,omitempty"`
 	AutoMerge    *bool            `json:"auto_merge,omitempty"`
 	Urgent       *bool            `json:"urgent,omitempty"`
@@ -313,6 +333,9 @@ type NewComment struct {
 type ReviewDecision struct {
 	Action  string `json:"action"`
 	Comment string `json:"comment,omitempty"`
+	// Reviewed is the commit head map the person was shown; an approval
+	// names them so the chart can refuse if a pull request moved.
+	Reviewed map[string]string `json:"reviewed,omitempty"`
 }
 
 // NewBlocker is an AddBlocker request.

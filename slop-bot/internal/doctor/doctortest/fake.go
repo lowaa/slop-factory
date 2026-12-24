@@ -221,7 +221,7 @@ func Healthy(bin string) *Commands {
 	c.Answer("codex --version", ok("codex-cli 0.172.0\n"))
 	c.Answer("codex login status", ok("Logged in using ChatGPT\n"))
 	c.Serve("codex app-server", CodexServer)
-	c.Answer("pi --version", ok("1.4.0\n"))
+	c.Answer("pi --version", ok("1.11.0\n"))
 	c.Answer("pi --list-models", ok(PiModels))
 	c.Answer("pi auth check --model openai/gpt-6.2-sol --json --no-refresh", ok(PiReady))
 	c.Answer("agy --version", ok("1.5.18\n"))

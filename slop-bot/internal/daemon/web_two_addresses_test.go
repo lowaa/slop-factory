@@ -97,6 +97,8 @@ func TestBothAddressesServeEverything(t *testing.T) {
 			{http.MethodGet, "/kanban/", nil, http.StatusOK},
 			{http.MethodGet, "/kanban/v1/tickets", nil, http.StatusOK},
 			{http.MethodPost, "/kanban/v1/tickets/" + d.ticket + "/comments", nil, http.StatusBadRequest},
+			{http.MethodPost, "/api/slopbot.v1.TicketService/ListTickets", rpc, http.StatusOK},
+			{http.MethodPost, "/api/slopbot.v1.TicketService/CreateTicket", rpc, http.StatusBadRequest},
 			{http.MethodGet, "/v1/attachments/" + storedImage, nil, http.StatusOK},
 			{http.MethodPost, "/api/slopbot.web.v1.WebService/GetCapabilities", rpc, http.StatusOK},
 			{http.MethodGet, "/media/attachments/none/content", nil, http.StatusNotFound},

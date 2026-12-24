@@ -6,7 +6,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/harness"
 )
 
 // staticEvents are the events whose meaning doesn't depend on a generation,
@@ -23,7 +23,7 @@ func staticEvents() []Event {
 		HandBack{When: w, Call: 2, Holder: seedHolder, Why: "detached"}, HandBack{When: w, Call: 2, Holder: seedHolder, SessionGone: true},
 		HandBack{When: w, Call: 2, Holder: seedHolder, Refining: true}, HandBack{When: w, Call: 3, Holder: "someone else"},
 		BlockersChanged{When: w, Any: true}, BlockersTold{When: w, Any: true},
-		LimitCleared{When: w}, Wake{When: w}, SlotServed{When: w}, YieldRequested{When: w}, ParkChosen{When: w},
+		LimitCleared{When: w}, NetworkRetry{When: w}, Wake{When: w}, SlotServed{When: w}, YieldRequested{When: w}, ParkChosen{When: w},
 		PauseChosen{When: w}, PauseCut{When: w},
 		StopBegun{When: w}, End{When: w, Reason: EndMarkedDone}, End{When: w, Forced: true, Reason: EndCancelled},
 		StallDue{When: w}, EndWorkDone{When: w},
@@ -43,7 +43,7 @@ func genEvents(c *agentCtx) []Event {
 	w := now()
 	cv, stale := Conv{When: w, Gen: genOf(c, GenConv)}, Conv{When: w, Gen: genOf(c, GenConv) - 1}
 	out := []Event{
-		TurnStarted{Conv: stale}, Progress{Conv: stale}, TurnEnded{Conv: stale}, HarnessExited{Conv: stale},
+		TurnStarted{Conv: stale}, Progress{Conv: stale}, Reconnecting{stale}, TurnEnded{Conv: stale}, HarnessExited{Conv: stale},
 		PermissionAsked{stale}, PermissionClosed{Conv: stale},
 		Delivered{Conv: stale, Turn: true}, DeliveryWaiting{stale},
 		Resumed{When: w, Gen: stale.Gen}, ResumeFailed{When: w, Gen: stale.Gen},
@@ -55,6 +55,7 @@ func genEvents(c *agentCtx) []Event {
 		out = append(out,
 			Ready{cv}, TurnStarted{Conv: cv}, TurnStarted{Conv: cv, Refining: true}, Progress{Conv: cv},
 			TurnEnded{Conv: cv, Outcome: harness.TurnCompleted}, TurnEnded{Conv: cv, Outcome: harness.TurnFailed}, TurnEnded{Conv: cv, Outcome: harness.TurnFailed, Cause: harness.FailureLimit},
+			TurnEnded{Conv: cv, Outcome: harness.TurnFailed, Cause: harness.FailureNetwork}, Reconnecting{cv}, Progress{Conv: cv, Answered: true},
 			HarnessExited{Conv: cv}, HarnessExited{Conv: cv, Code: 1, Err: "boom"}, EventsClosed{cv},
 			LimitReport{cv}, UsageReport{cv}, Warning{cv},
 			PermissionAsked{cv}, PermissionClosed{Conv: cv}, PermissionClosed{Conv: cv, Refining: true},
@@ -166,7 +167,8 @@ func sideEvents(c *agentCtx) []Event {
 // tells apart configurations that differ in any of them. The holder is "h"
 // or none here, so whether there is one stands for who it is. The Policy and
 // the rest of the Caps are fixed for a run; the seeds explore MidTurnSteer
-// both ways. Since decides nothing.
+// both ways. Since and the outage's times and count decide nothing: they
+// only show, and time the owner's retry.
 func ctxKey(c *agentCtx) string {
 	var k uint
 	for i, b := range []bool{

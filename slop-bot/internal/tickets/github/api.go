@@ -22,6 +22,9 @@ func (a api) Call(ctx context.Context, method, path string, body, out any) error
 	if errors.Is(err, githubapi.ErrNotFound) {
 		return fmt.Errorf("%w: %w", tickets.ErrNotFound, err)
 	}
+	if errors.Is(err, githubapi.ErrRefused) {
+		return fmt.Errorf("%w: %w", tickets.ErrNotPermitted, err)
+	}
 	return err
 }
 

@@ -88,6 +88,9 @@ func calls(c raw, by *pb.Principal, id string) map[string]func(*testing.T) error
 		}}),
 		"ChangeWorkflow": call(c.ChangeWorkflow, &pb.ChangeWorkflowRequest{RequestId: id + "8", By: by, Ticket: "2",
 			Change: &pb.WorkflowChange{Event: wfEvent}}),
+		"ListWorkflows": call(c.ListWorkflows, &pb.ListWorkflowsRequest{}),
+		"RecordWorkflowProgress": call(c.RecordWorkflowProgress, &pb.RecordWorkflowProgressRequest{
+			RequestId: id + "10", By: by, Ticket: "1", DeliveredMessageId: 1, AppliedEffects: []string{"effect"}}),
 		"AddBlocker":    call(c.AddBlocker, &pb.AddBlockerRequest{RequestId: id + "5", By: by, Ticket: "1", Blocker: "3"}),
 		"RemoveBlocker": call(c.RemoveBlocker, &pb.RemoveBlockerRequest{RequestId: id + "6", By: by, Ticket: "1", Blocker: "2"}),
 		"ClaimTicket":   call(c.ClaimTicket, &pb.ClaimTicketRequest{By: by, Id: "1", Machine: "m1"}),
@@ -119,6 +122,11 @@ func withTickets(t *testing.T) *rig {
 	_, err = r.store.EnsureWorkflow(t.Context(), user, &tickets.Workflow{
 		Ticket: "2", Stage: tickets.StageLeadIntake, Parent: "1", Epic: "1",
 		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic, Lead: "builder"},
+	})
+	require.NoError(t, err)
+	_, err = r.store.EnsureWorkflow(t.Context(), user, &tickets.Workflow{
+		Ticket: "1", Stage: tickets.StageDevReady,
+		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Lead: "builder"},
 	})
 	require.NoError(t, err)
 	return r
@@ -283,14 +291,14 @@ func TestAFeedResumesAcrossAServerRestart(t *testing.T) {
 			got = append(got, string(ev.Ticket)+" "+string(ev.Kind))
 		}
 	}
-	take(2) // of three: the third is on its way, or not yet sent
+	take(2) // of five: the rest are on their way, or not yet sent
 	r.stop()
 	// Written while nobody serves, as if just before a crash.
 	r.start(t, strings.TrimPrefix(r.url, "http://"))
 	_, err := r.store.Comment(t.Context(), user, "1", "while it was away")
 	require.NoError(t, err)
-	take(3)
-	assert.Equal(t, []string{"1 created", "2 created", "3 created", "2 workflow", "1 commented"}, got)
+	take(4)
+	assert.Equal(t, []string{"1 created", "2 created", "3 created", "2 workflow", "1 workflow", "1 commented"}, got)
 	require.NoError(t, c.Handled(t.Context(), ""))
 }
 
@@ -312,7 +320,7 @@ func TestRevokingATokenEndsItsFeed(t *testing.T) {
 		return m
 	}
 	assert.Equal(t, int32(15), next().GetHeartbeat().GetEverySeconds())
-	for range 4 {
+	for range 5 {
 		assert.NotNil(t, next().GetEvent())
 	}
 	fake.BlockUntil(3) // the feed's wait, its token's next look and the pruning's

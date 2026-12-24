@@ -1,0 +1,114 @@
+// Package provider is what Slop Voice asks of speech engines, and the set
+// of them that a configuration selects.
+package provider
+
+import (
+	"context"
+
+	"github.com/lowaa/slop-factory/slop-voice/internal/content"
+)
+
+// Provider is what every kind has in common. Building one loads whatever
+// it needs; Ready then says whether it can work now.
+type Provider interface {
+	// Ready checks the provider without sending any conversation content
+	// or downloading anything. Its error is an *Error, or ctx's.
+	Ready(ctx context.Context) error
+	// Close frees what building it took. No call is in progress by then.
+	Close() error
+}
+
+// Transcriber turns speech into text.
+type Transcriber interface {
+	Provider
+	// Transcribe reads the whole of r's audio, and keeps none of it.
+	Transcribe(ctx context.Context, r *Recording) (*Transcription, error)
+}
+
+// Recording is one utterance for a Transcriber.
+type Recording struct {
+	Audio *content.Buffer
+	// Vocabulary is names and terms that it may contain, as a hint.
+	Vocabulary []content.Text
+}
+
+// Transcription is what was said.
+type Transcription struct {
+	Text content.Text
+	// Words are the text's, in order. Nil if the engine doesn't tell how sure
+	// it is of them.
+	Words []Word
+}
+
+// Word is one of them, without the space around it.
+type Word struct {
+	Text content.Text
+	// Confidence is from 0 to 1.
+	Confidence float64
+}
+
+// Speech is what a Synthesiser is to say.
+type Speech struct {
+	Text  content.Text
+	Voice string
+	// Rate is how fast to speak, 1 being as usual. 0 is 1 too.
+	Rate float32
+	// Pronunciations are this request's own, before any configured ones, as
+	// pronounce.Entries. An adapter whose Info doesn't say Pronounces leaves
+	// them unused.
+	Pronunciations map[string]string
+}
+
+// Sink takes synthesised audio. Write waits while the listener is behind,
+// and doesn't keep pcm.
+type Sink interface {
+	Write(ctx context.Context, pcm []byte) error
+}
+
+// Synthesiser turns text into speech.
+type Synthesiser interface {
+	Provider
+	// Encoding is the format of the audio it makes.
+	Encoding() content.Format
+	// Synthesise writes the speech to out as it is made, in whole samples.
+	Synthesise(ctx context.Context, s *Speech, out Sink) error
+}
+
+// SpeechDetector tells speech from silence and noise.
+type SpeechDetector interface {
+	Provider
+	// Detect starts on a new stream of microphone audio.
+	Detect(f content.Format) (SpeechStream, error)
+}
+
+// SpeechStream is one microphone's detection, which remembers what it heard.
+type SpeechStream interface {
+	// Push gives the next audio, and answers how likely it is, from 0 to 1,
+	// that someone is speaking in each frame that this completes.
+	Push(ctx context.Context, pcm []byte) ([]float64, error)
+	// Frame is how many samples each frame has.
+	Frame() int
+	Close() error
+}
+
+// TurnDetector tells a finished turn from a pause for thought.
+type TurnDetector interface {
+	Provider
+	// EndOfTurn reports whether the speaker of audio has finished.
+	EndOfTurn(ctx context.Context, audio *content.Buffer) (bool, error)
+}
+
+// Prompt is one request to a Summariser.
+type Prompt struct {
+	// Instructions are the same for every request, and hold no content:
+	// other users of the machine may see them.
+	Instructions string
+	Text         content.Text
+}
+
+// Summariser is a language model that can do nothing but answer.
+type Summariser interface {
+	Provider
+	// Summarise answers p. It remembers nothing of it afterwards.
+	Summarise(ctx context.Context, p *Prompt) (content.Text, error)
+}

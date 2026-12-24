@@ -16,8 +16,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/harness/testwait"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
-	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 )
 
 // One exploration of the machine serves every test that reads it: it
@@ -188,6 +188,7 @@ func moveHook(def *Definition) statechart.CommitFunc[State, Event, *agentCtx] {
 		says := Persisted{
 			State: persisted[leaf], LimitWait: leaf == LimitWait, Decl: a.Decl, Summary: a.Summary, HoldsSlot: a.HoldsSlot,
 			Nudges: a.Nudges, Recoveries: a.Recoveries, BlockedTold: a.BlockedTold, ParkedAt: a.ParkedAt,
+			NetworkSince: a.NetworkSince, NetworkTries: a.NetworkTries, NetworkRetryAt: a.NetworkRetryAt,
 		}
 		if mv.Persisted != says {
 			return fmt.Errorf("MoveOf persisted %+v, the commit's context says %+v", mv.Persisted, says)
@@ -259,6 +260,14 @@ type check struct {
 }
 
 var invariants = []check{
+	// A retry time restores the wait (Persisted), so one left behind would
+	// make a wait of whatever the agent was idle for.
+	{"a retry time is a network wait's", func(in statechart.View[State], c *agentCtx) error {
+		if !c.NetworkRetryAt.IsZero() && !in.Is(NetworkWait) {
+			return errors.New("one left from a wait that is over")
+		}
+		return nil
+	}},
 	{"an ended agent runs nothing", func(in statechart.View[State], c *agentCtx) error {
 		switch {
 		case !in.Is(Ended):

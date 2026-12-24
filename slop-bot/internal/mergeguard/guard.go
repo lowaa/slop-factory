@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/hosts"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -25,6 +25,9 @@ type Grants interface {
 
 // Options configures a Guard.
 type Options struct {
+	// RequiredAssignee is slop-bot's user: a ticket assigned to anyone
+	// else, or no one, is someone else's work, and no agent merges it,
+	// whatever its AutoMerge or a go-ahead says.
 	RequiredAssignee tickets.UserID
 	// Machine is this host: a ticket another works isn't merged from here.
 	Machine    ident.MachineID
@@ -65,10 +68,11 @@ func (g *Guard) Check(ctx context.Context, p ident.Principal, call *harness.Call
 	if f == nil {
 		return &Verdict{Allow: true}
 	}
-	deny := func(why string) *Verdict {
+	refuse := func(why, reason string) *Verdict {
 		g.opts.Logger.Info("mergeguard: refused a merge", "agent", p.Agent, "ticket", p.Ticket, "kind", f.Kind, "detail", f.Detail, "why", why)
-		return &Verdict{Finding: f, Reason: refusal(p, f, why)}
+		return &Verdict{Finding: f, Reason: reason}
 	}
+	deny := func(why string) *Verdict { return refuse(why, refusal(p, f, why)) }
 	t, err := g.opts.Tickets.Get(ctx, p.Ticket)
 	if errors.Is(err, tickets.ErrUnreachable) {
 		g.opts.Logger.Info("mergeguard: refused a merge", "agent", p.Agent, "ticket", p.Ticket, "kind", f.Kind, "detail", f.Detail, "err", err)
@@ -86,7 +90,11 @@ func (g *Guard) Check(ctx context.Context, p ident.Principal, call *harness.Call
 		return deny(fmt.Sprintf("ticket %s is worked on %s now", t.ID, host))
 	}
 	if user := g.opts.RequiredAssignee; user != "" && t.AssigneeID != user {
-		return deny(fmt.Sprintf("ticket %s is no longer assigned solely to %s", t.ID, user))
+		// No go-ahead helps: the work may be someone else's now.
+		why := fmt.Sprintf("ticket %s isn't assigned to %s any more", t.ID, user)
+		return refuse(why, fmt.Sprintf("slop-bot's merge guard refused this: it looks like a merge (%s), and %s: "+
+			"the work may be someone else's now. Don't merge or push it some other way, and don't ask to: end your turn. "+
+			"slop-bot carries on with you if the ticket is assigned to %s again.", f.Detail, why, user))
 	}
 	if t.AutoMerge {
 		return &Verdict{Allow: true, Finding: f}

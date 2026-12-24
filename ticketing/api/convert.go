@@ -251,7 +251,7 @@ func EncodeChange(c *tickets.TicketChange) *pb.UpdateTicketRequest {
 		Title: c.Title, Body: c.Body, Status: convertPtr[tickets.Status, string](c.Status), Agent: encodeSpec(c.Agent),
 		AutoMerge: c.AutoMerge, Background: c.Background, Needs: encodeList(c.Needs), Repos: encodeList(c.Repos),
 		IfStatus: convertPtr[tickets.Status, string](c.IfStatus), IfAgent: encodeSpec(c.IfAgent), IfVersion: c.IfVersion, Comment: c.Comment,
-		Share: encodeShare(c.Share), IfShare: encodeShare(c.IfShare),
+		Share: encodeShare(c.Share), IfShare: encodeShare(c.IfShare), WithChildren: c.WithChildren,
 	}
 	if c.Urgent != nil {
 		out.Urgent = &pb.UrgentChange{Urgent: c.Urgent.Urgent, Reason: c.Urgent.Reason}
@@ -267,7 +267,7 @@ func DecodeChange(r *pb.UpdateTicketRequest) *tickets.TicketChange {
 		Title: r.Title, Body: r.Body, Status: convertPtr[string, tickets.Status](r.Status), Agent: decodeSpec(r.Agent),
 		AutoMerge: r.AutoMerge, Background: r.Background, Needs: decodeList(r.Needs), Repos: decodeList(r.Repos),
 		IfStatus: convertPtr[string, tickets.Status](r.IfStatus), IfAgent: decodeSpec(r.IfAgent), IfVersion: r.IfVersion, Comment: r.Comment,
-		Share: decodeShare(r.Share), IfShare: decodeShare(r.IfShare),
+		Share: decodeShare(r.Share), IfShare: decodeShare(r.IfShare), WithChildren: r.WithChildren,
 	}
 	if r.Urgent != nil {
 		out.Urgent = &tickets.UrgentChange{Urgent: r.Urgent.Urgent, Reason: r.Urgent.Reason}
@@ -408,6 +408,8 @@ func EncodeWorkflowEvent(ev tickets.WorkflowEvent) *pb.WorkflowEvent {
 		out.Pr = e.PR
 	case tickets.WorkflowAppoint:
 		out.Role, out.Agent = string(e.Role), string(e.Agent)
+	case tickets.WorkflowPROpened:
+		out.Pr, out.Head = e.PR, e.Head
 	}
 	return out
 }
@@ -440,16 +442,25 @@ func DecodeWorkflowEvent(e *pb.WorkflowEvent) tickets.WorkflowEvent {
 		out = tickets.WorkflowCancel{WorkflowEventBase: base, WithChildren: e.GetWithChildren()}
 	case tickets.WorkflowEventReopen:
 		out = tickets.WorkflowReopen{WorkflowEventBase: base}
-	case tickets.WorkflowEventPRMerged:
-		out = tickets.WorkflowPRMerged{WorkflowEventBase: base, PR: e.GetPr(), Head: e.GetHead()}
-	case tickets.WorkflowEventPRHeadMoved:
-		out = tickets.WorkflowPRHeadMoved{WorkflowEventBase: base, PR: e.GetPr(), Head: e.GetHead()}
-	case tickets.WorkflowEventPRClosed:
-		out = tickets.WorkflowPRClosed{WorkflowEventBase: base, PR: e.GetPr()}
+	case tickets.WorkflowEventPRMerged, tickets.WorkflowEventPRHeadMoved, tickets.WorkflowEventPRClosed, tickets.WorkflowEventPROpened:
+		return decodeWorkflowPREvent(kind, e, base)
 	case tickets.WorkflowEventAppoint:
 		out = tickets.WorkflowAppoint{WorkflowEventBase: base, Role: tickets.Role(e.GetRole()), Agent: ident.AgentID(e.GetAgent())}
 	}
 	return out
+}
+
+func decodeWorkflowPREvent(kind tickets.WorkflowEventKind, e *pb.WorkflowEvent, base tickets.WorkflowEventBase) tickets.WorkflowEvent {
+	switch kind {
+	case tickets.WorkflowEventPRMerged:
+		return tickets.WorkflowPRMerged{WorkflowEventBase: base, PR: e.GetPr(), Head: e.GetHead()}
+	case tickets.WorkflowEventPRHeadMoved:
+		return tickets.WorkflowPRHeadMoved{WorkflowEventBase: base, PR: e.GetPr(), Head: e.GetHead()}
+	case tickets.WorkflowEventPRClosed:
+		return tickets.WorkflowPRClosed{WorkflowEventBase: base, PR: e.GetPr()}
+	default:
+		return tickets.WorkflowPROpened{WorkflowEventBase: base, PR: e.GetPr(), Head: e.GetHead()}
+	}
 }
 
 // EncodeWorkflowMessage and DecodeWorkflowMessage carry a stored message.
@@ -482,8 +493,11 @@ func EncodeWorkflow(w *tickets.Workflow) *pb.Workflow {
 	return &pb.Workflow{
 		Ticket: string(w.Ticket), Stage: string(w.Stage), Ctx: EncodeWorkflowContext(&w.Ctx),
 		Parent: string(w.Parent), Epic: string(w.Epic),
-		Messages:  mapSlice(w.Messages, func(m tickets.WorkflowMessage) *pb.WorkflowMessage { return EncodeWorkflowMessage(&m) }),
-		CreatedAt: encodeTime(w.CreatedAt), UpdatedAt: encodeTime(w.UpdatedAt),
+		Messages:           mapSlice(w.Messages, func(m tickets.WorkflowMessage) *pb.WorkflowMessage { return EncodeWorkflowMessage(&m) }),
+		CreatedAt:          encodeTime(w.CreatedAt),
+		UpdatedAt:          encodeTime(w.UpdatedAt),
+		DeliveredMessageId: w.DeliveredMessageID,
+		AppliedEffects:     w.AppliedEffects,
 	}
 }
 
@@ -494,8 +508,11 @@ func DecodeWorkflow(w *pb.Workflow) *tickets.Workflow {
 	return &tickets.Workflow{
 		Ticket: ident.TicketID(w.GetTicket()), Stage: tickets.Stage(w.GetStage()),
 		Ctx: DecodeWorkflowContext(w.GetCtx()), Parent: ident.TicketID(w.GetParent()), Epic: ident.TicketID(w.GetEpic()),
-		Messages:  mapSlice(w.GetMessages(), func(m *pb.WorkflowMessage) tickets.WorkflowMessage { return *DecodeWorkflowMessage(m) }),
-		CreatedAt: decodeTime(w.GetCreatedAt()), UpdatedAt: decodeTime(w.GetUpdatedAt()),
+		Messages:           mapSlice(w.GetMessages(), func(m *pb.WorkflowMessage) tickets.WorkflowMessage { return *DecodeWorkflowMessage(m) }),
+		CreatedAt:          decodeTime(w.GetCreatedAt()),
+		UpdatedAt:          decodeTime(w.GetUpdatedAt()),
+		DeliveredMessageID: w.GetDeliveredMessageId(),
+		AppliedEffects:     w.GetAppliedEffects(),
 	}
 }
 

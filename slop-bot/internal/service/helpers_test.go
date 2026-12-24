@@ -10,11 +10,11 @@ import (
 	"github.com/lowaa/go-service-kit/servicekittest"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/harness/testexec"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/platform"
 	"github.com/lowaa/slop-factory/slop-bot/internal/service"
 	"github.com/lowaa/slop-factory/slop-bot/internal/service/servicetest"
-	"github.com/lowaa/slop-factory/slop-bot/internal/testexec"
 )
 
 const testUID = 1000

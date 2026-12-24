@@ -1,0 +1,11 @@
+version: v2
+modules:
+  - path: proto
+lint:
+  use:
+    - STANDARD
+# check.sh holds the schema to this: an open page can be older than the
+# server it reconnects to.
+breaking:
+  use:
+    - FILE

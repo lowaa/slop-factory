@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lowaa/slop-factory/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -66,6 +66,8 @@ func (a *agent) runStop(ctx context.Context, f agentfsm.Effect, w *agentWork) bo
 				a.deps.logger.Warn("agents: interrupting", "agent", a.id, "err", err)
 			}
 		}
+	case agentfsm.ForgetTurn:
+		a.forgetTurn(ctx, e)
 	case agentfsm.StopConv:
 		a.stopConv(w, e)
 	case agentfsm.Shutdown:
@@ -133,13 +135,36 @@ func (a *agent) runBooks(ctx context.Context, f agentfsm.Effect, w *agentWork) b
 	return true
 }
 
-// startTimer arms the held-delivery retry for the time the machine set it
-// to, however late the actor gets to it.
+// forgetTurn has the conversation forget the turn the machine dropped. An
+// interrupt's drop interrupts it first: the harness may have been in a turn
+// after all (one taken back from before a restart), and the interrupt then
+// stops it; with none, it has nothing to stop. Interrupted first, as the
+// driver takes an interrupt only in a turn it knows of.
+func (a *agent) forgetTurn(ctx context.Context, e agentfsm.ForgetTurn) {
+	s, ok := a.currentSession(e.Gen)
+	if !ok {
+		return
+	}
+	if e.Interrupt {
+		if err := s.conv.Interrupt(ctx); err != nil {
+			a.deps.logger.Warn("agents: interrupting a turn that showed nothing", "agent", a.id, "err", err)
+		}
+	}
+	f, ok := s.conv.(harness.TurnForgetter)
+	forgot := ok && f.ForgetTurn()
+	a.deps.logger.Warn("agents: dropped a turn that showed nothing", "agent", a.id, "harness", a.harness, "forgotten", forgot)
+}
+
+// startTimer arms the named timer for the time the machine set it to,
+// however late the actor gets to it.
 func (a *agent) startTimer(w *agentWork, e agentfsm.StartTimer) {
 	due := a.timerDue(e)
 	w.Go(func(ctx context.Context) (agentfsm.Event, bool) {
 		select {
 		case <-due:
+			if e.Name == agentfsm.TimerEmptyTurn {
+				return agentfsm.EmptyTurnDue{When: a.now(), Gen: e.Gen}, true
+			}
 			return agentfsm.RedeliverDue{When: a.now(), Gen: e.Gen}, true
 		case <-ctx.Done():
 			return nil, false
@@ -242,9 +267,9 @@ func (a *agent) deliver(ctx context.Context, w *agentWork, gen int, steer bool) 
 	if len(msgs) == 0 {
 		return
 	}
-	// A turn a drain waits for isn't given more to do: they go once the host
-	// is back in service.
-	if steer && a.deps.slots.hostDraining() {
+	// A turn a drain waits for, or one being cut for its ticket's
+	// assignment, isn't given more to do: they go once it may carry on.
+	if steer && a.deps.slots.paused(a.ticket) {
 		return
 	}
 	var out *delivery
@@ -619,6 +644,8 @@ func noticeText(n agentfsm.Notify) string {
 		return "Your last turn was cut short: this host was being taken out of service. It is back. Check where you got to, then carry on."
 	case agentfsm.NoticeLimitReset:
 		return "The plan limit interrupted your last turn. The hold has cleared. Continue where you left off."
+	case agentfsm.NoticeNetworkRetry:
+		return "Your last turn was cut off: the connection to the model was lost. Check where you got to, then carry on."
 	case agentfsm.NoticeHandBack:
 		return handBackNote
 	case agentfsm.NoticeDoneFailed:

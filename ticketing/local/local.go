@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"time"
 
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/uptrace/bun"
@@ -53,7 +54,14 @@ type Options struct {
 	Clock  clock.Clock
 	// QueryHook is sqlitex.Options.QueryHook, for tests.
 	QueryHook bun.QueryHook
+	// RequestRetention is how long request ids are kept for replay;
+	// Open prunes older ones. Zero means requestRetention.
+	RequestRetention time.Duration
 }
+
+// requestRetention is how long a local tickets.db keeps request ids for
+// replay. The server prunes its own through PruneMachines.
+const requestRetention = 7 * 24 * time.Hour
 
 // System is the local TicketingSystem. Close it when done.
 type System struct {
@@ -72,6 +80,10 @@ type System struct {
 }
 
 var _ tickets.TicketingSystem = (*System)(nil)
+var _ tickets.LocalMode = (*System)(nil)
+
+// LocalMode reports that this is one host's own store, called directly.
+func (*System) LocalMode() bool { return true }
 
 // Open opens (creating and migrating if needed) the database at opts.Path.
 func Open(ctx context.Context, opts *Options) (*System, error) {
@@ -84,6 +96,13 @@ func Open(ctx context.Context, opts *Options) (*System, error) {
 	}
 	s := &System{db: db, log: opts.Logger, clock: opts.Clock, cfg: opts.Config, wake: sqlitex.NewNotifier(), pruneChunk: pruneChunk}
 	s.feed = newFeed(s)
+	retention := opts.RequestRetention
+	if retention <= 0 {
+		retention = requestRetention
+	}
+	if err := s.PruneRequests(ctx, opts.Clock.Now().Add(-retention)); err != nil {
+		s.log.Warn("local: pruning request ids", "err", err)
+	}
 	return s, nil
 }
 

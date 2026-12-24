@@ -56,6 +56,9 @@ service TicketingService {
   rpc GetWorkflow(GetWorkflowRequest) returns (GetWorkflowResponse) {
     option (access) = ACCESS_READ;
   }
+  rpc ListWorkflows(ListWorkflowsRequest) returns (ListWorkflowsResponse) {
+    option (access) = ACCESS_READ;
+  }
   rpc EnsureWorkflow(EnsureWorkflowRequest) returns (EnsureWorkflowResponse) {
     option (access) = ACCESS_WRITE;
   }
@@ -63,6 +66,9 @@ service TicketingService {
     option (access) = ACCESS_WRITE;
   }
   rpc ChangeWorkflow(ChangeWorkflowRequest) returns (ChangeWorkflowResponse) {
+    option (access) = ACCESS_WRITE;
+  }
+  rpc RecordWorkflowProgress(RecordWorkflowProgressRequest) returns (RecordWorkflowProgressResponse) {
     option (access) = ACCESS_WRITE;
   }
 
@@ -276,6 +282,8 @@ message UpdateTicketRequest {
   Share share = 18;
   Share if_share = 19;
   PutOffChange put_off = 20;
+  // Explicit choice to cancel an epic's open children too.
+  bool with_children = 21;
 }
 
 message UpdateTicketResponse {
@@ -419,6 +427,8 @@ message Workflow {
   repeated WorkflowMessage messages = 6;
   google.protobuf.Timestamp created_at = 7;
   google.protobuf.Timestamp updated_at = 8;
+  int64 delivered_message_id = 9;
+  repeated string applied_effects = 10;
 }
 
 message WorkflowChange {
@@ -438,6 +448,14 @@ message GetWorkflowRequest {
 
 message GetWorkflowResponse {
   Workflow workflow = 1;
+}
+
+message ListWorkflowsRequest {
+  bool include_finished = 1;
+}
+
+message ListWorkflowsResponse {
+  repeated Workflow workflows = 1;
 }
 
 message EnsureWorkflowRequest {
@@ -469,6 +487,18 @@ message ChangeWorkflowRequest {
 
 message ChangeWorkflowResponse {
   WorkflowResult result = 1;
+}
+
+message RecordWorkflowProgressRequest {
+  string request_id = 1;
+  Principal by = 2;
+  string ticket = 3;
+  int64 delivered_message_id = 4;
+  repeated string applied_effects = 5;
+}
+
+message RecordWorkflowProgressResponse {
+  Workflow workflow = 1;
 }
 
 message FollowEventsRequest {

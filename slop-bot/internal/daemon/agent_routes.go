@@ -1,9 +1,11 @@
 package daemon
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -98,6 +100,7 @@ func (ar *agentRoutes) register(s *control.Server) {
 	control.Handle(s, api.NoteRoute, ar.note)
 	control.Handle(s, api.StatusRoute, func(r *control.Request, _ *api.None) (*api.Status, error) { return ar.status.read(r.Context(), r.By) })
 	control.HandleStream(s, api.EventsRoute, ar.streamEvents)
+	control.Handle(s, api.ActivityRoute, ar.listActivity)
 	control.Handle(s, api.AutonomyRoute, ar.getAutonomy)
 	control.Handle(s, api.SetAutonomyRoute, ar.setAutonomy)
 }
@@ -334,18 +337,47 @@ func (ar *agentRoutes) streamEvents(r *control.Request, _ *api.None, out *contro
 	})
 }
 
-func isActivityEvent(t api.EventType) bool {
-	switch t {
-	case api.EventSpawned, api.EventResumed, api.EventState, api.EventNudged, api.EventAsked,
-		api.EventFinished, api.EventReleased, api.EventSpawnFailed, api.EventMisconfigure,
-		api.EventHeld, api.EventMoved, api.EventMovedOffHost, api.EventParked, api.EventParkRefused,
-		api.EventMergeAuthorised, api.EventMergeRefused, api.EventAttached, api.EventHandedBack,
-		api.EventTicketCreated, api.EventTicketUpdated, api.EventTicketAssigned, api.EventTicketCommented,
-		api.EventTicketBlockersChanged, api.EventTicketUnblocked:
-		return true
-	default:
-		return false
+// activityTypes are the events that say how work is going, which are what the
+// activity list holds.
+var activityTypes = eventTypes(
+	api.EventSpawned, api.EventResumed, api.EventState, api.EventNudged, api.EventAsked,
+	api.EventFinished, api.EventReleased, api.EventSpawnFailed, api.EventMisconfigure, api.EventHeld,
+	api.EventUnassigned, api.EventReassigned, api.EventMoved, api.EventMovedOffHost, api.EventParked,
+	api.EventParkRefused, api.EventMergeAuthorised,
+	api.EventMergeRefused, api.EventAttached, api.EventHandedBack, api.EventTicketCreated, api.EventTicketUpdated,
+	api.EventTicketAssigned, api.EventTicketCommented, api.EventTicketBlockersChanged, api.EventTicketUnblocked,
+)
+
+func eventTypes(types ...api.EventType) []state.EventType {
+	out := make([]state.EventType, len(types))
+	for i, t := range types {
+		out[i] = state.EventType(t)
 	}
+	return out
+}
+
+const (
+	defaultActivity = 150
+	maxActivity     = 500
+)
+
+func (ar *agentRoutes) listActivity(r *control.Request, _ *api.None) (*[]api.Event, error) {
+	limit := 0
+	if v := r.URL.Query().Get("limit"); v != "" {
+		var err error
+		if limit, err = strconv.Atoi(v); err != nil || limit < 0 {
+			return nil, fmt.Errorf("%w: limit: %q isn't a count", control.ErrBadRequest, v)
+		}
+	}
+	evs, err := ar.events.Recent(r.Context(), min(cmp.Or(limit, defaultActivity), maxActivity), activityTypes...)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]api.Event, 0, len(evs))
+	for i := range slices.Backward(evs) {
+		out = append(out, *apiEvent(&evs[i]))
+	}
+	return &out, nil
 }
 
 func (ar *agentRoutes) getAutonomy(r *control.Request, _ *api.None) (*api.Autonomy, error) {
@@ -363,6 +395,9 @@ func (ar *agentRoutes) setAutonomy(r *control.Request, in *api.Autonomy) (*api.A
 // the slots, the plan limits and the autonomy budget; and, for the user
 // alone, what needs them.
 type statusReader struct {
+	// user is slop-bot's user: an agent of a ticket assigned to anyone else
+	// is stopped.
+	user     tickets.UserID
 	triggers interface{ Progress() []api.TriggerProgress }
 	agents   interface {
 		ListLive(ctx context.Context) ([]*state.Agent, error)
@@ -443,6 +478,7 @@ func (s *statusReader) read(ctx context.Context, by ident.Principal) (*api.Statu
 			act = &v
 		}
 		st := apiAgentStatus(a, byID[a.Ticket], act, reviews[a.Ticket])
+		s.markNotAssigned(&st, byID[a.Ticket])
 		st.Drain = draining[a.ID]
 		st.OutlivesRestart = s.live.OutlivesRestart(a.Harness)
 		out.Agents = append(out.Agents, st)
@@ -456,6 +492,14 @@ func (s *statusReader) read(ctx context.Context, by ident.Principal) (*api.Statu
 		}
 	}
 	return out, nil
+}
+
+// markNotAssigned says so of st, an agent whose ticket t isn't slop-bot's
+// user's: it is stopped until it is again.
+func (s *statusReader) markNotAssigned(st *api.AgentStatus, t *tickets.Ticket) {
+	if t != nil && s.user != "" && t.AssigneeID != s.user {
+		st.NotAssigned, st.Assignee = true, string(t.AssigneeID)
+	}
 }
 
 // readTickets adds what the tickets say, or that they can't be read.

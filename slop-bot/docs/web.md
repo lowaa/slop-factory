@@ -282,7 +282,7 @@ as from the network. Never expose an unauthenticated backend to the internet.
 Use an isolated installation with synthetic data and scripted workers.
 Record build, device, OS, browser, deployment and pass/fail per step.
 Mark unavailable features untested for integrated acceptance. Keep these
-results separate from [browser emulation](../frontend/README.md#remote-browser-tests).
+results separate from [browser emulation](../web-console/README.md#remote-browser-tests).
 
 - [ ] On an approved phone check the full HTTPS name, certificate chain and
       expiry with no warning or exception. Confirm **Connected** and a
@@ -315,9 +315,9 @@ From the repository root, `go build -trimpath -o /path/to/slop-bot
 ./slop-bot/cmd/slop-bot` includes the checked-in Vite output in
 `slop-bot/internal/webapi/dist`. Use `-tags cli_only` to omit the shell
 for API-only development. Both builds work without Node. After changing
-the UI, run `npm ci` and `npm run package -w slop-bot/frontend`, then commit
+the UI, run `npm ci` and `npm run package -w slop-bot/web-console`, then commit
 the generated directory with the source. The frontend suite compares
-a fresh build to this directory. See the [frontend guide](../frontend/README.md)
+a fresh build to this directory. See the [frontend guide](../web-console/README.md)
 for hot reload and the isolated browser and upgrade tests.
 
 ## Development without Node
@@ -511,6 +511,18 @@ pins both Go plugins. Commit the generated Go messages and Connect handlers
 in `internal/webapi/gen/` and the TypeScript messages and service descriptor
 in `webapi/gen/`. A Connect-ES client uses the generated `WebService`
 descriptor with base URL `/api`. Go builds and tests use the checked-in files.
+
+## The kanban's calls
+
+The calls the kanban makes are served from `slopbot.v1`, the API that the CLI
+uses over the daemon's socket, on the same `/api` and under the same browser
+checks. Only those calls are (`kanbanCalls` in `internal/daemon/web.go`): the
+rest of that API can't be reached from a browser. They act as you. An upload
+may be 12 MiB and take five minutes. A followed transcript is one Connect
+stream. The page itself still calls the older `/kanban/v1/`, which goes once it
+has moved.
+
+Images in tickets are at `/v1/attachments/<id>`, which the tickets link to.
 
 ## Inbox commands
 
