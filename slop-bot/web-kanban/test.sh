@@ -3,14 +3,14 @@
 # tests (every one mocks the API, so no daemon is needed). Its client for the
 # API, and the mocks, are generated into ../webapi/gen.
 #
-#   slop-bot/web/test.sh [PLAYWRIGHT ARGS...]
+#   slop-bot/web-kanban/test.sh [PLAYWRIGHT ARGS...]
 #
 # Needs the root's node_modules (npm ci) and Playwright's Chromium
 # (npx playwright install chromium).
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
-app=slop-bot/web
+app=slop-bot/web-kanban
 
 dev-tools/lint/oxlint.sh "${app}"
 node dev-tools/style-check/stylelint_ratchet/ratchet.mjs "${app}"
