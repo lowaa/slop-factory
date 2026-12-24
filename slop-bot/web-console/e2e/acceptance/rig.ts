@@ -1,0 +1,342 @@
+import { execFile, execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, request, type IncomingMessage, type ServerResponse } from "node:http";
+import { homedir } from "node:os";
+import { basename, join, resolve } from "node:path";
+import { createInterface } from "node:readline";
+import { text } from "node:stream/consumers";
+import { eventually, fixture, type Fixture } from "../fixture.ts";
+import { observed, samples, score } from "./scores.ts";
+
+const here = import.meta.dirname;
+const module = resolve(here, "../../../../slop-voice");
+const PORTS = { front: 7861, daemon: 7862, voice: 7863, metrics: 7864 };
+const local = `http://127.0.0.1:${PORTS.front}`;
+
+interface Result {
+  clip: string;
+  spoke: boolean;
+}
+
+export interface RigOptions {
+  // A directory of WAV files to talk with.
+  clips: string;
+  // Where results go, a line each.
+  results: string;
+  // Console's and Slop Voice's HTTPS addresses, for a phone. lan is this
+  // machine's address on the network, to open both at over plain HTTP too.
+  phone?: { console: string; voice: string; lan?: string };
+  // Slop Voice's data directory, with its engines and models.
+  data?: string;
+  device?: string;
+  // Runs Slop Voice in a network namespace with nothing but loopback.
+  alone?: boolean;
+}
+
+const quoted = (words: (string | number)[]) => words.map(w => `'${w}'`).join(" ");
+
+// RealVoice is Slop Voice as it is installed, with real engines, in a home and
+// on ports of its own.
+export class RealVoice {
+  readonly home: string;
+  readonly log: string[] = [];
+  readonly #options: RigOptions;
+  readonly #binary: string;
+  #child: ChildProcess | undefined;
+  #relay: ChildProcess | undefined;
+
+  constructor(box: Fixture, options: RigOptions) {
+    this.#options = options;
+    this.home = join(box.home, "slop-voice");
+    this.#binary = join(this.home, "slop-voice");
+    mkdirSync(this.home);
+    execFileSync(box.go, ["build", "-o", this.#binary, "./cmd/slop-voice"], { cwd: module });
+    this.configure();
+  }
+
+  get env() {
+    return { PATH: process.env.PATH!, HOME: this.home, XDG_RUNTIME_DIR: join(this.home, "run"),
+      XDG_DATA_HOME: this.#options.data ?? join(homedir(), ".local/share") };
+  }
+
+  get config() {
+    return join(this.home, "config.yaml");
+  }
+
+  // configure writes the file. transcriber is the profile that is selected.
+  configure({ transcriber = "first", second = "", logLevel = "info" }: { transcriber?: string; second?: string; logLevel?: string } = {}) {
+    const { phone, device = "gpu" } = this.#options;
+    const lan = phone?.lan;
+    writeFileSync(this.config, [
+      `listen: ${lan ? "0.0.0.0" : "127.0.0.1"}:${PORTS.voice}`,
+      `metrics: {listen: 127.0.0.1:${PORTS.metrics}}`,
+      `allowed_origins: ${JSON.stringify([local, ...(phone ? [phone.console] : []), ...(lan ? [`http://${lan}:${PORTS.daemon}`] : [])])}`,
+      `log_level: ${logLevel}`,
+      "vocabulary: [slop-bot, Slop Voice, Console, drover, Tailscale, pull request]",
+      `selected: {transcription: ${transcriber}, synthesis: kokoro, speech_detection: silero, turn_detection: smart-turn, summary: qwen}`,
+      `transcription: {first: {adapter: whisper.cpp, model: ${device === "gpu" ? "whisper-large-v3-turbo" : "whisper-small-en"}, device: ${device}}${second && `, second: ${second}`}}`,
+      "synthesis: {kokoro: {adapter: kokoro, model: kokoro, voices: [bf_emma, bf_isabella]}}",
+      "speech_detection: {silero: {adapter: silero, model: silero-vad}}",
+      "turn_detection: {smart-turn: {adapter: smart-turn, model: smart-turn}}",
+      `summary: {qwen: {adapter: pi, model: "qwen3:4b-instruct", endpoint: "http://127.0.0.1:11435/v1", timeout: 20s}}`,
+    ].join("\n"));
+  }
+
+  // Ports are passed in and out of the namespace by sockets.
+  #command(): string[] {
+    const serve = [this.#binary, "--config", this.config, "serve"];
+    if (!this.#options.alone) return serve;
+    const node = [process.execPath, "--experimental-strip-types", "--no-warnings", join(here, "relay.ts")];
+    const socket = (name: string | number) => join(this.home, `${name}.sock`);
+    this.#relay ??= spawn(node[0], [...node.slice(1), String(PORTS.voice), socket(PORTS.voice), String(PORTS.metrics), socket(PORTS.metrics), socket("model"), "11435"], { stdio: "inherit" });
+    const inside = [...node, socket(PORTS.voice), PORTS.voice, socket(PORTS.metrics), PORTS.metrics, "11435", socket("model")];
+    return ["unshare", "-rn", "--kill-child", "sh", "-c", `ip link set lo up && { ${quoted(inside)} >/dev/null 2>&1 & exec ${quoted(serve)}; }`];
+  }
+
+  // How often anything in the namespace tried to reach another machine.
+  escapes() {
+    const [names, values] = readFileSync(`/proc/${this.pid}/net/snmp`, "utf8").split("\n").filter(l => l.startsWith("Ip: ")).map(l => l.split(" "));
+    return Number(values[names.indexOf("OutNoRoutes")]);
+  }
+
+  async start() {
+    const [command, ...args] = this.#command();
+    const child = spawn(command, args, { env: this.env, cwd: this.home, stdio: ["ignore", "ignore", "pipe"] });
+    this.#child = child;
+    await new Promise<void>((accept, reject) => {
+      const lines = createInterface({ input: child.stderr });
+      lines.on("line", line => {
+        this.log.push(line);
+        if (line.includes("msg=serving address")) accept();
+      });
+      lines.once("close", () => reject(new Error(this.log.slice(-20).join("\n"))));
+    });
+    // The relays may be a moment behind it.
+    await eventually(() => this.scrape().then(() => true, () => false), true);
+  }
+
+  // Slop Voice's own process: unshare's child, when it runs alone.
+  get pid() {
+    const { pid } = this.#child!;
+    if (!this.#options.alone) return pid!;
+    return Number(readFileSync(`/proc/${pid}/task/${pid}/children`, "utf8").trim().split(" ")[0]);
+  }
+
+  // cli runs a command without holding up the front, as a download takes long.
+  cli(...args: string[]) {
+    return new Promise<{ failed: boolean; said: string }>(done => {
+      execFile(this.#binary, ["--config", this.config, ...args], { env: this.env },
+        (error, stdout, stderr) => done({ failed: !!error, said: stdout + stderr }));
+    });
+  }
+
+  async scrape() {
+    return (await fetch(`http://127.0.0.1:${PORTS.metrics}/metrics`)).text();
+  }
+
+  async stop() {
+    const child = this.#child;
+    if (!child || child.exitCode !== null) return;
+    const closed = once(child, "close");
+    process.kill(this.pid);
+    this.#child = undefined;
+    await closed;
+  }
+
+  release() {
+    this.#relay?.kill();
+  }
+}
+
+// Rig is Console with a scripted agent, real Slop Voice, and a front that adds
+// the acceptance driver to the Voice page. It is one address to a browser here
+// and, through Tailscale Serve, another to a phone.
+export class Rig {
+  readonly box: Fixture;
+  readonly voice: RealVoice;
+  readonly address = local;
+  // Resolves when a run says that it is over.
+  readonly finished: Promise<void>;
+  #finish = () => {};
+  readonly #options: RigOptions;
+  readonly #sentences: Record<string, string[][]> = JSON.parse(readFileSync(join(here, "sentences.json"), "utf8"));
+  readonly #front = createServer((req, res) => void this.#answer(req, res).catch(() => res.destroy()));
+  readonly #daemon = `http://127.0.0.1:${PORTS.daemon}`;
+  #stopDaemon = async () => {};
+  #before = new Map<string, number>();
+  #promptsBefore = 0;
+  chat = "";
+  onResult?: (result: Result) => void;
+
+  constructor(options: RigOptions) {
+    this.#options = options;
+    this.finished = new Promise(done => { this.#finish = done; });
+    const { phone } = options;
+    const lan = phone?.lan;
+    // The front gives the daemon its own address for the local one.
+    const voice = { [`http://127.0.0.1:${PORTS.daemon}`]: `http://127.0.0.1:${PORTS.voice}`, ...(phone && { [phone.console]: phone.voice }),
+      ...(lan && { [`http://${lan}:${PORTS.daemon}`]: `http://${lan}:${PORTS.voice}` }) };
+    this.box = fixture({ voice });
+    this.box.build();
+    const pi = join(this.box.home, "bin/pi");
+    rmSync(pi);
+    writeFileSync(pi, `#!/bin/sh\nexec "${process.execPath}" --experimental-strip-types --no-warnings "${join(here, "agent.ts")}" "$@"\n`);
+    chmodSync(pi, 0o755);
+    this.voice = new RealVoice(this.box, options);
+  }
+
+  async start() {
+    await this.startDaemon();
+    await this.voice.start();
+    this.#front.on("upgrade", (_, socket) => socket.destroy()); // Console's terminal, which no run opens
+    this.#front.listen(PORTS.front, "127.0.0.1");
+    await once(this.#front, "listening");
+    this.chat = await this.create("Acceptance");
+    this.#before = samples(await this.voice.scrape());
+  }
+
+  async startDaemon() {
+    const { console: address = "", lan } = this.#options.phone ?? {};
+    const daemon = await this.box.start(!!lan, String(PORTS.daemon), address, !!lan);
+    this.#stopDaemon = daemon.stop;
+  }
+
+  stopDaemon() {
+    return this.#stopDaemon();
+  }
+
+  async close() {
+    this.#front.close();
+    this.#front.closeAllConnections();
+    await this.voice.stop();
+    this.voice.release();
+    await this.#stopDaemon();
+    this.box.clean();
+  }
+
+  page(run = "", chat = this.chat) {
+    return `/manage/?view=voice&chat=${chat}${run && `&run=${run}`}`;
+  }
+
+  async call(method: string, body: object) {
+    const response = await fetch(`${this.#daemon}/api/slopbot.web.v1.ChatService/${method}`, {
+      method: "POST", body: JSON.stringify(body),
+      headers: { "Connect-Protocol-Version": "1", "Content-Type": "application/json", Origin: this.#daemon },
+    });
+    if (!response.ok) throw new Error(`${method}: ${response.status}`);
+    return response.json();
+  }
+
+  async create(title: string, model = "acceptance/replies"): Promise<string> {
+    const { chat } = await this.call("CreateChat", { requestId: randomUUID(), title, scope: { kind: "global" }, settings: { model } });
+    return chat.id;
+  }
+
+  async messages(chat = this.chat): Promise<{ role: string; body: string }[]> {
+    return (await this.call("GetChat", { id: chat, pageSize: 100 })).messages ?? [];
+  }
+
+  async prompts(chat = this.chat) {
+    return (await this.messages(chat)).filter(m => m.role === "user").map(m => m.body);
+  }
+
+  record(result: object) {
+    appendFileSync(this.#options.results, JSON.stringify(result) + "\n");
+  }
+
+  async #answer(req: IncomingMessage, res: ServerResponse) {
+    const url = new URL(req.url!, local);
+    if (url.pathname.startsWith("/acceptance/")) return this.#own(req, res, url);
+    return this.#pass(req, res, url.pathname);
+  }
+
+  async #own(req: IncomingMessage, res: ServerResponse, url: URL) {
+    const json = (body: object) => { res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(body)); };
+    const path = url.pathname.slice("/acceptance/".length);
+    if (path === "driver.js") {
+      res.writeHead(200, { "Content-Type": "text/javascript", "Cache-Control": "no-store" }).end(readFileSync(join(here, "driver.js")));
+    } else if (path === "") {
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(this.#guide());
+    } else if (path === "clips") {
+      const [from, count] = [Number(url.searchParams.get("from")), Number(url.searchParams.get("count"))];
+      const all = readdirSync(this.#options.clips).filter(f => f.startsWith("australian") && f.endsWith(".wav")).toSorted();
+      json({ clips: Array.from({ length: count }, (_, i) => all[(from + i) % all.length]) });
+    } else if (path.startsWith("clips/")) {
+      const file = join(this.#options.clips, basename(path));
+      if (existsSync(file)) res.writeHead(200, { "Content-Type": "audio/wav" }).end(readFileSync(file));
+      else res.writeHead(404).end();
+    } else if (path === "read") {
+      json({ sentences: this.#sentences[url.searchParams.get("set")!].map(ways => ways[0]) });
+    } else if (path === "result") {
+      json(await this.#result(JSON.parse(await text(req))));
+    } else if (path === "read/begin") {
+      this.#promptsBefore = (await this.prompts()).length;
+      json({});
+    } else if (path === "read/end") {
+      json(await this.#read(JSON.parse(await text(req))));
+    } else if (path === "done") {
+      json({});
+      this.#finish();
+    } else {
+      res.writeHead(404).end();
+    }
+  }
+
+  // A result with what the server measured of the same turn.
+  async #result(result: Result) {
+    this.onResult?.(result);
+    const after = samples(await this.voice.scrape());
+    this.record({ kind: "turn", at: new Date().toISOString(), ...result, server: observed(this.#before, after) });
+    this.#before = after;
+    return {};
+  }
+
+  // Only the counts are kept, not what was read or heard.
+  async #read({ set, i }: { set: string; i: number }) {
+    const heard = (await this.prompts()).slice(this.#promptsBefore);
+    this.record({ kind: "read", set, i, turns: heard.length, ...score(this.#sentences[set][i], heard.join(" ")) });
+    return {};
+  }
+
+  #guide() {
+    const link = (run: string, name: string) => `<p><a href="${this.page(run)}">${name}</a></p>`;
+    return `<!doctype html><meta name="viewport" content="width=device-width"><title>Slop Voice acceptance</title>
+<body style="font:18px sans-serif;margin:16px;line-height:1.6"><h1>Slop Voice acceptance</h1>
+<h2>Leave it running</h2>${link("latency:60:0", "60 turns, first half")}${link("latency:60:60", "60 turns, second half")}
+<h2>Read aloud</h2>${link("read:quiet", "20 sentences in a quiet room")}${link("read:noisy", "20 sentences in noise")}
+<h2>Talk freely</h2>${link("off", "The Voice page as it is")}</body>`;
+  }
+
+  async #pass(req: IncomingMessage, res: ServerResponse, path: string) {
+    const headers = { ...req.headers };
+    if (headers.host === new URL(local).host) {
+      headers.host = new URL(this.#daemon).host;
+      if (headers.origin === local) headers.origin = this.#daemon;
+    }
+    const page = path === "/manage/";
+    if (page) delete headers["accept-encoding"];
+    const upstream = request(this.#daemon, { method: req.method, path: req.url, headers });
+    upstream.on("error", () => res.destroy());
+    res.on("close", () => upstream.destroy());
+    req.pipe(upstream);
+    const response = await new Promise<IncomingMessage>(accept => { upstream.once("response", accept); });
+    if (!page) {
+      res.writeHead(response.statusCode!, response.headers);
+      response.pipe(res);
+      return;
+    }
+    const html = (await text(response)).replace("<head>", '<head><script src="/acceptance/driver.js"></script>');
+    delete response.headers["content-length"];
+    res.writeHead(response.statusCode!, response.headers).end(html);
+  }
+}
+
+// Seconds since the log of a run began to matter, by what a line says.
+export function talkedOver(log: string[]) {
+  return log.flatMap(line => {
+    const took = /silent_after=([\d.]+)(ms|s)/.exec(line);
+    return took ? [Number(took[1]) * (took[2] === "s" ? 1000 : 1)] : [];
+  });
+}

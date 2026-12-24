@@ -31,6 +31,18 @@ function reposConfig(trial: boolean | undefined) {
 
 // trial is a second repo, cloned like sample, with its own team workflow
 // default: on or off.
+// Outside loopback with an external origin, the daemon listens on every
+// address, for a proxy on loopback and for direct clients. open says that
+// whoever runs it chose to do that on this machine's own network.
+function listening(external: boolean, externalOrigin: string, open: boolean) {
+  if (!external) return { address: "127.0.0.1", both: false };
+  const both = externalOrigin !== "";
+  if (!(both && open) && !networkInterfaces().lo?.some(entry => entry.address === network)) {
+    throw new Error("External HTTP test requires the private namespace");
+  }
+  return { address: both ? "0.0.0.0" : network, both };
+}
+
 export function fixture(options: { attachLease?: string; require?: string; uiDir?: string; kanban?: boolean; workflow?: boolean; voice?: Record<string, string>; trial?: boolean } = {}) {
   const go = executable("go");
   const home = mkdtempSync(join(tmpdir(), "sb-"));
@@ -71,15 +83,8 @@ export function fixture(options: { attachLease?: string; require?: string; uiDir
     if (options.trial !== undefined) run("git", "clone", "-q", "seed", join(home, "trial"));
   }
 
-
-  // Outside loopback with an external origin, the daemon listens on every
-  // address, for a proxy on loopback and for direct clients.
-  async function start(external = false, port: string | null = "0", externalOrigin = "") {
-    if (external && !networkInterfaces().lo?.some(entry => entry.address === network)) {
-      throw new Error("External HTTP test requires the private namespace");
-    }
-    const both = external && externalOrigin !== "";
-    const address = both ? "0.0.0.0" : external ? network : "127.0.0.1";
+  async function start(external = false, port: string | null = "0", externalOrigin = "", open = false) {
+    const { address, both } = listening(external, externalOrigin, open);
     const config = join(env.XDG_CONFIG_HOME, "slop-bot");
     mkdirSync(config, { recursive: true });
     writeFileSync(join(config, "slop-bot-config.yaml"), [

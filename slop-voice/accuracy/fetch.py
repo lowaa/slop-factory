@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.11"
+# requires-python = ">=3.12"
 # dependencies = ["numpy", "soundfile", "soxr"]
 # ///
 """Fetches the open recordings that the accuracy test scores.
@@ -8,16 +8,24 @@
     uv run fetch.py --pin DIRECTORY   # chooses them again, and writes clips.json
 
 Common Voice 17 (Mozilla, CC0): everyone in the English test set whose accent
-is given as Australian. Smart Turn's test data (Daily, CC BY 4.0): English
-turns, labelled as finished or not. Nothing of either is kept in this repo.
+is given as Australian, and 300 clips from all over the training set. Smart
+Turn's test data (Daily, CC BY 4.0): English turns, labelled as finished or not.
+Nothing of either is kept in this repo.
+
+The clips that clips.json has an id for were sorted by their transcripts into
+one sentence, several, and several that ask something. --pin leaves those alone.
 """
 
 import hashlib
 import io
+import itertools
 import json
 import sys
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -25,30 +33,46 @@ import soundfile
 import soxr
 
 API = "https://datasets-server.huggingface.co/filter?"
+TURNS = "pipecat-ai/smart-turn-data-v3.2-test"
 PINS = Path(__file__).with_name("clips.json")
 RATE = 16000
 PEOPLE = "\"language\"='eng' AND \"synthetic\"=false AND \"endpoint_bool\"="
 MADE = "\"language\"='eng' AND \"synthetic\"=true AND "
-# name, dataset, config, split, filter, how many
-SETS: list[tuple[str, str, str, str, str, int]] = [
-    ("australian", "fixie-ai/common_voice_17_0", "en", "test", "\"accent\"='Australian English'", 100),
-    ("finished", "pipecat-ai/smart-turn-data-v3.2-test", "default", "train", PEOPLE + "true", 100),
-    ("unfinished", "pipecat-ai/smart-turn-data-v3.2-test", "default", "train", PEOPLE + "false", 100),
-    ("filler_inside", "pipecat-ai/smart-turn-data-v3.2-test", "default", "train", MADE + '"endpoint_bool"=true AND "midfiller"=true', 50),
-    ("filler_last", "pipecat-ai/smart-turn-data-v3.2-test", "default", "train", MADE + '"endpoint_bool"=false AND "endfiller"=true', 50),
+# The training set has a speaker's clips side by side: a few from each of many places.
+SPREAD = range(0, 4200, 140)
+# name, dataset, config, split, filter, how many, from where
+SETS: list[tuple[str, str, str, str, str, int, Iterable[int]]] = [
+    ("australian", "fixie-ai/common_voice_17_0", "en", "test", "\"accent\"='Australian English'", 100, [0]),
+    ("australian", "fixie-ai/common_voice_17_0", "en", "train", "\"accent\"='Australian English'", 10, SPREAD),
+    ("finished", TURNS, "default", "train", PEOPLE + "true", 100, [0]),
+    ("unfinished", TURNS, "default", "train", PEOPLE + "false", 100, [0]),
+    ("filler_inside", TURNS, "default", "train", MADE + '"endpoint_bool"=true AND "midfiller"=true', 50, [0]),
+    ("filler_last", TURNS, "default", "train", MADE + '"endpoint_bool"=false AND "endfiller"=true', 50, [0]),
 ]
 
 
-def get(url: str) -> bytes:
+def get(url: str, tries: int = 12) -> bytes:
     request = urllib.request.Request(url, headers={"User-Agent": "dataset-fetch"})
-    with urllib.request.urlopen(request, timeout=60) as answer:
-        return answer.read()
+    try:
+        with urllib.request.urlopen(request, timeout=60) as answer:
+            return answer.read()
+    except OSError as err:  # refused, cut off or too slow: urllib's are all of this kind
+        # The server is often away for a moment, or asks for fewer calls.
+        if tries == 1 or (isinstance(err, urllib.error.HTTPError) and err.code < 500 and err.code != 429):
+            raise
+    time.sleep(10)
+    return get(url, tries - 1)
 
 
-def fetch(to: Path, name: str, row: dict) -> dict:
+def rows(dataset: str, config: str, split: str, where: str, most: int, offset: int = 0) -> list[dict]:
+    query = {"dataset": dataset, "config": config, "split": split, "where": where, "length": most, "offset": offset}
+    return json.loads(get(API + urllib.parse.urlencode(query)))["rows"]
+
+
+def fetch(to: Path, name: str, split: str, row: dict) -> dict:
     raw = get(row["row"]["audio"][0]["src"])
     samples, rate = soundfile.read(io.BytesIO(raw), dtype="float32", always_2d=True)
-    file = f"{name}-{row['row_idx']}.wav"
+    file = f"{name}-{split}{row['row_idx']}.wav" if split == "train" and name == "australian" else f"{name}-{row['row_idx']}.wav"
     soundfile.write(to / file, soxr.resample(samples.mean(axis=1), rate, RATE), RATE, subtype="PCM_16")
     clip = {"set": name, "file": file, "sha256": hashlib.sha256(raw).hexdigest()}
     if text := row["row"].get("sentence"):
@@ -63,10 +87,13 @@ def main() -> None:
     to.mkdir(parents=True, exist_ok=True)
     clips: list[dict] = []
     with ThreadPoolExecutor(8) as pool:
-        for name, dataset, config, split, where, most in SETS:
-            query = {"dataset": dataset, "config": config, "split": split, "where": where, "length": most}
-            rows = json.loads(get(API + urllib.parse.urlencode(query)))["rows"]
-            clips += pool.map(lambda row, name=name: fetch(to, name, row), rows)
+        for name, dataset, config, split, where, most, offsets in SETS:
+            for offset in offsets:
+                found = rows(dataset, config, split, where, most, offset)
+                clips += pool.map(lambda row, name=name, split=split: fetch(to, name, split, row), found)
+        for batch in itertools.batched((c for c in json.loads(PINS.read_text()) if "id" in c), 40):
+            found = {row["row"]["id"]: row for row in rows(TURNS, "default", "train", " OR ".join(f"\"id\"='{c['id']}'" for c in batch), 100)}
+            clips += pool.map(lambda c, found=found: fetch(to, c["set"], "train", found[c["id"]]) | {"id": c["id"]}, batch)
     if pin:
         PINS.write_text("[\n" + ",\n".join(json.dumps(c, ensure_ascii=False) for c in clips) + "\n]\n")
     elif clips != json.loads(PINS.read_text()):
