@@ -585,11 +585,23 @@ func betweenTurns(c *agentCtx, ev Settle) settleBranch {
 		return settleFailed
 	case ev.Blockers:
 		return settleBlocked
-	case !c.Yielding && ev.ReviewPrompt && ev.ReviewPrompts < ReviewPromptLimit:
+	}
+	return afterTurnPrompts(c, ev)
+}
+
+// afterTurnPrompts picks the review-prompt or nudge branch once nothing
+// else about the turn's ending takes precedence.
+func afterTurnPrompts(c *agentCtx, ev Settle) settleBranch {
+	if c.Yielding {
+		return settleNudge
+	}
+	if ev.ReviewPrompt {
+		if ev.ReviewPrompts >= ReviewPromptLimit {
+			return settleReviewExhausted
+		}
 		return settleReviewPrompt
-	case !c.Yielding && ev.ReviewPrompt && ev.ReviewPrompts >= ReviewPromptLimit:
-		return settleReviewExhausted
-	case !c.Yielding && (ev.ReviewPrompt || c.Nudges+1 > c.Policy.Nudges):
+	}
+	if c.Nudges+1 > c.Policy.Nudges {
 		return settleNudgedOut
 	}
 	return settleNudge

@@ -879,10 +879,7 @@ func (m *Manager) abandonExhaustedReview(ctx context.Context, rows *teamflow.Row
 		return false
 	}
 	wf, err := m.flow.OfRows(ctx, rows, t.ID)
-	if err != nil || !reviewWorkflow(wf) {
-		return false
-	}
-	if wf.Ctx.ReviewAbandoned || wf.Ctx.ReviewAttempts < tickets.ReviewAttemptLimit {
+	if err != nil || !reviewExhausted(wf) {
 		return false
 	}
 	res, err := m.flow.Change(ctx, ident.UserPrincipal(), t.ID, &tickets.WorkflowChange{
@@ -891,15 +888,7 @@ func (m *Manager) abandonExhaustedReview(ctx context.Context, rows *teamflow.Row
 		},
 	})
 	if err != nil {
-		if errors.Is(err, tickets.ErrWorkflowRefused) {
-			if cur, gErr := m.flow.Of(ctx, t.ID); gErr == nil && cur != nil {
-				rows.Put(cur)
-			}
-			return false
-		}
-		if ctx.Err() == nil {
-			m.opts.Logger.Warn("agents: recording an abandoned review", "ticket", t.ID, "err", err)
-		}
+		m.reviewAbandonFailed(ctx, rows, t.ID, err)
 		return false
 	}
 	if res != nil && res.Workflow != nil {
@@ -908,6 +897,22 @@ func (m *Manager) abandonExhaustedReview(ctx context.Context, rows *teamflow.Row
 	}
 	m.tellUser(ctx, "", reviewAbandonedMessage(t, wf))
 	return true
+}
+
+func reviewExhausted(wf *tickets.Workflow) bool {
+	return reviewWorkflow(wf) && !wf.Ctx.ReviewAbandoned && wf.Ctx.ReviewAttempts >= tickets.ReviewAttemptLimit
+}
+
+func (m *Manager) reviewAbandonFailed(ctx context.Context, rows *teamflow.Rows, id ident.TicketID, err error) {
+	if errors.Is(err, tickets.ErrWorkflowRefused) {
+		if cur, gErr := m.flow.Of(ctx, id); gErr == nil && cur != nil {
+			rows.Put(cur)
+		}
+		return
+	}
+	if ctx.Err() == nil {
+		m.opts.Logger.Warn("agents: recording an abandoned review", "ticket", id, "err", err)
+	}
 }
 
 func reviewAbandonedMessage(t *tickets.Ticket, wf *tickets.Workflow) string {
