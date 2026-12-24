@@ -4,53 +4,110 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
-// NewWorkflow is the team-workflow row for a ticket being filed, or nil when
-// the ticket starts outside the workflow. choice is the ticket's explicit
-// in/out decision for the user's ticket; nil takes workflow.enabled, the
-// default for new tickets the user files.
-// kind and parent are workflow hints and put the ticket in the workflow even
-// when the default is off. Only the user's own tickets use the default or an
-// explicit choice: a ticket filed by an agent follows the ticket it was filed
-// from, staying outside or becoming a task under that ticket's epic.
-func (s *Service) NewWorkflow(ctx context.Context, by ident.Principal, choice *bool, kind, parent string) (*tickets.Workflow, error) {
+// WorkflowRequest is what a new ticket's filing says about the team
+// workflow.
+type WorkflowRequest struct {
+	// Choice is the user's explicit in (true) or out (false); nil takes the
+	// default.
+	Choice *bool
+	// Kind and Parent are workflow hints, which put the user's ticket in
+	// the workflow whatever the default.
+	Kind, Parent string
+	// Repos are the ticket's repos, primary first: the primary repo's own
+	// default comes before workflow.enabled.
+	Repos []string
+}
+
+// The WorkflowDecision sources that aren't a config setting's.
+const (
+	// FromChoice is the user's explicit in/out choice.
+	FromChoice = "choice"
+	// FromHint is a kind or parent hint.
+	FromHint = "hint"
+	// FromFiler is an agent's ticket following the ticket it was filed from.
+	FromFiler = "parent"
+)
+
+// WorkflowDecision is a new ticket's place in the team workflow and what
+// decided it.
+type WorkflowDecision struct {
+	// Row is the workflow row to file with the ticket, nil outside.
+	Row *tickets.Workflow
+	// Source is FromChoice, FromHint or FromFiler, or the config default's
+	// source (config.FromRepo, file, default or override).
+	Source string
+	// Repo names the repo whose default decided, with config.FromRepo.
+	Repo string
+}
+
+// In reports whether the ticket starts in the workflow.
+func (d *WorkflowDecision) In() bool { return d != nil && d.Row != nil }
+
+// NewWorkflow decides a ticket being filed's place in the team workflow.
+// The decision is final once the ticket is filed with its row: nothing
+// later (an edit, a reload, another host's defaults) enrols or releases it.
+//
+// For the user's own ticket, an explicit choice wins, then a kind or parent
+// hint (which puts it in), then the primary repo's own default, then
+// workflow.enabled. A ticket filed by an agent follows the ticket it was
+// filed from, staying outside or becoming a task under that ticket's epic,
+// whatever the defaults.
+func (s *Service) NewWorkflow(ctx context.Context, by ident.Principal, req *WorkflowRequest) (*WorkflowDecision, error) {
 	if !by.IsUser() {
-		return s.agentNewWorkflow(ctx, by, choice)
+		row, err := s.agentNewWorkflow(ctx, by, req.Choice)
+		if err != nil {
+			return nil, err
+		}
+		return &WorkflowDecision{Row: row, Source: FromFiler}, nil
 	}
-	if choice != nil && !*choice && (kind != "" || parent != "") {
+	hinted := req.Kind != "" || req.Parent != ""
+	if req.Choice != nil && !*req.Choice && hinted {
 		return nil, fmt.Errorf("%w: a workflow kind or parent keeps a ticket in the workflow", tickets.ErrInvalid)
 	}
+	d := &WorkflowDecision{}
 	in := false
 	switch {
-	case choice != nil:
-		in = *choice
-	case kind != "" || parent != "":
-		in = true
+	case req.Choice != nil:
+		in, d.Source = *req.Choice, FromChoice
+	case hinted:
+		in, d.Source = true, FromHint
 	case s.o.Config != nil:
-		in = s.o.Config.Current().Workflow.Enabled
+		def := s.o.Config.Current().WorkflowDefaultFor(primaryRepo(req.Repos))
+		in, d.Source, d.Repo = def.On, string(def.Source), def.Repo
+	default:
+		d.Source = string(config.FromDefault)
 	}
 	if !in {
-		return nil, nil
+		return d, nil
 	}
 	if s.o.Workflow == nil {
 		return nil, fmt.Errorf("%w: the team workflow is not configured", tickets.ErrInvalid)
 	}
-	workflowKind := workflowKindFor(by, kind)
-	par, epic, lead, err := s.workflowLinks(ctx, parent)
+	workflowKind := workflowKindFor(by, req.Kind)
+	par, epic, lead, err := s.workflowLinks(ctx, req.Parent)
 	if err != nil {
 		return nil, err
 	}
-	wf := &tickets.Workflow{
+	d.Row = &tickets.Workflow{
 		Stage: tickets.StageLeadIntake, Parent: par, Epic: epic,
 		Ctx: tickets.WorkflowCtx{Kind: workflowKind, Lead: lead},
 	}
 	if workflowKind == tickets.WorkflowTask {
-		wf.Stage = tickets.StageDevReady
+		d.Row.Stage = tickets.StageDevReady
 	}
-	return wf, nil
+	return d, nil
+}
+
+func primaryRepo(repos []string) string {
+	if len(repos) == 0 {
+		return ""
+	}
+	return repos[0]
 }
 
 // agentNewWorkflow follows the ticket an agent is working: in the workflow,

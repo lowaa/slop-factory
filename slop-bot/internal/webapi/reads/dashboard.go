@@ -96,6 +96,7 @@ func (s *Service) capacity(out *pb.GetDashboardResponse, st *api.Status) {
 		r := &cfg.Repos[i]
 		out.Repositories = append(out.Repositories, &pb.Repository{
 			Name: display(r.Name), DebtEnabled: cfg.DebtEnabled(r), OpenDebt: int64(st.Debt[r.Name]),
+			WorkflowDefault: r.Workflow.Enabled,
 		})
 	}
 	for _, name := range slices.Sorted(maps.Keys(cfg.Harnesses)) {

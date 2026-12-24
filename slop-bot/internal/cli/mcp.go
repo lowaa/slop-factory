@@ -528,7 +528,7 @@ func mcpTicketTools() []mcpTool {
 			"urgent": prop("boolean", "queue urgently"), "background": prop("boolean", "background priority"),
 			"blocked_on": strListProp("tickets this waits on"), "kind": prop("string", "workflow kind: epic or task"),
 			"parent":   prop("string", "parent epic ticket id"),
-			"workflow": prop("boolean", "for the user's ticket, put in the team workflow (true) or keep out (false); omit for workflow.enabled. An agent's ticket follows the ticket it was filed from"),
+			"workflow": prop("boolean", "for the user's ticket, put in the team workflow (true) or keep out (false); omit for the default: the primary repo's own, then workflow.enabled. An agent's ticket follows the ticket it was filed from. The answer's workflow_choice says what decided"),
 		}, "title")},
 		{Name: "ticket_update", Description: "Edit a ticket's fields or status (title/body are locked when a GitHub issue owns them).", InputSchema: toolSchema(map[string]any{
 			"id": prop("string", "ticket id"), "title": prop("string", "new title"), "body": prop("string", "new body"),

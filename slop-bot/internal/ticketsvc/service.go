@@ -338,7 +338,7 @@ func (s *Service) workflowOffUnsupported(err error) bool {
 	if !errors.Is(err, api.ErrUnsupported) {
 		return false
 	}
-	return s.o.Config == nil || !s.o.Config.Current().Workflow.Enabled
+	return s.o.Config == nil || !s.o.Config.Current().WorkflowDefaultsOn()
 }
 
 func (s *Service) updatePlain(ctx context.Context, by ident.Principal, id ident.TicketID, ch *tickets.TicketChange, spec *SpecChange) (*tickets.Ticket, error) {

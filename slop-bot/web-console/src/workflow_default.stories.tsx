@@ -19,3 +19,17 @@ export const Switch: StoryObj = {
     await expect(toggle).toBeChecked();
   },
 };
+
+export const RepositoryDefaults: StoryObj = {
+  render: () => <Example path="/?view=settings" initial={{ state: "connected", snapshot: create(GetDashboardResponseSchema, {
+    workflowDefault: { on: true, source: "override" },
+    repositories: [{ name: "trial", workflowDefault: true }, { name: "quiet", workflowDefault: false }, { name: "plain" }],
+  }) }} />,
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByRole("heading", { name: "Repository defaults" })).toBeVisible();
+    await expect(canvas.getByText("Repo trial")).toBeVisible();
+    await expect(canvas.getByText("Repo quiet")).toBeVisible();
+    await expect(canvas.queryByText("Repo plain")).toBeNull();
+    await expect(canvas.getByText(/Remove the key to follow the switch above again/)).toBeVisible();
+  },
+};

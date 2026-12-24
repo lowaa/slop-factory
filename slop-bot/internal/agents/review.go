@@ -89,7 +89,7 @@ func (m *Manager) reviewTarget(ctx context.Context, p ident.Principal) (*agent, 
 		return nil, nil, nil, nil, err
 	}
 	if wf == nil {
-		if !m.cfg().Workflow.Enabled {
+		if !m.cfg().WorkflowDefaultsOn() {
 			return nil, nil, nil, nil, ErrWorkflowOff
 		}
 		return nil, nil, nil, nil, fmt.Errorf("%w: ticket %s (was it filed outside the workflow?)", ErrNoWorkflow, a.Ticket)

@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { test, type TestContext } from "node:test";
 import { setTimeout } from "node:timers/promises";
-import type { Page } from "playwright";
+import { chromium, type Page } from "playwright";
 
 // The private namespace's stand-in for this machine's network address.
 export const network = "192.0.2.1";
@@ -23,7 +23,15 @@ export function executable(name: string) {
   return execFileSync("which", [name], { encoding: "utf8" }).trim();
 }
 
-export function fixture(options: { attachLease?: string; require?: string; uiDir?: string; kanban?: boolean; workflow?: boolean; voice?: Record<string, string> } = {}) {
+function reposConfig(trial: boolean | undefined) {
+  const sample = "{name: sample, path: ~/sample, forge: none}";
+  if (trial === undefined) return `repos: [${sample}]`;
+  return `repos: [${sample}, {name: trial, path: ~/trial, forge: none, workflow: {enabled: ${trial}}}]`;
+}
+
+// trial is a second repo, cloned like sample, with its own team workflow
+// default: on or off.
+export function fixture(options: { attachLease?: string; require?: string; uiDir?: string; kanban?: boolean; workflow?: boolean; voice?: Record<string, string>; trial?: boolean } = {}) {
   const go = executable("go");
   const home = mkdtempSync(join(tmpdir(), "sb-"));
   const bin = join(home, "bin");
@@ -60,7 +68,9 @@ export function fixture(options: { attachLease?: string; require?: string; uiDir
     run("git", "-C", "seed", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
       "commit", "-qm", "Fixture", "--allow-empty");
     run("git", "clone", "-q", "seed", repo);
+    if (options.trial !== undefined) run("git", "clone", "-q", "seed", join(home, "trial"));
   }
+
 
   // Outside loopback with an external origin, the daemon listens on every
   // address, for a proxy on loopback and for direct clients.
@@ -77,7 +87,7 @@ export function fixture(options: { attachLease?: string; require?: string; uiDir
       `agents: {attach_lease: ${options.attachLease ?? "30s"}}`,
       `doctor: {require: [${options.require ?? ""}]}`,
       workflowConfig,
-      "workspace_dir: ~/workspace", "repos: [{name: sample, path: ~/sample, forge: none}]",
+      "workspace_dir: ~/workspace", reposConfig(options.trial),
       port === null ? "" : webConfig(`${address}:${port}`, externalOrigin, both),
     ].join("\n"));
     const child = spawn(binary, ["daemon"], { env, cwd: home, stdio: ["ignore", "ignore", "pipe"] });
@@ -118,6 +128,18 @@ export function scenario(name: string, body: (t: TestContext, box: Fixture) => P
     box.build();
     await outer.test("on the built daemon", { timeout: scenarioTimeout }, t => body(t, box));
   });
+}
+
+// startWithPage starts box's daemon and opens a browser page on it, both
+// closed when t ends.
+export async function startWithPage(t: TestContext, box: Fixture) {
+  const daemon = await box.start();
+  t.after(daemon.stop);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(stepTimeout);
+  return { origin: daemon.origin, page };
 }
 
 // Playwright's waitForFunction tests what its predicate returns without

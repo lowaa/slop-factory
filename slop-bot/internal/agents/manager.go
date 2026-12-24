@@ -292,7 +292,7 @@ func (m *Manager) Flow() *teamflow.Membership { return m.flow }
 // holds rows from the old slop-bot stage machine. Those rows are not read
 // or migrated here; the message says so plainly rather than ignoring them.
 func (m *Manager) checkLegacyWorkflow(ctx context.Context) error {
-	if !m.cfg().Workflow.Enabled {
+	if !m.cfg().WorkflowDefaultsOn() {
 		return nil
 	}
 	if m.opts.Tickets != nil {

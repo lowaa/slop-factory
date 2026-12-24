@@ -345,7 +345,8 @@ type GetDashboardResponse struct {
 	// then each repo's own.
 	GithubCommentAuthors []*GitHubCommentAuthors `protobuf:"bytes,24,rep,name=github_comment_authors,json=githubCommentAuthors,proto3" json:"github_comment_authors,omitempty"`
 	// Whether new tickets the user files without an explicit workflow choice
-	// start in the team workflow, and where the value comes from. An agent's
+	// start in the team workflow, and where the value comes from, unless
+	// their primary repo has its own (Repository.workflow_default). An agent's
 	// ticket follows the ticket it was filed from.
 	WorkflowDefault *WorkflowDefault `protobuf:"bytes,25,opt,name=workflow_default,json=workflowDefault,proto3" json:"workflow_default,omitempty"`
 	unknownFields   protoimpl.UnknownFields
@@ -956,12 +957,16 @@ func (x *AttentionItem) GetDependents() []string {
 }
 
 type Repository struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	DebtEnabled   bool                   `protobuf:"varint,2,opt,name=debt_enabled,json=debtEnabled,proto3" json:"debt_enabled,omitempty"`
-	OpenDebt      int64                  `protobuf:"varint,3,opt,name=open_debt,json=openDebt,proto3" json:"open_debt,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Name        string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	DebtEnabled bool                   `protobuf:"varint,2,opt,name=debt_enabled,json=debtEnabled,proto3" json:"debt_enabled,omitempty"`
+	OpenDebt    int64                  `protobuf:"varint,3,opt,name=open_debt,json=openDebt,proto3" json:"open_debt,omitempty"`
+	// The repo's own team workflow default for new tickets the user files
+	// with it as their primary repo; unset inherits workflow_default. Only
+	// the config file sets it (repos[].workflow.enabled).
+	WorkflowDefault *bool `protobuf:"varint,4,opt,name=workflow_default,json=workflowDefault,proto3,oneof" json:"workflow_default,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *Repository) Reset() {
@@ -1013,6 +1018,13 @@ func (x *Repository) GetOpenDebt() int64 {
 		return x.OpenDebt
 	}
 	return 0
+}
+
+func (x *Repository) GetWorkflowDefault() bool {
+	if x != nil && x.WorkflowDefault != nil {
+		return *x.WorkflowDefault
+	}
+	return false
 }
 
 type Agent struct {
@@ -4679,12 +4691,14 @@ const file_slopbot_web_v1_web_proto_rawDesc = "" +
 	"\x04text\x18\b \x01(\tR\x04text\x12\x1e\n" +
 	"\n" +
 	"dependents\x18\t \x03(\tR\n" +
-	"dependents\"`\n" +
+	"dependents\"\xa5\x01\n" +
 	"\n" +
 	"Repository\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12!\n" +
 	"\fdebt_enabled\x18\x02 \x01(\bR\vdebtEnabled\x12\x1b\n" +
-	"\topen_debt\x18\x03 \x01(\x03R\bopenDebt\"\xb3\x03\n" +
+	"\topen_debt\x18\x03 \x01(\x03R\bopenDebt\x12.\n" +
+	"\x10workflow_default\x18\x04 \x01(\bH\x00R\x0fworkflowDefault\x88\x01\x01B\x13\n" +
+	"\x11_workflow_default\"\xb3\x03\n" +
 	"\x05Agent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06ticket\x18\x02 \x01(\tR\x06ticket\x12\x14\n" +
@@ -5194,6 +5208,7 @@ func file_slopbot_web_v1_web_proto_init() {
 		return
 	}
 	file_slopbot_web_v1_chat_proto_init()
+	file_slopbot_web_v1_web_proto_msgTypes[12].OneofWrappers = []any{}
 	file_slopbot_web_v1_web_proto_msgTypes[51].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

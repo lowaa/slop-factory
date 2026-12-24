@@ -41,7 +41,7 @@ interface AppState {
   detailError: string | null;
   banner: Banner | null;
   view: ViewMode;
-  // Whether the team workflow is on, once the daemon has said.
+  // Whether a team workflow default is on, once the daemon has said.
   workflow: boolean | null;
 }
 
@@ -366,9 +366,10 @@ export class App {
 
   private updateViews(): void {
     const { tickets, selectedId, view, workflow } = this.state;
-    // Until the daemon says, a ticket with a workflow record says it is on:
-    // the daemon sends none while it is off.
-    const workflowOn = workflow ?? tickets.some((ticket) => ticket.workflow);
+    // A ticket with a workflow record says it is on even while every default
+    // is off: a ticket the user put in it, or one from another host whose
+    // defaults differ.
+    const workflowOn = workflow === true || tickets.some((ticket) => ticket.workflow);
     if (view === "graph") this.graph.update(tickets, selectedId, workflowOn);
     else this.board.update(tickets, selectedId, workflowOn);
   }

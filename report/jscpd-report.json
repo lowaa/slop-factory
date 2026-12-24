@@ -1,0 +1,71 @@
+{
+  "duplicates": [
+    {
+      "firstFile": {
+        "end": 89,
+        "endLoc": {
+          "column": 9,
+          "line": 89,
+          "position": 4533
+        },
+        "name": "dependents.e2e.ts",
+        "start": 82,
+        "startLoc": {
+          "column": 104,
+          "line": 82,
+          "position": 4274
+        }
+      },
+      "format": "typescript",
+      "fragment": "  return scenario(`cancelling a prerequisite asks what waits on it, workflow ${workflow ? \"on\" : \"off\"}`, async (t, box) => {\n    const daemon = await box.start();\n    t.after(daemon.stop);\n    const browser = await chromium.launch();\n    t.after(() => browser.close());\n    const page = await browser.newPage();\n    page.setDefaultTimeout(stepTimeout);\n    await inTheConsole(page, daemon.origin, box);",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 8,
+      "secondFile": {
+        "end": 15,
+        "endLoc": {
+          "column": 7,
+          "line": 15,
+          "position": 668
+        },
+        "name": "workflow.e2e.ts",
+        "start": 8,
+        "startLoc": {
+          "column": 95,
+          "line": 8,
+          "position": 423
+        }
+      },
+      "tokens": 70
+    }
+  ],
+  "statistics": {
+    "detectionDate": "2026-12-24T16:19:46.046Z",
+    "formats": {
+      "typescript": {
+        "clones": 1,
+        "duplicatedLines": 8,
+        "duplicatedTokens": 70,
+        "lines": 134,
+        "newClones": 0,
+        "newDuplicatedLines": 0,
+        "percentage": 5.970149253731343,
+        "percentageTokens": 4.438807863031072,
+        "sources": 2,
+        "tokens": 1577
+      }
+    },
+    "total": {
+      "clones": 1,
+      "duplicatedLines": 8,
+      "duplicatedTokens": 70,
+      "lines": 134,
+      "newClones": 0,
+      "newDuplicatedLines": 0,
+      "percentage": 5.970149253731343,
+      "percentageTokens": 4.438807863031072,
+      "sources": 2,
+      "tokens": 1577
+    }
+  }
+}

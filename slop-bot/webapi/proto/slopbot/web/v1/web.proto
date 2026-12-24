@@ -92,7 +92,8 @@ message GetDashboardResponse {
   // then each repo's own.
   repeated GitHubCommentAuthors github_comment_authors = 24;
   // Whether new tickets the user files without an explicit workflow choice
-  // start in the team workflow, and where the value comes from. An agent's
+  // start in the team workflow, and where the value comes from, unless
+  // their primary repo has its own (Repository.workflow_default). An agent's
   // ticket follows the ticket it was filed from.
   WorkflowDefault workflow_default = 25;
 }
@@ -166,6 +167,10 @@ message Repository {
   string name = 1;
   bool debt_enabled = 2;
   int64 open_debt = 3;
+  // The repo's own team workflow default for new tickets the user files
+  // with it as their primary repo; unset inherits workflow_default. Only
+  // the config file sets it (repos[].workflow.enabled).
+  optional bool workflow_default = 4;
 }
 
 message Agent {

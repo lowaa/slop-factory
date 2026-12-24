@@ -97,6 +97,9 @@ type Ticket struct {
 	// Workflow is set when the opt-in team workflow has a record for the
 	// ticket: its kind, current role and stage, epic link and PR.
 	Workflow *Workflow `json:"workflow,omitempty"`
+	// WorkflowChoice is set on the answer to filing a ticket: whether it
+	// started in the team workflow, and what decided it.
+	WorkflowChoice *WorkflowChoice `json:"workflow_choice,omitempty"`
 	// GitHubIssue is set when the ticket is linked to a GitHub issue:
 	// title and body belong to GitHub and can't be edited here.
 	GitHubIssue *GitHubIssue `json:"github_issue,omitempty"`
@@ -124,6 +127,18 @@ type Workflow struct {
 	// OpenChildren are the epic's open child ticket ids, so a cancellation
 	// confirmation can name them.
 	OpenChildren []string `json:"open_children,omitempty"`
+}
+
+// WorkflowChoice is whether a new ticket started in the team workflow, and
+// what decided it.
+type WorkflowChoice struct {
+	In bool `json:"in"`
+	// Source is "choice" (the user's explicit in/out), "hint" (a kind or
+	// parent), "parent" (an agent's ticket follows the ticket it was filed
+	// from), "repo" (Repo's own default), or workflow.enabled's source:
+	// "file", "default" or "override".
+	Source string `json:"source"`
+	Repo   string `json:"repo,omitempty"`
 }
 
 // WorkflowPR is one pull request the chart tracks for a ticket.
@@ -295,13 +310,14 @@ type NewTicket struct {
 	// Kind and Parent are team-workflow hints for a human-filed ticket:
 	// epic (lead intake, the default) or task (dev-ready, optionally under
 	// a parent epic ticket). They put the ticket in the workflow even when
-	// workflow.enabled is off.
+	// the default is off.
 	Kind   string `json:"kind,omitempty"`
 	Parent string `json:"parent,omitempty"`
 	// For the user's ticket, Workflow explicitly puts the ticket in the team
-	// workflow (true) or keeps it out (false). Omitted takes workflow.enabled,
-	// the default for new tickets the user files. An agent's ticket follows
-	// the ticket it was filed from.
+	// workflow (true) or keeps it out (false). Omitted takes the default for
+	// new tickets the user files: the primary repo's own, then
+	// workflow.enabled. An agent's ticket follows the ticket it was filed
+	// from.
 	Workflow *bool `json:"workflow,omitempty"`
 }
 

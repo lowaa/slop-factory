@@ -66,11 +66,11 @@ func (s *Service) CreateTicket(ctx context.Context, in *pb.CreateTicketRequest) 
 		for _, id := range in.BlockedOn {
 			nt.BlockedOn = append(nt.BlockedOn, ident.TicketID(id))
 		}
-		wf, err := s.Tickets.NewWorkflow(ctx, ident.UserPrincipal(), in.Workflow, "", "")
+		decision, err := s.Tickets.NewWorkflow(ctx, ident.UserPrincipal(), &ticketsvc.WorkflowRequest{Choice: in.Workflow, Repos: in.Repos})
 		if err != nil {
 			return "", err
 		}
-		nt.Workflow = wf
+		nt.Workflow = decision.Row
 		t, err := s.Tickets.Create(ctx, ident.UserPrincipal(), nt, &ticketsvc.Filing{Assign: in.Assign})
 		if err != nil {
 			return "", err

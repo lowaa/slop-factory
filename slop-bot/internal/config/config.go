@@ -278,7 +278,8 @@ type Repo struct {
 	Audit       Audit     `yaml:"audit"`
 	Triggers    []Trigger `yaml:"triggers"`
 	// GitHubCommentAuthors, when set, replaces web's list for this repo.
-	GitHubCommentAuthors *[]string `yaml:"github_comment_authors"`
+	GitHubCommentAuthors *[]string    `yaml:"github_comment_authors"`
+	Workflow             RepoWorkflow `yaml:"workflow"`
 }
 
 type ArtifactLimits struct {
@@ -1032,7 +1033,7 @@ func (c *Config) validateConcurrency(v *validation) {
 		v.add("concurrency.background.max_weekly_usage: %v isn't a percentage above 0, up to 100", u)
 	}
 	if c.Concurrency.MaxLive < c.Slots() {
-		if c.Workflow.Enabled {
+		if c.WorkflowDefaultsOn() {
 			v.add("concurrency.max_live: %d is below the slot total (%d)", c.Concurrency.MaxLive, c.Slots())
 		} else {
 			v.add("concurrency.max_live: %d is below max_active + urgent.max_active (%d)", c.Concurrency.MaxLive, c.Slots())
@@ -1117,11 +1118,11 @@ func ShortDuration(d time.Duration) string {
 }
 
 // Slots is every agent slot: normal and urgent, plus the team workflow's
-// role pools while it is on. What the autonomy budget scales with and
+// role pools while a default puts tickets in it (WorkflowDefaultsOn). What the autonomy budget scales with and
 // max_live must cover.
 func (c *Config) Slots() int {
 	slots := c.Concurrency.MaxActive + c.Concurrency.Urgent.MaxActive
-	if c.Workflow.Enabled {
+	if c.WorkflowDefaultsOn() {
 		slots += c.Concurrency.Leads.MaxActive + c.Concurrency.Devs.MaxActive + c.Concurrency.Reviewers.MaxActive
 	}
 	return slots

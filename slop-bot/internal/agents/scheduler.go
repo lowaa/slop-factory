@@ -962,10 +962,10 @@ func (m *Manager) couldStartNew() bool {
 	return false
 }
 
-// rolePools are the team workflow's pools while the workflow default is on
-// or a pass has seen workflow rows.
+// rolePools are the team workflow's pools while a workflow default (global or
+// a repo's) is on or a pass has seen workflow rows.
 func (m *Manager) rolePools() []state.Pool {
-	if !m.cfg().Workflow.Enabled && !m.workflowInUse.Load() {
+	if !m.cfg().WorkflowDefaultsOn() && !m.workflowInUse.Load() {
 		return nil
 	}
 	return []state.Pool{state.PoolLead, state.PoolDev, state.PoolReview}

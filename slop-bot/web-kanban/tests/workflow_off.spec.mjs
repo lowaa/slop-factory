@@ -49,6 +49,18 @@ test.describe("with the workflow off", () => {
     await expect(page.getByTestId("graph-stage-approved")).toHaveCount(0);
   });
 
+  // A repo's own default, or the user's choice, put this one in the workflow:
+  // the board shows its stage, and the approved column it may reach.
+  test("a ticket in the workflow is staged while every default is off", async ({ page }) => {
+    const approved = ticket({ id: "8", title: "Trial task", status: "in_progress",
+      workflow: { kind: "task", role: "dev", stage: "approved" } });
+    const api = mockApi([...tickets(), approved], { workflow: false });
+    await api.install(page);
+    await page.goto("/");
+    await expect(page.getByTestId("column-approved").getByTestId("ticket-card")).toHaveCount(1);
+    await expect(page.locator('[data-testid="column-approved"] [data-ticket-id="8"]')).toBeVisible();
+  });
+
   test("the board follows the workflow being turned on", async ({ page }) => {
     const api = mockApi(tickets(), { workflow: false });
     await page.clock.install();

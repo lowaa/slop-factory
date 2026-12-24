@@ -7,6 +7,7 @@ import { management } from "./queries";
 import { useRoute } from "./routes";
 import { Sharing } from "./sharing";
 import { When } from "./work";
+import { workflowDefaultText } from "./workflow_choice";
 
 type Choice = Pick<Spec, "harness" | "model" | "effort">;
 const defaults: Choice = { harness: "", model: "", effort: "" };
@@ -150,6 +151,7 @@ export function TicketForm({ data, detail }: { data: Snapshot; detail?: GetTicke
           {waiting.length > 0 && <DependentsChoice waiting={waiting} value={value.dependents}
             update={change => set({ dependents: { ...value.dependents, ...change } })} />}
           <Repos data={data} names={value.repos} select={repos => set({ repos })} />
+          {t && <small>Changing repositories doesn't move the ticket into or out of the team workflow.</small>}
           {detail?.agents.length ? <small>Use handover to change the running agent.</small>
             : <fieldset disabled={maskedSpec(t?.spec)} className="agent-fields">
               {maskedSpec(t?.spec) && <small>Edit masked agent settings using the CLI.</small>}
@@ -164,11 +166,11 @@ export function TicketForm({ data, detail }: { data: Snapshot; detail?: GetTicke
                 onChange={e => set({ blockers: e.target.value })} /></label>
               <label>Team workflow
                 <select value={value.workflow} onChange={e => set({ workflow: e.target.value === "in" ? "in" : e.target.value === "out" ? "out" : "default" })}>
-                  <option value="default">Default for new tickets you file</option>
+                  <option value="default">Default: {workflowDefaultText(data, value.repos[0])}</option>
                   <option value="in">In the workflow</option>
                   <option value="out">Out of the workflow</option>
                 </select>
-                <small>Applies to the ticket you file only. A ticket's choice wins either way; an agent's ticket follows the ticket it was filed from.</small></label>
+                <small>Applies to the ticket you file only, and is fixed when you file it. The default comes from the primary repository, then the Settings page; an explicit choice wins either way, and an agent's ticket follows the ticket it was filed from.</small></label>
               <label><input type="checkbox" checked={value.assign} onChange={e => set({ assign: e.target.checked })} />
                 Assign to me and schedule</label>
             </>

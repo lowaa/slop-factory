@@ -65,7 +65,9 @@ func browserWith(t *testing.T, p *paths.Paths, configure func(*Daemon, *fake.Con
 	}
 	cfg := d.opts.Config
 	cfg.Web = config.Web{Enabled: true, Listen: "127.0.0.1:0"}
-	cfg.Repos = []config.Repo{{Name: "demo", Path: dir, Project: "octo/demo"}}
+	if len(cfg.Repos) == 0 {
+		cfg.Repos = []config.Repo{{Name: "demo", Path: dir, Project: "octo/demo"}}
+	}
 	cfg.Harnesses = map[string]*config.HarnessConfig{"claude-code": {Driver: "stream-json", Permissive: new(false)}, "codex": {Driver: "app-server", Permissive: new(false), Model: "example"}}
 	cfg.DefaultHarness = "claude-code"
 	d.opts.Harnesses = map[string]*registry.Driver{"claude-code": driver, "codex": driver}

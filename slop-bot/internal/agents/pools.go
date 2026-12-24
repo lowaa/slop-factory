@@ -20,7 +20,7 @@ func (m *Manager) PoolUsage() []PoolUsage {
 	if m.cfg().UrgentPool() {
 		out = append(out, PoolUsage{Pool: state.PoolUrgent, Max: limits.Urgent.MaxActive})
 	}
-	if m.cfg().Workflow.Enabled || m.workflowInUse.Load() {
+	if m.cfg().WorkflowDefaultsOn() || m.workflowInUse.Load() {
 		out = append(out,
 			PoolUsage{Pool: state.PoolLead, Max: limits.Leads.MaxActive},
 			PoolUsage{Pool: state.PoolDev, Max: limits.Devs.MaxActive},
