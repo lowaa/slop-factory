@@ -1,14 +1,14 @@
-import { useEffect, useLayoutEffect, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useRouter } from "@slop-factory/router";
-import { microphoneHelp, type Readiness } from "@slop-factory/voice";
+import { microphoneHelp, type Readiness, type Sensitivity } from "@slop-factory/voice";
 import Button from "@slop-factory/ui/button";
 import HoldButton from "@slop-factory/ui/hold_button";
 import LevelMeter from "@slop-factory/ui/level_meter";
-import { MessagesSquare, Mic, VolumeX } from "lucide-react";
+import { MessagesSquare, Mic, MicOff, Square, VolumeX } from "lucide-react";
 import { useRoute, validId } from "../routes";
 import { useReadiness } from "./use_voice";
-import type { DeskState, VoiceDesk } from "./voice_desk";
+import { closed, type CancelDoubt, type DeskState, type VoiceDesk } from "./voice_desk";
 import { VoiceMessages } from "./voice_messages";
 import { VoiceQuestion } from "./voice_question";
 import "./voice_page.scss";
@@ -60,7 +60,7 @@ function Conversation({ desk, id }: { desk: VoiceDesk; id: string }) {
     return () => desk.leave();
   }, [desk]);
   useEffect(() => desk.select(id), [desk, id]);
-  const { chat, problem, messages, question } = state;
+  const { chat, problem, messages, question, doubtfulCancel } = state;
   if (problem) {
     return (
       <div className="voice-notice" role="alert">
@@ -74,13 +74,17 @@ function Conversation({ desk, id }: { desk: VoiceDesk; id: string }) {
   return (
     <div className="voice-page">
       <header>
-        <strong>{chat.title}</strong>
-        <small>{scopeName(chat.scope)}{state.following !== "live" && " · " + connecting[state.following]}</small>
+        <div>
+          <strong>{chat.title}</strong>
+          <small>{scopeName(chat.scope)}{state.following !== "live" && " · " + connecting[state.following]}</small>
+        </div>
+        {chat.working && !doubtfulCancel && <CancelTurn desk={desk} state={state} />}
       </header>
       <VoiceMessages key={id} chat={id} messages={messages} />
       <section className="voice-controls" aria-label="Talk">
         {question && <VoiceQuestion key={question.key + question.why} question={question}
           answer={text => desk.answer(question.key, text)} forget={() => desk.forget(question.key)} />}
+        {doubtfulCancel && <DoubtfulCancel desk={desk} turn={doubtfulCancel} />}
         <Talk desk={desk} state={state} readiness={readiness} />
       </section>
     </div>
@@ -108,20 +112,52 @@ function unavailable(readiness: Readiness | undefined) {
   }
 }
 
-// What would keep even a working voice from this chat.
-function closed({ chat, following }: DeskState) {
-  if (chat!.archived) return "This conversation is archived. Unarchive it in Conversations to go on.";
-  if (chat!.workspaceUnavailable) return "This conversation’s workspace isn’t available, so it is read only.";
-  return following === "unavailable" ? "This conversation isn’t available any more." : undefined;
+const closures: Record<NonNullable<ReturnType<typeof closed>>, string> = {
+  archived: "This conversation is archived. Unarchive it in Conversations to go on.",
+  read_only: "This conversation’s workspace isn’t available, so it is read only.",
+  gone: "This conversation isn’t available any more.",
+};
+
+// Out of the way of the button to talk, which it must not be mistaken for.
+// It names the turn that is shown running, not one that begins under the finger.
+function CancelTurn({ desk, state: { chat, cancelling } }: { desk: VoiceDesk; state: DeskState }) {
+  const { id, title, turn, queued } = chat!;
+  if (!turn) return null;
+  return (
+    <Button variant="danger" disabled={cancelling} onClick={() => void desk.cancelTurn({ chat: { id, title }, turn })}>
+      Cancel turn{queued.length > 0 && ` and ${queued.length} waiting`}
+    </Button>
+  );
+}
+
+const cancelDoubts: Record<CancelDoubt, string> = {
+  misheard: "That is what it sounded like, but it may have been misheard.",
+  just_began: "This turn had only just begun as you spoke, so you may have meant the one before it.",
+};
+
+function DoubtfulCancel({ desk, turn }: { desk: VoiceDesk; turn: NonNullable<DeskState["doubtfulCancel"]> }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { heading.current?.focus(); }, []);
+  return (
+    <section className="voice-question" aria-labelledby="voice-cancel">
+      <h2 id="voice-cancel" ref={heading} tabIndex={-1}>Cancel the agent’s turn?</h2>
+      <p>{cancelDoubts[turn.why]} The agent stops what it is doing in “{turn.chat.title}”, and what waits behind it is dropped.</p>
+      <div className="voice-actions">
+        <Button onClick={() => desk.keepTurn()}>Keep it going</Button>
+        <Button variant="primary" onClick={() => void desk.cancelTurn(turn)}>Yes, cancel it</Button>
+      </div>
+    </section>
+  );
 }
 
 function Talk({ desk, state, readiness }: { desk: VoiceDesk; state: DeskState; readiness?: Readiness }) {
   const microphone = desk.microphoneProblem();
-  const blocked = closed(state) ?? (microphone ? microphoneHelp[microphone] : state.voice === "open" ? undefined : unavailable(readiness));
+  const closure = closed(state);
+  const blocked = closure ? closures[closure] : (microphone ? microphoneHelp[microphone] : state.voice === "open" ? undefined : unavailable(readiness));
   if (blocked) {
     return (
       <div className="voice-blocked">
-        <output>{state.voice === "lost" && !closed(state) && "The connection to Slop Voice was lost. "}{blocked}</output>
+        <output>{state.voice === "lost" && !closure && "The connection to Slop Voice was lost. "}{blocked}</output>
         {state.notice && <p>{state.notice}</p>}
         <TextChat chat={state.chat!.id} />
       </div>
@@ -129,16 +165,63 @@ function Talk({ desk, state, readiness }: { desk: VoiceDesk; state: DeskState; r
   }
   return (
     <>
-      <output className="voice-status" data-talk={state.talk}>{doing(state)}</output>
+      <output className="voice-status" data-talk={state.talk}>
+        {state.talk === "listening" ? <Mic aria-hidden size={20} /> : <MicOff aria-hidden size={20} />}{doing(state)}
+      </output>
       {state.notice && <p role="alert">{state.notice}</p>}
       {state.talk === "listening" && <Level desk={desk} />}
+      {state.hands ? <HandsFree desk={desk} state={state} muted={state.hands.muted} /> : <PushToTalk desk={desk} state={state} readiness={readiness} />}
+    </>
+  );
+}
+
+function StopSpeaking({ desk }: { desk: VoiceDesk }) {
+  return <Button onClick={() => desk.stopSpeaking()}><VolumeX aria-hidden size={18} />Stop speaking</Button>;
+}
+
+function PushToTalk({ desk, state, readiness }: { desk: VoiceDesk; state: DeskState; readiness?: Readiness }) {
+  const asking = !!(state.question ?? state.doubtfulCancel);
+  return (
+    <>
       <div className="voice-buttons">
-        {state.speaking && <Button onClick={() => desk.stopSpeaking()}><VolumeX aria-hidden size={18} />Stop speaking</Button>}
-        <HoldButton disabled={!!state.question} onPress={() => desk.press()} onRelease={() => desk.release()} onCancel={() => desk.discard()}>
+        {state.speaking && <StopSpeaking desk={desk} />}
+        <HoldButton disabled={asking} onPress={() => desk.press()} onRelease={() => desk.release()} onCancel={() => desk.discard()}>
           <Mic aria-hidden size={22} />{state.talk === "off" ? "Hold to talk" : "Let go to send"}
         </HoldButton>
       </div>
-      {!state.question && <small>Slide off the button to discard.</small>}
+      {!asking && <small>Slide off the button to discard.</small>}
+      {readiness?.status === "ready" && readiness.handsFree && (
+        <Button disabled={asking || state.transcribing || state.talk !== "off"} onClick={() => desk.startHandsFree()}>
+          <Mic aria-hidden size={18} />Start hands-free
+        </Button>
+      )}
+    </>
+  );
+}
+
+const sensitivities: [Sensitivity, string][] = [
+  ["off", "Off: use Stop speaking"], ["low", "Low: for noisy places"], ["normal", "Normal"], ["high", "High: for a quiet voice"],
+];
+
+function HandsFree({ desk, state, muted }: { desk: VoiceDesk; state: DeskState; muted: boolean }) {
+  return (
+    <>
+      <div className="voice-buttons">
+        {state.speaking && <StopSpeaking desk={desk} />}
+        <Button variant={muted ? "primary" : "secondary"} onClick={() => desk.mute(!muted)}>
+          {muted ? <Mic aria-hidden size={18} /> : <MicOff aria-hidden size={18} />}{muted ? "Unmute" : "Mute"}
+        </Button>
+        <Button onClick={() => desk.endHandsFree()}><Square aria-hidden size={18} />End hands-free</Button>
+      </div>
+      <label className="voice-sensitivity">
+        Interrupting a reply by talking
+        <select value={state.sensitivity} onChange={event => {
+          const chosen = sensitivities.find(([value]) => value === event.target.value);
+          if (chosen) desk.setSensitivity(chosen[0]);
+        }}>
+          {sensitivities.map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+        </select>
+      </label>
     </>
   );
 }
@@ -147,11 +230,22 @@ function Level({ desk }: { desk: VoiceDesk }) {
   return <LevelMeter label="Microphone level" level={useSyncExternalStore(desk.level.subscribe, desk.level.snapshot)} />;
 }
 
+function doingHandsFree({ hands, speaking, sensitivity, transcribing, sending, chat }: DeskState) {
+  if (hands!.hearing) return "Hearing you";
+  if (speaking) return sensitivity === "off" ? "Reading the reply aloud. You can’t be heard until it ends." : "Listening. Talk to interrupt the reply.";
+  if (transcribing) return "Listening. Writing down what you said…";
+  if (sending) return "Listening. Sending…";
+  return chat!.working ? "Listening. The agent is working." : "Listening";
+}
+
 // The one thing that matters most now.
-function doing({ talk, question, transcribing, sending, speaking, voice, chat }: DeskState) {
+function doing(state: DeskState) {
+  const { talk, question, doubtfulCancel, transcribing, sending, speaking, voice, chat, hands } = state;
+  if (hands?.muted) return speaking ? "Muted. Reading the reply aloud." : "Muted. The microphone is off.";
+  if (hands && talk === "listening") return doingHandsFree(state);
   if (talk === "listening") return "Listening";
   if (talk === "opening") return "Starting the microphone. Wait for “Listening”.";
-  if (question) return "Waiting for your answer. The microphone is off.";
+  if (question ?? doubtfulCancel) return "Waiting for your answer. The microphone is off.";
   if (transcribing) return "Writing down what you said…";
   if (sending) return "Sending…";
   if (speaking) return "Reading the reply aloud. The microphone is off.";

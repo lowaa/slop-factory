@@ -9,6 +9,7 @@ import {
   Encoding,
   Mode as WireMode,
   PlaybackEndReason as WireEnd,
+  Sensitivity as WireSensitivity,
   SpeechClass as WireClass,
   SpeechCode,
   SpeechPreset,
@@ -25,6 +26,7 @@ import {
   type Mode,
   type PlaybackEndReason,
   type Readiness,
+  type Sensitivity,
   type ServerMessage,
   type SpeechClass,
   type SpeechOptions,
@@ -40,6 +42,10 @@ const presets = {
 const verbosities = { brief: SpeechVerbosity.BRIEF, normal: SpeechVerbosity.NORMAL, detailed: SpeechVerbosity.DETAILED };
 const tones = { neutral: SpeechTone.NEUTRAL, friendly: SpeechTone.FRIENDLY, formal: SpeechTone.FORMAL };
 const codes = { cue: SpeechCode.CUE, described: SpeechCode.DESCRIBED };
+
+const sensitivities: Record<Sensitivity, WireSensitivity> = {
+  off: WireSensitivity.OFF, low: WireSensitivity.LOW, normal: WireSensitivity.NORMAL, high: WireSensitivity.HIGH,
+};
 
 const optionsToWire = ({ preset, verbosity, tone, code, names, moreDetail }: SpeechOptions) => ({
   preset: preset && presets[preset],
@@ -61,7 +67,9 @@ function toWire(m: ClientMessage): Kind {
     case "speak":
       return { case: "speak", value: { playbackId: m.playbackId, voice: m.voice, source: { case: m.source, value: { text: m.text } }, options: optionsToWire(m.options) } };
     case "stop_playback":
-      return { case: "stopPlayback", value: { playbackId: m.playbackId } };
+      return { case: "stopPlayback", value: { playbackId: m.playbackId, interruption: m.over && { utterance: BigInt(m.over.utterance), silentInMs: Math.round(m.over.silentInMs) } } };
+    case "set_sensitivity":
+      return { case: "setSensitivity", value: { sensitivity: sensitivities[m.sensitivity] } };
     case "playback_progress":
       return { case: "playbackProgress", value: { playbackId: m.playbackId, playedSamples: BigInt(m.playedSamples) } };
   }
@@ -209,7 +217,8 @@ export class ConnectVoiceTransport implements VoiceTransport {
   async readiness(signal?: AbortSignal): Promise<Readiness> {
     try {
       const { ready, components } = await this.#client.getReadiness({}, { signal, timeoutMs: 10_000 });
-      if (ready) return { status: "ready" };
+      const works = (kind: string) => components.some(c => c.kind === kind && c.state === WireState.READY);
+      if (ready) return { status: "ready", handsFree: works("speech_detection") && works("turn_detection") };
       return { status: "not_ready", components: components.map(c => ({ kind: c.kind, state: states[c.state] ?? "failed", reason: c.reason })) };
     } catch (err) {
       signal?.throwIfAborted();

@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MicrophoneError, type MicrophoneOptions } from "./microphone.ts";
-import { PushToTalk } from "./push_to_talk.ts";
+import { Talk } from "./talk.ts";
 import { VoiceSession } from "./session.ts";
 import { TestPlayer, TestTransport } from "./test_transport.ts";
+import type { Mode } from "./transport.ts";
 
 const sound = (samples = 160, value = 7) => new Int16Array(samples).fill(value);
 const settle = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); }; // oxlint-disable-line no-await-in-loop -- one microtask at a time
@@ -11,15 +12,12 @@ class Bench {
   readonly events: string[] = [];
   readonly levels: number[] = [];
   readonly transport = new TestTransport();
-  readonly session = new VoiceSession({
-    mode: "push_to_talk", transport: this.transport, player: new TestPlayer(),
-    onTranscript: t => this.events.push("transcript " + t.text),
-  });
+  readonly session: VoiceSession;
   readonly released = vi.fn();
   microphone!: MicrophoneOptions;
   allow!: () => void;
   deny!: (err: unknown) => void;
-  readonly talk = new PushToTalk({
+  readonly talk = new Talk({
     onState: state => this.events.push(state),
     onLevel: level => this.levels.push(level),
     onProblem: problem => this.events.push("problem " + problem),
@@ -32,6 +30,13 @@ class Bench {
     },
   });
 
+  constructor(mode: Mode = "push_to_talk") {
+    this.session = new VoiceSession({
+      mode, transport: this.transport, player: new TestPlayer(),
+      onTranscript: t => this.events.push("transcript " + t.text),
+    });
+  }
+
   async open() {
     const opened = this.session.start();
     await this.transport.streams[0].ready();
@@ -41,7 +46,7 @@ class Bench {
 
   // listening holds the button until something is heard.
   async listening() {
-    this.talk.press(Promise.resolve(this.session));
+    this.talk.open(Promise.resolve(this.session));
     this.allow();
     await settle();
     this.microphone.onAudio(sound());
@@ -58,13 +63,13 @@ beforeEach(() => { b = new Bench(); });
 describe("holding", () => {
   it("records from when sound arrives until it is let go", async () => {
     await b.open();
-    b.talk.press(Promise.resolve(b.session));
+    b.talk.open(Promise.resolve(b.session));
     b.allow();
     await settle();
     expect(b.events).toEqual(["opening"]);
     b.microphone.onAudio(sound());
     expect(b.events).toEqual(["opening", "listening"]);
-    expect(b.talk.release()).toBe(1);
+    expect(b.talk.finish()).toBe(1);
     expect(b.released).toHaveBeenCalledOnce();
     expect(b.events).toEqual(["opening", "listening", "off"]);
     b.microphone.onAudio(sound());
@@ -72,7 +77,7 @@ describe("holding", () => {
   });
 
   it("isn't listening while the stream is still opening", async () => {
-    b.talk.press(b.open());
+    b.talk.open(b.open());
     b.allow();
     b.microphone.onAudio(sound());
     expect(b.talk.state).toBe("opening");
@@ -84,8 +89,8 @@ describe("holding", () => {
 
   it("has no utterance when let go before anything was heard, and keeps no microphone", async () => {
     await b.open();
-    b.talk.press(Promise.resolve(b.session));
-    expect(b.talk.release()).toBeUndefined();
+    b.talk.open(Promise.resolve(b.session));
+    expect(b.talk.finish()).toBeUndefined();
     b.allow();
     await settle();
     expect(b.released).toHaveBeenCalledOnce();
@@ -96,10 +101,10 @@ describe("holding", () => {
 
   it("takes nothing from an earlier hold's microphone", async () => {
     await b.open();
-    b.talk.press(Promise.resolve(b.session));
+    b.talk.open(Promise.resolve(b.session));
     const { microphone, allow } = b;
-    b.talk.release();
-    b.talk.press(Promise.resolve(b.session));
+    b.talk.finish();
+    b.talk.open(Promise.resolve(b.session));
     allow();
     await settle();
     microphone.onAudio(sound());
@@ -140,22 +145,35 @@ describe("what ends a hold", () => {
 
   it("is the browser refusing the microphone", async () => {
     await b.open();
-    b.talk.press(Promise.resolve(b.session));
+    b.talk.open(Promise.resolve(b.session));
     b.deny(new MicrophoneError("denied"));
     await settle();
     expect(b.events).toEqual(["opening", "off", "problem denied"]);
   });
 
   it("says nothing of a refusal after it was let go", async () => {
-    b.talk.press(Promise.resolve(b.session));
+    b.talk.open(Promise.resolve(b.session));
     b.talk.discard();
     b.deny(new MicrophoneError("denied"));
     await settle();
     expect(b.events).toEqual(["opening", "off"]);
   });
 
+  it("is muting a hands-free conversation, which can be opened again", async () => {
+    b = new Bench("hands_free");
+    await b.open();
+    await b.listening();
+    await b.transport.streams[0].receive({ kind: "speech_started", utterance: 1 });
+    b.talk.discard();
+    expect(b.released).toHaveBeenCalledOnce();
+    b.microphone.onAudio(sound());
+    expect(b.sent).toEqual(["input_audio", "discard_input"]);
+    await b.listening();
+    expect(b.sent.at(-1)).toBe("input_audio");
+  });
+
   it("is a session that never opens", async () => {
-    b.talk.press(Promise.reject(new Error("lost")));
+    b.talk.open(Promise.reject(new Error("lost")));
     b.allow();
     await settle();
     expect(b.events).toEqual(["opening", "off"]);

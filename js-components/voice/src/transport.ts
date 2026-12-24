@@ -38,12 +38,17 @@ export type Mode = "push_to_talk" | "hands_free" | "dictation";
 // critical: it seemed clear, but a command that is hard to undo names it.
 export type Doubt = { words: string; reason: "unclear" | "corrected" | "critical" };
 
+// How readily someone is heard over speech that is playing. off: not at all.
+export type Sensitivity = "off" | "low" | "normal" | "high";
+
 export type ClientMessage =
   | { kind: "input_audio"; pcm: Uint8Array<ArrayBuffer> }
   | { kind: "end_of_input" }
   | { kind: "discard_input" }
   | ({ kind: "speak"; playbackId: string; voice: string } & Speech)
-  | { kind: "stop_playback"; playbackId: string }
+  // over: someone talked over it, and the sound is gone in silentInMs.
+  | { kind: "stop_playback"; playbackId: string; over?: { utterance: number; silentInMs: number } }
+  | { kind: "set_sensitivity"; sensitivity: Sensitivity }
   | { kind: "playback_progress"; playbackId: string; playedSamples: number }
   | { kind: "heartbeat" };
 
@@ -89,7 +94,8 @@ export interface VoiceStream {
 export type ComponentState = "unconfigured" | "loading" | "ready" | "failed";
 
 export type Readiness =
-  | { status: "ready" }
+  // handsFree: it can tell when someone speaks, and when they have finished.
+  | { status: "ready"; handsFree: boolean }
   | { status: "not_ready"; components: { kind: string; state: ComponentState; reason: string }[] }
   // The server or a gateway wants a sign-in or a secret.
   | { status: "refused" }

@@ -779,7 +779,7 @@ a merge or resolve a discussion.
 
 ## Voice
 
-Hold a button on your phone, say what you want, and hear the agent's reply.
+Hold a button on your phone or talk hands-free, and hear the agent's reply.
 It needs [Slop Voice](../../slop-voice/README.md), which runs beside the
 daemon and is where speech is turned into text and back. Nothing said goes to
 the browser's maker, unlike with [Speech](#speech-in-conversations), which
@@ -812,7 +812,11 @@ The microphone needs HTTPS: at a plain HTTP address the page says so.
   question about the microphone: allow it and hold again.
 - **To discard**, slide off the button or press Escape. A phone call, leaving
   the page or losing the connection discards too.
-- **The microphone is on only while you hold.** Recordings aren't kept.
+- **The microphone is on only while you hold,** or while a hands-free
+  conversation goes on. Recordings aren't kept.
+- **It leaves your input level alone.** If you are hard to hear, turn the
+  microphone up in the system's settings. A browser that did so itself would
+  turn you down while a reply plays, just when you talk over it.
 - **It asks first** when a word or number may have been misheard, and always
   when a command that is hard to undo names a number, such as "merge ticket
   234". It shows the ticket's title. Correct the text, send it or discard it.
@@ -822,6 +826,33 @@ The microphone needs HTTPS: at a plain HTTP address the page says so.
   speaking** silences a reply, and never stops the agent's work.
 - If an answer to a send is lost, the page says so. **Try again** can't send it
   twice.
+
+**Start hands-free** keeps the microphone on, so that you can just talk. It is
+there once Slop Voice has speech and turn detection.
+
+- What you say is sent when you have finished, not when you pause to think. The
+  same rules apply: doubts are asked about, and what you say while the agent
+  works waits.
+- **Talk over a reply** to silence it. The rest of it isn't read, and the agent
+  works on. **Interrupting a reply by talking** sets how readily that happens:
+  *Low* if noise, or the reply itself, sets it off; *High* if you have to raise
+  your voice; *Off* to use **Stop speaking** alone.
+- **Mute** turns the microphone off and drops an unfinished sentence. Replies are
+  still read aloud.
+- **It ends** with **End hands-free**, when you leave the page or switch to
+  another app, and when the connection is lost. It never starts again by itself.
+  The screen stays on meanwhile, if the browser lets it.
+- While the page asks you something, the microphone is off.
+
+**To cancel the agent's work**, use **Cancel turn**, or say just "cancel the turn"
+or "stop the turn". Nothing else does. It cancels the turn that was running as you
+tapped or began to speak: if that has ended, the page says so and leaves the
+next one alone. Prompts waiting behind it are dropped too, and the page says how
+many. If the words may have been misheard, or the turn had only just begun, it
+asks first. "Stop", "cancel" or
+"quiet" alone only silences the reply, and isn't sent to the agent.
+
+It is made for Chrome on Android. Safari on an iPhone is untested.
 
 ## Ticket management
 

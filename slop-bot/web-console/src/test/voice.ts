@@ -50,8 +50,13 @@ export class TestChat implements VoiceChat {
     };
   }
 
-  cancel() {
-    return Promise.reject(new Error("the voice page cancels nothing"));
+  // Every request to stop the agent's work.
+  readonly cancelled: { chat: string; turn: string }[] = [];
+  cancels: () => Promise<"cancelled" | "not_running"> = () => Promise.resolve("cancelled");
+
+  cancel(chat: string, turn: string) {
+    this.cancelled.push({ chat, turn });
+    return this.cancels();
   }
 
   give(event: FollowEvent) {
@@ -82,7 +87,7 @@ export class VoiceBench {
   readonly chat = new TestChat();
   readonly transport = new TestTransport();
   readonly speakers: TestSpeaker[] = [];
-  readiness: Readiness = { status: "ready" };
+  readiness: Readiness = { status: "ready", handsFree: true };
   microphones = 0;
   private microphone?: MicrophoneOptions;
   readonly desk: VoiceDesk;
@@ -138,6 +143,31 @@ export class VoiceBench {
     this.desk.press();
     await settle();
     this.hear();
+  }
+
+  // A hands-free conversation, with the microphone on.
+  async handsFree() {
+    this.desk.startHandsFree();
+    await this.connect();
+    this.hear();
+  }
+
+  // The user begins to talk, over what is being heard if anything.
+  async starts(over?: string) {
+    this.speakers.at(-1)!.heard = over;
+    await this.stream.receive({ kind: "speech_started", utterance: this.said + 1 });
+    this.speakers.at(-1)!.heard = undefined;
+  }
+
+  ends() {
+    return this.stream.receive({ kind: "turn_ended", utterance: this.said + 1, lastSpeechSample: undefined });
+  }
+
+  // Something said hands-free, and written down as text.
+  async utters(text: string, doubts: { words: string; reason: "unclear" | "corrected" | "critical" }[] = []) {
+    await this.starts();
+    await this.ends();
+    await this.written(text, doubts);
   }
 
   // Something said, and written down as text.

@@ -377,7 +377,7 @@ describe("the page", () => {
     b.desk.select("7");
     await vi.advanceTimersByTimeAsync(0);
     expect(b.transport.streams).toHaveLength(0);
-    b.readiness = { status: "ready" };
+    b.readiness = { status: "ready", handsFree: true };
     await vi.advanceTimersByTimeAsync(10_000);
     expect(b.transport.streams).toHaveLength(1);
     vi.useRealTimers();
@@ -419,5 +419,269 @@ describe("the page", () => {
     b.desk.select("9");
     await b.settle();
     expect(b.state.problem).toBe("missing");
+  });
+});
+
+// The agent is at work on a turn, and an earlier reply is being read aloud.
+async function readingWhileWorking() {
+  await b.enter();
+  await b.handsFree();
+  await b.utters("Go.");
+  b.chat.update({}, [reply("11", "10", "The first reply.")]);
+  b.chat.update({ working: true, turn: "12", queued: ["14"] }, [said("12", "Typed.", "elsewhere")]);
+  expect(b.state.speaking).toBe(true);
+}
+
+describe("hands-free", () => {
+  const working = { working: true, turn: "10" };
+
+  it("is entered only when asked, and takes turns without a button", async () => {
+    await b.enter();
+    expect(b.stream.mode).toBe("push_to_talk");
+    expect(b.microphones).toBe(0);
+    await b.handsFree();
+    expect(b.stream.mode).toBe("hands_free");
+    expect(b.speakers[1].log).toEqual(["unlock"]);
+    expect(b.microphones).toBe(1);
+    expect(b.state).toMatchObject({ talk: "listening", hands: { muted: false, hearing: false } });
+    await b.starts();
+    expect(b.state.hands?.hearing).toBe(true);
+    await b.ends();
+    expect(b.state).toMatchObject({ transcribing: true, hands: { hearing: false } });
+    await b.written("Fix the last two.");
+    expect(b.chat.sent).toMatchObject([{ text: "Fix the last two.", action: "start" }]);
+    b.chat.update({}, [reply("11", "10", "Fixed.")]);
+    expect(b.spoken).toEqual(["Fixed."]);
+    expect(b.microphones).toBe(1);
+  });
+
+  it("isn't entered where turns can't be told, nor in the middle of a hold", async () => {
+    await b.enter();
+    await b.hold();
+    b.desk.startHandsFree();
+    expect(b.state.hands).toBeUndefined();
+    b.desk.discard();
+    b.readiness = { status: "ready", handsFree: false };
+    b.desk.readiness.recheck();
+    await b.settle();
+    b.desk.startHandsFree();
+    expect(b.state.hands).toBeUndefined();
+    expect(b.microphones).toBe(0);
+  });
+
+  it("gives way to the user at once, and lets the agent work on", async () => {
+    await readingWhileWorking();
+    await b.starts("playback-1");
+    expect(b.state.speaking).toBe(false);
+    expect(b.stream.sent).toContainEqual(expect.objectContaining({ kind: "stop_playback", playbackId: "playback-1", over: { utterance: 2, silentInMs: 40 } }));
+    await b.stream.receive({ kind: "speech_audio", playbackId: "playback-1", pcm: new Uint8Array(320) });
+    expect(b.speakers[1].log.filter(entry => entry.startsWith("play "))).toEqual([]);
+    b.chat.update({ working: true, turn: "12", queued: ["14"] }, [reply("13", "12", "Still at it.")]);
+    expect(b.state.messages.at(-1)?.text).toBe("Still at it.");
+    expect(b.state.chat).toMatchObject({ working: true, turn: "12", queued: ["14"] });
+    expect(b.chat.cancelled).toEqual([]);
+  });
+
+  it("lets go of the microphone while muted, and drops the sentence it cut", async () => {
+    await b.enter();
+    await b.handsFree();
+    await b.starts();
+    b.desk.mute(true);
+    expect(b.microphones).toBe(0);
+    expect(b.stream.kinds().at(-1)).toBe("discard_input");
+    expect(b.state.notice).toContain("Nothing of it was sent");
+    await b.ends();
+    await b.written("Half a sen");
+    expect(b.chat.sent).toEqual([]);
+    b.desk.mute(false);
+    await b.settle();
+    expect(b.microphones).toBe(1);
+    expect(b.stream.mode).toBe("hands_free");
+  });
+
+  it("reads replies aloud while muted", async () => {
+    await b.enter();
+    await b.handsFree();
+    await b.utters("Go.");
+    b.desk.mute(true);
+    b.chat.update({}, [reply("11", "10", "Done.")]);
+    expect(b.spoken).toEqual(["Done."]);
+    expect(b.microphones).toBe(0);
+  });
+
+  it("ends with the microphone off and what was already said still sent", async () => {
+    await readingWhileWorking();
+    await b.starts();
+    await b.ends();
+    const { stream } = b;
+    b.desk.endHandsFree();
+    expect(b.microphones).toBe(0);
+    expect(b.state).toMatchObject({ hands: undefined, speaking: false, transcribing: true });
+    expect(b.stream.mode).toBe("push_to_talk");
+    expect(stream.signal.aborted).toBe(false);
+    await stream.receive({ kind: "transcript", utterance: 2, text: "One more thing.", final: true, doubts: [] });
+    await b.settle();
+    expect(b.chat.sent.at(-1)).toMatchObject({ text: "One more thing.", action: "queue", turn: "12" });
+    expect(stream.signal.aborted).toBe(true);
+    expect(b.state.transcribing).toBe(false);
+    expect(b.chat.cancelled).toEqual([]);
+  });
+
+  it("still takes down what was said when the page is left, and asks before sending it", async () => {
+    await b.enter();
+    await b.handsFree();
+    await b.starts();
+    await b.ends();
+    const { stream } = b;
+    b.desk.leave();
+    expect(b.microphones).toBe(0);
+    expect(stream.signal.aborted).toBe(false);
+    await b.written("One more thing.");
+    expect(stream.signal.aborted).toBe(true);
+    expect(b.chat.sent).toEqual([]);
+    await b.enter();
+    expect(b.state.question).toMatchObject({ text: "One more thing.", chat: { id: "7" } });
+  });
+
+  it("ends when the page goes out of sight", async () => {
+    await b.enter();
+    await b.handsFree();
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    document.dispatchEvent(new Event("visibilitychange"));
+    hidden.mockRestore();
+    expect(b.microphones).toBe(0);
+    expect(b.state.hands).toBeUndefined();
+    expect(b.state.notice).toContain("out of sight");
+  });
+
+  it("ends when the connection is lost, and doesn't come back by itself", async () => {
+    await b.enter();
+    await b.handsFree();
+    await b.starts();
+    await b.stream.receive(new StreamError("lost", "gone"));
+    await b.settle();
+    expect(b.microphones).toBe(0);
+    expect(b.state).toMatchObject({ hands: undefined, voice: "lost" });
+    expect(b.state.notice).toContain("Say it again");
+    expect(b.transport.streams).toHaveLength(2);
+  });
+
+  it("ends when nothing can be heard", async () => {
+    await b.enter();
+    await b.handsFree();
+    await b.stream.receive({ kind: "input_failed", utterance: 0, reason: "failed" });
+    expect(b.microphones).toBe(0);
+    expect(b.state.hands).toBeUndefined();
+    expect(b.state.notice).toContain("hold the button");
+  });
+
+  it("closes the microphone for a question, but not on a sentence", async () => {
+    await b.enter();
+    await b.handsFree();
+    await b.utters("Merge ticket 234.", merge);
+    expect(b.state.question).toBeDefined();
+    expect(b.microphones).toBe(0);
+    b.desk.forget(b.state.question!.key);
+    await b.settle();
+    expect(b.microphones).toBe(1);
+    await b.starts();
+    await b.ends();
+    await b.stream.receive({ kind: "speech_started", utterance: 4 });
+    await b.written("Merge ticket 235.", merge);
+    expect(b.microphones).toBe(1);
+    await b.stream.receive({ kind: "turn_ended", utterance: 4, lastSpeechSample: undefined });
+    expect(b.microphones).toBe(0);
+    await b.written("And tidy up.");
+    expect(b.chat.sent).toEqual([]);
+  });
+
+  it("tells Slop Voice how readily to be interrupted, then and later", async () => {
+    await b.enter();
+    b.desk.setSensitivity("low");
+    await b.handsFree();
+    b.desk.setSensitivity("off");
+    expect(b.stream.sent.flatMap(m => m.kind === "set_sensitivity" ? [m.sensitivity] : [])).toEqual(["low", "off"]);
+  });
+
+  it.each(["Stop.", "Cancel.", "Be quiet."])("takes %j for silence, and never for cancelling", async words => {
+    await readingWhileWorking();
+    await b.utters(words);
+    expect(b.state.speaking).toBe(false);
+    expect(b.chat.cancelled).toEqual([]);
+    expect(b.chat.sent).toHaveLength(1);
+    expect(b.state.notice).toContain("still working");
+  });
+
+  describe("cancelling a turn", () => {
+    // Nothing has changed lately, unless the test says so.
+    let now = 0;
+    beforeEach(() => {
+      now = 10_000;
+      vi.spyOn(performance, "now").mockImplementation(() => now);
+    });
+    afterEach(() => { vi.restoreAllMocks(); });
+
+    it("asks first when the turn began as they did, since another may have been meant", async () => {
+      await readingWhileWorking();
+      now += 5000;
+      b.chat.update({ working: true, turn: "14" }, [reply("13", "12", "Done.")]);
+      now += 600;
+      await b.utters("Cancel the turn.");
+      expect(b.chat.cancelled).toEqual([]);
+      expect(b.state.doubtfulCancel).toMatchObject({ turn: "14", why: "just_began" });
+      await b.desk.cancelTurn(b.state.doubtfulCancel!);
+      expect(b.chat.cancelled).toEqual([{ chat: "7", turn: "14" }]);
+    });
+
+    it("happens for those words alone, on the turn that ran as they began", async () => {
+      await readingWhileWorking();
+      now += 5000;
+      await b.starts();
+      b.chat.update({ working: true, turn: "14" }, [reply("13", "12", "Done.")]);
+      await b.ends();
+      b.chat.cancels = () => Promise.resolve("not_running");
+      await b.written("Cancel the turn.");
+      expect(b.chat.cancelled).toEqual([{ chat: "7", turn: "12" }]);
+      expect(b.state.notice).toContain("already ended");
+      expect(b.chat.sent).toHaveLength(1);
+    });
+
+    it("says what else was dropped", async () => {
+      await readingWhileWorking();
+      await b.desk.cancelTurn({ chat: { id: "7", title: "Review component" }, turn: "12" });
+      expect(b.state.notice).toBe("The turn was cancelled. What was waiting behind it (1) was dropped too.");
+    });
+
+    it("is asked about first when it may have been misheard", async () => {
+      await readingWhileWorking();
+      await b.utters("Cancel the turn.", [{ words: "Cancel", reason: "unclear" }]);
+      expect(b.chat.cancelled).toEqual([]);
+      expect(b.state.doubtfulCancel).toMatchObject({ turn: "12", why: "misheard" });
+      expect(b.microphones).toBe(0);
+      b.desk.keepTurn();
+      await b.settle();
+      expect(b.chat.cancelled).toEqual([]);
+      expect(b.microphones).toBe(1);
+    });
+
+    it("does nothing with no turn running", async () => {
+      await b.enter();
+      await b.handsFree();
+      await b.utters("Cancel the turn.");
+      expect(b.chat.cancelled).toEqual([]);
+      expect(b.chat.sent).toEqual([]);
+      expect(b.state.notice).toContain("nothing was cancelled");
+    });
+
+    it("isn't claimed when the answer is lost", async () => {
+      await b.enter();
+      b.chat.update(working);
+      b.chat.cancels = () => Promise.reject(new VoiceChatError("unknown", "unreachable"));
+      await b.say("Stop the turn.");
+      await b.settle();
+      expect(b.chat.cancelled).toEqual([{ chat: "7", turn: "10" }]);
+      expect(b.state).toMatchObject({ cancelling: false });
+      expect(b.state.notice).toContain("Couldn’t confirm");
+    });
   });
 });

@@ -463,6 +463,112 @@ func TestDoubtsAreForConversationsAlone(t *testing.T) {
 	}
 }
 
+// microphone is an open one's 100 ms, as loud as the sample.
+func microphone(sample byte) *pb.ConverseRequest {
+	return audio(bytes.Repeat([]byte{sample}, inputRate/5))
+}
+
+func sensitivity(s pb.Sensitivity) *pb.ConverseRequest {
+	return &pb.ConverseRequest{Kind: &pb.ConverseRequest_SetSensitivity{SetSensitivity: &pb.SetSensitivity{Sensitivity: s}}}
+}
+
+func TestTalkingOverAReply(t *testing.T) {
+	t.Parallel()
+	const voice, murmur = 0x20, 1 // -12 and -42 dB
+	begin := func(k *talk) {
+		k.configure(`
+selected: {transcription: a, synthesis: a, speech_detection: a, turn_detection: a}
+transcription: {a: {adapter: e, model: m}}
+synthesis: {a: {adapter: e, model: m, voices: [v]}}
+speech_detection: {a: {adapter: e, model: m}}
+turn_detection: {a: {adapter: e, model: m}}`)
+		k.open()
+		s := start()
+		s.GetStart().Mode = pb.Mode_MODE_HANDS_FREE
+		k.send(s)
+		require.NotNil(k.t, k.next().GetReady())
+	}
+	// noticed is after how many tenths of a second of it somebody is heard,
+	// or 0 if never.
+	noticed := func(k *talk, sample byte) int {
+		for i := range 10 {
+			k.send(microphone(sample))
+			for _, m := range k.waiting() {
+				if m.GetSpeechStarted() != nil {
+					return i + 1
+				}
+			}
+		}
+		return 0
+	}
+	for s, want := range map[pb.Sensitivity]struct{ voice, murmur int }{
+		pb.Sensitivity_SENSITIVITY_UNSPECIFIED: {2, 0},
+		pb.Sensitivity_SENSITIVITY_OFF:         {0, 0},
+		pb.Sensitivity_SENSITIVITY_LOW:         {3, 0},
+		pb.Sensitivity_SENSITIVITY_NORMAL:      {2, 0},
+		pb.Sensitivity_SENSITIVITY_HIGH:        {2, 2},
+	} {
+		bubble(t, s.String(), func(t *testing.T, k *talk) {
+			begin(k)
+			k.send(sensitivity(s))
+			k.send(speak("a", "x"))
+			assert.Equal(t, want.murmur, noticed(k, murmur))
+			if want.murmur == 0 {
+				k.send(microphone(0))
+				assert.Equal(t, want.voice, noticed(k, voice))
+			}
+		})
+	}
+	bubble(t, "is held to more only while there is something to hear, and just after", func(t *testing.T, k *talk) {
+		begin(k)
+		assert.Equal(t, 1, noticed(k, murmur))
+		k.send(&pb.ConverseRequest{Kind: &pb.ConverseRequest_DiscardInput{DiscardInput: &pb.DiscardInput{}}})
+		k.send(speak("a", "x"))
+		k.send(played("a", outputRate))
+		k.waiting()
+		time.Sleep(400 * time.Millisecond)
+		k.send(microphone(murmur))
+		assert.Nil(t, k.next().GetSpeechStarted())
+		k.waiting()
+		time.Sleep(echo)
+		assert.Equal(t, 1, noticed(k, murmur))
+	})
+	bubble(t, "ends it as interrupted, and tells the log how soon it was silent", func(t *testing.T, k *talk) {
+		begin(k)
+		k.send(speak("a", "MARKER"))
+		k.send(speak("b", "MARKER"))
+		require.Equal(t, 2, noticed(k, voice))
+		time.Sleep(30 * time.Millisecond)
+		over := stop("a")
+		over.GetStopPlayback().Interruption = &pb.Interruption{Utterance: 1, SilentInMs: 12}
+		k.send(over)
+		var ends []string
+		for _, m := range k.waiting() {
+			if e := m.GetPlaybackEnded(); e != nil {
+				ends = append(ends, e.GetPlaybackId()+" "+e.GetReason().String())
+			}
+		}
+		assert.NotContains(t, ends, "b PLAYBACK_END_REASON_INTERRUPTED", "the one behind it is kept")
+		assert.Contains(t, k.logs.String(), "silent_after=42ms")
+		over.GetStopPlayback().Interruption.Utterance = 2
+		k.send(over)
+		assert.Equal(t, 1, strings.Count(k.logs.String(), "silent_after"), "of no such utterance")
+		assert.NotContains(t, k.logs.String(), "MARKER")
+	})
+	bubble(t, "says so when the reply wasn't all sent", func(t *testing.T, k *talk) {
+		k.engine.synthesise = func(ctx context.Context, _ *provider.Speech, out provider.Sink) error {
+			return out.Write(ctx, seconds(60))
+		}
+		begin(k)
+		k.send(speak("a", "x"))
+		k.waiting()
+		over := stop("a")
+		over.GetStopPlayback().Interruption = &pb.Interruption{Utterance: 1}
+		k.send(over)
+		assert.Equal(t, pb.PlaybackEndReason_PLAYBACK_END_REASON_INTERRUPTED, k.next().GetPlaybackEnded().GetReason())
+	})
+}
+
 func TestAPlayback(t *testing.T) {
 	t.Parallel()
 	bubble(t, "stays a little ahead of what is heard", func(t *testing.T, k *talk) {
@@ -617,16 +723,17 @@ func TestWhatEndsAStream(t *testing.T) {
 			s.GetStart().Mode = pb.Mode_MODE_UNSPECIFIED
 			return s
 		}()},
-		"an unknown message": {start(), {}},
-		"two starts":         {start(), start()},
-		"another format":     {{Kind: &pb.ConverseRequest_Start{Start: &pb.Start{}}}},
-		"half a sample":      {start(), audio([]byte{1})},
-		"no audio":           {start(), audio(nil)},
-		"too much audio":     {start(), audio(make([]byte, maxChunk+2))},
-		"no playback id":     {start(), odd("")},
-		"a long playback id": {start(), odd(strings.Repeat("x", maxPlaybackID+1))},
-		"no source":          {start(), {Kind: &pb.ConverseRequest_Speak{Speak: &pb.Speak{PlaybackId: "a"}}}},
-		"an id in use":       {start(), odd("a"), odd("a")},
+		"an unknown message":  {start(), {}},
+		"two starts":          {start(), start()},
+		"another format":      {{Kind: &pb.ConverseRequest_Start{Start: &pb.Start{}}}},
+		"half a sample":       {start(), audio([]byte{1})},
+		"no audio":            {start(), audio(nil)},
+		"too much audio":      {start(), audio(make([]byte, maxChunk+2))},
+		"no such sensitivity": {start(), sensitivity(99)},
+		"no playback id":      {start(), odd("")},
+		"a long playback id":  {start(), odd(strings.Repeat("x", maxPlaybackID+1))},
+		"no source":           {start(), {Kind: &pb.ConverseRequest_Speak{Speak: &pb.Speak{PlaybackId: "a"}}}},
+		"an id in use":        {start(), odd("a"), odd("a")},
 	} {
 		bubble(t, name, func(t *testing.T, k *talk) {
 			k.open()
