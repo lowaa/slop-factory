@@ -129,6 +129,12 @@ func (m *Manager) SpawnAgent(ctx context.Context, t *tickets.Ticket, pool state.
 // Sync is sync: it keeps the ticket's agent in step with it, now.
 func (m *Manager) Sync(ctx context.Context, ticket ident.TicketID) error { return m.sync(ctx, ticket) }
 
+// ReconcilePass runs one periodic reconcile pass now, as the scheduler's
+// ticker does.
+func (m *Manager) ReconcilePass(ctx context.Context) {
+	m.reconcile(ctx, &syncState{pending: map[ident.TicketID]bool{}, failed: map[ident.TicketID]bool{}})
+}
+
 // RecoverWhenStartSettles holds ticket's start place until hold is closed,
 // and asks for agent id, whose harness just died, to be recovered meanwhile:
 // the recovery has to wait for that start (recoverAfter) and runs when it

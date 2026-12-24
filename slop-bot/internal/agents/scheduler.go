@@ -190,6 +190,7 @@ func (m *Manager) reconcile(ctx context.Context, s *syncState) {
 	for _, a := range live {
 		s.pending[a.Ticket] = true
 	}
+	m.reconcileWorktreeBranches(ctx)
 	m.syncPending(ctx, s)
 	m.ackFeed(ctx, s)
 }

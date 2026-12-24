@@ -261,7 +261,7 @@ func (m *Manager) ensure(ctx context.Context, ticket ident.TicketID, r repoRef) 
 		// An earlier recover dropped the registration but never re-added it.
 		return m.reAdd(ctx, op, wt, res)
 	}
-	return m.add(ctx, op, wt, BranchName(ticket, FirstBranch))
+	return m.add(ctx, op, wt, BranchName(ticket, FirstBranch), "")
 }
 
 // recover re-adds a worktree whose directory was deleted, on the branch it
@@ -289,6 +289,32 @@ func (m *Manager) recover(ctx context.Context, op *repoOp, wt *Worktree, reg *re
 	return m.reAdd(ctx, op, wt, res)
 }
 
+// resumeBranch picks the branch a worktree being re-added goes on: the
+// recorded one, restored from its remote ref when its local ref is gone, or
+// the ticket's first branch when no recorded branch is available.
+func (m *Manager) resumeBranch(ctx context.Context, wt *Worktree, recorded string) (branch, start string, err error) {
+	branch = BranchName(wt.Ticket, FirstBranch)
+	if recorded == "" {
+		return branch, "", nil
+	}
+	ok, err := m.branchExists(ctx, wt.RepoPath, recorded)
+	if err != nil {
+		return "", "", err
+	}
+	if ok {
+		return recorded, "", nil
+	}
+	remoteRef := "refs/remotes/" + remote + "/" + recorded
+	ok, err = m.refExists(ctx, wt.RepoPath, remoteRef)
+	if err != nil {
+		return "", "", err
+	}
+	if ok {
+		return recorded, remoteRef, nil
+	}
+	return branch, "", nil
+}
+
 // reAdd adds wt back as res says it was, and drops the resume file once it's
 // there.
 func (m *Manager) reAdd(ctx context.Context, op *repoOp, wt *Worktree, res *resume) (*Worktree, *Worktree, error) {
@@ -302,17 +328,11 @@ func (m *Manager) reAdd(ctx context.Context, op *repoOp, wt *Worktree, res *resu
 			got, made, err = m.finishAdd(ctx, op, wt)
 		}
 	} else {
-		branch := BranchName(wt.Ticket, FirstBranch)
-		if res.Branch != "" {
-			ok, existsErr := m.branchExists(ctx, wt.RepoPath, res.Branch)
-			if existsErr != nil {
-				return nil, nil, existsErr
-			}
-			if ok {
-				branch = res.Branch
-			}
+		branch, start, branchErr := m.resumeBranch(ctx, wt, res.Branch)
+		if branchErr != nil {
+			return nil, nil, branchErr
 		}
-		got, made, err = m.add(ctx, op, wt, branch)
+		got, made, err = m.add(ctx, op, wt, branch, start)
 	}
 	if got != nil || made != nil {
 		m.dropResume(wt.Ticket, wt.Repo)
@@ -327,9 +347,9 @@ func addArgs(rest ...string) []string {
 	return append([]string{"worktree", "add", "--quiet", "--no-checkout", "--lock", "--reason", lockPopulating}, rest...)
 }
 
-// add makes the worktree on branch, cutting the branch from the default
-// branch if it doesn't exist yet.
-func (m *Manager) add(ctx context.Context, op *repoOp, wt *Worktree, branch string) (*Worktree, *Worktree, error) {
+// add makes the worktree on branch, cutting the branch from start, or the
+// default branch if start is empty, when it doesn't exist yet.
+func (m *Manager) add(ctx context.Context, op *repoOp, wt *Worktree, branch, start string) (*Worktree, *Worktree, error) {
 	ok, err := m.branchExists(ctx, wt.RepoPath, branch)
 	if err != nil {
 		return nil, nil, err
@@ -337,9 +357,11 @@ func (m *Manager) add(ctx context.Context, op *repoOp, wt *Worktree, branch stri
 	if ok {
 		_, err = op.admin(ctx, addArgs(wt.Path, branch)...)
 	} else {
-		var base string
-		if base, err = m.base(ctx, wt.RepoPath); err != nil {
-			return nil, nil, err
+		base := start
+		if base == "" {
+			if base, err = m.base(ctx, wt.RepoPath); err != nil {
+				return nil, nil, err
+			}
 		}
 		// --no-track: an upstream of origin/main would make the agent's
 		// plain `git push` aim at main.
