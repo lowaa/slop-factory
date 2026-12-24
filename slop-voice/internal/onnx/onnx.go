@@ -73,7 +73,9 @@ type Session struct {
 	id    uint64
 	model *Model
 
-	mu     sync.Mutex
+	// turn is held to use the rest. It isn't a mutex, as a load can take long
+	// and whoever waits for it may be cancelled.
+	turn   chan struct{}
 	in     *link // where it is loaded
 	closed bool
 }
@@ -82,7 +84,7 @@ type Session struct {
 func (e *Engine) Load(ctx context.Context, m *Model) (*Session, error) {
 	e.mu.Lock()
 	e.last++
-	s := &Session{e: e, id: e.last, model: m}
+	s := &Session{e: e, id: e.last, model: m, turn: make(chan struct{}, 1)}
 	e.mu.Unlock()
 	if _, err := s.loaded(ctx); err != nil {
 		return nil, err
@@ -117,8 +119,12 @@ func (e *Engine) Close() error {
 }
 
 func (s *Session) loaded(ctx context.Context) (*link, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	select {
+	case s.turn <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	defer func() { <-s.turn }()
 	if s.closed {
 		return nil, ErrClosed
 	}
@@ -168,8 +174,8 @@ func (s *Session) Run(ctx context.Context, inputs ...*Tensor) ([]*Tensor, error)
 
 // Close unloads the model, once its runs are done.
 func (s *Session) Close() error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.turn <- struct{}{}
+	defer func() { <-s.turn }()
 	if s.closed {
 		return nil
 	}

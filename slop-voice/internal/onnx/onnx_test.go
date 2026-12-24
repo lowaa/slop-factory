@@ -42,7 +42,10 @@ func (f *fake) Load(m *onnxhost.Model) (onnxhost.Session, error) {
 		return nil, errors.New("the model says: secret")
 	case "deadly":
 		os.Exit(3)
-	case "slow":
+	case "slow", "slow-again":
+		if filepath.Base(m.Path) == "slow-again" && !f.loadedBefore() {
+			break
+		}
 		f.stuck.Lock() // for good: nothing else loads in this process
 		say(f.dir, "loading")
 		select {}
@@ -57,6 +60,11 @@ func (f *fake) Load(m *onnxhost.Model) (onnxhost.Session, error) {
 	defer func() { _ = log.Close() }()
 	_, err = log.WriteString(filepath.Base(m.Path) + "\n")
 	return &session{dir: f.dir, model: m}, err
+}
+
+func (f *fake) loadedBefore() bool {
+	_, err := os.Stat(filepath.Join(f.dir, "loads"))
+	return err == nil
 }
 
 type session struct {
@@ -232,6 +240,24 @@ func TestALoadThatIsCancelledLeavesNoModelBehind(t *testing.T) {
 	cancel()
 	require.ErrorIs(t, <-ended, context.Canceled)
 	runs(t, r.load(t, "a"))
+}
+
+func TestACancelledCallDoesNotWaitForAnothersLoad(t *testing.T) {
+	r := newRig(t)
+	require.NoError(t, syscall.Mkfifo(filepath.Join(r.dir, "says"), 0o600))
+	s := r.load(t, "slow-again")
+	_, err := run(t.Context(), s, crash, 0)
+	require.ErrorIs(t, err, onnx.ErrCrashed)
+	loading, stop := context.WithCancel(t.Context())
+	ended := make(chan error, 1)
+	go func() { _, err := run(loading, s, 1, 1); ended <- err }()
+	assert.Equal(t, "loading", r.hears(t))
+	over, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err = run(over, s, 1, 1)
+	require.ErrorIs(t, err, context.Canceled)
+	stop()
+	require.ErrorIs(t, <-ended, context.Canceled)
 }
 
 func (r *rig) hears(t *testing.T) string {

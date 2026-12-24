@@ -99,8 +99,15 @@ func Start(o *Options) (*Process, error) {
 		return nil, fmt.Errorf("child: %w", err)
 	}
 	p.Pid, p.self = cmd.Process.Pid, cmd.Process
-	// It fails only for a child that is gone already.
-	_ = unix.Prlimit(p.Pid, unix.RLIMIT_CORE, &unix.Rlimit{}, nil)
+	// The child runs already, but has nothing to give away before we return.
+	err := unix.Prlimit(p.Pid, unix.RLIMIT_CORE, &unix.Rlimit{}, nil)
+	if err != nil && !errors.Is(err, unix.ESRCH) { // it has ended
+		p.Kill()
+		if p.Out != nil {
+			_ = p.Out.Close()
+		}
+		return nil, fmt.Errorf("child: turning core files off: %w", err)
+	}
 	return p, nil
 }
 
