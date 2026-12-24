@@ -627,8 +627,9 @@ export type CreateTicketRequest = Message<"slopbot.v1.CreateTicketRequest"> & {
   parent: string;
 
   /**
-   * Explicitly in (true) or out (false) of the team workflow; omitted uses
-   * workflow.enabled for new tickets.
+   * For the user's ticket, explicitly in (true) or out (false) of the team
+   * workflow; omitted uses workflow.enabled. An agent's ticket follows the
+   * ticket it was filed from.
    *
    * @generated from field: optional bool workflow = 16;
    */

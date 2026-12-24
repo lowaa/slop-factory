@@ -26,15 +26,15 @@ func (l *Live) DeletionSettings() []config.Setting {
 	return out
 }
 
-// WorkflowDefault is the team workflow default for new tickets, with its source.
+// WorkflowDefault is the team workflow default for new tickets the user files, with its source.
 func (l *Live) WorkflowDefault() config.Setting {
 	return setting(l.Current(), config.KeyWorkflowEnabled)
 }
 
 // OverrideSwitch overrides the switch setting expected names with value,
 // or puts the file's back when value is nil. Only the user may: the
-// settings guard what an agent could delete and which new tickets enter
-// the workflow. expected is the setting as the caller saw it; a change
+// settings guard what an agent could delete and which new tickets the user
+// files enter the workflow. expected is the setting as the caller saw it; a change
 // since is state.ErrConflict.
 func (l *Live) OverrideSwitch(ctx context.Context, by ident.Principal, expected *config.Setting, value *bool) error {
 	if !by.IsUser() {

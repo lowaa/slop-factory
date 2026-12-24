@@ -118,7 +118,7 @@ func (a *app) ticketCreateCmd() *cobra.Command {
 	f.StringVar(&in.Status, "status", "", "starting status: preparing (default) or open")
 	f.StringVar(&in.Kind, "kind", "", "team-workflow kind: epic (lead intake, default) or task (dev-ready); puts it in the workflow")
 	f.StringVar(&in.Parent, "parent", "", "parent epic ticket id for a task; puts it in the workflow")
-	f.BoolVar(&workflow, "workflow", false, "put the ticket in the team workflow (--workflow) or keep it out (--workflow=false), overriding workflow.enabled")
+	f.BoolVar(&workflow, "workflow", false, "for the user's ticket, put it in the team workflow (--workflow) or keep it out (--workflow=false), overriding workflow.enabled; an agent's ticket follows the ticket it was filed from")
 	f.BoolVar(&autoMerge, "auto-merge", false, "let the agent merge without a person (user only; default from config auto_merge_default)")
 	f.BoolVar(&in.Urgent, "urgent", false, "put it in the urgent pool (agents: only for something breaking the pipeline)")
 	f.StringVar(&in.UrgentReason, "reason", "", "why it's urgent (required for agents)")

@@ -94,9 +94,9 @@ func (c *Config) switchField(key string) *bool {
 func switchNote(key string, on bool) string {
 	if key == KeyWorkflowEnabled {
 		if on {
-			return "new tickets start in the team workflow"
+			return "new tickets the user files start in the team workflow; agent tickets follow the one they were filed from"
 		}
-		return "new tickets start outside the team workflow"
+		return "new tickets the user files start outside the team workflow; agent tickets follow the one they were filed from"
 	}
 	switch {
 	case on:

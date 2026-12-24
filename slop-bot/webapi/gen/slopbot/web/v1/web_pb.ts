@@ -284,8 +284,9 @@ export type GetDashboardResponse = Message$1<"slopbot.web.v1.GetDashboardRespons
   githubCommentAuthors: GitHubCommentAuthors[];
 
   /**
-   * Whether new tickets without an explicit workflow choice start in the team
-   * workflow, and where the value comes from.
+   * Whether new tickets the user files without an explicit workflow choice
+   * start in the team workflow, and where the value comes from. An agent's
+   * ticket follows the ticket it was filed from.
    *
    * @generated from field: slopbot.web.v1.WorkflowDefault workflow_default = 25;
    */
@@ -2213,8 +2214,9 @@ export const DeletionSettingSchema: GenMessage<DeletionSetting> = /*@__PURE__*/
   messageDesc(file_slopbot_web_v1_web, 57);
 
 /**
- * WorkflowDefault is the team workflow default for new tickets: on, a new
- * ticket without an explicit choice enters the workflow. Source is "override"
+ * WorkflowDefault is the team workflow default for new tickets the user files:
+ * on, a new user ticket without an explicit choice enters the workflow; an
+ * agent's ticket follows the ticket it was filed from. Source is "override"
  * while the Settings page's switch overrides the config file, otherwise
  * "file" or "default".
  *

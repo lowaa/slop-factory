@@ -5,7 +5,7 @@ config
 settings
   ok    user             - (the OS user)
   ok    host.name        - (the machine's hostname)
-  ok    workflow.enabled false (new tickets start outside the team workflow)
+  ok    workflow.enabled false (new tickets the user files start outside the team workflow; agent tickets follow the one they were filed from)
   ok    web.voice        - (Console offers no voice)
   ok    web.github_comment_authors - (GitHub's owners, members and collaborators)
   ok    concurrency.leads.max_active 4 (used by tickets in the team workflow)

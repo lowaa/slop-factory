@@ -247,8 +247,9 @@ export type CreateTicketRequest = Message<"slopbot.web.v1.CreateTicketRequest"> 
   needs: string[];
 
   /**
-   * Explicitly put the ticket in the team workflow (true) or keep it out
-   * (false). Omit for the workflow.enabled default.
+   * For the user's ticket, explicitly put it in the team workflow (true) or
+   * keep it out (false). Omit for the workflow.enabled default. An agent's
+   * ticket follows the ticket it was filed from.
    *
    * @generated from field: optional bool workflow = 12;
    */

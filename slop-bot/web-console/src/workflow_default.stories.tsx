@@ -11,9 +11,9 @@ const snapshot = create(GetDashboardResponseSchema, { workflowDefault: { on: fal
 export const Switch: StoryObj = {
   render: () => <Example path="/?view=settings" initial={{ state: "connected", snapshot }} />,
   play: async ({ canvas, userEvent }) => {
-    await userEvent.click(await canvas.findByRole("button", { name: /Workflow default for new tickets · Off · default/ }));
-    await expect(canvas.getByText(/A ticket explicitly put in the workflow/)).toBeVisible();
-    const toggle = canvas.getByRole("switch", { name: "Workflow default for new tickets" });
+    await userEvent.click(await canvas.findByRole("button", { name: /Workflow default for new tickets the user files · Off · default/ }));
+    await expect(canvas.getByText(/A ticket the user explicitly puts in the workflow/)).toBeVisible();
+    const toggle = canvas.getByRole("switch", { name: "Workflow default for new tickets the user files" });
     await expect(toggle).not.toBeChecked();
     await userEvent.click(toggle);
     await expect(toggle).toBeChecked();

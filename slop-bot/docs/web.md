@@ -856,17 +856,18 @@ Open skips refinement and waits for unresolved dependencies before work
 starts. Assignment to `me` schedules the ticket. Leave the assignee empty
 to keep it off the scheduler. Repository order matters on GitHub, where
 the first repository owns the issue. **Team workflow** chooses whether this
-ticket is in or out of the chart, overriding the default for new tickets; a
-ticket keeps that choice. A cancelled blocker still blocks.
+ticket is in or out of the chart, overriding the default for new tickets the
+user files; a ticket keeps that choice. A cancelled blocker still blocks.
 **Needs** says [what a host must provide](concepts.md#where-a-ticket-runs).
 Use **Hand over agent** to change a live run. The daemon checks plan
 limits, stops the outgoing worker and keeps its worktrees for the successor.
 **Settings** shows effective concurrency limits and their sources. A reset
 removes a runtime override. Raising a limit can start work immediately.
 It also has a switch for each [safe deletion setting](configuration.md#keys),
-and for the team workflow default for new tickets, saying what each does. A
-switch overrides the config file, says so, and can be put back to the file's
-value; the workflow default changes only new tickets, never an existing
+and for the team workflow default for new tickets the user files, saying what
+each does. A switch overrides the config file, says so, and can be put back to
+the file's value; the workflow default changes only new tickets the user files
+(an agent's ticket follows the ticket it was filed from), never an existing
 ticket's row, kind or stage. The kanban's refusal of a delete one of them
 guards (codes `ticket_waited_on`, `ticket_github_backed`) links here.
 
@@ -874,7 +875,7 @@ The generated management clients use the same protected Connect transport
 as reads. `ManagementService` creates and edits tickets. `TicketContextService`
 handles comments and blockers. `SchedulingService` handles assignment and
 handovers. `CapacityService` changes concurrency. `SettingsService` changes
-the safe deletion settings and the team workflow default for new tickets. `SharingService` [publishes a ticket as a GitHub
+the safe deletion settings and the team workflow default for new tickets the user files. `SharingService` [publishes a ticket as a GitHub
 issue](sharing.md): ShareTicket takes the approval that PreviewShare returned
 for the same request. Commands run as the user.
 These services omit agent credentials, raw settings, config reload,

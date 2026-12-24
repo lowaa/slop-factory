@@ -151,11 +151,11 @@ export function TicketForm({ data, detail }: { data: Snapshot; detail?: GetTicke
                 onChange={e => set({ blockers: e.target.value })} /></label>
               <label>Team workflow
                 <select value={value.workflow} onChange={e => set({ workflow: e.target.value === "in" ? "in" : e.target.value === "out" ? "out" : "default" })}>
-                  <option value="default">Default for new tickets</option>
+                  <option value="default">Default for new tickets you file</option>
                   <option value="in">In the workflow</option>
                   <option value="out">Out of the workflow</option>
                 </select>
-                <small>Applies to this ticket only. A ticket's choice wins either way.</small></label>
+                <small>Applies to the ticket you file only. A ticket's choice wins either way; an agent's ticket follows the ticket it was filed from.</small></label>
               <label><input type="checkbox" checked={value.assign} onChange={e => set({ assign: e.target.checked })} />
                 Assign to me and schedule</label>
             </>

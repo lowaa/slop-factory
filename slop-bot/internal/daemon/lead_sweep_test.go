@@ -352,3 +352,51 @@ func messageIDsOf(msgs []state.Message) []int64 {
 	}
 	return out
 }
+
+// Lead-filed children waiting for the user to accept them (autonomy off) are
+// a deliberate wait: sweeping the epic must not nudge the lead.
+func TestLeadFiledChildrenWaitingForTheUserDoNotNudgeTheLead(t *testing.T) {
+	t.Parallel()
+	p := testPaths(t)
+	d := newDaemonWithConfig(t, p, []byte("user: ada\nharnesses: {claude-code: {}}\nworkflow: {enabled: true}\n"))
+	run(t, d, p)
+	ctx := t.Context()
+	tk, err := d.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "epic"})
+	require.NoError(t, err)
+	epic := ident.TicketID(tk.ID)
+	_, err = d.tickets.ImportWorkflow(ctx, ident.UserPrincipal(), &tickets.Workflow{
+		Ticket: epic, Stage: tickets.StageLeadIntake, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic},
+	})
+	require.NoError(t, err)
+	liveAgent(t, d, p, string(epic))
+	waiting, err := d.tickets.Create(ctx, ident.AgentPrincipal("a1", epic), &tickets.NewTicket{Title: "waiting",
+		Workflow: &tickets.Workflow{Stage: tickets.StageDevReady, Parent: epic, Epic: epic,
+			Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask}}})
+	require.NoError(t, err)
+	require.Empty(t, waiting.AssigneeID)
+
+	sweeps := func() []state.Message {
+		msgs, err := d.state.Messages.Pending(ctx, state.AgentParty("a1"))
+		require.NoError(t, err)
+		var out []state.Message
+		for _, msg := range msgs {
+			if state.IsLeadSweep(&msg) {
+				out = append(out, msg)
+			}
+		}
+		return out
+	}
+	require.NoError(t, d.sweepLeads(ctx))
+	assert.Empty(t, sweeps(), "the sweep leaves a lead waiting on the user alone")
+
+	// Once another child is actually active, the sweep names only that one.
+	active, err := d.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "active",
+		Workflow: &tickets.Workflow{Stage: tickets.StageDevReady, Parent: epic, Epic: epic,
+			Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask}}})
+	require.NoError(t, err)
+	require.NoError(t, d.sweepLeads(ctx))
+	got := sweeps()
+	require.Len(t, got, 1)
+	assert.Contains(t, got[0].Body, "#"+active.ID)
+	assert.NotContains(t, got[0].Body, "#"+waiting.ID, "a waiting lead filing is not active work")
+}

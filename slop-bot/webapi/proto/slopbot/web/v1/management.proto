@@ -91,8 +91,9 @@ message CreateTicketRequest {
   bool assign = 9;
   repeated string blocked_on = 10;
   repeated string needs = 11;
-  // Explicitly put the ticket in the team workflow (true) or keep it out
-  // (false). Omit for the workflow.enabled default.
+  // For the user's ticket, explicitly put it in the team workflow (true) or
+  // keep it out (false). Omit for the workflow.enabled default. An agent's
+  // ticket follows the ticket it was filed from.
   optional bool workflow = 12;
 }
 

@@ -344,8 +344,9 @@ type GetDashboardResponse struct {
 	// Whose words written on GitHub are passed to agents: web's list first,
 	// then each repo's own.
 	GithubCommentAuthors []*GitHubCommentAuthors `protobuf:"bytes,24,rep,name=github_comment_authors,json=githubCommentAuthors,proto3" json:"github_comment_authors,omitempty"`
-	// Whether new tickets without an explicit workflow choice start in the team
-	// workflow, and where the value comes from.
+	// Whether new tickets the user files without an explicit workflow choice
+	// start in the team workflow, and where the value comes from. An agent's
+	// ticket follows the ticket it was filed from.
 	WorkflowDefault *WorkflowDefault `protobuf:"bytes,25,opt,name=workflow_default,json=workflowDefault,proto3" json:"workflow_default,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
@@ -4391,8 +4392,9 @@ func (x *DeletionSetting) GetSource() string {
 	return ""
 }
 
-// WorkflowDefault is the team workflow default for new tickets: on, a new
-// ticket without an explicit choice enters the workflow. Source is "override"
+// WorkflowDefault is the team workflow default for new tickets the user files:
+// on, a new user ticket without an explicit choice enters the workflow; an
+// agent's ticket follows the ticket it was filed from. Source is "override"
 // while the Settings page's switch overrides the config file, otherwise
 // "file" or "default".
 type WorkflowDefault struct {

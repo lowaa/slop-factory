@@ -989,8 +989,9 @@ type CreateTicketRequest struct {
 	// Team-workflow hints: epic or task, and an optional parent epic.
 	Kind   string `protobuf:"bytes,14,opt,name=kind,proto3" json:"kind,omitempty"`
 	Parent string `protobuf:"bytes,15,opt,name=parent,proto3" json:"parent,omitempty"`
-	// Explicitly in (true) or out (false) of the team workflow; omitted uses
-	// workflow.enabled for new tickets.
+	// For the user's ticket, explicitly in (true) or out (false) of the team
+	// workflow; omitted uses workflow.enabled. An agent's ticket follows the
+	// ticket it was filed from.
 	Workflow      *bool `protobuf:"varint,16,opt,name=workflow,proto3,oneof" json:"workflow,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

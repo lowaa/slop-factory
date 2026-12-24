@@ -10,7 +10,8 @@ import (
 
 // NewWorkflow is the team-workflow row for a ticket being filed, or nil when
 // the ticket starts outside the workflow. choice is the ticket's explicit
-// in/out decision; nil takes workflow.enabled, the default for new tickets.
+// in/out decision for the user's ticket; nil takes workflow.enabled, the
+// default for new tickets the user files.
 // kind and parent are workflow hints and put the ticket in the workflow even
 // when the default is off. Only the user's own tickets use the default or an
 // explicit choice: a ticket filed by an agent follows the ticket it was filed

@@ -399,8 +399,9 @@ type CreateTicketRequest struct {
 	Assign     bool                   `protobuf:"varint,9,opt,name=assign,proto3" json:"assign,omitempty"`
 	BlockedOn  []string               `protobuf:"bytes,10,rep,name=blocked_on,json=blockedOn,proto3" json:"blocked_on,omitempty"`
 	Needs      []string               `protobuf:"bytes,11,rep,name=needs,proto3" json:"needs,omitempty"`
-	// Explicitly put the ticket in the team workflow (true) or keep it out
-	// (false). Omit for the workflow.enabled default.
+	// For the user's ticket, explicitly put it in the team workflow (true) or
+	// keep it out (false). Omit for the workflow.enabled default. An agent's
+	// ticket follows the ticket it was filed from.
 	Workflow      *bool `protobuf:"varint,12,opt,name=workflow,proto3,oneof" json:"workflow,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

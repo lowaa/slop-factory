@@ -91,7 +91,7 @@ $ slop-bot status
       "key": "workflow.enabled",
       "value": "false",
       "source": "default",
-      "note": "new tickets start outside the team workflow"
+      "note": "new tickets the user files start outside the team workflow; agent tickets follow the one they were filed from"
     },
     {
       "key": "web.enabled",
@@ -866,7 +866,7 @@ $ slop-bot status
       "key": "workflow.enabled",
       "value": "false",
       "source": "default",
-      "note": "new tickets start outside the team workflow"
+      "note": "new tickets the user files start outside the team workflow; agent tickets follow the one they were filed from"
     },
     {
       "key": "web.enabled",

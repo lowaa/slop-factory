@@ -298,9 +298,10 @@ type NewTicket struct {
 	// workflow.enabled is off.
 	Kind   string `json:"kind,omitempty"`
 	Parent string `json:"parent,omitempty"`
-	// Workflow explicitly puts the ticket in the team workflow (true) or
-	// keeps it out (false). Omitted takes workflow.enabled, the default for
-	// new tickets.
+	// For the user's ticket, Workflow explicitly puts the ticket in the team
+	// workflow (true) or keeps it out (false). Omitted takes workflow.enabled,
+	// the default for new tickets the user files. An agent's ticket follows
+	// the ticket it was filed from.
 	Workflow *bool `json:"workflow,omitempty"`
 }
 

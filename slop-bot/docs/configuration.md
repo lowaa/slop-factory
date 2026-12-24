@@ -43,8 +43,9 @@ file's.
 
 The two safe deletion settings, `ticketing.safe_linked_ticket_deletion` and
 `ticketing.safe_github_backed_ticket_deletion`, and the team workflow
-default, `workflow.enabled`, have a switch each on the web interface's
-Settings page (`/?view=settings`). A switch overrides the file the same
+default, `workflow.enabled` (the default for new tickets the user files; an
+agent's ticket follows the one it was filed from), have a switch each on the web
+interface's Settings page (`/?view=settings`). A switch overrides the file the same
 way, kept in `state.db`; the page shows which value is an override, and
 puts it back to the file's on request. Only you change them: agents have
 no way to.
@@ -65,7 +66,7 @@ applies these keys while it runs:
 | `host` | Tickets waiting for what the host now provides may start. One an agent already works stays with it. |
 | `ticketing.safe_linked_ticket_deletion` | The next delete goes by the new value. A switch on the Settings page stays over it. |
 | `ticketing.safe_github_backed_ticket_deletion` | The same. |
-| `workflow.enabled` | New tickets filed without an explicit in/out choice start in the team workflow (on) or outside it (off). Existing tickets keep their workflow row and kind. A switch on the Settings page stays over it. |
+| `workflow.enabled` | New tickets the user files without an explicit in/out choice start in the team workflow (on) or outside it (off); an agent's ticket follows the ticket it was filed from. Existing tickets keep their workflow row and kind. A switch on the Settings page stays over it. |
 | `web.github_comment_authors` | The next comment read from GitHub goes by the new list. So does a change to `repos[].github_comment_authors`, which isn't a change to the repo: agents working in it don't hold the reload up, and with `ticketing.system: github` it needs no restart. |
 
 A reload is refused, and nothing of it is applied, when it would:
@@ -166,7 +167,7 @@ Durations are Go duration strings: `15m`, `24h`, `720h`.
 | `artifacts.max_bytes` | positive integer | `134217728` (128 MiB) | Maximum bytes in one upload. Restart to change. |
 | `artifacts.total_bytes` | positive integer | `10737418240` (10 GiB) | Combined payload limit for published files, attachments and kanban images, including uploads in progress. At most 100,000 objects, including empty files. Lowering the limit preserves existing files. Restart to change. |
 | `doctor.require` | list of strings | empty | Binaries your workflow needs on `PATH` (`gh`, linters). slop-bot doesn't use them, but its agents will; `doctor` fails when one is missing. Entries must not be blank. |
-| `workflow.enabled` | bool | `false` | Default for newly filed tickets: `true` puts a new ticket without an explicit in/out choice in the team workflow (lead/dev/reviewer hand-offs and stages), `false` keeps it out. A ticket's explicit choice wins either way, existing tickets keep their row and kind, and a Settings-page switch overrides the file. |
+| `workflow.enabled` | bool | `false` | Default for new tickets the user files: `true` puts a new ticket the user files without an explicit in/out choice in the team workflow (lead/dev/reviewer hand-offs and stages), `false` keeps it out; an agent's ticket follows the ticket it was filed from. A ticket's explicit choice wins either way, existing tickets keep their row and kind, and a Settings-page switch overrides the file. |
 | `workflow.lead_instructions` | string | blank: built-in | Extra instructions appended to the lead role's briefing. |
 | `workflow.dev_instructions` | string | blank: built-in | Extra instructions appended to the dev role's briefing. |
 | `workflow.review_instructions` | string | blank: built-in | Extra instructions appended to the reviewer role's briefing. |

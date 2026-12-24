@@ -37,11 +37,11 @@ func TestTheWorkflowDefaultIsANoteSettingAndOverride(t *testing.T) {
 	t.Parallel()
 	c, err := parse(t, "")
 	require.NoError(t, err)
-	assert.Equal(t, Setting{Key: KeyWorkflowEnabled, Value: "false", Source: FromDefault, Note: "new tickets start outside the team workflow"}, setting(c, KeyWorkflowEnabled))
+	assert.Equal(t, Setting{Key: KeyWorkflowEnabled, Value: "false", Source: FromDefault, Note: "new tickets the user files start outside the team workflow; agent tickets follow the one they were filed from"}, setting(c, KeyWorkflowEnabled))
 
 	on, err := parse(t, "workflow: {enabled: true}\n")
 	require.NoError(t, err)
-	assert.Equal(t, Setting{Key: KeyWorkflowEnabled, Value: "true", Source: FromFile, Note: "new tickets start in the team workflow"}, setting(on, KeyWorkflowEnabled))
+	assert.Equal(t, Setting{Key: KeyWorkflowEnabled, Value: "true", Source: FromFile, Note: "new tickets the user files start in the team workflow; agent tickets follow the one they were filed from"}, setting(on, KeyWorkflowEnabled))
 	o, err := on.WithSwitchOverrides(map[string]bool{KeyWorkflowEnabled: false})
 	require.NoError(t, err)
 	assert.False(t, o.Workflow.Enabled)
