@@ -317,6 +317,15 @@ func (m *Manager) failStart(ctx context.Context, id ident.AgentID, t *tickets.Ti
 		})
 		return
 	}
+	if errors.Is(cause, tickets.ErrBlocked) {
+		// A blocker arrived while it started. Nothing in the ticket is wrong:
+		// it waits, and starts afresh once it is unblocked.
+		m.releaseRecord(ctx, a, "the ticket became blocked while it started")
+		if _, err := m.opts.Tickets.Release(ctx, ident.UserPrincipal(), t.ID, m.opts.Machine); err != nil {
+			m.opts.Logger.Warn("agents: releasing a blocked ticket's claim", "ticket", t.ID, "err", err)
+		}
+		return
+	}
 	m.releaseRecord(ctx, a, "failed to start: "+cause.Error())
 	_ = m.misconfigure(ctx, t, fmt.Errorf("its agent failed to start: %w", cause))
 }

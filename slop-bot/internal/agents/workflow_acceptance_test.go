@@ -3,6 +3,7 @@ package agents_test
 import (
 	"context"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -354,6 +355,41 @@ func TestBlockedWorkflowTaskDoesNotSpawnOrAdvance(t *testing.T) {
 	_, err = f.tickets.RemoveBlocker(ctx, ident.UserPrincipal(), tk.ID, blocker.ID)
 	require.NoError(t, err)
 	f.mgr.Kick()
+	f.await(agents.EventSpawned, heldFor(tk.ID))
+	f.mgr.WaitStarts()
+	assert.Equal(t, tickets.StatusInProgress, f.ticket(tk.ID).Status)
+}
+
+// The workflow can be attached to a blocked ticket whose agent is already
+// starting. The start is refused, but nothing in the ticket is wrong: it
+// waits, and starts once it is unblocked.
+func TestATicketBlockedAsItStartsWaitsForItsBlocker(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, roleCfg)
+	ctx := f.ctx()
+	user := ident.UserPrincipal()
+	blocker := f.unassigned("blocker")
+	var once sync.Once
+	f.wts.mu.Lock()
+	f.wts.beforeCreate = func(context.Context) error {
+		once.Do(func() {
+			f.importWorkflow(ctx, &tickets.Workflow{Ticket: "2", Stage: tickets.StageDevReady, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask}})
+		})
+		return nil
+	}
+	f.wts.mu.Unlock()
+	tk, err := f.tickets.Create(ctx, user, &tickets.NewTicket{
+		Title: "t", Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusPreparing, BlockedOn: []ident.TicketID{blocker.ID},
+	})
+	require.NoError(t, err)
+	require.Equal(t, ident.TicketID("2"), tk.ID)
+	f.await(agents.EventSpawnFailed, heldFor(tk.ID))
+	f.mgr.WaitStarts()
+	assert.Equal(t, tickets.StatusPreparing, f.ticket(tk.ID).Status)
+	assert.Empty(t, f.ticket(tk.ID).ClaimedBy, "another host may start it")
+
+	_, err = f.tickets.RemoveBlocker(ctx, user, tk.ID, blocker.ID)
+	require.NoError(t, err)
 	f.await(agents.EventSpawned, heldFor(tk.ID))
 	f.mgr.WaitStarts()
 	assert.Equal(t, tickets.StatusInProgress, f.ticket(tk.ID).Status)
