@@ -328,6 +328,23 @@ plain `gpu` is refused.
 A card that isn't there is an error, and so is an engine that ends up on
 another card or the CPU. Nothing falls back to the CPU.
 
+### Engines
+
+Models here run in a process of their own, so that one that crashes fails
+the call it was on and no more: it is started again for the next. An engine
+is built from this repo, with Go, a C compiler and curl:
+
+```sh
+slop-voice/engines/onnx.sh    # ONNX Runtime, for models in that format
+```
+
+It goes in `~/.local/share/slop-voice/engines` (under `$XDG_DATA_HOME` if that
+is set). No adapter uses it yet.
+
+ONNX Runtime is pinned at 1.28.0. Its later builds for Linux report usage to
+Microsoft unless told not to. Slop Voice tells it not to in any case, and a
+test checks that it opens no connection and writes no file.
+
 ## What leaves this machine
 
 Nothing, unless you say so twice: `local_only: false`, and
@@ -409,7 +426,13 @@ To add an adapter, implement the interface, and register it in
 that runs a model here has a `Load`, which gets the checked files and the
 card's PCI address, and says where it really runs. A native engine can crash
 its whole process on a bad model or when memory runs out, which no reload
-could survive, so run it in a child process.
+could survive, so run it in a child process: `internal/child` starts one that ends
+with the service, and `internal/onnx` runs an ONNX model in one. Give each
+provider an engine of its own, so that one crashing on a new model leaves the
+others alone.
+
+`SLOP_VOICE_REAL_ONNX=<directory>` runs the tests of the ONNX engine that need
+the library, from where `engines/onnx.sh <directory>` put it. CI sets it too.
 
 `internal/speechtest` is a stub speech server for tests, `internal/modeltest`
 made-up models and an engine for them, and `internal/pitest` a stand-in for pi
