@@ -375,7 +375,13 @@ type TicketChange struct {
 	// WithChildren is the caller's explicit choice to cancel an epic's open
 	// children too; it is never implied.
 	WithChildren bool
-	Agent        *AgentSpec
+	// Dependents is the caller's explicit choice about the unfinished
+	// tickets waiting on the one it cancels: without it such a change is
+	// refused with a DependentsError. It goes only with cancelling. It is
+	// left out of a request's digest when unset, so a write journalled
+	// before there were decisions still matches when it is sent again.
+	Dependents *DependentsDecision `json:",omitempty"`
+	Agent      *AgentSpec
 	// AutoMerge is user-only: an agent passing it at all is refused, even on
 	// its own ticket and even to the value it has.
 	AutoMerge *bool

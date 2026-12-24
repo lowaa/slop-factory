@@ -3,6 +3,9 @@ package control
 import (
 	"encoding/json"
 	"net/http"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	pb "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/v1"
 )
 
 // Headers the CLI and the daemon exchange.
@@ -29,6 +32,9 @@ type ErrorBody struct {
 	// call itself.
 	Code      string `json:"code,omitempty"`
 	RequestID string `json:"request_id,omitempty"`
+	// Dependents is what waits on a ticket whose cancellation needs a
+	// decision about them.
+	Dependents *api.CancelDependents `json:"dependents,omitempty"`
 }
 
 // WriteJSON writes v with status.
@@ -41,7 +47,7 @@ func WriteJSON(w http.ResponseWriter, status int, v any) {
 // writeRefusal answers r with a refusal, as the kind of call r is expects.
 func writeRefusal(w http.ResponseWriter, r *http.Request, ec *ErrorCode, message, requestID string) {
 	if isRPC(r) {
-		_ = rpcErrors.Write(w, r, rpcError(ec, message, requestID))
+		_ = rpcErrors.Write(w, r, rpcError(&pb.ErrorDetail{Code: ec.Code, RequestId: requestID}, ec, message))
 		return
 	}
 	writeError(w, ec, message, requestID)

@@ -14,6 +14,7 @@ package conformance
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -92,6 +93,35 @@ func RunSharing(t *testing.T, nb NewBackend) {
 func RunReleases(t *testing.T, nb NewBackend) {
 	t.Helper()
 	run(t, nb, releaseTests)
+}
+
+// RunDependents runs the contract of cancelling a ticket others wait on, each
+// case with the ticket outside the team workflow and in it. It is apart from
+// Run only because a server built before that took a decision is still held to
+// the rest; every system in this repo runs it.
+func RunDependents(t *testing.T, nb NewBackend) {
+	t.Helper()
+	for _, tc := range dependentsTests {
+		inBothModes(t, nb, tc.name, tc.run)
+	}
+	run(t, nb, epicDependentsTests)
+}
+
+// RunDependentsRetried is RunDependents for a system that does a write sent
+// again under its request id once (tickets.WithRequestID).
+func RunDependentsRetried(t *testing.T, nb NewBackend) {
+	t.Helper()
+	inBothModes(t, nb, "SentAgainIsDoneOnce", (*cancelFixture).sentAgain)
+}
+
+func inBothModes(t *testing.T, nb NewBackend, name string, run func(*cancelFixture)) {
+	t.Helper()
+	for _, m := range cancelModes {
+		t.Run("Dependents/workflow="+m.name+"/"+name, func(t *testing.T) {
+			t.Parallel()
+			run(&cancelFixture{fixture: newFixture(t, nb), mode: m})
+		})
+	}
 }
 
 func run(t *testing.T, nb NewBackend, groups ...[]test) {
@@ -191,7 +221,8 @@ var pathFromOpen = map[tickets.Status][]tickets.Status{
 	tickets.StatusCancelled:     {tickets.StatusCancelled},
 }
 
-// reach has the user move the ticket to status, by way of open.
+// reach has the user move the ticket to status, by way of open, keeping what
+// waits on it blocked.
 func (f *fixture) reach(id ident.TicketID, status tickets.Status) {
 	f.t.Helper()
 	if f.get(id).Status != tickets.StatusOpen {
@@ -200,6 +231,11 @@ func (f *fixture) reach(id ident.TicketID, status tickets.Status) {
 	}
 	for _, s := range pathFromOpen[status] {
 		_, err := f.setStatus(user, id, s)
+		if errors.Is(err, tickets.ErrNeedsDependentsDecision) {
+			// Asked for only when it is: a server from before there were
+			// decisions takes none.
+			_, err = f.sys.Update(f.ctx, user, id, &tickets.TicketChange{Status: &s, Dependents: keepBlocked()})
+		}
 		require.NoError(f.t, err, "moving %s to %s", id, s)
 	}
 }

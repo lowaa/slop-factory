@@ -23,7 +23,9 @@ Ticket statuses:
 
 Being blocked is not a status: it is a ticket with open blockers. Blockers
 gate the work, not the refinement, so a blocked `preparing` ticket still
-gets an agent, and a blocked `open` one waits.
+gets an agent, and a blocked `open` one waits. A cancelled blocker still
+blocks: see [cancelling a ticket others wait
+on](#cancelling-a-ticket-others-wait-on).
 
 A ticket gets an agent when it is `preparing` or `open`, assigned to the
 configured `user`, not blocked (if `open`), has no live agent, and needs
@@ -1146,6 +1148,43 @@ so an agent can't start on a harness while it is being removed.
 `slop-bot harness list` shows each harness as the daemon runs it (loaded or
 why not, driver, model, default, agents, plan-limit hold) beside doctor's
 checks of it, and marks what the file changes until the next reload.
+
+### Cancelling a ticket others wait on
+
+A cancelled ticket still blocks those that wait on it, as what they need was
+not done. So cancelling one that unfinished tickets wait on is refused, with
+nothing changed, until whoever cancels it says what they do:
+
+- **leave them waiting** (`--keep-blocked`), on purpose
+- **lift this blocker** (`--unblock-dependents`), and no other they have
+- **wait on another ticket instead** (`--replace-with <id>`), such as the one
+  that supersedes it. It may be done already, but not cancelled, and it can't
+  wait on them itself.
+
+The choice and the cancellation are one change: both happen or neither does. A
+ticket freed by it starts once, and one moved to a replacement doesn't start
+in between. An agent may lift only blockers it added, so it may be offered
+only the first. The rule is the same with the [team workflow](team_workflow.md)
+on and off, for `ticket cancel`, `ticket set --status cancelled`, the MCP tools
+and the web pages. It is apart from `--with-children`: an epic cancelled with
+its children asks about the tickets outside it that wait on any of them.
+
+One command can cancel and edit other fields. In the team workflow those are
+written first, so a ticket that starts to wait at that very moment can refuse
+the cancellation with the edit already saved. The refusal says so.
+
+A cancelled ticket that unfinished ones still wait on is under "Needs
+attention", with their ids, until it is settled or none of them is left. That
+includes those you left waiting, those from before slop-bot asked, and an
+issue closed as not planned on GitHub, which slop-bot can't refuse. Cancel it
+again with `--unblock-dependents` or `--replace-with`, use **Settle** on the
+web page, or lift one with `slop-bot ticket unblock <id> --on <cancelled>`.
+
+Hosts that share a ticket server share this too. [Upgrade the server
+first](slop_tickets.md#upgrades): an older one refuses a choice, and says so.
+A host still on an older slop-bot is refused such a cancellation by a newer
+server and can't choose: unblock the waiting tickets there first, or cancel
+from an upgraded host.
 
 ### Putting a filing off
 

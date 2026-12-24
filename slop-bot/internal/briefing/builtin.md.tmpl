@@ -137,6 +137,10 @@ Repos on this machine (the repo lookup):
   accept them.{{end}}
 - Blockers: if your ticket needs another done first, `{{.CLI}} ticket block
   {{.Ticket.ID}} --on <other>`. You may remove only blockers you added.
+- Cancelling a ticket others wait on is refused until you say what they do:
+  `--replace-with <id>` when another ticket supersedes it, `--unblock-dependents`
+  when they no longer need it, `--keep-blocked` only to hold them on purpose
+  (the user is shown it).
 - Urgent: {{if .AgentsMaySetUrgent -}}
   mark a ticket you file urgent (`--urgent --reason "..."`) **only for
   something breaking the pipeline**: a red main branch, a broken build.

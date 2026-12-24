@@ -78,15 +78,140 @@ func (x *ErrorDetail) GetRequestId() string {
 	return ""
 }
 
+// CancelDependents goes with a "needs_dependents_decision" refusal, as a
+// detail of its own (the kit's ErrorDetail has other fields after these): the unfinished tickets waiting on one that was to be
+// cancelled, and the choices the caller may make about them.
+type CancelDependents struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Ticket        string                 `protobuf:"bytes,1,opt,name=ticket,proto3" json:"ticket,omitempty"`
+	Dependents    []*Dependent           `protobuf:"bytes,2,rep,name=dependents,proto3" json:"dependents,omitempty"`
+	Choices       []string               `protobuf:"bytes,3,rep,name=choices,proto3" json:"choices,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CancelDependents) Reset() {
+	*x = CancelDependents{}
+	mi := &file_sloptickets_v1_error_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CancelDependents) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CancelDependents) ProtoMessage() {}
+
+func (x *CancelDependents) ProtoReflect() protoreflect.Message {
+	mi := &file_sloptickets_v1_error_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CancelDependents.ProtoReflect.Descriptor instead.
+func (*CancelDependents) Descriptor() ([]byte, []int) {
+	return file_sloptickets_v1_error_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *CancelDependents) GetTicket() string {
+	if x != nil {
+		return x.Ticket
+	}
+	return ""
+}
+
+func (x *CancelDependents) GetDependents() []*Dependent {
+	if x != nil {
+		return x.Dependents
+	}
+	return nil
+}
+
+func (x *CancelDependents) GetChoices() []string {
+	if x != nil {
+		return x.Choices
+	}
+	return nil
+}
+
+type Dependent struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Ticket *TicketRef             `protobuf:"bytes,1,opt,name=ticket,proto3" json:"ticket,omitempty"`
+	// The cancelled ticket or, cancelling an epic, a child of it.
+	WaitsOn       string `protobuf:"bytes,2,opt,name=waits_on,json=waitsOn,proto3" json:"waits_on,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Dependent) Reset() {
+	*x = Dependent{}
+	mi := &file_sloptickets_v1_error_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Dependent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Dependent) ProtoMessage() {}
+
+func (x *Dependent) ProtoReflect() protoreflect.Message {
+	mi := &file_sloptickets_v1_error_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Dependent.ProtoReflect.Descriptor instead.
+func (*Dependent) Descriptor() ([]byte, []int) {
+	return file_sloptickets_v1_error_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *Dependent) GetTicket() *TicketRef {
+	if x != nil {
+		return x.Ticket
+	}
+	return nil
+}
+
+func (x *Dependent) GetWaitsOn() string {
+	if x != nil {
+		return x.WaitsOn
+	}
+	return ""
+}
+
 var File_sloptickets_v1_error_proto protoreflect.FileDescriptor
 
 const file_sloptickets_v1_error_proto_rawDesc = "" +
 	"\n" +
-	"\x1asloptickets/v1/error.proto\x12\x0esloptickets.v1\"@\n" +
+	"\x1asloptickets/v1/error.proto\x12\x0esloptickets.v1\x1a\x1csloptickets/v1/tickets.proto\"@\n" +
 	"\vErrorDetail\x12\x12\n" +
 	"\x04code\x18\x01 \x01(\tR\x04code\x12\x1d\n" +
 	"\n" +
-	"request_id\x18\x02 \x01(\tR\trequestIdBNZLgithub.com/lowaa/slop-factory/ticketing/api/gen/sloptickets/v1;slopticketsv1b\x06proto3"
+	"request_id\x18\x02 \x01(\tR\trequestId\"\x7f\n" +
+	"\x10CancelDependents\x12\x16\n" +
+	"\x06ticket\x18\x01 \x01(\tR\x06ticket\x129\n" +
+	"\n" +
+	"dependents\x18\x02 \x03(\v2\x19.sloptickets.v1.DependentR\n" +
+	"dependents\x12\x18\n" +
+	"\achoices\x18\x03 \x03(\tR\achoices\"Y\n" +
+	"\tDependent\x121\n" +
+	"\x06ticket\x18\x01 \x01(\v2\x19.sloptickets.v1.TicketRefR\x06ticket\x12\x19\n" +
+	"\bwaits_on\x18\x02 \x01(\tR\awaitsOnBNZLgithub.com/lowaa/slop-factory/ticketing/api/gen/sloptickets/v1;slopticketsv1b\x06proto3"
 
 var (
 	file_sloptickets_v1_error_proto_rawDescOnce sync.Once
@@ -100,16 +225,21 @@ func file_sloptickets_v1_error_proto_rawDescGZIP() []byte {
 	return file_sloptickets_v1_error_proto_rawDescData
 }
 
-var file_sloptickets_v1_error_proto_msgTypes = make([]protoimpl.MessageInfo, 1)
+var file_sloptickets_v1_error_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
 var file_sloptickets_v1_error_proto_goTypes = []any{
-	(*ErrorDetail)(nil), // 0: sloptickets.v1.ErrorDetail
+	(*ErrorDetail)(nil),      // 0: sloptickets.v1.ErrorDetail
+	(*CancelDependents)(nil), // 1: sloptickets.v1.CancelDependents
+	(*Dependent)(nil),        // 2: sloptickets.v1.Dependent
+	(*TicketRef)(nil),        // 3: sloptickets.v1.TicketRef
 }
 var file_sloptickets_v1_error_proto_depIdxs = []int32{
-	0, // [0:0] is the sub-list for method output_type
-	0, // [0:0] is the sub-list for method input_type
-	0, // [0:0] is the sub-list for extension type_name
-	0, // [0:0] is the sub-list for extension extendee
-	0, // [0:0] is the sub-list for field type_name
+	2, // 0: sloptickets.v1.CancelDependents.dependents:type_name -> sloptickets.v1.Dependent
+	3, // 1: sloptickets.v1.Dependent.ticket:type_name -> sloptickets.v1.TicketRef
+	2, // [2:2] is the sub-list for method output_type
+	2, // [2:2] is the sub-list for method input_type
+	2, // [2:2] is the sub-list for extension type_name
+	2, // [2:2] is the sub-list for extension extendee
+	0, // [0:2] is the sub-list for field type_name
 }
 
 func init() { file_sloptickets_v1_error_proto_init() }
@@ -117,13 +247,14 @@ func file_sloptickets_v1_error_proto_init() {
 	if File_sloptickets_v1_error_proto != nil {
 		return
 	}
+	file_sloptickets_v1_tickets_proto_init()
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_sloptickets_v1_error_proto_rawDesc), len(file_sloptickets_v1_error_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   1,
+			NumMessages:   3,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

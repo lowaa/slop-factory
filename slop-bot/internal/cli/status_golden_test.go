@@ -40,7 +40,7 @@ func TestStatusGolden(t *testing.T) {
 			{ID: "t4-dddddd", Ticket: "4", Title: "Fresh", TicketStatus: "open", State: "starting", Since: now,
 				Harness: "pi", Pool: "urgent"},
 		},
-		Attention: &api.Attention{Count: 7, UnreadCount: 30, Items: []api.AttentionItem{
+		Attention: &api.Attention{Count: 8, UnreadCount: 30, Items: []api.AttentionItem{
 			{Kind: "question", Count: 1, Agent: "t1-aaaaaa", Ticket: "1", Ask: 5, Text: "Which login provider?\nGoogle or email."},
 			{Kind: "permission", Count: 1, Agent: "t1-aaaaaa", Ticket: "1", Ask: 6, Text: "permission to run Bash"},
 			{Kind: "discussion", Count: 1, Ticket: "3", Text: "Drop the legacy table"},
@@ -48,6 +48,7 @@ func TestStatusGolden(t *testing.T) {
 			{Kind: "stalled", Count: 1, Agent: "t1-aaaaaa", Ticket: "1", Messages: []int64{40, 41},
 				Text: "agent t1-aaaaaa (ticket 1) keeps stopping without saying why: it's stalled."},
 			{Kind: "unassigned", Count: 1, Ticket: "9", Text: "Follow up the flaky test"},
+			{Kind: "cancelled_blocker", Count: 1, Ticket: "12", Text: "Move the parser", Dependents: []string{"13", "14"}},
 			{Kind: "doctor", Count: 1, Check: "harness codex, signed in", Text: "not signed in: Not logged in"},
 		}, Unread: []api.AttentionItem{
 			{Kind: "message", Count: 25, Agent: "t4-dddddd", Ticket: "4", Text: "agent t4-dddddd (ticket 4) keeps stopping without saying why: it's stalled."},

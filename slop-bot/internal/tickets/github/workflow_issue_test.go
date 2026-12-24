@@ -125,6 +125,7 @@ func TestWorkflowIssueChangeErrorPathsAndCancelledStage(t *testing.T) {
 	// fails the check in markIssueDone.
 	cancelledIssue := a
 	cancelledIssue.State, cancelledIssue.Reason = "closed", "not_planned"
+	f.reply("GET "+left+"/42"+blocking, []issue{})
 	f.reply("PATCH "+left+"/42", cancelledIssue)
 	res, err := s.ChangeWorkflow(ctx, ident.UserPrincipal(), "alpha:42", &tickets.WorkflowChange{
 		Event: tickets.WorkflowCancel{WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorUser}}, WithChildren: true},
