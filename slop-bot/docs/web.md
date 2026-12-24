@@ -855,7 +855,9 @@ Use **New ticket** in Dashboard or Work. Preparing requests refinement.
 Open skips refinement and waits for unresolved dependencies before work
 starts. Assignment to `me` schedules the ticket. Leave the assignee empty
 to keep it off the scheduler. Repository order matters on GitHub, where
-the first repository owns the issue. A cancelled blocker still blocks.
+the first repository owns the issue. A cancelled blocker still blocks, so
+changing a ticket's status to cancelled asks [what the tickets that wait on
+it do](concepts.md#cancelling-a-ticket-others-wait-on), as the Kanban does.
 **Needs** says [what a host must provide](concepts.md#where-a-ticket-runs).
 Use **Hand over agent** to change a live run. The daemon checks plan
 limits, stops the outgoing worker and keeps its worktrees for the successor.

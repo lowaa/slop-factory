@@ -79,6 +79,10 @@ checkbox listing them in the web edit dialog, the same field in the MCP tool
 and the Connect management API. The open children are cancelled too, even
 when a child has no workflow row.
 
+Tickets outside the epic may wait on it or on its children. As for any
+ticket, cancelling then also needs [a choice about
+them](concepts.md#cancelling-a-ticket-others-wait-on), made once for them all.
+
 A human comment or ticket edit through the API/UI/CLI is delivered to the
 ticket's owner: the lead for an epic, the dev for a task — never the
 reviewer. If the owner is parked or idle it is woken with `slop-bot tell`;

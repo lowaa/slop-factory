@@ -145,7 +145,7 @@ func TestADependentLeftWaitingStartsOnceWhenItIsUnblocked(t *testing.T) {
 	t.Parallel()
 	inBothModes(t, func(t *testing.T, e *e2e) {
 		first, second := e.file("first"), e.file("second")
-		waiting := e.h.ticket(t, "ticket", "create", "--title", "held work", "--assign", "--blocked-on", first, "--blocked-on", second).ID
+		waiting := e.h.ticket(t, "ticket", "create", "--title", "held work", "--status", "open", "--assign", "--blocked-on", first, "--blocked-on", second).ID
 
 		e.h.ok(t, "ticket", "cancel", first, "--keep-blocked")
 		assert.ElementsMatch(t, []string{first, second}, e.blockers(waiting))
@@ -211,7 +211,7 @@ func TestADependentMovedToAReplacementWaitsForIt(t *testing.T) {
 	t.Parallel()
 	inBothModes(t, func(t *testing.T, e *e2e) {
 		before, instead := e.file("superseded"), e.file("its replacement")
-		waiting := e.h.ticket(t, "ticket", "create", "--title", "held work", "--assign", "--blocked-on", before).ID
+		waiting := e.h.ticket(t, "ticket", "create", "--title", "held work", "--status", "open", "--assign", "--blocked-on", before).ID
 
 		e.h.ok(t, "ticket", "set", before, "--status", "cancelled", "--replace-with", instead)
 		assert.Equal(t, "cancelled", e.statusOf(before))
