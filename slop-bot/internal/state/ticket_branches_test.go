@@ -118,3 +118,24 @@ func TestTheUpgradeRecordsTheBranchesThisHostsWorktreesAreOn(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, ok, "a ticket this host never worked takes its store's names")
 }
+
+func TestRecordingNoBranchRecordsNothing(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	require.NoError(t, f.TicketBranches.Record(ctx, "3", "app", "", state.HowCut))
+	got, err := f.TicketBranches.Of(ctx, "3")
+	require.NoError(t, err)
+	assert.Empty(t, got, "a worktree on no branch says nothing of which are the ticket's")
+}
+
+func TestAWorktreeOfNoAgentRecordsNoBranch(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	err := f.Agents.AddWorktree(ctx, "ghost", &state.Worktree{Repo: "app", Path: "/w/x", Branch: "b"})
+	require.Error(t, err)
+	got, err := f.TicketBranches.Of(ctx, "3")
+	require.NoError(t, err)
+	assert.Empty(t, got)
+}

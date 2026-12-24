@@ -2,6 +2,7 @@ package agents
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -249,4 +250,23 @@ type prefixOnly struct{ Worktrees }
 
 func (prefixOnly) Prefix(_ context.Context, ticket ident.TicketID) (string, error) {
 	return worktree.TicketBranches("", ticket), nil
+}
+
+// failingPrefix can't name a ticket's branches.
+type failingPrefix struct{ Worktrees }
+
+func (failingPrefix) Prefix(context.Context, ident.TicketID) (string, error) {
+	return "", errors.New("the names store is down")
+}
+
+// The briefing tells the agent which branches are its ticket's, so one that
+// can't be named isn't rendered without them.
+func TestAWorkspaceWithoutBranchNamesIsNotBuilt(t *testing.T) {
+	t.Parallel()
+	m := storedAgent(t).mgr()
+	m.opts.Paths = pathstest.Linux(t, t.TempDir(), "/tmp")
+	m.opts.Worktrees = failingPrefix{}
+
+	_, _, err := m.workspace(&workspaceArgs{id: "a9", ticket: &tickets.Ticket{ID: "9", Repos: []string{"app"}}})
+	require.ErrorContains(t, err, "the names store is down")
 }

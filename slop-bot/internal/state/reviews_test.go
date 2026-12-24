@@ -60,3 +60,98 @@ func TestReviewsRefuseWhatNoForgeReports(t *testing.T) {
 		assert.Error(t, f.Reviews.Put(ctx, &r), name)
 	}
 }
+
+func putUnverified(t *testing.T, f *fixture, r state.Review) {
+	t.Helper()
+	require.NoError(t, f.Reviews.Put(context.Background(), &r))
+	require.NoError(t, f.exec(t, "UPDATE reviews SET verified = 0 WHERE ticket_id = ? AND repo = ?", string(r.Ticket), r.Repo))
+}
+
+func TestUnverifiedReviewsAreThoseLinkedWithoutEvidence(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	putUnverified(t, f, state.Review{Ticket: "8", Repo: "app", URL: "https://f/app/4", Number: 4, State: "open", Branch: "c"})
+	putUnverified(t, f, state.Review{Ticket: "7", Repo: "lib", URL: "https://f/lib/1", Number: 1, State: "open", Branch: "b"})
+	require.NoError(t, f.Reviews.Put(ctx, &state.Review{Ticket: "7", Repo: "app", URL: "https://f/app/3", Number: 3, State: "open", Branch: "b", Verified: true}))
+
+	got, err := f.Reviews.Unverified(ctx)
+	require.NoError(t, err)
+	require.Len(t, got, 2, "a verified link isn't among them")
+	assert.Equal(t, "https://f/lib/1", got[0].URL, "by ticket then repo")
+	assert.Equal(t, "https://f/app/4", got[1].URL)
+	assert.False(t, got[0].Verified)
+}
+
+func TestDroppingAReviewKeepsItAmongTheDroppedWithWhy(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	r := state.Review{Ticket: "7", Repo: "app", URL: "https://f/app/3", Number: 3, State: "open", Branch: "other"}
+	putUnverified(t, f, r)
+
+	dropped, err := f.Reviews.Drop(ctx, &r, "it merges another ticket's branch")
+	require.NoError(t, err)
+	assert.True(t, dropped)
+	left, err := f.Reviews.ForTicket(ctx, "7")
+	require.NoError(t, err)
+	assert.Empty(t, left)
+
+	f.clock.Advance(time.Hour)
+	putUnverified(t, f, r)
+	dropped, err = f.Reviews.Drop(ctx, &r, "still not its branch")
+	require.NoError(t, err)
+	assert.True(t, dropped)
+
+	got, err := f.Reviews.Dropped(ctx)
+	require.NoError(t, err)
+	require.Len(t, got, 1, "dropping the same link again updates the record")
+	assert.Equal(t, state.Review{Ticket: "7", Repo: "app", URL: "https://f/app/3", Number: 3, Branch: "other"}, got[0].Review)
+	assert.Equal(t, "still not its branch", got[0].Why)
+	assert.Equal(t, t0.Add(time.Hour), got[0].DroppedAt)
+}
+
+// A link verified (or replaced) since it was read is the ticket's now: the
+// stale judgement doesn't drop it.
+func TestAReviewVerifiedMeanwhileIsNotDropped(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	r := state.Review{Ticket: "7", Repo: "app", URL: "https://f/app/3", Number: 3, State: "open", Branch: "b"}
+	putUnverified(t, f, r)
+	r.Verified = true
+	require.NoError(t, f.Reviews.Put(ctx, &r))
+
+	dropped, err := f.Reviews.Drop(ctx, &r, "judged before it was verified")
+	require.NoError(t, err)
+	assert.False(t, dropped)
+	left, err := f.Reviews.ForTicket(ctx, "7")
+	require.NoError(t, err)
+	assert.Len(t, left, 1)
+	gone, err := f.Reviews.Dropped(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, gone)
+}
+
+func TestDroppingReviewsReportsWhatFailed(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	require.NoError(t, f.exec(t, "DROP TABLE dropped_reviews"))
+	r := state.Review{Ticket: "7", Repo: "app", URL: "https://f/app/3", Number: 3, State: "open", Branch: "b"}
+	putUnverified(t, f, r)
+
+	_, err := f.Reviews.Drop(ctx, &r, "why")
+	assert.ErrorContains(t, err, "state: dropping ticket 7's review https://f/app/3")
+	left, err := f.Reviews.ForTicket(ctx, "7")
+	require.NoError(t, err)
+	assert.Len(t, left, 1, "the link is kept when it can't be recorded as dropped")
+	_, err = f.Reviews.Dropped(ctx)
+	assert.ErrorContains(t, err, "state: reading dropped reviews")
+
+	require.NoError(t, f.exec(t, "DROP TABLE reviews"))
+	_, err = f.Reviews.Unverified(ctx)
+	assert.ErrorContains(t, err, "state: reading unverified reviews")
+	_, err = f.Reviews.Drop(ctx, &r, "why")
+	assert.ErrorContains(t, err, "state: dropping")
+}
