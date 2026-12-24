@@ -17,7 +17,7 @@ Ticket statuses:
 | `discussion` | waiting on a person to resolve a risky decision. Only the user may move a ticket out of it. |
 | `open` | refined, ready to be worked once nothing blocks it |
 | `in_progress` | being worked |
-| `misconfigured` | parked until you fix it: its agent spec failed validation (an unconfigured harness, a bad effort), or its agent failed to start, or died or failed to resume too often (see below) |
+| `misconfigured` | parked until you fix it: its agent spec failed validation (an unconfigured harness, a bad effort), or its agent failed to start (or timed out starting 3 times in a row), or died or failed to resume too often (see below) |
 | `done` | finished, only from `in_progress` |
 | `cancelled` | dropped |
 
@@ -170,7 +170,13 @@ is told; `slop-bot worktrees` lists them, and `worktrees clean` removes them). A
 so a new agent isn't started into the same failure. A harness that fails to
 start is treated the same way: an `in_progress` ticket is stepped back to
 `open` before being parked as `misconfigured`, so a refused start is not
-retried forever. `slop-bot ticket set <id> --status preparing`
+retried forever. A start that only runs past the start timeout (2 minutes:
+worktrees, harness and kick-off) is not: its claim is let go, so another
+host may take the ticket, and this host tries again after a minute, then
+two. The third timeout in a row on one host parks the ticket and tells you.
+Each host keeps its own count in its `state.db`, so a restart keeps it; a
+start that succeeds, or any change to the ticket (a requeue), starts it
+again. `slop-bot ticket set <id> --status preparing`
 puts a parked ticket back in line. A resume happens in the directory the
 conversation started in, with any worktree gained since added.
 
