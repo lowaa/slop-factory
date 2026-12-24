@@ -119,6 +119,11 @@ func (e *Engine) Close() error {
 }
 
 func (s *Session) loaded(ctx context.Context) (*link, error) {
+	// Before the select, which picks at random between a free turn and a done
+	// ctx: one that is over starts no engine and sends it nothing.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	select {
 	case s.turn <- struct{}{}:
 	case <-ctx.Done():
