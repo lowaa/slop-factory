@@ -26,6 +26,11 @@ shellspec
 # The tests run it as their ticket server: say here if it doesn't build.
 # Named by its root, which is what dev-tools/ci/affected.sh goes by.
 go -C ../slop-tickets build -o /dev/null ./cmd/slop-tickets
+# CI runs the suite once, in quality.sh straight after this: the same -race
+# run, with coverage on.
+if [[ "${SKIP_GO_TESTS:-}" == 1 ]]; then
+  exit 0
+fi
 # The race detector sleeps a second at every process exit by default; the
 # suite re-runs its own test binary as fake agents and hooks, so each pays it.
 export GORACE="${GORACE:-atexit_sleep_ms=0}"

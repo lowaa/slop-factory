@@ -51,8 +51,10 @@ own (the tool gate, the client version, the hook commands) through
 
 ## The scripts
 
-All run from `slop-bot/`. CI runs `test.sh`, `quality.sh` and `tier1.sh` as
-separate jobs, `tier2.sh` in its own workflow, and the macOS job on `main`;
+All run from `slop-bot/`. CI runs `test.sh` and `quality.sh` in one job, the
+Go suite once (`SKIP_GO_TESTS=1` leaves `test.sh` its lint, and `quality.sh`
+runs the suite with coverage), `tier1.sh` in another, `tier2.sh` in its own
+workflow, and the macOS job on `main`;
 `scan.sh` is run locally. Before pushing, per the repo's `CLAUDE.md`, run
 `dev-tools/lint/lint.sh --changed` from the repo root, then `test.sh`,
 `scan.sh` and `quality.sh`.
@@ -61,7 +63,7 @@ The agent machine's exhaustive exploration (`internal/agents/agentfsm`'s
 `explore_test.go`: every event in every reachable configuration, checked
 against the invariants) takes a few minutes under `-race`, so it is opt-in
 (`SLOP_BOT_EXPLORE=1`): `test.sh` and `quality.sh` skip it, the
-`slop-bot-explore` CI job runs it on every slop-bot change, and the mutation
+CI's tier-1 job runs it on every slop-bot change, and the mutation
 run turns it on (`mutation_baseline/env`). Run it after changing the machine's definition:
 `SLOP_BOT_EXPLORE=1 ./test.sh -count=1 ./internal/agents/agentfsm`.
 The mutation run also sets `SLOP_BOT_MUTATION=1`, under which tests fail
