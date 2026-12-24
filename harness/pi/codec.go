@@ -250,11 +250,12 @@ func (c *codec) Send(_ context.Context, w *rpcdriver.Wire, msg *harness.Message,
 			images = append(images, imageInput{Type: "image", MediaType: f.MediaType, Data: f.Data})
 		}
 	}
+	c.armPrompt(id, p, w)
 	if err := rpcdriver.WriteJSON(w, command{Images: images, ID: id, Type: "prompt", Message: msg.Text, StreamingBehavior: "steer"}, msg); err != nil {
+		p.stop()
 		c.forgetPromptLocked(id)
 		return err
 	}
-	c.armPrompt(id, p, w)
 	return nil
 }
 

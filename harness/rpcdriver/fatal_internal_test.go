@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"syscall"
 	"testing"
 
@@ -83,13 +84,20 @@ func (fatalTestProc) Detach(*Handoff) error       { return nil }
 func TestCloseRefusesASessionThatHasFailed(t *testing.T) {
 	t.Parallel()
 	c := &Conversation{
-		opts:  &Options{Harness: "test", Codec: fatalTestCodec{}},
+		opts: &Options{
+			Harness: "test",
+			Codec:   fatalTestCodec{},
+			Logger:  slog.New(slog.DiscardHandler),
+		},
 		proc:  fatalTestProc{},
 		turns: driverkit.NewTurns(),
-		fatal: fmt.Errorf("%w: timed out", ErrFatal),
 	}
+	c.fatalStep(func() error { return fmt.Errorf("%w: timed out", ErrFatal) })
+	require.True(t, c.turns.Stopping(), "the failed session is stopping")
+
 	err := c.Close()
 	require.ErrorIs(t, err, ErrFatal)
+	assert.True(t, c.turns.Stopping(), "a refused Close leaves the failed session stopping")
 	assert.False(t, c.detached)
 	assert.False(t, c.carried)
 }

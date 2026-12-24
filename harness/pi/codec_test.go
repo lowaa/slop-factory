@@ -382,6 +382,12 @@ func TestSendAlwaysPromptsWithSteerAndInterruptAborts(t *testing.T) {
 	assert.Equal(t, "mid", mid.Message)
 	assert.Equal(t, "abort", abort.Type)
 	assert.NotEqual(t, idle.ID, mid.ID, "each request has its own id")
+
+	c.mu.Lock()
+	for _, p := range c.prompts {
+		p.stop()
+	}
+	c.mu.Unlock()
 }
 
 // handshakeReply is the recorded get_state answer, re-addressed to Open's

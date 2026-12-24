@@ -41,6 +41,11 @@ func TestTheCodecsStateCarriesOverToABareCodec(t *testing.T) {
 	decodeAll(t, old, nil, agentStartLine, failedMessageEnd, compactionStart)
 	state, err := old.Snapshot()
 	require.NoError(t, err)
+	old.mu.Lock()
+	for _, p := range old.prompts {
+		p.stop()
+	}
+	old.mu.Unlock()
 
 	q := h.bareCodec()
 	restored, err := q.Restore(state)
@@ -80,6 +85,11 @@ func TestACompactionOutsideARunCarriesOver(t *testing.T) {
 	decodeAll(t, old, nil, compactionStart)
 	state, err := old.Snapshot()
 	require.NoError(t, err)
+	old.mu.Lock()
+	for _, p := range old.prompts {
+		p.stop()
+	}
+	old.mu.Unlock()
 
 	q := h.bareCodec()
 	_, err = q.Restore(state)

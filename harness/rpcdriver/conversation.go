@@ -38,8 +38,7 @@ type Conversation struct {
 	pos      int64
 	detached bool
 	ending   bool
-	// fatal is the codec's ErrFatal, once it has reported one. Guarded by
-	// permMu.
+	// fatal is the codec's ErrFatal, once it has reported one. Guarded by mu.
 	fatal error
 
 	// drift, guarded by mu, counts unknown and undecodable lines and checks
@@ -111,7 +110,7 @@ func (c *Conversation) dispatch() {
 		// Even a line that made nothing may have had the codec hold or
 		// retry a message.
 		c.permMu.Lock()
-		if c.detached || c.fatal != nil {
+		if c.detached || c.failed() != nil {
 			c.permMu.Unlock()
 			continue
 		}
@@ -140,8 +139,8 @@ func (c *Conversation) dispatch() {
 	if code != 0 {
 		exitErr = fmt.Errorf("%s exited with status %d: %s", c.opts.Harness, code, driverkit.LastLine(c.proc.Stderr()))
 	}
-	if c.fatal != nil {
-		exitErr = fmt.Errorf("%s was stopped: %w", c.opts.Harness, c.fatal)
+	if fatal := c.failed(); fatal != nil {
+		exitErr = fmt.Errorf("%s was stopped: %w", c.opts.Harness, fatal)
 	}
 	// Before the exit is reported: a resume then starts a session of the
 	// same name, which must find this one gone.
@@ -175,7 +174,7 @@ func (c *Conversation) release() {
 func (c *Conversation) fatalStep(action func() error) {
 	c.permMu.Lock()
 	defer c.permMu.Unlock()
-	if c.detached || c.ending || c.fatal != nil {
+	if c.detached || c.ending || c.failed() != nil {
 		return
 	}
 	if err := action(); err != nil {
@@ -267,11 +266,18 @@ func (c *Conversation) oversized(prefix []byte) []harness.Event {
 	return evs
 }
 
+// failed is the codec's ErrFatal, once it has reported one.
+func (c *Conversation) failed() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.fatal
+}
+
 // fail ends the session for err, the codec's ErrFatal.
 func (c *Conversation) fail(err error) {
 	c.opts.Logger.Error("rpcdriver: ending the session", "harness", c.opts.Harness, "err", err)
-	c.fatal = err
 	c.mu.Lock()
+	c.fatal = err
 	c.turns.BeginStop()
 	c.mu.Unlock()
 	// Not waited for: Kill returns once stdout has drained, which takes
@@ -426,7 +432,7 @@ func (c *Conversation) Interrupt(ctx context.Context) error {
 func (c *Conversation) ForgetTurn() bool {
 	c.permMu.Lock()
 	defer c.permMu.Unlock()
-	if c.detached || c.fatal != nil || (c.perms != nil && len(c.perms.Pending()) > 0) {
+	if c.detached || c.failed() != nil || (c.perms != nil && len(c.perms.Pending()) > 0) {
 		return false
 	}
 	c.mu.Lock()

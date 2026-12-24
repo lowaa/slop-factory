@@ -96,6 +96,11 @@ func (c *Conversation) Close() error {
 		return errNotLasting
 	}
 	c.mu.Lock()
+	if c.fatal != nil {
+		fatal := c.fatal
+		c.mu.Unlock()
+		return fmt.Errorf("rpcdriver: the session failed, so it can't be carried over: %w", fatal)
+	}
 	if err := c.turns.Refusal(); err != nil {
 		c.mu.Unlock()
 		return err
@@ -106,7 +111,9 @@ func (c *Conversation) Close() error {
 	c.mu.Unlock()
 	undo := func(err error) error {
 		c.mu.Lock()
-		c.turns.CancelStop()
+		if c.fatal == nil {
+			c.turns.CancelStop()
+		}
 		c.mu.Unlock()
 		return err
 	}
@@ -120,8 +127,8 @@ func (c *Conversation) Close() error {
 	if c.ending {
 		return undo(harness.ErrExited)
 	}
-	if c.fatal != nil {
-		return undo(fmt.Errorf("rpcdriver: the session failed, so it can't be carried over: %w", c.fatal))
+	if fatal := c.fatal; fatal != nil {
+		return undo(fmt.Errorf("rpcdriver: the session failed, so it can't be carried over: %w", fatal))
 	}
 	h, err := c.handoff(snap)
 	if err != nil {
