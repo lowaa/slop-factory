@@ -540,6 +540,7 @@ const (
 	settleFailed
 	settleBlocked
 	settleReviewPrompt
+	settleReviewExhausted
 	settleNudge
 	settleNudgedOut
 )
@@ -586,6 +587,8 @@ func betweenTurns(c *agentCtx, ev Settle) settleBranch {
 		return settleBlocked
 	case !c.Yielding && ev.ReviewPrompt && ev.ReviewPrompts < ReviewPromptLimit:
 		return settleReviewPrompt
+	case !c.Yielding && ev.ReviewPrompt && ev.ReviewPrompts >= ReviewPromptLimit:
+		return settleReviewExhausted
 	case !c.Yielding && (ev.ReviewPrompt || c.Nudges+1 > c.Policy.Nudges):
 		return settleNudgedOut
 	}

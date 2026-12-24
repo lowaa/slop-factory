@@ -393,6 +393,8 @@ message WorkflowContext {
   repeated string open_children = 12;
   int32 review_prompts = 13;
   string review_prompt_agent = 14;
+  int32 review_attempts = 15;
+  bool review_abandoned = 16;
 }
 
 // WorkflowEvent is a plain form of tickets.WorkflowEvent: kind names the

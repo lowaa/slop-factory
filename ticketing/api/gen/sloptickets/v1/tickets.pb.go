@@ -2651,6 +2651,8 @@ type WorkflowContext struct {
 	OpenChildren        []string               `protobuf:"bytes,12,rep,name=open_children,json=openChildren,proto3" json:"open_children,omitempty"`
 	ReviewPrompts       int32                  `protobuf:"varint,13,opt,name=review_prompts,json=reviewPrompts,proto3" json:"review_prompts,omitempty"`
 	ReviewPromptAgent   string                 `protobuf:"bytes,14,opt,name=review_prompt_agent,json=reviewPromptAgent,proto3" json:"review_prompt_agent,omitempty"`
+	ReviewAttempts      int32                  `protobuf:"varint,15,opt,name=review_attempts,json=reviewAttempts,proto3" json:"review_attempts,omitempty"`
+	ReviewAbandoned     bool                   `protobuf:"varint,16,opt,name=review_abandoned,json=reviewAbandoned,proto3" json:"review_abandoned,omitempty"`
 	unknownFields       protoimpl.UnknownFields
 	sizeCache           protoimpl.SizeCache
 }
@@ -2781,6 +2783,20 @@ func (x *WorkflowContext) GetReviewPromptAgent() string {
 		return x.ReviewPromptAgent
 	}
 	return ""
+}
+
+func (x *WorkflowContext) GetReviewAttempts() int32 {
+	if x != nil {
+		return x.ReviewAttempts
+	}
+	return 0
+}
+
+func (x *WorkflowContext) GetReviewAbandoned() bool {
+	if x != nil {
+		return x.ReviewAbandoned
+	}
+	return false
 }
 
 // WorkflowEvent is a plain form of tickets.WorkflowEvent: kind names the
@@ -4438,7 +4454,7 @@ const file_sloptickets_v1_tickets_proto_rawDesc = "" +
 	"\x06merged\x18\x03 \x01(\bR\x06merged\x12\x1f\n" +
 	"\vmerged_head\x18\x04 \x01(\tR\n" +
 	"mergedHead\x12\x16\n" +
-	"\x06closed\x18\x05 \x01(\bR\x06closed\"\xc1\x04\n" +
+	"\x06closed\x18\x05 \x01(\bR\x06closed\"\x95\x05\n" +
 	"\x0fWorkflowContext\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x12\n" +
 	"\x04lead\x18\x02 \x01(\tR\x04lead\x12\x10\n" +
@@ -4455,7 +4471,9 @@ const file_sloptickets_v1_tickets_proto_rawDesc = "" +
 	"\x15merged_without_review\x18\v \x01(\bR\x13mergedWithoutReview\x12#\n" +
 	"\ropen_children\x18\f \x03(\tR\fopenChildren\x12%\n" +
 	"\x0ereview_prompts\x18\r \x01(\x05R\rreviewPrompts\x12.\n" +
-	"\x13review_prompt_agent\x18\x0e \x01(\tR\x11reviewPromptAgent\x1a;\n" +
+	"\x13review_prompt_agent\x18\x0e \x01(\tR\x11reviewPromptAgent\x12'\n" +
+	"\x0freview_attempts\x18\x0f \x01(\x05R\x0ereviewAttempts\x12)\n" +
+	"\x10review_abandoned\x18\x10 \x01(\bR\x0freviewAbandoned\x1a;\n" +
 	"\rApprovedEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x9e\x04\n" +

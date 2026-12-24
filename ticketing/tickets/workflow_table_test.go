@@ -121,6 +121,7 @@ func applyCondition(t *testing.T, event, cond string, ctx *WorkflowCtx, who stri
 		"all_merged": func(c *WorkflowCtx) {
 			c.PRs = []PullRequest{{ID: "pr1", Head: "h1", Merged: true, MergedHead: "h1"}}
 		},
+		"review_abandon": func(c *WorkflowCtx) { c.ReviewAttempts = ReviewAttemptLimit },
 	} {
 		if tok[name] {
 			fn(ctx)
@@ -129,6 +130,8 @@ func applyCondition(t *testing.T, event, cond string, ctx *WorkflowCtx, who stri
 	}
 	delete(tok, "reason")
 	delete(tok, "review_prompt")
+	delete(tok, "review_abandon")
+	delete(tok, "review_open")
 	delete(tok, "head_matches")
 	delete(tok, "pr_new")
 	delete(tok, "not_worker")
@@ -176,6 +179,8 @@ func applyCondition(t *testing.T, event, cond string, ctx *WorkflowCtx, who stri
 		return ctx, closed("pr1")
 	case "pr_opened":
 		return ctx, WorkflowPROpened{WorkflowEventBase: base, PR: "pr2", Head: "h2"}
+	case "review_abandon":
+		return ctx, WorkflowReviewAbandon{base}
 	case "review_prompt":
 		agent := ident.AgentID("rev1")
 		if roleReviewer {
@@ -234,6 +239,8 @@ func eventForKind(chart WorkflowKind, kind WorkflowEventKind, who string) Workfl
 		return WorkflowPROpened{WorkflowEventBase: base(who), PR: "pr2", Head: "h2"}
 	case WorkflowEventReviewPrompt:
 		return WorkflowReviewPrompt{WorkflowEventBase: base(who), Agent: "rev1", Count: 1}
+	case WorkflowEventReviewAbandon:
+		return WorkflowReviewAbandon{WorkflowEventBase: base(who)}
 	case WorkflowEventAppoint:
 		role := RoleDev
 		if chart == WorkflowEpic {
@@ -278,7 +285,12 @@ func contextVariants(chart WorkflowKind) []*WorkflowCtx {
 	twoPRs.PRs = []PullRequest{{ID: "pr1", Head: "h1"}, {ID: "pr2", Head: "h2"}}
 	reviewerWorker := base.Clone()
 	reviewerWorker.Workers = []ident.AgentID{"dev1", "rev1"}
-	return []*WorkflowCtx{base, neverStarted, noLead, noPR, mergedCtx, unreviewed, unreviewedNoLead, open, twoPRs, reviewerWorker}
+	spent := base.Clone()
+	spent.ReviewAttempts = ReviewAttemptLimit
+	abandoned := base.Clone()
+	abandoned.ReviewAttempts = ReviewAttemptLimit
+	abandoned.ReviewAbandoned = true
+	return []*WorkflowCtx{base, neverStarted, noLead, noPR, mergedCtx, unreviewed, unreviewedNoLead, open, twoPRs, reviewerWorker, spent, abandoned}
 }
 
 type scenario struct {
@@ -465,6 +477,11 @@ func conditionToken(tok string, c *WorkflowCtx, ev WorkflowEvent) bool {
 		e, ok := ev.(WorkflowReviewPrompt)
 		return ok && e.Agent != "" && e.Count > 0 && c.Reviewer == e.Agent &&
 			(c.ReviewPromptAgent != e.Agent || e.Count > c.ReviewPrompts)
+	case "review_abandon":
+		_, ok := ev.(WorkflowReviewAbandon)
+		return ok && !c.ReviewAbandoned && c.ReviewAttempts >= ReviewAttemptLimit
+	case "review_open":
+		return !c.ReviewAbandoned && c.ReviewAttempts < ReviewAttemptLimit
 	case "role_dev", "role_lead", "role_reviewer":
 		e, ok := ev.(WorkflowAppoint)
 		want := map[string]Role{"role_dev": RoleDev, "role_lead": RoleLead, "role_reviewer": RoleReviewer}[tok]
@@ -649,6 +666,10 @@ func breakScenario(tokName string, c *WorkflowCtx, ev WorkflowEvent) (*WorkflowC
 		e := ev.(WorkflowReviewPrompt)
 		e.Count = 0
 		ev = e
+	case "review_abandon":
+		c.ReviewAttempts = 0
+	case "review_open":
+		c.ReviewAbandoned = true
 	case "approved_merge", "hand_merge", "approved_head_mismatch", "partial_merge", "approved":
 		return nil, nil
 	}
