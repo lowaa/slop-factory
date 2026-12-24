@@ -235,54 +235,63 @@ func (j *WorkflowJournal) ForTicket(ctx context.Context, ticket ident.TicketID) 
 // Those rows predate the chart living in ticketing: slop-bot refuses to
 // start the workflow while any remain rather than silently ignoring them.
 func (j *WorkflowJournal) LegacyRows(ctx context.Context) (int, error) {
-	n, err := legacyWorkflowRows(ctx, j.db.Reader())
-	if err != nil {
-		return 0, fmt.Errorf("state: %w", err)
-	}
-	return n, nil
+	ids, err := j.LegacyTicketIDs(ctx)
+	return len(ids), err
 }
 
-// LegacyRowsFile counts the old workflow rows in the state.db at path
-// without creating or migrating it. A file that isn't there has none.
-func LegacyRowsFile(ctx context.Context, path string) (int, error) {
+// LegacyTicketIDs lists the tickets with unfinished old slop-bot workflow
+// rows in state.db.
+func (j *WorkflowJournal) LegacyTicketIDs(ctx context.Context) ([]ident.TicketID, error) {
+	return legacyTicketIDs(ctx, j.db.Reader())
+}
+
+// LegacyWorkflowTicketIDs lists the tickets with unfinished old slop-bot
+// workflow rows in state.db at path, without creating or migrating the file.
+// It is for the check before migrations: refusing to start must leave the
+// database as the previous binary left it.
+func LegacyWorkflowTicketIDs(ctx context.Context, path string) ([]ident.TicketID, error) {
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-		return 0, nil
+		return nil, nil
 	} else if err != nil {
-		return 0, fmt.Errorf("state: looking for %s: %w", path, err)
+		return nil, fmt.Errorf("state: inspecting %s for old workflow rows: %w", path, err)
 	}
-	var n int
+	var ids []ident.TicketID
 	err := sqlitex.ReadFile(ctx, path, func(ctx context.Context, q sqlitex.Q) error {
 		var err error
-		n, err = legacyWorkflowRows(ctx, q)
+		ids, err = legacyTicketIDs(ctx, q)
 		return err
 	})
 	if err != nil {
-		return 0, fmt.Errorf("state: counting old workflow rows in %s: %w", path, err)
+		return nil, fmt.Errorf("state: inspecting %s for old workflow rows: %w", path, err)
 	}
-	return n, nil
+	return ids, nil
 }
 
-// legacyWorkflowRows is the predicate both the pre-migration check and the
-// late in-memory check use: old workflow_tickets rows not yet done or
-// cancelled.
-func legacyWorkflowRows(ctx context.Context, q sqlitex.Q) (int, error) {
+func legacyTicketIDs(ctx context.Context, q sqlitex.Q) ([]ident.TicketID, error) {
 	var exists int
-	if err := q.NewRaw(
-		"SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'workflow_tickets'").Scan(ctx, &exists); err != nil {
-		return 0, fmt.Errorf("looking for the old workflow table: %w", err)
+	if err := q.NewRaw("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'workflow_tickets'").Scan(ctx, &exists); err != nil {
+		return nil, fmt.Errorf("state: looking for the old workflow table: %w", err)
 	}
 	if exists == 0 {
-		return 0, nil
+		return nil, nil
 	}
-	var n int
-	if err := q.NewRaw("SELECT count(*) FROM workflow_tickets WHERE stage NOT IN ('done', 'cancelled')").Scan(ctx, &n); err != nil {
-		return 0, fmt.Errorf("counting old workflow rows: %w", err)
+	var raw []string
+	if err := q.NewRaw("SELECT ticket_id FROM workflow_tickets WHERE stage NOT IN ('done', 'cancelled') ORDER BY ticket_id").Scan(ctx, &raw); err != nil {
+		return nil, fmt.Errorf("state: listing old workflow rows: %w", err)
 	}
-	return n, nil
+	ids := make([]ident.TicketID, 0, len(raw))
+	for _, id := range raw {
+		ids = append(ids, ident.TicketID(id))
+	}
+	return ids, nil
 }
 
-// LegacyWorkflowRefusal is the error a start that will refuse gives for n
-// unfinished old workflow rows: it names the safe steps to clear them.
-func LegacyWorkflowRefusal(n int) error {
-	return fmt.Errorf("slop-bot: state.db has %d unfinished old workflow row(s) in workflow_tickets; this version does not migrate or read the old workflow, so it refuses to start the workflow while they remain. Stay on the old binary, run `slop-bot cordon`, and let in-flight tickets finish or cancel unwanted ones. When `SELECT count(*) FROM workflow_tickets WHERE stage NOT IN ('done','cancelled')` is 0, stop the service, copy state.db and tickets.db while stopped, then upgrade. Dropping rows to clear this check makes in-progress tickets restart as new epics at lead_intake", n)
+// LegacyWorkflowError is the refusal when old workflow rows still belong to
+// live tickets and the workflow is enabled: it names the safe steps to clear
+// them.
+func LegacyWorkflowError(n int, path string) error {
+	if path == "" {
+		path = "state.db"
+	}
+	return fmt.Errorf("slop-bot: %s has %d unfinished old workflow row(s) in workflow_tickets; this version does not migrate or read the old workflow, so it refuses to start the workflow while they remain. Stay on the old binary, run `slop-bot cordon`, and let in-flight tickets finish or cancel unwanted ones. When `SELECT count(*) FROM workflow_tickets WHERE stage NOT IN ('done','cancelled')` is 0, stop the service, copy state.db and tickets.db while stopped, then upgrade. Dropping rows to clear this check makes in-progress tickets restart as new epics at lead_intake", path, n)
 }

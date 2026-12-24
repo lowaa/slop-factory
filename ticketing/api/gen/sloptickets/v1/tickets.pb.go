@@ -1247,6 +1247,7 @@ type CreateTicketRequest struct {
 	Needs         []string               `protobuf:"bytes,12,rep,name=needs,proto3" json:"needs,omitempty"`
 	Repos         []string               `protobuf:"bytes,13,rep,name=repos,proto3" json:"repos,omitempty"`
 	BlockedOn     []string               `protobuf:"bytes,14,rep,name=blocked_on,json=blockedOn,proto3" json:"blocked_on,omitempty"`
+	Workflow      *Workflow              `protobuf:"bytes,15,opt,name=workflow,proto3" json:"workflow,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1375,6 +1376,13 @@ func (x *CreateTicketRequest) GetRepos() []string {
 func (x *CreateTicketRequest) GetBlockedOn() []string {
 	if x != nil {
 		return x.BlockedOn
+	}
+	return nil
+}
+
+func (x *CreateTicketRequest) GetWorkflow() *Workflow {
+	if x != nil {
+		return x.Workflow
 	}
 	return nil
 }
@@ -2649,6 +2657,8 @@ type WorkflowContext struct {
 	NoPr                bool                   `protobuf:"varint,10,opt,name=no_pr,json=noPr,proto3" json:"no_pr,omitempty"`
 	MergedWithoutReview bool                   `protobuf:"varint,11,opt,name=merged_without_review,json=mergedWithoutReview,proto3" json:"merged_without_review,omitempty"`
 	OpenChildren        []string               `protobuf:"bytes,12,rep,name=open_children,json=openChildren,proto3" json:"open_children,omitempty"`
+	ReviewPrompts       int32                  `protobuf:"varint,13,opt,name=review_prompts,json=reviewPrompts,proto3" json:"review_prompts,omitempty"`
+	ReviewPromptAgent   string                 `protobuf:"bytes,14,opt,name=review_prompt_agent,json=reviewPromptAgent,proto3" json:"review_prompt_agent,omitempty"`
 	unknownFields       protoimpl.UnknownFields
 	sizeCache           protoimpl.SizeCache
 }
@@ -2767,6 +2777,20 @@ func (x *WorkflowContext) GetOpenChildren() []string {
 	return nil
 }
 
+func (x *WorkflowContext) GetReviewPrompts() int32 {
+	if x != nil {
+		return x.ReviewPrompts
+	}
+	return 0
+}
+
+func (x *WorkflowContext) GetReviewPromptAgent() string {
+	if x != nil {
+		return x.ReviewPromptAgent
+	}
+	return ""
+}
+
 // WorkflowEvent is a plain form of tickets.WorkflowEvent: kind names the
 // event and the remaining fields carry the ones the event uses.
 type WorkflowEvent struct {
@@ -2784,6 +2808,7 @@ type WorkflowEvent struct {
 	Head            string                 `protobuf:"bytes,11,opt,name=head,proto3" json:"head,omitempty"`
 	Role            string                 `protobuf:"bytes,12,opt,name=role,proto3" json:"role,omitempty"`
 	Agent           string                 `protobuf:"bytes,13,opt,name=agent,proto3" json:"agent,omitempty"`
+	Count           int32                  `protobuf:"varint,14,opt,name=count,proto3" json:"count,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -2907,6 +2932,13 @@ func (x *WorkflowEvent) GetAgent() string {
 		return x.Agent
 	}
 	return ""
+}
+
+func (x *WorkflowEvent) GetCount() int32 {
+	if x != nil {
+		return x.Count
+	}
+	return 0
 }
 
 type WorkflowMessage struct {
@@ -4283,7 +4315,7 @@ const file_sloptickets_v1_tickets_proto_rawDesc = "" +
 	"\x17ListRecentlyDoneRequest\x12\x14\n" +
 	"\x05limit\x18\x01 \x01(\x05R\x05limit\"L\n" +
 	"\x18ListRecentlyDoneResponse\x120\n" +
-	"\atickets\x18\x01 \x03(\v2\x16.sloptickets.v1.TicketR\atickets\"\xb5\x03\n" +
+	"\atickets\x18\x01 \x03(\v2\x16.sloptickets.v1.TicketR\atickets\"\xeb\x03\n" +
 	"\x13CreateTicketRequest\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12)\n" +
@@ -4304,7 +4336,8 @@ const file_sloptickets_v1_tickets_proto_rawDesc = "" +
 	"\x05needs\x18\f \x03(\tR\x05needs\x12\x14\n" +
 	"\x05repos\x18\r \x03(\tR\x05repos\x12\x1d\n" +
 	"\n" +
-	"blocked_on\x18\x0e \x03(\tR\tblockedOn\"F\n" +
+	"blocked_on\x18\x0e \x03(\tR\tblockedOn\x124\n" +
+	"\bworkflow\x18\x0f \x01(\v2\x18.sloptickets.v1.WorkflowR\bworkflow\"F\n" +
 	"\x14CreateTicketResponse\x12.\n" +
 	"\x06ticket\x18\x01 \x01(\v2\x16.sloptickets.v1.TicketR\x06ticket\"$\n" +
 	"\n" +
@@ -4414,7 +4447,7 @@ const file_sloptickets_v1_tickets_proto_rawDesc = "" +
 	"\x06merged\x18\x03 \x01(\bR\x06merged\x12\x1f\n" +
 	"\vmerged_head\x18\x04 \x01(\tR\n" +
 	"mergedHead\x12\x16\n" +
-	"\x06closed\x18\x05 \x01(\bR\x06closed\"\xea\x03\n" +
+	"\x06closed\x18\x05 \x01(\bR\x06closed\"\xc1\x04\n" +
 	"\x0fWorkflowContext\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x12\n" +
 	"\x04lead\x18\x02 \x01(\tR\x04lead\x12\x10\n" +
@@ -4429,10 +4462,12 @@ const file_sloptickets_v1_tickets_proto_rawDesc = "" +
 	"\x05no_pr\x18\n" +
 	" \x01(\bR\x04noPr\x122\n" +
 	"\x15merged_without_review\x18\v \x01(\bR\x13mergedWithoutReview\x12#\n" +
-	"\ropen_children\x18\f \x03(\tR\fopenChildren\x1a;\n" +
+	"\ropen_children\x18\f \x03(\tR\fopenChildren\x12%\n" +
+	"\x0ereview_prompts\x18\r \x01(\x05R\rreviewPrompts\x12.\n" +
+	"\x13review_prompt_agent\x18\x0e \x01(\tR\x11reviewPromptAgent\x1a;\n" +
 	"\rApprovedEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x88\x04\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x9e\x04\n" +
 	"\rWorkflowEvent\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x125\n" +
 	"\x06caller\x18\x02 \x01(\v2\x1d.sloptickets.v1.WorkflowActorR\x06caller\x12,\n" +
@@ -4449,7 +4484,8 @@ const file_sloptickets_v1_tickets_proto_rawDesc = "" +
 	" \x01(\tR\x02pr\x12\x12\n" +
 	"\x04head\x18\v \x01(\tR\x04head\x12\x12\n" +
 	"\x04role\x18\f \x01(\tR\x04role\x12\x14\n" +
-	"\x05agent\x18\r \x01(\tR\x05agent\x1a;\n" +
+	"\x05agent\x18\r \x01(\tR\x05agent\x12\x14\n" +
+	"\x05count\x18\x0e \x01(\x05R\x05count\x1a;\n" +
 	"\rReviewedEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xc8\x01\n" +
@@ -4665,108 +4701,109 @@ var file_sloptickets_v1_tickets_proto_depIdxs = []int32{
 	4,  // 15: sloptickets.v1.ListRecentlyDoneResponse.tickets:type_name -> sloptickets.v1.Ticket
 	0,  // 16: sloptickets.v1.CreateTicketRequest.by:type_name -> sloptickets.v1.Principal
 	1,  // 17: sloptickets.v1.CreateTicketRequest.agent:type_name -> sloptickets.v1.AgentSpec
-	4,  // 18: sloptickets.v1.CreateTicketResponse.ticket:type_name -> sloptickets.v1.Ticket
-	0,  // 19: sloptickets.v1.UpdateTicketRequest.by:type_name -> sloptickets.v1.Principal
-	1,  // 20: sloptickets.v1.UpdateTicketRequest.agent:type_name -> sloptickets.v1.AgentSpec
-	22, // 21: sloptickets.v1.UpdateTicketRequest.urgent:type_name -> sloptickets.v1.UrgentChange
-	21, // 22: sloptickets.v1.UpdateTicketRequest.needs:type_name -> sloptickets.v1.StringList
-	21, // 23: sloptickets.v1.UpdateTicketRequest.repos:type_name -> sloptickets.v1.StringList
-	1,  // 24: sloptickets.v1.UpdateTicketRequest.if_agent:type_name -> sloptickets.v1.AgentSpec
-	5,  // 25: sloptickets.v1.UpdateTicketRequest.share:type_name -> sloptickets.v1.Share
-	5,  // 26: sloptickets.v1.UpdateTicketRequest.if_share:type_name -> sloptickets.v1.Share
-	23, // 27: sloptickets.v1.UpdateTicketRequest.put_off:type_name -> sloptickets.v1.PutOffChange
-	4,  // 28: sloptickets.v1.UpdateTicketResponse.ticket:type_name -> sloptickets.v1.Ticket
-	0,  // 29: sloptickets.v1.AssignTicketRequest.by:type_name -> sloptickets.v1.Principal
-	4,  // 30: sloptickets.v1.AssignTicketResponse.ticket:type_name -> sloptickets.v1.Ticket
-	0,  // 31: sloptickets.v1.CommentOnTicketRequest.by:type_name -> sloptickets.v1.Principal
-	3,  // 32: sloptickets.v1.CommentOnTicketResponse.comment:type_name -> sloptickets.v1.Comment
-	0,  // 33: sloptickets.v1.AddBlockerRequest.by:type_name -> sloptickets.v1.Principal
-	4,  // 34: sloptickets.v1.AddBlockerResponse.ticket:type_name -> sloptickets.v1.Ticket
-	0,  // 35: sloptickets.v1.RemoveBlockerRequest.by:type_name -> sloptickets.v1.Principal
-	4,  // 36: sloptickets.v1.RemoveBlockerResponse.ticket:type_name -> sloptickets.v1.Ticket
-	0,  // 37: sloptickets.v1.ClaimTicketRequest.by:type_name -> sloptickets.v1.Principal
-	4,  // 38: sloptickets.v1.ClaimTicketResponse.ticket:type_name -> sloptickets.v1.Ticket
-	0,  // 39: sloptickets.v1.ReleaseTicketRequest.by:type_name -> sloptickets.v1.Principal
-	4,  // 40: sloptickets.v1.ReleaseTicketResponse.ticket:type_name -> sloptickets.v1.Ticket
-	39, // 41: sloptickets.v1.WorkflowContext.prs:type_name -> sloptickets.v1.WorkflowPR
-	64, // 42: sloptickets.v1.WorkflowContext.approved:type_name -> sloptickets.v1.WorkflowContext.ApprovedEntry
-	38, // 43: sloptickets.v1.WorkflowEvent.caller:type_name -> sloptickets.v1.WorkflowActor
-	39, // 44: sloptickets.v1.WorkflowEvent.prs:type_name -> sloptickets.v1.WorkflowPR
-	65, // 45: sloptickets.v1.WorkflowEvent.reviewed:type_name -> sloptickets.v1.WorkflowEvent.ReviewedEntry
-	66, // 46: sloptickets.v1.WorkflowMessage.created_at:type_name -> google.protobuf.Timestamp
-	40, // 47: sloptickets.v1.Workflow.ctx:type_name -> sloptickets.v1.WorkflowContext
-	42, // 48: sloptickets.v1.Workflow.messages:type_name -> sloptickets.v1.WorkflowMessage
-	66, // 49: sloptickets.v1.Workflow.created_at:type_name -> google.protobuf.Timestamp
-	66, // 50: sloptickets.v1.Workflow.updated_at:type_name -> google.protobuf.Timestamp
-	41, // 51: sloptickets.v1.WorkflowChange.event:type_name -> sloptickets.v1.WorkflowEvent
-	42, // 52: sloptickets.v1.WorkflowChange.message:type_name -> sloptickets.v1.WorkflowMessage
-	43, // 53: sloptickets.v1.WorkflowResult.workflow:type_name -> sloptickets.v1.Workflow
-	43, // 54: sloptickets.v1.GetWorkflowResponse.workflow:type_name -> sloptickets.v1.Workflow
-	43, // 55: sloptickets.v1.ListWorkflowsResponse.workflows:type_name -> sloptickets.v1.Workflow
-	0,  // 56: sloptickets.v1.EnsureWorkflowRequest.by:type_name -> sloptickets.v1.Principal
-	43, // 57: sloptickets.v1.EnsureWorkflowRequest.workflow:type_name -> sloptickets.v1.Workflow
-	43, // 58: sloptickets.v1.EnsureWorkflowResponse.workflow:type_name -> sloptickets.v1.Workflow
-	0,  // 59: sloptickets.v1.ImportWorkflowRequest.by:type_name -> sloptickets.v1.Principal
-	43, // 60: sloptickets.v1.ImportWorkflowRequest.workflow:type_name -> sloptickets.v1.Workflow
-	43, // 61: sloptickets.v1.ImportWorkflowResponse.workflow:type_name -> sloptickets.v1.Workflow
-	0,  // 62: sloptickets.v1.ChangeWorkflowRequest.by:type_name -> sloptickets.v1.Principal
-	44, // 63: sloptickets.v1.ChangeWorkflowRequest.change:type_name -> sloptickets.v1.WorkflowChange
-	45, // 64: sloptickets.v1.ChangeWorkflowResponse.result:type_name -> sloptickets.v1.WorkflowResult
-	0,  // 65: sloptickets.v1.RecordWorkflowProgressRequest.by:type_name -> sloptickets.v1.Principal
-	43, // 66: sloptickets.v1.RecordWorkflowProgressResponse.workflow:type_name -> sloptickets.v1.Workflow
-	60, // 67: sloptickets.v1.FollowEventsResponse.event:type_name -> sloptickets.v1.Event
-	61, // 68: sloptickets.v1.FollowEventsResponse.heartbeat:type_name -> sloptickets.v1.Heartbeat
-	0,  // 69: sloptickets.v1.Event.by:type_name -> sloptickets.v1.Principal
-	66, // 70: sloptickets.v1.Event.at:type_name -> google.protobuf.Timestamp
-	7,  // 71: sloptickets.v1.TicketingService.WhoAmI:input_type -> sloptickets.v1.WhoAmIRequest
-	9,  // 72: sloptickets.v1.TicketingService.GetTicket:input_type -> sloptickets.v1.GetTicketRequest
-	11, // 73: sloptickets.v1.TicketingService.ListTickets:input_type -> sloptickets.v1.ListTicketsRequest
-	13, // 74: sloptickets.v1.TicketingService.CountOutstandingAgentCreated:input_type -> sloptickets.v1.CountOutstandingAgentCreatedRequest
-	15, // 75: sloptickets.v1.TicketingService.GetBlockers:input_type -> sloptickets.v1.GetBlockersRequest
-	17, // 76: sloptickets.v1.TicketingService.ListRecentlyDone:input_type -> sloptickets.v1.ListRecentlyDoneRequest
-	19, // 77: sloptickets.v1.TicketingService.CreateTicket:input_type -> sloptickets.v1.CreateTicketRequest
-	24, // 78: sloptickets.v1.TicketingService.UpdateTicket:input_type -> sloptickets.v1.UpdateTicketRequest
-	26, // 79: sloptickets.v1.TicketingService.AssignTicket:input_type -> sloptickets.v1.AssignTicketRequest
-	28, // 80: sloptickets.v1.TicketingService.CommentOnTicket:input_type -> sloptickets.v1.CommentOnTicketRequest
-	30, // 81: sloptickets.v1.TicketingService.AddBlocker:input_type -> sloptickets.v1.AddBlockerRequest
-	32, // 82: sloptickets.v1.TicketingService.RemoveBlocker:input_type -> sloptickets.v1.RemoveBlockerRequest
-	46, // 83: sloptickets.v1.TicketingService.GetWorkflow:input_type -> sloptickets.v1.GetWorkflowRequest
-	48, // 84: sloptickets.v1.TicketingService.ListWorkflows:input_type -> sloptickets.v1.ListWorkflowsRequest
-	50, // 85: sloptickets.v1.TicketingService.EnsureWorkflow:input_type -> sloptickets.v1.EnsureWorkflowRequest
-	52, // 86: sloptickets.v1.TicketingService.ImportWorkflow:input_type -> sloptickets.v1.ImportWorkflowRequest
-	54, // 87: sloptickets.v1.TicketingService.ChangeWorkflow:input_type -> sloptickets.v1.ChangeWorkflowRequest
-	56, // 88: sloptickets.v1.TicketingService.RecordWorkflowProgress:input_type -> sloptickets.v1.RecordWorkflowProgressRequest
-	34, // 89: sloptickets.v1.TicketingService.ClaimTicket:input_type -> sloptickets.v1.ClaimTicketRequest
-	36, // 90: sloptickets.v1.TicketingService.ReleaseTicket:input_type -> sloptickets.v1.ReleaseTicketRequest
-	58, // 91: sloptickets.v1.TicketingService.FollowEvents:input_type -> sloptickets.v1.FollowEventsRequest
-	62, // 92: sloptickets.v1.TicketingService.AckEvents:input_type -> sloptickets.v1.AckEventsRequest
-	8,  // 93: sloptickets.v1.TicketingService.WhoAmI:output_type -> sloptickets.v1.WhoAmIResponse
-	10, // 94: sloptickets.v1.TicketingService.GetTicket:output_type -> sloptickets.v1.GetTicketResponse
-	12, // 95: sloptickets.v1.TicketingService.ListTickets:output_type -> sloptickets.v1.ListTicketsResponse
-	14, // 96: sloptickets.v1.TicketingService.CountOutstandingAgentCreated:output_type -> sloptickets.v1.CountOutstandingAgentCreatedResponse
-	16, // 97: sloptickets.v1.TicketingService.GetBlockers:output_type -> sloptickets.v1.GetBlockersResponse
-	18, // 98: sloptickets.v1.TicketingService.ListRecentlyDone:output_type -> sloptickets.v1.ListRecentlyDoneResponse
-	20, // 99: sloptickets.v1.TicketingService.CreateTicket:output_type -> sloptickets.v1.CreateTicketResponse
-	25, // 100: sloptickets.v1.TicketingService.UpdateTicket:output_type -> sloptickets.v1.UpdateTicketResponse
-	27, // 101: sloptickets.v1.TicketingService.AssignTicket:output_type -> sloptickets.v1.AssignTicketResponse
-	29, // 102: sloptickets.v1.TicketingService.CommentOnTicket:output_type -> sloptickets.v1.CommentOnTicketResponse
-	31, // 103: sloptickets.v1.TicketingService.AddBlocker:output_type -> sloptickets.v1.AddBlockerResponse
-	33, // 104: sloptickets.v1.TicketingService.RemoveBlocker:output_type -> sloptickets.v1.RemoveBlockerResponse
-	47, // 105: sloptickets.v1.TicketingService.GetWorkflow:output_type -> sloptickets.v1.GetWorkflowResponse
-	49, // 106: sloptickets.v1.TicketingService.ListWorkflows:output_type -> sloptickets.v1.ListWorkflowsResponse
-	51, // 107: sloptickets.v1.TicketingService.EnsureWorkflow:output_type -> sloptickets.v1.EnsureWorkflowResponse
-	53, // 108: sloptickets.v1.TicketingService.ImportWorkflow:output_type -> sloptickets.v1.ImportWorkflowResponse
-	55, // 109: sloptickets.v1.TicketingService.ChangeWorkflow:output_type -> sloptickets.v1.ChangeWorkflowResponse
-	57, // 110: sloptickets.v1.TicketingService.RecordWorkflowProgress:output_type -> sloptickets.v1.RecordWorkflowProgressResponse
-	35, // 111: sloptickets.v1.TicketingService.ClaimTicket:output_type -> sloptickets.v1.ClaimTicketResponse
-	37, // 112: sloptickets.v1.TicketingService.ReleaseTicket:output_type -> sloptickets.v1.ReleaseTicketResponse
-	59, // 113: sloptickets.v1.TicketingService.FollowEvents:output_type -> sloptickets.v1.FollowEventsResponse
-	63, // 114: sloptickets.v1.TicketingService.AckEvents:output_type -> sloptickets.v1.AckEventsResponse
-	93, // [93:115] is the sub-list for method output_type
-	71, // [71:93] is the sub-list for method input_type
-	71, // [71:71] is the sub-list for extension type_name
-	71, // [71:71] is the sub-list for extension extendee
-	0,  // [0:71] is the sub-list for field type_name
+	43, // 18: sloptickets.v1.CreateTicketRequest.workflow:type_name -> sloptickets.v1.Workflow
+	4,  // 19: sloptickets.v1.CreateTicketResponse.ticket:type_name -> sloptickets.v1.Ticket
+	0,  // 20: sloptickets.v1.UpdateTicketRequest.by:type_name -> sloptickets.v1.Principal
+	1,  // 21: sloptickets.v1.UpdateTicketRequest.agent:type_name -> sloptickets.v1.AgentSpec
+	22, // 22: sloptickets.v1.UpdateTicketRequest.urgent:type_name -> sloptickets.v1.UrgentChange
+	21, // 23: sloptickets.v1.UpdateTicketRequest.needs:type_name -> sloptickets.v1.StringList
+	21, // 24: sloptickets.v1.UpdateTicketRequest.repos:type_name -> sloptickets.v1.StringList
+	1,  // 25: sloptickets.v1.UpdateTicketRequest.if_agent:type_name -> sloptickets.v1.AgentSpec
+	5,  // 26: sloptickets.v1.UpdateTicketRequest.share:type_name -> sloptickets.v1.Share
+	5,  // 27: sloptickets.v1.UpdateTicketRequest.if_share:type_name -> sloptickets.v1.Share
+	23, // 28: sloptickets.v1.UpdateTicketRequest.put_off:type_name -> sloptickets.v1.PutOffChange
+	4,  // 29: sloptickets.v1.UpdateTicketResponse.ticket:type_name -> sloptickets.v1.Ticket
+	0,  // 30: sloptickets.v1.AssignTicketRequest.by:type_name -> sloptickets.v1.Principal
+	4,  // 31: sloptickets.v1.AssignTicketResponse.ticket:type_name -> sloptickets.v1.Ticket
+	0,  // 32: sloptickets.v1.CommentOnTicketRequest.by:type_name -> sloptickets.v1.Principal
+	3,  // 33: sloptickets.v1.CommentOnTicketResponse.comment:type_name -> sloptickets.v1.Comment
+	0,  // 34: sloptickets.v1.AddBlockerRequest.by:type_name -> sloptickets.v1.Principal
+	4,  // 35: sloptickets.v1.AddBlockerResponse.ticket:type_name -> sloptickets.v1.Ticket
+	0,  // 36: sloptickets.v1.RemoveBlockerRequest.by:type_name -> sloptickets.v1.Principal
+	4,  // 37: sloptickets.v1.RemoveBlockerResponse.ticket:type_name -> sloptickets.v1.Ticket
+	0,  // 38: sloptickets.v1.ClaimTicketRequest.by:type_name -> sloptickets.v1.Principal
+	4,  // 39: sloptickets.v1.ClaimTicketResponse.ticket:type_name -> sloptickets.v1.Ticket
+	0,  // 40: sloptickets.v1.ReleaseTicketRequest.by:type_name -> sloptickets.v1.Principal
+	4,  // 41: sloptickets.v1.ReleaseTicketResponse.ticket:type_name -> sloptickets.v1.Ticket
+	39, // 42: sloptickets.v1.WorkflowContext.prs:type_name -> sloptickets.v1.WorkflowPR
+	64, // 43: sloptickets.v1.WorkflowContext.approved:type_name -> sloptickets.v1.WorkflowContext.ApprovedEntry
+	38, // 44: sloptickets.v1.WorkflowEvent.caller:type_name -> sloptickets.v1.WorkflowActor
+	39, // 45: sloptickets.v1.WorkflowEvent.prs:type_name -> sloptickets.v1.WorkflowPR
+	65, // 46: sloptickets.v1.WorkflowEvent.reviewed:type_name -> sloptickets.v1.WorkflowEvent.ReviewedEntry
+	66, // 47: sloptickets.v1.WorkflowMessage.created_at:type_name -> google.protobuf.Timestamp
+	40, // 48: sloptickets.v1.Workflow.ctx:type_name -> sloptickets.v1.WorkflowContext
+	42, // 49: sloptickets.v1.Workflow.messages:type_name -> sloptickets.v1.WorkflowMessage
+	66, // 50: sloptickets.v1.Workflow.created_at:type_name -> google.protobuf.Timestamp
+	66, // 51: sloptickets.v1.Workflow.updated_at:type_name -> google.protobuf.Timestamp
+	41, // 52: sloptickets.v1.WorkflowChange.event:type_name -> sloptickets.v1.WorkflowEvent
+	42, // 53: sloptickets.v1.WorkflowChange.message:type_name -> sloptickets.v1.WorkflowMessage
+	43, // 54: sloptickets.v1.WorkflowResult.workflow:type_name -> sloptickets.v1.Workflow
+	43, // 55: sloptickets.v1.GetWorkflowResponse.workflow:type_name -> sloptickets.v1.Workflow
+	43, // 56: sloptickets.v1.ListWorkflowsResponse.workflows:type_name -> sloptickets.v1.Workflow
+	0,  // 57: sloptickets.v1.EnsureWorkflowRequest.by:type_name -> sloptickets.v1.Principal
+	43, // 58: sloptickets.v1.EnsureWorkflowRequest.workflow:type_name -> sloptickets.v1.Workflow
+	43, // 59: sloptickets.v1.EnsureWorkflowResponse.workflow:type_name -> sloptickets.v1.Workflow
+	0,  // 60: sloptickets.v1.ImportWorkflowRequest.by:type_name -> sloptickets.v1.Principal
+	43, // 61: sloptickets.v1.ImportWorkflowRequest.workflow:type_name -> sloptickets.v1.Workflow
+	43, // 62: sloptickets.v1.ImportWorkflowResponse.workflow:type_name -> sloptickets.v1.Workflow
+	0,  // 63: sloptickets.v1.ChangeWorkflowRequest.by:type_name -> sloptickets.v1.Principal
+	44, // 64: sloptickets.v1.ChangeWorkflowRequest.change:type_name -> sloptickets.v1.WorkflowChange
+	45, // 65: sloptickets.v1.ChangeWorkflowResponse.result:type_name -> sloptickets.v1.WorkflowResult
+	0,  // 66: sloptickets.v1.RecordWorkflowProgressRequest.by:type_name -> sloptickets.v1.Principal
+	43, // 67: sloptickets.v1.RecordWorkflowProgressResponse.workflow:type_name -> sloptickets.v1.Workflow
+	60, // 68: sloptickets.v1.FollowEventsResponse.event:type_name -> sloptickets.v1.Event
+	61, // 69: sloptickets.v1.FollowEventsResponse.heartbeat:type_name -> sloptickets.v1.Heartbeat
+	0,  // 70: sloptickets.v1.Event.by:type_name -> sloptickets.v1.Principal
+	66, // 71: sloptickets.v1.Event.at:type_name -> google.protobuf.Timestamp
+	7,  // 72: sloptickets.v1.TicketingService.WhoAmI:input_type -> sloptickets.v1.WhoAmIRequest
+	9,  // 73: sloptickets.v1.TicketingService.GetTicket:input_type -> sloptickets.v1.GetTicketRequest
+	11, // 74: sloptickets.v1.TicketingService.ListTickets:input_type -> sloptickets.v1.ListTicketsRequest
+	13, // 75: sloptickets.v1.TicketingService.CountOutstandingAgentCreated:input_type -> sloptickets.v1.CountOutstandingAgentCreatedRequest
+	15, // 76: sloptickets.v1.TicketingService.GetBlockers:input_type -> sloptickets.v1.GetBlockersRequest
+	17, // 77: sloptickets.v1.TicketingService.ListRecentlyDone:input_type -> sloptickets.v1.ListRecentlyDoneRequest
+	19, // 78: sloptickets.v1.TicketingService.CreateTicket:input_type -> sloptickets.v1.CreateTicketRequest
+	24, // 79: sloptickets.v1.TicketingService.UpdateTicket:input_type -> sloptickets.v1.UpdateTicketRequest
+	26, // 80: sloptickets.v1.TicketingService.AssignTicket:input_type -> sloptickets.v1.AssignTicketRequest
+	28, // 81: sloptickets.v1.TicketingService.CommentOnTicket:input_type -> sloptickets.v1.CommentOnTicketRequest
+	30, // 82: sloptickets.v1.TicketingService.AddBlocker:input_type -> sloptickets.v1.AddBlockerRequest
+	32, // 83: sloptickets.v1.TicketingService.RemoveBlocker:input_type -> sloptickets.v1.RemoveBlockerRequest
+	46, // 84: sloptickets.v1.TicketingService.GetWorkflow:input_type -> sloptickets.v1.GetWorkflowRequest
+	48, // 85: sloptickets.v1.TicketingService.ListWorkflows:input_type -> sloptickets.v1.ListWorkflowsRequest
+	50, // 86: sloptickets.v1.TicketingService.EnsureWorkflow:input_type -> sloptickets.v1.EnsureWorkflowRequest
+	52, // 87: sloptickets.v1.TicketingService.ImportWorkflow:input_type -> sloptickets.v1.ImportWorkflowRequest
+	54, // 88: sloptickets.v1.TicketingService.ChangeWorkflow:input_type -> sloptickets.v1.ChangeWorkflowRequest
+	56, // 89: sloptickets.v1.TicketingService.RecordWorkflowProgress:input_type -> sloptickets.v1.RecordWorkflowProgressRequest
+	34, // 90: sloptickets.v1.TicketingService.ClaimTicket:input_type -> sloptickets.v1.ClaimTicketRequest
+	36, // 91: sloptickets.v1.TicketingService.ReleaseTicket:input_type -> sloptickets.v1.ReleaseTicketRequest
+	58, // 92: sloptickets.v1.TicketingService.FollowEvents:input_type -> sloptickets.v1.FollowEventsRequest
+	62, // 93: sloptickets.v1.TicketingService.AckEvents:input_type -> sloptickets.v1.AckEventsRequest
+	8,  // 94: sloptickets.v1.TicketingService.WhoAmI:output_type -> sloptickets.v1.WhoAmIResponse
+	10, // 95: sloptickets.v1.TicketingService.GetTicket:output_type -> sloptickets.v1.GetTicketResponse
+	12, // 96: sloptickets.v1.TicketingService.ListTickets:output_type -> sloptickets.v1.ListTicketsResponse
+	14, // 97: sloptickets.v1.TicketingService.CountOutstandingAgentCreated:output_type -> sloptickets.v1.CountOutstandingAgentCreatedResponse
+	16, // 98: sloptickets.v1.TicketingService.GetBlockers:output_type -> sloptickets.v1.GetBlockersResponse
+	18, // 99: sloptickets.v1.TicketingService.ListRecentlyDone:output_type -> sloptickets.v1.ListRecentlyDoneResponse
+	20, // 100: sloptickets.v1.TicketingService.CreateTicket:output_type -> sloptickets.v1.CreateTicketResponse
+	25, // 101: sloptickets.v1.TicketingService.UpdateTicket:output_type -> sloptickets.v1.UpdateTicketResponse
+	27, // 102: sloptickets.v1.TicketingService.AssignTicket:output_type -> sloptickets.v1.AssignTicketResponse
+	29, // 103: sloptickets.v1.TicketingService.CommentOnTicket:output_type -> sloptickets.v1.CommentOnTicketResponse
+	31, // 104: sloptickets.v1.TicketingService.AddBlocker:output_type -> sloptickets.v1.AddBlockerResponse
+	33, // 105: sloptickets.v1.TicketingService.RemoveBlocker:output_type -> sloptickets.v1.RemoveBlockerResponse
+	47, // 106: sloptickets.v1.TicketingService.GetWorkflow:output_type -> sloptickets.v1.GetWorkflowResponse
+	49, // 107: sloptickets.v1.TicketingService.ListWorkflows:output_type -> sloptickets.v1.ListWorkflowsResponse
+	51, // 108: sloptickets.v1.TicketingService.EnsureWorkflow:output_type -> sloptickets.v1.EnsureWorkflowResponse
+	53, // 109: sloptickets.v1.TicketingService.ImportWorkflow:output_type -> sloptickets.v1.ImportWorkflowResponse
+	55, // 110: sloptickets.v1.TicketingService.ChangeWorkflow:output_type -> sloptickets.v1.ChangeWorkflowResponse
+	57, // 111: sloptickets.v1.TicketingService.RecordWorkflowProgress:output_type -> sloptickets.v1.RecordWorkflowProgressResponse
+	35, // 112: sloptickets.v1.TicketingService.ClaimTicket:output_type -> sloptickets.v1.ClaimTicketResponse
+	37, // 113: sloptickets.v1.TicketingService.ReleaseTicket:output_type -> sloptickets.v1.ReleaseTicketResponse
+	59, // 114: sloptickets.v1.TicketingService.FollowEvents:output_type -> sloptickets.v1.FollowEventsResponse
+	63, // 115: sloptickets.v1.TicketingService.AckEvents:output_type -> sloptickets.v1.AckEventsResponse
+	94, // [94:116] is the sub-list for method output_type
+	72, // [72:94] is the sub-list for method input_type
+	72, // [72:72] is the sub-list for extension type_name
+	72, // [72:72] is the sub-list for extension extendee
+	0,  // [0:72] is the sub-list for field type_name
 }
 
 func init() { file_sloptickets_v1_tickets_proto_init() }

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	servicekit "github.com/lowaa/go-service-kit"
 	"github.com/spf13/cobra"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
@@ -66,7 +67,7 @@ type upgradeRun struct {
 	cmd *cobra.Command
 	f   *upgradeFlags
 	out *errWriter
-	m   service.Manager
+	m   *service.Manager
 	// target is the binary replaced; restart says why or why not the
 	// service is restarted after.
 	target  string
@@ -129,9 +130,9 @@ func (r *upgradeRun) run(ctx context.Context) error {
 
 // plan picks the binary to replace and decides whether to restart.
 func (r *upgradeRun) plan(ctx context.Context) error {
-	running, err := r.m.ServiceBinary()
+	running, err := r.m.InstalledBinary()
 	installed := err == nil
-	if err != nil && !errors.Is(err, service.ErrNotInstalled) {
+	if err != nil && !errors.Is(err, servicekit.ErrNotInstalled) {
 		return err
 	}
 	switch r.target = r.f.binary; {

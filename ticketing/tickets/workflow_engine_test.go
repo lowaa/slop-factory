@@ -139,6 +139,13 @@ func TestWorkflowRefusalReasons(t *testing.T) {
 		{"appoint dev epic", WorkflowEpic, StageLeadWorking, lead, WorkflowAppoint{WorkflowEventBase: sysBase, Role: RoleDev, Agent: "a"}, "cannot appoint a dev"},
 		{"appoint ok", WorkflowTask, StageDevWorking, dev, WorkflowAppoint{WorkflowEventBase: sysBase, Role: RoleDev, Agent: "dev2"}, "not allowed"},
 
+		{"review prompt epic", WorkflowEpic, StageReviewing, lead, WorkflowReviewPrompt{WorkflowEventBase: sysBase, Agent: "rev", Count: 1}, "only for tasks"},
+		{"review prompt user", WorkflowTask, StageReviewing, dev, WorkflowReviewPrompt{WorkflowEventBase: userBase, Agent: "rev", Count: 1}, "only the system"},
+		{"review prompt missing", WorkflowTask, StageReviewing, dev, WorkflowReviewPrompt{WorkflowEventBase: sysBase}, "needs an agent and a positive count"},
+		{"review prompt stage", WorkflowTask, StageDevReady, dev, WorkflowReviewPrompt{WorkflowEventBase: sysBase, Agent: "rev", Count: 1}, "not allowed"},
+		{"review prompt other reviewer", WorkflowTask, StageReviewing, dev, WorkflowReviewPrompt{WorkflowEventBase: sysBase, Agent: "dev", Count: 1}, "not the recorded reviewer"},
+		{"review prompt old count", WorkflowTask, StageReviewing, &WorkflowCtx{Kind: WorkflowTask, Lead: "lead", Dev: "dev", Reviewer: "rev", ReviewPromptAgent: "rev", ReviewPrompts: 2}, WorkflowReviewPrompt{WorkflowEventBase: sysBase, Agent: "rev", Count: 2}, "not past the recorded"},
+
 		{"pr epic", WorkflowEpic, StageInReview, lead, WorkflowPRMerged{WorkflowEventBase: sysBase, PR: "pr1", Head: "h1"}, "tasks only"},
 		{"pr wrong actor", WorkflowTask, StageInReview, prCtx, WorkflowPRMerged{WorkflowEventBase: userBase, PR: "pr1", Head: "h1"}, "only the system"},
 		{"pr no head", WorkflowTask, StageInReview, prCtx, WorkflowPRMerged{WorkflowEventBase: sysBase, PR: "pr1"}, "needs a pr and head"},
@@ -215,7 +222,7 @@ func TestStepWorkflowErrorsAndRefusals(t *testing.T) {
 
 	assert.Contains(t, fireRefusalReason(errors.New("boom"), WorkflowTask, StageDevReady, dev, start), "boom")
 	assert.Contains(t, fireRefusalReason(nil, WorkflowTask, StageDevReady, dev, start), "refused")
-	for k := WorkflowEventStartWork; k <= WorkflowEventAppoint; k++ {
+	for k := WorkflowEventStartWork; k <= WorkflowEventReviewPrompt; k++ {
 		parsed, ok := ParseWorkflowEventKind(k.String())
 		require.True(t, ok)
 		assert.Equal(t, k, parsed)

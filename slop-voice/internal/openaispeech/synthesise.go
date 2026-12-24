@@ -9,8 +9,10 @@ import (
 	"mime"
 	"net/http"
 	"strings"
-	"time"
 
+	"github.com/lowaa/go-server-kit/clock"
+
+	"github.com/lowaa/slop-factory/slop-voice/internal/config"
 	"github.com/lowaa/slop-factory/slop-voice/internal/content"
 	"github.com/lowaa/slop-factory/slop-voice/internal/openaiapi"
 	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
@@ -21,7 +23,10 @@ const speechRate = 24000
 
 const chunkSize = 4 << 10
 
-type synthesiser struct{ *openaiapi.Client }
+type synthesiser struct {
+	*openaiapi.Client
+	clock clock.Clock
+}
 
 // Encoding implements provider.Synthesiser.
 func (*synthesiser) Encoding() content.Format { return content.Format{SampleRate: speechRate} }
@@ -42,8 +47,9 @@ func (s *synthesiser) Synthesise(ctx context.Context, speech *provider.Speech, o
 	// listener takes as long as the speech lasts.
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	quiet := time.AfterFunc(s.Profile.Timeout, func() { cancel(context.DeadlineExceeded) })
-	defer quiet.Stop()
+	quiet := &silence{clock: s.clock, profile: s.Profile, giveUp: cancel}
+	quiet.begin(ctx)
+	defer func() { quiet.end() }()
 	res, err := s.Do(ctx, &openaiapi.Call{
 		Method: http.MethodPost, Path: []string{"audio", "speech"}, ContentType: "application/json",
 		Body: bytes.NewReader(body), Length: int64(len(body)),
@@ -58,13 +64,13 @@ func (s *synthesiser) Synthesise(ctx context.Context, speech *provider.Speech, o
 	return s.copyAudio(ctx, res.Body, out, quiet)
 }
 
-func (s *synthesiser) copyAudio(ctx context.Context, from io.Reader, out provider.Sink, quiet *time.Timer) error {
+func (s *synthesiser) copyAudio(ctx context.Context, from io.Reader, out provider.Sink, quiet *silence) error {
 	chunk := make([]byte, chunkSize)
 	defer clear(chunk)
 	total, odd := 0, 0
 	for {
 		n, err := from.Read(chunk[odd:])
-		quiet.Stop() // not while the listener catches up
+		quiet.end() // not while the listener catches up
 		n += odd
 		whole := n - n%content.BytesPerSample
 		if whole > 0 {
@@ -83,8 +89,27 @@ func (s *synthesiser) copyAudio(ctx context.Context, from io.Reader, out provide
 		case err != nil:
 			return s.Failure(ctx, err)
 		}
-		quiet.Reset(s.Profile.Timeout)
+		quiet.begin(ctx)
 	}
+}
+
+// silence is a wait for the provider, which ends the call if it lasts too
+// long.
+type silence struct {
+	clock   clock.Clock
+	profile *config.Profile
+	giveUp  context.CancelCauseFunc
+	end     func()
+}
+
+func (q *silence) begin(ctx context.Context) {
+	waiting, cancel := provider.WithTimeout(ctx, q.clock, q.profile)
+	unhook := context.AfterFunc(waiting, func() {
+		if errors.Is(waiting.Err(), context.DeadlineExceeded) {
+			q.giveUp(context.DeadlineExceeded)
+		}
+	})
+	q.end = func() { unhook(); cancel() }
 }
 
 // isAudio refuses what is plainly an error page or message sent with a 200,

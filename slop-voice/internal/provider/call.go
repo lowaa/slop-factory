@@ -36,6 +36,11 @@ func (c *Caller) Call(p *config.Profile, fn func() error) (err error) {
 	return Guard(p, fn)
 }
 
+// WithTimeout is ctx with p's Timeout, measured on c.
+func WithTimeout(ctx context.Context, c clock.Clock, p *config.Profile) (context.Context, context.CancelFunc) {
+	return clock.WithDeadline(ctx, c, c.Now().Add(p.Timeout))
+}
+
 // Guard is Call without the log, for a call made many times a second. A
 // panic is a failure like any other: its value could quote the conversation,
 // and a crash would print it.

@@ -439,6 +439,32 @@ func TestAgentFieldUpdates(t *testing.T) {
 	assert.ErrorIs(t, err, state.ErrNotFound)
 }
 
+func TestSetWorktreeBranch(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	f.createAgent(t, "a1", "1")
+	f.createAgent(t, "a2", "2")
+	require.NoError(t, f.Agents.AddWorktree(ctx, "a1", &state.Worktree{Repo: "a", Path: "/a1/a", Branch: "old-a", Primary: true}))
+	require.NoError(t, f.Agents.AddWorktree(ctx, "a1", &state.Worktree{Repo: "b", Path: "/a1/b", Branch: "old-b"}))
+	require.NoError(t, f.Agents.AddWorktree(ctx, "a2", &state.Worktree{Repo: "a", Path: "/a2/a", Branch: "old-a"}))
+	f.setState(t, "a1", state.StateDone)
+
+	require.NoError(t, f.Agents.SetWorktreeBranch(ctx, "a1", "b", "old-b", "slop-bot/t2/part3b"))
+
+	got, err := f.Agents.Get(ctx, "a1")
+	require.NoError(t, err)
+	assert.Equal(t, "old-a", got.Worktrees[0].Branch, "another repo is untouched")
+	assert.Equal(t, "slop-bot/t2/part3b", got.Worktrees[1].Branch, "an ended agent's worktree record still updates")
+	other, err := f.Agents.Get(ctx, "a2")
+	require.NoError(t, err)
+	assert.Equal(t, "old-a", other.Worktrees[0].Branch, "another agent's same repo is untouched")
+	assert.ErrorIs(t, f.Agents.SetWorktreeBranch(ctx, "a1", "b", "stale-snapshot", "x"), state.ErrConflict)
+	assert.NoError(t, f.Agents.SetWorktreeBranch(ctx, "a1", "b", "stale-snapshot", "slop-bot/t2/part3b"), "already there")
+	assert.ErrorIs(t, f.Agents.SetWorktreeBranch(ctx, "a1", "missing", "old", "x"), state.ErrNotFound)
+	assert.ErrorIs(t, f.Agents.SetWorktreeBranch(ctx, "missing", "a", "old", "x"), state.ErrNotFound)
+}
+
 func TestWorktrees(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

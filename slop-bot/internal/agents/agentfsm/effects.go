@@ -83,6 +83,12 @@ type Nudge struct {
 	Gen int
 	// Count is the nudges in a row, this one included.
 	Count int
+	// Text overrides the default nudge text when set.
+	Text string
+	// ReviewCount, when positive, records this prompt as that count in the
+	// shared workflow state before queueing it; nothing is queued if the
+	// review has moved on from this reviewer.
+	ReviewCount int
 }
 
 // StopConv asks for the conversation to be stopped: gracefully within Grace

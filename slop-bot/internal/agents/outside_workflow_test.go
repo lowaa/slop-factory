@@ -110,15 +110,18 @@ func TestReviewOutsideTheWorkflowIsRefusedAsWorkflowOff(t *testing.T) {
 func TestStartRefusesLegacyWorkflowRows(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, roleCfg)
-	require.NoError(t, f.mgr.Stop(context.Background()))
-	require.NoError(t, f.stateDB.Write(context.Background(), func(ctx context.Context, tx *sqlitex.Tx) error {
+	ctx := context.Background()
+	tk, err := f.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "old"})
+	require.NoError(t, err)
+	require.NoError(t, f.mgr.Stop(ctx))
+	require.NoError(t, f.stateDB.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
 		_, err := tx.NewRaw(`INSERT INTO workflow_tickets
 			(ticket_id, kind, role, stage, created_at, updated_at)
-			VALUES ('1', 'epic', 'lead', 'lead_intake', 1, 1)`).Exec(ctx)
+			VALUES (?, 'epic', 'lead', 'lead_intake', 1, 1)`, string(tk.ID)).Exec(ctx)
 		return err
 	}))
 	m := f.newManager(&fakeHarness{h: f.fakeHarness(), names: f.names, hooks: f.hooks})
-	err := m.Start(context.Background())
+	err = m.Start(ctx)
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "old workflow row")
 	assert.Contains(t, err.Error(), "slop-bot cordon")

@@ -73,6 +73,8 @@ type Worktrees interface {
 	Publish(ctx context.Context, ticket ident.TicketID, wt *worktree.Worktree, wip bool) (*worktree.Published, error)
 	// Describe is where a worktree's work stands, for a handover.
 	Describe(ctx context.Context, wt *worktree.Worktree) (*worktree.Description, error)
+	// CurrentBranch is the branch a worktree is on, "" when detached.
+	CurrentBranch(ctx context.Context, wt *worktree.Worktree) (string, error)
 }
 
 // Config is the config in force, read afresh at each use: a reload or an
@@ -292,12 +294,22 @@ func (m *Manager) checkLegacyWorkflow(ctx context.Context) error {
 	if m.opts.State == nil || m.opts.State.WorkflowJournal == nil {
 		return nil
 	}
-	n, err := m.opts.State.WorkflowJournal.LegacyRows(ctx)
+	ids, err := m.opts.State.WorkflowJournal.LegacyTicketIDs(ctx)
 	if err != nil {
 		return err
 	}
-	if n > 0 {
-		return state.LegacyWorkflowRefusal(n)
+	if len(ids) > 0 && m.opts.Tickets != nil {
+		ids, err = teamflow.ActiveLegacyRows(ctx, m.opts.Tickets, ids)
+		if err != nil {
+			return fmt.Errorf("slop-bot: checking the old workflow rows against ticketing: %w", err)
+		}
+	}
+	if len(ids) > 0 {
+		path := ""
+		if m.opts.Paths != nil {
+			path = m.opts.Paths.StateDB()
+		}
+		return state.LegacyWorkflowError(len(ids), path)
 	}
 	return nil
 }
@@ -411,6 +423,7 @@ func (m *Manager) Start(ctx context.Context) (err error) {
 	}
 	// Before any start or resume can make a worktree of its own.
 	m.sweepUnrecorded(ctx)
+	m.reconcileWorktreeBranches(ctx)
 	if err := m.resumeAll(ctx); err != nil {
 		return err
 	}

@@ -3,6 +3,7 @@ package state_test
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
@@ -137,14 +138,14 @@ func TestOpenNeedsAClockAndAUsablePath(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestLegacyRowsFileReadsWithoutCreatingOrMigrating(t *testing.T) {
+func TestLegacyWorkflowTicketIDsReadsWithoutCreatingOrMigrating(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	dir := t.TempDir()
 	missing := filepath.Join(dir, "missing.db")
-	n, err := state.LegacyRowsFile(ctx, missing)
+	missingIDs, err := state.LegacyWorkflowTicketIDs(ctx, missing)
 	require.NoError(t, err)
-	assert.Zero(t, n)
+	assert.Empty(t, missingIDs)
 	assert.NoFileExists(t, missing)
 
 	path := filepath.Join(dir, "state.db")
@@ -158,9 +159,9 @@ func TestLegacyRowsFileReadsWithoutCreatingOrMigrating(t *testing.T) {
 	before, err := os.ReadFile(path) // #nosec G304 -- the test's temp dir
 	require.NoError(t, err)
 
-	n, err = state.LegacyRowsFile(ctx, path)
+	ids, err := state.LegacyWorkflowTicketIDs(ctx, path)
 	require.NoError(t, err)
-	assert.Equal(t, 1, n)
+	assert.Equal(t, []ident.TicketID{"1"}, ids)
 	after, err := os.ReadFile(path) // #nosec G304 -- the test's temp dir
 	require.NoError(t, err)
 	assert.Equal(t, before, after, "the check must not modify the database")
@@ -175,9 +176,9 @@ func TestLegacyRowsFileReadsWithoutCreatingOrMigrating(t *testing.T) {
 	}))
 }
 
-func TestLegacyWorkflowRefusalAdvisesSafeSteps(t *testing.T) {
+func TestLegacyWorkflowErrorAdvisesSafeSteps(t *testing.T) {
 	t.Parallel()
-	msg := state.LegacyWorkflowRefusal(2).Error()
+	msg := state.LegacyWorkflowError(2, "").Error()
 	for _, want := range []string{
 		"2 unfinished old workflow row(s)",
 		"Stay on the old binary",
@@ -189,4 +190,34 @@ func TestLegacyWorkflowRefusalAdvisesSafeSteps(t *testing.T) {
 		assert.Contains(t, msg, want)
 	}
 	assert.NotContains(t, msg, "DROP TABLE")
+	assert.NotContains(t, msg, "DELETE FROM workflow_tickets")
+}
+
+func TestLegacyWorkflowTicketIDsBeforeMigrate(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "state.db")
+	db, err := sqlitex.Open(ctx, &sqlitex.Options{Path: path, Migrations: state.Migrations(), Logger: slog.New(slog.DiscardHandler)})
+	require.NoError(t, err)
+	require.NoError(t, db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		_, err := tx.NewRaw(`INSERT INTO workflow_tickets
+			(ticket_id, kind, role, stage, created_at, updated_at) VALUES
+			('1', 'epic', 'lead', 'lead_intake', 0, 0),
+			('2', 'epic', 'lead', 'done', 0, 0),
+			('3', 'epic', 'lead', 'cancelled', 0, 0)`).Exec(ctx)
+		return err
+	}))
+	require.NoError(t, db.Close())
+	ids, err := state.LegacyWorkflowTicketIDs(ctx, path)
+	require.NoError(t, err)
+	assert.Equal(t, []ident.TicketID{"1"}, ids)
+
+	ids, err = state.LegacyWorkflowTicketIDs(ctx, filepath.Join(t.TempDir(), "missing.db"))
+	require.NoError(t, err)
+	assert.Empty(t, ids)
+	_, err = state.LegacyWorkflowTicketIDs(ctx, t.TempDir())
+	require.Error(t, err)
+
+	assert.Contains(t, state.LegacyWorkflowError(2, "").Error(), "state.db")
+	assert.Contains(t, state.LegacyWorkflowError(1, "/x/state.db").Error(), "/x/state.db")
 }

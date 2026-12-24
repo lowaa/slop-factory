@@ -22,6 +22,7 @@ var workflowTests = []test{
 	{"workflow: every lead row runs through ChangeWorkflow on a child", workflowLeadRows},
 	{"workflow: discussion refuses non-user finishing", workflowDiscussionGuard},
 	{"workflow: progress is recorded by the claim holder, repeats harmlessly and survives reopening", workflowProgress},
+	{"workflow: create files the ticket and its row in one call", workflowCreateAtomic},
 }
 
 func (f *fixture) claimedAgent(ticketID ident.TicketID, agent string) ident.Principal {
@@ -936,4 +937,53 @@ func workflowProgressReopens(t *testing.T, f *fixture, id ident.TicketID) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(9), w.DeliveredMessageID)
 	assert.Equal(t, []string{"a", "b", "c", "d"}, w.AppliedEffects)
+}
+
+func workflowCreateAtomic(t *testing.T, nb NewBackend) {
+	f := newWorkflowFixture(t, nb)
+	// A person files an epic: the row is on the ticket from the first read.
+	epic, err := f.sys.Create(f.ctx, user, &tickets.NewTicket{
+		Title: "atomic epic", Status: tickets.StatusOpen,
+		Workflow: &tickets.Workflow{Stage: tickets.StageLeadIntake,
+			Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic, Lead: "lead"}},
+	})
+	require.NoError(t, err)
+	wf, err := f.sys.GetWorkflow(f.ctx, epic.ID)
+	require.NoError(t, err)
+	assert.Equal(t, tickets.StageLeadIntake, wf.Stage)
+	assert.Equal(t, tickets.WorkflowEpic, wf.Ctx.Kind)
+	assert.Equal(t, ident.AgentID("lead"), wf.Ctx.Lead)
+
+	// An agent files a task under its own ticket in one call too.
+	agent := f.agent("dev")
+	child, err := f.sys.Create(f.ctx, agent, &tickets.NewTicket{
+		Title: "atomic task",
+		Workflow: &tickets.Workflow{Stage: tickets.StageDevReady, Parent: agent.Ticket,
+			Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Lead: "lead"}},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, agent.Ticket, child.Parent)
+	wf, err = f.sys.GetWorkflow(f.ctx, child.ID)
+	require.NoError(t, err)
+	assert.Equal(t, tickets.StageDevReady, wf.Stage)
+	assert.Equal(t, agent.Ticket, tickets.WorkflowParent(wf))
+
+	// An agent can't file an epic, and an invalid row files no ticket.
+	before, err := f.list(&tickets.Query{})
+	require.NoError(t, err)
+	_, err = f.sys.Create(f.ctx, agent, &tickets.NewTicket{
+		Title: "not allowed",
+		Workflow: &tickets.Workflow{Stage: tickets.StageLeadIntake,
+			Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic, Lead: "lead"}},
+	})
+	require.ErrorIs(t, err, tickets.ErrNotPermitted)
+	_, err = f.sys.Create(f.ctx, user, &tickets.NewTicket{
+		Title: "bad stage",
+		Workflow: &tickets.Workflow{Stage: "bogus",
+			Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic, Lead: "lead"}},
+	})
+	require.Error(t, err)
+	after, err := f.list(&tickets.Query{})
+	require.NoError(t, err)
+	assert.Equal(t, len(before), len(after), "a refused create files nothing")
 }

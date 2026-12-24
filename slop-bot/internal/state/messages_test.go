@@ -180,6 +180,107 @@ func TestEnqueueOnceReportsAFailedWrite(t *testing.T) {
 	assert.False(t, queued)
 }
 
+func leadSweep(to state.Party, body string) *state.NewMessage {
+	return &state.NewMessage{
+		From: state.UserParty, To: to, Kind: state.KindSystem,
+		Body: state.LeadSweepPrefix + " " + body,
+	}
+}
+
+func TestEnqueueLeadSweepReplacesTheQueuedSweepInPlace(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	before := f.enqueue(t, tell(state.UserParty, "a1", "real before"))
+	first, err := f.Messages.EnqueueLeadSweep(ctx, leadSweep("a1", "one"))
+	require.NoError(t, err)
+	assert.Equal(t, state.KindSystem, first.Kind)
+	userTell := f.enqueue(t, tell(state.UserParty, "a1", "Periodic sweep of the backlog, please"))
+	notice := f.enqueue(t, &state.NewMessage{
+		From: state.UserParty, To: "a1", Kind: state.KindSystem, Body: "ticket 1 is ready to merge",
+	})
+	after := f.enqueue(t, tell(state.UserParty, "a1", "real after"))
+	other, err := f.Messages.EnqueueLeadSweep(ctx, leadSweep("a2", "other lead"))
+	require.NoError(t, err)
+
+	f.clock.Advance(time.Minute)
+	latest, err := f.Messages.EnqueueLeadSweep(ctx, leadSweep("a1", "two"))
+	require.NoError(t, err)
+	assert.Equal(t, first.ID, latest.ID, "the queued sweep row is reused")
+	assert.Equal(t, t0, latest.CreatedAt, "its original queue position is kept")
+	assert.Equal(t, state.LeadSweepPrefix+" two", latest.Body)
+	assert.True(t, state.IsLeadSweep(latest))
+
+	pending, err := f.Messages.Pending(ctx, "a1")
+	require.NoError(t, err)
+	assert.Equal(t, []int64{before.ID, first.ID, userTell.ID, notice.ID, after.ID}, messageIDs(pending))
+	assert.Equal(t, []string{"real before", state.LeadSweepPrefix + " two", "Periodic sweep of the backlog, please", "ticket 1 is ready to merge", "real after"}, bodies(pending))
+	pending, err = f.Messages.Pending(ctx, "a2")
+	require.NoError(t, err)
+	require.Len(t, pending, 1)
+	assert.Equal(t, state.LeadSweepPrefix+" other lead", pending[0].Body)
+	assert.Equal(t, other.ID, pending[0].ID)
+}
+
+func TestEnqueueLeadSweepLeavesAUserTellWithTheSameWordsAlone(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	userTell := f.enqueue(t, tell(state.UserParty, "a1", "Periodic sweep of the backlog, please"))
+
+	swept, err := f.Messages.EnqueueLeadSweep(ctx, leadSweep("a1", "one"))
+	require.NoError(t, err)
+	assert.NotEqual(t, userTell.ID, swept.ID, "a user tell is never reused as the sweep row")
+	latest, err := f.Messages.EnqueueLeadSweep(ctx, leadSweep("a1", "two"))
+	require.NoError(t, err)
+	assert.Equal(t, swept.ID, latest.ID, "later sweeps still coalesce into the sweep row")
+
+	pending, err := f.Messages.Pending(ctx, "a1")
+	require.NoError(t, err)
+	assert.Equal(t, []int64{userTell.ID, swept.ID}, messageIDs(pending))
+	assert.Equal(t, []string{"Periodic sweep of the backlog, please", state.LeadSweepPrefix + " two"}, bodies(pending))
+}
+
+func TestEnqueueLeadSweepDoesNotReplaceADeliveredSweep(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	delivered, err := f.Messages.EnqueueLeadSweep(ctx, leadSweep("a1", "one"))
+	require.NoError(t, err)
+	require.NoError(t, f.Messages.MarkDelivered(ctx, delivered.ID, state.DeliveryInbox))
+
+	next, err := f.Messages.EnqueueLeadSweep(ctx, leadSweep("a1", "two"))
+	require.NoError(t, err)
+	assert.NotEqual(t, delivered.ID, next.ID)
+	pending, err := f.Messages.Pending(ctx, "a1")
+	require.NoError(t, err)
+	require.Len(t, pending, 1)
+	assert.Equal(t, state.LeadSweepPrefix+" two", pending[0].Body)
+}
+
+func TestEnqueueLeadSweepIsForLeadSweepsOnly(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	for _, n := range []*state.NewMessage{
+		tell(state.UserParty, "a1", "not a sweep"),
+		{From: state.UserParty, To: "a1", Kind: state.KindTell, Body: state.LeadSweepPrefix + " fake"},
+		{From: "a2", To: "a1", Kind: state.KindSystem, Body: state.LeadSweepPrefix + " fake"},
+	} {
+		_, err := f.Messages.EnqueueLeadSweep(ctx, n)
+		require.Error(t, err)
+	}
+	assert.EqualValues(t, 0, f.count(t, "messages"))
+}
+
+func messageIDs(msgs []state.Message) []int64 {
+	out := make([]int64, len(msgs))
+	for i, m := range msgs {
+		out[i] = m.ID
+	}
+	return out
+}
+
 func TestMarkDeliveredClaimsAQueuedMessageOnce(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
