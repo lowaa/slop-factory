@@ -71,11 +71,12 @@ func TestAnyFailedStatementFailsTheWholeCall(t *testing.T) {
 		return &local.Options{Path: path, Config: tickets.Config{AgentsMaySetUrgent: true}, Logger: quiet, Clock: clock.NewFake(t0), QueryHook: hook}
 	}
 
-	// 1 is worked by m1's agent. 2 waits on 3, which is in progress.
+	// 1 is worked by m1's agent. 2 waits on 3, which is in progress, and on
+	// 5, a child of the epic 4.
 	template := filepath.Join(dir, "local.db")
 	s, err := local.Open(t.Context(), options(template, nil))
 	require.NoError(t, err)
-	for _, title := range []string{"worked", "waiting", "blocking"} {
+	for _, title := range []string{"worked", "waiting", "blocking", "epic", "child"} {
 		_, err := s.Create(t.Context(), user, &tickets.NewTicket{Title: title, Status: tickets.StatusOpen})
 		require.NoError(t, err)
 	}
@@ -85,8 +86,10 @@ func TestAnyFailedStatementFailsTheWholeCall(t *testing.T) {
 	}
 	_, err = s.Claim(t.Context(), user, "1", &tickets.Machine{ID: "m1"})
 	require.NoError(t, err)
-	_, err = s.AddBlocker(t.Context(), user, "2", "3")
-	require.NoError(t, err)
+	for _, id := range []ident.TicketID{"3", "5"} {
+		_, err = s.AddBlocker(t.Context(), user, "2", id)
+		require.NoError(t, err)
+	}
 	_, err = s.AddToken(t.Context(), &local.Token{User: "aaron", Machine: "m1"}, "hash")
 	require.NoError(t, err)
 	_, err = s.ImportWorkflow(t.Context(), user, &tickets.Workflow{
@@ -94,6 +97,14 @@ func TestAnyFailedStatementFailsTheWholeCall(t *testing.T) {
 		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Lead: "lead", Dev: "builder"},
 	})
 	require.NoError(t, err)
+	for id, w := range map[ident.TicketID]*tickets.Workflow{
+		"4": {Stage: tickets.StageLeadIntake, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic}},
+		"5": {Stage: tickets.StageDevReady, Parent: "4", Epic: "4", Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask}},
+	} {
+		w.Ticket = id
+		_, err = s.ImportWorkflow(t.Context(), user, w)
+		require.NoError(t, err)
+	}
 	comment := func(m *local.Machine) error { _, err := m.Comment(t.Context(), agent, "2", "again"); return err }
 	require.NoError(t, comment(s.ForMachine("m1", &local.Request{ID: "sent", Digest: "d"})))
 	_, err = s.ForMachine("m1", nil).Follow(t.Context(), "", "")
@@ -129,6 +140,17 @@ func TestAnyFailedStatementFailsTheWholeCall(t *testing.T) {
 		},
 		"finish a blocker": func(s *store) error {
 			_, err := s.m1.Update(ctx, user, "3", &tickets.TicketChange{Status: ptr(tickets.StatusDone), Comment: ptr("done")})
+			return err
+		},
+		"cancel, waiting on another": func(s *store) error {
+			_, err := s.m1.Update(ctx, user, "3", &tickets.TicketChange{Status: ptr(tickets.StatusCancelled),
+				Dependents: &tickets.DependentsDecision{Choice: tickets.DependentsReplace, ReplaceWith: "1"}})
+			return err
+		},
+		"cancel with children": func(s *store) error {
+			_, err := s.m1.ChangeWorkflow(ctx, user, "4", &tickets.WorkflowChange{Event: tickets.WorkflowCancel{
+				WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorUser}}, WithChildren: true,
+				Dependents: &tickets.DependentsDecision{Choice: tickets.DependentsUnblock}}})
 			return err
 		},
 		"mark urgent": func(s *store) error {
@@ -198,6 +220,11 @@ func TestAnyFailedStatementFailsTheWholeCall(t *testing.T) {
 		"save":         func(s *store) error { return s.SaveCheckpoint(ctx, "project", t0) },
 		"authors":      func(s *store) error { _, err := s.CommentAuthors(ctx, linked); return err },
 		"cycle":        func(s *store) error { return s.CheckCycle(ctx, linked, "alpha:10") },
+		"try": func(s *store) error {
+			_, err := s.TryUpdate(ctx, user, "alpha:10", &tickets.TicketChange{Status: ptr(tickets.StatusCancelled),
+				Dependents: &tickets.DependentsDecision{Choice: tickets.DependentsUnblock}})
+			return err
+		},
 		"edit, comment": func(s *store) error {
 			_, err := s.UpdateWithComment(ctx, &tickets.TicketChange{Title: ptr("x"), Comment: ptr("y")}, &tickets.Comment{ID: "c3", Ticket: linked, Author: user, Body: "y"})
 			return err
@@ -208,6 +235,8 @@ func TestAnyFailedStatementFailsTheWholeCall(t *testing.T) {
 	require.NoError(t, err)
 	delete(onRemote, "import")
 	_, err = p.Import(ctx, user, &tickets.NewTicket{Title: "other"}, local.Link{ExternalID: "alpha:10", Source: "project", RemoteKey: "10"})
+	require.NoError(t, err)
+	_, err = p.AddBlocker(ctx, user, linked, "alpha:10")
 	require.NoError(t, err)
 	require.NoError(t, p.Close())
 	onRemote["import"] = func(s *store) error {

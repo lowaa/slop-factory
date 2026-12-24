@@ -248,9 +248,14 @@ func statusEventFor(by ident.Principal, wf *tickets.Workflow, ch *tickets.Ticket
 			Reason:            ptr(ch.Comment),
 		}, true, nil
 	case tickets.StatusCancelled:
+		if wf.Stage == tickets.StageCancelled && ch.Dependents != nil {
+			// The ticket moves nowhere: it is what waits on it that does.
+			return nil, false, nil
+		}
 		return tickets.WorkflowCancel{
 			WorkflowEventBase: tickets.WorkflowEventBase{Who: statusActor(by)},
 			WithChildren:      ch.WithChildren,
+			Dependents:        ch.Dependents,
 		}, true, nil
 	case tickets.StatusOpen, tickets.StatusPreparing, tickets.StatusInProgress:
 		if wf.Stage != tickets.StageDone && wf.Stage != tickets.StageCancelled {
@@ -291,6 +296,11 @@ func (m *Membership) StatusChange(ctx context.Context, by ident.Principal, id id
 	}
 	if _, _, err := tickets.PlanWorkflowStatus(cur, wf.Stage, step.Stage, ev); err != nil {
 		return false, nil, err
+	}
+	if cancel, ok := ev.(tickets.WorkflowCancel); ok {
+		if err := m.checkDependents(ctx, by, cur, wf, &cancel); err != nil {
+			return false, nil, err
+		}
 	}
 	return true, ev, nil
 }

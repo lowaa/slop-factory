@@ -24,6 +24,8 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 ROOT="$(cd .. && pwd)"
+# shellcheck source=SCRIPTDIR/../dev-tools/ci/docker_lib.sh
+. "${ROOT}/dev-tools/ci/docker_lib.sh"
 IIDFILE="$(mktemp)"
 trap 'rm -f "${IIDFILE}"' EXIT
 
@@ -39,8 +41,9 @@ run_mode() {
   # Run by the ID this build produced, not a tag: a concurrent run on the
   # same daemon (two CI workflows on one agent) would retag a shared name
   # between the build and the run, and this run would test the other's
-  # source.
-  docker build \
+  # source. docker_build retries it from another registry if one refuses
+  # the base image.
+  docker_build \
     --target "${mode}" \
     --iidfile "${IIDFILE}" \
     -f Dockerfile \

@@ -239,6 +239,8 @@ func CheckChange(by ident.Principal, cfg *Config, cur *Ticket, change *TicketCha
 	retried := TicketChange{
 		Status: change.Status, IfStatus: change.IfStatus, IfAgent: change.IfAgent, IfShare: change.IfShare, IfVersion: change.IfVersion,
 		Comment: change.Comment, ParentTicket: change.ParentTicket, InWorkflow: change.InWorkflow,
+		// It edits the waiting tickets, not this one: see CheckDependents.
+		Dependents: change.Dependents,
 	}
 	if change.Status != nil && *change.Status == cur.Status && *change == retried {
 		return nil
@@ -297,6 +299,9 @@ func unfinishedWork(status Status) bool {
 // conditions on what the caller read, and its comment. They come first, so
 // even a retried status call is refused under a stale condition.
 func checkPreconditions(by ident.Principal, cur *Ticket, change *TicketChange) error {
+	if err := CheckDecision(change.Dependents, change.Status != nil && *change.Status == StatusCancelled); err != nil {
+		return err
+	}
 	if change.IfStatus != nil && *change.IfStatus != cur.Status {
 		return fmt.Errorf("%w: it is %s, not %s", ErrStatusChanged, cur.Status, *change.IfStatus)
 	}

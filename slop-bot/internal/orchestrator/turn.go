@@ -219,12 +219,17 @@ func (t *Turn) note(role, text string) error {
 
 func (t *Turn) finish(err error) error {
 	change := &conversation.Change{Live: new(false)}
+	// Stopping a turn kills its harness, so the harness's own error may come
+	// back in place of the stop's, and says nothing about the session.
+	if err != nil && t.ctx.Err() != nil {
+		err = errors.Join(t.ctx.Err(), err)
+	}
 	switch {
+	case errors.Is(err, context.Canceled):
+		err = errors.Join(err, t.note("system", "Turn cancelled. Pending follow-ups cancelled. Check for partial work before retrying."))
 	case errors.Is(err, ErrContinuation):
 		change.NativeID = new("")
 		err = errors.Join(err, t.note("system", "Native session unavailable. Choose whether to continue from saved history."))
-	case errors.Is(err, context.Canceled):
-		err = errors.Join(err, t.note("system", "Turn cancelled. Pending follow-ups cancelled. Check for partial work before retrying."))
 	case err != nil:
 		err = errors.Join(err, t.note("system", "Turn failed. Pending follow-ups cancelled. Check for partial work before retrying."))
 	}

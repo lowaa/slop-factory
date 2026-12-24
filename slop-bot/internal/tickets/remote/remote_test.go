@@ -120,6 +120,8 @@ func TestConformance(t *testing.T) {
 	conformance.Run(t, backend)
 	conformance.RunSharing(t, backend)
 	conformance.RunReleases(t, backend)
+	conformance.RunDependents(t, backend)
+	conformance.RunDependentsRetried(t, backend)
 	conformance.RunStores(t, backend)
 }
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Which projects a change affects, so CI runs only their jobs.
 #
-#   dev-tools/ci/affected.sh [--base=REV | --merge] [--head=REV] [--json] [PROJECT...]
+#   dev-tools/ci/affected.sh [--base=REV | --merge | --before=REV] [--head=REV] [--json] [PROJECT...]
 #   dev-tools/ci/affected.sh [--base=REV | --merge] [--head=REV] [--json] --macos PROJECT@JOB...
 #   dev-tools/ci/affected.sh [--base=REV | --merge] [--head=REV] --codeql
 #
@@ -13,7 +13,10 @@
 #
 # --head defaults to HEAD, --base to HEAD's merge-base with origin/main or
 # main. --merge is for a pull request's run, which checks out GitHub's merge
-# of the branch into its base: the base is the merge's first parent. A
+# of the branch into its base: the base is the merge's first parent.
+# --before is for a push's run on main: the base is the commit main was at
+# before the push, so each merge tests what it changed, on top of the ones
+# before it, as its pull request did (CI runs everything nightly too). A
 # project is affected when a changed file is in it, or in anything it
 # depends on, transitively:
 #   - the in-repo Go modules its go.mod requires
@@ -31,8 +34,8 @@
 # depends on, MACOS_NEEDS included. What that misses still runs on main.
 #
 # When in doubt, everything runs: every PROJECT (every project) is printed
-# when GITHUB_EVENT_NAME is set to anything but pull_request (a push to
-# main, a schedule, workflow_dispatch), when there is no base (or, with
+# when GITHUB_EVENT_NAME is set to anything but pull_request (a schedule,
+# workflow_dispatch, a push given no --before), when there is no base (or, with
 # --merge, --head is not a merge, so its parent isn't the base), when the diff
 # is empty, when a SHARED path (with --macos, MACOS_SHARED) changed, or when anything here fails. With
 # no PROJECT there is no list to fall back on, so a failure to read the
@@ -48,6 +51,9 @@ export LC_ALL=C
 shopt -s inherit_errexit
 
 ROOT="$(cd "${AFFECTED_ROOT:-$(dirname "${BASH_SOURCE[0]}")/../..}" && pwd)"
+# --before's revision: a push event compares with it instead of running
+# everything.
+BEFORE=""
 
 # What every suite builds on, or what decides what runs: a change here runs
 # everything. Any other file at the root is shared too, but for the docs
@@ -97,7 +103,7 @@ CODEQL_GO=('*.go' go.mod '*/go.mod' go.sum '*/go.sum' go.work go.work.sum)
 CODEQL_NOT_JS=("${CODEQL_GO[@]}" '*.py' '*.sh' '*.bash' '*.bats' '*.sql' '*.md' '*.txt' LICENSE 'testdata/*' '*/testdata/*')
 
 usage() {
-  echo "usage: affected.sh [--base=REV | --merge] [--head=REV] [--json] [PROJECT... | --macos PROJECT@JOB...] | [--base=REV | --merge] [--head=REV] --codeql" >&2
+  echo "usage: affected.sh [--base=REV | --merge | --before=REV] [--head=REV] [--json] [PROJECT... | --macos PROJECT@JOB...] | [--base=REV | --merge] [--head=REV] --codeql" >&2
   exit 2
 }
 
@@ -420,7 +426,8 @@ macos_markers() {
 # parent. With --macos, macos_markers' lines too.
 changed() {
   local base="$1" head="$2" ref mb
-  if [[ -n "${GITHUB_EVENT_NAME:-}" && "${GITHUB_EVENT_NAME}" != pull_request ]]; then
+  if [[ -n "${GITHUB_EVENT_NAME:-}" && "${GITHUB_EVENT_NAME}" != pull_request ]] &&
+    [[ "${GITHUB_EVENT_NAME}" != push || -z "${BEFORE}" ]]; then
     echo "affected.sh: a ${GITHUB_EVENT_NAME} run, not a pull request's: everything" >&2
     echo EVERYTHING
     return
@@ -544,6 +551,11 @@ main() {
         [[ -n "${base}" && "${base}" != MERGE ]] || usage
         ;;
       --merge) base=MERGE ;;
+      --before=*)
+        base="${1#*=}"
+        BEFORE="${base}"
+        [[ -n "${base}" && "${base}" != MERGE ]] || usage
+        ;;
       --head=*) head="${1#*=}" ;;
       --json) json=1 ;;
       --codeql) mode=codeql ;;

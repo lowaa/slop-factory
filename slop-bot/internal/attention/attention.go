@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
@@ -24,7 +25,10 @@ const (
 	KindMerge      = "merge"
 	KindStalled    = "stalled"
 	KindUnassigned = "unassigned"
-	KindDoctor     = "doctor"
+	// KindCancelledBlocker is a cancelled ticket that unfinished ones still
+	// wait on, kept so on purpose or not: they can't start until it is settled.
+	KindCancelledBlocker = "cancelled_blocker"
+	KindDoctor           = "doctor"
 
 	// These need no decision, so they are in lists of their own.
 	KindMessage = "message"
@@ -73,7 +77,7 @@ func (c *Collector) Collect(ctx context.Context) (*api.Attention, error) {
 		return nil, fmt.Errorf("attention: %w", err)
 	}
 	r := &run{out: &api.Attention{Items: []api.AttentionItem{}, Unread: []api.AttentionItem{}, PutOff: []api.AttentionItem{}}, live: live, stalled: map[ident.AgentID]int{}}
-	steps := []func(context.Context, *run) error{c.asks, c.discussions, c.merges, c.stalls, c.unassigned, c.checks, c.messages}
+	steps := []func(context.Context, *run) error{c.asks, c.discussions, c.merges, c.stalls, c.unassigned, c.cancelledBlockers, c.checks, c.messages}
 	for _, step := range steps {
 		err := step(ctx, r)
 		if errors.Is(err, tickets.ErrUnreachable) {
@@ -113,7 +117,7 @@ func (r *run) away(err error) {
 		}
 	}
 	r.add(&api.AttentionItem{Kind: KindDoctor, Count: 1, Check: check,
-		Text: "discussions, merges and unassigned tickets can't be told: " + err.Error()})
+		Text: "discussions, merges, and unassigned and held-up tickets can't be told: " + err.Error()})
 }
 
 func (r *run) add(it *api.AttentionItem) { r.out.Items = append(r.out.Items, *it) }
@@ -224,6 +228,35 @@ func (c *Collector) unassigned(ctx context.Context, r *run) error {
 			continue
 		}
 		r.add(&it)
+	}
+	return nil
+}
+
+// unfinished are the statuses of tickets that a blocker holds up.
+var unfinished = slices.DeleteFunc(tickets.Statuses(), tickets.Status.Terminal)
+
+// cancelledBlockers are read from the tickets each time, so one shows however
+// its blocker came to be cancelled (on GitHub, by an older slop-bot), and goes
+// once it is settled or no unfinished ticket waits on it.
+func (c *Collector) cancelledBlockers(ctx context.Context, r *run) error {
+	ts, err := c.src.Tickets.List(ctx, &tickets.Query{Statuses: unfinished})
+	if err != nil {
+		return err
+	}
+	at := map[ident.TicketID]int{}
+	for _, t := range ts {
+		for _, b := range t.BlockedBy {
+			if b.Status != tickets.StatusCancelled {
+				continue
+			}
+			i, ok := at[b.ID]
+			if !ok {
+				i = len(r.out.Items)
+				at[b.ID] = i
+				r.add(&api.AttentionItem{Kind: KindCancelledBlocker, Count: 1, Ticket: string(b.ID), Text: b.Title})
+			}
+			r.out.Items[i].Dependents = append(r.out.Items[i].Dependents, string(t.ID))
+		}
 	}
 	return nil
 }

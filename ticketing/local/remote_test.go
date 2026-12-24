@@ -386,3 +386,45 @@ func TestOpenProjectionReportsUnreadableLinks(t *testing.T) {
 	_, err = local.OpenProjection(t.Context(), opts)
 	require.ErrorContains(t, err, "remote_tickets")
 }
+
+// A write tried first says what it would do to the graph, and does none of it.
+func TestTryingACancellationLeavesNothing(t *testing.T) {
+	t.Parallel()
+	ctx, user := t.Context(), ident.UserPrincipal()
+	replace := &tickets.DependentsDecision{Choice: tickets.DependentsReplace, ReplaceWith: "repo:3"}
+	event := tickets.WorkflowCancel{WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorUser}}, Dependents: replace}
+	for name, try := range map[string]func(p *local.Projection, id ident.TicketID) (*local.EdgeMoves, error){
+		"workflow off": func(p *local.Projection, id ident.TicketID) (*local.EdgeMoves, error) {
+			return p.TryUpdate(ctx, user, id, &tickets.TicketChange{Status: ptr(tickets.StatusCancelled), Dependents: replace})
+		},
+		"workflow on": func(p *local.Projection, id ident.TicketID) (*local.EdgeMoves, error) {
+			return p.TryChangeWorkflow(ctx, user, id, &tickets.WorkflowChange{Event: event})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p := projection(t)
+			for _, n := range []string{"1", "2", "3"} {
+				_, err := p.Import(ctx, user, &tickets.NewTicket{Title: n}, local.Link{ExternalID: ident.TicketID("repo:" + n), Source: "example/repo", RemoteKey: n})
+				require.NoError(t, err)
+			}
+			if name == "workflow on" {
+				_, err := p.ImportWorkflow(ctx, user, &tickets.Workflow{Ticket: "repo:1", Stage: tickets.StageDevReady, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask}})
+				require.NoError(t, err)
+			}
+			_, err := p.AddBlocker(ctx, user, "repo:2", "repo:1")
+			require.NoError(t, err)
+			before := contents(t, p.System)
+
+			moves, err := try(p, "repo:1")
+			require.NoError(t, err)
+			assert.Equal(t, &local.EdgeMoves{
+				Lifted: []local.Edge{{Ticket: "repo:2", Blocker: "repo:1"}}, Added: []local.Edge{{Ticket: "repo:2", Blocker: "repo:3"}},
+			}, moves)
+			assert.Equal(t, before, contents(t, p.System))
+
+			_, err = try(p, "elsewhere:1")
+			require.ErrorIs(t, err, tickets.ErrNotFound)
+		})
+	}
+}

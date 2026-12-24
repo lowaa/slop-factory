@@ -122,6 +122,19 @@ message EditTicketRequest {
   Needs needs = 10;
   PutOff put_off = 11;
   bool with_children = 12;
+  // What the unfinished tickets that wait on a ticket this cancels do. Needed
+  // when there are any.
+  DependentsDecision dependents = 13;
+}
+
+message DependentsDecision {
+  // keep_blocked, unblock (lifts this blocker only) or replace.
+  string choice = 1;
+  // The ticket they wait on instead, for replace.
+  string replace_with = 2;
+  // The waiting tickets the user was shown: any other is refused, to be
+  // decided afresh.
+  repeated string expect = 3;
 }
 
 // PutOff is the user's "not now" to an agent-filed ticket no one has taken,

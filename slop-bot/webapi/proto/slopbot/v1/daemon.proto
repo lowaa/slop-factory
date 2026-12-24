@@ -174,8 +174,9 @@ message Attention {
 // AttentionItem is one thing that needs the user, or count repeats of it.
 message AttentionItem {
   // question, permission, discussion, merge, stalled, unassigned (an
-  // agent-filed ticket no one has taken) or doctor (a failing check of the
-  // machine); message among the unread, and put_off among those put off.
+  // agent-filed ticket no one has taken), cancelled_blocker (a cancelled
+  // ticket that unfinished ones still wait on) or doctor (a failing check of
+  // the machine); message among the unread, and put_off among those put off.
   string kind = 1;
   int64 count = 2;
   string agent = 3;
@@ -191,6 +192,8 @@ message AttentionItem {
   string check = 9;
   // Why a ticket is put off, when the user said.
   string reason = 10;
+  // The unfinished tickets that wait on a cancelled blocker.
+  repeated string dependents = 11;
 }
 
 // UnstartableTicket is a ticket this host can't start, and why.

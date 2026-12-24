@@ -4,23 +4,30 @@ name: ci
 # local run are the same command. Pull requests from forks run with a
 # read-only token and no secrets: nothing below needs either.
 #
-# A pull request runs only the jobs of the projects it affects: the changes
-# job asks dev-tools/ci/affected.sh, which follows what each project depends
-# on and runs everything for a change to what they share (this file
-# included), and on any other event. ci-ok is the one check that sums the
-# run up, a skipped job counting as passed. All on Linux: the macOS jobs are
-# in macos.yml and hold nothing up.
+# A pull request, and each push to main, runs only the jobs of the projects
+# it affects: the changes job asks dev-tools/ci/affected.sh, which follows
+# what each project depends on and runs everything for a change to what they
+# share (this file included). The nightly run and a manual one run
+# everything, and a failing nightly run keeps an issue open
+# (dev-tools/ci/nightly_report.sh). ci-ok is the one check that sums the run
+# up, a skipped job counting as passed. All on Linux: the macOS jobs are in
+# macos.yml and hold nothing up.
 on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    - cron: "23 15 * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# A pull request's newer push replaces its older run. Every other run is in a
+# group of its own, so each merge's run starts at once and nothing cancels
+# it: there is always a recent commit of main whose own run passed.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -40,16 +47,27 @@ jobs:
           # The merge commit a pull request's run checks out, and its
           # parents: affected.sh --merge compares with the first, the base.
           fetch-depth: 2
+      # A push compares with the commit main was at before it, usually the
+      # merge's first parent, but fetched in case the push held more. Not
+      # found (a new branch, a rewrite), affected.sh runs everything.
+      - if: github.event_name == 'push'
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: git fetch -q --no-tags --depth=1 origin "${BEFORE}" || true
       # Here, first, so two migrations with one number (or a LATEST behind
       # the last) stop the whole run with a plain message, rather than as
       # goose errors in every test that opens the database.
       - run: dev-tools/ci/migrations.sh
       - id: affected
         env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
           PROJECTS: dev-tools dev-tools/gate dev-tools/mutation dev-tools/quality js-components slop-bot slop-bot/web-kanban slop-review slop-tickets slop-voice slop-voice/e2e
           GO_LIBRARIES: harness ticketing
         run: |
-          affected() { dev-tools/ci/affected.sh --merge --json "$@"; }
+          range=(--merge)
+          [[ "${EVENT}" != push ]] || range=("--before=${BEFORE}")
+          affected() { dev-tools/ci/affected.sh "${range[@]}" --json "$@"; }
           read -ra projects <<< "${PROJECTS}"
           read -ra libs <<< "${GO_LIBRARIES}"
           out="projects=$(affected "${projects[@]}")"
@@ -95,6 +113,9 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           go: "true"
+          # gopins reads go.mod files and kit_fixtures.sh downloads one
+          # module: neither builds, so neither needs the caches.
+          go-cache: "false"
           go-lint-tools: "false"
           npm-ci: root
       - run: dev-tools/lint/lint.sh --repo-only
@@ -168,7 +189,10 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           go: "true"
+      # quality.sh runs the Go suite, as in the slop-bot job.
       - run: slop-tickets/test.sh
+        env:
+          SKIP_GO_TESTS: "1"
       - run: slop-tickets/quality.sh
 
   slop-voice:
@@ -185,7 +209,10 @@ jobs:
           go: "true"
           uv: "true"
       - uses: ./.github/actions/slop_voice_onnx
+      # quality.sh runs the Go suite, as in the slop-bot job.
       - run: slop-voice/test.sh
+        env:
+          SKIP_GO_TESTS: "1"
       - run: slop-voice/quality.sh
 
   # Slop Voice's browser client against its server, with tones for a speech
@@ -206,14 +233,14 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: slop-voice/e2e/test.sh
 
-  # slop-bot's lint and tests, and its quality ratchet, as two jobs on their
-  # own runners: quality.sh runs the tests again for coverage, so serial
-  # they'd take twice as long.
+  # slop-bot's lint, its Go suite with the quality ratchet, then its browser
+  # suites. The Go suite runs once, in quality.sh, which runs it as test.sh
+  # does (-race) with coverage on, so SKIP_GO_TESTS leaves test.sh its lint.
   slop-bot:
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.projects), 'slop-bot')
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -225,6 +252,9 @@ jobs:
           npm-ci: root
           shellspec: "true"
       - run: slop-bot/test.sh
+        env:
+          SKIP_GO_TESTS: "1"
+      - run: slop-bot/quality.sh
       - run: go test -tags cli_only ./slop-bot/internal/cli -run TestNoAppInCLIOnlyBuild
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e -w slop-bot/web-console
@@ -247,46 +277,12 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: slop-bot/web-kanban/test.sh
 
-  slop-bot-quality:
-    needs: changes
-    if: contains(fromJSON(needs.changes.outputs.projects), 'slop-bot')
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-        with:
-          go: "true"
-      - run: slop-bot/quality.sh
-
-  # The agent machine's exhaustive exploration (internal/agents/agentfsm):
-  # every event in every reachable configuration, with the invariants. About
-  # a minute under -race, so the default suite skips it and it runs here, on
-  # its own runner, beside the others.
-  slop-bot-explore:
-    needs: changes
-    if: contains(fromJSON(needs.changes.outputs.projects), 'slop-bot')
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-        with:
-          go: "true"
-      # go test alone: the slop-bot job runs test.sh's linters.
-      - run: go test -race -count=1 ./internal/agents/agentfsm
-        working-directory: slop-bot
-        env:
-          SLOP_BOT_EXPLORE: "1"
-          GORACE: atexit_sleep_ms=0
-
   # slop-bot's tier 1 in a container with git, tmux and a second uid
   # (tier1/Dockerfile): a clean Linux, unprivileged and offline, unlike the
-  # runner test.sh runs on.
+  # runner the slop-bot job runs on. Then the agent machine's exhaustive
+  # exploration (internal/agents/agentfsm), which the default suite skips:
+  # a few minutes under -race, in the image already built rather than on a
+  # runner of its own.
   slop-bot-tier1:
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.projects), 'slop-bot')
@@ -297,6 +293,8 @@ jobs:
         with:
           persist-credentials: false
       - run: slop-bot/tier1.sh
+        env:
+          SLOP_BOT_EXPLORE: "1"
 
   dev-tools-quality:
     needs: changes
@@ -369,8 +367,6 @@ jobs:
       - slop-voice-e2e
       - slop-bot
       - slop-bot-web
-      - slop-bot-quality
-      - slop-bot-explore
       - slop-bot-tier1
       - dev-tools-quality
       - dev-tools-mutation
@@ -385,3 +381,30 @@ jobs:
       - run: dev-tools/ci/verdict.sh
         env:
           NEEDS: ${{ toJSON(needs) }}
+
+  # The nightly run's verdict as an issue: opened when it fails, closed when
+  # it passes. Main's own code, as a schedule runs nothing else.
+  nightly-report:
+    if: always() && github.event_name == 'schedule'
+    needs: ci-ok
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # A job's permissions replace the workflow's: contents: read for checkout.
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            dev-tools/ci
+            dev-tools/require_bash.sh
+          sparse-checkout-cone-mode: false
+      - run: dev-tools/ci/nightly_report.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RESULT: ${{ needs.ci-ok.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SHA: ${{ github.sha }}

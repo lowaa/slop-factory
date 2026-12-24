@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package slopbot.v1;
 
+import "slopbot/v1/ticket.proto";
+
 option go_package = "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/v1;slopbotv1";
 
 // ErrorDetail accompanies every error the daemon answers with.
@@ -11,4 +13,21 @@ message ErrorDetail {
   string code = 1;
   // Names the request in the daemon's log.
   string request_id = 2;
+  // With needs_dependents_decision: what waits on the ticket.
+  CancelDependents dependents = 3;
+}
+
+// CancelDependents is what a cancellation refused for want of a decision
+// needs one about.
+message CancelDependents {
+  string ticket = 1;
+  repeated Dependent dependents = 2;
+  // The DependentsDecision choices the caller may make.
+  repeated string choices = 3;
+}
+
+message Dependent {
+  TicketRef ticket = 1;
+  // The ticket being cancelled, or a child cancelled with it.
+  string waits_on = 2;
 }

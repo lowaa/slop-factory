@@ -121,6 +121,8 @@ func TestCheckNew(t *testing.T) {
 		"agent not urgent, cfg off":   {agent1, urgentOff, tickets.NewTicket{Title: "x"}, nil},
 		"reason without urgent":       {user, urgentOn, tickets.NewTicket{Title: "x", UrgentReason: "r"}, tickets.ErrInvalid},
 		"blank reason without urgent": {user, urgentOn, tickets.NewTicket{Title: "x", UrgentReason: " "}, nil},
+		"agent files an epic":         {agent1, urgentOff, tickets.NewTicket{Title: "x", Workflow: &tickets.Workflow{Stage: tickets.StageLeadIntake, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic}}}, tickets.ErrNotPermitted},
+		"agent files elsewhere":       {agent1, urgentOff, tickets.NewTicket{Title: "x", Workflow: &tickets.Workflow{Stage: tickets.StageDevReady, Parent: "2", Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask}}}, tickets.ErrNotPermitted},
 		"repos":                       {user, urgentOff, tickets.NewTicket{Title: "x", Repos: []string{"a", "b"}}, nil},
 		"blank repo":                  {user, urgentOff, tickets.NewTicket{Title: "x", Repos: []string{"a", " "}}, tickets.ErrInvalid},
 	}
