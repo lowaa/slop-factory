@@ -41,6 +41,8 @@ const (
 	GenAttach GenName = "attach"
 	// GenRepos is the worktrees made for added repos.
 	GenRepos GenName = "repos"
+	// GenEmptyTurn is a turn's EmptyTurnAfter timer.
+	GenEmptyTurn GenName = "empty turn"
 )
 
 // Policy is the configuration guards and actions read. Guards see only the
@@ -61,6 +63,10 @@ type Policy struct {
 	NetworkFirst, NetworkMax time.Duration
 	// ParkGrace is how long a parked agent's harness gets to stop cleanly.
 	ParkGrace time.Duration
+	// EmptyTurnAfter is how long a turn nothing was sent into gets to show
+	// anything (text, a tool, thinking, a permission request) before it is
+	// taken for none and dropped. Zero turns it off.
+	EmptyTurnAfter time.Duration
 }
 
 // Calls are the API calls waiting for an answer from a later event.
@@ -174,6 +180,13 @@ type agentCtx struct {
 	AdoptOnly bool
 	// TurnSince is when the turn under way began.
 	TurnSince time.Time
+	// TurnShown is a turn under way that a message went into, or that has
+	// shown progress: it is a turn, not one to drop (DropTurn). Not
+	// persisted: a restart resumes the conversation.
+	TurnShown bool
+	// Before is the Between leaf the agent left as its turn started, which
+	// a dropped turn goes back to. Not persisted, as TurnShown.
+	Before State
 	// RefusedAt is when a person in the TUI session last refused a park,
 	// since the last turn began.
 	RefusedAt time.Time

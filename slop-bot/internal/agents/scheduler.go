@@ -466,6 +466,7 @@ func (m *Manager) evaluate(ctx context.Context) {
 	m.wakeAt(m.slots.pauseAgents())
 	m.autoMove(ctx)
 	m.watchNetwork(ctx)
+	m.watchOverfull(ctx)
 	var background []ident.AgentID
 	for _, id := range m.slots.waiting() {
 		if a, ok := m.agentOf(id); ok && m.background.has(a.ticket) {

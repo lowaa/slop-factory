@@ -79,7 +79,10 @@ var effectClasses = map[string]effectClass{
 	"Dequeue": noIO, "Recover": noIO, "Reply": noIO, "Defer": noIO, "Cleanup": noIO,
 	// A failed interrupt leaves the turn running: the message it was for
 	// is pending still, and the turn's end delivers it.
-	"Interrupt":       ownEvent,
+	"Interrupt": ownEvent,
+	// A turn the conversation won't forget runs on in its driver: its end,
+	// when it comes, is settled as any.
+	"ForgetTurn":      ownEvent,
 	"LoadSettleFacts": ownEvent, "Deliver": ownEvent, "Steer": ownEvent, "StopConv": ownEvent, "Shutdown": ownEvent,
 	"SyncWorktrees": ownEvent, "HandOver": ownEvent, "ResumeConv": ownEvent, "Finish": ownEvent,
 	// The end's work comes back as EndWorkDone; its records that fail are

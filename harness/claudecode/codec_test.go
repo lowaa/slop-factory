@@ -131,25 +131,116 @@ func TestAFailedTurnSaysWhyFromItsErrors(t *testing.T) {
 func TestInitStartsOneTurnNotOnePerRecord(t *testing.T) {
 	t.Parallel()
 	c := &codec{}
+	send(t, c)
 	evs := decodeAll(t, c,
 		`{"type":"system","subtype":"init"}`,
 		`{"type":"assistant","message":{"content":[{"type":"text","text":"a"}]}}`,
 		`{"type":"system","subtype":"init"}`, // re-sent mid-turn when a steer is absorbed
 		`{"type":"result","subtype":"success"}`,
-		`{"type":"system","subtype":"init"}`, // the next turn
 	)
-	var starts int
+	send(t, c)
+	evs = append(evs, decodeAll(t, c, `{"type":"system","subtype":"init"}`)...) // the next turn
+	assert.Equal(t, 2, starts(evs))
+}
+
+func starts(evs []harness.Event) int {
+	var n int
 	for _, e := range evs {
 		if e.Kind == harness.TurnStarted {
-			starts++
+			n++
 		}
 	}
-	assert.Equal(t, 2, starts)
+	return n
+}
+
+// send has c write a message, as a delivery does.
+func send(t *testing.T, c *codec) {
+	t.Helper()
+	require.NoError(t, c.Send(t.Context(), wire(&bytes.Buffer{}), &harness.Message{Text: "hi"}, false))
+}
+
+// The status line Claude Code wrote to every idle session at once, with
+// nothing sent (testdata/commands_changed.jsonl), is no turn.
+func TestAStatusLineAfterATurnStartsNoTurn(t *testing.T) {
+	t.Parallel()
+	data, err := os.ReadFile("testdata/commands_changed.jsonl")
+	require.NoError(t, err)
+	recorded := strings.Split(strings.TrimSpace(string(data)), "\n")
+	c := &codec{}
+	send(t, c)
+	decodeAll(t, c, `{"type":"system","subtype":"init"}`)
+	evs := decodeAll(t, c, recorded...)
+	assert.Equal(t, []harness.EventKind{harness.UsageReport, harness.TurnEnded}, kinds(evs))
+	assert.False(t, c.inTurn)
+}
+
+// What opens a turn: work, or init after a send. Status lines, and an init
+// with nothing sent (Claude Code writes one as an MCP server comes and
+// goes), don't.
+func TestWhatOpensATurn(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		line  string
+		sent  bool
+		opens bool
+	}{
+		{`{"type":"system","subtype":"init"}`, true, true},
+		{`{"type":"system","subtype":"init"}`, false, false},
+		{`{"type":"system","subtype":"commands_changed","commands":[]}`, true, false},
+		{`{"type":"system","subtype":"status","status":null}`, false, false},
+		{`{"type":"rate_limit_event","rate_limit_info":{"status":"allowed"}}`, false, false},
+		{`{"type":"keep_alive"}`, false, false},
+		{`{"type":"auth_status"}`, false, false},
+		{`{"type":"system","subtype":"thinking_tokens","estimated_tokens":50}`, false, true},
+		{`{"type":"assistant","message":{"content":[{"type":"text","text":"a"}]}}`, false, true},
+		{`{"type":"user","message":{"content":[{"type":"tool_result"}]}}`, false, true},
+		{`{"type":"stream_event"}`, false, true},
+		{`{"type":"tool_progress"}`, false, true},
+		{`{"type":"control_request","request_id":"r","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{}}}`, false, true},
+		{`{"type":"control_request","request_id":"r","request":{"subtype":"hook_callback"}}`, false, false},
+	} {
+		c := &codec{}
+		if tc.sent {
+			send(t, c)
+		}
+		evs, err := c.Decode([]byte(tc.line), wire(&bytes.Buffer{}))
+		require.NoError(t, err, tc.line)
+		assert.Equal(t, tc.opens, starts(evs) == 1, "sent %v: %s", tc.sent, tc.line)
+	}
+}
+
+// A send the turn took is spent: a later init with nothing sent opens none.
+func TestASendOpensOneTurn(t *testing.T) {
+	t.Parallel()
+	c := &codec{}
+	send(t, c)
+	evs := decodeAll(t, c, `{"type":"system","subtype":"init"}`, `{"type":"result","subtype":"success"}`, `{"type":"system","subtype":"init"}`)
+	assert.Equal(t, 1, starts(evs))
+}
+
+func TestThinkingIsProgress(t *testing.T) {
+	t.Parallel()
+	c := &codec{}
+	evs := decodeAll(t, c, `{"type":"system","subtype":"thinking_tokens","estimated_tokens":50}`)
+	assert.Equal(t, []harness.EventKind{harness.TurnStarted, harness.Thinking}, kinds(evs))
+}
+
+func TestAForgottenTurnOpensAgain(t *testing.T) {
+	t.Parallel()
+	c := &codec{}
+	send(t, c)
+	decodeAll(t, c, `{"type":"system","subtype":"init"}`)
+	c.ForgetTurn()
+	assert.False(t, c.inTurn)
+	evs := decodeAll(t, c, `{"type":"assistant","message":{"content":[{"type":"text","text":"a"}]}}`)
+	assert.Equal(t, 1, starts(evs))
 }
 
 func TestAnAPIKeysCostIsNotAnEstimate(t *testing.T) {
 	t.Parallel()
-	evs := decodeAll(t, &codec{},
+	c := &codec{}
+	send(t, c)
+	evs := decodeAll(t, c,
 		`{"type":"system","subtype":"init","apiKeySource":"ANTHROPIC_API_KEY"}`,
 		`{"type":"result","subtype":"success","total_cost_usd":0.01}`,
 	)
@@ -358,7 +449,7 @@ func TestAssistantAndToolResultRecords(t *testing.T) {
 func TestARateLimitWithoutInfoReportsNothing(t *testing.T) {
 	t.Parallel()
 	evs := decodeAll(t, &codec{}, `{"type":"rate_limit_event"}`)
-	assert.Equal(t, []harness.EventKind{harness.TurnStarted}, kinds(evs))
+	assert.Empty(t, evs, "nor does it open a turn")
 }
 
 func TestMalformedLinesAreErrors(t *testing.T) {
@@ -375,6 +466,7 @@ func TestWriteJSONReportsEncodingFailures(t *testing.T) {
 func TestAResultResetsTheTurn(t *testing.T) {
 	t.Parallel()
 	c := &codec{}
+	send(t, c)
 	decodeAll(t, c, `{"type":"system","subtype":"init"}`)
 	assert.True(t, c.inTurn)
 	decodeAll(t, c, `{"type":"result","subtype":"success"}`)

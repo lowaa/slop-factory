@@ -43,7 +43,7 @@ func TestWorkflowRolesTakeTheirOwnSlotPoolsAndQueues(t *testing.T) {
 	f.await(agents.EventSpawned, func(e *state.Event) bool { return e.Ticket == dev1.ID })
 	dev2 := f.roleTicket("dev two", "task", briefing.RoleDev, "dev_ready")
 	// Wait for dev2 to settle as queued (or spawned if wrongly admitted).
-	f.mgr.Evaluate(f.ctx())
+	f.pass()
 	f.mgr.WaitStarts()
 	live, err := f.state.Agents.LiveForTicket(context.Background(), dev2.ID)
 	if err == nil {

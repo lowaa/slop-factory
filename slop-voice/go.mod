@@ -5,7 +5,7 @@ go 1.27.5
 require (
 	connectrpc.com/connect/v2 v2.2.0
 	github.com/lowaa/go-server-kit v0.12.0
-	github.com/lowaa/slop-factory/harness v0.0.0-20261223234605-25b3c6f67150
+	github.com/lowaa/slop-factory/harness v0.0.0-20261223232842-93032b8c294e
 	github.com/spf13/cobra v1.10.2
 	github.com/stretchr/testify v1.12.1
 	go.yaml.in/yaml/v3 v3.0.6

@@ -62,6 +62,15 @@ func states() []stateSpec {
 			{When: ticketRefining, To: Refining},
 			{To: Working},
 		}},
+		// BeforeChoice goes back to what the agent was doing before a turn
+		// that was dropped (DropTurn).
+		{ID: BeforeChoice, Parent: Live, Type: statechart.Choice, Branches: []branch{
+			{When: wasBefore(WaitingUser), To: WaitingUser},
+			{When: wasBefore(Discussion), To: Discussion},
+			{When: wasBefore(WaitingMerge), To: WaitingMerge},
+			{When: wasBefore(Stalled), To: Stalled},
+			{To: Idle},
+		}},
 		{ID: Between, Parent: Live, Type: statechart.Composite, Initial: Idle},
 		activityLeaf(Idle, Between),
 		activityLeaf(WaitingUser, Between),
@@ -93,16 +102,18 @@ func states() []stateSpec {
 
 		{ID: Turn, Parent: Agent, Type: statechart.Composite, Initial: NoTurn},
 		{ID: NoTurn, Parent: Turn, Entry: []action{kick}},
-		{ID: Turning, Parent: Turn, Entry: []action{turnSince}},
+		{ID: Turning, Parent: Turn, Entry: []action{turnSince, armEmptyTurn}, Exit: []action{turnOver}},
 		{ID: Settling, Parent: Turn, Exit: []action{leaveSettle}},
 	}
 }
 
 // The names of the transitions MoveOf records as giving the agent up.
 const (
-	nameGivenUp    = "given up"
-	nameNotResumed = "not resumed"
-	nameEnded      = "ended"
+	// nameTurnDropped is a turn that was none, gone back from.
+	nameTurnDropped = "empty turn dropped"
+	nameGivenUp     = "given up"
+	nameNotResumed  = "not resumed"
+	nameEnded       = "ended"
 )
 
 func transitions() []transition {
@@ -135,7 +146,10 @@ func activityTurns() []transition {
 	return []transition{
 		// A person's turn in a joined session leaves the agent attached.
 		{From: Attached, On: KindTurnStarted, Type: statechart.Ignore},
-		{Name: "turn started", From: Live, On: KindTurnStarted, When: currentConv, To: BusyChoice},
+		{Name: "turn started", From: Live, On: KindTurnStarted, When: currentConv, To: BusyChoice, Do: acts(noteBefore)},
+		// A turn that was none: the agent goes back to what it was doing.
+		{Name: nameTurnDropped, From: Live, On: KindDropTurn, When: notAttached, To: BeforeChoice, Do: acts(noteDrop)},
+		{From: Live, On: KindDropTurn, Else: true, Type: statechart.Ignore},
 		{From: Live, On: KindTurnStarted, Else: true, Type: statechart.Ignore},
 		{Name: "active again", From: Stalled, On: KindProgress, When: currentConv, To: BusyChoice, Do: acts(answered)},
 		// Quiet in a turn a drain cuts short, it has that turn to pick up, so
@@ -364,7 +378,7 @@ func activityIgnores() []transition {
 		KindHarnessExited, KindEventsClosed, KindPermissionAsked, KindPermissionClosed, KindStallDue, KindRedeliverDue, KindDeclare, KindBlockersChanged, KindBlockersTold,
 		KindReposAdded, KindWorktreesSynced, KindDeliveryWaiting, KindDeliveryHeld, KindDeliveryUnsubmitted,
 		KindDeliveryFailed, KindHandOverReady, KindHandOverFailed, KindResume, KindResumed, KindGiveUp, KindFinished, KindFinishFailed,
-		KindSettle, KindEnd, KindEndWorkDone, KindRestored, KindPauseCut,
+		KindSettle, KindEnd, KindEndWorkDone, KindRestored, KindPauseCut, KindEmptyTurnDue, KindDropTurn,
 	)
 }
 
@@ -451,7 +465,7 @@ func lifecycleMoves() []transition {
 func lifecycleIgnores() []transition {
 	return ignore(Lifecycle,
 		KindAttachAbandoned, KindParkChosen, KindPauseChosen, KindPauseCut, KindParkRefused, KindStopBegun, KindFinishBegun, KindWake,
-		KindTell, KindSlotServed, KindReposAdded, KindRestored,
+		KindTell, KindSlotServed, KindReposAdded, KindRestored, KindEmptyTurnDue, KindDropTurn,
 	)
 }
 
@@ -473,6 +487,24 @@ func turnMoves() []transition {
 		{Name: "conversation gone", From: NoTurn, On: KindHarnessExited, When: currentConv, Type: statechart.Internal, Do: acts(convGone)},
 
 		{Name: "slot served", From: NoTurn, On: KindSlotServed, When: canDeliver, Type: statechart.Internal, Do: acts(deliver)},
+
+		// Anything a turn shows makes it one. What comes once it has is
+		// watched for going quiet (StallDue), not for being none.
+		{Name: "turn shown", From: Turning, On: KindProgress, When: unshown, Type: statechart.Internal, Do: acts(shown)},
+		{From: Turning, On: KindProgress, Else: true, Type: statechart.Ignore},
+		{Name: "turn shown", From: Turning, On: KindPermissionAsked, When: unshown, Type: statechart.Internal, Do: acts(shown)},
+		{From: Turning, On: KindPermissionAsked, Else: true, Type: statechart.Ignore},
+		// Only while the turn runs: a delivery reported after its turn ended
+		// (a kick-off's) says nothing of the next one.
+		{Name: "turn shown", From: Turning, On: KindDelivered, When: unshown, Type: statechart.Internal, Do: acts(shown)},
+		{From: Turning, On: KindDelivered, Else: true, Type: statechart.Ignore},
+		{Name: nameTurnDropped, From: Turning, On: KindEmptyTurnDue, When: emptyTurnDue, Type: statechart.Internal, Do: acts(dropEmpty)},
+		// What was sent while it ran, which would have waited for its end,
+		// goes now; unless a stop, park, attach or end is under way, which
+		// starts nothing new.
+		{Name: nameTurnDropped, From: Turning, On: KindDropTurn, When: isQuiet, To: NoTurn, Do: acts(forgetTurn)},
+		{Name: nameTurnDropped, From: Turning, On: KindDropTurn, Else: true, To: NoTurn, Do: acts(forgetTurn, deliver)},
+		{From: Turning, On: KindEmptyTurnDue, Else: true, Type: statechart.Ignore},
 		// A joined session that went mid-turn is replaced by the resume: its
 		// turn went with it.
 		{Name: "turn gone with the session", From: Turning, On: KindHandBack, When: handBackResumes, To: NoTurn},
@@ -485,6 +517,9 @@ func turnTells() []transition {
 	return []transition{
 		{Name: "yield", From: Turning, On: KindYieldRequested, When: canYield, Type: statechart.Internal, Do: acts(requestYield)},
 		ignore(Turn, KindYieldRequested)[0],
+		// A turn that showed nothing has nothing to interrupt (the harness
+		// may not be running one): it is dropped, and the message goes.
+		{Name: "interrupt a turn that showed nothing", From: Turning, On: KindTell, When: tellInterruptsEmpty, Type: statechart.Internal, Do: acts(dropInterrupted)},
 		{Name: "interrupt", From: Turning, On: KindTell, When: tellInterrupts, Type: statechart.Internal, Do: acts(interrupt)},
 		{Name: "steer", From: Turning, On: KindTell, When: tellSteers, Type: statechart.Internal, Do: acts(steer)},
 		{Name: "deliver", From: NoTurn, On: KindTell, When: canDeliver, Type: statechart.Internal, Do: acts(deliver)},
@@ -499,6 +534,9 @@ func turnTells() []transition {
 		ignore(Turn, KindRestored)[0],
 		ignore(Turn, KindPermissionAsked)[0],
 		ignore(Turn, KindPermissionClosed)[0],
+		ignore(Turn, KindProgress)[0],
+		ignore(Turn, KindEmptyTurnDue)[0],
+		ignore(Turn, KindDropTurn)[0],
 	}
 }
 
@@ -514,6 +552,7 @@ func settlingIgnores() []transition {
 		KindDelivered, KindDeliveryWaiting, KindDeliveryHeld, KindDeliveryUnsubmitted, KindDeliveryFailed, KindParkRefused,
 		KindHandOverReady, KindHandOverFailed, KindWorktreesSynced, KindResume, KindResumed, KindResumeFailed,
 		KindGiveUp, KindFinished, KindFinishFailed, KindSettle, KindFinishBegun, KindEndWorkDone, KindRestored,
+		KindEmptyTurnDue, KindDropTurn,
 	),
 		transition{From: Settling, On: KindTurnStarted, Else: true, Type: statechart.Ignore},
 		transition{From: Settling, On: KindSettleFacts, Else: true, Type: statechart.Ignore},

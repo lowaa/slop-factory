@@ -112,6 +112,8 @@ func TestEveryEventReportsItsOwnKind(t *testing.T) {
 		{Reconnecting{}, KindReconnecting},
 		{StallDue{}, KindStallDue},
 		{RedeliverDue{}, KindRedeliverDue},
+		{EmptyTurnDue{}, KindEmptyTurnDue},
+		{DropTurn{}, KindDropTurn},
 		{Tell{}, KindTell},
 		{Declare{}, KindDeclare},
 		{Attach{}, KindAttach},

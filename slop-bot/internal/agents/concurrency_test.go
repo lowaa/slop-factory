@@ -27,7 +27,7 @@ func (f *fixture) setLimits(values map[string]int) {
 // start it wrongly admitted would be found, not raced.
 func (f *fixture) admitsNothing(ticket ident.TicketID) {
 	f.t.Helper()
-	f.mgr.Evaluate(f.ctx())
+	f.pass()
 	f.mgr.WaitStarts()
 	_, err := f.state.Agents.LiveForTicket(context.Background(), ticket)
 	require.ErrorIs(f.t, err, state.ErrNotFound, "started past the limit")

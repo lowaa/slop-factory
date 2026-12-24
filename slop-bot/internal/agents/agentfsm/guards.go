@@ -96,7 +96,39 @@ func deliverable(c *agentCtx, in view) bool {
 	return in.Is(Live) && in.Is(NoTurn) && convUp(c) && !c.Resuming && !held(in) && !quiet(in)
 }
 
+// emptyTurn is a turn under way that nothing was sent into and that has
+// shown nothing: the harness reported a turn start for something that
+// wasn't one. Not one a person has, nor one held up on the user. A zero
+// EmptyTurnAfter turns the check off.
+func emptyTurn(c *agentCtx, in view) bool {
+	return c.Policy.EmptyTurnAfter > 0 && in.Is(Turning) && !c.TurnShown && !heldBy(c, in) && !in.Is(AwaitingPermission) && convUp(c) && !c.Resuming
+}
+
+// betweenLeaf is an Activity leaf a dropped turn goes back to.
+func betweenLeaf(s State) bool {
+	switch s {
+	case Idle, WaitingUser, Discussion, WaitingMerge, Stalled:
+		return true
+	}
+	return false
+}
+
+// wasBefore is the Between leaf the agent left as its turn started.
+func wasBefore(s State) guard {
+	return when("was "+s.String(), func(c *agentCtx, _ Event, _ view) bool { return c.Before == s })
+}
+
 var (
+	emptyTurnDue = guardOn("its turn showed nothing", func(c *agentCtx, ev EmptyTurnDue, in view) bool {
+		return c.Gens.Current(GenEmptyTurn, ev.Gen) && emptyTurn(c, in)
+	})
+	tellInterruptsEmpty = guardOn("interrupt a turn that showed nothing", func(c *agentCtx, ev Tell, in view) bool {
+		return !held(in) && ev.Interrupt && emptyTurn(c, in)
+	})
+	unshown     = when("current, not shown yet", func(c *agentCtx, ev Event, _ view) bool { return isCurrentConv(c, ev) && !c.TurnShown })
+	isQuiet     = when("a stop, park, attach or end under way", func(_ *agentCtx, _ Event, in view) bool { return quiet(in) })
+	notAttached = when("not attached", func(_ *agentCtx, _ Event, in view) bool { return !in.Is(Attached) })
+
 	currentConv = when("current conversation", func(c *agentCtx, ev Event, _ view) bool { return isCurrentConv(c, ev) })
 
 	showsAnswer = guardOn("current, its API answered", func(c *agentCtx, ev Progress, _ view) bool {
@@ -160,11 +192,13 @@ var (
 		return isCurrentConv(c, ev) && ev.Pending == 0
 	})
 
+	// A forgotten turn's end closes the driver's bracket for a drop the
+	// machine has made already (DropTurn): there is nothing to settle.
 	personsTurn = guardOn("person's turn", func(c *agentCtx, ev TurnEnded, in view) bool {
-		return isCurrentConv(c, ev) && in.Is(Attached)
+		return isCurrentConv(c, ev) && in.Is(Attached) && ev.Outcome != harness.TurnForgotten
 	})
 	agentsTurn = guardOn("agent's turn", func(c *agentCtx, ev TurnEnded, in view) bool {
-		return isCurrentConv(c, ev) && !in.Is(Attached)
+		return isCurrentConv(c, ev) && !in.Is(Attached) && ev.Outcome != harness.TurnForgotten
 	})
 
 	settleCurrent = guardOn("settle current", func(c *agentCtx, ev SettleFacts, _ view) bool {
@@ -197,8 +231,10 @@ var (
 	canYield = when("steerable background turn", func(c *agentCtx, _ Event, in view) bool {
 		return !c.Yielding && !heldBy(c, in) && in.Is(LifeLive) && c.Caps.MidTurnSteer && c.Caps.TurnScopedSteer
 	})
-	tellInterrupts = guardOn("interrupt", func(_ *agentCtx, ev Tell, in view) bool { return !held(in) && ev.Interrupt })
-	tellSteers     = guardOn("steer", func(c *agentCtx, ev Tell, in view) bool {
+	tellInterrupts = guardOn("interrupt", func(c *agentCtx, ev Tell, in view) bool {
+		return !held(in) && ev.Interrupt && !emptyTurn(c, in)
+	})
+	tellSteers = guardOn("steer", func(c *agentCtx, ev Tell, in view) bool {
 		return !held(in) && !ev.Interrupt && c.Caps.MidTurnSteer
 	})
 
