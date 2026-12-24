@@ -42,12 +42,11 @@ export function confirmDialog(options: ConfirmOptions): Promise<boolean> {
       "p",
       { class: "confirm__message", "data-testid": "confirm-message", text: options.message },
     );
-    const footer = h("div", { class: "dialog__footer" }, cancelBtn, acceptBtn);
     const modal = openModal({
       testId: "confirm-dialog",
       title: options.title,
       content,
-      footer,
+      footer: [cancelBtn, acceptBtn],
       small: true,
       onClose: () => {
         if (!answered) {
