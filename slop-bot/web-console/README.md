@@ -81,7 +81,12 @@ unshare -Urn sh -ec 'ip link set lo up; ip addr add 192.0.2.1/32 dev lo; node --
 
 Run it with `e2e/remote.e2e.ts --external` in place of the app test for the
 HTTPS address and the network address at the same time: the daemon listens on
-every address of the namespace, behind the HTTPS gateway and beside it.
+every address of the namespace, behind the HTTPS gateway and beside it. Each
+has its own Slop Voice address too.
+
+`e2e/voice_page.e2e.ts` is the [Voice](../docs/web.md#voice) page against
+Slop Voice's test build, whose engines need no model and hear what the test
+says they do.
 
 ## Integration
 
@@ -89,7 +94,7 @@ The daemon serves the app at `/manage/` (its router's base path), and a
 second entry, `landing.html`, at `/`: the landing page that lists the
 daemon's web pages ([pages](../docs/web.md#pages)). The app defaults to
 global chat. Set `view` to
-`chat`, `dashboard`, `attention`, `work`, `watch`, `agents`, `debt`, `history` or
+`chat`, `voice`, `dashboard`, `attention`, `work`, `watch`, `agents`, `debt`, `history` or
 `settings`. The work views accept an opaque `ticket` ID.
 For example, `/manage/?view=work&repo=demo&status=open&ticket=7` keeps the queue
 filters while opening ticket 7. Use `useRoute` and `TicketLink` to preserve

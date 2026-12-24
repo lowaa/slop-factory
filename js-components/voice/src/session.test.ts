@@ -126,15 +126,35 @@ describe("speaking to it", () => {
     expect(s.kinds()).toEqual(["input_audio", "end_of_input", "input_audio", "end_of_input"]);
   });
 
-  it("ends when the server falls more than two seconds behind", async () => {
+  it("waits for the server when it is two seconds behind, as after the page froze", async () => {
     const s = await b.open();
-    b.session.sendAudio(sound(32_000));
-    expect(b.events).toEqual([]);
+    for (let i = 0; i < 5; i++) b.session.sendAudio(sound(16_000));
+    expect(b.session.endInput()).toBe(1);
+    expect(s.kinds()).toEqual(["input_audio", "input_audio"]);
     await s.receive({ kind: "input_progress", receivedSamples: 16_000 });
-    b.session.sendAudio(sound(16_000));
+    expect(s.kinds()).toEqual(["input_audio", "input_audio", "input_audio"]);
+    await s.receive({ kind: "input_progress", receivedSamples: 48_000 });
+    expect(s.kinds()).toEqual([...Array<string>(5).fill("input_audio"), "end_of_input"]);
+    expect(b.events).toEqual([]);
+  });
+
+  it("sends more than is allowed at once in parts", async () => {
+    const s = await b.open();
+    b.session.sendAudio(sound(40_000));
+    b.session.endInput();
+    const sent = () => s.sent.map(m => m.kind === "input_audio" ? m.pcm.byteLength / 2 : m.kind);
+    expect(sent()).toEqual([32_000]);
+    await s.receive({ kind: "input_progress", receivedSamples: 32_000 });
+    expect(sent()).toEqual([32_000, 8000, "end_of_input"]);
+  });
+
+  it("ends when the server falls too far behind", async () => {
+    const s = await b.open();
+    for (let i = 0; i < 12; i++) b.session.sendAudio(sound(16_000));
     expect(b.events).toEqual([]);
     b.session.sendAudio(sound(1));
     expect(b.events).toEqual([["input failed", 1, "disconnected"], ["ended", "failed"]]);
+    expect(s.signal.aborted).toBe(true);
   });
 });
 

@@ -10,6 +10,8 @@ import "./navigation.scss";
 
 interface NavigationProps {
   connection: Connection;
+  // Whether Voice can be used now.
+  voice: boolean;
   current: Section;
   lastChat?: { chat?: string; ask?: string; subject?: string };
   hidden: boolean;
@@ -19,7 +21,7 @@ interface NavigationProps {
   close: () => void;
 }
 
-export function Navigation({ lastChat, connection, current, hidden, desktop, collapsed, toggle, close }: NavigationProps) {
+export function Navigation({ lastChat, connection, voice, current, hidden, desktop, collapsed, toggle, close }: NavigationProps) {
   const data = connection.snapshot;
   const counts: Partial<Record<Section, number>> = data ? {
     work: data.queue.length, agents: data.agents.length, debt: data.debt.length,
@@ -41,11 +43,11 @@ export function Navigation({ lastChat, connection, current, hidden, desktop, col
           <Button variant="ghost" onClick={close}><ArrowLeft aria-hidden size={18} />Back</Button>
         )}
       </header>
-      {sections.map(({ id, label: name, icon: Icon }) => (
+      {sections.filter(({ id }) => id !== "voice" || voice || current === "voice").map(({ id, label: name, icon: Icon }) => (
         <Link
           key={id}
           to="/"
-          search={{ view: id, ...(id === "chat" ? lastChat : {}) }}
+          search={{ view: id, ...(id === "chat" ? lastChat : id === "voice" ? { chat: lastChat?.chat } : {}) }}
           replace={!desktop}
           activeOptions={{ exact: true }}
           aria-current={current === id ? "page" : undefined}
