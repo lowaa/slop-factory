@@ -3,6 +3,8 @@ package state_test
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"testing"
 	"testing/fstest"
 
@@ -13,6 +15,7 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex"
 	"github.com/lowaa/slop-factory/ticketing/sqlitex/sqlitextest"
 )
 
@@ -132,4 +135,58 @@ func TestOpenNeedsAClockAndAUsablePath(t *testing.T) {
 	require.Error(t, err)
 	_, err = state.Open(ctx, &state.Options{Path: t.TempDir(), Clock: clock.Real{}})
 	require.Error(t, err)
+}
+
+func TestLegacyRowsFileReadsWithoutCreatingOrMigrating(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	dir := t.TempDir()
+	missing := filepath.Join(dir, "missing.db")
+	n, err := state.LegacyRowsFile(ctx, missing)
+	require.NoError(t, err)
+	assert.Zero(t, n)
+	assert.NoFileExists(t, missing)
+
+	path := filepath.Join(dir, "state.db")
+	db, err := sqlitex.Open(ctx, &sqlitex.Options{Path: path, Migrations: migrationsUpTo(t, 37), Logger: discardLogger()})
+	require.NoError(t, err)
+	require.NoError(t, sqlitextest.Exec(t, db, `INSERT INTO workflow_tickets
+		(ticket_id, kind, role, stage, created_at, updated_at) VALUES
+		('1', 'epic', 'lead', 'lead_intake', 0, 0),
+		('2', 'task', 'dev', 'done', 0, 0)`))
+	require.NoError(t, db.Close())
+	before, err := os.ReadFile(path) // #nosec G304 -- the test's temp dir
+	require.NoError(t, err)
+
+	n, err = state.LegacyRowsFile(ctx, path)
+	require.NoError(t, err)
+	assert.Equal(t, 1, n)
+	after, err := os.ReadFile(path) // #nosec G304 -- the test's temp dir
+	require.NoError(t, err)
+	assert.Equal(t, before, after, "the check must not modify the database")
+	require.NoError(t, sqlitex.ReadFile(ctx, path, func(ctx context.Context, q sqlitex.Q) error {
+		var version int
+		require.NoError(t, q.NewRaw(`SELECT max(version_id) FROM goose_db_version`).Scan(ctx, &version))
+		assert.Equal(t, 37, version)
+		var reviewBases int
+		require.NoError(t, q.NewRaw(`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'review_bases'`).Scan(ctx, &reviewBases))
+		assert.Zero(t, reviewBases)
+		return nil
+	}))
+}
+
+func TestLegacyWorkflowRefusalAdvisesSafeSteps(t *testing.T) {
+	t.Parallel()
+	msg := state.LegacyWorkflowRefusal(2).Error()
+	for _, want := range []string{
+		"2 unfinished old workflow row(s)",
+		"Stay on the old binary",
+		"slop-bot cordon",
+		"let in-flight tickets finish or cancel unwanted ones",
+		"copy state.db and tickets.db while stopped, then upgrade",
+		"restart as new epics at lead_intake",
+	} {
+		assert.Contains(t, msg, want)
+	}
+	assert.NotContains(t, msg, "DROP TABLE")
 }

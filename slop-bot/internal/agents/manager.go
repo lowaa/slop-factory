@@ -297,7 +297,7 @@ func (m *Manager) checkLegacyWorkflow(ctx context.Context) error {
 		return err
 	}
 	if n > 0 {
-		return fmt.Errorf("slop-bot: state.db has %d unfinished old workflow row(s) in workflow_tickets; this version does not migrate or read the old workflow, so clear them first (e.g. DROP TABLE workflow_tickets in state.db) before starting the workflow", n)
+		return state.LegacyWorkflowRefusal(n)
 	}
 	return nil
 }
