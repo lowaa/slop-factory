@@ -392,13 +392,7 @@ func (m *Manager) add(ctx context.Context, op *repoOp, wt *Worktree, branch stri
 				return nil, nil, err
 			}
 		}
-		_, err = op.admin(ctx, addArgs(wt.Path, branch)...)
-		if err != nil && recorded {
-			if gone, checkErr := m.branchExists(ctx, wt.RepoPath, branch); checkErr == nil && !gone {
-				return nil, nil, fmt.Errorf("%w: the worktree's recorded branch %s no longer exists; refusing to recreate it; "+
-					"recover it or remove %s to start fresh", ErrBranchRefused, branch, m.resumePath(wt.Ticket, wt.Repo))
-			}
-		}
+		err = m.attachExisting(ctx, op, wt, branch, recorded)
 	} else {
 		if recorded {
 			return nil, nil, fmt.Errorf("%w: the worktree's recorded branch %s no longer exists; refusing to recreate it; "+
@@ -418,6 +412,72 @@ func (m *Manager) add(ctx context.Context, op *repoOp, wt *Worktree, branch stri
 	wt.Branch = branch
 	m.logger.Info("added worktree", "ticket", wt.Ticket, "repo", wt.Repo, "path", wt.Path, "branch", branch)
 	return m.finishAdd(ctx, op, wt)
+}
+
+// attachExisting adds a worktree on an existing local branch without giving
+// git a chance to guess it from a remote-tracking branch. It makes the
+// worktree detached at the branch's commit under the repo lock, re-checks the
+// branch still points there, then points HEAD at the local branch; a branch
+// that vanished or moved is rolled back and refused.
+func (m *Manager) attachExisting(ctx context.Context, op *repoOp, wt *Worktree, branch string, recorded bool) error {
+	gone := func() error {
+		if recorded {
+			return fmt.Errorf("%w: the worktree's recorded branch %s no longer exists; refusing to recreate it; "+
+				"recover it or remove %s to start fresh", ErrBranchRefused, branch, m.resumePath(wt.Ticket, wt.Repo))
+		}
+		return fmt.Errorf("%w: branch %s no longer exists; refusing to recreate it from a remote-tracking branch",
+			ErrBranchRefused, branch)
+	}
+	return op.withLock(ctx, func() error {
+		ok, err := m.branchExists(ctx, wt.RepoPath, branch)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return gone()
+		}
+		op.fresh()
+		regs, err := op.registrations(ctx)
+		if err != nil {
+			return err
+		}
+		for _, reg := range regs {
+			if reg.branch == branch && reg.path != wt.Path {
+				return fmt.Errorf("%w: branch %s is already checked out in %s", ErrBranchRefused, branch, reg.path)
+			}
+		}
+		tip, err := m.branchTip(ctx, wt.RepoPath, branch)
+		if err != nil {
+			return err
+		}
+		if _, err := op.admin(ctx, addArgs("--detach", wt.Path, tip)...); err != nil {
+			return err
+		}
+		rollback := func(cause error) error {
+			if _, err := op.admin(ctx, "worktree", "remove", "--force", "--force", wt.Path); err != nil {
+				return errors.Join(cause, fmt.Errorf("worktree: removing the half-made %s: %w", wt.Path, err))
+			}
+			return cause
+		}
+		ok, err = m.branchExists(ctx, wt.RepoPath, branch)
+		if err != nil {
+			return rollback(err)
+		}
+		if !ok {
+			return rollback(gone())
+		}
+		now, err := m.branchTip(ctx, wt.RepoPath, branch)
+		if err != nil {
+			return rollback(err)
+		}
+		if now != tip {
+			return rollback(fmt.Errorf("%w: branch %s moved while attaching it", ErrBranchRefused, branch))
+		}
+		if _, err := m.git.Run(ctx, wt.Path, "symbolic-ref", "HEAD", "refs/heads/"+branch); err != nil {
+			return rollback(err)
+		}
+		return nil
+	})
 }
 
 // finishAdd does what `git worktree add` would have done after making the

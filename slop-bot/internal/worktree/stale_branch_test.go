@@ -100,7 +100,7 @@ func TestAFailedFirstCheckoutRetriesWithoutAskingTheForge(t *testing.T) {
 	assert.Empty(t, f.forge.asked, "a branch left at the default head needs no forge check")
 }
 
-func TestAddArgsDoNotRecreateAMissingBranchFromOrigin(t *testing.T) {
+func TestAttachExistingRefusesAMissingBranchEvenWhenOriginHasIt(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "a")
 	wt := f.create("3", []string{"a"}, "a")[0]
@@ -108,10 +108,13 @@ func TestAddArgsDoNotRecreateAMissingBranchFromOrigin(t *testing.T) {
 	require.NoError(t, os.RemoveAll(wt.Path))
 	f.run(wt.RepoPath, "worktree", "prune")
 	f.run(wt.RepoPath, "branch", "-D", "slop-bot/t3/work")
+	op, err := f.m.op(context.Background(), f.repos["a"])
+	require.NoError(t, err)
 
-	_, err := f.git.Run(context.Background(), f.repos["a"], addArgs(wt.Path, "slop-bot/t3/work")...)
-	require.Error(t, err, "worktree add must fail rather than guess the branch from origin")
+	err = f.m.attachExisting(context.Background(), op, wt, "slop-bot/t3/work", true)
+	require.ErrorIs(t, err, ErrBranchRefused)
 	assert.False(t, f.branchExists("a", "slop-bot/t3/work"))
+	assert.NoDirExists(t, wt.Path)
 }
 
 func TestCreateRefusesAnExistingDefaultBranchWithNoPR(t *testing.T) {
