@@ -328,6 +328,11 @@ func (m *Manager) afterGiveUp(ctx context.Context, id ident.AgentID, ticket iden
 		_ = m.misconfigure(ctx, t, fmt.Errorf("its agent %s was released: %s", id, why))
 		return nil
 	}
+	if m.flow != nil {
+		if wf, wErr := m.flow.Of(ctx, ticket); wErr == nil && reviewWorkflow(wf) {
+			return nil
+		}
+	}
 	m.tellUser(ctx, id, fmt.Sprintf("agent %s (ticket %s) was released: %s. Ticket %s is %s with no agent: "+
 		"`slop-bot ticket set %s --status open` starts a new one.", id, t.ID, why, t.ID, t.Status, t.ID))
 	return nil

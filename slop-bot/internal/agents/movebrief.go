@@ -51,6 +51,17 @@ type handedWorktree struct {
 	Err        error
 }
 
+// takesOverMessages reports whether pending holds anything Readdress hands
+// over: waiting tells and answers, never notices or nudges.
+func takesOverMessages(pending []state.Message) bool {
+	for _, msg := range pending {
+		if msg.Kind == state.KindTell || msg.Kind == state.KindAnswer {
+			return true
+		}
+	}
+	return false
+}
+
 // An unreadable history must not turn a handover into an ordinary start
 // whose failure would clean up the existing worktrees.
 func (m *Manager) movedFrom(ctx context.Context, t ident.TicketID) (*state.Agent, error) {
@@ -70,7 +81,16 @@ func (m *Manager) movedFrom(ctx context.Context, t ident.TicketID) (*state.Agent
 		return m.opts.State.Agents.Get(ctx, a.HandoverFrom)
 	}
 	if a.MovedTo.Harness == "" {
-		return nil, nil
+		// A start can overtake a revival's arm. Messages queued for the last
+		// ended agent are still owed to the ticket's successor, so take them
+		// over even when no move was armed.
+		pending, pErr := m.opts.State.Messages.Pending(ctx, state.AgentParty(a.ID))
+		if pErr != nil {
+			return nil, pErr
+		}
+		if !takesOverMessages(pending) {
+			return nil, nil
+		}
 	}
 	// The ended row becomes visible before the old actor has finished
 	// requeueing messages, removing harness trust and saving its transcript.

@@ -204,6 +204,7 @@ func activitySettle() []transition {
 		{Name: "turn failed", From: Live, On: KindSettle, When: settleIs("failed", settleFailed), To: Stalled, Do: acts(turnFailed)},
 		{Name: "waiting on its ticket's blockers", From: Live, On: KindSettle, When: settleIs("blocked", settleBlocked), To: Idle, Do: acts(consume)},
 		{Name: "prompted for a review verdict", From: Live, On: KindSettle, When: settleIs("review prompt", settleReviewPrompt), To: Idle, Do: acts(reviewPrompt)},
+		{Name: "reviewer ignored its verdict prompts", From: Live, On: KindSettle, When: settleIs("review exhausted", settleReviewExhausted), Type: statechart.Internal, Do: acts(reviewExhausted)},
 		{Name: "nudged", From: Live, On: KindSettle, When: settleIs("nudge", settleNudge), To: Idle, Do: acts(nudge)},
 		{Name: "stopped too many times without saying why", From: Live, On: KindSettle, When: settleIs("nudged out", settleNudgedOut), To: Stalled, Do: acts(nudgedOut)},
 	}

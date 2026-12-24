@@ -86,7 +86,13 @@ type WorkflowCtx struct {
 	OpenChildren        []ident.TicketID  `json:"open_children,omitempty"`
 	ReviewPrompts       int               `json:"review_prompts,omitempty"`
 	ReviewPromptAgent   ident.AgentID     `json:"review_prompt_agent,omitempty"`
+	ReviewAttempts      int               `json:"review_attempts,omitempty"`
+	ReviewAbandoned     bool              `json:"review_abandoned,omitempty"`
 }
+
+// ReviewAttemptLimit is the most reviewer agents one review round may use:
+// the first reviewer and one fresh replacement.
+const ReviewAttemptLimit = 2
 
 // Clone deep-copies the context for go-statechart's commit protocol.
 func (c *WorkflowCtx) Clone() *WorkflowCtx {
@@ -128,4 +134,10 @@ func (c *WorkflowCtx) clearApproval() {
 func (c *WorkflowCtx) clearReviewPrompts() {
 	c.ReviewPrompts = 0
 	c.ReviewPromptAgent = ""
+}
+
+func (c *WorkflowCtx) clearReviewRound() {
+	c.clearReviewPrompts()
+	c.ReviewAttempts = 0
+	c.ReviewAbandoned = false
 }

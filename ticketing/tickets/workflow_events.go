@@ -21,11 +21,13 @@ const (
 	WorkflowEventAppoint
 	WorkflowEventPROpened
 	WorkflowEventReviewPrompt
+	WorkflowEventReviewAbandon
+	WorkflowEventReviewAgain
 )
 
 func (k WorkflowEventKind) String() string {
 	names := [...]string{"", "start_work", "submit", "reviewer_start", "approve", "request_changes",
-		"mark_done", "cancel", "reopen", "pr_merged", "pr_head_moved", "pr_closed", "appoint", "pr_opened", "review_prompt"}
+		"mark_done", "cancel", "reopen", "pr_merged", "pr_head_moved", "pr_closed", "appoint", "pr_opened", "review_prompt", "review_abandon", "review_again"}
 	if int(k) < len(names) {
 		return names[k]
 	}
@@ -34,7 +36,7 @@ func (k WorkflowEventKind) String() string {
 
 // ParseWorkflowEventKind is the inverse of [WorkflowEventKind.String].
 func ParseWorkflowEventKind(s string) (WorkflowEventKind, bool) {
-	for k := WorkflowEventStartWork; k <= WorkflowEventReviewPrompt; k++ {
+	for k := WorkflowEventStartWork; k <= WorkflowEventReviewAgain; k++ {
 		if k.String() == s {
 			return k, true
 		}
@@ -160,3 +162,20 @@ type WorkflowReviewPrompt struct {
 }
 
 func (WorkflowReviewPrompt) Kind() WorkflowEventKind { return WorkflowEventReviewPrompt }
+
+// WorkflowReviewAbandon records that a review round used up its reviewer
+// attempts without a verdict, so slop-bot stops relaunching reviewers and
+// tells the user.
+type WorkflowReviewAbandon struct {
+	WorkflowEventBase
+}
+
+func (WorkflowReviewAbandon) Kind() WorkflowEventKind { return WorkflowEventReviewAbandon }
+
+// WorkflowReviewAgain records a person asking for another review round after
+// an abandoned review. Only a person may open the new round.
+type WorkflowReviewAgain struct {
+	WorkflowEventBase
+}
+
+func (WorkflowReviewAgain) Kind() WorkflowEventKind { return WorkflowEventReviewAgain }
