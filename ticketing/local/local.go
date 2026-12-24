@@ -75,6 +75,7 @@ type System struct {
 	// tests make it small.
 	pruneChunk int
 	remote     *remoteIDs
+	storeID    ident.StoreID
 	// call is set on the System a Machine calls through.
 	call *call
 }
@@ -96,6 +97,9 @@ func Open(ctx context.Context, opts *Options) (*System, error) {
 	}
 	s := &System{db: db, log: opts.Logger, clock: opts.Clock, cfg: opts.Config, wake: sqlitex.NewNotifier(), pruneChunk: pruneChunk}
 	s.feed = newFeed(s)
+	if s.storeID, err = readStoreID(ctx, db); err != nil {
+		return nil, errors.Join(err, db.Close())
+	}
 	retention := opts.RequestRetention
 	if retention <= 0 {
 		retention = requestRetention
