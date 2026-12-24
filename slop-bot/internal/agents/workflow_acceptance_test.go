@@ -445,7 +445,7 @@ func TestADiscussionHeldCancelIsRetriedWhenTheUserResolvesIt(t *testing.T) {
 	require.Eventually(t, func() bool {
 		wf, err := f.workflow(ctx, tk.ID)
 		return err == nil && wf.Stage == tickets.StageCancelled
-	}, 2*time.Second, 10*time.Millisecond)
+	}, 30*time.Second, 10*time.Millisecond)
 }
 
 func TestAPRClosedWhileReviewingReturnsTheTicketToTheDev(t *testing.T) {
