@@ -12,8 +12,8 @@ import (
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
-// checkFailed reports whether a check run's conclusion is a failure. Outcomes
-// that don't hold up a merge are failures; neutral and skipped ones are not.
+// checkFailed reports whether a check run's conclusion is a failure-like
+// outcome. Neutral, skipped and successful conclusions are not failures.
 func checkFailed(conclusion string) bool {
 	switch strings.ToLower(strings.TrimSpace(conclusion)) {
 	case "failure", "failed", "error", "cancelled", "timed_out", "action_required", "startup_failure", "stale":

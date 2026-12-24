@@ -153,13 +153,17 @@ numbers are decimal strings.
 `ping` is answered `204`. Any other kind or action is acknowledged `204` and
 dropped.
 
-A completed `check_run` or `workflow_run` that failed is acted on only when
-it names a required check (from the forge's required-checks setting or the
-repo's `required_checks`), on the pull request's current head commit, and once
-the run has finished. The notice is durable-deduped per (PR, commit, check),
-so repeated deliveries and a `workflow_run` after its `check_run` do not
-notify twice; non-required checks (such as macOS jobs) and in-progress or
-stale-commit runs are ignored. Passing check notices keep working as before.
+A completed `check_run` or `workflow_run` that failed is acted on on the
+pull request's current head commit, once the run has finished. With a
+required-checks list (from the forge's required-checks setting or the repo's
+`required_checks`), only required checks notify; with no list set, or the
+list unreadable, every finished failed check notifies and says
+required-ness is unknown, and a failed forge read still sends the plain
+notice from the event. The notice is durable-deduped per run id, so
+repeated deliveries and a `workflow_run` after its `check_run` do not
+notify twice, while a re-run failing again on the same commit notifies
+again. In-progress and stale-commit runs are ignored. Passing check
+notices keep working as before.
 
 ## Signing a delivery by hand
 
