@@ -92,9 +92,6 @@ func (l *link) send(q *onnxhost.Request) error {
 }
 
 func (l *link) call(ctx context.Context, q *onnxhost.Request) (*onnxhost.Response, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
 	answer := make(chan *onnxhost.Response, 1)
 	l.mu.Lock()
 	if l.waiting == nil {
