@@ -25,7 +25,7 @@ import (
 func take(t *testing.T, s *local.System, n int) []tickets.TicketEvent {
 	t.Helper()
 	// A safety net, never a synchronisation.
-	timeout := time.NewTimer(20 * time.Second)
+	timeout := time.NewTimer(sqlitextest.WaitLimit)
 	defer timeout.Stop()
 	out := make([]tickets.TicketEvent, n)
 	for i := range out {
