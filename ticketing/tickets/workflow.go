@@ -84,6 +84,8 @@ type WorkflowCtx struct {
 	NoPRReason          string            `json:"no_pr_reason,omitempty"`
 	MergedWithoutReview bool              `json:"merged_without_review,omitempty"`
 	OpenChildren        []ident.TicketID  `json:"open_children,omitempty"`
+	ReviewPrompts       int               `json:"review_prompts,omitempty"`
+	ReviewPromptAgent   ident.AgentID     `json:"review_prompt_agent,omitempty"`
 }
 
 // Clone deep-copies the context for go-statechart's commit protocol.
@@ -121,4 +123,9 @@ func (c *WorkflowCtx) findPR(id string) (int, bool) {
 
 func (c *WorkflowCtx) clearApproval() {
 	c.Approved = nil
+}
+
+func (c *WorkflowCtx) clearReviewPrompts() {
+	c.ReviewPrompts = 0
+	c.ReviewPromptAgent = ""
 }

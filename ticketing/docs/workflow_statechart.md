@@ -26,7 +26,7 @@ refused if slop-bot reported a PR/commits or a PR is known; `prs` submits
 from `Approved[pr1]`; `hand_merge` has no matching approval; `merged`/
 `merged_without_review` mean `pr1@h1` merged with/without approval; `reason`
 is non-empty; `no_open_children`/`open_children` mean none/open `t1`;
-`with_children` has the user's cancel cancel `t1` too; `head_matches` names
+`with_children` has the user's cancel cancel `t1` too; `review_prompt` records a positive prompt count for the recorded reviewer past any count already recorded for them; `head_matches` names
 `pr1->h1` matching the head (a user approval with no named commits is allowed;
 when it names commits it is held to them); `all_merged`/`not_all_merged`
 say whether every PR is already merged (an approval then goes straight to
@@ -52,6 +52,7 @@ all merge.
 | task | dev_working | pr_merged | system | partial_merge | dev_working |
 | task | dev_working | appoint | system | role_dev/role_lead/role_reviewer,not_worker | dev_working |
 | task | in_review | reviewer_start | reviewer | - | reviewing |
+| task | in_review | review_prompt | system | review_prompt | in_review |
 | task | in_review | approve | user | not_all_merged,head_matches | approved |
 | task | in_review | approve | user | all_merged,head_matches | merging |
 | task | in_review | request_changes | user | - | changes_requested |
@@ -63,6 +64,7 @@ all merge.
 | task | in_review | pr_closed | system | pr_known | changes_requested |
 | task | in_review | pr_opened | system | pr_new | in_review |
 | task | in_review | appoint | system | role_dev/role_lead/role_reviewer,not_worker | in_review |
+| task | reviewing | review_prompt | system | review_prompt | reviewing |
 | task | reviewing | approve | user | not_all_merged,head_matches | approved |
 | task | reviewing | approve | user | all_merged,head_matches | merging |
 | task | reviewing | approve | reviewer | not_all_merged,head_matches | approved |
@@ -152,3 +154,13 @@ the owner; every merge without approval tells the user as it happens;
 agents. A submit keeps a merged PR (and carries a merged PR forward even if
 the new submit omits it); reopen clears approval, reviewer, PR and merge
 records while keeping history, `Workers` and `EverStarted`.
+
+Reviewer verdict prompts: while a task is in `in_review` or `reviewing`, a
+reviewer whose turn ends without recording a verdict is prompted (at most
+twice, counted per reviewer in the shared workflow row and reset by a verdict,
+a new round, a PR head move, or a new reviewer) with the exact approve and
+request-changes commands and the commits it was given. After the second
+prompt, slop-bot tells the user by agent name and ticket that the reviewer
+stalled rather than launching another reviewer. A reviewer that dies or whose
+turn fails takes the failure path (`settleFailed`) and is not prompted for a
+verdict. PR comments are never verdicts.

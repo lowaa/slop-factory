@@ -422,6 +422,13 @@ type SettleFacts struct {
 	Outcome    harness.TurnOutcome
 	Text       string
 	Jitter     float64
+	// ReviewPrompt is set when this is the recorded reviewer of a task whose
+	// review is still open; ReviewPrompts is what shared workflow state has
+	// already recorded for this reviewer, and ReviewText is the prompt to
+	// deliver.
+	ReviewPrompt  bool
+	ReviewPrompts int
+	ReviewText    string
 }
 
 // The delivery outcomes carry the generation of the conversation the
