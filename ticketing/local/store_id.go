@@ -25,4 +25,6 @@ func readStoreID(ctx context.Context, db *sqlitex.DB) (ident.StoreID, error) {
 func (s *System) StoreID() ident.StoreID { return s.storeID }
 
 // StoreOf implements tickets.Stores: every ticket here is this store's.
-func (s *System) StoreOf(context.Context, ident.TicketID) (ident.StoreID, error) { return s.storeID, nil }
+func (s *System) StoreOf(context.Context, ident.TicketID) (ident.StoreID, error) {
+	return s.storeID, nil
+}
