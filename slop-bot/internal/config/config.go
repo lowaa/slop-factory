@@ -140,6 +140,11 @@ func (w *Web) ExposureWarning() string {
 	if err != nil || addr.Addr().IsLoopback() {
 		return ""
 	}
+	// With both set, the non-loopback listener is an intentional
+	// counterpart to the HTTPS gateway, not an unguarded exposure.
+	if w.AllowDirectAccess && w.ExternalOrigin != "" {
+		return ""
+	}
 	warning := "WARNING: web listener outside loopback has NO LOGIN. Anyone who can reach it has developer access."
 	if w.Token != "" {
 		warning = "WARNING: web listener outside loopback sends web.token unencrypted. Anyone who has the token has developer access."

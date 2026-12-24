@@ -226,9 +226,9 @@ func TestWebExposureWarning(t *testing.T) {
 		{"{listen: '0.0.0.0:1'}", "NO LOGIN"},
 		{"{listen: '0.0.0.0:1', token: x}", "web.token unencrypted"},
 		{"{listen: '127.0.0.1:1', external_origin: 'https://desk.test', allow_direct_access: true}", ""},
-		{"{listen: '0.0.0.0:1', external_origin: 'https://desk.test', allow_direct_access: true}", "NO LOGIN"},
-		{"{listen: '0.0.0.0:1', external_origin: 'https://desk.test', allow_direct_access: true}", "goes round the HTTPS gateway"},
-		{"{listen: '0.0.0.0:1', external_origin: 'https://desk.test', allow_direct_access: true, token: x}", "goes round the HTTPS gateway"},
+		{"{listen: '0.0.0.0:1', external_origin: 'https://desk.test', allow_direct_access: true}", ""},
+		{"{listen: '0.0.0.0:1', external_origin: 'https://desk.test', allow_direct_access: true, token: x}", ""},
+		{"{listen: '0.0.0.0:1', allow_direct_access: true}", "NO LOGIN"},
 	} {
 		cfg, err := parse(t, "web: "+c.web)
 		require.NoError(t, err)
