@@ -100,6 +100,6 @@ func (c *stdinCopy) stop(wake func()) {
 		if wake != nil {
 			wake()
 		}
-		<-c.done
 	})
+	<-c.done
 }
