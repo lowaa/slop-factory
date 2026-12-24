@@ -441,6 +441,18 @@ func TestAnAgentsFilingFollowsItsParentWhateverItPasses(t *testing.T) {
 
 	_, err = svc.NewWorkflow(ctx, ident.AgentPrincipal("lead", epic.ID), new(false), "", "")
 	require.ErrorIs(t, err, tickets.ErrNotPermitted, "an agent in the workflow may not take its ticket out")
+
+	// A child filed from a task stays under the same epic, not a new one.
+	task, err := d.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "task",
+		Workflow: &tickets.Workflow{Stage: tickets.StageDevReady, Parent: epic.ID, Epic: epic.ID,
+			Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Lead: "lead1"}}})
+	require.NoError(t, err)
+	wf, err = svc.NewWorkflow(ctx, ident.AgentPrincipal("dev", task.ID), nil, "", "")
+	require.NoError(t, err)
+	require.NotNil(t, wf)
+	assert.Equal(t, task.ID, wf.Parent)
+	assert.Equal(t, epic.ID, wf.Epic)
+	assert.Equal(t, tickets.WorkflowTask, wf.Ctx.Kind)
 }
 
 func TestAnUnreadableParentRowFailsTheFiling(t *testing.T) {
