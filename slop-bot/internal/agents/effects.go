@@ -307,16 +307,20 @@ func (a *agent) delivered(s *session, out *delivery) {
 	cv, claim := agentfsm.Conv{When: a.now(), Gen: s.gen}, agentfsm.SlotClaim{Claimed: out.claimed}
 	switch out.kind {
 	case deliverySent:
+		a.deliveryRetry.done()
 		a.post(agentfsm.Delivered{Conv: cv, SlotClaim: claim, Turn: out.turn, Nudges: out.nudges, KickOff: out.kickOff})
 		return
 	case deliveryWaiting:
+		a.deliveryRetry.done()
 		a.post(agentfsm.DeliveryWaiting{Conv: cv})
 		return
 	case deliveryHeld:
+		a.deliveryRetry.done()
 		a.deps.logger.Info("agents: holding messages: a person is in the session", "agent", a.id, "err", out.err)
 		a.post(agentfsm.DeliveryHeld{Conv: cv, SlotClaim: claim, Unsubmitted: out.unsubmitted})
 		return
 	case deliveryUnsubmitted:
+		a.deliveryRetry.done()
 		a.deps.logger.Warn("agents: the harness didn't take a message's pointer", "agent", a.id, "err", out.err)
 		a.post(agentfsm.DeliveryUnsubmitted{Conv: cv, SlotClaim: claim, Err: out.err.Error()})
 		return
@@ -326,9 +330,11 @@ func (a *agent) delivered(s *session, out *delivery) {
 	// would have sent is pending still.
 	a.post(agentfsm.DeliveryFailed{Conv: cv, SlotClaim: claim})
 	if out.err != nil {
-		a.deps.logger.Warn("agents: delivering; tried again later", "agent", a.id, "err", out.err)
+		a.deliveryRetry.fail(a.deps.logger, a.deps.clock.Now(), "delivering", a.id, out.err)
 		a.hand(a.pendingOp())
+		return
 	}
+	a.deliveryRetry.done()
 }
 
 // nudge prods an agent that stopped without saying why: counted, and the
