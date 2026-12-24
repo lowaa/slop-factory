@@ -828,8 +828,15 @@ The microphone needs HTTPS: at a plain HTTP address the page says so.
   can only be answered on screen.
 - What you say while the agent works waits for its next turn.
 - **Replies** to what you said here are read aloud, one for each turn.
-  History and replies to typed messages aren't. Talking again or **Stop
-  speaking** silences a reply, and never stops the agent's work.
+  History and replies to typed messages aren't, but **Read aloud** says any of
+  them. Talking again or **Stop speaking** silences a reply, and never stops
+  the agent's work.
+- **For more of a reply** that was read aloud, use **More detail aloud** or say
+  just "give me more detail". It says more of the same reply and asks the agent
+  nothing. "Give me more detail about the migration" goes to the agent.
+- **While the agent works** you hear milestones, at most one a minute unless you
+  [set it otherwise](#voice-settings), and whatever fails or needs you. Nothing
+  is said of single commands and tools.
 - If an answer to a send is lost, the page says so. **Try again** can't send it
   twice.
 
@@ -881,6 +888,38 @@ next one alone. Prompts waiting behind it are dropped too, and the page says how
 many. If the words may have been misheard, or the turn had only just begun, it
 asks first. "Stop", "cancel" or "quiet" alone only silences the reply, and isn't
 sent to the agent. In answer to a question, "stop" and "cancel" mean no.
+
+### Voice settings
+
+The button at the top right sets how the open conversation is heard and spoken.
+Each conversation has its own settings, kept in this browser and nowhere else.
+Those you haven't changed follow the
+[defaults in Slop Voice](../../slop-voice/README.md#how-a-new-conversation-starts).
+They change only what is spoken: the replies on screen, and what the agent is
+asked, stay the same.
+
+- **Style, length, tone and code** shape what is said of a reply. Failures,
+  warnings and questions for you are spoken in every style.
+- **Voice and speed**, with **Hear a sample**.
+- **Progress** is every milestone, one a minute at most, or only what needs you.
+- **Quiet hours** go by the device's clock. Nothing is spoken by itself then,
+  warnings and questions included: they are only on screen. The page says so,
+  and **Speak anyway** lifts it until they end. What you ask to hear is still
+  read out.
+- **Names to listen for** help with names that are often misheard. Keep them few.
+  **How to say a word** is for voices that can take it.
+- **Services**: which one writes down what you say and which one speaks, of those
+  [Slop Voice offers](../../slop-voice/README.md#what-a-conversation-can-choose).
+  A change holds from the next words on, in the same conversation. If the one
+  you chose stops working, the page says so and uses no other in its place.
+
+**Before your words go to another machine** the page names the service, its host
+and what it would be sent, and asks. Until you allow it, nothing goes there:
+if it writes down what you say, you can't talk; if it speaks or shortens
+replies, they stay on screen. Your answer holds for all conversations in this
+browser, and it asks again if the host changes. While a conversation uses such a
+service, *Uses …* below the button to talk names it. **Stop allowing** is in the
+settings. The keys to these services stay with Slop Voice.
 
 It is made for Chrome on Android. Safari on an iPhone is untested.
 

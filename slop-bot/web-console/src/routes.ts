@@ -25,7 +25,7 @@ export function validId(value: string) {
 
 function panelOf(view: Section, search: Record<string, unknown>) {
   if (view === "chat") return optionalOneOf(search, "panel", ["new", "history", "answer"]);
-  return view === "voice" ? optionalOneOf(search, "panel", ["new", "history"]) : undefined;
+  return view === "voice" ? optionalOneOf(search, "panel", ["new", "history", "settings"]) : undefined;
 }
 
 export function useRoute() {

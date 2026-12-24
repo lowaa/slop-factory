@@ -1,10 +1,12 @@
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { useMemo, useSyncExternalStore } from "react";
+import type { KeyValueStore } from "@slop-factory/storage";
 import { ConnectVoiceTransport, ReadinessWatch, WebAudioPlayer } from "@slop-factory/voice";
 import { chatOptions } from "../chat_api";
 import { capabilities, chats, ticketDetail } from "../queries";
 import { DirectChat } from "./direct_chat";
+import { SettingsStore } from "./settings_store";
 import { VoiceDesk } from "./voice_desk";
 import type { TicketTitle } from "./wording";
 
@@ -24,7 +26,7 @@ async function ticketTitle(cache: QueryClient, id: string): Promise<TicketTitle>
   }
 }
 
-export function useVoiceDesk(): VoiceDesk | undefined {
+export function useVoiceDesk(store: KeyValueStore): VoiceDesk | undefined {
   const address = useAddress();
   const cache = useQueryClient();
   return useMemo(() => {
@@ -33,8 +35,9 @@ export function useVoiceDesk(): VoiceDesk | undefined {
     return new VoiceDesk({
       transport, readiness: new ReadinessWatch(transport), chat: new DirectChat(chats), speaker: () => new WebAudioPlayer(),
       ticket: id => ticketTitle(cache, id), repositories: async () => (await cache.fetchQuery(chatOptions)).repositories,
+      settings: new SettingsStore(store),
     });
-  }, [address, cache]);
+  }, [address, cache, store]);
 }
 
 // For a page that only links to Voice.
