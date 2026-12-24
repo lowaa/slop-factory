@@ -101,6 +101,7 @@ const classes: Record<WireClass, SpeechClass> = {
   [WireClass.WARNING]: "warning",
   [WireClass.MILESTONE]: "milestone",
   [WireClass.REPLY]: "reply",
+  [WireClass.ANNOUNCEMENT]: "announcement",
 };
 
 // Undefined for a kind that this page is too old to know.
