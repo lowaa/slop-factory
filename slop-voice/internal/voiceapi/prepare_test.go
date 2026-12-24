@@ -32,16 +32,16 @@ func TestThePageHearsWhatKindOfThingComes(t *testing.T) {
 		k.prepare = &scriptedSpeech{speech: &summary.Speech{Class: speakable.Failure, Text: content.NewText("It failed."), Fallback: provider.ReasonTimeout}}
 		k.engine.synthesise = func(ctx context.Context, s *provider.Speech, out provider.Sink) error {
 			assert.Equal(t, "It failed.", s.Text.Reveal())
-			assert.Len(t, k.prepared, 1, "it is known already")
+			// Waits for it, as it is sent by another goroutine. No audio comes until it does.
+			got := <-k.prepared
+			assert.Equal(t, "a", got.GetPlaybackId())
+			assert.Equal(t, pb.SpeechClass_SPEECH_CLASS_FAILURE, got.GetSpeechClass())
+			assert.Equal(t, "timeout", got.GetFallback())
 			return out.Write(ctx, seconds(1))
 		}
 		k.started()
 		k.send(speak("a", "x"))
 		require.NotNil(t, k.next().GetSpeechAudio())
-		got := <-k.prepared
-		assert.Equal(t, "a", got.GetPlaybackId())
-		assert.Equal(t, pb.SpeechClass_SPEECH_CLASS_FAILURE, got.GetSpeechClass())
-		assert.Equal(t, "timeout", got.GetFallback())
 	})
 	bubble(t, "and nothing is said when there is nothing to say", func(t *testing.T, k *talk) {
 		k.prepare = &scriptedSpeech{speech: &summary.Speech{Class: speakable.None}}
