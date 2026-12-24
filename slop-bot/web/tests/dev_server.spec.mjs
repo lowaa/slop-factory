@@ -9,9 +9,14 @@ import { webConfig } from "../dev_server.mjs";
 
 // A daemon that answers with what it was asked, behind a dev server with the
 // page's own config.
-async function serve(env) {
+async function serve(env, { login = "" } = {}) {
   const seen = [];
   const daemon = createHTTPServer((req, res) => {
+    if (login && req.headers.authorization !== `Basic ${Buffer.from(login).toString("base64")}`) {
+      res.writeHead(401, { "WWW-Authenticate": 'Basic realm="slop-bot", charset="UTF-8"' });
+      res.end();
+      return;
+    }
     seen.push({ method: req.method, url: req.url, host: req.headers.host, origin: req.headers.origin });
     res.end("daemon");
   });
@@ -36,7 +41,7 @@ async function serve(env) {
     target,
     seen,
     port,
-    async ask(headers, { url = "/v1/tickets", method = "GET" } = {}) {
+    async ask(headers, { url = "/api/slopbot.v1.TicketService/ListTickets", method = "GET" } = {}) {
       const req = request({ host: "127.0.0.1", port, path: url, method, headers });
       req.end();
       const [res] = await once(req, "response");
@@ -77,8 +82,8 @@ test.describe("the dev server on this machine only", () => {
     await server.ask({ host: `localhost:${server.port}` }, { url: "/v1/attachments/a.png" });
     const host = new URL(server.target).host;
     expect(server.seen).toEqual([
-      { method: "POST", url: "/kanban/v1/tickets", host, origin: server.target },
-      { method: "POST", url: "/kanban/v1/tickets", host, origin: server.target },
+      { method: "POST", url: "/api/slopbot.v1.TicketService/ListTickets", host, origin: server.target },
+      { method: "POST", url: "/api/slopbot.v1.TicketService/ListTickets", host, origin: server.target },
       { method: "GET", url: "/v1/attachments/a.png", host, origin: undefined },
     ]);
   });
@@ -164,3 +169,21 @@ test.describe("the dev server on the network", () => {
     expect(server.seen).toEqual([]);
   });
 });
+
+// Unlike the daemon, this server gives the page itself to anyone, so it is a
+// call that the browser is first asked for the login by.
+for (const { password, status } of [{ password: "pw", status: 200 }, { password: "wrong", status: 401 }]) {
+  test(`a daemon's login is the browser's to answer through the dev server: ${status}`, async ({ browser }) => {
+    const server = await serve({}, { login: "any:pw" });
+    const context = await browser.newContext({ httpCredentials: { username: "any", password } });
+    try {
+      const tab = await context.newPage();
+      await tab.goto(`http://127.0.0.1:${server.port}/`);
+      const got = await tab.evaluate(async () => (await fetch("/api/slopbot.v1.TicketService/ListTickets", { method: "POST" })).status);
+      expect(got).toBe(status);
+    } finally {
+      await context.close();
+      await server.close();
+    }
+  });
+}

@@ -1,16 +1,25 @@
 import { h } from "../dom";
 import { humanize } from "../columns";
 import { agentStateLabel } from "../agent_state";
-import { formatDateTime, timeAgo } from "../format";
-import type { ActivityEvent, Ticket } from "../types";
+import { dateOf, formatDateTime, timeAgo } from "../format";
+import { signatureOf } from "../signature";
+import type { Event, Ticket } from "../api";
 import "./activity_popover.scss";
 
-function payloadOf(event: ActivityEvent): Record<string, unknown> {
-  const payload = event.payload;
-  return payload && typeof payload === "object" && !Array.isArray(payload)
-    ? payload
-    : {};
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
+
+function payloadOf(event: Event): Record<string, unknown> {
+  try {
+    const payload: unknown = JSON.parse(new TextDecoder().decode(event.payload));
+    return isRecord(payload) ? payload : {};
+  } catch {
+    return {};
+  }
+}
+
+const timeOf = (event: Event) => dateOf(event.at)?.getTime() ?? 0;
 
 function stringField(payload: Record<string, unknown>, key: string): string {
   const value = payload[key];
@@ -47,17 +56,16 @@ function eventLabel(type: string): string {
 }
 
 function byLine(payload: Record<string, unknown>): string {
-  const raw = payload.by;
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return "";
-  const by = raw as { kind?: string; agent?: string; ticket?: string };
-  if (by.kind === "user") return "by you";
-  if (by.kind === "agent" && by.agent) {
-    return `by agent ${by.agent}${by.ticket ? ` (ticket #${by.ticket})` : ""}`;
-  }
-  return by.kind ? `by ${by.kind}` : "";
+  if (!isRecord(payload.by)) return "";
+  const kind = stringField(payload.by, "kind");
+  const agent = stringField(payload.by, "agent");
+  const ticket = stringField(payload.by, "ticket");
+  if (kind === "user") return "by you";
+  if (kind === "agent" && agent) return `by agent ${agent}${ticket ? ` (ticket #${ticket})` : ""}`;
+  return kind ? `by ${kind}` : "";
 }
 
-function describeActivity(event: ActivityEvent, stage?: string): string {
+function describeActivity(event: Event, stage?: string): string {
   const payload = payloadOf(event);
   const by = byLine(payload);
   switch (event.type) {
@@ -118,7 +126,7 @@ export class ActivityPopover {
   private openFlag = false;
   private loading = false;
   private error: string | null = null;
-  private events: ActivityEvent[] = [];
+  private events: Event[] = [];
   private titles = new Map<string, string>();
   private stages = new Map<string, string>();
   private signature = "";
@@ -171,7 +179,7 @@ export class ActivityPopover {
 
   // jscpd:ignore-end
 
-  show(events: ActivityEvent[], tickets: Ticket[] = []): void {
+  show(events: Event[], tickets: Ticket[] = []): void {
     if (!this.openFlag) return;
     this.events = events;
     this.titles = new Map(tickets.map((ticket) => [ticket.id, ticket.title]));
@@ -189,11 +197,8 @@ export class ActivityPopover {
   }
 
   private render(): void {
-    const sorted = this.events.toSorted((a, b) => {
-      const at = Date.parse(b.at) - Date.parse(a.at);
-      return at !== 0 ? at : b.seq - a.seq;
-    });
-    const signature = JSON.stringify({
+    const sorted = this.events.toSorted((a, b) => timeOf(b) - timeOf(a) || Number(b.seq - a.seq));
+    const signature = signatureOf({
       loading: this.loading,
       error: this.error,
       sorted,
@@ -218,8 +223,8 @@ export class ActivityPopover {
     this.bodyEl.replaceChildren(...sorted.map((event) => this.renderRow(event)));
   }
 
-  private renderRow(event: ActivityEvent): HTMLElement {
-    const ticket = event.ticket || "";
+  private renderRow(event: Event): HTMLElement {
+    const { ticket } = event;
     const title = ticket ? this.titles.get(ticket) ?? "" : "";
     const detail = describeActivity(event, ticket ? this.stages.get(ticket) : undefined);
     const meta = [event.agent ? `agent ${event.agent}` : "", detail].filter(Boolean).join(" · ");
@@ -242,7 +247,7 @@ export class ActivityPopover {
         "div",
         { class: "activity__row-head" },
         h("span", { class: "activity__type", "data-testid": "activity-type", text: eventLabel(event.type) }),
-        h("time", { class: "activity__time", "data-testid": "activity-time", datetime: event.at, title: formatDateTime(event.at), text: timeAgo(event.at) }),
+        h("time", { class: "activity__time", "data-testid": "activity-time", datetime: dateOf(event.at)?.toISOString(), title: formatDateTime(event.at), text: timeAgo(event.at) }),
       ),
       ticket ? h("div", { class: "activity__ticket", "data-testid": "activity-ticket", text: `#${ticket}${title ? ` · ${title}` : ""}` }) : null,
       meta ? h("div", { class: "activity__detail", "data-testid": "activity-detail", text: meta }) : null,

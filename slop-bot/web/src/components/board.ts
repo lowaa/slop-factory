@@ -1,7 +1,8 @@
 import { h } from "../dom";
+import { signatureOf } from "../signature";
 import { COLUMNS, columnsFor, groupByColumn } from "../columns";
 import { renderTicketCard, type CardHandlers } from "./ticket_card";
-import type { Ticket } from "../types";
+import type { Ticket } from "../api";
 import "./board.scss";
 
 export interface BoardOptions {
@@ -57,12 +58,12 @@ export class Board {
       const list = groups.get(column.id) ?? [];
       state.count.textContent = String(list.length);
 
-      const signature = JSON.stringify({
+      const signature = signatureOf({
         // Only the column holding the selected ticket cares about selection.
         selected: list.some((t) => t.id === selectedId),
         cards: list.map((t) => ({
           t,
-          epic: epicTitle(t.workflow?.epic_id || t.parent || ""),
+          epic: epicTitle(t.workflow?.epicId || t.parent || ""),
         })),
       });
       if (signature === state.signature) continue;

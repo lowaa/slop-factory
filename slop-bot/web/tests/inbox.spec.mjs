@@ -25,27 +25,27 @@ test.describe("inbox", () => {
     await expect(rows.nth(1)).toHaveAttribute("data-peer", "t12-97e1d7a06a136cd1");
     await expect(rows.nth(1)).toContainText("Review done");
     await expect(inbox.getByTestId("inbox-reply-input")).toHaveCount(0);
-    expect(api.count("POST", "/v1/inbox/ack")).toBe(0);
+    expect(api.count("AckInbox")).toBe(0);
 
     await rows.nth(1).click();
-    await expect.poll(() => api.count("POST", "/v1/inbox/ack")).toBe(1);
-    expect(api.last("POST", "/v1/inbox/ack").body).toEqual({ ids: [2] });
+    await expect.poll(() => api.count("AckInbox")).toBe(1);
+    expect(api.last("AckInbox").body).toEqual({ ids: ["2"] });
     await expect(page.getByTestId("inbox-count")).toHaveText("2");
     await expect(inbox.getByTestId("inbox-item")).toHaveCount(1);
     await expect(inbox.getByTestId("inbox-item")).toContainText("Review done");
     const reply = inbox.getByTestId("inbox-reply-input");
     await reply.fill("on it");
     await inbox.getByTestId("inbox-reply-send").click();
-    await expect.poll(() => api.count("POST", "/v1/tell")).toBe(1);
-    expect(api.last("POST", "/v1/tell").body).toEqual({ to: "t12-97e1d7a06a136cd1", text: "on it" });
+    await expect.poll(() => api.count("Tell")).toBe(1);
+    expect(api.last("Tell").body).toEqual({ to: "t12-97e1d7a06a136cd1", text: "on it" });
     await expect(inbox.getByTestId("inbox-item")).toHaveCount(2);
     await expect(inbox.getByTestId("inbox-item").nth(1)).toContainText("on it");
 
     await inbox.getByTestId("inbox-back").click();
     await expect(inbox.getByTestId("inbox-conversation")).toHaveCount(2);
     await inbox.locator('[data-testid="inbox-conversation"][data-peer="t11-ac25e425bc3dad4a"]').click();
-    await expect.poll(() => api.count("POST", "/v1/inbox/ack")).toBe(2);
-    expect(api.last("POST", "/v1/inbox/ack").body).toEqual({ ids: [1, 3] });
+    await expect.poll(() => api.count("AckInbox")).toBe(2);
+    expect(api.last("AckInbox").body).toEqual({ ids: ["1", "3"] });
     await expect(page.getByTestId("inbox-count")).toBeHidden();
     await expect(inbox.getByTestId("inbox-item")).toHaveCount(2);
     await expect(inbox.getByTestId("inbox-item").nth(0)).toContainText("first from lead");
@@ -56,7 +56,7 @@ test.describe("inbox", () => {
     await page.getByTestId("inbox-button").click();
     await expect(inbox.getByTestId("inbox-conversation")).toHaveCount(2);
     await expect(page.getByTestId("inbox-count")).toBeHidden();
-    expect(api.count("POST", "/v1/inbox/ack")).toBe(2);
+    expect(api.count("AckInbox")).toBe(2);
   });
 
   test("falls back to a ticket comment when the peer agent has finished", async ({ page }) => {
@@ -73,8 +73,8 @@ test.describe("inbox", () => {
     await page.getByTestId("inbox-conversation").click();
     await page.getByTestId("inbox-reply-input").fill("mark the epic done");
     await page.getByTestId("inbox-reply-send").click();
-    await expect.poll(() => api.count("POST", "/v1/tickets/14/comments")).toBe(1);
-    expect(api.last("POST", "/v1/tickets/14/comments").body).toEqual({ body: "mark the epic done" });
+    await expect.poll(() => api.count("CommentOnTicket", "14")).toBe(1);
+    expect(api.last("CommentOnTicket", "14").body).toEqual({ id: "14", body: "mark the epic done" });
     await expect(page.getByTestId("inbox-reply-note")).toContainText("posted your reply as a comment on ticket #14");
   });
 

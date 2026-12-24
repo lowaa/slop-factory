@@ -49,14 +49,14 @@ tokens as the daemon:
 The dev socket is printed by `./dev.sh env slop-bot paths`. The generated
 dev config also turns on the team workflow (`workflow.enabled: true`) and
 serves the web API on `127.0.0.1:8787` (`web.enabled`, `web.listen`); the
-kanban REST API and UI live under `/kanban/`, so open
+kanban is at
 `http://127.0.0.1:8787/kanban/`, and the console is at
 `http://127.0.0.1:8787/manage/`. `http://127.0.0.1:8787/` lists both
 ([pages](web.md#pages)). The kanban UI lives in `web/`; build it once with
 `npm ci` at the repo root and `npm run build` in `web/`, and the daemon
 serves it (`web.ui_dir`).
 For live UI development run `./dev.sh web` (Vite on `127.0.0.1:5173`,
-proxying `/v1` to the daemon) and poke `http://127.0.0.1:5173/`. To use it
+proxying its calls to the daemon) and poke `http://127.0.0.1:5173/`. To use it
 from a phone or another computer, run `SLOP_WEB_NETWORK=1 ./dev.sh web`; see
 [the page's README](../web/README.md#from-a-phone-or-another-computer) for
 which names work and who can then reach it. Set `web.token` in the generated

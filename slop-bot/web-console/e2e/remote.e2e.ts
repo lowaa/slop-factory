@@ -175,9 +175,8 @@ async function dictate(page: Page) {
 async function refusedByOther(page: Page, other: string, answers: string[]) {
   const calls = [
     { path: "/api/slopbot.web.v1.WebService/GetCapabilities", method: "POST" },
-    { path: "/kanban/v1/tickets", method: "GET" },
-    { path: "/kanban/v1/tickets", method: "POST" },
     { path: "/api/slopbot.v1.TicketService/ListTickets", method: "POST" },
+    { path: "/kanban/", method: "GET" },
   ];
   answers.length = 0;
   await page.evaluate(([base, requests]) => Promise.all(requests.map(({ path, method }) =>
@@ -244,7 +243,9 @@ async function bothAddresses(t: TestContext, box: Fixture) {
     assert.equal(await page.evaluate(() => Boolean(navigator.mediaDevices)), secure);
     const pixel = await uploadPixel(page);
     assert.equal(await shownImage(page, pixel), 1, base);
-    assert.equal(await page.evaluate(async () => (await fetch("/kanban/v1/tickets")).status), 200);
+    assert.equal(await page.evaluate(async () => (await fetch("/api/slopbot.v1.TicketService/ListTickets", {
+      method: "POST", body: "{}", headers: { "Content-Type": "application/json", "Connect-Protocol-Version": "1" },
+    })).status), 200);
     await handBack(page, box, base, secure ? 1 : 2);
     if (!secure) {
       // Console's own content policy already stops its pages. Without it the

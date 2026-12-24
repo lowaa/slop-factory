@@ -72,7 +72,7 @@ test.describe("kanban board", () => {
         assignee: "maintainer",
         parent: "1",
         repos: [REPO, "lowaa/go-server-kit", "lowaa/home-ops"],
-        workflow: { kind: "task", role: "dev", stage: "dev_working", epic_id: "1", pr: 42 },
+        workflow: { kind: "task", role: "dev", stage: "dev_working", epic_id: "1", pr: "42" },
         urgent: true,
         urgent_reason: "blocks release",
         comments: [comment("c1", { kind: "user" }, "one"), comment("c2", { kind: "agent", agent: "dev" }, "two")],
@@ -115,55 +115,34 @@ test.describe("kanban board", () => {
   });
 
   test("shows a loading state while the first fetch is pending", async ({ page }) => {
-    let release;
-    const gate = new Promise((resolve) => {
-      release = resolve;
-    });
-    await page.route("**/v1/tickets", async (route) => {
-      await gate;
-      await route.fulfill({ status: 200, contentType: "application/json", body: "[]" });
-    });
+    const api = mockApi([]);
+    await api.install(page);
+    const list = api.hold("ListTickets");
     await page.goto("/");
     await expect(page.getByTestId("loading")).toBeVisible();
     await expect(page.getByTestId("loading")).toContainText("Loading tickets");
-    release();
+    list.release();
     await expect(page.getByTestId("empty")).toBeVisible();
     await expect(page.getByTestId("loading")).toHaveCount(0);
   });
 
   test("shows the empty state, a banner when a refresh fails, and recovers on retry", async ({ page }) => {
-    let mode = "empty";
-    const api = mockApi([ticket({ id: "1", title: "Recovered ticket" })]);
+    const api = mockApi([]);
     await api.install(page);
-    // Registered after the mock, so this handler runs first and falls back.
-    await page.route("**/v1/tickets", async (route) => {
-      if (route.request().method() !== "GET") return route.fallback();
-      if (mode === "empty") {
-        return route.fulfill({ status: 200, contentType: "application/json", body: "[]" });
-      }
-      if (mode === "error") {
-        return route.fulfill({
-          status: 500,
-          contentType: "application/json",
-          body: JSON.stringify({ error: "daemon unavailable" }),
-        });
-      }
-      return route.fallback();
-    });
-
     await page.goto("/");
     await expect(page.getByTestId("empty")).toBeVisible();
     await expect(page.getByTestId("board")).toBeHidden();
 
     // A failed refresh keeps what is on screen and raises a dismissible banner.
-    mode = "error";
+    const recover = api.refuse("ListTickets", { code: "internal", message: "daemon unavailable" });
     await page.getByTestId("refresh").click();
     const banner = page.getByTestId("banner");
     await expect(banner).toBeVisible();
     await expect(banner.getByTestId("banner-text")).toContainText("daemon unavailable");
     await expect(page.getByTestId("empty")).toBeVisible();
 
-    mode = "ok";
+    recover();
+    api.setTickets([ticket({ id: "1", title: "Recovered ticket" })]);
     await page.getByTestId("refresh").click();
     await expect(page.getByTestId("board")).toBeVisible();
     await expect(banner).toBeHidden();
@@ -171,25 +150,16 @@ test.describe("kanban board", () => {
   });
 
   test("shows the error state when the first load fails and recovers on retry", async ({ page }) => {
-    let fail = true;
     const api = mockApi([ticket({ id: "1", title: "Recovered ticket" })]);
     await api.install(page);
-    await page.route("**/v1/tickets", async (route) => {
-      if (route.request().method() !== "GET" || !fail) return route.fallback();
-      return route.fulfill({
-        status: 500,
-        contentType: "application/json",
-        body: JSON.stringify({ error: "daemon unavailable" }),
-      });
-    });
-
+    const recover = api.refuse("ListTickets", { code: "internal", message: "daemon unavailable" });
     await page.goto("/");
     const error = page.getByTestId("error");
     await expect(error).toBeVisible();
     await expect(error.getByTestId("error-message")).toContainText("daemon unavailable");
     await expect(page.getByTestId("board")).toBeHidden();
 
-    fail = false;
+    recover();
     await page.getByTestId("retry").evaluate((el) => el.click());
     await expect(page.getByTestId("board")).toBeVisible();
     await expect(error).toHaveCount(0);
@@ -204,7 +174,7 @@ test.describe("kanban board", () => {
 
     const card = page.locator('[data-testid="ticket-card"][data-ticket-id="1"]');
     await expect(card).toBeVisible();
-    await expect.poll(() => api.count("GET", "/v1/tickets")).toBe(1);
+    await expect.poll(() => api.count("ListTickets")).toBe(1);
 
     // The daemon changes a ticket: the next poll tick picks it up.
     api.setTickets([
@@ -212,7 +182,7 @@ test.describe("kanban board", () => {
       ticket({ id: "2", title: "Filed meanwhile" }),
     ]);
     await page.clock.fastForward(3050);
-    await expect.poll(() => api.count("GET", "/v1/tickets")).toBe(2);
+    await expect.poll(() => api.count("ListTickets")).toBe(2);
     await expect(page.locator('[data-testid="ticket-card"][data-ticket-id="1"]')).toContainText(
       "Updated by daemon",
     );
@@ -220,13 +190,13 @@ test.describe("kanban board", () => {
 
     // While the tab is hidden the poll timer must not fetch.
     await page.evaluate(setVisibilityInPage, "hidden");
-    const whileHidden = api.count("GET", "/v1/tickets");
+    const whileHidden = api.count("ListTickets");
     await page.clock.fastForward(9000);
     await new Promise((resolve) => setTimeout(resolve, 250));
-    expect(api.count("GET", "/v1/tickets")).toBe(whileHidden);
+    expect(api.count("ListTickets")).toBe(whileHidden);
 
     // Coming back to the tab refreshes immediately rather than waiting a tick.
     await page.evaluate(setVisibilityInPage, "visible");
-    await expect.poll(() => api.count("GET", "/v1/tickets")).toBe(whileHidden + 1);
+    await expect.poll(() => api.count("ListTickets")).toBe(whileHidden + 1);
   });
 });

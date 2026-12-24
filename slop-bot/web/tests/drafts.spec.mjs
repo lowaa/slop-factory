@@ -41,7 +41,7 @@ test.describe("comment drafts", () => {
     await expect(input).toHaveValue("about the first");
     await page.getByTestId("comment-submit").click();
     await expect(page.getByTestId("comment-body")).toHaveText("about the first");
-    expect(api.last("POST", "/v1/tickets/1/comments").body).toEqual({ body: "about the first" });
+    expect(api.last("CommentOnTicket", "1").body).toEqual({ id: "1", body: "about the first" });
     await expect(input).toHaveValue("");
     await closeDrawer(page);
     await openTicket(page, "2");
@@ -53,7 +53,7 @@ test.describe("comment drafts", () => {
     await api.install(page);
     await page.goto("/");
     const input = page.getByTestId("comment-input");
-    const slow = api.hold("POST", "/v1/tickets/1/comments");
+    const slow = api.hold("CommentOnTicket", "1");
 
     await openTicket(page, "1");
     await input.fill("slow to send");
@@ -76,7 +76,7 @@ test.describe("comment drafts", () => {
     await api.install(page);
     await page.goto("/");
     const input = page.getByTestId("comment-input");
-    const slow = api.hold("POST", "/v1/attachments");
+    const slow = api.hold("UploadAttachment");
 
     await openTicket(page, "1");
     await input.fill("see");
@@ -91,7 +91,7 @@ test.describe("comment drafts", () => {
     await openTicket(page, "1");
     await expect(input).toHaveValue(/^see\n!\[shot\.png\]\(\/v1\/attachments\/[a-f0-9]+\.png\)$/);
     await expect(page.getByTestId("comment-submit")).toBeEnabled();
-    expect(api.last("POST", "/v1/attachments").body.ticket).toBe("1");
+    expect(api.last("UploadAttachment").body.ticket).toBe("1");
     await closeDrawer(page);
     await openTicket(page, "2");
     await expect(input).toHaveValue("");
@@ -100,9 +100,7 @@ test.describe("comment drafts", () => {
   test("a failed upload says so and keeps the text", async ({ page }) => {
     const api = mockApi(two());
     await api.install(page);
-    await page.route("**/v1/attachments", (route) =>
-      route.fulfill({ status: 413, contentType: "application/json", body: JSON.stringify({ error: "storage quota exceeded" }) }),
-    );
+    api.refuse("UploadAttachment", { code: "resource_exhausted", message: "storage quota exceeded" });
     await page.goto("/");
     await openTicket(page, "1");
     await page.getByTestId("comment-input").fill("see");
@@ -146,7 +144,7 @@ test.describe("inbox replies", () => {
     await expect(page.getByTestId("inbox-item")).toHaveCount(2);
     await expect(input).toHaveValue("");
     await expect(input).toBeFocused();
-    expect(api.count("POST", "/v1/tell")).toBe(1);
+    expect(api.count("Tell")).toBe(1);
   });
 
   test("a new message takes neither the focus nor the draft", async ({ page }) => {
@@ -167,14 +165,14 @@ test.describe("inbox replies", () => {
     await openConversation(page, api);
     const input = page.getByTestId("inbox-reply-input");
     await input.fill("thanks");
-    api.state.inbox[0].answerable = false;
+    api.fake.inbox[0].answerable = false;
     api.addMessage(message(2, "bye", { answerable: false }));
     await page.clock.runFor(3500);
     await expect(page.getByTestId("inbox-item")).toHaveCount(2);
     await expect(input).toHaveValue("thanks");
     await page.getByTestId("inbox-reply-send").click();
     await expect(page.getByTestId("inbox-reply-note")).toContainText("comment on ticket #11");
-    expect(api.last("POST", "/v1/tickets/11/comments").body).toEqual({ body: "thanks" });
+    expect(api.last("CommentOnTicket", "11").body).toEqual({ id: "11", body: "thanks" });
   });
 
   test("an image pasted into a reply is filed under the conversation's ticket", async ({ page }) => {
@@ -184,7 +182,7 @@ test.describe("inbox replies", () => {
     await input.fill("see");
     await pasteImage(input);
     await expect(input).toHaveValue(/^see !\[shot\.png\]/);
-    expect(api.last("POST", "/v1/attachments").body.ticket).toBe("11");
+    expect(api.last("UploadAttachment").body.ticket).toBe("11");
   });
 });
 
@@ -197,6 +195,6 @@ test("a changed reason on an urgent ticket is saved", async ({ page }) => {
   await page.getByTestId("form-urgent-reason").fill("the build is broken");
   await page.getByTestId("form-submit").click();
   await expect(page.getByTestId("edit-ticket-dialog")).toHaveCount(0);
-  expect(api.last("PATCH", "/v1/tickets/1").body).toEqual({ urgent: true, urgent_reason: "the build is broken" });
+  expect(api.last("UpdateTicket", "1").body).toEqual({ id: "1", urgent: true, urgent_reason: "the build is broken" });
   await expect(page.getByTestId("drawer-urgent")).toHaveText("the build is broken");
 });

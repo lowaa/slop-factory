@@ -1,10 +1,11 @@
 import { h } from "../dom";
+import { dateOf } from "../format";
 import { markdownElement } from "../markdown";
-import type { InboxMessage } from "../types";
+import type { Message } from "../api";
 import { ReplyComposer, type SendReply } from "./reply_composer";
 import "./inbox_popover.scss";
 
-export function inboxPeer(message: InboxMessage): string {
+export function inboxPeer(message: Message): string {
   if (message.from === "user") {
     if (message.kind === "system" || message.kind === "nudge" || message.to === "user") return "slop-bot";
     return message.to || "slop-bot";
@@ -16,12 +17,12 @@ interface Conversation {
   peer: string;
   ticket: string;
   answerable: boolean;
-  messages: InboxMessage[];
-  latest: InboxMessage;
+  messages: Message[];
+  latest: Message;
 }
 
-function conversationsOf(messages: InboxMessage[]): Conversation[] {
-  const byPeer = new Map<string, InboxMessage[]>();
+function conversationsOf(messages: Message[]): Conversation[] {
+  const byPeer = new Map<string, Message[]>();
   for (const message of messages) {
     const peer = inboxPeer(message);
     const list = byPeer.get(peer) ?? [];
@@ -30,22 +31,22 @@ function conversationsOf(messages: InboxMessage[]): Conversation[] {
   }
   const out: Conversation[] = [];
   for (const [peer, list] of byPeer) {
-    const sorted = list.toSorted((a, b) => a.id - b.id);
+    const sorted = list.toSorted((a, b) => Number(a.id - b.id));
     const ticket = list.find((m) => m.ticket)?.ticket ?? "";
-    const answerable = list.some((m) => m.answerable !== false);
+    const answerable = list.some((m) => m.answerable);
     out.push({ peer, ticket, answerable, messages: sorted, latest: sorted[sorted.length - 1] });
   }
-  return out.toSorted((a, b) => b.latest.id - a.latest.id);
+  return out.toSorted((a, b) => Number(b.latest.id - a.latest.id));
 }
 
-function sender(message: InboxMessage): string {
+function sender(message: Message): string {
   if (message.from === "user") return "You";
   return message.from || "slop-bot";
 }
 
-function when(at: string): string {
-  const d = new Date(at);
-  if (Number.isNaN(d.getTime())) return "";
+function when(message: Message): string {
+  const d = dateOf(message.createdAt);
+  if (!d) return "";
   const now = new Date();
   const sameDay = d.toDateString() === now.toDateString();
   return sameDay
@@ -53,7 +54,7 @@ function when(at: string): string {
     : d.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
-function preview(message: InboxMessage): string {
+function preview(message: Message): string {
   const text = message.body.replace(/[#*_`>-]+/g, " ").replace(/\s+/g, " ").trim();
   if (!text) return "(empty)";
   return text.length > 140 ? `${text.slice(0, 140)}…` : text;
@@ -76,8 +77,8 @@ export class InboxPopover {
   private readonly onConversationOpened: (peer: string) => void;
   private readonly onOpenTicket: (ticket: string) => void;
   private showEnded = false;
-  private messages: InboxMessage[] = [];
-  private unreadIds = new Set<number>();
+  private messages: Message[] = [];
+  private unreadIds = new Set<bigint>();
   private active: string | null = null;
   private openFlag = false;
   private loading = false;
@@ -148,7 +149,7 @@ export class InboxPopover {
     this.onClose();
   }
 
-  show(messages: InboxMessage[], unread: InboxMessage[]): void {
+  show(messages: Message[], unread: Message[]): void {
     const signature = `${messages.map((m) => `${m.id}:${m.status}`).join("|")}|u:${unread.map((m) => m.id).join(",")}`;
     if (signature === this.signature && !this.loading && !this.error) return;
     this.signature = signature;
@@ -235,7 +236,7 @@ export class InboxPopover {
         h("span", { class: "inbox__from", text: conversation.peer }),
         !conversation.answerable ? h("span", { class: "inbox__ended", "data-testid": "inbox-ended", text: "ended" }) : null,
         unread > 0 ? h("span", { class: "inbox__unread", "data-testid": "inbox-unread", text: String(unread) }) : null,
-        h("time", { class: "inbox__time", text: when(conversation.latest.created_at) }),
+        h("time", { class: "inbox__time", text: when(conversation.latest) }),
       ),
       h("p", { class: "inbox__preview", text: preview(conversation.latest) }),
     );
@@ -315,7 +316,7 @@ export class InboxPopover {
   }
 }
 
-function renderMessage(message: InboxMessage): HTMLElement {
+function renderMessage(message: Message): HTMLElement {
   return h(
     "article",
     { class: "inbox__item", "data-testid": "inbox-item", "data-id": String(message.id) },
@@ -324,7 +325,7 @@ function renderMessage(message: InboxMessage): HTMLElement {
       { class: "inbox__meta" },
       h("span", { class: "inbox__from", text: sender(message) }),
       h("span", { class: "inbox__kind", text: message.kind || "message" }),
-      h("time", { class: "inbox__time", text: when(message.created_at) }),
+      h("time", { class: "inbox__time", text: when(message) }),
     ),
     markdownElement({ class: "inbox__body markdown" }, message.body),
   );

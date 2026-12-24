@@ -191,6 +191,7 @@ func TestConformance(t *testing.T) {
 	conformance.Run(t, backend)
 	conformance.RunSharing(t, backend)
 	conformance.RunReleases(t, backend)
+	conformance.RunStores(t, backend)
 }
 
 func TestConformanceTotalOrder(t *testing.T) {

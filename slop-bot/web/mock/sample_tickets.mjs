@@ -46,7 +46,7 @@ export function sampleTickets() {
       title: "Workflow: lead/dev/review kanban board",
       body: [
         "Epic for evolving slop-bot into a lead/dev/reviewer workflow with a",
-        "kanban web UI over the daemon's /v1 ticket API.",
+        "kanban web UI over the daemon's calls.",
         "",
         "Children: the web UI itself, the mock API, the daemon's workflow fields.",
       ].join("\n"),
@@ -65,7 +65,7 @@ export function sampleTickets() {
     },
     {
       id: "2",
-      title: "Build the kanban web UI against /v1",
+      title: "Build the kanban web UI",
       body: "Vite + TypeScript + SCSS board: columns by workflow stage, create/edit dialogs, ticket drawer with comments, 3s polling.",
       status: "in_progress",
       assignee: "maintainer",
@@ -80,7 +80,7 @@ export function sampleTickets() {
       comments: [
         comment(agent("lead-1"), "Column mapping is specified in the ticket body; keep the derivation table in one place.", 280),
         comment(agent("dev-2"), "Board renders; working on the drawer and comment thread now.", 120),
-        comment(user, "Please keep the mock server dependency-free.", 90),
+        comment(user, "Please keep the mock server small.", 90),
       ],
       reviews: [review(2, "open", "slop-bot/new-setup-kanban-ui", 1)],
       harnesses: [harness("dev-2", codex, "running", 3)],
@@ -90,7 +90,7 @@ export function sampleTickets() {
     {
       id: "3",
       title: "Mock API server for local UI development",
-      body: "Zero-dependency Node server implementing the /v1 ticket contract with sample tickets, so the UI can be developed without a daemon.",
+      body: "Node server implementing the ticket calls with sample tickets, so the UI can be developed without a daemon.",
       status: "in_progress",
       assignee: "maintainer",
       parent: "1",
@@ -150,8 +150,8 @@ export function sampleTickets() {
     },
     {
       id: "6",
-      title: "Token entry dialog on 401",
-      body: "Send Authorization: Bearer <localStorage.slopToken> when set; on 401, prompt for a token and retry the request once.",
+      title: "Say how to sign in on a refusal",
+      body: "The browser asks for web.token itself; when a call is refused for want of it, say to reload the page.",
       status: "in_progress",
       parent: "1",
       workflow: { kind: "task", role: "dev", stage: "merging", epic_id: "1" },
@@ -168,7 +168,7 @@ export function sampleTickets() {
     {
       id: "7",
       title: "Polling and live refresh",
-      body: "Poll /v1/tickets every 3s while the tab is visible, pause when hidden, refresh immediately after a mutation.",
+      body: "Poll the tickets every 3s while the tab is visible, pause when hidden, refresh immediately after a mutation.",
       status: "done",
       parent: "1",
       workflow: { kind: "task", role: "dev", stage: "done", epic_id: "1" },

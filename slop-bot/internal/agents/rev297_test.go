@@ -72,11 +72,11 @@ func TestSchedulerPassCallsWithWorkflowOff(t *testing.T) {
 		_, err := f.tickets.Create(f.ctx(), ident.UserPrincipal(), &tickets.NewTicket{Title: "t", Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusOpen})
 		require.NoError(t, err)
 	}
-	f.mgr.Evaluate(f.ctx())
+	require.NoError(t, f.mgr.SchedulerPass(f.ctx()))
 	c.wf.Store(0)
-	f.mgr.Evaluate(f.ctx())
+	require.NoError(t, f.mgr.SchedulerPass(f.ctx()))
 	// The one agent running may report meanwhile, which reads its own row.
-	assert.Less(t, int(c.wf.Load()), 5, "GetWorkflow calls in one pass, which don't grow with its 30 tickets")
+	assert.Less(t, int(c.wf.Load()), 5, "GetWorkflow calls, which don't grow with the 30 tickets")
 }
 
 // The epic's lead is on another host; the child is approved on this one.
