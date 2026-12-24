@@ -30,7 +30,7 @@ require (
 	github.com/go-logr/stdr v1.2.2 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
-	github.com/lowaa/slop-factory/ticketing v0.0.0-20261224052351-39ce855d7820 // indirect
+	github.com/lowaa/slop-factory/ticketing v0.0.0-20261224061858-d1dd3d4235a7 // indirect
 	github.com/spf13/pflag v1.1.0 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
 	go.opentelemetry.io/otel v1.47.0 // indirect
