@@ -154,8 +154,8 @@ github.com/lowaa/go-service-kit v0.1.1 h1:YCVpv4V0PBU5MKlflXAx+9b+YgcidwA4F+1d/4
 github.com/lowaa/go-service-kit v0.1.1/go.mod h1:JnpERKlqaDvaRh43EnoPo4my18R2c7PZk++kXFaROVk=
 github.com/lowaa/go-statechart v0.8.0 h1:sM6j/M7mvBa5cXuVab8EWoI4H4Tb5k0nBZGhnxiG4oY=
 github.com/lowaa/go-statechart v0.8.0/go.mod h1:++hU8ZPSoBuxlSiWXV5Jj5XHlWf6HrQKGQK+cv0CDq0=
-github.com/lowaa/slop-factory/harness v0.0.0-20261224090926-8cb9dd6d9004 h1:VkHZrg6qzeLfc4O3gWRUM/D6BhUtz6gUlP/jNWPw/6I=
-github.com/lowaa/slop-factory/harness v0.0.0-20261224090926-8cb9dd6d9004/go.mod h1:nf6KM7idhT8ToQMnwNEvrkQZxqpnEy8eTWwQR3bHf5s=
+github.com/lowaa/slop-factory/harness v0.0.0-20261224095256-3b4872ee84b6 h1:QCn6hULNebk2kHX8Kj2ZeKrG2SXr/1Q3y3m7+dCylE8=
+github.com/lowaa/slop-factory/harness v0.0.0-20261224095256-3b4872ee84b6/go.mod h1:wtO2zLrjysel1/pmi8KEYDE3kUKmg0GpbwndZ5ZZIsU=
 github.com/lowaa/slop-factory/ticketing v0.0.0-20261224095220-d5af28546d5d h1:/i4o04ZJlpGJH21ra2ZoVwT92WGep8uFay9LS8t2XPc=
 github.com/lowaa/slop-factory/ticketing v0.0.0-20261224095220-d5af28546d5d/go.mod h1:bFHPgOiNQdPV11RmBpXwsZpg2BjcS43wYZ3D0cw8ugM=
 github.com/lucasb-eyer/go-colorful v1.4.1 h1:1EO+WB73+EH8EVbzlrG3KLAfEypQWVHIBqlTf+2hNss=
