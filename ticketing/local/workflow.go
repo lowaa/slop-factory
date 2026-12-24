@@ -3,6 +3,7 @@ package local
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -56,6 +57,31 @@ func (s *System) GetWorkflow(ctx context.Context, id ident.TicketID) (*tickets.W
 		return nil, err
 	}
 	return wf, nil
+}
+
+// ListWorkflows returns the workflow rows, unfinished ones unless
+// includeFinished is set.
+func (s *System) ListWorkflows(ctx context.Context, includeFinished bool) ([]*tickets.Workflow, error) {
+	var out []*tickets.Workflow
+	err := s.read(ctx, func(ctx context.Context, q sqlitex.Q) error {
+		var ids []int64
+		query := `SELECT ticket_id FROM workflows WHERE stage NOT IN ('done', 'cancelled') ORDER BY ticket_id`
+		if includeFinished {
+			query = `SELECT ticket_id FROM workflows ORDER BY ticket_id`
+		}
+		if err := q.NewRaw(query).Scan(ctx, &ids); err != nil {
+			return fmt.Errorf("local: listing workflow rows: %w", err)
+		}
+		for _, n := range ids {
+			wf, err := s.loadWorkflow(ctx, q, n)
+			if err != nil {
+				return err
+			}
+			out = append(out, wf)
+		}
+		return nil
+	})
+	return out, err
 }
 
 // EnsureWorkflow implements tickets.TicketingSystem. Only the user creates
@@ -354,6 +380,53 @@ func (s *System) loadWorkflow(ctx context.Context, db sqlitex.Q, n int64) (*tick
 	}, nil
 }
 
+type progressAttempt struct {
+	ctx      context.Context
+	tx       *sqlitex.Tx
+	n        int64
+	machine  ident.MachineID
+	by       ident.Principal
+	cur      *tickets.Ticket
+	progress *tickets.WorkflowProgress
+	check    func(ident.Principal, *tickets.Ticket, ident.MachineID, *tickets.WorkflowProgress) error
+}
+
+func (s *System) parentAllowsDelivery(p progressAttempt) (bool, error) {
+	if p.progress == nil || p.progress.DeliveredMessageID <= 0 || len(p.progress.AppliedEffects) > 0 {
+		return false, nil
+	}
+	wf, err := s.loadWorkflow(p.ctx, p.tx, p.n)
+	if err != nil {
+		return false, nil
+	}
+	parent := tickets.WorkflowParent(wf)
+	if parent == "" {
+		return false, nil
+	}
+	pn, _ := s.parseID(parent)
+	var claimed string
+	_ = p.tx.NewRaw("SELECT COALESCE(claimed_by, '') FROM tickets WHERE id = ?", pn).Scan(p.ctx, &claimed)
+	if claimed == "" || claimed != string(p.machine) {
+		return false, nil
+	}
+	return tickets.CheckWorkflowProgressFromParent(p.by, p.cur, p.progress) == nil, nil
+}
+
+func (s *System) checkProgress(p progressAttempt) error {
+	err := p.check(p.by, p.cur, p.machine, p.progress)
+	if err == nil {
+		return nil
+	}
+	if !errors.Is(err, tickets.ErrClaimed) {
+		return err
+	}
+	allowed, _ := s.parentAllowsDelivery(p)
+	if allowed {
+		return nil
+	}
+	return err
+}
+
 // RecordWorkflowProgress implements tickets.TicketingSystem. It advances the
 // delivered message id monotonically and unions applied effects, so a repeat
 // or an out-of-order update leaves the row at least where it was.
@@ -364,7 +437,8 @@ func (s *System) RecordWorkflowProgress(ctx context.Context, by ident.Principal,
 		if s.call != nil {
 			check = tickets.CheckWorkflowProgress
 		}
-		if err := check(by, cur, machine, progress); err != nil {
+		attempt := progressAttempt{ctx: ctx, tx: tx, n: n, machine: machine, by: by, cur: cur, progress: progress, check: check}
+		if err := s.checkProgress(attempt); err != nil {
 			return err
 		}
 		if _, err := s.once(ctx, tx, []any{"workflow-progress", id, machine, by, progress}, func() (*done, error) {

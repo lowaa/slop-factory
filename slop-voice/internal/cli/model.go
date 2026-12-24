@@ -162,10 +162,6 @@ func (m *modelCommands) list() *cobra.Command {
 			if m.asJSON {
 				return printJSON(c, l)
 			}
-			if len(l.Models) == 0 {
-				c.Println("there are no models yet: this version comes with none, and the configuration adds none")
-				return nil
-			}
 			return l.print(c)
 		},
 	}

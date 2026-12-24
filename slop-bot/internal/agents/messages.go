@@ -11,9 +11,10 @@ import (
 	"github.com/lowaa/slop-factory/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
-	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
 	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
 // Loop-guard limits: they stop two agents ping-ponging, or one flooding.
@@ -43,6 +44,14 @@ const nudgeText = "You ended your turn without saying why. If the ticket needs y
 // user telling an agent with open questions answers them.
 func (m *Manager) Tell(ctx context.Context, from ident.Principal, to, text string, interrupt bool) (*state.Message, error) {
 	return m.tell(ctx, &tellReq{from: from, to: to, text: text, interrupt: interrupt, answers: true})
+}
+
+// Notice delivers slop-bot's own message (a hand-over, approval, review,
+// stall, sweep or other generated note) to an agent. It reaches the agent
+// but never answers or closes its open asks to the user: only a genuine
+// user Tell or ticket comment does.
+func (m *Manager) Notice(ctx context.Context, from ident.Principal, to, text string, interrupt bool) (*state.Message, error) {
+	return m.tell(ctx, &tellReq{from: from, to: to, text: text, interrupt: interrupt, answers: false})
 }
 
 // tellReq is one tell.
@@ -93,8 +102,11 @@ func (m *Manager) leadMayInterrupt(ctx context.Context, from ident.Principal, ta
 	if err != nil || t.Parent != from.Ticket {
 		return false
 	}
-	wf, err := m.opts.State.Workflow.Find(ctx, from.Ticket)
-	return err == nil && wf != nil && wf.Kind == "epic" && wf.Role == briefing.RoleLead
+	if m.flow == nil {
+		return false
+	}
+	wf, err := m.flow.Of(ctx, from.Ticket)
+	return err == nil && wf != nil && wf.Ctx.Kind == tickets.WorkflowEpic && teamflow.RoleFor(wf) == teamflow.RoleLead
 }
 
 // SendMessage sends user text without answering any question or authorising an action.
@@ -209,7 +221,7 @@ func (m *Manager) TellAll(ctx context.Context, from ident.Principal, text string
 	ids := slices.DeleteFunc(m.slots.liveIDs(), func(id ident.AgentID) bool { return !from.IsUser() && id == from.Agent })
 	n := 0
 	for _, id := range ids {
-		if _, err := m.tell(ctx, &tellReq{from: from, to: string(id), text: text}); err != nil {
+		if _, err := m.Notice(ctx, from, string(id), text, false); err != nil {
 			return n, err
 		}
 		n++

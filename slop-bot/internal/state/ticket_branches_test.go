@@ -82,7 +82,7 @@ func TestTheUpgradeRecordsTheBranchesThisHostsWorktreesAreOn(t *testing.T) {
 	t.Parallel()
 	path := t.TempDir() + "/state.db"
 	ctx := context.Background()
-	db, err := sqlitex.Open(ctx, &sqlitex.Options{Path: path, Migrations: migrationsUpTo(t, 36), Logger: discardLogger()})
+	db, err := sqlitex.Open(ctx, &sqlitex.Options{Path: path, Migrations: migrationsUpTo(t, 38), Logger: discardLogger()})
 	require.NoError(t, err)
 	insertOldAgent(t, db, "live", "3")
 	insertOldAgent(t, db, "other", "2")

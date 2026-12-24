@@ -34,7 +34,7 @@ func (h *host) beforeStoreIDs(pr string) (*worktree.Worktree, string) {
 	h.w.run(wt.Path, "push", "-q", "-u", "origin", wt.Branch)
 
 	ctx := context.Background()
-	db, err := sqlitex.Open(ctx, &sqlitex.Options{Path: h.db, Migrations: statetest.MigrationsUpTo(t, 36), Logger: slog.New(slog.DiscardHandler)})
+	db, err := sqlitex.Open(ctx, &sqlitex.Options{Path: h.db, Migrations: statetest.MigrationsUpTo(t, 38), Logger: slog.New(slog.DiscardHandler)})
 	require.NoError(t, err)
 	exec := func(stmt string, args ...any) { require.NoError(t, sqlitextest.Exec(t, db, stmt, args...)) }
 	exec(`INSERT INTO agents (id, ticket_id, harness, driver, pool, state, state_since, token_hash, created_at)

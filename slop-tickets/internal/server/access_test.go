@@ -88,6 +88,7 @@ func calls(c raw, by *pb.Principal, id string) map[string]func(*testing.T) error
 		}}),
 		"ChangeWorkflow": call(c.ChangeWorkflow, &pb.ChangeWorkflowRequest{RequestId: id + "8", By: by, Ticket: "2",
 			Change: &pb.WorkflowChange{Event: wfEvent}}),
+		"ListWorkflows": call(c.ListWorkflows, &pb.ListWorkflowsRequest{}),
 		"RecordWorkflowProgress": call(c.RecordWorkflowProgress, &pb.RecordWorkflowProgressRequest{
 			RequestId: id + "10", By: by, Ticket: "1", DeliveredMessageId: 1, AppliedEffects: []string{"effect"}}),
 		"AddBlocker":    call(c.AddBlocker, &pb.AddBlockerRequest{RequestId: id + "5", By: by, Ticket: "1", Blocker: "3"}),

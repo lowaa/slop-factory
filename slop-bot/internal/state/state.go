@@ -79,8 +79,8 @@ type State struct {
 	MergeGrants      *MergeGrants
 	Reviews          *Reviews
 	TicketBranches   *TicketBranches
+	ReviewBases      *ReviewBases
 	Debts            *Debts
-	Workflow         *WorkflowTickets
 	WorkflowSessions *WorkflowSessions
 	WorkflowJournal  *WorkflowJournal
 	IssueShares      *IssueShares
@@ -125,8 +125,8 @@ func New(db *sqlitex.DB, clk clock.Clock) *State {
 		MergeGrants:      &MergeGrants{db: db, clock: clk},
 		Reviews:          &Reviews{db: db, clock: clk},
 		TicketBranches:   &TicketBranches{db: db},
+		ReviewBases:      &ReviewBases{db: db},
 		Debts:            &Debts{db: db, clock: clk},
-		Workflow:         &WorkflowTickets{db: db, clock: clk},
 		WorkflowSessions: &WorkflowSessions{db: db, clock: clk},
 		WorkflowJournal:  &WorkflowJournal{db: db, clock: clk},
 		IssueShares:      &IssueShares{db: db, clock: clk},

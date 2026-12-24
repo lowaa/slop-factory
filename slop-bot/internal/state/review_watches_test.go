@@ -9,7 +9,6 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/sqlitex"
-	"github.com/lowaa/slop-factory/ticketing/sqlitex/sqlitextest"
 )
 
 func TestReviewNoticesBelongToOneWaitAndSurviveDeliveryFailure(t *testing.T) {
@@ -72,14 +71,16 @@ func TestReviewWatchesMigrateExistingWaiters(t *testing.T) {
 	f := &fixture{State: old, db: db, clock: clk}
 	insertOldAgent(t, db, "a", "1")
 	insertOldAgent(t, db, "b", "2")
-	// As the slop-bot of the time wrote them: today's Reviews.Put writes
-	// columns this schema doesn't have yet.
 	put := func(r *state.Review) {
 		t.Helper()
-		require.NoError(t, sqlitextest.Exec(t, db, `INSERT INTO reviews (ticket_id, repo, url, number, state, branch, checked_at)
-			VALUES (?, ?, ?, ?, ?, '', ?) ON CONFLICT (ticket_id, repo) DO UPDATE SET url = excluded.url, number = excluded.number,
-			state = excluded.state, checked_at = excluded.checked_at`,
-			string(r.Ticket), r.Repo, r.URL, r.Number, r.State, clk.Now().UnixMilli()))
+		err := db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+			_, err := tx.NewRaw(`INSERT INTO reviews
+				(ticket_id, repo, url, number, state, branch, checked_at)
+				VALUES (?, ?, ?, ?, ?, '', ?)`,
+				string(r.Ticket), r.Repo, r.URL, r.Number, r.State, sqlitex.Millis.Encode(clk.Now())).Exec(ctx)
+			return err
+		})
+		require.NoError(t, err)
 	}
 	put(&state.Review{Ticket: "1", Repo: "app", URL: "first", Number: 1, State: "open"})
 	put(&state.Review{Ticket: "1", Repo: "old", URL: "old", Number: 2, State: "closed"})

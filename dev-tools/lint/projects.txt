@@ -18,3 +18,4 @@ oxlint js-components
 oxlint slop-bot/web-console
 oxlint slop-bot/web
 oxlint slop-voice/e2e
+ruff slop-voice

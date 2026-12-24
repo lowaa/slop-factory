@@ -253,11 +253,27 @@ func TestACancelledCallDoesNotWaitForAnothersLoad(t *testing.T) {
 	go func() { _, err := run(loading, s, 1, 1); ended <- err }()
 	assert.Equal(t, "loading", r.hears(t))
 	over, cancel := context.WithCancel(t.Context())
+	waiting := &watched{Context: over, asked: make(chan struct{})}
+	gaveUp := make(chan error, 1)
+	go func() { _, err := run(waiting, s, 1, 1); gaveUp <- err }()
+	<-waiting.asked
 	cancel()
-	_, err = run(over, s, 1, 1)
-	require.ErrorIs(t, err, context.Canceled)
+	require.ErrorIs(t, <-gaveUp, context.Canceled)
 	stop()
 	require.ErrorIs(t, <-ended, context.Canceled)
+}
+
+// watched says when something first waits for it to be over, so that a test
+// can end it then rather than before.
+type watched struct {
+	context.Context
+	once  sync.Once
+	asked chan struct{}
+}
+
+func (w *watched) Done() <-chan struct{} {
+	w.once.Do(func() { close(w.asked) })
+	return w.Context.Done()
 }
 
 func (r *rig) hears(t *testing.T) string {

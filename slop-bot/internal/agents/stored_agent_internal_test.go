@@ -43,6 +43,9 @@ func storedAgent(t *testing.T) *agent {
 	m := bareManager(t, 1)
 	m.opts.State, m.opts.Clock, m.opts.Logger = st, clk, slog.New(slog.DiscardHandler)
 	m.opts.Credentials = control.AgentTokens{}
+	// A briefing names the ticket's branches; a test that needs more of the
+	// worktrees sets its own.
+	m.opts.Worktrees = prefixOnly{}
 	m.wire()
 	m.cfg().Agents.Nudges = 3
 	m.kick = make(chan struct{}, 1)

@@ -21,6 +21,7 @@ type Review struct {
 	// State is the forge-neutral state: open, merged or closed.
 	State  string
 	Branch string
+	Head   string
 	// Verified is a review linked on evidence that this store's ticket made
 	// it (package reviews). One linked before there was such a check isn't,
 	// until it is checked.
@@ -37,6 +38,7 @@ type reviewRow struct {
 	Number    int    `bun:"number"`
 	State     string `bun:"state"`
 	Branch    string `bun:"branch"`
+	Head      string `bun:"head"`
 	Verified  bool   `bun:"verified"`
 	CheckedAt int64  `bun:"checked_at"`
 }
@@ -44,7 +46,7 @@ type reviewRow struct {
 func (r *reviewRow) review() Review {
 	return Review{
 		Ticket: ident.TicketID(r.Ticket), Repo: r.Repo, URL: r.URL, Number: r.Number, State: r.State,
-		Branch: r.Branch, Verified: r.Verified, CheckedAt: ms.Decode(r.CheckedAt),
+		Branch: r.Branch, Head: r.Head, Verified: r.Verified, CheckedAt: ms.Decode(r.CheckedAt),
 	}
 }
 
@@ -58,10 +60,10 @@ type Reviews struct {
 // there, stamped as checked now.
 func (s *Reviews) Put(ctx context.Context, r *Review) error {
 	row := &reviewRow{
-		Ticket: string(r.Ticket), Repo: r.Repo, URL: r.URL, Number: r.Number, State: r.State, Branch: r.Branch,
+		Ticket: string(r.Ticket), Repo: r.Repo, URL: r.URL, Number: r.Number, State: r.State, Branch: r.Branch, Head: r.Head,
 		Verified: r.Verified, CheckedAt: ms.Encode(s.clock.Now()),
 	}
-	if err := upsert(ctx, s.db, row, "ticket_id, repo", "url", "number", "state", "branch", "verified", "checked_at"); err != nil {
+	if err := upsert(ctx, s.db, row, "ticket_id, repo", "url", "number", "state", "branch", "head", "verified", "checked_at"); err != nil {
 		return fmt.Errorf("state: recording ticket %s's review in %s: %w", r.Ticket, r.Repo, err)
 	}
 	return nil

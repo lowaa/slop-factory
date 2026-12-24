@@ -65,10 +65,7 @@ type Client struct {
 	feed  *feed
 }
 
-var (
-	_ tickets.TicketingSystem = (*Client)(nil)
-	_ tickets.Stores          = (*Client)(nil)
-)
+var _ tickets.TicketingSystem = (*Client)(nil)
 
 // New is a client of the server at o.URL. It connects as it is used, so it
 // may be made while the server is down.
@@ -195,8 +192,7 @@ func (c *Client) WhoAmI(ctx context.Context) (*Identity, error) {
 	return &Identity{User: tickets.UserID(out.User), Machine: ident.MachineID(out.Machine), Store: ident.StoreID(out.StoreId)}, nil
 }
 
-// StoreOf implements tickets.Stores: every ticket on a server is its
-// store's. "" from a server older than store ids.
+// StoreOf implements tickets.Stores: "" from a server older than store ids.
 func (c *Client) StoreOf(ctx context.Context, _ ident.TicketID) (ident.StoreID, error) {
 	who, err := c.WhoAmI(ctx)
 	if err != nil {
@@ -324,6 +320,19 @@ func (c *Client) GetWorkflow(ctx context.Context, id ident.TicketID) (*tickets.W
 		return nil, err
 	}
 	return api.DecodeWorkflow(out.GetWorkflow()), nil
+}
+
+// ListWorkflows implements tickets.TicketingSystem.
+func (c *Client) ListWorkflows(ctx context.Context, includeFinished bool) ([]*tickets.Workflow, error) {
+	out, err := read(ctx, c.calls.ListWorkflows, &pb.ListWorkflowsRequest{IncludeFinished: includeFinished})
+	if err != nil {
+		return nil, err
+	}
+	var rows []*tickets.Workflow
+	for _, wf := range out.GetWorkflows() {
+		rows = append(rows, api.DecodeWorkflow(wf))
+	}
+	return rows, nil
 }
 
 // EnsureWorkflow implements tickets.TicketingSystem.

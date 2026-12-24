@@ -10,6 +10,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/hosts"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -59,7 +60,7 @@ type recovery struct {
 	// workflow and roleBrief restore the role's briefing if the saved one is
 	// missing or stale, so a resumed reviewer/lead doesn't silently become a
 	// plain agent.
-	workflow  func(ctx context.Context, id ident.TicketID) (*state.Workflow, error)
+	workflow  func(ctx context.Context, id ident.TicketID) (*tickets.Workflow, error)
 	roleBrief func(role string, id ident.TicketID) string
 	// running reports whether id runs a conversation again already.
 	running func(id ident.AgentID) bool
@@ -83,9 +84,9 @@ func (m *Manager) newRecovery(agents *state.Agents) *recovery {
 	if m.shared() {
 		machine = m.opts.Machine
 	}
-	var workflow func(ctx context.Context, id ident.TicketID) (*state.Workflow, error)
-	if m.opts.State != nil {
-		workflow = m.opts.State.Workflow.Find
+	var workflow func(ctx context.Context, id ident.TicketID) (*tickets.Workflow, error)
+	if m.flow != nil {
+		workflow = m.flow.Of
 	}
 	return &recovery{requiredAssignee: owner, remoteOwner: m.opts.RequireAssignment, machine: machine,
 		agents: agents, tickets: m.opts.Tickets, harnesses: m.opts.Harnesses,
@@ -223,13 +224,15 @@ func (v *recovery) start(ctx context.Context, a *state.Agent) (*started, error) 
 	}
 	role, roleBrief := "", ""
 	if v.workflow != nil {
-		if wf, err := v.workflow(ctx, t.ID); err == nil && wf != nil && wf.Role != "" {
-			role = wf.Role
-			roleBrief = v.roleBrief(role, t.ID)
+		if wf, err := v.workflow(ctx, t.ID); err == nil && wf != nil {
+			if r := teamflow.RoleFor(wf); r != "" {
+				role = r
+				roleBrief = v.roleBrief(role, t.ID)
+			}
 		}
 	}
 	ws, notice, err := v.workspace(&workspaceArgs{
-		id: a.ID, ticket: t, spec: tickets.AgentSpec{Harness: a.Harness, Model: a.Model, Effort: a.Effort},
+		ctx: ctx, id: a.ID, ticket: t, spec: tickets.AgentSpec{Harness: a.Harness, Model: a.Model, Effort: a.Effort},
 		wts: v.worktreesOf(a), token: token, role: role, roleBrief: roleBrief, cwd: a.ConversationDir,
 	})
 	if err != nil {

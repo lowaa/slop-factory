@@ -46,10 +46,53 @@ func (d *Daemon) dispatchGitHub(ctx context.Context, ev *githubhook.Event) {
 		d.reviews.RefreshSoon(id)
 		d.notifyGitHubEvent(ctx, id, ev)
 	}
-	if ev.Kind == "pull_request" && ev.Action == "closed" && ev.Merged {
+	if ev.Kind == "pull_request" {
 		for _, id := range inWorkflow {
-			d.escalateMergedTicket(ctx, id, ev.HTMLURL)
+			d.reportPullEvent(ctx, id, ev)
 		}
+	}
+}
+
+// reportPullEvent reports a pull request's state to the chart through the
+// system actor: merged, head moved and closed each have their own event, so
+// the stage, status and effects move in the same ticketing transaction.
+func (d *Daemon) reportPullEvent(ctx context.Context, id ident.TicketID, ev *githubhook.Event) {
+	flow := d.agents.Flow()
+	if flow == nil {
+		return
+	}
+	wf, err := flow.Of(ctx, id)
+	if err != nil || wf == nil {
+		return
+	}
+	pr := ev.HTMLURL
+	known := false
+	for _, p := range wf.Ctx.PRs {
+		if ev.HTMLURL == p.ID || ev.IsPull(p.ID) {
+			pr, known = p.ID, true
+			break
+		}
+	}
+	if ev.Action == "closed" {
+		if ev.Merged {
+			d.reportPRMerged(ctx, id, pr, ev.HeadSHA)
+		} else if known {
+			d.reportPRClosed(ctx, id, pr)
+		}
+		return
+	}
+	if ev.HeadSHA == "" {
+		return
+	}
+	if known {
+		if ev.Action == "synchronize" {
+			d.reportPRHeadMoved(ctx, id, pr, ev.HeadSHA)
+		}
+		return
+	}
+	switch ev.Action {
+	case "opened", "synchronize", "ready_for_review":
+		d.reportPROpened(ctx, id, pr, ev.HeadSHA)
 	}
 }
 
@@ -69,18 +112,23 @@ func (d *Daemon) githubIssueTicket(ctx context.Context, ev *githubhook.Event) id
 // githubWorkflowTickets are the workflow tickets whose pull request, or
 // failing that branch, the event is about.
 func (d *Daemon) githubWorkflowTickets(ctx context.Context, ev *githubhook.Event) []ident.TicketID {
-	rows, err := d.state.Workflow.List(ctx)
-	if err != nil {
-		d.opts.Logger.Warn("github: listing workflow tickets for a delivery", "err", err)
-		return nil
-	}
+	rows := d.workflowRows(ctx)
 	var ids []ident.TicketID
 	for _, wf := range rows {
-		if !ev.IsPull(wf.PR) && !d.reviewConcerns(ctx, wf.TicketID, ev) {
+		concerned := d.reviewConcerns(ctx, wf.Ticket, ev)
+		if !concerned {
+			for _, p := range wf.Ctx.PRs {
+				if ev.IsPull(p.ID) || (ev.HTMLURL != "" && p.ID == ev.HTMLURL) {
+					concerned = true
+					break
+				}
+			}
+		}
+		if !concerned {
 			continue
 		}
-		if _, err := d.tickets.Get(ctx, wf.TicketID); err == nil {
-			ids = append(ids, wf.TicketID)
+		if _, err := d.tickets.Get(ctx, wf.Ticket); err == nil {
+			ids = append(ids, wf.Ticket)
 		}
 	}
 	return ids

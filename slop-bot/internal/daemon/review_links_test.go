@@ -12,6 +12,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/reviews"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
 // linksForge answers the forge's questions from what a test gives it, by
@@ -47,7 +48,7 @@ func (noGit) Run(context.Context, string, ...string) (string, error) {
 func (f *forgeDaemon) linkChecker(fake *linksForge) *Daemon {
 	f.t.Helper()
 	svc := reviews.New(&reviews.Options{
-		Store: f.state.Reviews, Agents: f.state.Agents, Names: f.names, Workflow: f.state.Workflow, Repos: f.live,
+		Store: f.state.Reviews, Agents: f.state.Agents, Names: f.names, Repos: f.live,
 		Git: noGit{}, Forges: fake, Logger: f.opts.Logger, Clock: f.opts.Clock,
 	})
 	f.t.Cleanup(svc.Close)
@@ -80,7 +81,11 @@ func TestRecheckingReviewLinksTellsATicketOfOnlyTheLinkItLost(t *testing.T) {
 		keptURL  = "https://github.com/owner/app/pull/31"
 		doneURL  = "https://github.com/owner/app/pull/32"
 	)
-	// f.ticket's workflow names pull12, so its link is proven by that.
+	// pull12 merges a branch under f.ticket's store-named prefix, which
+	// proves its link.
+	prefix, err := f.names.Prefix(t.Context(), f.ticket)
+	require.NoError(t, err)
+	require.NotEqual(t, "slop-bot/t"+string(f.ticket)+"/", prefix, "the daemon's store has an id")
 	f.link(f.ticket, pull12, 12)
 	lost := f.task("lost", "")
 	f.link(lost, otherURL, 30)
@@ -92,7 +97,7 @@ func TestRecheckingReviewLinksTellsATicketOfOnlyTheLinkItLost(t *testing.T) {
 
 	fake := &linksForge{
 		byURL: map[string]*forge.Review{
-			pull12:   {URL: pull12, Number: 12, Branch: "slop-bot/t1/work"},
+			pull12:   {URL: pull12, Number: 12, Branch: prefix + "work"},
 			otherURL: {URL: otherURL, Number: 30},
 			doneURL:  {URL: doneURL, Number: 32},
 		},
@@ -129,4 +134,31 @@ func TestRecheckingReviewLinksOfAnUnreadableTicketLeavesThemAlone(t *testing.T) 
 	dropped, err := f.state.Reviews.Dropped(t.Context())
 	require.NoError(t, err)
 	assert.Empty(t, dropped)
+}
+
+// The poll reports a ticket's open review to its workflow only once the link
+// is proven: until then it may be another slop-bot's ticket's PR, which
+// would then count as this ticket's own.
+func TestOnlyAVerifiedLinkJoinsTheWorkflow(t *testing.T) {
+	t.Parallel()
+	f := newForgeDaemon(t, "")
+	ctx := t.Context()
+	id := f.task("in review", "")
+	prs := func() []tickets.PullRequest {
+		wf, err := f.tickets.GetWorkflow(ctx, id)
+		require.NoError(t, err)
+		return wf.Ctx.PRs
+	}
+	wf, err := f.tickets.GetWorkflow(ctx, id)
+	require.NoError(t, err)
+	link := state.Review{Ticket: id, Repo: "app", URL: pull12, Number: 12, State: "open", Head: "h1"}
+
+	f.sweepTicket(ctx, wf, []state.Review{link})
+	assert.Empty(t, prs(), "an unverified link joins no workflow")
+
+	link.Verified = true
+	f.sweepTicket(ctx, wf, []state.Review{link})
+	got := prs()
+	require.Len(t, got, 1)
+	assert.Equal(t, pull12, got[0].ID)
 }

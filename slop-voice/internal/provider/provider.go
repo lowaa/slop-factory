@@ -51,6 +51,12 @@ type Word struct {
 type Speech struct {
 	Text  content.Text
 	Voice string
+	// Rate is how fast to speak, 1 being as usual. 0 is 1 too.
+	Rate float32
+	// Pronunciations are this request's own, before any configured ones, as
+	// pronounce.Entries. An adapter whose Info doesn't say Pronounces leaves
+	// them unused.
+	Pronunciations map[string]string
 }
 
 // Sink takes synthesised audio. Write waits while the listener is behind,

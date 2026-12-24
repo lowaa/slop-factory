@@ -322,7 +322,7 @@ func TestGitHubClaimSeesNewBlockerBeforeSpawn(t *testing.T) {
 	blocked.BlockedBy = []tickets.TicketRef{{ID: "lib:42"}}
 	remote := &remoteRead{fresh: tk, claimed: &blocked}
 	m.opts.Tickets = remote
-	m.spawn(t.Context(), tk, state.PoolNormal)
+	m.spawn(t.Context(), nil, tk, state.PoolNormal)
 	assert.Equal(t, 1, remote.claims)
 	_, err := m.opts.State.Agents.LiveForTicket(t.Context(), tk.ID)
 	require.ErrorIs(t, err, state.ErrNotFound)

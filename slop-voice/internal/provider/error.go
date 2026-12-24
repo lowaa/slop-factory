@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/lowaa/slop-factory/slop-voice/internal/child"
 	"github.com/lowaa/slop-factory/slop-voice/internal/config"
 	"github.com/lowaa/slop-factory/slop-voice/internal/content"
 )
@@ -29,7 +30,11 @@ const (
 	ReasonModelDamaged Reason = "model_damaged"
 	// ReasonDeviceUnavailable is a local model whose device isn't there. It
 	// is never run on another one instead.
-	ReasonDeviceUnavailable     Reason = "device_unavailable"
+	ReasonDeviceUnavailable Reason = "device_unavailable"
+	// ReasonEngineNotInstalled is a local model whose engine isn't here.
+	ReasonEngineNotInstalled Reason = "engine_not_installed"
+	// ReasonEngineFailed is an engine that crashed, or couldn't do it.
+	ReasonEngineFailed          Reason = "engine_failed"
 	ReasonCredentialUnavailable Reason = "credential_unavailable" // #nosec G101 -- a reason, not a credential
 	// ReasonDestinationRefused is a local endpoint that led elsewhere.
 	ReasonDestinationRefused Reason = "destination_refused"
@@ -83,6 +88,20 @@ func Contain(p *config.Profile, err error) error {
 		return NewError(p, ReasonTimeout)
 	}
 	return NewError(p, ReasonInternal)
+}
+
+// EngineFailure is a local engine's error as p's.
+func EngineFailure(p *config.Profile, err error) error {
+	var known *Error
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &known), errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded), errors.Is(err, content.ErrDiscarded):
+		return Contain(p, err)
+	case errors.Is(err, child.ErrNotInstalled):
+		return NewError(p, ReasonEngineNotInstalled)
+	}
+	return NewError(p, ReasonEngineFailed)
 }
 
 // ReasonOf is err's reason, for one that Contain has passed.

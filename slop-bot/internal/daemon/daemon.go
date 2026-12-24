@@ -45,7 +45,6 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/sharing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/shutdown"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
-	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/backends"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ticketsvc"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript/store"
@@ -252,7 +251,11 @@ func (d *Daemon) open(ctx context.Context) error {
 		return err
 	}
 	if d.backend, err = backends.Open(ctx, &backends.Options{Config: o.Config, Live: d.live, Paths: o.Paths, Logger: o.Logger, Clock: o.Clock,
-		User: d.user, Machine: d.machine, Writes: d.state.Writes}); err != nil {
+		User: d.user, Machine: d.machine, Writes: d.state.Writes,
+		PendingWorkflow: func(ctx context.Context, id ident.TicketID) (bool, error) {
+			rows, err := d.state.WorkflowJournal.ForTicket(ctx, id)
+			return len(rows) > 0, err
+		}}); err != nil {
 		return err
 	}
 	d.tickets = d.backend.System
@@ -338,7 +341,7 @@ func (d *Daemon) build(ctx context.Context) (*lifecycle.Group, error) {
 	stores, _ := d.backend.System.(tickets.Stores)
 	d.names = branchnames.New(&branchnames.Options{Store: d.state.TicketBranches, Stores: stores, Logger: o.Logger})
 	d.reviews = reviews.New(&reviews.Options{
-		Store: d.state.Reviews, Agents: d.state.Agents, Names: d.names, Workflow: d.state.Workflow, Repos: d.live, Git: git,
+		Store: d.state.Reviews, Agents: d.state.Agents, Names: d.names, Workflow: d.tickets, Repos: d.live, Git: git,
 		Forges: forges.New(execx.Exec{Timeout: reviews.DefaultTimeout}), Logger: o.Logger, Clock: o.Clock,
 	})
 	wts, err := worktree.NewManager(&worktree.Options{WorkspaceDir: o.Config.WorkspaceDir, Repos: d.live, Git: git, Reviews: d.reviews, Names: d.names, Logger: o.Logger})
@@ -354,12 +357,17 @@ func (d *Daemon) build(ctx context.Context) (*lifecycle.Group, error) {
 		return nil, err
 	}
 	files := fileinput.Target{Store: d.artifacts, Copies: d.copies}
+	githubRunner := o.GitHub
+	if githubRunner == nil {
+		githubRunner = execx.Exec{Timeout: githubTimeout}
+	}
+	projects := &githubapi.Projects{Git: git, Forges: forges.New(githubRunner)}
 	if d.agents, err = agents.New(&agents.Options{
 		Files:  files,
 		Config: d.live, Concurrency: d.live, Paths: o.Paths, State: d.state, Tickets: d.tickets,
 		RequireAssignment: d.backend.User != "", CursorKey: d.backend.CursorKey, Machine: d.machine, Harnesses: harnesses, Worktrees: wts, User: d.user, Logger: o.Logger,
 		Clock: o.Clock, CLI: o.CLIPath, CLIReference: o.CLIReference, Transcripts: d.transcripts,
-		Credentials: control.AgentTokens{}, Reviews: d.reviews,
+		Credentials: control.AgentTokens{}, Reviews: d.reviews, Projects: projects,
 	}); err != nil {
 		return nil, err
 	}
@@ -367,7 +375,7 @@ func (d *Daemon) build(ctx context.Context) (*lifecycle.Group, error) {
 		d.cleanup.ActiveTickets = d.agents.RetentionHolds
 	}
 	d.triggers = triggers.New(&triggers.Options{Config: d.live, History: triggers.GitHistory{Git: git}, State: d.state, Tickets: d.tickets, User: d.user, Clock: o.Clock})
-	d.buildSharing(git)
+	d.buildSharing(githubRunner, projects)
 	checks := d.machineChecks()
 	d.wireWeb(o)
 	chats := d.buildChats(&files, wts, git)
@@ -428,15 +436,10 @@ func (d *Daemon) buildChats(files *fileinput.Target, wts *worktree.Manager, git 
 // githubTimeout bounds one call to GitHub.
 const githubTimeout = 10 * time.Second
 
-func (d *Daemon) buildSharing(git *gitx.Git) {
-	runner := d.opts.GitHub
-	if runner == nil {
-		runner = execx.Exec{Timeout: githubTimeout}
-	}
+func (d *Daemon) buildSharing(runner execx.Runner, projects *githubapi.Projects) {
 	// Without one there is no home for a text to name.
 	home, _ := os.UserHomeDir()
 	client := &githubapi.Client{Runner: runner}
-	projects := &githubapi.Projects{Git: git, Forges: forges.New(runner)}
 	d.watcher = githubwatch.New(&githubwatch.Options{
 		Config: d.live, Store: d.state.GitHubWatches, Shares: d.state.IssueShares, GitHub: client, Projects: projects,
 		Webhook:  d.opts.Config.Web.TakesWebhooks(),
@@ -487,7 +490,7 @@ func (d *Daemon) routes() {
 	svc := ticketsvc.New(&ticketsvc.Options{
 		Tickets: d.tickets, Config: d.live, User: d.user, Machine: d.machine, Loaded: d.loaded,
 		Live: liveAgents{d.state.Agents}, Autonomy: auto, Teller: d.agents,
-		Workflow: teamflow.New(d.state.Workflow, func() bool { return d.live.Current().Workflow.Enabled }),
+		Workflow: d.agents.Flow(),
 	})
 	var githubProjects map[string]string
 	if o.Config.Ticketing.System == "github" {
@@ -497,10 +500,10 @@ func (d *Daemon) routes() {
 		}
 	}
 	workflowOn := func() bool { return d.live.Current().Workflow.Enabled }
-	views := &views{svc: svc, workflowOn: workflowOn, reviews: d.state.Reviews, workflow: d.state.Workflow, githubProjects: githubProjects, machine: d.machine}
+	views := &views{svc: svc, reviews: d.state.Reviews, workflow: d.agents.Flow(), githubProjects: githubProjects, machine: d.machine}
 	debts := debt.New(&debt.Options{Store: d.state.Debts, Tickets: ticketStatus{d.tickets}, Config: d.live})
 	tr := &ticketRoutes{svc: svc, views: views, reviews: d.reviews, mover: d.agents, history: d.state.Agents,
-		debt: debts, audits: d.triggers, workflow: d.state.Workflow, workflowSessions: d.state.WorkflowSessions,
+		debt: debts, audits: d.triggers, flow: d.agents.Flow(), workflowSessions: d.state.WorkflowSessions,
 		cfg: d.live, notify: d.agents, decider: d.agents, images: d.artifacts, sharing: d.sharing, logger: o.Logger}
 	tr.register(d.server)
 	(&artifactRoutes{store: d.artifacts}).register(d.server)

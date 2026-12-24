@@ -15,6 +15,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
 	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
 	"github.com/lowaa/slop-factory/ticketing/sqlitex/sqlitextest"
 )
 
@@ -50,8 +51,8 @@ func (ff flakyForges) Resolve(remote string, s *forge.Setting) (forge.Forge, *fo
 // rowWithoutAPR is a workflow row its ticket hasn't named a PR in.
 type rowWithoutAPR struct{}
 
-func (rowWithoutAPR) Find(_ context.Context, ticket ident.TicketID) (*state.Workflow, error) {
-	return &state.Workflow{TicketID: ticket, PR: "  "}, nil
+func (rowWithoutAPR) GetWorkflow(_ context.Context, ticket ident.TicketID) (*tickets.Workflow, error) {
+	return &tickets.Workflow{Ticket: ticket, Ctx: tickets.WorkflowCtx{PRs: []tickets.PullRequest{{ID: "  "}}}}, nil
 }
 
 // gitFailing runs git as the wrapped one does, except for the commands it

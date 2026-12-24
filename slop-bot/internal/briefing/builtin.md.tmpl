@@ -9,6 +9,9 @@ to follow.
 {{if .Ticket.Issue}}
 {{.Ticket.SharedAs}}
 {{end}}
+{{if .Ticket.ParentIssue}}
+{{.Ticket.ParentAs}}
+{{end}}
 {{if .Role}}## Your workflow role: {{.Role}}
 
 {{.RoleBrief}}

@@ -11,6 +11,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/gitx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
 // verdict is whether a review is a ticket's, on the evidence.
@@ -39,14 +40,17 @@ type judgement struct {
 // is a branch under the ticket's store-named prefix, since no other store
 // names a branch so. Any other branch must be one the ticket is recorded as
 // having, and the review's head one of its own commits (byCommits).
-func (s *Service) judge(ctx context.Context, ticket ident.TicketID, r *repo, rv *forge.Review, linked []state.Review) judgement {
+func (s *Service) judge(ctx context.Context, ticket ident.TicketID, r *repo, rv *forge.Review, linked []state.Review, byWorkflow bool) judgement {
 	// Proven once, it stays the ticket's: a merge commit takes the head onto
 	// the default branch, after which nothing could prove it again.
 	if slices.ContainsFunc(linked, func(l state.Review) bool { return l.Repo == r.name && l.URL == rv.URL && l.Verified }) {
 		return judgement{verdict: ours}
 	}
 	// The workflow row is this store's own: the PR its agent or lead named.
-	named, asked := s.workflowNames(ctx, ticket, r, rv)
+	named, asked := false, true
+	if byWorkflow {
+		named, asked = s.workflowNames(ctx, ticket, r, rv)
+	}
 	if named {
 		return judgement{verdict: ours}
 	}
@@ -127,37 +131,40 @@ func (s *Service) reflog(ctx context.Context, dir, ref string) []string {
 }
 
 // workflowNames reports whether ticket's workflow row names rv, a review on
-// r's project, and asked false when that couldn't be told. The row's URL may
-// be spelt another way than the forge's, so a URL that differs is asked
-// about.
+// r's project, and asked false when that couldn't be told. A row's URL may
+// be spelt another way than the forge's, so one that differs is asked about.
 func (s *Service) workflowNames(ctx context.Context, ticket ident.TicketID, r *repo, rv *forge.Review) (named, asked bool) {
 	if s.o.Workflow == nil {
 		return false, true
 	}
-	wf, err := s.o.Workflow.Find(ctx, ticket)
+	wf, err := s.o.Workflow.GetWorkflow(ctx, ticket)
 	switch {
-	case errors.Is(err, state.ErrNotFound):
+	case errors.Is(err, tickets.ErrNotFound):
 		return false, true
 	case err != nil:
 		s.o.Logger.Warn("reviews: reading a ticket's workflow", "ticket", ticket, "err", err)
 		return false, false
 	}
-	pr := strings.TrimSpace(wf.PR)
-	switch {
-	case pr == "":
-		return false, true
-	case pr == rv.URL:
-		return true, true
+	asked = true
+	for _, pr := range wf.Ctx.PRs {
+		id := strings.TrimSpace(pr.ID)
+		switch {
+		case id == "":
+			continue
+		case id == rv.URL:
+			return true, true
+		}
+		got, err := r.forge.Review(ctx, r.project, id)
+		switch {
+		case err == nil && got != nil && got.URL == rv.URL:
+			return true, true
+		case err == nil, errors.Is(err, forge.ErrNotThisProject), errors.Is(err, forge.ErrNotFound):
+		default:
+			s.o.Logger.Warn("reviews: asking the forge about the workflow's PR", "ticket", ticket, "url", id, "err", err)
+			asked = false
+		}
 	}
-	got, err := r.forge.Review(ctx, r.project, pr)
-	switch {
-	case err == nil:
-		return got != nil && got.URL == rv.URL, true
-	case errors.Is(err, forge.ErrNotThisProject), errors.Is(err, forge.ErrNotFound):
-		return false, true
-	}
-	s.o.Logger.Warn("reviews: asking the forge about the workflow's PR", "ticket", ticket, "url", pr, "err", err)
-	return false, false
+	return false, asked
 }
 
 // ancestor reports whether commit is ref or an ancestor of it.
@@ -251,5 +258,8 @@ func (s *Service) recheckOne(ctx context.Context, row *state.Review) judgement {
 		return judgement{untold, "the forge couldn't be asked about it: " + err.Error()}
 	}
 	r := &repo{name: row.Repo, path: cfg.Path, forge: f, project: p}
-	return s.judge(ctx, row.Ticket, r, rv, nil)
+	// Not by the workflow row: a slop-bot from before this check reported
+	// every linked review to its ticket's row, so the row may name the very
+	// link being judged.
+	return s.judge(ctx, row.Ticket, r, rv, nil, false)
 }

@@ -19,6 +19,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/reviews"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
 	"github.com/lowaa/slop-factory/ticketing/sqlitex/sqlitextest"
 )
 
@@ -224,14 +225,14 @@ type fakeWorkflow struct {
 	err error
 }
 
-func (w fakeWorkflow) Find(_ context.Context, ticket ident.TicketID) (*state.Workflow, error) {
+func (w fakeWorkflow) GetWorkflow(_ context.Context, ticket ident.TicketID) (*tickets.Workflow, error) {
 	if w.err != nil {
 		return nil, w.err
 	}
 	if w.pr == "" {
-		return nil, state.ErrNotFound
+		return nil, tickets.ErrNotFound
 	}
-	return &state.Workflow{TicketID: ticket, PR: w.pr}, nil
+	return &tickets.Workflow{Ticket: ticket, Ctx: tickets.WorkflowCtx{PRs: []tickets.PullRequest{{ID: w.pr}}}}, nil
 }
 
 // An agent on a branch named before store ids rebases its work and hasn't
@@ -391,20 +392,22 @@ func TestRecheckKeepsALinkTheForgeCantBeAskedAbout(t *testing.T) {
 	assert.Len(t, left, 1)
 }
 
-// A link a failing workflow lookup can't settle is kept, never dropped.
-func TestRecheckKeepsALinkWhenTheWorkflowCantBeRead(t *testing.T) {
+// A link made before store ids is never proven by the workflow row: the
+// slop-bot of the time reported every link to its ticket's row, so the row
+// may name the very link being judged.
+func TestRecheckDoesNotTakeTheWorkflowRowAsEvidence(t *testing.T) {
 	t.Parallel()
 	ff := &fakeForge{byURL: map[string]*forge.Review{}}
-	f := newEvidenceFixtureWith(t, ff, fakeWorkflow{err: errors.New("database is locked")})
+	f := newEvidenceFixtureWith(t, ff, fakeWorkflow{pr: otherPR})
 	ff.byURL[otherPR] = headed(51, otherPR, "slop-bot/t6/work", f.clone.own)
 	require.NoError(t, f.store.Put(t.Context(), &state.Review{Ticket: "5", Repo: "app", URL: otherPR, Number: 51, State: "open", Branch: "slop-bot/t6/work"}))
 	done, err := f.svc.Recheck(t.Context(), f.store, func(ident.TicketID) bool { return true })
 	require.NoError(t, err)
 	require.Len(t, done, 1)
-	assert.Equal(t, reviews.OutcomeKept, done[0].Outcome)
-	dropped, err := f.store.Dropped(t.Context())
-	require.NoError(t, err)
-	assert.Empty(t, dropped)
+	assert.Equal(t, reviews.OutcomeDropped, done[0].Outcome)
+
+	_, err = f.svc.Check(t.Context(), "5", otherPR)
+	require.NoError(t, err, "a new link the row names is the ticket's")
 }
 
 // A review that merges no branch is no ticket's, unless its workflow row

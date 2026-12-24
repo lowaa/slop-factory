@@ -22,6 +22,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/ticketlock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
 	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
 // ErrMismatch is a review URL given for a ticket that isn't one of its
@@ -53,10 +54,10 @@ type Agents interface {
 	LatestForTicket(ctx context.Context, ticket ident.TicketID) (*state.Agent, error)
 }
 
-// Workflow is the ticket's workflow rows (state.WorkflowTickets), whose PR
-// is one this store's ticket named.
+// Workflow reads a ticket's workflow row (tickets.TicketingSystem), whose
+// PRs are ones this store's ticket recorded.
 type Workflow interface {
-	Find(ctx context.Context, ticket ident.TicketID) (*state.Workflow, error)
+	GetWorkflow(ctx context.Context, id ident.TicketID) (*tickets.Workflow, error)
 }
 
 // Repos is the repo lookup (config.Config).
@@ -209,7 +210,7 @@ func (s *Service) Check(ctx context.Context, ticket ident.TicketID, url string) 
 			unchecked = true
 			continue
 		}
-		switch j := s.judge(ctx, ticket, &r, rv, s.linked(ctx, ticket)); j.verdict {
+		switch j := s.judge(ctx, ticket, &r, rv, s.linked(ctx, ticket), true); j.verdict {
 		case notOurs:
 			return nil, fmt.Errorf("%w: %s: %s", ErrMismatch, url, j.why)
 		case untold:
@@ -279,7 +280,7 @@ func (s *Service) refresh(ctx context.Context, ticket ident.TicketID) {
 		if rv == nil {
 			continue
 		}
-		if j := s.judge(ctx, ticket, &r, rv, linked); j.verdict != ours {
+		if j := s.judge(ctx, ticket, &r, rv, linked, true); j.verdict != ours {
 			s.o.Logger.Info("reviews: a branch's review isn't shown to be the ticket's, so it isn't linked",
 				"ticket", ticket, "repo", r.name, "url", rv.URL, "why", j.why)
 			continue
@@ -299,7 +300,7 @@ func (s *Service) linked(ctx context.Context, ticket ident.TicketID) []state.Rev
 }
 
 func (s *Service) put(ctx context.Context, ticket ident.TicketID, repo string, rv *forge.Review) *state.Review {
-	out := &state.Review{Ticket: ticket, Repo: repo, URL: rv.URL, Number: rv.Number, State: string(rv.State), Branch: rv.Branch, Verified: true}
+	out := &state.Review{Ticket: ticket, Repo: repo, URL: rv.URL, Number: rv.Number, State: string(rv.State), Branch: rv.Branch, Head: rv.Head, Verified: true}
 	if err := s.o.Store.Put(ctx, out); err != nil {
 		s.o.Logger.Warn("reviews: storing a review", "ticket", ticket, "repo", repo, "err", err)
 	}
