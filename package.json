@@ -16,7 +16,7 @@
     "js-components/storybook-kit",
     "js-components/voice",
     "slop-bot/web-console",
-    "slop-bot/web",
+    "slop-bot/web-kanban",
     "slop-voice/e2e"
   ],
   "scripts": {

@@ -51,6 +51,9 @@ message GetCapabilitiesResponse {
   bool healthy = 1;
   // True for every non-loopback bind, regardless of the requesting client.
   bool exposed = 2;
+  // Where this browser finds Slop Voice, for the address it opened this page
+  // at. Blank if the config names none.
+  string voice_address = 3;
 }
 
 // Times are UTC RFC3339 strings. An absent time is unknown.

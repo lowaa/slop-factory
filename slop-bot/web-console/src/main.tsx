@@ -7,6 +7,7 @@ import { browserLocalStore } from "@slop-factory/storage";
 import "./index.scss";
 import { Shell } from "./shell";
 import { useConnection } from "./connection";
+import { useVoiceDesk } from "./voice/use_voice";
 
 const cache = createCache();
 const preferences = browserLocalStore();
@@ -16,7 +17,7 @@ const router = createAppRouter({
   context: {},
   routeTree: createRootRouteWithContext()({
     component: function Workspace() {
-      return <Shell preferences={preferences} connection={useConnection()} />;
+      return <Shell preferences={preferences} connection={useConnection()} voice={useVoiceDesk()} />;
     },
   }),
 });

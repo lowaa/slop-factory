@@ -166,6 +166,24 @@ func TestFindReview(t *testing.T) {
 		assert.Nil(t, r)
 	})
 
+	t.Run("empty branch is refused without asking gh", func(t *testing.T) {
+		t.Parallel()
+		f := newFakeGH(t, "[]", "", 0)
+		r, err := f.gh.FindReview(ctx, project, "")
+		require.ErrorIs(t, err, forge.ErrEmptyBranch)
+		assert.Nil(t, r)
+		assert.Empty(t, f.calls(t), "gh must not be called")
+	})
+
+	t.Run("whitespace branch is refused without asking gh", func(t *testing.T) {
+		t.Parallel()
+		f := newFakeGH(t, "[]", "", 0)
+		r, err := f.gh.FindReview(ctx, project, "  ")
+		require.ErrorIs(t, err, forge.ErrEmptyBranch)
+		assert.Nil(t, r)
+		assert.Empty(t, f.calls(t), "gh must not be called")
+	})
+
 	t.Run("gh missing", func(t *testing.T) {
 		t.Parallel()
 		g := github.New(&github.Options{Runner: execx.Exec{}, Bin: filepath.Join(t.TempDir(), "no-gh")})

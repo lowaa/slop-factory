@@ -9,7 +9,7 @@ import { startVite } from "./proxy.ts";
 
 const rpc = "/api/slopbot.web.v1.WebService/GetCapabilities";
 
-async function connected(page: Page, origin: string, path = "/") {
+async function connected(page: Page, origin: string, path = "/manage/") {
   page.setDefaultTimeout(stepTimeout);
   const errors: Error[] = [];
   page.on("pageerror", error => errors.push(error));
@@ -97,7 +97,7 @@ await scenario("Go distribution and Vite both connect to the isolated daemon", a
   const id = await createAndRetry(page, box);
   const phone = await browser.newPage({ hasTouch: true, viewport: { width: 360, height: 720 }, colorScheme: "dark" });
   const hmr = phone.waitForEvent("websocket");
-  await connected(phone, vite.origin, "/manage/");
+  await connected(phone, vite.origin);
   assert.ok((await hmr).url().startsWith(vite.origin.replace("http:", "ws:")));
   await phone.getByRole("link", { name: "Open navigation" }).press("Enter");
   await phone.getByRole("link", { name: "Settings" }).press("Enter");

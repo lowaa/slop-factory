@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net"
@@ -278,6 +279,40 @@ func TestProxyOrigin(t *testing.T) {
 		w = httptest.NewRecorder()
 		h.ServeHTTP(w, r)
 		assert.Equal(t, http.StatusForbidden, w.Code)
+	}
+}
+
+// Each address is told of its own Slop Voice, and its page may connect there
+// and nowhere else.
+func TestEachAddressHasItsOwnVoice(t *testing.T) {
+	t.Parallel()
+	const proxied, local = "desk.example.test", "127.0.0.1:7842"
+	voices := map[string]string{"https://" + proxied: "https://desk.example.test:7440", "http://" + local: "http://127.0.0.1:7440"}
+	h := handler(&service{feed: &feed{}, externalOrigin: "https://" + proxied, voice: func(origin string) string { return voices[origin] }},
+		slog.New(slog.DiscardHandler))
+	for _, tc := range []struct{ host, origin, address, connect string }{
+		{proxied, "https://" + proxied, "https://desk.example.test:7440", "; connect-src 'self' https://desk.example.test:7440 wss://desk.example.test:7440"},
+		{local, "http://" + local, "http://127.0.0.1:7440", "; connect-src 'self' http://127.0.0.1:7440 ws://127.0.0.1:7440"},
+		{"localhost:7842", "http://localhost:7842", "", ""},
+	} {
+		r := browserRequest(t, "{}")
+		r.Host = tc.host
+		r.Header.Set("Origin", tc.origin)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		var got struct{ VoiceAddress string }
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &got), w.Body.String())
+		assert.Equal(t, tc.address, got.VoiceAddress, tc.host)
+
+		r.Method, r.URL.Path = http.MethodGet, consolePath
+		w = httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if !Bundled {
+			continue
+		}
+		_, connect, found := strings.Cut(w.Header().Get("Content-Security-Policy"), "; connect-src")
+		assert.Equal(t, tc.connect != "", found, tc.host)
+		assert.Equal(t, strings.TrimPrefix(tc.connect, "; connect-src"), connect, tc.host)
 	}
 }
 

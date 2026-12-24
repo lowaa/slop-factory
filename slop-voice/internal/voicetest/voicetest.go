@@ -1,6 +1,6 @@
 // Package voicetest is a speech engine that needs no model: what it hears it
-// describes by its length, and what it says is a tone. Any loud sound is
-// speech to it, and a short utterance an unfinished one. It is for tests and
+// describes by its length or takes from a script, and what it says is a tone.
+// Any loud sound is speech to it, and a short utterance an unfinished one. It is for tests and
 // for the build that a phone is tried against, never for the real one.
 package voicetest
 
@@ -44,22 +44,37 @@ const (
 	loud = 500
 )
 
-// Registry has the engine alone.
-func Registry() provider.Registry {
+// Registry has the engine alone. The first utterances are heard as script, in
+// turn and without a doubt about any word.
+func Registry(script ...string) provider.Registry {
+	lines := make(chan string, len(script))
+	for _, line := range script {
+		lines <- line
+	}
+	e := engine{script: lines}
 	return provider.Registry{Adapter: {
 		Info: config.AdapterInfo{Kinds: []config.Kind{config.Transcription, config.Synthesis, config.SpeechDetection, config.TurnDetection}, Local: true},
-		New:  func(context.Context, *config.Profile) (provider.Provider, error) { return engine{}, nil },
+		New:  func(context.Context, *config.Profile) (provider.Provider, error) { return e, nil },
 	}}
 }
 
-type engine struct{}
+type engine struct{ script chan string }
 
 func (engine) Ready(context.Context) error { return nil }
 func (engine) Close() error                { return nil }
 func (engine) Encoding() content.Format    { return content.Format{SampleRate: rate} }
 
 // Transcribe implements provider.Transcriber.
-func (engine) Transcribe(_ context.Context, r *provider.Recording) (*provider.Transcription, error) {
+func (e engine) Transcribe(_ context.Context, r *provider.Recording) (*provider.Transcription, error) {
+	select {
+	case line := <-e.script:
+		words := []provider.Word{}
+		for _, w := range strings.Fields(line) {
+			words = append(words, provider.Word{Text: content.NewText(w), Confidence: 1})
+		}
+		return &provider.Transcription{Text: content.NewText(line), Words: words}, nil
+	default:
+	}
 	audio := r.Audio
 	seconds := float64(audio.Len()) / float64(audio.Encoding().BytesPerSecond())
 	return &provider.Transcription{Text: content.NewText(fmt.Sprintf("heard %.1f seconds", seconds)), Words: []provider.Word{}}, nil

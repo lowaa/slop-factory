@@ -1,7 +1,6 @@
 package api
 
 import (
-	"net/http"
 	"time"
 
 	pb "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/v1"
@@ -26,19 +25,19 @@ const pushesBranches = 15 * time.Minute
 // and body types can't drift apart. Who may call it is the schema's to
 // say (the caller option on the RPC, in webapi/proto/slopbot/v1).
 var (
-	HealthRoute = Route[None, Health]{Method: http.MethodGet, Pattern: "/v1/health", Unversioned: true,
+	HealthRoute = Route[None, Health]{Unversioned: true,
 		RPC: rpc.Of[pb.GetHealthRequest, pb.GetHealthResponse](pbconnect.DaemonServiceGetHealthProcedure)}
 
 	// Messaging. The inbox is read, then acknowledged: a reader that loses
 	// the answer reads the same messages again rather than losing them.
-	TellRoute = Route[Tell, Told]{Method: http.MethodPost, Pattern: "/v1/tell",
+	TellRoute = Route[Tell, Told]{
 		RPC: rpc.Of[pb.TellRequest, pb.TellResponse](pbconnect.MessageServiceTellProcedure)}
-	InboxRoute = Route[None, []Message]{Method: http.MethodGet, Pattern: "/v1/inbox",
+	InboxRoute = Route[None, []Message]{
 		RPC: rpc.Of[pb.GetInboxRequest, pb.GetInboxResponse](pbconnect.MessageServiceGetInboxProcedure)}
-	InboxAckRoute = Route[InboxAck, InboxAcked]{Method: http.MethodPost, Pattern: "/v1/inbox/ack",
+	InboxAckRoute = Route[InboxAck, InboxAcked]{
 		RPC: rpc.Of[pb.AckInboxRequest, pb.AckInboxResponse](pbconnect.MessageServiceAckInboxProcedure)}
 	// InboxLogRoute is the message history: ?target=<agent> narrows it.
-	InboxLogRoute = Route[None, []Message]{Method: http.MethodGet, Pattern: "/v1/inbox/log", Query: []string{"target"},
+	InboxLogRoute = Route[None, []Message]{Query: []string{"target"},
 		RPC: rpc.Of[pb.GetInboxLogRequest, pb.GetInboxLogResponse](pbconnect.MessageServiceGetInboxLogProcedure)}
 
 	// The agents' verbs: each acts on the calling agent's own ticket.
@@ -52,11 +51,11 @@ var (
 		RPC: rpc.Of[pb.DoneRequest, pb.DoneResponse](pbconnect.AgentServiceDoneProcedure)}
 	NoteRoute = Route[Note, OK]{
 		RPC: rpc.Of[pb.SetNoteRequest, pb.SetNoteResponse](pbconnect.AgentServiceSetNoteProcedure)}
-	ReviewRoute = Route[ReviewCommand, OK]{Method: http.MethodPost, Pattern: "/v1/review",
+	ReviewRoute = Route[ReviewCommand, OK]{
 		RPC: rpc.Of[pb.ReviewRequest, pb.ReviewResponse](pbconnect.AgentServiceReviewProcedure)}
-	WaitRoute = Route[Note, OK]{Method: http.MethodPost, Pattern: "/v1/wait",
+	WaitRoute = Route[Note, OK]{
 		RPC: rpc.Of[pb.WaitRequest, pb.WaitResponse](pbconnect.AgentServiceWaitProcedure)}
-	UploadAttachmentRoute = Route[NewImage, Image]{Method: http.MethodPost, Pattern: "/v1/attachments", MaxBody: MaxAttachmentRequestBytes, Timeout: TransferTimeout,
+	UploadAttachmentRoute = Route[NewImage, Image]{MaxBody: MaxAttachmentRequestBytes, Timeout: TransferTimeout,
 		RPC: rpc.Of[pb.UploadAttachmentRequest, pb.UploadAttachmentResponse](pbconnect.AttachmentServiceUploadAttachmentProcedure)}
 
 	// The user's review streams: what agents ask, and the tickets waiting on
@@ -72,7 +71,7 @@ var (
 	PermitRoute = Route[Permit, OK]{
 		RPC: rpc.Of[pb.AnswerPermissionRequest, pb.AnswerPermissionResponse](pbconnect.DecisionServiceAnswerPermissionProcedure)}
 
-	StatusRoute = Route[None, Status]{Method: http.MethodGet, Pattern: "/v1/status",
+	StatusRoute = Route[None, Status]{
 		RPC: rpc.Of[pb.GetStatusRequest, pb.GetStatusResponse](pbconnect.DaemonServiceGetStatusProcedure)}
 	// Taking the host out of service, and back.
 	CordonRoute = Route[None, HostChange]{
@@ -127,7 +126,7 @@ var (
 	// 3339>, ?full (untruncated), ?follow, ?after=<pos> to resume a follow, and
 	// ?before=<pos> to page back. The target is an agent id, or a ticket id for
 	// its latest agent.
-	TranscriptRoute = Route[None, TranscriptEntry]{Method: http.MethodGet, Pattern: "/v1/transcript/{target}", Stream: true, Query: []string{"tail", "since", "full", "follow", "after", "before"},
+	TranscriptRoute = Route[None, TranscriptEntry]{Stream: true, Query: []string{"tail", "since", "full", "follow", "after", "before"},
 		RPC: rpc.Of[pb.StreamTranscriptRequest, pb.StreamTranscriptResponse](pbconnect.ObserveServiceStreamTranscriptProcedure)}
 	// WatchRoute streams every event about an agent, and every agent-less
 	// event about its ticket (held, misconfigured, sync failures), from now,
@@ -165,25 +164,25 @@ var (
 
 	// Tickets: the ticket rules tell the user and agents apart themselves.
 	// ListTicketsRoute takes ?status=a,b and ?assignee=<id|me>.
-	CreateTicketRoute = Route[NewTicket, Ticket]{Method: http.MethodPost, Pattern: "/v1/tickets", Status: http.StatusCreated,
+	CreateTicketRoute = Route[NewTicket, Ticket]{
 		RPC: rpc.Of[pb.CreateTicketRequest, pb.CreateTicketResponse](pbconnect.TicketServiceCreateTicketProcedure)}
-	ListTicketsRoute = Route[None, []Ticket]{Method: http.MethodGet, Pattern: "/v1/tickets", Query: []string{"status", "assignee"},
+	ListTicketsRoute = Route[None, []Ticket]{Query: []string{"status", "assignee"},
 		RPC: rpc.Of[pb.ListTicketsRequest, pb.ListTicketsResponse](pbconnect.TicketServiceListTicketsProcedure)}
-	GetTicketRoute = Route[None, Ticket]{Method: http.MethodGet, Pattern: "/v1/tickets/{id}",
+	GetTicketRoute = Route[None, Ticket]{
 		RPC: rpc.Of[pb.GetTicketRequest, pb.GetTicketResponse](pbconnect.TicketServiceGetTicketProcedure)}
-	UpdateTicketRoute = Route[TicketChange, Ticket]{Method: http.MethodPatch, Pattern: "/v1/tickets/{id}",
+	UpdateTicketRoute = Route[TicketChange, Ticket]{
 		RPC: rpc.Of[pb.UpdateTicketRequest, pb.UpdateTicketResponse](pbconnect.TicketServiceUpdateTicketProcedure)}
-	DeleteTicketRoute = Route[None, TicketDeleted]{Method: http.MethodDelete, Pattern: "/v1/tickets/{id}",
+	DeleteTicketRoute = Route[None, TicketDeleted]{
 		RPC: rpc.Of[pb.DeleteTicketRequest, pb.DeleteTicketResponse](pbconnect.TicketServiceDeleteTicketProcedure)}
-	AssignRoute = Route[Assign, Ticket]{Method: http.MethodPost, Pattern: "/v1/tickets/{id}/assign",
+	AssignRoute = Route[Assign, Ticket]{
 		RPC: rpc.Of[pb.AssignTicketRequest, pb.AssignTicketResponse](pbconnect.TicketServiceAssignTicketProcedure)}
-	CommentRoute = Route[NewComment, Comment]{Method: http.MethodPost, Pattern: "/v1/tickets/{id}/comments", Status: http.StatusCreated,
+	CommentRoute = Route[NewComment, Comment]{
 		RPC: rpc.Of[pb.CommentOnTicketRequest, pb.CommentOnTicketResponse](pbconnect.TicketServiceCommentOnTicketProcedure)}
 	// ReviewDecisionRoute is a person's Approve or Request Changes on a
 	// workflow ticket waiting for review, with an optional comment.
-	ReviewDecisionRoute = Route[ReviewDecision, Ticket]{Method: http.MethodPost, Pattern: "/v1/tickets/{id}/decision",
+	ReviewDecisionRoute = Route[ReviewDecision, Ticket]{
 		RPC: rpc.Of[pb.ReviewDecisionRequest, pb.ReviewDecisionResponse](pbconnect.TicketServiceReviewDecisionProcedure)}
-	AddBlockerRoute = Route[NewBlocker, BlockerChange]{Method: http.MethodPost, Pattern: "/v1/tickets/{id}/blockers",
+	AddBlockerRoute = Route[NewBlocker, BlockerChange]{
 		RPC: rpc.Of[pb.AddBlockerRequest, pb.AddBlockerResponse](pbconnect.TicketServiceAddBlockerProcedure)}
 	RemoveBlockerRoute = Route[None, BlockerChange]{
 		RPC: rpc.Of[pb.RemoveBlockerRequest, pb.RemoveBlockerResponse](pbconnect.TicketServiceRemoveBlockerProcedure)}

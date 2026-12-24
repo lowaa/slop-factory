@@ -29,7 +29,7 @@ func said(text string) *provider.Transcription {
 func find(t *provider.Transcription) []string {
 	var all []string
 	for _, d := range doubt.Find(t) {
-		all = append(all, fmt.Sprint(map[doubt.Reason]string{doubt.Unclear: "unclear ", doubt.Corrected: "corrected "}[d.Reason], d.Words.Reveal()))
+		all = append(all, fmt.Sprint(map[doubt.Reason]string{doubt.Unclear: "unclear ", doubt.Corrected: "corrected ", doubt.Critical: "critical "}[d.Reason], d.Words.Reveal()))
 	}
 	return all
 }
@@ -37,8 +37,14 @@ func find(t *provider.Transcription) []string {
 func TestFind(t *testing.T) {
 	t.Parallel()
 	for text, want := range map[string][]string{
-		"Merge ticket 234.":                             nil,
-		"Merge? ticket 234.":                            {"unclear Merge"},
+		// The engine was sure, but it may still be wrong.
+		"Merge ticket 234.":                             {"critical 234"},
+		"Ticket 234 is done, so close it":               {"critical 234"},
+		"Merge? ticket 234.":                            {"unclear Merge", "critical 234"},
+		"Merge tickets 12, 13 and 14? now":              {"critical 12", "critical 13", "unclear 14"},
+		"Delete the branch in 10 minutes":               nil,
+		"Merge it":                                      nil,
+		"What does ticket 234 say":                      nil,
 		"What does ticket 234? say":                     {"unclear 234"},
 		"Look at PR number 12? and 14? today":           {"unclear 12", "unclear 14"},
 		"Is #57? done":                                  {"unclear #57"},

@@ -22,7 +22,7 @@ COPY js-components/storybook-kit/package.json ./js-components/storybook-kit/pack
 COPY js-components/ui/package.json ./js-components/ui/package.json
 COPY js-components/voice/package.json ./js-components/voice/package.json
 COPY slop-bot/web-console/package.json ./slop-bot/web-console/package.json
-COPY slop-bot/web/package.json ./slop-bot/web/package.json
+COPY slop-bot/web-kanban/package.json ./slop-bot/web-kanban/package.json
 COPY slop-voice/e2e/package.json ./slop-voice/e2e/package.json
 RUN npm ci
 

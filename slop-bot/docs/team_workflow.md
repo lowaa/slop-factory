@@ -63,8 +63,8 @@ started, so a commit pushed during its review is never covered. `review submit`
 says "no PR" only when there is genuinely no PR: it is refused if slop-bot
 knows a PR for the ticket or commits on its branch.
 
-The API equivalent is `POST /v1/tickets/{id}/decision` with
-`{"action": "approve" | "request-changes", "comment": "...", "reviewed": {pr: commit}}`.
+The API equivalent is the `ReviewDecision` RPC with `{"id": "...", "action":
+"approve" | "request-changes", "comment": "...", "reviewed": {pr: commit}}`.
 
 Humans and agents can also use the CLI or the stdio MCP server:
 

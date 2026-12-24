@@ -74,8 +74,14 @@ const modes: Record<Mode, WireMode> = {
   dictation: WireMode.DICTATION,
 };
 
+const doubtReasons: Partial<Record<DoubtReason, Doubt["reason"]>> = {
+  [DoubtReason.CORRECTED]: "corrected",
+  [DoubtReason.CRITICAL]: "critical",
+};
+
+// A reason this page is too old to know is still one to ask.
 function doubt({ words, reason }: { words: string; reason: DoubtReason }): Doubt {
-  return { words, reason: reason === DoubtReason.CORRECTED ? "corrected" : "unclear" };
+  return { words, reason: doubtReasons[reason] ?? "unclear" };
 }
 
 const ends: Record<WireEnd, PlaybackEndReason> = {

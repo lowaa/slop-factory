@@ -106,6 +106,7 @@ repos: []
 # web:
 #   enabled: true
 #   listen: 127.0.0.1:7842
+#   kanban: false  # without the kanban page
 #   token: change-me
 
 # What this machine provides to tickets that need it (ticket create --need
