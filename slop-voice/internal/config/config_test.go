@@ -32,6 +32,9 @@ transcription:
   card: {adapter: engine, model: m, device: "gpu:1", timeout: 2m}
 speech_detection:
   vad: {adapter: engine, model: v, device: gpu}
+turn_detection:
+  eager: {adapter: engine, model: t}
+  patient: {adapter: engine, model: t, threshold: 0.8, max_pause: 5s, timeout: 1s}
 synthesis:
   say: {adapter: remote, model: s, endpoint: "http://localhost:1/v1", voices: [amy, bob], credential_file: ~/key}
   rel: {adapter: remote, model: s, endpoint: "http://[::1]:1/v1", voices: [amy], credential_file: key}
@@ -49,6 +52,19 @@ synthesis:
 	assert.True(t, c.Transcription["card"].Device.GPU())
 	assert.Equal(t, 2*time.Minute, c.Transcription["card"].Timeout)
 	assert.Equal(t, "vad", c.SelectedProfile(config.SpeechDetection).Name)
+	vad, eager, patient := c.SelectedProfile(config.SpeechDetection), c.TurnDetection["eager"], c.TurnDetection["patient"]
+	assert.InDelta(t, 0.5, vad.Threshold, 0)
+	assert.Equal(t, 100*time.Millisecond, vad.MinSpeech)
+	assert.Equal(t, 200*time.Millisecond, vad.Pause)
+	assert.Zero(t, vad.MaxPause)
+	assert.Equal(t, 2*time.Second, vad.Timeout)
+	assert.InDelta(t, 0.5, eager.Threshold, 0)
+	assert.Equal(t, 3*time.Second, eager.MaxPause)
+	assert.Zero(t, eager.Pause)
+	assert.InDelta(t, 0.8, patient.Threshold, 0)
+	assert.Equal(t, 5*time.Second, patient.MaxPause)
+	assert.Equal(t, time.Second, patient.Timeout)
+	assert.Zero(t, here.Threshold)
 	assert.Nil(t, c.SelectedProfile(config.Synthesis))
 	assert.Nil(t, c.SelectedProfile(config.TurnDetection))
 	say := c.Synthesis["say"]
@@ -112,6 +128,13 @@ func TestOffHostNeedsBothSettings(t *testing.T) {
 func TestProblems(t *testing.T) {
 	t.Parallel()
 	transcription := func(profile string) string { return "transcription:\n  p: " + profile + "\n" }
+	hearing := func(setting string) string {
+		return "speech_detection: {p: {adapter: engine, model: m, " + setting + "}}"
+	}
+	turns := func(setting string) string {
+		return "turn_detection: {p: {adapter: engine, model: m, " + setting + "}}"
+	}
+	terms := func(n int) string { return "vocabulary: [" + strings.Repeat("a, ", n) + "]" }
 	for name, tc := range map[string]struct{ yaml, want string }{
 		"unknown key":           {"local_onyl: true", "local_onyl"},
 		"two documents":         {"{}\n---\n{}", "single YAML document"},
@@ -135,6 +158,19 @@ func TestProblems(t *testing.T) {
 		"other scheme":          {transcription("{adapter: remote, model: m, endpoint: 'ftp://127.0.0.1'}"), "expected http://"},
 		"plain http by name":    {transcription("{adapter: remote, model: m, endpoint: 'http://api.example'}"), "needs https"},
 		"plain http, public ip": {transcription("{adapter: remote, model: m, endpoint: 'http://8.8.8.8'}"), "needs https"},
+		"threshold elsewhere":   {transcription("{adapter: engine, model: m, threshold: 0.5}"), "threshold: only for speech_detection and turn_detection"},
+		"threshold too high":    {hearing("threshold: 1"), "between 0 and 1"},
+		"threshold negative":    {turns("threshold: -0.1"), "between 0 and 1"},
+		"threshold not one":     {turns("threshold: .nan"), "between 0 and 1"},
+		"pause of a turn":       {turns("pause: 1s"), "pause: only for speech_detection"},
+		"min_speech of a turn":  {turns("min_speech: 1s"), "min_speech: only for speech_detection"},
+		"max_pause of speech":   {hearing("max_pause: 1s"), "max_pause: only for turn_detection"},
+		"negative pause":        {hearing("pause: -1s"), "pause: expected a time up to a minute"},
+		"endless pause":         {turns("max_pause: 61s"), "max_pause: expected a time up to a minute"},
+		"blank term":            {"vocabulary: [a, ' ']", "vocabulary[1]"},
+		"term of two lines":     {`vocabulary: ["a\nb"]`, "vocabulary[0]"},
+		"long term":             {"vocabulary: [" + strings.Repeat("a", 61) + "]", "vocabulary[0]"},
+		"too many terms":        {terms(101), "at most 100"},
 		"unknown selection":     {"selected: {synthesis: nobody}", "selected.synthesis: there is no such profile"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -143,6 +179,15 @@ func TestProblems(t *testing.T) {
 			assert.ErrorContains(t, err, tc.want)
 		})
 	}
+}
+
+func TestVocabulary(t *testing.T) {
+	t.Parallel()
+	c, err := parse("vocabulary: [Slop Voice, Wagga Wagga]")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"Slop Voice", "Wagga Wagga"}, c.Vocabulary)
+	_, err = parse("vocabulary: [" + strings.Repeat(strings.Repeat("a", 60)+", ", 100) + "]")
+	require.NoError(t, err)
 }
 
 func TestEveryProblemIsReportedAtOnce(t *testing.T) {
@@ -181,6 +226,16 @@ func TestDefaultPath(t *testing.T) {
 		"":    "/home/me/.config/slop-voice/slop-voice-config.yaml",
 		"rel": "/home/me/.config/slop-voice/slop-voice-config.yaml",
 	} {
-		assert.Equal(t, want, config.DefaultPath(func(string) (string, bool) { return xdg, xdg != "" }, "/home/me"))
+		assert.Equal(t, want, config.DefaultPath(func(name string) (string, bool) { return xdg, name == "XDG_CONFIG_HOME" && xdg != "" }, "/home/me"))
 	}
+	named := map[string]string{config.PathVariable: "/etc/voice.yaml", "XDG_CONFIG_HOME": "/x"}
+	assert.Equal(t, "/etc/voice.yaml", config.DefaultPath(func(name string) (string, bool) { v, ok := named[name]; return v, ok }, "/home/me"))
+}
+
+func TestEnginesDir(t *testing.T) {
+	t.Parallel()
+	xdg := func(string) (string, bool) { return "/x", true }
+	none := func(string) (string, bool) { return "", false }
+	assert.Equal(t, "/x/slop-voice/engines", config.EnginesDir(xdg, "/home/me"))
+	assert.Equal(t, "/home/me/.local/share/slop-voice/engines", config.EnginesDir(none, "/home/me"))
 }

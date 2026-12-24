@@ -48,13 +48,14 @@ await describe("who may use voice", { concurrency: 4 }, () => {
     await desk.page.getByText("only on a secure page").waitFor();
     assert.equal(await desk.button("Talk").isDisabled(), true);
     await desk.say("one");
+    await desk.event("About to say: reply").waitFor();
     await desk.event("Speech finished").waitFor();
   });
 });
 
 await describe("how a conversation goes", { concurrency: 4 }, () => {
   void it("a conversation through the gateway keeps and leaks nothing", async t => {
-    const desk = await Desk.open(t);
+    const desk = await Desk.open(t, { microphone: [5] });
     await desk.connect();
     await desk.status("Connected");
     await desk.talk(1);
@@ -127,14 +128,45 @@ await describe("how a conversation goes", { concurrency: 4 }, () => {
   });
 
   void it("a conversation outlives its stream", async t => {
-    const desk = await Desk.open(t, { flags: ["--renew", "1s", "--stream", "3s"] });
+    const desk = await Desk.open(t, { flags: ["--renew", "1s", "--stream", "3s"], microphone: [5] });
     await desk.connect();
     await desk.status("Connected");
     await desk.talk(1);
-    await desk.event("Transcript 1").waitFor();
+    await desk.event("Transcript 1: heard").waitFor();
     await desk.event("Moved to a new stream").first().waitFor();
     await desk.talk(2);
-    await desk.event("Transcript 2").waitFor();
+    await desk.event("Transcript 2: heard").waitFor();
     await desk.status("Connected");
+  });
+});
+
+await describe("an open microphone", { concurrency: 4 }, () => {
+  void it("hands-free hears a turn end, but not at a pause for thought", async t => {
+    // The scripted engine takes less than 1.5 seconds for an unfinished turn.
+    const desk = await Desk.open(t, { microphone: [0.6, 0.5, 1, 1.5] });
+    await desk.connect(origin, "Hands-free");
+    await desk.button("Talk").click();
+    await desk.event("Speaking 1").waitFor();
+    await desk.event("Turn 1 ended").waitFor();
+    await desk.event(/Transcript 1: heard [2-9]\.\d seconds/).waitFor();
+    await desk.event("Speaking 2").waitFor();
+    await desk.button("Discard").click();
+    await desk.event("Discarded 2").waitFor();
+    assert.equal(await desk.event("Transcript 2").count(), 0);
+    await desk.server.stop();
+    assert.doesNotMatch(desk.server.log, /heard/);
+    assert.deepEqual(desk.server.written(), []);
+  });
+
+  void it("a dictation goes on through its pauses until it is ended", async t => {
+    const desk = await Desk.open(t, { microphone: [0.6, 1.2], flags: ["--renew", "2s"] });
+    await desk.connect(origin, "Dictation");
+    await desk.button("Talk").click();
+    await desk.event("Transcript 1").waitFor();
+    await desk.event("Moved to a new stream").first().waitFor();
+    await desk.event("Transcript 3").waitFor();
+    assert.equal(await desk.event("Turn").count(), 0);
+    await desk.button("Done talking").click();
+    await desk.event(/Turn \d ended/).waitFor();
   });
 });

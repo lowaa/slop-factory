@@ -48,6 +48,9 @@ func (s *Session) Listen(from provider.Source, name string) (*Utterance, error) 
 	return u, nil
 }
 
+// Audio is what has been said so far, to read while it still comes in.
+func (u *Utterance) Audio() *content.Buffer { return u.audio }
+
 // Encoding is the format Write takes.
 func (u *Utterance) Encoding() content.Format { return u.audio.Encoding() }
 
@@ -56,31 +59,32 @@ func (u *Utterance) Write(pcm []byte) error { return u.audio.Append(pcm) }
 
 // Transcribe ends the utterance and answers what was said. The audio is
 // gone when it returns, whatever the outcome.
-func (u *Utterance) Transcribe(ctx context.Context) (content.Text, error) {
+func (u *Utterance) Transcribe(ctx context.Context) (*provider.Transcription, error) {
 	defer u.Discard()
 	// The microphone may still be sending.
 	u.audio.Seal()
 	if err := u.s.begin(); err != nil {
-		return content.Text{}, err
+		return nil, err
 	}
 	defer u.s.calls.Done()
 	// Discard may come while the provider is still at work, so the call
 	// has a hold of its own.
 	if _, err := u.set.Acquire(); err != nil {
-		return content.Text{}, content.ErrDiscarded
+		return nil, content.ErrDiscarded
 	}
 	defer u.set.Release()
 	stop := context.AfterFunc(ctx, u.cancel)
 	defer stop()
-	var said content.Text
+	var said *provider.Transcription
+	recording := &provider.Recording{Audio: u.audio, Vocabulary: u.set.Vocabulary()}
 	err := u.s.calling.Call(u.profile, func() (err error) {
-		if said, err = u.with.Transcribe(u.ctx, u.audio); err != nil {
+		if said, err = u.with.Transcribe(u.ctx, recording); err != nil {
 			return err
 		}
 		return u.ctx.Err() // interrupted, for an adapter that didn't notice
 	})
 	if err != nil {
-		return content.Text{}, err
+		return nil, err
 	}
 	return said, nil
 }

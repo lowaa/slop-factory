@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"strings"
@@ -21,6 +22,8 @@ import (
 	"github.com/lowaa/slop-factory/slop-voice/internal/content"
 	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
 	"github.com/lowaa/slop-factory/slop-voice/internal/service"
+	"github.com/lowaa/slop-factory/slop-voice/internal/speakable"
+	"github.com/lowaa/slop-factory/slop-voice/internal/summary"
 )
 
 // engine is a provider the test scripts.
@@ -33,11 +36,31 @@ type engine struct {
 func (*engine) Ready(context.Context) error { return nil }
 func (*engine) Close() error                { return nil }
 func (e *engine) Encoding() content.Format  { return content.Format{SampleRate: e.rate} }
-func (e *engine) Transcribe(ctx context.Context, b *content.Buffer) (content.Text, error) {
-	return e.transcribe(ctx, b)
+func (e *engine) Transcribe(ctx context.Context, b *provider.Recording) (*provider.Transcription, error) {
+	text, err := e.transcribe(ctx, b.Audio)
+	return &provider.Transcription{Text: text}, err
 }
 func (e *engine) Synthesise(ctx context.Context, s *provider.Speech, out provider.Sink) error {
 	return e.synthesise(ctx, s, out)
+}
+
+// EndOfTurn takes less than 1.5 seconds for an unfinished turn.
+func (*engine) EndOfTurn(_ context.Context, b *content.Buffer) (bool, error) {
+	return b.Len() >= 3*inputRate, nil
+}
+
+func (*engine) Detect(content.Format) (provider.SpeechStream, error) { return loudness{}, nil }
+
+// loudness hears speech in whatever isn't silent, 10 ms at a time.
+type loudness struct{}
+
+func (loudness) Frame() int   { return inputRate / 100 }
+func (loudness) Close() error { return nil }
+func (loudness) Push(_ context.Context, pcm []byte) ([]float64, error) {
+	if len(pcm) < inputRate/50 {
+		return nil, errors.New("the listener gives whole frames when it can")
+	}
+	return []float64{float64(min(pcm[0], 1))}, nil
 }
 
 type fixedSet struct {
@@ -53,11 +76,14 @@ func (f *fixedSet) Acquire() (*provider.Set, error) {
 }
 func (*fixedSet) Readiness(context.Context) *service.Readiness { return nil }
 
-type prepareFunc func(context.Context, *Source) (content.Text, error)
+type prepareFunc func(context.Context, *summary.Source) (content.Text, error)
 
-func (f prepareFunc) Prepare(ctx context.Context, s *Source) (content.Text, error) { return f(ctx, s) }
+func (f prepareFunc) Prepare(ctx context.Context, _ *provider.Set, s *summary.Source) (*summary.Speech, error) {
+	words, err := f(ctx, s)
+	return &summary.Speech{Class: speakable.Reply, Text: words}, err
+}
 
-func asWritten(_ context.Context, s *Source) (content.Text, error) { return s.Reply, nil }
+func asWritten(_ context.Context, s *summary.Source) (content.Text, error) { return s.Text, nil }
 
 // talk is one conversation, with the test as its client. It runs in a
 // synctest bubble: time passes only when everything waits.
@@ -67,6 +93,9 @@ type talk struct {
 	prepare Preparer
 	voice   *fixedSet
 	logs    bytes.Buffer
+
+	// prepared is kept out of out, as most tests are about the audio.
+	prepared chan *pb.SpeechPrepared
 
 	in, out chan any
 	gone    chan struct{} // what a real stream's calls end with
@@ -87,6 +116,10 @@ func (k *talk) Receive() (*pb.ConverseRequest, error) {
 }
 
 func (k *talk) Send(res *pb.ConverseResponse) error {
+	if p := res.GetSpeechPrepared(); p != nil {
+		k.prepared <- p
+		return nil
+	}
 	if a := res.GetSpeechAudio(); a != nil {
 		// The server clears its own once it is sent.
 		res = &pb.ConverseResponse{Kind: &pb.ConverseResponse_SpeechAudio{SpeechAudio: &pb.SpeechAudio{PlaybackId: a.GetPlaybackId(), Pcm: bytes.Clone(a.GetPcm())}}}
@@ -100,7 +133,7 @@ func (k *talk) Send(res *pb.ConverseResponse) error {
 }
 
 func newTalk(t *testing.T) *talk {
-	k := &talk{t: t, prepare: prepareFunc(asWritten), voice: &fixedSet{}, in: make(chan any), out: make(chan any, 1000), gone: make(chan struct{}), ended: make(chan error, 1)}
+	k := &talk{t: t, prepare: prepareFunc(asWritten), voice: &fixedSet{}, prepared: make(chan *pb.SpeechPrepared, 1000), in: make(chan any), out: make(chan any, 1000), gone: make(chan struct{}), ended: make(chan error, 1)}
 	k.engine = &engine{
 		rate:       outputRate,
 		transcribe: func(context.Context, *content.Buffer) (content.Text, error) { return content.NewText("hello"), nil },
@@ -108,16 +141,19 @@ func newTalk(t *testing.T) *talk {
 			return out.Write(ctx, seconds(1))
 		},
 	}
+	k.configure("selected: {transcription: a, synthesis: a}\ntranscription: {a: {adapter: e, model: m}}\nsynthesis: {a: {adapter: e, model: m, voices: [v]}}")
+	return k
+}
+
+func (k *talk) configure(yaml string) {
 	r := provider.Registry{"e": {
 		Info: config.AdapterInfo{Kinds: config.Kinds(), Local: true},
 		New:  func(context.Context, *config.Profile) (provider.Provider, error) { return k.engine, nil },
 	}}
-	c, err := config.Parse([]byte("selected: {transcription: a, synthesis: a}\ntranscription: {a: {adapter: e, model: m}}\nsynthesis: {a: {adapter: e, model: m, voices: [v]}}"),
-		&config.Source{Adapters: r.Infos()})
-	require.NoError(t, err)
-	k.voice.set, err = (&provider.Builder{Registry: r}).Build(t.Context(), c, nil)
-	require.NoError(t, err)
-	return k
+	c, err := config.Parse([]byte(yaml), &config.Source{Adapters: r.Infos()})
+	require.NoError(k.t, err)
+	k.voice.set, err = (&provider.Builder{Registry: r}).Build(k.t.Context(), c, nil)
+	require.NoError(k.t, err)
 }
 
 // open runs the conversation, started unless raw.
@@ -201,6 +237,7 @@ func start() *pb.ConverseRequest {
 	return &pb.ConverseRequest{Kind: &pb.ConverseRequest_Start{Start: &pb.Start{
 		Input:  &pb.AudioFormat{Encoding: pb.Encoding_ENCODING_PCM_S16LE, SampleRate: inputRate},
 		Output: &pb.AudioFormat{Encoding: pb.Encoding_ENCODING_PCM_S16LE, SampleRate: outputRate},
+		Mode:   pb.Mode_MODE_PUSH_TO_TALK,
 	}}}
 }
 
@@ -261,6 +298,9 @@ func TestAnUtterance(t *testing.T) {
 		k.send(audio(make([]byte, 2)))
 		k.send(endOfInput())
 		assert.Equal(t, int64(3001), k.next().GetInputProgress().GetReceivedSamples())
+		ended := k.next().GetTurnEnded()
+		assert.Equal(t, int64(1), ended.GetUtterance())
+		assert.Nil(t, ended.LastSpeechSample, "nothing listens for speech")
 		said := k.next().GetTranscript()
 		assert.Equal(t, "bad \uFFFD text", said.GetText())
 		assert.Equal(t, int64(1), said.GetUtterance())
@@ -271,6 +311,7 @@ func TestAnUtterance(t *testing.T) {
 		assert.Empty(t, k.waiting(), "nothing was said")
 		k.send(audio(make([]byte, 2)))
 		k.send(endOfInput())
+		k.next()
 		k.next()
 		assert.Equal(t, int64(2), k.next().GetTranscript().GetUtterance())
 	})
@@ -291,6 +332,7 @@ func TestAnUtterance(t *testing.T) {
 		}
 		k.send(audio(make([]byte, 2)))
 		k.send(endOfInput())
+		k.next()
 		k.next()
 		failed := k.next().GetInputFailed()
 		assert.Equal(t, "internal", failed.GetReason())
@@ -322,6 +364,103 @@ func TestAnUtterance(t *testing.T) {
 		all := k.waiting()
 		assert.Equal(t, "too_many", all[len(all)-1].GetInputFailed().GetReason())
 	})
+}
+
+func TestAnOpenMicrophone(t *testing.T) {
+	t.Parallel()
+	// The stream clears what it is given.
+	loud := func() *pb.ConverseRequest { return audio(bytes.Repeat([]byte{1}, inputRate)) }
+	quiet := func() *pb.ConverseRequest { return audio(make([]byte, inputRate/2)) }
+	begin := func(k *talk, mode pb.Mode) {
+		k.configure(`
+selected: {transcription: a, speech_detection: a, turn_detection: a}
+transcription: {a: {adapter: e, model: m}}
+speech_detection: {a: {adapter: e, model: m}}
+turn_detection: {a: {adapter: e, model: m}}`)
+		k.open()
+		s := start()
+		s.GetStart().Mode = mode
+		k.send(s)
+		require.NotNil(k.t, k.next().GetReady())
+	}
+	kinds := func(k *talk) (all []string) {
+		for _, m := range k.waiting() {
+			switch {
+			case m.GetInputProgress() != nil:
+			case m.GetSpeechStarted() != nil:
+				all = append(all, fmt.Sprint("started ", m.GetSpeechStarted().GetUtterance()))
+			case m.GetTurnEnded() != nil:
+				all = append(all, fmt.Sprint("ended ", m.GetTurnEnded().GetUtterance(), " at ", m.GetTurnEnded().GetLastSpeechSample()))
+			case m.GetTranscript() != nil:
+				all = append(all, fmt.Sprint("transcript ", m.GetTranscript().GetUtterance()))
+			case m.GetInputDiscarded() != nil:
+				all = append(all, fmt.Sprint("discarded ", m.GetInputDiscarded().GetUtterance()))
+			default:
+				all = append(all, m.String())
+			}
+		}
+		return all
+	}
+	discard := &pb.ConverseRequest{Kind: &pb.ConverseRequest_DiscardInput{DiscardInput: &pb.DiscardInput{}}}
+	bubble(t, "finds turns", func(t *testing.T, k *talk) {
+		begin(k, pb.Mode_MODE_HANDS_FREE)
+		k.send(loud())
+		assert.Equal(t, []string{"started 1"}, kinds(k), "at once")
+		k.send(quiet())
+		assert.Empty(t, kinds(k), "a pause for thought")
+		k.send(loud())
+		k.send(loud())
+		k.send(quiet())
+		assert.Equal(t, []string{"ended 1 at 28000", "transcript 1"}, kinds(k))
+		k.send(loud())
+		k.send(discard)
+		assert.Equal(t, []string{"started 2", "discarded 2"}, kinds(k))
+	})
+	bubble(t, "takes dictation", func(t *testing.T, k *talk) {
+		begin(k, pb.Mode_MODE_DICTATION)
+		for range 4 {
+			k.send(loud())
+		}
+		for range 3 {
+			k.send(quiet())
+		}
+		assert.Equal(t, []string{"started 1", "transcript 1"}, kinds(k))
+		k.send(endOfInput())
+		assert.Equal(t, []string{"ended 1 at 32000"}, kinds(k))
+	})
+	bubble(t, "may be left on in silence up to the stream's limit", func(t *testing.T, k *talk) {
+		begin(k, pb.Mode_MODE_HANDS_FREE)
+		twoSeconds := func() *pb.ConverseRequest { // in few messages, as half an hour is a lot of them
+			return &pb.ConverseRequest{Kind: &pb.ConverseRequest_InputAudio{InputAudio: &pb.InputAudio{Pcm: make([]byte, 2*2*inputRate)}}}
+		}
+		began := time.Now()
+		for len(k.ended) == 0 {
+			select {
+			case k.in <- twoSeconds():
+			case <-k.gone:
+			}
+			time.Sleep(2 * time.Second)
+			k.waiting()
+		}
+		require.ErrorIs(t, k.end(), errStreamLimit)
+		assert.Equal(t, DefaultLimits().Stream, time.Since(began).Truncate(time.Minute))
+	})
+}
+
+func TestDoubtsAreForConversationsAlone(t *testing.T) {
+	t.Parallel()
+	for dictation, want := range map[bool][]*pb.Doubt{
+		false: {{Words: "merge", Reason: pb.DoubtReason_DOUBT_REASON_UNCLEAR}, {Words: "14", Reason: pb.DoubtReason_DOUBT_REASON_CORRECTED}},
+		true:  nil,
+	} {
+		c := &conversation{ctx: t.Context(), out: make(chan *outgoing, 1)}
+		(&heard{c: c, dictation: dictation}).Transcribed(3, &provider.Transcription{Text: content.NewText("merge 40, no, 14")})
+		got := (<-c.out).res.GetTranscript().GetDoubts()
+		require.Len(t, got, len(want))
+		for i := range want {
+			assert.Equal(t, want[i].String(), got[i].String())
+		}
+	}
 }
 
 func TestAPlayback(t *testing.T) {
@@ -382,7 +521,7 @@ func TestAPlayback(t *testing.T) {
 	})
 	bubble(t, "that is stopped cancels what is being prepared", func(t *testing.T, k *talk) {
 		preparing, cancelled := make(chan struct{}), make(chan struct{})
-		k.prepare = prepareFunc(func(ctx context.Context, _ *Source) (content.Text, error) {
+		k.prepare = prepareFunc(func(ctx context.Context, _ *summary.Source) (content.Text, error) {
 			close(preparing)
 			<-ctx.Done()
 			close(cancelled)
@@ -408,14 +547,14 @@ func TestAPlayback(t *testing.T) {
 		assert.Equal(t, pb.PlaybackEndReason_PLAYBACK_END_REASON_STOPPED, k.next().GetPlaybackEnded().GetReason())
 	})
 	bubble(t, "that fails says why, and the next is said", func(t *testing.T, k *talk) {
-		k.prepare = prepareFunc(func(_ context.Context, s *Source) (content.Text, error) {
-			switch s.Reply.Reveal() {
+		k.prepare = prepareFunc(func(_ context.Context, s *summary.Source) (content.Text, error) {
+			switch s.Text.Reveal() {
 			case "panic":
 				panic("MARKER")
 			case "refuse":
-				return NotAvailable{}.Prepare(t.Context(), s)
+				return content.Text{}, summary.ErrOptions
 			}
-			return s.Reply, nil
+			return s.Text, nil
 		})
 		k.engine.synthesise = func(_ context.Context, s *provider.Speech, _ provider.Sink) error {
 			if s.Text.Reveal() == "fail" {
@@ -424,7 +563,7 @@ func TestAPlayback(t *testing.T) {
 			return nil
 		}
 		k.started()
-		for text, want := range map[string]string{"panic": "internal", "refuse": "speech_unavailable", "fail": "internal"} {
+		for text, want := range map[string]string{"panic": "internal", "refuse": "no_such_option", "fail": "internal"} {
 			k.send(speak(text, text))
 			ended := k.next().GetPlaybackEnded()
 			assert.Equal(t, pb.PlaybackEndReason_PLAYBACK_END_REASON_FAILED, ended.GetReason())
@@ -472,7 +611,12 @@ func TestWhatEndsAStream(t *testing.T) {
 	t.Parallel()
 	odd := func(id string) *pb.ConverseRequest { return speak(id, "x") }
 	for name, messages := range map[string][]*pb.ConverseRequest{
-		"no start":           {endOfInput()},
+		"no start": {endOfInput()},
+		"no mode": {func() *pb.ConverseRequest {
+			s := start()
+			s.GetStart().Mode = pb.Mode_MODE_UNSPECIFIED
+			return s
+		}()},
 		"an unknown message": {start(), {}},
 		"two starts":         {start(), start()},
 		"another format":     {{Kind: &pb.ConverseRequest_Start{Start: &pb.Start{}}}},

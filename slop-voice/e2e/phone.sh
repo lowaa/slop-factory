@@ -3,8 +3,8 @@
 # browser client, with tones for a speech model. It needs the repo's root
 # `npm ci`. Everything it writes is in a temporary directory.
 #
-#   ./phone.sh https://<machine>.<tailnet>.ts.net:8443
-#       behind Tailscale Serve (slop-voice/README.md, "On a phone")
+#   ./phone.sh https://<machine>.<tailnet>.ts.net:8445
+#       behind Tailscale Serve (slop-voice/docs/deployment.md)
 #   LISTEN=0.0.0.0:7441 ./phone.sh http://<this machine's address>:7441
 #       straight over the Wi-Fi, where a browser gives it no microphone
 #

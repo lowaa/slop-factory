@@ -16,6 +16,7 @@
 ./internal/cli 83.4
 ./internal/config 98.1
 ./internal/control 89.7
+./internal/control/controltest 98.2
 ./internal/conversation 97.8
 ./internal/daemon 92.7
 ./internal/debt 100.0

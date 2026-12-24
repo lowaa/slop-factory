@@ -6,11 +6,9 @@ of an agent's reply, which is seldom the whole of it. It is a single Go
 binary.
 
 It is being built. So far it loads its providers, can change them while it
-runs, carries a conversation's audio to and from a page, and decides what is
-said of a reply. The last two aren't connected yet, so a page's request to
-speak is answered with `speech_unavailable`. That, Console's voice controls,
-the engines that run on this machine (and the models for them) and the
-installed service come next.
+runs, carries a conversation's audio to and from a page, and says what matters
+of a reply. Console's voice controls, and the engines that run on this machine
+(and the models for them), come next.
 
 ## Run it
 
@@ -23,13 +21,16 @@ slop-voice config reload   # applies an edited config to the running service
 slop-voice summarise < reply.md   # shows what would be said of a reply
 ```
 
+To keep it running, `slop-voice service install`:
+[docs/deployment.md](docs/deployment.md) has that, and where to run it.
+
 It listens on `127.0.0.1:7440` until you [let other devices in](#who-can-use-it).
 
 ## Configure it
 
 `~/.config/slop-voice/slop-voice-config.yaml` (under `$XDG_CONFIG_HOME` if
-that is set), or `--config`. An unknown key is an error, and every problem is
-reported at once.
+that is set), or `--config`, or `$SLOP_VOICE_CONFIG`. An unknown key is an
+error, and every problem is reported at once.
 
 ```yaml
 selected:
@@ -61,7 +62,7 @@ There are five kinds of provider: `transcription`, `synthesis`,
 `speech_detection`, `turn_detection` and `summary`. Each has its own named
 profiles, and `selected` picks one of each, so changing one leaves the others
 alone. No adapter does the two kinds of detection yet. They and `summary` are
-optional.
+optional: without detection, voice is push-to-talk only.
 
 | Key | Default | |
 | --- | --- | --- |
@@ -71,6 +72,7 @@ optional.
 | `secret_file` | none: no secret | a file with a secret that every request must then carry |
 | `log_level` | `info` | `debug`, `info`, `warn` or `error` |
 | `selected.<kind>` | none: off | the profile to use |
+| `vocabulary` | none | up to 100 names and terms that transcription should expect, such as `[Slop Voice, Tailscale]`. An endpoint is sent them with the audio |
 | `models.<name>` | none | a model of your own to install: see [Add a model](#add-a-model) |
 
 A change takes effect on a [reload](#change-it-while-it-runs), but for `listen`,
@@ -87,7 +89,11 @@ A profile:
 | `credential_file` | none | a file with the API key, readable by you alone (`chmod 600`). A relative path is from the config's directory |
 | `sends_off_host` | `false` | allow this profile to send data to another machine |
 | `voices` | required for `synthesis` | the voices on offer, the default first |
-| `timeout` | `30s`, `10s` for `summary` | the longest wait for a transcript, for the next of the speech, or for a whole summary |
+| `timeout` | `30s`, `10s` for `summary`, `2s` for detection | the longest wait for a transcript, for the next of the speech, or for a whole summary |
+| `threshold` | `0.5` | for detection, how sure to be, between 0 and 1: that somebody is speaking, or that they have finished |
+| `min_speech` | `100ms` | for `speech_detection`, the shortest sound that is speech |
+| `pause` | `200ms` | for `speech_detection`, the silence after which to ask whether the turn is over |
+| `max_pause` | `3s` | for `turn_detection`, the silence that ends a turn in any case |
 | `device` | `cpu` | `cpu`, `gpu` or `gpu:<number>`, for models Slop Voice runs itself. No adapter does yet. See [Graphics cards](#graphics-cards) |
 
 **`openai-compatible`** calls `/audio/transcriptions` and `/audio/speech`
@@ -137,6 +143,10 @@ reach another. Of what an agent writes while it works, only milestones,
 blockers, failures, warnings and questions are said. An approval request is
 said without a model.
 
+A page is told what kind of thing comes (`SpeechPrepared`) before its audio,
+so it can stop what isn't wanted now. It is also told when a summary failed,
+and why. Stopping a playback or leaving ends its summary too.
+
 The rules know English words and common key formats. They can miss a warning
 in unusual words, or a password that looks like an ordinary word, and a model
 can still word something badly: read the screen before you act on a summary.
@@ -184,50 +194,9 @@ one a browser sends. Tailscale Serve can't add headers. `/healthz` and
 
 A browser gives a page the microphone only over HTTPS, or on the same machine.
 At `http://192.168.1.20:7842` you can listen but not talk, from a phone and
-from a computer alike. Tailscale Serve gives Console an HTTPS address that
-works for both, at home and away. To set it up on the machine that runs
-Console:
-
-1. Install [Tailscale](https://tailscale.com/download) on this machine and on
-   each device you will talk from, signed in to the same tailnet.
-2. In the admin console, under DNS, turn on MagicDNS and HTTPS certificates.
-   This publishes the machine's full name in the public certificate log.
-3. Let your own account manage Serve: `sudo tailscale set --operator=$USER`.
-4. Serve Console, and Slop Voice under the same address:
-
-   ```sh
-   tailscale serve --bg http://127.0.0.1:7842
-   tailscale serve --bg --set-path /slopvoice.v1.VoiceService \
-     http://127.0.0.1:7440/slopvoice.v1.VoiceService
-   ```
-
-   The path is there twice as Serve takes it off before passing a request on.
-5. `tailscale serve status` shows the address. Add it to `allowed_origins`
-   here, without a slash at the end, and restart. Console's own side is in
-   [slop-bot/docs/web.md](../slop-bot/docs/web.md#https-and-the-network-address-together).
-
-Both keep running after a reboot. `tailscale serve --https=443 off` stops them.
-Keep Funnel off: it would open them to the internet.
-
-**Straight over the Wi-Fi**, without Tailscale, set `listen: 0.0.0.0:7440` and
-list Console's Wi-Fi address. The two are then on different ports.
-
-| A page says | Look at |
-| --- | --- |
-| Voice can't be reached | whether the service runs and `listen` lets this device in; whether the page's address is in `allowed_origins`, as a browser doesn't tell a page why another address refused it |
-| Voice refused this page | the same list, the gateway's sign-in, or the secret |
-| The microphone needs a secure page | open the `https://` address |
-
-**To try it before Console has voice**, `e2e/phone.sh` serves a test page with
-tones for a speech model. After steps 1 to 3:
-
-```sh
-npm ci
-tailscale serve --bg --https=8443 http://127.0.0.1:7441
-slop-voice/e2e/phone.sh https://<machine>.<tailnet>.ts.net:8443
-```
-
-Open that address on the phone. Afterwards, `tailscale serve --https=8443 off`.
+from a computer alike. [docs/deployment.md](docs/deployment.md) gives Slop Voice
+an HTTPS address, on Console's machine or another, with no password or behind a
+gateway's sign-in.
 
 ## A conversation
 
@@ -247,6 +216,31 @@ chat stays between the page and Console. The schema is
   go after 20 without a word from the other.
 - When a stream ends, however it ends, its audio is dropped and whatever was
   being transcribed or said is cancelled.
+
+### How the microphone is used
+
+A page says which as it opens the stream:
+
+| Mode | An utterance is | Needs |
+| --- | --- | --- |
+| push-to-talk | what is said until the page ends it, pauses and all | |
+| hands-free | one turn. At each pause, turn detection decides from how it was said whether the speaker has finished or is only thinking | both kinds of detection |
+| dictation | a piece of a longer text, cut at a pause. It goes on until the page ends it | `speech_detection` |
+
+- **Dictation is text for the user to edit.** It is never a turn, so the page
+  mustn't act on it.
+- **Discarding** drops what is being said, and no transcript of it follows.
+- If detection fails, the page is told that nothing can be heard. It doesn't
+  fall back to guessing where a turn ends, or to another provider.
+
+### What to ask about
+
+A transcript carries doubts: words to check with the user before acting. They
+are commands that are hard to undo (merge, delete, deploy and so on) and ticket
+or pull request numbers, when the engine wasn't sure it heard them, and a
+number that was corrected while speaking ("234, no, 235"). An engine that doesn't
+say how sure it is counts as not sure, so all of them are marked. The page must
+ask. Slop Voice itself acts on nothing.
 
 ## Change it while it runs
 
@@ -334,6 +328,23 @@ plain `gpu` is refused.
 A card that isn't there is an error, and so is an engine that ends up on
 another card or the CPU. Nothing falls back to the CPU.
 
+### Engines
+
+Models here run in a process of their own, so that one that crashes fails
+the call it was on and no more: it is started again for the next. An engine
+is built from this repo, with Go, a C compiler and curl:
+
+```sh
+slop-voice/engines/onnx.sh    # ONNX Runtime, for models in that format
+```
+
+It goes in `~/.local/share/slop-voice/engines` (under `$XDG_DATA_HOME` if that
+is set). No adapter uses it yet.
+
+ONNX Runtime is pinned at 1.28.0. Its later builds for Linux report usage to
+Microsoft unless told not to. Slop Voice tells it not to in any case, and a
+test checks that it opens no connection and writes no file.
+
 ## What leaves this machine
 
 Nothing, unless you say so twice: `local_only: false`, and
@@ -398,6 +409,8 @@ here.
 
 ## Inside
 
+`internal/listening` decides what of the microphone's audio is an utterance,
+in each mode. `internal/doubt` finds what to ask about in a transcript.
 `internal/provider` has the interface for each kind, the reasons, and the
 set built from a config. A set never changes: an utterance or a reply takes
 the current one and keeps it to its end, and a provider is closed once no set
@@ -413,7 +426,13 @@ To add an adapter, implement the interface, and register it in
 that runs a model here has a `Load`, which gets the checked files and the
 card's PCI address, and says where it really runs. A native engine can crash
 its whole process on a bad model or when memory runs out, which no reload
-could survive, so run it in a child process.
+could survive, so run it in a child process: `internal/child` starts one that ends
+with the service, and `internal/onnx` runs an ONNX model in one. Give each
+provider an engine of its own, so that one crashing on a new model leaves the
+others alone.
+
+`SLOP_VOICE_REAL_ONNX=<directory>` runs the tests of the ONNX engine that need
+the library, from where `engines/onnx.sh <directory>` put it. CI sets it too.
 
 `internal/speechtest` is a stub speech server for tests, `internal/modeltest`
 made-up models and an engine for them, and `internal/pitest` a stand-in for pi
@@ -425,5 +444,7 @@ tries every preset on a real model.
 needs no model, which only `cmd/slop-voice-test` has.
 
 `./test.sh` lints and tests; `./quality.sh` and `./scan.sh` are the other
-gates. `e2e/test.sh` drives the page in a browser. After a change to the
+gates. `e2e/test.sh` drives the page in a browser, and then runs
+`e2e/install/run.sh`, which installs the service under systemd in a container
+and calls it from there and from another. After a change to the
 schema, run `api/generate.sh`.
