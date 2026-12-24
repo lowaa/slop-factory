@@ -15,6 +15,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/lowaa/go-server-kit/clock"
+	servicekit "github.com/lowaa/go-service-kit"
+
 	"github.com/lowaa/slop-factory/harness/sessionhost"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
@@ -38,7 +40,7 @@ type Deps struct {
 	Token string
 	// ServiceRunner runs systemctl, loginctl and launchctl for `slop-bot
 	// service`.
-	ServiceRunner execx.Runner
+	ServiceRunner servicekit.Runner
 	// FindBinary is the slop-bot binary the service should run.
 	FindBinary func() (string, error)
 	// Commands runs the browser opener and doctor's probes: each harness's version, sign-in and
@@ -79,7 +81,7 @@ func FromOS() (*Deps, error) {
 	}
 	return &Deps{
 		Stdout: os.Stdout, Stderr: os.Stderr, Env: env, Token: os.Getenv(api.AgentTokenEnv),
-		ServiceRunner: execx.Exec{Timeout: service.CommandTimeout}, FindBinary: service.NewBinaryFinder().Find,
+		ServiceRunner: servicekit.Exec{}, FindBinary: servicekit.NewBinaryFinder(service.Name).Find,
 		Commands: execx.Exec{Timeout: probeTimeout}, Stdin: os.Stdin,
 		EndSessions: endSessions, DaemonAnswers: dialDaemon,
 	}, nil

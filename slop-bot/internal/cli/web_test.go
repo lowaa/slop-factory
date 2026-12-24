@@ -14,9 +14,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/doctor/doctortest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/platform"
-	"github.com/lowaa/slop-factory/slop-bot/internal/service/servicetest"
 )
 
 func TestInstallWeb(t *testing.T) {
@@ -26,7 +26,7 @@ func TestInstallWeb(t *testing.T) {
 			h := newInstallHarness(t)
 			h.deps.Env.OS = goos
 			h.deps.healthWait = time.Nanosecond
-			h.runner.AnswerHealthy(goos, installUID)
+			h.serviceManagerFor(goos)
 			if goos == platform.Darwin {
 				h.vars["XDG_RUNTIME_DIR"] = h.runtime
 			}
@@ -80,14 +80,14 @@ func TestWebOpen(t *testing.T) {
 	_, port, err := net.SplitHostPort(base)
 	require.NoError(t, err)
 	assert.NotEqual(t, "0", port)
-	runner := servicetest.NewRunner()
+	runner := doctortest.NewCommands()
 	h.deps.Commands = runner
 	for _, bin := range []string{"xdg-open", "open"} {
 		if bin == "open" {
 			h.deps.Env.OS = platform.Darwin
 		}
 		command := bin + " http://" + base
-		runner.AnswerOK(command)
+		runner.Answer(command, &execx.Result{})
 		require.Zero(t, h.run(t, "web", "open"), h.err.String())
 		assert.Contains(t, h.out.String(), h.config)
 		assert.Contains(t, h.out.String(), "http://"+base)
@@ -109,7 +109,7 @@ func TestInstallReportsActualPort(t *testing.T) {
 	h := newInstallHarness(t)
 	h.deps.Env.OS = platform.Darwin
 	h.vars["XDG_RUNTIME_DIR"] = h.runtime
-	h.runner.AnswerHealthy(platform.Darwin, installUID)
+	h.serviceManagerFor(platform.Darwin)
 	h.deps.healthWait = time.Nanosecond
 	require.NoError(t, os.WriteFile(h.config, []byte("user: ada\nweb: {enabled: true, listen: '127.0.0.1:0'}\n"), 0o600))
 	// Stand in for the already-started service with the real isolated daemon.

@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	servicekit "github.com/lowaa/go-service-kit"
+	"github.com/lowaa/go-service-kit/servicekittest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -32,7 +34,7 @@ const (
 // probes, a fixed uid, and stdin for purge's confirmation.
 type installHarness struct {
 	*harness
-	runner *servicetest.Runner
+	runner *servicekittest.Runner
 	cmds   *doctortest.Commands
 	vars   map[string]string
 	stdin  *strings.Reader
@@ -45,21 +47,27 @@ type installHarness struct {
 func newInstallHarness(t *testing.T) *installHarness {
 	t.Helper()
 	require.NoDirExists(t, fmt.Sprintf("/run/user/%d", installUID), "the test uid must have no runtime dir")
-	h, runner := newServiceHarness(t)
-	ih := &installHarness{harness: h, runner: runner, cmds: doctortest.Healthy(filepath.Join(h.home, ".local", "bin")),
+	h, _ := newServiceHarness(t)
+	ih := &installHarness{harness: h, cmds: doctortest.Healthy(filepath.Join(h.home, ".local", "bin")),
 		vars: map[string]string{"XDG_RUNTIME_DIR": "/run/user/65533", "PATH": "/usr/local/bin:/usr/bin"}}
 	h.deps.Commands = ih.cmds
 	h.deps.Env.UID = installUID
 	h.deps.Env.RunUser = "" // logind's own: the uid has no dir there
-	runner.AnswerHealthy(platform.Linux, installUID)
+	ih.serviceManagerFor(platform.Linux)
 	h.deps.Env.Lookup = func(k string) (string, bool) { v, ok := ih.vars[k]; return v, ok }
 	ih.stdin = strings.NewReader("")
 	h.deps.Stdin = ih.stdin
 	// /run/user/1000 is a real runtime dir: a slop-bot installed on the
 	// machine running the tests answers there. withDaemon stands one in.
 	h.deps.DaemonAnswers = func(context.Context, string) bool { return false }
-	runner.Answer(lingerQuery, &execx.Result{Stdout: "Linger=no\n"})
 	return ih
+}
+
+// serviceManagerFor gives the harness a fake of goos's service manager.
+func (h *installHarness) serviceManagerFor(goos platform.OS) {
+	h.runner = servicetest.NewHealthyRunner(goos, installUID)
+	h.runner.Answer(lingerQuery, &servicekit.Result{Stdout: "Linger=no\n"})
+	h.deps.ServiceRunner = h.runner
 }
 
 func (h *installHarness) configFile() string {
