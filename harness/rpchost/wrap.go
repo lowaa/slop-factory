@@ -155,7 +155,9 @@ func (w *wrapper) release() {
 
 // wakeStdin puts one byte into the FIFO through the hold so the copy's
 // blocked read returns even if the session's directory has gone. It does
-// not block: a full FIFO already has data for the reader.
+// not block: a full FIFO already has data for the reader. The daemon
+// closes its stdin before ctlEOF, so a hold already closed on ctlEOF means
+// the copy is seeing EOF without a wake.
 func (w *wrapper) wakeStdin() {
 	w.holdMu.Lock()
 	defer w.holdMu.Unlock()

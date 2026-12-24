@@ -18,30 +18,37 @@ import (
 	"github.com/lowaa/slop-factory/harness/testwait"
 )
 
-// fillFIFO writes into the session's stdin FIFO until the kernel refuses
-// more, leaving the copy blocked on a full harness pipe and the FIFO full.
-func fillFIFO(t *testing.T, w *wrapped) int {
+// fillFIFO writes marked lines into the session's stdin FIFO until the
+// kernel refuses more, leaving the copy blocked on a full harness pipe and
+// the FIFO full. Each 512-byte write is at most PIPE_BUF, so lines are
+// whole, and it returns the bytes written and the last line.
+func fillFIFO(t *testing.T, w *wrapped) (int, string) {
 	t.Helper()
 	fd, err := syscall.Open(w.l.path(stdinFIFO), syscall.O_WRONLY|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
 	require.NoError(t, err)
 	defer func() { _ = syscall.Close(fd) }()
-	chunk := []byte(strings.Repeat("x", 4096) + "\n")
 	total := 0
-	for total < 1<<20 {
+	last := ""
+	for seq := 0; total < 1<<20; seq++ {
+		prefix := fmt.Sprintf("%06d ", seq)
+		line := prefix + strings.Repeat("x", 512-len(prefix)-1)
+		chunk := []byte(line + "\n")
 		n, werr := syscall.Write(fd, chunk)
 		if n > 0 {
+			require.Equal(t, len(chunk), n, "a write of at most PIPE_BUF was partial")
 			total += n
+			last = line
 		}
 		if werr != nil {
 			if errors.Is(werr, syscall.EINTR) {
 				continue
 			}
 			require.True(t, errors.Is(werr, syscall.EAGAIN) || errors.Is(werr, syscall.EWOULDBLOCK), "writing FIFO: %v", werr)
-			return total
+			return total, last
 		}
 	}
 	t.Fatal("the FIFO never filled")
-	return 0
+	return 0, ""
 }
 
 // lines reads out's lines into a channel, so tests wait on them under
@@ -83,19 +90,20 @@ func TestTheStdinCopyPassesEverythingBeforeEOF(t *testing.T) {
 	dir := t.TempDir()
 	w := wrap(t, shSpecIn(t, dir, `echo ready
 while [ ! -e go ]; do sleep 0.01; done
-wc -c | tr -d ' '
+awk '{ n += length($0) + 1; last = $0 } END { printf "%d\n%s\n", n, last }'
 echo EOF`), &WrapOptions{})
 	ctl := w.open(ctlFIFO)
 	out := lines(w.output())
 	require.Equal(t, "ready\n", nextLine(t, out))
 
-	total := fillFIFO(t, w)
+	total, last := fillFIFO(t, w)
 
 	_, err := ctl.WriteString(ctlEOF + "\n")
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "go"), nil, 0o600))
 
 	assert.Equal(t, fmt.Sprintf("%d\n", total), nextLine(t, out), "every byte arrived before EOF")
+	assert.Equal(t, last+"\n", nextLine(t, out), "the last line arrived before EOF")
 	assert.Equal(t, "EOF\n", nextLine(t, out))
 	assert.Equal(t, 0, w.exit())
 }
@@ -164,7 +172,7 @@ exit 0`), &WrapOptions{})
 	out := lines(w.output())
 	require.Equal(t, "up\n", nextLine(t, out))
 
-	fillFIFO(t, w)
+	_, _ = fillFIFO(t, w)
 	wrote := make(chan error, 1)
 	go func() {
 		_, err := in.Write(make([]byte, 1<<20))
@@ -182,19 +190,24 @@ exit 0`), &WrapOptions{})
 func TestTheStdinCopyEndsWhenItsSessionDirectoryWasRemoved(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	w := wrap(t, shSpecIn(t, dir, `echo up
+	w := wrap(t, shSpecIn(t, dir, `touch up
 while [ ! -e go ]; do sleep 0.01; done
 exit 0`), &WrapOptions{})
-	out := lines(w.output())
-	require.Equal(t, "up\n", nextLine(t, out))
+	testwait.Until(t, "the harness to start", func() bool {
+		_, err := os.Stat(filepath.Join(dir, "up"))
+		return err == nil
+	})
 	require.NoError(t, os.RemoveAll(w.l.dir))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "go"), nil, 0o600))
 	assert.Equal(t, 0, w.exit(), "the wrapper ends even with its session directory removed")
 }
 
 func TestNewStdinPipeFailsWithoutItsFIFO(t *testing.T) {
-	_, _, err := newStdinPipe(filepath.Join(t.TempDir(), "missing"))
-	require.Error(t, err)
+	fifo := filepath.Join(t.TempDir(), "missing")
+	_, _, err := newStdinPipe(fifo)
+	var pathErr *os.PathError
+	require.ErrorAs(t, err, &pathErr)
+	assert.Equal(t, fifo, pathErr.Path)
 }
 
 // stop after the copy has already ended on EOF leaves nothing to wake.

@@ -34,7 +34,7 @@ func newStdinPipe(fifo string) (*stdinCopy, *os.File, error) {
 	// syscalls, which is what Darwin's kqueue cannot do for a FIFO.
 	fd, err := syscall.Open(fifo, syscall.O_RDONLY|syscall.O_CLOEXEC, 0)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, &os.PathError{Op: "open", Path: fifo, Err: err}
 	}
 	in := os.NewFile(uintptr(fd), fifo)
 	r, w, err := os.Pipe()
@@ -89,7 +89,10 @@ func (c *stdinCopy) closeOut() {
 // is left reading the FIFO or writing the pipe. wake puts a byte into the
 // FIFO so a blocked read returns, and the copy drops it because stopCh is
 // closed; the wrapper passes a write through the hold it already owns, so
-// this works even once the session's directory has been removed.
+// this works even once the session's directory has been removed. If hold
+// was already closed by ctlEOF, the copy is not blocked: the daemon's
+// stdin is closed before ctlEOF, so closing hold leaves no writer and the
+// read sees EOF.
 func (c *stdinCopy) stop(wake func()) {
 	c.stopOnce.Do(func() {
 		close(c.stopCh)
