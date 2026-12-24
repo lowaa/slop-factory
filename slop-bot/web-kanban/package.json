@@ -16,9 +16,9 @@
     "test:mobile": "../../node_modules/.bin/playwright test --project=mobile"
   },
   "devDependencies": {
-    "sass": "^1.108.2",
+    "sass": "^1.109.0",
     "typescript": "~6.0.2",
-    "vite": "^8.4.1"
+    "vite": "^8.4.2"
   },
   "dependencies": {
     "@bufbuild/protobuf": "^2.17.0",

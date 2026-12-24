@@ -11,10 +11,10 @@
   "devDependencies": {
     "@slop-factory/voice": "*",
     "@types/node": "26.1.1",
-    "oxlint": "^1.96.0",
+    "oxlint": "^1.97.0",
     "playwright": "^1.65.2",
-    "sass": "^1.108.2",
+    "sass": "^1.109.0",
     "typescript": "~6.0.2",
-    "vite": "^8.4.1"
+    "vite": "^8.4.2"
   }
 }
