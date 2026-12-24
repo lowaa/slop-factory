@@ -1,32 +1,22 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { StreamError, type Readiness } from "@slop-factory/voice";
-import { useState } from "react";
 import { expect, waitFor } from "storybook/test";
 import { Example } from "../test/example";
 import { snapshot } from "../test/fixtures";
-import { idle, reply, said, VoiceBench } from "../test/voice";
+import { idle, reply, said, type VoiceBench } from "../test/voice";
+import { VoiceExample, type VoiceExampleProps } from "../test/voice_example";
+import { others, parameters, phone, type SetBench } from "../test/voice_setup";
 import { VoiceChatError } from "./voice_chat";
 
 export default {
   title: "Workspace/Voice",
-  parameters: {
-    viewport: { options: { phone: { name: "Phone", styles: { width: "375px", height: "740px" } } } },
-  },
+  parameters,
 } satisfies Meta;
 
-type Set = (bench: VoiceBench) => void;
-const phone = { viewport: { value: "phone" } };
 // Each story's own, made as it is shown and played by its play function.
 let bench: VoiceBench;
 
-function Page({ dark, path = "/?view=voice&chat=7", set }: { dark?: boolean; path?: string; set?: Set }) {
-  const [desk] = useState(() => {
-    bench = new VoiceBench();
-    set?.(bench);
-    return bench.desk;
-  });
-  return <Example dark={dark} path={path} initial={{ state: "connected", snapshot }} voice={desk} />;
-}
+const Page = (props: VoiceExampleProps) => <VoiceExample {...props} made={made => { bench = made; }} />;
 
 type Canvas = Parameters<NonNullable<StoryObj["play"]>>[0]["canvas"];
 
@@ -38,8 +28,8 @@ async function connected(canvas: Canvas) {
   await bench.connect();
 }
 
-const story = (play: StoryObj["play"], set?: Set): StoryObj => ({ render: () => <Page set={set} />, play });
-const variants = (one: StoryObj, set?: Set) => ({
+const story = (play: StoryObj["play"], set?: SetBench): StoryObj => ({ render: () => <Page set={set} />, play });
+const variants = (one: StoryObj, set?: SetBench) => ({
   mobile: { ...one, globals: phone } satisfies StoryObj,
   dark: { ...one, render: () => <Page dark set={set} /> } satisfies StoryObj,
   mobileDark: { ...one, globals: phone, render: () => <Page dark set={set} /> } satisfies StoryObj,
@@ -112,7 +102,8 @@ export const HardToUndo: StoryObj = story(async ({ canvas, userEvent }) => {
   await bench.say("Merge ticket 3.", [{ words: "3", reason: "critical" }]);
   await expect(await canvas.findByRole("heading", { name: "Is this right?" })).toHaveFocus();
   await expect(canvas.getByRole("list", { name: "Tickets named" })).toHaveTextContent("#3 Review sample component 3");
-  await expect(canvas.getByRole("button", { name: "Hold to talk" })).toBeDisabled();
+  await expect(canvas.getByRole("button", { name: "Hold to answer" })).toBeEnabled();
+  await expect(canvas.getByText(/the right number/)).toBeVisible();
   await expect(bench.chat.sent).toEqual([]);
   const text = canvas.getByRole("textbox", { name: "Message to Review component" });
   await userEvent.clear(text);
@@ -138,6 +129,7 @@ export const Unconfirmed: StoryObj = story(async ({ canvas, userEvent }) => {
   await bench.say("Only once.");
   await expect(await canvas.findByRole("heading", { name: "Couldn’t confirm that was sent" })).toBeVisible();
   await expect(canvas.getByRole("textbox")).toHaveAttribute("readonly");
+  await expect(canvas.getByRole("button", { name: "Hold to answer" })).toBeDisabled();
   await userEvent.click(canvas.getByRole("button", { name: "Try again" }));
   await waitFor(() => expect(canvas.queryByRole("textbox")).toBeNull());
   await expect(bench.chat.sent[1]).toEqual(bench.chat.sent[0]);
@@ -194,8 +186,9 @@ export const LastUsed: StoryObj = {
 
 export const NothingYet: StoryObj = {
   render: () => <Page path="/?view=voice" set={b => { b.chat.recent = []; }} />,
-  play: async ({ canvas }) => {
-    await expect(await canvas.findByRole("link", { name: "Start one in Conversations" })).toBeVisible();
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("link", { name: "Start one" }));
+    await expect(await canvas.findByRole("button", { name: "Create conversation" })).toBeVisible();
   },
 };
 
@@ -226,3 +219,54 @@ export const FromAConversation: StoryObj = {
     await expect(await canvas.findByRole("link", { name: "Voice" })).toHaveAttribute("href", "/?view=voice&chat=7");
   },
 };
+
+// By touch: the list, a choice, and a new one.
+export const Switching: StoryObj = story(async ({ canvas, userEvent }) => {
+  await connected(canvas);
+  await userEvent.click(canvas.getByRole("link", { name: "Review component. Change conversation" }));
+  await expect(await canvas.findByRole("link", { name: /Slop Voice planning.*Working/ })).toBeVisible();
+  await userEvent.click(canvas.getByRole("link", { name: /Slop Voice planning/ }));
+  await expect(await canvas.findByText("Now in Slop Voice planning. Still working.")).toBeVisible();
+  await expect(bench.announced).toEqual(["Now in Slop Voice planning. Still working."]);
+  await userEvent.click(canvas.getByRole("link", { name: "Slop Voice planning. Change conversation" }));
+  await userEvent.click(await canvas.findByRole("button", { name: "New conversation" }));
+  await expect(await canvas.findByText(/^New conversation: Voice chat, /)).toBeVisible();
+}, others);
+
+const which: StoryObj["play"] = async ({ canvas }) => {
+  await connected(canvas);
+  await bench.say("Switch to the slop chat.");
+  await expect(await canvas.findByRole("heading", { name: "Which conversation?" })).toHaveFocus();
+  await expect(canvas.getByRole("button", { name: /^Slop Factory review/ })).toBeVisible();
+};
+export const Which: StoryObj = story(async context => {
+  await which(context);
+  const { canvas, userEvent } = context;
+  await userEvent.click(canvas.getByRole("button", { name: /^Slop Voice planning/ }));
+  await expect(await canvas.findByText(/^Now in Slop Voice planning/)).toBeVisible();
+}, others);
+export const MobileWhich: StoryObj = { ...story(which, others), globals: phone };
+export const MobileDarkWhich: StoryObj = { render: () => <Page dark set={others} />, play: which, globals: phone };
+
+export const NoneByThatName: StoryObj = story(async ({ canvas, userEvent }) => {
+  await connected(canvas);
+  await bench.say("Switch to the invoices chat.");
+  await expect(await canvas.findByRole("heading", { name: "No conversation is called “invoices”" })).toBeVisible();
+  await userEvent.click(canvas.getByRole("button", { name: "Send as a message" }));
+  await waitFor(() => expect(bench.chat.sent.map(p => p.text)).toEqual(["Switch to the invoices chat."]));
+}, others);
+
+export const DoubtfulCommand: StoryObj = story(async ({ canvas, userEvent }) => {
+  await connected(canvas);
+  await bench.say("New chat for ticket 3.", [{ words: "3", reason: "unclear" }]);
+  await expect(await canvas.findByRole("list", { name: "Tickets named" })).toHaveTextContent("#3 Review sample component 3");
+  await userEvent.click(canvas.getByRole("button", { name: "Go ahead" }));
+  await waitFor(() => expect(bench.chat.created).toMatchObject([{ title: "Ticket #3" }]));
+});
+
+export const NoneForATicket: StoryObj = story(async ({ canvas, userEvent }) => {
+  await connected(canvas);
+  await bench.say("Open the chat for ticket 7.");
+  await userEvent.click(await canvas.findByRole("button", { name: "Start" }));
+  await waitFor(() => expect(bench.chat.created).toMatchObject([{ title: "Ticket #7" }]));
+});

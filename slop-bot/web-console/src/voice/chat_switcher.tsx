@@ -1,0 +1,76 @@
+import { useState } from "react";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { Link } from "@slop-factory/router";
+import Button from "@slop-factory/ui/button";
+import { ArrowLeft, Plus } from "lucide-react";
+import type { Ticket } from "../../../webapi/gen/slopbot/web/v1/web_pb";
+import { chatOptions } from "../chat_api";
+import { NewChat } from "../new_chat";
+import { When } from "../work";
+import { CommandCard } from "./command_card";
+import type { ChatState } from "./voice_chat";
+import type { DeskState, VoiceDesk } from "./voice_desk";
+import { scopeName } from "./wording";
+import "../chat.scss";
+
+function Back({ chat }: { chat?: string }) {
+  return <Link className="voice-link" to="/" search={{ view: "voice", chat }} activeOptions={{ exact: true }}><ArrowLeft aria-hidden size={17} />Back to talking</Link>;
+}
+
+const marks = { waiting: "Waiting for your answer", working: "Working", new: "New since you left" };
+
+function Entry({ desk, chat, selected }: { desk: VoiceDesk; chat: ChatState; selected: boolean }) {
+  const news = desk.news(chat);
+  return (
+    <Link to="/" search={{ view: "voice", chat: chat.id }} aria-current={selected ? "true" : undefined} onClick={() => desk.unlock()}>
+      <strong>{chat.title}</strong>
+      <small>{scopeName(chat.scope)} · <When at={chat.activity} />{news && <> · <b>{marks[news]}</b></>}</small>
+    </Link>
+  );
+}
+
+// The chats to talk to, the last used first. Choosing one leaves the others
+// at work.
+export function ChatSwitcher({ desk, selected, state }: { desk: VoiceDesk; selected: string; state: DeskState }) {
+  const { command, seeking } = state;
+  const [search, setSearch] = useState("");
+  const { data, isError, isPending, isFetching, hasNextPage, fetchNextPage, refetch } = useInfiniteQuery({
+    queryKey: ["voice-chats", search], gcTime: 0, initialPageParam: "",
+    queryFn: ({ signal, pageParam }) => desk.chats.list({ recent: true, search, page: pageParam }, signal),
+    getNextPageParam: page => page.next,
+  });
+  const chats = data?.pages.flatMap(page => page.chats) ?? [];
+  return (
+    <div className="chat"><div className="chat-form voice-chats">
+      <Back chat={selected} />
+      <h2>Conversations</h2>
+      <div className="chat-actions">
+        <Button variant="primary" disabled={seeking} onClick={() => { desk.unlock(); desk.switchboard.create(); }}>
+          <Plus aria-hidden size={17} />{seeking ? "Starting…" : "New conversation"}
+        </Button>
+        <Link className="voice-link" to="/" search={{ view: "voice", chat: selected, panel: "new" }}>More options</Link>
+      </div>
+      <output>{state.announcement}</output>
+      {command?.ask.kind === "unconfirmed" && <CommandCard key={command.key} question={command} board={desk.switchboard} unlock={() => desk.unlock()} />}
+      <label>Search titles and messages
+        <input type="search" value={search} maxLength={1024} onChange={event => setSearch(event.target.value)} />
+      </label>
+      {isError && <p role="alert">Couldn’t load the conversations. <Button onClick={() => void refetch()}>Retry</Button></p>}
+      {isPending && <output>Searching…</output>}
+      {data && !chats.length && <p>No conversations found.</p>}
+      {chats.map(chat => <Entry key={chat.id} desk={desk} chat={chat} selected={chat.id === selected} />)}
+      {hasNextPage && <Button disabled={isFetching} onClick={() => void fetchNextPage()}>More conversations</Button>}
+    </div></div>
+  );
+}
+
+export function NewVoiceChat({ tickets, chat }: { tickets: Ticket[]; chat?: string }) {
+  const { data, isError, refetch } = useQuery(chatOptions);
+  return (
+    <div className="chat"><div className="voice-chats">
+      <Back chat={chat} />
+      {isError && <p role="alert">Couldn’t load the options. <Button onClick={() => void refetch()}>Retry</Button></p>}
+      {data && <NewChat options={data} tickets={tickets} view="voice" />}
+    </div></div>
+  );
+}

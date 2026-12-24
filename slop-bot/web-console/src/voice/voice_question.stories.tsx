@@ -11,9 +11,10 @@ const chat = { id: "7", title: "Review component" };
 
 function Asked({ question }: { question: Partial<Question> }) {
   const [cache] = useState(fixtureCache);
+  const [text, revise] = useState(question.text ?? "Merge ticket 3.");
   return (
     <QueryClientProvider client={cache}>
-      <VoiceQuestion question={{ key: 1, chat, text: "Merge ticket 3.", doubts: [], why: "doubts", ...question }} answer={answer} forget={forget} />
+      <VoiceQuestion question={{ key: 1, chat, doubts: [], why: "doubts", aloud: false, ...question, text }} revise={revise} answer={answer} forget={forget} />
     </QueryClientProvider>
   );
 }
