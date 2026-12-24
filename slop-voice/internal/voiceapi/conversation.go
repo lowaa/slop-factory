@@ -6,7 +6,6 @@ import (
 	"io"
 	"log/slog"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/lowaa/go-server-kit/web/rpc"
@@ -64,8 +63,6 @@ type conversation struct {
 	playbacks *playbacks
 
 	interruptions *interruptions
-	// hearing is what the client chose for the next utterance, or nil.
-	hearing atomic.Pointer[session.Choice]
 }
 
 func newConversation(a *API, w wire) *conversation {
@@ -266,8 +263,7 @@ func (c *conversation) setListening(m *pb.SetListening) error {
 	if !summary.Names(names) {
 		return errBadMessage
 	}
-	c.hearing.Store(&session.Choice{Profile: m.GetProfile(), Consents: m.GetConsents(), Names: names})
-	return nil
+	return tooFast(c.listener.Choose(&session.Choice{Profile: m.GetProfile(), Consents: m.GetConsents(), Names: names}))
 }
 
 func understood(s *pb.Start) bool {
@@ -303,7 +299,6 @@ func (c *conversation) listen(mode listening.Mode) {
 		Backlog: 2 * c.limits.Ahead,
 		Events:  &heard{c: c, dictation: mode == listening.Dictation},
 		Bar:     c.bar,
-		Choice:  c.hearing.Load,
 	})
 	c.work.Go(func() { c.listener.Run(c.ctx) })
 }
