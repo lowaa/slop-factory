@@ -585,7 +585,7 @@ func (m *Manager) deleteBranches(ctx context.Context, op *repoOp, branches []bra
 	var errs []error
 	for _, b := range branches {
 		if at, ok := checkedOut[b.ref]; ok {
-			errs = append(errs, fmt.Errorf("worktree: not deleting %s: it is checked out at %s", b.ref, at))
+			errs = append(errs, fmt.Errorf("worktree: not deleting %s: it is checked out at %s", b.ref, m.holderDescription(at)))
 			continue
 		}
 		if _, err := m.git.Run(ctx, op.repo, "update-ref", "--no-deref", "-d", b.ref, b.oid); err != nil {
