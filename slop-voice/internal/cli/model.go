@@ -85,7 +85,7 @@ func (m *modelCommands) each(c *cobra.Command, names []string, do operation) (*m
 			r := &result{Model: o.Model, Result: did[o.Result]}
 			said := r.Result
 			if o.Err != nil {
-				r.Error = advise(o.Model, o.Err)
+				r.Result, r.Error = did[manage.Failed], advise(o.Model, o.Err)
 				said = r.Error
 			}
 			results = append(results, r)

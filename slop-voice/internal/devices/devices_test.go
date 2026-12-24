@@ -46,6 +46,16 @@ var (
 	large = card{"card1", "0000:03:00.0", "0x1002", "17095983104", "renderD128"}
 )
 
+func TestMemoryInUse(t *testing.T) {
+	t.Parallel()
+	f := sysfs(t, large)
+	require.NoError(t, os.WriteFile(filepath.Join(f.Sys, "devices", large.address, "mem_info_vram_used"), []byte("1048576\n"), 0o600))
+	cards, err := f.Cards()
+	require.NoError(t, err)
+	require.NotNil(t, cards[0].InUse)
+	assert.Equal(t, int64(1048576), *cards[0].InUse)
+}
+
 func TestCards(t *testing.T) {
 	t.Parallel()
 	cards, err := sysfs(t, small, large,

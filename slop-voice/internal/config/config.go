@@ -262,16 +262,17 @@ func Load(src *Source) (*Config, error) {
 	return Parse(raw, src)
 }
 
-// Parse is Load on bytes. It reports every problem it finds, not the first.
+// Parse is Load on bytes. It reports every problem it finds, not the first,
+// as an *InvalidError.
 func Parse(raw []byte, src *Source) (*Config, error) {
 	c := &Config{}
 	if err := decodeStrict(raw, c); err != nil {
-		return nil, fmt.Errorf("config: %w", err)
+		return nil, unreadable(err)
 	}
 	v := &validation{c: c, src: src}
 	v.run()
-	if err := errors.Join(v.problems...); err != nil {
-		return nil, fmt.Errorf("config: %w", err)
+	if len(v.problems) > 0 {
+		return nil, invalid(v.problems)
 	}
 	return c, nil
 }

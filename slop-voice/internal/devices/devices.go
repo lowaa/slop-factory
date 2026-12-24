@@ -33,6 +33,9 @@ type Card struct {
 	ID string `json:"id"`
 	// Memory is in bytes, 0 where the driver doesn't say.
 	Memory int64 `json:"memory"`
+	// InUse is how much of it anything is using, nil where the driver
+	// doesn't say.
+	InUse *int64 `json:"-"`
 }
 
 // Finder reads the cards from the kernel.
@@ -92,7 +95,10 @@ func read(dir string) *Card {
 	if c.Vendor == "" {
 		c.Vendor = "unknown"
 	}
-	c.Memory, _ = strconv.ParseInt(value(at, "mem_info_vram_total"), 10, 64) // only amdgpu has it
+	c.Memory, _ = strconv.ParseInt(value(at, "mem_info_vram_total"), 10, 64) // only amdgpu has these
+	if n, err := strconv.ParseInt(value(at, "mem_info_vram_used"), 10, 64); err == nil {
+		c.InUse = &n
+	}
 	return c
 }
 

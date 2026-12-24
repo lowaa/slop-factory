@@ -62,7 +62,7 @@ const (
 	Uncatalogued Result = "uncatalogued"
 	Intact       Result = "intact"
 	Removed      Result = "removed"
-	// Failed comes with the Outcome's Err.
+	// Failed comes with the Outcome's Err. A LeftoverError isn't a failure.
 	Failed Result = "failed"
 )
 
@@ -128,7 +128,8 @@ func (m *Models) each(ctx context.Context, cfg *config.Config, r *Request, names
 	report := &Report{Config: cfg, Names: names}
 	for _, name := range names {
 		done, err := do(name)
-		if err != nil {
+		var leftover *LeftoverError
+		if err != nil && !errors.As(err, &leftover) {
 			done = Failed
 		}
 		o := &Outcome{Model: name, Result: done, Err: err}
@@ -168,7 +169,7 @@ func (m *Models) fetch(ctx context.Context, r *Request, model *config.Model, don
 		return "", err
 	}
 	if err := m.store.Prune(model); err != nil {
-		return "", &LeftoverError{Err: err}
+		return done, &LeftoverError{Err: err}
 	}
 	if !fresh {
 		return Already, nil
