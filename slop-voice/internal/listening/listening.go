@@ -117,6 +117,7 @@ type Listener struct {
 	received int64
 	last     int64 // the sample after the last speech since off, or -1
 	deaf     bool
+	choice   *session.Choice // for the next utterance; nil is the selected profile
 }
 
 type action int
@@ -125,12 +126,14 @@ const (
 	hear action = iota
 	end
 	discard
+	choose
 	transcribed
 )
 
 type command struct {
 	action action
 	pcm    []byte
+	choice *session.Choice
 	// A transcript comes the same way as what the client asks, so that one is
 	// either told before a discard is answered or not at all.
 	speech *speech
@@ -173,6 +176,12 @@ func (l *Listener) End() error { return l.add(&command{action: end}) }
 
 // Discard is End, but drops what was being said.
 func (l *Listener) Discard() error { return l.add(&command{action: discard}) }
+
+// Choose is how to transcribe what is said after it. It waits its turn behind
+// the audio already here, which may be going to another machine.
+func (l *Listener) Choose(want *session.Choice) error {
+	return l.add(&command{action: choose, choice: want})
+}
 
 func (l *Listener) add(c *command) error {
 	l.mu.Lock()
@@ -248,6 +257,8 @@ func (l *Listener) Run(ctx context.Context) {
 			l.end(ctx)
 		case discard:
 			l.discard()
+		case choose:
+			l.choice = c.choice
 		case transcribed:
 			l.transcribed(c)
 		}
@@ -394,7 +405,7 @@ func (l *Listener) press() {
 }
 
 func (l *Listener) open(set *provider.Set) {
-	u, err := l.Session.Listen(set, "")
+	u, err := l.Session.Listen(set, l.choice)
 	if err != nil {
 		l.fail(err)
 		return

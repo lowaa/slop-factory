@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -101,7 +102,7 @@ func newTalk(t *testing.T) *talk {
 
 func (k *talk) listen(t *testing.T) *session.Utterance {
 	t.Helper()
-	u, err := k.session.Listen(k.service, "")
+	u, err := k.session.Listen(k.service, nil)
 	require.NoError(t, err)
 	require.NoError(t, u.Write([]byte{1, 2}))
 	return u
@@ -120,7 +121,7 @@ func heard(t *testing.T, u *session.Utterance) string {
 
 func (k *talk) says(t *testing.T) string {
 	t.Helper()
-	r, err := k.session.Speak(k.service, "", &provider.Speech{})
+	r, err := k.session.Speak(k.service, nil, &provider.Speech{})
 	require.NoError(t, err)
 	var all []byte
 	for pcm := make([]byte, 64); ; {
@@ -213,6 +214,66 @@ func TestChangingSynthesisLeavesTranscriptionLoaded(t *testing.T) {
 		}
 	}
 	assert.Equal(t, 1, k.engine.Loads("ears-a!"), "loaded once, for the whole conversation")
+}
+
+// A conversation can choose any that is offered, at once: all are loaded.
+func TestOfferedProfiles(t *testing.T) {
+	t.Parallel()
+	k := newTalk(t)
+	hears := func(profile string) string {
+		u, err := k.session.Listen(k.service, &session.Choice{Profile: profile})
+		require.NoError(t, err)
+		require.NoError(t, u.Write([]byte{1, 0}))
+		return heard(t, u)
+	}
+	k.yaml += "offered: {transcription: [b], synthesis: [remote]}\n"
+	applied, err := k.service.Reload(t.Context())
+	require.NoError(t, err)
+	var got []string
+	for _, a := range applied {
+		got = append(got, string(a.Kind)+" "+a.Profile+" "+string(a.Change))
+	}
+	assert.Equal(t, []string{
+		"transcription a kept", "transcription b loaded", "synthesis x kept", "synthesis remote loaded",
+		"speech_detection  off", "turn_detection  off", "summary  off",
+	}, got)
+	assert.Equal(t, "ears-a", hears(""))
+	assert.Equal(t, "ears-b", hears("b"))
+	assert.Equal(t, "ears-a", hears("a"))
+	assert.Equal(t, 1, k.engine.Loads("ears-a!"))
+	assert.Equal(t, 1, k.engine.Loads("ears-b!"))
+	require.ErrorIs(t, k.store.Remove("ears-b"), models.ErrInUse)
+
+	k.remote.Models = func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusUnauthorized) }
+	k.choose("b", "x")
+	k.yaml += "offered: {transcription: [a]}\n"
+	_, err = k.service.Reload(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, "ears-b", hears(""))
+	assert.Equal(t, 1, k.engine.Loads("ears-a!"), "changing which is the default loads nothing")
+	assert.Equal(t, 1, k.engine.Loads("ears-b!"))
+	k.yaml = strings.Replace(k.yaml, "{transcription: [a]}", "{synthesis: [remote]}", 1)
+	_, err = k.service.Reload(t.Context())
+	require.ErrorContains(t, err, "unauthorised", "a new one that doesn't work holds the reload up")
+	assert.Equal(t, "ears-a", hears("a"), "and what was offered still is")
+}
+
+// Voice is ready when the selected profiles are, whatever else is offered.
+func TestAnOfferedProfileThatIsDown(t *testing.T) {
+	t.Parallel()
+	k := newTalk(t)
+	k.yaml += "offered: {synthesis: [remote]}\n"
+	_, err := k.service.Reload(t.Context())
+	require.NoError(t, err)
+	k.remote.Models = func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusUnauthorized) }
+	assert.True(t, k.service.Readiness(t.Context()).Ready)
+	states := map[string]service.Component{}
+	for _, c := range k.service.Choices(t.Context()).Profiles {
+		states[c.Profile.Name] = c.Component
+	}
+	assert.Equal(t, map[string]service.Component{
+		"a": {State: service.Ready}, "x": {State: service.Ready}, "remote": {State: service.Failed, Reason: provider.ReasonUnauthorised},
+	}, states)
 }
 
 // Whatever is wrong, the conversation goes on with what it had.
@@ -404,9 +465,9 @@ func TestAfterTheServiceHasStopped(t *testing.T) {
 	require.NoError(t, k.service.Close())
 	_, err := u.Transcribe(t.Context())
 	require.ErrorIs(t, err, content.ErrDiscarded, "the provider is closed, so it isn't called")
-	_, err = k.session.Listen(k.service, "")
+	_, err = k.session.Listen(k.service, nil)
 	require.ErrorIs(t, err, service.ErrLoading)
-	_, err = k.session.Speak(k.service, "", &provider.Speech{})
+	_, err = k.session.Speak(k.service, nil, &provider.Speech{})
 	require.ErrorIs(t, err, service.ErrLoading)
 	_, err = k.service.Reload(t.Context())
 	require.ErrorIs(t, err, service.ErrLoading)

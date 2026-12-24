@@ -75,7 +75,7 @@ func newWatch(t *testing.T) *watch {
 // utterance has been spoken but not yet transcribed.
 func (w *watch) utterance(t *testing.T) *session.Utterance {
 	t.Helper()
-	u, err := w.session.Listen(w.set, "")
+	u, err := w.session.Listen(w.set, nil)
 	require.NoError(t, err)
 	require.NoError(t, u.Write([]byte(spokenMarker)))
 	return u
@@ -83,7 +83,7 @@ func (w *watch) utterance(t *testing.T) *session.Utterance {
 
 func (w *watch) reply(t *testing.T) *session.Reply {
 	t.Helper()
-	r, err := w.session.Speak(w.set, "", &provider.Speech{Text: content.NewText(replyMarker)})
+	r, err := w.session.Speak(w.set, nil, &provider.Speech{Text: content.NewText(replyMarker)})
 	require.NoError(t, err)
 	return r
 }

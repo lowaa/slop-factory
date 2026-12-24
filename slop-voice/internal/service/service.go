@@ -49,6 +49,20 @@ type Readiness struct {
 	Components map[config.Kind]*Component `json:"components"`
 }
 
+// Choice is a profile that conversations can use, and whether it works now.
+type Choice struct {
+	Profile *config.Profile
+	// Selected is what a conversation uses that hasn't chosen.
+	Selected bool
+	Component
+}
+
+// Choices are in the order of their kinds, the selected one of each first.
+type Choices struct {
+	Profiles []*Choice
+	Defaults *config.Defaults
+}
+
 // Options configures New.
 type Options struct {
 	Config  *config.Config
@@ -77,7 +91,7 @@ type Service struct {
 	set *provider.Set
 
 	probing  sync.Mutex // held while probing, so callers share one probe
-	last     *Readiness
+	last     []*Choice
 	lastOf   *provider.Set
 	probedAt time.Time
 }
@@ -181,60 +195,74 @@ func (s *Service) Close() error {
 
 // Readiness checks the selected providers, or answers from a check of the
 // last few seconds.
-func (s *Service) Readiness(ctx context.Context) *Readiness {
+func (s *Service) Readiness(ctx context.Context) *Readiness { return report(s.Choices(ctx).Profiles) }
+
+// Choices is what a conversation can use, checked as for Readiness.
+func (s *Service) Choices(ctx context.Context) *Choices {
 	s.probing.Lock()
 	defer s.probing.Unlock()
 	cfg, set, err := s.current()
 	if err != nil {
-		return report(cfg, func(config.Kind) *Component { return &Component{State: Loading} })
+		return &Choices{Profiles: loading(cfg), Defaults: &cfg.Defaults}
 	}
 	defer set.Release()
-	if s.lastOf == set && clock.Since(s.clock, s.probedAt) < fresh {
-		return s.last
+	if s.lastOf != set || clock.Since(s.clock, s.probedAt) >= fresh {
+		// The answer is shared, so one caller hanging up doesn't spoil it.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), probeTimeout)
+		defer cancel()
+		s.last = probe(ctx, set)
+		s.lastOf, s.probedAt = set, s.clock.Now()
 	}
-	// The answer is shared, so one caller hanging up doesn't spoil it.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), probeTimeout)
-	defer cancel()
-	s.last = report(cfg, func(kind config.Kind) *Component { return probe(ctx, set, kind) })
-	s.lastOf, s.probedAt = set, s.clock.Now()
-	return s.last
+	return &Choices{Profiles: s.last, Defaults: &cfg.Defaults}
 }
 
-// report asks about each selected kind at once. Some kinds can be left out:
-// without detection a person marks their own turns, and without a summariser
-// only what must be heard is said of a reply.
-func report(cfg *config.Config, ask func(config.Kind) *Component) *Readiness {
-	kinds := config.Kinds()
-	answers := make([]*Component, len(kinds))
-	var asking sync.WaitGroup
-	for i, kind := range kinds {
-		if cfg.SelectedName(kind) == "" {
-			answers[i] = &Component{State: Unconfigured}
-			continue
+func loading(cfg *config.Config) (all []*Choice) {
+	for _, kind := range config.Kinds() {
+		for _, p := range cfg.InUse(kind) {
+			all = append(all, &Choice{Profile: p, Selected: p == cfg.SelectedProfile(kind), Component: Component{State: Loading}})
 		}
-		asking.Go(func() { answers[i] = ask(kind) })
+	}
+	return all
+}
+
+// probe asks each of set's providers at once.
+func probe(ctx context.Context, set *provider.Set) []*Choice {
+	entries := set.Entries()
+	all := make([]*Choice, len(entries))
+	var asking sync.WaitGroup
+	for i, e := range entries {
+		c := &Choice{Profile: e.Profile, Selected: e.Profile.Name == set.Selected(e.Profile.Kind), Component: Component{State: Ready}}
+		all[i] = c
+		asking.Go(func() {
+			if err := ready(ctx, e); err != nil {
+				c.Component = Component{State: Failed, Reason: provider.ReasonOf(err)}
+			}
+		})
 	}
 	asking.Wait()
-	r := &Readiness{Ready: true, Components: make(map[config.Kind]*Component, len(kinds))}
-	for i, kind := range kinds {
-		r.Components[kind] = answers[i]
+	return all
+}
+
+// report is about the selected profiles. Some kinds can be left out: without
+// detection a person marks their own turns, and without a summariser only
+// what must be heard is said of a reply.
+func report(all []*Choice) *Readiness {
+	r := &Readiness{Ready: true, Components: map[config.Kind]*Component{}}
+	for _, kind := range config.Kinds() {
+		r.Components[kind] = &Component{State: Unconfigured}
+	}
+	for _, c := range all {
+		if c.Selected {
+			r.Components[c.Profile.Kind] = &c.Component
+		}
+	}
+	for kind, c := range r.Components {
 		optional := kind != config.Transcription && kind != config.Synthesis
-		if answers[i].State != Ready && (answers[i].State != Unconfigured || !optional) {
+		if c.State != Ready && (c.State != Unconfigured || !optional) {
 			r.Ready = false
 		}
 	}
 	return r
-}
-
-func probe(ctx context.Context, set *provider.Set, kind config.Kind) *Component {
-	e, err := set.Entry(kind, "")
-	if err == nil {
-		err = ready(ctx, e)
-	}
-	if err != nil {
-		return &Component{State: Failed, Reason: provider.ReasonOf(err)}
-	}
-	return &Component{State: Ready}
 }
 
 // ready is why e can't work now, or nil.

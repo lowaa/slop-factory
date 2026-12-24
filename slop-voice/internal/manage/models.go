@@ -49,13 +49,13 @@ func Strings(refs []*ProfileRef) []string {
 	return all
 }
 
-// SelectedError is a model that the configuration selects.
+// SelectedError is a model that the configuration selects or offers.
 type SelectedError struct {
 	By []*ProfileRef
 }
 
 func (e *SelectedError) Error() string {
-	return fmt.Sprintf("selected by %s: select another, or none, first", Join(e.By))
+	return fmt.Sprintf("used by %s: take that out of selected and offered first", Join(e.By))
 }
 
 // LeftoverError means that a version which has been replaced couldn't be
@@ -261,7 +261,7 @@ func (m *Models) Update(ctx context.Context, r *Request) (*Report, error) {
 	}), nil
 }
 
-// Remove deletes models that the config doesn't select and no service uses.
+// Remove deletes models that the config doesn't use and no service does.
 func (m *Models) Remove(ctx context.Context, r *Request) (*Report, error) {
 	cfg, err := m.settings()
 	if err != nil {
@@ -320,13 +320,13 @@ func find(cfg *config.Config, name string) (*config.Model, error) {
 	return nil, ErrUnknownModel
 }
 
-// Users are the profiles that have model: only the selected ones, or all.
-func Users(cfg *config.Config, model string, selected bool) []*ProfileRef {
+// Users are the profiles that have model: only those in use, or all.
+func Users(cfg *config.Config, model string, inUse bool) []*ProfileRef {
 	var found []*ProfileRef
 	for _, kind := range config.Kinds() {
 		for _, name := range slices.Sorted(maps.Keys(cfg.Profiles(kind))) {
 			p := cfg.Profiles(kind)[name]
-			if p.Model == model && p.Endpoint.Host() == "" && (!selected || cfg.SelectedName(kind) == name) {
+			if p.Model == model && p.Endpoint.Host() == "" && (!inUse || slices.Contains(cfg.InUse(kind), p)) {
 				found = append(found, &ProfileRef{Kind: kind, Name: name})
 			}
 		}

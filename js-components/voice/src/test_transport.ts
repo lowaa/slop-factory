@@ -1,6 +1,7 @@
 import type { Player } from "./player.ts";
 import { PushQueue } from "./push_queue.ts";
 import {
+  type Choices,
   type ClientMessage,
   type Mode,
   type OpenReason,
@@ -68,6 +69,10 @@ export class TestTransport implements VoiceTransport {
     const stream = new TestStream(mode, reason, signal);
     this.streams.push(stream);
     return stream;
+  }
+
+  choices(): Promise<Choices> {
+    return Promise.resolve({ choices: [], defaults: { options: {} } });
   }
 
   readiness(): Promise<Readiness> {

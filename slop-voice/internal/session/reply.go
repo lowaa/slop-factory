@@ -18,11 +18,10 @@ type Reply struct {
 	cancel context.CancelFunc
 }
 
-// Speak starts saying speech with the profile called name, or the selected
-// one for "". It keeps to from's set of this moment until all of it is
-// synthesised. A blank voice is the profile's default; one it doesn't list
-// is refused.
-func (s *Session) Speak(from provider.Source, name string, speech *provider.Speech) (_ *Reply, err error) {
+// Speak starts saying speech with the profile that want chooses. It keeps to
+// from's set of this moment until all of it is synthesised. A blank voice is
+// the profile's default; one it doesn't list is refused.
+func (s *Session) Speak(from provider.Source, want *Choice, speech *provider.Speech) (_ *Reply, err error) {
 	set, err := from.Acquire()
 	if err != nil {
 		return nil, err
@@ -32,9 +31,13 @@ func (s *Session) Speak(from provider.Source, name string, speech *provider.Spee
 			set.Release()
 		}
 	}()
-	with, profile, err := set.Synthesiser(name)
+	want = want.orDefault()
+	with, profile, err := set.Synthesiser(want.Profile)
 	if err != nil {
 		return nil, err
+	}
+	if !profile.Agreed(want.Consents) {
+		return nil, provider.ErrConsent
 	}
 	say := *speech
 	if say.Voice, err = voice(profile, say.Voice); err != nil {
@@ -66,10 +69,8 @@ func (s *Session) Speak(from provider.Source, name string, speech *provider.Spee
 	return r, nil
 }
 
-const slowest, fastest = 0.5, 2
-
 func check(s *provider.Speech) error {
-	if s.Rate != 0 && !(s.Rate >= slowest && s.Rate <= fastest) { // so that NaN is refused
+	if s.Rate != 0 && !(s.Rate >= config.SlowestRate && s.Rate <= config.FastestRate) { // so that NaN is refused
 		return ErrRate
 	}
 	if pronounce.Entries(s.Pronunciations).Check() != nil {

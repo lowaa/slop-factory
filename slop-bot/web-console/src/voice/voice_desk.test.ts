@@ -598,9 +598,9 @@ describe("hands-free", () => {
 
   it("tells Slop Voice how readily to be interrupted, then and later", async () => {
     await b.enter();
-    b.desk.setSensitivity("low");
+    b.desk.personalise({ sensitivity: "low" });
     await b.handsFree();
-    b.desk.setSensitivity("off");
+    b.desk.personalise({ sensitivity: "off" });
     expect(b.stream.sent.flatMap(m => m.kind === "set_sensitivity" ? [m.sensitivity] : [])).toEqual(["low", "off"]);
   });
 

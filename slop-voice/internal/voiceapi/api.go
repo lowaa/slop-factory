@@ -60,6 +60,7 @@ var wireErrors = rpc.NewErrors(
 type Voice interface {
 	provider.Source
 	Readiness(ctx context.Context) *service.Readiness
+	Choices(ctx context.Context) *service.Choices
 }
 
 // Limits bound a stream.

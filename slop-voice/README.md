@@ -65,13 +65,15 @@ optional: without detection, voice is push-to-talk only.
 
 | Key | Default | |
 | --- | --- | --- |
-| `local_only` | `true` | refuse a selected profile that sends data off this machine |
+| `local_only` | `true` | refuse a selected or offered profile that sends data off this machine |
 | `listen` | `127.0.0.1:7440` | the IP address and port. `0.0.0.0:7440` is every address of this machine |
 | `allowed_origins` | none | the addresses Console is opened at, exactly. No other page can use voice |
 | `secret_file` | none: no secret | a file with a secret that every request must then carry |
 | `admin_secret_file` | none: off | a file with the key to [administer it from Console](docs/administration.md), of at least 32 characters |
 | `log_level` | `info` | `debug`, `info`, `warn` or `error` |
 | `selected.<kind>` | none: off | the profile to use |
+| `offered.transcription`, `offered.synthesis` | none | more profiles, which [a conversation can choose](#what-a-conversation-can-choose) |
+| `defaults` | none | [how a new conversation is spoken](#how-a-new-conversation-starts) |
 | `vocabulary` | none | up to 100 names and terms that transcription should expect, such as `[Slop Voice, Tailscale]`. An endpoint is sent them with the audio |
 | `models.<name>` | none | a model of your own to install: see [Add a model](#add-a-model) |
 
@@ -116,6 +118,55 @@ It gets no tools, extensions, project files or logins of yours, saves no
 session, and works in an empty directory with a configuration of its own. It
 reaches the model only through a relay inside Slop Voice, which adds the key
 and refuses a request that offers the model a tool.
+
+## What a conversation can choose
+
+Console lets each conversation choose how it is transcribed and how it is
+spoken, each on its own. List what it can choose from besides what is
+selected:
+
+```yaml
+selected:
+  transcription: whisper
+  synthesis: kokoro
+offered:
+  synthesis: [cloud-voice, studio]
+```
+
+- What is offered is loaded with what is selected, so that a change is
+  immediate. Local models take up memory all that time, and a reload has less
+  room for new ones beside them.
+- A conversation that hasn't chosen uses what is selected. One whose choice is
+  down, or no longer offered, is told so. Nothing stands in for it.
+- Console is told each profile's name, model, voices, readiness and, if data
+  leaves this machine, the host it goes to. It is never told a key, the name of
+  a key's file or the rest of an endpoint's address.
+
+**Before anything leaves this machine**, the user must agree in Console to the
+host and to what is sent. Slop Voice itself refuses a request that doesn't
+carry that agreement, for the summariser and for what is `selected` as much as
+for what is offered. Pointing the profile at another host asks again. This tells the
+user where their words go. It isn't a lock: whoever can use Slop Voice can
+agree, and use what you offer at your cost.
+
+### How a new conversation starts
+
+Console keeps each conversation's choices in the browser. `defaults` is what
+they are before anyone changes them. All are optional:
+
+```yaml
+defaults:
+  preset: concise           # these four: see the options below
+  verbosity: normal
+  tone: neutral
+  code: cue
+  rate: 1.1                 # 0.5 to 2
+  progress: some            # milestones: all, some, or important for none
+  sensitivity: normal       # to being talked over: off, low, normal, high
+  quiet_hours: 22:00-07:00  # by the listener's own clock
+```
+
+A `voice` isn't among them: it is the first of the profile's `voices`.
 
 ## What is said of a reply
 
@@ -384,7 +435,8 @@ slop-voice model devices             # graphics cards
 - `update` puts the new version beside the old one. The service changes over
   at the next reload or restart. The old version is deleted once nothing uses
   it, by the next `update` or `install`.
-- `remove` refuses a model that the config selects or the service has loaded.
+- `remove` refuses a model that the config selects or offers, or that the
+  service has loaded.
 - To repair a damaged model, install it again.
 - Only `install` and `update` download anything, here or over the
   [administration API](docs/administration.md); the service never does by itself.
@@ -460,11 +512,12 @@ Intel's open drivers. With a driver that doesn't tell, such as NVIDIA's own,
 ## What leaves this machine
 
 Nothing, unless you say so twice: `local_only: false`, and
-`sends_off_host: true` on the profile. Without both, a selected profile whose
+`sends_off_host: true` on the profile. Without both, a selected or offered profile whose
 endpoint is another machine, one on your own network included, stops the
-service from starting. A profile that is only listed sends nothing, so it
+service from starting. A profile that is neither sends nothing, so it
 doesn't matter.
 
+- The user must [agree in Console](#what-a-conversation-can-choose) as well.
 - A local profile's connections are checked again as they are made, so a name
   that turns out to lead elsewhere is refused.
 - Redirects aren't followed, and proxy settings in the environment are

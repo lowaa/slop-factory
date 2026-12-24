@@ -40,6 +40,12 @@ func (e *engine) Transcribe(ctx context.Context, b *provider.Recording) (*provid
 	text, err := e.transcribe(ctx, b.Audio)
 	return &provider.Transcription{Text: text}, err
 }
+
+// Summarise repeats what it is given.
+func (*engine) Summarise(_ context.Context, p *provider.Prompt) (content.Text, error) {
+	return p.Text, nil
+}
+
 func (e *engine) Synthesise(ctx context.Context, s *provider.Speech, out provider.Sink) error {
 	return e.synthesise(ctx, s, out)
 }
@@ -50,6 +56,24 @@ func (*engine) EndOfTurn(_ context.Context, b *content.Buffer) (bool, error) {
 }
 
 func (*engine) Detect(content.Format) (provider.SpeechStream, error) { return loudness{}, nil }
+
+// named is an engine that says, unless it is scripted, which profile it is
+// for and what names it was given.
+type named struct {
+	*engine
+	profile string
+}
+
+func (n *named) Transcribe(ctx context.Context, r *provider.Recording) (*provider.Transcription, error) {
+	if n.transcribe != nil {
+		return n.engine.Transcribe(ctx, r)
+	}
+	var names []string
+	for _, v := range r.Vocabulary {
+		names = append(names, v.Reveal())
+	}
+	return &provider.Transcription{Text: content.NewText(n.profile + ":" + strings.Join(names, ","))}, nil
+}
 
 // loudness hears speech in whatever isn't silent, 10 ms at a time.
 type loudness struct{}
@@ -75,6 +99,7 @@ func (f *fixedSet) Acquire() (*provider.Set, error) {
 	return f.set.Acquire()
 }
 func (*fixedSet) Readiness(context.Context) *service.Readiness { return nil }
+func (*fixedSet) Choices(context.Context) *service.Choices     { return nil }
 
 type prepareFunc func(context.Context, *summary.Source) (content.Text, error)
 
@@ -146,14 +171,22 @@ func newTalk(t *testing.T) *talk {
 }
 
 func (k *talk) configure(yaml string) {
-	r := provider.Registry{"e": {
-		Info: config.AdapterInfo{Kinds: config.Kinds(), Local: true},
-		New:  func(context.Context, *config.Profile) (provider.Provider, error) { return k.engine, nil },
-	}}
+	r := registry(k.engine)
 	c, err := config.Parse([]byte(yaml), &config.Source{Adapters: r.Infos()})
 	require.NoError(k.t, err)
 	k.voice.set, err = (&provider.Builder{Registry: r}).Build(k.t.Context(), c, nil)
 	require.NoError(k.t, err)
+}
+
+// registry has e at work on this machine, and as if it were on another.
+func registry(e *engine) provider.Registry {
+	build := func(_ context.Context, p *config.Profile) (provider.Provider, error) {
+		return &named{engine: e, profile: p.Name}, nil
+	}
+	return provider.Registry{
+		"e":   {Info: config.AdapterInfo{Kinds: config.Kinds(), Local: true, Pronounces: true}, New: build},
+		"far": {Info: config.AdapterInfo{Kinds: config.Kinds()}, New: build},
+	}
 }
 
 // open runs the conversation, started unless raw.

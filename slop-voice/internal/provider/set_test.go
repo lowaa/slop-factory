@@ -98,7 +98,7 @@ func TestASetHasTheSelectedProfiles(t *testing.T) {
 	// Never answered with the selected one instead.
 	for _, name := range []string{"spare", "nobody"} {
 		_, _, err = set.Transcriber(name)
-		require.ErrorIs(t, err, provider.ErrNoProfile)
+		require.ErrorIs(t, err, provider.ErrNotOffered)
 	}
 	require.NoError(t, set.Close())
 	for _, e := range f.built {

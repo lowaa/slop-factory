@@ -335,11 +335,16 @@ func (a *app) configCheck() *cobra.Command {
 				c.Printf("allowed_origins: %s\n", o)
 			}
 			for _, kind := range config.Kinds() {
-				uses := "off"
-				if p := cfg.SelectedProfile(kind); p != nil {
-					uses = p.Describe()
+				if cfg.SelectedProfile(kind) == nil {
+					c.Printf("%s: off\n", kind)
 				}
-				c.Printf("%s: %s\n", kind, uses)
+				for i, p := range cfg.InUse(kind) {
+					offered := ""
+					if i > 0 {
+						offered = "also offered, "
+					}
+					c.Printf("%s: %s%s\n", kind, offered, p.Describe())
+				}
 			}
 			return nil
 		},
