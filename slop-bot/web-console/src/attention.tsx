@@ -6,6 +6,9 @@ import Button from "@slop-factory/ui/button";
 import { type Agent, type AttentionItem, type GetDashboardResponse as Snapshot, type MessageLink, type Question, type Ticket } from "../../webapi/gen/slopbot/web/v1/web_pb";
 import { client, management, ticketDetail } from "./queries";
 import { CommandFeedback } from "./commands";
+import { Command } from "./command_form";
+import { DependentsChoice, Waiting } from "./dependents";
+import { decision, undecided } from "./dependents_decision";
 import { useAction } from "./use_action";
 import { TicketLink, When } from "./work";
 import { attentionCount, unreadCount } from "./attention_items";
@@ -278,6 +281,25 @@ function PutOffItem({ item, tickets }: ItemProps) {
   return ticket && <PutOff ticket={ticket} />;
 }
 
+// A cancelled ticket still blocks, on purpose or not: only the user can say it
+// no longer should. The queue has no ended tickets, so it is read on its own.
+function CancelledBlockerItem({ item: { ticket: id, text, dependents } }: ItemProps) {
+  const detail = useQuery(ticketDetail(id));
+  const version = detail.data?.ticket?.version;
+  return (
+    <section>
+      <h3>Cancelled, but still waited on</h3>
+      <TicketLink id={id} item={"cancelled-" + id}>{text}</TicketLink>
+      <p>These can’t start until this is settled: <Waiting ids={dependents} /></p>
+      {detail.isError && <p role="alert">Ticket unavailable. <Button onClick={() => void detail.refetch()}>Retry</Button></p>}
+      {version && <Command label="Settle" name={"settle/" + id} initial={undecided} revision={dependents.join()} submit="Apply"
+        run={value => management.editTicket({ id, version, status: "cancelled", dependents: decision(value, dependents) }, timeout)}>
+        {(value, set) => <DependentsChoice settling waiting={dependents} value={value} update={set} />}
+      </Command>}
+    </section>
+  );
+}
+
 // The page can't fix the machine, and doctor's fixes are commands to run.
 function DoctorItem({ item }: ItemProps) {
   return (
@@ -292,7 +314,7 @@ function DoctorItem({ item }: ItemProps) {
 
 const items: Record<string, (props: ItemProps) => ReactNode> = {
   question: AskItem, permission: AskItem, discussion: DiscussionItem, merge: MergeItem,
-  stalled: StalledItem, unassigned: UnassignedItem, doctor: DoctorItem, message: MessageItem, put_off: PutOffItem,
+  stalled: StalledItem, unassigned: UnassignedItem, cancelled_blocker: CancelledBlockerItem, doctor: DoctorItem, message: MessageItem, put_off: PutOffItem,
 };
 
 function Item(props: ItemProps) {

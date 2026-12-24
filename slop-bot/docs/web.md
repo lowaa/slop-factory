@@ -892,7 +892,9 @@ starts. Assignment to `me` schedules the ticket. Leave the assignee empty
 to keep it off the scheduler. Repository order matters on GitHub, where
 the first repository owns the issue. **Team workflow** chooses whether this
 ticket is in or out of the chart, overriding the default for new tickets the
-user files; a ticket keeps that choice. A cancelled blocker still blocks.
+user files; a ticket keeps that choice. A cancelled blocker still blocks, so
+changing a ticket's status to cancelled asks [what the tickets that wait on
+it do](concepts.md#cancelling-a-ticket-others-wait-on), as the Kanban does.
 **Needs** says [what a host must provide](concepts.md#where-a-ticket-runs).
 Use **Hand over agent** to change a live run. The daemon checks plan
 limits, stops the outgoing worker and keeps its worktrees for the successor.

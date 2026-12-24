@@ -844,8 +844,9 @@ func (x *Attention) GetPutOff() []*AttentionItem {
 type AttentionItem struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// question, permission, discussion, merge, stalled, unassigned (an
-	// agent-filed ticket no one has taken) or doctor (a failing check of the
-	// machine); message among the unread, and put_off among those put off.
+	// agent-filed ticket no one has taken), cancelled_blocker (a cancelled
+	// ticket that unfinished ones still wait on) or doctor (a failing check of
+	// the machine); message among the unread, and put_off among those put off.
 	Kind       string  `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
 	Count      int64   `protobuf:"varint,2,opt,name=count,proto3" json:"count,omitempty"`
 	Agent      string  `protobuf:"bytes,3,opt,name=agent,proto3" json:"agent,omitempty"`
@@ -853,8 +854,11 @@ type AttentionItem struct {
 	Ask        int64   `protobuf:"varint,5,opt,name=ask,proto3" json:"ask,omitempty"`
 	MessageIds []int64 `protobuf:"varint,6,rep,packed,name=message_ids,json=messageIds,proto3" json:"message_ids,omitempty"`
 	// A doctor item's failing check and what is wrong, which no list has.
-	Check         string `protobuf:"bytes,7,opt,name=check,proto3" json:"check,omitempty"`
-	Text          string `protobuf:"bytes,8,opt,name=text,proto3" json:"text,omitempty"`
+	Check string `protobuf:"bytes,7,opt,name=check,proto3" json:"check,omitempty"`
+	// Also a cancelled blocker's title: the queue has no ended tickets.
+	Text string `protobuf:"bytes,8,opt,name=text,proto3" json:"text,omitempty"`
+	// The unfinished tickets that wait on a cancelled blocker.
+	Dependents    []string `protobuf:"bytes,9,rep,name=dependents,proto3" json:"dependents,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -943,6 +947,13 @@ func (x *AttentionItem) GetText() string {
 		return x.Text
 	}
 	return ""
+}
+
+func (x *AttentionItem) GetDependents() []string {
+	if x != nil {
+		return x.Dependents
+	}
+	return nil
 }
 
 type Repository struct {
@@ -4667,7 +4678,7 @@ const file_slopbot_web_v1_web_proto_rawDesc = "" +
 	"\x05items\x18\x02 \x03(\v2\x1d.slopbot.web.v1.AttentionItemR\x05items\x12!\n" +
 	"\funread_count\x18\x03 \x01(\x03R\vunreadCount\x125\n" +
 	"\x06unread\x18\x04 \x03(\v2\x1d.slopbot.web.v1.AttentionItemR\x06unread\x126\n" +
-	"\aput_off\x18\x05 \x03(\v2\x1d.slopbot.web.v1.AttentionItemR\x06putOff\"\xc4\x01\n" +
+	"\aput_off\x18\x05 \x03(\v2\x1d.slopbot.web.v1.AttentionItemR\x06putOff\"\xe4\x01\n" +
 	"\rAttentionItem\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x14\n" +
 	"\x05count\x18\x02 \x01(\x03R\x05count\x12\x14\n" +
@@ -4677,7 +4688,10 @@ const file_slopbot_web_v1_web_proto_rawDesc = "" +
 	"\vmessage_ids\x18\x06 \x03(\x03R\n" +
 	"messageIds\x12\x14\n" +
 	"\x05check\x18\a \x01(\tR\x05check\x12\x12\n" +
-	"\x04text\x18\b \x01(\tR\x04text\"\xa5\x01\n" +
+	"\x04text\x18\b \x01(\tR\x04text\x12\x1e\n" +
+	"\n" +
+	"dependents\x18\t \x03(\tR\n" +
+	"dependents\"\xa5\x01\n" +
 	"\n" +
 	"Repository\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12!\n" +

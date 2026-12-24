@@ -127,6 +127,15 @@ knows a PR for the ticket or commits on its branch.
 The API equivalent is the `ReviewDecision` RPC with `{"id": "...", "action":
 "approve" | "request-changes", "comment": "...", "reviewed": {pr: commit}}`.
 
+For a child ticket whose parent epic is shared as a GitHub issue, `review
+submit` also checks each open submitted PR's body and closing issue references
+before moving the ticket to `in_review`: a PR in the parent issue's own
+project must say `Part of #N` (or `Part of owner/repo#N`), and every PR must
+not have the parent among GitHub's closing issues (which includes a negated
+"do not close #N"). Already-merged PRs are skipped. On failure it refuses
+with the parent issue and how to fix the body, leaving the ticket with the
+dev; if the forge couldn't be read it asks the agent to try submitting again.
+
 Humans and agents can also use the CLI or the stdio MCP server:
 
 ```sh
@@ -139,6 +148,10 @@ names those children explicitly: `--with-children` on the CLI/API, the
 checkbox listing them in the web edit dialog, the same field in the MCP tool
 and the Connect management API. The open children are cancelled too, even
 when a child has no workflow row.
+
+Tickets outside the epic may wait on it or on its children. As for any
+ticket, cancelling then also needs [a choice about
+them](concepts.md#cancelling-a-ticket-others-wait-on), made once for them all.
 
 A human comment or ticket edit through the API/UI/CLI is delivered to the
 ticket's owner: the lead for an epic, the dev for a task — never the

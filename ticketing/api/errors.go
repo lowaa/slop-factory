@@ -15,6 +15,7 @@ import (
 	"connectrpc.com/connect/v2/connectproto"
 	"github.com/lowaa/go-server-kit/web/rpc"
 	rpcv1 "github.com/lowaa/go-server-kit/web/rpc/gen/serverkit/rpc/v1"
+	"google.golang.org/protobuf/proto"
 
 	pb "github.com/lowaa/slop-factory/ticketing/api/gen/sloptickets/v1"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -66,6 +67,7 @@ var codes = []rpc.ErrorCode{
 	refusal(tickets.ErrCycle, "cycle", connect.CodeFailedPrecondition),
 	refusal(tickets.ErrBlocked, "blocked", connect.CodeFailedPrecondition),
 	refusal(tickets.ErrWaitedOn, "waited_on", connect.CodeFailedPrecondition),
+	refusal(tickets.ErrNeedsDependentsDecision, "needs_dependents_decision", connect.CodeFailedPrecondition),
 	refusal(tickets.ErrStatusChanged, "status_changed", connect.CodeAborted),
 	refusal(tickets.ErrSpecChanged, "spec_changed", connect.CodeAborted),
 	refusal(tickets.ErrShareChanged, "share_changed", connect.CodeAborted),
@@ -108,6 +110,9 @@ func Refuse(err error, requestID string) error {
 	}
 	for i := range codes {
 		if c := &codes[i]; errors.Is(err, c.Err) {
+			if e := (*tickets.DependentsError)(nil); errors.As(err, &e) {
+				return detailed(c, err.Error(), requestID, encodeDependents(e))
+			}
 			return detailed(c, err.Error(), requestID)
 		}
 	}
@@ -115,10 +120,12 @@ func Refuse(err error, requestID string) error {
 	return fmt.Errorf("%w: %w", detailed(&internal, fmt.Sprintf("%v (request %s)", ErrInternal, requestID), requestID), err)
 }
 
-func detailed(c *rpc.ErrorCode, text, requestID string) *connect.Error {
+func detailed(c *rpc.ErrorCode, text, requestID string, more ...proto.Message) *connect.Error {
 	out := connect.NewError(c.Connect, text)
-	if d, err := connectproto.NewErrorDetail(&pb.ErrorDetail{Code: c.Code, RequestId: requestID}); err == nil {
-		out = out.WithDetail(d)
+	for _, m := range append([]proto.Message{&pb.ErrorDetail{Code: c.Code, RequestId: requestID}}, more...) {
+		if d, err := connectproto.NewErrorDetail(m); err == nil {
+			out = out.WithDetail(d)
+		}
 	}
 	return out
 }
@@ -126,7 +133,30 @@ func detailed(c *rpc.ErrorCode, text, requestID string) *connect.Error {
 var (
 	ownDetail = string((*pb.ErrorDetail)(nil).ProtoReflect().Descriptor().FullName())
 	kitDetail = string((*rpcv1.ErrorDetail)(nil).ProtoReflect().Descriptor().FullName())
+	// waitingDetail goes beside either.
+	waitingDetail = string((*pb.CancelDependents)(nil).ProtoReflect().Descriptor().FullName())
 )
+
+// waitedOn is a server's answer, in its words, that is also what it carries.
+type waitedOn struct {
+	error
+	waiting *tickets.DependentsError
+}
+
+func (e *waitedOn) Unwrap() []error { return []error{e.error, e.waiting} }
+
+// ReadDependents is err, a server's answer, as the tickets.DependentsError it
+// carries, if it does.
+func ReadDependents(err error) error {
+	if ce := (*connect.Error)(nil); errors.As(err, &ce) {
+		for _, d := range ce.Details() {
+			if m, _ := connectproto.UnmarshalErrorDetail(d); m != nil && d.Type == waitingDetail {
+				return &waitedOn{err, decodeDependents(m.(*pb.CancelDependents))}
+			}
+		}
+	}
+	return err
+}
 
 // ReadDetail has the kit read this schema's ErrorDetail as its own, which
 // has the same fields: see Refuse.
@@ -152,7 +182,13 @@ func (s *detailStream) Receive(m any) error {
 	for _, d := range ce.Details() {
 		if d.Type == ownDetail {
 			// Alone: the server sends the kit's too, without the code.
-			return connect.NewError(ce.Code(), ce.Message()).WithRemote().WithDetail(&connect.ErrorDetail{Type: kitDetail, Value: d.Value})
+			told := connect.NewError(ce.Code(), ce.Message()).WithRemote().WithDetail(&connect.ErrorDetail{Type: kitDetail, Value: d.Value})
+			for _, more := range ce.Details() {
+				if more.Type == waitingDetail {
+					told = told.WithDetail(more)
+				}
+			}
+			return told
 		}
 	}
 	return err

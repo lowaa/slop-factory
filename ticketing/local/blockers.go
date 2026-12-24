@@ -84,6 +84,15 @@ func (s *System) addBlocker(ctx context.Context, tx *sqlitex.Tx, a *actor, ticke
 	if err != nil {
 		return false, err
 	}
+	added, err := s.insertEdge(ctx, tx, a, ticket, b, blocker)
+	if err != nil || !added {
+		return false, err
+	}
+	return true, s.event(ctx, tx, a, tickets.EventBlockersChanged, ticket)
+}
+
+// insertEdge is addBlocker but for its event, b being the blocker as loaded.
+func (s *System) insertEdge(ctx context.Context, tx *sqlitex.Tx, a *actor, ticket int64, b *tickets.Ticket, blocker int64) (bool, error) {
 	if ticket == blocker {
 		return false, fmt.Errorf("%w: %d cannot wait on itself", tickets.ErrCycle, ticket)
 	}
@@ -108,7 +117,7 @@ func (s *System) addBlocker(ctx context.Context, tx *sqlitex.Tx, a *actor, ticke
 	if _, err := s.insertComment(ctx, tx, a, ticket, tickets.BlockedOnComment(b)); err != nil {
 		return false, err
 	}
-	return true, s.event(ctx, tx, a, tickets.EventBlockersChanged, ticket)
+	return true, nil
 }
 
 // removeBlocker deletes the edge, if there is one and by may remove it.
@@ -124,14 +133,8 @@ func (s *System) removeBlocker(ctx context.Context, tx *sqlitex.Tx, a *actor, ti
 	if err := tickets.CheckBlockerRemoval(a.by, s.principalOf(edge.AddedByAgent, edge.AddedByTicket)); err != nil {
 		return false, err
 	}
-	if _, err := tx.NewDelete().Model(edge).WherePK().Exec(ctx); err != nil {
-		return false, fmt.Errorf("local: removing blocker: %w", err)
-	}
-	b, err := s.loadTicket(ctx, tx, blocker, false)
+	b, err := s.liftEdge(ctx, tx, a, edge)
 	if err != nil {
-		return false, err
-	}
-	if _, err := s.insertComment(ctx, tx, a, ticket, tickets.UnblockedOnComment(b)); err != nil {
 		return false, err
 	}
 	if err := s.event(ctx, tx, a, tickets.EventBlockersChanged, ticket); err != nil {
@@ -141,6 +144,22 @@ func (s *System) removeBlocker(ctx context.Context, tx *sqlitex.Tx, a *actor, ti
 		return true, nil // a done blocker held nothing up
 	}
 	return true, s.unblockedIfClear(ctx, tx, a, ticket)
+}
+
+// liftEdge deletes an edge judged removable, with the comment that says so,
+// and returns what it led to. The events are the caller's.
+func (s *System) liftEdge(ctx context.Context, tx *sqlitex.Tx, a *actor, edge *blockerRow) (*tickets.Ticket, error) {
+	b, err := s.loadTicket(ctx, tx, edge.BlockerID, false)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := tx.NewDelete().Model(edge).WherePK().Exec(ctx); err != nil {
+		return nil, fmt.Errorf("local: removing blocker: %w", err)
+	}
+	if _, err := s.insertComment(ctx, tx, a, edge.TicketID, tickets.UnblockedOnComment(b)); err != nil {
+		return nil, err
+	}
+	return b, nil
 }
 
 // blockerFinishedOrReopened tells every ticket waiting on blocker that its

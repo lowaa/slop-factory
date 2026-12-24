@@ -1,6 +1,8 @@
 import { Link, useNavigate } from "@slop-factory/router";
 import type { GetDashboardResponse as Snapshot, GetTicketResponse, Spec, Ticket } from "../../webapi/gen/slopbot/web/v1/web_pb";
 import { Command } from "./command_form";
+import { DependentsChoice } from "./dependents";
+import { decision, undecided } from "./dependents_decision";
 import { management } from "./queries";
 import { useRoute } from "./routes";
 import { Sharing } from "./sharing";
@@ -55,7 +57,7 @@ function initial(detail?: GetTicketResponse) {
   return {
     title: t?.title ?? "", body: detail?.body ?? "", status: t?.status ?? "preparing",
     repos: t?.repos ?? [], spec: t?.spec ?? defaults, autoMerge: !!t?.autoMerge,
-    background: !!t?.background, needs: needsText(t), assign: false, blockers: "",
+    background: !!t?.background, needs: needsText(t), assign: false, blockers: "", dependents: undecided,
     workflow: "default" as "default" | "in" | "out",
   };
 }
@@ -68,14 +70,22 @@ function maskedSpec(spec?: Choice) {
   return spec && [spec.harness, spec.model, spec.effort].some(field => field.includes("[redacted]"));
 }
 
-function patch(value: Fields, ticket: Ticket, body: string) {
+// The unfinished tickets that saving would leave waiting on a cancelled one.
+function heldUp(status: string, detail?: GetTicketResponse) {
+  if (status !== "cancelled" || detail?.ticket?.status === "cancelled") return [];
+  return detail?.blocks.filter(b => b.status !== "done" && b.status !== "cancelled").map(b => b.id) ?? [];
+}
+
+function patch(value: Fields, ticket: Ticket, detail: GetTicketResponse) {
   const { title, status, repos, spec, autoMerge, background } = value;
   const needs = words(value.needs);
+  const waiting = heldUp(status, detail);
   return {
     id: ticket.id, version: ticket.version,
     title: title === ticket.title ? undefined : title,
-    body: value.body === body ? undefined : value.body,
+    body: value.body === detail.body ? undefined : value.body,
     status: status === ticket.status ? undefined : status,
+    dependents: waiting.length ? decision(value.dependents, waiting) : undefined,
     repos: JSON.stringify(repos) === JSON.stringify(ticket.repos) ? undefined : { names: repos },
     spec: maskedSpec(ticket.spec) || (spec.harness === ticket.spec?.harness
       && spec.model === ticket.spec.model && spec.effort === ticket.spec.effort) ? undefined : spec,
@@ -111,10 +121,10 @@ export function TicketForm({ data, detail }: { data: Snapshot; detail?: GetTicke
   const { scope } = useRoute();
   async function save(value: Fields, requestId: string) {
     if (detail && t) {
-      await management.editTicket(patch(value, t, detail.body));
+      await management.editTicket(patch(value, t, detail));
       return;
     }
-    const { blockers, needs, workflow, ...fields } = value;
+    const { blockers, needs, workflow, dependents: _, ...fields } = value;
     const result = await management.createTicket({
       ...fields, requestId, needs: words(needs), blockedOn: words(blockers),
       workflow: workflow === "default" ? undefined : workflow === "in",
@@ -124,8 +134,9 @@ export function TicketForm({ data, detail }: { data: Snapshot; detail?: GetTicke
   return (
     <Command label={t ? "Edit ticket" : "New ticket"} primary name={t ? "edit/" + t.id : "create"}
       initial={initial(detail)} revision={t?.version} run={save} repeatable={!t} submit={t ? "Save changes" : "Create ticket"}>
-      {(value, set) => (
-        <div className="ticket-fields">
+      {(value, set) => {
+        const waiting = heldUp(value.status, detail);
+        return <div className="ticket-fields">
           <label>Title<input required value={value.title} disabled={maskedTitle}
             onChange={e => set({ title: e.target.value })} /></label>
           <label>Description<textarea rows={5} value={value.body} disabled={maskedBody}
@@ -137,6 +148,8 @@ export function TicketForm({ data, detail }: { data: Snapshot; detail?: GetTicke
                 <option key={status} value={status}>{status.replaceAll("_", " ")}</option>)}
             </select>
           </label>
+          {waiting.length > 0 && <DependentsChoice waiting={waiting} value={value.dependents}
+            update={change => set({ dependents: { ...value.dependents, ...change } })} />}
           <Repos data={data} names={value.repos} select={repos => set({ repos })} />
           {t && <small>Changing repositories doesn't move the ticket into or out of the team workflow.</small>}
           {detail?.agents.length ? <small>Use handover to change the running agent.</small>
@@ -166,8 +179,8 @@ export function TicketForm({ data, detail }: { data: Snapshot; detail?: GetTicke
             onChange={e => set({ background: e.target.checked })} />Background work</label>
           <label><input type="checkbox" checked={value.autoMerge} onChange={e => set({ autoMerge: e.target.checked })} />
             Allow auto-merge after checks</label>
-        </div>
-      )}
+        </div>;
+      }}
     </Command>
   );
 }

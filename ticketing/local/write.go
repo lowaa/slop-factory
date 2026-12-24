@@ -121,7 +121,7 @@ func (s *System) applyUpdate(ctx context.Context, by ident.Principal, id ident.T
 	}
 	var updated *tickets.Ticket
 	err = s.write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
-		if _, err := s.once(ctx, tx, []any{"update", by, n, e.change, e.posted}, func() (*done, error) { return &done{TicketID: n}, s.update(ctx, tx, by, n, e) }); err != nil {
+		if err := s.updateOnce(ctx, tx, by, n, e); err != nil {
 			return err
 		}
 		updated, err = s.loadTicket(ctx, tx, n, true)
@@ -131,6 +131,13 @@ func (s *System) applyUpdate(ctx context.Context, by ident.Principal, id ident.T
 		return nil, err
 	}
 	return updated, nil
+}
+
+func (s *System) updateOnce(ctx context.Context, tx *sqlitex.Tx, by ident.Principal, n int64, e *edit) error {
+	_, err := s.once(ctx, tx, []any{"update", by, n, e.change, e.posted}, func() (*done, error) {
+		return &done{TicketID: n}, s.update(ctx, tx, by, n, e)
+	})
+	return err
 }
 
 // update judges change to ticket n and writes it, with its comment and
@@ -166,6 +173,12 @@ func (s *System) update(ctx context.Context, tx *sqlitex.Tx, by ident.Principal,
 	}
 	if changed {
 		if err := s.writeChange(ctx, tx, a, n, cur, next); err != nil {
+			return err
+		}
+	}
+	if next.Status == tickets.StatusCancelled {
+		of := &cancelled{ids: []int64{n}, decision: change.Dependents, decided: cur.Status == tickets.StatusCancelled}
+		if err := s.settleDependents(ctx, tx, a, of); err != nil {
 			return err
 		}
 	}

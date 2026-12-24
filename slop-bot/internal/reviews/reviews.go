@@ -193,6 +193,31 @@ func (s *Service) Check(ctx context.Context, ticket ident.TicketID, url string) 
 	defer unlock()
 	ctx, cancel := context.WithTimeout(ctx, s.o.Timeout)
 	defer cancel()
+	rv, repo, err := s.lookup(ctx, ticket, url)
+	if err != nil || rv == nil {
+		return nil, err
+	}
+	return s.put(ctx, ticket, repo, rv), nil
+}
+
+// PullRequest is url's review with its body and closing issues, when it is
+// one of ticket's: on one of its repos' projects, merging one of its
+// branches. ErrMismatch when it isn't the ticket's. Nil, with no error, when
+// it can't be told: none of the ticket's repos has a forge, or a forge
+// couldn't be asked (which is logged).
+func (s *Service) PullRequest(ctx context.Context, ticket ident.TicketID, url string) (*forge.Review, error) {
+	unlock, err := s.lookups.Lock(ctx, ticket)
+	if err != nil {
+		return nil, nil
+	}
+	defer unlock()
+	ctx, cancel := context.WithTimeout(ctx, s.o.Timeout)
+	defer cancel()
+	rv, _, err := s.lookup(ctx, ticket, url)
+	return rv, err
+}
+
+func (s *Service) lookup(ctx context.Context, ticket ident.TicketID, url string) (*forge.Review, string, error) {
 	var projects []string
 	repos, forgeless := s.repos(ctx, ticket)
 	// A repo whose forge isn't known can't be checked: a URL that isn't on
@@ -205,7 +230,7 @@ func (s *Service) Check(ctx context.Context, ticket ident.TicketID, url string) 
 		case errors.Is(err, forge.ErrNotThisProject):
 			continue
 		case errors.Is(err, forge.ErrNotFound):
-			return nil, fmt.Errorf("%w: %s names no review in %s", ErrMismatch, url, r.project)
+			return nil, "", fmt.Errorf("%w: %s names no review in %s", ErrMismatch, url, r.project)
 		case err != nil:
 			s.o.Logger.Warn("reviews: checking a review URL", "ticket", ticket, "repo", r.name, "url", url, "err", err)
 			unchecked = true
@@ -213,17 +238,18 @@ func (s *Service) Check(ctx context.Context, ticket ident.TicketID, url string) 
 		}
 		switch j := s.judge(ctx, ticket, &r, rv, s.linked(ctx, ticket), true); j.verdict {
 		case notOurs:
-			return nil, fmt.Errorf("%w: %s: %s", ErrMismatch, url, j.why)
+			return nil, "", fmt.Errorf("%w: %s: %s", ErrMismatch, url, j.why)
 		case untold:
 			s.o.Logger.Info("reviews: can't tell whether a review is the ticket's", "ticket", ticket, "url", url, "why", j.why)
-			return nil, nil
+			return nil, "", nil
 		}
-		return s.put(ctx, ticket, r.name, rv), nil
+		rv.Project = r.project.Path
+		return rv, r.name, nil
 	}
 	if len(projects) == 0 || unchecked {
-		return nil, nil
+		return nil, "", nil
 	}
-	return nil, fmt.Errorf("%w: %s isn't a review of ticket %s's repos (%s)", ErrMismatch, url, ticket, strings.Join(projects, ", "))
+	return nil, "", fmt.Errorf("%w: %s isn't a review of ticket %s's repos (%s)", ErrMismatch, url, ticket, strings.Join(projects, ", "))
 }
 
 // HasForge reports whether the repo resolves to a forge, using the same

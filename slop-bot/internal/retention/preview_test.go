@@ -64,7 +64,11 @@ func (f *fixture) create() ident.TicketID {
 }
 
 func (f *fixture) move(id ident.TicketID, to tickets.Status) {
-	_, err := f.sys.Update(f.t.Context(), ident.UserPrincipal(), id, &tickets.TicketChange{Status: &to})
+	ch := &tickets.TicketChange{Status: &to}
+	if to == tickets.StatusCancelled {
+		ch.Dependents = &tickets.DependentsDecision{Choice: tickets.DependentsKeepBlocked}
+	}
+	_, err := f.sys.Update(f.t.Context(), ident.UserPrincipal(), id, ch)
 	require.NoError(f.t, err)
 }
 

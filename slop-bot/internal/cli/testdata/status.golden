@@ -1,4 +1,4 @@
-Needs attention: 7
+Needs attention: 8
   1 question: `slop-bot asks`; `slop-bot tell <agent> ...` answers
     #5 t1-aaaaaa ticket 1: Which login provider?
   1 permission ask: `slop-bot asks`; `slop-bot allow <id>` or `slop-bot deny <id>`
@@ -11,6 +11,8 @@ Needs attention: 7
     t1-aaaaaa ticket 1: agent t1-aaaaaa (ticket 1) keeps stopping without saying why: it's stalled.
   1 agent-filed ticket waiting for you: `slop-bot ticket assign <id>` starts it, `slop-bot ticket put-off <id>` says not now, `slop-bot ticket cancel <id>` drops it
     ticket 9: Follow up the flaky test
+  1 cancelled ticket that others still wait on: `slop-bot ticket cancel <id> --unblock-dependents` lifts it from them, `--replace-with <other>` has them wait on that instead
+    ticket 12 holds up 13, 14: Move the parser
   1 failing check: `slop-bot doctor` says how to fix it
     harness codex, signed in: not signed in: Not logged in
 Unread messages: 30: `slop-bot inbox`
