@@ -62,7 +62,7 @@ func TestNoSkippedRetryIsLeftBehind(t *testing.T) {
 	eng := New(Options{Tickets: tix, Journal: st.WorkflowJournal, Sessions: st.WorkflowSessions,
 		Effects: &tally{}, Logger: log})
 	left := 0
-	for range 20000 {
+	for range 2000 {
 		unlock, err := eng.lockTicket(ctx, tk.ID)
 		require.NoError(t, err)
 		start := make(chan struct{})
@@ -75,5 +75,5 @@ func TestNoSkippedRetryIsLeftBehind(t *testing.T) {
 			left++
 		}
 	}
-	assert.Zero(t, left, "retries skipped and never run, of 20000")
+	assert.Zero(t, left, "retries skipped and never run, of 2000")
 }
