@@ -240,6 +240,18 @@ export class VoiceBench {
     return this.stream.sent.flatMap(m => m.kind === "speak" && m.source === "reply" ? [m.text] : []);
   }
 
+  // What Slop Voice was told of how long turns took.
+  get reported() {
+    return this.transport.streams.flatMap(({ sent }) => sent.flatMap(m => m.kind === "turn_report" ? [m] : []));
+  }
+
+  // The last thing asked to be said is heard, that long ago.
+  sounds(agoMs = 0) {
+    const last = this.stream.sent.findLast(m => m.kind === "speak");
+    this.speakers.at(-1)!.onAudible(last!.playbackId, agoMs);
+    return last!.playbackId;
+  }
+
   // What the page said of itself.
   get announced() {
     return this.stream.sent.flatMap(m => m.kind === "speak" && m.source === "announcement" ? [m.text] : []);

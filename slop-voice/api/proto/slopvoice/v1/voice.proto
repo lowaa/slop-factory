@@ -34,6 +34,8 @@ message ConverseRequest {
     DiscardInput discard_input = 8;
     SetListening set_listening = 10;
     SetSensitivity set_sensitivity = 9;
+    PlaybackAudible playback_audible = 11;
+    TurnReport turn_report = 12;
   }
 }
 
@@ -89,6 +91,19 @@ message Start {
   // Speech: PCM at 24 kHz.
   AudioFormat output = 2;
   Mode mode = 3;
+  OpenReason reason = 4;
+}
+
+// OpenReason is why the client opens a stream. The server only counts them.
+enum OpenReason {
+  // As FIRST.
+  OPEN_REASON_UNSPECIFIED = 0;
+  // A session begins.
+  OPEN_REASON_FIRST = 1;
+  // The last stream's time is nearly up.
+  OPEN_REASON_RENEWAL = 2;
+  // The last one was lost.
+  OPEN_REASON_RECOVERY = 3;
 }
 
 // Ready answers Start, and says what the server holds the client to.
@@ -100,6 +115,9 @@ message Ready {
   // The most microphone audio to send ahead of InputProgress. A client
   // further behind than this can't keep up, and should end the stream.
   int32 max_unconfirmed_input_ms = 3;
+  // The server takes PlaybackAudible and TurnReport. An older one would end
+  // the stream over them.
+  bool takes_timings = 4;
 }
 
 // InputAudio is more of what the microphone hears, at most 64 KiB.
@@ -364,6 +382,41 @@ message Interruption {
 message PlaybackProgress {
   string playback_id = 1;
   int64 played_samples = 2;
+}
+
+// PlaybackAudible says when the user began to hear a playback, for the
+// server's metrics. It is left out if other speech was in the way.
+message PlaybackAudible {
+  string playback_id = 1;
+  // Since the client sent Speak. It includes what the device takes to sound.
+  int32 after_ms = 2;
+}
+
+// TurnReport is how long a spoken prompt's turn took on the client's own
+// clock, for the server's metrics. It says nothing of which turn it was.
+message TurnReport {
+  // PUSH_TO_TALK or HANDS_FREE.
+  Mode input = 1;
+  TurnOutcome outcome = 2;
+  // From the last spoken sound to sending the prompt. Like the rest it is
+  // unset if it isn't known.
+  optional int32 speech_to_prompt_ms = 3;
+  // From there to having the whole reply.
+  optional int32 agent_wait_ms = 4;
+  // From there to the user hearing it.
+  optional int32 reply_to_audio_ms = 5;
+}
+
+enum TurnOutcome {
+  TURN_OUTCOME_UNSPECIFIED = 0;
+  TURN_OUTCOME_SPOKEN = 1;
+  // Spoken, but the user held it up: they were asked about the transcript, or
+  // were talking when the reply came.
+  TURN_OUTCOME_AWAITED_USER = 2;
+  // Spoken, once other speech had ended.
+  TURN_OUTCOME_AWAITED_SPEECH = 3;
+  // The reply wasn't heard.
+  TURN_OUTCOME_NOT_SPOKEN = 4;
 }
 
 message SpeechAudio {

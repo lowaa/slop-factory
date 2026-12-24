@@ -1,0 +1,11 @@
+# A scrape configuration for VictoriaMetrics (-promscrape.config), vmagent, or
+# anything else that reads Prometheus's format. In a cluster with the
+# VictoriaMetrics operator, a VMStaticScrape has the same settings.
+scrape_configs:
+  - job_name: slop-voice
+    scrape_interval: 15s
+    static_configs:
+      # metrics.listen in Slop Voice's configuration. Use the IP address, not a
+      # host name, which Slop Voice refuses. Unless the scraper is on the same
+      # machine, its address has to be in metrics.allowed_clients.
+      - targets: ["127.0.0.1:7442"]

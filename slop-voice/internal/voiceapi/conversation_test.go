@@ -20,6 +20,7 @@ import (
 	pb "github.com/lowaa/slop-factory/slop-voice/api/gen/slopvoice/v1"
 	"github.com/lowaa/slop-factory/slop-voice/internal/config"
 	"github.com/lowaa/slop-factory/slop-voice/internal/content"
+	"github.com/lowaa/slop-factory/slop-voice/internal/metrics"
 	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
 	"github.com/lowaa/slop-factory/slop-voice/internal/service"
 	"github.com/lowaa/slop-factory/slop-voice/internal/speakable"
@@ -117,6 +118,7 @@ type talk struct {
 	engine  *engine
 	prepare Preparer
 	voice   *fixedSet
+	metrics *metrics.Metrics
 	logs    bytes.Buffer
 
 	// prepared is kept out of out, as most tests are about the audio.
@@ -158,7 +160,7 @@ func (k *talk) Send(res *pb.ConverseResponse) error {
 }
 
 func newTalk(t *testing.T) *talk {
-	k := &talk{t: t, prepare: prepareFunc(asWritten), voice: &fixedSet{}, prepared: make(chan *pb.SpeechPrepared, 1000), in: make(chan any), out: make(chan any, 1000), gone: make(chan struct{}), ended: make(chan error, 1)}
+	k := &talk{t: t, prepare: prepareFunc(asWritten), voice: &fixedSet{}, metrics: metrics.New(&metrics.Options{}), prepared: make(chan *pb.SpeechPrepared, 1000), in: make(chan any), out: make(chan any, 1000), gone: make(chan struct{}), ended: make(chan error, 1)}
 	k.engine = &engine{
 		rate:       outputRate,
 		transcribe: func(context.Context, *content.Buffer) (content.Text, error) { return content.NewText("hello"), nil },
@@ -191,7 +193,7 @@ func registry(e *engine) provider.Registry {
 
 // open runs the conversation, started unless raw.
 func (k *talk) open() *talk {
-	a := &API{voice: k.voice, prepare: k.prepare, limits: DefaultLimits(), log: slog.New(slog.NewTextHandler(&k.logs, nil))}
+	a := &API{voice: k.voice, prepare: k.prepare, limits: DefaultLimits(), log: slog.New(slog.NewTextHandler(&k.logs, nil)), metrics: k.metrics}
 	var ctx context.Context
 	ctx, k.cancel = context.WithCancelCause(k.t.Context())
 	go func() {
@@ -486,7 +488,7 @@ func TestDoubtsAreForConversationsAlone(t *testing.T) {
 		false: {{Words: "merge", Reason: pb.DoubtReason_DOUBT_REASON_UNCLEAR}, {Words: "14", Reason: pb.DoubtReason_DOUBT_REASON_CORRECTED}},
 		true:  nil,
 	} {
-		c := &conversation{ctx: t.Context(), out: make(chan *outgoing, 1)}
+		c := &conversation{ctx: t.Context(), out: make(chan *outgoing, 1), metrics: metrics.New(&metrics.Options{})}
 		(&heard{c: c, dictation: dictation}).Transcribed(3, &provider.Transcription{Text: content.NewText("merge 40, no, 14")})
 		got := (<-c.out).res.GetTranscript().GetDoubts()
 		require.Len(t, got, len(want))

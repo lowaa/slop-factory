@@ -15,6 +15,9 @@ const MISSED_BEATS = 4;
 // How much speech may wait here for the server. A page that froze hands over
 // all it missed at once, so being behind for a moment isn't a slow connection.
 const MAX_WAITING_SAMPLES = 10 * INPUT_RATE;
+// How far back it is known when a sound was heard: more than the pause that
+// ends an utterance, and what the server takes to tell.
+const REMEMBERED_SAMPLES = 60 * INPUT_RATE;
 
 type Ready = Extract<ServerMessage, { kind: "ready" }>;
 
@@ -49,6 +52,9 @@ export class Link {
   // Input that the server has no room for yet, in order.
   #waiting: Input[] = [];
   #waitingSamples = 0;
+  #given = 0;
+  // Where each piece of the input ended, and when it was given.
+  #times: { end: number; at: number }[] = [];
 
   constructor(options: Options) {
     this.#options = options;
@@ -69,10 +75,30 @@ export class Link {
   // waits, and what ends an utterance waits behind it.
   sendInput(input: Input) {
     if (this.#done) return;
+    this.#remember(samplesOf(input));
     this.#waiting.push(input);
     this.#waitingSamples += samplesOf(input);
     this.#sendWaiting();
     if (this.#waitingSamples > MAX_WAITING_SAMPLES) this.#end(new StreamError("failed", "The connection is too slow for voice."));
+  }
+
+  #remember(samples: number) {
+    if (!samples) return;
+    this.#given += samples;
+    this.#times.push({ end: this.#given, at: performance.now() });
+    while (this.#times[0].end < this.#given - REMEMBERED_SAMPLES) this.#times.shift();
+  }
+
+  // capturedAt is when the microphone heard the input's nth sample, by
+  // performance.now(), or undefined if that is too long ago to tell.
+  capturedAt(sample: number): number | undefined {
+    const piece = this.#times.find(({ end }) => end > sample);
+    if (!piece || (piece === this.#times[0] && this.#given > REMEMBERED_SAMPLES)) return undefined;
+    return piece.at - (piece.end - sample) * 1000 / INPUT_RATE;
+  }
+
+  get takesTimings() {
+    return this.isReady && this.#ready!.takesTimings;
   }
 
   #sendWaiting() {

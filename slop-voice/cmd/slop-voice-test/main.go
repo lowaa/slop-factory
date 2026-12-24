@@ -27,6 +27,7 @@ func run(ctx context.Context, args []string) int {
 	limits := voiceapi.DefaultLimits()
 	flags := flag.NewFlagSet("slop-voice-test", flag.ContinueOnError)
 	file := flags.String("config", "", "the configuration file")
+	sys := flags.String("sys", "", "where to look for graphics cards, in place of /sys")
 	page := flags.String("page", "", "the built page's directory")
 	var script []string
 	flags.Func("heard", "what the next utterance is heard as (repeat for the ones after it)", func(line string) error {
@@ -44,7 +45,7 @@ func run(ctx context.Context, args []string) int {
 	maps.Copy(registry, voicetest.Registry(script...))
 	c := cli.New(&cli.Options{
 		Registry: registry, Prepare: voicetest.AsWritten{}, Limits: limits,
-		Pages: http.FileServer(http.Dir(*page)),
+		Sys: *sys, Pages: http.FileServer(http.Dir(*page)),
 	})
 	command := flags.Args()
 	if len(command) == 0 {

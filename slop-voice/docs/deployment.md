@@ -46,7 +46,7 @@ says if it isn't. To turn it on, for everything your account runs:
 | Command | |
 | --- | --- |
 | `slop-voice service status` | installed, running, ready, and which config. `--json` for a script |
-| `slop-voice service restart` | after a change to `listen`, `allowed_origins`, `secret_file` or `admin_secret_file`. The config is checked first. Conversations end, and pages reconnect |
+| `slop-voice service restart` | after a change to `listen`, `allowed_origins`, `secret_file`, `admin_secret_file` or `metrics`. The config is checked first. Conversations end, and pages reconnect |
 | `slop-voice service stop`, `start` | `stop` lasts until the next boot or login |
 | `slop-voice service uninstall` | removes the unit. The config and models stay |
 | `slop-voice config reload` | for any other change to the config, without a restart |
@@ -215,6 +215,117 @@ slop-voice/e2e/phone.sh https://<machine>.<tailnet>.ts.net:8445
 ```
 
 Open that address on the phone. Afterwards, `tailscale serve --https=8445 off`.
+
+## Monitoring
+
+Slop Voice has metrics in Prometheus's format at `http://127.0.0.1:7442/metrics`, for
+VictoriaMetrics or anything else that reads it, and a dashboard for the Grafana that
+you already have. It brings neither of the two.
+
+### Let the scraper in
+
+The metrics have a port of their own, and no password. This machine may always
+read them. Any other is refused until its address is listed:
+
+```yaml
+metrics:
+  listen: 0.0.0.0:7442
+  allowed_clients:
+    - 192.168.1.30   # the machine that scrapes
+    - 10.0.0.0/24    # or a range
+```
+
+Then `slop-voice service restart`, and let the firewall admit the same addresses to
+port 7442.
+
+- **From a cluster, the address is often the node's,** not the pod's, as most networks
+  translate it on the way out. List every node that the scraper may run on. If you list
+  the pods' range, any pod can read the metrics.
+- **Never put a proxy on this machine in front of the port,** Tailscale Serve
+  included. What it passes on comes from this machine, so everybody would be let in.
+- The connection is plain `http`. The metrics say when voice is used and how much,
+  though never what was said.
+- Ask by IP address, or as `localhost`. Any other name is refused, as otherwise a website could have a browser
+  on this machine read the metrics for it.
+
+### Scrape it
+
+[`deploy/monitoring/scrape.yaml`](../deploy/monitoring/scrape.yaml) is an example for
+VictoriaMetrics' `-promscrape.config`, or for `vmagent`. Put Slop Voice's address in it.
+With the VictoriaMetrics operator, the same is:
+
+```yaml
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMStaticScrape
+metadata:
+  name: slop-voice
+spec:
+  jobName: slop-voice
+  targetEndpoints:
+    - targets: ["192.168.1.20:7442"]
+      interval: 15s
+```
+
+`up{job="slop-voice"}` is 1 once it works. If it is 0, open the address from the
+scraper's machine: a refusal says which setting it is about.
+
+### Import the dashboard
+
+1. In Grafana, have a data source of the type **Prometheus** with VictoriaMetrics'
+   address, such as `http://victoria-metrics:8428`. A shared Grafana usually has one.
+2. **Dashboards → New → Import**, and upload
+   [`deploy/monitoring/slop_voice_dashboard.json`](../deploy/monitoring/slop_voice_dashboard.json).
+3. At the top of the dashboard, choose that **Data source**.
+
+After an upgrade of Slop Voice, import the file again and confirm that it replaces the
+old one, which it knows by its `uid`, `slop-voice`. That loses changes made in Grafana:
+save a copy under another name to keep your own. If your Grafana gets its dashboards from
+files, give it this one the same way.
+
+**Slop Voice** chooses between several of them. **Percentiles over** is how much time
+each point of a latency chart covers: with few turns a day, choose more.
+
+### What it measures
+
+| From | To | Metric | Target, p95 |
+| --- | --- | --- | --- |
+| your last sound, hands-free | the turn is over | `slop_voice_server_turn_detection_seconds` | 500 ms |
+| the turn is over | its text | `slop_voice_server_transcription_seconds` | 300 ms |
+| your last sound | the page sends the prompt | `slop_voice_browser_speech_to_prompt_seconds` | |
+| the prompt | the agent's whole reply | `slop_voice_browser_agent_wait_seconds` | none: it is the agent's |
+| the reply | a summary to say | `slop_voice_server_summary_seconds` | 1 s |
+| the text to say | its first audio is sent | `slop_voice_server_first_audio_seconds` | |
+| the text to say | you hear it | `slop_voice_browser_synthesis_to_audio_seconds` | 300 ms |
+| the reply | you hear it | `slop_voice_browser_reply_to_audio_seconds` | |
+| speech to prompt, and reply to hearing it | together | `slop_voice_browser_overhead_seconds` | 2.5 s, or better 1.5 s |
+
+`server` times are taken here. `browser` times are the page's own, by its own clock, so
+they have the network in them. The page sends them when a turn is over. A time that
+can't be true is refused and counted in `slop_voice_browser_reports_refused_total`.
+Only a turn that nothing held up is timed as a whole: not one where you were asked about
+the transcript, or talked as the reply came, or where other speech was in the way.
+`slop_voice_browser_turns_total` counts those too, by `outcome`.
+
+A percentile is an estimate between two of a histogram's boundaries. Each target is a
+boundary, so the share of turns within it is exact.
+
+| Metric | |
+| --- | --- |
+| `slop_voice_ready` | 1 when voice can be used, as [`/readyz`](../README.md#readiness) has it |
+| `slop_voice_provider_state` | 1 for the state that each `kind` of provider is in |
+| `slop_voice_active_streams` | streams open now |
+| `slop_voice_sessions_total` | sessions begun, by `input` |
+| `slop_voice_streams_ended_total` | by `reason`: `lost`, `silent` and `too_slow` are disconnections |
+| `slop_voice_reconnections_total`, `slop_voice_renewals_total` | ways back after a loss, and planned moves to a new stream |
+| `slop_voice_utterances_total` | things said, by `input` and `outcome` |
+| `slop_voice_interruptions_total` | replies that you talked over |
+| `slop_voice_failures_total` | by `stage` and `reason`, mostly those of [Readiness](../README.md#readiness) |
+| `slop_voice_cpu_seconds_total`, `slop_voice_resident_memory_bytes` | by `process`: Slop Voice and the engines it runs, but not an inference server of your own |
+| `slop_voice_gpu_busy_ratio`, `slop_voice_gpu_memory_used_bytes`, `slop_voice_gpu_memory_total_bytes` | by `card`, whatever is using it. Only AMD's driver says |
+
+A scrape checks the providers as `/readyz` does, so a scraped service asks an endpoint
+for its models about as often as it is scraped. That sends nothing said. A restart begins the counts
+again, which `rate` and `increase` allow for.
 
 ## Upgrade, and go back
 

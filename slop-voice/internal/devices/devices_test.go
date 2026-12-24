@@ -46,14 +46,20 @@ var (
 	large = card{"card1", "0000:03:00.0", "0x1002", "17095983104", "renderD128"}
 )
 
-func TestMemoryInUse(t *testing.T) {
+func TestWhatIsInUse(t *testing.T) {
 	t.Parallel()
-	f := sysfs(t, large)
-	require.NoError(t, os.WriteFile(filepath.Join(f.Sys, "devices", large.address, "mem_info_vram_used"), []byte("1048576\n"), 0o600))
+	f := sysfs(t, large, small)
+	at := filepath.Join(f.Sys, "devices", large.address)
+	require.NoError(t, os.WriteFile(filepath.Join(at, "mem_info_vram_used"), []byte("1048576\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(at, "gpu_busy_percent"), []byte("37\n"), 0o600))
 	cards, err := f.Cards()
 	require.NoError(t, err)
 	require.NotNil(t, cards[0].InUse)
 	assert.Equal(t, int64(1048576), *cards[0].InUse)
+	require.NotNil(t, cards[0].Busy)
+	assert.InDelta(t, 0.37, *cards[0].Busy, 1e-9)
+	assert.Nil(t, cards[1].InUse, "a driver that doesn't say isn't an idle card")
+	assert.Nil(t, cards[1].Busy)
 }
 
 func TestCards(t *testing.T) {

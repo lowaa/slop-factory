@@ -36,6 +36,7 @@ export class SlopVoice {
   readonly #env: Record<string, string>;
   #port = "0";
   #child: ChildProcess | undefined;
+  #metrics = "";
 
   constructor(box: Fixture, origins: string[], host = "127.0.0.1") {
     this.#home = join(box.home, "slop-voice");
@@ -63,6 +64,7 @@ export class SlopVoice {
       const lines = createInterface({ input: child.stderr });
       lines.on("line", line => {
         log += line + "\n";
+        this.#metrics = /msg="serving metrics" address=(\S+)/.exec(line)?.[1] ?? this.#metrics;
         const serving = /msg=serving address=(\S+)/.exec(line);
         if (serving) accept(serving[1]);
       });
@@ -77,6 +79,7 @@ export class SlopVoice {
     const selected = ["transcription", ...(voices ? ["synthesis"] : []), ...(detectors ? ["speech_detection", "turn_detection"] : [])];
     writeFileSync(this.#config, [
       `listen: ${this.#host}:${this.#port}`,
+      "metrics: {listen: 127.0.0.1:0}", // a real service has the usual one
       `allowed_origins: ${JSON.stringify(origins)}`,
       `selected: {${selected.map(kind => `${kind}: ${kind === "synthesis" ? speaks : "scripted"}`).join(", ")}}`,
       `transcription: ${engine}}}`,
@@ -100,6 +103,13 @@ export class SlopVoice {
   // write puts a private file beside the configuration.
   write(name: string, content: string) {
     writeFileSync(join(this.#home, name), content, { mode: 0o600 });
+  }
+
+  // scrape is what monitoring reads.
+  async scrape(): Promise<string> {
+    const response = await fetch(`http://${this.#metrics}/metrics`);
+    if (!response.ok) throw new Error(`the metrics answered ${response.status}`);
+    return response.text();
   }
 
   #cloudProfile({ endpoint, key }: CloudVoice) {

@@ -8,6 +8,7 @@ import {
   type Readiness,
   type Sensitivity,
   type SessionEnd,
+  type TurnReport,
   VoiceSession,
   WebAudioPlayer,
 } from "@slop-factory/voice";
@@ -258,6 +259,11 @@ class TestPage {
     stop.disabled = false;
   }
 
+  // There is no agent here to wait for, so a test says how a turn went.
+  reportTurn(turn: TurnReport) {
+    return this.#session?.reportTurn(turn);
+  }
+
   stopSpeaking() {
     for (const id of this.#speaking) this.#session?.stopPlayback(id);
   }
@@ -315,7 +321,14 @@ class TestPage {
   }
 }
 
+declare global {
+  interface Window {
+    reportTurn: (turn: TurnReport) => boolean | undefined;
+  }
+}
+
 const page = new TestPage();
+window.reportTurn = turn => page.reportTurn(turn);
 page.showMicrophoneProblem();
 connect.addEventListener("click", () => void page.connect());
 disconnect.addEventListener("click", () => page.disconnect());

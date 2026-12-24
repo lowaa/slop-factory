@@ -21,6 +21,7 @@ import (
 	pb "github.com/lowaa/slop-factory/slop-voice/api/gen/slopvoice/v1"
 	"github.com/lowaa/slop-factory/slop-voice/internal/config"
 	"github.com/lowaa/slop-factory/slop-voice/internal/content"
+	"github.com/lowaa/slop-factory/slop-voice/internal/metrics"
 	"github.com/lowaa/slop-factory/slop-voice/internal/originguard"
 	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
 	"github.com/lowaa/slop-factory/slop-voice/internal/service"
@@ -90,7 +91,7 @@ func DefaultLimits() *Limits {
 	}
 }
 
-// Options configures New. All but Secret and Limits are required.
+// Options configures New. All but Secret, Limits and Metrics are required.
 type Options struct {
 	Voice Voice
 	// Prepare decides what is said for each Speak. It has no default: a page
@@ -101,6 +102,8 @@ type Options struct {
 	Secret content.Text
 	Logger slog.Handler
 	Limits *Limits
+	// Metrics counts what happens.
+	Metrics *metrics.Metrics
 }
 
 // API serves the voice API. Close it before the providers.
@@ -109,11 +112,13 @@ type API struct {
 	prepare Preparer
 	limits  *Limits
 	log     *slog.Logger
+	metrics *metrics.Metrics
 	rpc     *rpc.Server
 	handler http.Handler
 
 	mu     sync.Mutex
 	open   int
+	owed   int // turns that a page has yet to report on
 	closed bool
 	served sync.WaitGroup
 }
@@ -123,7 +128,10 @@ func New(o *Options) (*API, error) {
 	if o.Voice == nil || o.Prepare == nil || o.Logger == nil {
 		return nil, errors.New("voiceapi: Voice, Prepare and Logger are required")
 	}
-	a := &API{voice: o.Voice, prepare: o.Prepare, limits: o.Limits, log: slog.New(o.Logger)}
+	a := &API{voice: o.Voice, prepare: o.Prepare, limits: o.Limits, log: slog.New(o.Logger), metrics: o.Metrics}
+	if a.metrics == nil {
+		a.metrics = metrics.New(&metrics.Options{})
+	}
 	if a.limits == nil {
 		a.limits = DefaultLimits()
 	}
@@ -210,7 +218,14 @@ func (a *API) Converse(ctx context.Context, stream pb.VoiceServiceConverseServer
 		return err
 	}
 	defer a.leave()
-	return newConversation(a, stream).run(ctx)
+	a.metrics.StreamConnected()
+	defer a.metrics.StreamGone()
+	c := newConversation(a, stream)
+	err := c.run(ctx)
+	if c.listener != nil {
+		a.metrics.StreamEnded(endingOf(err, c.goodbye))
+	}
+	return err
 }
 
 var states = map[service.State]pb.ComponentState{

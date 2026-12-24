@@ -48,6 +48,17 @@ const (
 	ReasonInternal     Reason = "internal"
 )
 
+// Reasons is every one of them.
+func Reasons() []Reason {
+	return []Reason{
+		ReasonUnreachable, ReasonTimeout, ReasonUnauthorised, ReasonRejected,
+		ReasonBadResponse, ReasonModelNotFound, ReasonModelNotInstalled, ReasonModelDamaged,
+		ReasonDeviceUnavailable, ReasonEngineNotInstalled, ReasonEngineFailed, ReasonCredentialUnavailable,
+		ReasonDestinationRefused, ReasonHarnessUnavailable, ReasonNotToolFree, ReasonUnconfigured,
+		ReasonInternal,
+	}
+}
+
 // Error is a provider's failure. It has no cause to unwrap: a provider's
 // own words can quote the audio's transcript or the text to speak.
 type Error struct {

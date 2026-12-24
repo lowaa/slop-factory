@@ -18,9 +18,13 @@ type Options = {
   origins?: string[];
   secret?: string;
   flags?: string[];
+  // Where monitoring finds the server, if it needs to know beforehand.
+  metrics?: string;
   // What the microphone hears, over and over: seconds of sound and of silence
   // by turns. Chromium's own beeps otherwise.
   microphone?: number[];
+  // It can't speak until it is started again.
+  broken?: boolean;
 };
 
 // Server is the built slop-voice-test, in a home of its own.
@@ -37,20 +41,22 @@ class Server {
     execFileSync("go", ["build", "-o", join(this.home, "slop-voice-test"), "./cmd/slop-voice-test"], { cwd: project });
   }
 
-  // start resolves once it listens.
-  async start(port: number) {
-    const { origins = [origin], secret, flags = [] } = this.#options;
+  // start resolves once it listens. A broken one can't speak.
+  async start(port: number, { broken = false } = {}) {
+    const { origins = [origin], secret, flags = [], metrics = "127.0.0.1:0" } = this.#options;
     const config = join(this.home, "config.yaml");
     if (secret) writeFileSync(join(this.home, "secret"), secret, { mode: 0o600 });
     writeFileSync(config, [
       `listen: 127.0.0.1:${port}`,
+      `metrics: {listen: "${metrics}"}`, // a real service has the usual one
       `allowed_origins: ${JSON.stringify(origins)}`,
       secret ? "secret_file: secret" : "",
       "selected: {transcription: scripted, synthesis: scripted, speech_detection: scripted, turn_detection: scripted}",
       "speech_detection: {scripted: {adapter: scripted, model: none}}",
       "turn_detection: {scripted: {adapter: scripted, model: none}}",
       "transcription: {scripted: {adapter: scripted, model: none}}",
-      "synthesis: {scripted: {adapter: scripted, model: none, voices: [low, high]}}",
+      broken ? "synthesis: {scripted: {adapter: openai-compatible, model: none, endpoint: 'http://127.0.0.1:1/v1', voices: [low]}}"
+        : "synthesis: {scripted: {adapter: scripted, model: none, voices: [low, high]}}",
     ].join("\n"));
     const work = join(this.home, "work");
     this.#child = spawn(join(this.home, "slop-voice-test"), ["--config", config, "--page", page, ...flags], {
@@ -74,6 +80,12 @@ class Server {
     const closed = once(this.#child, "close");
     this.#child.kill();
     await closed;
+  }
+
+  // Starts it again where the page and monitoring already look for it.
+  async restart(options: { broken?: boolean } = {}) {
+    await this.stop();
+    await this.start(Number(new URL("http://" + this.address).port), options);
   }
 
   written() {
@@ -128,7 +140,7 @@ export class Desk {
       await server.stop();
       rmSync(server.home, { recursive: true, force: true });
     });
-    await server.start(0);
+    await server.start(0, options);
     const gateway = new Gateway(server.home, () => "http://" + server.address);
     t.after(() => gateway.close());
     const port = await gateway.listen();

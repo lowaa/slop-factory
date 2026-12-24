@@ -10,6 +10,7 @@ import {
   DoubtReason,
   Encoding,
   Mode as WireMode,
+  OpenReason as WireReason,
   PlaybackEndReason as WireEnd,
   ProgressFrequency as WireFrequency,
   Sensitivity as WireSensitivity,
@@ -18,6 +19,7 @@ import {
   SpeechPreset,
   SpeechTone,
   SpeechVerbosity,
+  TurnOutcome as WireOutcome,
   type SpokenDefaults as WireDefaults,
   VoiceService,
 } from "./gen/slopvoice/v1/voice_pb.ts";
@@ -30,6 +32,7 @@ import {
   type ComponentState,
   type Doubt,
   type Mode,
+  type OpenReason,
   type PlaybackEndReason,
   type Readiness,
   type Sensitivity,
@@ -38,6 +41,7 @@ import {
   type SpeechOptions,
   type SpokenDefaults,
   StreamError,
+  type TurnOutcome,
   type VoiceTransport,
 } from "./transport.ts";
 
@@ -62,6 +66,21 @@ const optionsToWire = ({ preset, verbosity, tone, code, names, moreDetail }: Spe
   names,
   moreDetail,
 });
+
+const modes: Record<Mode, WireMode> = {
+  push_to_talk: WireMode.PUSH_TO_TALK,
+  hands_free: WireMode.HANDS_FREE,
+  dictation: WireMode.DICTATION,
+};
+
+const reasons: Record<OpenReason, WireReason> = { first: WireReason.FIRST, renewal: WireReason.RENEWAL, recovery: WireReason.RECOVERY };
+
+const outcomes: Record<TurnOutcome, WireOutcome> = {
+  spoken: WireOutcome.SPOKEN, awaited_user: WireOutcome.AWAITED_USER, awaited_speech: WireOutcome.AWAITED_SPEECH, not_spoken: WireOutcome.NOT_SPOKEN,
+};
+
+// The wire's times are whole, and small enough for 32 bits.
+const wholeMs = (ms: number | undefined) => ms === undefined ? undefined : Math.min(Math.round(ms), 0x7fffffff);
 
 function toWire(m: ClientMessage): Kind {
   switch (m.kind) {
@@ -88,15 +107,19 @@ function toWire(m: ClientMessage): Kind {
       return { case: "setSensitivity", value: { sensitivity: sensitivities[m.sensitivity] } };
     case "playback_progress":
       return { case: "playbackProgress", value: { playbackId: m.playbackId, playedSamples: BigInt(m.playedSamples) } };
+    case "playback_audible":
+      return { case: "playbackAudible", value: { playbackId: m.playbackId, afterMs: wholeMs(m.afterMs) } };
+    case "turn_report":
+      return {
+        case: "turnReport",
+        value: {
+          input: modes[m.input], outcome: outcomes[m.outcome],
+          speechToPromptMs: wholeMs(m.speechToPromptMs), agentWaitMs: wholeMs(m.agentWaitMs), replyToAudioMs: wholeMs(m.replyToAudioMs),
+        },
+      };
   }
   return { case: m.kind, value: {} };
 }
-
-const modes: Record<Mode, WireMode> = {
-  push_to_talk: WireMode.PUSH_TO_TALK,
-  hands_free: WireMode.HANDS_FREE,
-  dictation: WireMode.DICTATION,
-};
 
 const doubtReasons: Partial<Record<DoubtReason, Doubt["reason"]>> = {
   [DoubtReason.CORRECTED]: "corrected",
@@ -137,6 +160,7 @@ function fromWire({ kind: k }: ConverseResponse): ServerMessage | undefined {
         heartbeatMs: k.value.heartbeatSeconds * 1000,
         renewAfterMs: k.value.renewAfterSeconds * 1000,
         maxUnconfirmedInputMs: k.value.maxUnconfirmedInputMs,
+        takesTimings: k.value.takesTimings,
       };
     case "inputProgress":
       return { kind: "input_progress", receivedSamples: Number(k.value.receivedSamples) };
@@ -229,7 +253,7 @@ export class ConnectVoiceTransport implements VoiceTransport {
     this.#client = createClient(VoiceService, createConnectTransport({ baseUrl, useBinaryFormat: true }));
   }
 
-  open({ mode, signal }: Parameters<VoiceTransport["open"]>[0]) {
+  open({ mode, reason, signal }: Parameters<VoiceTransport["open"]>[0]) {
     const requests = new PushQueue<MessageInitShape<typeof ConverseRequestSchema>>();
     requests.push({
       kind: {
@@ -238,6 +262,7 @@ export class ConnectVoiceTransport implements VoiceTransport {
           input: { encoding: Encoding.PCM_S16LE, sampleRate: INPUT_RATE },
           output: { encoding: Encoding.PCM_S16LE, sampleRate: OUTPUT_RATE },
           mode: modes[mode],
+          reason: reasons[reason],
         },
       },
     });

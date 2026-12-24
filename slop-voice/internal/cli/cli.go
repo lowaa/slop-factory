@@ -29,6 +29,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-voice/internal/devices"
 	"github.com/lowaa/slop-factory/slop-voice/internal/kokoro"
 	"github.com/lowaa/slop-factory/slop-voice/internal/manage"
+	"github.com/lowaa/slop-factory/slop-voice/internal/metrics"
 	"github.com/lowaa/slop-factory/slop-voice/internal/models"
 	"github.com/lowaa/slop-factory/slop-voice/internal/onnx"
 	"github.com/lowaa/slop-factory/slop-voice/internal/openaispeech"
@@ -78,7 +79,8 @@ type app struct {
 // Options are what tests, and the build they drive, change. The zero value
 // is production's.
 type Options struct {
-	// Listen replaces the config's.
+	// Listen replaces the config's, and has the metrics at any free port unless
+	// the config says where.
 	Listen   string
 	Registry provider.Registry
 	// Sys is where the graphics cards are looked up.
@@ -146,6 +148,9 @@ func (a *app) load() (*config.Config, error) {
 	}
 	if a.listen != "" {
 		cfg.Listen = a.listen
+		if cfg.Metrics.Listen == config.DefaultMetricsListen {
+			cfg.Metrics.Listen = "127.0.0.1:0"
+		}
 	}
 	return cfg, nil
 }
@@ -198,8 +203,9 @@ func (a *app) run(ctx context.Context, cfg *config.Config, logger *slog.Logger, 
 	if prepare == nil {
 		prepare = summary.New(&provider.Caller{Logger: logger, Clock: clock.Real{}})
 	}
+	measured := metrics.New(&metrics.Options{Readiness: svc.Readiness, Cards: a.cards})
 	voice, err := voiceapi.New(&voiceapi.Options{
-		Voice: svc, Prepare: prepare, Origins: cfg.AllowedOrigins, Secret: keys.voice, Logger: logger.Handler(), Limits: a.limits,
+		Voice: svc, Prepare: prepare, Origins: cfg.AllowedOrigins, Secret: keys.voice, Logger: logger.Handler(), Limits: a.limits, Metrics: measured,
 	})
 	if err != nil {
 		return err
@@ -232,9 +238,11 @@ func (a *app) run(ctx context.Context, cfg *config.Config, logger *slog.Logger, 
 			stop(fmt.Errorf("loading the providers: %w", err))
 		}
 	}()
+	scraped := a.serveMetrics(ctx, cfg, measured, logger)
 	defer func() {
 		stop(nil)
 		<-loaded
+		<-scraped
 		voice.Close()
 		jobs.Close()
 		err = errors.Join(err, commands.Close(), svc.Close())
@@ -248,6 +256,27 @@ func (a *app) run(ctx context.Context, cfg *config.Config, logger *slog.Logger, 
 		err = errors.Join(cause, err)
 	}
 	return err
+}
+
+// serveMetrics answers scrapes until ctx ends, and closes what it returns once
+// it has stopped. Voice goes on without it: not being watched is no reason to
+// stop working, and whoever watches will see that nothing answers.
+func (a *app) serveMetrics(ctx context.Context, cfg *config.Config, m *metrics.Metrics, logger *slog.Logger) <-chan struct{} {
+	done := make(chan struct{})
+	l, err := (&net.ListenConfig{}).Listen(ctx, "tcp", cfg.Metrics.Listen)
+	if err != nil {
+		logger.Error("the metrics can't be read: metrics.listen isn't available", "address", cfg.Metrics.Listen, "err", err)
+		close(done)
+		return done
+	}
+	logger.Info("serving metrics", "address", l.Addr().String())
+	go func() {
+		defer close(done)
+		if err := server.New(cfg.Metrics.Listen, m.Handler(cfg.Metrics.Clients()), nil).Serve(ctx, l); err != nil {
+			logger.Error("the metrics can no longer be read", "err", err)
+		}
+	}()
+	return done
 }
 
 // secrets are what callers of each API must send. An empty one asks for
@@ -331,6 +360,10 @@ func (a *app) configCheck() *cobra.Command {
 				return err
 			}
 			c.Printf("listen: %s\n", cfg.Listen)
+			c.Printf("metrics.listen: %s\n", cfg.Metrics.Listen)
+			for _, client := range cfg.Metrics.AllowedClients {
+				c.Printf("metrics.allowed_clients: %s\n", client)
+			}
 			for _, o := range cfg.AllowedOrigins {
 				c.Printf("allowed_origins: %s\n", o)
 			}

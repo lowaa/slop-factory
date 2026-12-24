@@ -334,14 +334,19 @@ type caller struct {
 
 func call(t *testing.T, r *running) *caller {
 	t.Helper()
-	c := pb.NewVoiceServiceClient(connect.NewClient(connecthttp.NewTransport(&http.Client{Transport: origin(page)}, "http://"+r.address,
+	return callOver(t, r, origin(page), pb.OpenReason_OPEN_REASON_FIRST)
+}
+
+func callOver(t *testing.T, r *running, transport http.RoundTripper, why pb.OpenReason) *caller {
+	t.Helper()
+	c := pb.NewVoiceServiceClient(connect.NewClient(connecthttp.NewTransport(&http.Client{Transport: transport}, "http://"+r.address,
 		connecthttp.WithWebSocket(), connecthttp.WithCodecs(connectproto.NewBinaryCodec()))))
 	s, err := c.Converse(t.Context())
 	require.NoError(t, err)
 	pcm := func(rate int32) *pb.AudioFormat {
 		return &pb.AudioFormat{Encoding: pb.Encoding_ENCODING_PCM_S16LE, SampleRate: rate}
 	}
-	require.NoError(t, s.Send(&pb.ConverseRequest{Kind: &pb.ConverseRequest_Start{Start: &pb.Start{Input: pcm(16000), Output: pcm(24000), Mode: pb.Mode_MODE_PUSH_TO_TALK}}}))
+	require.NoError(t, s.Send(&pb.ConverseRequest{Kind: &pb.ConverseRequest_Start{Start: &pb.Start{Input: pcm(16000), Output: pcm(24000), Mode: pb.Mode_MODE_PUSH_TO_TALK, Reason: why}}}))
 	return &caller{t: t, VoiceServiceConverseClientStream: s}
 }
 
