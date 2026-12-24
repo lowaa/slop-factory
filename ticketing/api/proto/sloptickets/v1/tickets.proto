@@ -167,6 +167,9 @@ message WhoAmIRequest {}
 message WhoAmIResponse {
   string user = 1;
   string machine = 2;
+  // The server's store id (ident.StoreID), the same for every machine and
+  // for good. A server older than store ids leaves it empty.
+  string store_id = 3;
 }
 
 message GetTicketRequest {

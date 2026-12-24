@@ -121,6 +121,14 @@ type Options struct {
 	Credentials Credentials
 	// Reviews finds tickets' reviews; nil finds none.
 	Reviews Reviews
+	// Projects resolves a repo to its GitHub project (githubapi.Projects);
+	// nil knows none.
+	Projects Projects
+}
+
+// Projects says where a repo is on GitHub.com, as owner/repo in lowercase.
+type Projects interface {
+	Of(ctx context.Context, r *config.Repo) (string, error)
 }
 
 // ConcurrencyLimits is the concurrency limits in force now.

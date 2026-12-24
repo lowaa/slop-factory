@@ -10,6 +10,8 @@ package memory
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"maps"
 	"slices"
@@ -40,6 +42,8 @@ type record struct {
 type Store struct {
 	cfg tickets.Config
 	now func() time.Time
+	// id is the store's ident.StoreID, random as local mode's is.
+	id ident.StoreID
 
 	mu          sync.RWMutex
 	recs        []*record // ticket n is recs[n-1]
@@ -60,7 +64,7 @@ func NewStore(cfg *tickets.Config, now func() time.Time) *Store {
 	if now == nil {
 		now = time.Now
 	}
-	return &Store{cfg: *cfg, now: now, workflows: map[int]*storedWorkflow{}, wake: make(chan struct{})}
+	return &Store{cfg: *cfg, now: now, id: newStoreID(), workflows: map[int]*storedWorkflow{}, wake: make(chan struct{})}
 }
 
 // unlock ends a write, waking the feeds if it logged anything.
@@ -271,3 +275,12 @@ func (s *Store) Blockers(_ context.Context, id ident.TicketID) (*tickets.Blocker
 	}
 	return set, nil
 }
+
+func newStoreID() ident.StoreID {
+	b := make([]byte, 5)
+	_, _ = rand.Read(b) // crypto/rand.Read never fails
+	return ident.StoreID("s" + hex.EncodeToString(b))
+}
+
+// StoreOf implements tickets.Stores.
+func (s *Store) StoreOf(context.Context, ident.TicketID) (ident.StoreID, error) { return s.id, nil }
