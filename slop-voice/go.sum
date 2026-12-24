@@ -54,6 +54,8 @@ github.com/lowaa/slop-factory/harness v0.0.0-20261224092629-d07a62af1345 h1:e7nK
 github.com/lowaa/slop-factory/harness v0.0.0-20261224092629-d07a62af1345/go.mod h1:Zpgdaos18OX8tmqn0KzbF+tqP/j2N7tjDMXjFuJlcvQ=
 github.com/lowaa/slop-factory/ticketing v0.0.0-20261224092620-baca62f21543 h1:H9LmyU4HGMsAabreDyIq7Uu70VOoJJ3IbOlxI6ix2AE=
 github.com/lowaa/slop-factory/ticketing v0.0.0-20261224092620-baca62f21543/go.mod h1:bFHPgOiNQdPV11RmBpXwsZpg2BjcS43wYZ3D0cw8ugM=
+github.com/lowaa/slop-factory/ticketing v0.0.0-20261224103418-718246cfb98f h1:/yPCC+uNXgX4A/PB/TnaHpQMDYN5JBNbzOBciwqAyrA=
+github.com/lowaa/slop-factory/ticketing v0.0.0-20261224103418-718246cfb98f/go.mod h1:bFHPgOiNQdPV11RmBpXwsZpg2BjcS43wYZ3D0cw8ugM=
 github.com/rodaine/protogofakeit v0.1.1 h1:ZKouljuRM3A+TArppfBqnH8tGZHOwM/pjvtXe9DaXH8=
 github.com/rodaine/protogofakeit v0.1.1/go.mod h1:pXn/AstBYMaSfc1/RqH3N82pBuxtWgejz1AlYpY1mI0=
 github.com/russross/blackfriday/v2 v2.1.0/go.mod h1:+Rmxgy9KzJVeS9/2gXHxylqXiyQDYRxCVz55jmeOWTM=
