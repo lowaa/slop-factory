@@ -842,6 +842,8 @@ func (r *racingTickets) Update(ctx context.Context, by ident.Principal, id ident
 }
 
 type fixture struct {
+	// tune, when set, adjusts the options of each manager started after.
+	tune    func(*agents.Options)
 	files   fileinput.Target
 	reviews agents.Reviews
 	t       *testing.T
@@ -989,12 +991,16 @@ func (f *fixture) newManager(h agents.Harnesses) *agents.Manager {
 }
 
 func (f *fixture) options(h agents.Harnesses) *agents.Options {
-	return &agents.Options{
+	o := &agents.Options{
 		Files:             f.files,
 		RequireAssignment: f.cfg.Ticketing.System == config.TicketingGitHub, Config: f.limits, Concurrency: f.limits, Paths: f.paths, State: f.state, Tickets: f.racing, CursorKey: cursorKey, Machine: machine, Harnesses: h,
 		Worktrees: f.wts, User: "ada", Logger: slog.New(slog.NewTextHandler(io.MultiWriter(testWriter{f.t}, f.logs), nil)), Clock: f.clock, CLI: "/usr/bin/slop-bot",
 		Transcripts: store.NewLibrary(h, f.archive), Credentials: f.creds, Reviews: f.reviews,
 	}
+	if f.tune != nil {
+		f.tune(o)
+	}
+	return o
 }
 
 // ctx bounds a step.
