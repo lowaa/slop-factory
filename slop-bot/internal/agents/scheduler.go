@@ -798,21 +798,6 @@ func (m *Manager) moved(ctx context.Context, rows *teamflow.Rows, ts []*tickets.
 	return moved, err
 }
 
-// workable reports whether t, as read, is work for an agent on this
-// machine: being prepared, open and unblocked, or moved mid-work (a moved
-// ticket's blockers are its new agent's to hear of, as its old one's
-// isWorkable is workable plus workflow exceptions: a submitted review
-// hand-off may start its reviewer while the ticket is still blocked, because
-// blockers gate the implementation/merge, not a second pair of eyes; and a
-// task review whose reviewer ended without recording a verdict is workable
-// again so the scheduler starts a fresh reviewer. A blocked ticket whose
-// role's start would move it to in_progress (a dev at dev_ready, a lead at
-// lead_intake, epics included) must not start an agent or hold a worker
-// slot: blockers refuse that move, so for now a lead doesn't refine a
-// blocked epic either.
-//
-// workable itself requires what this host provides, unless the ticket was
-// moved here, which parked its worktrees on this machine.
 // blockedStart reports whether t's blockers would refuse its role's start.
 // Such a start fails, gives back its claim and kicks the scheduler, whose
 // next pass claims and starts it again, for as long as the blocker stands.
@@ -832,6 +817,15 @@ func (m *Manager) blockedStart(ctx context.Context, rows *teamflow.Rows, t *tick
 	return starts
 }
 
+// isWorkable is workable plus workflow exceptions: a submitted review
+// hand-off may start its reviewer while the ticket is still blocked, because
+// blockers gate the implementation/merge, not a second pair of eyes; and a
+// task review whose reviewer ended without recording a verdict is workable
+// again so the scheduler starts a fresh reviewer. A blocked ticket whose
+// role's start would move it to in_progress (a dev at dev_ready, a lead at
+// lead_intake, epics included) must not start an agent or hold a worker
+// slot: blockers refuse that move, so for now a lead doesn't refine a
+// blocked epic either.
 func (m *Manager) isWorkable(ctx context.Context, rows *teamflow.Rows, t *tickets.Ticket, moved bool) bool {
 	if m.blockedStart(ctx, rows, t) {
 		return false
@@ -864,6 +858,11 @@ func (m *Manager) reviewStage(ctx context.Context, rows *teamflow.Rows, t *ticke
 		(wf.Stage == tickets.StageInReview || wf.Stage == tickets.StageReviewing)
 }
 
+// workable reports whether t, as read, is work for an agent on this
+// machine: being prepared, open and unblocked, or moved mid-work (a moved
+// ticket's blockers are its new agent's to hear of). It requires what this
+// host provides, unless the ticket was moved here, which parked its
+// worktrees on this machine.
 func (m *Manager) workable(t *tickets.Ticket, moved bool) bool {
 	switch {
 	case t.Status == tickets.StatusInProgress || t.Status == tickets.StatusDiscussion:
