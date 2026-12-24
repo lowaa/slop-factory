@@ -215,7 +215,10 @@ type GetCapabilitiesResponse struct {
 	// False if the ticket feed has a problem. Details stay on the CLI.
 	Healthy bool `protobuf:"varint,1,opt,name=healthy,proto3" json:"healthy,omitempty"`
 	// True for every non-loopback bind, regardless of the requesting client.
-	Exposed       bool `protobuf:"varint,2,opt,name=exposed,proto3" json:"exposed,omitempty"`
+	Exposed bool `protobuf:"varint,2,opt,name=exposed,proto3" json:"exposed,omitempty"`
+	// Where this browser finds Slop Voice, for the address it opened this page
+	// at. Blank if the config names none.
+	VoiceAddress  string `protobuf:"bytes,3,opt,name=voice_address,json=voiceAddress,proto3" json:"voice_address,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -262,6 +265,13 @@ func (x *GetCapabilitiesResponse) GetExposed() bool {
 		return x.Exposed
 	}
 	return false
+}
+
+func (x *GetCapabilitiesResponse) GetVoiceAddress() string {
+	if x != nil {
+		return x.VoiceAddress
+	}
+	return ""
 }
 
 // Times are UTC RFC3339 strings. An absent time is unknown.
@@ -4526,10 +4536,11 @@ const file_slopbot_web_v1_web_proto_rawDesc = "" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x18\n" +
 	"\asummary\x18\x03 \x01(\tR\asummary\x12\x12\n" +
 	"\x04path\x18\x04 \x01(\tR\x04path\"\x18\n" +
-	"\x16GetCapabilitiesRequest\"M\n" +
+	"\x16GetCapabilitiesRequest\"r\n" +
 	"\x17GetCapabilitiesResponse\x12\x18\n" +
 	"\ahealthy\x18\x01 \x01(\bR\ahealthy\x12\x18\n" +
-	"\aexposed\x18\x02 \x01(\bR\aexposed\"\x15\n" +
+	"\aexposed\x18\x02 \x01(\bR\aexposed\x12#\n" +
+	"\rvoice_address\x18\x03 \x01(\tR\fvoiceAddress\"\x15\n" +
 	"\x13GetDashboardRequest\"\xa5\t\n" +
 	"\x14GetDashboardResponse\x12\x16\n" +
 	"\x06cursor\x18\x01 \x01(\x03R\x06cursor\x12\x13\n" +

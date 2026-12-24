@@ -9,11 +9,12 @@ import (
 	"testing"
 	"time"
 
+	servicekit "github.com/lowaa/go-service-kit"
+	"github.com/lowaa/go-service-kit/servicekittest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/harness/testexec"
-	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/service/servicetest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/upgrade/upgradetest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/version"
@@ -31,7 +32,7 @@ type upgradeFixture struct {
 	h      *harness
 	repo   *upgradetest.Repo
 	target string
-	runner *servicetest.Runner
+	runner *servicekittest.Runner
 }
 
 func newUpgradeFixture(t *testing.T, h *harness) *upgradeFixture {
@@ -54,7 +55,7 @@ func newUpgradeFixture(t *testing.T, h *harness) *upgradeFixture {
 func (u *upgradeFixture) installed(t *testing.T) {
 	t.Helper()
 	require.Equal(t, 0, u.h.run(t, "service", "install", "--binary", u.target), u.h.err.String())
-	u.runner.Answer(isActive, &execx.Result{Stdout: "active\n"})
+	u.runner.Answer(isActive, &servicekit.Result{Stdout: "active\n"})
 	u.runner.Reset()
 }
 
@@ -179,7 +180,7 @@ func TestUpgradeBuildLeavesAServiceThatWontStop(t *testing.T) {
 	h := newHarness(t)
 	u := newUpgradeFixture(t, h)
 	u.installed(t)
-	u.runner.Answer(stopUnit, &execx.Result{ExitCode: 1, Stderr: "stop failed"})
+	u.runner.Answer(stopUnit, &servicekit.Result{ExitCode: 1, Stderr: "stop failed"})
 
 	assert.Equal(t, exitFailed, u.upgrade(t, "--now"))
 	assert.Contains(t, h.err.String(), "stopping the service, so "+u.target+" is unchanged")
@@ -209,7 +210,7 @@ func TestUpgradeBuildReportsAnOldBuildThatWontStartAgain(t *testing.T) {
 	f := newRollbackFixture(t)
 	require.NoError(t, os.WriteFile(f.state.path, []byte("not a database, but long enough to have a header"), 0o600))
 	f.u.installed(t)
-	f.u.runner.Answer(startUnit, &execx.Result{ExitCode: 1, Stderr: "start failed"})
+	f.u.runner.Answer(startUnit, &servicekit.Result{ExitCode: 1, Stderr: "start failed"})
 
 	assert.Equal(t, exitFailed, f.u.upgrade(t, "--now"))
 	assert.Contains(t, f.u.h.err.String(), "keeping a copy of the database to roll back to")
@@ -237,7 +238,7 @@ func TestUpgradeBuildLeavesAStoppedServiceStopped(t *testing.T) {
 	h := newHarness(t)
 	u := newUpgradeFixture(t, h)
 	u.installed(t)
-	u.runner.Answer(isActive, &execx.Result{ExitCode: 3, Stdout: "inactive\n"})
+	u.runner.Answer(isActive, &servicekit.Result{ExitCode: 3, Stdout: "inactive\n"})
 	require.Equal(t, 0, u.upgrade(t), h.err.String())
 	u.assertUpgraded(t)
 	assert.Contains(t, h.out.String(), "restart: no: the service isn't running (inactive)")
@@ -346,7 +347,7 @@ func TestUpgradeBuildReportsAFailedRestart(t *testing.T) {
 	h := newHarness(t)
 	u := newUpgradeFixture(t, h)
 	u.installed(t)
-	u.runner.Answer(startUnit, &execx.Result{ExitCode: 1, Stderr: "Job for slop-bot.service failed"})
+	u.runner.Answer(startUnit, &servicekit.Result{ExitCode: 1, Stderr: "Job for slop-bot.service failed"})
 
 	assert.Equal(t, exitFailed, u.upgrade(t, "--now"))
 	assert.Contains(t, h.err.String(), "starting the service")

@@ -13,6 +13,8 @@
     "./dropdown": "./src/dropdown/dropdown.tsx",
     "./filterable_dropdown": "./src/dropdown/filterable_dropdown.tsx",
     "./button": "./src/button/button.tsx",
+    "./hold_button": "./src/hold_button/hold_button.tsx",
+    "./level_meter": "./src/level_meter/level_meter.tsx",
     "./latest_request": "./src/latest_request/use_latest_request.ts",
     "./loading_spinner": "./src/loading_spinner/loading_spinner.tsx",
     "./tooltip": "./src/tooltip/tooltip.tsx",

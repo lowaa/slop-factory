@@ -8,24 +8,23 @@ import (
 	"sync/atomic"
 	"testing"
 
+	servicekit "github.com/lowaa/go-service-kit"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
 )
 
 // stoppingRunner is the service runner, where stopping the service stops
 // its daemon.
 type stoppingRunner struct {
-	execx.Runner
+	servicekit.Runner
 	daemon *atomic.Bool
 }
 
-func (r *stoppingRunner) Run(ctx context.Context, c *execx.Command) (*execx.Result, error) {
-	if c.Path == "systemctl" && slices.Contains(c.Args, "--now") {
+func (r *stoppingRunner) Run(ctx context.Context, name string, args ...string) (*servicekit.Result, error) {
+	if name == "systemctl" && slices.Contains(args, "--now") {
 		r.daemon.Store(false)
 	}
-	return r.Runner.Run(ctx, c)
+	return r.Runner.Run(ctx, name, args...)
 }
 
 // withDaemon has a daemon answer at the CLI's socket, as the installed

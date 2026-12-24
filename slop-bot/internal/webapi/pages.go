@@ -75,7 +75,7 @@ func (s *service) serveRoot(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, pages[0].Path, http.StatusFound) // #nosec G710 -- a registered page's path on this origin
 		return
 	}
-	serveLanding(w, r, s.exposed)
+	s.serveLanding(w, r)
 }
 
 func withQuery(path string, r *http.Request) string {

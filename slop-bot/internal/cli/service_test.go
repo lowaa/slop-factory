@@ -1,25 +1,28 @@
 package cli
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 
+	servicekit "github.com/lowaa/go-service-kit"
+	"github.com/lowaa/go-service-kit/servicekittest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/harness/testexec"
-	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/platform"
 	"github.com/lowaa/slop-factory/slop-bot/internal/service/servicetest"
 )
 
 // newServiceHarness is the CLI harness with a fake service runner, so no
 // test reaches the real systemd.
-func newServiceHarness(t *testing.T) (*harness, *servicetest.Runner) {
+func newServiceHarness(t *testing.T) (*harness, *servicekittest.Runner) {
 	t.Helper()
 	h := newHarness(t)
 	runner := servicetest.NewHealthyRunner(platform.Linux, h.deps.Env.UID)
@@ -46,7 +49,7 @@ func standInBinary(t *testing.T, path string) string {
 func TestServiceInstallPrintsTheUnitAndItsEnvironment(t *testing.T) {
 	t.Parallel()
 	h, runner := newServiceHarness(t)
-	runner.Answer("loginctl show-user "+strconv.Itoa(h.deps.Env.UID)+" -p Linger", &execx.Result{Stdout: "Linger=no\n"})
+	runner.Answer("loginctl show-user "+strconv.Itoa(h.deps.Env.UID)+" -p Linger", &servicekit.Result{Stdout: "Linger=no\n"})
 
 	require.Equal(t, 0, h.run(t, "service", "install"), h.err.String())
 	out := h.out.String()
@@ -108,8 +111,8 @@ func TestServiceRoundTrip(t *testing.T) {
 	t.Parallel()
 	h, runner := newServiceHarness(t)
 	require.Equal(t, 0, h.run(t, "service", "install"), h.err.String())
-	runner.Answer("systemctl --user is-active slop-bot.service", &execx.Result{Stdout: "active\n"})
-	runner.Answer("systemctl --user is-enabled slop-bot.service", &execx.Result{Stdout: "enabled\n"})
+	runner.Answer("systemctl --user is-active slop-bot.service", &servicekit.Result{Stdout: "active\n"})
+	runner.Answer("systemctl --user is-enabled slop-bot.service", &servicekit.Result{Stdout: "enabled\n"})
 
 	require.Equal(t, 0, h.run(t, "service", "status"), h.err.String())
 	assert.Regexp(t, `installed\s+yes`, h.out.String())
@@ -130,6 +133,18 @@ func TestServiceRoundTrip(t *testing.T) {
 	assert.Contains(t, h.out.String(), "uninstalled the slop-bot service")
 }
 
+// watchedRunner tells onRun each command line as it runs, for a test to look
+// at what else is so at that moment.
+type watchedRunner struct {
+	servicekit.Runner
+	onRun func(cmdline string)
+}
+
+func (r *watchedRunner) Run(ctx context.Context, name string, args ...string) (*servicekit.Result, error) {
+	r.onRun(strings.Join(append([]string{name}, args...), " "))
+	return r.Runner.Run(ctx, name, args...)
+}
+
 // A stop or an uninstall has the daemon end the agents' sessions as it
 // stops (paths.StopEndsAgents); a restart leaves them running for the next
 // daemon. The marker lasts only as long as the stop.
@@ -145,10 +160,10 @@ func TestServiceStopTellsTheDaemonToEndTheAgents(t *testing.T) {
 	require.NotEqual(t, shell.StopEndsAgents(), p.StopEndsAgents())
 	require.NoError(t, os.MkdirAll(p.Runtime.Path, 0o700), "the service's daemon runs there")
 	marked := map[string]bool{}
-	runner.OnRun = func(cmdline string) {
+	h.deps.ServiceRunner = &watchedRunner{Runner: runner, onRun: func(cmdline string) {
 		_, err := os.Stat(p.StopEndsAgents())
 		marked[cmdline] = err == nil
-	}
+	}}
 	for _, action := range []string{"stop", "restart", "uninstall"} {
 		require.Equal(t, 0, h.run(t, "service", action), h.err.String())
 		assert.NoFileExists(t, p.StopEndsAgents(), "after %s", action)

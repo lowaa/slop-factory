@@ -8,6 +8,7 @@
     "dev": "vite",
     "mock": "node mock/server.mjs",
     "build": "vite build",
+    "package": "vite build --outDir ../internal/webapi/kanban_dist --emptyOutDir",
     "preview": "vite preview",
     "typecheck": "../../node_modules/typescript-native/bin/tsc --noEmit",
     "test": "../../node_modules/.bin/playwright test",

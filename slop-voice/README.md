@@ -5,10 +5,9 @@ text into speech, through providers you choose. It also decides what is said
 of an agent's reply, which is seldom the whole of it. It is a single Go
 binary.
 
-It is being built. So far it loads its providers, can change them while it
-runs, carries a conversation's audio to and from a page, and says what matters
-of a reply. It can listen and speak with models on this machine. Console's
-voice controls come next.
+It is being built. It can listen and speak with models on this machine, and
+says what matters of a reply. Console's [Voice page](../slop-bot/docs/web.md#voice)
+uses it while a button is held. Talking hands-free comes next.
 
 ## Run it
 
@@ -248,8 +247,9 @@ A transcript carries doubts: words to check with the user before acting. They
 are commands that are hard to undo (merge, delete, deploy and so on) and ticket
 or pull request numbers, when the engine wasn't sure it heard them, and a
 number that was corrected while speaking ("234, no, 235"). An engine that doesn't
-say how sure it is counts as not sure, so all of them are marked. The page must
-ask. Slop Voice itself acts on nothing.
+say how sure it is counts as not sure, so all of them are marked. A number that
+a hard-to-undo command names is marked even when the engine was sure, as it
+can be sure of a wrong one. The page must ask. Slop Voice itself acts on nothing.
 
 ## Kokoro
 

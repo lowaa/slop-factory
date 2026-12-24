@@ -799,29 +799,38 @@ func (m *Manager) moved(ctx context.Context, rows *teamflow.Rows, ts []*tickets.
 	return moved, err
 }
 
-// workable reports whether t, as read, is work for an agent on this
-// machine: being prepared, open and unblocked, or moved mid-work (a moved
-// ticket's blockers are its new agent's to hear of, as its old one's
+// blockedStart reports whether t's blockers would refuse its role's start.
+// Such a start fails, gives back its claim and kicks the scheduler, whose
+// next pass claims and starts it again, for as long as the blocker stands.
+// A ticket with no row yet would be filed as an epic at lead_intake. One
+// already in progress doesn't move, nor one in discussion, which keeps its
+// status while the workflow moves on.
+func (m *Manager) blockedStart(ctx context.Context, rows *teamflow.Rows, t *tickets.Ticket) bool {
+	if m.flow == nil || len(t.BlockedBy) == 0 || t.Status == tickets.StatusInProgress || t.Status == tickets.StatusDiscussion {
+		return false
+	}
+	wf, err := m.flow.OfRows(ctx, rows, t.ID)
+	if err != nil {
+		return false
+	}
+	if wf == nil {
+		return m.cfg().Workflow.Enabled
+	}
+	_, starts := startWorkflowEvent(wf, teamflow.AgentRoleFor(wf), "").(tickets.WorkflowStartWork)
+	return starts
+}
+
 // isWorkable is workable plus workflow exceptions: a submitted review
 // hand-off may start its reviewer while the ticket is still blocked, because
 // blockers gate the implementation/merge, not a second pair of eyes; and a
 // task review whose reviewer ended without recording a verdict is workable
-// again so the scheduler starts a fresh reviewer. A workflow task waiting in
-// preparing on a blocker must not start an agent or hold a worker slot. An
-// epic waiting on a human is role=lead, so it is untouched here.
-//
-// workable itself requires what this host provides, unless the ticket was
-// moved here, which parked its worktrees on this machine.
-func (m *Manager) blockedWorkflowTask(ctx context.Context, rows *teamflow.Rows, t *tickets.Ticket) bool {
-	if m.flow == nil || t.Status != tickets.StatusPreparing || len(t.BlockedBy) == 0 {
-		return false
-	}
-	wf, err := m.flow.OfRows(ctx, rows, t.ID)
-	return err == nil && wf != nil && wf.Ctx.Kind == tickets.WorkflowTask
-}
-
+// again so the scheduler starts a fresh reviewer. A blocked ticket whose
+// role's start would move it to in_progress (a dev at dev_ready, a lead at
+// lead_intake, epics included) must not start an agent or hold a worker
+// slot: blockers refuse that move, so for now a lead doesn't refine a
+// blocked epic either.
 func (m *Manager) isWorkable(ctx context.Context, rows *teamflow.Rows, t *tickets.Ticket, moved bool) bool {
-	if m.blockedWorkflowTask(ctx, rows, t) {
+	if m.blockedStart(ctx, rows, t) {
 		return false
 	}
 	return m.workable(t, moved) || m.reviewNeedsAgent(ctx, rows, t, moved)
@@ -852,6 +861,11 @@ func (m *Manager) reviewStage(ctx context.Context, rows *teamflow.Rows, t *ticke
 		(wf.Stage == tickets.StageInReview || wf.Stage == tickets.StageReviewing)
 }
 
+// workable reports whether t, as read, is work for an agent on this
+// machine: being prepared, open and unblocked, or moved mid-work (a moved
+// ticket's blockers are its new agent's to hear of). It requires what this
+// host provides, unless the ticket was moved here, which parked its
+// worktrees on this machine.
 func (m *Manager) workable(t *tickets.Ticket, moved bool) bool {
 	switch {
 	case t.Status == tickets.StatusInProgress || t.Status == tickets.StatusDiscussion:

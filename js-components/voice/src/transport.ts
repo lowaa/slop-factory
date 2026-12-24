@@ -35,7 +35,8 @@ export type Mode = "push_to_talk" | "hands_free" | "dictation";
 
 // Something to ask the user about before acting on a transcript. unclear: it
 // may have been misheard. corrected: one number was said and then another.
-export type Doubt = { words: string; reason: "unclear" | "corrected" };
+// critical: it seemed clear, but a command that is hard to undo names it.
+export type Doubt = { words: string; reason: "unclear" | "corrected" | "critical" };
 
 export type ClientMessage =
   | { kind: "input_audio"; pcm: Uint8Array<ArrayBuffer> }

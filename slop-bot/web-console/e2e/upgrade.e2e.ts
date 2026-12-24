@@ -37,7 +37,7 @@ await test("first and subsequent source upgrades include the shell without Node"
     const daemon = await box.start();
     try {
       const page = await browser.newPage();
-      await page.goto(daemon.origin);
+      await page.goto(daemon.origin + "/manage/");
       await page.getByText("Connected", { exact: true }).waitFor({ timeout: stepTimeout });
       await page.close();
     } finally {
@@ -97,10 +97,12 @@ await test("an app installed from / keeps working after the console moves", asyn
   renameSync(current, box.binary);
   const after = await box.start(false, new URL(before.origin).port);
   t.after(after.stop);
-  // The installed app opens its start URL, /, which now leads to the console.
+  // The installed app opens its start URL, /, which now offers the console
+  // beside the kanban.
   page = await context.newPage();
   page.setDefaultTimeout(stepTimeout);
   await page.goto(after.origin);
+  await page.getByRole("link", { name: /Console/ }).click();
   await page.getByText("Connected", { exact: true }).waitFor();
   assert.equal(new URL(page.url()).pathname, "/manage/");
   assert.equal(await identity(page), installed);

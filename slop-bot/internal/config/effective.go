@@ -2,6 +2,8 @@ package config
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -68,6 +70,7 @@ func (e *effective) general() {
 	e.add(KeyDebtEnabled, strconv.FormatBool(*c.Debt.Enabled), "")
 	e.ticketing()
 	e.add("web.enabled", strconv.FormatBool(c.Web.Enabled), "")
+	e.add("web.kanban", strconv.FormatBool(c.Web.kanbanOn()), "")
 	e.webAddresses()
 	e.commentAuthors()
 	e.add("artifacts.max_bytes", strconv.FormatInt(c.Artifacts.MaxBytes, 10), "")
@@ -86,6 +89,15 @@ func (e *effective) webAddresses() {
 	e.add("web.listen", w.Listen, direct)
 	e.add("web.external_origin", w.ExternalOrigin, proxied)
 	e.add("web.allow_direct_access", strconv.FormatBool(w.AllowDirectAccess), "")
+	var voice []string
+	for _, console := range slices.Sorted(maps.Keys(w.Voice)) {
+		voice = append(voice, console+" -> "+w.Voice[console])
+	}
+	note := ""
+	if len(voice) == 0 {
+		note = "Console offers no voice"
+	}
+	e.add("web.voice", strings.Join(voice, ", "), note)
 }
 
 func (e *effective) concurrency() {

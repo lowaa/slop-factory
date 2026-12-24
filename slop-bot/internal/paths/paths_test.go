@@ -93,6 +93,21 @@ func TestLinuxFallsBackToRunUser(t *testing.T) {
 	assert.Equal(t, Dir{Path: "/run/user/1000/slop-bot", Source: FromFallback, Var: "XDG_RUNTIME_DIR"}, p.Runtime)
 }
 
+func TestLinuxFallbackLooksUnderTheGivenRunUser(t *testing.T) {
+	t.Parallel()
+	e := env(nil, "linux")
+	e.RunUser = "/tmp/run"
+	e.Stat = func(name string) (os.FileInfo, error) {
+		if name == "/tmp/run/1000" {
+			return fakeInfo{mode: 0o700, dir: true}, nil
+		}
+		return nil, errors.New("absent")
+	}
+	p, err := Resolve(e)
+	require.NoError(t, err)
+	assert.Equal(t, "/tmp/run/1000/slop-bot", p.Runtime.Path)
+}
+
 func TestLinuxFallbackRefusesAnUnsafeDirectory(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {

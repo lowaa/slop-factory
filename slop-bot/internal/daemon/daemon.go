@@ -463,14 +463,16 @@ func (d *Daemon) wireWeb(o *Options) {
 	d.attachmentsDir = filepath.Join(o.Paths.Data.Path, "attachments")
 	d.server = control.NewServer(&control.ServerOptions{Logger: o.Logger, Errors: ErrorCodes(), Version: version.String()})
 	d.routes()
-	d.web.ControlAPI = newKanbanAPI(d.server)
 	d.web.Legacy = d.legacyWebHandler()
 	d.web.Guard = (&webGuard{token: o.Config.Web.Token}).serve
 	d.wireWebhook()
-	d.web.Pages = append(d.web.Pages, webapi.Page{
-		ID: "kanban", Name: "Kanban", Summary: "See every ticket and where it's up to",
-		Path: "/kanban/", Available: legacyUI{uiDir: o.Config.Web.UIDir}.built,
-	})
+	if o.Config.Web.ServesKanban() {
+		d.web.ControlAPI = newKanbanAPI(d.server)
+		d.web.Pages = append(d.web.Pages, webapi.Page{
+			ID: "kanban", Name: "Kanban", Summary: "See every ticket and where it's up to",
+			Path: "/kanban/", Available: newKanbanUI(&o.Config.Web).built,
+		})
+	}
 }
 
 // agentsComponent runs the agent manager. It is a lifecycle.Exiter: a Stop

@@ -85,6 +85,8 @@ type agentHost interface {
 	claimStart(ctx context.Context, ticket ident.TicketID, pool state.Pool) (context.Context, func(), error)
 	takeOn(ctx context.Context, a *agent, s *session) error
 	syncNow(ctx context.Context, ticket ident.TicketID)
+	reviewPrompt(ctx context.Context, id ident.AgentID, ticket ident.TicketID) (string, int, error)
+	recordReviewPrompt(ctx context.Context, id ident.AgentID, ticket ident.TicketID, count int) (bool, error)
 }
 
 // newAgentDeps is what m's agents run on, over its options and components

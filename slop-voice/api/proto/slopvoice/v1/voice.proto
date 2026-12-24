@@ -156,6 +156,9 @@ enum DoubtReason {
   DOUBT_REASON_UNCLEAR = 1;
   // The speaker gave one number and then another.
   DOUBT_REASON_CORRECTED = 2;
+  // It seemed clear, but a command that is hard to undo names this number,
+  // and an engine can be sure of a wrong one.
+  DOUBT_REASON_CRITICAL = 3;
 }
 
 // Doubt is a command that is hard to undo, or a ticket's number, that may not

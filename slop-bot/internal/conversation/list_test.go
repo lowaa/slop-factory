@@ -1,8 +1,10 @@
 package conversation
 
 import (
+	"context"
 	"testing"
 
+	"github.com/lowaa/slop-factory/ticketing/sqlitex"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -136,4 +138,32 @@ func TestInvalidRequests(t *testing.T) {
 	require.ErrorIs(t, err, ErrInvalid)
 	_, err = Open(ctx, f.p, f.clk, nil)
 	require.Error(t, err)
+}
+
+func TestTheMostRecentlyActiveFirst(t *testing.T) {
+	t.Parallel()
+	f := setup(t)
+	global, ticket := Scope{Kind: Global}, Scope{Kind: Ticket, Target: "7"}
+	a, b, c, d := f.create(global, "a"), f.create(ticket, "b"), f.create(global, "c"), f.create(global, "d")
+	require.NoError(t, f.db.Write(t.Context(), func(ctx context.Context, tx *sqlitex.Tx) error {
+		for id, at := range map[int64]int64{a.ID: 30, b.ID: 40, c.ID: 30, d.ID: 10} {
+			if _, err := tx.NewRaw("UPDATE conversations SET activity=? WHERE id=?", at, id).Exec(ctx); err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
+	filter := Filter{AllScopes: true, Recent: true}
+	var got []int64
+	var after *Cursor
+	for range 4 {
+		page := f.list(filter, after, 1)
+		require.Len(t, page.Items, 1)
+		got = append(got, page.Items[0].ID)
+		after = page.Next
+	}
+	assert.Nil(t, after)
+	assert.Equal(t, []int64{b.ID, c.ID, a.ID, d.ID}, got, "the newest first of two as active")
+	_, err := f.List(t.Context(), Filter{AllScopes: true}, f.list(filter, nil, 1).Next, 1)
+	require.ErrorIs(t, err, ErrInvalid, "a cursor of the other order")
 }

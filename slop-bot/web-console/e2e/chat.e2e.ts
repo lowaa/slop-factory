@@ -141,7 +141,7 @@ await scenario("isolated orchestration survives busy workers, scope changes, pro
     page.setDefaultTimeout(stepTimeout);
     page.on("pageerror", error => errors.push(error));
   }
-  await desktop.goto(daemon.origin);
+  await desktop.goto(daemon.origin + "/manage/");
   await button(desktop, "Create conversation").click();
   await workerStatus(desktop, "state", "working");
   assert.match(box.cli("status"), /pool 1\/1/);
@@ -150,7 +150,7 @@ await scenario("isolated orchestration survives busy workers, scope changes, pro
   assert.match(box.cli("status"), /pool 1\/1/);
   box.cli("ticket", "cancel", "1");
   await link(desktop, "Agents").getByText("0").waitFor();
-  await phone.goto(daemon.origin);
+  await phone.goto(daemon.origin + "/manage/");
   await phone.getByText(/echo:global prompt/).waitFor();
   await expire(desktop, box.home);
   await scrollback(desktop);
@@ -221,7 +221,7 @@ await scenario("discuss one ask, confirm separately and reject a competing answe
   const colour = String(ask("Which colour?"));
   const size = String(ask("Which size?"));
   const answers = () => db.prepare("SELECT body FROM messages WHERE kind='answer' ORDER BY id").all().map(row => row.body);
-  await phone.goto(daemon.origin);
+  await phone.goto(daemon.origin + "/manage/");
   await link(phone, "Needs attention · 2").tap();
   await discussNew(phone, colour);
   assert.deepEqual(answers(), []);
@@ -263,7 +263,7 @@ await scenario("speech stays local until explicit confirmation and drops stale r
   phone.setDefaultTimeout(stepTimeout);
   const desktopAudio = await audio(desktop);
   const phoneAudio = await audio(phone);
-  await desktop.goto(daemon.origin);
+  await desktop.goto(daemon.origin + "/manage/");
   await button(desktop, "Create conversation").click();
   await globalSpeech(desktop, desktopAudio);
   box.cli("ticket", "create", "--title", "Choose palette", "--repo", "sample", "--assign", "--status", "open", "--model", "fixture/hold");

@@ -388,6 +388,10 @@ var (
 		note(o, ev.Text)
 		o.Emit(TellUser{Note: UserTurnFailed, Detail: ev.Text})
 	})
+	reviewPrompt = doOn("prompt the reviewer for a verdict", func(c *agentCtx, ev Settle, o out) {
+		consumeDecl(c)
+		o.Emit(Nudge{Gen: genOrNone(c, GenConv), Count: ev.ReviewPrompts + 1, Text: ev.ReviewText, ReviewCount: ev.ReviewPrompts + 1})
+	})
 	nudge = do("nudge", func(c *agentCtx, _ Event, o out) {
 		consumeDecl(c)
 		if c.Yielding {

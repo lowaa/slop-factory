@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/lifecycle"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	ticketapi "github.com/lowaa/slop-factory/ticketing/api"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -52,12 +53,12 @@ func (d *Daemon) askLeads(ctx context.Context) error {
 		if err != nil || lead == nil {
 			continue
 		}
-		msg := fmt.Sprintf("Periodic sweep (every %s): epic %s is still open", leadSweepEvery, epic.Ticket)
+		msg := fmt.Sprintf("%s (every %s): epic %s is still open", state.LeadSweepPrefix, leadSweepEvery, epic.Ticket)
 		if len(active) > 0 {
 			msg += " with active tickets: " + strings.Join(active, ", ")
 		}
 		msg += ". Check whether anything is unexpectedly stuck (waiting on a human, an unmerged PR, a failed step) and progress it; leave deliberate waits alone."
-		if _, err := d.agents.Notice(ctx, ident.UserPrincipal(), string(lead.ID), msg, false); err != nil {
+		if _, err := d.agents.SweepNotice(ctx, string(lead.ID), msg); err != nil {
 			d.opts.Logger.Warn("workflow: periodic lead sweep nudge", "epic", epic.Ticket, "lead", lead.ID, "err", err)
 		}
 	}

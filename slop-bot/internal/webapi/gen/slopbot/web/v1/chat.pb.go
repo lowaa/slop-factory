@@ -803,12 +803,15 @@ func (x *UpdateChatResponse) GetChat() *Chat {
 type ListChatsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Omit scope to search all conversations. A supplied scope must be exact.
-	Scope         *ChatScope `protobuf:"bytes,1,opt,name=scope,proto3" json:"scope,omitempty"`
-	Archived      bool       `protobuf:"varint,2,opt,name=archived,proto3" json:"archived,omitempty"`
-	PinnedOnly    bool       `protobuf:"varint,3,opt,name=pinned_only,json=pinnedOnly,proto3" json:"pinned_only,omitempty"`
-	Search        string     `protobuf:"bytes,4,opt,name=search,proto3" json:"search,omitempty"`
-	PageToken     string     `protobuf:"bytes,5,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
-	PageSize      uint32     `protobuf:"varint,6,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	Scope      *ChatScope `protobuf:"bytes,1,opt,name=scope,proto3" json:"scope,omitempty"`
+	Archived   bool       `protobuf:"varint,2,opt,name=archived,proto3" json:"archived,omitempty"`
+	PinnedOnly bool       `protobuf:"varint,3,opt,name=pinned_only,json=pinnedOnly,proto3" json:"pinned_only,omitempty"`
+	Search     string     `protobuf:"bytes,4,opt,name=search,proto3" json:"search,omitempty"`
+	PageToken  string     `protobuf:"bytes,5,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	PageSize   uint32     `protobuf:"varint,6,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	// The most recently active first, in place of the newest. One that becomes
+	// active while its page is still to come is missed: start again to see it.
+	Recent        bool `protobuf:"varint,7,opt,name=recent,proto3" json:"recent,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -883,6 +886,13 @@ func (x *ListChatsRequest) GetPageSize() uint32 {
 		return x.PageSize
 	}
 	return 0
+}
+
+func (x *ListChatsRequest) GetRecent() bool {
+	if x != nil {
+		return x.Recent
+	}
+	return false
 }
 
 type ListChatsResponse struct {
@@ -1625,7 +1635,7 @@ const file_slopbot_web_v1_chat_proto_rawDesc = "" +
 	"\a_pinnedB\v\n" +
 	"\t_archived\">\n" +
 	"\x12UpdateChatResponse\x12(\n" +
-	"\x04chat\x18\x01 \x01(\v2\x14.slopbot.web.v1.ChatR\x04chat\"\xd4\x01\n" +
+	"\x04chat\x18\x01 \x01(\v2\x14.slopbot.web.v1.ChatR\x04chat\"\xec\x01\n" +
 	"\x10ListChatsRequest\x12/\n" +
 	"\x05scope\x18\x01 \x01(\v2\x19.slopbot.web.v1.ChatScopeR\x05scope\x12\x1a\n" +
 	"\barchived\x18\x02 \x01(\bR\barchived\x12\x1f\n" +
@@ -1634,7 +1644,8 @@ const file_slopbot_web_v1_chat_proto_rawDesc = "" +
 	"\x06search\x18\x04 \x01(\tR\x06search\x12\x1d\n" +
 	"\n" +
 	"page_token\x18\x05 \x01(\tR\tpageToken\x12\x1b\n" +
-	"\tpage_size\x18\x06 \x01(\rR\bpageSize\"g\n" +
+	"\tpage_size\x18\x06 \x01(\rR\bpageSize\x12\x16\n" +
+	"\x06recent\x18\a \x01(\bR\x06recent\"g\n" +
 	"\x11ListChatsResponse\x12*\n" +
 	"\x05chats\x18\x01 \x03(\v2\x14.slopbot.web.v1.ChatR\x05chats\x12&\n" +
 	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"b\n" +
