@@ -131,9 +131,6 @@ func (d *Daemon) sweepPR(ctx context.Context, wf *tickets.Workflow, pr tickets.P
 // only logs, and the next tick retries. The review is read live, so runs
 // on a superseded commit are never noticed, and only finished runs count.
 func (d *Daemon) sweepChecks(ctx context.Context, wf *tickets.Workflow, reviews []state.Review) {
-	if d.reviews == nil {
-		return
-	}
 	for _, stored := range reviews {
 		if ctx.Err() != nil {
 			return

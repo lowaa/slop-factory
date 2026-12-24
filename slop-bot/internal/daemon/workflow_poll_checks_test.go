@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -131,6 +132,52 @@ func TestThePollSurvivesCheckReadErrors(t *testing.T) {
 	cf.checksErr = nil
 	cf.reviewErr = assert.AnError
 	require.NoError(t, f.sweepWorkflow(t.Context()))
+	assert.Empty(t, userInbox(t, f.Daemon))
+}
+
+func TestThePollSkipsALiveReviewThatIsNoLongerOpen(t *testing.T) {
+	t.Parallel()
+	f, cf, _, _ := newCheckFixture(t, nil)
+	cf.rv.State = forge.StateMerged
+	require.NoError(t, f.sweepWorkflow(t.Context()))
+	assert.Empty(t, userInbox(t, f.Daemon))
+}
+
+func TestThePollFallsBackToTheStoredHeadWhenTheLiveHeadIsEmpty(t *testing.T) {
+	t.Parallel()
+	f, cf, _, _ := newCheckFixture(t, nil)
+	cf.rv.Head = ""
+	cf.runs[""] = []forge.CheckRun{{Name: "ci-ok", ID: "1", Status: "completed", Conclusion: "failure", Completed: true}}
+	require.NoError(t, f.sweepWorkflow(t.Context()))
+	msgs := userInbox(t, f.Daemon)
+	require.Len(t, msgs, 1)
+	assert.Contains(t, msgs[0].Body, "commit h1")
+}
+
+func TestThePollSkipsAReviewWithNoHeadAnywhere(t *testing.T) {
+	t.Parallel()
+	f, cf, _ := newCheckDaemon(t)
+	id := f.workflowTicket("task", &tickets.Workflow{
+		Stage: tickets.StageApproved,
+		Ctx: tickets.WorkflowCtx{
+			Kind: tickets.WorkflowTask,
+			PRs:  []tickets.PullRequest{{ID: pull12}},
+		},
+	})
+	stored := &state.Review{Ticket: id, Repo: "app", URL: pull12, Number: 12, State: "open", Verified: true}
+	require.NoError(t, f.state.Reviews.Put(t.Context(), stored))
+	cf.rv.Head = ""
+	require.NoError(t, f.sweepWorkflow(t.Context()))
+	assert.Empty(t, userInbox(t, f.Daemon))
+}
+
+func TestThePollStopsWhenItsContextIsCancelled(t *testing.T) {
+	t.Parallel()
+	f, _, id, _ := newCheckFixture(t, nil)
+	stored := &state.Review{Ticket: id, Repo: "app", URL: pull12, State: "open", Head: "h1", Verified: true}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	f.sweepChecks(ctx, &tickets.Workflow{Ticket: id}, []state.Review{*stored})
 	assert.Empty(t, userInbox(t, f.Daemon))
 }
 
