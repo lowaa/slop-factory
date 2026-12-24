@@ -74,7 +74,8 @@ type Forge interface {
 	// this forge's hosts.
 	Detect(remote *Remote) (*Project, bool)
 	// FindReview is branch's review: its open one, or else its most recent.
-	// Nil, with no error, when it has none.
+	// Nil, with no error, when it has none. An empty or whitespace branch is
+	// ErrEmptyBranch: it is not a lookup.
 	FindReview(ctx context.Context, p *Project, branch string) (*Review, error)
 	// Review is the review url names, which must be p's
 	// (ErrNotThisProject otherwise, and ErrNotFound when it isn't there).

@@ -202,6 +202,12 @@ func TestCreateUsesABranchBehindDefaultWhenTheRepoHasNoForge(t *testing.T) {
 			},
 		},
 		{
+			name: "auto forge on an unknown host",
+			setup: func(f *fixture) {
+				f.forge.noForge = true
+			},
+		},
+		{
 			name: "no origin remote",
 			setup: func(f *fixture) {
 				f.repoForge["a"] = ""

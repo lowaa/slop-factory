@@ -65,6 +65,11 @@ type fakeReviews struct {
 	byBranch map[string]*forge.Review
 	err      error
 	asked    [][]string
+	noForge  bool
+}
+
+func (r *fakeReviews) HasForge(context.Context, string) (bool, error) {
+	return !r.noForge, nil
 }
 
 func (r *fakeReviews) BranchReviews(_ context.Context, _ string, branches []string) (map[string]*forge.Review, error) {

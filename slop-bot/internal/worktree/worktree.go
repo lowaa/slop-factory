@@ -244,8 +244,7 @@ func (m *Manager) ensure(ctx context.Context, ticket ident.TicketID, r repoRef) 
 	case populating:
 		// An earlier Create stopped between the add and the end of its
 		// checkout; it never returned the worktree, so nobody has used it.
-		wt.Branch = reg.branch
-		return m.finishAdd(ctx, op, wt)
+		return m.finishPopulating(ctx, op, wt, reg)
 	case working:
 		if err := op.checkWorktree(ctx, wt.Path); err != nil {
 			return nil, nil, err
@@ -271,6 +270,50 @@ func (m *Manager) ensure(ctx context.Context, ticket ident.TicketID, r repoRef) 
 	return m.add(ctx, op, wt, BranchName(ticket, FirstBranch), false)
 }
 
+// finishPopulating completes a worktree left locked by an interrupted add.
+// A branch attach records the branch in a resume marker before the detached
+// add, so a crash before HEAD is pointed at the branch still finishes on it.
+func (m *Manager) finishPopulating(ctx context.Context, op *repoOp, wt *Worktree, reg *registration) (*Worktree, *Worktree, error) {
+	wt.Branch = reg.branch
+	if reg.branch == "" {
+		res, err := m.readResume(wt.Ticket, wt.Repo)
+		if err != nil {
+			return nil, nil, err
+		}
+		if res != nil && res.Branch != "" {
+			if err := m.attachPopulating(ctx, op, wt, res.Branch); err != nil {
+				return nil, nil, err
+			}
+			wt.Branch = res.Branch
+		}
+	}
+	got, made, err := m.finishAdd(ctx, op, wt)
+	if got != nil || made != nil {
+		m.dropResume(wt.Ticket, wt.Repo)
+	}
+	return got, made, err
+}
+
+func (m *Manager) attachPopulating(ctx context.Context, op *repoOp, wt *Worktree, branch string) error {
+	ok, err := m.branchExists(ctx, wt.RepoPath, branch)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return fmt.Errorf("%w: the interrupted checkout's recorded branch %s no longer exists; "+
+			"remove %s to start fresh", ErrBranchRefused, branch, wt.Path)
+	}
+	regs, err := op.registrations(ctx)
+	if err != nil {
+		return err
+	}
+	if err := m.refuseCheckedOutBranch(regs, wt, branch); err != nil {
+		return err
+	}
+	_, err = m.git.Run(ctx, wt.Path, "symbolic-ref", "HEAD", "refs/heads/"+branch)
+	return err
+}
+
 // recover re-adds a worktree whose directory was deleted, on the branch it
 // was on, so the agent carries on with the PR it was working on. git must
 // drop the stale registration first, and with it the only record of that
@@ -286,6 +329,7 @@ func (m *Manager) recover(ctx context.Context, op *repoOp, wt *Worktree, reg *re
 			return nil, nil, err
 		}
 		if !ok {
+			m.dropResume(wt.Ticket, wt.Repo)
 			return nil, nil, fmt.Errorf("%w: the deleted worktree's recorded branch %s no longer exists; "+
 				"refusing to fall back to %s or another branch and leaving %s's git worktree registration intact "+
 				"so its reflog/ORIG_HEAD can still help recover %s; recover %s (e.g. from origin or the reflog), "+
@@ -385,7 +429,11 @@ func (m *Manager) add(ctx context.Context, op *repoOp, wt *Worktree, branch stri
 	}
 	wt.Branch = branch
 	m.logger.Info("added worktree", "ticket", wt.Ticket, "repo", wt.Repo, "path", wt.Path, "branch", branch)
-	return m.finishAdd(ctx, op, wt)
+	got, made, err := m.finishAdd(ctx, op, wt)
+	if got != nil || made != nil {
+		m.dropResume(wt.Ticket, wt.Repo)
+	}
+	return got, made, err
 }
 
 // attachExisting adds a worktree on an existing local branch without giving
@@ -394,14 +442,7 @@ func (m *Manager) add(ctx context.Context, op *repoOp, wt *Worktree, branch stri
 // branch still points there, then points HEAD at the local branch; a branch
 // that vanished or moved is rolled back and refused.
 func (m *Manager) attachExisting(ctx context.Context, op *repoOp, wt *Worktree, branch string, recorded bool) error {
-	gone := func() error {
-		if recorded {
-			return fmt.Errorf("%w: the worktree's recorded branch %s no longer exists; refusing to recreate it; "+
-				"recover it or remove %s to start fresh", ErrBranchRefused, branch, m.resumePath(wt.Ticket, wt.Repo))
-		}
-		return fmt.Errorf("%w: branch %s no longer exists; refusing to recreate it from a remote-tracking branch",
-			ErrBranchRefused, branch)
-	}
+	gone := func() error { return m.attachGoneError(wt, branch, recorded) }
 	return op.withLock(ctx, func() error {
 		ok, err := m.branchExists(ctx, wt.RepoPath, branch)
 		if err != nil {
@@ -422,11 +463,41 @@ func (m *Manager) attachExisting(ctx context.Context, op *repoOp, wt *Worktree, 
 		if err != nil {
 			return err
 		}
-		if _, err := op.admin(ctx, addArgs("--detach", wt.Path, tip)...); err != nil {
+		return m.withAttachMarker(ctx, wt, branch, func() error {
+			if _, err := op.admin(ctx, addArgs("--detach", wt.Path, tip)...); err != nil {
+				return err
+			}
+			return m.pointAtAttachedBranch(ctx, op, wt, branch, tip, gone)
+		})
+	})
+}
+
+func (m *Manager) attachGoneError(wt *Worktree, branch string, recorded bool) error {
+	if recorded {
+		return fmt.Errorf("%w: the worktree's recorded branch %s no longer exists; refusing to recreate it; "+
+			"recover it or remove %s to start fresh", ErrBranchRefused, branch, m.resumePath(wt.Ticket, wt.Repo))
+	}
+	return fmt.Errorf("%w: branch %s no longer exists; refusing to recreate it from a remote-tracking branch",
+		ErrBranchRefused, branch)
+}
+
+func (m *Manager) withAttachMarker(ctx context.Context, wt *Worktree, branch string, run func() error) error {
+	res, err := m.readResume(wt.Ticket, wt.Repo)
+	if err != nil {
+		return err
+	}
+	created := false
+	if res == nil {
+		if err := m.writeResume(wt.Ticket, wt.Repo, &resume{Branch: branch}); err != nil {
 			return err
 		}
-		return m.pointAtAttachedBranch(ctx, op, wt, branch, tip, gone)
-	})
+		created = true
+	}
+	err = run()
+	if err != nil && created {
+		m.dropResume(wt.Ticket, wt.Repo)
+	}
+	return err
 }
 
 func (m *Manager) refuseCheckedOutBranch(regs []*registration, wt *Worktree, branch string) error {
@@ -441,31 +512,22 @@ func (m *Manager) refuseCheckedOutBranch(regs []*registration, wt *Worktree, bra
 func (m *Manager) pointAtAttachedBranch(ctx context.Context, op *repoOp, wt *Worktree, branch, tip string, gone func() error) error {
 	ok, err := m.branchExists(ctx, wt.RepoPath, branch)
 	if err != nil {
-		return m.rollbackAttach(ctx, op, wt, err)
+		return m.rollBack(ctx, op, wt, err)
 	}
 	if !ok {
-		return m.rollbackAttach(ctx, op, wt, gone())
+		return m.rollBack(ctx, op, wt, gone())
 	}
 	now, err := m.branchTip(ctx, wt.RepoPath, branch)
 	if err != nil {
-		return m.rollbackAttach(ctx, op, wt, err)
+		return m.rollBack(ctx, op, wt, err)
 	}
 	if now != tip {
-		return m.rollbackAttach(ctx, op, wt, fmt.Errorf("%w: branch %s moved while attaching it", ErrBranchRefused, branch))
+		return m.rollBack(ctx, op, wt, fmt.Errorf("%w: branch %s moved while attaching it", ErrBranchRefused, branch))
 	}
 	if _, err := m.git.Run(ctx, wt.Path, "symbolic-ref", "HEAD", "refs/heads/"+branch); err != nil {
-		return m.rollbackAttach(ctx, op, wt, err)
+		return m.rollBack(ctx, op, wt, err)
 	}
 	return nil
-}
-
-func (m *Manager) rollbackAttach(ctx context.Context, op *repoOp, wt *Worktree, cause error) error {
-	pctx, cancel := probeContext(ctx)
-	defer cancel()
-	if _, err := op.admin(pctx, "worktree", "remove", "--force", "--force", wt.Path); err != nil {
-		return errors.Join(cause, fmt.Errorf("worktree: removing the half-made %s: %w", wt.Path, err))
-	}
-	return cause
 }
 
 // finishAdd does what `git worktree add` would have done after making the
@@ -500,7 +562,7 @@ func (m *Manager) finishAdd(ctx context.Context, op *repoOp, wt *Worktree) (*Wor
 	return wt, nil, nil
 }
 
-// rollBack removes a worktree whose checkout failed, which nobody has had.
+// rollBack removes a half-made worktree, which nobody has had.
 // It runs detached from ctx, which is often why the checkout failed; if it
 // fails too, the worktree stays locked as populating, and the next Create
 // of it finishes the job.

@@ -2,9 +2,18 @@ package agents
 
 import (
 	"context"
+	"os"
+	"sync"
+	"time"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 )
+
+// branchReadTimeout bounds one worktree's current-branch git read, so a
+// missing or hung mount cannot stall Start or the scheduler for minutes.
+const branchReadTimeout = 5 * time.Second
 
 // reconcileWorktreeBranches brings each recorded worktree's branch up to
 // date with the branch git shows it on. An agent can switch branch itself, so
@@ -17,29 +26,42 @@ func (m *Manager) reconcileWorktreeBranches(ctx context.Context) {
 		}
 		return
 	}
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, worktreeChecks)
 	for _, a := range kept {
-		m.reconcileAgentWorktrees(ctx, a)
+		for i, wt := range m.worktreesOf(a) {
+			if _, err := os.Stat(wt.Path); err != nil {
+				continue
+			}
+			slots <- struct{}{}
+			rec := a.Worktrees[i]
+			wg.Go(func() {
+				defer func() { <-slots }()
+				m.reconcileWorktreeBranch(ctx, a.ID, rec, wt)
+			})
+		}
 	}
+	wg.Wait()
 }
 
-func (m *Manager) reconcileAgentWorktrees(ctx context.Context, a *state.Agent) {
-	for i, wt := range m.worktreesOf(a) {
-		branch, err := m.opts.Worktrees.CurrentBranch(ctx, wt)
-		if err != nil {
-			if ctx.Err() == nil {
-				m.opts.Logger.Debug("agents: reading the branch a worktree is on", "agent", a.ID, "repo", wt.Repo, "err", err)
-			}
-			continue
+func (m *Manager) reconcileWorktreeBranch(ctx context.Context, id ident.AgentID, rec state.Worktree, wt *worktree.Worktree) {
+	rctx, cancel := context.WithTimeout(ctx, branchReadTimeout)
+	defer cancel()
+	branch, err := m.opts.Worktrees.CurrentBranch(rctx, wt)
+	if err != nil {
+		if ctx.Err() == nil {
+			m.opts.Logger.Debug("agents: reading the branch a worktree is on", "agent", id, "repo", rec.Repo, "err", err)
 		}
-		// A worktree mid-rebase (or detached) is on no branch: keep the
-		// last recorded branch rather than clearing it.
-		if branch == "" || branch == a.Worktrees[i].Branch {
-			continue
-		}
-		if err := m.opts.State.Agents.SetWorktreeBranch(ctx, a.ID, wt.Repo, a.Worktrees[i].Branch, branch); err != nil {
-			if ctx.Err() == nil {
-				m.opts.Logger.Warn("agents: recording the branch a worktree is on", "agent", a.ID, "repo", wt.Repo, "branch", branch, "err", err)
-			}
+		return
+	}
+	// A worktree mid-rebase (or detached) is on no branch: keep the last
+	// recorded branch rather than clearing it.
+	if branch == "" || branch == rec.Branch {
+		return
+	}
+	if err := m.opts.State.Agents.SetWorktreeBranch(ctx, id, rec.Repo, rec.Branch, branch); err != nil {
+		if ctx.Err() == nil {
+			m.opts.Logger.Warn("agents: recording the branch a worktree is on", "agent", id, "repo", rec.Repo, "branch", branch, "err", err)
 		}
 	}
 }
