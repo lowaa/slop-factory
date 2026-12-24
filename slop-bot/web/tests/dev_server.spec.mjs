@@ -172,18 +172,18 @@ test.describe("the dev server on the network", () => {
 
 // Unlike the daemon, this server gives the page itself to anyone, so it is a
 // call that the browser is first asked for the login by.
-test("a daemon's login is the browser's to answer through the dev server", async ({ browser }) => {
-  const server = await serve({}, { login: "any:pw" });
-  try {
-    for (const [httpCredentials, status] of [[{ username: "any", password: "pw" }, 200], [undefined, 401]]) {
-      const context = await browser.newContext({ httpCredentials });
-      const page = await context.newPage();
-      await page.goto(`http://127.0.0.1:${server.port}/`);
-      const got = await page.evaluate(async () => (await fetch("/api/slopbot.v1.TicketService/ListTickets", { method: "POST" })).status);
+for (const { password, status } of [{ password: "pw", status: 200 }, { password: "wrong", status: 401 }]) {
+  test(`a daemon's login is the browser's to answer through the dev server: ${status}`, async ({ browser }) => {
+    const server = await serve({}, { login: "any:pw" });
+    const context = await browser.newContext({ httpCredentials: { username: "any", password } });
+    try {
+      const tab = await context.newPage();
+      await tab.goto(`http://127.0.0.1:${server.port}/`);
+      const got = await tab.evaluate(async () => (await fetch("/api/slopbot.v1.TicketService/ListTickets", { method: "POST" })).status);
       expect(got).toBe(status);
+    } finally {
       await context.close();
+      await server.close();
     }
-  } finally {
-    await server.close();
-  }
-});
+  });
+}
