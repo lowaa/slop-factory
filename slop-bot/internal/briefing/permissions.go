@@ -21,6 +21,8 @@ type Permissions struct {
 	Repos     []Repo     `json:"repos"`
 	// Issue is Ticket.Issue.
 	Issue string `json:"issue,omitempty"`
+	// ParentIssue is Ticket.ParentIssue.
+	ParentIssue string `json:"parent_issue,omitempty"`
 }
 
 const permissionsFile = "briefing-permissions.json"
@@ -39,7 +41,8 @@ func (n *Notice) Told() error { return writePermissions(n.dir, n.now) }
 
 func permissionsOf(d *Data) *Permissions {
 	return &Permissions{AutoMerge: d.Ticket.AutoMerge, Autonomy: d.Autonomy,
-		Worktrees: slices.Clone(d.Worktrees), Repos: slices.Clone(d.Repos), Issue: d.Ticket.Issue}
+		Worktrees: slices.Clone(d.Worktrees), Repos: slices.Clone(d.Repos),
+		Issue: d.Ticket.Issue, ParentIssue: d.Ticket.ParentIssue}
 }
 
 func writePermissions(dir string, p *Permissions) error {
@@ -88,6 +91,9 @@ func changeNotice(was, now *Permissions, ticket, cli string) string {
 	if line := issueChange(was, now); line != "" {
 		lines = append(lines, line)
 	}
+	if line := parentIssueChange(was, now); line != "" {
+		lines = append(lines, line)
+	}
 	if len(lines) == 0 {
 		return ""
 	}
@@ -108,6 +114,21 @@ func issueChange(was, now *Permissions) string {
 		return "The ticket is no longer shared as GitHub issue " + before + ": don't mention the issue in a pull request."
 	}
 	return IssueLine(now.Issue)
+}
+
+// parentIssueChange is changeNotice's line on the parent ticket's issue.
+func parentIssueChange(was, now *Permissions) string {
+	before := ""
+	if was != nil {
+		before = was.ParentIssue
+	}
+	switch {
+	case before == now.ParentIssue:
+		return ""
+	case now.ParentIssue == "":
+		return "The parent ticket is no longer shared as GitHub issue " + before + ": don't mention the parent issue in a pull request."
+	}
+	return ParentLine(now.ParentIssue)
 }
 
 func autoMergeLine(on bool, ticket, cli string) string {

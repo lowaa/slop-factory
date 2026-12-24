@@ -311,6 +311,26 @@ func sharedIssue(t *tickets.Ticket) string {
 	return fmt.Sprintf("%s#%d", t.Share.Project, t.Share.Issue)
 }
 
+// parentIssue is the GitHub issue t's parent is shared as, as a child's pull
+// request names it; "" when t has no parent, or its parent isn't shared as an
+// issue.
+func (m *Manager) parentIssue(ctx context.Context, t *tickets.Ticket) string {
+	if t.Parent == "" || m.opts.Tickets == nil {
+		return ""
+	}
+	parent, err := m.opts.Tickets.Get(ctx, t.Parent)
+	if err != nil {
+		if !errors.Is(err, tickets.ErrNotFound) {
+			m.opts.Logger.Warn("agents: reading a ticket's parent for its briefing", "ticket", t.ID, "parent", t.Parent, "err", err)
+		}
+		return ""
+	}
+	if parent == nil {
+		return ""
+	}
+	return sharedIssue(parent)
+}
+
 // NoticeShared tells t's live agent of the issue the user shares t as. It is
 // slop-bot's own notice: it speaks with nobody's authority and answers no
 // ask. An agent started or resumed later hears it from its briefing.

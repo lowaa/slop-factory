@@ -2,6 +2,7 @@ package agents
 
 import (
 	"context"
+	"regexp"
 	"testing"
 	"time"
 
@@ -208,6 +209,66 @@ func TestOnlyAHarnessWhoseSessionsOutliveTheDaemonIsAdoptable(t *testing.T) {
 	assert.False(t, m.adoptable(rec))
 	m.opts.Harnesses = oneHarness{h: &stubHarness{adopt: func(context.Context, ident.AgentID, string) (harness.Conversation, error) { return nil, nil }}}
 	assert.True(t, m.adoptable(rec))
+}
+
+// parentClosingNear matches a GitHub closing keyword on the same line as
+// issue, which would make GitHub close the issue from the pull request body.
+func parentClosingNear(issue string) *regexp.Regexp {
+	return regexp.MustCompile(`(?i)\b(close[sd]?|fix(es|ed)?|resolve[sd]?)\b[^\n]*` + regexp.QuoteMeta(issue))
+}
+
+// A child of a shared epic is told its parent's issue, to link its pull
+// request with Part of; its own share keeps its Closes line.
+func TestAChildAgentIsToldItsParentEpicsGitHubIssue(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		ticket *tickets.Ticket
+		want   []string
+		absent []string
+	}{
+		"child of a shared parent": {
+			ticket: &tickets.Ticket{ID: "9", Parent: "1"},
+			want:   []string{"Put `Part of o/app#34` in the description of your pull request", "keep that issue open"},
+			absent: []string{"Closes o/app#34"},
+		},
+		"no parent": {
+			ticket: &tickets.Ticket{ID: "9"},
+			absent: []string{"Part of", "GitHub issue"},
+		},
+		"unshared parent": {
+			ticket: &tickets.Ticket{ID: "9", Parent: "2"},
+			absent: []string{"Part of", "GitHub issue"},
+		},
+		"own share and shared parent": {
+			ticket: &tickets.Ticket{ID: "9", Parent: "1", Share: tickets.Share{Project: "o/app", Issue: 7}},
+			want:   []string{"Put `Closes o/app#7` in the description", "Put `Part of o/app#34` in the description"},
+			absent: []string{"Closes o/app#34"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m := storedAgent(t).mgr()
+			m.opts.Paths = pathstest.Linux(t, t.TempDir(), "/tmp")
+			urgent := false
+			m.cfg().AgentsMaySetUrgent = &urgent
+			withTickets(m,
+				&tickets.Ticket{ID: "1", Share: tickets.Share{Project: "o/app", Issue: 34}},
+				&tickets.Ticket{ID: "2", Share: tickets.Share{Project: "o/app"}},
+				tc.ticket,
+			)
+			ws, _, err := m.workspace(&workspaceArgs{id: "a9", ticket: tc.ticket})
+			require.NoError(t, err)
+			for _, want := range tc.want {
+				assert.Contains(t, ws.Briefing, want)
+			}
+			for _, absent := range tc.absent {
+				assert.NotContains(t, ws.Briefing, absent)
+			}
+			if tc.ticket.Parent == "1" {
+				assert.False(t, parentClosingNear("o/app#34").MatchString(ws.Briefing), "no closing keyword by the parent issue")
+			}
+		})
+	}
 }
 
 // An agent logs debt only in repos that keep it, and of those only its

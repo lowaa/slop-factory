@@ -71,6 +71,12 @@ ticket's, it is closed or reopened, and the preview says so.
 A shared ticket's agent is told of the issue, and to put `Closes owner/repo#34`
 in the pull request that finishes the work.
 
+A child ticket whose parent is shared is told its parent's issue too, and to
+put `Part of owner/repo#34` in its pull request. It is never told to pair a
+GitHub closing keyword with the parent's issue: GitHub scans the whole pull
+request body, so that would close the parent before the rest of the epic is
+done. The child keeps its own `Closes` line when it is shared as an issue too.
+
 ## When GitHub is away
 
 Work never waits for it. The ticket is shared, and its issue is made or
