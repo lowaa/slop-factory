@@ -42,7 +42,7 @@ func TestTheFeedReadsAgainAfterAFailedRead(t *testing.T) {
 		}()
 		select {
 		case <-armed:
-		case <-time.After(5 * time.Second):
+		case <-time.After(sqlitextest.WaitLimit):
 			require.FailNow(t, "the follower never armed a retry after a failed read")
 		}
 	}
@@ -83,7 +83,7 @@ func TestStopGivesUpWhenItsContextEndsBeforeTheFeedHasStopped(t *testing.T) {
 	// A safety net, never a synchronisation.
 	select {
 	case <-offering:
-	case <-time.After(5 * time.Second):
+	case <-time.After(sqlitextest.WaitLimit):
 		require.FailNow(t, "the follower never offered the event")
 	}
 
