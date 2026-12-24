@@ -191,6 +191,39 @@ func TestDroppingReviewsReportsWhatFailed(t *testing.T) {
 	assert.ErrorContains(t, err, "state: verifying ticket 7's review https://f/app/3")
 }
 
+// An unverified link a newer one replaces stays unproven, kept among the
+// dropped, so a workflow row still naming it can't make it the ticket's. A
+// verified link replaced is just replaced.
+func TestAReplacedUnverifiedLinkStaysUnproven(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	putUnverified(t, f, state.Review{Ticket: "7", Repo: "app", URL: "https://f/app/1", Number: 1, State: "open", Branch: "b"})
+	require.NoError(t, f.Reviews.Put(ctx, &state.Review{Ticket: "7", Repo: "app", URL: "https://f/app/2", Number: 2, State: "open", Branch: "c", Verified: true}))
+	require.NoError(t, f.Reviews.Put(ctx, &state.Review{Ticket: "7", Repo: "app", URL: "https://f/app/3", Number: 3, State: "open", Branch: "d", Verified: true}))
+
+	got, err := f.Reviews.Unproven(ctx, "7")
+	require.NoError(t, err)
+	assert.Equal(t, map[string]bool{"https://f/app/1": true}, got)
+	dropped, err := f.Reviews.Dropped(ctx)
+	require.NoError(t, err)
+	require.Len(t, dropped, 1)
+	assert.Equal(t, "replaced by https://f/app/2 before it was shown to be the ticket's", dropped[0].Why)
+	assert.Equal(t, "b", dropped[0].Branch)
+
+	putUnverified(t, f, state.Review{Ticket: "8", Repo: "app", URL: "https://f/app/8", Number: 8, State: "open", Branch: "b"})
+	require.NoError(t, f.exec(t, "DROP TABLE dropped_reviews"))
+	err = f.Reviews.Put(ctx, &state.Review{Ticket: "8", Repo: "app", URL: "https://f/app/9", Number: 9, State: "open", Branch: "c", Verified: true})
+	require.ErrorContains(t, err, "state: recording ticket 8's review in app")
+	rows, err := f.Reviews.ForTicket(ctx, "8")
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, "https://f/app/8", rows[0].URL, "a link that couldn't be kept isn't replaced")
+
+	require.NoError(t, f.exec(t, "DROP TABLE reviews"))
+	assert.ErrorContains(t, f.Reviews.Put(ctx, &state.Review{Ticket: "8", Repo: "app", URL: "https://f/app/9"}), "state: recording ticket 8's review")
+}
+
 func TestUnprovenReviewsAreTheUnverifiedAndTheDropped(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

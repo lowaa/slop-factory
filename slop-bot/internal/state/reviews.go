@@ -57,13 +57,33 @@ type Reviews struct {
 }
 
 // Put records r as its ticket's review in its repo, replacing the one
-// there, stamped as checked now.
+// there, stamped as checked now. An unverified link it replaces is kept
+// among the dropped: the workflow row may still name it, and it mustn't
+// become the ticket's on the row's word once it is no longer a link.
 func (s *Reviews) Put(ctx context.Context, r *Review) error {
+	now := ms.Encode(s.clock.Now())
 	row := &reviewRow{
 		Ticket: string(r.Ticket), Repo: r.Repo, URL: r.URL, Number: r.Number, State: r.State, Branch: r.Branch, Head: r.Head,
-		Verified: r.Verified, CheckedAt: ms.Encode(s.clock.Now()),
+		Verified: r.Verified, CheckedAt: now,
 	}
-	if err := upsert(ctx, s.db, row, "ticket_id, repo", "url", "number", "state", "branch", "head", "verified", "checked_at"); err != nil {
+	err := s.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		var old []reviewRow
+		err := tx.NewSelect().Model(&old).Where("ticket_id = ?", row.Ticket).Where("repo = ?", row.Repo).
+			Where("verified = 0").Where("url <> ''").Where("url <> ?", row.URL).Scan(ctx)
+		if err != nil {
+			return err
+		}
+		for _, o := range old {
+			d := &droppedReviewRow{Ticket: o.Ticket, Repo: o.Repo, URL: o.URL, Number: o.Number, Branch: o.Branch,
+				Why: "replaced by " + row.URL + " before it was shown to be the ticket's", DroppedAt: now}
+			if _, err := tx.NewInsert().Model(d).On("CONFLICT DO NOTHING").Exec(ctx); err != nil {
+				return err
+			}
+		}
+		_, err = sqlitex.Upsert(tx, row, "ticket_id, repo", "url", "number", "state", "branch", "head", "verified", "checked_at").Exec(ctx)
+		return err
+	})
+	if err != nil {
 		return fmt.Errorf("state: recording ticket %s's review in %s: %w", r.Ticket, r.Repo, err)
 	}
 	return nil
