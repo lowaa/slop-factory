@@ -50,8 +50,8 @@ github.com/lowaa/go-server-kit v0.12.0 h1:6a0FGMz//nrcsg6V75THjkE6nj5rW7BfEkwv5c
 github.com/lowaa/go-server-kit v0.12.0/go.mod h1:zlq1Q3odVz/xl8KMpUaxcSSQgA0pCRuBqvLfZnA0ACY=
 github.com/lowaa/go-service-kit v0.1.0 h1:e0KprWP23k4KWTRw3XC6MJrjRDX9nop/C8G7gScA3Gk=
 github.com/lowaa/go-service-kit v0.1.0/go.mod h1:JnpERKlqaDvaRh43EnoPo4my18R2c7PZk++kXFaROVk=
-github.com/lowaa/slop-factory/harness v0.0.0-20261224061905-ddb54af32935 h1:abVviG7qfuFmp++P2+p6KZjaH3eMKs3ioQ3Rsj2RCAs=
-github.com/lowaa/slop-factory/harness v0.0.0-20261224061905-ddb54af32935/go.mod h1:et1hD/fdTi8Pg55N5xz2IIUOG0XfRgCeW7d1vbx6W4M=
+github.com/lowaa/slop-factory/harness v0.0.0-20261224062132-0d5851b9eeb9 h1:NbrhP8IuaA/gGYr9uO3LiAgVbaPz9Q7l2mpHxV/SnJI=
+github.com/lowaa/slop-factory/harness v0.0.0-20261224062132-0d5851b9eeb9/go.mod h1:lR1aGmvEAWLaF5aPQfzTqkRJnT1d0r5YG6v0hJkMGFE=
 github.com/lowaa/slop-factory/ticketing v0.0.0-20261224062059-5d5131cc028b h1:ClD9adkAZ2o9KeKL5ejBPaFCmpt0HL8BLdmqmPGOCb0=
 github.com/lowaa/slop-factory/ticketing v0.0.0-20261224062059-5d5131cc028b/go.mod h1:bFHPgOiNQdPV11RmBpXwsZpg2BjcS43wYZ3D0cw8ugM=
 github.com/rodaine/protogofakeit v0.1.1 h1:ZKouljuRM3A+TArppfBqnH8tGZHOwM/pjvtXe9DaXH8=
