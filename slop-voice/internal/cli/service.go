@@ -116,7 +116,7 @@ func (a *app) startable(ctx context.Context, m servicekit.Manager) (*config.Conf
 	if err != nil {
 		return nil, err
 	}
-	if _, err := readSecret(cfg); err != nil {
+	if _, err := readSecrets(cfg); err != nil {
 		return nil, err
 	}
 	if err := m.Preflight(ctx); err != nil {
