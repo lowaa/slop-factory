@@ -39,37 +39,66 @@ func (m *Manager) startTimedOut(ctx context.Context) bool {
 	return m.base.Err() == nil && errors.Is(ctx.Err(), context.DeadlineExceeded)
 }
 
-// retryTimedOutStart counts t's start, which ran out of time, and lets
-// its claim go so the start can be tried again after a wait; or, its tries
-// used up, parks it as misconfigured. A count that can't be saved parks it
-// too: without one the tries would have no bound.
+// timedOutStart is a start of t that ran out of time, counted: tries in a
+// row on this host, and whether the count was saved.
+type timedOutStart struct {
+	t       *tickets.Ticket
+	tries   int
+	counted bool
+	cause   error
+}
+
+// retryTimedOutStart counts and settles t's start, which ran out of time
+// before it recorded an agent.
 func (m *Manager) retryTimedOutStart(ctx context.Context, t *tickets.Ticket, cause error) error {
+	return m.settleTimedOutStart(ctx, m.countTimedOutStart(ctx, t, cause))
+}
+
+// countTimedOutStart counts t's start, which ran out of time, and sets the
+// wait before the next. It is saved before the start lets its agent go:
+// the scheduler's pass that brings must find the ticket waiting, or it
+// would start it again at once.
+func (m *Manager) countTimedOutStart(ctx context.Context, t *tickets.Ticket, cause error) *timedOutStart {
 	ctx = context.WithoutCancel(ctx)
-	tries := 1
+	s := &timedOutStart{t: t, tries: 1, cause: cause}
 	all, err := m.opts.State.StartTimeouts.All(ctx)
 	if err == nil {
 		if prev := all[t.ID]; prev != nil && prev.TicketVersion == t.Version {
-			tries = prev.Tries + 1
+			s.tries = prev.Tries + 1
 		}
-	}
-	if err == nil && tries < MaxStartTimeouts {
+		if s.tries >= MaxStartTimeouts {
+			// The count is kept: a park the ticket server couldn't take
+			// leaves the next start the last try, and one it took changes
+			// the ticket, which starts the count again once it is requeued.
+			return s
+		}
 		err = m.opts.State.StartTimeouts.Record(ctx, &state.StartTimeout{
-			Ticket: t.ID, Tries: tries, RetryAt: m.opts.Clock.Now().Add(startRetryWait(tries)), TicketVersion: t.Version,
+			Ticket: t.ID, Tries: s.tries, RetryAt: m.opts.Clock.Now().Add(startRetryWait(s.tries)), TicketVersion: t.Version,
 		})
-		if err == nil {
-			if _, err := m.opts.Tickets.Release(ctx, ident.UserPrincipal(), t.ID, m.opts.Machine); err != nil {
-				m.opts.Logger.Warn("agents: releasing the claim of a ticket whose start timed out", "ticket", t.ID, "err", err)
-			}
-			m.opts.Logger.Info("agents: a ticket's start timed out, and will be tried again",
-				"ticket", t.ID, "count", tries, "retry_in", startRetryWait(tries), "err", cause)
-			return fmt.Errorf("%w: ticket %s, try %d of %d: %w", errStartTimedOut, t.ID, tries, MaxStartTimeouts, cause)
-		}
 	}
 	if err != nil {
 		m.opts.Logger.Warn("agents: counting a ticket's timed-out start", "ticket", t.ID, "err", err)
 	}
-	m.clearStartTimeouts(ctx, t.ID)
-	return m.misconfigure(ctx, t, fmt.Errorf("its agent's start ran out of time %d times in a row: %w", tries, cause))
+	s.counted = err == nil
+	return s
+}
+
+// settleTimedOutStart lets the claim of s's ticket go, so another host
+// may take it while this one waits to try again; or, its tries used up,
+// parks it as misconfigured. A count that couldn't be saved parks it too:
+// without one the tries would have no bound.
+func (m *Manager) settleTimedOutStart(ctx context.Context, s *timedOutStart) error {
+	ctx = context.WithoutCancel(ctx)
+	t := s.t
+	if !s.counted {
+		return m.misconfigure(ctx, t, fmt.Errorf("its agent's start ran out of time %d times in a row: %w", s.tries, s.cause))
+	}
+	if _, err := m.opts.Tickets.Release(ctx, ident.UserPrincipal(), t.ID, m.opts.Machine); err != nil {
+		m.opts.Logger.Warn("agents: releasing the claim of a ticket whose start timed out", "ticket", t.ID, "err", err)
+	}
+	m.opts.Logger.Info("agents: a ticket's start timed out, and will be tried again",
+		"ticket", t.ID, "count", s.tries, "retry_in", startRetryWait(s.tries), "err", s.cause)
+	return fmt.Errorf("%w: ticket %s, try %d of %d: %w", errStartTimedOut, t.ID, s.tries, MaxStartTimeouts, s.cause)
 }
 
 // clearStartTimeouts starts ticket's count of timed-out starts again.

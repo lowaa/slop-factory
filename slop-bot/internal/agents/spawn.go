@@ -365,11 +365,13 @@ func (m *Manager) failStart(ctx context.Context, id ident.AgentID, t *tickets.Ti
 		}
 		return
 	}
-	m.releaseRecord(ctx, a, "failed to start: "+cause.Error())
 	if timedOut {
-		_ = m.retryTimedOutStart(ctx, t, cause)
+		retry := m.countTimedOutStart(ctx, t, cause)
+		m.releaseRecord(ctx, a, "failed to start: "+cause.Error())
+		_ = m.settleTimedOutStart(ctx, retry)
 		return
 	}
+	m.releaseRecord(ctx, a, "failed to start: "+cause.Error())
 	_ = m.misconfigure(ctx, t, fmt.Errorf("its agent failed to start: %w", cause))
 }
 
