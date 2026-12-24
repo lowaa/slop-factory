@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	pb "github.com/lowaa/slop-factory/slop-voice/api/gen/slopvoice/v1"
 	"github.com/lowaa/slop-factory/slop-voice/internal/content"
@@ -43,6 +44,7 @@ type playbacks struct {
 	mu    sync.Mutex
 	live  map[string]*playback // until heard to the end
 	queue []*playback          // those of live yet to be said
+	heard time.Time            // when the client last told of speech it had played or stopped
 	added chan struct{}
 	// moved is told when there is less speech unheard.
 	moved chan struct{}
@@ -56,6 +58,18 @@ func (ps *playbacks) none() bool {
 	ps.mu.Lock()
 	defer ps.mu.Unlock()
 	return len(ps.live) == 0
+}
+
+// audible reports whether the microphone may be hearing speech that was sent.
+func (ps *playbacks) audible() bool {
+	ps.mu.Lock()
+	defer ps.mu.Unlock()
+	for _, p := range ps.live {
+		if p.sent > p.played {
+			return true
+		}
+	}
+	return !ps.heard.IsZero() && time.Since(ps.heard) < echo
 }
 
 func (ps *playbacks) get(id string) *playback {
@@ -129,17 +143,20 @@ func (ps *playbacks) remove(p *playback) bool {
 	return was
 }
 
-func (ps *playbacks) stop(id string) {
+func (ps *playbacks) stop(id string, reason pb.PlaybackEndReason) {
 	p := ps.get(id)
 	if p == nil {
 		return // it ended as the client asked
 	}
 	ps.mu.Lock()
 	complete := p.complete
+	if p.sent > 0 {
+		ps.heard = time.Now()
+	}
 	ps.mu.Unlock()
 	p.over.Store(true)
 	if ps.remove(p) && !complete {
-		ps.sendEnded(p, pb.PlaybackEndReason_PLAYBACK_END_REASON_STOPPED, "")
+		ps.sendEnded(p, reason, "")
 	}
 }
 
@@ -151,6 +168,7 @@ func (ps *playbacks) progress(m *pb.PlaybackProgress) {
 	ps.mu.Lock()
 	if n := m.GetPlayedSamples(); n > p.played && n <= p.sent {
 		p.played = n
+		ps.heard = time.Now()
 	}
 	heard := p.complete && p.played == p.sent
 	ps.mu.Unlock()

@@ -5,7 +5,7 @@ import type { Readiness } from "./transport.ts";
 const RETRY_MS = 10_000;
 const loading: Readiness = { status: "not_ready", components: [] };
 let answers: (Readiness | Promise<Readiness>)[];
-const readiness = vi.fn((_signal?: AbortSignal) => Promise.resolve(answers.shift() ?? { status: "ready" as const }));
+const readiness = vi.fn((_signal?: AbortSignal) => Promise.resolve(answers.shift() ?? { status: "ready" as const, handsFree: true }));
 const told = vi.fn();
 let watch: ReadinessWatch;
 let stop: () => void;
@@ -42,7 +42,7 @@ it("asks again until voice is ready, and then only when the page is returned to"
   await vi.advanceTimersByTimeAsync(RETRY_MS);
   expect(watch.snapshot()).toEqual(loading);
   await vi.advanceTimersByTimeAsync(RETRY_MS);
-  expect(watch.snapshot()).toEqual({ status: "ready" });
+  expect(watch.snapshot()).toEqual({ status: "ready", handsFree: true });
   await vi.advanceTimersByTimeAsync(RETRY_MS * 10);
   expect(readiness).toHaveBeenCalledTimes(3);
   answers = [{ status: "refused" }];
@@ -61,7 +61,7 @@ it("asks nothing while hidden, and at once when shown", async () => {
   visible("visible");
   document.dispatchEvent(new Event("visibilitychange"));
   await vi.advanceTimersByTimeAsync(0);
-  expect(watch.snapshot()).toEqual({ status: "ready" });
+  expect(watch.snapshot()).toEqual({ status: "ready", handsFree: true });
 });
 
 it("goes by the last question asked", async () => {
@@ -70,7 +70,7 @@ it("goes by the last question asked", async () => {
   await start();
   watch.recheck();
   await vi.advanceTimersByTimeAsync(0);
-  late({ status: "ready" });
+  late({ status: "ready", handsFree: true });
   await vi.advanceTimersByTimeAsync(0);
   expect(watch.snapshot()).toEqual(loading);
 });

@@ -2,6 +2,9 @@ package listening
 
 import (
 	"context"
+	"encoding/binary"
+	"math"
+	"time"
 
 	"github.com/lowaa/go-server-kit/clock"
 
@@ -26,6 +29,19 @@ type ear struct {
 	speaking    bool
 	loud, quiet int
 	asked       bool // whether this pause has been judged
+	// energy is that of the frame so far: the squares of its samples, added up.
+	energy float64
+}
+
+// Bar is what speech must reach to begin an utterance, where the detector's
+// own profile asks for less.
+type Bar struct {
+	// Closed lets nothing through.
+	Closed    bool
+	Threshold float64
+	MinSpeech time.Duration
+	// Level is how loud it must be, in dB below the loudest there is.
+	Level float64
 }
 
 // refresh has an open microphone use the current providers. Between
@@ -79,8 +95,9 @@ func newEar(set *provider.Set, f content.Format) *ear {
 	return e
 }
 
-// push gives the detector pcm, and reports whether that completed a frame.
-func (e *ear) push(ctx context.Context, c clock.Clock, pcm []byte) (bool, error) {
+// push gives the detector pcm, at most what the frame lacks, and reports
+// whether that completed it.
+func (e *ear) push(ctx context.Context, c clock.Clock, pcm []byte, bar *Bar) (bool, error) {
 	var frames []float64
 	err := provider.Guard(e.hearing, func() (err error) {
 		ctx, cancel := provider.WithTimeout(ctx, c, e.hearing)
@@ -92,30 +109,45 @@ func (e *ear) push(ctx context.Context, c clock.Clock, pcm []byte) (bool, error)
 		return false, err
 	}
 	size := e.stream.Frame()
+	for i := 0; i+1 < len(pcm); i += content.BytesPerSample {
+		v := float64(int16(binary.LittleEndian.Uint16(pcm[i:]))) / (1 << 15) // #nosec G115 -- the sample's own bits
+		e.energy += v * v
+	}
 	if e.left -= len(pcm); e.left <= 0 {
 		e.left = size * content.BytesPerSample
 	}
 	for _, likely := range frames {
-		e.frame(likely, size)
+		e.frame(likely, size, bar)
+		e.energy = 0
 	}
 	return len(frames) > 0, nil
 }
 
-func (e *ear) frame(likely float64, size int) {
-	needed := e.hearing.Threshold
+func (e *ear) frame(likely float64, size int, bar *Bar) {
+	needed, lasts := e.hearing.Threshold, e.hearing.MinSpeech
 	if e.speaking {
 		// A low threshold would leave nothing that counts as quiet.
 		needed = max(needed-quieter, needed/2)
+	} else if bar != nil {
+		needed, lasts = max(needed, bar.Threshold), max(lasts, bar.MinSpeech)
+		if bar.Closed || 10*math.Log10(e.energy/float64(size)) < bar.Level {
+			likely = 0
+		}
 	}
 	if likely < needed {
-		e.loud = 0
+		if bar == nil || e.speaking {
+			e.loud = 0
+		} else {
+			// Under a high bar, the dips within a word would start it over.
+			e.loud = max(0, e.loud-size)
+		}
 		e.quiet += size
 		return
 	}
 	e.loud += size
 	e.quiet, e.asked = 0, false
 	if !e.speaking {
-		e.speaking = lasting(e.loud, e.format) >= e.hearing.MinSpeech
+		e.speaking = lasting(e.loud, e.format) >= lasts
 	}
 }
 

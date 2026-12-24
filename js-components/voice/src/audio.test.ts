@@ -137,6 +137,45 @@ describe("WebAudioPlayer", () => {
     expect(progress).toEqual([["b", 24_000]]);
   });
 
+  it("holds its sound at once, says whose it was, and plays the rest when resumed", () => {
+    const { context, player, progress } = setup();
+    player.play("a", second());
+    player.play("b", second());
+    context.advance(0.5);
+    expect(player.hold()).toBe("a");
+    expect(player.hold()).toBeUndefined();
+    expect(context.sources.every(s => s.stopped)).toBe(true);
+    player.stop("a");
+    player.play("a2", second());
+    context.advance(5);
+    expect(progress).toEqual([]);
+    expect(context.sources).toHaveLength(2);
+    player.resume();
+    expect(context.sources.slice(2).map(s => s.startsAt)).toEqual([5.03, 6.03]);
+    context.advance(8);
+    expect(progress).toEqual([["b", 24_000], ["a2", 24_000]]);
+  });
+
+  it("takes a gap in a playback for part of it, and one not begun for nothing heard", () => {
+    const { context, player } = setup();
+    player.play("a", second());
+    expect(player.hold()).toBeUndefined();
+    player.resume();
+    context.advance(2);
+    expect(player.hold()).toBe("a");
+    player.stopAll();
+    player.play("b", second());
+    expect(context.sources).toHaveLength(3);
+    expect(player.hold()).toBeUndefined();
+  });
+
+  it("says how far behind the device is, as far as the browser knows", () => {
+    const { context, player } = setup();
+    expect(player.lagMs).toBe(0);
+    Object.assign(context, { baseLatency: 0.01, outputLatency: 0.03 });
+    expect(player.lagMs).toBeCloseTo(40);
+  });
+
   it("leaves what is being heard alone when a later one is stopped", () => {
     const { context, player, progress } = setup();
     player.play("a", second());
