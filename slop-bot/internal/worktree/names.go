@@ -99,3 +99,25 @@ type Branches struct {
 func (b *Branches) Has(branch string) bool {
 	return branch != "" && (b.Prefix != "" && strings.HasPrefix(branch, b.Prefix) || slices.Contains(b.Recorded, branch))
 }
+
+// branches is Names.Branches for ticket in repo, less the repo's default
+// branch: a worktree an agent has put on main records main, but main is no
+// ticket's to push or delete.
+func (m *Manager) branches(ctx context.Context, ticket ident.TicketID, repo, repoPath string) (*Branches, error) {
+	b, err := m.names.Branches(ctx, ticket, repo)
+	if err != nil {
+		return nil, fmt.Errorf("worktree: ticket %s's branches in %s: %w", ticket, repo, err)
+	}
+	ref, ok, err := m.originHEAD(ctx, repoPath)
+	if err != nil {
+		// Which branch is the default can't be told: only the prefix's
+		// branches are surely the ticket's.
+		m.logger.Warn("worktree: the default branch can't be told, so only a ticket's prefixed branches are taken as its", "repo", repo, "err", err)
+		b.Recorded = slices.DeleteFunc(b.Recorded, func(r string) bool { return b.Prefix == "" || !strings.HasPrefix(r, b.Prefix) })
+		return b, nil
+	}
+	if def, found := strings.CutPrefix(ref, "refs/remotes/"+remote+"/"); ok && found {
+		b.Recorded = slices.DeleteFunc(b.Recorded, func(r string) bool { return r == def })
+	}
+	return b, nil
+}

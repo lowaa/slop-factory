@@ -275,3 +275,23 @@ func TestPublishPushesARecordedBranchOutsideThePrefix(t *testing.T) {
 	assert.Equal(t, other, f.onRemote("app", "slop-bot/t7/work"), "another store's branch is left as it is")
 	assert.NotContains(t, p.Remote, "slop-bot/t7/work")
 }
+
+// An agent that puts its worktree on main has main recorded as a branch it
+// was on. main is still no ticket's: publishing pushes nothing to it, and
+// cleaning up leaves it.
+func TestTheDefaultBranchIsNoTicketsBranch(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "app")
+	wt := f.create("7", []string{"app"}, "app")[0]
+	main := f.run(f.repos["app"], "rev-parse", "main")
+	f.run(f.repos["app"], "checkout", "-q", "--detach")
+	f.run(wt.Path, "checkout", "-q", "main")
+	require.NoError(t, f.names.Record(context.Background(), "7", "app", "main"))
+	f.commit(wt.Path, "a", "a commit on main, in the ticket's worktree")
+	wt.Branch = "main"
+
+	p := f.publish(wt, false)
+	assert.NotContains(t, p.Pushed, "main")
+	assert.Equal(t, main, f.onRemote("app", "main"), "nothing is pushed to the default branch")
+	assert.NotContains(t, p.Remote, "main")
+}

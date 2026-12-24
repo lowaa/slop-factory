@@ -445,8 +445,8 @@ func (m *Manager) inspect(ctx context.Context, op *repoOp, ticket ident.TicketID
 			return nil, err
 		}
 	}
-	if st.names, err = m.names.Branches(ctx, ticket, wt.Repo); err != nil {
-		return nil, fmt.Errorf("worktree: ticket %s's branches in %s: %w", ticket, wt.Repo, err)
+	if st.names, err = m.branches(ctx, ticket, wt.Repo, wt.RepoPath); err != nil {
+		return nil, err
 	}
 	if st.branches, err = m.ticketBranches(ctx, wt.RepoPath, st.names); err != nil {
 		return nil, err

@@ -89,9 +89,9 @@ func (m *Manager) Publish(ctx context.Context, ticket ident.TicketID, wt *Worktr
 // worktree. Only the ticket's own are asked for: those under its prefix,
 // and those recorded as its.
 func (m *Manager) askRemote(ctx context.Context, op *repoOp, ticket ident.TicketID, repo string) ([]Reason, error) {
-	names, err := m.names.Branches(ctx, ticket, repo)
+	names, err := m.branches(ctx, ticket, repo, op.repo)
 	if err != nil {
-		return nil, fmt.Errorf("worktree: ticket %s's branches in %s: %w", ticket, repo, err)
+		return nil, err
 	}
 	var specs []string
 	if names.Prefix != "" {
