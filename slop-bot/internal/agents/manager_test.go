@@ -1137,6 +1137,54 @@ func (f *fixture) startSettled(ticket ident.TicketID) *state.Agent {
 	return a
 }
 
+// passDuringKickOff has a scheduler pass come as each new agent's start is
+// about to send its kick-off, as one an event for its ticket can: the
+// ticket synced, the pass the sync asks for run, and the park of an agent
+// whose ticket isn't the user's landed before the kick-off goes.
+func (f *fixture) passDuringKickOff() {
+	f.t.Helper()
+	ctx := f.ctx()
+	var seen sync.Map
+	f.hooks.set(func(h *harnessHooks) {
+		h.send = func(_ context.Context, id ident.AgentID, _ *harness.Message) error {
+			if _, again := seen.LoadOrStore(id, true); !again {
+				f.passBefore(ctx, id)
+			}
+			return nil
+		}
+	})
+}
+
+// passBefore is passDuringKickOff's pass for agent id. It runs on the
+// start's goroutine, so it reports failures without stopping it.
+func (f *fixture) passBefore(ctx context.Context, id ident.AgentID) {
+	a, err := f.state.Agents.Get(ctx, id)
+	if !assert.NoError(f.t, err) {
+		return
+	}
+	tk, err := f.tickets.Get(ctx, a.Ticket)
+	if !assert.NoError(f.t, err) {
+		return
+	}
+	assert.NoError(f.t, f.mgr.Sync(ctx, tk.ID))
+	assert.NoError(f.t, f.mgr.SchedulerPass(ctx))
+	if tk.AssigneeID == "ada" {
+		return
+	}
+	for cursor := int64(0); ; {
+		evs, err := f.state.Events.Follow(ctx, cursor, 100)
+		if !assert.NoError(f.t, err, "waiting for agent %s's park", id) {
+			return
+		}
+		for i := range evs {
+			cursor = evs[i].Seq
+			if evs[i].Agent == id && string(evs[i].Type) == agents.EventParked {
+				return
+			}
+		}
+	}
+}
+
 // kickedOff reads the kick-off of ticket's new agent from s, and waits for
 // its start to settle.
 func (f *fixture) kickedOff(s *fake.Session, ticket ident.TicketID) *state.Agent {
