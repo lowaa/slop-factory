@@ -419,7 +419,8 @@ func TestTheFeedStartsWithTheServerAway(t *testing.T) {
 	srv.Start()
 	fc.Advance(feedRetry)
 	assert.Equal(t, tk.ID, next(t, s).Ticket)
-	assert.True(t, s.Health().Healthy())
+	// The feed marks itself healthy just after its first event can be read.
+	testwait.Until(t, "the feed to report itself healthy", func() bool { return s.Health().Healthy() })
 }
 
 // A cursor the server doesn't know, given while it was away, doesn't keep

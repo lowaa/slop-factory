@@ -10,6 +10,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
+	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -97,25 +98,38 @@ func TestResolvePRAndRefreshReviewsUseTheReviewStore(t *testing.T) {
 	ctx := context.Background()
 	m := &Manager{opts: &Options{Reviews: stubReviews{rv: &state.Review{URL: "https://pr/1", Head: "h1"}}}}
 	a := &state.Agent{Ticket: "1"}
-	url, head, err := m.resolvePR(ctx, a, "https://pr/1", []state.Review{{URL: "https://pr/1", Head: "h2"}})
+	url, head, repo, err := m.resolvePR(ctx, a, "https://pr/1", []state.Review{{URL: "https://pr/1", Head: "h2"}})
 	require.NoError(t, err)
 	assert.Equal(t, "https://pr/1", url)
 	assert.Equal(t, "h2", head)
-	url, head, err = m.resolvePR(ctx, a, "https://pr/2", nil)
+	assert.Empty(t, repo)
+	url, head, repo, err = m.resolvePR(ctx, a, "https://pr/2", []state.Review{{URL: "https://pr/1", Head: "h3", Repo: "lib"}})
 	require.NoError(t, err)
 	assert.Equal(t, "https://pr/1", url, "the review store's URL wins")
-	assert.Equal(t, "h1", head)
+	assert.Equal(t, "h3", head)
+	assert.Equal(t, "lib", repo)
 	assert.Len(t, m.refreshReviews(ctx, "1"), 0)
 	m.opts.Reviews = nil
 	assert.Nil(t, m.refreshReviews(ctx, "1"))
 	m.opts.Reviews = stubReviews{}
 	m.opts.Worktrees = nil
-	head, err = m.headForPR(ctx, a, "https://pr/3", "")
+	head, err = m.headForPR(ctx, a, "", "https://pr/3", "")
 	require.NoError(t, err)
 	assert.Equal(t, "https://pr/3", head)
-	head, err = m.headForPR(ctx, a, "https://pr/3", "h")
+	head, err = m.headForPR(ctx, a, "", "https://pr/3", "h")
 	require.NoError(t, err)
 	assert.Equal(t, "h", head)
+	a.Worktrees = []state.Worktree{{Repo: "app"}, {Repo: "lib"}}
+	m.opts.Worktrees = &headsWorktrees{heads: map[string]string{"app": "ha", "lib": "hl"}}
+	head, err = m.headForPR(ctx, a, "lib", "https://pr/4", "")
+	require.NoError(t, err)
+	assert.Equal(t, "hl", head, "the PR's own repo's worktree head, not the first one's")
+	head, err = m.headForPR(ctx, a, "missing", "https://pr/4", "")
+	require.NoError(t, err)
+	assert.Equal(t, "https://pr/4", head, "no worktree for that repo: fall back to the URL")
+	head, err = m.headForPR(ctx, a, "", "https://pr/4", "")
+	require.NoError(t, err)
+	assert.Equal(t, "https://pr/4", head, "unknown repo: never guess another repo's head")
 	commits, err := m.commitsOnBranch(ctx, a)
 	require.NoError(t, err)
 	assert.False(t, commits)
@@ -184,6 +198,34 @@ func TestAMergeInstructionNamesTheApprovedCommit(t *testing.T) {
 	body := wakeMergeBody(&tickets.Ticket{ID: "3", Title: "T"}, wf)
 	assert.Contains(t, body, "gh pr merge https://pr/1 --match-head-commit h1")
 	assert.Contains(t, briefing.RoleBrief(briefing.RoleLead, "slop-bot", "1", ""), "--match-head-commit")
+}
+
+// headsWorktrees answers Describe with one head per repo.
+type headsWorktrees struct {
+	heads map[string]string
+}
+
+func (w *headsWorktrees) Describe(_ context.Context, wt *worktree.Worktree) (*worktree.Description, error) {
+	return &worktree.Description{Head: w.heads[wt.Repo]}, nil
+}
+func (w *headsWorktrees) Create(context.Context, ident.TicketID, []string, string) ([]*worktree.Worktree, error) {
+	return nil, nil
+}
+func (w *headsWorktrees) Cleanup(context.Context, ident.TicketID, []*worktree.Worktree) []*worktree.CleanupResult {
+	return nil
+}
+func (w *headsWorktrees) Check(context.Context, ident.TicketID, *worktree.Worktree) (*worktree.Findings, error) {
+	return nil, nil
+}
+func (w *headsWorktrees) ForceCleanup(context.Context, ident.TicketID, *worktree.Worktree) error {
+	return nil
+}
+func (w *headsWorktrees) CurrentBranch(context.Context, *worktree.Worktree) (string, error) {
+	panic("not asked for")
+}
+func (w *headsWorktrees) Scan(context.Context) ([]*worktree.Worktree, error) { return nil, nil }
+func (w *headsWorktrees) Publish(context.Context, ident.TicketID, *worktree.Worktree, bool) (*worktree.Published, error) {
+	return nil, nil
 }
 
 func TestDecideMessageIsEmptyWithoutATicketOrAKnownAction(t *testing.T) {

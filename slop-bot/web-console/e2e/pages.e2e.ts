@@ -56,7 +56,7 @@ await scenario("the landing page offers what is enabled and keeps old links", as
 
   // A deep link still skips the choice when there is one.
   await desktop.goto(daemon.origin + "/?view=attention");
-  await desktop.getByRole("heading", { name: "Attention" }).waitFor();
+  await desktop.getByRole("heading", { name: "Attention", exact: true }).waitFor();
   await desktop.getByRole("link", { name: "All pages" }).waitFor();
 }, { uiDir: kanban });
 

@@ -12,6 +12,7 @@ import (
 
 	clock "github.com/lowaa/go-server-kit/clock"
 
+	"github.com/lowaa/slop-factory/harness/testwait"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -46,14 +47,7 @@ func TestRetryTicketIgnoresItsContext(t *testing.T) {
 	<-z.entered
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	back := make(chan struct{})
-	go func() { e.RetryTicket(ctx, "1"); close(back) }()
-	select {
-	case <-back:
-	case <-time.After(2 * time.Second):
-		t.Error("RetryTicket is stuck behind another call's network request with its context cancelled")
-	}
+	testwait.Do(t, "RetryTicket, which mustn't wait behind another call's network request", func() { e.RetryTicket(ctx, "1") })
 	close(z.release)
 	<-changed
-	<-back
 }

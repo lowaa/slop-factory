@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
@@ -18,19 +17,13 @@ const rolePoolCfg = "harnesses: {claude-code: {}}\nagents: {nudges: 2}\nworkflow
 
 func (f *fixture) roleTicket(title, kind, role, stage string) *tickets.Ticket {
 	f.t.Helper()
-	tk, err := f.tickets.Create(context.Background(), ident.UserPrincipal(), &tickets.NewTicket{
-		Title: title, Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusOpen,
-	})
-	require.NoError(f.t, err)
+	nt := &tickets.NewTicket{Title: title, Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusOpen}
 	kindW := tickets.WorkflowTask
 	if kind == "epic" {
 		kindW = tickets.WorkflowEpic
 	}
 	_ = role
-	f.importWorkflow(context.Background(), &tickets.Workflow{
-		Ticket: tk.ID, Stage: tickets.Stage(stage),
-		Ctx: tickets.WorkflowCtx{Kind: kindW},
-	})
+	tk := f.fileInWorkflow(ident.UserPrincipal(), nt, &tickets.Workflow{Stage: tickets.Stage(stage), Ctx: tickets.WorkflowCtx{Kind: kindW}})
 	f.mgr.Kick()
 	return tk
 }

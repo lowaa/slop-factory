@@ -10,7 +10,7 @@
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  box-shadow: 0 8px 28px rgb(0 0 0 / 18%);
+  box-shadow: var(--shadow-popover);
 
   &[hidden] {
     display: none;
@@ -65,7 +65,7 @@
     border: 1px solid var(--line);
     border-radius: var(--radius);
     padding: 0.45rem 0.55rem;
-    background: var(--background);
+    background: var(--surface-alt);
     color: inherit;
     font: inherit;
     cursor: pointer;

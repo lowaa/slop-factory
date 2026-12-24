@@ -469,6 +469,28 @@ func (m *Manager) claimStart(ctx context.Context, ticket ident.TicketID, pool st
 	}
 }
 
+// awaitStart waits until no start is in flight for ticket: each one, and
+// one begun as the last settled. Each is bounded by startTimeout; the
+// caller's context and Stop end the wait.
+func (m *Manager) awaitStart(ctx context.Context, ticket ident.TicketID) error {
+	for {
+		inFlight := m.slots.startSettled(ticket)
+		if inFlight == nil {
+			return nil
+		}
+		if m.startBusy != nil {
+			m.startBusy(ticket)
+		}
+		select {
+		case <-inFlight:
+		case <-m.base.Done():
+			return errStoppingStart
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
 // withEnv is spec with key set in its environment, replacing any value.
 func withEnv(spec *harness.LaunchSpec, key, value string) *harness.LaunchSpec {
 	out := *spec

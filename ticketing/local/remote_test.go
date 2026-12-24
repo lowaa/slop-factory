@@ -52,6 +52,23 @@ func TestProjectionImportIsAtomic(t *testing.T) {
 	require.ErrorIs(t, p.Reconcile(ctx, &local.Snapshot{ID: "repo:404"}), tickets.ErrNotFound)
 }
 
+func TestProjectionImportKeepsTheWorkflowRow(t *testing.T) {
+	t.Parallel()
+	p := projection(t)
+	ctx := t.Context()
+	by := ident.UserPrincipal()
+	tk, err := p.Import(ctx, by, &tickets.NewTicket{
+		Title: "workflow", Status: tickets.StatusOpen,
+		Workflow: &tickets.Workflow{Stage: tickets.StageLeadIntake,
+			Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic, Lead: "lead"}},
+	}, local.Link{ExternalID: "repo:33", Source: "example/repo", RemoteKey: "33"})
+	require.NoError(t, err)
+	wf, err := p.GetWorkflow(ctx, tk.ID)
+	require.NoError(t, err)
+	assert.Equal(t, tickets.StageLeadIntake, wf.Stage)
+	assert.Equal(t, tickets.WorkflowEpic, wf.Ctx.Kind)
+}
+
 func TestFailedRemoteReconciliationRollsBack(t *testing.T) {
 	t.Parallel()
 	for _, table := range []string{"events", "tickets", "remote_sources"} {

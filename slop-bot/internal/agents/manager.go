@@ -204,8 +204,9 @@ type Manager struct {
 	// slots owns the pool: agents, slot queue, parked agents, starts in
 	// flight, streams and the stop's phase (pool.go).
 	slots *slotScheduler
-	// startBusy, set by tests, runs when a start on the caller's goroutine
-	// (claimStart) finds its ticket's place taken.
+	// startBusy, set by tests, runs when a caller finds its ticket's start
+	// in flight: a start on the caller's goroutine (claimStart), or an
+	// agent's call that waits for its own start (awaitStart).
 	startBusy func(ident.TicketID)
 	// parkChosen, set by tests, runs when a park's agent has had
 	// ParkChosen, before the park reads what came of it.
@@ -294,12 +295,22 @@ func (m *Manager) checkLegacyWorkflow(ctx context.Context) error {
 	if m.opts.State == nil || m.opts.State.WorkflowJournal == nil {
 		return nil
 	}
-	n, err := m.opts.State.WorkflowJournal.LegacyRows(ctx)
+	ids, err := m.opts.State.WorkflowJournal.LegacyTicketIDs(ctx)
 	if err != nil {
 		return err
 	}
-	if n > 0 {
-		return fmt.Errorf("slop-bot: state.db has %d unfinished old workflow row(s) in workflow_tickets; this version does not migrate or read the old workflow, so clear them first (e.g. DROP TABLE workflow_tickets in state.db) before starting the workflow", n)
+	if len(ids) > 0 && m.opts.Tickets != nil {
+		ids, err = teamflow.ActiveLegacyRows(ctx, m.opts.Tickets, ids)
+		if err != nil {
+			return fmt.Errorf("slop-bot: checking the old workflow rows against ticketing: %w", err)
+		}
+	}
+	if len(ids) > 0 {
+		path := ""
+		if m.opts.Paths != nil {
+			path = m.opts.Paths.StateDB()
+		}
+		return state.LegacyWorkflowError(len(ids), path)
 	}
 	return nil
 }

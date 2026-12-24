@@ -34,6 +34,15 @@ var (
 // Review is the dev/reviewer hand-off: submit for review, approve, or
 // request changes. Action is "submit", "approve" or "request-changes".
 func (m *Manager) Review(ctx context.Context, p ident.Principal, action, pr, note string) error {
+	// An agent's review can come while its own start is still settling: it
+	// is sent its kick-off before the start's last steps. It waits for them
+	// rather than be refused as still starting; one whose start fails is
+	// then refused as not running.
+	if !p.IsUser() && p.Valid() {
+		if err := m.awaitStart(ctx, p.Ticket); err != nil {
+			return err
+		}
+	}
 	r, a, t, wf, err := m.reviewTarget(ctx, p)
 	if err != nil {
 		return err
@@ -261,18 +270,22 @@ func (m *Manager) submitPRs(ctx context.Context, a *state.Agent, wf *tickets.Wor
 	heads := m.refreshReviews(ctx, a.Ticket)
 	reported := pr != "" || len(heads) > 0
 	open := openReviewHeads(heads)
+	repos := reviewRepos(heads)
 	if pr != "" {
-		url, head, err := m.reportedPRHead(ctx, a, pr, heads)
+		url, head, repo, err := m.resolvePR(ctx, a, pr, heads)
 		if err != nil {
 			return nil, reported, false, err
 		}
 		open[url] = head
+		if repo != "" {
+			repos[url] = repo
+		}
 	}
 	addWorkflowPRs(open, wf)
 	ids := sortedPRIDs(open)
 	prs := make([]tickets.PullRequest, 0, len(ids))
 	for _, id := range ids {
-		head, err := m.headForPR(ctx, a, id, open[id])
+		head, err := m.headForPR(ctx, a, repos[id], id, open[id])
 		if err != nil {
 			return nil, reported, false, err
 		}
@@ -295,13 +308,14 @@ func openReviewHeads(heads []state.Review) map[string]string {
 	return open
 }
 
-func (m *Manager) reportedPRHead(ctx context.Context, a *state.Agent, pr string, heads []state.Review) (string, string, error) {
-	url, head, err := m.resolvePR(ctx, a, pr, heads)
-	if err != nil {
-		return "", "", err
+func reviewRepos(heads []state.Review) map[string]string {
+	repos := map[string]string{}
+	for _, rv := range heads {
+		if rv.URL != "" && rv.Repo != "" {
+			repos[rv.URL] = rv.Repo
+		}
 	}
-	head, err = m.headForPR(ctx, a, url, head)
-	return url, head, err
+	return repos
 }
 
 func addWorkflowPRs(open map[string]string, wf *tickets.Workflow) {
@@ -331,18 +345,18 @@ func (m *Manager) refreshReviews(ctx context.Context, id ident.TicketID) []state
 	return m.opts.Reviews.Refresh(ctx, id)
 }
 
-func (m *Manager) resolvePR(ctx context.Context, a *state.Agent, pr string, heads []state.Review) (string, string, error) {
-	url, head := pr, ""
+func (m *Manager) resolvePR(ctx context.Context, a *state.Agent, pr string, heads []state.Review) (string, string, string, error) {
+	url, head, repo := pr, "", ""
 	if m.opts.Reviews != nil {
 		rv, err := m.opts.Reviews.Check(ctx, a.Ticket, pr)
 		if err != nil {
-			return "", "", err
+			return "", "", "", err
 		}
 		if rv != nil {
 			if rv.URL != "" {
 				url = rv.URL
 			}
-			head = rv.Head
+			head, repo = rv.Head, rv.Repo
 		}
 	}
 	for _, rv := range heads {
@@ -351,17 +365,23 @@ func (m *Manager) resolvePR(ctx context.Context, a *state.Agent, pr string, head
 				head = rv.Head
 			}
 			url = rv.URL
+			if rv.Repo != "" {
+				repo = rv.Repo
+			}
 		}
 	}
-	return url, head, nil
+	return url, head, repo, nil
 }
 
-func (m *Manager) headForPR(ctx context.Context, a *state.Agent, url, head string) (string, error) {
+func (m *Manager) headForPR(ctx context.Context, a *state.Agent, repo, url, head string) (string, error) {
 	if head != "" {
 		return head, nil
 	}
-	if m.opts.Worktrees != nil {
+	if m.opts.Worktrees != nil && repo != "" {
 		for _, wt := range a.Worktrees {
+			if wt.Repo != repo {
+				continue
+			}
 			desc, err := m.opts.Worktrees.Describe(ctx, worktreeFromState(a, wt))
 			if err != nil {
 				return "", err
@@ -371,8 +391,8 @@ func (m *Manager) headForPR(ctx context.Context, a *state.Agent, url, head strin
 			}
 		}
 	}
-	// No forge or worktree head to read: the URL itself is the identifier
-	// the person is shown and approves.
+	// No forge or worktree head to read, or no worktree for the PR's repo:
+	// the URL itself is the identifier the person is shown and approves.
 	return url, nil
 }
 

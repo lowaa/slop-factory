@@ -5,11 +5,11 @@ import (
 	"net/http"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/harness/testwait"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/doctor"
@@ -270,7 +270,7 @@ func TestResolvingADiscussionSettlesItsNotice(t *testing.T) {
 
 	_, err = s.d.tickets.Update(ctx, ident.UserPrincipal(), ident.TicketID(s.ticket), &tickets.TicketChange{Status: new(tickets.StatusOpen)})
 	require.NoError(t, err)
-	require.Eventually(t, func() bool { return attentionOf(t, s).UnreadCount == 0 }, 10*time.Second, 10*time.Millisecond)
+	testwait.Until(t, "the resolved discussion's message to leave the unread count", func() bool { return attentionOf(t, s).UnreadCount == 0 })
 }
 
 // The daemon checks the machine as it starts, and each failing check needs
