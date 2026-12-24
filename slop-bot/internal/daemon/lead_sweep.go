@@ -18,6 +18,20 @@ import (
 // each open epic. It only fires for epics with active tickets.
 const leadSweepEvery = 10 * time.Minute
 
+// compactLeadSweeps clears sweep notices piled up before sweeps coalesced. It
+// runs once as the daemon opens, before any component starts, and is idempotent.
+func (d *Daemon) compactLeadSweeps(ctx context.Context) error {
+	compactions, err := d.state.Messages.CompactLeadSweeps(ctx)
+	if err != nil {
+		return fmt.Errorf("daemon: compacting piled lead sweeps at startup: %w", err)
+	}
+	for _, c := range compactions {
+		d.opts.Logger.Info("daemon: compacted piled lead sweep notices",
+			"lead", c.Lead, "kept_id", c.KeptID, "removed", c.Removed, "updated", c.Updated)
+	}
+	return nil
+}
+
 func (d *Daemon) leadSweep() lifecycle.Component {
 	if d.agents.Flow() == nil {
 		return &noopComponent{name: "lead sweep"}

@@ -47,8 +47,8 @@ function tunnel(upstream: ClientRequest, socket: Duplex, head: Buffer) {
 // Loses the connection to ChatService alone, at a chosen point in a reply.
 class ChatLink {
   down = false;
-  // Set to lose the answer to the next prompt after the daemon gave it.
-  loseReceipt = false;
+  // Set to lose the answer to the next such call after the daemon gave it.
+  loseReceipt?: "SendPrompt" | "CreateChat";
   private cut?: { text: string; done: () => void };
 
   // Cuts the stream that next carries this text, then stays down.
@@ -61,8 +61,8 @@ class ChatLink {
   }
 
   loses(req: IncomingMessage, response: IncomingMessage, res: ServerResponse) {
-    if (!this.loseReceipt || !req.url?.endsWith("/SendPrompt")) return false;
-    this.loseReceipt = false;
+    if (!this.loseReceipt || !req.url?.endsWith("/" + this.loseReceipt)) return false;
+    this.loseReceipt = undefined;
     // Headers first: Chromium itself repeats a request cut before them.
     res.writeHead(response.statusCode!, response.headers).flushHeaders();
     response.on("end", () => res.destroy()).resume();

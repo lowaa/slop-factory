@@ -13,6 +13,8 @@ interface NewChatProps {
   tickets: Ticket[];
   subject?: string;
   ask?: string;
+  // Where the new conversation opens.
+  view?: "chat" | "voice";
 }
 
 function ScopeFields({ options, tickets, subject }: NewChatProps) {
@@ -88,7 +90,7 @@ function creation(form: HTMLFormElement) {
   };
 }
 
-function useCreate(ask?: string, subject?: string) {
+function useCreate({ ask, subject, view = "chat" }: Pick<NewChatProps, "ask" | "subject" | "view">) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -108,7 +110,7 @@ function useCreate(ask?: string, subject?: string) {
     try {
       const result = await chats.createChat({ ...values, requestId: attempt.current.key }, { timeoutMs });
       if (mounted.current && result.chat) {
-        await router.navigate({ to: "/", search: { view: "chat", ask, subject, chat: String(result.chat.id) }, replace: true });
+        await router.navigate({ to: "/", search: { view, ask, subject, chat: String(result.chat.id) }, replace: true });
       }
     } catch (reason) {
       setError(problem(reason));
@@ -119,10 +121,10 @@ function useCreate(ask?: string, subject?: string) {
   return { busy, error, submit };
 }
 
-export function NewChat({ options, tickets, subject, ask }: NewChatProps) {
+export function NewChat({ options, tickets, subject, ask, view }: NewChatProps) {
   const [name, choose] = useState(options.defaultHarness);
   const current = options.harnesses.find(h => h.name === name);
-  const { busy, error, submit } = useCreate(ask, subject);
+  const { busy, error, submit } = useCreate({ ask, subject, view });
   return (
     <form className="chat-form" onSubmit={event => void submit(event)}>
       <h2>New conversation</h2>

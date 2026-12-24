@@ -107,6 +107,9 @@ func (m *Manager) spawnAgent(ctx context.Context, rows *teamflow.Rows, t *ticket
 	if err != nil {
 		return err
 	}
+	// The agent has its kick-off, so its first call (a review, which waits
+	// in awaitStart) can come before what follows is done. Nothing here may
+	// wait on the agent's turn, or that call would hold the start up.
 	id := c.id
 	if from != nil {
 		if err := m.storeWrite(func(ctx context.Context) error { return m.opts.State.Agents.HandoverComplete(ctx, id) }); err != nil {

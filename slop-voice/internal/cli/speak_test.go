@@ -113,6 +113,9 @@ func TestARepliesSummaryIsSpoken(t *testing.T) {
 	assert.Equal(t, pb.PlaybackEndReason_PLAYBACK_END_REASON_FINISHED, ended.GetReason())
 	require.Len(t, s.said(), 2)
 	assert.Equal(t, "Approval needed. It wants to push.", s.said()[1])
+	prepared, _ = s.ask(t, &pb.Speak{PlaybackId: "d", Source: &pb.Speak_Announcement{Announcement: &pb.AnnouncementSource{Text: "Now in Release planning."}}})
+	assert.Equal(t, pb.SpeechClass_SPEECH_CLASS_ANNOUNCEMENT, prepared.GetSpeechClass())
+	assert.Equal(t, "Now in Release planning.", s.said()[2])
 	assert.Len(t, s.local.Requests(), 1, "only the reply needed a model")
 	s.end(t)
 }
