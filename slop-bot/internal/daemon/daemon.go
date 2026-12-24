@@ -359,7 +359,7 @@ func (d *Daemon) openRetention(ctx context.Context) error {
 // tickets are finished or gone are ignored.
 func (d *Daemon) checkLegacyWorkflowBeforeOpen(ctx context.Context) error {
 	o := d.opts
-	if !o.Config.Workflow.Enabled {
+	if !o.Config.WorkflowDefaultsOn() {
 		return nil
 	}
 	ids, err := state.LegacyWorkflowTicketIDs(ctx, o.Paths.StateDB())

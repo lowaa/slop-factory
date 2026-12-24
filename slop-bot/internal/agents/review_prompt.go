@@ -53,7 +53,7 @@ func (m *Manager) reviewPrompt(ctx context.Context, agent ident.AgentID, ticket 
 // off.
 func (m *Manager) reviewPromptRow(ctx context.Context, ticket ident.TicketID) (*tickets.Workflow, error) {
 	wf, err := m.flow.Of(ctx, ticket)
-	if errors.Is(err, ticketapi.ErrUnsupported) && !m.cfg().Workflow.Enabled {
+	if errors.Is(err, ticketapi.ErrUnsupported) && !m.cfg().WorkflowDefaultsOn() {
 		return nil, nil
 	}
 	if err != nil {

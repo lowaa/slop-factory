@@ -118,7 +118,7 @@ func (a *app) ticketCreateCmd() *cobra.Command {
 	f.StringVar(&in.Status, "status", "", "starting status: preparing (default) or open")
 	f.StringVar(&in.Kind, "kind", "", "team-workflow kind: epic (lead intake, default) or task (dev-ready); puts it in the workflow")
 	f.StringVar(&in.Parent, "parent", "", "parent epic ticket id for a task; puts it in the workflow")
-	f.BoolVar(&workflow, "workflow", false, "for the user's ticket, put it in the team workflow (--workflow) or keep it out (--workflow=false), overriding workflow.enabled; an agent's ticket follows the ticket it was filed from")
+	f.BoolVar(&workflow, "workflow", false, "for the user's ticket, put it in the team workflow (--workflow) or keep it out (--workflow=false), overriding the primary repo's default and workflow.enabled; an agent's ticket follows the ticket it was filed from")
 	f.BoolVar(&autoMerge, "auto-merge", false, "let the agent merge without a person (user only; default from config auto_merge_default)")
 	f.BoolVar(&in.Urgent, "urgent", false, "put it in the urgent pool (agents: only for something breaking the pipeline)")
 	f.StringVar(&in.UrgentReason, "reason", "", "why it's urgent (required for agents)")
@@ -815,6 +815,38 @@ func writeWorkflowCommits(b *strings.Builder, wf *api.Workflow) {
 	}
 }
 
+// writeWorkflowChoice says, on filing, whether the ticket started in the
+// team workflow and what decided it, so a default from the primary repo or
+// the Settings page is never a surprise.
+func writeWorkflowChoice(b *strings.Builder, c *api.WorkflowChoice) {
+	if c == nil {
+		return
+	}
+	in := "out"
+	if c.In {
+		in = "in"
+	}
+	fmt.Fprintf(b, "- team workflow: %s (%s)\n", in, workflowSourceText(c))
+}
+
+func workflowSourceText(c *api.WorkflowChoice) string {
+	switch c.Source {
+	case "choice":
+		return "your choice"
+	case "hint":
+		return "a workflow kind or parent"
+	case "parent":
+		return "follows the ticket it was filed from"
+	case "repo":
+		return "repo " + c.Repo + "'s default, repos[].workflow.enabled"
+	case "override":
+		return "the default, workflow.enabled, set on the Settings page"
+	case "file":
+		return "the default, workflow.enabled, from the config file"
+	}
+	return "the default, workflow.enabled, not set"
+}
+
 func writeTicket(w io.Writer, t *api.Ticket) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# %s: %s\n\n", t.ID, t.Title)
@@ -841,6 +873,7 @@ func writeTicket(w io.Writer, t *api.Ticket) error {
 	}
 	writeShare(&b, t.Share)
 	writeWorkflowCommits(&b, t.Workflow)
+	writeWorkflowChoice(&b, t.WorkflowChoice)
 	writeReviews(&b, t.Reviews)
 	writeHarnessHistory(&b, t.Harnesses)
 	writeTicketDebt(&b, t.Debt)

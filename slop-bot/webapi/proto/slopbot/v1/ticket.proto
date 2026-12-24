@@ -115,6 +115,20 @@ message Ticket {
   // On GetTicket, its live agent on this host while it isn't assigned to
   // slop-bot's user: stopped until it is again.
   string stopped_agent = 31;
+  // On CreateTicket, how the new ticket's place in the team workflow was
+  // decided.
+  WorkflowChoice workflow_choice = 32;
+}
+
+// WorkflowChoice is whether a new ticket started in the team workflow, and
+// what decided it: "choice" (the user's explicit in/out), "hint" (a kind or
+// parent), "parent" (an agent's ticket follows the ticket it was filed
+// from), "repo" (the primary repo's own default, named by repo), or
+// workflow.enabled's source: "file", "default" or "override".
+message WorkflowChoice {
+  bool in = 1;
+  string source = 2;
+  string repo = 3;
 }
 
 // Share is the GitHub issue a ticket is published as.
@@ -219,8 +233,8 @@ message CreateTicketRequest {
   string kind = 14;
   string parent = 15;
   // For the user's ticket, explicitly in (true) or out (false) of the team
-  // workflow; omitted uses workflow.enabled. An agent's ticket follows the
-  // ticket it was filed from.
+  // workflow; omitted uses the primary repo's default, then
+  // workflow.enabled. An agent's ticket follows the ticket it was filed from.
   optional bool workflow = 16;
 }
 

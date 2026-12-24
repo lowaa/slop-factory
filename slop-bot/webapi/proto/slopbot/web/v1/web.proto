@@ -162,6 +162,10 @@ message Repository {
   string name = 1;
   bool debt_enabled = 2;
   int64 open_debt = 3;
+  // The repo's own team workflow default for new tickets the user files
+  // with it as their primary repo; unset inherits workflow_default. Only
+  // the config file sets it (repos[].workflow.enabled).
+  optional bool workflow_default = 4;
 }
 
 message Agent {

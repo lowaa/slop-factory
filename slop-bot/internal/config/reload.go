@@ -118,6 +118,11 @@ func (c *Config) Reload(next *Config) (*Reload, error) {
 			out.set[k] = true
 		}
 	}
+	// A derived max_live follows the slots the reload leaves, as at load:
+	// turning the workflow on brings its role pools into the slot total.
+	if !out.set[KeyMaxLive] {
+		out.Concurrency.MaxLive = out.derivedMaxLive()
+	}
 	if err := out.validate(); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidReload, err)
 	}
@@ -179,10 +184,12 @@ func repoChanges(old, next []Repo) []Change {
 
 // fixed is r without the settings nothing running relies on, neither its
 // worktrees nor GitHub ticketing: watching GitHub only reads GitHub, into
-// the user's inbox, and whose GitHub words reach agents is read at each one.
+// the user's inbox, whose GitHub words reach agents is read at each one, and
+// the workflow default is read only when a ticket is filed.
 func (r Repo) fixed() Repo {
 	r.WatchGitHub = false
 	r.GitHubCommentAuthors = nil
+	r.Workflow = RepoWorkflow{}
 	return r
 }
 

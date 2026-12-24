@@ -47,7 +47,7 @@ func (m *Manager) decideTarget(ctx context.Context, id ident.TicketID) (*tickets
 		return nil, nil, err
 	}
 	if wf == nil {
-		if !m.cfg().Workflow.Enabled {
+		if !m.cfg().WorkflowDefaultsOn() {
 			return nil, nil, ErrWorkflowOff
 		}
 		if _, gErr := m.opts.Tickets.Get(ctx, id); gErr != nil {

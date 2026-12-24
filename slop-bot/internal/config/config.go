@@ -274,7 +274,8 @@ type Repo struct {
 	Audit       Audit     `yaml:"audit"`
 	Triggers    []Trigger `yaml:"triggers"`
 	// GitHubCommentAuthors, when set, replaces web's list for this repo.
-	GitHubCommentAuthors *[]string `yaml:"github_comment_authors"`
+	GitHubCommentAuthors *[]string    `yaml:"github_comment_authors"`
+	Workflow             RepoWorkflow `yaml:"workflow"`
 }
 
 type ArtifactLimits struct {

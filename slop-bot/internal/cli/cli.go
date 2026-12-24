@@ -118,6 +118,9 @@ func (a *app) root() *cobra.Command {
 	}
 	root.SetOut(deps.Stdout)
 	root.SetErr(deps.Stderr)
+	if deps.Stdin != nil {
+		root.SetIn(deps.Stdin)
+	}
 	root.PersistentFlags().StringVar(&a.configPath, "config", "",
 		"path to slop-bot-config.yaml (default: under $XDG_CONFIG_HOME/slop-bot)")
 	a.out.register(root)

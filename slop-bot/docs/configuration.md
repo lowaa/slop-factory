@@ -48,7 +48,9 @@ agent's ticket follows the one it was filed from), have a switch each on the web
 interface's Settings page (`/?view=settings`). A switch overrides the file the same
 way, kept in `state.db`; the page shows which value is an override, and
 puts it back to the file's on request. Only you change them: agents have
-no way to.
+no way to. A repo's own team workflow default, `repos[].workflow.enabled`,
+is set in the file only; the Settings page lists it (see [repository
+defaults](team_workflow.md#repository-defaults)).
 
 ## Reloading without a restart
 
@@ -66,7 +68,7 @@ applies these keys while it runs:
 | `host` | Tickets waiting for what the host now provides may start. One an agent already works stays with it. |
 | `ticketing.safe_linked_ticket_deletion` | The next delete goes by the new value. A switch on the Settings page stays over it. |
 | `ticketing.safe_github_backed_ticket_deletion` | The same. |
-| `workflow.enabled` | New tickets the user files without an explicit in/out choice start in the team workflow (on) or outside it (off); an agent's ticket follows the ticket it was filed from. Existing tickets keep their workflow row and kind. A switch on the Settings page stays over it. |
+| `workflow.enabled` | New tickets the user files without an explicit in/out choice start in the team workflow (on) or outside it (off); an agent's ticket follows the ticket it was filed from. Existing tickets keep their workflow row and kind. A switch on the Settings page stays over it. A changed `repos[].workflow.enabled` applies the same way to new tickets with that repo as their primary repo (removing the key makes them inherit again); it isn't a change to the repo: agents working in it don't hold the reload up, and with `ticketing.system: github` it needs no restart. |
 | `web.github_comment_authors` | The next comment read from GitHub goes by the new list. So does a change to `repos[].github_comment_authors`, which isn't a change to the repo: agents working in it don't hold the reload up, and with `ticketing.system: github` it needs no restart. |
 
 A reload is refused, and nothing of it is applied, when it would:
@@ -125,6 +127,7 @@ Durations are Go duration strings: `15m`, `24h`, `720h`.
 | `repos[].project` | string | blank: the `origin` remote's path | The repo's project on its forge (`owner/name`), when the `origin` remote's path isn't it. |
 | `repos[].watch_github` | bool | `false` | Put what other people do in the repo on GitHub in your inbox: issues they open, comments, pull requests they open, mark ready, merge or close, reviews, new commits, and who takes an issue. A reload turns it on or off, even while agents work in the repo. See [what others do on GitHub](sharing.md#what-others-do-on-github). Heard by [polling or a webhook](sharing.md#polling-or-a-webhook). |
 | `debt.enabled` | bool | `true` | Allow agents to [record new debt](#agent-debt-recording) by default. |
+| `repos[].workflow.enabled` | bool | unset: inherits `workflow.enabled` | The repo's own [team workflow default](team_workflow.md#repository-defaults) for new tickets the user files with it as their primary (first) repo: `true` on, `false` off, unset (the key left out) inherits `workflow.enabled`, including its Settings-page switch. A ticket's explicit choice, or a workflow kind or parent, wins over it; an agent's ticket follows the ticket it was filed from. Remove the key to inherit again. |
 | `repos[].debt.enabled` | bool | inherits `debt.enabled` | Allow or refuse agent adds for this repo. |
 | `repos[].github_comment_authors` | list of GitHub logins | unset: `web.github_comment_authors` | This repo's own list in place of `web.github_comment_authors`, for GitHub text on its `project`, which must then be set. `[]` passes nobody's words here. |
 | `repos[].audit.max_paydown_tickets` | integer | `5` | Maximum new tickets per [health audit](concepts.md#health-audits). Zero means report only. Negative values are refused. |
@@ -167,7 +170,7 @@ Durations are Go duration strings: `15m`, `24h`, `720h`.
 | `artifacts.max_bytes` | positive integer | `134217728` (128 MiB) | Maximum bytes in one upload. Restart to change. |
 | `artifacts.total_bytes` | positive integer | `10737418240` (10 GiB) | Combined payload limit for published files, attachments and kanban images, including uploads in progress. At most 100,000 objects, including empty files. Lowering the limit preserves existing files. Restart to change. |
 | `doctor.require` | list of strings | empty | Binaries your workflow needs on `PATH` (`gh`, linters). slop-bot doesn't use them, but its agents will; `doctor` fails when one is missing. Entries must not be blank. |
-| `workflow.enabled` | bool | `false` | Default for new tickets the user files: `true` puts a new ticket the user files without an explicit in/out choice in the team workflow (lead/dev/reviewer hand-offs and stages), `false` keeps it out; an agent's ticket follows the ticket it was filed from. A ticket's explicit choice wins either way, existing tickets keep their row and kind, and a Settings-page switch overrides the file. |
+| `workflow.enabled` | bool | `false` | Default for new tickets the user files: `true` puts a new ticket the user files without an explicit in/out choice in the team workflow (lead/dev/reviewer hand-offs and stages), `false` keeps it out; an agent's ticket follows the ticket it was filed from. A ticket's explicit choice wins either way, and so does its primary repo's own `repos[].workflow.enabled`; existing tickets keep their row and kind, and a Settings-page switch overrides the file. |
 | `workflow.lead_instructions` | string | blank: built-in | Extra instructions appended to the lead role's briefing. |
 | `workflow.dev_instructions` | string | blank: built-in | Extra instructions appended to the dev role's briefing. |
 | `workflow.review_instructions` | string | blank: built-in | Extra instructions appended to the reviewer role's briefing. |

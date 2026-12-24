@@ -7,8 +7,9 @@ works with local and GitHub ticketing and across machines sharing the
 ticketing service. `slop-bot/internal/teamflow` is the one place slop-bot
 asks whether a ticket is in the workflow and sends its changes to the chart.
 `workflow.enabled` (default off) decides whether new tickets the user files start
-in the workflow; an agent's ticket follows the ticket it was filed from, and a
-ticket that already has a workflow row stays in it. With no
+in the workflow, and a repo can set its own default over it ([repository
+defaults](#repository-defaults)); an agent's ticket follows the ticket it was
+filed from, and a ticket that already has a workflow row stays in it. With no
 workflow row, slop-bot keeps its single-agent briefing.
 
 An installation that has never used the workflow has no workflow rows and
@@ -16,6 +17,64 @@ behaves exactly as before. Old workflow rows in `state.db`'s
 `workflow_tickets` table are not read or migrated: starting the workflow
 refuses with a plain message that says how many old rows it found, so they
 can be dealt with deliberately.
+
+## Repository defaults
+
+To trial the workflow in one repo while ordinary single-agent work carries
+on everywhere else, give that repo its own default. With two sample repos:
+
+```yaml
+workflow:
+  enabled: false            # the global default: off out of the box
+repos:
+  - name: trial
+    path: ~/src/trial
+    workflow: {enabled: true}   # new tickets with trial first start in the workflow
+  - name: plain
+    path: ~/src/plain           # no workflow key: inherits workflow.enabled
+```
+
+`repos[].workflow.enabled` is `true` (on), `false` (off) or left out
+(inherit `workflow.enabled`, including a Settings-page switch over it).
+The opposite trial works too: `workflow.enabled: true` with
+`workflow: {enabled: false}` on the repo that should stay single-agent.
+
+A new ticket the user files gets its place when it is filed, decided in
+this order:
+
+1. An explicit choice: `--workflow` / `--workflow=false` on the CLI,
+   `workflow` in the API and MCP `ticket_create`, the **Team workflow**
+   choice in the web form.
+2. A workflow kind or parent (`--kind`, `--parent`), which puts it in;
+   with an explicit out it is refused.
+3. Its primary repo's own default. The primary repo is the first one
+   listed: `--repo trial --repo plain` uses trial's, `--repo plain --repo
+   trial` plain's. A repo this host doesn't configure has no default of
+   its own.
+4. `workflow.enabled`, or its Settings-page switch.
+
+A ticket an agent files is none of these: it follows the ticket it was filed
+from, a task under its epic when that one is in the workflow, outside when
+not, whatever the repos it names. An agent can't put its ticket in or take
+it out.
+
+The answer to filing says what decided it: the CLI prints `- team
+workflow: in (repo trial's default, repos[].workflow.enabled)`, the API's
+and MCP's ticket carries `workflow_choice` (`in`, `source`: `choice`,
+`hint`, `parent`, `repo`, `file`, `default` or `override`, and `repo`). The
+web form's **Team workflow** default names the value and its source, and
+follows the first repository ticked.
+
+The decision is the ticket's workflow row, kept with the ticket, so it holds
+on every host sharing the ticketing service, whatever their own defaults,
+and through restarts and reloads. Changing a repo's default, or a ticket's
+repos, never moves an existing ticket in or out of the workflow, and a
+ticket filed without a row is never enrolled later.
+
+To go back to inheriting, delete the repo's `workflow` key and run
+`slop-bot config reload`; no restart is needed, even with agents working in
+the repo. The Settings page lists each repo's own default; only the file
+sets them.
 
 ## Roles and stages
 

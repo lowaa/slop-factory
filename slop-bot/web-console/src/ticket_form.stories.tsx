@@ -1,5 +1,7 @@
+import { create } from "@bufbuild/protobuf";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect } from "storybook/test";
+import { GetDashboardResponseSchema } from "../../webapi/gen/slopbot/web/v1/web_pb";
 import { Example } from "./test/example";
 import { busy, snapshot } from "./test/fixtures";
 
@@ -50,5 +52,32 @@ export const Edit: StoryObj = {
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(await canvas.findByRole("button", { name: "Edit ticket" }));
     await expect(canvas.getByLabelText("Title")).toHaveValue("Review sample component 2");
+  },
+};
+
+// Two sample repos: trial opts into the team workflow while the global
+// default is off, plain inherits it.
+const twoRepos = {
+  state: "connected",
+  snapshot: create(GetDashboardResponseSchema, {
+    workflowDefault: { on: false, source: "file" },
+    repositories: [{ name: "trial", workflowDefault: true }, { name: "plain" }],
+  }),
+} as const;
+
+export const WorkflowDefaultFollowsThePrimaryRepo: StoryObj = {
+  render: () => <Example path="/?view=work" initial={twoRepos} />,
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("button", { name: "New ticket" }));
+    const choice = canvas.getByRole("combobox", { name: /Team workflow/ });
+    await expect(choice).toHaveDisplayValue("Default: Out · workflow.enabled, from the config file");
+    await userEvent.click(canvas.getByLabelText("trial"));
+    await expect(choice).toHaveDisplayValue("Default: In · repo trial's own default");
+    await userEvent.click(canvas.getByLabelText("plain"));
+    await expect(choice).toHaveDisplayValue("Default: In · repo trial's own default");
+    // Clearing the primary makes plain the primary: it inherits, so out.
+    await userEvent.click(canvas.getByLabelText("trial · primary"));
+    await expect(canvas.getByLabelText("plain · primary")).toBeChecked();
+    await expect(choice).toHaveDisplayValue("Default: Out · workflow.enabled, from the config file");
   },
 };

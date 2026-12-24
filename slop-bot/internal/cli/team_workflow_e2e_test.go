@@ -52,6 +52,13 @@ func runTeamWorkflowEpicToClose(t *testing.T, cfg string, explicitEpic, autonomy
 		args = append(args, "--workflow")
 	}
 	epic := e.h.ticket(t, args...)
+	runEpicToClose(t, e, &epic, autonomy)
+}
+
+// runEpicToClose drives epic, filed in the workflow and assigned, from its
+// lead's start to its close.
+func runEpicToClose(t *testing.T, e *e2e, epic *api.Ticket, autonomy bool) {
+	t.Helper()
 	require.NotNil(t, epic.Workflow)
 	assert.Equal(t, "epic", epic.Workflow.Kind)
 

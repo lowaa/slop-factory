@@ -22,7 +22,7 @@ import (
 // owns slop-bot's rules over the ticketing system's.
 type ticketService interface {
 	Create(ctx context.Context, by ident.Principal, nt *tickets.NewTicket, filing *ticketsvc.Filing) (*tickets.Ticket, error)
-	NewWorkflow(ctx context.Context, by ident.Principal, choice *bool, kind, parent string) (*tickets.Workflow, error)
+	NewWorkflow(ctx context.Context, by ident.Principal, req *ticketsvc.WorkflowRequest) (*ticketsvc.WorkflowDecision, error)
 	List(ctx context.Context, q *tickets.Query) ([]*tickets.Ticket, error)
 	Get(ctx context.Context, id ident.TicketID) (*tickets.Ticket, *tickets.BlockerSet, error)
 	Update(ctx context.Context, by ident.Principal, id ident.TicketID, ch *tickets.TicketChange, spec *ticketsvc.SpecChange) (*tickets.Ticket, error)
@@ -130,10 +130,12 @@ func ticketID(r *control.Request) ident.TicketID { return ident.TicketID(r.PathV
 // create files the ticket; one naming debt items it pays down is filed
 // through the debt log, which links them.
 func (tr *ticketRoutes) create(r *control.Request, in *api.NewTicket) (*api.Ticket, error) {
-	wf, err := tr.svc.NewWorkflow(r.Context(), r.By, in.Workflow, in.Kind, in.Parent)
+	decision, err := tr.svc.NewWorkflow(r.Context(), r.By, &ticketsvc.WorkflowRequest{
+		Choice: in.Workflow, Kind: in.Kind, Parent: in.Parent, Repos: in.Repos})
 	if err != nil {
 		return nil, err
 	}
+	wf := decision.Row
 	// A human task starts dev-ready (open); an agent-filed workflow task stays
 	// preparing (the ticketing rules require it) and is advanced to in_progress
 	// when its dev role starts.
@@ -176,6 +178,7 @@ func (tr *ticketRoutes) create(r *control.Request, in *api.NewTicket) (*api.Tick
 	out := tr.views.ticket(t)
 	one := []api.Ticket{*out}
 	tr.views.withWorkflow(r.Context(), one)
+	one[0].WorkflowChoice = &api.WorkflowChoice{In: decision.In(), Source: decision.Source, Repo: decision.Repo}
 	return &one[0], nil
 }
 

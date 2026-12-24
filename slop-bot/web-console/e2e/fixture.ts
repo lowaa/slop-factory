@@ -23,7 +23,9 @@ export function executable(name: string) {
   return execFileSync("which", [name], { encoding: "utf8" }).trim();
 }
 
-export function fixture(options: { attachLease?: string; require?: string; uiDir?: string; kanban?: boolean; voice?: Record<string, string> } = {}) {
+// trial is a second repo, cloned like sample, with its own team workflow
+// default: on or off.
+export function fixture(options: { attachLease?: string; require?: string; uiDir?: string; kanban?: boolean; voice?: Record<string, string>; trial?: boolean } = {}) {
   const go = executable("go");
   const home = mkdtempSync(join(tmpdir(), "sb-"));
   const bin = join(home, "bin");
@@ -59,6 +61,12 @@ export function fixture(options: { attachLease?: string; require?: string; uiDir
     run("git", "-C", "seed", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
       "commit", "-qm", "Fixture", "--allow-empty");
     run("git", "clone", "-q", "seed", repo);
+    if (options.trial !== undefined) run("git", "clone", "-q", "seed", join(home, "trial"));
+  }
+  function repos() {
+    const sample = "{name: sample, path: ~/sample, forge: none}";
+    if (options.trial === undefined) return `repos: [${sample}]`;
+    return `repos: [${sample}, {name: trial, path: ~/trial, forge: none, workflow: {enabled: ${options.trial}}}]`;
   }
 
   // Outside loopback with an external origin, the daemon listens on every
@@ -75,7 +83,7 @@ export function fixture(options: { attachLease?: string; require?: string; uiDir
       "user: fixture", "default_harness: pi", "harnesses: {pi: {}}",
       `agents: {attach_lease: ${options.attachLease ?? "30s"}}`,
       `doctor: {require: [${options.require ?? ""}]}`,
-      "workspace_dir: ~/workspace", "repos: [{name: sample, path: ~/sample, forge: none}]",
+      "workspace_dir: ~/workspace", repos(),
       port === null ? "" : webConfig(`${address}:${port}`, externalOrigin, both),
     ].join("\n"));
     const child = spawn(binary, ["daemon"], { env, cwd: home, stdio: ["ignore", "ignore", "pipe"] });
