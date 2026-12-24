@@ -4,6 +4,12 @@ Lean, dependency-light kanban board for the slop-bot daemon: desktop
 columns by workflow stage, a mobile-width layout, ticket CRUD, comments, and
 locking of title/body when a ticket is linked to a GitHub issue.
 
+## Appearance
+
+The board follows the system light/dark preference (`prefers-color-scheme`).
+Setting `data-theme="light"` or `data-theme="dark"` on `<html>` overrides it
+explicitly; both modes use the semantic colour tokens in `src/index.scss`.
+
 ## Run it
 
 ```sh

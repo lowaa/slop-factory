@@ -2,28 +2,102 @@
 // styles live beside their component and use these custom properties.
 
 :root {
+  color-scheme: light;
+
   --bg: #f2f4f8;
-  --surface: #ffffff;
+  --surface: #fff;
   --surface-alt: #eef1f6;
   --column-bg: #e7ebf2;
   --ink: #1c2430;
   --ink-muted: #5b6675;
   --line: #d6dce6;
+  --line-strong: #b8c2d3;
   --accent: #2563eb;
   --accent-hover: #1d4fd8;
-  --accent-ink: #ffffff;
+  --accent-ink: #fff;
   --danger: #dc2626;
-  --danger-hover: #b91c1c;
+  --danger-bg: #fde8e8;
+  --danger-ink: #991b1b;
+  --danger-border: #f5c2c2;
+  --danger-solid: #dc2626;
+  --danger-solid-hover: #b91c1c;
+  --on-danger: #fff;
   --warn-ink: #92400e;
   --warn-bg: #fef3c7;
   --ok-ink: #166534;
   --ok-bg: #dcfce7;
   --info-ink: #1e40af;
   --info-bg: #dbeafe;
+  --epic-ink: #5b21b6;
+  --epic-bg: #ede9fe;
+  --issue-ink: #1f2937;
+  --issue-bg: #e5e7eb;
+  --graph-grid: rgb(37 99 235 / 4%);
+  --graph-edge: #7c8aa0;
+  --graph-edge-epic: #8b5cf6;
+  --graph-epic-border: #c4b5fd;
+  --graph-epic-bg: #fbfaff;
+  --transcript-aside-border: #7a8ea8;
+  --backdrop: rgb(15 23 42 / 45%);
   --radius: 8px;
   --radius-lg: 12px;
-  --shadow: 0 1px 2px rgba(16, 24, 40, 0.08);
-  --shadow-lg: 0 12px 32px rgba(16, 24, 40, 0.24);
+  --shadow: 0 1px 2px rgb(16 24 40 / 8%);
+  --shadow-lg: 0 12px 32px rgb(16 24 40 / 24%);
+  --shadow-popover: 0 8px 28px rgb(0 0 0 / 18%);
+}
+
+@mixin dark {
+  color-scheme: dark;
+
+
+  --bg: #10141c;
+  --surface: #181e29;
+  --surface-alt: #212936;
+  --column-bg: #141a23;
+  --ink: #e7edf6;
+  --ink-muted: #9eacbd;
+  --line: #303a4a;
+  --line-strong: #4a586d;
+  --accent: #7fb1ff;
+  --accent-hover: #9dc4ff;
+  --accent-ink: #0b172c;
+  --danger: #ff8d9c;
+  --danger-bg: #3a1a22;
+  --danger-ink: #ffc0c9;
+  --danger-border: #7a3545;
+  --danger-solid: #c0263d;
+  --danger-solid-hover: #d43a51;
+  --on-danger: #fff;
+  --warn-ink: #fcd34d;
+  --warn-bg: #3a2c12;
+  --ok-ink: #86efac;
+  --ok-bg: #123021;
+  --info-ink: #93c5fd;
+  --info-bg: #162a47;
+  --epic-ink: #d8ccff;
+  --epic-bg: #2c2350;
+  --issue-ink: #d7deea;
+  --issue-bg: #2a303b;
+  --graph-grid: rgb(127 177 255 / 8%);
+  --graph-edge: #93a1b8;
+  --graph-edge-epic: #b39cff;
+  --graph-epic-border: #6a5aa8;
+  --graph-epic-bg: #201d33;
+  --transcript-aside-border: #8a9bb3;
+  --backdrop: rgb(0 0 0 / 60%);
+  --shadow: 0 1px 2px rgb(0 0 0 / 40%);
+  --shadow-lg: 0 12px 32px rgb(0 0 0 / 55%);
+  --shadow-popover: 0 8px 28px rgb(0 0 0 / 50%);
+}
+
+:root[data-theme="dark"] {
+  @include dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    @include dark;
+  }
 }
 
 *,
@@ -134,12 +208,12 @@ a {
   }
 
   &--danger {
-    border-color: var(--danger);
-    background: var(--danger);
-    color: #fff;
+    border-color: var(--danger-solid);
+    background: var(--danger-solid);
+    color: var(--on-danger);
 
     &:hover {
-      background: var(--danger-hover);
+      background: var(--danger-solid-hover);
     }
   }
 
@@ -254,9 +328,9 @@ a {
   justify-content: space-between;
   gap: 0.5rem;
   padding: 0.5rem 1rem;
-  background: #fde8e8;
-  color: #991b1b;
-  border-bottom: 1px solid #f5c2c2;
+  background: var(--danger-bg);
+  color: var(--danger-ink);
+  border-bottom: 1px solid var(--danger-border);
   font-size: 0.88rem;
 
   &[hidden] {

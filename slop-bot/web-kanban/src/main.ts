@@ -1,4 +1,4 @@
-import "./styles/index.scss";
+import "./index.scss";
 import { App } from "./app";
 
 const root = document.getElementById("app");
