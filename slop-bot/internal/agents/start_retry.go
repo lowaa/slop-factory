@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -32,11 +33,26 @@ var errStartTimedOut = errors.New("agents: the start timed out")
 
 func startRetryWait(tries int) time.Duration { return StartRetryFirst << (tries - 1) }
 
+// startDeadlineKey is the start timeout's deadline, carried by the start's
+// context. A deadline on a clock other than the wall's may end the context
+// as Canceled rather than DeadlineExceeded (older go-server-kit clocks do),
+// so a start that ran out of time is told by its clock, not its error.
+type startDeadlineKey struct{}
+
+// startContext is a start's context: ended by Stop, or at the start
+// timeout on the injected clock.
+func (m *Manager) startContext() (context.Context, context.CancelFunc) {
+	deadline := m.opts.Clock.Now().Add(m.startTimeout())
+	ctx, cancel := clock.WithDeadline(m.base, m.opts.Clock, deadline)
+	return context.WithValue(ctx, startDeadlineKey{}, deadline), cancel
+}
+
 // startTimedOut reports whether a start failed because ctx, the start's
 // own, ran past the start timeout: not the daemon stopping, nor an error
 // of its own.
 func (m *Manager) startTimedOut(ctx context.Context) bool {
-	return m.base.Err() == nil && errors.Is(ctx.Err(), context.DeadlineExceeded)
+	deadline, ok := ctx.Value(startDeadlineKey{}).(time.Time)
+	return ok && m.base.Err() == nil && ctx.Err() != nil && !m.opts.Clock.Now().Before(deadline)
 }
 
 // timedOutStart is a start of t that ran out of time, counted: tries in a
