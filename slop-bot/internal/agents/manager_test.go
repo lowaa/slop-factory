@@ -55,9 +55,16 @@ type fakeHarness struct {
 	h     *fake.Harness
 	names []string
 	hooks *harnessHooks
+	// extra supplies a harness the fake doesn't run, tried before names.
+	extra func(string) (harness.AIHarness, bool)
 }
 
 func (f *fakeHarness) Harness(name string) (harness.AIHarness, bool) {
+	if f.extra != nil {
+		if h, ok := f.extra(name); ok {
+			return h, true
+		}
+	}
 	names := f.names
 	if names == nil {
 		names = []string{"claude-code"}
@@ -862,6 +869,8 @@ type fixture struct {
 	creds agents.Credentials
 	// self is this test binary, the fake's TUI for a hand-over.
 	self string
+	// extra are harnesses other than the fake, by name.
+	extra map[string]harness.AIHarness
 }
 
 func newFixture(t *testing.T, cfgYAML string) *fixture {
@@ -922,7 +931,7 @@ func newFixtureWith(t *testing.T, cfgYAML string, names []string, creds agents.C
 			}
 		}
 	})
-	f.mgr = f.newManager(&fakeHarness{h: f.fakeHarness(), names: f.names, hooks: f.hooks})
+	f.mgr = f.newManager(f.harnessSet())
 	require.NoError(t, f.mgr.Start(ctx))
 	stopInCleanup(t, func() *agents.Manager { return f.mgr })
 	closeInCleanup(t, ctl)
@@ -953,12 +962,19 @@ func (f *fixture) restartWith(between func()) *agents.Manager {
 // startAgain starts a new manager over the state f's stopped one left.
 func (f *fixture) startAgain() *agents.Manager {
 	f.t.Helper()
-	m := f.newManager(&fakeHarness{h: f.fakeHarness(), names: f.names, hooks: f.hooks})
+	m := f.newManager(f.harnessSet())
 	require.NoError(f.t, m.Start(context.Background()))
 	stopInCleanup(f.t, func() *agents.Manager { return m })
 	closeInCleanup(f.t, f.ctl)
 	f.mgr = m
 	return m
+}
+
+func (f *fixture) harnessSet() agents.Harnesses {
+	return &fakeHarness{h: f.fakeHarness(), names: f.names, hooks: f.hooks, extra: func(name string) (harness.AIHarness, bool) {
+		h, ok := f.extra[name]
+		return h, ok
+	}}
 }
 
 // fakeHarness is the fake as the manager runs it: in this process, as the

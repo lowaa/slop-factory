@@ -53,12 +53,15 @@ func TestABrokenWireReportsTheWriteError(t *testing.T) {
 	assert.ErrorIs(t, w.WriteLine([]byte("next")), io.ErrClosedPipe)
 }
 
-func TestAWireWithNoNotesIgnoresEmitAndDone(t *testing.T) {
+func TestAWireWithNoNotesIgnoresFatalAndDone(t *testing.T) {
 	t.Parallel()
 	var nilWire *Wire
 	assert.Nil(t, nilWire.Done())
-	nilWire.Emit()
+	nilWire.FatalStep(func() error { t.Fatal("nil wire must ignore its step"); return nil })
 	w := NewWire(io.Discard)
 	assert.Nil(t, w.Done(), "an immediate wire writes at once, so it has no stop to wait on")
-	w.Emit()
+	w.FatalStep(func() error { t.Fatal("no observer must ignore its step"); return nil })
+	(&Wire{}).FatalStep(func() error { t.Fatal("no observer must ignore its step"); return nil })
+	(&Wire{notes: &Observer{}}).FatalStep(nil)
+	(&Wire{notes: &Observer{}}).FatalStep(func() error { t.Fatal("no observer hook must ignore its step"); return nil })
 }

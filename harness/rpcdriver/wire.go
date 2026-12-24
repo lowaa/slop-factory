@@ -28,8 +28,7 @@ type notes interface {
 	unknown(kind string)
 	hold(msg *harness.Message)
 	retry()
-	emit(evs []harness.Event)
-	emitStep(action func() []harness.Event)
+	fatalStep(action func() error)
 }
 
 // Wire is the codec's handle on the process: writes are serialised, so a
@@ -104,24 +103,16 @@ func (w *Wire) Retry() {
 	}
 }
 
-// Emit hands the conversation events a codec makes on its own, between
-// lines: a prompt's answer timed out with no record from the harness to
-// decode. It is applied as a step of its own, in order with the lines.
-func (w *Wire) Emit(evs ...harness.Event) {
-	if w != nil && w.notes != nil && len(evs) > 0 {
-		w.notes.emit(evs)
-	}
-}
-
-// EmitStep hands the conversation action to run in the same step as the
-// events it returns: action runs under the conversation's permission lock
-// with the session's state, so a codec's state change (a timed-out prompt
-// deleted from its pending map) cannot be separated from its events, and it
-// is not run at all once the session is detached, ending or failed (the
-// handoff snapshots the state as it was, and the adopter carries it).
-func (w *Wire) EmitStep(action func() []harness.Event) {
+// FatalStep hands the conversation action to run in the same step as a line:
+// under the conversation's permission lock with the session's state. An
+// error action returns must wrap ErrFatal and ends the session as if Decode
+// returned it; nil means there is nothing to fail. The action and the stop
+// commit together, and the action doesn't run at all once the session is
+// detached, ending or failed (the handoff snapshots the state as it was, and
+// the adopter carries it). A timer raising ErrFatal uses this.
+func (w *Wire) FatalStep(action func() error) {
 	if w != nil && w.notes != nil && action != nil {
-		w.notes.emitStep(action)
+		w.notes.fatalStep(action)
 	}
 }
 
@@ -144,8 +135,7 @@ type Observer struct {
 	Version, Unknown func(string)
 	Hold             func(*harness.Message)
 	Retry            func()
-	Emit             func([]harness.Event)
-	EmitStep         func(func() []harness.Event)
+	FatalStep        func(func() error)
 }
 
 func (o *Observer) version(v string) {
@@ -172,20 +162,9 @@ func (o *Observer) retry() {
 	}
 }
 
-func (o *Observer) emit(evs []harness.Event) {
-	if o.Emit != nil {
-		o.Emit(evs)
-	}
-}
-
-func (o *Observer) emitStep(action func() []harness.Event) {
-	switch {
-	case o.EmitStep != nil:
-		o.EmitStep(action)
-	case o.Emit != nil:
-		if evs := action(); len(evs) > 0 {
-			o.Emit(evs)
-		}
+func (o *Observer) fatalStep(action func() error) {
+	if o.FatalStep != nil {
+		o.FatalStep(action)
 	}
 }
 

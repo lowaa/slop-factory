@@ -45,10 +45,11 @@ type Codec interface {
 	Decode(line []byte, w *Wire) ([]harness.Event, error)
 }
 
-// ErrFatal ends the session, when an error from Decode or Oversized wraps it:
-// the harness did something the codec can't let it go on from. It is
-// killed, nothing it says after is reported, and Exited carries the error.
-// Any other error is a line the codec couldn't read, which is only counted.
+// ErrFatal ends the session, when an error from Decode or Oversized wraps it,
+// or a codec raises it with Wire.FatalStep: the harness did something the
+// codec can't let it go on from. It is killed, nothing it says after is
+// reported, and Exited carries the error. Any other error is a line the codec
+// couldn't read, which is only counted.
 var ErrFatal = errors.New("rpcdriver: the session can't go on")
 
 // Oversizer is a codec that can make something of a line too long to read
@@ -63,6 +64,13 @@ type Oversizer interface {
 // called between lines, never during a Decode.
 type TurnForgetter interface {
 	ForgetTurn()
+}
+
+// Unanswered is a codec whose Send records a message until the harness
+// answers it (pi's response). Messages still unanswered when the session
+// exits are Undelivered, so the caller sends them again.
+type Unanswered interface {
+	Unanswered() []*harness.Message
 }
 
 // DefaultKillGrace is Options.KillGrace's default.

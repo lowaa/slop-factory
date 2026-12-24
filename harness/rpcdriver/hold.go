@@ -161,7 +161,16 @@ func (c *Conversation) Undelivered() []*harness.Message {
 	}
 	for _, m := range c.wire.unwritten() {
 		if !seen[m] {
+			seen[m] = true
 			out = append(out, m)
+		}
+	}
+	if u, ok := c.opts.Codec.(Unanswered); ok {
+		for _, m := range u.Unanswered() {
+			if !seen[m] {
+				seen[m] = true
+				out = append(out, m)
+			}
 		}
 	}
 	return out

@@ -445,42 +445,6 @@ func TestAdoptGivesARestoredCodecItsWire(t *testing.T) {
 	assert.NotNil(t, <-restored)
 }
 
-// restoringEmitterCodec emits an event when it is restored, as a carried
-// prompt's timer firing at once would.
-type restoringEmitterCodec struct {
-	countingCodec
-	emit []harness.Event
-}
-
-func (c *restoringEmitterCodec) Restored(w *rpcdriver.Wire) {
-	for _, ev := range c.emit {
-		w.Emit(ev)
-	}
-}
-
-func TestAdoptDeliversReadyBeforeWhatARestoredCodecEmits(t *testing.T) {
-	t.Parallel()
-	r := newRig(t)
-	o := r.options()
-	o.Codec = &restoringEmitterCodec{}
-	c := r.startWith(o)
-	nextIs(t, c, "ready")
-	require.NoError(t, c.Close())
-	rest(t, c)
-
-	adopt := adapter.Adopter(r.base, &registry.Descriptor{Name: "test"}, "test", func() *restoringEmitterCodec {
-		return &restoringEmitterCodec{emit: []harness.Event{{Kind: harness.Text, Text: "at once"}}}
-	})
-	conv, err := adopt(ctx(t), agent, "")
-	require.NoError(t, err)
-	d := conv.(*rpcdriver.Conversation)
-	t.Cleanup(func() { _ = d.Stop(context.Background(), true) })
-	nextIs(t, d, "ready")
-	ev := next(t, d)
-	assert.Equal(t, harness.Text, ev.Kind)
-	assert.Equal(t, "at once", ev.Text, "after Ready and anything pending, before any line")
-}
-
 // plainCodec is countingCodec without Snapshotter: its state can't be
 // carried.
 type plainCodec struct{ c countingCodec }

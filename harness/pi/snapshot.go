@@ -3,6 +3,9 @@ package pi
 import (
 	"encoding/json"
 	"errors"
+	"sort"
+	"strconv"
+	"strings"
 
 	"github.com/lowaa/slop-factory/harness"
 	"github.com/lowaa/slop-factory/harness/rpcdriver"
@@ -60,10 +63,24 @@ func (c *codec) Restore(state json.RawMessage) ([]harness.Event, error) {
 	c.id, c.inRun, c.compacting, c.usage, c.failure = s.ID, s.InRun, s.Compacting, s.Usage, s.Failure
 	c.request.Store(s.Request)
 	c.prompts = map[string]*pendingPrompt{}
+	c.promptOrder = c.promptOrder[:0]
 	for id, m := range s.Prompts {
 		if m != nil {
 			c.prompts[id] = &pendingPrompt{msg: m}
+			c.promptOrder = append(c.promptOrder, id)
 		}
 	}
+	sort.Slice(c.promptOrder, func(i, j int) bool {
+		return requestNumber(c.promptOrder[i]) < requestNumber(c.promptOrder[j])
+	})
 	return nil, nil
+}
+
+// requestNumber orders request ids by the counter nextID gave them.
+func requestNumber(id string) int64 {
+	n, err := strconv.ParseInt(strings.TrimPrefix(id, "slop-bot-"), 10, 64)
+	if err != nil {
+		return 0
+	}
+	return n
 }

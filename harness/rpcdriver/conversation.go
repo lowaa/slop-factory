@@ -38,8 +38,8 @@ type Conversation struct {
 	pos      int64
 	detached bool
 	ending   bool
-	// fatal is the codec's ErrFatal, once it has reported one. Only dispatch
-	// touches it.
+	// fatal is the codec's ErrFatal, once it has reported one. Guarded by
+	// permMu.
 	fatal error
 
 	// drift, guarded by mu, counts unknown and undecodable lines and checks
@@ -164,38 +164,19 @@ func (c *Conversation) release() {
 	}
 }
 
-// emit applies events the codec made between lines (Wire.Emit), in step
-// with Decode: it takes permMu as a line does, so the turn state and the
-// held messages are seen the same way. It is ignored once the session is
-// let go of or its exit is being reported.
-func (c *Conversation) emit(evs []harness.Event) {
-	if len(evs) == 0 {
-		return
-	}
-	c.emitStep(func() []harness.Event { return evs })
-}
-
-// emitStep runs action in the same step as a line: under permMu, so what a
-// codec changes in its own state and the events it returns for that change
-// are committed together, or not at all once the session is detached,
-// ending or failed (a handoff snapshots the state as it was, and the
-// adopter carries it).
-func (c *Conversation) emitStep(action func() []harness.Event) {
+// fatalStep runs action in the same step as a line: under permMu, so what
+// the codec changes in its own state and the failure it reports commit
+// together, or not at all once the session is detached, ending or failed (a
+// handoff snapshots the state as it was, and the adopter carries it). A
+// non-nil error ends the session for it, as Decode's ErrFatal does.
+func (c *Conversation) fatalStep(action func() error) {
 	c.permMu.Lock()
+	defer c.permMu.Unlock()
 	if c.detached || c.ending || c.fatal != nil {
-		c.permMu.Unlock()
 		return
 	}
-	evs := action()
-	if len(evs) == 0 {
-		c.permMu.Unlock()
-		return
-	}
-	resend := c.deliver(evs)
-	resend = c.denyStopping() || resend
-	c.permMu.Unlock()
-	if resend {
-		c.resend()
+	if err := action(); err != nil {
+		c.fail(err)
 	}
 }
 

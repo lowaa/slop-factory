@@ -138,21 +138,6 @@ func TestAMessageHeldAgainAtTheSettleLetsTheTurnEnd(t *testing.T) {
 	assert.Equal(t, "three", string(c.p.Recv()))
 }
 
-func TestATurnEndFromTheCodecsOwnStepResendsWhatIsHeld(t *testing.T) {
-	t.Parallel()
-	c := inTurn(t)
-	// A timer out of band, as a prompt's answer timeout is: not inside a
-	// Decode call, where the conversation already holds its permission lock.
-	c.codec.wire.EmitStep(func() []harness.Event {
-		return []harness.Event{{Kind: harness.TurnEnded, Outcome: harness.TurnCompleted}}
-	})
-	assert.Equal(t, "two", string(c.p.Recv()), "a resend from a turn end the codec reported itself")
-	c.p.Write("hold:two")
-	end := c.next()
-	require.Equal(t, harness.TurnEnded, end.Kind, "held back until the resend's fate was known")
-	assert.Equal(t, harness.TurnCompleted, end.Outcome)
-}
-
 func TestAFailedTurnSaysSoAndItsHeldMessagesStartTheNext(t *testing.T) {
 	t.Parallel()
 	c := inTurn(t)
