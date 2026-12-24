@@ -1,6 +1,6 @@
 // Package doubt finds what in a transcript to ask the user about before
-// anyone acts on it: a command that is hard to undo, or a ticket's number,
-// that may have been misheard.
+// anyone acts on it: a command that is hard to undo, a ticket's number, or a
+// bare yes, that may have been misheard.
 package doubt
 
 import (
@@ -21,6 +21,9 @@ const (
 	Unclear Reason = iota + 1
 	// Corrected means that one number was given and then another.
 	Corrected
+	// Critical means that nothing seemed wrong, but a command that is hard to
+	// undo names this number. An engine can hear 234 as 230 and be sure of it.
+	Critical
 )
 
 // Doubt is one thing to ask about.
@@ -48,7 +51,9 @@ var (
 	spelled = set(`zero oh one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen
 		sixteen seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand`)
 	corrects = set("no sorry wait actually rather oops correction mean meant scratch instead not")
-	digits   = regexp.MustCompile(`^#?\d[\d,.-]*$`)
+	// What a yes is made of. On its own it may let something through.
+	agrees = set("yes yeah yep yup correct right that's confirm confirmed ok okay sure send it go ahead do please")
+	digits = regexp.MustCompile(`^#?\d[\d,.-]*$`)
 )
 
 // near is how many words may come between a number and its correction.
@@ -71,6 +76,10 @@ type word struct {
 // Find is what to ask about said, in its order.
 func Find(said *provider.Transcription) []Doubt {
 	words := split(said)
+	if said.Words != nil && agreement(words) {
+		return []Doubt{{Words: content.NewText(join(words)), Reason: Unclear}}
+	}
+	commanded := slices.ContainsFunc(words, func(w word) bool { return commands[w.plain] })
 	var found []Doubt
 	for at := 0; at < len(words); {
 		w := words[at]
@@ -89,12 +98,25 @@ func Find(said *provider.Transcription) []Doubt {
 		if from, ok := corrected(words, at); ok {
 			found = slices.DeleteFunc(found, func(d Doubt) bool { return d.Words.Reveal() == from })
 			found = append(found, Doubt{Words: content.NewText(join(words[at:end])), Reason: Corrected})
-		} else if many, ok := reference(words, at); ok && (beside(words, at, end, many) || slices.ContainsFunc(words[at:end], func(w word) bool { return w.confidence < sure })) {
-			found = append(found, Doubt{Words: content.NewText(join(words[at:end])), Reason: Unclear})
+		} else if many, ok := reference(words, at); ok {
+			unclear := beside(words, at, end, many) || slices.ContainsFunc(words[at:end], func(w word) bool { return w.confidence < sure })
+			switch {
+			case unclear:
+				found = append(found, Doubt{Words: content.NewText(join(words[at:end])), Reason: Unclear})
+			case commanded:
+				found = append(found, Doubt{Words: content.NewText(join(words[at:end])), Reason: Critical})
+			}
 		}
 		at = end
 	}
 	return found
+}
+
+// agreement reports whether words only say yes, and weren't heard clearly. An
+// engine that never says how clearly would have every yes asked about.
+func agreement(words []word) bool {
+	return !slices.ContainsFunc(words, func(w word) bool { return !agrees[w.plain] }) &&
+		slices.ContainsFunc(words, func(w word) bool { return w.confidence < sure })
 }
 
 // split is the transcript's words. Without confidences each has none.

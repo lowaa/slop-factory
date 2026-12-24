@@ -464,7 +464,7 @@ than read an agent's note.
   `forge: none` to never look), and its project (`project: owner/name`) when
   origin's path isn't it ([configuration](configuration.md#keys)).
 - **When.** The review is found by the branch checked out in each of the
-  agent's worktrees (one of the ticket's `slop-bot/t<id>/` branches), when the
+  agent's worktrees (one of the [ticket's branches](#branch-names)), when the
   agent says `ready-to-merge` or `done`, and in the background when it sets
   its progress note (at most once a minute per ticket).
   `ticket refresh-reviews <id>` looks now. A status read never asks a forge.
@@ -487,6 +487,81 @@ than read an agent's note.
   review. That is logged in the daemon's log, and no agent verb fails for it.
 - **`ready-to-merge --pr`** is checked where a forge is known: see
   [CLI](cli.md#agent-commands).
+- **Only on evidence.** A review is linked to a ticket only on evidence that
+  this store's ticket made it. A name alone isn't evidence: before store ids,
+  two slop-bots' tickets of one number had the same branch names. The
+  evidence is any one of:
+  - the ticket's workflow row names the review;
+  - its branch is under the ticket's store-named prefix;
+  - its branch is one the ticket is recorded as having, or is under the
+    ticket's old prefix, and its head is one of this clone's own commits on
+    that branch. The head may be on the branch now, or in the branch's reflog
+    (from before a rebase or an amend), and must be past the commit the
+    branch was cut from. A branch that is another ticket's here (under its
+    prefix, or cut for it) is never this ticket's evidence, even when one of
+    this ticket's worktrees was on it.
+
+  A review that merges a branch the ticket doesn't have is refused
+  (`review_mismatch`). One the evidence can't settle isn't linked. Once
+  proven, a link stays proven: after a merge commit takes its head onto the
+  default branch, nothing could prove it again.
+- **Links from before store ids.** The upgrade keeps them, unverified.
+  Nothing acts on an unverified link: it joins no ticket's workflow, a
+  submit for review doesn't take it, and it routes no GitHub event. A
+  slop-bot from before this check reported every link it had to its
+  ticket's workflow row, so a row may already name one. Such a PR, while
+  its link is unverified or once it is dropped, isn't the ticket's on the
+  row's word, and its merge or events move nothing. Every hour the daemon
+  judges the unverified links of live tickets, by their branch and commits
+  alone:
+  - one shown to be its ticket's is verified;
+  - one that merges none of its ticket's branches is dropped, with a comment
+    on the ticket;
+  - one that can't be told is kept, unverified, to be judged again.
+
+  Nothing on the forge changes. [`slop-bot branches`](cli.md#worktrees)
+  shows what is linked and what was dropped.
+
+## Branch names
+
+Each ticket's branches are named after the ticket store it is in:
+`slop-bot/<store>/t<ticket>/<name>`. Two slop-bots sharing a remote, each with
+its own store, so never share a branch name, even for tickets of one number.
+
+- **The store id** belongs to the store, not the machine, and never changes.
+  It is made when the store is, with no set-up, and holds no user or machine
+  name, so it is safe to publish.
+  - A local `tickets.db` makes one at random (`s` and ten hex digits).
+  - A slop-tickets server reports its own.
+  - GitHub Issues derives it from the issue repo's numeric id (`g` and ten
+    hex digits), so two configs naming one repo agree.
+
+  No id starts with `t`, so `slop-bot/<store>/` is never mistaken for an old
+  name.
+- **Old names.** Before store ids, branches were `slop-bot/t<ticket>/<name>`.
+  A ticket this host worked before the upgrade keeps that prefix for good, so
+  a live ticket carries on with its branch and PR. A ticket first worked
+  after the upgrade takes its store's names. On an old-named branch the name
+  alone proves nothing (see [Reviews](#reviews)).
+- **Recorded branches.** slop-bot records each branch a ticket really has:
+  - each one it cuts;
+  - each one a worktree is on (also one the agent cut itself, under any
+    name);
+  - at the upgrade, those this host's worktrees were on.
+
+  A worktree on no branch (mid-rebase or detached) keeps its record. Seeing
+  a branch isn't owning it: an agent can switch to another ticket's branch.
+  Clean-up deletes, and publishing commits to and pushes, only a ticket's own
+  branches: those under its prefix and those slop-bot cut for it, each matched
+  by its whole name. A worktree made again on a branch that exists records it
+  as seen, not cut, unless it is under the ticket's prefix. A branch another
+  ticket has as cut is never this ticket's, whatever its record says: it is
+  kept, and the daemon's log says so. Work on any other branch is kept, never pushed. Hand-overs and
+  review lookups use every recorded branch, and no forge is ever asked about
+  an empty branch.
+- **The remote** is never renamed or pruned by the upgrade. An old-named
+  branch stays as it is until its ticket's work lands and clean-up deletes
+  it, as before.
 
 ## The tech-debt log
 
@@ -567,7 +642,7 @@ Two limits bound how many agents run. Both are counted per daemon.
 - `concurrency.urgent.max_active` (default 1) is a second, separate pool for
   urgent tickets, so a red main branch never queues behind normal work. `0`
   turns it off: urgent tickets then take normal slots.
-- With `workflow.enabled`, `concurrency.leads.max_active`,
+- For tickets in the team workflow, `concurrency.leads.max_active`,
   `concurrency.devs.max_active` and `concurrency.reviewers.max_active` (default
   4 each) are separate pools and queues for the team workflow's lead, dev and
   reviewer agents. A lead never competes with dev or review slots; `slop-bot
@@ -707,7 +782,7 @@ host is drained. Only you can. You don't name the host: any that
 
 In this order, so that a move cut short loses nothing:
 
-1. The ticket's own branches (`slop-bot/t<id>/...`) are pushed from each of its
+1. The ticket's own [branches](#branch-names) are pushed from each of its
    worktrees, never forced.
 2. A handover is posted on the ticket as a comment, for the next agent to read:
    the branches and how to check them out, the progress note, unanswered
@@ -1112,10 +1187,13 @@ one agy's sessions use, see [agy](#agy)). tmux only keeps the process; a
 small wrapper, `slop-bot rpc-host`, runs the harness in it:
 
 - **stdin** is a FIFO in the agent's state directory
-  (`agents/<agent>/session/`). The wrapper holds it open itself, so the
-  harness never reads EOF just because no daemon is writing. Ending a
-  session closes the daemon's end and tells the wrapper to let go of its
-  own, and the harness reads EOF.
+  (`agents/<agent>/session/`) that the wrapper reads with plain blocking
+  reads and copies into an ordinary pipe the harness reads, so a macOS
+  kqueue harness (Node) never waits on a FIFO. The wrapper holds the FIFO
+  open itself, so the harness never reads EOF just because no daemon is
+  writing. Ending a session closes the daemon's end and tells the wrapper
+  to let go of its own, and the harness reads EOF once the copy has passed
+  everything on.
 - **stdout** goes to files, not a pipe: the wrapper copies it into
   segments, starting a new one at the next line past 8MiB. The daemon
   tails them and deletes each one it has read past, so a session keeps

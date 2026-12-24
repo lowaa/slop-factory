@@ -27,6 +27,9 @@ type owed struct {
 	// a moment ago (a delivery's read) is tried after the backoff, and its
 	// then is always given.
 	later bool
+	// retry tracks this op's failed tries so its log says so once per
+	// wait, not on every pass.
+	retry retryLog
 }
 
 // outbox holds an agent's owed writes that failed, in the order the machine
@@ -97,7 +100,7 @@ func (a *agent) pay(ctx context.Context, op *owed) bool {
 		a.deps.logger.Warn("agents: "+op.what+"; refused for good", "agent", a.id, "err", err)
 		return true
 	}
-	a.deps.logger.Warn("agents: "+op.what+"; tried again later", "agent", a.id, "err", err)
+	op.retry.fail(a.deps.logger, a.deps.clock.Now(), op.what, a.id, err)
 	return false
 }
 

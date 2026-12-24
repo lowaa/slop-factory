@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/netip"
 	"net/url"
 	"os"
@@ -70,9 +71,9 @@ type Config struct {
 	// defaultOverride says DefaultHarness is a runtime override's
 	// (WithDefaultHarness), not the file's.
 	defaultOverride bool
-	// deletionOverrides are the runtime overrides of the safe deletion
-	// settings this copy applies (WithDeletionOverrides).
-	deletionOverrides map[string]bool
+	// switchOverrides are the runtime overrides of the switch settings
+	// this copy applies (WithSwitchOverrides).
+	switchOverrides map[string]bool
 }
 
 type Web struct {
@@ -84,8 +85,14 @@ type Web struct {
 	// AllowDirectAccess lets ExternalOrigin sit beside a listener outside
 	// loopback, whose clients go round that proxy.
 	AllowDirectAccess bool `yaml:"allow_direct_access"`
-	// UIDir is the built kanban UI to serve at /kanban/; blank serves
-	// the embedded UI if one is built in.
+	// Voice is where a browser finds Slop Voice, by the address it opened
+	// Console at. Empty means that Console offers no voice.
+	Voice map[string]string `yaml:"voice"`
+	// Kanban serves the kanban page at /kanban/ and the calls it makes: nil
+	// is on (ServesKanban).
+	Kanban *bool `yaml:"kanban"`
+	// UIDir is a build of the kanban page to serve instead of the one in the
+	// binary, for working on the page.
 	UIDir string `yaml:"ui_dir"`
 	// Token, when set, is the password for everything on the listener but
 	// the webhook, which has its own signature. Blank means no login:
@@ -99,6 +106,11 @@ type Web struct {
 	GitHubCommentAuthors *[]string `yaml:"github_comment_authors"`
 	PollInterval         Duration  `yaml:"poll_interval"`
 }
+
+// ServesKanban reports whether the listener has the kanban page and its calls.
+func (w *Web) ServesKanban() bool { return w.Enabled && w.kanbanOn() }
+
+func (w *Web) kanbanOn() bool { return w.Kanban == nil || *w.Kanban }
 
 // TakesWebhooks reports whether the listener takes GitHub's webhook
 // deliveries: it needs a secret to check them with.
@@ -136,6 +148,49 @@ func (w *Web) ExposureWarning() string {
 		warning += " Whoever reaches it goes round the HTTPS gateway of web.external_origin and any sign-in it does."
 	}
 	return warning
+}
+
+// VoiceAddress is where a page opened at origin finds Slop Voice, or "".
+func (w *Web) VoiceAddress(origin string) string { return w.Voice[origin] }
+
+func (w *Web) validateVoice(v *validation) {
+	for _, console := range slices.Sorted(maps.Keys(w.Voice)) {
+		voice := w.Voice[console]
+		switch {
+		case !validOrigin(console) || !validOrigin(voice):
+			v.add("web.voice: %q: %q: expected two addresses as a browser shows them, such as https://name[:port] or http://ip:port, with no path or slash at the end", console, voice)
+		case strings.HasPrefix(console, "https:") && console != w.ExternalOrigin:
+			v.add("web.voice: %q isn't web.external_origin, the only https address Console answers", console)
+		case strings.HasPrefix(console, "https:") && !strings.HasPrefix(voice, "https:"):
+			v.add("web.voice: %q: a browser doesn't let a page opened over https use %q: give Slop Voice an https address too", console, voice)
+		}
+	}
+}
+
+// validOrigin is for an address in the form that a browser sends as Origin,
+// as it is compared with one and goes into a security policy.
+func validOrigin(origin string) bool {
+	if validExternalOrigin(origin) {
+		return true
+	}
+	scheme, authority, _ := strings.Cut(origin, "://")
+	if scheme != "http" {
+		return false
+	}
+	if port, ok := strings.CutPrefix(authority, "localhost:"); ok {
+		authority = "127.0.0.1:" + port
+	}
+	if strings.HasSuffix(authority, ":80") {
+		return false
+	}
+	addr, err := netip.ParseAddrPort(authority)
+	if err != nil {
+		var ip netip.Addr
+		ip, err = netip.ParseAddr(strings.TrimSuffix(strings.TrimPrefix(authority, "["), "]"))
+		addr = netip.AddrPortFrom(ip, 80)
+		authority += ":80"
+	}
+	return err == nil && addr.Port() != 0 && addr.Addr().Zone() == "" && !addr.Addr().Is4In6() && addr.String() == authority
 }
 
 var dnsLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
@@ -809,6 +864,7 @@ func (c *Config) validateTicketing(v *validation) {
 }
 
 func (c *Config) validateWeb(v *validation) {
+	c.Web.validateVoice(v)
 	if !strings.HasPrefix(c.Web.GitHubWebhookPath, "/") {
 		v.add("web.github_webhook_path: %q must start with /", c.Web.GitHubWebhookPath)
 	}

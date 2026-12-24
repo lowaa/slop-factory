@@ -38,9 +38,6 @@ func Handle[In, Out any](s *Server, route api.Route[In, Out], h Handler[In, Out]
 	}
 	b := s.bind(route.RPC, shapeOf(route), limitsOf(route))
 	info := infoOf(route, b)
-	if hasLegacy(route) {
-		handleLegacy(s, info, route, h)
-	}
 	if _, upload := any(new(In)).(*api.Upload); upload {
 		handleUpload(s, info, b, h)
 		return
@@ -55,19 +52,11 @@ func HandleStream[In, Out any](s *Server, route api.Route[In, Out], h StreamHand
 	}
 	b := s.bind(route.RPC, shapeOf(route), limitsOf(route))
 	info := infoOf(route, b)
-	if hasLegacy(route) {
-		handleLegacyStream(s, info, route.MaxBody, h)
-	}
 	handleRPCStream(s, info, b, h)
 }
 
-func hasLegacy[In, Out any](route api.Route[In, Out]) bool {
-	return route.Method != "" && route.Pattern != ""
-}
-
 func infoOf[In, Out any](route api.Route[In, Out], b *binding) RouteInfo {
-	return RouteInfo{Procedure: route.RPC.Procedure(), Method: route.Method, Pattern: route.Pattern,
-		Who: b.who, Stream: route.Stream, Unversioned: route.Unversioned}
+	return RouteInfo{Procedure: route.RPC.Procedure(), Who: b.who, Stream: route.Stream, Unversioned: route.Unversioned}
 }
 
 func skewError(cli, daemon string, cause error) error {

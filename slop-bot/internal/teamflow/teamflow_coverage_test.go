@@ -268,3 +268,24 @@ func TestRowsPutRecordsNewAndExistingRows(t *testing.T) {
 	require.Len(t, r.All(), 1)
 	require.Equal(t, tickets.StageDone, r.Of("1").Stage)
 }
+
+func TestActiveLegacyRowsIgnoresFinishedAndGoneTickets(t *testing.T) {
+	t.Parallel()
+	f := newFlowFixture(t)
+	ctx := context.Background()
+	openTk, err := f.tix.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "open", Status: tickets.StatusOpen})
+	require.NoError(t, err)
+	open := openTk.ID
+	doneTk, err := f.tix.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "done", Status: tickets.StatusOpen})
+	require.NoError(t, err)
+	done := doneTk.ID
+	_, err = f.tix.Update(ctx, ident.UserPrincipal(), done, &tickets.TicketChange{Status: new(tickets.StatusInProgress)})
+	require.NoError(t, err)
+	_, err = f.tix.Update(ctx, ident.UserPrincipal(), done, &tickets.TicketChange{Status: new(tickets.StatusDone)})
+	require.NoError(t, err)
+	got, err := ActiveLegacyRows(ctx, f.tix, []ident.TicketID{open, done, "99"})
+	require.NoError(t, err)
+	assert.Equal(t, []ident.TicketID{open}, got)
+	_, err = ActiveLegacyRows(ctx, getFailTickets{TicketingSystem: f.tix, err: errors.New("boom")}, []ident.TicketID{open})
+	require.Error(t, err)
+}

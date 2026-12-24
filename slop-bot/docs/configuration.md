@@ -42,11 +42,13 @@ harness](concepts.md#the-default-harness-and-reloads)); `--reset` goes back to t
 file's.
 
 The two safe deletion settings, `ticketing.safe_linked_ticket_deletion` and
-`ticketing.safe_github_backed_ticket_deletion`, have a switch each on the
-web interface's Settings page (`/?view=settings`). A switch overrides the
-file the same way, kept in `state.db`; the page shows which value is an
-override, and puts it back to the file's on request. Only you change them:
-agents have no way to.
+`ticketing.safe_github_backed_ticket_deletion`, and the team workflow
+default, `workflow.enabled` (the default for new tickets the user files; an
+agent's ticket follows the one it was filed from), have a switch each on the web
+interface's Settings page (`/?view=settings`). A switch overrides the file the same
+way, kept in `state.db`; the page shows which value is an override, and
+puts it back to the file's on request. Only you change them: agents have
+no way to.
 
 ## Reloading without a restart
 
@@ -64,6 +66,7 @@ applies these keys while it runs:
 | `host` | Tickets waiting for what the host now provides may start. One an agent already works stays with it. |
 | `ticketing.safe_linked_ticket_deletion` | The next delete goes by the new value. A switch on the Settings page stays over it. |
 | `ticketing.safe_github_backed_ticket_deletion` | The same. |
+| `workflow.enabled` | New tickets the user files without an explicit in/out choice start in the team workflow (on) or outside it (off); an agent's ticket follows the ticket it was filed from. Existing tickets keep their workflow row and kind. A switch on the Settings page stays over it. |
 | `web.github_comment_authors` | The next comment read from GitHub goes by the new list. So does a change to `repos[].github_comment_authors`, which isn't a change to the repo: agents working in it don't hold the reload up, and with `ticketing.system: github` it needs no restart. |
 
 A reload is refused, and nothing of it is applied, when it would:
@@ -101,6 +104,7 @@ Durations are Go duration strings: `15m`, `24h`, `720h`.
 | `web.enabled` | bool | `false` | Start the [browser API](web.md) on TCP. No login unless `web.token` is set. Requires a restart. |
 | `web.external_origin` | string | empty | One [HTTPS proxy origin](web.md#remote-access), with a loopback listener unless `web.allow_direct_access` is on. Requires a restart. |
 | `web.allow_direct_access` | bool | `false` | Allow `web.external_origin` beside a `web.listen` outside loopback, for [both addresses at once](web.md#https-and-the-network-address-together). Whoever reaches the network address goes round the HTTPS gateway and any sign-in it does. Requires a restart. |
+| `web.voice` | map of address to address | none | Where a browser that opened Console at that address finds [Slop Voice](web.md#voice). Both are written as the browser shows them, with no path. Without an entry for an address, Console offers no voice there. Requires a restart. |
 | `web.listen` | string | `127.0.0.1:7842` | Literal IPv4 or bracketed IPv6 address and port. Anyone who can reach it has developer access. Requires a restart. |
 | `host.name` | string | the hostname, lowercase, up to its first dot | This machine's name to tickets: one that needs `host:<name>` runs only here. Set it if the hostname can change. Give each machine sharing a queue its own. Lowercase letters, digits, `.`, `_` or `-`, a letter or digit first; at most 63 characters. See [where a ticket runs](concepts.md#where-a-ticket-runs). |
 | `host.provides` | list of strings | empty | What this machine has that a ticket may need, such as `gpu`. Labels are spelt as `host.name` is; at most 15. |
@@ -135,9 +139,9 @@ Durations are Go duration strings: `15m`, `24h`, `720h`.
 | `concurrency.max_active` | int | `4` | Agents in a turn at once, in the normal pool; an attached agent holds a slot too, into its first turn after the hand-back (see [slots](concepts.md#slots)). At least 1. |
 | `concurrency.max_live` | int | derived: the larger of `3 * max_active` and the slot total | Cap on live harness processes, working or waiting. At the cap, a start stops (parks) the longest-waiting idle agent, which is resumed when it next has work; see [slots](concepts.md#slots). Must be at least the slot total: `max_active + urgent.max_active`, plus the three role pools while `workflow.enabled` is on. |
 | `concurrency.urgent.max_active` | int | `1` | Agents in a turn at once, in the urgent pool. `0` turns the urgent pool off: urgent tickets then run in the normal pool, and `status` shows no urgent pool. |
-| `concurrency.leads.max_active` | int | `4` | Agents in a turn at once in the team workflow lead pool (one lead per epic); only used while `workflow.enabled` is on. At least 1. |
-| `concurrency.devs.max_active` | int | `4` | Agents in a turn at once in the team workflow dev pool; only used while `workflow.enabled` is on. At least 1. |
-| `concurrency.reviewers.max_active` | int | `4` | Agents in a turn at once in the team workflow reviewer pool; only used while `workflow.enabled` is on. At least 1. |
+| `concurrency.leads.max_active` | int | `4` | Agents in a turn at once in the team workflow lead pool (one lead per epic); used by tickets in the workflow, even when the new-ticket default is off. At least 1. |
+| `concurrency.devs.max_active` | int | `4` | Agents in a turn at once in the team workflow dev pool; used by tickets in the workflow. At least 1. |
+| `concurrency.reviewers.max_active` | int | `4` | Agents in a turn at once in the team workflow reviewer pool; used by tickets in the workflow. At least 1. |
 | `concurrency.background.max_weekly_usage` | number | `80` | Percent of a harness's weekly allowance at which no [background work](concepts.md#background-work) starts or takes a turn on it. Above 0, up to 100. |
 | `autonomy.enabled` | bool | `false` | Whether tickets that agents file are worked without a person. `slop-bot autonomy on\|off` overrides it at runtime and persists. |
 | `autonomy.tickets_per_agent` | int | `10` | Budget of outstanding agent-filed tickets, per agent slot (`max_active + urgent.max_active`). At least 1. |
@@ -163,7 +167,7 @@ Durations are Go duration strings: `15m`, `24h`, `720h`.
 | `artifacts.max_bytes` | positive integer | `134217728` (128 MiB) | Maximum bytes in one upload. Restart to change. |
 | `artifacts.total_bytes` | positive integer | `10737418240` (10 GiB) | Combined payload limit for published files, attachments and kanban images, including uploads in progress. At most 100,000 objects, including empty files. Lowering the limit preserves existing files. Restart to change. |
 | `doctor.require` | list of strings | empty | Binaries your workflow needs on `PATH` (`gh`, linters). slop-bot doesn't use them, but its agents will; `doctor` fails when one is missing. Entries must not be blank. |
-| `workflow.enabled` | bool | `false` | Turn on the opt-in lead/dev/reviewer team workflow, with role hand-offs and ticket workflow stages recorded in `state.db`. |
+| `workflow.enabled` | bool | `false` | Default for new tickets the user files: `true` puts a new ticket the user files without an explicit in/out choice in the team workflow (lead/dev/reviewer hand-offs and stages), `false` keeps it out; an agent's ticket follows the ticket it was filed from. A ticket's explicit choice wins either way, existing tickets keep their row and kind, and a Settings-page switch overrides the file. |
 | `workflow.lead_instructions` | string | blank: built-in | Extra instructions appended to the lead role's briefing. |
 | `workflow.dev_instructions` | string | blank: built-in | Extra instructions appended to the dev role's briefing. |
 | `workflow.review_instructions` | string | blank: built-in | Extra instructions appended to the reviewer role's briefing. |
@@ -176,7 +180,8 @@ Durations are Go duration strings: `15m`, `24h`, `720h`.
 | `workflow.roles.review.harness` | string | blank: `default_harness` | Harness default for reviewer agents whose ticket names none. |
 | `workflow.roles.review.model` | string | blank: `harnesses.<harness>.model` | Model default for reviewer agents whose ticket names none. |
 | `workflow.roles.review.effort` | string | blank: harness default | Effort default for reviewer agents whose ticket names none. |
-| `web.ui_dir` | string | empty | Directory of the built kanban UI, served by the optional HTTP server at `/kanban/`, and offered on the landing page at `/` once built. Empty serves the embedded placeholder. Needs a restart. |
+| `web.kanban` | bool | `true` | Serve the kanban page at `/kanban/` when `web.enabled` is on. `false` turns off the page and [the calls it makes](web.md#the-kanbans-calls). Requires a restart. |
+| `web.ui_dir` | string | empty | Development only: a folder with a build of the kanban page, served instead of the one in the binary. The landing page offers it once it is built. Requires a restart. |
 | `web.token` | string | empty (no auth) | Password for everything on the web listener except the GitHub webhook, which has its own signature. [How to use it](web.md#a-password). Empty means no login: whoever reaches the port has developer access. Requires a restart. |
 | `web.github_webhook_secret` | string | empty (webhook off) | HMAC secret for GitHub's `X-Hub-Signature-256` webhook deliveries. Empty disables the webhook route. |
 | `web.github_webhook_path` | string | `/hooks/github` | Path the optional HTTP server serves GitHub webhooks on. A tunnel or proxy for it must [forward this path and nothing else](github_webhooks.md#exposing-it). |

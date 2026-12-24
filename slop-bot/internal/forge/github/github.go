@@ -108,6 +108,9 @@ func (pr *pullRequest) review() *forge.Review {
 
 // FindReview implements forge.Forge.
 func (g *GitHub) FindReview(ctx context.Context, p *forge.Project, branch string) (*forge.Review, error) {
+	if strings.TrimSpace(branch) == "" {
+		return nil, fmt.Errorf("%w: refusing to list pull requests for a branch with no name", forge.ErrEmptyBranch)
+	}
 	out, err := g.gh(ctx, "pr", "list", "--repo", p.String(), "--head", branch, "--state", "all",
 		"--limit", strconv.Itoa(listLimit), "--json", fields)
 	if err != nil {

@@ -62,3 +62,14 @@ func TestDescribeWithoutADefaultBranch(t *testing.T) {
 	assert.Empty(t, d.Ahead)
 	assert.Equal(t, "slop-bot/t1/work", d.Branch)
 }
+
+// A detached worktree is on no branch.
+func TestCurrentBranchIsEmptyWhenDetached(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "a")
+	wt := f.create("1", []string{"a"}, "a")[0]
+	f.run(wt.Path, "switch", "-q", "--detach")
+	branch, err := f.m.CurrentBranch(context.Background(), wt)
+	require.NoError(t, err)
+	assert.Empty(t, branch)
+}

@@ -1,0 +1,28 @@
+.ticket-form {
+  &__checks {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.25rem;
+  }
+
+  &__workflow {
+    margin: 0 0 0.5rem;
+    color: var(--ink-muted);
+    font-size: 0.82rem;
+  }
+
+  &__error {
+    margin: 0.25rem 0 0;
+    padding: 0.45rem 0.6rem;
+    border-radius: var(--radius);
+    background: var(--danger-bg);
+    color: var(--danger-ink);
+    font-size: 0.86rem;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  &__issue-link {
+    color: var(--warn-ink);
+  }
+}

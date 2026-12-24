@@ -167,18 +167,29 @@ func (m *Manager) deliverOwnerHandover(ctx context.Context, wf *tickets.Workflow
 }
 
 func (m *Manager) deliverToAgent(ctx context.Context, id ident.AgentID, body string, notice bool) error {
+	return m.deliverLive(ctx, ident.UserPrincipal(), id, body, notice, false)
+}
+
+// deliverLive delivers a message to a live agent. A notice goes as slop-bot's
+// own system notice; any other slop-bot-generated text goes as a
+// non-answering tell. Only a person's own message or ticket comment
+// (answers) goes through Tell so it answers the agent's open ask.
+func (m *Manager) deliverLive(ctx context.Context, from ident.Principal, id ident.AgentID, msg string, notice, answers bool) error {
 	if notice {
-		return m.notifySystem(ctx, id, body)
+		return m.notifySystem(ctx, id, msg)
 	}
-	_, err := m.Tell(ctx, ident.UserPrincipal(), string(id), body, false)
+	if answers {
+		_, err := m.Tell(ctx, from, string(id), msg, false)
+		return err
+	}
+	_, err := m.Notice(ctx, from, string(id), msg, false)
 	return err
 }
 
 func (m *Manager) handoffLive(ctx context.Context, live *state.Agent, role, body string) error {
 	r, ok := m.agentOf(live.ID)
 	if !ok {
-		_, err := m.Tell(ctx, ident.UserPrincipal(), string(live.ID), body, false)
-		return err
+		return m.deliverLive(ctx, ident.UserPrincipal(), live.ID, body, false, false)
 	}
 	if err := m.enqueuePendingTell(ctx, ident.UserPrincipal(), live.ID, body); err != nil {
 		return err
@@ -241,10 +252,7 @@ func (m *Manager) notifyAgent(ctx context.Context, id ident.AgentID, msg string)
 		return err
 	}
 	if a.EndedAt == nil {
-		// A hand-over or approval note is not a reply to the agent's open
-		// question to the user, so it must not answer it.
-		_, err := m.tell(ctx, &tellReq{from: ident.UserPrincipal(), to: string(id), text: msg, answers: false})
-		return err
+		return m.deliverLive(ctx, ident.UserPrincipal(), id, msg, false, false)
 	}
 	dest := state.MoveTarget{Harness: a.Harness, Model: a.Model, Effort: a.Effort}
 	if err := m.opts.State.Agents.ArmRevival(ctx, a.ID, dest); err != nil {
@@ -332,12 +340,13 @@ func (m *Manager) ownerSession(ctx context.Context, wf *tickets.Workflow, role s
 }
 
 type ownerNote struct {
-	from   ident.Principal
-	ticket *tickets.Ticket
-	wf     *tickets.Workflow
-	role   string
-	msg    string
-	notice bool
+	from    ident.Principal
+	ticket  *tickets.Ticket
+	wf      *tickets.Workflow
+	role    string
+	msg     string
+	notice  bool
+	answers bool
 }
 
 // notifyOwner delivers msg to the owner agent (live: tell; ended: revived
@@ -350,11 +359,7 @@ func (m *Manager) notifyOwner(ctx context.Context, n ownerNote) error {
 	if id != "" {
 		a, gErr := m.opts.State.Agents.Get(ctx, id)
 		if gErr == nil && a.EndedAt == nil {
-			if n.notice {
-				return m.notifySystem(ctx, id, n.msg)
-			}
-			_, tErr := m.Tell(ctx, n.from, string(id), n.msg, false)
-			return tErr
+			return m.deliverLive(ctx, n.from, id, n.msg, n.notice, n.answers)
 		}
 	}
 	return m.reviveOwner(ctx, n)
@@ -394,11 +399,7 @@ func (m *Manager) reviveOwner(ctx context.Context, n ownerNote) error {
 }
 
 func (m *Manager) notifyLiveOrHandoff(ctx context.Context, live *state.Agent, n ownerNote) error {
-	if n.notice {
-		return m.notifySystem(ctx, live.ID, n.msg)
-	}
-	_, err := m.Tell(ctx, n.from, string(live.ID), n.msg, false)
-	return err
+	return m.deliverLive(ctx, n.from, live.ID, n.msg, n.notice, n.answers)
 }
 
 func (m *Manager) reviveOverLive(ctx context.Context, live *state.Agent, n ownerNote) error {

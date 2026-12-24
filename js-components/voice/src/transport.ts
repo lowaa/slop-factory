@@ -6,8 +6,9 @@
 export type OpenReason = "first" | "renewal" | "recovery";
 
 // What a text to speak about is: an agent's finished reply, a message it sent
-// while working, or what it wants to be allowed.
-export type SpeechSource = "reply" | "progress" | "approval";
+// while working, or what it wants to be allowed. announcement: the page's own
+// short words, said as they are.
+export type SpeechSource = "reply" | "progress" | "approval" | "announcement";
 
 // How to put it. The server keeps none of it, so send it each time. A failure,
 // a warning or a question is said whatever these are.
@@ -25,7 +26,7 @@ export type Speech = { source: SpeechSource; text: string; options: SpeechOption
 // What is about to be said. none: nothing is worth saying, and the playback
 // ends as finished. unknown: this page is older than the server.
 export type SpeechClass =
-  | "none" | "decision" | "failure" | "blocker" | "warning" | "milestone" | "reply" | "unknown";
+  | "none" | "decision" | "failure" | "blocker" | "warning" | "milestone" | "reply" | "announcement" | "unknown";
 
 // How the microphone is used. push_to_talk: an utterance is all that is sent
 // up to endInput. hands_free: the server hears where each turn begins and
@@ -35,14 +36,20 @@ export type Mode = "push_to_talk" | "hands_free" | "dictation";
 
 // Something to ask the user about before acting on a transcript. unclear: it
 // may have been misheard. corrected: one number was said and then another.
-export type Doubt = { words: string; reason: "unclear" | "corrected" };
+// critical: it seemed clear, but a command that is hard to undo names it.
+export type Doubt = { words: string; reason: "unclear" | "corrected" | "critical" };
+
+// How readily someone is heard over speech that is playing. off: not at all.
+export type Sensitivity = "off" | "low" | "normal" | "high";
 
 export type ClientMessage =
   | { kind: "input_audio"; pcm: Uint8Array<ArrayBuffer> }
   | { kind: "end_of_input" }
   | { kind: "discard_input" }
   | ({ kind: "speak"; playbackId: string; voice: string } & Speech)
-  | { kind: "stop_playback"; playbackId: string }
+  // over: someone talked over it, and the sound is gone in silentInMs.
+  | { kind: "stop_playback"; playbackId: string; over?: { utterance: number; silentInMs: number } }
+  | { kind: "set_sensitivity"; sensitivity: Sensitivity }
   | { kind: "playback_progress"; playbackId: string; playedSamples: number }
   | { kind: "heartbeat" };
 
@@ -88,7 +95,8 @@ export interface VoiceStream {
 export type ComponentState = "unconfigured" | "loading" | "ready" | "failed";
 
 export type Readiness =
-  | { status: "ready" }
+  // handsFree: it can tell when someone speaks, and when they have finished.
+  | { status: "ready"; handsFree: boolean }
   | { status: "not_ready"; components: { kind: string; state: ComponentState; reason: string }[] }
   // The server or a gateway wants a sign-in or a secret.
   | { status: "refused" }

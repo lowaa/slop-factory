@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "node --experimental-strip-types e2e/dev.ts",
-    "test:e2e": "node --experimental-strip-types --test --test-concurrency=1 e2e/app.e2e.ts e2e/chat.e2e.ts e2e/files.e2e.ts e2e/proxy.e2e.ts e2e/watch.e2e.ts e2e/terminal.e2e.ts e2e/remote.e2e.ts e2e/release.e2e.ts e2e/pages.e2e.ts e2e/voice.e2e.ts",
+    "test:e2e": "node --experimental-strip-types --test --test-concurrency=1 e2e/app.e2e.ts e2e/chat.e2e.ts e2e/files.e2e.ts e2e/proxy.e2e.ts e2e/watch.e2e.ts e2e/terminal.e2e.ts e2e/remote.e2e.ts e2e/release.e2e.ts e2e/pages.e2e.ts e2e/voice.e2e.ts e2e/voice_page.e2e.ts e2e/voice_hands_free.e2e.ts e2e/voice_switching.e2e.ts",
     "test:upgrade": "node --experimental-strip-types --test e2e/upgrade.e2e.ts",
     "build": "vite build",
     "package": "vite build --outDir ../internal/webapi/dist --emptyOutDir",
@@ -24,6 +24,7 @@
     "@slop-factory/router": "*",
     "@slop-factory/storage": "*",
     "@slop-factory/ui": "*",
+    "@slop-factory/voice": "*",
     "@tanstack/react-query": "^5.108.9",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",

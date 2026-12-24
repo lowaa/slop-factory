@@ -70,6 +70,7 @@ Agent (parallel)
       interrupted: on Settle -> Idle [interrupted] do consume the declaration
       turn failed: on Settle -> Stalled [failed] do tell the user it failed
       waiting on its ticket's blockers: on Settle -> Idle [blocked] do consume the declaration
+      prompted for a review verdict: on Settle -> Idle [review prompt] do prompt the reviewer for a verdict
       nudged: on Settle -> Idle [nudge] do nudge
       stopped too many times without saying why: on Settle -> Stalled [nudged out] do tell the user it's stalled
       ended: on HarnessExited -> Done [ending] do clean up

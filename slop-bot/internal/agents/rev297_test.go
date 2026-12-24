@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/harness/testwait"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ticketsvc"
@@ -72,11 +73,11 @@ func TestSchedulerPassCallsWithWorkflowOff(t *testing.T) {
 		_, err := f.tickets.Create(f.ctx(), ident.UserPrincipal(), &tickets.NewTicket{Title: "t", Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusOpen})
 		require.NoError(t, err)
 	}
-	f.mgr.Evaluate(f.ctx())
+	require.NoError(t, f.mgr.SchedulerPass(f.ctx()))
 	c.wf.Store(0)
-	f.mgr.Evaluate(f.ctx())
+	require.NoError(t, f.mgr.SchedulerPass(f.ctx()))
 	// The one agent running may report meanwhile, which reads its own row.
-	assert.Less(t, int(c.wf.Load()), 5, "GetWorkflow calls in one pass, which don't grow with its 30 tickets")
+	assert.Less(t, int(c.wf.Load()), 5, "GetWorkflow calls, which don't grow with the 30 tickets")
 }
 
 // The epic's lead is on another host; the child is approved on this one.
@@ -179,12 +180,12 @@ func TestASlowChangeStallsTheScheduler(t *testing.T) {
 		_, err := f.state.Agents.LiveForTicket(ctx, b.ID)
 		return err == nil
 	}
-	got := assert.Eventually(t, spawned, 5*time.Second, 20*time.Millisecond, "B isn't started while A's call is in flight")
-	close(release)
-	if !got {
-		require.Eventually(t, spawned, 5*time.Second, 20*time.Millisecond, "B starts once A's call ends")
-		t.Log("B started only after A's call returned")
-	}
+	// Released on a failure too, so A's call isn't left blocked through the
+	// fixture's cleanup.
+	released := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(released)
+	testwait.Until(t, "B to start while A's call is in flight", spawned)
+	released()
 }
 
 // Another host's ticket in review.

@@ -3,6 +3,9 @@ package state_test
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
+	"os"
+	"path/filepath"
 	"testing"
 	"testing/fstest"
 
@@ -13,6 +16,7 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex"
 	"github.com/lowaa/slop-factory/ticketing/sqlitex/sqlitextest"
 )
 
@@ -132,4 +136,88 @@ func TestOpenNeedsAClockAndAUsablePath(t *testing.T) {
 	require.Error(t, err)
 	_, err = state.Open(ctx, &state.Options{Path: t.TempDir(), Clock: clock.Real{}})
 	require.Error(t, err)
+}
+
+func TestLegacyWorkflowTicketIDsReadsWithoutCreatingOrMigrating(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	dir := t.TempDir()
+	missing := filepath.Join(dir, "missing.db")
+	missingIDs, err := state.LegacyWorkflowTicketIDs(ctx, missing)
+	require.NoError(t, err)
+	assert.Empty(t, missingIDs)
+	assert.NoFileExists(t, missing)
+
+	path := filepath.Join(dir, "state.db")
+	db, err := sqlitex.Open(ctx, &sqlitex.Options{Path: path, Migrations: migrationsUpTo(t, 37), Logger: discardLogger()})
+	require.NoError(t, err)
+	require.NoError(t, sqlitextest.Exec(t, db, `INSERT INTO workflow_tickets
+		(ticket_id, kind, role, stage, created_at, updated_at) VALUES
+		('1', 'epic', 'lead', 'lead_intake', 0, 0),
+		('2', 'task', 'dev', 'done', 0, 0)`))
+	require.NoError(t, db.Close())
+	before, err := os.ReadFile(path) // #nosec G304 -- the test's temp dir
+	require.NoError(t, err)
+
+	ids, err := state.LegacyWorkflowTicketIDs(ctx, path)
+	require.NoError(t, err)
+	assert.Equal(t, []ident.TicketID{"1"}, ids)
+	after, err := os.ReadFile(path) // #nosec G304 -- the test's temp dir
+	require.NoError(t, err)
+	assert.Equal(t, before, after, "the check must not modify the database")
+	require.NoError(t, sqlitex.ReadFile(ctx, path, func(ctx context.Context, q sqlitex.Q) error {
+		var version int
+		require.NoError(t, q.NewRaw(`SELECT max(version_id) FROM goose_db_version`).Scan(ctx, &version))
+		assert.Equal(t, 37, version)
+		var reviewBases int
+		require.NoError(t, q.NewRaw(`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'review_bases'`).Scan(ctx, &reviewBases))
+		assert.Zero(t, reviewBases)
+		return nil
+	}))
+}
+
+func TestLegacyWorkflowErrorAdvisesSafeSteps(t *testing.T) {
+	t.Parallel()
+	msg := state.LegacyWorkflowError(2, "").Error()
+	for _, want := range []string{
+		"2 unfinished old workflow row(s)",
+		"Stay on the old binary",
+		"slop-bot cordon",
+		"let in-flight tickets finish or cancel unwanted ones",
+		"copy state.db and tickets.db while stopped, then upgrade",
+		"carry on outside the workflow",
+	} {
+		assert.Contains(t, msg, want)
+	}
+	assert.NotContains(t, msg, "DROP TABLE")
+	assert.NotContains(t, msg, "DELETE FROM workflow_tickets")
+}
+
+func TestLegacyWorkflowTicketIDsBeforeMigrate(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "state.db")
+	db, err := sqlitex.Open(ctx, &sqlitex.Options{Path: path, Migrations: state.Migrations(), Logger: slog.New(slog.DiscardHandler)})
+	require.NoError(t, err)
+	require.NoError(t, db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		_, err := tx.NewRaw(`INSERT INTO workflow_tickets
+			(ticket_id, kind, role, stage, created_at, updated_at) VALUES
+			('1', 'epic', 'lead', 'lead_intake', 0, 0),
+			('2', 'epic', 'lead', 'done', 0, 0),
+			('3', 'epic', 'lead', 'cancelled', 0, 0)`).Exec(ctx)
+		return err
+	}))
+	require.NoError(t, db.Close())
+	ids, err := state.LegacyWorkflowTicketIDs(ctx, path)
+	require.NoError(t, err)
+	assert.Equal(t, []ident.TicketID{"1"}, ids)
+
+	ids, err = state.LegacyWorkflowTicketIDs(ctx, filepath.Join(t.TempDir(), "missing.db"))
+	require.NoError(t, err)
+	assert.Empty(t, ids)
+	_, err = state.LegacyWorkflowTicketIDs(ctx, t.TempDir())
+	require.Error(t, err)
+
+	assert.Contains(t, state.LegacyWorkflowError(2, "").Error(), "state.db")
+	assert.Contains(t, state.LegacyWorkflowError(1, "/x/state.db").Error(), "/x/state.db")
 }

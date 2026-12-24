@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after } from "node:test";
+import { after, type TestContext } from "node:test";
 import { chromium, type Page } from "playwright";
 import { scenario, stepTimeout } from "./fixture.ts";
 
-// The kanban is set up but not built until the test builds it: the daemon
-// must notice without a restart.
+// A development build of the kanban, which isn't there until the test builds
+// it: the daemon must notice without a restart.
 const kanban = mkdtempSync(join(tmpdir(), "sb-kanban-"));
 after(() => rmSync(kanban, { recursive: true, force: true }));
 
@@ -56,6 +56,39 @@ await scenario("the landing page offers what is enabled and keeps old links", as
 
   // A deep link still skips the choice when there is one.
   await desktop.goto(daemon.origin + "/?view=attention");
-  await desktop.getByRole("heading", { name: "Attention" }).waitFor();
+  await desktop.getByRole("heading", { name: "Attention", exact: true }).waitFor();
   await desktop.getByRole("link", { name: "All pages" }).waitFor();
 }, { uiDir: kanban });
+
+async function openBrowserPage(t: TestContext) {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(stepTimeout);
+  return page;
+}
+
+await scenario("the kanban comes with the binary", async (t, box) => {
+  const daemon = await box.start();
+  t.after(daemon.stop);
+  const ticket = box.cli("ticket", "create", "--title", "A ticket on the board");
+  assert.ok(ticket);
+  const page = await openBrowserPage(t);
+  await page.goto(daemon.origin);
+  await page.getByRole("link", { name: /Kanban/ }).click();
+  // Its own scripts, and its calls to the daemon.
+  await page.getByText("A ticket on the board").first().waitFor();
+  assert.equal(new URL(page.url()).pathname, "/kanban/");
+  await page.getByRole("link", { name: "All pages" }).click();
+  await page.getByRole("heading", { name: "Choose a page" }).waitFor();
+});
+
+await scenario("a kanban that is turned off is offered nowhere", async (t, box) => {
+  const daemon = await box.start();
+  t.after(daemon.stop);
+  const page = await openBrowserPage(t);
+  await page.goto(daemon.origin);
+  await atConsole(page);
+  assert.equal(await page.getByRole("link", { name: "All pages" }).count(), 0);
+  assert.equal((await page.goto(daemon.origin + "/kanban/"))?.status(), 404);
+}, { kanban: false });

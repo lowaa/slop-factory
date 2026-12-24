@@ -1,0 +1,212 @@
+[
+  {
+    "file": "src/components/activity_popover.scss",
+    "rule": "declaration-block-no-redundant-longhand-properties",
+    "count": 1
+  },
+  {
+    "file": "src/components/activity_popover.scss",
+    "rule": "declaration-property-value-allowed-list",
+    "count": 7
+  },
+  {
+    "file": "src/components/activity_popover.scss",
+    "rule": "media-feature-name-disallowed-list",
+    "count": 1
+  },
+  {
+    "file": "src/components/activity_popover.scss",
+    "rule": "media-feature-range-notation",
+    "count": 1
+  },
+  {
+    "file": "src/components/agents_panel.scss",
+    "rule": "declaration-block-no-redundant-longhand-properties",
+    "count": 1
+  },
+  {
+    "file": "src/components/agents_panel.scss",
+    "rule": "declaration-property-value-allowed-list",
+    "count": 10
+  },
+  {
+    "file": "src/components/agents_panel.scss",
+    "rule": "media-feature-name-disallowed-list",
+    "count": 1
+  },
+  {
+    "file": "src/components/agents_panel.scss",
+    "rule": "media-feature-range-notation",
+    "count": 1
+  },
+  {
+    "file": "src/components/board.scss",
+    "rule": "declaration-property-value-allowed-list",
+    "count": 3
+  },
+  {
+    "file": "src/components/board.scss",
+    "rule": "media-feature-name-disallowed-list",
+    "count": 2
+  },
+  {
+    "file": "src/components/board.scss",
+    "rule": "media-feature-range-notation",
+    "count": 2
+  },
+  {
+    "file": "src/components/graph.scss",
+    "rule": "declaration-property-value-allowed-list",
+    "count": 6
+  },
+  {
+    "file": "src/components/graph.scss",
+    "rule": "media-feature-name-disallowed-list",
+    "count": 1
+  },
+  {
+    "file": "src/components/graph.scss",
+    "rule": "media-feature-range-notation",
+    "count": 1
+  },
+  {
+    "file": "src/components/header.scss",
+    "rule": "declaration-property-value-allowed-list",
+    "count": 5
+  },
+  {
+    "file": "src/components/header.scss",
+    "rule": "media-feature-name-disallowed-list",
+    "count": 1
+  },
+  {
+    "file": "src/components/header.scss",
+    "rule": "media-feature-range-notation",
+    "count": 1
+  },
+  {
+    "file": "src/components/inbox_popover.scss",
+    "rule": "declaration-property-value-allowed-list",
+    "count": 16
+  },
+  {
+    "file": "src/components/modal.scss",
+    "rule": "declaration-property-value-allowed-list",
+    "count": 2
+  },
+  {
+    "file": "src/components/modal.scss",
+    "rule": "media-feature-name-disallowed-list",
+    "count": 1
+  },
+  {
+    "file": "src/components/modal.scss",
+    "rule": "media-feature-range-notation",
+    "count": 1
+  },
+  {
+    "file": "src/components/modal.scss",
+    "rule": "selector-class-pattern",
+    "count": 4
+  },
+  {
+    "file": "src/components/ticket_card.scss",
+    "rule": "declaration-block-no-redundant-longhand-properties",
+    "count": 1
+  },
+  {
+    "file": "src/components/ticket_card.scss",
+    "rule": "declaration-property-value-allowed-list",
+    "count": 5
+  },
+  {
+    "file": "src/components/ticket_drawer.scss",
+    "rule": "declaration-block-no-redundant-longhand-properties",
+    "count": 1
+  },
+  {
+    "file": "src/components/ticket_drawer.scss",
+    "rule": "declaration-property-value-allowed-list",
+    "count": 15
+  },
+  {
+    "file": "src/components/ticket_drawer.scss",
+    "rule": "media-feature-name-disallowed-list",
+    "count": 1
+  },
+  {
+    "file": "src/components/ticket_drawer.scss",
+    "rule": "media-feature-range-notation",
+    "count": 1
+  },
+  {
+    "file": "src/components/ticket_drawer.scss",
+    "rule": "rule-empty-line-before",
+    "count": 1
+  },
+  {
+    "file": "src/components/ticket_drawer.scss",
+    "rule": "selector-class-pattern",
+    "count": 2
+  },
+  {
+    "file": "src/components/ticket_form.scss",
+    "rule": "declaration-block-no-redundant-longhand-properties",
+    "count": 1
+  },
+  {
+    "file": "src/components/ticket_form.scss",
+    "rule": "declaration-property-value-allowed-list",
+    "count": 2
+  },
+  {
+    "file": "src/components/transcript_panel.scss",
+    "rule": "declaration-property-value-allowed-list",
+    "count": 11
+  },
+  {
+    "file": "src/components/transcript_panel.scss",
+    "rule": "selector-class-pattern",
+    "count": 10
+  },
+  {
+    "file": "src/index.scss",
+    "rule": "declaration-no-important",
+    "count": 1
+  },
+  {
+    "file": "src/index.scss",
+    "rule": "declaration-property-value-allowed-list",
+    "count": 10
+  },
+  {
+    "file": "src/index.scss",
+    "rule": "media-feature-name-disallowed-list",
+    "count": 1
+  },
+  {
+    "file": "src/index.scss",
+    "rule": "media-feature-range-notation",
+    "count": 1
+  },
+  {
+    "file": "src/index.scss",
+    "rule": "property-no-deprecated",
+    "count": 1
+  },
+  {
+    "file": "src/index.scss",
+    "rule": "property-no-vendor-prefix",
+    "count": 1
+  },
+  {
+    "file": "src/index.scss",
+    "rule": "selector-class-pattern",
+    "count": 1
+  },
+  {
+    "file": "src/markdown.scss",
+    "rule": "declaration-property-value-allowed-list",
+    "count": 6
+  }
+]

@@ -1,0 +1,452 @@
+// Shared base: tokens, reset, buttons, form controls, app shell. Component
+// styles live beside their component and use these custom properties.
+
+:root {
+  color-scheme: light;
+
+  --bg: #f2f4f8;
+  --surface: #fff;
+  --surface-alt: #eef1f6;
+  --column-bg: #e7ebf2;
+  --ink: #1c2430;
+  --ink-muted: #5b6675;
+  --line: #d6dce6;
+  --line-strong: #b8c2d3;
+  --accent: #2563eb;
+  --accent-hover: #1d4fd8;
+  --accent-ink: #fff;
+  --danger: #dc2626;
+  --danger-bg: #fde8e8;
+  --danger-ink: #991b1b;
+  --danger-border: #f5c2c2;
+  --danger-solid: #dc2626;
+  --danger-solid-hover: #b91c1c;
+  --on-danger: #fff;
+  --warn-ink: #92400e;
+  --warn-bg: #fef3c7;
+  --ok-ink: #166534;
+  --ok-bg: #dcfce7;
+  --info-ink: #1e40af;
+  --info-bg: #dbeafe;
+  --epic-ink: #5b21b6;
+  --epic-bg: #ede9fe;
+  --issue-ink: #1f2937;
+  --issue-bg: #e5e7eb;
+  --graph-grid: rgb(37 99 235 / 4%);
+  --graph-edge: #7c8aa0;
+  --graph-edge-epic: #8b5cf6;
+  --graph-epic-border: #c4b5fd;
+  --graph-epic-bg: #fbfaff;
+  --transcript-aside-border: #7a8ea8;
+  --backdrop: rgb(15 23 42 / 45%);
+  --radius: 8px;
+  --radius-lg: 12px;
+  --shadow: 0 1px 2px rgb(16 24 40 / 8%);
+  --shadow-lg: 0 12px 32px rgb(16 24 40 / 24%);
+  --shadow-popover: 0 8px 28px rgb(0 0 0 / 18%);
+}
+
+@mixin dark {
+  color-scheme: dark;
+
+
+  --bg: #10141c;
+  --surface: #181e29;
+  --surface-alt: #212936;
+  --column-bg: #141a23;
+  --ink: #e7edf6;
+  --ink-muted: #9eacbd;
+  --line: #303a4a;
+  --line-strong: #4a586d;
+  --accent: #7fb1ff;
+  --accent-hover: #9dc4ff;
+  --accent-ink: #0b172c;
+  --danger: #ff8d9c;
+  --danger-bg: #3a1a22;
+  --danger-ink: #ffc0c9;
+  --danger-border: #7a3545;
+  --danger-solid: #c0263d;
+  --danger-solid-hover: #d43a51;
+  --on-danger: #fff;
+  --warn-ink: #fcd34d;
+  --warn-bg: #3a2c12;
+  --ok-ink: #86efac;
+  --ok-bg: #123021;
+  --info-ink: #93c5fd;
+  --info-bg: #162a47;
+  --epic-ink: #d8ccff;
+  --epic-bg: #2c2350;
+  --issue-ink: #d7deea;
+  --issue-bg: #2a303b;
+  --graph-grid: rgb(127 177 255 / 8%);
+  --graph-edge: #93a1b8;
+  --graph-edge-epic: #b39cff;
+  --graph-epic-border: #6a5aa8;
+  --graph-epic-bg: #201d33;
+  --transcript-aside-border: #8a9bb3;
+  --backdrop: rgb(0 0 0 / 60%);
+  --shadow: 0 1px 2px rgb(0 0 0 / 40%);
+  --shadow-lg: 0 12px 32px rgb(0 0 0 / 55%);
+  --shadow-popover: 0 8px 28px rgb(0 0 0 / 50%);
+}
+
+:root[data-theme="dark"] {
+  @include dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    @include dark;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+// The hidden attribute must beat component display rules (grid/flex).
+[hidden] {
+  display: none !important;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family:
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    Roboto,
+    "Helvetica Neue",
+    Arial,
+    sans-serif;
+  font-size: 15px;
+  line-height: 1.45;
+  -webkit-text-size-adjust: 100%;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  margin: 0;
+  line-height: 1.25;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+a {
+  color: var(--accent);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-height: 2.25rem;
+  padding: 0.4rem 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1.1;
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+
+  &:hover {
+    background: var(--surface-alt);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  &:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+
+  &--primary {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--accent-ink);
+
+    &:hover {
+      background: var(--accent-hover);
+    }
+  }
+
+  &--danger {
+    border-color: var(--danger-solid);
+    background: var(--danger-solid);
+    color: var(--on-danger);
+
+    &:hover {
+      background: var(--danger-solid-hover);
+    }
+  }
+
+  &--ghost {
+    border-color: transparent;
+    background: transparent;
+
+    &:hover {
+      background: var(--surface-alt);
+    }
+  }
+
+  &--small {
+    min-height: 1.9rem;
+    padding: 0.25rem 0.6rem;
+    font-size: 0.82rem;
+  }
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  margin-bottom: 0.85rem;
+
+  &__label {
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--ink-muted);
+  }
+
+  &__hint {
+    font-size: 0.8rem;
+    color: var(--ink-muted);
+
+    &--warn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+      padding: 0.25rem 0.5rem;
+      border-radius: var(--radius);
+      background: var(--warn-bg);
+      color: var(--warn-ink);
+      font-weight: 600;
+    }
+  }
+}
+
+.input,
+.textarea,
+.select {
+  width: 100%;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-size: 0.92rem;
+
+  &:focus {
+    outline: 2px solid var(--accent);
+    outline-offset: -1px;
+    border-color: var(--accent);
+  }
+
+  &:disabled {
+    background: var(--surface-alt);
+    color: var(--ink-muted);
+    cursor: not-allowed;
+  }
+}
+
+.input,
+.textarea {
+  &::placeholder {
+    color: var(--ink-muted);
+    opacity: 1;
+  }
+}
+
+.textarea {
+  resize: vertical;
+  min-height: 5rem;
+}
+
+.select {
+  --caret-half: 6px;
+  --caret-inset: 0.6rem;
+}
+
+// Native picker arrows ignore padding on some mobile browsers. Keep the OS
+// arrow in forced colors, where background images may be suppressed.
+@media (forced-colors: none) {
+  .select {
+    --caret-stroke: transparent 36%, currentcolor 44% 56%, transparent 64%;
+
+    appearance: none;
+    padding-right: calc(2 * (var(--caret-inset) + var(--caret-half)));
+    text-overflow: ellipsis;
+    background-image: linear-gradient(45deg, var(--caret-stroke)),
+      linear-gradient(-45deg, var(--caret-stroke));
+    background-size: var(--caret-half) var(--caret-half);
+    background-repeat: no-repeat;
+    background-position:
+      right calc(var(--caret-inset) + var(--caret-half)) center,
+      right var(--caret-inset) center;
+  }
+}
+
+.checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.9rem;
+  cursor: pointer;
+
+  input {
+    width: 1.05rem;
+    height: 1.05rem;
+    margin: 0;
+    accent-color: var(--accent);
+  }
+}
+
+.app-shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+  min-width: 0;
+}
+
+.app-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 1rem;
+  background: var(--danger-bg);
+  color: var(--danger-ink);
+  border-bottom: 1px solid var(--danger-border);
+  font-size: 0.88rem;
+
+  &[hidden] {
+    display: none;
+  }
+
+  &__text {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-weight: 600;
+  }
+
+  &__link {
+    color: inherit;
+    font-weight: 600;
+
+    &[hidden] {
+      display: none;
+    }
+  }
+
+  &__dismiss {
+    margin-left: auto;
+  }
+}
+
+.state-host {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  padding: 3rem 1rem;
+  text-align: center;
+  color: var(--ink-muted);
+
+  &__title {
+    color: var(--ink);
+    font-size: 1.1rem;
+    font-weight: 700;
+  }
+
+  &__message {
+    max-width: 32rem;
+    overflow-wrap: anywhere;
+  }
+
+  &__actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.5rem;
+  }
+}
+
+.confirm__message {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 720px) {
+  .btn {
+    min-height: 2.75rem;
+    padding: 0.5rem 0.95rem;
+  }
+
+  .input,
+  .textarea,
+  .select {
+    font-size: 1rem;
+    padding: 0.55rem 0.65rem;
+  }
+
+  .select {
+    padding-right: calc(2 * (var(--caret-inset) + var(--caret-half)));
+  }
+
+  .checkbox {
+    min-height: 2.5rem;
+  }
+}

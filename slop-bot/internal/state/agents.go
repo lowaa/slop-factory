@@ -968,7 +968,21 @@ func insertWorktree(ctx context.Context, q sqlitex.Q, id ident.AgentID, w *Workt
 		}
 		return fmt.Errorf("state: adding worktree %s for agent %s: %w", w.Repo, id, err)
 	}
-	return nil
+	return recordWorktreeBranch(ctx, q, id, w.Repo, w.Branch)
+}
+
+// recordWorktreeBranch records the branch agent id's worktree of repo is on
+// as its ticket's: every write of a worktree's branch goes through here, so
+// ticket_branches learns of a branch where agent_worktrees does.
+func recordWorktreeBranch(ctx context.Context, q sqlitex.Q, id ident.AgentID, repo, branch string) error {
+	if branch == "" {
+		return nil
+	}
+	var ticket string
+	if err := q.NewSelect().Table("agents").Column("ticket_id").Where("id = ?", string(id)).Scan(ctx, &ticket); err != nil {
+		return notFound(err, "agent %s", id)
+	}
+	return recordTicketBranch(ctx, q, ident.TicketID(ticket), repo, branch, HowWorktree)
 }
 
 func insertStateChange(ctx context.Context, q sqlitex.Q, row *stateChangeRow) error {

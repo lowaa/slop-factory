@@ -54,14 +54,8 @@ github.com/lowaa/go-service-kit v0.1.0 h1:e0KprWP23k4KWTRw3XC6MJrjRDX9nop/C8G7gS
 github.com/lowaa/go-service-kit v0.1.0/go.mod h1:JnpERKlqaDvaRh43EnoPo4my18R2c7PZk++kXFaROVk=
 github.com/lowaa/go-statechart v0.8.0 h1:sM6j/M7mvBa5cXuVab8EWoI4H4Tb5k0nBZGhnxiG4oY=
 github.com/lowaa/go-statechart v0.8.0/go.mod h1:++hU8ZPSoBuxlSiWXV5Jj5XHlWf6HrQKGQK+cv0CDq0=
-github.com/lowaa/slop-factory/ticketing v0.0.0-20261223212111-63062094370e h1:c9flFuvU+8ZxqfzQ5HJLaO3kTJTcLiaKbCmGbU5+b6o=
-github.com/lowaa/slop-factory/ticketing v0.0.0-20261223212111-63062094370e/go.mod h1:bFHPgOiNQdPV11RmBpXwsZpg2BjcS43wYZ3D0cw8ugM=
-github.com/lowaa/slop-factory/ticketing v0.0.0-20261223223618-0004ad3f5016 h1:HCbOeuH04feHF5NldHFD4iQsLE6XSxIPQm2elHlSj3Q=
-github.com/lowaa/slop-factory/ticketing v0.0.0-20261223223618-0004ad3f5016/go.mod h1:bFHPgOiNQdPV11RmBpXwsZpg2BjcS43wYZ3D0cw8ugM=
-github.com/lowaa/slop-factory/ticketing v0.0.0-20261223234538-1c6afc5ae969 h1:ybvgD6yZjRJgEehhiyRDSodgRNXnTdlK2hgiutpOkkc=
-github.com/lowaa/slop-factory/ticketing v0.0.0-20261223234538-1c6afc5ae969/go.mod h1:bFHPgOiNQdPV11RmBpXwsZpg2BjcS43wYZ3D0cw8ugM=
-github.com/lowaa/slop-factory/ticketing v0.0.0-20261224001806-e306ef6cf771 h1:OcyAwUGDKc876MVajGa+uZnbtOzXbY8WJhH5hg6Y/S0=
-github.com/lowaa/slop-factory/ticketing v0.0.0-20261224001806-e306ef6cf771/go.mod h1:bFHPgOiNQdPV11RmBpXwsZpg2BjcS43wYZ3D0cw8ugM=
+github.com/lowaa/slop-factory/ticketing v0.0.0-20261224103410-de0b9a41f9f3 h1:w06pzi8yBvt4C+fo2dArCDUS8XEONfJ+yM70yz+0xo0=
+github.com/lowaa/slop-factory/ticketing v0.0.0-20261224103410-de0b9a41f9f3/go.mod h1:bFHPgOiNQdPV11RmBpXwsZpg2BjcS43wYZ3D0cw8ugM=
 github.com/mattn/go-isatty v0.0.24 h1:tGZZoVgT/KiqK1c8ocVLeDS8BSWMRd47J3Lbz7vsReI=
 github.com/mattn/go-isatty v0.0.24/go.mod h1:nMCL3Zebbrt45jsMDgnfIwz6ydEQApk5oEI3HqDio6A=
 github.com/mfridman/interpolate v0.2.0 h1:HM9ID8p6CUxoMJX+fECOtGQ2Mu7TW/GIMPyu48nnvUg=

@@ -16,6 +16,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -240,7 +241,13 @@ func TestAnAgentOnItsWayOutOrHeldCannotBeMoved(t *testing.T) {
 		"resuming":  {Resuming: true},
 	} {
 		published(t, a, st)
-		assert.ErrorIs(t, m.movable(t.Context(), a), ErrNotMovable, name)
+		err := m.movable(t.Context(), a)
+		assert.ErrorIs(t, err, ErrNotMovable, name)
+		if st.Finishing || st.Ending || st.Ended {
+			assert.ErrorIs(t, err, ErrAgentFinishing, name)
+		} else {
+			assert.NotErrorIs(t, err, ErrAgentFinishing, name)
+		}
 	}
 }
 
@@ -791,31 +798,45 @@ func TestATicketWithALiveAgentWantsNoOther(t *testing.T) {
 	assert.False(t, m.wantsAgent(t.Context(), nil, &tickets.Ticket{ID: "2", Status: tickets.StatusOpen}), "it can't be told")
 }
 
-func TestOnlyABlockedWorkflowTaskWaitsInPreparing(t *testing.T) {
+// Blockers refuse a move to in_progress, so a role whose start makes that
+// move doesn't start while the ticket is blocked.
+func TestABlockedTicketDoesntStartARoleThatWouldMoveItToInProgress(t *testing.T) {
 	t.Parallel()
 	blocker := []tickets.TicketRef{{ID: "9"}}
 	for name, tc := range map[string]struct {
-		kind    string
-		status  tickets.Status
-		blocked []tickets.TicketRef
-		off     bool
-		want    bool
+		kind, stage string
+		status      tickets.Status
+		blocked     []tickets.TicketRef
+		off         bool
+		want        bool
 	}{
-		"a task":          {kind: "task", status: tickets.StatusPreparing, blocked: blocker, want: true},
-		"an epic":         {kind: "epic", status: tickets.StatusPreparing, blocked: blocker},
-		"no workflow":     {status: tickets.StatusPreparing, blocked: blocker},
-		"unblocked":       {kind: "task", status: tickets.StatusPreparing},
-		"further along":   {kind: "task", status: tickets.StatusOpen, blocked: blocker},
-		"workflow is off": {kind: "task", status: tickets.StatusPreparing, blocked: blocker, off: true, want: true},
+		"a task":                     {kind: "task", stage: "dev_ready", status: tickets.StatusPreparing, blocked: blocker, want: true},
+		"an epic":                    {kind: "epic", stage: "lead_intake", status: tickets.StatusPreparing, blocked: blocker, want: true},
+		"an open task":               {kind: "task", stage: "dev_ready", status: tickets.StatusOpen, blocked: blocker, want: true},
+		"a rowless ticket stays out": {status: tickets.StatusPreparing, blocked: blocker},
+		"no row, workflow off":       {status: tickets.StatusPreparing, blocked: blocker, off: true},
+		"unblocked":                  {kind: "task", stage: "dev_ready", status: tickets.StatusPreparing},
+		"already in progress":        {kind: "task", stage: "changes_requested", status: tickets.StatusInProgress, blocked: blocker},
+		"moved in discussion":        {kind: "task", stage: "dev_ready", status: tickets.StatusDiscussion, blocked: blocker},
+		"no row, in discussion":      {status: tickets.StatusDiscussion, blocked: blocker},
+		"a review hand-off":          {kind: "task", stage: "in_review", status: tickets.StatusOpen, blocked: blocker},
+		"an epic waiting on a human": {kind: "epic", stage: "in_review", status: tickets.StatusOpen, blocked: blocker},
+		"a row, workflow off":        {kind: "task", stage: "dev_ready", status: tickets.StatusPreparing, blocked: blocker, off: true, want: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			m := storedAgent(t).mgr()
-			if tc.kind != "" {
-				workflowOf(t, m, &tickets.Workflow{Ticket: "1", Stage: tickets.StageDevReady, Ctx: tickets.WorkflowCtx{Kind: wfKind(tc.kind)}})
+			row := &tickets.Workflow{Ticket: "1", Stage: tickets.Stage(tc.stage), Ctx: tickets.WorkflowCtx{Kind: wfKind(tc.kind)}}
+			if tc.kind == "" {
+				// Another ticket's, so the workflow is wired and 1 has none.
+				row = &tickets.Workflow{Ticket: "8", Stage: tickets.StageDevReady}
 			}
+			workflowOf(t, m, row)
 			m.cfg().Workflow.Enabled = !tc.off
-			assert.Equal(t, tc.want, m.blockedWorkflowTask(t.Context(), nil, &tickets.Ticket{ID: "1", Status: tc.status, BlockedBy: tc.blocked}))
+			// The pass's snapshot, as the scheduler hands it down.
+			rows := &teamflow.Rows{}
+			rows.Put(row)
+			assert.Equal(t, tc.want, m.blockedStart(t.Context(), rows, &tickets.Ticket{ID: "1", Status: tc.status, BlockedBy: tc.blocked}))
 		})
 	}
 }

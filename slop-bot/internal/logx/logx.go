@@ -38,9 +38,10 @@ var Fields = []string{
 	"event", "head", "key", "kind", "message", "messages", "method", "model", "now", "parked",
 	"peer_uid", "reasons", "ref", "refused_so_far", "remote", "removed", "repo", "retry_in",
 	"screen", "session", "socket", "stash", "target", "to", "type", "unsent", "url", "version",
-	"was", "why", "duration", "primary", "before", "after", "thread", "turn", "thinking", "resume",
+	"was", "why", "outcome", "duration", "primary", "before", "after", "thread", "turn", "thinking", "resume",
 	"signal", "overrides", "applied", "pending", "landed", "epic", "lead", "addr", "ui", "action", "limit", "delivery",
 	"project", "issue", "parent", "pr", "request", "child", "assignee", "forgotten", "pool",
+	"kept_id", "updated",
 }
 
 // ParseLevel reads a log level: debug, info, warn or error, any case.

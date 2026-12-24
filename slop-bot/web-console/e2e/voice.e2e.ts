@@ -65,7 +65,7 @@ await scenario("the direct voice chat adapter through the HTTPS gateway", async 
       const { chat } = await call("GetChat", { id });
       await call("UpdateChat", { id, settings: { ...chat.settings, model } });
     },
-    loseReceipt() { proxy.chat.loseReceipt = true; },
+    loseReceipt(of) { proxy.chat.loseReceipt = of; },
     sever: text => proxy.chat.sever(text),
     restore() { proxy.chat.down = false; },
     expire(message) {

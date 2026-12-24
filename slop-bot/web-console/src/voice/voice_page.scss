@@ -1,0 +1,321 @@
+.voice-page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  font-size: var(--text-sm);
+
+  > header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    border-bottom: 1px solid var(--color-border);
+    background: var(--color-rail);
+
+    .button {
+      min-height: 44px;
+      margin: var(--space-2) var(--space-3);
+    }
+
+    a {
+      display: grid;
+      flex: 1;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      column-gap: var(--space-3);
+      min-width: 12rem;
+      min-height: 44px;
+      padding: var(--space-2) var(--space-3);
+      color: inherit;
+      outline-offset: -3px;
+    }
+
+    strong {
+      overflow-wrap: anywhere;
+    }
+
+    small {
+      grid-row: 2;
+      color: var(--color-text-muted);
+      font-size: var(--text-xs);
+    }
+
+    a svg {
+      grid-area: 1 / 2 / span 2;
+    }
+  }
+}
+
+.voice-messages {
+  flex: 1;
+  min-height: 6rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+  outline-offset: -3px;
+  padding: var(--space-2) var(--space-3);
+
+  > * {
+    max-width: 52rem;
+    margin-inline: auto;
+  }
+
+  > a {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    color: var(--color-accent-text);
+  }
+
+  article {
+    padding: var(--space-2) var(--space-3);
+    font-size: var(--text-md);
+    overflow-wrap: anywhere;
+
+    > strong {
+      color: var(--color-text-muted);
+      font-size: var(--text-sm);
+    }
+
+    &[data-role="assistant"] > strong {
+      color: var(--color-accent-text);
+    }
+
+    &[data-role="user"] {
+      background: var(--color-rail);
+      border-radius: var(--radius);
+    }
+
+    a {
+      color: var(--color-accent-text);
+    }
+  }
+}
+
+.voice-controls {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-top: 1px solid var(--color-border);
+  text-align: center;
+
+  // A long question scrolls here, so that the conversation keeps some room.
+  // The button to hold stays in view below it.
+  max-height: 75%;
+
+  > * {
+    flex-shrink: 0;
+  }
+
+  > .voice-question {
+    flex-shrink: 1;
+    min-height: 8rem;
+    overflow: auto;
+  }
+
+  p {
+    margin: 0;
+    max-width: 42ch;
+  }
+
+  > small {
+    color: var(--color-text-muted);
+    font-size: var(--text-xs);
+  }
+
+  .button {
+    min-height: 44px;
+  }
+
+  [role="alert"] {
+    color: var(--color-danger);
+  }
+}
+
+.voice-announcement:empty {
+  display: none;
+}
+
+.voice-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 600;
+
+  &[data-talk="listening"] {
+    color: var(--color-accent-text);
+  }
+}
+
+.voice-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  width: min(100%, 26rem);
+
+  .hold-button {
+    flex: 1 1 14rem;
+  }
+}
+
+.voice-sensitivity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1) var(--space-2);
+  color: var(--color-text-muted);
+
+  select {
+    min-height: 44px;
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-sm);
+    background-color: var(--color-bg-raised);
+    color: var(--color-text);
+    font: inherit;
+    font-size: var(--text-input);
+  }
+}
+
+.voice-blocked, .voice-notice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  text-align: center;
+
+  output, p {
+    max-width: 46ch;
+    margin: 0;
+  }
+}
+
+.voice-notice {
+  padding: var(--space-6) var(--space-4);
+}
+
+.voice-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  color: var(--color-accent-text);
+  font-weight: 600;
+}
+
+.voice-question {
+  width: min(100%, 38rem);
+  padding: var(--space-3);
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius);
+  text-align: start;
+
+  h2 {
+    margin: 0;
+    font-size: var(--text-md);
+  }
+
+  p, ul {
+    max-width: none;
+    margin: var(--space-2) 0;
+  }
+
+  ul {
+    padding-inline-start: var(--space-4);
+  }
+
+  textarea {
+    display: block;
+    width: 100%;
+    max-height: 25dvh;
+    resize: vertical;
+    padding: var(--space-2) var(--space-3);
+    background-color: var(--color-bg-raised);
+    color: var(--color-text);
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-sm);
+    font: inherit;
+    font-size: var(--text-input);
+
+    &:read-only {
+      background-color: var(--color-bg-sunken);
+    }
+  }
+
+  .voice-tickets {
+    padding: 0;
+    list-style: none;
+  }
+}
+
+.voice-hint {
+  color: var(--color-text-muted);
+}
+
+.voice-choices {
+  display: grid;
+  gap: var(--space-2);
+  margin-block: var(--space-3);
+
+  .button {
+    justify-content: flex-start;
+    height: auto;
+    min-height: 44px;
+    text-align: start;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+.voice-actions {
+  flex-wrap: wrap;
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+
+  // In view however long the question is.
+  position: sticky;
+  bottom: calc(-1 * var(--space-3));
+  margin-bottom: calc(-1 * var(--space-3));
+  padding-block: var(--space-3);
+  background: var(--color-bg-raised);
+}
+
+.voice-chats {
+  width: min(100%, 38rem);
+  margin-inline: auto;
+
+  > .voice-link {
+    padding-inline: var(--space-3);
+  }
+
+  &.chat-form > .voice-link {
+    display: inline-flex;
+    padding-inline: 0;
+    border-top: 0;
+  }
+
+  &.chat-form > a:not(.voice-link) {
+    padding-inline: var(--space-3);
+
+    &[aria-current] {
+      border-radius: var(--radius-sm);
+    }
+  }
+
+  &.chat-form > label {
+    margin-bottom: var(--space-3);
+  }
+
+  .chat-actions {
+    justify-content: flex-start;
+    padding-inline: 0;
+  }
+
+  b {
+    color: var(--color-accent-text);
+  }
+}

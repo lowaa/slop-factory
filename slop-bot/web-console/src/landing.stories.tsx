@@ -15,14 +15,14 @@ export default {
 
 const phone = { viewport: { value: "phone" } };
 
-function Example({ view, dark, exposed = false }: { view: LandingState; dark?: boolean; exposed?: boolean }) {
+function Example({ view, dark, exposed = false, voice = false }: { view: LandingState; dark?: boolean; exposed?: boolean; voice?: boolean }) {
   const [store] = useState(() => {
     const preferences = new MemoryStore();
     if (dark) preferences.set("slop-bot.theme", "dark");
     return preferences;
   });
   useAppearance(store);
-  return <Landing view={view} exposed={exposed} />;
+  return <Landing view={view} exposed={exposed} voice={voice} />;
 }
 
 export const Both: StoryObj = {
@@ -38,6 +38,25 @@ export const DarkBoth: StoryObj = {
   render: () => <Example dark view={{ state: "loaded", pages: webPages }} />,
 };
 
+export const WithVoice: StoryObj = {
+  render: () => <Example voice view={{ state: "loaded", pages: webPages }} />,
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole("link", { name: /Voice/ })).toHaveAttribute("href", "/manage/?view=voice");
+  },
+};
+
+// The voice page is part of the console.
+export const VoiceWithoutConsole: StoryObj = {
+  render: () => <Example voice view={{ state: "loaded", pages: webPages.slice(1) }} />,
+  play: async ({ canvas }) => {
+    await expect(canvas.queryByRole("link", { name: /Voice/ })).toBeNull();
+  },
+};
+
+export const MobileDarkWithVoice: StoryObj = {
+  globals: phone,
+  render: () => <Example dark voice view={{ state: "loaded", pages: webPages }} />,
+};
 export const MobileBoth: StoryObj = { ...Both, globals: phone };
 export const MobileDarkBoth: StoryObj = { ...DarkBoth, globals: phone };
 

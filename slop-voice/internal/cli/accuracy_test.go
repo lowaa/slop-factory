@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math"
 	"math/rand/v2"
 	"os"
@@ -19,6 +20,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	pb "github.com/lowaa/slop-factory/slop-voice/api/gen/slopvoice/v1"
 	"github.com/lowaa/slop-factory/slop-voice/internal/cli"
 	"github.com/lowaa/slop-factory/slop-voice/internal/config"
 	"github.com/lowaa/slop-factory/slop-voice/internal/content"
@@ -28,6 +30,8 @@ import (
 	"github.com/lowaa/slop-factory/slop-voice/internal/models"
 	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
 	"github.com/lowaa/slop-factory/slop-voice/internal/session"
+	"github.com/lowaa/slop-factory/slop-voice/internal/voiceapi"
+	"github.com/lowaa/slop-factory/slop-voice/internal/voicetest"
 )
 
 const second = 16000 // samples
@@ -48,26 +52,33 @@ type clip struct {
 
 func newReal(t *testing.T) *real {
 	t.Helper()
-	dir := os.Getenv("SLOP_VOICE_ACCURACY")
-	if dir == "" {
-		t.Skip("SLOP_VOICE_ACCURACY has no recordings to score")
-	}
 	model, device := "whisper-large-v3-turbo", "gpu"
 	if os.Getenv("SLOP_VOICE_ACCURACY_DEVICE") == "cpu" {
 		model, device = "whisper-small-en", "cpu"
 	}
+	return newRealWith(t, fmt.Sprintf("{adapter: whisper.cpp, model: %s, device: %s}", model, device))
+}
+
+// newRealWith has another transcriber, for what no transcript is needed for.
+func newRealWith(t *testing.T, transcriber string) *real {
+	t.Helper()
+	dir := os.Getenv("SLOP_VOICE_ACCURACY")
+	if dir == "" {
+		t.Skip("SLOP_VOICE_ACCURACY has no recordings to score")
+	}
 	home, err := os.UserHomeDir()
 	require.NoError(t, err)
 	registry := cli.Registry(config.EnginesDir(os.LookupEnv, home))
+	maps.Copy(registry, voicetest.Registry())
 	catalogue, err := models.Builtin()
 	require.NoError(t, err)
 	c, err := config.Parse([]byte(fmt.Sprintf(`
 vocabulary: [Slop Voice, Tailscale, Kokoro, ONNX Runtime, whisper.cpp, Drover, go-server-kit, Playwright]
 selected: {transcription: a, speech_detection: a, turn_detection: a}
-transcription: {a: {adapter: whisper.cpp, model: %s, device: %s}}
+transcription: {a: %s}
 speech_detection: {a: {adapter: silero, model: silero-vad}}
 turn_detection: {a: {adapter: smart-turn, model: smart-turn}}
-`, model, device)), &config.Source{Adapters: registry.Infos(), Catalogue: catalogue})
+`, transcriber)), &config.Source{Adapters: registry.Infos(), Catalogue: catalogue})
 	require.NoError(t, err)
 	r := &real{clips: map[string][]*clip{}, logs: &strings.Builder{}}
 	r.log = slog.New(slog.NewTextHandler(r.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
@@ -164,6 +175,7 @@ func TestAccuracyOfWords(t *testing.T) {
 	}
 	for set, sound := range map[string]func(*clip) []int16{
 		"quiet": func(c *clip) []int16 { return c.pcm }, "noise": r.among,
+		"soft": func(c *clip) []int16 { return at(-35, c.pcm) },
 	} {
 		var took []time.Duration
 		for _, c := range r.clips["australian"] {
@@ -208,7 +220,7 @@ func TestEnginesKeepToThemselves(t *testing.T) {
 	require.NoError(t, err)
 	said, err := w.Transcribe(t.Context(), &provider.Recording{Audio: buffer(t, c.pcm)})
 	require.NoError(t, err)
-	r.listen(t, slices.Concat(c.pcm, make([]int16, 4*second)))
+	r.listen(t, slices.Concat(c.pcm, make([]int16, 4*second)), nil)
 	assert.NotContains(t, r.logs.String(), said.Text.Reveal())
 
 	online := ""
@@ -258,6 +270,7 @@ func TestEnginesKeepToThemselves(t *testing.T) {
 type follower struct {
 	heard   chan int64
 	settled chan struct{}
+	starts  []int64 // when each utterance was noticed
 	ends    []int64 // the last speech of each turn
 	at      []int64 // and when it was said to have ended
 	said    []string
@@ -266,7 +279,7 @@ type follower struct {
 }
 
 func (f *follower) Heard(samples int64, _ bool) { f.heard <- samples }
-func (f *follower) SpeechStarted(int64)         {}
+func (f *follower) SpeechStarted(int64)         { f.starts = append(f.starts, f.now) }
 func (f *follower) TurnEnded(_, last int64)     { f.ends, f.at = append(f.ends, last), append(f.at, f.now) }
 func (f *follower) Discarded(int64)             {}
 func (f *follower) Failed(_ int64, err error)   { f.failed = append(f.failed, err) }
@@ -281,7 +294,7 @@ func (f *follower) Transcribed(_ int64, s *provider.Transcription) {
 }
 
 // listen has the whole pipeline hear pcm as a hands-free microphone.
-func (r *real) listen(t *testing.T, pcm []int16) *follower {
+func (r *real) listen(t *testing.T, pcm []int16, bar *listening.Bar) *follower {
 	t.Helper()
 	const step = second / 50
 	f := &follower{heard: make(chan int64, 1), settled: make(chan struct{}, 1)}
@@ -290,6 +303,7 @@ func (r *real) listen(t *testing.T, pcm []int16) *follower {
 	l := listening.New(&listening.Options{
 		Source: r.set, Session: s, Logger: r.log, Mode: listening.HandsFree,
 		Format: content.Format{SampleRate: second}, Backlog: time.Second, Events: f,
+		Bar: func() *listening.Bar { return bar },
 	})
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
@@ -322,14 +336,14 @@ func trimmed(pcm []int16) []int16 {
 // and finish. Turns that end elsewhere are counted apart: the recordings are
 // of people who say several sentences.
 func TestAccuracyOfAConversation(t *testing.T) {
-	r := newReal(t)
+	r := newRealWith(t, "{adapter: scripted, model: none}")
 	const turns = 30
 	kept, elsewhere, talk := 0, 0, 0
 	var waited []time.Duration
 	for i := range turns {
 		before, after := trimmed(r.clips["unfinished"][i].pcm), trimmed(r.clips["finished"][i].pcm)
 		talk += len(before) + len(after)
-		f := r.listen(t, slices.Concat(before, make([]int16, second*3/2), after, make([]int16, 4*second)))
+		f := r.listen(t, slices.Concat(before, make([]int16, second*3/2), after, make([]int16, 4*second)), nil)
 		require.NotEmpty(t, f.ends)
 		cut := false
 		for j, last := range f.ends {
@@ -349,6 +363,129 @@ func TestAccuracyOfAConversation(t *testing.T) {
 	t.Logf("%d of %d turns went on after a pause for thought; %d turns ended elsewhere, in %d s of talk", kept, turns, elsewhere, talk/second)
 	t.Logf("silence before a turn's end was noticed: half within %v, 95%% within %v", percentile(waited, 50), percentile(waited, 95))
 	assert.GreaterOrEqual(t, kept, turns*8/10)
+}
+
+// at is pcm made so loud on average, in dB below the loudest there is.
+func at(level float64, pcm []int16) []int16 {
+	sum := 0.0
+	for _, s := range pcm {
+		sum += float64(s) * float64(s)
+	}
+	scale := math.Pow(10, level/20) * (1 << 15) / math.Sqrt(sum/float64(len(pcm)))
+	made := make([]int16, len(pcm))
+	for i, s := range pcm {
+		made[i] = int16(max(math.MinInt16, min(math.MaxInt16, float64(s)*scale)))
+	}
+	return made
+}
+
+// over is a and b at once, for as long as a lasts.
+func over(a, b []int16) []int16 {
+	made := make([]int16, len(a))
+	for i, s := range a {
+		made[i] = int16(max(math.MinInt16, min(math.MaxInt16, int(s)+int(b[i%len(b)])))) // #nosec G115 -- within bounds
+	}
+	return made
+}
+
+// hiss is a fan or a road: noise with more low in it than high.
+func hiss(samples int) []int16 {
+	dice := rand.New(rand.NewPCG(1, 1)) // #nosec G404 -- the same each time
+	made, low := make([]int16, samples), 0.0
+	for i := range made {
+		low = 0.95*low + dice.NormFloat64()
+		made[i] = int16(1000 * low)
+	}
+	return made
+}
+
+// taps are short and loud, like typing or a cup put down.
+func taps(samples int) []int16 {
+	dice := rand.New(rand.NewPCG(1, 2)) // #nosec G404 -- the same each time
+	made := make([]int16, samples)
+	for from := second / 4; from+second/20 < samples; from += second/5 + dice.IntN(second/2) {
+		for i := range second / 20 {
+			made[from+i] = int16(9000 * dice.NormFloat64() / 3 * math.Exp(-float64(i)/(second/100)))
+		}
+	}
+	return made
+}
+
+// TestAccuracyOfASoftVoice has nothing played, and nothing raise the level of
+// the microphone.
+func TestAccuracyOfASoftVoice(t *testing.T) {
+	r := newRealWith(t, "{adapter: scripted, model: none}")
+	const people = 30
+	for _, level := range []float64{-25, -35, -45} {
+		heard := 0
+		for i := range people {
+			f := r.listen(t, slices.Concat(at(level, trimmed(r.clips["australian"][i].pcm)), make([]int16, 4*second)), nil)
+			if len(f.starts) > 0 {
+				heard++
+			}
+		}
+		t.Logf("%v dB: %d of %d heard", level, heard, people)
+		if level >= -35 {
+			assert.Equal(t, people, heard)
+		}
+	}
+}
+
+// TestAccuracyOfInterruptions has a reply played all along, so that only what
+// reaches the sensitivity's bar is taken for the user.
+func TestAccuracyOfInterruptions(t *testing.T) {
+	r := newRealWith(t, "{adapter: scripted, model: none}")
+	const people, long = 30, 4 * second
+	reply := func(i int) []int16 { return trimmed(r.clips["finished"][i].pcm) }
+	room := func(i int) []int16 {
+		mixed := make([]int16, long)
+		for j := range 4 {
+			mixed = over(mixed, at(-30, r.clips["australian"][(i+7*j)%len(r.clips["australian"])].pcm))
+		}
+		return mixed
+	}
+	user := func(level float64) func(int) []int16 {
+		return func(i int) []int16 {
+			said := at(level, trimmed(r.clips["australian"][i].pcm))
+			return over(said[:min(long, len(said))], at(-55, reply(i)))
+		}
+	}
+	echo := func(level float64) func(int) []int16 {
+		return func(i int) []int16 {
+			heard := at(level, reply(i))
+			return heard[:min(long, len(heard))]
+		}
+	}
+	sounds := []struct {
+		name string
+		make func(int) []int16
+	}{
+		{"user, close", user(-20)}, {"user, usual", user(-26)}, {"user, far", user(-34)},
+		{"echo -35 dB", echo(-35)}, {"echo -42 dB", echo(-42)}, {"echo -50 dB", echo(-50)}, {"echo -58 dB", echo(-58)},
+		{"others -35 dB", func(i int) []int16 { return at(-35, room(i)) }}, {"others -45 dB", func(i int) []int16 { return at(-45, room(i)) }},
+		{"hiss", func(int) []int16 { return at(-30, hiss(long)) }}, {"taps", func(int) []int16 { return at(-30, taps(long)) }},
+	}
+	for _, s := range []pb.Sensitivity{pb.Sensitivity_SENSITIVITY_OFF, pb.Sensitivity_SENSITIVITY_LOW, pb.Sensitivity_SENSITIVITY_NORMAL, pb.Sensitivity_SENSITIVITY_HIGH} {
+		t.Run(s.String(), func(t *testing.T) {
+			t.Parallel()
+			for _, sound := range sounds {
+				taken := 0
+				var after []time.Duration
+				for i := range people {
+					f := r.listen(t, slices.Concat(sound.make(i), make([]int16, long)), voiceapi.Bar(s))
+					if len(f.starts) > 0 {
+						taken++
+						after = append(after, time.Duration(f.starts[0]-second/10)*time.Second/second)
+					}
+				}
+				if len(after) > 0 {
+					t.Logf("%-14s %2d of %d, half within %v, 95%% within %v", sound.name, taken, people, percentile(after, 50), percentile(after, 95))
+				} else {
+					t.Logf("%-14s  0 of %d", sound.name, people)
+				}
+			}
+		})
+	}
 }
 
 // TestAccuracyOfPhrases shows what is heard of phrases.txt: whether a "no, 235"

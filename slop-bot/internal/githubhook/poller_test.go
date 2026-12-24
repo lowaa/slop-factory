@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/harness/testwait"
 	"github.com/lowaa/slop-factory/slop-bot/internal/githubhook"
 )
 
@@ -34,17 +35,12 @@ func (tk *ticker) Tick(_ context.Context, repos []string) error {
 	return nil
 }
 
-// next waits for one Tick and fails on timeout: a missed tick must fail the
-// test rather than hang it.
+// next waits for one Tick: a missed tick must fail the test rather than
+// hang it.
 func (tk *ticker) next(t *testing.T) []string {
 	t.Helper()
-	select {
-	case repos := <-tk.ticks:
-		return repos
-	case <-time.After(2 * time.Second):
-		t.Fatal("timed out waiting for a poll tick")
-		return nil
-	}
+	repos, _ := testwait.Recv(t, "a poll tick", tk.ticks)
+	return repos
 }
 
 // none asserts no Tick arrives. It is only meaningful after the poller has

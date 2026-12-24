@@ -93,7 +93,9 @@ func TestAMessageForATicketOutsideTheWorkflowGoesToItsAgent(t *testing.T) {
 	m := a.mgr()
 	m.cfg().Workflow.Enabled = true
 	withTickets(m, &tickets.Ticket{ID: a.ticket})
-	require.NoError(t, m.notifyTicketOwner(t.Context(), ident.UserPrincipal(), a.ticket, "look at this", true))
+	require.NoError(t, m.notifyTicketOwner(t.Context(), ticketNoticeReq{
+		from: ident.UserPrincipal(), id: a.ticket, msg: "look at this", reopen: true, answers: true,
+	}))
 	pending, err := m.opts.State.Messages.Pending(t.Context(), state.AgentParty(a.id))
 	require.NoError(t, err)
 	require.Len(t, pending, 1)
@@ -317,6 +319,7 @@ func TestReadingAParentUsesTheStartsContext(t *testing.T) {
 	m.cfg().AgentsMaySetUrgent = &urgent
 	m.cfg().Repos = []config.Repo{{Name: "app", Path: "/app"}}
 	m.opts.Projects = projectsOf{"app": "o/app"}
+	m.opts.Worktrees = prefixOnly{}
 	ticket := &tickets.Ticket{ID: "9", Parent: "1", Repos: []string{"app"}}
 	withTickets(m,
 		&tickets.Ticket{ID: "1", Share: tickets.Share{Project: "o/app", Issue: 34}},
@@ -347,6 +350,7 @@ func TestAnAgentIsToldOfTheDebtLogsOfItsOwnRepos(t *testing.T) {
 			m := storedAgent(t).mgr()
 			dir := t.TempDir()
 			m.opts.Paths = pathstest.Linux(t, dir, "/tmp")
+			m.opts.Worktrees = prefixOnly{}
 			urgent := false
 			m.cfg().AgentsMaySetUrgent = &urgent
 			m.cfg().Repos = []config.Repo{{Name: "app"}, {Name: "lib"}, {Name: "off", Debt: config.Debt{Enabled: &off}}}
@@ -359,6 +363,33 @@ func TestAnAgentIsToldOfTheDebtLogsOfItsOwnRepos(t *testing.T) {
 			assert.Contains(t, ws.Briefing, "Record debt you notice and leave unfixed only in "+tc.want+".")
 		})
 	}
+}
+
+// prefixOnly is Worktrees for a test that only renders a briefing: any other
+// call panics.
+type prefixOnly struct{ Worktrees }
+
+func (prefixOnly) Prefix(_ context.Context, ticket ident.TicketID) (string, error) {
+	return worktree.TicketBranches("", ticket), nil
+}
+
+// failingPrefix can't name a ticket's branches.
+type failingPrefix struct{ Worktrees }
+
+func (failingPrefix) Prefix(context.Context, ident.TicketID) (string, error) {
+	return "", errors.New("the names store is down")
+}
+
+// The briefing tells the agent which branches are its ticket's, so one that
+// can't be named isn't rendered without them.
+func TestAWorkspaceWithoutBranchNamesIsNotBuilt(t *testing.T) {
+	t.Parallel()
+	m := storedAgent(t).mgr()
+	m.opts.Paths = pathstest.Linux(t, t.TempDir(), "/tmp")
+	m.opts.Worktrees = failingPrefix{}
+
+	_, _, err := m.workspace(&workspaceArgs{id: "a9", ticket: &tickets.Ticket{ID: "9", Repos: []string{"app"}}})
+	require.ErrorContains(t, err, "the names store is down")
 }
 
 func TestNoticeChangeDoesNotReopenAFinishedTicketAndNoPRTaskCloses(t *testing.T) {

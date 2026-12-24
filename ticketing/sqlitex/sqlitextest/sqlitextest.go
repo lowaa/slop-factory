@@ -11,11 +11,18 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/ticketing/sqlitex"
 )
+
+// WaitLimit bounds a test's wait for what always comes (an event, a
+// channel closing). It only turns a hang into a failure, never synchronises,
+// so it is far past what a loaded machine needs: a passing test is no slower
+// for it. A timeout the test is about doesn't belong here.
+const WaitLimit = 2 * time.Minute
 
 // Open migrates a fresh database under t.TempDir() and closes it when the
 // test ends. Each of with adjusts the options first, e.g. to set

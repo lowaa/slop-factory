@@ -31,7 +31,7 @@ type Published struct {
 // wip, uncommitted and untracked files (never ignored ones) are committed to
 // the branch checked out first; otherwise they are a reason to keep it.
 //
-// Only branches under the ticket's own prefix are pushed, each to its own
+// Only the ticket's own branches (Names) are pushed, each to its own
 // name, and never forced: a branch an agent named itself could be main, and
 // a remote branch that has gone another way holds work of its own. Branches
 // that landed aren't pushed again, which would bring back ones the merge
@@ -45,7 +45,7 @@ func (m *Manager) Publish(ctx context.Context, ticket ident.TicketID, wt *Worktr
 		return nil, err
 	}
 	out := &Published{}
-	if out.Kept, err = m.askRemote(ctx, op, ticket); err != nil || len(out.Kept) > 0 {
+	if out.Kept, err = m.askRemote(ctx, op, ticket, wt.Repo); err != nil || len(out.Kept) > 0 {
 		return out, err
 	}
 	st, found, err := m.judge(ctx, op, ticket, wt)
@@ -61,7 +61,7 @@ func (m *Manager) Publish(ctx context.Context, ticket ident.TicketID, wt *Worktr
 		return out, nil
 	}
 	if found.has(Uncommitted, Untracked) {
-		if out.Kept, err = m.commitWIP(ctx, op, ticket, st); err != nil || len(out.Kept) > 0 {
+		if out.Kept, err = m.commitWIP(ctx, op, st); err != nil || len(out.Kept) > 0 {
 			return out, err
 		}
 		op.fresh()
@@ -86,15 +86,68 @@ func (m *Manager) Publish(ctx context.Context, ticket ident.TicketID, wt *Worktr
 // askRemote brings what this clone knows of the ticket's branches on the
 // remote up to date, those deleted there included. By what it last saw, a
 // branch since deleted would look saved, and its only copy go with the
-// worktree.
-func (m *Manager) askRemote(ctx context.Context, op *repoOp, ticket ident.TicketID) ([]Reason, error) {
-	prefix := ticketBranchPrefix(ticket)
-	spec := "+" + prefix + "*:refs/remotes/" + remote + "/" + strings.TrimPrefix(prefix, "refs/heads/") + "*"
-	_, err := m.git.Run(ctx, op.repo, "fetch", "--quiet", "--prune", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", remote, spec)
+// worktree. Only the ticket's own are asked for: those under its prefix,
+// and those recorded as its.
+func (m *Manager) askRemote(ctx context.Context, op *repoOp, ticket ident.TicketID, repo string) ([]Reason, error) {
+	names, err := m.branches(ctx, ticket, repo, op.repo)
 	if err != nil {
+		return nil, err
+	}
+	var specs []string
+	if names.Prefix != "" {
+		specs = append(specs, "+refs/heads/"+names.Prefix+"*:refs/remotes/"+remote+"/"+names.Prefix+"*")
+	}
+	recorded, reasons, err := m.recordedSpecs(ctx, op, names)
+	if err != nil || len(reasons) > 0 {
+		return reasons, err
+	}
+	specs = append(specs, recorded...)
+	if len(specs) == 0 {
+		return nil, nil
+	}
+	args := append([]string{"fetch", "--quiet", "--prune", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", remote}, specs...)
+	if _, err := m.git.Run(ctx, op.repo, args...); err != nil {
 		return refusal(ctx, Unpushed, "its remote couldn't be asked which branches it has", err)
 	}
 	return nil, nil
+}
+
+// recordedSpecs are the refspecs fetching the branches cut for the ticket
+// outside its prefix. A branch named in a refspec of its own that the remote
+// lacks fails the fetch, so the remote is asked which it has, and those it
+// hasn't are forgotten here, as a prune would.
+func (m *Manager) recordedSpecs(ctx context.Context, op *repoOp, names *Branches) ([]string, []Reason, error) {
+	var outside []string
+	for _, b := range names.Cut {
+		if !names.under(b) && names.Owns(b) {
+			outside = append(outside, b)
+		}
+	}
+	if len(outside) == 0 {
+		return nil, nil, nil
+	}
+	out, err := m.git.Run(ctx, op.repo, append([]string{"ls-remote", "--heads", remote, "--"}, outside...)...)
+	if err != nil {
+		reasons, err := refusal(ctx, Unpushed, "its remote couldn't be asked which branches it has", err)
+		return nil, reasons, err
+	}
+	have := map[string]bool{}
+	for line := range strings.Lines(out) {
+		if _, ref, ok := strings.Cut(strings.TrimSpace(line), "\t"); ok {
+			have[strings.TrimPrefix(ref, "refs/heads/")] = true
+		}
+	}
+	var specs []string
+	for _, b := range outside {
+		if have[b] {
+			specs = append(specs, "+refs/heads/"+b+":refs/remotes/"+remote+"/"+b)
+			continue
+		}
+		if _, err := m.git.Run(ctx, op.repo, "update-ref", "-d", "refs/remotes/"+remote+"/"+b); err != nil {
+			return nil, nil, err
+		}
+	}
+	return specs, nil, nil
 }
 
 // submoduleWork prints the path of each submodule it is run in that has
@@ -169,13 +222,16 @@ func (f *Findings) beyondPushing(wip bool) []Reason {
 // commitWIP commits everything uncommitted in st's worktree to the ticket
 // branch it is on. The repo's hooks run, as for any commit: one that looks
 // for secrets must have its say before a push.
-func (m *Manager) commitWIP(ctx context.Context, op *repoOp, ticket ident.TicketID, st *state) ([]Reason, error) {
-	if !strings.HasPrefix("refs/heads/"+st.reg.branch, ticketBranchPrefix(ticket)) {
-		on := "a detached HEAD"
+func (m *Manager) commitWIP(ctx context.Context, op *repoOp, st *state) ([]Reason, error) {
+	if !st.names.Owns(st.reg.branch) {
+		on, whose := "a detached HEAD", "which isn't one of the ticket's branches"
 		if st.reg.branch != "" {
 			on = "branch " + st.reg.branch
 		}
-		return []Reason{{Kind: Uncommitted, Detail: "uncommitted work is on " + on + ", which isn't one of the ticket's branches (" + TicketBranches(ticket) + "*)"}}, nil
+		if st.names.Others(st.reg.branch) {
+			whose = "which is another ticket's"
+		}
+		return []Reason{{Kind: Uncommitted, Detail: "uncommitted work is on " + on + ", " + whose}}, nil
 	}
 	for _, args := range [][]string{{"add", "--all"}, {"commit", "--quiet", "-m", wipMessage}} {
 		if _, err := op.inWorktree(ctx, st.path, args...); err != nil {

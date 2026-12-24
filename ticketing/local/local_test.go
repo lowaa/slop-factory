@@ -14,6 +14,7 @@ import (
 	"github.com/lowaa/slop-factory/ticketing/conformance"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/local"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex/sqlitextest"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
@@ -68,6 +69,7 @@ func TestConformance(t *testing.T) {
 	conformance.Run(t, newConformanceBackend)
 	conformance.RunSharing(t, newConformanceBackend)
 	conformance.RunReleases(t, newConformanceBackend)
+	conformance.RunStores(t, newConformanceBackend)
 }
 
 // machineBackend opens local systems through a machine view, the way a
@@ -241,7 +243,7 @@ func TestCloseStopsARunningFeed(t *testing.T) {
 	// own timeout; the wait is on the channel closing.
 	select {
 	case <-closed:
-	case <-time.After(20 * time.Second):
+	case <-time.After(sqlitextest.WaitLimit):
 		require.FailNow(t, "Close left the feed's events channel open")
 	}
 }

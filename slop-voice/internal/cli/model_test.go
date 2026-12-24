@@ -50,7 +50,7 @@ func newShop(t *testing.T) *shop {
 	)
 	cat.Presets["basic"] = &config.Preset{Description: "a small set", Models: []string{"ears", "mouth"}}
 	registry := s.engine.Registry()
-	registry[openaispeech.Name] = openaispeech.Adapter()
+	registry[openaispeech.Name] = openaispeech.Adapter(&openaispeech.Options{})
 	s.o = &cli.Options{Registry: registry, Catalogue: cat, Sys: t.TempDir()}
 	s.config = write(t, fmt.Sprintf(wants, "hear"))
 	return s

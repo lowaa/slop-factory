@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/lowaa/slop-factory/harness"
+	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
@@ -129,6 +130,12 @@ func (m *Manager) SpawnAgent(ctx context.Context, t *tickets.Ticket, pool state.
 // Sync is sync: it keeps the ticket's agent in step with it, now.
 func (m *Manager) Sync(ctx context.Context, ticket ident.TicketID) error { return m.sync(ctx, ticket) }
 
+// ReconcilePass runs one periodic reconcile pass now, as the scheduler's
+// ticker does.
+func (m *Manager) ReconcilePass(ctx context.Context) {
+	m.reconcile(ctx, &syncState{pending: map[ident.TicketID]bool{}, failed: map[ident.TicketID]bool{}})
+}
+
 // RecoverWhenStartSettles holds ticket's start place until hold is closed,
 // and asks for agent id, whose harness just died, to be recovered meanwhile:
 // the recovery has to wait for that start (recoverAfter) and runs when it
@@ -248,11 +255,6 @@ func (m *Manager) SpawningFenced() bool {
 // CheckWaitingReviews completes one poll, including any inbox writes.
 func (m *Manager) CheckWaitingReviews(ctx context.Context) { m.checkWaitingReviews(ctx) }
 
-// DeferRowlessForTest runs the rowless-ticket check on the caller's snapshot.
-func (m *Manager) DeferRowlessForTest(rows *teamflow.Rows, t *tickets.Ticket) bool {
-	return m.deferRowless(rows, t)
-}
-
 // ReadWorkflowRowsForTest reads one workflow row snapshot for a test.
 func (m *Manager) ReadWorkflowRowsForTest(ctx context.Context, includeFinished bool) *teamflow.Rows {
 	return m.readWorkflowRows(ctx, includeFinished)
@@ -268,10 +270,25 @@ func (m *Manager) TicketStartedWorkForTest(ctx context.Context, rows *teamflow.R
 	return m.ticketStartedWork(ctx, rows, t)
 }
 
-func AddWorkflowPRsForTest(open map[string]string, wf *tickets.Workflow) { addWorkflowPRs(open, wf) }
+func AddWorkflowPRsForTest(open map[string]string, wf *tickets.Workflow) {
+	addWorkflowPRs(open, wf, nil)
+}
 
 // EmptyTurnAfter is emptyTurnAfter, for a test to move the clock by.
 const EmptyTurnAfter = emptyTurnAfter
 
-// Evaluate runs one scheduler pass for a test.
-func (m *Manager) Evaluate(ctx context.Context) { m.evaluate(ctx) }
+// AdvanceToWithCommentForTest is advanceTo with a closing comment.
+func (m *Manager) AdvanceToWithCommentForTest(ctx context.Context, by ident.Principal, id ident.TicketID, target tickets.Status, comment string) error {
+	_, err := m.advanceTo(ctx, by, id, target, comment)
+	return err
+}
+
+// EndAgentForTest ends a live agent through its actor, as a forced end.
+func (m *Manager) EndAgentForTest(ctx context.Context, id ident.AgentID, reason string) error {
+	a, err := m.opts.State.Agents.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	m.endNow(ctx, a, agentfsm.End{Forced: true, Reason: reason})
+	return nil
+}

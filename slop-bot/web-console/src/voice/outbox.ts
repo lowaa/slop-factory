@@ -1,0 +1,218 @@
+import type { Doubt } from "@slop-factory/voice";
+import { newRequestId } from "../request_id";
+import { isNumber } from "./phrases";
+import { VoiceChatError, type ChatState, type Prompt, type Snapshot } from "./voice_chat";
+
+export type ChatName = Pick<ChatState, "id" | "title">;
+
+// What was said, for the chat that was open when it was.
+export interface Utterance {
+  chat: ChatName;
+  text: string;
+  doubts: Doubt[];
+}
+
+// Why something said isn't sent by itself. doubts: it may have been misheard,
+// or is hard to undo. moved: the page has since moved to another chat.
+// continue: the agent's session is gone. refused: it wasn't sent. unknown: it
+// may have been.
+type Why = "doubts" | "moved" | "continue" | "refused" | "unknown";
+
+export interface Question extends Utterance {
+  key: number;
+  why: Why;
+  // It can be answered by voice. Otherwise only on screen.
+  aloud: boolean;
+  // After a refusal.
+  reason?: VoiceChatError["reason"];
+}
+
+interface Pending extends Utterance {
+  key: number;
+  // The page had moved on before it was written down.
+  stray: boolean;
+  // The user has read the text and wants it sent.
+  read: boolean;
+  // The user has agreed to a new session.
+  continuing: boolean;
+  // As it was sent. While its outcome is unknown, only this may be sent again.
+  prompt?: Prompt;
+  asking?: { why: Why; aloud: boolean; reason?: VoiceChatError["reason"] };
+}
+
+export interface OutboxPorts {
+  selected: () => string | undefined;
+  // fresh: ask the daemon, as what the page knows was out of date.
+  look: (chat: string, fresh: boolean) => Promise<Pick<Snapshot, "chat" | "cursor">>;
+  send: (prompt: Prompt) => Promise<{ message: string }>;
+  delivered: (chat: string, message: string) => void;
+  changed: () => void;
+}
+
+const begun = (cursor: string) => cursor !== "" && cursor !== "0";
+
+// Outbox sends what was said, in the order it was said to each chat, one at a
+// time. What needs the user holds up the rest of that chat's, and waits there
+// for them. Its text is only ever in memory.
+export class Outbox {
+  private readonly ports: OutboxPorts;
+  private readonly lanes = new Map<string, Pending[]>();
+  private readonly busy = new Set<string>();
+  private keys = 0;
+
+  constructor(ports: OutboxPorts) {
+    this.ports = ports;
+  }
+
+  // The open chat's question, or one about what was said to a chat that the
+  // user had left by then.
+  get question(): Question | undefined {
+    const strays = [...this.lanes.values()].find(lane => lane[0].asking && lane.some(({ stray }) => stray));
+    const item = strays?.[0] ?? this.lanes.get(this.ports.selected() ?? "")?.[0];
+    if (!item?.asking) return undefined;
+    const { key, chat, text, doubts, asking } = item;
+    return { key, chat, text, doubts, ...asking };
+  }
+
+  get sending() {
+    return this.busy.has(this.ports.selected() ?? "");
+  }
+
+  // waits reports whether a chat has a question for the user.
+  waits(chat: string) {
+    return !!this.lanes.get(chat)?.[0].asking;
+  }
+
+  // read: the user has seen the text and asked for it to be sent.
+  add(utterance: Utterance, read = false) {
+    const { id } = utterance.chat;
+    const stray = id !== this.ports.selected();
+    const lane = this.lanes.get(id) ?? [];
+    lane.push({ ...utterance, key: ++this.keys, stray, read, continuing: false });
+    this.lanes.set(id, lane);
+    this.advance(id);
+  }
+
+  // answer sends what was asked about, as the user has left it.
+  answer(key: number, text: string) {
+    const item = this.asked(key);
+    if (!item || !text.trim()) return;
+    if (item.asking!.why === "continue") item.continuing = true;
+    if (item.asking!.why !== "unknown") item.text = text.trim();
+    item.read = true;
+    item.asking = undefined;
+    this.advance(item.chat.id);
+  }
+
+  // revise keeps what the user has typed, for an answer given by voice.
+  revise(key: number, text: string) {
+    const item = this.asked(key);
+    if (!item || item.asking!.why === "unknown") return;
+    item.text = text;
+    this.ports.changed();
+  }
+
+  // correct puts another number in place of the one in doubt, and asks again:
+  // that one may have been misheard too. It reports whether it could.
+  correct(key: number, id: string): boolean {
+    const item = this.asked(key);
+    const wrong = item?.doubts.filter(doubt => isNumber(doubt.words)) ?? [];
+    if (!item || item.asking!.why !== "doubts" || wrong.length !== 1) return false;
+    // Slop Voice gives the words as they are in the text, with no marks but
+    // those inside a number.
+    const literal = wrong[0].words.replaceAll(".", String.raw`\.`);
+    const at = new RegExp(`(?<![\\p{L}\\d#])${literal}(?![\\p{L}\\d])`, "v");
+    if (!at.test(item.text)) return false;
+    const words = wrong[0].words.startsWith("#") ? "#" + id : id;
+    item.text = item.text.replace(at, words);
+    item.doubts = [...item.doubts.filter(doubt => !isNumber(doubt.words)), { words, reason: "corrected" }];
+    this.ports.changed();
+    return true;
+  }
+
+  discard(key: number) {
+    const item = this.asked(key);
+    if (item) this.remove(item);
+  }
+
+  // hush leaves what is being asked to be answered on screen alone.
+  hush() {
+    for (const [{ asking }] of this.lanes.values()) if (asking) asking.aloud = false;
+    this.ports.changed();
+  }
+
+  // stored is a prompt that the chat turns out to have, whatever became of
+  // the answer to it.
+  stored(requestId: string, message: string) {
+    const item = [...this.lanes.values()].flat().find(({ prompt }) => prompt?.requestId === requestId);
+    if (item) this.settle(item, message);
+  }
+
+  private asked(key: number) {
+    for (const [item] of this.lanes.values()) if (item.key === key && item.asking) return item;
+    return undefined;
+  }
+
+  private remove(item: Pending) {
+    const { id } = item.chat;
+    const rest = this.lanes.get(id)?.filter(other => other !== item) ?? [];
+    if (rest.length) this.lanes.set(id, rest);
+    else this.lanes.delete(id);
+    this.advance(id);
+  }
+
+  private advance(chat: string) {
+    const item = this.lanes.get(chat)?.[0];
+    if (item && !item.asking && !this.busy.has(chat)) {
+      const why = item.read ? undefined : item.doubts.length ? "doubts" : item.stray ? "moved" : undefined;
+      if (why) item.asking = { why, aloud: true };
+      else void this.deliver(item);
+    }
+    this.ports.changed();
+  }
+
+  private async deliver(item: Pending) {
+    const { id } = item.chat;
+    this.busy.add(id);
+    const asking = await this.attempt(item);
+    this.busy.delete(id);
+    item.asking = asking && { ...asking, aloud: false };
+    this.advance(id);
+  }
+
+  // attempt returns what to ask the user, if it wasn't sent for certain.
+  private async attempt(item: Pending, fresh = false): Promise<Omit<NonNullable<Pending["asking"]>, "aloud"> | undefined> {
+    try {
+      item.prompt ??= await this.compose(item, fresh);
+      if (!item.prompt) return { why: "continue" };
+      this.settle(item, (await this.ports.send(item.prompt)).message);
+      return undefined;
+    } catch (error) {
+      const { outcome, reason } = error instanceof VoiceChatError ? error : new VoiceChatError("unknown", "unreachable", error);
+      // Nothing was sent if there was nothing yet to send.
+      if (outcome === "unknown" && item.prompt) return { why: "unknown" };
+      item.prompt = undefined;
+      // Such as a turn that ended as this was sent. Look again, once.
+      if (reason === "changed" && !fresh) return this.attempt(item, true);
+      return { why: "refused", reason };
+    }
+  }
+
+  private async compose({ chat, text, continuing }: Pending, fresh: boolean): Promise<Prompt | undefined> {
+    const now = await this.ports.look(chat.id, fresh);
+    const prompt = { chat: chat.id, text, requestId: newRequestId() };
+    const { working, turn, resumable } = now.chat;
+    if (working) {
+      if (!turn) throw new VoiceChatError("refused", "changed");
+      return { ...prompt, action: "queue", turn };
+    }
+    if (resumable || !begun(now.cursor)) return { ...prompt, action: "start" };
+    return continuing ? { ...prompt, action: "continue" } : undefined;
+  }
+
+  private settle(item: Pending, message: string) {
+    if (!this.lanes.get(item.chat.id)?.includes(item)) return;
+    this.ports.delivered(item.chat.id, message);
+    this.remove(item);
+  }
+}

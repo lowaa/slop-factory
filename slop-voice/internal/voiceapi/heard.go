@@ -18,6 +18,7 @@ var (
 	doubtReasons = map[doubt.Reason]pb.DoubtReason{
 		doubt.Unclear:   pb.DoubtReason_DOUBT_REASON_UNCLEAR,
 		doubt.Corrected: pb.DoubtReason_DOUBT_REASON_CORRECTED,
+		doubt.Critical:  pb.DoubtReason_DOUBT_REASON_CRITICAL,
 	}
 )
 
@@ -38,6 +39,7 @@ func (h *heard) Heard(samples int64, all bool) {
 }
 
 func (h *heard) SpeechStarted(utterance int64) {
+	h.c.interruptions.started(utterance)
 	h.c.send(&pb.ConverseResponse{Kind: &pb.ConverseResponse_SpeechStarted{SpeechStarted: &pb.SpeechStarted{Utterance: utterance}}})
 }
 

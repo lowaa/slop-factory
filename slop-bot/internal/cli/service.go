@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	servicekit "github.com/lowaa/go-service-kit"
 	"github.com/spf13/cobra"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
@@ -27,20 +28,20 @@ func (a *app) serviceCmd() *cobra.Command {
 			"and PATH resolved from this shell.",
 	}
 	cmd.AddCommand(a.serviceInstallCmd(), a.serviceUninstallCmd(), a.serviceStatusCmd(),
-		a.serviceActionCmd("start", "Start the installed service", service.Manager.Start),
+		a.serviceActionCmd("start", "Start the installed service", (*service.Manager).Start),
 		a.serviceActionCmd("stop", "Stop the service, ending the agents' sessions; it starts again at the next boot or login",
-			func(m service.Manager, ctx context.Context) error {
+			func(m *service.Manager, ctx context.Context) error {
 				return endingAgents(m, func() error { return m.Stop(ctx) })
 			}),
 		a.serviceActionCmd("restart", "Restart the service on its unit as installed: stop the daemon, then start it",
-			service.Manager.Restart),
+			(*service.Manager).Restart),
 	)
 	return cmd
 }
 
 // serviceManager builds the Manager. binary matters only to install; the
 // other commands pass "".
-func (a *app) serviceManager(cmd *cobra.Command, binary string) (service.Manager, *paths.Paths, error) {
+func (a *app) serviceManager(cmd *cobra.Command, binary string) (*service.Manager, *paths.Paths, error) {
 	p, err := a.paths()
 	if err != nil {
 		return nil, nil, err
@@ -55,7 +56,7 @@ func (a *app) serviceManager(cmd *cobra.Command, binary string) (service.Manager
 
 // newManager builds the Manager over already-resolved paths; logs at warn
 // and above go to logs.
-func (a *app) newManager(p *paths.Paths, binary, configFile string, logs io.Writer) (service.Manager, error) {
+func (a *app) newManager(p *paths.Paths, binary, configFile string, logs io.Writer) (*service.Manager, error) {
 	path, _ := a.deps.Env.Lookup("PATH")
 	return service.New(&service.Options{
 		Paths: p, Home: a.deps.Env.Home, UID: a.deps.Env.UID, RunUser: a.deps.Env.RunUser, OS: a.deps.Env.OS,
@@ -135,14 +136,14 @@ func printInstalled(out io.Writer, p *paths.Paths, res *service.Installed) error
 }
 
 // lingerLine explains the linger state; "" on macOS, which has none.
-func lingerLine(l service.Linger) string {
+func lingerLine(l servicekit.Linger) string {
 	switch l {
-	case service.LingerOff:
+	case servicekit.LingerOff:
 		return "linger: off. systemd stops slop-bot when your last session ends; " +
 			"to keep it running with nobody logged in (a headless box), run: loginctl enable-linger"
-	case service.LingerOn:
+	case servicekit.LingerOn:
 		return "linger: on. slop-bot keeps running with nobody logged in"
-	case service.LingerUnknown:
+	case servicekit.LingerUnknown:
 		return "linger: unknown (loginctl couldn't say). On a headless box, check `loginctl show-user $USER -p Linger`"
 	default:
 		return ""
@@ -173,7 +174,7 @@ func (a *app) serviceUninstallCmd() *cobra.Command {
 				return err
 			}
 			err = endingAgents(m, func() error { return m.Uninstall(cmd.Context()) })
-			if errors.Is(err, service.ErrNotInstalled) {
+			if errors.Is(err, servicekit.ErrNotInstalled) {
 				_, err = fmt.Fprintf(cmd.OutOrStdout(), "the slop-bot service isn't installed (no %s)\n", m.UnitPath())
 				return err
 			}
@@ -193,9 +194,9 @@ func (a *app) serviceUninstallCmd() *cobra.Command {
 // variables needn't agree with. With no runtime dir there, no daemon runs
 // to tell; a stop that can't leave the marker otherwise isn't run, as it
 // would leave the agents running unasked.
-func endingAgents(m service.Manager, stop func() error) error {
+func endingAgents(m *service.Manager, stop func() error) error {
 	p, err := service.ServicePaths(m)
-	if errors.Is(err, service.ErrNotInstalled) {
+	if errors.Is(err, servicekit.ErrNotInstalled) {
 		return stop() // nothing runs to end; stop says so
 	}
 	if err != nil {
@@ -214,7 +215,7 @@ func endingAgents(m service.Manager, stop func() error) error {
 
 // serviceActionCmd is start, stop or restart: act takes the method
 // expression.
-func (a *app) serviceActionCmd(use, short string, act func(service.Manager, context.Context) error) *cobra.Command {
+func (a *app) serviceActionCmd(use, short string, act func(*service.Manager, context.Context) error) *cobra.Command {
 	return &cobra.Command{
 		Use:   use,
 		Short: short,
@@ -225,7 +226,7 @@ func (a *app) serviceActionCmd(use, short string, act func(service.Manager, cont
 				return err
 			}
 			err = act(m, cmd.Context())
-			if errors.Is(err, service.ErrNotInstalled) {
+			if errors.Is(err, servicekit.ErrNotInstalled) {
 				return fmt.Errorf("%w; run `slop-bot service install` first", err)
 			}
 			if err != nil {
@@ -263,7 +264,7 @@ func (a *app) serviceStatusCmd() *cobra.Command {
 				{"enabled", yesNo(st.Enabled)},
 				{"running", fmt.Sprintf("%s (%s)", yesNo(st.Running), st.State)},
 			}
-			if st.Linger != service.LingerNotApplicable {
+			if st.Linger != servicekit.LingerNotApplicable {
 				rows = append(rows, []string{"linger", string(st.Linger)})
 			}
 			return textfmt.Table(cmd.OutOrStdout(), "", rows)

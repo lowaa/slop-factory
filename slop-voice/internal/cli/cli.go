@@ -47,8 +47,8 @@ func Registry(engines string) provider.Registry {
 	// Each has a process of its own, so that no two share a crash.
 	engine := func() *onnx.Engine { return onnx.New(&onnx.Options{Dir: engines}) }
 	return provider.Registry{
-		kokoro.Name:       kokoro.Adapter(engines),
-		openaispeech.Name: openaispeech.Adapter(),
+		kokoro.Name:       kokoro.Adapter(&kokoro.Options{Dir: engines}),
+		openaispeech.Name: openaispeech.Adapter(&openaispeech.Options{}),
 		pisummary.Name:    pisummary.Adapter(&pisummary.Options{}),
 		silero.Name:       silero.Adapter(engine),
 		smartturn.Name:    smartturn.Adapter(engine),

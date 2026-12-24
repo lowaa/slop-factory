@@ -9,6 +9,9 @@ import { useAppearance } from "./theme";
 import { Appearance } from "./appearance";
 import { ChatWorkspace } from "./chat";
 import { ChatMemory } from "./chat_draft";
+import type { VoiceDesk } from "./voice/voice_desk";
+import { useVoiceReady } from "./voice/use_voice";
+import { VoicePage } from "./voice/voice_page";
 import { Watch } from "./watch";
 import { Dashboard } from "./dashboard";
 import { TicketDetail } from "./ticket_detail";
@@ -21,6 +24,7 @@ import { screens, useRoute } from "./routes";
 import { Connected } from "./queries";
 import { Concurrency } from "./concurrency";
 import { DeletionSafety } from "./deletion_safety";
+import { WorkflowDefault } from "./workflow_default";
 import { GitHubWords } from "./github_words";
 import type { GetDashboardResponse as Snapshot } from "../../webapi/gen/slopbot/web/v1/web_pb";
 import "./shell.scss";
@@ -28,6 +32,8 @@ import "./shell.scss";
 interface ShellProps {
   connection: Connection;
   preferences: KeyValueStore;
+  // None where this address has no Slop Voice.
+  voice?: VoiceDesk;
 }
 
 const status = { pending: "Connecting…", connected: "Connected", disconnected: "Disconnected", error: "Connection error" };
@@ -45,6 +51,7 @@ function ServiceSettings({ data }: { data: Snapshot }) {
   return (
     <>
       <Concurrency data={data} />
+      <WorkflowDefault data={data} />
       <DeletionSafety data={data} />
       <GitHubWords data={data} />
       <Retention />
@@ -52,7 +59,7 @@ function ServiceSettings({ data }: { data: Snapshot }) {
   );
 }
 
-function Content({ connection, preferences, memory }: ShellProps & { memory: ChatMemory }) {
+function Content({ connection, preferences, voice, memory }: ShellProps & { memory: ChatMemory }) {
   const { section, scope } = useRoute();
   const appearance = useAppearance(preferences);
   if (scope.agent) return <Watch key={scope.agent} generation={connection.snapshot?.retentionGeneration} agent={scope.agent} active={!!connection.snapshot?.agents.some(a => a.id === scope.agent)} />;
@@ -72,6 +79,7 @@ function Content({ connection, preferences, memory }: ShellProps & { memory: Cha
       </div>
     );
   }
+  if (section.id === "voice" && connection.snapshot) return <VoicePage desk={voice} tickets={connection.snapshot.queue} />;
   if (section.id !== "chat" && connection.snapshot) return <Dashboard data={connection.snapshot} />;
   if (section.id === "chat" && connection.chat) return connection.chat;
   if (connection.snapshot) return <ChatWorkspace memory={memory} data={connection.snapshot} />;
@@ -161,7 +169,8 @@ export function Shell(props: ShellProps) {
   const desktop = !screens.useMatches("mobile", "down");
   const [collapsed, setCollapsed] = useState(false);
   const showMenu = !desktop && menu;
-  const { connection } = props;
+  const { connection, voice } = props;
+  const voiceReady = useVoiceReady(voice?.readiness);
   const [memory] = useState(() => new ChatMemory());
   const lastChat = useLastChat(scope);
   const view = section.id;
@@ -179,7 +188,7 @@ export function Shell(props: ShellProps) {
     <Connected value={connection.state === "connected"}><div className="workspace">
       {connection.exposed && <Exposure />}
       <div className="shell" data-desktop={desktop} ref={root}>
-        <Navigation lastChat={lastChat} connection={connection} current={view} hidden={!desktop && !menu} desktop={desktop}
+        <Navigation lastChat={lastChat} voice={voiceReady} connection={connection} current={view} hidden={!desktop && !menu} desktop={desktop}
           collapsed={collapsed} toggle={() => setCollapsed(!collapsed)} close={close} />
         <main onClickCapture={remember} hidden={showMenu || (!desktop && !!ticket)}>
           <header className="bar">

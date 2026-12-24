@@ -120,6 +120,7 @@ func TestConformance(t *testing.T) {
 	conformance.Run(t, backend)
 	conformance.RunSharing(t, backend)
 	conformance.RunReleases(t, backend)
+	conformance.RunStores(t, backend)
 }
 
 // flaky is a proxy that loses what the server answers, or refuses to carry
@@ -316,6 +317,8 @@ func TestATokenThatIsntThisMachinesIsRefused(t *testing.T) {
 			_, err := s.Create(t.Context(), user, &tickets.NewTicket{Title: "t"})
 			require.ErrorIs(t, err, ErrWrongToken)
 			require.ErrorIs(t, err, tickets.ErrUnreachable, "nobody takes it for the ticket's own state")
+			_, err = s.StoreOf(t.Context(), "1")
+			require.ErrorIs(t, err, ErrWrongToken, "another's store id is never taken for this machine's")
 		})
 	}
 	all := srv.Run("claim", "list")
@@ -416,7 +419,8 @@ func TestTheFeedStartsWithTheServerAway(t *testing.T) {
 	srv.Start()
 	fc.Advance(feedRetry)
 	assert.Equal(t, tk.ID, next(t, s).Ticket)
-	assert.True(t, s.Health().Healthy())
+	// The feed marks itself healthy just after its first event can be read.
+	testwait.Until(t, "the feed to report itself healthy", func() bool { return s.Health().Healthy() })
 }
 
 // A cursor the server doesn't know, given while it was away, doesn't keep

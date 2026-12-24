@@ -190,6 +190,7 @@ func (m *Manager) reconcile(ctx context.Context, s *syncState) {
 	for _, a := range live {
 		s.pending[a.Ticket] = true
 	}
+	m.reconcileWorktreeBranches(ctx)
 	m.syncPending(ctx, s)
 	m.ackFeed(ctx, s)
 }
@@ -310,7 +311,7 @@ func (m *Manager) ticketStartedWork(ctx context.Context, rows *teamflow.Rows, t 
 			// The chart moves a workflow ticket's status with its stage.
 			return false
 		}
-		if rows != nil && m.cfg().Workflow.Enabled {
+		if rows != nil {
 			if wf, err := m.flow.Of(ctx, t.ID); err == nil && wf != nil {
 				return false
 			}
@@ -510,8 +511,13 @@ func (m *Manager) readWorkflowRows(ctx context.Context, includeFinished bool) *t
 	}
 	rows, err := m.flow.ReadRows(ctx, includeFinished)
 	if err != nil {
+		// Keep the last known value: one failed read must not hide the role
+		// pools from the next pass.
 		m.opts.Logger.Debug("agents: reading workflow rows for a pass", "err", err)
 		return &teamflow.Rows{}
+	}
+	if !includeFinished {
+		m.workflowInUse.Store(len(rows.All()) > 0)
 	}
 	return rows
 }
@@ -600,14 +606,14 @@ func (m *Manager) poolFor(ctx context.Context, rows *teamflow.Rows, t *tickets.T
 
 func (m *Manager) workflowPool(ctx context.Context, rows *teamflow.Rows, t *tickets.Ticket) (state.Pool, bool) {
 	if m.flow == nil {
-		return state.PoolNormal, m.cfg().Workflow.Enabled
+		return state.PoolNormal, false
 	}
 	wf, err := m.flow.OfRows(ctx, rows, t.ID)
 	if err != nil {
 		return state.PoolNormal, false
 	}
 	if wf == nil {
-		return state.PoolLead, m.cfg().Workflow.Enabled
+		return state.PoolNormal, false
 	}
 	switch teamflow.AgentRoleFor(wf) {
 	case teamflow.RoleLead:
@@ -676,9 +682,6 @@ func (m *Manager) eligible(ctx context.Context, rows *teamflow.Rows) (ts []*tick
 		return nil, nil
 	}
 	ts = slices.DeleteFunc(ts, func(t *tickets.Ticket) bool {
-		if m.deferRowless(rows, t) {
-			return true
-		}
 		if !m.strandedHere(t, moved[t.ID]) {
 			return !m.isWorkable(ctx, rows, t, moved[t.ID]) || (cordoned && !moved[t.ID])
 		}
@@ -689,26 +692,6 @@ func (m *Manager) eligible(ctx context.Context, rows *teamflow.Rows) (ts []*tick
 	})
 	slices.SortStableFunc(ts, func(a, b *tickets.Ticket) int { return needsRank(a) - needsRank(b) })
 	return ts, moved
-}
-
-// deferRowless skips a ticket a pass saw before its workflow row landed; a
-// ticket still rowless on the next pass is a legacy ticket that becomes an
-// epic. A route files the row right after creating the ticket, so reading
-// the gap as an epic would turn the ticket into the wrong kind and pool.
-func (m *Manager) deferRowless(rows *teamflow.Rows, t *tickets.Ticket) bool {
-	if rows == nil || !m.cfg().Workflow.Enabled || m.flow == nil {
-		return false
-	}
-	if rows.Of(t.ID) != nil {
-		m.workflowWaits.Delete(t.ID)
-		return false
-	}
-	if _, seen := m.workflowWaits.LoadOrStore(t.ID, struct{}{}); !seen {
-		m.Kick()
-		return true
-	}
-	m.workflowWaits.Delete(t.ID)
-	return false
 }
 
 // ticketAgents is what the scheduler asks of the agents tickets have had
@@ -798,29 +781,38 @@ func (m *Manager) moved(ctx context.Context, rows *teamflow.Rows, ts []*tickets.
 	return moved, err
 }
 
-// workable reports whether t, as read, is work for an agent on this
-// machine: being prepared, open and unblocked, or moved mid-work (a moved
-// ticket's blockers are its new agent's to hear of, as its old one's
+// blockedStart reports whether t's blockers would refuse its role's start.
+// Such a start fails, gives back its claim and kicks the scheduler, whose
+// next pass claims and starts it again, for as long as the blocker stands.
+// A rowless ticket is outside the workflow: the default only applies to new
+// tickets, never converting an existing one. One already in progress doesn't
+// move, nor one in discussion, which keeps its status while the workflow moves on.
+func (m *Manager) blockedStart(ctx context.Context, rows *teamflow.Rows, t *tickets.Ticket) bool {
+	if m.flow == nil || len(t.BlockedBy) == 0 || t.Status == tickets.StatusInProgress || t.Status == tickets.StatusDiscussion {
+		return false
+	}
+	wf, err := m.flow.OfRows(ctx, rows, t.ID)
+	if err != nil {
+		return false
+	}
+	if wf == nil {
+		return false
+	}
+	_, starts := startWorkflowEvent(wf, teamflow.AgentRoleFor(wf), "").(tickets.WorkflowStartWork)
+	return starts
+}
+
 // isWorkable is workable plus workflow exceptions: a submitted review
 // hand-off may start its reviewer while the ticket is still blocked, because
 // blockers gate the implementation/merge, not a second pair of eyes; and a
 // task review whose reviewer ended without recording a verdict is workable
-// again so the scheduler starts a fresh reviewer. A workflow task waiting in
-// preparing on a blocker must not start an agent or hold a worker slot. An
-// epic waiting on a human is role=lead, so it is untouched here.
-//
-// workable itself requires what this host provides, unless the ticket was
-// moved here, which parked its worktrees on this machine.
-func (m *Manager) blockedWorkflowTask(ctx context.Context, rows *teamflow.Rows, t *tickets.Ticket) bool {
-	if m.flow == nil || t.Status != tickets.StatusPreparing || len(t.BlockedBy) == 0 {
-		return false
-	}
-	wf, err := m.flow.OfRows(ctx, rows, t.ID)
-	return err == nil && wf != nil && wf.Ctx.Kind == tickets.WorkflowTask
-}
-
+// again so the scheduler starts a fresh reviewer. A blocked ticket whose
+// role's start would move it to in_progress (a dev at dev_ready, a lead at
+// lead_intake, epics included) must not start an agent or hold a worker
+// slot: blockers refuse that move, so for now a lead doesn't refine a
+// blocked epic either.
 func (m *Manager) isWorkable(ctx context.Context, rows *teamflow.Rows, t *tickets.Ticket, moved bool) bool {
-	if m.blockedWorkflowTask(ctx, rows, t) {
+	if m.blockedStart(ctx, rows, t) {
 		return false
 	}
 	return m.workable(t, moved) || m.reviewNeedsAgent(ctx, rows, t, moved)
@@ -851,6 +843,11 @@ func (m *Manager) reviewStage(ctx context.Context, rows *teamflow.Rows, t *ticke
 		(wf.Stage == tickets.StageInReview || wf.Stage == tickets.StageReviewing)
 }
 
+// workable reports whether t, as read, is work for an agent on this
+// machine: being prepared, open and unblocked, or moved mid-work (a moved
+// ticket's blockers are its new agent's to hear of). It requires what this
+// host provides, unless the ticket was moved here, which parked its
+// worktrees on this machine.
 func (m *Manager) workable(t *tickets.Ticket, moved bool) bool {
 	switch {
 	case t.Status == tickets.StatusInProgress || t.Status == tickets.StatusDiscussion:
@@ -895,9 +892,10 @@ func (m *Manager) couldStartNew() bool {
 	return false
 }
 
-// rolePools are the team workflow's pools while it is enabled.
+// rolePools are the team workflow's pools while the workflow default is on
+// or a pass has seen workflow rows.
 func (m *Manager) rolePools() []state.Pool {
-	if !m.cfg().Workflow.Enabled {
+	if !m.cfg().Workflow.Enabled && !m.workflowInUse.Load() {
 		return nil
 	}
 	return []state.Pool{state.PoolLead, state.PoolDev, state.PoolReview}
@@ -926,9 +924,6 @@ func (m *Manager) poolLimit(pool state.Pool) int {
 // wait for a slot that can never free.
 func (m *Manager) slotPool(pool state.Pool) state.Pool {
 	if pool == state.PoolUrgent && !m.cfg().UrgentPool() {
-		return state.PoolNormal
-	}
-	if !m.cfg().Workflow.Enabled && (pool == state.PoolLead || pool == state.PoolDev || pool == state.PoolReview) {
 		return state.PoolNormal
 	}
 	return pool

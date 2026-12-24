@@ -37,7 +37,7 @@ func speaking(t *testing.T) *spoken {
 func (s *spoken) start(t *testing.T) {
 	t.Helper()
 	s.run = serve(t, &cli.Options{Registry: provider.Registry{
-		openaispeech.Name: openaispeech.Adapter(),
+		openaispeech.Name: openaispeech.Adapter(&openaispeech.Options{}),
 		pisummary.Name:    pisummary.Adapter(&pisummary.Options{Binary: pitest.Binary(t, "", "")}),
 	}}, fmt.Sprintf(`
 log_level: debug
@@ -113,6 +113,9 @@ func TestARepliesSummaryIsSpoken(t *testing.T) {
 	assert.Equal(t, pb.PlaybackEndReason_PLAYBACK_END_REASON_FINISHED, ended.GetReason())
 	require.Len(t, s.said(), 2)
 	assert.Equal(t, "Approval needed. It wants to push.", s.said()[1])
+	prepared, _ = s.ask(t, &pb.Speak{PlaybackId: "d", Source: &pb.Speak_Announcement{Announcement: &pb.AnnouncementSource{Text: "Now in Release planning."}}})
+	assert.Equal(t, pb.SpeechClass_SPEECH_CLASS_ANNOUNCEMENT, prepared.GetSpeechClass())
+	assert.Equal(t, "Now in Release planning.", s.said()[2])
 	assert.Len(t, s.local.Requests(), 1, "only the reply needed a model")
 	s.end(t)
 }

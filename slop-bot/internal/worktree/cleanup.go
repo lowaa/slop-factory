@@ -63,8 +63,8 @@ type CleanupResult struct {
 	Err error
 }
 
-// Cleanup removes ticket's worktrees and their local slop-bot/t<ticket>/*
-// branches at the end of the ticket, keeping any that would lose work:
+// Cleanup removes ticket's worktrees and their local branches (Names: those
+// recorded as its, and those under its prefix) at the end of the ticket, keeping any that would lose work:
 //   - a worktree with uncommitted changes or untracked files;
 //   - a ticket branch, the checked-out branch (whatever its name) or a
 //     detached HEAD, with commits that are on no remote
@@ -408,7 +408,9 @@ type state struct {
 	path    string
 	reg     *registration
 	present bool
-	// branches are the ticket's branches in the repo.
+	// names is what is known of the ticket's branches in the repo, and
+	// branches those of them the clone has.
+	names    *Branches
 	branches []branchRef
 }
 
@@ -439,25 +441,15 @@ func (m *Manager) inspect(ctx context.Context, op *repoOp, ticket ident.TicketID
 		return nil, fmt.Errorf("worktree: %w: %s isn't a worktree of %s", ErrCollision, st.path, wt.RepoPath)
 	}
 	if rescue && st.reg != nil && !st.present && st.reg.detached {
-		if err := m.rescue(ctx, wt.RepoPath, ticket, st.reg.head); err != nil {
+		if err := m.rescue(ctx, wt.Repo, wt.RepoPath, ticket, st.reg.head); err != nil {
 			return nil, err
 		}
 	}
-	out, err := m.git.Run(ctx, wt.RepoPath, "for-each-ref",
-		"--format=%(objectname) %(refname) %(symref)", ticketBranchPrefix(ticket))
-	if err != nil {
+	if st.names, err = m.branches(ctx, ticket, wt.Repo, wt.RepoPath); err != nil {
 		return nil, err
 	}
-	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
-		fields := strings.Fields(line)
-		switch {
-		case len(fields) == 3:
-			// A symref under the ticket's prefix isn't a branch slop-bot cut,
-			// and deleting through it would delete its target.
-			m.logger.Warn("ignoring a symbolic ref among a ticket's branches", "ref", fields[1], "target", fields[2])
-		case len(fields) == 2:
-			st.branches = append(st.branches, branchRef{ref: fields[1], oid: fields[0]})
-		}
+	if st.branches, err = m.ticketBranches(ctx, wt.RepoPath, st.names); err != nil {
+		return nil, err
 	}
 	return st, nil
 }
@@ -548,7 +540,7 @@ func branchTip(name, oid string) *tip { return &tip{oid: oid, branch: name, what
 
 // checkedOutTip is what the worktree has checked out, if nothing in
 // st.branches already covers it: a detached HEAD, or a branch an agent named
-// itself (outside slop-bot/t<ticket>/), which Cleanup leaves in the repo but
+// itself (none of the ticket's, as Names has them), which Cleanup leaves in the repo but
 // whose unpushed commits the user should still hear about. A deleted
 // worktree's detached HEAD counts until a branch holds it: Cleanup saves it
 // to one (rescue), and Check, which changes nothing, counts it as is.
@@ -688,4 +680,47 @@ func orNone(s string) string {
 		return "no reason given"
 	}
 	return s
+}
+
+// ticketBranches are the clone's branches the ticket owns (Branches.Owns):
+// those under its prefix, and those cut for it that exist, sorted by ref.
+// One its worktree was only seen on may be another ticket's, and isn't
+// among them.
+func (m *Manager) ticketBranches(ctx context.Context, repoPath string, names *Branches) ([]branchRef, error) {
+	args := []string{"for-each-ref", "--format=%(objectname) %(refname) %(symref)"}
+	if names.Prefix != "" {
+		args = append(args, "refs/heads/"+names.Prefix)
+	}
+	for _, b := range names.Cut {
+		if !names.Owns(b) {
+			m.logger.Warn("keeping a branch recorded as cut for this ticket that another ticket has as cut too",
+				"repo", repoPath, "branch", b)
+			continue
+		}
+		args = append(args, "refs/heads/"+b)
+	}
+	if len(args) == 2 {
+		// for-each-ref with no pattern lists every ref.
+		return nil, nil
+	}
+	out, err := m.git.Run(ctx, repoPath, args...)
+	if err != nil {
+		return nil, err
+	}
+	var refs []branchRef
+	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+		fields := strings.Fields(line)
+		switch {
+		case len(fields) == 3:
+			// A symref among a ticket's branches isn't a branch slop-bot cut,
+			// and deleting through it would delete its target.
+			m.logger.Warn("ignoring a symbolic ref among a ticket's branches", "ref", fields[1], "target", fields[2])
+		case len(fields) == 2 && names.Owns(strings.TrimPrefix(fields[1], "refs/heads/")):
+			// for-each-ref matches a pattern by whole path components, so
+			// refs/heads/feature lists feature/other too: only the exact
+			// branch is the ticket's.
+			refs = append(refs, branchRef{ref: fields[1], oid: fields[0]})
+		}
+	}
+	return refs, nil
 }

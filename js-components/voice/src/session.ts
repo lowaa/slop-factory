@@ -7,6 +7,7 @@ import {
   type Mode,
   type OpenReason,
   type PlaybackEndReason,
+  type Sensitivity,
   type ServerMessage,
   type Speech,
   type SpeechClass,
@@ -44,8 +45,9 @@ export type SessionEvents = {
   // Before any of its audio. Stop the playback if this isn't wanted now.
   // fallback is why the summary failed, or blank: only what must be heard is said.
   onSpeechPrepared?: (e: { playbackId: string; speechClass: SpeechClass; fallback: string }) => void;
-  // finished means heard to the end, not only sent.
-  onPlaybackEnded?: (e: { playbackId: string; reason: PlaybackEndReason; failure: string }) => void;
+  // finished means heard to the end, not only sent. interrupted: the user
+  // talked over it. The device may go on for silentInMs with what it has.
+  onPlaybackEnded?: (e: { playbackId: string; reason: PlaybackEndReason; failure: string; silentInMs: number }) => void;
   // The session has moved to a new stream. Nothing needs doing.
   onRenewed?: () => void;
   // The last event. Release the microphone here.
@@ -77,6 +79,8 @@ export class VoiceSession {
   // An open microphone, and the utterance the server hears in it.
   #open = false;
   #hearing: number | undefined;
+  // Hands-free alone.
+  #sensitivity: Sensitivity = "normal";
   // A dictation has been ended, and the server hasn't said so yet.
   #ending = false;
   readonly #recent = new Recent(OVERLAP_SAMPLES);
@@ -105,14 +109,14 @@ export class VoiceSession {
     if (this.#options.mode !== "push_to_talk") {
       this.#open = true;
       this.#recent.add(samples);
-      this.#current.sendAudio(toBytes(samples));
+      this.#current.sendInput({ kind: "input_audio", pcm: toBytes(samples) });
       return;
     }
     if (this.#speaking === "no") {
       this.#speaking = "yes";
       this.#utterances++;
     }
-    this.#current.sendAudio(toBytes(samples));
+    this.#current.sendInput({ kind: "input_audio", pcm: toBytes(samples) });
   }
 
   // endInput says that the microphone is off: what was being said is
@@ -121,14 +125,14 @@ export class VoiceSession {
     if (this.#open) {
       this.#close();
       this.#ending = this.#options.mode === "dictation" && this.#current !== undefined;
-      this.#current?.send({ kind: "end_of_input" });
+      this.#current?.sendInput({ kind: "end_of_input" });
       return undefined;
     }
     const was = this.#speaking;
     this.#speaking = "no";
     if (was === "no" || !this.#current) return undefined;
     // Of one cut short too: the server ignores the rest of it until this.
-    this.#current.send({ kind: "end_of_input" });
+    this.#current.sendInput({ kind: "end_of_input" });
     if (was === "yes") this.#awaited.set(this.#utterances, this.#current);
     this.#maybeSwitch();
     return was === "yes" ? this.#utterances : undefined;
@@ -148,11 +152,22 @@ export class VoiceSession {
       this.#dropped.add(this.#utterances);
     }
     this.#speaking = "no";
-    this.#current?.send({ kind: "discard_input" });
+    this.#current?.sendInput({ kind: "discard_input" });
     this.#maybeSwitch();
   }
 
-  // speak says what matters of text after whatever is already being said.
+  // setSensitivity is how readily the user is heard over speech.
+  setSensitivity(sensitivity: Sensitivity) {
+    this.#sensitivity = sensitivity;
+    for (const link of [this.#current, this.#next]) if (link) this.#tellSensitivity(link);
+  }
+
+  #tellSensitivity(link: Link) {
+    if (this.#options.mode === "hands_free") link.send({ kind: "set_sensitivity", sensitivity: this.#sensitivity });
+  }
+
+  // speak says what matters of text after whatever is already being said, and
+  // once the user has finished talking.
   speak(text: string, voice = "", { source = "reply", options = {} }: Partial<Omit<Speech, "text">> = {}): string {
     // Not a UUID: a browser makes those only on a secure page.
     const playbackId = `playback-${++this.#spoken}`;
@@ -161,7 +176,7 @@ export class VoiceSession {
       this.#current.send({ kind: "speak", playbackId, voice, source, text, options });
     } else {
       // Later, as the caller doesn't know the id yet.
-      queueMicrotask(() => this.#options.onPlaybackEnded?.({ playbackId, reason: "failed", failure: "disconnected" }));
+      queueMicrotask(() => this.#options.onPlaybackEnded?.({ playbackId, reason: "failed", failure: "disconnected", silentInMs: 0 }));
     }
     return playbackId;
   }
@@ -191,6 +206,7 @@ export class VoiceSession {
       onMessage: (link, message) => this.#take(link, message),
       onEnd: (link, error) => this.#linkEnded(link, error),
     });
+    if (this.#sensitivity !== "normal") this.#tellSensitivity(this.#next); // which a stream begins with
   }
 
   // safeToSwitch: a stream can't take over an utterance or a playback that
@@ -216,9 +232,9 @@ export class VoiceSession {
     next.before = this.#utterances;
     this.#renewal = setTimeout(() => this.#openNext("renewal"), next.renewAfterMs);
     if (this.#open) {
-      old?.send({ kind: "discard_input" });
+      old?.sendInput({ kind: "discard_input" });
       const recent = this.#recent.samples();
-      if (recent.length) next.sendAudio(toBytes(recent));
+      if (recent.length) next.sendInput({ kind: "input_audio", pcm: toBytes(recent) });
     }
     if (old) {
       this.#draining.add(old);
@@ -289,7 +305,18 @@ export class VoiceSession {
     if (link !== this.#current) return;
     this.#utterances = this.#hearing = utterance;
     this.#awaited.set(utterance, link);
+    if (this.#options.mode === "hands_free") this.#giveWay(link, utterance);
     this.#options.onSpeechStarted?.({ utterance });
+  }
+
+  // giveWay is silent for the user, who may be talking over a playback. That
+  // one is over, and the rest wait.
+  #giveWay(link: Link, utterance: number) {
+    const { player } = this.#options;
+    const playbackId = player.hold();
+    if (playbackId === undefined || !this.#playbacks.has(playbackId)) return;
+    link.send({ kind: "stop_playback", playbackId, over: { utterance: utterance - link.before, silentInMs: player.lagMs } });
+    this.#endPlayback(playbackId, "interrupted");
   }
 
   #turnEnded(utterance: number) {
@@ -303,6 +330,7 @@ export class VoiceSession {
   #heard() {
     this.#hearing = undefined;
     this.#recent.keep(PAUSE_SAMPLES);
+    if (this.#options.mode === "hands_free") this.#options.player.resume();
   }
 
   // settled is done with an utterance, and reports whether it was discarded.
@@ -361,7 +389,7 @@ export class VoiceSession {
   #endPlayback(playbackId: string, reason: PlaybackEndReason, failure = "") {
     this.#playbacks.delete(playbackId);
     this.#options.player.stop(playbackId);
-    this.#options.onPlaybackEnded?.({ playbackId, reason, failure });
+    this.#options.onPlaybackEnded?.({ playbackId, reason, failure, silentInMs: reason === "finished" ? 0 : this.#options.player.lagMs });
     this.#maybeSwitch();
   }
 

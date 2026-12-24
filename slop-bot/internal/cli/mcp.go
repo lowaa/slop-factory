@@ -490,13 +490,14 @@ func mcpTicketTools() []mcpTool {
 		{Name: "ticket_get", Description: "Read one ticket with comments, reviews and workflow state.", InputSchema: toolSchema(map[string]any{
 			"id": prop("string", "ticket id"),
 		}, "id")},
-		{Name: "ticket_create", Description: "File a ticket. A human's ticket becomes a lead intake epic in the team workflow.", InputSchema: toolSchema(map[string]any{
+		{Name: "ticket_create", Description: "File a ticket. A ticket the user files follows the workflow default; an agent's ticket follows the ticket it was filed from.", InputSchema: toolSchema(map[string]any{
 			"title": prop("string", "ticket title"), "body": prop("string", "ticket body"),
 			"repos": strListProp("repo names, primary first"), "assign": prop("boolean", "assign to the bot's user"),
 			"status": prop("string", "initial status"), "auto_merge": prop("boolean", "allow auto merge"),
 			"urgent": prop("boolean", "queue urgently"), "background": prop("boolean", "background priority"),
 			"blocked_on": strListProp("tickets this waits on"), "kind": prop("string", "workflow kind: epic or task"),
-			"parent": prop("string", "parent epic ticket id"),
+			"parent":   prop("string", "parent epic ticket id"),
+			"workflow": prop("boolean", "for the user's ticket, put in the team workflow (true) or keep out (false); omit for workflow.enabled. An agent's ticket follows the ticket it was filed from"),
 		}, "title")},
 		{Name: "ticket_update", Description: "Edit a ticket's fields or status (title/body are locked when a GitHub issue owns them).", InputSchema: toolSchema(map[string]any{
 			"id": prop("string", "ticket id"), "title": prop("string", "new title"), "body": prop("string", "new body"),

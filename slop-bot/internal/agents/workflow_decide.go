@@ -170,22 +170,30 @@ func (m *Manager) closeNoPRTaskIfNoLead(ctx context.Context, id ident.TicketID, 
 // or reviving it. A finished workflow ticket is
 // reopened through the chart first (only a person may reopen one). A ticket
 // outside the workflow falls back to its live agent.
-func (m *Manager) notifyTicketOwner(ctx context.Context, from ident.Principal, id ident.TicketID, msg string, reopen bool) error {
+type ticketNoticeReq struct {
+	from    ident.Principal
+	id      ident.TicketID
+	msg     string
+	reopen  bool
+	answers bool
+}
+
+func (m *Manager) notifyTicketOwner(ctx context.Context, n ticketNoticeReq) error {
 	if m.flow == nil {
-		return m.notifyLiveTicket(ctx, from, id, msg)
+		return m.notifyLiveTicket(ctx, n.from, n.id, n.msg, n.answers)
 	}
-	wf, err := m.flow.Of(ctx, id)
+	wf, err := m.flow.Of(ctx, n.id)
 	if err != nil {
 		return err
 	}
 	if wf == nil {
-		return m.notifyLiveTicket(ctx, from, id, msg)
+		return m.notifyLiveTicket(ctx, n.from, n.id, n.msg, n.answers)
 	}
-	if from.IsUser() && (wf.Stage == tickets.StageDone || wf.Stage == tickets.StageCancelled) {
-		if !reopen {
+	if n.from.IsUser() && (wf.Stage == tickets.StageDone || wf.Stage == tickets.StageCancelled) {
+		if !n.reopen {
 			return nil
 		}
-		reopened, rErr := m.flow.Change(ctx, from, id, &tickets.WorkflowChange{
+		reopened, rErr := m.flow.Change(ctx, n.from, n.id, &tickets.WorkflowChange{
 			Event: tickets.WorkflowReopen{WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorUser}}},
 		})
 		if rErr != nil {
@@ -193,7 +201,7 @@ func (m *Manager) notifyTicketOwner(ctx context.Context, from ident.Principal, i
 		}
 		wf = reopened.Workflow
 	}
-	t, err := m.opts.Tickets.Get(ctx, id)
+	t, err := m.opts.Tickets.Get(ctx, n.id)
 	if err != nil {
 		return err
 	}
@@ -201,10 +209,12 @@ func (m *Manager) notifyTicketOwner(ctx context.Context, from ident.Principal, i
 	if role == "" {
 		role = ownerRole(wf)
 	}
-	return m.notifyOwner(ctx, ownerNote{from: from, ticket: t, wf: wf, role: role, msg: msg})
+	return m.notifyOwner(ctx, ownerNote{
+		from: n.from, ticket: t, wf: wf, role: role, msg: n.msg, answers: n.answers,
+	})
 }
 
-func (m *Manager) notifyLiveTicket(ctx context.Context, from ident.Principal, id ident.TicketID, msg string) error {
+func (m *Manager) notifyLiveTicket(ctx context.Context, from ident.Principal, id ident.TicketID, msg string, answers bool) error {
 	a, err := m.opts.State.Agents.LiveForTicket(ctx, id)
 	if errors.Is(err, state.ErrNotFound) {
 		return nil
@@ -212,8 +222,7 @@ func (m *Manager) notifyLiveTicket(ctx context.Context, from ident.Principal, id
 	if err != nil {
 		return err
 	}
-	_, err = m.Tell(ctx, from, string(a.ID), msg, false)
-	return err
+	return m.deliverLive(ctx, from, a.ID, msg, false, answers)
 }
 
 // NoticeComment delivers a human's ticket comment to the role that owns the
@@ -235,7 +244,7 @@ func (m *Manager) NoticeComment(ctx context.Context, from ident.Principal, id id
 		}
 	}
 	msg := fmt.Sprintf("The user commented on ticket %s:\n\n%s\n\nReply on the ticket with `%s ticket comment %s \"...\"` (do not answer by telling user; that only lands in their inbox).", id, text, m.opts.CLI, id)
-	if err := m.notifyTicketOwner(ctx, from, id, msg, true); err != nil {
+	if err := m.notifyTicketOwner(ctx, ticketNoticeReq{from: from, id: id, msg: msg, reopen: true, answers: true}); err != nil {
 		m.opts.Logger.Warn("agents: delivering a user comment to the owner", "ticket", id, "err", err)
 	}
 }
@@ -263,7 +272,7 @@ func (m *Manager) NoticeChange(ctx context.Context, from ident.Principal, id ide
 		return
 	}
 	msg := fmt.Sprintf("The user changed ticket %s: %s", id, what)
-	if err := m.notifyTicketOwner(ctx, from, id, msg, false); err != nil {
+	if err := m.notifyTicketOwner(ctx, ticketNoticeReq{from: from, id: id, msg: msg}); err != nil {
 		m.opts.Logger.Warn("agents: delivering a user ticket change to the owner", "ticket", id, "err", err)
 	}
 }

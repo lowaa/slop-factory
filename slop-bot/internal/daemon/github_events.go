@@ -109,21 +109,36 @@ func (d *Daemon) githubIssueTicket(ctx context.Context, ev *githubhook.Event) id
 	return id
 }
 
+// workflowPRConcerns reports whether ev is about a PR wf names. One that is
+// an unproven link of the ticket (Reviews.Unproven) doesn't count: a
+// slop-bot from before reported every link it had to the row.
+func (d *Daemon) workflowPRConcerns(ctx context.Context, wf *tickets.Workflow, ev *githubhook.Event) bool {
+	var unproven map[string]bool
+	for _, p := range wf.Ctx.PRs {
+		if !ev.IsPull(p.ID) && (ev.HTMLURL == "" || p.ID != ev.HTMLURL) {
+			continue
+		}
+		if unproven == nil {
+			var err error
+			if unproven, err = d.state.Reviews.Unproven(ctx, wf.Ticket); err != nil {
+				d.opts.Logger.Warn("github: reading a ticket's unproven links", "ticket", wf.Ticket, "err", err)
+				return false
+			}
+		}
+		if !unproven[p.ID] {
+			return true
+		}
+	}
+	return false
+}
+
 // githubWorkflowTickets are the workflow tickets whose pull request, or
 // failing that branch, the event is about.
 func (d *Daemon) githubWorkflowTickets(ctx context.Context, ev *githubhook.Event) []ident.TicketID {
 	rows := d.workflowRows(ctx)
 	var ids []ident.TicketID
 	for _, wf := range rows {
-		concerned := d.reviewConcerns(ctx, wf.Ticket, ev)
-		if !concerned {
-			for _, p := range wf.Ctx.PRs {
-				if ev.IsPull(p.ID) || (ev.HTMLURL != "" && p.ID == ev.HTMLURL) {
-					concerned = true
-					break
-				}
-			}
-		}
+		concerned := d.reviewConcerns(ctx, wf.Ticket, ev) || d.workflowPRConcerns(ctx, wf, ev)
 		if !concerned {
 			continue
 		}
@@ -143,6 +158,11 @@ func (d *Daemon) reviewConcerns(ctx context.Context, id ident.TicketID, ev *gith
 		return false
 	}
 	return slices.ContainsFunc(reviews, func(r state.Review) bool {
+		// One linked before there was evidence may be another slop-bot's
+		// PR, of a ticket of the same number.
+		if !r.Verified {
+			return false
+		}
 		if ev.PRNumber != "" && r.URL != "" {
 			return ev.IsPull(r.URL)
 		}

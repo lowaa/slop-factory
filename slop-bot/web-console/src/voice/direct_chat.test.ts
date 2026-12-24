@@ -11,7 +11,8 @@ afterEach(() => { vi.useRealTimers(); });
 const direct = (service: Partial<ServiceImpl<typeof ChatService>>) =>
   new DirectChat(createClient(ChatService, createRouterTransport(({ service: serve }) => { serve(ChatService, service); })));
 
-const chat = create(ChatSchema, { id: 7n, title: "Seven", scope: { kind: "global" }, live: true, turnId: 9n, queued: [12n] });
+const chat = create(ChatSchema, { id: 7n, title: "Seven", scope: { kind: "global" }, live: true, turnId: 9n, queued: [12n],
+  activity: "2026-01-01T12:00:00Z", settings: { harness: "pi", model: "m", effort: "high", mode: "management", repository: "sample" } });
 const message = (id: bigint, fields: MessageInitShape<typeof ChatMessageSchema> = {}) =>
   create(ChatMessageSchema, { id, role: "assistant", body: "m" + id, turnId: 9n, ...fields });
 const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => message(BigInt(from + i)));
@@ -175,7 +176,29 @@ it("names the turn each prompt starts, and keeps states and pages in plain value
   expect(state).toEqual({
     id: "7", title: "Seven", scope: { kind: "global", target: "" }, archived: false, working: true, turn: "9",
     canSteer: false, queued: ["12"], resumable: false, workspaceUnavailable: false,
+    activity: "2026-01-01T12:00:00Z", settings: { harness: "pi", model: "m", effort: "high", mode: "management" },
   });
   expect(await client.list({ search: "x" })).toEqual({ chats: [state], next: "x-2" });
   expect((await client.list({ page: "x-2" })).next).toBeUndefined();
+});
+
+it("lists one scope's, most recently active first", async () => {
+  const listChats = vi.fn(() => ({}));
+  await direct({ listChats }).list({ recent: true, scope: { kind: "ticket", target: "7" }, size: 100 });
+  expect(listChats).toHaveBeenCalledWith(expect.objectContaining({ recent: true, scope: expect.objectContaining({ kind: "ticket", target: "7" }), pageSize: 100 }), expect.anything());
+});
+
+it("creates a chat, and says whether one may have been made", async () => {
+  const wanted = { requestId: "r", title: "New", scope: { kind: "global", target: "" }, settings: { harness: "pi", model: "", effort: "", mode: "developer" } };
+  const createChat = vi.fn(() => ({ chat }));
+  expect(await direct({ createChat }).create(wanted)).toMatchObject({ id: "7", title: "Seven" });
+  const { scope, settings, ...plain } = wanted;
+  expect(createChat).toHaveBeenCalledWith(expect.objectContaining({
+    ...plain, scope: expect.objectContaining(scope), settings: expect.objectContaining(settings),
+  }), expect.anything());
+  const failing = (code: Code) => direct({ createChat() { throw new ConnectError("no", code); } }).create(wanted);
+  await expect(failing(Code.NotFound)).rejects.toMatchObject({ outcome: "refused", reason: "missing" });
+  await expect(failing(Code.AlreadyExists)).rejects.toMatchObject({ outcome: "refused", reason: "conflict" });
+  await expect(failing(Code.Unavailable)).rejects.toMatchObject({ outcome: "unknown" });
+  await expect(direct({ createChat: () => ({}) }).create(wanted)).rejects.toMatchObject({ outcome: "unknown" });
 });

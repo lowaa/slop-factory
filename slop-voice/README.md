@@ -5,10 +5,9 @@ text into speech, through providers you choose. It also decides what is said
 of an agent's reply, which is seldom the whole of it. It is a single Go
 binary.
 
-It is being built. So far it loads its providers, can change them while it
-runs, carries a conversation's audio to and from a page, and says what matters
-of a reply. It can listen and speak with models on this machine. Console's
-voice controls come next.
+It is being built. It can listen and speak with models on this machine, and
+says what matters of a reply. Console's [Voice page](../slop-bot/docs/web.md#voice)
+uses it while a button is held, or hands-free.
 
 ## Run it
 
@@ -150,7 +149,9 @@ A summary that fails, takes too long or is refused isn't tried again. Then
 They come with each request and are kept nowhere, so one conversation's never
 reach another. Of what an agent writes while it works, only milestones,
 blockers, failures, warnings and questions are said. An approval request is
-said without a model.
+said without a model, and so are a page's own short announcements ("Now in
+Release planning."). Those are cut at 200 characters, and credentials and code
+are left out of them too.
 
 A page is told what kind of thing comes (`SpeechPrepared`) before its audio,
 so it can stop what isn't wanted now. It is also told when a summary failed,
@@ -242,14 +243,49 @@ A page says which as it opens the stream:
 - If detection fails, the page is told that nothing can be heard. It doesn't
   fall back to guessing where a turn ends, or to another provider.
 
+- **The page leaves the microphone's input level alone.** With automatic gain
+  on, a desktop browser moves the system's own level. As a reply played it went
+  down, which made the user 8 dB quieter just when they had to be heard over it,
+  and it stayed there. Left alone, they were as loud throughout, within 3 dB.
+  Speech needs no raising: at -35 dB it is written down as well as at any other
+  level ([accuracy](accuracy/README.md)).
+
+### Talking over a reply
+
+Hands-free, someone may talk while a reply is being said. The page falls silent
+as soon as it hears `speech_started`: it drops what is left of that reply,
+ignores any of it that comes later, and keeps other replies until the user has
+finished. It never cancels an agent's work, which Slop Voice knows nothing of.
+
+While a reply can be heard, and for half a second after, it takes more than
+usual to be taken for the user: what the browser's echo cancellation leaves of
+the reply is speech too, only quieter. The page sets how much more:
+
+| Sensitivity | Louder than | For at least |
+| --- | --- | --- |
+| `off` | never | |
+| `low` | -34 dB | 300 ms |
+| `normal`, the default | -39 dB | 200 ms |
+| `high` | -48 dB | 150 ms |
+
+The log says how long each interruption took, from hearing the user to silence:
+`a reply was talked over silent_after=44ms`. That has one more trip over the
+network in it than the silence took. The aim is under 200 ms. A Bluetooth
+speaker adds its own delay, which nobody can measure from a page.
+[accuracy/README.md](accuracy/README.md#talking-over-a-reply) has what each
+sensitivity lets through.
+
 ### What to ask about
 
 A transcript carries doubts: words to check with the user before acting. They
-are commands that are hard to undo (merge, delete, deploy and so on) and ticket
-or pull request numbers, when the engine wasn't sure it heard them, and a
-number that was corrected while speaking ("234, no, 235"). An engine that doesn't
-say how sure it is counts as not sure, so all of them are marked. The page must
-ask. Slop Voice itself acts on nothing.
+are commands that are hard to undo (merge, delete, deploy and so on) and
+ticket or pull request numbers, when the engine wasn't sure it heard them, and
+a number that was corrected while speaking ("234, no, 235"). So is a bare
+"yes" that wasn't heard clearly, as it may be the answer to a question. An
+engine that doesn't say how sure it is counts as not sure, so all of them are
+marked, except a bare "yes". A number that a hard-to-undo command names is
+marked even when the engine was sure, as it can be sure of a wrong one. The
+page must ask. Slop Voice itself acts on nothing.
 
 ## Kokoro
 

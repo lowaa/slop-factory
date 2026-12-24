@@ -233,7 +233,28 @@ func (a *agent) readSettleFacts(ctx context.Context, e agentfsm.LoadSettleFacts)
 	if errors.Is(err, tickets.ErrUnreachable) && !f.OpenAsks && !f.Pending {
 		return f, err
 	}
+	if err == nil {
+		if pErr := a.addReviewPrompt(ctx, &f); pErr != nil {
+			return f, pErr
+		}
+	}
 	return f, nil
+}
+
+// addReviewPrompt fills in the missing-verdict prompt facts for a reviewer
+// with no open question, pending message or discussion.
+func (a *agent) addReviewPrompt(ctx context.Context, f *agentfsm.SettleFacts) error {
+	if a.pool != state.PoolReview || f.OpenAsks || f.Pending || f.Discussion {
+		return nil
+	}
+	text, count, err := a.deps.host.reviewPrompt(ctx, a.id, a.ticket)
+	if err != nil {
+		return err
+	}
+	if text != "" {
+		f.ReviewPrompt, f.ReviewPrompts, f.ReviewText = true, count, text
+	}
+	return nil
 }
 
 // deliver sends the pending messages to conversation gen: into its running
@@ -286,16 +307,20 @@ func (a *agent) delivered(s *session, out *delivery) {
 	cv, claim := agentfsm.Conv{When: a.now(), Gen: s.gen}, agentfsm.SlotClaim{Claimed: out.claimed}
 	switch out.kind {
 	case deliverySent:
+		a.deliveryRetry.done()
 		a.post(agentfsm.Delivered{Conv: cv, SlotClaim: claim, Turn: out.turn, Nudges: out.nudges, KickOff: out.kickOff})
 		return
 	case deliveryWaiting:
+		a.deliveryRetry.done()
 		a.post(agentfsm.DeliveryWaiting{Conv: cv})
 		return
 	case deliveryHeld:
+		a.deliveryRetry.done()
 		a.deps.logger.Info("agents: holding messages: a person is in the session", "agent", a.id, "err", out.err)
 		a.post(agentfsm.DeliveryHeld{Conv: cv, SlotClaim: claim, Unsubmitted: out.unsubmitted})
 		return
 	case deliveryUnsubmitted:
+		a.deliveryRetry.done()
 		a.deps.logger.Warn("agents: the harness didn't take a message's pointer", "agent", a.id, "err", out.err)
 		a.post(agentfsm.DeliveryUnsubmitted{Conv: cv, SlotClaim: claim, Err: out.err.Error()})
 		return
@@ -305,9 +330,11 @@ func (a *agent) delivered(s *session, out *delivery) {
 	// would have sent is pending still.
 	a.post(agentfsm.DeliveryFailed{Conv: cv, SlotClaim: claim})
 	if out.err != nil {
-		a.deps.logger.Warn("agents: delivering; tried again later", "agent", a.id, "err", out.err)
+		a.deliveryRetry.fail(a.deps.logger, a.deps.clock.Now(), "delivering", a.id, out.err)
 		a.hand(a.pendingOp())
+		return
 	}
+	a.deliveryRetry.done()
 }
 
 // nudge prods an agent that stopped without saying why: counted, and the
@@ -363,19 +390,33 @@ func (a *agent) owedBy(f agentfsm.Effect) []*owed {
 			return d.handOver.releaseOwn(ctx, a.id, e.Holder)
 		}}}
 	case agentfsm.Nudge:
-		// The machine counted it. Logged once queued, so a nudge retried
-		// is logged once.
-		return []*owed{{what: "nudging", do: func(ctx context.Context) error {
-			_, err := a.deps.stores.messages.Enqueue(ctx, &state.NewMessage{
-				From: state.UserParty, To: state.AgentParty(a.id), Kind: state.KindNudge, Body: nudgeText,
-			})
-			if err == nil {
-				d.host.event(ctx, EventNudged, a.id, a.ticket, &api.NudgedPayload{Nudge: e.Count})
-			}
-			return err
-		}, then: a.tellNow}}
+		return a.nudgeOps(e)
 	}
 	return nil
+}
+
+// nudgeOps queues a nudge (or reviewer verdict prompt), recording a reviewer
+// prompt in the shared workflow first so it is capped across hosts/restarts.
+func (a *agent) nudgeOps(e agentfsm.Nudge) []*owed {
+	body := nudgeText
+	if e.Text != "" {
+		body = e.Text
+	}
+	return []*owed{{what: "nudging", do: func(ctx context.Context) error {
+		if e.ReviewCount > 0 {
+			keep, err := a.deps.host.recordReviewPrompt(ctx, a.id, a.ticket, e.ReviewCount)
+			if err != nil || !keep {
+				return err
+			}
+		}
+		_, err := a.deps.stores.messages.Enqueue(ctx, &state.NewMessage{
+			From: state.UserParty, To: state.AgentParty(a.id), Kind: state.KindNudge, Body: body,
+		})
+		if err == nil {
+			a.deps.host.event(ctx, EventNudged, a.id, a.ticket, &api.NudgedPayload{Nudge: e.Count})
+		}
+		return err
+	}, then: a.tellNow}}
 }
 
 // tellNow is the event that delivers what an owed write queued late.

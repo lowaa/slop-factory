@@ -167,6 +167,9 @@ message WhoAmIRequest {}
 message WhoAmIResponse {
   string user = 1;
   string machine = 2;
+  // The server's store id (ident.StoreID), the same for every machine and
+  // for good. A server older than store ids leaves it empty.
+  string store_id = 3;
 }
 
 message GetTicketRequest {
@@ -238,6 +241,7 @@ message CreateTicketRequest {
   repeated string needs = 12;
   repeated string repos = 13;
   repeated string blocked_on = 14;
+  Workflow workflow = 15;
 }
 
 message CreateTicketResponse {
@@ -388,6 +392,8 @@ message WorkflowContext {
   bool no_pr = 10;
   bool merged_without_review = 11;
   repeated string open_children = 12;
+  int32 review_prompts = 13;
+  string review_prompt_agent = 14;
 }
 
 // WorkflowEvent is a plain form of tickets.WorkflowEvent: kind names the
@@ -406,6 +412,7 @@ message WorkflowEvent {
   string head = 11;
   string role = 12;
   string agent = 13;
+  int32 count = 14;
 }
 
 message WorkflowMessage {

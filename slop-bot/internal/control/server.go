@@ -60,11 +60,10 @@ type Server struct {
 
 // RouteInfo is a registered route, as Routes lists it.
 type RouteInfo struct {
-	Procedure       string
-	Method, Pattern string
-	Who             api.Who
-	Stream          bool
-	Unversioned     bool
+	Procedure   string
+	Who         api.Who
+	Stream      bool
+	Unversioned bool
 }
 
 // NewServer makes a server whose routes are added with Handle and
@@ -104,15 +103,6 @@ func (s *Server) request(r *http.Request, route string) *Request {
 	return &Request{Request: r, By: PrincipalFrom(r.Context()), ID: newRequestID(), route: route, daemonVersion: s.version}
 }
 
-// admit is the policy of a route that isn't an RPC, checked before its
-// handler, as newRPCs has it for those that are.
-func (s *Server) admit(req *Request, who api.Who, unversioned bool) error {
-	if err := s.speaks(req, unversioned); err != nil {
-		return err
-	}
-	return allowed(req, who)
-}
-
 // speaks refuses a caller of another API version: its request may mean
 // something else, so none of it is acted on.
 func (s *Server) speaks(req *Request, unversioned bool) error {
@@ -146,6 +136,10 @@ func (s *Server) refusal(req *Request, err error) (*ErrorCode, string) {
 		s.logger.Error("control: request failed", attrs...)
 		return ec, "internal error: the daemon's log has the detail under request " + req.ID
 	}
+	if s.errors.IsQuiet(err) {
+		s.logger.Debug("control: request refused", attrs...)
+		return ec, err.Error()
+	}
 	s.logger.Info("control: request refused", attrs...)
 	return ec, err.Error()
 }
@@ -156,27 +150,20 @@ func (s *Server) streamFailed(r *Request, err error) {
 	s.logger.Warn("control: a stream failed", logx.Route, r.route, logx.RequestID, r.ID, logx.Err, err)
 }
 
-// Handler returns the registered routes as an http.Handler, versioned and
-// ready for another listener (the optional TCP web listener). auth wraps the
-// routes to set the request principal; nil leaves every request as it comes.
-// The routes must all be registered by then.
-func (s *Server) Handler(auth func(http.Handler) http.Handler) http.Handler {
+// Handler answers the control API's requests, authenticating every one with
+// resolver. The routes must all be registered by then.
+func (s *Server) Handler(resolver TokenResolver) http.Handler {
 	s.mount()
-	h := http.Handler(s.mux)
-	if auth != nil {
-		h = auth(h)
-	}
-	return s.versioned(h)
+	return s.versioned(Authenticate(resolver, s.logger, s.mux))
 }
 
 // Start serves on l, authenticating every request with resolver. The routes
 // must all be registered by then.
 func (s *Server) Start(l *Listener, resolver TokenResolver) {
-	s.mount()
 	base, cancel := context.WithCancel(context.Background())
 	s.cancel = cancel
 	s.srv = &http.Server{
-		Handler:           unhurried(s.versioned(Authenticate(resolver, s.logger, s.mux))),
+		Handler:           unhurried(s.Handler(resolver)),
 		ReadHeaderTimeout: 10 * time.Second,
 		ErrorLog:          slog.NewLogLogger(s.logger.Handler(), slog.LevelWarn),
 		BaseContext:       func(net.Listener) context.Context { return base },

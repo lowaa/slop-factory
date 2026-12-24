@@ -51,6 +51,9 @@ message GetCapabilitiesResponse {
   bool healthy = 1;
   // True for every non-loopback bind, regardless of the requesting client.
   bool exposed = 2;
+  // Where this browser finds Slop Voice, for the address it opened this page
+  // at. Blank if the config names none.
+  string voice_address = 3;
 }
 
 // Times are UTC RFC3339 strings. An absent time is unknown.
@@ -88,6 +91,10 @@ message GetDashboardResponse {
   // Whose words written on GitHub are passed to agents: web's list first,
   // then each repo's own.
   repeated GitHubCommentAuthors github_comment_authors = 24;
+  // Whether new tickets the user files without an explicit workflow choice
+  // start in the team workflow, and where the value comes from. An agent's
+  // ticket follows the ticket it was filed from.
+  WorkflowDefault workflow_default = 25;
 }
 
 // TicketsAway is why the tickets can't be read, and since when.
@@ -522,6 +529,16 @@ message DeletionSetting {
   string key = 1;
   bool on = 2;
   string source = 3;
+}
+
+// WorkflowDefault is the team workflow default for new tickets the user files:
+// on, a new user ticket without an explicit choice enters the workflow; an
+// agent's ticket follows the ticket it was filed from. Source is "override"
+// while the Settings page's switch overrides the config file, otherwise
+// "file" or "default".
+message WorkflowDefault {
+  bool on = 1;
+  string source = 2;
 }
 
 // GitHubCommentAuthors is one list of whose words written on GitHub are

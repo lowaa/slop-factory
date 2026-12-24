@@ -38,6 +38,15 @@ type LocalMode interface {
 	LocalMode() bool
 }
 
+// Stores is implemented by a ticketing system that can say which store a
+// ticket is in (ident.StoreID).
+type Stores interface {
+	// StoreOf is the id of the store that issued id. It is "", with no
+	// error, when the system can't say: a slop-tickets server too old to
+	// report one.
+	StoreOf(ctx context.Context, id ident.TicketID) (ident.StoreID, error)
+}
+
 // TicketingSystem is what slop-bot needs from a ticketing system.
 //
 // Every mutating call takes the acting principal: the user, or an agent
@@ -350,6 +359,12 @@ type NewTicket struct {
 	// BlockedOn are blockers added with the ticket, owned by its creator as
 	// if added with AddBlocker. A missing one files nothing.
 	BlockedOn []ident.TicketID
+	// Workflow, when set, files the ticket's team-workflow row in the same
+	// write as the ticket. slop-bot always sets it inside the workflow; a
+	// separate EnsureWorkflow call would leave a window where the scheduler
+	// sees a task before its row exists. Only the user may file an epic; an
+	// agent may file a task under its own ticket.
+	Workflow *Workflow
 }
 
 // TicketChange is an edit; nil fields are left as they are.

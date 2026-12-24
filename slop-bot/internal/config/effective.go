@@ -2,6 +2,8 @@ package config
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -68,6 +70,7 @@ func (e *effective) general() {
 	e.add(KeyDebtEnabled, strconv.FormatBool(*c.Debt.Enabled), "")
 	e.ticketing()
 	e.add("web.enabled", strconv.FormatBool(c.Web.Enabled), "")
+	e.add("web.kanban", strconv.FormatBool(c.Web.kanbanOn()), "")
 	e.webAddresses()
 	e.commentAuthors()
 	e.add("artifacts.max_bytes", strconv.FormatInt(c.Artifacts.MaxBytes, 10), "")
@@ -86,6 +89,15 @@ func (e *effective) webAddresses() {
 	e.add("web.listen", w.Listen, direct)
 	e.add("web.external_origin", w.ExternalOrigin, proxied)
 	e.add("web.allow_direct_access", strconv.FormatBool(w.AllowDirectAccess), "")
+	var voice []string
+	for _, console := range slices.Sorted(maps.Keys(w.Voice)) {
+		voice = append(voice, console+" -> "+w.Voice[console])
+	}
+	note := ""
+	if len(voice) == 0 {
+		note = "Console offers no voice"
+	}
+	e.add("web.voice", strings.Join(voice, ", "), note)
 }
 
 func (e *effective) concurrency() {
@@ -96,10 +108,7 @@ func (e *effective) concurrency() {
 		urgent = "urgent pool off: urgent tickets share the normal pool"
 	}
 	e.add("concurrency.urgent.max_active", strconv.Itoa(c.Concurrency.Urgent.MaxActive), urgent)
-	roleNote := ""
-	if !c.Workflow.Enabled {
-		roleNote = "workflow off: role pools not used"
-	}
+	roleNote := "used by tickets in the team workflow"
 	e.add("concurrency.leads.max_active", strconv.Itoa(c.Concurrency.Leads.MaxActive), roleNote)
 	e.add("concurrency.devs.max_active", strconv.Itoa(c.Concurrency.Devs.MaxActive), roleNote)
 	e.add("concurrency.reviewers.max_active", strconv.Itoa(c.Concurrency.Reviewers.MaxActive), roleNote)
@@ -180,9 +189,9 @@ func (e *effective) ticketing() {
 		e.add("ticketing.url", t.URL, "")
 		e.add("ticketing.token_file", t.TokenFile, "")
 	}
-	for _, key := range DeletionKeys {
-		on := *e.c.deletionField(key)
-		e.add(key, strconv.FormatBool(on), deletionNote(key, on))
+	for _, key := range SwitchKeys {
+		on := *e.c.switchField(key)
+		e.add(key, strconv.FormatBool(on), switchNote(key, on))
 	}
 }
 

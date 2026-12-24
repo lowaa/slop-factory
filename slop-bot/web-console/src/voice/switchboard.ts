@@ -1,0 +1,339 @@
+import type { Doubt } from "@slop-factory/voice";
+import { newRequestId } from "../request_id";
+import type { ChatName, Utterance } from "./outbox";
+import { find, parseAnswer, type Answer, type Command, type Target } from "./phrases";
+import { VoiceChatError, type ChatState, type NewChat, type VoiceChat } from "./voice_chat";
+import { chatName, clip, scopeName, targetName, type TicketTitle } from "./wording";
+
+// What the user is asked about a command. confirm: it may have been misheard.
+// which: several chats go by that name. near: none does, though these are
+// close. none: there is no chat about that yet. unconfirmed: a new chat may
+// or may not have been made.
+export type Ask =
+  | { kind: "confirm"; command: Command; doubts: Doubt[] }
+  | { kind: "which" | "near"; name: string; choices: ChatState[]; more: boolean }
+  | { kind: "none"; target: Subject }
+  | { kind: "unconfirmed"; wanted: NewChat };
+
+type Subject = Exclude<Target, { kind: "name" }>;
+
+export interface CommandQuestion extends Utterance {
+  key: number;
+  aloud: boolean;
+  ask: Ask;
+}
+
+export interface SwitchboardPorts {
+  chats: VoiceChat;
+  // The configured repositories' names.
+  repositories: () => Promise<string[]>;
+  ticket: (id: string) => Promise<TicketTitle>;
+  here: () => ChatState | undefined;
+  before: () => ChatName | undefined;
+  go: (chat: string, created: boolean) => void;
+  showList: () => void;
+  tell: (text: string) => void;
+  // Sends the words to the agent after all.
+  send: (said: Utterance) => void;
+  changed: () => void;
+}
+
+// How many are read out, and how many recent chats a name is looked for in.
+const mostChoices = 3;
+const searched = 200;
+const page = 100;
+
+const failures: Record<VoiceChatError["reason"], string> = {
+  invalid: "Slop-bot didn’t accept that name.",
+  missing: "That ticket doesn’t exist.",
+  busy: "Slop-bot is busy. Try again in a moment.",
+  changed: "This conversation’s settings can’t be used for a new one. Choose others under New conversation.",
+  conflict: "That conversation was already made with another name.",
+  unreachable: "Slop-bot didn’t answer. Check the connection, then try again.",
+};
+
+// Switchboard finds and makes chats, for a tap or for something said. What it
+// finds only opens another chat: nothing here ends a turn.
+export class Switchboard {
+  private readonly ports: SwitchboardPorts;
+  private readonly now: () => Date;
+  private asking?: CommandQuestion;
+  // The one under way. Replaced or dropped, it does nothing more.
+  private job?: object;
+  private keys = 0;
+
+  constructor(ports: SwitchboardPorts, now = () => new Date()) {
+    this.ports = ports;
+    this.now = now;
+  }
+
+  get question() {
+    return this.asking;
+  }
+
+  get busy() {
+    return !!this.job;
+  }
+
+  // reset drops what was asked for in a chat that the user has left.
+  reset() {
+    this.asking = undefined;
+    this.job = undefined;
+    this.ports.changed();
+  }
+
+  hush() {
+    if (this.asking) this.asking = { ...this.asking, aloud: false };
+    this.ports.changed();
+  }
+
+  run(command: Command, said: Utterance) {
+    const { doubts } = said;
+    if (doubts.length && (command.do === "switch" || command.do === "create")) {
+      this.ask(said, { kind: "confirm", command, doubts });
+      return;
+    }
+    this.start(() => this.carryOut(command, said));
+  }
+
+  // create makes a chat like the open one, for a tap.
+  create() {
+    this.start(() => this.make({ do: "create" }, { chat: { id: "", title: "" }, text: "", doubts: [] }));
+  }
+
+  // respond takes an answer given by voice, and reports whether it was one.
+  respond(text: string, unclear: boolean): boolean {
+    const asked = this.asking;
+    if (!asked) return false;
+    const answer = parseAnswer(text);
+    if (answer?.is === "no") this.drop(asked.key);
+    else if (answer?.is === "message") this.asMessage(asked.key);
+    else if (answer?.is === "number") return this.numbered(asked, answer.id);
+    else return !unclear && this.chosen(asked, text, answer);
+    return true;
+  }
+
+  // accept is a tap on the button that says yes.
+  accept(key: number) {
+    const asked = this.asked(key);
+    if (!asked) return;
+    const { ask } = asked;
+    if (ask.kind === "confirm") this.start(() => this.carryOut(ask.command, asked));
+    else if (ask.kind === "none") this.start(() => this.make({ do: "create", for: ask.target }, asked));
+    else if (ask.kind === "unconfirmed") this.start(() => this.request(ask.wanted, asked));
+  }
+
+  pick(key: number, chat: string) {
+    if (this.asked(key)) this.open(chat);
+  }
+
+  drop(key: number) {
+    if (this.asked(key)) this.reset();
+  }
+
+  asMessage(key: number) {
+    const asked = this.asked(key);
+    if (!asked) return;
+    this.reset();
+    this.ports.send(asked);
+  }
+
+  private asked(key: number) {
+    return this.asking?.key === key ? this.asking : undefined;
+  }
+
+  private ask({ chat, text, doubts }: Utterance, ask: Ask) {
+    this.asking = { key: ++this.keys, chat, text, doubts, ask, aloud: ask.kind !== "unconfirmed" };
+    this.job = undefined;
+    this.ports.changed();
+  }
+
+  // A number is another ticket, which is asked about too: it is no more
+  // certain than the first. For chats to choose from it is a part of a name.
+  private numbered(asked: CommandQuestion, id: string) {
+    const { ask } = asked;
+    if (ask.kind === "which" || ask.kind === "near") return this.chosen(asked, id);
+    const ticket: Subject = { kind: "ticket", id };
+    const doubts: Doubt[] = [{ words: id, reason: "corrected" }];
+    if (ask.kind === "none" && ask.target.kind === "ticket") {
+      this.ask(asked, { kind: "confirm", command: { do: "switch", to: ticket }, doubts });
+      return true;
+    }
+    if (ask.kind !== "confirm") return false;
+    const { command } = ask;
+    if (command.do === "switch" && command.to.kind === "ticket") {
+      this.ask(asked, { kind: "confirm", command: { do: "switch", to: ticket }, doubts });
+    } else if (command.do === "create" && command.for?.kind === "ticket") {
+      this.ask(asked, { kind: "confirm", command: { ...command, for: ticket }, doubts });
+    } else return false;
+    return true;
+  }
+
+  private chosen({ key, ask }: CommandQuestion, text: string, answer?: Answer) {
+    if (ask.kind !== "which" && ask.kind !== "near") {
+      if (answer?.is !== "yes") return false;
+      this.accept(key);
+      return true;
+    }
+    const { choices } = ask;
+    let chat: ChatState | undefined;
+    if (answer?.is === "choice") chat = choices.at(answer.at);
+    else if (answer?.is === "yes") chat = choices.length === 1 ? choices[0] : undefined;
+    else {
+      const { clear, found } = find(text, named(choices));
+      if (clear && found.length === 1) chat = found[0].chat;
+    }
+    if (chat) this.open(chat.id);
+    return !!chat;
+  }
+
+  // start does one thing at a time, for as long as the user stays here.
+  private start(work: () => Promise<void>) {
+    const job = {};
+    this.job = job;
+    this.asking = undefined;
+    this.ports.changed();
+    void (async () => {
+      let problem = "";
+      try {
+        await work();
+      } catch (error) {
+        problem = failures[error instanceof VoiceChatError ? error.reason : "unreachable"];
+      }
+      if (this.job !== job) return;
+      this.job = undefined;
+      this.ports.changed();
+      if (problem) this.ports.tell(problem);
+    })();
+  }
+
+  // whileHere drops a finding that comes after the user has moved on.
+  private async whileHere<T>(finding: Promise<T>): Promise<T> {
+    const { job } = this;
+    const found = await finding;
+    if (this.job !== job) throw new Moved();
+    return found;
+  }
+
+  private open(chat: string, created = false) {
+    this.reset();
+    this.ports.go(chat, created);
+  }
+
+  private async carryOut(command: Command, said: Utterance) {
+    const { ports } = this;
+    switch (command.do) {
+      case "switch": return this.look(command.to, said);
+      case "create": return this.make(command, said);
+      case "list": return ports.showList();
+      case "back": {
+        const before = ports.before();
+        if (before) this.open(before.id);
+        else ports.tell("There is no earlier conversation to go back to.");
+        return undefined;
+      }
+      case "which": {
+        const here = ports.here();
+        const { kind, target } = here?.scope ?? {};
+        const ticket = kind === "ticket" ? await this.whileHere(ports.ticket(target!)) : undefined;
+        if (here) ports.tell(`This is ${chatName(here, ticket)}.`);
+      }
+    }
+    return undefined;
+  }
+
+  private async look(to: Target, said: Utterance) {
+    if (to.kind === "ticket") return this.about(to, { kind: "ticket", target: to.id }, said);
+    if (to.kind === "repository") {
+      const repository = await this.repository(to.name);
+      if (repository) return this.about({ kind: "repository", name: repository }, { kind: "repository", target: repository }, said);
+    }
+    return this.called(to.name, said);
+  }
+
+  // about looks for the chats of one ticket or repository.
+  private async about(target: Subject, scope: ChatState["scope"], said: Utterance) {
+    const { chats, next } = await this.whileHere(this.ports.chats.list({ scope, recent: true, size: page }));
+    if (chats.length) {
+      this.offer(targetName(target), chats, said, !!next);
+      return;
+    }
+    if (target.kind === "ticket" && await this.whileHere(this.ports.ticket(target.id)) === "missing") {
+      this.ports.tell(`There is no ticket ${target.id}.`);
+      return;
+    }
+    this.ask(said, { kind: "none", target });
+  }
+
+  private async called(name: string, said: Utterance) {
+    const all: ChatState[] = [];
+    let next: string | undefined;
+    do {
+      // oxlint-disable-next-line no-await-in-loop -- a page names the next
+      const found = await this.whileHere(this.ports.chats.list({ recent: true, size: page, page: next }));
+      all.push(...found.chats);
+      ({ next } = found);
+    } while (next && all.length < searched);
+    const { clear, found } = find(name, named(all));
+    const matches = found.map(({ chat }) => chat);
+    if (clear) this.offer(name, matches, said, false);
+    else this.ask(said, { kind: "near", name, choices: this.others(matches).slice(0, mostChoices), more: false });
+  }
+
+  private others(chats: ChatState[]) {
+    const here = this.ports.here();
+    return chats.filter(({ id }) => id !== here?.id);
+  }
+
+  private offer(name: string, found: ChatState[], said: Utterance, more: boolean) {
+    const others = this.others(found);
+    if (!others.length) this.ports.tell(`You’re already in ${chatName(found[0])}.`);
+    else if (others.length === 1) this.open(others[0].id);
+    else this.ask(said, { kind: "which", name, choices: others.slice(0, mostChoices), more: more || others.length > mostChoices });
+  }
+
+  private async repository(name: string) {
+    const all = await this.whileHere(this.ports.repositories());
+    const { clear, found } = find(name, all.map(title => ({ title })));
+    return clear && found.length === 1 ? found[0].title : undefined;
+  }
+
+  private async make(command: Extract<Command, { do: "create" }>, said: Utterance) {
+    let scope = { kind: "global", target: "" };
+    let title = `Voice chat, ${this.now().toLocaleString(undefined, { day: "numeric", month: "long", hour: "numeric", minute: "2-digit" })}`;
+    if (command.for?.kind === "repository") {
+      const repository = await this.repository(command.for.name);
+      if (!repository) {
+        this.ports.tell(`There is no repository called ${clip(command.for.name)}.`);
+        return;
+      }
+      scope = { kind: "repository", target: repository };
+      title = repository;
+    } else if (command.for) {
+      scope = { kind: "ticket", target: command.for.id };
+      title = scopeName(scope);
+    }
+    const settings = this.ports.here()?.settings;
+    await this.request({ requestId: newRequestId(), title: command.title ?? title, scope, settings }, said);
+  }
+
+  private async request(wanted: NewChat, said: Utterance) {
+    const { job } = this;
+    try {
+      const { id, title } = await this.ports.chats.create(wanted);
+      // Whoever has moved on meanwhile isn't moved again.
+      if (this.job === job) this.open(id, true);
+      else this.ports.tell(`${clip(title)} was made. It’s in the list of conversations.`);
+    } catch (error) {
+      if (this.job !== job) return;
+      const { outcome, reason } = error instanceof VoiceChatError ? error : new VoiceChatError("unknown", "unreachable", error);
+      if (outcome === "unknown") this.ask(said, { kind: "unconfirmed", wanted });
+      else if (reason === "missing" && wanted.scope.kind === "ticket") this.ports.tell(`There is no ticket ${wanted.scope.target}. Nothing was made.`);
+      else throw error;
+    }
+  }
+}
+
+class Moved extends Error {}
+
+const named = (chats: ChatState[]) => chats.map(chat => ({ chat, title: chat.title, also: scopeName(chat.scope) }));

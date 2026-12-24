@@ -41,7 +41,7 @@ func (m *Manager) spawn(ctx context.Context, rows *teamflow.Rows, t *tickets.Tic
 		return
 	}
 	spawnPool := m.poolFor(ctx, rows, t)
-	if m.cfg().Workflow.Enabled {
+	if m.flow != nil {
 		// The row can land between the pass and this spawn; check the pool
 		// against what ticketing says now so a task never starts as a lead.
 		spawnPool = m.poolFor(ctx, nil, t)
@@ -107,6 +107,9 @@ func (m *Manager) spawnAgent(ctx context.Context, rows *teamflow.Rows, t *ticket
 	if err != nil {
 		return err
 	}
+	// The agent has its kick-off, so its first call (a review, which waits
+	// in awaitStart) can come before what follows is done. Nothing here may
+	// wait on the agent's turn, or that call would hold the start up.
 	id := c.id
 	if from != nil {
 		if err := m.storeWrite(func(ctx context.Context) error { return m.opts.State.Agents.HandoverComplete(ctx, id) }); err != nil {
@@ -567,10 +570,14 @@ func (m *Manager) workspace(args *workspaceArgs) (ws *harness.Workspace, notice 
 		return nil, nil, err
 	}
 	cfg := m.cfg()
+	branches, err := m.opts.Worktrees.Prefix(context.Background(), t.ID)
+	if err != nil {
+		return nil, nil, err
+	}
 	parentIssue, parentUnreadable := m.parentForBriefing(args.ctx, t)
 	data := &briefing.Data{
 		Ticket: briefing.Ticket{
-			ID: string(t.ID), Title: t.Title, AutoMerge: t.AutoMerge, Branches: worktree.TicketBranches(t.ID),
+			ID: string(t.ID), Title: t.Title, AutoMerge: t.AutoMerge, Branches: branches,
 			Issue: sharedIssue(t), ParentIssue: parentIssue,
 		},
 		ParentIssueUnreadable: parentUnreadable,

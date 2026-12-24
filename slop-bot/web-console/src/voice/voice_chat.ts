@@ -2,10 +2,25 @@
 // so that a proxy can replace the direct connection. IDs and cursors are
 // opaque strings, which the UI can keep in browser storage.
 
+interface ChatScope {
+  kind: string;
+  target: string;
+}
+
+interface ChatSettings {
+  harness: string;
+  model: string;
+  effort: string;
+  mode: string;
+}
+
 export interface ChatState {
   id: string;
   title: string;
-  scope: { kind: string; target: string };
+  scope: ChatScope;
+  settings: ChatSettings;
+  // When something last came. Only good for telling whether it has changed.
+  activity: string;
   archived: boolean;
   working: boolean;
   // The turn to name when queueing, steering or cancelling.
@@ -40,6 +55,24 @@ export type Prompt = { chat: string; requestId: string; text: string } & (
   { action: "start" | "continue" } | { action: "queue" | "steer"; turn: string }
 );
 
+export interface NewChat {
+  requestId: string;
+  title: string;
+  scope: ChatScope;
+  // The service's own choices without it.
+  settings?: ChatSettings;
+}
+
+export interface ChatQuery {
+  search?: string;
+  page?: string;
+  // The most recently active first, in place of the newest.
+  recent?: boolean;
+  scope?: ChatScope;
+  // At most 100.
+  size?: number;
+}
+
 export type FollowEvent =
   // "live" means every message sent before this connection has been given:
   // those since the last "live" were missed, and any that follow are new.
@@ -50,8 +83,10 @@ export type FollowEvent =
   | ({ kind: "history" } & Snapshot);
 
 export interface VoiceChat {
-  list(query: { search?: string; page?: string }, signal?: AbortSignal): Promise<{ chats: ChatState[]; next?: string }>;
+  list(query: ChatQuery, signal?: AbortSignal): Promise<{ chats: ChatState[]; next?: string }>;
   open(chat: string, signal?: AbortSignal): Promise<Snapshot>;
+  // As with send: after an "unknown" outcome, the same again makes no second.
+  create(chat: NewChat): Promise<ChatState>;
   // Never retried here. After an "unknown" outcome, send the same prompt
   // again unchanged: it is accepted once however often it is sent.
   send(prompt: Prompt): Promise<{ message: string }>;

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
+	servicekit "github.com/lowaa/go-service-kit"
 	"github.com/spf13/cobra"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
@@ -147,7 +148,7 @@ func (a *app) unreachableNote(socket string) string {
 		return ""
 	}
 	svc, err := service.ServicePaths(m)
-	if errors.Is(err, service.ErrNotInstalled) {
+	if errors.Is(err, servicekit.ErrNotInstalled) {
 		return "the slop-bot service isn't installed: `slop-bot install` sets it up, or run `slop-bot daemon` yourself"
 	}
 	if err != nil || svc.Socket() == socket {

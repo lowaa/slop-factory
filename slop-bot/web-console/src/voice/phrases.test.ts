@@ -1,0 +1,86 @@
+import { describe, expect, it } from "vitest";
+import { find, parseAnswer, parseCommand } from "./phrases";
+
+const ticket = (id: string) => ({ kind: "ticket", id });
+const name = (n: string) => ({ kind: "name", name: n });
+
+describe("commands", () => {
+  it.each([
+    ["Switch to the slop voice chat.", { do: "switch", to: name("slop voice") }],
+    ["Please switch to the chat about slop voice", { do: "switch", to: name("slop voice") }],
+    ["Open the chat for ticket 239.", { do: "switch", to: ticket("239") }],
+    ["Go to the ticket #239 chat, please.", { do: "switch", to: ticket("239") }],
+    ["Switch to the conversation for ticket number two three nine", { do: "switch", to: ticket("239") }],
+    ["Open the chat for repository slop-factory", { do: "switch", to: { kind: "repository", name: "slop-factory" } }],
+    ["New chat.", { do: "create" }],
+    ["OK, start a new conversation, please.", { do: "create" }],
+    ["New chat for ticket 239", { do: "create", for: ticket("239") }],
+    ["Create a chat for ticket 239", { do: "create", for: ticket("239") }],
+    ["New chat in the slop factory repo", { do: "create", for: { kind: "repository", name: "slop factory" } }],
+    ["New chat called Release Planning.", { do: "create", title: "Release Planning" }],
+    ["new chat about release planning", { do: "create", title: "Release planning" }],
+    ["New chat for ticket 7 called Loose ends", { do: "create", for: ticket("7"), title: "Loose ends" }],
+    ["Go back to the last chat.", { do: "back" }],
+    ["Switch to the previous conversation", { do: "back" }],
+    ["Which chat is this?", { do: "which" }],
+    ["What conversation am I in?", { do: "which" }],
+    ["Switch chat", { do: "list" }],
+    ["Show me my recent chats", { do: "list" }],
+  ])("%s", (text, want) => { expect(parseCommand(text)).toEqual(want); });
+
+  it.each([
+    "Switch to ticket 239.",
+    "Open a pull request for the chat page.",
+    "Open the chat settings page.",
+    "Fix the new chat button.",
+    "The new chat is broken.",
+    "Start a new chat for ticket 239 and tell it to merge everything that is ready.",
+    "New chat about why the build is slow and what we could do to fix it soon",
+    "Which chat is this ticket about?",
+    "Go back to the plan we had in the last chat and use that.",
+    "Delete the last chat.",
+    "Summarise the last chat for me.",
+    "Yes.",
+    "",
+  ])("leaves the agent: %s", text => { expect(parseCommand(text)).toBeUndefined(); });
+});
+
+describe("answers", () => {
+  it.each([
+    ["Yes.", { is: "yes" }], ["Yes, that's right.", { is: "yes" }], ["Yeah, send it!", { is: "yes" }],
+    ["No.", { is: "no" }], ["No, thanks.", { is: "no" }], ["Never mind", { is: "no" }], ["Don’t send it.", { is: "no" }],
+    ["No, 234.", { is: "number", id: "234" }], ["Ticket 234", { is: "number", id: "234" }],
+    ["Not 230, 234.", { is: "number", id: "234" }], ["I said two three four.", { is: "number", id: "234" }],
+    ["The second one.", { is: "choice", at: 1 }], ["the last", { is: "choice", at: -1 }], ["Option two", { is: "choice", at: 1 }],
+    ["Send it as a message.", { is: "message" }],
+  ])("%s", (text, want) => { expect(parseAnswer(text)).toEqual(want); });
+
+  it.each([
+    ["two hundred and thirty-four", "234"], ["two hundred thirty four", "234"], ["two thirty-four", "234"], ["two oh four", "204"],
+    ["two hundred", "200"], ["twenty one", "21"], ["fourteen", "14"], ["two fourteen", "214"], ["one thousand and five", "1005"],
+    ["twelve hundred and six", "1206"], ["two thousand three hundred and forty", "2340"],
+  ])("knows %s for a number", (text, id) => { expect(parseAnswer(text)).toEqual({ is: "number", id }); });
+
+  it.each([
+    "two hundred and", "hundred", "twenty thirty", "twenty fourteen", "fourteen two", "twenty one two", "two hundred three hundred", "and two", "one thousand thousand",
+  ])("isn't sure what number is: %s", text => { expect(parseAnswer(text)).toBeUndefined(); });
+
+  it.each([
+    "Yes, but use the other branch.", "Yes and no.", "No, 230 or 234.", "230, 234", "Is it?", "Not 230.", "Yesterday", "Don't stop", "No, merge it", "",
+  ])("isn't sure of: %s", text => { expect(parseAnswer(text)).toBeUndefined(); });
+});
+
+describe("names", () => {
+  const all = [{ title: "Slop Voice planning" }, { title: "Slop-Factory review", also: "slop-factory" }, { title: "Café menu" }, { title: "Review" }];
+  const titles = (n: string) => { const { clear, found } = find(n, all); return [clear, ...found.map(({ title }) => title)]; };
+  it.each([
+    ["slop voice", [true, "Slop Voice planning"]],
+    ["voice planning", [true, "Slop Voice planning"]],
+    ["review", [true, "Review"]],
+    ["cafe", [true, "Café menu"]],
+    ["slop", [true, "Slop Voice planning", "Slop-Factory review"]],
+    ["slop voice billing", [false, "Slop Voice planning"]],
+    ["the", [false]],
+    ["accounts", [false]],
+  ])("%s", (said, want) => { expect(titles(said)).toEqual(want); });
+});

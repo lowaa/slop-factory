@@ -324,6 +324,9 @@ type recordingWorktrees struct {
 	head        string
 	ahead       []string
 	describeErr error
+	// describe, when set, answers Describe; otherwise every worktree is on
+	// its ticket's first branch.
+	describe func(*worktree.Worktree) (*worktree.Description, error)
 }
 
 type publishCall struct {
@@ -343,16 +346,34 @@ func (w *recordingWorktrees) Publish(_ context.Context, ticket ident.TicketID, w
 	return &worktree.Published{Pushed: []string{branch}, Remote: []string{branch}}, nil
 }
 
-func (w *recordingWorktrees) Describe(_ context.Context, wt *worktree.Worktree) (*worktree.Description, error) {
+// Prefix names every ticket's branches as before store ids.
+func (*recordingWorktrees) Prefix(_ context.Context, ticket ident.TicketID) (string, error) {
+	return worktree.TicketBranches("", ticket), nil
+}
+
+func (w *recordingWorktrees) Describe(ctx context.Context, wt *worktree.Worktree) (*worktree.Description, error) {
 	w.mu.Lock()
-	defer w.mu.Unlock()
-	if w.describeErr != nil {
-		return nil, w.describeErr
+	describe := w.describe
+	head, ahead, describeErr := w.head, w.ahead, w.describeErr
+	w.mu.Unlock()
+	if describe != nil {
+		return describe(wt)
+	}
+	if describeErr != nil {
+		return nil, describeErr
 	}
 	return &worktree.Description{
 		Branch: "slop-bot/t" + string(wt.Ticket) + "/work", Base: "origin/main",
-		Head: w.head, Ahead: w.ahead, AheadCount: len(w.ahead),
+		Head: head, Ahead: ahead, AheadCount: len(ahead),
 	}, nil
+}
+
+func (w *recordingWorktrees) CurrentBranch(ctx context.Context, wt *worktree.Worktree) (string, error) {
+	d, err := w.Describe(ctx, wt)
+	if err != nil {
+		return "", err
+	}
+	return d.Branch, nil
 }
 
 func (w *recordingWorktrees) Scan(context.Context) ([]*worktree.Worktree, error) {
@@ -379,7 +400,7 @@ func (w *recordingWorktrees) Create(ctx context.Context, ticket ident.TicketID, 
 		if err := os.MkdirAll(p, 0o700); err != nil {
 			return nil, err
 		}
-		out = append(out, &worktree.Worktree{Ticket: ticket, Repo: r, Path: p, Branch: "slop-bot/t" + string(ticket), Primary: r == primary})
+		out = append(out, &worktree.Worktree{Ticket: ticket, Repo: r, Path: p, Branch: "slop-bot/t" + string(ticket) + "/work", Primary: r == primary})
 	}
 	return out, nil
 }
@@ -842,6 +863,8 @@ func (r *racingTickets) Update(ctx context.Context, by ident.Principal, id ident
 }
 
 type fixture struct {
+	// tune, when set, adjusts the options of each manager started after.
+	tune     func(*agents.Options)
 	files    fileinput.Target
 	reviews  agents.Reviews
 	projects agents.Projects
@@ -997,12 +1020,16 @@ func (f *fixture) newManager(h agents.Harnesses) *agents.Manager {
 }
 
 func (f *fixture) options(h agents.Harnesses) *agents.Options {
-	return &agents.Options{
+	o := &agents.Options{
 		Files:             f.files,
 		RequireAssignment: f.cfg.Ticketing.System == config.TicketingGitHub, Config: f.limits, Concurrency: f.limits, Paths: f.paths, State: f.state, Tickets: f.racing, CursorKey: cursorKey, Machine: machine, Harnesses: h,
 		Worktrees: f.wts, User: "ada", Logger: slog.New(slog.NewTextHandler(io.MultiWriter(testWriter{f.t}, f.logs), nil)), Clock: f.clock, CLI: "/usr/bin/slop-bot",
 		Transcripts: store.NewLibrary(h, f.archive), Credentials: f.creds, Reviews: f.reviews, Projects: f.projects,
 	}
+	if f.tune != nil {
+		f.tune(o)
+	}
+	return o
 }
 
 // ctx bounds a step.

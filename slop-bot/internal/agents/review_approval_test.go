@@ -36,7 +36,7 @@ var feedbackSystem = tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.
 // The reviewer read h1; h2 lands; its approve must not cover h2.
 func TestReviewerApprovesUnseenCommit(t *testing.T) {
 	f := newFixture(t, roleCfg)
-	f.reviews = feedbackReviews{[]state.Review{{URL: "https://example.test/pr/1", Head: "h1", State: "open"}}}
+	f.reviews = feedbackReviews{[]state.Review{{URL: "https://example.test/pr/1", Head: "h1", State: "open", Verified: true}}}
 	f.restartWith(nil)
 	ctx := context.Background()
 	tk := f.workflowTask("x")
@@ -70,8 +70,8 @@ func TestReviewerApprovesUnseenCommit(t *testing.T) {
 func TestSubmitHidesSecondPR(t *testing.T) {
 	f := newFixture(t, roleCfg)
 	f.reviews = feedbackReviews{[]state.Review{
-		{URL: "https://example.test/pr/1", Head: "h1", State: "open", Repo: "app"},
-		{URL: "https://example.test/pr/2", Head: "k1", State: "open", Repo: "lib"},
+		{URL: "https://example.test/pr/1", Head: "h1", State: "open", Repo: "app", Verified: true},
+		{URL: "https://example.test/pr/2", Head: "k1", State: "open", Repo: "lib", Verified: true},
 	}}
 	f.restartWith(nil)
 	ctx := context.Background()

@@ -11,6 +11,8 @@ import { executable } from "./fixture.ts";
 
 const host = "desk.example.test";
 export const origin = "https://" + host;
+// Slop Voice, at the same name and another port, as Tailscale Serve has it.
+export const voiceOrigin = origin + ":7440";
 
 function certificate(home: string) {
   const keyFile = join(home, "key.pem");
@@ -45,8 +47,8 @@ function tunnel(upstream: ClientRequest, socket: Duplex, head: Buffer) {
 // Loses the connection to ChatService alone, at a chosen point in a reply.
 class ChatLink {
   down = false;
-  // Set to lose the answer to the next prompt after the daemon gave it.
-  loseReceipt = false;
+  // Set to lose the answer to the next such call after the daemon gave it.
+  loseReceipt?: "SendPrompt" | "CreateChat";
   private cut?: { text: string; done: () => void };
 
   // Cuts the stream that next carries this text, then stays down.
@@ -59,8 +61,8 @@ class ChatLink {
   }
 
   loses(req: IncomingMessage, response: IncomingMessage, res: ServerResponse) {
-    if (!this.loseReceipt || !req.url?.endsWith("/SendPrompt")) return false;
-    this.loseReceipt = false;
+    if (!this.loseReceipt || !req.url?.endsWith("/" + this.loseReceipt)) return false;
+    this.loseReceipt = undefined;
     // Headers first: Chromium itself repeats a request cut before them.
     res.writeHead(response.statusCode!, response.headers).flushHeaders();
     response.on("end", () => res.destroy()).resume();
@@ -80,23 +82,45 @@ class ChatLink {
   }
 }
 
+// Slop Voice needs no sign-in here: a browser doesn't send one with a call to
+// another origin.
+function voiceServer(identity: { key: Buffer; cert: Buffer }, backend: () => string) {
+  const forward = ({ method, url, headers }: IncomingMessage) => request(backend(), { method, path: url, headers });
+  const server = tlsServer(identity, (req, res) => {
+    const upstream = forward(req);
+    upstream.on("response", response => {
+      res.writeHead(response.statusCode!, response.headers);
+      response.pipe(res);
+    });
+    upstream.on("error", () => res.destroy());
+    req.pipe(upstream);
+  });
+  server.on("upgrade", (req, socket, head) => tunnel(forward(req), socket, head));
+  return server;
+}
+
+function signedIn(req: IncomingMessage, backend: string) {
+  // Keep Host and Origin intact. Never pass gateway credentials upstream.
+  const headers = { ...req.headers };
+  delete headers.cookie;
+  delete headers.authorization;
+  return request(backend, { method: req.method, path: req.url, headers });
+}
+
 // direct is a host the browser reaches without the gateway, if any.
 export async function gateway(home: string, backend: string, direct = "") {
   const { key, cert, pin } = certificate(home);
   const session = randomUUID();
   const streams = new Set<ServerResponse>();
   const chat = new ChatLink();
-  const state = { admitted: false, oldWorker: true, offline: false, upgradesDenied: 0, answers: [] as string[] };
+  const state = { admitted: false, oldWorker: true, offline: false, upgradesDenied: 0, answers: [] as string[],
+    // Where Slop Voice listens.
+    voice: "" };
   function admitted(req: IncomingMessage) {
     return req.headers.host === host && req.headers.cookie === "session=" + session;
   }
-  function forward(req: IncomingMessage) {
-    // Keep Host and Origin intact. Never pass gateway credentials upstream.
-    const headers = { ...req.headers };
-    delete headers.cookie;
-    delete headers.authorization;
-    return request(backend, { method: req.method, path: req.url, headers });
-  }
+  const forward = (req: IncomingMessage) => signedIn(req, backend);
+  const voice = voiceServer({ key, cert }, () => state.voice);
   const tls = tlsServer({ key, cert }, (req, res) => {
     if (!admitted(req)) {
       res.writeHead(403).end("gateway denied");
@@ -139,13 +163,14 @@ export async function gateway(home: string, backend: string, direct = "") {
   // addresses go through this boundary, with no DNS or outbound dial.
   const network = createServer((_, res) => res.writeHead(403).end("network denied"));
   network.on("connect", (req, socket, head) => {
-    if (!state.admitted || req.url !== host + ":443") {
+    const server = req.url === host + ":443" ? tls : req.url === new URL(voiceOrigin).host && state.voice ? voice : undefined;
+    if (!state.admitted || !server) {
       socket.end("HTTP/1.1 403 Forbidden\r\n\r\n");
       return;
     }
     socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
     if (head.length) socket.unshift(head);
-    tls.emit("connection", socket);
+    server.emit("connection", socket);
   });
   network.listen(0, "127.0.0.1");
   await once(network, "listening");
@@ -162,6 +187,6 @@ export async function gateway(home: string, backend: string, direct = "") {
       assert.ok(streams.size);
       for (const stream of streams) stream.destroy();
     },
-    close() { network.close(); tls.closeAllConnections(); },
+    close() { network.close(); tls.closeAllConnections(); voice.closeAllConnections(); },
   };
 }

@@ -21,6 +21,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/artifact"
+	"github.com/lowaa/slop-factory/slop-bot/internal/branchnames"
 	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
@@ -44,6 +45,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/sharing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/shutdown"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/backends"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ticketsvc"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript/store"
@@ -128,6 +130,7 @@ type Daemon struct {
 	artifacts  *artifact.Store
 	copies     *fileinput.Copies
 	backend    *backends.Backend
+	names      *branchnames.Service
 	tickets    tickets.TicketingSystem
 	machine    ident.MachineID
 	// live is the config in force: the file's, with the user's runtime
@@ -158,6 +161,9 @@ type Daemon struct {
 	tui      *tuidriver.Sessions
 	// reloads serialises reloads of the config file.
 	reloads sync.Mutex
+	// leadSweeps serialises lead sweeps: two at once could let the older
+	// snapshot's text overwrite the newer sweep's coalesced notice.
+	leadSweeps sync.Mutex
 }
 
 // New checks the daemon's options; nothing opens or starts until Run.
@@ -231,7 +237,13 @@ func (d *Daemon) open(ctx context.Context) error {
 	if d.locks, err = acquireLocks(ctx, &lockOptions{Paths: lockPaths(o.Paths), Wait: o.LockWait, Clock: o.Clock}); err != nil {
 		return err
 	}
+	if err := d.checkLegacyWorkflowBeforeOpen(ctx); err != nil {
+		return err
+	}
 	if d.state, err = state.Open(ctx, &state.Options{Path: o.Paths.StateDB(), Logger: o.Logger, Clock: o.Clock}); err != nil {
+		return err
+	}
+	if err := d.compactLeadSweeps(ctx); err != nil {
 		return err
 	}
 	d.artifacts, err = artifact.Open(ctx, &artifact.Options{Paths: o.Paths, Logger: o.Logger, Clock: o.Clock, Agents: d.state.Agents,
@@ -257,29 +269,128 @@ func (d *Daemon) open(ctx context.Context) error {
 		return err
 	}
 	d.tickets = d.backend.System
-	_, historyErr := os.Stat(o.Paths.ConversationsDB())
-	if o.Config.Web.Enabled || !errors.Is(historyErr, os.ErrNotExist) {
-		if d.history, err = conversation.Open(ctx, o.Paths, o.Clock, o.Logger); err != nil {
-			return err
-		}
+	if err := d.openHistory(ctx); err != nil {
+		return err
 	}
 	if d.web, err = webapi.Listen(ctx, &o.Config.Web, d.tickets, o.Logger); err != nil {
 		return fmt.Errorf("web.listen: %w", err)
 	}
 	d.web.Media.Store = d.artifacts
 	d.generation.Store(new(uuid.NewString()))
-	if d.history != nil {
-		d.cleanup = &retention.Service{Paths: o.Paths, Config: o.Config, Clock: o.Clock, Media: d.artifacts, Changed: func() {
-			d.generation.Store(new(uuid.NewString()))
-			d.history.Changes.Notify()
-		}}
-		if err := d.cleanup.Recover(ctx); err != nil {
-			return err
-		}
-		d.web.Retention.Service = d.cleanup
+	if err := d.openRetention(ctx); err != nil {
+		return err
 	}
 	if d.backend.User != "" {
 		d.user = d.backend.User
+	}
+	return nil
+}
+
+// legacyInspectPaths gives the ticketing paths used for the pre-migration
+// old-workflow check. Local ticketing works on a temporary copy of
+// tickets.db (and its WAL sidecars) so opening the backend for the check
+// cannot migrate or otherwise touch the real file: a refused start leaves
+// both state.db and tickets.db as the old binary left them. Other backends
+// do not open tickets.db.
+func legacyInspectPaths(o *Options) (*paths.Paths, func(), error) {
+	if o.Config.Ticketing.System != config.TicketingLocal {
+		return o.Paths, func() {}, nil
+	}
+	dir, err := os.MkdirTemp("", "slop-bot-legacy-inspect-")
+	if err != nil {
+		return nil, nil, err
+	}
+	cleanup := func() { _ = os.RemoveAll(dir) }
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		if err := copyFileIfExists(o.Paths.TicketsDB()+suffix, filepath.Join(dir, "tickets.db"+suffix)); err != nil {
+			cleanup()
+			return nil, nil, err
+		}
+	}
+	p := *o.Paths
+	p.Data.Path = dir
+	return &p, cleanup, nil
+}
+
+func copyFileIfExists(src, dst string) error {
+	b, err := os.ReadFile(src) // #nosec G304 -- the daemon's own data file
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(dst, b, 0o600) // #nosec G304,G703 -- inside the temporary inspect dir
+}
+
+// openHistory opens the Console's conversations: with the web on, or when
+// there are some from when it was.
+func (d *Daemon) openHistory(ctx context.Context) error {
+	o := d.opts
+	_, err := os.Stat(o.Paths.ConversationsDB())
+	if !o.Config.Web.Enabled && errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	d.history, err = conversation.Open(ctx, o.Paths, o.Clock, o.Logger)
+	return err
+}
+
+// openRetention sets up the clean-up of conversations, and finishes one
+// that was cut short.
+func (d *Daemon) openRetention(ctx context.Context) error {
+	if d.history == nil {
+		return nil
+	}
+	o := d.opts
+	d.cleanup = &retention.Service{Paths: o.Paths, Config: o.Config, Clock: o.Clock, Media: d.artifacts, Changed: func() {
+		d.generation.Store(new(uuid.NewString()))
+		d.history.Changes.Notify()
+	}}
+	if err := d.cleanup.Recover(ctx); err != nil {
+		return err
+	}
+	d.web.Retention.Service = d.cleanup
+	return nil
+}
+
+// checkLegacyWorkflowBeforeOpen refuses an enabled workflow with live old
+// workflow rows before either database is migrated, so a refusal leaves
+// state.db and tickets.db as the previous binary left them. Rows whose
+// tickets are finished or gone are ignored.
+func (d *Daemon) checkLegacyWorkflowBeforeOpen(ctx context.Context) error {
+	o := d.opts
+	if !o.Config.Workflow.Enabled {
+		return nil
+	}
+	ids, err := state.LegacyWorkflowTicketIDs(ctx, o.Paths.StateDB())
+	if err != nil || len(ids) == 0 {
+		return err
+	}
+	inspectPaths, cleanup, err := legacyInspectPaths(o)
+	if err != nil {
+		return fmt.Errorf("slop-bot: preparing to check the old workflow rows: %w", err)
+	}
+	defer cleanup()
+	// Only Get runs on this temporary backend, before state opens; it is
+	// closed before the daemon opens its own. Reads do not depend on the
+	// backend's machine or the GitHub login User, and there are no writes.
+	backend, err := backends.Open(ctx, &backends.Options{
+		Config: o.Config, Paths: inspectPaths, Logger: o.Logger, Clock: o.Clock, User: d.user,
+		PendingWorkflow: func(context.Context, ident.TicketID) (bool, error) { return false, nil },
+	})
+	if err != nil {
+		return fmt.Errorf("slop-bot: opening ticketing to check the old workflow rows: %w", err)
+	}
+	active, checkErr := teamflow.ActiveLegacyRows(ctx, backend.System, ids)
+	closeErr := backend.Close()
+	if checkErr != nil {
+		return fmt.Errorf("slop-bot: checking the old workflow rows against ticketing: %w", checkErr)
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	if len(active) > 0 {
+		return state.LegacyWorkflowError(len(active), o.Paths.StateDB())
 	}
 	return nil
 }
@@ -336,11 +447,7 @@ func (d *Daemon) build(ctx context.Context) (*lifecycle.Group, error) {
 		return nil, err
 	}
 	d.transcripts = store.NewLibrary(harnesses, d.archive)
-	d.reviews = reviews.New(&reviews.Options{
-		Store: d.state.Reviews, Agents: d.state.Agents, Repos: d.live, Git: git,
-		Forges: forges.New(execx.Exec{Timeout: reviews.DefaultTimeout}), Logger: o.Logger, Clock: o.Clock,
-	})
-	wts, err := worktree.NewManager(&worktree.Options{WorkspaceDir: o.Config.WorkspaceDir, Repos: d.live, Git: git, Reviews: d.reviews, Logger: o.Logger})
+	wts, err := d.buildWorktrees(git)
 	if err != nil {
 		return nil, err
 	}
@@ -406,6 +513,7 @@ func (d *Daemon) build(ctx context.Context) (*lifecycle.Group, error) {
 		&agentsComponent{manager: d.agents},
 		d.orphanedSessions(),
 		&lifecycle.Periodic{N: "repo triggers", Every: time.Hour, Clock: o.Clock, Logger: o.Logger, Run: d.triggers.Sweep},
+		&lifecycle.Periodic{N: "review links", Every: time.Hour, Clock: o.Clock, Logger: o.Logger, Run: d.recheckReviewLinks},
 		// Stopped before the agents, which it tells of an issue it made.
 		&lifecycle.Periodic{N: "shared tickets", Every: sharing.SyncEvery, Clock: o.Clock, Logger: o.Logger, Run: d.sharing.Sync},
 		&lifecycle.Periodic{N: "github watch", Every: d.watcher.Tick(), Clock: o.Clock, Logger: o.Logger, Run: d.watcher.Poll, Wake: d.watcher.Wake()},
@@ -414,6 +522,19 @@ func (d *Daemon) build(ctx context.Context) (*lifecycle.Group, error) {
 		d.workflowPoll(),
 		d.leadSweep(),
 	).BoundExits(shutdown.ExitWait, o.Clock), nil
+}
+
+// buildWorktrees wires the branch names, review links and worktrees, which
+// share one record of each ticket's branches.
+func (d *Daemon) buildWorktrees(git *gitx.Git) (*worktree.Manager, error) {
+	o := d.opts
+	stores, _ := d.backend.System.(tickets.Stores)
+	d.names = branchnames.New(&branchnames.Options{Store: d.state.TicketBranches, Stores: stores, Logger: o.Logger})
+	d.reviews = reviews.New(&reviews.Options{
+		Store: d.state.Reviews, Agents: d.state.Agents, Names: d.names, Workflow: d.tickets, Repos: d.live, Git: git,
+		Forges: forges.New(execx.Exec{Timeout: reviews.DefaultTimeout}), Logger: o.Logger, Clock: o.Clock,
+	})
+	return worktree.NewManager(&worktree.Options{WorkspaceDir: o.Config.WorkspaceDir, Repos: d.live, Git: git, Reviews: d.reviews, Names: d.names, Logger: o.Logger})
 }
 
 func (d *Daemon) buildChats(files *fileinput.Target, wts *worktree.Manager, git *gitx.Git) lifecycle.Component {
@@ -451,14 +572,16 @@ func (d *Daemon) wireWeb(o *Options) {
 	d.attachmentsDir = filepath.Join(o.Paths.Data.Path, "attachments")
 	d.server = control.NewServer(&control.ServerOptions{Logger: o.Logger, Errors: ErrorCodes(), Version: version.String()})
 	d.routes()
-	d.web.ControlAPI = newKanbanAPI(d.server)
 	d.web.Legacy = d.legacyWebHandler()
-	d.web.Guard = (&webGuard{token: o.Config.Web.Token, agents: tokenResolver{d.state.Agents}, logger: o.Logger}).serve
+	d.web.Guard = (&webGuard{token: o.Config.Web.Token}).serve
 	d.wireWebhook()
-	d.web.Pages = append(d.web.Pages, webapi.Page{
-		ID: "kanban", Name: "Kanban", Summary: "See every ticket and where it's up to",
-		Path: "/kanban/", Available: legacyUI{uiDir: o.Config.Web.UIDir}.built,
-	})
+	if o.Config.Web.ServesKanban() {
+		d.web.ControlAPI = newKanbanAPI(d.server)
+		d.web.Pages = append(d.web.Pages, webapi.Page{
+			ID: "kanban", Name: "Kanban", Summary: "See every ticket and where it's up to",
+			Path: "/kanban/", Available: newKanbanUI(&o.Config.Web).built,
+		})
+	}
 }
 
 // agentsComponent runs the agent manager. It is a lifecycle.Exiter: a Stop
@@ -498,7 +621,7 @@ func (d *Daemon) routes() {
 	views := &views{svc: svc, reviews: d.state.Reviews, workflow: d.agents.Flow(), githubProjects: githubProjects, machine: d.machine}
 	debts := debt.New(&debt.Options{Store: d.state.Debts, Tickets: ticketStatus{d.tickets}, Config: d.live})
 	tr := &ticketRoutes{svc: svc, views: views, reviews: d.reviews, mover: d.agents, history: d.state.Agents,
-		debt: debts, audits: d.triggers, flow: d.agents.Flow(), workflowSessions: d.state.WorkflowSessions,
+		debt: debts, audits: d.triggers, workflowSessions: d.state.WorkflowSessions,
 		cfg: d.live, notify: d.agents, decider: d.agents, images: d.artifacts, sharing: d.sharing, logger: o.Logger}
 	tr.register(d.server)
 	(&artifactRoutes{store: d.artifacts}).register(d.server)

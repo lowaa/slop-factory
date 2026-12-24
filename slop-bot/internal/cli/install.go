@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	servicekit "github.com/lowaa/go-service-kit"
 	"github.com/spf13/cobra"
 
 	"github.com/lowaa/slop-factory/harness/sessionhost"
@@ -156,7 +157,7 @@ func (a *app) defaultConfig(p *paths.Paths, f *installFlags) ([]byte, error) {
 }
 
 // installService installs the service, recording what it wrote in sum.
-func (a *app) installService(cmd *cobra.Command, p *paths.Paths, binary string, sum *installSummary) (service.Manager, error) {
+func (a *app) installService(cmd *cobra.Command, p *paths.Paths, binary string, sum *installSummary) (*service.Manager, error) {
 	if binary == "" {
 		var err error
 		if binary, err = a.deps.FindBinary(); err != nil {
@@ -304,7 +305,7 @@ func (a *app) uninstall(cmd *cobra.Command, purge, yes bool) error {
 		}
 	}
 	switch err := endingAgents(m, func() error { return m.Uninstall(cmd.Context()) }); {
-	case errors.Is(err, service.ErrNotInstalled):
+	case errors.Is(err, servicekit.ErrNotInstalled):
 		out.printf("the slop-bot service isn't installed (no %s)\n", m.UnitPath())
 	case err != nil:
 		return err
@@ -332,12 +333,12 @@ func (a *app) uninstall(cmd *cobra.Command, purge, yes bool) error {
 
 // confirmPurge lists what purge deletes and has the user confirm it,
 // unless yes.
-func (a *app) confirmPurge(cmd *cobra.Command, out *errWriter, m service.Manager, p *paths.Paths, yes bool) ([]string, error) {
+func (a *app) confirmPurge(cmd *cobra.Command, out *errWriter, m *service.Manager, p *paths.Paths, yes bool) ([]string, error) {
 	targets, err := a.purgeTargets(out, m, p)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := m.ServiceEnv(); errors.Is(err, service.ErrNotInstalled) && a.daemonAnswers(cmd.Context(), p.Socket()) {
+	if _, err := m.ServiceEnv(); errors.Is(err, servicekit.ErrNotInstalled) && a.daemonAnswers(cmd.Context(), p.Socket()) {
 		// No service to stop, so the daemon was started by hand: say so
 		// before asking, rather than after.
 		return nil, fmt.Errorf("a slop-bot daemon is still running at %s; stop it, then purge", p.Socket())
@@ -378,7 +379,7 @@ var errNotConfirmed = errors.New("not confirmed; nothing was deleted and the ser
 // that exist: nothing else under a base is touched. It refuses when the
 // directories might not be the right ones, or would take workspace_dir
 // (with work in progress) with them.
-func (a *app) purgeTargets(out *errWriter, m service.Manager, p *paths.Paths) ([]string, error) {
+func (a *app) purgeTargets(out *errWriter, m *service.Manager, p *paths.Paths) ([]string, error) {
 	// This shell's directories may not be the service's: purge from the
 	// shell that installed it, or the real data stays and another
 	// instance's goes.

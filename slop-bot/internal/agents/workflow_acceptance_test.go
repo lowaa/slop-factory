@@ -5,8 +5,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
+	"github.com/lowaa/slop-factory/harness/testwait"
 	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
 
 	"github.com/stretchr/testify/assert"
@@ -22,14 +22,9 @@ import (
 
 func (f *fixture) workflowEpic(title string) *tickets.Ticket {
 	f.t.Helper()
-	tk, err := f.tickets.Create(context.Background(), ident.UserPrincipal(), &tickets.NewTicket{
+	tk := f.fileInWorkflow(ident.UserPrincipal(), &tickets.NewTicket{
 		Title: title, Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusOpen,
-	})
-	require.NoError(f.t, err)
-	f.importWorkflow(context.Background(), &tickets.Workflow{
-		Ticket: tk.ID, Stage: tickets.StageLeadIntake,
-		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic},
-	})
+	}, &tickets.Workflow{Stage: tickets.StageLeadIntake, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic}})
 	f.mgr.Kick()
 	return tk
 }
@@ -320,11 +315,9 @@ func TestWorkflowDevStartAdvancesPreparingTaskToInProgress(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, roleCfg)
 	ctx := f.ctx()
-	tk, err := f.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{
+	tk := f.fileInWorkflow(ident.UserPrincipal(), &tickets.NewTicket{
 		Title: "Agent task", Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusPreparing,
-	})
-	require.NoError(t, err)
-	f.importWorkflow(ctx, &tickets.Workflow{Ticket: tk.ID, Stage: tickets.StageDevReady, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask}})
+	}, &tickets.Workflow{Stage: tickets.StageDevReady, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask}})
 	f.mgr.Kick()
 	f.await(agents.EventSpawned, heldFor(tk.ID))
 	f.mgr.WaitStarts()
@@ -360,39 +353,93 @@ func TestBlockedWorkflowTaskDoesNotSpawnOrAdvance(t *testing.T) {
 	assert.Equal(t, tickets.StatusInProgress, f.ticket(tk.ID).Status)
 }
 
-// The workflow can be attached to a blocked ticket whose agent is already
-// starting. The start is refused, but nothing in the ticket is wrong: it
-// waits, and starts once it is unblocked.
+// A blocker that arrives while a ticket's agent starts refuses the start's
+// move to in_progress. Nothing in the ticket is wrong: no later pass claims
+// it while it is blocked, and it starts once it is unblocked.
 func TestATicketBlockedAsItStartsWaitsForItsBlocker(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, roleCfg)
 	ctx := f.ctx()
 	user := ident.UserPrincipal()
-	blocker := f.unassigned("blocker")
+	held, late := f.unassigned("held"), f.unassigned("late")
+	// Filed blocked, so no pass can take it before its row is in.
+	tk, err := f.tickets.Create(ctx, user, &tickets.NewTicket{
+		Title: "t", Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusPreparing, BlockedOn: []ident.TicketID{held.ID},
+	})
+	require.NoError(t, err)
+	f.importWorkflow(ctx, &tickets.Workflow{Ticket: tk.ID, Stage: tickets.StageDevReady, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask}})
 	var once sync.Once
 	f.wts.mu.Lock()
 	f.wts.beforeCreate = func(context.Context) error {
 		once.Do(func() {
-			f.importWorkflow(ctx, &tickets.Workflow{Ticket: "2", Stage: tickets.StageDevReady, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask}})
+			_, err := f.tickets.AddBlocker(ctx, user, tk.ID, late.ID)
+			require.NoError(t, err)
 		})
 		return nil
 	}
 	f.wts.mu.Unlock()
-	tk, err := f.tickets.Create(ctx, user, &tickets.NewTicket{
-		Title: "t", Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusPreparing, BlockedOn: []ident.TicketID{blocker.ID},
-	})
+	_, err = f.tickets.RemoveBlocker(ctx, user, tk.ID, held.ID)
 	require.NoError(t, err)
-	require.Equal(t, ident.TicketID("2"), tk.ID)
 	f.await(agents.EventSpawnFailed, heldFor(tk.ID))
+	f.mgr.WaitStarts()
+	// A pass of its own, and any start it began, before looking.
+	f.pass()
 	f.mgr.WaitStarts()
 	assert.Equal(t, tickets.StatusPreparing, f.ticket(tk.ID).Status)
 	assert.Empty(t, f.ticket(tk.ID).ClaimedBy, "another host may start it")
+	assert.Equal(t, 1, f.eventsFor(tk.ID, agents.EventSpawnFailed), "it isn't started again while blocked")
 
-	_, err = f.tickets.RemoveBlocker(ctx, user, tk.ID, blocker.ID)
+	_, err = f.tickets.RemoveBlocker(ctx, user, tk.ID, late.ID)
 	require.NoError(t, err)
 	f.await(agents.EventSpawned, heldFor(tk.ID))
 	f.mgr.WaitStarts()
 	assert.Equal(t, tickets.StatusInProgress, f.ticket(tk.ID).Status)
+}
+
+// A blocked epic's lead would move it to in_progress, which its blockers
+// refuse: it gets no agent and no claim until it is unblocked, and then
+// starts once. Leads don't refine a blocked epic for now.
+func TestABlockedEpicWaitsForItsBlockerThenStartsOnce(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, roleCfg)
+	ctx := f.ctx()
+	user := ident.UserPrincipal()
+	blocker := f.unassigned("blocker")
+	epic, err := f.tickets.Create(ctx, user, &tickets.NewTicket{
+		Title: "epic", Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusPreparing, BlockedOn: []ident.TicketID{blocker.ID},
+	})
+	require.NoError(t, err)
+	f.importWorkflow(ctx, &tickets.Workflow{Ticket: epic.ID, Stage: tickets.StageLeadIntake, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic}})
+	for range 3 {
+		f.pass()
+		f.mgr.WaitStarts()
+	}
+	assert.Empty(t, f.ticket(epic.ID).ClaimedBy, "no claim while blocked")
+	assert.Zero(t, f.eventsFor(epic.ID, agents.EventSpawned)+f.eventsFor(epic.ID, agents.EventSpawnFailed), "no agent while blocked")
+
+	_, err = f.tickets.RemoveBlocker(ctx, user, epic.ID, blocker.ID)
+	require.NoError(t, err)
+	f.await(agents.EventSpawned, heldFor(epic.ID))
+	f.mgr.WaitStarts()
+	f.pass()
+	f.mgr.WaitStarts()
+	assert.Equal(t, 1, f.eventsFor(epic.ID, agents.EventSpawned), "started once")
+	assert.Zero(t, f.eventsFor(epic.ID, agents.EventSpawnFailed))
+	assert.Equal(t, tickets.StatusInProgress, f.ticket(epic.ID).Status)
+}
+
+// eventsFor counts the events of typ on ticket id so far.
+func (f *fixture) eventsFor(id ident.TicketID, typ string) int {
+	f.t.Helper()
+	evs, err := f.state.Events.Recent(context.Background(), 1000, state.EventType(typ))
+	require.NoError(f.t, err)
+	n := 0
+	for i := range evs {
+		if evs[i].Ticket == id {
+			n++
+		}
+	}
+	return n
 }
 
 func TestWorkflowRolesUseTheirConfiguredModels(t *testing.T) {
@@ -453,16 +500,11 @@ func TestADiscussionHeldCancelIsRetriedWhenTheUserResolvesIt(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, roleCfg)
 	ctx := context.Background()
-	tk, err := f.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{
+	tk := f.fileInWorkflow(ident.UserPrincipal(), &tickets.NewTicket{
 		Title: "Discussion cancel", Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusOpen,
-	})
-	require.NoError(t, err)
-	f.importWorkflow(ctx, &tickets.Workflow{
-		Ticket: tk.ID, Stage: tickets.StageDevWorking,
-		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Dev: "dev-1", Lead: "lead-1"},
-	})
+	}, &tickets.Workflow{Stage: tickets.StageDevWorking, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Dev: "dev-1", Lead: "lead-1"}})
 	discussion := tickets.StatusDiscussion
-	_, err = f.tickets.Update(ctx, ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Status: &discussion})
+	_, err := f.tickets.Update(ctx, ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Status: &discussion})
 	require.NoError(t, err)
 	lead := ident.AgentPrincipal("lead-1", tk.ID)
 	_, err = f.mgr.Flow().Change(ctx, lead, tk.ID, &tickets.WorkflowChange{
@@ -478,10 +520,10 @@ func TestADiscussionHeldCancelIsRetriedWhenTheUserResolvesIt(t *testing.T) {
 	open := tickets.StatusOpen
 	_, err = f.tickets.Update(ctx, ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Status: &open})
 	require.NoError(t, err)
-	require.Eventually(t, func() bool {
+	testwait.Until(t, "the held cancel's retry", func() bool {
 		wf, err := f.workflow(ctx, tk.ID)
 		return err == nil && wf.Stage == tickets.StageCancelled
-	}, 30*time.Second, 10*time.Millisecond)
+	})
 }
 
 func TestAPRClosedWhileReviewingReturnsTheTicketToTheDev(t *testing.T) {
@@ -554,14 +596,9 @@ func TestALeadAppointmentIsRecordedOnItsOpenChildren(t *testing.T) {
 	f := newFixture(t, roleCfg)
 	ctx := context.Background()
 	epic := f.workflowEpic("Lead and child")
-	child, err := f.tickets.Create(ctx, ident.AgentPrincipal("lead-x", epic.ID), &tickets.NewTicket{
+	child := f.fileInWorkflow(ident.AgentPrincipal("lead-x", epic.ID), &tickets.NewTicket{
 		Title: "Child task", Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusPreparing,
-	})
-	require.NoError(t, err)
-	f.importWorkflow(ctx, &tickets.Workflow{
-		Ticket: child.ID, Stage: tickets.StageDevReady, Parent: epic.ID, Epic: epic.ID,
-		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask},
-	})
+	}, &tickets.Workflow{Stage: tickets.StageDevReady, Parent: epic.ID, Epic: epic.ID, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask}})
 	f.await(agents.EventSpawned, heldFor(epic.ID))
 	f.mgr.WaitStarts()
 	wf, err := f.workflow(ctx, epic.ID)
@@ -610,14 +647,9 @@ func TestATaskUnderAnEpicHandsApprovalAndMergeToItsLead(t *testing.T) {
 	sLead := f.session()
 	f.user(sLead)
 	lead := f.agentFor(epic.ID)
-	child, err := f.tickets.Create(ctx, ident.AgentPrincipal(lead.ID, epic.ID), &tickets.NewTicket{
+	child := f.fileInWorkflow(ident.AgentPrincipal(lead.ID, epic.ID), &tickets.NewTicket{
 		Title: "Login form", Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusPreparing,
-	})
-	require.NoError(t, err)
-	f.importWorkflow(ctx, &tickets.Workflow{
-		Ticket: child.ID, Stage: tickets.StageDevReady, Parent: epic.ID, Epic: epic.ID,
-		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Lead: lead.ID, Dev: "dev-1"},
-	})
+	}, &tickets.Workflow{Stage: tickets.StageDevReady, Parent: epic.ID, Epic: epic.ID, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Lead: lead.ID, Dev: "dev-1"}})
 	f.mgr.Kick()
 	f.await(agents.EventSpawned, heldFor(child.ID))
 	f.mgr.WaitStarts()
@@ -637,17 +669,17 @@ func TestATaskUnderAnEpicHandsApprovalAndMergeToItsLead(t *testing.T) {
 		require.NoError(t, f.mgr.Review(ctx, ident.AgentPrincipal(reviewer.ID, child.ID), "approve", "", "looks good"))
 	})
 	f.await(agents.EventFinished, of(reviewer.ID))
-	require.Eventually(t, func() bool {
+	testwait.Until(t, "the lead to hear the child was approved", func() bool {
 		return strings.Contains(f.messageText(lead.ID), "approved and ready to merge")
-	}, 2*time.Second, 10*time.Millisecond)
-	_, err = f.flowChange(ctx, child.ID, tickets.WorkflowPRMerged{
+	})
+	_, err := f.flowChange(ctx, child.ID, tickets.WorkflowPRMerged{
 		WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorSystem}},
 		PR:                "https://example.test/pr/7", Head: "https://example.test/pr/7",
 	}, &tickets.NewWorkflowMessage{Kind: tickets.WorkflowMessageKindHandover, Body: "PR merged for ticket 2"})
 	require.NoError(t, err)
-	require.Eventually(t, func() bool {
+	testwait.Until(t, "the lead to hear the child's PR merged", func() bool {
 		return strings.Contains(f.messageText(lead.ID), "PR merged for ticket")
-	}, 2*time.Second, 10*time.Millisecond)
+	})
 	wf, err := f.workflow(ctx, child.ID)
 	require.NoError(t, err)
 	assert.Equal(t, tickets.StageMerging, wf.Stage)
@@ -655,47 +687,69 @@ func TestATaskUnderAnEpicHandsApprovalAndMergeToItsLead(t *testing.T) {
 
 func TestSubmitUsesTheTicketsOpenReviewsWhenNoPRIsPassed(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, roleCfg)
-	f.reviews = testReviews{rv: &state.Review{URL: "https://example.test/pr/11", Head: "h11", State: "open"}}
-	f.restartWith(nil)
-	ctx := context.Background()
-	tk, err := f.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{
-		Title: "Review-headed submit", Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusOpen,
-	})
-	require.NoError(t, err)
-	f.importWorkflow(ctx, &tickets.Workflow{
-		Ticket: tk.ID, Stage: tickets.StageDevReady, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask},
-	})
-	f.mgr.Kick()
-	f.await(agents.EventSpawned, heldFor(tk.ID))
-	f.mgr.WaitStarts()
-	s := f.session()
-	f.user(s)
-	dev := f.agentFor(tk.ID)
-	f.roleTurn(s, func() {
-		require.NoError(t, f.mgr.Review(ctx, ident.AgentPrincipal(dev.ID, tk.ID), "submit", "", "ready"))
-	})
-	wf, err := f.workflow(ctx, tk.ID)
+	f := submitWithLink(t, true)
+	require.NoError(t, f.err)
+	wf, err := f.workflow(context.Background(), f.submitted)
 	require.NoError(t, err)
 	require.Len(t, wf.Ctx.PRs, 1)
 	assert.Equal(t, "https://example.test/pr/11", wf.Ctx.PRs[0].ID)
 	assert.Equal(t, "h11", wf.Ctx.PRs[0].Head)
 }
 
-func TestAWorkflowTicketWithNoRowStartsAsALeadIntakeEpic(t *testing.T) {
+// A link from before there was evidence may be another slop-bot's ticket's
+// PR: a submit doesn't take it as the ticket's.
+func TestSubmitLeavesOutAnUnverifiedLink(t *testing.T) {
+	t.Parallel()
+	f := submitWithLink(t, false)
+	wf, err := f.workflow(context.Background(), f.submitted)
+	require.NoError(t, err)
+	assert.Empty(t, wf.Ctx.PRs)
+}
+
+type submitFixture struct {
+	*fixture
+	submitted ident.TicketID
+	// err is the submit's.
+	err error
+}
+
+// submitWithLink is a dev's submit with no PR named, of a ticket whose one
+// link, open, is verified or not.
+func submitWithLink(t *testing.T, verified bool) *submitFixture {
+	t.Helper()
+	f := newFixture(t, roleCfg)
+	f.reviews = testReviews{rv: &state.Review{URL: "https://example.test/pr/11", Head: "h11", State: "open", Verified: verified}}
+	f.restartWith(nil)
+	ctx := context.Background()
+	tk := f.fileInWorkflow(ident.UserPrincipal(), &tickets.NewTicket{
+		Title: "Review-headed submit", Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusOpen,
+	}, &tickets.Workflow{Stage: tickets.StageDevReady, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask}})
+	f.mgr.Kick()
+	f.await(agents.EventSpawned, heldFor(tk.ID))
+	f.mgr.WaitStarts()
+	s := f.session()
+	f.user(s)
+	dev := f.agentFor(tk.ID)
+	var err error
+	f.roleTurn(s, func() {
+		err = f.mgr.Review(ctx, ident.AgentPrincipal(dev.ID, tk.ID), "submit", "", "ready")
+	})
+	return &submitFixture{fixture: f, submitted: tk.ID, err: err}
+}
+
+func TestARowlessTicketStaysOutWithTheWorkflowDefaultOn(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, roleCfg)
 	ctx := context.Background()
 	tk, err := f.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{
-		Title: "Legacy ticket", Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusOpen,
+		Title: "Existing ticket", Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusOpen,
 	})
 	require.NoError(t, err)
 	f.mgr.Kick()
 	f.await(agents.EventSpawned, heldFor(tk.ID))
 	f.mgr.WaitStarts()
-	wf, err := f.workflow(ctx, tk.ID)
-	require.NoError(t, err)
-	assert.Equal(t, tickets.WorkflowEpic, wf.Ctx.Kind)
-	assert.Equal(t, tickets.StageLeadWorking, wf.Stage)
+	_, err = f.workflow(ctx, tk.ID)
+	require.Error(t, err, "changing the default never turns an existing ticket into an epic")
+	assert.Equal(t, state.PoolNormal, f.agentFor(tk.ID).Pool)
 	_ = f.session()
 }

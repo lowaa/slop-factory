@@ -14,9 +14,10 @@ require (
 	github.com/creack/pty v1.1.24
 	github.com/google/uuid v1.6.0
 	github.com/lowaa/go-server-kit v0.12.0
+	github.com/lowaa/go-service-kit v0.1.1
 	github.com/lowaa/go-statechart v0.8.0
-	github.com/lowaa/slop-factory/harness v0.0.0-20261224001835-b0de3214a797
-	github.com/lowaa/slop-factory/ticketing v0.0.0-20261224001806-e306ef6cf771
+	github.com/lowaa/slop-factory/harness v0.0.0-20261224122328-b2baf10fcf4e
+	github.com/lowaa/slop-factory/ticketing v0.0.0-20261224103410-de0b9a41f9f3
 	github.com/mattn/go-runewidth v0.0.31
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.1.0

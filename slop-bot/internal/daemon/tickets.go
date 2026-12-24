@@ -22,6 +22,7 @@ import (
 // owns slop-bot's rules over the ticketing system's.
 type ticketService interface {
 	Create(ctx context.Context, by ident.Principal, nt *tickets.NewTicket, filing *ticketsvc.Filing) (*tickets.Ticket, error)
+	NewWorkflow(ctx context.Context, by ident.Principal, choice *bool, kind, parent string) (*tickets.Workflow, error)
 	List(ctx context.Context, q *tickets.Query) ([]*tickets.Ticket, error)
 	Get(ctx context.Context, id ident.TicketID) (*tickets.Ticket, *tickets.BlockerSet, error)
 	Update(ctx context.Context, by ident.Principal, id ident.TicketID, ch *tickets.TicketChange, spec *ticketsvc.SpecChange) (*tickets.Ticket, error)
@@ -93,7 +94,6 @@ type ticketRoutes struct {
 	mover            mover
 	history          harnessHistory
 	debt             debtLinks
-	flow             *teamflow.Membership
 	workflowSessions workflowSessionStore
 	cfg              interface{ Current() *config.Config }
 	notify           ticketNotifier
@@ -130,11 +130,14 @@ func ticketID(r *control.Request) ident.TicketID { return ident.TicketID(r.PathV
 // create files the ticket; one naming debt items it pays down is filed
 // through the debt log, which links them.
 func (tr *ticketRoutes) create(r *control.Request, in *api.NewTicket) (*api.Ticket, error) {
+	wf, err := tr.svc.NewWorkflow(r.Context(), r.By, in.Workflow, in.Kind, in.Parent)
+	if err != nil {
+		return nil, err
+	}
 	// A human task starts dev-ready (open); an agent-filed workflow task stays
 	// preparing (the ticketing rules require it) and is advanced to in_progress
 	// when its dev role starts.
-	if in.Status == "" && in.Kind == "task" && r.By.IsUser() &&
-		tr.flow != nil && tr.cfg != nil && tr.cfg.Current().Workflow.Enabled {
+	if in.Status == "" && wf != nil && wf.Ctx.Kind == tickets.WorkflowTask && r.By.IsUser() {
 		in.Status = "open"
 	}
 	// A person's ticket takes the installation's AutoMerge default when the
@@ -157,10 +160,11 @@ func (tr *ticketRoutes) create(r *control.Request, in *api.NewTicket) (*api.Tick
 				return nil, err
 			}
 		}
-		return tr.svc.Create(r.Context(), r.By, newTicketFrom(in), filing)
+		nt := newTicketFrom(in)
+		nt.Workflow = wf
+		return tr.svc.Create(r.Context(), r.By, nt, filing)
 	}
 	var t *tickets.Ticket
-	var err error
 	if len(in.Debt) > 0 {
 		t, err = tr.debt.PayDown(r.Context(), in.Debt, file)
 	} else {
@@ -169,67 +173,10 @@ func (tr *ticketRoutes) create(r *control.Request, in *api.NewTicket) (*api.Tick
 	if err != nil {
 		return nil, err
 	}
-	tr.ensureWorkflow(r, t, in.Kind, in.Parent)
 	out := tr.views.ticket(t)
 	one := []api.Ticket{*out}
 	tr.views.withWorkflow(r.Context(), one)
 	return &one[0], nil
-}
-
-// ensureWorkflow files a ticket's team-workflow row when the workflow is on.
-// A human's ticket is a lead intake epic; an agent's filing is a dev task
-// under the agent's ticket (its parent, set by the ticketing system).
-func (tr *ticketRoutes) ensureWorkflow(r *control.Request, t *tickets.Ticket, kind, parent string) {
-	if tr.flow == nil || tr.cfg == nil || !tr.cfg.Current().Workflow.Enabled {
-		return
-	}
-	workflowKind := workflowKindFor(r.By, kind)
-	par, epic, lead := tr.workflowLinks(r, t, parent)
-	wf := &tickets.Workflow{
-		Ticket: t.ID, Stage: tickets.StageLeadIntake, Parent: par, Epic: epic,
-		Ctx: tickets.WorkflowCtx{Kind: workflowKind, Lead: lead},
-	}
-	if workflowKind == tickets.WorkflowTask {
-		wf.Stage = tickets.StageDevReady
-	}
-	if _, err := tr.flow.Ensure(r.Context(), wf); err != nil && tr.logger != nil {
-		tr.logger.Warn("tickets: filing a workflow row", "ticket", t.ID, "err", err)
-	}
-}
-
-func workflowKindFor(by ident.Principal, kind string) tickets.WorkflowKind {
-	if k := tickets.WorkflowKind(kind); k != "" {
-		return k
-	}
-	if by.IsUser() {
-		return tickets.WorkflowEpic
-	}
-	return tickets.WorkflowTask
-}
-
-func (tr *ticketRoutes) workflowLinks(r *control.Request, t *tickets.Ticket, parent string) (par, epic ident.TicketID, lead ident.AgentID) {
-	par = ident.TicketID(parent)
-	if t.Parent != "" {
-		par, epic = t.Parent, t.Parent
-	} else if !r.By.IsUser() && r.By.Ticket != "" {
-		epic = r.By.Ticket
-		if par == "" {
-			par = epic
-		}
-	}
-	if par == "" {
-		return par, epic, ""
-	}
-	if p, err := tr.flow.Of(r.Context(), par); err == nil && p != nil {
-		lead = p.Ctx.Lead
-		if epic == "" {
-			epic = p.Epic
-			if epic == "" {
-				epic = par
-			}
-		}
-	}
-	return par, epic, lead
 }
 
 func (tr *ticketRoutes) list(r *control.Request, _ *api.None) (*[]api.Ticket, error) {

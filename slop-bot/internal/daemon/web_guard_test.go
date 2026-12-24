@@ -1,11 +1,7 @@
 package daemon
 
 import (
-	"context"
-	"encoding/json"
-	"errors"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -17,8 +13,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/webapi"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
@@ -90,65 +88,32 @@ func TestTheWebTokenCoversTheWholeListener(t *testing.T) {
 	d := newWebDaemon(t, "token: pw")
 	d.storeImage()
 	pages := []string{"/", "/kanban", "/kanban/", "/v1/attachments/" + storedImage, "/media/x", "/terminal/a1", "/hooks/github",
-		"/api/slopbot.web.v1.WebService/GetCapabilities"}
-	calls := []string{"/kanban/v1/tickets", "/kanban/v1/activity", "/kanban/v1/health"}
-	for _, path := range append(append([]string{}, pages...), calls...) {
+		"/api/slopbot.web.v1.WebService/GetCapabilities", "/api/slopbot.v1.TicketService/ListTickets", "/api/none"}
+	for _, path := range pages {
 		for name, header := range map[string][]string{
 			"none": nil, "wrong": {"Bearer nope"}, "wrong password": {basic("me", "nope")}, "token as the name": {basic("pw", "")},
 			"no scheme": {"pw"}, "empty": {""}, "bare scheme": {"Bearer "}, "two": {"Bearer pw", "Bearer pw"}, "two basic": {basic("", "pw"), "x"},
+			"an agent's": {"Bearer " + d.agentToken},
 		} {
-			assert.Equal(t, http.StatusUnauthorized, d.status(path, header...), "%s with %s", path, name)
+			res, _ := d.ask(http.MethodGet, path, "", header...)
+			assert.Equal(t, http.StatusUnauthorized, res.StatusCode, "%s with %s", path, name)
+			assert.True(t, strings.HasPrefix(res.Header.Get("WWW-Authenticate"), "Basic "), "%s: the browser asks for it", path)
 		}
 		for _, header := range []string{"Bearer pw", "bearer pw", basic("anyone", "pw"), basic("", "pw")} {
 			assert.NotEqual(t, http.StatusUnauthorized, d.status(path, header), "%s with %q", path, header)
 		}
 	}
-	for path, scheme := range map[string]string{"/": "Basic ", "/v1/attachments/" + storedImage: "Basic ", "/kanban/v1/tickets": "Bearer "} {
-		res, _ := d.ask(http.MethodGet, path, "")
-		assert.True(t, strings.HasPrefix(res.Header.Get("WWW-Authenticate"), scheme), "%s: %s", path, res.Header.Get("WWW-Authenticate"))
-	}
-	// An agent's token is good for the API it has a use for.
-	assert.Equal(t, http.StatusOK, d.status("/kanban/v1/tickets", "Bearer "+d.agentToken))
-	assert.Equal(t, http.StatusUnauthorized, d.status("/", "Bearer "+d.agentToken))
-	assert.Equal(t, http.StatusOK, d.status("/kanban/v1/tickets", basic("me", "pw")))
 }
 
-// Without a web.token the listener has no login, but a request that shows a
-// credential is never the user's unless it is good.
-func TestWithoutATokenABadCredentialIsRefusedByTheAPI(t *testing.T) {
+// Without a web.token the listener has no login, and a credential on a request
+// is a gateway's in front of it.
+func TestWithoutATokenACredentialIsntJudged(t *testing.T) {
 	t.Parallel()
 	d := newWebDaemon(t, "")
-	for _, path := range []string{"/manage/", "/kanban/", "/kanban/v1/tickets", "/kanban/v1/health"} {
+	for _, path := range []string{"/manage/", "/kanban/"} {
 		assert.Equal(t, http.StatusOK, d.status(path), path)
+		assert.Equal(t, http.StatusOK, d.status(path, basic("gateway", "user")), path)
 	}
-	for _, header := range [][]string{{""}, {"Bearer"}, {"Bearer "}, {d.agentToken}, {"Bearer nope"}, {"Token " + d.agentToken}, {basic("me", "")},
-		{"Bearer " + d.agentToken, "Bearer " + d.agentToken}} {
-		assert.Equal(t, http.StatusUnauthorized, d.status("/kanban/v1/tickets", header...), "%q", header)
-	}
-	assert.Equal(t, http.StatusOK, d.status("/manage/", basic("gateway", "user")), "a gateway's credential, where no caller is told apart")
-
-	comment := func(authorization ...string) string {
-		_, body := d.ask(http.MethodPost, "/kanban/v1/tickets/"+d.ticket+"/comments", `{"body":"hi"}`, authorization...)
-		return body
-	}
-	assert.Contains(t, comment(), `"kind":"user"`)
-	assert.Contains(t, comment("Bearer "+d.agentToken), `"agent":"a1"`)
-}
-
-type brokenResolver struct{}
-
-func (brokenResolver) AgentForTokenHash(context.Context, string) (ident.Principal, error) {
-	return ident.Principal{}, errors.New("disk")
-}
-
-func TestAFailedTokenLookupIsntARefusal(t *testing.T) {
-	t.Parallel()
-	g := &webGuard{agents: brokenResolver{}, logger: slog.New(slog.DiscardHandler)}
-	r := httptest.NewRequest(http.MethodGet, "/kanban/v1/tickets", nil)
-	r.Header.Set("Authorization", "Bearer x")
-	w := httptest.NewRecorder()
-	g.serve(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("let in") }), w, r)
-	assert.Equal(t, http.StatusInternalServerError, w.Code)
 }
 
 func TestTheWebhookIsServedOnlyWithASecret(t *testing.T) {
@@ -165,24 +130,15 @@ func TestTheWebhookIsServedOnlyWithASecret(t *testing.T) {
 	assert.NotEqual(t, http.StatusUnauthorized, res.StatusCode, "the default path isn't the webhook's now")
 }
 
-func TestActivityOverTheWeb(t *testing.T) {
-	t.Parallel()
-	d := newWebDaemon(t, "")
-	_, err := d.state.Events.Append(t.Context(), &state.NewEvent{Type: state.EventType(api.EventAsked), Agent: "a1", Payload: json.RawMessage(`{"question":"?"}`)})
-	require.NoError(t, err)
-	res, body := d.ask(http.MethodGet, "/kanban/v1/activity?limit=5", "")
-	assert.Equal(t, http.StatusOK, res.StatusCode)
-	assert.Contains(t, body, `"a1"`)
-	assert.Equal(t, http.StatusBadRequest, d.status("/kanban/v1/activity?limit=0"))
-	res, _ = d.ask(http.MethodPost, "/kanban/v1/activity", "")
-	assert.Equal(t, http.StatusMethodNotAllowed, res.StatusCode)
-}
-
 func TestTheKanbanPageIsServed(t *testing.T) {
 	t.Parallel()
 	d := newWebDaemon(t, "")
 	res, body := d.ask(http.MethodGet, "/kanban/", "")
-	assert.Contains(t, body, "isn't built")
+	if webapi.Bundled {
+		assert.Contains(t, body, `src="./assets/`, "the build in the binary, with nothing set")
+	} else {
+		assert.Contains(t, body, "no built kanban page")
+	}
 	assert.Contains(t, res.Header.Get("Content-Security-Policy"), "frame-ancestors 'none'")
 	res, _ = d.ask(http.MethodGet, "/kanban", "")
 	assert.Equal(t, "/kanban/", res.Header.Get("Location"))
@@ -191,13 +147,13 @@ func TestTheKanbanPageIsServed(t *testing.T) {
 	outside := filepath.Join(filepath.Dir(dir), "outside.txt")
 	require.NoError(t, os.WriteFile(outside, []byte("private"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "app.js"), []byte("js"), 0o600))
-	ui := http.StripPrefix("/kanban", legacyUI{uiDir: dir})
+	ui := http.StripPrefix("/kanban", newKanbanUI(&config.Web{UIDir: dir}))
 	get := func(path string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
 		ui.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
 		return w
 	}
-	assert.Contains(t, get("/kanban/").Body.String(), "isn't built", "a ui_dir with no page in it yet")
+	assert.Contains(t, get("/kanban/").Body.String(), "no built kanban page", "a ui_dir with no page in it yet")
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "index.html"), []byte("the page"), 0o600))
 	js := get("/kanban/app.js")
 	assert.Equal(t, "js", js.Body.String())
@@ -206,7 +162,11 @@ func TestTheKanbanPageIsServed(t *testing.T) {
 	for _, path := range []string{"/kanban/", "/kanban/ticket/5", "/kanban/../outside.txt", "/kanban/..%2f..%2foutside.txt"} {
 		assert.Equal(t, "the page", get(path).Body.String(), path)
 	}
-	w := httptest.NewRecorder()
-	serveLegacyFile(w, httptest.NewRequest(http.MethodGet, "/", nil), filepath.Join(dir, "gone"))
-	assert.Equal(t, http.StatusNotFound, w.Code)
+	assert.Empty(t, js.Header().Get("Cache-Control"), "a name that says nothing of its content")
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "assets"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "assets", "index-abc.js"), []byte("hashed"), 0o600))
+	assert.Contains(t, get("/kanban/assets/index-abc.js").Header().Get("Cache-Control"), "immutable")
+	gone := get("/kanban/assets/index-old.js")
+	assert.Equal(t, "the page", gone.Body.String())
+	assert.Empty(t, gone.Header().Get("Cache-Control"), "the page isn't kept under an asset's name")
 }
