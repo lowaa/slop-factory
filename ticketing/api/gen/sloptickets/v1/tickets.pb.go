@@ -2657,6 +2657,8 @@ type WorkflowContext struct {
 	NoPr                bool                   `protobuf:"varint,10,opt,name=no_pr,json=noPr,proto3" json:"no_pr,omitempty"`
 	MergedWithoutReview bool                   `protobuf:"varint,11,opt,name=merged_without_review,json=mergedWithoutReview,proto3" json:"merged_without_review,omitempty"`
 	OpenChildren        []string               `protobuf:"bytes,12,rep,name=open_children,json=openChildren,proto3" json:"open_children,omitempty"`
+	ReviewPrompts       int32                  `protobuf:"varint,13,opt,name=review_prompts,json=reviewPrompts,proto3" json:"review_prompts,omitempty"`
+	ReviewPromptAgent   string                 `protobuf:"bytes,14,opt,name=review_prompt_agent,json=reviewPromptAgent,proto3" json:"review_prompt_agent,omitempty"`
 	unknownFields       protoimpl.UnknownFields
 	sizeCache           protoimpl.SizeCache
 }
@@ -2775,6 +2777,20 @@ func (x *WorkflowContext) GetOpenChildren() []string {
 	return nil
 }
 
+func (x *WorkflowContext) GetReviewPrompts() int32 {
+	if x != nil {
+		return x.ReviewPrompts
+	}
+	return 0
+}
+
+func (x *WorkflowContext) GetReviewPromptAgent() string {
+	if x != nil {
+		return x.ReviewPromptAgent
+	}
+	return ""
+}
+
 // WorkflowEvent is a plain form of tickets.WorkflowEvent: kind names the
 // event and the remaining fields carry the ones the event uses.
 type WorkflowEvent struct {
@@ -2792,6 +2808,7 @@ type WorkflowEvent struct {
 	Head            string                 `protobuf:"bytes,11,opt,name=head,proto3" json:"head,omitempty"`
 	Role            string                 `protobuf:"bytes,12,opt,name=role,proto3" json:"role,omitempty"`
 	Agent           string                 `protobuf:"bytes,13,opt,name=agent,proto3" json:"agent,omitempty"`
+	Count           int32                  `protobuf:"varint,14,opt,name=count,proto3" json:"count,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -2915,6 +2932,13 @@ func (x *WorkflowEvent) GetAgent() string {
 		return x.Agent
 	}
 	return ""
+}
+
+func (x *WorkflowEvent) GetCount() int32 {
+	if x != nil {
+		return x.Count
+	}
+	return 0
 }
 
 type WorkflowMessage struct {
@@ -4423,7 +4447,7 @@ const file_sloptickets_v1_tickets_proto_rawDesc = "" +
 	"\x06merged\x18\x03 \x01(\bR\x06merged\x12\x1f\n" +
 	"\vmerged_head\x18\x04 \x01(\tR\n" +
 	"mergedHead\x12\x16\n" +
-	"\x06closed\x18\x05 \x01(\bR\x06closed\"\xea\x03\n" +
+	"\x06closed\x18\x05 \x01(\bR\x06closed\"\xc1\x04\n" +
 	"\x0fWorkflowContext\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x12\n" +
 	"\x04lead\x18\x02 \x01(\tR\x04lead\x12\x10\n" +
@@ -4438,10 +4462,12 @@ const file_sloptickets_v1_tickets_proto_rawDesc = "" +
 	"\x05no_pr\x18\n" +
 	" \x01(\bR\x04noPr\x122\n" +
 	"\x15merged_without_review\x18\v \x01(\bR\x13mergedWithoutReview\x12#\n" +
-	"\ropen_children\x18\f \x03(\tR\fopenChildren\x1a;\n" +
+	"\ropen_children\x18\f \x03(\tR\fopenChildren\x12%\n" +
+	"\x0ereview_prompts\x18\r \x01(\x05R\rreviewPrompts\x12.\n" +
+	"\x13review_prompt_agent\x18\x0e \x01(\tR\x11reviewPromptAgent\x1a;\n" +
 	"\rApprovedEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x88\x04\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x9e\x04\n" +
 	"\rWorkflowEvent\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x125\n" +
 	"\x06caller\x18\x02 \x01(\v2\x1d.sloptickets.v1.WorkflowActorR\x06caller\x12,\n" +
@@ -4458,7 +4484,8 @@ const file_sloptickets_v1_tickets_proto_rawDesc = "" +
 	" \x01(\tR\x02pr\x12\x12\n" +
 	"\x04head\x18\v \x01(\tR\x04head\x12\x12\n" +
 	"\x04role\x18\f \x01(\tR\x04role\x12\x14\n" +
-	"\x05agent\x18\r \x01(\tR\x05agent\x1a;\n" +
+	"\x05agent\x18\r \x01(\tR\x05agent\x12\x14\n" +
+	"\x05count\x18\x0e \x01(\x05R\x05count\x1a;\n" +
 	"\rReviewedEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xc8\x01\n" +

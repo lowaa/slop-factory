@@ -33,7 +33,7 @@
       "entry": ["src/main.tsx", "e2e/*.e2e.ts", "e2e/voice_direct.ts"],
       "project": ["e2e/*.ts", "src/**/*.{ts,tsx}", ".storybook/*.{ts,tsx}", "*.config.ts"]
     },
-    "slop-bot/web": {
+    "slop-bot/web-kanban": {
       "entry": ["tests/*.spec.mjs", "playwright.config.mjs"],
       "project": ["src/**/*.ts", "tests/*.mjs", "mock/*.mjs", "*.config.mjs"]
     },

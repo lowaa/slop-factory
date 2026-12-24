@@ -2,8 +2,6 @@ package control
 
 import (
 	"encoding/json"
-	"errors"
-	"io"
 	"net/http"
 )
 
@@ -21,9 +19,6 @@ const (
 	RPCHeader = "X-Slop-Bot-RPC"
 	// RequestIDHeader names a request in the daemon's log.
 	RequestIDHeader = "X-Request-Id"
-	// StreamEndTrailer is set on a stream the daemon ended on purpose: one
-	// that ends without it was lost (a restart), and is worth resuming.
-	StreamEndTrailer = "X-Slop-Bot-Stream-End"
 )
 
 // ErrorBody is a refusal. As JSON it answers a request for anything but an
@@ -59,26 +54,3 @@ func writeError(w http.ResponseWriter, ec *ErrorCode, message, requestID string)
 // maxBody bounds a request body by default; a route whose request is larger
 // overrides it with api.Route.MaxBody.
 const maxBody = 1 << 20
-
-// DecodeJSON reads r's body into v, refusing unknown fields: a client
-// sending a field the daemon doesn't know is a version mismatch worth
-// hearing about.
-func DecodeJSON(r *http.Request, v any) error { return DecodeJSONLimit(r, v, maxBody) }
-
-// DecodeJSONLimit is DecodeJSON with the body bound the route asks for;
-// zero keeps the default.
-func DecodeJSONLimit(r *http.Request, v any, limit int64) error {
-	if limit <= 0 {
-		limit = maxBody
-	}
-	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, limit))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(v); err != nil {
-		return err
-	}
-	// A second value is a malformed request, not one to half-read.
-	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		return errors.New("the request body holds more than one JSON value")
-	}
-	return nil
-}

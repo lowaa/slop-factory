@@ -29,9 +29,9 @@ type address struct {
 
 // twoAddresses is the daemon's own address, and an HTTPS proxy's in front of
 // it that keeps Host, as Tailscale Serve does.
-func twoAddresses(t *testing.T, web string) (direct, proxied *address, d *webDaemon) {
+func twoAddresses(t *testing.T, web string) (direct, proxied *address) {
 	t.Helper()
-	d = newWebDaemon(t, "external_origin: 'https://"+proxiedHost+"', allow_direct_access: true, github_webhook_secret: s, "+web)
+	d := newWebDaemon(t, "external_origin: 'https://"+proxiedHost+"', allow_direct_access: true, github_webhook_secret: s, "+web)
 	d.storeImage()
 	direct = &address{t: t, base: "http://" + d.WebAddr(), client: &http.Client{Transport: &http.Transport{}}}
 	target, err := url.Parse(direct.base)
@@ -49,7 +49,7 @@ func twoAddresses(t *testing.T, web string) (direct, proxied *address, d *webDae
 	transport.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
 		return dial(ctx, network, proxy.Listener.Addr().String())
 	}
-	return direct, &address{t: t, base: "https://" + proxiedHost, client: client}, d
+	return direct, &address{t: t, base: "https://" + proxiedHost, client: client}
 }
 
 func (a *address) status(method, path, origin string, headers map[string]string) int {
@@ -84,7 +84,7 @@ func signed(body string) map[string]string {
 
 func TestBothAddressesServeEverything(t *testing.T) {
 	t.Parallel()
-	direct, proxied, d := twoAddresses(t, "")
+	direct, proxied := twoAddresses(t, "")
 	rpc := map[string]string{"Connect-Protocol-Version": "1"}
 	for _, pair := range [][2]*address{{direct, proxied}, {proxied, direct}} {
 		own, other := pair[0], pair[1]
@@ -95,8 +95,6 @@ func TestBothAddressesServeEverything(t *testing.T) {
 		}{
 			{http.MethodGet, "/", nil, http.StatusOK},
 			{http.MethodGet, "/kanban/", nil, http.StatusOK},
-			{http.MethodGet, "/kanban/v1/tickets", nil, http.StatusOK},
-			{http.MethodPost, "/kanban/v1/tickets/" + d.ticket + "/comments", nil, http.StatusBadRequest},
 			{http.MethodPost, "/api/slopbot.v1.TicketService/ListTickets", rpc, http.StatusOK},
 			{http.MethodPost, "/api/slopbot.v1.TicketService/CreateTicket", rpc, http.StatusBadRequest},
 			{http.MethodGet, "/v1/attachments/" + storedImage, nil, http.StatusOK},
@@ -112,9 +110,9 @@ func TestBothAddressesServeEverything(t *testing.T) {
 
 func TestTheWebTokenCoversBothAddresses(t *testing.T) {
 	t.Parallel()
-	direct, proxied, _ := twoAddresses(t, "token: pw")
+	direct, proxied := twoAddresses(t, "token: pw")
 	for _, a := range []*address{direct, proxied} {
-		for _, path := range []string{"/", "/kanban/v1/tickets", "/v1/attachments/" + storedImage} {
+		for _, path := range []string{"/", "/kanban/", "/v1/attachments/" + storedImage} {
 			assert.Equal(t, http.StatusUnauthorized, a.status(http.MethodGet, path, "", nil), "%s%s", a.base, path)
 			assert.Equal(t, http.StatusOK, a.status(http.MethodGet, path, "", map[string]string{"Authorization": "Bearer pw"}), "%s%s", a.base, path)
 		}

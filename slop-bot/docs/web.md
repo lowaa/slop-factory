@@ -34,14 +34,17 @@ checks:
 | Page | Path | There when |
 | --- | --- | --- |
 | Console | `/manage/` | the binary has the web app built in (not a `cli_only` build) |
-| Kanban | `/kanban/` | `web.ui_dir` is set and holds a built `index.html` |
+| Kanban | `/kanban/` | `web.kanban` is on, as it is by default, and the binary has the page built in |
 
 `/` is the landing page: it lists the pages that are there now, each
 with a line on what it is for, and goes straight to the page when there
 is only one. Each page links back to it (Console's navigation and the
-kanban's header have "All pages") when there is more than one. The daemon
-checks for the kanban's `index.html` on every request, so building or
-removing it shows at once. Changing `web.ui_dir` itself needs a restart.
+kanban's header have "All pages") when there is more than one. Changing
+`web.kanban` needs a restart.
+
+To work on the kanban, point `web.ui_dir` at a build of it, which is then
+served instead of the one in the binary. The daemon checks that folder on
+every request, so building or removing the page shows at once.
 The browser learns the list from `WebService.ListPages`. A new page is one
 `webapi.Page` entry in `Server.Pages`.
 
@@ -249,10 +252,8 @@ It is one shared password, sent with every request: over plain HTTP anyone on
 the way can read it. It doesn't replace restricting who can reach the port.
 Safari may not send it when opening a worker's terminal.
 
-Without a token, the kanban API (`/kanban/v1/`) still refuses a request whose
-`Authorization` header isn't a live agent's, so a mangled agent token never
-passes for you. With a gateway that logs people in through that header, have
-it remove the header before forwarding.
+An agent's own token is good for nothing on this port: agents call the daemon
+over its socket.
 
 ### Authenticated gateway
 
@@ -312,12 +313,13 @@ results separate from [browser emulation](../web-console/README.md#remote-browse
 ## Distribution
 
 From the repository root, `go build -trimpath -o /path/to/slop-bot
-./slop-bot/cmd/slop-bot` includes the checked-in Vite output in
-`slop-bot/internal/webapi/dist`. Use `-tags cli_only` to omit the shell
+./slop-bot/cmd/slop-bot` includes the checked-in Vite output: the console's
+in `slop-bot/internal/webapi/dist` and the kanban's in
+`slop-bot/internal/webapi/kanban_dist`. Use `-tags cli_only` to omit both
 for API-only development. Both builds work without Node. After changing
-the UI, run `npm ci` and `npm run package -w slop-bot/web-console`, then commit
-the generated directory with the source. The frontend suite compares
-a fresh build to this directory. See the [frontend guide](../web-console/README.md)
+a page, run `npm ci` and `npm run package -w slop-bot/web-console` (or
+`-w slop-bot/web-kanban`), then commit the generated directory with the
+source. Each page's `test.sh` compares a fresh build to its directory. See the [frontend guide](../web-console/README.md)
 for hot reload and the isolated browser and upgrade tests.
 
 ## Development without Node
@@ -350,7 +352,8 @@ curl --fail-with-body -H "Origin: $base" -H 'Connect-Protocol-Version: 1' \
 
 - `/api/` is the Connect base. `slopbot.web.v1.WebService/GetCapabilities`
   returns `healthy` (the CLI's ticket feed health) and `exposed` (the bind
-  warning). Protobuf JSON omits false values. Feed errors, process details,
+  warning) and `voice_address` (Slop Voice for the address the request came
+  to). Protobuf JSON omits false values. Feed errors, process details,
   paths and credentials stay private. No CLI routes are mounted here.
 - `/media/` serves binary HTTP and `/terminal/` serves worker terminal WebSockets.
 - Use same-origin POST with `Connect-Protocol-Version: 1`. Host must be the
@@ -361,7 +364,7 @@ curl --fail-with-body -H "Origin: $base" -H 'Connect-Protocol-Version: 1' \
   The proxy must preserve that authority. Each Host accepts only its
   matching Origin, including scheme and port. Local HTTP still works.
   If sent, `Sec-Fetch-Site` must be `same-origin`. On paths that need no
-  Origin (pages, the kanban and its API) it may also be `none`, or anything on
+  Origin (pages, the kanban's too) it may also be `none`, or anything on
   a link followed to them. There is no CORS or
   forwarded-header trust. A development proxy must validate its own Host
   and Origin before translating both to the backend origin.
@@ -514,13 +517,13 @@ descriptor with base URL `/api`. Go builds and tests use the checked-in files.
 
 ## The kanban's calls
 
-The calls the kanban makes are served from `slopbot.v1`, the API that the CLI
-uses over the daemon's socket, on the same `/api` and under the same browser
-checks. Only those calls are (`kanbanCalls` in `internal/daemon/web.go`): the
-rest of that API can't be reached from a browser. They act as you. An upload
-may be 12 MiB and take five minutes. A followed transcript is one Connect
-stream. The page itself still calls the older `/kanban/v1/`, which goes once it
-has moved.
+The kanban calls `slopbot.v1`, the API that the CLI uses over the daemon's
+socket, on the same `/api` and under the same browser checks. Only the calls
+the page makes are served there (`kanbanCalls` in `internal/daemon/web.go`):
+the rest of that API can't be reached from a browser. They act as you. An
+upload may be 12 MiB and take five minutes. A followed transcript is one
+Connect stream, which the page resumes after the last entry it has when the
+stream is lost.
 
 Images in tickets are at `/v1/attachments/<id>`, which the tickets link to.
 
@@ -773,6 +776,52 @@ require reading the exact proposal on screen. To recover from playback
 failure, cancel review and mute before reviewing again. Editing or changing
 the target invalidates the review. Voice cannot grant permission, approve
 a merge or resolve a discussion.
+
+## Voice
+
+Hold a button on your phone, say what you want, and hear the agent's reply.
+It needs [Slop Voice](../../slop-voice/README.md), which runs beside the
+daemon and is where speech is turned into text and back. Nothing said goes to
+the browser's maker, unlike with [Speech](#speech-in-conversations), which
+stays as it was.
+
+Say where Slop Voice is for each address you open Console at, and restart the
+daemon:
+
+```yaml
+web:
+  voice:
+    https://desk.example.test: https://desk.example.test:7440
+    http://192.0.2.1:7842: http://192.0.2.1:7440
+```
+
+- Both sides are written as the browser shows them, with no path and no slash
+  at the end. A page opened over HTTPS can only use an HTTPS address. With
+  Tailscale Serve: `tailscale serve --bg --https=7440 http://127.0.0.1:7440`.
+- Put the same Console addresses in Slop Voice's `allowed_origins`.
+- A page may connect to the one address given for it, and to no other.
+- Slop Voice has no sign-in of its own. A gateway that asks for one on its
+  address must let the browser's cross-origin calls to it through.
+
+**Voice** appears in the navigation, and on the landing page, while Slop Voice
+is ready. It opens the conversation you came from, or else the one last used.
+The microphone needs HTTPS: at a plain HTTP address the page says so.
+
+- **Hold to talk**, and speak once it says *Listening*. Let go to send. The
+  space bar and Enter work too. The first hold may only bring the browser's
+  question about the microphone: allow it and hold again.
+- **To discard**, slide off the button or press Escape. A phone call, leaving
+  the page or losing the connection discards too.
+- **The microphone is on only while you hold.** Recordings aren't kept.
+- **It asks first** when a word or number may have been misheard, and always
+  when a command that is hard to undo names a number, such as "merge ticket
+  234". It shows the ticket's title. Correct the text, send it or discard it.
+- What you say while the agent works waits for its next turn.
+- **Replies** to what you said here are read aloud, one for each turn.
+  History and replies to typed messages aren't. Talking again or **Stop
+  speaking** silences a reply, and never stops the agent's work.
+- If an answer to a send is lost, the page says so. **Try again** can't send it
+  twice.
 
 ## Ticket management
 

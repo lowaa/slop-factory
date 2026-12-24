@@ -1,0 +1,228 @@
+import type { Meta, StoryObj } from "@storybook/react-vite";
+import { StreamError, type Readiness } from "@slop-factory/voice";
+import { useState } from "react";
+import { expect, waitFor } from "storybook/test";
+import { Example } from "../test/example";
+import { snapshot } from "../test/fixtures";
+import { idle, reply, said, VoiceBench } from "../test/voice";
+import { VoiceChatError } from "./voice_chat";
+
+export default {
+  title: "Workspace/Voice",
+  parameters: {
+    viewport: { options: { phone: { name: "Phone", styles: { width: "375px", height: "740px" } } } },
+  },
+} satisfies Meta;
+
+type Set = (bench: VoiceBench) => void;
+const phone = { viewport: { value: "phone" } };
+// Each story's own, made as it is shown and played by its play function.
+let bench: VoiceBench;
+
+function Page({ dark, path = "/?view=voice&chat=7", set }: { dark?: boolean; path?: string; set?: Set }) {
+  const [desk] = useState(() => {
+    bench = new VoiceBench();
+    set?.(bench);
+    return bench.desk;
+  });
+  return <Example dark={dark} path={path} initial={{ state: "connected", snapshot }} voice={desk} />;
+}
+
+type Canvas = Parameters<NonNullable<StoryObj["play"]>>[0]["canvas"];
+
+const talkButton = (canvas: Canvas) => canvas.findByRole("button", { name: "Hold to talk" });
+
+async function connected(canvas: Canvas) {
+  await talkButton(canvas);
+  bench.chat.give({ kind: "status", status: "live" });
+  await bench.connect();
+}
+
+const story = (play: StoryObj["play"], set?: Set): StoryObj => ({ render: () => <Page set={set} />, play });
+const variants = (one: StoryObj, set?: Set) => ({
+  mobile: { ...one, globals: phone } satisfies StoryObj,
+  dark: { ...one, render: () => <Page dark set={set} /> } satisfies StoryObj,
+  mobileDark: { ...one, globals: phone, render: () => <Page dark set={set} /> } satisfies StoryObj,
+});
+
+export const Resting: StoryObj = story(async ({ canvas }) => {
+  await connected(canvas);
+  await expect(canvas.getByRole("link", { name: "Voice" })).toHaveAttribute("aria-current", "page");
+  await expect(await canvas.findByText("The microphone is off.")).toBeVisible();
+  await expect(bench.microphones).toBe(0);
+  await expect(canvas.getByRole("link", { name: "Full history in Conversations" })).toHaveAttribute("href", "/?view=chat&chat=7");
+});
+
+// Found by role in the phone's own layout, where navigation is a page.
+const resting: StoryObj["play"] = async ({ canvas }) => {
+  await connected(canvas);
+  await expect(await canvas.findByText("The microphone is off.")).toBeVisible();
+  await expect(canvas.getByRole("button", { name: "Hold to talk" }).getBoundingClientRect().bottom).toBeLessThanOrEqual(window.innerHeight);
+};
+export const MobileResting: StoryObj = { ...Resting, globals: phone, play: resting };
+export const DarkResting: StoryObj = variants(Resting).dark;
+export const MobileDarkResting: StoryObj = { ...DarkResting, globals: phone, play: resting };
+
+export const Listening: StoryObj = story(async ({ canvas, userEvent }) => {
+  await connected(canvas);
+  (await talkButton(canvas)).focus();
+  await userEvent.keyboard("[Space>]");
+  await expect(await canvas.findByText(/Starting the microphone/)).toBeVisible();
+  await expect(canvas.queryByRole("meter")).toBeNull();
+  await bench.settle();
+  bench.hear();
+  await expect(await canvas.findByText("Listening")).toBeVisible();
+  await expect(canvas.getByRole("button", { name: "Let go to send" })).toBeVisible();
+  const level = canvas.getByRole("meter", { name: "Microphone level" });
+  await waitFor(() => expect(Number(level.getAttribute("aria-valuenow"))).toBeGreaterThan(50));
+});
+export const MobileListening: StoryObj = variants(Listening).mobile;
+export const MobileDarkListening: StoryObj = variants(Listening).mobileDark;
+
+export const WholeTurn: StoryObj = story(async ({ canvas, userEvent }) => {
+  await connected(canvas);
+  (await talkButton(canvas)).focus();
+  await userEvent.keyboard("[Space>]");
+  await bench.settle();
+  bench.hear();
+  await canvas.findByText("Listening");
+  await userEvent.keyboard("[/Space]");
+  await expect(await canvas.findByText("Writing down what you said…")).toBeVisible();
+  await bench.written("Fix the last two.");
+  bench.chat.update({ working: true, turn: "10" }, [said("10", "Fix the last two.")]);
+  await expect(await canvas.findByText(/The agent is working/)).toBeVisible();
+  bench.chat.update({}, [reply("11", "10", "Both are fixed. See [the ticket](ticket:7).")]);
+  await expect(await canvas.findByText(/Reading the reply aloud/)).toBeVisible();
+  await expect(canvas.getByText("How is the review going?")).toBeInTheDocument();
+  await userEvent.click(canvas.getByRole("button", { name: "Stop speaking" }));
+  await expect(await canvas.findByText("The microphone is off.")).toBeVisible();
+});
+
+export const Speaking: StoryObj = story(async ({ canvas }) => {
+  await connected(canvas);
+  await bench.say("Go on.");
+  bench.chat.update({}, [said("10", "Go on."), reply("11", "10", "Both findings are fixed.")]);
+  await expect(await canvas.findByRole("button", { name: "Stop speaking" })).toBeVisible();
+});
+export const MobileSpeaking: StoryObj = variants(Speaking).mobile;
+export const MobileDarkSpeaking: StoryObj = variants(Speaking).mobileDark;
+
+export const HardToUndo: StoryObj = story(async ({ canvas, userEvent }) => {
+  await connected(canvas);
+  await bench.say("Merge ticket 3.", [{ words: "3", reason: "critical" }]);
+  await expect(await canvas.findByRole("heading", { name: "Is this right?" })).toHaveFocus();
+  await expect(canvas.getByRole("list", { name: "Tickets named" })).toHaveTextContent("#3 Review sample component 3");
+  await expect(canvas.getByRole("button", { name: "Hold to talk" })).toBeDisabled();
+  await expect(bench.chat.sent).toEqual([]);
+  const text = canvas.getByRole("textbox", { name: "Message to Review component" });
+  await userEvent.clear(text);
+  await userEvent.type(text, "Merge ticket 4.");
+  await expect(canvas.getByRole("list", { name: "Tickets named" })).toHaveTextContent("#4 Review sample component 4");
+  await userEvent.click(canvas.getByRole("button", { name: "Send" }));
+  await expect(bench.chat.sent.map(p => p.text)).toEqual(["Merge ticket 4."]);
+  await waitFor(() => expect(canvas.queryByRole("textbox")).toBeNull());
+});
+
+const asking: StoryObj["play"] = async ({ canvas }) => {
+  await connected(canvas);
+  await bench.say("Merge ticket 3, not 14.", [{ words: "Merge", reason: "unclear" }, { words: "14", reason: "corrected" }, { words: "3", reason: "critical" }]);
+  await expect(await canvas.findByRole("button", { name: "Send" })).toBeVisible();
+};
+export const Asking: StoryObj = story(asking);
+export const MobileAsking: StoryObj = variants(Asking).mobile;
+export const DarkAsking: StoryObj = variants(Asking).dark;
+export const MobileDarkAsking: StoryObj = variants(Asking).mobileDark;
+
+export const Unconfirmed: StoryObj = story(async ({ canvas, userEvent }) => {
+  await connected(canvas);
+  await bench.say("Only once.");
+  await expect(await canvas.findByRole("heading", { name: "Couldn’t confirm that was sent" })).toBeVisible();
+  await expect(canvas.getByRole("textbox")).toHaveAttribute("readonly");
+  await userEvent.click(canvas.getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(canvas.queryByRole("textbox")).toBeNull());
+  await expect(bench.chat.sent[1]).toEqual(bench.chat.sent[0]);
+}, b => { b.chat.answers = [() => Promise.reject(new VoiceChatError("unknown", "unreachable"))]; });
+
+export const NewSession: StoryObj = story(async ({ canvas, userEvent }) => {
+  await connected(canvas);
+  await bench.say("Go on.");
+  await userEvent.click(await canvas.findByRole("button", { name: "Start and send" }));
+  await waitFor(() => expect(bench.chat.sent).toMatchObject([{ action: "continue" }]));
+}, b => { b.chat.snapshots["7"].chat = { ...idle, resumable: false }; });
+
+const gettingReady: Readiness = { status: "not_ready", components: [{ kind: "transcription", state: "loading", reason: "" }] };
+
+export const GettingReady: StoryObj = story(async ({ canvas }) => {
+  await expect(await canvas.findByText(/Voice is getting ready/)).toBeVisible();
+  await expect(canvas.queryByRole("button", { name: "Hold to talk" })).toBeNull();
+  await expect(canvas.getByRole("link", { name: "Type instead" })).toHaveAttribute("href", "/?view=chat&chat=7");
+  bench.readiness = { status: "ready" };
+  bench.desk.readiness.recheck();
+  await expect(await talkButton(canvas)).toBeVisible();
+}, b => { b.readiness = gettingReady; });
+
+export const Lost: StoryObj = story(async ({ canvas }) => {
+  await connected(canvas);
+  bench.readiness = { status: "unreachable" };
+  await bench.stream.receive(new StreamError("lost", "gone"));
+  await expect(await canvas.findByText(/The connection to Slop Voice was lost. Can’t reach Slop Voice/)).toBeVisible();
+  await expect(canvas.getByText("Two findings are left.")).toBeInTheDocument();
+  bench.readiness = { status: "ready" };
+  bench.desk.readiness.recheck();
+  await expect(await canvas.findByText(/Hold the button to connect again/)).toBeVisible();
+});
+export const MobileLost: StoryObj = variants(Lost).mobile;
+
+export const Archived: StoryObj = story(async ({ canvas }) => {
+  await expect(await canvas.findByText(/This conversation is archived/)).toBeVisible();
+  await expect(canvas.queryByRole("button", { name: "Hold to talk" })).toBeNull();
+}, b => { b.chat.snapshots["7"].chat = { ...idle, archived: true }; });
+
+export const NoChat: StoryObj = story(async ({ canvas, userEvent }) => {
+  await expect(await canvas.findByText("Couldn’t open the conversation.")).toBeVisible();
+  bench.chat.openFails = undefined;
+  await userEvent.click(canvas.getByRole("button", { name: "Try again" }));
+  await expect(await talkButton(canvas)).toBeVisible();
+}, b => { b.chat.openFails = new VoiceChatError("unknown", "unreachable"); });
+
+export const LastUsed: StoryObj = {
+  render: () => <Page path="/?view=voice" />,
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByRole("link", { name: "Full history in Conversations" })).toHaveAttribute("href", "/?view=chat&chat=7");
+  },
+};
+
+export const NothingYet: StoryObj = {
+  render: () => <Page path="/?view=voice" set={b => { b.chat.recent = []; }} />,
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByRole("link", { name: "Start one in Conversations" })).toBeVisible();
+  },
+};
+
+export const NotSetUp: StoryObj = {
+  render: () => <Example path="/?view=voice&chat=7" initial={{ state: "connected", snapshot }} />,
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByText(/Voice isn’t set up/)).toBeVisible();
+  },
+};
+
+// Elsewhere in the console the entry comes and goes with voice, and leads to
+// the chat that was open.
+export const Navigation: StoryObj = {
+  render: () => <Page path="/?view=settings" set={b => { b.readiness = gettingReady; }} />,
+  play: async ({ canvas }) => {
+    await canvas.findByRole("link", { name: "Settings" });
+    await expect(canvas.queryByRole("link", { name: "Voice" })).toBeNull();
+    bench.readiness = { status: "ready" };
+    bench.desk.readiness.recheck();
+    await expect(await canvas.findByRole("link", { name: "Voice" })).toHaveAttribute("href", "/?view=voice");
+    await expect(bench.transport.streams).toHaveLength(0);
+  },
+};
+
+export const FromAConversation: StoryObj = {
+  render: () => <Page path="/?view=chat&chat=7" />,
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByRole("link", { name: "Voice" })).toHaveAttribute("href", "/?view=voice&chat=7");
+  },
+};

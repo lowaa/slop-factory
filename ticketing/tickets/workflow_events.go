@@ -20,11 +20,12 @@ const (
 	WorkflowEventPRClosed
 	WorkflowEventAppoint
 	WorkflowEventPROpened
+	WorkflowEventReviewPrompt
 )
 
 func (k WorkflowEventKind) String() string {
 	names := [...]string{"", "start_work", "submit", "reviewer_start", "approve", "request_changes",
-		"mark_done", "cancel", "reopen", "pr_merged", "pr_head_moved", "pr_closed", "appoint", "pr_opened"}
+		"mark_done", "cancel", "reopen", "pr_merged", "pr_head_moved", "pr_closed", "appoint", "pr_opened", "review_prompt"}
 	if int(k) < len(names) {
 		return names[k]
 	}
@@ -33,7 +34,7 @@ func (k WorkflowEventKind) String() string {
 
 // ParseWorkflowEventKind is the inverse of [WorkflowEventKind.String].
 func ParseWorkflowEventKind(s string) (WorkflowEventKind, bool) {
-	for k := WorkflowEventStartWork; k <= WorkflowEventPROpened; k++ {
+	for k := WorkflowEventStartWork; k <= WorkflowEventReviewPrompt; k++ {
 		if k.String() == s {
 			return k, true
 		}
@@ -148,3 +149,14 @@ type WorkflowPROpened struct {
 }
 
 func (WorkflowPROpened) Kind() WorkflowEventKind { return WorkflowEventPROpened }
+
+// WorkflowReviewPrompt records that slop-bot prompted the recorded reviewer to
+// record a verdict after its turn ended without one. Count is the prompt's
+// ordinal for Agent; records for a different reviewer start their own count.
+type WorkflowReviewPrompt struct {
+	WorkflowEventBase
+	Agent ident.AgentID
+	Count int
+}
+
+func (WorkflowReviewPrompt) Kind() WorkflowEventKind { return WorkflowEventReviewPrompt }

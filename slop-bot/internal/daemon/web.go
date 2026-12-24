@@ -3,12 +3,7 @@ package daemon
 import (
 	"cmp"
 	"encoding/json"
-	"io"
-	"mime"
 	"net/http"
-	"os"
-	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -21,31 +16,6 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/webapi"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
-
-// webAPIHandler is the control server's routes for browser clients, behind
-// the web listener's Guard, which set the principal. It supplies the API
-// version header, so they don't have to know it.
-func (d *Daemon) webAPIHandler() http.Handler {
-	apiHandler := d.server.Handler(func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-			if r.URL.Path == "/v1/activity" {
-				d.serveActivity(rw, r)
-				return
-			}
-			next.ServeHTTP(rw, r)
-		})
-	})
-	// Fill the API version header when a browser client leaves it out; the
-	// control server's version check still applies to everyone else.
-	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-		if r.Header.Get(control.APIVersionHeader) == "" {
-			r2 := r.Clone(r.Context())
-			r2.Header.Set(control.APIVersionHeader, strconv.Itoa(api.Version))
-			r = r2
-		}
-		apiHandler.ServeHTTP(rw, r)
-	})
-}
 
 // kanbanCalls are the control API's calls the kanban page makes: the only ones
 // that can be made from a browser.
@@ -114,20 +84,18 @@ func (d *Daemon) webhookQueue() lifecycle.Component {
 	return d.webhooks
 }
 
-// legacyWebHandler serves the kanban REST API and the optional kanban UI
-// built from web.ui_dir. It is mounted into the web API's handler and only
+// legacyWebHandler serves the images in tickets and, unless web.kanban turns
+// it off, the kanban page. It is mounted into the web API's handler and only
 // claims its own paths, leaving the upstream web app to serve the root.
 func (d *Daemon) legacyWebHandler() func(http.ResponseWriter, *http.Request) bool {
 	mux := http.NewServeMux()
-	// Attachment files are read straight from <img src>; control API paths
-	// stay private to the socket and are only mounted under /kanban/v1/.
+	// Tickets and comments link to their images here.
 	mux.Handle("/v1/attachments/", &imageFiles{dir: d.attachmentsDir, store: d.artifacts})
-	apiHandler := http.StripPrefix("/kanban", d.webAPIHandler())
-	mux.Handle("/kanban/v1/", apiHandler)
-	mux.Handle("/kanban/v1", apiHandler)
-	ui := legacyUI{uiDir: d.opts.Config.Web.UIDir}
-	mux.Handle("/kanban/", http.StripPrefix("/kanban", ui))
-	mux.Handle("/kanban", http.RedirectHandler("/kanban/", http.StatusMovedPermanently))
+	// Off, both are answered as any path that isn't there.
+	if d.opts.Config.Web.ServesKanban() {
+		mux.Handle("/kanban/", http.StripPrefix("/kanban", newKanbanUI(&d.opts.Config.Web)))
+		mux.Handle("/kanban", http.RedirectHandler("/kanban/", http.StatusMovedPermanently))
+	}
 	owns := func(path string) bool {
 		return strings.HasPrefix(path, "/v1/attachments/") || path == "/kanban" || strings.HasPrefix(path, "/kanban/")
 	}
@@ -138,73 +106,4 @@ func (d *Daemon) legacyWebHandler() func(http.ResponseWriter, *http.Request) boo
 		mux.ServeHTTP(rw, r)
 		return true
 	}
-}
-
-type legacyUI struct{ uiDir string }
-
-// built says the kanban is set up and built, so the landing page offers it.
-// web.ui_dir waits for a restart, but a build or a removal shows at once.
-func (w legacyUI) built() bool {
-	if w.uiDir == "" {
-		return false
-	}
-	st, err := os.Stat(filepath.Join(w.uiDir, "index.html")) // #nosec G703 -- fixed index.html under the configured uiDir
-	return err == nil && st.Mode().IsRegular()
-}
-
-func (w legacyUI) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
-	if w.uiDir == "" {
-		w.servePlaceholder(rw)
-		return
-	}
-	clean := filepath.Clean("/" + r.URL.Path)
-	full := filepath.Join(w.uiDir, clean) // #nosec G703 -- clean starts with / and full is checked against uiDir below
-	if !strings.HasPrefix(full, filepath.Clean(w.uiDir)+string(os.PathSeparator)) && filepath.Clean(w.uiDir) != full {
-		http.NotFound(rw, r)
-		return
-	}
-	if st, err := os.Stat(full); err == nil && !st.IsDir() { // #nosec G703 -- full is checked under uiDir above
-		serveLegacyFile(rw, r, full)
-		return
-	}
-	index := filepath.Join(w.uiDir, "index.html") // #nosec G703 -- fixed name under the configured uiDir
-	if _, err := os.Stat(index); err == nil {     // #nosec G703 -- fixed index.html under uiDir
-		serveLegacyFile(rw, r, index)
-		return
-	}
-	w.servePlaceholder(rw)
-}
-
-// kanbanUIPolicy keeps the web API's frame-ancestors/base-uri lockdown but
-// lets the bundled Vite app load its own scripts, styles, fonts and images.
-const kanbanUIPolicy = "default-src 'self'; connect-src 'self'; img-src 'self' data: blob:; " +
-	"style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; " +
-	"object-src 'none'; form-action 'none'"
-
-func serveLegacyFile(rw http.ResponseWriter, r *http.Request, name string) {
-	rw.Header().Set("Content-Security-Policy", kanbanUIPolicy)
-	f, err := os.Open(name) // #nosec G304 G703 -- name is resolved under uiDir with a path guard, or the fixed index.html
-	if err != nil {
-		http.NotFound(rw, r)
-		return
-	}
-	defer func() { _ = f.Close() }()
-	st, err := f.Stat()
-	if err != nil {
-		http.NotFound(rw, r)
-		return
-	}
-	if ctype := mime.TypeByExtension(filepath.Ext(name)); ctype != "" {
-		rw.Header().Set("Content-Type", ctype)
-	}
-	http.ServeContent(rw, r, filepath.Base(name), st.ModTime(), f)
-}
-
-func (w legacyUI) servePlaceholder(rw http.ResponseWriter) {
-	rw.Header().Set("Content-Security-Policy", kanbanUIPolicy)
-	rw.Header().Set("Content-Type", "text/html; charset=utf-8")
-	rw.WriteHeader(http.StatusOK)
-	_, _ = io.WriteString(rw, `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>slop-bot</title><body style="font-family:system-ui;margin:2rem">`+
-		`<h1>slop-bot</h1><p>The kanban UI isn't built or <code>web.ui_dir</code> isn't set yet.</p>`+
-		`<p>The API is served under <code>/kanban/v1/</code>; try <a href="/kanban/v1/health">/kanban/v1/health</a>.</p></body>`)
 }

@@ -13,6 +13,27 @@ import (
 	"github.com/lowaa/slop-factory/slop-voice/internal/voicetest"
 )
 
+func TestItHearsAScriptFirst(t *testing.T) {
+	t.Parallel()
+	registry := voicetest.Registry("Merge ticket 2.")
+	p, err := registry[voicetest.Adapter].New(t.Context(), nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, p.Close()) })
+	ears, ok := p.(provider.Transcriber)
+	require.True(t, ok)
+	format := content.Format{SampleRate: 1000}
+	audio := content.NewBuffer(format, 4000)
+	require.NoError(t, audio.Append(make([]byte, 3000)))
+	first, err := ears.Transcribe(t.Context(), &provider.Recording{Audio: audio})
+	require.NoError(t, err)
+	assert.Equal(t, "Merge ticket 2.", first.Text.Reveal())
+	require.Len(t, first.Words, 3)
+	assert.InDelta(t, 1, first.Words[0].Confidence, 0)
+	then, err := ears.Transcribe(t.Context(), &provider.Recording{Audio: audio})
+	require.NoError(t, err)
+	assert.Equal(t, "heard 1.5 seconds", then.Text.Reveal())
+}
+
 func TestItHearsLoudnessAndLength(t *testing.T) {
 	t.Parallel()
 	registry := voicetest.Registry()

@@ -143,6 +143,7 @@ func TestWorkflowTypesComeBack(t *testing.T) {
 		tickets.WorkflowPRClosed{WorkflowEventBase: base, PR: "pr1"},
 		tickets.WorkflowAppoint{WorkflowEventBase: base, Role: tickets.RoleReviewer, Agent: "rev1"},
 		tickets.WorkflowPROpened{WorkflowEventBase: base, PR: "pr2", Head: "h2"},
+		tickets.WorkflowReviewPrompt{WorkflowEventBase: base, Agent: "rev1", Count: 2},
 	}
 	for _, ev := range events {
 		got := api.DecodeWorkflowEvent(sent(t, api.EncodeWorkflowEvent(ev)))
@@ -158,7 +159,8 @@ func TestWorkflowTypesComeBack(t *testing.T) {
 			Workers: []ident.AgentID{"dev", "lead"}, EverStarted: true,
 			PRs:      []tickets.PullRequest{{ID: "pr1", Head: "h1", Merged: true, MergedHead: "mh", Closed: true}},
 			Approved: map[string]string{"pr1": "h1"}, NoPR: true, NoPRReason: "because",
-			MergedWithoutReview: true, OpenChildren: []ident.TicketID{"9"}},
+			MergedWithoutReview: true, OpenChildren: []ident.TicketID{"9"},
+			ReviewPrompts: 2, ReviewPromptAgent: "rev"},
 		Parent: "1", Epic: "2",
 		Messages: []tickets.WorkflowMessage{{ID: 5, Ticket: "7", Kind: "handover", Body: "hi",
 			Stage: tickets.StageReviewing, Event: tickets.WorkflowEventApprove, CreatedAt: at}},

@@ -101,6 +101,9 @@ message ListChatsRequest {
   string search = 4;
   string page_token = 5;
   uint32 page_size = 6;
+  // The most recently active first, in place of the newest. One that becomes
+  // active while its page is still to come is missed: start again to see it.
+  bool recent = 7;
 }
 
 message ListChatsResponse {
