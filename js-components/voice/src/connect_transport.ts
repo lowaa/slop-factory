@@ -5,7 +5,9 @@ import {
   ComponentState as WireState,
   ConverseRequestSchema,
   type ConverseResponse,
+  DoubtReason,
   Encoding,
+  Mode as WireMode,
   PlaybackEndReason as WireEnd,
   SpeechClass as WireClass,
   SpeechCode,
@@ -19,6 +21,8 @@ import { PushQueue } from "./push_queue.ts";
 import {
   type ClientMessage,
   type ComponentState,
+  type Doubt,
+  type Mode,
   type PlaybackEndReason,
   type Readiness,
   type ServerMessage,
@@ -52,6 +56,8 @@ function toWire(m: ClientMessage): Kind {
       return { case: "inputAudio", value: { pcm: m.pcm } };
     case "end_of_input":
       return { case: "endOfInput", value: {} };
+    case "discard_input":
+      return { case: "discardInput", value: {} };
     case "speak":
       return { case: "speak", value: { playbackId: m.playbackId, voice: m.voice, source: { case: m.source, value: { text: m.text } }, options: optionsToWire(m.options) } };
     case "stop_playback":
@@ -60,6 +66,16 @@ function toWire(m: ClientMessage): Kind {
       return { case: "playbackProgress", value: { playbackId: m.playbackId, playedSamples: BigInt(m.playedSamples) } };
   }
   return { case: m.kind, value: {} };
+}
+
+const modes: Record<Mode, WireMode> = {
+  push_to_talk: WireMode.PUSH_TO_TALK,
+  hands_free: WireMode.HANDS_FREE,
+  dictation: WireMode.DICTATION,
+};
+
+function doubt({ words, reason }: { words: string; reason: DoubtReason }): Doubt {
+  return { words, reason: reason === DoubtReason.CORRECTED ? "corrected" : "unclear" };
 }
 
 const ends: Record<WireEnd, PlaybackEndReason> = {
@@ -94,7 +110,15 @@ function fromWire({ kind: k }: ConverseResponse): ServerMessage | undefined {
     case "inputProgress":
       return { kind: "input_progress", receivedSamples: Number(k.value.receivedSamples) };
     case "transcript":
-      return { kind: "transcript", utterance: Number(k.value.utterance), text: k.value.text, final: k.value.final };
+      return { kind: "transcript", utterance: Number(k.value.utterance), text: k.value.text, final: k.value.final, doubts: k.value.doubts.map(doubt) };
+    case "speechStarted":
+      return { kind: "speech_started", utterance: Number(k.value.utterance) };
+    case "turnEnded": {
+      const { utterance, lastSpeechSample } = k.value;
+      return { kind: "turn_ended", utterance: Number(utterance), lastSpeechSample: lastSpeechSample === undefined ? undefined : Number(lastSpeechSample) };
+    }
+    case "inputDiscarded":
+      return { kind: "input_discarded", utterance: Number(k.value.utterance) };
     case "inputFailed":
       return { kind: "input_failed", utterance: Number(k.value.utterance), reason: k.value.reason };
     case "speechPrepared":
@@ -145,7 +169,7 @@ export class ConnectVoiceTransport implements VoiceTransport {
     this.#client = createClient(VoiceService, createConnectTransport({ baseUrl, useBinaryFormat: true }));
   }
 
-  open({ signal }: Parameters<VoiceTransport["open"]>[0]) {
+  open({ mode, signal }: Parameters<VoiceTransport["open"]>[0]) {
     const requests = new PushQueue<MessageInitShape<typeof ConverseRequestSchema>>();
     requests.push({
       kind: {
@@ -153,6 +177,7 @@ export class ConnectVoiceTransport implements VoiceTransport {
         value: {
           input: { encoding: Encoding.PCM_S16LE, sampleRate: INPUT_RATE },
           output: { encoding: Encoding.PCM_S16LE, sampleRate: OUTPUT_RATE },
+          mode: modes[mode],
         },
       },
     });

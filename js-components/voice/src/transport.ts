@@ -27,9 +27,20 @@ export type Speech = { source: SpeechSource; text: string; options: SpeechOption
 export type SpeechClass =
   | "none" | "decision" | "failure" | "blocker" | "warning" | "milestone" | "reply" | "unknown";
 
+// How the microphone is used. push_to_talk: an utterance is all that is sent
+// up to endInput. hands_free: the server hears where each turn begins and
+// ends. dictation: text comes in pieces until endInput, for the user to edit
+// and never to submit by itself.
+export type Mode = "push_to_talk" | "hands_free" | "dictation";
+
+// Something to ask the user about before acting on a transcript. unclear: it
+// may have been misheard. corrected: one number was said and then another.
+export type Doubt = { words: string; reason: "unclear" | "corrected" };
+
 export type ClientMessage =
   | { kind: "input_audio"; pcm: Uint8Array<ArrayBuffer> }
   | { kind: "end_of_input" }
+  | { kind: "discard_input" }
   | ({ kind: "speak"; playbackId: string; voice: string } & Speech)
   | { kind: "stop_playback"; playbackId: string }
   | { kind: "playback_progress"; playbackId: string; playedSamples: number }
@@ -40,7 +51,11 @@ export type PlaybackEndReason = "finished" | "stopped" | "interrupted" | "failed
 export type ServerMessage =
   | { kind: "ready"; heartbeatMs: number; renewAfterMs: number; maxUnconfirmedInputMs: number }
   | { kind: "input_progress"; receivedSamples: number }
-  | { kind: "transcript"; utterance: number; text: string; final: boolean }
+  | { kind: "transcript"; utterance: number; text: string; final: boolean; doubts: Doubt[] }
+  | { kind: "speech_started"; utterance: number }
+  // lastSpeechSample counts from the stream's start.
+  | { kind: "turn_ended"; utterance: number; lastSpeechSample: number | undefined }
+  | { kind: "input_discarded"; utterance: number }
   | { kind: "input_failed"; utterance: number; reason: string }
   | { kind: "speech_prepared"; playbackId: string; speechClass: SpeechClass; fallback: string }
   | { kind: "speech_audio"; playbackId: string; pcm: Uint8Array }
@@ -83,6 +98,6 @@ export type Readiness =
   | { status: "unreachable" };
 
 export interface VoiceTransport {
-  open(options: { reason: OpenReason; signal: AbortSignal }): VoiceStream;
+  open(options: { mode: Mode; reason: OpenReason; signal: AbortSignal }): VoiceStream;
   readiness(signal?: AbortSignal): Promise<Readiness>;
 }

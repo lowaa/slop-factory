@@ -27,6 +27,7 @@ message ConverseRequest {
     StopPlayback stop_playback = 5;
     PlaybackProgress playback_progress = 6;
     Heartbeat heartbeat = 7;
+    DiscardInput discard_input = 8;
   }
 }
 
@@ -42,6 +43,9 @@ message ConverseResponse {
     PlaybackEnded playback_ended = 6;
     Heartbeat heartbeat = 7;
     SpeechPrepared speech_prepared = 8;
+    SpeechStarted speech_started = 9;
+    TurnEnded turn_ended = 10;
+    InputDiscarded input_discarded = 11;
   }
 }
 
@@ -56,12 +60,29 @@ message AudioFormat {
   int32 sample_rate = 2;
 }
 
-// Start settles the audio formats, which then hold for the whole stream.
+// Mode is how the microphone is used, which decides where utterances begin
+// and end.
+enum Mode {
+  // Refused: a client says what it wants.
+  MODE_UNSPECIFIED = 0;
+  // An utterance is all the audio up to EndOfInput.
+  MODE_PUSH_TO_TALK = 1;
+  // The microphone stays open. The server hears where each turn begins and
+  // ends, and a pause for thought doesn't end one.
+  MODE_HANDS_FREE = 2;
+  // The microphone stays open until EndOfInput, and what is said comes in
+  // pieces, each an utterance. It is text to edit: never submit it by itself.
+  MODE_DICTATION = 3;
+}
+
+// Start settles the mode and the audio formats, which then hold for the
+// whole stream.
 message Start {
   // Microphone audio: PCM at 16 kHz.
   AudioFormat input = 1;
   // Speech: PCM at 24 kHz.
   AudioFormat output = 2;
+  Mode mode = 3;
 }
 
 // Ready answers Start, and says what the server holds the client to.
@@ -75,15 +96,44 @@ message Ready {
   int32 max_unconfirmed_input_ms = 3;
 }
 
-// InputAudio is more of the utterance, at most 64 KiB. The first one after
-// an EndOfInput begins the next utterance.
+// InputAudio is more of what the microphone hears, at most 64 KiB.
 message InputAudio {
   bytes pcm = 1;
 }
 
-// EndOfInput ends the utterance: it is transcribed. Utterances are counted
-// from 1 on each stream.
+// EndOfInput says the microphone is off: what was being said is transcribed.
+// Utterances are counted from 1 on each stream. With push-to-talk the first
+// audio after an EndOfInput or a DiscardInput begins the next, otherwise
+// SpeechStarted does.
 message EndOfInput {}
+
+// DiscardInput says the microphone is off, and drops what was being said. For
+// a dictation that is all of it that has no transcript yet. An utterance that
+// had ended keeps its transcript. InputDiscarded answers.
+message DiscardInput {}
+
+// SpeechStarted says that an utterance has begun. It comes as soon as that is
+// known. Push-to-talk has none.
+message SpeechStarted {
+  int64 utterance = 1;
+}
+
+// TurnEnded says that the speaker has finished, before there is a transcript.
+// A dictation's comes once, for its last piece, after EndOfInput.
+message TurnEnded {
+  // 0 for a dictation in which nothing was said.
+  int64 utterance = 1;
+  // Where the last speech ended, in samples from the start of the stream.
+  // Unset if none was heard, or if no speech detection is configured.
+  optional int64 last_speech_sample = 2;
+}
+
+// InputDiscarded is the last message about an utterance. A transcript already
+// on its way when the client sent DiscardInput comes before it.
+message InputDiscarded {
+  // 0 if there was nothing to discard.
+  int64 utterance = 1;
+}
 
 // InputProgress is how many samples have arrived on this stream.
 message InputProgress {
@@ -95,10 +145,32 @@ message Transcript {
   string text = 2;
   // More of a transcript that isn't final replaces it.
   bool final = 3;
+  // What to ask the user about before acting on the text. If there is any,
+  // never submit it unasked. A dictation has none, as it isn't submitted.
+  repeated Doubt doubts = 4;
 }
 
-// InputFailed says an utterance won't be transcribed.
+enum DoubtReason {
+  DOUBT_REASON_UNSPECIFIED = 0;
+  // It wasn't heard clearly, or the engine doesn't say how clearly.
+  DOUBT_REASON_UNCLEAR = 1;
+  // The speaker gave one number and then another.
+  DOUBT_REASON_CORRECTED = 2;
+}
+
+// Doubt is a command that is hard to undo, or a ticket's number, that may not
+// be what was meant.
+message Doubt {
+  // As in the transcript's text.
+  string words = 1;
+  DoubtReason reason = 2;
+}
+
+// InputFailed says an utterance won't be transcribed. With an open microphone
+// the next one still will, unless utterance is 0.
 message InputFailed {
+  // 0 when nothing can be heard at all: audio is ignored until EndOfInput or
+  // DiscardInput.
   int64 utterance = 1;
   // A fixed code: too_long, too_many, or a provider's reason as in Component.
   string reason = 2;

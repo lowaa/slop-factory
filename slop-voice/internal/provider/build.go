@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/lowaa/slop-factory/slop-voice/internal/config"
+	"github.com/lowaa/slop-factory/slop-voice/internal/content"
 	"github.com/lowaa/slop-factory/slop-voice/internal/devices"
 	"github.com/lowaa/slop-factory/slop-voice/internal/models"
 )
@@ -28,6 +29,9 @@ type Builder struct {
 // fails the whole, with what was built closed again.
 func (b *Builder) Build(ctx context.Context, c *config.Config, before *Set) (*Set, error) {
 	s := &Set{selected: map[config.Kind]string{}, users: 1}
+	for _, term := range c.Vocabulary {
+		s.vocabulary = append(s.vocabulary, content.NewText(term))
+	}
 	for _, kind := range config.Kinds() {
 		p := c.SelectedProfile(kind)
 		if p == nil {

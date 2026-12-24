@@ -115,7 +115,7 @@ func heard(t *testing.T, u *session.Utterance) string {
 	t.Helper()
 	text, err := u.Transcribe(t.Context())
 	require.NoError(t, err)
-	return strings.TrimSuffix(text.Reveal(), "!")
+	return strings.TrimSuffix(text.Text.Reveal(), "!")
 }
 
 func (k *talk) says(t *testing.T) string {
@@ -155,7 +155,7 @@ func TestAReloadDuringATurn(t *testing.T) {
 		}
 	}
 	first := make(chan string)
-	go func() { text, _ := transcribing.Transcribe(context.Background()); first <- text.Reveal() }()
+	go func() { text, _ := transcribing.Transcribe(context.Background()); first <- text.Text.Reveal() }()
 	<-started
 
 	k.choose("b", "x")

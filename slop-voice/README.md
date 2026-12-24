@@ -62,7 +62,7 @@ There are five kinds of provider: `transcription`, `synthesis`,
 `speech_detection`, `turn_detection` and `summary`. Each has its own named
 profiles, and `selected` picks one of each, so changing one leaves the others
 alone. No adapter does the two kinds of detection yet. They and `summary` are
-optional.
+optional: without detection, voice is push-to-talk only.
 
 | Key | Default | |
 | --- | --- | --- |
@@ -72,6 +72,7 @@ optional.
 | `secret_file` | none: no secret | a file with a secret that every request must then carry |
 | `log_level` | `info` | `debug`, `info`, `warn` or `error` |
 | `selected.<kind>` | none: off | the profile to use |
+| `vocabulary` | none | up to 100 names and terms that transcription should expect, such as `[Slop Voice, Tailscale]`. An endpoint is sent them with the audio |
 | `models.<name>` | none | a model of your own to install: see [Add a model](#add-a-model) |
 
 A change takes effect on a [reload](#change-it-while-it-runs), but for `listen`,
@@ -88,7 +89,11 @@ A profile:
 | `credential_file` | none | a file with the API key, readable by you alone (`chmod 600`). A relative path is from the config's directory |
 | `sends_off_host` | `false` | allow this profile to send data to another machine |
 | `voices` | required for `synthesis` | the voices on offer, the default first |
-| `timeout` | `30s`, `10s` for `summary` | the longest wait for a transcript, for the next of the speech, or for a whole summary |
+| `timeout` | `30s`, `10s` for `summary`, `2s` for detection | the longest wait for a transcript, for the next of the speech, or for a whole summary |
+| `threshold` | `0.5` | for detection, how sure to be, between 0 and 1: that somebody is speaking, or that they have finished |
+| `min_speech` | `100ms` | for `speech_detection`, the shortest sound that is speech |
+| `pause` | `200ms` | for `speech_detection`, the silence after which to ask whether the turn is over |
+| `max_pause` | `3s` | for `turn_detection`, the silence that ends a turn in any case |
 | `device` | `cpu` | `cpu`, `gpu` or `gpu:<number>`, for models Slop Voice runs itself. No adapter does yet. See [Graphics cards](#graphics-cards) |
 
 **`openai-compatible`** calls `/audio/transcriptions` and `/audio/speech`
@@ -211,6 +216,31 @@ chat stays between the page and Console. The schema is
   go after 20 without a word from the other.
 - When a stream ends, however it ends, its audio is dropped and whatever was
   being transcribed or said is cancelled.
+
+### How the microphone is used
+
+A page says which as it opens the stream:
+
+| Mode | An utterance is | Needs |
+| --- | --- | --- |
+| push-to-talk | what is said until the page ends it, pauses and all | |
+| hands-free | one turn. At each pause, turn detection decides from how it was said whether the speaker has finished or is only thinking | both kinds of detection |
+| dictation | a piece of a longer text, cut at a pause. It goes on until the page ends it | `speech_detection` |
+
+- **Dictation is text for the user to edit.** It is never a turn, so the page
+  mustn't act on it.
+- **Discarding** drops what is being said, and no transcript of it follows.
+- If detection fails, the page is told that nothing can be heard. It doesn't
+  fall back to guessing where a turn ends, or to another provider.
+
+### What to ask about
+
+A transcript carries doubts: words to check with the user before acting. They
+are commands that are hard to undo (merge, delete, deploy and so on) and ticket
+or pull request numbers, when the engine wasn't sure it heard them, and a
+number that was corrected while speaking ("234, no, 235"). An engine that doesn't
+say how sure it is counts as not sure, so all of them are marked. The page must
+ask. Slop Voice itself acts on nothing.
 
 ## Change it while it runs
 
@@ -362,6 +392,8 @@ here.
 
 ## Inside
 
+`internal/listening` decides what of the microphone's audio is an utterance,
+in each mode. `internal/doubt` finds what to ask about in a transcript.
 `internal/provider` has the interface for each kind, the reasons, and the
 set built from a config. A set never changes: an utterance or a reply takes
 the current one and keeps it to its end, and a provider is closed once no set

@@ -328,7 +328,7 @@ func call(t *testing.T, r *running) *caller {
 	pcm := func(rate int32) *pb.AudioFormat {
 		return &pb.AudioFormat{Encoding: pb.Encoding_ENCODING_PCM_S16LE, SampleRate: rate}
 	}
-	require.NoError(t, s.Send(&pb.ConverseRequest{Kind: &pb.ConverseRequest_Start{Start: &pb.Start{Input: pcm(16000), Output: pcm(24000)}}}))
+	require.NoError(t, s.Send(&pb.ConverseRequest{Kind: &pb.ConverseRequest_Start{Start: &pb.Start{Input: pcm(16000), Output: pcm(24000), Mode: pb.Mode_MODE_PUSH_TO_TALK}}}))
 	return &caller{t: t, VoiceServiceConverseClientStream: s}
 }
 
