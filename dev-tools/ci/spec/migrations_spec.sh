@@ -24,7 +24,7 @@ Describe 'migrations.sh'
   End
 
   It 'passes numbered migrations with LATEST naming the last'
-    dir m 00010_c 00001_a.sql 00002_b.sql 00010_c.sql
+    dir m 00003_c 00001_a.sql 00002_b.sql 00003_c.sql
     When call check "${SCRATCH}/m"
     The status should be success
     The stderr should eq ''
@@ -49,6 +49,13 @@ Describe 'migrations.sh'
     When call check "${SCRATCH}/m"
     The status should be failure
     The stderr should include 'have the same number'
+  End
+
+  It 'fails on a number left out, naming what is on each side'
+    dir m 00005_e 00001_a.sql 00002_b.sql 00005_e.sql
+    When call check "${SCRATCH}/m"
+    The status should be failure
+    The stderr should include '00005_e.sql follows 00002_b.sql: 00003 is missing'
   End
 
   It 'fails on a LATEST that names an earlier migration'
