@@ -15,8 +15,8 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
 	"github.com/lowaa/slop-factory/ticketing/ident"
-	"github.com/lowaa/slop-factory/ticketing/tickets"
 	"github.com/lowaa/slop-factory/ticketing/sqlitex/sqlitextest"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
 var errBroken = errors.New("it broke")

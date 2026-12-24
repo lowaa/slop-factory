@@ -19,8 +19,8 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/reviews"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
-	"github.com/lowaa/slop-factory/ticketing/tickets"
 	"github.com/lowaa/slop-factory/ticketing/sqlitex/sqlitextest"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
 // clone is a real clone of o/app on forge.example: main, origin/HEAD at
