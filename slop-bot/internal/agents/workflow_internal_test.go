@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
+	"github.com/lowaa/slop-factory/slop-bot/internal/forge"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
@@ -89,6 +90,9 @@ type stubReviews struct {
 
 func (s stubReviews) Check(context.Context, ident.TicketID, string) (*state.Review, error) {
 	return s.rv, s.err
+}
+func (s stubReviews) PullRequest(context.Context, ident.TicketID, string) (*forge.Review, error) {
+	return nil, nil
 }
 func (s stubReviews) Refresh(context.Context, ident.TicketID) []state.Review { return nil }
 func (s stubReviews) RefreshSoon(ident.TicketID)                             {}

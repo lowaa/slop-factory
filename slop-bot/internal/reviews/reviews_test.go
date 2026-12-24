@@ -397,6 +397,26 @@ func TestCheck(t *testing.T) {
 	}
 }
 
+// PullRequest reads the review's body and closing issues from the forge
+// without storing it.
+func TestPullRequestReturnsBodyAndClosingIssues(t *testing.T) {
+	t.Parallel()
+	pr := open(34, appPR, "slop-bot/t7/work")
+	pr.Body = "Part of #220 — do not close #220"
+	pr.ClosingIssuesReferences = []forge.IssueRef{{Project: "o/app", Number: 220}}
+	ff := &fakeForge{byURL: map[string]*forge.Review{appPR: pr}}
+	f := newFixtureOf(t, ff, "app", "lib")
+	r, err := f.svc.PullRequest(t.Context(), "7", appPR)
+	require.NoError(t, err)
+	require.NotNil(t, r)
+	assert.Equal(t, pr.Body, r.Body)
+	assert.Equal(t, pr.ClosingIssuesReferences, r.ClosingIssuesReferences)
+	assert.Equal(t, "o/app", r.Project)
+	stored, serr := f.svc.Reviews(t.Context(), "7")
+	require.NoError(t, serr)
+	assert.Empty(t, stored, "reading a PR to verify it doesn't store it")
+}
+
 // failingStore refuses every write and read, as a state.db that has gone
 // away would.
 type failingStore struct{}
@@ -537,8 +557,11 @@ func TestACallerThatGivesUpWaitingForTheLookup(t *testing.T) {
 	r, err := f.svc.Check(gone, "7", appPR)
 	require.NoError(t, err)
 	assert.Nil(t, r)
+	pr, err := f.svc.PullRequest(gone, "7", appPR)
+	require.NoError(t, err)
+	assert.Nil(t, pr)
 	_, viewed := ff.calls()
-	assert.Empty(t, viewed, "the check never reached the forge")
+	assert.Empty(t, viewed, "neither lookup reached the forge")
 	close(ff.gate)
 }
 

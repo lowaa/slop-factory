@@ -237,6 +237,9 @@ func (m *Manager) reviewSubmit(ctx context.Context, p ident.Principal, a *state.
 	if err != nil {
 		return err
 	}
+	if err := m.verifyParentIssue(ctx, t, wf, prs); err != nil {
+		return err
+	}
 	noPR := ""
 	if len(prs) == 0 {
 		noPR = note
