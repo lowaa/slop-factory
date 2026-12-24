@@ -431,8 +431,29 @@ func (m *Engine) reconcileRows(ctx context.Context, pending map[ident.TicketID]b
 		if pending[wf.Ticket] {
 			continue
 		}
-		m.deliverChildLeadMessages(ctx, wf)
+		m.reconcileChildOfOwnEpic(ctx, wf.Ticket)
 	}
+}
+
+// reconcileChildOfOwnEpic delivers what a ticket another host works has for
+// its lead on this one. A ticket of this host's own had all its messages
+// delivered by reconcileTicket. The row is read again under the ticket's
+// lock, as the list may be older than a delivery.
+func (m *Engine) reconcileChildOfOwnEpic(ctx context.Context, id ident.TicketID) {
+	if own, err := m.owns(ctx, id, false); err != nil || own {
+		return
+	}
+	unlock, err := m.lockTicket(ctx, id)
+	if err != nil {
+		return
+	}
+	defer unlock()
+	wf, err := m.Of(ctx, id)
+	if err != nil {
+		m.logDebug("workflow: reading a child's row", "ticket", id, "err", err)
+		return
+	}
+	m.deliverChildLeadMessages(ctx, wf)
 }
 
 // WorkflowMessageRole lets the engine send a task's lead-addressed messages
@@ -592,6 +613,11 @@ func (m *Engine) RetryTicket(ctx context.Context, id ident.TicketID) {
 	unlock, ok := m.tryLockTicket(id)
 	if !ok {
 		m.deferRetry(id)
+		// The holder may have let go before the note was there to see. Look
+		// again: letting go of the lock runs what is noted.
+		if free, ok := m.tryLockTicket(id); ok {
+			free()
+		}
 		return
 	}
 	defer unlock()

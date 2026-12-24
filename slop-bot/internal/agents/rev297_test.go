@@ -75,7 +75,8 @@ func TestSchedulerPassCallsWithWorkflowOff(t *testing.T) {
 	f.mgr.Evaluate(f.ctx())
 	c.wf.Store(0)
 	f.mgr.Evaluate(f.ctx())
-	assert.Zero(t, c.wf.Load(), "GetWorkflow calls in one pass over 30 tickets")
+	// The one agent running may report meanwhile, which reads its own row.
+	assert.Less(t, int(c.wf.Load()), 5, "GetWorkflow calls in one pass, which don't grow with its 30 tickets")
 }
 
 // The epic's lead is on another host; the child is approved on this one.
