@@ -54,6 +54,25 @@ func (m *Manager) Notice(ctx context.Context, from ident.Principal, to, text str
 	return m.tell(ctx, &tellReq{from: from, to: to, text: text, interrupt: interrupt, answers: false})
 }
 
+// SweepNotice delivers a periodic lead sweep notice to an agent as a tell
+// from slop-bot (UserParty), coalescing it with any sweep notice still
+// queued for that agent so the lead keeps one sweep at its original queue
+// position. It never answers the lead's open asks.
+func (m *Manager) SweepNotice(ctx context.Context, to, text string) (*state.Message, error) {
+	a, err := m.resolveAgent(ctx, to)
+	if err != nil {
+		return nil, err
+	}
+	msg, err := m.opts.State.Messages.EnqueueLeadSweep(ctx, &state.NewMessage{
+		From: state.UserParty, To: state.AgentParty(a.ID), Kind: state.KindTell, Body: text,
+	})
+	if err != nil {
+		return nil, err
+	}
+	m.notifyMessage(ctx, a.ID, a.Ticket, state.UserParty, false)
+	return msg, nil
+}
+
 // tellReq is one tell.
 type tellReq struct {
 	from      ident.Principal

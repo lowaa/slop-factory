@@ -56,7 +56,7 @@ func TestTheLeadOfAnOpenEpicIsToldWhatIsActive(t *testing.T) {
 	toldLead := func() []api.Message {
 		sent, err := control.Call(ctx, user, api.InboxLogRoute, nil, control.Query(url.Values{"target": {"a1"}}))
 		require.NoError(t, err)
-		return slices.DeleteFunc(*sent, func(m api.Message) bool { return !strings.HasPrefix(m.Body, "Periodic sweep") })
+		return slices.DeleteFunc(*sent, func(m api.Message) bool { return !strings.HasPrefix(m.Body, state.LeadSweepPrefix) })
 	}
 
 	require.NoError(t, d.sweepLeads(ctx))
@@ -73,6 +73,93 @@ func TestTheLeadOfAnOpenEpicIsToldWhatIsActive(t *testing.T) {
 	cancel(epic)
 	require.NoError(t, d.sweepLeads(ctx))
 	assert.Len(t, toldLead(), 1, "an epic that has ended needs nobody")
+}
+
+func TestRepeatedLeadSweepsCoalesceInPlaceBetweenRealMessages(t *testing.T) {
+	t.Parallel()
+	p := testPaths(t)
+	d := newDaemonWithConfig(t, p, []byte("user: ada\nharnesses: {claude-code: {}}\nworkflow: {enabled: true}\n"))
+	run(t, d, p)
+	ctx, user := t.Context(), userClient(p)
+	file := func(title string, stage tickets.Stage, parent, epic ident.TicketID) ident.TicketID {
+		tk, err := d.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: title})
+		require.NoError(t, err)
+		id := ident.TicketID(tk.ID)
+		_, err = d.tickets.ImportWorkflow(ctx, ident.UserPrincipal(), &tickets.Workflow{
+			Ticket: id, Stage: stage, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask}, Parent: parent, Epic: epic,
+		})
+		require.NoError(t, err)
+		return id
+	}
+	epicRow, err := d.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "epic"})
+	require.NoError(t, err)
+	epic := ident.TicketID(epicRow.ID)
+	_, err = d.tickets.ImportWorkflow(ctx, ident.UserPrincipal(), &tickets.Workflow{
+		Ticket: epic, Stage: tickets.StageLeadIntake, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic},
+	})
+	require.NoError(t, err)
+	firstChild := file("first child", tickets.StageDevWorking, epic, epic)
+	liveAgent(t, d, p, string(epic))
+
+	pending := func() []state.Message {
+		msgs, err := d.state.Messages.Pending(ctx, state.AgentParty("a1"))
+		require.NoError(t, err)
+		return msgs
+	}
+	sweeps := func(msgs []state.Message) []string {
+		var out []string
+		for i := range msgs {
+			if state.IsLeadSweep(&msgs[i]) {
+				out = append(out, msgs[i].Body)
+			}
+		}
+		return out
+	}
+	real := func(text string) {
+		_, err := control.Call(ctx, user, api.TellRoute, &api.Tell{To: "a1", Text: text})
+		require.NoError(t, err)
+	}
+
+	require.NoError(t, d.sweepLeads(ctx))
+	firstSweep := sweeps(pending())
+	require.Len(t, firstSweep, 1)
+	assert.Contains(t, firstSweep[0], "#"+string(firstChild)+" ")
+
+	real("first real")
+	secondChild := file("second child", tickets.StageInReview, epic, epic)
+	require.NoError(t, d.sweepLeads(ctx))
+	msgs := pending()
+	require.Len(t, msgs, 2, "the second sweep replaces the queued one rather than adding a row")
+	secondSweep := sweeps(msgs)
+	require.Len(t, secondSweep, 1)
+	assert.NotEqual(t, firstSweep[0], secondSweep[0], "new active child changes the sweep text")
+	assert.Contains(t, secondSweep[0], "#"+string(firstChild)+" ")
+	assert.Contains(t, secondSweep[0], "#"+string(secondChild)+" ")
+	assert.Equal(t, []string{secondSweep[0], "first real"}, []string{msgs[0].Body, msgs[1].Body})
+	assert.True(t, state.IsLeadSweep(&msgs[0]), "the coalesced sweep keeps its place before the real message")
+
+	real("second real")
+	_, err = d.agents.Flow().Change(ctx, ident.UserPrincipal(), firstChild, &tickets.WorkflowChange{
+		Event: tickets.WorkflowCancel{WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorUser}}, WithChildren: true},
+	})
+	require.NoError(t, err)
+	require.NoError(t, d.sweepLeads(ctx))
+	msgs = pending()
+	require.Len(t, msgs, 3, "still one sweep alongside the real messages")
+	thirdSweep := sweeps(msgs)
+	require.Len(t, thirdSweep, 1)
+	assert.NotEqual(t, secondSweep[0], thirdSweep[0], "cancelled child changes the sweep text")
+	assert.NotContains(t, thirdSweep[0], "#"+string(firstChild)+" ")
+	assert.Contains(t, thirdSweep[0], "#"+string(secondChild)+" ")
+	assert.Equal(t, []string{thirdSweep[0], "first real", "second real"}, bodies(msgs))
+}
+
+func bodies(msgs []state.Message) []string {
+	out := make([]string, len(msgs))
+	for i, m := range msgs {
+		out[i] = m.Body
+	}
+	return out
 }
 
 func TestTheLeadSweepDoesNotAnswerTheLeadsOpenAsk(t *testing.T) {
@@ -114,7 +201,7 @@ func TestTheLeadSweepDoesNotAnswerTheLeadsOpenAsk(t *testing.T) {
 		if msg.Kind == state.KindAnswer {
 			answers++
 		}
-		if strings.HasPrefix(msg.Body, "Periodic sweep") {
+		if state.IsLeadSweep(&msg) {
 			sweep = true
 		}
 	}
