@@ -127,12 +127,15 @@ type Message struct {
 	// QuotesStrangers says Body quotes words from GitHub whose author isn't
 	// one whose words are passed to agents.
 	QuotesStrangers bool
-	Body            string
-	CreatedAt       time.Time
-	Status          MessageStatus
-	DeliveryPath    DeliveryPath
-	DeliveredAt     *time.Time
-	ReadAt          *time.Time
+	// FollowsTicket says a system notice is about the ticket, so it moves
+	// with the role to a successor; notices about the agent stay behind.
+	FollowsTicket bool
+	Body          string
+	CreatedAt     time.Time
+	Status        MessageStatus
+	DeliveryPath  DeliveryPath
+	DeliveredAt   *time.Time
+	ReadAt        *time.Time
 }
 
 // NewMessage is what Enqueue and Answer need.
@@ -145,6 +148,8 @@ type NewMessage struct {
 	Body  string
 	// QuotesStrangers is Message.QuotesStrangers.
 	QuotesStrangers bool
+	// FollowsTicket is Message.FollowsTicket.
+	FollowsTicket bool
 }
 
 // NewAsk is an agent's question to the user.
@@ -201,25 +206,26 @@ type MessageLink struct {
 }
 
 type messageCols struct {
-	Files        *MessageFiles `bun:"files,type:json"`
-	Links        []MessageLink `bun:"links,type:json"`
-	ID           int64         `bun:"id,pk,autoincrement"`
-	Sender       string        `bun:"sender"`
-	Recipient    string        `bun:"recipient"`
-	Kind         string        `bun:"kind"`
-	Body         string        `bun:"body"`
-	Strangers    bool          `bun:"quotes_strangers"`
-	CreatedAt    int64         `bun:"created_at"`
-	Status       string        `bun:"status"`
-	DeliveryPath string        `bun:"delivery_path"`
-	DeliveredAt  *int64        `bun:"delivered_at"`
-	ReadAt       *int64        `bun:"read_at"`
+	Files         *MessageFiles `bun:"files,type:json"`
+	Links         []MessageLink `bun:"links,type:json"`
+	ID            int64         `bun:"id,pk,autoincrement"`
+	Sender        string        `bun:"sender"`
+	Recipient     string        `bun:"recipient"`
+	Kind          string        `bun:"kind"`
+	Body          string        `bun:"body"`
+	Strangers     bool          `bun:"quotes_strangers"`
+	FollowsTicket bool          `bun:"follows_ticket"`
+	CreatedAt     int64         `bun:"created_at"`
+	Status        string        `bun:"status"`
+	DeliveryPath  string        `bun:"delivery_path"`
+	DeliveredAt   *int64        `bun:"delivered_at"`
+	ReadAt        *int64        `bun:"read_at"`
 }
 
 func (r *messageCols) message() Message {
 	return Message{
 		Files: r.Files, Links: r.Links, ID: r.ID, From: Party(r.Sender), To: Party(r.Recipient), Kind: MessageKind(r.Kind), Body: r.Body,
-		QuotesStrangers: r.Strangers, CreatedAt: ms.Decode(r.CreatedAt), Status: MessageStatus(r.Status), DeliveryPath: DeliveryPath(r.DeliveryPath),
+		QuotesStrangers: r.Strangers, FollowsTicket: r.FollowsTicket, CreatedAt: ms.Decode(r.CreatedAt), Status: MessageStatus(r.Status), DeliveryPath: DeliveryPath(r.DeliveryPath),
 		DeliveredAt: ms.DecodePtr(r.DeliveredAt), ReadAt: ms.DecodePtr(r.ReadAt),
 	}
 }
@@ -325,15 +331,43 @@ const answeredSince = `EXISTS (SELECT 1 FROM messages AS since
 
 // EnqueueOnce is Enqueue for a notice about its sender that may repeat: it
 // queues nothing, and reports false, while the same notice still stands
-// unread for n.To or any of also's recipients. The extra recipients are for
-// a notice a hand-over moved to the successor: a repeat addressed to the old
-// agent must still find it standing on the new one. Anything but a nudge
-// sent to the agent since makes it a new one: the agent was given something
-// to act on, so its trouble is new even if the text isn't. A turn it
-// started itself doesn't count, since a stalled agent woken by its own
-// background task only stalls again. A notice from UserParty (slop-bot's
-// own, about no agent) stands until it is read.
-func (m *Messages) EnqueueOnce(ctx context.Context, n *NewMessage, also ...Party) (queued bool, err error) {
+// unread. Anything but a nudge sent to the agent since makes it a new one:
+// the agent was given something to act on, so its trouble is new even if
+// the text isn't. A turn it started itself doesn't count, since a stalled
+// agent woken by its own background task only stalls again. A notice from
+// UserParty (slop-bot's own, about no agent) stands until it is read.
+func (m *Messages) EnqueueOnce(ctx context.Context, n *NewMessage) (queued bool, err error) {
+	if n.Kind != KindSystem {
+		return false, fmt.Errorf("state: only a system notice is queued once, not a %s", n.Kind)
+	}
+	err = m.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		// Checked and queued in one write, so concurrent repeats can't both
+		// find nothing standing.
+		standing, err := tx.NewSelect().TableExpr("messages AS m").
+			Where("m.recipient = ? AND m.status <> ?", string(n.To), string(StatusRead)).
+			Where("m.sender = ? AND m.kind = ? AND m.body = ?", string(n.From), string(n.Kind), n.Body).
+			Where("(m.sender = ? OR NOT "+answeredSince+")", string(UserParty), string(KindNudge)).
+			Exists(ctx)
+		if err != nil {
+			return fmt.Errorf("state: looking for a standing notice from %s: %w", n.From, err)
+		}
+		if standing {
+			return nil
+		}
+		_, err = m.insert(ctx, tx, n)
+		queued = err == nil
+		return err
+	})
+	return queued && err == nil, err
+}
+
+// EnqueueOnceQueued is EnqueueOnce for a workflow notice to an agent: a
+// repeat is a duplicate only while the same notice is still queued for n.To
+// or any of also's recipients. A delivered notice has been given to the
+// agent and is history, so the same words again are news. also covers a
+// hand-over's successor, where a notice addressed to the old agent now waits
+// queued.
+func (m *Messages) EnqueueOnceQueued(ctx context.Context, n *NewMessage, also ...Party) (queued bool, err error) {
 	if n.Kind != KindSystem {
 		return false, fmt.Errorf("state: only a system notice is queued once, not a %s", n.Kind)
 	}
@@ -344,15 +378,12 @@ func (m *Messages) EnqueueOnce(ctx context.Context, n *NewMessage, also ...Party
 		}
 	}
 	err = m.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
-		// Checked and queued in one write, so concurrent repeats can't both
-		// find nothing standing.
 		standing, err := tx.NewSelect().TableExpr("messages AS m").
-			Where("m.recipient IN (?) AND m.status <> ?", bun.List(recipients), string(StatusRead)).
+			Where("m.recipient IN (?) AND m.status = ?", bun.List(recipients), string(StatusQueued)).
 			Where("m.sender = ? AND m.kind = ? AND m.body = ?", string(n.From), string(n.Kind), n.Body).
-			Where("(m.sender = ? OR NOT "+answeredSince+")", string(UserParty), string(KindNudge)).
 			Exists(ctx)
 		if err != nil {
-			return fmt.Errorf("state: looking for a standing notice from %s: %w", n.From, err)
+			return fmt.Errorf("state: looking for a queued notice from %s: %w", n.From, err)
 		}
 		if standing {
 			return nil
@@ -386,10 +417,12 @@ func (m *Messages) EnqueueLeadSweep(ctx context.Context, n *NewMessage) (*Messag
 		switch {
 		case err == nil:
 			if _, err := tx.NewUpdate().Table("messages").Set("body = ?", n.Body).
+				Set("follows_ticket = ?", n.FollowsTicket).
 				Where("id = ?", existing.ID).Where("status = ?", string(StatusQueued)).Exec(ctx); err != nil {
 				return fmt.Errorf("state: updating queued lead sweep: %w", err)
 			}
 			existing.Body = n.Body
+			existing.FollowsTicket = n.FollowsTicket
 			m := existing.message()
 			msg = &m
 			return nil
@@ -478,7 +511,7 @@ func compactLeadSweepRows(ctx context.Context, tx *sqlitex.Tx, lead Party, sweep
 	updated := keep.Kind != string(KindSystem) || keep.Body != latest.Body
 	if updated {
 		if _, err := tx.NewUpdate().Table("messages").
-			Set("kind = ?", string(KindSystem)).Set("body = ?", latest.Body).
+			Set("kind = ?", string(KindSystem)).Set("body = ?", latest.Body).Set("follows_ticket = ?", true).
 			Where("id = ?", keep.ID).
 			Where("recipient = ?", string(lead)).
 			Where("sender = ?", string(UserParty)).
@@ -868,10 +901,11 @@ func (m *Messages) AnsweredBy(ctx context.Context, answer int64) ([]*Ask, error)
 	return out, nil
 }
 
-// Readdress hands every queued message addressed to from - tells, answers,
-// system notices and nudges - to to: a moved agent's successor reads what
-// was waiting for it, including a merge notice that arrived after it ended.
-// Only queued messages move; a delivered or read one stays where it was.
+// Readdress hands what was waiting for from to to: queued tells, answers,
+// and system notices marked FollowsTicket (about the ticket, such as a
+// merge or approval notice). Nudges and system notices about the agent stay
+// with the ended agent: they describe what it did, not the ticket. Only
+// queued messages move; a delivered or read one stays where it was.
 // Attachments only move with the ticket they belong to. Asks are not here:
 // an ask is addressed to the user and sent by the agent, so it never waits
 // in the agent's inbox; takeOver asks its unanswered questions again from
@@ -882,7 +916,10 @@ func (m *Messages) Readdress(ctx context.Context, from, to ident.AgentID) (int64
 		res, err := tx.NewUpdate().Table("messages").Set("recipient = ?", string(AgentParty(to))).
 			Where("recipient = ?", string(AgentParty(from))).Where("status = ?", string(StatusQueued)).
 			Where("files IS NULL OR json_extract(files, '$.ticket') = (SELECT ticket_id FROM agents WHERE id=?)", string(to)).
-			Where("kind IN (?)", bun.List([]string{string(KindTell), string(KindAnswer), string(KindSystem), string(KindNudge)})).Exec(ctx)
+			WhereGroup(" AND ", func(q *bun.UpdateQuery) *bun.UpdateQuery {
+				return q.Where("kind IN (?)", bun.List([]string{string(KindTell), string(KindAnswer)})).
+					WhereOr("kind = ? AND follows_ticket = ?", string(KindSystem), true)
+			}).Exec(ctx)
 		if err != nil {
 			return fmt.Errorf("state: handing agent %s's messages to %s: %w", from, to, err)
 		}
@@ -903,7 +940,7 @@ func (m *Messages) exec(ctx context.Context, update func(tx *sqlitex.Tx) *bun.Up
 func (m *Messages) insert(ctx context.Context, tx *sqlitex.Tx, n *NewMessage) (*Message, error) {
 	row := &messageRow{messageCols: messageCols{
 		Files: n.Files, Links: n.Links, Sender: string(n.From), Recipient: string(n.To), Kind: string(n.Kind), Body: n.Body,
-		Strangers: n.QuotesStrangers, CreatedAt: ms.Encode(m.clock.Now()), Status: string(StatusQueued),
+		Strangers: n.QuotesStrangers, FollowsTicket: n.FollowsTicket, CreatedAt: ms.Encode(m.clock.Now()), Status: string(StatusQueued),
 	}}
 	if _, err := tx.NewInsert().Model(row).Exec(ctx); err != nil {
 		return nil, fmt.Errorf("state: queueing %s from %s to %s: %w", n.Kind, n.From, n.To, err)

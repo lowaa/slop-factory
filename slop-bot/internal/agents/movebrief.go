@@ -341,8 +341,9 @@ func (m *Manager) handoverFiles(ctx context.Context, from *state.Agent, to ident
 	}
 	_, err = msgs.Enqueue(ctx, &state.NewMessage{
 		From: state.UserParty, To: state.AgentParty(to), Kind: state.KindSystem,
-		Body:  "Files from the previous worker are context only.",
-		Files: &state.MessageFiles{Ticket: from.Ticket, Refs: refs},
+		Body:          "Files from the previous worker are context only.",
+		Files:         &state.MessageFiles{Ticket: from.Ticket, Refs: refs},
+		FollowsTicket: true,
 	})
 	return err
 }

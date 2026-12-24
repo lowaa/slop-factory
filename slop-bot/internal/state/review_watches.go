@@ -61,7 +61,7 @@ func (m *Messages) NotifyReview(ctx context.Context, w *ReviewWatch, body string
 		if n, _ := result.RowsAffected(); n == 0 {
 			return nil
 		}
-		_, err = m.insert(ctx, tx, &NewMessage{From: UserParty, To: AgentParty(w.Agent), Kind: KindSystem, Body: body})
+		_, err = m.insert(ctx, tx, &NewMessage{From: UserParty, To: AgentParty(w.Agent), Kind: KindSystem, Body: body, FollowsTicket: true})
 		queued = err == nil
 		return err
 	})

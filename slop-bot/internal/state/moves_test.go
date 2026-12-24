@@ -132,7 +132,7 @@ func TestAnsweredByIsTheQuestionsOneAnswerClosed(t *testing.T) {
 	assert.Equal(t, []string{"second", "third"}, []string{got[0].Body, got[1].Body})
 }
 
-func TestReaddressHandsEveryQueuedWaitingKindToTheSuccessor(t *testing.T) {
+func TestReaddressHandsWaitingTicketMessagesToTheSuccessor(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
@@ -143,40 +143,43 @@ func TestReaddressHandsEveryQueuedWaitingKindToTheSuccessor(t *testing.T) {
 	f.setState(t, "a1", state.StateDone)
 	f.createAgent(t, "a2", "1")
 	f.createAgent(t, "other", "2")
-	enqueue := func(to ident.AgentID, kind state.MessageKind, body string, files *state.MessageFiles) *state.Message {
+	enqueue := func(to ident.AgentID, kind state.MessageKind, body string, files *state.MessageFiles, followsTicket bool) *state.Message {
 		t.Helper()
 		m, err := f.Messages.Enqueue(ctx, &state.NewMessage{
-			From: state.UserParty, To: state.AgentParty(to), Kind: kind, Body: body, Files: files,
+			From: state.UserParty, To: state.AgentParty(to), Kind: kind, Body: body,
+			Files: files, FollowsTicket: followsTicket,
 		})
 		require.NoError(t, err)
 		return m
 	}
-	// Every recipient-addressed kind an agent can have waiting moves.
-	enqueue("a1", state.KindTell, "queued tell", nil)
+	enqueue("a1", state.KindTell, "queued tell", nil, false)
 	answer, _, err := f.Messages.Answer(ctx, &state.NewMessage{
 		From: state.UserParty, To: state.AgentParty("a1"), Body: "queued answer",
 	})
 	require.NoError(t, err)
 	require.NotZero(t, answer.ID)
-	enqueue("a1", state.KindSystem, "queued system", nil)
-	enqueue("a1", state.KindNudge, "queued nudge", nil)
-	enqueue("a1", state.KindTell, "attached to its ticket", &state.MessageFiles{Ticket: "1"})
+	// A ticket-following system notice (a merge or approval, say) moves.
+	enqueue("a1", state.KindSystem, "queued ticket notice", nil, true)
+	// Nudges and notices about the agent itself stay with the ended agent.
+	enqueue("a1", state.KindNudge, "queued nudge", nil, false)
+	enqueue("a1", state.KindSystem, "your turn failed", nil, false)
+	enqueue("a1", state.KindTell, "attached to its ticket", &state.MessageFiles{Ticket: "1"}, false)
 
 	// Delivered and read messages never move or duplicate.
-	delivered := enqueue("a1", state.KindTell, "delivered tell", nil)
+	delivered := enqueue("a1", state.KindTell, "delivered tell", nil, false)
 	require.NoError(t, f.Messages.MarkDelivered(ctx, delivered.ID, state.DeliveryTurn))
-	read := enqueue("a1", state.KindSystem, "read system", nil)
+	read := enqueue("a1", state.KindSystem, "read ticket notice", nil, true)
 	require.NoError(t, f.Messages.MarkDelivered(ctx, read.ID, state.DeliveryInbox))
 	_, err = f.Messages.MarkRead(ctx, state.AgentParty("a1"), []int64{read.ID})
 	require.NoError(t, err)
 
 	// Another recipient and another ticket's attachment stay put.
-	enqueue("other", state.KindTell, "someone else's tell", nil)
-	enqueue("a1", state.KindTell, "attached to another ticket", &state.MessageFiles{Ticket: "2"})
+	enqueue("other", state.KindTell, "someone else's tell", nil, false)
+	enqueue("a1", state.KindTell, "attached to another ticket", &state.MessageFiles{Ticket: "2"}, false)
 
 	n, err := f.Messages.Readdress(ctx, "a1", "a2")
 	require.NoError(t, err)
-	assert.Equal(t, int64(5), n)
+	assert.Equal(t, int64(4), n)
 
 	moved, err := f.Messages.Pending(ctx, state.AgentParty("a2"))
 	require.NoError(t, err)
@@ -185,18 +188,21 @@ func TestReaddressHandsEveryQueuedWaitingKindToTheSuccessor(t *testing.T) {
 		bodies = append(bodies, m.Body)
 	}
 	assert.Equal(t, []string{
-		"queued tell", "queued answer", "queued system", "queued nudge", "attached to its ticket",
+		"queued tell", "queued answer", "queued ticket notice", "attached to its ticket",
 	}, bodies)
 
-	// Nothing queued is left behind for the old agent; only the delivered,
-	// read, wrong-ticket and other-agent messages remain.
+	// The agent-scoped notices, delivered message, wrong-ticket attachment
+	// and other recipient remain on the old side; nothing queued that should
+	// have moved is left behind.
 	left, err := f.Messages.Unread(ctx, state.AgentParty("a1"))
 	require.NoError(t, err)
 	bodies = bodies[:0]
 	for _, m := range left {
 		bodies = append(bodies, m.Body)
 	}
-	assert.Equal(t, []string{"delivered tell", "attached to another ticket"}, bodies)
+	assert.Equal(t, []string{
+		"queued nudge", "your turn failed", "delivered tell", "attached to another ticket",
+	}, bodies)
 
 	// The ask stays addressed to the user and was not copied to a2.
 	userInbox, err := f.Messages.Pending(ctx, state.UserParty)
@@ -225,5 +231,5 @@ func TestReaddressHandsEveryQueuedWaitingKindToTheSuccessor(t *testing.T) {
 	a2Count, err := f.db.Reader().NewSelect().Table("messages").
 		Where("recipient = ?", string(state.AgentParty("a2"))).Count(ctx)
 	require.NoError(t, err)
-	assert.Equal(t, int64(5), a2Count)
+	assert.Equal(t, int64(4), a2Count)
 }

@@ -375,10 +375,12 @@ func (m *Manager) reviveAgentSystem(ctx context.Context, a *state.Agent, msg str
 	return nil
 }
 
-// enqueuePendingNoticeOnce queues a system notice for to unless the same
-// notice still stands unread for any agent on a's ticket. A hand-over moves
-// the standing notice to the successor, so a repeat addressed to the old
-// agent must check the whole ticket or it would queue a duplicate.
+// enqueuePendingNoticeOnce queues a ticket-following system notice for to
+// unless the same notice is still queued for any agent on a's ticket. A
+// hand-over moves the queued notice to the successor, so a repeat addressed
+// to the old agent must check the whole ticket or it would queue a
+// duplicate. A notice already delivered is history: the same words again
+// are news.
 func (m *Manager) enqueuePendingNoticeOnce(ctx context.Context, a *state.Agent, to ident.AgentID, msg string) (bool, error) {
 	agents, err := m.opts.State.Agents.ForTicket(ctx, a.Ticket)
 	if err != nil {
@@ -390,8 +392,8 @@ func (m *Manager) enqueuePendingNoticeOnce(ctx context.Context, a *state.Agent, 
 			also = append(also, state.AgentParty(other.ID))
 		}
 	}
-	return m.opts.State.Messages.EnqueueOnce(ctx, &state.NewMessage{
-		From: state.UserParty, To: state.AgentParty(to), Kind: state.KindSystem, Body: msg,
+	return m.opts.State.Messages.EnqueueOnceQueued(ctx, &state.NewMessage{
+		From: state.UserParty, To: state.AgentParty(to), Kind: state.KindSystem, Body: msg, FollowsTicket: true,
 	}, also...)
 }
 

@@ -13,7 +13,7 @@ import (
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
-func TestTakeOverHandsEveryWaitingMessageKindToTheSuccessor(t *testing.T) {
+func TestTakeOverHandsWaitingTicketMessagesToTheSuccessor(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	a := storedAgent(t)
@@ -29,17 +29,18 @@ func TestTakeOverHandsEveryWaitingMessageKindToTheSuccessor(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	waiting := []struct {
-		kind state.MessageKind
-		body string
+	for _, w := range []struct {
+		kind          state.MessageKind
+		body          string
+		followsTicket bool
 	}{
-		{state.KindTell, "waiting tell"},
-		{state.KindSystem, "waiting system notice"},
-		{state.KindNudge, "waiting nudge"},
-	}
-	for _, w := range waiting {
+		{state.KindTell, "waiting tell", false},
+		{state.KindSystem, "waiting ticket notice", true},
+		{state.KindNudge, "waiting nudge", false},
+		{state.KindSystem, "your turn failed", false},
+	} {
 		_, err := st.Messages.Enqueue(ctx, &state.NewMessage{
-			From: state.UserParty, To: state.AgentParty(a.id), Kind: w.kind, Body: w.body,
+			From: state.UserParty, To: state.AgentParty(a.id), Kind: w.kind, Body: w.body, FollowsTicket: w.followsTicket,
 		})
 		require.NoError(t, err)
 	}
@@ -55,19 +56,20 @@ func TestTakeOverHandsEveryWaitingMessageKindToTheSuccessor(t *testing.T) {
 
 	pending, err := st.Messages.Pending(ctx, state.AgentParty("a2"))
 	require.NoError(t, err)
-	got := make(map[state.MessageKind]string, len(pending))
+	got := make([]string, 0, len(pending))
 	for _, msg := range pending {
-		got[msg.Kind] = msg.Body
+		got = append(got, string(msg.Kind)+":"+msg.Body)
 	}
-	assert.Equal(t, map[state.MessageKind]string{
-		state.KindTell:   "waiting tell",
-		state.KindAnswer: "waiting answer",
-		state.KindSystem: "waiting system notice",
-		state.KindNudge:  "waiting nudge",
+	assert.ElementsMatch(t, []string{
+		"tell:waiting tell", "answer:waiting answer", "system:waiting ticket notice",
 	}, got)
 	left, err := st.Messages.Pending(ctx, state.AgentParty(a.id))
 	require.NoError(t, err)
-	assert.Empty(t, left)
+	leftBodies := make([]string, 0, len(left))
+	for _, msg := range left {
+		leftBodies = append(leftBodies, msg.Body)
+	}
+	assert.ElementsMatch(t, []string{"waiting nudge", "your turn failed"}, leftBodies)
 
 	open, err := st.Messages.OpenAsksFrom(ctx, "a2")
 	require.NoError(t, err)
@@ -95,16 +97,15 @@ func TestAnEndedSystemNoticeIsQueuedOnceAcrossItsHandover(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, pending, 1)
 	assert.Equal(t, notice, pending[0].Body)
+	assert.True(t, pending[0].FollowsTicket)
 
-	// The hand-over moves the standing notice to the successor; a repeat
+	// The hand-over moves the queued notice to the successor; a repeat
 	// addressed to the old agent must not queue another one anywhere.
 	_, err = st.Messages.Readdress(ctx, a.id, "a2")
 	require.NoError(t, err)
 	moved, err := st.Messages.Pending(ctx, state.AgentParty("a2"))
 	require.NoError(t, err)
 	require.Len(t, moved, 1)
-	require.NoError(t, st.Messages.MarkDelivered(ctx, moved[0].ID, state.DeliveryTurn))
-	require.NoError(t, m.notifySystem(ctx, a.id, notice))
 	require.NoError(t, m.notifySystem(ctx, a.id, notice))
 	left, err := st.Messages.Pending(ctx, state.AgentParty(a.id))
 	require.NoError(t, err)
@@ -115,7 +116,29 @@ func TestAnEndedSystemNoticeIsQueuedOnceAcrossItsHandover(t *testing.T) {
 	assert.Equal(t, notice, unread[0].Body)
 }
 
-func TestARetryAfterAFailedKickOffKeepsEveryWaitingMessageKind(t *testing.T) {
+// A notice the agent has already been given is history. The same words again
+// are news: a PR that is closed, reopened and closed again, say.
+func TestTheSameNoticeAfterItWasDeliveredIsQueuedAgain(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	a := storedAgent(t)
+	m := a.mgr()
+	rec, err := m.opts.State.Agents.Get(ctx, a.id)
+	require.NoError(t, err)
+	queued, err := m.enqueuePendingNoticeOnce(ctx, rec, a.id, "PR closed for ticket 2")
+	require.NoError(t, err)
+	require.True(t, queued)
+	pending, err := m.opts.State.Messages.Pending(ctx, state.AgentParty(a.id))
+	require.NoError(t, err)
+	require.Len(t, pending, 1)
+	require.NoError(t, m.opts.State.Messages.MarkDelivered(ctx, pending[0].ID, state.DeliveryInbox))
+
+	queued, err = m.enqueuePendingNoticeOnce(ctx, rec, a.id, "PR closed for ticket 2")
+	require.NoError(t, err)
+	assert.True(t, queued, "the second close is lost")
+}
+
+func TestARetryAfterAFailedKickOffKeepsWaitingTicketMessages(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	a := storedAgent(t)
@@ -131,15 +154,17 @@ func TestARetryAfterAFailedKickOffKeepsEveryWaitingMessageKind(t *testing.T) {
 	})
 	require.NoError(t, err)
 	for _, w := range []struct {
-		kind state.MessageKind
-		body string
+		kind          state.MessageKind
+		body          string
+		followsTicket bool
 	}{
-		{state.KindTell, "waiting tell"},
-		{state.KindSystem, "waiting system notice"},
-		{state.KindNudge, "waiting nudge"},
+		{state.KindTell, "waiting tell", false},
+		{state.KindSystem, "waiting ticket notice", true},
+		{state.KindNudge, "waiting nudge", false},
+		{state.KindSystem, "your turn failed", false},
 	} {
 		_, err := st.Messages.Enqueue(ctx, &state.NewMessage{
-			From: state.UserParty, To: state.AgentParty(a.id), Kind: w.kind, Body: w.body,
+			From: state.UserParty, To: state.AgentParty(a.id), Kind: w.kind, Body: w.body, FollowsTicket: w.followsTicket,
 		})
 		require.NoError(t, err)
 	}
@@ -147,12 +172,16 @@ func TestARetryAfterAFailedKickOffKeepsEveryWaitingMessageKind(t *testing.T) {
 		From: state.UserParty, To: state.AgentParty(a.id), Body: "waiting answer",
 	})
 	require.NoError(t, err)
-	// The first kick-off took the messages, then failed and released the agent.
+	// The first kick-off took the ticket's messages, then failed and released
+	// the agent. Agent-scoped notices stay with the ended predecessor.
 	_, err = st.Messages.Readdress(ctx, a.id, "a2")
 	require.NoError(t, err)
 	taken, err := st.Messages.Pending(ctx, state.AgentParty("a2"))
 	require.NoError(t, err)
-	require.Len(t, taken, 4)
+	require.Len(t, taken, 3)
+	stayed, err := st.Messages.Pending(ctx, state.AgentParty(a.id))
+	require.NoError(t, err)
+	require.Len(t, stayed, 2)
 	_, err = st.Agents.SetState(ctx, &state.Transition{Agent: "a2", To: state.StateReleased, Reason: "kick-off failed"})
 	require.NoError(t, err)
 
@@ -165,7 +194,7 @@ func TestARetryAfterAFailedKickOffKeepsEveryWaitingMessageKind(t *testing.T) {
 	assert.Empty(t, left)
 	back, err := st.Messages.Pending(ctx, state.AgentParty(a.id))
 	require.NoError(t, err)
-	require.Len(t, back, 4)
+	require.Len(t, back, 5)
 }
 
 func TestReviveEndedQueuesASystemNoticeOnce(t *testing.T) {
@@ -186,5 +215,6 @@ func TestReviveEndedQueuesASystemNoticeOnce(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, pending, 1)
 	assert.Equal(t, state.KindSystem, pending[0].Kind)
+	assert.True(t, pending[0].FollowsTicket)
 	assert.Equal(t, n.msg, pending[0].Body)
 }
