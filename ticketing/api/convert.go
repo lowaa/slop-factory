@@ -214,7 +214,7 @@ func EncodeNew(nt *tickets.NewTicket) *pb.CreateTicketRequest {
 	return &pb.CreateTicketRequest{
 		Title: nt.Title, Body: nt.Body, Status: string(nt.Status), Assignee: string(nt.Assignee), Agent: encodeSpec(&nt.Agent),
 		AutoMerge: nt.AutoMerge, Urgent: nt.Urgent, UrgentReason: nt.UrgentReason, Background: nt.Background,
-		Needs: nt.Needs, Repos: nt.Repos, BlockedOn: toStrings(nt.BlockedOn), Workflow: encodeNewWorkflow(nt.Workflow),
+		Needs: nt.Needs, Repos: nt.Repos, BlockedOn: toStrings(nt.BlockedOn), Workflow: EncodeWorkflow(nt.Workflow),
 	}
 }
 
@@ -222,12 +222,11 @@ func DecodeNew(r *pb.CreateTicketRequest) *tickets.NewTicket {
 	nt := &tickets.NewTicket{
 		Title: r.Title, Body: r.Body, Status: tickets.Status(r.Status), Assignee: tickets.UserID(r.Assignee),
 		AutoMerge: r.AutoMerge, Urgent: r.Urgent, UrgentReason: r.UrgentReason, Background: r.Background,
-		Needs: r.Needs, Repos: r.Repos, BlockedOn: fromStrings[ident.TicketID](r.BlockedOn),
+		Needs: r.Needs, Repos: r.Repos, BlockedOn: fromStrings[ident.TicketID](r.BlockedOn), Workflow: DecodeWorkflow(r.Workflow),
 	}
 	if spec := decodeSpec(r.Agent); spec != nil {
 		nt.Agent = *spec
 	}
-	nt.Workflow = DecodeWorkflow(r.Workflow)
 	return nt
 }
 
@@ -515,15 +514,6 @@ func DecodeWorkflow(w *pb.Workflow) *tickets.Workflow {
 		DeliveredMessageID: w.GetDeliveredMessageId(),
 		AppliedEffects:     w.GetAppliedEffects(),
 	}
-}
-
-// encodeNewWorkflow carries the workflow filed with a new ticket, without
-// the ticket's server-assigned id or any derived fields.
-func encodeNewWorkflow(w *tickets.Workflow) *pb.Workflow {
-	if w == nil {
-		return nil
-	}
-	return &pb.Workflow{Stage: string(w.Stage), Ctx: EncodeWorkflowContext(&w.Ctx), Parent: string(w.Parent), Epic: string(w.Epic)}
 }
 
 // EncodeWorkflowChange and DecodeWorkflowChange carry a tickets.WorkflowChange.

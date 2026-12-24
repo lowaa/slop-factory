@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
@@ -176,6 +177,10 @@ func checkNewWorkflow(by ident.Principal, w *Workflow) error {
 	if err != nil {
 		return err
 	}
+	// The row id, messages and progress markers belong to the server.
+	clean.Ticket, clean.Messages = "", nil
+	clean.DeliveredMessageID, clean.AppliedEffects = 0, nil
+	clean.CreatedAt, clean.UpdatedAt = time.Time{}, time.Time{}
 	*w = *clean
 	if by.IsUser() {
 		return nil
