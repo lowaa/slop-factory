@@ -23,8 +23,8 @@ func TestMergeGrantsArePerTicketUntilRevoked(t *testing.T) {
 	}
 	assert.False(t, granted("7"))
 
-	require.NoError(t, f.MergeGrants.Grant(ctx, "7", state.UserParty))
-	require.NoError(t, f.MergeGrants.Grant(ctx, "7", state.UserParty), "granting twice is one grant")
+	require.NoError(t, f.MergeGrants.Grant(ctx, "7", state.UserParty, nil))
+	require.NoError(t, f.MergeGrants.Grant(ctx, "7", state.UserParty, nil), "granting twice is one grant")
 	assert.True(t, granted("7"))
 	assert.False(t, granted("8"), "a grant is its ticket's alone")
 
@@ -36,5 +36,5 @@ func TestMergeGrantsArePerTicketUntilRevoked(t *testing.T) {
 func TestMergeGrantsRefuseABlankTicket(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	assert.Error(t, f.MergeGrants.Grant(context.Background(), "", state.UserParty))
+	assert.Error(t, f.MergeGrants.Grant(context.Background(), "", state.UserParty, nil))
 }

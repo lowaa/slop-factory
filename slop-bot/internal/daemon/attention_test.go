@@ -86,7 +86,7 @@ func TestAMergeWaitingForTheUsersGoAheadNeedsAttention(t *testing.T) {
 	assert.Equal(t, api.AttentionItem{Kind: "merge", Count: 1, Agent: "a1", Ticket: s.ticket, Text: "t", Since: a.Items[0].Since}, a.Items[0])
 	assert.False(t, a.Items[0].Since.IsZero())
 
-	require.NoError(t, s.d.state.MergeGrants.Grant(ctx, ident.TicketID(s.ticket), state.UserParty))
+	require.NoError(t, s.d.state.MergeGrants.Grant(ctx, ident.TicketID(s.ticket), state.UserParty, nil))
 	assert.Empty(t, attentionOf(t, s).Items, "granted: it is the agent's to merge")
 	require.NoError(t, s.d.state.MergeGrants.Revoke(ctx, ident.TicketID(s.ticket)))
 	_, err = s.d.tickets.Update(ctx, ident.UserPrincipal(), ident.TicketID(s.ticket), &tickets.TicketChange{AutoMerge: new(true)})

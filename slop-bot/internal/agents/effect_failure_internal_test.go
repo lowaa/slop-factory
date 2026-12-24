@@ -172,7 +172,7 @@ func TestEveryEffectsFailureReachesTheMachine(t *testing.T) {
 		"RevokeMerge": {
 			effect: agentfsm.RevokeMerge{},
 			setUp: func(t *testing.T, a *agent) {
-				require.NoError(t, a.mgr().opts.State.MergeGrants.Grant(ctx, a.ticket, state.UserParty))
+				require.NoError(t, a.mgr().opts.State.MergeGrants.Grant(ctx, a.ticket, state.UserParty, nil))
 			},
 			trigger: "BEFORE DELETE ON merge_grants",
 			landed: func(t *testing.T, a *agent) bool {

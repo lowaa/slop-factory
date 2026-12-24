@@ -334,7 +334,7 @@ func TestGitHubReassignmentForbidsMergeGoAhead(t *testing.T) {
 	m.opts.RequireAssignment = true
 	m.opts.User = "ada"
 	m.opts.Tickets = &remoteRead{fresh: &tickets.Ticket{ID: "1", Status: tickets.StatusInProgress, AssigneeID: "grace"}}
-	err := m.AuthoriseMerge(t.Context(), ident.UserPrincipal(), "a1")
+	_, err := m.AuthoriseMerge(t.Context(), ident.UserPrincipal(), "a1")
 	require.ErrorIs(t, err, ErrNotAssigned)
 	granted, err := m.opts.State.MergeGrants.Granted(t.Context(), "1")
 	require.NoError(t, err)

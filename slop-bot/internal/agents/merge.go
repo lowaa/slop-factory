@@ -15,9 +15,19 @@ import (
 // EventMergeAuthorised is recorded when the user authorises a merge.
 const EventMergeAuthorised = string(api.EventMergeAuthorised)
 
-// MergeGoAhead is the message an authorisation sends when the user gives
-// no text of their own.
-const MergeGoAhead = "You're authorised to merge this ticket's work now: merge it as your briefing says."
+// MergeGoAhead is the message an authorisation for prs sends when the user
+// gives no text of their own. It names them: the merge guard lets through a
+// merge of those pull requests only.
+func MergeGoAhead(prs []string) string {
+	if len(prs) == 0 {
+		return "You're authorised to merge this ticket's work now: merge it as your briefing says. " +
+			"slop-bot links no pull request to this ticket on evidence yet, so the go-ahead covers none: " +
+			"to merge one, have it linked (`slop-bot ready-to-merge --pr <url>`) and ask again."
+	}
+	return "You're authorised to merge this ticket's work now: " + strings.Join(prs, ", ") +
+		". Merge it as your briefing says. The go-ahead covers only these pull requests: " +
+		"name the one you merge by its URL, and ask again for any other."
+}
 
 // SaysMerge reports whether a user's tell is the bare go-ahead the design
 // names, `slop-bot tell <agent> "merge"`. Only the whole message counts, so
@@ -50,27 +60,32 @@ func (m *Manager) liveState(a *state.Agent) state.AgentState {
 
 // AuthoriseMerge records the user's go-ahead to merge the work of to (an
 // agent, or a ticket with a live agent), which the merge guard then lets
-// through. It is the ticket's until the ticket ends. Only the user may give
-// it.
-func (m *Manager) AuthoriseMerge(ctx context.Context, p ident.Principal, to string) error {
+// through. It is for the pull requests it returns, the ticket's verified
+// links now, and is the ticket's until the ticket ends. Only the user may
+// give it.
+func (m *Manager) AuthoriseMerge(ctx context.Context, p ident.Principal, to string) ([]string, error) {
 	if !p.IsUser() {
-		return ErrUserOnly
+		return nil, ErrUserOnly
 	}
 	a, err := m.resolveAgent(ctx, to)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	t, err := m.opts.Tickets.Get(ctx, a.Ticket)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if m.shouldEnd(t) {
 		// Nothing would clear it before a reopen or a reassignment; the
 		// guard ignores it anyway.
-		return m.noMerge(t)
+		return nil, m.noMerge(t)
 	}
-	if err := m.opts.State.MergeGrants.Grant(ctx, a.Ticket, state.UserParty); err != nil {
-		return err
+	prs, err := m.mergeablePRs(ctx, a.Ticket)
+	if err != nil {
+		return nil, err
+	}
+	if err := m.opts.State.MergeGrants.Grant(ctx, a.Ticket, state.UserParty, prs); err != nil {
+		return nil, err
 	}
 	// Read again now the grant is written: a ticket that ended since the
 	// read above has had its revoke already, which this grant would outlive
@@ -79,13 +94,30 @@ func (m *Manager) AuthoriseMerge(ctx context.Context, p ident.Principal, to stri
 	if err != nil || m.shouldEnd(t) {
 		m.revokeMerge(context.WithoutCancel(ctx), a.Ticket)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		return m.noMerge(t)
+		return nil, m.noMerge(t)
 	}
 	m.notices.settle(ctx)
 	m.event(ctx, EventMergeAuthorised, a.ID, a.Ticket, nil)
-	return nil
+	return prs, nil
+}
+
+// mergeablePRs are the pull requests a go-ahead for ticket is for: its
+// review links shown to be its own. One linked before there was evidence
+// may be another slop-bot's ticket's.
+func (m *Manager) mergeablePRs(ctx context.Context, ticket ident.TicketID) ([]string, error) {
+	links, err := m.opts.State.Reviews.ForTicket(ctx, ticket)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, l := range links {
+		if l.Verified && l.URL != "" {
+			out = append(out, l.URL)
+		}
+	}
+	return out, nil
 }
 
 // revokeMerge clears a ticket's go-ahead when it ends, so a reopened ticket
@@ -171,7 +203,10 @@ func (m *Manager) ApproveWaitingMerge(ctx context.Context, p ident.Principal, a 
 		}
 		return nil
 	}
-	if err = m.opts.State.Messages.ApproveMerge(ctx, a, MergeGoAhead, check); err != nil {
+	if a.PRs, err = m.mergeablePRs(ctx, a.Ticket); err != nil {
+		return err
+	}
+	if err = m.opts.State.Messages.ApproveMerge(ctx, a, MergeGoAhead(a.PRs), check); err != nil {
 		return err
 	}
 	m.notices.settle(ctx)

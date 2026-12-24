@@ -104,8 +104,10 @@ func (d *Decision) finish(ctx context.Context, tx *sqlitex.Tx, outcome string) e
 }
 
 type MergeApproval struct {
-	Agent   ident.AgentID
-	Ticket  ident.TicketID
+	Agent  ident.AgentID
+	Ticket ident.TicketID
+	// PRs are the pull requests the go-ahead is for.
+	PRs     []string
 	Since   time.Time
 	WaitID  int64
 	Receipt *Decision
@@ -123,7 +125,10 @@ func (m *Messages) ApproveMerge(ctx context.Context, a *MergeApproval, text stri
 		if n != 1 {
 			return ErrConflict
 		}
-		grant := &mergeGrantRow{Ticket: string(a.Ticket), GrantedBy: string(UserParty), GrantedAt: ms.Encode(m.clock.Now())}
+		grant, err := newGrantRow(a.Ticket, UserParty, m.clock.Now(), a.PRs)
+		if err != nil {
+			return err
+		}
 		res, err := tx.NewInsert().Model(grant).On("CONFLICT (ticket_id) DO NOTHING").Exec(ctx)
 		if err != nil {
 			return err

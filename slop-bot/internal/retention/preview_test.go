@@ -107,7 +107,7 @@ func TestLinkedLifetime(t *testing.T) {
 	require.NoError(t, err)
 	_, err = f.st.Events.Append(ctx, &state.NewEvent{Type: "system"})
 	require.NoError(t, err)
-	require.NoError(t, f.st.MergeGrants.Grant(ctx, id, state.UserParty))
+	require.NoError(t, f.st.MergeGrants.Grant(ctx, id, state.UserParty, nil))
 	msg, err := f.st.Messages.Enqueue(ctx, &state.NewMessage{From: state.UserParty, To: state.AgentParty(a), Kind: state.KindTell, Body: "hello"})
 	require.NoError(t, err)
 	require.NoError(t, f.st.Messages.MarkDelivered(ctx, msg.ID, state.DeliveryTurn))

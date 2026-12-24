@@ -52,7 +52,7 @@ func TestAMergeGoAheadWhoseTicketCantBeReadIsRefused(t *testing.T) {
 	a.rewire()
 	ctx := context.Background()
 
-	err := a.mgr().AuthoriseMerge(ctx, ident.UserPrincipal(), string(a.id))
+	_, err := a.mgr().AuthoriseMerge(ctx, ident.UserPrincipal(), string(a.id))
 	require.ErrorContains(t, err, "ticketing is down")
 	granted, err := a.mgr().opts.State.MergeGrants.Granted(ctx, a.ticket)
 	require.NoError(t, err)

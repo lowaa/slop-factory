@@ -21,16 +21,23 @@ func (f *fixture) mergeGranted(ticket ident.TicketID) bool {
 	return ok
 }
 
+// authorise is AuthoriseMerge's error, for a test that doesn't look at the
+// pull requests it names.
+func (f *fixture) authorise(p ident.Principal, to string) error {
+	_, err := f.mgr.AuthoriseMerge(f.ctx(), p, to)
+	return err
+}
+
 func TestAMergeAuthorisationIsTheUsersAndEndsWithTheTicket(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
 	s, tk, agent := f.startedAgent("t", nil)
 
-	assert.ErrorIs(t, f.mgr.AuthoriseMerge(f.ctx(), agent, string(agent.Agent)), agents.ErrUserOnly)
+	assert.ErrorIs(t, f.authorise(agent, string(agent.Agent)), agents.ErrUserOnly)
 	assert.False(t, f.mergeGranted(tk.ID))
-	assert.ErrorIs(t, f.mgr.AuthoriseMerge(f.ctx(), ident.UserPrincipal(), "nobody"), agents.ErrUnknownTarget)
+	assert.ErrorIs(t, f.authorise(ident.UserPrincipal(), "nobody"), agents.ErrUnknownTarget)
 
-	require.NoError(t, f.mgr.AuthoriseMerge(f.ctx(), ident.UserPrincipal(), string(tk.ID)), "by the ticket's id")
+	require.NoError(t, f.authorise(ident.UserPrincipal(), string(tk.ID)), "by the ticket's id")
 	f.await(agents.EventMergeAuthorised, nil)
 	assert.True(t, f.mergeGranted(tk.ID))
 
@@ -43,7 +50,7 @@ func TestACancelledTicketLosesItsMergeAuthorisation(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
 	s, tk, agent := f.startedAgent("t", nil)
-	require.NoError(t, f.mgr.AuthoriseMerge(f.ctx(), ident.UserPrincipal(), string(agent.Agent)), "by the agent's id")
+	require.NoError(t, f.authorise(ident.UserPrincipal(), string(agent.Agent)), "by the agent's id")
 	f.do(s, fake.Command{Cmd: fake.CmdTurnStart})
 	st := tickets.StatusCancelled
 	_, err := f.tickets.Update(context.Background(), ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Status: &st})
@@ -56,7 +63,7 @@ func TestATicketMarkedDoneByHandLosesItsMergeAuthorisation(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
 	s, tk, _ := f.startedAgent("t", nil)
-	require.NoError(t, f.mgr.AuthoriseMerge(f.ctx(), ident.UserPrincipal(), string(tk.ID)))
+	require.NoError(t, f.authorise(ident.UserPrincipal(), string(tk.ID)))
 	f.do(s, fake.Command{Cmd: fake.CmdTurnStart})
 	for _, st := range []tickets.Status{tickets.StatusOpen, tickets.StatusInProgress, tickets.StatusDone} {
 		cur := f.ticket(tk.ID).Status
@@ -70,7 +77,7 @@ func TestATicketMarkedDoneByHandLosesItsMergeAuthorisation(t *testing.T) {
 	f.await(agents.EventFinished, nil)
 	assert.False(t, f.mergeGranted(tk.ID))
 
-	err := f.mgr.AuthoriseMerge(f.ctx(), ident.UserPrincipal(), string(tk.ID))
+	err := f.authorise(ident.UserPrincipal(), string(tk.ID))
 	assert.Error(t, err, "nothing to authorise: the ticket's agent has ended")
 }
 
@@ -83,7 +90,7 @@ func TestAnEndedTicketCantBeAuthorised(t *testing.T) {
 	require.NoError(t, err)
 	// Whether or not its agent has been ended yet (then there's no target),
 	// an ended ticket gets no go-ahead.
-	assert.Error(t, f.mgr.AuthoriseMerge(f.ctx(), ident.UserPrincipal(), string(tk.ID)))
+	assert.Error(t, f.authorise(ident.UserPrincipal(), string(tk.ID)))
 	assert.False(t, f.mergeGranted(tk.ID))
 }
 
@@ -101,7 +108,7 @@ func TestAGrantRacingTheTicketsEndDoesntOutliveIt(t *testing.T) {
 		f.setStatus(a.Ticket, tickets.StatusCancelled)
 		f.await(agents.EventFinished, of(a.Agent)) // its revoke has run
 	})
-	err := f.mgr.AuthoriseMerge(f.ctx(), ident.UserPrincipal(), string(a.Agent))
+	err := f.authorise(ident.UserPrincipal(), string(a.Agent))
 	require.ErrorIs(t, err, agents.ErrTicketEnded)
 	assert.False(t, f.mergeGranted(a.Ticket))
 }

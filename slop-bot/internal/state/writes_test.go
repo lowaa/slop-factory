@@ -51,7 +51,7 @@ func TestEveryWriteQueuesBehindAWriteTransaction(t *testing.T) {
 			return f.Settings.SetAutonomy(ctx, true)
 		},
 		"MergeGrants.Grant": func(ctx context.Context, f *fixture) error {
-			return f.MergeGrants.Grant(ctx, "1", state.UserParty)
+			return f.MergeGrants.Grant(ctx, "1", state.UserParty, nil)
 		},
 		"Reviews.Put": func(ctx context.Context, f *fixture) error {
 			return f.Reviews.Put(ctx, &state.Review{Ticket: "1", Repo: "r", URL: "u", Number: 1, State: "open"})

@@ -236,10 +236,10 @@ func (m *Manager) NoticeComment(ctx context.Context, from ident.Principal, id id
 	text := body
 	if m.commentAuthorisesMerge(ctx, id, body) {
 		if a, err := m.opts.State.Agents.LiveForTicket(ctx, id); err == nil && a != nil {
-			if err := m.AuthoriseMerge(ctx, from, string(a.ID)); err != nil {
+			if prs, err := m.AuthoriseMerge(ctx, from, string(a.ID)); err != nil {
 				m.opts.Logger.Warn("agents: authorising a merge from a ticket comment", "ticket", id, "err", err)
 			} else {
-				text = MergeGoAhead
+				text = MergeGoAhead(prs)
 			}
 		}
 	}
