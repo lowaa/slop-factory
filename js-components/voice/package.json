@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./admin": "./src/gen/slopvoice/admin/v1/admin_pb.ts",
     "./testing": "./src/test_transport.ts"
   },
   "scripts": {

@@ -3,6 +3,7 @@
 ./cmd/slop-voice 87.5
 ./cmd/slop-voice-onnx 85.7
 ./cmd/slop-voice-test 94.1
+./internal/adminapi 96.9
 ./internal/child 91.7
 ./internal/cli 98.9
 ./internal/config 99.3
@@ -13,6 +14,7 @@
 ./internal/kokoro 98.2
 ./internal/kokorotest 100.0
 ./internal/listening 97.9
+./internal/manage 99.6
 ./internal/models 94.2
 ./internal/modeltest 100.0
 ./internal/netguard 100.0
@@ -21,6 +23,7 @@
 ./internal/onnxprovider 100.0
 ./internal/openaiapi 96.2
 ./internal/openaispeech 94.0
+./internal/originguard 100.0
 ./internal/pihome 83.3
 ./internal/pisummary 94.1
 ./internal/pitest 96.6

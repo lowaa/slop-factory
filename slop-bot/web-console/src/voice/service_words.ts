@@ -10,4 +10,4 @@ export const sent: Record<Destination["kind"], string> = {
   summary: "The agent’s replies go, with code and anything that looks like a secret taken out,",
 };
 
-export const going = ({ host, relayed }: Destination) => relayed ? `through ${host} on Slop Voice’s machine to a service elsewhere` : `to ${host}`;
+export const going = ({ host, relayed }: Pick<Destination, "host" | "relayed">) => relayed ? `through ${host} on Slop Voice’s machine to a service elsewhere` : `to ${host}`;

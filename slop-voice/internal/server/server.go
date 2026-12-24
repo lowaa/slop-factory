@@ -10,6 +10,7 @@ import (
 	"github.com/lowaa/go-server-kit/web/httpx"
 	"github.com/lowaa/go-server-kit/web/middleware"
 
+	"github.com/lowaa/slop-factory/slop-voice/internal/adminapi"
 	"github.com/lowaa/slop-factory/slop-voice/internal/service"
 	"github.com/lowaa/slop-factory/slop-voice/internal/voiceapi"
 )
@@ -20,10 +21,11 @@ type Health interface {
 }
 
 // New is the service's routes. The health checks are open to whoever can
-// connect, so they say nothing private. voice makes its own checks.
-func New(h Health, voice http.Handler, log slog.Handler) http.Handler {
+// connect, so they say nothing private. voice and admin make their own checks.
+func New(h Health, voice, admin http.Handler, log slog.Handler) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle(voiceapi.Path, voice)
+	mux.Handle(adminapi.Path, admin)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok\n")) })
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
 		ready := h.Readiness(r.Context())

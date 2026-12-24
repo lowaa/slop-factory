@@ -46,6 +46,12 @@ func (v *validation) access() {
 	if c.SecretFile != "" {
 		c.SecretFile = v.file("secret_file", c.SecretFile)
 	}
+	if c.AdminSecretFile != "" {
+		c.AdminSecretFile = v.file("admin_secret_file", c.AdminSecretFile)
+		if c.AdminSecretFile == c.SecretFile {
+			v.add("admin_secret_file: needs a file of its own: whoever may talk would be an administrator too")
+		}
+	}
 }
 
 // NeedsRestart is the settings in now that a service started with c can't
@@ -60,6 +66,9 @@ func (c *Config) NeedsRestart(now *Config) []string {
 	}
 	if now.SecretFile != c.SecretFile {
 		keys = append(keys, "secret_file")
+	}
+	if now.AdminSecretFile != c.AdminSecretFile {
+		keys = append(keys, "admin_secret_file")
 	}
 	return keys
 }

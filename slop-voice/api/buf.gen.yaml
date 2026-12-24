@@ -11,4 +11,4 @@ plugins:
   # buf.sh puts it on the PATH.
   - local: protoc-gen-es
     out: js-components/voice/src/gen
-    opt: target=ts,erasable_syntax=true
+    opt: target=ts,erasable_syntax=true,import_extension=ts

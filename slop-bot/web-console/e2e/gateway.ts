@@ -85,7 +85,7 @@ class ChatLink {
 // Slop Voice needs no sign-in here: a browser doesn't send one with a call to
 // another origin.
 function voiceServer(identity: { key: Buffer; cert: Buffer }, backend: () => string, signIn: () => boolean) {
-  const forward = ({ method, url, headers }: IncomingMessage) => request(backend(), { method, path: url, headers });
+  const forward = ({ method, url, headers }: IncomingMessage) => request(backend(), { method, path: url, headers: { ...headers, "x-forwarded-proto": "https" } });
   const server = tlsServer(identity, (req, res) => {
     if (signIn()) {
       res.writeHead(302, { Location: "https://sign-in.example.test/" }).end();

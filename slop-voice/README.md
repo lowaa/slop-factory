@@ -69,6 +69,7 @@ optional: without detection, voice is push-to-talk only.
 | `listen` | `127.0.0.1:7440` | the IP address and port. `0.0.0.0:7440` is every address of this machine |
 | `allowed_origins` | none | the addresses Console is opened at, exactly. No other page can use voice |
 | `secret_file` | none: no secret | a file with a secret that every request must then carry |
+| `admin_secret_file` | none: off | a file with the key to [administer it from Console](docs/administration.md), of at least 32 characters |
 | `log_level` | `info` | `debug`, `info`, `warn` or `error` |
 | `selected.<kind>` | none: off | the profile to use |
 | `offered.transcription`, `offered.synthesis` | none | more profiles, which [a conversation can choose](#what-a-conversation-can-choose) |
@@ -77,8 +78,8 @@ optional: without detection, voice is push-to-talk only.
 | `models.<name>` | none | a model of your own to install: see [Add a model](#add-a-model) |
 
 A change takes effect on a [reload](#change-it-while-it-runs), but for `listen`,
-`allowed_origins` and `secret_file`, and what is in the secret's file: those
-need a restart.
+`allowed_origins`, `secret_file` and `admin_secret_file`, and what is in the
+secrets' files: those need a restart.
 
 A profile:
 
@@ -405,7 +406,8 @@ the service goes on with the config and models it has. That covers an invalid
 config, a model that is missing, damaged or won't load, a graphics card that
 isn't there, and a new or changed endpoint that isn't ready.
 
-- `listen`, `allowed_origins` and `secret_file` stay as they were at the start.
+- `listen`, `allowed_origins`, `secret_file` and `admin_secret_file` stay as they
+  were at the start.
   If one has changed, the command says that it needs a restart.
 - What hasn't changed isn't loaded again, so another voice doesn't disturb
   transcription. An edited `credential_file` and an updated model are changes.
@@ -436,7 +438,8 @@ slop-voice model devices             # graphics cards
 - `remove` refuses a model that the config selects or offers, or that the
   service has loaded.
 - To repair a damaged model, install it again.
-- Only `install` and `update` download anything; the service never does.
+- Only `install` and `update` download anything, here or over the
+  [administration API](docs/administration.md); the service never does by itself.
   `local_only` doesn't stop them, as no voice data is sent. An interrupted
   download starts again from the beginning.
 - With `--json` they print their outcome for a script.
@@ -612,6 +615,12 @@ made-up models and an engine for them, and `internal/pitest` a stand-in for pi
 and its model. `SLOP_VOICE_REAL_PI=1` runs the adapter's tests against the
 installed pi too, and `SLOP_VOICE_LIVE_ENDPOINT` with `SLOP_VOICE_LIVE_MODEL`
 tries every preset on a real model.
+
+`internal/adminapi` serves the administration API, whose contract is
+[docs/administration.md](docs/administration.md): who may call it, and what of
+the server's state goes into a message. `internal/manage` does the work, for it
+and for the commands alike, and runs what takes long as jobs. Its results are
+codes: the commands and the page each have their own words for them.
 
 `internal/voiceapi` serves the stream. `internal/voicetest` is an engine that
 needs no model, which only `cmd/slop-voice-test` has.

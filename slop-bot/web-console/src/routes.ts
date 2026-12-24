@@ -25,6 +25,7 @@ export function validId(value: string) {
 
 function panelOf(view: Section, search: Record<string, unknown>) {
   if (view === "chat") return optionalOneOf(search, "panel", ["new", "history", "answer"]);
+  if (view === "settings") return optionalOneOf(search, "panel", ["voice"]);
   return view === "voice" ? optionalOneOf(search, "panel", ["new", "history", "settings"]) : undefined;
 }
 
@@ -42,6 +43,6 @@ export function useRoute() {
   const part = ticket ? optionalOneOf(search, "part", ["status", "review"]) : undefined;
   const ask = view === "chat" ? optionalString(search, "ask") : undefined;
   const subject = ask ? optionalString(search, "subject") : undefined;
-  const title = view === "chat" && (chat || panel || ask) ? "Conversations" : section.title;
+  const title = view === "chat" && (chat || panel || ask) ? "Conversations" : panel === "voice" ? "Slop Voice" : section.title;
   return { section, title, ticket, part, menu, scope: { ask, subject, view, repo, status, agent, chat, panel, item: optionalString(search, "item") } };
 }
