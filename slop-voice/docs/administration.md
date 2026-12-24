@@ -4,9 +4,8 @@ The contract for administering a running Slop Voice from Console. The messages
 are in `api/proto/slopvoice/admin/v1/admin.proto`; this is who may call them,
 what a refusal means and what is never sent.
 
-**Nothing serves it yet.** Until a release says that it does, use the
-[command line](../README.md#change-it-while-it-runs), which stays as it is and
-needs no key.
+The [command line](../README.md#change-it-while-it-runs) does the same things on the
+machine itself, and needs no key.
 
 It covers the health of each provider, the configuration (show, check and
 reload), the graphics cards, and the models (install, verify, update and

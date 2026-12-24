@@ -92,6 +92,7 @@ type rig struct {
 	server  *modeltest.Server
 	logs    *buffer
 	yaml    string
+	models  string // their directory
 	headers http.Header
 }
 
@@ -107,9 +108,10 @@ func newRig(t *testing.T, change func(*adminapi.Options)) *rig {
 	t.Helper()
 	r := &rig{
 		logs: &buffer{}, engine: &modeltest.Engine{}, server: modeltest.NewServer(t), yaml: running,
-		store:   models.New(&models.Options{Dir: filepath.Join(t.TempDir(), path)}),
+		models:  filepath.Join(t.TempDir(), path),
 		headers: http.Header{"Origin": {console}, adminapi.SecretHeader: {key}},
 	}
+	r.store = models.New(&models.Options{Dir: r.models})
 	r.cat = modeltest.Catalogue(
 		r.server.Model("ears", config.Transcription, "ears"), r.server.Model("mouth", config.Synthesis, "mouth"),
 		r.server.Model("spare", config.Synthesis, "spare"), r.server.Model("vad", config.SpeechDetection, "vad"),
@@ -521,6 +523,45 @@ func TestReloading(t *testing.T) {
 	now, err := r.GetConfiguration(t.Context(), &pb.GetConfigurationRequest{})
 	require.NoError(t, err)
 	assert.Equal(t, "hear", now.GetConfiguration().GetKinds()[0].GetSelected(), "it goes on with what it had")
+}
+
+func TestAnOldVersionThatStays(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, nil)
+	was := r.cat.Models["spare"]
+	modeltest.Install(t, r.store, was)
+	r.cat.Models["spare"] = r.server.Model("spare", config.Synthesis, "newer")
+	old := filepath.Join(r.models, "spare", was.Version())
+	require.NoError(t, os.Chmod(old, 0o500)) // #nosec G302 -- its files can't be deleted
+	t.Cleanup(func() {
+		_ = os.Chmod(old, 0o700)                                                         // #nosec G302 -- a directory
+		_ = os.Chmod(filepath.Join(r.models, "spare", ".tmp-old-"+was.Version()), 0o700) // #nosec G302 -- a directory
+	})
+	started, err := r.UpdateModels(t.Context(), &pb.UpdateModelsRequest{RequestId: "a", Names: []string{"spare"}})
+	done := r.finish(t, started.GetJob(), err)
+	assert.Equal(t, pb.JobState_JOB_STATE_SUCCEEDED, done.GetState())
+	assert.Equal(t, pb.ModelResult_MODEL_RESULT_UPDATED, done.GetOutcomes()[0].GetResult())
+	assert.True(t, done.GetOutcomes()[0].GetOldVersionLeft())
+	assert.Empty(t, done.GetOutcomes()[0].GetFailure())
+	assert.Contains(t, r.logs.String(), "older version is still there")
+}
+
+// What the system says of a file is for the log alone.
+func TestTroubleOnTheServer(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, func(o *adminapi.Options) {
+		require.NoError(t, os.Remove(filepath.Join(o.Cards.Sys, "class", "drm", "card0", "device")))
+		require.NoError(t, os.RemoveAll(filepath.Join(o.Cards.Sys, "class", "drm")))
+		require.NoError(t, os.WriteFile(filepath.Join(o.Cards.Sys, "class", "drm"), nil, 0o600))
+	})
+	_, err := r.GetHardware(t.Context(), &pb.GetHardwareRequest{})
+	assert.Equal(t, "internal internal", codes(t, err))
+	assert.NotContains(t, err.Error(), "drm")
+	require.NoError(t, os.WriteFile(filepath.Join(r.models, "vad"), nil, 0o600))
+	_, err = r.ListModels(t.Context(), &pb.ListModelsRequest{})
+	assert.Equal(t, "internal internal", codes(t, err))
+	assert.NotContains(t, err.Error(), path)
+	assert.Contains(t, r.logs.String(), path)
 }
 
 func TestARequestThatMakesNoSense(t *testing.T) {

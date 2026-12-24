@@ -93,6 +93,7 @@ func TestReadinessFollowsLoadingAndClosing(t *testing.T) {
 	require.NoError(t, s.Close())
 	assert.Equal(t, int32(2), e.closed.Load(), "each provider once")
 	assert.False(t, s.Readiness(t.Context()).Ready)
+	assert.Empty(t, s.Cards(), "nothing is on a card any more")
 }
 
 func TestWhatIsNeededToBeReady(t *testing.T) {
