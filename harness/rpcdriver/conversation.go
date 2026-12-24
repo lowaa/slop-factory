@@ -178,7 +178,11 @@ func (c *Conversation) fatalStep(action func() error) {
 		return
 	}
 	if err := action(); err != nil {
-		c.fail(err)
+		if errors.Is(err, ErrFatal) {
+			c.fail(err)
+			return
+		}
+		c.opts.Logger.Warn("rpcdriver: a fatal step returned a non-fatal error", "harness", c.opts.Harness, "err", err)
 	}
 }
 

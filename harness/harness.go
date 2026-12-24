@@ -76,12 +76,15 @@ type Conversation interface {
 	AttachPlan(ctx context.Context) (*AttachPlan, error)
 	// Undelivered, once Events has closed (with Exited, or after a
 	// Lasting's Close), are the messages Send took that never reached the
-	// harness: held for a hook, a turn's end, or a turn to steer into, or
+	// harness: held for a hook, a turn's end, or a turn to steer into,
 	// still in the driver's write queue, not yet written whole to the
-	// harness's input, when it went. One may be reported that the harness
-	// did read (a later message's line still queued), never the reverse:
-	// delivering twice beats losing a message. The caller queues them
-	// again, or they are lost with the session.
+	// harness's input, or a prompt whose answer the harness never returned
+	// before it went (a codec with acknowledgements reports those). One may
+	// be reported that the harness did read and may even have started a run
+	// for, so a reply can be delivered twice rather than lost; never the
+	// reverse. The caller queues them again, or they are lost with the
+	// session. A successful Lasting.Close does not report messages the
+	// adopter carries, such as an unanswered prompt whose timer it re-arms.
 	Undelivered() []*Message
 }
 
@@ -125,8 +128,11 @@ type TurnForgetter interface {
 // Features.Adopt).
 type Lasting interface {
 	// Close lets go of the session without ending it: Events closes with no
-	// Exited, and the session runs on for a later Adopt. Undelivered
-	// then says what it held.
+	// Exited, and the session runs on for a later Adopt. Undelivered then
+	// says what the caller must queue again; messages the adopter carries,
+	// such as a pending prompt, are not reported. A session that can't be
+	// carried is refused with an error (wrapping ErrFatal when it has
+	// already failed) and the caller stops it instead.
 	Close() error
 }
 

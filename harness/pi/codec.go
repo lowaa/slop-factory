@@ -268,6 +268,8 @@ func (c *codec) armPrompt(id string, p *pendingPrompt, w *rpcdriver.Wire) {
 
 // Restored implements rpcdriver.WireRestorer: a prompt carried over a
 // handoff was awaiting an answer with no timer, so arm it on the new wire.
+// The bound starts again from the handoff: the snapshot carries no send time,
+// so a prompt that was already waiting gets a full promptTimeout.
 func (c *codec) Restored(w *rpcdriver.Wire) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

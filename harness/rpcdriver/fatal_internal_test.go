@@ -101,3 +101,10 @@ func TestCloseRefusesASessionThatHasFailed(t *testing.T) {
 	assert.False(t, c.detached)
 	assert.False(t, c.carried)
 }
+
+func TestFatalStepWithANonFatalErrorLeavesTheSessionAlone(t *testing.T) {
+	t.Parallel()
+	c := &Conversation{opts: &Options{Harness: "test", Logger: slog.New(slog.DiscardHandler)}}
+	c.fatalStep(func() error { return errors.New("line problem") })
+	assert.NoError(t, c.failed())
+}

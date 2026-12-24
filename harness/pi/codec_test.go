@@ -493,4 +493,9 @@ func TestNativeImageInput(t *testing.T) {
 	require.Contains(t, buf.String(), "cGl4ZWxz")
 	require.Contains(t, buf.String(), "image/png")
 	require.NotContains(t, buf.String(), "ignored")
+	c.mu.Lock()
+	for _, p := range c.prompts {
+		p.stop()
+	}
+	c.mu.Unlock()
 }

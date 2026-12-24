@@ -105,9 +105,9 @@ func (w *Wire) Retry() {
 
 // FatalStep hands the conversation action to run in the same step as a line:
 // under the conversation's permission lock with the session's state. An
-// error action returns must wrap ErrFatal and ends the session as if Decode
-// returned it; nil means there is nothing to fail. The action and the stop
-// commit together, and the action doesn't run at all once the session is
+// error action returns that wraps ErrFatal ends the session as if Decode
+// returned it; nil or any other error leaves it running. The action and the
+// stop commit together, and the action doesn't run at all once the session is
 // detached, ending or failed (the handoff snapshots the state as it was, and
 // the adopter carries it). A timer raising ErrFatal uses this.
 func (w *Wire) FatalStep(action func() error) {

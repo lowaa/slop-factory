@@ -84,11 +84,14 @@ type kitState struct {
 
 // Close implements harness.Lasting: it lets go of the session between two
 // lines, leaving the next daemon a handoff to Adopt from, and closes Events
-// with no Exited. Undelivered then holds the messages held for a turn's
-// end, which the caller queues again. A session that can't be carried (a
-// turn kept open for resent messages, input the harness isn't reading, or
-// a Stop begun) is left as it was, and the error says why: the caller
-// stops it instead.
+// with no Exited. Undelivered then holds the messages the adopter does not
+// carry: messages held for a turn's end, and unanswered prompts only when the
+// handoff did not happen. A session that can't be carried (a turn kept open
+// for resent messages, input the harness isn't reading, a Stop begun, or a
+// session that has already failed) is left as it was, and the error says why:
+// the caller stops it instead. After a failed session the error wraps
+// ErrFatal and its unanswered prompts stay Undelivered for the caller to
+// queue again.
 func (c *Conversation) Close() error {
 	d, ok := c.proc.(Detacher)
 	snap, ok2 := c.opts.Codec.(Snapshotter)

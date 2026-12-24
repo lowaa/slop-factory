@@ -178,6 +178,8 @@ func TestAPiKickOffThatIsNeverAnsweredIsRecovered(t *testing.T) {
 	told := f.await(agents.EventUserTold, func(e *state.Event) bool { return e.Agent == a.ID })
 	assert.Contains(t, payloadOf[api.UserToldPayload](t, told).Body, "did not answer")
 	f.await(agents.EventResumed, func(e *state.Event) bool { return e.Agent == a.ID })
+	settled := fp.log(2)
+	assert.Equal(t, 1, strings.Count(settled, `"type":"prompt"`), "still one kick-off after the recovered session settles")
 }
 
 // An unanswered message to a running agent kills its process too, and the
@@ -198,9 +200,10 @@ func TestAnUnansweredMessageToARunningPiReachesTheRecoveredSession(t *testing.T)
 	f.clock.Advance(fakePiTimeout)
 
 	fp.awaitStart(t, 2)
-	second := fp.awaitPrompt(t, 2, "keep this message")
-	assert.Equal(t, 1, strings.Count(second, "keep this message"), "the unanswered message is sent once")
+	fp.awaitPrompt(t, 2, "keep this message")
 	f.await(agents.EventResumed, func(e *state.Event) bool { return e.Agent == a.ID })
+	second := fp.log(2)
+	assert.Equal(t, 1, strings.Count(second, "keep this message"), "the unanswered message is sent once")
 }
 
 // pi never answering any prompt hits the recovery limit, releases the agent

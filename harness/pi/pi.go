@@ -71,8 +71,9 @@ type Harness struct {
 	// briefing file, outside the worktree.
 	PreToolHook []string
 	// PromptTimeout bounds how long pi takes to answer a prompt (its
-	// response record, before any model work) before the turn fails. Zero
-	// uses DefaultPromptTimeout.
+	// response record, before any model work) before the session is treated
+	// as broken: the process is killed, its exit reported and slop-bot
+	// recovers the agent. Zero uses DefaultPromptTimeout.
 	PromptTimeout time.Duration
 }
 
