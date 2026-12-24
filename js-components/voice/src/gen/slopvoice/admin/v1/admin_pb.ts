@@ -2,7 +2,7 @@
 // @generated from file slopvoice/admin/v1/admin.proto (package slopvoice.admin.v1, syntax proto3)
 /* eslint-disable */
 
-// Package slopvoice.admin.v1 is how an administrator looks after a running
+// Package adminv1 is how an administrator looks after a running
 // Slop Voice from another program or page. slop-voice/docs/administration.md
 // has who may call it, what each refusal means, and what is never in it.
 //
