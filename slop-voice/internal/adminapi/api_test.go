@@ -509,6 +509,7 @@ func TestReloading(t *testing.T) {
 	assert.Equal(t, "configuration_invalid", done.GetFailure().GetCode())
 	assert.Equal(t, "log_level", done.GetFailure().GetProblems()[0].GetSetting())
 	r.yaml = "listen: ''\n" + pasted + ": 1"
+	assert.EqualValues(t, 2, r.reload(t, "four").GetFailure().GetProblems()[0].GetLine())
 	bad, err := r.CheckConfiguration(t.Context(), &pb.CheckConfigurationRequest{})
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"problems":[{"line":2}]}`, text(t, bad))

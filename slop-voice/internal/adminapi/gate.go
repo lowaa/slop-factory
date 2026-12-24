@@ -64,7 +64,7 @@ func markPrivate(next http.Handler) http.Handler {
 // has it, and says in a header what it was itself called with.
 func isPrivate(r *http.Request) bool {
 	from, err := netip.ParseAddrPort(r.RemoteAddr)
-	if err != nil || !from.Addr().Unmap().IsLoopback() {
+	if err != nil || !from.Addr().IsLoopback() {
 		return false
 	}
 	if len(r.Header.Values("Tailscale-Funnel-Request")) > 0 { // from the internet

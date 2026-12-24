@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"os"
@@ -136,7 +137,9 @@ func TestAnAdminKeyThatWontDoStopsTheService(t *testing.T) {
 		},
 		"the voice's own file": {"admin_secret_file: a\nsecret_file: ./a", "a file of its own"},
 	} {
-		_, err := run(t.Context(), &cli.Options{Listen: "127.0.0.1:0"}, "serve", "--config", write(t, tc.yaml))
+		ctx, cancel := context.WithTimeout(t.Context(), waitFor) // one that starts goes on until it is stopped
+		_, err := run(ctx, &cli.Options{Listen: "127.0.0.1:0"}, "serve", "--config", write(t, tc.yaml))
+		cancel()
 		require.ErrorContains(t, err, tc.want, name)
 		assert.False(t, strings.Contains(err.Error(), adminKey[1:]), name)
 	}
