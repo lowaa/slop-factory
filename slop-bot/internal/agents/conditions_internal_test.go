@@ -241,7 +241,13 @@ func TestAnAgentOnItsWayOutOrHeldCannotBeMoved(t *testing.T) {
 		"resuming":  {Resuming: true},
 	} {
 		published(t, a, st)
-		assert.ErrorIs(t, m.movable(t.Context(), a), ErrNotMovable, name)
+		err := m.movable(t.Context(), a)
+		assert.ErrorIs(t, err, ErrNotMovable, name)
+		if st.Finishing || st.Ending || st.Ended {
+			assert.ErrorIs(t, err, ErrAgentFinishing, name)
+		} else {
+			assert.NotErrorIs(t, err, ErrAgentFinishing, name)
+		}
 	}
 }
 
