@@ -359,3 +359,35 @@ func TestTheConfigComesFromTheEnvironment(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, out, config.DefaultListen, "the flag wins")
 }
+
+func TestWhatTheServiceManagerRefusesIsReported(t *testing.T) {
+	m := newMachine(t)
+	path := ready(t, m)
+	refused := errors.New("refused")
+	service := func(args ...string) error {
+		_, err := run(t.Context(), m.options(), append([]string{"service"}, args...)...)
+		return err
+	}
+	m.Fail("systemctl --user enable slop-voice.service", refused)
+	require.ErrorIs(t, service("install", "--config", path), refused)
+	m.AnswerOK("systemctl --user enable slop-voice.service")
+	require.NoError(t, service("install", "--config", path))
+
+	m.Fail("systemctl --user stop slop-voice.service", refused)
+	require.ErrorIs(t, service("stop"), refused)
+	m.Fail("systemctl --user disable --now slop-voice.service", refused)
+	require.ErrorIs(t, service("uninstall"), refused)
+	assert.NotEmpty(t, m.unit(t), "it is still there")
+	require.ErrorContains(t, service("status", "--config", "/another.yaml"), "the service uses "+path)
+	m.Fail(isActive, refused)
+	require.ErrorIs(t, service("status"), refused)
+	require.ErrorIs(t, service("restart"), refused)
+}
+
+// With no home there is nowhere to install to.
+func TestAnAccountWithNoHome(t *testing.T) {
+	path := write(t, "")
+	t.Setenv("HOME", "")
+	_, err := run(t.Context(), &cli.Options{}, "service", "status", "--config", path)
+	require.ErrorContains(t, err, "HOME")
+}
