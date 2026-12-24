@@ -41,8 +41,12 @@ func connect(o *child.Options) (*link, error) {
 // Done implements child.Instance.
 func (l *link) Done() <-chan struct{} { return l.done }
 
-// Stop implements child.Instance.
-func (l *link) Stop() { l.process.Stop() }
+// Stop implements child.Instance. It waits for read too, or the next call
+// could still be given this link.
+func (l *link) Stop() {
+	l.process.Stop()
+	<-l.done
+}
 
 func (l *link) read() {
 	from := gob.NewDecoder(bufio.NewReaderSize(l.process.Out, 64<<10))
