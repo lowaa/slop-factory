@@ -48,7 +48,7 @@ func Registry(engines string) provider.Registry {
 	engine := func() *onnx.Engine { return onnx.New(&onnx.Options{Dir: engines}) }
 	return provider.Registry{
 		kokoro.Name:       kokoro.Adapter(&kokoro.Options{Dir: engines}),
-		openaispeech.Name: openaispeech.Adapter(),
+		openaispeech.Name: openaispeech.Adapter(&openaispeech.Options{}),
 		pisummary.Name:    pisummary.Adapter(&pisummary.Options{}),
 		silero.Name:       silero.Adapter(engine),
 		smartturn.Name:    smartturn.Adapter(engine),

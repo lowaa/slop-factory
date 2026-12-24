@@ -13,6 +13,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/lowaa/go-server-kit/clock"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -37,8 +38,10 @@ type engine struct {
 	transcribe func(ctx context.Context, r *provider.Recording) (*provider.Transcription, error)
 	detect     func() error
 	push       func(pcm []byte) error
-	streams    atomic.Int32 // open now
-	closed     atomic.Bool
+	// hangs is the kind of detector that never answers.
+	hangs   config.Kind
+	streams atomic.Int32 // open now
+	closed  atomic.Bool
 }
 
 func (*engine) Ready(context.Context) error { return nil }
@@ -48,7 +51,19 @@ func (e *engine) Transcribe(ctx context.Context, r *provider.Recording) (*provid
 	return e.transcribe(ctx, r)
 }
 
-func (e *engine) EndOfTurn(_ context.Context, audio *content.Buffer) (bool, error) {
+// stuck waits for ctx to end if kind is what hangs.
+func (e *engine) stuck(ctx context.Context, kind config.Kind) error {
+	if e.hangs != kind {
+		return nil
+	}
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func (e *engine) EndOfTurn(ctx context.Context, audio *content.Buffer) (bool, error) {
+	if err := e.stuck(ctx, config.TurnDetection); err != nil {
+		return false, err
+	}
 	return e.finished(audio)
 }
 
@@ -70,7 +85,10 @@ type stream struct {
 func (*stream) Frame() int     { return frame }
 func (s *stream) Close() error { s.e.streams.Add(-1); return nil }
 
-func (s *stream) Push(_ context.Context, pcm []byte) (frames []float64, _ error) {
+func (s *stream) Push(ctx context.Context, pcm []byte) (frames []float64, _ error) {
+	if err := s.e.stuck(ctx, config.SpeechDetection); err != nil {
+		return nil, err
+	}
 	if s.e.push != nil {
 		if err := s.e.push(pcm); err != nil {
 			return nil, err
@@ -161,6 +179,7 @@ type desk struct {
 	t      *testing.T
 	engine *engine
 	source *source
+	clock  *clock.Fake
 	logs   bytes.Buffer
 	*listening.Listener
 
@@ -217,12 +236,12 @@ func (d *desk) say(letters string) {
 func listen(t *testing.T, mode listening.Mode, yaml string, f func(t *testing.T, d *desk)) {
 	t.Helper()
 	synctest.Test(t, func(t *testing.T) {
-		d := &desk{t: t, engine: newEngine("first")}
+		d := &desk{t: t, engine: newEngine("first"), clock: clock.NewFake(time.Now())}
 		d.source = &source{set: d.engine.set(t, yaml)}
 		log := slog.New(slog.NewTextHandler(&d.logs, nil))
 		s := session.New(&session.Options{Logger: log})
 		d.Listener = listening.New(&listening.Options{
-			Source: d.source, Session: s, Logger: log, Mode: mode, Format: content.Format{SampleRate: rate}, Backlog: 2 * time.Second, Events: d,
+			Source: d.source, Session: s, Logger: log, Mode: mode, Format: content.Format{SampleRate: rate}, Backlog: 2 * time.Second, Events: d, Clock: d.clock,
 		})
 		// A session's microphone runs at 16 kHz, and limits are in time: here
 		// an utterance may be 80 minutes long.
@@ -421,6 +440,33 @@ func TestHandsFree(t *testing.T) {
 		require.ErrorIs(t, d.Hear(second[:2]), listening.ErrBehind)
 		close(hold)
 	})
+}
+
+func TestGivesUpOnADetectorThatTakesTooLong(t *testing.T) {
+	t.Parallel()
+	const timeout = 2 * time.Second // the detectors' default
+	for name, c := range map[string]struct {
+		hangs   config.Kind
+		say     string
+		before  []string
+		timeout string
+	}{
+		"speech": {config.SpeechDetection, "a", nil, "failed 0: speech_detection provider a: timeout"},
+		"turn":   {config.TurnDetection, "aaa__", []string{"started 1"}, "failed 1: turn_detection provider a: timeout"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			listen(t, listening.HandsFree, everything, func(t *testing.T, d *desk) {
+				d.engine.hangs = c.hangs
+				d.say(c.say)
+				assert.Equal(t, c.before, d.told())
+				d.clock.Advance(timeout - 1)
+				assert.Empty(t, d.told(), "not yet")
+				d.clock.Advance(1)
+				assert.Equal(t, []string{c.timeout}, d.told())
+			})
+		})
+	}
 }
 
 func TestALowThresholdStillHearsSilence(t *testing.T) {

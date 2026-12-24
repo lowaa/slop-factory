@@ -77,7 +77,7 @@ type Events interface {
 	Settled()
 }
 
-// Options configures New. All are required.
+// Options configures New. All but Clock are required.
 type Options struct {
 	Source  provider.Source
 	Session *session.Session
@@ -87,6 +87,8 @@ type Options struct {
 	// Backlog is how much audio may wait to be listened to.
 	Backlog time.Duration
 	Events  Events
+	// Clock measures the detectors' Timeouts; the wall clock when nil.
+	Clock clock.Clock
 }
 
 // Listener is one microphone. Run does the listening; the rest only leaves
@@ -150,10 +152,12 @@ func (s *speech) settle() bool {
 
 // New is a listener that has heard nothing.
 func New(o *Options) *Listener {
-	return &Listener{
+	l := &Listener{
 		Options: *o, added: make(chan struct{}, 1), recent: &recent{}, last: -1,
-		calling: &provider.Caller{Logger: o.Logger, Clock: clock.Real{}},
 	}
+	l.Clock = clock.Or(o.Clock)
+	l.calling = &provider.Caller{Logger: o.Logger, Clock: l.Clock}
+	return l
 }
 
 // Hear takes a copy of the microphone's next audio, in whole samples.
@@ -280,7 +284,7 @@ func (l *Listener) listen(ctx context.Context, pcm []byte) {
 	if l.ear == nil || l.ear.stream == nil {
 		return
 	}
-	heard, err := l.ear.push(ctx, pcm)
+	heard, err := l.ear.push(ctx, l.Clock, pcm)
 	if l.ear.speaking && l.ear.quiet == 0 && heard {
 		l.last = l.received
 	}
@@ -337,7 +341,7 @@ func (l *Listener) step(ctx context.Context) {
 func (l *Listener) finished(ctx context.Context) (done bool, err error) {
 	e := l.ear
 	err = l.calling.Call(e.judging, func() (err error) {
-		ctx, cancel := context.WithTimeout(ctx, e.judging.Timeout)
+		ctx, cancel := provider.WithTimeout(ctx, l.Clock, e.judging)
 		defer cancel()
 		done, err = e.judge.EndOfTurn(ctx, l.speech.audio.Audio())
 		return err

@@ -71,7 +71,7 @@ func newTalk(t *testing.T) *talk {
 	store := models.New(&models.Options{Dir: t.TempDir()})
 	_, err := store.Install(t.Context(), m, nil)
 	require.NoError(t, err)
-	registry := provider.Registry{kokoro.Name: kokoro.Adapter(&kokoro.Options{Dir: k.engine.Dir}), openaispeech.Name: openaispeech.Adapter()}
+	registry := provider.Registry{kokoro.Name: kokoro.Adapter(&kokoro.Options{Dir: k.engine.Dir}), openaispeech.Name: openaispeech.Adapter(&openaispeech.Options{})}
 	k.choose("own")
 	read := func() (*config.Config, error) {
 		return config.Parse([]byte(k.yaml), &config.Source{
