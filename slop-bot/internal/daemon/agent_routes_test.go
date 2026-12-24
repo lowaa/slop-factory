@@ -237,7 +237,7 @@ func TestThePreToolRouteRefusesTheMergeOfATicketNoLongerTheUsers(t *testing.T) {
 	assert.True(t, merge().Allow, "the user's AutoMerge ticket merges")
 	v := mergeOf(unproven)
 	assert.False(t, v.Allow, "a link that may be another slop-bot's ticket's PR isn't merged")
-	assert.Contains(t, v.Reason, "isn't a pull request slop-bot links to ticket "+tk.ID)
+	assert.Contains(t, v.Reason, "a pull request slop-bot doesn't link to ticket "+tk.ID)
 	for _, who := range []string{"", "grace"} {
 		assign(who)
 		v := merge()

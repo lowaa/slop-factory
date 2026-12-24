@@ -33,8 +33,9 @@ func TestATargetWithNoGitToAsk(t *testing.T) {
 	t.Parallel()
 	f := mergeguard.NewClassifier(nil).Command(t.Context(), "/wt", "gh pr merge 3")
 	require.NotNil(t, f)
-	require.NotNil(t, f.Target)
-	assert.Contains(t, f.Target.Unknown, "no origin to tell it by")
+	require.Len(t, f.Targets, 1)
+	assert.Contains(t, f.Targets[0].Unknown, "no origin to tell it by")
 	f = mergeguard.NewClassifier(nil).Command(t.Context(), "/wt", "gh pr merge https://github.com/o/app/pull/3")
-	assert.Equal(t, "https://github.com/o/app/pull/3", f.Target.URL, "a URL needs none")
+	require.Len(t, f.Targets, 1)
+	assert.Equal(t, "https://github.com/o/app/pull/3", f.Targets[0].URL, "a URL needs none")
 }

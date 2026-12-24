@@ -53,7 +53,9 @@ type fakeLinks struct {
 	err   error
 }
 
-func (f *fakeLinks) ForTicket(context.Context, ident.TicketID) ([]state.Review, error) { return f.links, f.err }
+func (f *fakeLinks) ForTicket(context.Context, ident.TicketID) ([]state.Review, error) {
+	return f.links, f.err
+}
 
 var agent = ident.AgentPrincipal("a1", "7")
 
@@ -180,10 +182,10 @@ func TestGuardHoldsAPullRequestMergeToItsTicketsOwn(t *testing.T) {
 		{name: "by curl", ticket: auto, command: "curl -X PUT https://api.github.com/repos/o/app/pulls/3/merge"},
 		{name: "on the go-ahead that named it", ticket: open, grants: named, command: "gh pr merge 3"},
 
-		{name: "another PR", ticket: auto, command: "gh pr merge 9", reason: "isn't a pull request slop-bot links to ticket 7"},
-		{name: "another repo's PR of the number", ticket: auto, command: "gh pr merge -R o/lib 3", reason: "isn't a pull request slop-bot links"},
-		{name: "a link that may be another slop-bot's", ticket: auto, command: "gh pr merge " + unprovenPR, reason: "isn't a pull request slop-bot links"},
-		{name: "another branch", ticket: auto, command: "gh pr merge slop-bot/t7/work", reason: "isn't a pull request slop-bot links"},
+		{name: "another PR", ticket: auto, command: "gh pr merge 9", reason: "a pull request slop-bot doesn't link to ticket 7"},
+		{name: "another repo's PR of the number", ticket: auto, command: "gh pr merge -R o/lib 3", reason: "a pull request slop-bot doesn't link"},
+		{name: "a link that may be another slop-bot's", ticket: auto, command: "gh pr merge " + unprovenPR, reason: "a pull request slop-bot doesn't link"},
+		{name: "another branch", ticket: auto, command: "gh pr merge slop-bot/t7/work", reason: "a pull request slop-bot doesn't link"},
 		{name: "a computed PR", ticket: auto, command: `gh pr merge "$PR"`, reason: "the pull request it merges is computed"},
 		{name: "a computed repo", ticket: auto, command: `gh pr merge -R "$R" 3`, reason: "the repository it merges in is computed"},
 		{name: "after a checkout", ticket: auto, command: "git checkout other && gh pr merge", reason: "after a checkout"},
@@ -191,11 +193,16 @@ func TestGuardHoldsAPullRequestMergeToItsTicketsOwn(t *testing.T) {
 			reason: "GraphQL merge"},
 		{name: "a branch merge", ticket: auto, command: "gh api -X POST repos/o/app/merges -f base=main -f head=x", reason: "merges a branch"},
 		{name: "a GitLab project by id", ticket: auto, command: "glab api -X PUT projects/42/merge_requests/3/merge", reason: "by its id"},
+		{name: "a second merge of another PR", ticket: auto, command: "gh pr merge 3 && gh pr merge 9", reason: "a pull request slop-bot doesn't link"},
+		{name: "a PR merge after a push", ticket: auto, command: "git push origin HEAD:develop; gh pr merge 9", reason: "a pull request slop-bot doesn't link"},
+		{name: "a PR merge in a nested shell", ticket: auto, command: `gh pr merge 3; bash -c "gh pr merge 9"`, reason: "a pull request slop-bot doesn't link"},
+		{name: "a go-ahead for one of two", ticket: open, grants: named, command: "gh pr merge 3; gh api -X PUT repos/o/lib/pulls/4/merge",
+			reason: "a pull request slop-bot doesn't link"},
 		{name: "the links can't be read", ticket: auto, links: &fakeLinks{err: errors.New("locked")}, command: "gh pr merge 3",
 			reason: "couldn't read ticket 7's pull requests"},
 		{name: "no links to read", ticket: auto, links: mergeguard.Links(nil), command: "gh pr merge 3", reason: "can't read ticket 7's pull requests"},
 		{name: "a go-ahead for another PR: the link changed", ticket: open,
-			grants: &fakeGrants{grant: &state.MergeGrant{Named: true, PRs: []string{"https://github.com/o/app/pull/2"}}},
+			grants:  &fakeGrants{grant: &state.MergeGrant{Named: true, PRs: []string{"https://github.com/o/app/pull/2"}}},
 			command: "gh pr merge 3", reason: "the user's go-ahead for ticket 7 isn't for " + ownPR},
 		{name: "a go-ahead that named none", ticket: open, grants: &fakeGrants{grant: &state.MergeGrant{Named: true}},
 			command: "gh pr merge 3", reason: "it was for no pull request"},

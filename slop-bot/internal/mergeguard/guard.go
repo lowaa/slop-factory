@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 
 	"github.com/lowaa/slop-factory/harness"
@@ -118,42 +119,50 @@ func (g *Guard) Check(ctx context.Context, p ident.Principal, call *harness.Call
 			return deny(fmt.Sprintf("ticket %s has no AutoMerge, and the user hasn't authorised a merge", t.ID))
 		}
 	}
-	pr, why := g.target(ctx, t.ID, f)
+	prs, why := g.targets(ctx, t.ID, f)
 	if why != "" {
 		return refuse(why, prRefusal(f, why))
 	}
-	if grant != nil && pr != "" && grant.Named && !namesPR(grant.PRs, pr) {
-		return deny(fmt.Sprintf("the user's go-ahead for ticket %s isn't for %s (it was for %s)", t.ID, pr, prsText(grant.PRs)))
+	if grant != nil && grant.Named {
+		for _, pr := range prs {
+			if !namesPR(grant.PRs, pr) {
+				return deny(fmt.Sprintf("the user's go-ahead for ticket %s isn't for %s (it was for %s)", t.ID, pr, prsText(grant.PRs)))
+			}
+		}
 	}
 	return &Verdict{Allow: true, Finding: f}
 }
 
-// target is the link of ticket a pull request merge f is of, "" for any
-// other merge; why says why it may not go ahead.
-func (g *Guard) target(ctx context.Context, ticket ident.TicketID, f *Finding) (pr, why string) {
-	if f.Kind != KindPRMerge && f.Kind != KindAPIMerge {
-		return "", ""
-	}
-	if f.Target == nil || f.Target.Unknown != "" {
-		unknown := "the guard can't tell which pull request it merges"
-		if f.Target != nil {
-			unknown = "the guard can't tell which pull request it merges: " + f.Target.Unknown
+// targets are the links of ticket that the pull request merges in f are
+// of; why says why they may not go ahead.
+func (g *Guard) targets(ctx context.Context, ticket ident.TicketID, f *Finding) (prs []string, why string) {
+	if f.Kind == KindPRMerge || f.Kind == KindAPIMerge {
+		if len(f.Targets) == 0 {
+			return nil, "the guard can't tell which pull request it merges"
 		}
-		return "", unknown
 	}
+	if len(f.Targets) == 0 {
+		return nil, ""
+	}
+	var links []state.Review
 	if g.opts.Links == nil {
-		return "", "slop-bot can't read ticket " + string(ticket) + "'s pull requests"
+		return nil, "slop-bot can't read ticket " + string(ticket) + "'s pull requests"
 	}
 	links, err := g.opts.Links.ForTicket(ctx, ticket)
 	if err != nil {
-		return "", fmt.Sprintf("slop-bot couldn't read ticket %s's pull requests (%v)", ticket, err)
+		return nil, fmt.Sprintf("slop-bot couldn't read ticket %s's pull requests (%v)", ticket, err)
 	}
-	for _, l := range links {
-		if l.Verified && f.Target.matches(&l) {
-			return l.URL, ""
+	for _, t := range f.Targets {
+		if t.Unknown != "" {
+			return nil, "the guard can't tell which pull request it merges: " + t.Unknown
 		}
+		i := slices.IndexFunc(links, func(l state.Review) bool { return l.Verified && t.matches(&l) })
+		if i < 0 {
+			return nil, fmt.Sprintf("it merges a pull request slop-bot doesn't link to ticket %s on evidence that this ticket made it", ticket)
+		}
+		prs = append(prs, links[i].URL)
 	}
-	return "", fmt.Sprintf("it isn't a pull request slop-bot links to ticket %s on evidence that this ticket made it", ticket)
+	return prs, ""
 }
 
 // matches reports whether t is l's pull request.
