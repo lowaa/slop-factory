@@ -38,8 +38,8 @@ func (m *Manager) checkUnrecordedBranch(ctx context.Context, wt *Worktree, branc
 	if err != nil && !gitx.IsExit(err, 1) {
 		return fmt.Errorf("worktree: comparing branch %s with the default branch: %w", branch, err)
 	}
-	reviews, err := m.reviews.BranchReviews(ctx, wt.Repo, []string{branch})
 	if !inDefault {
+		reviews, err := m.reviews.BranchReviews(ctx, wt.Repo, []string{branch})
 		if err != nil {
 			return m.refuseBranch(ctx, wt.RepoPath, branch,
 				fmt.Sprintf("branch %s already exists with commits beyond the default branch and its PR couldn't be checked: %v", branch, err))
@@ -59,7 +59,14 @@ func (m *Manager) checkUnrecordedBranch(ctx context.Context, wt *Worktree, branc
 	}
 	// The branch has no commits beyond the default branch, but its tip is
 	// older: either a failed first checkout before default moved, or an old
-	// branch whose PR landed. A merged/closed PR means the latter.
+	// branch whose PR landed. A merged/closed PR means the latter, but a
+	// repo with no forge can have no PR to have landed.
+	if !m.hasForge(ctx, wt) {
+		m.logger.Info("using a branch with no commits beyond the default branch; the repo has no forge",
+			"ticket", wt.Ticket, "repo", wt.Repo, "branch", branch)
+		return nil
+	}
+	reviews, err := m.reviews.BranchReviews(ctx, wt.Repo, []string{branch})
 	if err != nil {
 		return m.refuseBranch(ctx, wt.RepoPath, branch,
 			fmt.Sprintf("branch %s is behind the default branch and whether it has a merged or closed PR couldn't be checked: %v", branch, err))
@@ -71,6 +78,23 @@ func (m *Manager) checkUnrecordedBranch(ctx context.Context, wt *Worktree, branc
 	}
 	m.logger.Info("using a branch with no commits beyond the default branch", "ticket", wt.Ticket, "repo", wt.Repo, "branch", branch)
 	return nil
+}
+
+func (m *Manager) hasForge(ctx context.Context, wt *Worktree) bool {
+	if repo, ok := m.repos.Repo(wt.Repo); ok {
+		if repo.Forge == forge.None {
+			return false
+		}
+		if repo.Forge != "" {
+			return true
+		}
+	}
+	out, err := m.git.Run(ctx, wt.RepoPath, "remote", "get-url", "origin")
+	if err != nil {
+		return false
+	}
+	_, err = forge.ParseRemote(strings.TrimSpace(out))
+	return err == nil
 }
 
 func (m *Manager) branchTip(ctx context.Context, repoPath, branch string) (string, error) {

@@ -30,13 +30,33 @@ func (l lookup) Repo(name string) (*config.Repo, bool) {
 // fixture is a workspace, a Manager, and real repos, each cloned from a bare
 // "remote" so pushed and unpushed mean what they do in production.
 type fixture struct {
-	t     *testing.T
-	git   *gitx.Git
-	root  string
-	ws    string
+	t         *testing.T
+	git       *gitx.Git
+	root      string
+	ws        string
+	repos     lookup
+	repoForge map[string]string
+	m         *Manager
+	forge     *fakeReviews
+}
+
+// fixtureRepos is the fixture's repo lookup, with a fake forge by default so
+// the fake reviews service stands in for it; tests can override per repo.
+type fixtureRepos struct {
 	repos lookup
-	m     *Manager
-	forge *fakeReviews
+	forge map[string]string
+}
+
+func (r fixtureRepos) Repo(name string) (*config.Repo, bool) {
+	repo, ok := r.repos.Repo(name)
+	if !ok {
+		return nil, false
+	}
+	repo.Forge = "fake"
+	if f, ok := r.forge[name]; ok {
+		repo.Forge = f
+	}
+	return repo, true
 }
 
 // fakeReviews answers with the reviews the test gives it, and records the
@@ -59,11 +79,12 @@ func newFixture(t *testing.T, names ...string) *fixture {
 	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
-	f := &fixture{t: t, git: gitxtest.New(t), root: root, ws: filepath.Join(root, "workspace"), repos: lookup{}, forge: &fakeReviews{}}
+	f := &fixture{t: t, git: gitxtest.New(t), root: root, ws: filepath.Join(root, "workspace"),
+		repos: lookup{}, repoForge: map[string]string{}, forge: &fakeReviews{}}
 	for _, n := range names {
 		f.repos[n] = f.newRepo(n)
 	}
-	f.m, err = NewManager(&Options{WorkspaceDir: f.ws, Repos: f.repos, Git: f.git, Reviews: f.forge, Logger: slog.New(slog.DiscardHandler)})
+	f.m, err = NewManager(&Options{WorkspaceDir: f.ws, Repos: fixtureRepos{repos: f.repos, forge: f.repoForge}, Git: f.git, Reviews: f.forge, Logger: slog.New(slog.DiscardHandler)})
 	require.NoError(t, err)
 	return f
 }

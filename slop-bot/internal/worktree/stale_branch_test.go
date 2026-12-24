@@ -167,7 +167,50 @@ func TestRecoverRefusesWhenTheRecordedBranchIsGone(t *testing.T) {
 	assert.NoDirExists(t, wt.Path)
 	assert.Equal(t, oldHead, f.run(wt.RepoPath, "rev-parse", "refs/heads/slop-bot/t3/work"),
 		"recovery did not fall back to the stale default branch")
-	assert.NotContains(t, f.run(wt.RepoPath, "worktree", "list"), wt.Path)
+	assert.Contains(t, f.run(wt.RepoPath, "worktree", "list"), wt.Path,
+		"the registration is left intact so its admin reflog can still recover the deleted branch")
+	assert.NoFileExists(t, f.m.resumePath("3", "a"))
+}
+
+func TestCreateUsesABranchBehindDefaultWhenTheRepoHasNoForge(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		setup func(f *fixture)
+	}{
+		{
+			name: "forge none",
+			setup: func(f *fixture) {
+				f.repoForge["a"] = forge.None
+			},
+		},
+		{
+			name: "no origin remote",
+			setup: func(f *fixture) {
+				f.repoForge["a"] = ""
+				f.run(f.repos["a"], "remote", "remove", "origin")
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, "a")
+			wt := f.create("3", []string{"a"}, "a")[0]
+			require.NoError(t, os.RemoveAll(wt.Path))
+			f.run(wt.RepoPath, "worktree", "prune")
+			// Move the default branch ahead so the leftover branch is a
+			// strict ancestor, not equal to it.
+			f.commit(f.repos["a"], "README", "main moved on")
+			f.run(f.repos["a"], "push", "-q", "origin", "main")
+			f.run(f.repos["a"], "fetch", "-q", "origin")
+			tc.setup(f)
+			f.forge.asked = nil
+
+			got := f.create("3", []string{"a"}, "a")[0]
+			assert.Equal(t, "slop-bot/t3/work", got.Branch)
+			assert.Empty(t, f.forge.asked, "a repo with no forge has no PR to check")
+		})
+	}
 }
 
 // Commits on top of the open PR's head are unpushed current work, not

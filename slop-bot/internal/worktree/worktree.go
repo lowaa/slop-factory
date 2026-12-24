@@ -277,6 +277,19 @@ func (m *Manager) ensure(ctx context.Context, ticket ident.TicketID, r repoRef) 
 // branch, so the branch (or detached HEAD) goes into a resume file before:
 // a failed or interrupted add is then retried on the same branch.
 func (m *Manager) recover(ctx context.Context, op *repoOp, wt *Worktree, reg *registration) (*Worktree, *Worktree, error) {
+	if !reg.detached && reg.branch != "" {
+		ok, err := m.branchExists(ctx, wt.RepoPath, reg.branch)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !ok {
+			return nil, nil, fmt.Errorf("%w: the deleted worktree's recorded branch %s no longer exists; "+
+				"refusing to fall back to %s or another branch and leaving %s's git worktree registration intact "+
+				"so its reflog/ORIG_HEAD can still help recover %s; recover %s (e.g. from origin or the reflog) "+
+				"or prune the registration (git worktree prune) to start fresh",
+				ErrBranchRefused, reg.branch, BranchName(wt.Ticket, FirstBranch), wt.Path, reg.branch, reg.branch)
+		}
+	}
 	res := &resume{Branch: reg.branch}
 	if reg.detached {
 		if err := m.rescue(ctx, wt.RepoPath, wt.Ticket, reg.head); err != nil {
@@ -381,14 +394,14 @@ func (m *Manager) add(ctx context.Context, op *repoOp, wt *Worktree, branch stri
 		_, err = op.admin(ctx, addArgs(wt.Path, branch)...)
 		if err != nil && recorded {
 			if gone, checkErr := m.branchExists(ctx, wt.RepoPath, branch); checkErr == nil && !gone {
-				return nil, nil, fmt.Errorf("%w: the worktree's recorded branch %s no longer exists; refusing to recreate it",
-					ErrBranchRefused, branch)
+				return nil, nil, fmt.Errorf("%w: the worktree's recorded branch %s no longer exists; refusing to recreate it; "+
+					"recover it or remove %s to start fresh", ErrBranchRefused, branch, m.resumePath(wt.Ticket, wt.Repo))
 			}
 		}
 	} else {
 		if recorded {
-			return nil, nil, fmt.Errorf("%w: the worktree's recorded branch %s no longer exists; refusing to recreate it",
-				ErrBranchRefused, branch)
+			return nil, nil, fmt.Errorf("%w: the worktree's recorded branch %s no longer exists; refusing to recreate it; "+
+				"recover it or remove %s to start fresh", ErrBranchRefused, branch, m.resumePath(wt.Ticket, wt.Repo))
 		}
 		var base string
 		if base, err = m.base(ctx, wt.RepoPath); err != nil {
