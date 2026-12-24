@@ -170,10 +170,17 @@ type host struct {
 
 func (w *world) newHost(name string, store ident.StoreID) *host {
 	w.t.Helper()
+	h := w.newStoppedHost(name, store)
+	h.start()
+	return h
+}
+
+// newStoppedHost is a host with its clone, not yet started.
+func (w *world) newStoppedHost(name string, store ident.StoreID) *host {
+	w.t.Helper()
 	h := &host{w: w, name: name, store: store, clone: filepath.Join(w.root, name, "app"),
 		ws: filepath.Join(w.root, name, "workspace"), db: filepath.Join(w.root, name, "state.db")}
 	w.run(w.root, "clone", "-q", w.bare, h.clone)
-	h.start()
 	w.t.Cleanup(h.stop)
 	return h
 }
