@@ -6,7 +6,7 @@ require (
 	connectrpc.com/connect/v2 v2.2.0
 	github.com/lowaa/go-server-kit v0.12.0
 	github.com/lowaa/go-service-kit v0.1.0
-	github.com/lowaa/slop-factory/harness v0.0.0-20261224052506-1e188aeb28f8
+	github.com/lowaa/slop-factory/harness v0.0.0-20261224054245-1564c8a40179
 	github.com/spf13/cobra v1.10.2
 	github.com/stretchr/testify v1.12.1
 	github.com/yalue/onnxruntime_go v1.32.1
