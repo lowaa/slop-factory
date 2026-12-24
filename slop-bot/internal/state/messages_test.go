@@ -376,6 +376,85 @@ func TestCompactLeadSweepsLeavesRealTellsAloneAndHandlesNone(t *testing.T) {
 	}
 }
 
+func TestCompactLeadSweepsReportsFailures(t *testing.T) {
+	t.Parallel()
+	t.Run("listing queued sweeps", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		ctx := context.Background()
+		f.enqueue(t, legacySweep("a1", "7"))
+		require.NoError(t, f.exec(t, "DROP TABLE messages"))
+
+		_, err := f.Messages.CompactLeadSweeps(ctx)
+		require.Error(t, err)
+		assert.ErrorContains(t, err, "state: listing queued lead sweeps")
+		assert.ErrorContains(t, err, "no such table: messages")
+	})
+	t.Run("removing piled sweeps", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		ctx := context.Background()
+		f.enqueue(t, legacySweep("a1", "7"))
+		f.enqueue(t, legacySweep("a1", "7"))
+		require.NoError(t, f.exec(t, `CREATE TRIGGER no_message_delete BEFORE DELETE ON messages
+			BEGIN SELECT RAISE(ABORT, 'delete refused'); END`))
+
+		_, err := f.Messages.CompactLeadSweeps(ctx)
+		require.Error(t, err)
+		assert.ErrorContains(t, err, "state: removing piled lead sweeps for a1")
+		assert.ErrorContains(t, err, "delete refused")
+		pending, err := f.Messages.Pending(ctx, "a1")
+		require.NoError(t, err)
+		assert.Len(t, pending, 2, "the failed delete rolls the compaction back")
+	})
+	t.Run("updating the kept sweep", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		ctx := context.Background()
+		f.enqueue(t, legacySweep("a1", "7"))
+		require.NoError(t, f.exec(t, `CREATE TRIGGER no_message_update BEFORE UPDATE ON messages
+			BEGIN SELECT RAISE(ABORT, 'update refused'); END`))
+
+		_, err := f.Messages.CompactLeadSweeps(ctx)
+		require.Error(t, err)
+		assert.ErrorContains(t, err, "state: compacting lead sweep for a1")
+		assert.ErrorContains(t, err, "update refused")
+		pending, err := f.Messages.Pending(ctx, "a1")
+		require.NoError(t, err)
+		require.Len(t, pending, 1)
+		assert.Equal(t, state.KindTell, pending[0].Kind, "the failed update leaves the old sweep intact")
+	})
+}
+
+func TestEnqueueLeadSweepReportsFailures(t *testing.T) {
+	t.Parallel()
+	t.Run("listing existing sweeps", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		ctx := context.Background()
+		require.NoError(t, f.exec(t, "DROP TABLE messages"))
+
+		_, err := f.Messages.EnqueueLeadSweep(ctx, leadSweep("a1", "one"))
+		require.Error(t, err)
+		assert.ErrorContains(t, err, "state: looking for a queued lead sweep")
+		assert.ErrorContains(t, err, "no such table: messages")
+	})
+	t.Run("updating the queued sweep", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		ctx := context.Background()
+		_, err := f.Messages.EnqueueLeadSweep(ctx, leadSweep("a1", "one"))
+		require.NoError(t, err)
+		require.NoError(t, f.exec(t, `CREATE TRIGGER no_message_update BEFORE UPDATE ON messages
+			BEGIN SELECT RAISE(ABORT, 'update refused'); END`))
+
+		_, err = f.Messages.EnqueueLeadSweep(ctx, leadSweep("a1", "two"))
+		require.Error(t, err)
+		assert.ErrorContains(t, err, "state: updating queued lead sweep")
+		assert.ErrorContains(t, err, "update refused")
+	})
+}
+
 func TestEnqueueLeadSweepIsForLeadSweepsOnly(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

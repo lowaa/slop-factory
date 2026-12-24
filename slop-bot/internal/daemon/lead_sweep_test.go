@@ -21,6 +21,8 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex/sqlitextest"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
@@ -325,6 +327,22 @@ func TestDaemonStartupCompactsPiledLeadSweepsOnce(t *testing.T) {
 	pending, err = d2.state.Messages.Pending(ctx, state.AgentParty("a3"))
 	require.NoError(t, err)
 	assert.Len(t, pending, 2, "the cleanup runs at startup, not on every sweep")
+}
+
+func TestDaemonStartupFailsWhenLeadSweepCleanupFails(t *testing.T) {
+	t.Parallel()
+	p := testPaths(t)
+	ctx := context.Background()
+	db, err := sqlitex.Open(ctx, &sqlitex.Options{Path: p.StateDB(), Migrations: state.Migrations(), Logger: slog.New(slog.DiscardHandler)})
+	require.NoError(t, err)
+	require.NoError(t, sqlitextest.Exec(t, db, "DROP TABLE messages"))
+	require.NoError(t, db.Close())
+
+	err = newDaemon(t, p).Run(context.Background())
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "daemon: compacting piled lead sweeps at startup")
+	assert.ErrorContains(t, err, "state: listing queued lead sweeps")
+	assert.ErrorContains(t, err, "no such table: messages")
 }
 
 func messageIDsOf(msgs []state.Message) []int64 {
