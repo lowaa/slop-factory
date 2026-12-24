@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/harness/fake"
+	"github.com/lowaa/slop-factory/harness/registry"
 	"github.com/lowaa/slop-factory/harness/testwait"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
@@ -116,6 +117,54 @@ func TestWebEdits(t *testing.T) {
 	_, err = b.ChangeBlocker(ctx, edge)
 	require.NoError(t, err)
 	assert.Empty(t, b.detail(t, id).AllBlockers)
+}
+
+func TestWebCancelsAPrerequisiteWithAChoice(t *testing.T) {
+	t.Parallel()
+	for name, on := range map[string]bool{"workflow=off": false, "workflow=on": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			b := browserWith(t, testPaths(t), func(d *Daemon, _ *fake.Controller) *registry.Driver {
+				d.opts.Config.Workflow.Enabled = on
+				return nil
+			})
+			before, instead := b.file(t, &api.NewTicket{Title: "prerequisite"}), b.file(t, &api.NewTicket{Title: "instead"})
+			waiting := b.file(t, &api.NewTicket{Title: "waits", BlockedOn: []string{before}})
+			cancel := func(id string, d *pb.DependentsDecision) error {
+				_, err := b.EditTicket(ctx, &pb.EditTicketRequest{Id: id, Version: b.detail(t, id).Ticket.Version, Status: new("cancelled"), Dependents: d})
+				return err
+			}
+			blockers := func() []string {
+				var out []string
+				for _, r := range b.detail(t, waiting).AllBlockers {
+					out = append(out, r.Id)
+				}
+				return out
+			}
+
+			err := cancel(before, nil)
+			assert.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+			require.ErrorContains(t, err, "#"+waiting+" waits on #"+before)
+			// Decided for a ticket the page wasn't showing.
+			require.ErrorContains(t, cancel(before, &pb.DependentsDecision{Choice: "unblock", Expect: []string{instead}}), "#"+waiting)
+			assert.NotEqual(t, "cancelled", b.detail(t, before).Ticket.Status)
+
+			require.NoError(t, cancel(before, &pb.DependentsDecision{Choice: "keep_blocked", Expect: []string{waiting}}))
+			assert.Equal(t, []string{before}, blockers())
+			items := b.dashboard(t).Attention.Items
+			require.Len(t, items, 1)
+			assert.Equal(t, "cancelled_blocker", items[0].Kind)
+			assert.Equal(t, before, items[0].Ticket)
+			assert.Equal(t, "prerequisite", items[0].Text)
+			assert.Equal(t, []string{waiting}, items[0].Dependents)
+
+			// Settled from there, the ticket cancelled already.
+			require.NoError(t, cancel(before, &pb.DependentsDecision{Choice: "replace", ReplaceWith: instead, Expect: []string{waiting}}))
+			assert.Equal(t, []string{instead}, blockers())
+			assert.Empty(t, b.dashboard(t).Attention.Items)
+		})
+	}
 }
 
 func TestWebPutsAFilingOff(t *testing.T) {
@@ -283,6 +332,54 @@ func TestWebDeletionSafety(t *testing.T) {
 	assert.Equal(t, "default", now.Source)
 	_, err = b.ChangeDeletionSafety(ctx, &pb.ChangeDeletionSafetyRequest{Expected: &pb.DeletionSetting{Key: "private"}})
 	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+}
+
+func TestWebWorkflowDefault(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	p := testPaths(t)
+	b := openBrowser(t, p)
+	before := b.dashboard(t).WorkflowDefault
+	require.NotNil(t, before)
+	assert.False(t, before.On)
+	assert.Equal(t, "default", before.Source)
+
+	// The default reaches web-filed tickets, and an explicit out wins over it.
+	_, err := b.ChangeWorkflowDefault(ctx, &pb.ChangeWorkflowDefaultRequest{Expected: before, On: new(true)})
+	require.NoError(t, err)
+	now := b.dashboard(t).WorkflowDefault
+	assert.True(t, now.On)
+	assert.Equal(t, "override", now.Source)
+
+	in, err := b.CreateTicket(ctx, &pb.CreateTicketRequest{RequestId: "in", Title: "default in"})
+	require.NoError(t, err)
+	wf, err := b.d.agents.Flow().Of(ctx, ident.TicketID(in.Id))
+	require.NoError(t, err)
+	require.NotNil(t, wf)
+	assert.Equal(t, tickets.WorkflowEpic, wf.Ctx.Kind)
+
+	out, err := b.CreateTicket(ctx, &pb.CreateTicketRequest{RequestId: "out", Title: "explicit out", Workflow: new(false)})
+	require.NoError(t, err)
+	wf, err = b.d.agents.Flow().Of(ctx, ident.TicketID(out.Id))
+	require.NoError(t, err)
+	assert.Nil(t, wf)
+
+	// Stale expected is refused, and putting back the file's value works.
+	_, err = b.ChangeWorkflowDefault(ctx, &pb.ChangeWorkflowDefaultRequest{Expected: before, On: new(true)})
+	assert.Equal(t, connect.CodeAborted, connect.CodeOf(err))
+	_, err = b.ChangeWorkflowDefault(ctx, &pb.ChangeWorkflowDefaultRequest{Expected: now})
+	require.NoError(t, err)
+	back := b.dashboard(t).WorkflowDefault
+	assert.False(t, back.On)
+	assert.Equal(t, "default", back.Source)
+
+	// Kept in state.db across a restart.
+	_, err = b.ChangeWorkflowDefault(ctx, &pb.ChangeWorkflowDefaultRequest{Expected: back, On: new(true)})
+	require.NoError(t, err)
+	require.NoError(t, b.stop())
+	b = openBrowser(t, p)
+	assert.True(t, b.dashboard(t).WorkflowDefault.On)
+	assert.Equal(t, "override", b.dashboard(t).WorkflowDefault.Source)
 }
 
 // The Settings page shows whose GitHub words are passed on, as a reload

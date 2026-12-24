@@ -21,6 +21,9 @@ var (
 	// ErrNotMovable is a move of an agent in no state to be moved: a
 	// person has it, it is finishing, or it is already being moved.
 	ErrNotMovable = errors.New("agents: the agent can't be moved now")
+	// ErrAgentFinishing is why an agent is not movable while it is on its
+	// way out; callers treat that refusal as an expected wait.
+	ErrAgentFinishing = errors.New("agents: the agent is finishing")
 	// ErrSameSpec is a move to the harness, model and effort the agent
 	// already runs.
 	ErrSameSpec = errors.New("agents: nothing to move")
@@ -176,7 +179,7 @@ func (m *Manager) movable(ctx context.Context, r *agent) error {
 	case st.Held || st.Attaching:
 		return fmt.Errorf("%w: a person has agent %s (`slop-bot attach`); move it once it's handed back", ErrNotMovable, r.id)
 	case st.Finishing || st.Ending || st.Ended:
-		return fmt.Errorf("%w: agent %s is finishing", ErrNotMovable, r.id)
+		return fmt.Errorf("%w: %w: agent %s", ErrNotMovable, ErrAgentFinishing, r.id)
 	case st.Stopping:
 		return errStoppingStart
 	case m.isStarting(r.ticket) || st.Resuming:

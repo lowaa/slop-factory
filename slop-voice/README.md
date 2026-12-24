@@ -7,7 +7,7 @@ binary.
 
 It is being built. It can listen and speak with models on this machine, and
 says what matters of a reply. Console's [Voice page](../slop-bot/docs/web.md#voice)
-uses it while a button is held. Talking hands-free comes next.
+uses it while a button is held, or hands-free.
 
 ## Run it
 
@@ -242,6 +242,38 @@ A page says which as it opens the stream:
 - **Discarding** drops what is being said, and no transcript of it follows.
 - If detection fails, the page is told that nothing can be heard. It doesn't
   fall back to guessing where a turn ends, or to another provider.
+
+- **The page leaves the microphone's input level alone.** With automatic gain
+  on, a desktop browser moves the system's own level. As a reply played it went
+  down, which made the user 8 dB quieter just when they had to be heard over it,
+  and it stayed there. Left alone, they were as loud throughout, within 3 dB.
+  Speech needs no raising: at -35 dB it is written down as well as at any other
+  level ([accuracy](accuracy/README.md)).
+
+### Talking over a reply
+
+Hands-free, someone may talk while a reply is being said. The page falls silent
+as soon as it hears `speech_started`: it drops what is left of that reply,
+ignores any of it that comes later, and keeps other replies until the user has
+finished. It never cancels an agent's work, which Slop Voice knows nothing of.
+
+While a reply can be heard, and for half a second after, it takes more than
+usual to be taken for the user: what the browser's echo cancellation leaves of
+the reply is speech too, only quieter. The page sets how much more:
+
+| Sensitivity | Louder than | For at least |
+| --- | --- | --- |
+| `off` | never | |
+| `low` | -34 dB | 300 ms |
+| `normal`, the default | -39 dB | 200 ms |
+| `high` | -48 dB | 150 ms |
+
+The log says how long each interruption took, from hearing the user to silence:
+`a reply was talked over silent_after=44ms`. That has one more trip over the
+network in it than the silence took. The aim is under 200 ms. A Bluetooth
+speaker adds its own delay, which nobody can measure from a page.
+[accuracy/README.md](accuracy/README.md#talking-over-a-reply) has what each
+sensitivity lets through.
 
 ### What to ask about
 
@@ -527,6 +559,9 @@ made-up models and an engine for them, and `internal/pitest` a stand-in for pi
 and its model. `SLOP_VOICE_REAL_PI=1` runs the adapter's tests against the
 installed pi too, and `SLOP_VOICE_LIVE_ENDPOINT` with `SLOP_VOICE_LIVE_MODEL`
 tries every preset on a real model.
+
+[docs/administration.md](docs/administration.md) is the contract for administering
+the service over the network, which nothing serves yet.
 
 `internal/voiceapi` serves the stream. `internal/voicetest` is an engine that
 needs no model, which only `cmd/slop-voice-test` has.

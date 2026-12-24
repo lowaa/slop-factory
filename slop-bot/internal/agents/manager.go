@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/lowaa/go-server-kit/clock"
@@ -73,6 +74,9 @@ type Worktrees interface {
 	Publish(ctx context.Context, ticket ident.TicketID, wt *worktree.Worktree, wip bool) (*worktree.Published, error)
 	// Describe is where a worktree's work stands, for a handover.
 	Describe(ctx context.Context, wt *worktree.Worktree) (*worktree.Description, error)
+	// Prefix is what the ticket's new branches are named under, which its
+	// agent is told to keep to.
+	Prefix(ctx context.Context, ticket ident.TicketID) (string, error)
 	// CurrentBranch is the branch a worktree is on, "" when detached.
 	CurrentBranch(ctx context.Context, wt *worktree.Worktree) (string, error)
 }
@@ -175,9 +179,10 @@ const DefaultStartTimeout = 2 * time.Minute
 type Manager struct {
 	// flow says which tickets are in the team workflow; nil, none.
 	flow *teamflow.Membership
-	// workflowWaits remembers tickets a pass saw without a workflow row yet,
-	// so a route filing the row after create isn't misread as a legacy epic.
-	workflowWaits sync.Map
+	// workflowInUse is set from each scheduler pass's workflow rows, so the
+	// role pools admit explicit workflow tickets even when the new-ticket
+	// default (workflow.enabled) is off.
+	workflowInUse atomic.Bool
 
 	opts *Options
 	// states records the agents' state moves: opts.State's, but its own

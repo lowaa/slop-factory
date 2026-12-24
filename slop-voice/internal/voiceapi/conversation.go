@@ -61,6 +61,8 @@ type conversation struct {
 	log       *slog.Logger
 	listener  *listening.Listener // from Start on
 	playbacks *playbacks
+
+	interruptions *interruptions
 }
 
 func newConversation(a *API, w wire) *conversation {
@@ -68,7 +70,7 @@ func newConversation(a *API, w wire) *conversation {
 		voice: a.voice, prepare: a.prepare, limits: a.limits, wire: w, log: a.log,
 		session: session.New(&session.Options{Logger: a.log, MaxAhead: a.limits.Ahead}),
 		in:      make(chan *pb.ConverseRequest), out: make(chan *outgoing, maxPending),
-		settled: make(chan struct{}, 1),
+		settled: make(chan struct{}, 1), interruptions: newInterruptions(),
 	}
 	c.playbacks = newPlaybacks(c)
 	return c
@@ -236,7 +238,11 @@ func (c *conversation) take(m *pb.ConverseRequest) error {
 	case *pb.ConverseRequest_Speak:
 		return c.playbacks.add(k.Speak)
 	case *pb.ConverseRequest_StopPlayback:
-		c.playbacks.stop(k.StopPlayback.GetPlaybackId())
+		c.stopPlayback(k.StopPlayback)
+	case *pb.ConverseRequest_SetSensitivity:
+		if !c.interruptions.set(k.SetSensitivity.GetSensitivity()) {
+			return errBadMessage
+		}
 	case *pb.ConverseRequest_PlaybackProgress:
 		c.playbacks.progress(k.PlaybackProgress)
 	case *pb.ConverseRequest_Heartbeat:
@@ -253,12 +259,32 @@ func understood(s *pb.Start) bool {
 	return modes[s.GetMode()] != 0 && pcm(s.GetInput(), inputRate) && pcm(s.GetOutput(), outputRate)
 }
 
+func (c *conversation) stopPlayback(m *pb.StopPlayback) {
+	reason := pb.PlaybackEndReason_PLAYBACK_END_REASON_STOPPED
+	if m.GetInterruption() != nil {
+		reason = pb.PlaybackEndReason_PLAYBACK_END_REASON_INTERRUPTED
+		if took, ok := c.interruptions.silent(m.GetInterruption()); ok {
+			c.log.Info("a reply was talked over", "silent_after", took.Round(time.Millisecond))
+		}
+	}
+	c.playbacks.stop(m.GetPlaybackId(), reason)
+}
+
+// bar is what it takes to be heard now, or nil when nothing is playing.
+func (c *conversation) bar() *listening.Bar {
+	if !c.playbacks.audible() {
+		return nil
+	}
+	return c.interruptions.current()
+}
+
 func (c *conversation) listen(mode listening.Mode) {
 	c.listener = listening.New(&listening.Options{
 		Source: c.voice, Session: c.session, Logger: c.log, Mode: mode, Format: content.Format{SampleRate: inputRate},
 		// A client keeps to Ahead, give or take the message it is sending.
 		Backlog: 2 * c.limits.Ahead,
 		Events:  &heard{c: c, dictation: mode == listening.Dictation},
+		Bar:     c.bar,
 	})
 	c.work.Go(func() { c.listener.Run(c.ctx) })
 }

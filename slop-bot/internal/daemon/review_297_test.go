@@ -98,7 +98,7 @@ func TestAnOpenedWebhookReportsAnUnknownPRToTheChart(t *testing.T) {
 	ctx := t.Context()
 	newPR := "https://github.com/owner/app/pull/13"
 	require.NoError(t, f.state.Reviews.Put(ctx, &state.Review{
-		Ticket: f.ticket, Repo: "app", URL: newPR, Number: 13, Head: "h13", State: "open",
+		Ticket: f.ticket, Repo: "app", URL: newPR, Number: 13, Head: "h13", State: "open", Verified: true,
 	}))
 	ev := &githubhook.Event{
 		Kind: "pull_request", Action: "opened", Repo: "owner/app", Number: "13", PRNumber: "13",

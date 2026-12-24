@@ -42,26 +42,7 @@ func (l listFailTickets) EnsureWorkflow(ctx context.Context, by ident.Principal,
 	return l.TicketingSystem.EnsureWorkflow(ctx, by, wf)
 }
 
-func TestDeferRowlessAndWorkflowRowReadErrors(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t, rolePoolCfg)
-	tk := &tickets.Ticket{ID: "task"}
-	assert.False(t, f.mgr.DeferRowlessForTest(nil, tk))
-	rows := &teamflow.Rows{}
-	assert.True(t, f.mgr.DeferRowlessForTest(rows, tk))
-	assert.False(t, f.mgr.DeferRowlessForTest(rows, tk))
-	rows.Put(&tickets.Workflow{Ticket: tk.ID})
-	assert.False(t, f.mgr.DeferRowlessForTest(rows, tk))
-	off := newFixture(t, "harnesses: {claude-code: {}}\n")
-	assert.False(t, off.mgr.DeferRowlessForTest(&teamflow.Rows{}, tk))
-	base := f.racing.TicketingSystem
-	f.restartWith(func() {
-		f.racing.TicketingSystem = listFailTickets{TicketingSystem: base, err: errors.New("down")}
-	})
-	assert.Empty(t, f.mgr.ReadWorkflowRowsForTest(f.ctx(), false).All())
-}
-
-func TestWorkflowForAndStartedWorkReadFreshRows(t *testing.T) {
+func TestWorkflowRowReadErrorsAndRowlessTicketsStayOut(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, rolePoolCfg)
 	ctx := f.ctx()
@@ -76,12 +57,14 @@ func TestWorkflowForAndStartedWorkReadFreshRows(t *testing.T) {
 	assert.ErrorIs(t, err, boom)
 	_, _, err = f.mgr.WorkflowForForTest(ctx, nil, tk)
 	assert.ErrorIs(t, err, boom)
-	f.restartWith(func() {
-		f.racing.TicketingSystem = listFailTickets{TicketingSystem: base, noRow: true, ensureErr: boom}
-	})
-	_, _, err = f.mgr.WorkflowForForTest(ctx, rows, tk)
-	assert.ErrorIs(t, err, boom)
 	f.restartWith(func() { f.racing.TicketingSystem = base })
+
+	// Existing rowless ticket stays outside even while new tickets default in.
+	wf, role, err := f.mgr.WorkflowForForTest(ctx, rows, tk)
+	assert.NoError(t, err)
+	assert.Nil(t, wf, "no row is created for a rowless ticket")
+	assert.Empty(t, role)
+	assert.Empty(t, f.mgr.ReadWorkflowRowsForTest(ctx, true).All(), "the rowless ticket stays out of the workflow")
 
 	real, err := f.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "t", Status: tickets.StatusOpen})
 	assert.NoError(t, err)

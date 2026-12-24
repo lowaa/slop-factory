@@ -819,7 +819,7 @@ type Status struct {
 	// Set while the tickets can't be read: everything here that comes from
 	// them is then missing.
 	TicketFeed *FeedProblem `protobuf:"bytes,14,opt,name=ticket_feed,json=ticketFeed,proto3" json:"ticket_feed,omitempty"`
-	// Whether the team workflow is on.
+	// Whether the team workflow default for the user's new tickets is on.
 	Workflow      bool `protobuf:"varint,15,opt,name=workflow,proto3" json:"workflow,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1044,8 +1044,9 @@ func (x *Attention) GetPutOff() []*AttentionItem {
 type AttentionItem struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// question, permission, discussion, merge, stalled, unassigned (an
-	// agent-filed ticket no one has taken) or doctor (a failing check of the
-	// machine); message among the unread, and put_off among those put off.
+	// agent-filed ticket no one has taken), cancelled_blocker (a cancelled
+	// ticket that unfinished ones still wait on) or doctor (a failing check of
+	// the machine); message among the unread, and put_off among those put off.
 	Kind   string `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
 	Count  int64  `protobuf:"varint,2,opt,name=count,proto3" json:"count,omitempty"`
 	Agent  string `protobuf:"bytes,3,opt,name=agent,proto3" json:"agent,omitempty"`
@@ -1060,7 +1061,9 @@ type AttentionItem struct {
 	// The failing check a doctor item is about.
 	Check string `protobuf:"bytes,9,opt,name=check,proto3" json:"check,omitempty"`
 	// Why a ticket is put off, when the user said.
-	Reason        string `protobuf:"bytes,10,opt,name=reason,proto3" json:"reason,omitempty"`
+	Reason string `protobuf:"bytes,10,opt,name=reason,proto3" json:"reason,omitempty"`
+	// The unfinished tickets that wait on a cancelled blocker.
+	Dependents    []string `protobuf:"bytes,11,rep,name=dependents,proto3" json:"dependents,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1163,6 +1166,13 @@ func (x *AttentionItem) GetReason() string {
 		return x.Reason
 	}
 	return ""
+}
+
+func (x *AttentionItem) GetDependents() []string {
+	if x != nil {
+		return x.Dependents
+	}
+	return nil
 }
 
 // UnstartableTicket is a ticket this host can't start, and why.
@@ -1943,7 +1953,7 @@ const file_slopbot_v1_daemon_proto_rawDesc = "" +
 	"\x05items\x18\x02 \x03(\v2\x19.slopbot.v1.AttentionItemR\x05items\x12!\n" +
 	"\funread_count\x18\x03 \x01(\x03R\vunreadCount\x121\n" +
 	"\x06unread\x18\x04 \x03(\v2\x19.slopbot.v1.AttentionItemR\x06unread\x122\n" +
-	"\aput_off\x18\x05 \x03(\v2\x19.slopbot.v1.AttentionItemR\x06putOff\"\x89\x02\n" +
+	"\aput_off\x18\x05 \x03(\v2\x19.slopbot.v1.AttentionItemR\x06putOff\"\xa9\x02\n" +
 	"\rAttentionItem\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x14\n" +
 	"\x05count\x18\x02 \x01(\x03R\x05count\x12\x14\n" +
@@ -1955,7 +1965,10 @@ const file_slopbot_v1_daemon_proto_rawDesc = "" +
 	"\x05since\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\x05since\x12\x14\n" +
 	"\x05check\x18\t \x01(\tR\x05check\x12\x16\n" +
 	"\x06reason\x18\n" +
-	" \x01(\tR\x06reason\"K\n" +
+	" \x01(\tR\x06reason\x12\x1e\n" +
+	"\n" +
+	"dependents\x18\v \x03(\tR\n" +
+	"dependents\"K\n" +
 	"\x11UnstartableTicket\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x10\n" +

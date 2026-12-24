@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -298,4 +299,73 @@ func (p *Projection) CheckCycle(ctx context.Context, id, other ident.TicketID) e
 		return tickets.ErrCycle
 	}
 	return err
+}
+
+// Edge is a ticket waiting on another.
+type Edge struct{ Ticket, Blocker ident.TicketID }
+
+// EdgeMoves is what a write would do to the graph.
+type EdgeMoves struct{ Lifted, Added []Edge }
+
+// errTried rolls a tried write back.
+var errTried = errors.New("local: only tried")
+
+// TryUpdate judges an Update as making it would, and says which edges it
+// would move, for the adapter to move them on the remote first. It leaves
+// nothing behind, and a write its request id says was made moves none.
+func (p *Projection) TryUpdate(ctx context.Context, by ident.Principal, id ident.TicketID, change *tickets.TicketChange) (*EdgeMoves, error) {
+	return p.try(ctx, id, func(ctx context.Context, tx *sqlitex.Tx, n int64) error {
+		return p.updateOnce(ctx, tx, by, n, &edit{change: change})
+	})
+}
+
+// TryChangeWorkflow is TryUpdate for ChangeWorkflow.
+func (p *Projection) TryChangeWorkflow(ctx context.Context, by ident.Principal, id ident.TicketID, change *tickets.WorkflowChange) (*EdgeMoves, error) {
+	return p.try(ctx, id, func(ctx context.Context, tx *sqlitex.Tx, n int64) error {
+		_, err := p.changeWorkflowOnce(ctx, tx, by, id, n, change)
+		return err
+	})
+}
+
+func (p *Projection) try(ctx context.Context, id ident.TicketID, do func(ctx context.Context, tx *sqlitex.Tx, n int64) error) (*EdgeMoves, error) {
+	n, err := p.parseID(id)
+	if err != nil {
+		return nil, err
+	}
+	moves := &EdgeMoves{}
+	err = p.write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		before, err := p.graph(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if err := do(ctx, tx, n); err != nil {
+			return err
+		}
+		after, err := p.graph(ctx, tx)
+		if err != nil {
+			return err
+		}
+		moves.Lifted, moves.Added = without(before, after), without(after, before)
+		return errTried
+	})
+	if !errors.Is(err, errTried) {
+		return nil, err
+	}
+	return moves, nil
+}
+
+func (p *Projection) graph(ctx context.Context, tx *sqlitex.Tx) ([]Edge, error) {
+	var rows []blockerRow
+	if err := tx.NewSelect().Model(&rows).Order("ticket_id", "blocker_id").Scan(ctx); err != nil {
+		return nil, fmt.Errorf("local: reading blockers: %w", err)
+	}
+	return sqlitex.MapRows(rows, func(r *blockerRow) Edge { return Edge{p.ticketID(r.TicketID), p.ticketID(r.BlockerID)} }), nil
+}
+
+func without(edges, those []Edge) []Edge {
+	have := make(map[Edge]bool, len(those))
+	for _, e := range those {
+		have[e] = true
+	}
+	return slices.DeleteFunc(slices.Clone(edges), func(e Edge) bool { return have[e] })
 }

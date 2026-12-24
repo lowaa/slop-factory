@@ -69,12 +69,19 @@ type APIError struct {
 	Code      string
 	Message   string
 	RequestID string
-	err       error
+	// Dependents is what a refused cancellation needs a decision about.
+	Dependents *api.CancelDependents
+	err        error
 }
 
 func (e *APIError) Error() string { return e.Message }
 
 func (e *APIError) Unwrap() error { return e.err }
+
+// Body is the refusal as it is printed for a script.
+func (e *APIError) Body() *ErrorBody {
+	return &ErrorBody{Error: e.Message, Code: e.Code, RequestID: e.RequestID, Dependents: e.Dependents}
+}
 
 // CallOption fills in a call's parameters and query.
 type CallOption func(*callSpec)
@@ -292,6 +299,7 @@ func (r *rpcCall) failure(err error) error {
 		if v, err := connectproto.UnmarshalErrorDetail(d); err == nil {
 			if detail, ok := v.(*pb.ErrorDetail); ok {
 				body.Code, body.RequestID = detail.GetCode(), detail.GetRequestId()
+				body.Dependents = dependentsFromWire(detail.GetDependents())
 			}
 		}
 	}
@@ -352,7 +360,7 @@ func isNone(in any) bool {
 // refused is an answer from a daemon of the given build that isn't the
 // call's.
 func (c *Client) refused(status int, eb *ErrorBody, build string) *APIError {
-	e := &APIError{Status: status, Code: eb.Code, Message: eb.Error, RequestID: eb.RequestID, err: c.errors.Sentinel(eb.Code)}
+	e := &APIError{Status: status, Code: eb.Code, Message: eb.Error, RequestID: eb.RequestID, Dependents: eb.Dependents, err: c.errors.Sentinel(eb.Code)}
 	if c.skewed(build) && e.err != ErrVersionSkew && (e.Code == "" || e.Code == "no_route" || e.Code == "bad_request") {
 		// An older daemon refusing what it can't know is the skew, not the
 		// request.

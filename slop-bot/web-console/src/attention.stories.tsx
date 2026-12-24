@@ -30,8 +30,9 @@ const attention = {
   ],
   queue: [...busy.queue, create(TicketSchema, { id: "9", title: "Tidy the export helper", status: "open", repos: ["demo"],
     putOff: true, putOffReason: "After the release" })],
-  attention: create(AttentionSchema, { count: 5n, items: [...busy.attention!.items, { kind: "merge", count: 1n, agent: "worker-8", ticket: "8" },
+  attention: create(AttentionSchema, { count: 6n, items: [...busy.attention!.items, { kind: "merge", count: 1n, agent: "worker-8", ticket: "8" },
     { kind: "stalled", count: 1n, agent: "worker-7", ticket: "7", messageIds: [3n] }, { kind: "unassigned", count: 1n, ticket: "8" },
+    { kind: "cancelled_blocker", count: 1n, ticket: "12", text: "Move the parser", dependents: ["7", "8"] },
     { kind: "doctor", count: 1n, check: "harness codex, signed in", text: "not signed in: Not logged in" }],
     putOff: [{ kind: "put_off", count: 1n, ticket: "9" }],
     unreadCount: 3n, unread: [{ kind: "message", count: 2n, agent: "worker-8", ticket: "8", messageIds: [1n, 2n] },
@@ -42,7 +43,7 @@ export const Decisions: StoryObj = {
   render: () => <Example path="/?view=attention" initial={{ ...connected, snapshot: attention }} />,
   play: async ({ canvas, userEvent }) => {
     await expect(await canvas.findByText("Recommended · Yes")).toBeVisible();
-    await expect(canvas.getByRole("heading", { name: "Needs attention · 5" })).toBeVisible();
+    await expect(canvas.getByRole("heading", { name: "Needs attention · 6" })).toBeVisible();
     await expect(canvas.getByRole("heading", { name: "Stalled worker" })).toBeVisible();
     await expect(canvas.getByText(/worker-7 has gone quiet for 15m mid-turn\. Steer it/)).toBeVisible();
     await expect(canvas.getByRole("heading", { name: "Agent-filed ticket" })).toBeVisible();
@@ -66,6 +67,24 @@ export const Decisions: StoryObj = {
     await expect(canvas.getByRole("button", { name: "Confirm merge approval" })).toBeVisible();
     await userEvent.click(canvas.getByRole("button", { name: "Cancel" }));
   },
+};
+
+export const SettlesACancelledBlocker: StoryObj = {
+  render: () => <Example path="/?view=attention" initial={{ ...connected, snapshot: attention }} />,
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByRole("heading", { name: "Cancelled, but still waited on" })).toBeVisible();
+    await expect(canvas.getByRole("link", { name: "#12 Move the parser" })).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Settle" }));
+    const choice = canvas.getByLabelText("What the waiting tickets do");
+    await expect(canvas.queryByRole("option", { name: "Leave them waiting" })).toBeNull();
+    await userEvent.selectOptions(choice, "Wait on another ticket instead");
+    await expect(canvas.getByLabelText("Replacement ID")).toBeRequired();
+  },
+};
+
+export const PhoneSettlesACancelledBlocker: StoryObj = {
+  ...SettlesACancelledBlocker, globals: phone,
+  render: () => <Example dark path="/?view=attention" initial={{ ...connected, snapshot: attention }} />,
 };
 
 export const PhoneDecisions: StoryObj = {

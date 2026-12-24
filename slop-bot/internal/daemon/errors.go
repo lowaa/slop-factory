@@ -73,6 +73,7 @@ var ErrorCodes = sync.OnceValue(func() *control.Errors {
 		control.ErrorCode{Err: tickets.ErrBlocked, Code: "ticket_blocked", Status: http.StatusConflict},
 		control.ErrorCode{Err: tickets.ErrInvalidTransition, Code: "invalid_transition", Status: http.StatusConflict},
 		control.ErrorCode{Err: tickets.ErrWorkflowRefused, Code: "workflow_refused", Status: http.StatusConflict},
+		control.ErrorCode{Err: tickets.ErrNeedsDependentsDecision, Code: "needs_dependents_decision", Status: http.StatusConflict},
 		control.ErrorCode{Err: tickets.ErrStatusChanged, Code: "status_changed", Status: http.StatusConflict},
 		control.ErrorCode{Err: tickets.ErrSpecChanged, Code: "spec_changed", Status: http.StatusConflict},
 		control.ErrorCode{Err: tickets.ErrInvalid, Code: "ticket_invalid", Status: http.StatusBadRequest},
@@ -136,7 +137,7 @@ var ErrorCodes = sync.OnceValue(func() *control.Errors {
 
 		// The concurrency overrides.
 		control.ErrorCode{Err: config.ErrInvalidOverride, Code: "concurrency_invalid", Status: http.StatusBadRequest},
-		control.ErrorCode{Err: config.ErrInvalidDeletionOverride, Code: "setting_invalid", Status: http.StatusBadRequest},
+		control.ErrorCode{Err: config.ErrInvalidSwitchOverride, Code: "setting_invalid", Status: http.StatusBadRequest},
 
 		// The default harness, and reloads.
 		control.ErrorCode{Err: config.ErrUnknownHarness, Code: "unknown_harness", Status: http.StatusBadRequest},
@@ -157,5 +158,5 @@ var ErrorCodes = sync.OnceValue(func() *control.Errors {
 		control.ErrorCode{Err: errNoHookRoute, Code: "no_hook_route", Status: http.StatusNotFound},
 		control.ErrorCode{Err: errNotYourSession, Code: "not_your_session", Status: http.StatusForbidden},
 		control.ErrorCode{Err: errHubClosed, Code: "hook_hub_closed", Status: http.StatusServiceUnavailable},
-	)
+	).Quiet(agents.ErrAgentFinishing)
 })

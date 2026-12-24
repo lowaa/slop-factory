@@ -42,6 +42,7 @@ type ErrorCode struct {
 type Errors struct {
 	codes  []ErrorCode
 	byCode map[string]*ErrorCode
+	quiet  []error
 }
 
 // The codes Authenticate answers with, before any route's registry.
@@ -83,6 +84,23 @@ func NewErrors(codes ...ErrorCode) *Errors {
 		e.byCode[c.Code] = c
 	}
 	return e
+}
+
+// Quiet names causes whose refusals are expected waits: they are logged at
+// debug, not info. Genuine errors are not affected.
+func (e *Errors) Quiet(causes ...error) *Errors {
+	e.quiet = append(e.quiet, causes...)
+	return e
+}
+
+// IsQuiet reports whether err is one of the registry's quiet causes.
+func (e *Errors) IsQuiet(err error) bool {
+	for _, cause := range e.quiet {
+		if errors.Is(err, cause) {
+			return true
+		}
+	}
+	return false
 }
 
 // For is err's code; an error the registry doesn't know is internal.

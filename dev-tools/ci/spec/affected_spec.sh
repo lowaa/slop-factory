@@ -315,6 +315,36 @@ web/ui'
       The output should eq '[]'
     End
 
+    Describe 'a push with --before, as main runs each merge'
+      It 'selects what the push changed and everything that depends on it'
+        change lib-a/a.go
+        When run env GITHUB_EVENT_NAME=push "${AFFECTED_SH}" "--before=${BASE}" --json lib-a lib-b app solo
+        The status should be success
+        The output should eq '["lib-a","lib-b","app"]'
+      End
+
+      It 'still runs everything for a shared path'
+        change go.work
+        When run env GITHUB_EVENT_NAME=push "${AFFECTED_SH}" "--before=${BASE}" --json lib-a solo
+        The output should eq '["lib-a","solo"]'
+        The stderr should include 'go.work is shared: everything'
+      End
+
+      It 'runs everything for a before it does not have'
+        change lib-a/a.go
+        When run env GITHUB_EVENT_NAME=push "${AFFECTED_SH}" --before=0000000000000000000000000000000000000000 --json lib-a solo
+        The output should eq '["lib-a","solo"]'
+        The stderr should include 'no base to compare with: everything'
+      End
+
+      It 'leaves other events running everything'
+        change lib-a/a.go
+        When run env GITHUB_EVENT_NAME=schedule "${AFFECTED_SH}" "--before=${BASE}" --json lib-a solo
+        The output should eq '["lib-a","solo"]'
+        The stderr should include 'a schedule run, not a pull request'"'"'s: everything'
+      End
+    End
+
     It 'runs everything for an unknown base'
       change lib-a/a.go
       When run affected --base=0000000000000000000000000000000000000000 --json lib-a solo
@@ -661,6 +691,26 @@ Describe 'the real repo'
     The output should include 'slop-bot'
     The output should include 'ticketing'
     The output should not include 'slop-review'
+  End
+
+  # main's run of a merge (ci.yml's changes job on a push): a change to the
+  # ticket library still tests every project built on it.
+  It 'selects ticketing and each of its consumers on a push to main'
+    push_affected() {
+      local file="$1"
+      shift
+      echo change >> "${CLONE_DIR}/repo/${file}"
+      git_in "${CLONE_DIR}/repo" add -A
+      git_in "${CLONE_DIR}/repo" commit -q -m change
+      GITHUB_EVENT_NAME=push AFFECTED_ROOT="${CLONE_DIR}/repo" "${AFFECTED_SH}" --before=HEAD~1 "$@"
+    }
+    When run push_affected ticketing/spec_probe.txt dev-tools/gate harness js-components slop-bot slop-review slop-tickets slop-voice ticketing
+    The status should be success
+    The output should eq 'harness
+slop-bot
+slop-tickets
+slop-voice
+ticketing'
   End
 
   # Every consumer of the shared harness module runs for a change to it.

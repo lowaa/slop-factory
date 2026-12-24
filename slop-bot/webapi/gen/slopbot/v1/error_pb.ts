@@ -4,13 +4,15 @@
 
 import type { GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import { fileDesc, messageDesc } from "@bufbuild/protobuf/codegenv2";
+import type { TicketRef } from "./ticket_pb.ts";
+import { file_slopbot_v1_ticket } from "./ticket_pb.ts";
 import type { Message } from "@bufbuild/protobuf";
 
 /**
  * Describes the file slopbot/v1/error.proto.
  */
 export const file_slopbot_v1_error: GenFile = /*@__PURE__*/
-  fileDesc("ChZzbG9wYm90L3YxL2Vycm9yLnByb3RvEgpzbG9wYm90LnYxIi8KC0Vycm9yRGV0YWlsEgwKBGNvZGUYASABKAkSEgoKcmVxdWVzdF9pZBgCIAEoCUJOWkxnaXRodWIuY29tL2xvd2FhL3Nsb3AtZmFjdG9yeS9zbG9wLWJvdC9pbnRlcm5hbC9hcGkvZ2VuL3Nsb3Bib3QvdjE7c2xvcGJvdHYxYgZwcm90bzM");
+  fileDesc("ChZzbG9wYm90L3YxL2Vycm9yLnByb3RvEgpzbG9wYm90LnYxImEKC0Vycm9yRGV0YWlsEgwKBGNvZGUYASABKAkSEgoKcmVxdWVzdF9pZBgCIAEoCRIwCgpkZXBlbmRlbnRzGAMgASgLMhwuc2xvcGJvdC52MS5DYW5jZWxEZXBlbmRlbnRzIl4KEENhbmNlbERlcGVuZGVudHMSDgoGdGlja2V0GAEgASgJEikKCmRlcGVuZGVudHMYAiADKAsyFS5zbG9wYm90LnYxLkRlcGVuZGVudBIPCgdjaG9pY2VzGAMgAygJIkQKCURlcGVuZGVudBIlCgZ0aWNrZXQYASABKAsyFS5zbG9wYm90LnYxLlRpY2tldFJlZhIQCgh3YWl0c19vbhgCIAEoCUJOWkxnaXRodWIuY29tL2xvd2FhL3Nsb3AtZmFjdG9yeS9zbG9wLWJvdC9pbnRlcm5hbC9hcGkvZ2VuL3Nsb3Bib3QvdjE7c2xvcGJvdHYxYgZwcm90bzM", [file_slopbot_v1_ticket]);
 
 /**
  * ErrorDetail accompanies every error the daemon answers with.
@@ -32,6 +34,13 @@ export type ErrorDetail = Message<"slopbot.v1.ErrorDetail"> & {
    * @generated from field: string request_id = 2;
    */
   requestId: string;
+
+  /**
+   * With needs_dependents_decision: what waits on the ticket.
+   *
+   * @generated from field: slopbot.v1.CancelDependents dependents = 3;
+   */
+  dependents?: CancelDependents | undefined;
 };
 
 /**
@@ -40,4 +49,60 @@ export type ErrorDetail = Message<"slopbot.v1.ErrorDetail"> & {
  */
 export const ErrorDetailSchema: GenMessage<ErrorDetail> = /*@__PURE__*/
   messageDesc(file_slopbot_v1_error, 0);
+
+/**
+ * CancelDependents is what a cancellation refused for want of a decision
+ * needs one about.
+ *
+ * @generated from message slopbot.v1.CancelDependents
+ */
+export type CancelDependents = Message<"slopbot.v1.CancelDependents"> & {
+  /**
+   * @generated from field: string ticket = 1;
+   */
+  ticket: string;
+
+  /**
+   * @generated from field: repeated slopbot.v1.Dependent dependents = 2;
+   */
+  dependents: Dependent[];
+
+  /**
+   * The DependentsDecision choices the caller may make.
+   *
+   * @generated from field: repeated string choices = 3;
+   */
+  choices: string[];
+};
+
+/**
+ * Describes the message slopbot.v1.CancelDependents.
+ * Use `create(CancelDependentsSchema)` to create a new message.
+ */
+export const CancelDependentsSchema: GenMessage<CancelDependents> = /*@__PURE__*/
+  messageDesc(file_slopbot_v1_error, 1);
+
+/**
+ * @generated from message slopbot.v1.Dependent
+ */
+export type Dependent = Message<"slopbot.v1.Dependent"> & {
+  /**
+   * @generated from field: slopbot.v1.TicketRef ticket = 1;
+   */
+  ticket?: TicketRef | undefined;
+
+  /**
+   * The ticket being cancelled, or a child cancelled with it.
+   *
+   * @generated from field: string waits_on = 2;
+   */
+  waitsOn: string;
+};
+
+/**
+ * Describes the message slopbot.v1.Dependent.
+ * Use `create(DependentSchema)` to create a new message.
+ */
+export const DependentSchema: GenMessage<Dependent> = /*@__PURE__*/
+  messageDesc(file_slopbot_v1_error, 2);
 

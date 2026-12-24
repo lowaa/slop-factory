@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	pb "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/v1"
 )
 
 // The kit logs every call, which would drown the daemon's log, and each
@@ -52,7 +53,7 @@ func TestTheKitsLogIsStillFilteredWithAttributes(t *testing.T) {
 	logs := &syncBuffer{}
 	log := slog.New(&kitLog{slog.NewTextHandler(logs, nil)}).With("service", "x").WithGroup("call")
 	log.Info("served")
-	log.Error("refused", "err", &answered{rpcError(&ErrorCode{Code: "conflict"}, "no", "r1")})
+	log.Error("refused", "err", &answered{rpcError(&pb.ErrorDetail{RequestId: "r1"}, &ErrorCode{Code: "conflict"}, "no")})
 	assert.Empty(t, logs.String())
 	log.Error("panicked", "id", "r2")
 	assert.Contains(t, logs.String(), "service=x call.id=r2")

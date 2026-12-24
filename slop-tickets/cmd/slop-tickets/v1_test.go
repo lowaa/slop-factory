@@ -46,8 +46,13 @@ func TestTheLastBuildOnConnectV1(t *testing.T) {
 		// does: its client hears one as an event of a kind it doesn't know,
 		// which it acts on like any (slop-bot's
 		// TestAnEventOfAKindNotKnownHereIsActedOn).
+		//
+		// Its contract also cancels a ticket others wait on without a word
+		// about them, which this server refuses (tickets.CheckDependents).
 		cmd := exec.CommandContext(t.Context(), "go", "test", "-count=1", "-v", "-run", "^TestAgainst$",
-			"-skip", "^TestAgainst/contract/Feed/NoOpsAndRefusalsRecordNothing$", ".")
+			"-skip", "^TestAgainst/contract/Feed/NoOpsAndRefusalsRecordNothing$"+
+				"|^TestAgainst/contract/Feed/UnblockedWhenTheLastBlockerIsDone$"+
+				"|^TestAgainst/contract/Blockers/ACancelledBlockerStillBlocks$", ".")
 		cmd.Dir, cmd.Env = dir, append(cmd.Environ(), serverEnv+"="+build(t, "../.."))
 		out, err := cmd.CombinedOutput()
 		require.NoError(t, err, "%s", out)

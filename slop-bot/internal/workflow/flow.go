@@ -584,10 +584,20 @@ func (m *Engine) retryEntries(ctx context.Context, entries []*state.WorkflowJour
 			if m.entryHoldsMessages(context.WithoutCancel(ctx), e.RequestID) {
 				pending = true
 			}
+			m.tellLostCancellation(ctx, e.TicketID, rErr)
 			m.logDebug("workflow: journal entry still pending", "request_id", e.RequestID, "err", rErr)
 		}
 	}
 	return pending
+}
+
+// tellLostCancellation tells the user of a change sent again that the tickets
+// waiting on its ticket now refuse: whoever asked for it is no longer there
+// to answer, and the entry is gone.
+func (m *Engine) tellLostCancellation(ctx context.Context, id ident.TicketID, err error) {
+	if errors.Is(err, tickets.ErrNeedsDependentsDecision) || errors.Is(err, tickets.ErrCycle) {
+		m.tellUser(ctx, id, fmt.Sprintf("Ticket %s was not cancelled, and it won't be tried again. Cancel it again if you still want to: %v", id, err))
+	}
 }
 
 func (m *Engine) retryChildOnParentHost(ctx context.Context, id ident.TicketID) {
@@ -1144,6 +1154,19 @@ func (m *Engine) cancelChildren(ctx context.Context, children []ident.TicketID) 
 	return errors.Join(errs...)
 }
 
+// keepingDependents cancels a child of a cancelled epic. What waited on it
+// was decided with the epic, in the same write, so anything that waits now
+// started to since, or is a child about to go too: it stays blocked, and the
+// user is shown it. The decision is sent only when asked for, as a ticket
+// server from before there were any refuses one.
+func keepingDependents(cancel func(*tickets.DependentsDecision) error) error {
+	err := cancel(nil)
+	if errors.Is(err, tickets.ErrNeedsDependentsDecision) {
+		return cancel(&tickets.DependentsDecision{Choice: tickets.DependentsKeepBlocked})
+	}
+	return err
+}
+
 func (m *Engine) cancelChild(ctx context.Context, child ident.TicketID) error {
 	tk, err := m.tickets.Get(ctx, child)
 	if err != nil {
@@ -1158,7 +1181,11 @@ func (m *Engine) cancelChild(ctx context.Context, child ident.TicketID) error {
 	wf, err := m.tickets.GetWorkflow(ctx, child)
 	if errors.Is(err, tickets.ErrNotFound) || errors.Is(err, tickets.ErrInvalid) {
 		cancelled := tickets.StatusCancelled
-		if _, err := m.tickets.Update(ctx, ident.UserPrincipal(), child, &tickets.TicketChange{Status: &cancelled}); err != nil && !errors.Is(err, tickets.ErrNotFound) {
+		err := keepingDependents(func(d *tickets.DependentsDecision) error {
+			_, err := m.tickets.Update(ctx, ident.UserPrincipal(), child, &tickets.TicketChange{Status: &cancelled, Dependents: d})
+			return err
+		})
+		if err != nil && !errors.Is(err, tickets.ErrNotFound) {
 			return err
 		}
 		return nil
@@ -1169,11 +1196,15 @@ func (m *Engine) cancelChild(ctx context.Context, child ident.TicketID) error {
 	if wf.Stage == tickets.StageDone || wf.Stage == tickets.StageCancelled {
 		return nil
 	}
-	_, err = m.Change(ctx, ident.UserPrincipal(), child, &tickets.WorkflowChange{
-		Event: tickets.WorkflowCancel{
-			WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorUser}},
-			WithChildren:      true,
-		},
+	err = keepingDependents(func(d *tickets.DependentsDecision) error {
+		_, err := m.Change(ctx, ident.UserPrincipal(), child, &tickets.WorkflowChange{
+			Event: tickets.WorkflowCancel{
+				WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorUser}},
+				WithChildren:      true,
+				Dependents:        d,
+			},
+		})
+		return err
 	})
 	if err != nil && !errors.Is(err, tickets.ErrWorkflowRefused) {
 		return err

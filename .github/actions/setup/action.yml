@@ -4,6 +4,9 @@ inputs:
   go:
     description: Install Go (the version the root go.work names), restoring the Go caches
     default: "false"
+  go-cache:
+    description: With go, restore the Go build and module caches (false gives only their key, for a job that needs no build or one that writes them fresh)
+    default: "true"
   go-lint-tools:
     description: With go, also restore dev-tools/lint's built tools (go.sh builds them on a miss)
     default: "true"
@@ -57,7 +60,7 @@ runs:
         } >> "${GITHUB_OUTPUT}"
     # An older entry (restore-keys) still saves most of the dependency
     # compile: the build cache is content-addressed.
-    - if: inputs.go == 'true'
+    - if: inputs.go == 'true' && inputs.go-cache == 'true'
       id: go-restore
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:

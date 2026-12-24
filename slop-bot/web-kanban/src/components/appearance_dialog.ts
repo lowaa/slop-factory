@@ -56,7 +56,7 @@ export function openAppearanceDialog(theme: ThemeController): void {
     testId: "appearance-dialog",
     title: "Appearance",
     content,
-    footer: h("div", { class: "dialog__footer" }, doneBtn),
+    footer: [doneBtn],
     small: true,
     onClose: () => unsubscribe(),
   });

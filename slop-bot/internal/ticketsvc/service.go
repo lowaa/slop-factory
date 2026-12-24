@@ -27,6 +27,10 @@ var (
 	// ErrAgentLive refuses a spec change the running agent would never see.
 	ErrAgentLive = errors.New("the ticket's agent is running and keeps the spec it started with: " +
 		"change the harness, model and effort once it has ended")
+	// ErrRestSaved goes with the refusal of a cancellation whose ticket got a
+	// waiting one after the check of the whole edit: its other fields are
+	// written first, as a cancelled ticket isn't its agent's to edit.
+	ErrRestSaved = errors.New("the ticket wasn't cancelled, but the rest of the edit was saved")
 	// ErrBudget refuses an agent's ticket past the autonomy budget.
 	ErrBudget = errors.New("the budget of outstanding agent-filed tickets is used up: " +
 		"file again once some are done, or ask the user")
@@ -111,14 +115,28 @@ func (s *Service) Create(ctx context.Context, by ident.Principal, nt *tickets.Ne
 		if filing.Assign {
 			nt.Assignee = s.o.User
 		}
-		return s.o.Tickets.Create(ctx, by, nt)
+		t, err := s.o.Tickets.Create(ctx, by, nt)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.EnsureCreatedWorkflow(ctx, t, nt.Workflow); err != nil {
+			return nil, err
+		}
+		return t, nil
 	}
 	filed, err := s.agentFiling(ctx, nt, filing)
 	if err != nil {
 		return nil, err
 	}
 	defer filed()
-	return s.o.Tickets.Create(ctx, by, nt)
+	t, err := s.o.Tickets.Create(ctx, by, nt)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.EnsureCreatedWorkflow(ctx, t, nt.Workflow); err != nil {
+		return nil, err
+	}
+	return t, nil
 }
 
 // forAnother reports whether what needs those labels is another host's to
@@ -243,7 +261,8 @@ func (s *Service) Update(ctx context.Context, by ident.Principal, id ident.Ticke
 	// from it after this returns.
 	workflowCh := *ch
 	comment := workflowCh.Comment
-	workflowCh.Status, workflowCh.Comment = nil, nil
+	// The status event carries the decision about waiting tickets.
+	workflowCh.Status, workflowCh.Comment, workflowCh.Dependents = nil, nil, nil
 	if err := s.checkWorkflowConditions(ctx, id, ch); err != nil {
 		return nil, err
 	}
@@ -255,12 +274,16 @@ func (s *Service) Update(ctx context.Context, by ident.Principal, id ident.Ticke
 	if err := s.prepareFields(ctx, by, id, &workflowCh); err != nil {
 		return nil, err
 	}
-	if hasChangeFields(&workflowCh) || spec != nil {
+	edited := hasChangeFields(&workflowCh) || spec != nil
+	if edited {
 		if _, err := s.updateFields(ctx, by, id, &workflowCh, spec); err != nil {
 			return nil, err
 		}
 	}
 	if err := s.o.Workflow.ApplyStatus(ctx, by, id, statusEvent); err != nil {
+		if edited && errors.Is(err, tickets.ErrNeedsDependentsDecision) {
+			return nil, fmt.Errorf("%w: %w", ErrRestSaved, err)
+		}
 		return nil, err
 	}
 	if comment != nil {

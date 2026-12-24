@@ -83,14 +83,15 @@ func TestRolePoolDefaultsSlotsAndOverrides(t *testing.T) {
 	assert.Equal(t, 6, o.ConcurrencyLimits().Devs.MaxActive)
 	assert.Equal(t, 7, o.ConcurrencyLimits().Reviewers.MaxActive)
 	got := settingsByKey(o)
-	assert.Equal(t, Setting{Key: KeyLeadsMaxActive, Value: "5", Source: Override}, got[KeyLeadsMaxActive])
-	assert.Equal(t, Setting{Key: KeyDevsMaxActive, Value: "6", Source: Override}, got[KeyDevsMaxActive])
-	assert.Equal(t, Setting{Key: KeyReviewMaxActive, Value: "7", Source: Override}, got[KeyReviewMaxActive])
+	note := "used by tickets in the team workflow"
+	assert.Equal(t, Setting{Key: KeyLeadsMaxActive, Value: "5", Source: Override, Note: note}, got[KeyLeadsMaxActive])
+	assert.Equal(t, Setting{Key: KeyDevsMaxActive, Value: "6", Source: Override, Note: note}, got[KeyDevsMaxActive])
+	assert.Equal(t, Setting{Key: KeyReviewMaxActive, Value: "7", Source: Override, Note: note}, got[KeyReviewMaxActive])
 
 	off, err := parse(t, "concurrency: {max_active: 2, urgent: {max_active: 1}}\n")
 	require.NoError(t, err)
 	assert.Equal(t, 2+1, off.Slots(), "role pools don't count while the workflow is off")
-	assert.Equal(t, "workflow off: role pools not used", settingsByKey(off)[KeyLeadsMaxActive].Note)
+	assert.Equal(t, "used by tickets in the team workflow", settingsByKey(off)[KeyLeadsMaxActive].Note)
 }
 
 func TestRolePoolConfigIsValidated(t *testing.T) {

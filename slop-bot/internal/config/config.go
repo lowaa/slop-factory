@@ -71,9 +71,9 @@ type Config struct {
 	// defaultOverride says DefaultHarness is a runtime override's
 	// (WithDefaultHarness), not the file's.
 	defaultOverride bool
-	// deletionOverrides are the runtime overrides of the safe deletion
-	// settings this copy applies (WithDeletionOverrides).
-	deletionOverrides map[string]bool
+	// switchOverrides are the runtime overrides of the switch settings
+	// this copy applies (WithSwitchOverrides).
+	switchOverrides map[string]bool
 }
 
 type Web struct {

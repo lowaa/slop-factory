@@ -44,6 +44,7 @@ func TestBlockedBeforeTargetBlocksOnlyStartingAndFinishing(t *testing.T) {
 
 	assert.NoError(t, blockedBeforeTarget(&tickets.Ticket{ID: "2", Status: tickets.StatusOpen, BlockedBy: blocker}, tickets.StatusOpen, true))
 	assert.NoError(t, blockedBeforeTarget(&tickets.Ticket{ID: "2", Status: tickets.StatusInProgress, BlockedBy: blocker}, tickets.StatusInProgress, true))
+	assert.NoError(t, blockedBeforeTarget(&tickets.Ticket{ID: "2", Status: tickets.StatusPreparing, BlockedBy: blocker}, tickets.StatusOpen, true), "an earlier step isn't held back")
 
 	// Outside the workflow the ticketing rules decide: done from in_progress
 	// while blocked, as before the workflow.
@@ -62,6 +63,7 @@ func TestCanFinishHoldsABlockedTicketBackOnlyInTheWorkflow(t *testing.T) {
 			assert.ErrorIs(t, canFinish(&tickets.Ticket{ID: "2", Status: st, BlockedBy: blocker}, in), ErrCantFinish, "%s, in the workflow: %v", st, in)
 		}
 	}
+	assert.ErrorIs(t, canFinish(&tickets.Ticket{ID: "2", Status: tickets.StatusDone}, true), ErrCantFinish, "a finished ticket can't be finished again")
 }
 
 func TestRoleSpecOverridesOnlyBlankFields(t *testing.T) {

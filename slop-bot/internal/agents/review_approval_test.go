@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
+	"github.com/lowaa/slop-factory/slop-bot/internal/forge"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -24,6 +25,9 @@ func (s feedbackReviews) Check(_ context.Context, _ ident.TicketID, url string) 
 	}
 	return nil, nil
 }
+func (s feedbackReviews) PullRequest(context.Context, ident.TicketID, string) (*forge.Review, error) {
+	return nil, nil
+}
 func (s feedbackReviews) Refresh(context.Context, ident.TicketID) []state.Review { return s.rvs }
 func (s feedbackReviews) RefreshSoon(ident.TicketID)                             {}
 
@@ -32,7 +36,7 @@ var feedbackSystem = tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.
 // The reviewer read h1; h2 lands; its approve must not cover h2.
 func TestReviewerApprovesUnseenCommit(t *testing.T) {
 	f := newFixture(t, roleCfg)
-	f.reviews = feedbackReviews{[]state.Review{{URL: "https://example.test/pr/1", Head: "h1", State: "open"}}}
+	f.reviews = feedbackReviews{[]state.Review{{URL: "https://example.test/pr/1", Head: "h1", State: "open", Verified: true}}}
 	f.restartWith(nil)
 	ctx := context.Background()
 	tk := f.workflowTask("x")
@@ -66,8 +70,8 @@ func TestReviewerApprovesUnseenCommit(t *testing.T) {
 func TestSubmitHidesSecondPR(t *testing.T) {
 	f := newFixture(t, roleCfg)
 	f.reviews = feedbackReviews{[]state.Review{
-		{URL: "https://example.test/pr/1", Head: "h1", State: "open", Repo: "app"},
-		{URL: "https://example.test/pr/2", Head: "k1", State: "open", Repo: "lib"},
+		{URL: "https://example.test/pr/1", Head: "h1", State: "open", Repo: "app", Verified: true},
+		{URL: "https://example.test/pr/2", Head: "k1", State: "open", Repo: "lib", Verified: true},
 	}}
 	f.restartWith(nil)
 	ctx := context.Background()

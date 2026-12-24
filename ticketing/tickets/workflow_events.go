@@ -101,6 +101,8 @@ func (WorkflowMarkDone) Kind() WorkflowEventKind { return WorkflowEventMarkDone 
 type WorkflowCancel struct {
 	WorkflowEventBase
 	WithChildren bool
+	// Dependents is as in TicketChange.
+	Dependents *DependentsDecision `json:",omitempty"`
 }
 
 func (WorkflowCancel) Kind() WorkflowEventKind { return WorkflowEventCancel }

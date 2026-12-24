@@ -2,6 +2,7 @@ package management
 
 import (
 	"errors"
+	"strings"
 
 	"connectrpc.com/connect/v2"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
@@ -25,11 +26,28 @@ func result[T any](out *T, err error) (*T, error) {
 	return out, nil
 }
 
+// dependentsMessage names what waits on a ticket whose cancellation was refused
+// for want of a choice.
+func dependentsMessage(e *tickets.DependentsError, restSaved bool) string {
+	waits := make([]string, len(e.Dependents))
+	for i, d := range e.Dependents {
+		waits[i] = "#" + string(d.Ticket.ID) + " waits on #" + string(d.WaitsOn)
+	}
+	saved := "Nothing was saved."
+	if restSaved {
+		saved = "The rest of your edit was saved, but the ticket wasn't cancelled."
+	}
+	return "Unfinished tickets wait on this: " + strings.Join(waits, ", ") + ". " + saved + " Refresh and choose what they do."
+}
+
 // Backend errors may include private config, paths and forge responses.
 func rpcError(err error) error {
 	// What it quotes is the user's own ticket, which they have to reword.
 	if private := (*sharing.PrivateError)(nil); errors.As(err, &private) {
 		return connect.NewError(connect.CodeFailedPrecondition, private.Error())
+	}
+	if waiting := (*tickets.DependentsError)(nil); errors.As(err, &waiting) {
+		return connect.NewError(connect.CodeFailedPrecondition, dependentsMessage(waiting, errors.Is(err, ticketsvc.ErrRestSaved)))
 	}
 	for _, entry := range []struct {
 		match   error
@@ -67,7 +85,7 @@ func rpcError(err error) error {
 		{agents.ErrNoLiveAgent, connect.CodeFailedPrecondition, "The agent has ended. Edit the ticket instead."},
 		{ticketsvc.ErrAgentLive, connect.CodeFailedPrecondition, "Use handover to change a running agent."},
 		{config.ErrInvalidOverride, connect.CodeInvalidArgument, "Check pool limits. Live capacity must cover active slots."},
-		{config.ErrInvalidDeletionOverride, connect.CodeInvalidArgument, "That isn't a safe deletion setting."},
+		{config.ErrInvalidSwitchOverride, connect.CodeInvalidArgument, "That isn't a setting this page can change."},
 		{state.ErrUnconfirmed, connect.CodeAlreadyExists, "Submission unconfirmed. Check the queue or issue before submitting again."},
 	} {
 		if errors.Is(err, entry.match) {

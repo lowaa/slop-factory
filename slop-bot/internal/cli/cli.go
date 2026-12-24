@@ -118,6 +118,7 @@ func (a *app) root() *cobra.Command {
 	}
 	root.SetOut(deps.Stdout)
 	root.SetErr(deps.Stderr)
+	root.SetIn(deps.Stdin)
 	root.PersistentFlags().StringVar(&a.configPath, "config", "",
 		"path to slop-bot-config.yaml (default: under $XDG_CONFIG_HOME/slop-bot)")
 	a.out.register(root)
@@ -142,6 +143,7 @@ func (a *app) root() *cobra.Command {
 		a.debtCmd(),
 		a.artifactCmd(),
 		a.worktreesCmd(),
+		a.branchesCmd(),
 		a.harnessCmd(),
 		a.configCmd(),
 		a.retentionCmd(),
@@ -162,6 +164,7 @@ func Execute(ctx context.Context, deps *Deps, args []string) int {
 	root.SetArgs(args)
 	if err := root.ExecuteContext(ctx); err != nil {
 		_, _ = fmt.Fprintln(deps.Stderr, "slop-bot:", err)
+		a.tellDependents(err)
 		var notRunning *control.NotRunningError
 		if errors.As(err, &notRunning) {
 			if note := a.unreachableNote(notRunning.Socket); note != "" {

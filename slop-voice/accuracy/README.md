@@ -18,8 +18,10 @@ engine's version, a model or a threshold's default.
 | Test | Hears | Asks |
 | --- | --- | --- |
 | words | 35 sentences read by Australians, in quiet and with four others talking 10 dB below | under 5% of words wrong in quiet, under 15% in noise |
+| a soft voice | 30 recordings made as quiet as -35 dB, with nothing to raise them. The words test has them too | that all are noticed |
 | turns | 200 real and 100 made turns, finished or not, some with an "um" in them or at the end | at least 75% right of each sort |
 | conversation | an unfinished sentence, 1.5 s of thought and more talk, all through | that the thought ends no turn in at least 80% |
+| interruptions | a voice over a reply, and a reply, a room and noise alone, at each sensitivity | nothing: it shows what gets through |
 | engines keep to themselves | one sentence, while it watches the engine | that the engine opens no network connection and writes no file |
 | phrases | `phrases.txt`, commands with fillers, corrections and names | what is heard, and what the user would be asked about |
 
@@ -31,6 +33,7 @@ On 23 December 2026, on a Radeon RX 9070 XT and a Ryzen 7 7800X3D:
 | --- | --- | --- |
 | words wrong in quiet | 4.5% | 6.0% |
 | words wrong in noise | 12.7% | 20.8% |
+| words wrong at -35 dB, in quiet | 4.5% | not tried |
 | a transcript, 95% within, in quiet | 526 ms | 4.6 s |
 | a transcript, 95% within, in noise | 476 ms | 3.7 s |
 
@@ -51,6 +54,30 @@ seconds of talk this often:
 | `400ms` | 31 | 26 of 30 |
 | `600ms` | 16 | 27 of 30 |
 | `800ms` | 10 | 28 of 30 |
+
+## Talking over a reply
+
+What was taken for the user while a reply played, of 30 recordings each, and
+how long it took from the start of the recording, for half of them. On 24 December 2026:
+
+| | `low` | `normal` | `high` |
+| --- | --- | --- | --- |
+| a voice, close (-20 dB) | 30, 460 ms | 30, 260 ms | 30, 160 ms |
+| a voice, as usual (-26 dB) | 30, 580 ms | 30, 300 ms | 30, 160 ms |
+| a voice, far (-34 dB) | 17, 780 ms | 30, 480 ms | 30, 160 ms |
+| what is left of the reply, -35 dB | 11 | 29 | 30 |
+| what is left of the reply, -42 dB | 0 | 11 | 30 |
+| what is left of the reply, -50 dB | 0 | 0 | 22 |
+| what is left of the reply, -58 dB | 0 | 0 | 0 |
+| four others talking, -35 dB | 25 | 30 | 30 |
+| four others talking, -45 dB | 0 | 0 | 30 |
+| a fan or a road, -30 dB | 0 | 0 | 0 |
+| typing, -30 dB | 0 | 0 | 0 |
+
+`off` let nothing through. Noise is no trouble: it isn't speech. Speech that
+isn't the user's is, and only its loudness tells it apart. So what matters is how
+much of a reply a phone's echo cancellation leaves, which `e2e/phone.sh` shows.
+The levels here are averages over a recording, and its loudest words are louder.
 
 ## How far to trust it
 

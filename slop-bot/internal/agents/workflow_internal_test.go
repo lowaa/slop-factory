@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
+	"github.com/lowaa/slop-factory/slop-bot/internal/forge"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
@@ -89,6 +90,9 @@ type stubReviews struct {
 
 func (s stubReviews) Check(context.Context, ident.TicketID, string) (*state.Review, error) {
 	return s.rv, s.err
+}
+func (s stubReviews) PullRequest(context.Context, ident.TicketID, string) (*forge.Review, error) {
+	return nil, nil
 }
 func (s stubReviews) Refresh(context.Context, ident.TicketID) []state.Review { return nil }
 func (s stubReviews) RefreshSoon(ident.TicketID)                             {}
@@ -223,7 +227,18 @@ func (w *headsWorktrees) ForceCleanup(context.Context, ident.TicketID, *worktree
 func (w *headsWorktrees) CurrentBranch(context.Context, *worktree.Worktree) (string, error) {
 	panic("not asked for")
 }
+func (w *headsWorktrees) Prefix(context.Context, ident.TicketID) (string, error) {
+	panic("not asked for")
+}
 func (w *headsWorktrees) Scan(context.Context) ([]*worktree.Worktree, error) { return nil, nil }
 func (w *headsWorktrees) Publish(context.Context, ident.TicketID, *worktree.Worktree, bool) (*worktree.Published, error) {
 	return nil, nil
+}
+
+func TestDecideMessageIsEmptyWithoutATicketOrAKnownAction(t *testing.T) {
+	t.Parallel()
+	wf := &tickets.Workflow{Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic}}
+	assert.Nil(t, decideMessage("approve", "", nil, wf))
+	assert.Nil(t, decideMessage("approve", "", &tickets.Ticket{ID: "1"}, nil))
+	assert.Nil(t, decideMessage("something-else", "", &tickets.Ticket{ID: "1"}, wf))
 }

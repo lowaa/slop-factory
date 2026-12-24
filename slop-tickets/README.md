@@ -13,7 +13,7 @@ unchanged. It implements `tickets.TicketingSystem` and nothing more.
 - Has a web UI, sign-up or several tenants.
 - Reports or tracks usage.
 
-Those are slop-bot's, or nobody's. A test holds the server to 2,500 lines of
+Those are slop-bot's, or nobody's. A test holds the server to 2,600 lines of
 Go (this module, `ticketing/api` and `ticketing/client`; the store, tests and
 generated code apart), to a list of packages, and to importing nothing of
 slop-bot (`cmd/slop-tickets/scope_test.go`). Going over is asked for on a

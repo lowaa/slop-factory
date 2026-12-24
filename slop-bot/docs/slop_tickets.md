@@ -201,6 +201,18 @@ Upgrade the server first, then each host, in any order.
 - A newer server answers older slop-bots. Hosts can stay behind for a while.
 - A slop-bot newer than the server may ask for what the server doesn't have.
   That is refused, and says so.
+- **Store ids.** A server from before store ids reports none. A newer
+  slop-bot on it names new tickets' branches the old way
+  (`slop-bot/t<ticket>/`, see [branch names](concepts.md#branch-names)) and
+  warns in its log. Those tickets keep the old names after the server is
+  upgraded, so upgrade the server first. A host reads the server's id when it
+  starts: restart hosts after the server's upgrade.
+- **Rehearse a host's upgrade** on a copy of its `state.db`:
+  `slop-bot branches --state-db <copy> --check-links` shows, for each live
+  ticket, the names it keeps, the branches it is recorded as having, and its
+  review links, verified or not. It also shows which links the first hourly
+  check would verify, keep or drop. It reads a copy of the file it's given,
+  and asks the forge and this host's clones read-only.
 
 `slop-bot upgrade-build` upgrades slop-bot only. The server has [its own
 steps](../slop-tickets/README.md#upgrade). While it restarts, the hosts treat

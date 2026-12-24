@@ -5,8 +5,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
+	"github.com/lowaa/slop-factory/harness/testwait"
 	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
 
 	"github.com/stretchr/testify/assert"
@@ -520,10 +520,10 @@ func TestADiscussionHeldCancelIsRetriedWhenTheUserResolvesIt(t *testing.T) {
 	open := tickets.StatusOpen
 	_, err = f.tickets.Update(ctx, ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Status: &open})
 	require.NoError(t, err)
-	require.Eventually(t, func() bool {
+	testwait.Until(t, "the held cancel's retry", func() bool {
 		wf, err := f.workflow(ctx, tk.ID)
 		return err == nil && wf.Stage == tickets.StageCancelled
-	}, 30*time.Second, 10*time.Millisecond)
+	})
 }
 
 func TestAPRClosedWhileReviewingReturnsTheTicketToTheDev(t *testing.T) {
@@ -669,17 +669,17 @@ func TestATaskUnderAnEpicHandsApprovalAndMergeToItsLead(t *testing.T) {
 		require.NoError(t, f.mgr.Review(ctx, ident.AgentPrincipal(reviewer.ID, child.ID), "approve", "", "looks good"))
 	})
 	f.await(agents.EventFinished, of(reviewer.ID))
-	require.Eventually(t, func() bool {
+	testwait.Until(t, "the lead to hear the child was approved", func() bool {
 		return strings.Contains(f.messageText(lead.ID), "approved and ready to merge")
-	}, 2*time.Second, 10*time.Millisecond)
+	})
 	_, err := f.flowChange(ctx, child.ID, tickets.WorkflowPRMerged{
 		WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorSystem}},
 		PR:                "https://example.test/pr/7", Head: "https://example.test/pr/7",
 	}, &tickets.NewWorkflowMessage{Kind: tickets.WorkflowMessageKindHandover, Body: "PR merged for ticket 2"})
 	require.NoError(t, err)
-	require.Eventually(t, func() bool {
+	testwait.Until(t, "the lead to hear the child's PR merged", func() bool {
 		return strings.Contains(f.messageText(lead.ID), "PR merged for ticket")
-	}, 2*time.Second, 10*time.Millisecond)
+	})
 	wf, err := f.workflow(ctx, child.ID)
 	require.NoError(t, err)
 	assert.Equal(t, tickets.StageMerging, wf.Stage)
@@ -687,8 +687,38 @@ func TestATaskUnderAnEpicHandsApprovalAndMergeToItsLead(t *testing.T) {
 
 func TestSubmitUsesTheTicketsOpenReviewsWhenNoPRIsPassed(t *testing.T) {
 	t.Parallel()
+	f := submitWithLink(t, true)
+	require.NoError(t, f.err)
+	wf, err := f.workflow(context.Background(), f.submitted)
+	require.NoError(t, err)
+	require.Len(t, wf.Ctx.PRs, 1)
+	assert.Equal(t, "https://example.test/pr/11", wf.Ctx.PRs[0].ID)
+	assert.Equal(t, "h11", wf.Ctx.PRs[0].Head)
+}
+
+// A link from before there was evidence may be another slop-bot's ticket's
+// PR: a submit doesn't take it as the ticket's.
+func TestSubmitLeavesOutAnUnverifiedLink(t *testing.T) {
+	t.Parallel()
+	f := submitWithLink(t, false)
+	wf, err := f.workflow(context.Background(), f.submitted)
+	require.NoError(t, err)
+	assert.Empty(t, wf.Ctx.PRs)
+}
+
+type submitFixture struct {
+	*fixture
+	submitted ident.TicketID
+	// err is the submit's.
+	err error
+}
+
+// submitWithLink is a dev's submit with no PR named, of a ticket whose one
+// link, open, is verified or not.
+func submitWithLink(t *testing.T, verified bool) *submitFixture {
+	t.Helper()
 	f := newFixture(t, roleCfg)
-	f.reviews = testReviews{rv: &state.Review{URL: "https://example.test/pr/11", Head: "h11", State: "open"}}
+	f.reviews = testReviews{rv: &state.Review{URL: "https://example.test/pr/11", Head: "h11", State: "open", Verified: verified}}
 	f.restartWith(nil)
 	ctx := context.Background()
 	tk := f.fileInWorkflow(ident.UserPrincipal(), &tickets.NewTicket{
@@ -700,30 +730,26 @@ func TestSubmitUsesTheTicketsOpenReviewsWhenNoPRIsPassed(t *testing.T) {
 	s := f.session()
 	f.user(s)
 	dev := f.agentFor(tk.ID)
+	var err error
 	f.roleTurn(s, func() {
-		require.NoError(t, f.mgr.Review(ctx, ident.AgentPrincipal(dev.ID, tk.ID), "submit", "", "ready"))
+		err = f.mgr.Review(ctx, ident.AgentPrincipal(dev.ID, tk.ID), "submit", "", "ready")
 	})
-	wf, err := f.workflow(ctx, tk.ID)
-	require.NoError(t, err)
-	require.Len(t, wf.Ctx.PRs, 1)
-	assert.Equal(t, "https://example.test/pr/11", wf.Ctx.PRs[0].ID)
-	assert.Equal(t, "h11", wf.Ctx.PRs[0].Head)
+	return &submitFixture{fixture: f, submitted: tk.ID, err: err}
 }
 
-func TestAWorkflowTicketWithNoRowStartsAsALeadIntakeEpic(t *testing.T) {
+func TestARowlessTicketStaysOutWithTheWorkflowDefaultOn(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, roleCfg)
 	ctx := context.Background()
 	tk, err := f.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{
-		Title: "Legacy ticket", Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusOpen,
+		Title: "Existing ticket", Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusOpen,
 	})
 	require.NoError(t, err)
 	f.mgr.Kick()
 	f.await(agents.EventSpawned, heldFor(tk.ID))
 	f.mgr.WaitStarts()
-	wf, err := f.workflow(ctx, tk.ID)
-	require.NoError(t, err)
-	assert.Equal(t, tickets.WorkflowEpic, wf.Ctx.Kind)
-	assert.Equal(t, tickets.StageLeadWorking, wf.Stage)
+	_, err = f.workflow(ctx, tk.ID)
+	require.Error(t, err, "changing the default never turns an existing ticket into an epic")
+	assert.Equal(t, state.PoolNormal, f.agentFor(tk.ID).Pool)
 	_ = f.session()
 }

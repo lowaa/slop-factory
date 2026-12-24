@@ -33,10 +33,17 @@ type scripted struct {
 	*fake.Harness
 	ws  *harness.Workspace
 	err error
+	// starting, when set, is closed by Start, which then fails with err once
+	// its context ends, as a harness killed while it starts does.
+	starting chan struct{}
 }
 
 func (h *scripted) Start(ctx context.Context, ws *harness.Workspace, ref *harness.ConversationRef) (harness.Conversation, error) {
 	h.ws = ws
+	if h.starting != nil {
+		close(h.starting)
+		<-ctx.Done()
+	}
 	if h.err != nil {
 		return nil, h.err
 	}
@@ -64,7 +71,7 @@ func setup(t *testing.T) *fixture {
 	h := &scripted{Harness: &fake.Harness{InProcess: true, Control: ctl.Socket(), Clock: clock.Real{}, Logger: log}}
 	cfg := &config.Config{WorkspaceDir: t.TempDir(), Harnesses: map[string]*config.HarnessConfig{"fake": {Model: "fallback"}}}
 	git := gitxtest.New(t)
-	wts, err := worktree.NewManager(&worktree.Options{WorkspaceDir: cfg.WorkspaceDir, Repos: cfg, Git: git, Reviews: noReviews{}, Logger: log})
+	wts, err := worktree.NewManager(&worktree.Options{WorkspaceDir: cfg.WorkspaceDir, Repos: cfg, Git: git, Reviews: noReviews{}, Names: oldNames{}, Logger: log})
 	require.NoError(t, err)
 	r := New(&Options{History: history, Current: func() *config.Config { return cfg }, Driver: func(string, *config.HarnessConfig) harness.AIHarness { return h },
 		Git: git, Worktrees: wts, CLI: "slop-bot"})
@@ -241,6 +248,34 @@ func TestTurnFailures(t *testing.T) {
 			require.NoError(t, err)
 			assert.False(t, c.Live)
 			assert.Equal(t, s.ID, c.NativeID)
+		})
+	}
+}
+
+// Stopping a turn kills its harness, whose own error can come back before the
+// stop does. The turn was still cancelled: it didn't fail, and the session it
+// was resuming isn't gone.
+func TestAStoppedTurnIsCancelledWhateverItsHarnessSays(t *testing.T) {
+	t.Parallel()
+	for _, said := range []error{errors.New("signal: killed"), harness.ErrConversationGone} {
+		t.Run(said.Error(), func(t *testing.T) {
+			t.Parallel()
+			f := setup(t)
+			f.h.starting = make(chan struct{})
+			f.h.err = said
+			id := f.chat()
+			native := "native"
+			require.NoError(t, f.opts.History.Update(f.ctx, id, &conversation.Change{NativeID: &native}))
+			turn := f.submit(Prompt{ConversationID: id, RequestID: "1", Text: "run"})
+			<-f.h.starting
+			require.NoError(t, f.Stop(f.ctx))
+			require.ErrorIs(t, turn.Wait(), context.Canceled)
+			rows := f.rows(id)
+			require.Len(t, rows, 2)
+			assert.Contains(t, rows[1].Body, "Turn cancelled.")
+			c, err := f.opts.History.Get(f.ctx, id)
+			require.NoError(t, err)
+			assert.Equal(t, native, c.NativeID)
 		})
 	}
 }
@@ -446,3 +481,17 @@ func (noReviews) BranchReviews(context.Context, string, []string) (map[string]*f
 }
 
 func (noReviews) HasForge(context.Context, string) bool { return false }
+
+// oldNames names branches as before store ids, and records nothing.
+type oldNames struct{}
+
+func (oldNames) Prefix(_ context.Context, ticket ident.TicketID) (string, error) {
+	return worktree.TicketBranches("", ticket), nil
+}
+
+func (oldNames) Branches(context.Context, ident.TicketID, string) (*worktree.Branches, error) {
+	return &worktree.Branches{}, nil
+}
+
+func (oldNames) Record(context.Context, ident.TicketID, string, string) error     { return nil }
+func (oldNames) RecordSeen(context.Context, ident.TicketID, string, string) error { return nil }

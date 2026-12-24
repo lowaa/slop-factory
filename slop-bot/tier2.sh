@@ -67,25 +67,19 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 # Image builds resolve base images and npm packages over the network, and a
-# registry timeout there is not a test failure: retry the build, never the tests.
-build() {
-  local attempt
-  for attempt in 1 2 3; do
-    docker build --target test --iidfile "${WORK}/image.iid" ${BUILD_ARGS[@]+"${BUILD_ARGS[@]}"} \
-      --build-arg "CLAUDE_CODE_VERSION=${CLAUDE_CODE_VERSION}" \
-      --build-arg "CODEX_VERSION=${CODEX_VERSION}" \
-      --build-arg "PI_VERSION=${PI_VERSION}" \
-      --build-arg "AGY_VERSION=${AGY_VERSION}" \
-      --build-arg "AGY_RELEASE=${AGY_RELEASE}" \
-      --build-arg "AGY_SHA512_AMD64=${AGY_SHA512_AMD64}" \
-      --build-arg "AGY_SHA512_ARM64=${AGY_SHA512_ARM64}" \
-      -f slop-bot/tier2/Dockerfile . && return 0
-    echo "tier2.sh: build failed (attempt ${attempt}/3)" >&2
-    sleep $((attempt * 10))
-  done
-  return 1
-}
-build
+# registry refusing or timing out there is not a test failure: docker_build
+# retries the build, from another registry, and nothing retries the tests.
+# shellcheck source=SCRIPTDIR/../dev-tools/ci/docker_lib.sh
+. dev-tools/ci/docker_lib.sh
+docker_build --target test --iidfile "${WORK}/image.iid" ${BUILD_ARGS[@]+"${BUILD_ARGS[@]}"} \
+  --build-arg "CLAUDE_CODE_VERSION=${CLAUDE_CODE_VERSION}" \
+  --build-arg "CODEX_VERSION=${CODEX_VERSION}" \
+  --build-arg "PI_VERSION=${PI_VERSION}" \
+  --build-arg "AGY_VERSION=${AGY_VERSION}" \
+  --build-arg "AGY_RELEASE=${AGY_RELEASE}" \
+  --build-arg "AGY_SHA512_AMD64=${AGY_SHA512_AMD64}" \
+  --build-arg "AGY_SHA512_ARM64=${AGY_SHA512_ARM64}" \
+  -f slop-bot/tier2/Dockerfile .
 # Run by the ID this build produced, not a tag: a concurrent run on the same
 # daemon would retag a shared name between the build and the run.
 IMAGE="$(cat "${WORK}/image.iid")"

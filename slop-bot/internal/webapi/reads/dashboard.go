@@ -80,6 +80,9 @@ func (s *Service) capacity(out *pb.GetDashboardResponse, st *api.Status) {
 		if slices.Contains(config.DeletionKeys, v.Key) {
 			out.Deletion = append(out.Deletion, &pb.DeletionSetting{Key: v.Key, On: v.Value == "true", Source: v.Source})
 		}
+		if v.Key == config.KeyWorkflowEnabled {
+			out.WorkflowDefault = &pb.WorkflowDefault{On: v.Value == "true", Source: v.Source}
+		}
 	}
 	out.MaxLive = int64(cfg.Concurrency.MaxLive)
 	for _, a := range cfg.CommentAuthorLists() {
@@ -172,9 +175,12 @@ func attentionItems(items []api.AttentionItem) []*pb.AttentionItem {
 	for i := range items {
 		it := &items[i]
 		item := &pb.AttentionItem{Kind: it.Kind, Count: int64(it.Count), Agent: it.Agent, Ticket: it.Ticket,
-			Ask: it.Ask, MessageIds: it.Messages}
+			Ask: it.Ask, MessageIds: it.Messages, Dependents: it.Dependents}
 		if it.Check != "" {
 			item.Check, item.Text = display(it.Check), display(it.Text)
+		}
+		if len(it.Dependents) > 0 {
+			item.Text = display(it.Text)
 		}
 		out = append(out, item)
 	}

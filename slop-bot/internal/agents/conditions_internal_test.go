@@ -241,7 +241,13 @@ func TestAnAgentOnItsWayOutOrHeldCannotBeMoved(t *testing.T) {
 		"resuming":  {Resuming: true},
 	} {
 		published(t, a, st)
-		assert.ErrorIs(t, m.movable(t.Context(), a), ErrNotMovable, name)
+		err := m.movable(t.Context(), a)
+		assert.ErrorIs(t, err, ErrNotMovable, name)
+		if st.Finishing || st.Ending || st.Ended {
+			assert.ErrorIs(t, err, ErrAgentFinishing, name)
+		} else {
+			assert.NotErrorIs(t, err, ErrAgentFinishing, name)
+		}
 	}
 }
 
@@ -807,7 +813,7 @@ func TestABlockedTicketDoesntStartARoleThatWouldMoveItToInProgress(t *testing.T)
 		"a task":                     {kind: "task", stage: "dev_ready", status: tickets.StatusPreparing, blocked: blocker, want: true},
 		"an epic":                    {kind: "epic", stage: "lead_intake", status: tickets.StatusPreparing, blocked: blocker, want: true},
 		"an open task":               {kind: "task", stage: "dev_ready", status: tickets.StatusOpen, blocked: blocker, want: true},
-		"a row still to be filed":    {status: tickets.StatusPreparing, blocked: blocker, want: true},
+		"a rowless ticket stays out": {status: tickets.StatusPreparing, blocked: blocker},
 		"no row, workflow off":       {status: tickets.StatusPreparing, blocked: blocker, off: true},
 		"unblocked":                  {kind: "task", stage: "dev_ready", status: tickets.StatusPreparing},
 		"already in progress":        {kind: "task", stage: "changes_requested", status: tickets.StatusInProgress, blocked: blocker},

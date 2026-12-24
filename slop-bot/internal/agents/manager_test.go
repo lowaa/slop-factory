@@ -346,6 +346,11 @@ func (w *recordingWorktrees) Publish(_ context.Context, ticket ident.TicketID, w
 	return &worktree.Published{Pushed: []string{branch}, Remote: []string{branch}}, nil
 }
 
+// Prefix names every ticket's branches as before store ids.
+func (*recordingWorktrees) Prefix(_ context.Context, ticket ident.TicketID) (string, error) {
+	return worktree.TicketBranches("", ticket), nil
+}
+
 func (w *recordingWorktrees) Describe(ctx context.Context, wt *worktree.Worktree) (*worktree.Description, error) {
 	w.mu.Lock()
 	describe := w.describe
@@ -859,11 +864,12 @@ func (r *racingTickets) Update(ctx context.Context, by ident.Principal, id ident
 
 type fixture struct {
 	// tune, when set, adjusts the options of each manager started after.
-	tune    func(*agents.Options)
-	files   fileinput.Target
-	reviews agents.Reviews
-	t       *testing.T
-	ctl     *fake.Controller
+	tune     func(*agents.Options)
+	files    fileinput.Target
+	reviews  agents.Reviews
+	projects agents.Projects
+	t        *testing.T
+	ctl      *fake.Controller
 	// names are the harnesses the fake runs as, kept across restarts.
 	names []string
 	state *state.State
@@ -909,12 +915,19 @@ func newFixtureFor(t *testing.T, cfgYAML string, names []string) *fixture {
 // newFixtureWith is newFixtureFor with creds issuing the tokens.
 func newFixtureWith(t *testing.T, cfgYAML string, names []string, creds agents.Credentials) *fixture {
 	t.Helper()
+	return newFixtureWithRepos(t, cfgYAML, names, creds, "")
+}
+
+// newFixtureWithRepos is newFixtureWith with extra repos appended to the app
+// repo's entry in the config.
+func newFixtureWithRepos(t *testing.T, cfgYAML string, names []string, creds agents.Credentials, extraRepos string) *fixture {
+	t.Helper()
 	dir := t.TempDir()
 	ctx := context.Background()
 	quiet := slog.New(slog.DiscardHandler)
 	ctl, err := fake.NewController()
 	require.NoError(t, err)
-	cfg, err := config.Parse([]byte(cfgYAML+"\nrepos: [{name: app, path: "+filepath.Join(dir, "repo")+"}]\n"), dir, dir)
+	cfg, err := config.Parse([]byte(cfgYAML+"\nrepos: [{name: app, path: "+filepath.Join(dir, "repo")+"}"+extraRepos+"]\n"), dir, dir)
 	require.NoError(t, err)
 	p := pathstest.Linux(t, dir, "/tmp")
 	clk := clock.NewFake(t0)
@@ -1011,7 +1024,7 @@ func (f *fixture) options(h agents.Harnesses) *agents.Options {
 		Files:             f.files,
 		RequireAssignment: f.cfg.Ticketing.System == config.TicketingGitHub, Config: f.limits, Concurrency: f.limits, Paths: f.paths, State: f.state, Tickets: f.racing, CursorKey: cursorKey, Machine: machine, Harnesses: h,
 		Worktrees: f.wts, User: "ada", Logger: slog.New(slog.NewTextHandler(io.MultiWriter(testWriter{f.t}, f.logs), nil)), Clock: f.clock, CLI: "/usr/bin/slop-bot",
-		Transcripts: store.NewLibrary(h, f.archive), Credentials: f.creds, Reviews: f.reviews,
+		Transcripts: store.NewLibrary(h, f.archive), Credentials: f.creds, Reviews: f.reviews, Projects: f.projects,
 	}
 	if f.tune != nil {
 		f.tune(o)

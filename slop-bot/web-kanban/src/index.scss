@@ -285,9 +285,41 @@ a {
   }
 }
 
+.input,
+.textarea {
+  &::placeholder {
+    color: var(--ink-muted);
+    opacity: 1;
+  }
+}
+
 .textarea {
   resize: vertical;
   min-height: 5rem;
+}
+
+.select {
+  --caret-half: 6px;
+  --caret-inset: 0.6rem;
+}
+
+// Native picker arrows ignore padding on some mobile browsers. Keep the OS
+// arrow in forced colors, where background images may be suppressed.
+@media (forced-colors: none) {
+  .select {
+    --caret-stroke: transparent 36%, currentcolor 44% 56%, transparent 64%;
+
+    appearance: none;
+    padding-right: calc(2 * (var(--caret-inset) + var(--caret-half)));
+    text-overflow: ellipsis;
+    background-image: linear-gradient(45deg, var(--caret-stroke)),
+      linear-gradient(-45deg, var(--caret-stroke));
+    background-size: var(--caret-half) var(--caret-half);
+    background-repeat: no-repeat;
+    background-position:
+      right calc(var(--caret-inset) + var(--caret-half)) center,
+      right var(--caret-inset) center;
+  }
 }
 
 .checkbox {
@@ -408,6 +440,10 @@ a {
   .select {
     font-size: 1rem;
     padding: 0.55rem 0.65rem;
+  }
+
+  .select {
+    padding-right: calc(2 * (var(--caret-inset) + var(--caret-half)));
   }
 
   .checkbox {

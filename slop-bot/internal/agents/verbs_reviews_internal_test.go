@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/forge"
 	"github.com/lowaa/slop-factory/slop-bot/internal/reviews"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -21,6 +22,8 @@ type fakeReviews struct {
 	stored   []state.Review
 	checked  *state.Review
 	checkErr error
+	pulls    map[string]*forge.Review
+	pullErr  error
 	calls    []string
 }
 
@@ -33,6 +36,14 @@ func (f *fakeReviews) record(c string) {
 func (f *fakeReviews) Check(_ context.Context, ticket ident.TicketID, url string) (*state.Review, error) {
 	f.record(fmt.Sprintf("check %s %s", ticket, url))
 	return f.checked, f.checkErr
+}
+
+func (f *fakeReviews) PullRequest(_ context.Context, ticket ident.TicketID, url string) (*forge.Review, error) {
+	f.record(fmt.Sprintf("pull %s %s", ticket, url))
+	if f.pullErr != nil {
+		return nil, f.pullErr
+	}
+	return f.pulls[url], nil
 }
 
 func (f *fakeReviews) Refresh(_ context.Context, ticket ident.TicketID) []state.Review {
