@@ -18,6 +18,7 @@ import (
 
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/go-server-kit/web/server"
+	servicekit "github.com/lowaa/go-service-kit"
 	"github.com/spf13/cobra"
 
 	"github.com/lowaa/slop-factory/slop-voice/internal/config"
@@ -31,6 +32,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-voice/internal/secretfile"
 	voiceserver "github.com/lowaa/slop-factory/slop-voice/internal/server"
 	"github.com/lowaa/slop-factory/slop-voice/internal/service"
+	"github.com/lowaa/slop-factory/slop-voice/internal/summary"
 	"github.com/lowaa/slop-factory/slop-voice/internal/voiceapi"
 )
 
@@ -44,6 +46,7 @@ func Registry() provider.Registry {
 
 type app struct {
 	configPath, home, listen, socket string
+	modelsDir                        string
 	registry                         provider.Registry
 	catalogue                        *config.Catalogue
 	store                            *models.Store
@@ -51,6 +54,9 @@ type app struct {
 	prepare                          voiceapi.Preparer
 	limits                           *voiceapi.Limits
 	pages                            http.Handler
+	host                             *servicekit.Host
+	runner                           servicekit.Runner
+	answerIn                         time.Duration
 }
 
 // Options are what tests, and the build they drive, change. The zero value
@@ -62,11 +68,17 @@ type Options struct {
 	// Sys is where the graphics cards are looked up.
 	Sys       string
 	Catalogue *config.Catalogue
-	// Prepare lets replies be spoken. Without it none are.
+	// Prepare replaces what decides what is said of a reply.
 	Prepare voiceapi.Preparer
 	Limits  *voiceapi.Limits
 	// Pages answers what no other route does.
 	Pages http.Handler
+	// Host and Runner are the machine that the service commands install on,
+	// and what runs its service manager's commands.
+	Host   *servicekit.Host
+	Runner servicekit.Runner
+	// AnswerIn is how long a started service gets to answer.
+	AnswerIn time.Duration
 }
 
 // New is the slop-voice command.
@@ -74,13 +86,15 @@ func New(o *Options) *cobra.Command {
 	home, _ := os.UserHomeDir() // without one, --config is needed
 	a := &app{
 		home: home, listen: o.Listen, registry: Registry(), catalogue: o.Catalogue,
-		socket:  config.SocketPath(os.LookupEnv, home),
-		store:   models.New(&models.Options{Dir: config.ModelsDir(os.LookupEnv, home)}),
-		cards:   &devices.Finder{Sys: o.Sys},
-		prepare: o.Prepare, limits: o.Limits, pages: o.Pages,
+		socket: config.SocketPath(os.LookupEnv, home),
+		host:   o.Host, runner: o.Runner, answerIn: o.AnswerIn,
+		modelsDir: config.ModelsDir(os.LookupEnv, home),
+		cards:     &devices.Finder{Sys: o.Sys},
+		prepare:   o.Prepare, limits: o.Limits, pages: o.Pages,
 	}
-	if a.prepare == nil {
-		a.prepare = voiceapi.NotAvailable{}
+	a.store = models.New(&models.Options{Dir: a.modelsDir})
+	if a.answerIn == 0 {
+		a.answerIn = 10 * time.Second
 	}
 	if o.Registry != nil {
 		a.registry = o.Registry
@@ -96,10 +110,11 @@ func New(o *Options) *cobra.Command {
 		}
 		return err
 	}
-	root.PersistentFlags().StringVar(&a.configPath, "config", config.DefaultPath(os.LookupEnv, home), "path to "+config.FileName)
+	root.PersistentFlags().StringVar(&a.configPath, "config", config.DefaultPath(os.LookupEnv, home),
+		"path to "+config.FileName+" ($"+config.PathVariable+")")
 	cfg := &cobra.Command{Use: "config", Short: "The configuration"}
 	cfg.AddCommand(a.configCheck(), a.configReload())
-	root.AddCommand(a.serve(), a.health(), a.summarise(), cfg, a.model())
+	root.AddCommand(a.serve(), a.health(), a.summarise(), cfg, a.model(), a.service())
 	return root
 }
 
@@ -141,11 +156,9 @@ func (a *app) run(ctx context.Context, cfg *config.Config, logger *slog.Logger, 
 	if err != nil {
 		return err
 	}
-	var secret content.Text
-	if cfg.SecretFile != "" {
-		if secret, err = secretfile.Read(cfg.SecretFile); err != nil {
-			return fmt.Errorf("secret_file: %w", err)
-		}
+	secret, err := readSecret(cfg)
+	if err != nil {
+		return err
 	}
 	var applied atomic.Pointer[config.Config]
 	applied.Store(cfg)
@@ -154,8 +167,12 @@ func (a *app) run(ctx context.Context, cfg *config.Config, logger *slog.Logger, 
 		Logger: logger, Clock: clock.Real{}, Reread: a.load,
 		Applied: func(c *config.Config) { applied.Store(c); level.Set(c.Level()) },
 	})
+	prepare := a.prepare
+	if prepare == nil {
+		prepare = summary.New(&provider.Caller{Logger: logger, Clock: clock.Real{}})
+	}
 	voice, err := voiceapi.New(&voiceapi.Options{
-		Voice: svc, Prepare: a.prepare, Origins: cfg.AllowedOrigins, Secret: secret, Logger: logger.Handler(), Limits: a.limits,
+		Voice: svc, Prepare: prepare, Origins: cfg.AllowedOrigins, Secret: secret, Logger: logger.Handler(), Limits: a.limits,
 	})
 	if err != nil {
 		return err
@@ -165,7 +182,7 @@ func (a *app) run(ctx context.Context, cfg *config.Config, logger *slog.Logger, 
 		return err
 	}
 	commands, err := control.Listen(ctx, &control.Options{
-		Socket: a.socket, Config: path, Reloader: svc, Logger: logger,
+		Socket: a.socket, Config: path, Address: l.Addr().String(), Reloader: svc, Logger: logger,
 		NeedsRestart: func() []string { return cfg.NeedsRestart(applied.Load()) },
 	})
 	if err != nil {
@@ -194,6 +211,17 @@ func (a *app) run(ctx context.Context, cfg *config.Config, logger *slog.Logger, 
 		err = errors.Join(cause, err)
 	}
 	return err
+}
+
+func readSecret(cfg *config.Config) (content.Text, error) {
+	if cfg.SecretFile == "" {
+		return content.Text{}, nil
+	}
+	secret, err := secretfile.Read(cfg.SecretFile)
+	if err != nil {
+		return content.Text{}, fmt.Errorf("secret_file: %w", err)
+	}
+	return secret, nil
 }
 
 // warn says, once, what the owner may not have meant.
@@ -284,28 +312,41 @@ func (a *app) health() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			r, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+listen+"/readyz", nil)
+			ready, err := readiness(ctx, listen)
 			if err != nil {
 				return err
 			}
-			res, err := (&http.Client{Transport: &http.Transport{}}).Do(r)
-			if err != nil {
-				return fmt.Errorf("no service at %s: %w", listen, err)
-			}
-			defer func() { _ = res.Body.Close() }()
-			var ready service.Readiness
-			if err := json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(&ready); err != nil {
-				return fmt.Errorf("what answers at %s isn't slop-voice", listen)
-			}
-			for _, kind := range config.Kinds() {
-				if s := ready.Components[kind]; s != nil {
-					c.Printf("%s: %s %s\n", kind, s.State, s.Reason)
-				}
-			}
+			printReadiness(c, ready)
 			if !ready.Ready {
 				return errors.New("not ready")
 			}
 			return nil
 		},
+	}
+}
+
+// readiness asks the service at listen how it is.
+func readiness(ctx context.Context, listen string) (*service.Readiness, error) {
+	r, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+listen+"/readyz", nil)
+	if err != nil {
+		return nil, err
+	}
+	res, err := (&http.Client{Transport: &http.Transport{DisableKeepAlives: true}}).Do(r)
+	if err != nil {
+		return nil, fmt.Errorf("no service at %s: %w", listen, err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	ready := &service.Readiness{}
+	if err := json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(ready); err != nil {
+		return nil, fmt.Errorf("what answers at %s isn't slop-voice", listen)
+	}
+	return ready, nil
+}
+
+func printReadiness(c *cobra.Command, ready *service.Readiness) {
+	for _, kind := range config.Kinds() {
+		if s := ready.Components[kind]; s != nil {
+			c.Printf("%s: %s %s\n", kind, s.State, s.Reason)
+		}
 	}
 }

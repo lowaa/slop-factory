@@ -182,11 +182,11 @@ func (l *loaded) Ready(context.Context) error {
 	return nil
 }
 
-func (l *loaded) Transcribe(ctx context.Context, _ *content.Buffer) (content.Text, error) {
+func (l *loaded) Transcribe(ctx context.Context, _ *provider.Recording) (*provider.Transcription, error) {
 	if l.engine.OnTranscribe != nil {
 		l.engine.OnTranscribe(ctx, l.says)
 	}
-	return content.NewText(l.says), ctx.Err()
+	return &provider.Transcription{Text: content.NewText(l.says)}, ctx.Err()
 }
 
 func (*loaded) Encoding() content.Format { return content.Format{SampleRate: 1000} }

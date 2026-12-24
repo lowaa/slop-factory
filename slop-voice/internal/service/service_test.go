@@ -30,8 +30,8 @@ type engine struct {
 func (e *engine) Ready(ctx context.Context) error { e.probes.Add(1); return e.ready(ctx) }
 func (e *engine) Close() error                    { e.closed.Add(1); return nil }
 func (*engine) Encoding() content.Format          { return content.Format{} }
-func (*engine) Transcribe(context.Context, *content.Buffer) (content.Text, error) {
-	return content.Text{}, nil
+func (*engine) Transcribe(context.Context, *provider.Recording) (*provider.Transcription, error) {
+	return &provider.Transcription{}, nil
 }
 func (*engine) Synthesise(context.Context, *provider.Speech, provider.Sink) error { return nil }
 

@@ -18,7 +18,14 @@
         <button id="connect">Connect</button>
         <button id="disconnect" disabled>Disconnect</button>
       </div>
+      <label for="mode">Microphone</label>
+      <select id="mode">
+        <option value="push_to_talk">While I talk</option>
+        <option value="hands_free">Hands-free</option>
+        <option value="dictation">Dictation</option>
+      </select>
       <button id="talk" class="talk" disabled>Talk</button>
+      <button id="drop" disabled>Discard</button>
       <form id="speak">
         <label for="reply">Text to speak</label>
         <textarea id="reply" rows="3">one two three four five six seven eight nine ten eleven twelve</textarea>

@@ -11,6 +11,8 @@ import (
 	pb "github.com/lowaa/slop-factory/slop-voice/api/gen/slopvoice/v1"
 	"github.com/lowaa/slop-factory/slop-voice/internal/content"
 	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
+	"github.com/lowaa/slop-factory/slop-voice/internal/speakable"
+	"github.com/lowaa/slop-factory/slop-voice/internal/summary"
 )
 
 const (
@@ -22,7 +24,7 @@ const (
 // playback is one thing being said, or waiting to be.
 type playback struct {
 	id, voice string
-	source    *Source
+	source    *summary.Source
 	ctx       context.Context
 	cancel    context.CancelFunc
 	// over is set before its PlaybackEnded is queued, except for FINISHED:
@@ -64,10 +66,11 @@ func (ps *playbacks) get(id string) *playback {
 
 func (ps *playbacks) add(s *pb.Speak) error {
 	id := s.GetPlaybackId()
-	if id == "" || len(id) > maxPlaybackID || s.GetReply() == nil {
+	source := sourceOf(s)
+	if id == "" || len(id) > maxPlaybackID || source == nil {
 		return errBadMessage
 	}
-	p := &playback{id: id, voice: s.GetVoice(), source: &Source{Reply: content.NewText(s.GetReply().GetText())}}
+	p := &playback{id: id, voice: s.GetVoice(), source: source}
 	p.ctx, p.cancel = context.WithCancel(ps.c.ctx)
 	ps.mu.Lock()
 	taken, full := ps.live[id] != nil, len(ps.live) >= maxPending
@@ -200,11 +203,23 @@ func (ps *playbacks) finish(p *playback, err error) {
 }
 
 func (ps *playbacks) say(p *playback) error {
-	words, err := ps.prepare(p)
+	// One set for both, so that a reload can't come between them.
+	set, err := ps.c.voice.Acquire()
 	if err != nil {
 		return err
 	}
-	reply, err := ps.c.session.Speak(ps.c.voice, "", &provider.Speech{Text: words, Voice: p.voice})
+	defer set.Release()
+	speech, err := ps.prepare(p, set)
+	if err != nil {
+		return err
+	}
+	ps.c.sendOf(p, &pb.ConverseResponse{Kind: &pb.ConverseResponse_SpeechPrepared{SpeechPrepared: &pb.SpeechPrepared{
+		PlaybackId: p.id, SpeechClass: classes[speech.Class], Fallback: string(speech.Fallback),
+	}}})
+	if speech.Class == speakable.None {
+		return nil
+	}
+	reply, err := ps.c.session.Speak(set, "", &provider.Speech{Text: speech.Text, Voice: p.voice})
 	if err != nil {
 		return err
 	}
@@ -234,13 +249,13 @@ func (ps *playbacks) say(p *playback) error {
 }
 
 // prepare contains a panic, whose value could quote the reply.
-func (ps *playbacks) prepare(p *playback) (words content.Text, err error) {
+func (ps *playbacks) prepare(p *playback, set *provider.Set) (speech *summary.Speech, err error) {
 	defer func() {
 		if recover() != nil {
 			err = errors.New("voiceapi: preparing the speech panicked")
 		}
 	}()
-	return ps.c.prepare.Prepare(p.ctx, p.source)
+	return ps.c.prepare.Prepare(p.ctx, set, p.source)
 }
 
 // room waits until the listener is close enough behind to be sent n more

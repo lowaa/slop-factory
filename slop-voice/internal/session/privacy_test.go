@@ -138,7 +138,7 @@ func TestNothingIsLeftAfterACompletedTurn(t *testing.T) {
 	u := w.utterance(t)
 	said, err := u.Transcribe(t.Context())
 	require.NoError(t, err)
-	assert.Equal(t, transcriptMarker, said.Reveal())
+	assert.Equal(t, transcriptMarker, said.Text.Reveal())
 	r := w.reply(t)
 	heard, end := readAll(t.Context(), r)
 	require.ErrorIs(t, end, io.EOF)

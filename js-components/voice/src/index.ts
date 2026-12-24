@@ -6,4 +6,4 @@ export { StreamError } from "./transport.ts";
 export type { MicrophoneOptions, MicrophoneProblem } from "./microphone.ts";
 export type { Player } from "./player.ts";
 export type { SessionEnd, SessionEvents, SessionOptions } from "./session.ts";
-export type { OpenReason, PlaybackEndReason, Readiness, VoiceTransport } from "./transport.ts";
+export type { Doubt, Mode, OpenReason, PlaybackEndReason, Readiness, Speech, SpeechClass, SpeechOptions, SpeechSource, VoiceTransport } from "./transport.ts";

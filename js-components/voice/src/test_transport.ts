@@ -2,6 +2,7 @@ import type { Player } from "./player.ts";
 import { PushQueue } from "./push_queue.ts";
 import {
   type ClientMessage,
+  type Mode,
   type OpenReason,
   type Readiness,
   type ServerMessage,
@@ -14,13 +15,15 @@ export const RENEW_MS = 15_000; // before a silence would end the stream
 
 // TestStream is a stream whose server end is the test.
 export class TestStream implements VoiceStream {
+  readonly mode: Mode;
   readonly reason: OpenReason;
   readonly signal: AbortSignal;
   readonly sent: ClientMessage[] = [];
   finished = false;
   readonly #incoming = new PushQueue<ServerMessage | StreamError>();
 
-  constructor(reason: OpenReason, signal: AbortSignal) {
+  constructor(mode: Mode, reason: OpenReason, signal: AbortSignal) {
+    this.mode = mode;
     this.reason = reason;
     this.signal = signal;
   }
@@ -61,8 +64,8 @@ export class TestStream implements VoiceStream {
 export class TestTransport implements VoiceTransport {
   readonly streams: TestStream[] = [];
 
-  open({ reason, signal }: { reason: OpenReason; signal: AbortSignal }) {
-    const stream = new TestStream(reason, signal);
+  open({ mode, reason, signal }: { mode: Mode; reason: OpenReason; signal: AbortSignal }) {
+    const stream = new TestStream(mode, reason, signal);
     this.streams.push(stream);
     return stream;
   }
