@@ -10,6 +10,8 @@
 ./internal/control 93.2
 ./internal/devices 98.0
 ./internal/doubt 98.6
+./internal/kokoro 98.2
+./internal/kokorotest 100.0
 ./internal/listening 97.9
 ./internal/models 94.2
 ./internal/modeltest 100.0
@@ -21,13 +23,16 @@
 ./internal/pihome 83.3
 ./internal/pisummary 94.1
 ./internal/pitest 96.6
+./internal/pronounce 98.5
 ./internal/provider 98.9
+./internal/sayso 93.2
 ./internal/secretfile 88.9
 ./internal/server 100.0
 ./internal/service 100.0
 ./internal/session 98.5
 ./internal/speakable 99.7
 ./internal/speechtest 98.0
+./internal/spoken 99.0
 ./internal/summary 98.4
 ./internal/voiceapi 98.6
 ./internal/voicetest 96.0
