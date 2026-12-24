@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -37,6 +38,7 @@ n=0
 [ -f "$starts" ] && n=$(cat "$starts")
 n=$((n + 1))
 printf '%s\n' "$n" > "$starts"
+printf '%s\n' "$$" > "$dir/pid-$n"
 session=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -130,6 +132,24 @@ func (p *fakePi) awaitPrompt(t *testing.T, n int, want string) string {
 	return p.log(n)
 }
 
+func (p *fakePi) pid(t *testing.T, n int) int {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(p.dir, fmt.Sprintf("pid-%d", n)))
+	require.NoError(t, err)
+	var pid int
+	_, err = fmt.Sscanf(strings.TrimSpace(string(b)), "%d", &pid)
+	require.NoError(t, err)
+	return pid
+}
+
+func (p *fakePi) awaitGone(t *testing.T, n int) {
+	t.Helper()
+	pid := p.pid(t, n)
+	testwait.Until(t, fmt.Sprintf("fake pi process %d to exit", n), func() bool {
+		return os.Getpid() != pid && syscall.Kill(pid, 0) == syscall.ESRCH
+	})
+}
+
 func (p *fakePi) awaitStart(t *testing.T, n int) {
 	t.Helper()
 	testwait.Until(t, fmt.Sprintf("fake pi process %d to start", n), func() bool {
@@ -150,6 +170,7 @@ func TestAPiKickOffThatIsNeverAnsweredIsRecovered(t *testing.T) {
 	assert.Contains(t, first, `"type":"prompt"`)
 	f.clock.Advance(fakePiTimeout)
 
+	fp.awaitGone(t, 1)
 	fp.awaitStart(t, 2)
 	second := fp.awaitPrompt(t, 2, "assigned ticket")
 	assert.Equal(t, 1, strings.Count(second, `"type":"prompt"`), "the new session gets one kick-off")

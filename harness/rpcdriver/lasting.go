@@ -136,6 +136,9 @@ func (c *Conversation) Close() error {
 	c.turns.Exit()
 	c.mu.Unlock()
 	err = d.Detach(h)
+	c.mu.Lock()
+	c.carried = err == nil
+	c.mu.Unlock()
 	c.events.Close()
 	close(c.exited)
 	return err

@@ -45,15 +45,18 @@ type Conversation struct {
 	// drift, guarded by mu, counts unknown and undecodable lines and checks
 	// the version.
 	drift *driverkit.Drift
-	// held, bridge, retrying, failureWait, interrupted and late are guarded by mu
-	// (hold.go). held are the messages the codec handed back (Wire.Hold).
-	// interrupted says Interrupt reached the codec in the running turn, and
-	// late that a Send came after it.
+	// held, bridge, retrying, failureWait, interrupted, late and carried are
+	// guarded by mu (hold.go). held are the messages the codec handed back
+	// (Wire.Hold). interrupted says Interrupt reached the codec in the running
+	// turn, and late that a Send came after it. carried says Close handed the
+	// session and its codec state to the next daemon, whose messages awaiting
+	// the harness's answer it is already waiting on.
 	held              []*harness.Message
 	bridge            *bridge
 	retrying          bool
 	failureWait       bool
 	interrupted, late bool
+	carried           bool
 
 	// sendMu keeps a Send and the exit apart: a Send holds it shared from
 	// its check to its codec's return, and the exit takes it whole to mark

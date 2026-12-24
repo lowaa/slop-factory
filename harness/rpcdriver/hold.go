@@ -154,6 +154,7 @@ func (c *Conversation) sendHeld(msgs []*harness.Message, mid bool) error {
 func (c *Conversation) Undelivered() []*harness.Message {
 	c.mu.Lock()
 	out := append([]*harness.Message(nil), c.held...)
+	carried := c.carried
 	c.mu.Unlock()
 	seen := map[*harness.Message]bool{}
 	for _, m := range out {
@@ -165,11 +166,16 @@ func (c *Conversation) Undelivered() []*harness.Message {
 			out = append(out, m)
 		}
 	}
-	if u, ok := c.opts.Codec.(Unanswered); ok {
-		for _, m := range u.Unanswered() {
-			if !seen[m] {
-				seen[m] = true
-				out = append(out, m)
+	// A successful handoff carries the codec's unanswered prompts to the
+	// adopter, which re-arms their timers; only a session that ends here
+	// needs them sent again.
+	if !carried {
+		if u, ok := c.opts.Codec.(Unanswered); ok {
+			for _, m := range u.Unanswered() {
+				if !seen[m] {
+					seen[m] = true
+					out = append(out, m)
+				}
 			}
 		}
 	}

@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -528,4 +529,61 @@ func TestCloseRefusesAHarnessNotReadingItsInput(t *testing.T) {
 	assert.Empty(t, c.PendingPermissions())
 	require.NoError(t, c.Stop(ctx(t), true))
 	assert.Equal(t, []string{"exited"}, rest(t, c), "it ran on, and is stopped")
+}
+
+// unansweredCodec keeps every message it was sent as unanswered, and fails
+// the session on the line "fatal".
+type unansweredCodec struct {
+	countingCodec
+	mu      sync.Mutex
+	pending []*harness.Message
+}
+
+func (c *unansweredCodec) Send(ctx context.Context, w *rpcdriver.Wire, msg *harness.Message, mid bool) error {
+	c.mu.Lock()
+	c.pending = append(c.pending, msg)
+	c.mu.Unlock()
+	return c.countingCodec.Send(ctx, w, msg, mid)
+}
+
+func (c *unansweredCodec) Unanswered() []*harness.Message {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]*harness.Message(nil), c.pending...)
+}
+
+func (c *unansweredCodec) Decode(line []byte, w *rpcdriver.Wire) ([]harness.Event, error) {
+	if string(line) == "fatal" {
+		return nil, fmt.Errorf("%w: broken", rpcdriver.ErrFatal)
+	}
+	return c.countingCodec.Decode(line, w)
+}
+
+func TestUnansweredPromptsCarriedByAHandoffAreNotUndelivered(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	o := r.options()
+	o.Codec = &unansweredCodec{}
+	c := r.startWith(o)
+	nextIs(t, c, "ready")
+	say(t, c, "say pending")
+	assert.Len(t, c.Undelivered(), 1, "before the handoff the unanswered prompt is unsent work")
+	require.NoError(t, c.Close())
+	assert.Empty(t, c.Undelivered(), "the adopter carries the prompt and waits on its timer")
+}
+
+func TestUnansweredPromptsAreUndeliveredWhenTheSessionFails(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	o := r.options()
+	o.Codec = &unansweredCodec{}
+	c := r.startWith(o)
+	nextIs(t, c, "ready")
+	say(t, c, "say fatal")
+	ev := next(t, c)
+	require.Equal(t, harness.Exited, ev.Kind)
+	require.ErrorIs(t, ev.Err, rpcdriver.ErrFatal)
+	held := c.Undelivered()
+	require.Len(t, held, 1)
+	assert.Equal(t, "say fatal", held[0].Text)
 }
