@@ -20,11 +20,8 @@ func (m *Manager) reviewPrompt(ctx context.Context, agent ident.AgentID, ticket 
 	if m.flow == nil || m.opts.Config == nil {
 		return "", 0, nil
 	}
-	wf, err := m.flow.Of(ctx, ticket)
+	wf, err := m.reviewPromptRow(ctx, ticket)
 	if err != nil {
-		if errors.Is(err, ticketapi.ErrUnsupported) && !m.cfg().Workflow.Enabled {
-			return "", 0, nil
-		}
 		return "", 0, err
 	}
 	if wf == nil || wf.Ctx.Kind != tickets.WorkflowTask || !inReviewStage(wf.Stage) || wf.Ctx.Reviewer != agent {
@@ -49,6 +46,20 @@ func (m *Manager) reviewPrompt(ctx context.Context, agent ident.AgentID, ticket 
 		cli = "slop-bot"
 	}
 	return reviewPromptMessage(cli, ticket, wf, basis), count, nil
+}
+
+// reviewPromptRow reads the ticket's workflow row for prompting. An older
+// ticket server cannot read rows, which counts as no row while the default is
+// off.
+func (m *Manager) reviewPromptRow(ctx context.Context, ticket ident.TicketID) (*tickets.Workflow, error) {
+	wf, err := m.flow.Of(ctx, ticket)
+	if errors.Is(err, ticketapi.ErrUnsupported) && !m.cfg().Workflow.Enabled {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return wf, nil
 }
 
 // recordReviewPrompt records the prompt in the shared workflow row before it

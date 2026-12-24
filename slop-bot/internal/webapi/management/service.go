@@ -70,9 +70,6 @@ func (s *Service) CreateTicket(ctx context.Context, in *pb.CreateTicketRequest) 
 		if err != nil {
 			return "", err
 		}
-		if nt.Status == "" && wf != nil && wf.Ctx.Kind == tickets.WorkflowTask {
-			nt.Status = tickets.StatusOpen
-		}
 		nt.Workflow = wf
 		t, err := s.Tickets.Create(ctx, ident.UserPrincipal(), nt, &ticketsvc.Filing{Assign: in.Assign})
 		if err != nil {
