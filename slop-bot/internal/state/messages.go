@@ -2,10 +2,12 @@ package state
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/uptrace/bun"
@@ -15,6 +17,16 @@ import (
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/sqlitex"
 )
+
+// LeadSweepPrefix starts every periodic lead sweep notice's body. A sweep is
+// a system notice from slop-bot (UserParty); older databases also hold sweep
+// piles queued as tells before sweeps had their own kind.
+const LeadSweepPrefix = "Periodic sweep"
+
+// IsLeadSweep reports whether m is a periodic lead sweep notice.
+func IsLeadSweep(m *Message) bool {
+	return m.Kind == KindSystem && m.From == UserParty && strings.HasPrefix(m.Body, LeadSweepPrefix)
+}
 
 // Party is a message's sender or recipient: the user, or an agent.
 type Party string
@@ -318,6 +330,44 @@ func (m *Messages) EnqueueOnce(ctx context.Context, n *NewMessage) (queued bool,
 		return err
 	})
 	return queued && err == nil, err
+}
+
+// EnqueueLeadSweep queues a lead's periodic sweep notice. While an earlier
+// sweep notice is still queued for that lead, it replaces its body in place
+// instead of queueing another, so the lead keeps one sweep at its original
+// place in the queue relative to other messages. Only system notices are
+// replaced; a user tell that happens to start with the same words is kept.
+func (m *Messages) EnqueueLeadSweep(ctx context.Context, n *NewMessage) (*Message, error) {
+	if n.Kind != KindSystem || n.From != UserParty || !strings.HasPrefix(n.Body, LeadSweepPrefix) {
+		return nil, fmt.Errorf("state: not a lead sweep notice")
+	}
+	var msg *Message
+	err := m.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		existing := new(messageRow)
+		err := tx.NewSelect().Model(existing).
+			Where("recipient = ?", string(n.To)).
+			Where("sender = ?", string(n.From)).
+			Where("kind = ?", string(n.Kind)).
+			Where("status = ?", string(StatusQueued)).
+			Where("substr(body, 1, ?) = ?", len(LeadSweepPrefix), LeadSweepPrefix).
+			Order("id").Limit(1).Scan(ctx)
+		switch {
+		case err == nil:
+			if _, err := tx.NewUpdate().Table("messages").Set("body = ?", n.Body).
+				Where("id = ?", existing.ID).Where("status = ?", string(StatusQueued)).Exec(ctx); err != nil {
+				return fmt.Errorf("state: updating queued lead sweep: %w", err)
+			}
+			existing.Body = n.Body
+			m := existing.message()
+			msg = &m
+			return nil
+		case !errors.Is(err, sql.ErrNoRows):
+			return fmt.Errorf("state: looking for a queued lead sweep: %w", err)
+		}
+		msg, err = m.insert(ctx, tx, n)
+		return err
+	})
+	return msg, err
 }
 
 // Ask queues an agent's question to the user, open until answered. An

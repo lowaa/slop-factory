@@ -2,14 +2,13 @@ package service_test
 
 import (
 	"context"
-	"errors"
 	"path/filepath"
 	"testing"
 
+	servicekit "github.com/lowaa/go-service-kit"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/platform"
 	"github.com/lowaa/slop-factory/slop-bot/internal/service"
 )
@@ -50,7 +49,7 @@ func TestServicePathsBeforeInstallIsNotInstalled(t *testing.T) {
 	for _, goos := range []platform.OS{platform.Linux, platform.Darwin} {
 		f := newFixture(t, &fixtureOpts{goos: goos})
 		_, err := service.ServicePaths(f.mgr)
-		assert.ErrorIs(t, err, service.ErrNotInstalled, goos)
+		assert.ErrorIs(t, err, servicekit.ErrNotInstalled, goos)
 	}
 }
 
@@ -83,34 +82,4 @@ func TestMismatchesNamesEveryDifferingDir(t *testing.T) {
 	cli.Data = other.opts.Paths.Data
 	assert.Equal(t, []service.Mismatch{{What: "data dir", CLI: "/elsewhere/slop-bot", Service: f.opts.Paths.Data.Path}},
 		service.Mismatches(&cli, svc))
-}
-
-func TestSystemdPreflight(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t, &fixtureOpts{goos: "linux"})
-	require.NoError(t, f.mgr.Preflight(context.Background()))
-	assert.Equal(t, []string{"systemctl --user show-environment"}, f.runner.Calls(), "it changes nothing")
-
-	f.runner.Answer("systemctl --user show-environment", &execx.Result{ExitCode: 1, Stderr: "Failed to connect to bus"})
-	err := f.mgr.Preflight(context.Background())
-	require.ErrorIs(t, err, service.ErrNoServiceManager)
-	assert.Contains(t, err.Error(), "Failed to connect to bus")
-
-	f.runner.Answer("systemctl --user show-environment", &execx.Result{Stdout: "XDG_CONFIG_HOME=/elsewhere\n"})
-	err = f.mgr.Preflight(context.Background())
-	require.Error(t, err)
-	assert.False(t, errors.Is(err, service.ErrNoServiceManager), "the manager answered")
-	assert.Contains(t, err.Error(), "/elsewhere/systemd/user")
-}
-
-func TestLaunchdPreflight(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t, &fixtureOpts{goos: "darwin"})
-	require.NoError(t, f.mgr.Preflight(context.Background()))
-	assert.Equal(t, []string{"launchctl print gui/1000"}, f.runner.Calls())
-
-	f.runner.Answer("launchctl print gui/1000", &execx.Result{ExitCode: 113, Stderr: "Could not find domain"})
-	err := f.mgr.Preflight(context.Background())
-	require.ErrorIs(t, err, service.ErrNoServiceManager)
-	assert.Contains(t, err.Error(), "logged in at the Mac")
 }
