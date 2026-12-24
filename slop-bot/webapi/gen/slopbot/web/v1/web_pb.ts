@@ -285,7 +285,8 @@ export type GetDashboardResponse = Message$1<"slopbot.web.v1.GetDashboardRespons
 
   /**
    * Whether new tickets the user files without an explicit workflow choice
-   * start in the team workflow, and where the value comes from. An agent's
+   * start in the team workflow, and where the value comes from, unless
+   * their primary repo has its own (Repository.workflow_default). An agent's
    * ticket follows the ticket it was filed from.
    *
    * @generated from field: slopbot.web.v1.WorkflowDefault workflow_default = 25;

@@ -73,10 +73,12 @@ at `slop-bot/web-kanban/dist`.
 
 ## With the team workflow off
 
-The board follows the daemon's `workflow.enabled`, which `GetStatus` reports
-as `workflow`. While it is off, there is no Approved column, nothing offers to
-approve or request changes, and workflow stages left over from when it was on
-are ignored. A ticket with an open pull request is under In Review.
+The board stages its columns by workflow stage while `GetStatus` reports
+`workflow` (`workflow.enabled`, or some repo's own `workflow.enabled`, is on),
+or while any ticket it shows is in the workflow: one the user put in it, or
+one filed on a host whose defaults differ. Otherwise there is no Approved
+column, nothing offers to approve or request changes, and a ticket with an
+open pull request is under In Review.
 
 ## Images
 

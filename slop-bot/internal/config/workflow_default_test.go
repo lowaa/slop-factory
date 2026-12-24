@@ -116,3 +116,20 @@ func TestAReloadTurningTheWorkflowOnRederivesMaxLive(t *testing.T) {
 	_, err = set.Reload(on)
 	require.ErrorIs(t, err, ErrInvalidReload, "a max_live the file sets is kept, and checked")
 }
+
+// A repo's own default on brings the role pools into the slot total, and so
+// into the derived max_live and the autonomy budget, as the global one does.
+func TestARepoWorkflowDefaultCountsTheRolePools(t *testing.T) {
+	t.Parallel()
+	const pools = "concurrency: {max_active: 1, urgent: {max_active: 0}}\n"
+	off, err := parse(t, pools+"repos: [{name: quiet, path: /src/quiet, workflow: {enabled: false}}]\n")
+	require.NoError(t, err)
+	assert.Equal(t, 1, off.Slots())
+	on, err := parse(t, pools+"repos: [{name: trial, path: /src/trial, workflow: {enabled: true}}]\n")
+	require.NoError(t, err)
+	assert.Equal(t, 1+3*DefaultRoleMaxActive, on.Slots())
+	assert.Equal(t, on.Slots(), on.Concurrency.MaxLive)
+	r, err := off.Reload(on)
+	require.NoError(t, err, "a reload turning a repo's default on re-derives max_live")
+	assert.Equal(t, on.Slots(), r.Running.Concurrency.MaxLive)
+}

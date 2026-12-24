@@ -248,8 +248,9 @@ export type CreateTicketRequest = Message<"slopbot.web.v1.CreateTicketRequest"> 
 
   /**
    * For the user's ticket, explicitly put it in the team workflow (true) or
-   * keep it out (false). Omit for the workflow.enabled default. An agent's
-   * ticket follows the ticket it was filed from.
+   * keep it out (false). Omit for the default: the primary (first) repo's
+   * own, then workflow.enabled. An agent's ticket follows the ticket it was
+   * filed from.
    *
    * @generated from field: optional bool workflow = 12;
    */

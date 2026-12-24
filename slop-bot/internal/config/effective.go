@@ -115,7 +115,7 @@ func (e *effective) concurrency() {
 	live := fmt.Sprintf("%d × max_active", DefaultLivePerActive)
 	if c.derivedMaxLive() != DefaultLivePerActive*c.Concurrency.MaxActive {
 		live = "max_active + urgent.max_active"
-		if c.Workflow.Enabled {
+		if c.WorkflowDefaultsOn() {
 			live = "the slot total"
 		}
 	}

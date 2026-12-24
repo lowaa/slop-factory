@@ -92,7 +92,8 @@ message GetDashboardResponse {
   // then each repo's own.
   repeated GitHubCommentAuthors github_comment_authors = 24;
   // Whether new tickets the user files without an explicit workflow choice
-  // start in the team workflow, and where the value comes from. An agent's
+  // start in the team workflow, and where the value comes from, unless
+  // their primary repo has its own (Repository.workflow_default). An agent's
   // ticket follows the ticket it was filed from.
   WorkflowDefault workflow_default = 25;
 }

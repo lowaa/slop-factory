@@ -345,7 +345,8 @@ type GetDashboardResponse struct {
 	// then each repo's own.
 	GithubCommentAuthors []*GitHubCommentAuthors `protobuf:"bytes,24,rep,name=github_comment_authors,json=githubCommentAuthors,proto3" json:"github_comment_authors,omitempty"`
 	// Whether new tickets the user files without an explicit workflow choice
-	// start in the team workflow, and where the value comes from. An agent's
+	// start in the team workflow, and where the value comes from, unless
+	// their primary repo has its own (Repository.workflow_default). An agent's
 	// ticket follows the ticket it was filed from.
 	WorkflowDefault *WorkflowDefault `protobuf:"bytes,25,opt,name=workflow_default,json=workflowDefault,proto3" json:"workflow_default,omitempty"`
 	unknownFields   protoimpl.UnknownFields
