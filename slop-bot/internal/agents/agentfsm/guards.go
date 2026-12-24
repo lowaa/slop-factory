@@ -539,9 +539,14 @@ const (
 	settleInterrupted
 	settleFailed
 	settleBlocked
+	settleReviewPrompt
 	settleNudge
 	settleNudgedOut
 )
+
+// ReviewPromptLimit bounds the prompts a reviewer gets when it ends a turn
+// without recording a verdict for the open review.
+const ReviewPromptLimit = 2
 
 func classifySettle(c *agentCtx, ev Settle, in view) settleBranch {
 	switch {
@@ -579,7 +584,9 @@ func betweenTurns(c *agentCtx, ev Settle) settleBranch {
 		return settleFailed
 	case ev.Blockers:
 		return settleBlocked
-	case !c.Yielding && c.Nudges+1 > c.Policy.Nudges:
+	case !c.Yielding && ev.ReviewPrompt && ev.ReviewPrompts < ReviewPromptLimit:
+		return settleReviewPrompt
+	case !c.Yielding && (ev.ReviewPrompt || c.Nudges+1 > c.Policy.Nudges):
 		return settleNudgedOut
 	}
 	return settleNudge

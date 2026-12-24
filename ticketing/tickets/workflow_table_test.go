@@ -128,6 +128,7 @@ func applyCondition(t *testing.T, event, cond string, ctx *WorkflowCtx, who stri
 		}
 	}
 	delete(tok, "reason")
+	delete(tok, "review_prompt")
 	delete(tok, "head_matches")
 	delete(tok, "pr_new")
 	delete(tok, "not_worker")
@@ -175,6 +176,12 @@ func applyCondition(t *testing.T, event, cond string, ctx *WorkflowCtx, who stri
 		return ctx, closed("pr1")
 	case "pr_opened":
 		return ctx, WorkflowPROpened{WorkflowEventBase: base, PR: "pr2", Head: "h2"}
+	case "review_prompt":
+		agent := ident.AgentID("rev1")
+		if roleReviewer {
+			agent = "rev2"
+		}
+		return ctx, WorkflowReviewPrompt{WorkflowEventBase: base, Agent: agent, Count: 1}
 	case "appoint":
 		if roleLead {
 			return ctx, appoint(RoleLead, "lead2")
@@ -225,6 +232,8 @@ func eventForKind(chart WorkflowKind, kind WorkflowEventKind, who string) Workfl
 		return WorkflowPRClosed{WorkflowEventBase: base(who), PR: "pr1"}
 	case WorkflowEventPROpened:
 		return WorkflowPROpened{WorkflowEventBase: base(who), PR: "pr2", Head: "h2"}
+	case WorkflowEventReviewPrompt:
+		return WorkflowReviewPrompt{WorkflowEventBase: base(who), Agent: "rev1", Count: 1}
 	case WorkflowEventAppoint:
 		role := RoleDev
 		if chart == WorkflowEpic {
@@ -452,6 +461,10 @@ func conditionToken(tok string, c *WorkflowCtx, ev WorkflowEvent) bool {
 			return true
 		}
 		return commitsMatchTest(c, e.Reviewed)
+	case "review_prompt":
+		e, ok := ev.(WorkflowReviewPrompt)
+		return ok && e.Agent != "" && e.Count > 0 && c.Reviewer == e.Agent &&
+			(c.ReviewPromptAgent != e.Agent || e.Count > c.ReviewPrompts)
 	case "role_dev", "role_lead", "role_reviewer":
 		e, ok := ev.(WorkflowAppoint)
 		want := map[string]Role{"role_dev": RoleDev, "role_lead": RoleLead, "role_reviewer": RoleReviewer}[tok]
@@ -632,6 +645,10 @@ func breakScenario(tokName string, c *WorkflowCtx, ev WorkflowEvent) (*WorkflowC
 		c.Workers = append(c.Workers, e.Agent)
 	case "pr_new":
 		c.PRs = append(c.PRs, PullRequest{ID: "pr2", Head: "h2"})
+	case "review_prompt":
+		e := ev.(WorkflowReviewPrompt)
+		e.Count = 0
+		ev = e
 	case "approved_merge", "hand_merge", "approved_head_mismatch", "partial_merge", "approved":
 		return nil, nil
 	}

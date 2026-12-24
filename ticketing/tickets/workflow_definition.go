@@ -36,7 +36,7 @@ const workflowRoot Stage = "workflow"
 var allEventKinds = []WorkflowEventKind{
 	WorkflowEventStartWork, WorkflowEventSubmit, WorkflowEventReviewerStart, WorkflowEventApprove, WorkflowEventRequestChanges,
 	WorkflowEventMarkDone, WorkflowEventCancel, WorkflowEventReopen, WorkflowEventPRMerged, WorkflowEventPRHeadMoved, WorkflowEventPRClosed, WorkflowEventAppoint,
-	WorkflowEventPROpened,
+	WorkflowEventPROpened, WorkflowEventReviewPrompt,
 }
 
 // WorkflowDefinition builds the task or epic chart. The two charts share
@@ -131,6 +131,8 @@ func taskTransitions() []workflowTransition {
 	)
 	out = append(out, tr(StageDevWorking, WorkflowEventSubmit, StageInReview, gSubmit(WorkflowTask), aSubmitTask))
 	out = append(out,
+		stay(StageInReview, WorkflowEventReviewPrompt, gReviewPrompt(WorkflowTask), aReviewPrompt),
+		stay(StageReviewing, WorkflowEventReviewPrompt, gReviewPrompt(WorkflowTask), aReviewPrompt),
 		tr(StageInReview, WorkflowEventReviewerStart, StageReviewing, gReviewerStart, aReviewerStart),
 		tr(StageInReview, WorkflowEventApprove, StageApproved, gApprove(WorkflowTask, false), aApprove),
 		tr(StageInReview, WorkflowEventApprove, StageMerging, gApprove(WorkflowTask, true), aApprove),
@@ -278,6 +280,7 @@ var aSubmitTask = a("record submitted PRs", func(c *WorkflowCtx, ev WorkflowEven
 		c.addWorker(a)
 	}
 	c.clearApproval()
+	c.clearReviewPrompts()
 	if len(e.PRs) == 0 {
 		c.NoPR = true
 		c.NoPRReason = e.NoPRReason
@@ -387,6 +390,7 @@ func gApprove(kind WorkflowKind, merged bool) workflowGuard {
 
 var aApprove = a("record approved commits", func(c *WorkflowCtx, _ WorkflowEvent, _ workflowOut) {
 	c.clearApproval()
+	c.clearReviewPrompts()
 	if len(c.PRs) == 0 {
 		return
 	}
@@ -424,6 +428,7 @@ func gRequestChanges(kind WorkflowKind) workflowGuard {
 
 var aRequestChanges = a("clear approval for changes", func(c *WorkflowCtx, _ WorkflowEvent, _ workflowOut) {
 	c.clearApproval()
+	c.clearReviewPrompts()
 })
 
 func gPRHeadMoved(kind WorkflowKind) workflowGuard {
@@ -448,6 +453,7 @@ var aMoveHead = a("record new PR head", func(c *WorkflowCtx, ev WorkflowEvent, _
 	if i, found := c.findPR(e.PR); found {
 		c.PRs[i].Head = e.Head
 	}
+	c.clearReviewPrompts()
 })
 
 var aClearApproval = a("clear approval", func(c *WorkflowCtx, _ WorkflowEvent, _ workflowOut) {
@@ -474,6 +480,7 @@ var aClosePR = a("record closed PR", func(c *WorkflowCtx, ev WorkflowEvent, out 
 		c.PRs[i].Closed = true
 	}
 	c.clearApproval()
+	c.clearReviewPrompts()
 	out.Emit(EffectTellOwnerPRClosed)
 })
 
@@ -495,6 +502,32 @@ var aOpenPR = a("record opened PR", func(c *WorkflowCtx, ev WorkflowEvent, _ wor
 	e := ev.(WorkflowPROpened)
 	c.PRs = append(c.PRs, PullRequest{ID: e.PR, Head: e.Head})
 	c.clearApproval()
+	c.clearReviewPrompts()
+})
+
+func gReviewPrompt(kind WorkflowKind) workflowGuard {
+	return g("review prompt", func(c *WorkflowCtx, ev WorkflowEvent, in workflowView) bool {
+		if kind != WorkflowTask || !actorSystem(ev) {
+			return false
+		}
+		e, ok := ev.(WorkflowReviewPrompt)
+		if !ok || e.Agent == "" || e.Count <= 0 || !stageIn(in, StageInReview, StageReviewing) {
+			return false
+		}
+		if c.Reviewer == "" || c.Reviewer != e.Agent {
+			return false
+		}
+		return c.ReviewPromptAgent != e.Agent || e.Count > c.ReviewPrompts
+	})
+}
+
+var aReviewPrompt = a("record reviewer prompt", func(c *WorkflowCtx, ev WorkflowEvent, _ workflowOut) {
+	e := ev.(WorkflowReviewPrompt)
+	if c.ReviewPromptAgent != e.Agent {
+		c.clearReviewPrompts()
+		c.ReviewPromptAgent = e.Agent
+	}
+	c.ReviewPrompts = e.Count
 })
 
 func gPRMerged(kind WorkflowKind, all bool) workflowGuard {
@@ -649,6 +682,7 @@ var aReopen = a("start a new round", func(c *WorkflowCtx, _ WorkflowEvent, _ wor
 	c.Reviewer = ""
 	c.PRs = nil
 	c.clearApproval()
+	c.clearReviewPrompts()
 	c.NoPR = false
 	c.NoPRReason = ""
 	c.MergedWithoutReview = false
@@ -688,6 +722,9 @@ var aAppoint = a("record successor", func(c *WorkflowCtx, ev WorkflowEvent, _ wo
 		c.Dev = e.Agent
 		c.addWorker(e.Agent)
 	case RoleReviewer:
+		if c.Reviewer != e.Agent {
+			c.clearReviewPrompts()
+		}
 		c.Reviewer = e.Agent
 	}
 })

@@ -388,6 +388,8 @@ message WorkflowContext {
   bool no_pr = 10;
   bool merged_without_review = 11;
   repeated string open_children = 12;
+  int32 review_prompts = 13;
+  string review_prompt_agent = 14;
 }
 
 // WorkflowEvent is a plain form of tickets.WorkflowEvent: kind names the
@@ -406,6 +408,7 @@ message WorkflowEvent {
   string head = 11;
   string role = 12;
   string agent = 13;
+  int32 count = 14;
 }
 
 message WorkflowMessage {
