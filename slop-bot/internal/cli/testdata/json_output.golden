@@ -108,6 +108,12 @@ $ slop-bot status
       "source": "default"
     },
     {
+      "key": "web.voice",
+      "value": "",
+      "source": "default",
+      "note": "Console offers no voice"
+    },
+    {
       "key": "web.github_comment_authors",
       "value": "",
       "source": "default",
@@ -864,6 +870,12 @@ $ slop-bot status
       "key": "web.allow_direct_access",
       "value": "false",
       "source": "default"
+    },
+    {
+      "key": "web.voice",
+      "value": "",
+      "source": "default",
+      "note": "Console offers no voice"
     },
     {
       "key": "web.github_comment_authors",

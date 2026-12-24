@@ -287,6 +287,16 @@ describe("what is read aloud", () => {
     expect(b.state.notice).toContain("wasn’t read aloud");
   });
 
+  it("is a last word that came live, though one on the way to it was missed", async () => {
+    await b.enter();
+    await b.say("Go.");
+    b.chat.give({ kind: "status", status: "reconnecting" });
+    b.chat.update({ working: true, turn: "10" }, [reply("11", "10", "Looking.")]);
+    b.chat.give({ kind: "status", status: "live" });
+    b.chat.update({}, [reply("12", "10", "Done.")]);
+    expect(b.spoken).toEqual(["Done."]);
+  });
+
   it("waits for the user to finish talking", async () => {
     await b.enter();
     await b.say("Go.");

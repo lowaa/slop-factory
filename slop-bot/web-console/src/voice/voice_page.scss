@@ -71,6 +71,7 @@
   padding: var(--space-3);
   border-top: 1px solid var(--color-border);
   text-align: center;
+
   // A long question scrolls here, so that the conversation keeps some room.
   max-height: 75%;
   overflow: auto;
