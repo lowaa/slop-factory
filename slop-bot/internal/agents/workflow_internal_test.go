@@ -227,3 +227,11 @@ func (w *headsWorktrees) Scan(context.Context) ([]*worktree.Worktree, error) { r
 func (w *headsWorktrees) Publish(context.Context, ident.TicketID, *worktree.Worktree, bool) (*worktree.Published, error) {
 	return nil, nil
 }
+
+func TestDecideMessageIsEmptyWithoutATicketOrAKnownAction(t *testing.T) {
+	t.Parallel()
+	wf := &tickets.Workflow{Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic}}
+	assert.Nil(t, decideMessage("approve", "", nil, wf))
+	assert.Nil(t, decideMessage("approve", "", &tickets.Ticket{ID: "1"}, nil))
+	assert.Nil(t, decideMessage("something-else", "", &tickets.Ticket{ID: "1"}, wf))
+}
