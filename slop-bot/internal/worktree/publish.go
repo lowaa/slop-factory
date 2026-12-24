@@ -97,35 +97,11 @@ func (m *Manager) askRemote(ctx context.Context, op *repoOp, ticket ident.Ticket
 	if names.Prefix != "" {
 		specs = append(specs, "+refs/heads/"+names.Prefix+"*:refs/remotes/"+remote+"/"+names.Prefix+"*")
 	}
-	var outside []string
-	for _, b := range names.Recorded {
-		if !strings.HasPrefix(b, names.Prefix) || names.Prefix == "" {
-			outside = append(outside, b)
-		}
+	recorded, reasons, err := m.recordedSpecs(ctx, op, names)
+	if err != nil || len(reasons) > 0 {
+		return reasons, err
 	}
-	// A branch named in a refspec of its own that the remote lacks fails
-	// the fetch, so ask which it has, and forget those it hasn't.
-	if len(outside) > 0 {
-		out, err := m.git.Run(ctx, op.repo, append([]string{"ls-remote", "--heads", remote, "--"}, outside...)...)
-		if err != nil {
-			return refusal(ctx, Unpushed, "its remote couldn't be asked which branches it has", err)
-		}
-		have := map[string]bool{}
-		for line := range strings.Lines(out) {
-			if _, ref, ok := strings.Cut(strings.TrimSpace(line), "\t"); ok {
-				have[strings.TrimPrefix(ref, "refs/heads/")] = true
-			}
-		}
-		for _, b := range outside {
-			if have[b] {
-				specs = append(specs, "+refs/heads/"+b+":refs/remotes/"+remote+"/"+b)
-				continue
-			}
-			if _, err := m.git.Run(ctx, op.repo, "update-ref", "-d", "refs/remotes/"+remote+"/"+b); err != nil {
-				return nil, err
-			}
-		}
-	}
+	specs = append(specs, recorded...)
 	if len(specs) == 0 {
 		return nil, nil
 	}
@@ -134,6 +110,44 @@ func (m *Manager) askRemote(ctx context.Context, op *repoOp, ticket ident.Ticket
 		return refusal(ctx, Unpushed, "its remote couldn't be asked which branches it has", err)
 	}
 	return nil, nil
+}
+
+// recordedSpecs are the refspecs fetching the ticket's recorded branches
+// outside its prefix. A branch named in a refspec of its own that the remote
+// lacks fails the fetch, so the remote is asked which it has, and those it
+// hasn't are forgotten here, as a prune would.
+func (m *Manager) recordedSpecs(ctx context.Context, op *repoOp, names *Branches) ([]string, []Reason, error) {
+	var outside []string
+	for _, b := range names.Recorded {
+		if names.Prefix == "" || !strings.HasPrefix(b, names.Prefix) {
+			outside = append(outside, b)
+		}
+	}
+	if len(outside) == 0 {
+		return nil, nil, nil
+	}
+	out, err := m.git.Run(ctx, op.repo, append([]string{"ls-remote", "--heads", remote, "--"}, outside...)...)
+	if err != nil {
+		reasons, err := refusal(ctx, Unpushed, "its remote couldn't be asked which branches it has", err)
+		return nil, reasons, err
+	}
+	have := map[string]bool{}
+	for line := range strings.Lines(out) {
+		if _, ref, ok := strings.Cut(strings.TrimSpace(line), "\t"); ok {
+			have[strings.TrimPrefix(ref, "refs/heads/")] = true
+		}
+	}
+	var specs []string
+	for _, b := range outside {
+		if have[b] {
+			specs = append(specs, "+refs/heads/"+b+":refs/remotes/"+remote+"/"+b)
+			continue
+		}
+		if _, err := m.git.Run(ctx, op.repo, "update-ref", "-d", "refs/remotes/"+remote+"/"+b); err != nil {
+			return nil, nil, err
+		}
+	}
+	return specs, nil, nil
 }
 
 // submoduleWork prints the path of each submodule it is run in that has
