@@ -7,8 +7,8 @@ binary.
 
 It is being built. So far it loads its providers, can change them while it
 runs, carries a conversation's audio to and from a page, and says what matters
-of a reply. Console's voice controls, the engines that run on this machine
-(and the models for them) and the installed service come next.
+of a reply. Console's voice controls, and the engines that run on this machine
+(and the models for them), come next.
 
 ## Run it
 
@@ -21,13 +21,16 @@ slop-voice config reload   # applies an edited config to the running service
 slop-voice summarise < reply.md   # shows what would be said of a reply
 ```
 
+To keep it running, `slop-voice service install`:
+[docs/deployment.md](docs/deployment.md) has that, and where to run it.
+
 It listens on `127.0.0.1:7440` until you [let other devices in](#who-can-use-it).
 
 ## Configure it
 
 `~/.config/slop-voice/slop-voice-config.yaml` (under `$XDG_CONFIG_HOME` if
-that is set), or `--config`. An unknown key is an error, and every problem is
-reported at once.
+that is set), or `--config`, or `$SLOP_VOICE_CONFIG`. An unknown key is an
+error, and every problem is reported at once.
 
 ```yaml
 selected:
@@ -186,50 +189,9 @@ one a browser sends. Tailscale Serve can't add headers. `/healthz` and
 
 A browser gives a page the microphone only over HTTPS, or on the same machine.
 At `http://192.168.1.20:7842` you can listen but not talk, from a phone and
-from a computer alike. Tailscale Serve gives Console an HTTPS address that
-works for both, at home and away. To set it up on the machine that runs
-Console:
-
-1. Install [Tailscale](https://tailscale.com/download) on this machine and on
-   each device you will talk from, signed in to the same tailnet.
-2. In the admin console, under DNS, turn on MagicDNS and HTTPS certificates.
-   This publishes the machine's full name in the public certificate log.
-3. Let your own account manage Serve: `sudo tailscale set --operator=$USER`.
-4. Serve Console, and Slop Voice under the same address:
-
-   ```sh
-   tailscale serve --bg http://127.0.0.1:7842
-   tailscale serve --bg --set-path /slopvoice.v1.VoiceService \
-     http://127.0.0.1:7440/slopvoice.v1.VoiceService
-   ```
-
-   The path is there twice as Serve takes it off before passing a request on.
-5. `tailscale serve status` shows the address. Add it to `allowed_origins`
-   here, without a slash at the end, and restart. Console's own side is in
-   [slop-bot/docs/web.md](../slop-bot/docs/web.md#https-and-the-network-address-together).
-
-Both keep running after a reboot. `tailscale serve --https=443 off` stops them.
-Keep Funnel off: it would open them to the internet.
-
-**Straight over the Wi-Fi**, without Tailscale, set `listen: 0.0.0.0:7440` and
-list Console's Wi-Fi address. The two are then on different ports.
-
-| A page says | Look at |
-| --- | --- |
-| Voice can't be reached | whether the service runs and `listen` lets this device in; whether the page's address is in `allowed_origins`, as a browser doesn't tell a page why another address refused it |
-| Voice refused this page | the same list, the gateway's sign-in, or the secret |
-| The microphone needs a secure page | open the `https://` address |
-
-**To try it before Console has voice**, `e2e/phone.sh` serves a test page with
-tones for a speech model. After steps 1 to 3:
-
-```sh
-npm ci
-tailscale serve --bg --https=8443 http://127.0.0.1:7441
-slop-voice/e2e/phone.sh https://<machine>.<tailnet>.ts.net:8443
-```
-
-Open that address on the phone. Afterwards, `tailscale serve --https=8443 off`.
+from a computer alike. [docs/deployment.md](docs/deployment.md) gives Slop Voice
+an HTTPS address, on Console's machine or another, with no password or behind a
+gateway's sign-in.
 
 ## A conversation
 
@@ -427,5 +389,7 @@ tries every preset on a real model.
 needs no model, which only `cmd/slop-voice-test` has.
 
 `./test.sh` lints and tests; `./quality.sh` and `./scan.sh` are the other
-gates. `e2e/test.sh` drives the page in a browser. After a change to the
+gates. `e2e/test.sh` drives the page in a browser, and then runs
+`e2e/install/run.sh`, which installs the service under systemd in a container
+and calls it from there and from another. After a change to the
 schema, run `api/generate.sh`.

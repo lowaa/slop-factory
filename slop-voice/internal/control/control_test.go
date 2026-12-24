@@ -74,6 +74,19 @@ func TestReload(t *testing.T) {
 	assert.Equal(t, "config: bad", a.Error)
 }
 
+func TestAddress(t *testing.T) {
+	t.Parallel()
+	path := socket(t)
+	_, err := control.Address(t.Context(), path)
+	require.ErrorIs(t, err, control.ErrNotRunning)
+	s, err := control.Listen(t.Context(), &control.Options{Socket: path, Address: "192.0.2.1:7440", Logger: slog.New(slog.DiscardHandler)})
+	require.NoError(t, err)
+	defer func() { _ = s.Close() }()
+	at, err := control.Address(t.Context(), path)
+	require.NoError(t, err)
+	assert.Equal(t, "192.0.2.1:7440", at)
+}
+
 func TestOnlyTheOwnerCanReachIt(t *testing.T) {
 	t.Parallel()
 	path := socket(t)

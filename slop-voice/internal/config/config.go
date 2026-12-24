@@ -177,8 +177,15 @@ func parseLevel(s string) (slog.Level, error) {
 	return l, nil
 }
 
-// DefaultPath is where the config is unless told otherwise.
+// PathVariable names the environment variable that has the config's path. The
+// installed service is told its config this way.
+const PathVariable = "SLOP_VOICE_CONFIG"
+
+// DefaultPath is where the config is unless a flag says otherwise.
 func DefaultPath(lookup func(string) (string, bool), home string) string {
+	if path, ok := lookup(PathVariable); ok && path != "" {
+		return path
+	}
 	return filepath.Join(under(lookup, "XDG_CONFIG_HOME", filepath.Join(home, ".config")), FileName)
 }
 
