@@ -6,8 +6,9 @@ stored with the ticket (a workflow row in the ticketing database), so it
 works with local and GitHub ticketing and across machines sharing the
 ticketing service. `slop-bot/internal/teamflow` is the one place slop-bot
 asks whether a ticket is in the workflow and sends its changes to the chart.
-`workflow.enabled` (default off) decides whether new tickets start in the
-workflow; a ticket that already has a workflow row stays in it. With no
+`workflow.enabled` (default off) decides whether new tickets the user files start
+in the workflow; an agent's ticket follows the ticket it was filed from, and a
+ticket that already has a workflow row stays in it. With no
 workflow row, slop-bot keeps its single-agent briefing.
 
 An installation that has never used the workflow has no workflow rows and
@@ -138,18 +139,20 @@ waiting and is retried when the user resolves the discussion.
 - A task's dev and reviewer are recorded by the scheduler as successors; the
   worker set keeps every agent that worked the task (including a lead who
   took over its work) so none of them can review it. `workflow.enabled` off
-  stops new tickets starting in the workflow but does not rewrite existing
-  rows.
+  stops new tickets the user files starting in the workflow but does not rewrite
+  existing rows.
 - A blocked ticket stays unstarted — no agent is spawned for it and the
   workflow does not advance it — until its blockers are done.
 - Closing or reopening the GitHub issue for a workflow ticket is a chart event
   as the user: closing marks a nonterminal ticket done (or puts the issue back
   if the chart refuses), and reopening a finished ticket starts a new round.
 - The PR poll still sweeps workflow rows when `workflow.enabled` is off; the
-  flag stops new tickets entering the workflow, not existing ones finishing.
+  flag stops new tickets the user files entering the workflow, not existing ones
+  finishing.
 - A periodic backstop (`leadSweep`, every 10 minutes) nudges the live lead of
   each open epic with active tickets to check for anything stuck. It does not
-  wake a lead for closed epics with nothing active.
+  wake a lead for closed epics with nothing active, nor for lead-filed tickets
+  waiting for the user to accept them (autonomy off).
 - Reopening a workflow ticket is a user action and starts a new round,
   clearing approval, reviewer, PR and merge records while keeping history,
   the worker set and the ever-started flag. Cancelling or finishing stays so

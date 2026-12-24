@@ -42,12 +42,7 @@ func (d *Daemon) leadSweep() lifecycle.Component {
 	}
 }
 
-func (d *Daemon) sweepLeads(ctx context.Context) error {
-	if !d.live.Current().Workflow.Enabled {
-		return nil
-	}
-	return d.askLeads(ctx)
-}
+func (d *Daemon) sweepLeads(ctx context.Context) error { return d.askLeads(ctx) }
 
 func (d *Daemon) askLeads(ctx context.Context) error {
 	d.leadSweeps.Lock()
@@ -64,7 +59,12 @@ func (d *Daemon) askLeads(ctx context.Context) error {
 		if err != nil || et.Status.Terminal() {
 			continue
 		}
-		active := d.activeChildren(ctx, rows, epic.Ticket)
+		active, waiting := d.childWork(ctx, rows, epic.Ticket)
+		if len(active) == 0 && waiting {
+			// Lead-filed tickets waiting for the user to accept them are a
+			// deliberate wait: the lead already asked, so don't nudge it.
+			continue
+		}
 		lead, err := d.state.Agents.LiveForTicket(ctx, epic.Ticket)
 		if err != nil || lead == nil {
 			continue
@@ -81,9 +81,10 @@ func (d *Daemon) askLeads(ctx context.Context) error {
 	return ctx.Err()
 }
 
-// activeChildren lists a ticket's non-terminal task children under epic.
-func (d *Daemon) activeChildren(ctx context.Context, rows []*tickets.Workflow, epic ident.TicketID) []string {
-	var active []string
+// childWork lists a ticket's non-terminal task children under epic that are
+// active, and reports whether any are lead-filed tickets waiting for the user
+// to accept them (agent-filed and unassigned). Those wait deliberately.
+func (d *Daemon) childWork(ctx context.Context, rows []*tickets.Workflow, epic ident.TicketID) (active []string, waiting bool) {
 	for _, child := range rows {
 		if child.Ticket == epic || child.Ctx.Kind != tickets.WorkflowTask {
 			continue
@@ -100,8 +101,19 @@ func (d *Daemon) activeChildren(ctx context.Context, rows []*tickets.Workflow, e
 		if ct.Status.Terminal() {
 			continue
 		}
+		if ct.AgentCreated() && ct.AssigneeID == "" {
+			waiting = true
+			continue
+		}
 		active = append(active, fmt.Sprintf("#%s %s/%s", child.Ticket, ct.Status, child.Stage))
 	}
+	return active, waiting
+}
+
+// activeChildren lists a ticket's non-terminal task children under epic that
+// are active (not waiting for the user to accept them).
+func (d *Daemon) activeChildren(ctx context.Context, rows []*tickets.Workflow, epic ident.TicketID) []string {
+	active, _ := d.childWork(ctx, rows, epic)
 	return active
 }
 

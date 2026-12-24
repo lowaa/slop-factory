@@ -66,6 +66,11 @@ func (s *Service) CreateTicket(ctx context.Context, in *pb.CreateTicketRequest) 
 		for _, id := range in.BlockedOn {
 			nt.BlockedOn = append(nt.BlockedOn, ident.TicketID(id))
 		}
+		wf, err := s.Tickets.NewWorkflow(ctx, ident.UserPrincipal(), in.Workflow, "", "")
+		if err != nil {
+			return "", err
+		}
+		nt.Workflow = wf
 		t, err := s.Tickets.Create(ctx, ident.UserPrincipal(), nt, &ticketsvc.Filing{Assign: in.Assign})
 		if err != nil {
 			return "", err
@@ -156,6 +161,13 @@ func (s *Service) ChangeDeletionSafety(ctx context.Context, r *pb.ChangeDeletion
 	expected := &config.Setting{Key: v.GetKey(), Value: strconv.FormatBool(v.GetOn()), Source: config.Source(v.GetSource())}
 	err := s.Live.OverrideSwitch(ctx, ident.UserPrincipal(), expected, r.On)
 	return result(&pb.ChangeDeletionSafetyResponse{}, err)
+}
+
+func (s *Service) ChangeWorkflowDefault(ctx context.Context, r *pb.ChangeWorkflowDefaultRequest) (*pb.ChangeWorkflowDefaultResponse, error) {
+	v := r.Expected
+	expected := &config.Setting{Key: config.KeyWorkflowEnabled, Value: strconv.FormatBool(v.GetOn()), Source: config.Source(v.GetSource())}
+	err := s.Live.OverrideSwitch(ctx, ident.UserPrincipal(), expected, r.On)
+	return result(&pb.ChangeWorkflowDefaultResponse{}, err)
 }
 
 func (s *Service) PreviewShare(ctx context.Context, in *pb.PreviewShareRequest) (*pb.PreviewShareResponse, error) {

@@ -185,7 +185,7 @@ func TestLegacyWorkflowErrorAdvisesSafeSteps(t *testing.T) {
 		"slop-bot cordon",
 		"let in-flight tickets finish or cancel unwanted ones",
 		"copy state.db and tickets.db while stopped, then upgrade",
-		"restart as new epics at lead_intake",
+		"carry on outside the workflow",
 	} {
 		assert.Contains(t, msg, want)
 	}

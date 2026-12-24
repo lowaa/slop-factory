@@ -3,8 +3,11 @@ package agents
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
+
+	ticketapi "github.com/lowaa/slop-factory/ticketing/api"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 
@@ -19,37 +22,27 @@ import (
 // workflowFor returns the ticket's workflow row and current role, or nil
 // when the ticket is not in the workflow. A workflow row in ticketing is
 // what puts a ticket in the workflow, so an explicit workflow ticket uses
-// the chart even when the default is off. When the workflow is the default
-// for new tickets and an older ticket has no row yet, the row starts as a
-// lead-intake epic, as it did before the chart moved to ticketing.
+// the chart even when the default is off. A rowless ticket stays outside the
+// workflow even when the default is on: the default only applies to new
+// tickets, never converting one that already exists.
 func (m *Manager) workflowFor(ctx context.Context, rows *teamflow.Rows, t *tickets.Ticket) (*tickets.Workflow, string, error) {
 	if m.flow == nil {
 		return nil, "", nil
 	}
 	wf, err := m.flow.OfRows(ctx, rows, t.ID)
-	if err != nil {
+	if err != nil && !errors.Is(err, ticketapi.ErrUnsupported) {
 		return nil, "", err
 	}
-	if wf == nil && m.cfg().Workflow.Enabled {
+	if wf == nil && rows != nil {
 		// A route can have filed the row since the pass read its snapshot.
 		wf, err = m.flow.Of(ctx, t.ID)
-		if err != nil {
+		if err != nil && !errors.Is(err, ticketapi.ErrUnsupported) {
 			return nil, "", err
 		}
 		rows.Put(wf)
 	}
 	if wf == nil {
-		if !m.cfg().Workflow.Enabled {
-			return nil, "", nil
-		}
-		wf, err = m.flow.Ensure(ctx, &tickets.Workflow{
-			Ticket: t.ID, Stage: tickets.StageLeadIntake,
-			Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic},
-		})
-		if err != nil {
-			return nil, "", err
-		}
-		rows.Put(wf)
+		return nil, "", nil
 	}
 	return wf, teamflow.AgentRoleFor(wf), nil
 }

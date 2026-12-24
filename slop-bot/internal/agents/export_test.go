@@ -255,11 +255,6 @@ func (m *Manager) SpawningFenced() bool {
 // CheckWaitingReviews completes one poll, including any inbox writes.
 func (m *Manager) CheckWaitingReviews(ctx context.Context) { m.checkWaitingReviews(ctx) }
 
-// DeferRowlessForTest runs the rowless-ticket check on the caller's snapshot.
-func (m *Manager) DeferRowlessForTest(rows *teamflow.Rows, t *tickets.Ticket) bool {
-	return m.deferRowless(rows, t)
-}
-
 // ReadWorkflowRowsForTest reads one workflow row snapshot for a test.
 func (m *Manager) ReadWorkflowRowsForTest(ctx context.Context, includeFinished bool) *teamflow.Rows {
 	return m.readWorkflowRows(ctx, includeFinished)
