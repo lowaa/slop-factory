@@ -271,7 +271,7 @@ func TestSynthesisChangesMidConversation(t *testing.T) {
 	t.Parallel()
 	hear, first, second := speechtest.New(t), speechtest.New(t), speechtest.New(t)
 	first.Audio, second.Audio = []byte("11"), []byte("22")
-	r := provider.Registry{openaispeech.Name: openaispeech.Adapter()}
+	r := provider.Registry{openaispeech.Name: openaispeech.Adapter(&openaispeech.Options{})}
 	s := open(t, session.Options{})
 	for i, say := range []*speechtest.Server{first, second} {
 		set, err := (&provider.Builder{Registry: r}).Build(t.Context(), speechtest.Config(t, r, openaispeech.Name, hear, say), nil)

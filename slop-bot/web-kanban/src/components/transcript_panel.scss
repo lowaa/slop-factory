@@ -28,7 +28,7 @@
   }
 
   &--assistant {
-    border-left-color: #7a8ea8;
+    border-left-color: var(--transcript-aside-border);
   }
 
   &--usage {

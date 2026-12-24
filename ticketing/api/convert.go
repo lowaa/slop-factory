@@ -215,7 +215,7 @@ func EncodeNew(nt *tickets.NewTicket) *pb.CreateTicketRequest {
 	return &pb.CreateTicketRequest{
 		Title: nt.Title, Body: nt.Body, Status: string(nt.Status), Assignee: string(nt.Assignee), Agent: encodeSpec(&nt.Agent),
 		AutoMerge: nt.AutoMerge, Urgent: nt.Urgent, UrgentReason: nt.UrgentReason, Background: nt.Background,
-		Needs: nt.Needs, Repos: nt.Repos, BlockedOn: toStrings(nt.BlockedOn),
+		Needs: nt.Needs, Repos: nt.Repos, BlockedOn: toStrings(nt.BlockedOn), Workflow: EncodeWorkflow(nt.Workflow),
 	}
 }
 
@@ -223,7 +223,7 @@ func DecodeNew(r *pb.CreateTicketRequest) *tickets.NewTicket {
 	nt := &tickets.NewTicket{
 		Title: r.Title, Body: r.Body, Status: tickets.Status(r.Status), Assignee: tickets.UserID(r.Assignee),
 		AutoMerge: r.AutoMerge, Urgent: r.Urgent, UrgentReason: r.UrgentReason, Background: r.Background,
-		Needs: r.Needs, Repos: r.Repos, BlockedOn: fromStrings[ident.TicketID](r.BlockedOn),
+		Needs: r.Needs, Repos: r.Repos, BlockedOn: fromStrings[ident.TicketID](r.BlockedOn), Workflow: DecodeWorkflow(r.Workflow),
 	}
 	if spec := decodeSpec(r.Agent); spec != nil {
 		nt.Agent = *spec

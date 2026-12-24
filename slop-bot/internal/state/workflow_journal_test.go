@@ -3,6 +3,8 @@ package state_test
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
+	"path/filepath"
 	"testing"
 	"testing/fstest"
 
@@ -13,6 +15,7 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex"
 	"github.com/lowaa/slop-factory/ticketing/sqlitex/sqlitextest"
 )
 
@@ -132,4 +135,33 @@ func TestOpenNeedsAClockAndAUsablePath(t *testing.T) {
 	require.Error(t, err)
 	_, err = state.Open(ctx, &state.Options{Path: t.TempDir(), Clock: clock.Real{}})
 	require.Error(t, err)
+}
+
+func TestLegacyWorkflowTicketIDsBeforeMigrate(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "state.db")
+	db, err := sqlitex.Open(ctx, &sqlitex.Options{Path: path, Migrations: state.Migrations(), Logger: slog.New(slog.DiscardHandler)})
+	require.NoError(t, err)
+	require.NoError(t, db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		_, err := tx.NewRaw(`INSERT INTO workflow_tickets
+			(ticket_id, kind, role, stage, created_at, updated_at) VALUES
+			('1', 'epic', 'lead', 'lead_intake', 0, 0),
+			('2', 'epic', 'lead', 'done', 0, 0),
+			('3', 'epic', 'lead', 'cancelled', 0, 0)`).Exec(ctx)
+		return err
+	}))
+	require.NoError(t, db.Close())
+	ids, err := state.LegacyWorkflowTicketIDs(ctx, path)
+	require.NoError(t, err)
+	assert.Equal(t, []ident.TicketID{"1"}, ids)
+
+	ids, err = state.LegacyWorkflowTicketIDs(ctx, filepath.Join(t.TempDir(), "missing.db"))
+	require.NoError(t, err)
+	assert.Empty(t, ids)
+	_, err = state.LegacyWorkflowTicketIDs(ctx, t.TempDir())
+	require.Error(t, err)
+
+	assert.Contains(t, state.LegacyWorkflowError(2, "").Error(), "state.db")
+	assert.Contains(t, state.LegacyWorkflowError(1, "/x/state.db").Error(), "/x/state.db")
 }
