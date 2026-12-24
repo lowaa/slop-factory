@@ -9,68 +9,72 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/gitx"
 )
 
-// checkAttach refuses to attach a worktree to an existing branch that is
-// stale or that we cannot show is this ticket's current work. recorded says
-// the branch is the one a previous worktree for this ticket was on: that is
-// enough when the branch has no PR yet, but an open PR still has to agree
-// with the branch's tip so a branch left behind at an old head is not
-// checked out. Without recorded, only an open PR at the branch's own head
-// (or an ancestor of it, for unpushed commits on top) shows ownership;
-// anything else is refused rather than guessed.
-func (m *Manager) checkAttach(ctx context.Context, wt *Worktree, branch string, recorded bool) error {
+// checkUnrecordedBranch decides whether add may attach a worktree to an
+// existing branch when nothing recorded which branch the ticket was on.
+// A branch with no commits beyond the default branch is what a first
+// checkout that failed leaves behind, so it is safe to use. Otherwise only
+// an open PR on the branch shows it is the ticket's current work; the rest
+// are refused, saying whether the branch holds commits not on any remote.
+func (m *Manager) checkUnrecordedBranch(ctx context.Context, wt *Worktree, branch string) error {
+	base, err := m.base(ctx, wt.RepoPath)
+	if err != nil {
+		return err
+	}
+	tip, err := m.branchTip(ctx, wt.RepoPath, branch)
+	if err != nil {
+		return err
+	}
+	_, err = m.git.Run(ctx, wt.RepoPath, "merge-base", "--is-ancestor", tip, base)
+	if err == nil {
+		m.logger.Info("using the unsuccessful first checkout's branch", "ticket", wt.Ticket, "repo", wt.Repo, "branch", branch)
+		return nil
+	}
+	if !gitx.IsExit(err, 1) {
+		return fmt.Errorf("worktree: comparing branch %s with the default branch: %w", branch, err)
+	}
 	reviews, err := m.reviews.BranchReviews(ctx, wt.Repo, []string{branch})
 	if err != nil {
-		return fmt.Errorf("%w: branch %s already exists and whether its PR is stale couldn't be checked: %v; "+
-			"remove the branch if it is stale, or cut a new branch with NewBranch", ErrBroken, branch, err)
+		return m.refuseBranch(ctx, wt.RepoPath, branch,
+			fmt.Sprintf("branch %s already exists with commits beyond the default branch and its PR couldn't be checked: %v", branch, err))
 	}
 	rv := reviews[branch]
 	if rv == nil {
-		if recorded {
-			return nil
-		}
-		return fmt.Errorf("%w: branch %s already exists and has no PR to show it is ticket %s's current work; "+
-			"remove it if it is stale, or cut a new branch with NewBranch", ErrBroken, branch, wt.Ticket)
+		return m.refuseBranch(ctx, wt.RepoPath, branch,
+			fmt.Sprintf("branch %s already exists with commits beyond the default branch and has no open PR showing it is ticket %s's current work", branch, wt.Ticket))
 	}
 	if rv.State != forge.StateOpen {
-		return fmt.Errorf("%w: branch %s belongs to %s PR #%d (%s), not this ticket's current work; "+
-			"remove it if it is stale, or cut a new branch with NewBranch", ErrBroken, branch, rv.State, rv.Number, rv.URL)
+		return m.refuseBranch(ctx, wt.RepoPath, branch,
+			fmt.Sprintf("branch %s already exists with commits beyond the default branch and belongs to %s PR #%d (%s), not ticket %s's current work",
+				branch, rv.State, rv.Number, rv.URL, wt.Ticket))
 	}
-	return m.checkAtReviewHead(ctx, wt.RepoPath, branch, rv)
+	m.logger.Info("using the existing branch's open PR", "ticket", wt.Ticket, "repo", wt.Repo, "branch", branch, "pr", rv.Number)
+	return nil
 }
 
-// checkAtReviewHead checks the local branch still holds the head of its open
-// PR, allowing local commits on top of it, and refusing a branch behind or
-// diverged from the forge's head.
-func (m *Manager) checkAtReviewHead(ctx context.Context, repoPath, branch string, rv *forge.Review) error {
+func (m *Manager) branchTip(ctx context.Context, repoPath, branch string) (string, error) {
 	out, err := m.git.Run(ctx, repoPath, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch+"^{commit}")
 	if err != nil {
-		return fmt.Errorf("worktree: reading branch %s: %w", branch, err)
+		return "", fmt.Errorf("worktree: reading branch %s: %w", branch, err)
 	}
-	tip := strings.TrimSpace(out)
-	head := rv.Head
-	if head == "" || strings.Trim(head, "0123456789abcdef") != "" {
-		return fmt.Errorf("%w: branch %s has open PR #%d but its head %q can't be compared with the branch; "+
-			"refusing to check out a branch that may be stale", ErrBroken, branch, rv.Number, head)
-	}
-	if tip == head {
-		return nil
-	}
-	_, err = m.git.Run(ctx, repoPath, "rev-parse", "--verify", "--quiet", head+"^{commit}")
-	if gitx.IsExit(err, 1) {
-		return fmt.Errorf("%w: branch %s has open PR #%d at head %s, which this repo doesn't have; "+
-			"fetch it before recovering the worktree", ErrBroken, branch, rv.Number, head)
-	}
+	return strings.TrimSpace(out), nil
+}
+
+// refuseBranch builds a refusal that says whether the branch holds commits
+// that are not on any remote, so nobody deletes the only copy of the work.
+func (m *Manager) refuseBranch(ctx context.Context, repoPath, branch, reason string) error {
+	tip, err := m.branchTip(ctx, repoPath, branch)
 	if err != nil {
-		return fmt.Errorf("worktree: checking PR #%d head %s: %w", rv.Number, head, err)
+		return fmt.Errorf("%w: %s", ErrBranchRefused, reason)
 	}
-	_, err = m.git.Run(ctx, repoPath, "merge-base", "--is-ancestor", head, tip)
-	switch {
-	case err == nil:
-		return nil
-	case gitx.IsExit(err, 1):
-		return fmt.Errorf("%w: branch %s is behind or has diverged from open PR #%d head %s; "+
-			"delete the branch to start it again, or cut a new branch with NewBranch", ErrBroken, branch, rv.Number, head)
-	default:
-		return fmt.Errorf("worktree: comparing branch %s with PR #%d head %s: %w", branch, rv.Number, head, err)
+	n, err := m.unsaved(ctx, repoPath, tip)
+	if err != nil {
+		return fmt.Errorf("%w: %s; couldn't check whether %s has commits not on any remote: %v",
+			ErrBranchRefused, reason, branch, err)
 	}
+	if n > 0 {
+		return fmt.Errorf("%w: %s; branch %s has %d commit(s) not on any remote: save or push them before removing it",
+			ErrBranchRefused, reason, branch, n)
+	}
+	return fmt.Errorf("%w: %s; branch %s has no commits missing from remotes, so it can be removed if it is no longer needed",
+		ErrBranchRefused, reason, branch)
 }

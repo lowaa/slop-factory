@@ -45,6 +45,11 @@ var (
 	// .git link pointing nowhere, which it won't delete unseen: that one the
 	// user removes by hand.
 	ErrBroken = errors.New("worktree isn't a working git worktree")
+	// ErrBranchRefused is a branch Create/recover won't attach a worktree to:
+	// a recorded branch that is gone, or an unrecorded existing branch that
+	// isn't demonstrably the ticket's current work. Distinct from ErrBroken
+	// so the recovery hint for a broken worktree isn't given for a branch.
+	ErrBranchRefused = errors.New("worktree branch refused")
 	// ErrNoDefaultBranch is an origin/HEAD that points at a ref that's gone.
 	ErrNoDefaultBranch = errors.New("default branch not found")
 	// ErrUnsavedWork is an operation that would leave commits on no branch.
@@ -330,7 +335,7 @@ func (m *Manager) reAdd(ctx context.Context, op *repoOp, wt *Worktree, res *resu
 	} else {
 		if res.Branch == "" {
 			return nil, nil, fmt.Errorf("%w: the deleted worktree %s has no recorded branch; "+
-				"refusing to guess or fall back to %s", ErrBroken, wt.Path, BranchName(wt.Ticket, FirstBranch))
+				"refusing to guess or fall back to %s", ErrBranchRefused, wt.Path, BranchName(wt.Ticket, FirstBranch))
 		}
 		ok, existsErr := m.branchExists(ctx, wt.RepoPath, res.Branch)
 		if existsErr != nil {
@@ -338,8 +343,8 @@ func (m *Manager) reAdd(ctx context.Context, op *repoOp, wt *Worktree, res *resu
 		}
 		if !ok {
 			return nil, nil, fmt.Errorf("%w: the deleted worktree's recorded branch %s no longer exists; "+
-				"refusing to fall back to %s or another branch; recover %s (e.g. from origin) or remove its stale branches before trying again",
-				ErrBroken, res.Branch, BranchName(wt.Ticket, FirstBranch), res.Branch)
+				"refusing to fall back to %s or another branch; recover %s (e.g. from origin or the reflog) before trying again",
+				ErrBranchRefused, res.Branch, BranchName(wt.Ticket, FirstBranch), res.Branch)
 		}
 		got, made, err = m.add(ctx, op, wt, res.Branch, true)
 	}
@@ -364,8 +369,10 @@ func (m *Manager) add(ctx context.Context, op *repoOp, wt *Worktree, branch stri
 		return nil, nil, err
 	}
 	if ok {
-		if err = m.checkAttach(ctx, wt, branch, recorded); err != nil {
-			return nil, nil, err
+		if !recorded {
+			if err = m.checkUnrecordedBranch(ctx, wt, branch); err != nil {
+				return nil, nil, err
+			}
 		}
 		_, err = op.admin(ctx, addArgs(wt.Path, branch)...)
 	} else {

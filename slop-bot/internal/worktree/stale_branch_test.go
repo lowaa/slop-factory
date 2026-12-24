@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -59,8 +58,9 @@ func TestCreateRefusesAStaleDefaultBranchWhenNoWorktreeRemains(t *testing.T) {
 	f.run(wt.RepoPath, "worktree", "prune")
 
 	_, err := f.m.Create(context.Background(), "3", []string{"a"}, "a")
-	require.ErrorIs(t, err, ErrBroken)
+	require.ErrorIs(t, err, ErrBranchRefused)
 	assert.Contains(t, err.Error(), "slop-bot/t3/work")
+	assert.Contains(t, err.Error(), "not on any remote")
 	assert.NoDirExists(t, wt.Path)
 	assert.Equal(t, oldHead, f.run(wt.RepoPath, "rev-parse", "refs/heads/slop-bot/t3/work"))
 	assert.Equal(t, currentHead, f.run(wt.RepoPath, "rev-parse", "refs/heads/slop-bot/t2/part3b"),
@@ -76,10 +76,40 @@ func TestCreateRefusesAnExistingDefaultBranchWithNoPR(t *testing.T) {
 	f.run(wt.RepoPath, "worktree", "prune")
 
 	_, err := f.m.Create(context.Background(), "3", []string{"a"}, "a")
-	require.ErrorIs(t, err, ErrBroken)
+	require.ErrorIs(t, err, ErrBranchRefused)
 	assert.Contains(t, err.Error(), "slop-bot/t3/work")
+	assert.Contains(t, err.Error(), "not on any remote")
 	assert.NoDirExists(t, wt.Path)
 	assert.Equal(t, head, f.run(wt.RepoPath, "rev-parse", "refs/heads/slop-bot/t3/work"))
+}
+
+func TestCreateUsesAnUnrecordedBranchWithAnOpenPR(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "a")
+	wt := f.create("3", []string{"a"}, "a")[0]
+	head := f.commit(wt.Path, "pr", "work on its open PR")
+	f.review("slop-bot/t3/work", forge.StateOpen, head)
+	require.NoError(t, os.RemoveAll(wt.Path))
+	f.run(wt.RepoPath, "worktree", "prune")
+
+	got := f.create("3", []string{"a"}, "a")[0]
+	assert.Equal(t, "slop-bot/t3/work", got.Branch)
+	assert.Equal(t, head, f.run(got.Path, "rev-parse", "HEAD"))
+}
+
+func TestCreateRefusalSaysWhenAStaleBranchHasNoUnpushedCommits(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "a")
+	wt := f.create("3", []string{"a"}, "a")[0]
+	head := f.commit(wt.Path, "old", "old PR work")
+	f.run(wt.Path, "push", "-q", "origin", "slop-bot/t3/work")
+	f.review("slop-bot/t3/work", forge.StateMerged, head)
+	require.NoError(t, os.RemoveAll(wt.Path))
+	f.run(wt.RepoPath, "worktree", "prune")
+
+	_, err := f.m.Create(context.Background(), "3", []string{"a"}, "a")
+	require.ErrorIs(t, err, ErrBranchRefused)
+	assert.Contains(t, err.Error(), "no commits missing from remotes")
 }
 
 // The recorded branch was deleted while the worktree was missing: recovery
@@ -99,53 +129,12 @@ func TestRecoverRefusesWhenTheRecordedBranchIsGone(t *testing.T) {
 	f.run(wt.RepoPath, "update-ref", "-d", "refs/heads/slop-bot/t3/second")
 
 	_, err := f.m.Create(context.Background(), "3", []string{"a"}, "a")
-	require.ErrorIs(t, err, ErrBroken)
+	require.ErrorIs(t, err, ErrBranchRefused)
 	assert.Contains(t, err.Error(), "slop-bot/t3/second")
 	assert.NoDirExists(t, wt.Path)
 	assert.Equal(t, oldHead, f.run(wt.RepoPath, "rev-parse", "refs/heads/slop-bot/t3/work"),
 		"recovery did not fall back to the stale default branch")
 	assert.NotContains(t, f.run(wt.RepoPath, "worktree", "list"), wt.Path)
-}
-
-// An open PR whose head has moved on (or diverged) makes the local branch
-// stale, even when the deleted worktree's registration names it.
-func TestRecoverRefusesABranchBehindOrDivergedFromItsOpenPRHead(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		name string
-		head func(f *fixture, base, localHead, tree string) string
-	}{
-		{
-			name: "behind",
-			head: func(f *fixture, _, localHead, tree string) string {
-				return f.commitTree(tree, localHead, "newer PR head")
-			},
-		},
-		{
-			name: "diverged",
-			head: func(f *fixture, base, _, tree string) string {
-				return f.commitTree(tree, base, "other PR head")
-			},
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			f := newFixture(t, "a")
-			wt := f.create("3", []string{"a"}, "a")[0]
-			base := f.run(wt.Path, "rev-parse", "HEAD")
-			tree := f.run(wt.Path, "rev-parse", base+"^{tree}")
-			localHead := f.commit(wt.Path, "local", "local work")
-			f.review("slop-bot/t3/work", forge.StateOpen, tc.head(f, base, localHead, tree))
-			require.NoError(t, os.RemoveAll(wt.Path))
-
-			_, err := f.m.Create(context.Background(), "3", []string{"a"}, "a")
-			require.ErrorIs(t, err, ErrBroken)
-			assert.Contains(t, err.Error(), "slop-bot/t3/work")
-			assert.NoDirExists(t, wt.Path)
-			assert.Equal(t, localHead, f.run(wt.RepoPath, "rev-parse", "refs/heads/slop-bot/t3/work"),
-				"local commits are left alone")
-		})
-	}
 }
 
 // Commits on top of the open PR's head are unpushed current work, not
@@ -175,35 +164,9 @@ func TestCreateRefusesToAttachWhenTheBranchReviewCannotBeChecked(t *testing.T) {
 	f.forge.err = errors.New("gh: not signed in")
 
 	_, err := f.m.Create(context.Background(), "3", []string{"a"}, "a")
-	require.ErrorIs(t, err, ErrBroken)
+	require.ErrorIs(t, err, ErrBranchRefused)
 	assert.Contains(t, err.Error(), "gh: not signed in")
 	assert.NoDirExists(t, wt.Path)
-}
-
-func TestCreateRefusesToAttachWhenOpenPRHeadIsUnknown(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		name string
-		head string
-	}{
-		{name: "empty"},
-		{name: "not in repo", head: strings.Repeat("a", 40)},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			f := newFixture(t, "a")
-			wt := f.create("3", []string{"a"}, "a")[0]
-			f.commit(wt.Path, "old", "old work")
-			f.review("slop-bot/t3/work", forge.StateOpen, tc.head)
-			require.NoError(t, os.RemoveAll(wt.Path))
-			f.run(wt.RepoPath, "worktree", "prune")
-
-			_, err := f.m.Create(context.Background(), "3", []string{"a"}, "a")
-			require.ErrorIs(t, err, ErrBroken)
-			assert.Contains(t, err.Error(), "slop-bot/t3/work")
-			assert.NoDirExists(t, wt.Path)
-		})
-	}
 }
 
 func TestRecoverRefusesAResumeWithNoBranch(t *testing.T) {
@@ -215,13 +178,7 @@ func TestRecoverRefusesAResumeWithNoBranch(t *testing.T) {
 	require.NoError(t, os.WriteFile(f.m.resumePath("3", "a"), []byte("{}"), 0o600))
 
 	_, err := f.m.Create(context.Background(), "3", []string{"a"}, "a")
-	require.ErrorIs(t, err, ErrBroken)
+	require.ErrorIs(t, err, ErrBranchRefused)
 	assert.Contains(t, err.Error(), "no recorded branch")
 	assert.NoDirExists(t, wt.Path)
-}
-
-func (f *fixture) commitTree(tree, parent, msg string) string {
-	f.t.Helper()
-	return f.run(f.repos["a"], "-c", "user.name=test", "-c", "user.email=test@example.com",
-		"commit-tree", tree, "-p", parent, "-m", msg)
 }
