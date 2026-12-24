@@ -12,8 +12,15 @@ import {
 const OPEN_MS = 10_000;
 // How many of the server's heartbeats may go missing.
 const MISSED_BEATS = 4;
+// How much speech may wait here for the server. A page that froze hands over
+// all it missed at once, so being behind for a moment isn't a slow connection.
+const MAX_WAITING_SAMPLES = 10 * INPUT_RATE;
 
 type Ready = Extract<ServerMessage, { kind: "ready" }>;
+
+type Input = Extract<ClientMessage, { kind: "input_audio" | "end_of_input" | "discard_input" }>;
+
+const samplesOf = (input: Input) => input.kind === "input_audio" ? input.pcm.byteLength / 2 : 0;
 
 type Options = {
   transport: VoiceTransport;
@@ -39,6 +46,9 @@ export class Link {
   #silence: ReturnType<typeof setTimeout>;
   #sent = 0;
   #confirmed = 0;
+  // Input that the server has no room for yet, in order.
+  #waiting: Input[] = [];
+  #waitingSamples = 0;
 
   constructor(options: Options) {
     this.#options = options;
@@ -55,11 +65,26 @@ export class Link {
     if (!this.#done) this.#stream.send(message);
   }
 
-  sendAudio(pcm: Uint8Array<ArrayBuffer>) {
-    this.#sent += pcm.byteLength / 2;
-    this.send({ kind: "input_audio", pcm });
+  // sendInput keeps to what the server allows to be unconfirmed: the rest
+  // waits, and what ends an utterance waits behind it.
+  sendInput(input: Input) {
+    if (this.#done) return;
+    this.#waiting.push(input);
+    this.#waitingSamples += samplesOf(input);
+    this.#sendWaiting();
+    if (this.#waitingSamples > MAX_WAITING_SAMPLES) this.#end(new StreamError("failed", "The connection is too slow for voice."));
+  }
+
+  #sendWaiting() {
     const allowed = (this.#ready?.maxUnconfirmedInputMs ?? 0) * INPUT_RATE / 1000;
-    if (this.#sent - this.#confirmed > allowed) this.#end(new StreamError("failed", "The connection is too slow for voice."));
+    let next = this.#waiting[0];
+    while (next && this.#sent + samplesOf(next) - this.#confirmed <= allowed) {
+      this.#waiting.shift();
+      this.#waitingSamples -= samplesOf(next);
+      this.#sent += samplesOf(next);
+      this.send(next);
+      next = this.#waiting[0];
+    }
   }
 
   // Leaves the stream in order, once nothing more is wanted from it.
@@ -113,6 +138,7 @@ export class Link {
         break;
       case "input_progress":
         this.#confirmed = message.receivedSamples;
+        this.#sendWaiting();
         break;
       default:
         this.#options.onMessage(this, message);

@@ -51,12 +51,17 @@ class VoiceTab {
     assert.equal(await this.microphones(), 1);
   }
 
+  // Resolves once this much speech has gone out since the press.
+  sentSeconds(seconds: number) {
+    return eventually(async () => this.sent > seconds * 32_000, true);
+  }
+
   // Half a second, which is long enough to be taken for speech.
   async utter() {
     await this.hold();
     // Looked at in every frame, as Chromium's microphone only beeps.
     await this.page.waitForFunction(() => Number(document.querySelector("[role=meter]")?.getAttribute("aria-valuenow")) > 0);
-    await eventually(async () => this.sent > 16_000, true);
+    await this.sentSeconds(0.5);
     await this.page.mouse.up();
     assert.equal(await this.microphones(), 0);
   }
@@ -205,6 +210,21 @@ async function back(desk: Desk) {
   assert.equal(tab.spoken.length, 4);
 }
 
+// A phone that is busy for longer than the server lets speech go unconfirmed.
+async function frozen({ page, tab, voice }: Desk) {
+  await voice.stop();
+  await voice.start(["While it was frozen."]);
+  await tab.talk.waitFor();
+  await tab.hold();
+  await page.evaluate(() => {
+    const end = performance.now() + 3000;
+    while (performance.now() < end) { /* nothing else runs */ }
+  });
+  await tab.sentSeconds(3);
+  await page.mouse.up();
+  await eventually(async () => tab.spoken.at(-1), "echo:While it was frozen.");
+}
+
 async function reloaded({ page, tab, chat }: Desk) {
   await page.reload();
   await tab.says("echo:After the loss.");
@@ -232,6 +252,7 @@ const steps: [string, (desk: Desk) => Promise<void>][] = [
   ["comes back without a reload, for the next press", back],
   ["reads out nothing old after a reload, on the same conversation", reloaded],
   ["opens the conversation last used when none is named", lastUsed],
+  ["keeps what was said while the page was frozen", frozen],
 ];
 
 await scenario("a spoken turn on the Voice page of a phone", async (t, box) => {

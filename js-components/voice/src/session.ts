@@ -105,14 +105,14 @@ export class VoiceSession {
     if (this.#options.mode !== "push_to_talk") {
       this.#open = true;
       this.#recent.add(samples);
-      this.#current.sendAudio(toBytes(samples));
+      this.#current.sendInput({ kind: "input_audio", pcm: toBytes(samples) });
       return;
     }
     if (this.#speaking === "no") {
       this.#speaking = "yes";
       this.#utterances++;
     }
-    this.#current.sendAudio(toBytes(samples));
+    this.#current.sendInput({ kind: "input_audio", pcm: toBytes(samples) });
   }
 
   // endInput says that the microphone is off: what was being said is
@@ -121,14 +121,14 @@ export class VoiceSession {
     if (this.#open) {
       this.#close();
       this.#ending = this.#options.mode === "dictation" && this.#current !== undefined;
-      this.#current?.send({ kind: "end_of_input" });
+      this.#current?.sendInput({ kind: "end_of_input" });
       return undefined;
     }
     const was = this.#speaking;
     this.#speaking = "no";
     if (was === "no" || !this.#current) return undefined;
     // Of one cut short too: the server ignores the rest of it until this.
-    this.#current.send({ kind: "end_of_input" });
+    this.#current.sendInput({ kind: "end_of_input" });
     if (was === "yes") this.#awaited.set(this.#utterances, this.#current);
     this.#maybeSwitch();
     return was === "yes" ? this.#utterances : undefined;
@@ -148,7 +148,7 @@ export class VoiceSession {
       this.#dropped.add(this.#utterances);
     }
     this.#speaking = "no";
-    this.#current?.send({ kind: "discard_input" });
+    this.#current?.sendInput({ kind: "discard_input" });
     this.#maybeSwitch();
   }
 
@@ -216,9 +216,9 @@ export class VoiceSession {
     next.before = this.#utterances;
     this.#renewal = setTimeout(() => this.#openNext("renewal"), next.renewAfterMs);
     if (this.#open) {
-      old?.send({ kind: "discard_input" });
+      old?.sendInput({ kind: "discard_input" });
       const recent = this.#recent.samples();
-      if (recent.length) next.sendAudio(toBytes(recent));
+      if (recent.length) next.sendInput({ kind: "input_audio", pcm: toBytes(recent) });
     }
     if (old) {
       this.#draining.add(old);
