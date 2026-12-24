@@ -34,8 +34,10 @@ func TestCreateKeepsTheRecordedBranchWithAStaleDefaultNameTaken(t *testing.T) {
 	assert.Equal(t, "slop-bot/t2/part3b", again.Branch)
 	assert.FileExists(t, filepath.Join(wt.Path, "scratch"), "reuse must not discard uncommitted work")
 
+	f.forge.asked = nil
 	require.NoError(t, os.RemoveAll(wt.Path))
 	recovered := f.create("3", []string{"a"}, "a")[0]
+	assert.Empty(t, f.forge.asked, "recovering a recorded branch must not ask the forge")
 	assert.Equal(t, "slop-bot/t2/part3b", recovered.Branch)
 	assert.Equal(t, "slop-bot/t2/part3b", f.run(recovered.Path, "branch", "--show-current"))
 	assert.Equal(t, currentHead, f.run(recovered.Path, "rev-parse", "HEAD"))
@@ -65,6 +67,23 @@ func TestCreateRefusesAStaleDefaultBranchWhenNoWorktreeRemains(t *testing.T) {
 	assert.Equal(t, oldHead, f.run(wt.RepoPath, "rev-parse", "refs/heads/slop-bot/t3/work"))
 	assert.Equal(t, currentHead, f.run(wt.RepoPath, "rev-parse", "refs/heads/slop-bot/t2/part3b"),
 		"the ticket's real branch and its commits survive")
+}
+
+func TestCreateRefusesAStaleBranchMergedIntoTheDefaultBranch(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "a")
+	wt := f.create("3", []string{"a"}, "a")[0]
+	oldHead := f.commit(wt.Path, "old", "old PR work")
+	f.review("slop-bot/t3/work", forge.StateMerged, oldHead)
+	f.run(f.repos["a"], "merge", "--no-ff", "-q", "-m", "Merge PR #97", "slop-bot/t3/work")
+	f.run(f.repos["a"], "push", "-q", "origin", "main")
+	require.NoError(t, os.RemoveAll(wt.Path))
+	f.run(wt.RepoPath, "worktree", "prune")
+
+	_, err := f.m.Create(context.Background(), "3", []string{"a"}, "a")
+	require.ErrorIs(t, err, ErrBranchRefused)
+	assert.Contains(t, err.Error(), "slop-bot/t3/work")
+	assert.NoDirExists(t, wt.Path)
 }
 
 func TestCreateRefusesAnExistingDefaultBranchWithNoPR(t *testing.T) {

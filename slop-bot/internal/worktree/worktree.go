@@ -335,7 +335,8 @@ func (m *Manager) reAdd(ctx context.Context, op *repoOp, wt *Worktree, res *resu
 	} else {
 		if res.Branch == "" {
 			return nil, nil, fmt.Errorf("%w: the deleted worktree %s has no recorded branch; "+
-				"refusing to guess or fall back to %s", ErrBranchRefused, wt.Path, BranchName(wt.Ticket, FirstBranch))
+				"refusing to guess or fall back to %s; remove %s to start fresh",
+				ErrBranchRefused, wt.Path, BranchName(wt.Ticket, FirstBranch), m.resumePath(wt.Ticket, wt.Repo))
 		}
 		ok, existsErr := m.branchExists(ctx, wt.RepoPath, res.Branch)
 		if existsErr != nil {
@@ -343,8 +344,9 @@ func (m *Manager) reAdd(ctx context.Context, op *repoOp, wt *Worktree, res *resu
 		}
 		if !ok {
 			return nil, nil, fmt.Errorf("%w: the deleted worktree's recorded branch %s no longer exists; "+
-				"refusing to fall back to %s or another branch; recover %s (e.g. from origin or the reflog) before trying again",
-				ErrBranchRefused, res.Branch, BranchName(wt.Ticket, FirstBranch), res.Branch)
+				"refusing to fall back to %s or another branch; recover %s (e.g. from origin or the reflog) before trying again, "+
+				"or remove %s to start fresh",
+				ErrBranchRefused, res.Branch, BranchName(wt.Ticket, FirstBranch), res.Branch, m.resumePath(wt.Ticket, wt.Repo))
 		}
 		got, made, err = m.add(ctx, op, wt, res.Branch, true)
 	}
@@ -376,11 +378,13 @@ func (m *Manager) add(ctx context.Context, op *repoOp, wt *Worktree, branch stri
 		}
 		_, err = op.admin(ctx, addArgs(wt.Path, branch)...)
 	} else {
-		base := start
-		if base == "" {
-			if base, err = m.base(ctx, wt.RepoPath); err != nil {
-				return nil, nil, err
-			}
+		if recorded {
+			return nil, nil, fmt.Errorf("%w: the worktree's recorded branch %s no longer exists; refusing to recreate it",
+				ErrBranchRefused, branch)
+		}
+		var base string
+		if base, err = m.base(ctx, wt.RepoPath); err != nil {
+			return nil, nil, err
 		}
 		// --no-track: an upstream of origin/main would make the agent's
 		// plain `git push` aim at main.

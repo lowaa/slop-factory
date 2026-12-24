@@ -24,30 +24,47 @@ func (m *Manager) checkUnrecordedBranch(ctx context.Context, wt *Worktree, branc
 	if err != nil {
 		return err
 	}
-	_, err = m.git.Run(ctx, wt.RepoPath, "merge-base", "--is-ancestor", tip, base)
-	if err == nil {
+	if tip == base {
 		m.logger.Info("using the unsuccessful first checkout's branch", "ticket", wt.Ticket, "repo", wt.Repo, "branch", branch)
 		return nil
 	}
-	if !gitx.IsExit(err, 1) {
+	_, err = m.git.Run(ctx, wt.RepoPath, "merge-base", "--is-ancestor", tip, base)
+	inDefault := err == nil
+	if err != nil && !gitx.IsExit(err, 1) {
 		return fmt.Errorf("worktree: comparing branch %s with the default branch: %w", branch, err)
 	}
 	reviews, err := m.reviews.BranchReviews(ctx, wt.Repo, []string{branch})
+	if !inDefault {
+		if err != nil {
+			return m.refuseBranch(ctx, wt.RepoPath, branch,
+				fmt.Sprintf("branch %s already exists with commits beyond the default branch and its PR couldn't be checked: %v", branch, err))
+		}
+		rv := reviews[branch]
+		if rv == nil {
+			return m.refuseBranch(ctx, wt.RepoPath, branch,
+				fmt.Sprintf("branch %s already exists with commits beyond the default branch and has no open PR showing it is ticket %s's current work", branch, wt.Ticket))
+		}
+		if rv.State != forge.StateOpen {
+			return m.refuseBranch(ctx, wt.RepoPath, branch,
+				fmt.Sprintf("branch %s already exists with commits beyond the default branch and belongs to %s PR #%d (%s), not ticket %s's current work",
+					branch, rv.State, rv.Number, rv.URL, wt.Ticket))
+		}
+		m.logger.Info("using the existing branch's open PR", "ticket", wt.Ticket, "repo", wt.Repo, "branch", branch, "pr", rv.Number)
+		return nil
+	}
+	// The branch has no commits beyond the default branch, but its tip is
+	// older: either a failed first checkout before default moved, or an old
+	// branch whose PR landed. A merged/closed PR means the latter.
 	if err != nil {
 		return m.refuseBranch(ctx, wt.RepoPath, branch,
-			fmt.Sprintf("branch %s already exists with commits beyond the default branch and its PR couldn't be checked: %v", branch, err))
+			fmt.Sprintf("branch %s is behind the default branch and whether it has a merged or closed PR couldn't be checked: %v", branch, err))
 	}
-	rv := reviews[branch]
-	if rv == nil {
+	if rv := reviews[branch]; rv != nil && rv.State != forge.StateOpen {
 		return m.refuseBranch(ctx, wt.RepoPath, branch,
-			fmt.Sprintf("branch %s already exists with commits beyond the default branch and has no open PR showing it is ticket %s's current work", branch, wt.Ticket))
-	}
-	if rv.State != forge.StateOpen {
-		return m.refuseBranch(ctx, wt.RepoPath, branch,
-			fmt.Sprintf("branch %s already exists with commits beyond the default branch and belongs to %s PR #%d (%s), not ticket %s's current work",
+			fmt.Sprintf("branch %s is behind the default branch and belongs to %s PR #%d (%s), not ticket %s's current work",
 				branch, rv.State, rv.Number, rv.URL, wt.Ticket))
 	}
-	m.logger.Info("using the existing branch's open PR", "ticket", wt.Ticket, "repo", wt.Repo, "branch", branch, "pr", rv.Number)
+	m.logger.Info("using a branch with no commits beyond the default branch", "ticket", wt.Ticket, "repo", wt.Repo, "branch", branch)
 	return nil
 }
 
@@ -72,7 +89,7 @@ func (m *Manager) refuseBranch(ctx context.Context, repoPath, branch, reason str
 			ErrBranchRefused, reason, branch, err)
 	}
 	if n > 0 {
-		return fmt.Errorf("%w: %s; branch %s has %d commit(s) not on any remote: save or push them before removing it",
+		return fmt.Errorf("%w: %s; branch %s has %d commit(s) not on any remote: check whether that work has landed, or save or push it, before removing the branch",
 			ErrBranchRefused, reason, branch, n)
 	}
 	return fmt.Errorf("%w: %s; branch %s has no commits missing from remotes, so it can be removed if it is no longer needed",
