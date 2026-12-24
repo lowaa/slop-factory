@@ -16,6 +16,6 @@ go slop-voice
 go ticketing
 oxlint js-components
 oxlint slop-bot/web-console
-oxlint slop-bot/web
+oxlint slop-bot/web-kanban
 oxlint slop-voice/e2e
 ruff slop-voice

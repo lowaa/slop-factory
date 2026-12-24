@@ -8,7 +8,7 @@ locking of title/body when a ticket is linked to a GitHub issue.
 
 ```sh
 npm ci                  # once, at the repo root: the UI is one of its npm workspaces
-cd slop-bot/web
+cd slop-bot/web-kanban
 npm run dev             # Vite on 127.0.0.1:5173, proxies the daemon's calls to 127.0.0.1:8787
 ```
 
@@ -51,10 +51,10 @@ a website can point a name of its own at your machine.
 Production build:
 
 ```sh
-npm run build           # writes slop-bot/web/dist
+npm run build           # writes slop-bot/web-kanban/dist
 ```
 
-Point the daemon's `web.ui_dir` at `slop-bot/web/dist` and it serves the UI
+Point the daemon's `web.ui_dir` at `slop-bot/web-kanban/dist` and it serves the UI
 on its own origin (same port as `/api` and `/hooks/github`).
 
 ## With the team workflow off

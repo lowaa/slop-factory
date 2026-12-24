@@ -8,7 +8,7 @@
 #   dev.sh daemon           build + run daemon; rebuild/restart on Go changes (entr)
 #   dev.sh web              kanban UI with hot reload on 127.0.0.1:5173, for the running
 #                           daemon; SLOP_WEB_NETWORK=1 opens it to phones and other
-#                           computers on your network (web/README.md)
+#                           computers on your network (web-kanban/README.md)
 #   dev.sh build            build the dev binary only
 #   dev.sh up               start external services in dev/compose.yaml (if any)
 #   dev.sh down             stop them
@@ -85,7 +85,7 @@ workflow:
 web:
   enabled: true
   listen: 127.0.0.1:8787
-  ui_dir: ${ROOT}/web/dist
+  ui_dir: ${ROOT}/web-kanban/dist
   token: ""
 EOF
   echo "dev.sh: wrote ${CONFIG_FILE}" >&2
@@ -184,7 +184,7 @@ cmd_daemon() {
 cmd_web() {
   # The UI is one of the repo root's npm workspaces.
   [[ -d "${ROOT}/../node_modules" ]] || (cd "${ROOT}/.." && npm ci --ignore-scripts --no-audit --no-fund)
-  cd "${ROOT}/web"
+  cd "${ROOT}/web-kanban"
   exec npm run dev -- "$@"
 }
 
