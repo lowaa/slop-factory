@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"log/slog"
 	"net"
@@ -26,6 +27,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-voice/internal/control"
 	"github.com/lowaa/slop-factory/slop-voice/internal/devices"
 	"github.com/lowaa/slop-factory/slop-voice/internal/kokoro"
+	"github.com/lowaa/slop-factory/slop-voice/internal/manage"
 	"github.com/lowaa/slop-factory/slop-voice/internal/models"
 	"github.com/lowaa/slop-factory/slop-voice/internal/onnx"
 	"github.com/lowaa/slop-factory/slop-voice/internal/openaispeech"
@@ -62,6 +64,7 @@ type app struct {
 	registry                         provider.Registry
 	catalogue                        *config.Catalogue
 	store                            *models.Store
+	models                           *manage.Models
 	cards                            *devices.Finder
 	prepare                          voiceapi.Preparer
 	limits                           *voiceapi.Limits
@@ -105,6 +108,7 @@ func New(o *Options) *cobra.Command {
 		prepare:   o.Prepare, limits: o.Limits, pages: o.Pages,
 	}
 	a.store = models.New(&models.Options{Dir: a.modelsDir})
+	a.models = manage.NewModels(&manage.Options{Settings: a.settings, Store: a.store})
 	if a.answerIn == 0 {
 		a.answerIn = 10 * time.Second
 	}
@@ -143,6 +147,16 @@ func (a *app) load() (*config.Config, error) {
 		cfg.Listen = a.listen
 	}
 	return cfg, nil
+}
+
+// settings is the configuration, or an empty one before there is any: a
+// model may well be installed first.
+func (a *app) settings() (*config.Config, error) {
+	cfg, err := a.load()
+	if errors.Is(err, fs.ErrNotExist) {
+		return config.Parse(nil, a.source())
+	}
+	return cfg, err
 }
 
 func (a *app) serve() *cobra.Command {
