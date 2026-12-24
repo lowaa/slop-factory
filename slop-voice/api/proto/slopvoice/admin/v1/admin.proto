@@ -16,7 +16,7 @@ option go_package = "github.com/lowaa/slop-factory/slop-voice/api/gen/slopvoice/
 // AdminService needs the admin key on every call. None of its methods may be
 // called with GET, or be served without that check.
 service AdminService {
-  // GetHealth is how each kind of provider is doing now.
+  // GetHealth is how each provider in use is doing now.
   rpc GetHealth(GetHealthRequest) returns (GetHealthResponse);
   // GetConfiguration is what the service runs with, which the file may no
   // longer say.
@@ -65,14 +65,17 @@ message GetHealthRequest {}
 message GetHealthResponse {
   // Whether voice can be used, as in slopvoice.v1.GetReadinessResponse.
   bool ready = 1;
-  // One for each kind.
+  // One for each profile that is selected or offered, a kind's selected one
+  // first, and one for each kind that is off.
   repeated ProviderHealth providers = 2;
 }
 
 message ProviderHealth {
   slopvoice.v1.Component component = 1;
-  // The selected profile's name. Blank for a kind that is off.
+  // Blank for a kind that is off.
   string profile = 2;
+  // Otherwise it is only offered, and doesn't count for ready.
+  bool selected = 3;
 }
 
 message GetConfigurationRequest {}
@@ -111,14 +114,19 @@ message Configuration {
   // One for each kind.
   repeated KindSettings kinds = 2;
   int32 vocabulary_count = 3;
+  // How a new conversation is spoken. Its options.names is never set.
+  slopvoice.v1.SpokenDefaults defaults = 4;
 }
 
 message KindSettings {
   // As in slopvoice.v1.Component.
   string kind = 1;
-  // The name of the profile in use. Blank for off.
+  // The profile of a conversation that hasn't chosen. Blank for off.
   string selected = 2;
+  // All that there are, in use or not.
   repeated Profile profiles = 3;
+  // The profiles that a conversation may choose instead.
+  repeated string offered = 4;
 }
 
 message Profile {
@@ -145,7 +153,9 @@ message Destination {
   // It leaves the machine that Slop Voice runs on. Say so wherever the
   // profile is shown.
   bool off_host = 1;
-  // The endpoint's host and port alone. Blank for a model run here.
+  // The endpoint's host and port alone. Blank for a model run here. With
+  // off_host it can still be this machine, if what answers there passes the
+  // data on.
   string host = 2;
 }
 
@@ -202,8 +212,8 @@ message Model {
   // What it can run on: cpu, gpu.
   repeated string devices = 8;
   repeated string voices = 9;
-  // Profiles that the file, as it is now, selects and that use the model. It
-  // can't be removed while there are any.
+  // Profiles that the file, as it is now, selects or offers and that use the
+  // model. It can't be removed while there are any.
   repeated ProfileRef selected_by = 10;
 }
 
@@ -362,27 +372,28 @@ message ModelOutcome {
   bool old_version_left = 5;
 }
 
-enum KindChange {
-  KIND_CHANGE_UNSPECIFIED = 0;
+enum ProfileChange {
+  PROFILE_CHANGE_UNSPECIFIED = 0;
   // New or changed, and loaded.
-  KIND_CHANGE_LOADED = 1;
+  PROFILE_CHANGE_LOADED = 1;
   // The same provider goes on.
-  KIND_CHANGE_KEPT = 2;
-  // No profile is selected.
-  KIND_CHANGE_OFF = 3;
+  PROFILE_CHANGE_KEPT = 2;
+  // The kind has no profile selected.
+  PROFILE_CHANGE_OFF = 3;
 }
 
 message ReloadResult {
-  // One for each kind.
-  repeated AppliedKind kinds = 1;
+  // One for each profile that is selected or offered, and one for each kind
+  // that is off.
+  repeated AppliedProfile profiles = 1;
   // As in CheckConfigurationResponse.
   repeated string needs_restart = 2;
 }
 
-message AppliedKind {
+message AppliedProfile {
   // As in slopvoice.v1.Component.
   string kind = 1;
-  KindChange change = 2;
+  ProfileChange change = 2;
   // Blank for OFF.
   string profile = 3;
   // For KEPT, why the provider isn't ready at the moment, if it isn't: as in

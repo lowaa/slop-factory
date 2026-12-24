@@ -13,7 +13,7 @@ import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobu
 import { enumDesc, fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
-import type { Component } from "../../v1/voice_pb.ts";
+import type { Component, SpokenDefaults } from "../../v1/voice_pb.ts";
 import { file_slopvoice_v1_voice } from "../../v1/voice_pb.ts";
 import type { Message, UnknownEnum } from "@bufbuild/protobuf";
 
@@ -21,7 +21,7 @@ import type { Message, UnknownEnum } from "@bufbuild/protobuf";
  * Describes the file slopvoice/admin/v1/admin.proto.
  */
 export const file_slopvoice_admin_v1_admin: GenFile = /*@__PURE__*/
-  fileDesc("Ch5zbG9wdm9pY2UvYWRtaW4vdjEvYWRtaW4ucHJvdG8SEnNsb3B2b2ljZS5hZG1pbi52MSIoCgpQcm9maWxlUmVmEgwKBGtpbmQYASABKAkSDAoEbmFtZRgCIAEoCSISChBHZXRIZWFsdGhSZXF1ZXN0IlkKEUdldEhlYWx0aFJlc3BvbnNlEg0KBXJlYWR5GAEgASgIEjUKCXByb3ZpZGVycxgCIAMoCzIiLnNsb3B2b2ljZS5hZG1pbi52MS5Qcm92aWRlckhlYWx0aCJNCg5Qcm92aWRlckhlYWx0aBIqCgljb21wb25lbnQYASABKAsyFy5zbG9wdm9pY2UudjEuQ29tcG9uZW50Eg8KB3Byb2ZpbGUYAiABKAkiGQoXR2V0Q29uZmlndXJhdGlvblJlcXVlc3QiVAoYR2V0Q29uZmlndXJhdGlvblJlc3BvbnNlEjgKDWNvbmZpZ3VyYXRpb24YASABKAsyIS5zbG9wdm9pY2UuYWRtaW4udjEuQ29uZmlndXJhdGlvbiIbChlDaGVja0NvbmZpZ3VyYXRpb25SZXF1ZXN0IqkBChpDaGVja0NvbmZpZ3VyYXRpb25SZXNwb25zZRI6Cghwcm9ibGVtcxgBIAMoCzIoLnNsb3B2b2ljZS5hZG1pbi52MS5Db25maWd1cmF0aW9uUHJvYmxlbRI4Cg1jb25maWd1cmF0aW9uGAIgASgLMiEuc2xvcHZvaWNlLmFkbWluLnYxLkNvbmZpZ3VyYXRpb24SFQoNbmVlZHNfcmVzdGFydBgDIAMoCSJDChRDb25maWd1cmF0aW9uUHJvYmxlbRIPCgdzZXR0aW5nGAEgASgJEhEKBGxpbmUYAiABKAVIAIgBAUIHCgVfbGluZSJuCg1Db25maWd1cmF0aW9uEhIKCmxvY2FsX29ubHkYASABKAgSLwoFa2luZHMYAiADKAsyIC5zbG9wdm9pY2UuYWRtaW4udjEuS2luZFNldHRpbmdzEhgKEHZvY2FidWxhcnlfY291bnQYAyABKAUiXQoMS2luZFNldHRpbmdzEgwKBGtpbmQYASABKAkSEAoIc2VsZWN0ZWQYAiABKAkSLQoIcHJvZmlsZXMYAyADKAsyGy5zbG9wdm9pY2UuYWRtaW4udjEuUHJvZmlsZSKBAwoHUHJvZmlsZRIMCgRuYW1lGAEgASgJEg8KB2FkYXB0ZXIYAiABKAkSDQoFbW9kZWwYAyABKAkSNAoLZGVzdGluYXRpb24YBCABKAsyHy5zbG9wdm9pY2UuYWRtaW4udjEuRGVzdGluYXRpb24SHQoVY3JlZGVudGlhbF9jb25maWd1cmVkGAUgASgIEg4KBmRldmljZRgGIAEoCRIOCgZ2b2ljZXMYByADKAkSGwoTcHJvbnVuY2lhdGlvbl9jb3VudBgIIAEoBRISCgp0aW1lb3V0X21zGAkgASgFEhYKCXRocmVzaG9sZBgKIAEoAUgAiAEBEhoKDW1pbl9zcGVlY2hfbXMYCyABKAVIAYgBARIVCghwYXVzZV9tcxgMIAEoBUgCiAEBEhkKDG1heF9wYXVzZV9tcxgNIAEoBUgDiAEBQgwKCl90aHJlc2hvbGRCEAoOX21pbl9zcGVlY2hfbXNCCwoJX3BhdXNlX21zQg8KDV9tYXhfcGF1c2VfbXMiLQoLRGVzdGluYXRpb24SEAoIb2ZmX2hvc3QYASABKAgSDAoEaG9zdBgCIAEoCSIUChJHZXRIYXJkd2FyZVJlcXVlc3QiTwoTR2V0SGFyZHdhcmVSZXNwb25zZRI4Cg5ncmFwaGljc19jYXJkcxgBIAMoCzIgLnNsb3B2b2ljZS5hZG1pbi52MS5HcmFwaGljc0NhcmQi4gEKDEdyYXBoaWNzQ2FyZBIOCgZudW1iZXIYASABKAUSDgoGdmVuZG9yGAIgASgJEg4KBnBjaV9pZBgDIAEoCRIZCgxtZW1vcnlfYnl0ZXMYBCABKANIAIgBARIeChFtZW1vcnlfdXNlZF9ieXRlcxgFIAEoA0gBiAEBEg8KB2RlZmF1bHQYBiABKAgSLwoHdXNlZF9ieRgHIAMoCzIeLnNsb3B2b2ljZS5hZG1pbi52MS5Qcm9maWxlUmVmQg8KDV9tZW1vcnlfYnl0ZXNCFAoSX21lbW9yeV91c2VkX2J5dGVzIhMKEUxpc3RNb2RlbHNSZXF1ZXN0ImwKEkxpc3RNb2RlbHNSZXNwb25zZRIpCgZtb2RlbHMYASADKAsyGS5zbG9wdm9pY2UuYWRtaW4udjEuTW9kZWwSKwoHcHJlc2V0cxgCIAMoCzIaLnNsb3B2b2ljZS5hZG1pbi52MS5QcmVzZXQi8wEKBU1vZGVsEgwKBG5hbWUYASABKAkSDAoEa2luZBgCIAEoCRIPCgdhZGFwdGVyGAMgASgJEi0KBXN0YXRlGAQgASgOMh4uc2xvcHZvaWNlLmFkbWluLnYxLk1vZGVsU3RhdGUSEgoKc2l6ZV9ieXRlcxgFIAEoAxIPCgdsaWNlbmNlGAYgASgJEhMKC2Rlc2NyaXB0aW9uGAcgASgJEg8KB2RldmljZXMYCCADKAkSDgoGdm9pY2VzGAkgAygJEjMKC3NlbGVjdGVkX2J5GAogAygLMh4uc2xvcHZvaWNlLmFkbWluLnYxLlByb2ZpbGVSZWYiOwoGUHJlc2V0EgwKBG5hbWUYASABKAkSEwoLZGVzY3JpcHRpb24YAiABKAkSDgoGbW9kZWxzGAMgAygJIjAKGlJlbG9hZENvbmZpZ3VyYXRpb25SZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkiQwobUmVsb2FkQ29uZmlndXJhdGlvblJlc3BvbnNlEiQKA2pvYhgBIAEoCzIXLnNsb3B2b2ljZS5hZG1pbi52MS5Kb2IiOQoUSW5zdGFsbE1vZGVsc1JlcXVlc3QSEgoKcmVxdWVzdF9pZBgBIAEoCRINCgVuYW1lcxgCIAMoCSI9ChVJbnN0YWxsTW9kZWxzUmVzcG9uc2USJAoDam9iGAEgASgLMhcuc2xvcHZvaWNlLmFkbWluLnYxLkpvYiI4ChNWZXJpZnlNb2RlbHNSZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkSDQoFbmFtZXMYAiADKAkiPAoUVmVyaWZ5TW9kZWxzUmVzcG9uc2USJAoDam9iGAEgASgLMhcuc2xvcHZvaWNlLmFkbWluLnYxLkpvYiI4ChNVcGRhdGVNb2RlbHNSZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkSDQoFbmFtZXMYAiADKAkiPAoUVXBkYXRlTW9kZWxzUmVzcG9uc2USJAoDam9iGAEgASgLMhcuc2xvcHZvaWNlLmFkbWluLnYxLkpvYiI4ChNSZW1vdmVNb2RlbHNSZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkSDQoFbmFtZXMYAiADKAkiPAoUUmVtb3ZlTW9kZWxzUmVzcG9uc2USJAoDam9iGAEgASgLMhcuc2xvcHZvaWNlLmFkbWluLnYxLkpvYiIbCg1HZXRKb2JSZXF1ZXN0EgoKAmlkGAEgASgJIjYKDkdldEpvYlJlc3BvbnNlEiQKA2pvYhgBIAEoCzIXLnNsb3B2b2ljZS5hZG1pbi52MS5Kb2IiEQoPTGlzdEpvYnNSZXF1ZXN0IjkKEExpc3RKb2JzUmVzcG9uc2USJQoEam9icxgBIAMoCzIXLnNsb3B2b2ljZS5hZG1pbi52MS5Kb2IiHgoQQ2FuY2VsSm9iUmVxdWVzdBIKCgJpZBgBIAEoCSI5ChFDYW5jZWxKb2JSZXNwb25zZRIkCgNqb2IYASABKAsyFy5zbG9wdm9pY2UuYWRtaW4udjEuSm9iIqADCgNKb2ISCgoCaWQYASABKAkSKQoEa2luZBgCIAEoDjIbLnNsb3B2b2ljZS5hZG1pbi52MS5Kb2JLaW5kEisKBXN0YXRlGAMgASgOMhwuc2xvcHZvaWNlLmFkbWluLnYxLkpvYlN0YXRlEi4KCnN0YXJ0ZWRfYXQYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi8KC2ZpbmlzaGVkX2F0GAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBINCgVuYW1lcxgGIAMoCRIuCghkb3dubG9hZBgHIAEoCzIcLnNsb3B2b2ljZS5hZG1pbi52MS5Eb3dubG9hZBIyCghvdXRjb21lcxgIIAMoCzIgLnNsb3B2b2ljZS5hZG1pbi52MS5Nb2RlbE91dGNvbWUSMAoGcmVsb2FkGAkgASgLMiAuc2xvcHZvaWNlLmFkbWluLnYxLlJlbG9hZFJlc3VsdBIvCgdmYWlsdXJlGAogASgLMh4uc2xvcHZvaWNlLmFkbWluLnYxLkpvYkZhaWx1cmUiRgoIRG93bmxvYWQSDQoFbW9kZWwYASABKAkSFgoOcmVjZWl2ZWRfYnl0ZXMYAiABKAMSEwoLdG90YWxfYnl0ZXMYAyABKAMirgEKDE1vZGVsT3V0Y29tZRINCgVtb2RlbBgBIAEoCRIvCgZyZXN1bHQYAiABKA4yHy5zbG9wdm9pY2UuYWRtaW4udjEuTW9kZWxSZXN1bHQSDwoHZmFpbHVyZRgDIAEoCRIzCgtzZWxlY3RlZF9ieRgEIAMoCzIeLnNsb3B2b2ljZS5hZG1pbi52MS5Qcm9maWxlUmVmEhgKEG9sZF92ZXJzaW9uX2xlZnQYBSABKAgiVQoMUmVsb2FkUmVzdWx0Ei4KBWtpbmRzGAEgAygLMh8uc2xvcHZvaWNlLmFkbWluLnYxLkFwcGxpZWRLaW5kEhUKDW5lZWRzX3Jlc3RhcnQYAiADKAkibAoLQXBwbGllZEtpbmQSDAoEa2luZBgBIAEoCRIuCgZjaGFuZ2UYAiABKA4yHi5zbG9wdm9pY2UuYWRtaW4udjEuS2luZENoYW5nZRIPCgdwcm9maWxlGAMgASgJEg4KBnJlYXNvbhgEIAEoCSKOAQoKSm9iRmFpbHVyZRIMCgRjb2RlGAEgASgJEjoKCHByb2JsZW1zGAIgAygLMiguc2xvcHZvaWNlLmFkbWluLnYxLkNvbmZpZ3VyYXRpb25Qcm9ibGVtEjYKCXByb3ZpZGVycxgDIAMoCzIjLnNsb3B2b2ljZS5hZG1pbi52MS5Qcm92aWRlclByb2JsZW0idgoPUHJvdmlkZXJQcm9ibGVtEi8KB3Byb2ZpbGUYASABKAsyHi5zbG9wdm9pY2UuYWRtaW4udjEuUHJvZmlsZVJlZhINCgVtb2RlbBgCIAEoCRIOCgZyZWFzb24YAyABKAkSEwoLaHR0cF9zdGF0dXMYBCABKAUqmwEKCk1vZGVsU3RhdGUSGwoXTU9ERUxfU1RBVEVfVU5TUEVDSUZJRUQQABIdChlNT0RFTF9TVEFURV9OT1RfSU5TVEFMTEVEEAESGQoVTU9ERUxfU1RBVEVfSU5TVEFMTEVEEAISGAoUTU9ERUxfU1RBVEVfT1VUREFURUQQAxIcChhNT0RFTF9TVEFURV9VTkNBVEFMT0dVRUQQBCqNAQoHSm9iS2luZBIYChRKT0JfS0lORF9VTlNQRUNJRklFRBAAEhMKD0pPQl9LSU5EX1JFTE9BRBABEhQKEEpPQl9LSU5EX0lOU1RBTEwQAhITCg9KT0JfS0lORF9WRVJJRlkQAxITCg9KT0JfS0lORF9VUERBVEUQBBITCg9KT0JfS0lORF9SRU1PVkUQBSqEAQoISm9iU3RhdGUSGQoVSk9CX1NUQVRFX1VOU1BFQ0lGSUVEEAASFQoRSk9CX1NUQVRFX1JVTk5JTkcQARIXChNKT0JfU1RBVEVfU1VDQ0VFREVEEAISFAoQSk9CX1NUQVRFX0ZBSUxFRBADEhcKE0pPQl9TVEFURV9DQU5DRUxMRUQQBCqNAgoLTW9kZWxSZXN1bHQSHAoYTU9ERUxfUkVTVUxUX1VOU1BFQ0lGSUVEEAASFwoTTU9ERUxfUkVTVUxUX0ZBSUxFRBABEhoKFk1PREVMX1JFU1VMVF9JTlNUQUxMRUQQAhIiCh5NT0RFTF9SRVNVTFRfQUxSRUFEWV9JTlNUQUxMRUQQAxIYChRNT0RFTF9SRVNVTFRfVVBEQVRFRBAEEhsKF01PREVMX1JFU1VMVF9VUF9UT19EQVRFEAUSHQoZTU9ERUxfUkVTVUxUX1VOQ0FUQUxPR1VFRBAGEhcKE01PREVMX1JFU1VMVF9JTlRBQ1QQBxIYChRNT0RFTF9SRVNVTFRfUkVNT1ZFRBAIKmwKCktpbmRDaGFuZ2USGwoXS0lORF9DSEFOR0VfVU5TUEVDSUZJRUQQABIWChJLSU5EX0NIQU5HRV9MT0FERUQQARIUChBLSU5EX0NIQU5HRV9LRVBUEAISEwoPS0lORF9DSEFOR0VfT0ZGEAMykgoKDEFkbWluU2VydmljZRJYCglHZXRIZWFsdGgSJC5zbG9wdm9pY2UuYWRtaW4udjEuR2V0SGVhbHRoUmVxdWVzdBolLnNsb3B2b2ljZS5hZG1pbi52MS5HZXRIZWFsdGhSZXNwb25zZRJtChBHZXRDb25maWd1cmF0aW9uEisuc2xvcHZvaWNlLmFkbWluLnYxLkdldENvbmZpZ3VyYXRpb25SZXF1ZXN0Giwuc2xvcHZvaWNlLmFkbWluLnYxLkdldENvbmZpZ3VyYXRpb25SZXNwb25zZRJzChJDaGVja0NvbmZpZ3VyYXRpb24SLS5zbG9wdm9pY2UuYWRtaW4udjEuQ2hlY2tDb25maWd1cmF0aW9uUmVxdWVzdBouLnNsb3B2b2ljZS5hZG1pbi52MS5DaGVja0NvbmZpZ3VyYXRpb25SZXNwb25zZRJeCgtHZXRIYXJkd2FyZRImLnNsb3B2b2ljZS5hZG1pbi52MS5HZXRIYXJkd2FyZVJlcXVlc3QaJy5zbG9wdm9pY2UuYWRtaW4udjEuR2V0SGFyZHdhcmVSZXNwb25zZRJbCgpMaXN0TW9kZWxzEiUuc2xvcHZvaWNlLmFkbWluLnYxLkxpc3RNb2RlbHNSZXF1ZXN0GiYuc2xvcHZvaWNlLmFkbWluLnYxLkxpc3RNb2RlbHNSZXNwb25zZRJ2ChNSZWxvYWRDb25maWd1cmF0aW9uEi4uc2xvcHZvaWNlLmFkbWluLnYxLlJlbG9hZENvbmZpZ3VyYXRpb25SZXF1ZXN0Gi8uc2xvcHZvaWNlLmFkbWluLnYxLlJlbG9hZENvbmZpZ3VyYXRpb25SZXNwb25zZRJkCg1JbnN0YWxsTW9kZWxzEiguc2xvcHZvaWNlLmFkbWluLnYxLkluc3RhbGxNb2RlbHNSZXF1ZXN0Gikuc2xvcHZvaWNlLmFkbWluLnYxLkluc3RhbGxNb2RlbHNSZXNwb25zZRJhCgxWZXJpZnlNb2RlbHMSJy5zbG9wdm9pY2UuYWRtaW4udjEuVmVyaWZ5TW9kZWxzUmVxdWVzdBooLnNsb3B2b2ljZS5hZG1pbi52MS5WZXJpZnlNb2RlbHNSZXNwb25zZRJhCgxVcGRhdGVNb2RlbHMSJy5zbG9wdm9pY2UuYWRtaW4udjEuVXBkYXRlTW9kZWxzUmVxdWVzdBooLnNsb3B2b2ljZS5hZG1pbi52MS5VcGRhdGVNb2RlbHNSZXNwb25zZRJhCgxSZW1vdmVNb2RlbHMSJy5zbG9wdm9pY2UuYWRtaW4udjEuUmVtb3ZlTW9kZWxzUmVxdWVzdBooLnNsb3B2b2ljZS5hZG1pbi52MS5SZW1vdmVNb2RlbHNSZXNwb25zZRJPCgZHZXRKb2ISIS5zbG9wdm9pY2UuYWRtaW4udjEuR2V0Sm9iUmVxdWVzdBoiLnNsb3B2b2ljZS5hZG1pbi52MS5HZXRKb2JSZXNwb25zZRJVCghMaXN0Sm9icxIjLnNsb3B2b2ljZS5hZG1pbi52MS5MaXN0Sm9ic1JlcXVlc3QaJC5zbG9wdm9pY2UuYWRtaW4udjEuTGlzdEpvYnNSZXNwb25zZRJYCglDYW5jZWxKb2ISJC5zbG9wdm9pY2UuYWRtaW4udjEuQ2FuY2VsSm9iUmVxdWVzdBolLnNsb3B2b2ljZS5hZG1pbi52MS5DYW5jZWxKb2JSZXNwb25zZUJNWktnaXRodWIuY29tL2xvd2FhL3Nsb3AtZmFjdG9yeS9zbG9wLXZvaWNlL2FwaS9nZW4vc2xvcHZvaWNlL2FkbWluL3YxO2FkbWludjFiBnByb3RvMw", [file_google_protobuf_timestamp, file_slopvoice_v1_voice]);
+  fileDesc("Ch5zbG9wdm9pY2UvYWRtaW4vdjEvYWRtaW4ucHJvdG8SEnNsb3B2b2ljZS5hZG1pbi52MSIoCgpQcm9maWxlUmVmEgwKBGtpbmQYASABKAkSDAoEbmFtZRgCIAEoCSISChBHZXRIZWFsdGhSZXF1ZXN0IlkKEUdldEhlYWx0aFJlc3BvbnNlEg0KBXJlYWR5GAEgASgIEjUKCXByb3ZpZGVycxgCIAMoCzIiLnNsb3B2b2ljZS5hZG1pbi52MS5Qcm92aWRlckhlYWx0aCJfCg5Qcm92aWRlckhlYWx0aBIqCgljb21wb25lbnQYASABKAsyFy5zbG9wdm9pY2UudjEuQ29tcG9uZW50Eg8KB3Byb2ZpbGUYAiABKAkSEAoIc2VsZWN0ZWQYAyABKAgiGQoXR2V0Q29uZmlndXJhdGlvblJlcXVlc3QiVAoYR2V0Q29uZmlndXJhdGlvblJlc3BvbnNlEjgKDWNvbmZpZ3VyYXRpb24YASABKAsyIS5zbG9wdm9pY2UuYWRtaW4udjEuQ29uZmlndXJhdGlvbiIbChlDaGVja0NvbmZpZ3VyYXRpb25SZXF1ZXN0IqkBChpDaGVja0NvbmZpZ3VyYXRpb25SZXNwb25zZRI6Cghwcm9ibGVtcxgBIAMoCzIoLnNsb3B2b2ljZS5hZG1pbi52MS5Db25maWd1cmF0aW9uUHJvYmxlbRI4Cg1jb25maWd1cmF0aW9uGAIgASgLMiEuc2xvcHZvaWNlLmFkbWluLnYxLkNvbmZpZ3VyYXRpb24SFQoNbmVlZHNfcmVzdGFydBgDIAMoCSJDChRDb25maWd1cmF0aW9uUHJvYmxlbRIPCgdzZXR0aW5nGAEgASgJEhEKBGxpbmUYAiABKAVIAIgBAUIHCgVfbGluZSKeAQoNQ29uZmlndXJhdGlvbhISCgpsb2NhbF9vbmx5GAEgASgIEi8KBWtpbmRzGAIgAygLMiAuc2xvcHZvaWNlLmFkbWluLnYxLktpbmRTZXR0aW5ncxIYChB2b2NhYnVsYXJ5X2NvdW50GAMgASgFEi4KCGRlZmF1bHRzGAQgASgLMhwuc2xvcHZvaWNlLnYxLlNwb2tlbkRlZmF1bHRzIm4KDEtpbmRTZXR0aW5ncxIMCgRraW5kGAEgASgJEhAKCHNlbGVjdGVkGAIgASgJEi0KCHByb2ZpbGVzGAMgAygLMhsuc2xvcHZvaWNlLmFkbWluLnYxLlByb2ZpbGUSDwoHb2ZmZXJlZBgEIAMoCSKBAwoHUHJvZmlsZRIMCgRuYW1lGAEgASgJEg8KB2FkYXB0ZXIYAiABKAkSDQoFbW9kZWwYAyABKAkSNAoLZGVzdGluYXRpb24YBCABKAsyHy5zbG9wdm9pY2UuYWRtaW4udjEuRGVzdGluYXRpb24SHQoVY3JlZGVudGlhbF9jb25maWd1cmVkGAUgASgIEg4KBmRldmljZRgGIAEoCRIOCgZ2b2ljZXMYByADKAkSGwoTcHJvbnVuY2lhdGlvbl9jb3VudBgIIAEoBRISCgp0aW1lb3V0X21zGAkgASgFEhYKCXRocmVzaG9sZBgKIAEoAUgAiAEBEhoKDW1pbl9zcGVlY2hfbXMYCyABKAVIAYgBARIVCghwYXVzZV9tcxgMIAEoBUgCiAEBEhkKDG1heF9wYXVzZV9tcxgNIAEoBUgDiAEBQgwKCl90aHJlc2hvbGRCEAoOX21pbl9zcGVlY2hfbXNCCwoJX3BhdXNlX21zQg8KDV9tYXhfcGF1c2VfbXMiLQoLRGVzdGluYXRpb24SEAoIb2ZmX2hvc3QYASABKAgSDAoEaG9zdBgCIAEoCSIUChJHZXRIYXJkd2FyZVJlcXVlc3QiTwoTR2V0SGFyZHdhcmVSZXNwb25zZRI4Cg5ncmFwaGljc19jYXJkcxgBIAMoCzIgLnNsb3B2b2ljZS5hZG1pbi52MS5HcmFwaGljc0NhcmQi4gEKDEdyYXBoaWNzQ2FyZBIOCgZudW1iZXIYASABKAUSDgoGdmVuZG9yGAIgASgJEg4KBnBjaV9pZBgDIAEoCRIZCgxtZW1vcnlfYnl0ZXMYBCABKANIAIgBARIeChFtZW1vcnlfdXNlZF9ieXRlcxgFIAEoA0gBiAEBEg8KB2RlZmF1bHQYBiABKAgSLwoHdXNlZF9ieRgHIAMoCzIeLnNsb3B2b2ljZS5hZG1pbi52MS5Qcm9maWxlUmVmQg8KDV9tZW1vcnlfYnl0ZXNCFAoSX21lbW9yeV91c2VkX2J5dGVzIhMKEUxpc3RNb2RlbHNSZXF1ZXN0ImwKEkxpc3RNb2RlbHNSZXNwb25zZRIpCgZtb2RlbHMYASADKAsyGS5zbG9wdm9pY2UuYWRtaW4udjEuTW9kZWwSKwoHcHJlc2V0cxgCIAMoCzIaLnNsb3B2b2ljZS5hZG1pbi52MS5QcmVzZXQi8wEKBU1vZGVsEgwKBG5hbWUYASABKAkSDAoEa2luZBgCIAEoCRIPCgdhZGFwdGVyGAMgASgJEi0KBXN0YXRlGAQgASgOMh4uc2xvcHZvaWNlLmFkbWluLnYxLk1vZGVsU3RhdGUSEgoKc2l6ZV9ieXRlcxgFIAEoAxIPCgdsaWNlbmNlGAYgASgJEhMKC2Rlc2NyaXB0aW9uGAcgASgJEg8KB2RldmljZXMYCCADKAkSDgoGdm9pY2VzGAkgAygJEjMKC3NlbGVjdGVkX2J5GAogAygLMh4uc2xvcHZvaWNlLmFkbWluLnYxLlByb2ZpbGVSZWYiOwoGUHJlc2V0EgwKBG5hbWUYASABKAkSEwoLZGVzY3JpcHRpb24YAiABKAkSDgoGbW9kZWxzGAMgAygJIjAKGlJlbG9hZENvbmZpZ3VyYXRpb25SZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkiQwobUmVsb2FkQ29uZmlndXJhdGlvblJlc3BvbnNlEiQKA2pvYhgBIAEoCzIXLnNsb3B2b2ljZS5hZG1pbi52MS5Kb2IiOQoUSW5zdGFsbE1vZGVsc1JlcXVlc3QSEgoKcmVxdWVzdF9pZBgBIAEoCRINCgVuYW1lcxgCIAMoCSI9ChVJbnN0YWxsTW9kZWxzUmVzcG9uc2USJAoDam9iGAEgASgLMhcuc2xvcHZvaWNlLmFkbWluLnYxLkpvYiI4ChNWZXJpZnlNb2RlbHNSZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkSDQoFbmFtZXMYAiADKAkiPAoUVmVyaWZ5TW9kZWxzUmVzcG9uc2USJAoDam9iGAEgASgLMhcuc2xvcHZvaWNlLmFkbWluLnYxLkpvYiI4ChNVcGRhdGVNb2RlbHNSZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkSDQoFbmFtZXMYAiADKAkiPAoUVXBkYXRlTW9kZWxzUmVzcG9uc2USJAoDam9iGAEgASgLMhcuc2xvcHZvaWNlLmFkbWluLnYxLkpvYiI4ChNSZW1vdmVNb2RlbHNSZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkSDQoFbmFtZXMYAiADKAkiPAoUUmVtb3ZlTW9kZWxzUmVzcG9uc2USJAoDam9iGAEgASgLMhcuc2xvcHZvaWNlLmFkbWluLnYxLkpvYiIbCg1HZXRKb2JSZXF1ZXN0EgoKAmlkGAEgASgJIjYKDkdldEpvYlJlc3BvbnNlEiQKA2pvYhgBIAEoCzIXLnNsb3B2b2ljZS5hZG1pbi52MS5Kb2IiEQoPTGlzdEpvYnNSZXF1ZXN0IjkKEExpc3RKb2JzUmVzcG9uc2USJQoEam9icxgBIAMoCzIXLnNsb3B2b2ljZS5hZG1pbi52MS5Kb2IiHgoQQ2FuY2VsSm9iUmVxdWVzdBIKCgJpZBgBIAEoCSI5ChFDYW5jZWxKb2JSZXNwb25zZRIkCgNqb2IYASABKAsyFy5zbG9wdm9pY2UuYWRtaW4udjEuSm9iIqADCgNKb2ISCgoCaWQYASABKAkSKQoEa2luZBgCIAEoDjIbLnNsb3B2b2ljZS5hZG1pbi52MS5Kb2JLaW5kEisKBXN0YXRlGAMgASgOMhwuc2xvcHZvaWNlLmFkbWluLnYxLkpvYlN0YXRlEi4KCnN0YXJ0ZWRfYXQYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi8KC2ZpbmlzaGVkX2F0GAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBINCgVuYW1lcxgGIAMoCRIuCghkb3dubG9hZBgHIAEoCzIcLnNsb3B2b2ljZS5hZG1pbi52MS5Eb3dubG9hZBIyCghvdXRjb21lcxgIIAMoCzIgLnNsb3B2b2ljZS5hZG1pbi52MS5Nb2RlbE91dGNvbWUSMAoGcmVsb2FkGAkgASgLMiAuc2xvcHZvaWNlLmFkbWluLnYxLlJlbG9hZFJlc3VsdBIvCgdmYWlsdXJlGAogASgLMh4uc2xvcHZvaWNlLmFkbWluLnYxLkpvYkZhaWx1cmUiRgoIRG93bmxvYWQSDQoFbW9kZWwYASABKAkSFgoOcmVjZWl2ZWRfYnl0ZXMYAiABKAMSEwoLdG90YWxfYnl0ZXMYAyABKAMirgEKDE1vZGVsT3V0Y29tZRINCgVtb2RlbBgBIAEoCRIvCgZyZXN1bHQYAiABKA4yHy5zbG9wdm9pY2UuYWRtaW4udjEuTW9kZWxSZXN1bHQSDwoHZmFpbHVyZRgDIAEoCRIzCgtzZWxlY3RlZF9ieRgEIAMoCzIeLnNsb3B2b2ljZS5hZG1pbi52MS5Qcm9maWxlUmVmEhgKEG9sZF92ZXJzaW9uX2xlZnQYBSABKAgiWwoMUmVsb2FkUmVzdWx0EjQKCHByb2ZpbGVzGAEgAygLMiIuc2xvcHZvaWNlLmFkbWluLnYxLkFwcGxpZWRQcm9maWxlEhUKDW5lZWRzX3Jlc3RhcnQYAiADKAkicgoOQXBwbGllZFByb2ZpbGUSDAoEa2luZBgBIAEoCRIxCgZjaGFuZ2UYAiABKA4yIS5zbG9wdm9pY2UuYWRtaW4udjEuUHJvZmlsZUNoYW5nZRIPCgdwcm9maWxlGAMgASgJEg4KBnJlYXNvbhgEIAEoCSKOAQoKSm9iRmFpbHVyZRIMCgRjb2RlGAEgASgJEjoKCHByb2JsZW1zGAIgAygLMiguc2xvcHZvaWNlLmFkbWluLnYxLkNvbmZpZ3VyYXRpb25Qcm9ibGVtEjYKCXByb3ZpZGVycxgDIAMoCzIjLnNsb3B2b2ljZS5hZG1pbi52MS5Qcm92aWRlclByb2JsZW0idgoPUHJvdmlkZXJQcm9ibGVtEi8KB3Byb2ZpbGUYASABKAsyHi5zbG9wdm9pY2UuYWRtaW4udjEuUHJvZmlsZVJlZhINCgVtb2RlbBgCIAEoCRIOCgZyZWFzb24YAyABKAkSEwoLaHR0cF9zdGF0dXMYBCABKAUqmwEKCk1vZGVsU3RhdGUSGwoXTU9ERUxfU1RBVEVfVU5TUEVDSUZJRUQQABIdChlNT0RFTF9TVEFURV9OT1RfSU5TVEFMTEVEEAESGQoVTU9ERUxfU1RBVEVfSU5TVEFMTEVEEAISGAoUTU9ERUxfU1RBVEVfT1VUREFURUQQAxIcChhNT0RFTF9TVEFURV9VTkNBVEFMT0dVRUQQBCqNAQoHSm9iS2luZBIYChRKT0JfS0lORF9VTlNQRUNJRklFRBAAEhMKD0pPQl9LSU5EX1JFTE9BRBABEhQKEEpPQl9LSU5EX0lOU1RBTEwQAhITCg9KT0JfS0lORF9WRVJJRlkQAxITCg9KT0JfS0lORF9VUERBVEUQBBITCg9KT0JfS0lORF9SRU1PVkUQBSqEAQoISm9iU3RhdGUSGQoVSk9CX1NUQVRFX1VOU1BFQ0lGSUVEEAASFQoRSk9CX1NUQVRFX1JVTk5JTkcQARIXChNKT0JfU1RBVEVfU1VDQ0VFREVEEAISFAoQSk9CX1NUQVRFX0ZBSUxFRBADEhcKE0pPQl9TVEFURV9DQU5DRUxMRUQQBCqNAgoLTW9kZWxSZXN1bHQSHAoYTU9ERUxfUkVTVUxUX1VOU1BFQ0lGSUVEEAASFwoTTU9ERUxfUkVTVUxUX0ZBSUxFRBABEhoKFk1PREVMX1JFU1VMVF9JTlNUQUxMRUQQAhIiCh5NT0RFTF9SRVNVTFRfQUxSRUFEWV9JTlNUQUxMRUQQAxIYChRNT0RFTF9SRVNVTFRfVVBEQVRFRBAEEhsKF01PREVMX1JFU1VMVF9VUF9UT19EQVRFEAUSHQoZTU9ERUxfUkVTVUxUX1VOQ0FUQUxPR1VFRBAGEhcKE01PREVMX1JFU1VMVF9JTlRBQ1QQBxIYChRNT0RFTF9SRVNVTFRfUkVNT1ZFRBAIKnsKDVByb2ZpbGVDaGFuZ2USHgoaUFJPRklMRV9DSEFOR0VfVU5TUEVDSUZJRUQQABIZChVQUk9GSUxFX0NIQU5HRV9MT0FERUQQARIXChNQUk9GSUxFX0NIQU5HRV9LRVBUEAISFgoSUFJPRklMRV9DSEFOR0VfT0ZGEAMykgoKDEFkbWluU2VydmljZRJYCglHZXRIZWFsdGgSJC5zbG9wdm9pY2UuYWRtaW4udjEuR2V0SGVhbHRoUmVxdWVzdBolLnNsb3B2b2ljZS5hZG1pbi52MS5HZXRIZWFsdGhSZXNwb25zZRJtChBHZXRDb25maWd1cmF0aW9uEisuc2xvcHZvaWNlLmFkbWluLnYxLkdldENvbmZpZ3VyYXRpb25SZXF1ZXN0Giwuc2xvcHZvaWNlLmFkbWluLnYxLkdldENvbmZpZ3VyYXRpb25SZXNwb25zZRJzChJDaGVja0NvbmZpZ3VyYXRpb24SLS5zbG9wdm9pY2UuYWRtaW4udjEuQ2hlY2tDb25maWd1cmF0aW9uUmVxdWVzdBouLnNsb3B2b2ljZS5hZG1pbi52MS5DaGVja0NvbmZpZ3VyYXRpb25SZXNwb25zZRJeCgtHZXRIYXJkd2FyZRImLnNsb3B2b2ljZS5hZG1pbi52MS5HZXRIYXJkd2FyZVJlcXVlc3QaJy5zbG9wdm9pY2UuYWRtaW4udjEuR2V0SGFyZHdhcmVSZXNwb25zZRJbCgpMaXN0TW9kZWxzEiUuc2xvcHZvaWNlLmFkbWluLnYxLkxpc3RNb2RlbHNSZXF1ZXN0GiYuc2xvcHZvaWNlLmFkbWluLnYxLkxpc3RNb2RlbHNSZXNwb25zZRJ2ChNSZWxvYWRDb25maWd1cmF0aW9uEi4uc2xvcHZvaWNlLmFkbWluLnYxLlJlbG9hZENvbmZpZ3VyYXRpb25SZXF1ZXN0Gi8uc2xvcHZvaWNlLmFkbWluLnYxLlJlbG9hZENvbmZpZ3VyYXRpb25SZXNwb25zZRJkCg1JbnN0YWxsTW9kZWxzEiguc2xvcHZvaWNlLmFkbWluLnYxLkluc3RhbGxNb2RlbHNSZXF1ZXN0Gikuc2xvcHZvaWNlLmFkbWluLnYxLkluc3RhbGxNb2RlbHNSZXNwb25zZRJhCgxWZXJpZnlNb2RlbHMSJy5zbG9wdm9pY2UuYWRtaW4udjEuVmVyaWZ5TW9kZWxzUmVxdWVzdBooLnNsb3B2b2ljZS5hZG1pbi52MS5WZXJpZnlNb2RlbHNSZXNwb25zZRJhCgxVcGRhdGVNb2RlbHMSJy5zbG9wdm9pY2UuYWRtaW4udjEuVXBkYXRlTW9kZWxzUmVxdWVzdBooLnNsb3B2b2ljZS5hZG1pbi52MS5VcGRhdGVNb2RlbHNSZXNwb25zZRJhCgxSZW1vdmVNb2RlbHMSJy5zbG9wdm9pY2UuYWRtaW4udjEuUmVtb3ZlTW9kZWxzUmVxdWVzdBooLnNsb3B2b2ljZS5hZG1pbi52MS5SZW1vdmVNb2RlbHNSZXNwb25zZRJPCgZHZXRKb2ISIS5zbG9wdm9pY2UuYWRtaW4udjEuR2V0Sm9iUmVxdWVzdBoiLnNsb3B2b2ljZS5hZG1pbi52MS5HZXRKb2JSZXNwb25zZRJVCghMaXN0Sm9icxIjLnNsb3B2b2ljZS5hZG1pbi52MS5MaXN0Sm9ic1JlcXVlc3QaJC5zbG9wdm9pY2UuYWRtaW4udjEuTGlzdEpvYnNSZXNwb25zZRJYCglDYW5jZWxKb2ISJC5zbG9wdm9pY2UuYWRtaW4udjEuQ2FuY2VsSm9iUmVxdWVzdBolLnNsb3B2b2ljZS5hZG1pbi52MS5DYW5jZWxKb2JSZXNwb25zZUJNWktnaXRodWIuY29tL2xvd2FhL3Nsb3AtZmFjdG9yeS9zbG9wLXZvaWNlL2FwaS9nZW4vc2xvcHZvaWNlL2FkbWluL3YxO2FkbWludjFiBnByb3RvMw", [file_google_protobuf_timestamp, file_slopvoice_v1_voice]);
 
 /**
  * ProfileRef names a profile of the configuration.
@@ -74,7 +74,8 @@ export type GetHealthResponse = Message<"slopvoice.admin.v1.GetHealthResponse"> 
   ready: boolean;
 
   /**
-   * One for each kind.
+   * One for each profile that is selected or offered, a kind's selected one
+   * first, and one for each kind that is off.
    *
    * @generated from field: repeated slopvoice.admin.v1.ProviderHealth providers = 2;
    */
@@ -98,11 +99,18 @@ export type ProviderHealth = Message<"slopvoice.admin.v1.ProviderHealth"> & {
   component?: Component | undefined;
 
   /**
-   * The selected profile's name. Blank for a kind that is off.
+   * Blank for a kind that is off.
    *
    * @generated from field: string profile = 2;
    */
   profile: string;
+
+  /**
+   * Otherwise it is only offered, and doesn't count for ready.
+   *
+   * @generated from field: bool selected = 3;
+   */
+  selected: boolean;
 };
 
 /**
@@ -243,6 +251,13 @@ export type Configuration = Message<"slopvoice.admin.v1.Configuration"> & {
    * @generated from field: int32 vocabulary_count = 3;
    */
   vocabularyCount: number;
+
+  /**
+   * How a new conversation is spoken. Its options.names is never set.
+   *
+   * @generated from field: slopvoice.v1.SpokenDefaults defaults = 4;
+   */
+  defaults?: SpokenDefaults | undefined;
 };
 
 /**
@@ -264,16 +279,25 @@ export type KindSettings = Message<"slopvoice.admin.v1.KindSettings"> & {
   kind: string;
 
   /**
-   * The name of the profile in use. Blank for off.
+   * The profile of a conversation that hasn't chosen. Blank for off.
    *
    * @generated from field: string selected = 2;
    */
   selected: string;
 
   /**
+   * All that there are, in use or not.
+   *
    * @generated from field: repeated slopvoice.admin.v1.Profile profiles = 3;
    */
   profiles: Profile[];
+
+  /**
+   * The profiles that a conversation may choose instead.
+   *
+   * @generated from field: repeated string offered = 4;
+   */
+  offered: string[];
 };
 
 /**
@@ -381,7 +405,9 @@ export type Destination = Message<"slopvoice.admin.v1.Destination"> & {
   offHost: boolean;
 
   /**
-   * The endpoint's host and port alone. Blank for a model run here.
+   * The endpoint's host and port alone. Blank for a model run here. With
+   * off_host it can still be this machine, if what answers there passes the
+   * data on.
    *
    * @generated from field: string host = 2;
    */
@@ -576,8 +602,8 @@ export type Model = Message<"slopvoice.admin.v1.Model"> & {
   voices: string[];
 
   /**
-   * Profiles that the file, as it is now, selects and that use the model. It
-   * can't be removed while there are any.
+   * Profiles that the file, as it is now, selects or offers and that use the
+   * model. It can't be removed while there are any.
    *
    * @generated from field: repeated slopvoice.admin.v1.ProfileRef selected_by = 10;
    */
@@ -1067,11 +1093,12 @@ export const ModelOutcomeSchema: GenMessage<ModelOutcome> = /*@__PURE__*/
  */
 export type ReloadResult = Message<"slopvoice.admin.v1.ReloadResult"> & {
   /**
-   * One for each kind.
+   * One for each profile that is selected or offered, and one for each kind
+   * that is off.
    *
-   * @generated from field: repeated slopvoice.admin.v1.AppliedKind kinds = 1;
+   * @generated from field: repeated slopvoice.admin.v1.AppliedProfile profiles = 1;
    */
-  kinds: AppliedKind[];
+  profiles: AppliedProfile[];
 
   /**
    * As in CheckConfigurationResponse.
@@ -1089,9 +1116,9 @@ export const ReloadResultSchema: GenMessage<ReloadResult> = /*@__PURE__*/
   messageDesc(file_slopvoice_admin_v1_admin, 39);
 
 /**
- * @generated from message slopvoice.admin.v1.AppliedKind
+ * @generated from message slopvoice.admin.v1.AppliedProfile
  */
-export type AppliedKind = Message<"slopvoice.admin.v1.AppliedKind"> & {
+export type AppliedProfile = Message<"slopvoice.admin.v1.AppliedProfile"> & {
   /**
    * As in slopvoice.v1.Component.
    *
@@ -1100,9 +1127,9 @@ export type AppliedKind = Message<"slopvoice.admin.v1.AppliedKind"> & {
   kind: string;
 
   /**
-   * @generated from field: slopvoice.admin.v1.KindChange change = 2;
+   * @generated from field: slopvoice.admin.v1.ProfileChange change = 2;
    */
-  change: KindChange;
+  change: ProfileChange;
 
   /**
    * Blank for OFF.
@@ -1121,10 +1148,10 @@ export type AppliedKind = Message<"slopvoice.admin.v1.AppliedKind"> & {
 };
 
 /**
- * Describes the message slopvoice.admin.v1.AppliedKind.
- * Use `create(AppliedKindSchema)` to create a new message.
+ * Describes the message slopvoice.admin.v1.AppliedProfile.
+ * Use `create(AppliedProfileSchema)` to create a new message.
  */
-export const AppliedKindSchema: GenMessage<AppliedKind> = /*@__PURE__*/
+export const AppliedProfileSchema: GenMessage<AppliedProfile> = /*@__PURE__*/
   messageDesc(file_slopvoice_admin_v1_admin, 40);
 
 /**
@@ -1398,45 +1425,45 @@ export const ModelResultSchema: GenEnum<ModelResult> = /*@__PURE__*/
   enumDesc(file_slopvoice_admin_v1_admin, 3);
 
 /**
- * @generated from enum slopvoice.admin.v1.KindChange
+ * @generated from enum slopvoice.admin.v1.ProfileChange
  */
-export const KindChange = {
+export const ProfileChange = {
   /**
-   * @generated from enum value: KIND_CHANGE_UNSPECIFIED = 0;
+   * @generated from enum value: PROFILE_CHANGE_UNSPECIFIED = 0;
    */
   UNSPECIFIED: 0,
 
   /**
    * New or changed, and loaded.
    *
-   * @generated from enum value: KIND_CHANGE_LOADED = 1;
+   * @generated from enum value: PROFILE_CHANGE_LOADED = 1;
    */
   LOADED: 1,
 
   /**
    * The same provider goes on.
    *
-   * @generated from enum value: KIND_CHANGE_KEPT = 2;
+   * @generated from enum value: PROFILE_CHANGE_KEPT = 2;
    */
   KEPT: 2,
 
   /**
-   * No profile is selected.
+   * The kind has no profile selected.
    *
-   * @generated from enum value: KIND_CHANGE_OFF = 3;
+   * @generated from enum value: PROFILE_CHANGE_OFF = 3;
    */
   OFF: 3,
 } as const;
 
 /**
- * @generated from enum slopvoice.admin.v1.KindChange
+ * @generated from enum slopvoice.admin.v1.ProfileChange
  */
-export type KindChange = (typeof KindChange)[keyof typeof KindChange] | UnknownEnum;
+export type ProfileChange = (typeof ProfileChange)[keyof typeof ProfileChange] | UnknownEnum;
 
 /**
- * Describes the enum slopvoice.admin.v1.KindChange.
+ * Describes the enum slopvoice.admin.v1.ProfileChange.
  */
-export const KindChangeSchema: GenEnum<KindChange> = /*@__PURE__*/
+export const ProfileChangeSchema: GenEnum<ProfileChange> = /*@__PURE__*/
   enumDesc(file_slopvoice_admin_v1_admin, 4);
 
 /**
@@ -1447,7 +1474,7 @@ export const KindChangeSchema: GenEnum<KindChange> = /*@__PURE__*/
  */
 export const AdminService: GenService<{
   /**
-   * GetHealth is how each kind of provider is doing now.
+   * GetHealth is how each provider in use is doing now.
    *
    * @generated from rpc slopvoice.admin.v1.AdminService.GetHealth
    */

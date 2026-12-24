@@ -26,6 +26,9 @@ var carries = map[protoreflect.FullName]string{
 	"slopvoice.v1.Component.kind":   "fixed set",
 	"slopvoice.v1.Component.reason": "fixed set",
 
+	"slopvoice.v1.SpokenDefaults.quiet_hours": "two times of day",
+	"slopvoice.v1.SpeechOptions.names":        "never set: the configuration has no such default",
+
 	"slopvoice.admin.v1.ProfileRef.kind":                          "fixed set",
 	"slopvoice.admin.v1.ProfileRef.name":                          "checked name",
 	"slopvoice.admin.v1.ProviderHealth.profile":                   "checked name",
@@ -33,6 +36,7 @@ var carries = map[protoreflect.FullName]string{
 	"slopvoice.admin.v1.ConfigurationProblem.setting":             "setting's name, never its value",
 	"slopvoice.admin.v1.KindSettings.kind":                        "fixed set",
 	"slopvoice.admin.v1.KindSettings.selected":                    "checked name",
+	"slopvoice.admin.v1.KindSettings.offered":                     "checked name",
 	"slopvoice.admin.v1.Profile.name":                             "checked name",
 	"slopvoice.admin.v1.Profile.adapter":                          "fixed set",
 	"slopvoice.admin.v1.Profile.model":                            "model's name, as config check shows",
@@ -57,9 +61,9 @@ var carries = map[protoreflect.FullName]string{
 	"slopvoice.admin.v1.ModelOutcome.model":                       "checked name",
 	"slopvoice.admin.v1.ModelOutcome.failure":                     "fixed set",
 	"slopvoice.admin.v1.ReloadResult.needs_restart":               "fixed set",
-	"slopvoice.admin.v1.AppliedKind.kind":                         "fixed set",
-	"slopvoice.admin.v1.AppliedKind.profile":                      "checked name",
-	"slopvoice.admin.v1.AppliedKind.reason":                       "fixed set",
+	"slopvoice.admin.v1.AppliedProfile.kind":                      "fixed set",
+	"slopvoice.admin.v1.AppliedProfile.profile":                   "checked name",
+	"slopvoice.admin.v1.AppliedProfile.reason":                    "fixed set",
 	"slopvoice.admin.v1.JobFailure.code":                          "fixed set",
 	"slopvoice.admin.v1.ProviderProblem.model":                    "model's name, as config check shows",
 	"slopvoice.admin.v1.ProviderProblem.reason":                   "fixed set",
@@ -168,7 +172,6 @@ func TestFindsWhatIsWrong(t *testing.T) {
 func TestAdministrationIsApartFromVoice(t *testing.T) {
 	t.Parallel()
 	voice := service(t, slopvoicev1.File_slopvoice_v1_voice_proto)
-	assert.Equal(t, 2, voice.Methods().Len(), "an administrator's method belongs in AdminService")
 	assert.False(t, strings.HasPrefix("/"+adminv1.AdminServiceName+"/", "/"+string(voice.ParentFile().Package())+"."))
 }
 

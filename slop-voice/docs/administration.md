@@ -139,7 +139,7 @@ Fixed codes. Show one that you don't know as "failed", with the code.
 | --- | --- |
 | `unknown_model` | neither the catalogue nor the configuration has it |
 | `external_model` | a server behind an endpoint looks after it |
-| `selected` | the configuration selects it: see `selected_by` |
+| `selected` | the configuration selects or offers it: see `selected_by` |
 | `in_use` | the running service has it loaded: reload first |
 | `busy` | something else is installing or removing it |
 | `not_installed` | |
