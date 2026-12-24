@@ -1,4 +1,5 @@
 import type { Choices, ProgressFrequency, Sensitivity, SpeechOptions } from "@slop-factory/voice";
+import { mostNames, mostPronunciations, validName, validSound, validWord } from "./names_and_sounds";
 
 // What a user can set of one conversation.
 export interface VoiceSettings {
@@ -32,9 +33,6 @@ export const sensitivities = ["off", "low", "normal", "high"] as const;
 export const rates = [0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
 
 // Slop Voice's own limits.
-export const mostNames = 20;
-export const longestName = 40;
-export const mostPronunciations = 50;
 const slowest = 0.5;
 const fastest = 2;
 
@@ -71,8 +69,9 @@ const checks: Record<keyof VoiceSettings, Check> = {
   rate: value => typeof value === "number" && value >= slowest && value <= fastest,
   quietHours: value => typeof value === "string" && validQuietHours(value),
   transcription: text, synthesis: text, voices: record,
-  names: value => Array.isArray(value) && value.length <= mostNames && value.every(text),
-  pronunciations: value => record(value) && Object.keys(value).length <= mostPronunciations,
+  names: value => Array.isArray(value) && value.length <= mostNames && value.every(one => typeof one === "string" && validName(one)),
+  pronunciations: value => record(value) && Object.keys(value).length <= mostPronunciations &&
+    Object.entries(value).every(([word, sound]) => validWord(word) && validSound(sound)),
 };
 
 // overridesIn is what can still be used of something stored, perhaps by
@@ -81,10 +80,4 @@ export function overridesIn(stored: unknown): Overrides {
   if (typeof stored !== "object" || stored === null) return {};
   const all = new Map<string, unknown>(Object.entries(stored));
   return Object.fromEntries(Object.entries(checks).flatMap(([name, check]) => all.has(name) && check(all.get(name)) ? [[name, all.get(name)]] : []));
-}
-
-// namesIn reads names as typed, one to a line.
-export function namesIn(typed: string): string[] {
-  const all = typed.split("\n").map(line => Array.from(line.trim()).slice(0, longestName).join("")).filter(Boolean);
-  return [...new Set(all)].slice(0, mostNames);
 }

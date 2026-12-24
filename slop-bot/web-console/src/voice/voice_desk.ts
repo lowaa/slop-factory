@@ -291,10 +291,19 @@ export class VoiceDesk {
   // personalised passes on how the conversation is to be heard from now on.
   private personalised() {
     const { state } = this.personal;
+    const { quiet } = this.state.snapshot().personal;
     this.update({ personal: state });
+    if (state.quiet && !quiet) this.quieten();
     if (this.call) this.tell(this.call);
     this.tune();
     this.connect();
+  }
+
+  // quieten is for when quiet hours begin in the middle of something.
+  private quieten() {
+    this.unsaid = this.unsaid.filter(({ wanted }) => wanted);
+    const { session, playing } = this.call ?? {};
+    for (const [id, { words }] of playing ?? []) if (!words.wanted) session!.stopPlayback(id);
   }
 
   // tell passes on only what has changed, as this is asked every minute.
@@ -701,10 +710,13 @@ export class VoiceDesk {
   private overtake() {
     this.unsaid = this.unsaid.map(words => ({ ...words, late: true }));
     const { session, playing } = this.call ?? {};
+    // The first is what is being heard, once it is prepared.
+    const [sounding] = playing?.keys() ?? [];
     for (const [id, { words, milestone, prepared }] of playing ?? []) {
-      if (!milestone || prepared) continue;
+      const waiting = !prepared || (prepared === "milestone" && id !== sounding);
+      if (!milestone || !waiting) continue;
       session!.stopPlayback(id);
-      this.speak({ ...words, late: true });
+      if (!prepared) this.speak({ ...words, late: true });
     }
   }
 

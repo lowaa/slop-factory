@@ -1,8 +1,9 @@
 import { expect, it } from "vitest";
 import { MemoryStore } from "@slop-factory/storage";
 import { quietAt, untilNextMinute } from "./quiet_hours";
-import { namesIn, overridesIn, settingsOf, validQuietHours } from "./settings";
+import { overridesIn, settingsOf, validQuietHours } from "./settings";
 import { SettingsStore } from "./settings_store";
+import { namesIn, validSound, validWord } from "./names_and_sounds";
 
 const at = (hour: number, minute = 0) => new Date(2026, 0, 1, hour, minute);
 
@@ -38,9 +39,27 @@ it("keeps what still makes sense of something stored", () => {
 });
 
 it("reads names as they are typed", () => {
-  expect(namesIn(" Ana \n\nAna\nTailscale")).toEqual(["Ana", "Tailscale"]);
-  expect(namesIn("x".repeat(50))).toEqual(["x".repeat(40)]);
-  expect(namesIn(Array.from({ length: 30 }, (_, i) => "n" + i).join("\n"))).toHaveLength(20);
+  expect(namesIn(" Ana \n\nAna\nTailscale")).toEqual({ names: ["Ana", "Tailscale"], unusable: [] });
+  expect(namesIn(Array.from({ length: 30 }, (_, i) => "n" + i).join("\n")).names).toHaveLength(20);
+});
+
+it("leaves out the names that Slop Voice would refuse", () => {
+  const good = ["Zoë", "o’Brien-Smith", "go_server.kit", "one two three four", "x".repeat(40), "e\u0301"];
+  const bad = ["Ana,", "a/b", "one two three four five", "x".repeat(41), "say: yes", "a\tb"];
+  expect(namesIn([...good, ...bad].join("\n"))).toEqual({ names: [...good.slice(0, -1), "é"], unusable: bad });
+});
+
+it("takes only pronunciations that Slop Voice would", () => {
+  expect(["nginx", "C++", "é".repeat(32)].filter(word => !validWord(word))).toEqual([]);
+  expect(["", "two words", "a\u0007", "é".repeat(33)].filter(validWord)).toEqual([]);
+  expect(["engine x", "o'clock", "e-mail", "/kjˈuːb/"].filter(sound => !validSound(sound))).toEqual([]);
+  expect(["", "k8s", "two  spaces", "café", "/ /", "//", "/k8/", "/kj", "x".repeat(201)].filter(validSound)).toEqual([]);
+});
+
+it("drops stored names and pronunciations that Slop Voice would refuse", () => {
+  expect(overridesIn({ names: ["Ana,"], pronunciations: { k8s: "k8s" }, rate: 1.5 })).toEqual({ rate: 1.5 });
+  const good = { names: ["Ana"], pronunciations: { k8s: "kates" } };
+  expect(overridesIn(good)).toEqual(good);
 });
 
 it("keeps each conversation's settings apart, and the last 200", () => {

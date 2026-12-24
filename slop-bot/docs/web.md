@@ -903,11 +903,13 @@ asked, stay the same.
 - **Voice and speed**, with **Hear a sample**.
 - **Progress** is every milestone, one a minute at most, or only what needs you.
 - **Quiet hours** go by the device's clock. Nothing is spoken by itself then,
-  warnings and questions included: they are only on screen. The page says so,
+  warnings and questions included: they are only on screen. What is being said
+  as they begin stops. The page says so,
   and **Speak anyway** lifts it until they end. What you ask to hear is still
   read out.
 - **Names to listen for** help with names that are often misheard. Keep them few.
-  **How to say a word** is for voices that can take it.
+  **How to say a word** is for voices that can take it. The page says which of
+  them Slop Voice can't use, and leaves those out.
 - **Services**: which one writes down what you say and which one speaks, of those
   [Slop Voice offers](../../slop-voice/README.md#what-a-conversation-can-choose).
   A change holds from the next words on, in the same conversation. If the one

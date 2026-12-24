@@ -64,8 +64,14 @@ export const MobileDarkSettings: StoryObj = settings.mobileDark;
 export const Words: StoryObj = {
   render: () => <Page set={b => { b.choices = offered(); }} path={settingsPath} />,
   play: async ({ canvas, userEvent }) => {
-    await userEvent.type(await canvas.findByRole("textbox", { name: /Names to listen for/ }), "Ana\nTailscale");
+    await userEvent.type(await canvas.findByRole("textbox", { name: /Names to listen for/ }), "Ana\nTailscale\nBo,");
+    await expect(canvas.getByRole("alert")).toHaveTextContent("Not used: “Bo,”.");
     await userEvent.type(canvas.getByRole("textbox", { name: "Word" }), "nginx");
+    await userEvent.type(canvas.getByRole("textbox", { name: "Sounds like" }), "engine 10");
+    await userEvent.click(canvas.getByRole("button", { name: "Add" }));
+    await expect(canvas.getByText(/plain English letters/)).toBeVisible();
+    await expect(bench.settings.of("7")).toEqual({ names: ["Ana", "Tailscale"] });
+    await userEvent.clear(canvas.getByRole("textbox", { name: "Sounds like" }));
     await userEvent.type(canvas.getByRole("textbox", { name: "Sounds like" }), "engine x");
     await userEvent.click(canvas.getByRole("button", { name: "Add" }));
     await expect(bench.settings.of("7")).toEqual({ names: ["Ana", "Tailscale"], pronunciations: { nginx: "engine x" } });

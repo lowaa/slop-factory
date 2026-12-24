@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Speech, SpeechClass } from "@slop-factory/voice";
+import type { Choices, Speech, SpeechClass } from "@slop-factory/voice";
 import { MemoryStore } from "@slop-factory/storage";
 import { changing, cloudSummary, offered } from "../test/voice_choices";
 import { idle, reply, said, VoiceBench } from "../test/voice";
@@ -52,6 +52,7 @@ const setTime = async (hour: number, minute = 0) => {
   await pass(60);
 };
 
+const stopped = () => b.stream.sent.flatMap(m => m.kind === "stop_playback" ? [m.playbackId] : []);
 const progress = () => speaks().filter(({ source }) => source === "progress").map(({ text, noMilestone }) => [text, noMilestone]);
 const says = (id: string, text: string) => b.chat.update(working, [reply(id, "10", text)]);
 
@@ -96,6 +97,25 @@ describe("a conversation's settings", () => {
     await b.enter();
     expect(b.state.personal.choices).toBeDefined();
     stop();
+  });
+
+  it("are waited for before the voice opens, so that the user is asked first", async () => {
+    const answers: ((choices: Choices) => void)[] = [];
+    b.transport.choices = () => new Promise(resolve => { answers.push(resolve); });
+    b.desk.enter(b.page);
+    b.desk.select("7");
+    await b.settle();
+    expect(b.desk.ready()).toBeUndefined();
+    expect(b.transport.streams).toHaveLength(0);
+    for (const answer of answers) answer(offered());
+    await b.settle();
+    expect(b.transport.streams).toHaveLength(1);
+  });
+
+  it("don't keep the voice closed when what is offered can't be asked", async () => {
+    b.transport.choices = () => Promise.reject(new Error("unavailable"));
+    await b.enter();
+    expect(b.desk.ready()).toEqual({ status: "ready", handsFree: true });
   });
 
   it("begin as Slop Voice is configured", async () => {
@@ -281,6 +301,35 @@ describe("quiet hours", () => {
     expect(last().text).toBe("Warning: the disk is full.");
   });
 
+  // It is noon.
+  const now = { quietHours: "11:00-13:00" };
+
+  it("silence what is being said as they begin", async () => {
+    await b.enter();
+    await atWork();
+    b.chat.update({}, [reply("11", "10", "A long reply.")]);
+    b.desk.personalise(now);
+    expect(stopped()).toEqual([last().playbackId]);
+  });
+
+  it("don't silence what the user asked for", async () => {
+    await b.enter();
+    b.desk.readAloud("2");
+    b.desk.personalise(now);
+    expect(stopped()).toEqual([]);
+  });
+
+  it("keep back a reply that waited for the user to finish talking", async () => {
+    await b.enter();
+    await atWork();
+    await b.hold();
+    b.chat.update({}, [reply("11", "10", "Done.")]);
+    b.desk.personalise(now);
+    b.desk.release();
+    await b.written("");
+    expect(b.spoken).toEqual([]);
+  });
+
   it("end by themselves in the morning", async () => {
     b.now = new Date(2026, 0, 1, 23);
     b.settings.change("7", night);
@@ -372,6 +421,29 @@ describe("progress", () => {
     expect(b.stream.sent.filter(m => m.kind === "stop_playback")).toMatchObject([{ playbackId: waiting }]);
     expect(progress()).toEqual([["One.", false], ["One.", true], ["Warning: two.", true]]);
     expect(last()).toMatchObject({ source: "reply", text: "Done." });
+  });
+
+  it.each([["milestone", true], ["warning", false], ["failure", false]] as const)("that waits its turn gives way to the reply: %s, %s", async (kind, givesWay) => {
+    await b.enter();
+    await atWork();
+    b.desk.readAloud("2");
+    says("11", "One.");
+    says("12", "Two.");
+    const waiting = last().playbackId;
+    await prepared(waiting, kind);
+    b.chat.update({}, [reply("13", "10", "Done.")]);
+    expect(stopped()).toEqual(givesWay ? [waiting] : []);
+    expect(progress().filter(([text]) => text === "One.")).toHaveLength(1);
+  });
+
+  it("is let finish when the reply comes while it is heard", async () => {
+    await b.enter();
+    await atWork();
+    says("11", "One.");
+    says("12", "Two.");
+    await prepared(last().playbackId, "milestone");
+    b.chat.update({}, [reply("13", "10", "Done.")]);
+    expect(stopped()).toEqual([]);
   });
 
   it("tells of a failed turn, and of the words before it", async () => {

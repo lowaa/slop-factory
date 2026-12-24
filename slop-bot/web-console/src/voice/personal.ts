@@ -38,6 +38,8 @@ export class Personal {
   private chat?: string;
   private choices?: Choices;
   private asking?: AbortController;
+  // Slop Voice has said what it offers, or couldn't.
+  private asked = false;
   private stops: (() => void)[] = [];
   private minute?: ReturnType<typeof setTimeout>;
   // The end of the quiet hours that the user wants speech in after all.
@@ -107,11 +109,22 @@ export class Personal {
     this.ports.transport.choices(asking.signal).then(choices => {
       if (asking.signal.aborted) return;
       this.choices = choices;
-      this.refresh();
-    }, () => { /* what it last said may still hold, and readiness tells the rest */ });
+      this.settled();
+    }, () => {
+      // What it last said may still hold, and readiness tells the rest.
+      if (!asking.signal.aborted) this.settled();
+    });
   }
 
+  private settled() {
+    this.asked = true;
+    this.refresh();
+  }
+
+  // ready is undefined until it is known how the conversation begins, and
+  // whether there is something to ask the user first.
   ready() {
+    if (!this.asked) return undefined;
     return readyFor(this.ports.readiness.snapshot(), this.state.settings, this.state.services);
   }
 

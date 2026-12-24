@@ -7,11 +7,11 @@ import { Choose } from "./choose";
 import { going, sent, serviceKinds } from "./service_words";
 import type { Chosen, Destination } from "./services";
 import {
-  codes, frequencies, longestName, mostNames, mostPronunciations, namesIn, presets, rates, sensitivities, tones, validQuietHours, verbosities,
-  type Overrides,
+  codes, frequencies, presets, rates, sensitivities, tones, validQuietHours, verbosities, type Overrides,
 } from "./settings";
 import { codeNames, frequencyNames, presetHints, presetNames, sensitivityNames, toneNames, verbosityNames } from "./setting_names";
 import type { DeskState, VoiceDesk } from "./voice_desk";
+import { longestName, mostNames, mostPronunciations, namesIn, validSound, validWord } from "./names_and_sounds";
 import "../chat.scss";
 import "./voice_settings.scss";
 
@@ -123,6 +123,7 @@ function Hearing({ state, change }: Part) {
 function Words({ state, change }: Part) {
   const { settings, services: { synthesis } } = state.personal;
   const [names, setNames] = useState(() => settings.names.join("\n"));
+  const { unusable } = namesIn(names);
   const id = useId();
   return (
     <fieldset>
@@ -131,9 +132,10 @@ function Words({ state, change }: Part) {
         <label htmlFor={id}>Names to listen for, one to a line</label>
         <textarea id={id} rows={3} value={names} aria-describedby={id + "hint"} onChange={event => {
           setNames(event.target.value);
-          change({ names: namesIn(event.target.value) });
+          change({ names: namesIn(event.target.value).names });
         }} />
         <small id={id + "hint"}>Up to {mostNames}, of {longestName} characters. Only what is often misheard: each one makes it likelier to be heard in other words too.</small>
+        {unusable.length > 0 && <p role="alert">Not used: {unusable.map(name => `“${name}”`).join(" ")}. A name is one to four words of letters and digits.</p>}
       </div>
       <Pronunciations all={settings.pronunciations} change={pronunciations => change({ pronunciations })} />
       {synthesis && !synthesis.pronounces && Object.keys(settings.pronunciations).length > 0 && <small>{synthesis.name} doesn’t use these.</small>}
@@ -144,7 +146,17 @@ function Words({ state, change }: Part) {
 function Pronunciations({ all, change }: { all: Record<string, string>; change: (all: Record<string, string>) => void }) {
   const [word, setWord] = useState("");
   const [sounds, setSounds] = useState("");
+  const [problem, setProblem] = useState("");
   const entries = Object.entries(all);
+  const add = () => {
+    const [said, like] = [word.trim(), sounds.trim()];
+    if (!validWord(said)) return setProblem("Give one word, without spaces.");
+    if (!validSound(like)) return setProblem("Write how it sounds in plain English letters, such as “engine x”. Digits and accents can’t be used.");
+    change({ ...all, [said]: like });
+    setWord("");
+    setSounds("");
+    setProblem("");
+  };
   return (
     <>
       <h3>How to say a word</h3>
@@ -161,15 +173,14 @@ function Pronunciations({ all, change }: { all: Record<string, string>; change: 
       {entries.length < mostPronunciations && (
         <form className="voice-pronounce" onSubmit={event => {
           event.preventDefault();
-          change({ ...all, [word.trim()]: sounds.trim() });
-          setWord("");
-          setSounds("");
+          add();
         }}>
-          <label>Word<input required pattern=".*\S.*" maxLength={longestName} value={word} onChange={event => setWord(event.target.value)} /></label>
-          <label>Sounds like<input required pattern=".*\S.*" maxLength={80} placeholder="koober netties" value={sounds} onChange={event => setSounds(event.target.value)} /></label>
+          <label>Word<input required maxLength={longestName} value={word} onChange={event => setWord(event.target.value)} /></label>
+          <label>Sounds like<input required maxLength={80} placeholder="koober netties" value={sounds} onChange={event => setSounds(event.target.value)} /></label>
           <Button type="submit">Add</Button>
         </form>
       )}
+      {problem && <p role="alert">{problem}</p>}
     </>
   );
 }
