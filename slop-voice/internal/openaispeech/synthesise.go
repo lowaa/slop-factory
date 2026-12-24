@@ -28,9 +28,13 @@ func (*synthesiser) Encoding() content.Format { return content.Format{SampleRate
 
 // Synthesise implements provider.Synthesiser.
 func (s *synthesiser) Synthesise(ctx context.Context, speech *provider.Speech, out provider.Sink) error {
-	body, err := json.Marshal(map[string]string{
+	ask := map[string]any{
 		"model": s.Profile.Model, "input": speech.Text.Reveal(), "voice": speech.Voice, "response_format": "pcm",
-	})
+	}
+	if speech.Rate != 0 && speech.Rate != 1 { // not every server knows the setting
+		ask["speed"] = speech.Rate
+	}
+	body, err := json.Marshal(ask)
 	if err != nil {
 		return provider.NewError(s.Profile, provider.ReasonInternal)
 	}

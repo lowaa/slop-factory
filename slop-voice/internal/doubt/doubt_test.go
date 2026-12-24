@@ -53,8 +53,16 @@ func TestFind(t *testing.T) {
 		"tickets 12, 13 and 14":                         nil,
 		"There are 3 tickets, and no more than 5":       nil,
 		"Cancel? it, and delete? the branch":            {"unclear Cancel", "unclear delete"},
-		"":                                              nil,
-		"... - ,":                                       nil,
+		// What whisper.cpp made of "Merge ticket 234, no, 235", and of 234 alone.
+		"Merge ticket 230, 4-no 235.":   {"unclear 230", "corrected 235"},
+		"merge-ticket 230, 4-no 235.":   {"unclear 230", "corrected 235"},
+		"Merge ticket 230. 4 No 235.":   {"unclear 230", "corrected 235"},
+		"merge ticket 230. Four,":       {"unclear 230", "unclear Four"},
+		"Look at tickets 230. 4 today":  {"unclear 230", "unclear 4"},
+		"See #12, #13":                  nil,
+		"Look at go-server-kit? please": nil,
+		"":                              nil,
+		"... - ,":                       nil,
 	} {
 		assert.Equal(t, want, find(said(text)), text)
 	}

@@ -5,136 +5,137 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
 	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
-// ErrNotInReview is a human review decision on a ticket that isn't waiting
-// for one.
-var ErrNotInReview = errors.New("agents: the ticket isn't waiting for a human review decision")
-
-// Decide is a person's review decision on an epic or task in review:
-// action is "approve" or "request-changes", with an optional comment.
-func (m *Manager) Decide(ctx context.Context, p ident.Principal, id ident.TicketID, action, comment string) error {
+// Decide is the person's review decision on a workflow ticket: approve or
+// request-changes. reviewed is the commit map the person was shown; an
+// approval names exactly those heads and the chart refuses it if a PR head
+// has moved since.
+func (m *Manager) Decide(ctx context.Context, p ident.Principal, id ident.TicketID, action, comment string, reviewed map[string]string) error {
 	if !p.IsUser() {
 		return ErrUserOnly
 	}
-	if !m.cfg().Workflow.Enabled {
-		return ErrWorkflowOff
-	}
-	t, err := m.opts.Tickets.Get(ctx, id)
+	wf, t, err := m.decideTarget(ctx, id)
 	if err != nil {
 		return err
 	}
-	wf, err := m.opts.State.Workflow.Get(ctx, id)
-	if errors.Is(err, state.ErrNotFound) {
-		return fmt.Errorf("%w: ticket %s", ErrNoWorkflow, id)
-	}
-	if err != nil {
+	if err := checkDecideAction(wf, id, action, comment); err != nil {
 		return err
 	}
-	switch action {
-	case "approve", "request-changes":
-	default:
-		return fmt.Errorf("%w: %q", ErrUnknownAction, action)
-	}
-	if wf.Stage != "in_review" && wf.Stage != "reviewing" {
-		return fmt.Errorf("%w: ticket %s is at stage %q", ErrNotInReview, id, wf.Stage)
-	}
-	if wf.Kind == "epic" {
-		return m.decideEpic(ctx, p, t, wf, action, comment)
-	}
-	return m.decideTask(ctx, p, t, wf, action, comment)
-}
-
-func (m *Manager) decideEpic(ctx context.Context, p ident.Principal, t *tickets.Ticket, wf *state.Workflow, action, comment string) error {
-	var msg string
-	if action == "approve" {
-		wf.Stage, wf.Role = "approved", briefing.RoleLead
-		msg = fmt.Sprintf("The user approved epic %s (%s).%s\n\nClose the epic done with `%s done \"...\"` once it is finished.", t.ID, t.Title, noteSuffix(comment), m.opts.CLI)
-	} else {
-		wf.Stage, wf.Role = "changes_requested", briefing.RoleLead
-		msg = fmt.Sprintf("The user requested changes on epic %s (%s).%s\n\nAct on the feedback and resubmit the epic for human review with `%s review submit \"...\"`.", t.ID, t.Title, noteSuffix(comment), m.opts.CLI)
-	}
-	if err := m.opts.State.Workflow.Upsert(ctx, wf); err != nil {
+	ev := decideEvent(action, comment, reviewed)
+	msg := decideMessage(action, comment, t, wf)
+	if _, err := m.flow.Change(ctx, p, id, &tickets.WorkflowChange{Event: ev, Message: msg}); err != nil {
 		return err
 	}
-	m.recordDecisionComment(ctx, p, t.ID, comment)
-	return m.notifyOwner(ctx, p, t, wf, briefing.RoleLead, msg)
-}
-
-func (m *Manager) decideTask(ctx context.Context, p ident.Principal, t *tickets.Ticket, wf *state.Workflow, action, comment string) error {
-	if action == "approve" {
-		return m.approveTask(ctx, p, t, wf, comment)
-	}
-	return m.requestTaskChanges(ctx, p, t, wf, comment)
-}
-
-func (m *Manager) approveTask(ctx context.Context, p ident.Principal, t *tickets.Ticket, wf *state.Workflow, comment string) error {
-	if live, err := m.opts.State.Agents.LiveForTicket(ctx, t.ID); err == nil && live != nil && wf.ReviewAgent == "" {
-		if live.Pool == state.PoolReview {
-			wf.ReviewAgent = live.ID
-		}
-	}
-	wf.Stage, wf.Role = "approved", ""
-	if err := m.opts.State.Workflow.Upsert(ctx, wf); err != nil {
-		return err
-	}
-	m.recordDecisionComment(ctx, p, t.ID, comment)
-	if live, err := m.opts.State.Agents.LiveForTicket(ctx, t.ID); err == nil && live != nil {
-		if r, ok := m.agentOf(live.ID); ok {
-			m.stopKeeping(ctx, r, "human approved the ticket")
-		}
-	}
-	m.wakeLeadForMerge(ctx, wf, t)
+	m.afterUserDecision(ctx, id, action, wf)
+	m.recordDecisionComment(ctx, p, id, comment)
 	return nil
 }
 
-func (m *Manager) requestTaskChanges(ctx context.Context, p ident.Principal, t *tickets.Ticket, wf *state.Workflow, comment string) error {
-	wf.Stage, wf.Role = "changes_requested", briefing.RoleDev
-	if wf.ResumeAgent == "" {
-		wf.ResumeAgent = wf.DevAgent
+func (m *Manager) decideTarget(ctx context.Context, id ident.TicketID) (*tickets.Workflow, *tickets.Ticket, error) {
+	if m.flow == nil {
+		return nil, nil, ErrWorkflowOff
 	}
-	if err := m.opts.State.Workflow.Upsert(ctx, wf); err != nil {
-		return err
+	wf, err := m.flow.Of(ctx, id)
+	if err != nil {
+		return nil, nil, err
 	}
-	m.recordDecisionComment(ctx, p, t.ID, comment)
-	msg := fmt.Sprintf("The user requested changes on ticket %s (%s).%s\n\nAddress the feedback and resubmit with `%s review submit \"...\"`.", t.ID, t.Title, noteSuffix(comment), m.opts.CLI)
-	live, _ := m.opts.State.Agents.LiveForTicket(ctx, t.ID)
-	if live != nil && (live.Pool == state.PoolDev || live.Pool == state.PoolLead) {
-		_, err := m.Tell(ctx, p, string(live.ID), msg, false)
-		return err
+	if wf == nil {
+		if !m.cfg().Workflow.Enabled {
+			return nil, nil, ErrWorkflowOff
+		}
+		if _, gErr := m.opts.Tickets.Get(ctx, id); gErr != nil {
+			return nil, nil, gErr
+		}
+		return nil, nil, fmt.Errorf("%w: ticket %s", ErrNoWorkflow, id)
 	}
-	if live != nil {
-		return m.handoffLiveToDev(ctx, p, live, msg)
+	t, err := m.opts.Tickets.Get(ctx, id)
+	if err != nil {
+		return nil, nil, err
 	}
-	return m.reviveOwner(ctx, p, t, wf, briefing.RoleDev, msg)
+	return wf, t, nil
 }
 
-func (m *Manager) handoffLiveToDev(ctx context.Context, p ident.Principal, live *state.Agent, msg string) error {
-	r, ok := m.agentOf(live.ID)
-	if !ok {
-		_, err := m.Tell(ctx, p, string(live.ID), msg, false)
-		return err
+func checkDecideAction(wf *tickets.Workflow, id ident.TicketID, action, comment string) error {
+	switch action {
+	case "approve":
+		if !inReviewStage(wf.Stage) {
+			return fmt.Errorf("%w: ticket %s is %s", ErrNotInReview, id, wf.Stage)
+		}
+	case "request-changes":
+		if !inReviewStage(wf.Stage) && !(wf.Stage == tickets.StageApproved && comment != "") {
+			return fmt.Errorf("%w: ticket %s is %s", ErrNotInReview, id, wf.Stage)
+		}
+	default:
+		return fmt.Errorf("%w: %q", ErrUnknownAction, action)
 	}
-	if err := m.enqueuePendingTell(ctx, p, live.ID, msg); err != nil {
-		return err
-	}
-	return m.handoffRole(ctx, r, live, briefing.RoleDev)
+	return nil
 }
 
-// recordDecisionComment runs after the workflow transition is committed so a
-// failed Upsert can't leave a decision comment on a stage that never moved. It
-// is best-effort: the decision is already applied, so a comment write failure
-// must not skip the owner notification/handoff/merge wake that follows.
+func decideEvent(action, comment string, reviewed map[string]string) tickets.WorkflowEvent {
+	base := tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorUser}}
+	if action == "approve" {
+		if reviewed == nil {
+			reviewed = map[string]string{}
+		}
+		return tickets.WorkflowApprove{WorkflowEventBase: base, Reviewed: reviewed}
+	}
+	return tickets.WorkflowRequestChanges{WorkflowEventBase: base, Reason: comment}
+}
+
+func (m *Manager) afterUserDecision(ctx context.Context, id ident.TicketID, action string, wf *tickets.Workflow) {
+	if action != "approve" || wf.Ctx.Kind != tickets.WorkflowTask || wf.Ctx.Lead != "" {
+		return
+	}
+	if err := m.stopTaskLive(ctx, id); err != nil {
+		m.opts.Logger.Warn("agents: stopping the reviewer after approval", "ticket", id, "err", err)
+	}
+	if cur, err := m.flow.Of(ctx, id); err == nil {
+		m.closeNoPRTaskIfNoLead(ctx, id, cur)
+	}
+}
+
+func decideMessage(action, comment string, t *tickets.Ticket, wf *tickets.Workflow) *tickets.NewWorkflowMessage {
+	if t == nil || wf == nil {
+		return nil
+	}
+	epic := wf.Ctx.Kind == tickets.WorkflowEpic
+	switch action {
+	case "approve":
+		if epic {
+			if wf.Ctx.Lead == "" {
+				return nil
+			}
+			return &tickets.NewWorkflowMessage{Kind: tickets.WorkflowMessageKindHandover, Body: fmt.Sprintf("The user approved epic %s (%s). Close it done when the work is delivered.", t.ID, t.Title)}
+		}
+		if wf.Ctx.Lead == "" {
+			return nil
+		}
+		return &tickets.NewWorkflowMessage{Kind: tickets.WorkflowMessageKindHandover, Body: wakeMergeBody(t, wf)}
+	case "request-changes":
+		if epic {
+			if wf.Ctx.Lead == "" {
+				return nil
+			}
+			return &tickets.NewWorkflowMessage{Kind: tickets.WorkflowMessageKindHandover, Body: fmt.Sprintf("The user requested changes on epic %s (%s).%s\n\nAct on the feedback and resubmit the epic for human review with `slop-bot review submit \"...\"`.", t.ID, t.Title, noteSuffix(comment))}
+		}
+		return &tickets.NewWorkflowMessage{Kind: tickets.WorkflowMessageKindHandover, Body: fmt.Sprintf("The user requested changes on ticket %s (%s).%s\n\nAddress the feedback and resubmit with `slop-bot review submit \"...\"`.", t.ID, t.Title, noteSuffix(comment))}
+	}
+	return nil
+}
+
 func (m *Manager) recordDecisionComment(ctx context.Context, p ident.Principal, id ident.TicketID, comment string) {
 	if comment == "" {
 		return
 	}
 	if _, err := m.opts.Tickets.Comment(ctx, p, id, comment); err != nil {
-		m.opts.Logger.Warn("agents: recording human decision comment", "ticket", id, "err", err)
+		m.opts.Logger.Warn("agents: recording a review decision note", "ticket", id, "err", err)
 	}
 }
 
@@ -142,177 +143,209 @@ func noteSuffix(comment string) string {
 	if comment == "" {
 		return ""
 	}
-	return "\n\nComment:\n" + comment
+	return "\n\n" + comment
 }
 
-// notifyTicketOwner routes a user message to the ticket's workflow owner
-// (epic lead, task dev) or, outside the workflow, its live agent.
-func (m *Manager) notifyTicketOwner(ctx context.Context, from ident.Principal, id ident.TicketID, msg string) error {
-	if m.cfg().Workflow.Enabled {
-		t, err := m.opts.Tickets.Get(ctx, id)
-		if err == nil {
-			wf, wErr := m.opts.State.Workflow.Find(ctx, id)
-			if wErr == nil && wf != nil {
-				return m.notifyOwner(ctx, from, t, wf, ownerRole(wf), msg)
-			}
-		}
+// closeNoPRTaskIfNoLead closes an approved task with no PR when the ticket
+// has no lead to do it. The chart's system close decides whether it may.
+func (m *Manager) closeNoPRTaskIfNoLead(ctx context.Context, id ident.TicketID, wf *tickets.Workflow) {
+	if m.flow == nil || wf == nil || wf.Stage != tickets.StageApproved {
+		return
 	}
+	if wf.Ctx.Kind != tickets.WorkflowTask || wf.Ctx.Lead != "" || !wf.Ctx.NoPR || len(wf.Ctx.PRs) > 0 {
+		return
+	}
+	if _, err := m.flow.Change(ctx, ident.UserPrincipal(), id, &tickets.WorkflowChange{
+		Event: tickets.WorkflowMarkDone{
+			WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorSystem}},
+			Reason:            "approved with no pull request",
+		},
+	}); err != nil {
+		m.opts.Logger.Warn("agents: closing an approved no-PR task with no lead", "ticket", id, "err", err)
+	}
+}
+
+// notifyTicketOwner delivers msg to the role that owns the ticket now — the
+// epic's lead, or a task's dev or reviewer while it is in their stage — waking
+// or reviving it. A finished workflow ticket is
+// reopened through the chart first (only a person may reopen one). A ticket
+// outside the workflow falls back to its live agent.
+func (m *Manager) notifyTicketOwner(ctx context.Context, from ident.Principal, id ident.TicketID, msg string, reopen bool) error {
+	if m.flow == nil {
+		return m.notifyLiveTicket(ctx, from, id, msg)
+	}
+	wf, err := m.flow.Of(ctx, id)
+	if err != nil {
+		return err
+	}
+	if wf == nil {
+		return m.notifyLiveTicket(ctx, from, id, msg)
+	}
+	if from.IsUser() && (wf.Stage == tickets.StageDone || wf.Stage == tickets.StageCancelled) {
+		if !reopen {
+			return nil
+		}
+		reopened, rErr := m.flow.Change(ctx, from, id, &tickets.WorkflowChange{
+			Event: tickets.WorkflowReopen{WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorUser}}},
+		})
+		if rErr != nil {
+			return rErr
+		}
+		wf = reopened.Workflow
+	}
+	t, err := m.opts.Tickets.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	role := teamflow.RoleFor(wf)
+	if role == "" {
+		role = ownerRole(wf)
+	}
+	return m.notifyOwner(ctx, ownerNote{from: from, ticket: t, wf: wf, role: role, msg: msg})
+}
+
+func (m *Manager) notifyLiveTicket(ctx context.Context, from ident.Principal, id ident.TicketID, msg string) error {
 	a, err := m.opts.State.Agents.LiveForTicket(ctx, id)
-	if err != nil || a == nil {
+	if errors.Is(err, state.ErrNotFound) {
 		return nil
+	}
+	if err != nil {
+		return err
 	}
 	_, err = m.Tell(ctx, from, string(a.ID), msg, false)
 	return err
 }
 
-func ownerRole(wf *state.Workflow) string {
-	if wf.Kind == "epic" {
-		return briefing.RoleLead
+// NoticeComment delivers a human's ticket comment to the role that owns the
+// ticket now — the epic's lead, a task's dev, or a reviewer while it is in
+// review — waking it when parked and reviving it when it had ended. A ticket
+// with no owner or agent keeps the comment in the ticket for the next agent.
+func (m *Manager) NoticeComment(ctx context.Context, from ident.Principal, id ident.TicketID, body string) {
+	if !from.IsUser() {
+		return
 	}
-	return briefing.RoleDev
-}
-
-func (m *Manager) ownerSession(ctx context.Context, wf *state.Workflow, role string) (ident.AgentID, error) {
-	if id, err := m.opts.State.WorkflowSessions.LatestForRole(ctx, wf.TicketID, role); err != nil || id != "" {
-		return id, err
-	}
-	if role == briefing.RoleDev {
-		if wf.ResumeAgent != "" {
-			return wf.ResumeAgent, nil
+	text := body
+	if m.commentAuthorisesMerge(ctx, id, body) {
+		if a, err := m.opts.State.Agents.LiveForTicket(ctx, id); err == nil && a != nil {
+			if err := m.AuthoriseMerge(ctx, from, string(a.ID)); err != nil {
+				m.opts.Logger.Warn("agents: authorising a merge from a ticket comment", "ticket", id, "err", err)
+			} else {
+				text = MergeGoAhead
+			}
 		}
-		return wf.DevAgent, nil
 	}
-	return "", nil
+	msg := fmt.Sprintf("The user commented on ticket %s:\n\n%s\n\nReply on the ticket with `%s ticket comment %s \"...\"` (do not answer by telling user; that only lands in their inbox).", id, text, m.opts.CLI, id)
+	if err := m.notifyTicketOwner(ctx, from, id, msg, true); err != nil {
+		m.opts.Logger.Warn("agents: delivering a user comment to the owner", "ticket", id, "err", err)
+	}
 }
 
-// notifyOwner delivers msg to the owner agent (live: tell; ended: revived
-// through a hand-over), never to a reviewer working the same ticket.
-func (m *Manager) notifyOwner(ctx context.Context, from ident.Principal, t *tickets.Ticket, wf *state.Workflow, role, msg string) error {
-	id, err := m.ownerSession(ctx, wf, role)
+// commentAuthorisesMerge reports whether the user's comment body on ticket
+// id is a merge go-ahead. In the team workflow a bare "merge" is one, as
+// the lead's briefing has it. Outside it, it counts only as a tell would
+// (IsMergeGoAhead): to an agent waiting on one, so "merge" answering a
+// question ("rebase or merge main in?") authorises nothing.
+func (m *Manager) commentAuthorisesMerge(ctx context.Context, id ident.TicketID, body string) bool {
+	if !SaysMerge(body) {
+		return false
+	}
+	if in, err := m.flow.In(ctx, id); err != nil || in {
+		return err == nil
+	}
+	a, err := m.opts.State.Agents.LiveForTicket(ctx, id)
+	return err == nil && a != nil && m.IsMergeGoAhead(ctx, string(a.ID), body)
+}
+
+// NoticeChange delivers a human's ticket edit (title/body/status) to its
+// owner, waking or reviving it as a comment does.
+func (m *Manager) NoticeChange(ctx context.Context, from ident.Principal, id ident.TicketID, what string) {
+	if !from.IsUser() || what == "" {
+		return
+	}
+	msg := fmt.Sprintf("The user changed ticket %s: %s", id, what)
+	if err := m.notifyTicketOwner(ctx, from, id, msg, false); err != nil {
+		m.opts.Logger.Warn("agents: delivering a user ticket change to the owner", "ticket", id, "err", err)
+	}
+}
+
+// NoticeExternal tells the ticket's live agent of something that happened
+// outside slop-bot (a forge event), waking it if parked. It goes as
+// slop-bot's own notice, never as the user's message: so it answers none of
+// the agent's questions and authorises nothing, whoever caused it.
+// ErrNoLiveAgent when the ticket has no agent to tell.
+func (m *Manager) NoticeExternal(ctx context.Context, id ident.TicketID, msg string) error {
+	a, err := m.opts.State.Agents.LiveForTicket(ctx, id)
+	switch {
+	case errors.Is(err, state.ErrNotFound):
+		return ErrNoLiveAgent
+	case err != nil:
+		return err
+	}
+	// The same thing said twice before the agent reads it is said once: a
+	// busy thread mustn't fill its context with repeats.
+	pending, err := m.opts.State.Messages.Pending(ctx, state.AgentParty(a.ID))
 	if err != nil {
 		return err
 	}
-	if id != "" {
-		a, gErr := m.opts.State.Agents.Get(ctx, id)
-		if gErr == nil && a.EndedAt == nil {
-			_, tErr := m.Tell(ctx, from, string(id), msg, false)
-			return tErr
+	for i := range pending {
+		if pending[i].Kind == state.KindSystem && pending[i].Body == msg {
+			return nil
 		}
 	}
-	return m.reviveOwner(ctx, from, t, wf, role, msg)
-}
-
-// reviveOwner wakes or respawns the ticket's owner when it has ended,
-// taking the ticket back from any other live role (a reviewer) with a
-// hand-over so the scheduler starts the owner's successor.
-func (m *Manager) reviveOwner(ctx context.Context, from ident.Principal, t *tickets.Ticket, wf *state.Workflow, role, msg string) error {
-	if !m.cfg().Workflow.Enabled {
-		return nil
-	}
-	if err := m.markOwnerRevived(ctx, wf, role); err != nil {
+	if err := m.deliver.notice(ctx, a.ID, msg); err != nil {
 		return err
 	}
-	live, lErr := m.opts.State.Agents.LiveForTicket(ctx, t.ID)
-	if lErr == nil && live != nil {
-		return m.reviveOverLive(ctx, from, live, role, msg)
-	}
-	return m.reviveEnded(ctx, from, t, msg)
-}
-
-func (m *Manager) markOwnerRevived(ctx context.Context, wf *state.Workflow, role string) error {
-	if wf == nil {
-		return nil
-	}
-	changed := wf.Role != role
-	wf.Role = role
-	if wf.Stage == "done" {
-		if role == briefing.RoleLead {
-			wf.Stage = "lead_working"
-		} else {
-			wf.Stage = "dev_working"
-		}
-		changed = true
-	}
-	if !changed {
-		return nil
-	}
-	return m.opts.State.Workflow.Upsert(ctx, wf)
-}
-
-func (m *Manager) reviveOverLive(ctx context.Context, from ident.Principal, live *state.Agent, role, msg string) error {
-	if live.Pool == poolForRole(role) {
-		_, err := m.Tell(ctx, from, string(live.ID), msg, false)
-		return err
-	}
-	r, ok := m.agentOf(live.ID)
-	if !ok {
-		_, err := m.Tell(ctx, from, string(live.ID), msg, false)
-		return err
-	}
-	if err := m.enqueuePendingTell(ctx, from, live.ID, msg); err != nil {
-		return err
-	}
-	return m.handoffRole(ctx, r, live, role)
-}
-
-func (m *Manager) reviveEnded(ctx context.Context, from ident.Principal, t *tickets.Ticket, msg string) error {
-	latest, err := m.opts.State.Agents.LatestForTicket(ctx, t.ID)
-	if err == nil && latest != nil {
-		if latest.EndedAt != nil {
-			dest := state.MoveTarget{Harness: latest.Harness, Model: latest.Model, Effort: latest.Effort}
-			if aErr := m.opts.State.Agents.ArmRevival(ctx, latest.ID, dest); aErr != nil {
-				return aErr
-			}
-		}
-		if err := m.enqueuePendingTell(ctx, from, latest.ID, msg); err != nil {
-			return err
-		}
-	}
-	// A finished ticket comes back to life so its owner can act on the
-	// comment or decision.
-	if t.Status.Terminal() {
-		st := tickets.StatusOpen
-		seen := t.Status
-		if _, uErr := m.opts.Tickets.Update(ctx, ident.UserPrincipal(), t.ID, &tickets.TicketChange{Status: &st, IfStatus: &seen}); uErr != nil {
-			return uErr
-		}
-	}
-	m.Kick()
+	m.notifyMessage(ctx, a.ID, a.Ticket, "slop-bot", false)
 	return nil
 }
 
-func poolForRole(role string) state.Pool {
-	switch role {
-	case briefing.RoleLead:
-		return state.PoolLead
-	case briefing.RoleReview:
-		return state.PoolReview
-	default:
-		return state.PoolDev
+// sharedIssue is the GitHub issue t is shared as, as a pull request names it;
+// "" for none, or one that isn't made yet.
+func sharedIssue(t *tickets.Ticket) string {
+	if t.Share.Issue == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%s#%d", t.Share.Project, t.Share.Issue)
+}
+
+// NoticeShared tells t's live agent of the issue the user shares t as. It is
+// slop-bot's own notice: it speaks with nobody's authority and answers no
+// ask. An agent started or resumed later hears it from its briefing.
+func (m *Manager) NoticeShared(ctx context.Context, t *tickets.Ticket) {
+	issue := sharedIssue(t)
+	if issue == "" || t.Status.Terminal() {
+		return
+	}
+	a, err := m.opts.State.Agents.LiveForTicket(ctx, t.ID)
+	if err != nil || a == nil {
+		return
+	}
+	// One at work hears it now, before it writes its pull request. Any other
+	// hears it with its next message: there's nothing to wake it for.
+	if !m.enqueueNotice(ctx, a.ID, briefing.IssueLine(issue)) {
+		return
+	}
+	switch a.State {
+	case state.StateStarting, state.StateRefining, state.StateWorking:
+		m.notifyMessage(ctx, a.ID, t.ID, "slop-bot", false)
 	}
 }
 
-// enqueuePendingTell queues a tell for an ended or stopping agent without
-// waking it; a successor's hand-over re-addresses it to the new agent.
-func (m *Manager) enqueuePendingTell(ctx context.Context, from ident.Principal, to ident.AgentID, msg string) error {
-	_, err := m.opts.State.Messages.Enqueue(ctx, &state.NewMessage{
-		From: state.PartyOf(from), To: state.AgentParty(to), Kind: state.KindTell, Body: msg,
-	})
-	return err
+// Wait is `slop-bot wait`: park the agent between turns waiting for the
+// workflow (a lead waiting for child PRs, say) without finishing or asking a
+// question. It uses the waiting merge activity state, which is wakeable by a
+// message and parkable while a slot is needed.
+func (m *Manager) Wait(ctx context.Context, p ident.Principal, note string) error {
+	r, err := m.own(p)
+	if err != nil {
+		return err
+	}
+	if note != "" {
+		if err := m.opts.State.Agents.SetProgressNote(ctx, r.id, note); err != nil {
+			return err
+		}
+	}
+	return m.declare(ctx, r, agentfsm.DeclMerge, note)
 }
 
-// markWorkflowDone closes the workflow row when its ticket is finished.
-func (m *Manager) markWorkflowDone(ctx context.Context, id ident.TicketID) {
-	if !m.cfg().Workflow.Enabled {
-		return
-	}
-	wf, err := m.opts.State.Workflow.Find(ctx, id)
-	if err != nil || wf == nil {
-		return
-	}
-	if wf.Stage == "done" && wf.Role == "" {
-		return
-	}
-	wf.Stage, wf.Role = "done", ""
-	_ = m.opts.State.Workflow.Upsert(ctx, wf)
-}
+var _ = briefing.RoleLead

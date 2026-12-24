@@ -16,6 +16,12 @@ github.com/lowaa/go-server-kit v0.12.0 h1:6a0FGMz//nrcsg6V75THjkE6nj5rW7BfEkwv5c
 github.com/lowaa/go-server-kit v0.12.0/go.mod h1:zlq1Q3odVz/xl8KMpUaxcSSQgA0pCRuBqvLfZnA0ACY=
 github.com/lowaa/slop-factory/ticketing v0.0.0-20261223212111-63062094370e h1:c9flFuvU+8ZxqfzQ5HJLaO3kTJTcLiaKbCmGbU5+b6o=
 github.com/lowaa/slop-factory/ticketing v0.0.0-20261223212111-63062094370e/go.mod h1:bFHPgOiNQdPV11RmBpXwsZpg2BjcS43wYZ3D0cw8ugM=
+github.com/lowaa/slop-factory/ticketing v0.0.0-20261223223618-0004ad3f5016 h1:HCbOeuH04feHF5NldHFD4iQsLE6XSxIPQm2elHlSj3Q=
+github.com/lowaa/slop-factory/ticketing v0.0.0-20261223223618-0004ad3f5016/go.mod h1:bFHPgOiNQdPV11RmBpXwsZpg2BjcS43wYZ3D0cw8ugM=
+github.com/lowaa/slop-factory/ticketing v0.0.0-20261223234538-1c6afc5ae969 h1:ybvgD6yZjRJgEehhiyRDSodgRNXnTdlK2hgiutpOkkc=
+github.com/lowaa/slop-factory/ticketing v0.0.0-20261223234538-1c6afc5ae969/go.mod h1:bFHPgOiNQdPV11RmBpXwsZpg2BjcS43wYZ3D0cw8ugM=
+github.com/lowaa/slop-factory/ticketing v0.0.0-20261224001806-e306ef6cf771 h1:OcyAwUGDKc876MVajGa+uZnbtOzXbY8WJhH5hg6Y/S0=
+github.com/lowaa/slop-factory/ticketing v0.0.0-20261224001806-e306ef6cf771/go.mod h1:bFHPgOiNQdPV11RmBpXwsZpg2BjcS43wYZ3D0cw8ugM=
 github.com/rogpeppe/go-internal v1.16.0 h1:O9DK+vNMDVGLr2BeZqmpLeMjiMNkuXfcqntWbZV6S5g=
 github.com/rogpeppe/go-internal v1.16.0/go.mod h1:DrUVZyrJU+txYW5/1kwtXQSMFio52ZOxX7yM1VHvnxs=
 github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWDWE=

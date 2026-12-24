@@ -25,22 +25,34 @@ import (
 	"github.com/lowaa/slop-factory/slop-voice/internal/content"
 	"github.com/lowaa/slop-factory/slop-voice/internal/control"
 	"github.com/lowaa/slop-factory/slop-voice/internal/devices"
+	"github.com/lowaa/slop-factory/slop-voice/internal/kokoro"
 	"github.com/lowaa/slop-factory/slop-voice/internal/models"
+	"github.com/lowaa/slop-factory/slop-voice/internal/onnx"
 	"github.com/lowaa/slop-factory/slop-voice/internal/openaispeech"
 	"github.com/lowaa/slop-factory/slop-voice/internal/pisummary"
 	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
 	"github.com/lowaa/slop-factory/slop-voice/internal/secretfile"
 	voiceserver "github.com/lowaa/slop-factory/slop-voice/internal/server"
 	"github.com/lowaa/slop-factory/slop-voice/internal/service"
+	"github.com/lowaa/slop-factory/slop-voice/internal/silero"
+	"github.com/lowaa/slop-factory/slop-voice/internal/smartturn"
 	"github.com/lowaa/slop-factory/slop-voice/internal/summary"
 	"github.com/lowaa/slop-factory/slop-voice/internal/voiceapi"
+	"github.com/lowaa/slop-factory/slop-voice/internal/whisper"
 )
 
-// Registry is the adapters this build has.
-func Registry() provider.Registry {
+// Registry is the adapters this build has. Those that run models here look for
+// their programs in engines.
+func Registry(engines string) provider.Registry {
+	// Each has a process of its own, so that no two share a crash.
+	engine := func() *onnx.Engine { return onnx.New(&onnx.Options{Dir: engines}) }
 	return provider.Registry{
+		kokoro.Name:       kokoro.Adapter(engines),
 		openaispeech.Name: openaispeech.Adapter(),
 		pisummary.Name:    pisummary.Adapter(&pisummary.Options{}),
+		silero.Name:       silero.Adapter(engine),
+		smartturn.Name:    smartturn.Adapter(engine),
+		whisper.Name:      whisper.Adapter(&whisper.Options{Dir: engines}),
 	}
 }
 
@@ -85,7 +97,7 @@ type Options struct {
 func New(o *Options) *cobra.Command {
 	home, _ := os.UserHomeDir() // without one, --config is needed
 	a := &app{
-		home: home, listen: o.Listen, registry: Registry(), catalogue: o.Catalogue,
+		home: home, listen: o.Listen, registry: Registry(config.EnginesDir(os.LookupEnv, home)), catalogue: o.Catalogue,
 		socket: config.SocketPath(os.LookupEnv, home),
 		host:   o.Host, runner: o.Runner, answerIn: o.AnswerIn,
 		modelsDir: config.ModelsDir(os.LookupEnv, home),

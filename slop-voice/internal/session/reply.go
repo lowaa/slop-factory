@@ -2,9 +2,11 @@ package session
 
 import (
 	"context"
+	"maps"
 
 	"github.com/lowaa/slop-factory/slop-voice/internal/config"
 	"github.com/lowaa/slop-factory/slop-voice/internal/content"
+	"github.com/lowaa/slop-factory/slop-voice/internal/pronounce"
 	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
 )
 
@@ -38,6 +40,10 @@ func (s *Session) Speak(from provider.Source, name string, speech *provider.Spee
 	if say.Voice, err = voice(profile, say.Voice); err != nil {
 		return nil, err
 	}
+	if err := check(&say); err != nil {
+		return nil, err
+	}
+	say.Pronunciations = maps.Clone(say.Pronunciations) // read after this returns
 	f := with.Encoding()
 	r := &Reply{s: s, format: f, audio: content.NewPipe(bytesIn(f, s.maxAhead))}
 	var ctx context.Context
@@ -58,6 +64,18 @@ func (s *Session) Speak(from provider.Source, name string, speech *provider.Spee
 		r.audio.Finish()
 	}()
 	return r, nil
+}
+
+const slowest, fastest = 0.5, 2
+
+func check(s *provider.Speech) error {
+	if s.Rate != 0 && !(s.Rate >= slowest && s.Rate <= fastest) { // so that NaN is refused
+		return ErrRate
+	}
+	if pronounce.Entries(s.Pronunciations).Check() != nil {
+		return ErrPronunciations
+	}
+	return nil
 }
 
 func voice(p *config.Profile, asked string) (string, error) {

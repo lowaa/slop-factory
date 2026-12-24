@@ -16,6 +16,7 @@ import (
 
 var adapters = map[string]*config.AdapterInfo{
 	"remote": {Kinds: []config.Kind{config.Transcription, config.Synthesis}},
+	"reader": {Kinds: []config.Kind{config.Transcription, config.Synthesis}, Pronounces: true},
 	"engine": {Kinds: []config.Kind{config.Transcription, config.SpeechDetection, config.TurnDetection}, Local: true},
 }
 
@@ -37,6 +38,7 @@ turn_detection:
   patient: {adapter: engine, model: t, threshold: 0.8, max_pause: 5s, timeout: 1s}
 synthesis:
   say: {adapter: remote, model: s, endpoint: "http://localhost:1/v1", voices: [amy, bob], credential_file: ~/key}
+  own: {adapter: reader, model: s, endpoint: "http://localhost:1/v1", voices: [amy], pronunciations: {kubectl: cube control, GIF: /dʒˈɪf/}}
   rel: {adapter: remote, model: s, endpoint: "http://[::1]:1/v1", voices: [amy], credential_file: key}
 `)
 	require.NoError(t, err)
@@ -70,6 +72,7 @@ synthesis:
 	say := c.Synthesis["say"]
 	assert.Equal(t, "amy", say.Voice())
 	assert.Equal(t, "/home/me/key", say.CredentialFile)
+	assert.Equal(t, map[string]string{"kubectl": "cube control", "GIF": "/dʒˈɪf/"}, c.Synthesis["own"].Pronunciations)
 	assert.Equal(t, "/etc/voice/key", c.Synthesis["rel"].CredentialFile)
 	assert.Equal(t, "http://localhost:1/v1/audio/speech", say.Endpoint.URL("audio", "speech"))
 	assert.Equal(t, &config.Destination{Host: "localhost:1"}, say.Destination())
@@ -142,7 +145,7 @@ func TestProblems(t *testing.T) {
 		"name":                  {"transcription: {\"A b\": {}}", "a profile's name"},
 		"empty profile":         {transcription(""), "the profile is empty"},
 		"no model":              {transcription("{adapter: engine}"), "model: required"},
-		"no such adapter":       {transcription("{adapter: x, model: m}"), "expected one of: engine, remote"},
+		"no such adapter":       {transcription("{adapter: x, model: m}"), "expected one of: engine, reader, remote"},
 		"adapter of other kind": {"turn_detection: {p: {adapter: remote, model: m}}", "remote doesn't do turn_detection"},
 		"negative timeout":      {transcription("{adapter: engine, model: m, timeout: -1s}"), "timeout: must be positive"},
 		"bad timeout":           {transcription("{adapter: engine, model: m, timeout: soon}"), "time.Duration"},
@@ -153,6 +156,9 @@ func TestProblems(t *testing.T) {
 		"voices elsewhere":      {transcription("{adapter: engine, model: m, voices: [a]}"), "voices: only for synthesis"},
 		"no voices":             {"synthesis: {p: {adapter: remote, model: m, endpoint: 'http://127.0.0.1'}}", "list at least one"},
 		"blank voice":           {"synthesis: {p: {adapter: remote, model: m, endpoint: 'http://127.0.0.1', voices: [a, '']}}", "a voice is blank"},
+		"words elsewhere":       {transcription("{adapter: reader, model: m, endpoint: 'http://127.0.0.1', pronunciations: {a: b}}"), "pronunciations: only for synthesis"},
+		"words unused":          {"synthesis: {p: {adapter: remote, model: m, endpoint: 'http://127.0.0.1', voices: [a], pronunciations: {a: b}}}", "remote can't be told how"},
+		"bad words":             {"synthesis: {p: {adapter: reader, model: m, endpoint: 'http://127.0.0.1', voices: [a], pronunciations: {a: b, b: '3'}}}", "the order of the words: entry 2: expected English words"},
 		"no endpoint":           {transcription("{adapter: remote, model: m}"), "endpoint: required"},
 		"endpoint not a string": {transcription("{adapter: remote, model: m, endpoint: [a]}"), "expected a URL"},
 		"other scheme":          {transcription("{adapter: remote, model: m, endpoint: 'ftp://127.0.0.1'}"), "expected http://"},
@@ -230,4 +236,12 @@ func TestDefaultPath(t *testing.T) {
 	}
 	named := map[string]string{config.PathVariable: "/etc/voice.yaml", "XDG_CONFIG_HOME": "/x"}
 	assert.Equal(t, "/etc/voice.yaml", config.DefaultPath(func(name string) (string, bool) { v, ok := named[name]; return v, ok }, "/home/me"))
+}
+
+func TestEnginesDir(t *testing.T) {
+	t.Parallel()
+	xdg := func(string) (string, bool) { return "/x", true }
+	none := func(string) (string, bool) { return "", false }
+	assert.Equal(t, "/x/slop-voice/engines", config.EnginesDir(xdg, "/home/me"))
+	assert.Equal(t, "/home/me/.local/share/slop-voice/engines", config.EnginesDir(none, "/home/me"))
 }

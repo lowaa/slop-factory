@@ -323,8 +323,12 @@ func mcpTicketCancel(ctx context.Context, c *control.Client, args mcpArgs) (stri
 	if err != nil {
 		return "", err
 	}
+	var withChildren bool
+	if err := args.decode("with_children", &withChildren); err != nil {
+		return "", err
+	}
 	status := "cancelled"
-	change := api.TicketChange{Status: &status}
+	change := api.TicketChange{Status: &status, WithChildren: withChildren}
 	if comment != "" {
 		change.Comment = &comment
 	}
@@ -497,15 +501,17 @@ func mcpTicketTools() []mcpTool {
 		{Name: "ticket_update", Description: "Edit a ticket's fields or status (title/body are locked when a GitHub issue owns them).", InputSchema: toolSchema(map[string]any{
 			"id": prop("string", "ticket id"), "title": prop("string", "new title"), "body": prop("string", "new body"),
 			"status": prop("string", "new status"), "comment": prop("string", "comment to post with the change"),
-			"auto_merge": prop("boolean", "allow auto merge"),
-			"urgent":     prop("boolean", "queue urgently"), "background": prop("boolean", "background priority"),
+			"with_children": prop("boolean", "also cancel an epic's open children"),
+			"auto_merge":    prop("boolean", "allow auto merge"),
+			"urgent":        prop("boolean", "queue urgently"), "background": prop("boolean", "background priority"),
 			"repos": strListProp("new repos, primary first"),
 		}, "id")},
 		{Name: "ticket_assign", Description: "Assign or unassign a ticket (\"me\", a user id, or blank). Assigned tickets become schedulable.", InputSchema: toolSchema(map[string]any{
 			"id": prop("string", "ticket id"), "assignee": prop("string", "assignee: me, a user id, or blank"),
 		}, "id", "assignee")},
-		{Name: "ticket_cancel", Description: "Cancel a ticket (cancel it before deleting a ticket whose agent is live).", InputSchema: toolSchema(map[string]any{
+		{Name: "ticket_cancel", Description: "Cancel a ticket (cancel it before deleting a ticket whose agent is live). Pass with_children to cancel an epic's open children too.", InputSchema: toolSchema(map[string]any{
 			"id": prop("string", "ticket id"), "comment": prop("string", "optional comment"),
+			"with_children": prop("boolean", "also cancel an epic's open children"),
 		}, "id")},
 		{Name: "ticket_delete", Description: "Delete a ticket (human only; local tickets with no live agent; cancel first to retire a live agent).", InputSchema: toolSchema(map[string]any{
 			"id": prop("string", "ticket id"),

@@ -44,7 +44,6 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/sharing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/shutdown"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
-	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/backends"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ticketsvc"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript/store"
@@ -250,7 +249,11 @@ func (d *Daemon) open(ctx context.Context) error {
 		return err
 	}
 	if d.backend, err = backends.Open(ctx, &backends.Options{Config: o.Config, Live: d.live, Paths: o.Paths, Logger: o.Logger, Clock: o.Clock,
-		User: d.user, Machine: d.machine, Writes: d.state.Writes}); err != nil {
+		User: d.user, Machine: d.machine, Writes: d.state.Writes,
+		PendingWorkflow: func(ctx context.Context, id ident.TicketID) (bool, error) {
+			rows, err := d.state.WorkflowJournal.ForTicket(ctx, id)
+			return len(rows) > 0, err
+		}}); err != nil {
 		return err
 	}
 	d.tickets = d.backend.System
@@ -482,7 +485,7 @@ func (d *Daemon) routes() {
 	svc := ticketsvc.New(&ticketsvc.Options{
 		Tickets: d.tickets, Config: d.live, User: d.user, Machine: d.machine, Loaded: d.loaded,
 		Live: liveAgents{d.state.Agents}, Autonomy: auto, Teller: d.agents,
-		Workflow: teamflow.New(d.state.Workflow, func() bool { return d.live.Current().Workflow.Enabled }),
+		Workflow: d.agents.Flow(),
 	})
 	var githubProjects map[string]string
 	if o.Config.Ticketing.System == "github" {
@@ -492,10 +495,10 @@ func (d *Daemon) routes() {
 		}
 	}
 	workflowOn := func() bool { return d.live.Current().Workflow.Enabled }
-	views := &views{svc: svc, workflowOn: workflowOn, reviews: d.state.Reviews, workflow: d.state.Workflow, githubProjects: githubProjects, machine: d.machine}
+	views := &views{svc: svc, reviews: d.state.Reviews, workflow: d.agents.Flow(), githubProjects: githubProjects, machine: d.machine}
 	debts := debt.New(&debt.Options{Store: d.state.Debts, Tickets: ticketStatus{d.tickets}, Config: d.live})
 	tr := &ticketRoutes{svc: svc, views: views, reviews: d.reviews, mover: d.agents, history: d.state.Agents,
-		debt: debts, audits: d.triggers, workflow: d.state.Workflow, workflowSessions: d.state.WorkflowSessions,
+		debt: debts, audits: d.triggers, flow: d.agents.Flow(), workflowSessions: d.state.WorkflowSessions,
 		cfg: d.live, notify: d.agents, decider: d.agents, images: d.artifacts, sharing: d.sharing, logger: o.Logger}
 	tr.register(d.server)
 	(&artifactRoutes{store: d.artifacts}).register(d.server)

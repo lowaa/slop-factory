@@ -130,7 +130,12 @@ func TestSynthesiseStreamsWholeSamples(t *testing.T) {
 	require.NoError(t, p.Synthesise(t.Context(), &provider.Speech{Text: content.NewText(marker), Voice: "bob"}, out))
 	assert.Equal(t, "abcdef", string(out.got))
 	require.Len(t, s.Requests(), 1)
-	assert.Equal(t, map[string]string{"model": speechtest.Model, "input": marker, "voice": "bob", "response_format": "pcm"}, s.Requests()[0].Form)
+	asked := map[string]string{"model": speechtest.Model, "input": marker, "voice": "bob", "response_format": "pcm"}
+	assert.Equal(t, asked, s.Requests()[0].Form)
+
+	require.NoError(t, p.Synthesise(t.Context(), &provider.Speech{Text: content.NewText(marker), Voice: "bob", Rate: 1.25}, out))
+	asked["speed"] = "1.25"
+	assert.Equal(t, asked, s.Requests()[1].Form)
 }
 
 func TestReady(t *testing.T) {

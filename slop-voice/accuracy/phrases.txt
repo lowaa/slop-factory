@@ -1,0 +1,12 @@
+Merge ticket two hundred and thirty four.
+Merge ticket 234, no, 235.
+Um, can you, uh, look at the failing test in the voice service?
+So, er, I think we should, um, wait for the review before we deploy.
+Delete the branch for ticket 1187, sorry, I mean 1178.
+Close issue 96 and open a pull request.
+Ask Slop Voice to restart Tailscale on the laptop.
+The Kokoro model runs in ONNX Runtime, not in whisper.cpp.
+Deploy it to staging. Actually, wait, don't deploy it yet.
+What does the Drover ticket say about go-server-kit?
+Hmm, let me think. Yes, approve pull request 302.
+Run the Playwright tests again and tell me which ones fail.

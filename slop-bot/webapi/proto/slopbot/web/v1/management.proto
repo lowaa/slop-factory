@@ -116,6 +116,7 @@ message EditTicketRequest {
   optional bool background = 9;
   Needs needs = 10;
   PutOff put_off = 11;
+  bool with_children = 12;
 }
 
 // PutOff is the user's "not now" to an agent-filed ticket no one has taken,

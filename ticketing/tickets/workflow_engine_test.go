@@ -75,6 +75,7 @@ func TestWorkflowRefusalReasons(t *testing.T) {
 		{"approve user task stage", WorkflowTask, StageDevReady, dev, WorkflowApprove{WorkflowEventBase: userBase}, "not allowed"},
 		{"approve user task moved", WorkflowTask, StageInReview, prCtx, WorkflowApprove{WorkflowEventBase: userBase, Reviewed: map[string]string{"pr1": "old"}}, "PR moved"},
 		{"approve user task ok", WorkflowTask, StageReviewing, dev, WorkflowApprove{WorkflowEventBase: userBase}, "refused"},
+		{"approve user task unnamed commits", WorkflowTask, StageInReview, prCtx, WorkflowApprove{WorkflowEventBase: userBase}, "approve was refused"},
 		{"approve agent epic", WorkflowEpic, StageInReview, lead, WorkflowApprove{WorkflowEventBase: leadBase}, "only the user"},
 		{"approve agent task stage", WorkflowTask, StageInReview, dev, WorkflowApprove{WorkflowEventBase: revBase}, "not the recorded reviewer"},
 		{"approve agent task reviewer", WorkflowTask, StageReviewing, dev, WorkflowApprove{WorkflowEventBase: devBase}, "not the recorded reviewer"},
@@ -150,6 +151,11 @@ func TestWorkflowRefusalReasons(t *testing.T) {
 		{"pr merge done stage", WorkflowTask, StageDone, prCtx, WorkflowPRMerged{WorkflowEventBase: sysBase, PR: "pr1", Head: "h1"}, "not allowed in stage"},
 		{"pr merge ok", WorkflowTask, StageInReview, &WorkflowCtx{Kind: WorkflowTask, PRs: []PullRequest{{ID: "pr1", Head: "h1"}}}, WorkflowPRMerged{WorkflowEventBase: sysBase, PR: "pr1", Head: "h1"}, "not allowed in stage"},
 		{"pr close ok", WorkflowTask, StageInReview, prCtx, WorkflowPRClosed{WorkflowEventBase: sysBase, PR: "pr1"}, "close was refused"},
+		{"pr opened epic", WorkflowEpic, StageInReview, lead, WorkflowPROpened{WorkflowEventBase: sysBase, PR: "pr9", Head: "h9"}, "epic has no pull request"},
+		{"pr opened wrong actor", WorkflowTask, StageInReview, prCtx, WorkflowPROpened{WorkflowEventBase: userBase, PR: "pr9", Head: "h9"}, "only the system"},
+		{"pr opened no id", WorkflowTask, StageInReview, prCtx, WorkflowPROpened{WorkflowEventBase: sysBase, Head: "h9"}, "needs an id and head"},
+		{"pr opened known", WorkflowTask, StageInReview, prCtx, WorkflowPROpened{WorkflowEventBase: sysBase, PR: "pr1", Head: "h9"}, "already recorded"},
+		{"pr opened bad stage", WorkflowTask, StageDevReady, prCtx, WorkflowPROpened{WorkflowEventBase: sysBase, PR: "pr9", Head: "h9"}, "not allowed in stage"},
 		{"unknown event", WorkflowTask, StageDevReady, dev, unknownWorkflowEvent{who: userBase.Who, kind: WorkflowEventKind(99)}, "not allowed"},
 	}
 	for _, tc := range cases {
@@ -158,6 +164,21 @@ func TestWorkflowRefusalReasons(t *testing.T) {
 			assert.Contains(t, got, tc.reason)
 		})
 	}
+}
+
+func TestGuardsRefuseUnnamedApproveAndOpenedWithoutHead(t *testing.T) {
+	t.Parallel()
+	ctx := &WorkflowCtx{Kind: WorkflowTask, PRs: []PullRequest{{ID: "pr1", Head: "h1"}}}
+	_, err := StepWorkflow(WorkflowTask, StageInReview, ctx.Clone(), WorkflowApprove{WorkflowEventBase: whyBase(ActorUser, "")})
+	require.ErrorIs(t, err, ErrWorkflowRefused)
+	_, err = StepWorkflow(WorkflowTask, StageInReview, ctx.Clone(), WorkflowPROpened{
+		WorkflowEventBase: whyBase(ActorSystem, ""), PR: "", Head: "h2",
+	})
+	require.ErrorIs(t, err, ErrWorkflowRefused)
+	_, err = StepWorkflow(WorkflowTask, StageInReview, ctx.Clone(), WorkflowPROpened{
+		WorkflowEventBase: whyBase(ActorSystem, ""), PR: "pr2", Head: "h2",
+	})
+	require.NoError(t, err)
 }
 
 func TestStepWorkflowErrorsAndRefusals(t *testing.T) {
@@ -258,7 +279,9 @@ func TestUnknownHeadRefusedUntilHeadMove(t *testing.T) {
 	refused(t, tm.fire(t, approve("user", map[string]string{"pr1": "h1"})))
 	got = allowed(t, tm.fire(t, moved("pr1", "h1")), StageInReview)
 	assert.Equal(t, "h1", got.ctx.PRs[0].Head)
-	got = allowed(t, tm.fire(t, approve("user", nil)), StageApproved)
+	refused(t, tm.fire(t, approve("user", nil)))
+	refused(t, tm.fire(t, approve("user", map[string]string{"pr1": "h2"})))
+	got = allowed(t, tm.fire(t, approve("user", map[string]string{"pr1": "h1"})), StageApproved)
 	assert.Equal(t, "h1", got.ctx.Approved["pr1"])
 }
 

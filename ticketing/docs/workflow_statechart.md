@@ -61,6 +61,7 @@ all merge.
 | task | in_review | pr_merged | system | partial_merge | in_review |
 | task | in_review | pr_head_moved | system | pr_known | in_review |
 | task | in_review | pr_closed | system | pr_known | changes_requested |
+| task | in_review | pr_opened | system | pr_new | in_review |
 | task | in_review | appoint | system | role_dev/role_lead/role_reviewer,not_worker | in_review |
 | task | reviewing | approve | user | not_all_merged,head_matches | approved |
 | task | reviewing | approve | user | all_merged,head_matches | merging |
@@ -73,6 +74,7 @@ all merge.
 | task | reviewing | pr_merged | system | partial_merge | reviewing |
 | task | reviewing | pr_head_moved | system | pr_known | reviewing |
 | task | reviewing | pr_closed | system | pr_known | changes_requested |
+| task | reviewing | pr_opened | system | pr_new | reviewing |
 | task | reviewing | appoint | system | role_dev/role_lead/role_reviewer,not_worker | reviewing |
 | task | changes_requested | start_work | dev | - | dev_working |
 | task | changes_requested | mark_done | user | - | done |
@@ -80,6 +82,7 @@ all merge.
 | task | changes_requested | pr_merged | system | hand_merge | merging |
 | task | changes_requested | pr_merged | system | partial_merge | changes_requested |
 | task | changes_requested | pr_head_moved | system | pr_known | changes_requested |
+| task | changes_requested | pr_opened | system | pr_new | changes_requested |
 | task | changes_requested | appoint | system | role_dev/role_lead/role_reviewer,not_worker | changes_requested |
 | task | approved | mark_done | user | - | done |
 | task | approved | mark_done | lead | no_pr | done |
@@ -91,6 +94,7 @@ all merge.
 | task | approved | pr_merged | system | partial_merge | approved |
 | task | approved | pr_head_moved | system | pr_known,approved | in_review |
 | task | approved | pr_closed | system | pr_known,approved | changes_requested |
+| task | approved | pr_opened | system | pr_new | in_review |
 | task | approved | cancel | user,lead | - | cancelled |
 | task | approved | appoint | system | role_dev/role_lead/role_reviewer,not_worker | approved |
 | task | merging | mark_done | user | - | done |
@@ -99,6 +103,7 @@ all merge.
 | task | merging | mark_done | lead | merged_without_review,reason | done |
 | task | merging | cancel | user | - | cancelled |
 | task | merging | appoint | system | role_dev/role_lead/role_reviewer,not_worker | merging |
+| task | merging | pr_opened | system | pr_new | in_review |
 | task | done | reopen | user | - | dev_ready |
 | task | cancelled | reopen | user | - | dev_ready |
 | epic | lead_intake | start_work | lead | - | lead_working |

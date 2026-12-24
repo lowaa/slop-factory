@@ -138,6 +138,19 @@ message Workflow {
   string epic_id = 4;
   string parent = 5;
   string pr = 6;
+  repeated WorkflowPR prs = 7;
+  // The epic's open child ticket ids.
+  repeated string open_children = 8;
+}
+
+// WorkflowPR is a pull request the workflow tracks, with the commit heads a
+// person is shown and approves.
+message WorkflowPR {
+  string id = 1;
+  string head = 2;
+  string merged_head = 3;
+  bool merged = 4;
+  bool closed = 5;
 }
 
 // GitHubIssue links a ticket to a GitHub issue.
@@ -247,6 +260,8 @@ message UpdateTicketRequest {
   // The user's "not now" to an agent-filed ticket, or taking it back.
   optional bool put_off = 13;
   string put_off_reason = 14;
+  // Explicit choice to cancel an epic's open children too.
+  bool with_children = 15;
 }
 
 // AgentSpecChange changes the fields that are set; an empty one goes back to
@@ -281,6 +296,7 @@ message ReviewDecisionRequest {
   string id = 1;
   string action = 2;
   string comment = 3;
+  map<string, string> reviewed = 4;
 }
 
 message ReviewDecisionResponse {
