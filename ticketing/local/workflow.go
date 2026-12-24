@@ -212,13 +212,7 @@ func (s *System) ChangeWorkflow(ctx context.Context, by ident.Principal, id iden
 	}
 	var out *tickets.WorkflowResult
 	err = s.write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
-		a, err := s.actorFor(ctx, tx, by)
-		if err != nil {
-			return err
-		}
-		d, err := s.once(ctx, tx, []any{"change-workflow", by, id, change}, func() (*done, error) {
-			return s.applyWorkflowChange(ctx, tx, workflowChangeOp{a: a, by: by, id: id, n: n, change: change})
-		})
+		d, err := s.changeWorkflowOnce(ctx, tx, by, id, n, change)
 		if err != nil {
 			return err
 		}
@@ -237,6 +231,16 @@ func (s *System) ChangeWorkflow(ctx context.Context, by ident.Principal, id iden
 		return nil, err
 	}
 	return out, nil
+}
+
+func (s *System) changeWorkflowOnce(ctx context.Context, tx *sqlitex.Tx, by ident.Principal, id ident.TicketID, n int64, change *tickets.WorkflowChange) (*done, error) {
+	a, err := s.actorFor(ctx, tx, by)
+	if err != nil {
+		return nil, err
+	}
+	return s.once(ctx, tx, []any{"change-workflow", by, id, change}, func() (*done, error) {
+		return s.applyWorkflowChange(ctx, tx, workflowChangeOp{a: a, by: by, id: id, n: n, change: change})
+	})
 }
 
 type workflowChangeOp struct {

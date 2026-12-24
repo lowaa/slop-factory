@@ -100,6 +100,7 @@ func TestWorkflowStatusErrorPathsAndCancel(t *testing.T) {
 		s, f, a := setupWorkflowIssue(t)
 		closed := a
 		closed.State, closed.Reason = "closed", "not_planned"
+		f.reply("GET "+left+"/42"+blocking, []issue{})
 		f.reply("PATCH "+left+"/42", closed)
 		res, err := s.ChangeWorkflow(ctx, u, "alpha:42", &tickets.WorkflowChange{
 			Event: tickets.WorkflowCancel{WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorUser}}},

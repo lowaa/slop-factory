@@ -11,6 +11,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/githubapi"
 	"github.com/lowaa/slop-factory/slop-bot/internal/msgfmt"
 	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/local"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
@@ -189,7 +190,26 @@ func (s *System) Update(ctx context.Context, by ident.Principal, id ident.Ticket
 	if err := tickets.CheckChange(by, &s.cfg, c.ticket, ch); err != nil {
 		return nil, err
 	}
-	if err := s.patchIssue(ctx, c, ch); err != nil {
+	patched := false
+	patchOnce := func() error {
+		if patched {
+			return nil
+		}
+		patched = true
+		return s.patchIssue(ctx, c, ch)
+	}
+	if ch.Status != nil && *ch.Status == tickets.StatusCancelled {
+		s.graphMu.Lock()
+		defer s.graphMu.Unlock()
+		of := &cancellation{c: c, try: func() (*local.EdgeMoves, error) { return s.TryUpdate(ctx, by, id, ch) }}
+		if err := s.settle(ctx, of, patchOnce); err != nil {
+			if patched {
+				err = fmt.Errorf("%w: %w", ErrPartialWrite, err)
+			}
+			return nil, err
+		}
+	}
+	if err := patchOnce(); err != nil {
 		return nil, err
 	}
 	if ch.Comment == nil {
