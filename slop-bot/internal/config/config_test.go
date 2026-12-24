@@ -220,24 +220,30 @@ func TestARelativeConfigPathGivesAbsolutePaths(t *testing.T) {
 
 func TestWebExposureWarning(t *testing.T) {
 	t.Parallel()
-	for _, c := range []struct{ web, want string }{
-		{"{listen: '127.0.0.1:1'}", ""},
-		{"{listen: '[::1]:1', token: x}", ""},
-		{"{listen: '0.0.0.0:1'}", "NO LOGIN"},
-		{"{listen: '0.0.0.0:1', token: x}", "web.token unencrypted"},
-		{"{listen: '127.0.0.1:1', external_origin: 'https://desk.test', allow_direct_access: true}", ""},
-		{"{listen: '0.0.0.0:1', external_origin: 'https://desk.test', allow_direct_access: true}", "NO LOGIN"},
-		{"{listen: '0.0.0.0:1', external_origin: 'https://desk.test', allow_direct_access: true}", "goes round the HTTPS gateway"},
-		{"{listen: '0.0.0.0:1', external_origin: 'https://desk.test', allow_direct_access: true, token: x}", "goes round the HTTPS gateway"},
+	for _, c := range []struct{ web, want, info string }{
+		{"{listen: '127.0.0.1:1'}", "", ""},
+		{"{listen: '[::1]:1', token: x}", "", ""},
+		{"{listen: '0.0.0.0:1'}", "NO LOGIN", ""},
+		{"{listen: '0.0.0.0:1', token: x}", "web.token unencrypted", ""},
+		{"{listen: '127.0.0.1:1', external_origin: 'https://desk.test', allow_direct_access: true}", "", ""},
+		{"{listen: '0.0.0.0:1', external_origin: 'https://desk.test', allow_direct_access: true}", "", "NO LOGIN"},
+		{"{listen: '0.0.0.0:1', external_origin: 'https://desk.test', allow_direct_access: true, token: x}", "", "unencrypted"},
+		{"{listen: '0.0.0.0:1', allow_direct_access: true}", "NO LOGIN", ""},
 	} {
 		cfg, err := parse(t, "web: "+c.web)
 		require.NoError(t, err)
 		if c.want == "" {
 			assert.Empty(t, cfg.Web.ExposureWarning(), c.web)
-			continue
+		} else {
+			assert.Contains(t, cfg.Web.ExposureWarning(), c.want, c.web)
+			assert.Equal(t, cfg.Web.ExternalOrigin != "", strings.Contains(cfg.Web.ExposureWarning(), "gateway"), c.web)
 		}
-		assert.Contains(t, cfg.Web.ExposureWarning(), c.want, c.web)
-		assert.Equal(t, cfg.Web.ExternalOrigin != "", strings.Contains(cfg.Web.ExposureWarning(), "gateway"), c.web)
+		if c.info == "" {
+			assert.Empty(t, cfg.Web.ExposureInfo(), c.web)
+		} else {
+			assert.Contains(t, cfg.Web.ExposureInfo(), c.info, c.web)
+			assert.NotContains(t, cfg.Web.ExposureInfo(), "WARNING", c.web)
+		}
 	}
 }
 
