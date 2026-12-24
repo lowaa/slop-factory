@@ -51,7 +51,7 @@ var wireErrors = rpc.NewErrors(
 
 // Service is the running service, as far as an administrator may see it.
 type Service interface {
-	Readiness(ctx context.Context) *service.Readiness
+	Choices(ctx context.Context) *service.Choices
 	Config() *config.Config
 	Cards() map[string][]*config.Profile
 }
@@ -113,7 +113,7 @@ func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) { a.handler.Serv
 
 // GetHealth implements the generated handler, as do the rest.
 func (a *API) GetHealth(ctx context.Context, _ *pb.GetHealthRequest) (*pb.GetHealthResponse, error) {
-	return health(a.o.Service.Readiness(ctx), a.o.Service.Config()), nil
+	return health(a.o.Service.Choices(ctx)), nil
 }
 
 func (a *API) GetConfiguration(context.Context, *pb.GetConfigurationRequest) (*pb.GetConfigurationResponse, error) {

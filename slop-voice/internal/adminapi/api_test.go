@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -52,11 +53,14 @@ const running = `
 local_only: false
 vocabulary: [` + word + `]
 selected: {transcription: hear, synthesis: say}
+offered: {synthesis: [say, other]}
+defaults: {preset: coach, rate: 1.5, quiet_hours: "22:00-07:00"}
 transcription:
   hear: {adapter: test-engine, model: ears, device: gpu}
   away: {adapter: openai-compatible, model: theirs, endpoint: "https://speech.example.test/` + path + `/v1", credential_file: /` + path + `/key}
 synthesis:
   say: {adapter: test-engine, model: mouth, voices: [amy, bob]}
+  other: {adapter: test-engine, model: mouth, voices: [bob]}
 speech_detection:
   vad: {adapter: test-detector, model: vad}
 turn_detection:
@@ -418,7 +422,23 @@ models:
 		"default":true,"usedBy":[{"kind":"transcription","name":"hear"}]}]}`, text(t, cards))
 	well, err := r.GetHealth(t.Context(), &pb.GetHealthRequest{})
 	require.NoError(t, err)
-	assert.Equal(t, "hear", well.GetProviders()[slices.Index(config.Kinds(), config.Transcription)].GetProfile())
+	assert.True(t, well.GetReady())
+	var providers []string
+	for _, p := range well.GetProviders() {
+		providers = append(providers, strings.TrimSpace(fmt.Sprint(p.GetComponent().GetKind(), " ", p.GetProfile(), " ", p.GetSelected())))
+	}
+	assert.ElementsMatch(t, []string{
+		"transcription hear true", "synthesis say true", "synthesis other false", "speech_detection  false", "turn_detection  false", "summary  false",
+	}, providers)
+	defaults := cfg.GetConfiguration().GetDefaults()
+	assert.JSONEq(t, `{"options":{"preset":"SPEECH_PRESET_COACH"},"rate":1.5,"quietHours":"22:00-07:00"}`, text(t, defaults))
+	for _, k := range kinds {
+		if k.GetKind() == "synthesis" {
+			assert.Equal(t, []string{"other"}, k.GetOffered())
+		} else {
+			assert.Empty(t, k.GetOffered())
+		}
+	}
 }
 
 func TestLookingAfterModels(t *testing.T) {
@@ -451,7 +471,11 @@ func TestLookingAfterModels(t *testing.T) {
 		failures = append(failures, o.GetFailure())
 	}
 	assert.Equal(t, []string{"", "selected", "in_use", "external_model", "unknown_model"}, failures)
-	assert.Equal(t, `synthesis say`, done.GetOutcomes()[1].GetSelectedBy()[0].GetKind()+" "+done.GetOutcomes()[1].GetSelectedBy()[0].GetName())
+	var by []string
+	for _, p := range done.GetOutcomes()[1].GetSelectedBy() {
+		by = append(by, p.GetKind()+" "+p.GetName())
+	}
+	assert.Equal(t, []string{"synthesis other", "synthesis say"}, by, "offered counts too")
 
 	list, err := r.ListModels(t.Context(), &pb.ListModelsRequest{})
 	require.NoError(t, err)
@@ -494,13 +518,13 @@ func TestReloading(t *testing.T) {
 	done := r.reload(t, "one")
 	assert.Equal(t, pb.JobState_JOB_STATE_SUCCEEDED, done.GetState())
 	assert.Equal(t, []string{"admin_secret_file"}, done.GetReload().GetNeedsRestart())
-	changed := map[string]pb.KindChange{}
-	for _, k := range done.GetReload().GetKinds() {
+	changed := map[string]pb.ProfileChange{}
+	for _, k := range done.GetReload().GetProfiles() {
 		changed[k.GetKind()] = k.GetChange()
 	}
-	assert.Equal(t, map[string]pb.KindChange{
-		"transcription": pb.KindChange_KIND_CHANGE_LOADED, "synthesis": pb.KindChange_KIND_CHANGE_KEPT,
-		"speech_detection": pb.KindChange_KIND_CHANGE_OFF, "turn_detection": pb.KindChange_KIND_CHANGE_OFF, "summary": pb.KindChange_KIND_CHANGE_OFF,
+	assert.Equal(t, map[string]pb.ProfileChange{
+		"transcription": pb.ProfileChange_PROFILE_CHANGE_LOADED, "synthesis": pb.ProfileChange_PROFILE_CHANGE_KEPT,
+		"speech_detection": pb.ProfileChange_PROFILE_CHANGE_OFF, "turn_detection": pb.ProfileChange_PROFILE_CHANGE_OFF, "summary": pb.ProfileChange_PROFILE_CHANGE_OFF,
 	}, changed)
 
 	r.yaml = strings.Replace(running, "synthesis: say}", "synthesis: say, speech_detection: vad}", 1)

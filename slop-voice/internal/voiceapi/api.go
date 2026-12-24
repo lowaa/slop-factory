@@ -223,18 +223,18 @@ var states = map[service.State]pb.ComponentState{
 // GetReadiness implements the generated handler.
 func (a *API) GetReadiness(ctx context.Context, _ *pb.GetReadinessRequest) (*pb.GetReadinessResponse, error) {
 	now := a.voice.Readiness(ctx)
-	return &pb.GetReadinessResponse{Ready: now.Ready, Components: Components(now)}, nil
-}
-
-// Components is now as a page is told it.
-func Components(now *service.Readiness) []*pb.Component {
-	var all []*pb.Component
+	res := &pb.GetReadinessResponse{Ready: now.Ready}
 	for _, kind := range config.Kinds() {
 		if c := now.Components[kind]; c != nil {
-			all = append(all, &pb.Component{Kind: string(kind), State: states[c.State], Reason: string(c.Reason)})
+			res.Components = append(res.Components, ComponentOf(kind, c))
 		}
 	}
-	return all
+	return res, nil
+}
+
+// ComponentOf is c as a page is told it.
+func ComponentOf(kind config.Kind, c *service.Component) *pb.Component {
+	return &pb.Component{Kind: string(kind), State: states[c.State], Reason: string(c.Reason)}
 }
 
 // gate is the kit's Authenticator for a secret that is optional.

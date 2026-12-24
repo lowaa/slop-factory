@@ -195,7 +195,7 @@ func (s *Service) Close() error {
 
 // Readiness checks the selected providers, or answers from a check of the
 // last few seconds.
-func (s *Service) Readiness(ctx context.Context) *Readiness { return report(s.Choices(ctx).Profiles) }
+func (s *Service) Readiness(ctx context.Context) *Readiness { return s.Choices(ctx).Readiness() }
 
 // Choices is what a conversation can use, checked as for Readiness.
 func (s *Service) Choices(ctx context.Context) *Choices {
@@ -243,17 +243,17 @@ func probe(ctx context.Context, set *provider.Set) []*Choice {
 	return all
 }
 
-// report is about the selected profiles. Some kinds can be left out: without
+// Readiness is about the selected profiles. Some kinds can be left out: without
 // detection a person marks their own turns, and without a summariser only
 // what must be heard is said of a reply.
-func report(all []*Choice) *Readiness {
+func (c *Choices) Readiness() *Readiness {
 	r := &Readiness{Ready: true, Components: map[config.Kind]*Component{}}
 	for _, kind := range config.Kinds() {
 		r.Components[kind] = &Component{State: Unconfigured}
 	}
-	for _, c := range all {
-		if c.Selected {
-			r.Components[c.Profile.Kind] = &c.Component
+	for _, p := range c.Profiles {
+		if p.Selected {
+			r.Components[p.Profile.Kind] = &p.Component
 		}
 	}
 	for kind, c := range r.Components {

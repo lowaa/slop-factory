@@ -23,7 +23,7 @@ var (
 // GetChoices implements the generated handler.
 func (a *API) GetChoices(ctx context.Context, _ *pb.GetChoicesRequest) (*pb.GetChoicesResponse, error) {
 	now := a.voice.Choices(ctx)
-	res := &pb.GetChoicesResponse{Defaults: defaultsOf(now.Defaults)}
+	res := &pb.GetChoicesResponse{Defaults: DefaultsOf(now.Defaults)}
 	for _, c := range now.Profiles {
 		res.Choices = append(res.Choices, choiceOf(c))
 	}
@@ -44,7 +44,8 @@ func choiceOf(c *service.Choice) *pb.Choice {
 	return res
 }
 
-func defaultsOf(d *config.Defaults) *pb.SpokenDefaults {
+// DefaultsOf is d as a page is told it.
+func DefaultsOf(d *config.Defaults) *pb.SpokenDefaults {
 	return &pb.SpokenDefaults{
 		Options: &pb.SpeechOptions{
 			Preset: wireOf(presets, summary.Preset(d.Preset)), Verbosity: wireOf(verbosities, summary.Verbosity(d.Verbosity)),

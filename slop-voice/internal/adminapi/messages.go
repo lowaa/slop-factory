@@ -20,20 +20,37 @@ import (
 // What follows chooses what leaves the server, field by field. Never copy a
 // whole struct, or an error's own words.
 
-func health(now *service.Readiness, cfg *config.Config) *pb.GetHealthResponse {
-	res := &pb.GetHealthResponse{Ready: now.Ready}
-	for _, c := range voiceapi.Components(now) {
-		res.Providers = append(res.Providers, &pb.ProviderHealth{Component: c, Profile: cfg.SelectedName(config.Kind(c.GetKind()))})
+func health(now *service.Choices) *pb.GetHealthResponse {
+	res := &pb.GetHealthResponse{Ready: now.Readiness().Ready}
+	for _, kind := range config.Kinds() {
+		off := true
+		for _, c := range now.Profiles {
+			if c.Profile.Kind == kind {
+				off = false
+				res.Providers = append(res.Providers, &pb.ProviderHealth{
+					Component: voiceapi.ComponentOf(kind, &c.Component), Profile: c.Profile.Name, Selected: c.Selected,
+				})
+			}
+		}
+		if off {
+			none := &service.Component{State: service.Unconfigured}
+			res.Providers = append(res.Providers, &pb.ProviderHealth{Component: voiceapi.ComponentOf(kind, none)})
+		}
 	}
 	return res
 }
 
 func configuration(cfg *config.Config) *pb.Configuration {
-	c := &pb.Configuration{LocalOnly: *cfg.LocalOnly, VocabularyCount: count(len(cfg.Vocabulary))}
+	c := &pb.Configuration{LocalOnly: *cfg.LocalOnly, VocabularyCount: count(len(cfg.Vocabulary)), Defaults: voiceapi.DefaultsOf(&cfg.Defaults)}
 	for _, kind := range config.Kinds() {
 		k := &pb.KindSettings{Kind: string(kind), Selected: cfg.SelectedName(kind)}
 		for _, name := range slices.Sorted(maps.Keys(cfg.Profiles(kind))) {
 			k.Profiles = append(k.Profiles, profile(cfg.Profiles(kind)[name]))
+		}
+		for _, p := range cfg.InUse(kind) {
+			if p.Name != k.Selected {
+				k.Offered = append(k.Offered, p.Name)
+			}
 		}
 		c.Kinds = append(c.Kinds, k)
 	}
@@ -162,10 +179,10 @@ var (
 		manage.Intact:       pb.ModelResult_MODEL_RESULT_INTACT,
 		manage.Removed:      pb.ModelResult_MODEL_RESULT_REMOVED,
 	}
-	kindChanges = map[service.Change]pb.KindChange{
-		service.Loaded: pb.KindChange_KIND_CHANGE_LOADED,
-		service.Kept:   pb.KindChange_KIND_CHANGE_KEPT,
-		service.Off:    pb.KindChange_KIND_CHANGE_OFF,
+	profileChanges = map[service.Change]pb.ProfileChange{
+		service.Loaded: pb.ProfileChange_PROFILE_CHANGE_LOADED,
+		service.Kept:   pb.ProfileChange_PROFILE_CHANGE_KEPT,
+		service.Off:    pb.ProfileChange_PROFILE_CHANGE_OFF,
 	}
 )
 
@@ -183,8 +200,8 @@ func job(j *manage.Job) *pb.Job {
 	if r := j.Reloaded; r != nil {
 		res.Reload = &pb.ReloadResult{NeedsRestart: r.NeedsRestart}
 		for _, k := range r.Applied {
-			res.Reload.Kinds = append(res.Reload.Kinds, &pb.AppliedKind{
-				Kind: string(k.Kind), Change: kindChanges[k.Change], Profile: k.Profile, Reason: string(k.Reason),
+			res.Reload.Profiles = append(res.Reload.Profiles, &pb.AppliedProfile{
+				Kind: string(k.Kind), Change: profileChanges[k.Change], Profile: k.Profile, Reason: string(k.Reason),
 			})
 		}
 	}
