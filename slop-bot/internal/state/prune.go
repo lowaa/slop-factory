@@ -31,6 +31,10 @@ type PruneCutoffs struct {
 	// person took over (ReleasedForTicket), for as long as the ticket stays
 	// assigned. Agents slop-bot gave up on block nothing, so they go.
 	EndedAgents time.Time
+	// CheckNotices deletes check-notice claims recorded before it: a
+	// claim older than the events retention can no longer suppress a
+	// live re-notification.
+	CheckNotices time.Time
 }
 
 // PruneResult counts the rows Prune deleted.
@@ -39,6 +43,7 @@ type PruneResult struct {
 	StateChanges int64
 	Messages     int64
 	Agents       int64
+	CheckNotices int64
 }
 
 // pruneChunk is how many rows one of Prune's transactions deletes: few
@@ -78,6 +83,7 @@ func (p *Pruner) Prune(ctx context.Context, c *PruneCutoffs) (*PruneResult, erro
 		{"ended agents", c.EndedAgents, &r.Agents, "agents", `ended_at < ?
 			AND NOT (state = 'released' AND given_up = 0)
 			AND NOT EXISTS (SELECT 1 FROM agent_worktrees w WHERE w.agent_id = agents.id)`},
+		{"check notices", c.CheckNotices, &r.CheckNotices, "check_notices", "notified_at < ?"},
 	}
 	for i := range steps {
 		if steps[i].cutoff.IsZero() {

@@ -162,7 +162,10 @@ required-ness is unknown, and a failed forge read still sends the plain
 notice from the event. The notice is durable-deduped per run id, so
 repeated deliveries and a `workflow_run` after its `check_run` do not
 notify twice, while a re-run failing again on the same commit notifies
-again. In-progress and stale-commit runs are ignored. Passing check
+again. Dedup holds only within the `retention.events` window: once a
+claim ages past it, the retention sweep deletes it and the next poll
+tick or redelivery notifies again (at most once per window, since the
+claim is re-created on notify). In-progress and stale-commit runs are ignored. Passing check
 notices keep working as before.
 
 ## Signing a delivery by hand

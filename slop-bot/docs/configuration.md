@@ -164,7 +164,7 @@ Durations are Go duration strings: `15m`, `24h`, `720h`.
 | `agents.env` | map[string]string | empty | Extra environment variables passed to every agent process, overriding the daemon environment (the per-agent `SLOP_BOT_AGENT_TOKEN` still wins). Useful when the dev wrapper isolates `XDG_CONFIG_HOME` and a tool such as `gh` needs the user’s config. |
 | `retention.default` | duration | `2160h` (90 days) | Local retention window. Enable automatic linked cleanup in web Settings after previewing historical data. For all retention settings, `0s` means indefinite and negative values are invalid. See [linked retention](concepts.md#transcripts-and-retention). |
 | `retention.transcripts` | duration | follows `retention.default` (`2160h`) | Legacy window for retained copies. Existing file deadlines are also respected. |
-| `retention.events` | duration | follows `retention.default` (`2160h`) | Legacy event window. Applies directly to events without an agent or ticket. |
+| `retention.events` | duration | follows `retention.default` (`2160h`) | Legacy event window. Applies directly to events without an agent or ticket, and to check-notice dedup claims (see [github_webhooks.md](github_webhooks.md)). |
 | `retention.state_changes` | duration | follows `retention.default` (`2160h`) | Legacy agent history window. |
 | `retention.messages` | duration | follows `retention.default` (`2160h`) | Legacy message window. Open questions and queued messages stay protected. |
 | `retention.agents` | duration | longer of `retention.default` (`2160h`) and `retention.transcripts` | Legacy agent window. When both agent and transcript windows are explicit, the agent window must cover the transcript window. |
