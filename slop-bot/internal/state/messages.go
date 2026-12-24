@@ -325,20 +325,29 @@ const answeredSince = `EXISTS (SELECT 1 FROM messages AS since
 
 // EnqueueOnce is Enqueue for a notice about its sender that may repeat: it
 // queues nothing, and reports false, while the same notice still stands
-// unread. Anything but a nudge sent to the agent since makes it a new one:
-// the agent was given something to act on, so its trouble is new even if
-// the text isn't. A turn it started itself doesn't count, since a stalled
-// agent woken by its own background task only stalls again. A notice from
-// UserParty (slop-bot's own, about no agent) stands until it is read.
-func (m *Messages) EnqueueOnce(ctx context.Context, n *NewMessage) (queued bool, err error) {
+// unread for n.To or any of also's recipients. The extra recipients are for
+// a notice a hand-over moved to the successor: a repeat addressed to the old
+// agent must still find it standing on the new one. Anything but a nudge
+// sent to the agent since makes it a new one: the agent was given something
+// to act on, so its trouble is new even if the text isn't. A turn it
+// started itself doesn't count, since a stalled agent woken by its own
+// background task only stalls again. A notice from UserParty (slop-bot's
+// own, about no agent) stands until it is read.
+func (m *Messages) EnqueueOnce(ctx context.Context, n *NewMessage, also ...Party) (queued bool, err error) {
 	if n.Kind != KindSystem {
 		return false, fmt.Errorf("state: only a system notice is queued once, not a %s", n.Kind)
+	}
+	recipients := []string{string(n.To)}
+	for _, p := range also {
+		if p != n.To {
+			recipients = append(recipients, string(p))
+		}
 	}
 	err = m.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
 		// Checked and queued in one write, so concurrent repeats can't both
 		// find nothing standing.
 		standing, err := tx.NewSelect().TableExpr("messages AS m").
-			Where("m.recipient = ? AND m.status <> ?", string(n.To), string(StatusRead)).
+			Where("m.recipient IN (?) AND m.status <> ?", bun.List(recipients), string(StatusRead)).
 			Where("m.sender = ? AND m.kind = ? AND m.body = ?", string(n.From), string(n.Kind), n.Body).
 			Where("(m.sender = ? OR NOT "+answeredSince+")", string(UserParty), string(KindNudge)).
 			Exists(ctx)
@@ -859,17 +868,21 @@ func (m *Messages) AnsweredBy(ctx context.Context, answer int64) ([]*Ask, error)
 	return out, nil
 }
 
-// Readdress hands the tells and answers queued for from, and not yet
-// delivered, to to: a moved agent's successor reads what came for it. Its
-// system notices stay: they were about the agent that ended. It returns
-// how many moved.
+// Readdress hands every queued message addressed to from - tells, answers,
+// system notices and nudges - to to: a moved agent's successor reads what
+// was waiting for it, including a merge notice that arrived after it ended.
+// Only queued messages move; a delivered or read one stays where it was.
+// Attachments only move with the ticket they belong to. Asks are not here:
+// an ask is addressed to the user and sent by the agent, so it never waits
+// in the agent's inbox; takeOver asks its unanswered questions again from
+// the successor instead. It returns how many moved.
 func (m *Messages) Readdress(ctx context.Context, from, to ident.AgentID) (int64, error) {
 	var n int64
 	err := m.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
 		res, err := tx.NewUpdate().Table("messages").Set("recipient = ?", string(AgentParty(to))).
 			Where("recipient = ?", string(AgentParty(from))).Where("status = ?", string(StatusQueued)).
 			Where("files IS NULL OR json_extract(files, '$.ticket') = (SELECT ticket_id FROM agents WHERE id=?)", string(to)).
-			Where("kind IN (?)", bun.List([]string{string(KindTell), string(KindAnswer)})).Exec(ctx)
+			Where("kind IN (?)", bun.List([]string{string(KindTell), string(KindAnswer), string(KindSystem), string(KindNudge)})).Exec(ctx)
 		if err != nil {
 			return fmt.Errorf("state: handing agent %s's messages to %s: %w", from, to, err)
 		}

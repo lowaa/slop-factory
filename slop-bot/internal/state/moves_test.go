@@ -132,32 +132,98 @@ func TestAnsweredByIsTheQuestionsOneAnswerClosed(t *testing.T) {
 	assert.Equal(t, []string{"second", "third"}, []string{got[0].Body, got[1].Body})
 }
 
-func TestReaddressHandsOnQueuedTellsAndAnswersOnly(t *testing.T) {
+func TestReaddressHandsEveryQueuedWaitingKindToTheSuccessor(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
-	f.askers(t, "a1", "a2", "other")
-	enqueue := func(to ident.AgentID, kind state.MessageKind, body string) *state.Message {
+	f.createAgent(t, "a1", "1")
+	// An ask is outgoing from the agent to the user, never in its inbox.
+	ask, err := f.Messages.Ask(ctx, &state.NewAsk{From: "a1", Question: "queued ask"})
+	require.NoError(t, err)
+	f.setState(t, "a1", state.StateDone)
+	f.createAgent(t, "a2", "1")
+	f.createAgent(t, "other", "2")
+	enqueue := func(to ident.AgentID, kind state.MessageKind, body string, files *state.MessageFiles) *state.Message {
 		t.Helper()
-		m, err := f.Messages.Enqueue(ctx, &state.NewMessage{From: state.UserParty, To: state.AgentParty(to), Kind: kind, Body: body})
+		m, err := f.Messages.Enqueue(ctx, &state.NewMessage{
+			From: state.UserParty, To: state.AgentParty(to), Kind: kind, Body: body, Files: files,
+		})
 		require.NoError(t, err)
 		return m
 	}
-	enqueue("a1", state.KindTell, "queued tell")
-	delivered := enqueue("a1", state.KindTell, "delivered tell")
+	// Every recipient-addressed kind an agent can have waiting moves.
+	enqueue("a1", state.KindTell, "queued tell", nil)
+	answer, _, err := f.Messages.Answer(ctx, &state.NewMessage{
+		From: state.UserParty, To: state.AgentParty("a1"), Body: "queued answer",
+	})
+	require.NoError(t, err)
+	require.NotZero(t, answer.ID)
+	enqueue("a1", state.KindSystem, "queued system", nil)
+	enqueue("a1", state.KindNudge, "queued nudge", nil)
+	enqueue("a1", state.KindTell, "attached to its ticket", &state.MessageFiles{Ticket: "1"})
+
+	// Delivered and read messages never move or duplicate.
+	delivered := enqueue("a1", state.KindTell, "delivered tell", nil)
 	require.NoError(t, f.Messages.MarkDelivered(ctx, delivered.ID, state.DeliveryTurn))
-	enqueue("a1", state.KindSystem, "a notice for the old agent")
-	enqueue("other", state.KindTell, "someone else's")
+	read := enqueue("a1", state.KindSystem, "read system", nil)
+	require.NoError(t, f.Messages.MarkDelivered(ctx, read.ID, state.DeliveryInbox))
+	_, err = f.Messages.MarkRead(ctx, state.AgentParty("a1"), []int64{read.ID})
+	require.NoError(t, err)
+
+	// Another recipient and another ticket's attachment stay put.
+	enqueue("other", state.KindTell, "someone else's tell", nil)
+	enqueue("a1", state.KindTell, "attached to another ticket", &state.MessageFiles{Ticket: "2"})
 
 	n, err := f.Messages.Readdress(ctx, "a1", "a2")
 	require.NoError(t, err)
-	assert.Equal(t, int64(1), n)
-	pending, err := f.Messages.Pending(ctx, state.AgentParty("a2"))
+	assert.Equal(t, int64(5), n)
+
+	moved, err := f.Messages.Pending(ctx, state.AgentParty("a2"))
 	require.NoError(t, err)
-	require.Len(t, pending, 1)
-	assert.Equal(t, "queued tell", pending[0].Body)
-	left, err := f.Messages.Pending(ctx, state.AgentParty("a1"))
+	bodies := make([]string, 0, len(moved))
+	for _, m := range moved {
+		bodies = append(bodies, m.Body)
+	}
+	assert.Equal(t, []string{
+		"queued tell", "queued answer", "queued system", "queued nudge", "attached to its ticket",
+	}, bodies)
+
+	// Nothing queued is left behind for the old agent; only the delivered,
+	// read, wrong-ticket and other-agent messages remain.
+	left, err := f.Messages.Unread(ctx, state.AgentParty("a1"))
 	require.NoError(t, err)
-	require.Len(t, left, 1)
-	assert.Equal(t, "a notice for the old agent", left[0].Body)
+	bodies = bodies[:0]
+	for _, m := range left {
+		bodies = append(bodies, m.Body)
+	}
+	assert.Equal(t, []string{"delivered tell", "attached to another ticket"}, bodies)
+
+	// The ask stays addressed to the user and was not copied to a2.
+	userInbox, err := f.Messages.Pending(ctx, state.UserParty)
+	require.NoError(t, err)
+	foundAsk := false
+	for _, m := range userInbox {
+		if m.ID == ask.ID {
+			foundAsk = true
+			assert.Equal(t, state.KindAsk, m.Kind)
+			assert.Equal(t, state.UserParty, m.To)
+		}
+	}
+	assert.True(t, foundAsk, "the outgoing ask stays with the user")
+
+	kept, err := f.Messages.Unread(ctx, state.AgentParty("other"))
+	require.NoError(t, err)
+	require.Len(t, kept, 1)
+	assert.Equal(t, "someone else's tell", kept[0].Body)
+
+	// The read message is still on a1, not duplicated to a2.
+	a1Read, err := f.db.Reader().NewSelect().Table("messages").
+		Where("id = ? AND recipient = ? AND status = ?", read.ID, string(state.AgentParty("a1")), string(state.StatusRead)).
+		Count(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), a1Read)
+	a2Count, err := f.db.Reader().NewSelect().Table("messages").
+		Where("recipient = ?", string(state.AgentParty("a2"))).Count(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, int64(5), a2Count)
 }

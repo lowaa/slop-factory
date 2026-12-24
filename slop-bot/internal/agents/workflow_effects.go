@@ -230,16 +230,12 @@ func (m *Manager) notifySystem(ctx context.Context, id ident.AgentID, msg string
 	if a.EndedAt != nil {
 		return m.reviveAgentSystem(ctx, a, msg)
 	}
-	pending, err := m.opts.State.Messages.Pending(ctx, state.AgentParty(id))
-	if err == nil {
-		for i := range pending {
-			if pending[i].Kind == state.KindSystem && pending[i].Body == msg {
-				return nil
-			}
-		}
-	}
-	if err := m.deliver.notice(ctx, a.ID, msg); err != nil {
+	queued, err := m.enqueuePendingNoticeOnce(ctx, a, a.ID, msg)
+	if err != nil {
 		return err
+	}
+	if !queued {
+		return nil
 	}
 	m.notifyMessage(ctx, a.ID, a.Ticket, "slop-bot", false)
 	return nil
@@ -372,18 +368,31 @@ func (m *Manager) reviveAgentSystem(ctx context.Context, a *state.Agent, msg str
 			return err
 		}
 	}
-	if err := m.enqueuePendingNotice(ctx, a.ID, msg); err != nil {
+	if _, err := m.enqueuePendingNoticeOnce(ctx, a, a.ID, msg); err != nil {
 		return err
 	}
 	m.Kick()
 	return nil
 }
 
-func (m *Manager) enqueuePendingNotice(ctx context.Context, to ident.AgentID, msg string) error {
-	_, err := m.opts.State.Messages.Enqueue(ctx, &state.NewMessage{
+// enqueuePendingNoticeOnce queues a system notice for to unless the same
+// notice still stands unread for any agent on a's ticket. A hand-over moves
+// the standing notice to the successor, so a repeat addressed to the old
+// agent must check the whole ticket or it would queue a duplicate.
+func (m *Manager) enqueuePendingNoticeOnce(ctx context.Context, a *state.Agent, to ident.AgentID, msg string) (bool, error) {
+	agents, err := m.opts.State.Agents.ForTicket(ctx, a.Ticket)
+	if err != nil {
+		return false, err
+	}
+	also := make([]state.Party, 0, len(agents))
+	for _, other := range agents {
+		if other.ID != a.ID {
+			also = append(also, state.AgentParty(other.ID))
+		}
+	}
+	return m.opts.State.Messages.EnqueueOnce(ctx, &state.NewMessage{
 		From: state.UserParty, To: state.AgentParty(to), Kind: state.KindSystem, Body: msg,
-	})
-	return err
+	}, also...)
 }
 
 // reviveOwner wakes or respawns the ticket's owner when it has ended,
@@ -411,7 +420,7 @@ func (m *Manager) reviveOverLive(ctx context.Context, live *state.Agent, n owner
 		return m.notifyLiveOrHandoff(ctx, live, n)
 	}
 	if n.notice {
-		if err := m.enqueuePendingNotice(ctx, live.ID, n.msg); err != nil {
+		if _, err := m.enqueuePendingNoticeOnce(ctx, live, live.ID, n.msg); err != nil {
 			return err
 		}
 	} else if err := m.enqueuePendingTell(ctx, n.from, live.ID, n.msg); err != nil {
@@ -430,7 +439,7 @@ func (m *Manager) reviveEnded(ctx context.Context, n ownerNote) error {
 			}
 		}
 		if n.notice {
-			if err := m.enqueuePendingNotice(ctx, latest.ID, n.msg); err != nil {
+			if _, err := m.enqueuePendingNoticeOnce(ctx, latest, latest.ID, n.msg); err != nil {
 				return err
 			}
 		} else if err := m.enqueuePendingTell(ctx, n.from, latest.ID, n.msg); err != nil {
