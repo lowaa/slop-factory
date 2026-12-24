@@ -1094,6 +1094,10 @@ on and off, for `ticket cancel`, `ticket set --status cancelled`, the MCP tools
 and the web pages. It is apart from `--with-children`: an epic cancelled with
 its children asks about the tickets outside it that wait on any of them.
 
+One command can cancel and edit other fields. In the team workflow those are
+written first, so a ticket that starts to wait at that very moment can refuse
+the cancellation with the edit already saved. The refusal says so.
+
 A cancelled ticket that unfinished ones still wait on is under "Needs
 attention", with their ids, until it is settled or none of them is left. That
 includes those you left waiting, those from before slop-bot asked, and an
