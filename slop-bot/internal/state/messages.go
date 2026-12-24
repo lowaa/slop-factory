@@ -18,14 +18,14 @@ import (
 	"github.com/lowaa/slop-factory/ticketing/sqlitex"
 )
 
-// LeadSweepPrefix starts every periodic lead sweep notice's body. The words
-// are the marker: older databases already hold sweep notices that predate
-// any coalescing. A sweep is a tell from slop-bot (UserParty).
+// LeadSweepPrefix starts every periodic lead sweep notice's body. A sweep is
+// a system notice from slop-bot (UserParty); older databases also hold sweep
+// piles queued as tells before sweeps had their own kind.
 const LeadSweepPrefix = "Periodic sweep"
 
 // IsLeadSweep reports whether m is a periodic lead sweep notice.
 func IsLeadSweep(m *Message) bool {
-	return m.Kind == KindTell && m.From == UserParty && strings.HasPrefix(m.Body, LeadSweepPrefix)
+	return m.Kind == KindSystem && m.From == UserParty && strings.HasPrefix(m.Body, LeadSweepPrefix)
 }
 
 // Party is a message's sender or recipient: the user, or an agent.
@@ -335,9 +335,10 @@ func (m *Messages) EnqueueOnce(ctx context.Context, n *NewMessage) (queued bool,
 // EnqueueLeadSweep queues a lead's periodic sweep notice. While an earlier
 // sweep notice is still queued for that lead, it replaces its body in place
 // instead of queueing another, so the lead keeps one sweep at its original
-// place in the queue relative to other messages.
+// place in the queue relative to other messages. Only system notices are
+// replaced; a user tell that happens to start with the same words is kept.
 func (m *Messages) EnqueueLeadSweep(ctx context.Context, n *NewMessage) (*Message, error) {
-	if n.Kind != KindTell || n.From != UserParty || !strings.HasPrefix(n.Body, LeadSweepPrefix) {
+	if n.Kind != KindSystem || n.From != UserParty || !strings.HasPrefix(n.Body, LeadSweepPrefix) {
 		return nil, fmt.Errorf("state: not a lead sweep notice")
 	}
 	var msg *Message

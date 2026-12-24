@@ -125,7 +125,7 @@ func TestRepeatedLeadSweepsCoalesceInPlaceBetweenRealMessages(t *testing.T) {
 	require.Len(t, firstSweep, 1)
 	assert.Contains(t, firstSweep[0], "#"+string(firstChild)+" ")
 
-	real("first real")
+	real("Periodic sweep of the backlog, please")
 	secondChild := file("second child", tickets.StageInReview, epic, epic)
 	require.NoError(t, d.sweepLeads(ctx))
 	msgs := pending()
@@ -135,7 +135,7 @@ func TestRepeatedLeadSweepsCoalesceInPlaceBetweenRealMessages(t *testing.T) {
 	assert.NotEqual(t, firstSweep[0], secondSweep[0], "new active child changes the sweep text")
 	assert.Contains(t, secondSweep[0], "#"+string(firstChild)+" ")
 	assert.Contains(t, secondSweep[0], "#"+string(secondChild)+" ")
-	assert.Equal(t, []string{secondSweep[0], "first real"}, []string{msgs[0].Body, msgs[1].Body})
+	assert.Equal(t, []string{secondSweep[0], "Periodic sweep of the backlog, please"}, []string{msgs[0].Body, msgs[1].Body})
 	assert.True(t, state.IsLeadSweep(&msgs[0]), "the coalesced sweep keeps its place before the real message")
 
 	real("second real")
@@ -151,7 +151,7 @@ func TestRepeatedLeadSweepsCoalesceInPlaceBetweenRealMessages(t *testing.T) {
 	assert.NotEqual(t, secondSweep[0], thirdSweep[0], "cancelled child changes the sweep text")
 	assert.NotContains(t, thirdSweep[0], "#"+string(firstChild)+" ")
 	assert.Contains(t, thirdSweep[0], "#"+string(secondChild)+" ")
-	assert.Equal(t, []string{thirdSweep[0], "first real", "second real"}, bodies(msgs))
+	assert.Equal(t, []string{thirdSweep[0], "Periodic sweep of the backlog, please", "second real"}, bodies(msgs))
 }
 
 func bodies(msgs []state.Message) []string {
