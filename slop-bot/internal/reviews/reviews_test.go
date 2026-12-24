@@ -517,8 +517,11 @@ func TestACallerThatGivesUpWaitingForTheLookup(t *testing.T) {
 	r, err := f.svc.Check(gone, "7", appPR)
 	require.NoError(t, err)
 	assert.Nil(t, r)
+	pr, err := f.svc.PullRequest(gone, "7", appPR)
+	require.NoError(t, err)
+	assert.Nil(t, pr)
 	_, viewed := ff.calls()
-	assert.Empty(t, viewed, "the check never reached the forge")
+	assert.Empty(t, viewed, "neither lookup reached the forge")
 	close(ff.gate)
 }
 
