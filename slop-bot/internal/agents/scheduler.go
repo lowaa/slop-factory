@@ -801,9 +801,11 @@ func (m *Manager) moved(ctx context.Context, rows *teamflow.Rows, ts []*tickets.
 // blockedStart reports whether t's blockers would refuse its role's start.
 // Such a start fails, gives back its claim and kicks the scheduler, whose
 // next pass claims and starts it again, for as long as the blocker stands.
-// A ticket with no row yet would be filed as an epic at lead_intake.
+// A ticket with no row yet would be filed as an epic at lead_intake. One
+// already in progress doesn't move, nor one in discussion, which keeps its
+// status while the workflow moves on.
 func (m *Manager) blockedStart(ctx context.Context, rows *teamflow.Rows, t *tickets.Ticket) bool {
-	if m.flow == nil || len(t.BlockedBy) == 0 || t.Status == tickets.StatusInProgress {
+	if m.flow == nil || len(t.BlockedBy) == 0 || t.Status == tickets.StatusInProgress || t.Status == tickets.StatusDiscussion {
 		return false
 	}
 	wf, err := m.flow.OfRows(ctx, rows, t.ID)

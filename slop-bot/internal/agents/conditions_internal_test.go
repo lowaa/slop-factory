@@ -811,6 +811,8 @@ func TestABlockedTicketDoesntStartARoleThatWouldMoveItToInProgress(t *testing.T)
 		"no row, workflow off":       {status: tickets.StatusPreparing, blocked: blocker, off: true},
 		"unblocked":                  {kind: "task", stage: "dev_ready", status: tickets.StatusPreparing},
 		"already in progress":        {kind: "task", stage: "changes_requested", status: tickets.StatusInProgress, blocked: blocker},
+		"moved in discussion":        {kind: "task", stage: "dev_ready", status: tickets.StatusDiscussion, blocked: blocker},
+		"no row, in discussion":      {status: tickets.StatusDiscussion, blocked: blocker},
 		"a review hand-off":          {kind: "task", stage: "in_review", status: tickets.StatusOpen, blocked: blocker},
 		"an epic waiting on a human": {kind: "epic", stage: "in_review", status: tickets.StatusOpen, blocked: blocker},
 		"a row, workflow off":        {kind: "task", stage: "dev_ready", status: tickets.StatusPreparing, blocked: blocker, off: true, want: true},
