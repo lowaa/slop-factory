@@ -18,6 +18,8 @@ github.com/lowaa/slop-factory/ticketing v0.0.0-20261224090915-6536a9d78c7f h1:hq
 github.com/lowaa/slop-factory/ticketing v0.0.0-20261224090915-6536a9d78c7f/go.mod h1:bFHPgOiNQdPV11RmBpXwsZpg2BjcS43wYZ3D0cw8ugM=
 github.com/lowaa/slop-factory/ticketing v0.0.0-20261224095046-a356196e6d45 h1:mIX21DbEOdlQk/mmndwf/tLIglny8FOy69G9d6uRdRk=
 github.com/lowaa/slop-factory/ticketing v0.0.0-20261224095046-a356196e6d45/go.mod h1:bFHPgOiNQdPV11RmBpXwsZpg2BjcS43wYZ3D0cw8ugM=
+github.com/lowaa/slop-factory/ticketing v0.0.0-20261224102701-63b770c39359 h1:v0/PSGjzl1bYtyYFPC31pxpA9WQkxxsGrXjEyoa+ZKo=
+github.com/lowaa/slop-factory/ticketing v0.0.0-20261224102701-63b770c39359/go.mod h1:bFHPgOiNQdPV11RmBpXwsZpg2BjcS43wYZ3D0cw8ugM=
 github.com/rogpeppe/go-internal v1.16.0 h1:O9DK+vNMDVGLr2BeZqmpLeMjiMNkuXfcqntWbZV6S5g=
 github.com/rogpeppe/go-internal v1.16.0/go.mod h1:DrUVZyrJU+txYW5/1kwtXQSMFio52ZOxX7yM1VHvnxs=
 github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWDWE=
