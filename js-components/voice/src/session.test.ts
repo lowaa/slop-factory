@@ -453,6 +453,85 @@ describe("an open microphone", () => {
   });
 });
 
+describe("talking over a reply", () => {
+  let s: TestStream;
+  let first: string;
+  let second: string;
+  beforeEach(async () => {
+    b = new Bench("hands_free");
+    s = await b.open();
+    b.session.sendAudio(sound());
+    [first, second] = [b.session.speak("one"), b.session.speak("two")];
+    await s.receive(speech(first, 100), speech(second, 100));
+    b.player.heard = first;
+    b.player.log.length = 0;
+  });
+
+  it("silences it before anything else, and plays none of it that comes late", async () => {
+    await s.receive(started(1));
+    expect(b.player.log).toEqual(["hold", `stop ${first}`]);
+    expect(b.events).toEqual([["playback", first, "interrupted", ""], ["started", 1]]);
+    expect(s.sent.at(-1)).toEqual({ kind: "stop_playback", playbackId: first, over: { utterance: 1, silentInMs: 40 } });
+    await s.receive(speech(first, 100), ended(first, "interrupted"));
+    expect(b.player.log).toHaveLength(2);
+    expect(b.events).toHaveLength(2);
+  });
+
+  it("keeps what is behind it until the user has finished, new speech too", async () => {
+    await s.receive(started(1));
+    const third = b.session.speak("three");
+    await s.receive(speech(second, 50), speech(third, 50));
+    expect(b.player.log).not.toContain("resume");
+    await s.receive(turnEnded(1));
+    expect(b.player.log.slice(2)).toEqual([`play ${second} 50`, `play ${third} 50`, "resume"]);
+    expect(s.kinds().filter(kind => kind === "stop_playback")).toHaveLength(1);
+  });
+
+  it.each([
+    ["discarded", async () => { b.session.discardInput(); await s.receive(discarded(1)); }],
+    ["failed", () => s.receive({ kind: "input_failed", utterance: 1, reason: "timeout" })],
+  ])("goes on with the rest when what was said is %s", async (_, how) => {
+    await s.receive(started(1));
+    await how();
+    expect(b.player.log.at(-1)).toBe("resume");
+  });
+
+  it("ends nothing when nothing was being heard", async () => {
+    b.player.heard = undefined;
+    await s.receive(started(1));
+    expect(b.events).toEqual([["started", 1]]);
+    expect(s.kinds()).not.toContain("stop_playback");
+  });
+
+  it("names the utterance as its own stream does", async () => {
+    b = new Bench("hands_free");
+    s = await b.open();
+    b.session.sendAudio(sound());
+    await s.receive(started(1), turnEnded(1), transcript(1, "one"));
+    const next = await b.renewing();
+    b.player.heard = b.session.speak("two");
+    await next.receive(started(1));
+    expect(b.events.at(-1)).toEqual(["started", 2]);
+    expect(next.sent.at(-1)).toMatchObject({ over: { utterance: 1 } });
+  });
+
+  it("is as easy as the user has set, on the next stream too", async () => {
+    b.session.setSensitivity("low");
+    expect(s.sent.at(-1)).toEqual({ kind: "set_sensitivity", sensitivity: "low" });
+    const next = await b.renewing();
+    expect(next.sent).toEqual([{ kind: "set_sensitivity", sensitivity: "low" }]);
+    b.session.setSensitivity("off");
+    expect(s.sent.at(-1)).toEqual(next.sent.at(-1));
+  });
+
+  it("isn't for a microphone that is held", async () => {
+    b = new Bench();
+    s = await b.open();
+    b.session.setSensitivity("low");
+    expect(s.sent).toEqual([]);
+  });
+});
+
 describe("a dictation", () => {
   beforeEach(() => { b = new Bench("dictation"); });
 

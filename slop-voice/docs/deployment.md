@@ -202,8 +202,10 @@ Tailscale or another encrypted link.
 | Voice refused this page | the same list, the gateway's sign-in, or the secret |
 | The microphone needs a secure page | open the `https://` address |
 
-**To try it before Console has voice**, `e2e/phone.sh` serves a test page with
-tones for a speech model. After steps 1 to 3 of
+**To try a phone's microphone and speaker**, `e2e/phone.sh` serves a test page.
+It uses the speech models installed on this machine, or tones without them, and
+shows how loud a reply still is to the microphone and how soon it stops when you
+talk over it. After steps 1 to 3 of
 [HTTPS with Tailscale Serve](#https-with-tailscale-serve):
 
 ```sh

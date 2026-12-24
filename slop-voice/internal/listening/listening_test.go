@@ -186,6 +186,7 @@ type desk struct {
 	mu     sync.Mutex
 	events []string
 	onSaid func() // as a transcript is told
+	bar    *listening.Bar
 	heard  int64
 }
 
@@ -242,6 +243,7 @@ func listen(t *testing.T, mode listening.Mode, yaml string, f func(t *testing.T,
 		s := session.New(&session.Options{Logger: log})
 		d.Listener = listening.New(&listening.Options{
 			Source: d.source, Session: s, Logger: log, Mode: mode, Format: content.Format{SampleRate: rate}, Backlog: 2 * time.Second, Events: d, Clock: d.clock,
+			Bar: func() *listening.Bar { return d.bar },
 		})
 		// A session's microphone runs at 16 kHz, and limits are in time: here
 		// an utterance may be 80 minutes long.
@@ -467,6 +469,65 @@ func TestGivesUpOnADetectorThatTakesTooLong(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestABar(t *testing.T) {
+	t.Parallel()
+	run := func(name string, f func(t *testing.T, d *desk)) {
+		t.Run(name, func(t *testing.T) { t.Parallel(); listen(t, listening.HandsFree, everything, f) })
+	}
+	const faint = "\x01" // -42 dB, and as likely to be speech as any other
+	run("asks for longer speech, and keeps all of it", func(t *testing.T, d *desk) {
+		d.bar = &listening.Bar{MinSpeech: 400 * time.Millisecond, Level: -60}
+		d.say("aaa____")
+		assert.Empty(t, d.told())
+		d.say("_bbb")
+		assert.Empty(t, d.told())
+		d.say("bb")
+		assert.Equal(t, []string{"started 1"}, d.told())
+		d.say("___")
+		assert.Equal(t, []string{"ended 1 at 1300", "said 1: aa_____bbbbb__"}, d.told())
+	})
+	run("puts up with a dip in the middle, and keeps the start", func(t *testing.T, d *desk) {
+		d.bar = &listening.Bar{MinSpeech: 400 * time.Millisecond, Level: -60}
+		d.say("____aaa_a")
+		assert.Empty(t, d.told())
+		d.say("a")
+		assert.Equal(t, []string{"started 1"}, d.told())
+		d.say("___")
+		assert.Contains(t, strings.Join(d.told(), " "), "_aaa_aa__")
+	})
+	run("asks for louder speech", func(t *testing.T, d *desk) {
+		d.bar = &listening.Bar{Level: -40}
+		d.say(strings.Repeat(faint, 20))
+		assert.Empty(t, d.told())
+		d.say("a")
+		assert.Equal(t, []string{"started 1"}, d.told())
+		d.say(strings.Repeat(faint, 5) + "___")
+		assert.Contains(t, d.told(), "ended 1 at 2600", "it may drop once it has begun")
+	})
+	run("asks for likelier speech", func(t *testing.T, d *desk) {
+		d.bar = &listening.Bar{Threshold: 0.95, Level: -60}
+		d.say("aaaaa")
+		assert.Empty(t, d.told())
+	})
+	run("lets nothing through when closed, until it is lifted", func(t *testing.T, d *desk) {
+		d.bar = &listening.Bar{Closed: true, Level: -60}
+		d.say("aaaaa")
+		assert.Empty(t, d.told())
+		d.bar = nil
+		d.say("a")
+		assert.Equal(t, []string{"started 1"}, d.told())
+		d.bar = &listening.Bar{Closed: true, Level: -60}
+		d.say("a___")
+		assert.Contains(t, d.told(), "ended 1 at 700", "nor does it end what has begun")
+	})
+	run("asks for no less than the profile", func(t *testing.T, d *desk) {
+		d.bar = &listening.Bar{Level: -60}
+		require.NoError(t, d.Hear(bytes.Repeat([]byte{'a'}, 60*2)))
+		d.say("___qqqq")
+		assert.Empty(t, d.told())
+	})
 }
 
 func TestALowThresholdStillHearsSilence(t *testing.T) {

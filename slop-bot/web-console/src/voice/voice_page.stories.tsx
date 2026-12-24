@@ -97,6 +97,92 @@ export const Speaking: StoryObj = story(async ({ canvas }) => {
 export const MobileSpeaking: StoryObj = variants(Speaking).mobile;
 export const MobileDarkSpeaking: StoryObj = variants(Speaking).mobileDark;
 
+async function handsFree(canvas: Canvas) {
+  await connected(canvas);
+  const start = await canvas.findByRole("button", { name: "Start hands-free" });
+  await waitFor(() => expect(start).toBeEnabled());
+  start.click();
+  await bench.connect();
+  bench.hear();
+  await expect(await canvas.findByText("Listening")).toBeVisible();
+}
+
+export const HandsFree: StoryObj = story(async ({ canvas, userEvent }) => {
+  await handsFree(canvas);
+  await bench.starts();
+  await expect(await canvas.findByText("Hearing you")).toBeVisible();
+  await bench.ends();
+  await bench.written("Go on.");
+  bench.chat.update({}, [said("10", "Go on."), reply("11", "10", "Both findings are fixed.")]);
+  await expect(await canvas.findByText(/Talk to interrupt the reply/)).toBeVisible();
+  await userEvent.click(canvas.getByRole("button", { name: "Mute" }));
+  await expect(await canvas.findByText("Muted. Reading the reply aloud.")).toBeVisible();
+  await expect(bench.microphones).toBe(0);
+  await expect(canvas.queryByRole("meter")).toBeNull();
+  await userEvent.click(canvas.getByRole("button", { name: "Unmute" }));
+  await userEvent.click(canvas.getByRole("button", { name: "End hands-free" }));
+  await expect(await talkButton(canvas)).toBeVisible();
+  await expect(bench.microphones).toBe(0);
+});
+
+const interruptible: StoryObj["play"] = async ({ canvas, userEvent }) => {
+  await handsFree(canvas);
+  await bench.utters("Go on.");
+  bench.chat.update({}, [said("10", "Go on."), reply("11", "10", "Both findings are fixed.")]);
+  bench.chat.update({ working: true, turn: "12", queued: ["14"] }, [said("12", "And the tests?")]);
+  const select = await canvas.findByRole("combobox", { name: "Interrupting a reply by talking" });
+  await userEvent.selectOptions(select, "low");
+  await expect(bench.stream.sent.at(-1)).toMatchObject({ kind: "set_sensitivity", sensitivity: "low" });
+  await expect(canvas.getByRole("button", { name: "Cancel turn and 1 waiting" })).toBeVisible();
+  await expect(canvas.getByRole("button", { name: "End hands-free" }).getBoundingClientRect().bottom).toBeLessThanOrEqual(window.innerHeight);
+};
+export const Interruptible: StoryObj = story(interruptible);
+export const MobileInterruptible: StoryObj = variants(Interruptible).mobile;
+export const DarkInterruptible: StoryObj = variants(Interruptible).dark;
+export const MobileDarkInterruptible: StoryObj = variants(Interruptible).mobileDark;
+
+// Answered on screen, with the microphone off meanwhile. It is off too while
+// the list is shown, which has no sign of it.
+export const HandsFreeQuestion: StoryObj = story(async ({ canvas, userEvent }) => {
+  await handsFree(canvas);
+  await bench.utters("Merge ticket 7.", [{ words: "7", reason: "critical" }]);
+  await expect(await canvas.findByText("Waiting for your answer. The microphone is off.")).toBeVisible();
+  await expect(bench.microphones).toBe(0);
+  await expect(canvas.queryByText(/hold the button/)).toBeNull();
+  await userEvent.click(canvas.getByRole("button", { name: "Send" }));
+  await waitFor(() => expect(bench.microphones).toBe(1));
+  await userEvent.click(canvas.getByRole("link", { name: /Change conversation/ }));
+  await waitFor(() => expect(bench.microphones).toBe(0));
+  await userEvent.click(await canvas.findByRole("link", { name: "Back to talking" }));
+  await waitFor(() => expect(bench.microphones).toBe(1));
+});
+
+export const CancelTurn: StoryObj = story(async ({ canvas, userEvent }) => {
+  await connected(canvas);
+  await expect(canvas.queryByRole("button", { name: /Cancel turn/ })).toBeNull();
+  bench.chat.update({ working: true, turn: "10" }, [said("10", "Fix the last two.")]);
+  await userEvent.click(await canvas.findByRole("button", { name: "Cancel turn" }));
+  await expect(bench.chat.cancelled).toEqual([{ chat: "7", turn: "10" }]);
+  await expect(await canvas.findByText("The turn was cancelled.")).toBeVisible();
+});
+
+const doubtfulCancel: StoryObj["play"] = async ({ canvas }) => {
+  await connected(canvas);
+  bench.chat.update({ working: true, turn: "10" }, [said("10", "Fix the last two.")]);
+  await bench.say("Cancel the turn.", [{ words: "Cancel", reason: "unclear" }]);
+  await expect(await canvas.findByRole("heading", { name: "Cancel the agent’s turn?" })).toHaveFocus();
+  await expect(bench.chat.cancelled).toEqual([]);
+  await expect(canvas.getByRole("button", { name: "Yes, cancel it" })).toBeVisible();
+};
+export const DoubtfulCancel: StoryObj = story(doubtfulCancel);
+export const MobileDoubtfulCancel: StoryObj = variants(DoubtfulCancel).mobile;
+export const DarkDoubtfulCancel: StoryObj = variants(DoubtfulCancel).dark;
+
+export const NoHandsFree: StoryObj = story(async ({ canvas }) => {
+  await connected(canvas);
+  await expect(canvas.queryByRole("button", { name: "Start hands-free" })).toBeNull();
+}, b => { b.readiness = { status: "ready", handsFree: false }; });
+
 export const HardToUndo: StoryObj = story(async ({ canvas, userEvent }) => {
   await connected(canvas);
   await bench.say("Merge ticket 3.", [{ words: "3", reason: "critical" }]);
@@ -148,7 +234,7 @@ export const GettingReady: StoryObj = story(async ({ canvas }) => {
   await expect(await canvas.findByText(/Voice is getting ready/)).toBeVisible();
   await expect(canvas.queryByRole("button", { name: "Hold to talk" })).toBeNull();
   await expect(canvas.getByRole("link", { name: "Type instead" })).toHaveAttribute("href", "/?view=chat&chat=7");
-  bench.readiness = { status: "ready" };
+  bench.readiness = { status: "ready", handsFree: true };
   bench.desk.readiness.recheck();
   await expect(await talkButton(canvas)).toBeVisible();
 }, b => { b.readiness = gettingReady; });
@@ -159,7 +245,7 @@ export const Lost: StoryObj = story(async ({ canvas }) => {
   await bench.stream.receive(new StreamError("lost", "gone"));
   await expect(await canvas.findByText(/The connection to Slop Voice was lost. Can’t reach Slop Voice/)).toBeVisible();
   await expect(canvas.getByText("Two findings are left.")).toBeInTheDocument();
-  bench.readiness = { status: "ready" };
+  bench.readiness = { status: "ready", handsFree: true };
   bench.desk.readiness.recheck();
   await expect(await canvas.findByText(/Hold the button to connect again/)).toBeVisible();
 });
@@ -206,7 +292,7 @@ export const Navigation: StoryObj = {
   play: async ({ canvas }) => {
     await canvas.findByRole("link", { name: "Settings" });
     await expect(canvas.queryByRole("link", { name: "Voice" })).toBeNull();
-    bench.readiness = { status: "ready" };
+    bench.readiness = { status: "ready", handsFree: true };
     bench.desk.readiness.recheck();
     await expect(await canvas.findByRole("link", { name: "Voice" })).toHaveAttribute("href", "/?view=voice");
     await expect(bench.transport.streams).toHaveLength(0);

@@ -438,3 +438,81 @@ describe("answering aloud", () => {
     expect(b.microphones).toBe(microphones);
   });
 });
+
+describe("hands-free", () => {
+  const working = { working: true, turn: "12" };
+
+  it("goes on in the conversation switched to, and leaves the other's turn alone", async () => {
+    await b.enter();
+    b.chat.update(working);
+    await b.handsFree();
+    await b.utters("Switch to the slop voice chat.");
+    expect(b.shown).toEqual(["8"]);
+    expect(b.announced).toEqual(["Now in Slop Voice planning."]);
+    expect(b.state.hands).toEqual({ muted: false, hearing: false });
+    expect(b.microphones).toBe(1);
+    await b.utters("What is left?");
+    expect(b.chat.sent).toMatchObject([{ chat: "8", text: "What is left?" }]);
+    expect(b.chat.cancelled).toEqual([]);
+  });
+
+  it("reads a question out with the microphone off, and listens again once it is answered on screen", async () => {
+    await b.enter();
+    await b.handsFree();
+    await b.utters("Open the slop chat");
+    expect(b.announced).toEqual(["Which one? First, Slop Voice planning. Second, Slop Factory review."]);
+    expect(b.microphones).toBe(0);
+    b.desk.switchboard.pick(b.state.command!.key, "9");
+    await b.settle();
+    expect(b.shown).toEqual(["9"]);
+    expect(b.microphones).toBe(1);
+  });
+
+  it("leaves a question that can then be answered with the button", async () => {
+    await b.enter();
+    await b.handsFree();
+    await b.utters("Merge ticket 7", critical("7"));
+    expect(b.microphones).toBe(0);
+    b.desk.endHandsFree();
+    await b.connect();
+    await b.say("Yes.");
+    expect(b.chat.sent).toMatchObject([{ text: "Merge ticket 7" }]);
+  });
+
+  it("has the microphone off while the page shows something else", async () => {
+    await b.enter();
+    await b.handsFree();
+    b.desk.setAway(true);
+    expect(b.microphones).toBe(0);
+    b.desk.setAway(false);
+    await b.settle();
+    expect(b.microphones).toBe(1);
+  });
+});
+
+describe("a running turn", () => {
+  it("isn't cancelled by an answer, whatever it is", async () => {
+    await b.enter();
+    b.chat.update({ working: true, turn: "12" });
+    await b.say("Merge ticket 7", critical("7"));
+    await b.say("Cancel the turn.");
+    expect(b.state.question).toMatchObject({ text: "Merge ticket 7" });
+    await b.say("Stop.");
+    expect(b.state.question).toBeUndefined();
+    expect(b.chat.cancelled).toEqual([]);
+    expect(b.chat.sent).toEqual([]);
+  });
+
+  it("can't be cancelled by voice while the page asks whether to cancel it", async () => {
+    await b.enter();
+    b.chat.update({ working: true, turn: "12" });
+    await b.say("Cancel the turn.", unclear("Cancel"));
+    expect(b.state.doubtfulCancel).toMatchObject({ turn: "12" });
+    b.desk.press();
+    expect(b.state.talk).toBe("off");
+    b.desk.select("8");
+    await b.settle();
+    expect(b.state.doubtfulCancel).toBeUndefined();
+    expect(b.chat.cancelled).toEqual([]);
+  });
+});
