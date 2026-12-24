@@ -21,6 +21,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/artifact"
+	"github.com/lowaa/slop-factory/slop-bot/internal/branchnames"
 	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
@@ -129,6 +130,7 @@ type Daemon struct {
 	artifacts  *artifact.Store
 	copies     *fileinput.Copies
 	backend    *backends.Backend
+	names      *branchnames.Service
 	tickets    tickets.TicketingSystem
 	machine    ident.MachineID
 	// live is the config in force: the file's, with the user's runtime
@@ -445,11 +447,7 @@ func (d *Daemon) build(ctx context.Context) (*lifecycle.Group, error) {
 		return nil, err
 	}
 	d.transcripts = store.NewLibrary(harnesses, d.archive)
-	d.reviews = reviews.New(&reviews.Options{
-		Store: d.state.Reviews, Agents: d.state.Agents, Repos: d.live, Git: git,
-		Forges: forges.New(execx.Exec{Timeout: reviews.DefaultTimeout}), Logger: o.Logger, Clock: o.Clock,
-	})
-	wts, err := worktree.NewManager(&worktree.Options{WorkspaceDir: o.Config.WorkspaceDir, Repos: d.live, Git: git, Reviews: d.reviews, Logger: o.Logger})
+	wts, err := d.buildWorktrees(git)
 	if err != nil {
 		return nil, err
 	}
@@ -515,6 +513,7 @@ func (d *Daemon) build(ctx context.Context) (*lifecycle.Group, error) {
 		&agentsComponent{manager: d.agents},
 		d.orphanedSessions(),
 		&lifecycle.Periodic{N: "repo triggers", Every: time.Hour, Clock: o.Clock, Logger: o.Logger, Run: d.triggers.Sweep},
+		&lifecycle.Periodic{N: "review links", Every: time.Hour, Clock: o.Clock, Logger: o.Logger, Run: d.recheckReviewLinks},
 		// Stopped before the agents, which it tells of an issue it made.
 		&lifecycle.Periodic{N: "shared tickets", Every: sharing.SyncEvery, Clock: o.Clock, Logger: o.Logger, Run: d.sharing.Sync},
 		&lifecycle.Periodic{N: "github watch", Every: d.watcher.Tick(), Clock: o.Clock, Logger: o.Logger, Run: d.watcher.Poll, Wake: d.watcher.Wake()},
@@ -523,6 +522,19 @@ func (d *Daemon) build(ctx context.Context) (*lifecycle.Group, error) {
 		d.workflowPoll(),
 		d.leadSweep(),
 	).BoundExits(shutdown.ExitWait, o.Clock), nil
+}
+
+// buildWorktrees wires the branch names, review links and worktrees, which
+// share one record of each ticket's branches.
+func (d *Daemon) buildWorktrees(git *gitx.Git) (*worktree.Manager, error) {
+	o := d.opts
+	stores, _ := d.backend.System.(tickets.Stores)
+	d.names = branchnames.New(&branchnames.Options{Store: d.state.TicketBranches, Stores: stores, Logger: o.Logger})
+	d.reviews = reviews.New(&reviews.Options{
+		Store: d.state.Reviews, Agents: d.state.Agents, Names: d.names, Workflow: d.tickets, Repos: d.live, Git: git,
+		Forges: forges.New(execx.Exec{Timeout: reviews.DefaultTimeout}), Logger: o.Logger, Clock: o.Clock,
+	})
+	return worktree.NewManager(&worktree.Options{WorkspaceDir: o.Config.WorkspaceDir, Repos: d.live, Git: git, Reviews: d.reviews, Names: d.names, Logger: o.Logger})
 }
 
 func (d *Daemon) buildChats(files *fileinput.Target, wts *worktree.Manager, git *gitx.Git) lifecycle.Component {

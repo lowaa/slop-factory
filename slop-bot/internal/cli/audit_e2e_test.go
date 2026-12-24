@@ -60,7 +60,7 @@ echo '1 duplicate pair in date.go and parse.go' >health-report/health.md
 	}
 	_, err := git.Run(t.Context(), repo, "clone", remote, ".")
 	require.NoError(t, err)
-	clk := &auditClock{waiting: make(chan chan time.Time, 2)}
+	clk := &auditClock{waiting: make(chan chan time.Time, 3)}
 	policy := ""
 	if disabled {
 		policy = "debt: {enabled: false}\n"
@@ -72,8 +72,9 @@ echo '1 duplicate pair in date.go and parse.go' >health-report/health.md
       when: {merged_prs: 1}
       ticket: {template: audit}
 `, clk)
-	// Both retention and triggers schedule an hourly sweep.
-	var ticks [2]chan time.Time
+	// Retention, triggers and the review-link recheck each schedule an
+	// hourly sweep.
+	var ticks [3]chan time.Time
 	for i := range ticks {
 		select {
 		case ticks[i] = <-clk.waiting:

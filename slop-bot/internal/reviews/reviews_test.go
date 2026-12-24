@@ -18,6 +18,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/forge"
 	"github.com/lowaa/slop-factory/slop-bot/internal/reviews"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/sqlitex/sqlitextest"
 )
@@ -100,6 +101,8 @@ func (f *fakeForge) Review(_ context.Context, p *forge.Project, url string) (*fo
 // projectOf is the project each test URL belongs to.
 var projectOf = map[string]string{
 	appPR: "o/app", appGone: "o/app", appOther: "o/app", appFork: "o/app", libPR: "o/lib",
+	ownPR: "o/app", otherPR: "o/app", mainPR: "o/app", donePR: "o/app", appOther + "/": "o/app",
+	"https://forge.example/o/app/pull/60": "o/app",
 }
 
 const (
@@ -108,6 +111,10 @@ const (
 	appOther = "https://forge.example/o/app/pull/40"
 	appFork  = "https://forge.example/o/app/pull/41"
 	libPR    = "https://forge.example/o/lib/pull/2"
+	ownPR    = "https://forge.example/o/app/pull/50"
+	otherPR  = "https://forge.example/o/app/pull/51"
+	mainPR   = "https://forge.example/o/app/pull/52"
+	donePR   = "https://forge.example/o/app/pull/53"
 )
 
 // fakeForges resolves a remote to the fake forge and the project after
@@ -146,6 +153,21 @@ func (g *fakeGit) Run(_ context.Context, dir string, args ...string) (string, er
 	return "", errors.New("git: exit status 1")
 }
 
+// fakeNames answers with the branches the test gives each ticket: by
+// default, ticket 7's are its store-named prefix's, which the test spells
+// slop-bot/t7/.
+type fakeNames map[ident.TicketID]*worktree.Branches
+
+func (n fakeNames) Branches(_ context.Context, ticket ident.TicketID, _ string) (*worktree.Branches, error) {
+	if b, ok := n[ticket]; ok {
+		return b, nil
+	}
+	if ticket == "7" {
+		return &worktree.Branches{Prefix: "slop-bot/t7/", Named: true}, nil
+	}
+	return &worktree.Branches{}, nil
+}
+
 type fakeAgents struct{ a *state.Agent }
 
 func (f fakeAgents) LatestForTicket(context.Context, ident.TicketID) (*state.Agent, error) {
@@ -177,6 +199,12 @@ func newFixture(t *testing.T, ff *fakeForge) *fixture {
 // newFixtureOf is newFixture with only the named repos' worktrees.
 func newFixtureOf(t *testing.T, ff *fakeForge, repos ...string) *fixture {
 	t.Helper()
+	return newFixtureWith(t, ff, nil, repos...)
+}
+
+// newFixtureWith is newFixtureOf with a workflow row store.
+func newFixtureWith(t *testing.T, ff *fakeForge, wf reviews.Workflow, repos ...string) *fixture {
+	t.Helper()
 	clk := clock.NewFake(t0)
 	st := state.New(sqlitextest.Open(t, state.Migrations()), clk)
 	t.Cleanup(func() { _ = st.Close() })
@@ -189,7 +217,7 @@ func newFixtureOf(t *testing.T, ff *fakeForge, repos ...string) *fixture {
 		agent.Worktrees = append(agent.Worktrees, state.Worktree{Repo: r, Path: "/wt/" + r, Branch: "slop-bot/t7/work"})
 	}
 	svc := reviews.New(&reviews.Options{
-		Store: st.Reviews, Agents: fakeAgents{agent}, Git: git, Forges: fakeForges{ff},
+		Store: st.Reviews, Agents: fakeAgents{agent}, Names: fakeNames{}, Workflow: wf, Git: git, Forges: fakeForges{ff},
 		Repos: fakeRepos{
 			"app": {Name: "app", Path: "/src/app"}, "lib": {Name: "lib", Path: "/src/lib"},
 			"scratch": {Name: "scratch", Path: "/src/scratch"},
@@ -227,7 +255,7 @@ func TestRefreshStoresEachRepoReviewOfTheTicketBranch(t *testing.T) {
 	got := f.svc.Refresh(t.Context(), "7")
 	require.Len(t, got, 2, "app and lib both answer for the branch; scratch has no forge")
 	assert.Equal(t, state.Review{
-		Ticket: "7", Repo: "app", URL: appPR, Number: 34, State: "open", Branch: "slop-bot/t7/work", CheckedAt: t0,
+		Ticket: "7", Repo: "app", URL: appPR, Number: 34, State: "open", Branch: "slop-bot/t7/work", Verified: true, CheckedAt: t0,
 	}, got[0])
 	found, _ := f.forge.calls()
 	assert.Equal(t, []string{"slop-bot/t7/work", "slop-bot/t7/work"}, found, "scratch's forge isn't asked")
@@ -311,7 +339,7 @@ func TestATicketWithNoAgentHasNoReviews(t *testing.T) {
 	st := state.New(sqlitextest.Open(t, state.Migrations()), clk)
 	t.Cleanup(func() { _ = st.Close() })
 	svc := reviews.New(&reviews.Options{
-		Store: st.Reviews, Agents: fakeAgents{}, Git: &fakeGit{}, Forges: fakeForges{&fakeForge{}}, Repos: fakeRepos{},
+		Store: st.Reviews, Agents: fakeAgents{}, Names: fakeNames{}, Git: &fakeGit{}, Forges: fakeForges{&fakeForge{}}, Repos: fakeRepos{},
 		Logger: slog.New(slog.DiscardHandler), Clock: clk,
 	})
 	t.Cleanup(svc.Close)
@@ -333,7 +361,7 @@ func TestCheck(t *testing.T) {
 		{name: "the ticket's review", url: appPR, want: "app"},
 		{name: "in another of its repos", url: libPR, want: "lib"},
 		{name: "another project", url: "https://forge.example/x/y/pull/1", mismatch: "isn't a review of ticket 7's repos (forge.example/o/app, forge.example/o/lib)"},
-		{name: "another branch", url: appOther, mismatch: "merges slop-bot/t8/work, not one of ticket 7's branches (slop-bot/t7/...)"},
+		{name: "another branch", url: appOther, mismatch: "merges slop-bot/t8/work, which isn't one of ticket 7's branches"},
 		{name: "a fork's branch of the same name", url: appFork, mismatch: "merges someone:slop-bot/t7/work"},
 		{name: "no such review", url: appGone, mismatch: "names no review in forge.example/o/app"},
 		{name: "the forge failing", url: appPR, viewErr: errors.New("gh: rate limited")},
@@ -374,6 +402,9 @@ func TestCheck(t *testing.T) {
 type failingStore struct{}
 
 func (failingStore) Put(context.Context, *state.Review) error { return errors.New("disk I/O error") }
+func (failingStore) Unproven(context.Context, ident.TicketID) (map[string]bool, error) {
+	return nil, errors.New("disk I/O error")
+}
 func (failingStore) ForTicket(context.Context, ident.TicketID) ([]state.Review, error) {
 	return nil, errors.New("disk I/O error")
 }
@@ -388,7 +419,7 @@ func TestAFailingStoreFailsNothing(t *testing.T) {
 	}
 	f := newFixtureOf(t, ff, "app")
 	svc := reviews.New(&reviews.Options{
-		Store: failingStore{}, Agents: fakeAgents{&state.Agent{ID: "t7-a", Ticket: "7", Worktrees: []state.Worktree{{Repo: "app", Path: "/wt/app", Branch: "slop-bot/t7/work"}}}},
+		Store: failingStore{}, Names: fakeNames{}, Agents: fakeAgents{&state.Agent{ID: "t7-a", Ticket: "7", Worktrees: []state.Worktree{{Repo: "app", Path: "/wt/app", Branch: "slop-bot/t7/work"}}}},
 		Git: f.git, Forges: fakeForges{ff}, Repos: fakeRepos{"app": {Name: "app", Path: "/src/app"}},
 		Logger: slog.New(slog.DiscardHandler), Clock: f.clock,
 	})
@@ -579,7 +610,7 @@ func TestATicketWhoseAgentCantBeReadHasNoReviews(t *testing.T) {
 	f := newFixtureOf(t, ff, "app")
 	var logs bytes.Buffer
 	svc := reviews.New(&reviews.Options{
-		Store: failingStore{}, Agents: failingAgents{}, Git: f.git, Forges: fakeForges{ff},
+		Store: failingStore{}, Names: fakeNames{}, Agents: failingAgents{}, Git: f.git, Forges: fakeForges{ff},
 		Repos:  fakeRepos{"app": {Name: "app", Path: "/src/app"}},
 		Logger: slog.New(slog.NewTextHandler(&logs, nil)), Clock: f.clock,
 	})

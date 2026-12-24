@@ -141,8 +141,8 @@ func TestAPullOpenedAfterTheSubmitIsLeftOut(t *testing.T) {
 	ctx := t.Context()
 	id := f.workflowTicket("task", &tickets.Workflow{Stage: tickets.StageApproved, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask,
 		PRs: []tickets.PullRequest{{ID: pull12, Head: "h1"}}, Approved: map[string]string{pull12: "h1"}}})
-	require.NoError(t, f.state.Reviews.Put(ctx, &state.Review{Ticket: id, Repo: "app", URL: pull12, Number: 12, Head: "h1", State: "merged"}))
-	require.NoError(t, f.state.Reviews.Put(ctx, &state.Review{Ticket: id, Repo: "lib", URL: "https://github.com/owner/lib/pull/3", Number: 3, Head: "k1", State: "open"}))
+	require.NoError(t, f.state.Reviews.Put(ctx, &state.Review{Ticket: id, Repo: "app", URL: pull12, Number: 12, Head: "h1", State: "merged", Verified: true}))
+	require.NoError(t, f.state.Reviews.Put(ctx, &state.Review{Ticket: id, Repo: "lib", URL: "https://github.com/owner/lib/pull/3", Number: 3, Head: "k1", State: "open", Verified: true}))
 	require.NoError(t, f.sweepWorkflow(ctx))
 	assert.NotEqual(t, "done", f.stage(id), "closed with an open pull request nobody reviewed")
 }

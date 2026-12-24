@@ -223,6 +223,9 @@ func (w *headsWorktrees) ForceCleanup(context.Context, ident.TicketID, *worktree
 func (w *headsWorktrees) CurrentBranch(context.Context, *worktree.Worktree) (string, error) {
 	panic("not asked for")
 }
+func (w *headsWorktrees) Prefix(context.Context, ident.TicketID) (string, error) {
+	panic("not asked for")
+}
 func (w *headsWorktrees) Scan(context.Context) ([]*worktree.Worktree, error) { return nil, nil }
 func (w *headsWorktrees) Publish(context.Context, ident.TicketID, *worktree.Worktree, bool) (*worktree.Published, error) {
 	return nil, nil

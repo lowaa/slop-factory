@@ -606,8 +606,8 @@ func TestOldDatabasesMigrateWhenStartIsNotRefused(t *testing.T) {
 			seedOldDatabases(t, p, tc.stage)
 			stop := run(t, newDaemonWithConfig(t, p, []byte(tc.cfg)), p)
 			require.NoError(t, stop())
-			assertSchemaVersion(t, p.StateDB(), 38)
-			assertSchemaVersion(t, p.TicketsDB(), 13)
+			assertSchemaVersion(t, p.StateDB(), latestMigration(t, state.Migrations()))
+			assertSchemaVersion(t, p.TicketsDB(), latestMigration(t, local.Migrations()))
 		})
 	}
 }
@@ -623,6 +623,24 @@ func TestLegacyWorkflowPreflightReportsReadError(t *testing.T) {
 	assert.ErrorContains(t, runErr, "state: inspecting")
 	assert.ErrorContains(t, runErr, "old workflow rows")
 	assert.NoFileExists(t, p.TicketsDB(), "tickets.db must not be created")
+}
+
+// latestMigration is the highest version in a goose migration set, so the
+// next migration added doesn't have to update the tests that expect a fully
+// migrated database.
+func latestMigration(t *testing.T, migrations fs.FS) int {
+	t.Helper()
+	names, err := fs.Glob(migrations, "*.sql")
+	require.NoError(t, err)
+	latest := 0
+	for _, name := range names {
+		var v int
+		_, err := fmt.Sscanf(name, "%d_", &v)
+		require.NoError(t, err, name)
+		latest = max(latest, v)
+	}
+	require.Positive(t, latest)
+	return latest
 }
 
 func assertSchemaVersion(t *testing.T, path string, want int) {

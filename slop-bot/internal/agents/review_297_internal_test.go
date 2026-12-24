@@ -82,7 +82,8 @@ func TestAddWorkflowPRsKeepsMergedAndClosedRows(t *testing.T) {
 		{ID: "new", Head: "h1"},
 		{ID: "merged", Head: "h2", Merged: true},
 		{ID: "closed", Head: "h3", Closed: true},
+		{ID: "another slop-bot's", Head: "h4"},
 	}}}
-	addWorkflowPRs(open, wf)
-	assert.Equal(t, map[string]string{"new": "h0", "merged": "h2", "closed": "h3"}, open)
+	addWorkflowPRs(open, wf, map[string]bool{"another slop-bot's": true})
+	assert.Equal(t, map[string]string{"new": "h0", "merged": "h2", "closed": "h3"}, open, "not an unproven link the row names")
 }

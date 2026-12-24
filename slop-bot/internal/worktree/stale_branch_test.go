@@ -58,6 +58,7 @@ func TestCreateRefusesAStaleDefaultBranchWhenNoWorktreeRemains(t *testing.T) {
 	f.review("slop-bot/t2/part3b", forge.StateOpen, currentHead)
 	require.NoError(t, os.RemoveAll(wt.Path))
 	f.run(wt.RepoPath, "worktree", "prune")
+	f.names.forget()
 
 	_, err := f.m.Create(context.Background(), "3", []string{"a"}, "a")
 	require.ErrorIs(t, err, ErrBranchRefused)
@@ -80,6 +81,7 @@ func TestCreateRefusesAStaleBranchMergedIntoTheDefaultBranch(t *testing.T) {
 	f.run(f.repos["a"], "fetch", "-q", "origin")
 	require.NoError(t, os.RemoveAll(wt.Path))
 	f.run(wt.RepoPath, "worktree", "prune")
+	f.names.forget()
 
 	_, err := f.m.Create(context.Background(), "3", []string{"a"}, "a")
 	require.ErrorIs(t, err, ErrBranchRefused)
@@ -93,6 +95,7 @@ func TestAFailedFirstCheckoutRetriesWithoutAskingTheForge(t *testing.T) {
 	wt := f.create("3", []string{"a"}, "a")[0]
 	require.NoError(t, os.RemoveAll(wt.Path))
 	f.run(wt.RepoPath, "worktree", "prune")
+	f.names.forget()
 	f.forge.err = errors.New("forge unavailable")
 
 	got := f.create("3", []string{"a"}, "a")[0]
@@ -107,6 +110,7 @@ func TestAttachExistingRefusesAMissingBranchEvenWhenOriginHasIt(t *testing.T) {
 	f.run(wt.Path, "push", "-q", "origin", "slop-bot/t3/work")
 	require.NoError(t, os.RemoveAll(wt.Path))
 	f.run(wt.RepoPath, "worktree", "prune")
+	f.names.forget()
 	f.run(wt.RepoPath, "branch", "-D", "slop-bot/t3/work")
 	op, err := f.m.op(context.Background(), f.repos["a"])
 	require.NoError(t, err)
@@ -124,6 +128,7 @@ func TestCreateRefusesAnExistingDefaultBranchWithNoPR(t *testing.T) {
 	head := f.commit(wt.Path, "old", "old local work")
 	require.NoError(t, os.RemoveAll(wt.Path))
 	f.run(wt.RepoPath, "worktree", "prune")
+	f.names.forget()
 
 	_, err := f.m.Create(context.Background(), "3", []string{"a"}, "a")
 	require.ErrorIs(t, err, ErrBranchRefused)
@@ -141,6 +146,7 @@ func TestCreateUsesAnUnrecordedBranchWithAnOpenPR(t *testing.T) {
 	f.review("slop-bot/t3/work", forge.StateOpen, head)
 	require.NoError(t, os.RemoveAll(wt.Path))
 	f.run(wt.RepoPath, "worktree", "prune")
+	f.names.forget()
 
 	got := f.create("3", []string{"a"}, "a")[0]
 	assert.Equal(t, "slop-bot/t3/work", got.Branch)
@@ -156,6 +162,7 @@ func TestCreateRefusalSaysWhenAStaleBranchHasNoUnpushedCommits(t *testing.T) {
 	f.review("slop-bot/t3/work", forge.StateMerged, head)
 	require.NoError(t, os.RemoveAll(wt.Path))
 	f.run(wt.RepoPath, "worktree", "prune")
+	f.names.forget()
 
 	_, err := f.m.Create(context.Background(), "3", []string{"a"}, "a")
 	require.ErrorIs(t, err, ErrBranchRefused)
@@ -228,6 +235,7 @@ func TestCreateUsesABranchBehindDefaultWhenTheRepoHasNoForge(t *testing.T) {
 			wt := f.create("3", []string{"a"}, "a")[0]
 			require.NoError(t, os.RemoveAll(wt.Path))
 			f.run(wt.RepoPath, "worktree", "prune")
+			f.names.forget()
 			// Move the default branch ahead so the leftover branch is a
 			// strict ancestor, not equal to it.
 			f.commit(f.repos["a"], "README", "main moved on")
@@ -267,6 +275,7 @@ func TestCreateRefusesToAttachWhenTheBranchReviewCannotBeChecked(t *testing.T) {
 	f.commit(wt.Path, "old", "old work")
 	require.NoError(t, os.RemoveAll(wt.Path))
 	f.run(wt.RepoPath, "worktree", "prune")
+	f.names.forget()
 	f.forge.err = errors.New("gh: not signed in")
 
 	_, err := f.m.Create(context.Background(), "3", []string{"a"}, "a")
@@ -281,6 +290,7 @@ func TestRecoverRefusesAResumeWithNoBranch(t *testing.T) {
 	wt := f.create("3", []string{"a"}, "a")[0]
 	require.NoError(t, os.RemoveAll(wt.Path))
 	f.run(wt.RepoPath, "worktree", "prune")
+	f.names.forget()
 	require.NoError(t, os.WriteFile(f.m.resumePath("3", "a"), []byte("{}"), 0o600))
 
 	_, err := f.m.Create(context.Background(), "3", []string{"a"}, "a")

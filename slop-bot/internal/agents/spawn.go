@@ -570,10 +570,14 @@ func (m *Manager) workspace(args *workspaceArgs) (ws *harness.Workspace, notice 
 		return nil, nil, err
 	}
 	cfg := m.cfg()
+	branches, err := m.opts.Worktrees.Prefix(context.Background(), t.ID)
+	if err != nil {
+		return nil, nil, err
+	}
 	parentIssue, parentUnreadable := m.parentForBriefing(args.ctx, t)
 	data := &briefing.Data{
 		Ticket: briefing.Ticket{
-			ID: string(t.ID), Title: t.Title, AutoMerge: t.AutoMerge, Branches: worktree.TicketBranches(t.ID),
+			ID: string(t.ID), Title: t.Title, AutoMerge: t.AutoMerge, Branches: branches,
 			Issue: sharedIssue(t), ParentIssue: parentIssue,
 		},
 		ParentIssueUnreadable: parentUnreadable,
