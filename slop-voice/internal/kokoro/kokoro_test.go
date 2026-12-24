@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lowaa/go-server-kit/clock"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -32,10 +33,10 @@ func profile() *config.Profile {
 	return &config.Profile{Kind: config.Synthesis, Name: "own", Voices: []string{"bf_one", "af_two"}, Timeout: time.Minute}
 }
 
-func load(t *testing.T, p *config.Profile, dir string) (*rig, error) {
+func load(t *testing.T, p *config.Profile, dir string, c clock.Clock) (*rig, error) {
 	t.Helper()
 	log := standIn(t)
-	made, err := kokoro.Adapter(log.Dir).Load(t.Context(), &provider.Local{Profile: p, Dir: dir})
+	made, err := kokoro.Adapter(&kokoro.Options{Dir: log.Dir, Clock: c}).Load(t.Context(), &provider.Local{Profile: p, Dir: dir})
 	if err != nil {
 		return nil, err
 	}
@@ -46,7 +47,7 @@ func load(t *testing.T, p *config.Profile, dir string) (*rig, error) {
 
 func newRig(t *testing.T) *rig {
 	t.Helper()
-	r, err := load(t, profile(), kokorotest.Install(t, "bf_one", "af_two"))
+	r, err := load(t, profile(), kokorotest.Install(t, "bf_one", "af_two"), nil)
 	require.NoError(t, err)
 	return r
 }
@@ -151,11 +152,17 @@ func TestACrashFailsOneReply(t *testing.T) {
 
 func TestGivesUpOnAPieceThatTakesTooLong(t *testing.T) {
 	p := profile()
-	r, err := load(t, p, kokorotest.Install(t, "bf_one", "af_two"))
+	clk := clock.NewFake(time.Unix(0, 0))
+	r, err := load(t, p, kokorotest.Install(t, "bf_one", "af_two"), clk)
 	require.NoError(t, err)
-	p.Timeout = time.Millisecond // it reads the profile for each reply
-	go r.log.Stuck(t)
-	require.ErrorIs(t, r.say(t.Context(), "Stop!", &sink{}), context.DeadlineExceeded)
+	ended := make(chan error, 1)
+	go func() { ended <- r.say(t.Context(), "Stop!", &sink{}) }()
+	// At the stuck piece, its deadline has been set.
+	r.log.Stuck(t)
+	clk.Advance(p.Timeout)
+	err = <-ended
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.Equal(t, provider.ReasonTimeout, provider.ReasonOf(provider.Contain(p, err)))
 }
 
 func TestSaysWhyItCannotLoad(t *testing.T) {
@@ -173,9 +180,9 @@ func TestSaysWhyItCannotLoad(t *testing.T) {
 		t.TempDir(), without("gb_silver.json"), without("g2p-vocab.json"), broken("tokenizer.json", "nonsense"), broken("tokenizer.json", "{}"), broken("bf_one.bin", "short"),
 		broken("gb_gold.json", "nonsense"), broken("g2p-vocab.json", "nonsense"), broken("g2p-vocab.json", "{}"), kokorotest.Install(t, "bf_one"),
 	} {
-		_, err := load(t, profile(), dir)
+		_, err := load(t, profile(), dir, nil)
 		require.Error(t, err)
 	}
-	_, err := kokoro.Adapter(t.TempDir()).Load(t.Context(), &provider.Local{Profile: profile(), Dir: kokorotest.Install(t, "bf_one", "af_two")})
+	_, err := kokoro.Adapter(&kokoro.Options{Dir: t.TempDir()}).Load(t.Context(), &provider.Local{Profile: profile(), Dir: kokorotest.Install(t, "bf_one", "af_two")})
 	assert.Equal(t, provider.ReasonEngineNotInstalled, provider.ReasonOf(err))
 }
