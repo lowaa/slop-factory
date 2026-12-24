@@ -39,7 +39,9 @@ func (c *codec) Snapshot() (json.RawMessage, error) {
 	defer c.mu.Unlock()
 	prompts := make(map[string]*harness.Message, len(c.prompts))
 	for id, p := range c.prompts {
-		prompts[id] = p.msg
+		if !p.expired {
+			prompts[id] = p.msg
+		}
 	}
 	return json.Marshal(&snapshot{
 		ID: c.id, Request: c.request.Load(), InRun: c.inRun, Compacting: c.compacting,

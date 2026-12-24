@@ -120,6 +120,9 @@ func (c *Conversation) Close() error {
 	if c.ending {
 		return undo(harness.ErrExited)
 	}
+	if c.fatal != nil {
+		return undo(fmt.Errorf("rpcdriver: the session failed, so it can't be carried over: %w", c.fatal))
+	}
 	h, err := c.handoff(snap)
 	if err != nil {
 		return undo(err)

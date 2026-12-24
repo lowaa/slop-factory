@@ -2,6 +2,7 @@ package pi
 
 import (
 	"bytes"
+	"encoding/json"
 	"log/slog"
 	"testing"
 	"time"
@@ -107,6 +108,11 @@ func TestAResponseAfterTheTimeoutIsIgnored(t *testing.T) {
 	default:
 	}
 	assert.Equal(t, []*harness.Message{msg}, c.Unanswered(), "the message stays undelivered")
+	state, err := c.Snapshot()
+	require.NoError(t, err)
+	var carried snapshot
+	require.NoError(t, json.Unmarshal(state, &carried))
+	assert.Empty(t, carried.Prompts, "a snapshot never carries an expired prompt")
 }
 
 // A steer is a prompt too: if pi never answers it mid-run, the session is
