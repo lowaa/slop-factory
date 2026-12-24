@@ -19,11 +19,12 @@ const (
 	WorkflowEventPRHeadMoved
 	WorkflowEventPRClosed
 	WorkflowEventAppoint
+	WorkflowEventPROpened
 )
 
 func (k WorkflowEventKind) String() string {
 	names := [...]string{"", "start_work", "submit", "reviewer_start", "approve", "request_changes",
-		"mark_done", "cancel", "reopen", "pr_merged", "pr_head_moved", "pr_closed", "appoint"}
+		"mark_done", "cancel", "reopen", "pr_merged", "pr_head_moved", "pr_closed", "appoint", "pr_opened"}
 	if int(k) < len(names) {
 		return names[k]
 	}
@@ -32,7 +33,7 @@ func (k WorkflowEventKind) String() string {
 
 // ParseWorkflowEventKind is the inverse of [WorkflowEventKind.String].
 func ParseWorkflowEventKind(s string) (WorkflowEventKind, bool) {
-	for k := WorkflowEventStartWork; k <= WorkflowEventAppoint; k++ {
+	for k := WorkflowEventStartWork; k <= WorkflowEventPROpened; k++ {
 		if k.String() == s {
 			return k, true
 		}
@@ -137,3 +138,13 @@ type WorkflowAppoint struct {
 }
 
 func (WorkflowAppoint) Kind() WorkflowEventKind { return WorkflowEventAppoint }
+
+// WorkflowPROpened reports a pull request the chart doesn't know yet, opened
+// after the submit: it goes back into the row and sends the task to review,
+// clearing any approval it had.
+type WorkflowPROpened struct {
+	WorkflowEventBase
+	PR, Head string
+}
+
+func (WorkflowPROpened) Kind() WorkflowEventKind { return WorkflowEventPROpened }

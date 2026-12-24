@@ -4,18 +4,19 @@ import (
 	"context"
 	"errors"
 	"io"
-	"strings"
+	"log/slog"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/lowaa/go-server-kit/web/rpc"
 
 	pb "github.com/lowaa/slop-factory/slop-voice/api/gen/slopvoice/v1"
 	"github.com/lowaa/slop-factory/slop-voice/internal/content"
+	"github.com/lowaa/slop-factory/slop-voice/internal/listening"
 	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
 	"github.com/lowaa/slop-factory/slop-voice/internal/service"
 	"github.com/lowaa/slop-factory/slop-voice/internal/session"
+	"github.com/lowaa/slop-factory/slop-voice/internal/summary"
 )
 
 const (
@@ -23,7 +24,7 @@ const (
 	outputRate = 24000
 	// confirmEvery is how much microphone audio one InputProgress covers.
 	confirmEvery = inputRate / 10
-	// maxPending is how many transcripts, or playbacks, may be wanted at once.
+	// maxPending is how many playbacks may be wanted at once.
 	maxPending = 16
 )
 
@@ -57,23 +58,14 @@ type conversation struct {
 	// settled is told when a transcript or a playback is done with.
 	settled chan struct{}
 
-	input        input
-	transcribing atomic.Int32
-	playbacks    *playbacks
-}
-
-// input is the microphone's side, used by the loop alone.
-type input struct {
-	utterance *session.Utterance
-	// number counts utterances, and failed is one whose rest is ignored.
-	number              int64
-	failed              bool
-	received, confirmed int64
+	log       *slog.Logger
+	listener  *listening.Listener // from Start on
+	playbacks *playbacks
 }
 
 func newConversation(a *API, w wire) *conversation {
 	c := &conversation{
-		voice: a.voice, prepare: a.prepare, limits: a.limits, wire: w,
+		voice: a.voice, prepare: a.prepare, limits: a.limits, wire: w, log: a.log,
 		session: session.New(&session.Options{Logger: a.log, MaxAhead: a.limits.Ahead}),
 		in:      make(chan *pb.ConverseRequest), out: make(chan *outgoing, maxPending),
 		settled: make(chan struct{}, 1),
@@ -165,7 +157,7 @@ func (c *conversation) loop(ctx context.Context) error {
 	defer beat.Stop()
 	limit := time.NewTimer(c.limits.Stream)
 	defer limit.Stop()
-	started, expiring := false, false
+	expiring := false
 	for {
 		if expiring && c.idle() {
 			return errStreamLimit
@@ -178,7 +170,7 @@ func (c *conversation) loop(ctx context.Context) error {
 				return nil // the client has moved to another stream, or is done
 			}
 			silence.Reset(c.limits.Silence)
-			if err := c.take(m, &started); err != nil {
+			if err := c.take(m); err != nil {
 				return err
 			}
 		case <-silence.C:
@@ -214,19 +206,19 @@ func (c *conversation) ended(ctx context.Context) error {
 
 // idle reports whether ending the stream would cut nobody off.
 func (c *conversation) idle() bool {
-	return c.input.utterance == nil && c.transcribing.Load() == 0 && c.playbacks.none()
+	return (c.listener == nil || c.listener.Idle()) && c.playbacks.none()
 }
 
 func (c *conversation) settle() {
 	wake(c.settled)
 }
 
-func (c *conversation) take(m *pb.ConverseRequest, started *bool) error {
-	if start := m.GetStart(); start != nil || !*started {
-		if *started || !understood(start) {
+func (c *conversation) take(m *pb.ConverseRequest) error {
+	if start := m.GetStart(); start != nil || c.listener == nil {
+		if c.listener != nil || !understood(start) {
 			return errBadMessage
 		}
-		*started = true
+		c.listen(modes[start.GetMode()])
 		c.send(&pb.ConverseResponse{Kind: &pb.ConverseResponse_Ready{Ready: &pb.Ready{
 			HeartbeatSeconds:      int32(c.limits.Heartbeat.Seconds()),
 			RenewAfterSeconds:     int32(c.limits.Renew.Seconds()),
@@ -236,9 +228,11 @@ func (c *conversation) take(m *pb.ConverseRequest, started *bool) error {
 	}
 	switch k := m.GetKind().(type) {
 	case *pb.ConverseRequest_InputAudio:
-		return c.listen(k.InputAudio.GetPcm())
+		return c.hear(k.InputAudio.GetPcm())
 	case *pb.ConverseRequest_EndOfInput:
-		c.endOfInput()
+		return tooFast(c.listener.End())
+	case *pb.ConverseRequest_DiscardInput:
+		return tooFast(c.listener.Discard())
 	case *pb.ConverseRequest_Speak:
 		return c.playbacks.add(k.Speak)
 	case *pb.ConverseRequest_StopPlayback:
@@ -256,86 +250,33 @@ func understood(s *pb.Start) bool {
 	pcm := func(f *pb.AudioFormat, rate int32) bool {
 		return f.GetEncoding() == pb.Encoding_ENCODING_PCM_S16LE && f.GetSampleRate() == rate
 	}
-	return pcm(s.GetInput(), inputRate) && pcm(s.GetOutput(), outputRate)
+	return modes[s.GetMode()] != 0 && pcm(s.GetInput(), inputRate) && pcm(s.GetOutput(), outputRate)
 }
 
-func (c *conversation) listen(pcm []byte) error {
-	defer clear(pcm) // the utterance has its own copy
+func (c *conversation) listen(mode listening.Mode) {
+	c.listener = listening.New(&listening.Options{
+		Source: c.voice, Session: c.session, Logger: c.log, Mode: mode, Format: content.Format{SampleRate: inputRate},
+		// A client keeps to Ahead, give or take the message it is sending.
+		Backlog: 2 * c.limits.Ahead,
+		Events:  &heard{c: c, dictation: mode == listening.Dictation},
+	})
+	c.work.Go(func() { c.listener.Run(c.ctx) })
+}
+
+func (c *conversation) hear(pcm []byte) error {
+	defer clear(pcm) // the listener has its own copy
 	if len(pcm) == 0 || len(pcm) > maxChunk || len(pcm)%content.BytesPerSample != 0 {
 		return errBadMessage
 	}
-	in := &c.input
-	if in.utterance == nil && !in.failed {
-		in.number++
-		var err error
-		if in.utterance, err = c.session.Listen(c.voice, ""); err != nil {
-			c.inputFailed(reasonOf(err))
-		}
-	}
-	if in.utterance != nil {
-		if err := in.utterance.Write(pcm); errors.Is(err, content.ErrFull) {
-			c.inputFailed("too_long")
-		} else if err != nil {
-			return err
-		}
-	}
-	in.received += int64(len(pcm) / content.BytesPerSample)
-	if in.received-in.confirmed >= confirmEvery {
-		c.confirm()
+	return tooFast(c.listener.Hear(pcm))
+}
+
+// tooFast ends a stream whose client was told how much may wait, and sends more.
+func tooFast(err error) error {
+	if err != nil {
+		return errBadMessage
 	}
 	return nil
-}
-
-func (c *conversation) confirm() {
-	c.input.confirmed = c.input.received
-	c.send(&pb.ConverseResponse{Kind: &pb.ConverseResponse_InputProgress{InputProgress: &pb.InputProgress{ReceivedSamples: c.input.received}}})
-}
-
-// inputFailed gives up on the current utterance. What is left of it is
-// ignored until EndOfInput.
-func (c *conversation) inputFailed(reason string) {
-	if c.input.utterance != nil {
-		c.input.utterance.Discard()
-		c.input.utterance = nil
-	}
-	c.input.failed = true
-	c.sendInputFailed(c.input.number, reason)
-}
-
-func (c *conversation) sendInputFailed(utterance int64, reason string) {
-	c.send(&pb.ConverseResponse{Kind: &pb.ConverseResponse_InputFailed{InputFailed: &pb.InputFailed{Utterance: utterance, Reason: reason}}})
-}
-
-func (c *conversation) endOfInput() {
-	in := &c.input
-	if in.received != in.confirmed {
-		c.confirm()
-	}
-	in.failed = false
-	u, number := in.utterance, in.number
-	if u == nil {
-		return // nothing was said, or it has failed already
-	}
-	in.utterance = nil
-	if c.transcribing.Load() >= maxPending {
-		u.Discard()
-		c.sendInputFailed(number, "too_many")
-		return
-	}
-	c.transcribing.Add(1)
-	c.work.Go(func() {
-		defer c.settle()
-		defer c.transcribing.Add(-1)
-		said, err := u.Transcribe(c.ctx)
-		if err != nil {
-			c.sendInputFailed(number, reasonOf(err))
-			return
-		}
-		c.send(&pb.ConverseResponse{Kind: &pb.ConverseResponse_Transcript{Transcript: &pb.Transcript{
-			// A provider's bad UTF-8 would fail the whole stream.
-			Utterance: number, Text: strings.ToValidUTF8(said.Reveal(), "\uFFFD"), Final: true,
-		}}})
-	})
 }
 
 // reasonOf is err as a fixed code for the page.
@@ -345,10 +286,14 @@ func reasonOf(err error) string {
 		return "loading"
 	case errors.Is(err, provider.ErrNoProfile):
 		return "unconfigured"
+	case errors.Is(err, content.ErrFull):
+		return "too_long"
+	case errors.Is(err, listening.ErrTooMany):
+		return "too_many"
 	case errors.Is(err, session.ErrNoVoice):
 		return "no_such_voice"
-	case errors.Is(err, errSpeechUnavailable):
-		return "speech_unavailable"
+	case errors.Is(err, summary.ErrOptions):
+		return "no_such_option"
 	}
 	return string(provider.ReasonOf(err))
 }

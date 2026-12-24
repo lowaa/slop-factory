@@ -21,14 +21,42 @@ type Provider interface {
 // Transcriber turns speech into text.
 type Transcriber interface {
 	Provider
-	// Transcribe reads the whole of audio, and keeps none of it.
-	Transcribe(ctx context.Context, audio *content.Buffer) (content.Text, error)
+	// Transcribe reads the whole of r's audio, and keeps none of it.
+	Transcribe(ctx context.Context, r *Recording) (*Transcription, error)
+}
+
+// Recording is one utterance for a Transcriber.
+type Recording struct {
+	Audio *content.Buffer
+	// Vocabulary is names and terms that it may contain, as a hint.
+	Vocabulary []content.Text
+}
+
+// Transcription is what was said.
+type Transcription struct {
+	Text content.Text
+	// Words are the text's, in order. Nil if the engine doesn't tell how sure
+	// it is of them.
+	Words []Word
+}
+
+// Word is one of them, without the space around it.
+type Word struct {
+	Text content.Text
+	// Confidence is from 0 to 1.
+	Confidence float64
 }
 
 // Speech is what a Synthesiser is to say.
 type Speech struct {
 	Text  content.Text
 	Voice string
+	// Rate is how fast to speak, 1 being as usual. 0 is 1 too.
+	Rate float32
+	// Pronunciations are this request's own, before any configured ones, as
+	// pronounce.Entries. An adapter whose Info doesn't say Pronounces leaves
+	// them unused.
+	Pronunciations map[string]string
 }
 
 // Sink takes synthesised audio. Write waits while the listener is behind,
@@ -55,8 +83,11 @@ type SpeechDetector interface {
 
 // SpeechStream is one microphone's detection, which remembers what it heard.
 type SpeechStream interface {
-	// Push gives the next audio and reports whether someone is speaking.
-	Push(ctx context.Context, pcm []byte) (bool, error)
+	// Push gives the next audio, and answers how likely it is, from 0 to 1,
+	// that someone is speaking in each frame that this completes.
+	Push(ctx context.Context, pcm []byte) ([]float64, error)
+	// Frame is how many samples each frame has.
+	Frame() int
 	Close() error
 }
 

@@ -5,8 +5,15 @@ import {
   ComponentState as WireState,
   ConverseRequestSchema,
   type ConverseResponse,
+  DoubtReason,
   Encoding,
+  Mode as WireMode,
   PlaybackEndReason as WireEnd,
+  SpeechClass as WireClass,
+  SpeechCode,
+  SpeechPreset,
+  SpeechTone,
+  SpeechVerbosity,
   VoiceService,
 } from "./gen/slopvoice/v1/voice_pb.ts";
 import { INPUT_RATE, OUTPUT_RATE } from "./pcm.ts";
@@ -14,14 +21,34 @@ import { PushQueue } from "./push_queue.ts";
 import {
   type ClientMessage,
   type ComponentState,
+  type Doubt,
+  type Mode,
   type PlaybackEndReason,
   type Readiness,
   type ServerMessage,
+  type SpeechClass,
+  type SpeechOptions,
   StreamError,
   type VoiceTransport,
 } from "./transport.ts";
 
 type Kind = MessageInitShape<typeof ConverseRequestSchema>["kind"];
+
+const presets = {
+  concise: SpeechPreset.CONCISE, coach: SpeechPreset.COACH, pair_programmer: SpeechPreset.PAIR_PROGRAMMER, status_only: SpeechPreset.STATUS_ONLY,
+};
+const verbosities = { brief: SpeechVerbosity.BRIEF, normal: SpeechVerbosity.NORMAL, detailed: SpeechVerbosity.DETAILED };
+const tones = { neutral: SpeechTone.NEUTRAL, friendly: SpeechTone.FRIENDLY, formal: SpeechTone.FORMAL };
+const codes = { cue: SpeechCode.CUE, described: SpeechCode.DESCRIBED };
+
+const optionsToWire = ({ preset, verbosity, tone, code, names, moreDetail }: SpeechOptions) => ({
+  preset: preset && presets[preset],
+  verbosity: verbosity && verbosities[verbosity],
+  tone: tone && tones[tone],
+  code: code && codes[code],
+  names,
+  moreDetail,
+});
 
 function toWire(m: ClientMessage): Kind {
   switch (m.kind) {
@@ -29,8 +56,10 @@ function toWire(m: ClientMessage): Kind {
       return { case: "inputAudio", value: { pcm: m.pcm } };
     case "end_of_input":
       return { case: "endOfInput", value: {} };
+    case "discard_input":
+      return { case: "discardInput", value: {} };
     case "speak":
-      return { case: "speak", value: { playbackId: m.playbackId, voice: m.voice, source: { case: "reply", value: { text: m.reply } } } };
+      return { case: "speak", value: { playbackId: m.playbackId, voice: m.voice, source: { case: m.source, value: { text: m.text } }, options: optionsToWire(m.options) } };
     case "stop_playback":
       return { case: "stopPlayback", value: { playbackId: m.playbackId } };
     case "playback_progress":
@@ -39,12 +68,33 @@ function toWire(m: ClientMessage): Kind {
   return { case: m.kind, value: {} };
 }
 
+const modes: Record<Mode, WireMode> = {
+  push_to_talk: WireMode.PUSH_TO_TALK,
+  hands_free: WireMode.HANDS_FREE,
+  dictation: WireMode.DICTATION,
+};
+
+function doubt({ words, reason }: { words: string; reason: DoubtReason }): Doubt {
+  return { words, reason: reason === DoubtReason.CORRECTED ? "corrected" : "unclear" };
+}
+
 const ends: Record<WireEnd, PlaybackEndReason> = {
   [WireEnd.UNSPECIFIED]: "failed",
   [WireEnd.FINISHED]: "finished",
   [WireEnd.STOPPED]: "stopped",
   [WireEnd.INTERRUPTED]: "interrupted",
   [WireEnd.FAILED]: "failed",
+};
+
+const classes: Record<WireClass, SpeechClass> = {
+  [WireClass.UNSPECIFIED]: "unknown",
+  [WireClass.NONE]: "none",
+  [WireClass.DECISION]: "decision",
+  [WireClass.FAILURE]: "failure",
+  [WireClass.BLOCKER]: "blocker",
+  [WireClass.WARNING]: "warning",
+  [WireClass.MILESTONE]: "milestone",
+  [WireClass.REPLY]: "reply",
 };
 
 // Undefined for a kind that this page is too old to know.
@@ -60,9 +110,19 @@ function fromWire({ kind: k }: ConverseResponse): ServerMessage | undefined {
     case "inputProgress":
       return { kind: "input_progress", receivedSamples: Number(k.value.receivedSamples) };
     case "transcript":
-      return { kind: "transcript", utterance: Number(k.value.utterance), text: k.value.text, final: k.value.final };
+      return { kind: "transcript", utterance: Number(k.value.utterance), text: k.value.text, final: k.value.final, doubts: k.value.doubts.map(doubt) };
+    case "speechStarted":
+      return { kind: "speech_started", utterance: Number(k.value.utterance) };
+    case "turnEnded": {
+      const { utterance, lastSpeechSample } = k.value;
+      return { kind: "turn_ended", utterance: Number(utterance), lastSpeechSample: lastSpeechSample === undefined ? undefined : Number(lastSpeechSample) };
+    }
+    case "inputDiscarded":
+      return { kind: "input_discarded", utterance: Number(k.value.utterance) };
     case "inputFailed":
       return { kind: "input_failed", utterance: Number(k.value.utterance), reason: k.value.reason };
+    case "speechPrepared":
+      return { kind: "speech_prepared", playbackId: k.value.playbackId, speechClass: classes[k.value.speechClass] ?? "unknown", fallback: k.value.fallback };
     case "speechAudio":
       return { kind: "speech_audio", playbackId: k.value.playbackId, pcm: k.value.pcm };
     case "playbackEnded":
@@ -109,7 +169,7 @@ export class ConnectVoiceTransport implements VoiceTransport {
     this.#client = createClient(VoiceService, createConnectTransport({ baseUrl, useBinaryFormat: true }));
   }
 
-  open({ signal }: Parameters<VoiceTransport["open"]>[0]) {
+  open({ mode, signal }: Parameters<VoiceTransport["open"]>[0]) {
     const requests = new PushQueue<MessageInitShape<typeof ConverseRequestSchema>>();
     requests.push({
       kind: {
@@ -117,6 +177,7 @@ export class ConnectVoiceTransport implements VoiceTransport {
         value: {
           input: { encoding: Encoding.PCM_S16LE, sampleRate: INPUT_RATE },
           output: { encoding: Encoding.PCM_S16LE, sampleRate: OUTPUT_RATE },
+          mode: modes[mode],
         },
       },
     });

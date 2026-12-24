@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"math"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -28,8 +29,9 @@ type voice struct {
 func (*voice) Ready(context.Context) error { return nil }
 func (*voice) Close() error                { return nil }
 func (*voice) Encoding() content.Format    { return content.Format{SampleRate: 1000} }
-func (v *voice) Transcribe(ctx context.Context, b *content.Buffer) (content.Text, error) {
-	return v.transcribe(ctx, b)
+func (v *voice) Transcribe(ctx context.Context, b *provider.Recording) (*provider.Transcription, error) {
+	text, err := v.transcribe(ctx, b.Audio)
+	return &provider.Transcription{Text: text}, err
 }
 func (v *voice) Synthesise(ctx context.Context, s *provider.Speech, out provider.Sink) error {
 	return v.synthesise(ctx, s, out)
@@ -87,6 +89,53 @@ func TestTheVoiceIsOneTheProfileLists(t *testing.T) {
 	assert.Equal(t, []string{"amy", "bob"}, got)
 	_, err := s.Speak(set, "", &provider.Speech{Voice: "eve"})
 	require.ErrorIs(t, err, session.ErrNoVoice)
+}
+
+func TestTheRateAndPronunciationsAreChecked(t *testing.T) {
+	t.Parallel()
+	var got []*provider.Speech
+	set := scripted(t, &voice{synthesise: func(_ context.Context, s *provider.Speech, _ provider.Sink) error {
+		got = append(got, s)
+		return nil
+	}})
+	s := open(t, session.Options{})
+	own := map[string]string{"kubectl": "cube control"}
+	for _, rate := range []float32{0, 0.5, 2} {
+		r, err := s.Speak(set, "", &provider.Speech{Rate: rate, Pronunciations: own})
+		require.NoError(t, err)
+		_, err = r.Read(t.Context(), make([]byte, 2))
+		require.ErrorIs(t, err, io.EOF)
+	}
+	require.Len(t, got, 3)
+	assert.InDelta(t, 2, got[2].Rate, 0)
+	assert.Equal(t, own, got[2].Pronunciations)
+	for _, rate := range []float32{-1, 0.49, 2.01, float32(math.NaN()), float32(math.Inf(1))} {
+		_, err := s.Speak(set, "", &provider.Speech{Rate: rate})
+		require.ErrorIs(t, err, session.ErrRate)
+	}
+	_, err := s.Speak(set, "", &provider.Speech{Pronunciations: map[string]string{"MARKER": "/MARKER1/"}})
+	require.ErrorIs(t, err, session.ErrPronunciations)
+	assert.NotContains(t, err.Error(), "MARKER")
+	assert.Len(t, got, 3)
+}
+
+func TestTheCallerMayReuseItsPronunciations(t *testing.T) {
+	t.Parallel()
+	changed := make(chan struct{})
+	var got map[string]string
+	set := scripted(t, &voice{synthesise: func(_ context.Context, s *provider.Speech, _ provider.Sink) error {
+		<-changed
+		got = s.Pronunciations
+		return nil
+	}})
+	own := map[string]string{"kubectl": "cube control"}
+	r, err := open(t, session.Options{}).Speak(set, "", &provider.Speech{Pronunciations: own})
+	require.NoError(t, err)
+	clear(own)
+	close(changed)
+	_, err = r.Read(t.Context(), make([]byte, 2))
+	require.ErrorIs(t, err, io.EOF)
+	assert.Equal(t, map[string]string{"kubectl": "cube control"}, got)
 }
 
 func TestAnUnknownProfileIsRefused(t *testing.T) {
@@ -183,7 +232,7 @@ func TestAnInterruptedTranscriptionHasNoAnswer(t *testing.T) {
 	require.NoError(t, err)
 	said, err := u.Transcribe(t.Context())
 	require.ErrorIs(t, err, context.Canceled)
-	assert.True(t, said.Empty())
+	assert.Nil(t, said)
 }
 
 // The audio's length is sent ahead of it, so it can't grow meanwhile.

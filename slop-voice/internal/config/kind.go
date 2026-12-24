@@ -24,4 +24,6 @@ type AdapterInfo struct {
 	Local bool
 	// Managed adapters are local ones whose models are in the catalogue.
 	Managed bool
+	// Pronounces is a synthesis adapter that can be told how to say a word.
+	Pronounces bool
 }

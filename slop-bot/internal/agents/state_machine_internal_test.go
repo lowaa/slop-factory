@@ -7,19 +7,17 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
-	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
 func TestWorkflowRoleWorkingOnlyMatchesAStartedWorkingStage(t *testing.T) {
 	t.Parallel()
 	assert.False(t, workflowRoleWorking(nil))
-	assert.False(t, workflowRoleWorking(&state.Workflow{Role: "nobody", Stage: "dev_working"}))
-	assert.True(t, workflowRoleWorking(&state.Workflow{Role: "dev", Stage: "dev_working"}))
-	assert.True(t, workflowRoleWorking(&state.Workflow{Role: "lead", Stage: "lead_working"}))
-	assert.True(t, workflowRoleWorking(&state.Workflow{Role: "review", Stage: "reviewing"}))
-	assert.False(t, workflowRoleWorking(&state.Workflow{Role: "dev", Stage: "dev_ready"}))
-	assert.False(t, workflowRoleWorking(&state.Workflow{Role: "review", Stage: "in_review"}))
+	assert.True(t, workflowRoleWorking(&tickets.Workflow{Stage: tickets.StageDevWorking}))
+	assert.True(t, workflowRoleWorking(&tickets.Workflow{Stage: tickets.StageLeadWorking}))
+	assert.True(t, workflowRoleWorking(&tickets.Workflow{Stage: tickets.StageReviewing}))
+	assert.False(t, workflowRoleWorking(&tickets.Workflow{Stage: tickets.StageDevReady}))
+	assert.False(t, workflowRoleWorking(&tickets.Workflow{Stage: tickets.StageInReview}))
 }
 
 func TestBlockedBeforeTargetBlocksOnlyStartingAndFinishing(t *testing.T) {

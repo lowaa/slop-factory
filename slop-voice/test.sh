@@ -7,6 +7,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 
 # The linters (dev-tools/lint/README.md), on the host.
 ../dev-tools/lint/go.sh .
+../dev-tools/lint/ruff.sh .
 
 unformatted="$(gofmt -l .)"
 if [[ -n ${unformatted} ]]; then

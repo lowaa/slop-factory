@@ -14,7 +14,6 @@ import (
 
 	"github.com/lowaa/slop-factory/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
-	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
@@ -29,9 +28,10 @@ import (
 // knownTickets is a ticketing system with these tickets, counting claims.
 type knownTickets struct {
 	tickets.TicketingSystem
-	byID    map[ident.TicketID]*tickets.Ticket
-	failGet map[ident.TicketID]error
-	claims  int
+	byID      map[ident.TicketID]*tickets.Ticket
+	failGet   map[ident.TicketID]error
+	workflows map[ident.TicketID]*tickets.Workflow
+	claims    int
 }
 
 func (k *knownTickets) Get(ctx context.Context, id ident.TicketID) (*tickets.Ticket, error) {
@@ -52,8 +52,16 @@ func (k *knownTickets) Claim(context.Context, ident.Principal, ident.TicketID, *
 	return nil, tickets.ErrClaimed
 }
 
+func (k *knownTickets) GetWorkflow(_ context.Context, id ident.TicketID) (*tickets.Workflow, error) {
+	if wf, ok := k.workflows[id]; ok {
+		cp := *wf
+		return &cp, nil
+	}
+	return nil, tickets.ErrNotFound
+}
+
 func withTickets(m *Manager, ts ...*tickets.Ticket) *knownTickets {
-	k := &knownTickets{byID: map[ident.TicketID]*tickets.Ticket{}}
+	k := &knownTickets{byID: map[ident.TicketID]*tickets.Ticket{}, workflows: map[ident.TicketID]*tickets.Workflow{}}
 	for _, t := range ts {
 		k.byID[t.ID] = t
 	}
@@ -70,10 +78,49 @@ func published(t *testing.T, a *agent, st agentfsm.Status) {
 	a.status.Store(&st)
 }
 
-func workflowOf(t *testing.T, m *Manager, w state.Workflow) {
+func workflowRow(t *testing.T, m *Manager, w *tickets.Workflow) {
 	t.Helper()
 	m.cfg().Workflow.Enabled = true
-	require.NoError(t, m.opts.State.Workflow.Upsert(t.Context(), &w))
+	k, ok := m.opts.Tickets.(*knownTickets)
+	if !ok {
+		k = &knownTickets{byID: map[ident.TicketID]*tickets.Ticket{}, workflows: map[ident.TicketID]*tickets.Workflow{}}
+		fillWorkflowFromTickets(k, m.opts.Tickets)
+		m.opts.Tickets = k
+		m.wire()
+	}
+	if k.workflows == nil {
+		k.workflows = map[ident.TicketID]*tickets.Workflow{}
+	}
+	if w.Ctx.Kind == "" {
+		w.Ctx.Kind = tickets.WorkflowTask
+	}
+	cp := *w
+	k.workflows[w.Ticket] = &cp
+}
+
+// fillWorkflowFromTickets keeps a ticket a test put in knownTickets ahead of
+// wiring the workflow onto it.
+func fillWorkflowFromTickets(k *knownTickets, ts tickets.TicketingSystem) {
+	if prev, ok := ts.(*knownTickets); ok {
+		for id, tk := range prev.byID {
+			k.byID[id] = tk
+		}
+		for id, wf := range prev.workflows {
+			k.workflows[id] = wf
+		}
+	}
+}
+
+func workflowOf(t *testing.T, m *Manager, w *tickets.Workflow) {
+	t.Helper()
+	workflowRow(t, m, w)
+}
+
+func wfKind(k string) tickets.WorkflowKind {
+	if k == "epic" {
+		return tickets.WorkflowEpic
+	}
+	return tickets.WorkflowTask
 }
 
 func TestWhatAnAgentIsDoingForADrain(t *testing.T) {
@@ -447,23 +494,21 @@ func TestAStallWithNoLeadToTellIsLeft(t *testing.T) {
 
 func TestOnlyTheEpicsLeadMayInterruptItsChildren(t *testing.T) {
 	t.Parallel()
-	lead := state.Workflow{TicketID: "1", Kind: "epic", Role: briefing.RoleLead, Stage: "lead_working"}
-	task, dev := lead, lead
-	task.Kind, dev.Role = "task", briefing.RoleDev
+	lead := &tickets.Workflow{Ticket: "1", Stage: tickets.StageLeadWorking, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic}}
+	task := &tickets.Workflow{Ticket: "1", Stage: tickets.StageLeadWorking, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask}}
 	child := &state.Agent{ID: "a2", Ticket: "2"}
 	for name, tc := range map[string]struct {
-		wf     *state.Workflow
+		wf     *tickets.Workflow
 		from   ident.Principal
 		target *state.Agent
 		want   bool
 	}{
-		"the lead":                {wf: &lead, want: true},
-		"no workflow":             {},
-		"a task's agent":          {wf: &task},
-		"another role on an epic": {wf: &dev},
-		"an agent that has gone":  {wf: &lead, from: ident.AgentPrincipal("ghost", "1")},
-		"an agent of elsewhere":   {wf: &lead, from: ident.AgentPrincipal("a1", "3")},
-		"someone else's child":    {wf: &lead, target: &state.Agent{ID: "a3", Ticket: "3"}},
+		"the lead":               {wf: lead, want: true},
+		"no workflow":            {},
+		"a task's agent":         {wf: task},
+		"an agent that has gone": {wf: lead, from: ident.AgentPrincipal("ghost", "1")},
+		"an agent of elsewhere":  {wf: lead, from: ident.AgentPrincipal("a1", "3")},
+		"someone else's child":   {wf: lead, target: &state.Agent{ID: "a3", Ticket: "3"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -472,7 +517,7 @@ func TestOnlyTheEpicsLeadMayInterruptItsChildren(t *testing.T) {
 			withTickets(m, &tickets.Ticket{ID: "1"}, &tickets.Ticket{ID: "2", Parent: "1"}, &tickets.Ticket{ID: "3", Parent: "4"})
 			m.slots.do(func(p *pool) { track(p, a) })
 			if tc.wf != nil {
-				workflowOf(t, m, *tc.wf)
+				workflowOf(t, m, tc.wf)
 			}
 			from, target := tc.from, tc.target
 			if from.Agent == "" {
@@ -616,12 +661,12 @@ func TestNewWorkCouldStartOnlyInAPoolWithRoom(t *testing.T) {
 // Every other hand-off moves the agent, which has to be movable.
 func TestOnlyALeadsSubmitSkipsTheMoveChecks(t *testing.T) {
 	t.Parallel()
-	lead := state.Workflow{TicketID: "T-1", Kind: "epic", Role: briefing.RoleLead, Stage: "lead_working"}
-	task, dev := lead, lead
-	task.Kind, dev.Role = "task", briefing.RoleDev
+	lead := &tickets.Workflow{Ticket: "T-1", Stage: tickets.StageLeadWorking, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic}}
+	task := &tickets.Workflow{Ticket: "T-1", Stage: tickets.StageLeadWorking, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask}}
+	dev := &tickets.Workflow{Ticket: "T-1", Stage: tickets.StageDevWorking, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask}}
 	for name, tc := range map[string]struct {
 		action string
-		wf     state.Workflow
+		wf     *tickets.Workflow
 	}{
 		"a task's submit":          {"submit", task},
 		"an epic's by another":     {"submit", dev},
@@ -693,19 +738,19 @@ func TestTheFeedIsAcknowledgedOnceItsCursorIsSaved(t *testing.T) {
 	assert.NotPanics(t, func() { m.ackFeed(t.Context(), &syncState{cursor: "6"}) })
 }
 
-func TestATicketsWorkHasStartedOnceItIsOpenOrItsRoleWorks(t *testing.T) {
+func TestOnlyANonWorkflowOpenTicketStartsItsOwnWork(t *testing.T) {
 	t.Parallel()
-	working := &state.Workflow{TicketID: "1", Kind: "task", Role: briefing.RoleDev, Stage: "dev_working"}
+	working := &tickets.Workflow{Ticket: "1", Stage: tickets.StageDevWorking, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask}}
 	blocker := []tickets.TicketRef{{ID: "9"}}
 	for name, tc := range map[string]struct {
 		t    tickets.Ticket
-		wf   *state.Workflow
+		wf   *tickets.Workflow
 		off  bool
 		want bool
 	}{
 		"open":                          {t: tickets.Ticket{Status: tickets.StatusOpen}, want: true},
 		"open, blocked":                 {t: tickets.Ticket{Status: tickets.StatusOpen, BlockedBy: blocker}},
-		"preparing, its role working":   {t: tickets.Ticket{Status: tickets.StatusPreparing}, wf: working, want: true},
+		"preparing, its role working":   {t: tickets.Ticket{Status: tickets.StatusPreparing}, wf: working},
 		"preparing, workflow off":       {t: tickets.Ticket{Status: tickets.StatusPreparing}, wf: working, off: true},
 		"preparing, outside workflow":   {t: tickets.Ticket{Status: tickets.StatusPreparing}},
 		"in progress, its role working": {t: tickets.Ticket{Status: tickets.StatusInProgress}, wf: working},
@@ -714,11 +759,11 @@ func TestATicketsWorkHasStartedOnceItIsOpenOrItsRoleWorks(t *testing.T) {
 			t.Parallel()
 			m := storedAgent(t).mgr()
 			if tc.wf != nil {
-				workflowOf(t, m, *tc.wf)
+				workflowOf(t, m, tc.wf)
 			}
 			m.cfg().Workflow.Enabled = !tc.off
 			tc.t.ID = "1"
-			assert.Equal(t, tc.want, m.ticketStartedWork(t.Context(), &tc.t))
+			assert.Equal(t, tc.want, m.ticketStartedWork(t.Context(), nil, &tc.t))
 		})
 	}
 }
@@ -740,10 +785,10 @@ func TestATicketWithALiveAgentWantsNoOther(t *testing.T) {
 	t.Parallel()
 	a := storedAgent(t)
 	m := a.mgr()
-	assert.False(t, m.wantsAgent(t.Context(), &tickets.Ticket{ID: a.ticket, Status: tickets.StatusOpen}))
-	assert.True(t, m.wantsAgent(t.Context(), &tickets.Ticket{ID: "2", Status: tickets.StatusOpen}))
+	assert.False(t, m.wantsAgent(t.Context(), nil, &tickets.Ticket{ID: a.ticket, Status: tickets.StatusOpen}))
+	assert.True(t, m.wantsAgent(t.Context(), nil, &tickets.Ticket{ID: "2", Status: tickets.StatusOpen}))
 	require.NoError(t, m.opts.State.Close())
-	assert.False(t, m.wantsAgent(t.Context(), &tickets.Ticket{ID: "2", Status: tickets.StatusOpen}), "it can't be told")
+	assert.False(t, m.wantsAgent(t.Context(), nil, &tickets.Ticket{ID: "2", Status: tickets.StatusOpen}), "it can't be told")
 }
 
 func TestOnlyABlockedWorkflowTaskWaitsInPreparing(t *testing.T) {
@@ -761,16 +806,16 @@ func TestOnlyABlockedWorkflowTaskWaitsInPreparing(t *testing.T) {
 		"no workflow":     {status: tickets.StatusPreparing, blocked: blocker},
 		"unblocked":       {kind: "task", status: tickets.StatusPreparing},
 		"further along":   {kind: "task", status: tickets.StatusOpen, blocked: blocker},
-		"workflow is off": {kind: "task", status: tickets.StatusPreparing, blocked: blocker, off: true},
+		"workflow is off": {kind: "task", status: tickets.StatusPreparing, blocked: blocker, off: true, want: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			m := storedAgent(t).mgr()
 			if tc.kind != "" {
-				workflowOf(t, m, state.Workflow{TicketID: "1", Kind: tc.kind, Role: briefing.RoleDev, Stage: "dev_ready"})
+				workflowOf(t, m, &tickets.Workflow{Ticket: "1", Stage: tickets.StageDevReady, Ctx: tickets.WorkflowCtx{Kind: wfKind(tc.kind)}})
 			}
 			m.cfg().Workflow.Enabled = !tc.off
-			assert.Equal(t, tc.want, m.blockedWorkflowTask(t.Context(), &tickets.Ticket{ID: "1", Status: tc.status, BlockedBy: tc.blocked}))
+			assert.Equal(t, tc.want, m.blockedWorkflowTask(t.Context(), nil, &tickets.Ticket{ID: "1", Status: tc.status, BlockedBy: tc.blocked}))
 		})
 	}
 }
@@ -778,22 +823,23 @@ func TestOnlyABlockedWorkflowTaskWaitsInPreparing(t *testing.T) {
 func TestAReviewStageNeedsTheReviewRoleAndAStageOfIt(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
-		role, stage string
+		kind, stage string
 		want        bool
 	}{
-		"submitted":      {briefing.RoleReview, "in_review", true},
-		"being reviewed": {briefing.RoleReview, "reviewing", true},
-		"review, over":   {briefing.RoleReview, "approved", false},
-		"with the dev":   {briefing.RoleDev, "in_review", false},
-		"outside of it":  {},
+		"submitted":         {"task", "in_review", true},
+		"being reviewed":    {"task", "reviewing", true},
+		"review, over":      {"task", "approved", false},
+		"a dev stage":       {"task", "dev_working", false},
+		"an epic in review": {"epic", "in_review", false},
+		"outside of it":     {},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			m := storedAgent(t).mgr()
-			if tc.role != "" {
-				workflowOf(t, m, state.Workflow{TicketID: "1", Kind: "task", Role: tc.role, Stage: tc.stage})
+			if tc.stage != "" {
+				workflowOf(t, m, &tickets.Workflow{Ticket: "1", Stage: tickets.Stage(tc.stage), Ctx: tickets.WorkflowCtx{Kind: wfKind(tc.kind)}})
 			}
-			assert.Equal(t, tc.want, m.reviewStage(t.Context(), &tickets.Ticket{ID: "1"}))
+			assert.Equal(t, tc.want, m.reviewStage(t.Context(), nil, &tickets.Ticket{ID: "1"}))
 		})
 	}
 }
@@ -840,7 +886,7 @@ func TestAStartThatIsNoLongerWantedClaimsNothing(t *testing.T) {
 			if tc.t != nil {
 				k.byID["2"] = tc.t
 			}
-			m.spawn(t.Context(), &tickets.Ticket{ID: "2"}, tc.pool)
+			m.spawn(t.Context(), nil, &tickets.Ticket{ID: "2"}, tc.pool)
 			assert.Equal(t, tc.want, k.claims)
 		})
 	}

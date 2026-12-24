@@ -244,7 +244,7 @@ func (j *WorkflowJournal) LegacyRows(ctx context.Context) (int, error) {
 		return 0, nil
 	}
 	var n int
-	if err := j.db.Reader().NewRaw("SELECT count(*) FROM workflow_tickets").Scan(ctx, &n); err != nil {
+	if err := j.db.Reader().NewRaw("SELECT count(*) FROM workflow_tickets WHERE stage NOT IN ('done', 'cancelled')").Scan(ctx, &n); err != nil {
 		return 0, fmt.Errorf("state: counting old workflow rows: %w", err)
 	}
 	return n, nil

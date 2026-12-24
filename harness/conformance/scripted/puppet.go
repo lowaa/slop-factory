@@ -90,6 +90,7 @@ type Puppet struct {
 	// steers counts the steers Accepted into the current long tool's turn.
 	steers int
 	// procs are pidfds of the harnesses launched (proc_linux.go).
+	//lint:ignore U1000 only the linux build fills and drains it
 	procs []int
 }
 

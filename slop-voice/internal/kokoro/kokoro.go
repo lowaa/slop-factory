@@ -1,0 +1,225 @@
+// Package kokoro is the adapter for the Kokoro speech model
+// (https://huggingface.co/hexgrad/Kokoro-82M, Apache-2.0), run on this
+// machine's CPU.
+package kokoro
+
+import (
+	"context"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/lowaa/slop-factory/slop-voice/internal/config"
+	"github.com/lowaa/slop-factory/slop-voice/internal/content"
+	"github.com/lowaa/slop-factory/slop-voice/internal/onnx"
+	"github.com/lowaa/slop-factory/slop-voice/internal/pronounce"
+	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
+	"github.com/lowaa/slop-factory/slop-voice/internal/sayso"
+)
+
+// Name is what a profile's adapter setting calls it.
+const Name = "kokoro"
+
+// The model's files, with a .bin for each voice, the dictionaries of each
+// dialect, and Sayso's.
+const (
+	modelFile    = "model.onnx"
+	phonemesFile = "tokenizer.json"
+)
+
+const (
+	sampleRate = 24000
+	threads    = 6
+)
+
+// Adapter registers it. engines is where its engine is installed.
+func Adapter(engines string) *provider.Adapter {
+	return &provider.Adapter{
+		Info: config.AdapterInfo{Kinds: []config.Kind{config.Synthesis}, Local: true, Pronounces: true},
+		Load: func(ctx context.Context, l *provider.Local) (provider.Provider, error) {
+			return load(ctx, l, &onnx.Options{Dir: engines})
+		},
+	}
+}
+
+type synthesiser struct {
+	profile *config.Profile
+	engine  *onnx.Engine
+	model   *onnx.Session
+	tokens  tokens
+	voices  map[string]*voice
+	speech  map[pronounce.Dialect]*pronounce.Voice
+}
+
+func load(ctx context.Context, l *provider.Local, o *onnx.Options) (_ provider.Provider, err error) {
+	s := &synthesiser{
+		profile: l.Profile, engine: onnx.New(o),
+		voices: map[string]*voice{}, speech: map[pronounce.Dialect]*pronounce.Voice{},
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(s.failure(err), s.engine.Close())
+		}
+	}()
+	if s.tokens, err = readTokens(l.Dir); err != nil {
+		return nil, err
+	}
+	guess, err := sayso.Load(ctx, s.engine, l.Dir)
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range l.Profile.Voices {
+		v, err := readVoice(l.Dir, name)
+		if err != nil {
+			return nil, err
+		}
+		s.voices[name] = v
+		if s.speech[v.dialect] == nil {
+			if s.speech[v.dialect], err = newSpeech(l, v.dialect, guess); err != nil {
+				return nil, err
+			}
+		}
+	}
+	s.model, err = s.engine.Load(ctx, &onnx.Model{
+		Path: filepath.Join(l.Dir, modelFile), Threads: threads,
+		Inputs: []string{"input_ids", "style", "speed"}, Outputs: []string{"waveform"},
+	})
+	if err != nil {
+		return nil, err
+	}
+	// The first run is slow, and shows whether the model works at all.
+	return s, s.Synthesise(ctx, &provider.Speech{Text: content.NewText("Ready."), Voice: l.Profile.Voice()}, nowhere{})
+}
+
+type nowhere struct{}
+
+func (nowhere) Write(context.Context, []byte) error { return nil }
+
+func newSpeech(l *provider.Local, d pronounce.Dialect, guess pronounce.Guesser) (*pronounce.Voice, error) {
+	var files []io.Reader
+	for _, quality := range []string{"gold", "silver"} {
+		f, err := os.Open(filepath.Join(l.Dir, fmt.Sprintf("%s_%s.json", d, quality))) // #nosec G304 -- as above
+		if err != nil {
+			return nil, fmt.Errorf("kokoro: %w", err)
+		}
+		defer func() { _ = f.Close() }()
+		files = append(files, f)
+	}
+	words, err := pronounce.NewLexicon(d, files...)
+	if err != nil {
+		return nil, err
+	}
+	return pronounce.NewVoice(words, guess, l.Profile.Pronunciations)
+}
+
+// Card implements provider.Placed.
+func (*synthesiser) Card() string { return "" }
+
+// Encoding implements provider.Synthesiser.
+func (*synthesiser) Encoding() content.Format { return content.Format{SampleRate: sampleRate} }
+
+// Ready implements provider.Provider.
+func (s *synthesiser) Ready(ctx context.Context) error { return s.failure(s.engine.Ready(ctx)) }
+
+// Close implements provider.Provider.
+func (s *synthesiser) Close() error { return s.engine.Close() }
+
+// failure is err as one that says which part to look at.
+func (s *synthesiser) failure(err error) error {
+	switch {
+	case errors.Is(err, onnx.ErrNotInstalled):
+		return provider.NewError(s.profile, provider.ReasonEngineNotInstalled)
+	case errors.Is(err, onnx.ErrCrashed), errors.Is(err, onnx.ErrFailed):
+		return provider.NewError(s.profile, provider.ReasonEngineFailed)
+	}
+	return err
+}
+
+// Synthesise implements provider.Synthesiser.
+func (s *synthesiser) Synthesise(ctx context.Context, speech *provider.Speech, out provider.Sink) error {
+	v := s.voices[speech.Voice]
+	if v == nil {
+		return provider.NewError(s.profile, provider.ReasonInternal)
+	}
+	saying, cancel := context.WithTimeout(ctx, s.profile.Timeout)
+	sounds, err := s.speech[v.dialect].With(speech.Pronunciations).Say(saying, speech.Text.Reveal())
+	cancel()
+	if err != nil {
+		return s.failure(err)
+	}
+	for _, p := range divide(sounds) {
+		pcm, err := s.piece(ctx, v, &p, speech.Rate)
+		if err != nil {
+			return s.failure(err)
+		}
+		err = out.Write(ctx, pcm)
+		clear(pcm)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *synthesiser) piece(ctx context.Context, v *voice, p *piece, rate float32) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, s.profile.Timeout)
+	defer cancel()
+	ids := s.tokens.of(p.phonemes)
+	if len(ids) == 2 {
+		return nil, nil
+	}
+	if rate == 0 {
+		rate = 1
+	}
+	made, err := s.model.Run(ctx,
+		&onnx.Tensor{Shape: []int64{1, int64(len(ids))}, Int64: ids},
+		&onnx.Tensor{Shape: []int64{1, styleSize}, Float32: v.styleFor(len(ids) - 2)},
+		&onnx.Tensor{Shape: []int64{1}, Float32: []float32{rate}},
+	)
+	clear(ids)
+	if err != nil {
+		return nil, err
+	}
+	defer made[0].Clear()
+	return encode(trim(made[0].Float32), time.Duration(float32(p.pause)/rate)), nil
+}
+
+const (
+	// quiet is below what is heard as speech.
+	quiet = 0.01
+	// edge is left around it, so that no soft sound is cut.
+	edge = sampleRate / 40
+)
+
+// trim takes off the silence that the model puts around each piece, which
+// would delay the first and leave gaps between the others.
+func trim(wave []float32) []float32 {
+	loud := func(v float32) bool { return v > quiet || v < -quiet }
+	from, to := 0, len(wave)
+	for from < to && !loud(wave[from]) {
+		from++
+	}
+	for to > from && !loud(wave[to-1]) {
+		to--
+	}
+	return wave[max(from-edge, 0):min(to+edge, len(wave))]
+}
+
+// encode is wave as 16-bit samples with silence after it.
+func encode(wave []float32, pause time.Duration) []byte {
+	silence := int(pause.Seconds() * sampleRate)
+	pcm := make([]byte, 0, (len(wave)+silence)*content.BytesPerSample)
+	for _, v := range wave {
+		v = min(max(v, -1), 1)
+		if v != v { // not a number
+			v = 0
+		}
+		pcm = binary.LittleEndian.AppendUint16(pcm, uint16(int16(math.Round(float64(v)*math.MaxInt16)))) // #nosec G115 -- in range
+	}
+	return append(pcm, make([]byte, silence*content.BytesPerSample)...)
+}

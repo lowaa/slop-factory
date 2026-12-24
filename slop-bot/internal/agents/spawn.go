@@ -17,6 +17,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/githubhook"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -31,15 +32,21 @@ var errEndedStarting = errors.New("agents: the agent was ended as it started")
 
 // spawn starts an agent for t, which the scheduler found eligible. It runs
 // on its own goroutine (goStart), under a context Stop cancels.
-func (m *Manager) spawn(ctx context.Context, t *tickets.Ticket, pool state.Pool) {
+func (m *Manager) spawn(ctx context.Context, rows *teamflow.Rows, t *tickets.Ticket, pool state.Pool) {
 	// Read again now this start holds the ticket's place: the scheduler's
 	// list can predate a start that settled meanwhile, such as a failed one
 	// that parked the ticket as misconfigured.
 	t, err := m.opts.Tickets.Get(ctx, t.ID)
-	if err != nil || !m.wantsAgent(ctx, t) {
+	if err != nil || !m.wantsAgent(ctx, rows, t) {
 		return
 	}
-	if m.background.note(t) || m.poolFor(ctx, t) != pool {
+	spawnPool := m.poolFor(ctx, rows, t)
+	if m.cfg().Workflow.Enabled {
+		// The row can land between the pass and this spawn; check the pool
+		// against what ticketing says now so a task never starts as a lead.
+		spawnPool = m.poolFor(ctx, nil, t)
+	}
+	if m.background.note(t) || spawnPool != pool {
 		// The start reserved a place at a different priority. Re-evaluate it.
 		return
 	}
@@ -57,23 +64,23 @@ func (m *Manager) spawn(ctx context.Context, t *tickets.Ticket, pool state.Pool)
 		return
 	}
 	if m.opts.RequireAssignment {
-		if !m.wantsAgent(ctx, claimed) {
+		if !m.wantsAgent(ctx, rows, claimed) {
 			return
 		}
 		t = claimed
 	}
-	if err := m.spawnAgent(ctx, t, pool); err != nil && !errors.Is(err, errMisconfigured) && !errors.Is(err, errEndedStarting) {
+	if err := m.spawnAgent(ctx, rows, t, pool); err != nil && !errors.Is(err, errMisconfigured) && !errors.Is(err, errEndedStarting) {
 		m.opts.Logger.Warn("agents: spawning", "ticket", t.ID, "err", err)
 	}
 }
 
-func (m *Manager) spawnAgent(ctx context.Context, t *tickets.Ticket, pool state.Pool) error {
+func (m *Manager) spawnAgent(ctx context.Context, rows *teamflow.Rows, t *tickets.Ticket, pool state.Pool) error {
 	// Read before recording the new agent, which becomes the latest.
 	from, err := m.movedFrom(ctx, t.ID)
 	if err != nil {
 		return err
 	}
-	ar, err := m.prepareRole(ctx, t)
+	ar, err := m.prepareRole(ctx, rows, t)
 	if err != nil {
 		return err
 	}
@@ -81,6 +88,14 @@ func (m *Manager) spawnAgent(ctx context.Context, t *tickets.Ticket, pool state.
 	c, err := m.createAgent(ctx, t, pool, from)
 	m.spawning.RUnlock()
 	if err != nil || c == nil {
+		return err
+	}
+	if err := m.startWorkflowRole(ctx, rows, t, ar, c.id); err != nil {
+		m.failStart(ctx, c.id, t, err)
+		return err
+	}
+	if err := m.recordReviewBasis(ctx, rows, t.ID, c.id, ar.role); err != nil {
+		m.failStart(ctx, c.id, t, err)
 		return err
 	}
 	if ar.role != "" {
@@ -100,7 +115,7 @@ func (m *Manager) spawnAgent(ctx context.Context, t *tickets.Ticket, pool state.
 	}
 	// In step with whatever the ticket did while the agent started, and an
 	// open ticket's work starts now: no event may come to say so.
-	m.syncNow(ctx, t.ID)
+	m.syncNowWithRows(ctx, rows, t.ID)
 	return nil
 }
 
@@ -137,10 +152,7 @@ func (m *Manager) launchAgent(ctx context.Context, t *tickets.Ticket, pool state
 		return nil, err
 	}
 	m.event(ctx, EventSpawned, id, t.ID, &api.SpawnedPayload{Harness: spec.Harness, Driver: h.Driver()})
-	pr := ""
-	if ar.wf != nil {
-		pr = ar.wf.PR
-	}
+	pr := workflowPR(ar.wf)
 	if err := m.kickOff(ctx, a, m.kickoffBodyRole(ctx, from, id, t, wts, roleKickInfo{role: ar.role, pr: pr})); err != nil {
 		return nil, m.abortStart(ctx, a, t, err)
 	}
@@ -164,7 +176,7 @@ type created struct {
 func (m *Manager) createAgent(ctx context.Context, t *tickets.Ticket, pool state.Pool, from *state.Agent) (*created, error) {
 	// A switch or reload since scheduling may have changed the default,
 	// the configured model, or which harnesses are held.
-	spec, err := m.specFor(ctx, t)
+	spec, err := m.specFor(ctx, nil, t)
 	var hold *errHeld
 	if errors.As(err, &hold) {
 		// The scheduler, kicked as this start settles, notes the hold.
@@ -303,6 +315,15 @@ func (m *Manager) failStart(ctx context.Context, id ident.AgentID, t *tickets.Ti
 		m.endRestored(ctx, a, func(at agentfsm.When) agentfsm.Event {
 			return agentfsm.End{When: at, Reason: endReason(now.Status)}
 		})
+		return
+	}
+	if errors.Is(cause, tickets.ErrBlocked) {
+		// A blocker arrived while it started. Nothing in the ticket is wrong:
+		// it waits, and starts afresh once it is unblocked.
+		m.releaseRecord(ctx, a, "the ticket became blocked while it started")
+		if _, err := m.opts.Tickets.Release(ctx, ident.UserPrincipal(), t.ID, m.opts.Machine); err != nil {
+			m.opts.Logger.Warn("agents: releasing a blocked ticket's claim", "ticket", t.ID, "err", err)
+		}
 		return
 	}
 	m.releaseRecord(ctx, a, "failed to start: "+cause.Error())
@@ -922,61 +943,176 @@ func (m *Manager) adoptAttached(ctx context.Context, rec *state.Agent) {
 // is created: its role briefing, a dev conversation to resume and where
 // that conversation started.
 type agentRole struct {
-	wf     *state.Workflow
+	wf     *tickets.Workflow
 	role   string
 	brief  string
 	cwd    string
 	resume *state.Agent
 }
 
-func (m *Manager) prepareRole(ctx context.Context, t *tickets.Ticket) (*agentRole, error) {
-	wf, role, err := m.workflowFor(ctx, t)
+// Workflow event dispatch: the branches mirror the chart and read as one list.
+//
+//gocognit:ignore
+func (m *Manager) prepareRole(ctx context.Context, rows *teamflow.Rows, t *tickets.Ticket) (*agentRole, error) {
+	wf, role, err := m.workflowFor(ctx, rows, t)
 	if err != nil {
 		return nil, err
 	}
 	ar := &agentRole{wf: wf, role: role}
-	if role == "" {
+	if role == "" || wf == nil {
 		return ar, nil
 	}
 	ar.brief = briefing.RoleBrief(role, m.opts.CLI, string(t.ID), m.roleInstructions(role))
-	m.markRoleStage(ctx, wf, role)
-	if role == briefing.RoleDev && wf != nil && wf.ResumeAgent != "" {
-		prev, gErr := m.opts.State.Agents.Get(ctx, wf.ResumeAgent)
-		if gErr == nil && prev.ConversationID != "" {
-			ar.resume, ar.cwd = prev, prev.ConversationDir
-		}
-	}
-	if role == briefing.RoleLead && wf != nil {
-		if prevID, gErr := m.opts.State.WorkflowSessions.LatestForRole(ctx, t.ID, briefing.RoleLead); gErr == nil && prevID != "" {
-			if prev, pErr := m.opts.State.Agents.Get(ctx, prevID); pErr == nil && prev.ConversationID != "" {
-				ar.resume, ar.cwd = prev, prev.ConversationDir
-			}
-		}
-	}
+	ar.resume, ar.cwd = m.roleResume(ctx, t.ID, wf, role)
 	return ar, nil
 }
 
-// workflowRoleStarts is the trigger table for an agent role starting: the
-// stages it may start from and the working stage it moves to. A role that
-// starts outside these stages (a resumed agent already working) leaves the
-// stage alone.
-var workflowRoleStarts = map[string]struct {
-	from []string
-	to   string
-}{
-	briefing.RoleDev:    {from: []string{"dev_ready", "changes_requested"}, to: "dev_working"},
-	briefing.RoleLead:   {from: []string{"lead_intake", "changes_requested"}, to: "lead_working"},
-	briefing.RoleReview: {from: []string{"in_review"}, to: "reviewing"},
+func (m *Manager) roleResume(ctx context.Context, id ident.TicketID, wf *tickets.Workflow, role string) (*state.Agent, string) {
+	if role != briefing.RoleDev && role != briefing.RoleLead {
+		return nil, ""
+	}
+	prevID := teamflow.Owner(wf, role)
+	if prevID == "" && m.opts.State.WorkflowSessions != nil {
+		prevID, _ = m.opts.State.WorkflowSessions.LatestForRole(ctx, id, role)
+	}
+	if prevID == "" {
+		return nil, ""
+	}
+	prev, err := m.opts.State.Agents.Get(ctx, prevID)
+	if err != nil || prev.ConversationID == "" {
+		return nil, ""
+	}
+	return prev, prev.ConversationDir
 }
 
-func (m *Manager) markRoleStage(ctx context.Context, wf *state.Workflow, role string) {
-	if wf == nil {
+// recordReviewBasis keeps the heads a reviewer is given when it starts, so
+// its approval names only what it read.
+func (m *Manager) recordReviewBasis(ctx context.Context, rows *teamflow.Rows, ticket ident.TicketID, agent ident.AgentID, role string) error {
+	if role != briefing.RoleReview || m.flow == nil || m.opts.State == nil || m.opts.State.ReviewBases == nil {
+		return nil
+	}
+	cur, err := m.flow.OfRows(ctx, rows, ticket)
+	if err != nil {
+		return err
+	}
+	if cur == nil {
+		return nil
+	}
+	return m.opts.State.ReviewBases.Save(ctx, ticket, agent, reviewedHeads(cur))
+}
+
+// startWorkflowRole appoints the new agent to the role the chart's stage
+// needs (a system event) and, when the stage is waiting to start, records
+// that the agent has started as its own principal. The chart row moves in
+// ticketing, never in slop-bot state.
+func (m *Manager) startWorkflowRole(ctx context.Context, rows *teamflow.Rows, t *tickets.Ticket, ar *agentRole, id ident.AgentID) error {
+	if m.flow == nil || ar == nil || ar.role == "" {
+		return nil
+	}
+	wf, err := m.flow.OfRows(ctx, rows, t.ID)
+	if err != nil || wf == nil {
+		return err
+	}
+	wf, err = m.appointWorkflowRole(ctx, rows, t.ID, ar.role, id, wf)
+	if err != nil || wf == nil {
+		return err
+	}
+	ev := startWorkflowEvent(wf, ar.role, id)
+	if ev == nil {
+		return nil
+	}
+	by := ident.AgentPrincipal(id, t.ID)
+	if res, err := m.flow.Change(ctx, by, t.ID, &tickets.WorkflowChange{Event: ev}); err != nil {
+		if errors.Is(err, tickets.ErrWorkflowRefused) {
+			if cur, gErr := m.flow.OfRows(ctx, rows, t.ID); gErr == nil && cur != nil && workflowRoleWorking(cur) {
+				return nil
+			}
+		}
+		return err
+	} else if res != nil {
+		rows.Put(res.Workflow)
+	}
+	return nil
+}
+
+func (m *Manager) appointWorkflowRole(ctx context.Context, rows *teamflow.Rows, id ident.TicketID, role string, agent ident.AgentID, wf *tickets.Workflow) (*tickets.Workflow, error) {
+	if owner := teamflow.Owner(wf, role); owner == agent && owner != "" {
+		return wf, nil
+	}
+	ticketRole := tickets.RoleDev
+	switch role {
+	case briefing.RoleLead:
+		ticketRole = tickets.RoleLead
+	case briefing.RoleReview:
+		ticketRole = tickets.RoleReviewer
+	}
+	ev := tickets.WorkflowAppoint{
+		WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorSystem}},
+		Role:              ticketRole, Agent: agent,
+	}
+	res, err := m.flow.Change(ctx, ident.UserPrincipal(), id, &tickets.WorkflowChange{Event: ev})
+	if err != nil {
+		return nil, err
+	}
+	if res != nil {
+		rows.Put(res.Workflow)
+	}
+	if ticketRole == tickets.RoleLead {
+		m.syncChildLeads(ctx, id, agent)
+	}
+	return m.flow.OfRows(ctx, rows, id)
+}
+
+func startWorkflowEvent(wf *tickets.Workflow, role string, id ident.AgentID) tickets.WorkflowEvent {
+	base := tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorAgent, Agent: id}}
+	epic := wf.Ctx.Kind == tickets.WorkflowEpic
+	switch {
+	case role == briefing.RoleDev && !epic && startsDevStage(wf.Stage):
+		return tickets.WorkflowStartWork{WorkflowEventBase: base}
+	case role == briefing.RoleReview && !epic && wf.Stage == tickets.StageInReview:
+		return tickets.WorkflowReviewerStart{WorkflowEventBase: base}
+	case role == briefing.RoleLead && epic && startsLeadStage(wf.Stage):
+		return tickets.WorkflowStartWork{WorkflowEventBase: base}
+	default:
+		return nil
+	}
+}
+
+func startsDevStage(stage tickets.Stage) bool {
+	return stage == tickets.StageDevReady || stage == tickets.StageChangesRequested
+}
+
+func startsLeadStage(stage tickets.Stage) bool {
+	return stage == tickets.StageLeadIntake || stage == tickets.StageChangesRequested
+}
+
+// syncChildLeads records a new lead on the epic's open task children, so
+// the lead can act on them as the chart's parent-lead rule expects.
+func (m *Manager) syncChildLeads(ctx context.Context, epic ident.TicketID, lead ident.AgentID) {
+	if m.flow == nil {
 		return
 	}
-	trig, ok := workflowRoleStarts[role]
-	if !ok || !slices.Contains(trig.from, wf.Stage) {
+	all, err := tickets.ListAll(ctx, m.opts.Tickets, &tickets.Query{})
+	if err != nil {
+		m.opts.Logger.Warn("agents: listing an epic's children for the new lead", "epic", epic, "err", err)
 		return
 	}
-	wf.Stage = trig.to
-	_ = m.opts.State.Workflow.Upsert(ctx, wf)
+	for _, child := range all {
+		if child.Parent != epic {
+			continue
+		}
+		wf, err := m.flow.Of(ctx, child.ID)
+		if err != nil || wf == nil || wf.Ctx.Kind != tickets.WorkflowTask || wf.Ctx.Lead == lead {
+			continue
+		}
+		_, err = m.flow.Change(ctx, ident.UserPrincipal(), child.ID, &tickets.WorkflowChange{
+			Event: tickets.WorkflowAppoint{
+				WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorSystem}},
+				Role:              tickets.RoleLead, Agent: lead,
+			},
+		})
+		if err != nil && !errors.Is(err, tickets.ErrWorkflowRefused) {
+			m.opts.Logger.Warn("agents: recording the new lead on a child", "child", child.ID, "lead", lead, "err", err)
+		}
+	}
 }

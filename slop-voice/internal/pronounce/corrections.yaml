@@ -1,0 +1,96 @@
+# How to say technical terms that the dictionaries lack, or have as another
+# word, and that are guessed badly. As words that sound the same, if there are
+# any, or in Misaki's phonemes for each dialect. "UI" is said as letters.
+# Terms without a vowel, such as npm, are spelled out without being here.
+
+amd: AMD
+api: {gb: /ˌApˌiːˈI/, us: /ˌApˌiˈI/}
+argv: arg V
+authn: auth N
+authz: auth Z
+aws: AWS
+cachyos: cashy OS
+changelog: change log
+chmod: change mod
+cli: CLI
+codeql: code QL
+config: {gb: /kˈɒnfɪɡ/, us: /kˈɑnfɪɡ/}
+csrf: CSRF
+ec2: EC two
+enum: ee num
+esbuild: ES build
+eslint: ES lint
+espeak: ee speak
+etcd: {gb: /ˌɛtsˌiːdˈiː/, us: /ˌɛtsˌidˈi/}
+eval: {gb: /iːvˈal/, us: /ivˈæl/}
+github: git hub
+gitignore: git ignore
+gitlab: git lab
+gofmt: go format
+gosec: go seck
+govulncheck: go vuln check
+graphql: graph QL
+iam: IAM
+ide: IDE
+ip: IP
+ipv: IP V
+jaeger: yay ger
+json: jason
+jsonl: jason L
+jwt: JWT
+kubectl: cube control
+kubelet: cube let
+kubernetes: {gb: /kˌuːbənˈɛtiːz/, us: /kˌubəɹnˈɛɾiz/}
+llm: LLM
+localhost: local host
+mongodb: mongo DB
+mysql: my SQL
+nan: {gb: /nˈan/, us: /nˈæn/}
+nextjs: next JS
+nginx: engine X
+nodejs: node JS
+nosql: no SQL
+oauth: oh auth
+onnx: {gb: /ˈɒnɪks/, us: /ˈɑnɪks/}
+openai: open AI
+otel: oh tell
+plugin: plug in
+postgres: post gress
+postgresql: post gress QL
+pprof: P prof
+pr: PR
+pytest: pie test
+rabbitmq: rabbit MQ
+radeon: {gb: /ɹˈAdiːɒn/, us: /ɹˈAdiˌɑn/}
+readme: read me
+redis: {gb: /ɹˈɛdɪs/, us: /ɹˈɛdᵻs/}
+rocm: rock em
+rustc: rust see
+sayso: say so
+shellcheck: shell check
+sql: SQL
+sqlite: SQL light
+stderr: standard error
+stdin: standard in
+stdlib: standard lib
+stdout: standard out
+systemctl: system control
+systemd: system D
+tmux: tee mux
+udp: UDP
+ui: UI
+uri: URI
+url: URL
+usr: user
+utc: UTC
+utf: UTF
+uuid: UUID
+ux: UX
+vite: veet
+vitest: vee test
+vscode: VS code
+webgpu: web GPU
+webrtc: web RTC
+websocket: web socket
+xss: XSS
+zsh: {gb: /zˌɛdˌɛsˈAʧ/, us: /zˌiˌɛsˈAʧ/}

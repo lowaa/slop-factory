@@ -183,6 +183,8 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           go: "true"
+          uv: "true"
+      - uses: ./.github/actions/slop_voice_onnx
       - run: slop-voice/test.sh
       - run: slop-voice/quality.sh
 

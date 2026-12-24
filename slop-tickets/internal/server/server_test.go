@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/lowaa/go-server-kit/clock"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/uptrace/bun"
 
@@ -195,4 +196,20 @@ func TestConformance(t *testing.T) {
 func TestConformanceTotalOrder(t *testing.T) {
 	t.Parallel()
 	conformance.RunTotalOrder(t, backend)
+}
+
+func TestListWorkflowsOverTheWire(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, &tickets.Config{})
+	sys := r.Open(t)
+	tk, err := sys.Create(t.Context(), ident.UserPrincipal(), &tickets.NewTicket{Title: "open"})
+	require.NoError(t, err)
+	_, err = sys.ImportWorkflow(t.Context(), ident.UserPrincipal(), &tickets.Workflow{
+		Ticket: tk.ID, Stage: tickets.StageDevReady, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask},
+	})
+	require.NoError(t, err)
+	rows, err := sys.ListWorkflows(t.Context(), false)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, tk.ID, rows[0].Ticket)
 }
