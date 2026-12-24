@@ -82,6 +82,14 @@ func (*fakeForge) Review(context.Context, *forge.Project, string) (*forge.Review
 	return nil, nil
 }
 
+func (*fakeForge) Checks(context.Context, *forge.Project, *forge.Review) ([]forge.CheckRun, error) {
+	return nil, nil
+}
+
+func (*fakeForge) RequiredChecks(context.Context, *forge.Project, string) ([]string, bool, error) {
+	return nil, false, nil
+}
+
 func TestSetResolve(t *testing.T) {
 	t.Parallel()
 	fake := &fakeForge{name: "fake"}

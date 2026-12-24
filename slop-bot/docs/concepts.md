@@ -479,6 +479,13 @@ than read an agent's note.
   declaring `done`. A closed PR might have been squash-merged locally or
   abandoned. The notice grants no merge permission. Dependants still wait
   for the ticket to finish.
+- **Checks and required checks.** A review's check runs are read for its
+  current head commit; runs left from an earlier commit are ignored, and a
+  run still in progress is ignored until it completes. The required checks
+  come from the repo's GitHub branch protection or ruleset required-checks
+  setting where it has one, otherwise from `repos[].required_checks`, and
+  with neither nothing is required. See
+  [configuration](configuration.md#keys).
 - **Which review.** A branch's open review, or else its most recent. A
   branch with none (one just cut) leaves the repo's last review in place: a
   ticket that opens a second review in a repo shows it once it exists.
