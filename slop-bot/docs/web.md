@@ -950,6 +950,37 @@ settings. The keys to these services stay with Slop Voice.
 
 It is made for Chrome on Android. Safari on an iPhone is untested.
 
+### Look after Slop Voice
+
+**Settings → Look after Slop Voice** does over the network what the
+`slop-voice` command does on its machine:
+
+| On the page | The command |
+| --- | --- |
+| Health | `slop-voice health` |
+| Configuration: check the file, then reload | `config check`, `config reload` |
+| Models: install, verify, update, remove | `model list`, `install`, `verify`, `update`, `remove` |
+| Graphics cards | `model devices` |
+
+It also shows each provider's settings and the voice defaults. It doesn't edit
+the configuration file: do that on the machine.
+
+- **It is off until you make an admin key** on Slop Voice's machine. The page
+  says how, and so does
+  [Slop Voice's guide](../../slop-voice/docs/administration.md#who-may-call-it).
+- **It asks for that key only over HTTPS**, or in a browser on Slop Voice's own
+  machine. It keeps the key in memory, never in the browser's storage. A
+  reload or **Forget the key** forgets it.
+- **Check the file** says what a reload would change, and which data would leave
+  Slop Voice's machine. For an invalid file it names the setting and the line.
+  `config check` has the rest, which can quote a key.
+- **A reload is safe while someone talks.** What is being said finishes as it
+  began. If anything can't be loaded, Slop Voice goes on as it was.
+- **Installing a model doesn't use it.** The page shows what to put in the
+  configuration.
+- Installs and reloads go on if you leave the page, and it finds them again.
+- Keys, file paths and download addresses are never sent to the browser.
+
 ## Ticket management
 
 Use **New ticket** in Dashboard or Work. Preparing requests refinement.

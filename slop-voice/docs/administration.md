@@ -7,6 +7,8 @@ what a refusal means and what is never sent.
 The [command line](../README.md#change-it-while-it-runs) does the same things on the
 machine itself, and needs no key.
 
+Console has [a page for it](../../slop-bot/docs/web.md#look-after-slop-voice).
+
 It covers the health of each provider, the configuration (show, check and
 reload), the graphics cards, and the models (install, verify, update and
 remove). It doesn't edit the configuration file: do that on the machine, then

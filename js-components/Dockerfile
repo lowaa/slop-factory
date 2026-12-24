@@ -40,6 +40,9 @@ COPY slop-bot/internal/webapi/dist ./slop-bot/internal/webapi/dist
 # legal tables. The dockerignore whitelists just these.
 COPY testdata/go-server-kit/auth/login/testdata/local_redirect_cases.json ./testdata/go-server-kit/auth/login/testdata/local_redirect_cases.json
 COPY testdata/go-server-kit/privacy/inventory/testdata ./testdata/go-server-kit/privacy/inventory/testdata
+# The codes that the Console's words.test.ts holds its wording to.
+COPY slop-voice/README.md ./slop-voice/README.md
+COPY slop-voice/docs/administration.md ./slop-voice/docs/administration.md
 
 # The style guard (stylelint ratchet) runs from native_test.sh unit.
 COPY stylelint.config.mjs ./stylelint.config.mjs

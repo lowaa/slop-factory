@@ -1,4 +1,4 @@
-import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { execFile, execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -20,6 +20,11 @@ interface Setup {
   cloud?: CloudVoice;
   origins?: string[];
   limits?: string[];
+  // The profile that speaks, and more of them, as YAML.
+  speaks?: string;
+  speakers?: string;
+  // More settings, a line each.
+  settings?: string[];
 }
 
 export class SlopVoice {
@@ -27,6 +32,8 @@ export class SlopVoice {
   readonly #binary: string;
   readonly #origins: string[];
   readonly #host: string;
+  readonly #config: string;
+  readonly #env: Record<string, string>;
   #port = "0";
   #child: ChildProcess | undefined;
 
@@ -35,6 +42,8 @@ export class SlopVoice {
     this.#binary = join(this.#home, "slop-voice-test");
     this.#origins = origins;
     this.#host = host;
+    this.#config = join(this.#home, "config.yaml");
+    this.#env = { HOME: this.#home, XDG_RUNTIME_DIR: join(this.#home, "run") };
     mkdirSync(this.#home);
     execFileSync(box.go, ["build", "-o", this.#binary, "./cmd/slop-voice-test"], { cwd: module });
   }
@@ -43,21 +52,10 @@ export class SlopVoice {
   // Hands-free needs detectors, to which Chromium's own beeps aren't speech.
   // Beside the scripted voice it can offer one that needs the user's consent.
   // Without voices it is up, and not ready.
-  async start(heard: string[] = [], { detectors = false, voices = true, cloud, origins = this.#origins, limits = [] }: Setup = {}) {
-    const selected = ["transcription", ...(voices ? ["synthesis"] : []), ...(detectors ? ["speech_detection", "turn_detection"] : [])];
-    const config = join(this.#home, "config.yaml");
-    writeFileSync(config, [
-      `listen: ${this.#host}:${this.#port}`,
-      `allowed_origins: ${JSON.stringify(origins)}`,
-      `selected: {${selected.map(kind => kind + ": scripted").join(", ")}}`,
-      `transcription: ${engine}}}`,
-      `synthesis: ${engine}, voices: [low]}${cloud ? `, cloud: ${this.#cloudProfile(cloud)}` : ""}}`,
-      ...(cloud ? ["local_only: false", "offered: {synthesis: [cloud]}"] : []),
-      `speech_detection: ${engine}}}`,
-      `turn_detection: ${engine}}}`,
-    ].join("\n"));
-    const child = spawn(this.#binary, ["--config", config, ...limits, ...heard.flatMap(line => ["--heard", line])], {
-      env: { HOME: this.#home, XDG_RUNTIME_DIR: join(this.#home, "run") }, cwd: this.#home, stdio: ["ignore", "ignore", "pipe"],
+  async start(heard: string[] = [], setup: Setup = {}) {
+    this.configure(setup);
+    const child = spawn(this.#binary, ["--config", this.#config, ...setup.limits ?? [], ...heard.flatMap(line => ["--heard", line])], {
+      env: this.#env, cwd: this.#home, stdio: ["ignore", "ignore", "pipe"],
     });
     this.#child = child;
     let log = "";
@@ -72,6 +70,36 @@ export class SlopVoice {
     });
     this.#port = new URL("http://" + address).port;
     return "http://" + address;
+  }
+
+  // configure writes the file, which a running one takes up on a reload.
+  configure({ detectors = false, voices = true, cloud, origins = this.#origins, speaks = "scripted", speakers = "", settings = [] }: Setup = {}) {
+    const selected = ["transcription", ...(voices ? ["synthesis"] : []), ...(detectors ? ["speech_detection", "turn_detection"] : [])];
+    writeFileSync(this.#config, [
+      `listen: ${this.#host}:${this.#port}`,
+      `allowed_origins: ${JSON.stringify(origins)}`,
+      `selected: {${selected.map(kind => `${kind}: ${kind === "synthesis" ? speaks : "scripted"}`).join(", ")}}`,
+      `transcription: ${engine}}}`,
+      `synthesis: ${engine}, voices: [low]}${cloud ? `, cloud: ${this.#cloudProfile(cloud)}` : ""}${speakers && ", " + speakers}}`,
+      ...(cloud ? ["local_only: false", ...(speaks === "scripted" ? ["offered: {synthesis: [cloud]}"] : [])] : []),
+      `speech_detection: ${engine}}}`,
+      `turn_detection: ${engine}}}`,
+      ...settings,
+    ].join("\n"));
+  }
+
+  // cli runs one of slop-voice's commands on the same configuration, models
+  // and service.
+  cli(...command: string[]) {
+    return new Promise<{ failed: boolean; stdout: string; stderr: string }>(done => {
+      execFile(this.#binary, ["--config", this.#config, ...command], { env: this.#env, cwd: this.#home },
+        (error, stdout, stderr) => done({ failed: !!error, stdout, stderr }));
+    });
+  }
+
+  // write puts a private file beside the configuration.
+  write(name: string, content: string) {
+    writeFileSync(join(this.#home, name), content, { mode: 0o600 });
   }
 
   #cloudProfile({ endpoint, key }: CloudVoice) {
