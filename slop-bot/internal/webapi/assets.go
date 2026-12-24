@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"crypto/rand"
 	"embed"
+	"io/fs"
 	"net/http"
 	"strings"
 	"time"
@@ -15,6 +16,16 @@ const Bundled = true
 
 //go:embed dist
 var assets embed.FS
+
+//go:embed kanban_dist
+var kanbanAssets embed.FS
+
+// KanbanFiles is the kanban page's build.
+func KanbanFiles() fs.FS {
+	files, err := fs.Sub(kanbanAssets, "kanban_dist")
+	must(err)
+	return files
+}
 
 // The two documents are only served at their own routes: the management
 // page's router expects consolePath as its base, and the landing page at /

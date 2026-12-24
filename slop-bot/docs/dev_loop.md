@@ -52,9 +52,8 @@ serves the web API on `127.0.0.1:8787` (`web.enabled`, `web.listen`); the
 kanban is at
 `http://127.0.0.1:8787/kanban/`, and the console is at
 `http://127.0.0.1:8787/manage/`. `http://127.0.0.1:8787/` lists both
-([pages](web.md#pages)). The kanban UI lives in `web-kanban/`; build it once with
-`npm ci` at the repo root and `npm run build` in `web-kanban/`, and the daemon
-serves it (`web.ui_dir`).
+([pages](web.md#pages)). The kanban UI lives in `web-kanban/`; the daemon
+serves the build in its binary, which `npm run package` there writes.
 For live UI development run `./dev.sh web` (Vite on `127.0.0.1:5173`,
 proxying its calls to the daemon) and poke `http://127.0.0.1:5173/`. To use it
 from a phone or another computer, run `SLOP_WEB_NETWORK=1 ./dev.sh web`; see

@@ -114,7 +114,7 @@ await scenario("files survive restart and feedback targets the reviewed publicat
   t.after(() => browser.close());
   const desktop = await browser.newPage({ colorScheme: "light", recordVideo: { dir: box.home } });
   desktop.setDefaultTimeout(stepTimeout);
-  await desktop.goto(daemon.origin);
+  await desktop.goto(daemon.origin + "/manage/");
   await button(desktop, "Create conversation").click();
   await workerStatus(desktop, "state", "stalled");
   await upload(desktop);

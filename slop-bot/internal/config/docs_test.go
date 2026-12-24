@@ -45,6 +45,7 @@ func TestTheDocsStateTheDefaults(t *testing.T) {
 		"default_harness":                         q(registry.Builtin.Default().Name),
 		"ticketing.system":                        q(DefaultTicketing),
 		"web.enabled":                             q(false),
+		"web.kanban":                              q(true),
 		"web.listen":                              q(DefaultWebListen),
 		"log_level":                               q(DefaultLogLevel),
 		"concurrency.max_active":                  q(DefaultMaxActive),

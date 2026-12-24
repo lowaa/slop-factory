@@ -31,7 +31,7 @@ async function forwarded(backend: string) {
     });
     try {
       const page = await browser.newPage();
-      await page.goto("http://localhost:" + port);
+      await page.goto("http://localhost:" + port + "/manage/");
       await page.getByText("Connected", { exact: true }).waitFor();
       assert.ok(forwardedBytes > 0);
       assert.equal((await page.goto("http://127.0.0.1:" + addr.port))?.status(), 403);
@@ -108,7 +108,7 @@ async function checkUpdate(page: Page) {
   // Opened while the closed tab still unloads, this one would join it on the
   // old worker and hold the update back.
   await eventually(async () => workers.get(update), "activated");
-  await next.goto(origin);
+  await next.goto(origin + "/manage/");
   assert.equal(await next.evaluate(() => caches.has("slop-bot-static-old")), false);
   // Wait for the initial checkpoint's refresh before changing the limit.
   await next.getByText("Connected", { exact: true }).waitFor();
@@ -162,7 +162,7 @@ async function handBack(page: Page, box: Fixture, base = origin, ticket = 1) {
 
 async function dictate(page: Page) {
   const mic = await audio(page);
-  await page.goto(origin);
+  await page.goto(origin + "/manage/");
   await mic.button("Create conversation").tap();
   await mic.open();
   await mic.button("Dictate").tap();
@@ -271,7 +271,7 @@ async function bothAddresses(t: TestContext, box: Fixture) {
   for (const [base, secure] of [[origin, true], [direct, false]] as const) {
     /* oxlint-disable no-await-in-loop -- one address, then the other */
     const page = await context.newPage();
-    await page.goto(base);
+    await page.goto(base + "/manage/");
     await page.getByText("Connected", { exact: true }).waitFor();
     assert.equal(await page.evaluate(() => isSecureContext), secure);
     assert.equal(await page.evaluate(() => Boolean(navigator.mediaDevices)), secure);
@@ -320,7 +320,7 @@ if (process.argv.includes("--external")) {
   context.setDefaultTimeout(stepTimeout);
   await context.addCookies([proxy.cookie]);
   const page = await context.newPage();
-  await page.goto(origin);
+  await page.goto(origin + "/manage/");
   await page.getByText("Connected", { exact: true }).waitFor();
   assert.ok(await page.evaluate(() => isSecureContext));
   await eventually(() => page.evaluate(async () => Boolean((await navigator.serviceWorker.getRegistration())?.active)), true);

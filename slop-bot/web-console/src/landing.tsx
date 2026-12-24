@@ -60,7 +60,7 @@ function Choices({ view, voice }: { view: LandingState; voice: boolean }) {
   if (view.pages.length === 0) {
     return (
       <output className="notice">
-        <p>No web page is enabled. Build the kanban and set <code>web.ui_dir</code> to it, or install a build with the console.</p>
+        <p>No web page is enabled. Install a build with the web pages, or set <code>web.ui_dir</code> to a build of the kanban.</p>
       </output>
     );
   }

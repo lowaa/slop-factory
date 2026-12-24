@@ -10,7 +10,7 @@ function line(content: string) {
 
 async function seed(page: Page, box: Fixture, origin: string) {
   box.cli("ticket", "create", "--title", "Watch example", "--repo", "sample", "--assign", "--status", "open");
-  await page.goto(origin);
+  await page.goto(origin + "/manage/");
   await workerStatus(page, "state", "stalled");
   const prefix = ".fake-pi-session-";
   const file = readdirSync(join(box.home, "workspace", "t1-sample")).find(name => name.startsWith(prefix));
@@ -30,7 +30,7 @@ async function measure(page: Page, origin: string, width: number) {
     await session.send("HeapProfiler.collectGarbage");
     return (await session.send("Runtime.getHeapUsage")).usedSize;
   };
-  await page.goto(origin);
+  await page.goto(origin + "/manage/");
   if (width < 960) await page.getByRole("link", { name: "Open navigation" }).tap();
   await page.getByRole("link", { name: "Watch", exact: true }).press("Enter");
   const link = page.getByRole("link", { name: /#1 · stalled/ });

@@ -235,8 +235,7 @@ async function reloaded({ page, tab, chat }: Desk) {
 }
 
 async function lastUsed({ page, tab, chat }: Desk) {
-  await page.goto(origin);
-  await page.waitForURL(origin + "/manage/");
+  await page.goto(origin + "/manage/");
   await page.goto(origin + "/manage/?view=voice");
   await page.waitForURL(new RegExp(`chat=${chat}`));
   await tab.says("echo:After the loss.");
