@@ -12,6 +12,8 @@ import { ChatMemory } from "./chat_draft";
 import type { VoiceDesk } from "./voice/voice_desk";
 import { useVoiceReady } from "./voice/use_voice";
 import { VoicePage } from "./voice/voice_page";
+import type { VoiceAdmin } from "./voice_service/admin";
+import { ServicePage } from "./voice_service/service_page";
 import { Watch } from "./watch";
 import { Dashboard } from "./dashboard";
 import { TicketDetail } from "./ticket_detail";
@@ -34,6 +36,7 @@ interface ShellProps {
   preferences: KeyValueStore;
   // None where this address has no Slop Voice.
   voice?: VoiceDesk;
+  admin?: VoiceAdmin;
 }
 
 const status = { pending: "Connecting…", connected: "Connected", disconnected: "Disconnected", error: "Connection error" };
@@ -59,25 +62,37 @@ function ServiceSettings({ data }: { data: Snapshot }) {
   );
 }
 
-function Content({ connection, preferences, voice, memory }: ShellProps & { memory: ChatMemory }) {
+function SettingsPage({ connection, admin, appearance }: Pick<ShellProps, "connection" | "admin"> & { appearance: ReturnType<typeof useAppearance> }) {
+  return (
+    <div className="settings">
+      <Appearance {...appearance} />
+      {connection.snapshot && <ServiceSettings data={connection.snapshot} />}
+      {admin && (
+        <>
+          <h2>Slop Voice</h2>
+          <p>Its health, configuration, models and graphics cards. It asks for an admin key.</p>
+          <Link className="voice-link" to="/" search={{ view: "settings", panel: "voice" }}>Look after Slop Voice</Link>
+        </>
+      )}
+      <h2>Connection</h2>
+      <p>{status[connection.state]}</p>
+      {connection.state !== "connected" && (connection.retry ? (
+        <Button onClick={connection.retry}>Try again</Button>
+      ) : (
+        <p>This standalone app has no service connection. Open the web interface
+          served by Slop-bot to access your workspace.</p>
+      ))}
+    </div>
+  );
+}
+
+function Content({ connection, preferences, voice, admin, memory }: ShellProps & { memory: ChatMemory }) {
   const { section, scope } = useRoute();
   const appearance = useAppearance(preferences);
   if (scope.agent) return <Watch key={scope.agent} generation={connection.snapshot?.retentionGeneration} agent={scope.agent} active={!!connection.snapshot?.agents.some(a => a.id === scope.agent)} />;
   if (section.id === "settings") {
-    return (
-      <div className="settings">
-        <Appearance {...appearance} />
-        {connection.snapshot && <ServiceSettings data={connection.snapshot} />}
-        <h2>Connection</h2>
-        <p>{status[connection.state]}</p>
-        {connection.state !== "connected" && (connection.retry ? (
-          <Button onClick={connection.retry}>Try again</Button>
-        ) : (
-          <p>This standalone app has no service connection. Open the web interface
-            served by Slop-bot to access your workspace.</p>
-        ))}
-      </div>
-    );
+    if (scope.panel === "voice") return <ServicePage admin={admin} />;
+    return <SettingsPage connection={connection} admin={admin} appearance={appearance} />;
   }
   if (section.id === "voice" && connection.snapshot) return <VoicePage desk={voice} tickets={connection.snapshot.queue} />;
   if (section.id !== "chat" && connection.snapshot) return <Dashboard data={connection.snapshot} />;

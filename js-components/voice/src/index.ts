@@ -1,5 +1,5 @@
 export { Backoff } from "./backoff.ts";
-export { ConnectVoiceTransport } from "./connect_transport.ts";
+export { componentFromWire, ConnectVoiceTransport, defaultsFromWire } from "./connect_transport.ts";
 export { lostTone } from "./lost_tone.ts";
 export { Microphone, MicrophoneError, microphoneHelp, microphoneProblem } from "./microphone.ts";
 export { onReturn } from "./page_return.ts";

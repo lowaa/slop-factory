@@ -3,6 +3,7 @@ import { Code, ConnectError, createClient } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-web";
 import {
   type Choice as WireChoice,
+  type Component as WireComponent,
   ComponentState as WireState,
   ConverseRequestSchema,
   type ConverseResponse,
@@ -190,6 +191,8 @@ const states: Record<WireState, ComponentState> = {
   [WireState.FAILED]: "failed",
 };
 
+export const componentFromWire = ({ kind, state, reason }: WireComponent) => ({ kind, state: states[state] ?? "failed", reason });
+
 // keyOf is the name for a wire value, or undefined for none or a newer one.
 function keyOf<K extends string>(names: Record<K, number>, value: number | undefined): K | undefined {
   for (const name in names) if (names[name] === value) return name;
@@ -203,7 +206,8 @@ const choiceFromWire = ({ kind, name, model, selected, state, reason, voices, pr
   destination: destination && { host: destination.host, relayed: destination.relayed, consent: destination.consent },
 });
 
-const defaultsFromWire = (d: WireDefaults | undefined): SpokenDefaults => ({
+// For the administration API too, whose messages have the same parts.
+export const defaultsFromWire = (d: WireDefaults | undefined): SpokenDefaults => ({
   options: {
     preset: keyOf(presets, d?.options?.preset),
     verbosity: keyOf(verbosities, d?.options?.verbosity),
@@ -271,7 +275,7 @@ export class ConnectVoiceTransport implements VoiceTransport {
       const { ready, components } = await this.#client.getReadiness({}, { signal, timeoutMs: 10_000 });
       const works = (kind: string) => components.some(c => c.kind === kind && c.state === WireState.READY);
       if (ready) return { status: "ready", handsFree: works("speech_detection") && works("turn_detection") };
-      return { status: "not_ready", components: components.map(c => ({ kind: c.kind, state: states[c.state] ?? "failed", reason: c.reason })) };
+      return { status: "not_ready", components: components.map(componentFromWire) };
     } catch (err) {
       signal?.throwIfAborted();
       const { code, rawMessage } = ConnectError.from(err);

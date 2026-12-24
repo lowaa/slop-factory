@@ -1,6 +1,7 @@
 // Command slop-voice-test is slop-voice with a scripted engine beside its
 // models and a page to try it from, for the browser tests and for a phone.
-// It says replies as they are written, so it is never installed.
+// It says replies as they are written, so it is never installed. After its
+// flags it takes one of slop-voice's commands, in place of serve.
 package main
 
 import (
@@ -45,7 +46,11 @@ func run(ctx context.Context, args []string) int {
 		Registry: registry, Prepare: voicetest.AsWritten{}, Limits: limits,
 		Pages: http.FileServer(http.Dir(*page)),
 	})
-	c.SetArgs([]string{"serve", "--config", *file})
+	command := flags.Args()
+	if len(command) == 0 {
+		command = []string{"serve"}
+	}
+	c.SetArgs(append(command, "--config", *file))
 	if err := c.ExecuteContext(ctx); err != nil {
 		return 1
 	}
