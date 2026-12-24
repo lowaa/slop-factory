@@ -153,6 +153,30 @@ func TestFreshReviewerThatAlsoRecordsNothingStopsAndTellsTheUser(t *testing.T) {
 	assert.Equal(t, tickets.StageReviewing, wf.Stage)
 }
 
+// A user comment arriving on a host that never ran the reviewer still opens
+// the shared abandoned review round.
+func TestACommentOpensAnAbandonedReviewOnAHostWithoutTheReviewer(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, roleCfg)
+	ctx := context.Background()
+	tk := f.fileInWorkflow(ident.UserPrincipal(), &tickets.NewTicket{
+		Title: "shared abandoned review", Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusOpen,
+	}, &tickets.Workflow{
+		Stage: tickets.StageReviewing,
+		Ctx: tickets.WorkflowCtx{
+			Kind: tickets.WorkflowTask, Dev: "dev", Reviewer: "remote-rev",
+			ReviewAttempts: tickets.ReviewAttemptLimit, ReviewAbandoned: true,
+			PRs: []tickets.PullRequest{{ID: promptPR, Head: "h1"}},
+		},
+	})
+	f.setStatus(tk.ID, tickets.StatusInProgress)
+	f.mgr.NoticeComment(ctx, ident.UserPrincipal(), tk.ID, "please review this again")
+	wf, err := f.workflow(ctx, tk.ID)
+	require.NoError(t, err)
+	assert.False(t, wf.Ctx.ReviewAbandoned)
+	assert.Less(t, wf.Ctx.ReviewAttempts, tickets.ReviewAttemptLimit)
+}
+
 // If the chart refuses a start, the scheduler tries once, parks the ticket
 // as misconfigured, tells the user once, and then waits.
 func TestAChartRefusedStartFailsOnceThenWaits(t *testing.T) {
@@ -228,6 +252,7 @@ func TestACommentAfterAnAbandonedReviewGetsAnotherOne(t *testing.T) {
 		require.NoError(t, f.mgr.SchedulerPass(ctx))
 		f.mgr.WaitStarts()
 	})
+	f.setStatus(tk.ID, tickets.StatusInProgress)
 	f.mgr.NoticeComment(ctx, ident.UserPrincipal(), tk.ID, "please review this again")
 	f.await(agents.EventSpawned, heldFor(tk.ID))
 	f.mgr.WaitStarts()

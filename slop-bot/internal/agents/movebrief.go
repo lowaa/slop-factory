@@ -51,6 +51,17 @@ type handedWorktree struct {
 	Err        error
 }
 
+// takesOverMessages reports whether pending holds anything Readdress hands
+// over: waiting tells and answers, never notices or nudges.
+func takesOverMessages(pending []state.Message) bool {
+	for _, msg := range pending {
+		if msg.Kind == state.KindTell || msg.Kind == state.KindAnswer {
+			return true
+		}
+	}
+	return false
+}
+
 // An unreadable history must not turn a handover into an ordinary start
 // whose failure would clean up the existing worktrees.
 func (m *Manager) movedFrom(ctx context.Context, t ident.TicketID) (*state.Agent, error) {
@@ -77,7 +88,7 @@ func (m *Manager) movedFrom(ctx context.Context, t ident.TicketID) (*state.Agent
 		if pErr != nil {
 			return nil, pErr
 		}
-		if len(pending) == 0 {
+		if !takesOverMessages(pending) {
 			return nil, nil
 		}
 	}

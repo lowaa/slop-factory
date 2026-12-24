@@ -257,13 +257,16 @@ func (m *Manager) NoticeComment(ctx context.Context, from ident.Principal, id id
 // the round, so a scheduler pass landing between the open and the arm takes
 // the message over instead of starting a reviewer without it.
 func (m *Manager) commentOpensAbandonedReview(ctx context.Context, from ident.Principal, id ident.TicketID, msg string) bool {
-	latest := m.abandonedReviewOwner(ctx, from, id)
-	if latest == nil {
+	if !m.isAbandonedReview(ctx, from, id) {
 		return false
 	}
-	if err := m.enqueuePendingTell(ctx, from, latest.ID, msg); err != nil {
-		m.opts.Logger.Warn("agents: queueing a comment before opening another review", "ticket", id, "err", err)
-		return false
+	// The ended reviewer is local on the host that ran it; another host
+	// sharing the ticket still opens the round, just with no one to arm.
+	latest := m.localEndedReviewer(ctx, id)
+	if latest != nil {
+		if err := m.enqueuePendingTell(ctx, from, latest.ID, msg); err != nil {
+			m.opts.Logger.Warn("agents: queueing a comment before opening another review", "ticket", id, "err", err)
+		}
 	}
 	if err := m.reopenAbandonedReview(ctx, from, id); err != nil {
 		m.opts.Logger.Warn("agents: opening another review round from a comment", "ticket", id, "err", err)
@@ -272,20 +275,23 @@ func (m *Manager) commentOpensAbandonedReview(ctx context.Context, from ident.Pr
 	if m.afterReviewReopen != nil {
 		m.afterReviewReopen()
 	}
-	m.armReviewOwner(ctx, id, latest)
+	if latest != nil {
+		m.armReviewOwner(ctx, id, latest)
+	} else {
+		m.Kick()
+	}
 	return true
 }
 
-// abandonedReviewOwner is the last ended reviewer whose comment waits on an
-// abandoned review round, if the ticket is one.
-func (m *Manager) abandonedReviewOwner(ctx context.Context, from ident.Principal, id ident.TicketID) *state.Agent {
+func (m *Manager) isAbandonedReview(ctx context.Context, from ident.Principal, id ident.TicketID) bool {
 	if m.flow == nil || !from.IsUser() {
-		return nil
+		return false
 	}
 	wf, err := m.flow.Of(ctx, id)
-	if err != nil || wf == nil || !reviewWorkflow(wf) || !wf.Ctx.ReviewAbandoned {
-		return nil
-	}
+	return err == nil && wf != nil && reviewWorkflow(wf) && wf.Ctx.ReviewAbandoned
+}
+
+func (m *Manager) localEndedReviewer(ctx context.Context, id ident.TicketID) *state.Agent {
 	latest, err := m.opts.State.Agents.LatestForTicket(ctx, id)
 	if err != nil || latest == nil || latest.EndedAt == nil {
 		return nil
