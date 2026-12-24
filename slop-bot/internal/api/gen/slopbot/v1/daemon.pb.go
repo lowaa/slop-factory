@@ -121,8 +121,11 @@ type Health struct {
 	Machine string `protobuf:"bytes,10,opt,name=machine,proto3" json:"machine,omitempty"`
 	// The HTTPS address a proxy serves web_addr at, when one is configured.
 	WebExternalOrigin string `protobuf:"bytes,11,opt,name=web_external_origin,json=webExternalOrigin,proto3" json:"web_external_origin,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// The VCS revision the daemon was built from; empty when its build
+	// carries none.
+	Revision      string `protobuf:"bytes,12,opt,name=revision,proto3" json:"revision,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Health) Reset() {
@@ -228,6 +231,13 @@ func (x *Health) GetMachine() string {
 func (x *Health) GetWebExternalOrigin() string {
 	if x != nil {
 		return x.WebExternalOrigin
+	}
+	return ""
+}
+
+func (x *Health) GetRevision() string {
+	if x != nil {
+		return x.Revision
 	}
 	return ""
 }
@@ -821,7 +831,10 @@ type Status struct {
 	TicketFeed *FeedProblem `protobuf:"bytes,14,opt,name=ticket_feed,json=ticketFeed,proto3" json:"ticket_feed,omitempty"`
 	// Whether a team workflow default for the user's new tickets is on:
 	// workflow.enabled, or some repo's own.
-	Workflow      bool `protobuf:"varint,15,opt,name=workflow,proto3" json:"workflow,omitempty"`
+	Workflow bool `protobuf:"varint,15,opt,name=workflow,proto3" json:"workflow,omitempty"`
+	// The VCS revision the daemon was built from; empty when its build
+	// carries none.
+	Revision      string `protobuf:"bytes,16,opt,name=revision,proto3" json:"revision,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -959,6 +972,13 @@ func (x *Status) GetWorkflow() bool {
 		return x.Workflow
 	}
 	return false
+}
+
+func (x *Status) GetRevision() string {
+	if x != nil {
+		return x.Revision
+	}
+	return ""
 }
 
 // Attention is what needs the user; count is the items' counts summed: the
@@ -1879,7 +1899,7 @@ const file_slopbot_v1_daemon_proto_rawDesc = "" +
 	"slopbot.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x17slopbot/v1/common.proto\x1a\x18slopbot/v1/options.proto\"\x12\n" +
 	"\x10GetHealthRequest\"?\n" +
 	"\x11GetHealthResponse\x12*\n" +
-	"\x06health\x18\x01 \x01(\v2\x12.slopbot.v1.HealthR\x06health\"\x8e\x03\n" +
+	"\x06health\x18\x01 \x01(\v2\x12.slopbot.v1.HealthR\x06health\"\xaa\x03\n" +
 	"\x06Health\x12\x19\n" +
 	"\bweb_addr\x18\x01 \x01(\tR\awebAddr\x12\x1f\n" +
 	"\vconfig_file\x18\x02 \x01(\tR\n" +
@@ -1896,7 +1916,8 @@ const file_slopbot_v1_daemon_proto_rawDesc = "" +
 	"\x04host\x18\t \x01(\v2\x10.slopbot.v1.HostR\x04host\x12\x18\n" +
 	"\amachine\x18\n" +
 	" \x01(\tR\amachine\x12.\n" +
-	"\x13web_external_origin\x18\v \x01(\tR\x11webExternalOrigin\"\xc9\x01\n" +
+	"\x13web_external_origin\x18\v \x01(\tR\x11webExternalOrigin\x12\x1a\n" +
+	"\brevision\x18\f \x01(\tR\brevision\"\xc9\x01\n" +
 	"\x04Host\x12\x14\n" +
 	"\x05state\x18\x01 \x01(\tR\x05state\x120\n" +
 	"\x05since\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x05since\x126\n" +
@@ -1927,7 +1948,7 @@ const file_slopbot_v1_daemon_proto_rawDesc = "" +
 	"\x05since\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x05since\"\x12\n" +
 	"\x10GetStatusRequest\"?\n" +
 	"\x11GetStatusResponse\x12*\n" +
-	"\x06status\x18\x01 \x01(\v2\x12.slopbot.v1.StatusR\x06status\"\xfa\x05\n" +
+	"\x06status\x18\x01 \x01(\v2\x12.slopbot.v1.StatusR\x06status\"\x96\x06\n" +
 	"\x06Status\x127\n" +
 	"\btriggers\x18\x01 \x03(\v2\x1b.slopbot.v1.TriggerProgressR\btriggers\x12/\n" +
 	"\x06agents\x18\x02 \x03(\v2\x17.slopbot.v1.AgentStatusR\x06agents\x12\x1a\n" +
@@ -1945,7 +1966,8 @@ const file_slopbot_v1_daemon_proto_rawDesc = "" +
 	"\x04host\x18\r \x01(\v2\x10.slopbot.v1.HostR\x04host\x128\n" +
 	"\vticket_feed\x18\x0e \x01(\v2\x17.slopbot.v1.FeedProblemR\n" +
 	"ticketFeed\x12\x1a\n" +
-	"\bworkflow\x18\x0f \x01(\bR\bworkflow\x1a7\n" +
+	"\bworkflow\x18\x0f \x01(\bR\bworkflow\x12\x1a\n" +
+	"\brevision\x18\x10 \x01(\tR\brevision\x1a7\n" +
 	"\tDebtEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x01\"\xdc\x01\n" +

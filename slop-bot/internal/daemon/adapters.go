@@ -78,7 +78,7 @@ func (h *healthRoutes) register(s *control.Server) {
 	control.Handle(s, api.HealthRoute, func(r *control.Request, _ *api.None) (*api.Health, error) {
 		out := &api.Health{
 			WebAddr: h.webAddr, WebExternalOrigin: h.webOrigin, ConfigFile: h.configFile,
-			Version: version.String(), APIVersion: api.Version, PID: os.Getpid(), StartedAt: h.startedAt(), Socket: h.socket,
+			Version: version.String(), Revision: version.Revision(), APIVersion: api.Version, PID: os.Getpid(), StartedAt: h.startedAt(), Socket: h.socket,
 			TicketFeed: feedProblem(h.feed.Health()), Machine: string(h.machine),
 		}
 		// A state.db that can't be read mustn't fail the one call that says

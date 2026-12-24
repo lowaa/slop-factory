@@ -254,6 +254,9 @@ func AssignmentText(assignee string) string {
 
 // Status answers GetStatus.
 type Status struct {
+	// Revision is the VCS revision the daemon was built from, or ""
+	// when its build carries none.
+	Revision string            `json:"revision,omitempty"`
 	Triggers []TriggerProgress `json:"triggers,omitempty"`
 	Agents   []AgentStatus     `json:"agents"`
 	Autonomy bool              `json:"autonomy"`

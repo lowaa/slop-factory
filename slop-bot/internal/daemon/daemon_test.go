@@ -24,6 +24,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state/statetest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/backends"
+	"github.com/lowaa/slop-factory/slop-bot/internal/version"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -114,6 +115,7 @@ func TestHealthAnswersOverTheSocket(t *testing.T) {
 	assert.Equal(t, os.Getpid(), h.PID)
 	assert.Equal(t, p.Socket(), h.Socket)
 	assert.Equal(t, time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC), h.StartedAt)
+	assert.Equal(t, version.Revision(), h.Revision, "health reports this daemon's build revision")
 	assert.Nil(t, h.TicketFeed, "the feed reads its log")
 }
 
