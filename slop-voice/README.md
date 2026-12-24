@@ -613,6 +613,9 @@ and its model. `SLOP_VOICE_REAL_PI=1` runs the adapter's tests against the
 installed pi too, and `SLOP_VOICE_LIVE_ENDPOINT` with `SLOP_VOICE_LIVE_MODEL`
 tries every preset on a real model.
 
+[docs/administration.md](docs/administration.md) is the contract for administering
+the service over the network, which nothing serves yet.
+
 `internal/voiceapi` serves the stream. `internal/voicetest` is an engine that
 needs no model, which only `cmd/slop-voice-test` has.
 
