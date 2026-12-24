@@ -57,7 +57,7 @@ func (d *Daemon) askLeads(ctx context.Context) error {
 			msg += " with active tickets: " + strings.Join(active, ", ")
 		}
 		msg += ". Check whether anything is unexpectedly stuck (waiting on a human, an unmerged PR, a failed step) and progress it; leave deliberate waits alone."
-		if _, err := d.agents.Tell(ctx, ident.UserPrincipal(), string(lead.ID), msg, false); err != nil {
+		if _, err := d.agents.Notice(ctx, ident.UserPrincipal(), string(lead.ID), msg, false); err != nil {
 			d.opts.Logger.Warn("workflow: periodic lead sweep nudge", "epic", epic.Ticket, "lead", lead.ID, "err", err)
 		}
 	}

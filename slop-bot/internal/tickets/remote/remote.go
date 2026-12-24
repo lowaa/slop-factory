@@ -73,6 +73,9 @@ type System struct {
 	mu sync.Mutex
 	// verified is the last token the server said is this machine's.
 	verified token
+	// store is the store id the server gave with it: "" from a server
+	// older than store ids, until a restart asks again.
+	store ident.StoreID
 	// away is why the last read found no server, until rest.
 	away error
 	rest time.Time
@@ -87,7 +90,10 @@ type System struct {
 	starting sync.WaitGroup
 }
 
-var _ tickets.TicketingSystem = (*System)(nil)
+var (
+	_ tickets.TicketingSystem = (*System)(nil)
+	_ tickets.Stores          = (*System)(nil)
+)
 
 // Open makes the system. It doesn't need the server to be up.
 func Open(o *Options) (*System, error) {
@@ -141,9 +147,33 @@ func (s *System) Check(ctx context.Context) error {
 			who.User, who.Machine, s.o.User, s.o.Machine))
 	}
 	s.mu.Lock()
-	s.verified = t
+	s.verified, s.store = t, who.Store
 	s.mu.Unlock()
 	return nil
+}
+
+// StoreOf implements tickets.Stores, from what the server said when it took
+// this machine's token. A server upgraded since says the old answer until
+// slop-bot restarts, which upgrading slop-bot after the server does.
+func (s *System) StoreOf(ctx context.Context, _ ident.TicketID) (ident.StoreID, error) {
+	if err := s.Check(ctx); err != nil {
+		return "", err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return checkedStore(s.store)
+}
+
+// checkedStore is the store id a server gave, which goes into branch names:
+// a server's mistake must not. "" is a server older than store ids.
+func checkedStore(id ident.StoreID) (ident.StoreID, error) {
+	if id == "" {
+		return "", nil
+	}
+	if err := ident.CheckStoreID(id); err != nil {
+		return "", fmt.Errorf("the ticket server's store id: %w", err)
+	}
+	return id, nil
 }
 
 func unreachable(err error) error { return fmt.Errorf("%w: %w", tickets.ErrUnreachable, err) }

@@ -178,6 +178,8 @@ func requestID(ctx context.Context) string {
 type Identity struct {
 	User    tickets.UserID
 	Machine ident.MachineID
+	// Store is the server's store id; "" from a server older than store ids.
+	Store ident.StoreID
 }
 
 // WhoAmI is whom this client's token speaks for: how a machine finds out
@@ -187,7 +189,16 @@ func (c *Client) WhoAmI(ctx context.Context) (*Identity, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Identity{User: tickets.UserID(out.User), Machine: ident.MachineID(out.Machine)}, nil
+	return &Identity{User: tickets.UserID(out.User), Machine: ident.MachineID(out.Machine), Store: ident.StoreID(out.StoreId)}, nil
+}
+
+// StoreOf implements tickets.Stores: "" from a server older than store ids.
+func (c *Client) StoreOf(ctx context.Context, _ ident.TicketID) (ident.StoreID, error) {
+	who, err := c.WhoAmI(ctx)
+	if err != nil {
+		return "", err
+	}
+	return who.Store, nil
 }
 
 // Get implements tickets.TicketingSystem.

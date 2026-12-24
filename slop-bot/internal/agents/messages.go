@@ -46,6 +46,14 @@ func (m *Manager) Tell(ctx context.Context, from ident.Principal, to, text strin
 	return m.tell(ctx, &tellReq{from: from, to: to, text: text, interrupt: interrupt, answers: true})
 }
 
+// Notice delivers slop-bot's own message (a hand-over, approval, review,
+// stall, sweep or other generated note) to an agent. It reaches the agent
+// but never answers or closes its open asks to the user: only a genuine
+// user Tell or ticket comment does.
+func (m *Manager) Notice(ctx context.Context, from ident.Principal, to, text string, interrupt bool) (*state.Message, error) {
+	return m.tell(ctx, &tellReq{from: from, to: to, text: text, interrupt: interrupt, answers: false})
+}
+
 // tellReq is one tell.
 type tellReq struct {
 	from      ident.Principal
@@ -213,7 +221,7 @@ func (m *Manager) TellAll(ctx context.Context, from ident.Principal, text string
 	ids := slices.DeleteFunc(m.slots.liveIDs(), func(id ident.AgentID) bool { return !from.IsUser() && id == from.Agent })
 	n := 0
 	for _, id := range ids {
-		if _, err := m.tell(ctx, &tellReq{from: from, to: string(id), text: text}); err != nil {
+		if _, err := m.Notice(ctx, from, string(id), text, false); err != nil {
 			return n, err
 		}
 		n++
