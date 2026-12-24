@@ -78,6 +78,9 @@ type agent struct {
 	// outbox holds the effects' writes that failed, tried again until each
 	// lands.
 	outbox outbox
+	// deliveryRetry tracks a failed delivery's retries so the log says so
+	// once per wait, not on every pass.
+	deliveryRetry retryLog
 	// endDone is closed once the end's work is done (ending).
 	endDone chan struct{}
 	// worktreeMu serialises the agent's worktree syncs.
