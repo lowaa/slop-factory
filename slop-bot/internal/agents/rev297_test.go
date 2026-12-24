@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/harness/testwait"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ticketsvc"
@@ -179,12 +180,12 @@ func TestASlowChangeStallsTheScheduler(t *testing.T) {
 		_, err := f.state.Agents.LiveForTicket(ctx, b.ID)
 		return err == nil
 	}
-	got := assert.Eventually(t, spawned, 5*time.Second, 20*time.Millisecond, "B isn't started while A's call is in flight")
-	close(release)
-	if !got {
-		require.Eventually(t, spawned, 5*time.Second, 20*time.Millisecond, "B starts once A's call ends")
-		t.Log("B started only after A's call returned")
-	}
+	// Released on a failure too, so A's call isn't left blocked through the
+	// fixture's cleanup.
+	released := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(released)
+	testwait.Until(t, "B to start while A's call is in flight", spawned)
+	released()
 }
 
 // Another host's ticket in review.

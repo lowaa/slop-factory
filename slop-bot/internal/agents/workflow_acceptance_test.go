@@ -5,8 +5,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
+	"github.com/lowaa/slop-factory/harness/testwait"
 	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
 
 	"github.com/stretchr/testify/assert"
@@ -478,10 +478,10 @@ func TestADiscussionHeldCancelIsRetriedWhenTheUserResolvesIt(t *testing.T) {
 	open := tickets.StatusOpen
 	_, err = f.tickets.Update(ctx, ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Status: &open})
 	require.NoError(t, err)
-	require.Eventually(t, func() bool {
+	testwait.Until(t, "the held cancel's retry", func() bool {
 		wf, err := f.workflow(ctx, tk.ID)
 		return err == nil && wf.Stage == tickets.StageCancelled
-	}, 30*time.Second, 10*time.Millisecond)
+	})
 }
 
 func TestAPRClosedWhileReviewingReturnsTheTicketToTheDev(t *testing.T) {
@@ -637,17 +637,17 @@ func TestATaskUnderAnEpicHandsApprovalAndMergeToItsLead(t *testing.T) {
 		require.NoError(t, f.mgr.Review(ctx, ident.AgentPrincipal(reviewer.ID, child.ID), "approve", "", "looks good"))
 	})
 	f.await(agents.EventFinished, of(reviewer.ID))
-	require.Eventually(t, func() bool {
+	testwait.Until(t, "the lead to hear the child was approved", func() bool {
 		return strings.Contains(f.messageText(lead.ID), "approved and ready to merge")
-	}, 2*time.Second, 10*time.Millisecond)
+	})
 	_, err = f.flowChange(ctx, child.ID, tickets.WorkflowPRMerged{
 		WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorSystem}},
 		PR:                "https://example.test/pr/7", Head: "https://example.test/pr/7",
 	}, &tickets.NewWorkflowMessage{Kind: tickets.WorkflowMessageKindHandover, Body: "PR merged for ticket 2"})
 	require.NoError(t, err)
-	require.Eventually(t, func() bool {
+	testwait.Until(t, "the lead to hear the child's PR merged", func() bool {
 		return strings.Contains(f.messageText(lead.ID), "PR merged for ticket")
-	}, 2*time.Second, 10*time.Millisecond)
+	})
 	wf, err := f.workflow(ctx, child.ID)
 	require.NoError(t, err)
 	assert.Equal(t, tickets.StageMerging, wf.Stage)
