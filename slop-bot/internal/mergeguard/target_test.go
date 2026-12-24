@@ -61,6 +61,8 @@ func TestTheTargetsACommandMerges(t *testing.T) {
 		{"gh api --hostname ghe.example -X PUT repos/o/app/pulls/3/merge", []mergeguard.Target{{Host: "ghe.example", Project: "o/app", Number: 3}}},
 		{"curl -X PUT https://api.github.com/repos/o/app/pulls/3/merge", []mergeguard.Target{{Host: "github.com", Project: "o/app", Number: 3}}},
 		{"curl -X PUT https://ghe.example/api/v3/repos/o/app/pulls/3/merge", []mergeguard.Target{{Host: "ghe.example", Project: "o/app", Number: 3}}},
+		{"curl -X PUT https://api.github.com/repos/o/app/pulls/3/merge https://api.github.com/repos/o/app/pulls/9/merge",
+			[]mergeguard.Target{{Host: "github.com", Project: "o/app", Number: 3}, {Host: "github.com", Project: "o/app", Number: 9}}},
 		{"GH_REPO=o/lib gh pr merge -R o/app 3", []mergeguard.Target{{Unknown: "the command sets GH_REPO, which can send it to another repository than the guard sees"}}},
 		{"export GH_HOST=ghe.example; gh api -X PUT repos/o/app/pulls/3/merge", []mergeguard.Target{{Unknown: "the command sets GH_HOST, which can send it to another host than the guard sees"}}},
 		{"GH_REPO=o/lib gh pr merge https://github.com/o/app/pull/3", []mergeguard.Target{{URL: "https://github.com/o/app/pull/3"}}},
@@ -76,4 +78,14 @@ func TestTheTargetsACommandMerges(t *testing.T) {
 		}
 		assert.Equal(t, tc.want, got, tc.cmd)
 	}
+}
+
+func TestAnOriginOnGitHubsSSHPortIsGitHub(t *testing.T) {
+	t.Parallel()
+	g := onBranch(ownBranch, "")
+	g.answers["/wt: remote get-url origin"] = "ssh://git@ssh.github.com:443/o/app.git"
+	f := mergeguard.NewClassifier(g).Command(t.Context(), "/wt", "gh pr merge 3")
+	require.NotNil(t, f)
+	require.Len(t, f.Targets, 1)
+	assert.Equal(t, mergeguard.Target{Host: "github.com", Project: "o/app", Number: 3}, *f.Targets[0])
 }

@@ -149,7 +149,13 @@ func (s *scan) project(cli *forgeCLI, repo *word) (host, project, unknown string
 	if err != nil {
 		return "", "", "it merges in the repository the command is in, whose origin isn't a forge's"
 	}
-	return strings.ToLower(r.Host), strings.ToLower(r.Path), ""
+	host = strings.ToLower(r.Host)
+	if host == "ssh.github.com" {
+		// GitHub's SSH-over-443 host: its pull requests are github.com's,
+		// as the GitHub forge reads it.
+		host = "github.com"
+	}
+	return host, strings.ToLower(r.Path), ""
 }
 
 var (

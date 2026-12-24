@@ -217,15 +217,14 @@ func (g *ghAPIArgs) option(a word, next *word) bool {
 // httpClient flags a curl (or similar) aimed at a merge endpoint, or
 // carrying a GraphQL merge mutation.
 func (s *scan) httpClient(name string, args []word) {
+	// Every one: a client can be given several URLs, each a merge.
 	for _, a := range args {
 		text := a.text()
 		switch {
 		case restMerge.MatchString(strings.SplitN(text, "#", 2)[0]):
 			s.findPR(KindAPIMerge, name+" to a merge endpoint", s.urlTarget(text))
-			return
 		case graphQLMerge.MatchString(text):
 			s.findPR(KindAPIMerge, name+" to a merge endpoint", graphQLTarget)
-			return
 		}
 	}
 }
