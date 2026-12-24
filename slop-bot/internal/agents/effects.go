@@ -233,16 +233,28 @@ func (a *agent) readSettleFacts(ctx context.Context, e agentfsm.LoadSettleFacts)
 	if errors.Is(err, tickets.ErrUnreachable) && !f.OpenAsks && !f.Pending {
 		return f, err
 	}
-	if err == nil && a.pool == state.PoolReview && !f.OpenAsks && !f.Pending && !f.Discussion {
-		text, count, pErr := a.deps.host.reviewPrompt(ctx, a.id, a.ticket)
-		if pErr != nil {
+	if err == nil {
+		if pErr := a.addReviewPrompt(ctx, &f); pErr != nil {
 			return f, pErr
-		}
-		if text != "" {
-			f.ReviewPrompt, f.ReviewPrompts, f.ReviewText = true, count, text
 		}
 	}
 	return f, nil
+}
+
+// addReviewPrompt fills in the missing-verdict prompt facts for a reviewer
+// with no open question, pending message or discussion.
+func (a *agent) addReviewPrompt(ctx context.Context, f *agentfsm.SettleFacts) error {
+	if a.pool != state.PoolReview || f.OpenAsks || f.Pending || f.Discussion {
+		return nil
+	}
+	text, count, err := a.deps.host.reviewPrompt(ctx, a.id, a.ticket)
+	if err != nil {
+		return err
+	}
+	if text != "" {
+		f.ReviewPrompt, f.ReviewPrompts, f.ReviewText = true, count, text
+	}
+	return nil
 }
 
 // deliver sends the pending messages to conversation gen: into its running
