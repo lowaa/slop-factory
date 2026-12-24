@@ -17,8 +17,12 @@ import (
 type service struct{}
 
 func (*service) WhoAmI(ctx context.Context, _ *pb.WhoAmIRequest) (*pb.WhoAmIResponse, error) {
-	t := callerOf(ctx).token
-	return &pb.WhoAmIResponse{User: string(t.User), Machine: string(t.Machine)}, nil
+	c := callerOf(ctx)
+	store, err := c.store.StoreID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &pb.WhoAmIResponse{User: string(c.token.User), Machine: string(c.token.Machine), StoreId: string(store)}, nil
 }
 
 func (*service) GetTicket(ctx context.Context, r *pb.GetTicketRequest) (*pb.GetTicketResponse, error) {
