@@ -3,6 +3,8 @@ package listening
 import (
 	"context"
 
+	"github.com/lowaa/go-server-kit/clock"
+
 	"github.com/lowaa/slop-factory/slop-voice/internal/config"
 	"github.com/lowaa/slop-factory/slop-voice/internal/content"
 	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
@@ -78,10 +80,10 @@ func newEar(set *provider.Set, f content.Format) *ear {
 }
 
 // push gives the detector pcm, and reports whether that completed a frame.
-func (e *ear) push(ctx context.Context, pcm []byte) (bool, error) {
+func (e *ear) push(ctx context.Context, c clock.Clock, pcm []byte) (bool, error) {
 	var frames []float64
 	err := provider.Guard(e.hearing, func() (err error) {
-		ctx, cancel := context.WithTimeout(ctx, e.hearing.Timeout)
+		ctx, cancel := provider.WithTimeout(ctx, c, e.hearing)
 		defer cancel()
 		frames, err = e.stream.Push(ctx, pcm)
 		return err

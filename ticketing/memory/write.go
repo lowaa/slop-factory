@@ -61,6 +61,12 @@ func (s *Store) Create(_ context.Context, by ident.Principal, nt *tickets.NewTic
 			return nil, err
 		}
 	}
+	if nt.Workflow != nil {
+		clean := *nt.Workflow
+		clean.Ticket = ticketID(n)
+		s.insertWorkflow(n, &clean)
+		s.emit(a, tickets.EventWorkflow, n)
+	}
 	return s.view(n, true), nil
 }
 

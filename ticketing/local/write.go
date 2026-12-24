@@ -87,7 +87,21 @@ func (s *System) insertTicket(ctx context.Context, tx *sqlitex.Tx, a *actor, nt 
 			return 0, err
 		}
 	}
+	if nt.Workflow != nil {
+		if err := s.insertNewWorkflow(ctx, tx, a, row.ID, nt.Workflow); err != nil {
+			return 0, err
+		}
+	}
 	return row.ID, nil
+}
+
+func (s *System) insertNewWorkflow(ctx context.Context, tx *sqlitex.Tx, a *actor, id int64, w *tickets.Workflow) error {
+	clean := *w
+	clean.Ticket = s.ticketID(id)
+	if _, err := s.ensureWorkflow(ctx, tx, id, &clean); err != nil {
+		return err
+	}
+	return s.event(ctx, tx, a, tickets.EventWorkflow, id)
 }
 
 // Update implements tickets.TicketingSystem.

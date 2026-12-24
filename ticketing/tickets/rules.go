@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
@@ -160,7 +161,37 @@ func CheckNew(by ident.Principal, cfg *Config, nt *NewTicket) error {
 	if err := checkNeeds(by, nil, nt.Needs); err != nil {
 		return err
 	}
+	if err := checkNewWorkflow(by, nt.Workflow); err != nil {
+		return err
+	}
 	return checkRepos(nt.Repos)
+}
+
+// checkNewWorkflow judges a workflow filed with the ticket: the user may file
+// an epic or a task, and an agent may file only a task under its own ticket.
+func checkNewWorkflow(by ident.Principal, w *Workflow) error {
+	if w == nil {
+		return nil
+	}
+	clean, err := PrepareNewWorkflow(w)
+	if err != nil {
+		return err
+	}
+	// The row id, messages and progress markers belong to the server.
+	clean.Ticket, clean.Messages = "", nil
+	clean.DeliveredMessageID, clean.AppliedEffects = 0, nil
+	clean.CreatedAt, clean.UpdatedAt = time.Time{}, time.Time{}
+	*w = *clean
+	if by.IsUser() {
+		return nil
+	}
+	if w.Ctx.Kind != WorkflowTask {
+		return fmt.Errorf("%w: only the user may file a %s workflow", ErrNotPermitted, w.Ctx.Kind)
+	}
+	if by.Ticket == "" || WorkflowParent(w) != by.Ticket {
+		return fmt.Errorf("%w: an agent's task workflow belongs under its own ticket", ErrNotPermitted)
+	}
+	return nil
 }
 
 // InitialStatus is the status a NewTicket that passed CheckNew starts in.

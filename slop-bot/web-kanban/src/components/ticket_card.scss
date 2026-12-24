@@ -12,7 +12,7 @@
   min-width: 0;
 
   &:hover {
-    border-color: #b9c4d4;
+    border-color: var(--line-strong);
   }
 
   &:focus-visible {
@@ -104,8 +104,8 @@
   white-space: nowrap;
 
   &--blocked {
-    background: var(--danger);
-    color: #fff;
+    background: var(--danger-solid);
+    color: var(--on-danger);
   }
 
   &--urgent {
@@ -114,8 +114,8 @@
   }
 
   &--epic {
-    background: #ede9fe;
-    color: #5b21b6;
+    background: var(--epic-bg);
+    color: var(--epic-ink);
   }
 
   &--role {
@@ -129,8 +129,8 @@
   }
 
   &--issue {
-    background: #e5e7eb;
-    color: #1f2937;
+    background: var(--issue-bg);
+    color: var(--issue-ink);
   }
 
   &--muted {

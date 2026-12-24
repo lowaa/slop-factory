@@ -48,7 +48,7 @@ func newWatch(t *testing.T) *watch {
 	w := &watch{hear: speechtest.New(t), say: speechtest.New(t)}
 	w.hear.Transcript = transcriptMarker
 	w.say.Audio = []byte(speechMarker)
-	r := provider.Registry{openaispeech.Name: openaispeech.Adapter()}
+	r := provider.Registry{openaispeech.Name: openaispeech.Adapter(&openaispeech.Options{})}
 	c := speechtest.Config(t, r, openaispeech.Name, w.hear, w.say)
 	require.True(t, *c.LocalOnly)
 	var err error

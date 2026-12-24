@@ -147,6 +147,7 @@ func (tr *ticketRoutes) create(r *control.Request, in *api.NewTicket) (*api.Tick
 		}
 		in.AutoMerge = &autoMerge
 	}
+	wf := tr.newWorkflow(r, in.Kind, in.Parent)
 	file := func() (*tickets.Ticket, error) {
 		// PayDown serialises link validation, the cap check and creation.
 		filing := &ticketsvc.Filing{Assign: in.Assign}
@@ -157,7 +158,9 @@ func (tr *ticketRoutes) create(r *control.Request, in *api.NewTicket) (*api.Tick
 				return nil, err
 			}
 		}
-		return tr.svc.Create(r.Context(), r.By, newTicketFrom(in), filing)
+		nt := newTicketFrom(in)
+		nt.Workflow = wf
+		return tr.svc.Create(r.Context(), r.By, nt, filing)
 	}
 	var t *tickets.Ticket
 	var err error
@@ -169,32 +172,58 @@ func (tr *ticketRoutes) create(r *control.Request, in *api.NewTicket) (*api.Tick
 	if err != nil {
 		return nil, err
 	}
-	tr.ensureWorkflow(r, t, in.Kind, in.Parent)
+	if err := tr.ensureCreatedWorkflow(r.Context(), t, wf); err != nil {
+		return nil, err
+	}
 	out := tr.views.ticket(t)
 	one := []api.Ticket{*out}
 	tr.views.withWorkflow(r.Context(), one)
 	return &one[0], nil
 }
 
-// ensureWorkflow files a ticket's team-workflow row when the workflow is on.
-// A human's ticket is a lead intake epic; an agent's filing is a dev task
-// under the agent's ticket (its parent, set by the ticketing system).
-func (tr *ticketRoutes) ensureWorkflow(r *control.Request, t *tickets.Ticket, kind, parent string) {
+// ensureCreatedWorkflow makes sure a ticket filed with a workflow row has it.
+// A current server writes it inside Create; an older slop-tickets ignores the
+// field, so read it back and file it with EnsureWorkflow (as the user) to
+// avoid a rowless ticket. A failed fallback fails the request clearly rather
+// than returning a ticket without its row.
+func (tr *ticketRoutes) ensureCreatedWorkflow(ctx context.Context, t *tickets.Ticket, wf *tickets.Workflow) error {
+	if wf == nil {
+		return nil
+	}
+	got, err := tr.flow.Of(ctx, t.ID)
+	if err != nil {
+		return err
+	}
+	if got != nil {
+		return nil
+	}
+	w := *wf
+	w.Ticket = t.ID
+	if _, err := tr.flow.Ensure(ctx, &w); err != nil {
+		return fmt.Errorf("tickets: ticket %s was filed without its workflow row; upgrade slop-tickets: %w", t.ID, err)
+	}
+	return nil
+}
+
+// newWorkflow is the workflow row filed with a ticket when the workflow is
+// on: a human's ticket is a lead intake epic, an agent's filing a dev task
+// under the agent's ticket (its parent, set by the ticketing system). The
+// ticketing system writes it in the same call as the ticket, so the
+// scheduler never sees a task without its row.
+func (tr *ticketRoutes) newWorkflow(r *control.Request, kind, parent string) *tickets.Workflow {
 	if tr.flow == nil || tr.cfg == nil || !tr.cfg.Current().Workflow.Enabled {
-		return
+		return nil
 	}
 	workflowKind := workflowKindFor(r.By, kind)
-	par, epic, lead := tr.workflowLinks(r, t, parent)
+	par, epic, lead := tr.workflowLinks(r, r.By, parent)
 	wf := &tickets.Workflow{
-		Ticket: t.ID, Stage: tickets.StageLeadIntake, Parent: par, Epic: epic,
+		Stage: tickets.StageLeadIntake, Parent: par, Epic: epic,
 		Ctx: tickets.WorkflowCtx{Kind: workflowKind, Lead: lead},
 	}
 	if workflowKind == tickets.WorkflowTask {
 		wf.Stage = tickets.StageDevReady
 	}
-	if _, err := tr.flow.Ensure(r.Context(), wf); err != nil && tr.logger != nil {
-		tr.logger.Warn("tickets: filing a workflow row", "ticket", t.ID, "err", err)
-	}
+	return wf
 }
 
 func workflowKindFor(by ident.Principal, kind string) tickets.WorkflowKind {
@@ -207,15 +236,10 @@ func workflowKindFor(by ident.Principal, kind string) tickets.WorkflowKind {
 	return tickets.WorkflowTask
 }
 
-func (tr *ticketRoutes) workflowLinks(r *control.Request, t *tickets.Ticket, parent string) (par, epic ident.TicketID, lead ident.AgentID) {
+func (tr *ticketRoutes) workflowLinks(r *control.Request, by ident.Principal, parent string) (par, epic ident.TicketID, lead ident.AgentID) {
 	par = ident.TicketID(parent)
-	if t.Parent != "" {
-		par, epic = t.Parent, t.Parent
-	} else if !r.By.IsUser() && r.By.Ticket != "" {
-		epic = r.By.Ticket
-		if par == "" {
-			par = epic
-		}
+	if !by.IsUser() && by.Ticket != "" {
+		par, epic = by.Ticket, by.Ticket
 	}
 	if par == "" {
 		return par, epic, ""

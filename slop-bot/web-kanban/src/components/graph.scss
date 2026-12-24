@@ -37,8 +37,8 @@
     border: 1px solid var(--line);
     border-radius: var(--radius-lg);
     background:
-      linear-gradient(to bottom, rgb(37 99 235 / 4%) 1px, transparent 1px),
-      linear-gradient(to right, rgb(37 99 235 / 4%) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--graph-grid) 1px, transparent 1px),
+      linear-gradient(to right, var(--graph-grid) 1px, transparent 1px),
       var(--surface);
     background-size: 24px 24px;
   }
@@ -71,12 +71,12 @@
 
   &__edge {
     fill: none;
-    stroke: #7c8aa0;
+    stroke: var(--graph-edge);
     stroke-width: 1.8;
     opacity: 0.85;
 
     &--epic {
-      stroke: #8b5cf6;
+      stroke: var(--graph-edge-epic);
       stroke-width: 1.4;
       stroke-dasharray: 5 4;
       opacity: 0.55;
@@ -84,10 +84,10 @@
   }
 
   &__arrow {
-    fill: #7c8aa0;
+    fill: var(--graph-edge);
 
     &--epic {
-      fill: #8b5cf6;
+      fill: var(--graph-edge-epic);
     }
   }
 
@@ -101,8 +101,8 @@
     }
 
     &--epic .ticket-card {
-      border-color: #c4b5fd;
-      background: #fbfaff;
+      border-color: var(--graph-epic-border);
+      background: var(--graph-epic-bg);
     }
   }
 }
