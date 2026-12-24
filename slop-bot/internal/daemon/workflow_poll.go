@@ -158,6 +158,13 @@ func (d *Daemon) sweepCheckReview(ctx context.Context, id ident.TicketID, stored
 	if head == "" {
 		return
 	}
+	if rv.Head != head {
+		// Checks reads runs by head commit, and the forge rejects an
+		// empty head: hand it the resolved one, not the live review's.
+		resolved := *rv
+		resolved.Head = head
+		rv = &resolved
+	}
 	res, err := d.reviews.Checks(ctx, stored.Repo, rv)
 	if err != nil {
 		d.opts.Logger.Warn("poll: reading check results", "ticket", id, "pr", rv.URL, "err", err)

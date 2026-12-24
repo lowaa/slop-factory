@@ -147,7 +147,9 @@ func TestThePollFallsBackToTheStoredHeadWhenTheLiveHeadIsEmpty(t *testing.T) {
 	t.Parallel()
 	f, cf, _, _ := newCheckFixture(t, nil)
 	cf.rv.Head = ""
-	cf.runs[""] = []forge.CheckRun{{Name: "ci-ok", ID: "1", Status: "completed", Conclusion: "failure", Completed: true}}
+	// The stored head (h1) is what the checks are read under, and what
+	// the notice is keyed on.
+	cf.runs["h1"] = []forge.CheckRun{{Name: "ci-ok", ID: "1", Status: "completed", Conclusion: "failure", Completed: true}}
 	require.NoError(t, f.sweepWorkflow(t.Context()))
 	msgs := userInbox(t, f.Daemon)
 	require.Len(t, msgs, 1)

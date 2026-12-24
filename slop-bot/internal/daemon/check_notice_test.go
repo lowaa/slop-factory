@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -47,6 +48,11 @@ func (c *checkForge) Review(_ context.Context, _ *forge.Project, _ string) (*for
 func (c *checkForge) Checks(_ context.Context, _ *forge.Project, rv *forge.Review) ([]forge.CheckRun, error) {
 	if c.checksErr != nil {
 		return nil, c.checksErr
+	}
+	// Like the GitHub forge: runs are read by head commit, so a review
+	// without one is an error, not an empty result.
+	if rv.Head == "" {
+		return nil, fmt.Errorf("checkForge: review %s has no head commit", rv.URL)
 	}
 	return c.runs[rv.Head], nil
 }
