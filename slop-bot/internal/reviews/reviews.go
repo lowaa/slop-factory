@@ -41,6 +41,7 @@ const (
 type Store interface {
 	Put(ctx context.Context, r *state.Review) error
 	ForTicket(ctx context.Context, ticket ident.TicketID) ([]state.Review, error)
+	Unproven(ctx context.Context, ticket ident.TicketID) (map[string]bool, error)
 }
 
 // Names is which branches are a ticket's (branchnames.Service).

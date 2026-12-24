@@ -402,6 +402,9 @@ func TestCheck(t *testing.T) {
 type failingStore struct{}
 
 func (failingStore) Put(context.Context, *state.Review) error { return errors.New("disk I/O error") }
+func (failingStore) Unproven(context.Context, ident.TicketID) (map[string]bool, error) {
+	return nil, errors.New("disk I/O error")
+}
 func (failingStore) ForTicket(context.Context, ident.TicketID) ([]state.Review, error) {
 	return nil, errors.New("disk I/O error")
 }

@@ -407,7 +407,7 @@ func TestRecheckDoesNotTakeTheWorkflowRowAsEvidence(t *testing.T) {
 	assert.Equal(t, reviews.OutcomeDropped, done[0].Outcome)
 
 	_, err = f.svc.Check(t.Context(), "5", otherPR)
-	require.NoError(t, err, "a new link the row names is the ticket's")
+	require.ErrorIs(t, err, reviews.ErrMismatch, "dropped, the row doesn't link it again")
 }
 
 // A review that merges no branch is no ticket's, unless its workflow row
@@ -436,4 +436,31 @@ func TestABranchlessReviewIsLinkedOnlyWhenTheWorkflowNamesIt(t *testing.T) {
 			require.NotNil(t, r)
 		})
 	}
+}
+
+// A slop-bot from before reported every link it had to the ticket's
+// workflow row, another store's PR of the same number included. Such a
+// link, unverified or dropped since, isn't the ticket's on the row's word.
+func TestTheWorkflowRowIsNoEvidenceForAnUnprovenLink(t *testing.T) {
+	t.Parallel()
+	other := open(40, appOther, "slop-bot/t8/work")
+	f := newFixtureWith(t, &fakeForge{byURL: map[string]*forge.Review{appOther: other}}, fakeWorkflow{pr: appOther}, "app")
+	ctx := t.Context()
+	link := state.Review{Ticket: "7", Repo: "app", URL: appOther, Number: 40, State: "open", Branch: "slop-bot/t8/work"}
+	require.NoError(t, f.store.Put(ctx, &link))
+
+	_, err := f.svc.Check(ctx, "7", appOther)
+	require.ErrorIs(t, err, reviews.ErrMismatch, "unverified: judged by its branch, which isn't the ticket's")
+	got, err := f.store.ForTicket(ctx, "7")
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.False(t, got[0].Verified, "not verified on the row's word")
+
+	_, err = f.store.Drop(ctx, &link, "it merges slop-bot/t8/work")
+	require.NoError(t, err)
+	_, err = f.svc.Check(ctx, "7", appOther)
+	require.ErrorIs(t, err, reviews.ErrMismatch, "dropped: the row doesn't link it again")
+	got, err = f.store.ForTicket(ctx, "7")
+	require.NoError(t, err)
+	assert.Empty(t, got)
 }

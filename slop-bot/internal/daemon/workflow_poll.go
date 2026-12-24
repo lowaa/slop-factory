@@ -108,7 +108,9 @@ func (d *Daemon) sweepTicket(ctx context.Context, wf *tickets.Workflow, reviews 
 
 func (d *Daemon) sweepPR(ctx context.Context, wf *tickets.Workflow, pr tickets.PullRequest, reviews []state.Review) {
 	for _, rv := range reviews {
-		if rv.URL != pr.ID {
+		// The row may name a link from before there was evidence, which may
+		// be another slop-bot's ticket's PR: its state moves nothing.
+		if rv.URL != pr.ID || !rv.Verified {
 			continue
 		}
 		d.reportReviewState(ctx, wf.Ticket, pr, rv)

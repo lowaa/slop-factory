@@ -295,3 +295,26 @@ func TestTheDefaultBranchIsNoTicketsBranch(t *testing.T) {
 	assert.Equal(t, main, f.onRemote("app", "main"), "nothing is pushed to the default branch")
 	assert.NotContains(t, p.Remote, "main")
 }
+
+// With origin/HEAD unset, the default is the branch the repo's checkout is
+// on (base), and main and master are never a ticket's either.
+func TestTheDefaultBranchIsNoTicketsBranchWithNoOriginHEAD(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "app")
+	wt := f.create("7", []string{"app"}, "app")[0]
+	repo := f.repos["app"]
+	f.run(repo, "symbolic-ref", "-d", "refs/remotes/origin/HEAD")
+	f.run(repo, "checkout", "-q", "-b", "trunk")
+	ctx := context.Background()
+	for _, b := range []string{"trunk", "main", "master", "fix-it"} {
+		require.NoError(t, f.names.Record(ctx, "7", "app", b))
+	}
+
+	got, err := f.m.branches(ctx, "7", "app", repo)
+	require.NoError(t, err)
+	assert.True(t, got.Has(wt.Branch))
+	assert.True(t, got.Has("fix-it"), "a recorded branch of the ticket's own")
+	for _, b := range []string{"trunk", "main", "master"} {
+		assert.False(t, got.Has(b), b)
+	}
+}

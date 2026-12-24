@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -120,7 +121,7 @@ func TestThePollFindsAMergeThatNoWebhookToldOf(t *testing.T) {
 		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, PRs: []tickets.PullRequest{{ID: pull12, Head: "h1"}}}})
 	working := f.workflowTicket("working", &tickets.Workflow{Stage: tickets.StageDevWorking, Parent: epicID, Epic: epicID})
 	for id, st := range map[ident.TicketID]string{child: "merged", open: "open", working: "merged"} {
-		require.NoError(t, f.state.Reviews.Put(ctx, &state.Review{Ticket: id, Repo: "app", URL: pull12, Number: 12, Head: "h1", State: st}))
+		require.NoError(t, f.state.Reviews.Put(ctx, &state.Review{Ticket: id, Repo: "app", URL: pull12, Number: 12, Head: "h1", State: st, Verified: true}))
 	}
 
 	require.NoError(t, f.sweepWorkflow(ctx))
@@ -148,9 +149,38 @@ func TestTheWorkflowPollStillSweepsRowsWhenTheWorkflowIsOff(t *testing.T) {
 		Stage: tickets.StageApproved,
 		Ctx:   tickets.WorkflowCtx{Kind: tickets.WorkflowTask, PRs: []tickets.PullRequest{{ID: pull12, Head: "h1"}}},
 	})
-	require.NoError(t, f.state.Reviews.Put(ctx, &state.Review{Ticket: id, Repo: "app", URL: pull12, Number: 12, Head: "h1", State: "merged"}))
+	require.NoError(t, f.state.Reviews.Put(ctx, &state.Review{Ticket: id, Repo: "app", URL: pull12, Number: 12, Head: "h1", State: "merged", Verified: true}))
 	poll, ok := f.Daemon.workflowPoll().(*pollerComponent)
 	require.True(t, ok, "with tickets in it the workflow poll is not a noop even with the flag off")
 	require.NoError(t, poll.Tick(ctx))
+	assert.Equal(t, "merging", f.stage(id))
+}
+
+// A slop-bot from before reported every link it had to the ticket's row,
+// another store's PR of the same number included. While that link is
+// unverified, or once it is dropped, its merge moves nothing and its
+// events reach no ticket; verified, it does both.
+func TestAnUnprovenLinkTheRowNamesMovesNothing(t *testing.T) {
+	t.Parallel()
+	f, _ := newWorkflowDaemon(t, "")
+	ctx := t.Context()
+	id := f.workflowTicket("task", &tickets.Workflow{Stage: tickets.StageApproved,
+		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, PRs: []tickets.PullRequest{{ID: pull12, Head: "h1"}}}})
+	link := &state.Review{Ticket: id, Repo: "app", URL: pull12, Number: 12, Head: "h1", State: "merged"}
+	require.NoError(t, f.state.Reviews.Put(ctx, link))
+	routed := func() bool { return slices.Contains(f.githubWorkflowTickets(ctx, merged("12")), id) }
+
+	require.NoError(t, f.sweepWorkflow(ctx))
+	assert.Equal(t, "approved", f.stage(id), "an unverified link's merge moves nothing")
+	assert.False(t, routed(), "nor routes its events")
+
+	_, err := f.state.Reviews.Drop(ctx, link, "it merges another ticket's branch")
+	require.NoError(t, err)
+	assert.False(t, routed(), "a dropped link's events reach no ticket")
+
+	link.Verified = true
+	require.NoError(t, f.state.Reviews.Put(ctx, link))
+	assert.True(t, routed())
+	require.NoError(t, f.sweepWorkflow(ctx))
 	assert.Equal(t, "merging", f.stage(id))
 }

@@ -116,8 +116,18 @@ func (m *Manager) branches(ctx context.Context, ticket ident.TicketID, repo, rep
 		b.Recorded = slices.DeleteFunc(b.Recorded, func(r string) bool { return b.Prefix == "" || !strings.HasPrefix(r, b.Prefix) })
 		return b, nil
 	}
+	// main and master as the merge guard takes them, and the default:
+	// origin/HEAD's, or with none set the one the repo's checkout is on,
+	// which new branches are cut from (base).
+	defaults := []string{"main", "master"}
 	if def, found := strings.CutPrefix(ref, "refs/remotes/"+remote+"/"); ok && found {
-		b.Recorded = slices.DeleteFunc(b.Recorded, func(r string) bool { return r == def })
+		defaults = append(defaults, def)
+	} else if !ok {
+		out, err := m.git.Run(ctx, repoPath, "symbolic-ref", "--quiet", "--short", "HEAD")
+		if cur := strings.TrimSpace(out); err == nil && cur != "" {
+			defaults = append(defaults, cur)
+		}
 	}
+	b.Recorded = slices.DeleteFunc(b.Recorded, func(r string) bool { return slices.Contains(defaults, r) })
 	return b, nil
 }

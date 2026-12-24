@@ -133,6 +133,7 @@ func (s *Service) reflog(ctx context.Context, dir, ref string) []string {
 // workflowNames reports whether ticket's workflow row names rv, a review on
 // r's project, and asked false when that couldn't be told. A row's URL may
 // be spelt another way than the forge's, so one that differs is asked about.
+// A PR that is one of the ticket's unproven links isn't named by it.
 func (s *Service) workflowNames(ctx context.Context, ticket ident.TicketID, r *repo, rv *forge.Review) (named, asked bool) {
 	if s.o.Workflow == nil {
 		return false, true
@@ -145,11 +146,21 @@ func (s *Service) workflowNames(ctx context.Context, ticket ident.TicketID, r *r
 		s.o.Logger.Warn("reviews: reading a ticket's workflow", "ticket", ticket, "err", err)
 		return false, false
 	}
+	// A slop-bot from before reported every link it had to the row: one of
+	// those not shown since to be the ticket's isn't, on the row's word.
+	unproven, err := s.o.Store.Unproven(ctx, ticket)
+	if err != nil {
+		s.o.Logger.Warn("reviews: reading a ticket's unproven links", "ticket", ticket, "err", err)
+		return false, false
+	}
+	if unproven[rv.URL] {
+		return false, true
+	}
 	asked = true
 	for _, pr := range wf.Ctx.PRs {
 		id := strings.TrimSpace(pr.ID)
 		switch {
-		case id == "":
+		case id == "" || unproven[id]:
 			continue
 		case id == rv.URL:
 			return true, true

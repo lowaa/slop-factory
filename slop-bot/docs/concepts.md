@@ -504,11 +504,14 @@ than read an agent's note.
   proven, a link stays proven: after a merge commit takes its head onto the
   default branch, nothing could prove it again.
 - **Links from before store ids.** The upgrade keeps them, unverified.
-  Nothing acts on an unverified link: it joins no ticket's workflow, and
-  routes no GitHub event. Every hour the daemon judges those of live tickets,
-  by their branch and commits alone. A workflow row may already name such a
-  link, because a slop-bot from before this check reported every link to its
-  ticket's row, so the row isn't evidence here:
+  Nothing acts on an unverified link: it joins no ticket's workflow, a
+  submit for review doesn't take it, and it routes no GitHub event. A
+  slop-bot from before this check reported every link it had to its
+  ticket's workflow row, so a row may already name one. Such a PR, while
+  its link is unverified or once it is dropped, isn't the ticket's on the
+  row's word, and its merge or events move nothing. Every hour the daemon
+  judges the unverified links of live tickets, by their branch and commits
+  alone:
   - one shown to be its ticket's is verified;
   - one that merges none of its ticket's branches is dropped, with a comment
     on the ticket;

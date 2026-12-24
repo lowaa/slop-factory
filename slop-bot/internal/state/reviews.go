@@ -132,6 +132,25 @@ func (s *Reviews) Verify(ctx context.Context, r *Review) (bool, error) {
 	return verified, nil
 }
 
+// Unproven is the URLs of ticket's review links not shown to be its own:
+// those linked before there was evidence, not yet verified, and those
+// dropped. A slop-bot from before reported every link it had into the
+// ticket's workflow row, so a PR the row names that is one of these isn't
+// the ticket's on the row's word.
+func (s *Reviews) Unproven(ctx context.Context, ticket ident.TicketID) (map[string]bool, error) {
+	var urls []string
+	err := s.db.Reader().NewRaw("SELECT url FROM reviews WHERE ticket_id = ? AND verified = 0 AND url <> '' "+
+		"UNION SELECT url FROM dropped_reviews WHERE ticket_id = ?", string(ticket), string(ticket)).Scan(ctx, &urls)
+	if err != nil {
+		return nil, fmt.Errorf("state: reading ticket %s's unproven reviews: %w", ticket, err)
+	}
+	out := make(map[string]bool, len(urls))
+	for _, u := range urls {
+		out[u] = true
+	}
+	return out, nil
+}
+
 // DroppedReview is a review link dropped as not its ticket's.
 type DroppedReview struct {
 	Review

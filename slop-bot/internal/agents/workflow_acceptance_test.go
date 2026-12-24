@@ -655,8 +655,38 @@ func TestATaskUnderAnEpicHandsApprovalAndMergeToItsLead(t *testing.T) {
 
 func TestSubmitUsesTheTicketsOpenReviewsWhenNoPRIsPassed(t *testing.T) {
 	t.Parallel()
+	f := submitWithLink(t, true)
+	require.NoError(t, f.err)
+	wf, err := f.workflow(context.Background(), f.submitted)
+	require.NoError(t, err)
+	require.Len(t, wf.Ctx.PRs, 1)
+	assert.Equal(t, "https://example.test/pr/11", wf.Ctx.PRs[0].ID)
+	assert.Equal(t, "h11", wf.Ctx.PRs[0].Head)
+}
+
+// A link from before there was evidence may be another slop-bot's ticket's
+// PR: a submit doesn't take it as the ticket's.
+func TestSubmitLeavesOutAnUnverifiedLink(t *testing.T) {
+	t.Parallel()
+	f := submitWithLink(t, false)
+	wf, err := f.workflow(context.Background(), f.submitted)
+	require.NoError(t, err)
+	assert.Empty(t, wf.Ctx.PRs)
+}
+
+type submitFixture struct {
+	*fixture
+	submitted ident.TicketID
+	// err is the submit's.
+	err error
+}
+
+// submitWithLink is a dev's submit with no PR named, of a ticket whose one
+// link, open, is verified or not.
+func submitWithLink(t *testing.T, verified bool) *submitFixture {
+	t.Helper()
 	f := newFixture(t, roleCfg)
-	f.reviews = testReviews{rv: &state.Review{URL: "https://example.test/pr/11", Head: "h11", State: "open"}}
+	f.reviews = testReviews{rv: &state.Review{URL: "https://example.test/pr/11", Head: "h11", State: "open", Verified: verified}}
 	f.restartWith(nil)
 	ctx := context.Background()
 	tk, err := f.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{
@@ -673,13 +703,9 @@ func TestSubmitUsesTheTicketsOpenReviewsWhenNoPRIsPassed(t *testing.T) {
 	f.user(s)
 	dev := f.agentFor(tk.ID)
 	f.roleTurn(s, func() {
-		require.NoError(t, f.mgr.Review(ctx, ident.AgentPrincipal(dev.ID, tk.ID), "submit", "", "ready"))
+		err = f.mgr.Review(ctx, ident.AgentPrincipal(dev.ID, tk.ID), "submit", "", "ready")
 	})
-	wf, err := f.workflow(ctx, tk.ID)
-	require.NoError(t, err)
-	require.Len(t, wf.Ctx.PRs, 1)
-	assert.Equal(t, "https://example.test/pr/11", wf.Ctx.PRs[0].ID)
-	assert.Equal(t, "h11", wf.Ctx.PRs[0].Head)
+	return &submitFixture{fixture: f, submitted: tk.ID, err: err}
 }
 
 func TestAWorkflowTicketWithNoRowStartsAsALeadIntakeEpic(t *testing.T) {

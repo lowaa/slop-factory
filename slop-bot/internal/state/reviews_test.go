@@ -190,3 +190,24 @@ func TestDroppingReviewsReportsWhatFailed(t *testing.T) {
 	_, err = f.Reviews.Verify(ctx, &r)
 	assert.ErrorContains(t, err, "state: verifying ticket 7's review https://f/app/3")
 }
+
+func TestUnprovenReviewsAreTheUnverifiedAndTheDropped(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	require.NoError(t, f.Reviews.Put(ctx, &state.Review{Ticket: "7", Repo: "app", URL: "https://f/app/3", Number: 3, State: "open", Branch: "b", Verified: true}))
+	putUnverified(t, f, state.Review{Ticket: "7", Repo: "lib", URL: "https://f/lib/1", Number: 1, State: "open", Branch: "b"})
+	gone := state.Review{Ticket: "7", Repo: "web", URL: "https://f/web/2", Number: 2, State: "open", Branch: "b"}
+	putUnverified(t, f, gone)
+	_, err := f.Reviews.Drop(ctx, &gone, "not its branch")
+	require.NoError(t, err)
+	putUnverified(t, f, state.Review{Ticket: "8", Repo: "lib", URL: "https://f/lib/9", Number: 9, State: "open", Branch: "b"})
+
+	got, err := f.Reviews.Unproven(ctx, "7")
+	require.NoError(t, err)
+	assert.Equal(t, map[string]bool{"https://f/lib/1": true, "https://f/web/2": true}, got)
+
+	require.NoError(t, f.exec(t, "DROP TABLE dropped_reviews"))
+	_, err = f.Reviews.Unproven(ctx, "7")
+	assert.ErrorContains(t, err, "state: reading ticket 7's unproven reviews")
+}
