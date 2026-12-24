@@ -35,7 +35,11 @@ guarded; see [Per harness](#per-harness) for what each leaves open.
    review link slop-bot made on evidence that this store's ticket opened it
    ([Reviews](concepts.md#reviews)). Two slop-bots' tickets of the same
    number once shared branch names, so a link made before that evidence
-   was checked doesn't count until it is. The guard tells which pull
+   was checked doesn't count until it is. A ticket with no pull request
+   proven its own (slop-bot couldn't link it, or linked it before there
+   was evidence) has nothing to hold a merge to: there the go-ahead, or
+   AutoMerge, decides alone, and only a ticket with one is refused a merge
+   of anything else. The guard tells which pull
    request a command merges from its URL, its number (in the repository
    `-R` names, or else the one the command runs in), its branch, or, with
    none named, the branch the command's directory is on. Its host counts

@@ -154,17 +154,15 @@ func notNamed(ticket ident.TicketID, grant *state.MergeGrant, prs []string) stri
 }
 
 // targets are the links of ticket that the pull request merges in f are
-// of; why says why they may not go ahead.
+// of; why says why they may not go ahead. A ticket with no link proven its
+// own (slop-bot couldn't link its pull request, or it has none yet) has
+// nothing to hold a merge to, so the go-ahead alone decides, as it did
+// before links were proven: only a merge clearly of something else than
+// the ticket's own pull request is refused.
 func (g *Guard) targets(ctx context.Context, ticket ident.TicketID, f *Finding) (prs []string, why string) {
-	if f.Kind == KindPRMerge || f.Kind == KindAPIMerge {
-		if len(f.Targets) == 0 {
-			return nil, "the guard can't tell which pull request it merges"
-		}
-	}
-	if len(f.Targets) == 0 {
+	if len(f.Targets) == 0 && f.Kind != KindPRMerge && f.Kind != KindAPIMerge {
 		return nil, ""
 	}
-	var links []state.Review
 	if g.opts.Links == nil {
 		return nil, "slop-bot can't read ticket " + string(ticket) + "'s pull requests"
 	}
@@ -172,11 +170,18 @@ func (g *Guard) targets(ctx context.Context, ticket ident.TicketID, f *Finding) 
 	if err != nil {
 		return nil, fmt.Sprintf("slop-bot couldn't read ticket %s's pull requests (%v)", ticket, err)
 	}
+	links = slices.DeleteFunc(links, func(l state.Review) bool { return !l.Verified })
+	if len(links) == 0 {
+		return nil, ""
+	}
+	if len(f.Targets) == 0 {
+		return nil, "the guard can't tell which pull request it merges"
+	}
 	for _, t := range f.Targets {
 		if t.Unknown != "" {
 			return nil, "the guard can't tell which pull request it merges: " + t.Unknown
 		}
-		i := slices.IndexFunc(links, func(l state.Review) bool { return l.Verified && t.matches(&l) })
+		i := slices.IndexFunc(links, func(l state.Review) bool { return t.matches(&l) })
 		if i < 0 {
 			return nil, fmt.Sprintf("it merges a pull request slop-bot doesn't link to ticket %s on evidence that this ticket made it", ticket)
 		}

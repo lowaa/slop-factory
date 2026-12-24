@@ -241,6 +241,49 @@ func TestGuardHoldsAPullRequestMergeToItsTicketsOwn(t *testing.T) {
 	}
 }
 
+// A ticket with no pull request proven its own (slop-bot couldn't link it,
+// or linked it before there was evidence) has nothing to hold a merge to:
+// the user's plain go-ahead, or AutoMerge, lets it merge, as before links
+// were proven. With one proven, a merge of anything else is refused.
+func TestAPlainGoAheadMergesATicketWithNoProvenLink(t *testing.T) {
+	t.Parallel()
+	open := &tickets.Ticket{ID: "7", Status: tickets.StatusInProgress}
+	auto := &tickets.Ticket{ID: "7", Status: tickets.StatusInProgress, AutoMerge: true}
+	noneNamed := &fakeGrants{grant: &state.MergeGrant{Named: true}}
+	unlinked := &fakeLinks{}
+	unproven := &fakeLinks{links: []state.Review{{Ticket: "7", Repo: "app", URL: ownPR, Number: 3, Branch: ownBranch}}}
+	for _, tc := range []struct {
+		name    string
+		ticket  *tickets.Ticket
+		grants  *fakeGrants
+		links   *fakeLinks
+		command string
+		reason  string
+	}{
+		{name: "a go-ahead given with no link", ticket: open, grants: noneNamed, links: unlinked, command: "gh pr merge 7 --squash"},
+		{name: "a go-ahead, an unproven link", ticket: open, grants: noneNamed, links: unproven, command: "gh pr merge 3"},
+		{name: "AutoMerge, no link", ticket: auto, links: unlinked, command: "gh pr merge 7"},
+		{name: "AutoMerge, no link, by REST", ticket: auto, links: unlinked, command: "gh api -X PUT repos/o/app/pulls/7/merge"},
+		{name: "no go-ahead, no link", ticket: open, links: unlinked, command: "gh pr merge 7", reason: "hasn't authorised a merge"},
+		{name: "a proven link, another PR", ticket: auto, links: ticketLinks(), command: "gh pr merge 7", reason: "a pull request slop-bot doesn't link"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			grants := tc.grants
+			if grants == nil {
+				grants = &fakeGrants{}
+			}
+			v := newGuardWith(tc.ticket, grants, nil, tc.links).Check(context.Background(), agent, shell(tc.command))
+			if tc.reason == "" {
+				assert.True(t, v.Allow, v.Reason)
+				return
+			}
+			assert.False(t, v.Allow)
+			assert.Contains(t, v.Reason, tc.reason)
+		})
+	}
+}
+
 // runHook runs the hook on a Claude Code PreToolUse payload and returns
 // what it wrote.
 func runHook(t *testing.T, ask func(context.Context, *api.PreTool) (*api.PreToolVerdict, error), in string) string {
