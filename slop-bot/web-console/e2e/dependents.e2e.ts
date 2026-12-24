@@ -78,8 +78,8 @@ async function onTheKanban(page: Page, origin: string, box: Fixture) {
   assert.deepEqual(ticket(box, waiting).blockers, [other]);
 }
 
-for (const workflow of [false, true]) {
-  await scenario(`cancelling a prerequisite asks what waits on it, workflow ${workflow ? "on" : "off"}`, async (t, box) => {
+function cancels(workflow: boolean) {
+  return scenario(`cancelling a prerequisite asks what waits on it, workflow ${workflow ? "on" : "off"}`, async (t, box) => {
     const daemon = await box.start();
     t.after(daemon.stop);
     const browser = await chromium.launch();
@@ -90,3 +90,6 @@ for (const workflow of [false, true]) {
     await onTheKanban(page, daemon.origin, box);
   }, { workflow });
 }
+
+await cancels(false);
+await cancels(true);

@@ -45,6 +45,7 @@ export function fixture(options: { attachLease?: string; require?: string; uiDir
     if (options.kanban !== undefined) fields.push(`kanban: ${options.kanban}`);
     return `web: {${fields.join(", ")}}`;
   }
+  const workflowConfig = options.workflow === undefined ? "" : `workflow: {enabled: ${options.workflow}}`;
   const run = (command: string, ...args: string[]) =>
     execFileSync(command, args, { env, cwd: home, encoding: "utf8" }).trim();
   const cli = (...args: string[]) => run(binary, ...args);
@@ -75,7 +76,7 @@ export function fixture(options: { attachLease?: string; require?: string; uiDir
       "user: fixture", "default_harness: pi", "harnesses: {pi: {}}",
       `agents: {attach_lease: ${options.attachLease ?? "30s"}}`,
       `doctor: {require: [${options.require ?? ""}]}`,
-      options.workflow === undefined ? "" : `workflow: {enabled: ${options.workflow}}`,
+      workflowConfig,
       "workspace_dir: ~/workspace", "repos: [{name: sample, path: ~/sample, forge: none}]",
       port === null ? "" : webConfig(`${address}:${port}`, externalOrigin, both),
     ].join("\n"));

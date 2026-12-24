@@ -41,6 +41,15 @@ type DependentsDecision struct {
 	Expect []ident.TicketID `json:"expect,omitempty"`
 }
 
+// NewDependentsDecision is a decision as an API's request spells it.
+func NewDependentsDecision(choice, replaceWith string, expect []string) *DependentsDecision {
+	d := &DependentsDecision{Choice: DependentsChoice(choice), ReplaceWith: ident.TicketID(replaceWith)}
+	for _, id := range expect {
+		d.Expect = append(d.Expect, ident.TicketID(id))
+	}
+	return d
+}
+
 // Dependent is an unfinished ticket held up by a cancellation.
 type Dependent struct {
 	Ticket TicketRef

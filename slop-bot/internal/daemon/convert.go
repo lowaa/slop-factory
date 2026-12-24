@@ -266,10 +266,7 @@ func newTicketFrom(in *api.NewTicket) *tickets.NewTicket {
 func ticketChangeFrom(in *api.TicketChange) (*tickets.TicketChange, *ticketsvc.SpecChange) {
 	ch := &tickets.TicketChange{Title: in.Title, Body: in.Body, WithChildren: in.WithChildren, AutoMerge: in.AutoMerge, Repos: in.Repos, Background: in.Background, Needs: in.Needs, Comment: in.Comment}
 	if d := in.Dependents; d != nil {
-		ch.Dependents = &tickets.DependentsDecision{Choice: tickets.DependentsChoice(d.Choice), ReplaceWith: ident.TicketID(d.ReplaceWith)}
-		for _, id := range d.Expect {
-			ch.Dependents.Expect = append(ch.Dependents.Expect, ident.TicketID(id))
-		}
+		ch.Dependents = tickets.NewDependentsDecision(d.Choice, d.ReplaceWith, d.Expect)
 	}
 	if in.Status != nil {
 		st := tickets.Status(*in.Status)

@@ -7,6 +7,26 @@ const card = (page, id) => page.locator(`[data-testid="ticket-card"][data-ticket
 
 const reviewing = (head) => ticket({ id: "5", status: "in_progress", workflow: { kind: "task", stage: "reviewing", prs: [{ id: "pr-1", head }] } });
 
+// The daemon refuses until it is told what they do.
+async function askedAboutDependents(page, waiting = [{ ticket: { id: "6", title: "Dependent" }, waits_on: "5" }]) {
+  const api = mockApi([ticket({ id: "5", title: "Prerequisite", status: "open" }), ticket({ id: "6", title: "Dependent" })]);
+  const allow = api.refuse("UpdateTicket", {
+    code: "failed_precondition", message: "unfinished tickets wait on this one", reason: "needs_dependents_decision",
+    dependents: { ticket: "5", dependents: waiting, choices: ["keep_blocked", "unblock", "replace"] },
+  });
+  await api.install(page);
+  await page.goto("/");
+  await card(page, "5").click();
+  await page.getByTestId("ticket-edit").click();
+  const dialog = page.getByTestId("edit-ticket-dialog");
+  await expect(dialog.getByTestId("form-dependents")).toBeHidden();
+  await dialog.getByTestId("form-status").selectOption("cancelled");
+  await dialog.getByTestId("form-submit").click();
+  await expect(dialog.getByTestId("form-dependents")).toBeVisible();
+  expect(api.last("UpdateTicket", "5").body).toEqual({ id: "5", status: "cancelled" });
+  return { api, allow, dialog, submit: dialog.getByTestId("form-submit") };
+}
+
 test.describe("ticket dialogs and drawer", () => {
   test("creates a ticket from the dialog and validates the title", async ({ page }) => {
     const api = mockApi([ticket({ id: "1", title: "Existing ticket" })]);
@@ -550,29 +570,9 @@ test.describe("ticket dialogs and drawer", () => {
   });
 
   test.describe("cancelling a ticket that others wait on", () => {
-    // The daemon refuses until it is told what they do.
-    async function asked(page, waiting = [{ ticket: { id: "6", title: "Dependent" }, waits_on: "5" }]) {
-      const api = mockApi([ticket({ id: "5", title: "Prerequisite", status: "open" }), ticket({ id: "6", title: "Dependent" })]);
-      const allow = api.refuse("UpdateTicket", {
-        code: "failed_precondition", message: "unfinished tickets wait on this one", reason: "needs_dependents_decision",
-        dependents: { ticket: "5", dependents: waiting, choices: ["keep_blocked", "unblock", "replace"] },
-      });
-      await api.install(page);
-      await page.goto("/");
-      await card(page, "5").click();
-      await page.getByTestId("ticket-edit").click();
-      const dialog = page.getByTestId("edit-ticket-dialog");
-      await expect(dialog.getByTestId("form-dependents")).toBeHidden();
-      await dialog.getByTestId("form-status").selectOption("cancelled");
-      await dialog.getByTestId("form-submit").click();
-      await expect(dialog.getByTestId("form-dependents")).toBeVisible();
-      expect(api.last("UpdateTicket", "5").body).toEqual({ id: "5", status: "cancelled" });
-      return { api, allow, dialog, submit: dialog.getByTestId("form-submit") };
-    }
-
     for (const choice of ["keep_blocked", "unblock"]) {
       test(`sends ${choice} for the tickets shown`, async ({ page }) => {
-        const { api, allow, dialog, submit } = await asked(page);
+        const { api, allow, dialog, submit } = await askedAboutDependents(page);
         await expect(dialog.getByTestId("form-dependents")).toContainText("#6 Dependent");
         await submit.click();
         await expect(dialog.getByTestId("form-error")).toHaveText("Choose what the waiting tickets do");
@@ -586,7 +586,7 @@ test.describe("ticket dialogs and drawer", () => {
     }
 
     test("asks for the replacement, and names a child that is waited on", async ({ page }) => {
-      const { api, allow, dialog, submit } = await asked(page, [{ ticket: { id: "6", title: "Dependent" }, waits_on: "8" }]);
+      const { api, allow, dialog, submit } = await askedAboutDependents(page, [{ ticket: { id: "6", title: "Dependent" }, waits_on: "8" }]);
       await expect(dialog.getByTestId("form-dependents")).toContainText("#6 Dependent (on #8)");
       await dialog.getByTestId("form-dependents-replace").check();
       await submit.click();
@@ -599,7 +599,7 @@ test.describe("ticket dialogs and drawer", () => {
     });
 
     test("drops the question when the ticket isn't to be cancelled after all", async ({ page }) => {
-      const { api, allow, dialog, submit } = await asked(page);
+      const { api, allow, dialog, submit } = await askedAboutDependents(page);
       allow();
       await dialog.getByTestId("form-status").selectOption("done");
       await expect(dialog.getByTestId("form-dependents")).toBeHidden();

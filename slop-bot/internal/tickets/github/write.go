@@ -170,6 +170,17 @@ func patch(cur, next *tickets.Ticket) map[string]any {
 	return fields
 }
 
+// checkStart refuses starting work on an issue that GitHub has blocked.
+func (s *System) checkStart(ctx context.Context, c *current) error {
+	if err := s.dependencies(ctx, c); err != nil {
+		return err
+	}
+	if c.remoteBlocked && c.ticket.Status != tickets.StatusInProgress {
+		return tickets.ErrBlocked
+	}
+	return nil
+}
+
 func (s *System) Update(ctx context.Context, by ident.Principal, id ident.TicketID, ch *tickets.TicketChange) (*tickets.Ticket, error) {
 	c, err := s.lockWrite(ctx, by, id)
 	if err != nil {
@@ -180,11 +191,8 @@ func (s *System) Update(ctx context.Context, by ident.Principal, id ident.Ticket
 		return nil, fmt.Errorf("%w: cannot move %s to a different primary repository", tickets.ErrInvalid, id)
 	}
 	if ch.Status != nil && *ch.Status == tickets.StatusInProgress {
-		if err := s.dependencies(ctx, c); err != nil {
+		if err := s.checkStart(ctx, c); err != nil {
 			return nil, err
-		}
-		if c.remoteBlocked && c.ticket.Status != tickets.StatusInProgress {
-			return nil, tickets.ErrBlocked
 		}
 	}
 	if err := tickets.CheckChange(by, &s.cfg, c.ticket, ch); err != nil {

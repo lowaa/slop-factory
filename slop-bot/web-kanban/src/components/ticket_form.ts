@@ -286,8 +286,6 @@ export function openTicketForm(options: TicketFormOptions): ModalHandle {
       )
     : null;
 
-  const footer = h("div", { class: "dialog__footer" }, deleteBtn, cancelBtn, submitBtn);
-
   const showError = (message: string) => {
     errorEl.textContent = message;
     errorEl.hidden = false;
@@ -379,7 +377,7 @@ export function openTicketForm(options: TicketFormOptions): ModalHandle {
     testId: editingTicket ? "edit-ticket-dialog" : "create-ticket-dialog",
     title: editingTicket ? `Edit ticket #${editingTicket.id}` : "New ticket",
     content: form,
-    footer,
+    footer: [deleteBtn, cancelBtn, submitBtn],
   });
 
   // Focus the first field the user can type into (title is disabled when locked).

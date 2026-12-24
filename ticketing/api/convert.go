@@ -254,7 +254,7 @@ func decodeDecision(d *pb.DependentsDecision) *tickets.DependentsDecision {
 	if d == nil {
 		return nil
 	}
-	return &tickets.DependentsDecision{Choice: tickets.DependentsChoice(d.Choice), ReplaceWith: ident.TicketID(d.ReplaceWith), Expect: fromStrings[ident.TicketID](d.Expect)}
+	return tickets.NewDependentsDecision(d.Choice, d.ReplaceWith, d.Expect)
 }
 
 func encodeDependents(e *tickets.DependentsError) *pb.CancelDependents {
