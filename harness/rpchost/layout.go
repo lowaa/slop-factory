@@ -1,18 +1,20 @@
 // Package rpchost hosts a programmatic harness's process in slop-bot's tmux
 // server, so it can outlive the daemon that started it. tmux only keeps the
 // process: a small wrapper (`slop-bot rpc-host <dir>`, Wrap) runs the
-// harness with its stdin on a FIFO the wrapper holds open, so the harness
-// never sees EOF while no daemon writes, and copies its stdout into
-// segment files, which go on growing while no daemon reads. The daemon's
-// side (Host, Process) writes the FIFO, tails the segments, and tells the
-// wrapper what to do over a second FIFO.
+// harness with its stdin on a pipe the wrapper feeds from a FIFO it holds
+// open, so the harness never sees EOF while no daemon writes (and never
+// reads a FIFO, which macOS kqueue waits on badly), and copies its stdout
+// into segment files, which go on growing while no daemon reads. The
+// daemon's side (Host, Process) writes the FIFO, tails the segments, and
+// tells the wrapper what to do over a second FIFO.
 //
 // Everything is in the session's directory, which only its owner can
 // read:
 //
 //	spec.json  the command to run, with its environment: written by the
 //	           daemon, read and removed by the wrapper
-//	stdin      FIFO: the harness's stdin
+//	stdin      FIFO: the daemon's end of the harness's stdin, which the
+//	           wrapper copies into a pipe for the harness
 //	ctl        FIFO: the daemon's commands to the wrapper (ctlEOF, ...)
 //	ready      written once the harness runs
 //	out.<off>  stdout, in segments named by the offset of their first byte
@@ -53,8 +55,9 @@ const (
 // The wrapper's commands, one per line on ctl.
 const (
 	// ctlEOF drops the wrapper's hold on stdin: once the daemon's end is
-	// closed too, the harness reads EOF, which every supported harness
-	// takes as "end the session".
+	// closed too, the copy passes on what is left and closes the harness's
+	// pipe, so it reads EOF, which every supported harness takes as "end
+	// the session".
 	ctlEOF = "eof"
 	// ctlTerm and ctlKill signal the harness's process group.
 	ctlTerm = "term"
