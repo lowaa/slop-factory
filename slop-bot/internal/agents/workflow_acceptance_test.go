@@ -736,20 +736,19 @@ func TestSubmitUsesTheTicketsOpenReviewsWhenNoPRIsPassed(t *testing.T) {
 	assert.Equal(t, "h11", wf.Ctx.PRs[0].Head)
 }
 
-func TestAWorkflowTicketWithNoRowStartsAsALeadIntakeEpic(t *testing.T) {
+func TestARowlessTicketStaysOutWithTheWorkflowDefaultOn(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, roleCfg)
 	ctx := context.Background()
 	tk, err := f.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{
-		Title: "Legacy ticket", Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusOpen,
+		Title: "Existing ticket", Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusOpen,
 	})
 	require.NoError(t, err)
 	f.mgr.Kick()
 	f.await(agents.EventSpawned, heldFor(tk.ID))
 	f.mgr.WaitStarts()
-	wf, err := f.workflow(ctx, tk.ID)
-	require.NoError(t, err)
-	assert.Equal(t, tickets.WorkflowEpic, wf.Ctx.Kind)
-	assert.Equal(t, tickets.StageLeadWorking, wf.Stage)
+	_, err = f.workflow(ctx, tk.ID)
+	require.Error(t, err, "changing the default never turns an existing ticket into an epic")
+	assert.Equal(t, state.PoolNormal, f.agentFor(tk.ID).Pool)
 	_ = f.session()
 }

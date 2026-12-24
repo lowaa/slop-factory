@@ -88,6 +88,12 @@ $ slop-bot status
       "source": "default"
     },
     {
+      "key": "workflow.enabled",
+      "value": "false",
+      "source": "default",
+      "note": "new tickets start outside the team workflow"
+    },
+    {
       "key": "web.enabled",
       "value": "false",
       "source": "default"
@@ -153,19 +159,19 @@ $ slop-bot status
       "key": "concurrency.leads.max_active",
       "value": "4",
       "source": "default",
-      "note": "workflow off: role pools not used"
+      "note": "used by tickets in the team workflow"
     },
     {
       "key": "concurrency.devs.max_active",
       "value": "4",
       "source": "default",
-      "note": "workflow off: role pools not used"
+      "note": "used by tickets in the team workflow"
     },
     {
       "key": "concurrency.reviewers.max_active",
       "value": "4",
       "source": "default",
-      "note": "workflow off: role pools not used"
+      "note": "used by tickets in the team workflow"
     },
     {
       "key": "concurrency.background.max_weekly_usage",
@@ -294,19 +300,19 @@ $ slop-bot concurrency show
       "key": "concurrency.leads.max_active",
       "value": "4",
       "source": "default",
-      "note": "workflow off: role pools not used"
+      "note": "used by tickets in the team workflow"
     },
     {
       "key": "concurrency.devs.max_active",
       "value": "4",
       "source": "default",
-      "note": "workflow off: role pools not used"
+      "note": "used by tickets in the team workflow"
     },
     {
       "key": "concurrency.reviewers.max_active",
       "value": "4",
       "source": "default",
-      "note": "workflow off: role pools not used"
+      "note": "used by tickets in the team workflow"
     },
     {
       "key": "concurrency.max_live",
@@ -361,19 +367,19 @@ $ slop-bot concurrency set max_active=3
       "key": "concurrency.leads.max_active",
       "value": "4",
       "source": "default",
-      "note": "workflow off: role pools not used"
+      "note": "used by tickets in the team workflow"
     },
     {
       "key": "concurrency.devs.max_active",
       "value": "4",
       "source": "default",
-      "note": "workflow off: role pools not used"
+      "note": "used by tickets in the team workflow"
     },
     {
       "key": "concurrency.reviewers.max_active",
       "value": "4",
       "source": "default",
-      "note": "workflow off: role pools not used"
+      "note": "used by tickets in the team workflow"
     },
     {
       "key": "concurrency.max_live",
@@ -401,19 +407,19 @@ $ slop-bot concurrency reset
       "key": "concurrency.leads.max_active",
       "value": "4",
       "source": "default",
-      "note": "workflow off: role pools not used"
+      "note": "used by tickets in the team workflow"
     },
     {
       "key": "concurrency.devs.max_active",
       "value": "4",
       "source": "default",
-      "note": "workflow off: role pools not used"
+      "note": "used by tickets in the team workflow"
     },
     {
       "key": "concurrency.reviewers.max_active",
       "value": "4",
       "source": "default",
-      "note": "workflow off: role pools not used"
+      "note": "used by tickets in the team workflow"
     },
     {
       "key": "concurrency.max_live",
@@ -857,6 +863,12 @@ $ slop-bot status
       "source": "default"
     },
     {
+      "key": "workflow.enabled",
+      "value": "false",
+      "source": "default",
+      "note": "new tickets start outside the team workflow"
+    },
+    {
       "key": "web.enabled",
       "value": "false",
       "source": "default"
@@ -922,19 +934,19 @@ $ slop-bot status
       "key": "concurrency.leads.max_active",
       "value": "4",
       "source": "default",
-      "note": "workflow off: role pools not used"
+      "note": "used by tickets in the team workflow"
     },
     {
       "key": "concurrency.devs.max_active",
       "value": "4",
       "source": "default",
-      "note": "workflow off: role pools not used"
+      "note": "used by tickets in the team workflow"
     },
     {
       "key": "concurrency.reviewers.max_active",
       "value": "4",
       "source": "default",
-      "note": "workflow off: role pools not used"
+      "note": "used by tickets in the team workflow"
     },
     {
       "key": "concurrency.background.max_weekly_usage",

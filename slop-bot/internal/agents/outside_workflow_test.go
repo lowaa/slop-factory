@@ -104,3 +104,26 @@ func TestReviewOutsideTheWorkflowIsRefusedAsWorkflowOff(t *testing.T) {
 		require.ErrorIs(t, f.mgr.Review(ctx, ident.AgentPrincipal(dev.ID, plain.ID), "submit", "", "done"), agents.ErrWorkflowOff)
 	})
 }
+
+// An explicit workflow task uses its chart even when workflow.enabled is off.
+func TestAnExplicitWorkflowTaskUsesTheChartWithTheDefaultOff(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	ctx := f.ctx()
+	tk, err := f.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{
+		Title: "explicit task", Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusOpen,
+		Workflow: &tickets.Workflow{Stage: tickets.StageDevReady, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask}},
+	})
+	require.NoError(t, err)
+	f.mgr.Kick()
+	f.await(agents.EventSpawned, heldFor(tk.ID))
+	f.mgr.WaitStarts()
+	s := f.session()
+	k := f.user(s)
+	assert.Contains(t, k.Text, "You are the dev for ticket")
+	dev := f.agentFor(tk.ID)
+	assert.Equal(t, state.PoolDev, dev.Pool)
+	wf, err := f.workflow(ctx, tk.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "dev_working", string(wf.Stage), "the dev's start advances the chart even with the default off")
+}

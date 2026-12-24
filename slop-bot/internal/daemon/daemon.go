@@ -541,7 +541,7 @@ func (d *Daemon) routes() {
 	views := &views{svc: svc, reviews: d.state.Reviews, workflow: d.agents.Flow(), githubProjects: githubProjects, machine: d.machine}
 	debts := debt.New(&debt.Options{Store: d.state.Debts, Tickets: ticketStatus{d.tickets}, Config: d.live})
 	tr := &ticketRoutes{svc: svc, views: views, reviews: d.reviews, mover: d.agents, history: d.state.Agents,
-		debt: debts, audits: d.triggers, flow: d.agents.Flow(), workflowSessions: d.state.WorkflowSessions,
+		debt: debts, audits: d.triggers, workflowSessions: d.state.WorkflowSessions,
 		cfg: d.live, notify: d.agents, decider: d.agents, images: d.artifacts, sharing: d.sharing, logger: o.Logger}
 	tr.register(d.server)
 	(&artifactRoutes{store: d.artifacts}).register(d.server)

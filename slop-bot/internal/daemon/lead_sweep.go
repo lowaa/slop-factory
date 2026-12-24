@@ -28,12 +28,7 @@ func (d *Daemon) leadSweep() lifecycle.Component {
 	}
 }
 
-func (d *Daemon) sweepLeads(ctx context.Context) error {
-	if !d.live.Current().Workflow.Enabled {
-		return nil
-	}
-	return d.askLeads(ctx)
-}
+func (d *Daemon) sweepLeads(ctx context.Context) error { return d.askLeads(ctx) }
 
 func (d *Daemon) askLeads(ctx context.Context) error {
 	rows := d.workflowRows(ctx)

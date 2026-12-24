@@ -108,10 +108,7 @@ func (e *effective) concurrency() {
 		urgent = "urgent pool off: urgent tickets share the normal pool"
 	}
 	e.add("concurrency.urgent.max_active", strconv.Itoa(c.Concurrency.Urgent.MaxActive), urgent)
-	roleNote := ""
-	if !c.Workflow.Enabled {
-		roleNote = "workflow off: role pools not used"
-	}
+	roleNote := "used by tickets in the team workflow"
 	e.add("concurrency.leads.max_active", strconv.Itoa(c.Concurrency.Leads.MaxActive), roleNote)
 	e.add("concurrency.devs.max_active", strconv.Itoa(c.Concurrency.Devs.MaxActive), roleNote)
 	e.add("concurrency.reviewers.max_active", strconv.Itoa(c.Concurrency.Reviewers.MaxActive), roleNote)
@@ -192,9 +189,9 @@ func (e *effective) ticketing() {
 		e.add("ticketing.url", t.URL, "")
 		e.add("ticketing.token_file", t.TokenFile, "")
 	}
-	for _, key := range DeletionKeys {
-		on := *e.c.deletionField(key)
-		e.add(key, strconv.FormatBool(on), deletionNote(key, on))
+	for _, key := range SwitchKeys {
+		on := *e.c.switchField(key)
+		e.add(key, strconv.FormatBool(on), switchNote(key, on))
 	}
 }
 

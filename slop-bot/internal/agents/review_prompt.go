@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 
+	ticketapi "github.com/lowaa/slop-factory/ticketing/api"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -16,11 +17,14 @@ import (
 // agent is not a reviewer with an open review) and the number of prompts
 // already recorded for it in the workflow row.
 func (m *Manager) reviewPrompt(ctx context.Context, agent ident.AgentID, ticket ident.TicketID) (string, int, error) {
-	if m.flow == nil || m.opts.Config == nil || !m.cfg().Workflow.Enabled {
+	if m.flow == nil || m.opts.Config == nil {
 		return "", 0, nil
 	}
 	wf, err := m.flow.Of(ctx, ticket)
 	if err != nil {
+		if errors.Is(err, ticketapi.ErrUnsupported) && !m.cfg().Workflow.Enabled {
+			return "", 0, nil
+		}
 		return "", 0, err
 	}
 	if wf == nil || wf.Ctx.Kind != tickets.WorkflowTask || !inReviewStage(wf.Stage) || wf.Ctx.Reviewer != agent {

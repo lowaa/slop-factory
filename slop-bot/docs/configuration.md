@@ -42,11 +42,12 @@ harness](concepts.md#the-default-harness-and-reloads)); `--reset` goes back to t
 file's.
 
 The two safe deletion settings, `ticketing.safe_linked_ticket_deletion` and
-`ticketing.safe_github_backed_ticket_deletion`, have a switch each on the
-web interface's Settings page (`/?view=settings`). A switch overrides the
-file the same way, kept in `state.db`; the page shows which value is an
-override, and puts it back to the file's on request. Only you change them:
-agents have no way to.
+`ticketing.safe_github_backed_ticket_deletion`, and the team workflow
+default, `workflow.enabled`, have a switch each on the web interface's
+Settings page (`/?view=settings`). A switch overrides the file the same
+way, kept in `state.db`; the page shows which value is an override, and
+puts it back to the file's on request. Only you change them: agents have
+no way to.
 
 ## Reloading without a restart
 
@@ -64,6 +65,7 @@ applies these keys while it runs:
 | `host` | Tickets waiting for what the host now provides may start. One an agent already works stays with it. |
 | `ticketing.safe_linked_ticket_deletion` | The next delete goes by the new value. A switch on the Settings page stays over it. |
 | `ticketing.safe_github_backed_ticket_deletion` | The same. |
+| `workflow.enabled` | New tickets filed without an explicit in/out choice start in the team workflow (on) or outside it (off). Existing tickets keep their workflow row and kind. A switch on the Settings page stays over it. |
 | `web.github_comment_authors` | The next comment read from GitHub goes by the new list. So does a change to `repos[].github_comment_authors`, which isn't a change to the repo: agents working in it don't hold the reload up, and with `ticketing.system: github` it needs no restart. |
 
 A reload is refused, and nothing of it is applied, when it would:
@@ -136,9 +138,9 @@ Durations are Go duration strings: `15m`, `24h`, `720h`.
 | `concurrency.max_active` | int | `4` | Agents in a turn at once, in the normal pool; an attached agent holds a slot too, into its first turn after the hand-back (see [slots](concepts.md#slots)). At least 1. |
 | `concurrency.max_live` | int | derived: the larger of `3 * max_active` and the slot total | Cap on live harness processes, working or waiting. At the cap, a start stops (parks) the longest-waiting idle agent, which is resumed when it next has work; see [slots](concepts.md#slots). Must be at least the slot total: `max_active + urgent.max_active`, plus the three role pools while `workflow.enabled` is on. |
 | `concurrency.urgent.max_active` | int | `1` | Agents in a turn at once, in the urgent pool. `0` turns the urgent pool off: urgent tickets then run in the normal pool, and `status` shows no urgent pool. |
-| `concurrency.leads.max_active` | int | `4` | Agents in a turn at once in the team workflow lead pool (one lead per epic); only used while `workflow.enabled` is on. At least 1. |
-| `concurrency.devs.max_active` | int | `4` | Agents in a turn at once in the team workflow dev pool; only used while `workflow.enabled` is on. At least 1. |
-| `concurrency.reviewers.max_active` | int | `4` | Agents in a turn at once in the team workflow reviewer pool; only used while `workflow.enabled` is on. At least 1. |
+| `concurrency.leads.max_active` | int | `4` | Agents in a turn at once in the team workflow lead pool (one lead per epic); used by tickets in the workflow, even when the new-ticket default is off. At least 1. |
+| `concurrency.devs.max_active` | int | `4` | Agents in a turn at once in the team workflow dev pool; used by tickets in the workflow. At least 1. |
+| `concurrency.reviewers.max_active` | int | `4` | Agents in a turn at once in the team workflow reviewer pool; used by tickets in the workflow. At least 1. |
 | `concurrency.background.max_weekly_usage` | number | `80` | Percent of a harness's weekly allowance at which no [background work](concepts.md#background-work) starts or takes a turn on it. Above 0, up to 100. |
 | `autonomy.enabled` | bool | `false` | Whether tickets that agents file are worked without a person. `slop-bot autonomy on\|off` overrides it at runtime and persists. |
 | `autonomy.tickets_per_agent` | int | `10` | Budget of outstanding agent-filed tickets, per agent slot (`max_active + urgent.max_active`). At least 1. |
@@ -164,7 +166,7 @@ Durations are Go duration strings: `15m`, `24h`, `720h`.
 | `artifacts.max_bytes` | positive integer | `134217728` (128 MiB) | Maximum bytes in one upload. Restart to change. |
 | `artifacts.total_bytes` | positive integer | `10737418240` (10 GiB) | Combined payload limit for published files, attachments and kanban images, including uploads in progress. At most 100,000 objects, including empty files. Lowering the limit preserves existing files. Restart to change. |
 | `doctor.require` | list of strings | empty | Binaries your workflow needs on `PATH` (`gh`, linters). slop-bot doesn't use them, but its agents will; `doctor` fails when one is missing. Entries must not be blank. |
-| `workflow.enabled` | bool | `false` | Turn on the opt-in lead/dev/reviewer team workflow, with role hand-offs and ticket workflow stages recorded in `state.db`. |
+| `workflow.enabled` | bool | `false` | Default for newly filed tickets: `true` puts a new ticket without an explicit in/out choice in the team workflow (lead/dev/reviewer hand-offs and stages), `false` keeps it out. A ticket's explicit choice wins either way, existing tickets keep their row and kind, and a Settings-page switch overrides the file. |
 | `workflow.lead_instructions` | string | blank: built-in | Extra instructions appended to the lead role's briefing. |
 | `workflow.dev_instructions` | string | blank: built-in | Extra instructions appended to the dev role's briefing. |
 | `workflow.review_instructions` | string | blank: built-in | Extra instructions appended to the reviewer role's briefing. |

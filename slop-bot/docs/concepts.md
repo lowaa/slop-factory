@@ -567,7 +567,7 @@ Two limits bound how many agents run. Both are counted per daemon.
 - `concurrency.urgent.max_active` (default 1) is a second, separate pool for
   urgent tickets, so a red main branch never queues behind normal work. `0`
   turns it off: urgent tickets then take normal slots.
-- With `workflow.enabled`, `concurrency.leads.max_active`,
+- For tickets in the team workflow, `concurrency.leads.max_active`,
   `concurrency.devs.max_active` and `concurrency.reviewers.max_active` (default
   4 each) are separate pools and queues for the team workflow's lead, dev and
   reviewer agents. A lead never competes with dev or review slots; `slop-bot

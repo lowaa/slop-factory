@@ -243,6 +243,65 @@ func migrationsBeforeLast(t *testing.T) fs.FS {
 
 func statusPtr(s tickets.Status) *tickets.Status { return &s }
 
+// A ticket's explicit in/out workflow choice wins either way; the default
+// applies only to new tickets and never converts one that already exists.
+func TestPerTicketWorkflowChoiceAndDefaultChange(t *testing.T) {
+	t.Parallel()
+	p := testPaths(t)
+	d := newDaemonWithConfig(t, p, []byte(workflowOff))
+	run(t, d, p)
+	ctx := context.Background()
+	user := userClient(p)
+	row := func(id string) *tickets.Workflow {
+		t.Helper()
+		wf, err := d.agents.Flow().Of(ctx, ident.TicketID(id))
+		require.NoError(t, err)
+		return wf
+	}
+
+	plain, err := control.Call(ctx, user, api.CreateTicketRoute, &api.NewTicket{Title: "default out"})
+	require.NoError(t, err)
+	assert.Nil(t, row(plain.ID))
+
+	task, err := control.Call(ctx, user, api.CreateTicketRoute, &api.NewTicket{Title: "explicit task", Kind: "task"})
+	require.NoError(t, err)
+	assert.Equal(t, "open", task.Status, "a human task starts dev-ready")
+	require.NotNil(t, row(task.ID))
+	assert.Equal(t, tickets.WorkflowTask, row(task.ID).Ctx.Kind)
+	assert.Equal(t, tickets.StageDevReady, row(task.ID).Stage)
+
+	epic, err := control.Call(ctx, user, api.CreateTicketRoute, &api.NewTicket{Title: "explicit epic", Workflow: new(true)})
+	require.NoError(t, err)
+	require.NotNil(t, row(epic.ID))
+	assert.Equal(t, tickets.WorkflowEpic, row(epic.ID).Ctx.Kind)
+
+	out, err := control.Call(ctx, user, api.CreateTicketRoute, &api.NewTicket{Title: "explicit out", Workflow: new(false)})
+	require.NoError(t, err)
+	assert.Nil(t, row(out.ID))
+
+	_, err = control.Call(ctx, user, api.CreateTicketRoute, &api.NewTicket{Title: "conflict", Kind: "task", Workflow: new(false)})
+	require.ErrorIs(t, err, tickets.ErrInvalid)
+
+	// Turning the default on affects only new tickets, and keeps each
+	// existing ticket's kind and stage as it started.
+	seen := d.live.WorkflowDefault()
+	require.NoError(t, d.live.OverrideSwitch(ctx, ident.UserPrincipal(), &seen, new(true)))
+	assert.Nil(t, row(plain.ID), "an existing rowless ticket is never turned into an epic")
+	assert.Equal(t, tickets.WorkflowTask, row(task.ID).Ctx.Kind)
+	assert.Equal(t, tickets.StageDevReady, row(task.ID).Stage)
+	assert.Equal(t, tickets.WorkflowEpic, row(epic.ID).Ctx.Kind)
+	assert.Equal(t, tickets.StageLeadIntake, row(epic.ID).Stage)
+
+	newDefault, err := control.Call(ctx, user, api.CreateTicketRoute, &api.NewTicket{Title: "default in"})
+	require.NoError(t, err)
+	require.NotNil(t, row(newDefault.ID))
+	assert.Equal(t, tickets.WorkflowEpic, row(newDefault.ID).Ctx.Kind)
+
+	newOut, err := control.Call(ctx, user, api.CreateTicketRoute, &api.NewTicket{Title: "explicit out under default on", Workflow: new(false)})
+	require.NoError(t, err)
+	assert.Nil(t, row(newOut.ID))
+}
+
 // oldTickets is a slop-tickets server from before NewTicket carried Workflow:
 // it drops the field on Create, and can be made to fail the fallback.
 type oldTickets struct {
@@ -282,7 +341,7 @@ func oldServerRoutes(srv tickets.TicketingSystem) *ticketRoutes {
 	cfg.Workflow.Enabled = true
 	flow := teamflow.New(teamflow.Options{Tickets: srv})
 	svc := ticketsvc.New(&ticketsvc.Options{Tickets: srv, Config: staticConfig{cfg}, User: "ada", Workflow: flow})
-	return &ticketRoutes{svc: svc, views: &views{svc: svc, workflow: flow}, flow: flow, cfg: staticConfig{cfg}}
+	return &ticketRoutes{svc: svc, views: &views{svc: svc, workflow: flow}, cfg: staticConfig{cfg}}
 }
 
 func TestCreateRouteFilesTheWorkflowRowWhenAnOldServerDropsIt(t *testing.T) {

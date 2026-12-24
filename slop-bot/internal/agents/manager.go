@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/lowaa/go-server-kit/clock"
@@ -175,9 +176,10 @@ const DefaultStartTimeout = 2 * time.Minute
 type Manager struct {
 	// flow says which tickets are in the team workflow; nil, none.
 	flow *teamflow.Membership
-	// workflowWaits remembers tickets a pass saw without a workflow row yet,
-	// so a route filing the row after create isn't misread as a legacy epic.
-	workflowWaits sync.Map
+	// workflowInUse is set from each scheduler pass's workflow rows, so the
+	// role pools admit explicit workflow tickets even when the new-ticket
+	// default (workflow.enabled) is off.
+	workflowInUse atomic.Bool
 
 	opts *Options
 	// states records the agents' state moves: opts.State's, but its own

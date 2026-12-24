@@ -26,19 +26,25 @@ func (l *Live) DeletionSettings() []config.Setting {
 	return out
 }
 
-// OverrideSwitch overrides the safe deletion setting expected names with
-// value, or puts the file's back when value is nil. Only the user may:
-// the settings guard what an agent could delete. expected is the setting
-// as the caller saw it; a change since is state.ErrConflict.
+// WorkflowDefault is the team workflow default for new tickets, with its source.
+func (l *Live) WorkflowDefault() config.Setting {
+	return setting(l.Current(), config.KeyWorkflowEnabled)
+}
+
+// OverrideSwitch overrides the switch setting expected names with value,
+// or puts the file's back when value is nil. Only the user may: the
+// settings guard what an agent could delete and which new tickets enter
+// the workflow. expected is the setting as the caller saw it; a change
+// since is state.ErrConflict.
 func (l *Live) OverrideSwitch(ctx context.Context, by ident.Principal, expected *config.Setting, value *bool) error {
 	if !by.IsUser() {
-		return fmt.Errorf("%w: the safe deletion settings are the user's", tickets.ErrUserOnly)
+		return fmt.Errorf("%w: the switch settings are the user's", tickets.ErrUserOnly)
 	}
-	if !slices.Contains(config.DeletionKeys, expected.Key) {
-		return fmt.Errorf("%w: %s isn't one (have: %v)", config.ErrInvalidDeletionOverride, expected.Key, config.DeletionKeys)
+	if !slices.Contains(config.SwitchKeys, expected.Key) {
+		return fmt.Errorf("%w: %s isn't one (have: %v)", config.ErrInvalidSwitchOverride, expected.Key, config.SwitchKeys)
 	}
 	if l.opts.Switches == nil {
-		return fmt.Errorf("%w: nowhere to keep it", config.ErrInvalidDeletionOverride)
+		return fmt.Errorf("%w: nowhere to keep it", config.ErrInvalidSwitchOverride)
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -77,7 +83,7 @@ func (l *Live) OverrideSwitch(ctx context.Context, by ident.Principal, expected 
 // the settings this one has.
 func knownSwitches(overrides map[string]bool) map[string]bool {
 	out := maps.Clone(overrides)
-	maps.DeleteFunc(out, func(key string, _ bool) bool { return !slices.Contains(config.DeletionKeys, key) })
+	maps.DeleteFunc(out, func(key string, _ bool) bool { return !slices.Contains(config.SwitchKeys, key) })
 	return out
 }
 

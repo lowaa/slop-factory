@@ -77,7 +77,7 @@ func (a *app) ticketCreateCmd() *cobra.Command {
 	var in api.NewTicket
 	var spec specFlags
 	var bodyFile string
-	var autoMerge, share bool
+	var autoMerge, share, workflow bool
 	c := &cobra.Command{
 		Use:   "create --title <title>",
 		Short: "File a ticket",
@@ -89,6 +89,9 @@ func (a *app) ticketCreateCmd() *cobra.Command {
 			}
 			if cmd.Flags().Changed("auto-merge") {
 				in.AutoMerge = &autoMerge
+			}
+			if cmd.Flags().Changed("workflow") {
+				in.Workflow = &workflow
 			}
 			in.Agent = spec.spec()
 			// Refused before the ticket is filed, not after.
@@ -113,8 +116,9 @@ func (a *app) ticketCreateCmd() *cobra.Command {
 	f.StringVar(&in.Body, "body", "", "the ticket's description")
 	f.StringVar(&bodyFile, "body-file", "", "read the description from a file (- for stdin)")
 	f.StringVar(&in.Status, "status", "", "starting status: preparing (default) or open")
-	f.StringVar(&in.Kind, "kind", "", "team-workflow kind: epic (lead intake, default) or task (dev-ready)")
-	f.StringVar(&in.Parent, "parent", "", "parent epic ticket id for a task")
+	f.StringVar(&in.Kind, "kind", "", "team-workflow kind: epic (lead intake, default) or task (dev-ready); puts it in the workflow")
+	f.StringVar(&in.Parent, "parent", "", "parent epic ticket id for a task; puts it in the workflow")
+	f.BoolVar(&workflow, "workflow", false, "put the ticket in the team workflow (--workflow) or keep it out (--workflow=false), overriding workflow.enabled")
 	f.BoolVar(&autoMerge, "auto-merge", false, "let the agent merge without a person (user only; default from config auto_merge_default)")
 	f.BoolVar(&in.Urgent, "urgent", false, "put it in the urgent pool (agents: only for something breaking the pipeline)")
 	f.StringVar(&in.UrgentReason, "reason", "", "why it's urgent (required for agents)")
