@@ -10,7 +10,7 @@
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  box-shadow: 0 8px 28px rgb(0 0 0 / 18%);
+  box-shadow: var(--shadow-popover);
 
   &[hidden] {
     display: none;
@@ -65,7 +65,7 @@
     border: 1px solid var(--line);
     border-radius: var(--radius);
     padding: 0.5rem 0.6rem;
-    background: var(--background);
+    background: var(--surface-alt);
     color: inherit;
     font: inherit;
     cursor: pointer;
@@ -115,8 +115,8 @@
     &--failed,
     &--crashed,
     &--exited {
-      background: #fee2e2;
-      color: #991b1b;
+      background: var(--danger-bg);
+      color: var(--danger-ink);
     }
   }
 

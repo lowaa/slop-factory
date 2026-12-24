@@ -11,11 +11,6 @@
   },
   {
     "file": "src/components/activity_popover.scss",
-    "rule": "function-disallowed-list",
-    "count": 1
-  },
-  {
-    "file": "src/components/activity_popover.scss",
     "rule": "media-feature-name-disallowed-list",
     "count": 1
   },
@@ -23,11 +18,6 @@
     "file": "src/components/activity_popover.scss",
     "rule": "media-feature-range-notation",
     "count": 1
-  },
-  {
-    "file": "src/components/agents_panel.scss",
-    "rule": "color-no-hex",
-    "count": 2
   },
   {
     "file": "src/components/agents_panel.scss",
@@ -41,22 +31,12 @@
   },
   {
     "file": "src/components/agents_panel.scss",
-    "rule": "function-disallowed-list",
-    "count": 1
-  },
-  {
-    "file": "src/components/agents_panel.scss",
     "rule": "media-feature-name-disallowed-list",
     "count": 1
   },
   {
     "file": "src/components/agents_panel.scss",
     "rule": "media-feature-range-notation",
-    "count": 1
-  },
-  {
-    "file": "src/components/board.scss",
-    "rule": "color-no-hex",
     "count": 1
   },
   {
@@ -76,18 +56,8 @@
   },
   {
     "file": "src/components/graph.scss",
-    "rule": "color-no-hex",
-    "count": 6
-  },
-  {
-    "file": "src/components/graph.scss",
     "rule": "declaration-property-value-allowed-list",
     "count": 6
-  },
-  {
-    "file": "src/components/graph.scss",
-    "rule": "function-disallowed-list",
-    "count": 2
   },
   {
     "file": "src/components/graph.scss",
@@ -97,11 +67,6 @@
   {
     "file": "src/components/graph.scss",
     "rule": "media-feature-range-notation",
-    "count": 1
-  },
-  {
-    "file": "src/components/header.scss",
-    "rule": "color-no-hex",
     "count": 1
   },
   {
@@ -121,43 +86,13 @@
   },
   {
     "file": "src/components/inbox_popover.scss",
-    "rule": "color-no-hex",
-    "count": 1
-  },
-  {
-    "file": "src/components/inbox_popover.scss",
     "rule": "declaration-property-value-allowed-list",
     "count": 16
-  },
-  {
-    "file": "src/components/inbox_popover.scss",
-    "rule": "function-disallowed-list",
-    "count": 1
-  },
-  {
-    "file": "src/components/modal.scss",
-    "rule": "alpha-value-notation",
-    "count": 1
-  },
-  {
-    "file": "src/components/modal.scss",
-    "rule": "color-function-alias-notation",
-    "count": 1
-  },
-  {
-    "file": "src/components/modal.scss",
-    "rule": "color-function-notation",
-    "count": 1
   },
   {
     "file": "src/components/modal.scss",
     "rule": "declaration-property-value-allowed-list",
     "count": 2
-  },
-  {
-    "file": "src/components/modal.scss",
-    "rule": "function-disallowed-list",
-    "count": 1
   },
   {
     "file": "src/components/modal.scss",
@@ -173,11 +108,6 @@
     "file": "src/components/modal.scss",
     "rule": "selector-class-pattern",
     "count": 4
-  },
-  {
-    "file": "src/components/ticket_card.scss",
-    "rule": "color-no-hex",
-    "count": 6
   },
   {
     "file": "src/components/ticket_card.scss",
@@ -221,11 +151,6 @@
   },
   {
     "file": "src/components/ticket_form.scss",
-    "rule": "color-no-hex",
-    "count": 1
-  },
-  {
-    "file": "src/components/ticket_form.scss",
     "rule": "declaration-block-no-redundant-longhand-properties",
     "count": 1
   },
@@ -233,11 +158,6 @@
     "file": "src/components/ticket_form.scss",
     "rule": "declaration-property-value-allowed-list",
     "count": 2
-  },
-  {
-    "file": "src/components/transcript_panel.scss",
-    "rule": "color-no-hex",
-    "count": 1
   },
   {
     "file": "src/components/transcript_panel.scss",
@@ -250,73 +170,43 @@
     "count": 10
   },
   {
-    "file": "src/markdown.scss",
-    "rule": "declaration-property-value-allowed-list",
-    "count": 6
-  },
-  {
-    "file": "src/styles/index.scss",
-    "rule": "alpha-value-notation",
-    "count": 2
-  },
-  {
-    "file": "src/styles/index.scss",
-    "rule": "color-function-alias-notation",
-    "count": 2
-  },
-  {
-    "file": "src/styles/index.scss",
-    "rule": "color-function-notation",
-    "count": 2
-  },
-  {
-    "file": "src/styles/index.scss",
-    "rule": "color-hex-length",
-    "count": 2
-  },
-  {
-    "file": "src/styles/index.scss",
-    "rule": "color-no-hex",
-    "count": 22
-  },
-  {
-    "file": "src/styles/index.scss",
+    "file": "src/index.scss",
     "rule": "declaration-no-important",
     "count": 1
   },
   {
-    "file": "src/styles/index.scss",
+    "file": "src/index.scss",
     "rule": "declaration-property-value-allowed-list",
     "count": 10
   },
   {
-    "file": "src/styles/index.scss",
-    "rule": "function-disallowed-list",
-    "count": 2
-  },
-  {
-    "file": "src/styles/index.scss",
+    "file": "src/index.scss",
     "rule": "media-feature-name-disallowed-list",
     "count": 1
   },
   {
-    "file": "src/styles/index.scss",
+    "file": "src/index.scss",
     "rule": "media-feature-range-notation",
     "count": 1
   },
   {
-    "file": "src/styles/index.scss",
+    "file": "src/index.scss",
     "rule": "property-no-deprecated",
     "count": 1
   },
   {
-    "file": "src/styles/index.scss",
+    "file": "src/index.scss",
     "rule": "property-no-vendor-prefix",
     "count": 1
   },
   {
-    "file": "src/styles/index.scss",
+    "file": "src/index.scss",
     "rule": "selector-class-pattern",
     "count": 1
+  },
+  {
+    "file": "src/markdown.scss",
+    "rule": "declaration-property-value-allowed-list",
+    "count": 6
   }
 ]
