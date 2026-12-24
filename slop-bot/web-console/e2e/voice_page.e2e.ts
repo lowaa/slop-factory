@@ -68,7 +68,7 @@ async function dropped({ page, tab, voice }: Desk) {
   assert.equal(await tab.microphones(), 0);
   await page.mouse.up();
   await tab.says("echo:Typed before");
-  await page.getByRole("link", { name: "Type instead" }).waitFor();
+  await page.getByRole("link", { name: "Open in Conversations" }).waitFor();
 }
 
 async function back(desk: Desk) {

@@ -336,11 +336,11 @@ describe("losing Slop Voice", () => {
     expect(b.microphones).toBe(0);
     expect(b.state).toMatchObject({ voice: "lost", talk: "off" });
     expect(b.state.notice).toContain("lost before that was written down");
-    expect(b.speakers[0].log).toContain("close");
+    expect(b.speakers[0].log.at(-1)).toBe("stop all");
     expect(b.transport.streams).toHaveLength(1);
     b.desk.press();
     expect(b.stream.reason).toBe("recovery");
-    expect(b.speakers[1].log).toEqual(["unlock"]);
+    expect(b.speakers[0].log.at(-1)).toBe("unlock");
     await b.connect();
     b.hear();
     expect(b.state).toMatchObject({ voice: "open", talk: "listening", notice: undefined });
@@ -442,7 +442,7 @@ describe("hands-free", () => {
     expect(b.microphones).toBe(0);
     await b.handsFree();
     expect(b.stream.mode).toBe("hands_free");
-    expect(b.speakers[1].log).toEqual(["unlock"]);
+    expect(b.speakers[0].log.at(-1)).toBe("unlock");
     expect(b.microphones).toBe(1);
     expect(b.state).toMatchObject({ talk: "listening", hands: { muted: false, hearing: false } });
     await b.starts();
@@ -476,7 +476,7 @@ describe("hands-free", () => {
     expect(b.state.speaking).toBe(false);
     expect(b.stream.sent).toContainEqual(expect.objectContaining({ kind: "stop_playback", playbackId: "playback-1", over: { utterance: 2, silentInMs: 40 } }));
     await b.stream.receive({ kind: "speech_audio", playbackId: "playback-1", pcm: new Uint8Array(320) });
-    expect(b.speakers[1].log.filter(entry => entry.startsWith("play "))).toEqual([]);
+    expect(b.speakers[0].log.filter(entry => entry.startsWith("play "))).toEqual([]);
     b.chat.update({ working: true, turn: "12", queued: ["14"] }, [reply("13", "12", "Still at it.")]);
     expect(b.state.messages.at(-1)?.text).toBe("Still at it.");
     expect(b.state.chat).toMatchObject({ working: true, turn: "12", queued: ["14"] });

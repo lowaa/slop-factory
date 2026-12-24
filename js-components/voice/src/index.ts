@@ -1,7 +1,11 @@
+export { Backoff } from "./backoff.ts";
 export { ConnectVoiceTransport } from "./connect_transport.ts";
+export { lostTone } from "./lost_tone.ts";
 export { Microphone, MicrophoneError, microphoneHelp, microphoneProblem } from "./microphone.ts";
+export { onReturn } from "./page_return.ts";
 export { WebAudioPlayer } from "./player.ts";
 export { ReadinessWatch } from "./readiness_watch.ts";
+export { Redialer } from "./redialer.ts";
 export { keepScreenOn } from "./screen.ts";
 export { VoiceSession } from "./session.ts";
 export { Talk } from "./talk.ts";

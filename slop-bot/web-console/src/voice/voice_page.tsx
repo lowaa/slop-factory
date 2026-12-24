@@ -20,10 +20,11 @@ import { CloudMark, VoiceConsent } from "./voice_consent";
 import { VoiceMessages, type ReadAloud } from "./voice_messages";
 import { VoiceQuestion } from "./voice_question";
 import { VoiceSettings } from "./voice_settings";
+import { VoiceText, VoiceUnsure } from "./voice_text";
 import { scopeName } from "./wording";
 import "./voice_page.scss";
 
-function TextChat({ chat, children = "Type instead" }: { chat?: string; children?: ReactNode }) {
+function TextChat({ chat, children = "Open in Conversations" }: { chat?: string; children?: ReactNode }) {
   return <Link className="voice-link" to="/" search={{ view: "chat", chat }}><MessagesSquare aria-hidden size={17} />{children}</Link>;
 }
 
@@ -89,7 +90,7 @@ function Open({ desk, id, state }: { desk: VoiceDesk; id: string; state: DeskSta
   useReadiness(desk.readiness);
   const readiness = desk.ready();
   const read = useCallback<ReadAloud>((message, how) => desk.readAloud(message, how), [desk]);
-  const { chat, problem, messages, doubtfulCancel } = state;
+  const { chat, problem, messages, doubtfulCancel, command, question } = state;
   if (problem) {
     return (
       <div className="voice-notice" role="alert">
@@ -111,12 +112,15 @@ function Open({ desk, id, state }: { desk: VoiceDesk; id: string; state: DeskSta
         {chat.working && !doubtfulCancel && <CancelTurn desk={desk} state={state} />}
         <Link className="voice-link" to="/" search={{ view: "voice", chat: id, panel: "settings" }} aria-label="Voice settings"><Settings2 aria-hidden size={20} /></Link>
       </header>
-      <VoiceMessages key={id} chat={id} messages={messages} told={state.told} read={state.voice === "open" && state.talk === "off" ? read : undefined} />
+      <VoiceMessages key={id} chat={id} messages={messages} told={state.told} unspoken={state.unspoken}
+        read={state.voice === "open" && state.talk === "off" ? read : undefined} />
       <section className="voice-controls" aria-label="Talk">
+        {state.unsure && <VoiceUnsure desk={desk} />}
         <Asked desk={desk} state={state} />
         {doubtfulCancel && <DoubtfulCancel desk={desk} turn={doubtfulCancel} />}
         <output className="voice-announcement">{state.announcement}</output>
         <Talk desk={desk} state={state} readiness={readiness} />
+        {!command && !question && !closed(state) && <VoiceText desk={desk} state={state} />}
         <CloudMark state={state} />
       </section>
     </div>
@@ -144,7 +148,7 @@ function unavailable(readiness: Readiness | undefined) {
       return readiness.components.some(({ state }) => state === "failed") ? "Voice isn’t working on the server right now. It comes back here by itself once it is fixed."
         : "Voice is getting ready. It starts here by itself.";
     case "refused": return "Slop Voice didn’t accept this browser. Sign in to it, then come back.";
-    case "unreachable": return "Can’t reach Slop Voice. It comes back here by itself when it can be.";
+    case "unreachable": return "Can’t reach Slop Voice. It may be down, need you to sign in again, or not allow this address. This page keeps trying.";
     default: return undefined;
   }
 }
@@ -187,14 +191,23 @@ function DoubtfulCancel({ desk, turn }: { desk: VoiceDesk; turn: NonNullable<Des
   );
 }
 
-function Talk({ desk, state, readiness }: { desk: VoiceDesk; state: DeskState; readiness?: Readiness }) {
-  const microphone = desk.microphoneProblem();
+// What keeps the user from talking, if anything does.
+function blockage(desk: VoiceDesk, state: DeskState, readiness?: Readiness) {
   const closure = closed(state);
-  const blocked = closure ? closures[closure] : (microphone ? microphoneHelp[microphone] : state.voice === "open" ? undefined : unavailable(readiness));
+  if (closure) return closures[closure];
+  const voice = state.voice === "open" ? undefined : unavailable(readiness);
+  if (state.cutOff) return `Can’t reach Slop-bot${voice ? " or Slop Voice" : ""}. The agent goes on with its work, and this page keeps trying.`;
+  const microphone = desk.microphoneProblem();
+  if (microphone) return microphoneHelp[microphone];
+  return voice && (state.voice === "lost" ? "The connection to Slop Voice was lost. " : "") + voice;
+}
+
+function Talk({ desk, state, readiness }: { desk: VoiceDesk; state: DeskState; readiness?: Readiness }) {
+  const blocked = blockage(desk, state, readiness);
   if (blocked) {
     return (
       <div className="voice-blocked">
-        <output>{state.voice === "lost" && !closure && "The connection to Slop Voice was lost. "}{blocked}</output>
+        <output>{blocked}</output>
         {state.notice && <p>{state.notice}</p>}
         <TextChat chat={state.chat!.id} />
       </div>
@@ -317,14 +330,15 @@ function busy({ transcribing, command, question, doubtfulCancel, seeking, sendin
 
 // The one thing that matters most now.
 function doing(state: DeskState) {
-  const { talk, speaking, reading, voice, chat, hands } = state;
+  const { talk, speaking, reading, voice, recovered, chat, hands } = state;
   if (hands?.muted) return doingMuted(state);
   if (talk === "listening") return hands ? doingHandsFree(state) : "Listening";
   if (talk === "opening") return "Starting the microphone. Wait for “Listening”.";
   const doingNow = busy(state);
   if (doingNow) return doingNow;
   if (speaking) return reading ? "Reading the reply aloud. The microphone is off." : "Speaking. The microphone is off.";
-  if (voice === "lost") return "The connection to Slop Voice was lost. Hold the button to connect again.";
+  if (voice === "lost") return "The connection to Slop Voice was lost. Reconnecting…";
+  if (recovered) return "Connected again. The microphone is off until you turn it on.";
   if (chat!.working) return "The agent is working. The microphone is off.";
   return "The microphone is off.";
 }

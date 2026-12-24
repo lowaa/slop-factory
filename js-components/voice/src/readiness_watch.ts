@@ -1,6 +1,9 @@
+import { Backoff } from "./backoff.ts";
+import { onReturn } from "./page_return.ts";
 import type { Readiness, VoiceTransport } from "./transport.ts";
 
-const RETRY_MS = 10_000;
+// While models load: soon enough, and the server is there to be asked.
+const LOADING_MS = 5_000;
 
 // ReadinessWatch knows whether voice can be used, for as long as anyone asks.
 // While it can't, it asks again now and then, so that voice appears by itself
@@ -11,6 +14,8 @@ export class ReadinessWatch {
   #readiness: Readiness | undefined;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #asking: AbortController | undefined;
+  #returned: (() => void) | undefined;
+  readonly #backoff = new Backoff();
 
   constructor(transport: Pick<VoiceTransport, "readiness">) {
     this.#transport = transport;
@@ -37,23 +42,18 @@ export class ReadinessWatch {
   };
 
   #start() {
-    globalThis.addEventListener("focus", this.recheck);
-    globalThis.addEventListener("online", this.recheck);
-    document.addEventListener("visibilitychange", this.#shown);
+    this.#returned = onReturn(() => {
+      this.#backoff.reset();
+      this.recheck();
+    });
     this.recheck();
   }
 
   #stop() {
-    globalThis.removeEventListener("focus", this.recheck);
-    globalThis.removeEventListener("online", this.recheck);
-    document.removeEventListener("visibilitychange", this.#shown);
+    this.#returned?.();
     clearTimeout(this.#timer);
     this.#asking?.abort();
   }
-
-  readonly #shown = () => {
-    if (document.visibilityState === "visible") this.recheck();
-  };
 
   async #ask() {
     const asking = new AbortController();
@@ -67,7 +67,8 @@ export class ReadinessWatch {
     }
     if (asking.signal.aborted) return;
     this.#readiness = answer;
-    if (answer.status !== "ready") this.#timer = setTimeout(this.#again, RETRY_MS);
+    if (answer.status === "ready" || answer.status === "not_ready") this.#backoff.reset();
+    if (answer.status !== "ready") this.#timer = setTimeout(this.#again, answer.status === "not_ready" ? LOADING_MS : this.#backoff.next());
     for (const listener of this.#listeners) listener();
   }
 
