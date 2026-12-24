@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/mergeguard"
 )
@@ -24,4 +25,16 @@ func TestParsePR(t *testing.T) {
 		_, ok := mergeguard.ParsePR(raw)
 		assert.False(t, ok, raw)
 	}
+}
+
+// With no git to ask (an offline hook that found none), a merge that names
+// its pull request by number has no project to hold it to.
+func TestATargetWithNoGitToAsk(t *testing.T) {
+	t.Parallel()
+	f := mergeguard.NewClassifier(nil).Command(t.Context(), "/wt", "gh pr merge 3")
+	require.NotNil(t, f)
+	require.NotNil(t, f.Target)
+	assert.Contains(t, f.Target.Unknown, "no origin to tell it by")
+	f = mergeguard.NewClassifier(nil).Command(t.Context(), "/wt", "gh pr merge https://github.com/o/app/pull/3")
+	assert.Equal(t, "https://github.com/o/app/pull/3", f.Target.URL, "a URL needs none")
 }

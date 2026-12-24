@@ -45,7 +45,7 @@ func (s *scan) prTarget(args []word, repo *word) *Target {
 		if unknown != "" {
 			return &Target{Unknown: unknown}
 		}
-		out, err := s.c.git.Run(s.ctx, s.dir, "symbolic-ref", "--quiet", "--short", "HEAD")
+		out, err := s.gitHere("symbolic-ref", "--quiet", "--short", "HEAD")
 		branch := strings.TrimSpace(out)
 		if err != nil || branch == "" {
 			return &Target{Unknown: "it merges the pull request of the branch the command is on, and it is on none"}
@@ -65,6 +65,16 @@ func (s *scan) prTarget(args []word, repo *word) *Target {
 		return &Target{Project: project, Number: n}
 	}
 	return &Target{Project: project, Branch: a.val}
+}
+
+// gitHere runs a read-only git query in the command's directory, as
+// pushCheck.git does: with no git, or no absolute directory, there is
+// nothing safe to ask.
+func (s *scan) gitHere(args ...string) (string, error) {
+	if s.c.git == nil || !strings.HasPrefix(s.dir, "/") {
+		return "", errNoRepo
+	}
+	return s.c.git.Run(s.ctx, s.dir, args...)
 }
 
 // repoOption is the value of a -R/--repo among args, nil when there is none.
@@ -93,7 +103,7 @@ func (s *scan) project(repo *word) (project, unknown string) {
 	if s.dirUnknown {
 		return "", "it merges in the repository the command is in, which a computed cd hides"
 	}
-	out, err := s.c.git.Run(s.ctx, s.dir, "remote", "get-url", "origin")
+	out, err := s.gitHere("remote", "get-url", "origin")
 	if err != nil {
 		return "", "it merges in the repository the command is in, which has no origin to tell it by"
 	}
