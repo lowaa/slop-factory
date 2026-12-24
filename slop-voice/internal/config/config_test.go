@@ -231,3 +231,11 @@ func TestDefaultPath(t *testing.T) {
 	named := map[string]string{config.PathVariable: "/etc/voice.yaml", "XDG_CONFIG_HOME": "/x"}
 	assert.Equal(t, "/etc/voice.yaml", config.DefaultPath(func(name string) (string, bool) { v, ok := named[name]; return v, ok }, "/home/me"))
 }
+
+func TestEnginesDir(t *testing.T) {
+	t.Parallel()
+	xdg := func(string) (string, bool) { return "/x", true }
+	none := func(string) (string, bool) { return "", false }
+	assert.Equal(t, "/x/slop-voice/engines", config.EnginesDir(xdg, "/home/me"))
+	assert.Equal(t, "/home/me/.local/share/slop-voice/engines", config.EnginesDir(none, "/home/me"))
+}

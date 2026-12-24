@@ -1,7 +1,9 @@
 # Statement coverage: <package> <percent>, then the total. Written by
 # quality.sh; see dev-tools/quality/README.md.
 ./cmd/slop-voice 87.5
+./cmd/slop-voice-onnx 85.7
 ./cmd/slop-voice-test 94.1
+./internal/child 91.7
 ./internal/cli 98.9
 ./internal/config 99.3
 ./internal/content 99.1
@@ -12,6 +14,8 @@
 ./internal/models 94.2
 ./internal/modeltest 100.0
 ./internal/netguard 100.0
+./internal/onnx 95.5
+./internal/onnxhost 100.0
 ./internal/openaiapi 96.2
 ./internal/openaispeech 94.0
 ./internal/pihome 83.3
