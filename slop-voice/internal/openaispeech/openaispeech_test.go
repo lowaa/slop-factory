@@ -216,21 +216,24 @@ func TestSlowListenersArentATimeout(t *testing.T) {
 	t.Parallel()
 	s := speechtest.New(t)
 	s.Audio = make([]byte, 64<<10)
+	// The stub has to answer within it, however busy the machine is.
+	const timeout = 500 * time.Millisecond
 	waited := false
 	out := sinkFunc(func(ctx context.Context) error {
 		if waited {
 			return nil
 		}
 		waited = true
-		// Longer than the provider's timeout, which must not be running.
+		// Past the provider's timeout, which must not be running.
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(200 * time.Millisecond):
+		case <-time.After(timeout + 100*time.Millisecond):
 			return nil
 		}
 	})
-	require.NoError(t, synthesiser(t, s, quick).Synthesise(t.Context(), &provider.Speech{}, out))
+	require.NoError(t, synthesiser(t, s, func(c *config.Config) { c.Synthesis["say"].Timeout = timeout }).
+		Synthesise(t.Context(), &provider.Speech{}, out))
 }
 
 type sinkFunc func(context.Context) error
