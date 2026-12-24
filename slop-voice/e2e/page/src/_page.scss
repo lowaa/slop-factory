@@ -29,9 +29,22 @@ h2 {
   font-weight: 600;
 }
 
+#listening {
+  padding: 0.75rem;
+  border: 2px solid currentcolor;
+  font-size: var(--text-title);
+  font-weight: 700;
+
+  &[data-on="true"] {
+    background: var(--color-live);
+    color: var(--color-on-live);
+  }
+}
+
 #microphone-note {
   border-left: 4px solid var(--color-notice);
   padding-left: 0.75rem;
+  font-size: var(--text-title);
 }
 
 .row {
@@ -41,7 +54,8 @@ h2 {
   gap: 0.75rem;
 }
 
-button {
+button,
+select {
   min-height: 3rem;
   font: inherit;
 }

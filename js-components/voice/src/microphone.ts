@@ -49,6 +49,10 @@ export type MicrophoneOptions = {
   onAudio: (samples: Int16Array) => void;
   // The browser or the system took the microphone away.
   onLost?: () => void;
+  // Evens out how loud the user is. Off unless asked for: a desktop browser
+  // does it by moving the system's own input level, turns it down as a reply
+  // is played, when the user must be heard over it, and leaves it there.
+  autoGainControl?: boolean;
 };
 
 // Microphone is held from open to release, whatever else comes and goes.
@@ -64,7 +68,7 @@ export class Microphone {
     let stream: MediaStream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({
-        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: options.autoGainControl ?? false },
       });
     } catch (err) {
       throw new MicrophoneError(problemOf(err));
@@ -105,8 +109,8 @@ export class Microphone {
 
   // What the browser really applied: it may ignore what was asked for.
   get processing() {
-    const { echoCancellation, noiseSuppression } = this.#stream.getAudioTracks()[0].getSettings();
-    return { echoCancellation: Boolean(echoCancellation), noiseSuppression: Boolean(noiseSuppression) };
+    const { echoCancellation, noiseSuppression, autoGainControl } = this.#stream.getAudioTracks()[0].getSettings();
+    return { echoCancellation: Boolean(echoCancellation), noiseSuppression: Boolean(noiseSuppression), autoGainControl: Boolean(autoGainControl) };
   }
 
   release() {

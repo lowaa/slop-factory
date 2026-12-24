@@ -2,11 +2,11 @@ import { LevelMeter } from "./level.ts";
 import { Microphone, MicrophoneError, type MicrophoneOptions, type MicrophoneProblem } from "./microphone.ts";
 import type { VoiceSession } from "./session.ts";
 
-// opening: held, and nothing is recorded yet. listening: what is said now is
+// opening: nothing is recorded yet. listening: what is said now is
 // being recorded and sent to Slop Voice.
 export type TalkState = "off" | "opening" | "listening";
 
-export type PushToTalkOptions = {
+export type TalkOptions = {
   onState: (state: TalkState) => void;
   // How loud it is, from 0 to 1, while listening.
   onLevel?: (level: number) => void;
@@ -18,15 +18,16 @@ export type PushToTalkOptions = {
 
 type Hold = { session?: VoiceSession; mic?: Pick<Microphone, "release"> };
 
-// PushToTalk has the microphone only while its button is held. The button
-// itself, and what else ends a hold, are the page's.
-export class PushToTalk {
-  readonly #options: PushToTalkOptions;
+// Talk has the microphone for as long as the page holds it open: while a
+// button is held, or for a hands-free conversation until it is muted. What
+// opens it, and what else ends a hold, are the page's.
+export class Talk {
+  readonly #options: TalkOptions;
   readonly #meter: LevelMeter;
   #state: TalkState = "off";
   #hold: Hold | undefined;
 
-  constructor(options: PushToTalkOptions) {
+  constructor(options: TalkOptions) {
     this.#options = options;
     this.#meter = new LevelMeter(level => options.onLevel?.(level));
   }
@@ -35,9 +36,9 @@ export class PushToTalk {
     return this.#state;
   }
 
-  // press opens the microphone, so call it from the handler of the press.
+  // open asks for the microphone, so call it from the handler of a press.
   // session may still be opening: nothing said before then is recorded.
-  press(session: Promise<VoiceSession>) {
+  open(session: Promise<VoiceSession>) {
     if (this.#hold) return;
     const hold: Hold = {};
     this.#hold = hold;
@@ -50,9 +51,9 @@ export class PushToTalk {
     );
   }
 
-  // release ends the utterance and returns its number, or undefined when it
-  // came before anything was recorded.
-  release(): number | undefined {
+  // finish ends the utterance and returns its number, or undefined when
+  // nothing was recorded, or if the server decides where utterances end.
+  finish(): number | undefined {
     const hold = this.#letGo();
     return hold?.session?.endInput();
   }

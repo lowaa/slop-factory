@@ -12,7 +12,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -58,7 +60,14 @@ func fakePi(args []string) int {
 		}
 		return ""
 	}
+	var writing sync.Mutex
 	out := json.NewEncoder(os.Stdout)
+	send := func(event any) {
+		writing.Lock()
+		defer writing.Unlock()
+		_ = out.Encode(event)
+	}
+	aborted := func() {}
 	sc := bufio.NewScanner(os.Stdin)
 	for sc.Scan() {
 		var cmd command
@@ -68,42 +77,64 @@ func fakePi(args []string) int {
 		session := fakeSessionFile(flag("--session-id"))
 		switch cmd.Type {
 		case "abort":
-			_ = out.Encode(map[string]any{"type": "agent_settled", "aborted": true})
+			aborted()
+			send(map[string]any{"type": "agent_settled", "aborted": true})
 		case "get_state":
-			_ = out.Encode(map[string]any{"id": cmd.ID, "type": "response", "command": "get_state", "success": true,
+			send(map[string]any{"id": cmd.ID, "type": "response", "command": "get_state", "success": true,
 				"data": map[string]any{"sessionId": flag("--session-id"), "messageCount": fakeMessageCount(session),
 					"model": map[string]string{"provider": "p", "id": flag("--model")}}})
 		case "get_commands":
-			_ = out.Encode(map[string]any{"id": cmd.ID, "type": "response", "command": "get_commands", "success": true,
+			send(map[string]any{"id": cmd.ID, "type": "response", "command": "get_commands", "success": true,
 				"data": map[string]any{"commands": fakeCommands(args)}})
 		case "prompt":
 			if err := appendLine(session, cmd.Message); err != nil {
 				return 3
 			}
-			_ = out.Encode(map[string]any{"id": cmd.ID, "type": "response", "command": "prompt", "success": true, "data": map[string]string{"disposition": "started"}})
-			_ = out.Encode(map[string]any{"type": "agent_start"})
+			send(map[string]any{"id": cmd.ID, "type": "response", "command": "prompt", "success": true, "data": map[string]string{"disposition": "started"}})
+			send(map[string]any{"type": "agent_start"})
 			switch flag("--model") {
 			case "fixture/hold":
 				continue
+			case "fixture/progress":
+				stop := make(chan struct{})
+				aborted = sync.OnceFunc(func() { close(stop) })
+				go fakeProgress(send, stop)
+				continue
 			case "fixture/fail":
-				_ = out.Encode(map[string]any{"type": "message_end", "message": map[string]any{
+				send(map[string]any{"type": "message_end", "message": map[string]any{
 					"role": "assistant", "stopReason": "error", "errorMessage": "scripted failure",
 				}})
-				_ = out.Encode(map[string]any{"type": "agent_settled"})
+				send(map[string]any{"type": "agent_settled"})
 				continue
 			case "fixture/scroll":
 				for n := range 70 {
-					_ = out.Encode(map[string]any{"type": "tool_execution_start", "toolName": fmt.Sprintf("step-%02d", n)})
+					send(map[string]any{"type": "tool_execution_start", "toolName": fmt.Sprintf("step-%02d", n)})
 				}
 			}
-			_ = out.Encode(map[string]any{"type": "message_end", "message": map[string]any{
+			send(map[string]any{"type": "message_end", "message": map[string]any{
 				"role": "assistant", "stopReason": "stop",
 				"content": []map[string]string{{"type": "text", "text": "echo:" + cmd.Message + ":" + os.Getenv("PI_CODING_AGENT_DIR")}},
 			}})
-			_ = out.Encode(map[string]any{"type": "agent_settled", "aborted": false})
+			send(map[string]any{"type": "agent_settled", "aborted": false})
 		}
 	}
 	return 0
+}
+
+// fakeProgress says how far it has got, over and over, until stop is closed.
+func fakeProgress(send func(any), stop <-chan struct{}) {
+	tick := time.NewTicker(300 * time.Millisecond)
+	defer tick.Stop()
+	for n := 1; ; n++ {
+		send(map[string]any{"type": "message_end", "message": map[string]any{
+			"role": "assistant", "stopReason": "toolUse", "content": []map[string]string{{"type": "text", "text": fmt.Sprintf("Step %d.", n)}},
+		}})
+		select {
+		case <-tick.C:
+		case <-stop:
+			return
+		}
+	}
 }
 
 // fakeCommands are an extension's, unless args turn extensions off.
