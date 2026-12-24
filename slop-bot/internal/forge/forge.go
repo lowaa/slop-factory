@@ -72,7 +72,11 @@ type Review struct {
 
 // CheckRun is one check run on a review's head commit.
 type CheckRun struct {
-	Name       string
+	Name string
+	// ID is the run's id on the forge, when the forge gives one. A re-run
+	// of a check on the same commit is a new run with a new id, so notices
+	// dedupe by id rather than by check name alone. "" when unknown.
+	ID         string
 	Status     string
 	Conclusion string
 	URL        string

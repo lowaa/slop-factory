@@ -170,6 +170,7 @@ type checkRunsPage struct {
 }
 
 type checkRun struct {
+	ID         int64  `json:"id"`
 	Name       string `json:"name"`
 	Status     string `json:"status"`
 	Conclusion string `json:"conclusion"`
@@ -240,13 +241,17 @@ func (g *GitHub) headCheckRuns(ctx context.Context, p *forge.Project, head strin
 			if !strings.EqualFold(cr.HeadSHA, head) {
 				continue
 			}
-			runs = append(runs, forge.CheckRun{
+			run := forge.CheckRun{
 				Name:       cr.Name,
 				Status:     cr.Status,
 				Conclusion: cr.Conclusion,
 				URL:        cr.HTMLURL,
 				Completed:  cr.Status == "completed",
-			})
+			}
+			if cr.ID > 0 {
+				run.ID = strconv.FormatInt(cr.ID, 10)
+			}
+			runs = append(runs, run)
 		}
 		if len(res.CheckRuns) < checkPageSize || (total > 0 && received >= total) {
 			break

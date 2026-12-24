@@ -50,6 +50,10 @@ type Event struct {
 	PRNumber    string // same value as Number when the event is on a pull request
 	IssueNumber string // ditto; on a pull request the issue number is the PR number
 	HeadSHA     string
+	// RunID is the check run or workflow run's id, when the payload gives
+	// one: a re-run on the same commit is a new run, so notices dedupe by
+	// it rather than by check name alone.
+	RunID       string
 	Branch      string
 	BaseBranch  string
 	Merged      bool
@@ -343,6 +347,7 @@ type ghComment struct {
 }
 
 type ghCheckRun struct {
+	ID          int64         `json:"id"`
 	Name        string        `json:"name"`
 	Conclusion  string        `json:"conclusion"`
 	HeadSHA     string        `json:"head_sha"`
@@ -363,6 +368,7 @@ type ghCheckSuite struct {
 }
 
 type ghWorkflow struct {
+	ID           int64     `json:"id"`
 	Name         string    `json:"name"`
 	Conclusion   string    `json:"conclusion"`
 	HeadBranch   string    `json:"head_branch"`
@@ -526,6 +532,7 @@ func fillCheckRun(ev *Event, cr *ghCheckRun) {
 	// Action stays GitHub's own "completed"; the conclusion is the
 	// useful half of the event, so it goes in Body.
 	ev.Title = cr.Name
+	ev.RunID = numberString(cr.ID)
 	ev.Body = cr.Conclusion
 	ev.HeadSHA = cr.HeadSHA
 	ev.HTMLURL = cr.HTMLURL
@@ -548,6 +555,7 @@ func fillWorkflowRun(ev *Event, wr *ghWorkflow) {
 		return
 	}
 	ev.Title = wr.Name
+	ev.RunID = numberString(wr.ID)
 	ev.Body = wr.Conclusion
 	ev.HeadSHA = wr.HeadSHA
 	ev.Branch, ev.HeadRepo = wr.HeadBranch, repoName(wr.HeadRepo)

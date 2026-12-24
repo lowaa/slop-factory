@@ -19,13 +19,14 @@ import (
 // checkForge is a forge whose review, checks and required checks a test sets.
 type checkForge struct {
 	forge.Forge
-	rv        *forge.Review
-	runs      map[string][]forge.CheckRun
-	required  []string
-	unknown   bool
-	reviewErr error
-	reviewNil bool
-	checksErr error
+	rv          *forge.Review
+	runs        map[string][]forge.CheckRun
+	required    []string
+	unknown     bool
+	reviewErr   error
+	reviewNil   bool
+	checksErr   error
+	requiredErr error
 }
 
 func (c *checkForge) Resolve(string, *forge.Setting) (forge.Forge, *forge.Project, error) {
@@ -51,6 +52,9 @@ func (c *checkForge) Checks(_ context.Context, _ *forge.Project, rv *forge.Revie
 }
 
 func (c *checkForge) RequiredChecks(context.Context, *forge.Project, string) ([]string, bool, error) {
+	if c.requiredErr != nil {
+		return nil, false, c.requiredErr
+	}
 	return c.required, !c.unknown, nil
 }
 
@@ -77,7 +81,7 @@ func newCheckDaemon(t *testing.T) (*forgeDaemon, *checkForge, *paths.Paths) {
 	cf := &checkForge{
 		rv: &forge.Review{URL: pull12, Number: 12, State: forge.StateOpen, Branch: "b", Head: "h1", Base: "main", Project: "owner/app"},
 		runs: map[string][]forge.CheckRun{
-			"h1": {{Name: "ci-ok", Status: "completed", Conclusion: "failure", Completed: true, URL: "https://github.com/owner/app/runs/1"}},
+			"h1": {{Name: "ci-ok", ID: "1", Status: "completed", Conclusion: "failure", Completed: true, URL: "https://github.com/owner/app/runs/1"}},
 		},
 		required: []string{"ci-ok"},
 	}
@@ -115,7 +119,7 @@ func newCheckFixture(t *testing.T, mutate func(*tickets.Workflow)) (*forgeDaemon
 func checkEvent(action, title, body, head string) *githubhook.Event {
 	return &githubhook.Event{
 		Kind: "check_run", Action: action, Repo: "owner/app", HeadRepo: "owner/app", Branch: "b",
-		PRNumber: "12", Actor: "github-actions", Title: title, Body: body, HeadSHA: head,
+		PRNumber: "12", Actor: "github-actions", Title: title, Body: body, HeadSHA: head, RunID: "1",
 		HTMLURL: "https://github.com/owner/app/runs/1",
 	}
 }
@@ -123,7 +127,7 @@ func checkEvent(action, title, body, head string) *githubhook.Event {
 func workflowEvent(action, title, body, head string) *githubhook.Event {
 	return &githubhook.Event{
 		Kind: "workflow_run", Action: action, Repo: "owner/app", HeadRepo: "owner/app", Branch: "b",
-		Actor: "github-actions", Title: title, Body: body, HeadSHA: head,
+		Actor: "github-actions", Title: title, Body: body, HeadSHA: head, RunID: "1",
 		HTMLURL: "https://github.com/owner/app/actions/runs/1",
 	}
 }
@@ -290,7 +294,7 @@ func TestAFailedCheckNoticeDoesNotAnswerAnOpenAsk(t *testing.T) {
 	assert.Len(t, asks, 1)
 }
 
-func TestAFailedCheckEventNeedsMatchingRequiredChecksAndCleanLookup(t *testing.T) {
+func TestAFailedCheckEventDoesNotBorrowAnotherChecksFailure(t *testing.T) {
 	f, cf, task, p := newCheckFixture(t, nil)
 	liveAgent(t, f.Daemon, p, string(task))
 	cf.runs["h1"] = []forge.CheckRun{
@@ -301,26 +305,82 @@ func TestAFailedCheckEventNeedsMatchingRequiredChecksAndCleanLookup(t *testing.T
 	f.dispatchGitHub(t.Context(), checkEvent("completed", "macos", "failure", "h1"))
 	assert.Empty(t, messagesTo(t, f.Daemon, state.AgentParty("a1")))
 
-	// Required checks unknown, missing reviews and forge errors notify nobody.
-	cf.required = nil
-	cf.unknown = true
-	f.dispatchGitHub(t.Context(), checkEvent("completed", "ci-ok", "failure", "h1"))
-	cf.unknown = false
-	cf.required = []string{"ci-ok"}
-	cf.reviewErr = assert.AnError
-	f.dispatchGitHub(t.Context(), checkEvent("completed", "ci-ok", "failure", "h1"))
-	cf.reviewErr = nil
-	cf.reviewNil = true
-	f.dispatchGitHub(t.Context(), checkEvent("completed", "ci-ok", "failure", "h1"))
-	cf.reviewNil = false
-	cf.checksErr = assert.AnError
-	f.dispatchGitHub(t.Context(), checkEvent("completed", "ci-ok", "failure", "h1"))
-	cf.checksErr = nil
-	assert.Empty(t, messagesTo(t, f.Daemon, state.AgentParty("a1")))
-
 	// Direct helpers skip no review and reject a notice with no PR URL.
-	assert.Nil(t, failedRequiredRuns(nil))
-	require.Error(t, f.Daemon.noticeFailedCheck(t.Context(), task, "", "h1", forge.CheckRun{Name: "ci-ok"}))
+	assert.Nil(t, failedRuns(nil))
+	require.Error(t, f.Daemon.noticeFailedCheck(t.Context(), task, "", "h1", forge.CheckRun{Name: "ci-ok"}, true))
+}
+
+func TestAFailedCheckWithNoRequiredListNotifiesEveryFailedCheck(t *testing.T) {
+	f, cf, task, p := newCheckFixture(t, nil)
+	liveAgent(t, f.Daemon, p, string(task))
+	// No required list anywhere: the forge has none configured and the repo
+	// config sets none.
+	cf.required, cf.unknown = nil, true
+	cf.runs["h1"] = []forge.CheckRun{
+		{Name: "ci-ok", ID: "1", Status: "completed", Conclusion: "failure", Completed: true},
+		{Name: "macos", ID: "2", Status: "completed", Conclusion: "failure", Completed: true},
+	}
+	f.dispatchGitHub(t.Context(), checkEvent("completed", "macos", "failure", "h1"))
+	msgs := messagesTo(t, f.Daemon, state.AgentParty("a1"))
+	require.Len(t, msgs, 1)
+	assert.Contains(t, msgs[0].Body, "macos")
+	assert.Contains(t, msgs[0].Body, "Whether this check is required is unknown")
+}
+
+func TestAFailedCheckWithUnreadableRequiredListNotifies(t *testing.T) {
+	f, cf, task, p := newCheckFixture(t, nil)
+	liveAgent(t, f.Daemon, p, string(task))
+	cf.requiredErr = assert.AnError
+	f.dispatchGitHub(t.Context(), checkEvent("completed", "ci-ok", "failure", "h1"))
+	msgs := messagesTo(t, f.Daemon, state.AgentParty("a1"))
+	require.Len(t, msgs, 1)
+	assert.Contains(t, msgs[0].Body, "Whether this check is required is unknown")
+}
+
+func TestAFailedCheckReadErrorsStillNotifyFromTheEvent(t *testing.T) {
+	t.Run("reading the PR fails", func(t *testing.T) {
+		f, cf, task, p := newCheckFixture(t, nil)
+		liveAgent(t, f.Daemon, p, string(task))
+		cf.reviewErr = assert.AnError
+		f.dispatchGitHub(t.Context(), checkEvent("completed", "ci-ok", "failure", "h1"))
+		msgs := messagesTo(t, f.Daemon, state.AgentParty("a1"))
+		require.Len(t, msgs, 1)
+		assert.Contains(t, msgs[0].Body, "ci-ok")
+		assert.Contains(t, msgs[0].Body, "Whether this check is required is unknown")
+	})
+	t.Run("reading the checks fails", func(t *testing.T) {
+		f, cf, task, p := newCheckFixture(t, nil)
+		liveAgent(t, f.Daemon, p, string(task))
+		cf.checksErr = assert.AnError
+		f.dispatchGitHub(t.Context(), checkEvent("completed", "ci-ok", "failure", "h1"))
+		assert.Len(t, messagesTo(t, f.Daemon, state.AgentParty("a1")), 1)
+	})
+	t.Run("a missing review notifies nobody", func(t *testing.T) {
+		f, cf, task, p := newCheckFixture(t, nil)
+		liveAgent(t, f.Daemon, p, string(task))
+		cf.reviewNil = true
+		f.dispatchGitHub(t.Context(), checkEvent("completed", "ci-ok", "failure", "h1"))
+		assert.Empty(t, messagesTo(t, f.Daemon, state.AgentParty("a1")))
+	})
+	t.Run("a failed read on a stale commit stays quiet", func(t *testing.T) {
+		f, cf, task, p := newCheckFixture(t, nil)
+		liveAgent(t, f.Daemon, p, string(task))
+		cf.reviewErr = assert.AnError
+		f.dispatchGitHub(t.Context(), checkEvent("completed", "ci-ok", "failure", "h2"))
+		assert.Empty(t, messagesTo(t, f.Daemon, state.AgentParty("a1")))
+	})
+}
+
+func TestASecondFailureOnTheSameCommitNotifiesAgain(t *testing.T) {
+	f, cf, task, p := newCheckFixture(t, nil)
+	liveAgent(t, f.Daemon, p, string(task))
+	f.dispatchGitHub(t.Context(), checkEvent("completed", "ci-ok", "failure", "h1"))
+	f.dispatchGitHub(t.Context(), checkEvent("completed", "ci-ok", "failure", "h1"))
+	assert.Len(t, messagesTo(t, f.Daemon, state.AgentParty("a1")), 1, "the same run notifies once")
+	// A re-run of the check on the same commit is a new run.
+	cf.runs["h1"][0].ID = "2"
+	f.dispatchGitHub(t.Context(), checkEvent("completed", "ci-ok", "failure", "h1"))
+	assert.Len(t, messagesTo(t, f.Daemon, state.AgentParty("a1")), 2, "a second run failing notifies again")
 }
 
 func TestAnUnverifiedReviewDoesNotGetAFailedCheckNotice(t *testing.T) {

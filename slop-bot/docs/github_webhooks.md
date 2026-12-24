@@ -100,10 +100,16 @@ An event about a ticket's issue or pull request reaches the ticket's live
 agent as a notice from slop-bot, marked untrusted. It never counts as the
 user's message: it answers no question the agent asked and approves no merge,
 even when the user wrote it. Answer agents and approve merges in slop-bot.
-A failed required check notice is never dropped: if the ticket's agent has
-ended it goes to the epic's live lead for a task, and if no lead is live it
-goes to the user's inbox. The fallback path is logged, and the notice still
-answers no question and leaves approval alone (a new push clears approval).
+A failed check notice is never dropped: if the ticket's agent has ended it
+goes to the epic's live lead for a task, and if no lead is live it goes to
+the user's inbox. The fallback path is logged, and the notice still answers
+no question and leaves approval alone (a new push clears approval). Only
+finished runs on the PR's current head notify, once per run (keyed by run
+id, so a re-run failing again on the same commit notifies again), and only
+required checks when a required-checks list is set; with no list set, or
+the list unreadable, every finished failed check notifies and says
+required-ness is unknown. If the forge's reads fail, the plain notice is
+sent from the event itself instead of dropping the failure.
 
 - **Whose words are passed on:** going by the author of the text (the
   comment, review, issue or pull request), never the event's sender. Without

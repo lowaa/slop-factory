@@ -27,6 +27,7 @@ func TestChecks(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, []forge.CheckRun{finished}, got.Runs)
 		assert.Equal(t, []string{"ci"}, got.Required)
+		assert.True(t, got.RequiredSet)
 		assert.False(t, got.RequiredUnknown)
 		assert.Equal(t, []string{"abc123"}, ff.checksAsked)
 		assert.Equal(t, []string{"main"}, ff.requiredAsked)
@@ -40,6 +41,7 @@ func TestChecks(t *testing.T) {
 		got, err := f.svc.Checks(ctx, "app", review)
 		require.NoError(t, err)
 		assert.Equal(t, []string{"build", "unit"}, got.Required)
+		assert.True(t, got.RequiredSet)
 		assert.Equal(t, []string{"abc123"}, ff.checksAsked)
 	})
 
@@ -50,6 +52,18 @@ func TestChecks(t *testing.T) {
 		got, err := f.svc.Checks(ctx, "app", review)
 		require.NoError(t, err)
 		assert.Empty(t, got.Required)
+		assert.False(t, got.RequiredSet, "no list anywhere is not a set list")
+	})
+
+	t.Run("a set-but-empty required list is set", func(t *testing.T) {
+		t.Parallel()
+		ff := &fakeForge{checks: []forge.CheckRun{finished}, required: nil, requiredConfigured: true}
+		f := newFixture(t, ff)
+		got, err := f.svc.Checks(ctx, "app", review)
+		require.NoError(t, err)
+		assert.Empty(t, got.Required)
+		assert.True(t, got.RequiredSet)
+		assert.False(t, got.RequiredUnknown)
 	})
 
 	t.Run("required list failure keeps finished runs and marks required unknown", func(t *testing.T) {
@@ -64,6 +78,7 @@ func TestChecks(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, []forge.CheckRun{finished}, got.Runs)
 		assert.Nil(t, got.Required)
+		assert.False(t, got.RequiredSet)
 		assert.True(t, got.RequiredUnknown)
 		assert.EqualError(t, got.RequiredErr, "gh api required checks: HTTP 502")
 	})
