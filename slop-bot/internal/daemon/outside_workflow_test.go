@@ -449,7 +449,7 @@ func TestOldDatabasesMigrateWhenStartIsNotRefused(t *testing.T) {
 			seedOldDatabases(t, p, tc.stage)
 			stop := run(t, newDaemonWithConfig(t, p, []byte(tc.cfg)), p)
 			require.NoError(t, stop())
-			assertSchemaVersion(t, p.StateDB(), 38)
+			assertSchemaVersion(t, p.StateDB(), 39)
 			assertSchemaVersion(t, p.TicketsDB(), 13)
 		})
 	}
