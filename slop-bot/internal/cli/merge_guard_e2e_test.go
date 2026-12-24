@@ -65,8 +65,7 @@ func TestTheMergeGuardRefusesUntilTheUserAuthorises(t *testing.T) {
 	told, err := s.Expect(e.ctx(), fake.RepUser)
 	require.NoError(t, err)
 	assert.Contains(t, told.Text, "authorised to merge")
-	assert.Empty(t, e.preTool(s, "gh pr merge 12 --squash"), "authorised, the merge runs")
-	assert.Empty(t, e.preTool(s, "git push origin HEAD:main"))
+	assert.Empty(t, e.preTool(s, "git push origin HEAD:main"), "authorised, the merge runs")
 
 	e.h.ok(t, "tell", agent, "--merge", "CI is green")
 	told, err = s.Expect(e.ctx(), fake.RepUser)
@@ -93,7 +92,7 @@ func TestABareMergeTellAuthorises(t *testing.T) {
 	e.h.ok(t, "tell", tk.ID, "Merge.")
 	_, err = s.Expect(e.ctx(), fake.RepUser)
 	require.NoError(t, err)
-	assert.Empty(t, e.preTool(s, "gh pr merge"))
+	assert.Empty(t, e.preTool(s, "git push origin HEAD:main"))
 }
 
 func TestMergeAsAnAnswerIsntAGoAhead(t *testing.T) {
@@ -116,7 +115,7 @@ func TestTheMergeGuardLetsAnAutoMergeTicketMerge(t *testing.T) {
 	t.Parallel()
 	e := newE2E(t)
 	s, _ := e.started("--auto-merge")
-	assert.Empty(t, e.preTool(s, "gh pr merge 3"))
+	assert.Empty(t, e.preTool(s, "git push origin HEAD:main"))
 }
 
 func TestTheMergeGuardFailsSafeWithoutTheDaemon(t *testing.T) {

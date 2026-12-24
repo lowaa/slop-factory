@@ -106,21 +106,23 @@ func (g *Guard) Check(ctx context.Context, p ident.Principal, call *harness.Call
 			"the work may be someone else's now. Don't merge or push it some other way, and don't ask to: end your turn. "+
 			"slop-bot carries on with you if the ticket is assigned to %s again.", f.Detail, why, user))
 	}
+	// The go-ahead first: an agent that has none is told to ask for one,
+	// whichever pull request it tried.
+	var grant *state.MergeGrant
+	if !t.AutoMerge {
+		var err error
+		if grant, err = g.opts.Grants.Lookup(ctx, t.ID); err != nil {
+			return deny(fmt.Sprintf("slop-bot couldn't read whether the user authorised it (%v)", err))
+		}
+		if grant == nil {
+			return deny(fmt.Sprintf("ticket %s has no AutoMerge, and the user hasn't authorised a merge", t.ID))
+		}
+	}
 	pr, why := g.target(ctx, t.ID, f)
 	if why != "" {
 		return refuse(why, prRefusal(f, why))
 	}
-	if t.AutoMerge {
-		return &Verdict{Allow: true, Finding: f}
-	}
-	grant, err := g.opts.Grants.Lookup(ctx, t.ID)
-	if err != nil {
-		return deny(fmt.Sprintf("slop-bot couldn't read whether the user authorised it (%v)", err))
-	}
-	if grant == nil {
-		return deny(fmt.Sprintf("ticket %s has no AutoMerge, and the user hasn't authorised a merge", t.ID))
-	}
-	if pr != "" && grant.Named && !namesPR(grant.PRs, pr) {
+	if grant != nil && pr != "" && grant.Named && !namesPR(grant.PRs, pr) {
 		return deny(fmt.Sprintf("the user's go-ahead for ticket %s isn't for %s (it was for %s)", t.ID, pr, prsText(grant.PRs)))
 	}
 	return &Verdict{Allow: true, Finding: f}

@@ -13,6 +13,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
 // started is a daemon with one open ticket and a live agent on it, recorded
@@ -216,20 +217,27 @@ func TestThePreToolRouteRefusesTheMergeOfATicketNoLongerTheUsers(t *testing.T) {
 	tk, err := control.Call(ctx, user, api.CreateTicketRoute, &api.NewTicket{Title: "t", Status: "open", AutoMerge: &auto})
 	require.NoError(t, err)
 	agent := liveAgent(t, d, p, tk.ID)
+	const own, unproven = "https://github.com/o/app/pull/12", "https://github.com/o/lib/pull/12"
+	require.NoError(t, d.state.Reviews.Put(ctx, &state.Review{Ticket: ident.TicketID(tk.ID), Repo: "app", URL: own, Number: 12, State: "open", Verified: true}))
+	require.NoError(t, d.state.Reviews.Put(ctx, &state.Review{Ticket: ident.TicketID(tk.ID), Repo: "lib", URL: unproven, Number: 12, State: "open"}))
 	assign := func(who string) {
 		t.Helper()
 		_, err := control.Call(ctx, user, api.AssignRoute, &api.Assign{Assignee: who}, control.Params(tk.ID))
 		require.NoError(t, err)
 	}
-	merge := func() *api.PreToolVerdict {
+	mergeOf := func(url string) *api.PreToolVerdict {
 		t.Helper()
-		v, err := control.Call(ctx, agent, api.PreToolRoute, &api.PreTool{Tool: "Bash", Command: "gh pr merge 12", Cwd: "/"})
+		v, err := control.Call(ctx, agent, api.PreToolRoute, &api.PreTool{Tool: "Bash", Command: "gh pr merge " + url, Cwd: "/"})
 		require.NoError(t, err)
 		return v
 	}
+	merge := func() *api.PreToolVerdict { return mergeOf(own) }
 
 	assign("me")
 	assert.True(t, merge().Allow, "the user's AutoMerge ticket merges")
+	v := mergeOf(unproven)
+	assert.False(t, v.Allow, "a link that may be another slop-bot's ticket's PR isn't merged")
+	assert.Contains(t, v.Reason, "isn't a pull request slop-bot links to ticket "+tk.ID)
 	for _, who := range []string{"", "grace"} {
 		assign(who)
 		v := merge()
