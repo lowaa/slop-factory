@@ -185,3 +185,11 @@ func TestAMergeInstructionNamesTheApprovedCommit(t *testing.T) {
 	assert.Contains(t, body, "gh pr merge https://pr/1 --match-head-commit h1")
 	assert.Contains(t, briefing.RoleBrief(briefing.RoleLead, "slop-bot", "1", ""), "--match-head-commit")
 }
+
+func TestDecideMessageIsEmptyWithoutATicketOrAKnownAction(t *testing.T) {
+	t.Parallel()
+	wf := &tickets.Workflow{Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic}}
+	assert.Nil(t, decideMessage("approve", "", nil, wf))
+	assert.Nil(t, decideMessage("approve", "", &tickets.Ticket{ID: "1"}, nil))
+	assert.Nil(t, decideMessage("something-else", "", &tickets.Ticket{ID: "1"}, wf))
+}
