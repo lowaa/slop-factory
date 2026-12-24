@@ -12,6 +12,7 @@
 ./internal/api/wire 95.5
 ./internal/artifact 91.1
 ./internal/attention 94.9
+./internal/branchnames 100.0
 ./internal/briefing 88.6
 ./internal/cli 83.4
 ./internal/config 98.1
