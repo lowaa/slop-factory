@@ -244,9 +244,91 @@ func (m *Manager) NoticeComment(ctx context.Context, from ident.Principal, id id
 		}
 	}
 	msg := fmt.Sprintf("The user commented on ticket %s:\n\n%s\n\nReply on the ticket with `%s ticket comment %s \"...\"` (do not answer by telling user; that only lands in their inbox).", id, text, m.opts.CLI, id)
+	if m.commentOpensAbandonedReview(ctx, from, id, msg) {
+		return
+	}
 	if err := m.notifyTicketOwner(ctx, ticketNoticeReq{from: from, id: id, msg: msg, reopen: true, answers: true}); err != nil {
 		m.opts.Logger.Warn("agents: delivering a user comment to the owner", "ticket", id, "err", err)
 	}
+}
+
+// commentOpensAbandonedReview handles a person's comment on an abandoned
+// review. It queues the comment for the last ended reviewer before opening
+// the round, so a scheduler pass landing between the open and the arm takes
+// the message over instead of starting a reviewer without it.
+func (m *Manager) commentOpensAbandonedReview(ctx context.Context, from ident.Principal, id ident.TicketID, msg string) bool {
+	if !m.isAbandonedReview(ctx, from, id) {
+		return false
+	}
+	// The ended reviewer is local on the host that ran it; another host
+	// sharing the ticket still opens the round, just with no one to arm.
+	latest := m.localEndedReviewer(ctx, id)
+	if latest != nil {
+		if err := m.enqueuePendingTell(ctx, from, latest.ID, msg); err != nil {
+			m.opts.Logger.Warn("agents: queueing a comment before opening another review", "ticket", id, "err", err)
+		}
+	}
+	if err := m.reopenAbandonedReview(ctx, from, id); err != nil {
+		m.opts.Logger.Warn("agents: opening another review round from a comment", "ticket", id, "err", err)
+		return true
+	}
+	if m.afterReviewReopen != nil {
+		m.afterReviewReopen()
+	}
+	if latest != nil {
+		m.armReviewOwner(ctx, id, latest)
+	} else {
+		m.Kick()
+	}
+	return true
+}
+
+func (m *Manager) isAbandonedReview(ctx context.Context, from ident.Principal, id ident.TicketID) bool {
+	if m.flow == nil || !from.IsUser() {
+		return false
+	}
+	wf, err := m.flow.Of(ctx, id)
+	return err == nil && wf != nil && reviewWorkflow(wf) && wf.Ctx.ReviewAbandoned
+}
+
+func (m *Manager) localEndedReviewer(ctx context.Context, id ident.TicketID) *state.Agent {
+	latest, err := m.opts.State.Agents.LatestForTicket(ctx, id)
+	if err != nil || latest == nil || latest.EndedAt == nil {
+		return nil
+	}
+	return latest
+}
+
+// armReviewOwner revives an ended reviewer unless a scheduler pass has
+// already started its successor (which took the queued comment over).
+func (m *Manager) armReviewOwner(ctx context.Context, id ident.TicketID, latest *state.Agent) {
+	if live, err := m.opts.State.Agents.LiveForTicket(ctx, id); err == nil && live != nil {
+		m.Kick()
+		return
+	}
+	dest := state.MoveTarget{Harness: latest.Harness, Model: latest.Model, Effort: latest.Effort}
+	if err := m.opts.State.Agents.ArmRevival(ctx, latest.ID, dest); err != nil {
+		m.opts.Logger.Warn("agents: reviving the reviewer after a comment", "ticket", id, "err", err)
+	}
+	m.Kick()
+}
+
+// reopenAbandonedReview lets a person's comment start another review round
+// after the previous one reached its replacement limit. The reset is a
+// workflow event so the shared row carries it to every host; agents cannot
+// trigger it.
+func (m *Manager) reopenAbandonedReview(ctx context.Context, from ident.Principal, id ident.TicketID) error {
+	if m.flow == nil || !from.IsUser() {
+		return nil
+	}
+	wf, err := m.flow.Of(ctx, id)
+	if err != nil || wf == nil || !reviewWorkflow(wf) || !wf.Ctx.ReviewAbandoned {
+		return err
+	}
+	_, err = m.flow.Change(ctx, from, id, &tickets.WorkflowChange{
+		Event: tickets.WorkflowReviewAgain{WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorUser}}},
+	})
+	return err
 }
 
 // commentAuthorisesMerge reports whether the user's comment body on ticket

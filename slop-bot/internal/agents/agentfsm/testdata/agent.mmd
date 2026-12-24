@@ -87,6 +87,7 @@ stateDiagram-v2
     Live --> Stalled : turn failed: Settle [failed] / tell the user it failed
     Live --> Idle : waiting on its ticket's blockers: Settle [blocked] / consume the declaration
     Live --> Idle : prompted for a review verdict: Settle [review prompt] / prompt the reviewer for a verdict
+    Live --> Live : reviewer ignored its verdict prompts: Settle (internal) [review exhausted] / end a reviewer that ignored its verdict prompts
     Live --> Idle : nudged: Settle [nudge] / nudge
     Live --> Stalled : stopped too many times without saying why: Settle [nudged out] / tell the user it's stalled
     Live --> Done : ended: HarnessExited [ending] / clean up

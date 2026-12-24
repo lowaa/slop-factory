@@ -174,7 +174,7 @@ func CheckWorkflowChange(ch *WorkflowChange) error {
 	if ch == nil || ch.Event == nil {
 		return fmt.Errorf("%w: a workflow change needs an event", ErrInvalid)
 	}
-	if ch.Event.Kind() < WorkflowEventStartWork || ch.Event.Kind() > WorkflowEventReviewPrompt {
+	if ch.Event.Kind() < WorkflowEventStartWork || ch.Event.Kind() > WorkflowEventReviewAgain {
 		return fmt.Errorf("%w: unknown workflow event %d", ErrInvalid, ch.Event.Kind())
 	}
 	if m := ch.Message; m != nil {

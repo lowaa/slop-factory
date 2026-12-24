@@ -352,6 +352,7 @@ func EncodeWorkflowContext(c *tickets.WorkflowCtx) *pb.WorkflowContext {
 		Approved: c.Approved, NoPrReason: c.NoPRReason, NoPr: c.NoPR,
 		MergedWithoutReview: c.MergedWithoutReview, OpenChildren: toStrings(c.OpenChildren),
 		ReviewPrompts: clampInt32(c.ReviewPrompts), ReviewPromptAgent: string(c.ReviewPromptAgent),
+		ReviewAttempts: clampInt32(c.ReviewAttempts), ReviewAbandoned: c.ReviewAbandoned,
 	}
 }
 
@@ -367,6 +368,7 @@ func DecodeWorkflowContext(c *pb.WorkflowContext) tickets.WorkflowCtx {
 		NoPR: c.GetNoPr(), MergedWithoutReview: c.GetMergedWithoutReview(),
 		OpenChildren:  fromStrings[ident.TicketID](c.GetOpenChildren()),
 		ReviewPrompts: int(c.GetReviewPrompts()), ReviewPromptAgent: ident.AgentID(c.GetReviewPromptAgent()),
+		ReviewAttempts: int(c.GetReviewAttempts()), ReviewAbandoned: c.GetReviewAbandoned(),
 	}
 }
 
@@ -402,6 +404,7 @@ func EncodeWorkflowEvent(ev tickets.WorkflowEvent) *pb.WorkflowEvent {
 		out.Pr, out.Head = e.PR, e.Head
 	case tickets.WorkflowReviewPrompt:
 		out.Agent, out.Count = string(e.Agent), clampInt32(e.Count)
+	case tickets.WorkflowReviewAbandon, tickets.WorkflowReviewAgain:
 	}
 	return out
 }
@@ -440,6 +443,10 @@ func DecodeWorkflowEvent(e *pb.WorkflowEvent) tickets.WorkflowEvent {
 		out = tickets.WorkflowAppoint{WorkflowEventBase: base, Role: tickets.Role(e.GetRole()), Agent: ident.AgentID(e.GetAgent())}
 	case tickets.WorkflowEventReviewPrompt:
 		out = tickets.WorkflowReviewPrompt{WorkflowEventBase: base, Agent: ident.AgentID(e.GetAgent()), Count: int(e.GetCount())}
+	case tickets.WorkflowEventReviewAbandon:
+		out = tickets.WorkflowReviewAbandon{WorkflowEventBase: base}
+	case tickets.WorkflowEventReviewAgain:
+		out = tickets.WorkflowReviewAgain{WorkflowEventBase: base}
 	}
 	return out
 }

@@ -22,6 +22,7 @@ var workflowTests = []test{
 	{"workflow: every lead row runs through ChangeWorkflow on a child", workflowLeadRows},
 	{"workflow: discussion refuses non-user finishing", workflowDiscussionGuard},
 	{"workflow: progress is recorded by the claim holder, repeats harmlessly and survives reopening", workflowProgress},
+	{"workflow: reviewer replacement state persists across host reads", workflowReviewReplacement},
 	{"workflow: create files the ticket and its row in one call", workflowCreateAtomic},
 }
 
@@ -937,6 +938,61 @@ func workflowProgressReopens(t *testing.T, f *fixture, id ident.TicketID) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(9), w.DeliveredMessageID)
 	assert.Equal(t, []string{"a", "b", "c", "d"}, w.AppliedEffects)
+}
+
+func workflowReviewReplacement(t *testing.T, nb NewBackend) {
+	f := newWorkflowFixture(t, nb)
+	tk := f.ticket("review replacement")
+	f.claimedAgent(tk.ID, "lead")
+	f.ensureWorkflow(tk.ID, &tickets.Workflow{
+		Stage: tickets.StageDevReady,
+		Ctx:   tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Lead: "lead"},
+	})
+	sys := func() tickets.WorkflowEventBase { return systemEvent(tickets.WorkflowEventBase{}) }
+	dev := ident.AgentPrincipal("dev", tk.ID)
+	f.mustChange(tk.ID, user, tickets.WorkflowAppoint{WorkflowEventBase: sys(), Role: tickets.RoleDev, Agent: "dev"}, "")
+	f.mustChange(tk.ID, dev, tickets.WorkflowStartWork{WorkflowEventBase: agentEvent(tickets.WorkflowEventBase{}, "dev")}, "start")
+	f.mustChange(tk.ID, dev, tickets.WorkflowSubmit{WorkflowEventBase: agentEvent(tickets.WorkflowEventBase{}, "dev"),
+		PRs: []tickets.PullRequest{{ID: "pr1", Head: "h1"}}}, "submit")
+	res := f.mustChange(tk.ID, user, tickets.WorkflowAppoint{WorkflowEventBase: sys(), Role: tickets.RoleReviewer, Agent: "rev1"}, "first reviewer")
+	assert.Equal(t, 1, res.Workflow.Ctx.ReviewAttempts)
+	rev1 := ident.AgentPrincipal("rev1", tk.ID)
+	res = f.mustChange(tk.ID, rev1, tickets.WorkflowReviewerStart{WorkflowEventBase: agentEvent(tickets.WorkflowEventBase{}, "rev1")}, "reviewing")
+	assert.Equal(t, tickets.StageReviewing, res.Workflow.Stage)
+
+	res = f.mustChange(tk.ID, user, tickets.WorkflowAppoint{WorkflowEventBase: sys(), Role: tickets.RoleReviewer, Agent: "rev2"}, "replacement")
+	assert.Equal(t, 2, res.Workflow.Ctx.ReviewAttempts)
+	// The server returns the attempt state to another host's read.
+	got, err := f.sys.GetWorkflow(f.ctx, tk.ID)
+	require.NoError(t, err)
+	assert.Equal(t, 2, got.Ctx.ReviewAttempts)
+	assert.Equal(t, ident.AgentID("rev2"), got.Ctx.Reviewer)
+	// A third reviewer is refused, already at the bound.
+	_, err = f.change(tk.ID, user, tickets.WorkflowAppoint{WorkflowEventBase: sys(), Role: tickets.RoleReviewer, Agent: "rev3"}, "")
+	require.ErrorIs(t, err, tickets.ErrWorkflowRefused)
+	res = f.mustChange(tk.ID, user, tickets.WorkflowReviewAbandon{WorkflowEventBase: sys()}, "abandon")
+	assert.True(t, res.Workflow.Ctx.ReviewAbandoned)
+	got, err = f.sys.GetWorkflow(f.ctx, tk.ID)
+	require.NoError(t, err)
+	assert.True(t, got.Ctx.ReviewAbandoned)
+	assert.Equal(t, tickets.StageReviewing, got.Stage)
+	assert.Equal(t, tickets.StatusInProgress, f.get(tk.ID).Status)
+	// A person's comment opens another round in the shared row.
+	res = f.mustChange(tk.ID, user, tickets.WorkflowReviewAgain{WorkflowEventBase: userEvent(tickets.WorkflowEventBase{})}, "comment again")
+	assert.Zero(t, res.Workflow.Ctx.ReviewAttempts)
+	assert.False(t, res.Workflow.Ctx.ReviewAbandoned)
+	got, err = f.sys.GetWorkflow(f.ctx, tk.ID)
+	require.NoError(t, err)
+	assert.Zero(t, got.Ctx.ReviewAttempts)
+	assert.False(t, got.Ctx.ReviewAbandoned)
+	// The new round can appoint a reviewer, and a verdict still clears it.
+	res = f.mustChange(tk.ID, user, tickets.WorkflowAppoint{WorkflowEventBase: sys(), Role: tickets.RoleReviewer, Agent: "rev3"}, "another reviewer")
+	assert.Equal(t, 1, res.Workflow.Ctx.ReviewAttempts)
+	res = f.mustChange(tk.ID, ident.AgentPrincipal("rev3", tk.ID), tickets.WorkflowRequestChanges{
+		WorkflowEventBase: agentEvent(tickets.WorkflowEventBase{}, "rev3"), Reason: "no",
+	}, "changes")
+	assert.Zero(t, res.Workflow.Ctx.ReviewAttempts)
+	assert.False(t, res.Workflow.Ctx.ReviewAbandoned)
 }
 
 func workflowCreateAtomic(t *testing.T, nb NewBackend) {

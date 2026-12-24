@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
@@ -677,6 +678,7 @@ func (m *Manager) eligible(ctx context.Context, rows *teamflow.Rows) (ts []*tick
 		return nil, nil
 	}
 	ts = slices.DeleteFunc(ts, func(t *tickets.Ticket) bool { return taken[t.ID] })
+	ts = slices.DeleteFunc(ts, func(t *tickets.Ticket) bool { return m.abandonExhaustedReview(ctx, rows, t) })
 	moved, err = m.moved(ctx, rows, ts, cordoned)
 	if err != nil {
 		return nil, nil
@@ -828,10 +830,19 @@ func (m *Manager) reviewNeedsAgent(ctx context.Context, rows *teamflow.Rows, t *
 	if m.flow == nil {
 		return false
 	}
-	if t.Status == tickets.StatusInProgress {
-		return m.reviewStage(ctx, rows, t)
+	if t.Status != tickets.StatusInProgress && !(moved && t.Status == tickets.StatusOpen && len(t.BlockedBy) > 0) {
+		return false
 	}
-	return moved && t.Status == tickets.StatusOpen && len(t.BlockedBy) > 0 && m.reviewStage(ctx, rows, t)
+	wf, err := m.flow.OfRows(ctx, rows, t.ID)
+	if err != nil || wf == nil || !reviewWorkflow(wf) {
+		return false
+	}
+	return !wf.Ctx.ReviewAbandoned && wf.Ctx.ReviewAttempts < tickets.ReviewAttemptLimit
+}
+
+func reviewWorkflow(wf *tickets.Workflow) bool {
+	return wf != nil && wf.Ctx.Kind == tickets.WorkflowTask && teamflow.RoleFor(wf) == teamflow.RoleReview &&
+		(wf.Stage == tickets.StageInReview || wf.Stage == tickets.StageReviewing)
 }
 
 func (m *Manager) reviewStage(ctx context.Context, rows *teamflow.Rows, t *tickets.Ticket) bool {
@@ -839,8 +850,67 @@ func (m *Manager) reviewStage(ctx context.Context, rows *teamflow.Rows, t *ticke
 		return false
 	}
 	wf, err := m.flow.OfRows(ctx, rows, t.ID)
-	return err == nil && wf != nil && teamflow.RoleFor(wf) == teamflow.RoleReview &&
-		(wf.Stage == tickets.StageInReview || wf.Stage == tickets.StageReviewing)
+	return err == nil && reviewWorkflow(wf)
+}
+
+// abandonExhaustedReview stops a review round that used up its reviewer
+// attempts without a verdict, records that in shared workflow state and
+// tells the user once with the ticket and PR context.
+func (m *Manager) abandonExhaustedReview(ctx context.Context, rows *teamflow.Rows, t *tickets.Ticket) bool {
+	if m.flow == nil || (t.ClaimedBy != "" && t.ClaimedBy != m.opts.Machine) {
+		return false
+	}
+	wf, err := m.flow.OfRows(ctx, rows, t.ID)
+	if err != nil || !reviewExhausted(wf) {
+		return false
+	}
+	res, err := m.flow.Change(ctx, ident.UserPrincipal(), t.ID, &tickets.WorkflowChange{
+		Event: tickets.WorkflowReviewAbandon{
+			WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorSystem}},
+		},
+	})
+	if err != nil {
+		m.reviewAbandonFailed(ctx, rows, t.ID, err)
+		return false
+	}
+	if res != nil && res.Workflow != nil {
+		rows.Put(res.Workflow)
+		wf = res.Workflow
+	}
+	m.tellUser(ctx, "", reviewAbandonedMessage(t, wf))
+	return true
+}
+
+func reviewExhausted(wf *tickets.Workflow) bool {
+	return reviewWorkflow(wf) && !wf.Ctx.ReviewAbandoned && wf.Ctx.ReviewAttempts >= tickets.ReviewAttemptLimit
+}
+
+func (m *Manager) reviewAbandonFailed(ctx context.Context, rows *teamflow.Rows, id ident.TicketID, err error) {
+	if errors.Is(err, tickets.ErrWorkflowRefused) {
+		if cur, gErr := m.flow.Of(ctx, id); gErr == nil && cur != nil {
+			rows.Put(cur)
+		}
+		return
+	}
+	if ctx.Err() == nil {
+		m.opts.Logger.Warn("agents: recording an abandoned review", "ticket", id, "err", err)
+	}
+}
+
+func reviewAbandonedMessage(t *tickets.Ticket, wf *tickets.Workflow) string {
+	prs := make([]string, 0, len(wf.Ctx.PRs))
+	for _, pr := range wf.Ctx.PRs {
+		if pr.Head != "" {
+			prs = append(prs, fmt.Sprintf("%s@%s", pr.ID, pr.Head))
+		} else if pr.ID != "" {
+			prs = append(prs, pr.ID)
+		}
+	}
+	prText := "no PR recorded"
+	if len(prs) > 0 {
+		prText = strings.Join(prs, ", ")
+	}
+	return fmt.Sprintf("slop-bot stopped reviewing ticket %s (%s, PRs: %s): the replacement reviewer also recorded no verdict, so it will not launch another reviewer and the ticket is not approved. Comment on the ticket to ask for another review.", t.ID, wf.Stage, prText)
 }
 
 // workable reports whether t, as read, is work for an agent on this

@@ -250,11 +250,13 @@ func (m *Manager) notifyAgent(ctx context.Context, id ident.AgentID, msg string)
 	if a.EndedAt == nil {
 		return m.deliverLive(ctx, ident.UserPrincipal(), id, msg, false, false)
 	}
-	dest := state.MoveTarget{Harness: a.Harness, Model: a.Model, Effort: a.Effort}
-	if err := m.opts.State.Agents.ArmRevival(ctx, a.ID, dest); err != nil {
+	// Queue the message before arming the revival, so a scheduler pass that
+	// sees the armed move cannot start the successor without it.
+	if err := m.enqueuePendingTell(ctx, ident.UserPrincipal(), a.ID, msg); err != nil {
 		return err
 	}
-	if err := m.enqueuePendingTell(ctx, ident.UserPrincipal(), a.ID, msg); err != nil {
+	dest := state.MoveTarget{Harness: a.Harness, Model: a.Model, Effort: a.Effort}
+	if err := m.opts.State.Agents.ArmRevival(ctx, a.ID, dest); err != nil {
 		return err
 	}
 	m.Kick()
@@ -362,14 +364,16 @@ func (m *Manager) notifyOwner(ctx context.Context, n ownerNote) error {
 }
 
 func (m *Manager) reviveAgentSystem(ctx context.Context, a *state.Agent, msg string) error {
+	// Queue the notice before arming the revival: a scheduler pass between
+	// the two would otherwise start the successor without it.
+	if _, err := m.enqueuePendingNoticeOnce(ctx, a, a.ID, msg); err != nil {
+		return err
+	}
 	if a.EndedAt != nil {
 		dest := state.MoveTarget{Harness: a.Harness, Model: a.Model, Effort: a.Effort}
 		if err := m.opts.State.Agents.ArmRevival(ctx, a.ID, dest); err != nil {
 			return err
 		}
-	}
-	if _, err := m.enqueuePendingNoticeOnce(ctx, a, a.ID, msg); err != nil {
-		return err
 	}
 	m.Kick()
 	return nil
@@ -434,18 +438,20 @@ func (m *Manager) reviveOverLive(ctx context.Context, live *state.Agent, n owner
 func (m *Manager) reviveEnded(ctx context.Context, n ownerNote) error {
 	latest, err := m.opts.State.Agents.LatestForTicket(ctx, n.ticket.ID)
 	if err == nil && latest != nil {
-		if latest.EndedAt != nil {
-			dest := state.MoveTarget{Harness: latest.Harness, Model: latest.Model, Effort: latest.Effort}
-			if aErr := m.opts.State.Agents.ArmRevival(ctx, latest.ID, dest); aErr != nil {
-				return aErr
-			}
-		}
+		// Queue the owner's message before arming the revival, so a
+		// scheduler pass cannot start the successor without it.
 		if n.notice {
 			if _, err := m.enqueuePendingNoticeOnce(ctx, latest, latest.ID, n.msg); err != nil {
 				return err
 			}
 		} else if err := m.enqueuePendingTell(ctx, n.from, latest.ID, n.msg); err != nil {
 			return err
+		}
+		if latest.EndedAt != nil {
+			dest := state.MoveTarget{Harness: latest.Harness, Model: latest.Model, Effort: latest.Effort}
+			if aErr := m.opts.State.Agents.ArmRevival(ctx, latest.ID, dest); aErr != nil {
+				return aErr
+			}
 		}
 	}
 	m.Kick()

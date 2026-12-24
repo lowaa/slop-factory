@@ -392,6 +392,10 @@ var (
 		consumeDecl(c)
 		o.Emit(Nudge{Gen: genOrNone(c, GenConv), Count: ev.ReviewPrompts + 1, Text: ev.ReviewText, ReviewCount: ev.ReviewPrompts + 1})
 	})
+	reviewExhausted = doOn("end a reviewer that ignored its verdict prompts", func(c *agentCtx, ev Settle, o out) {
+		consumeDecl(c)
+		o.Raise(End{When: ev.When, Forced: true, Reason: "the reviewer did not record a verdict after its verdict prompts", Keep: true})
+	})
 	nudge = do("nudge", func(c *agentCtx, _ Event, o out) {
 		consumeDecl(c)
 		if c.Yielding {

@@ -36,7 +36,7 @@ const workflowRoot Stage = "workflow"
 var allEventKinds = []WorkflowEventKind{
 	WorkflowEventStartWork, WorkflowEventSubmit, WorkflowEventReviewerStart, WorkflowEventApprove, WorkflowEventRequestChanges,
 	WorkflowEventMarkDone, WorkflowEventCancel, WorkflowEventReopen, WorkflowEventPRMerged, WorkflowEventPRHeadMoved, WorkflowEventPRClosed, WorkflowEventAppoint,
-	WorkflowEventPROpened, WorkflowEventReviewPrompt,
+	WorkflowEventPROpened, WorkflowEventReviewPrompt, WorkflowEventReviewAbandon, WorkflowEventReviewAgain,
 }
 
 // WorkflowDefinition builds the task or epic chart. The two charts share
@@ -133,6 +133,10 @@ func taskTransitions() []workflowTransition {
 	out = append(out,
 		stay(StageInReview, WorkflowEventReviewPrompt, gReviewPrompt(WorkflowTask), aReviewPrompt),
 		stay(StageReviewing, WorkflowEventReviewPrompt, gReviewPrompt(WorkflowTask), aReviewPrompt),
+		stay(StageInReview, WorkflowEventReviewAbandon, gReviewAbandon(WorkflowTask), aReviewAbandon),
+		stay(StageReviewing, WorkflowEventReviewAbandon, gReviewAbandon(WorkflowTask), aReviewAbandon),
+		stay(StageInReview, WorkflowEventReviewAgain, gReviewAgain(WorkflowTask), aReviewAgain),
+		stay(StageReviewing, WorkflowEventReviewAgain, gReviewAgain(WorkflowTask), aReviewAgain),
 		tr(StageInReview, WorkflowEventReviewerStart, StageReviewing, gReviewerStart, aReviewerStart),
 		tr(StageInReview, WorkflowEventApprove, StageApproved, gApprove(WorkflowTask, false), aApprove),
 		tr(StageInReview, WorkflowEventApprove, StageMerging, gApprove(WorkflowTask, true), aApprove),
@@ -233,6 +237,7 @@ var aStartWorkTask = a("record dev start", func(c *WorkflowCtx, ev WorkflowEvent
 		c.addWorker(a)
 		c.EverStarted = true
 	}
+	c.clearReviewRound()
 })
 
 var aStartWorkEpic = a("record lead start", func(c *WorkflowCtx, ev WorkflowEvent, _ workflowOut) {
@@ -280,7 +285,7 @@ var aSubmitTask = a("record submitted PRs", func(c *WorkflowCtx, ev WorkflowEven
 		c.addWorker(a)
 	}
 	c.clearApproval()
-	c.clearReviewPrompts()
+	c.clearReviewRound()
 	if len(e.PRs) == 0 {
 		c.NoPR = true
 		c.NoPRReason = e.NoPRReason
@@ -390,7 +395,7 @@ func gApprove(kind WorkflowKind, merged bool) workflowGuard {
 
 var aApprove = a("record approved commits", func(c *WorkflowCtx, _ WorkflowEvent, _ workflowOut) {
 	c.clearApproval()
-	c.clearReviewPrompts()
+	c.clearReviewRound()
 	if len(c.PRs) == 0 {
 		return
 	}
@@ -428,7 +433,7 @@ func gRequestChanges(kind WorkflowKind) workflowGuard {
 
 var aRequestChanges = a("clear approval for changes", func(c *WorkflowCtx, _ WorkflowEvent, _ workflowOut) {
 	c.clearApproval()
-	c.clearReviewPrompts()
+	c.clearReviewRound()
 })
 
 func gPRHeadMoved(kind WorkflowKind) workflowGuard {
@@ -453,7 +458,7 @@ var aMoveHead = a("record new PR head", func(c *WorkflowCtx, ev WorkflowEvent, _
 	if i, found := c.findPR(e.PR); found {
 		c.PRs[i].Head = e.Head
 	}
-	c.clearReviewPrompts()
+	c.clearReviewRound()
 })
 
 var aClearApproval = a("clear approval", func(c *WorkflowCtx, _ WorkflowEvent, _ workflowOut) {
@@ -480,7 +485,7 @@ var aClosePR = a("record closed PR", func(c *WorkflowCtx, ev WorkflowEvent, out 
 		c.PRs[i].Closed = true
 	}
 	c.clearApproval()
-	c.clearReviewPrompts()
+	c.clearReviewRound()
 	out.Emit(EffectTellOwnerPRClosed)
 })
 
@@ -502,7 +507,7 @@ var aOpenPR = a("record opened PR", func(c *WorkflowCtx, ev WorkflowEvent, _ wor
 	e := ev.(WorkflowPROpened)
 	c.PRs = append(c.PRs, PullRequest{ID: e.PR, Head: e.Head})
 	c.clearApproval()
-	c.clearReviewPrompts()
+	c.clearReviewRound()
 })
 
 func gReviewPrompt(kind WorkflowKind) workflowGuard {
@@ -528,6 +533,32 @@ var aReviewPrompt = a("record reviewer prompt", func(c *WorkflowCtx, ev Workflow
 		c.ReviewPromptAgent = e.Agent
 	}
 	c.ReviewPrompts = e.Count
+})
+
+func gReviewAbandon(kind WorkflowKind) workflowGuard {
+	return g("review abandon", func(c *WorkflowCtx, ev WorkflowEvent, in workflowView) bool {
+		if kind != WorkflowTask || !actorSystem(ev) || !stageIn(in, StageInReview, StageReviewing) {
+			return false
+		}
+		if c.ReviewAbandoned || c.ReviewAttempts < ReviewAttemptLimit {
+			return false
+		}
+		return true
+	})
+}
+
+var aReviewAbandon = a("abandon review after replacements", func(c *WorkflowCtx, _ WorkflowEvent, _ workflowOut) {
+	c.ReviewAbandoned = true
+})
+
+func gReviewAgain(kind WorkflowKind) workflowGuard {
+	return g("start another review round", func(c *WorkflowCtx, ev WorkflowEvent, in workflowView) bool {
+		return kind == WorkflowTask && actorUser(ev) && stageIn(in, StageInReview, StageReviewing) && c.ReviewAbandoned
+	})
+}
+
+var aReviewAgain = a("open another review round", func(c *WorkflowCtx, _ WorkflowEvent, _ workflowOut) {
+	c.clearReviewRound()
 })
 
 func gPRMerged(kind WorkflowKind, all bool) workflowGuard {
@@ -682,7 +713,7 @@ var aReopen = a("start a new round", func(c *WorkflowCtx, _ WorkflowEvent, _ wor
 	c.Reviewer = ""
 	c.PRs = nil
 	c.clearApproval()
-	c.clearReviewPrompts()
+	c.clearReviewRound()
 	c.NoPR = false
 	c.NoPRReason = ""
 	c.MergedWithoutReview = false
@@ -703,7 +734,13 @@ func gAppoint(kind WorkflowKind) workflowGuard {
 		case RoleDev:
 			return kind == WorkflowTask
 		case RoleReviewer:
-			return kind == WorkflowTask && !c.hasWorker(e.Agent)
+			if kind != WorkflowTask || c.hasWorker(e.Agent) {
+				return false
+			}
+			if c.Reviewer == e.Agent {
+				return true
+			}
+			return !c.ReviewAbandoned && c.ReviewAttempts < ReviewAttemptLimit
 		default:
 			return false
 		}
@@ -724,6 +761,7 @@ var aAppoint = a("record successor", func(c *WorkflowCtx, ev WorkflowEvent, _ wo
 	case RoleReviewer:
 		if c.Reviewer != e.Agent {
 			c.clearReviewPrompts()
+			c.ReviewAttempts++
 		}
 		c.Reviewer = e.Agent
 	}
