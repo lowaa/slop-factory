@@ -154,3 +154,13 @@ the owner; every merge without approval tells the user as it happens;
 agents. A submit keeps a merged PR (and carries a merged PR forward even if
 the new submit omits it); reopen clears approval, reviewer, PR and merge
 records while keeping history, `Workers` and `EverStarted`.
+
+Reviewer verdict prompts: while a task is in `in_review` or `reviewing`, a
+reviewer whose turn ends without recording a verdict is prompted (at most
+twice, counted per reviewer in the shared workflow row and reset by a verdict,
+a new round, a PR head move, or a new reviewer) with the exact approve and
+request-changes commands and the commits it was given. After the second
+prompt, slop-bot tells the user by agent name and ticket that the reviewer
+stalled rather than launching another reviewer. A reviewer that dies or whose
+turn fails takes the failure path (`settleFailed`) and is not prompted for a
+verdict. PR comments are never verdicts.

@@ -354,7 +354,7 @@ func EncodeWorkflowContext(c *tickets.WorkflowCtx) *pb.WorkflowContext {
 		Workers: toStrings(c.Workers), EverStarted: c.EverStarted, Prs: encodeWorkflowPRs(c.PRs),
 		Approved: c.Approved, NoPrReason: c.NoPRReason, NoPr: c.NoPR,
 		MergedWithoutReview: c.MergedWithoutReview, OpenChildren: toStrings(c.OpenChildren),
-		ReviewPrompts: int32(c.ReviewPrompts), ReviewPromptAgent: string(c.ReviewPromptAgent),
+		ReviewPrompts: clampInt32(c.ReviewPrompts), ReviewPromptAgent: string(c.ReviewPromptAgent),
 	}
 }
 
@@ -413,7 +413,7 @@ func EncodeWorkflowEvent(ev tickets.WorkflowEvent) *pb.WorkflowEvent {
 	case tickets.WorkflowPROpened:
 		out.Pr, out.Head = e.PR, e.Head
 	case tickets.WorkflowReviewPrompt:
-		out.Agent, out.Count = string(e.Agent), int32(e.Count)
+		out.Agent, out.Count = string(e.Agent), clampInt32(e.Count)
 	}
 	return out
 }

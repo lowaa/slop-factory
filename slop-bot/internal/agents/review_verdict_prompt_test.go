@@ -8,8 +8,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/harness"
 	"github.com/lowaa/slop-factory/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -79,10 +81,33 @@ func TestReviewerEndingWithoutVerdictIsPromptedForAVerdict(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 2, wf.Ctx.ReviewPrompts)
 	f.turn(s, nil)
-	f.await(agents.EventState, toState(state.StateStalled))
+	told := f.await(agents.EventUserTold, of(rev.ID))
+	body := payloadOf[api.UserToldPayload](t, told).Body
+	assert.Contains(t, body, string(rev.ID))
+	assert.Contains(t, body, string(tk.ID))
+	assert.Contains(t, body, "keeps stopping without saying why")
+	assert.Equal(t, state.StateStalled, f.agentFor(tk.ID).State)
 	wf, err = f.workflow(ctx, tk.ID)
 	require.NoError(t, err)
 	assert.Equal(t, 2, wf.Ctx.ReviewPrompts)
+}
+
+func TestAFailedReviewerTurnIsNotPromptedForAVerdict(t *testing.T) {
+	t.Parallel()
+	f, tk, s, _ := startReviewForPrompt(t)
+	ctx := context.Background()
+	rev := f.agentFor(tk.ID)
+
+	f.do(s, fake.Command{Cmd: fake.CmdTurnStart})
+	f.do(s, fake.Command{Cmd: fake.CmdTurnEnd, Outcome: string(harness.TurnFailed), Text: "boom"})
+	told := f.await(agents.EventUserTold, of(rev.ID))
+	body := payloadOf[api.UserToldPayload](t, told).Body
+	assert.Contains(t, body, "turn failed")
+	assert.NotContains(t, body, "review approve")
+	assert.Equal(t, state.StateStalled, f.agentFor(tk.ID).State)
+	wf, err := f.workflow(ctx, tk.ID)
+	require.NoError(t, err)
+	assert.Zero(t, wf.Ctx.ReviewPrompts)
 }
 
 func TestReviewerPromptedThenRequestChangesResumesDev(t *testing.T) {

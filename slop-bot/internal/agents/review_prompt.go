@@ -16,7 +16,7 @@ import (
 // agent is not a reviewer with an open review) and the number of prompts
 // already recorded for it in the workflow row.
 func (m *Manager) reviewPrompt(ctx context.Context, agent ident.AgentID, ticket ident.TicketID) (string, int, error) {
-	if m.flow == nil {
+	if m.flow == nil || m.opts.Config == nil || !m.cfg().Workflow.Enabled {
 		return "", 0, nil
 	}
 	wf, err := m.flow.Of(ctx, ticket)

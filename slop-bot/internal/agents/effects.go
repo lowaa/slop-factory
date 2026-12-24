@@ -233,7 +233,7 @@ func (a *agent) readSettleFacts(ctx context.Context, e agentfsm.LoadSettleFacts)
 	if errors.Is(err, tickets.ErrUnreachable) && !f.OpenAsks && !f.Pending {
 		return f, err
 	}
-	if err == nil && !f.OpenAsks && !f.Pending && !f.Discussion {
+	if err == nil && a.pool == state.PoolReview && !f.OpenAsks && !f.Pending && !f.Discussion {
 		text, count, pErr := a.deps.host.reviewPrompt(ctx, a.id, a.ticket)
 		if pErr != nil {
 			return f, pErr
@@ -372,29 +372,33 @@ func (a *agent) owedBy(f agentfsm.Effect) []*owed {
 			return d.handOver.releaseOwn(ctx, a.id, e.Holder)
 		}}}
 	case agentfsm.Nudge:
-		// The machine counted it. Logged once queued, so a nudge retried
-		// is logged once.
-		body := nudgeText
-		if e.Text != "" {
-			body = e.Text
-		}
-		return []*owed{{what: "nudging", do: func(ctx context.Context) error {
-			if e.ReviewCount > 0 {
-				keep, err := a.deps.host.recordReviewPrompt(ctx, a.id, a.ticket, e.ReviewCount)
-				if err != nil || !keep {
-					return err
-				}
-			}
-			_, err := a.deps.stores.messages.Enqueue(ctx, &state.NewMessage{
-				From: state.UserParty, To: state.AgentParty(a.id), Kind: state.KindNudge, Body: body,
-			})
-			if err == nil {
-				d.host.event(ctx, EventNudged, a.id, a.ticket, &api.NudgedPayload{Nudge: e.Count})
-			}
-			return err
-		}, then: a.tellNow}}
+		return a.nudgeOps(e)
 	}
 	return nil
+}
+
+// nudgeOps queues a nudge (or reviewer verdict prompt), recording a reviewer
+// prompt in the shared workflow first so it is capped across hosts/restarts.
+func (a *agent) nudgeOps(e agentfsm.Nudge) []*owed {
+	body := nudgeText
+	if e.Text != "" {
+		body = e.Text
+	}
+	return []*owed{{what: "nudging", do: func(ctx context.Context) error {
+		if e.ReviewCount > 0 {
+			keep, err := a.deps.host.recordReviewPrompt(ctx, a.id, a.ticket, e.ReviewCount)
+			if err != nil || !keep {
+				return err
+			}
+		}
+		_, err := a.deps.stores.messages.Enqueue(ctx, &state.NewMessage{
+			From: state.UserParty, To: state.AgentParty(a.id), Kind: state.KindNudge, Body: body,
+		})
+		if err == nil {
+			a.deps.host.event(ctx, EventNudged, a.id, a.ticket, &api.NudgedPayload{Nudge: e.Count})
+		}
+		return err
+	}, then: a.tellNow}}
 }
 
 // tellNow is the event that delivers what an owed write queued late.
