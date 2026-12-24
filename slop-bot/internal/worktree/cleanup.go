@@ -682,14 +682,16 @@ func orNone(s string) string {
 	return s
 }
 
-// ticketBranches are the clone's branches among names: those under its
-// prefix, and those recorded that exist, sorted by ref.
+// ticketBranches are the clone's branches the ticket owns (Branches.Owns):
+// those under its prefix, and those cut for it that exist, sorted by ref.
+// One its worktree was only seen on may be another ticket's, and isn't
+// among them.
 func (m *Manager) ticketBranches(ctx context.Context, repoPath string, names *Branches) ([]branchRef, error) {
 	args := []string{"for-each-ref", "--format=%(objectname) %(refname) %(symref)"}
 	if names.Prefix != "" {
 		args = append(args, "refs/heads/"+names.Prefix)
 	}
-	for _, b := range names.Recorded {
+	for _, b := range names.Cut {
 		args = append(args, "refs/heads/"+b)
 	}
 	if len(args) == 2 {
@@ -708,7 +710,10 @@ func (m *Manager) ticketBranches(ctx context.Context, repoPath string, names *Br
 			// A symref among a ticket's branches isn't a branch slop-bot cut,
 			// and deleting through it would delete its target.
 			m.logger.Warn("ignoring a symbolic ref among a ticket's branches", "ref", fields[1], "target", fields[2])
-		case len(fields) == 2:
+		case len(fields) == 2 && names.Owns(strings.TrimPrefix(fields[1], "refs/heads/")):
+			// for-each-ref matches a pattern by whole path components, so
+			// refs/heads/feature lists feature/other too: only the exact
+			// branch is the ticket's.
 			refs = append(refs, branchRef{ref: fields[1], oid: fields[0]})
 		}
 	}

@@ -19,6 +19,7 @@ import (
 type Store interface {
 	Record(ctx context.Context, ticket ident.TicketID, repo, branch string, how state.How) error
 	Of(ctx context.Context, ticket ident.TicketID) ([]state.TicketBranch, error)
+	CutIn(ctx context.Context, repo string) ([]state.TicketBranch, error)
 	Names(ctx context.Context, ticket ident.TicketID) (*state.BranchNames, bool, error)
 	ChooseNames(ctx context.Context, ticket ident.TicketID, store ident.StoreID) (*state.BranchNames, error)
 }
@@ -42,7 +43,7 @@ func New(o *Options) *Service { return &Service{o: o} }
 
 // Prefix implements worktree.Names. A ticket's names are chosen the first
 // time it needs a branch, and kept: a ticket this host worked before store
-// ids keeps the old names (migration 00037), and so does one whose ticket
+// ids keeps the old names (migration 00039), and so does one whose ticket
 // server is too old to say its store, rather than make one up that the
 // other hosts it is handed to wouldn't know.
 func (s *Service) Prefix(ctx context.Context, ticket ident.TicketID) (string, error) {
@@ -88,8 +89,21 @@ func (s *Service) Branches(ctx context.Context, ticket ident.TicketID, repo stri
 		out.Prefix, out.Named = worktree.TicketBranches(names.Store, ticket), names.Store != ""
 	}
 	for _, b := range recorded {
-		if b.Repo == repo {
-			out.Recorded = append(out.Recorded, b.Branch)
+		if b.Repo != repo {
+			continue
+		}
+		out.Recorded = append(out.Recorded, b.Branch)
+		if b.How == state.HowCut {
+			out.Cut = append(out.Cut, b.Branch)
+		}
+	}
+	cut, err := s.o.Store.CutIn(ctx, repo)
+	if err != nil {
+		return nil, err
+	}
+	for _, b := range cut {
+		if b.Ticket != ticket {
+			out.Foreign = append(out.Foreign, b.Branch)
 		}
 	}
 	return out, nil

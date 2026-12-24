@@ -26,9 +26,9 @@ func (e erroringStores) StoreOf(context.Context, ident.TicketID) (ident.StoreID,
 // failingStore fails the reads and the choice it is given errors for, and
 // otherwise answers as a store with nothing recorded, noting what was chosen.
 type failingStore struct {
-	namesErr, ofErr, chooseErr error
-	names                      *state.BranchNames
-	chosen                     []ident.StoreID
+	namesErr, ofErr, cutErr, chooseErr error
+	names                              *state.BranchNames
+	chosen                             []ident.StoreID
 }
 
 func (f *failingStore) Record(context.Context, ident.TicketID, string, string, state.How) error {
@@ -37,6 +37,10 @@ func (f *failingStore) Record(context.Context, ident.TicketID, string, string, s
 
 func (f *failingStore) Of(context.Context, ident.TicketID) ([]state.TicketBranch, error) {
 	return nil, f.ofErr
+}
+
+func (f *failingStore) CutIn(context.Context, string) ([]state.TicketBranch, error) {
+	return nil, f.cutErr
 }
 
 func (f *failingStore) Names(context.Context, ident.TicketID) (*state.BranchNames, bool, error) {
@@ -118,5 +122,7 @@ func TestBranchesReportsAStoreItCouldNotRead(t *testing.T) {
 	_, err := service(&failingStore{namesErr: boom}, nil, &bytes.Buffer{}).Branches(t.Context(), "3", "app")
 	require.ErrorIs(t, err, boom)
 	_, err = service(&failingStore{ofErr: boom}, nil, &bytes.Buffer{}).Branches(t.Context(), "3", "app")
+	require.ErrorIs(t, err, boom)
+	_, err = service(&failingStore{cutErr: boom}, nil, &bytes.Buffer{}).Branches(t.Context(), "3", "app")
 	require.ErrorIs(t, err, boom)
 }

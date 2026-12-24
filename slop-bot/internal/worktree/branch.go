@@ -13,7 +13,8 @@ import (
 // checkExistingBranch decides whether add may attach a worktree to branch,
 // which exists, when no resume marker says the worktree was on it. One
 // the ticket is recorded as having, or one under its store-named prefix,
-// which no other store names a branch under, is the ticket's. Any other
+// which no other store names a branch under, is the ticket's, unless it is
+// another ticket's here (Branches.Others). Any other
 // (a branch named as before store ids, which another store's ticket of the
 // same number may have) must show it is current work (checkUnrecordedBranch).
 func (m *Manager) checkExistingBranch(ctx context.Context, wt *Worktree, branch string) error {
@@ -21,7 +22,15 @@ func (m *Manager) checkExistingBranch(ctx context.Context, wt *Worktree, branch 
 	if err != nil {
 		return fmt.Errorf("worktree: reading ticket %s's branches: %w", wt.Ticket, err)
 	}
-	if names.Named && strings.HasPrefix(branch, names.Prefix) || slices.Contains(names.Recorded, branch) {
+	if names.Named && strings.HasPrefix(branch, names.Prefix) {
+		return nil
+	}
+	if names.Others(branch) {
+		// Seen on it or not, the ticket doesn't take another ticket's branch,
+		// and that ticket's open PR on it isn't this ticket's current work.
+		return m.refuseBranch(ctx, wt.RepoPath, branch, fmt.Sprintf("branch %s is another ticket's", branch))
+	}
+	if slices.Contains(names.Recorded, branch) {
 		return nil
 	}
 	return m.checkUnrecordedBranch(ctx, wt, branch)

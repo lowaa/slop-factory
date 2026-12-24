@@ -82,6 +82,26 @@ func TestATicketsNamesAreChosenOnce(t *testing.T) {
 	assert.Equal(t, got, read)
 }
 
+// What was cut for a ticket is its own, whichever others' worktrees were on
+// it: the branches cut in a repo are each ticket's, and nothing seen counts.
+func TestTheBranchesCutInARepoAreEachTicketsOwn(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	require.NoError(t, f.TicketBranches.Record(ctx, "4", "app", "feature", state.HowCut))
+	require.NoError(t, f.TicketBranches.Record(ctx, "3", "app", "slop-bot/t3/work", state.HowCut))
+	require.NoError(t, f.TicketBranches.Record(ctx, "3", "lib", "slop-bot/t3/lib", state.HowCut))
+	require.NoError(t, f.TicketBranches.Record(ctx, "5", "app", "feature", state.HowWorktree))
+	require.NoError(t, f.TicketBranches.Record(ctx, "5", "app", "old", state.HowUpgrade))
+
+	got, err := f.TicketBranches.CutIn(ctx, "app")
+	require.NoError(t, err)
+	assert.Equal(t, []state.TicketBranch{
+		{Ticket: "3", Repo: "app", Branch: "slop-bot/t3/work", How: state.HowCut},
+		{Ticket: "4", Repo: "app", Branch: "feature", How: state.HowCut},
+	}, got)
+}
+
 func TestTicketBranchFailuresSayWhat(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -91,6 +111,8 @@ func TestTicketBranchFailuresSayWhat(t *testing.T) {
 	assert.ErrorContains(t, f.TicketBranches.Record(ctx, "3", "app", "b", state.HowCut), "recording branch b as ticket 3's")
 	_, err := f.TicketBranches.Of(ctx, "3")
 	assert.ErrorContains(t, err, "reading tickets' branches")
+	_, err = f.TicketBranches.CutIn(ctx, "app")
+	assert.ErrorContains(t, err, "reading the branches cut in app")
 	_, _, err = f.TicketBranches.Names(ctx, "3")
 	assert.ErrorContains(t, err, "reading how ticket 3's branches are named")
 	_, err = f.TicketBranches.ChooseNames(ctx, "3", "")

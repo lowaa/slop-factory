@@ -374,7 +374,7 @@ func (s *Service) remote(ctx context.Context, cfg *config.Repo) string {
 func (s *Service) branch(ctx context.Context, ticket ident.TicketID, w *state.Worktree) string {
 	out, err := s.o.Git.Run(ctx, w.Path, "symbolic-ref", "--quiet", "--short", "HEAD")
 	if b := strings.TrimSpace(out); err == nil && b != "" {
-		if names, err := s.o.Names.Branches(ctx, ticket, w.Repo); err == nil && names.Has(b) {
+		if names, err := s.o.Names.Branches(ctx, ticket, w.Repo); err == nil && names.Has(b) && !names.Others(b) {
 			return b
 		}
 	}

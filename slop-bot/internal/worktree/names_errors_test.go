@@ -118,6 +118,19 @@ func TestCreateAttachesARecordedBranchWithoutAskingTheForge(t *testing.T) {
 	assert.Empty(t, f.forge.asked, "the record is the evidence")
 }
 
+// A ticket whose worktree was once on another ticket's branch doesn't take
+// it as its own when a worktree is made on it again, even though that
+// ticket's open PR on it would pass for current work.
+func TestAWorktreeIsNotPutOnAnotherTicketsVisitedBranch(t *testing.T) {
+	t.Parallel()
+	f, wt, _ := visited(t)
+	err := f.m.checkExistingBranch(context.Background(), wt, "slop-bot/t3/work")
+	require.ErrorIs(t, err, ErrBranchRefused)
+	assert.ErrorContains(t, err, "another ticket's")
+	assert.Empty(t, f.forge.asked)
+	require.NoError(t, f.m.checkExistingBranch(context.Background(), wt, "slop-bot/t5/work"))
+}
+
 func TestNewBranchFailsCleanlyWhenTheNamesStoreDoes(t *testing.T) {
 	t.Parallel()
 	for name, set := range map[string]func(n *failingNames){
@@ -282,7 +295,7 @@ func TestPublishForgetsARecordedBranchTheRemoteLost(t *testing.T) {
 func TestTicketBranchesFailsWhenGitCantBeAskedAboutABranch(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "a")
-	_, err := f.m.ticketBranches(context.Background(), f.repos["a"], &Branches{Prefix: "slop-bot/t7/", Recorded: []string{"bad\x00name"}})
+	_, err := f.m.ticketBranches(context.Background(), f.repos["a"], &Branches{Prefix: "slop-bot/t7/", Cut: []string{"bad\x00name"}})
 	require.Error(t, err)
 }
 

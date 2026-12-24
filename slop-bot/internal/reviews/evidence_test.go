@@ -84,12 +84,17 @@ func newEvidenceFixture(t *testing.T, ff *fakeForge) *evidenceFixture {
 
 func newEvidenceFixtureWith(t *testing.T, ff *fakeForge, wf reviews.Workflow) *evidenceFixture {
 	t.Helper()
+	return newEvidenceFixtureOf(t, ff, wf, legacyNames)
+}
+
+func newEvidenceFixtureOf(t *testing.T, ff *fakeForge, wf reviews.Workflow, names fakeNames) *evidenceFixture {
+	t.Helper()
 	c := newClone(t)
 	st := state.New(sqlitextest.Open(t, state.Migrations()), clock.NewFake(t0))
 	t.Cleanup(func() { _ = st.Close() })
 	agent := &state.Agent{ID: "t5-a", Ticket: "5", Worktrees: []state.Worktree{{Repo: "app", Path: c.path, Branch: "slop-bot/t5/work"}}}
 	svc := reviews.New(&reviews.Options{
-		Store: st.Reviews, Agents: fakeAgents{agent}, Names: legacyNames, Workflow: wf, Git: c.git, Forges: fakeForges{ff},
+		Store: st.Reviews, Agents: fakeAgents{agent}, Names: names, Workflow: wf, Git: c.git, Forges: fakeForges{ff},
 		Repos: fakeRepos{"app": {Name: "app", Path: c.path}}, Logger: slog.New(slog.DiscardHandler), Clock: clock.NewFake(t0),
 	})
 	t.Cleanup(svc.Close)
@@ -145,6 +150,52 @@ func TestCheckLinksALegacyBranchsPROnlyOnItsOwnCommits(t *testing.T) {
 				require.NoError(t, err)
 				assert.Nil(t, r, "what can't be told isn't linked")
 			}
+			assert.Empty(t, stored)
+		})
+	}
+}
+
+// Ticket 5's agent switched to branches of tickets 3 and 4, so they are
+// recorded as ones its worktree was on, and their commits are in this clone.
+// A branch under another ticket's prefix, or cut for another ticket, is that
+// ticket's: its PR isn't linked to ticket 5. A branch nobody cut, that the
+// worktree was on, is still judged by its commits.
+func TestAVisitedBranchOfAnotherTicketIsNoEvidence(t *testing.T) {
+	t.Parallel()
+	names := fakeNames{"5": {
+		Prefix:   "slop-bot/t5/",
+		Recorded: []string{"slop-bot/t5/work", "slop-bot/t3/work", "feature", "handmade"},
+		Foreign:  []string{"feature"},
+	}}
+	for _, tc := range []struct {
+		branch string
+		linked bool
+	}{
+		{branch: "slop-bot/t3/work"},
+		{branch: "feature"},
+		{branch: "handmade", linked: true},
+	} {
+		t.Run(tc.branch, func(t *testing.T) {
+			t.Parallel()
+			ff := &fakeForge{byURL: map[string]*forge.Review{}}
+			f := newEvidenceFixtureOf(t, ff, nil, names)
+			c := f.clone
+			c.run(c.path, "checkout", "-q", "-b", tc.branch, c.main)
+			head := c.commit("visited", "work on "+tc.branch)
+			c.run(c.path, "checkout", "-q", "main")
+			ff.byURL[appPR] = headed(34, appPR, tc.branch, head)
+
+			r, err := f.svc.Check(t.Context(), "5", appPR)
+			stored, serr := f.store.ForTicket(t.Context(), "5")
+			require.NoError(t, serr)
+			if tc.linked {
+				require.NoError(t, err)
+				require.NotNil(t, r)
+				assert.Len(t, stored, 1)
+				return
+			}
+			require.ErrorIs(t, err, reviews.ErrMismatch)
+			assert.ErrorContains(t, err, "another ticket's branch")
 			assert.Empty(t, stored)
 		})
 	}

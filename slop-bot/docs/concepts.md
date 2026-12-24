@@ -497,7 +497,9 @@ than read an agent's note.
     ticket's old prefix, and its head is one of this clone's own commits on
     that branch. The head may be on the branch now, or in the branch's reflog
     (from before a rebase or an amend), and must be past the commit the
-    branch was cut from.
+    branch was cut from. A branch that is another ticket's here (under its
+    prefix, or cut for it) is never this ticket's evidence, even when one of
+    this ticket's worktrees was on it.
 
   A review that merges a branch the ticket doesn't have is refused
   (`review_mismatch`). One the evidence can't settle isn't linked. Once
@@ -547,10 +549,13 @@ its own store, so never share a branch name, even for tickets of one number.
     name);
   - at the upgrade, those this host's worktrees were on.
 
-  A worktree on no branch (mid-rebase or detached) keeps its record. Clean-up,
-  publishing, hand-overs and trigger counts use the recorded branches and the
-  ticket's prefix, never a prefix alone, and no forge is ever asked about an
-  empty branch.
+  A worktree on no branch (mid-rebase or detached) keeps its record. Seeing
+  a branch isn't owning it: an agent can switch to another ticket's branch.
+  Clean-up deletes, and publishing commits to and pushes, only a ticket's own
+  branches: those under its prefix and those cut for it, each matched by its
+  whole name. Work on any other branch is kept, never pushed. Hand-overs and
+  review lookups use every recorded branch, and no forge is ever asked about
+  an empty branch.
 - **The remote** is never renamed or pruned by the upgrade. An old-named
   branch stays as it is until its ticket's work lands and clean-up deletes
   it, as before.

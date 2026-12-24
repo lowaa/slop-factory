@@ -66,10 +66,12 @@ func (r fixtureRepos) Repo(name string) (*config.Repo, bool) {
 // fakeNames names every ticket's branches with store ("" for the names
 // from before store ids), and keeps what is recorded.
 type fakeNames struct {
-	mu       sync.Mutex
-	store    ident.StoreID
-	err      error
+	mu    sync.Mutex
+	store ident.StoreID
+	err   error
+	// recorded is what Record was told: cut for the ticket.
 	recorded map[string][]string
+	seen     map[string][]string
 }
 
 func (n *fakeNames) Prefix(_ context.Context, ticket ident.TicketID) (string, error) {
@@ -87,7 +89,27 @@ func (n *fakeNames) Branches(_ context.Context, ticket ident.TicketID, repo stri
 	if n.err != nil {
 		return nil, n.err
 	}
-	return &Branches{Prefix: TicketBranches(n.store, ticket), Named: n.store != "", Recorded: slices.Clone(n.recorded[string(ticket)+" "+repo])}, nil
+	key := string(ticket) + " " + repo
+	b := &Branches{Prefix: TicketBranches(n.store, ticket), Named: n.store != "", Cut: slices.Clone(n.recorded[key])}
+	b.Recorded = append(slices.Clone(b.Cut), n.seen[key]...)
+	for k, cut := range n.recorded {
+		if other, r, _ := strings.Cut(k, " "); r == repo && other != string(ticket) {
+			b.Foreign = append(b.Foreign, cut...)
+		}
+	}
+	return b, nil
+}
+
+// see records branch as one ticket's worktree was seen on in repo, as the
+// reconcile pass does (state's HowWorktree): seen, not cut for it.
+func (n *fakeNames) see(ticket ident.TicketID, repo, branch string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.seen == nil {
+		n.seen = map[string][]string{}
+	}
+	key := string(ticket) + " " + repo
+	n.seen[key] = append(n.seen[key], branch)
 }
 
 func (n *fakeNames) Record(_ context.Context, ticket ident.TicketID, repo, branch string) error {
@@ -215,4 +237,5 @@ func (n *fakeNames) forget() {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.recorded = map[string][]string{}
+	n.seen = map[string][]string{}
 }

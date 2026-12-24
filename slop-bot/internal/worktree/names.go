@@ -91,13 +91,60 @@ type Branches struct {
 	// Named is a Prefix with the store's id in it. One without (the names
 	// from before store ids) another store's ticket of the same number
 	// shares, so a branch under it on a remote is nothing to go by.
-	Named    bool
+	Named bool
+	// Recorded is every branch the ticket is recorded on: cut for it, or
+	// one its worktrees were seen on, which may be another ticket's that an
+	// agent only visited.
 	Recorded []string
+	// Cut is those of Recorded cut for the ticket.
+	Cut []string
+	// Foreign is the branches in the repo cut for other tickets.
+	Foreign []string
 }
 
-// Has reports whether branch, a short name, is one of the ticket's here.
+// Has reports whether branch, a short name, is one the ticket is on here:
+// under its prefix, or recorded. Seeing isn't owning (Owns).
 func (b *Branches) Has(branch string) bool {
-	return branch != "" && (b.Prefix != "" && strings.HasPrefix(branch, b.Prefix) || slices.Contains(b.Recorded, branch))
+	return branch != "" && (b.under(branch) || slices.Contains(b.Recorded, branch))
+}
+
+// Owns reports whether branch is the ticket's to push or delete: under its
+// prefix, or cut for it. A branch its worktree was only seen on may be
+// another ticket's.
+func (b *Branches) Owns(branch string) bool {
+	return branch != "" && (b.under(branch) || slices.Contains(b.Cut, branch))
+}
+
+// Others reports whether branch is another ticket's here: cut for one, or
+// named under a ticket's prefix that isn't this one's.
+func (b *Branches) Others(branch string) bool {
+	if branch == "" || b.Owns(branch) {
+		return false
+	}
+	return slices.Contains(b.Foreign, branch) || ticketPrefixOf(branch) != ""
+}
+
+func (b *Branches) under(branch string) bool {
+	return b.Prefix != "" && strings.HasPrefix(branch, b.Prefix)
+}
+
+// ticketPrefixOf is the ticket prefix (TicketBranches) branch is under, ""
+// when it is under none: slop-bot/t<ticket>/... from before store ids, or
+// slop-bot/<store>/t<ticket>/..., which no store id starting with t can be
+// mistaken for.
+func ticketPrefixOf(branch string) string {
+	rest, ok := strings.CutPrefix(branch, BranchPrefix)
+	if !ok {
+		return ""
+	}
+	segs := strings.Split(rest, "/")
+	switch {
+	case len(segs) >= 2 && strings.HasPrefix(segs[0], "t") && len(segs[0]) > 1:
+		return BranchPrefix + segs[0] + "/"
+	case len(segs) >= 3 && strings.HasPrefix(segs[1], "t") && len(segs[1]) > 1:
+		return BranchPrefix + segs[0] + "/" + segs[1] + "/"
+	}
+	return ""
 }
 
 // branches is Names.Branches for ticket in repo, less the repo's default
@@ -113,7 +160,9 @@ func (m *Manager) branches(ctx context.Context, ticket ident.TicketID, repo, rep
 		// Which branch is the default can't be told: only the prefix's
 		// branches are surely the ticket's.
 		m.logger.Warn("worktree: the default branch can't be told, so only a ticket's prefixed branches are taken as its", "repo", repo, "err", err)
-		b.Recorded = slices.DeleteFunc(b.Recorded, func(r string) bool { return b.Prefix == "" || !strings.HasPrefix(r, b.Prefix) })
+		outside := func(r string) bool { return !b.under(r) }
+		b.Recorded = slices.DeleteFunc(b.Recorded, outside)
+		b.Cut = slices.DeleteFunc(b.Cut, outside)
 		return b, nil
 	}
 	// main and master as the merge guard takes them, and the default:
@@ -128,6 +177,8 @@ func (m *Manager) branches(ctx context.Context, ticket ident.TicketID, repo, rep
 			defaults = append(defaults, cur)
 		}
 	}
-	b.Recorded = slices.DeleteFunc(b.Recorded, func(r string) bool { return slices.Contains(defaults, r) })
+	isDefault := func(r string) bool { return slices.Contains(defaults, r) }
+	b.Recorded = slices.DeleteFunc(b.Recorded, isDefault)
+	b.Cut = slices.DeleteFunc(b.Cut, isDefault)
 	return b, nil
 }

@@ -77,6 +77,11 @@ func (s *Service) byBranch(ctx context.Context, ticket ident.TicketID, r *repo, 
 	if !b.Has(rv.Branch) {
 		return judgement{notOurs, "it merges " + rv.Branch + ", which isn't one of ticket " + string(ticket) + "'s branches"}
 	}
+	if b.Others(rv.Branch) {
+		// The ticket's worktree was on it, so it is recorded, and its commits
+		// are in this clone: that is another ticket's work, not this one's.
+		return judgement{notOurs, "it merges " + rv.Branch + ", another ticket's branch"}
+	}
 	return s.byCommits(ctx, r, rv)
 }
 

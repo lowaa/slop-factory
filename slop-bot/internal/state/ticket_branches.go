@@ -21,7 +21,7 @@ const (
 	// HowWorktree is a branch one of the ticket's worktrees was seen on.
 	HowWorktree How = "worktree"
 	// HowUpgrade is one its worktrees were on when this host moved to store
-	// ids (migration 00037).
+	// ids (migration 00039).
 	HowUpgrade How = "upgrade"
 )
 
@@ -104,6 +104,22 @@ func (b *TicketBranches) ForTickets(ctx context.Context, tickets []ident.TicketI
 	if err != nil {
 		return nil, fmt.Errorf("state: reading tickets' branches: %w", err)
 	}
+	for _, r := range rows {
+		out = append(out, TicketBranch{Ticket: ident.TicketID(r.Ticket), Repo: r.Repo, Branch: r.Branch, How: How(r.How)})
+	}
+	return out, nil
+}
+
+// CutIn is the branches cut for any ticket in repo, by ticket then branch:
+// a branch cut for one ticket is that ticket's, whichever others saw it.
+func (b *TicketBranches) CutIn(ctx context.Context, repo string) ([]TicketBranch, error) {
+	var rows []ticketBranchRow
+	err := b.db.Reader().NewSelect().Model(&rows).Where("repo = ?", repo).Where("how = ?", string(HowCut)).
+		Order("ticket_id", "branch").Scan(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("state: reading the branches cut in %s: %w", repo, err)
+	}
+	out := make([]TicketBranch, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, TicketBranch{Ticket: ident.TicketID(r.Ticket), Repo: r.Repo, Branch: r.Branch, How: How(r.How)})
 	}

@@ -112,14 +112,14 @@ func (m *Manager) askRemote(ctx context.Context, op *repoOp, ticket ident.Ticket
 	return nil, nil
 }
 
-// recordedSpecs are the refspecs fetching the ticket's recorded branches
+// recordedSpecs are the refspecs fetching the branches cut for the ticket
 // outside its prefix. A branch named in a refspec of its own that the remote
 // lacks fails the fetch, so the remote is asked which it has, and those it
 // hasn't are forgotten here, as a prune would.
 func (m *Manager) recordedSpecs(ctx context.Context, op *repoOp, names *Branches) ([]string, []Reason, error) {
 	var outside []string
-	for _, b := range names.Recorded {
-		if names.Prefix == "" || !strings.HasPrefix(b, names.Prefix) {
+	for _, b := range names.Cut {
+		if !names.under(b) {
 			outside = append(outside, b)
 		}
 	}
@@ -223,7 +223,7 @@ func (f *Findings) beyondPushing(wip bool) []Reason {
 // branch it is on. The repo's hooks run, as for any commit: one that looks
 // for secrets must have its say before a push.
 func (m *Manager) commitWIP(ctx context.Context, op *repoOp, st *state) ([]Reason, error) {
-	if !st.names.Has(st.reg.branch) {
+	if !st.names.Owns(st.reg.branch) {
 		on := "a detached HEAD"
 		if st.reg.branch != "" {
 			on = "branch " + st.reg.branch
