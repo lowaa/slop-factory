@@ -5,6 +5,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/lowaa/slop-factory/harness/testwait"
 	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
@@ -683,6 +684,66 @@ func TestATaskUnderAnEpicHandsApprovalAndMergeToItsLead(t *testing.T) {
 	wf, err := f.workflow(ctx, child.ID)
 	require.NoError(t, err)
 	assert.Equal(t, tickets.StageMerging, wf.Stage)
+}
+
+func TestAMergeAfterItsEpicLeadEndedReachesTheSuccessorLeadOnce(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, roleCfg)
+	ctx := context.Background()
+	epic := f.workflowEpic("Epic with lead")
+	f.await(agents.EventSpawned, heldFor(epic.ID))
+	f.mgr.WaitStarts()
+	sLead := f.session()
+	f.user(sLead)
+	lead := f.agentFor(epic.ID)
+	child := f.fileInWorkflow(ident.AgentPrincipal(lead.ID, epic.ID), &tickets.NewTicket{
+		Title: "Login form", Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusPreparing,
+	}, &tickets.Workflow{Stage: tickets.StageDevReady, Parent: epic.ID, Epic: epic.ID, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Lead: lead.ID, Dev: "dev-1"}})
+	f.mgr.Kick()
+	f.await(agents.EventSpawned, heldFor(child.ID))
+	f.mgr.WaitStarts()
+	sDev := f.session()
+	f.user(sDev)
+	dev := f.agentFor(child.ID)
+	f.roleTurn(sDev, func() {
+		require.NoError(t, f.mgr.Review(ctx, ident.AgentPrincipal(dev.ID, child.ID), "submit", "https://example.test/pr/7", "ready"))
+	})
+	f.await(agents.EventFinished, of(dev.ID))
+	f.await(agents.EventSpawned, heldFor(child.ID))
+	f.mgr.WaitStarts()
+	sRev := f.session()
+	f.user(sRev)
+	reviewer := f.agentFor(child.ID)
+	f.roleTurn(sRev, func() {
+		require.NoError(t, f.mgr.Review(ctx, ident.AgentPrincipal(reviewer.ID, child.ID), "approve", "", "looks good"))
+	})
+	f.await(agents.EventFinished, of(reviewer.ID))
+	require.Eventually(t, func() bool {
+		return strings.Contains(f.messageText(lead.ID), "approved and ready to merge")
+	}, 2*time.Second, 10*time.Millisecond)
+
+	// End the lead before the child PR merges; the merge notice must reach
+	// the successor lead, once.
+	f.cordon()
+	require.NoError(t, f.mgr.EndAgentForTest(ctx, lead.ID, "its session ended"))
+	f.await(agents.EventFinished, of(lead.ID))
+	mergeBody := "PR merged for ticket " + string(child.ID)
+	_, err := f.flowChange(ctx, child.ID, tickets.WorkflowPRMerged{
+		WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorSystem}},
+		PR:                "https://example.test/pr/7", Head: "https://example.test/pr/7",
+	}, &tickets.NewWorkflowMessage{Kind: tickets.WorkflowMessageKindHandover, Body: mergeBody})
+	require.NoError(t, err)
+
+	spawned := f.await(agents.EventSpawned, heldFor(epic.ID))
+	f.mgr.WaitStarts()
+	successor := spawned.Agent
+	require.NotEqual(t, lead.ID, successor)
+	require.Eventually(t, func() bool {
+		return strings.Contains(f.messageText(successor), mergeBody)
+	}, 2*time.Second, 10*time.Millisecond)
+	assert.Equal(t, 1, strings.Count(f.messageText(successor), mergeBody))
+	assert.NotContains(t, f.messageText(lead.ID), mergeBody)
+	f.uncordon()
 }
 
 func TestSubmitUsesTheTicketsOpenReviewsWhenNoPRIsPassed(t *testing.T) {

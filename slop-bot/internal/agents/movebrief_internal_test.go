@@ -165,10 +165,11 @@ func TestMoveRequiresAnAgentTheDaemonControls(t *testing.T) {
 	require.ErrorIs(t, notMovableIfEnded(a.id, err), ErrNoLiveAgent)
 }
 
-func TestOnlyWaitingTellsAndAnswersCountForATakeover(t *testing.T) {
+func TestOnlyWhatReaddressMovesCountsForATakeover(t *testing.T) {
 	t.Parallel()
 	assert.True(t, takesOverMessages([]state.Message{{Kind: state.KindTell}}))
 	assert.True(t, takesOverMessages([]state.Message{{Kind: state.KindAnswer}}))
+	assert.True(t, takesOverMessages([]state.Message{{Kind: state.KindSystem, FollowsTicket: true}}))
 	assert.False(t, takesOverMessages(nil))
 	assert.False(t, takesOverMessages([]state.Message{{Kind: state.KindNudge}, {Kind: state.KindSystem}}))
 	assert.False(t, takesOverMessages([]state.Message{{Kind: state.KindAsk}}))

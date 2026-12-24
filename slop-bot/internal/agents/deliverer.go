@@ -203,10 +203,21 @@ func sendOutcome(err error) *delivery {
 
 // notice queues a notice from slop-bot for agent id, to go with its next
 // delivery: rendered as slop-bot's, so it carries no one's authority, and
-// never an answer to the agent's asks.
+// never an answer to the agent's asks. It is about the agent, not the
+// ticket, and stays behind if the role moves on.
 func (d *deliverer) notice(ctx context.Context, id ident.AgentID, text string) error {
+	return d.noticeAbout(ctx, id, text, false)
+}
+
+// ticketNotice is notice for something about the ticket (a forge event, say):
+// it follows the ticket to a successor on hand-over.
+func (d *deliverer) ticketNotice(ctx context.Context, id ident.AgentID, text string) error {
+	return d.noticeAbout(ctx, id, text, true)
+}
+
+func (d *deliverer) noticeAbout(ctx context.Context, id ident.AgentID, text string, followsTicket bool) error {
 	_, err := d.messages.Enqueue(ctx, &state.NewMessage{
-		From: state.UserParty, To: state.AgentParty(id), Kind: state.KindSystem, Body: text,
+		From: state.UserParty, To: state.AgentParty(id), Kind: state.KindSystem, Body: text, FollowsTicket: followsTicket,
 	})
 	return err
 }

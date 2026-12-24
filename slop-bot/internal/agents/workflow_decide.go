@@ -383,7 +383,7 @@ func (m *Manager) NoticeExternal(ctx context.Context, id ident.TicketID, msg str
 			return nil
 		}
 	}
-	if err := m.deliver.notice(ctx, a.ID, msg); err != nil {
+	if err := m.deliver.ticketNotice(ctx, a.ID, msg); err != nil {
 		return err
 	}
 	m.notifyMessage(ctx, a.ID, a.Ticket, "slop-bot", false)
@@ -413,7 +413,7 @@ func (m *Manager) NoticeShared(ctx context.Context, t *tickets.Ticket) {
 	}
 	// One at work hears it now, before it writes its pull request. Any other
 	// hears it with its next message: there's nothing to wake it for.
-	if !m.enqueueNotice(ctx, a.ID, briefing.IssueLine(issue)) {
+	if !m.enqueueTicketNotice(ctx, a.ID, briefing.IssueLine(issue)) {
 		return
 	}
 	switch a.State {

@@ -825,3 +825,56 @@ func TestMarkReadReportsAFailedUpdate(t *testing.T) {
 	assert.ErrorContains(t, err, "state: marking messages of a1 read")
 	assert.ErrorContains(t, err, "message updates refused")
 }
+
+func queuedNotice(to state.Party, body string) *state.NewMessage {
+	return &state.NewMessage{
+		From: state.UserParty, To: to, Kind: state.KindSystem, Body: body, FollowsTicket: true,
+	}
+}
+
+func TestEnqueueOnceQueuedSkipsAQueuedNoticeButNotADeliveredOne(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	f.enqueue(t, queuedNotice(state.AgentParty("a1"), "PR closed for ticket 2"))
+	queued, err := f.Messages.EnqueueOnceQueued(ctx, queuedNotice(state.AgentParty("a1"), "PR closed for ticket 2"))
+	require.NoError(t, err)
+	assert.False(t, queued)
+	assert.EqualValues(t, 1, f.count(t, "messages"))
+
+	first := f.enqueue(t, &state.NewMessage{From: state.UserParty, To: state.AgentParty("a2"), Kind: state.KindSystem, Body: "delivered"})
+	require.NoError(t, f.Messages.MarkDelivered(ctx, first.ID, state.DeliveryInbox))
+	queued, err = f.Messages.EnqueueOnceQueued(ctx, queuedNotice(state.AgentParty("a2"), "delivered"))
+	require.NoError(t, err)
+	assert.True(t, queued, "a delivered notice is history, so the same words again are news")
+}
+
+func TestEnqueueOnceQueuedFindsTheNoticeQueuedForItsSuccessor(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	f.enqueue(t, queuedNotice(state.AgentParty("a2"), "PR merged for ticket 2"))
+	queued, err := f.Messages.EnqueueOnceQueued(ctx,
+		queuedNotice(state.AgentParty("a1"), "PR merged for ticket 2"), state.AgentParty("a2"))
+	require.NoError(t, err)
+	assert.False(t, queued)
+	assert.EqualValues(t, 1, f.count(t, "messages"))
+}
+
+func TestEnqueueOnceQueuedIsForNoticesOnly(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	_, err := f.Messages.EnqueueOnceQueued(context.Background(), tell("a1", state.UserParty, "hi"))
+	require.Error(t, err)
+	assert.EqualValues(t, 0, f.count(t, "messages"))
+}
+
+func TestEnqueueOnceQueuedReportsAFailedWrite(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	require.NoError(t, f.exec(t, `CREATE TRIGGER no_messages BEFORE INSERT ON messages
+		BEGIN SELECT RAISE(ABORT, 'messages refused'); END`))
+	queued, err := f.Messages.EnqueueOnceQueued(context.Background(), queuedNotice(state.AgentParty("a1"), "PR merged for ticket 2"))
+	assert.ErrorContains(t, err, "messages refused")
+	assert.False(t, queued)
+}

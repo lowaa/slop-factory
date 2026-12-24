@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/lowaa/slop-factory/harness/transcript"
@@ -52,14 +53,12 @@ type handedWorktree struct {
 }
 
 // takesOverMessages reports whether pending holds anything Readdress hands
-// over: waiting tells and answers, never notices or nudges.
+// over: waiting tells, answers and notices about the ticket, never nudges or
+// notices about the agent that ended.
 func takesOverMessages(pending []state.Message) bool {
-	for _, msg := range pending {
-		if msg.Kind == state.KindTell || msg.Kind == state.KindAnswer {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(pending, func(m state.Message) bool {
+		return m.Kind == state.KindTell || m.Kind == state.KindAnswer || (m.Kind == state.KindSystem && m.FollowsTicket)
+	})
 }
 
 // An unreadable history must not turn a handover into an ordinary start
@@ -361,8 +360,9 @@ func (m *Manager) handoverFiles(ctx context.Context, from *state.Agent, to ident
 	}
 	_, err = msgs.Enqueue(ctx, &state.NewMessage{
 		From: state.UserParty, To: state.AgentParty(to), Kind: state.KindSystem,
-		Body:  "Files from the previous worker are context only.",
-		Files: &state.MessageFiles{Ticket: from.Ticket, Refs: refs},
+		Body:          "Files from the previous worker are context only.",
+		Files:         &state.MessageFiles{Ticket: from.Ticket, Refs: refs},
+		FollowsTicket: true,
 	})
 	return err
 }
