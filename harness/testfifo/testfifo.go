@@ -141,21 +141,21 @@ func (f *FIFO) Send(ctx context.Context, line string) error {
 	if err := f.claim(); err != nil {
 		return err
 	}
-	opened := make(chan *os.File, 1)
-	failed := make(chan error, 1)
+	type open struct {
+		w   *os.File
+		err error
+	}
+	opened := make(chan open, 1)
 	go func() {
 		w, err := os.OpenFile(f.path, os.O_WRONLY, 0) // #nosec G304 -- the caller's own FIFO
-		if err != nil {
-			failed <- err
-			return
-		}
-		opened <- w
+		opened <- open{w, err}
 	}()
 	select {
-	case w := <-opened:
-		return f.write(w, line)
-	case err := <-failed:
-		return fmt.Errorf("testfifo: %w", err)
+	case o := <-opened:
+		if o.err != nil {
+			return fmt.Errorf("testfifo: %w", o.err)
+		}
+		return f.write(o.w, line)
 	case <-ctx.Done():
 	}
 	// A reader of our own lets the waiting open return, so the goroutine
@@ -163,10 +163,8 @@ func (f *FIFO) Send(ctx context.Context, line string) error {
 	// one that came and went could be missed as any other.
 	r, err := os.OpenFile(f.path, os.O_RDONLY|syscall.O_NONBLOCK, 0) // #nosec G304 -- the caller's own FIFO
 	if err == nil {
-		select {
-		case w := <-opened:
-			_ = w.Close()
-		case <-failed:
+		if o := <-opened; o.w != nil {
+			_ = o.w.Close()
 		}
 		_ = r.Close()
 	}
