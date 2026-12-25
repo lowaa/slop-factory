@@ -51,8 +51,10 @@ const (
 
 // askAgain is how long a pause has become when turn detection is asked once
 // more. It hears the silence too, so that it can change its mind, and a turn
-// it misjudged at first needn't wait for MaxPause.
-var askAgain = []time.Duration{400 * time.Millisecond, 700 * time.Millisecond, 1200 * time.Millisecond}
+// it misjudged at first needn't wait for MaxPause. The last leaves time for an
+// answer within 500 ms: later ones end hardly any more turns, and cut into
+// pauses for thought (accuracy/README.md).
+var askAgain = []time.Duration{300 * time.Millisecond, 370 * time.Millisecond, 440 * time.Millisecond}
 
 var (
 	// ErrBehind means more is sent than is listened to.

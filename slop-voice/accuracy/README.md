@@ -22,7 +22,7 @@ engine's version, a model or a threshold's default.
 | a soft voice | 30 recordings made as quiet as -35 dB, with nothing to raise them. The words test has them too | that all are noticed |
 | turns | 200 real and 100 made turns, finished or not, some with an "um" in them or at the end | at least 75% right of each sort |
 | conversation | an unfinished sentence, 1.5 s of thought and more talk, all through | that the thought ends no turn in at least 80% |
-| sentences | 396 requests to an assistant, of one sentence or more, at five settings of `pause` | nothing: it shows how many become several prompts |
+| sentences | 396 requests to an assistant, of one sentence or more, and the 335 sentences, at five settings of `pause` | nothing: it shows how many become several prompts, and how many ends are noticed late |
 | interruptions | a voice over a reply, and a reply, a room and noise alone, at each sensitivity | nothing: it shows what gets through |
 | engines keep to themselves | one sentence, while it watches the engine | that the engine opens no network connection and writes no file |
 | scraps | 150 ms to a second cut from the middle of a sentence, and silence, hiss and taps | that at most 3 of 60 up to 300 ms are sent, never a stock phrase, and nothing that isn't speech |
@@ -74,6 +74,20 @@ seconds of talk this often:
 | `600ms` | 16 | 27 of 30 |
 | `800ms` | 10 | 28 of 30 |
 
+Turn detection is asked again as a pause goes on, at 300, 370 and 440 ms, as
+the silence can change its mind. On 24 December 2026, at the default `pause`:
+
+| | asked once | asked again |
+| --- | --- | --- |
+| ends noticed after more than 500 ms, of 396 requests | 18 | 7 |
+| the same, of 335 sentences read aloud | 30 | 16 |
+| silence before an end is noticed, 95% within | 3.0 s | 328 ms |
+| the requests and sentences split | 274 of 731 | 279 of 731 |
+| pauses for thought kept | 28 of 30 | 26 of 30 |
+
+Asking later still, at 0.8 or 1.2 s, ended one more turn of 210 and cut into more
+pauses for thought. The turns it never finds the end of wait for `max_pause`.
+
 ### Requests that become several prompts
 
 Each request is one recording of somebody asking an assistant for something.
@@ -82,7 +96,7 @@ and the rest as another prompt. On 24 December 2026:
 
 | `pause` | several sentences, with a question | several, with none | one sentence | silence before the end is noticed, for half |
 | --- | --- | --- | --- | --- |
-| `200ms`, the default | 66 of 84 | 53 of 72 | 105 of 240 | 232 ms |
+| `200ms`, the default | 68 of 84 | 53 of 72 | 107 of 240 | 232 ms |
 | `400ms` | 45 | 41 | 56 | 424 ms |
 | `600ms` | 25 | 16 | 24 | 616 ms |
 | `800ms` | 8 | 4 | 8 | 808 ms |

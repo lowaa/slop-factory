@@ -318,7 +318,9 @@ func TestHandsFree(t *testing.T) {
 		assert.Empty(t, d.told())
 		d.say("___")
 		assert.Equal(t, []string{"ended 1 at 2300", "said 1: aaa__________bb_____ccc__"}, d.told())
-		assert.Equal(t, []string{"aaa__", "aaa____", "aaa_______", "aaa__________bb__", "aaa__________bb____", "aaa__________bb_____ccc__"}, asked, "and again as a pause goes on")
+		assert.Equal(t, []string{
+			"aaa__", "aaa___", "aaa____", "aaa____", "aaa__________bb__", "aaa__________bb___", "aaa__________bb____", "aaa__________bb____", "aaa__________bb_____ccc__",
+		}, asked, "a few times in each pause")
 	})
 	run("a turn that was misjudged ends once the silence shows it", func(t *testing.T, d *desk) {
 		d.engine.finished = func(b *content.Buffer) (bool, error) { return strings.HasSuffix(spelled(b), "____"), nil }
