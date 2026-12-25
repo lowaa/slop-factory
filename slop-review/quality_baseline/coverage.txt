@@ -1,0 +1,24 @@
+# Statement coverage: <package> <percent>, then the total. Written by
+# quality.sh; see dev-tools/quality/README.md.
+./cmd/slop-review 87.6
+./cmd/slop-review-bench 0.0
+./internal/bench 94.9
+./internal/centralconfig 80.3
+./internal/chunk 100.0
+./internal/claudecli 96.7
+./internal/clirun 97.7
+./internal/codexcli 92.3
+./internal/config 94.5
+./internal/fingerprint 92.9
+./internal/gitctx 84.2
+./internal/llm 91.7
+./internal/orchestrator 95.6
+./internal/persona 91.8
+./internal/piauth 93.8
+./internal/providers 91.7
+./internal/review 96.2
+./internal/runreport 89.3
+./internal/secrets 100.0
+./internal/session 98.8
+./internal/toolset 87.3
+total 90.7

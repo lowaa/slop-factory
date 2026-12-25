@@ -108,25 +108,47 @@ func ResolveScope(repoRoot string, opts ScopeOptions) (Scope, error) {
 	if err != nil {
 		return Scope{}, err
 	}
-
-	baseRef := opts.FromCommitHash
-	if baseRef == "" {
-		if branch == "main" || branch == "master" {
-			return Scope{}, fmt.Errorf("gitctx: on branch %q, which can't be reviewed against itself -- pass --from-commit-hash", branch)
-		}
-		baseRef, err = mergeBaseWithMain(toplevel)
-		if err != nil {
-			return Scope{}, err
-		}
-	} else {
-		if err := validateRevisionArg(baseRef); err != nil {
-			return Scope{}, fmt.Errorf("gitctx: --from-commit-hash: %w", err)
-		}
-		if _, err := runGit(toplevel, "rev-parse", "--verify", baseRef+"^{commit}"); err != nil {
-			return Scope{}, fmt.Errorf("gitctx: --from-commit-hash %q does not resolve to a commit: %w", opts.FromCommitHash, err)
-		}
+	baseRef, err := resolveBaseRef(toplevel, branch, opts)
+	if err != nil {
+		return Scope{}, err
+	}
+	files, warnings, err := resolveDiff(toplevel, scopePath, baseRef, opts.AllowSecrets)
+	if err != nil {
+		return Scope{}, err
 	}
 
+	scope := Scope{
+		Branch:    branch,
+		BaseRef:   baseRef,
+		Files:     files,
+		RepoRoot:  toplevel,
+		ScopePath: scopePath,
+		Warnings:  warnings,
+	}
+	if err := fillScopeState(toplevel, scopePath, baseRef, opts.RemoteName, &scope); err != nil {
+		return Scope{}, err
+	}
+	return scope, nil
+}
+
+func resolveBaseRef(toplevel, branch string, opts ScopeOptions) (string, error) {
+	if opts.FromCommitHash == "" {
+		if branch == "main" || branch == "master" {
+			return "", fmt.Errorf("gitctx: on branch %q, which can't be reviewed against itself -- pass --from-commit-hash", branch)
+		}
+		return mergeBaseWithMain(toplevel)
+	}
+	baseRef := opts.FromCommitHash
+	if err := validateRevisionArg(baseRef); err != nil {
+		return "", fmt.Errorf("gitctx: --from-commit-hash: %w", err)
+	}
+	if _, err := runGit(toplevel, "rev-parse", "--verify", baseRef+"^{commit}"); err != nil {
+		return "", fmt.Errorf("gitctx: --from-commit-hash %q does not resolve to a commit: %w", opts.FromCommitHash, err)
+	}
+	return baseRef, nil
+}
+
+func resolveDiff(toplevel, scopePath, baseRef string, allowSecrets bool) ([]FileDiff, []string, error) {
 	// --find-renames is explicit rather than left to the target repo's own
 	// diff.renames config: a rename needs to actually render as one (with
 	// "--- a/<old>"/"+++ b/<new>" lines) for diffBlockSecretPath below to
@@ -135,7 +157,7 @@ func ResolveScope(repoRoot string, opts ScopeOptions) (Scope, error) {
 	// slop-review's control.
 	diff, err := runGit(toplevel, withPathspec([]string{"diff", "--find-renames", baseRef}, scopePath)...)
 	if err != nil {
-		return Scope{}, fmt.Errorf("gitctx: diff against %s: %w", baseRef, err)
+		return nil, nil, fmt.Errorf("gitctx: diff against %s: %w", baseRef, err)
 	}
 
 	// `git diff` never includes untracked files (only tracked changes,
@@ -143,61 +165,53 @@ func ResolveScope(repoRoot string, opts ScopeOptions) (Scope, error) {
 	// kind of uncommitted-WIP change a reviewer needs to see.
 	untracked, err := untrackedFilesDiff(toplevel, scopePath)
 	if err != nil {
-		return Scope{}, err
+		return nil, nil, err
 	}
 	diff += untracked
 
-	files, warnings := splitFileDiffs(diff, opts.AllowSecrets)
+	files, warnings := splitFileDiffs(diff, allowSecrets)
 	if len(files) == 0 {
 		if scopePath != "" {
-			return Scope{}, fmt.Errorf("gitctx: no changes under %s between %s and the working tree", scopePath, baseRef)
+			return nil, nil, fmt.Errorf("gitctx: no changes under %s between %s and the working tree", scopePath, baseRef)
 		}
-		return Scope{}, fmt.Errorf("gitctx: no changes between %s and the working tree", baseRef)
+		return nil, nil, fmt.Errorf("gitctx: no changes between %s and the working tree", baseRef)
 	}
 	if err := markGenerated(toplevel, baseRef, scopePath, files); err != nil {
-		return Scope{}, fmt.Errorf("gitctx: detect generated files: %w", err)
+		return nil, nil, fmt.Errorf("gitctx: detect generated files: %w", err)
 	}
+	return files, warnings, nil
+}
 
+func fillScopeState(toplevel, scopePath, baseRef, remoteName string, scope *Scope) error {
 	headSHA, err := HeadSHA(toplevel)
 	if err != nil {
-		return Scope{}, err
+		return err
 	}
 	dirty, err := Dirty(toplevel, scopePath)
 	if err != nil {
-		return Scope{}, err
+		return err
 	}
-
-	remoteName := opts.RemoteName
 	if remoteName == "" {
 		remoteName = "origin"
 	}
 	remoteURL, err := RemoteURL(toplevel, remoteName)
 	if err != nil {
-		return Scope{}, err
+		return err
 	}
 	headAuthor, err := HeadAuthor(toplevel)
 	if err != nil {
-		return Scope{}, err
+		return err
 	}
-
 	commitLog, logWarning := CommitLog(toplevel, baseRef, CommitLogMaxBytes)
 	if logWarning != "" {
-		warnings = append(warnings, logWarning)
+		scope.Warnings = append(scope.Warnings, logWarning)
 	}
-
-	return Scope{
-		Branch:     branch,
-		BaseRef:    baseRef,
-		Files:      files,
-		HeadSHA:    headSHA,
-		Dirty:      dirty,
-		RemoteURL:  remoteURL,
-		HeadAuthor: headAuthor,
-		RepoRoot:   toplevel,
-		ScopePath:  scopePath,
-		Warnings:   warnings,
-		CommitLog:  commitLog,
-	}, nil
+	scope.HeadSHA = headSHA
+	scope.Dirty = dirty
+	scope.RemoteURL = remoteURL
+	scope.HeadAuthor = headAuthor
+	scope.CommitLog = commitLog
+	return nil
 }
 
 // Diff is the whole scope as one unified diff, already redacted.
@@ -545,7 +559,7 @@ func runGitWithStdin(repoRoot, stdin string, args ...string) (string, error) {
 }
 
 func runGitCommand(repoRoot string, okExitCode int, stdin string, args ...string) (string, error) {
-	cmd := exec.Command("git", append([]string{"-c", "core.quotepath=false", "-C", repoRoot}, args...)...)
+	cmd := exec.Command("git", append([]string{"-c", "core.quotepath=false", "-C", repoRoot}, args...)...) // #nosec G204 -- fixed git command with reviewer-configured repository root
 	cmd.Stdin = strings.NewReader(stdin)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout

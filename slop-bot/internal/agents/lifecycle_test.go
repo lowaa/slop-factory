@@ -93,7 +93,7 @@ func TestAFailedStartReleasesTheAgentAndParksTheTicket(t *testing.T) {
 	assert.Equal(t, 1, f.count(ofType("", agents.EventMisconfigure)), "parked by the start alone, not its give-up too")
 	f.noLiveAgent(tk.ID)
 	assert.Equal(t, tickets.StatusMisconfigured, f.ticket(tk.ID).Status, "parked, not retried in a loop")
-	assert.Equal(t, []ident.TicketID{tk.ID}, f.wts.cleanups, "its worktrees were cleaned up")
+	assert.Equal(t, []ident.TicketID{tk.ID}, f.wts.cleanups.all(), "its worktrees were cleaned up")
 
 	// Once fixed, the user requeues it and it gets a new agent.
 	f.hooks.set(func(h *harnessHooks) { h.start = nil })
@@ -167,7 +167,7 @@ func TestAnAgentThatKeepsCrashingIsReleased(t *testing.T) {
 	f.await(agents.EventMisconfigure, nil)
 	f.noLiveAgent(tk.ID)
 	assert.Equal(t, tickets.StatusMisconfigured, f.ticket(tk.ID).Status)
-	assert.Equal(t, []ident.TicketID{tk.ID}, f.wts.cleanups)
+	assert.Equal(t, []ident.TicketID{tk.ID}, f.wts.cleanups.all())
 }
 
 // A resume that fails reports a failed turn before its harness exits:
@@ -206,7 +206,7 @@ func TestMarkingTheTicketDoneEndsItsAgent(t *testing.T) {
 	ended, err := f.state.Agents.Get(context.Background(), finished.Agent)
 	require.NoError(t, err)
 	assert.Equal(t, state.StateDone, ended.State)
-	assert.Equal(t, []ident.TicketID{tk.ID}, f.wts.cleanups)
+	assert.Equal(t, []ident.TicketID{tk.ID}, f.wts.cleanups.all())
 }
 
 func TestATicketCancelledWhileTheDaemonWasDownEndsItsAgent(t *testing.T) {
@@ -234,7 +234,7 @@ func TestATicketCancelledWhileTheDaemonWasDownEndsItsAgent(t *testing.T) {
 	f.await(agents.EventFinished, func(e *state.Event) bool { return e.Agent == agent.Agent })
 	assert.Zero(t, resumes.Load(), "ended from its record, never resumed into the cancelled work")
 	f.noLiveAgent(tk.ID)
-	assert.Equal(t, []ident.TicketID{tk.ID}, f.wts.cleanups)
+	assert.Equal(t, []ident.TicketID{tk.ID}, f.wts.cleanups.all())
 }
 
 // An agent the daemon stopped before it had a conversation is released at

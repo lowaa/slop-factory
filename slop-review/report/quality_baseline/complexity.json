@@ -1,0 +1,89 @@
+{
+  "functions": 60,
+  "cyclomatic": {
+    "threshold": 15,
+    "mean": 5.17,
+    "p90": 11,
+    "max": 15,
+    "over_threshold": 0
+  },
+  "cognitive": {
+    "threshold": 20,
+    "mean": 4.38,
+    "p90": 11,
+    "max": 16,
+    "over_threshold": 0
+  },
+  "longest": [
+    {
+      "file": "reporter/reporter.go",
+      "function": "(*Reporter).post",
+      "lines": 49,
+      "cyclomatic": 13,
+      "cognitive": 11
+    },
+    {
+      "file": "reporter/provider_config.go",
+      "function": "(*Reporter).FetchProviderConfig",
+      "lines": 46,
+      "cyclomatic": 11,
+      "cognitive": 7
+    },
+    {
+      "file": "remote.go",
+      "function": "RemoteKey",
+      "lines": 38,
+      "cyclomatic": 11,
+      "cognitive": 11
+    },
+    {
+      "file": "report.go",
+      "function": "(*Run).Validate",
+      "lines": 37,
+      "cyclomatic": 8,
+      "cognitive": 9
+    },
+    {
+      "file": "reporter/reporter.go",
+      "function": "(*Reporter).spool",
+      "lines": 36,
+      "cyclomatic": 9,
+      "cognitive": 8
+    },
+    {
+      "file": "reporter/token.go",
+      "function": "(*CommandToken).Token",
+      "lines": 36,
+      "cyclomatic": 9,
+      "cognitive": 5
+    },
+    {
+      "file": "report.go",
+      "function": "(*Run).validateFingerprints",
+      "lines": 35,
+      "cyclomatic": 15,
+      "cognitive": 16
+    },
+    {
+      "file": "reporter/label.go",
+      "function": "(*Reporter).Label",
+      "lines": 34,
+      "cyclomatic": 9,
+      "cognitive": 6
+    },
+    {
+      "file": "report.go",
+      "function": "(*Session).Usage",
+      "lines": 31,
+      "cyclomatic": 4,
+      "cognitive": 3
+    },
+    {
+      "file": "report.go",
+      "function": "(*Run).validateFindings",
+      "lines": 30,
+      "cyclomatic": 11,
+      "cognitive": 16
+    }
+  ]
+}

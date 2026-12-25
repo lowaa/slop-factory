@@ -101,14 +101,14 @@ var providerProfiles = map[string]providerProfile{
 		readsFilesItself:  true,
 		deniesSecretReads: true,
 	},
-	"openrouter": {
+	"openrouter": { // #nosec G101 -- maps a provider name to its env var name, not a credential
 		kind:        ProviderKindOpenAICompatible,
 		baseURL:     "https://openrouter.ai/api/v1",
 		apiKeyEnv:   "OPENROUTER_API_KEY",
 		billing:     llmusage.BillingMetered,
 		reportsCost: true,
 	},
-	"openai": {
+	"openai": { // #nosec G101 -- maps a provider name to its env var name, not a credential
 		kind:      ProviderKindOpenAICompatible,
 		baseURL:   "https://api.openai.com/v1",
 		apiKeyEnv: "OPENAI_API_KEY",
@@ -193,6 +193,10 @@ type Config struct {
 	// Warnings go into the review itself: what the person reading it must
 	// know about how it was produced.
 	Warnings []string
+	// givenSettings are the managed-loop-only settings given explicitly by
+	// a flag, environment variable or .env (not merely defaulted), so a CLI
+	// route can warn that they have no effect on it.
+	givenSettings map[string]bool
 
 	// Persona is a filename stem under PersonaDir (e.g. "standard" ->
 	// PersonaDir/standard.md), a comma-separated list of them, or "all".
@@ -377,7 +381,7 @@ var boolFlags = map[string]bool{"run-checks": true, "allow-secrets": true, "over
 // bindable as a flag (see Config.ReportToken), so Load reads it with
 // DotEnv.Getenv (the environment, then the .env) rather than through
 // viper's flag/env precedence.
-const reportTokenEnv = "SLOP_REVIEW_REPORT_TOKEN"
+const reportTokenEnv = "SLOP_REVIEW_REPORT_TOKEN" // #nosec G101 -- environment variable name, not a credential
 
 // ReportTokenSource is where the report token comes from: the fixed
 // SLOP_REVIEW_REPORT_TOKEN, or a command run for each request (see
@@ -508,7 +512,9 @@ func LoadWith(ctx context.Context, args []string, central CentralSource) (*Confi
 	if err := cfg.resolveProviders(ctx, central, l.localFallback()); err != nil {
 		return cfg, err
 	}
+	cfg.givenSettings = l.givenManagedLoopOnlySettings()
 	cfg.settleSecrets()
+	cfg.Warnings = append(cfg.Warnings, cfg.IgnoredSettingsWarnings(cfg.Provider)...)
 	return cfg, nil
 }
 
@@ -695,9 +701,55 @@ func (cfg *Config) SecretsMayBeQuoted() bool {
 	return cfg.AllowSecrets || unguarded(cfg.Provider) || (cfg.Fallback != nil && unguarded(cfg.Fallback.Provider))
 }
 
-// SecretsWarning is what a review that ran on such a provider says.
+// SecretsWarning is what a review that ran on such a provider says. It says
+// plainly what is not withheld: the CLI's own tools and their output are
+// outside slop-review's secret denylist and tool-output redaction.
 func SecretsWarning(provider string) string {
-	return fmt.Sprintf("provider %q reads the repository with its own tools, so secret-shaped files (.env, keys, ...) could not be withheld from it", provider)
+	if providerProfiles[provider].deniesSecretReads {
+		return fmt.Sprintf("provider %q runs its own agent loop with its own tools, so slop-review's secret denylist and tool-output redaction do not apply to it: its sandbox keeps secret-shaped files (.env, keys, ...) from being read directly, but anything its tools do read is not withheld from the CLI or its provider, and its own tool output is not redacted or truncated", provider)
+	}
+	return fmt.Sprintf("provider %q runs its own agent loop with its own tools, so slop-review's secret denylist and tool-output redaction do not apply to it: secret-shaped files (.env, keys, ...) and any secrets in what its tools read are not withheld from the CLI or its provider, and its own tool output is not redacted or truncated", provider)
+}
+
+// managedLoopOnlySettings are the settings only slop-review's managed loop
+// (chatgpt, openrouter, openai) acts on. The CLI engine (codex, claude)
+// runs its own agent loop, so giving one of these there does nothing.
+var managedLoopOnlySettings = []struct {
+	key    string
+	flag   string
+	effect string
+}{
+	{"SLOP_REVIEW_MAX_TURNS", "--max-turns", "no turn limit is applied"},
+	{"SLOP_REVIEW_TOOL_OUTPUT_CAP_BYTES", "--tool-output-cap-bytes", "its own tool output is not truncated or redacted"},
+	{"SLOP_REVIEW_CONTEXT_BUDGET_BYTES", "--context-budget-bytes", "old tool results are not elided"},
+}
+
+// givenManagedLoopOnlySettings records which managed-loop-only settings
+// came from a flag, the environment or the .env, rather than the defaults.
+func (l *layers) givenManagedLoopOnlySettings() map[string]bool {
+	given := map[string]bool{}
+	for _, s := range managedLoopOnlySettings {
+		if l.fs.Changed(strings.TrimPrefix(s.flag, "--")) || os.Getenv(s.key) != "" || l.dotEnv[s.key] != "" {
+			given[s.key] = true
+		}
+	}
+	return given
+}
+
+// IgnoredSettingsWarnings names each managed-loop-only setting given for a
+// provider whose CLI ignores it, so the review says what did nothing
+// instead of silently dropping it. A managed-loop provider gets none.
+func (cfg *Config) IgnoredSettingsWarnings(provider string) []string {
+	if !ReadsFilesItself(provider) {
+		return nil
+	}
+	var warnings []string
+	for _, s := range managedLoopOnlySettings {
+		if cfg.givenSettings[s.key] {
+			warnings = append(warnings, fmt.Sprintf("%s (%s) has no effect on provider %q: its CLI runs its own agent loop, so %s; the managed loop (chatgpt, openrouter, openai) is where it applies", s.flag, s.key, provider, s.effect))
+		}
+	}
+	return warnings
 }
 
 // MaxIntentBytes caps the intent text: it is carried in every session's
@@ -712,7 +764,7 @@ func (cfg *Config) loadIntent(path string) error {
 	if path == "" {
 		return nil
 	}
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- intent path is the SLOP_REVIEW_INTENT file named by the caller
 	if err != nil {
 		return fmt.Errorf("config: read SLOP_REVIEW_INTENT file: %w", err)
 	}

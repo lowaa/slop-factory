@@ -156,6 +156,9 @@ func activityTurns() []transition {
 		// it isn't left waiting on the user.
 		{Name: "its turn cut short", From: Stalled, On: KindPauseCut, When: isCuttable, To: BusyChoice},
 		{From: Stalled, On: KindPauseCut, Else: true, Type: statechart.Ignore},
+		// Busy between turns, it is delivering what came in the turn that
+		// ended: paused, that waits in its inbox, and no turn was cut short.
+		{Name: "paused before its delivery", From: Busy, On: KindPauseChosen, When: isPausable, To: Idle},
 		{From: Stalled, On: KindProgress, Else: true, Type: statechart.Ignore},
 		{Name: "its API answered", From: Live, On: KindProgress, When: showsAnswer, Type: statechart.Internal, Do: acts(answered)},
 		{From: Live, On: KindProgress, Else: true, Type: statechart.Ignore},

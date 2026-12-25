@@ -8,7 +8,7 @@
   if (run) sessionStorage.setItem("acceptance", run);
   const mode = sessionStorage.getItem("acceptance");
   // off is kept too, so that it outlasts a reload after another run.
-  if (!mode || mode === "off" || !location.search.includes("view=voice")) return;
+  if (!mode || mode === "off" || mode.startsWith("sit:") || !location.search.includes("view=voice")) return;
 
   const [kind, count, nth] = mode.split(":");
   const pause = ms => new Promise(done => { setTimeout(done, ms); });
@@ -143,6 +143,13 @@
     say("Tap Start hands-free, then leave the phone alone with its screen on.");
     await until(() => button("End hands-free") && context, 600_000);
     if (context.state !== "running") await context.resume();
+    // Started now, it can wait for hours until the machine is free.
+    for (;;) {
+      const { go } = await fetch("/acceptance/go").then(r => r.json()).catch(() => ({}));
+      if (go) break;
+      say("Ready. It starts by itself later. Leave this page open, with the phone on its charger.");
+      await pause(5000);
+    }
     const { clips } = await (await fetch(`/acceptance/clips?from=${nth ?? 0}&count=${count}`)).json();
     await pause(1000);
     let speaking = false;

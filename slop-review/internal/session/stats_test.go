@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lowaa/go-server-kit/clock/clocktest"
 	llmusage "github.com/lowaa/go-server-kit/llmusage"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -73,19 +74,6 @@ func TestStats_ElisionsAreCounted(t *testing.T) {
 	assert.GreaterOrEqual(t, stats.Elisions, 1, "the first tool result must have been elided before the third turn's request")
 }
 
-// stepClock is a clock that moves on by step every time it is read, so a
-// tool call's duration is exact: the reads around one call are one step
-// apart.
-type stepClock struct {
-	t    time.Time
-	step time.Duration
-}
-
-func (c *stepClock) now() time.Time {
-	c.t = c.t.Add(c.step)
-	return c.t
-}
-
 // TestStats_UsageAndToolsAreCounted checks what the run's report carries
 // as the session's LLM usage: every completion's usage summed -- the
 // requests of a turn that failed included -- and every tool call counted
@@ -115,10 +103,10 @@ func TestStats_UsageAndToolsAreCounted(t *testing.T) {
 		missing.ArgumentsJSON: "error: no such file",
 		invented.Name:         `error: unknown tool "rm -rf /"`,
 	}}
-	clock := &stepClock{t: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), step: 5 * time.Millisecond}
+	clock := clocktest.NewStepped(time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), 5*time.Millisecond)
 	s := New(&Options{
 		Provider: provider, Model: "m", Tools: dispatcher, MaxTurns: 5, SystemPrompt: "system", UserPrompt: "user",
-		Now: clock.now,
+		Now: clock.Now,
 	})
 
 	_, err := s.Run(context.Background())

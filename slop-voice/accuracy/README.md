@@ -74,6 +74,60 @@ So the 35 were easier than most. Many of the errors are in names of people and
 places, but not all: "Bedbugs drop from the higher bunks" became "Pet bugs drop
 from the higher bones". 200 of the 335 had no error in quiet.
 
+### Names, and bigger models
+
+On 25 December 2026, on the same machine and the same 335 sentences, each model
+once. The models are those of [candidates.yaml](candidates.yaml), with the one
+`listen-gpu` installs first. Words wrong, and what it is 95% sure to be within:
+
+|  | in quiet, target 5% | in noise, target 15% | at -35 dB, in quiet |
+| --- | --- | --- | --- |
+| `whisper-large-v3-turbo`, as shipped | 7.1% (6.0 to 8.2) | 14.3% (11.9 to 17.0) | 7.2% (6.0 to 8.3) |
+| the same, 5 beams | 7.0% (5.9 to 8.2) | 13.4% (11.1 to 15.9) | 6.9% (5.8 to 8.1) |
+| `whisper-large-v3-turbo-q8` | 7.2% (6.1 to 8.4) | 15.8% (12.3 to 20.4) | 7.3% (6.2 to 8.5) |
+| `whisper-large-v3-turbo-f16` | 7.0% (5.9 to 8.2) | 14.7% (11.9 to 17.9) | 7.2% (6.0 to 8.3) |
+| `whisper-large-v3-q5` | 6.4% (5.2 to 7.5) | 12.9% (10.6 to 15.2) | 6.2% (5.1 to 7.5) |
+| the same, 5 beams | 6.3% (5.2 to 7.5) | 12.2% (10.0 to 14.5) | 6.1% (5.0 to 7.3) |
+| `whisper-large-v3` | 6.4% (5.2 to 7.6) | 12.9% (10.6 to 15.1) | 6.0% (5.0 to 7.2) |
+
+**None is under 5% in quiet.** Compared sentence by sentence with the shipped
+one, less compression changes nothing that shows. The full model has 0.7 points
+fewer words wrong in quiet (95%: 1.5 fewer to 0.1 more), compressed or not. With
+5 beams it has 2.2 fewer in noise (0.4 to 4.0 fewer), and still 0.7 in quiet.
+
+Names are 275 of the 3440 words, 8%, and over 40% of the errors in quiet:
+
+|  | names, in quiet | in noise | at -35 dB | all but names, in quiet | in noise | at -35 dB | errors that are names', in quiet | in noise | at -35 dB |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `whisper-large-v3-turbo`, as shipped | 39.3% | 58.9% | 40.7% | 4.3% | 10.5% | 4.3% | 44% | 33% | 45% |
+| the same, 5 beams | 40.7% | 55.6% | 40.0% | 4.1% | 9.7% | 4.0% | 46% | 33% | 46% |
+| `whisper-large-v3-turbo-q8` | 40.7% | 72.7% | 40.4% | 4.3% | 10.9% | 4.4% | 45% | 37% | 44% |
+| `whisper-large-v3-turbo-f16` | 40.0% | 65.1% | 40.0% | 4.2% | 10.3% | 4.3% | 45% | 35% | 45% |
+| `whisper-large-v3-q5` | 33.8% | 48.4% | 32.7% | 4.0% | 9.8% | 3.9% | 42% | 30% | 42% |
+| the same, 5 beams | 33.5% | 46.5% | 34.2% | 4.0% | 9.2% | 3.6% | 42% | 31% | 45% |
+| `whisper-large-v3` | 33.1% | 49.1% | 33.8% | 4.1% | 9.7% | 3.6% | 41% | 30% | 45% |
+
+So all but names is under 5% in quiet with every model, the shipped one too. Its
+4.3% is 95% sure to be within 3.3% to 5.3%.
+
+What each costs:
+
+|  | download | graphics memory | in quiet: half, 95% within | in noise | at -35 dB |
+| --- | --- | --- | --- | --- | --- |
+| `whisper-large-v3-turbo`, as shipped | 574 MB | 0.9 GB | 209, 334 ms | 186, 242 ms | 185, 211 ms |
+| the same, 5 beams | 574 MB | 0.9 GB | 328, 387 ms | 322, 400 ms | 248, 296 ms |
+| `whisper-large-v3-turbo-q8` | 874 MB | 1.2 GB | 222, 287 ms | 187, 288 ms | 188, 317 ms |
+| `whisper-large-v3-turbo-f16` | 1.6 GB | 1.8 GB | 275, 310 ms | 245, 291 ms | 223, 286 ms |
+| `whisper-large-v3-q5` | 1.1 GB | 1.8 GB | 505, 573 ms | 424, 504 ms | 466, 538 ms |
+| the same, 5 beams | 1.1 GB | 2.1 GB | 384, 506 ms | 389, 500 ms | 386, 477 ms |
+| `whisper-large-v3` | 3.1 GB | 3.7 GB | 455, 539 ms | 431, 524 ms | 403, 466 ms |
+
+The memory is the most the engine's own process held. `listen-gpu` asks
+for 2 GB to spare: the compressed full model just fits, and with 5 beams doesn't.
+The machine was busy with other work, more in some runs than in others, so only
+large differences between the times mean anything. Beams were tried with
+`--beam-size 5` added to the engine's arguments. Slop Voice has no setting for it.
+
 Turn detection was right on 290 of the 300 turns, and 28 of 30 pauses for
 thought ended no turn. It takes tens of milliseconds.
 

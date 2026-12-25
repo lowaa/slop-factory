@@ -78,7 +78,7 @@ func (m *Manager) canServeBackground(id ident.AgentID) (ok bool) {
 			ok = true
 			return
 		}
-		until, _ = m.cappedUntil(a.harness)
+		until, _ = m.limits.CappedUntil(a.harness)
 		if i := p.queuedAt(id); i >= 0 {
 			ok = until.IsZero() && !p.ahead(a.pool, id, a.ticket) && p.slotFree(a.pool, id, a.ticket)
 			p.queue[i].offered = ok
@@ -99,7 +99,7 @@ func (m *Manager) parkBackground() {
 			if !m.background.has(a.ticket) || !p.parkable(a) || p.streams[id] > 0 || p.starting[a.ticket] != nil {
 				continue
 			}
-			_, capped := m.cappedUntil(a.harness)
+			_, capped := m.limits.CappedUntil(a.harness)
 			if !capped && (p.queuedAt(id) < 0 || p.slotFree(state.PoolNormal, id, a.ticket)) {
 				continue
 			}
@@ -147,7 +147,7 @@ func (m *Manager) requestYields(turns []*agent, waiting int) {
 	for _, a := range turns {
 		if a.status.Load().Yielding {
 			waiting--
-		} else if _, capped := m.cappedUntil(a.harness); capped {
+		} else if _, capped := m.limits.CappedUntil(a.harness); capped {
 			a.post(agentfsm.YieldRequested{When: a.now()})
 			waiting--
 		} else if s := a.session(); s != nil && s.caps.TurnScopedSteer {

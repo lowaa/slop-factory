@@ -86,9 +86,7 @@ func TestTicketsThatNeedThisHostStartFirst(t *testing.T) {
 	pinned := f.file("pinned", needing("host:den"))
 	f.file("unmet", needing("tpu"))
 	urgent := f.file("urgent", func(nt *tickets.NewTicket) { nt.Urgent = true })
-	// One pass sees them all. Filed under a scheduler running by itself, a
-	// slot could free part way through a pass, which then gives it to a
-	// ticket behind the ones it has refused.
+	// One pass sees them all.
 	f.pass()
 	require.Equal(t, urgent.ID, f.await(agents.EventSpawned, nil).Ticket, "urgent work has its own pool, whatever waits for this one")
 	f.user(f.session())

@@ -65,7 +65,7 @@ func PrepareIsolatedHome(dir string) (string, error) {
 // linkIfPresent points dst at src. A missing src is not an error: a login
 // by environment variable has no auth.json.
 func linkIfPresent(src, dst string) error {
-	if _, err := os.Stat(src); err != nil {
+	if _, err := os.Stat(src); err != nil { // #nosec G703 -- src is the user's own CODEX_HOME auth file linked into an isolated home
 		if os.IsNotExist(err) {
 			return nil
 		}

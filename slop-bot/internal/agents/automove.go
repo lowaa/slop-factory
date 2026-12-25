@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"time"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agentspec"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
@@ -13,21 +12,8 @@ import (
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
-func (m *Manager) holdWindow(name string) (since, until time.Time) {
-	m.limits.mu.Lock()
-	defer m.limits.mu.Unlock()
-	until = m.latestUntilLocked(name, m.holdsUntil)
-	if until.IsZero() {
-		delete(m.limits.since, name)
-	} else if _, ok := m.limits.since[name]; !ok {
-		// A reload can lower the threshold without a new report.
-		m.limits.since[name] = m.opts.Clock.Now()
-	}
-	return m.limits.since[name], until
-}
-
 func (m *Manager) moveDue(name string) bool {
-	since, until := m.holdWindow(name)
+	since, until := m.limits.HoldWindow(name)
 	return !until.IsZero() && !m.opts.Clock.Now().Before(since.Add(m.cfg().Agents.AutoMove.After.D()))
 }
 
@@ -44,7 +30,7 @@ func (m *Manager) autoMove(ctx context.Context) {
 	}
 	var due []string
 	for name := range m.cfg().Harnesses {
-		since, until := m.holdWindow(name)
+		since, until := m.limits.HoldWindow(name)
 		if until.IsZero() {
 			continue
 		}
@@ -109,11 +95,11 @@ func (m *Manager) fallbackFor(a *state.Agent, am *config.AutoMove) (string, bool
 		if _, ok := m.opts.Harnesses.Harness(n); !ok {
 			continue
 		}
-		if _, held := m.heldUntil(n); held {
+		if _, held := m.limits.HeldUntil(n); held {
 			continue
 		}
 		if background {
-			if until, capped := m.cappedUntil(n); capped {
+			if until, capped := m.limits.CappedUntil(n); capped {
 				m.wakeAt(until)
 				continue
 			}

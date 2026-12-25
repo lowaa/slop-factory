@@ -69,6 +69,8 @@ func TestRestartKeepsAWorktreesBranchAndUpdatesTheRecord(t *testing.T) {
 	f.wts.mu.Unlock()
 
 	f.restartWith(nil)
+	f.pass()
+	f.mgr.WaitStarts()
 
 	assert.Equal(t, "slop-bot/t2/part3b", run(path, "branch", "--show-current"))
 	assert.Equal(t, head, run(path, "rev-parse", "HEAD"))
@@ -76,11 +78,9 @@ func TestRestartKeepsAWorktreesBranchAndUpdatesTheRecord(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "uncommitted\n", string(content))
 	assert.Contains(t, run(path, "status", "--porcelain"), "dirty.txt")
-	f.wts.mu.Lock()
-	assert.Empty(t, f.wts.cleanups)
-	assert.Empty(t, f.wts.removed)
-	assert.Empty(t, f.wts.created)
-	f.wts.mu.Unlock()
+	assert.Empty(t, f.wts.cleanups.all())
+	assert.Empty(t, f.wts.removed.all())
+	assert.Empty(t, f.wts.created.all())
 
 	kept, err := f.state.Agents.WithWorktrees(ctx)
 	require.NoError(t, err)

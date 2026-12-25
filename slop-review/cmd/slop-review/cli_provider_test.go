@@ -60,6 +60,61 @@ func TestRun_AClaudeRouteReviewsThroughItsCLIAndReportsItsTokens(t *testing.T) {
 	assert.Equal(t, got.Review.Warnings, run.Warnings, "the report carries the secrets warning too")
 }
 
+// Settings only the managed loop acts on have no effect on a CLI provider:
+// the review says so, in the output and in what gets reported, without
+// failing the run.
+func TestRun_CLIProviderWarnsThatManagedLoopOnlySettingsDidNothing(t *testing.T) {
+	rs, _ := setUpCentral(t)
+	t.Setenv("SLOP_REVIEW_BASE_URL", "")
+	t.Setenv("SLOP_REVIEW_MODEL", "")
+
+	got, _ := runJSON(t, []string{
+		"--provider=claude",
+		"--max-turns=5",
+		"--tool-output-cap-bytes=1024",
+		"--context-budget-bytes=3000000",
+	}, fakeClaudeCLI(t, true, claudeReviewResult))
+	assert.Equal(t, "approve", string(got.Review.Verdict), "the warning does not fail the run")
+
+	warnings := strings.Join(got.Review.Warnings, "\n")
+	for _, flag := range []string{"--max-turns", "--tool-output-cap-bytes", "--context-budget-bytes"} {
+		assert.Contains(t, warnings, flag+" (SLOP_REVIEW_")
+		assert.Contains(t, warnings, flag)
+	}
+	assert.Contains(t, warnings, "has no effect on provider \"claude\"")
+	assert.Contains(t, warnings, "secret-shaped files")
+
+	require.Len(t, rs.all(), 1)
+	assert.Equal(t, got.Review.Warnings, rs.all()[0].run.Warnings, "the report carries the ignored-setting warnings too")
+}
+
+// A CLI fallback that runs gets the ignored-setting warning for itself,
+// while the managed primary that asked for the setting does not.
+func TestRun_ACLIFallbackWarnsThatManagedLoopOnlySettingsDidNothing(t *testing.T) {
+	rs, _ := setUpCentral(t)
+	llm := failingLLMServer(http.StatusPaymentRequired, `{"error":{"message":"Insufficient credits","code":402}}`)
+	t.Cleanup(llm.Close)
+	t.Setenv("SLOP_REVIEW_BASE_URL", llm.URL)
+	t.Setenv("SLOP_REVIEW_PROVIDER", "openrouter")
+	t.Setenv("OPENROUTER_API_KEY", "test-key")
+	t.Setenv("SLOP_REVIEW_MODEL", "")
+	t.Setenv("SLOP_REVIEW_FALLBACK_PROVIDER", "claude")
+	t.Setenv("SLOP_REVIEW_FALLBACK_ON", "credits")
+	t.Setenv("SLOP_REVIEW_MAX_TURNS", "5")
+
+	got, _ := runJSON(t, nil, fakeClaudeCLI(t, true, claudeReviewResult))
+	require.NotNil(t, got.Meta.FellBack)
+	assert.Equal(t, "claude", got.Meta.FellBack.To)
+
+	warnings := strings.Join(got.Review.Warnings, "\n")
+	assert.Contains(t, warnings, "--max-turns")
+	assert.Contains(t, warnings, "has no effect on provider \"claude\"")
+	assert.NotContains(t, warnings, "has no effect on provider \"openrouter\"")
+
+	require.Len(t, rs.all(), 1)
+	assert.Equal(t, got.Review.Warnings, rs.all()[0].run.Warnings)
+}
+
 // claude may read a secret file itself, but nothing slop-review sends is
 // unredacted on its account: a fallback session redoing the work never sees
 // the file, and the report is not marked as made with --allow-secrets,

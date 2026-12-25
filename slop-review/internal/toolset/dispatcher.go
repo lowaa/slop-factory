@@ -296,7 +296,7 @@ func (d *Dispatcher) readFile(argumentsJSON string) string {
 		d.warnings = append(d.warnings, fmt.Sprintf("read %q despite it matching a secret-shaped filename pattern (--allow-secrets was set)", args.Path))
 	}
 
-	content, err := os.ReadFile(resolved)
+	content, err := os.ReadFile(resolved) // #nosec G304 -- resolvePath has checked the path against the repository root
 	if err != nil {
 		return fmt.Sprintf("error: read %q: %v", args.Path, err)
 	}
@@ -369,65 +369,87 @@ func (d *Dispatcher) grep(argumentsJSON string) string {
 		return fmt.Sprintf("error: resolve repo root: %v", err)
 	}
 
-	var results []string
-	secretHit := false
+	matches := &grepMatches{re: re, glob: args.PathGlob, max: maxResults}
 	_ = filepath.WalkDir(absRoot, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-		if entry.IsDir() {
-			if entry.Name() == ".git" {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		// Unlike read_file/list_dir (which go through resolvePath's
-		// symlink-escape check), grep walks the tree directly -- skip
-		// symlinks entirely rather than risk os.ReadFile following one to
-		// a target outside the repo root (and past the secret-name filter
-		// below, which only ever sees the symlink's own name).
-		if entry.Type()&fs.ModeSymlink != 0 {
-			return nil
-		}
-		rel, err := filepath.Rel(absRoot, path)
-		if err != nil {
-			return nil
-		}
-		if args.PathGlob != "" {
-			if ok, _ := filepath.Match(args.PathGlob, rel); !ok {
-				if ok, _ := filepath.Match(args.PathGlob, filepath.Base(rel)); !ok {
-					return nil
-				}
-			}
-		}
-		if secrets.LooksLikeSecret(rel) {
-			if !d.allowSecrets {
-				return nil
-			}
-			secretHit = true
-		}
-		content, err := os.ReadFile(path)
-		if err != nil || !utf8.Valid(content) {
-			return nil
-		}
-		for i, line := range strings.Split(string(content), "\n") {
-			if len(results) >= maxResults {
-				return filepath.SkipAll
-			}
-			if re.MatchString(line) {
-				results = append(results, fmt.Sprintf("%s:%d: %s", rel, i+1, line))
-			}
-		}
-		return nil
+		return d.grepVisit(absRoot, path, entry, err, matches)
 	})
 
-	if secretHit {
+	if matches.secretHit {
 		d.warnings = append(d.warnings, "grep matched inside a secret-shaped file (--allow-secrets was set)")
 	}
-	if len(results) == 0 {
+	if len(matches.results) == 0 {
 		return "no matches"
 	}
-	return d.truncate(strings.Join(results, "\n"))
+	return d.truncate(strings.Join(matches.results, "\n"))
+}
+
+type grepMatches struct {
+	re        *regexp.Regexp
+	glob      string
+	max       int
+	results   []string
+	secretHit bool
+}
+
+func (d *Dispatcher) grepVisit(absRoot, path string, entry fs.DirEntry, walkErr error, m *grepMatches) error {
+	if walkErr != nil {
+		return nil
+	}
+	if entry.IsDir() {
+		if entry.Name() == ".git" {
+			return filepath.SkipDir
+		}
+		return nil
+	}
+	// Unlike read_file/list_dir (which go through resolvePath's
+	// symlink-escape check), grep walks the tree directly -- skip
+	// symlinks entirely rather than risk os.ReadFile following one to
+	// a target outside the repo root (and past the secret-name filter
+	// below, which only ever sees the symlink's own name).
+	if entry.Type()&fs.ModeSymlink != 0 {
+		return nil
+	}
+	rel, err := filepath.Rel(absRoot, path)
+	if err != nil {
+		return nil
+	}
+	if !m.matchesGlob(rel) {
+		return nil
+	}
+	if secrets.LooksLikeSecret(rel) {
+		if !d.allowSecrets {
+			return nil
+		}
+		m.secretHit = true
+	}
+	content, err := os.ReadFile(path) // #nosec G304,G122 -- path comes from walking the reviewer's repository root
+	if err != nil || !utf8.Valid(content) {
+		return nil
+	}
+	return m.collect(rel, string(content))
+}
+
+func (m *grepMatches) matchesGlob(rel string) bool {
+	if m.glob == "" {
+		return true
+	}
+	if ok, _ := filepath.Match(m.glob, rel); ok {
+		return true
+	}
+	ok, _ := filepath.Match(m.glob, filepath.Base(rel))
+	return ok
+}
+
+func (m *grepMatches) collect(rel, content string) error {
+	for i, line := range strings.Split(content, "\n") {
+		if len(m.results) >= m.max {
+			return filepath.SkipAll
+		}
+		if m.re.MatchString(line) {
+			m.results = append(m.results, fmt.Sprintf("%s:%d: %s", rel, i+1, line))
+		}
+	}
+	return nil
 }
 
 // getDiff serves a changed file's diff out of the already-resolved (and

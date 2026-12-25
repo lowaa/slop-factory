@@ -8,12 +8,37 @@ import { basename, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { text } from "node:stream/consumers";
 import { eventually, fixture, type Fixture } from "../fixture.ts";
-import { observed, samples, score } from "./scores.ts";
+import { isOf, observed, samples, score, utterances } from "./scores.ts";
 
 const here = import.meta.dirname;
 const module = resolve(here, "../../../../slop-voice");
 const PORTS = { front: 7861, daemon: 7862, voice: 7863, metrics: 7864 };
 const local = `http://127.0.0.1:${PORTS.front}`;
+
+interface Step {
+  name: string;
+  say?: string[];
+  command?: boolean;
+}
+
+interface Part {
+  title: string;
+  minutes: number;
+  chat: string;
+  steps: Step[];
+}
+
+// What the page did in a step of the sitting.
+interface Sat {
+  part: string;
+  i: number;
+  choice?: string;
+  chat?: string;
+  held: string[];
+  questions: string[];
+  sends: number;
+  spoken?: number;
+}
 
 interface Result {
   clip: string;
@@ -31,6 +56,8 @@ export interface RigOptions {
   // Slop Voice's data directory, with its engines and models.
   data?: string;
   device?: string;
+  // Timed runs wait until this file is there.
+  go?: string;
   // Runs Slop Voice in a network namespace with nothing but loopback.
   alone?: boolean;
 }
@@ -162,6 +189,10 @@ export class Rig {
   #finish = () => {};
   readonly #options: RigOptions;
   readonly #sentences: Record<string, string[][]> = JSON.parse(readFileSync(join(here, "sentences.json"), "utf8"));
+  readonly #sitting: Record<string, Part> = JSON.parse(readFileSync(join(here, "sitting.json"), "utf8"));
+  // The sitting's chats, by the name its parts have for them.
+  readonly #chats: Record<string, string> = {};
+  readonly #begun = { prompts: new Map<string, number>(), log: 0, at: 0 };
   readonly #front = createServer((req, res) => void this.#answer(req, res).catch(() => res.destroy()));
   readonly #daemon = `http://127.0.0.1:${PORTS.daemon}`;
   #stopDaemon = async () => {};
@@ -197,7 +228,61 @@ export class Rig {
     await once(this.#front, "listening");
     this.chat = await this.create("Acceptance");
     this.#reading = await this.create("Reading aloud", "acceptance/brief");
+    await this.#prepareSitting();
     this.#before = samples(await this.voice.scrape());
+  }
+
+  /* oxlint-disable no-await-in-loop -- one after another, so that the order is known */
+  async #prepareSitting() {
+    this.#chats.job = await this.create("Long job", "acceptance/thinking");
+    this.#chats.listen = await this.create("Listening");
+    this.#chats.thinking = await this.create("Talking", "acceptance/thinking");
+    this.#chats.long = await this.create("Commands", "acceptance/long");
+    // Something to read aloud.
+    for (const [i, prompt] of ["One", "Two", "Three", "Four"].entries()) {
+      await this.call("SendPrompt", { id: this.#chats.listen, requestId: randomUUID(), text: prompt, action: "PROMPT_ACTION_SEND" });
+      await eventually(async () => (await this.messages(this.#chats.listen)).filter(m => m.role === "assistant").length, i + 1);
+      // It takes no other until the turn is over, which is a moment later.
+      await eventually(async () => !(await this.call("GetChat", { id: this.#chats.listen })).chat.live, true);
+    }
+  }
+
+  async #beginStep() {
+    for (const chat of Object.values(this.#chats)) this.#begun.prompts.set(chat, (await this.prompts(chat)).length);
+    Object.assign(this.#begun, { log: this.voice.log.length, at: Date.now() });
+  }
+  /* oxlint-enable no-await-in-loop */
+
+  // What went to an agent since the step began, whichever chat it went to.
+  async #sent() {
+    const each = await Promise.all([...this.#begun.prompts].map(async ([chat, before]) => (await this.prompts(chat)).slice(before)));
+    return each.flat();
+  }
+
+  async #sit(what: string, url: URL, body: string): Promise<object> {
+    switch (what) {
+      case "part": return this.#sitting[url.searchParams.get("name")!];
+      case "begin": await this.#beginStep(); break;
+      case "heard": return { sent: await this.#sent() };
+      case "end": await this.#endStep(JSON.parse(body)); break;
+      case "microphone": this.record({ kind: "microphone", ...JSON.parse(body) }); break;
+      default: throw new Error(`no such part of the sitting: ${what}`);
+    }
+    return {};
+  }
+
+  // As with what is read aloud, only counts are kept.
+  async #endStep({ part, i, held, questions, ...rest }: Sat) {
+    const { name, say, command } = this.#sitting[part].steps[i];
+    const sent = await this.#sent();
+    const own = (all: string[]) => say ? all.filter(words => isOf(say, words)) : [];
+    const count = (all: string[]) => ({ own: own(all).length, other: all.length - own(all).length });
+    this.record({
+      kind: "step", part, i, name, seconds: Math.round((Date.now() - this.#begun.at) / 1000), ...rest,
+      questions: questions.length, sent: count(sent), held: count(held),
+      ...(say && !command && score(say, own(sent).join(" "), true)),
+      utterances: utterances(this.voice.log.slice(this.#begun.log)),
+    });
   }
 
   async startDaemon() {
@@ -265,18 +350,16 @@ export class Rig {
   async #own(req: IncomingMessage, res: ServerResponse, url: URL) {
     const json = (body: object) => { res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(body)); };
     const path = url.pathname.slice("/acceptance/".length);
-    if (path === "driver.js") {
-      res.writeHead(200, { "Content-Type": "text/javascript", "Cache-Control": "no-store" }).end(readFileSync(join(here, "driver.js")));
+    if (path === "driver.js" || path === "sitting.js") {
+      res.writeHead(200, { "Content-Type": "text/javascript", "Cache-Control": "no-store" }).end(readFileSync(join(here, path)));
     } else if (path === "") {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(this.#guide());
+    } else if (path === "go") {
+      json({ go: !this.#options.go || existsSync(this.#options.go) });
     } else if (path === "clips") {
-      const [from, count] = [Number(url.searchParams.get("from")), Number(url.searchParams.get("count"))];
-      const all = readdirSync(this.#options.clips).filter(f => f.startsWith("australian") && f.endsWith(".wav")).toSorted();
-      json({ clips: Array.from({ length: count }, (_, i) => all[(from + i) % all.length]) });
+      json(this.#clips(url));
     } else if (path.startsWith("clips/")) {
-      const file = join(this.#options.clips, basename(path));
-      if (existsSync(file)) res.writeHead(200, { "Content-Type": "audio/wav" }).end(readFileSync(file));
-      else res.writeHead(404).end();
+      this.#clip(path, res);
     } else if (path === "read") {
       json({ sentences: this.#sentences[url.searchParams.get("set")!].slice(0, Number(url.searchParams.get("count"))).map(ways => ways[0]) });
     } else if (path === "result") {
@@ -289,12 +372,26 @@ export class Rig {
       json({ words: (await this.#heard()).join(" ") });
     } else if (path === "read/end") {
       json(await this.#read(JSON.parse(await text(req))));
+    } else if (path.startsWith("sitting/")) {
+      json(await this.#sit(path.slice("sitting/".length), url, await text(req)));
     } else if (path === "done") {
       json({});
       this.#finish();
     } else {
       res.writeHead(404).end();
     }
+  }
+
+  #clips(url: URL) {
+    const [from, count] = [Number(url.searchParams.get("from")), Number(url.searchParams.get("count"))];
+    const all = readdirSync(this.#options.clips).filter(f => f.startsWith("australian") && f.endsWith(".wav")).toSorted();
+    return { clips: Array.from({ length: count }, (_, i) => all[(from + i) % all.length]) };
+  }
+
+  #clip(path: string, res: ServerResponse) {
+    const file = join(this.#options.clips, basename(path));
+    if (existsSync(file)) res.writeHead(200, { "Content-Type": "audio/wav" }).end(readFileSync(file));
+    else res.writeHead(404).end();
   }
 
   // A result with what the server measured of the same turn.
@@ -324,6 +421,7 @@ export class Rig {
     const link = (run: string, name: string, chat = this.chat) => `<p><a href="${this.page(run, chat)}">${name}</a></p>`;
     return `<!doctype html><meta name="viewport" content="width=device-width"><title>Slop Voice acceptance</title>
 <body style="font:18px sans-serif;margin:16px;line-height:1.6"><h1>Slop Voice acceptance</h1>
+<h2>Short sitting</h2>${Object.entries(this.#sitting).map(([name, { title, minutes, chat }]) => link(`sit:${name}`, `${title} (${minutes} min)`, this.#chats[chat])).join("")}
 <h2>Leave it running</h2>${link("latency:60:0", "60 turns, first half")}${link("latency:60:60", "60 turns, second half")}
 <h2>Read aloud</h2>${link("read:quiet:20", "20 sentences in a quiet room", this.#reading)}${link("read:noisy:10", "10 sentences in noise", this.#reading)}
 <h2>Talk freely</h2>${link("off", "The Voice page as it is")}</body>`;
@@ -347,7 +445,7 @@ export class Rig {
       response.pipe(res);
       return;
     }
-    const html = (await text(response)).replace("<head>", '<head><script src="/acceptance/driver.js"></script>');
+    const html = (await text(response)).replace("<head>", '<head><script src="/acceptance/driver.js"></script><script src="/acceptance/sitting.js"></script>');
     delete response.headers["content-length"];
     res.writeHead(response.statusCode!, response.headers).end(html);
   }

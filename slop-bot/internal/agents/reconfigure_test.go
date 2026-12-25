@@ -2,6 +2,7 @@ package agents_test
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -21,13 +22,13 @@ func TestAStartHoldsTheFenceAReloadWaitsOn(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
 	tk := f.usersBlockedTicket()
-	var fenced bool
+	var fenced atomic.Bool
 	f.wts.mu.Lock()
-	f.wts.beforeCreate = func(context.Context) error { fenced = f.mgr.SpawningFenced(); return nil }
+	f.wts.beforeCreate = func(context.Context) error { fenced.Store(f.mgr.SpawningFenced()); return nil }
 	f.wts.mu.Unlock()
 
 	require.NoError(t, f.mgr.SpawnAgent(f.ctx(), tk, state.PoolNormal))
-	assert.True(t, fenced, "held while its worktrees are made")
+	assert.True(t, fenced.Load(), "held while its worktrees are made")
 	assert.False(t, f.mgr.SpawningFenced(), "let go once it is recorded")
 
 	var live []*state.Agent

@@ -56,7 +56,7 @@ type Location struct {
 
 // LoadCase reads and validates a case.json.
 func LoadCase(path string) (*Case, error) {
-	content, err := os.ReadFile(path)
+	content, err := os.ReadFile(path) // #nosec G304 -- the case file is named on the command line
 	if err != nil {
 		return nil, fmt.Errorf("bench: read case: %w", err)
 	}

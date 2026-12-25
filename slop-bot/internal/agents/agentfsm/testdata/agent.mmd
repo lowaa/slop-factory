@@ -69,6 +69,7 @@ stateDiagram-v2
     Live --> BeforeChoice : empty turn dropped: DropTurn [not attached] / say why
     Stalled --> BusyChoice : active again: Progress [current conversation] / end an outage
     Stalled --> BusyChoice : its turn cut short: PauseCut [in a turn of its own]
+    Busy --> Idle : paused before its delivery: PauseChosen [pausable]
     Live --> Live : its API answered: Progress (internal) [current, its API answered] / end an outage
     Live --> Live : network lost in its turn: Reconnecting (internal) [in the agent's turn] / note the outage
     Live --> Stalled : no activity: StallDue [stallable] / tell the user it's quiet

@@ -1,0 +1,89 @@
+{
+  "functions": 373,
+  "cyclomatic": {
+    "threshold": 15,
+    "mean": 4.21,
+    "p90": 9,
+    "max": 19,
+    "over_threshold": 3
+  },
+  "cognitive": {
+    "threshold": 20,
+    "mean": 3.91,
+    "p90": 11,
+    "max": 19,
+    "over_threshold": 0
+  },
+  "longest": [
+    {
+      "file": "cmd/slop-review/main.go",
+      "function": "runWith",
+      "lines": 91,
+      "cyclomatic": 14,
+      "cognitive": 15
+    },
+    {
+      "file": "internal/toolset/dispatcher.go",
+      "function": "(*Dispatcher).Definitions",
+      "lines": 85,
+      "cyclomatic": 1,
+      "cognitive": 0
+    },
+    {
+      "file": "internal/config/config.go",
+      "function": "LoadWith",
+      "lines": 77,
+      "cyclomatic": 13,
+      "cognitive": 15
+    },
+    {
+      "file": "internal/session/session.go",
+      "function": "(*SlopReviewManagedSession).Run",
+      "lines": 72,
+      "cyclomatic": 7,
+      "cognitive": 10
+    },
+    {
+      "file": "cmd/slop-review-bench/main.go",
+      "function": "run",
+      "lines": 71,
+      "cyclomatic": 14,
+      "cognitive": 15
+    },
+    {
+      "file": "internal/orchestrator/orchestrator.go",
+      "function": "merge",
+      "lines": 70,
+      "cyclomatic": 10,
+      "cognitive": 14
+    },
+    {
+      "file": "cmd/slop-review/label.go",
+      "function": "runLabel",
+      "lines": 67,
+      "cyclomatic": 17,
+      "cognitive": 17
+    },
+    {
+      "file": "internal/llm/responses_provider.go",
+      "function": "buildResponsesParams",
+      "lines": 64,
+      "cyclomatic": 12,
+      "cognitive": 13
+    },
+    {
+      "file": "internal/toolset/dispatcher.go",
+      "function": "(*Dispatcher).getDiff",
+      "lines": 62,
+      "cyclomatic": 14,
+      "cognitive": 15
+    },
+    {
+      "file": "internal/config/config.go",
+      "function": "(*Config).resolve",
+      "lines": 54,
+      "cyclomatic": 10,
+      "cognitive": 12
+    }
+  ]
+}

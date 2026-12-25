@@ -135,7 +135,7 @@ func TestADrainWaitsForTheTurnThenHoldsEverythingForTheUncordon(t *testing.T) {
 	r = f.host()
 	assert.True(t, r.Drained())
 	assert.Empty(t, r.Left)
-	assert.Empty(t, f.wts.cleanups, "its worktree is kept")
+	assert.Empty(t, f.wts.cleanups.all(), "its worktree is kept")
 
 	f.tell(a.ID, "and quote the fields")
 	f.quiet()

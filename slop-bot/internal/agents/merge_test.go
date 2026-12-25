@@ -101,14 +101,11 @@ func TestAGrantRacingTheTicketsEndDoesntOutliveIt(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
 	_, a := f.waitingAgent("t", nil)
-	// The spawn's closing sync reads the ticket too, late under load: the
-	// hook is for the authorisation's read.
-	f.mgr.WaitStarts()
-	f.racing.afterGet(a.Ticket, func() {
+	ctx := f.racing.afterGet(f.ctx(), a.Ticket, func() {
 		f.setStatus(a.Ticket, tickets.StatusCancelled)
 		f.await(agents.EventFinished, of(a.Agent)) // its revoke has run
 	})
-	err := f.authorise(ident.UserPrincipal(), string(a.Agent))
+	_, err := f.mgr.AuthoriseMerge(ctx, ident.UserPrincipal(), string(a.Agent))
 	require.ErrorIs(t, err, agents.ErrTicketEnded)
 	assert.False(t, f.mergeGranted(a.Ticket))
 }
@@ -198,7 +195,7 @@ func TestWaitingApprovalRollsBackIfTicketChanges(t *testing.T) {
 			if scenario == "read failure" {
 				want = errBackendAway
 			}
-			f.racing.afterGet(tk.ID, func() {
+			racing := f.racing.afterGet(ctx, tk.ID, func() {
 				if scenario == "read failure" {
 					f.racing.failGet(tk.ID, errBackendAway)
 					return
@@ -206,7 +203,7 @@ func TestWaitingApprovalRollsBackIfTicketChanges(t *testing.T) {
 				_, err := f.tickets.Update(ctx, ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Title: new("changed")})
 				require.NoError(t, err)
 			})
-			require.ErrorIs(t, f.mgr.ApproveWaitingMerge(ctx, ident.UserPrincipal(), req, version), want)
+			require.ErrorIs(t, f.mgr.ApproveWaitingMerge(racing, ident.UserPrincipal(), req, version), want)
 			f.racing.healGet(tk.ID)
 			f.notApproved(req)
 		})

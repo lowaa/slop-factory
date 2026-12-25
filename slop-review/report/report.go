@@ -381,38 +381,80 @@ var (
 func (r *Run) Validate() error {
 	var errs []error
 	add := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
+	failed := r.Status == StatusFailed
 
+	r.validateStatus(add)
+	r.validateFingerprints(add)
+	r.validateProviderConfig(add)
+	r.validateIdentity(add)
+	r.validateRequiredFields(add, failed)
+	r.validateRepoRemote(add, failed)
+	if len(r.Summary) > MaxTextBytes {
+		add("summary is longer than %d bytes", MaxTextBytes)
+	}
+	if failed {
+		r.validateFailure(add)
+	} else {
+		r.validateReview(add)
+	}
+	r.validateLimits(add)
+	r.validateSessions(add)
+	r.validateFindings(add)
+	if r.StartedAt.IsZero() || r.FinishedAt.Before(r.StartedAt) {
+		add("started_at and finished_at must be set, and finish after start")
+	}
+	// Measured last, and only if everything else passed: each field's own
+	// bound keeps this from being expensive, and a report already wrong in
+	// shape needs fixing before its size matters.
+	if len(errs) == 0 {
+		if raw, err := json.Marshal(r); err != nil {
+			add("encode: %v", err)
+		} else if len(raw) > MaxReportBytes {
+			add("the report is %d bytes, over the %d-byte limit", len(raw), MaxReportBytes)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (r *Run) validateStatus(add func(string, ...any)) {
 	failed := r.Status == StatusFailed
 	if r.Status != StatusCompleted && !failed {
 		add("status %q must be empty (completed) or %q", r.Status, StatusFailed)
 	} else if least := r.MinSchemaVersion(); r.SchemaVersion < least || r.SchemaVersion > SchemaVersion {
 		add("schema_version %d is not between %d, which this run needs, and %d", r.SchemaVersion, least, SchemaVersion)
 	}
-	r.validateFingerprints(add)
+}
+
+func (r *Run) validateProviderConfig(add func(string, ...any)) {
 	if r.ProviderConfigRevision < 0 {
 		add("provider_config_revision must not be negative")
 	}
-	if f := r.Fallback; f != nil {
-		for name, v := range map[string]string{"fallback.from": f.From, "fallback.to": f.To} {
-			if strings.TrimSpace(v) == "" {
-				add("%s is required", name)
-			} else if len(v) > maxShortString {
-				add("%s is longer than %d bytes", name, maxShortString)
-			}
-		}
-		if f.From == f.To {
-			add("fallback.to must differ from fallback.from")
-		}
-		if f.From != r.Provider {
-			add("fallback.from %q must be the run's provider %q: the primary is what it fell back from", f.From, r.Provider)
-		}
-		if !validFailureClasses[f.Class] || f.Class == FailureConfig || f.Class == FailureOther {
-			add("fallback.class %q is not a provider failure class", f.Class)
-		}
-		if len(f.Host) > maxShortString {
-			add("fallback.host is longer than %d bytes", maxShortString)
+	f := r.Fallback
+	if f == nil {
+		return
+	}
+	for name, v := range map[string]string{"fallback.from": f.From, "fallback.to": f.To} {
+		if strings.TrimSpace(v) == "" {
+			add("%s is required", name)
+		} else if len(v) > maxShortString {
+			add("%s is longer than %d bytes", name, maxShortString)
 		}
 	}
+	if f.From == f.To {
+		add("fallback.to must differ from fallback.from")
+	}
+	if f.From != r.Provider {
+		add("fallback.from %q must be the run's provider %q: the primary is what it fell back from", f.From, r.Provider)
+	}
+	if !validFailureClasses[f.Class] || f.Class == FailureConfig || f.Class == FailureOther {
+		add("fallback.class %q is not a provider failure class", f.Class)
+	}
+	if len(f.Host) > maxShortString {
+		add("fallback.host is longer than %d bytes", maxShortString)
+	}
+}
+
+func (r *Run) validateIdentity(add func(string, ...any)) {
 	if r.ID == uuid.Nil {
 		add("id is required")
 	}
@@ -425,20 +467,22 @@ func (r *Run) Validate() error {
 	if r.Bench != nil && (strings.TrimSpace(r.Bench.Case) == "" || strings.TrimSpace(r.Bench.Variant) == "" || r.Bench.Run < 1) {
 		add("bench needs a case, a variant and a run number of at least 1")
 	}
+}
 
+func (r *Run) validateRequiredFields(add func(string, ...any), failed bool) {
 	// What a completed run must have, a failed one may lack: it can fail
 	// before the provider, the scope or the personas are known.
 	short := map[string]string{
 		"tool_version.kind": r.ToolVersion.Kind, "tool_version.value": r.ToolVersion.Value,
+		"branch": r.Branch, "base_ref": r.BaseRef, "head_sha": r.HeadSHA, "provider": r.Provider, "model": r.Model,
 	}
 	optional := map[string]string{"head_author": r.HeadAuthor}
-	for name, v := range map[string]string{
-		"branch": r.Branch, "base_ref": r.BaseRef, "head_sha": r.HeadSHA, "provider": r.Provider, "model": r.Model,
-	} {
-		if failed {
+	if failed {
+		for name, v := range map[string]string{
+			"branch": r.Branch, "base_ref": r.BaseRef, "head_sha": r.HeadSHA, "provider": r.Provider, "model": r.Model,
+		} {
+			delete(short, name)
 			optional[name] = v
-		} else {
-			short[name] = v
 		}
 	}
 	for name, v := range short {
@@ -453,6 +497,9 @@ func (r *Run) Validate() error {
 			add("%s is longer than %d bytes", name, maxShortString)
 		}
 	}
+}
+
+func (r *Run) validateRepoRemote(add func(string, ...any), failed bool) {
 	if !failed || r.RepoRemote != "" {
 		if _, err := RemoteKey(r.RepoRemote); err != nil {
 			add("repo_remote: %v", err)
@@ -468,14 +515,9 @@ func (r *Run) Validate() error {
 			add("repo_remote carries credentials in its userinfo; send it without them")
 		}
 	}
-	if len(r.Summary) > MaxTextBytes {
-		add("summary is longer than %d bytes", MaxTextBytes)
-	}
-	if failed {
-		r.validateFailure(add)
-	} else {
-		r.validateReview(add)
-	}
+}
+
+func (r *Run) validateLimits(add func(string, ...any)) {
 	if len(r.Diff) > MaxDiffBytes {
 		add("diff is longer than %d bytes", MaxDiffBytes)
 	}
@@ -485,6 +527,9 @@ func (r *Run) Validate() error {
 	if len(r.Sessions) > MaxSessions {
 		add("sessions must number at most %d", MaxSessions)
 	}
+}
+
+func (r *Run) validateSessions(add func(string, ...any)) {
 	for i := range r.Sessions {
 		s := &r.Sessions[i]
 		if strings.TrimSpace(s.Persona) == "" {
@@ -499,16 +544,23 @@ func (r *Run) Validate() error {
 		if len(s.Provider) > maxShortString || len(s.Model) > maxShortString {
 			add("sessions[%d]: provider or model is longer than %d bytes", i, maxShortString)
 		}
-		if u := s.Usage(r); u != nil {
-			// go-server-kit/llmusage's own limits, so what the server prices and
-			// counts is exactly what it would accept from any other app.
-			if err := u.Validate(); err != nil {
-				add("sessions[%d]: usage: %v", i, err)
-			}
-		} else if s.HasUsage() {
-			add("sessions[%d]: usage fields need a billing_mode", i)
-		}
+		r.validateSessionUsage(add, i, s)
 	}
+}
+
+func (r *Run) validateSessionUsage(add func(string, ...any), i int, s *Session) {
+	if u := s.Usage(r); u != nil {
+		// go-server-kit/llmusage's own limits, so what the server prices and
+		// counts is exactly what it would accept from any other app.
+		if err := u.Validate(); err != nil {
+			add("sessions[%d]: usage: %v", i, err)
+		}
+	} else if s.HasUsage() {
+		add("sessions[%d]: usage fields need a billing_mode", i)
+	}
+}
+
+func (r *Run) validateFindings(add func(string, ...any)) {
 	if len(r.Findings) > MaxFindings {
 		add("more than %d findings", MaxFindings)
 	}
@@ -537,20 +589,6 @@ func (r *Run) Validate() error {
 			add("findings[%d]: summary or detail is longer than %d bytes", i, MaxTextBytes)
 		}
 	}
-	if r.StartedAt.IsZero() || r.FinishedAt.Before(r.StartedAt) {
-		add("started_at and finished_at must be set, and finish after start")
-	}
-	// Measured last, and only if everything else passed: each field's own
-	// bound keeps this from being expensive, and a report already wrong in
-	// shape needs fixing before its size matters.
-	if len(errs) == 0 {
-		if raw, err := json.Marshal(r); err != nil {
-			add("encode: %v", err)
-		} else if len(raw) > MaxReportBytes {
-			add("the report is %d bytes, over the %d-byte limit", len(raw), MaxReportBytes)
-		}
-	}
-	return errors.Join(errs...)
 }
 
 // MinSchemaVersion is the oldest schema version that can carry r: the

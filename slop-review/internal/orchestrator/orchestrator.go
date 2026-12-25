@@ -331,27 +331,36 @@ func (o *Orchestrator) runAll(ctx context.Context, rt *routing, scope *gitctx.Sc
 	return outcomes
 }
 
+type sessionInput struct {
+	job          *job
+	systemPrompt string
+	userPrompt   string
+	inlined      []string
+}
+
 func (o *Orchestrator) runJob(ctx context.Context, rt *routing, scope *gitctx.Scope, j *job) outcome {
 	prompt := buildSessionPrompt(scope, o.opts.Intent, &j.part, j.overview, o.opts.InlineDiffBytes)
-	return o.runSession(ctx, rt, scope, j, j.persona.Prompt, prompt.text, prompt.inlined)
+	return o.runSession(ctx, rt, scope, sessionInput{
+		job: j, systemPrompt: j.persona.Prompt, userPrompt: prompt.text, inlined: prompt.inlined,
+	})
 }
 
 // runSession runs one session on the run's current route, and once more on
 // the fallback if the primary fails it with a trigger class. The retry
 // starts the session over, whole: a conversation carries provider state
 // (encrypted reasoning, say) that another provider can't read.
-func (o *Orchestrator) runSession(ctx context.Context, rt *routing, scope *gitctx.Scope, j *job, systemPrompt, userPrompt string, inlined []string) outcome {
+func (o *Orchestrator) runSession(ctx context.Context, rt *routing, scope *gitctx.Scope, in sessionInput) outcome {
 	route := rt.current()
-	out := o.runSessionOn(ctx, route, scope, j, systemPrompt, userPrompt, inlined)
+	out := o.runSessionOn(ctx, route, scope, in)
 	if out.err != nil && ctx.Err() == nil && rt.shouldRetry(route, out.err) {
 		o.logger.Warn("session failed on the primary provider; retrying on the fallback",
-			"persona", j.persona.Name, "part", j.part.index, "from", route.Name, "to", o.opts.Fallback.Name, "err", out.err)
-		out = o.runSessionOn(ctx, o.opts.Fallback, scope, j, systemPrompt, userPrompt, inlined)
+			"persona", in.job.persona.Name, "part", in.job.part.index, "from", route.Name, "to", o.opts.Fallback.Name, "err", out.err)
+		out = o.runSessionOn(ctx, o.opts.Fallback, scope, in)
 	}
 	return out
 }
 
-func (o *Orchestrator) runSessionOn(ctx context.Context, route *Route, scope *gitctx.Scope, j *job, systemPrompt, userPrompt string, inlined []string) outcome {
+func (o *Orchestrator) runSessionOn(ctx context.Context, route *Route, scope *gitctx.Scope, in sessionInput) outcome {
 	tools := toolset.New(&toolset.Options{
 		// scope.RepoRoot, not wherever the review was pointed: the
 		// toolset has to be rooted at the repository toplevel the diff's
@@ -360,9 +369,9 @@ func (o *Orchestrator) runSessionOn(ctx context.Context, route *Route, scope *gi
 		OutputCapBytes: o.opts.ToolOutputCapBytes,
 		AllowSecrets:   o.opts.AllowSecrets,
 		Files:          scope.Files,
-		Owned:          j.part.owned,
+		Owned:          in.job.part.owned,
 	})
-	tools.MarkSeen(inlined...)
+	tools.MarkSeen(in.inlined...)
 
 	factory := route.Sessions
 	if factory == nil {
@@ -375,14 +384,14 @@ func (o *Orchestrator) runSessionOn(ctx context.Context, route *Route, scope *gi
 	}
 	sess := factory.New(&session.Spec{
 		RepoRoot:     scope.RepoRoot,
-		SystemPrompt: withGuidance(systemPrompt),
-		UserPrompt:   userPrompt,
+		SystemPrompt: withGuidance(in.systemPrompt),
+		UserPrompt:   in.userPrompt,
 		Tools:        tools,
 	})
 	r, err := sess.Run(ctx)
 	stats := sess.Stats()
 	o.logger.Info("session finished",
-		"persona", j.persona.Name, "part", j.part.index, "of", j.part.of, "provider", route.Name,
+		"persona", in.job.persona.Name, "part", in.job.part.index, "of", in.job.part.of, "provider", route.Name,
 		"findings", len(r.Findings), "incomplete", r.Incomplete, "err", err,
 		"turns", stats.Turns, "elisions", stats.Elisions)
 	return outcome{review: r, err: err, stats: stats, route: route}

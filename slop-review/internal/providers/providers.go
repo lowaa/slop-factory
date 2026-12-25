@@ -185,7 +185,7 @@ func (f *Factory) checkTempDir(ctx context.Context, run *RunOptions, logHandler 
 	// Fail closed, as for the build cache.
 	ctx, cancel := context.WithTimeout(ctx, goEnvTimeout)
 	defer cancel()
-	top, err := exec.CommandContext(ctx, "git", "-C", run.RepoRoot, "rev-parse", "--show-toplevel").Output()
+	top, err := exec.CommandContext(ctx, "git", "-C", run.RepoRoot, "rev-parse", "--show-toplevel").Output() // #nosec G204 -- fixed git command with reviewer-configured repository root
 	if err != nil {
 		return ""
 	}
@@ -224,7 +224,7 @@ func (f *Factory) writableRoots(ctx context.Context, run *RunOptions, logHandler
 	}
 	ctx, cancel := context.WithTimeout(ctx, goEnvTimeout)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, goBin, "env", "GOCACHE").Output()
+	out, err := exec.CommandContext(ctx, goBin, "env", "GOCACHE").Output() // #nosec G204 -- go binary is resolved on PATH
 	if err != nil {
 		return nil
 	}
@@ -235,7 +235,7 @@ func (f *Factory) writableRoots(ctx context.Context, run *RunOptions, logHandler
 	}
 	// Fail closed: without the toplevel we cannot tell whether the root
 	// would unprotect the checkout, so checks just run without a cache.
-	top, err := exec.CommandContext(ctx, "git", "-C", run.RepoRoot, "rev-parse", "--show-toplevel").Output()
+	top, err := exec.CommandContext(ctx, "git", "-C", run.RepoRoot, "rev-parse", "--show-toplevel").Output() // #nosec G204 -- fixed git command with reviewer-configured repository root
 	if err != nil {
 		return nil
 	}

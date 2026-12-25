@@ -40,51 +40,72 @@ func Whole(files []gitctx.FileDiff) []Chunk {
 func ByPackage(files []gitctx.FileDiff, budget int) []Chunk {
 	candidates := planned(files)
 	groups := groupByPackage(candidates)
+	keys := sortedKeys(groups)
 
+	var chunks []Chunk
+	var current Chunk
+	for _, k := range keys {
+		group := groups[k]
+		size := groupSize(group)
+
+		if size > budget {
+			chunks, current = appendChunk(chunks, current)
+			chunks, current = splitOversized(chunks, group, budget)
+			continue
+		}
+
+		if len(current.Files) > 0 && current.Bytes+size > budget {
+			chunks, current = appendChunk(chunks, current)
+		}
+		current.Files = appendPaths(current.Files, group)
+		current.Bytes += size
+	}
+	chunks, _ = appendChunk(chunks, current)
+	return chunks
+}
+
+func sortedKeys(groups map[string][]*gitctx.FileDiff) []string {
 	keys := make([]string, 0, len(groups))
 	for k := range groups {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
+	return keys
+}
 
-	var chunks []Chunk
+func groupSize(group []*gitctx.FileDiff) int {
+	size := 0
+	for _, f := range group {
+		size += f.Size()
+	}
+	return size
+}
+
+func appendPaths(paths []string, group []*gitctx.FileDiff) []string {
+	for _, f := range group {
+		paths = append(paths, f.Path)
+	}
+	return paths
+}
+
+func appendChunk(chunks []Chunk, current Chunk) ([]Chunk, Chunk) {
+	if len(current.Files) > 0 {
+		return append(chunks, current), Chunk{}
+	}
+	return chunks, current
+}
+
+func splitOversized(chunks []Chunk, group []*gitctx.FileDiff, budget int) ([]Chunk, Chunk) {
 	var current Chunk
-	flush := func() {
-		if len(current.Files) > 0 {
-			chunks = append(chunks, current)
-			current = Chunk{}
+	for _, f := range group {
+		if len(current.Files) > 0 && current.Bytes+f.Size() > budget {
+			chunks, current = appendChunk(chunks, current)
 		}
+		current.Files = append(current.Files, f.Path)
+		current.Bytes += f.Size()
 	}
-	for _, k := range keys {
-		group := groups[k]
-		size := 0
-		for _, f := range group {
-			size += f.Size()
-		}
-
-		if size > budget {
-			flush()
-			for _, f := range group {
-				if len(current.Files) > 0 && current.Bytes+f.Size() > budget {
-					flush()
-				}
-				current.Files = append(current.Files, f.Path)
-				current.Bytes += f.Size()
-			}
-			flush()
-			continue
-		}
-
-		if len(current.Files) > 0 && current.Bytes+size > budget {
-			flush()
-		}
-		for _, f := range group {
-			current.Files = append(current.Files, f.Path)
-		}
-		current.Bytes += size
-	}
-	flush()
-	return chunks
+	chunks, current = appendChunk(chunks, current)
+	return chunks, current
 }
 
 // planned is the files worth a session's attention. A change made only of

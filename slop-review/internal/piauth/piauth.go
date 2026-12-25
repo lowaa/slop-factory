@@ -174,7 +174,7 @@ func (s *TokenSource) missingPi(runErr error) error {
 func (s *TokenSource) run(ctx context.Context, args ...string) (stdout, stderr []byte, err error) {
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, s.command[0], append(append([]string(nil), s.command[1:]...), args...)...)
+	cmd := exec.CommandContext(ctx, s.command[0], append(append([]string(nil), s.command[1:]...), args...)...) // #nosec G204 -- runs the pi token command configured by the operator
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
 	err = cmd.Run()

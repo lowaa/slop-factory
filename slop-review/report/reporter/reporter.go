@@ -28,6 +28,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/lowaa/go-server-kit/fsx"
 	"github.com/lowaa/slop-factory/slop-review/report"
 )
 
@@ -281,7 +282,7 @@ func (r *Reporter) spooledPaths() ([]string, error) {
 // retrySpooledRun reports whether the caller should go on to the next run: not
 // after a failure to get a token, which every later run would share.
 func (r *Reporter) retrySpooledRun(ctx context.Context, path string) bool {
-	body, err := os.ReadFile(path)
+	body, err := os.ReadFile(path) // #nosec G304 -- path is inside the reporter's own spool directory
 	if err != nil {
 		r.logger.Warn("could not read spooled run", "path", path, "err", err)
 		return true
@@ -321,10 +322,9 @@ func (r *Reporter) spoolPath(run *report.Run) string {
 	return filepath.Join(r.spoolDir, run.ID.String()+".json")
 }
 
-// spool writes run to path, atomically (write to a temp file, then
-// rename) so a crash mid-write never leaves a half-written file that a
-// later retry would post truncated -- and with spoolFilePerm from
-// creation, since the temp file itself may hold a redacted diff and
+// spool writes run to path atomically so a crash mid-write never leaves a
+// half-written file that a later retry would post truncated -- and with
+// spoolFilePerm, since the temp file itself may hold a redacted diff and
 // findings.
 func (r *Reporter) spool(run *report.Run, path string) error {
 	if err := os.MkdirAll(r.spoolDir, spoolDirPerm); err != nil {
@@ -332,33 +332,15 @@ func (r *Reporter) spool(run *report.Run, path string) error {
 	}
 	// MkdirAll leaves an existing directory's permissions alone, and the
 	// spool holds diffs and findings.
-	if err := os.Chmod(r.spoolDir, spoolDirPerm); err != nil {
+	if err := os.Chmod(r.spoolDir, spoolDirPerm); err != nil { // #nosec G302 -- directory permissions need the owner execute bit
 		return fmt.Errorf("restrict spool dir: %w", err)
 	}
 	body, err := json.Marshal(run)
 	if err != nil {
 		return fmt.Errorf("encode run: %w", err)
 	}
-	tmp, err := os.CreateTemp(r.spoolDir, "spool-*.tmp")
-	if err != nil {
-		return fmt.Errorf("create spool temp file: %w", err)
-	}
-	tmpPath := tmp.Name()
-	defer func() { _ = os.Remove(tmpPath) }() // no-op once renamed below
-
-	if err := tmp.Chmod(spoolFilePerm); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("chmod spool file: %w", err)
-	}
-	if _, err := tmp.Write(body); err != nil {
-		_ = tmp.Close()
+	if err := fsx.WriteFileAtomic(path, body, spoolFilePerm); err != nil {
 		return fmt.Errorf("write spool file: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close spool file: %w", err)
-	}
-	if err := os.Rename(tmpPath, path); err != nil {
-		return fmt.Errorf("rename spool file: %w", err)
 	}
 	return nil
 }

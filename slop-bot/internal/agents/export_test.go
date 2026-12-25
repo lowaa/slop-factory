@@ -56,9 +56,14 @@ func EventPayload(ev *harness.Event) map[string]any {
 // starting what it watches.
 func (m *Manager) OnStartBusy(f func(ident.TicketID)) { m.startBusy = f }
 
-// OnReviewReopened makes f run in NoticeComment after it opens an abandoned
-// review round and before it arms the reviewer.
-func (m *Manager) OnReviewReopened(f func()) { m.afterReviewReopen = f }
+// OnReopened makes f run in NoticeComment once it has reopened a finished
+// ticket, or an abandoned review round, and before it arms the ticket's last
+// agent: the moment a scheduler pass can come at.
+func (m *Manager) OnReopened(f func()) { m.afterReopen = f }
+
+// OnSlotRefused makes f run on the scheduler's goroutine whenever a pass
+// finds no slot for a ticket, before it offers the next one.
+func (m *Manager) OnSlotRefused(f func(ident.TicketID)) { m.slotRefused = f }
 
 // DeliverPending runs one delivery for id's runner, as a tell, the
 // scheduler or a turn's end does: the seam a test fails the inbox read

@@ -9,7 +9,26 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/lowaa/slop-factory/slop-review/internal/clirun"
 )
+
+// underRoot keeps only paths inside the test's own temp dir. readDenied also
+// denies secret-shaped files in every directory above the checkout, including
+// /tmp where t.TempDir() lives, so unrelated secret-shaped files there are not
+// our fixture; anything else denied outside root is a failure.
+func underRoot(t *testing.T, root string, paths []string) []string {
+	t.Helper()
+	var out []string
+	for _, p := range paths {
+		if clirun.Within(root, p) {
+			out = append(out, p)
+			continue
+		}
+		assert.True(t, secretShapedFile(p), "readDenied denied %q outside the test's fixture", p)
+	}
+	return out
+}
 
 func touch(t *testing.T, path string) {
 	t.Helper()
@@ -45,7 +64,7 @@ func TestReadDenied(t *testing.T) {
 	cfg := filepath.Join(root, "claude-config")
 	touch(t, filepath.Join(cfg, ".credentials.json"))
 
-	got := readDenied(filepath.Join(top, "svc"), home, cfg, nil)
+	got := underRoot(t, root, readDenied(filepath.Join(top, "svc"), home, cfg, nil))
 	assert.ElementsMatch(t, []string{
 		filepath.Join(top, ".env"),
 		filepath.Join(top, "svc", "deploy", "key.pem"),
@@ -125,7 +144,7 @@ func TestLoginDirs_DeniesEachVariable(t *testing.T) {
 			dirs, err := loginDirs(repo, envOf(map[string]string{name: dir}))
 			require.NoError(t, err)
 			assert.Equal(t, []string{dir}, dirs)
-			denied := readDenied(repo, "", "", dirs)
+			denied := underRoot(t, root, readDenied(repo, "", "", dirs))
 			assert.Equal(t, []string{dir}, denied)
 			assert.Equal(t, []string{"Read(/" + dir + "/**)"}, readDenyRules(denied))
 
@@ -139,7 +158,7 @@ func TestLoginDirs_DeniesEachVariable(t *testing.T) {
 			missing := filepath.Join(root, "nowhere")
 			dirs, err = loginDirs(repo, envOf(map[string]string{name: missing}))
 			require.NoError(t, err)
-			assert.Empty(t, readDenied(repo, "", "", dirs), "a path that does not exist has nothing to bind over")
+			assert.Empty(t, underRoot(t, root, readDenied(repo, "", "", dirs)), "a path that does not exist has nothing to bind over")
 		})
 	}
 }
@@ -234,5 +253,5 @@ func TestReadDenied_ClaudeConfigDirOnlyLosesItsCredentials(t *testing.T) {
 	cfg := filepath.Join(root, "cfg")
 	touch(t, filepath.Join(cfg, ".credentials.json"))
 	touch(t, filepath.Join(cfg, "settings.json"))
-	assert.Equal(t, []string{filepath.Join(cfg, ".credentials.json")}, readDenied(repo, "", cfg, nil))
+	assert.Equal(t, []string{filepath.Join(cfg, ".credentials.json")}, underRoot(t, root, readDenied(repo, "", cfg, nil)))
 }

@@ -30,6 +30,8 @@ const (
 
 	// heldEnv tells a gate inside a gate that its share is reserved already.
 	heldEnv = "GATE_HELD"
+	// heldNameEnv is the name that gate holds, or "".
+	heldNameEnv = "GATE_HELD_NAME"
 
 	measureEvery = 2 * time.Second
 	killAfter    = 30 * time.Second
@@ -37,7 +39,7 @@ const (
 
 const usage = `Run a heavy check once this machine has the cores and memory it needs.
 
-usage: gate [--cpus N] [--mem GB] [--expect MINUTES] [--all] [--urgent] [--timeout MINUTES] COMMAND [ARG...]
+usage: gate [--cpus N] [--mem GB] [--expect MINUTES] [--hold NAME] [--all] [--urgent] [--timeout MINUTES] COMMAND [ARG...]
        gate --status [-o json]
        gate --history [COMMAND [ARG...]]
 
@@ -63,6 +65,7 @@ type options struct {
 	cpus, mem, expect, timeout float64
 	all, urgent                bool
 	status, history            bool
+	hold                       string
 	output                     string
 	command                    []string
 }
@@ -89,7 +92,7 @@ func (a *App) Run(args []string) int {
 	case err != nil:
 		return a.fail(exitUsage, err)
 	case !opts.status && !opts.history && a.Machine.Getenv(heldEnv) != "":
-		return a.become(opts.command)
+		return a.nested(opts)
 	}
 	led, err := ledger.Open(set.Dir)
 	if err != nil {
@@ -122,6 +125,7 @@ func parse(args []string, urgent bool, out io.Writer) (*options, error) {
 	flags.Float64Var(&o.cpus, "cpus", 0, "cores it needs (default: what its last runs used)")
 	flags.Float64Var(&o.mem, "mem", 0, "memory it needs, in GB (default: what its last runs used)")
 	flags.Float64Var(&o.expect, "expect", 0, "minutes it should take (default: what its last runs took). It isn't stopped after them")
+	flags.Func("hold", "wait until no other run holds this `name`, such as gpu, and hold it for the run", o.setHold)
 	flags.BoolVar(&o.all, "all", false, "the whole machine: only for a run that must be alone, such as a benchmark")
 	flags.BoolVar(&o.urgent, "urgent", urgent, "go ahead of other waiting runs: only for an urgent ticket. GATE_URGENT=1 does the same")
 	flags.Float64Var(&o.timeout, "timeout", 120, "stop the run after this many `minutes`")
@@ -143,11 +147,27 @@ func parse(args []string, urgent bool, out io.Writer) (*options, error) {
 	return o, o.check()
 }
 
+// setHold refuses what would leave a name out without a word.
+func (o *options) setHold(name string) error {
+	switch {
+	case name == "":
+		return errors.New("it needs a name")
+	case o.hold != "":
+		return errors.New("a run can hold only one name")
+	}
+	o.hold = name
+	return nil
+}
+
 // positive is an error unless every number given is one that makes sense.
 func positive(flags *flag.FlagSet) error {
 	var err error
 	flags.Visit(func(f *flag.Flag) {
-		v, isNumber := f.Value.(flag.Getter).Get().(float64)
+		getter, ok := f.Value.(flag.Getter)
+		if !ok {
+			return
+		}
+		v, isNumber := getter.Get().(float64)
 		if isNumber && (math.IsNaN(v) || math.IsInf(v, 0) || v <= 0) {
 			err = fmt.Errorf("--%s must be more than 0", f.Name)
 		}
@@ -165,6 +185,15 @@ func (o *options) check() error {
 		return errors.New("no command (gate --help shows the options)")
 	}
 	return nil
+}
+
+// nested is a gate inside a gate. It can't wait for a name: its share is
+// reserved already, and the name's holder may be waiting for cores.
+func (a *App) nested(o *options) int {
+	if o.hold != "" && o.hold != a.Machine.Getenv(heldNameEnv) {
+		return a.fail(exitUsage, fmt.Errorf("the gate this runs in doesn't hold %s: give --hold %s to that one", o.hold, o.hold))
+	}
+	return a.become(o.command)
 }
 
 // become runs a nested gate's command in its place.
@@ -197,7 +226,7 @@ func (g *gate) learnt(dir, command string) *runlog.Learnt {
 // request is what the run asks for: the options, else what was learnt.
 func (g *gate) request(o *options, dir, command string) *ledger.Request {
 	learnt, budget := g.learnt(dir, command), g.settings.Rules.Budget
-	q := &ledger.Request{Need: learnt.Need, Length: learnt.Length, Urgent: o.urgent, Dir: dir, Command: command}
+	q := &ledger.Request{Need: learnt.Need, Length: learnt.Length, Hold: o.hold, Urgent: o.urgent, Dir: dir, Command: command}
 	if o.all {
 		q.Need = budget
 	}
@@ -244,7 +273,7 @@ func (g *gate) run(o *options) int {
 	if err != nil {
 		return g.app.fail(exitError, err)
 	}
-	sig, err := g.wait(place, request.Need)
+	sig, err := g.wait(place, request)
 	if err != nil || sig != nil {
 		err = errors.Join(err, place.Release())
 		if err != nil {
@@ -259,7 +288,7 @@ func (g *gate) run(o *options) int {
 	}
 	started := time.Now()
 	outcome := (&proc.Runner{
-		Command: o.command, Env: append(os.Environ(), heldEnv+"=1"),
+		Command: o.command, Env: append(os.Environ(), heldEnv+"=1", heldNameEnv+"="+o.hold),
 		In: g.app.In, Out: g.app.Out, Err: g.app.Err, Warn: g.app.Err,
 		Limit: minutes(o.timeout), Grace: killAfter, Stop: g.stop,
 		Measure: proc.TreeGB, MeasureEvery: measureEvery, Group: group,
@@ -314,7 +343,7 @@ func (g *gate) unlimited(err error) {
 }
 
 // wait returns once the place's share is reserved, or a signal ends the wait.
-func (g *gate) wait(place *ledger.Place, need queue.Need) (os.Signal, error) {
+func (g *gate) wait(place *ledger.Place, request *ledger.Request) (os.Signal, error) {
 	poll := time.NewTicker(g.app.Poll)
 	defer poll.Stop()
 	for announced := false; ; {
@@ -323,7 +352,7 @@ func (g *gate) wait(place *ledger.Place, need queue.Need) (os.Signal, error) {
 			return nil, err
 		}
 		if !announced {
-			if err := g.announce(need); err != nil {
+			if err := g.announce(request); err != nil {
 				return nil, err
 			}
 			announced = true
@@ -336,19 +365,23 @@ func (g *gate) wait(place *ledger.Place, need queue.Need) (os.Signal, error) {
 	}
 }
 
-func (g *gate) announce(need queue.Need) error {
+func (g *gate) announce(request *ledger.Request) error {
 	entries, err := g.ledger.Entries()
 	if err != nil {
 		return err
 	}
 	var busy []string
 	for _, e := range queue.Running(entries) {
-		busy = append(busy, fmt.Sprintf("%s (%s)", e.Note, e.Need))
+		busy = append(busy, fmt.Sprintf("%s (%s)", e.Note, share(e)))
 	}
 	if len(busy) == 0 {
 		busy = []string{"nothing, others are ahead"}
 	}
-	_, _ = fmt.Fprintf(g.app.Err, "gate: waiting for %s. Running: %s\n", need, strings.Join(busy, "; "))
+	wanted := request.Need.String()
+	if request.Hold != "" {
+		wanted += ", " + request.Hold
+	}
+	_, _ = fmt.Fprintf(g.app.Err, "gate: waiting for %s. Running: %s\n", wanted, strings.Join(busy, "; "))
 	return nil
 }
 

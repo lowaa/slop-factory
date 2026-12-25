@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lowaa/go-server-kit/clock/clocktest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -50,18 +51,14 @@ func (f *fakePi) calls(t *testing.T) []string {
 	return strings.Split(strings.TrimSpace(string(b)), "\n")
 }
 
-type clock struct{ t time.Time }
-
-func (c *clock) now() time.Time { return c.t }
-
-func newSource(f *fakePi, c *clock) *TokenSource {
-	return New(&Options{Command: []string{f.path}, MinExpiry: 20 * time.Minute, Now: c.now})
+func newSource(f *fakePi, c *clocktest.Fixed) *TokenSource {
+	return New(&Options{Command: []string{f.path}, MinExpiry: 20 * time.Minute, Now: c.Now})
 }
 
 func TestToken_RunsPiAndCachesForHalfTheMinimumExpiry(t *testing.T) {
 	f := newFakePi(t)
 	f.set(t, "stdout", "tok-1\n")
-	c := &clock{t: time.Unix(1000, 0)}
+	c := clocktest.NewFixed(time.Unix(1000, 0))
 	s := newSource(f, c)
 
 	tok, err := s.Token(context.Background())
@@ -70,13 +67,13 @@ func TestToken_RunsPiAndCachesForHalfTheMinimumExpiry(t *testing.T) {
 	assert.Equal(t, []string{"auth print-bearer-token --provider openai --min-expiry 20m"}, f.calls(t))
 
 	f.set(t, "stdout", "tok-2\n")
-	c.t = c.t.Add(9 * time.Minute)
+	c.Advance(9 * time.Minute)
 	tok, err = s.Token(context.Background())
 	require.NoError(t, err)
 	assert.Equal(t, "tok-1", tok, "still within MinExpiry/2: no second pi run")
 	assert.Len(t, f.calls(t), 1)
 
-	c.t = c.t.Add(2 * time.Minute)
+	c.Advance(2 * time.Minute)
 	tok, err = s.Token(context.Background())
 	require.NoError(t, err)
 	assert.Equal(t, "tok-2", tok, "past MinExpiry/2 pi is asked again")
@@ -87,7 +84,7 @@ func TestToken_NotLoggedInSurfacesPisExplanation(t *testing.T) {
 	f := newFakePi(t)
 	f.set(t, "stderr", "\x1b[31mError: Provider \"openai\" is not configured with an OAuth bearer token\x1b[39m\n")
 	f.set(t, "exit", "1")
-	s := newSource(f, &clock{t: time.Unix(1000, 0)})
+	s := newSource(f, clocktest.NewFixed(time.Unix(1000, 0)))
 
 	_, err := s.Token(context.Background())
 	require.ErrorIs(t, err, ErrNoToken)
@@ -99,7 +96,7 @@ func TestToken_NonZeroExitNeverRepeatsStdout(t *testing.T) {
 	f := newFakePi(t)
 	f.set(t, "stdout", "half-printed-secret\n")
 	f.set(t, "exit", "3")
-	s := newSource(f, &clock{t: time.Unix(1000, 0)})
+	s := newSource(f, clocktest.NewFixed(time.Unix(1000, 0)))
 
 	_, err := s.Token(context.Background())
 	require.ErrorIs(t, err, ErrNoToken)
@@ -110,7 +107,7 @@ func TestToken_NonZeroExitNeverRepeatsStdout(t *testing.T) {
 func TestToken_RejectsOutputThatIsNotOneToken(t *testing.T) {
 	f := newFakePi(t)
 	f.set(t, "stdout", "some chatter\ntok\n")
-	s := newSource(f, &clock{t: time.Unix(1000, 0)})
+	s := newSource(f, clocktest.NewFixed(time.Unix(1000, 0)))
 
 	_, err := s.Token(context.Background())
 	require.ErrorIs(t, err, ErrNoToken)
@@ -146,7 +143,7 @@ func TestMissingPi_SaysSoInsteadOfARawExecError(t *testing.T) {
 func TestToken_StderrIsScrubbedOfTokens(t *testing.T) {
 	f := newFakePi(t)
 	f.set(t, "stdout", "cached-token\n")
-	c := &clock{t: time.Unix(1000, 0)}
+	c := clocktest.NewFixed(time.Unix(1000, 0))
 	s := newSource(f, c)
 	_, err := s.Token(context.Background())
 	require.NoError(t, err)
@@ -154,7 +151,7 @@ func TestToken_StderrIsScrubbedOfTokens(t *testing.T) {
 	jwt := "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl"
 	f.set(t, "stderr", "Error: refresh failed for cached-token and "+jwt+"\n")
 	f.set(t, "exit", "1")
-	c.t = c.t.Add(time.Hour)
+	c.Advance(time.Hour)
 
 	_, err = s.Token(context.Background())
 	require.ErrorIs(t, err, ErrNoToken)
@@ -166,7 +163,7 @@ func TestToken_StderrIsScrubbedOfTokens(t *testing.T) {
 func TestRefresh_ReturnsANewTokenFromPi(t *testing.T) {
 	f := newFakePi(t)
 	f.set(t, "stdout", "tok-1\n")
-	s := newSource(f, &clock{t: time.Unix(1000, 0)})
+	s := newSource(f, clocktest.NewFixed(time.Unix(1000, 0)))
 	stale, err := s.Token(context.Background())
 	require.NoError(t, err)
 
@@ -184,7 +181,7 @@ func TestRefresh_ReturnsANewTokenFromPi(t *testing.T) {
 func TestRefresh_SameTokenFromPiIsAnError(t *testing.T) {
 	f := newFakePi(t)
 	f.set(t, "stdout", "tok-1\n")
-	s := newSource(f, &clock{t: time.Unix(1000, 0)})
+	s := newSource(f, clocktest.NewFixed(time.Unix(1000, 0)))
 	stale, err := s.Token(context.Background())
 	require.NoError(t, err)
 
@@ -195,7 +192,7 @@ func TestRefresh_SameTokenFromPiIsAnError(t *testing.T) {
 func TestRefresh_SameTokenIsNotServedAgain(t *testing.T) {
 	f := newFakePi(t)
 	f.set(t, "stdout", "tok-1\n")
-	s := newSource(f, &clock{t: time.Unix(1000, 0)})
+	s := newSource(f, clocktest.NewFixed(time.Unix(1000, 0)))
 	stale, err := s.Token(context.Background())
 	require.NoError(t, err)
 	_, err = s.Refresh(context.Background(), stale)
@@ -210,7 +207,7 @@ func TestRefresh_SameTokenIsNotServedAgain(t *testing.T) {
 func TestToken_ConcurrentCallersShareOnePiRun(t *testing.T) {
 	f := newFakePi(t)
 	f.set(t, "stdout", "tok-1\n")
-	s := newSource(f, &clock{t: time.Unix(1000, 0)})
+	s := newSource(f, clocktest.NewFixed(time.Unix(1000, 0)))
 
 	const callers = 8
 	var wg sync.WaitGroup
@@ -238,7 +235,7 @@ func TestToken_ConcurrentCallersShareOnePiRun(t *testing.T) {
 func TestRefresh_AlreadyReplacedByAnotherCallerSkipsPi(t *testing.T) {
 	f := newFakePi(t)
 	f.set(t, "stdout", "tok-1\n")
-	s := newSource(f, &clock{t: time.Unix(1000, 0)})
+	s := newSource(f, clocktest.NewFixed(time.Unix(1000, 0)))
 	stale, err := s.Token(context.Background())
 	require.NoError(t, err)
 	f.set(t, "stdout", "tok-2\n")
@@ -274,7 +271,7 @@ func TestCheck(t *testing.T) {
 			if tc.exit != "" {
 				f.set(t, "exit", tc.exit)
 			}
-			err := newSource(f, &clock{t: time.Unix(1000, 0)}).Check(context.Background())
+			err := newSource(f, clocktest.NewFixed(time.Unix(1000, 0))).Check(context.Background())
 			if tc.wantErr == "" {
 				require.NoError(t, err)
 				assert.Equal(t, []string{"auth check --provider openai --json"}, f.calls(t))

@@ -54,7 +54,7 @@ func Compute(sourceDir, personaDir string) (*Result, error) {
 	}
 	slices.Sort(names)
 	for _, name := range names {
-		raw, err := os.ReadFile(filepath.Join(personaDir, name+".md"))
+		raw, err := os.ReadFile(filepath.Join(personaDir, name+".md")) // #nosec G304 -- persona name is validated and loaded from the persona library
 		if err != nil {
 			return nil, fmt.Errorf("fingerprint: %w", err)
 		}
@@ -98,32 +98,9 @@ var skippedDirs = map[string]bool{"personas": true, "bench": true}
 // orchestrated. Tests and testdata are left out, since editing them does not
 // change a review.
 func hashSource(root string) (string, error) {
-	var files []string
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			if skippedDirs[rel] || d.Name() == "testdata" || (path != root && strings.HasPrefix(d.Name(), ".")) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !d.Type().IsRegular() || strings.HasSuffix(d.Name(), "_test.go") {
-			return nil
-		}
-		switch filepath.Ext(d.Name()) {
-		case ".go", ".md", ".mod", ".sum":
-			files = append(files, rel)
-		}
-		return nil
-	})
+	files, err := sourceFiles(root)
 	if err != nil {
-		return "", fmt.Errorf("fingerprint: walk %q: %w", root, err)
+		return "", err
 	}
 	if len(files) == 0 {
 		return "", fmt.Errorf("fingerprint: no reviewer source under %q", root)
@@ -131,11 +108,46 @@ func hashSource(root string) (string, error) {
 	slices.Sort(files)
 	h := sha256.New()
 	for _, rel := range files {
-		raw, err := os.ReadFile(filepath.Join(root, rel))
+		raw, err := os.ReadFile(filepath.Join(root, rel)) // #nosec G304 -- rel came from walking the reviewer source root
 		if err != nil {
 			return "", fmt.Errorf("fingerprint: %w", err)
 		}
 		writeField(h, filepath.ToSlash(rel), normalize(string(raw)))
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+func sourceFiles(root string) ([]string, error) {
+	var files []string
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		return collectSourceFile(root, path, d, err, &files)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("fingerprint: walk %q: %w", root, err)
+	}
+	return files, nil
+}
+
+func collectSourceFile(root, path string, d fs.DirEntry, walkErr error, files *[]string) error {
+	if walkErr != nil {
+		return walkErr
+	}
+	rel, err := filepath.Rel(root, path)
+	if err != nil {
+		return err
+	}
+	if d.IsDir() {
+		if skippedDirs[rel] || d.Name() == "testdata" || (path != root && strings.HasPrefix(d.Name(), ".")) {
+			return filepath.SkipDir
+		}
+		return nil
+	}
+	if !d.Type().IsRegular() || strings.HasSuffix(d.Name(), "_test.go") {
+		return nil
+	}
+	switch filepath.Ext(d.Name()) {
+	case ".go", ".md", ".mod", ".sum":
+		*files = append(*files, rel)
+	}
+	return nil
 }

@@ -330,10 +330,7 @@ func TestASpawnTurnedAwayByTheFenceLeavesNoLiveAgent(t *testing.T) {
 	f.mgr.WaitStarts()
 
 	f.noLiveAgent(tk.ID)
-	f.wts.mu.Lock()
-	cleaned := append([]ident.TicketID(nil), f.wts.cleanups...)
-	f.wts.mu.Unlock()
-	assert.Equal(t, []ident.TicketID{tk.ID}, cleaned, "its worktrees were cleaned up")
+	assert.Equal(t, []ident.TicketID{tk.ID}, f.wts.cleanups.all(), "its worktrees were cleaned up")
 	assert.NotEqual(t, tickets.StatusMisconfigured, f.ticket(tk.ID).Status, "not a ticket that can't run")
 }
 
@@ -374,10 +371,7 @@ func TestAFencedStartWhoseHarnessWontStopKeepsItsWorktrees(t *testing.T) {
 	close(failKill)
 	f.mgr.WaitStarts()
 
-	f.wts.mu.Lock()
-	cleaned := append([]ident.TicketID(nil), f.wts.cleanups...)
-	f.wts.mu.Unlock()
-	assert.Empty(t, cleaned, "no cleanup under a harness still running")
+	assert.Empty(t, f.wts.cleanups.all(), "no cleanup under a harness still running")
 	_, err := s.Do(f.ctx(), fake.Command{Cmd: fake.CmdText, Text: "still here"})
 	require.NoError(t, err, "the harness is still there")
 	_ = f.agentFor(tk.ID) // its record is left live, for the next start
@@ -415,10 +409,7 @@ func TestARestartResumesAFencedStartWhoseHarnessWouldntStop(t *testing.T) {
 	resumed := f.session()
 	assert.True(t, resumed.Resumed)
 	assert.Equal(t, late.ID, resumed.ID, "the conversation the fenced start left running")
-	f.wts.mu.Lock()
-	cleaned := append([]ident.TicketID(nil), f.wts.cleanups...)
-	f.wts.mu.Unlock()
-	assert.Empty(t, cleaned, "its worktrees weren't cleaned up")
+	assert.Empty(t, f.wts.cleanups.all(), "its worktrees weren't cleaned up")
 	assert.Nil(t, f.agentFor(tk.ID).EndedAt)
 }
 

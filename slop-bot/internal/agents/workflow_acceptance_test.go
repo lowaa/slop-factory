@@ -144,14 +144,11 @@ func TestCommentOnATaskGoesToItsCurrentRoleOwner(t *testing.T) {
 	assert.Equal(t, tickets.StageReviewing, wf.Stage)
 }
 
-// Stepped, so the owner's successor starts once the comment is queued: a start
-// already under way as it is queued can miss it.
 func TestCommentOnADoneTicketRevivesItsOwner(t *testing.T) {
 	t.Parallel()
-	f := newSteppedFixture(t, roleCfg)
+	f := newFixture(t, roleCfg)
 	ctx := context.Background()
 	epic := f.workflowEpic("Ship it")
-	f.pass()
 	f.await(agents.EventSpawned, heldFor(epic.ID))
 	f.mgr.WaitStarts()
 	s := f.session()
@@ -168,15 +165,26 @@ func TestCommentOnADoneTicketRevivesItsOwner(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, tickets.StatusDone, tk.Status)
 
+	// Reopened without the comment, its successor would never hear of it.
+	f.failOn("BEFORE INSERT ON messages")
 	f.mgr.NoticeComment(ctx, ident.UserPrincipal(), epic.ID, "one small follow-up")
-	f.pass()
+	f.dropFailure()
+	tk, err = f.tickets.Get(ctx, epic.ID)
+	require.NoError(t, err)
+	require.Equal(t, tickets.StatusDone, tk.Status, "a comment that can't be passed on leaves the ticket closed")
+
+	// The scheduler may look as soon as the ticket is open again.
+	f.mgr.OnReopened(func() {
+		f.pass()
+		f.mgr.WaitStarts()
+	})
+	f.mgr.NoticeComment(ctx, ident.UserPrincipal(), epic.ID, "one small follow-up")
 	f.await(agents.EventSpawned, heldFor(epic.ID))
 	f.mgr.WaitStarts()
 	revived := f.agentFor(epic.ID)
 	assert.Equal(t, state.PoolLead, revived.Pool)
 	s2 := f.session()
-	f.user(s2)
-	assert.Contains(t, f.messageText(revived.ID), "one small follow-up")
+	assert.Contains(t, f.user(s2).Text, "one small follow-up")
 	tk, err = f.tickets.Get(ctx, epic.ID)
 	require.NoError(t, err)
 	assert.Equal(t, tickets.StatusInProgress, tk.Status, "the finished ticket reopens for the revived owner")
@@ -184,7 +192,10 @@ func TestCommentOnADoneTicketRevivesItsOwner(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, teamflow.RoleFor(wf), briefing.RoleLead)
 	assert.Equal(t, "lead_working", string(wf.Stage))
-
+	f.pass()
+	f.mgr.WaitStarts()
+	assert.Equal(t, revived.ID, f.agentFor(epic.ID).ID, "revived once")
+	assert.Zero(t, f.pending(lead.ID)+f.pending(revived.ID), "told once")
 }
 
 func TestHumanRequestChangesOnATaskGoesToItsDevOwner(t *testing.T) {
@@ -344,13 +355,15 @@ func TestBlockedWorkflowTaskDoesNotSpawnOrAdvance(t *testing.T) {
 	tk, err := f.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{
 		Title: "Blocked task", Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusPreparing,
 		BlockedOn: []ident.TicketID{blocker.ID},
+		// With its row, as slop-bot files one, so no pass sees it rowless.
+		Workflow: &tickets.Workflow{Stage: tickets.StageDevReady, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask}},
 	})
 	require.NoError(t, err)
-	f.importWorkflow(ctx, &tickets.Workflow{Ticket: tk.ID, Stage: tickets.StageDevReady, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask}})
-	f.mgr.Kick()
+	f.pass()
 	f.mgr.WaitStarts()
 	_, err = f.state.Agents.LiveForTicket(ctx, tk.ID)
 	assert.ErrorIs(t, err, state.ErrNotFound, "a blocked preparing task starts no agent")
+	assert.Zero(t, f.eventsFor(tk.ID, agents.EventSpawned)+f.eventsFor(tk.ID, agents.EventSpawnFailed), "nor tries to")
 	assert.Equal(t, tickets.StatusPreparing, f.ticket(tk.ID).Status, "and holds no slot or advance")
 	// Unblocking starts it and advances the ticket.
 	_, err = f.tickets.RemoveBlocker(ctx, ident.UserPrincipal(), tk.ID, blocker.ID)

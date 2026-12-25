@@ -2,6 +2,7 @@ package agents_test
 
 import (
 	"context"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -42,6 +43,45 @@ func TestAnAgentWaitingForASlotIsQueuedInStateDB(t *testing.T) {
 	f.do(s2, fake.Command{Cmd: fake.CmdTurnEnd})
 	f.await(agents.EventDelivered, of(a1.Agent))
 	assert.Empty(t, f.queuedTickets(state.PoolNormal), "served, it leaves the queue")
+}
+
+// A slot that frees part way through a pass goes to no ticket behind the one
+// the pass found no slot for: the next pass starts that one first.
+func TestASlotFreedDuringAPassKeepsTheTicketsOrder(t *testing.T) {
+	t.Parallel()
+	f := newSteppedFixture(t, oneSlot)
+	s, _, by := f.startedAgent("in the slot", nil)
+	f.turnBegun(s, by)
+	first := f.file("first", nil)
+	second := f.file("second", nil)
+
+	refused, freed := make(chan ident.TicketID, 1), make(chan struct{})
+	var once sync.Once
+	f.mgr.OnSlotRefused(func(ticket ident.TicketID) {
+		once.Do(func() {
+			refused <- ticket
+			<-freed
+		})
+	})
+	passed := make(chan error, 1)
+	go func() { passed <- f.schedulerPass(f.ctx()) }()
+	select {
+	case ticket := <-refused:
+		require.Equal(t, first.ID, ticket)
+	case <-f.ctx().Done():
+		require.FailNow(t, "the pass found a slot")
+	}
+	// Asking frees the slot.
+	f.ask(by)
+	f.do(s, fake.Command{Cmd: fake.CmdTurnEnd})
+	f.await(agents.EventState, func(e *state.Event) bool { return e.Agent == by.Agent && toState(state.StateWaitingUser)(e) })
+	close(freed)
+	require.NoError(t, <-passed)
+	f.startsOver()
+	f.noLiveAgent(second.ID)
+
+	f.pass()
+	assert.Equal(t, first.ID, f.await(agents.EventSpawned, nil).Ticket)
 }
 
 // Two answered agents waiting for the one slot when the daemon stopped are

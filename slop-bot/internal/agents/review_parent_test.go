@@ -40,12 +40,10 @@ func (f *fixture) childWorkflowWith(project string, repos []string, parentIssue 
 		})
 		require.NoError(f.t, err)
 	}
-	child, err := f.tickets.Create(ctx, ident.AgentPrincipal("lead-x", parent.ID), &tickets.NewTicket{
+	child := f.fileInWorkflow(ident.AgentPrincipal("lead-x", parent.ID), &tickets.NewTicket{
 		Title: "child work", Assignee: "ada", Repos: repos, Status: tickets.StatusPreparing,
-	})
-	require.NoError(f.t, err)
-	f.importWorkflow(ctx, &tickets.Workflow{
-		Ticket: child.ID, Stage: tickets.StageDevReady, Parent: parent.ID, Epic: parent.ID,
+	}, &tickets.Workflow{
+		Stage: tickets.StageDevReady, Parent: parent.ID, Epic: parent.ID,
 		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask},
 	})
 	f.mgr.Kick()

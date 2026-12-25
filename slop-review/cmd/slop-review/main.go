@@ -96,16 +96,7 @@ func runWith(args []string, stdout, stderr io.Writer, factory *providers.Factory
 	inv := &invocation{startedAt: time.Now(), stderr: stderr, logHandler: slog.NewTextHandler(stderr, nil)}
 	inv.host, _ = os.Hostname()
 
-	cfg, err := config.LoadWith(ctx, args, &centralconfig.Source{LogHandler: inv.logHandler})
-	inv.cfg = cfg
-	if cfg != nil {
-		for _, note := range cfg.Notes {
-			_, _ = fmt.Fprintln(stderr, "slop-review: "+note)
-		}
-		if cfg.ProviderSource == config.SourceFlags && cfg.ReportURL != "" {
-			_, _ = fmt.Fprintln(stderr, "slop-review: --provider/--model/--reasoning-effort given: this run uses them, not the central provider config")
-		}
-	}
+	cfg, err := loadConfig(ctx, args, stderr, inv)
 	if err != nil {
 		return inv.fail(ctx, err, report.FailureConfig)
 	}
@@ -179,8 +170,38 @@ func runWith(args []string, stdout, stderr io.Writer, factory *providers.Factory
 		}
 		return inv.fail(ctx, err, runreport.Classify(err, report.FailureOther))
 	}
-	finishedAt := time.Now()
+	return finishParams{
+		ctx: ctx, cfg: cfg, scope: &scope, inv: inv, result: result, names: names, finishedAt: time.Now(), stdout: stdout,
+	}.finish()
+}
 
+func loadConfig(ctx context.Context, args []string, stderr io.Writer, inv *invocation) (*config.Config, error) {
+	cfg, err := config.LoadWith(ctx, args, &centralconfig.Source{LogHandler: inv.logHandler})
+	inv.cfg = cfg
+	if cfg != nil {
+		for _, note := range cfg.Notes {
+			_, _ = fmt.Fprintln(stderr, "slop-review: "+note)
+		}
+		if cfg.ProviderSource == config.SourceFlags && cfg.ReportURL != "" {
+			_, _ = fmt.Fprintln(stderr, "slop-review: --provider/--model/--reasoning-effort given: this run uses them, not the central provider config")
+		}
+	}
+	return cfg, err
+}
+
+type finishParams struct {
+	ctx        context.Context
+	cfg        *config.Config
+	scope      *gitctx.Scope
+	inv        *invocation
+	result     *orchestrator.Result
+	names      []string
+	finishedAt time.Time
+	stdout     io.Writer
+}
+
+func (p finishParams) finish() error {
+	ctx, cfg, scope, inv, result, names, finishedAt, stdout := p.ctx, p.cfg, p.scope, p.inv, p.result, p.names, p.finishedAt, p.stdout
 	r := result.Review
 	if fb := result.FellBack; fb != nil {
 		// In the review itself, not only stderr: whoever reads the result
@@ -189,6 +210,7 @@ func runWith(args []string, stdout, stderr io.Writer, factory *providers.Factory
 		if config.ReadsFilesItself(fb.To) {
 			r.Warnings = append(r.Warnings, config.SecretsWarning(fb.To))
 		}
+		r.Warnings = append(r.Warnings, cfg.IgnoredSettingsWarnings(fb.To)...)
 	}
 	r.Warnings = append(r.Warnings, cfg.Warnings...)
 	r.Warnings = append(r.Warnings, scope.Warnings...)
@@ -200,7 +222,10 @@ func runWith(args []string, stdout, stderr io.Writer, factory *providers.Factory
 
 	var reportOut *reportOutput
 	if cfg.ReportURL != "" {
-		reportOut, r.Warnings = sendReport(ctx, cfg, &scope, result, names, inv.fingerprint, inv.host, inv.startedAt, finishedAt, r.Warnings, inv.logHandler)
+		reportOut, r.Warnings = reportSubmission{
+			cfg: cfg, scope: scope, result: result, personas: names, fingerprint: inv.fingerprint,
+			host: inv.host, startedAt: inv.startedAt, finishedAt: finishedAt, warnings: r.Warnings, logHandler: inv.logHandler,
+		}.sendReport(ctx)
 	}
 
 	enc := json.NewEncoder(stdout)
@@ -323,9 +348,22 @@ func (inv *invocation) fail(ctx context.Context, err error, class report.Failure
 // would otherwise be a slop-review bug the server never gets to reject --
 // never fails the review: it's folded into warnings instead, and returned
 // alongside them since sendReport is the last place with access to both.
-func sendReport(ctx context.Context, cfg *config.Config, scope *gitctx.Scope, result *orchestrator.Result, personas []string, fp *fingerprint.Result, host string, startedAt, finishedAt time.Time, warnings []string, logHandler slog.Handler) (*reportOutput, []string) {
+type reportSubmission struct {
+	cfg         *config.Config
+	scope       *gitctx.Scope
+	result      *orchestrator.Result
+	personas    []string
+	fingerprint *fingerprint.Result
+	host        string
+	startedAt   time.Time
+	finishedAt  time.Time
+	warnings    []string
+	logHandler  slog.Handler
+}
+
+func (s reportSubmission) sendReport(ctx context.Context) (*reportOutput, []string) {
 	warn := func(format string, args ...any) (*reportOutput, []string) {
-		return nil, append(warnings, fmt.Sprintf("run not reported: "+format, args...))
+		return nil, append(s.warnings, fmt.Sprintf("run not reported: "+format, args...))
 	}
 
 	// A run with no remote URL can never pass report.Run.Validate (see
@@ -333,26 +371,26 @@ func sendReport(ctx context.Context, cfg *config.Config, scope *gitctx.Scope, re
 	// anything, so the warning names the actual fix (--report-remote or
 	// --report-repo) instead of Validate's more generic complaint, and so
 	// a run that can never be valid is never spooled to be retried forever.
-	if cfg.ReportRepo == "" && scope.RemoteURL == "" {
+	if s.cfg.ReportRepo == "" && s.scope.RemoteURL == "" {
 		return warn("no git remote identifies this repo; set --report-remote or --report-repo")
 	}
 
 	reportRun := runreport.Build(runreport.Input{
-		Result: result, Scope: scope, Cfg: cfg, Personas: personas, Fingerprint: fp,
-		HeadSHA: scope.HeadSHA, Dirty: scope.Dirty, Host: host, StartedAt: startedAt, FinishedAt: finishedAt,
+		Result: s.result, Scope: s.scope, Cfg: s.cfg, Personas: s.personas, Fingerprint: s.fingerprint,
+		HeadSHA: s.scope.HeadSHA, Dirty: s.scope.Dirty, Host: s.host, StartedAt: s.startedAt, FinishedAt: s.finishedAt,
 	})
-	sendResult := deliver(ctx, cfg, reportRun, logHandler)
+	sendResult := deliver(ctx, s.cfg, reportRun, s.logHandler)
 	if sendResult.Warning != "" {
-		warnings = append(warnings, sendResult.Warning)
+		s.warnings = append(s.warnings, sendResult.Warning)
 	}
 	if sendResult.Accepted == nil {
-		return nil, warnings
+		return nil, s.warnings
 	}
 	return &reportOutput{
 		RunID:   sendResult.Accepted.RunID.String(),
 		URL:     sendResult.Accepted.URL,
 		Created: sendResult.Accepted.Created,
-	}, warnings
+	}, s.warnings
 }
 
 // routes is what the orchestrator runs sessions on.
