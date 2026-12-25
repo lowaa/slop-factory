@@ -246,6 +246,11 @@ type Workspace struct {
 	// the model. Briefing still follows it. Other users of the machine can
 	// see it among the process's arguments.
 	SystemPrompt string
+	// TellRead asks for a MessageRead event when the model is given a
+	// message. Without it there are none. With it there may be none either:
+	// a harness or a version of one that can't tell stays quiet, so rely on
+	// it only once it has told of an earlier message.
+	TellRead bool
 }
 
 // RefuseText is the check a driver makes before it launches anything, if it
@@ -308,6 +313,10 @@ const (
 	ToolStarted  EventKind = "tool_started"
 	ToolProgress EventKind = "tool_progress"
 	ToolEnded    EventKind = "tool_ended"
+	// MessageRead means the model is given Message, a message Send took,
+	// with what it does next: the running turn's, or if none runs, the one
+	// about to start. Only with Workspace.TellRead.
+	MessageRead EventKind = "message_read"
 	// Text is the agent's own output.
 	Text EventKind = "text"
 	// Thinking is the model thinking, with nothing to show yet: a turn's
@@ -380,6 +389,8 @@ type Event struct {
 	Text  string
 	Usage *Usage
 	Limit *Limit
+	// Message is set on MessageRead: the very one given to Send.
+	Message *Message
 	// ExitCode and Err are set on Exited.
 	ExitCode int
 	Err      error

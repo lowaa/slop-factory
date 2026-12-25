@@ -8,9 +8,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/harness"
 	"github.com/lowaa/slop-factory/harness/rpcdriver"
@@ -26,7 +28,12 @@ type codec struct {
 	// sent is a user record written since the last turn opened or ended:
 	// only then does system/init open a turn (see turnOpenedBy). Send sets
 	// it off Decode's goroutine.
-	sent           atomic.Bool
+	sent atomic.Bool
+	// unread are the messages Claude Code hasn't given the model yet, by the
+	// uuid each was sent with. Nil when nobody asked (Workspace.TellRead):
+	// messages then go without one, and Claude Code says nothing of them.
+	unreadMu       sync.Mutex
+	unread         map[string]*harness.Message
 	clock          clock.Clock
 	assistantError string
 	rejected       *harness.Limit
@@ -94,6 +101,7 @@ func (r *record) resumeNotFound() bool {
 
 type userRecord struct {
 	Type    string      `json:"type"`
+	UUID    string      `json:"uuid,omitempty"`
 	Message userMessage `json:"message"`
 }
 
@@ -131,8 +139,42 @@ func (c *codec) Send(_ context.Context, w *rpcdriver.Wire, msg *harness.Message,
 	}
 	return rpcdriver.WriteJSON(w, userRecord{
 		Type:    "user",
+		UUID:    c.await(msg),
 		Message: userMessage{Role: "user", Content: content},
 	}, msg)
+}
+
+// await is the uuid to send msg with, so that Claude Code tells when the
+// model is given it; "" if nobody asked.
+func (c *codec) await(msg *harness.Message) string {
+	if c.unread == nil {
+		return ""
+	}
+	id := uuid.NewString()
+	c.unreadMu.Lock()
+	defer c.unreadMu.Unlock()
+	c.unread[id] = msg
+	return id
+}
+
+// lifecycle is Claude Code telling what became of a message that has a uuid:
+// queued as it arrives, and started once the model is given it. Between turns
+// that begins one, which system/init then opens.
+func (c *codec) lifecycle(r *record) []harness.Event {
+	if r.State != "started" {
+		return nil
+	}
+	c.unreadMu.Lock()
+	defer c.unreadMu.Unlock()
+	msg, ok := c.unread[r.CommandUUID]
+	if !ok {
+		return nil
+	}
+	delete(c.unread, r.CommandUUID)
+	if !c.inTurn {
+		c.sent.Store(true)
+	}
+	return []harness.Event{{Kind: harness.MessageRead, Message: msg}}
 }
 
 type controlRequest struct {
@@ -153,9 +195,11 @@ func (c *codec) Interrupt(_ context.Context, w *rpcdriver.Wire) error {
 // thinks, before any text: the turn's only sign of life until then.
 const subtypeThinking = "thinking_tokens"
 
+const recordLifecycle = "command_lifecycle"
+
 var knownRecords = map[string]bool{
 	"system": true, "assistant": true, "user": true, "result": true, "rate_limit_event": true,
-	"stream_event": true, "control_request": true, "control_response": true, "control_cancel_request": true,
+	recordLifecycle: true, "stream_event": true, "control_request": true, "control_response": true, "control_cancel_request": true,
 	"keep_alive": true, "tool_progress": true, "tool_use_summary": true, "auth_status": true,
 }
 
@@ -202,6 +246,9 @@ type record struct {
 		RequestID string `json:"request_id"`
 		Error     string `json:"error"`
 	} `json:"response"`
+	// command_lifecycle
+	CommandUUID string `json:"command_uuid"`
+	State       string `json:"state"`
 	// rate_limit_event
 	RateLimitInfo *struct {
 		Status         string `json:"status"`
@@ -228,6 +275,8 @@ func (c *codec) Decode(line []byte, w *rpcdriver.Wire) ([]harness.Event, error) 
 		evs = append(evs, assistantEvents(&r)...)
 	case "user":
 		evs = append(evs, toolResultEvents(&r)...)
+	case recordLifecycle:
+		evs = append(evs, c.lifecycle(&r)...)
 	case "rate_limit_event":
 		evs = append(evs, c.limitEvents(&r)...)
 	case "control_request":

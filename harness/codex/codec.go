@@ -49,6 +49,8 @@ type codecOptions struct {
 	// when guarded; any that slip through, when not: approvals.go); without
 	// it the approvals are put to the user (permissions.go).
 	permissive bool
+	// tellRead is Workspace.TellRead.
+	tellRead bool
 	// cwd is the session's, for a request that names none.
 	cwd string
 	// guard, when set, is asked about each command Codex asks to run, as
@@ -405,7 +407,7 @@ func (c *codec) response(w *rpcdriver.Wire, m *message) ([]harness.Event, error)
 	delete(c.pending, id)
 	switch r.kind {
 	case reqTurn:
-		return c.turnStarted(w, m)
+		return c.turnStarted(w, r.msg, m)
 	case reqSteer:
 		if r.decline != nil {
 			// The reason is in, or refused: either way the command is
@@ -418,7 +420,9 @@ func (c *codec) response(w *rpcdriver.Wire, m *message) ([]harness.Event, error)
 		}
 		if m.Error != nil {
 			c.steerRefused(w, r, m.Error)
+			return nil, nil
 		}
+		return c.read(r.msg), nil
 	case reqInterrupt:
 		if m.Error != nil {
 			// "no active turn to interrupt": the turn ended first.
@@ -448,8 +452,9 @@ func (c *codec) steerRefused(w *rpcdriver.Wire, r *request, e *rpcError) {
 }
 
 // turnStarted handles turn/start's response: the turn's id, which the
-// messages and interrupt that waited for it can now use.
-func (c *codec) turnStarted(w *rpcdriver.Wire, m *message) ([]harness.Event, error) {
+// messages and interrupt that waited for it can now use. msg is what the turn
+// was started with.
+func (c *codec) turnStarted(w *rpcdriver.Wire, msg *harness.Message, m *message) ([]harness.Event, error) {
 	c.starting = false
 	if m.Error != nil {
 		// No turn, so nothing to interrupt: the interrupt mustn't carry
@@ -468,7 +473,16 @@ func (c *codec) turnStarted(w *rpcdriver.Wire, m *message) ([]harness.Event, err
 		return nil, err
 	}
 	c.turnID = res.Turn.ID
-	return nil, c.flush(w)
+	return c.read(msg), c.flush(w)
+}
+
+// read is the report that the running turn has msg, if it was asked for:
+// Codex answers a turn/start or a steer only once the turn has its input.
+func (c *codec) read(msg *harness.Message) []harness.Event {
+	if !c.opts.tellRead {
+		return nil
+	}
+	return []harness.Event{{Kind: harness.MessageRead, Message: msg}}
 }
 
 // flush delivers what waited for a turn/start to answer: the interrupt,
