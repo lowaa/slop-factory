@@ -253,7 +253,11 @@ func TestAWriteNeverSentIsRefusedAndForgotten(t *testing.T) {
 	tk, err := s.Create(t.Context(), user, &tickets.NewTicket{Title: "t"})
 	require.NoError(t, err)
 	srv.Stop()
-	_, err = s.Comment(t.Context(), user, tk.ID, "hello")
+	// A new client has no idle connection to the server that just stopped,
+	// so the write is refused before it can be sent (a reused one can fail
+	// halfway through and truly be an unknown outcome).
+	down := open(t, o)
+	_, err = down.Comment(t.Context(), user, tk.ID, "hello")
 	require.ErrorIs(t, err, tickets.ErrUnreachable)
 	require.NotErrorIs(t, err, tickets.ErrOutcomeUnknown)
 	assert.Zero(t, names.open.Load())
