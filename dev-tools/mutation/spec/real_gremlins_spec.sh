@@ -54,6 +54,18 @@ Describe 'mutation.sh with the real gremlins'
     The result of function survivors should not include './calc/over.go'
   End
 
+  # i++ made i-- never gets to n, and appends without end.
+  It 'counts a mutant that takes memory without end as caught, and ends it'
+    mkdir -p "${FIXTURE}/mod/grow"
+    printf 'package grow\n\nfunc Fill(n int) [][]byte {\n\tvar out [][]byte\n\tfor i := 0; i != n; i++ {\n\t\tb := make([]byte, 1<<20)\n\t\tfor j := range b {\n\t\t\tb[j] = 1\n\t\t}\n\t\tout = append(out, b)\n\t}\n\treturn out\n}\n' > "${FIXTURE}/mod/grow/grow.go"
+    printf 'package grow\n\nimport "testing"\n\nfunc TestFill(t *testing.T) {\n\tif len(Fill(2)) != 2 {\n\t\tt.Fatal("not 2")\n\t}\n}\n' > "${FIXTURE}/mod/grow/grow_test.go"
+    export MUTATION_TEST_MEMORY=700M MUTATION_WORKERS=1
+    When run ./mutation.sh "${FIXTURE}/mod" --packages=./grow --report
+    The status should be success
+    The output should match pattern '*./grow *1 *0 *0 *1 *0 *0 *0 *0 *100.0%*'
+    The stderr should include '== gremlins ./grow'
+  End
+
   It 'skips package main rather than scoring it 100%'
     When run ./mutation.sh "${FIXTURE}/mod" --packages=./cmd/...,./calc --report
     The status should be success

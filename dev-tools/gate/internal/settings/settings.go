@@ -23,9 +23,22 @@ import (
 type Settings struct {
 	Rules   queue.Rules
 	Default queue.Need // for a run nothing is known about
-	Dir     string     // what the ledger is under
+	Cap     Cap
+	Dir     string // what the ledger is under
 	Log     string
 	Urgent  bool
+}
+
+// Cap is how far past its reservation a run's memory may go.
+type Cap struct {
+	Factor float64 // 0 is no limit
+	MinGB  float64
+}
+
+// Of is the limit for a run that reserved memGB. It is never more than the
+// budget, which the reservation is within.
+func (c *Cap) Of(memGB, budgetGB float64) float64 {
+	return min(max(memGB*c.Factor, c.MinGB), budgetGB)
 }
 
 // Machine is where the settings come from.
@@ -61,14 +74,19 @@ func Load(m *Machine) (*Settings, error) {
 		s.Rules.Budget.MemGB = max(1, math.Floor(m.MemGB*5/8))
 	}
 	s.Default = queue.Need{CPUs: 4, MemGB: 4}
+	// Memory is learnt from the processes alone, so files on a tmpfs, such as
+	// Go's build directories, come on top of the reservation.
+	s.Cap = Cap{Factor: 3, MinGB: 8}
 	pass, hold := 300.0, 600.0
 	numbers := map[string]number{
-		"cpus":           {value: &s.Rules.Budget.CPUs},
-		"mem_gb":         {value: &s.Rules.Budget.MemGB},
-		"default_cpus":   {value: &s.Default.CPUs},
-		"default_mem_gb": {value: &s.Default.MemGB},
-		"pass_seconds":   {value: &pass, zeroOK: true},
-		"hold_seconds":   {value: &hold, zeroOK: true},
+		"cpus":             {value: &s.Rules.Budget.CPUs},
+		"mem_gb":           {value: &s.Rules.Budget.MemGB},
+		"default_cpus":     {value: &s.Default.CPUs},
+		"default_mem_gb":   {value: &s.Default.MemGB},
+		"mem_limit_factor": {value: &s.Cap.Factor, zeroOK: true},
+		"mem_limit_min_gb": {value: &s.Cap.MinGB},
+		"pass_seconds":     {value: &pass, zeroOK: true},
+		"hold_seconds":     {value: &hold, zeroOK: true},
 	}
 	if err := m.readFile(numbers); err != nil {
 		return nil, err
@@ -80,6 +98,9 @@ func Load(m *Machine) (*Settings, error) {
 				return nil, fmt.Errorf("%s: %w", name, err)
 			}
 		}
+	}
+	if s.Cap.Factor != 0 && s.Cap.Factor < 1 {
+		return nil, errors.New("mem_limit_factor: a run may have what it reserved, so it is 1 or more, or 0 for no limit")
 	}
 	s.Rules.Pass, s.Rules.Hold = seconds(pass), seconds(hold)
 	if v := m.Getenv("GATE_URGENT"); v != "" {

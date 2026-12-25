@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/lowaa/slop-factory/dev-tools/gate/internal/ledger"
+	"github.com/lowaa/slop-factory/dev-tools/gate/internal/memcap"
 	"github.com/lowaa/slop-factory/dev-tools/gate/internal/proc"
 	"github.com/lowaa/slop-factory/dev-tools/gate/internal/queue"
 	"github.com/lowaa/slop-factory/dev-tools/gate/internal/runlog"
@@ -48,6 +49,14 @@ type App struct {
 	Machine      *settings.Machine
 	// Poll is how often a waiting run looks whether it may start.
 	Poll time.Duration
+	// Limits is how a run's memory is limited.
+	Limits limits
+}
+
+// limits is a memcap.Host.
+type limits interface {
+	Available() error
+	Enter() (*memcap.Scope, error)
 }
 
 type options struct {
@@ -217,6 +226,8 @@ func (g *gate) run(o *options) int {
 		return g.app.fail(exitError, err)
 	}
 	command := runlog.Command(strings.Join(o.command, " "))
+	// Before it joins the line: this may start gate again.
+	scope := g.scope()
 	request := g.request(o, dir, command)
 
 	g.stop = make(chan os.Signal, 1)
@@ -241,14 +252,23 @@ func (g *gate) run(o *options) int {
 		}
 		return proc.Signalled(sig)
 	}
+	limitGB := g.settings.Cap.Of(request.Need.MemGB, g.settings.Rules.Budget.MemGB)
+	group := g.group(scope, limitGB)
+	if group != nil {
+		defer func() { _ = group.Close() }()
+	}
 	started := time.Now()
 	outcome := (&proc.Runner{
 		Command: o.command, Env: append(os.Environ(), heldEnv+"=1"),
 		In: g.app.In, Out: g.app.Out, Err: g.app.Err, Warn: g.app.Err,
 		Limit: minutes(o.timeout), Grace: killAfter, Stop: g.stop,
-		Measure: proc.TreeGB, MeasureEvery: measureEvery,
+		Measure: proc.TreeGB, MeasureEvery: measureEvery, Group: group,
 	}).Run()
 	ended := time.Now()
+	if outcome.OutOfMemory {
+		_, _ = fmt.Fprintf(g.app.Err, "gate: stopped for memory: it reached its limit of %.3g GB, having reserved %.3g GB. If it needs more, give --mem: %s\n",
+			limitGB, request.Need.MemGB, command)
+	}
 	err = errors.Join(place.Release(), g.log.Append(&runlog.Run{
 		At: ended.UTC().Format("2006-01-02T15:04:05-07:00"), Dir: dir, Command: command,
 		Waited: started.Sub(queued).Seconds(), Ran: ended.Sub(started).Seconds(),
@@ -261,6 +281,36 @@ func (g *gate) run(o *options) int {
 		_ = g.app.fail(0, err)
 	}
 	return outcome.Code
+}
+
+// scope is where the run's limit can be set, or nil where there is none.
+func (g *gate) scope() *memcap.Scope {
+	if g.settings.Cap.Factor == 0 {
+		return nil
+	}
+	scope, err := g.app.Limits.Enter()
+	if err != nil {
+		g.unlimited(err)
+		return nil
+	}
+	return scope
+}
+
+func (g *gate) group(scope *memcap.Scope, gb float64) *memcap.Group {
+	if scope == nil {
+		return nil
+	}
+	group, err := scope.Limit(gb)
+	if err != nil {
+		g.unlimited(err)
+		return nil
+	}
+	return group
+}
+
+// unlimited warns: a run without a limit is better than none.
+func (g *gate) unlimited(err error) {
+	_ = g.app.fail(0, fmt.Errorf("this run has no memory limit: %w", err))
 }
 
 // wait returns once the place's share is reserved, or a signal ends the wait.

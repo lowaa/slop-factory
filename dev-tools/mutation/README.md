@@ -38,18 +38,22 @@ hid every other package's score for a month.
 
 ## What it reports
 
-For each package: mutants killed, survived, timed out, not covered, not
-viable, errored and skipped, and the **score**:
-`(killed + timed out) / (killed + survived + timed out)`. A mutant that makes
+For each package: mutants killed, survived, timed out, over memory, not
+covered, not viable, errored and skipped, and the **score**:
+`(killed + timed out + over memory) / (those + survived)`. A mutant that makes
 the tests hang counts as caught, as in PIT and Stryker; gremlins' `TIMED OUT`
 (the build included) and `RUN TIMED OUT` (the test binary alone) are one
-count here. The rest are left out of the score, as no test ruled on them:
+count here. **Over memory** is a mutant whose run went past
+`MUTATION_TEST_MEMORY`, caught for the same reason (gremlins reports it as
+`ERRORED`, with the reason `memory_limit`). If a package suddenly has many of
+those, its tests or its build need more than the limit without any mutant:
+raise it. The rest are left out of the score, as no test ruled on them:
 
 - **not covered**: no test of the package reaches the code. `quality.sh`'s
   coverage already gates it.
 - **not viable**: the mutant doesn't compile (a `+` between strings made `-`).
 - **errored**: the tests were killed or didn't start. That points to memory,
-  disk or workers, not to the tests; many of them make a score rest on few
+  disk or workers, not to the tests (but see over memory); many of them make a score rest on few
   mutants.
 - **skipped**: a `//nomutant` directive in the source.
 
@@ -101,6 +105,12 @@ mutant reruns them.
   so. Its default is 5, which on a busy machine times out mutants whose tests
   pass in time: a timeout counts as caught, so that inflates the score. The
   build isn't counted: gremlins allows two more minutes for it.
+- A mutant's build and tests may take `MUTATION_TEST_MEMORY` (default **2G**;
+  `0` for no limit) between them. Gremlins measures them a few times a second
+  and ends a run that is over (`--test-memory-limit`). A mutant that made a
+  loop allocate without end once took 49 GB, and the machine with it. A project
+  whose tests need more sets it in `mutation_baseline/env`. Under `gate` the
+  whole run has a limit too, which would end it with every mutant's result.
 - The coverage run is `mutation.sh`'s own, of that package alone
   (`go test -coverpkg <pkg> <pkg>`), handed to gremlins as `--coverage-profile`,
   with the test time from its `ok` line as `--coverage-elapsed`. Gremlins' own

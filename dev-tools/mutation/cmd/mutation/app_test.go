@@ -72,7 +72,7 @@ func TestCheckPassesAtTheBaselineAndPrintsTheSummary(t *testing.T) {
 	f.pkg("./a", 9, 1)
 	f.baseline("./a 90.0\n")
 	assert.Equal(t, exitOK, f.run("check"))
-	assert.Regexp(t, `\./a\s+9\s+1\s+0\s+0\s+0\s+0\s+0\s+90\.0%`, f.out.String())
+	assert.Regexp(t, `\./a\s+9\s+1\s+0\s+0\s+0\s+0\s+0\s+0\s+90\.0%`, f.out.String())
 	assert.Contains(t, f.out.String(), "matches the baseline")
 }
 
@@ -191,7 +191,7 @@ func TestASubdirectorysMutantsAreNotThePackages(t *testing.T) {
 	f.results = []string{"--result", "./a=" + file}
 	f.baseline("./a 90.0\n")
 	assert.Equal(t, exitOK, f.run("check"))
-	assert.Regexp(t, `\./a\s+9\s+1\s+0\s+0\s+0\s+0\s+0\s+90\.0%`, f.out.String())
+	assert.Regexp(t, `\./a\s+9\s+1\s+0\s+0\s+0\s+0\s+0\s+0\s+90\.0%`, f.out.String())
 }
 
 func TestUsageErrors(t *testing.T) {
