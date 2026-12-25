@@ -155,8 +155,14 @@ async function compete(page: Page, phone: Page, db: DatabaseSync) {
   assert.equal(await page.getByRole("button", { name: "Retry same request" }).count(), 0);
   await question(page).waitFor({ state: "detached" });
   await page.getByText("Which size?", { exact: true }).waitFor();
-  const next = page.locator("section").filter({ has: page.getByText("Which size?", { exact: true }) });
-  assert.equal(await next.getByLabel("Send answer").isEnabled(), true, "a refusal leaves the next action free to submit");
+  // The refused submission's refresh is still settling while the next question
+  // renders; once it lands the refusal leaves that action free to submit.
+  await page.waitForFunction(() => {
+    const answer = [...document.querySelectorAll("section")]
+      .find(section => section.textContent?.includes("Which size?"))
+      ?.querySelector<HTMLTextAreaElement>("textarea");
+    return !!answer && !answer.disabled;
+  });
   assert.equal(db.prepare("SELECT count(*) AS n FROM messages WHERE kind='answer'").get()?.n, 1);
   assert.match(String(db.prepare("SELECT body FROM messages WHERE kind='answer'").get()?.body), /Blue$/);
 }
