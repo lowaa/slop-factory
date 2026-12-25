@@ -135,6 +135,19 @@ func TestAMessagePiRewroteIsRead(t *testing.T) {
 	assert.Equal(t, harness.TurnEnded, h.others[len(h.others)-1])
 }
 
+func TestARewrittenMessageIsNotTakenForALaterOneWithItsText(t *testing.T) {
+	t.Parallel()
+	h := newTelling(t)
+	h.running()
+	rewritten, literal := h.send("/terse"), h.send("Be terse.")
+	h.answer(rewritten, queued)
+	h.answer(literal, queued)
+	h.says(oneQueued, user("Be terse."))
+	assert.Equal(t, []string{"one"}, h.read, "the literal one is still queued")
+	h.says(okEnd, noQueue, user("Be terse."), okEnd, settled)
+	assert.Equal(t, []string{"one", "/terse", "Be terse."}, h.read)
+}
+
 func TestAMessageThatMayNotHaveBeenReadIsNotTold(t *testing.T) {
 	t.Parallel()
 	for name, end := range map[string][]string{

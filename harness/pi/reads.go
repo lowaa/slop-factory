@@ -72,22 +72,23 @@ func (r *reads) answered(msg *harness.Message, disposition string) []harness.Eve
 }
 
 // shown is a user message pi gives the model: the prompt that started the
-// run, whatever pi made of its text, or else the oldest with that text.
+// run, whatever pi made of its text, or else the oldest steer, if that is its
+// text. pi gives steers in order, so the text of a later one is no proof: the
+// oldest may have been rewritten to the same.
 func (r *reads) shown(text string) []harness.Event {
 	if r == nil {
 		return nil
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	i := slices.IndexFunc(r.unread, func(u *unread) bool { return u.disposition == dispositionStarted })
-	if i < 0 {
-		i = slices.IndexFunc(r.unread, func(u *unread) bool { return u.msg.Text == text })
+	if evs := r.take(func(u *unread) bool { return u.disposition == dispositionStarted }); evs != nil {
+		return evs
 	}
-	if i < 0 {
+	if len(r.unread) == 0 || r.unread[0].msg.Text != text {
 		return nil
 	}
-	found := r.unread[i]
-	return r.take(func(u *unread) bool { return u == found })
+	oldest := r.unread[0]
+	return r.take(func(u *unread) bool { return u == oldest })
 }
 
 func (r *reads) queue(steering []string) {

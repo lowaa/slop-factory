@@ -328,12 +328,8 @@ func (c *codec) decode(line []byte, w *rpcdriver.Wire) ([]harness.Event, error) 
 		return c.agentStart(), nil
 	case "agent_settled":
 		return c.settle(&r), nil
-	case "tool_execution_start":
-		return []harness.Event{{Kind: harness.ToolStarted, Tool: r.ToolName, Text: toolCommand(r.Args)}}, nil
-	case "tool_execution_update":
-		return []harness.Event{{Kind: harness.ToolProgress, Tool: r.ToolName}}, nil
-	case "tool_execution_end":
-		return []harness.Event{{Kind: harness.ToolEnded, Tool: r.ToolName}}, nil
+	case "tool_execution_start", "tool_execution_update", "tool_execution_end":
+		return []harness.Event{toolEvent(&r)}, nil
 	case "message_end":
 		return c.decodeMessageEnd(&r)
 	case "queue_update":
@@ -352,6 +348,17 @@ func (c *codec) decode(line []byte, w *rpcdriver.Wire) ([]harness.Event, error) 
 		c.log.Warn("pi: extension error", "event", r.Event, "err", r.Error)
 	}
 	return nil, nil
+}
+
+func toolEvent(r *record) harness.Event {
+	switch r.Type {
+	case "tool_execution_start":
+		return harness.Event{Kind: harness.ToolStarted, Tool: r.ToolName, Text: toolCommand(r.Args)}
+	case "tool_execution_update":
+		return harness.Event{Kind: harness.ToolProgress, Tool: r.ToolName}
+	default:
+		return harness.Event{Kind: harness.ToolEnded, Tool: r.ToolName}
+	}
 }
 
 // toolCommand is the human-readable bit of a tool call's args: the shell
