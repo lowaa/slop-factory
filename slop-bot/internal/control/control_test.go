@@ -820,3 +820,216 @@ func TestHashTokenIsStableAndNotTheToken(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotEqual(t, a, b)
 }
+
+// The CLI's build is only told to a daemon that has one to compare with.
+func TestAClientNamesItsBuildOnlyWhenItHasOne(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		version string
+		want    []string
+	}{
+		{"v1", []string{"v1"}},
+		{"", nil},
+	} {
+		h := http.Header{}
+		NewClient("unused", "", WithVersion(tc.version)).identify(h)
+		assert.Equal(t, tc.want, h.Values(VersionHeader), "version %q", tc.version)
+		assert.Equal(t, []string{strconv.Itoa(api.Version)}, h.Values(APIVersionHeader))
+	}
+}
+
+// Another build is only the cause of a refusal when both builds are known
+// and differ.
+func TestABuildIsSkewedOnlyWhenBothAreKnownAndDiffer(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, daemon, cli string
+		want              bool
+	}{
+		{"another build", "v2", "v1", true},
+		{"the same build", "v1", "v1", false},
+		{"a daemon with no build", "", "v1", false},
+		{"a client with no build", "v2", "", false},
+	} {
+		assert.Equal(t, tc.want, NewClient("unused", "", WithVersion(tc.cli)).skewed(tc.daemon), tc.name)
+	}
+}
+
+// An older daemon refusing what it can't know is the skew, not the request;
+// a refusal that is the call's own, or already the skew, is left as it was.
+func TestARefusalFromAnotherBuildIsSkewOnlyWhenTheDaemonCouldntKnow(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, code, build string
+		// rewritten is the refusal made the skew, whatever it said.
+		rewritten bool
+	}{
+		{"no route", "no_route", "v2", true},
+		{"a bad request", "bad_request", "v2", true},
+		{"an uncoded refusal", "", "v2", true},
+		{"a refusal of the call's own", "locked", "v2", false},
+		{"an internal error", "internal", "v2", false},
+		{"a bad request of the same build", "bad_request", "v1", false},
+		{"a skew the daemon named itself", "version_skew", "v2", false},
+	} {
+		c := NewClient("unused", "", WithVersion("v1"), WithErrors(testErrors))
+		e := c.refused(http.StatusBadRequest, &ErrorBody{Code: tc.code, Error: "as the daemon said"}, tc.build)
+		assert.Equal(t, tc.rewritten, e.Message != "as the daemon said", tc.name)
+		assert.Equal(t, tc.rewritten || tc.code == "version_skew", errors.Is(e, ErrVersionSkew), tc.name)
+	}
+}
+
+func TestBuildsAreDescribedOnlyWhenBothAreKnown(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, " (daemon build d1, CLI build c1)", describeBuilds("d1", "c1"))
+	assert.Empty(t, describeBuilds("d1", ""))
+	assert.Empty(t, describeBuilds("", "c1"))
+}
+
+func TestCancelDependentsCrossTheWireAsTheyWere(t *testing.T) {
+	t.Parallel()
+	assert.Nil(t, dependentsFromWire(nil))
+	want := &api.CancelDependents{Ticket: "7", Choices: []string{"cancel", "keep"}, Dependents: []api.Dependent{
+		{WaitsOn: "7", Ticket: api.TicketRef{ID: "8", Title: "after", Status: "queued"}}}}
+	assert.Equal(t, want, dependentsFromWire(dependentsToWire(want)))
+}
+
+// An error code with any part missing would answer wrongly later, so it
+// fails when the registry is made.
+func TestAnIncompleteErrorCodeIsRefused(t *testing.T) {
+	t.Parallel()
+	for name, code := range map[string]ErrorCode{
+		"no code":   {Err: errLocked, Status: http.StatusConflict},
+		"no error":  {Code: "locked", Status: http.StatusConflict},
+		"no status": {Err: errLocked, Code: "locked"},
+	} {
+		assert.Panics(t, func() { NewErrors(code) }, name)
+	}
+}
+
+// A refused connection is logged the 1st, 2nd, 4th, 8th... time, so one who
+// can reach the socket can't flood the log.
+func TestRefusedConnectionsAreLoggedLessAndLess(t *testing.T) {
+	t.Parallel()
+	logs := &syncBuffer{}
+	l, err := Listen(filepath.Join(shortDir(t), "s.sock"), slog.New(slog.NewTextHandler(logs, nil)))
+	require.NoError(t, err)
+	defer func() { _ = l.Close() }()
+	const strangers = 5
+	var calls int
+	l.peer = func(*net.UnixConn) (peerCred, error) {
+		calls++
+		if calls <= strangers {
+			return peerCred{uid: l.uid + 1}, nil
+		}
+		return peerCred{uid: l.uid}, nil
+	}
+	for range strangers + 1 {
+		c, err := net.Dial("unix", l.path)
+		require.NoError(t, err)
+		defer func() { _ = c.Close() }()
+	}
+	var c net.Conn
+	require.True(t, testwait.Do(t, "the owner's connection to be accepted", func() { c, err = l.Accept() }))
+	require.NoError(t, err)
+	_ = c.Close()
+
+	assert.Equal(t, 3, strings.Count(logs.String(), "refused a connection"), logs.String())
+	for _, n := range []int{1, 2, 4} {
+		assert.Contains(t, logs.String(), "refused_so_far="+strconv.Itoa(n)+"\n")
+	}
+}
+
+// Closing is quiet about a socket file that has already gone, and loud
+// about one it can't remove.
+func TestCloseReportsOnlyASocketItCantRemove(t *testing.T) {
+	t.Parallel()
+	gone := filepath.Join(shortDir(t), "s.sock")
+	l, err := Listen(gone, quiet)
+	require.NoError(t, err)
+	require.NoError(t, os.Remove(gone))
+	assert.NoError(t, l.Close())
+
+	l, err = Listen(filepath.Join(shortDir(t), "s.sock"), quiet)
+	require.NoError(t, err)
+	stuck := filepath.Join(shortDir(t), "stuck")
+	require.NoError(t, os.MkdirAll(filepath.Join(stuck, "inside"), 0o700))
+	l.path = stuck
+	assert.Error(t, l.Close())
+}
+
+// connRecorder keeps the connections a listener accepted.
+type connRecorder struct {
+	net.Listener
+	mu    sync.Mutex
+	conns []*net.UnixConn
+}
+
+func (r *connRecorder) Accept() (net.Conn, error) {
+	c, err := r.Listener.Accept()
+	if uc, ok := c.(*net.UnixConn); ok {
+		r.mu.Lock()
+		r.conns = append(r.conns, uc)
+		r.mu.Unlock()
+	}
+	return c, err
+}
+
+// A request that outlasts a stop's patience is cut off, not left running
+// on a connection the daemon has given up on.
+func TestAStopThatRunsOutOfPatienceClosesWhatIsInFlight(t *testing.T) {
+	t.Parallel()
+	l, err := Listen(filepath.Join(shortDir(t), "run", "s.sock"), quiet)
+	require.NoError(t, err)
+	rec := &connRecorder{Listener: l.Listener}
+	l.Listener = rec
+	s := NewServer(&ServerOptions{Logger: quiet, Version: "v1"})
+	started, release := make(chan struct{}), make(chan struct{})
+	// It ignores its context, as a handler stuck in a call would.
+	Handle(s, hangRoute, func(*Request, *api.None) (*api.OK, error) {
+		close(started)
+		<-release
+		return &api.OK{}, nil
+	})
+	s.Start(l, tokens{})
+	t.Cleanup(func() { close(release) })
+	go func() {
+		_, _ = Call(testwait.Context(t, "the hanging call"), NewClient(l.path, "", WithVersion("v1")), hangRoute, nil)
+	}()
+	testwait.Recv(t, "the handler to start", started)
+
+	impatient, cancel := context.WithCancel(context.Background())
+	cancel()
+	require.ErrorIs(t, s.Stop(impatient), context.Canceled)
+
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	require.Len(t, rec.conns, 1)
+	// A deadline in the past fails a read that is still open as a timeout;
+	// a closed connection fails it as closed.
+	_ = rec.conns[0].SetReadDeadline(time.Unix(1, 0))
+	_, err = rec.conns[0].Read(make([]byte, 1))
+	assert.ErrorIs(t, err, net.ErrClosed)
+}
+
+// A CLI of another build is blamed for a request the daemon can't read; one
+// of the same build, or that names none, is not.
+func TestAnUnreadableRequestIsSkewOnlyFromAnotherBuild(t *testing.T) {
+	t.Parallel()
+	ts := serve(t, tokens{})
+	for _, tc := range []struct {
+		name, build, code string
+	}{
+		{"another build", "v0", "version_skew"},
+		{"the same build", "v1", "bad_request"},
+		{"no build", "", "bad_request"},
+	} {
+		h := http.Header{APIVersionHeader: {strconv.Itoa(api.Version)}}
+		if tc.build != "" {
+			h.Set(VersionHeader, tc.build)
+		}
+		got := ts.post(t, echoRoute.RPC.Procedure(), h, `{"not`)
+		assert.Equal(t, http.StatusBadRequest, got.status, tc.name)
+		assert.Contains(t, got.body, `"code":"`+tc.code+`"`, tc.name)
+	}
+}

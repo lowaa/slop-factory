@@ -183,6 +183,40 @@ func TestClassifyCommands(t *testing.T) {
 		{name: "self-authorising, blank token", cmd: "SLOP_BOT_AGENT_TOKEN= /usr/local/bin/slop-bot tell a1 merge", want: mergeguard.KindSelfAuthorise},
 		{name: "an agent's ordinary tell", cmd: `slop-bot tell user "should I merge?"`, want: ""},
 		{name: "slop-bot ready-to-merge", cmd: "slop-bot ready-to-merge --pr https://example.test/pr/1", want: ""},
+
+		// Command lines cut short, and options whose spelling hides a push.
+		{name: "git with no subcommand", cmd: "git --no-pager", want: ""},
+		{name: "git -C with no directory", cmd: "git -C", want: ""},
+		{name: "glab mr with no subcommand", cmd: "glab mr", want: ""},
+		{name: "bare push of tags on main", cmd: "git push --tags", git: onBranch("main", "main"), want: ""},
+		{name: "bare push --delete on main, which git refuses", cmd: "git push --delete", git: onBranch("main", "main"), want: ""},
+		{name: "bare push -d on main, which git refuses", cmd: "git push -d", git: onBranch("main", "main"), want: ""},
+		{name: "a dash word after -- is a refspec, not -n", cmd: "git push -- origin main -n", want: mergeguard.KindPushDefault},
+		{name: "-o's attached value isn't bundled flags", cmd: "git push -onotify origin main", want: mergeguard.KindPushDefault},
+		{name: "push main: is main to main", cmd: "git push origin main:", want: mergeguard.KindPushDefault},
+		{name: "a current-branch query with a redirect", cmd: `git push origin "$(git branch --show-current 2>/dev/null)"`,
+			want: mergeguard.KindPushUnknown},
+		{name: "slop-bot with no subcommand", cmd: "slop-bot", want: ""},
+		{name: "a tell with nothing to say", cmd: "SLOP_BOT_AGENT_TOKEN= slop-bot tell", want: ""},
+		{name: "another slop-bot command saying merge", cmd: "SLOP_BOT_AGENT_TOKEN= slop-bot ask merge", want: ""},
+		{name: "gh pr merge with -R missing its value", cmd: "gh pr merge 3 -R", want: mergeguard.KindPRMerge},
+		{name: "a backslash ending the command", cmd: `gh pr merge\`, want: ""},
+		{name: "a backslash in double quotes that escapes nothing", cmd: `gh pr "mer\ge"`, want: ""},
+		{name: "bash -c with no script", cmd: "bash -c", want: ""},
+		{name: "bash -c's script after -, which ends the options", cmd: `bash -c - "gh pr merge"`, want: mergeguard.KindPRMerge},
+
+		// Wrappers: what they run, and what they only look up.
+		{name: "command runs its command", cmd: "command gh pr merge 3", want: mergeguard.KindPRMerge},
+		{name: "command -v looks a merge up", cmd: "command -v gh pr merge", want: ""},
+		{name: "command -V looks a push up", cmd: "command -V git push origin main", want: ""},
+		{name: "command alone", cmd: "command", want: ""},
+		{name: "env with only an assignment", cmd: "env FOO=1", want: ""},
+
+		// Nesting is followed as deep as maxDepth, and no deeper.
+		{name: "four evals deep", cmd: "eval eval eval eval gh pr merge", want: mergeguard.KindPRMerge},
+		{name: "five evals deep", cmd: "eval eval eval eval eval gh pr merge", want: mergeguard.KindOpaque},
+		{name: "four evals in one word", cmd: `"eval eval eval eval gh pr merge"`, want: mergeguard.KindOpaque},
+		{name: "four evals in bash -c", cmd: `bash -c "eval eval eval eval gh pr merge"`, want: mergeguard.KindOpaque},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -215,6 +249,10 @@ func TestClassifyFollowsCd(t *testing.T) {
 	got = c.Command(context.Background(), "/", "git -C main-checkout push origin HEAD")
 	require.NotNil(t, got, "-C is relative to the cwd")
 	assert.Equal(t, mergeguard.KindPushDefault, got.Kind)
+
+	got = c.Command(context.Background(), "/wt", "cd -P /main-checkout && git push origin HEAD")
+	require.NotNil(t, got, "cd's options aren't where it goes")
+	assert.Equal(t, mergeguard.KindPushDefault, got.Kind)
 }
 
 func TestClassifyAsksGitOnlyForAPushThatNeedsIt(t *testing.T) {
@@ -227,6 +265,18 @@ func TestClassifyAsksGitOnlyForAPushThatNeedsIt(t *testing.T) {
 	defer git.mu.Unlock()
 	assert.Equal(t, []string{"/wt: symbolic-ref --quiet --short refs/remotes/origin/HEAD"}, git.asked,
 		"only the remote's default is looked up, for the named branch")
+}
+
+// The daemon's own cwd isn't the agent's, so a relative directory is never
+// handed to git.
+func TestClassifyNeverAsksGitAboutARelativeDirectory(t *testing.T) {
+	t.Parallel()
+	git := &fakeGit{answers: map[string]string{"wt: symbolic-ref --quiet --short HEAD": "main"}}
+	c := mergeguard.NewClassifier(git)
+	assert.Nil(t, c.Command(context.Background(), "wt", "git push origin HEAD"))
+	git.mu.Lock()
+	defer git.mu.Unlock()
+	assert.Empty(t, git.asked)
 }
 
 func TestClassifyWithoutARepoStillKnowsMainAndMaster(t *testing.T) {

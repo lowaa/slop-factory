@@ -77,8 +77,10 @@ func TestLinkedConversationHolds(t *testing.T) {
 	f.move(id, tickets.StatusCancelled)
 	deadline := f.clk.Now().Add(90 * day)
 	f.clk.Advance(90 * day)
-	_, _, err := s.Append(ctx, b, &conversation.Send{Role: "user", RequestID: "1", Body: "private"})
-	require.NoError(t, err)
+	for _, chat := range []int64{a, b} {
+		_, _, err := s.Append(ctx, chat, &conversation.Send{Role: "user", RequestID: "1", Body: "private"})
+		require.NoError(t, err)
+	}
 	require.NoError(t, s.Update(ctx, a, &conversation.Change{Pinned: new(true)}))
 	plan := f.preview()
 	assert.Empty(t, plan.Standalone)
@@ -86,7 +88,7 @@ func TestLinkedConversationHolds(t *testing.T) {
 	assert.Equal(t, "missing ticket", plan.Tickets[1].Hold)
 	g := plan.Tickets[0]
 	assert.EqualValues(t, 2, g.Records["conversations"])
-	assert.EqualValues(t, 1, g.Records["conversation_messages"])
+	assert.EqualValues(t, 2, g.Records["conversation_messages"], "the messages of every chat on the ticket")
 	assert.Equal(t, deadline, g.Deadline)
 	assert.Equal(t, "pinned conversation", g.Hold)
 	require.NoError(t, s.Update(ctx, b, &conversation.Change{Live: new(true)}))

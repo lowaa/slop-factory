@@ -5,4 +5,7 @@
 # agentfsm's the slowest package to mutate), and ./internal/agents/agentstore,
 # its record in state.db.
 ./internal/agents/...
+./internal/control
+./internal/mergeguard
+./internal/retention
 ./internal/state

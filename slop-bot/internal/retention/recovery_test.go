@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/artifact"
+	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/conversation"
 	"github.com/lowaa/slop-factory/slop-bot/internal/retention"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
@@ -159,4 +160,57 @@ func TestPreviewBoundsAndMissingMedia(t *testing.T) {
 	require.ErrorIs(t, x.service.Confirm(ctx, token, "sweep", true), retention.ErrInvalid)
 	change(t, x.p.StateDB(), "INSERT INTO settings VALUES('retention.pending','invalid',0)")
 	require.Error(t, x.service.Recover(ctx))
+}
+
+// interrupt makes the conversations commit fail after the state journal is
+// durable, leaving a purge to be resumed.
+func (x *system) interrupt() {
+	x.t.Helper()
+	change(x.t, x.p.ConversationsDB(),
+		"CREATE TABLE interrupt(id INTEGER REFERENCES conversations(id) DEFERRABLE INITIALLY DEFERRED)",
+		"CREATE TRIGGER interrupt_commit AFTER DELETE ON conversations BEGIN INSERT INTO interrupt VALUES(OLD.id); END")
+	require.ErrorContains(x.t, x.service.Confirm(x.t.Context(), x.plan(expired).Token, retention.Purge, false), "FOREIGN KEY")
+	change(x.t, x.p.ConversationsDB(), "DROP TRIGGER interrupt_commit")
+}
+
+func TestRecoveryDeletesTicketsWhereverTheyAreNowKept(t *testing.T) {
+	t.Parallel()
+	for name, system := range map[string]string{"another system": config.TicketingGitHub, "a server": config.TicketingSlopTickets} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			x := systemFor(t)
+			ctx := t.Context()
+			id := x.create()
+			x.chat(x.chatsDB, conversation.Ticket, string(id))
+			x.closed(id)
+			x.interrupt()
+			x.cfg.Ticketing.System = system
+			require.NoError(t, x.service.Recover(ctx))
+			_, err := x.sys.Get(ctx, id)
+			assert.ErrorIs(t, err, tickets.ErrNotFound, "the journal names the tickets that were purged from the local database")
+		})
+	}
+}
+
+func TestRecoveryOfAChatOnlyPurgeLeavesTicketDatabaseAlone(t *testing.T) {
+	t.Parallel()
+	x := systemFor(t)
+	ctx := t.Context()
+	x.chat(x.chatsDB, conversation.Global, "")
+	x.clk.Advance(100 * day)
+	x.interrupt()
+	require.NoError(t, x.sys.Close())
+	require.NoError(t, os.Remove(x.p.TicketsDB()))
+	x.cfg.Ticketing.System = config.TicketingSlopTickets
+	require.NoError(t, x.service.Recover(ctx))
+	assert.NoFileExists(t, x.p.TicketsDB(), "the tickets are on a server")
+}
+
+func TestPreviewFailsClosedOnMissingStore(t *testing.T) {
+	t.Parallel()
+	f := setup(t)
+	require.NoError(t, f.sys.Close())
+	require.NoError(t, os.Remove(f.p.TicketsDB()))
+	_, err := retention.Inspect(t.Context(), f.p, f.cfg, f.clk.Now())
+	require.ErrorContains(t, err, "retention: reading tickets")
 }

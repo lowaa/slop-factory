@@ -16,12 +16,14 @@ func TestParsePR(t *testing.T) {
 		"https://GitHub.com/O/App/pull/3/files":                   {Host: "github.com", Project: "o/app", Number: 3},
 		"https://gitlab.example/group/sub/app/-/merge_requests/5": {Host: "gitlab.example", Project: "group/sub/app", Number: 5},
 		"https://github.com/o/pull/pull/7":                        {Host: "github.com", Project: "o/pull", Number: 7},
+		"https://codeberg.org/o/app/pulls/8":                      {Host: "codeberg.org", Project: "o/app", Number: 8},
 	} {
 		got, ok := mergeguard.ParsePR(raw)
 		assert.True(t, ok, raw)
 		assert.Equal(t, want, got, raw)
 	}
-	for _, raw := range []string{"", "3", "o/app/pull/3", "https://github.com/o/app", "https://github.com/app/pull/3", "https://github.com/o/app/pull/x"} {
+	for _, raw := range []string{"", "3", "o/app/pull/3", "https://github.com/o/app", "https://github.com/app/pull/3", "https://github.com/o/app/pull/x",
+		"https://github.com/o/app/pull", "https://github.com/o/app/pull/0"} {
 		_, ok := mergeguard.ParsePR(raw)
 		assert.False(t, ok, raw)
 	}
@@ -57,6 +59,10 @@ func TestTheTargetsACommandMerges(t *testing.T) {
 		{"gh pr merge -R=o/lib 3", []mergeguard.Target{{Host: "github.com", Project: "o/lib", Number: 3}}},
 		{"gh pr merge -Ro/lib 3", []mergeguard.Target{{Host: "github.com", Project: "o/lib", Number: 3}}},
 		{"gh pr merge -R ghe.example/o/app 3", []mergeguard.Target{{Host: "ghe.example", Project: "o/app", Number: 3}}},
+		{"glab mr merge -R group/sub/app 4", []mergeguard.Target{{Host: "gitlab.com", Project: "group/sub/app", Number: 4}}},
+		{"gh pr merge -R o/app 0", []mergeguard.Target{{Host: "github.com", Project: "o/app", Branch: "0"}}},
+		{"gh api -X PUT repos/o/app/pulls/0/merge", []mergeguard.Target{{Unknown: "the pull request it merges is computed"}}},
+		{"curl -X PUT /repos/o/app/pulls/3/merge", []mergeguard.Target{{Unknown: "it names no host"}}},
 		{"gh api -X PUT repos/o/app/pulls/3/merge", []mergeguard.Target{{Host: "github.com", Project: "o/app", Number: 3}}},
 		{"gh api --hostname ghe.example -X PUT repos/o/app/pulls/3/merge", []mergeguard.Target{{Host: "ghe.example", Project: "o/app", Number: 3}}},
 		{"curl -X PUT https://api.github.com/repos/o/app/pulls/3/merge", []mergeguard.Target{{Host: "github.com", Project: "o/app", Number: 3}}},
@@ -78,6 +84,18 @@ func TestTheTargetsACommandMerges(t *testing.T) {
 		}
 		assert.Equal(t, tc.want, got, tc.cmd)
 	}
+}
+
+// glab api talks to the host of the clone it runs in, which needn't be
+// gitlab.com.
+func TestGlabAPIMergesOnItsClonesHost(t *testing.T) {
+	t.Parallel()
+	g := onBranch(ownBranch, "")
+	g.answers["/wt: remote get-url origin"] = "https://gitlab.example/o/app.git"
+	f := mergeguard.NewClassifier(g).Command(t.Context(), "/wt", "glab api -X PUT projects/o%2Fapp/merge_requests/4/merge")
+	require.NotNil(t, f)
+	require.Len(t, f.Targets, 1)
+	assert.Equal(t, mergeguard.Target{Host: "gitlab.example", Project: "o/app", Number: 4}, *f.Targets[0])
 }
 
 func TestAnOriginOnGitHubsSSHPortIsGitHub(t *testing.T) {

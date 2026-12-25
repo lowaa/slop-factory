@@ -116,6 +116,8 @@ func TestExpiryAndManualConsent(t *testing.T) {
 	_, err = x.service.Media.Show(ctx, ident.UserPrincipal(), file.ID)
 	assert.ErrorIs(t, err, artifact.ErrMissing)
 	assert.NoFileExists(t, filepath.Join(x.p.TranscriptsDir(), string(a)+".jsonl"))
+	_, err = x.chatsDB.Create(ctx, &conversation.New{Scope: conversation.Scope{Kind: conversation.Ticket, Target: string(id)}, Title: "late", Settings: conversation.Settings{Harness: "fake"}})
+	assert.ErrorContains(t, err, "ticket expired")
 	_, err = x.st.Messages.BeginDecision(ctx, d)
 	assert.ErrorIs(t, err, state.ErrConflict)
 	_, err = x.st.Events.Append(ctx, &state.NewEvent{Agent: a, Type: "late"})
@@ -315,6 +317,9 @@ func TestAnImageOnATicketExpiresWithIt(t *testing.T) {
 	id := x.create()
 	image, err := x.service.Media.AttachToTicket(ctx, ident.UserPrincipal(), id, upload())
 	require.NoError(t, err)
+	_, err = x.service.Media.AttachToTicket(ctx, ident.UserPrincipal(), id, upload())
+	require.NoError(t, err)
+	assert.Empty(t, x.preview().Unresolved)
 	x.clk.Advance(400 * day)
 	r := x.plan(expired)
 	assert.False(t, r.Groups[0].Eligible, "its ticket is still open")
@@ -323,7 +328,8 @@ func TestAnImageOnATicketExpiresWithIt(t *testing.T) {
 	x.clk.Advance(400 * day)
 	r = x.plan(expired)
 	require.Len(t, r.Groups, 1, "it isn't a group of its own")
-	assert.Equal(t, int64(1), r.Groups[0].Records["attachments"])
+	assert.EqualValues(t, 2, r.Groups[0].Records["attachments"])
+	assert.EqualValues(t, 8, r.Groups[0].Records["bytes"], "the size of each file")
 	require.NoError(t, x.service.Confirm(ctx, r.Token, retention.Purge, false))
 	_, err = x.service.Media.Show(ctx, ident.UserPrincipal(), image.ID)
 	require.ErrorIs(t, err, artifact.ErrMissing)
@@ -440,4 +446,87 @@ func TestAPurgedTicketsIssueShare(t *testing.T) {
 			assert.Empty(t, x.preview().Tickets, "what is left isn't a ticket's")
 		})
 	}
+}
+
+func TestAChatPurgeLeavesUploadsNoSelectedChatReferences(t *testing.T) {
+	t.Parallel()
+	x := systemFor(t)
+	ctx := t.Context()
+	unreferenced, err := x.service.Media.Attach(ctx, ident.UserPrincipal(), upload())
+	require.NoError(t, err)
+	mine, err := x.service.Media.Attach(ctx, ident.UserPrincipal(), upload())
+	require.NoError(t, err)
+	c := x.chat(x.chatsDB, conversation.Global, "")
+	_, _, err = x.chatsDB.Append(ctx, c, &conversation.Send{RequestID: "send", Role: "user", Artifacts: []conversation.ArtifactRef{{RevisionID: mine.ID}}})
+	require.NoError(t, err)
+	x.clk.Advance(100 * day)
+	r := x.plan(retention.Scope{Kind: retention.Chat, ID: fmt.Sprint(c)})
+	require.Len(t, r.Groups, 2, "the chat and its own upload")
+	for _, g := range r.Groups {
+		assert.True(t, g.Eligible, g.ID)
+	}
+	require.NoError(t, x.service.Confirm(ctx, r.Token, retention.Purge, false))
+	_, err = x.service.Media.Show(ctx, ident.UserPrincipal(), mine.ID)
+	require.ErrorIs(t, err, artifact.ErrMissing)
+	_, err = x.service.Media.Show(ctx, ident.UserPrincipal(), unreferenced.ID)
+	assert.NoError(t, err)
+}
+
+func TestPurgingAnArchiveThatIsAlreadyGoneStillFinishes(t *testing.T) {
+	t.Parallel()
+	for name, present := range map[string]bool{"file kept": true, "file already gone": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			x := systemFor(t)
+			ctx := t.Context()
+			id := x.create()
+			a := x.agent(id)
+			x.end(a, state.StateDone)
+			path := filepath.Join(x.p.TranscriptsDir(), string(a)+".jsonl")
+			if present {
+				require.NoError(t, os.MkdirAll(x.p.TranscriptsDir(), 0700))
+				require.NoError(t, os.WriteFile(path, []byte("{}"), 0600))
+			}
+			require.NoError(t, x.st.Transcripts.Add(ctx, &state.NewTranscript{Agent: a, Ticket: id, Path: path, RetainUntil: x.clk.Now()}))
+			x.closed(id)
+			require.NoError(t, x.service.Confirm(ctx, x.plan(expired).Token, retention.Purge, false))
+			assert.NoFileExists(t, path)
+			var pending int
+			require.NoError(t, sqlitex.ReadFile(ctx, x.p.StateDB(), func(ctx context.Context, q sqlitex.Q) error {
+				return q.NewRaw("SELECT count(*) FROM settings WHERE key='retention.pending'").Scan(ctx, &pending)
+			}))
+			assert.Zero(t, pending, "the journal is cleared once its files are collected")
+		})
+	}
+}
+
+func TestADisabledSweepOpensNoStoreForWriting(t *testing.T) {
+	t.Parallel()
+	f := setup(t)
+	s := &retention.Service{Config: f.cfg, Clock: f.clk, Paths: f.p}
+	require.NoError(t, s.Sweep(t.Context()))
+	assert.NoFileExists(t, f.p.ConversationsDB())
+	assert.NoFileExists(t, f.p.ArtifactsDB())
+}
+
+func TestPreviewsKeptForConfirmation(t *testing.T) {
+	t.Parallel()
+	x := systemFor(t)
+	first := x.plan(expired).Token
+	for range 31 {
+		x.plan(expired)
+	}
+	require.NoError(t, x.service.Confirm(t.Context(), first, retention.Enable, false), "the 32nd most recent preview is still good")
+}
+
+func TestAStalePreviewIsRefusedAsIs(t *testing.T) {
+	t.Parallel()
+	x := systemFor(t)
+	id := x.create()
+	x.closed(id)
+	p := x.plan(expired)
+	x.move(id, tickets.StatusOpen)
+	err := x.service.Confirm(t.Context(), p.Token, retention.Purge, true)
+	require.ErrorIs(t, err, retention.ErrStale)
+	assert.EqualError(t, err, retention.ErrStale.Error(), "no store is blamed for it")
 }

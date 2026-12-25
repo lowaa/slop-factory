@@ -105,22 +105,35 @@ func TestLinkedLifetime(t *testing.T) {
 	require.NoError(t, archive.Keep(ctx, a, id, []transcript.Entry{{Kind: transcript.User, Text: "private"}}))
 	_, err = f.st.Events.Append(ctx, &state.NewEvent{Type: "text", Agent: a})
 	require.NoError(t, err)
+	_, err = f.st.Events.Append(ctx, &state.NewEvent{Type: "ticket", Ticket: id})
+	require.NoError(t, err)
 	_, err = f.st.Events.Append(ctx, &state.NewEvent{Type: "system"})
 	require.NoError(t, err)
 	require.NoError(t, f.st.MergeGrants.Grant(ctx, id, state.UserParty, nil))
-	msg, err := f.st.Messages.Enqueue(ctx, &state.NewMessage{From: state.UserParty, To: state.AgentParty(a), Kind: state.KindTell, Body: "hello"})
-	require.NoError(t, err)
-	require.NoError(t, f.st.Messages.MarkDelivered(ctx, msg.ID, state.DeliveryTurn))
+	for _, m := range []*state.NewMessage{
+		{From: state.UserParty, To: state.AgentParty(a), Kind: state.KindTell, Body: "hello"},
+		{From: state.AgentParty(a), To: state.UserParty, Kind: state.KindTell, Body: "hi"},
+	} {
+		msg, err := f.st.Messages.Enqueue(ctx, m)
+		require.NoError(t, err)
+		require.NoError(t, f.st.Messages.MarkDelivered(ctx, msg.ID, state.DeliveryTurn))
+	}
 	f.end(a, state.StateDone)
 	f.clk.Advance(101 * day)
+	_, err = f.st.Events.Append(ctx, &state.NewEvent{Type: "system"})
+	require.NoError(t, err)
 	out := f.preview()
 	require.Len(t, out.Tickets, 1)
 	assert.Equal(t, "active", out.Tickets[0].Hold)
-	assert.EqualValues(t, 1, out.ExpiredEvents)
-	for _, key := range []string{"events", "comments", "transcripts", "messages", "agents", "merge_grants"} {
+	assert.EqualValues(t, 2, out.UnlinkedEvents)
+	assert.EqualValues(t, 1, out.ExpiredEvents, "only the event older than its window")
+	assert.Empty(t, out.Unresolved, "every message, event and copy has its ticket")
+	for _, key := range []string{"comments", "transcripts", "agents", "merge_grants"} {
 		assert.EqualValues(t, 1, out.Tickets[0].Records[key], key)
 	}
 	assert.EqualValues(t, 2, out.Tickets[0].Records["history"])
+	assert.EqualValues(t, 2, out.Tickets[0].Records["events"], "those of its agent and those of the ticket itself")
+	assert.EqualValues(t, 2, out.Tickets[0].Records["messages"], "to and from its agent")
 	f.move(id, tickets.StatusDone)
 	f.clk.Advance(90*day - time.Nanosecond)
 	assert.False(t, f.preview().Tickets[0].Eligible)
@@ -142,6 +155,25 @@ func TestLinkedLifetime(t *testing.T) {
 	assert.True(t, f.preview().Tickets[0].Eligible)
 	f.cfg.Retention.Messages = 0
 	assert.Equal(t, "indefinite", f.preview().Tickets[0].Hold)
+	f.cfg.Retention.Events = 0
+	forever := f.preview()
+	assert.EqualValues(t, 2, forever.UnlinkedEvents)
+	assert.Zero(t, forever.ExpiredEvents, "unlinked events are kept for ever with no window")
+}
+
+func TestADebtRecordedAndPaidDownByATicketIsCountedTwice(t *testing.T) {
+	t.Parallel()
+	f := setup(t)
+	ctx := t.Context()
+	id := f.create()
+	debt, _, err := f.st.Debts.Add(ctx, &state.NewDebt{RecordedBy: id, Repo: "repo", Body: "issue"}, func(*state.NewDebt, []state.Debt) *state.Debt { return nil })
+	require.NoError(t, err)
+	require.NoError(t, f.st.Debts.Link(ctx, []int64{debt.ID}, id))
+	f.move(id, tickets.StatusCancelled)
+	f.clk.Advance(100 * day)
+	g := f.preview().Tickets[0]
+	assert.Equal(t, "debt", g.Hold)
+	assert.EqualValues(t, 2, g.Records["debt"])
 }
 
 func TestHoldsAndReferences(t *testing.T) {
@@ -212,16 +244,18 @@ func TestMissingLinksAreNotUnlinked(t *testing.T) {
 	t.Parallel()
 	f := setup(t)
 	ctx := t.Context()
-	f.agent("999")
+	known := f.agent("999")
 	_, err := f.st.Events.Append(ctx, &state.NewEvent{Type: "text", Agent: "gone"})
 	require.NoError(t, err)
 	_, err = f.st.Messages.Enqueue(ctx, &state.NewMessage{From: state.UserParty, To: "gone", Kind: state.KindTell, Body: "queued"})
+	require.NoError(t, err)
+	_, err = f.st.Messages.Enqueue(ctx, &state.NewMessage{From: state.AgentParty(known), To: "gone", Kind: state.KindTell, Body: "queued"})
 	require.NoError(t, err)
 	f.clk.Advance(200 * day)
 	out := f.preview()
 	assert.Zero(t, out.UnlinkedEvents)
 	assert.Equal(t, "missing ticket", out.Tickets[0].Hold)
-	assert.Equal(t, map[string]int64{"events": 1, "messages": 1}, out.Unresolved)
+	assert.Equal(t, map[string]int64{"events": 1, "messages": 2}, out.Unresolved)
 }
 
 func TestProjectionIsKeptUnderItsExternalName(t *testing.T) {
@@ -257,6 +291,7 @@ func TestOpenQuestionSurvivesTerminalTicket(t *testing.T) {
 	out := f.preview()
 	assert.False(t, out.Tickets[0].Eligible)
 	assert.EqualValues(t, 1, out.Tickets[0].Records["asks"])
+	assert.Empty(t, out.Unresolved, "an agent's question to the user is attributed")
 	asks, err := f.st.Messages.OpenAsks(t.Context())
 	require.NoError(t, err)
 	assert.Len(t, asks, 1)
@@ -289,22 +324,25 @@ func TestMissingAgentProtectsKnownTicket(t *testing.T) {
 	t.Parallel()
 	f := setup(t)
 	ctx := t.Context()
-	event, copyID, plain := f.create(), f.create(), f.create()
-	_, err := f.st.Events.Append(ctx, &state.NewEvent{Type: "text", Ticket: event, Agent: "gone"})
-	require.NoError(t, err)
-	_, err = f.st.Events.Append(ctx, &state.NewEvent{Type: "ticket", Ticket: plain})
+	event, copyID, plain, otherEvent := f.create(), f.create(), f.create(), f.create()
+	for _, id := range []ident.TicketID{event, otherEvent} {
+		_, err := f.st.Events.Append(ctx, &state.NewEvent{Type: "text", Ticket: id, Agent: "gone"})
+		require.NoError(t, err)
+	}
+	_, err := f.st.Events.Append(ctx, &state.NewEvent{Type: "ticket", Ticket: plain})
 	require.NoError(t, err)
 	require.NoError(t, f.st.Transcripts.Add(ctx, &state.NewTranscript{Path: "copy", Ticket: copyID, Agent: "gone", RetainUntil: f.clk.Now()}))
-	for _, id := range []ident.TicketID{event, copyID, plain} {
+	for _, id := range []ident.TicketID{event, copyID, plain, otherEvent} {
 		f.move(id, tickets.StatusCancelled)
 	}
 	f.clk.Advance(100 * day)
 	out := f.preview()
-	require.Len(t, out.Tickets, 3)
+	require.Len(t, out.Tickets, 4)
 	assert.Equal(t, "missing agent", out.Tickets[0].Hold)
 	assert.Equal(t, "missing agent", out.Tickets[1].Hold)
+	assert.Equal(t, "missing agent", out.Tickets[3].Hold)
 	assert.True(t, out.Tickets[2].Eligible, "a ticket-only event has no missing agent")
-	assert.Equal(t, map[string]int64{"events": 1, "transcripts": 1}, out.Unresolved)
+	assert.Equal(t, map[string]int64{"events": 2, "transcripts": 1}, out.Unresolved)
 }
 
 // Tickets on a server are the server's to delete, and what is linked to one
