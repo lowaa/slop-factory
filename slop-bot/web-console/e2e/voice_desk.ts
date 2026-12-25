@@ -145,7 +145,7 @@ export class Desk {
     return this.call("SendPrompt", { id: this.chat, requestId: randomUUID(), text, action: "PROMPT_ACTION_SEND" });
   }
 
-  async stored(chat = this.chat): Promise<{ role: string; body: string }[]> {
+  async stored(chat = this.chat): Promise<{ role: string; body: string; action?: string }[]> {
     return (await this.call("GetChat", { id: chat, pageSize: 100 })).messages ?? [];
   }
 

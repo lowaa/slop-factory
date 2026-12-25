@@ -10,7 +10,7 @@ const pageSize = 32;
 
 const actions = {
   start: PromptAction.SEND, continue: PromptAction.CONTINUE,
-  queue: PromptAction.QUEUE, steer: PromptAction.STEER,
+  queue: PromptAction.QUEUE, steer: PromptAction.STEER, join: PromptAction.JOIN,
 };
 
 const reasons = new Map<Code, VoiceChatError["reason"]>([
@@ -50,7 +50,7 @@ function voiceMessage(message: ChatMessage): VoiceMessage {
   const { id, role, body, sentAt, requestId, action } = message;
   // A prompt that starts a turn gives it its own ID. The wire's turn ID on a
   // queued one is the turn it waited for.
-  const starts = role === "user" && action !== PromptAction.STEER;
+  const starts = role === "user" && action !== PromptAction.STEER && action !== PromptAction.JOIN;
   const turn = starts ? id : message.turnId;
   return {
     id: String(id), role, text: body, sentAt,

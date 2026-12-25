@@ -5,14 +5,20 @@ interface Awaited {
   missed: boolean;
   // The last message was already given as progress.
   told: boolean;
+  // The prompts that joined it, which it takes in unless one gets a turn of
+  // its own.
+  joined: string[];
+  // More was asked since, in a turn of its own.
+  outdone: boolean;
 }
 
 export interface Heard {
   // What was said on the way in turns that go on or just ended.
   progress: VoiceMessage[];
   // The turns that are now over, by their reply. missed: it came while
-  // disconnected.
-  over: { reply: VoiceMessage; missed: boolean }[];
+  // disconnected. outdone: it answers only a part of what was asked, and a
+  // later turn has the rest. joined: the prompts that it answers besides.
+  over: { reply: VoiceMessage; missed: boolean; outdone: boolean; joined: string[] }[];
 }
 
 // Replies picks out what to read aloud: the last word of each turn that a
@@ -22,7 +28,21 @@ export class Replies {
   private readonly turns = new Map<string, Awaited>();
 
   expect(turn: string) {
-    if (!this.turns.has(turn)) this.turns.set(turn, { missed: false, told: false });
+    if (!this.turns.has(turn)) this.turns.set(turn, { missed: false, told: false, joined: [], outdone: false });
+  }
+
+  // expectMore is for a prompt that goes on from earlier ones. joins: it was
+  // added to one that hadn't ended.
+  expectMore(turn: string, earlier: readonly string[], joins: boolean) {
+    this.expect(turn);
+    for (const awaited of earlier.flatMap(id => this.turns.get(id) ?? [])) {
+      if (joins) awaited.joined.push(turn);
+      else awaited.outdone = true;
+    }
+  }
+
+  awaits(turns: readonly string[]) {
+    return turns.some(turn => this.turns.has(turn));
   }
 
   forget() {
@@ -41,13 +61,19 @@ export class Replies {
       awaited.missed = !live;
       awaited.told = false;
     }
+    return { progress, over: this.ended(chat) };
+  }
+
+  private ended(chat: ChatState): Heard["over"] {
     const over = [];
-    for (const [turn, { last, missed }] of this.turns) {
+    for (const [turn, { last, missed, joined, outdone }] of this.turns) {
       if (!last || (chat.working && chat.turn === turn)) continue;
       this.turns.delete(turn);
-      over.push({ reply: last, missed });
+      const apart = joined.some(id => chat.turn === id || chat.queued.includes(id) || this.turns.get(id)?.last);
+      if (!apart) for (const id of joined) this.turns.delete(id);
+      over.push({ reply: last, missed, outdone: outdone || apart, joined: apart ? [] : joined });
     }
-    return { progress, over };
+    return over;
   }
 
   // settle gives what nothing has followed for a while, as the agent goes on.
