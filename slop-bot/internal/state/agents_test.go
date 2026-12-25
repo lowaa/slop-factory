@@ -3,6 +3,8 @@ package state_test
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -13,6 +15,8 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex/sqlitextest"
 )
 
 func TestCreateAndGetRoundTripEveryField(t *testing.T) {
@@ -21,7 +25,7 @@ func TestCreateAndGetRoundTripEveryField(t *testing.T) {
 	ctx := context.Background()
 	n := &state.NewAgent{
 		ID: "a1", Ticket: "42", Harness: "agy", Driver: "tui", Model: "m", Effort: "high",
-		TUISession: "slop-a1", Pool: state.PoolUrgent, State: state.StateRefining, Reason: "spawned",
+		Pool: state.PoolUrgent, State: state.StateRefining, Reason: "spawned",
 		TokenHash: control.HashToken("secret"), BlockedTold: true,
 		Worktrees: []state.Worktree{
 			{Repo: "go-db", Path: "/w/t42-go-db", Branch: "t42"},
@@ -35,7 +39,7 @@ func TestCreateAndGetRoundTripEveryField(t *testing.T) {
 	require.NoError(t, err)
 	want := &state.Agent{
 		ID: "a1", Ticket: "42", Harness: "agy", Driver: "tui", Model: "m", Effort: "high",
-		Mode: state.ModeProgrammatic, TUISession: "slop-a1", Pool: state.PoolUrgent,
+		Mode: state.ModeProgrammatic, Pool: state.PoolUrgent,
 		State: state.StateRefining, StateSince: t0, CreatedAt: t0, BlockedTold: true,
 		// The primary first: it is the harness's cwd.
 		Worktrees: []state.Worktree{n.Worktrees[1], n.Worktrees[0]},
@@ -618,4 +622,50 @@ func TestRotateTokenHashRetiresTheOldToken(t *testing.T) {
 	got, err := f.Agents.AgentForTokenHash(ctx, control.HashToken("new"))
 	require.NoError(t, err)
 	assert.Equal(t, ident.AgentPrincipal("a1", "1"), got)
+}
+
+// Migration 00046 drops tui_session from agents, and nothing else: not a
+// column, a row, nor what hangs off the table.
+func TestDroppingTheTUISessionKeepsTheRestOfEveryAgent(t *testing.T) {
+	t.Parallel()
+	columns := func(db *sqlitex.DB) []string {
+		var names []string
+		require.NoError(t, db.Reader().NewRaw("SELECT name FROM pragma_table_info('agents') ORDER BY cid").Scan(t.Context(), &names))
+		return names
+	}
+	// An index with no SQL is one a PRIMARY KEY or UNIQUE made.
+	schema := func(db *sqlitex.DB) []string {
+		var parts []string
+		require.NoError(t, db.Reader().NewRaw(`SELECT type || ' ' || name || ': ' || COALESCE(sql, '') FROM sqlite_schema
+			WHERE tbl_name = 'agents' AND type != 'table' ORDER BY 1`).Scan(t.Context(), &parts))
+		return parts
+	}
+	rows := func(db *sqlitex.DB, columns []string) []string {
+		var rows []string
+		require.NoError(t, db.Reader().NewRaw("SELECT json_array("+strings.Join(columns, ", ")+") FROM agents ORDER BY id").Scan(t.Context(), &rows))
+		return rows
+	}
+	var kept, schemaBefore, rowsBefore []string
+	f := upgraded(t, migrationsUpTo(t, 45), func(db *sqlitex.DB) {
+		insertOldAgent(t, db, "live", "1")
+		insertOldAgent(t, db, "ended", "2")
+		for _, q := range []string{
+			`UPDATE agents SET tui_session = 't', mode = 'attached', lease_holder = 'l', lease_expires_at = 60, pool = 'urgent', progress_note = 'p' WHERE id = 'live'`,
+			`UPDATE agents SET state = 'released', ended_at = 70 WHERE id = 'ended'`,
+		} {
+			require.NoError(t, sqlitextest.Exec(t, db, q))
+		}
+		before := columns(db)
+		require.Contains(t, before, "tui_session")
+		kept = slices.DeleteFunc(before, func(c string) bool { return c == "tui_session" })
+		schemaBefore, rowsBefore = schema(db), rows(db, kept)
+		require.NotEmpty(t, schemaBefore)
+		require.Len(t, rowsBefore, 2)
+	})
+
+	assert.Equal(t, kept, columns(f.db))
+	assert.Equal(t, schemaBefore, schema(f.db))
+	assert.Equal(t, rowsBefore, rows(f.db, kept))
+	assert.EqualValues(t, 2, f.count(t, "agent_state_changes"))
+	f.createAgent(t, "new", "3")
 }

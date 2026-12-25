@@ -98,9 +98,7 @@ type Agent struct {
 	ConversationDir string
 	Mode            Mode
 	// Lease is set exactly when Mode is ModeAttached.
-	Lease *Lease
-	// TUISession is the tmux session name, for TUI drivers.
-	TUISession   string
+	Lease        *Lease
 	Pool         Pool
 	State        AgentState
 	StateSince   time.Time
@@ -154,14 +152,13 @@ type Run struct {
 
 // NewAgent is what Create needs.
 type NewAgent struct {
-	ID         ident.AgentID
-	Ticket     ident.TicketID
-	Harness    string
-	Driver     string
-	Model      string
-	Effort     string
-	TUISession string
-	Pool       Pool
+	ID      ident.AgentID
+	Ticket  ident.TicketID
+	Harness string
+	Driver  string
+	Model   string
+	Effort  string
+	Pool    Pool
 	// State is the first state, usually starting.
 	State  AgentState
 	Reason string
@@ -240,7 +237,6 @@ type agentRow struct {
 	Mode            string `bun:"mode"`
 	LeaseHolder     string `bun:"lease_holder"`
 	LeaseExpiresAt  *int64 `bun:"lease_expires_at"`
-	TUISession      string `bun:"tui_session"`
 	Pool            string `bun:"pool"`
 	State           string `bun:"state"`
 	StateSince      int64  `bun:"state_since"`
@@ -298,7 +294,6 @@ func (r *agentRow) agent() *Agent {
 		ConversationID:  r.ConversationID,
 		ConversationDir: r.ConversationDir,
 		Mode:            Mode(r.Mode),
-		TUISession:      r.TUISession,
 		Pool:            Pool(r.Pool),
 		State:           AgentState(r.State),
 		StateSince:      ms.Decode(r.StateSince),
@@ -358,7 +353,7 @@ func (a *Agents) Create(ctx context.Context, n *NewAgent) (*Agent, error) {
 	row := &agentRow{
 		ID: string(n.ID), TicketID: string(n.Ticket), HandoverFrom: string(n.HandoverFrom),
 		Harness: n.Harness, Driver: n.Driver, Model: n.Model, Effort: n.Effort,
-		Mode: string(ModeProgrammatic), TUISession: n.TUISession,
+		Mode: string(ModeProgrammatic),
 		Pool: string(n.Pool), State: string(n.State), StateSince: ms.Encode(at),
 		TokenHash: n.TokenHash, CreatedAt: ms.Encode(at),
 	}
