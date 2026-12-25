@@ -58,6 +58,32 @@ func TestEpicApprovalWakeOnALiveLeadDoesNotAnswerItsAsk(t *testing.T) {
 	assert.Equal(t, 1, f.countMessages(lead.ID, state.KindAnswer))
 }
 
+func TestApprovingAChildDoesNotAnswerItsLeadsAsk(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, roleCfg)
+	ctx := context.Background()
+	epic := f.workflowEpic("E")
+	f.await(agents.EventSpawned, heldFor(epic.ID))
+	f.mgr.WaitStarts()
+	s := f.session()
+	f.user(s)
+	lead := f.agentFor(epic.ID)
+	f.roleTurn(s, func() {
+		_, err := f.mgr.Ask(ctx, ident.AgentPrincipal(lead.ID, epic.ID), "drop the old table?", nil, "")
+		require.NoError(t, err)
+	})
+	require.Equal(t, 1, f.openAsks(lead.ID))
+	child, err := f.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "child"})
+	require.NoError(t, err)
+	_, err = f.tickets.Claim(ctx, ident.UserPrincipal(), child.ID, &tickets.Machine{ID: machine})
+	require.NoError(t, err)
+	f.importWorkflow(ctx, &tickets.Workflow{Ticket: child.ID, Stage: tickets.StageInReview, Parent: epic.ID, Epic: epic.ID,
+		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Lead: lead.ID, PRs: []tickets.PullRequest{{ID: "pr", Head: "h"}}}})
+	require.NoError(t, f.mgr.Decide(ctx, ident.UserPrincipal(), child.ID, "approve", "", map[string]string{"pr": "h"}))
+	require.Contains(t, f.messageText(lead.ID), "approved", "the lead was told")
+	assert.Equal(t, 1, f.openAsks(lead.ID), "the child's approval does not answer the lead's question")
+}
+
 func TestEpicRequestChangesOnALiveLeadDoesNotAnswerItsAsk(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, roleCfg)
