@@ -163,6 +163,14 @@ func TestCommentOnADoneTicketRevivesItsOwner(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, tickets.StatusDone, tk.Status)
 
+	// Reopened without the comment, its successor would never hear of it.
+	f.failOn("BEFORE INSERT ON messages")
+	f.mgr.NoticeComment(ctx, ident.UserPrincipal(), epic.ID, "one small follow-up")
+	f.dropFailure()
+	tk, err = f.tickets.Get(ctx, epic.ID)
+	require.NoError(t, err)
+	require.Equal(t, tickets.StatusDone, tk.Status, "a comment that can't be passed on leaves the ticket closed")
+
 	// The scheduler may look as soon as the ticket is open again.
 	f.mgr.OnReopened(func() {
 		f.pass()

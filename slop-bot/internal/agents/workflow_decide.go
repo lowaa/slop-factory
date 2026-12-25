@@ -285,11 +285,12 @@ func (m *Manager) commentOpensAbandonedReview(ctx context.Context, from ident.Pr
 // reopenWithMessage makes latest's ticket, whose last agent it was, workable
 // again with reopen, for a successor that starts with msg. msg is queued
 // first: the scheduler may start the successor as soon as the ticket is
-// open, and takes over what is queued by then.
+// open, and takes over what is queued by then. If it can't be queued the
+// ticket stays as it was, so that saying it again tries again: a successor
+// started without msg might never hear of it.
 func (m *Manager) reopenWithMessage(ctx context.Context, from ident.Principal, latest *state.Agent, msg string, reopen func() error) error {
 	if err := m.enqueuePendingTell(ctx, from, latest.ID, msg); err != nil {
-		// The comment is on the ticket all the same, so it still reopens.
-		m.opts.Logger.Warn("agents: queueing a message before reopening its ticket", "ticket", latest.Ticket, "err", err)
+		return fmt.Errorf("agents: queueing a message before reopening ticket %s: %w", latest.Ticket, err)
 	}
 	if err := reopen(); err != nil {
 		return err
