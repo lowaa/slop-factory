@@ -21,6 +21,8 @@ import (
 // says nothing.
 const scopedEnv = "GATE_SCOPED"
 
+const runtimeEnv = "XDG_RUNTIME_DIR"
+
 const (
 	controller = "memory"
 	// probeFor is how long the user's systemd has to make a scope.
@@ -32,13 +34,19 @@ type Host struct {
 	Root       string // where cgroup v2 is mounted
 	Self       string // /proc/self/cgroup
 	SystemdRun string
+	// RuntimeDir is where the user's systemd listens. A login has it in the
+	// environment, but cron and services don't.
+	RuntimeDir string
 	// Exec puts another program in this process's place.
 	Exec func(path string, args, env []string) error
 }
 
 // System is this machine.
 func System() *Host {
-	return &Host{Root: "/sys/fs/cgroup", Self: "/proc/self/cgroup", SystemdRun: "systemd-run", Exec: syscall.Exec}
+	return &Host{
+		Root: "/sys/fs/cgroup", Self: "/proc/self/cgroup", SystemdRun: "systemd-run",
+		RuntimeDir: fmt.Sprintf("/run/user/%d", os.Getuid()), Exec: syscall.Exec,
+	}
 }
 
 // noExpansion keeps systemd-run's hands off the $ in a command. Before 254 it
@@ -46,27 +54,46 @@ func System() *Host {
 const noExpansion = "--expand-environment=no"
 
 // scoping is the command line that starts what follows it in a scope whose
-// control groups are its own to divide, once it is known to work here. The
-// scope stays in the caller's slice, whose limits still hold.
+// control groups are its own to divide, once it is known to work here.
 func (h *Host) scoping() ([]string, error) {
 	if _, err := os.Stat(filepath.Join(h.Root, "cgroup.controllers")); err != nil {
 		return nil, errors.New("there is no cgroup v2")
 	}
-	args := []string{
-		h.SystemdRun, "--user", "--scope", "--quiet", "--collect", "--slice-inherit",
-		"--property=Delegate=yes", "--description=a gate run",
-	}
-	expanding := append(slices.Clone(args), "--")
-	args = append(args, noExpansion, "--")
-	why := h.probe(args)
-	if strings.Contains(why, "unrecognized option") {
-		args = expanding
-		why = h.probe(args)
+	why := ""
+	var args []string
+	for _, option := range []string{noExpansion, ""} {
+		args = h.scopeArgs(option)
+		if why = h.probe(args); !strings.Contains(why, "unrecognized option") {
+			break
+		}
 	}
 	if why != "" {
 		return nil, fmt.Errorf("systemd can't make a scope with a memory limit: %s", why)
 	}
 	return args, nil
+}
+
+// scopeArgs is scoping's command line, with an option that not every systemd
+// has, or "".
+func (h *Host) scopeArgs(option string) []string {
+	args := []string{
+		h.SystemdRun, "--user", "--scope", "--quiet", "--collect",
+		"--property=Delegate=yes", "--description=a gate run",
+	}
+	if option != "" {
+		args = append(args, option)
+	}
+	// It stays in the caller's slice, whose limits still hold. A caller that
+	// isn't under the user's systemd, such as an ssh login, is in none of its.
+	if own, err := h.own(); err == nil && strings.Contains(own, "/user@") {
+		args = append(args, "--slice-inherit")
+	}
+	args = append(args, "--")
+	if os.Getenv(runtimeEnv) == "" {
+		// For systemd-run alone: the command's environment stays as it was.
+		args = slices.Concat([]string{"env", runtimeEnv + "=" + h.RuntimeDir}, args, []string{"env", "-u", runtimeEnv})
+	}
+	return args
 }
 
 // probe is what is wrong with a scope made so, or "".
@@ -124,19 +151,27 @@ func (h *Host) restart(scoping []string, pid string) error {
 	return h.Exec(path, args, append(os.Environ(), scopedEnv+"="+pid))
 }
 
+// own is this process's control group, or "" where it has none of version 2.
+func (h *Host) own() (string, error) {
+	data, err := os.ReadFile(h.Self)
+	if err != nil {
+		return "", err
+	}
+	for line := range strings.Lines(string(data)) {
+		if path, ok := strings.CutPrefix(line, "0::"); ok {
+			return strings.TrimSpace(path), nil
+		}
+	}
+	return "", nil
+}
+
 // divide moves this process into a part of its scope, so that the run's part
 // can have a limit of its own: a group with processes in it can't pass
 // controllers on.
 func (h *Host) divide() (*Scope, error) {
-	data, err := os.ReadFile(h.Self)
+	own, err := h.own()
 	if err != nil {
 		return nil, err
-	}
-	var own string
-	for line := range strings.Lines(string(data)) {
-		if path, ok := strings.CutPrefix(line, "0::"); ok {
-			own = strings.TrimSpace(path)
-		}
 	}
 	if !strings.HasSuffix(own, ".scope") {
 		return nil, fmt.Errorf("%q isn't a scope", own)

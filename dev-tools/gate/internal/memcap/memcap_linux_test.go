@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -63,6 +64,30 @@ case "$*" in *--expand-environment*) echo "systemd-run: unrecognized option '--e
 	_, err = h.Enter()
 	require.ErrorIs(t, err, noExec)
 	assert.Contains(t, got[:slices.Index(got, "--")], "--expand-environment=no")
+}
+
+func TestACallerOutsideTheUsersSystemd(t *testing.T) {
+	root := t.TempDir()
+	put(t, filepath.Join(root, "cgroup.controllers"), "memory\n")
+	var got []string
+	h := &memcap.Host{
+		Root: root, Self: filepath.Join(root, "self"), SystemdRun: "true", RuntimeDir: "/run/user/7",
+		Exec: func(_ string, args, _ []string) error { got = args; return nil },
+	}
+	enter := func(cgroup, runtimeDir string) string {
+		put(t, h.Self, cgroup)
+		t.Setenv("XDG_RUNTIME_DIR", runtimeDir)
+		_, err := h.Enter()
+		require.NoError(t, err)
+		return strings.Join(got, " ")
+	}
+	inside := enter("0::/user.slice/user@7.service/app.slice/x.scope\n", "/set")
+	assert.Contains(t, inside, " --slice-inherit -- /")
+	assert.NotContains(t, inside, "XDG_RUNTIME_DIR")
+	outside := enter("0::/system.slice/cron.service\n", "")
+	assert.NotContains(t, outside, "--slice-inherit")
+	assert.True(t, strings.HasPrefix(outside, "env XDG_RUNTIME_DIR=/run/user/7 true --user"), outside)
+	assert.Contains(t, outside, " -- env -u XDG_RUNTIME_DIR /")
 }
 
 func TestAScopeMustBeItsOwn(t *testing.T) {

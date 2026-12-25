@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"io"
+	"os"
 	"syscall"
 	"testing"
 
@@ -29,6 +30,8 @@ const hoard = `x=$(head -c 200000000 /dev/zero | tr '\0' x); echo on; read y || 
 func limited(t *testing.T) *bench {
 	t.Helper()
 	if err := memcap.System().Available(); err != nil {
+		// Where nobody would see that they were skipped.
+		require.Empty(t, os.Getenv("CI"), "%v", err)
 		t.Skipf("runs can't be limited here: %v", err)
 	}
 	b := newBench(t)
@@ -98,6 +101,19 @@ func TestARunWithinItsLimitIsAsWithoutOne(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, string(rest))
 	assert.Equal(t, 143, g.exit())
+}
+
+// As cron and services start it.
+func TestTheLimitNeedsNoLoginEnvironment(t *testing.T) {
+	t.Parallel()
+	b := limited(t)
+	b.env["XDG_RUNTIME_DIR"], b.env["DBUS_SESSION_BUS_ADDRESS"] = "", ""
+	g := b.start("--mem", "0.01", "bash", "-c", hoard)
+	require.NoError(t, g.in.Close())
+	assert.Equal(t, 137, g.exit())
+	g = b.start("sh", "-c", `echo "on${XDG_RUNTIME_DIR}"`)
+	g.started()
+	assert.Zero(t, g.exit())
 }
 
 func TestWithoutLimitsARunIsAsBefore(t *testing.T) {
