@@ -32,6 +32,8 @@ func IsLeadSweep(m *Message) bool {
 // legacyLeadSweepBody matches the whole body of a sweep notice queued before
 // sweep notices had their own kind. A tell that merely starts with the same
 // words is not a sweep.
+//
+// compat-shim: remove after 2027-02-01, with isLegacyLeadSweep (debt 145).
 var legacyLeadSweepBody = regexp.MustCompile(
 	`^` + regexp.QuoteMeta(LeadSweepPrefix) +
 		` \(every [0-9]+(?:\.[0-9]+)?(?:ns|us|µs|μs|ms|s|m|h)(?:[0-9]+(?:\.[0-9]+)?(?:ns|us|µs|μs|ms|s|m|h))*\):` +
