@@ -77,6 +77,29 @@ func TestRelativeXDGValuesAreIgnored(t *testing.T) {
 	p, err = Resolve(env(map[string]string{"XDG_RUNTIME_DIR": "/r"}, "linux"))
 	require.NoError(t, err)
 	assert.Empty(t, p.Warnings)
+
+	p, err = Resolve(env(map[string]string{"XDG_CONFIG_HOME": "", "XDG_DATA_HOME": "", "XDG_RUNTIME_DIR": "/r"}, "linux"))
+	require.NoError(t, err)
+	assert.Equal(t, "/home/u/.config/slop-bot", p.Config.Path)
+	assert.Empty(t, p.Warnings)
+
+	p, err = Resolve(env(map[string]string{
+		"XDG_CONFIG_HOME": "c", "XDG_DATA_HOME": "d", "XDG_STATE_HOME": "s", "XDG_CACHE_HOME": "k",
+		"XDG_RUNTIME_DIR": "/r",
+	}, "linux"))
+	require.NoError(t, err)
+	assert.Equal(t, "/home/u/.config/slop-bot", p.Config.Path)
+	assert.Equal(t, "/home/u/.local/share/slop-bot", p.Data.Path)
+	assert.Equal(t, "/home/u/.local/state/slop-bot", p.State.Path)
+	assert.Equal(t, "/home/u/.cache/slop-bot", p.Cache.Path)
+	assert.Len(t, p.Warnings, 4)
+
+	p, err = Resolve(env(map[string]string{"XDG_RUNTIME_DIR": "rel", "TMPDIR": "/var/folders/xy/T/"}, "darwin"))
+	require.NoError(t, err)
+	assert.Equal(t, "/var/folders/xy/T/slop-bot", p.Runtime.Path)
+	assert.Equal(t, FromFallback, p.Runtime.Source)
+	assert.Equal(t, []string{`XDG_RUNTIME_DIR is "rel", a relative path, which the XDG spec says to ignore: ` +
+		"using /var/folders/xy/T/slop-bot; set it to an absolute path"}, p.Warnings)
 }
 
 func TestLinuxFallsBackToRunUser(t *testing.T) {

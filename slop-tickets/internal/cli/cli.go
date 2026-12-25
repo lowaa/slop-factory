@@ -57,11 +57,8 @@ func defaultDB() string {
 	if db := os.Getenv("SLOP_TICKETS_DB"); db != "" {
 		return db
 	}
-	data := os.Getenv("XDG_DATA_HOME")
-	if data == "" {
-		home, _ := os.UserHomeDir() // without one, --db is refused below
-		data = filepath.Join(home, ".local", "share")
-	}
+	home, _ := os.UserHomeDir() // without one, --db is refused below
+	data := servicekit.ResolveXDG("XDG_DATA_HOME", os.Getenv, filepath.Join(home, ".local", "share")).Path
 	return filepath.Join(data, "slop-tickets", "tickets.db")
 }
 

@@ -17,6 +17,7 @@ import (
 	"time"
 	"unicode"
 
+	servicekit "github.com/lowaa/go-service-kit"
 	"go.yaml.in/yaml/v3"
 
 	"github.com/lowaa/slop-factory/slop-voice/internal/pronounce"
@@ -251,11 +252,12 @@ func SocketPath(lookup func(string) (string, bool), home string) string {
 }
 
 func under(lookup func(string) (string, bool), name, otherwise string) string {
-	// The XDG spec says to ignore a relative one.
-	if dir, _ := lookup(name); filepath.IsAbs(dir) {
-		otherwise = dir
-	}
-	return filepath.Join(otherwise, app)
+	// go-service-kit ignores a relative value, as the XDG spec says.
+	d := servicekit.ResolveXDG(name, func(name string) string {
+		v, _ := lookup(name)
+		return v
+	}, otherwise)
+	return filepath.Join(d.Path, app)
 }
 
 // Source is where a config comes from and what it may refer to.

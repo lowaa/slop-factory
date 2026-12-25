@@ -215,6 +215,8 @@ func TestTheDatabasesDefaultPlace(t *testing.T) { // not parallel: it sets the e
 	t.Setenv("XDG_DATA_HOME", "")
 	t.Setenv("HOME", "/h")
 	assert.Equal(t, "/h/.local/share/slop-tickets/tickets.db", place())
+	t.Setenv("XDG_DATA_HOME", "rel")
+	assert.Equal(t, "/h/.local/share/slop-tickets/tickets.db", place())
 	t.Setenv("XDG_DATA_HOME", "/x")
 	assert.Equal(t, "/x/slop-tickets/tickets.db", place())
 	t.Setenv("SLOP_TICKETS_DB", "/d.db")
