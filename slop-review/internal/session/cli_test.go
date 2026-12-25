@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lowaa/go-server-kit/clock/clocktest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -165,21 +166,9 @@ func TestCLISession_AUsageLimitIsReportedAsOne(t *testing.T) {
 	})
 }
 
-// fakeClock advances by step on every call, so durations are exact.
-type fakeClock struct {
-	now  time.Time
-	step time.Duration
-}
-
-func (c *fakeClock) Now() time.Time {
-	t := c.now
-	c.now = c.now.Add(c.step)
-	return t
-}
-
 func TestCLISession_Stats(t *testing.T) {
 	forEachCLI(t, func(t *testing.T, v CLIVendor) {
-		clock := &fakeClock{now: time.Unix(1000, 0), step: 7 * time.Second}
+		clock := clocktest.NewStepped(time.Unix(1000, 0), 7*time.Second)
 		s := (&CLIFactory{Vendor: v, Exec: answering(validReviewJSON), Now: clock.Now}).New(cliSpec(&stubDispatcher{unseen: []string{"a.go", "b.go"}}))
 		assert.Zero(t, s.Stats().Duration, "no duration before Run")
 
