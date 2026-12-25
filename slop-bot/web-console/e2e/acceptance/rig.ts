@@ -313,7 +313,9 @@ export class Rig {
   // Only the counts are kept, not what was read or heard.
   async #read({ set, i }: { set: string; i: number }) {
     const heard = await this.#heard();
-    const server = observed(this.#before, samples(await this.voice.scrape()));
+    const after = samples(await this.voice.scrape());
+    const server = observed(this.#before, after);
+    this.#before = after;
     this.record({ kind: "read", set, i, turns: heard.length, ...score(this.#sentences[set][i], heard.join(" ")), server });
     return {};
   }
