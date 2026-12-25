@@ -331,6 +331,17 @@ func TestTheSummariserIsWarmedWhileTheUserIsTalking(t *testing.T) {
 		k.send(endOfInput())
 		assert.EqualValues(t, 2, k.engine.warmed.Load())
 	})
+	bubble(t, "but not for a dictation, which has no reply", func(t *testing.T, k *talk) {
+		k.configure("selected: {transcription: a, speech_detection: a, summary: a}\ntranscription: {a: {adapter: e, model: m}}\n" +
+			"speech_detection: {a: {adapter: e, model: m}}\nsummary: {a: {adapter: e, model: m}}")
+		k.open()
+		m := start()
+		m.GetStart().Mode = pb.Mode_MODE_DICTATION
+		k.send(m)
+		k.send(audio(bytes.Repeat([]byte{1, 2}, 8000)))
+		k.send(endOfInput())
+		assert.Zero(t, k.engine.warmed.Load())
+	})
 }
 
 func TestAnUtterance(t *testing.T) {

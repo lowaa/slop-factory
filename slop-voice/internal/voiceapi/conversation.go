@@ -261,7 +261,9 @@ func (c *conversation) start(m *pb.Start) error {
 	mode := modes[m.GetMode()]
 	c.metrics.StreamOpened(openings[m.GetReason()], inputs[mode])
 	c.listen(mode)
-	c.warm()
+	if mode != listening.Dictation { // which nothing is said back to
+		c.warm()
+	}
 	c.send(&pb.ConverseResponse{Kind: &pb.ConverseResponse_Ready{Ready: &pb.Ready{
 		HeartbeatSeconds:      int32(c.limits.Heartbeat.Seconds()),
 		RenewAfterSeconds:     int32(c.limits.Renew.Seconds()),
