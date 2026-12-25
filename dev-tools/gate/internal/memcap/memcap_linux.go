@@ -49,9 +49,14 @@ func System() *Host {
 	}
 }
 
-// noExpansion keeps systemd-run's hands off the $ in a command. Before 254 it
-// left a scope's alone, and didn't know the option.
-const noExpansion = "--expand-environment=no"
+const (
+	// noExpansion keeps systemd-run's hands off the $ in a command. Before 254
+	// it left a scope's alone, and didn't know the option.
+	noExpansion = "--expand-environment=no"
+	// sameSlice keeps the scope in the caller's slice, whose limits still hold.
+	// It is from 246.
+	sameSlice = "--slice-inherit"
+)
 
 // scoping is the command line that starts what follows it in a scope whose
 // control groups are its own to divide, once it is known to work here.
@@ -59,10 +64,20 @@ func (h *Host) scoping() ([]string, error) {
 	if _, err := os.Stat(filepath.Join(h.Root, "cgroup.controllers")); err != nil {
 		return nil, errors.New("there is no cgroup v2")
 	}
+	if err := startsInGroup(); err != nil {
+		return nil, fmt.Errorf("a process can't be started in a control group: %w", err)
+	}
+	var newer []string
+	// A caller that isn't under the user's systemd, such as an ssh login, is in
+	// none of its slices.
+	if own, err := h.own(); err == nil && strings.Contains(own, "/user@") {
+		newer = append(newer, sameSlice)
+	}
+	newer = append(newer, noExpansion)
 	why := ""
 	var args []string
-	for _, option := range []string{noExpansion, ""} {
-		args = h.scopeArgs(option)
+	for known := len(newer); known >= 0; known-- {
+		args = h.scopeArgs(newer[:known])
 		if why = h.probe(args); !strings.Contains(why, "unrecognized option") {
 			break
 		}
@@ -73,22 +88,30 @@ func (h *Host) scoping() ([]string, error) {
 	return args, nil
 }
 
-// scopeArgs is scoping's command line, with an option that not every systemd
-// has, or "".
-func (h *Host) scopeArgs(option string) []string {
-	args := []string{
+// startsInGroup is an error where the kernel, or a filter on its calls, won't
+// start a process in a group. A kernel that would (5.7) gets as far as seeing
+// that a plain directory isn't one.
+func startsInGroup() error {
+	dir, err := os.Open(os.TempDir())
+	if err != nil {
+		return err
+	}
+	defer func() { _ = dir.Close() }()
+	cmd := exec.Command("true")
+	cmd.SysProcAttr = &syscall.SysProcAttr{UseCgroupFD: true, CgroupFD: int(dir.Fd())}
+	if err = cmd.Run(); errors.Is(err, syscall.EBADF) {
+		return nil
+	}
+	return err
+}
+
+// scopeArgs is scoping's command line, with the options that not every
+// systemd has.
+func (h *Host) scopeArgs(newer []string) []string {
+	args := slices.Concat([]string{
 		h.SystemdRun, "--user", "--scope", "--quiet", "--collect",
 		"--property=Delegate=yes", "--description=a gate run",
-	}
-	if option != "" {
-		args = append(args, option)
-	}
-	// It stays in the caller's slice, whose limits still hold. A caller that
-	// isn't under the user's systemd, such as an ssh login, is in none of its.
-	if own, err := h.own(); err == nil && strings.Contains(own, "/user@") {
-		args = append(args, "--slice-inherit")
-	}
-	args = append(args, "--")
+	}, newer, []string{"--"})
 	if os.Getenv(runtimeEnv) == "" {
 		// For systemd-run alone: the command's environment stays as it was.
 		args = slices.Concat([]string{"env", runtimeEnv + "=" + h.RuntimeDir}, args, []string{"env", "-u", runtimeEnv})

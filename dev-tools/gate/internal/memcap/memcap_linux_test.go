@@ -82,8 +82,15 @@ func TestACallerOutsideTheUsersSystemd(t *testing.T) {
 		return strings.Join(got, " ")
 	}
 	inside := enter("0::/user.slice/user@7.service/app.slice/x.scope\n", "/set")
-	assert.Contains(t, inside, " --slice-inherit -- /")
+	assert.Contains(t, inside, " --slice-inherit --expand-environment=no -- /")
 	assert.NotContains(t, inside, "XDG_RUNTIME_DIR")
+	h.SystemdRun = filepath.Join(root, "systemd-run")
+	put(t, h.SystemdRun, `#!/bin/sh
+case "$*" in *--slice-inherit*) echo "systemd-run: unrecognized option '--slice-inherit'" >&2; exit 1 ;; esac
+`)
+	require.NoError(t, os.Chmod(h.SystemdRun, 0o700)) // #nosec G302 -- a script to run
+	assert.NotContains(t, enter("0::/user.slice/user@7.service/app.slice/x.scope\n", "/set"), "--slice-inherit", "one from before 246")
+	h.SystemdRun = "true"
 	outside := enter("0::/system.slice/cron.service\n", "")
 	assert.NotContains(t, outside, "--slice-inherit")
 	assert.True(t, strings.HasPrefix(outside, "env XDG_RUNTIME_DIR=/run/user/7 true --user"), outside)
