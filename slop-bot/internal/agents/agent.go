@@ -291,7 +291,7 @@ func (a *agent) afterEvent(ctx context.Context, h *agentHandled) {
 		a.pump(h.Work, a.session(), a.session().gen)
 	}
 	if h.Err != nil && !h.Held {
-		a.deps.logger.Warn("agents: an event the agent's machine couldn't take", "agent", a.id, "event", h.Event.Kind(), "err", h.Err)
+		a.logRefused(h)
 	}
 	st := agentfsm.StatusOf(h.View, h.Ctx)
 	// Any way an agent comes to rest is one a drain of the host waits for;
@@ -310,6 +310,29 @@ func (a *agent) afterEvent(ctx context.Context, h *agentHandled) {
 	if st.Ended {
 		a.maybeStop()
 	}
+}
+
+// logRefused says which event a failed one was, and which raised events it
+// dropped: the actor handles none of those, so a delivery or a turn's
+// move they asked for doesn't happen. Kinds only: an event can carry what
+// an agent or the user wrote.
+func (a *agent) logRefused(h *agentHandled) {
+	args := []any{"agent", a.id, "event", h.Event.Kind(), "err", h.Err}
+	if len(h.Unprocessed) > 0 {
+		args = append(args, "failed", h.Unprocessed[0].Kind())
+	}
+	if len(h.Unprocessed) > 1 {
+		args = append(args, "dropped", kindsOf(h.Unprocessed[1:]))
+	}
+	a.deps.logger.Warn("agents: an event the agent's machine couldn't take", args...)
+}
+
+func kindsOf(evs []agentfsm.Event) []string {
+	out := make([]string, len(evs))
+	for i, ev := range evs {
+		out[i] = ev.Kind().String()
+	}
+	return out
 }
 
 // answersClaim reports whether ev is the outcome of a delivery that took a
