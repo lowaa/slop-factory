@@ -258,14 +258,16 @@ func (m *Manager) createWorktrees(ctx context.Context, t *tickets.Ticket, handov
 // message, so a TUI agent that is pointed there finds it; and it is sent
 // at once, on the slot the start holds, not one the delivery takes. A
 // person already in the agent's TUI session holds it, as any message, for
-// the next delivery: the machine hears of that as of any delivery.
+// the next delivery: the machine hears of that as of any delivery. It runs
+// on the spawn's goroutine, so it only reports: what the actor keeps of its
+// deliveries (their retry log) is the actor's to change.
 func (m *Manager) kickOff(ctx context.Context, a *agent, body string) error {
 	s := a.session()
 	out := m.deliver.kickOff(ctx, a, s, body)
 	if out.kind == deliveryNone {
 		return out.err
 	}
-	a.delivered(s, out)
+	a.reportDelivery(s, out)
 	return nil
 }
 

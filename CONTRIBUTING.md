@@ -100,7 +100,10 @@ On `main`:
 
 The router and privacy tests read [copies](testdata/go-server-kit/) of the
 redirect cases and four legal tables from the workspace's selected
-`github.com/lowaa/go-server-kit` version. After upgrading the kit, run
+`github.com/lowaa/go-server-kit` version. While privacy is parked
+([js-components/parked.txt](js-components/parked.txt)), its legal tables
+aren't compared and may lag the kit; `--update` refreshes them anyway. After
+upgrading the kit, run
 
 ```sh
 dev-tools/ci/kit_fixtures.sh --update
@@ -111,4 +114,4 @@ js-components/test.sh unit
 If a legal table changed, copy its text into the corresponding constant in
 [legal_table_fixtures.ts](js-components/privacy/src/legal_docs/legal_table_fixtures.ts),
 preserving the trailing newline and escaping backslashes. Rerun the unit
-suite and commit the updated copies and constants together.
+suite (while privacy is parked, also `npm test -w js-components/privacy`) and commit the updated copies and constants together.
