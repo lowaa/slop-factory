@@ -46,7 +46,7 @@ declare -A TOOLS=(
   [go]="staticcheck errcheck gosec gocognit revive deadcode"
   [oxlint]="oxlint"
   [ruff]="ruff"
-  [repo]="knip jscpd gopins"
+  [repo]="knip jscpd gopins parked"
   [shell]="shellcheck shfmt"
 )
 
