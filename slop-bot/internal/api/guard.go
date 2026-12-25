@@ -7,6 +7,9 @@ import "github.com/lowaa/slop-factory/harness"
 type PreTool struct {
 	// Kind is "shell", "mcp" or "other"; "" from a hook older than the
 	// canonical form, whose Tool is the harness's own name.
+	//
+	// compat-shim: remove after 2027-02-01: make Kind required and drop
+	// Call's legacy path (debt 147).
 	Kind    string `json:"kind,omitempty"`
 	Server  string `json:"server,omitempty"`
 	Tool    string `json:"tool"`

@@ -291,6 +291,10 @@ func (m *Manager) Flow() *teamflow.Membership { return m.flow }
 // checkLegacyWorkflow refuses to start the workflow while state.db still
 // holds rows from the old slop-bot stage machine. Those rows are not read
 // or migrated here; the message says so plainly rather than ignoring them.
+//
+// compat-shim: remove after 2027-02-01, the row check only (the ticket
+// server check stays), with daemon.checkLegacyWorkflowBeforeOpen and a
+// migration dropping workflow_tickets (debt 144).
 func (m *Manager) checkLegacyWorkflow(ctx context.Context) error {
 	if !m.cfg().WorkflowDefaultsOn() {
 		return nil

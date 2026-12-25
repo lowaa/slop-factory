@@ -361,6 +361,9 @@ func (d *Daemon) openRetention(ctx context.Context) error {
 // workflow rows before either database is migrated, so a refusal leaves
 // state.db and tickets.db as the previous binary left them. Rows whose
 // tickets are finished or gone are ignored.
+//
+// compat-shim: remove after 2027-02-01, with Manager.checkLegacyWorkflow's
+// row check and a migration dropping workflow_tickets (debt 144).
 func (d *Daemon) checkLegacyWorkflowBeforeOpen(ctx context.Context) error {
 	o := d.opts
 	if !o.Config.WorkflowDefaultsOn() {
