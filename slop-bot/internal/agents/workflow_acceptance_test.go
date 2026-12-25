@@ -2,6 +2,7 @@ package agents_test
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/lowaa/slop-factory/harness/testwait"
 	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
+	"github.com/lowaa/slop-factory/slop-bot/internal/ticketsvc"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -517,6 +519,29 @@ func TestASubmitWithoutAPRIsRefusedWhenTheBranchHasCommits(t *testing.T) {
 	f.wts.mu.Unlock()
 }
 
+func TestASubmitWithoutAPRIsRefusedWhenTheBranchCannotBeRead(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, roleCfg)
+	ctx := context.Background()
+	tk := f.workflowTask("x")
+	f.await(agents.EventSpawned, heldFor(tk.ID))
+	f.mgr.WaitStarts()
+	s1 := f.session()
+	f.user(s1)
+	dev := f.agentFor(tk.ID)
+	unreadable := errors.New("git: index.lock")
+	f.wts.mu.Lock()
+	f.wts.describeErr = unreadable
+	f.wts.mu.Unlock()
+	f.roleTurn(s1, func() {
+		err := f.mgr.Review(ctx, ident.AgentPrincipal(dev.ID, tk.ID), "submit", "", "nothing to review")
+		assert.ErrorIs(t, err, unreadable)
+	})
+	wf, err := f.workflow(ctx, tk.ID)
+	require.NoError(t, err)
+	assert.Equal(t, tickets.StageDevWorking, wf.Stage, "the refused submit changed nothing")
+}
+
 func TestADiscussionHeldCancelIsRetriedWhenTheUserResolvesIt(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, roleCfg)
@@ -704,6 +729,43 @@ func TestATaskUnderAnEpicHandsApprovalAndMergeToItsLead(t *testing.T) {
 	wf, err := f.workflow(ctx, child.ID)
 	require.NoError(t, err)
 	assert.Equal(t, tickets.StageMerging, wf.Stage)
+}
+
+// The child is approved here. Its lead's host has still to deliver the
+// message, so this one mustn't record it as delivered.
+func TestAnApprovalForALeadOnAnotherHostStaysUndelivered(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, sharedYAML+"workflow: {enabled: true}\nharnesses: {claude-code: {}}\n")
+	ctx := f.ctx()
+	tk, err := f.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "child"})
+	require.NoError(t, err)
+	_, err = f.tickets.Claim(ctx, ident.UserPrincipal(), tk.ID, &tickets.Machine{ID: machine})
+	require.NoError(t, err)
+	f.importWorkflow(ctx, &tickets.Workflow{Ticket: tk.ID, Stage: tickets.StageInReview, Parent: "999", Epic: "999",
+		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Lead: "t999-lead-on-attic", PRs: []tickets.PullRequest{{ID: "pr", Head: "h"}}}})
+	require.NoError(t, f.mgr.Decide(ctx, ident.UserPrincipal(), tk.ID, "approve", "", map[string]string{"pr": "h"}))
+	wf, err := f.workflow(ctx, tk.ID)
+	require.NoError(t, err)
+	require.Len(t, wf.Messages, 1)
+	assert.Zero(t, wf.DeliveredMessageID, "marked delivered, though no agent anywhere was told: %q", wf.Messages[0].Body)
+}
+
+func TestALeadClosesItsMergedChildWorkedOnAnotherHost(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, sharedYAML+"workflow: {enabled: true}\nharnesses: {claude-code: {}}\n")
+	ctx := f.ctx()
+	epic, err := f.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "epic"})
+	require.NoError(t, err)
+	child, err := f.tickets.Create(ctx, ident.AgentPrincipal("lead", epic.ID), &tickets.NewTicket{Title: "child"})
+	require.NoError(t, err)
+	f.claimFromAttic(child.ID)
+	f.importWorkflow(ctx, &tickets.Workflow{Ticket: child.ID, Stage: tickets.StageMerging, Parent: epic.ID, Epic: epic.ID,
+		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Lead: "lead", PRs: []tickets.PullRequest{{ID: "pr", Head: "h", Merged: true, MergedHead: "h"}}}})
+	svc := ticketsvc.New(&ticketsvc.Options{Tickets: f.tickets, Config: f.limits, User: "ada", Machine: machine, Workflow: f.mgr.Flow()})
+	done, note := tickets.StatusDone, "merged and checked"
+	_, err = svc.Update(ctx, ident.AgentPrincipal("lead", epic.ID), child.ID, &tickets.TicketChange{Status: &done, Comment: &note}, nil)
+	require.NoError(t, err)
+	assert.Equal(t, tickets.StatusDone, f.ticket(child.ID).Status)
 }
 
 func TestAMergeAfterItsEpicLeadEndedReachesTheSuccessorLeadOnce(t *testing.T) {
