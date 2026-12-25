@@ -38,6 +38,9 @@ $run e2e/acceptance/latency.ts /tmp/clips phone.ndjson --phone \
 HTTP on that network, **with no password**. Only a scripted agent is behind them.
 A browser gives such a page no microphone, and the page should say so.
 
+`GO=<file>` has the timed turns wait until that file is there. So they can be started
+on the phone in the evening, and run once the machine is free.
+
 Open `/acceptance/` at the first address. It links to a short sitting, turns that
 need nobody, sentences to read aloud, and the page as it is. Afterwards turn off both ports, by
 number: `tailscale serve --https=8453 off`.

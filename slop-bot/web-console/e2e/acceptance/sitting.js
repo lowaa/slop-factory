@@ -132,7 +132,7 @@
     document.body.prepend(panel);
     // The app is as high as the screen, and has to leave the panel its room.
     const room = new CSSStyleSheet();
-    room.replaceSync("body { display: flex; flex-direction: column; height: 100dvh } #root { flex: 1; min-height: 0 } #root > * { height: 100% } main > .bar { display: none }");
+    room.replaceSync("body { display: flex; flex-direction: column; height: 100dvh } #root { flex: 1; min-height: 0 } #root > * { height: 100% } main > .bar, .voice-page:has(.voice-question) .voice-messages { display: none }");
     document.adoptedStyleSheets.push(room);
     const part = await (await fetch(`/acceptance/sitting/part?name=${name}`)).json();
     small.textContent = part.title;

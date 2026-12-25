@@ -56,6 +56,8 @@ export interface RigOptions {
   // Slop Voice's data directory, with its engines and models.
   data?: string;
   device?: string;
+  // Timed runs wait until this file is there.
+  go?: string;
   // Runs Slop Voice in a network namespace with nothing but loopback.
   alone?: boolean;
 }
@@ -352,6 +354,8 @@ export class Rig {
       res.writeHead(200, { "Content-Type": "text/javascript", "Cache-Control": "no-store" }).end(readFileSync(join(here, path)));
     } else if (path === "") {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(this.#guide());
+    } else if (path === "go") {
+      json({ go: !this.#options.go || existsSync(this.#options.go) });
     } else if (path === "clips") {
       const [from, count] = [Number(url.searchParams.get("from")), Number(url.searchParams.get("count"))];
       const all = readdirSync(this.#options.clips).filter(f => f.startsWith("australian") && f.endsWith(".wav")).toSorted();
