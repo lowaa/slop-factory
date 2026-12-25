@@ -24,7 +24,6 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
-	"os/signal"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -267,12 +266,6 @@ func (r *Runner) Exec(ctx context.Context, req *ExecRequest) (*ExecResult, error
 		ctx, cancel = context.WithTimeout(ctx, r.timeout)
 		defer cancel()
 	}
-
-	// A terminal ^C or a supervisor's SIGTERM reaches us as well as the
-	// process group; cancelling ctx kills claude's whole group via
-	// cmd.Cancel instead of leaving its tool commands running.
-	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
 
 	dir, err := os.MkdirTemp("", "slop-review-claude-*")
 	if err != nil {

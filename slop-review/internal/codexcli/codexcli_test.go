@@ -7,7 +7,9 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -40,6 +42,7 @@ case "$FAKE_CODEX_MODE" in
   fail) echo "boom: something broke"; exit 3 ;;
   nofile) exit 0 ;;
   block) exec sleep 1000 ;;
+  orphan) sleep 1000 & echo $! > "$FAKE_CODEX_DIR/child"; wait ;;
 esac
 printf '{"ok":true}' > "$out"
 `
@@ -173,6 +176,44 @@ func TestExec_HonoursContextCancellation(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("Exec did not return after its context was cancelled")
 	}
+}
+
+// A tool command codex started must die with it. In "orphan" mode the
+// fake's own child holds stdout open, so killing only the fake would leave
+// that child running and Exec waiting out WaitDelay; the deadline is set
+// well under WaitDelay to tell the two apart.
+func TestExec_CancellationKillsCodexsChildren(t *testing.T) {
+	f := newFakeCodex(t, "orphan")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	runner, cwd := newRunner(f, t.TempDir()), t.TempDir()
+	done := make(chan error, 1)
+	go func() {
+		_, err := runner.Exec(ctx, &ExecRequest{Cwd: cwd, Prompt: "p", Schema: []byte(`{}`)})
+		done <- err
+	}()
+	var child int
+	require.Eventually(t, func() bool {
+		b, err := os.ReadFile(filepath.Join(f.dir, "child"))
+		if err != nil {
+			return false
+		}
+		child, err = strconv.Atoi(strings.TrimSpace(string(b)))
+		return err == nil
+	}, 5*time.Second, 10*time.Millisecond, "the fake never started its child")
+	t.Cleanup(func() { _ = syscall.Kill(child, syscall.SIGKILL) })
+
+	cancel()
+	select {
+	case err := <-done:
+		require.Error(t, err)
+	case <-time.After(2 * time.Second):
+		t.Fatal("Exec waited on codex's child after cancellation")
+	}
+	assert.Eventually(t, func() bool {
+		return errors.Is(syscall.Kill(child, 0), syscall.ESRCH)
+	}, 2*time.Second, 10*time.Millisecond, "codex's child outlived the cancelled run")
 }
 
 func TestCheckLogin(t *testing.T) {

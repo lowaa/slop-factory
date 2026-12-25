@@ -149,11 +149,11 @@ from it.
 
 Optional, and off unless `SLOP_REVIEW_REPORT_URL` (`--report-to`) is set:
 unset, nothing is sent anywhere and the review needs no server. Set, along
-with a token, each run, a failed one included, is posted to that URL, which
-must be a server speaking the `report/` contract. The URL must be https
-unless its host is loopback, and must not carry credentials. A URL without
-a token sends nothing: each run is a reporting failure (below), spooled
-until a token is set.
+with a token, each run, a failed one included but not one stopped by Ctrl-C
+or SIGTERM, is posted to that URL, which must be a server speaking the
+`report/` contract. The URL must be https unless its host is loopback, and
+must not carry credentials. A URL without a token sends nothing: each run is
+a reporting failure (below), spooled until a token is set.
 
 Before reviewing, a reporting run asks the server for its central provider
 config, which wins over the local settings when the server has one (see the
