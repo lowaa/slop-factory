@@ -47,7 +47,7 @@ func TestDivide(t *testing.T) {
 	for i, p := range pieces {
 		sizes[i] = len(strings.Fields(p))
 	}
-	assert.Equal(t, []int{2, 6, 18, 18, 16}, sizes, "soon at first, and then in longer pieces")
+	assert.Equal(t, []int{2, 4, 18, 18, 18}, sizes, "soon at first, and then in longer pieces")
 	assert.Equal(t, long, strings.Join(pieces, " "))
 
 	assert.Equal(t, []string{"start here now,", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbb.", "ccccccccccccccccccccccccccccccccc, dddddddddddddddddd"},

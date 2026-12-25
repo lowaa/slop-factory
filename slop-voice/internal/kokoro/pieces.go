@@ -25,7 +25,7 @@ const (
 
 // limits are how long the first pieces may be. The first decides how soon
 // something is heard, and each has to be made while the one before it plays.
-var limits = []int{20, 60}
+var limits = []int{20, 40}
 
 // strength is how good a place is to divide speech at.
 type strength int
