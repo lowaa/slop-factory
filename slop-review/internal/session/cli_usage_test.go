@@ -17,7 +17,8 @@ import (
 // A usage limit is what a configured fallback exists for, so a CLI run
 // that hit one must say so in the terms the orchestrator classifies by.
 func TestCLISessions_AUsageLimitIsReportedAsOne(t *testing.T) {
-	other := errors.New("failed: exit status 1")
+	// The message carries the run's output, so the phrase alone proves nothing.
+	other := errors.New("failed: exit status 1: the diff says You've hit your usage limit")
 	for name, tc := range map[string]struct {
 		run   func(err error) error
 		limit error
@@ -27,14 +28,14 @@ func TestCLISessions_AUsageLimitIsReportedAsOne(t *testing.T) {
 				_, e := newCodexSession(&fakeCodexExecutor{err: err}, codexSpec(&stubDispatcher{})).Run(context.Background())
 				return e
 			},
-			limit: errors.New("codex exec failed: You've hit your usage limit"),
+			// The runners tell a limit apart (see their own tests).
+			limit: fmt.Errorf("%w: You've hit your usage limit", codexcli.ErrUsageLimit),
 		},
 		"claude": {
 			run: func(err error) error {
 				_, e := (&ClaudeCLIFactory{Exec: &fakeClaudeExecutor{err: err}}).New(codexSpec(&stubDispatcher{})).Run(context.Background())
 				return e
 			},
-			// The runner tells a limit apart (see claudecli's tests).
 			limit: fmt.Errorf("%w: You've hit your weekly limit", claudecli.ErrUsageLimit),
 		},
 	} {

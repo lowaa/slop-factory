@@ -3,9 +3,9 @@ package session
 import (
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/lowaa/slop-factory/slop-review/internal/claudecli"
+	"github.com/lowaa/slop-factory/slop-review/internal/codexcli"
 	"github.com/lowaa/slop-factory/slop-review/internal/llm"
 )
 
@@ -41,13 +41,11 @@ func checkNotes(runChecks bool) string {
 }
 
 // cliErr wraps err from a CLI run for the caller, recognising the one
-// failure a configured fallback exists for: a plan's usage limit. claude's
-// runner recognises its own; codex prints it as free text ("You've hit your
-// usage limit"), matched on that phrase alone because the error also
-// carries the transcript's tail. A miss only means the failure is not
-// taken for a limit.
+// failure a configured fallback exists for: a plan's usage limit. Only the
+// runners' typed errors count, never the message: it can carry the run's
+// output, which may quote code that is about usage limits.
 func cliErr(who string, err error) error {
-	if errors.Is(err, claudecli.ErrUsageLimit) || strings.Contains(strings.ToLower(err.Error()), "usage limit") {
+	if errors.Is(err, claudecli.ErrUsageLimit) || errors.Is(err, codexcli.ErrUsageLimit) {
 		return fmt.Errorf("session: %s: %w: %w", who, llm.ErrUsageLimit, err)
 	}
 	return fmt.Errorf("session: %s: %w", who, err)

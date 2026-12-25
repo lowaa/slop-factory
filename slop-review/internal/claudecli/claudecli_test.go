@@ -515,6 +515,9 @@ func TestDecodeResult_AUsageLimitIsToldApart(t *testing.T) {
 	} {
 		_, err := decodeResult(errorResult("success", text), nil, nil)
 		assert.ErrorIs(t, err, ErrUsageLimit, text)
+		// Claude Code exits 1 on an API error.
+		_, err = decodeResult(errorResult("success", text), nil, errors.New("exit status 1"))
+		assert.ErrorIs(t, err, ErrUsageLimit, text)
 	}
 	for name, out := range map[string][]byte{
 		"a context limit":         errorResult("success", "Context limit reached"),
@@ -522,9 +525,11 @@ func TestDecodeResult_AUsageLimitIsToldApart(t *testing.T) {
 		"a long result":           errorResult("success", "Reviewing the limiter: when callers hit your endpoint past the limit "+strings.Repeat("and so on ", 40)),
 		"an error during the run": errorResult("error_during_execution", "usage limit"),
 	} {
-		_, err := decodeResult(out, nil, nil)
-		require.Error(t, err, name)
-		assert.NotErrorIs(t, err, ErrUsageLimit, name)
+		for _, runErr := range []error{nil, errors.New("exit status 1")} {
+			_, err := decodeResult(out, nil, runErr)
+			require.Error(t, err, name)
+			assert.NotErrorIs(t, err, ErrUsageLimit, name)
+		}
 	}
 }
 

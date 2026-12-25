@@ -345,14 +345,16 @@ func decodeResult(stdout, stderr []byte, runErr error) (*ExecResult, error) {
 	var res result
 	decodeErr := json.Unmarshal(stdout, &res)
 	switch {
+	// Before the exit status: Claude Code exits 1 on an API error, and
+	// still prints the result that says which.
+	case decodeErr == nil && res.IsError && usageLimit(&res):
+		return nil, fmt.Errorf("%w: %s", ErrUsageLimit, tail(res.Result, 500))
 	case runErr != nil && sandboxFailure(string(stderr)+string(stdout)):
 		return nil, fmt.Errorf("%w: %s", ErrNoSandbox, tail(string(stderr)+string(stdout), 500))
 	case runErr != nil:
 		return nil, fmt.Errorf("claudecli: claude failed: %w: %s", runErr, tail(string(stderr)+string(stdout), 2000))
 	case decodeErr != nil:
 		return nil, fmt.Errorf("claudecli: claude printed no result: %w: %s", decodeErr, tail(string(stdout), 2000))
-	case res.IsError && usageLimit(&res):
-		return nil, fmt.Errorf("%w: %s", ErrUsageLimit, tail(res.Result, 500))
 	case res.IsError:
 		return nil, fmt.Errorf("claudecli: claude reported an error (%s): %s", res.Subtype, tail(res.Result, 2000))
 	case len(res.StructuredOutput) == 0 || string(res.StructuredOutput) == "null":
