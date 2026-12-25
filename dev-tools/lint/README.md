@@ -73,7 +73,7 @@ less, so `lint.sh` first checks `node_modules` against the lockfile
 | oxlint-tsgolint | 7.0.2005 | MIT | the type-aware rules, for oxlint | with oxlint |
 | knip | 6.44.1 | ISC | unused files, exports, types, dependencies (`/knip.jsonc`) | `repo.sh` |
 | jscpd | 5.4.2 | MIT | duplicated Go and TypeScript (`/.jscpd.json`) | `repo.sh` |
-| gopins | in-repo | | in-repo Go modules' pins on each other, below | `repo.sh` |
+| gopins | in-repo | | in-repo Go modules' pins on each other, and on our libraries in other repos, below | `repo.sh` |
 | ruff | 0.17.3 | MIT | `ruff.toml`: pyflakes, pycodestyle errors, bugbear, complexity, dead code | `ruff.sh`, exercised by `ruff.bats` on scratch projects |
 | shellcheck | 0.11.0 | GPL-3.0: approved as a dev-only tool, run from its image and never shipped | every check, following `source` (`-x`) | `shell.sh` |
 | shfmt | 3.14.1 | BSD-3-Clause | check-only (`-d`), `-i 2 -ci -sr`; not shellspec specs (`*_spec.sh`) | `shell.sh` |
@@ -90,6 +90,12 @@ the git history and the go command, not the network. After changing a
 pinned module, push that commit, then run
 `GOWORK=off go get <module>@<commit> && GOWORK=off go mod tidy` in each
 consumer, in a second commit (gopins prints the command).
+
+It also fails when two workspace modules require different versions of the
+same `github.com/lowaa/*` library from another repo (go-server-kit, say).
+The workspace builds them all with the newest, so the module on the older one
+would be tested on code its shipped binary may not have. Upgrade such a
+library in every module at once. Third-party libraries may differ.
 
 The Go tools are pinned by `tool` directives in `go.mod` here, a module of
 its own outside the root `go.work` (it is built with `GOWORK=off`, so its
@@ -247,7 +253,7 @@ suppress that one place, with the reason, in the tool's own syntax
 | oxlint | `// oxlint-disable-next-line <rule> -- <reason>` |
 | knip | an `ignore`/`ignoreDependencies` entry in `knip.jsonc`, with a comment |
 | jscpd | `// jscpd:ignore-start` ... `// jscpd:ignore-end`, with the reason |
-| gopins | none: bump the pin |
+| gopins | none: bump the pin, or move every module to one version |
 | ruff | `# noqa: C901 -- <reason>` on the line (the `def` line for C901) |
 | shellcheck | `# shellcheck disable=SC2086 # <reason>` above the line, or before the first command for the whole file |
 | shfmt | none: format the script |

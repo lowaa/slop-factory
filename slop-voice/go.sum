@@ -54,8 +54,8 @@ github.com/kylelemons/godebug v1.1.0 h1:RPNrshWIDI6G2gRW9EHilWtl7Z6Sb1BR0xunSBf0
 github.com/kylelemons/godebug v1.1.0/go.mod h1:9/0rRGxNHcop5bhtWyNeEfOS8JIWk580+fNqagV/RAw=
 github.com/lowaa/go-server-kit v0.13.0 h1:2C60fLDYN5CMkEySgu2vNbiQuSctTPKYRf128zPypu4=
 github.com/lowaa/go-server-kit v0.13.0/go.mod h1:zlq1Q3odVz/xl8KMpUaxcSSQgA0pCRuBqvLfZnA0ACY=
-github.com/lowaa/go-service-kit v0.1.0 h1:e0KprWP23k4KWTRw3XC6MJrjRDX9nop/C8G7gScA3Gk=
-github.com/lowaa/go-service-kit v0.1.0/go.mod h1:JnpERKlqaDvaRh43EnoPo4my18R2c7PZk++kXFaROVk=
+github.com/lowaa/go-service-kit v0.1.1 h1:YCVpv4V0PBU5MKlflXAx+9b+YgcidwA4F+1d/4u7MU4=
+github.com/lowaa/go-service-kit v0.1.1/go.mod h1:JnpERKlqaDvaRh43EnoPo4my18R2c7PZk++kXFaROVk=
 github.com/lowaa/slop-factory/harness v0.0.0-20261224160146-791548cab845 h1:U/JXNuL8pjf9W/vmlCguORunkkCTX9p1Vmby+xmeW4M=
 github.com/lowaa/slop-factory/harness v0.0.0-20261224160146-791548cab845/go.mod h1:ss7f0uB7hwmbBuDDGXC4xJymXceHNG9/qIUXAWLCshk=
 github.com/lowaa/slop-factory/ticketing v0.0.0-20261224160131-f6ba41188ad2 h1:VgE74gkOnZ709zQ+DhC5RMdtDLOPsVfOHW1wZwhoDXc=

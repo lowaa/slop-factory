@@ -42,6 +42,12 @@ pin() {
   (cd "${REPO}/app" && go mod edit -require="example.com/r/lib@$1")
 }
 
+# require_in DIR MODULE VERSION: DIR's require of a module from another repo,
+# written as text so that VERSION may carry an "// indirect".
+require_in() {
+  printf 'require %s %s\n' "$2" "$3" >> "${REPO}/$1/go.mod"
+}
+
 # scratch_setup: a repo of three workspace modules, app requiring lib and
 # lib/nested nested in lib, with app pinned at the commit of lib it has
 # ($LIB_COMMIT) and that pin committed.

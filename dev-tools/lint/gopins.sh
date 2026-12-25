@@ -7,6 +7,13 @@
 # of the module is the one in the repo. Otherwise that build quietly tests
 # against old code.
 #
+# Also checks that the workspace's modules agree on the version of each of
+# our own libraries kept in other repos (github.com/lowaa/go-server-kit,
+# say). The workspace builds every module with the newest version any of them
+# requires, so one that pins an older version is tested here on code that its
+# GOWORK=off builds, and binaries built from fewer modules, never run. For
+# third-party libraries that difference is ordinary, and left alone.
+#
 #   dev-tools/lint/gopins.sh
 #
 # Prints a finding a line, for ratchet.sh ("<consumer>/go.mod <rule>
@@ -20,6 +27,8 @@
 #                       isn't the commit's, which the go command rejects
 #   replace             a replace directive for it, which go.work makes
 #                       redundant and GOWORK=off builds would honour
+#   split-version       one of our libraries in another repo, required at an
+#                       older version than another workspace module requires
 #
 # Needs git history back to the pins (CI's lint job fetches it all) and the
 # go command (`go work edit` and `go mod edit` only, so it works offline).
@@ -96,16 +105,45 @@ pin_problems() {
       "${changed[@]}" "${fix}"
 }
 
+OWN_LIBRARIES='github.com/lowaa/'
+own_requires="" # "<module> <version> <consumer>" lines
+
 for consumer in "${DIRS[@]}"; do
   mod="$(go mod edit -json "${consumer}/go.mod")"
   requires="$(jq -r '.Require[]? | "\(.Path) \(.Version)"' <<< "${mod}")"
   replaces="$(jq -r '.Replace[]?.Old.Path' <<< "${mod}")"
   while read -r module version; do
-    [[ -n "${module}" && -n "${DIR_OF[${module}]:-}" ]] || continue
-    pin_problems "${consumer}" "${module}" "${version}"
+    [[ -n "${module}" ]] || continue
+    if [[ -n "${DIR_OF[${module}]:-}" ]]; then
+      pin_problems "${consumer}" "${module}" "${version}"
+    elif [[ "${module}" == "${OWN_LIBRARIES}"* ]]; then
+      own_requires+="${module} ${version} ${consumer}"$'\n'
+    fi
   done <<< "${requires}"
   while read -r module; do
     [[ -n "${module}" && -n "${DIR_OF[${module}]:-}" ]] || continue
     problem "${consumer}" replace "${module}" "${consumer}/go.mod: replaces ${module}; go.work resolves it, so drop the replace"
   done <<< "${replaces}"
 done
+
+# Each require older than the newest of its library: "<consumer> <module>
+# <version> <newest> <who requires the newest>". Versions compare as semver
+# does, a pre-release (pseudo-versions included) before its release, which
+# sort -V gets the other way round.
+split="$(jq -Rrn '
+  def semver:
+    ltrimstr("v") | sub("\\+.*"; "") | capture("^(?<core>[^-]*)(-(?<pre>.*))?$")
+    | [(.core | split(".") | map(tonumber)), .pre == null,
+       ((.pre // "") | split(".") | map(tonumber? // .))];
+  [inputs | select(. != "") | split(" ") | {module: .[0], version: .[1], consumer: .[2]}]
+  | group_by(.module)[]
+  | max_by(.version | semver) as $newest
+  | .[] | select(.version != $newest.version)
+  | "\(.consumer) \(.module) \(.version) \($newest.version) \($newest.consumer)"
+' <<< "${own_requires}")"
+while read -r consumer module version newest by; do
+  [[ -n "${consumer}" ]] || continue
+  problem "${consumer}" split-version "${module}" \
+    "${consumer}/go.mod: ${module} ${version}, but ${by}/go.mod requires ${newest}, which workspace builds use for both" \
+    "fix: in ${consumer}: GOWORK=off go get ${module}@${newest} && GOWORK=off go mod tidy"
+done <<< "${split}"

@@ -2,7 +2,6 @@ package agents
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 
@@ -35,13 +34,8 @@ func TestEachStoreWriteHasItsOwnDeadline(t *testing.T) {
 	}()
 	<-entered
 	clk.Advance(storeWriteTimeout)
-	// The workspace builds on go-server-kit v0.13.0, whose Fake deadline ends
-	// with DeadlineExceeded; this module's own pin (GOWORK=off) still gives
-	// Canceled. Expect DeadlineExceeded alone once the pin moves.
-	err := <-timedOut
-	require.Error(t, err, "bounded")
-	require.True(t, errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled), "bounded: %v", err)
+	require.ErrorIs(t, <-timedOut, context.DeadlineExceeded, "bounded")
 
-	err = m.storeWrite(func(ctx context.Context) error { return ctx.Err() })
+	err := m.storeWrite(func(ctx context.Context) error { return ctx.Err() })
 	assert.NoError(t, err, "the next write has time of its own")
 }

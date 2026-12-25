@@ -4,8 +4,8 @@ go 1.27.5
 
 require (
 	connectrpc.com/connect/v2 v2.2.0
-	github.com/lowaa/go-server-kit v0.9.0
-	github.com/lowaa/go-service-kit v0.1.0
+	github.com/lowaa/go-server-kit v0.13.0
+	github.com/lowaa/go-service-kit v0.1.1
 	github.com/lowaa/slop-factory/ticketing v0.0.0-20261224160131-f6ba41188ad2
 	github.com/spf13/cobra v1.10.2
 	github.com/stretchr/testify v1.12.1
