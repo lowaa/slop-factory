@@ -8,7 +8,8 @@
 #   jscpd  duplicated code across Go and TypeScript (.jscpd.json), counted
 #          per pair of files
 #   gopins in-repo Go modules' pins on each other that GOWORK=off builds
-#          would resolve to old code (gopins.sh)
+#          would resolve to old code, and versions of our libraries in
+#          other repos that differ between modules (gopins.sh)
 #   parked anything depending on a js-components package whose tests are
 #          off (js-components/parked.txt, parked.mjs)
 #

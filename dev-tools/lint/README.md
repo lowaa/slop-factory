@@ -73,7 +73,7 @@ less, so `lint.sh` first checks `node_modules` against the lockfile
 | oxlint-tsgolint | `package.json` | MIT | the type-aware rules, for oxlint | with oxlint |
 | knip | `package.json` | ISC | unused files, exports, types, dependencies (`/knip.jsonc`) | `repo.sh` |
 | jscpd | `package.json` | MIT | duplicated Go and TypeScript (`/.jscpd.json`) | `repo.sh` |
-| gopins | in-repo | | in-repo Go modules' pins on each other, below | `repo.sh` |
+| gopins | in-repo | | in-repo Go modules' pins on each other, and on our libraries in other repos, below | `repo.sh` |
 | parked | in-repo | | anything depending on a parked js-components package, below | `repo.sh` |
 | ruff | `ruff/uv.lock` | MIT | `ruff.toml`: pyflakes, pycodestyle errors, bugbear, complexity, dead code | `ruff.sh`, exercised by `ruff.bats` on scratch projects |
 | shellcheck | `shell.sh` | GPL-3.0: approved as a dev-only tool, run from its image and never shipped | every check, following `source` (`-x`) | `shell.sh` |
@@ -91,6 +91,12 @@ the git history and the go command, not the network. After changing a
 pinned module, push that commit, then run
 `GOWORK=off go get <module>@<commit> && GOWORK=off go mod tidy` in each
 consumer, in a second commit (gopins prints the command).
+
+It also fails when two workspace modules require different versions of the
+same `github.com/lowaa/*` library from another repo (go-server-kit, say).
+The workspace builds them all with the newest, so the module on the older one
+would be tested on code its shipped binary may not have. Upgrade such a
+library in every module at once. Third-party libraries may differ.
 
 parked (`parked.mjs`) reads [`js-components/parked.txt`](../../js-components/parked.txt),
 the packages whose tests are off until an app uses them. It finds every npm
@@ -214,7 +220,7 @@ dev-tools/lint/go.sh slop-bot                               # every Go tool, one
 dev-tools/lint/go.sh --only=gosec,errcheck ticketing        # some of them
 dev-tools/lint/oxlint.sh js-components                      # oxlint, one area (needs npm ci)
 dev-tools/lint/repo.sh --only=knip                          # knip or jscpd (needs npm ci)
-dev-tools/lint/repo.sh --only=gopins                        # the in-repo Go pins (needs go)
+dev-tools/lint/repo.sh --only=gopins                        # the in-repo Go pins, and one version of our libraries (needs go)
 dev-tools/lint/repo.sh --only=parked                        # dependents of parked js-components
 dev-tools/lint/shell.sh --only=shellcheck                   # shellcheck or shfmt (needs docker)
 dev-tools/lint/complexity_report.sh [path...]               # lizard -> security-reports/lizard-*.{csv,txt}
@@ -257,7 +263,7 @@ suppress that one place, with the reason, in the tool's own syntax
 | oxlint | `// oxlint-disable-next-line <rule> -- <reason>` |
 | knip | an `ignore`/`ignoreDependencies` entry in `knip.jsonc`, with a comment |
 | jscpd | `// jscpd:ignore-start` ... `// jscpd:ignore-end`, with the reason |
-| gopins | none: bump the pin |
+| gopins | none: bump the pin, or move every module to one version |
 | parked | none: turn the package's tests on |
 | ruff | `# noqa: C901 -- <reason>` on the line (the `def` line for C901) |
 | shellcheck | `# shellcheck disable=SC2086 # <reason>` above the line, or before the first command for the whole file |
