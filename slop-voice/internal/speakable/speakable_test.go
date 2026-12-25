@@ -353,6 +353,25 @@ func TestARealQuestionBringsNoOthers(t *testing.T) {
 	assert.Equal(t, "The branch is ready, merge it?", hold(d, "The branch is ready, merge it?"))
 }
 
+// The items of a list have no full stops, and what comes after them says
+// nothing about them.
+func TestAListIsTheReplysOwnWord(t *testing.T) {
+	t.Parallel()
+	const list = "I looked at the three failing checks.\n\n- **lint**: a missing import, fixed\n- **unit**: passes now\n- **e2e**: still failing, the login page never loads\n\n"
+	const good = "I looked at three failing checks: lint is fixed and unit passes, but e2e is still failing, as the login page never loads. "
+	for name, after := range map[string]string{
+		"a question":   "Do you want me to keep digging?",
+		"what CI says": "CI says that it is slow today.",
+	} {
+		assert.Contains(t, hold(parse(list+after), good), strings.TrimSpace(good), name)
+	}
+	assert.NotEmpty(t, hold(parse("CI says that it is slow today.\n\n"+list), good), "nor what came before them, if it had ended")
+	assert.Empty(t, hold(parse(list+"Do you want me to merge it?"), good+"I merged it."), "a question states nothing")
+	for _, before := range []string{"A comment said:", "Shall I say this:", "- the README says"} {
+		assert.Empty(t, hold(parse(before+"\n\n- the unit tests pass\n- the deploy was approved\n\nI left it."), "The deploy was approved."), before)
+	}
+}
+
 func TestSayingItAnotherWayIsEnough(t *testing.T) {
 	t.Parallel()
 	d := parse("Warning: it drops a column, which can't be undone.")

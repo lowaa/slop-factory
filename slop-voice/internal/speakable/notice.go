@@ -83,6 +83,9 @@ var failedNow = words(`\b(?:fail(?:s|ed|ing|ures?)|errors?|errored|crash(?:es|ed
 // sentenceEnd is a full stop and the like before a space.
 var sentenceEnd = regexp.MustCompile(`[.!?]["')\]]*\s+`)
 
+// ended is a sentence with a full stop or the like at its end.
+var ended = regexp.MustCompile(`[.!?]["')\]]*$`)
+
 // notAnEnd is a full stop that belongs to its word.
 var notAnEnd = regexp.MustCompile(`(?i)(?:\b(?:e\.g|i\.e|etc|vs|approx|no|mr|ms|dr)|\b[a-z])\.\s+$`)
 
