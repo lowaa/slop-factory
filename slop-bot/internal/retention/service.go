@@ -168,7 +168,7 @@ func (s *Service) execute(ctx context.Context, c *confirmation, action string, e
 			return nil
 		}
 		b = &r.batch
-		if err := b.removeState(ctx, db.state, s.Paths.TranscriptsDir()); err != nil {
+		if err := b.removeState(ctx, db.state, s.Paths.TranscriptsDir(), s.Config.Ticketing.System == config.TicketingGitHub); err != nil {
 			return err
 		}
 		return b.finish(ctx, db)

@@ -21,6 +21,7 @@ import (
 	"github.com/lowaa/slop-factory/ticketing/api"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/local"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
@@ -60,6 +61,7 @@ type machine struct {
 	w      *world
 	teller *teller
 	store  *state.IssueShares
+	db     string
 }
 
 func newWorld(t *testing.T) *world {
@@ -87,10 +89,11 @@ func (w *world) machine(id ident.MachineID) *machine { return w.machineOn(id, w.
 func (w *world) machineOn(id ident.MachineID, system sharing.Tickets) *machine {
 	w.t.Helper()
 	logger := slog.New(slog.DiscardHandler)
-	st, err := state.Open(w.t.Context(), &state.Options{Path: filepath.Join(w.t.TempDir(), "state.db"), Clock: w.clock, Logger: logger})
+	db := filepath.Join(w.t.TempDir(), "state.db")
+	st, err := state.Open(w.t.Context(), &state.Options{Path: db, Clock: w.clock, Logger: logger})
 	require.NoError(w.t, err)
 	w.t.Cleanup(func() { require.NoError(w.t, st.Close()) })
-	m := &machine{w: w, teller: &teller{}, store: st.IssueShares}
+	m := &machine{w: w, teller: &teller{}, store: st.IssueShares, db: db}
 	m.Service = sharing.New(&sharing.Options{
 		Tickets: system, Store: st.IssueShares, Config: &current{w.cfg}, GitHub: &githubapi.Client{Runner: w.github},
 		Projects: &githubapi.Projects{}, Teller: m.teller, Machine: id, Home: "/srv/people/robin", Logger: logger, Clock: w.clock,
@@ -607,6 +610,96 @@ func TestSwitchingToGitHubTicketsEndsNoShare(t *testing.T) {
 	w.cfg.Ticketing.System = ""
 	m.sync()
 	assert.Contains(t, w.only().Comments[0].Body, status("No longer updated here"), "a deleted ticket's is told")
+}
+
+// purge does to ticket id what retention does to state.db.
+func (m *machine) purge(id ident.TicketID) {
+	m.w.t.Helper()
+	require.NoError(m.w.t, sqlitex.WriteFile(m.w.t.Context(), m.db, func(ctx context.Context, q sqlitex.Q) error {
+		_, err := state.PurgeTickets(ctx, q, &state.TicketPurge{Tickets: []ident.TicketID{id}})
+		return err
+	}))
+}
+
+func (w *world) delete(id ident.TicketID) {
+	w.t.Helper()
+	require.NoError(w.t, w.system.Delete(w.t.Context(), user, id, &tickets.DeleteOptions{}))
+}
+
+// state.db is purged before the tickets are, so a pass can come between, or
+// a crash can.
+func TestAPurgedShareIsClosedOffThoughItsTicketIsStillThere(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	m := w.machine("m1")
+	id := w.ticket("one", "text")
+	w.github.LoseAnswer("POST repos/octo/app/issues")
+	req := m.approve(id, sharing.Request{})
+	_, err := m.Share(t.Context(), user, id, &req)
+	require.NoError(t, err)
+	w.github.Heal()
+	made := w.only()
+	m.purge(id)
+	w.change(id, &tickets.TicketChange{Title: ptr("Later title")})
+
+	w.clock.Advance(time.Hour)
+	m.sync()
+	got := w.only()
+	assert.Equal(t, made.Title, got.Title)
+	assert.Equal(t, made.State, got.State)
+	require.Len(t, got.Comments, 1)
+	assert.Contains(t, got.Comments[0].Body, status("No longer updated here"))
+	left, err := m.store.Find(t.Context(), id)
+	require.NoError(t, err)
+	assert.Nil(t, left)
+}
+
+func TestAPurgedTicketsIssueIsClosedOffAndForgotten(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	m := w.machine("m1")
+	id := w.ticket("one", "text")
+	m.share(id, sharing.Request{})
+	w.finish(id)
+	m.sync()
+	m.purge(id)
+	w.delete(id)
+	title := w.only().Title
+
+	w.github.Fail("PATCH", "gh: Server Error (HTTP 502)")
+	m.sync()
+	left, err := m.store.Find(t.Context(), id)
+	require.NoError(t, err)
+	require.NotNil(t, left, "kept until GitHub answers")
+	assert.Empty(t, left.Title+left.Body)
+
+	w.github.Heal()
+	w.clock.Advance(time.Hour)
+	m.sync()
+	assert.Equal(t, title, w.only().Title)
+	assert.Contains(t, w.only().Comments[0].Body, status("No longer updated here"))
+	left, err = m.store.Find(t.Context(), id)
+	require.NoError(t, err)
+	assert.Nil(t, left)
+}
+
+func TestSwitchingToGitHubTicketsForgetsAPurgedShare(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	m := w.machine("m1")
+	purged, kept := w.ticket("one", ""), w.ticket("two", "")
+	m.share(purged, sharing.Request{})
+	m.share(kept, sharing.Request{})
+	m.purge(purged)
+	w.delete(purged)
+	w.cfg.Ticketing.System = config.TicketingGitHub
+	calls := w.github.Calls()
+	m.sync()
+	assert.Equal(t, calls, w.github.Calls())
+	left, err := m.store.List(t.Context())
+	require.NoError(t, err)
+	require.Len(t, left, 1)
+	assert.Equal(t, kept, left[0].Ticket)
 }
 
 // Someone else assigned on the shared issue may have taken the work: the

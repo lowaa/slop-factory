@@ -31,7 +31,7 @@ repo's `go.work`. Tests use go-server-kit's `clock` package's fake clock, never
 | `internal/githubwatch` | [what others do on GitHub](sharing.md#what-others-do-on-github), polled into the user's inbox |
 | `internal/hosts` | what one of several hosts makes of a ticket: whether it can work it, and which other does |
 | `internal/ticketmove` | `ticketing check`'s comparison of two ticket stores |
-| `internal/state` | `state.db`: agents, messages, events, cursors, transcripts index, pruning (goose migrations in `migrations/`, numbered, with `LATEST` naming the last: see [CONTRIBUTING.md](../../CONTRIBUTING.md#database-migrations)) |
+| `internal/state` | `state.db`: agents, messages, events, cursors, transcripts index, pruning, what a ticket purge deletes (a new table with a `ticket_id` or `agent_id` fails a test until `PurgeTickets` covers it) (goose migrations in `migrations/`, numbered, with `LATEST` naming the last: see [CONTRIBUTING.md](../../CONTRIBUTING.md#database-migrations)) |
 | `internal/worktree`, `internal/gitx` | per-ticket worktrees and the git command runner |
 | `internal/transcript/store` | the transcripts kept: a library over the harnesses' readers, and the retained-copy archive |
 | `internal/harnesstest` | the harness adapters tested with slop-bot's own parts: the merge guard, tier 2's pins, a fifth harness |
