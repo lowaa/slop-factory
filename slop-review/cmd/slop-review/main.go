@@ -10,9 +10,11 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/lowaa/slop-factory/slop-review/internal/centralconfig"
@@ -82,12 +84,17 @@ func run(args []string, stdout, stderr io.Writer) error {
 
 // runWith is run with the provider factory a test can point at a fake pi.
 func runWith(args []string, stdout, stderr io.Writer, factory *providers.Factory) error {
+	// The CLI providers run in process groups of their own, which a
+	// terminal's ^C never reaches: cancelling ctx is what stops them, and
+	// returning normally is what removes the factory's directories.
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
 	if len(args) > 0 && args[0] == "label" {
-		return runLabel(context.Background(), args[1:], stdout, stderr, slog.NewTextHandler(stderr, nil))
+		return runLabel(ctx, args[1:], stdout, stderr, slog.NewTextHandler(stderr, nil))
 	}
 	inv := &invocation{startedAt: time.Now(), stderr: stderr, logHandler: slog.NewTextHandler(stderr, nil)}
 	inv.host, _ = os.Hostname()
-	ctx := context.Background()
 
 	cfg, err := config.LoadWith(ctx, args, &centralconfig.Source{LogHandler: inv.logHandler})
 	inv.cfg = cfg
@@ -161,6 +168,11 @@ func runWith(args []string, stdout, stderr io.Writer, factory *providers.Factory
 	}, inv.logHandler)
 
 	result, err := orch.Run(ctx, &scope, personas)
+	if err == nil && ctx.Err() != nil {
+		// Some sessions finished before the signal; what they found is not
+		// the review that was asked for.
+		err = context.Cause(ctx)
+	}
 	if err != nil {
 		if result != nil {
 			inv.fellBack = result.FellBack
@@ -285,7 +297,13 @@ func computeFingerprint(cfg *config.Config, stderr io.Writer) *fingerprint.Resul
 // when the error itself only reaches an agent. As with a completed run,
 // reporting trouble never changes the outcome -- it is written to stderr,
 // since a failed run prints no JSON to carry it.
+//
+// An interrupted run is not reported: someone stopped it, so nothing needs
+// fixing, and err is only whatever the cancellation broke first.
 func (inv *invocation) fail(ctx context.Context, err error, class report.FailureClass) error {
+	if ctx.Err() != nil {
+		return fmt.Errorf("interrupted: %w", context.Cause(ctx))
+	}
 	if inv.cfg == nil || inv.cfg.ReportURL == "" {
 		return err
 	}

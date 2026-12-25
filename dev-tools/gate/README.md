@@ -48,7 +48,7 @@ Options come before the command; everything after it is the command's.
 
 Exit codes are the command's own, except 124 (stopped by `--timeout`), 127
 (the command couldn't be started), 128 and the signal's number (stopped by a
-signal), 2 (wrong options or settings) and 1 (the ledger can't be used).
+signal, or 137 for [memory](#the-memory-limit)), 2 (wrong options or settings) and 1 (the ledger can't be used).
 
 A `gate` inside a `gate` runs its command straight away, as its share is
 reserved already. Stopping `gate` stops the command's whole process group:
@@ -93,6 +93,33 @@ out, two of them starve each other.
    for more to: once only they are in its way, nobody passes and it is next.
    So it waits for the longest of them at most.
 
+## The memory limit
+
+A reservation is a promise, and a run can break it: a test that allocates
+without end once took 49 GB of a 64 GB machine on a reservation of 4. So on
+Linux a run may have 3 times what it reserved, at least 8 GB and never more
+than the memory budget, and no swap. Past that the kernel kills all of the run
+and nothing else. `gate` says that it was stopped for memory, with the limit
+and the reservation, and exits with 137. Nothing is learnt from such a run, or
+from any that failed: if it needs the memory, give `--mem`.
+
+It is for runaways, not for keeping runs to their share. Files on a tmpfs
+count, which `/tmp` often is, though they aren't in what `gate` learns.
+
+What isn't limited:
+
+- **Containers.** They belong to the Docker daemon, not to the run: give them
+  limits of their own (`docker run --memory`, `mem_limit` in Compose).
+- Anything else the run has another service start, such as a
+  `systemd-run --user` unit.
+
+It needs cgroup v2 and a systemd user session. `gate` starts itself again,
+with the same pid, through `systemd-run --user --scope`: that scope holds one
+control group for `gate` and one, with the limit, for the command. So stopping
+the service or scope that `gate` was called from no longer stops the run;
+stopping `gate` does. Without cgroup v2 or systemd, in most containers for
+one, and on macOS, runs have no limit, and `--status` says so and why.
+
 ## Settings
 
 `~/.config/slop-gate/config` (or `$XDG_CONFIG_HOME/slop-gate/config`, or the
@@ -106,6 +133,8 @@ prefer the file, and a wrong setting is an error.
 | `mem_gb` | `GATE_MEM_GB` | 5/8 of the memory; 8 where that can't be read |
 | `default_cpus` | `GATE_DEFAULT_CPUS` | 4 |
 | `default_mem_gb` | `GATE_DEFAULT_MEM_GB` | 4 |
+| `mem_limit_factor` | `GATE_MEM_LIMIT_FACTOR` | 3: how many times its reservation a run's memory may reach; 0 for no limit |
+| `mem_limit_min_gb` | `GATE_MEM_LIMIT_MIN_GB` | 8: what any run may have, if the budget is that much |
 | `pass_seconds` | `GATE_PASS_SECONDS` | 300: how long smaller runs may pass a waiting one freely |
 | `hold_seconds` | `GATE_HOLD_SECONDS` | 600: how much longer it may hold them back on a guess, and the longest known run that may then pass |
 | | `GATE_DIR` | `~/.cache`: the ledger is `slop-gates.d` in it |
@@ -153,12 +182,13 @@ plain `flock` on `~/.cache/slop-gates.lock` counts as 8 cores and 8 GB.
       "command": "./test.sh",
       "note": "pid 1234 in /work/t12-app: ./test.sh"
     }
-  ]
+  ],
+  "mem_limit": {"enforced": true, "factor": 3, "min_gb": 8}
 }
 ```
 
 `since` is when it started, or joined the line. `expected_seconds` is `null`
-where it isn't known.
+where it isn't known. Where `mem_limit` isn't enforced, its `reason` says why.
 
 ## macOS
 
@@ -167,6 +197,7 @@ way. What needs Linux:
 
 - Memory isn't measured, so a run reserves the default unless told, and the
   budget is 8 GB: set `mem_gb`.
+- A run's memory has no limit.
 - When `gate` itself is killed with SIGKILL its share is freed, but its
   command keeps running.
 
@@ -178,6 +209,7 @@ CI only checks that it compiles there.
 `go test -race`. The order of the line is tested as a pure function, and by
 playing simulated days through it. The rest runs real processes, and ends
 with many gates at once that count their own use, apart from the ledger.
+The tests of the memory limit are skipped where there is none.
 
 `GATE_SCRIPT=<path> ./test.sh` also runs the tests that pair `gate` with the
 Python script. It isn't in this repo, so they are skipped without it.

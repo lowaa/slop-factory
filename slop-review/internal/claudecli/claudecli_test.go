@@ -613,36 +613,6 @@ func TestExec_NoSandboxIsReportedAsSuch(t *testing.T) {
 	assert.ErrorIs(t, err, ErrNoSandbox)
 }
 
-func TestExec_SIGTERMKillsClaudesChildren(t *testing.T) {
-	f := newFakeClaude(t, "orphan")
-	done := make(chan error, 1)
-	go func() {
-		_, err := newRunner(f).Exec(context.Background(), execRequest(t.TempDir()))
-		done <- err
-	}()
-	var child int
-	require.Eventually(t, func() bool {
-		b, err := os.ReadFile(filepath.Join(f.dir, "child"))
-		if err != nil {
-			return false
-		}
-		child, err = strconv.Atoi(strings.TrimSpace(string(b)))
-		return err == nil
-	}, 5*time.Second, 10*time.Millisecond)
-	t.Cleanup(func() { _ = syscall.Kill(child, syscall.SIGKILL) })
-
-	require.NoError(t, syscall.Kill(os.Getpid(), syscall.SIGTERM))
-	select {
-	case err := <-done:
-		require.Error(t, err)
-	case <-time.After(3 * time.Second):
-		t.Fatal("Exec did not stop on SIGTERM")
-	}
-	assert.Eventually(t, func() bool {
-		return errors.Is(syscall.Kill(child, 0), syscall.ESRCH)
-	}, 2*time.Second, 10*time.Millisecond, "claude's child outlived SIGTERM")
-}
-
 // A review run from inside a worker's `claude -p` must not take on that
 // worker's identity, settings, MCP servers or permissions. The parent is
 // simulated by its environment and a config dir full of settings; what

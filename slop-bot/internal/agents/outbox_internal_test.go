@@ -26,10 +26,16 @@ import (
 // its actor running on a fake clock.
 func runningAgent(t *testing.T) (*agent, *clock.Fake) {
 	t.Helper()
+	return runningAgentLogging(t, slog.New(slog.DiscardHandler))
+}
+
+// runningAgentLogging is runningAgent logging to logger.
+func runningAgentLogging(t *testing.T, logger *slog.Logger) (*agent, *clock.Fake) {
+	t.Helper()
 	ctx := context.Background()
 	clk := clock.NewFake(time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC))
 	m := bareManager(t, 4)
-	m.opts.Logger = slog.New(slog.DiscardHandler)
+	m.opts.Logger = logger
 	m.opts.Clock = clk
 	m.opts.State = openState(t, clk)
 	m.wire()

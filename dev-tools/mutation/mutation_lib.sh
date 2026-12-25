@@ -9,6 +9,8 @@
 #                                 never under a minute
 #   MUTATION_PACKAGE_TIMEOUT      wall-clock seconds one package may take
 #                                 (default 7200); a longer run is an error
+#   MUTATION_TEST_MEMORY          the memory one mutant's build and tests may take
+#                                 (default 2G; 0 for no limit)
 #   MUTATION_WORKERS              mutants tested in parallel (default min(4, cores))
 #   MUTATION_BIN                  a mutation CLI to run instead of building this one
 #   MUTATION_GREMLINS_BIN         a gremlins to run instead of building the pinned one
@@ -239,6 +241,9 @@ mutation_test_time() {
 # config in the project could turn it on, and its FLAKY verdict is one the
 # score has no rule for.
 #
+# --test-memory-limit: a mutant can make a loop that allocates without end,
+# and one took a 64 GB machine down that way within its timeout.
+#
 # --test-selection: a mutant runs only the tests that execute its line, or
 # the whole suite when the map names none. Gremlins finds them by running
 # each test alone first; GREMLINS_CACHE_DIR keeps that map in the scratch
@@ -279,6 +284,7 @@ mutation_run_package() {
   mutation_session "${log}" "${run[@]}" "${cap[@]}" "${gremlins}" unleash \
     --workers "$(mutation_workers)" \
     --timeout-coefficient "${MUTATION_TIMEOUT_COEFFICIENT:-10}" --timeout-min 60s --confirm-kills=0 \
+    --test-memory-limit "${MUTATION_TEST_MEMORY:-2G}" \
     "${MUTATION_MUTATORS[@]}" --test-selection --exclude-files / \
     --coverage-profile "${profile}" --coverage-elapsed "${test_time}" \
     -o "${out}" "${pkg}"

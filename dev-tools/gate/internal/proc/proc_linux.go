@@ -7,16 +7,23 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+
+	"github.com/lowaa/slop-factory/dev-tools/gate/internal/memcap"
 )
 
 // rawPriority is what getpriority(2) returns for a niceness of 0: the system
 // call counts down from it, so that no answer is negative.
 const rawPriority = 20
 
-// attributes puts the command in a group of its own, and ends it if gate dies
-// without a chance to.
-func attributes() *syscall.SysProcAttr {
-	return &syscall.SysProcAttr{Setsid: true, Pdeathsig: syscall.SIGTERM}
+// attributes puts the command in a process group of its own, and in its
+// control group from its first instruction, and ends it if gate dies without
+// a chance to.
+func attributes(group *memcap.Group) *syscall.SysProcAttr {
+	attr := &syscall.SysProcAttr{Setsid: true, Pdeathsig: syscall.SIGTERM}
+	if group != nil {
+		attr.UseCgroupFD, attr.CgroupFD = true, int(group.Dir.Fd())
+	}
+	return attr
 }
 
 // lowerPriority makes the calling thread, and what it starts, nicer.

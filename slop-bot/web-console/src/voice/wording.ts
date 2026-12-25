@@ -50,3 +50,32 @@ export function ticketLine(id: string, ticket: TicketTitle) {
   if (ticket === "missing") return `There is no ticket ${id}.`;
   return ticket ? `Ticket ${id} is ${clip(ticket.title)}.` : "";
 }
+
+// Slop Voice keeps whole sentences of an announcement up to 200 bytes, so a
+// longer one is said in parts. A little less, as it may end a part with a stop.
+const mostSaidAtOnce = 190;
+const encoder = new TextEncoder();
+const size = (text: string) => encoder.encode(text).length;
+
+// inParts cuts text into parts that are each said whole, at the ends of
+// sentences where it can and of words where it can't.
+export function inParts(text: string, most = mostSaidAtOnce): string[] {
+  const pieces = text.trim().split(/(?<=[.!?])\s+/).flatMap(sentence => size(sentence) <= most ? [sentence] : sentence.split(/\s+/).flatMap(word => cut(word, most)));
+  const parts: string[] = [];
+  for (const piece of pieces) {
+    const joined = parts.length ? parts.at(-1) + " " + piece : piece;
+    if (parts.length && size(joined) <= most) parts[parts.length - 1] = joined;
+    else parts.push(piece);
+  }
+  return parts;
+}
+
+// cut is for a word too long for one part, which nobody says.
+function cut(word: string, most: number): string[] {
+  const parts = [""];
+  for (const char of word) {
+    if (size(parts.at(-1)! + char) > most) parts.push("");
+    parts[parts.length - 1] += char;
+  }
+  return parts;
+}

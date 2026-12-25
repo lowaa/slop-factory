@@ -12,6 +12,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/lowaa/slop-factory/dev-tools/gate/internal/memcap"
 )
 
 // Exit codes that aren't the command's own.
@@ -54,6 +56,8 @@ type Runner struct {
 	MeasureEvery time.Duration
 	// Stop ends the run when a signal arrives on it.
 	Stop <-chan os.Signal
+	// Group is the control group to start it in, or nil.
+	Group *memcap.Group
 	// Warn is where gate's own messages go.
 	Warn io.Writer
 }
@@ -62,8 +66,10 @@ type Runner struct {
 type Outcome struct {
 	Code     int
 	TimedOut bool
-	PeakGB   float64
-	CPU      time.Duration
+	// OutOfMemory is whether it was killed for going past its group's limit.
+	OutOfMemory bool
+	PeakGB      float64
+	CPU         time.Duration
 }
 
 // child is the started command.
@@ -88,6 +94,7 @@ func (r *Runner) Run() *Outcome {
 		select {
 		case <-c.done:
 			o.Code = exitCode(c.cmd.ProcessState)
+			o.OutOfMemory = r.Group != nil && o.Code == Signalled(syscall.SIGKILL) && r.Group.Exceeded()
 			running = false
 		case <-measure.C:
 			o.PeakGB = max(o.PeakGB, r.Measure(c.cmd.Process.Pid))
@@ -108,7 +115,7 @@ func (r *Runner) Run() *Outcome {
 func (r *Runner) start() (*child, error) {
 	c := &child{cmd: exec.Command(r.Command[0], r.Command[1:]...), done: make(chan struct{})} // #nosec G204 -- running a command is what gate is for
 	c.cmd.Env, c.cmd.Stdin, c.cmd.Stdout, c.cmd.Stderr = r.Env, r.In, r.Out, r.Err
-	c.cmd.SysProcAttr = attributes()
+	c.cmd.SysProcAttr = attributes(r.Group)
 	started := make(chan error)
 	go func() {
 		// The kernel ties two things to the thread that starts a process: the

@@ -57,15 +57,15 @@ func scoreCell(c *gremlins.Counts) string {
 }
 
 func writeRow(w io.Writer, name string, c *gremlins.Counts) {
-	_, _ = fmt.Fprintf(w, "%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%s\n", name,
-		c.Killed, c.Lived, c.TimedOut, c.NotCovered, c.NotViable, c.Errored, c.Skipped, scoreCell(c))
+	_, _ = fmt.Fprintf(w, "%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%s\n", name,
+		c.Killed, c.Lived, c.TimedOut, c.OverMemory, c.NotCovered, c.NotViable, c.Errored, c.Skipped, scoreCell(c))
 }
 
 // WriteSummary prints each package's mutants by outcome and its score, and
 // the total.
 func WriteSummary(w io.Writer, rows []*Row) {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	_, _ = fmt.Fprintln(tw, "package\tkilled\tsurvived\ttimed out\tnot covered\tnot viable\terrored\tskipped\tscore")
+	_, _ = fmt.Fprintln(tw, "package\tkilled\tsurvived\ttimed out\tover memory\tnot covered\tnot viable\terrored\tskipped\tscore")
 	for _, r := range rows {
 		writeRow(tw, r.Package, &r.Counts)
 	}

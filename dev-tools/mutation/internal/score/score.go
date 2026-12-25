@@ -124,7 +124,7 @@ func Rebaseline(base, cur Snapshot, undecided []string, gone func(pkg string) bo
 	return out
 }
 
-const header = "# Mutation score (killed or timed out, of decided mutants): <package> <percent>.\n" +
+const header = "# Mutation score (caught, of decided mutants): <package> <percent>.\n" +
 	"# Written by mutation.sh; see dev-tools/mutation/README.md.\n"
 
 // Encode writes the baseline file: sorted, so its diff reads line by line.

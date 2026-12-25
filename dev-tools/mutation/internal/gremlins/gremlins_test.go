@@ -20,7 +20,8 @@ const sample = `{"schema_version":1,"go_module":"m","files":[
   {"type":"INVERT_NEGATIVES","status":"NOT VIABLE","line":3,"column":1},
   {"type":"ARITHMETIC_BASE","status":"RUN TIMED OUT","line":4,"column":1},
   {"type":"ARITHMETIC_BASE","status":"ERRORED","line":6,"column":1},
-  {"type":"ARITHMETIC_BASE","status":"ERRORED","line":7,"column":1},
+  {"type":"ARITHMETIC_BASE","status":"ERRORED","reason":"signal","line":7,"column":1},
+  {"type":"INCREMENT_DECREMENT","status":"ERRORED","reason":"memory_limit","line":7,"column":9},
   {"type":"ARITHMETIC_BASE","status":"SKIPPED","line":8,"column":1}]}]}`
 
 func parseSample(t *testing.T) *Report {
@@ -32,15 +33,15 @@ func parseSample(t *testing.T) *Report {
 
 func TestCountsByStatus(t *testing.T) {
 	t.Parallel()
-	assert.Equal(t, Counts{Killed: 1, Lived: 3, TimedOut: 2, NotCovered: 1, NotViable: 1, Errored: 2, Skipped: 1}, parseSample(t).Counts())
+	assert.Equal(t, Counts{Killed: 1, Lived: 3, TimedOut: 2, OverMemory: 1, NotCovered: 1, NotViable: 1, Errored: 2, Skipped: 1}, parseSample(t).Counts())
 }
 
-func TestScoreCountsATimeoutAsCaughtAndIgnoresUndecided(t *testing.T) {
+func TestScoreCountsAHangAndARunawayAsCaughtAndIgnoresUndecided(t *testing.T) {
 	t.Parallel()
 	c := parseSample(t).Counts()
 	v, ok := c.Score()
 	require.True(t, ok)
-	assert.InDelta(t, 50.0, v, 0.001, "(1 killed + 2 timed out) of 6 decided")
+	assert.InDelta(t, 400.0/7, v, 0.001, "(1 killed + 2 timed out + 1 over memory) of 7 decided")
 }
 
 func TestScoreOfNothingDecidedIsNotAScore(t *testing.T) {
@@ -90,9 +91,9 @@ func TestReadFileNamesTheFileOnAParseError(t *testing.T) {
 
 func TestAddSumsEveryOutcome(t *testing.T) {
 	t.Parallel()
-	c := Counts{Killed: 1, Lived: 2, TimedOut: 3, NotCovered: 4, NotViable: 5, Errored: 6, Skipped: 7}
-	c.Add(Counts{Killed: 10, Lived: 20, TimedOut: 30, NotCovered: 40, NotViable: 50, Errored: 60, Skipped: 70})
-	assert.Equal(t, Counts{Killed: 11, Lived: 22, TimedOut: 33, NotCovered: 44, NotViable: 55, Errored: 66, Skipped: 77}, c)
+	c := Counts{Killed: 1, Lived: 2, TimedOut: 3, OverMemory: 8, NotCovered: 4, NotViable: 5, Errored: 6, Skipped: 7}
+	c.Add(Counts{Killed: 10, Lived: 20, TimedOut: 30, OverMemory: 80, NotCovered: 40, NotViable: 50, Errored: 60, Skipped: 70})
+	assert.Equal(t, Counts{Killed: 11, Lived: 22, TimedOut: 33, OverMemory: 88, NotCovered: 44, NotViable: 55, Errored: 66, Skipped: 77}, c)
 }
 
 func TestDirectLeavesOutSubdirectoriesWhichArePackagesOfTheirOwn(t *testing.T) {

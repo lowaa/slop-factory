@@ -27,6 +27,10 @@ const (
 	Skipped = "SKIPPED"
 )
 
+// memoryLimit is the reason of an Errored mutant whose tests went past
+// --test-memory-limit.
+const memoryLimit = "memory_limit"
+
 // schemaVersion is the report schema read here. Gremlins changes it only
 // when a field is removed or changes meaning, which could change a score.
 const schemaVersion = 1
@@ -35,6 +39,7 @@ const schemaVersion = 1
 type Mutation struct {
 	Type   string `json:"type"`
 	Status string `json:"status"`
+	Reason string `json:"reason"`
 	Line   int    `json:"line"`
 	Column int    `json:"column"`
 }
@@ -57,6 +62,7 @@ type Counts struct {
 	Killed     int `json:"killed"`
 	Lived      int `json:"lived"`
 	TimedOut   int `json:"timed_out"`
+	OverMemory int `json:"over_memory"`
 	NotCovered int `json:"not_covered"`
 	NotViable  int `json:"not_viable"`
 	Errored    int `json:"errored"`
@@ -68,6 +74,7 @@ func (c *Counts) Add(o Counts) {
 	c.Killed += o.Killed
 	c.Lived += o.Lived
 	c.TimedOut += o.TimedOut
+	c.OverMemory += o.OverMemory
 	c.NotCovered += o.NotCovered
 	c.NotViable += o.NotViable
 	c.Errored += o.Errored
@@ -76,16 +83,19 @@ func (c *Counts) Add(o Counts) {
 
 // Decided is the mutants a test run ruled on: the rest say nothing about
 // the tests' strength.
-func (c *Counts) Decided() int { return c.Killed + c.Lived + c.TimedOut }
+func (c *Counts) Decided() int { return c.caught() + c.Lived }
 
-// Score is the percentage of decided mutants the tests caught. A timeout
-// counts as caught, as in PIT and Stryker: a mutant that hangs the suite
-// is noticed. Ok is false when nothing was decided.
+// caught is the mutants the tests noticed. A timeout is one, as in PIT and
+// Stryker: a mutant that hangs the suite is noticed. So is one that takes
+// memory without end, which only the limit keeps from the same.
+func (c *Counts) caught() int { return c.Killed + c.TimedOut + c.OverMemory }
+
+// Score is the percentage of decided mutants the tests caught. Ok is false when nothing was decided.
 func (c *Counts) Score() (score float64, ok bool) {
 	if c.Decided() == 0 {
 		return 0, false
 	}
-	return 100 * float64(c.Killed+c.TimedOut) / float64(c.Decided()), true
+	return 100 * float64(c.caught()) / float64(c.Decided()), true
 }
 
 // Survivor is a mutant no test caught.
@@ -115,7 +125,7 @@ func (r *Report) validate() error {
 	}
 	for _, f := range r.Files {
 		for _, m := range f.Mutations {
-			if !(&Counts{}).count(m.Status) {
+			if !(&Counts{}).count(&m) {
 				return fmt.Errorf("an unknown status %q (%s:%d:%d)", m.Status, f.Name, m.Line, m.Column)
 			}
 		}
@@ -152,8 +162,8 @@ func (r *Report) Direct() *Report {
 }
 
 // count tallies one mutant, and reports whether it knows the status.
-func (c *Counts) count(status string) bool {
-	switch status {
+func (c *Counts) count(m *Mutation) bool {
+	switch m.Status {
 	case Killed:
 		c.Killed++
 	case Lived:
@@ -165,7 +175,11 @@ func (c *Counts) count(status string) bool {
 	case NotViable:
 		c.NotViable++
 	case Errored:
-		c.Errored++
+		if m.Reason == memoryLimit {
+			c.OverMemory++
+		} else {
+			c.Errored++
+		}
 	case Skipped:
 		c.Skipped++
 	default:
@@ -179,7 +193,7 @@ func (r *Report) Counts() Counts {
 	var c Counts
 	for _, f := range r.Files {
 		for _, m := range f.Mutations {
-			c.count(m.Status)
+			c.count(&m)
 		}
 	}
 	return c
