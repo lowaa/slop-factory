@@ -61,6 +61,10 @@ export class Replies {
       awaited.missed = !live;
       awaited.told = false;
     }
+    return { progress, over: this.ended(chat) };
+  }
+
+  private ended(chat: ChatState): Heard["over"] {
     const over = [];
     for (const [turn, { last, missed, joined, outdone }] of this.turns) {
       if (!last || (chat.working && chat.turn === turn)) continue;
@@ -69,7 +73,7 @@ export class Replies {
       if (!apart) for (const id of joined) this.turns.delete(id);
       over.push({ reply: last, missed, outdone: outdone || apart, joined: apart ? [] : joined });
     }
-    return { progress, over };
+    return over;
   }
 
   // settle gives what nothing has followed for a while, as the agent goes on.

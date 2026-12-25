@@ -553,19 +553,25 @@ export class VoiceDesk {
   // saying the next thing: they get to finish it, and to go on until they hear
   // what is asked of what they said.
   private tune() {
-    const { hands, chat, command, question, doubtfulCancel, personal } = this.state.snapshot();
+    const { hands } = this.state.snapshot();
     if (!hands) return;
     if (closed(this.state.snapshot())) {
       this.endHandsFree("closed");
       return;
     }
-    const asking = command ?? question ?? doubtfulCancel;
-    const wanted = chat && !deaf(personal.services) && !this.away && !hands.muted && (!asking || hands.hearing || (!command && !doubtfulCancel && this.request?.asking));
+    const wanted = this.listens(hands);
     if (wanted && this.talk.state === "off") this.talk.open(this.call!.opened);
     if (wanted || this.talk.state === "off") return;
     this.talk.discard();
     this.dropHearing();
     if (hands.hearing) this.update({ notice: unfinished });
+  }
+
+  private listens({ muted, hearing }: NonNullable<DeskState["hands"]>) {
+    const { chat, command, question, doubtfulCancel, personal } = this.state.snapshot();
+    if (!chat || deaf(personal.services) || this.away || muted) return false;
+    if (hearing) return true;
+    return !command && !doubtfulCancel && (!question || !!this.request?.asking);
   }
 
   private startHearing(call: Call, utterance: number) {
@@ -631,16 +637,20 @@ export class VoiceDesk {
     }
     const earlier = request?.prompts.slice() ?? [];
     request?.prompts.push(message);
-    const { chat: now, messages } = this.state.snapshot();
-    const apart = !joins || now?.turn === message || now?.queued.includes(message) || messages.some(({ role, turn }) => role !== "user" && turn === message);
     // The turn it joined may have ended before this was known.
     const answered = earlier.length > 0 && !this.replies.awaits(earlier);
-    if (answered && !apart) {
+    if (answered && joins && !this.hasTurn(message)) {
       this.times.joined(message);
       return;
     }
     this.replies.expectMore(message, earlier, joins);
     if (answered && request === this.request) this.dropHeld();
+  }
+
+  // hasTurn reports whether a prompt is known to have got a turn of its own.
+  private hasTurn(prompt: string) {
+    const { chat, messages } = this.state.snapshot();
+    return chat?.turn === prompt || !!chat?.queued.includes(prompt) || messages.some(({ role, turn }) => role !== "user" && turn === prompt);
   }
 
   private requestOf(turn: string | undefined) {
@@ -801,16 +811,22 @@ export class VoiceDesk {
     // Until the chat is open its name comes first.
     if (!chat || id === this.asked) return;
     this.asked = id;
-    const { request } = this;
-    const asksOfIt = request && !command && this.outbox.asks(request) ? request : undefined;
-    if (asksOfIt) asksOfIt.asking = false;
+    const request = command ? undefined : this.requestAskedOf();
     if (!open?.aloud) return;
-    const { hands, voice, personal } = this.state.snapshot();
-    if (asksOfIt) asksOfIt.asking = !!hands && voice === "open" && !personal.quiet;
     const text = await askAloud(open, this.parts.ticket);
     // Whoever is answering has read it.
     const answering = this.talk.state !== "off" && this.talking?.answers === id;
-    if (this.asked === id && !answering && this.state.snapshot().voice === "open") this.speak({ text, source: "announcement", request: asksOfIt });
+    if (this.asked === id && !answering && this.state.snapshot().voice === "open") this.speak({ text, source: "announcement", request });
+  }
+
+  // requestAskedOf is what a new question is about. The user may go on with it
+  // until they hear that question, if they will.
+  private requestAskedOf() {
+    const { request } = this;
+    if (!request || !this.outbox.asks(request)) return undefined;
+    const { hands, voice, personal, question } = this.state.snapshot();
+    request.asking = !!question?.aloud && !!hands && voice === "open" && !personal.quiet;
+    return request;
   }
 
   private async look(id: string, fresh: boolean) {

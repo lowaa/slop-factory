@@ -207,8 +207,8 @@ describe("a reply to only a part of a request", () => {
     b.chat.update({}, [reply("13", "10", "Fixed.")]);
     await b.ends();
     await b.written("");
-    const said = b.stream.sent.flatMap(m => m.kind === "speak" ? [[m.text, m.source === "progress" && m.noMilestone]] : []);
-    expect(said).toEqual([["Looking.", true], ["Found it.", true], ["Fixed.", false]]);
+    const heard = b.stream.sent.flatMap(m => m.kind === "speak" ? [[m.text, m.source === "progress" && m.noMilestone]] : []);
+    expect(heard).toEqual([["Looking.", true], ["Found it.", true], ["Fixed.", false]]);
   });
 
   it("is said after all if it was only noise", async () => {
@@ -265,6 +265,19 @@ describe("a reply to only a part of a request", () => {
     b.chat.update({}, [reply("11", "10", "Fixed."), { ...said("12", "And test it."), requestId }, reply("13", "12", "Tested.")]);
     expect(b.spoken).toEqual(["Tested."]);
     expect(b.state.unspoken).toEqual(["11"]);
+  });
+
+  it("isn't said if the rest turns out to have a turn of its own", async () => {
+    await asked();
+    let answer!: (sent: { message: string }) => void;
+    b.chat.answers = [() => new Promise(resolve => { answer = resolve; })];
+    await b.utters("And test it.");
+    b.chat.update({ working: true, turn: "11" }, [reply("12", "10", "Fixed.")]);
+    answer({ message: "11" });
+    await b.settle();
+    b.chat.update({}, [reply("13", "11", "Tested.")]);
+    expect(b.spoken).toEqual(["Tested."]);
+    expect(b.state.unspoken).toEqual(["12"]);
   });
 
   it("isn't said if hands-free ends before it was heard, and is marked", async () => {
