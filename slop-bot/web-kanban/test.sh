@@ -17,6 +17,7 @@ app=slop-bot/web-kanban
 dev-tools/lint/oxlint.sh "${app}"
 node dev-tools/style-check/stylelint_ratchet/ratchet.mjs "${app}"
 npm run typecheck -w "${app}"
+npm run test:unit -w "${app}"
 npm run build -w "${app}"
 # The build in the binary is this source's: npm run package writes it.
 (cd "${app}" && diff -r dist ../internal/webapi/kanban_dist)

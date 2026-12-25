@@ -12,6 +12,7 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex"
 	"github.com/lowaa/slop-factory/ticketing/sqlitex/sqlitextest"
 )
 
@@ -53,4 +54,44 @@ func TestWorkflowStoresReportADatabaseTheyCannotUse(t *testing.T) {
 	_, err = st.WorkflowSessions.LatestForRole(ctx, "1", "dev")
 	require.Error(t, err)
 	require.Error(t, st.WorkflowJournal.Save(ctx, nil), "an entry without a request id")
+}
+
+// sessionRows is workflow_sessions whole, as "ticket agent role created_at".
+func (f *fixture) sessionRows(t *testing.T) []string {
+	t.Helper()
+	var rows []string
+	require.NoError(t, f.db.Reader().NewRaw(`SELECT ticket_id || ' ' || agent_id || ' ' || role || ' ' || created_at
+		FROM workflow_sessions ORDER BY ticket_id, agent_id`).Scan(t.Context(), &rows))
+	return rows
+}
+
+// Migration 00025 starts workflow_sessions from what the workflow rows know:
+// each ticket's dev and reviewer, and an epic's agents as its leads.
+func TestTheWorkflowSessionsMigrationRecordsTheSessionsThereWere(t *testing.T) {
+	t.Parallel()
+	f := upgraded(t, migrationsUpTo(t, 24), func(db *sqlitex.DB) {
+		insertOldAgent(t, db, "lead", "1")
+		require.NoError(t, sqlitextest.Exec(t, db, "UPDATE agents SET created_at = 5 WHERE id = 'lead'"))
+		insertOldAgent(t, db, "dev", "2")
+		insertOldAgent(t, db, "solo", "4")
+		require.NoError(t, sqlitextest.Exec(t, db, `INSERT INTO workflow_tickets
+			(ticket_id, kind, role, stage, dev_agent, review_agent, created_at, updated_at) VALUES
+			('1', 'epic', 'lead', 'working', '', '', 1, 10),
+			('2', 'task', 'dev', 'review', 'dev', 'rev', 1, 20),
+			('3', 'task', 'dev', 'open', '', '', 1, 30)`))
+	})
+	assert.Equal(t, []string{"1 lead lead 5", "2 dev dev 20", "2 rev review 20"}, f.sessionRows(t))
+}
+
+// Migration 00033 rebuilds workflow_sessions to key it by ticket too.
+func TestTheSessionsPerTicketMigrationKeepsEverySession(t *testing.T) {
+	t.Parallel()
+	f := upgraded(t, migrationsUpTo(t, 32), func(db *sqlitex.DB) {
+		require.NoError(t, sqlitextest.Exec(t, db, `INSERT INTO workflow_sessions (agent_id, ticket_id, role, created_at) VALUES
+			('lead', '1', 'lead', 10), ('dev-late', '2', 'dev', 30), ('dev-old', '2', 'dev', 20)`))
+	})
+	assert.Equal(t, []string{"1 lead lead 10", "2 dev-late dev 30", "2 dev-old dev 20"}, f.sessionRows(t))
+	// The new key: one agent on a second ticket.
+	require.NoError(t, f.WorkflowSessions.Add(t.Context(), "lead", "2", "dev"))
+	assert.Len(t, f.sessionRows(t), 4)
 }

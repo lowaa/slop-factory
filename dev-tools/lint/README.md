@@ -61,24 +61,24 @@ less, so `lint.sh` first checks `node_modules` against the lockfile
 
 ## What runs where
 
-| Tool | Version | License | Checks | Runs from |
+| Tool | Pinned in | License | Checks | Runs from |
 | --- | --- | --- | --- | --- |
-| staticcheck | 0.8.2 | MIT | every check, as go-quality runs it; ST1000 (package doc) only on packages outside `internal/`, commands and `*test` helpers | `go.sh`, from every Go module's `test.sh` |
-| errcheck | 1.30.0 | MIT | an error dropped any way but `_ =` | `go.sh` |
-| gosec | 2.30.0 | Apache-2.0 | security rules, not tests; not G104 (errcheck's) | `go.sh` |
-| gocognit | 1.3.0 | MIT | cognitive complexity over 20, not tests | `go.sh` |
-| revive | 1.17.1 | MIT | function length, nesting, context first, argument count (`revive.toml`) | `go.sh` |
-| deadcode | x/tools 0.53.0 | BSD-3-Clause | exported code no main reaches, less test support (`testsupport`, below) | `go.sh`, for a module with a `deadcode/` directory |
-| oxlint | 1.91.0 | MIT | `oxlintrc.base.json`, type-aware | `oxlint.sh`, from `js-components/native_test.sh unit` |
-| oxlint-tsgolint | 7.0.2005 | MIT | the type-aware rules, for oxlint | with oxlint |
-| knip | 6.44.1 | ISC | unused files, exports, types, dependencies (`/knip.jsonc`) | `repo.sh` |
-| jscpd | 5.4.2 | MIT | duplicated Go and TypeScript (`/.jscpd.json`) | `repo.sh` |
+| staticcheck | `go.mod` | MIT | every check, as go-quality runs it; ST1000 (package doc) only on packages outside `internal/`, commands and `*test` helpers | `go.sh`, from every Go module's `test.sh` |
+| errcheck | `go.mod` | MIT | an error dropped any way but `_ =` | `go.sh` |
+| gosec | `go.mod` | Apache-2.0 | security rules, not tests; not G104 (errcheck's) | `go.sh` |
+| gocognit | `go.mod` | MIT | cognitive complexity over 20, not tests | `go.sh` |
+| revive | `go.mod` | MIT | function length, nesting, context first, argument count (`revive.toml`) | `go.sh` |
+| deadcode | `go.mod` | BSD-3-Clause | exported code no main reaches, less test support (`testsupport`, below) | `go.sh`, for a module with a `deadcode/` directory |
+| oxlint | `package.json` | MIT | `oxlintrc.base.json`, type-aware | `oxlint.sh`, from `js-components/native_test.sh unit` |
+| oxlint-tsgolint | `package.json` | MIT | the type-aware rules, for oxlint | with oxlint |
+| knip | `package.json` | ISC | unused files, exports, types, dependencies (`/knip.jsonc`) | `repo.sh` |
+| jscpd | `package.json` | MIT | duplicated Go and TypeScript (`/.jscpd.json`) | `repo.sh` |
 | gopins | in-repo | | in-repo Go modules' pins on each other, below | `repo.sh` |
 | parked | in-repo | | anything depending on a parked js-components package, below | `repo.sh` |
-| ruff | 0.17.3 | MIT | `ruff.toml`: pyflakes, pycodestyle errors, bugbear, complexity, dead code | `ruff.sh`, exercised by `ruff.bats` on scratch projects |
-| shellcheck | 0.11.0 | GPL-3.0: approved as a dev-only tool, run from its image and never shipped | every check, following `source` (`-x`) | `shell.sh` |
-| shfmt | 3.14.1 | BSD-3-Clause | check-only (`-d`), `-i 2 -ci -sr`; not shellspec specs (`*_spec.sh`) | `shell.sh` |
-| lizard | 1.25.0 | MIT | complexity report, not a gate | `complexity_report.sh`, by hand |
+| ruff | `ruff/uv.lock` | MIT | `ruff.toml`: pyflakes, pycodestyle errors, bugbear, complexity, dead code | `ruff.sh`, exercised by `ruff.bats` on scratch projects |
+| shellcheck | `shell.sh` | GPL-3.0: approved as a dev-only tool, run from its image and never shipped | every check, following `source` (`-x`) | `shell.sh` |
+| shfmt | `shell.sh` | BSD-3-Clause | check-only (`-d`), `-i 2 -ci -sr`; not shellspec specs (`*_spec.sh`) | `shell.sh` |
+| lizard | `lizard/uv.lock` | MIT | complexity report, not a gate | `complexity_report.sh`, by hand |
 
 `repo.sh` (knip, jscpd, gopins, parked) and `shell.sh` (shellcheck, shfmt) are the
 repo-wide runners, from CI's `lint` job through `lint.sh --repo-only`.
