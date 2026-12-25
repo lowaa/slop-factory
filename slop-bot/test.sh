@@ -21,6 +21,6 @@ command -v shellspec > /dev/null || {
   exit 127
 }
 shellspec
-# The tests run it as their ticket server: say here if it doesn't build.
-# Named by its root, which is what dev-tools/ci/affected.sh goes by.
-go -C "${here}/../slop-tickets" build -o /dev/null ./cmd/slop-tickets
+# The tests run it as their ticket server: fail here if it doesn't build.
+# The literal ../slop-tickets is what dev-tools/ci/affected.sh follows.
+go -C ../slop-tickets build -o /dev/null ./cmd/slop-tickets
