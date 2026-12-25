@@ -211,7 +211,7 @@ dev-tools/lint/go.sh slop-bot                               # every Go tool, one
 dev-tools/lint/go.sh --only=gosec,errcheck ticketing        # some of them
 dev-tools/lint/oxlint.sh js-components                      # oxlint, one area (needs npm ci)
 dev-tools/lint/repo.sh --only=knip                          # knip or jscpd (needs npm ci)
-dev-tools/lint/repo.sh --only=gopins                        # the in-repo Go pins (needs go)
+dev-tools/lint/repo.sh --only=gopins                        # the in-repo Go pins, and one version of our libraries (needs go)
 dev-tools/lint/shell.sh --only=shellcheck                   # shellcheck or shfmt (needs docker)
 dev-tools/lint/complexity_report.sh [path...]               # lizard -> security-reports/lizard-*.{csv,txt}
 ```
