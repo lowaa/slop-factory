@@ -295,6 +295,17 @@ func TestOneIsLoadedOnlyOnceAtATime(t *testing.T) {
 	assert.Len(t, m.Loads(), 1)
 }
 
+func TestAModelThatDidntLoadIsLoadedNextTime(t *testing.T) {
+	t.Parallel()
+	m := pitest.NewModel(t, "")
+	s, _ := summariser(t, m, &setup{})
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	require.Error(t, s.(provider.Warmer).Warm(ctx))
+	require.NoError(t, s.(provider.Warmer).Warm(t.Context()))
+	assert.Len(t, m.Loads(), 1)
+}
+
 func TestAModelElsewhereIsLeftAlone(t *testing.T) {
 	t.Parallel()
 	r := provider.Registry{pisummary.Name: pisummary.Adapter(&pisummary.Options{})}

@@ -99,40 +99,69 @@ func cut(rest []*word, nth int) int {
 	if nth < len(limits) {
 		limit = limits[nth]
 	}
-	var best [kinds]int
-	size := 0
-	for i, w := range rest {
-		if size += w.size; size > limit && i > 0 {
-			break
-		}
-		// The first piece ends as soon as it can, and others late, but not so
-		// early for a better place that little is left of them.
-		switch {
-		case nth == 0 && w.after > gap && size >= least:
-			return i + 1
-		case nth == 0 || size >= limit/3 || w.after == gap:
-			best[w.after] = i + 1
-		}
-		if i == len(rest)-1 {
-			return len(rest)
+	fits := fitting(rest, limit)
+	from := limit / 3
+	if nth == 0 {
+		from = 0
+		if n := soonest(rest[:fits]); n > 0 {
+			return n
 		}
 	}
+	if fits == len(rest) {
+		return fits
+	}
+	// As late as it can be, but not so early for a better place that little is
+	// left of the piece.
 	for s := sentence; s > gap; s-- {
-		if best[s] > 0 {
-			return best[s]
+		if n := latest(rest[:fits], s, from); n > 0 {
+			return n
 		}
 	}
-	n := max(best[gap], 1)
-	taken, left := 0, 0
-	for i, w := range rest {
-		if i < n {
-			taken += w.size
-		} else {
-			left += w.size
-		}
-	}
-	if left < least && taken <= limit {
+	if length(rest[:fits]) <= limit && length(rest[fits:]) < least {
 		return len(rest)
 	}
+	return fits
+}
+
+// fitting is how many of the words are within limit, and at least one.
+func fitting(of []*word, limit int) int {
+	size := 0
+	for i, w := range of {
+		if size += w.size; size > limit && i > 0 {
+			return i
+		}
+	}
+	return len(of)
+}
+
+// soonest is how many of the words there are up to the first good place to end
+// a first piece at, or 0.
+func soonest(of []*word) int {
+	size := 0
+	for i, w := range of {
+		if size += w.size; w.after > gap && size >= least {
+			return i + 1
+		}
+	}
+	return 0
+}
+
+// latest is how many of the words there are up to the last place of strength s
+// that has at least a size of from before it, or 0.
+func latest(of []*word, s strength, from int) int {
+	size, n := 0, 0
+	for i, w := range of {
+		if size += w.size; w.after == s && size >= from {
+			n = i + 1
+		}
+	}
 	return n
+}
+
+func length(of []*word) int {
+	size := 0
+	for _, w := range of {
+		size += w.size
+	}
+	return size
 }

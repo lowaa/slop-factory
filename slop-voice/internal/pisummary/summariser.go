@@ -172,12 +172,9 @@ func (s *summariser) Warm(ctx context.Context) error {
 	if used := s.used.Load(); used != 0 && s.clock.Now().Sub(time.Unix(0, used)) < kept {
 		return nil
 	}
-	body, err := json.Marshal(map[string]any{
+	body, _ := json.Marshal(map[string]any{ // which can't fail for these types
 		"model": s.Profile.Model, "max_tokens": 1, "messages": []any{map[string]string{"role": "user", "content": "Hello."}},
 	})
-	if err != nil {
-		return err
-	}
 	ctx, cancel := provider.WithTimeout(ctx, s.clock, s.Profile)
 	defer cancel()
 	res, err := s.Do(ctx, &openaiapi.Call{
