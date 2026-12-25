@@ -24,11 +24,17 @@ const (
 	// Critical means that nothing seemed wrong, but a command that is hard to
 	// undo names this number. An engine can hear 234 as 230 and be sure of it.
 	Critical
+	// Brief means that there was so little speech that the words may be made up,
+	// or be others that sound alike.
+	Brief
+	// MadeUp means that they are what engines write when there was hardly any
+	// speech, however much there seemed to be.
+	MadeUp
 )
 
 // Doubt is one thing to ask about.
 type Doubt struct {
-	// Words are as in the transcript.
+	// Words are as in the transcript. For Brief and MadeUp they are all of it.
 	Words  content.Text
 	Reason Reason
 }

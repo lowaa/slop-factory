@@ -52,11 +52,15 @@ type clip struct {
 
 func newReal(t *testing.T) *real {
 	t.Helper()
+	return newRealWith(t, realTranscriber(), 200*time.Millisecond)
+}
+
+func realTranscriber() string {
 	model, device := "whisper-large-v3-turbo", "gpu"
 	if os.Getenv("SLOP_VOICE_ACCURACY_DEVICE") == "cpu" {
 		model, device = "whisper-small-en", "cpu"
 	}
-	return newRealWith(t, fmt.Sprintf("{adapter: whisper.cpp, model: %s, device: %s}", model, device), 200*time.Millisecond)
+	return fmt.Sprintf("{adapter: whisper.cpp, model: %s, device: %s}", model, device)
 }
 
 // noTranscriber is for what no transcript is needed for.
@@ -64,6 +68,17 @@ const noTranscriber = "{adapter: scripted, model: none}"
 
 func newRealWith(t *testing.T, transcriber string, pause time.Duration) *real {
 	t.Helper()
+	return newRealSaying(t, transcriber, pause, nil)
+}
+
+// newRealSaying can say things too, with Kokoro's voices of those names.
+func newRealSaying(t *testing.T, transcriber string, pause time.Duration, voices []string) *real {
+	t.Helper()
+	speaks, voice := "", ""
+	if len(voices) > 0 {
+		speaks = ", synthesis: a"
+		voice = fmt.Sprintf("synthesis: {a: {adapter: kokoro, model: kokoro, voices: [%s]}}", strings.Join(voices, ", "))
+	}
 	dir := os.Getenv("SLOP_VOICE_ACCURACY")
 	if dir == "" {
 		t.Skip("SLOP_VOICE_ACCURACY has no recordings to score")
@@ -76,11 +91,12 @@ func newRealWith(t *testing.T, transcriber string, pause time.Duration) *real {
 	require.NoError(t, err)
 	c, err := config.Parse([]byte(fmt.Sprintf(`
 vocabulary: [Slop Voice, Tailscale, Kokoro, ONNX Runtime, whisper.cpp, Drover, go-server-kit, Playwright]
-selected: {transcription: a, speech_detection: a, turn_detection: a}
+selected: {transcription: a, speech_detection: a, turn_detection: a%s}
 transcription: {a: %s}
 speech_detection: {a: {adapter: silero, model: silero-vad, pause: %s}}
 turn_detection: {a: {adapter: smart-turn, model: smart-turn}}
-`, transcriber, pause)), &config.Source{Adapters: registry.Infos(), Catalogue: catalogue})
+%s
+`, speaks, transcriber, pause, voice)), &config.Source{Adapters: registry.Infos(), Catalogue: catalogue})
 	require.NoError(t, err)
 	r := &real{clips: map[string][]*clip{}, logs: &strings.Builder{}}
 	r.log = slog.New(slog.NewTextHandler(r.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
@@ -122,6 +138,16 @@ func buffer(t *testing.T, pcm []int16) *content.Buffer {
 	b := content.NewBuffer(content.Format{SampleRate: second}, 2*len(pcm))
 	require.NoError(t, b.Append(encode(pcm)))
 	return b
+}
+
+// recorder is a provider.Sink that keeps what it is given.
+type recorder struct{ pcm []int16 }
+
+func (r *recorder) Write(_ context.Context, pcm []byte) error {
+	for i := 0; i+1 < len(pcm); i += 2 {
+		r.pcm = append(r.pcm, int16(binary.LittleEndian.Uint16(pcm[i:]))) // #nosec G115 -- the same bits
+	}
+	return nil
 }
 
 func encode(pcm []int16) []byte {
@@ -275,7 +301,8 @@ type follower struct {
 	starts  []int64 // when each utterance was noticed
 	ends    []int64 // the last speech of each turn
 	at      []int64 // and when it was said to have ended
-	said    []string
+	said    []*provider.Transcription
+	sounds  []*listening.Sound
 	failed  []error
 	now     int64
 }
@@ -294,8 +321,8 @@ func (f *follower) Settled() {
 	default:
 	}
 }
-func (f *follower) Transcribed(_ int64, s *provider.Transcription) {
-	f.said = append(f.said, s.Text.Reveal())
+func (f *follower) Transcribed(_ int64, s *provider.Transcription, sound *listening.Sound) {
+	f.said, f.sounds = append(f.said, s), append(f.sounds, sound)
 }
 
 // listen has the whole pipeline hear pcm as a hands-free microphone.

@@ -135,6 +135,7 @@ func TestAConversationIsCountedAndNothingOfItIsKept(t *testing.T) {
 		`utterances{input="push_to_talk",outcome="transcribed"}`:       1,
 		`server_turn_detection_seconds_count{input="push_to_talk"}`:    1,
 		`server_transcription_seconds_count{input="push_to_talk"}`:     1,
+		`utterance_speech_seconds_count{input="push_to_talk"}`:         1,
 		`server_summary_seconds_count`:                                 2,
 		`server_first_audio_seconds_count`:                             1,
 		`failures{reason="internal",stage="synthesis"}`:                1,

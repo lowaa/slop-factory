@@ -92,6 +92,7 @@ func (u *Utterance) Transcribe(ctx context.Context) (*provider.Transcription, er
 	if err != nil {
 		return nil, err
 	}
+	said.Vocabulary = recording.Vocabulary
 	return said, nil
 }
 

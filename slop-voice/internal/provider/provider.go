@@ -38,6 +38,9 @@ type Transcription struct {
 	// Words are the text's, in order. Nil if the engine doesn't tell how sure
 	// it is of them.
 	Words []Word
+	// Vocabulary is what the engine was told to expect. It may write that down
+	// when nobody said it.
+	Vocabulary []content.Text
 }
 
 // Word is one of them, without the space around it.

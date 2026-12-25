@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -189,6 +190,7 @@ type desk struct {
 	bar    *listening.Bar
 	heard  int64
 	since  []time.Duration // of each TurnEnded
+	sounds []*listening.Sound
 }
 
 func (d *desk) note(format string, a ...any) {
@@ -207,7 +209,8 @@ func (d *desk) Undetected(err error)              { d.note("undetected %s", prov
 func (d *desk) Failed(utterance int64, err error) { d.note("failed %d: %v", utterance, err) }
 func (d *desk) Discarded(utterance int64)         { d.note("discarded %d", utterance) }
 func (*desk) Settled()                            {}
-func (d *desk) Transcribed(utterance int64, said *provider.Transcription) {
+func (d *desk) Transcribed(utterance int64, said *provider.Transcription, sound *listening.Sound) {
+	d.sounds = append(d.sounds, sound)
 	if d.onSaid != nil {
 		d.onSaid()
 	}
@@ -284,6 +287,20 @@ func TestHandsFree(t *testing.T) {
 		assert.Equal(t, []string{"started 2", "ended 2 at 1900", "said 2: ___bbb__"}, d.told())
 		assert.True(t, d.Idle())
 		assert.Equal(t, int64(2200), d.heard)
+	})
+	run("how much speech there was, and how loud, is told with the words", func(t *testing.T, d *desk) {
+		d.say("aa_a_aaa___")
+		d.say("bbbb___")
+		d.say("aa__")
+		require.NoError(t, d.End())
+		d.told()
+		require.Len(t, d.sounds, 3)
+		// Each letter is 100 ms of samples that all have its byte twice.
+		loudness := func(letter int) float64 { return 20 * math.Log10(float64(letter*257)/(1<<15)) }
+		for i, want := range []listening.Sound{{Speech: 600 * time.Millisecond, Level: loudness('a')}, {Speech: 400 * time.Millisecond, Level: loudness('b')}, {Speech: 200 * time.Millisecond, Level: loudness('a')}} {
+			assert.Equal(t, want.Speech, d.sounds[i].Speech)
+			assert.InDelta(t, want.Level, d.sounds[i].Level, 0.01)
+		}
 	})
 	run("a pause for thought doesn't end a turn", func(t *testing.T, d *desk) {
 		var asked []string
