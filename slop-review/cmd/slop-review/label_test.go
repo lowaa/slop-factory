@@ -8,7 +8,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -63,6 +65,30 @@ func TestLabel_ServerFailureWarnsAndSucceeds(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, errOut.String(), "label not recorded")
 	assert.NotContains(t, errOut.String(), "tok\n")
+}
+
+// Only a server's trouble is excused: a label someone stopped was not made,
+// and the exit status says so.
+func TestLabel_ASignalFailsIt(t *testing.T) {
+	surviveSignals(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		// The server notices the client hanging up only once the body is read.
+		_, _ = io.Copy(io.Discard, r.Body)
+		_ = syscall.Kill(os.Getpid(), syscall.SIGTERM)
+		select {
+		case <-r.Context().Done():
+		case <-time.After(5 * time.Second):
+		}
+	}))
+	t.Cleanup(srv.Close)
+	t.Setenv("SLOP_REVIEW_REPORT_TOKEN", "tok")
+	t.Setenv("SLOP_REVIEW_REPORT_TOKEN_COMMAND", "")
+	var out, errOut bytes.Buffer
+
+	err := run([]string{"label", uuid.NewString(), "--verdict=confirmed", "--report-to=" + srv.URL}, &out, &errOut)
+
+	require.ErrorContains(t, err, "interrupted")
+	assert.Empty(t, out.String())
 }
 
 func TestLabel_UsageErrorsPostNothing(t *testing.T) {

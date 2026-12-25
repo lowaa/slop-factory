@@ -80,6 +80,9 @@ func runLabel(ctx context.Context, args []string, stdout, stderr io.Writer, logH
 		return nil
 	}
 	if err := rep.Label(ctx, findingID, &reporter.LabelRequest{Verdict: *verdict, Reason: *reason, FixedIn: *fixedIn}); err != nil {
+		if ctx.Err() != nil {
+			return fmt.Errorf("label: interrupted: %w", context.Cause(ctx))
+		}
 		_, _ = fmt.Fprintln(stderr, "slop-review: label not recorded: "+err.Error())
 		return nil
 	}
