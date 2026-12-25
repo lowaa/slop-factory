@@ -2,7 +2,6 @@ package daemon
 
 import (
 	"context"
-	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -54,8 +53,7 @@ func TestThePollNoticesAnApprovedPRWhoseDevHasEndedToTheLead(t *testing.T) {
 	require.NoError(t, err)
 
 	require.NoError(t, f.sweepWorkflow(t.Context()))
-	// The running daemon's own periodic sweep may have written to the lead too.
-	lead := slices.DeleteFunc(messagesTo(t, f.Daemon, state.AgentParty("lead")), func(m state.Message) bool { return state.IsLeadSweep(&m) })
+	lead := messagesTo(t, f.Daemon, state.AgentParty("lead"))
 	require.Len(t, lead, 1)
 	assert.Contains(t, lead[0].Body, "ci-ok")
 	assert.Empty(t, messagesTo(t, f.Daemon, state.AgentParty("dev")))

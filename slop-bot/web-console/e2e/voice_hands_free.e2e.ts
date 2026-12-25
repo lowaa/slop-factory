@@ -7,7 +7,7 @@ import { Desk } from "./voice_desk.ts";
 
 // Each word of a reply is a note of a fifth of a second, so this one lasts.
 const long = "word ".repeat(100).trim();
-const heard = [long, "And then the tests.", "Cancel the turn.", long, "Fix the bug.", "But change nothing yet.", "Stop."];
+const heard = [long, "And then the tests.", "Cancel the turn.", long, "Fix the bug.", "But change nothing yet.", "Thank you.", "Stop."];
 
 // HandsFree is someone who talks to a page that listens all the time.
 class HandsFree {
@@ -176,6 +176,20 @@ async function goesOn(user: HandsFree) {
   await desk.idle();
 }
 
+async function holdsBack(user: HandsFree) {
+  const { desk, page } = user;
+  await desk.setModel("fixture/echo");
+  const prompts = await desk.prompts();
+  await user.utter();
+  await page.getByText("Sometimes written down when nobody said it.").waitFor();
+  await desk.tab.status(/^Listening/);
+  assert.equal(await desk.tab.microphones(), 1);
+  assert.deepEqual(await desk.prompts(), prompts);
+  await user.button("Send “Thank you.”").tap();
+  await eventually(async () => (await desk.prompts()).at(-1), "Thank you.");
+  await desk.idle();
+}
+
 async function ends(user: HandsFree) {
   const { desk, page } = user;
   await user.utter();
@@ -193,6 +207,7 @@ const steps: [string, (user: HandsFree) => Promise<void>][] = [
   ["cancels the turn when those words are said, and no more", cancels],
   ["isn't interrupted where that is turned off", neverInterrupted],
   ["adds what is said before any reply to the same request", goesOn],
+  ["shows what nobody may have said, and sends it at a tap", holdsBack],
   ["keeps a bare stop from the agent, and ends with the microphone off", ends],
 ];
 

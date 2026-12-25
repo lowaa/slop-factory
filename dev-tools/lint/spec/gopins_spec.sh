@@ -119,6 +119,52 @@ Describe 'gopins.sh'
     The error should include 'replaces example.com/r/lib'
   End
 
+  Describe 'our libraries in other repos'
+    KIT=github.com/lowaa/kit
+
+    It 'finds the module on an older version than another requires'
+      require_in app "${KIT}" v0.9.0
+      require_in lib/nested "${KIT}" v0.13.0
+      When run "${GOPINS_SH}"
+      The status should be success
+      The output should eq "app/go.mod split-version ${KIT}"
+      The error should include "app/go.mod: ${KIT} v0.9.0, but lib/nested/go.mod requires v0.13.0"
+      The error should include "in app: GOWORK=off go get ${KIT}@v0.13.0"
+    End
+
+    It 'finds nothing when every module requires the same version'
+      require_in app "${KIT}" v0.13.0
+      require_in lib/nested "${KIT}" v0.13.0
+      When run "${GOPINS_SH}"
+      The output should eq ''
+      The error should eq ''
+    End
+
+    It 'counts an indirect require, which decides the version as much'
+      require_in app "${KIT}" 'v0.12.0 // indirect'
+      require_in lib/nested "${KIT}" v0.13.0
+      When run "${GOPINS_SH}"
+      The output should eq "app/go.mod split-version ${KIT}"
+      The error should include 'v0.12.0'
+    End
+
+    It 'takes a pre-release as older than its release'
+      require_in app "${KIT}" v0.13.0
+      require_in lib/nested "${KIT}" v0.13.0-0.20260102030100-0123456789ab
+      When run "${GOPINS_SH}"
+      The output should eq "lib/nested/go.mod split-version ${KIT}"
+      The error should include 'app/go.mod requires v0.13.0'
+    End
+
+    It 'leaves third-party libraries alone'
+      require_in app example.com/other v1.0.0
+      require_in lib/nested example.com/other v1.2.0
+      When run "${GOPINS_SH}"
+      The output should eq ''
+      The error should eq ''
+    End
+  End
+
   It 'takes no arguments'
     When run "${GOPINS_SH}" extra
     The status should eq 2

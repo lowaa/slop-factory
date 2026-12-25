@@ -1,8 +1,9 @@
 import type { KeyValueStore } from "@slop-factory/storage";
 import {
-  Backoff, keepScreenOn, lostTone, microphoneHelp, microphoneProblem, onReturn, Redialer, StreamError, Talk, VoiceSession,
+  Backoff, keepScreenOn, lostTone, microphoneHelp, microphoneProblem, onReturn, Redialer, StreamError, Talk, UsualLevel, VoiceSession,
   type Doubt, type Listening, type MicrophoneOptions, type Mode, type Player, type ReadinessWatch, type Sensitivity, type SessionEvents, type SpeechClass, type TalkState, type VoiceTransport,
 } from "@slop-factory/voice";
+import { Held, strayIn, type HeldWords, type Stray } from "./held";
 import { Outbox, type ChatName, type Delivery, type Question, type Utterance } from "./outbox";
 import { impersonal, Personal, type PersonalState } from "./personal";
 import { parseAnswer, parseCommand } from "./phrases";
@@ -79,6 +80,8 @@ export interface DeskState {
   transcribing: boolean;
   sending: boolean;
   question?: Question;
+  // What was heard hands-free and not sent, as nobody may have meant it.
+  held: readonly HeldWords[];
   // A spoken cancellation to ask about first.
   doubtfulCancel?: Turn & { why: CancelDoubt };
   cancelling: boolean;
@@ -121,6 +124,7 @@ interface Call {
   // What the session was last told, which begins with none of it.
   sensitivity: Sensitivity;
   listening: string;
+  readonly usual: UsualLevel;
 }
 
 interface Playing {
@@ -138,7 +142,7 @@ export interface DeskPage {
   showList: (chat: string) => void;
 }
 
-const nothing: DeskState = { messages: [], following: "connecting", cutOff: false, voice: "closed", recovered: false,
+const nothing: DeskState = { messages: [], held: [], following: "connecting", cutOff: false, voice: "closed", recovered: false,
   unspoken: [], unsure: false, talk: "off", personal: impersonal, told: [],
   transcribing: false, sending: false, cancelling: false, seeking: false, speaking: false, reading: false };
 
@@ -206,6 +210,7 @@ export class VoiceDesk {
   readonly chats: VoiceChat;
   private readonly parts: DeskParts;
   private readonly outbox: Outbox;
+  private readonly held = new Held();
   readonly switchboard: Switchboard;
   private page?: DeskPage;
   private readonly personal: Personal;
@@ -402,8 +407,9 @@ export class VoiceDesk {
     this.times.forget();
     this.stopSpeaking();
     this.request = undefined;
+    this.held.clear();
     this.milestoneAt = -Infinity;
-    this.state.set({ ...rest, chat: undefined, messages: [], told: [], following: "connecting", cutOff: false, unspoken: [], unsure: false,
+    this.state.set({ ...rest, chat: undefined, messages: [], held: [], told: [], following: "connecting", cutOff: false, unspoken: [], unsure: false,
       draft: this.draftOf(id) ?? (draft === undefined ? undefined : "") });
     this.personal.select(id);
     this.switchboard.reset();
@@ -606,8 +612,47 @@ export class VoiceDesk {
     if (!request) return;
     request.said(said, words);
     if (request.unfinished) return;
-    for (const whole of request.take()) this.obey({ ...whole, request });
+    for (const whole of request.take()) {
+      const why = strayIn(whole.doubts);
+      if (why) this.hold({ ...whole, request }, why, said.turn);
+      else this.obey({ ...whole, request });
+    }
     this.sayHeld();
+  }
+
+  // hold keeps words that nobody may have meant for the agent on screen.
+  private hold(words: Utterance, why: Stray, turn?: string, level?: number) {
+    if (words.chat.id !== this.visit?.id) return; // nobody is there to miss them
+    this.held.add({ ...words, why, level, turn });
+    this.update({ held: this.held.all });
+  }
+
+  // sendHeld is the user saying that they did mean them.
+  sendHeld(key: number) {
+    const words = this.held.take(key);
+    if (!words) return;
+    this.unlock();
+    this.update({ held: this.held.all, notice: undefined });
+    const { chat, turn, level, why } = words;
+    if (why === "distant" && level !== undefined) this.call?.usual.reset(level);
+    if (this.follow({ chat, turn }, words.text, false)) return;
+    // Once the user has heard something back, this isn't more of what they asked.
+    const request = words.request === this.request ? words.request : undefined;
+    this.obey({ ...words, request, doubts: [] }, true);
+  }
+
+  dropHeldWords(key: number) {
+    this.held.take(key);
+    this.update({ held: this.held.all });
+  }
+
+  // strayed is why a hands-free utterance isn't the user's to act on at all. One
+  // that is only brief may still be the end of a request, or an order.
+  private strayed({ usual, sensitivity }: Call, doubts: Doubt[], level?: number): Stray | undefined {
+    if (level !== undefined && usual.isDistant(level, sensitivity)) return "distant";
+    const why = strayIn(doubts);
+    if (level !== undefined && !why) usual.add(level);
+    return why === "made_up" ? why : undefined;
   }
 
   // sayHeld says what was held back, which speak holds back again as long as
@@ -1076,7 +1121,7 @@ export class VoiceDesk {
     };
     const session = new VoiceSession({ mode, transport: this.parts.transport, player: speaker, ...events });
     const opened = session.start(reason).then(() => session);
-    const call: Call = { session, mode, speaker, opened, said: new Map(), playing: new Map(), sensitivity: "normal", listening: untold };
+    const call: Call = { session, mode, speaker, opened, said: new Map(), playing: new Map(), sensitivity: "normal", listening: untold, usual: new UsualLevel() };
     this.call = call;
     this.tell(call);
     this.update({ voice: "opening" });
@@ -1165,7 +1210,7 @@ export class VoiceDesk {
     this.update({ transcribing: calls.some(({ said }) => said.size > 0) });
   }
 
-  private heard(call: Call, { utterance, text, doubts, spokenAt }: { utterance: number; text: string; doubts: Doubt[]; spokenAt: number | undefined }) {
+  private heard(call: Call, { utterance, text, doubts, spokenAt, levelDb }: Parameters<NonNullable<SessionEvents["onTranscript"]>>[0]) {
     const said = call.said.get(utterance);
     if (!said) return;
     this.written(call, utterance);
@@ -1175,27 +1220,38 @@ export class VoiceDesk {
       this.answered(said.answers, { text: words, doubts });
       return;
     }
-    let done = true;
+    const stray = call.mode === "hands_free" && words ? this.strayed(call, doubts, levelDb) : undefined;
+    if (stray) {
+      this.hold({ ...prompt, request: said.request }, stray, said.turn, levelDb);
+      this.wentOn(said);
+      return;
+    }
+    const done = this.follow(said, words, doubts.length > 0);
+    if (said.request) this.wentOn(said, done ? undefined : prompt);
+    else if (!done) this.obey(prompt);
+  }
+
+  // follow does what a whole utterance means to the page itself, if anything.
+  // It reports whether there is nothing in it for the agent.
+  private follow(said: Said, words: string, doubtful: boolean): boolean {
     switch (words && spokenOrder(words)) {
       case "":
         // An open microphone takes a cough for speech now and then.
         if (!this.state.snapshot().hands) this.update({ notice: "No words were heard, so nothing was sent. Try again." });
         break;
       case "cancel":
-        this.cancelSpoken(said, doubts.length > 0);
+        this.cancelSpoken(said, doubtful);
         break;
       case "quiet":
         this.stopSpeaking();
         this.update({ notice: said.turn ? "The agent is still working. To stop that, say “cancel the turn” or use Cancel turn." : "Nothing was sent." });
         break;
       case "detail":
-        done = this.elaborate(said.chat);
-        break;
+        return this.elaborate(said.chat);
       default:
-        done = false;
+        return false;
     }
-    if (said.request) this.wentOn(said, done ? undefined : prompt);
-    else if (!done) this.obey(prompt);
+    return true;
   }
 
   // elaborate says more of the reply last read aloud, if there was one.
@@ -1214,9 +1270,10 @@ export class VoiceDesk {
   }
 
   // obey does what the page was told, and sends the agent everything else.
-  private obey(words: Utterance) {
+  // read: the user has seen the text and asked for it to be sent.
+  private obey(words: Utterance, read = false) {
     const command = parseCommand(words.text);
-    if (!command) this.outbox.add(words);
+    if (!command) this.outbox.add(words, read);
     else if (words.chat.id === this.visit?.id) this.switchboard.run(command, words);
     else this.update({ notice: `You said “${words.text}” and have moved since, so nothing was done.` });
   }

@@ -1,12 +1,14 @@
 package cli_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -191,5 +193,81 @@ func TestAccuracyOfShortCommands(t *testing.T) {
 				assert.Equal(t, len(voices), c.sent, phrase)
 			}
 		})
+	}
+}
+
+// TestAccuracyOfAVoiceFurtherAway leaves how loud each utterance was for
+// accuracy/distance.ts, which has the page's rule tell the user from someone
+// behind them. The two talk in turns, or the other one goes on all through.
+func TestAccuracyOfAVoiceFurtherAway(t *testing.T) {
+	r := newRealWith(t, noTranscriber, 200*time.Millisecond)
+	const sentences, pause = 10, second * 3 / 2
+	spoken := map[string][]*clip{}
+	for _, c := range r.clips["australian"] {
+		if len(spoken[c.Speaker]) < sentences {
+			spoken[c.Speaker] = append(spoken[c.Speaker], c)
+		}
+	}
+	type utterance struct {
+		Conversation string
+		Below        float64
+		ByUser       bool
+		Level        float64
+	}
+	var mu sync.Mutex
+	var all []utterance
+	t.Run("in turns and at once", func(t *testing.T) {
+		for speaker, clips := range spoken {
+			if len(clips) < 5 {
+				continue
+			}
+			for _, below := range []float64{10, 15, 20, 25} {
+				for _, throughout := range []bool{false, true} {
+					name := fmt.Sprintf("%s, %v dB, throughout %v", speaker, below, throughout)
+					t.Run(name, func(t *testing.T) {
+						t.Parallel()
+						pcm, user := r.conversation(clips, below, pause, throughout)
+						f := r.listen(t, pcm, nil)
+						mu.Lock()
+						defer mu.Unlock()
+						for i, s := range f.sounds {
+							all = append(all, utterance{name, below, user(f.starts[i]-second/5, f.ends[i]), s.Level})
+						}
+					})
+				}
+			}
+		}
+	})
+	raw, err := json.MarshalIndent(all, "", " ")
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(os.Getenv("SLOP_VOICE_ACCURACY"), "levels.json"), raw, 0o600))
+}
+
+// conversation is a user's clips, and someone else so much quieter. user
+// reports whether the user spoke between two samples of it.
+func (r *real) conversation(clips []*clip, below float64, pause int, throughout bool) (pcm []int16, user func(from, to int64) bool) {
+	others := r.clips["finished"]
+	usual := 0.0
+	for _, c := range clips {
+		usual += loudness(trimmed(c.pcm)) / float64(len(clips))
+	}
+	var turns [][2]int64
+	for i, c := range clips {
+		said, other := trimmed(c.pcm), at(usual-below, trimmed(others[i].pcm))
+		if throughout {
+			clear(other)
+		}
+		turns = append(turns, [2]int64{int64(len(pcm)), int64(len(pcm) + len(said))})
+		pcm = slices.Concat(pcm, said, make([]int16, pause), other, make([]int16, pause))
+	}
+	if throughout {
+		var behind []int16
+		for _, c := range others[len(clips):] {
+			behind = append(behind, at(usual-below, trimmed(c.pcm))...)
+		}
+		pcm = over(pcm, behind)
+	}
+	return append(pcm, make([]int16, 4*second)...), func(from, to int64) bool {
+		return slices.ContainsFunc(turns, func(turn [2]int64) bool { return min(to, turn[1])-max(from, turn[0]) > second/5 })
 	}
 }

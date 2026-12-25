@@ -124,6 +124,8 @@ function toWire(m: ClientMessage): Kind {
 const doubtReasons: Partial<Record<DoubtReason, Doubt["reason"]>> = {
   [DoubtReason.CORRECTED]: "corrected",
   [DoubtReason.CRITICAL]: "critical",
+  [DoubtReason.BRIEF]: "brief",
+  [DoubtReason.MADE_UP]: "made_up",
 };
 
 // A reason this page is too old to know is still one to ask.
@@ -165,7 +167,7 @@ function fromWire({ kind: k }: ConverseResponse): ServerMessage | undefined {
     case "inputProgress":
       return { kind: "input_progress", receivedSamples: Number(k.value.receivedSamples) };
     case "transcript":
-      return { kind: "transcript", utterance: Number(k.value.utterance), text: k.value.text, final: k.value.final, doubts: k.value.doubts.map(doubt) };
+      return { kind: "transcript", utterance: Number(k.value.utterance), text: k.value.text, final: k.value.final, doubts: k.value.doubts.map(doubt), levelDb: k.value.levelDb };
     case "speechStarted":
       return { kind: "speech_started", utterance: Number(k.value.utterance) };
     case "turnEnded": {

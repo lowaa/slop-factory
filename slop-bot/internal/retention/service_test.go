@@ -15,6 +15,7 @@ import (
 
 	"github.com/lowaa/slop-factory/harness/transcript"
 	"github.com/lowaa/slop-factory/slop-bot/internal/artifact"
+	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/conversation"
 	"github.com/lowaa/slop-factory/slop-bot/internal/retention"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
@@ -328,4 +329,115 @@ func TestAnImageOnATicketExpiresWithIt(t *testing.T) {
 	require.ErrorIs(t, err, artifact.ErrMissing)
 	_, err = x.service.Media.AttachToTicket(ctx, ident.UserPrincipal(), id, upload())
 	require.ErrorContains(t, err, "ticket expired")
+}
+
+// closed is a cancelled ticket the scheduler has seen, past its window.
+func (x *system) closed(id ident.TicketID) {
+	x.t.Helper()
+	x.move(id, tickets.StatusCancelled)
+	x.handled()
+	x.clk.Advance(90 * day)
+}
+
+func TestAPurgeTakesTheTicketsWorkRecords(t *testing.T) {
+	t.Parallel()
+	x := systemFor(t)
+	ctx := t.Context()
+	id, other := x.create(), x.create()
+	for _, tk := range []ident.TicketID{id, other} {
+		require.NoError(t, x.st.TicketBranches.Record(ctx, tk, "app", "private-"+string(tk), state.HowCut))
+	}
+	x.closed(id)
+	r := x.plan(expired)
+	require.EqualValues(t, 1, r.Groups[0].Records["branches"], "the preview shows what goes")
+	require.NoError(t, x.service.Confirm(ctx, r.Token, retention.Purge, false))
+	got, err := x.st.TicketBranches.ForTickets(ctx, []ident.TicketID{id, other})
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, other, got[0].Ticket)
+	require.ErrorContains(t, x.st.TicketBranches.Record(ctx, id, "app", "late", state.HowCut), "owner expired")
+}
+
+// A workflow change still owed is work, however old: deleting it would lose
+// a step that the ticket system may already have taken.
+func TestAPendingWorkflowChangeHoldsItsTicket(t *testing.T) {
+	t.Parallel()
+	x := systemFor(t)
+	ctx := t.Context()
+	id := x.create()
+	require.NoError(t, x.st.WorkflowJournal.Put(ctx, &state.WorkflowJournalEntry{RequestID: "r", TicketID: id, Principal: "{}", Change: "{}"}))
+	x.closed(id)
+	r := x.plan(expired)
+	require.Equal(t, "pending workflow change", r.Groups[0].Hold)
+	require.NoError(t, x.service.Confirm(ctx, r.Token, retention.Purge, true))
+	_, err := x.st.WorkflowJournal.Get(ctx, "r")
+	require.NoError(t, err)
+	require.NoError(t, x.st.WorkflowJournal.Delete(ctx, "r"))
+	assert.True(t, x.plan(expired).Groups[0].Eligible)
+}
+
+// A task its epic's lead worked has rows that name the lead: purging the
+// epic would take them from a task that is still kept.
+func TestATicketKeepsTheTicketOfAnAgentItNames(t *testing.T) {
+	t.Parallel()
+	for name, link := range map[string]func(x *system, task ident.TicketID, lead ident.AgentID) error{
+		"session": func(x *system, task ident.TicketID, lead ident.AgentID) error {
+			return x.st.WorkflowSessions.Add(t.Context(), lead, task, "dev")
+		},
+		"review base": func(x *system, task ident.TicketID, lead ident.AgentID) error {
+			return x.st.ReviewBases.Save(t.Context(), task, lead, map[string]string{"app": "abc"})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			x := systemFor(t)
+			epic, task := x.create(), x.create()
+			lead := x.agent(epic)
+			x.end(lead, state.StateDone)
+			require.NoError(t, link(x, task, lead))
+			x.closed(epic)
+			require.Equal(t, "referenced by "+string(task), x.plan(expired).Groups[0].Hold)
+			x.closed(task)
+			for _, g := range x.plan(expired).Groups {
+				assert.True(t, g.Eligible, g.Hold)
+			}
+		})
+	}
+}
+
+func TestAPurgedTicketsIssueShare(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		system string
+		kept   bool
+	}{
+		"the sharing pass will come": {system: config.TicketingLocal, kept: true},
+		"none will":                  {system: config.TicketingGitHub},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			x := systemFor(t)
+			ctx := t.Context()
+			id := x.create()
+			require.NoError(t, x.st.IssueShares.Put(ctx, &state.IssueShare{Ticket: id, Project: "o/app", Issue: 3, Title: "private", Body: "private"}))
+			x.closed(id)
+			if c.system == config.TicketingGitHub {
+				// The GitHub system keeps its tickets in a file of the same kind.
+				require.NoError(t, x.sys.Close())
+				require.NoError(t, os.Rename(x.p.TicketsDB(), x.p.GitHubDB()))
+			}
+			x.cfg.Ticketing.System = c.system
+			require.NoError(t, x.service.Confirm(ctx, x.plan(expired).Token, retention.Purge, false))
+			got, err := x.st.IssueShares.Find(ctx, id)
+			require.NoError(t, err)
+			if !c.kept {
+				assert.Nil(t, got)
+				return
+			}
+			require.NotNil(t, got)
+			assert.Equal(t, 3, got.Issue)
+			assert.Empty(t, got.Title+got.Body)
+			assert.Empty(t, x.preview().Tickets, "what is left isn't a ticket's")
+		})
+	}
 }

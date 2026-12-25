@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # migrations.sh [DIR...]: checks each goose migrations directory (default:
 # state.db's and tickets.db's) for two migrations with one number, for a number
-# left out, and for a LATEST that doesn't name the last migration.
+# left out, for a LATEST that doesn't name the last migration, and for a
+# migration that moves rows without a test that upgrades a database holding some.
 #
 # A database that has run the migration after a gap refuses the missing one
 # when it comes, so a gap must never reach main.
@@ -11,6 +12,12 @@
 # database, far from the cause. LATEST, one line naming the last migration,
 # makes the second of them conflict in git instead; this makes CI say so
 # first, in plain words, when a merge got past that.
+#
+# Rows a migration drops are gone from the user's database for good, and a test
+# on a fresh database can't tell. So each migration N that copies rows or renames
+# a table needs a test beside the migrations' own package (DIR/..) that starts
+# from migrationsUpTo(t, N-1). That is all this can see: that the test puts rows
+# in each table moved, and looks for them afterwards, is the reviewer's to check.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -25,6 +32,32 @@ listed() {
   shopt -u nullglob
   ((${#files[@]})) || return 0
   printf '%s\n' "${files[@]##*/}" | sort -t_ -k1,1n -k2
+}
+
+# moves_rows FILE: whether its Up part copies rows from a table (INSERT or
+# REPLACE ... SELECT, CREATE TABLE ... AS SELECT) or renames one. The Down part
+# doesn't count: no upgrade runs it.
+moves_rows() {
+  awk '
+    /^-- \+goose Down/ { exit }
+    { sub(/--.*/, ""); sql = sql " " tolower($0) }
+    END {
+      gsub(/[ \t\r]+/, " ", sql)
+      n = split(sql, stmts, ";")
+      for (i = 1; i <= n; i++) {
+        s = stmts[i]
+        if (s ~ /^ ?(with .*)?(insert|replace) .*[ )(]select[ *(]/) exit 0
+        if (s ~ /^ ?create (temp |temporary )?table .* as ?[( ](select|with)[ *(]/) exit 0
+        if (s ~ /^ ?alter table .* rename to /) exit 0
+      }
+      exit 1
+    }' "$1"
+}
+
+# upgrade_tested DIR N: whether a test under DIR/.. starts from migration N.
+# A call commented out doesn't count.
+upgrade_tested() {
+  grep -rqE --include='*_test.go' "^([^/]|/[^/])*[mM]igrationsUpTo\([A-Za-z_]+, *$2\)" "$1/.."
 }
 
 # check DIR: prints each problem, one a line; returns 1 if there were any.
@@ -50,6 +83,11 @@ check() {
     elif [[ -n "${lastnum}" ]] && ((num != lastnum + 1)); then
       printf '%s: %s follows %s.sql: %05d is missing: take the next free number, or merge the pull request that has it first\n' \
         "${dir}" "${f}" "${last}" $((lastnum + 1))
+      bad=1
+    fi
+    if ((num > 1)) && moves_rows "${dir}/${f}" && ! upgrade_tested "${dir}" $((num - 1)); then
+      printf '%s/%s: moves rows, but no test upgrades a database that has some: add one that starts from migrationsUpTo(t, %d), puts rows in each table moved, and finds them all after the upgrade\n' \
+        "${dir}" "${f}" $((num - 1))
       bad=1
     fi
     seen[${num}]="${base}"
@@ -87,6 +125,6 @@ for d in "${dirs[@]}"; do
   [[ -z "${out}" ]] || echo "${out//"${root}/"/}" >&2
 done
 ((failed == 0)) || {
-  echo "migrations.sh: take the next free number just before merging; see CONTRIBUTING.md" >&2
+  echo "migrations.sh: see CONTRIBUTING.md, Database migrations; take the next free number just before merging" >&2
   exit 1
 }

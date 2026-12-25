@@ -44,6 +44,11 @@ type IssueShare struct {
 	CreatedAt     time.Time
 }
 
+// Purged reports whether retention took the share's text: every share has a
+// title until then. All that is left to do is to close off its issue, even
+// if the ticket is still there, as state.db is purged first.
+func (s *IssueShare) Purged() bool { return s.Title == "" }
+
 type issueShareRow struct {
 	bun.BaseModel `bun:"table:issue_shares"`
 
@@ -78,7 +83,8 @@ type IssueShares struct {
 }
 
 // Put stores s over the ticket's earlier one, if it had one. A zero
-// CreatedAt is set to now.
+// CreatedAt is set to now. A purged ticket's is stored without its text: a
+// pass that was publishing it when the purge came may still have that.
 func (i *IssueShares) Put(ctx context.Context, s *IssueShare) error {
 	if s.CreatedAt.IsZero() {
 		s.CreatedAt = i.clock.Now()
@@ -94,7 +100,10 @@ func (i *IssueShares) Put(ctx context.Context, s *IssueShare) error {
 			Set("title = EXCLUDED.title, body = EXCLUDED.body, issue_state = EXCLUDED.issue_state").
 			Set("comment_id = EXCLUDED.comment_id, note = EXCLUDED.note, withheld = EXCLUDED.withheld").
 			Set("problem = EXCLUDED.problem, told_assignees = EXCLUDED.told_assignees, created_at = EXCLUDED.created_at").Exec(ctx)
-		return err
+		if err != nil {
+			return err
+		}
+		return execRaw(ctx, tx, blankShares+" AND ticket_id = ?", row.TicketID)
 	})
 	if err != nil {
 		return fmt.Errorf("state: storing ticket %s's issue: %w", s.Ticket, err)
@@ -136,6 +145,17 @@ func (i *IssueShares) Delete(ctx context.Context, ticket ident.TicketID) error {
 	})
 	if err != nil {
 		return fmt.Errorf("state: forgetting ticket %s's issue: %w", ticket, err)
+	}
+	return nil
+}
+
+// DeletePurged forgets those of purged tickets.
+func (i *IssueShares) DeletePurged(ctx context.Context) error {
+	err := i.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		return execRaw(ctx, tx, "DELETE FROM issue_shares WHERE ticket_id IN retired_tickets")
+	})
+	if err != nil {
+		return fmt.Errorf("state: forgetting purged tickets' issues: %w", err)
 	}
 	return nil
 }

@@ -59,6 +59,8 @@ type Store interface {
 	Find(ctx context.Context, ticket ident.TicketID) (*state.IssueShare, error)
 	List(ctx context.Context) ([]*state.IssueShare, error)
 	Delete(ctx context.Context, ticket ident.TicketID) error
+	// DeletePurged deletes those of tickets that retention purged.
+	DeletePurged(ctx context.Context) error
 }
 
 // Tickets is what sharing uses of the ticketing system.

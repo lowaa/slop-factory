@@ -880,10 +880,18 @@ there once Slop Voice has speech and turn detection.
 - What you say is sent when you have finished, not when you pause to think. The
   same rules apply: doubts are asked about, and what you say while the agent
   works waits, unless it goes on from [what you just said](#going-on-after-a-pause).
+- **What may not have been you isn't sent.** It is shown with **Send** and
+  **Dismiss**, and the microphone stays on. That is a word or scrap too short
+  to be sure of ("Start" may have been "Stop"), a phrase that speech recognition
+  makes up from faint noise ("Thank you"), and talk that is much quieter than
+  yours, such as a video's. "Yes", "no" and "stop" still work on their own.
+  The first voice it hears is taken for yours, so start talking before the
+  video does. If you have moved away and are held back, **Send** teaches it.
 - **Talk over a reply** to silence it. The rest of it isn't read, and the agent
   works on. **Interrupting a reply by talking** sets how readily that happens:
   *Low* if noise, or the reply itself, sets it off; *High* if you have to raise
-  your voice; *Off* to use **Stop speaking** alone.
+  your voice; *Off* to use **Stop speaking** alone. *Low* also holds back more of
+  what is quieter than you.
 - **Mute** turns the microphone off and drops an unfinished sentence. Replies are
   still read aloud.
 - **It ends** with **End hands-free**, when you leave the page or switch to

@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 
 	"github.com/lowaa/slop-factory/harness/transcript"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/sqlitex"
 )
 
@@ -81,49 +83,26 @@ func (b *batch) retire(ctx context.Context, q sqlitex.Q) error {
 	return err
 }
 
-func (b *batch) removeState(ctx context.Context, q sqlitex.Q, dir string) error {
-	if err := b.retire(ctx, q); err != nil {
+func (b *batch) removeState(ctx context.Context, q sqlitex.Q, dir string, noShareSync bool) error {
+	if _, err := q.NewRaw("INSERT OR IGNORE INTO retired_files SELECT value FROM json_each(?)", ids(b.Objects)).Exec(ctx); err != nil {
 		return err
 	}
-	if err := statements(ctx, q,
-		"CREATE TEMP TABLE workers AS SELECT id FROM agents WHERE ticket_id IN targets",
-		"CREATE TEMP TABLE mail AS SELECT id FROM messages WHERE recipient IN workers OR sender IN workers",
-		"CREATE TEMP TABLE decisions AS SELECT request_id FROM decision_receipts WHERE ticket_id IN targets OR agent_id IN workers",
-	); err != nil {
+	p := &state.TicketPurge{EventsThrough: b.EventEnd, EventsAt: b.EventAt, NoShareSync: noShareSync}
+	for _, t := range b.Tickets {
+		p.Tickets = append(p.Tickets, ident.TicketID(t.ID))
+	}
+	files, err := state.PurgeTickets(ctx, q, p)
+	if err != nil {
 		return err
 	}
-	var rows []struct{ Path, AgentID string }
-	if err := q.NewRaw("SELECT path,agent_id FROM transcripts WHERE agent_id IN workers").Scan(ctx, &rows); err != nil {
-		return err
-	}
-	for _, r := range rows {
-		if !transcript.ValidID(r.AgentID) || r.Path != filepath.Join(dir, r.AgentID+".jsonl") {
+	for _, f := range files {
+		id := string(f.AgentID)
+		if !transcript.ValidID(id) || f.Path != filepath.Join(dir, id+".jsonl") {
 			return errors.New("retention: unexpected archive path")
 		}
-		b.Archives = append(b.Archives, r.AgentID)
+		b.Archives = append(b.Archives, id)
 	}
-	if _, err := q.NewRaw(`CREATE TEMP TABLE log_entries AS SELECT seq FROM events
-  WHERE ticket_id IN targets OR agent_id IN workers OR (ticket_id='' AND agent_id='' AND seq<=? AND at<=?)`, b.EventEnd, b.EventAt).Exec(ctx); err != nil {
-		return err
-	}
-	if err := statements(ctx, q,
-		"INSERT INTO retired_agents SELECT id FROM workers",
-		"INSERT INTO retired_requests SELECT request_id FROM decisions",
-		"INSERT INTO retired_requests SELECT request_id FROM message_receipts WHERE message_id IN mail",
-		`INSERT INTO events_pruned(id,through_seq)
- SELECT 1,max(seq) FROM log_entries HAVING count(*)>0
- ON CONFLICT(id) DO UPDATE SET through_seq=max(through_seq,excluded.through_seq)`,
-		"DELETE FROM events WHERE seq IN log_entries",
-		"DELETE FROM messages WHERE id IN mail",
-		"DELETE FROM decision_receipts WHERE request_id IN decisions",
-		"DELETE FROM transcripts WHERE agent_id IN workers",
-		"DELETE FROM merge_grants WHERE ticket_id IN targets",
-		"DELETE FROM reviews WHERE ticket_id IN targets",
-		"DELETE FROM agents WHERE id IN workers",
-	); err != nil {
-		return err
-	}
-	_, err := q.NewRaw("INSERT INTO settings(key,value,updated_at) VALUES('retention.pending',?,0)", encoded(b)).Exec(ctx)
+	_, err = q.NewRaw("INSERT INTO settings(key,value,updated_at) VALUES('retention.pending',?,0)", encoded(b)).Exec(ctx)
 	return err
 }
 

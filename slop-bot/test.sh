@@ -3,8 +3,6 @@
 # `go test`, e.g. `./test.sh -run TestScheduler ./internal/agents`.
 # It builds in the repo's go.work, as the repo's other apps do: sibling
 # modules resolve there, not through tagged releases.
-# The race detector sleeps a second at every process exit by default; the
-# suite re-runs its own test binary as fake agents and hooks, so each pays it.
 # CI runs the suite once, in quality.sh straight after this: the same -race
 # run, with coverage on; SKIP_GO_TESTS=1 leaves test.sh its lint.
 set -euo pipefail
@@ -13,7 +11,11 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "${here}"
 # shellcheck source=SCRIPTDIR/../dev-tools/test_lib.sh
 . ../dev-tools/test_lib.sh
-test_go "${here}" gorace=atexit_sleep_ms=0 skip=SKIP_GO_TESTS -- "$@"
+# race_env.sh sets GORACE and the SQLite -race=false GOFLAGS; the suite's
+# tests build slop-tickets themselves, so export it before the Go suite.
+# shellcheck source=SCRIPTDIR/race_env.sh
+. ./race_env.sh
+test_go "${here}" skip=SKIP_GO_TESTS -- "$@"
 
 # dev.sh's specs.
 command -v shellspec > /dev/null || {

@@ -36,6 +36,22 @@ func TestPeriodicRunsAtStartThenEveryPeriodUntilStopped(t *testing.T) {
 	assert.Empty(t, runs, "stopped")
 }
 
+func TestPeriodicSaysWhenItsFirstRunIsOver(t *testing.T) {
+	t.Parallel()
+	release := make(chan struct{})
+	p := &Periodic{N: "sweep", Every: time.Hour, Clock: clock.NewFake(time.Now()), Logger: slog.New(slog.DiscardHandler),
+		Run: func(context.Context) error { <-release; return errors.New("a failed run is over too") }}
+	require.NoError(t, p.Start(context.Background()))
+	select {
+	case <-p.FirstRun():
+		assert.Fail(t, "the first run is still going")
+	default:
+	}
+	close(release)
+	<-p.FirstRun()
+	require.NoError(t, p.Stop(context.Background()))
+}
+
 // Stop cancels a run in progress, and returns once it has ended: a sweep
 // mustn't carry on into the stores the daemon closes next.
 func TestPeriodicStopCancelsARunInProgress(t *testing.T) {

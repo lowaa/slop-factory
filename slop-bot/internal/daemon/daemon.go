@@ -168,6 +168,8 @@ type Daemon struct {
 	// leadSweeps serialises lead sweeps: two at once could let the older
 	// snapshot's text overwrite the newer sweep's coalesced notice.
 	leadSweeps sync.Mutex
+	// leadSweeper runs them; nil with no team workflow.
+	leadSweeper *lifecycle.Periodic
 }
 
 // New checks the daemon's options; nothing opens or starts until Run.
