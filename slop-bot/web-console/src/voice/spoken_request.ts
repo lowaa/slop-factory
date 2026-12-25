@@ -12,6 +12,8 @@ export interface Words {
   turn?: string;
   // What it was said in answer to, or asks about.
   request?: SpokenRequest;
+  // The question it reads out, by its identity.
+  question?: string;
   // It came while the user was talking.
   heldUp?: boolean;
   // The user asked for just this, so quiet hours don't keep it back.

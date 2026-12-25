@@ -294,7 +294,7 @@ describe("keeping chats apart", () => {
     await b.settle();
     await b.written("Run the tests.");
     expect(b.chat.sent).toEqual([]);
-    expect(b.announced.at(-1)).toBe("You said that to Review component. Send it there?");
+    expect(b.announced.at(-1)).toBe("You said: Run the tests. That was to Review component. Send it there?");
     await b.say("Yes.");
     expect(b.chat.sent).toMatchObject([{ chat: "7", text: "Run the tests." }]);
   });

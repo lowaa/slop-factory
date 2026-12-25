@@ -6,7 +6,7 @@ import Button from "@slop-factory/ui/button";
 import { ticketDetail } from "../queries";
 import { ticketReferences, type Reference } from "./ticket_references";
 import type { Question } from "./outbox";
-import { hint } from "./questions";
+import { howToAnswer } from "./questions";
 
 function Ticket({ id, named }: Reference) {
   const { data, error } = useQuery(ticketDetail(id));
@@ -67,8 +67,8 @@ const actions: Record<Question["why"], string> = {
 
 // Give it a key of the question's own and why it is asked, so that each asking
 // has the focus.
-export function VoiceQuestion({ question, revise, answer, forget }: {
-  question: Question; revise: (text: string) => void; answer: (text: string) => void; forget: () => void;
+export function VoiceQuestion({ question, revise, answer, forget, handsFree = false }: {
+  question: Question; revise: (text: string) => void; answer: (text: string) => void; forget: () => void; handsFree?: boolean;
 }) {
   const { why, doubts, chat, text } = question;
   const heading = useRef<HTMLHeadingElement>(null);
@@ -86,7 +86,7 @@ export function VoiceQuestion({ question, revise, answer, forget }: {
       <textarea aria-label={`Message to ${chat.title}`} rows={2} value={text} readOnly={why === "unknown"}
         onChange={event => revise(event.target.value)} />
       <TicketsNamed text={text} />
-      {question.aloud && <p className="voice-hint">Or hold the button. {hint(question)}</p>}
+      {question.aloud && <p className="voice-hint">{howToAnswer(question, handsFree)}</p>}
       <div className="voice-actions">
         <Button onClick={forget}>Discard</Button>
         <Button type="submit" variant="primary" disabled={!text.trim()}>{actions[why]}</Button>

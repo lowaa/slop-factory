@@ -12,12 +12,11 @@ type Open = Question | CommandQuestion;
 
 const isCommand = (open: Open): open is CommandQuestion => "ask" in open;
 
-const longestQuote = 80;
-
-async function aboutSending({ why, text, doubts, chat }: Question, lookup: Lookup) {
-  if (why === "moved") return `You said that to ${clip(chat.title)}. Send it there?`;
-  const whole = Array.from(text).length <= longestQuote;
-  const quoted = whole ? `You said: ${clip(text.replace(/[.!?]+$/, ""), longestQuote)}.` : `Your message says ${clip(doubts.map(({ words }) => words).join(", "))}.`;
+// The whole of what would be sent is read out, however long, as a "yes" sends
+// it: the user has to know what they agree to.
+async function aboutSending({ why, text, chat }: Question, lookup: Lookup) {
+  const quoted = `You said: ${text.trim().replace(/[.!?]+$/, "")}.`;
+  if (why === "moved") return `${quoted} That was to ${clip(chat.title)}. Send it there?`;
   // One title at most. The screen has them all.
   const [reference] = ticketReferences(text);
   const line = reference ? ticketLine(reference.id, await lookup(reference.id)) : "";
@@ -54,6 +53,12 @@ export function askAloud(open: Open, lookup: Lookup): Promise<string> {
 export function askAgain(open: Open) {
   const choosing = isCommand(open) && (open.ask.kind === "which" || open.ask.kind === "near");
   return "I didn’t catch that. " + (choosing ? "Which conversation?" : "Is it right?");
+}
+
+// How to answer by voice. Hands-free, the microphone listens for it once the
+// question has been read.
+export function howToAnswer(open: Open, handsFree: boolean): string {
+  return (handsFree ? "Or answer aloud. " : "Or hold the button. ") + hint(open);
 }
 
 // What can be said in answer.

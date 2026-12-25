@@ -129,13 +129,17 @@ function Open({ desk, id, state }: { desk: VoiceDesk; id: string; state: DeskSta
   );
 }
 
-// Hands-free, a question is answered on screen, so nothing says what to say.
+// Muted, a question is answered on screen, so nothing says what to say.
 function Asked({ desk, state: { command, question, hands } }: { desk: VoiceDesk; state: DeskState }) {
-  if (command) return <CommandCard key={"command" + command.key} question={hands ? { ...command, aloud: false } : command} board={desk.switchboard} unlock={() => desk.unlock()} />;
+  const handsFree = !!hands;
+  if (command) {
+    return <CommandCard key={"command" + command.key} question={hands?.muted ? { ...command, aloud: false } : command} board={desk.switchboard}
+      unlock={() => desk.unlock()} handsFree={handsFree} />;
+  }
   if (!question) return null;
   return (
-    <VoiceQuestion key={question.key + question.why} question={hands ? { ...question, aloud: false } : question} revise={text => desk.revise(question.key, text)}
-      answer={text => desk.answer(question.key, text)} forget={() => desk.forget(question.key)} />
+    <VoiceQuestion key={question.key + question.why} question={hands?.muted ? { ...question, aloud: false } : question} revise={text => desk.revise(question.key, text)}
+      answer={text => desk.answer(question.key, text)} forget={() => desk.forget(question.key)} handsFree={handsFree} />
   );
 }
 
@@ -308,9 +312,10 @@ function Level({ desk }: { desk: VoiceDesk }) {
   return <LevelMeter label="Microphone level" level={useSyncExternalStore(desk.level.subscribe, desk.level.snapshot)} />;
 }
 
-function doingHandsFree({ hands, speaking, reading, personal, transcribing, sending, seeking, chat }: DeskState) {
+function doingHandsFree({ hands, speaking, reading, personal, transcribing, sending, seeking, chat, command, question }: DeskState) {
   if (hands!.hearing) return "Hearing you";
   if (speaking) return personal.settings.sensitivity === "off" ? `${reading ? "Reading the reply aloud" : "Speaking"}. You can’t be heard until it ends.` : `Listening. Talk to interrupt${reading ? " the reply" : ""}.`;
+  if (command ?? question) return "Listening for your answer";
   if (transcribing) return "Listening. Writing down what you said…";
   if (seeking) return "Listening. Looking for the conversation…";
   if (sending) return "Listening. Sending…";
@@ -323,9 +328,11 @@ function doingMuted({ speaking, reading }: DeskState) {
 }
 
 // What the page is busy with, the most pressing first.
-function busy({ transcribing, command, question, doubtfulCancel, seeking, sending }: DeskState) {
+function busy({ transcribing, command, question, doubtfulCancel, seeking, sending, hands, speaking }: DeskState) {
   if (transcribing) return "Writing down what you said…";
-  if (command ?? question ?? doubtfulCancel) return "Waiting for your answer. The microphone is off.";
+  const open = command ?? question;
+  if (open?.aloud && hands && !hands.muted && speaking) return "Asking. Answer once the question has been read.";
+  if (open ?? doubtfulCancel) return "Waiting for your answer. The microphone is off.";
   if (seeking) return "Looking for the conversation…";
   return sending ? "Sending…" : undefined;
 }

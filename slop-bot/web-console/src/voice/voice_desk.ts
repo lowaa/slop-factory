@@ -3,6 +3,7 @@ import {
   Backoff, keepScreenOn, lostTone, microphoneHelp, microphoneProblem, onReturn, Redialer, StreamError, Talk, UsualLevel, VoiceSession,
   type Doubt, type Listening, type MicrophoneOptions, type Mode, type Player, type ReadinessWatch, type Sensitivity, type SessionEvents, type SpeechClass, type TalkState, type VoiceTransport,
 } from "@slop-factory/voice";
+import { AnswerWindow } from "./answer_window";
 import { Held, strayIn, type HeldWords, type Stray } from "./held";
 import { Outbox, type ChatName, type Delivery, type Question, type Utterance } from "./outbox";
 import { impersonal, Personal, type PersonalState } from "./personal";
@@ -19,7 +20,7 @@ import { Switchboard, type CommandQuestion } from "./switchboard";
 import { TurnTimes } from "./turn_times";
 import { Unconfirmed, type Sending } from "./unconfirmed";
 import { VoiceChatError, type ChatState, type FollowEvent, type VoiceChat, type VoiceMessage } from "./voice_chat";
-import { arrival, type TicketTitle } from "./wording";
+import { arrival, inParts, type TicketTitle } from "./wording";
 
 type Speaker = Player & { unlock(): Promise<void>; close(): Promise<void> };
 
@@ -192,6 +193,13 @@ const identity = ({ command, question }: Pick<DeskState, "command" | "question">
 const unread = "Couldn’t read the reply aloud. It’s on screen.";
 const full = "Slop Voice is in use as much as it allows. This page keeps trying.";
 
+// Hands-free, what may not have been the user doesn't answer a question.
+const notAnAnswer: Record<Stray, string> = {
+  distant: "That was much quieter than you usually are, so it didn’t answer the question. Say it again, or answer on screen.",
+  brief: "That was too short to be sure of, so it didn’t answer the question. Say it again, or answer on screen.",
+  made_up: "That didn’t sound like an answer, so nothing was done. Say it again, or answer on screen.",
+};
+
 // closed is what keeps even a working voice from a chat.
 export function closed({ chat, following }: Pick<DeskState, "chat" | "following">) {
   if (chat?.archived) return "archived";
@@ -254,6 +262,8 @@ export class VoiceDesk {
   // The question last read aloud, and the one that was answered unclearly.
   private asked?: string;
   private unclear?: string;
+  // Hands-free, when what is heard answers the question that is open.
+  private readonly window = new AnswerWindow();
   // The page shows something else than the chat, such as the list of them.
   private away = false;
 
@@ -408,6 +418,7 @@ export class VoiceDesk {
     this.stopSpeaking();
     this.request = undefined;
     this.held.clear();
+    this.window.close();
     this.milestoneAt = -Infinity;
     this.state.set({ ...rest, chat: undefined, messages: [], held: [], told: [], following: "connecting", cutOff: false, unspoken: [], unsure: false,
       draft: this.draftOf(id) ?? (draft === undefined ? undefined : "") });
@@ -555,9 +566,11 @@ export class VoiceDesk {
   }
 
   // tune has a hands-free microphone open only while what it hears is wanted.
-  // A question is answered on screen, but may come while the user is already
-  // saying the next thing: they get to finish it, and to go on until they hear
-  // what is asked of what they said.
+  // A question may come while the user is already saying the next thing: they
+  // get to finish it, and to go on until they hear what is asked of what they
+  // said. Then it is off until the question has been heard, when it listens
+  // for the answer, if it can be given aloud, whenever the page is silent: a
+  // "yes" in whatever it says mustn't answer either.
   private tune() {
     const { hands } = this.state.snapshot();
     if (!hands) return;
@@ -574,14 +587,24 @@ export class VoiceDesk {
   }
 
   private listens({ muted, hearing }: NonNullable<DeskState["hands"]>) {
-    const { chat, command, question, doubtfulCancel, personal } = this.state.snapshot();
+    const { chat, command, question, doubtfulCancel, personal, speaking } = this.state.snapshot();
     if (!chat || deaf(personal.services) || this.away || muted) return false;
     if (hearing) return true;
-    return !command && !doubtfulCancel && (!question || !!this.request?.asking);
+    if (doubtfulCancel) return false;
+    const open = command ?? question;
+    if (!open || (!command && this.request?.asking)) return true;
+    return open.aloud && !speaking && this.window.answers(identity({ command, question }));
   }
 
   private startHearing(call: Call, utterance: number) {
     const said: Said = { ...this.facing(), recent: performance.now() - this.turnChanged < NOTICED_WITHIN_MS };
+    const asked = identity(this.state.snapshot());
+    // An answer is nothing more of what the user asked, and so no part of it.
+    if (!this.state.snapshot().speaking && this.window.answers(asked)) {
+      call.hearing = { ...said, answers: asked, utterance };
+      this.update({ hands: { ...this.state.snapshot().hands!, hearing: true }, notice: undefined, announcement: undefined });
+      return;
+    }
     this.request ??= new SpokenRequest(said.chat);
     call.hearing = { ...said, request: this.request, utterance };
     this.update({ hands: { ...this.state.snapshot().hands!, hearing: true }, notice: undefined, announcement: undefined });
@@ -857,11 +880,23 @@ export class VoiceDesk {
     if (!chat || id === this.asked) return;
     this.asked = id;
     const request = command ? undefined : this.requestAskedOf();
-    if (!open?.aloud) return;
+    if (!open?.aloud || !id) return;
+    this.window.reads(id);
     const text = await askAloud(open, this.parts.ticket);
+    if (this.asked !== id) return;
     // Whoever is answering has read it.
     const answering = this.talk.state !== "off" && this.talking?.answers === id;
-    if (this.asked === id && !answering && this.state.snapshot().voice === "open") this.speak({ text, source: "announcement", request });
+    this.readOut(id, { text, source: "announcement", request }, !answering && this.state.snapshot().voice === "open");
+  }
+
+  // readOut says a question, if it is to be, and listens for its answer once
+  // it has been heard. A long one is said in parts, as Slop Voice would cut it
+  // short, and its end is what is asked.
+  private readOut(id: string, words: Words, aloud = true) {
+    const parts = inParts(words.text);
+    this.window.reads(id, parts.length);
+    if (!aloud || !parts.every(text => this.speak({ ...words, text, question: id }))) this.window.unread(id);
+    this.tune();
   }
 
   // requestAskedOf is what a new question is about. The user may go on with it
@@ -1047,24 +1082,26 @@ export class VoiceDesk {
   }
 
   // speak waits for the user to finish talking. Hands-free, the player does.
-  private speak(words: Words) {
+  // It reports whether the words are being said now.
+  private speak(words: Words): boolean {
     const { request, source } = words;
     if (request && request === this.request && source !== "announcement" && (request.unfinished || this.outbox.has(request))) request.hold(words);
     else if (this.state.snapshot().personal.quiet && !words.wanted) this.times.silent(words.turn);
-    else if (this.talk.state === "off" || this.state.snapshot().hands) this.say(words);
+    else if (this.talk.state === "off" || this.state.snapshot().hands) return this.say(words);
     else this.unsaid.push({ ...words, heldUp: true });
+    return false;
   }
 
   private sayUnsaid() {
     for (const words of this.unsaid.splice(0)) this.say(words);
   }
 
-  private say(words: Words) {
+  private say(words: Words): boolean {
     const { text, source, message, late, moreDetail } = words;
     if (this.state.snapshot().voice !== "open") {
       this.times.silent(words.turn);
       if (source === "reply") this.leaveUnspoken(message, unread);
-      return;
+      return false;
     }
     const { playing, session } = this.call!;
     const { voice, how } = this.personal.speech();
@@ -1074,6 +1111,7 @@ export class VoiceDesk {
     const { told, unspoken } = this.state.snapshot();
     if (message) this.update({ told: [...told.filter(one => one !== message), message], unspoken: unspoken.filter(one => one !== message) });
     this.speaking();
+    return true;
   }
 
   // One at a time, as each is out of date by the next.
@@ -1094,7 +1132,9 @@ export class VoiceDesk {
     // Until it is prepared, progress may well turn out to be nothing to say.
     const sources = [...this.call?.playing.values() ?? []].flatMap(({ words, prepared }) =>
       words.source === "progress" && (!prepared || prepared === "none") ? [] : [words.source]);
+    const was = this.state.snapshot().speaking;
     this.update({ speaking: sources.length > 0, reading: sources.includes("reply") });
+    if (was !== sources.length > 0) this.tune();
   }
 
   private dial(reason: "first" | "recovery", mode: Mode = "push_to_talk"): Call {
@@ -1217,7 +1257,12 @@ export class VoiceDesk {
     const words = text.trim();
     const prompt = { chat: said.chat, text: words, doubts, spoken: { input: call.mode === "hands_free" ? call.mode : "push_to_talk", at: spokenAt } as const };
     if (said.answers) {
-      this.answered(said.answers, { text: words, doubts });
+      const handsFree = call.mode === "hands_free";
+      // An open microphone takes a cough for speech now and then.
+      if (handsFree && !words) return;
+      const stray = handsFree ? this.strayed(call, doubts, levelDb) ?? strayIn(doubts) : undefined;
+      if (stray) this.update({ notice: notAnAnswer[stray] });
+      else this.answered(said.answers, { text: words, doubts });
       return;
     }
     const stray = call.mode === "hands_free" && words ? this.strayed(call, doubts, levelDb) : undefined;
@@ -1290,7 +1335,7 @@ export class VoiceDesk {
     this.unclear = id;
     const open = (command ?? question)!;
     this.update({ notice: (text ? `That sounded like “${text}”. ` : "No words were heard. ") + hint(open) });
-    if (again) this.speak({ text: askAgain(open), source: "announcement" });
+    if (again) this.readOut(id, { text: askAgain(open), source: "announcement" });
   }
 
   // decide takes an answer about something to send, if it was one.
@@ -1344,6 +1389,7 @@ export class VoiceDesk {
     this.speaking();
     // Not heard, it won't be any more either.
     if (words && words.source !== "progress") this.answeredAloud(words);
+    if (words?.question) this.window.read(words.question, this.call!.speaker.lagMs, () => this.tune());
     if (reason !== "failed") return;
     this.lookAgain();
     // The page's own words are on screen as it is.
