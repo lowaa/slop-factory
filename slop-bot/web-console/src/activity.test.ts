@@ -51,6 +51,28 @@ it("coalesces busy batches, resumes the stream independently and replaces an exp
   expect(follow).toHaveBeenCalledTimes(3);
 });
 
+it("coalesces batches spread across the refresh window into one refresh", async () => {
+  vi.useFakeTimers();
+  const cache = createCache();
+  cache.setQueryData(dashboard.queryKey, snapshot(1n));
+  const invalidate = vi.spyOn(cache, "invalidateQueries");
+  vi.spyOn(client, "followActivity").mockImplementation(async function* (_, options) {
+    yield checkpoint(1n);
+    await new Promise<void>(resolve => { setTimeout(resolve, 100); });
+    yield checkpoint(2n);
+    await new Promise<void>(resolve => { setTimeout(resolve, 100); });
+    yield checkpoint(3n);
+    await new Promise(resolve => options?.signal?.addEventListener("abort", resolve, { once: true }));
+  });
+  const stop = followWork(cache, () => {});
+  try {
+    await vi.advanceTimersByTimeAsync(300);
+    expect(invalidate).toHaveBeenCalledExactlyOnceWith({ queryKey: workKey }, { cancelRefetch: false });
+  } finally {
+    stop();
+  }
+});
+
 it("refreshes on idle checkpoints, watchdog expiry and foreground return, and cancels on unmount", async () => {
   vi.useFakeTimers();
   const cache = createCache();

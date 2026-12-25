@@ -14,9 +14,10 @@ async function refreshWorkspace(cache: QueryClient) {
 // include events the follower hasn't delivered yet.
 export function followWork(cache: QueryClient, live: (connected: boolean) => void) {
   let after = cache.getQueryData(dashboard.queryKey)?.cursor;
-  let frame: number | undefined;
+  let refresh: ReturnType<typeof setTimeout> | undefined;
   let liveState: boolean | undefined;
   let started = false;
+  let stopped = false;
 
   function report(connected: boolean) {
     if (liveState === connected) return;
@@ -25,12 +26,12 @@ export function followWork(cache: QueryClient, live: (connected: boolean) => voi
   }
 
   function invalidate() {
-    if (frame !== undefined) return;
-    // Coalesce bursts from a busy stream to one refresh per frame.
-    frame = requestAnimationFrame(() => {
-      frame = undefined;
+    if (refresh !== undefined || stopped) return;
+    // Coalesce bursts from a busy stream to one refresh at a time.
+    refresh = setTimeout(() => {
+      refresh = undefined;
       void cache.invalidateQueries({ queryKey: workKey }, { cancelRefetch: false });
-    });
+    }, 250);
   }
 
   async function read(signal: AbortSignal, heard: Heard) {
@@ -74,8 +75,9 @@ export function followWork(cache: QueryClient, live: (connected: boolean) => voi
   });
   const stop = link.watch();
   return () => {
+    stopped = true;
     stop();
-    if (frame !== undefined) cancelAnimationFrame(frame);
-    frame = undefined;
+    clearTimeout(refresh);
+    refresh = undefined;
   };
 }
