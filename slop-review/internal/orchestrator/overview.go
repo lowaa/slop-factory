@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/lowaa/go-server-kit/fsx"
 	"github.com/lowaa/slop-factory/slop-review/internal/chunk"
 	"github.com/lowaa/slop-factory/slop-review/internal/gitctx"
 	"github.com/lowaa/slop-factory/slop-review/internal/persona"
@@ -146,27 +147,10 @@ func (o *Orchestrator) storeOverview(fullScope *gitctx.Scope, p *persona.Persona
 		err = os.MkdirAll(filepath.Dir(path), 0o700)
 	}
 	if err == nil {
-		// Renamed into place: a concurrent run must never read half a file.
-		var tmp *os.File
-		if tmp, err = os.CreateTemp(filepath.Dir(path), "overview-*.tmp"); err == nil {
-			_, err = tmp.Write(data)
-			err = joinErr(err, tmp.Close())
-			if err == nil {
-				err = os.Rename(tmp.Name(), path)
-			}
-			if err != nil {
-				_ = os.Remove(tmp.Name())
-			}
-		}
+		// Replaced atomically: a concurrent run must never read half a file.
+		err = fsx.WriteFileAtomic(path, data, 0o600)
 	}
 	if err != nil {
 		o.logger.Warn("could not cache overview", "persona", p.Name, "err", err)
 	}
-}
-
-func joinErr(a, b error) error {
-	if a != nil {
-		return a
-	}
-	return b
 }

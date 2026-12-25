@@ -121,6 +121,13 @@ func TestRun_OverviewCacheDirIsPrivate(t *testing.T) {
 	info, err := os.Stat(cache)
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o700), info.Mode().Perm())
+
+	entries, err := os.ReadDir(cache)
+	require.NoError(t, err)
+	require.Len(t, entries, 1, "the overview is saved without leaving a temp file behind")
+	fileInfo, err := entries[0].Info()
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o600), fileInfo.Mode().Perm(), "the cached overview is the user's alone")
 }
 
 func TestRun_ExplicitOverviewPersonaAlwaysRuns(t *testing.T) {
