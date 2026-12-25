@@ -44,7 +44,7 @@ it("keeps a lost response retry tied to its submission until explicitly discarde
   }
 });
 
-it("reads a lost response the shared way and does not keep the request ID for a non-repeatable command", async () => {
+it("reads a lost response the shared way and keeps the request ID for the next save", async () => {
   const cache = createCache();
   const requests: string[] = [];
   async function run(_: { title: string }, key: string) {
@@ -63,7 +63,8 @@ it("reads a lost response the shared way and does not keep the request ID for a 
   await act(async () => { click("Save"); });
   expect(screen.getByRole("alert").textContent).toBe("Outcome unknown. Check the current state before submitting again.");
   expect(requests[0]).toMatch(/^[0-9a-f]{32}$/);
+  expect(screen.queryByRole("button", { name: "Retry submission" })).toBeNull();
   await act(async () => { click("Save"); });
   expect(requests).toHaveLength(2);
-  expect(requests[1]).not.toBe(requests[0]);
+  expect(requests[1]).toBe(requests[0]);
 });

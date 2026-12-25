@@ -73,7 +73,7 @@ function Editor<T>({ name, revision, initial, children, submit, run, repeatable,
     try {
       const problem = await submitCommand(id => run(draft.value, id), requestId, !!repeatable);
       if (!problem) clear();
-      else save({ ...draft, pending: false, unconfirmed: problem.blocked, requestId: problem.retry ? requestId : undefined, error: problem.text });
+      else save({ ...draft, pending: false, unconfirmed: problem.blocked, requestId: problem.keep ? requestId : undefined, error: problem.text });
     } finally {
       await cache.invalidateQueries({ queryKey: workKey });
     }

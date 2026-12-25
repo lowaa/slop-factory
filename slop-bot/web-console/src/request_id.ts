@@ -10,8 +10,11 @@ export function newRequestId() {
 export interface Failure {
   // The text the user sees.
   text: string;
-  // Send the same request ID again: the daemon may have applied it, and only
-  // the same ID can check or finish it.
+  // Send the same request ID on the next attempt: the daemon may have applied
+  // it, and only the same ID can check or finish it. True for every unknown
+  // outcome, repeatable or not.
+  keep: boolean;
+  // Offer to retry this same request now; only a repeatable command does.
   retry: boolean;
   // The daemon may already hold this submission: block another until the user
   // has checked and discarded.
@@ -40,16 +43,17 @@ const refused: Partial<Record<Code, string>> = {
 export function failure(cause: unknown, repeatable: boolean): Failure {
   const { code, rawMessage } = ConnectError.from(cause);
   if (code === Code.AlreadyExists) {
-    return { text: rawMessage || "The daemon may already have this. Check before submitting again.", retry: false, blocked: true };
+    return { text: rawMessage || "The daemon may already have this. Check before submitting again.", keep: false, retry: false, blocked: true };
   }
   if (unknownOutcome.has(code)) {
     return {
       text: repeatable ? "Outcome unknown. Retry the same request to check." : "Outcome unknown. Check the current state before submitting again.",
+      keep: true,
       retry: repeatable,
       blocked: false,
     };
   }
-  return { text: rawMessage || refused[code] || "Request refused. Check the current state and try again.", retry: false, blocked: false };
+  return { text: rawMessage || refused[code] || "Request refused. Check the current state and try again.", keep: false, retry: false, blocked: false };
 }
 
 // The one submission path for a command, shared by every form and the
