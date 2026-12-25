@@ -62,6 +62,11 @@ hold_seconds = 90
 		Default: queue.Need{CPUs: 2, MemGB: 3}, Dir: "/d", Log: "/l",
 	}, s)
 
+	env["XDG_CONFIG_HOME"] = "relative"
+	s, err = settings.Load(m)
+	require.NoError(t, err)
+	assert.Equal(t, 30.5, s.Rules.Budget.MemGB, "a relative XDG_CONFIG_HOME is ignored in favour of the home default")
+
 	env["XDG_CONFIG_HOME"] = filepath.Join(m.Home, "xdg")
 	write(t, filepath.Join(m.Home, "xdg/slop-gate/config"), "mem_gb = 7")
 	s, err = settings.Load(m)

@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strconv"
 
+	servicekit "github.com/lowaa/go-service-kit"
+
 	"github.com/lowaa/slop-factory/slop-bot/internal/platform"
 )
 
@@ -88,23 +90,54 @@ func Resolve(env *Env) (*Paths, error) {
 	if env.Home == "" {
 		return nil, errors.New("paths: no home directory")
 	}
-	p := &Paths{
-		Config: base(env, "XDG_CONFIG_HOME", ".config"),
-		Data:   base(env, "XDG_DATA_HOME", filepath.Join(".local", "share")),
-		State:  base(env, "XDG_STATE_HOME", filepath.Join(".local", "state")),
-		Cache:  base(env, "XDG_CACHE_HOME", ".cache"),
+	getenv := func(name string) string {
+		v, _ := env.Lookup(name)
+		return v
 	}
-	rt, err := runtimeDir(env)
-	if err != nil {
-		return nil, err
+	var warnings []string
+	warn := func(name, ignored, path string) {
+		warnings = append(warnings, fmt.Sprintf("%s is %q, a relative path, which the XDG spec says to ignore: "+
+			"using %s; set it to an absolute path", name, ignored, path))
 	}
-	p.Runtime = rt
-	for _, d := range []Dir{p.Config, p.Data, p.State, p.Cache, p.Runtime} {
-		if v, ok := env.Lookup(d.Var); ok && v != "" && !filepath.IsAbs(v) {
-			p.Warnings = append(p.Warnings, fmt.Sprintf("%s is %q, a relative path, which the XDG spec says to ignore: "+
-				"using %s; set it to an absolute path", d.Var, v, d.Path))
+	resolve := func(name, fallback string) servicekit.XDGDir {
+		d := servicekit.ResolveXDG(name, getenv, fallback)
+		if d.Ignored != "" {
+			warn(name, d.Ignored, filepath.Join(d.Path, App))
 		}
+		return d
 	}
+	base := func(name, defaultRel string) Dir {
+		d := resolve(name, filepath.Join(env.Home, defaultRel))
+		source := FromDefault
+		if d.FromEnv {
+			source = FromEnv
+		}
+		return Dir{Path: filepath.Join(d.Path, App), Source: source, Var: name}
+	}
+	p := &Paths{
+		Config: base("XDG_CONFIG_HOME", ".config"),
+		Data:   base("XDG_DATA_HOME", filepath.Join(".local", "share")),
+		State:  base("XDG_STATE_HOME", filepath.Join(".local", "state")),
+		Cache:  base("XDG_CACHE_HOME", ".cache"),
+	}
+	const runtimeVar = "XDG_RUNTIME_DIR"
+	rt := servicekit.ResolveXDG(runtimeVar, getenv, "")
+	source := FromEnv
+	if !rt.FromEnv {
+		// Only fall back when the variable wasn't usable: the fallback
+		// checks the filesystem, or tidies up a relative/empty value.
+		fallback, err := runtimeFallback(env)
+		if err != nil {
+			return nil, err
+		}
+		rt.Path = fallback
+		source = FromFallback
+	}
+	if rt.Ignored != "" {
+		warn(runtimeVar, rt.Ignored, filepath.Join(rt.Path, App))
+	}
+	p.Runtime = Dir{Path: filepath.Join(rt.Path, App), Source: source, Var: runtimeVar}
+	p.Warnings = warnings
 	if n := len(p.Socket()); n > MaxSocketPath {
 		return nil, fmt.Errorf("paths: socket path %s is %d bytes, over the %d-byte limit; "+
 			"set XDG_RUNTIME_DIR to a shorter directory", p.Socket(), n, MaxSocketPath)
@@ -112,37 +145,25 @@ func Resolve(env *Env) (*Paths, error) {
 	return p, nil
 }
 
-func base(env *Env, name, defaultRel string) Dir {
-	// The spec says a relative value is invalid and must be ignored.
-	if v, ok := env.Lookup(name); ok && filepath.IsAbs(v) {
-		return Dir{Path: filepath.Join(v, App), Source: FromEnv, Var: name}
-	}
-	return Dir{Path: filepath.Join(env.Home, defaultRel, App), Source: FromDefault, Var: name}
-}
-
-func runtimeDir(env *Env) (Dir, error) {
-	const name = "XDG_RUNTIME_DIR"
-	if v, ok := env.Lookup(name); ok && filepath.IsAbs(v) {
-		return Dir{Path: filepath.Join(v, App), Source: FromEnv, Var: name}, nil
-	}
+func runtimeFallback(env *Env) (string, error) {
 	switch env.OS {
 	case platform.Darwin:
 		// Nothing sets XDG_RUNTIME_DIR on macOS. $TMPDIR is already
 		// per-user and cleared across reboots, the lifetime the spec asks
 		// for.
 		if tmp, ok := env.Lookup("TMPDIR"); ok && filepath.IsAbs(tmp) {
-			return Dir{Path: filepath.Join(tmp, App), Source: FromFallback, Var: name}, nil
+			return tmp, nil
 		}
-		return Dir{}, errors.New("paths: neither XDG_RUNTIME_DIR nor TMPDIR is set")
+		return "", errors.New("paths: neither XDG_RUNTIME_DIR nor TMPDIR is set")
 	default:
 		// logind's directory, when the variable was lost (su, some ssh
 		// setups) but the directory is there and really the user's.
 		run := filepath.Join(env.LogindRoot(), strconv.Itoa(env.UID))
 		if info, err := env.Stat(run); err == nil && info.IsDir() &&
 			info.Mode().Perm() == 0o700 && env.OwnedByUser(info) {
-			return Dir{Path: filepath.Join(run, App), Source: FromFallback, Var: name}, nil
+			return run, nil
 		}
-		return Dir{}, fmt.Errorf("paths: XDG_RUNTIME_DIR is unset and %s isn't a 0700 directory "+
+		return "", fmt.Errorf("paths: XDG_RUNTIME_DIR is unset and %s isn't a 0700 directory "+
 			"owned by you; log in through a session that sets it, or export it", run)
 	}
 }
