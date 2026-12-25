@@ -2,6 +2,8 @@ package agents_test
 
 import (
 	"context"
+	"log/slog"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -9,8 +11,10 @@ import (
 
 	"github.com/lowaa/slop-factory/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/local"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
@@ -44,6 +48,54 @@ func TestAFailedSyncHoldsTheCursorAndIsTriedAgain(t *testing.T) {
 	// The scheduler has finished its pass once Stop returns.
 	require.NoError(t, f.mgr.Stop(f.ctx()))
 	assert.NotEqual(t, held, f.feedCursor(), "saved past the cancel only once its sync got through")
+}
+
+// restartWithFeed is restartWith for the daemon as a whole: the ticketing
+// system is opened anew as well, and its feed starts from the saved cursor.
+func (f *fixture) restartWithFeed() {
+	f.t.Helper()
+	f.restartWith(func() {
+		ctx := context.Background()
+		require.NoError(f.t, f.tickets.Stop(ctx))
+		ts, err := local.Open(ctx, &local.Options{
+			Path: filepath.Join(filepath.Dir(f.wts.dir), "tickets.db"), Logger: slog.New(slog.DiscardHandler), Clock: f.clock,
+		})
+		require.NoError(f.t, err)
+		f.t.Cleanup(func() { _ = ts.Close() })
+		require.NoError(f.t, ts.Start(ctx, tickets.Cursor(f.feedCursor())))
+		f.tickets, f.racing = ts, &racingTickets{TicketingSystem: ts, done: f.t.Context().Done()}
+	})
+}
+
+// A restart while a failed sync waits for its retry is given that ticket's
+// event again, though a later event of another ticket had got through: the
+// cursor saved is from before both. Seen in the event log, as a starting
+// manager looks at every live agent's ticket whatever the feed brings.
+func TestARestartReplaysTheEventOfAFailedSync(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	_, a := f.waitingAgent("t", nil)
+	_, b := f.waitingAgent("other", nil)
+	f.mgr.WaitStarts() // the spawns' own reads of the tickets are done
+	ofTicket := func(id ident.TicketID) func(*state.Event) bool {
+		return func(e *state.Event) bool { return e.Ticket == id }
+	}
+	comment := func(id ident.TicketID) {
+		_, err := f.tickets.Comment(context.Background(), ident.UserPrincipal(), id, "an event")
+		require.NoError(t, err)
+	}
+	f.racing.failGet(a.Ticket, errBackendAway)
+	comment(a.Ticket)
+	f.await(agents.EventSyncFailed, ofTicket(a.Ticket))
+	comment(b.Ticket)
+	f.await(string(api.EventTicketCommented), ofTicket(b.Ticket))
+	f.pass() // b's sync is over, not cut short by the stop, which would hold the cursor by itself
+
+	f.restartWithFeed()
+	comment(b.Ticket) // the feed is in order: a's lost event would leave b's first
+	f.awaitExcept(string(api.EventTicketCommented), ofTicket(a.Ticket), func(e *state.Event) bool {
+		return string(e.Type) == string(api.EventTicketCommented) && e.Ticket == b.Ticket
+	})
 }
 
 // Keeping an agent in step reads its ticket once, however many steps that
