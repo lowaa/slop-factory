@@ -70,3 +70,7 @@ Unused in the report is not removable. For each rule:
 
 Run `bats/run.sh dev-tools/style-check/coverage` with Playwright's Chromium
 installed. The dev-tools CI job runs these tests.
+The `coverage.sh` tests render a one-story fixture Storybook
+(`testdata/site`) through their own config (`testdata/config.json`, passed
+as `CSS_COVERAGE_CONFIG`), rather than a package's: a real one would take
+minutes, and would tie these tests to that package's stories.

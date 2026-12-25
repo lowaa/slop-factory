@@ -9,6 +9,8 @@
 #          per pair of files
 #   gopins in-repo Go modules' pins on each other that GOWORK=off builds
 #          would resolve to old code (gopins.sh)
+#   parked anything depending on a js-components package whose tests are
+#          off (js-components/parked.txt, parked.mjs)
 #
 #   dev-tools/lint/repo.sh [--prune|--rebaseline] [--only=TOOL[,TOOL]]
 #
@@ -26,9 +28,9 @@ LINT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "${LINT_DIR}/lib.sh"
 REPO="$(cd "${LINT_DIR}/../.." && pwd)"
 BIN="${REPO}/node_modules/.bin"
-ALL_TOOLS=(knip jscpd gopins)
+ALL_TOOLS=(knip jscpd gopins parked)
 # The tools that read their own report into findings, not findings.mjs.
-OWN_FINDINGS=(gopins)
+OWN_FINDINGS=(gopins parked)
 
 usage() {
   echo "usage: repo.sh [--prune|--rebaseline] [--only=TOOL[,TOOL]]   tools: ${ALL_TOOLS[*]}" >&2
@@ -77,6 +79,8 @@ report_jscpd() {
 }
 
 report_gopins() { "${LINT_DIR}/gopins.sh"; }
+
+report_parked() { node "${LINT_DIR}/parked.mjs"; }
 
 # findings TOOL: its report, on stdin, as ratchet.sh's finding lines.
 findings() {

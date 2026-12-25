@@ -77,6 +77,8 @@ func TestTheGuardProvesAPullRequestNotLinkedYet(t *testing.T) {
 			command: "gh pr merge 5", reason: "couldn't be asked", advice: "slop-bot ready-to-merge --pr <url>"},
 		{name: "it can't be told", ticket: auto, prover: &fakeProver{}, command: "gh pr merge 5",
 			reason: "can't be told now", advice: "try the merge again in a moment"},
+		{name: "the forge's answer isn't verified", ticket: auto, prover: &fakeProver{rv: &state.Review{Ticket: "7", Repo: "app", URL: secondPR, Number: 5}},
+			command: "gh pr merge 5", reason: "can't be told now", advice: "try the merge again in a moment"},
 		{name: "the forge is slow", ticket: auto, prover: &fakeProver{block: true}, command: "gh pr merge 5",
 			reason: "couldn't be asked", advice: "try the merge again"},
 		{name: "a go-ahead for the first PR", ticket: open, grants: named, prover: &fakeProver{rv: proven}, command: "gh pr merge 5",

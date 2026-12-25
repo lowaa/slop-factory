@@ -93,6 +93,9 @@ func (h *Harness) Start(ctx context.Context, ws *harness.Workspace, resume *harn
 func (h *Harness) codec(id string, ws *harness.Workspace) *codec {
 	c := h.bareCodec()
 	c.id, c.by, c.cwd = id, ident.AgentPrincipal(ws.Agent, ws.Ticket), ws.Dir
+	if ws.TellRead {
+		c.unread = make(map[string]*harness.Message)
+	}
 	return c
 }
 

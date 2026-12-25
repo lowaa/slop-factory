@@ -1,0 +1,20 @@
+{
+  "viewports": {
+    "desktop": {
+      "width": 1280,
+      "height": 800
+    },
+    "phone": {
+      "width": 390,
+      "height": 844
+    }
+  },
+  "sites": {
+    "dev-tools/style-check/coverage/testdata/site": {
+      "schemes": [
+        "light",
+        "dark"
+      ]
+    }
+  }
+}
