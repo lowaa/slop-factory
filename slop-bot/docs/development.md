@@ -641,8 +641,8 @@ driver's first turn start and may never close on failure. Match it against `Done
   given (`MessageRead`). A join goes into the running turn once the session
   has reported the turn's own prompt. What isn't reported read by the turn's
   end becomes the next turn. Codex drops such a message, so it is sent again.
-  Claude Code begins a turn with it by itself. Pi, agy and any version that
-  doesn't report get it as the next turn. Ticket agents don't ask for reports.
+  Claude Code and Pi begin a turn with it by themselves. A version that
+  doesn't report gets it as the next turn. agy can't run a chat. Ticket agents don't ask for reports.
 - Reusing a request ID never delivers twice. Refresh history on
   `ErrReplay`. Check for partial work before an intentional retry with
   a new ID. Shutdown cancels active turns. On restart a remaining live

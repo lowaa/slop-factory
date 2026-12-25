@@ -40,6 +40,8 @@ type codec struct {
 	toolFree bool
 	log      *slog.Logger
 	request  atomic.Int64
+	// reads is nil unless harness.Workspace.TellRead asked for it.
+	reads *reads
 
 	mu sync.Mutex
 	// prompts are the messages whose prompt awaits its response, by request
@@ -201,6 +203,7 @@ func (c *codec) Send(_ context.Context, w *rpcdriver.Wire, msg *harness.Message,
 	defer c.mu.Unlock()
 	id := c.nextID()
 	c.prompts[id] = msg
+	c.reads.sent(msg)
 	var images []imageInput
 	for _, f := range msg.Files {
 		if f.Delivery == harness.Native {
@@ -209,6 +212,7 @@ func (c *codec) Send(_ context.Context, w *rpcdriver.Wire, msg *harness.Message,
 	}
 	if err := rpcdriver.WriteJSON(w, command{Images: images, ID: id, Type: "prompt", Message: msg.Text, StreamingBehavior: "steer"}, msg); err != nil {
 		delete(c.prompts, id)
+		c.reads.refused(msg)
 		return err
 	}
 	return nil
@@ -250,6 +254,8 @@ type record struct {
 	// tool_execution_*
 	ToolName string          `json:"toolName"`
 	Args     json.RawMessage `json:"args"`
+	// queue_update
+	Steering []string `json:"steering"`
 	// agent_settled
 	Aborted bool `json:"aborted"`
 	// auto_retry_end
@@ -322,14 +328,12 @@ func (c *codec) decode(line []byte, w *rpcdriver.Wire) ([]harness.Event, error) 
 		return c.agentStart(), nil
 	case "agent_settled":
 		return c.settle(&r), nil
-	case "tool_execution_start":
-		return []harness.Event{{Kind: harness.ToolStarted, Tool: r.ToolName, Text: toolCommand(r.Args)}}, nil
-	case "tool_execution_update":
-		return []harness.Event{{Kind: harness.ToolProgress, Tool: r.ToolName}}, nil
-	case "tool_execution_end":
-		return []harness.Event{{Kind: harness.ToolEnded, Tool: r.ToolName}}, nil
+	case "tool_execution_start", "tool_execution_update", "tool_execution_end":
+		return []harness.Event{toolEvent(&r)}, nil
 	case "message_end":
 		return c.decodeMessageEnd(&r)
+	case "queue_update":
+		c.reads.queue(r.Steering)
 	case "auto_retry_end":
 		if r.FinalError != "" {
 			c.failure = r.FinalError
@@ -344,6 +348,17 @@ func (c *codec) decode(line []byte, w *rpcdriver.Wire) ([]harness.Event, error) 
 		c.log.Warn("pi: extension error", "event", r.Event, "err", r.Error)
 	}
 	return nil, nil
+}
+
+func toolEvent(r *record) harness.Event {
+	switch r.Type {
+	case "tool_execution_start":
+		return harness.Event{Kind: harness.ToolStarted, Tool: r.ToolName, Text: toolCommand(r.Args)}
+	case "tool_execution_update":
+		return harness.Event{Kind: harness.ToolProgress, Tool: r.ToolName}
+	default:
+		return harness.Event{Kind: harness.ToolEnded, Tool: r.ToolName}
+	}
 }
 
 // toolCommand is the human-readable bit of a tool call's args: the shell
@@ -439,21 +454,34 @@ func (c *codec) response(r *record, w *rpcdriver.Wire) []harness.Event {
 	if c.answered != nil {
 		c.answered(msg.Text, d.Disposition)
 	}
-	switch {
-	case !r.Success && (c.inRun || c.compacting):
+	if !r.Success {
+		c.reads.refused(msg)
+		return c.refused(r, msg, w)
+	}
+	evs := c.reads.answered(msg, d.Disposition)
+	if d.Disposition == dispositionHandled && !c.inRun {
+		// An extension command or input handler consumed it.
+		evs = append(evs, noRun(harness.TurnCompleted, "")...)
+	}
+	return evs
+}
+
+// refused is a prompt pi rejected: held to send again if pi was only busy.
+func (c *codec) refused(r *record, msg *harness.Message, w *rpcdriver.Wire) []harness.Event {
+	if c.inRun || c.compacting {
 		c.log.Warn("pi: a message was rejected while pi was busy; holding it to send again", "err", r.Error)
 		w.Hold(msg)
-	case !r.Success:
-		return noRun(harness.TurnFailed, r.Error)
-	case d.Disposition == "handled" && !c.inRun:
-		// An extension command or input handler consumed it.
-		return noRun(harness.TurnCompleted, "")
+		return nil
 	}
-	return nil
+	return noRun(harness.TurnFailed, r.Error)
 }
 
 func (c *codec) messageEnd(m *message) []harness.Event {
-	if m.Role != "assistant" {
+	switch m.Role {
+	case "assistant":
+	case "user":
+		return c.reads.shown(contentText(m.Content))
+	default:
 		return nil
 	}
 	c.addUsage(m.Usage)
@@ -530,7 +558,7 @@ func (c *codec) settle(r *record) []harness.Event {
 	case c.failure != "":
 		end.Outcome, end.Text = harness.TurnFailed, c.failure
 	}
-	evs := []harness.Event{{Kind: harness.UsageReport, Usage: c.usage}, end}
+	evs := append(c.reads.settled(r.Aborted), harness.Event{Kind: harness.UsageReport, Usage: c.usage}, end)
 	c.inRun = false
 	c.usage, c.failure = nil, ""
 	return evs

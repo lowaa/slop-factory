@@ -125,8 +125,7 @@ func (h *Harness) Start(ctx context.Context, ws *harness.Workspace, resume *harn
 	args := append([]string{"--mode", "rpc", "--session-id", id}, flags...)
 	spec := &harness.LaunchSpec{Path: bin, Args: args, Env: env, Dir: ws.Dir}
 	h.Logger.Info("pi: starting", "agent", ws.Agent, "session", id, "model", h.model(ws), "resume", resume != nil)
-	codec := h.newCodec(id, resume != nil)
-	codec.toolFree = ws.ToolFree
+	codec := h.newCodec(id, ws, resume != nil)
 	opts := &rpcdriver.Options{
 		Harness: Name, Driver: Driver,
 		Codec: codec,
@@ -224,9 +223,12 @@ func (h *Harness) env(ws *harness.Workspace) []string {
 	return h.Env(Descriptor, ws, set)
 }
 
-func (h *Harness) newCodec(id string, resumed bool) *codec {
+func (h *Harness) newCodec(id string, ws *harness.Workspace, resumed bool) *codec {
 	c := h.bareCodec()
-	c.id, c.resumed = id, resumed
+	c.id, c.resumed, c.toolFree = id, resumed, ws.ToolFree
+	if ws.TellRead {
+		c.reads = &reads{}
+	}
 	return c
 }
 

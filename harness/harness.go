@@ -315,7 +315,9 @@ const (
 	ToolEnded    EventKind = "tool_ended"
 	// MessageRead means the model is given Message, a message Send took,
 	// with what it does next: the running turn's, or if none runs, the one
-	// about to start. Only with Workspace.TellRead.
+	// about to start. Also a message the harness dealt with by itself (a
+	// command of an extension's), which is not to be sent again either.
+	// Only with Workspace.TellRead.
 	MessageRead EventKind = "message_read"
 	// Text is the agent's own output.
 	Text EventKind = "text"
