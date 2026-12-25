@@ -61,17 +61,13 @@ func exhaustReviewerPrompts(t *testing.T, f *fixture, s *fake.Session) {
 	f.turn(s, nil)
 }
 
-// awaitFreshReviewer waits for old's end, logged as end, and the start of the
-// reviewer that replaces it, which takes nothing over from old and so may
-// start before old's end is logged.
+// awaitFreshReviewer waits for old's end, logged as end, and then the start of
+// the reviewer that replaces it: a successor starts only once old is through,
+// so that nothing old still held misses it.
 func awaitFreshReviewer(t *testing.T, f *fixture, tk *tickets.Ticket, old ident.AgentID, end string) (*state.Agent, *fake.Session) {
 	t.Helper()
-	f.inAnyOrder(
-		func() { f.await(end, of(old)) },
-		func() {
-			f.await(agents.EventSpawned, func(e *state.Event) bool { return e.Ticket == tk.ID && e.Agent != old })
-		},
-	)
+	f.await(end, of(old))
+	f.await(agents.EventSpawned, heldFor(tk.ID))
 	f.mgr.WaitStarts()
 	fresh := f.agentFor(tk.ID)
 	require.NotEqual(t, old, fresh.ID, "a fresh reviewer replaced the old one")
