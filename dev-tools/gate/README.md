@@ -14,6 +14,7 @@ depends on nothing else in this repo. Nothing here may need it either: no
 gate slop-bot/test.sh                   # sized by what its last runs used
 gate --cpus 8 --mem 10 e2e/run.sh       # containers: say what it needs
 gate --expect 85 ./soak.sh -for 85m     # say how long, where it varies
+gate --hold gpu ./render.sh             # one run at a time has the GPU
 gate --status                           # what is running and waiting
 gate --history                          # the last day's waits
 gate --history slop-bot/test.sh         # what was learnt for a command
@@ -38,6 +39,7 @@ see [Settings](#settings) to change them.
 | --- | --- |
 | `--cpus N`, `--mem GB` | what it needs, instead of what was learnt. More than the budget counts as all of it |
 | `--expect MINUTES` | how long it should take, instead of what was learnt. Only for the order of the line: it isn't stopped after them |
+| `--hold NAME` | wait until no other run holds this name, and [hold it](#one-at-a-time) for the run |
 | `--all` | the whole budget: only for a run that must be alone, such as a benchmark |
 | `--urgent` | go ahead of every run that isn't. `GATE_URGENT=1` does the same, and `--urgent=false` undoes that |
 | `--timeout MINUTES` | stop the run after this long (default 120), with exit code 124 |
@@ -51,13 +53,43 @@ Exit codes are the command's own, except 124 (stopped by `--timeout`), 127
 signal, or 137 for [memory](#the-memory-limit)), 2 (wrong options or settings) and 1 (the ledger can't be used).
 
 A `gate` inside a `gate` runs its command straight away, as its share is
-reserved already. Stopping `gate` stops the command's whole process group:
+reserved already. With a `--hold` that the outer one doesn't have it is refused:
+give it to the outer one. Stopping `gate` stops the command's whole process group:
 SIGTERM, then SIGKILL after 30 seconds. A process that starts a session of
 its own gets away. The command runs 5 steps nicer than `gate` itself.
 
 The share is the command's, not what it leaves behind: once the command ends
 its share is free, even if a daemon it started lives on. Holding it until
 that ended would block the machine for good after one careless test.
+
+## One at a time
+
+`gate --hold gpu <command>` is for something that only one run at a time may
+use. It starts once its cores, its memory and the name are all free, and
+reserves nothing until then. The name is freed with the run's share, also when
+`gate` is killed.
+
+Any name will do, and there is nothing to set up: a name is held by whichever
+run gave it, and only keeps out runs that give the same one, letter for letter.
+A run can hold one. `--status` shows `holds gpu` or `wants gpu` beside a run.
+
+### Moving over from `flock`
+
+`gate flock <lock> <command>` holds its cores while it waits for the lock, and
+`flock <lock> gate <command>` holds the lock while it waits for cores. To
+replace them while such runs are still about:
+
+1. Install this `gate`. An older one refuses `--hold`.
+2. Start new runs with both, the lock inside:
+   `gate --hold gpu flock <lock> <command>`. The name keeps the new runs apart,
+   and the lock keeps them and the old ones apart. At most one new run at a time
+   then holds cores while it waits for the lock.
+3. Once nothing takes the lock without the name, in a run, a script or
+   somebody's instructions, drop the `flock`: `gate --hold gpu <command>`.
+
+Don't drop it sooner: a run with only the name and one with only the lock
+don't see each other. And never put the lock outside, `flock <lock> gate --hold
+gpu <command>`: it and a run of step 2 can wait for each other for good.
 
 ## How it decides
 
@@ -92,6 +124,10 @@ out, two of them starve each other.
    of unknown length, may pass. Runs that passed it don't count as a reason
    for more to: once only they are in its way, nobody passes and it is next.
    So it waits for the longest of them at most.
+5. While another run holds the name a run wants, it keeps nobody back, urgent
+   or due: it couldn't use the cores. Once the name is free the rules above
+   protect it again, and no run they hold back for it may take the name, even
+   one that would be done in time.
 
 ## The memory limit
 
@@ -154,6 +190,10 @@ Each `gate` keeps its own file locked for as long as it lives, so a file
 whose lock is free was left by a run that died, and the next one to look
 removes it. The directory must be on a local disk.
 
+An older `gate` ignores a run's name, and takes one that waits for it to be
+about to start: it may leave cores free for that run. Update every copy on the
+machine.
+
 **The log** has a JSON line per finished run. Deleting it only forgets what
 was learnt.
 
@@ -177,6 +217,7 @@ plain `flock` on `~/.cache/slop-gates.lock` counts as 8 cores and 8 GB.
       "expected_seconds": 240,
       "cpus": 6,
       "mem_gb": 5,
+      "hold": "gpu",
       "pid": 1234,
       "cwd": "/work/t12-app",
       "command": "./test.sh",
@@ -188,7 +229,8 @@ plain `flock` on `~/.cache/slop-gates.lock` counts as 8 cores and 8 GB.
 ```
 
 `since` is when it started, or joined the line. `expected_seconds` is `null`
-where it isn't known. Where `mem_limit` isn't enforced, its `reason` says why.
+where it isn't known. `hold` is the name a running run has or a waiting one
+wants, and is left out where there is none. Where `mem_limit` isn't enforced, its `reason` says why.
 
 ## macOS
 
@@ -212,4 +254,5 @@ with many gates at once that count their own use, apart from the ledger.
 The tests of the memory limit are skipped where there is none.
 
 `GATE_SCRIPT=<path> ./test.sh` also runs the tests that pair `gate` with the
-Python script. It isn't in this repo, so they are skipped without it.
+Python script, or with an older `gate`. Neither is in this repo, so they are
+skipped without it.

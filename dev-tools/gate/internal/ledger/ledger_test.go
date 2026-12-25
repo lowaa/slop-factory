@@ -1,6 +1,7 @@
 package ledger_test
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -71,7 +72,7 @@ func TestEntriesSayWhatWasAskedFor(t *testing.T) {
 
 	first := join(t, l, cores(1))
 	urgent := join(t, l, &ledger.Request{
-		Need: queue.Need{CPUs: 2.5, MemGB: 3}, Length: 90 * time.Second, Urgent: true, Dir: dir, Command: "./test.sh: it",
+		Need: queue.Need{CPUs: 2.5, MemGB: 3}, Hold: "gpu", Length: 90 * time.Second, Urgent: true, Dir: dir, Command: "./test.sh: it",
 	})
 	at = at.Add(time.Minute)
 	require.True(t, tryStart(t, urgent))
@@ -83,7 +84,7 @@ func TestEntriesSayWhatWasAskedFor(t *testing.T) {
 	assert.Regexp(t, `^0-01700000000250000000-\d+$`, got.Name)
 	got.Name = ""
 	assert.Equal(t, &queue.Entry{
-		Need: queue.Need{CPUs: 2.5, MemGB: 3}, Running: true, Since: at, Length: 90 * time.Second,
+		Need: queue.Need{CPUs: 2.5, MemGB: 3}, Hold: "gpu", Running: true, Since: at, Length: 90 * time.Second,
 		Caller: repo, PID: os.Getpid(), Dir: dir, Command: "./test.sh: it",
 		Note: fmt.Sprintf("pid %d in %s: ./test.sh: it", os.Getpid(), dir),
 	}, got)
@@ -129,10 +130,62 @@ func TestReadsTheScriptsEntriesAndWritesWhatItReads(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(data), `"running": false`, "with its space, which the script's users grep for")
 	assert.NotContains(t, string(data), "passed")
+	assert.NotContains(t, string(data), "hold")
 	for _, field := range []string{"cpus", "mem_gb", "since", "note", "seconds"} {
 		assert.Contains(t, string(data), `"`+field+`": `)
 	}
 	require.NoError(t, mine.Release())
+}
+
+// olderRecord is all that a gate from before --hold reads of a file.
+type olderRecord struct {
+	CPUs    float64 `json:"cpus"`
+	MemGB   float64 `json:"mem_gb"`
+	Running bool    `json:"running"`
+	Since   float64 `json:"since"`
+	Note    string  `json:"note"`
+	Seconds float64 `json:"seconds"`
+	Passed  bool    `json:"passed,omitempty"`
+}
+
+func TestAnOlderGateReadsARunWithAName(t *testing.T) {
+	t.Parallel()
+	cache := t.TempDir()
+	l := open(t, cache)
+	at := time.Unix(1_700_000_000, 0)
+	l.Now = func() time.Time { return at }
+	p := join(t, l, &ledger.Request{Need: queue.Need{CPUs: 2, MemGB: 3}, Hold: "gpu", Length: time.Minute, Dir: "/w", Command: "check"})
+	require.True(t, tryStart(t, p))
+
+	files, err := filepath.Glob(filepath.Join(cache, "slop-gates.d", "1-*"))
+	require.NoError(t, err)
+	require.Len(t, files, 1)
+	data, err := os.ReadFile(files[0])
+	require.NoError(t, err)
+	assert.Contains(t, string(data), `"hold": "gpu"`)
+	var older olderRecord
+	require.NoError(t, json.Unmarshal(data, &older))
+	assert.Equal(t, olderRecord{
+		CPUs: 2, MemGB: 3, Running: true, Since: 1_700_000_000, Seconds: 60,
+		Note: fmt.Sprintf("pid %d in /w: check", os.Getpid()),
+	}, older)
+	require.NoError(t, p.Release())
+}
+
+func TestARunWithANameSharesTheLedgerWithOlderEntries(t *testing.T) {
+	t.Parallel()
+	cache := t.TempDir()
+	held(t, filepath.Join(cache, "slop-gates.d", "1-01700000000000000000-7"), scriptEntry)
+	l := open(t, cache)
+	gpu := func(cpus float64) *ledger.Request {
+		return &ledger.Request{Need: queue.Need{CPUs: cpus, MemGB: 1}, Hold: "gpu", Dir: "/w", Command: "check"}
+	}
+	first, second := join(t, l, gpu(2)), join(t, l, gpu(2))
+	assert.True(t, tryStart(t, first), "an entry without a name holds none")
+	assert.False(t, tryStart(t, second))
+	require.NoError(t, first.Release())
+	assert.True(t, tryStart(t, second))
+	require.NoError(t, second.Release())
 }
 
 func TestARunThatDiedIsRemoved(t *testing.T) {

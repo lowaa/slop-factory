@@ -26,8 +26,10 @@ func (n Need) String() string { return fmt.Sprintf("%g cores, %g GB", n.CPUs, n.
 
 // Entry is a run in the ledger. Names sort urgent runs first, then oldest first.
 type Entry struct {
-	Name    string
-	Need    Need
+	Name string
+	Need Need
+	// Hold names the thing it has to itself while it runs, or is "".
+	Hold    string
 	Running bool
 	// Since is when it started, or when it joined the line if it is waiting.
 	Since time.Time
@@ -96,16 +98,23 @@ func (r *Rules) Decide(name string, entries []*Entry, now time.Time) Decision {
 }
 
 func (r *Rules) decide(me *Entry, ahead, running []*Entry, now time.Time) Decision {
-	if !r.fit(me.Need, running) {
+	if held(me.Hold, running) || !r.fit(me.Need, running) {
 		return Decision{}
 	}
-	protected := r.protected(ahead, now)
-	for _, e := range protected {
+	// While another run has its name, one ahead can't use the cores it would
+	// be protecting.
+	able := slices.DeleteFunc(slices.Clone(ahead), func(e *Entry) bool { return held(e.Hold, running) })
+	for _, e := range r.protected(able, now) {
 		if r.delays(me, e, running, now) {
 			return Decision{}
 		}
 	}
-	return Decision{Start: true, Passes: len(protected) > 0}
+	return Decision{Start: true, Passes: len(r.protected(ahead, now)) > 0}
+}
+
+// held is whether a running run has the name.
+func held(name string, running []*Entry) bool {
+	return name != "" && slices.ContainsFunc(running, func(e *Entry) bool { return e.Hold == name })
 }
 
 // protected is the runs ahead that nobody may delay: every urgent one, else
@@ -175,6 +184,12 @@ func (r *Rules) Line(entries []*Entry) []*Entry {
 // delays is whether starting me now could make ahead, a waiting run, start
 // later than it would have.
 func (r *Rules) delays(me, ahead *Entry, running []*Entry, now time.Time) bool {
+	// Not even a run that would be done in time may take the name ahead wants.
+	// Nothing protects ahead while the name is taken, so longer runs could take
+	// its cores meanwhile, again and again.
+	if me.Hold != "" && me.Hold == ahead.Hold {
+		return true
+	}
 	// Where a run's length isn't known, both guesses err towards yes: it is
 	// about to end when working out how soon ahead could start, and never
 	// ends when working out what is left beside it.

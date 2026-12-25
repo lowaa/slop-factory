@@ -31,6 +31,8 @@ func takes(minutes int) func(*queue.Entry) {
 func mem(gb float64) func(*queue.Entry)   { return func(e *queue.Entry) { e.Need.MemGB = gb } }
 func of(caller string) func(*queue.Entry) { return func(e *queue.Entry) { e.Caller = caller } }
 
+func hold(name string) func(*queue.Entry) { return func(e *queue.Entry) { e.Hold = name } }
+
 func TestDecide(t *testing.T) {
 	start, passes, wait := queue.Decision{Start: true}, queue.Decision{Start: true, Passes: true}, queue.Decision{}
 	// Each case asks about the run called 1-me.
@@ -84,6 +86,35 @@ func TestDecide(t *testing.T) {
 		"only a run that passed it is in its way":       {[]*queue.Entry{run("1-late", 5, 50, running, passed), run("1-big", 8, 60), run("1-me", 3, 0)}, wait},
 		"the run in its way passed another, not it":     {[]*queue.Entry{run("1-a", 5, 50, running, passed), run("1-big", 8, 16), run("1-me", 3, 0)}, passes},
 		"a passer with minutes left leaves room to end": {[]*queue.Entry{run("1-late", 5, 0, running, passed, takes(9)), run("1-big", 8, 60), run("1-me", 3, 0, takes(9))}, passes},
+
+		"its name is held":                          {[]*queue.Entry{run("1-a", 1, 9, running, hold("gpu")), run("1-me", 1, 9, hold("gpu"))}, wait},
+		"another name is held":                      {[]*queue.Entry{run("1-a", 1, 9, running, hold("gpu")), run("1-me", 1, 9, hold("port"))}, start},
+		"its name is free, the cores aren't":        {[]*queue.Entry{run("1-a", 9, 9, running), run("1-me", 2, 9, hold("gpu"))}, wait},
+		"an older one is about to take its name":    {[]*queue.Entry{run("1-a", 1, 1, hold("gpu")), run("1-me", 1, 0, hold("gpu"))}, wait},
+		"it takes the name past one that isn't due": {[]*queue.Entry{run("1-a", 6, 9, running), run("1-big", 8, 5, hold("gpu")), run("1-me", 2, 0, hold("gpu"))}, start},
+
+		// 1-gpu could start but for its name, or lacks cores as well.
+		"a due run waits only for its name": {[]*queue.Entry{
+			run("1-a", 1, 9, running, hold("gpu")), run("1-gpu", 3, 6, hold("gpu")), run("1-me", 9, 0),
+		}, passes},
+		"a due run waits for its name and cores": {[]*queue.Entry{
+			run("1-a", 5, 9, running, hold("gpu")), run("1-gpu", 8, 6, hold("gpu")), run("1-me", 5, 0),
+		}, passes},
+		"an urgent run waits only for its name": {[]*queue.Entry{
+			run("1-a", 1, 9, running, hold("gpu")), run("0-gpu", 3, 6, hold("gpu")), run("1-me", 9, 0),
+		}, passes},
+		"its name is free again: it is protected": {[]*queue.Entry{
+			run("1-a", 5, 9, running), run("1-gpu", 8, 6, hold("gpu")), run("1-me", 5, 0),
+		}, wait},
+		"the next due run is protected instead": {[]*queue.Entry{
+			run("1-a", 5, 9, running, hold("gpu")), run("1-b-gpu", 3, 8, hold("gpu")), run("1-big", 8, 6), run("1-me", 3, 0),
+		}, wait},
+		"nobody takes a due run's name, though done in time": {[]*queue.Entry{
+			run("1-a", 5, 0, running, takes(20)), run("1-gpu", 8, 6, hold("gpu")), run("1-me", 2, 0, takes(1), hold("gpu")),
+		}, wait},
+		"nor when it has held others back for long": {[]*queue.Entry{
+			run("1-a", 5, 50, running), run("1-gpu", 8, 16, hold("gpu")), run("1-me", 2, 0, takes(1), hold("gpu")),
+		}, wait},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

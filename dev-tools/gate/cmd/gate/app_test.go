@@ -47,7 +47,7 @@ func TestMain(m *testing.M) {
 		os.Exit(app.Run(os.Args[1:]))
 	}
 	// The tests may themselves run under a gate, on an urgent ticket.
-	for _, name := range []string{heldEnv, "GATE_URGENT", "GATE_CONFIG"} {
+	for _, name := range []string{heldEnv, heldNameEnv, "GATE_URGENT", "GATE_CONFIG"} {
 		_ = os.Unsetenv(name)
 	}
 	os.Exit(m.Run())
@@ -227,6 +227,34 @@ func TestARunTakesItsTurn(t *testing.T) {
 	assert.Len(t, b.runs(), 3)
 }
 
+func TestOneRunAtATimeHoldsAName(t *testing.T) {
+	t.Parallel()
+	b := newBench(t)
+	a := b.job("--cpus", "2", "--hold", "gpu")
+	a.started()
+	waiting := b.job("--cpus", "2", "--hold", "gpu")
+	assert.Regexp(t, `^gate: waiting for 2 cores, 4 GB, gpu\. Running: .* \(2 cores, 4 GB, holds gpu\)\n$`, waiting.refused())
+	// The waiting one reserves nothing: all that a leaves is free.
+	other := b.job("--cpus", "8", "--hold", "another thing")
+	other.started()
+	assert.Zero(t, other.finish())
+	assert.Zero(t, a.finish())
+	waiting.started()
+	assert.Zero(t, waiting.finish())
+}
+
+func TestAKilledGateFreesItsName(t *testing.T) {
+	t.Parallel()
+	b := newBench(t)
+	a := b.job("--cpus", "1", "--hold", "gpu")
+	a.started()
+	next := b.job("--cpus", "1", "--hold", "gpu")
+	next.refused()
+	require.NoError(t, a.cmd.Process.Kill())
+	next.started()
+	assert.Zero(t, next.finish())
+}
+
 func TestUrgentFromTheFlagOrTheEnvironment(t *testing.T) {
 	t.Parallel()
 	b := newBench(t)
@@ -317,6 +345,23 @@ func TestANestedGateRunsStraightThrough(t *testing.T) {
 	assert.Contains(t, errs, "no-such-command")
 }
 
+func TestANestedGateHasOnlyTheNameItIsIn(t *testing.T) {
+	t.Parallel()
+	b := newBench(t)
+	self, err := os.Executable()
+	require.NoError(t, err)
+	inner := []string{self, "--hold", "gpu", "sh", "-c", "exit 3"}
+	assert.Equal(t, 3, b.start(append([]string{"--hold", "gpu"}, inner...)...).exit())
+
+	for _, outer := range [][]string{{"--all"}, {"--hold", "port"}} {
+		g := b.start(append(outer, inner...)...)
+		errs, err := io.ReadAll(g.errs)
+		require.NoError(t, err)
+		assert.Contains(t, string(errs), "gate: the gate this runs in doesn't hold gpu: give --hold gpu to that one")
+		assert.Equal(t, exitUsage, g.exit())
+	}
+}
+
 func TestExitCodes(t *testing.T) {
 	t.Parallel()
 	b := newBench(t)
@@ -343,6 +388,8 @@ func TestUsage(t *testing.T) {
 		"no command":                 {"--cpus", "2"},
 		"--cpus must be more than 0": {"--cpus", "0", "true"},
 		"--mem must be more than 0":  {"--mem", "NaN", "true"},
+		"it needs a name":            {"--hold", "", "true"},
+		"hold only one name":         {"--hold", "gpu", "--hold", "port", "true"},
 		"-slots":                     {"--slots", "2", "true"},
 		"--status takes no command":  {"--status", "true"},
 		"-o is text, or json":        {"-o", "json", "true"},
@@ -455,6 +502,29 @@ $`, out)
 	}, first)
 	second, _ := runs[1].(map[string]any)
 	assert.Equal(t, []any{"waiting", true, nil}, []any{second["state"], second["urgent"], second["expected_seconds"]})
+}
+
+func TestStatusSaysWhoHasAName(t *testing.T) {
+	t.Parallel()
+	b := newBench(t)
+	b.job("--cpus", "1", "--hold", "gpu").started()
+	b.job("--cpus", "2", "--hold", "gpu").refused()
+	b.job("--cpus", "3").started()
+
+	_, out, _ := b.run("--status")
+	assert.Regexp(t, `
+  running 0m  1 cores, 4 GB, holds gpu  pid .*
+  running 0m  3 cores, 4 GB  pid .*
+  waiting 0m  2 cores, 4 GB, wants gpu  pid .*
+$`, out)
+
+	_, out, _ = b.run("--status", "-o", "json")
+	var got struct{ Runs []map[string]any }
+	require.NoError(t, json.Unmarshal([]byte(out), &got))
+	require.Len(t, got.Runs, 3)
+	for i, want := range [][]any{{"running", "gpu"}, {"running", nil}, {"waiting", "gpu"}} {
+		assert.Equal(t, want, []any{got.Runs[i]["state"], got.Runs[i]["hold"]})
+	}
 }
 
 func TestHistory(t *testing.T) {
