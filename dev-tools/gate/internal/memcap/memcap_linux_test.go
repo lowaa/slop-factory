@@ -1,8 +1,10 @@
 package memcap_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"testing"
 
@@ -41,6 +43,26 @@ func TestAMachineThatCannotLimitRuns(t *testing.T) {
 case "$*" in *--expand-environment*) echo "systemd-run: unrecognized option '--expand-environment=no'" >&2; exit 1 ;; esac
 `)
 	require.NoError(t, h.Available(), "one from before that option")
+
+	noExec := errors.New("no exec")
+	var got, env []string
+	h.Exec = func(_ string, args, environ []string) error {
+		got, env = args, environ
+		return noExec
+	}
+	_, err = h.Enter()
+	require.ErrorIs(t, err, noExec)
+	self, err := os.Executable()
+	require.NoError(t, err)
+	at := slices.Index(got, "--")
+	assert.NotContains(t, got, "--expand-environment=no")
+	assert.Equal(t, append([]string{self}, os.Args[1:]...), got[at+1:], "itself, as it was called")
+	assert.Contains(t, env, "GATE_SCOPED="+strconv.Itoa(os.Getpid()))
+
+	put(t, h.SystemdRun, "#!/bin/sh\n")
+	_, err = h.Enter()
+	require.ErrorIs(t, err, noExec)
+	assert.Contains(t, got[:slices.Index(got, "--")], "--expand-environment=no")
 }
 
 func TestAScopeMustBeItsOwn(t *testing.T) {

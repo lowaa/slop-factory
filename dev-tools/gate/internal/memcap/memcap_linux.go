@@ -32,11 +32,13 @@ type Host struct {
 	Root       string // where cgroup v2 is mounted
 	Self       string // /proc/self/cgroup
 	SystemdRun string
+	// Exec puts another program in this process's place.
+	Exec func(path string, args, env []string) error
 }
 
 // System is this machine.
 func System() *Host {
-	return &Host{Root: "/sys/fs/cgroup", Self: "/proc/self/cgroup", SystemdRun: "systemd-run"}
+	return &Host{Root: "/sys/fs/cgroup", Self: "/proc/self/cgroup", SystemdRun: "systemd-run", Exec: syscall.Exec}
 }
 
 // noExpansion keeps systemd-run's hands off the $ in a command. Before 254 it
@@ -103,10 +105,10 @@ func (h *Host) Enter() (*Scope, error) {
 	if err != nil {
 		return nil, nil // --status says why
 	}
-	return nil, restart(scoping, pid)
+	return nil, h.restart(scoping, pid)
 }
 
-func restart(scoping []string, pid string) error {
+func (h *Host) restart(scoping []string, pid string) error {
 	self, err := os.Executable()
 	if err != nil {
 		return err
@@ -119,7 +121,7 @@ func restart(scoping []string, pid string) error {
 	if err != nil {
 		return err
 	}
-	return syscall.Exec(path, args, append(os.Environ(), scopedEnv+"="+pid)) // #nosec G204 G702 -- itself, with its own arguments
+	return h.Exec(path, args, append(os.Environ(), scopedEnv+"="+pid))
 }
 
 // divide moves this process into a part of its scope, so that the run's part
