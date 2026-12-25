@@ -39,4 +39,4 @@ test-results/
 playwright-report/
 
 # jscpd's default output directory (repo.sh writes its own report to a temp directory instead)
-report/
+/report/
