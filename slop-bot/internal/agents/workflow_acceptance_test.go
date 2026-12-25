@@ -144,11 +144,14 @@ func TestCommentOnATaskGoesToItsCurrentRoleOwner(t *testing.T) {
 	assert.Equal(t, tickets.StageReviewing, wf.Stage)
 }
 
+// Stepped, so the owner's successor starts once the comment is queued: a start
+// already under way as it is queued can miss it.
 func TestCommentOnADoneTicketRevivesItsOwner(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, roleCfg)
+	f := newSteppedFixture(t, roleCfg)
 	ctx := context.Background()
 	epic := f.workflowEpic("Ship it")
+	f.pass()
 	f.await(agents.EventSpawned, heldFor(epic.ID))
 	f.mgr.WaitStarts()
 	s := f.session()
@@ -166,6 +169,7 @@ func TestCommentOnADoneTicketRevivesItsOwner(t *testing.T) {
 	require.Equal(t, tickets.StatusDone, tk.Status)
 
 	f.mgr.NoticeComment(ctx, ident.UserPrincipal(), epic.ID, "one small follow-up")
+	f.pass()
 	f.await(agents.EventSpawned, heldFor(epic.ID))
 	f.mgr.WaitStarts()
 	revived := f.agentFor(epic.ID)
