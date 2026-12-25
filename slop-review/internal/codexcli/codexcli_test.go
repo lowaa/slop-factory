@@ -162,9 +162,9 @@ func TestExec_AUsageLimitIsToldApart(t *testing.T) {
 		mode, transcript string
 		limit            bool
 	}{
-		"the banner":                                              {"transcript", "codex\nlooking\n" + banner, true},
-		"the banner, then the token count":                        {"transcript", "codex\nlooking\n" + banner + count, true},
-		"a quote, then another error":                             {"transcript", "exec\ngrep limit\nYou've hit your usage limit\nERROR: stream disconnected\n", false},
+		"the banner":                       {"transcript", "codex\nlooking\n" + banner, true},
+		"the banner, then the token count": {"transcript", "codex\nlooking\n" + banner + count, true},
+		"a quote, then another error":      {"transcript", "exec\ngrep limit\nYou've hit your usage limit\nERROR: stream disconnected\n", false},
 		"a quoted banner, then another error and the token count": {"transcript", banner + "ERROR: stream disconnected\n" + count, false},
 		"a last line that is not an error":                        {"transcript", "return errors.New(\"usage limit\")\n", false},
 		"a quoted banner, then killed":                            {"killed", banner, false},
@@ -443,50 +443,5 @@ func TestTokensUsed(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			assert.Equal(t, tc.want, tokensUsed(tc.transcript))
 		})
-	}
-}
-
-func TestReview_RunsCodexsOwnReviewUnderTheSameIsolation(t *testing.T) {
-	f := newFakeCodex(t, "ok")
-	home := t.TempDir()
-
-	res, err := newRunner(f, home).Review(context.Background(), &ReviewRequest{
-		Cwd: t.TempDir(), Base: "abc123", Model: "gpt-x", ReasoningEffort: "low",
-	})
-	require.NoError(t, err)
-
-	assert.JSONEq(t, `{"ok":true}`, string(res.JSON))
-	assert.Equal(t, "gpt-test", res.Model)
-	argv := f.argv(t)
-	assert.Equal(t, []string{"exec", "review"}, argv[:2])
-	assert.True(t, containsPair(argv, "--base", "abc123"))
-	assert.Contains(t, argv, "--ephemeral")
-	assert.Contains(t, argv, "--ignore-user-config")
-	assert.True(t, containsPair(argv, "--disable", "plugins"))
-	assert.True(t, containsPair(argv, "-c", `default_permissions="slop-review"`))
-	assert.True(t, containsPair(argv, "-c", `permissions.slop-review.network.enabled=false`))
-	assert.True(t, containsPair(argv, "-m", "gpt-x"))
-	assert.True(t, containsPair(argv, "-c", `model_reasoning_effort="low"`))
-	// Codex's default review is the point: no custom instructions, and
-	// the flags `exec review` does not take are not sent.
-	assert.NotContains(t, argv, "-")
-	assert.NotContains(t, argv, "-C")
-	assert.NotContains(t, argv, "--output-schema")
-	assert.Equal(t, home, f.read(t, "codex_home"))
-}
-
-func TestReview_RunChecksOpensTheSameWritableRootsAsExec(t *testing.T) {
-	r := New(&Options{RunChecks: true, WritableRoots: []string{"/cache"}, TempDir: "/scratch"}, slog.DiscardHandler)
-
-	argv := r.reviewArgs(&ReviewRequest{Base: "b"}, "/out")
-
-	assert.True(t, containsPair(argv, "-c", `permissions.slop-review.filesystem={"/cache"="write","/scratch"="write"}`))
-}
-
-func TestReview_RefusesABaseCodexWouldReadAsAFlag(t *testing.T) {
-	f := newFakeCodex(t, "ok")
-	for _, base := range []string{"", "--uncommitted", "-x"} {
-		_, err := newRunner(f, t.TempDir()).Review(context.Background(), &ReviewRequest{Cwd: t.TempDir(), Base: base})
-		assert.Error(t, err, "base %q", base)
 	}
 }

@@ -78,8 +78,3 @@ func RedactRemote(remote string) string {
 	u.User = nil
 	return u.String()
 }
-
-// RepoName is the display name for a remote key: its last path segment.
-func RepoName(key string) string {
-	return path.Base(key)
-}

@@ -5,7 +5,7 @@
 #
 #   bench.sh --case=bench/cases/<name>/case.json --runs=3
 #   bench.sh --case=... --variant='single=' --variant='all=--persona=all'
-#   bench.sh --case=... --variant-set=providers   # OpenRouter vs ChatGPT subscription
+#   bench.sh --case=... --variant='openrouter=--provider=openrouter' --variant='chatgpt=--provider=chatgpt'
 #
 # Needs each variant's provider set up, as review.sh does: OPENROUTER_API_KEY
 # for openrouter, a Sign in with ChatGPT login in pi for chatgpt.

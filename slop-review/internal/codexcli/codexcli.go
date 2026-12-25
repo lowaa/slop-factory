@@ -82,15 +82,6 @@ func New(opts *Options, logHandler slog.Handler) *Runner {
 	}
 }
 
-// Sandbox reports the run-checks settings the runner was built with, so
-// callers wiring it up can verify them.
-func (r *Runner) Sandbox() (runChecks bool, writableRoots []string) {
-	return r.runChecks, r.writableRoots
-}
-
-// TempDir reports the scratch temp dir the runner was built with.
-func (r *Runner) TempDir() string { return r.tempDir }
-
 // CheckLogin fails unless `codex login status` reports a login in the
 // runner's home, so a missing login fails the run before any session
 // starts rather than once per session.
@@ -135,20 +126,6 @@ type ExecResult struct {
 // transcript is the only way to tell "it could not check X" from "it never
 // tried".
 func (r *Runner) Exec(ctx context.Context, req *ExecRequest) (*ExecResult, error) {
-	return r.run(ctx, req.Cwd, req.Prompt, func(dir, outPath string) ([]string, error) {
-		schemaPath := filepath.Join(dir, "schema.json")
-		if err := os.WriteFile(schemaPath, req.Schema, 0o600); err != nil {
-			return nil, fmt.Errorf("codexcli: write schema: %w", err)
-		}
-		return r.args(req, schemaPath, outPath), nil
-	})
-}
-
-// run is the plumbing every kind of codex invocation shares: a scratch dir,
-// the process group kill, the kept transcript, and the banner and token
-// parsing. buildArgs gets the scratch dir and where the final message must
-// be written.
-func (r *Runner) run(ctx context.Context, cwd, stdin string, buildArgs func(dir, outPath string) ([]string, error)) (*ExecResult, error) {
 	if r.timeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, r.timeout)
@@ -169,17 +146,15 @@ func (r *Runner) run(ctx context.Context, cwd, stdin string, buildArgs func(dir,
 	}()
 
 	outPath := filepath.Join(dir, "final.json")
-	args, err := buildArgs(dir, outPath)
-	if err != nil {
-		return nil, err
+	schemaPath := filepath.Join(dir, "schema.json")
+	if err := os.WriteFile(schemaPath, req.Schema, 0o600); err != nil {
+		return nil, fmt.Errorf("codexcli: write schema: %w", err)
 	}
 
-	cmd := exec.CommandContext(ctx, r.command, args...)
-	cmd.Dir = cwd
+	cmd := exec.CommandContext(ctx, r.command, r.args(req, schemaPath, outPath)...)
+	cmd.Dir = req.Cwd
 	cmd.Env = r.env()
-	if stdin != "" {
-		cmd.Stdin = strings.NewReader(stdin)
-	}
+	cmd.Stdin = strings.NewReader(req.Prompt)
 	var transcript bytes.Buffer
 	cmd.Stdout = &transcript
 	cmd.Stderr = &transcript
@@ -209,48 +184,6 @@ func (r *Runner) run(ctx context.Context, cwd, stdin string, buildArgs func(dir,
 	return &ExecResult{JSON: blob, Model: model, Effort: effort, Version: version, TokensUsed: tokensUsed(transcript.String())}, nil
 }
 
-type ReviewRequest struct {
-	// Cwd is the repository Codex reviews.
-	Cwd string
-	// Base is the revision whose `git diff` Codex reviews, uncommitted
-	// edits included.
-	Base            string
-	Model           string
-	ReasoningEffort string
-}
-
-// Review runs Codex's own built-in review (`codex exec review`) and returns
-// its final message in ExecResult.JSON, which is prose rather than JSON.
-// No custom instructions are passed: the point is Codex's default review.
-func (r *Runner) Review(ctx context.Context, req *ReviewRequest) (*ExecResult, error) {
-	if err := validateBase(req.Base); err != nil {
-		return nil, err
-	}
-	return r.run(ctx, req.Cwd, "", func(_, outPath string) ([]string, error) {
-		return r.reviewArgs(req, outPath), nil
-	})
-}
-
-// validateBase refuses a base that codex would read as a flag. It is passed
-// as its own argv entry, so this is defence in depth, like gitctx's own
-// argument checks.
-func validateBase(base string) error {
-	if base == "" || strings.HasPrefix(base, "-") {
-		return fmt.Errorf("codexcli: review base %q must be a revision, not empty or a flag", base)
-	}
-	return nil
-}
-
-// reviewArgs builds the `codex exec review` command line. `exec review`
-// takes no -C or --color: the working directory is the process's, and the
-// transcript is plain when it is not a terminal.
-func (r *Runner) reviewArgs(req *ReviewRequest, outPath string) []string {
-	a := []string{"exec", "review", "--base", req.Base}
-	a = append(a, r.isolationFlags()...)
-	a = append(a, "-o", outPath)
-	return append(a, r.modelFlags(req.Model, req.ReasoningEffort)...)
-}
-
 // args builds the `codex exec` command line.
 //
 // The sandbox is a permission profile set through -c, never -s/--sandbox:
@@ -277,8 +210,8 @@ func (r *Runner) args(req *ExecRequest, schemaPath, outPath string) []string {
 	return append(a, "-")
 }
 
-// isolationFlags are what every kind of run is held to, whether it is a
-// persona review or Codex's own: see args for why each is there.
+// isolationFlags are what every run is held to: see args for why each is
+// there.
 func (r *Runner) isolationFlags() []string {
 	a := []string{
 		// Nothing a review run writes under CODEX_HOME is worth keeping.

@@ -42,10 +42,6 @@ func TestRemoteKey_RejectsWhatNamesNoSharedRepo(t *testing.T) {
 	}
 }
 
-func TestRepoName(t *testing.T) {
-	assert.Equal(t, "widgets", RepoName("github.com/example/widgets"))
-}
-
 func TestRedactRemote(t *testing.T) {
 	cases := map[string]struct {
 		remote string

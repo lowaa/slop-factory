@@ -126,15 +126,6 @@ func New(opts *Options, logHandler slog.Handler) *Runner {
 	}
 }
 
-// Sandbox reports the run-checks settings the runner was built with, so
-// callers wiring it up can verify them.
-func (r *Runner) Sandbox() (runChecks bool, writableRoots []string) {
-	return r.runChecks, r.writableRoots
-}
-
-// TempDir reports the scratch temp dir the runner was built with.
-func (r *Runner) TempDir() string { return r.tempDir }
-
 // CheckLogin fails unless `claude auth status` reports a login, so a
 // missing login fails the run before any session starts rather than once
 // per session.
