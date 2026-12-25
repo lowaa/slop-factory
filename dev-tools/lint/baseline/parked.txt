@@ -1,0 +1,3 @@
+# Code outside the parked js-components packages that depends on one
+# (parked.mjs). Fix them, never baseline them: turn the package's tests on
+# (js-components/parked.txt says how) in the change that starts using it.

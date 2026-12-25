@@ -808,3 +808,37 @@ func TestAStreamedErrorIsNotALostConnection(t *testing.T) {
 	assert.Empty(t, c.failed("x", map[string]any{"activeTurnNotSteerable": map[string]any{}}).Cause)
 	assert.Equal(t, harness.FailureNetwork, c.failed("busy", protocol.CodexErrorInfoServerOverloaded).Cause)
 }
+
+func TestItTellsWhenAMessageWasRead(t *testing.T) {
+	t.Parallel()
+	for _, asked := range []bool{true, false} {
+		f := newFixture(t, nil)
+		f.c.opts.tellRead = asked
+		f.open()
+		first, second := &harness.Message{Text: "Run the command"}, &harness.Message{Text: "Also say STEERED", MidTurnOnly: true}
+		require.NoError(t, f.c.Send(t.Context(), f.w, first, false))
+		pl := newPlayer(t, f.p, "turn_steered")
+		evs := pl.decode(f.c, f.w, itemStarted(protocol.ThreadItemTypeCommandExecution))
+		require.NoError(t, f.c.Send(t.Context(), f.w, second, true))
+		evs = append(evs, pl.decode(f.c, f.w, nil)...)
+		read := of(evs, harness.MessageRead)
+		if !asked {
+			assert.Empty(t, read, "a ticket's agent sees no more events than before")
+			continue
+		}
+		require.Len(t, read, 2)
+		assert.Same(t, first, read[0].Message)
+		assert.Same(t, second, read[1].Message)
+	}
+}
+
+func TestARefusedSteerWasNotRead(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.c.opts.tellRead = true
+	f.open()
+	f.send("first")
+	newPlayer(t, f.p, "turn_completed").decode(f.c, f.w, method(protocol.MethodTurnStarted))
+	require.NoError(t, f.c.Send(t.Context(), f.w, &harness.Message{Text: "late", MidTurnOnly: true}, true))
+	assert.Empty(t, newPlayer(t, f.p, "steer_refused").decode(f.c, f.w, nil))
+}

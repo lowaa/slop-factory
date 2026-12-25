@@ -20,12 +20,12 @@ overrides): commits, staged and unstaged edits, untracked and deleted files.
 A file goes to its project's runner by what it is: Go to `go.sh`,
 TypeScript or JSON to `oxlint.sh`, Python to `ruff.sh`, a shell script to
 `shell.sh`; a linter's own config here re-lints every project it applies to.
-knip, jscpd, gopins, shellcheck and shfmt run every time.
+knip, jscpd, gopins, parked, shellcheck and shfmt run every time.
 
 | Option | |
 | --- | --- |
-| `--no-repo` | skip knip, jscpd, gopins, shellcheck and shfmt (shell scripts among the paths still get the last two) |
-| `--repo-only` | only those five: CI's `lint` job |
+| `--no-repo` | skip knip, jscpd, gopins, parked, shellcheck and shfmt (shell scripts among the paths still get the last two) |
+| `--repo-only` | only those six: CI's `lint` job |
 | `--prune`, `--rebaseline`, `--only=TOOL[,TOOL]` | passed to every runner; `--only` skips the runners with none of the tools |
 | `-j N` | runners at once (default 4) |
 | `-v` | every runner's output, not only a failed one's |
@@ -74,12 +74,13 @@ less, so `lint.sh` first checks `node_modules` against the lockfile
 | knip | 6.44.1 | ISC | unused files, exports, types, dependencies (`/knip.jsonc`) | `repo.sh` |
 | jscpd | 5.4.2 | MIT | duplicated Go and TypeScript (`/.jscpd.json`) | `repo.sh` |
 | gopins | in-repo | | in-repo Go modules' pins on each other, below | `repo.sh` |
+| parked | in-repo | | anything depending on a parked js-components package, below | `repo.sh` |
 | ruff | 0.17.3 | MIT | `ruff.toml`: pyflakes, pycodestyle errors, bugbear, complexity, dead code | `ruff.sh`, exercised by `ruff.bats` on scratch projects |
 | shellcheck | 0.11.0 | GPL-3.0: approved as a dev-only tool, run from its image and never shipped | every check, following `source` (`-x`) | `shell.sh` |
 | shfmt | 3.14.1 | BSD-3-Clause | check-only (`-d`), `-i 2 -ci -sr`; not shellspec specs (`*_spec.sh`) | `shell.sh` |
 | lizard | 1.25.0 | MIT | complexity report, not a gate | `complexity_report.sh`, by hand |
 
-`repo.sh` (knip, jscpd, gopins) and `shell.sh` (shellcheck, shfmt) are the
+`repo.sh` (knip, jscpd, gopins, parked) and `shell.sh` (shellcheck, shfmt) are the
 repo-wide runners, from CI's `lint` job through `lint.sh --repo-only`.
 
 gopins (`gopins.sh`) checks each `require` one module of the root `go.work`
@@ -90,6 +91,14 @@ the git history and the go command, not the network. After changing a
 pinned module, push that commit, then run
 `GOWORK=off go get <module>@<commit> && GOWORK=off go mod tidy` in each
 consumer, in a second commit (gopins prints the command).
+
+parked (`parked.mjs`) reads [`js-components/parked.txt`](../../js-components/parked.txt),
+the packages whose tests are off until an app uses them. It finds every npm
+workspace outside them whose `package.json` names one, and every source file
+(JS, TS, SCSS, CSS) outside them that imports, requires or `@use`s one by
+name or by a relative path into it. Parked packages may use each other. A
+finding means: turn that package's tests on, as `parked.txt` says, in the
+same change.
 
 The Go tools are pinned by `tool` directives in `go.mod` here, a module of
 its own outside the root `go.work` (it is built with `GOWORK=off`, so its
@@ -186,7 +195,7 @@ which moves whenever code is added anywhere.
 | `<app>/deadcode/baseline.txt`, `allowlist.txt` | deadcode's (`slop-review`, `slop-bot`) |
 | `js-components/lint_baseline/oxlint.txt` | oxlint's per area |
 | `<project>/lint_baseline/ruff.txt` | a Python project's, paths relative to it |
-| `dev-tools/lint/baseline/knip.txt`, `jscpd.txt`, `gopins.txt`, `shellcheck.txt`, `shfmt.txt` | the repo-wide ones, paths from the root |
+| `dev-tools/lint/baseline/knip.txt`, `jscpd.txt`, `gopins.txt`, `parked.txt`, `shellcheck.txt`, `shfmt.txt` | the repo-wide ones, paths from the root |
 
 A deadcode allow-list line is `<file> <symbol> #<ticket>`: code landed
 unwired on purpose, whose ticket wires it and deletes the line.
@@ -206,6 +215,7 @@ dev-tools/lint/go.sh --only=gosec,errcheck ticketing        # some of them
 dev-tools/lint/oxlint.sh js-components                      # oxlint, one area (needs npm ci)
 dev-tools/lint/repo.sh --only=knip                          # knip or jscpd (needs npm ci)
 dev-tools/lint/repo.sh --only=gopins                        # the in-repo Go pins (needs go)
+dev-tools/lint/repo.sh --only=parked                        # dependents of parked js-components
 dev-tools/lint/shell.sh --only=shellcheck                   # shellcheck or shfmt (needs docker)
 dev-tools/lint/complexity_report.sh [path...]               # lizard -> security-reports/lizard-*.{csv,txt}
 ```
@@ -248,6 +258,7 @@ suppress that one place, with the reason, in the tool's own syntax
 | knip | an `ignore`/`ignoreDependencies` entry in `knip.jsonc`, with a comment |
 | jscpd | `// jscpd:ignore-start` ... `// jscpd:ignore-end`, with the reason |
 | gopins | none: bump the pin |
+| parked | none: turn the package's tests on |
 | ruff | `# noqa: C901 -- <reason>` on the line (the `def` line for C901) |
 | shellcheck | `# shellcheck disable=SC2086 # <reason>` above the line, or before the first command for the whole file |
 | shfmt | none: format the script |
@@ -279,4 +290,5 @@ with the pinned tools (`ruff.bats`, `shell.bats`), and `lint.sh`'s routing,
 real `projects.txt` against the repo (`lint.bats`).
 
 `dev-tools/lint/spec.sh` (shellspec and Go): `gopins.sh` against scratch
-repos of workspace modules (`spec/gopins_spec.sh`).
+repos of workspace modules (`spec/gopins_spec.sh`), and `parked.mjs`
+against scratch npm workspaces (`spec/parked_spec.sh`).

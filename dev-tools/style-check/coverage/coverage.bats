@@ -114,33 +114,39 @@ report() { node "${REPORT}" --root "${SITE}" --out "${BATS_TEST_TMPDIR}/out" "$@
   [[ ${output} == *"css-coverage-capture/1"* ]]
 }
 
-# coverage.sh itself, on the smallest Storybook there is (js-components/privacy,
-# 4 stories): the dev server, the story enumeration and the source maps.
+# coverage.sh itself, on a one-story fixture Storybook (testdata/site): the
+# dev server, the story enumeration and the source maps. A fixture, not a
+# package's Storybook: the smallest with SCSS was parked
+# (js-components/parked.txt), and the next, ui's, takes minutes to render.
 SCRIPT="${BATS_TEST_DIRNAME}/coverage.sh"
+FIXTURE=dev-tools/style-check/coverage/testdata/site
+export CSS_COVERAGE_CONFIG="${BATS_TEST_DIRNAME}/testdata/config.json"
 
 @test "coverage.sh renders a site's stories and reports its SCSS files with their rule counts" {
-  run "${SCRIPT}" --site js-components/privacy --out "${BATS_TEST_TMPDIR}/cov" --include js-components/privacy/
+  run "${SCRIPT}" --site "${FIXTURE}" --out "${BATS_TEST_TMPDIR}/cov" --include "${FIXTURE}/"
   [ "${status}" -eq 0 ]
-  run node -p "const f = require(process.argv[1]).files; JSON.stringify(Object.keys(f).sort()) + ' ' + (f['js-components/privacy/src/consent/consent_banner.scss'].rules > 0)" "${BATS_TEST_TMPDIR}/cov/report.json"
-  [[ ${output} == *'consent_banner.scss'* && ${output} == *' true' ]]
-  [ -f "${BATS_TEST_TMPDIR}/cov/captures/stories-js-components-privacy.json" ]
+  run node -p "const f = require(process.argv[1]).files; JSON.stringify(Object.keys(f)) + ' ' + JSON.stringify(f['${FIXTURE}/src/card.scss'])" "${BATS_TEST_TMPDIR}/cov/report.json"
+  echo "${output}"
+  [[ ${output} == '["'"${FIXTURE}"'/src/card.scss"] '* ]]
+  [[ ${output} == *'.card__never'* ]]
+  [ -f "${BATS_TEST_TMPDIR}/cov/captures/stories-${FIXTURE//\//-}.json" ]
   # The scratch Storybook config is gone.
-  run find "${ROOT}/js-components/privacy" -maxdepth 1 -name '.storybook-css-coverage-*'
+  run find "${ROOT}/${FIXTURE}" -maxdepth 1 -name '.storybook-css-coverage-*'
   [ -z "${output}" ]
 }
 
 @test "coverage.sh takes a directory of e2e captures" {
   mkdir -p "${BATS_TEST_TMPDIR}/e2e"
-  page '.consent-banner{color:red}' '<div class="consent-banner">x</div>' "${SITE}/built.html"
+  page '.card{color:red}' '<div class="card">x</div>' "${SITE}/built.html"
   capture "${SITE}/viewports.json" "${BATS_TEST_TMPDIR}/e2e/built.json" "file://${SITE}/built.html"
-  run "${SCRIPT}" --site js-components/privacy --e2e "${BATS_TEST_TMPDIR}/e2e" --out "${BATS_TEST_TMPDIR}/cov"
+  run "${SCRIPT}" --site "${FIXTURE}" --e2e "${BATS_TEST_TMPDIR}/e2e" --out "${BATS_TEST_TMPDIR}/cov"
   [ "${status}" -eq 0 ]
 }
 
 @test "coverage.sh refuses an unknown site, a missing e2e directory and a bad option" {
   run "${SCRIPT}" --site no/such/site --out "${BATS_TEST_TMPDIR}/cov"
   [ "${status}" -eq 2 ]
-  run "${SCRIPT}" --site js-components/privacy --e2e "${BATS_TEST_TMPDIR}/nowhere" --out "${BATS_TEST_TMPDIR}/cov"
+  run "${SCRIPT}" --site "${FIXTURE}" --e2e "${BATS_TEST_TMPDIR}/nowhere" --out "${BATS_TEST_TMPDIR}/cov"
   [ "${status}" -eq 2 ]
   run "${SCRIPT}" --bogus
   [ "${status}" -eq 2 ]

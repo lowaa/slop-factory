@@ -730,6 +730,12 @@ confining the model to a checkout.
   automatically continue a failed turn. Provider-side actions may already
   have occurred.
 - Supply the observed `turnId` for `STEER`, `QUEUE` and `StopTurn`.
+  `JOIN` names the prompt it adds to, running or queued, and takes text only.
+  With a queued prompt it is sent along. A running turn is given it at once if
+  the harness has shown that it reports what its model reads (Codex and Claude
+  Code). Otherwise, or if the turn ends first, it is the next turn, under its
+  own message ID and ahead of queued prompts. It is listed in `queued` until
+  then. Once the named turn is over it is refused with `failed_precondition`.
   A steer is best effort, available only during `canSteer`. It may expire
   at the boundary. A failed driver handoff leaves the steer and a system
   notice in history. Retrying the same key checks that receipt and cannot

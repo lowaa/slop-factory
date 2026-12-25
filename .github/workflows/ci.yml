@@ -97,8 +97,8 @@ jobs:
       - if: matrix.lib == 'harness'
         run: harness/quality.sh
 
-  # The repo-wide linters (knip, jscpd, gopins, shellcheck, shfmt): what
-  # `lint.sh --changed` runs beside the changed projects' runners, which
+  # The repo-wide linters (knip, jscpd, gopins, parked, shellcheck, shfmt):
+  # what `lint.sh --changed` runs beside the changed projects' runners, which
   # run here in each suite's own test.sh, in the jobs above and below.
   # Always, as they read the whole repo.
   lint:

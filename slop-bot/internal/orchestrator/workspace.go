@@ -45,7 +45,7 @@ func (r *Runtime) prepare(ctx context.Context, c *conversation.Conversation) (*l
 	}
 	ws := &harness.Workspace{
 		Agent: ident.AgentID(fmt.Sprintf("chat-%d", c.ID)), Dir: dir, Model: spec.Model, Effort: spec.Effort,
-		Permissive: true, APIKeyOptIn: hc.APIKeyOptIn,
+		Permissive: true, TellRead: true, APIKeyOptIn: hc.APIKeyOptIn,
 		// Override even a stray token inherited by the daemon. CLI calls
 		// without a token have the developer's ordinary authority.
 		Env:      map[string]string{api.AgentTokenEnv: ""},
