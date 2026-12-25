@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -97,6 +98,34 @@ case "$*" in *--slice-inherit*) echo "systemd-run: unrecognized option '--slice-
 	assert.Contains(t, outside, " -- env -u XDG_RUNTIME_DIR /")
 }
 
+func TestNothingToStartAProcessWith(t *testing.T) {
+	root := t.TempDir()
+	put(t, filepath.Join(root, "cgroup.controllers"), "memory\n")
+	h := &memcap.Host{Root: root, Self: filepath.Join(root, "self"), SystemdRun: "true"}
+	require.NoError(t, h.Available())
+	t.Setenv("TMPDIR", filepath.Join(root, "gone"))
+	require.ErrorContains(t, h.Available(), "a process can't be started in a control group: ")
+}
+
+func TestAGroupThatCannotBeMade(t *testing.T) {
+	root := t.TempDir()
+	file := filepath.Join(root, "a.scope")
+	put(t, file, "")
+	_, err := (&memcap.Scope{Dir: file}).Limit(1)
+	require.ErrorIs(t, err, syscall.ENOTDIR)
+
+	h := &memcap.Host{Root: root, Self: filepath.Join(root, "self")}
+	for cgroup, want := range map[string]string{
+		"0::/a.scope\n":  "not a directory",
+		"1:cpu:/a.scope": `"" isn't a scope`, // version 1 alone
+	} {
+		put(t, h.Self, cgroup)
+		t.Setenv("GATE_SCOPED", strconv.Itoa(os.Getpid()))
+		_, err = h.Enter()
+		require.ErrorContains(t, err, want)
+	}
+}
+
 func TestAScopeMustBeItsOwn(t *testing.T) {
 	root := t.TempDir()
 	h := &memcap.Host{Root: root, Self: filepath.Join(root, "self")}
@@ -156,6 +185,8 @@ func TestExceededIsTheGroupsOwnLimit(t *testing.T) {
 	defer func() { _ = g.Close() }()
 	assert.False(t, g.Exceeded(), "a kernel that doesn't say")
 	events := filepath.Join(dir, "memory.events.local")
+	put(t, events, "low 0\n")
+	assert.False(t, g.Exceeded(), "nor one that says something else")
 	put(t, events, "low 0\nmax 9\noom 0\noom_kill 1\n")
 	assert.False(t, g.Exceeded(), "killed, but not for this limit")
 	put(t, events, "low 0\nmax 9\noom 1\noom_kill 1\n")
