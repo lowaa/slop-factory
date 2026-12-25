@@ -38,9 +38,25 @@ $run e2e/acceptance/latency.ts /tmp/clips phone.ndjson --phone \
 HTTP on that network, **with no password**. Only a scripted agent is behind them.
 A browser gives such a page no microphone, and the page should say so.
 
-Open `/acceptance/` at the first address. It links to turns that need nobody,
-sentences to read aloud, and the page as it is. Afterwards turn off both ports, by
+`GO=<file>` has the timed turns wait until that file is there. So they can be started
+on the phone in the evening, and run once the machine is free.
+
+Open `/acceptance/` at the first address. It links to a short sitting, turns that
+need nobody, sentences to read aloud, and the page as it is. Afterwards turn off both ports, by
 number: `tailscale serve --https=8453 off`.
+
+## The short sitting
+
+`sitting.json` has its parts, each a link that leads somebody through a few steps:
+listening to replies, talking with pauses, softly and from further away, a video of
+somebody else talking, and commands. `sitting.js` shows a step at a time over the real
+Voice page, with what was sent, held back or asked.
+
+For each step the results count what was sent and held back, apart for the step's own
+sentence and for anything else, by whether half of either's words are the other's. They
+also have how loud each utterance was, from Slop Voice's log, and whether the browser
+says that it evens out loudness. A reply counts for the step in which it begins to be
+heard, so the page asks for Next to wait for it.
 
 ## What is measured
 
