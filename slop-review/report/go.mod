@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/google/uuid v1.6.0
-	github.com/lowaa/go-server-kit v0.13.0
+	github.com/lowaa/go-server-kit v0.14.0
 	github.com/stretchr/testify v1.12.1
 )
 

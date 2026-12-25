@@ -13,7 +13,7 @@ require (
 	github.com/coder/websocket v1.8.15
 	github.com/creack/pty v1.1.24
 	github.com/google/uuid v1.6.0
-	github.com/lowaa/go-server-kit v0.13.0
+	github.com/lowaa/go-server-kit v0.14.0
 	github.com/lowaa/go-service-kit v0.2.0
 	github.com/lowaa/go-statechart v0.9.0
 	github.com/lowaa/slop-factory/harness v0.0.0-20261225093117-cf7ad48d12c9

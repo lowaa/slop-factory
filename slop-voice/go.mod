@@ -5,7 +5,7 @@ go 1.27.5
 require (
 	connectrpc.com/connect/v2 v2.2.0
 	github.com/coder/websocket v1.8.15
-	github.com/lowaa/go-server-kit v0.13.0
+	github.com/lowaa/go-server-kit v0.14.0
 	github.com/lowaa/go-service-kit v0.2.0
 	github.com/lowaa/slop-factory/harness v0.0.0-20261225093117-cf7ad48d12c9
 	github.com/prometheus/client_golang v1.25.0
