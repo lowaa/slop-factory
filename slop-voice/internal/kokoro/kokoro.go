@@ -37,7 +37,7 @@ const (
 
 const (
 	sampleRate = 24000
-	// maxThreads is where more stop making a piece sooner.
+	// maxThreads is as many as were seen to help: no more were tried.
 	maxThreads = 8
 )
 
