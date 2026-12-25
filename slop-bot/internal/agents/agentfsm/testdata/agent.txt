@@ -122,6 +122,7 @@ Agent (parallel)
         nothing to send at its start: on DeliveryFailed -> Idle [nothing to send at its start] do slot given back, deliver
         nothing went at its start: on DeliveryFailed -> Idle [its start's delivery failed] do slot given back
       Busy (composite) initial Working
+        paused before its delivery: on PauseChosen -> Idle [pausable]
         Refining (leaf)
         Working (leaf)
         AwaitingPermission (leaf)
