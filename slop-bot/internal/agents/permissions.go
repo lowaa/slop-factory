@@ -67,7 +67,7 @@ func (a *agent) askPermission(ctx context.Context, r *harness.PermissionRequest)
 	if err != nil {
 		return err
 	}
-	a.deps.host.event(ctx, EventAsked, a.id, a.ticket, &api.AskedPayload{Question: "permission to run " + r.Tool})
+	a.deps.notes.event(ctx, EventAsked, a.id, a.ticket, &api.AskedPayload{Question: "permission to run " + r.Tool})
 	return nil
 }
 

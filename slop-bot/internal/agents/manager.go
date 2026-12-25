@@ -9,7 +9,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -234,6 +233,8 @@ type Manager struct {
 	hostMu sync.Mutex
 	host   *state.HostService
 
+	// notify records events and tells the user (notifier.go).
+	notify *notifier
 	// limits is each harness's plan windows and the holds they make
 	// (limits.go); wire builds it, Start loads it.
 	limits *planlimits.Book
@@ -399,6 +400,7 @@ func (m *Manager) wire() {
 		m.states, m.ticketAgents, m.queue = st.Agents, st.Agents, st.Queue
 		agents, messages, grants = st.Agents, st.Messages, st.MergeGrants
 	}
+	m.notify = m.newNotifier(messages)
 	m.limits = m.newPlanLimits()
 	m.kept = m.newKeeper(agents)
 	m.handOver = m.newHandOver(agents)
@@ -658,26 +660,6 @@ func (m *Manager) forget(id ident.AgentID) {
 	m.Kick()
 }
 
-// event records something for `slop-bot events` and the tests that follow it.
-func (m *Manager) event(ctx context.Context, typ string, agent ident.AgentID, ticket ident.TicketID, payload any) {
-	if err := m.appendEvent(ctx, typ, agent, ticket, payload); err != nil {
-		m.opts.Logger.Warn("agents: recording an event", "type", typ, "err", err)
-	}
-}
-
-// appendEvent is event, giving back a failure.
-func (m *Manager) appendEvent(ctx context.Context, typ string, agent ident.AgentID, ticket ident.TicketID, payload any) error {
-	var raw json.RawMessage
-	if payload != nil {
-		b, err := json.Marshal(payload)
-		if err == nil {
-			raw = b
-		}
-	}
-	_, err := m.opts.State.Events.Append(ctx, &state.NewEvent{Type: state.EventType(typ), Agent: agent, Ticket: ticket, Payload: raw})
-	return err
-}
-
 // retain keeps an ended agent's transcript, because the harness prunes its
 // own. A failure costs the copy, not the ending, so it's told, not
 // returned.
@@ -693,69 +675,22 @@ func (m *Manager) retain(ctx context.Context, id ident.AgentID) {
 	}
 	if err != nil {
 		m.opts.Logger.Warn("agents: retaining a transcript", "agent", id, "err", err)
-		m.tellUser(ctx, id, fmt.Sprintf("agent %s's transcript couldn't be kept: %v", id, err))
+		m.notify.tellUser(ctx, id, fmt.Sprintf("agent %s's transcript couldn't be kept: %v", id, err))
 		return
 	}
-	m.event(ctx, EventRetained, id, a.Ticket, nil)
+	m.notify.event(ctx, EventRetained, id, a.Ticket, nil)
 }
 
 // TellUser puts a system message from slop-bot in the user's inbox.
-func (m *Manager) TellUser(ctx context.Context, body string) { m.tellUser(ctx, "", body) }
-
-// tellUser puts a system message in the user's inbox.
-func (m *Manager) tellUser(ctx context.Context, from ident.AgentID, body string) {
-	if err := m.queueUserNote(ctx, from, body); err != nil {
-		m.opts.Logger.Warn("agents: telling the user", "err", err)
-	}
-}
-
-// tellUserOnce is tellUser for a notice that may repeat while nothing has
-// changed (state.Messages.EnqueueOnce).
-func (m *Manager) tellUserOnce(ctx context.Context, from ident.AgentID, body string) {
-	if err := m.queueUserNoteOnce(ctx, from, body); err != nil {
-		m.opts.Logger.Warn("agents: telling the user", "err", err)
-	}
-}
-
-// queueUserNote is tellUser, giving back a failure to queue the message:
-// one not queued isn't logged as told.
-// queueUserNote is tellUser, giving back a failure to queue the message:
-// one not queued isn't logged as told.
-func (m *Manager) queueUserNote(ctx context.Context, from ident.AgentID, body string) error {
-	if _, err := m.opts.State.Messages.Enqueue(ctx, userNote(from, body)); err != nil {
-		return err
-	}
-	m.userTold(ctx, from, body)
-	return nil
-}
+func (m *Manager) TellUser(ctx context.Context, body string) { m.notify.tellUser(ctx, "", body) }
 
 // UserTold logs that slop-bot's own note is in the user's inbox, for one
 // that another store put there.
-func (m *Manager) UserTold(ctx context.Context, body string) { m.userTold(ctx, "", body) }
+func (m *Manager) UserTold(ctx context.Context, body string) { m.notify.userTold(ctx, "", body) }
 
-func (m *Manager) userTold(ctx context.Context, from ident.AgentID, body string) {
-	m.event(ctx, EventUserTold, from, "", &api.UserToldPayload{Body: body})
-}
-
-// queueUserNoteOnce is tellUserOnce, giving back a failure to queue the
-// message. One that already stands isn't logged as told again.
-func (m *Manager) queueUserNoteOnce(ctx context.Context, from ident.AgentID, body string) error {
-	queued, err := m.opts.State.Messages.EnqueueOnce(ctx, userNote(from, body))
-	if err != nil || !queued {
-		return err
-	}
-	m.userTold(ctx, from, body)
-	return nil
-}
-
-// userNote is a system message to the user about agent from, or from
-// slop-bot itself when that is empty.
-func userNote(from ident.AgentID, body string) *state.NewMessage {
-	sender := state.UserParty
-	if from != "" {
-		sender = state.AgentParty(from)
-	}
-	return &state.NewMessage{From: sender, To: state.UserParty, Kind: state.KindSystem, Body: body}
+// queueUserNote is notifier.queueUserNote, for the team workflow's effects.
+func (m *Manager) queueUserNote(ctx context.Context, from ident.AgentID, body string) error {
+	return m.notify.queueUserNote(ctx, from, body)
 }
 
 // notifyStall tells the epic lead when one of its child agents goes quiet

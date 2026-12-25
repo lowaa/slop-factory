@@ -105,7 +105,7 @@ func (m *Manager) Record(ctx context.Context, typ string, id ident.AgentID, payl
 	if a, ok := m.agentOf(id); ok {
 		ticket = a.ticket
 	}
-	m.event(ctx, typ, id, ticket, payload)
+	m.notify.event(ctx, typ, id, ticket, payload)
 }
 
 // Attach takes an agent's conversation over for a person, through its
@@ -312,7 +312,7 @@ func (m *Manager) Reattach(ctx context.Context, target, holder string) (*Attachm
 	if err := m.Heartbeat(ctx, a.ID, holder); err != nil {
 		return nil, err
 	}
-	m.event(ctx, EventReattached, a.ID, a.Ticket, &api.ReattachedPayload{Holder: holder})
+	m.notify.event(ctx, EventReattached, a.ID, a.Ticket, &api.ReattachedPayload{Holder: holder})
 	return &Attachment{Agent: a}, nil
 }
 

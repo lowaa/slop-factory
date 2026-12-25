@@ -210,7 +210,7 @@ type verbAgents interface {
 func (m *Manager) newAgentVerbs(agents *state.Agents, messages *state.Messages) *agentVerbs {
 	return &agentVerbs{
 		tickets: m.opts.Tickets, messages: messages, agents: agents,
-		own: m.own, declare: m.declare, tellUserOnce: m.tellUserOnce, event: m.event, tell: m.tell,
+		own: m.own, declare: m.declare, tellUserOnce: m.notify.tellUserOnce, event: m.notify.event, tell: m.tell,
 		reviews: m.opts.Reviews, startDiscussion: m.startDiscussion, shared: m.shared, syncNow: m.syncNow,
 		workflow: m.flow,
 	}
@@ -462,13 +462,13 @@ func (m *Manager) reportCleanup(ctx context.Context, id ident.AgentID, ticket id
 		}
 		switch {
 		case res.Err != nil:
-			m.tellUserOnce(ctx, id, fmt.Sprintf("couldn't fully clean up %s: %v", res.Worktree.Path, res.Err))
+			m.notify.tellUserOnce(ctx, id, fmt.Sprintf("couldn't fully clean up %s: %v", res.Worktree.Path, res.Err))
 		case !res.Removed:
 			var why []string
 			for _, reason := range res.Reasons {
 				why = append(why, fmt.Sprintf("%s %s", reason.Kind, reason.Detail))
 			}
-			m.tellUserOnce(ctx, id, fmt.Sprintf("kept %s (ticket %s), which holds work: %s. Once you've looked, %s.",
+			m.notify.tellUserOnce(ctx, id, fmt.Sprintf("kept %s (ticket %s), which holds work: %s. Once you've looked, %s.",
 				res.Worktree.Path, ticket, strings.Join(why, "; "), removalAdvice(ticket, res)))
 		}
 	}

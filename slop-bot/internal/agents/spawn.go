@@ -155,7 +155,7 @@ func (m *Manager) launchAgent(ctx context.Context, t *tickets.Ticket, pool state
 		}
 		return nil, err
 	}
-	m.event(ctx, EventSpawned, id, t.ID, &api.SpawnedPayload{Harness: spec.Harness, Driver: h.Driver()})
+	m.notify.event(ctx, EventSpawned, id, t.ID, &api.SpawnedPayload{Harness: spec.Harness, Driver: h.Driver()})
 	pr := workflowPR(ar.wf)
 	if from == nil {
 		from = m.lateFrom(ctx, t.ID, id)
@@ -310,8 +310,8 @@ func (m *Manager) misconfigure(ctx context.Context, t *tickets.Ticket, cause err
 	if _, err := m.opts.Tickets.Release(ctx, ident.UserPrincipal(), t.ID, m.opts.Machine); err != nil {
 		m.opts.Logger.Warn("agents: releasing a misconfigured ticket's claim", "ticket", t.ID, "err", err)
 	}
-	m.event(ctx, EventMisconfigure, "", t.ID, &api.ErrorPayload{Error: cause.Error()})
-	m.tellUser(ctx, "", fmt.Sprintf("ticket %s won't be scheduled: %v. Fix it with `slop-bot ticket set %s ...`, "+
+	m.notify.event(ctx, EventMisconfigure, "", t.ID, &api.ErrorPayload{Error: cause.Error()})
+	m.notify.tellUser(ctx, "", fmt.Sprintf("ticket %s won't be scheduled: %v. Fix it with `slop-bot ticket set %s ...`, "+
 		"then `slop-bot ticket set %s --status preparing`.", t.ID, cause, t.ID, t.ID))
 	return fmt.Errorf("%w: ticket %s: %w", errMisconfigured, t.ID, cause)
 }
@@ -321,7 +321,7 @@ func (m *Manager) misconfigure(ctx context.Context, t *tickets.Ticket, cause err
 func (m *Manager) misconfigureError(ctx context.Context, t *tickets.Ticket, cause, err error) error {
 	switch {
 	case errors.Is(err, tickets.ErrStatusChanged):
-		m.tellUser(ctx, "", fmt.Sprintf("ticket %s's agent couldn't run: %v. The ticket changed meanwhile, so it wasn't parked as misconfigured.", t.ID, cause))
+		m.notify.tellUser(ctx, "", fmt.Sprintf("ticket %s's agent couldn't run: %v. The ticket changed meanwhile, so it wasn't parked as misconfigured.", t.ID, cause))
 		return fmt.Errorf("%w: ticket %s: %w", errMisconfigured, t.ID, cause)
 	case errors.Is(err, tickets.ErrUnreachable):
 		// Not parked, so tried again once the system is back.
@@ -342,7 +342,7 @@ func (m *Manager) failStart(ctx context.Context, id ident.AgentID, t *tickets.Ti
 	stopped := m.base.Err() != nil
 	timedOut := m.startTimedOut(ctx)
 	ctx = context.WithoutCancel(ctx)
-	m.event(ctx, EventSpawnFailed, id, t.ID, &api.ErrorPayload{Error: cause.Error()})
+	m.notify.event(ctx, EventSpawnFailed, id, t.ID, &api.ErrorPayload{Error: cause.Error()})
 	a, err := m.opts.State.Agents.Get(ctx, id)
 	if err != nil {
 		m.opts.Logger.Warn("agents: reading an agent that failed to start", "agent", id, "err", err)
