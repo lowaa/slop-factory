@@ -258,6 +258,12 @@ const (
 	// It seemed clear, but a command that is hard to undo names this number,
 	// and an engine can be sure of a wrong one.
 	DoubtReason_DOUBT_REASON_CRITICAL DoubtReason = 3
+	// Hands-free alone: there was so little speech that nobody may have said
+	// this, or it may have been another short word.
+	DoubtReason_DOUBT_REASON_BRIEF DoubtReason = 4
+	// It is only a stock phrase or names from the vocabulary, which engines make
+	// up when they hear next to nothing.
+	DoubtReason_DOUBT_REASON_MADE_UP DoubtReason = 5
 )
 
 // Enum value maps for DoubtReason.
@@ -267,12 +273,16 @@ var (
 		1: "DOUBT_REASON_UNCLEAR",
 		2: "DOUBT_REASON_CORRECTED",
 		3: "DOUBT_REASON_CRITICAL",
+		4: "DOUBT_REASON_BRIEF",
+		5: "DOUBT_REASON_MADE_UP",
 	}
 	DoubtReason_value = map[string]int32{
 		"DOUBT_REASON_UNSPECIFIED": 0,
 		"DOUBT_REASON_UNCLEAR":     1,
 		"DOUBT_REASON_CORRECTED":   2,
 		"DOUBT_REASON_CRITICAL":    3,
+		"DOUBT_REASON_BRIEF":       4,
+		"DOUBT_REASON_MADE_UP":     5,
 	}
 )
 
@@ -1923,7 +1933,12 @@ type Transcript struct {
 	Final bool `protobuf:"varint,3,opt,name=final,proto3" json:"final,omitempty"`
 	// What to ask the user about before acting on the text. If there is any,
 	// never submit it unasked. A dictation has none, as it isn't submitted.
-	Doubts        []*Doubt `protobuf:"bytes,4,rep,name=doubts,proto3" json:"doubts,omitempty"`
+	Doubts []*Doubt `protobuf:"bytes,4,rep,name=doubts,proto3" json:"doubts,omitempty"`
+	// How long there was speech in it, without the pauses, and how loud that was
+	// on average, in dB below the loudest there is. Unset if no speech detection
+	// listened. A hands-free page can tell its user from others by the level.
+	SpeechMs      *int32   `protobuf:"varint,5,opt,name=speech_ms,json=speechMs,proto3,oneof" json:"speech_ms,omitempty"`
+	LevelDb       *float32 `protobuf:"fixed32,6,opt,name=level_db,json=levelDb,proto3,oneof" json:"level_db,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1986,8 +2001,22 @@ func (x *Transcript) GetDoubts() []*Doubt {
 	return nil
 }
 
+func (x *Transcript) GetSpeechMs() int32 {
+	if x != nil && x.SpeechMs != nil {
+		return *x.SpeechMs
+	}
+	return 0
+}
+
+func (x *Transcript) GetLevelDb() float32 {
+	if x != nil && x.LevelDb != nil {
+		return *x.LevelDb
+	}
+	return 0
+}
+
 // Doubt is a command that is hard to undo, or a ticket's number, that may not
-// be what was meant.
+// be what was meant, or a whole transcript that nobody may have said.
 type Doubt struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// As in the transcript's text.
@@ -3654,13 +3683,18 @@ const file_slopvoice_v1_voice_proto_rawDesc = "" +
 	"\x0eInputDiscarded\x12\x1c\n" +
 	"\tutterance\x18\x01 \x01(\x03R\tutterance\":\n" +
 	"\rInputProgress\x12)\n" +
-	"\x10received_samples\x18\x01 \x01(\x03R\x0freceivedSamples\"\x81\x01\n" +
+	"\x10received_samples\x18\x01 \x01(\x03R\x0freceivedSamples\"\xde\x01\n" +
 	"\n" +
 	"Transcript\x12\x1c\n" +
 	"\tutterance\x18\x01 \x01(\x03R\tutterance\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x14\n" +
 	"\x05final\x18\x03 \x01(\bR\x05final\x12+\n" +
-	"\x06doubts\x18\x04 \x03(\v2\x13.slopvoice.v1.DoubtR\x06doubts\"P\n" +
+	"\x06doubts\x18\x04 \x03(\v2\x13.slopvoice.v1.DoubtR\x06doubts\x12 \n" +
+	"\tspeech_ms\x18\x05 \x01(\x05H\x00R\bspeechMs\x88\x01\x01\x12\x1e\n" +
+	"\blevel_db\x18\x06 \x01(\x02H\x01R\alevelDb\x88\x01\x01B\f\n" +
+	"\n" +
+	"_speech_msB\v\n" +
+	"\t_level_db\"P\n" +
 	"\x05Doubt\x12\x14\n" +
 	"\x05words\x18\x01 \x01(\tR\x05words\x121\n" +
 	"\x06reason\x18\x02 \x01(\x0e2\x19.slopvoice.v1.DoubtReasonR\x06reason\"C\n" +
@@ -3799,12 +3833,14 @@ const file_slopvoice_v1_voice_proto_rawDesc = "" +
 	"\x0fSENSITIVITY_OFF\x10\x01\x12\x13\n" +
 	"\x0fSENSITIVITY_LOW\x10\x02\x12\x16\n" +
 	"\x12SENSITIVITY_NORMAL\x10\x03\x12\x14\n" +
-	"\x10SENSITIVITY_HIGH\x10\x04*|\n" +
+	"\x10SENSITIVITY_HIGH\x10\x04*\xae\x01\n" +
 	"\vDoubtReason\x12\x1c\n" +
 	"\x18DOUBT_REASON_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14DOUBT_REASON_UNCLEAR\x10\x01\x12\x1a\n" +
 	"\x16DOUBT_REASON_CORRECTED\x10\x02\x12\x19\n" +
-	"\x15DOUBT_REASON_CRITICAL\x10\x03*\xa3\x01\n" +
+	"\x15DOUBT_REASON_CRITICAL\x10\x03\x12\x16\n" +
+	"\x12DOUBT_REASON_BRIEF\x10\x04\x12\x18\n" +
+	"\x14DOUBT_REASON_MADE_UP\x10\x05*\xa3\x01\n" +
 	"\fSpeechPreset\x12\x1d\n" +
 	"\x19SPEECH_PRESET_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15SPEECH_PRESET_CONCISE\x10\x01\x12\x17\n" +
@@ -4039,6 +4075,7 @@ func file_slopvoice_v1_voice_proto_init() {
 		(*ConverseResponse_InputDiscarded)(nil),
 	}
 	file_slopvoice_v1_voice_proto_msgTypes[11].OneofWrappers = []any{}
+	file_slopvoice_v1_voice_proto_msgTypes[14].OneofWrappers = []any{}
 	file_slopvoice_v1_voice_proto_msgTypes[17].OneofWrappers = []any{
 		(*Speak_Reply)(nil),
 		(*Speak_Progress)(nil),

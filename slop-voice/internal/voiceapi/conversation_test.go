@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -20,7 +21,9 @@ import (
 	pb "github.com/lowaa/slop-factory/slop-voice/api/gen/slopvoice/v1"
 	"github.com/lowaa/slop-factory/slop-voice/internal/config"
 	"github.com/lowaa/slop-factory/slop-voice/internal/content"
+	"github.com/lowaa/slop-factory/slop-voice/internal/listening"
 	"github.com/lowaa/slop-factory/slop-voice/internal/metrics"
+	"github.com/lowaa/slop-factory/slop-voice/internal/metricstest"
 	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
 	"github.com/lowaa/slop-factory/slop-voice/internal/service"
 	"github.com/lowaa/slop-factory/slop-voice/internal/speakable"
@@ -489,12 +492,57 @@ func TestDoubtsAreForConversationsAlone(t *testing.T) {
 		true:  nil,
 	} {
 		c := &conversation{ctx: t.Context(), out: make(chan *outgoing, 1), metrics: metrics.New(&metrics.Options{})}
-		(&heard{c: c, dictation: dictation}).Transcribed(3, &provider.Transcription{Text: content.NewText("merge 40, no, 14")})
+		(&heard{c: c, dictation: dictation}).Transcribed(3, &provider.Transcription{Text: content.NewText("merge 40, no, 14")}, nil)
 		got := (<-c.out).res.GetTranscript().GetDoubts()
 		require.Len(t, got, len(want))
 		for i := range want {
 			assert.Equal(t, want[i].String(), got[i].String())
 		}
+	}
+}
+
+func TestWhatNobodyMayHaveSaid(t *testing.T) {
+	t.Parallel()
+	brief, madeUp := pb.DoubtReason_DOUBT_REASON_BRIEF, pb.DoubtReason_DOUBT_REASON_MADE_UP
+	for name, c := range map[string]struct {
+		input metrics.Input
+		text  string
+		want  []pb.DoubtReason
+		log   string
+	}{
+		"a scrap, hands-free":       {metrics.HandsFree, "MARKER", []pb.DoubtReason{brief}, "input=hands_free speech=300ms level_db=-31 doubt=brief"},
+		"a scrap, push-to-talk":     {metrics.PushToTalk, "MARKER", nil, "input=push_to_talk speech=300ms level_db=-31 doubt=none"},
+		"a stock phrase":            {metrics.PushToTalk, "Thank you.", []pb.DoubtReason{madeUp}, "doubt=made_up"},
+		"a number in it is doubted": {metrics.HandsFree, "Ticket 12.", []pb.DoubtReason{brief, pb.DoubtReason_DOUBT_REASON_UNCLEAR}, "doubt=brief"},
+		"a dictation":               {metrics.Dictation, "Thank you.", nil, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var logs strings.Builder
+			m := metrics.New(&metrics.Options{})
+			conv := &conversation{ctx: t.Context(), out: make(chan *outgoing, 1), metrics: m, log: slog.New(slog.NewTextHandler(&logs, nil))}
+			h := &heard{c: conv, dictation: c.input == metrics.Dictation, input: c.input}
+			h.Transcribed(3, &provider.Transcription{Text: content.NewText(c.text)}, &listening.Sound{Speech: 300 * time.Millisecond, Level: -31.2})
+			got := (<-conv.out).res.GetTranscript()
+			assert.Equal(t, int32(300), got.GetSpeechMs())
+			assert.InDelta(t, -31.2, got.GetLevelDb(), 0.01)
+			var reasons []pb.DoubtReason
+			for _, d := range got.GetDoubts() {
+				reasons = append(reasons, d.GetReason())
+			}
+			assert.Equal(t, c.want, reasons)
+			assert.NotContains(t, logs.String(), "MARKER")
+			assert.Contains(t, logs.String(), c.log)
+			counted := metricstest.Of(t, m).Values
+			assert.InDelta(t, 1, counted[`slop_voice_utterance_speech_seconds_count{input="`+string(c.input)+`"}`], 0)
+			for reason, doubted := range map[metrics.Stray]pb.DoubtReason{metrics.Brief: brief, metrics.MadeUp: madeUp} {
+				want := 0.0
+				if slices.Contains(c.want, doubted) {
+					want = 1
+				}
+				assert.InDelta(t, want, counted[`slop_voice_stray_utterances_total{input="`+string(c.input)+`",reason="`+string(reason)+`"}`], 0)
+			}
+		})
 	}
 }
 

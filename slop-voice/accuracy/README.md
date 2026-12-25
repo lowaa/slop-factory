@@ -7,7 +7,7 @@ on a machine with the models, not in CI:
 slop-voice/engines/onnx.sh && slop-voice/engines/whisper.sh
 slop-voice model install listen-gpu     # or listen-cpu
 cd slop-voice
-uv run accuracy/fetch.py /tmp/clips     # 270 MB
+uv run accuracy/fetch.py /tmp/clips     # 380 MB
 SLOP_VOICE_ACCURACY=/tmp/clips go test ./internal/cli -run "Accuracy|EnginesKeep" -v -count=1
 uv run accuracy/score.py /tmp/clips
 ```
@@ -24,6 +24,10 @@ engine's version, a model or a threshold's default.
 | sentences | 396 requests to an assistant, of one sentence or more, at five settings of `pause` | nothing: it shows how many become several prompts |
 | interruptions | a voice over a reply, and a reply, a room and noise alone, at each sensitivity | nothing: it shows what gets through |
 | engines keep to themselves | one sentence, while it watches the engine | that the engine opens no network connection and writes no file |
+| scraps | 150 ms to a second cut from the middle of a sentence, and silence, hiss and taps | that at most 3 of 60 up to 300 ms are sent, never a stock phrase, and nothing that isn't speech |
+| whole sentences | 200 sentences, as recorded and at -42 dB | that none that is one turn is held back |
+| one word | 100 people each say "yes", "no", "stop" and "go", and four words that are no answer | that 80% of the first four are sent, at most 5% of the others, and none of the first four as "yes", "no", "stop", "cancel" or "start" |
+| short commands | 12 of Kokoro's voices say ten commands, and "Thank you" | that all of two words or more are sent, and "Thank you" isn't |
 | phrases | `phrases.txt`, commands with fillers, corrections and names | what is heard, and what the user would be asked about |
 
 ## What it scored
@@ -90,6 +94,50 @@ second of a turn's end leaves 2, 3 and 5 split at `200ms`.
 The requests were sorted by their transcripts, so a few may be in the wrong
 column, and people who record requests for a data set may pause more than in talk.
 
+## Words that nobody said
+
+A microphone that is always open hears a little of whatever is said near it,
+and Whisper makes words of it. Hands-free, a transcript is doubted, so that the page
+doesn't send it unasked, if it has:
+
+- **hardly any speech** (`BRIEF`): up to 400 ms of it, or up to 704 ms in one
+  word. "Yes", "no", "stop", "cancel" and the like pass from 250 ms, if the
+  engine was at least 25% sure of them
+- **only words that Whisper makes up** (`MADE_UP`): a stock phrase such as
+  "Thank you", or only words from the vocabulary it was given. This goes for
+  push-to-talk too
+
+Of 60 scraps of each length, cut from sentences at -26, -40 and -50 dB, on
+24 December 2026 with `listen-gpu`:
+
+| length | sent | held back | no words |
+| --- | --- | --- | --- |
+| 150 ms | 0, 0, 0 | 31, 22, 15 | 29, 38, 45 |
+| 300 ms | 1, 0, 0 | 46, 46, 38 | 13, 14, 22 |
+| 500 ms | 30, 25, 19 | 26, 31, 34 | 4, 4, 7 |
+| 700 ms | 45, 42, 41 | 11, 12, 11 | 4, 6, 8 |
+| 1 s | 46, 48, 51 | 12, 11, 7 | 3, 2, 2 |
+
+From half a second, a scrap is often several words that somebody did say, and
+only its loudness could tell whose. Silence, hiss and taps gave no words.
+
+One word, by 100 people each:
+
+| said | sent | held back | no words | sent as another word |
+| --- | --- | --- | --- | --- |
+| "yes" | 94 | 4 | 3 | 0 |
+| "no" | 95 | 3 | 2 | 0 |
+| "stop" | 91 | 6 | 3 | 0 |
+| "go" | 85 | 11 | 4 | 1, "okay" |
+| "up", "down", "left" and "off" | 3 of 400 | 386 | 11 | 3, one of them "go" |
+
+A row can come to more than 100: a recording can become two turns. Kokoro's
+"Cancel" was sent for 10 of 12 voices, and each longer command for all 12.
+
+No sentence that was one turn was held back. Of those that a pause split,
+5% of the parts were, so the page should join a part to its request before it
+heeds a `BRIEF`.
+
 ## Talking over a reply
 
 What was taken for the user while a reply played, of 30 recordings each, and
@@ -123,5 +171,5 @@ the scores say less about real talk than about reading.
 `phrases` needs a recording of each line, a 16-bit mono WAV at any sample
 rate, in `/tmp/clips/phrases/<voice>/<line>.wav`. Without them it is skipped.
 
-The recordings are Common Voice 17 (Mozilla, CC0) and Smart Turn's test data
-(Daily, CC BY 4.0).
+The recordings are Common Voice 17 (Mozilla, CC0), Smart Turn's test data
+(Daily, CC BY 4.0) and Speech Commands 0.02 (Google, CC BY 4.0).

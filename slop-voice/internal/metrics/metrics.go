@@ -66,6 +66,14 @@ const (
 	Discarded    Heard = "discarded"
 )
 
+// Stray is why nobody may have said an utterance.
+type Stray string
+
+const (
+	Brief  Stray = "brief"
+	MadeUp Stray = "made_up"
+)
+
 // Stages of a turn that aren't a provider's.
 const (
 	Listening = "listening"
@@ -100,6 +108,7 @@ var (
 	endings  = []Ending{Closed, Lost, Silent, TooSlow, Limit, BadMessage, Refused, Stopping, Broken}
 	heards   = []Heard{Transcribed, NothingHeard, Unheard, Discarded}
 	outcomes = []Outcome{Spoken, AwaitedUser, AwaitedSpeech, NotSpoken}
+	strayed  = []Stray{Brief, MadeUp}
 	states   = []service.State{service.Unconfigured, service.Loading, service.Ready, service.Failed}
 	stages   = append(kinds(), Listening, Speaking)
 	// reasons are a provider's, and the voice API's own.
@@ -107,8 +116,10 @@ var (
 
 	// The targets are boundaries, so that the share of turns within one is
 	// exact: 0.3, 0.5, 1, 1.5 and 2.5 seconds.
-	steps = []float64{0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3, 4, 6, 10, 30}
-	waits = []float64{1, 2.5, 5, 10, 20, 30, 60, 120, 300, 600, 1200, 1800, 3600, 7200}
+	// Most words nobody said come from under 0.4 s of speech.
+	speeches = []float64{0.1, 0.2, 0.25, 0.3, 0.4, 0.5, 0.7, 1, 1.5, 2, 3, 5, 10, 30, 60}
+	steps    = []float64{0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3, 4, 6, 10, 30}
+	waits    = []float64{1, 2.5, 5, 10, 20, 30, 60, 120, 300, 600, 1200, 1800, 3600, 7200}
 )
 
 func kinds() (all []string) {
@@ -130,12 +141,12 @@ type Options struct {
 type Metrics struct {
 	registry *prometheus.Registry
 
-	active                                           prometheus.Gauge
-	sessions, utterances, turns, ended, failures     *prometheus.CounterVec
-	renewals, reconnections, interruptions, distrust prometheus.Counter
+	active                                               prometheus.Gauge
+	sessions, utterances, strays, turns, ended, failures *prometheus.CounterVec
+	renewals, reconnections, interruptions, distrust     prometheus.Counter
 
-	turnDetection, transcription, toPrompt, agentWait, toAudio, overhead *prometheus.HistogramVec
-	summary, firstAudio, audible                                         prometheus.Histogram
+	turnDetection, transcription, toPrompt, agentWait, toAudio, overhead, speech *prometheus.HistogramVec
+	summary, firstAudio, audible                                                 prometheus.Histogram
 }
 
 // New is a service's metrics, with nothing counted yet.
@@ -169,6 +180,7 @@ func (m *Metrics) count() {
 	m.reconnections = counter("slop_voice_reconnections_total", "Streams opened again after a loss.")
 	m.ended = counters("slop_voice_streams_ended_total", "Streams ended, by why. lost, silent and too_slow are disconnections.", "reason")
 	m.utterances = counters("slop_voice_utterances_total", "Things said to the microphone, by what became of them.", "input", "outcome")
+	m.strays = counters("slop_voice_stray_utterances_total", "Transcripts of what nobody may have said, by why. The page doesn't send one unasked.", "input", "reason")
 	m.interruptions = counter("slop_voice_interruptions_total", "Playbacks that someone talked over.")
 	m.failures = counters("slop_voice_failures_total", "Failures, by the stage of a turn and a fixed reason.", "stage", "reason")
 	m.turns = counters("slop_voice_browser_turns_total", "Spoken prompts whose turn is over, as the page saw it end.", "input", "outcome")
@@ -188,6 +200,7 @@ func (m *Metrics) time() {
 	}
 	m.turnDetection = timing("slop_voice_server_turn_detection_seconds", "From the last spoken sound reaching the server to the end of the turn. With push-to-talk the button decides when that is.", steps, "input")
 	m.transcription = timing("slop_voice_server_transcription_seconds", "From the end of the turn to its transcript.", steps, "input")
+	m.speech = timing("slop_voice_utterance_speech_seconds", "How much speech there was in what was written down, without the pauses.", speeches, "input")
 	m.summary = one("slop_voice_server_summary_seconds", "Putting an agent's reply into words to say.")
 	m.firstAudio = one("slop_voice_server_first_audio_seconds", "From giving the synthesiser its text to sending the first of its audio.")
 	m.audible = one("slop_voice_browser_synthesis_to_audio_seconds", "From giving the synthesiser its text to the page being heard. It includes the request's way to the server.")
@@ -202,11 +215,15 @@ func (m *Metrics) time() {
 func (m *Metrics) zero() {
 	for _, in := range inputs {
 		m.sessions.WithLabelValues(string(in))
+		m.speech.WithLabelValues(string(in))
 		for _, h := range heards {
 			m.utterances.WithLabelValues(string(in), string(h))
 		}
 	}
 	for _, in := range turning {
+		for _, s := range strayed {
+			m.strays.WithLabelValues(string(in), string(s))
+		}
 		for _, h := range []*prometheus.HistogramVec{m.turnDetection, m.transcription, m.toPrompt, m.agentWait, m.toAudio, m.overhead} {
 			h.WithLabelValues(string(in))
 		}
@@ -262,6 +279,18 @@ func (m *Metrics) TranscriptReady(in Input, took time.Duration) {
 // Utterance counts one that is over.
 func (m *Metrics) Utterance(in Input, what Heard) {
 	m.utterances.WithLabelValues(listed(inputs, in), listed(heards, what)).Inc()
+}
+
+// SpeechHeard is how much speech one had in it.
+func (m *Metrics) SpeechHeard(in Input, lasted time.Duration) {
+	if slices.Contains(inputs, in) {
+		m.speech.WithLabelValues(string(in)).Observe(lasted.Seconds())
+	}
+}
+
+// Strayed counts one that nobody may have said.
+func (m *Metrics) Strayed(in Input, why Stray) {
+	m.strays.WithLabelValues(listed(inputs, in), listed(strayed, why)).Inc()
 }
 
 // Summarised is how long a reply took to put into words.

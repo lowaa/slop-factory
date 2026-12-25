@@ -1,0 +1,97 @@
+package doubt
+
+import (
+	"regexp"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/lowaa/slop-factory/slop-voice/internal/content"
+	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
+)
+
+// These come from TestAccuracyOfScraps and what accuracy/README.md says of it.
+const (
+	// brief is the most speech that an engine makes a phrase of which nobody
+	// said.
+	brief = 400 * time.Millisecond
+	// briefWord is that for a word alone: "stop" can be this long, and be
+	// heard as "start".
+	briefWord = 704 * time.Millisecond
+	// briefAnswer is less than it takes to say even "no".
+	briefAnswer = 250 * time.Millisecond
+	// guessed is the confidence of a word that the engine only guessed at. One
+	// said alone has little to go by, so most are far from sure.
+	guessed = 0.25
+)
+
+var (
+	// answers are what people do say on its own, in one word.
+	answers = set("yes yeah yep yup no nope nah ok okay stop cancel go continue wait quiet correct right sure")
+	// stock is what Whisper writes for hardly any speech: its training was full
+	// of videos and their goodbyes.
+	stock = regexp.MustCompile(`^(?:(?:thank you|thanks|thank you (?:very|so) much|(?:thanks|thank you) for (?:listening|watching)|` +
+		`bye|goodbye|good night|good luck|(?:ill )?see you(?: next time| soon| later)?|have a (?:great|good|nice) day|` +
+		`please subscribe|god bless(?: you)?|i love you|im sorry|sorry|amen|peace|you|mhm|hmm|um|uh|ah|oh)(?: |$))+$`)
+)
+
+// Stray is why nobody may have said any of said, or 0. speech is how long there
+// was speech in it. alone means that nobody pressed anything to say it: a
+// microphone that is always open hears more than what is meant for it.
+func Stray(said *provider.Transcription, speech time.Duration, alone bool) Reason {
+	words := plainWords(said.Text)
+	if len(words) == 0 {
+		return 0
+	}
+	distinct := map[string]bool{}
+	for _, w := range words {
+		distinct[w] = true
+	}
+	one := len(distinct) == 1
+	switch {
+	case one && answers[words[0]]:
+		if alone && (speech < briefAnswer || (said.Words != nil && leastSure(said) < guessed)) {
+			return Brief
+		}
+	case stock.MatchString(strings.Join(words, " ")), hinted(distinct, said.Vocabulary):
+		return MadeUp
+	case alone && (speech <= brief || (one && speech <= briefWord)):
+		return Brief
+	}
+	return 0
+}
+
+// hinted reports whether words are all from the vocabulary, in any order: that
+// is how an engine repeats its hints. It also takes them for a site's name.
+func hinted(words map[string]bool, vocabulary []content.Text) bool {
+	if len(vocabulary) == 0 {
+		return false
+	}
+	hints := map[string]bool{"com": true}
+	for _, term := range vocabulary {
+		for _, w := range plainWords(term) {
+			hints[w] = true
+		}
+	}
+	for w := range words {
+		if !hints[w] {
+			return false
+		}
+	}
+	return true
+}
+
+func leastSure(said *provider.Transcription) float64 {
+	least := 1.0
+	for _, w := range said.Words {
+		least = min(least, w.Confidence)
+	}
+	return least
+}
+
+// plainWords is t's words without marks: "go-server-kit" is three.
+func plainWords(t content.Text) []string {
+	return strings.FieldsFunc(strings.NewReplacer("'", "", "’", "").Replace(strings.ToLower(t.Reveal())), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	})
+}

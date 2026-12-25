@@ -318,6 +318,8 @@ boundary, so the share of turns within it is exact.
 | `slop_voice_streams_ended_total` | by `reason`: `lost`, `silent` and `too_slow` are disconnections |
 | `slop_voice_reconnections_total`, `slop_voice_renewals_total` | ways back after a loss, and planned moves to a new stream |
 | `slop_voice_utterances_total` | things said, by `input` and `outcome` |
+| `slop_voice_utterance_speech_seconds` | how long there was speech in them, without the pauses, by `input` |
+| `slop_voice_stray_utterances_total` | [transcripts of what nobody may have said](../README.md#what-to-ask-about), by `input` and `reason`: `brief` or `made_up` |
 | `slop_voice_interruptions_total` | replies that you talked over |
 | `slop_voice_failures_total` | by `stage` and `reason`, mostly those of [Readiness](../README.md#readiness) |
 | `slop_voice_cpu_seconds_total`, `slop_voice_resident_memory_bytes` | by `process`: Slop Voice and the engines it runs, but not an inference server of your own |

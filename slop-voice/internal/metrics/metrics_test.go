@@ -79,13 +79,15 @@ func TestLabelsAreBounded(t *testing.T) {
 		m.StreamOpened(metrics.First, metrics.Input(marker))
 		m.StreamEnded(metrics.Ending(marker))
 		m.Utterance(metrics.Input(marker), metrics.Heard(marker))
+		m.Strayed(metrics.Input(marker), metrics.Stray(marker))
+		m.SpeechHeard(metrics.Input(marker), time.Second)
 		m.TurnDetected(metrics.Input(marker), time.Second)
 		m.TranscriptReady(metrics.Input(marker), time.Second)
 		m.Failed(marker, provider.Reason(marker))
 	}
 	now := metricstest.Of(t, m)
 	assert.NotContains(t, now.Text, "MARKER")
-	assert.Len(t, now.Values, before+4, "one more for each that was counted")
+	assert.Len(t, now.Values, before+5, "one more for each that was counted")
 	assert.InDelta(t, 3, now.Values[`slop_voice_failures_total{reason="other",stage="other"}`], 0)
 	for _, r := range provider.Reasons() {
 		m.Failed(string(config.Summary), r)

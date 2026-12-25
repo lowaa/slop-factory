@@ -203,6 +203,11 @@ message Transcript {
   // What to ask the user about before acting on the text. If there is any,
   // never submit it unasked. A dictation has none, as it isn't submitted.
   repeated Doubt doubts = 4;
+  // How long there was speech in it, without the pauses, and how loud that was
+  // on average, in dB below the loudest there is. Unset if no speech detection
+  // listened. A hands-free page can tell its user from others by the level.
+  optional int32 speech_ms = 5;
+  optional float level_db = 6;
 }
 
 enum DoubtReason {
@@ -214,10 +219,16 @@ enum DoubtReason {
   // It seemed clear, but a command that is hard to undo names this number,
   // and an engine can be sure of a wrong one.
   DOUBT_REASON_CRITICAL = 3;
+  // Hands-free alone: there was so little speech that nobody may have said
+  // this, or it may have been another short word.
+  DOUBT_REASON_BRIEF = 4;
+  // It is only a stock phrase or names from the vocabulary, which engines make
+  // up when they hear next to nothing.
+  DOUBT_REASON_MADE_UP = 5;
 }
 
 // Doubt is a command that is hard to undo, or a ticket's number, that may not
-// be what was meant.
+// be what was meant, or a whole transcript that nobody may have said.
 message Doubt {
   // As in the transcript's text.
   string words = 1;
