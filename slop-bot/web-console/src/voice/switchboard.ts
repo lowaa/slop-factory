@@ -284,7 +284,8 @@ export class Switchboard {
     if (clear && !doubtful) this.offer(name, matches, said, false);
     // Only now is it known to be a switch, which may have been misheard.
     else if (clear) this.ask(said, { kind: "confirm", command: { do: "switch", to: { kind: "name", name } }, doubts: said.doubts });
-    else if (loose && (loose === "exact" || !choices.length)) this.ports.send(said, false);
+    else if (loose && (loose === "exact" || !matches.length)) this.ports.send(said, false);
+    else if (loose && !choices.length) this.ports.tell(`You’re already in ${chatName(matches[0])}.`);
     else this.ask(said, { kind: "near", name, choices: choices.slice(0, mostChoices), more: false });
   }
 

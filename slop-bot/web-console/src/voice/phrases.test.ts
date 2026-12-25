@@ -123,6 +123,7 @@ describe("names", () => {
     ["docs and fix the link", [false]],
     ["long running job", [false, "Long job"]],
     ["long story", [false]],
+    ["long long", [false]],
   ])("loosely %s", (said, want) => { expect(loosely(said)).toEqual(want); });
 });
 

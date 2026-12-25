@@ -83,6 +83,13 @@ describe("switching by voice", () => {
     expect(b.chat.sent).toEqual([]);
   });
 
+  it("says so when the near name said without “chat” is this chat's", async () => {
+    await b.enter();
+    await b.say("Switch to the review componant");
+    expect(b.state.announcement).toBe("You’re already in Review component, for ticket 7.");
+    expect(b.chat.sent).toEqual([]);
+  });
+
   it("leaves what was said without “chat” to the agent if no chat is called anything like it", async () => {
     await b.enter();
     await b.say("Switch to the new API.");

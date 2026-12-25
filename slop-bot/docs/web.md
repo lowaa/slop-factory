@@ -862,9 +862,9 @@ last used first, or by voice:
 | "Which chat is this?" | Says its name |
 | "Show my chats" | Opens the list |
 
-- Each has to be all that you say, and to say "chat" or "conversation". The page
-  acts on these itself, and on silencing and cancelling below. Everything else
-  goes to the agent.
+- Each has to be all that you say, and to say "chat" or "conversation", except
+  for going to one by its name, below. The page acts on these itself, and on
+  silencing and cancelling below. Everything else goes to the agent.
 - "Switch to", "go to" or "take me to" a name without "chat" goes to the
   conversation of that name. If none has it but one comes close, misheard
   perhaps, the page asks "Did you mean …?". If none comes close, the words go to

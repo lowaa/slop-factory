@@ -246,8 +246,13 @@ export function find<T extends Named>(name: string, all: T[], loose = false): { 
   return { clear: false, found: close.map(({ one }) => one) };
 }
 
+// Each word of the title stands for one that was said, at most.
 function near(said: string[], title: string[]) {
-  const matched = said.filter(word => title.some(other => alike(word, other))).length;
-  const missing = title.filter(word => !said.some(other => alike(word, other))).length;
-  return matched > 0 && said.length - matched + missing <= 1;
+  const left = [...title];
+  const matched = said.filter(word => {
+    const at = left.findIndex(other => alike(word, other));
+    if (at >= 0) left.splice(at, 1);
+    return at >= 0;
+  }).length;
+  return matched > 0 && said.length - matched + left.length <= 1;
 }
