@@ -12,9 +12,9 @@
 #   PATH...        the projects those files or directories are in, or under
 #   (neither)      every project
 #
-#   --no-repo      skip the repo-wide tools (knip, jscpd, gopins, shellcheck,
-#                  shfmt), which otherwise always run; shell scripts among
-#                  the paths still get shellcheck and shfmt
+#   --no-repo      skip the repo-wide tools (knip, jscpd, gopins, parked, shellcheck
+#                  and shfmt), which otherwise always run; shell scripts
+#                  among the paths still get shellcheck and shfmt
 #   --repo-only    only the repo-wide tools: what CI's lint job runs, every
 #                  project's own lint being in its test.sh
 #   --prune, --rebaseline, --only=TOOL[,TOOL]
@@ -233,6 +233,7 @@ route() {
     dev-tools/lint/findings.mjs) all_of oxlint && echo repo ;;
     dev-tools/lint/ruff.sh | dev-tools/lint/ruff.toml | dev-tools/lint/ruff/*) all_of ruff ;;
     dev-tools/lint/repo.sh | dev-tools/lint/baseline/knip.txt | dev-tools/lint/baseline/jscpd.txt) echo repo ;;
+    dev-tools/lint/parked.mjs | dev-tools/lint/baseline/parked.txt | js-components/parked.txt) echo repo ;;
     dev-tools/lint/shell.sh | dev-tools/lint/baseline/shellcheck.txt | dev-tools/lint/baseline/shfmt.txt) echo shell ;;
     dev-tools/lint/ratchet.sh | dev-tools/lint/lib.sh | dev-tools/lint/projects.txt)
       printf '%s\n' "${PROJECTS[@]}" repo shell
