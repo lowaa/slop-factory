@@ -3,4 +3,7 @@
 ./internal/agents 87.6
 ./internal/agents/agentfsm 100.0
 ./internal/agents/agentstore 96.9
+./internal/control 98.5
+./internal/mergeguard 95.0
+./internal/retention 98.6
 ./internal/state 99.4
