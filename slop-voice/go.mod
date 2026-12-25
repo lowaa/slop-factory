@@ -7,7 +7,7 @@ require (
 	github.com/coder/websocket v1.8.15
 	github.com/lowaa/go-server-kit v0.13.0
 	github.com/lowaa/go-service-kit v0.1.1
-	github.com/lowaa/slop-factory/harness v0.0.0-20261224160146-791548cab845
+	github.com/lowaa/slop-factory/harness v0.0.0-20261225013419-96abf5c3d72e
 	github.com/prometheus/client_golang v1.25.0
 	github.com/spf13/cobra v1.10.2
 	github.com/stretchr/testify v1.12.1
@@ -32,7 +32,7 @@ require (
 	github.com/go-logr/stdr v1.2.2 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
-	github.com/lowaa/slop-factory/ticketing v0.0.0-20261224160131-f6ba41188ad2 // indirect
+	github.com/lowaa/slop-factory/ticketing v0.0.0-20261225013352-8fe65f549c76 // indirect
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
 	github.com/prometheus/client_model v0.6.3 // indirect
 	github.com/prometheus/common v0.72.0 // indirect
