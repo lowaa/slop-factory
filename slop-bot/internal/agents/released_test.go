@@ -85,9 +85,14 @@ func TestAnEventOfAKindNotKnownHereIsActedOn(t *testing.T) {
 	held := f.feedCursor()
 	f.releaseFromAttic(tk.ID)
 	f.await(agents.EventSpawned, heldFor(tk.ID))
-	// Nothing else runs a pass here, and the one that started it saved the
-	// cursor first.
-	assert.NotEqual(t, held, f.feedCursor(), "saved past the unknown event")
+	// A kick already queued can start the ticket before the feed event is
+	// read; the cursor still has to pass the event once the feed delivers it.
+	const what = "the feed cursor saved past the unknown event"
+	ctx := testwait.Step(t, what)
+	testwait.Until(t, what, func() bool {
+		c, _, err := f.state.Cursors.Get(ctx, cursorKey)
+		return err == nil && c != held
+	})
 
 	other := f.file("Add import", func(nt *tickets.NewTicket) { nt.Assignee = "" })
 	f.feedRead(other.ID)

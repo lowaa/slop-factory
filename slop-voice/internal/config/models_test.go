@@ -145,6 +145,11 @@ func TestWhereThingsAre(t *testing.T) {
 	assert.Equal(t, "/home/me/.local/share/slop-voice/models", config.ModelsDir(unset, "/home/me"))
 	assert.Equal(t, "/x/slop-voice/control.sock", config.SocketPath(set, "/home/me"))
 	assert.Equal(t, "/home/me/.local/state/slop-voice/control.sock", config.SocketPath(unset, "/home/me"))
+	relative := func(string) (string, bool) { return "rel", true }
+	assert.Equal(t, "/home/me/.local/share/slop-voice/models", config.ModelsDir(relative, "/home/me"))
+	assert.Equal(t, "/home/me/.local/state/slop-voice/control.sock", config.SocketPath(relative, "/home/me"))
+	empty := func(string) (string, bool) { return "", true }
+	assert.Equal(t, "/home/me/.local/state/slop-voice/control.sock", config.SocketPath(empty, "/home/me"))
 }
 
 func TestDeviceNumber(t *testing.T) {

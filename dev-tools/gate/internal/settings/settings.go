@@ -101,7 +101,12 @@ func (m *Machine) or(name, fallback string) string {
 
 // readFile takes `key = value` lines, with # comments.
 func (m *Machine) readFile(numbers map[string]number) error {
-	config := m.or("XDG_CONFIG_HOME", filepath.Join(m.Home, ".config"))
+	// The XDG spec says to ignore a relative value. Gate stays
+	// dependency-free, so it copies the rule instead of using go-service-kit.
+	config := filepath.Join(m.Home, ".config")
+	if v := m.Getenv("XDG_CONFIG_HOME"); filepath.IsAbs(v) {
+		config = v
+	}
 	path := m.or("GATE_CONFIG", filepath.Join(config, "slop-gate", "config"))
 	data, err := os.ReadFile(path) // #nosec G304 G703 -- the user's own config
 	if errors.Is(err, fs.ErrNotExist) && m.Getenv("GATE_CONFIG") == "" {
