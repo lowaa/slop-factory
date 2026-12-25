@@ -4,13 +4,10 @@
 package pisummary
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
-	"net/http"
 	"os"
 	"os/exec"
 	"slices"
@@ -163,8 +160,8 @@ func (s *summariser) tryHarness(ctx context.Context) error {
 	return nil
 }
 
-// Warm implements provider.Warmer. It goes straight to the endpoint: there is
-// no conversation to keep from pi, whose start would only take longer.
+// Warm implements provider.Warmer. It goes past pi: there is
+// no conversation here, and pi's start would only take longer.
 func (s *summariser) Warm(ctx context.Context) error {
 	if s.Profile.Destination().OffHost || !s.warming.TryLock() {
 		return nil
@@ -178,16 +175,9 @@ func (s *summariser) Warm(ctx context.Context) error {
 	})
 	ctx, cancel := provider.WithTimeout(ctx, s.clock, s.Profile)
 	defer cancel()
-	res, err := s.Do(ctx, &openaiapi.Call{
-		Method: http.MethodPost, Path: completions, ContentType: "application/json", Body: bytes.NewReader(body), Length: int64(len(body)),
-	})
-	if err != nil {
-		return err
-	}
-	defer func() { _ = res.Body.Close() }()
-	// A server may answer before the model is loaded: closing sooner would call
-	// that off.
-	if _, err := io.Copy(io.Discard, io.LimitReader(res.Body, maxAnswer)); err != nil {
+	// To the end of the answer: a server may start on it before the model is
+	// loaded, and hanging up would call that off.
+	if _, _, err := s.relay.complete(ctx, body); err != nil {
 		return err
 	}
 	s.used.Store(s.clock.Now().UnixNano())
