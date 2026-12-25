@@ -82,9 +82,10 @@ and the rest as another prompt. On 24 December 2026:
 | `800ms` | 8 | 4 | 8 | 808 ms |
 | `1s` | 4 | 3 | 8 | 1032 ms |
 
-A longer `pause` delays every reply by as much. Speech that goes on within a
-second of a turn's end could be joined to that turn instead, which delays none:
-at `200ms` that would leave 2, 3 and 5 split.
+A longer `pause` delays every reply by as much. Slop-bot's Voice page
+[joins](../../slop-bot/docs/web.md#going-on-after-a-pause) what is said before
+any reply is heard instead, which delays none. Joining what is said within a
+second of a turn's end leaves 2, 3 and 5 split at `200ms`.
 
 The requests were sorted by their transcripts, so a few may be in the wrong
 column, and people who record requests for a data set may pause more than in talk.
