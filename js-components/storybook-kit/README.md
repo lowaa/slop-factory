@@ -26,7 +26,16 @@ the code back into the app.
 - `api_guard`: `createApiGuard(client)` makes every method of a client fail a
   story unless stubbed, even if the component swallowed the error.
 
-There is no shared `vitest.storybook` config factory on purpose: it would
-import `@storybook/addon-vitest` from the kit's own `node_modules`, a second
-copy of Storybook beside the app's, and stories then run against two
-instances (mocks stop resetting between stories).
+- `vitest_config`: `storybookVitestConfig(options)` for the real-browser
+  `*.stories.tsx` runner (fresh dependency scan and an ephemeral API port per
+  run) and `jsdomVitestConfig(options)` for the jsdom component tests (which
+  run `./src/test/setup.ts`).
+- `vitest_setup`: the shared jsdom setup (`jest-dom` matchers and RTL cleanup
+  between tests), imported by each jsdom package's `src/test/setup.ts`.
+
+`vitest_config` imports `@storybook/addon-vitest` and
+`@vitest/browser-playwright` from the workspace install. Those packages must
+resolve to the single root-hoisted copy the apps use: a copy nested in the kit
+would be a second Storybook instance, and stories would run against it with
+mocks not resetting between stories. Keep the kit's and the apps' Storybook
+and Vitest dependency versions aligned.

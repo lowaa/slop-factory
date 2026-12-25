@@ -1,6 +1,4 @@
 js-components/auth/src/forgot_password_page/forgot_password_page.tsx clone js-components/auth/src/register_page/register_page.tsx
 js-components/auth/src/login_page/login_page.tsx clone js-components/auth/src/register_page/register_page.tsx
 js-components/auth/src/session/session_client.ts clone js-components/auth/src/session/session_client.ts
-js-components/auth/vitest.storybook.config.ts clone js-components/privacy/vitest.storybook.config.ts
-js-components/auth/vitest.storybook.config.ts clone js-components/ui/vitest.storybook.config.ts
 slop-review/internal/toolset/dispatcher.go clone slop-review/internal/toolset/dispatcher.go

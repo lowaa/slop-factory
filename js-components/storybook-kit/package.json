@@ -8,7 +8,9 @@
     "./story_coverage": "./src/story_coverage.ts",
     "./design_tokens": "./src/design_tokens.ts",
     "./preview_tokens": "./.storybook/preview_tokens.scss",
-    "./api_guard": "./src/api_guard.ts"
+    "./api_guard": "./src/api_guard.ts",
+    "./vitest_config": "./src/vitest_config.ts",
+    "./vitest_setup": "./src/vitest_setup.ts"
   },
   "scripts": {
     "lint": "oxlint",
@@ -26,6 +28,8 @@
     "@storybook/addon-a11y": "^10.6.7",
     "@storybook/addon-vitest": "^10.6.7",
     "@storybook/react-vite": "^10.6.7",
+    "@testing-library/jest-dom": "7.0.1",
+    "@testing-library/react": "^16.3.2",
     "@types/node": "^24.19.4",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
