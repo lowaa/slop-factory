@@ -357,13 +357,9 @@ export class Rig {
     } else if (path === "go") {
       json({ go: !this.#options.go || existsSync(this.#options.go) });
     } else if (path === "clips") {
-      const [from, count] = [Number(url.searchParams.get("from")), Number(url.searchParams.get("count"))];
-      const all = readdirSync(this.#options.clips).filter(f => f.startsWith("australian") && f.endsWith(".wav")).toSorted();
-      json({ clips: Array.from({ length: count }, (_, i) => all[(from + i) % all.length]) });
+      json(this.#clips(url));
     } else if (path.startsWith("clips/")) {
-      const file = join(this.#options.clips, basename(path));
-      if (existsSync(file)) res.writeHead(200, { "Content-Type": "audio/wav" }).end(readFileSync(file));
-      else res.writeHead(404).end();
+      this.#clip(path, res);
     } else if (path === "read") {
       json({ sentences: this.#sentences[url.searchParams.get("set")!].slice(0, Number(url.searchParams.get("count"))).map(ways => ways[0]) });
     } else if (path === "result") {
@@ -384,6 +380,18 @@ export class Rig {
     } else {
       res.writeHead(404).end();
     }
+  }
+
+  #clips(url: URL) {
+    const [from, count] = [Number(url.searchParams.get("from")), Number(url.searchParams.get("count"))];
+    const all = readdirSync(this.#options.clips).filter(f => f.startsWith("australian") && f.endsWith(".wav")).toSorted();
+    return { clips: Array.from({ length: count }, (_, i) => all[(from + i) % all.length]) };
+  }
+
+  #clip(path: string, res: ServerResponse) {
+    const file = join(this.#options.clips, basename(path));
+    if (existsSync(file)) res.writeHead(200, { "Content-Type": "audio/wav" }).end(readFileSync(file));
+    else res.writeHead(404).end();
   }
 
   // A result with what the server measured of the same turn.
