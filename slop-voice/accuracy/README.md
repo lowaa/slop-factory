@@ -10,6 +10,7 @@ cd slop-voice
 uv run accuracy/fetch.py /tmp/clips     # 380 MB
 SLOP_VOICE_ACCURACY=/tmp/clips go test ./internal/cli -run "Accuracy|EnginesKeep" -v -count=1
 uv run accuracy/score.py /tmp/clips
+node --experimental-strip-types accuracy/distance.ts /tmp/clips
 ```
 
 `SLOP_VOICE_ACCURACY_DEVICE=cpu` scores `listen-cpu`. Run it before changing an
@@ -28,6 +29,7 @@ engine's version, a model or a threshold's default.
 | whole sentences | 200 sentences, as recorded and at -42 dB | that none that is one turn is held back |
 | one word | 100 people each say "yes", "no", "stop" and "go", and four words that are no answer | that 80% of the first four are sent, at most 5% of the others, and none of the first four as "yes", "no", "stop", "cancel" or "start" |
 | short commands | 12 of Kokoro's voices say ten commands, and "Thank you" | that all of two words or more are sent, and "Thank you" isn't |
+| a voice further away | 14 people, each with someone 10 to 25 dB quieter, in turns with them and all through | nothing: `distance.ts` then counts whom the page holds back |
 | phrases | `phrases.txt`, commands with fillers, corrections and names | what is heard, and what the user would be asked about |
 
 ## What it scored
@@ -137,6 +139,24 @@ A row can come to more than 100: a recording can become two turns. Kokoro's
 No sentence that was one turn was held back. Of those that a pause split,
 5% of the parts were, so the page should join a part to its request before it
 heeds a `BRIEF`.
+
+### Someone further away
+
+Hands-free, the page holds back what is 10 dB quieter than the user usually is,
+or 8 dB on *Low*. It takes the first voice there is for the user's. Of
+the utterances of 14 conversations, once in turns and once with the
+other voice all through, on 24 December 2026:
+
+| the other is quieter by | held on *Normal*: theirs | the user's | held on *Low*: theirs | the user's |
+| --- | --- | --- | --- | --- |
+| 10 dB | 124 of 281 | 11 of 217 | 199 | 13 |
+| 15 dB | 287 of 295 | 13 of 216 | 295 | 18 |
+| 20 dB | 304 of 304 | 13 of 211 | 304 | 22 |
+| 25 dB | 322 of 322 | 12 of 214 | 322 | 26 |
+
+The user's are sent with a tap. 6 dB on *Low* held back about a fifth of them.
+These are recordings mixed at set levels: no phone was tried, and one that
+evens out loudness by itself would bring the two closer.
 
 ## Talking over a reply
 

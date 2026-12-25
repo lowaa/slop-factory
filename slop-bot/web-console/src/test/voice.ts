@@ -1,5 +1,5 @@
 import { MemoryStore, type KeyValueStore } from "@slop-factory/storage";
-import { MicrophoneError, ReadinessWatch, type Choices, type MicrophoneOptions, type MicrophoneProblem, type Readiness } from "@slop-factory/voice";
+import { MicrophoneError, ReadinessWatch, type Choices, type Doubt, type MicrophoneOptions, type MicrophoneProblem, type Readiness } from "@slop-factory/voice";
 import { TestPlayer, TestTransport } from "@slop-factory/voice/testing";
 
 import { SettingsStore } from "../voice/settings_store";
@@ -229,21 +229,21 @@ export class VoiceBench {
   }
 
   // Something said hands-free, and written down as text.
-  async utters(text: string, doubts: { words: string; reason: "unclear" | "corrected" | "critical" }[] = []) {
+  async utters(text: string, doubts: Doubt[] = [], levelDb?: number) {
     await this.starts();
     await this.ends();
-    await this.written(text, doubts);
+    await this.written(text, doubts, levelDb);
   }
 
   // Something said, and written down as text.
-  async say(text: string, doubts: { words: string; reason: "unclear" | "corrected" | "critical" }[] = []) {
+  async say(text: string, doubts: Doubt[] = []) {
     await this.hold();
     this.desk.release();
     await this.written(text, doubts);
   }
 
-  async written(text: string, doubts: { words: string; reason: "unclear" | "corrected" | "critical" }[] = []) {
-    await this.stream.receive({ kind: "transcript", utterance: ++this.said, text, final: true, doubts });
+  async written(text: string, doubts: Doubt[] = [], levelDb?: number) {
+    await this.stream.receive({ kind: "transcript", utterance: ++this.said, text, final: true, doubts, levelDb });
     await settle();
   }
 
