@@ -34,7 +34,7 @@
   "devDependencies": {
     "@slop-factory/storybook-kit": "*",
     "@storybook/addon-a11y": "^10.6.7",
-    "@storybook/addon-vitest": "^10.6.7",
+    "@storybook/addon-vitest": "^11.0.4",
     "@storybook/react-vite": "^10.6.7",
     "@testing-library/react": "^16.3.2",
     "@testing-library/user-event": "^14.6.14",
