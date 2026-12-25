@@ -12,6 +12,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"github.com/lowaa/go-server-kit/clock"
@@ -36,7 +37,10 @@ const (
 
 const (
 	sampleRate = 24000
-	threads    = 6
+	// maxThreads leaves cores free on a machine with 8: with a thread on each,
+	// a piece waits for whichever is held up by other work, and took up to 1.2 s
+	// rather than 0.3 s.
+	maxThreads = 6
 )
 
 // Options are what an Adapter needs besides a profile.
@@ -97,7 +101,7 @@ func load(ctx context.Context, l *provider.Local, o *Options) (_ provider.Provid
 		}
 	}
 	s.model, err = s.engine.Load(ctx, &onnx.Model{
-		Path: filepath.Join(l.Dir, modelFile), Threads: threads,
+		Path: filepath.Join(l.Dir, modelFile), Threads: max(1, min(maxThreads, runtime.NumCPU()/2)),
 		Inputs: []string{"input_ids", "style", "speed"}, Outputs: []string{"waveform"},
 	})
 	if err != nil {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/lowaa/go-server-kit/clock"
@@ -31,7 +32,7 @@ type ear struct {
 	// since there was any.
 	speaking    bool
 	loud, quiet int
-	asked       bool // whether this pause has been judged
+	asked       time.Duration // how long this pause was when last judged, or 0
 	// energy is that of the frame so far: the squares of its samples, added up.
 	energy float64
 	// voiced counts the samples of the utterance that had speech in them, and
@@ -178,15 +179,23 @@ func (e *ear) frame(likely float64, size int, bar *Bar) {
 	e.loud += size
 	e.voiced += size
 	e.power += e.energy
-	e.quiet, e.asked = 0, false
+	e.quiet, e.asked = 0, 0
 	if !e.speaking {
 		e.speaking = lasting(e.loud, e.format) >= lasts
 	}
 }
 
+// due reports whether it is time to ask whether the turn is over.
+func (e *ear) due(quiet time.Duration) bool {
+	if e.asked == 0 {
+		return quiet >= e.hearing.Pause
+	}
+	return slices.ContainsFunc(askAgain, func(at time.Duration) bool { return at > e.asked && quiet >= at })
+}
+
 // rest waits for the next utterance.
 func (e *ear) rest() {
-	e.speaking, e.loud, e.quiet, e.asked = false, 0, 0, false
+	e.speaking, e.loud, e.quiet, e.asked = false, 0, 0, 0
 	e.voiced, e.power = 0, 0
 }
 

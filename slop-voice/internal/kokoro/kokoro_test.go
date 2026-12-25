@@ -113,7 +113,7 @@ func TestWordsThatAreGuessed(t *testing.T) {
 	r := newRig(t)
 	require.NoError(t, r.say(t.Context(), "gues guesguesgues", &sink{}))
 	spoken := r.log.Spoken(t)
-	assert.Equal(t, "voice 1: GˈEs ˌGˌUˌEˌSˌGˌUˌEˌSˌGˌUˌEˈS", spoken[len(spoken)-1], "one too long for the model is spelled")
+	assert.Equal(t, []string{"voice 1: GˈEs", "voice 1: ˌGˌUˌEˌSˌGˌUˌEˌSˌGˌUˌEˈS"}, spoken[len(spoken)-2:], "one too long for the model is spelled")
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	require.ErrorIs(t, r.say(ctx, "gues", &sink{}), context.Canceled)

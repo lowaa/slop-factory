@@ -115,3 +115,11 @@ type Summariser interface {
 	// Summarise answers p. It remembers nothing of it afterwards.
 	Summarise(ctx context.Context, p *Prompt) (content.Text, error)
 }
+
+// Warmer is a provider whose model isn't always loaded, as another program
+// may let go of it.
+type Warmer interface {
+	// Warm has the model loaded, if that may be needed and costs nothing. It
+	// sends no conversation content, and leaves a model elsewhere alone.
+	Warm(ctx context.Context) error
+}
