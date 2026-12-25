@@ -209,8 +209,15 @@ func (f *FIFO) write(w *os.File, line string) error {
 }
 
 // Unread waits until no reader has the FIFO open, after Send or Offer: the
-// point at which Close can no longer be missed by one.
+// point at which Close can no longer be missed by one. With nothing of this
+// side's open, there is nothing to miss.
 func (f *FIFO) Unread(ctx context.Context) error {
+	f.mu.Lock()
+	open := f.end != nil
+	f.mu.Unlock()
+	if !open {
+		return nil
+	}
 	tick := time.NewTicker(pollEvery)
 	defer tick.Stop()
 	for {

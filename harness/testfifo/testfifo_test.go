@@ -138,6 +138,8 @@ func TestAFIFOIsOpenedOnce(t *testing.T) {
 	assert.Equal(t, "one\n", readAll(t, r))
 }
 
+// An offer no reader took leaves nothing to wait for, whoever opens the
+// FIFO next.
 func TestOfferWithNoReaderWritesNothing(t *testing.T) {
 	t.Parallel()
 	f, err := testfifo.Make(path(t))
@@ -145,7 +147,10 @@ func TestOfferWithNoReaderWritesNothing(t *testing.T) {
 	ok, err := f.Offer("x")
 	require.NoError(t, err)
 	assert.False(t, ok)
-	assert.NoError(t, f.Unread(t.Context()))
+	reader(t, f)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	assert.NoError(t, f.Unread(ctx))
 }
 
 func TestOfferToAFIFOThereIsNotFails(t *testing.T) {
@@ -155,7 +160,6 @@ func TestOfferToAFIFOThereIsNotFails(t *testing.T) {
 	require.NoError(t, os.Remove(f.Path()))
 	_, err = f.Offer("x")
 	assert.ErrorIs(t, err, os.ErrNotExist)
-	assert.ErrorIs(t, f.Unread(t.Context()), os.ErrNotExist)
 }
 
 // Unread waits for a reader that is still there, until its context ends.
