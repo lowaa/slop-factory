@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { TurnTiming } from "../../src/voice/turn_times.ts";
-import { percentile, samples } from "./scores.ts";
+import { percentile, samples, type Utterance } from "./scores.ts";
 
 // Prints what a run measured, as Markdown: report.ts RESULTS...
 interface Turn {
@@ -13,7 +13,24 @@ interface Turn {
   turn?: TurnTiming;
   server: Record<string, number>;
 }
-type Result = Turn | { kind: "read"; set: string; words: number; wrong: number; turns: number } | { kind: "interruptions"; silentAfterMs: number[] }
+interface Step {
+  kind: "step";
+  part: string;
+  i: number;
+  name: string;
+  seconds: number;
+  choice?: string;
+  chat?: string;
+  sends: number;
+  spoken: number;
+  questions: number;
+  sent: Record<"own" | "other", number>;
+  held: Record<"own" | "other", number>;
+  words?: number;
+  wrong?: number;
+  utterances: Utterance[];
+}
+type Result = Turn | Step | ({ kind: "microphone" } & Record<string, unknown>) | { kind: "read"; set: string; words: number; wrong: number; turns: number } | { kind: "interruptions"; silentAfterMs: number[] }
   | { kind: "totals"; totals: Record<string, number> };
 
 const results: Result[] = process.argv.slice(2).flatMap(f => readFileSync(f, "utf8").trim().split("\n").map(l => JSON.parse(l)));
@@ -63,3 +80,14 @@ for (const [set, of] of grouped(results.filter(r => r.kind === "read"), r => r.s
   const [words, wrong] = [of.reduce((n, r) => n + r.words, 0), of.reduce((n, r) => n + r.wrong, 0)];
   console.log(`\nRead aloud, ${set}: ${(100 * wrong / words).toFixed(1)}% of ${words} words wrong, ${of.filter(r => r.turns !== 1).length} of ${of.length} sentences weren't one turn`);
 }
+
+const steps = results.filter(r => r.kind === "step");
+if (steps.length) {
+  // own is of the sentence that was to be said, other isn't.
+  console.log("\n| part | step | s | sent, own | sent, other | held, own | held, other | Send taps | asked | replies spoken | words wrong | dB | then |\n|" + " --- |".repeat(13));
+  for (const s of steps) {
+    console.log(`| ${[s.part, `${s.i + 1} ${s.name}`, s.seconds, s.sent.own, s.sent.other, s.held.own, s.held.other, s.sends, s.questions, s.spoken,
+      s.words === undefined ? "" : `${s.wrong} of ${s.words}`, s.utterances.map(u => u.levelDb).join(" "), s.choice ?? s.chat ?? ""].join(" | ")} |`);
+  }
+}
+for (const { kind, ...applied } of results.filter(r => r.kind === "microphone")) console.log(`\n${kind}: ${JSON.stringify(applied)}`);

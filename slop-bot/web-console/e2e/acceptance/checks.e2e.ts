@@ -324,14 +324,19 @@ async function recovers(t: TestContext) {
   });
 }
 
-// What the guide offers a person on a phone uses the phone's own microphone.
-async function leavesTheMicrophone(t: TestContext) {
-  const results = join(process.env.TMPDIR ?? "/var/tmp", `acceptance-read-${process.pid}.ndjson`);
+// byHand is a phone whose own microphone hears a recording.
+async function byHand(t: TestContext) {
+  const results = join(process.env.TMPDIR ?? "/var/tmp", `acceptance-by-hand-${process.pid}.ndjson`);
   t.after(() => rmSync(results, { force: true }));
   const rig = await rigFor(t, { results });
   await rig.start();
   const phone = await Phone.open(t, rig, join(clips, plain));
-  const panel = phone.page.locator("#acceptance");
+  return { rig, phone, panel: phone.page.locator("#acceptance"), recorded: () => readFileSync(results, "utf8").trim().split("\n").map(l => JSON.parse(l)) };
+}
+
+// What the guide offers a person on a phone uses the phone's own microphone.
+async function leavesTheMicrophone(t: TestContext) {
+  const { rig, phone, panel, recorded } = await byHand(t);
 
   await t.test("the page as it is, also after a timed run and a reload", async () => {
     await phone.open(undefined, "latency:1:0");
@@ -353,10 +358,41 @@ async function leavesTheMicrophone(t: TestContext) {
     await panel.getByRole("button", { name: "Next" }).tap();
     await panel.getByText(/^2 of 20/).waitFor();
     await panel.getByRole("button", { name: "Skip" }).waitFor();
-    const [{ server, ...read }, ...more] = readFileSync(results, "utf8").trim().split("\n").map(l => JSON.parse(l));
+    const [{ server, ...read }, ...more] = recorded().filter(r => r.kind === "read");
     assert.ok(server.server_transcription > 0);
     assert.equal(more.length, 0);
     assert.deepEqual({ ...read, wrong: read.wrong > 0 }, { kind: "read", set: "quiet", i: 0, turns: 1, words: read.words, wrong: true });
+  });
+}
+
+// The clip is none of the sentences, so it counts as somebody else's.
+async function sits(t: TestContext) {
+  const { rig, phone, panel, recorded } = await byHand(t);
+  const steps = () => recorded().filter(r => r.kind === "step");
+
+  await t.test("a part to listen to plays a reply at a tap, and keeps how it sounded", async () => {
+    await phone.page.goto(`${rig.address}/acceptance/`);
+    await phone.page.getByRole("link", { name: "1. Listen" }).tap();
+    await panel.getByText("1 of 4").waitFor();
+    await panel.getByRole("button", { name: "Play" }).tap();
+    await phone.button("Stop speaking").waitFor();
+    await panel.getByRole("button", { name: "Smooth" }).tap();
+    await panel.getByText("2 of 4").waitFor();
+    assert.deepEqual(steps().map(s => [s.name, s.choice]), [["short", "Smooth"]]);
+  });
+  await t.test("a part to talk to shows what was sent, and keeps only counts", async () => {
+    await phone.page.goto(`${rig.address}/acceptance/`);
+    await phone.page.getByRole("link", { name: "2. Talk" }).tap();
+    await phone.button("Start hands-free").tap();
+    await panel.getByText(/Sent: \w+/).waitFor();
+    await panel.getByRole("button", { name: "Next" }).tap();
+    await panel.getByText("2 of 9").waitFor();
+    const { sent, held, utterances, ...rest } = steps().at(-1);
+    assert.equal(sent.own, 0);
+    assert.ok(sent.other >= 1);
+    assert.deepEqual(held, { own: 0, other: 0 });
+    assert.ok(utterances[0].levelDb < 0);
+    assert.deepEqual(finds([words.find(w => w.file === plain)!.text!], JSON.stringify(rest)), []);
   });
 }
 
@@ -365,5 +401,6 @@ const all: [string, (t: TestContext) => Promise<void>][] = [
   ["models and configuration change while it runs", reloads],
   ["voice goes away and comes back", recovers],
   ["a person's runs leave the microphone alone", leavesTheMicrophone],
+  ["the short sitting leads through its steps", sits],
 ];
 for (const [name, check] of all) void test(name, { timeout: 600_000 }, check);

@@ -13,6 +13,12 @@ const replies = [
   "The branch is two commits behind main. I merged main in, resolved one conflict in the changelog, and ran the tests again. Everything passes. The next step is the review, which I have started.\n",
 ];
 
+// The models that take as long as a quick agent does.
+const slow: Record<string, (turn: number) => string> = {
+  "acceptance/thinking": () => "OK, noted.",
+  "acceptance/long": turn => replies[[1, 4, 5][turn % 3]],
+};
+
 const args = process.argv.slice(2);
 const flag = (name: string) => args[args.indexOf(name) + 1];
 
@@ -60,6 +66,15 @@ async function serve() {
       if (flag("--model") === "acceptance/work") {
         work = new AbortController();
         void works(work.signal);
+        continue;
+      }
+      const thought = slow[flag("--model")];
+      if (thought) {
+        const turn = prompts;
+        void setTimeout(3000).then(() => {
+          says(thought(turn));
+          send({ type: "agent_settled", aborted: false });
+        });
         continue;
       }
       says(flag("--model") === "acceptance/brief" ? "OK." : replies[prompts % replies.length]);

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { observed, percentile, samples, score } from "./scores.ts";
+import { isOf, observed, percentile, samples, score, utterances } from "./scores.ts";
 
 test("counts wrong words, not fillers, case or punctuation", () => {
   expect(score(["Merge it, then tell me."], "um merge it then tell me")).toEqual({ words: 5, wrong: 0 });
@@ -28,4 +28,20 @@ const scrape = (sum: number, count: number, other: number) => samples([
 test("finds the one value a histogram gained", () => {
   expect(observed(scrape(1, 1, 2), scrape(1.25, 2, 3))).toEqual({ server_summary: 250, browser_overhead: 1000 });
   expect(observed(scrape(1, 1, 2), scrape(3, 3, 2))).toEqual({});
+});
+
+test("tells the sentence that was to be said from other talk", () => {
+  const said = ["Put the new photos in the same place as the old ones."];
+  expect(isOf(said, "Put the new photos in the same")).toBe(true);
+  expect(isOf(said, "The new fottos in same please.")).toBe(true);
+  expect(isOf(said, "And that is why the engine overheats.")).toBe(false);
+  expect(isOf(said, "Thank you.")).toBe(false);
+  expect(isOf(said, "…")).toBe(false);
+});
+
+test("reads how long and how loud each utterance was from the log", () => {
+  expect(utterances([
+    "time=x level=INFO msg=serving address=y",
+    'time=x level=INFO msg="an utterance was written down" input=hands_free speech=300ms level_db=-31 doubt=brief',
+  ])).toEqual([{ speech: "300ms", levelDb: -31, doubt: "brief" }]);
 });

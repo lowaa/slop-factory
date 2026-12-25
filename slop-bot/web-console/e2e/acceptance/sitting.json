@@ -1,0 +1,59 @@
+{
+  "listen": {
+    "title": "1. Listen", "minutes": 2, "chat": "listen",
+    "steps": [
+      { "name": "short", "play": 0, "tell": "Tap Play, then say how it sounded.", "choices": ["Smooth", "A little broken", "Broken up"] },
+      { "name": "list", "play": 1, "tell": "The same again, with a longer reply.", "choices": ["Smooth", "A little broken", "Broken up"] },
+      { "name": "money", "play": 2, "tell": "One more.", "choices": ["Smooth", "A little broken", "Broken up"] },
+      { "name": "long", "play": 3, "tell": "And the last one.", "choices": ["Smooth", "A little broken", "Broken up"] }
+    ]
+  },
+  "talk": {
+    "title": "2. Talk", "minutes": 4, "chat": "thinking",
+    "steps": [
+      { "name": "plain", "tell": "Hold the phone as you usually do. Say:", "say": ["The review found two problems, and I have fixed them both."] },
+      { "name": "plain", "tell": "Say:", "say": ["Tell me when the build finishes, or if anything goes wrong."] },
+      { "name": "pause", "tell": "Stop for about a second at the dots. Say:", "show": "Please look at the review … then tell me which finding to fix first.", "say": ["Please look at the review, then tell me which finding to fix first."] },
+      { "name": "pause", "tell": "The same, with a pause at the dots:", "show": "Which tickets are in progress right now? … Just give me the names.", "say": ["Which tickets are in progress right now? Just give me the names."] },
+      { "name": "pause", "tell": "And once more, with a pause at the dots:", "show": "I want to change the settings page … and make the button easier to see.", "say": ["I want to change the settings page and make the button easier to see."] },
+      { "name": "soft", "tell": "Say it softly, as if someone were asleep next door:", "say": ["Leave the kitchen quote as it is until Thursday."] },
+      { "name": "far", "tell": "Hold the phone at arm’s length, and talk as usual:", "say": ["Ask the plumber for a new price before you send the quote."] },
+      { "name": "plain", "tell": "Hold it as usual again. Say:", "say": ["Keep the old setting working for one more release."] },
+      { "name": "silence", "tell": "Put the phone down and say nothing until this turns green.", "wait": 30 }
+    ]
+  },
+  "video": {
+    "title": "3a. A video, after you", "minutes": 2, "chat": "thinking",
+    "steps": [
+      { "name": "before", "tell": "No video yet. Say:", "say": ["Rename the folder, and update the links that point to it."] },
+      { "name": "alone", "tell": "Now play a video of someone talking, on another device a metre or two away. Say nothing until this turns green.", "wait": 20 },
+      { "name": "over", "tell": "Leave the video on. Say:", "say": ["Put the new photos in the same place as the old ones."] },
+      { "name": "over", "tell": "Leave the video on. Say:", "say": ["Tell the reviewer that the second finding is a mistake."] }
+    ]
+  },
+  "video-first": {
+    "title": "3b. A video, before you", "minutes": 2, "chat": "thinking", "before": "Start the video first and leave it on. Then tap Start hands-free below, and say nothing yet.",
+    "steps": [
+      { "name": "alone", "tell": "Say nothing until this turns green.", "wait": 20 },
+      { "name": "over", "tell": "Leave the video on. Say:", "say": ["Check the monitoring first, then look at the logs."] },
+      { "name": "over", "tell": "Leave the video on. Say:", "say": ["Make the text easier to read when the sun is on the screen."] },
+      { "name": "over", "tell": "Leave the video on. Say:", "say": ["The customer wants the deck finished before Christmas."] }
+    ]
+  },
+  "commands": {
+    "title": "4. Commands", "minutes": 4, "chat": "long",
+    "steps": [
+      { "name": "ask", "tell": "Turn the video off. Say this, and wait until you hear the answer:", "say": ["What did you change this morning?"] },
+      { "name": "hold on", "tell": "While it is talking, say:", "say": ["Hold on, I have another question."] },
+      { "name": "hold on", "tell": "It answers again. While it is talking, say:", "say": ["Hold on, I have another question."] },
+      { "name": "hold on", "tell": "Once more, while it is talking:", "say": ["Hold on, I have another question."] },
+      { "name": "stop", "tell": "It answers again. While it is talking, say:", "say": ["Stop."], "command": true },
+      { "name": "ask", "tell": "Say this, and wait until you hear the answer:", "say": ["Did all of the tests pass?"] },
+      { "name": "stop", "tell": "While it is talking, say:", "say": ["Stop."], "command": true },
+      { "name": "switch", "tell": "Say:", "say": ["Switch to the long job chat."], "command": true },
+      { "name": "back", "tell": "Say:", "say": ["Go back."], "command": true },
+      { "name": "near", "tell": "This one has a wrong word on purpose. Say it, and when it asks, answer “yes”:", "say": ["Switch to the long jog chat."], "command": true },
+      { "name": "no", "tell": "When it asks, answer “no”:", "show": "Switch to the ticket twelve chat.", "say": ["Switch to the ticket 12 chat."], "command": true }
+    ]
+  }
+}

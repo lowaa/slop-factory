@@ -28,6 +28,28 @@ export function score(said: string[], heard: string): Score {
   return all.reduce((best, next) => next.wrong < best.wrong ? next : best);
 }
 
+// isOf reports whether what was heard is of the sentence that was to be said,
+// and not somebody else's talk: at least half of its words are.
+export function isOf(said: string[], heard: string) {
+  const all = new Set(said.flatMap(words));
+  const has = words(heard);
+  return has.length > 0 && has.filter(word => all.has(word)).length * 2 >= has.length;
+}
+
+export interface Utterance {
+  speech: string;
+  levelDb: number;
+  doubt: string;
+}
+
+// utterances is what Slop Voice's log says of each, which is never its words.
+export function utterances(log: string[]): Utterance[] {
+  return log.flatMap(line => {
+    const found = /an utterance was written down.* speech=(\S+) level_db=(\S+) doubt=(\S+)/.exec(line);
+    return found ? [{ speech: found[1], levelDb: Number(found[2]), doubt: found[3] }] : [];
+  });
+}
+
 // percentile is by nearest rank, so that it is a turn that happened.
 export function percentile(values: number[], p: number) {
   const sorted = values.toSorted((a, b) => a - b);

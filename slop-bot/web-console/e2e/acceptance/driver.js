@@ -8,7 +8,7 @@
   if (run) sessionStorage.setItem("acceptance", run);
   const mode = sessionStorage.getItem("acceptance");
   // off is kept too, so that it outlasts a reload after another run.
-  if (!mode || mode === "off" || !location.search.includes("view=voice")) return;
+  if (!mode || mode === "off" || mode.startsWith("sit:") || !location.search.includes("view=voice")) return;
 
   const [kind, count, nth] = mode.split(":");
   const pause = ms => new Promise(done => { setTimeout(done, ms); });
