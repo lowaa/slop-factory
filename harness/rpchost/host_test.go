@@ -21,6 +21,7 @@ import (
 	"github.com/lowaa/slop-factory/harness/rpchost"
 	"github.com/lowaa/slop-factory/harness/rpchost/rpchosttest"
 	"github.com/lowaa/slop-factory/harness/sessionhost"
+	"github.com/lowaa/slop-factory/harness/testfifo"
 	"github.com/lowaa/slop-factory/harness/testwait"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
@@ -347,12 +348,9 @@ func TestASessionWhoseWrapperDiedIsEndedNotAdopted(t *testing.T) {
 	p, err := h.Start(ctx(t), agent, sh(t, echo))
 	require.NoError(t, err)
 	dir := p.Dir()
-	require.NoError(t, syscall.Mkfifo(filepath.Join(dir, "die"), 0o600))
+	die := testfifo.Held(t, filepath.Join(dir, "die"))
 	require.NoError(t, p.Detach(&rpchost.Handoff{}))
-	require.True(t, testwait.Do(t, "the stand-in wrapper to read its order to die", func() {
-		err = os.WriteFile(filepath.Join(dir, "die"), []byte("now\n"), 0o600)
-	}))
-	require.NoError(t, err)
+	require.NoError(t, die.WriteLine("now"))
 	require.NoError(t, tmux.WaitExit(ctx(t), rpchost.Session(agent)))
 
 	_, _, err = h.Adopt(ctx(t), agent)

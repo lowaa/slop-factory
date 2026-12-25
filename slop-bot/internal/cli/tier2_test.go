@@ -19,6 +19,7 @@ import (
 	"github.com/lowaa/slop-factory/harness/registry"
 	"github.com/lowaa/slop-factory/harness/scriptedmodel"
 	"github.com/lowaa/slop-factory/harness/testexec"
+	"github.com/lowaa/slop-factory/harness/testwait"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/gitx/gitxtest"
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -254,7 +255,9 @@ func (b *t2) long() *scripted.LongCommand {
 	b.longs++
 	l, err := scripted.NewLongCommand(b.fifos, b.longs)
 	require.NoError(b.t, err)
-	b.t.Cleanup(l.Unblock)
+	b.t.Cleanup(func() {
+		assert.NoError(b.t, l.Unblock(testwait.Step(b.t, "a long command to take its cleanup line")))
+	})
 	return l
 }
 

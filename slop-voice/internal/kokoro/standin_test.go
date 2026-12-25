@@ -12,6 +12,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/harness/testfifo"
 	"github.com/lowaa/slop-factory/slop-voice/internal/kokorotest"
 	"github.com/lowaa/slop-factory/slop-voice/internal/onnx"
 	"github.com/lowaa/slop-factory/slop-voice/internal/onnxhost"
@@ -25,12 +26,16 @@ func standIn(t testing.TB) *engineLog {
 	self, err := os.Executable()
 	require.NoError(t, err)
 	require.NoError(t, os.Symlink(self, filepath.Join(dir, onnx.Program)))
-	require.NoError(t, syscall.Mkfifo(filepath.Join(dir, "stuck"), 0o600))
-	return &engineLog{Dir: dir}
+	// Held by the test, so the engine's write never waits and is never
+	// missed.
+	return &engineLog{Dir: dir, stuck: testfifo.Held(t, filepath.Join(dir, "stuck"))}
 }
 
 // engineLog is an engine's directory.
-type engineLog struct{ Dir string }
+type engineLog struct {
+	Dir   string
+	stuck *testfifo.FIFO
+}
 
 // Spoken is what was synthesised: for each piece its voice, rate and phonemes.
 func (l *engineLog) Spoken(t testing.TB) []string {
@@ -44,7 +49,7 @@ func (l *engineLog) Spoken(t testing.TB) []string {
 // leaves when it is cancelled or ends.
 func (l *engineLog) Stuck(t testing.TB) {
 	t.Helper()
-	_, err := os.ReadFile(filepath.Join(l.Dir, "stuck"))
+	_, err := l.stuck.ReadLine(t.Context())
 	require.NoError(t, err)
 }
 
@@ -114,6 +119,7 @@ func (r *runtime) speak(ctx context.Context, in []*onnxhost.Tensor) (*onnxhost.T
 		if err != nil {
 			return nil, err
 		}
+		_, _ = f.WriteString("stuck\n")
 		_ = f.Close()
 		<-ctx.Done()
 		return nil, ctx.Err()

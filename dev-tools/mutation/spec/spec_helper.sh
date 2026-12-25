@@ -74,8 +74,11 @@ if [[ "${STUB_GREMLINS_ORPHAN}" == 1 ]]; then
   bash -c 'trap "" HUP INT TERM; exec sleep 600' &
   echo $! > "${STUB_LOG}.orphan"
   # With STUB_READY, a fifo, say so there and wait to be killed.
+  # It stays open: on macOS, a reader woken only after the writer has
+  # closed can wait for ever.
   if [[ -n "${STUB_READY:-}" ]]; then
-    echo ready > "${STUB_READY}"
+    exec 9> "${STUB_READY}"
+    echo ready >&9
     wait
   fi
 fi

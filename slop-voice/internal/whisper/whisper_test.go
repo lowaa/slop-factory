@@ -12,13 +12,13 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
-	"syscall"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/harness/testfifo"
 	"github.com/lowaa/slop-factory/slop-voice/internal/config"
 	"github.com/lowaa/slop-factory/slop-voice/internal/content"
 	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
@@ -125,13 +125,14 @@ func segment(text string, tokens ...any) map[string]any {
 	return map[string]any{"text": text, "words": words}
 }
 
-// say writes to a FIFO, which waits for the test to hear it.
+// say writes a line to the FIFO the test holds (testfifo.Held), so it
+// never waits and is never missed.
 func say(dir, what string) {
 	f, err := os.OpenFile(filepath.Join(dir, "says"), os.O_WRONLY, 0)
 	if err != nil {
 		os.Exit(4)
 	}
-	_, _ = f.WriteString(what)
+	_, _ = f.WriteString(what + "\n")
 	_ = f.Close()
 }
 
@@ -297,7 +298,7 @@ func TestNeedsSomewhereForItsSocket(t *testing.T) {
 func TestGivingUpStopsTheEngine(t *testing.T) {
 	t.Parallel()
 	r := newRig(t)
-	require.NoError(t, syscall.Mkfifo(filepath.Join(r.dir, "says"), 0o600))
+	says := testfifo.Held(t, filepath.Join(r.dir, "says"))
 	w, err := r.load(t, "on the cpu", "")
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -307,9 +308,9 @@ func TestGivingUpStopsTheEngine(t *testing.T) {
 		failed <- err
 	}()
 	hear := func() string {
-		said, err := os.ReadFile(filepath.Join(r.dir, "says"))
+		said, err := says.ReadLine(t.Context())
 		require.NoError(t, err)
-		return string(said)
+		return said
 	}
 	assert.Equal(t, "waiting", hear())
 	cancel()

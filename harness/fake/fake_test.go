@@ -15,6 +15,7 @@ import (
 	"github.com/lowaa/slop-factory/harness/conformance"
 	"github.com/lowaa/slop-factory/harness/fake"
 	"github.com/lowaa/slop-factory/harness/fake/faketest"
+	"github.com/lowaa/slop-factory/harness/testfifo"
 	"github.com/lowaa/slop-factory/harness/testwait"
 	"github.com/lowaa/slop-factory/harness/transcript"
 )
@@ -83,16 +84,15 @@ func TestAForcedStopEndsAnInProcessFakeRunningACommand(t *testing.T) {
 
 	// The command says it has started through a FIFO, then runs until
 	// killed.
-	fifo := filepath.Join(t.TempDir(), "started")
-	require.NoError(t, syscall.Mkfifo(fifo, 0o600))
+	fifo := testfifo.Held(t, filepath.Join(t.TempDir(), "started"))
 	ran := make(chan error, 1)
 	go func() {
-		_, err := p.Session().Do(ctx, fake.Command{Cmd: fake.CmdRun, Argv: []string{"sh", "-c", `echo started > "$0"; exec sleep 600`, fifo}})
+		_, err := p.Session().Do(ctx, fake.Command{Cmd: fake.CmdRun, Argv: []string{"sh", "-c", `echo started > "$0"; exec sleep 600`, fifo.Path()}})
 		ran <- err
 	}()
-	started, err := os.ReadFile(fifo) // #nosec G304 -- the test's own FIFO
+	started, err := fifo.ReadLine(ctx)
 	require.NoError(t, err)
-	require.Equal(t, "started\n", string(started))
+	require.Equal(t, "started", started)
 
 	require.NoError(t, conv.Stop(ctx, true))
 	var exited *harness.Event

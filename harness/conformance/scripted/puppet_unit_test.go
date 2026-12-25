@@ -19,6 +19,7 @@ import (
 
 	"github.com/lowaa/slop-factory/harness"
 	"github.com/lowaa/slop-factory/harness/scriptedmodel"
+	"github.com/lowaa/slop-factory/harness/testwait"
 )
 
 // postMessages sends one Anthropic request with the given messages and
@@ -57,17 +58,17 @@ func (p *Puppet) startSession(from int, resumed bool) {
 	p.cur = &session{started: started{id: "c1", resumed: resumed}, from: from}
 }
 
-// readFifo reads what is written to path, in the background, and delivers it
-// on the returned channel.
-func readFifo(path string) <-chan string {
+// runLong runs the long command as a harness's shell would, in the
+// background, and delivers its output on the returned channel.
+func runLong(t *testing.T, long *LongCommand) <-chan string {
 	got := make(chan string, 1)
 	go func() {
-		data, err := os.ReadFile(path)
+		out, err := exec.CommandContext(t.Context(), "sh", "-c", long.Command()).Output() // #nosec G204 -- the puppet's own command
 		if err != nil {
-			got <- "read error: " + err.Error()
+			got <- "run error: " + err.Error()
 			return
 		}
-		got <- string(data)
+		got <- string(out)
 	}()
 	return got
 }
@@ -80,17 +81,18 @@ func TestLongToolScriptsAShellCommandThatBlocksOnAFifo(t *testing.T) {
 	_, long := p.current()
 	require.NotNil(t, long)
 
-	info, err := os.Stat(long.fifo)
+	info, err := os.Stat(long.fifo.Path())
 	require.NoError(t, err)
 	assert.NotZero(t, info.Mode()&os.ModeNamedPipe, "the gate is a named pipe")
 	assert.Equal(t, 1, p.server.Remaining(), "the turn after the tool is scripted only at release")
 
 	answer := postMessages(t, p, userText("go"))
-	assert.Contains(t, answer, "cat '"+long.fifo+"'")
+	assert.Contains(t, answer, "head -n 1 '"+long.fifo.Path()+"'")
 
-	got := readFifo(long.fifo)
+	got := runLong(t, long)
 	require.NoError(t, release(t.Context()))
 	assert.Equal(t, long.marker+"\n", <-got)
+	assert.NoError(t, long.Unblock(t.Context()), "a released command has gone")
 	assert.Equal(t, 1, p.server.Remaining(), "release scripted the closing reply")
 }
 
@@ -137,14 +139,21 @@ func TestUnblockFreesACommandStillReadingTheFifo(t *testing.T) {
 
 	// A reader of the test's own stands in for the stuck command, so the
 	// write cannot be missed by an open that has not happened yet.
-	reader, err := os.OpenFile(long.fifo, os.O_RDONLY|unix.O_NONBLOCK, 0)
+	reader, err := os.OpenFile(long.fifo.Path(), os.O_RDONLY|unix.O_NONBLOCK, 0)
 	require.NoError(t, err)
-	defer func() { _ = reader.Close() }()
-	long.Unblock()
-	buf := make([]byte, 64)
-	n, err := reader.Read(buf)
-	require.NoError(t, err)
-	assert.Equal(t, "cleanup\n", string(buf[:n]))
+	unblocked := make(chan error, 1)
+	go func() { unblocked <- long.Unblock(t.Context()) }()
+	// Until Unblock's writer is there, the reader reads an end.
+	var got []byte
+	testwait.Until(t, "the cleanup line", func() bool {
+		buf := make([]byte, 64)
+		n, _ := reader.Read(buf)
+		got = append(got, buf[:n]...)
+		return bytes.HasSuffix(got, []byte("\n"))
+	})
+	assert.Equal(t, "cleanup\n", string(got))
+	require.NoError(t, reader.Close())
+	assert.NoError(t, <-unblocked)
 }
 
 func TestUnblockWithNoReaderReturns(t *testing.T) {
@@ -153,7 +162,7 @@ func TestUnblockWithNoReaderReturns(t *testing.T) {
 	_, err := p.LongTool(t.Context())
 	require.NoError(t, err)
 	_, long := p.current()
-	long.Unblock()
+	assert.NoError(t, long.Unblock(t.Context()))
 }
 
 func TestReceivedTellsMidTurnFromNewTurn(t *testing.T) {

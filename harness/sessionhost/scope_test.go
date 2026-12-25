@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -18,6 +17,7 @@ import (
 
 	"github.com/lowaa/slop-factory/harness/sessionhost"
 	"github.com/lowaa/slop-factory/harness/sessionhost/tmuxtest"
+	"github.com/lowaa/slop-factory/harness/testfifo"
 )
 
 // The test binary, re-run with serviceEnv set, is a stand-in daemon: it
@@ -90,8 +90,7 @@ func TestSessionsOutliveTheDaemonsService(t *testing.T) {
 			// The server is this test's, by its socket name, whatever the
 			// service did.
 			host := tmuxtest.Host(t, &sessionhost.TmuxOptions{Socket: socket})
-			fifo := filepath.Join(t.TempDir(), "ready")
-			require.NoError(t, syscall.Mkfifo(fifo, 0o600))
+			fifo := testfifo.Held(t, filepath.Join(t.TempDir(), "ready"))
 			self, err := os.Executable()
 			require.NoError(t, err)
 			tmux, err := exec.LookPath("tmux")
@@ -102,29 +101,15 @@ func TestSessionsOutliveTheDaemonsService(t *testing.T) {
 			}
 			out, err := exec.CommandContext(ctx, "systemd-run", "--user", "--quiet", "--collect", "--unit="+unit, // #nosec G204 -- the test's own binary and unit
 				"--property=KillMode=mixed",
-				"--setenv="+serviceEnv+"=1", "--setenv="+socketEnv+"="+socket, "--setenv="+fifoEnv+"="+fifo,
+				"--setenv="+serviceEnv+"=1", "--setenv="+socketEnv+"="+socket, "--setenv="+fifoEnv+"="+fifo.Path(),
 				"--setenv="+scopedEnv+"="+flag, "--setenv=PATH="+filepath.Dir(tmux)+":/usr/bin:/bin",
 				self).CombinedOutput()
 			require.NoError(t, err, string(out))
 			t.Cleanup(func() { _ = exec.Command("systemctl", "--user", "stop", unit).Run() }) // #nosec G204 -- the test's own unit
 
-			ready := make(chan string, 1)
-			go func() {
-				f, err := os.Open(fifo) // #nosec G304 -- the test's own fifo
-				if err != nil {
-					ready <- err.Error()
-					return
-				}
-				b, _ := io.ReadAll(f)
-				_ = f.Close()
-				ready <- string(b)
-			}()
-			select {
-			case got := <-ready:
-				require.Equal(t, "ready\n", got)
-			case <-ctx.Done():
-				require.FailNow(t, "the stand-in daemon never started", "journalctl --user -u %s", unit)
-			}
+			ready, err := fifo.ReadLine(ctx)
+			require.NoError(t, err, "the stand-in daemon never started: journalctl --user -u %s", unit)
+			require.Equal(t, "ready", ready)
 
 			// What `systemctl --user stop slop-bot` does to the daemon.
 			out, err = exec.CommandContext(ctx, "systemctl", "--user", "stop", unit).CombinedOutput() // #nosec G204 -- the test's own unit

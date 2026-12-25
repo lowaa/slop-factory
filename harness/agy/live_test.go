@@ -29,6 +29,7 @@ import (
 	"github.com/lowaa/slop-factory/harness/fake/faketest"
 	"github.com/lowaa/slop-factory/harness/sessionhost"
 	"github.com/lowaa/slop-factory/harness/sessionhost/tmuxtest"
+	"github.com/lowaa/slop-factory/harness/testfifo"
 	"github.com/lowaa/slop-factory/harness/transcript"
 	"github.com/lowaa/slop-factory/harness/tuidriver"
 )
@@ -64,6 +65,8 @@ type livePuppet struct {
 	socket  string
 	release string
 	starts  chan liveStart
+	// fifo is the current long thing's release, held open once sent.
+	fifo *testfifo.FIFO
 
 	mu  sync.Mutex
 	cur liveStart
@@ -116,9 +119,10 @@ func newLiveSubject(t *testing.T) *conformance.Subject {
 		Logger: slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn})), Clock: clock.Real{},
 	}}
 	long := filepath.Join(dir, ".long.sh")
-	// It reads the release fifo, so it runs until the puppet's release
-	// opens it: bounded, so a lost release can't leave it running for long.
-	script := fmt.Sprintf("timeout 180 cat %s >/dev/null\necho finished\n", shellQuote(p.release))
+	// It reads a line from the release fifo, so it runs until the puppet's
+	// release writes one: bounded, so a lost release can't leave it running
+	// for long. One line, not to the end: the release holds its end open.
+	script := fmt.Sprintf("timeout 180 head -n 1 %s >/dev/null\necho finished\n", shellQuote(p.release))
 	require.NoError(t, os.WriteFile(long, []byte(script), 0o600))
 	ws := &harness.Workspace{
 		Agent: "a1", Dir: dir, Permissive: true, Effort: "low",
@@ -133,6 +137,7 @@ func newLiveSubject(t *testing.T) *conformance.Subject {
 	// Cleanups run last first: the conversations stop before this.
 	t.Cleanup(func() {
 		_ = hub.Close()
+		p.closeRelease()
 		p.mu.Lock()
 		ids := p.ids
 		p.mu.Unlock()
@@ -176,33 +181,38 @@ func (p *livePuppet) Started(ctx context.Context) (string, bool, error) {
 func (p *livePuppet) Reply(context.Context, string) error { return nil }
 
 // LongTool implements conformance.Puppet: the briefing's long thing reads
-// a fifo, and release opens its other end. That open returns only once the
+// a fifo, and release sends it a line. The send returns only once the
 // command is reading, so release also proves agy ran the tool call (a
 // PreToolUse that doesn't allow it refuses it, but its hook has already
 // fired, so ToolStarted alone shows nothing).
 func (p *livePuppet) LongTool(context.Context) (func(context.Context) error, error) {
+	p.closeRelease()
 	if err := os.Remove(p.release); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	if err := syscall.Mkfifo(p.release, 0o600); err != nil {
+	fifo, err := testfifo.Make(p.release)
+	if err != nil {
 		return nil, err
 	}
+	p.mu.Lock()
+	p.fifo = fifo
+	p.mu.Unlock()
 	return func(ctx context.Context) error {
-		opened := make(chan error, 1)
-		go func() {
-			f, err := os.OpenFile(p.release, os.O_WRONLY, 0) // #nosec G304 -- the test's own fifo
-			if err == nil {
-				err = f.Close()
-			}
-			opened <- err
-		}()
-		select {
-		case err := <-opened:
-			return err
-		case <-ctx.Done():
-			return fmt.Errorf("the long thing never ran: %w", ctx.Err())
+		if err := fifo.Send(ctx, "go"); err != nil {
+			return fmt.Errorf("the long thing never ran: %w", err)
 		}
+		return nil
 	}, nil
+}
+
+// closeRelease lets go of the last long thing's release.
+func (p *livePuppet) closeRelease() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.fifo != nil {
+		_ = p.fifo.Close()
+		p.fifo = nil
+	}
 }
 
 // Accepted implements conformance.Puppet: nothing shows a held message

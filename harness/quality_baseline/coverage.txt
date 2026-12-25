@@ -26,6 +26,7 @@
 ./sessionhost/tmuxtest 98.3
 ./shellwords 100.0
 ./testexec 100.0
+./testfifo 98.0
 ./testwait 89.4
 ./transcript 93.1
 ./tuidriver 90.5
