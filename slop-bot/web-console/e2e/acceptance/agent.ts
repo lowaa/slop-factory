@@ -43,6 +43,16 @@ async function works(stopped: AbortSignal) {
   send({ type: "agent_settled", aborted: false });
 }
 
+async function thinks(reply: string, stopped: AbortSignal) {
+  try {
+    await setTimeout(3000, undefined, { signal: stopped });
+  } catch {
+    return; // whoever stopped it has said so
+  }
+  says(reply);
+  send({ type: "agent_settled", aborted: false });
+}
+
 async function serve() {
   // As pi does, it knows a session again: Console asks what to do otherwise.
   const session = ".acceptance-" + flag("--session-id");
@@ -70,11 +80,8 @@ async function serve() {
       }
       const thought = slow[flag("--model")];
       if (thought) {
-        const turn = prompts;
-        void setTimeout(3000).then(() => {
-          says(thought(turn));
-          send({ type: "agent_settled", aborted: false });
-        });
+        work = new AbortController();
+        void thinks(thought(prompts), work.signal);
         continue;
       }
       says(flag("--model") === "acceptance/brief" ? "OK." : replies[prompts % replies.length]);

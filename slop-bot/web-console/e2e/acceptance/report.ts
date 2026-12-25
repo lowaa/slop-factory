@@ -22,7 +22,7 @@ interface Step {
   choice?: string;
   chat?: string;
   sends: number;
-  spoken: number;
+  spoken?: number;
   questions: number;
   sent: Record<"own" | "other", number>;
   held: Record<"own" | "other", number>;
@@ -86,7 +86,7 @@ if (steps.length) {
   // own is of the sentence that was to be said, other isn't.
   console.log("\n| part | step | s | sent, own | sent, other | held, own | held, other | Send taps | asked | replies spoken | words wrong | dB | then |\n|" + " --- |".repeat(13));
   for (const s of steps) {
-    console.log(`| ${[s.part, `${s.i + 1} ${s.name}`, s.seconds, s.sent.own, s.sent.other, s.held.own, s.held.other, s.sends, s.questions, s.spoken,
+    console.log(`| ${[s.part, `${s.i + 1} ${s.name}`, s.seconds, s.sent.own, s.sent.other, s.held.own, s.held.other, s.sends, s.questions, s.spoken ?? "",
       s.words === undefined ? "" : `${s.wrong} of ${s.words}`, s.utterances.map(u => u.levelDb).join(" "), s.choice ?? s.chat ?? ""].join(" | ")} |`);
   }
 }

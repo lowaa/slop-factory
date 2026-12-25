@@ -8,7 +8,14 @@
   if (kind !== "sit" || !location.search.includes("view=voice")) return;
 
   const pause = ms => new Promise(done => { setTimeout(done, ms); });
-  const post = (path, body) => fetch(`/acceptance/sitting/${path}`, { method: "POST", body: JSON.stringify(body) }).then(r => r.json());
+  // A phone's network comes and goes, and a step mustn't be lost to that.
+  async function post(path, body) {
+    for (;;) {
+      const response = await fetch(`/acceptance/sitting/${path}`, { method: "POST", body: JSON.stringify(body) }).catch(() => undefined);
+      if (response?.ok) return response.json();
+      await pause(500);
+    }
+  }
   const button = (label, within = document) => [...within.querySelectorAll("button")].find(b => b.textContent.trim() === label);
   const [waiting, done] = ["#222", "#14532d"];
 
@@ -62,12 +69,14 @@
   setInterval(look, 100);
   const chat = () => document.querySelector(".voice-page header strong")?.textContent;
 
-  async function watch({ wait }, over) {
+  async function watch({ wait, play }, over) {
     const from = chat();
     while (!over.aborted) {
       const { sent } = await post("heard", {});
       const lines = [...sent.map(s => `✓ Sent: ${s}`), ...seen.held.map(s => `✋ Not sent: ${s}`), ...seen.questions.map(q => `? It asked: ${q}`)];
+      if (seen.spoken) lines.push("🔊 It has answered.");
       if (chat() !== from) lines.push(`→ Now in: ${chat()}`);
+      if (play === undefined && !button("End hands-free")) lines.unshift("The microphone is off. Tap Start hands-free below, then say it again.");
       if (over.aborted) return;
       heard.textContent = lines.join("\n");
       if (!wait) panel.style.background = lines.length ? done : waiting;
@@ -100,7 +109,7 @@
     begin();
     await post("begin", {});
     const over = new AbortController();
-    const watching = watch({ wait }, over.signal);
+    const watching = watch({ wait, play }, over.signal);
     if (play !== undefined) {
       const again = offer("Play");
       again.addEventListener("click", () => { plays(play); again.textContent = "Play again"; });
@@ -110,7 +119,9 @@
     const choice = await Promise.race((choices ?? ["Next"]).map(label => tapped(offer(label))));
     over.abort();
     await watching;
-    await post("end", { part: name, i, choice: choices && choice, chat: chat(), ...seen });
+    // What is played from the list is no answer to anything.
+    const { spoken, ...did } = seen;
+    await post("end", { part: name, i, choice: choices && choice, chat: chat(), ...did, spoken: play === undefined ? spoken : undefined });
   }
 
   async function sit() {
@@ -122,7 +133,7 @@
     const part = await (await fetch(`/acceptance/sitting/part?name=${name}`)).json();
     small.textContent = part.title;
     const ready = part.steps[0].play === undefined ? () => button("End hands-free") : () => button("Read aloud") ?? button("Read again");
-    show(part.steps[0].play === undefined ? part.before ?? "Tap Start hands-free below." : "One moment…");
+    show(part.steps[0].play === undefined ? part.before ?? "Tap Start hands-free below. After each sentence wait for its answer, then tap Next." : "One moment…");
     while (!ready()) await pause(100);
     for (const [i, one] of part.steps.entries()) await step(part, i, one);
     small.textContent = "";

@@ -37,7 +37,7 @@ interface Sat {
   held: string[];
   questions: string[];
   sends: number;
-  spoken: number;
+  spoken?: number;
 }
 
 interface Result {
