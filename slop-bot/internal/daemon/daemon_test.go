@@ -95,6 +95,11 @@ func run(t *testing.T, d *Daemon, p *paths.Paths) func() error {
 	case err := <-done:
 		require.NoError(t, err, "the daemon exited before it was ready")
 	}
+	// The lead sweep it starts with runs beside the test: let it find nothing,
+	// not what the test is about to make.
+	if d.leadSweeper != nil {
+		<-d.leadSweeper.FirstRun()
+	}
 	var once sync.Once
 	var runErr error
 	stop := func() error {
