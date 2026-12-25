@@ -51,7 +51,7 @@ EOF
 # test_go DIR [OPTION...] -- GO_TEST_ARGS...: lint, format-check, vet
 # and test DIR, as described above. Fails on the first step that does.
 test_go() (
-  local dir="" gowork="" vet="" gorace="" skip="" arg
+  local dir="" gowork="" vet="" gorace="" skip=""
   local -a test_args=()
   while (($#)); do
     case "$1" in

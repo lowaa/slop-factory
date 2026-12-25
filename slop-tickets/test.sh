@@ -6,7 +6,7 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=SCRIPTDIR/../dev-tools/test_lib.sh
 cd "${here}"
+# shellcheck source=SCRIPTDIR/../dev-tools/test_lib.sh
 . ../dev-tools/test_lib.sh
 test_go "${here}" skip=SKIP_GO_TESTS -- "$@"

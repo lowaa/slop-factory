@@ -1,6 +1,7 @@
 # shellcheck shell=bash
-# Parameters rows read as commands to shellcheck.
-# shellcheck disable=SC2288
+# shellspec's DSL reads as commands and assignments to shellcheck, and the
+# STUB_*, GORACE and SKIP_GO_TESTS assignments are read by the stubs.
+# shellcheck disable=SC1007,SC2034,SC2037,SC2215,SC2288
 
 Describe 'test_lib.sh'
   Include ./test_lib.sh

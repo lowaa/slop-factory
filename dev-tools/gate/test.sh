@@ -7,7 +7,7 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=SCRIPTDIR/../test_lib.sh
 cd "${here}"
+# shellcheck source=SCRIPTDIR/../test_lib.sh
 . ../test_lib.sh
 test_go "${here}" gowork=off vet=linux,darwin -- "$@"
