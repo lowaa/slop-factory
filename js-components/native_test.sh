@@ -14,7 +14,8 @@
 #   native_test.sh             both
 #
 # A package missing a script it should have fails the run, rather than
-# quietly dropping out of it.
+# quietly dropping out of it. The packages parked.txt lists get lint and
+# typecheck only: parked.txt says why, and how to turn their tests on.
 #
 # Runnable from any cwd -- it cds to the mono repo root itself, since
 # `npm run -w` needs to run from wherever the root workspaces package.json
@@ -41,6 +42,19 @@ esac
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 
+# The list's lines, without comments or blank lines. Into a variable first:
+# a process substitution's failure would read as nothing parked.
+parked_list="$(sed -e 's/#.*//' -e 's/[[:space:]]*$//' -e '/^$/d' js-components/parked.txt)"
+parked=()
+[[ -z $parked_list ]] || mapfile -t parked <<< "$parked_list"
+is_parked() {
+  local p
+  for p in "${parked[@]}"; do
+    [[ $1 == "$p" ]] && return 0
+  done
+  return 1
+}
+
 has_stories() {
   [[ -n $(find "$1/src" -name '*.stories.tsx' -print -quit 2> /dev/null) ]]
 }
@@ -54,8 +68,13 @@ for pkg_dir in js-components/*/; do
   packages=$((packages + 1))
 
   scripts=()
-  ((unit)) && scripts+=(lint typecheck test)
-  ((storybook)) && has_stories "$pkg_dir" && scripts+=(test:storybook)
+  if is_parked "$pkg_dir"; then
+    echo "== $pkg_dir: parked (js-components/parked.txt): no test or test:storybook =="
+    ((unit)) && scripts+=(lint typecheck)
+  else
+    ((unit)) && scripts+=(lint typecheck test)
+    ((storybook)) && has_stories "$pkg_dir" && scripts+=(test:storybook)
+  fi
 
   for script in "${scripts[@]}"; do
     if ! node -e "process.exit(require('./$pkg_json').scripts?.['$script'] ? 0 : 1)"; then
@@ -78,6 +97,10 @@ fi
 
 # A move of the packages would otherwise pass by running nothing.
 ((packages)) || failed+=("no js-components/*/package.json found")
+# And a stale line would park nothing while looking as if it did.
+for p in "${parked[@]}"; do
+  [[ -f $p/package.json ]] || failed+=("js-components/parked.txt: $p is not a package")
+done
 
 slop-bot/web-console/test.sh "$@" || failed+=("slop-bot/web-console")
 

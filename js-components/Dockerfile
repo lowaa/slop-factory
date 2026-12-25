@@ -37,7 +37,8 @@ COPY slop-bot/webapi/fixtures/dashboard.json slop-bot/webapi/fixtures/ticket.jso
 COPY slop-bot/internal/webapi/dist ./slop-bot/internal/webapi/dist
 # Test data js-components tests share with go-server-kit (copies:
 # testdata/go-server-kit): auth/login's redirect cases and privacy/inventory's
-# legal tables. The dockerignore whitelists just these.
+# legal tables, kept while privacy is parked so its tests run by hand in an
+# ATTACH=1 shell. The dockerignore whitelists just these.
 COPY testdata/go-server-kit/auth/login/testdata/local_redirect_cases.json ./testdata/go-server-kit/auth/login/testdata/local_redirect_cases.json
 COPY testdata/go-server-kit/privacy/inventory/testdata ./testdata/go-server-kit/privacy/inventory/testdata
 # The codes that the Console's words.test.ts holds its wording to.

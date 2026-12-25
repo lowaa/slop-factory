@@ -22,7 +22,8 @@ set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../../require_bash.sh"
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 TOP="$(cd -- "${HERE}/../../.." && pwd)"
-CONFIG="${HERE}/config.json"
+# CSS_COVERAGE_CONFIG: the tests' own config, whose one site is a fixture.
+CONFIG="${CSS_COVERAGE_CONFIG:-${HERE}/config.json}"
 
 usage() {
   echo "usage: $0 [--out <dir>] [--site <dir>]... [--e2e <dir>]... [--include <path-prefix>]..." >&2
