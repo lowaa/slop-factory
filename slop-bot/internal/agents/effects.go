@@ -302,25 +302,35 @@ func (a *agent) deliver(ctx context.Context, w *agentWork, gen int, steer bool) 
 	a.delivered(s, out)
 }
 
-// delivered posts what came of a delivery to s, for the machine to act on.
+// delivered is what came of the actor's delivery to s: a failed one goes
+// on with the run of retries its log keeps, any other ends it, and the
+// machine hears of it.
 func (a *agent) delivered(s *session, out *delivery) {
+	if out.kind == deliveryNone && out.err != nil {
+		a.deliveryRetry.fail(a.deps.logger, a.deps.clock.Now(), "delivering", a.id, out.err)
+	} else {
+		a.deliveryRetry.done()
+	}
+	a.reportDelivery(s, out)
+}
+
+// reportDelivery posts what came of a delivery to s, for the machine to act
+// on. It touches nothing that is the actor's alone: the spawn's kick-off,
+// which runs off the actor, reports through it.
+func (a *agent) reportDelivery(s *session, out *delivery) {
 	cv, claim := agentfsm.Conv{When: a.now(), Gen: s.gen}, agentfsm.SlotClaim{Claimed: out.claimed}
 	switch out.kind {
 	case deliverySent:
-		a.deliveryRetry.done()
 		a.post(agentfsm.Delivered{Conv: cv, SlotClaim: claim, Turn: out.turn, Nudges: out.nudges, KickOff: out.kickOff})
 		return
 	case deliveryWaiting:
-		a.deliveryRetry.done()
 		a.post(agentfsm.DeliveryWaiting{Conv: cv})
 		return
 	case deliveryHeld:
-		a.deliveryRetry.done()
 		a.deps.logger.Info("agents: holding messages: a person is in the session", "agent", a.id, "err", out.err)
 		a.post(agentfsm.DeliveryHeld{Conv: cv, SlotClaim: claim, Unsubmitted: out.unsubmitted})
 		return
 	case deliveryUnsubmitted:
-		a.deliveryRetry.done()
 		a.deps.logger.Warn("agents: the harness didn't take a message's pointer", "agent", a.id, "err", out.err)
 		a.post(agentfsm.DeliveryUnsubmitted{Conv: cv, SlotClaim: claim, Err: out.err.Error()})
 		return
@@ -330,11 +340,8 @@ func (a *agent) delivered(s *session, out *delivery) {
 	// would have sent is pending still.
 	a.post(agentfsm.DeliveryFailed{Conv: cv, SlotClaim: claim})
 	if out.err != nil {
-		a.deliveryRetry.fail(a.deps.logger, a.deps.clock.Now(), "delivering", a.id, out.err)
 		a.hand(a.pendingOp())
-		return
 	}
-	a.deliveryRetry.done()
 }
 
 // nudge prods an agent that stopped without saying why: counted, and the
