@@ -130,6 +130,31 @@ func TestATurnTakenBackIsWaitedFor(t *testing.T) {
 	assert.True(t, r.status().Pausable)
 }
 
+// A turn that ended by itself, with messages to deliver, is paused before
+// that delivery: what came waits in the inbox for the uncordon, and the
+// agent isn't told its turn was cut short.
+func TestATurnThatEndedByItselfIsntCutShortByAPause(t *testing.T) {
+	t.Parallel()
+	r := working(t)
+	r.endTurn(harness.TurnCompleted, SettleFacts{Pending: true})
+	require.True(t, r.m.Is(NoTurn))
+	require.True(t, r.status().Pausable, "its turn is over")
+	effects := r.fire(PauseChosen{When: now()})
+	assert.Equal(t, []StopConv{{Grace: testPolicy.ParkGrace}}, effectsOf[StopConv](effects))
+	assert.Equal(t, Idle, r.leaf())
+
+	effects = r.fire(HarnessExited{Conv: r.conv()})
+	assert.True(t, r.m.Is(Parked))
+	assert.Empty(t, effectsOf[Notify](effects))
+	assert.Equal(t, []Record{{Type: api.EventParked, State: state.StateIdle}}, effectsOf[Record](effects))
+	assert.Equal(t, Idle, r.leaf())
+
+	// The delivery it was making comes back refused, as the host is paused.
+	r.fire(DeliveryWaiting{Conv: r.conv()})
+	assert.Equal(t, Idle, r.leaf())
+	assert.True(t, r.m.Is(Parked))
+}
+
 // Past the drain's timeout the turn is interrupted and the process stopped;
 // the agent has its turn to pick up, told once, and is queued for a slot.
 func TestADrainsTimeoutCutsTheTurnShort(t *testing.T) {

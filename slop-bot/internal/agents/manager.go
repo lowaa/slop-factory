@@ -219,6 +219,9 @@ type Manager struct {
 	// afterReviewReopen, set by tests, runs in NoticeComment after opening
 	// an abandoned review round and before arming its reviewer.
 	afterReviewReopen func()
+	// slotRefused, set by tests, runs on the scheduler's goroutine when a
+	// pass finds no slot for a ticket, before it offers the next.
+	slotRefused func(ident.TicketID)
 
 	// runLoop, set by tests, runs the scheduler's loop in place of
 	// schedulerLoop.run, for passes that come only when the test asks.

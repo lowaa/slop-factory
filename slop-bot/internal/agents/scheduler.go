@@ -512,7 +512,8 @@ func (m *Manager) evaluate(ctx context.Context) {
 	}
 	turns, spare := m.backgroundCapacity()
 	rows := m.readWorkflowRows(ctx, false)
-	pending, normalWaits := m.offerNormal(ctx, rows, len(turns) > 0)
+	full := fullPools{}
+	pending, normalWaits := m.offerNormal(ctx, rows, full, len(turns) > 0)
 	m.requestYields(turns, normalWaits)
 	m.parkBackground()
 	// A pass may have listed tickets for the urgent pool while normal
@@ -527,9 +528,15 @@ func (m *Manager) evaluate(ctx context.Context) {
 		}
 	}
 	for _, o := range pending {
-		m.offerStart(ctx, rows, o.t, o.moved)
+		m.offerStart(ctx, rows, full, o.t, o.moved)
 	}
 }
+
+// fullPools are the pools that have refused a ticket in this pass. One stays
+// full to the rest of the pass, which offers tickets in priority order: a
+// slot freed part way through would otherwise go to a ticket behind the one
+// refused. The next pass offers it from the top.
+type fullPools map[state.Pool]bool
 
 // offer is a ticket to start an agent for; moved, its next agent.
 type offer struct {
@@ -558,7 +565,7 @@ func (m *Manager) readWorkflowRows(ctx context.Context, includeFinished bool) *t
 
 // Even a full pool needs to know about new work when a background
 // turn could make room for it.
-func (m *Manager) offerNormal(ctx context.Context, rows *teamflow.Rows, canYield bool) (pending []offer, waits int) {
+func (m *Manager) offerNormal(ctx context.Context, rows *teamflow.Rows, full fullPools, canYield bool) (pending []offer, waits int) {
 	if !canYield && !m.couldStartNew() {
 		return nil, 0
 	}
@@ -568,7 +575,7 @@ func (m *Manager) offerNormal(ctx context.Context, rows *teamflow.Rows, canYield
 			pending = append(pending, offer{t: t, moved: moved[t.ID]})
 			continue
 		}
-		if m.offerStart(ctx, rows, t, moved[t.ID]) && m.poolFor(ctx, rows, t) == state.PoolNormal {
+		if m.offerStart(ctx, rows, full, t, moved[t.ID]) && m.poolFor(ctx, rows, t) == state.PoolNormal {
 			waits++
 		}
 	}
@@ -587,7 +594,7 @@ func (m *Manager) serve(id ident.AgentID) {
 // offerStart starts t's agent if its pool has room and its harness isn't
 // held, and reports whether t still waits for a slot: one held by its
 // harness's plan limit doesn't, since a slot wouldn't start it.
-func (m *Manager) offerStart(ctx context.Context, rows *teamflow.Rows, t *tickets.Ticket, moved bool) (waits bool) {
+func (m *Manager) offerStart(ctx context.Context, rows *teamflow.Rows, full fullPools, t *tickets.Ticket, moved bool) (waits bool) {
 	pool := m.poolFor(ctx, rows, t)
 	// Noted before admits, which reads it: a background ticket queues
 	// behind everyone.
@@ -606,7 +613,15 @@ func (m *Manager) offerStart(ctx context.Context, rows *teamflow.Rows, t *ticket
 	// New work never jumps an agent already queued for a slot, even
 	// when a slot has freed since the queue was served (goStart checks
 	// again, as it claims the place).
+	slotPool := m.slotPool(pool)
+	if full[slotPool] {
+		return true
+	}
 	if !m.slots.admits(pool, t.ID) {
+		full[slotPool] = true
+		if m.slotRefused != nil {
+			m.slotRefused(t.ID)
+		}
 		return true
 	}
 	if t.Background {
