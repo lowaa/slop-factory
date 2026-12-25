@@ -633,10 +633,11 @@ func TestDroppingTheTUISessionKeepsTheRestOfEveryAgent(t *testing.T) {
 		require.NoError(t, db.Reader().NewRaw("SELECT name FROM pragma_table_info('agents') ORDER BY cid").Scan(t.Context(), &names))
 		return names
 	}
+	// An index with no SQL is one a PRIMARY KEY or UNIQUE made.
 	schema := func(db *sqlitex.DB) []string {
 		var parts []string
-		require.NoError(t, db.Reader().NewRaw(`SELECT type || ' ' || name || ': ' || sql FROM sqlite_schema
-			WHERE tbl_name = 'agents' AND type != 'table' AND sql IS NOT NULL ORDER BY 1`).Scan(t.Context(), &parts))
+		require.NoError(t, db.Reader().NewRaw(`SELECT type || ' ' || name || ': ' || COALESCE(sql, '') FROM sqlite_schema
+			WHERE tbl_name = 'agents' AND type != 'table' ORDER BY 1`).Scan(t.Context(), &parts))
 		return parts
 	}
 	rows := func(db *sqlitex.DB, columns []string) []string {
