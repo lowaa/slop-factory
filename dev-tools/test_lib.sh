@@ -62,7 +62,7 @@ test_go() (
         ;;
       gowork=off) gowork=off ;;
       vet=?*) vet="${1#vet=}" ;;
-      gorace=*) gorace="${1#gorace=}" ;;
+      gorace=?*) gorace="${1#gorace=}" ;;
       skip=?*) skip="${1#skip=}" ;;
       *=*) test_go_usage ;;
       -*) test_go_usage ;;
@@ -74,6 +74,7 @@ test_go() (
     shift
   done
   [[ -n "${dir}" ]] || test_go_usage
+  [[ -z "${skip}" || "${skip}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || test_go_usage
   [[ -d "${dir}" ]] || {
     echo "test_go: ${dir} is not a directory" >&2
     exit 2

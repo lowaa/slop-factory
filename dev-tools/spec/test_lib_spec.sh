@@ -131,6 +131,18 @@ go test -race ./... GOWORK=unset GOOS=unset GORACE=unset"
     End
     End
 
+    It 'refuses an empty gorace='
+      When call test_go "$(project)" gorace= --
+      The status should eq 2
+      The stderr should include 'usage: test_go'
+    End
+
+    It 'refuses a skip= that is not a shell variable name'
+      When call test_go "$(project)" skip=1bad --
+      The status should eq 2
+      The stderr should include 'usage: test_go'
+    End
+
     It 'refuses a directory that does not exist'
       When call test_go "${SCRATCH}/nope" --
       The status should eq 2
