@@ -36,10 +36,11 @@ func (d *Daemon) leadSweep() lifecycle.Component {
 	if d.agents.Flow() == nil {
 		return &noopComponent{name: "lead sweep"}
 	}
-	return &lifecycle.Periodic{
+	d.leadSweeper = &lifecycle.Periodic{
 		N: "lead sweep", Every: leadSweepEvery, Clock: d.opts.Clock, Logger: d.opts.Logger,
 		Run: d.sweepLeads,
 	}
+	return d.leadSweeper
 }
 
 func (d *Daemon) sweepLeads(ctx context.Context) error { return d.askLeads(ctx) }

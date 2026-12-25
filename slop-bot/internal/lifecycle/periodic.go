@@ -23,6 +23,7 @@ type Periodic struct {
 	Wake <-chan struct{}
 
 	cancel context.CancelFunc
+	first  chan struct{}
 	done   chan struct{}
 }
 
@@ -36,16 +37,19 @@ func (p *Periodic) Start(context.Context) error {
 	}
 	// Not Start's ctx, which ends with starting; Stop ends this one.
 	ctx, cancel := context.WithCancel(context.Background())
-	p.cancel, p.done = cancel, make(chan struct{})
+	p.cancel, p.first, p.done = cancel, make(chan struct{}), make(chan struct{})
 	go p.loop(ctx)
 	return nil
 }
 
 func (p *Periodic) loop(ctx context.Context) {
 	defer close(p.done)
-	for {
+	for first := true; ; first = false {
 		if err := p.Run(ctx); err != nil && ctx.Err() == nil {
 			p.Logger.Warn("lifecycle: a periodic run failed", "component", p.N, "err", err)
+		}
+		if first {
+			close(p.first)
 		}
 		select {
 		case <-p.Clock.After(p.Every):
@@ -55,6 +59,10 @@ func (p *Periodic) loop(ctx context.Context) {
 		}
 	}
 }
+
+// FirstRun is closed once the run that Start begins with is over. Call it
+// after Start.
+func (p *Periodic) FirstRun() <-chan struct{} { return p.first }
 
 // Stop implements Component: it cancels a run in progress and waits, until
 // ctx ends, for it to return. A run that outlasts ctx is still going when
