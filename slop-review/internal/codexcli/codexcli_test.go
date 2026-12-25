@@ -162,9 +162,9 @@ func TestExec_AUsageLimitIsToldApart(t *testing.T) {
 		mode, transcript string
 		limit            bool
 	}{
-		"the banner":                       {"transcript", "codex\nlooking\n" + banner, true},
-		"the banner, then the token count": {"transcript", "codex\nlooking\n" + banner + count, true},
-		"a quote, then another error":      {"transcript", "exec\ngrep limit\nYou've hit your usage limit\nERROR: stream disconnected\n", false},
+		"the banner":                                              {"transcript", "codex\nlooking\n" + banner, true},
+		"the banner, then the token count":                        {"transcript", "codex\nlooking\n" + banner + count, true},
+		"a quote, then another error":                             {"transcript", "exec\ngrep limit\nYou've hit your usage limit\nERROR: stream disconnected\n", false},
 		"a quoted banner, then another error and the token count": {"transcript", banner + "ERROR: stream disconnected\n" + count, false},
 		"a last line that is not an error":                        {"transcript", "return errors.New(\"usage limit\")\n", false},
 		"a quoted banner, then killed":                            {"killed", banner, false},
