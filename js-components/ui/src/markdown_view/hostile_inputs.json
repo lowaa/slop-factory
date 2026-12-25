@@ -202,6 +202,15 @@
     },
     {
       "kind": "image",
+      "name": "image inside a link",
+      "input": "[![chart](https://example.com/c.png)](https://example.com/page)",
+      "alt": "chart",
+      "href": "https://example.com/page",
+      "safe": true,
+      "nested": true
+    },
+    {
+      "kind": "image",
       "name": "http image",
       "input": "![chart](http://example.com/c.png)",
       "alt": "chart",

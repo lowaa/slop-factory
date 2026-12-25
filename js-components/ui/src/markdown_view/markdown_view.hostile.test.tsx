@@ -21,6 +21,7 @@ type Entry = {
   alt?: string;
   src?: string;
   safe?: boolean | "attachment";
+  nested?: boolean;
   heading?: string;
   strong?: string;
   codeText?: string;
@@ -104,7 +105,15 @@ for (const entry of corpus.entries) {
     }
 
     if (entry.kind === "image") {
-      if (entry.safe === true) {
+      if (entry.nested) {
+        it("keeps the outer link and the alt text, not the image", () => {
+          const root = renderMarkdown(entry.input);
+          expect(root.querySelector("img")).toBeNull();
+          const anchor = root.querySelector("a");
+          expect(anchor?.getAttribute("href")).toBe(entry.href);
+          expect(anchor?.textContent).toBe(entry.alt);
+        });
+      } else if (entry.safe === true) {
         it("keeps the image as a link, never fetching it", () => {
           const root = renderMarkdown(entry.input);
           const anchor = root.querySelector("a");

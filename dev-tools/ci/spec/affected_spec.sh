@@ -169,6 +169,24 @@ solo'
       When run affected dev-tools
       The output should eq ''
     End
+
+    It 'selects slop-bot/web-kanban when the shared hostile-input corpus changes'
+      change js-components/ui/src/markdown_view/hostile_inputs.json
+      When run affected slop-bot/web-kanban
+      The output should eq 'slop-bot/web-kanban'
+    End
+
+    It 'selects slop-bot/web-kanban when the web-console theme key file changes'
+      change slop-bot/web-console/src/theme.ts
+      When run affected slop-bot/web-kanban
+      The output should eq 'slop-bot/web-kanban'
+    End
+
+    It 'does not select slop-bot/web-kanban for an unrelated change'
+      change lib-a/a.go
+      When run affected slop-bot/web-kanban
+      The output should eq ''
+    End
   End
 
   Describe 'renames'
@@ -241,6 +259,7 @@ dev-tools/quality
 lib-a
 lib-b
 own
+slop-bot/web-kanban
 solo
 web/kit
 web/ui'

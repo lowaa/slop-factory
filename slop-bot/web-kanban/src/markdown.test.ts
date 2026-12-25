@@ -20,6 +20,7 @@ type Entry = {
   alt?: string;
   src?: string;
   safe?: boolean | "attachment";
+  nested?: boolean;
   heading?: string;
   strong?: string;
   codeText?: string;
@@ -74,14 +75,15 @@ function assertNoDanger(root: HTMLElement): void {
     }
   }
   // Every anchor that survives must be an allowed scheme opened safely,
-  // and every image must point at an allowed source.
+  // and no image from another site may survive as an image: only
+  // /v1/attachments/ images are fetched.
   for (const anchor of root.querySelectorAll("a[href]")) {
     expect(anchor.getAttribute("href")).toMatch(/^(https?:|mailto:)/i);
     expect(anchor.getAttribute("target")).toBe("_blank");
     expect(anchor.getAttribute("rel") ?? "").toContain("noopener");
   }
   for (const img of root.querySelectorAll("img")) {
-    expect(img.getAttribute("src")).toMatch(/^(https?:\/\/|\/v1\/attachments\/)/i);
+    expect(img.getAttribute("src")).toMatch(/^\/v1\/attachments\//);
   }
 }
 
@@ -115,12 +117,30 @@ for (const entry of corpus.entries) {
     }
 
     if (entry.kind === "image") {
-      if (entry.safe === true || entry.safe === "attachment") {
+      if (entry.nested) {
+        it("keeps the outer link and the alt text, not the image", () => {
+          const root = render(entry.input);
+          expect(root.querySelector("img")).toBeNull();
+          const anchor = root.querySelector("a");
+          expect(anchor?.getAttribute("href")).toBe(entry.href);
+          expect(anchor?.textContent).toBe(entry.alt);
+        });
+      } else if (entry.safe === "attachment") {
         it("keeps the image", () => {
           const root = render(entry.input);
           const img = root.querySelector("img");
           expect(img?.getAttribute("src")).toBe(entry.src);
           expect(img?.getAttribute("alt")).toBe(entry.alt);
+        });
+      } else if (entry.safe === true) {
+        it("turns the image into a link labelled with its alt text", () => {
+          const root = render(entry.input);
+          expect(root.querySelector("img")).toBeNull();
+          const anchor = root.querySelector("a");
+          expect(anchor?.getAttribute("href")).toBe(entry.src);
+          expect(anchor?.textContent).toBe(entry.alt);
+          expect(anchor?.getAttribute("target")).toBe("_blank");
+          expect(anchor?.getAttribute("rel") ?? "").toContain("noopener");
         });
       } else {
         it("drops the image entirely", () => {
