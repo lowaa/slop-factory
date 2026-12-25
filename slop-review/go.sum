@@ -26,6 +26,8 @@ github.com/lowaa/go-server-kit v0.6.0 h1:Vn4XgFjqPBQ1iIZpirnpB3BeGGJCgYciBNrWpX0
 github.com/lowaa/go-server-kit v0.6.0/go.mod h1:1yl022u3kmQSH0JTMaDpNL+wSvZ/4fnOr26xbhOwWCY=
 github.com/lowaa/slop-factory/slop-review/report v0.0.0-20261221235255-42f46fc44f6c h1:+ragwuCu8pFdy+pcRAszZ5W8UF8GqrI0WjS71PM6Szc=
 github.com/lowaa/slop-factory/slop-review/report v0.0.0-20261221235255-42f46fc44f6c/go.mod h1:5idAs+CnszIwHC2PX0xCLuPaRV6MnmcdBh2NtJoQwmw=
+github.com/lowaa/slop-factory/slop-review/report v0.0.0-20261225051521-660d9d36d585 h1:RXCxY5XaT5W+h1MiXPUo18tHW3a51/0Hg2guBZbcsDg=
+github.com/lowaa/slop-factory/slop-review/report v0.0.0-20261225051521-660d9d36d585/go.mod h1:5idAs+CnszIwHC2PX0xCLuPaRV6MnmcdBh2NtJoQwmw=
 github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 h1:C3w9PqII01/Oq1c1nUAm88MOHcQC9l5mIlSMApZMrHA=
 github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822/go.mod h1:+n7T8mK8HuQTcFwEeznm/DIxMOiR9yIdICNftLE1DvQ=
 github.com/openai/openai-go/v3 v3.111.0 h1:RIMqCxOABWIq2ht4QxVELHA/W3YfRGNtJYaRNdStwGI=
