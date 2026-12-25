@@ -18,6 +18,8 @@
   }
   const button = (label, within = document) => [...within.querySelectorAll("button")].find(b => b.textContent.trim() === label);
   const [waiting, done] = ["#222", "#14532d"];
+  // What the page played isn't always what a phone let somebody hear.
+  const silent = "I heard nothing";
 
   const add = (tag, styles) => {
     const made = document.createElement(tag);
@@ -44,12 +46,56 @@
   }
   const tapped = made => new Promise(go => { made.addEventListener("click", () => go(made.textContent), { once: true }); });
 
+  // Over leads somebody to talk over a reply. The step starts that reply itself:
+  // one left from the step before is over by the time it is needed.
+  class Over {
+    #at = "first";
+    missed = 0;
+    constructor({ first, say, tell: after }) {
+      Object.assign(this, { first, say: say[0], after });
+      show("Say this, and wait until it talks:", first);
+    }
+
+    talks() {
+      if (this.#at !== "first") return;
+      this.#at = "second";
+      show("Now, while it is talking, say:", this.say);
+    }
+
+    look() {
+      if (this.#at !== "second") return;
+      if (document.querySelector(".voice-status")?.textContent === "Hearing you") {
+        this.#at = "said";
+        show(this.after);
+      } else if (!button("Stop speaking")) {
+        this.#at = "first";
+        this.missed++;
+        show("It finished before you spoke. Say this again, and wait until it talks:", this.first);
+      }
+    }
+
+    get did() {
+      return { talkedOver: this.#at === "said", missed: this.missed };
+    }
+  }
+  let over;
+
   // What the page does with what it heard, since the step began.
   let seen;
   const known = new WeakSet();
-  const begin = () => { seen = { held: [], questions: [], sends: 0, spoken: 0 }; };
+  let begun;
+  const begin = () => {
+    begun = performance.now();
+    // audible: when each reply began to be heard, in seconds from here.
+    seen = { held: [], questions: [], sends: 0, spoken: 0, audible: [] };
+  };
   begin();
-  addEventListener("slop-voice-turn", ({ detail }) => { if (detail.outcome === "spoken") seen.spoken++; });
+  addEventListener("slop-voice-turn", ({ detail }) => {
+    if (detail.outcome === "spoken") seen.spoken++;
+    if (detail.outcome === "not_spoken") return;
+    seen.audible.push(Math.round((performance.now() - begun) / 100) / 10);
+    over?.talks();
+  });
   addEventListener("click", ({ target }) => {
     if (target.closest?.(".voice-held button")?.textContent.trim() === "Send") seen.sends++;
   }, true);
@@ -66,20 +112,21 @@
       seen.questions.push(asked.textContent);
     }
   }
-  setInterval(look, 100);
+  setInterval(() => { look(); over?.look(); }, 100);
   const chat = () => document.querySelector(".voice-page header strong")?.textContent;
 
-  async function watch({ wait, play }, over) {
+  async function watch({ wait, play, first }, ended) {
     const from = chat();
-    while (!over.aborted) {
+    while (!ended.aborted) {
       const { sent } = await post("heard", {});
       const lines = [...sent.map(s => `✓ Sent: ${s}`), ...seen.held.map(s => `✋ Not sent: ${s}`), ...seen.questions.map(q => `? It asked: ${q}`)];
-      if (seen.spoken) lines.push("🔊 It has answered.");
+      if (seen.audible.length) lines.push("🔊 It has answered.");
       if (chat() !== from) lines.push(`→ Now in: ${chat()}`);
       if (play === undefined && !button("End hands-free")) lines.unshift("The microphone is off. Tap Start hands-free below, then say it again.");
-      if (over.aborted) return;
+      if (ended.aborted) return;
       heard.textContent = lines.join("\n");
-      if (!wait) panel.style.background = lines.length ? done : waiting;
+      const did = first ? over.did.talkedOver : lines.length;
+      if (!wait) panel.style.background = did ? done : waiting;
       await pause(300);
     }
   }
@@ -99,33 +146,44 @@
     (button("Read again", replies[at]) ?? button("Read aloud", replies[at])).click();
   }
 
-  async function step(part, i, { play, choices, wait, ...rest }) {
-    small.dataset.at = `${part.title} · ${i + 1} of ${part.steps.length}`;
-    small.textContent = small.dataset.at;
-    show(rest.tell, rest.show ?? rest.say?.[0]);
-    heard.textContent = "";
-    panel.style.background = waiting;
-    row.replaceChildren();
-    // What one step left on screen would take the next one's room.
+  // What one step left would take the next one's room, or be taken for its reply.
+  function tidy() {
     for (const left of document.querySelectorAll(".voice-held button")) if (left.textContent.trim() === "Dismiss") left.click();
     const open = document.querySelector(".voice-question") ?? row;
     (button("Cancel", open) ?? button("Discard", open))?.click();
+    button("Stop speaking")?.click();
+  }
+
+  async function step(part, i, { play, choices, wait, ...rest }) {
+    small.dataset.at = `${part.title} · ${i + 1} of ${part.steps.length}`;
+    small.textContent = small.dataset.at;
+    heard.textContent = "";
+    panel.style.background = waiting;
+    row.replaceChildren();
+    tidy();
     begin();
+    if (rest.first) over = new Over(rest);
+    if (!over) show(rest.tell, rest.show ?? rest.say?.[0]);
     await post("begin", {});
-    const over = new AbortController();
-    const watching = watch({ wait, play }, over.signal);
+    const ended = new AbortController();
+    const watching = watch({ wait, play, first: rest.first }, ended.signal);
     if (play !== undefined) {
       const again = offer("Play");
       again.addEventListener("click", () => { plays(play); again.textContent = "Play again"; });
       await tapped(again);
     }
     if (wait) await counted(wait);
-    const choice = await Promise.race((choices ?? ["Next"]).map(label => tapped(offer(label))));
-    over.abort();
+    const answers = [...choices ?? ["Next"]];
+    if (!wait) answers.push(silent);
+    const choice = await Promise.race(answers.map(label => tapped(offer(label))));
+    ended.abort();
     await watching;
+    const talked = over?.did;
+    over = undefined;
     // What is played from the list is no answer to anything.
-    const { spoken, ...did } = seen;
-    await post("end", { part: name, i, choice: choices && choice, chat: chat(), ...did, spoken: play === undefined ? spoken : undefined });
+    const { spoken, audible, ...did } = seen;
+    await post("end", { part: name, i, choice: choice === "Next" ? undefined : choice, chat: chat(), ...did, ...talked,
+      ...(play === undefined && { spoken, audible }) });
   }
 
   async function sit() {
@@ -136,10 +194,23 @@
     document.adoptedStyleSheets.push(room);
     const part = await (await fetch(`/acceptance/sitting/part?name=${name}`)).json();
     small.textContent = part.title;
-    const ready = part.steps[0].play === undefined ? () => button("End hands-free") : () => button("Read aloud") ?? button("Read again");
-    show(part.steps[0].play === undefined ? part.before ?? "Tap Start hands-free below. After each sentence wait for its answer, then tap Next." : "One moment…");
+    const listens = part.steps[0].play !== undefined;
+    let chosen = false;
+    const ready = () => listens ? chosen && (button("Read aloud") ?? button("Read again")) : button("End hands-free");
+    show(listens ? "Tap 1 to begin." : part.before ?? "Tap Start hands-free below. After each sentence wait for its answer, then tap Next.");
+    // Doing only some steps again.
+    let first = 0;
+    for (const i of part.steps.keys()) {
+      const number = offer(String(i + 1));
+      number.style.padding = "8px 11px";
+      number.addEventListener("click", () => {
+        [first, chosen] = [i, true];
+        heard.textContent = `Starts at step ${i + 1}.`;
+      });
+    }
+    heard.textContent = "To do only some steps again, tap the first one's number.";
     while (!ready()) await pause(100);
-    for (const [i, one] of part.steps.entries()) await step(part, i, one);
+    for (const [i, one] of part.steps.entries()) if (i >= first) await step(part, i, one);
     small.textContent = "";
     heard.textContent = "";
     row.replaceChildren();

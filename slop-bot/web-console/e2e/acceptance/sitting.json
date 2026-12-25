@@ -41,19 +41,17 @@
     ]
   },
   "commands": {
-    "title": "4. Commands", "minutes": 4, "chat": "long",
+    "title": "4. Commands", "minutes": 4, "chat": "long", "before": "Turn any video off. Then tap Start hands-free below.",
     "steps": [
-      { "name": "ask", "tell": "Turn the video off. Say this, and wait until you hear the answer:", "say": ["What did you change this morning?"] },
-      { "name": "hold on", "tell": "While it is talking, say:", "say": ["Hold on, I have another question."] },
-      { "name": "hold on", "tell": "It answers again. While it is talking, say:", "say": ["Hold on, I have another question."] },
-      { "name": "hold on", "tell": "Once more, while it is talking:", "say": ["Hold on, I have another question."] },
-      { "name": "stop", "tell": "It answers again. While it is talking, say:", "say": ["Stop."], "command": true },
-      { "name": "ask", "tell": "Say this, and wait until you hear the answer:", "say": ["Did all of the tests pass?"] },
-      { "name": "stop", "tell": "While it is talking, say:", "say": ["Stop."], "command": true },
-      { "name": "switch", "tell": "Say this. If it asks whether you meant Long job, answer “yes”:", "say": ["Switch to the long job chat."], "command": true },
-      { "name": "back", "tell": "Say:", "say": ["Go back to the last chat."], "command": true },
-      { "name": "near", "tell": "The wrong word is on purpose. When it asks, answer “yes”:", "say": ["Switch to the long jog chat."], "command": true },
-      { "name": "no", "tell": "Another wrong name. This time, when it asks, answer “no”:", "say": ["Switch to the long road chat."], "command": true }
+      { "name": "hold on", "first": "What did you change this morning?", "tell": "Then it answers again. Tap Next when it has finished.", "say": ["Hold on, I have another question."] },
+      { "name": "hold on", "first": "Did all of the tests pass?", "tell": "Then it answers again. Tap Next when it has finished.", "say": ["Hold on, I have another question."] },
+      { "name": "hold on", "first": "What did you change this morning?", "tell": "Then it answers again. Tap Next when it has finished.", "say": ["Hold on, I have another question."] },
+      { "name": "stop", "first": "What did you change this morning?", "tell": "It should go quiet, and stay quiet.", "say": ["Stop."], "command": true },
+      { "name": "stop", "first": "Did all of the tests pass?", "tell": "It should go quiet, and stay quiet.", "say": ["Stop."], "command": true },
+      { "name": "switch", "tell": "It should ask whether to switch to Long job. Answer “yes”, and it says that you are there. Say:", "say": ["Switch to the long job chat."], "command": true },
+      { "name": "back", "tell": "It should say that you are in Commands again. Say:", "say": ["Go back to the last chat."], "command": true },
+      { "name": "near", "tell": "The wrong word is on purpose. It should ask whether you meant Long job. Answer “yes”. Say:", "say": ["Switch to the long jog chat."], "command": true },
+      { "name": "no", "tell": "Another wrong name. This time, when it asks, answer “no”. Say:", "say": ["Switch to the long road chat."], "command": true }
     ]
   }
 }
