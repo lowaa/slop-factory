@@ -70,6 +70,45 @@ describe("switching by voice", () => {
     expect(b.chat.sent).toMatchObject([{ chat: "7", text: "Open the invoices chat" }]);
   });
 
+  it("goes by a chat's name said without “chat”, or asks about a near one", async () => {
+    await b.enter();
+    await b.say("Switch to the slop voice planning.");
+    expect(b.shown).toEqual(["8"]);
+    await b.say("Take me to the slop factory reviews");
+    expect(b.announced.at(-1)).toBe("No conversation is called slop factory reviews. Did you mean Slop Factory review?");
+    await b.say("Yes.");
+    expect(b.shown).toEqual(["8", "9"]);
+    await b.say("Open the slop voice planning");
+    expect(b.shown).toEqual(["8", "9", "8"]);
+    expect(b.chat.sent).toEqual([]);
+  });
+
+  it("says so when the near name said without “chat” is this chat's", async () => {
+    await b.enter();
+    await b.say("Switch to the review componant");
+    expect(b.state.announcement).toBe("You’re already in Review component, for ticket 7.");
+    expect(b.chat.sent).toEqual([]);
+  });
+
+  it("leaves what was said without “chat” to the agent if no chat is called anything like it", async () => {
+    await b.enter();
+    await b.say("Switch to the new API.");
+    await b.say("Open the slop voice");
+    expect(b.shown).toEqual([]);
+    expect(b.state.command).toBeUndefined();
+    expect(b.chat.sent.map(({ chat, text }) => [chat, text])).toEqual([["7", "Switch to the new API."], ["7", "Open the slop voice"]]);
+  });
+
+  it("asks about a chat's name said without “chat” that may have been misheard", async () => {
+    await b.enter();
+    await b.say("Switch to the slop voice planning", unclear("planning"));
+    expect(b.shown).toEqual([]);
+    expect(b.state.command?.ask).toMatchObject({ kind: "confirm", command: { do: "switch", to: { kind: "name", name: "slop voice planning" } } });
+    await b.say("Yes.");
+    expect(b.shown).toEqual(["8"]);
+    expect(b.chat.sent).toEqual([]);
+  });
+
   it("finds a ticket's chat, says when there is no such ticket, and offers one for a ticket without", async () => {
     b.tickets["234"] = "Fix the login page";
     b.tickets["240"] = "Personalise speech";

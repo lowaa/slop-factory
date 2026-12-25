@@ -33,8 +33,8 @@ export interface SwitchboardPorts {
   go: (chat: string, created: boolean) => void;
   showList: () => void;
   tell: (text: string) => void;
-  // Sends the words to the agent after all.
-  send: (said: Utterance) => void;
+  // Sends the words to the agent after all. read: the user has seen them.
+  send: (said: Utterance, read: boolean) => void;
   changed: () => void;
 }
 
@@ -89,7 +89,8 @@ export class Switchboard {
 
   run(command: Command, said: Utterance) {
     const { doubts } = said;
-    if (doubts.length && (command.do === "switch" || command.do === "create")) {
+    // One said without "chat" is asked about once it is known to be a switch.
+    if (doubts.length && ((command.do === "switch" && !command.loose) || command.do === "create")) {
       this.ask(said, { kind: "confirm", command, doubts });
       return;
     }
@@ -135,7 +136,7 @@ export class Switchboard {
     const asked = this.asked(key);
     if (!asked) return;
     this.reset();
-    this.ports.send(asked);
+    this.ports.send(asked, true);
   }
 
   private asked(key: number) {
@@ -223,7 +224,7 @@ export class Switchboard {
   private async carryOut(command: Command, said: Utterance) {
     const { ports } = this;
     switch (command.do) {
-      case "switch": return this.look(command.to, said);
+      case "switch": return command.loose ? this.called(command.to.kind === "name" ? command.to.name : "", said, command.loose) : this.look(command.to, said);
       case "create": return this.make(command, said);
       case "list": return ports.showList();
       case "back": {
@@ -265,7 +266,9 @@ export class Switchboard {
     this.ask(said, { kind: "none", target });
   }
 
-  private async called(name: string, said: Utterance) {
+  // loose: the name was said without "chat", so what has none near is for
+  // the agent, and so is a name that isn't exact if it may only be that.
+  private async called(name: string, said: Utterance, loose?: "asks" | "exact") {
     const all: ChatState[] = [];
     let next: string | undefined;
     do {
@@ -274,10 +277,16 @@ export class Switchboard {
       all.push(...found.chats);
       ({ next } = found);
     } while (next && all.length < searched);
-    const { clear, found } = find(name, named(all));
+    const { clear, found } = find(name, named(all), !!loose);
     const matches = found.map(({ chat }) => chat);
-    if (clear) this.offer(name, matches, said, false);
-    else this.ask(said, { kind: "near", name, choices: this.others(matches).slice(0, mostChoices), more: false });
+    const choices = this.others(matches);
+    const doubtful = !!loose && said.doubts.length > 0;
+    if (clear && !doubtful) this.offer(name, matches, said, false);
+    // Only now is it known to be a switch, which may have been misheard.
+    else if (clear) this.ask(said, { kind: "confirm", command: { do: "switch", to: { kind: "name", name } }, doubts: said.doubts });
+    else if (loose && (loose === "exact" || !matches.length)) this.ports.send(said, false);
+    else if (loose && !choices.length) this.ports.tell(`You’re already in ${chatName(matches[0])}.`);
+    else this.ask(said, { kind: "near", name, choices: choices.slice(0, mostChoices), more: false });
   }
 
   private others(chats: ChatState[]) {

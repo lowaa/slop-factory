@@ -234,3 +234,63 @@ describe("a question read out hands-free", () => {
     expect(b.microphones).toBe(1);
   });
 });
+
+describe("a switch said without “chat”", () => {
+  // What the page waits for the rest of a command.
+  const WAIT_MS = 1000;
+  beforeEach(() => { b.chat.add({ id: "10", title: "Long job" }); });
+
+  it("asks about a near name, and a yes goes there with nothing sent", async () => {
+    await b.utters("Switch to the long job cat.");
+    await vi.advanceTimersByTimeAsync(WAIT_MS);
+    expect(b.state.command?.ask).toMatchObject({ kind: "near", choices: [{ id: "10" }] });
+    expect(b.announced).toEqual(["No conversation is called long job cat. Did you mean Long job?"]);
+    await heard();
+    await b.utters("Yes.");
+    expect(b.shown).toEqual(["10"]);
+    expect(b.chat.sent).toEqual([]);
+  });
+
+  it("goes to a chat by its own name once nothing more is said", async () => {
+    await b.utters("Switch to the long job.");
+    expect(b.shown).toEqual([]);
+    await vi.advanceTimersByTimeAsync(WAIT_MS);
+    expect(b.shown).toEqual(["10"]);
+    expect(b.chat.sent).toEqual([]);
+  });
+
+  it("waits for the rest that a pause cut off, and sends none of it", async () => {
+    await b.utters("Switch to the long job.");
+    await vi.advanceTimersByTimeAsync(WAIT_MS / 2);
+    await b.utters("Chat.");
+    expect(b.shown).toEqual(["10"]);
+    expect(b.chat.sent).toEqual([]);
+    await vi.advanceTimersByTimeAsync(WAIT_MS);
+    expect(b.shown).toEqual(["10"]);
+    expect(b.chat.sent).toEqual([]);
+  });
+
+  it("takes what follows its beginning as the name", async () => {
+    await b.utters("Switch to the");
+    await b.utters("long jog.");
+    await vi.advanceTimersByTimeAsync(WAIT_MS);
+    expect(b.state.command?.ask).toMatchObject({ kind: "near", choices: [{ id: "10" }] });
+    expect(b.chat.sent).toEqual([]);
+  });
+
+  it("does nothing with only its beginning", async () => {
+    await b.utters("Switch to the");
+    await vi.advanceTimersByTimeAsync(WAIT_MS);
+    expect(b.state.notice).toBe("“Switch to the” sounded unfinished, so nothing was done. Say all of it again.");
+    expect(b.chat.sent).toEqual([]);
+    expect(b.shown).toEqual([]);
+  });
+
+  it("is for the agent when no chat is called anything like it", async () => {
+    await b.utters("Go to the docs and fix the link.");
+    await vi.advanceTimersByTimeAsync(WAIT_MS);
+    expect(b.chat.sent.map(p => p.text)).toEqual(["Go to the docs and fix the link."]);
+    expect(b.state.command).toBeUndefined();
+    expect(b.shown).toEqual([]);
+  });
+});

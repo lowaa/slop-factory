@@ -1,0 +1,32 @@
+// alike reports whether two words may be one misheard as the other: one
+// letter off, two in a long word, or spelled differently for the same sound.
+// Short words are left alone, as most of them are a letter from another.
+export function alike(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (Math.min(a.length, b.length) < 3) return false;
+  if (soundOf(a) === soundOf(b)) return true;
+  return distance(a, b) <= (Math.min(a.length, b.length) >= 7 ? 2 : 1);
+}
+
+// The sound of an English word, roughly: its consonants, spelled one way.
+const spellings: [RegExp, string][] = [
+  [/ph/g, "f"], [/ck/g, "k"], [/qu/g, "kw"], [/c(?=[eiy])/g, "s"], [/c/g, "k"], [/z/g, "s"], [/x/g, "ks"],
+  [/^wr/, "r"], [/^kn/, "n"], [/gh/g, ""], [/(.)\1+/g, "$1"],
+];
+
+function soundOf(word: string) {
+  const spelled = spellings.reduce((text, [from, to]) => text.replace(from, to), word);
+  return spelled.charAt(0) + spelled.slice(1).replace(/[aeiouy]/g, "");
+}
+
+// distance is how many letters must be changed, added or taken away.
+function distance(a: string, b: string) {
+  if (Math.abs(a.length - b.length) > 2) return Infinity;
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length];
+}
