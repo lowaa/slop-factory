@@ -210,6 +210,7 @@ func (p finishParams) finish() error {
 		if config.ReadsFilesItself(fb.To) {
 			r.Warnings = append(r.Warnings, config.SecretsWarning(fb.To))
 		}
+		r.Warnings = append(r.Warnings, cfg.IgnoredSettingsWarnings(fb.To)...)
 	}
 	r.Warnings = append(r.Warnings, cfg.Warnings...)
 	r.Warnings = append(r.Warnings, scope.Warnings...)

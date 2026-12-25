@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -774,12 +775,90 @@ func TestLoad_CLIProvidersWarnButKeepTheSecretDenylist(t *testing.T) {
 			assert.False(t, cfg.AllowSecrets)
 			require.Len(t, cfg.Warnings, 1)
 			assert.Contains(t, cfg.Warnings[0], "secret-shaped files")
+			assert.Contains(t, cfg.Warnings[0], "not redacted or truncated", "says plainly what the CLI's own tool output does not get")
+			if name == "claude" {
+				assert.Contains(t, cfg.Warnings[0], "its sandbox keeps secret-shaped files", "claude denies its own reads")
+				assert.NotContains(t, cfg.Warnings[0], "secret-shaped files (.env, keys, ...) and any secrets")
+			} else {
+				assert.Contains(t, cfg.Warnings[0], "secret-shaped files (.env, keys, ...) and any secrets in what its tools read are not withheld")
+				assert.NotContains(t, cfg.Warnings[0], "sandbox", "codex's sandbox cannot deny reads")
+			}
 
 			cfg, err = Load([]string{"--provider=" + name, "--allow-secrets=false"})
 			require.NoError(t, err, "an explicit false is the default, not a contradiction")
 			assert.False(t, cfg.AllowSecrets)
 		})
 	}
+}
+
+// Giving one of the managed loop's settings on a CLI provider does nothing,
+// so the review says so (and still carries the secrets warning). The
+// defaults alone are not "given" and warn about nothing.
+func TestLoad_CLIProviderWarnsForEachManagedLoopOnlySetting(t *testing.T) {
+	settings := []struct {
+		name, key, flag, value string
+	}{
+		{"max-turns", "SLOP_REVIEW_MAX_TURNS", "--max-turns", "12"},
+		{"tool-output-cap-bytes", "SLOP_REVIEW_TOOL_OUTPUT_CAP_BYTES", "--tool-output-cap-bytes", "1024"},
+		{"context-budget-bytes", "SLOP_REVIEW_CONTEXT_BUDGET_BYTES", "--context-budget-bytes", "2000001"},
+	}
+	for _, tc := range settings {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, provider := range []string{"codex", "claude"} {
+				cfg, err := Load([]string{"--provider=" + provider, tc.flag + "=" + tc.value})
+				require.NoError(t, err)
+				require.Len(t, cfg.Warnings, 2, "secrets warning then the ignored setting")
+				w := cfg.Warnings[1]
+				assert.Contains(t, w, tc.flag)
+				assert.Contains(t, w, tc.key)
+				assert.Contains(t, w, "has no effect on provider "+strconv.Quote(provider))
+				assert.Contains(t, w, "managed loop")
+			}
+
+			cfg, err := Load([]string{"--provider=chatgpt", tc.flag + "=" + tc.value})
+			require.NoError(t, err, "the managed loop applies it")
+			assert.Empty(t, cfg.Warnings, "no ignored-setting warning on the managed loop")
+
+			cfg, err = Load([]string{"--provider=codex"})
+			require.NoError(t, err)
+			require.Len(t, cfg.Warnings, 1, "defaults do nothing and warn about nothing")
+			assert.NotContains(t, cfg.Warnings[0], "has no effect")
+		})
+	}
+}
+
+// The environment and a .env count as given too, as a flag does.
+func TestLoad_ManagedLoopOnlySettingGivenByEnvOrDotEnvWarnsOnCLI(t *testing.T) {
+	t.Run("env", func(t *testing.T) {
+		t.Setenv("SLOP_REVIEW_MAX_TURNS", "13")
+		cfg, err := Load([]string{"--provider=claude"})
+		require.NoError(t, err)
+		require.Len(t, cfg.Warnings, 2)
+		assert.Contains(t, cfg.Warnings[1], "--max-turns")
+	})
+	t.Run("dotenv", func(t *testing.T) {
+		path := writeEnvFile(t, "SLOP_REVIEW_CONTEXT_BUDGET_BYTES=3000000\n")
+		cfg, err := Load([]string{"--provider=codex", "--env-file=" + path})
+		require.NoError(t, err)
+		require.Len(t, cfg.Warnings, 2)
+		assert.Contains(t, cfg.Warnings[1], "--context-budget-bytes")
+	})
+}
+
+// A CLI fallback gets the same ignored-setting warnings when it runs, not
+// for the primary run that never used it.
+func TestConfig_IgnoredSettingsWarningsNamesFallbackOnlyWhenGiven(t *testing.T) {
+	cfg, err := Load([]string{"--provider=chatgpt", "--tool-output-cap-bytes=2048"})
+	require.NoError(t, err)
+	assert.Empty(t, cfg.IgnoredSettingsWarnings("chatgpt"))
+	assert.Empty(t, cfg.IgnoredSettingsWarnings("openrouter"))
+	fallback := cfg.IgnoredSettingsWarnings("codex")
+	require.Len(t, fallback, 1)
+	assert.Contains(t, fallback[0], "--tool-output-cap-bytes")
+
+	cfg, err = Load([]string{"--provider=chatgpt"})
+	require.NoError(t, err)
+	assert.Empty(t, cfg.IgnoredSettingsWarnings("codex"), "defaults are not given")
 }
 
 func TestLoad_AStrayArgumentIsRefused(t *testing.T) {

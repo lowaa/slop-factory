@@ -158,11 +158,11 @@ func (m *Manager) moveTarget(a *state.Agent, asked tickets.AgentSpec, background
 	if spec.Harness == a.Harness && spec.Model == a.Model && spec.Effort == a.Effort {
 		return spec, fmt.Errorf("%w: agent %s already runs %s", ErrSameSpec, a.ID, describeSpec(spec))
 	}
-	if until, held := m.heldUntil(spec.Harness); held {
+	if until, held := m.limits.HeldUntil(spec.Harness); held {
 		return spec, fmt.Errorf("%w: %w", ErrHarnessHeld, &errHeld{harness: spec.Harness, until: until})
 	}
 	if background {
-		if until, capped := m.cappedUntil(spec.Harness); capped {
+		if until, capped := m.limits.CappedUntil(spec.Harness); capped {
 			return spec, fmt.Errorf("%w: background work on %s waits until %s", ErrHarnessHeld, spec.Harness, until)
 		}
 	}

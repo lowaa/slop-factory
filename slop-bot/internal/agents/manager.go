@@ -21,6 +21,7 @@ import (
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/harness"
 	"github.com/lowaa/slop-factory/harness/transcript"
+	"github.com/lowaa/slop-factory/slop-bot/internal/agents/planlimits"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
@@ -219,6 +220,9 @@ type Manager struct {
 	// afterReopen, set by tests, runs in reopenWithMessage once the ticket
 	// is open and before its last agent is armed.
 	afterReopen func()
+	// slotRefused, set by tests, runs on the scheduler's goroutine when a
+	// pass finds no slot for a ticket, before it offers the next.
+	slotRefused func(ident.TicketID)
 
 	// runLoop, set by tests, runs the scheduler's loop in place of
 	// schedulerLoop.run, for passes that come only when the test asks.
@@ -229,7 +233,9 @@ type Manager struct {
 	hostMu sync.Mutex
 	host   *state.HostService
 
-	limits *limits
+	// limits is each harness's plan windows and the holds they make
+	// (limits.go); wire builds it, Start loads it.
+	limits *planlimits.Book
 	// outageTold is whether the user has been told of the outage under way
 	// (network.go). Only the scheduler goroutine touches it, once started.
 	outageTold bool
@@ -353,7 +359,6 @@ func newManager(opts *Options) *Manager {
 	base, cancel := context.WithCancel(context.Background())
 	m := &Manager{
 		opts:       opts,
-		limits:     newLimits(),
 		background: newBackgroundTickets(), overfull: overfull{},
 		base:       base,
 		cancelBase: cancel,
@@ -390,6 +395,7 @@ func (m *Manager) wire() {
 		m.states, m.ticketAgents, m.queue = st.Agents, st.Agents, st.Queue
 		agents, messages, grants = st.Agents, st.Messages, st.MergeGrants
 	}
+	m.limits = m.newPlanLimits()
 	m.handOver = m.newHandOver(agents)
 	m.deliver = m.newDeliverer(messages)
 	m.recovery = m.newRecovery(agents)
@@ -417,7 +423,7 @@ func (m *Manager) Start(ctx context.Context) (err error) {
 	if err := m.checkLegacyWorkflow(ctx); err != nil {
 		return err
 	}
-	if err := m.loadLimits(ctx); err != nil {
+	if err := m.limits.Load(ctx); err != nil {
 		return err
 	}
 	if m.outageTold, err = m.opts.State.Settings.OutageTold(ctx); err != nil {

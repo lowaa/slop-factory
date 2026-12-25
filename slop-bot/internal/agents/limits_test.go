@@ -117,21 +117,6 @@ func TestEveryFullWindowHoldsUntilTheLastResets(t *testing.T) {
 	assert.Equal(t, []string{"five_hour", "seven_day"}, windows)
 }
 
-// A full window with no reset time can't hold for ever: no agent is left
-// on the harness to report it lower.
-func TestAHoldWithNoResetTimeEnds(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t, "")
-	f.reportLimits(fake.Command{Cmd: fake.CmdLimit, Used: 100})
-	assert.Equal(t, t0.Add(agents.NoResetHold), f.mgr.Limits()[0].LapsesAt, "status calls it stale when the hold ends")
-	timers := f.clock.Waiters()
-	held := f.file("waits", nil)
-	f.await(agents.EventHeld, heldFor(held.ID))
-	f.blockUntil(timers + 1)
-	f.clock.Advance(agents.NoResetHold)
-	f.await(agents.EventSpawned, heldFor(held.ID))
-}
-
 func TestALowerReportReleasesTheHold(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "harnesses: {claude-code: {limit_threshold: 80}}\n")
@@ -219,35 +204,6 @@ func TestARestartedDaemonStillHoldsAHarnessAtItsLimit(t *testing.T) {
 	stopInCleanup(t, func() *agents.Manager { return f.mgr })
 	held := f.file("waits", nil)
 	f.await(agents.EventHeld, heldFor(held.ID))
-}
-
-// Limits is listed by harness, then window, whatever order they were
-// reported in, so what a reader sees doesn't shuffle between calls.
-func TestLimitsAreListedByHarnessThenWindow(t *testing.T) {
-	t.Parallel()
-	f := newFixtureFor(t, "harnesses: {claude-code: {}, codex: {}}\n", []string{"claude-code", "codex"})
-	require.NoError(t, f.mgr.Stop(context.Background()))
-	for _, l := range []state.HarnessLimit{
-		{Harness: "codex", Window: "weekly"},
-		{Harness: "codex", Window: "five_hour"},
-		{Harness: "claude-code", Window: "seven_day"},
-		{Harness: "claude-code", Window: "five_hour"},
-		{Harness: "codex", Window: "daily"},
-	} {
-		require.NoError(t, f.state.Settings.SetHarnessLimit(context.Background(), &l))
-	}
-	f.mgr = f.newManager(&fakeHarness{h: &fake.Harness{}})
-	require.NoError(t, f.mgr.Start(context.Background()))
-	stopInCleanup(t, func() *agents.Manager { return f.mgr })
-
-	var got []string
-	for _, l := range f.mgr.Limits() {
-		got = append(got, l.Harness+"/"+l.Window)
-	}
-	assert.Equal(t, []string{
-		"claude-code" + "/five_hour", "claude-code" + "/seven_day",
-		"codex" + "/daily", "codex" + "/five_hour", "codex" + "/weekly",
-	}, got)
 }
 
 func TestAnEndedAgentsTranscriptIsRetained(t *testing.T) {

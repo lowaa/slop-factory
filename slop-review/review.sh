@@ -32,9 +32,13 @@ Usage: review.sh [-m|--model <slug>] [slop-review flags...]
                                     Claude Code login, in its read-only,
                                     offline sandbox. Local machines only.
                       codex and claude read the repository with their own
-                      tools, so the secret-shaped file denylist cannot
-                      cover what they open: what slop-review sends them is
-                      still redacted, and the review warns about the rest.
+                      tools, so the secret-shaped file denylist and
+                      tool-output redaction/cap apply only to slop-review's
+                      managed loop (chatgpt, openrouter, openai): what
+                      slop-review sends them is still redacted, but what
+                      the CLI opens is not withheld from the CLI and its
+                      own tool output is not redacted or truncated. The
+                      review carries a warning saying so.
                       claude's sandbox also denies reads of credential
                       stores under $HOME and of the directories named by
                       CODEX_HOME and PI_CODING_AGENT_DIR (and
@@ -134,8 +138,11 @@ in parallel, then a pass over the seams between them. Tune with:
                           demand (default 1000000)
   --context-budget-bytes  conversation size before old tool results are
                           elided (default 2000000; must exceed
-                          --max-diff-bytes)
+                          --max-diff-bytes) [managed loop only]
   --max-turns             tool-call turns per session (default 40)
+                          [managed loop only]
+  --tool-output-cap-bytes cap on a tool's output (default 8000)
+                          [managed loop only]
   --parallelism           concurrent sessions (default 4)
   --seam-pass=false       skip the cross-part pass
 A persona whose front matter says "chunking: whole" is never split.
@@ -161,6 +168,15 @@ fallback someone configured.
 To change provider: SLOP_REVIEW_PROVIDER=<name> (e.g. in the .env), or
 --provider=<name> for one run. A machine that reports to a report server
 takes the provider from the server's central config instead.
+
+Engines: chatgpt, openrouter and openai use slop-review's managed loop;
+codex and claude hand each session to the CLI's own agent loop. Settings
+that apply only to the managed loop: --max-turns,
+--tool-output-cap-bytes, --context-budget-bytes (and tool-output
+truncation/redaction and context elision); given with codex or claude they
+do nothing, and .review.warnings[] says so. --run-checks applies only to
+codex and claude, and --base-url is refused on them (managed loop only).
+The rest are accepted by both. The README has the full table.
 
 Settings: every SLOP_REVIEW_* variable but SLOP_REVIEW_INTENT (one change's,
 not a standing setting) may also be set in a .env file. This
