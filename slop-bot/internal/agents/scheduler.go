@@ -474,7 +474,7 @@ func (m *Manager) serveWaiting(r *agent) {
 		return
 	}
 	if st.LimitWait {
-		if until, held := m.heldUntil(r.harness); held {
+		if until, held := m.limits.HeldUntil(r.harness); held {
 			m.wakeAt(until)
 			return
 		}
@@ -610,12 +610,12 @@ func (m *Manager) offerStart(ctx context.Context, rows *teamflow.Rows, t *ticket
 		return true
 	}
 	if t.Background {
-		if until, capped := m.cappedUntil(spec.Harness); capped {
+		if until, capped := m.limits.CappedUntil(spec.Harness); capped {
 			m.wakeAt(until)
 			return false
 		}
 	}
-	m.unheld(t.ID)
+	m.limits.Unheld(t.ID)
 	// Off the scheduler goroutine: git and a harness's handshake can be
 	// slow, and must not hold up every other ticket's events.
 	admit := admitNew

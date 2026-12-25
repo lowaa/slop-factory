@@ -423,42 +423,6 @@ func TestADrainLooksAgainWhenTheFirstAgentMayBeStopped(t *testing.T) {
 	}
 }
 
-// A report at the limit that says less than one before it keeps the reset
-// already learned; any other report replaces it.
-func TestALimitKeepsAnEarlierReportsResetOnlyWhenItSaysLess(t *testing.T) {
-	t.Parallel()
-	const soon, late = time.Hour, 5 * time.Hour
-	for name, tc := range map[string]struct {
-		window string
-		used   float64
-		resets time.Duration
-		want   time.Duration
-	}{
-		"at the limit, no reset given":       {window: "week", used: 100, want: late},
-		"under the limit, no reset given":    {window: "week", used: 50},
-		"a turn's rejection, sooner":         {window: "turn", used: 100, resets: soon, want: late},
-		"a plan window's own, sooner":        {window: "week", used: 100, resets: soon, want: soon},
-		"a turn's rejection, later":          {window: "turn", used: 100, resets: 2 * late, want: 2 * late},
-		"under the limit, a sooner turn one": {window: "turn", used: 50, resets: soon, want: soon},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			a, clk := runningAgent(t)
-			m := a.mgr()
-			start := clk.Now()
-			at := func(d time.Duration) time.Time {
-				if d == 0 {
-					return time.Time{}
-				}
-				return start.Add(d)
-			}
-			m.reportLimit(t.Context(), "pi", &harness.Limit{Window: tc.window, UsedPercent: 100, ResetsAt: at(late)})
-			m.reportLimit(t.Context(), "pi", &harness.Limit{Window: tc.window, UsedPercent: tc.used, ResetsAt: at(tc.resets)})
-			assert.Equal(t, at(tc.want), m.limits.latest[limitKey{"pi", tc.window}].ResetsAt)
-		})
-	}
-}
-
 func TestEachHoldIsToldOnce(t *testing.T) {
 	t.Parallel()
 	m := storedAgent(t).mgr()

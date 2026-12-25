@@ -94,7 +94,7 @@ func (p *pool) ahead(pl state.Pool, id ident.AgentID, ticket ident.TicketID) boo
 func (p *pool) harnessHolds(a *agent) bool {
 	st := a.status.Load()
 	if st.LimitWait {
-		_, held := p.m.heldUntil(a.harness)
+		_, held := p.m.limits.HeldUntil(a.harness)
 		return held
 	}
 	return p.m.opts.Clock.Now().Before(st.NetworkRetryAt)
@@ -116,7 +116,7 @@ func (p *pool) held(w slotWait) bool {
 	if !p.m.background.has(w.ticket) {
 		return false
 	}
-	_, held := p.m.cappedUntil(a.harness)
+	_, held := p.m.limits.CappedUntil(a.harness)
 	return held
 }
 
@@ -148,7 +148,7 @@ func (p *pool) waits(pl state.Pool, id ident.AgentID, ticket ident.TicketID, har
 	if !p.m.background.has(ticket) {
 		return false
 	}
-	_, capped := p.m.cappedUntil(harness)
+	_, capped := p.m.limits.CappedUntil(harness)
 	return capped
 }
 
@@ -180,4 +180,14 @@ func (m *Manager) loadQueue(ctx context.Context) error {
 	}
 	m.slots.loadQueue(ws)
 	return nil
+}
+
+// canRetry reports whether a, waiting out its harness (LimitWait or
+// NetworkWait), may have its turn tried again now: a second rejection can
+// renew a plan's hold while the queue is being served.
+func (s *slotScheduler) canRetry(a *agent) (ok bool) {
+	s.do(func(p *pool) {
+		ok = !p.harnessHolds(a) && p.stop == running && !p.paused(a.ticket) && p.canTake(a)
+	})
+	return ok
 }
