@@ -637,7 +637,15 @@ func (m *Manager) offerStart(ctx context.Context, rows *teamflow.Rows, full full
 	if moved {
 		admit = admitSuccessor
 	}
-	return !m.goStart(t.ID, pool, admit, func(ctx context.Context) { m.spawn(ctx, rows, t, pool) })
+	if m.goStart(t.ID, pool, admit, func(ctx context.Context) { m.spawn(ctx, rows, t, pool) }) {
+		return false
+	}
+	// goStart asks again, and a slot taken since is as much a refusal. One
+	// refused for its own start in flight isn't: that start holds its slot.
+	if !m.isStarting(t.ID) {
+		full[slotPool] = true
+	}
+	return true
 }
 
 // poolFor is the pool t's agent starts in. With the team workflow on,
