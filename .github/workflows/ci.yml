@@ -91,11 +91,10 @@ jobs:
         with:
           go: "true"
       - run: ${{ matrix.lib }}/test.sh
-      # The API's schema: linted, generated and compatible with main's.
-      - if: matrix.lib == 'ticketing'
-        run: ticketing/api/check.sh
-      - if: matrix.lib == 'harness'
-        run: harness/quality.sh
+      # The suite again, unlike the slop-bot job's: test.sh runs it against the
+      # library's own go.mod, this against the workspace's versions.
+      # Ticketing's first holds the API's schema to its rules (api/check.sh).
+      - run: ${{ matrix.lib }}/quality.sh
 
   # The repo-wide linters (knip, jscpd, gopins, shellcheck, shfmt): what
   # `lint.sh --changed` runs beside the changed projects' runners, which

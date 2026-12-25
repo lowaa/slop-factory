@@ -916,5 +916,31 @@ slop-bot'
       When call uncovered_suites
       The output should eq ''
     End
+
+    # A quality.sh nothing here runs lets a pull request merge a regression
+    # that the weekly prune then fails on. Only an unconditional `- run:` step
+    # counts: one behind an `if:` may skip the project.
+    quality_runs() { # the directories whose quality.sh a step runs
+      local dir
+      sed -nE 's#^[[:space:]]*- run: (.+)/quality\.sh$#\1#p' "${CI_YML}" | while IFS= read -r dir; do
+        # shellcheck disable=SC2016 # GitHub's expression, not the shell's
+        if [[ "${dir}" == '${{ matrix.lib }}' ]]; then
+          listed_names GO_LIBRARIES
+        else
+          echo "${dir}"
+        fi
+      done
+    }
+    unrun_quality() {
+      local dirs
+      dirs="$(git -C "${REPO:-${AFFECTED_REAL_ROOT}}" ls-files ':(glob)**/quality.sh' | sed 's#/quality\.sh$##')"
+      [[ -n "${dirs}" ]] || echo "no quality.sh found"
+      comm -23 <(sort -u <<< "${dirs}") <(quality_runs | sort -u)
+    }
+
+    It 'runs every quality.sh'
+      When call unrun_quality
+      The output should eq ''
+    End
   End
 End
