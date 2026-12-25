@@ -190,7 +190,7 @@ func (m *Manager) createAgent(ctx context.Context, t *tickets.Ticket, pool state
 		return nil, err
 	}
 	if t.Background {
-		if _, capped := m.cappedUntil(spec.Harness); capped {
+		if _, capped := m.limits.CappedUntil(spec.Harness); capped {
 			return nil, nil
 		}
 	}

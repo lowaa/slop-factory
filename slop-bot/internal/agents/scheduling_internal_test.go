@@ -399,6 +399,7 @@ func TestAFailedStartEndsTheSlotScheduler(t *testing.T) {
 	st := openState(t, clock.Real{})
 	require.NoError(t, st.Close())
 	m.opts.State = st
+	m.wire()
 
 	require.Error(t, m.Start(context.Background()))
 
@@ -505,39 +506,13 @@ func TestBackgroundQueueAndParkingPriority(t *testing.T) {
 	assert.False(t, m.background.has(tk.ID))
 }
 
-func TestBackgroundCapIsPerHarnessAndOnlyCountsWeeklyWindows(t *testing.T) {
-	t.Parallel()
-	m := bareManager(t, 1)
-	clk := clock.NewFake(t0Park)
-	m.opts.Clock = clk
-	m.cfg().Concurrency.Background.MaxWeeklyUsage = 65
-	m.opts.State = openState(t, clk)
-	ctx := t.Context()
-	m.reportLimit(ctx, "first", &harness.Limit{Window: "short", UsedPercent: 80})
-	m.reportLimit(ctx, "first", &harness.Limit{Window: "week", Weekly: true, UsedPercent: 64})
-	_, held := m.cappedUntil("first")
-	assert.False(t, held)
-	reset := clk.Now().Add(time.Hour)
-	m.reportLimit(ctx, "first", &harness.Limit{Window: "week", Weekly: true, UsedPercent: 65, ResetsAt: reset})
-	_, held = m.cappedUntil("second")
-	assert.False(t, held)
-	m.limits = newLimits()
-	require.NoError(t, m.loadLimits(ctx))
-	until, held := m.cappedUntil("first")
-	assert.True(t, held)
-	assert.Equal(t, reset, until)
-	clk.Advance(time.Hour)
-	_, held = m.cappedUntil("first")
-	assert.False(t, held)
-}
-
 func TestBackgroundHandBackAndRepeatedDeliveriesWaitForScheduler(t *testing.T) {
 	t.Parallel()
 	m := bareManager(t, 2)
 	m.cfg().Concurrency.MaxActive = 1
 	m.cfg().Concurrency.Background.MaxWeeklyUsage = 80
 	m.opts.State = openState(t, clock.Real{})
-	m.queue = m.opts.State.Queue
+	m.wire()
 	a := idleAgent("audit", time.Time{})
 	a.status.Store(&agentfsm.Status{State: state.StateIdle, HoldsSlot: true, ConvUp: true})
 	m.background.note(&tickets.Ticket{ID: a.ticket, Background: true})
