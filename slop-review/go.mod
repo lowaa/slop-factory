@@ -4,8 +4,8 @@ go 1.27.5
 
 require (
 	github.com/google/uuid v1.6.0
-	github.com/lowaa/go-server-kit v0.13.0
-	github.com/lowaa/slop-factory/slop-review/report v0.0.0-20261225095947-0203e406314e
+	github.com/lowaa/go-server-kit v0.14.0
+	github.com/lowaa/slop-factory/slop-review/report v0.0.0-20261225110013-1e6206bdbf06
 	github.com/openai/openai-go/v3 v3.111.0
 	github.com/spf13/pflag v1.1.0
 	github.com/spf13/viper v1.21.0

@@ -39,12 +39,16 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/lowaa/go-server-kit/fsx"
 	"github.com/lowaa/slop-factory/harness"
 )
 
 // forgetAttempts bounds the retries when Codex rewrites config.toml while
 // Forget edits it.
 const forgetAttempts = 3
+
+// errChanged gives up a replacement: the file is no longer what was read.
+var errChanged = errors.New("codex: the file changed meanwhile")
 
 // TrustFile is the trust section of a Codex config.toml.
 type TrustFile struct {
@@ -149,37 +153,31 @@ func (f *TrustFile) replaceIfUnchanged(path string, orig, edited []byte) (bool, 
 	if err != nil {
 		return false, err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".config.toml.slop-bot-*")
-	if err != nil {
-		return false, err
-	}
-	defer func() { _ = os.Remove(tmp.Name()) }()
-	if err := writeAll(tmp, edited, info.Mode().Perm()); err != nil {
-		return false, err
-	}
-	if f.beforeCheck != nil {
-		f.beforeCheck()
-	}
-	now, err := os.ReadFile(path) // #nosec G304 -- as above
-	if err != nil {
-		return false, err
-	}
-	if !bytes.Equal(now, orig) {
+	err = fsx.ReplaceFile(path, info.Mode().Perm(), func(tmp *os.File) error {
+		if _, err := tmp.Write(edited); err != nil {
+			return err
+		}
+		// Synced before the check, so that the wait for the disk isn't in
+		// the window between it and the rename.
+		if err := tmp.Sync(); err != nil {
+			return err
+		}
+		if f.beforeCheck != nil {
+			f.beforeCheck()
+		}
+		now, err := os.ReadFile(path) // #nosec G304 -- as above
+		if err != nil {
+			return err
+		}
+		if !bytes.Equal(now, orig) {
+			return errChanged
+		}
+		return nil
+	})
+	if errors.Is(err, errChanged) {
 		return false, nil
 	}
-	return true, os.Rename(tmp.Name(), path)
-}
-
-// writeAll writes b to tmp with mode, durably, and closes it.
-func writeAll(tmp *os.File, b []byte, mode os.FileMode) error {
-	err := tmp.Chmod(mode)
-	if err == nil {
-		_, err = tmp.Write(b)
-	}
-	if err == nil {
-		err = tmp.Sync()
-	}
-	return errors.Join(err, tmp.Close())
+	return err == nil, err
 }
 
 // projectHeader is a `[projects.<key>]` table header, as Codex writes them.
