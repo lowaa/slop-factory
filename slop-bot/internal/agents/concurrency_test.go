@@ -50,7 +50,7 @@ const twoSlots = "concurrency: {max_active: 2, max_live: 6, urgent: {max_active:
 
 func TestLoweringMaxActiveBelowUseStopsNothingAndAdmitsNothingUntilThereIsRoom(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, twoSlots)
+	f := freeRunning(t, twoSlots)
 	s1, _, a1 := f.startedAgent("first", nil)
 	s2, _, a2 := f.startedAgent("second", nil)
 	f.do(s1, fake.Command{Cmd: fake.CmdTurnStart})
@@ -80,7 +80,7 @@ func TestLoweringMaxActiveBelowUseStopsNothingAndAdmitsNothingUntilThereIsRoom(t
 
 func TestRaisingMaxActiveAdmitsTheWaitingAgentsAtOnce(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneSlot)
+	f := freeRunning(t, oneSlot)
 	_, a1 := f.waitingAgent("first", nil)
 	s2, _, _ := f.startedAgent("second", nil)
 	f.do(s2, fake.Command{Cmd: fake.CmdTurnStart}) // the second holds the only slot
@@ -105,7 +105,7 @@ func TestRaisingMaxActiveAdmitsTheWaitingAgentsAtOnce(t *testing.T) {
 // start parks one again.
 func TestLoweringMaxLiveParksNothingAndNewStartsWait(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, "concurrency: {max_active: 1, max_live: 3, urgent: {max_active: 0}}\nagents: {nudges: 2}\n")
+	f := freeRunning(t, "concurrency: {max_active: 1, max_live: 3, urgent: {max_active: 0}}\nagents: {nudges: 2}\n")
 	var live []ident.Principal
 	for _, title := range []string{"first", "second", "third"} {
 		_, p := f.waitingAgent(title, nil)

@@ -45,7 +45,10 @@ func TestAStartHoldsTheFenceAReloadWaitsOn(t *testing.T) {
 // the one it starts on. A ticket that named its harness keeps it.
 func TestAStartResolvesABlankHarnessAgainstTheDefaultInForce(t *testing.T) {
 	t.Parallel()
-	f := newFixtureFor(t, "harnesses: {claude-code: {model: current}, pi: {}}\n", []string{"claude-code", "pi"})
+	f := newFixtureOf(t, &fixtureSpec{
+		config: "harnesses: {claude-code: {model: current}, pi: {}}\n", names: []string{"claude-code", "pi"},
+		creds: control.AgentTokens{}, stepped: true,
+	})
 	blank := f.usersBlockedTicket()
 	named := f.usersBlockedTicketWith(func(nt *tickets.NewTicket) { nt.Agent.Harness = "claude-code" })
 	require.NoError(t, f.limits.SetDefault(f.ctx(), ident.UserPrincipal(), "pi"))

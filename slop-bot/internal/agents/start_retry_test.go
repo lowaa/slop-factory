@@ -39,14 +39,6 @@ func (f *fixture) timingOut(n int32) <-chan struct{} {
 // entered, and waits for it to fail.
 func (f *fixture) timesOut(entered <-chan struct{}, ticket ident.TicketID) {
 	f.t.Helper()
-	f.timeOut(entered, ticket)
-	f.mgr.WaitStarts()
-}
-
-// timeOut is timesOut without waiting for the start to settle, for a
-// failure that may start the ticket again at once.
-func (f *fixture) timeOut(entered <-chan struct{}, ticket ident.TicketID) {
-	f.t.Helper()
 	select {
 	case <-entered:
 	case <-f.ctx().Done():
@@ -54,13 +46,14 @@ func (f *fixture) timeOut(entered <-chan struct{}, ticket ident.TicketID) {
 	}
 	f.clock.Advance(agents.DefaultStartTimeout)
 	f.await(agents.EventSpawnFailed, func(e *state.Event) bool { return e.Ticket == ticket })
+	f.mgr.WaitStarts()
 }
 
 // waitsOut checks no start of ticket begins before its wait is over,
 // across a pass of the scheduler.
 func (f *fixture) waitsOut(entered <-chan struct{}, ticket ident.TicketID) {
 	f.t.Helper()
-	require.NoError(f.t, f.mgr.SchedulerPass(f.ctx()))
+	f.pass()
 	// A start the pass began holds its place from then on.
 	require.False(f.t, f.mgr.IsStarting(ticket), "started again before its wait was over")
 	assert.Empty(f.t, entered)
@@ -76,9 +69,10 @@ func (f *fixture) startTimeouts(ticket ident.TicketID) *state.StartTimeout {
 
 func TestAStartThatTimesOutIsTriedAgainThenParked(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, "")
+	f := newSteppedFixture(t, "")
 	entered := f.timingOut(agents.MaxStartTimeouts)
 	tk := f.file("t", nil)
+	f.pass()
 	for try := 1; try < agents.MaxStartTimeouts; try++ {
 		f.timesOut(entered, tk.ID)
 		now := f.ticket(tk.ID)
@@ -93,6 +87,7 @@ func TestAStartThatTimesOutIsTriedAgainThenParked(t *testing.T) {
 			f.waitsOut(entered, tk.ID)
 		}
 		f.clock.Advance(agents.StartRetryFirst << (try - 1))
+		f.pass()
 	}
 	f.timesOut(entered, tk.ID)
 	told := f.await(agents.EventMisconfigure, func(e *state.Event) bool { return e.Ticket == tk.ID })
@@ -101,7 +96,7 @@ func TestAStartThatTimesOutIsTriedAgainThenParked(t *testing.T) {
 	assert.Equal(t, 1, f.count(ofType("", agents.EventMisconfigure)))
 
 	f.setStatus(tk.ID, tickets.StatusPreparing)
-	f.mgr.Kick()
+	f.pass()
 	f.await(agents.EventSpawned, func(e *state.Event) bool { return e.Ticket == tk.ID })
 	f.user(f.session())
 	f.mgr.WaitStarts()
@@ -164,19 +159,21 @@ func TestATicketTheUserChangesAfterATimeoutCountsAfresh(t *testing.T) {
 // the outage is still the last try, not the first of a fresh run.
 func TestATimedOutStartThatCantBeParkedKeepsItsCount(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, "")
+	f := newSteppedFixture(t, "")
 	entered := f.timingOut(agents.MaxStartTimeouts + 1)
 	tk := f.file("t", nil)
+	f.pass()
 	for try := 1; try < agents.MaxStartTimeouts; try++ {
 		f.timesOut(entered, tk.ID)
 		f.clock.Advance(f.startTimeouts(tk.ID).RetryAt.Sub(f.clock.Now()))
+		f.pass()
 	}
-	// Its claim kept through the outage, the next start may come at once.
 	failed, heal := f.racing.updatesAway(tk.ID)
-	f.timeOut(entered, tk.ID)
+	f.timesOut(entered, tk.ID)
 	<-failed
 	assert.Equal(t, tickets.StatusPreparing, f.ticket(tk.ID).Status, "not parked in the outage")
 	heal()
+	f.pass()
 	f.timesOut(entered, tk.ID)
 	f.await(agents.EventMisconfigure, func(e *state.Event) bool { return e.Ticket == tk.ID })
 	assert.Equal(t, tickets.StatusMisconfigured, f.ticket(tk.ID).Status)

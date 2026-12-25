@@ -169,7 +169,7 @@ func TestARestartWithAFullPoolStartsNothingUntilASlotFrees(t *testing.T) {
 	for pool, urgent := range map[state.Pool]bool{state.PoolNormal: false, state.PoolUrgent: true} {
 		t.Run(string(pool), func(t *testing.T) {
 			t.Parallel()
-			f := newFixture(t, twoSlotsEach)
+			f := freeRunning(t, twoSlotsEach)
 			inPool := func(nt *tickets.NewTicket) { nt.Urgent = urgent }
 			_, a1 := f.waitingAgent("first", inPool)
 			_, a2 := f.waitingAgent("second", inPool)
@@ -203,7 +203,7 @@ func TestARestartWithAFullPoolStartsNothingUntilASlotFrees(t *testing.T) {
 // the pool drains to the limit before anything new starts.
 func TestARestartOverTheLimitDrainsAndStopsNobody(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, twoSlotsEach)
+	f := freeRunning(t, twoSlotsEach)
 	_, a1 := f.waitingAgent("first", nil)
 	_, a2 := f.waitingAgent("second", nil)
 	var third *tickets.Ticket

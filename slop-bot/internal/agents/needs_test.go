@@ -73,10 +73,10 @@ func TestAHostStartsWhatItProvidesFor(t *testing.T) {
 // stays last, whatever it needs.
 func TestTicketsThatNeedThisHostStartFirst(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, "host: {name: den, provides: [gpu]}\nconcurrency: {max_active: 1, max_live: 12}\n")
+	f := newSteppedFixture(t, "host: {name: den, provides: [gpu]}\nconcurrency: {max_active: 1, max_live: 12}\n")
 	first, _, p := f.startedAgent("in the slot", nil)
 	f.await(agents.EventSpawned, heldFor(p.Ticket))
-	f.do(first, fake.Command{Cmd: fake.CmdTurnStart})
+	f.turnBegun(first, p)
 
 	backgroundGPU := f.file("background gpu", func(nt *tickets.NewTicket) { nt.Background, nt.Needs = true, []string{"gpu"} })
 	backgroundPlain := f.file("background", background)
@@ -86,8 +86,13 @@ func TestTicketsThatNeedThisHostStartFirst(t *testing.T) {
 	pinned := f.file("pinned", needing("host:den"))
 	f.file("unmet", needing("tpu"))
 	urgent := f.file("urgent", func(nt *tickets.NewTicket) { nt.Urgent = true })
+	// One pass sees them all. Filed under a scheduler running by itself, a
+	// slot could free part way through a pass, which then gives it to a
+	// ticket behind the ones it has refused.
+	f.pass()
 	require.Equal(t, urgent.ID, f.await(agents.EventSpawned, nil).Ticket, "urgent work has its own pool, whatever waits for this one")
 	f.user(f.session())
+	f.startsOver()
 
 	var got []ident.TicketID
 	s, by := first, p
@@ -95,11 +100,14 @@ func TestTicketsThatNeedThisHostStartFirst(t *testing.T) {
 		// Asking frees the slot for the next.
 		f.ask(by)
 		f.do(s, fake.Command{Cmd: fake.CmdTurnEnd})
+		f.await(agents.EventState, func(e *state.Event) bool { return e.Agent == by.Agent && toState(state.StateWaitingUser)(e) })
+		f.pass()
 		ev := f.await(agents.EventSpawned, nil)
 		got = append(got, ev.Ticket)
 		s, by = f.session(), ident.AgentPrincipal(ev.Agent, ev.Ticket)
 		f.user(s)
-		f.do(s, fake.Command{Cmd: fake.CmdTurnStart})
+		f.startsOver()
+		f.turnBegun(s, by)
 	}
 	assert.Equal(t, []ident.TicketID{gpu.ID, pinned.ID, plain.ID, plain2.ID, backgroundGPU.ID, backgroundPlain.ID}, got)
 }

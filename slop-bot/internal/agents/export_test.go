@@ -3,6 +3,7 @@ package agents
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/lowaa/slop-factory/harness"
@@ -79,11 +80,13 @@ func (m *Manager) DeliverPending(ctx context.Context, id ident.AgentID) bool {
 
 // Handled waits until agent id has handled every event it was given before
 // the call, as its record has them: what a test reads of state.db after
-// seeing an effect can lag the event that records it. It reports false for
-// no agent.
+// seeing an effect can lag the event that records it. That includes what its
+// harness said, which is logged before the agent's machine is given it. It
+// reports false for no agent.
 func (m *Manager) Handled(ctx context.Context, id ident.AgentID) bool {
 	a, ok := m.agentOf(id)
 	if ok {
+		_ = a.inPump.wait(ctx)
 		a.handled(ctx)
 	}
 	return ok
@@ -211,9 +214,84 @@ func (m *Manager) WaitStart(ctx context.Context, ticket ident.TicketID) error {
 // SlotSchedulerStopped reports whether the slotScheduler refuses requests.
 func (m *Manager) SlotSchedulerStopped() bool { return !m.slots.do(func(*pool) {}) }
 
+// StepScheduler has the scheduler make a pass only when the func it returns
+// asks for one, and waits for it to end: kicks, timers and ticket events
+// wait for the next. Set it before Start.
+func (m *Manager) StepScheduler() (pass func(context.Context) error) {
+	steps := make(chan chan struct{})
+	m.runLoop = func(l *schedulerLoop) { l.step(steps) }
+	return func(ctx context.Context) error {
+		done := make(chan struct{})
+		select {
+		case steps <- done:
+		case <-m.done:
+			return errors.New("the scheduler has stopped")
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		return waitCtx(ctx, done)
+	}
+}
+
+// step is run, but for when a pass comes. A pass takes everything that is
+// due, in run's own steps, and evaluates once.
+func (l *schedulerLoop) step(steps <-chan chan struct{}) {
+	m, ctx := l.m, l.m.base
+	var waiting []tickets.TicketEvent
+	for {
+		select {
+		case <-m.stop:
+			return
+		case ev, ok := <-l.feed:
+			if !ok {
+				l.feed = nil
+				continue
+			}
+			waiting = append(waiting, ev)
+		case done := <-steps:
+			l.due(ctx, waiting)
+			waiting = nil
+			m.evaluate(ctx)
+			close(done)
+		}
+	}
+}
+
+// due handles the kick, the timers that have fired and the ticket events
+// waiting for a pass.
+func (l *schedulerLoop) due(ctx context.Context, waiting []tickets.TicketEvent) {
+	m := l.m
+	select {
+	case <-m.kick:
+	default:
+	}
+	select {
+	case <-m.wake:
+		m.wake = nil
+	default:
+	}
+	select {
+	case <-l.syncs.retry:
+		l.retrySyncs(ctx)
+	default:
+	}
+	select {
+	case <-l.reconcile.C():
+		m.reconcile(ctx, l.syncs)
+	default:
+	}
+	for _, ev := range waiting {
+		l.take(ctx, ev)
+	}
+	if len(waiting) > 0 {
+		m.syncPending(ctx, l.syncs)
+	}
+}
+
 // SchedulerPass waits for a pass of the scheduler begun since the call to
 // end. The kick channel holds one: that a third fits means the second was
-// read, so the pass the first began is over.
+// read, so the pass the first began is over. A stepped scheduler doesn't
+// read kicks: use StepScheduler's func.
 func (m *Manager) SchedulerPass(ctx context.Context) error {
 	for range 3 {
 		select {

@@ -25,6 +25,7 @@ const holder = "pid 1 on /dev/pts/9"
 func (f *fixture) working(title string) (*fake.Session, *state.Agent) {
 	f.t.Helper()
 	tk := f.file(title, nil)
+	f.passIfStepped()
 	s := f.session()
 	f.kickedOff(s, tk.ID)
 	f.do(s, fake.Command{Cmd: fake.CmdTurnStart})

@@ -32,11 +32,11 @@ func (f *fixture) overfullNotices() (out []string) {
 // told again.
 func TestAPoolOverItsLimitIsToldOnce(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, "concurrency: {max_active: 2, max_live: 6, urgent: {max_active: 0}}\nagents: {nudges: 2, stall_after: 0s}\n")
+	f := newSteppedFixture(t, "concurrency: {max_active: 2, max_live: 6, urgent: {max_active: 0}}\nagents: {nudges: 2, stall_after: 0s}\n")
 	s1, _, a1 := f.startedAgent("first", nil)
-	s2, _, _ := f.startedAgent("second", nil)
-	f.do(s1, fake.Command{Cmd: fake.CmdTurnStart})
-	f.do(s2, fake.Command{Cmd: fake.CmdTurnStart})
+	s2, _, a2 := f.startedAgent("second", nil)
+	f.turnBegun(s1, a1)
+	f.turnBegun(s2, a2)
 	f.setLimits(map[string]int{config.KeyMaxActive: 1})
 
 	f.pass()

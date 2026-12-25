@@ -253,7 +253,7 @@ func TestAStartsHungResumeIsTheAgentsToStopNotTheStarts(t *testing.T) {
 // the agent's: the start that asked for it returned with the drain.
 func TestAStartThatOutlivesTheDrainIsStoppedNotAdopted(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, "")
+	f := freeRunning(t, "")
 	f.waitingAgent("t", nil)
 	require.NoError(t, f.mgr.Stop(f.ctx()))
 	entered, release := make(chan struct{}), make(chan struct{})
@@ -313,7 +313,7 @@ func TestASweepsHungResumeIsReportedAndExitedWaitsForIt(t *testing.T) {
 // keep the ticket from ever getting an agent.
 func TestASpawnTurnedAwayByTheFenceLeavesNoLiveAgent(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, "")
+	f := freeRunning(t, "")
 	entered, release := make(chan struct{}), make(chan struct{})
 	f.hooks.set(func(h *harnessHooks) {
 		h.ignoresCancel = true
@@ -427,7 +427,7 @@ func TestARestartResumesAFencedStartWhoseHarnessWouldntStop(t *testing.T) {
 // in the slot queue for the next start.
 func TestATellDuringTheDrainWaitsForTheNextStart(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, "")
+	f := freeRunning(t, "")
 	s, tk, agent := f.openAndStarted("t")
 	f.turn(s, func() { f.ask(agent) })
 	f.await(agents.EventState, toState(state.StateWaitingUser))

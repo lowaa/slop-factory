@@ -220,6 +220,10 @@ type Manager struct {
 	// an abandoned review round and before arming its reviewer.
 	afterReviewReopen func()
 
+	// runLoop, set by tests, runs the scheduler's loop in place of
+	// schedulerLoop.run, for passes that come only when the test asks.
+	runLoop func(*schedulerLoop)
+
 	// host is the host's state in force, nil until Start loads it; hostMu
 	// makes a change of it one step with its record (hostservice.go).
 	hostMu sync.Mutex
