@@ -37,7 +37,8 @@ var oldNeed = queue.Need{CPUs: 8, MemGB: 8}
 
 var notePattern = regexp.MustCompile(`(?s)^pid (\d+) in (.*?): (.*)$`)
 
-// record is a run's file. The script needs every field but the last.
+// record is a run's file. The script needs every field but those that may be
+// left out, which it and older gates ignore.
 type record struct {
 	CPUs    float64 `json:"cpus"`
 	MemGB   float64 `json:"mem_gb"`
@@ -46,6 +47,7 @@ type record struct {
 	Note    string  `json:"note"`
 	Seconds float64 `json:"seconds"`
 	Passed  bool    `json:"passed,omitempty"`
+	Hold    string  `json:"hold,omitempty"`
 }
 
 // Ledger is the directory. Now is the clock.
@@ -125,7 +127,7 @@ func (l *Ledger) read(path string) (*queue.Entry, error) {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	e := &queue.Entry{
-		Name: filepath.Base(path), Need: queue.Need{CPUs: r.CPUs, MemGB: r.MemGB}, Running: r.Running,
+		Name: filepath.Base(path), Need: queue.Need{CPUs: r.CPUs, MemGB: r.MemGB}, Hold: r.Hold, Running: r.Running,
 		Since: fromSeconds(r.Since), Length: time.Duration(r.Seconds * float64(time.Second)),
 		Passed: r.Passed, Note: r.Note,
 	}
@@ -161,6 +163,7 @@ func (l *Ledger) oldRuns() ([]*queue.Entry, error) {
 // Request is what a run asks for when it joins the line.
 type Request struct {
 	Need    queue.Need
+	Hold    string        // "" where it needs no name
 	Length  time.Duration // 0 where it isn't known
 	Urgent  bool
 	Dir     string
@@ -179,7 +182,7 @@ type Place struct {
 func (l *Ledger) Join(q *Request) (*Place, error) {
 	command := []rune(q.Command)
 	p := &Place{ledger: l, record: record{
-		CPUs: q.Need.CPUs, MemGB: q.Need.MemGB, Seconds: q.Length.Seconds(),
+		CPUs: q.Need.CPUs, MemGB: q.Need.MemGB, Hold: q.Hold, Seconds: q.Length.Seconds(),
 		Note: fmt.Sprintf("pid %d in %s: %s", os.Getpid(), q.Dir, string(command[:min(noteLen, len(command))])),
 	}}
 	first := 1

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/lowaa/go-server-kit/clock"
+	"github.com/lowaa/go-server-kit/fsx"
 	"github.com/lowaa/slop-factory/harness/transcript"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -65,19 +66,7 @@ func (a *Archive) Keep(ctx context.Context, agent ident.AgentID, ticket ident.Ti
 		return err
 	}
 	path := filepath.Join(a.opts.Dir, string(agent)+".jsonl")
-	// Written aside, then renamed: a reader never sees half a transcript.
-	tmp, err := os.CreateTemp(a.opts.Dir, "."+string(agent)+"-*")
-	if err != nil {
-		return fmt.Errorf("transcript: %w", err)
-	}
-	_, werr := tmp.Write(buf.Bytes())
-	cerr := tmp.Close()
-	if err := errors.Join(werr, cerr); err != nil {
-		_ = os.Remove(tmp.Name())
-		return fmt.Errorf("transcript: writing %s: %w", path, err)
-	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
-		_ = os.Remove(tmp.Name())
+	if err := fsx.WriteFileAtomic(path, buf.Bytes(), 0o600); err != nil {
 		return fmt.Errorf("transcript: %w", err)
 	}
 	until := keptForGood

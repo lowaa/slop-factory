@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/lowaa/slop-factory/slop-review/internal/clirun"
 )
 
 // PrepareIsolatedHome builds a CODEX_HOME at dir holding the user's login
@@ -41,7 +43,7 @@ func PrepareIsolatedHome(dir string) (string, error) {
 	// Compared by where each path really lands: were they the same
 	// directory, linkIfPresent would delete the real auth.json to put a
 	// symlink to itself in its place.
-	if canonical(abs) == canonical(source) {
+	if clirun.Resolve(abs) == clirun.Resolve(source) {
 		return "", fmt.Errorf("codexcli: the isolated home would be the real one (%s)", source)
 	}
 	if err := os.MkdirAll(abs, 0o700); err != nil {
@@ -60,22 +62,10 @@ func PrepareIsolatedHome(dir string) (string, error) {
 	return abs, nil
 }
 
-// canonical resolves path to an absolute, symlink-free form, as far as it
-// exists; a path that doesn't exist yet can't alias anything.
-func canonical(path string) string {
-	if abs, err := filepath.Abs(path); err == nil {
-		path = abs
-	}
-	if real, err := filepath.EvalSymlinks(path); err == nil {
-		return real
-	}
-	return filepath.Clean(path)
-}
-
 // linkIfPresent points dst at src. A missing src is not an error: a login
 // by environment variable has no auth.json.
 func linkIfPresent(src, dst string) error {
-	if _, err := os.Stat(src); err != nil {
+	if _, err := os.Stat(src); err != nil { // #nosec G703 -- src is the user's own CODEX_HOME auth file linked into an isolated home
 		if os.IsNotExist(err) {
 			return nil
 		}

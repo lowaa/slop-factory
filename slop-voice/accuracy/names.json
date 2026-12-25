@@ -1,0 +1,814 @@
+{
+ "australian-145.wav": {
+  "names": [
+   "Vilas"
+  ]
+ },
+ "australian-730.wav": {
+  "names": [
+   "Devon",
+   "Cornwall"
+  ]
+ },
+ "australian-1590.wav": {
+  "names": [
+   "Germany",
+   "Bavaria"
+  ]
+ },
+ "australian-2243.wav": {
+  "names": [
+   "Martha Stewart"
+  ]
+ },
+ "australian-2928.wav": {
+  "names": [
+   "Talia",
+   "An'Desha"
+  ]
+ },
+ "australian-3067.wav": {
+  "names": [
+   "Tom"
+  ]
+ },
+ "australian-3708.wav": {
+  "names": [
+   "Nikola"
+  ]
+ },
+ "australian-4048.wav": {
+  "names": [
+   "Antonio",
+   "Portugal",
+   "Doha"
+  ]
+ },
+ "australian-4417.wav": {
+  "names": [
+   "Carolina's"
+  ]
+ },
+ "australian-4570.wav": {
+  "names": [
+   "Jordan",
+   "Hussein"
+  ]
+ },
+ "australian-4911.wav": {
+  "names": [
+   "Littleham",
+   "Exmouth"
+  ]
+ },
+ "australian-5791.wav": {
+  "names": [
+   "Fleming"
+  ]
+ },
+ "australian-5895.wav": {
+  "terms": [
+   "In Puris Naturalibus"
+  ]
+ },
+ "australian-6549.wav": {
+  "names": [
+   "Rudenko",
+   "Paul Broca's"
+  ]
+ },
+ "australian-6550.wav": {
+  "names": [
+   "Gus"
+  ]
+ },
+ "australian-train167.wav": {
+  "names": [
+   "Kyle's",
+   "Terry Berg",
+   "Jade",
+   "Kyle"
+  ]
+ },
+ "australian-train310.wav": {
+  "names": [
+   "Surat Thani"
+  ]
+ },
+ "australian-train324.wav": {
+  "names": [
+   "Herodotus",
+   "Dorian",
+   "Caria"
+  ]
+ },
+ "australian-train4197.wav": {
+  "names": [
+   "Lolland",
+   "Vordingborg"
+  ]
+ },
+ "australian-train4234.wav": {
+  "names": [
+   "Philipp Kohlschreiber"
+  ]
+ },
+ "australian-train4306.wav": {
+  "names": [
+   "Saladin's"
+  ]
+ },
+ "australian-train4323.wav": {
+  "names": [
+   "Soar",
+   "Leicestershire"
+  ]
+ },
+ "australian-train4447.wav": {
+  "names": [
+   "Tom"
+  ]
+ },
+ "australian-train4462.wav": {
+  "names": [
+   "Vishal",
+   "Khanna"
+  ]
+ },
+ "australian-train4526.wav": {
+  "names": [
+   "Wilbert Harrison"
+  ]
+ },
+ "australian-train8993.wav": {
+  "names": [
+   "Arq"
+  ]
+ },
+ "australian-train9052.wav": {
+  "names": [
+   "Werribee",
+   "Williamstown"
+  ]
+ },
+ "australian-train9202.wav": {
+  "names": [
+   "Genoese"
+  ]
+ },
+ "australian-train9239.wav": {
+  "names": [
+   "Foscolo",
+   "Zakynthos",
+   "Ionian"
+  ]
+ },
+ "australian-train13187.wav": {
+  "names": [
+   "Cuddy"
+  ]
+ },
+ "australian-train13204.wav": {
+  "names": [
+   "Tiger's"
+  ]
+ },
+ "australian-train13228.wav": {
+  "names": [
+   "Timms"
+  ]
+ },
+ "australian-train13362.wav": {
+  "names": [
+   "Freshfields Bruckhaus Deringer",
+   "in 't Veld"
+  ]
+ },
+ "australian-train13393.wav": {
+  "names": [
+   "Kisschasy"
+  ]
+ },
+ "australian-train17507.wav": {
+  "names": [
+   "Desmares"
+  ]
+ },
+ "australian-train17558.wav": {
+  "names": [
+   "India"
+  ],
+  "terms": [
+   "Sibynophis sagittarius"
+  ]
+ },
+ "australian-train17578.wav": {
+  "names": [
+   "Mabel Camroux Morris"
+  ]
+ },
+ "australian-train17602.wav": {
+  "names": [
+   "Pope"
+  ]
+ },
+ "australian-train17635.wav": {
+  "names": [
+   "Notre Dame"
+  ]
+ },
+ "australian-train17691.wav": {
+  "terms": [
+   "mazurek"
+  ]
+ },
+ "australian-train17704.wav": {
+  "names": [
+   "Price"
+  ]
+ },
+ "australian-train21628.wav": {
+  "names": [
+   "Cataractes",
+   "Gervais"
+  ]
+ },
+ "australian-train21717.wav": {
+  "terms": [
+   "hazzan"
+  ]
+ },
+ "australian-train21777.wav": {
+  "names": [
+   "Canadien"
+  ]
+ },
+ "australian-train25667.wav": {
+  "names": [
+   "Shelbys",
+   "Shelby"
+  ]
+ },
+ "australian-train25669.wav": {
+  "names": [
+   "Stacey Solomon",
+   "Martine McCutcheon",
+   "Lisa Riley"
+  ]
+ },
+ "australian-train25678.wav": {
+  "names": [
+   "Aeroplan",
+   "Canada"
+  ]
+ },
+ "australian-train25685.wav": {
+  "names": [
+   "Cummings",
+   "Bachman"
+  ]
+ },
+ "australian-train25760.wav": {
+  "names": [
+   "Elfman",
+   "Scientology"
+  ]
+ },
+ "australian-train25761.wav": {
+  "names": [
+   "Thomas'"
+  ]
+ },
+ "australian-train25766.wav": {
+  "names": [
+   "Barber",
+   "Mecklenburg"
+  ]
+ },
+ "australian-train30235.wav": {
+  "names": [
+   "Dodge"
+  ]
+ },
+ "australian-train30291.wav": {
+  "names": [
+   "Stetten",
+   "Palatinate",
+   "Bavaria"
+  ]
+ },
+ "australian-train30336.wav": {
+  "names": [
+   "Calliope"
+  ]
+ },
+ "australian-train30338.wav": {
+  "terms": [
+   "iotacism"
+  ]
+ },
+ "australian-train30343.wav": {
+  "names": [
+   "Moyo",
+   "Mbale"
+  ]
+ },
+ "australian-train30356.wav": {
+  "names": [
+   "Xtreem"
+  ]
+ },
+ "australian-train34095.wav": {
+  "terms": [
+   "botifarras"
+  ]
+ },
+ "australian-train34149.wav": {
+  "names": [
+   "Dorsey's",
+   "Storms"
+  ]
+ },
+ "australian-train34230.wav": {
+  "names": [
+   "Shostka",
+   "Raion"
+  ]
+ },
+ "australian-train34238.wav": {
+  "names": [
+   "Mahableshwar",
+   "Ghats"
+  ]
+ },
+ "australian-train39031.wav": {
+  "names": [
+   "Kykuit"
+  ]
+ },
+ "australian-train39111.wav": {
+  "names": [
+   "Connellsville"
+  ]
+ },
+ "australian-train39142.wav": {
+  "names": [
+   "Exeter",
+   "Bath"
+  ]
+ },
+ "australian-train39191.wav": {
+  "names": [
+   "Crimean Khanate",
+   "Nogai"
+  ]
+ },
+ "australian-train44273.wav": {
+  "names": [
+   "Max"
+  ]
+ },
+ "australian-train44295.wav": {
+  "names": [
+   "Stephen King's"
+  ]
+ },
+ "australian-train44410.wav": {
+  "names": [
+   "Orli Shaham",
+   "Gil Shaham"
+  ]
+ },
+ "australian-train48398.wav": {
+  "names": [
+   "Marker"
+  ]
+ },
+ "australian-train48414.wav": {
+  "names": [
+   "WorldCom"
+  ]
+ },
+ "australian-train52227.wav": {
+  "names": [
+   "Springettsbury",
+   "Pennsylvania"
+  ]
+ },
+ "australian-train52396.wav": {
+  "names": [
+   "Zola"
+  ]
+ },
+ "australian-train52407.wav": {
+  "names": [
+   "New York"
+  ]
+ },
+ "australian-train52430.wav": {
+  "names": [
+   "Tagalog",
+   "Cebuano"
+  ]
+ },
+ "australian-train52441.wav": {
+  "terms": [
+   "concolor"
+  ]
+ },
+ "australian-train52445.wav": {
+  "names": [
+   "Kuwait"
+  ]
+ },
+ "australian-train57132.wav": {
+  "names": [
+   "United States"
+  ]
+ },
+ "australian-train57178.wav": {
+  "names": [
+   "Alan de St Clair"
+  ]
+ },
+ "australian-train57185.wav": {
+  "names": [
+   "Tarver"
+  ]
+ },
+ "australian-train61788.wav": {
+  "names": [
+   "Lee",
+   "New Hampshire",
+   "Durham"
+  ]
+ },
+ "australian-train61791.wav": {
+  "names": [
+   "Restland",
+   "East Hanover",
+   "New Jersey"
+  ]
+ },
+ "australian-train61803.wav": {
+  "terms": [
+   "Eik"
+  ]
+ },
+ "australian-train61870.wav": {
+  "names": [
+   "Constance",
+   "Badgermum"
+  ]
+ },
+ "australian-train61983.wav": {
+  "names": [
+   "Liverpool"
+  ]
+ },
+ "australian-train65950.wav": {
+  "names": [
+   "Sydney"
+  ]
+ },
+ "australian-train65988.wav": {
+  "names": [
+   "Hortense's"
+  ]
+ },
+ "australian-train66041.wav": {
+  "names": [
+   "Quebec",
+   "Favreau's"
+  ]
+ },
+ "australian-train66089.wav": {
+  "names": [
+   "Yamato",
+   "Toyotomi Hideyoshi"
+  ]
+ },
+ "australian-train70149.wav": {
+  "names": [
+   "London"
+  ]
+ },
+ "australian-train70153.wav": {
+  "names": [
+   "Sloss"
+  ]
+ },
+ "australian-train70277.wav": {
+  "names": [
+   "Michael"
+  ]
+ },
+ "australian-train70288.wav": {
+  "names": [
+   "Detroit",
+   "United States"
+  ]
+ },
+ "australian-train75300.wav": {
+  "names": [
+   "Bolton",
+   "Premiership"
+  ]
+ },
+ "australian-train75480.wav": {
+  "names": [
+   "Joshua",
+   "Joseph"
+  ]
+ },
+ "australian-train79508.wav": {
+  "names": [
+   "Hollywood"
+  ]
+ },
+ "australian-train79629.wav": {
+  "names": [
+   "Bayou"
+  ]
+ },
+ "australian-train79791.wav": {
+  "names": [
+   "Lehre"
+  ]
+ },
+ "australian-train84540.wav": {
+  "names": [
+   "Sting"
+  ]
+ },
+ "australian-train84546.wav": {
+  "names": [
+   "Galena",
+   "Wasburne",
+   "Charles S. Hempstead"
+  ]
+ },
+ "australian-train88419.wav": {
+  "names": [
+   "China"
+  ]
+ },
+ "australian-train88456.wav": {
+  "names": [
+   "Parika"
+  ]
+ },
+ "australian-train88483.wav": {
+  "names": [
+   "Thomas Warren Judge",
+   "Patrick Lane Judge"
+  ]
+ },
+ "australian-train88678.wav": {
+  "names": [
+   "Saulsbury",
+   "Delaware"
+  ]
+ },
+ "australian-train93060.wav": {
+  "names": [
+   "James",
+   "Kerr",
+   "Hancock"
+  ]
+ },
+ "australian-train93084.wav": {
+  "names": [
+   "John McGraw",
+   "Snodgrass"
+  ]
+ },
+ "australian-train93139.wav": {
+  "names": [
+   "Tadayoshi",
+   "Shimazu"
+  ]
+ },
+ "australian-train93154.wav": {
+  "names": [
+   "Isaac's"
+  ]
+ },
+ "australian-train97328.wav": {
+  "names": [
+   "Mary"
+  ]
+ },
+ "australian-train97438.wav": {
+  "names": [
+   "Vestre Aker"
+  ]
+ },
+ "australian-train97628.wav": {
+  "names": [
+   "Van Nistelrooy",
+   "Nilis"
+  ]
+ },
+ "australian-train97678.wav": {
+  "names": [
+   "Turin",
+   "Italy"
+  ]
+ },
+ "australian-train101429.wav": {
+  "names": [
+   "Thomas Aquinas"
+  ]
+ },
+ "australian-train101444.wav": {
+  "names": [
+   "Lulu",
+   "Changchunans"
+  ]
+ },
+ "australian-train101664.wav": {
+  "names": [
+   "Egypt"
+  ]
+ },
+ "australian-train101738.wav": {
+  "names": [
+   "Knebworth",
+   "Hertfordshire"
+  ]
+ },
+ "australian-train105987.wav": {
+  "names": [
+   "Walter H. Moeller"
+  ]
+ },
+ "australian-train106037.wav": {
+  "names": [
+   "San Bernardino"
+  ]
+ },
+ "australian-train106224.wav": {
+  "names": [
+   "Nina",
+   "Binny"
+  ]
+ },
+ "australian-train106264.wav": {
+  "names": [
+   "Ivan Capelli",
+   "Thierry Boutsen",
+   "Benetton's"
+  ]
+ },
+ "australian-train106322.wav": {
+  "names": [
+   "Exton",
+   "West Chester"
+  ]
+ },
+ "australian-train109980.wav": {
+  "names": [
+   "Mouila"
+  ]
+ },
+ "australian-train110131.wav": {
+  "names": [
+   "Germany"
+  ]
+ },
+ "australian-train110290.wav": {
+  "names": [
+   "Michelle"
+  ]
+ },
+ "australian-train110478.wav": {
+  "names": [
+   "William Dickinson"
+  ]
+ },
+ "australian-train110557.wav": {
+  "names": [
+   "Lamma",
+   "Tathong"
+  ]
+ },
+ "australian-train114295.wav": {
+  "names": [
+   "Boston"
+  ]
+ },
+ "australian-train114335.wav": {
+  "names": [
+   "Lovesexy"
+  ]
+ },
+ "australian-train114680.wav": {
+  "names": [
+   "C. J. Benson"
+  ]
+ },
+ "australian-train114716.wav": {
+  "names": [
+   "Chevrolet"
+  ]
+ },
+ "australian-train119087.wav": {
+  "names": [
+   "England"
+  ]
+ },
+ "australian-train119099.wav": {
+  "names": [
+   "Milwaukee's"
+  ]
+ },
+ "australian-train119194.wav": {
+  "names": [
+   "Ozawa"
+  ]
+ },
+ "australian-train119217.wav": {
+  "names": [
+   "Orrell's"
+  ]
+ },
+ "australian-train119335.wav": {
+  "names": [
+   "Met's",
+   "Les Troyens"
+  ]
+ },
+ "australian-train123233.wav": {
+  "names": [
+   "K-jetronic"
+  ]
+ },
+ "australian-train123273.wav": {
+  "names": [
+   "Wrarth"
+  ]
+ },
+ "australian-train123313.wav": {
+  "terms": [
+   "swarmandal"
+  ]
+ },
+ "australian-train123326.wav": {
+  "names": [
+   "George Andrew Reisner",
+   "Mary Elizabeth Mason"
+  ]
+ },
+ "australian-train123356.wav": {
+  "names": [
+   "Louisa Ulrika"
+  ]
+ },
+ "australian-train123391.wav": {
+  "terms": [
+   "fianchetto"
+  ]
+ },
+ "australian-train123405.wav": {
+  "names": [
+   "Birmingham"
+  ]
+ },
+ "australian-train127551.wav": {
+  "names": [
+   "Martin",
+   "Reich",
+   "Hitler"
+  ]
+ },
+ "australian-train127589.wav": {
+  "names": [
+   "Bolivia"
+  ]
+ },
+ "australian-train127732.wav": {
+  "names": [
+   "Meister Eder"
+  ]
+ },
+ "australian-train127800.wav": {
+  "names": [
+   "Katy Palfrey",
+   "Babson"
+  ]
+ },
+ "australian-train127803.wav": {
+  "names": [
+   "Malay",
+   "Bahasa Melayu",
+   "Kristang"
+  ]
+ },
+ "australian-train127845.wav": {
+  "names": [
+   "Ronaldsway",
+   "Ballasalla"
+  ]
+ }
+}

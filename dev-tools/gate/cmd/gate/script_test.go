@@ -12,7 +12,8 @@ import (
 )
 
 // The Python script this tool replaces shares its ledger and log while both
-// are in use. It isn't in this repo: GATE_SCRIPT says where it is.
+// are in use. It isn't in this repo: GATE_SCRIPT says where it is. An older
+// build of gate will do too.
 func script(t *testing.T) string {
 	t.Helper()
 	path := os.Getenv("GATE_SCRIPT")
@@ -50,6 +51,25 @@ func TestTheScriptWaitsForGate(t *testing.T) {
 	assert.Zero(t, ours.finish())
 	theirs.started()
 	assert.Zero(t, theirs.finish())
+}
+
+func TestTheScriptSharesTheLedgerWithAName(t *testing.T) {
+	t.Parallel()
+	path, b := script(t), newBench(t)
+	holder := b.job("--cpus", "4", "--hold", "gpu")
+	holder.started()
+	theirs := b.scriptJob(path, "--cpus", "4")
+	theirs.started()
+	waiting := b.job("--cpus", "2", "--hold", "gpu")
+	waiting.refused()
+	big := b.scriptJob(path, "--cpus", "5")
+	big.refused()
+	assert.Zero(t, holder.finish())
+	waiting.started()
+	assert.Zero(t, waiting.finish())
+	assert.Zero(t, theirs.finish())
+	big.started()
+	assert.Zero(t, big.finish())
 }
 
 func TestEachClearsUpAfterTheOther(t *testing.T) {

@@ -187,7 +187,7 @@ func handler(s *service, logger *slog.Logger) http.Handler {
 	if s.admit != nil {
 		admitted = s.admit(mux)
 	}
-	safe := middleware.Recover(checkHost(admitted, s.externalOrigin), logger.Handler(), middleware.WithPanicSites())
+	safe := middleware.Recover(checkHost(admitted, s.externalOrigin), logger.Handler())
 	return middleware.SecurityHeaders(safe, false)
 }
 

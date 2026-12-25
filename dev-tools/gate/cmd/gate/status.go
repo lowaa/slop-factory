@@ -37,6 +37,8 @@ type runJSON struct {
 	Since           time.Time `json:"since"`
 	ExpectedSeconds *float64  `json:"expected_seconds"`
 	needJSON
+	// Hold is the name it has, or waits for.
+	Hold    string `json:"hold,omitempty"`
 	PID     int    `json:"pid"`
 	Dir     string `json:"cwd"`
 	Command string `json:"command"`
@@ -67,7 +69,7 @@ func (g *gate) status(asJSON bool) error {
 		_, _ = fmt.Fprintf(g.app.Out, "no memory limit on runs: %s\n", limit.Reason)
 	}
 	for _, e := range shown {
-		_, _ = fmt.Fprintf(g.app.Out, "  %s %.0fm  %s  %s\n", state(e), g.ledger.Now().Sub(e.Since).Minutes(), e.Need, e.Note)
+		_, _ = fmt.Fprintf(g.app.Out, "  %s %.0fm  %s  %s\n", state(e), g.ledger.Now().Sub(e.Since).Minutes(), share(e), e.Note)
 	}
 	return nil
 }
@@ -87,7 +89,7 @@ func (g *gate) statusJSON(shown []*queue.Entry, used queue.Need) error {
 	s := &statusJSON{Budget: needJSON(g.settings.Rules.Budget), Reserved: needJSON(used), Runs: []runJSON{}, MemLimit: g.limit()}
 	for _, e := range shown {
 		r := runJSON{
-			State: state(e), Urgent: e.Urgent(), Since: e.Since.UTC(), needJSON: needJSON(e.Need),
+			State: state(e), Urgent: e.Urgent(), Since: e.Since.UTC(), needJSON: needJSON(e.Need), Hold: e.Hold,
 			PID: e.PID, Dir: e.Dir, Command: e.Command, Note: e.Note,
 		}
 		if e.Length > 0 {
@@ -100,6 +102,17 @@ func (g *gate) statusJSON(shown []*queue.Entry, used queue.Need) error {
 	enc.SetIndent("", "  ")
 	enc.SetEscapeHTML(false)
 	return enc.Encode(s)
+}
+
+// share is what a run has, or waits for.
+func share(e *queue.Entry) string {
+	switch {
+	case e.Hold == "":
+		return e.Need.String()
+	case e.Running:
+		return fmt.Sprintf("%s, holds %s", e.Need, e.Hold)
+	}
+	return fmt.Sprintf("%s, wants %s", e.Need, e.Hold)
 }
 
 func state(e *queue.Entry) string {

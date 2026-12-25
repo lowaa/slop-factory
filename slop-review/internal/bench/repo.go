@@ -26,7 +26,7 @@ func BuildRepo(sourceRepo string, c *Case, dir string) (string, error) {
 	} else if !os.IsNotExist(err) {
 		return "", fmt.Errorf("bench: check repo dir: %w", err)
 	}
-	if err := os.MkdirAll(repo, 0o755); err != nil {
+	if err := os.MkdirAll(repo, 0o700); err != nil {
 		return "", fmt.Errorf("bench: create repo dir: %w", err)
 	}
 	b := &repoBuilder{source: sourceRepo, repo: repo, scratch: dir}
@@ -73,7 +73,7 @@ func (b *repoBuilder) run(dir, name string, args ...string) {
 	if b.err != nil {
 		return
 	}
-	cmd := exec.Command(name, args...)
+	cmd := exec.Command(name, args...) // #nosec G204 -- runs fixed git commands with benchmark-built arguments
 	cmd.Dir = dir
 	// A fixed identity, and no user or system config: hooks, signing and
 	// templates from the host have no business in a throwaway repo.

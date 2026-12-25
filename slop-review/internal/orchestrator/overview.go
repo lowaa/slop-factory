@@ -105,7 +105,7 @@ func renderOverview(name string, r *review.Review) string {
 func overviewKey(fullScope *gitctx.Scope, intent string, p *persona.Persona) string {
 	h := sha256.New()
 	for _, part := range []string{p.Name, p.Prompt, fullScope.RepoRoot, fullScope.BaseRef, fullScope.Diff(), fullScope.CommitLog, intent, guidance} {
-		fmt.Fprintf(h, "%d:%s", len(part), part)
+		_, _ = fmt.Fprintf(h, "%d:%s", len(part), part)
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }
@@ -124,7 +124,7 @@ func (o *Orchestrator) loadCachedOverview(fullScope *gitctx.Scope, p *persona.Pe
 	if path == "" {
 		return nil
 	}
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- path is inside the configured overview cache directory
 	if err != nil {
 		return nil
 	}
@@ -143,7 +143,7 @@ func (o *Orchestrator) storeOverview(fullScope *gitctx.Scope, p *persona.Persona
 	}
 	data, err := json.Marshal(r)
 	if err == nil {
-		err = os.MkdirAll(filepath.Dir(path), 0o755)
+		err = os.MkdirAll(filepath.Dir(path), 0o700)
 	}
 	if err == nil {
 		// Renamed into place: a concurrent run must never read half a file.

@@ -54,7 +54,8 @@ func TestTheKitsLogIsStillFilteredWithAttributes(t *testing.T) {
 	log := slog.New(&kitLog{slog.NewTextHandler(logs, nil)}).With("service", "x").WithGroup("call")
 	log.Info("served")
 	log.Error("refused", "err", &answered{rpcError(&pb.ErrorDetail{RequestId: "r1"}, &ErrorCode{Code: "conflict"}, "no")})
-	assert.Empty(t, logs.String())
+	log.Error("refused", "id", "r1", "err", &answered{rpcError(&pb.ErrorDetail{RequestId: "r1"}, &ErrorCode{Code: "conflict"}, "no")})
+	assert.Empty(t, logs.String(), "an answered call is left out wherever its error is among the attributes")
 	log.Error("panicked", "id", "r2")
 	assert.Contains(t, logs.String(), "service=x call.id=r2")
 }

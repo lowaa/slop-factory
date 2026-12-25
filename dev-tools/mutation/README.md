@@ -92,7 +92,9 @@ ratcheted.
 
 All of a module takes hours, so `packages.txt` names a core subset whose
 tests are fast and whose logic is worth protecting. For `slop-bot`:
-`internal/state` and `internal/agents`; for `ticketing`, `local`. Add a package to the list and `--rebaseline
+`internal/state`, `internal/agents`, and the packages that decide who may
+do what (`internal/control`, `internal/mergeguard`, `internal/retention`);
+for `ticketing`, `local`. Add a package to the list and `--rebaseline
 --packages=<it>` to start ratcheting it. A package whose tests need
 Docker, a network or a long-running daemon makes a poor candidate: each
 mutant reruns them.

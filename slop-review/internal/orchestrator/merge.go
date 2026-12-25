@@ -95,7 +95,7 @@ func countLines(root, relPath string, cache map[string]int) (int, bool) {
 	if filepath.IsAbs(relPath) || relPath == ".." || strings.HasPrefix(relPath, "../") {
 		return 0, false
 	}
-	content, err := os.ReadFile(filepath.Join(root, relPath))
+	content, err := os.ReadFile(filepath.Join(root, relPath)) // #nosec G304 -- relative path is checked against the repository root above
 	if err != nil {
 		return 0, false
 	}

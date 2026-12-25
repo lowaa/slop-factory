@@ -103,7 +103,7 @@ func Listen(ctx context.Context, o *Options) (*Server, error) {
 		httpx.WriteJSON(w, http.StatusOK, &listening{Address: o.Address})
 	})
 	s.http = &http.Server{
-		Handler:           middleware.Recover(mux, o.Logger.Handler(), middleware.WithPanicSites()),
+		Handler:           middleware.Recover(mux, o.Logger.Handler()),
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       5 * time.Second,

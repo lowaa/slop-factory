@@ -18,6 +18,7 @@ type job struct {
 	name    string
 	caller  string
 	need    queue.Need
+	hold    string
 	arrives float64
 	takes   float64
 	expect  float64 // 0 where nobody knows
@@ -59,7 +60,7 @@ func (m *machine) play(t *testing.T, jobs []job, until ...string) {
 		entries = live
 		for i := range jobs {
 			if j := &jobs[i]; j.arrives <= at && j.arrives > at-step {
-				e := &queue.Entry{Name: fmt.Sprintf("1-%06d", i), Caller: j.caller, Need: j.need, Since: clock, Length: minutes(j.expect)}
+				e := &queue.Entry{Name: fmt.Sprintf("1-%06d", i), Caller: j.caller, Need: j.need, Hold: j.hold, Since: clock, Length: minutes(j.expect)}
 				byName[e.Name] = j
 				entries = append(entries, e)
 			}
@@ -73,10 +74,12 @@ func (m *machine) play(t *testing.T, jobs []job, until ...string) {
 				m.started[byName[e.Name].name] = at
 			}
 		}
-		used := queue.Need{}
+		used, names := queue.Need{}, map[string]bool{}
 		for _, e := range queue.Running(entries) {
 			used.CPUs += e.Need.CPUs
 			used.MemGB += e.Need.MemGB
+			require.False(t, names[e.Hold], "one run at a time has %s", e.Hold)
+			names[e.Hold] = e.Hold != ""
 		}
 		require.LessOrEqual(t, used.CPUs, m.rules.Budget.CPUs+1e-6)
 		require.LessOrEqual(t, used.MemGB, m.rules.Budget.MemGB+1e-6)
@@ -176,6 +179,62 @@ func TestACallerWithLongRunsDoesNotKeepTheMachine(t *testing.T) {
 	m.play(t, jobs)
 	assert.Equal(t, 60.0, m.started["big"])
 	assert.Equal(t, 65.0, m.started["next0"], "and then it is the long runs' turn again")
+}
+
+// Three long runs want the GPU, and checks that need all the cores left beside
+// one of them come behind. The checks never wait for the GPU.
+func TestChecksDoNotWaitForAName(t *testing.T) {
+	t.Parallel()
+	gpu := job{need: queue.Need{CPUs: 4, MemGB: 4}, hold: "gpu", takes: 60}
+	var jobs []job
+	for i := range 3 {
+		gpu.name, gpu.caller = fmt.Sprintf("gpu%d", i), fmt.Sprintf("g%d", i)
+		jobs = append(jobs, gpu)
+	}
+	for i := range 5 {
+		jobs = append(jobs, job{
+			name: fmt.Sprintf("check%d", i), caller: fmt.Sprintf("t%d", i), arrives: float64(10 * (i + 1)),
+			need: queue.Need{CPUs: 12, MemGB: 4}, takes: 5,
+		})
+	}
+	m := sixteenCores()
+	m.play(t, jobs)
+	for _, j := range jobs[3:] {
+		assert.Equal(t, j.arrives, m.started[j.name], j.name)
+	}
+	assert.Equal(t, []float64{0, 60, 120}, []float64{m.started["gpu0"], m.started["gpu1"], m.started["gpu2"]})
+}
+
+// A big run wants the GPU, before checks and short GPU runs that never stop
+// coming. Whoever has the GPU when it joins, the checks may take its cores
+// until that ends, and no longer.
+func TestARunThatWantsANameIsNotStarved(t *testing.T) {
+	t.Parallel()
+	for seed := range uint64(10) {
+		random := rand.New(rand.NewPCG(seed, 2)) // #nosec G404 -- a simulation
+		jobs := []job{
+			{name: "old", caller: "x", need: queue.Need{CPUs: 2, MemGB: 2}, hold: "gpu", takes: 50},
+			{name: "big", caller: "y", need: queue.Need{CPUs: 12, MemGB: 8}, hold: "gpu", arrives: 1, takes: 5},
+		}
+		longest := 0.0
+		for at := 2.0; at < 240; at += 1 {
+			j := job{
+				name: fmt.Sprintf("check%g", at), caller: fmt.Sprint(int(at) % 7), arrives: at,
+				need: queue.Need{CPUs: float64(1 + random.IntN(8)), MemGB: 2}, takes: 1 + 19*random.Float64(),
+			}
+			if random.IntN(2) == 0 {
+				j.hold, j.need.CPUs, j.takes = "gpu", 1, 4
+			}
+			longest = max(longest, j.takes)
+			if j.hold != "" || random.IntN(2) == 0 {
+				j.expect = j.takes
+			}
+			jobs = append(jobs, j)
+		}
+		m := sixteenCores()
+		m.play(t, jobs, "big")
+		assert.LessOrEqual(t, m.started["big"], 50+longest+step, "seed %d: then it waits for one check at most", seed)
+	}
 }
 
 // A run that needs the whole machine, behind one of unknown length and before

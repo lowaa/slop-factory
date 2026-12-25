@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/lowaa/go-server-kit/fsx"
 )
 
 // ForgetConversation removes what agy keeps of a conversation under home.
@@ -61,9 +63,5 @@ func DropHistory(home, workspace string) error {
 	if kept.Len() == len(data) {
 		return nil
 	}
-	tmp := path + ".slop-bot-tmp"
-	if err := os.WriteFile(tmp, kept.Bytes(), fi.Mode().Perm()); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return fsx.WriteFileAtomic(path, kept.Bytes(), fi.Mode().Perm())
 }

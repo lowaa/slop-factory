@@ -7,7 +7,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -233,4 +235,36 @@ func TestLayoutReadsWhatTheWrapperWrote(t *testing.T) {
 	offs, err := l.segments()
 	require.NoError(t, err)
 	assert.Empty(t, offs, "only out.<hex offset> is a segment")
+}
+
+func TestConcurrentWritesOfOneFileEachLandWhole(t *testing.T) {
+	t.Parallel()
+	const writers, rounds = 8, 20
+	path := filepath.Join(t.TempDir(), exitFile)
+	var contents []string
+	for i := range writers {
+		contents = append(contents, strings.Repeat(string(rune('a'+i)), 1000*(i+1)))
+	}
+	for range rounds {
+		var wg sync.WaitGroup
+		start := make(chan struct{})
+		errs := make([]error, writers)
+		for i, c := range contents {
+			wg.Go(func() {
+				<-start
+				errs[i] = writeFile(path, []byte(c))
+			})
+		}
+		close(start)
+		wg.Wait()
+		for _, err := range errs {
+			require.NoError(t, err)
+		}
+		got, err := os.ReadFile(path) // #nosec G304 -- the test's temp dir
+		require.NoError(t, err)
+		require.True(t, slices.Contains(contents, string(got)), "one writer's whole content, not a mix")
+	}
+	entries, err := os.ReadDir(filepath.Dir(path))
+	require.NoError(t, err)
+	assert.Len(t, entries, 1, "no temp file left")
 }

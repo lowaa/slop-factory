@@ -281,7 +281,7 @@ func (r *Reporter) spooledPaths() ([]string, error) {
 // retrySpooledRun reports whether the caller should go on to the next run: not
 // after a failure to get a token, which every later run would share.
 func (r *Reporter) retrySpooledRun(ctx context.Context, path string) bool {
-	body, err := os.ReadFile(path)
+	body, err := os.ReadFile(path) // #nosec G304 -- path is inside the reporter's own spool directory
 	if err != nil {
 		r.logger.Warn("could not read spooled run", "path", path, "err", err)
 		return true
@@ -332,7 +332,7 @@ func (r *Reporter) spool(run *report.Run, path string) error {
 	}
 	// MkdirAll leaves an existing directory's permissions alone, and the
 	// spool holds diffs and findings.
-	if err := os.Chmod(r.spoolDir, spoolDirPerm); err != nil {
+	if err := os.Chmod(r.spoolDir, spoolDirPerm); err != nil { // #nosec G302 -- directory permissions need the owner execute bit
 		return fmt.Errorf("restrict spool dir: %w", err)
 	}
 	body, err := json.Marshal(run)

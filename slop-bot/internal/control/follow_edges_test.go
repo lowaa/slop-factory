@@ -7,12 +7,15 @@ import (
 	"net/http"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/lowaa/go-server-kit/clock"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/harness/testwait"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 )
 
@@ -136,4 +139,68 @@ func TestAFollowWhoseOwnCallIsCutOffIsResumed(t *testing.T) {
 	assert.Equal(t, []bool{false, true}, opens)
 	assert.Equal(t, 1, lost)
 	assert.Equal(t, []string{"one", "two"}, got)
+}
+
+// instantClock is a clock whose waits are over as soon as they begin, and
+// says how long each was.
+type instantClock struct {
+	clock.Real
+	mu    sync.Mutex
+	waits []time.Duration
+}
+
+func (c *instantClock) After(d time.Duration) <-chan time.Time {
+	c.mu.Lock()
+	c.waits = append(c.waits, d)
+	c.mu.Unlock()
+	done := make(chan time.Time, 1)
+	done <- time.Time{}
+	return done
+}
+
+// A daemon that is still down (or busy) is tried again, after waits that
+// double until RetryMax holds them; only a refusal ends the follow.
+func TestFollowRetriesAFailingDaemonWithGrowingWaits(t *testing.T) {
+	t.Parallel()
+	ts := serve(t, tokens{})
+	c := ts.client("")
+	clk := &instantClock{}
+	opens := 0
+	var got []string
+	err := Follow(testwait.Context(t, "the follow to end"), &FollowOptions[echo]{
+		Open: func(ctx context.Context) (*StreamReader[echo], error) {
+			opens++
+			switch {
+			case opens == 1:
+				return OpenStream(ctx, c, cutRoute, nil)
+			case opens < 6:
+				return nil, &APIError{Status: http.StatusServiceUnavailable, Message: "database is locked"}
+			}
+			return OpenStream(ctx, c, countRoute, nil)
+		},
+		Each:       func(v *echo, _ []byte) error { got = append(got, v.Text); return nil },
+		RetryEvery: 10 * time.Millisecond, RetryMax: 35 * time.Millisecond, Clock: clk,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"first", "one", "two"}, got)
+	ms := time.Millisecond
+	assert.Equal(t, []time.Duration{10 * ms, 20 * ms, 35 * ms, 35 * ms, 35 * ms}, clk.waits)
+}
+
+// A follow that is cancelled while its stream is read ends quietly: the
+// stream it cut isn't lost, so nothing is told of it.
+func TestFollowCancelledMidStreamIsNotALoss(t *testing.T) {
+	t.Parallel()
+	ts := serve(t, tokens{})
+	c := ts.client("")
+	ctx, cancel := context.WithCancel(testwait.Context(t, "the follow to end"))
+	defer cancel()
+	lost := 0
+	err := Follow(ctx, &FollowOptions[echo]{
+		Open: func(ctx context.Context) (*StreamReader[echo], error) { return OpenStream(ctx, c, foreverRt, nil) },
+		Each: func(*echo, []byte) error { cancel(); return nil },
+		Lost: func(error) { lost++ },
+	})
+	assert.NoError(t, err)
+	assert.Zero(t, lost)
 }

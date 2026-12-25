@@ -35,5 +35,5 @@ func New(h Health, voice, admin http.Handler, log slog.Handler) http.Handler {
 		}
 		httpx.WriteJSON(w, status, ready)
 	})
-	return middleware.SecurityHeaders(middleware.Recover(mux, log, middleware.WithPanicSites()), false)
+	return middleware.SecurityHeaders(middleware.Recover(mux, log), false)
 }

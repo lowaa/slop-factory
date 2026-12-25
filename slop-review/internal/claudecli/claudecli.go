@@ -7,7 +7,7 @@
 // all, and it means nothing asks before a command runs. What holds the run
 // read-only and offline instead is Claude Code's own sandbox, configured
 // here so it can't be argued out of: the shell can write only to the run's
-// own scratch directory (and, with RunChecks, the build caches and a scratch
+// own scratch directory (and, with Checks, the build caches and a scratch
 // temp dir), all network is denied, and the dangerouslyDisableSandbox
 // escape hatch is off. The sandbox only governs the shell; the file tools
 // that could write (Edit, Write, ...) are simply not offered. Secret-shaped
@@ -16,8 +16,6 @@
 package claudecli
 
 import (
-	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,53 +26,55 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
+
+	"github.com/lowaa/slop-factory/slop-review/internal/clirun"
 )
-
-// ErrNotLoggedIn is returned by CheckLogin when Claude Code has no
-// credentials.
-var ErrNotLoggedIn = errors.New("claudecli: claude is not logged in")
-
-// ErrUnavailable is returned when the claude executable can't be run at all.
-var ErrUnavailable = errors.New("claudecli: claude is not installed or not runnable")
-
-// ErrUsageLimit is returned when Claude Code reports the plan's usage
-// limit, which is what a configured fallback is for.
-var ErrUsageLimit = errors.New("claudecli: claude hit its usage limit")
 
 // ErrNoSandbox is returned when Claude Code could not start its sandbox
 // (e.g. bubblewrap is missing). The run is refused rather than made
 // unsandboxed.
-var ErrNoSandbox = errors.New("claudecli: claude's sandbox is unavailable (is bubblewrap installed?)")
-
-// LoginHint says how to fix ErrNotLoggedIn.
-const LoginHint = "run `claude auth login` (the login is read from $CLAUDE_CONFIG_DIR, default ~/.claude)"
+var ErrNoSandbox = errors.New("claude's sandbox is unavailable (is bubblewrap installed?)")
 
 // tools is everything a review session is offered: reading and a shell.
 const tools = "Read,Grep,Glob,Bash"
 
-// strippedEnv are variables a Claude Code session sets for its children.
-// slop-review is usually run by an agent, so without this the review would
-// inherit that agent's session identity and its channel for messaging it.
-var strippedEnv = []string{
-	"CLAUDECODE",
-	"CLAUDE_PID",
-	"CLAUDE_EFFORT",
-	"CLAUDE_CODE_ENTRYPOINT",
-	"CLAUDE_CODE_EXECPATH",
-	"CLAUDE_CODE_SESSION_ID",
-	"CLAUDE_CODE_CHILD_SESSION",
-	"CLAUDE_CODE_SESSION_ATTENDED",
-	"CLAUDE_CODE_MESSAGING_SOCKET",
-	"CLAUDE_CODE_MESSAGING_TOKEN",
-	// A slop-haus slot sets its own model and effort this way. Inherited,
-	// they would pick the review's model and effort whenever the central
-	// config leaves them to the provider's default.
-	"ANTHROPIC_MODEL",
-	"CLAUDE_CODE_EFFORT_LEVEL",
-	"CLAUDE_CODE_SUBAGENT_MODEL",
-	"CLAUDE_CODE_SUBAGENT_MODEL_FORCE",
+// sessionVars are what a Claude Code session, or the supervisor that runs
+// it, sets outside sessionPrefixes. A slop-haus slot sets its own model
+// that way: inherited, it would pick the review's whenever the central
+// config leaves it to the provider's default.
+var sessionVars = []string{"CLAUDE_PID", "CLAUDE_EFFORT", "ANTHROPIC_MODEL"}
+
+// sessionPrefixes start every other variable a Claude Code session sets for
+// its children. slop-review is usually run by an agent, so without this the
+// review would inherit that agent's session identity and its channel for
+// messaging it. New ones come with every release, so they can't be listed:
+// the prefix is the rule and userVars the exceptions. (harness/agentproc
+// has the same rule for the agents it starts.)
+var sessionPrefixes = []string{"CLAUDE_CODE_", "CLAUDECODE"}
+
+// userVars match sessionPrefixes but are how the user's claude signs in and
+// reaches its provider: without them it could not run at all.
+var userVars = []string{
+	"CLAUDE_CODE_OAUTH_TOKEN",
+	"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_SKIP_BEDROCK_AUTH",
+	"CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_SKIP_VERTEX_AUTH",
+	"CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_SKIP_FOUNDRY_AUTH",
+	"CLAUDE_CODE_USE_MANTLE", "CLAUDE_CODE_SKIP_MANTLE_AUTH",
+	"CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_SKIP_ANTHROPIC_AWS_AUTH",
+	"CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD", "CLAUDE_CODE_SKIP_ANTHROPIC_GOOGLE_CLOUD_AUTH",
+	"CLAUDE_CODE_SKIP_GOOGLE_CREDENTIAL_CHECK",
+	"CLAUDE_CODE_USE_GATEWAY", "CLAUDE_CODE_USE_GATEWAY_AUTH", "CLAUDE_CODE_CUSTOM_OAUTH_URL",
+	"CLAUDE_CODE_HTTP_PROXY", "CLAUDE_CODE_HTTPS_PROXY", "CLAUDE_CODE_ENABLE_PROXY_AUTH_HELPER",
+	"CLAUDE_CODE_CERT_STORE",
+}
+
+func parentSessionVar(name string) bool {
+	if slices.Contains(userVars, name) {
+		return false
+	}
+	return slices.Contains(sessionVars, name) ||
+		slices.ContainsFunc(sessionPrefixes, func(p string) bool { return strings.HasPrefix(name, p) })
 }
 
 type Options struct {
@@ -83,71 +83,46 @@ type Options struct {
 	Command string
 	// Timeout bounds one Exec. Zero means only ctx bounds it.
 	Timeout time.Duration
-	// RunChecks lets the shell build and run tests: the repository stays
-	// read-only and the network stays off, but WritableRoots become
-	// writable.
-	RunChecks bool
-	// WritableRoots are the extra directories (build caches) writable
-	// under RunChecks. Ignored without it.
-	WritableRoots []string
-	// TempDir is a scratch directory made for this run, writable under
-	// RunChecks and exported as TMPDIR. It stands in for the system temp
-	// dir, which could contain the repository. Ignored without RunChecks.
-	TempDir string
+	// Checks lets the shell build and run tests; nil for read-only.
+	Checks *clirun.Checks
 	// SandboxTools are the executables Claude Code's sandbox needs on PATH;
 	// nil means this platform's (bubblewrap and socat on Linux). Tests
 	// point it at ones that don't exist.
 	SandboxTools []string
 }
 
+// Runner runs `claude -p`.
 type Runner struct {
-	command       string
-	timeout       time.Duration
-	runChecks     bool
-	writableRoots []string
-	tempDir       string
-	sandboxTools  []string
-	logger        *slog.Logger
+	*clirun.Runner
+	sandboxTools []string
 }
 
 func New(opts *Options, logHandler slog.Handler) *Runner {
-	command := opts.Command
-	if command == "" {
-		command = "claude"
-	}
 	return &Runner{
-		command:       command,
-		timeout:       opts.Timeout,
-		runChecks:     opts.RunChecks,
-		writableRoots: slices.Clone(opts.WritableRoots),
-		tempDir:       opts.TempDir,
-		sandboxTools:  sandboxTools(opts.SandboxTools),
-		logger:        slog.New(logHandler),
+		Runner:       clirun.New(newCLI(opts), &clirun.Options{Command: opts.Command, Timeout: opts.Timeout}, logHandler),
+		sandboxTools: sandboxTools(opts.SandboxTools),
 	}
 }
 
-// CheckLogin fails unless `claude auth status` reports a login, so a
-// missing login fails the run before any session starts rather than once
-// per session.
-func (r *Runner) CheckLogin(ctx context.Context) error {
-	cmd := exec.CommandContext(ctx, r.command, "auth", "status")
-	cmd.Env = r.env()
-	out, err := cmd.Output()
+// cli is Claude Code's side of a clirun.Runner.
+type cli struct{ checks *clirun.Checks }
+
+func newCLI(opts *Options) *cli { return &cli{checks: opts.Checks} }
+
+func (c *cli) Name() string { return "claude" }
+
+func (c *cli) LoginStatusArgs() []string { return []string{"auth", "status"} }
+
+// LoggedIn reads the status itself: the exit code alone isn't trusted.
+func (c *cli) LoggedIn(stdout []byte) bool {
 	var status struct {
 		LoggedIn bool `json:"loggedIn"`
 	}
-	// The exit code alone isn't trusted: what says "logged in" is the
-	// status itself.
-	var exitErr *exec.ExitError
-	if err != nil && !errors.As(err, &exitErr) {
-		// It never ran (missing, not executable, context ended): not
-		// evidence about the login.
-		return fmt.Errorf("%w: %v", ErrUnavailable, err)
-	}
-	if err != nil || json.Unmarshal(out, &status) != nil || !status.LoggedIn {
-		return fmt.Errorf("%w: %s", ErrNotLoggedIn, strings.TrimSpace(string(out)))
-	}
-	return nil
+	return json.Unmarshal(stdout, &status) == nil && status.LoggedIn
+}
+
+func (c *cli) LoginHint() string {
+	return "run `claude auth login` (the login is read from $CLAUDE_CONFIG_DIR, default ~/.claude)"
 }
 
 // sandboxTools is what the sandbox needs on this platform: on Linux it is
@@ -188,35 +163,6 @@ func (r *Runner) CheckSandbox() error {
 	return nil
 }
 
-type ExecRequest struct {
-	// RepoRoot is the repository under review. The run is started in a
-	// scratch directory of its own with RepoRoot added to it, because
-	// Claude Code writes bookkeeping (.claude/) into its working
-	// directory, which would show up as an untracked file in the very
-	// diff the next review reads.
-	RepoRoot string
-	Prompt   string
-	// Schema is the JSON Schema the result must match.
-	Schema []byte
-	// Model and ReasoningEffort are left to Claude Code's defaults when
-	// empty.
-	Model           string
-	ReasoningEffort string
-}
-
-type ExecResult struct {
-	// JSON is the structured result, validated against the request's
-	// Schema by Claude Code.
-	JSON []byte
-	// Models are the models the run reports it used: an alias or a
-	// provider-side default can make that differ from what was asked for.
-	Models []string
-	// Tokens is input + output + cache reads + cache writes across every
-	// model the run used. Cache reads are included because they still draw
-	// on a subscription's usage, just at a discount.
-	Tokens int
-}
-
 // result is the part of `--output-format json` this package reads.
 type result struct {
 	IsError          bool                       `json:"is_error"`
@@ -248,108 +194,63 @@ type modelTokens struct {
 	CacheCreationInputTokens int `json:"cacheCreationInputTokens"`
 }
 
-// Exec runs req to completion. The run's scratch directory (its working
-// directory and transcript) is removed on success and kept on failure,
-// because a failed run's output is the only way to tell what went wrong.
-func (r *Runner) Exec(ctx context.Context, req *ExecRequest) (*ExecResult, error) {
-	if r.timeout > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, r.timeout)
-		defer cancel()
+// Prepare starts the run in a directory of its own, with the repository
+// added to it: Claude Code writes bookkeeping (.claude/) into its working
+// directory, which would show up as an untracked file in the very diff the
+// next review reads. It is also the only place the sandbox lets the shell
+// write.
+func (c *cli) Prepare(req *clirun.Request, scratch string) (*clirun.Invocation, error) {
+	// The sandbox's deny list is built from RepoRoot, and claude resolves
+	// a relative one against its working directory, which would leave the
+	// real repository writable.
+	if !filepath.IsAbs(req.RepoRoot) {
+		return nil, fmt.Errorf("claudecli: repo root must be absolute, got %q", req.RepoRoot)
 	}
-
-	dir, err := os.MkdirTemp("", "slop-review-claude-*")
-	if err != nil {
-		return nil, fmt.Errorf("claudecli: scratch dir: %w", err)
-	}
-	failed := true
-	defer func() {
-		if failed {
-			r.logger.Warn("claude run failed; its files were kept", "dir", dir)
-			return
-		}
-		_ = os.RemoveAll(dir)
-	}()
-	// dir comes from the inherited TMPDIR; if that is inside the repo, the
-	// run's one writable directory would be too.
-	if err := checkWritableRoot("scratch dir", dir, req.RepoRoot); err != nil {
+	// scratch comes from the inherited TMPDIR; if that is inside the repo,
+	// the run's one writable directory would be too.
+	if err := checkWritableRoot("scratch dir", scratch, req.RepoRoot); err != nil {
 		return nil, err
 	}
-	work := filepath.Join(dir, "work")
+	work := filepath.Join(scratch, "work")
 	if err := os.Mkdir(work, 0o700); err != nil {
 		return nil, fmt.Errorf("claudecli: work dir: %w", err)
 	}
+	a, err := c.args(req)
+	if err != nil {
+		return nil, err
+	}
+	return &clirun.Invocation{Args: a, Dir: work}, nil
+}
 
-	stdout, stderr, runErr := r.run(ctx, req, work)
-	// Written before anything can return, since the runs worth reading
-	// are the ones that failed.
-	_ = os.WriteFile(filepath.Join(dir, "claude.json"), stdout, 0o600)
-	_ = os.WriteFile(filepath.Join(dir, "claude.stderr"), stderr, 0o600)
-
-	res, err := decodeResult(stdout, stderr, runErr)
+func (c *cli) Decode(out *clirun.Output) (*clirun.Result, error) {
+	res, err := decodeResult(out.Stdout, out.Stderr, out.Err)
 	if err != nil {
 		return nil, err
 	}
 	res.JSON = redactLogin(res.JSON)
-	failed = false
 	return res, nil
-}
-
-// run runs claude for req with work as its working directory, the only
-// place its sandbox lets the shell write.
-func (r *Runner) run(ctx context.Context, req *ExecRequest, work string) (stdout, stderr []byte, err error) {
-	// The sandbox's deny list is built from RepoRoot, and claude resolves
-	// a relative one against work, which would leave the real repository
-	// writable.
-	if !filepath.IsAbs(req.RepoRoot) {
-		return nil, nil, fmt.Errorf("claudecli: repo root must be absolute, got %q", req.RepoRoot)
-	}
-	a, err := r.args(req)
-	if err != nil {
-		return nil, nil, err
-	}
-	if _, err := exec.LookPath(r.command); err != nil {
-		return nil, nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
-	}
-
-	cmd := exec.CommandContext(ctx, r.command, a...)
-	cmd.Dir = work
-	cmd.Env = r.env()
-	cmd.Stdin = strings.NewReader(req.Prompt)
-	var out, errOut bytes.Buffer
-	cmd.Stdout = &out
-	cmd.Stderr = &errOut
-	// Claude Code runs its tools as child processes; killing only claude
-	// on cancellation would orphan whatever command it was in the middle
-	// of.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	cmd.WaitDelay = 5 * time.Second
-
-	err = cmd.Run()
-	return out.Bytes(), errOut.Bytes(), err
 }
 
 // decodeResult reads what a run printed into its result, or the reason it
 // has none.
-func decodeResult(stdout, stderr []byte, runErr error) (*ExecResult, error) {
+func decodeResult(stdout, stderr []byte, runErr error) (*clirun.Result, error) {
 	var res result
 	decodeErr := json.Unmarshal(stdout, &res)
 	switch {
 	// Before the exit status: Claude Code exits 1 on an API error, and
 	// still prints the result that says which.
 	case decodeErr == nil && res.IsError && usageLimit(&res):
-		return nil, fmt.Errorf("%w: %s", ErrUsageLimit, tail(res.Result, 500))
+		return nil, fmt.Errorf("claudecli: claude %w: %s", clirun.ErrUsageLimit, clirun.Tail(res.Result, 500))
 	case runErr != nil && sandboxFailure(string(stderr)+string(stdout)):
-		return nil, fmt.Errorf("%w: %s", ErrNoSandbox, tail(string(stderr)+string(stdout), 500))
+		return nil, fmt.Errorf("%w: %s", ErrNoSandbox, clirun.Tail(string(stderr)+string(stdout), 500))
 	case runErr != nil:
-		return nil, fmt.Errorf("claudecli: claude failed: %w: %s", runErr, tail(string(stderr)+string(stdout), 2000))
+		return nil, fmt.Errorf("claudecli: claude failed: %w: %s", runErr, clirun.Tail(string(stderr)+string(stdout), 2000))
 	case decodeErr != nil:
-		return nil, fmt.Errorf("claudecli: claude printed no result: %w: %s", decodeErr, tail(string(stdout), 2000))
+		return nil, fmt.Errorf("claudecli: claude printed no result: %w: %s", decodeErr, clirun.Tail(string(stdout), 2000))
 	case res.IsError:
-		return nil, fmt.Errorf("claudecli: claude reported an error (%s): %s", res.Subtype, tail(res.Result, 2000))
+		return nil, fmt.Errorf("claudecli: claude reported an error (%s): %s", res.Subtype, clirun.Tail(res.Result, 2000))
 	case len(res.StructuredOutput) == 0 || string(res.StructuredOutput) == "null":
-		return nil, fmt.Errorf("claudecli: claude produced no structured output (%s): %s", res.Subtype, tail(res.Result, 2000))
+		return nil, fmt.Errorf("claudecli: claude produced no structured output (%s): %s", res.Subtype, clirun.Tail(res.Result, 2000))
 	}
 
 	models := make([]string, 0, len(res.ModelUsage))
@@ -368,7 +269,9 @@ func decodeResult(stdout, stderr []byte, runErr error) (*ExecResult, error) {
 	if tokens == 0 {
 		tokens = res.Usage.total()
 	}
-	return &ExecResult{JSON: res.StructuredOutput, Models: models, Tokens: tokens}, nil
+	// Tokens include cache reads, because they still draw on a
+	// subscription's usage, just at a discount.
+	return &clirun.Result{JSON: res.StructuredOutput, Models: models, Tokens: tokens}, nil
 }
 
 // args builds the `claude -p` command line.
@@ -380,17 +283,11 @@ func decodeResult(stdout, stderr []byte, runErr error) (*ExecResult, error) {
 // MCP servers and slash commands are switched off for the same reason.
 // Checked against Claude Code 2.1.309 by asking a run to list its tools
 // and quote its instructions, and to write and connect out with its shell.
-func (r *Runner) args(req *ExecRequest) ([]string, error) {
-	var allowWrite []string
-	if r.runChecks {
-		allowWrite = slices.Clone(r.writableRoots)
-		if r.tempDir != "" {
-			allowWrite = append(allowWrite, r.tempDir)
-		}
-		for _, w := range allowWrite {
-			if err := checkWritableRoot("writable root", w, req.RepoRoot); err != nil {
-				return nil, err
-			}
+func (c *cli) args(req *clirun.Request) ([]string, error) {
+	allowWrite := c.checks.Writable()
+	for _, w := range allowWrite {
+		if err := checkWritableRoot("writable root", w, req.RepoRoot); err != nil {
+			return nil, err
 		}
 	}
 	home, _ := os.UserHomeDir()
@@ -421,8 +318,6 @@ func (r *Runner) args(req *ExecRequest) ([]string, error) {
 	if req.ReasoningEffort != "" {
 		a = append(a, "--effort", req.ReasoningEffort)
 	}
-	// The prompt goes on stdin: it carries a whole diff, which can exceed
-	// the OS's argument length limit.
 	return a, nil
 }
 
@@ -435,7 +330,7 @@ func (r *Runner) args(req *ExecRequest) ([]string, error) {
 // "Operation not permitted" the model then has to reason about. An empty
 // allowedDomains on its own denies nothing, hence deniedDomains.
 //
-// allowWrite (build caches, under RunChecks) is what lets `go build` work;
+// allowWrite (build caches, under Checks) is what lets `go build` work;
 // it is added alongside denyWrite, which still covers the repository.
 //
 // denyRead (secret-shaped files and credential stores, see readDenied) is
@@ -496,23 +391,15 @@ func secretShaped(name string) bool {
 	return slices.ContainsFunc(secretShapedParts, func(p string) bool { return strings.Contains(upper, p) })
 }
 
-func (r *Runner) env() []string {
+func (c *cli) Env() []string {
 	env := slices.DeleteFunc(os.Environ(), func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
-		return slices.Contains(strippedEnv, name) || secretShaped(name)
+		return parentSessionVar(name) || secretShaped(name)
 	})
 	// Belt and braces with autoMemoryEnabled: a review has nothing to
 	// remember, and memory lives outside the sandbox's reach.
 	env = append(env, "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1")
-	if r.runChecks && r.tempDir != "" {
-		env = append(env, "TMPDIR="+r.tempDir)
-	}
-	if r.runChecks {
-		// The repository is read-only, so a Python check would fail
-		// trying to write __pycache__ into it.
-		env = append(env, "PYTHONDONTWRITEBYTECODE=1")
-	}
-	return env
+	return append(env, c.checks.Env()...)
 }
 
 // usageLimitPhrases are Claude Code's wordings of a plan's limit ("Claude
@@ -541,46 +428,14 @@ func sandboxFailure(out string) bool {
 }
 
 // checkWritableRoot refuses a writable directory that would expose the
-// repository: one that is not absolute, is "/", or is the repo, an
-// ancestor of it, or inside it.
+// repository, or that claude would resolve against its own working
+// directory.
 func checkWritableRoot(kind, root, repo string) error {
 	if !filepath.IsAbs(root) {
 		return fmt.Errorf("claudecli: %s %q must be absolute", kind, root)
 	}
-	root, repo = resolve(root), resolve(repo)
-	if root == string(filepath.Separator) || within(repo, root) || within(root, repo) {
+	if clirun.ExposesRepo(root, repo) {
 		return fmt.Errorf("claudecli: %s %q would make the repository %q writable", kind, root, repo)
 	}
 	return nil
-}
-
-// within reports whether path is dir or inside it.
-func within(dir, path string) bool {
-	rel, err := filepath.Rel(dir, path)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
-}
-
-// resolve follows symlinks as far as the path exists, so a link can't
-// disguise the repo.
-func resolve(p string) string {
-	p = filepath.Clean(p)
-	var rest []string
-	for {
-		if r, err := filepath.EvalSymlinks(p); err == nil {
-			return filepath.Join(append([]string{r}, rest...)...)
-		}
-		parent := filepath.Dir(p)
-		if parent == p {
-			return p
-		}
-		rest = append([]string{filepath.Base(p)}, rest...)
-		p = parent
-	}
-}
-
-func tail(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return "..." + s[len(s)-n:]
 }

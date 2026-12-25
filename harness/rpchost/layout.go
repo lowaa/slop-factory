@@ -37,6 +37,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/lowaa/go-server-kit/fsx"
 	"github.com/lowaa/slop-factory/harness"
 	"github.com/lowaa/slop-factory/harness/rpcdriver"
 )
@@ -212,9 +213,5 @@ func (l layout) stderr() string {
 // writeFile writes b to path whole or not at all: a reader polling for it
 // never sees it half written.
 func writeFile(path string, b []byte) error {
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return fsx.WriteFileAtomic(path, b, 0o600)
 }

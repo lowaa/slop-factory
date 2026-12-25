@@ -2,7 +2,6 @@ package codexcli
 
 import (
 	"context"
-	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +10,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/lowaa/slop-factory/slop-review/internal/clirun"
 )
 
 // TestSandbox_RunChecksLetsGoTestRunButKeepsTheRepoReadOnly applies the
@@ -31,7 +32,7 @@ func TestSandbox_RunChecksLetsGoTestRunButKeepsTheRepoReadOnly(t *testing.T) {
 	// if the cache root is really writable, not by reusing a warm cache.
 	cache := t.TempDir()
 	scratch := t.TempDir()
-	runner := New(&Options{RunChecks: true, WritableRoots: []string{cache}, TempDir: scratch}, slog.DiscardHandler)
+	checks := &clirun.Checks{WritableRoots: []string{cache}, TempDir: scratch}
 	env := append(os.Environ(), "GOCACHE="+cache, "TMPDIR="+scratch)
 
 	makeRepo := func(t *testing.T, parent string) string {
@@ -74,7 +75,7 @@ func TestSandbox_RunChecksLetsGoTestRunButKeepsTheRepoReadOnly(t *testing.T) {
 	home, err := os.UserHomeDir()
 	require.NoError(t, err)
 	repo := makeRepo(t, home)
-	flags := sandboxFlags(true, runner.writeRoots())
+	flags := sandboxFlags(checks.Writable())
 
 	t.Run("repo writes are denied", func(t *testing.T) {
 		o, err := sandbox(repo, flags, "echo x > written")
@@ -114,7 +115,7 @@ func TestSandbox_RunChecksLetsGoTestRunButKeepsTheRepoReadOnly(t *testing.T) {
 		assert.Error(t, err, o)
 	})
 	t.Run("without run-checks go test cannot even build", func(t *testing.T) {
-		o, err := sandbox(repo, sandboxFlags(false, nil), "go test -count=1 ./...")
+		o, err := sandbox(repo, sandboxFlags(nil), "go test -count=1 ./...")
 		assert.Error(t, err, o)
 	})
 }
