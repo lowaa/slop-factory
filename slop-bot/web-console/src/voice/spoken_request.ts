@@ -1,4 +1,4 @@
-import type { SpeechSource } from "@slop-factory/voice";
+import type { Doubt, SpeechSource } from "@slop-factory/voice";
 import type { ChatName, Utterance } from "./outbox";
 import { parseCommand } from "./phrases";
 
@@ -21,10 +21,15 @@ export interface Words {
   late?: boolean;
 }
 
-// joined is one utterance made of several, said one after the other.
+const isBrief = ({ reason }: Doubt) => reason === "brief";
+
+// joined is one utterance made of several, said one after the other. A brief
+// one is no longer in doubt as the end of something longer.
 function joined(parts: Utterance[]): Utterance {
   const last = parts.at(-1)!;
-  return { ...last, text: parts.map(({ text }) => text).join(" "), doubts: parts.flatMap(({ doubts }) => doubts) };
+  const longer = parts.some(({ doubts }) => !doubts.some(isBrief));
+  const doubts = parts.flatMap(part => part.doubts).filter(doubt => !longer || !isBrief(doubt));
+  return { ...last, text: parts.map(({ text }) => text).join(" "), doubts };
 }
 
 // SpokenRequest is what the user asks hands-free, until they hear something

@@ -10,6 +10,7 @@ export { keepScreenOn } from "./screen.ts";
 export { VoiceSession } from "./session.ts";
 export { Talk } from "./talk.ts";
 export { StreamError } from "./transport.ts";
+export { UsualLevel } from "./usual_level.ts";
 export type { MicrophoneOptions, MicrophoneProblem } from "./microphone.ts";
 export { OUTPUT_RATE } from "./pcm.ts";
 export type { Player } from "./player.ts";

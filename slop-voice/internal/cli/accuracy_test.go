@@ -46,8 +46,8 @@ type real struct {
 }
 
 type clip struct {
-	Set, File, Text string
-	pcm             []int16
+	Set, File, Text, Speaker string
+	pcm                      []int16
 }
 
 func newReal(t *testing.T) *real {
@@ -431,13 +431,18 @@ func TestAccuracyOfSentences(t *testing.T) {
 	}
 }
 
-// at is pcm made so loud on average, in dB below the loudest there is.
-func at(level float64, pcm []int16) []int16 {
+// loudness is pcm's average, in dB below the loudest there is.
+func loudness(pcm []int16) float64 {
 	sum := 0.0
 	for _, s := range pcm {
 		sum += float64(s) * float64(s)
 	}
-	scale := math.Pow(10, level/20) * (1 << 15) / math.Sqrt(sum/float64(len(pcm)))
+	return 10 * math.Log10(sum/float64(len(pcm))/(1<<30))
+}
+
+// at is pcm made so loud on average, in dB below the loudest there is.
+func at(level float64, pcm []int16) []int16 {
+	scale := math.Pow(10, (level-loudness(pcm))/20)
 	made := make([]int16, len(pcm))
 	for i, s := range pcm {
 		made[i] = int16(max(math.MinInt16, min(math.MaxInt16, float64(s)*scale)))

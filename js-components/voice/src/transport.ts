@@ -62,7 +62,10 @@ export type Mode = "push_to_talk" | "hands_free" | "dictation";
 // Something to ask the user about before acting on a transcript. unclear: it
 // may have been misheard. corrected: one number was said and then another.
 // critical: it seemed clear, but a command that is hard to undo names it.
-export type Doubt = { words: string; reason: "unclear" | "corrected" | "critical" };
+// The rest are of all the words. brief: there was hardly any speech, so nobody
+// may have said them, or they said another short word. made_up: they are what
+// engines write for next to no speech.
+export type Doubt = { words: string; reason: "unclear" | "corrected" | "critical" | "brief" | "made_up" };
 
 // How readily someone is heard over speech that is playing. off: not at all.
 export type Sensitivity = "off" | "low" | "normal" | "high";
@@ -106,7 +109,8 @@ export type PlaybackEndReason = "finished" | "stopped" | "interrupted" | "failed
 export type ServerMessage =
   | { kind: "ready"; heartbeatMs: number; renewAfterMs: number; maxUnconfirmedInputMs: number; takesTimings: boolean }
   | { kind: "input_progress"; receivedSamples: number }
-  | { kind: "transcript"; utterance: number; text: string; final: boolean; doubts: Doubt[] }
+  // levelDb is how loud the speech was, below the loudest there is, if known.
+  | { kind: "transcript"; utterance: number; text: string; final: boolean; doubts: Doubt[]; levelDb?: number }
   | { kind: "speech_started"; utterance: number }
   // lastSpeechSample counts from the stream's start.
   | { kind: "turn_ended"; utterance: number; lastSpeechSample: number | undefined }

@@ -28,6 +28,8 @@ const doubtText: Record<Doubt["reason"], (words: string) => string> = {
   unclear: words => `“${words}” may have been misheard.`,
   corrected: words => `You gave more than one number. Is ${words} right?`,
   critical: words => `This can be hard to undo. Is ${words} right?`,
+  brief: () => "There was hardly any speech, so this may not be what you said.",
+  made_up: words => `“${words}” is sometimes written down when nobody said it.`,
 };
 
 export function Doubts({ doubts }: { doubts: Doubt[] }) {

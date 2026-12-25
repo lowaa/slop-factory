@@ -11,6 +11,7 @@ import { useRoute, validId } from "../routes";
 import { ChatSwitcher, NewVoiceChat } from "./chat_switcher";
 import { CommandCard } from "./command_card";
 import { Choose } from "./choose";
+import { HeldBack } from "./held_words";
 import { deaf } from "./services";
 import { sensitivityNames } from "./setting_names";
 import { sensitivities } from "./settings";
@@ -117,6 +118,7 @@ function Open({ desk, id, state }: { desk: VoiceDesk; id: string; state: DeskSta
       <section className="voice-controls" aria-label="Talk">
         {state.unsure && <VoiceUnsure desk={desk} />}
         <Asked desk={desk} state={state} />
+        <HeldBack desk={desk} held={state.held} />
         {doubtfulCancel && <DoubtfulCancel desk={desk} turn={doubtfulCancel} />}
         <output className="voice-announcement">{state.announcement}</output>
         <Talk desk={desk} state={state} readiness={readiness} />

@@ -84,6 +84,8 @@ def fetch(to: Path, name: str, split: str, row: dict) -> dict:
     clip = {"set": name, "file": file, "sha256": hashlib.sha256(raw).hexdigest()}
     if text := row["row"].get("sentence"):
         clip["text"] = text
+    if speaker := row["row"].get("client_id"):
+        clip["speaker"] = hashlib.sha256(speaker.encode()).hexdigest()[:8]
     return clip
 
 
