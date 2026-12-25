@@ -4,16 +4,7 @@
 # on released modules.
 set -euo pipefail
 
-cd "$(dirname "${BASH_SOURCE[0]}")"
-
-# The linters (dev-tools/lint/README.md).
-../../dev-tools/lint/go.sh .
-
-unformatted="$(gofmt -l .)"
-if [[ -n ${unformatted} ]]; then
-  echo "gofmt needed:" >&2
-  echo "${unformatted}" >&2
-  exit 1
-fi
-go vet ./...
-go test -race ./... "$@"
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=SCRIPTDIR/../../dev-tools/test_lib.sh
+. "${here}/../../dev-tools/test_lib.sh"
+test_go "${here}" -- "$@"
