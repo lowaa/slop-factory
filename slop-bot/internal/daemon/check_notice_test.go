@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -138,11 +139,13 @@ func workflowEvent(action, title, body, head string) *githubhook.Event {
 	}
 }
 
+// messagesTo is party's mail but for the periodic lead sweeps: the running
+// daemon sends those by itself, at a moment no test here controls.
 func messagesTo(t *testing.T, d *Daemon, party state.Party) []state.Message {
 	t.Helper()
 	msgs, err := d.state.Messages.Log(t.Context(), &state.LogQuery{Party: party})
 	require.NoError(t, err)
-	return msgs
+	return slices.DeleteFunc(msgs, func(m state.Message) bool { return state.IsLeadSweep(&m) })
 }
 
 func userInbox(t *testing.T, d *Daemon) []state.Message {
