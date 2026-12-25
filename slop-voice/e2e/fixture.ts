@@ -6,7 +6,8 @@ import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import type { TestContext } from "node:test";
 import { chromium, type Page } from "playwright";
-import { Gateway, host } from "./gateway.ts";
+import { host } from "@slop-factory/voice/e2e_gateway";
+import { Gateway } from "./gateway.ts";
 
 const project = resolve(import.meta.dirname, "..");
 const page = resolve(import.meta.dirname, "dist");
