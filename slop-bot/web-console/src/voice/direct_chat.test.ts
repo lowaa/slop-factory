@@ -124,9 +124,11 @@ it("sends each action once with its turn, and keeps retries identical", async ()
   expect(await client.send(prompt)).toEqual({ message: "31" });
   await client.send(prompt);
   await client.send({ chat: "7", requestId: "r2", text: "Go", action: "start" });
+  await client.send({ chat: "7", requestId: "r3", text: "Go", action: "join", turn: "9" });
   expect(sent[1]).toEqual(sent[0]);
   expect(sent.map(({ id, action, turnId, requestId }) => [id, action, turnId, requestId])).toEqual([
     [7n, PromptAction.QUEUE, 9n, "r1"], [7n, PromptAction.QUEUE, 9n, "r1"], [7n, PromptAction.SEND, 0n, "r2"],
+    [7n, PromptAction.JOIN, 9n, "r3"],
   ]);
 });
 
@@ -168,11 +170,12 @@ it("names the turn each prompt starts, and keeps states and pages in plain value
     getChat: () => ({ chat, cursor: 12n, messages: [
       message(9n, { ...user, action: PromptAction.SEND, turnId: 0n }), message(10n),
       message(11n, { ...user, action: PromptAction.STEER }), message(12n, { ...user, action: PromptAction.QUEUE }),
+      message(13n, { ...user, action: PromptAction.JOIN }),
     ] }),
     listChats: ({ pageToken, search }) => ({ chats: [chat], nextPageToken: pageToken ? "" : search + "-2" }),
   });
   const { messages, chat: state } = await client.open("7");
-  expect(messages.map(({ turn, requestId }) => [turn, requestId])).toEqual([["9", "r"], ["9", undefined], ["9", "r"], ["12", "r"]]);
+  expect(messages.map(({ turn, requestId }) => [turn, requestId])).toEqual([["9", "r"], ["9", undefined], ["9", "r"], ["12", "r"], ["9", "r"]]);
   expect(state).toEqual({
     id: "7", title: "Seven", scope: { kind: "global", target: "" }, archived: false, working: true, turn: "9",
     canSteer: false, queued: ["12"], resumable: false, workspaceUnavailable: false,

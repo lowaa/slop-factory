@@ -91,7 +91,9 @@ export class TestChat implements VoiceChat {
   }
 
   update(change: Partial<ChatState>, messages: VoiceMessage[] = []) {
-    this.give({ kind: "update", chat: { ...idle, ...change }, messages, cursor: messages.at(-1)?.id ?? "2" });
+    const chat = { ...idle, ...change };
+    this.snapshots[7] = { ...this.snapshots[7], chat };
+    this.give({ kind: "update", chat, messages, cursor: messages.at(-1)?.id ?? "2" });
   }
 }
 
@@ -210,6 +212,11 @@ export class VoiceBench {
     this.speakers.at(-1)!.heard = over;
     await this.stream.receive({ kind: "speech_started", utterance: this.said + 1 });
     this.speakers.at(-1)!.heard = undefined;
+  }
+
+  // They go on after a pause that ended a turn, whose words aren't in yet.
+  goesOn() {
+    return this.stream.receive({ kind: "speech_started", utterance: this.said + 2 });
   }
 
   ends() {

@@ -576,24 +576,16 @@ describe("hands-free", () => {
     expect(b.state.notice).toContain("hold the button");
   });
 
-  it("closes the microphone for a question, but not on a sentence", async () => {
+  it("closes the microphone once a question is heard", async () => {
     await b.enter();
     await b.handsFree();
     await b.utters("Merge ticket 234.", merge);
     expect(b.state.question).toBeDefined();
+    b.sounds();
     expect(b.microphones).toBe(0);
     b.desk.forget(b.state.question!.key);
     await b.settle();
     expect(b.microphones).toBe(1);
-    await b.starts();
-    await b.ends();
-    await b.stream.receive({ kind: "speech_started", utterance: 4 });
-    await b.written("Merge ticket 235.", merge);
-    expect(b.microphones).toBe(1);
-    await b.stream.receive({ kind: "turn_ended", utterance: 4, lastSpeechSample: undefined });
-    expect(b.microphones).toBe(0);
-    await b.written("And tidy up.");
-    expect(b.chat.sent).toEqual([]);
   });
 
   it("tells Slop Voice how readily to be interrupted, then and later", async () => {

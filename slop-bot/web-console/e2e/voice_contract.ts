@@ -258,11 +258,29 @@ async function cancellation(world: World) {
   assert.equal(await cancel(page, chat, turn), "not_running");
 }
 
+async function joining(world: World) {
+  const { page } = world;
+  const chat = await world.create("Joined", "fixture/hold");
+  await follow(page, chat);
+  const turn = await send(page, prompt(chat, "fix it"));
+  await state(page, chat, "turn", turn);
+  const join = (text: string): Prompt => ({ chat, text, requestId: randomUUID(), action: "join", turn });
+  // This harness takes nothing into a running turn, so it has to wait.
+  const more = await send(page, join("but change nothing yet"));
+  await state(page, chat, "queued", [more]);
+  assert.equal((await world.stored(chat)).turn, turn);
+  assert.equal(await cancel(page, chat, turn), "cancelled");
+  await idle(world, chat);
+  assert.equal(await send(page, join("too late")), "refused: changed");
+  assert.deepEqual((await world.stored(chat)).messages.filter(m => m.body === "too late"), []);
+}
+
 const cases = {
   "selects chats without their messages crossing": selection,
   "lists the chats last used first": latestFirst,
   "creates a chat once when its answer is lost": creation,
   "accepts a prompt once when its receipt is lost": idempotentSends,
+  "joins a prompt to a running turn, and to no other": joining,
   "recovers a stream dropped mid-turn": droppedMidTurn,
   "leaves a turn running through an offline spell and a reload": offlineMidTurn,
   "resumes from its saved cursor after a reload mid-turn": reloadedMidTurn,

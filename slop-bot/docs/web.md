@@ -835,7 +835,8 @@ The microphone needs HTTPS: at a plain HTTP address the page says so.
   number is read back and needs a "yes" of its own. An answer that isn't clear
   sends nothing. After the connection to Slop Voice was lost, an open question
   can only be answered on screen.
-- What you say while the agent works waits for its next turn.
+- What you say while the agent works waits for its next turn. Hands-free, what
+  you add before you hear anything back [is part of the same request](#going-on-after-a-pause).
 - **Replies** to what you said here are read aloud, one for each turn.
   History and replies to typed messages aren't, but **Read aloud** says any of
   them. Talking again or **Stop speaking** silences a reply, and never stops
@@ -878,7 +879,7 @@ there once Slop Voice has speech and turn detection.
 
 - What you say is sent when you have finished, not when you pause to think. The
   same rules apply: doubts are asked about, and what you say while the agent
-  works waits.
+  works waits, unless it goes on from [what you just said](#going-on-after-a-pause).
 - **Talk over a reply** to silence it. The rest of it isn't read, and the agent
   works on. **Interrupting a reply by talking** sets how readily that happens:
   *Low* if noise, or the reply itself, sets it off; *High* if you have to raise
@@ -889,8 +890,27 @@ there once Slop Voice has speech and turn detection.
   another app, and [when the connection is lost](#when-voice-is-lost), with a
   falling tone. It never starts again by itself.
   The screen stays on meanwhile, if the browser lets it.
-- While the page asks you something, the microphone is off: answer on screen.
+- Once you hear the page ask you something, the microphone is off: answer on
+  screen.
   It is also off while the list of conversations is open.
+
+#### Going on after a pause
+
+A pause can look like the end of what you say, so "Fix the bug", a pause, and
+"but change nothing yet" may arrive as two. Hands-free, everything you say
+until you hear something back is one request:
+
+- What wasn't sent yet is sent as one prompt. If the page was about to ask you
+  about the first part, it asks about the whole.
+- What was already sent is added to. Codex and Claude Code take the rest into
+  the turn they are working on. Other harnesses, and a Claude Code too old to
+  tell what it has read, take it as their next turn. Nothing is dropped. What
+  the agent did in between stays done.
+- A reply to only a part isn't read aloud, and is marked *Not spoken*. If you
+  only coughed, it is read after all.
+
+Once you hear a reply, or how the work is going, what you say next is a new
+request.
 
 **To cancel the agent's work**, use **Cancel turn**, or say just "cancel the turn"
 or "stop the turn". Nothing else does. It cancels the turn that was running as you

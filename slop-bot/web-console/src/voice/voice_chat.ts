@@ -41,7 +41,7 @@ export interface VoiceMessage {
   sentAt: string;
   // Prompts only: the ID given to send.
   requestId?: string;
-  // The turn a reply came from, a prompt started or a steer was aimed at.
+  // The turn a reply came from, a prompt started, or a steer or join was aimed at.
   turn?: string;
 }
 
@@ -53,6 +53,8 @@ export interface Snapshot {
 
 export type Prompt = { chat: string; requestId: string; text: string } & (
   { action: "start" | "continue" } | { action: "queue" | "steer"; turn: string }
+  // More of the prompt that turn names, which is running or queued.
+  | { action: "join"; turn: string }
 );
 
 export interface NewChat {
