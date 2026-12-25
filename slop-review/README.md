@@ -66,10 +66,58 @@ not exist is skipped like any other missing path. A run is refused if one of
 them is, or contains, the checkout. `$CLAUDE_CONFIG_DIR` is not denied as a
 whole, since claude reads its own settings from it; only its
 `.credentials.json` is. Because those CLIs open
-files themselves, their reviews carry a warning that the denylist can't
-cover everything.
+files themselves and print their own tool output, their reviews carry a
+warning that slop-review's secret denylist and tool-output redaction
+(including the output cap) apply only to its managed loop: what the CLI
+reads is not withheld from it, and its own tool output is not redacted or
+truncated.
 
 ## Settings and the .env
+
+Engine: **managed loop** is slop-review's own agent loop, used by
+`chatgpt`, `openrouter` and `openai`; **CLI** is the vendor CLI driving the
+session, used by `codex` and `claude`. A setting marked "managed loop only"
+does nothing on a CLI provider, and giving it there adds a warning to
+`.review.warnings[]` saying so (the defaults alone do not warn).
+
+| Setting (flag / env) | Engine | What it does |
+|---|---|---|
+| `--provider` / `SLOP_REVIEW_PROVIDER` | both | Chooses the provider (and so the engine). |
+| `--base-url` / `SLOP_REVIEW_BASE_URL` | managed loop | Redirects an OpenAI-compatible endpoint; refused for a CLI provider. |
+| `--model` / `SLOP_REVIEW_MODEL` | both | Model the session runs on. |
+| `--reasoning-effort` / `SLOP_REVIEW_REASONING_EFFORT` | both | Effort where the provider accepts one. |
+| `--persona` / `SLOP_REVIEW_PERSONA` | both | Which persona(s) review the change. |
+| `--persona-dir` / `SLOP_REVIEW_PERSONA_DIR` | both | Where persona prompts are loaded from. |
+| `--repo-root` / `SLOP_REVIEW_REPO_ROOT` | both | Repository under review. |
+| `--from-commit-hash` / `SLOP_REVIEW_FROM_COMMIT_HASH` | both | Reviews forward from this commit instead of the merge-base. |
+| `--intent` / `SLOP_REVIEW_INTENT` | both | What the change is meant to do. |
+| `--max-turns` / `SLOP_REVIEW_MAX_TURNS` | managed loop only | Tool-call turns per session (default 40); the CLI runs its own loop, so no turn limit is applied. |
+| `--tool-output-cap-bytes` / `SLOP_REVIEW_TOOL_OUTPUT_CAP_BYTES` | managed loop only | Truncates a tool's output (default 8000); the CLI's own tool output is neither truncated nor redacted. |
+| `--context-budget-bytes` / `SLOP_REVIEW_CONTEXT_BUDGET_BYTES` | managed loop only | Elides old tool results past this conversation size (default 2000000); the CLI does not elide. |
+| `--max-diff-bytes` / `SLOP_REVIEW_MAX_DIFF_BYTES` | both | Diff inlined per session (default 1000000). |
+| `--chunk-diff-bytes` / `SLOP_REVIEW_CHUNK_DIFF_BYTES` | both | Diff size that splits into parallel parts (default 1000000). |
+| `--parallelism` / `SLOP_REVIEW_PARALLELISM` | both | Concurrent sessions (default 4). |
+| `--seam-pass` / `SLOP_REVIEW_SEAM_PASS` | both | Cross-part pass over the seams (default true). |
+| `--overview` / `SLOP_REVIEW_OVERVIEW` | both | Blast-radius overview session first (default false). |
+| `--allow-secrets` / `SLOP_REVIEW_ALLOW_SECRETS` | both | Lets the diff carry secret-shaped files and managed-loop tools stop refusing them; claude's sandbox still denies its own reads, while codex's sandbox cannot. |
+| `--run-checks` / `SLOP_REVIEW_RUN_CHECKS` | CLI only | Lets the reviewing CLI build and run tests (default false); the managed loop has no shell tool. |
+| `--report-to` / `SLOP_REVIEW_REPORT_URL` | both | Report server URL. |
+| `--report-remote` / `SLOP_REVIEW_REPORT_REMOTE` | both | Git remote for the reported branch (default `origin`). |
+| `--report-repo` / `SLOP_REVIEW_REPORT_REPO` | both | Reported repository name. |
+| `--report-spool-dir` / `SLOP_REVIEW_REPORT_SPOOL_DIR` | both | Where an undelivered report is spooled. |
+| `--report-token-command` / `SLOP_REVIEW_REPORT_TOKEN_COMMAND` | both | Command that prints a report token. |
+| `--overview-cache-dir` / `SLOP_REVIEW_OVERVIEW_CACHE_DIR` | both | Cache for overview results. |
+| `--source-dir` / `SLOP_REVIEW_SOURCE_DIR` | both | Checkout root reported as tool source. |
+| `--tool-version` / `SLOP_REVIEW_TOOL_VERSION` | both | Reported slop-review version. |
+| `--tool-version-dirty` / `SLOP_REVIEW_TOOL_VERSION_DIRTY` | both | Whether the reported version is dirty. |
+| `--bench-case` / `SLOP_REVIEW_BENCH_CASE` | both | Benchmark case to run. |
+| `--bench-variant` / `SLOP_REVIEW_BENCH_VARIANT` | both | Benchmark variant to run. |
+| `--bench-run` / `SLOP_REVIEW_BENCH_RUN` | both | Benchmark run number. |
+| `--provider-config-cache-dir` / `SLOP_REVIEW_PROVIDER_CONFIG_CACHE_DIR` | both | Cache for the central provider config. |
+| `--fallback-provider` / `SLOP_REVIEW_FALLBACK_PROVIDER` | both | Fallback provider for chosen failure classes. |
+| `--fallback-model` / `SLOP_REVIEW_FALLBACK_MODEL` | both | Fallback model. |
+| `--fallback-reasoning-effort` / `SLOP_REVIEW_FALLBACK_REASONING_EFFORT` | both | Fallback reasoning effort. |
+| `--fallback-on` / `SLOP_REVIEW_FALLBACK_ON` | both | Failure classes that take the fallback. |
 
 Every `SLOP_REVIEW_*` setting is a flag, an environment variable or a line
 in a `.env` file, in that order of precedence: a flag beats the
