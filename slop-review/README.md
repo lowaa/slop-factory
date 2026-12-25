@@ -145,6 +145,11 @@ rather than those of the user it runs as, by pointing `CLAUDE_CONFIG_DIR`,
 keys and Claude Code's token (`CLAUDE_CODE_OAUTH_TOKEN`) in the environment. `HOME` is left as it is: the denylist above is taken
 from it.
 
+A `claude` review is not given the other `CLAUDE_CODE_*` variables, which a
+parent Claude Code session sets for its children, except those it signs in or
+reaches its provider with (Bedrock, Vertex, a gateway, a proxy, ...): see
+`userVars` in `internal/claudecli`.
+
 ## Reporting
 
 Optional, and off unless `SLOP_REVIEW_REPORT_URL` (`--report-to`) is set:

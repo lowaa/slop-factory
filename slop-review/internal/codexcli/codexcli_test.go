@@ -7,22 +7,17 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
-	"syscall"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/slop-review/internal/clirun"
 	"github.com/lowaa/slop-factory/slop-review/internal/review"
 )
 
 const fakeCodexScript = `#!/bin/sh
-if [ "$1" = "login" ]; then
-  exit "${FAKE_CODEX_LOGIN_EXIT:-0}"
-fi
 : > "$FAKE_CODEX_DIR/argv"
 out=""
 schema=""
@@ -39,12 +34,9 @@ cat > "$FAKE_CODEX_DIR/stdin"
 cp "$schema" "$FAKE_CODEX_DIR/schema"
 printf 'OpenAI Codex v0.154.0\n--------\nworkdir: /x\nmodel: gpt-test\nreasoning effort: high\n'
 case "$FAKE_CODEX_MODE" in
-  fail) echo "boom: something broke"; exit 3 ;;
   transcript) cat "$FAKE_CODEX_DIR/transcript"; exit 1 ;;
   killed) cat "$FAKE_CODEX_DIR/transcript"; kill -9 $$ ;;
   nofile) exit 0 ;;
-  block) exec sleep 1000 ;;
-  orphan) sleep 1000 & echo $! > "$FAKE_CODEX_DIR/child"; wait ;;
 esac
 printf '{"ok":true}' > "$out"
 `
@@ -77,7 +69,7 @@ func (f *fakeCodex) argv(t *testing.T) []string {
 	return strings.Split(strings.TrimSuffix(f.read(t, "argv"), "\n"), "\n")
 }
 
-func newRunner(f *fakeCodex, home string) *Runner {
+func newRunner(f *fakeCodex, home string) *clirun.Runner {
 	return New(&Options{Command: f.command, Home: home}, slog.DiscardHandler)
 }
 
@@ -96,15 +88,14 @@ func TestExec_HappyPath(t *testing.T) {
 	cwd := t.TempDir()
 	schema := `{"type":"object"}`
 
-	res, err := newRunner(f, home).Exec(context.Background(), &ExecRequest{
-		Cwd: cwd, Prompt: "review this", Schema: []byte(schema), Model: "gpt-x", ReasoningEffort: "high",
+	res, err := newRunner(f, home).Exec(context.Background(), &clirun.Request{
+		RepoRoot: cwd, Prompt: "review this", Schema: []byte(schema), Model: "gpt-x", ReasoningEffort: "high",
 	})
 	require.NoError(t, err)
 
 	assert.JSONEq(t, `{"ok":true}`, string(res.JSON))
-	assert.Equal(t, "gpt-test", res.Model)
+	assert.Equal(t, []string{"gpt-test"}, res.Models)
 	assert.Equal(t, "high", res.Effort)
-	assert.Equal(t, "0.154.0", res.Version)
 
 	argv := f.argv(t)
 	assert.Equal(t, "exec", argv[0])
@@ -135,7 +126,7 @@ func TestExec_HappyPath(t *testing.T) {
 func TestExec_OmitsModelAndEffortWhenUnset(t *testing.T) {
 	f := newFakeCodex(t, "ok")
 
-	_, err := newRunner(f, t.TempDir()).Exec(context.Background(), &ExecRequest{Cwd: t.TempDir(), Prompt: "p", Schema: []byte(`{}`)})
+	_, err := newRunner(f, t.TempDir()).Exec(context.Background(), &clirun.Request{RepoRoot: t.TempDir(), Prompt: "p", Schema: []byte(`{}`)})
 	require.NoError(t, err)
 
 	argv := f.argv(t)
@@ -143,14 +134,6 @@ func TestExec_OmitsModelAndEffortWhenUnset(t *testing.T) {
 	for _, a := range argv {
 		assert.False(t, strings.HasPrefix(a, "model_reasoning_effort"), "unexpected %q", a)
 	}
-}
-
-func TestExec_FailureIncludesTranscriptTail(t *testing.T) {
-	f := newFakeCodex(t, "fail")
-
-	_, err := newRunner(f, t.TempDir()).Exec(context.Background(), &ExecRequest{Cwd: t.TempDir(), Prompt: "p", Schema: []byte(`{}`)})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "boom: something broke")
 }
 
 // Only the line Codex itself ends a failed run with says it hit a limit:
@@ -173,9 +156,9 @@ func TestExec_AUsageLimitIsToldApart(t *testing.T) {
 			f := newFakeCodex(t, tc.mode)
 			require.NoError(t, os.WriteFile(filepath.Join(f.dir, "transcript"), []byte(tc.transcript), 0o600))
 
-			_, err := newRunner(f, t.TempDir()).Exec(context.Background(), &ExecRequest{Cwd: t.TempDir(), Prompt: "p", Schema: []byte(`{}`)})
+			_, err := newRunner(f, t.TempDir()).Exec(context.Background(), &clirun.Request{RepoRoot: t.TempDir(), Prompt: "p", Schema: []byte(`{}`)})
 			require.Error(t, err)
-			assert.Equal(t, tc.limit, errors.Is(err, ErrUsageLimit), "%v", err)
+			assert.Equal(t, tc.limit, errors.Is(err, clirun.ErrUsageLimit), "%v", err)
 			assert.Contains(t, err.Error(), strings.TrimSpace(tc.transcript), "the transcript's tail is kept")
 		})
 	}
@@ -184,100 +167,29 @@ func TestExec_AUsageLimitIsToldApart(t *testing.T) {
 func TestExec_NoFinalMessage(t *testing.T) {
 	f := newFakeCodex(t, "nofile")
 
-	_, err := newRunner(f, t.TempDir()).Exec(context.Background(), &ExecRequest{Cwd: t.TempDir(), Prompt: "p", Schema: []byte(`{}`)})
+	_, err := newRunner(f, t.TempDir()).Exec(context.Background(), &clirun.Request{RepoRoot: t.TempDir(), Prompt: "p", Schema: []byte(`{}`)})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "no final message")
 }
 
-func TestExec_HonoursContextCancellation(t *testing.T) {
-	f := newFakeCodex(t, "block")
-	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
-	defer cancel()
-
-	done := make(chan error, 1)
-	go func() {
-		_, err := newRunner(f, t.TempDir()).Exec(ctx, &ExecRequest{Cwd: t.TempDir(), Prompt: "p", Schema: []byte(`{}`)})
-		done <- err
-	}()
-
-	select {
-	case err := <-done:
-		require.Error(t, err)
-	case <-time.After(10 * time.Second):
-		t.Fatal("Exec did not return after its context was cancelled")
-	}
-}
-
-// A tool command codex started must die with it. In "orphan" mode the
-// fake's own child holds stdout open, so killing only the fake would leave
-// that child running and Exec waiting out WaitDelay; the deadline is set
-// well under WaitDelay to tell the two apart.
-func TestExec_CancellationKillsCodexsChildren(t *testing.T) {
-	f := newFakeCodex(t, "orphan")
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	runner, cwd := newRunner(f, t.TempDir()), t.TempDir()
-	done := make(chan error, 1)
-	go func() {
-		_, err := runner.Exec(ctx, &ExecRequest{Cwd: cwd, Prompt: "p", Schema: []byte(`{}`)})
-		done <- err
-	}()
-	var child int
-	require.Eventually(t, func() bool {
-		b, err := os.ReadFile(filepath.Join(f.dir, "child"))
-		if err != nil {
-			return false
-		}
-		child, err = strconv.Atoi(strings.TrimSpace(string(b)))
-		return err == nil
-	}, 5*time.Second, 10*time.Millisecond, "the fake never started its child")
-	t.Cleanup(func() { _ = syscall.Kill(child, syscall.SIGKILL) })
-
-	cancel()
-	select {
-	case err := <-done:
-		require.Error(t, err)
-	case <-time.After(2 * time.Second):
-		t.Fatal("Exec waited on codex's child after cancellation")
-	}
-	assert.Eventually(t, func() bool {
-		return errors.Is(syscall.Kill(child, 0), syscall.ESRCH)
-	}, 2*time.Second, 10*time.Millisecond, "codex's child outlived the cancelled run")
-}
-
-func TestCheckLogin(t *testing.T) {
-	f := newFakeCodex(t, "ok")
-	r := newRunner(f, "")
-
-	t.Setenv("FAKE_CODEX_LOGIN_EXIT", "0")
-	assert.NoError(t, r.CheckLogin(context.Background()))
-
-	t.Setenv("FAKE_CODEX_LOGIN_EXIT", "1")
-	err := r.CheckLogin(context.Background())
-	require.Error(t, err)
-	assert.True(t, errors.Is(err, ErrNotLoggedIn))
-}
-
 func TestBannerFields(t *testing.T) {
 	tests := []struct {
-		name                   string
-		transcript             string
-		model, effort, version string
+		name          string
+		transcript    string
+		model, effort string
 	}{
-		{"full", "OpenAI Codex v0.154.0\n--------\nworkdir: /x\nmodel: gpt-5.6-luna\nreasoning effort: medium\n", "gpt-5.6-luna", "medium", "0.154.0"},
-		{"missing effort", "OpenAI Codex v1.0.0\nmodel: m1\n", "m1", "", "1.0.0"},
-		{"missing model and version", "reasoning effort: low\n", "", "low", ""},
-		{"empty", "", "", "", ""},
-		{"first occurrence wins", "model: a\nmodel: b\n", "a", "", ""},
-		{"not at line start is ignored", "  the model: x\n", "", "", ""},
+		{"full", "OpenAI Codex v0.154.0\n--------\nworkdir: /x\nmodel: gpt-5.6-luna\nreasoning effort: medium\n", "gpt-5.6-luna", "medium"},
+		{"missing effort", "OpenAI Codex v1.0.0\nmodel: m1\n", "m1", ""},
+		{"missing model", "reasoning effort: low\n", "", "low"},
+		{"empty", "", "", ""},
+		{"first occurrence wins", "model: a\nmodel: b\n", "a", ""},
+		{"not at line start is ignored", "  the model: x\n", "", ""},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			model, effort, version := bannerFields(tc.transcript)
+			model, effort := bannerFields(tc.transcript)
 			assert.Equal(t, tc.model, model)
 			assert.Equal(t, tc.effort, effort)
-			assert.Equal(t, tc.version, version)
 		})
 	}
 }

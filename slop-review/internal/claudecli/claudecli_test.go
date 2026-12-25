@@ -7,14 +7,13 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
-	"syscall"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/lowaa/slop-factory/slop-review/internal/clirun"
 )
 
 const fakeClaudeScript = `#!/bin/sh
@@ -30,15 +29,12 @@ pwd > "$FAKE_CLAUDE_DIR/pwd"
 env > "$FAKE_CLAUDE_DIR/env"
 cat > "$FAKE_CLAUDE_DIR/stdin"
 case "$FAKE_CLAUDE_MODE" in
-  fail) echo "boom: something broke" >&2; exit 3 ;;
   badjson) printf 'not json at all'; exit 0 ;;
   iserror) printf '{"is_error":true,"subtype":"error_max_turns","result":"ran out of turns","structured_output":{"ok":true}}'; exit 0 ;;
   nostructured) printf '{"is_error":false,"subtype":"success","result":"plain text"}'; exit 0 ;;
   nullstructured) printf '{"is_error":false,"subtype":"success","result":"x","structured_output":null}'; exit 0 ;;
   nosandbox) echo "Error: sandbox required but unavailable: bubblewrap not found" >&2; exit 1 ;;
   leaklogin) printf '{"is_error":false,"subtype":"success","result":"","structured_output":{"summary":"env says %s"}}' "$CLAUDE_CODE_OAUTH_TOKEN"; exit 0 ;;
-  block) exec sleep 1000 ;;
-  orphan) sleep 1000 & echo $! > "$FAKE_CLAUDE_DIR/child"; wait ;;
 esac
 printf '{"is_error":false,"subtype":"success","result":"","structured_output":{"ok":true},"modelUsage":{"claude-b":{},"claude-a":{}}}'
 `
@@ -104,8 +100,8 @@ func valueAfter(t *testing.T, argv []string, flag string) string {
 	return ""
 }
 
-func execRequest(repo string) *ExecRequest {
-	return &ExecRequest{RepoRoot: repo, Prompt: "p", Schema: []byte(`{}`)}
+func execRequest(repo string) *clirun.Request {
+	return &clirun.Request{RepoRoot: repo, Prompt: "p", Schema: []byte(`{}`)}
 }
 
 func TestExec_HappyPath(t *testing.T) {
@@ -113,7 +109,7 @@ func TestExec_HappyPath(t *testing.T) {
 	repo := t.TempDir()
 	schema := `{"type":"object"}`
 
-	res, err := newRunner(f).Exec(context.Background(), &ExecRequest{
+	res, err := newRunner(f).Exec(context.Background(), &clirun.Request{
 		RepoRoot: repo, Prompt: "review this", Schema: []byte(schema), Model: "claude-x", ReasoningEffort: "high",
 	})
 	require.NoError(t, err)
@@ -195,19 +191,6 @@ func TestExec_RunsOutsideTheRepoAndRemovesItsScratchDirOnSuccess(t *testing.T) {
 	assert.Empty(t, f.scratchDirs(t))
 }
 
-func TestExec_KeepsItsScratchDirOnFailure(t *testing.T) {
-	f := newFakeClaude(t, "fail")
-
-	_, err := newRunner(f).Exec(context.Background(), execRequest(t.TempDir()))
-	require.Error(t, err)
-
-	dirs := f.scratchDirs(t)
-	require.Len(t, dirs, 1)
-	stderr, err := os.ReadFile(filepath.Join(dirs[0], "claude.stderr"))
-	require.NoError(t, err)
-	assert.Contains(t, string(stderr), "boom")
-}
-
 func TestExec_OmitsModelAndEffortWhenUnset(t *testing.T) {
 	f := newFakeClaude(t, "ok")
 
@@ -224,7 +207,6 @@ func TestExec_Failures(t *testing.T) {
 		mode    string
 		wantErr string
 	}{
-		{"fail", "boom: something broke"},
 		{"badjson", "printed no result"},
 		{"iserror", "ran out of turns"},
 		{"nostructured", "no structured output"},
@@ -242,71 +224,45 @@ func TestExec_Failures(t *testing.T) {
 	}
 }
 
+// workerEnv is what a Claude Code session and a slop-haus slot set for
+// their children, as literals so that a hole in the rule shows.
+// CLAUDE_CODE_FROM_A_LATER_RELEASE stands for what can't be listed.
+var workerEnv = []string{
+	"CLAUDECODE", "CLAUDE_PID", "CLAUDE_EFFORT", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_EXECPATH",
+	"CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_SESSION_ATTENDED",
+	"CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN",
+	"ANTHROPIC_MODEL", "CLAUDE_CODE_EFFORT_LEVEL", "CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE",
+	"CLAUDE_CODE_CHILD_NOTES_DIR", "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+	"CLAUDE_CODE_FROM_A_LATER_RELEASE",
+}
+
 func TestExec_EnvStripsTheParentSessionAndDisablesMemory(t *testing.T) {
 	f := newFakeClaude(t, "ok")
-	for _, name := range strippedEnv {
+	for _, name := range workerEnv {
 		t.Setenv(name, "leak")
 	}
-	t.Setenv("CLAUDE_CONFIG_DIR", "/my/claude/config")
-	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "slot-login")
+	// How the user's claude signs in and reaches its provider.
+	kept := []string{
+		"CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX",
+		"CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_MANTLE", "CLAUDE_CODE_USE_GATEWAY",
+		"CLAUDE_CODE_USE_GATEWAY_AUTH", "CLAUDE_CODE_CUSTOM_OAUTH_URL", "CLAUDE_CODE_ENABLE_PROXY_AUTH_HELPER",
+		"CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
+		"CLAUDE_CODE_SKIP_BEDROCK_AUTH", "CLAUDE_CODE_HTTPS_PROXY", "CLAUDE_CODE_CERT_STORE",
+	}
+	for _, name := range kept {
+		t.Setenv(name, "/kept")
+	}
 
 	_, err := newRunner(f).Exec(context.Background(), execRequest(t.TempDir()))
 	require.NoError(t, err)
 
 	env := strings.Split(f.read(t, "env"), "\n")
-	assert.Contains(t, env, "CLAUDE_CONFIG_DIR=/my/claude/config", "the login lives under CLAUDE_CONFIG_DIR")
-	assert.Contains(t, env, "CLAUDE_CODE_OAUTH_TOKEN=slot-login", "a slop-haus slot's login is this token")
+	for _, name := range kept {
+		assert.Contains(t, env, name+"=/kept")
+	}
 	assert.Contains(t, env, "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1")
 	for _, kv := range env {
-		name, _, _ := strings.Cut(kv, "=")
-		assert.NotContains(t, strippedEnv, name, "%s must not reach the review session", name)
-	}
-	// Pinned as a literal list: building it from strippedEnv would let a
-	// name drop out of both at once.
-	for _, name := range []string{
-		"CLAUDECODE", "CLAUDE_PID", "CLAUDE_EFFORT", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_EXECPATH",
-		"CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_SESSION_ATTENDED",
-		"CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN",
-		"ANTHROPIC_MODEL", "CLAUDE_CODE_EFFORT_LEVEL", "CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE",
-	} {
-		assert.Contains(t, strippedEnv, name)
-	}
-}
-
-func TestExec_HonoursContextCancellation(t *testing.T) {
-	f := newFakeClaude(t, "block")
-	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
-	defer cancel()
-
-	done := make(chan error, 1)
-	go func() {
-		_, err := newRunner(f).Exec(ctx, execRequest(t.TempDir()))
-		done <- err
-	}()
-
-	select {
-	case err := <-done:
-		require.Error(t, err)
-	case <-time.After(10 * time.Second):
-		t.Fatal("Exec did not return after its context was cancelled")
-	}
-}
-
-func TestExec_TimeoutBoundsTheRun(t *testing.T) {
-	f := newFakeClaude(t, "block")
-	r := New(&Options{Command: f.command, Timeout: 200 * time.Millisecond}, slog.DiscardHandler)
-
-	done := make(chan error, 1)
-	go func() {
-		_, err := r.Exec(context.Background(), execRequest(t.TempDir()))
-		done <- err
-	}()
-
-	select {
-	case err := <-done:
-		require.Error(t, err)
-	case <-time.After(10 * time.Second):
-		t.Fatal("Exec did not return after its timeout")
+		assert.False(t, strings.HasSuffix(kv, "=leak"), "%s must not reach the review session", kv)
 	}
 }
 
@@ -332,7 +288,7 @@ func TestCheckLogin(t *testing.T) {
 			err := newRunner(f).CheckLogin(context.Background())
 			if tc.wantErr {
 				require.Error(t, err)
-				assert.True(t, errors.Is(err, ErrNotLoggedIn))
+				assert.True(t, errors.Is(err, clirun.ErrNotLoggedIn))
 			} else {
 				assert.NoError(t, err)
 			}
@@ -343,52 +299,15 @@ func TestCheckLogin(t *testing.T) {
 func TestExec_RefusesARelativeRepoRoot(t *testing.T) {
 	f := newFakeClaude(t, "ok")
 
-	_, err := newRunner(f).Exec(context.Background(), &ExecRequest{RepoRoot: ".", Prompt: "p", Schema: []byte(`{}`)})
+	_, err := newRunner(f).Exec(context.Background(), &clirun.Request{RepoRoot: ".", Prompt: "p", Schema: []byte(`{}`)})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "must be absolute")
 	assert.NoFileExists(t, filepath.Join(f.dir, "argv"), "claude ran anyway")
 }
 
-// A tool command claude started must die with it. In "orphan" mode the
-// fake's own child holds stdout open, so killing only the fake would leave
-// that child running and Exec waiting out WaitDelay; the deadline is set
-// well under WaitDelay to tell the two apart.
-func TestExec_CancellationKillsClaudesChildren(t *testing.T) {
-	f := newFakeClaude(t, "orphan")
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	done := make(chan error, 1)
-	go func() {
-		_, err := newRunner(f).Exec(ctx, execRequest(t.TempDir()))
-		done <- err
-	}()
-	var child int
-	require.Eventually(t, func() bool {
-		b, err := os.ReadFile(filepath.Join(f.dir, "child"))
-		if err != nil {
-			return false
-		}
-		child, err = strconv.Atoi(strings.TrimSpace(string(b)))
-		return err == nil
-	}, 5*time.Second, 10*time.Millisecond, "the fake never started its child")
-	t.Cleanup(func() { _ = syscall.Kill(child, syscall.SIGKILL) })
-
-	cancel()
-	select {
-	case err := <-done:
-		require.Error(t, err)
-	case <-time.After(2 * time.Second):
-		t.Fatal("Exec waited on claude's child after cancellation")
-	}
-	assert.Eventually(t, func() bool {
-		return errors.Is(syscall.Kill(child, 0), syscall.ESRCH)
-	}, 2*time.Second, 10*time.Millisecond, "claude's child outlived the cancelled run")
-}
-
-func settingsOf(t *testing.T, r *Runner, repo string) (allowWrite, denyWrite []string) {
+func settingsOf(t *testing.T, c *cli, repo string) (allowWrite, denyWrite []string) {
 	t.Helper()
-	a, err := r.args(execRequest(repo))
+	a, err := c.args(execRequest(repo))
 	require.NoError(t, err)
 	var settings struct {
 		Sandbox struct {
@@ -409,21 +328,21 @@ func settingsOf(t *testing.T, r *Runner, repo string) (allowWrite, denyWrite []s
 func TestArgs_RunChecksAllowsWritingBuildCachesButStillDeniesTheRepo(t *testing.T) {
 	repo := t.TempDir()
 
-	allow, deny := settingsOf(t, New(&Options{RunChecks: true, WritableRoots: []string{"/cache/go-build"}}, slog.DiscardHandler), repo)
+	allow, deny := settingsOf(t, newCLI(&Options{Checks: &clirun.Checks{WritableRoots: []string{"/cache/go-build"}}}), repo)
 	assert.Equal(t, []string{"/cache/go-build"}, allow)
 	assert.Equal(t, []string{repo}, deny)
 
-	allow, _ = settingsOf(t, New(&Options{RunChecks: true, WritableRoots: []string{"/cache/go-build"}, TempDir: "/scratch"}, slog.DiscardHandler), repo)
+	allow, _ = settingsOf(t, newCLI(&Options{Checks: &clirun.Checks{WritableRoots: []string{"/cache/go-build"}, TempDir: "/scratch"}}), repo)
 	assert.Equal(t, []string{"/cache/go-build", "/scratch"}, allow, "the scratch temp dir is writable, not the system one")
 
-	allow, deny = settingsOf(t, New(&Options{WritableRoots: []string{"/cache/go-build"}}, slog.DiscardHandler), repo)
-	assert.Empty(t, allow, "without RunChecks nothing extra is writable")
+	allow, deny = settingsOf(t, newCLI(&Options{}), repo)
+	assert.Empty(t, allow, "without checks nothing extra is writable")
 	assert.Equal(t, []string{repo}, deny)
 }
 
 func TestArgs_RunChecksKeepsTheSandboxSafetySettings(t *testing.T) {
 	repo := t.TempDir()
-	a, err := New(&Options{RunChecks: true, WritableRoots: []string{"/cache"}, TempDir: "/scratch"}, slog.DiscardHandler).args(execRequest(repo))
+	a, err := newCLI(&Options{Checks: &clirun.Checks{WritableRoots: []string{"/cache"}, TempDir: "/scratch"}}).args(execRequest(repo))
 	require.NoError(t, err)
 	var settings struct {
 		Sandbox struct {
@@ -462,40 +381,13 @@ func TestEnv_DropsCredentialsButKeepsClaudesLogin(t *testing.T) {
 		t.Setenv(name, "kept")
 	}
 
-	env := New(&Options{}, slog.DiscardHandler).env()
+	env := newCLI(&Options{}).Env()
 	for _, kv := range env {
 		assert.NotEqual(t, "leak", strings.SplitN(kv, "=", 2)[1], kv)
 	}
 	for _, name := range kept {
 		assert.Contains(t, env, name+"=kept")
 	}
-}
-
-func TestEnv_RunChecksPointsTMPDIRAtTheScratchDir(t *testing.T) {
-	t.Setenv("TMPDIR", "/inherited")
-	env := New(&Options{RunChecks: true, TempDir: "/scratch"}, slog.DiscardHandler).env()
-	// exec uses the last value of a duplicated key, so the override must
-	// come after the inherited one.
-	assert.Equal(t, "TMPDIR=/scratch", lastWithPrefix(env, "TMPDIR="))
-	assert.NotContains(t, New(&Options{TempDir: "/scratch"}, slog.DiscardHandler).env(), "TMPDIR=/scratch", "only under run-checks")
-}
-
-func TestEnv_RunChecksStopsPythonWritingBytecodeIntoTheRepo(t *testing.T) {
-	t.Setenv("PYTHONDONTWRITEBYTECODE", "")
-	assert.Contains(t, New(&Options{RunChecks: true}, slog.DiscardHandler).env(), "PYTHONDONTWRITEBYTECODE=1")
-	// The parent may already export it, so only what env() adds counts.
-	require.NoError(t, os.Unsetenv("PYTHONDONTWRITEBYTECODE"))
-	assert.NotContains(t, New(&Options{}, slog.DiscardHandler).env(), "PYTHONDONTWRITEBYTECODE=1")
-}
-
-func lastWithPrefix(env []string, prefix string) string {
-	last := ""
-	for _, kv := range env {
-		if strings.HasPrefix(kv, prefix) {
-			last = kv
-		}
-	}
-	return last
 }
 
 // A plan's limit is what a fallback is for, so it is told apart; but only
@@ -514,10 +406,10 @@ func TestDecodeResult_AUsageLimitIsToldApart(t *testing.T) {
 		"5-hour limit reached ∙ resets 3pm",
 	} {
 		_, err := decodeResult(errorResult("success", text), nil, nil)
-		assert.ErrorIs(t, err, ErrUsageLimit, text)
+		assert.ErrorIs(t, err, clirun.ErrUsageLimit, text)
 		// Claude Code exits 1 on an API error.
 		_, err = decodeResult(errorResult("success", text), nil, errors.New("exit status 1"))
-		assert.ErrorIs(t, err, ErrUsageLimit, text)
+		assert.ErrorIs(t, err, clirun.ErrUsageLimit, text)
 	}
 	for name, out := range map[string][]byte{
 		"a context limit":         errorResult("success", "Context limit reached"),
@@ -528,7 +420,7 @@ func TestDecodeResult_AUsageLimitIsToldApart(t *testing.T) {
 		for _, runErr := range []error{nil, errors.New("exit status 1")} {
 			_, err := decodeResult(out, nil, runErr)
 			require.Error(t, err, name)
-			assert.NotErrorIs(t, err, ErrUsageLimit, name)
+			assert.NotErrorIs(t, err, clirun.ErrUsageLimit, name)
 		}
 	}
 }
@@ -577,26 +469,16 @@ func TestArgs_RefusesWritableRootsThatExposeTheRepo(t *testing.T) {
 	}
 	for name, root := range tests {
 		t.Run(name, func(t *testing.T) {
-			r := New(&Options{RunChecks: true, WritableRoots: []string{root}}, slog.DiscardHandler)
+			r := newCLI(&Options{Checks: &clirun.Checks{WritableRoots: []string{root}}})
 			_, err := r.args(execRequest(repo))
 			require.Error(t, err)
-			r = New(&Options{RunChecks: true, TempDir: root}, slog.DiscardHandler)
+			r = newCLI(&Options{Checks: &clirun.Checks{TempDir: root}})
 			_, err = r.args(execRequest(repo))
 			require.Error(t, err)
 		})
 	}
-	_, err := New(&Options{RunChecks: true, WritableRoots: []string{t.TempDir()}}, slog.DiscardHandler).args(execRequest(repo))
+	_, err := newCLI(&Options{Checks: &clirun.Checks{WritableRoots: []string{t.TempDir()}}}).args(execRequest(repo))
 	require.NoError(t, err)
-	// Without RunChecks the roots are ignored, so they aren't judged.
-	_, err = New(&Options{WritableRoots: []string{"/"}}, slog.DiscardHandler).args(execRequest(repo))
-	require.NoError(t, err)
-}
-
-func TestCheckLogin_MissingExecutableIsUnavailable(t *testing.T) {
-	r := New(&Options{Command: filepath.Join(t.TempDir(), "missing-claude")}, slog.DiscardHandler)
-	assert.ErrorIs(t, r.CheckLogin(context.Background()), ErrUnavailable)
-	_, err := r.Exec(context.Background(), execRequest(t.TempDir()))
-	assert.ErrorIs(t, err, ErrUnavailable)
 }
 
 func TestCheckSandbox_NamesThePackageToInstall(t *testing.T) {
@@ -636,7 +518,7 @@ func TestExec_NestedInAWorkerInheritsNoneOfItsSession(t *testing.T) {
 
 	t.Setenv("HOME", home)
 	t.Setenv("CLAUDE_CONFIG_DIR", cfg)
-	for _, name := range strippedEnv {
+	for _, name := range workerEnv {
 		t.Setenv(name, "worker-"+name)
 	}
 
@@ -644,7 +526,7 @@ func TestExec_NestedInAWorkerInheritsNoneOfItsSession(t *testing.T) {
 	require.NoError(t, err)
 
 	env := f.read(t, "env")
-	for _, name := range strippedEnv {
+	for _, name := range workerEnv {
 		assert.NotContains(t, env, name+"=", "the worker's %s leaked", name)
 	}
 	assert.NotContains(t, env, "worker-")
@@ -684,4 +566,7 @@ func TestExec_RefusesAScratchDirInsideTheRepo(t *testing.T) {
 	_, err := newRunner(f).Exec(context.Background(), execRequest(repo))
 	require.Error(t, err)
 	assert.NoFileExists(t, filepath.Join(f.dir, "argv"), "claude ran anyway")
+	left, err := os.ReadDir(repo)
+	require.NoError(t, err)
+	assert.Empty(t, left, "the refused scratch dir was left in the repository")
 }

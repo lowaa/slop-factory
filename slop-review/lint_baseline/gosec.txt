@@ -6,12 +6,7 @@ internal/bench/runner.go G204
 internal/bench/runner.go G306
 internal/centralconfig/centralconfig.go G304
 internal/centralconfig/centralconfig.go G304
-internal/claudecli/claudecli.go G204
-internal/claudecli/claudecli.go G204
 internal/claudecli/read_deny.go G703
-internal/codexcli/codexcli.go G204
-internal/codexcli/codexcli.go G204
-internal/codexcli/codexcli.go G304
 internal/codexcli/home.go G703
 internal/config/config.go G101
 internal/config/config.go G101
