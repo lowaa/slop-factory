@@ -142,17 +142,22 @@ export const MobileInterruptible: StoryObj = variants(Interruptible).mobile;
 export const DarkInterruptible: StoryObj = variants(Interruptible).dark;
 export const MobileDarkInterruptible: StoryObj = variants(Interruptible).mobileDark;
 
-// Answered on screen, with the microphone off once the question is heard. It is off too while
-// the list is shown, which has no sign of it.
+// The microphone is off while the question is read, and listens for the answer once it has
+// been. It is off too while the list is shown, which has no sign of it.
 export const HandsFreeQuestion: StoryObj = story(async ({ canvas, userEvent }) => {
   await handsFree(canvas);
   await bench.utters("Merge ticket 7.", [{ words: "7", reason: "critical" }]);
   await expect(await canvas.findByRole("button", { name: "Send" })).toBeVisible();
   await expect(bench.microphones).toBe(1);
-  bench.sounds();
-  await expect(await canvas.findByText("Waiting for your answer. The microphone is off.")).toBeVisible();
+  const question = bench.sounds();
+  await expect(await canvas.findByText("Asking. Answer once the question has been read.")).toBeVisible();
   await expect(bench.microphones).toBe(0);
+  await expect(canvas.getByText("Or answer aloud. Say “yes”, “no” or the right number.")).toBeVisible();
   await expect(canvas.queryByText(/hold the button/)).toBeNull();
+  await bench.stream.receive({ kind: "playback_ended", playbackId: question, reason: "finished", failure: "" });
+  await waitFor(() => expect(bench.microphones).toBe(1));
+  bench.hear();
+  await expect(await canvas.findByText("Listening for your answer")).toBeVisible();
   await userEvent.click(canvas.getByRole("button", { name: "Send" }));
   await waitFor(() => expect(bench.microphones).toBe(1));
   await userEvent.click(canvas.getByRole("link", { name: /Change conversation/ }));

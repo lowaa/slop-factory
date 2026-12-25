@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import Button from "@slop-factory/ui/button";
-import { hint } from "./questions";
+import { howToAnswer } from "./questions";
 import type { Ask, CommandQuestion, Switchboard } from "./switchboard";
 import { Doubts, TicketsNamed } from "./voice_question";
 import { describe, scopeName, targetName } from "./wording";
@@ -34,7 +34,9 @@ function named(ask: Ask) {
 
 // What the page asks about a command to itself. Give it the question's key,
 // so that each has the focus.
-export function CommandCard({ question, board, unlock }: { question: CommandQuestion; board: Switchboard; unlock: () => void }) {
+export function CommandCard({ question, board, unlock, handsFree = false }: {
+  question: CommandQuestion; board: Switchboard; unlock: () => void; handsFree?: boolean;
+}) {
   const { key, ask, text, aloud } = question;
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => { title.current?.focus(); }, []);
@@ -54,7 +56,7 @@ export function CommandCard({ question, board, unlock }: { question: CommandQues
           ))}
         </div>
       )}
-      {aloud && <p className="voice-hint">Or hold the button. {hint(question)}</p>}
+      {aloud && <p className="voice-hint">{howToAnswer(question, handsFree)}</p>}
       <div className="voice-actions">
         <Button onClick={() => board.drop(key)}>{ask.kind === "unconfirmed" ? "Leave it" : "Cancel"}</Button>
         {text && ask.kind !== "unconfirmed" && <Button onClick={() => board.asMessage(key)}>Send as a message</Button>}

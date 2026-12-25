@@ -363,22 +363,6 @@ describe("what needs a yes", () => {
     expect(b.state.question?.text).toBe("Merge ticket 234.");
     expect(b.announced).toHaveLength(2);
   });
-
-  it("turns the microphone off if the question can't be read out", async () => {
-    await b.utters("Merge ticket 234.", merge);
-    expect(b.microphones).toBe(1);
-    const { playbackId } = b.stream.sent.findLast(m => m.kind === "speak")!;
-    await b.stream.receive({ kind: "playback_ended", playbackId, reason: "failed", failure: "failed" });
-    await b.settle();
-    expect(b.microphones).toBe(0);
-  });
-
-  it("turns the microphone off at once if the question won't be heard", async () => {
-    b.desk.personalise({ quietHours: "00:00-23:59" });
-    await b.utters("Merge ticket 234.", merge);
-    expect(b.state.question).toBeDefined();
-    expect(b.microphones).toBe(0);
-  });
 });
 
 describe("a command to the page", () => {

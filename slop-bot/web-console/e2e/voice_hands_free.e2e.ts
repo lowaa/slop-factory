@@ -7,7 +7,10 @@ import { Desk } from "./voice_desk.ts";
 
 // Each word of a reply is a note of a fifth of a second, so this one lasts.
 const long = "word ".repeat(100).trim();
-const heard = [long, "And then the tests.", "Cancel the turn.", long, "Fix the bug.", "But change nothing yet.", "Thank you.", "Stop."];
+const heard = [
+  long, "And then the tests.", "Cancel the turn.", long, "Fix the bug.", "But change nothing yet.", "Thank you.",
+  "Open the release chat.", "The first one.", "Stop.",
+];
 
 // HandsFree is someone who talks to a page that listens all the time.
 class HandsFree {
@@ -190,6 +193,23 @@ async function holdsBack(user: HandsFree) {
   await desk.idle();
 }
 
+async function answersAloud(user: HandsFree) {
+  const { desk, page } = user;
+  await desk.create("Release planning");
+  const notes = await desk.create("Release notes");
+  await user.utter();
+  await page.getByRole("heading", { name: "Which conversation?" }).waitFor();
+  await desk.tab.status("Asking. Answer once the question has been read.");
+  assert.equal(await desk.tab.microphones(), 0);
+  await desk.tab.announces("Which one? First, Release notes. Second, Release planning.");
+  await desk.tab.status("Listening for your answer");
+  assert.equal(await desk.tab.microphones(), 1);
+  await user.utter();
+  await desk.tab.announces("Now in Release notes.");
+  assert.equal(new URL(page.url()).searchParams.get("chat"), notes);
+  assert.deepEqual(await desk.prompts(notes), []);
+}
+
 async function ends(user: HandsFree) {
   const { desk, page } = user;
   await user.utter();
@@ -208,6 +228,7 @@ const steps: [string, (user: HandsFree) => Promise<void>][] = [
   ["isn't interrupted where that is turned off", neverInterrupted],
   ["adds what is said before any reply to the same request", goesOn],
   ["shows what nobody may have said, and sends it at a tap", holdsBack],
+  ["answers a question aloud, once it has been read", answersAloud],
   ["keeps a bare stop from the agent, and ends with the microphone off", ends],
 ];
 
