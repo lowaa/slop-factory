@@ -60,6 +60,40 @@ func TestAScopeMustBeItsOwn(t *testing.T) {
 	require.ErrorIs(t, enter(), os.ErrNotExist, "there is no such group")
 }
 
+// The files the kernel would make are there already.
+func TestTheRunGetsAPartOfTheScopeWithTheLimit(t *testing.T) {
+	root := t.TempDir()
+	h := &memcap.Host{Root: root, Self: filepath.Join(root, "self")}
+	put(t, h.Self, "0::/user/a.scope\n")
+	scopeDir := filepath.Join(root, "user/a.scope")
+	for _, name := range []string{"cgroup.subtree_control", "gate/cgroup.procs", "run/memory.max", "run/memory.oom.group"} {
+		put(t, filepath.Join(scopeDir, name), "")
+	}
+	pid := strconv.Itoa(os.Getpid())
+	t.Setenv("GATE_SCOPED", pid)
+	scope, err := h.Enter()
+	require.NoError(t, err)
+	g, err := scope.Limit(1.5)
+	require.NoError(t, err, "a kernel without swap accounting will do")
+	require.NoError(t, g.Close())
+	put(t, filepath.Join(scopeDir, "run/memory.swap.max"), "")
+	g, err = scope.Limit(1.5)
+	require.NoError(t, err)
+	require.NoError(t, g.Close())
+
+	for name, want := range map[string]string{
+		"gate/cgroup.procs": pid, "cgroup.subtree_control": "+memory",
+		"run/memory.max": "1610612736", "run/memory.swap.max": "0", "run/memory.oom.group": "1",
+	} {
+		got, err := os.ReadFile(filepath.Join(scopeDir, name)) // #nosec G304 -- the test's own directory
+		require.NoError(t, err)
+		assert.Equal(t, want, string(got), name)
+	}
+	require.NoError(t, os.Remove(filepath.Join(scopeDir, "run/memory.max")))
+	_, err = scope.Limit(1.5)
+	require.ErrorIs(t, err, os.ErrNotExist)
+}
+
 func TestExceededIsTheGroupsOwnLimit(t *testing.T) {
 	dir := t.TempDir()
 	f, err := os.Open(dir) // #nosec G304 -- the test's own directory

@@ -141,7 +141,7 @@ func (h *Host) divide() (*Scope, error) {
 	}
 	s := &Scope{Dir: filepath.Join(h.Root, own)}
 	gate := filepath.Join(s.Dir, "gate")
-	if err := os.Mkdir(gate, 0o750); err != nil {
+	if err := os.MkdirAll(gate, 0o750); err != nil {
 		return nil, err
 	}
 	if err := write(gate, "cgroup.procs", strconv.Itoa(os.Getpid())); err != nil {
@@ -154,7 +154,7 @@ func (h *Host) divide() (*Scope, error) {
 // of it is killed at once.
 func (s *Scope) Limit(gb float64) (*Group, error) {
 	dir := filepath.Join(s.Dir, "run")
-	if err := os.Mkdir(dir, 0o750); err != nil {
+	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return nil, err
 	}
 	for _, set := range [][2]string{
