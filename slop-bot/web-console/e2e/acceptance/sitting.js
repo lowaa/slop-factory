@@ -115,8 +115,10 @@
 
   async function sit() {
     document.body.prepend(panel);
-    Object.assign(document.body.style, { display: "flex", flexDirection: "column", height: "100dvh" });
-    for (const other of document.body.children) if (other !== panel && other.id === "root") Object.assign(other.style, { flex: "1", minHeight: "0" });
+    // The app is as high as the screen, and has to leave the panel its room.
+    const room = new CSSStyleSheet();
+    room.replaceSync("body { display: flex; flex-direction: column; height: 100dvh } #root { flex: 1; min-height: 0 } #root > * { height: 100% }");
+    document.adoptedStyleSheets.push(room);
     const part = await (await fetch(`/acceptance/sitting/part?name=${name}`)).json();
     small.textContent = part.title;
     const ready = part.steps[0].play === undefined ? () => button("End hands-free") : () => button("Read aloud") ?? button("Read again");

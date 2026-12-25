@@ -240,6 +240,8 @@ export class Rig {
     for (const [i, prompt] of ["One", "Two", "Three", "Four"].entries()) {
       await this.call("SendPrompt", { id: this.#chats.listen, requestId: randomUUID(), text: prompt, action: "PROMPT_ACTION_SEND" });
       await eventually(async () => (await this.messages(this.#chats.listen)).filter(m => m.role === "assistant").length, i + 1);
+      // It takes no other until the turn is over, which is a moment later.
+      await eventually(async () => !(await this.call("GetChat", { id: this.#chats.listen })).chat.live, true);
     }
   }
 
