@@ -1,6 +1,5 @@
-import { newRequestId } from "./request_id";
+import { newRequestId, submitCommand } from "./request_id";
 import { useContext, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { Code, ConnectError } from "@connectrpc/connect";
 import { useQueryClient } from "@tanstack/react-query";
 import Button from "@slop-factory/ui/button";
 import { Connected, workKey } from "./queries";
@@ -72,13 +71,9 @@ function Editor<T>({ name, revision, initial, children, submit, run, repeatable,
     const requestId = draft.requestId ?? newRequestId();
     save({ ...draft, pending: true, requestId, error: undefined });
     try {
-      await run(draft.value, requestId);
-      clear();
-    } catch (cause) {
-      const error = ConnectError.from(cause);
-      const ambiguous = [Code.Unavailable, Code.DeadlineExceeded, Code.Unknown, Code.Canceled, Code.Internal].includes(error.code);
-      save({ ...draft, pending: false, unconfirmed: error.code === Code.AlreadyExists, requestId: ambiguous ? requestId : undefined,
-        error: ambiguous ? "No confirmation. " + (repeatable ? "Retry this submission safely." : "Check the current state before submitting again.") : error.rawMessage });
+      const problem = await submitCommand(id => run(draft.value, id), requestId, !!repeatable);
+      if (!problem) clear();
+      else save({ ...draft, pending: false, unconfirmed: problem.blocked, requestId: problem.retry ? requestId : undefined, error: problem.text });
     } finally {
       await cache.invalidateQueries({ queryKey: workKey });
     }
