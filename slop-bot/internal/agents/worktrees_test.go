@@ -31,7 +31,7 @@ func TestACleanFindsAWorktreeNothingRecords(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, res, 1)
 	assert.True(t, res[0].Removed)
-	assert.Equal(t, []string{path}, f.wts.removed)
+	assert.Equal(t, []string{path}, f.wts.removed.all())
 }
 
 // A worktree released to a person is theirs: only --force touches it.
@@ -54,7 +54,7 @@ func TestAPlainCleanLeavesAReleasedWorktreeAlone(t *testing.T) {
 	assert.False(t, res[0].Removed)
 	require.Len(t, res[0].Reasons, 1)
 	assert.Equal(t, agents.Released, res[0].Reasons[0].Kind)
-	assert.Empty(t, f.wts.removed)
+	assert.Empty(t, f.wts.removed.all())
 
 	res, err = f.mgr.CleanWorktrees(ctx, "9", true)
 	require.NoError(t, err)
@@ -70,12 +70,12 @@ func (w *recordingWorktrees) Check(context.Context, ident.TicketID, *worktree.Wo
 func (w *recordingWorktrees) ForceCleanup(_ context.Context, ticket ident.TicketID, wt *worktree.Worktree) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.cleanups = append(w.cleanups, ticket)
+	w.cleanups.add(ticket)
 	if wt.RepoPath == "" {
 		return errors.New("no repo path")
 	}
 	// Marked, so a test can tell a forced removal from Cleanup's.
-	w.removed = append(w.removed, wt.Path+" (forced)")
+	w.removed.add(wt.Path + " (forced)")
 	return nil
 }
 
@@ -138,7 +138,7 @@ func TestAKeptWorktreeIsListedOnceAndCleanedForEveryAgentRecordingIt(t *testing.
 	require.NoError(t, err)
 	require.Len(t, res, 1)
 	assert.True(t, res[0].Removed)
-	assert.Equal(t, []string{"/ws/t9-app"}, f.wts.removed)
+	assert.Equal(t, []string{"/ws/t9-app"}, f.wts.removed.all())
 	left, err := f.state.Agents.WithWorktrees(ctx)
 	require.NoError(t, err)
 	require.Len(t, left, 1)
@@ -159,7 +159,7 @@ func TestALiveAgentsWorktreesArentCleaned(t *testing.T) {
 		require.ErrorIs(t, err, agents.ErrWorktreesInUse)
 		assert.Contains(t, err.Error(), "t8-live")
 	}
-	assert.Empty(t, f.wts.removed)
+	assert.Empty(t, f.wts.removed.all())
 }
 
 func TestAForcedCleanDiscardsEachWorktree(t *testing.T) {
@@ -170,7 +170,7 @@ func TestAForcedCleanDiscardsEachWorktree(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, res, 1)
 	assert.True(t, res[0].Removed)
-	assert.Equal(t, []string{"/ws/t9-app (forced)"}, f.wts.removed)
+	assert.Equal(t, []string{"/ws/t9-app (forced)"}, f.wts.removed.all())
 }
 
 // At start, a worktree on disk that no agent's record names (its start
@@ -189,7 +189,5 @@ func TestStartCleansUpTheWorktreesNothingRecords(t *testing.T) {
 	f.wts.mu.Unlock()
 
 	f.restartWith(nil)
-	f.wts.mu.Lock()
-	defer f.wts.mu.Unlock()
-	assert.Equal(t, []string{"/ws/t10-app"}, f.wts.removed)
+	assert.Equal(t, []string{"/ws/t10-app"}, f.wts.removed.all())
 }

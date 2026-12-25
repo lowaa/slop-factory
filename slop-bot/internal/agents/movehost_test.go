@@ -51,12 +51,14 @@ func (f *fixture) pausedAtWork() (*tickets.Ticket, ident.Principal) {
 // requireStayed is that nothing of a ticket refused a move has changed.
 func (f *fixture) requireStayed(before *tickets.Ticket, agent ident.AgentID) {
 	f.t.Helper()
+	// An end the refusal gave it all the same would clean up its worktrees.
+	f.mgr.Handled(f.ctx(), agent)
 	now := f.ticket(before.ID)
 	assert.Equal(f.t, machine, now.ClaimedBy)
 	assert.Equal(f.t, before.Status, now.Status)
 	assert.Len(f.t, now.Comments, len(before.Comments))
 	assert.Equal(f.t, agent, f.agentFor(before.ID).ID, "its agent is still there")
-	assert.Empty(f.t, f.wts.cleanups)
+	assert.Empty(f.t, f.wts.cleanups.all())
 }
 
 func TestAMoveOffTheHostLetsATicketGoWithItsHandover(t *testing.T) {
@@ -84,7 +86,7 @@ func TestAMoveOffTheHostLetsATicketGoWithItsHandover(t *testing.T) {
 		assert.Contains(t, note.Body, want)
 	}
 	f.noLiveAgent(tk.ID)
-	assert.Equal(t, []ident.TicketID{tk.ID}, f.wts.cleanups)
+	assert.Equal(t, []ident.TicketID{tk.ID}, f.wts.cleanups.all())
 	ev := f.await(string(api.EventMovedOffHost), nil)
 	var said api.MovedOffHostPayload
 	require.NoError(t, json.Unmarshal(ev.Payload, &said))
@@ -180,7 +182,7 @@ func TestAMoveOffTheHostIsRefused(t *testing.T) {
 		_, err := f.moveOff(a.Ticket, false)
 		require.ErrorIs(t, err, agents.ErrNotMovable)
 		assert.Equal(t, machine, f.ticket(a.Ticket).ClaimedBy)
-		assert.Empty(t, f.wts.published)
+		assert.Empty(t, f.wts.published.all())
 	})
 	t.Run("of another host's ticket", func(t *testing.T) {
 		t.Parallel()
@@ -223,7 +225,7 @@ func TestAMoveOffTheHostIsRefused(t *testing.T) {
 			_, err := f.moveOff(tk.ID, true)
 			require.ErrorIs(t, err, agents.ErrStaysHere)
 			require.ErrorContains(t, err, tc.says)
-			assert.Empty(t, f.wts.published, "refused before anything is pushed")
+			assert.Empty(t, f.wts.published.all(), "refused before anything is pushed")
 			f.requireStayed(before, p.Agent)
 		})
 	}

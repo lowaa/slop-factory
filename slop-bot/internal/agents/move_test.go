@@ -82,7 +82,7 @@ func TestAMoveBetweenTurnsHandsTheTicketOver(t *testing.T) {
 
 	next := f.agentFor(tk.ID)
 	assert.Equal(t, "codex", next.Harness)
-	assert.NotContains(t, f.wts.cleanups, tk.ID, "the worktrees are kept for the next agent")
+	assert.NotContains(t, f.wts.cleanups.all(), tk.ID, "the worktrees are kept for the next agent")
 	assert.Equal(t, "codex", f.ticket(tk.ID).Agent.Harness, "the ticket says where it runs now")
 
 	asks, err := f.state.Messages.OpenAsksFrom(f.ctx(), next.ID)
@@ -348,7 +348,7 @@ func TestAMoveCutShortByARestartIsFinished(t *testing.T) {
 	_, kick := f.awaitMoved(agent.Agent, tk.ID, "codex")
 	assert.Contains(t, kick.Text, "## Handover")
 	assert.Equal(t, "codex", f.agentFor(tk.ID).Harness)
-	assert.NotContains(t, f.wts.cleanups, tk.ID)
+	assert.NotContains(t, f.wts.cleanups.all(), tk.ID)
 }
 
 // A session left running by a daemon restart must exit before another
@@ -403,7 +403,7 @@ func TestAMoveStopsASessionThatSurvivedARestart(t *testing.T) {
 		})
 	})
 	f.awaitMoved(agent.Agent, tk.ID, "codex")
-	assert.NotContains(t, f.wts.cleanups, tk.ID)
+	assert.NotContains(t, f.wts.cleanups.all(), tk.ID)
 }
 
 // A failed turn leaves the agent in the plan-limit queue. Its successor
@@ -498,7 +498,7 @@ func TestFailedMoveSuccessorKeepsWorktreesAndHandover(t *testing.T) {
 	f.await(agents.EventMisconfigure, heldFor(tk.ID))
 	f.mgr.WaitStarts()
 	_ = f.session()
-	assert.NotContains(t, f.wts.cleanups, tk.ID)
+	assert.NotContains(t, f.wts.cleanups.all(), tk.ID)
 	pending, err := f.state.Agents.Moved(f.ctx(), []ident.TicketID{tk.ID})
 	require.NoError(t, err)
 	assert.True(t, pending[tk.ID])
@@ -548,8 +548,11 @@ func TestMoveWaitsIfTheSurvivingSessionCannotBeAdopted(t *testing.T) {
 		})
 	})
 	f.await(agents.EventUserTold, toldContaining("could not take back the old session"))
+	// A pass that took the ticket for free would start a successor now.
+	f.pass()
+	f.mgr.WaitStarts()
 	assert.Equal(t, a.Agent, f.agentFor(tk.ID).ID)
-	assert.NotContains(t, f.wts.cleanups, tk.ID)
+	assert.NotContains(t, f.wts.cleanups.all(), tk.ID)
 }
 
 func TestAutoMoveAfterRestartWaitsForTheFullDelay(t *testing.T) {

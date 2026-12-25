@@ -53,7 +53,7 @@ func TestUnassigningATicketCutsItsAgentsTurnShortAndAssigningItBackCarriesOn(t *
 	f.quiet()
 	assert.True(t, f.mgr.IsParked(a.ID), "a message doesn't wake it")
 	assert.Positive(t, f.pending(a.ID), "it waits")
-	assert.Empty(t, f.wts.cleanups, "its worktree is kept")
+	assert.Empty(t, f.wts.cleanups.all(), "its worktree is kept")
 	rec := f.agentFor(a.Ticket)
 	assert.Nil(t, rec.EndedAt, "stopped, not ended")
 	assert.Zero(t, f.active(state.PoolNormal), "a stopped agent holds no slot")
