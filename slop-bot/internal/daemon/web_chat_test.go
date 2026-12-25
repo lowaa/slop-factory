@@ -27,6 +27,7 @@ const (
 	send         = pb.PromptAction_PROMPT_ACTION_SEND
 	steer        = pb.PromptAction_PROMPT_ACTION_STEER
 	queue        = pb.PromptAction_PROMPT_ACTION_QUEUE
+	join         = pb.PromptAction_PROMPT_ACTION_JOIN
 	continueChat = pb.PromptAction_PROMPT_ACTION_CONTINUE
 )
 
@@ -303,7 +304,10 @@ func TestWebChatControls(t *testing.T) {
 	next := b.prompt(t, a, "later", queue, first)
 	assert.Equal(t, next, b.prompt(t, a, "later", queue, first))
 	last := b.prompt(t, a, "last", queue, first)
-	assert.Equal(t, []int64{next, last}, b.history(t, a).Chat.Queued)
+	more := b.prompt(t, a, "also", join, next)
+	h := b.history(t, a)
+	assert.Equal(t, []int64{next, more, last}, h.Chat.Queued)
+	assert.Equal(t, join, h.Messages[len(h.Messages)-1].Action)
 	_, err = b.SendPrompt(ctx, &pb.SendPromptRequest{Id: a, RequestId: "later", Text: "later", Action: steer, TurnId: first})
 	require.Equal(t, connect.CodeAlreadyExists, connect.CodeOf(err))
 	_, err = s.Do(ctx, fake.Command{Cmd: fake.CmdTurnEnd})
@@ -311,7 +315,7 @@ func TestWebChatControls(t *testing.T) {
 	r, err = s.Await(ctx, fake.RepUser)
 	require.NoError(t, err)
 	assert.False(t, r.MidTurn)
-	assert.Equal(t, "later", r.Text)
+	assert.Equal(t, "later also", r.Text)
 	_, err = s.Do(ctx, fake.Command{Cmd: fake.CmdTurnStart})
 	require.NoError(t, err)
 	readUntil(t, st, func(v *pb.FollowChatResponse) bool { return v.Chat.TurnId == next && v.Chat.CanSteer })
@@ -384,7 +388,8 @@ func TestWebChatBadRequests(t *testing.T) {
 	b := openBrowser(t, testPaths(t))
 	ctx := t.Context()
 	for _, q := range []*pb.SendPromptRequest{
-		{}, {Id: 1, RequestId: "x", Action: queue, Text: "x"}, {Id: 1, RequestId: "x", Action: send, TurnId: 1, Text: "x"},
+		{}, {Id: 1, RequestId: "x", Action: queue, Text: "x"}, {Id: 1, RequestId: "x", Action: join, Text: "x"},
+		{Id: 1, RequestId: "x", Action: join, TurnId: 1, Text: "x", Artifacts: []*pb.ArtifactRef{{RevisionId: "1fd9a5a5-5a0c-4a0c-9a3b-0f2b6f1f5a11"}}}, {Id: 1, RequestId: "x", Action: send, TurnId: 1, Text: "x"},
 		{Id: 1, RequestId: "x", Action: send, Text: " "}, {Id: 1, RequestId: "x", Action: send, Text: "x", Artifacts: []*pb.ArtifactRef{{RevisionId: "untrusted"}}},
 	} {
 		_, err := b.SendPrompt(ctx, q)

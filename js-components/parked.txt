@@ -1,0 +1,32 @@
+# Parked js-components packages: kept, but with their tests switched off.
+#
+# Each is the browser half of part of go-server-kit: auth, privacy, and
+# logging (records for the kit's privacy/otelproxy). No app uses them yet, but future apps probably will, so the
+# code stays. Until then their vitest and Storybook tests don't run in
+# js-components/test.sh, native_test.sh or CI, and so they may have drifted
+# from the kit and from the packages they build on. Lint and typecheck still
+# run on them, which catches most of what a dependency update breaks.
+#
+# What reads this list:
+#   js-components/native_test.sh   skips test and test:storybook for these
+#   dev-tools/ci/kit_fixtures.sh   doesn't compare the kit fixtures that only
+#                                  these packages' tests read
+#   dev-tools/lint/parked.mjs      fails when anything outside these packages
+#                                  depends on one (the "parked" linter in
+#                                  dev-tools/lint/repo.sh)
+#
+# To turn a package's tests on again, delete its line here, then run
+#   dev-tools/ci/kit_fixtures.sh --update   (privacy: see CONTRIBUTING.md's
+#                                           "Refresh shared fixtures")
+#   js-components/test.sh
+# and fix what has drifted. Whoever first makes an app use a parked package
+# turns its tests on in that same pull request: the parked linter fails
+# until they do. Parked packages may depend on each other.
+#
+# By hand, while parked, from the repo root after npm ci:
+#   npm test -w js-components/auth
+#   npm run test:storybook -w js-components/auth
+# or the same in the test image's shell: ATTACH=1 js-components/test.sh unit.
+js-components/auth
+js-components/logging
+js-components/privacy

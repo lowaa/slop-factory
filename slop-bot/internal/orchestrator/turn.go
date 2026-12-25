@@ -47,7 +47,8 @@ type Turn struct {
 	mu       sync.Mutex
 	current  int64
 	canSteer bool
-	queue    []*conversation.Message
+	joins    joins
+	queue    []queued
 	err      error
 }
 
@@ -134,13 +135,20 @@ func (t *Turn) prompts(conv harness.Conversation, l *launch) error {
 			return err
 		}
 	}
+	caps := l.h.Capabilities()
+	t.joins.scoped = caps.TurnScopedSteer
 	for m := l.first; m != nil; m = t.advance() {
 		if err := t.send(conv, m, prior); err != nil {
 			return err
 		}
 		prior = nil
-		if err := t.follow(conv, l.h.Capabilities().TurnScopedSteer); err != nil {
+		if err := t.follow(conv, caps.TurnScopedSteer); err != nil {
 			return err
+		}
+		for t.carriesOn() {
+			if err := t.follow(conv, caps.TurnScopedSteer); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -172,14 +180,26 @@ func (t *Turn) follow(c harness.Conversation, canSteer bool) error {
 			return t.ctx.Err()
 		case s := <-t.commands:
 			s.result <- t.accept(c, s.message)
+			if err := t.pass(c); err != nil {
+				return err
+			}
 		case ev, ok := <-c.Events():
 			if !ok {
 				return harness.ErrExited
 			}
-			if ev.Kind == harness.TurnStarted {
+			switch ev.Kind {
+			case harness.TurnStarted:
 				t.running(canSteer)
+				t.joins.live = true
+			case harness.MessageRead:
+				t.read(ev.Message)
+			case harness.TurnEnded:
+				t.joins.live = false
 			}
 			if err := t.record(&ev); err != nil || ev.Kind == harness.TurnEnded {
+				return err
+			}
+			if err := t.pass(c); err != nil {
 				return err
 			}
 		}

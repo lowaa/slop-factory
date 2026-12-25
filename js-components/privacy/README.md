@@ -1,5 +1,9 @@
 # @slop-factory/privacy
 
+> **Parked: this package's tests are off.** It is the browser half of go-server-kit's `privacy` package. No app uses it yet, so its vitest and Storybook tests don't run in `js-components/test.sh`, `native_test.sh` or CI, and it may have drifted from the kit and from the packages it builds on. Lint and typecheck still run.
+>
+> **To turn them on**, in the pull request that first makes an app use it: delete the `js-components/privacy` line from [`js-components/parked.txt`](../parked.txt), then `dev-tools/ci/kit_fixtures.sh --update` and the rest of [Refresh shared fixtures](../../CONTRIBUTING.md#refresh-shared-fixtures) (its legal tables are compared again from then on), run `js-components/test.sh` and fix what has drifted. The `parked` linter (`dev-tools/lint/repo.sh`) fails any change that depends on it while it is still listed. To run its tests by hand meanwhile, from the repo root after `npm ci`: `npm test -w js-components/privacy` and `npm run test:storybook -w js-components/privacy`.
+
 Browser side of the privacy framework in go-server-kit's `privacy/README.md` (read that first: the model, the routes, GPC in §7). Two parts, one package:
 
 - `@slop-factory/privacy/legal_docs`: the legal document pages and footer links.

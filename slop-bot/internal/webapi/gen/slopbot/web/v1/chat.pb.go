@@ -29,6 +29,11 @@ const (
 	PromptAction_PROMPT_ACTION_CONTINUE    PromptAction = 2
 	PromptAction_PROMPT_ACTION_STEER       PromptAction = 3
 	PromptAction_PROMPT_ACTION_QUEUE       PromptAction = 4
+	// More of the request whose prompt turn_id names, while that is running or
+	// queued. The running turn takes it if the harness can say that it did.
+	// Otherwise it is the next turn, under its own message ID. It is never
+	// dropped at the turn's end, as a steer may be. Text only.
+	PromptAction_PROMPT_ACTION_JOIN PromptAction = 5
 )
 
 // Enum value maps for PromptAction.
@@ -39,6 +44,7 @@ var (
 		2: "PROMPT_ACTION_CONTINUE",
 		3: "PROMPT_ACTION_STEER",
 		4: "PROMPT_ACTION_QUEUE",
+		5: "PROMPT_ACTION_JOIN",
 	}
 	PromptAction_value = map[string]int32{
 		"PROMPT_ACTION_UNSPECIFIED": 0,
@@ -46,6 +52,7 @@ var (
 		"PROMPT_ACTION_CONTINUE":    2,
 		"PROMPT_ACTION_STEER":       3,
 		"PROMPT_ACTION_QUEUE":       4,
+		"PROMPT_ACTION_JOIN":        5,
 	}
 )
 
@@ -1017,7 +1024,7 @@ type ChatMessage struct {
 	Artifacts []*ArtifactRef         `protobuf:"bytes,5,rep,name=artifacts,proto3" json:"artifacts,omitempty"`
 	RequestId string                 `protobuf:"bytes,6,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
 	Action    PromptAction           `protobuf:"varint,7,opt,name=action,proto3,enum=slopbot.web.v1.PromptAction" json:"action,omitempty"`
-	// For queue and steer, the targeted turn. For replies, the source turn.
+	// For queue, steer and join, the targeted turn. For replies, the source turn.
 	TurnId        int64 `protobuf:"varint,8,opt,name=turn_id,json=turnId,proto3" json:"turn_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1694,13 +1701,14 @@ const file_slopbot_web_v1_chat_proto_rawDesc = "" +
 	"\x12FollowChatResponse\x12(\n" +
 	"\x04chat\x18\x01 \x01(\v2\x14.slopbot.web.v1.ChatR\x04chat\x127\n" +
 	"\bmessages\x18\x02 \x03(\v2\x1b.slopbot.web.v1.ChatMessageR\bmessages\x12\x16\n" +
-	"\x06cursor\x18\x03 \x01(\x03R\x06cursor*\x93\x01\n" +
+	"\x06cursor\x18\x03 \x01(\x03R\x06cursor*\xab\x01\n" +
 	"\fPromptAction\x12\x1d\n" +
 	"\x19PROMPT_ACTION_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12PROMPT_ACTION_SEND\x10\x01\x12\x1a\n" +
 	"\x16PROMPT_ACTION_CONTINUE\x10\x02\x12\x17\n" +
 	"\x13PROMPT_ACTION_STEER\x10\x03\x12\x17\n" +
-	"\x13PROMPT_ACTION_QUEUE\x10\x042\xb1\x05\n" +
+	"\x13PROMPT_ACTION_QUEUE\x10\x04\x12\x16\n" +
+	"\x12PROMPT_ACTION_JOIN\x10\x052\xb1\x05\n" +
 	"\vChatService\x12_\n" +
 	"\x0eGetChatOptions\x12%.slopbot.web.v1.GetChatOptionsRequest\x1a&.slopbot.web.v1.GetChatOptionsResponse\x12P\n" +
 	"\tListChats\x12 .slopbot.web.v1.ListChatsRequest\x1a!.slopbot.web.v1.ListChatsResponse\x12S\n" +

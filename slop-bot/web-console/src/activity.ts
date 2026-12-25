@@ -1,6 +1,7 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { QueryClient } from "@tanstack/react-query";
 import { capabilities, client, dashboard, workKey } from "./queries";
+import { Reconnector, type Heard } from "./reconnector";
 
 async function refreshWorkspace(cache: QueryClient) {
   await Promise.all([
@@ -13,84 +14,70 @@ async function refreshWorkspace(cache: QueryClient) {
 // include events the follower hasn't delivered yet.
 export function followWork(cache: QueryClient, live: (connected: boolean) => void) {
   let after = cache.getQueryData(dashboard.queryKey)?.cursor;
-  let stream: AbortController | undefined;
-  let retry: ReturnType<typeof setTimeout>;
-  let deadline: ReturnType<typeof setTimeout>;
   let refresh: ReturnType<typeof setTimeout> | undefined;
+  let liveState: boolean | undefined;
+  let started = false;
   let stopped = false;
 
+  function report(connected: boolean) {
+    if (liveState === connected) return;
+    liveState = connected;
+    live(connected);
+  }
+
   function invalidate() {
-    if (refresh || stopped) return;
+    if (refresh !== undefined || stopped) return;
+    // Coalesce bursts from a busy stream to one refresh at a time.
     refresh = setTimeout(() => {
       refresh = undefined;
       void cache.invalidateQueries({ queryKey: workKey }, { cancelRefetch: false });
     }, 250);
   }
 
-  async function connect() {
-    clearTimeout(retry);
-    clearTimeout(deadline);
-    const reconnect = !!stream;
-    stream?.abort();
-    const controller = new AbortController();
-    stream = controller;
-    const { signal } = controller;
-    const arm = () => {
-      clearTimeout(deadline);
-      // The daemon sends a checkpoint every five seconds, even when idle.
-      deadline = setTimeout(() => {
-        live(false);
-        void connect();
-      }, 15000);
-    };
-    try {
-      if (after === undefined) {
-        const snapshot = await cache.fetchQuery(dashboard);
-        if (signal.aborted) return;
-        after = snapshot.cursor;
-      }
-      arm();
-      let first = true;
-      for await (const batch of client.followActivity({ after }, { signal })) {
-        if (signal.aborted) return;
-        arm();
-        if (first) {
-          first = false;
-          if (reconnect) await refreshWorkspace(cache);
-          else invalidate();
-          if (signal.aborted) return;
-          live(true);
-        } else invalidate();
-        after = batch.cursor;
-      }
-    } catch (error) {
-      if (signal.aborted) return;
-      if (ConnectError.from(error).code === Code.OutOfRange) after = undefined;
+  async function read(signal: AbortSignal, heard: Heard) {
+    const reconnect = started;
+    started = true;
+    if (after === undefined) {
+      const snapshot = await cache.fetchQuery(dashboard);
+      if (signal.aborted) return false;
+      after = snapshot.cursor;
     }
-    if (signal.aborted) return;
-    clearTimeout(deadline);
-    live(false);
-    retry = setTimeout(() => { void connect(); }, 2000);
+    heard.expect();
+    let first = true;
+    for await (const batch of client.followActivity({ after }, { signal })) {
+      if (signal.aborted) return false;
+      heard.batch();
+      if (first) {
+        first = false;
+        if (reconnect) await refreshWorkspace(cache);
+        else invalidate();
+        if (signal.aborted) return false;
+        report(true);
+      } else invalidate();
+      after = batch.cursor;
+    }
+    return false;
   }
 
-  function resume() {
-    if (document.hidden) return;
-    live(false);
-    void connect();
-  }
-
-  void connect();
-  document.addEventListener("visibilitychange", resume);
-  window.addEventListener("online", resume);
-  window.addEventListener("pageshow", resume);
+  const link = new Reconnector({
+    read,
+    status(status) {
+      if (status === "connecting" && !liveState) return;
+      report(false);
+    },
+    failed(error) {
+      if (ConnectError.from(error).code === Code.OutOfRange) {
+        after = undefined;
+        return "restart";
+      }
+      return "retry";
+    },
+  });
+  const stop = link.watch();
   return () => {
     stopped = true;
-    stream?.abort();
-    clearTimeout(retry);
-    clearTimeout(deadline);
+    stop();
     clearTimeout(refresh);
-    document.removeEventListener("visibilitychange", resume);
-    window.removeEventListener("online", resume);
-    window.removeEventListener("pageshow", resume);
+    refresh = undefined;
   };
 }

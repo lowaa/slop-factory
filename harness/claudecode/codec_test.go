@@ -584,3 +584,58 @@ func TestRecordedAPIFailures(t *testing.T) {
 	}
 	assert.Equal(t, 15, seen)
 }
+
+// uuids are what the user records written to buf were sent with.
+func uuids(t *testing.T, buf *bytes.Buffer) []string {
+	t.Helper()
+	var out []string
+	for dec := json.NewDecoder(buf); dec.More(); {
+		var r userRecord
+		require.NoError(t, dec.Decode(&r))
+		out = append(out, r.UUID)
+	}
+	return out
+}
+
+func lifecycle(uuid, state string) string {
+	return `{"type":"command_lifecycle","command_uuid":"` + uuid + `","state":"` + state + `"}`
+}
+
+func TestItTellsWhenAMessageWasRead(t *testing.T) {
+	t.Parallel()
+	var buf bytes.Buffer
+	c := &codec{unread: map[string]*harness.Message{}}
+	first, second, late := &harness.Message{Text: "one"}, &harness.Message{Text: "two"}, &harness.Message{Text: "three"}
+	for _, m := range []*harness.Message{first, second, late} {
+		require.NoError(t, c.Send(t.Context(), wire(&buf), m, false))
+	}
+	ids := uuids(t, &buf)
+	evs := decodeAll(t, c,
+		lifecycle(ids[0], "queued"), lifecycle(ids[0], "started"), `{"type":"system","subtype":"init"}`,
+		lifecycle(ids[1], "queued"), lifecycle(ids[2], "queued"), lifecycle("another", "started"),
+		lifecycle(ids[1], "started"), lifecycle(ids[1], "started"), lifecycle(ids[1], "completed"),
+		`{"type":"result","subtype":"success"}`, lifecycle(ids[0], "completed"),
+		// Left over, it begins a turn of its own.
+		lifecycle(ids[2], "started"), `{"type":"system","subtype":"init"}`)
+	assert.Equal(t, []harness.EventKind{
+		harness.MessageRead, harness.TurnStarted, harness.MessageRead, harness.UsageReport, harness.TurnEnded,
+		harness.MessageRead, harness.TurnStarted,
+	}, kinds(evs))
+	assert.Same(t, first, evs[0].Message)
+	assert.Same(t, second, evs[2].Message)
+	assert.Same(t, late, evs[5].Message)
+}
+
+// A ticket's agent doesn't ask, and is run exactly as before there was
+// anything to ask for: the same input, and no more events.
+func TestNothingChangesForWhoDoesNotAskWhatWasRead(t *testing.T) {
+	t.Parallel()
+	c := (&Harness{}).codec("id", &harness.Workspace{})
+	var buf bytes.Buffer
+	require.NoError(t, c.Send(t.Context(), wire(&buf), &harness.Message{Text: "hello"}, false))
+	require.NoError(t, c.Send(t.Context(), wire(&buf), &harness.Message{Text: "and more"}, true))
+	assert.Equal(t, `{"type":"user","message":{"role":"user","content":[{"type":"text","text":"hello"}]}}`+"\n"+
+		`{"type":"user","message":{"role":"user","content":[{"type":"text","text":"and more"}]}}`+"\n", buf.String())
+	assert.Empty(t, decodeAll(t, c, lifecycle("", "started"), lifecycle("another", "started")))
+	assert.NotNil(t, (&Harness{}).codec("id", &harness.Workspace{TellRead: true}).unread)
+}

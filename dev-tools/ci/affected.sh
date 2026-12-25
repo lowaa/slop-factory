@@ -66,9 +66,8 @@ ROOT_DOCS=('*.md' LICENSE)
 REPO_WIDE=(
   # dev-tools/lint/lint.bats: every Python file is in a ruff project, and
   # each project's test.sh runs its linter. reap/no_pid_names.bats and
-  # reap_label.bats read every .bats file. style-check/coverage.bats renders
-  # js-components/privacy's stories.
-  "dev-tools *.py */test.sh */native_test.sh *.bats js-components/privacy"
+  # reap_label.bats read every .bats file.
+  "dev-tools *.py */test.sh */native_test.sh *.bats"
   # dev-tools/quality/spec/every_project_spec.sh: every project has a
   # quality.sh, but for those pending.txt lists.
   "dev-tools/quality */quality.sh"

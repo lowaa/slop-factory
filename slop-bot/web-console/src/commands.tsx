@@ -25,6 +25,7 @@ export function CommandFeedback() {
         </Button>
         <Button disabled={pending} onClick={() => setFeedback(undefined)}>Stop retrying</Button>
       </>}
+      {feedback?.blocked && <Button disabled={pending} onClick={() => setFeedback(undefined)}>Dismiss</Button>}
     </output>
   );
 }

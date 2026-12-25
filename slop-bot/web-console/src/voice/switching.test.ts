@@ -472,6 +472,7 @@ describe("hands-free", () => {
     await b.enter();
     await b.handsFree();
     await b.utters("Merge ticket 7", critical("7"));
+    b.sounds();
     expect(b.microphones).toBe(0);
     b.desk.endHandsFree();
     await b.connect();

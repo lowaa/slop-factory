@@ -7,7 +7,7 @@ import { Desk } from "./voice_desk.ts";
 
 // Each word of a reply is a note of a fifth of a second, so this one lasts.
 const long = "word ".repeat(100).trim();
-const heard = [long, "And then the tests.", "Cancel the turn.", long, "Stop."];
+const heard = [long, "And then the tests.", "Cancel the turn.", long, "Fix the bug.", "But change nothing yet.", "Stop."];
 
 // HandsFree is someone who talks to a page that listens all the time.
 class HandsFree {
@@ -160,6 +160,22 @@ async function neverInterrupted(user: HandsFree) {
   await user.audible(false);
 }
 
+async function goesOn(user: HandsFree) {
+  const { desk, page } = user;
+  await page.getByRole("combobox", { name: "Interrupting a reply by talking" }).selectOption("normal");
+  await desk.idle();
+  await desk.setModel("fixture/hold");
+  await user.utter();
+  await user.button("Cancel turn").waitFor();
+  const turn = await user.turn();
+  await user.utter();
+  await user.button("Cancel turn and 1 waiting").waitFor();
+  const actions = (await desk.stored()).filter(m => m.role === "user").slice(-2).map(({ body, action }) => [body, action]);
+  assert.deepEqual(actions, [["Fix the bug.", "PROMPT_ACTION_SEND"], ["But change nothing yet.", "PROMPT_ACTION_JOIN"]]);
+  await desk.call("StopTurn", { id: desk.chat, turnId: turn });
+  await desk.idle();
+}
+
 async function ends(user: HandsFree) {
   const { desk, page } = user;
   await user.utter();
@@ -176,6 +192,7 @@ const steps: [string, (user: HandsFree) => Promise<void>][] = [
   ["lets go of the microphone while muted", mutes],
   ["cancels the turn when those words are said, and no more", cancels],
   ["isn't interrupted where that is turned off", neverInterrupted],
+  ["adds what is said before any reply to the same request", goesOn],
   ["keeps a bare stop from the agent, and ends with the microphone off", ends],
 ];
 
