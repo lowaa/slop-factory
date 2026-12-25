@@ -130,7 +130,7 @@ func (h *Harness) Start(ctx context.Context, ws *harness.Workspace, resume *harn
 
 // codecOptions are one conversation's.
 func (h *Harness) codecOptions(ws *harness.Workspace, resume *harness.ConversationRef) *codecOptions {
-	opts := &codecOptions{clock: h.Clock, logger: h.Logger, version: h.version(), effort: ws.Effort, permissive: ws.Permissive, cwd: ws.Dir}
+	opts := &codecOptions{clock: h.Clock, logger: h.Logger, version: h.version(), effort: ws.Effort, permissive: ws.Permissive, cwd: ws.Dir, tellRead: ws.TellRead}
 	if h.Gate != nil {
 		opts.guard, opts.by = h.Gate, ident.AgentPrincipal(ws.Agent, ws.Ticket)
 	}
