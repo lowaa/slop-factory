@@ -2,11 +2,15 @@
 
 package proc
 
-import "syscall"
+import (
+	"syscall"
+
+	"github.com/lowaa/slop-factory/dev-tools/gate/internal/memcap"
+)
 
 // attributes puts the command in a group of its own. Only Linux can also end
 // it when gate is killed outright.
-func attributes() *syscall.SysProcAttr {
+func attributes(*memcap.Group) *syscall.SysProcAttr {
 	return &syscall.SysProcAttr{Setsid: true}
 }
 

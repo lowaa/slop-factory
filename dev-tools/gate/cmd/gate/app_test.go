@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/dev-tools/gate/internal/ledger"
+	"github.com/lowaa/slop-factory/dev-tools/gate/internal/memcap"
 	"github.com/lowaa/slop-factory/dev-tools/gate/internal/proc"
 	"github.com/lowaa/slop-factory/dev-tools/gate/internal/queue"
 	"github.com/lowaa/slop-factory/dev-tools/gate/internal/runlog"
@@ -41,6 +42,7 @@ func TestMain(m *testing.M) {
 		app := &App{
 			Poll: poll, In: os.Stdin, Out: os.Stdout, Err: os.Stderr,
 			Machine: &settings.Machine{Getenv: os.Getenv, Home: home, CPUs: 1, MemGB: 1},
+			Limits:  memcap.System(),
 		}
 		os.Exit(app.Run(os.Args[1:]))
 	}
@@ -56,12 +58,15 @@ type bench struct {
 	t   *testing.T
 	dir string
 	env map[string]string
+	// limits is what a gate in this process has: a real one would start the
+	// test binary again.
+	limits *fakeLimits
 }
 
 func newBench(t *testing.T) *bench {
 	t.Helper()
 	dir := t.TempDir()
-	return &bench{t: t, dir: dir, env: map[string]string{
+	return &bench{t: t, dir: dir, limits: &fakeLimits{}, env: map[string]string{
 		"HOME": dir, "GATE_DIR": dir, "GATE_LOG": filepath.Join(dir, "log"), "GATE_CPUS": "10", "GATE_MEM_GB": "20",
 	}}
 }
@@ -79,6 +84,7 @@ func (b *bench) run(args ...string) (code int, out, errs string) {
 	app := &App{
 		Poll: poll, Out: files[0], Err: files[1],
 		Machine: &settings.Machine{Getenv: func(k string) string { return b.env[k] }, Home: b.dir, CPUs: 1, MemGB: 1},
+		Limits:  b.limits,
 	}
 	code = app.Run(args)
 	text := make([]string, 2)
@@ -358,6 +364,8 @@ func TestItLearnsFromTheLog(t *testing.T) {
 	assert.Equal(t, queue.Need{CPUs: 4, MemGB: 4}, b.reserved("true"))
 	b.ran(func(*runlog.Run) {})
 	assert.Equal(t, queue.Need{CPUs: 7, MemGB: 6}, b.reserved("true"))
+	b.ran(func(r *runlog.Run) { r.Exit, r.PeakGB = 137, 12 })
+	assert.Equal(t, queue.Need{CPUs: 7, MemGB: 6}, b.reserved("true"), "one stopped for memory teaches nothing")
 	assert.Equal(t, queue.Need{CPUs: 2, MemGB: 6}, b.reserved("--cpus", "2", "true"))
 	assert.Equal(t, queue.Need{CPUs: 7, MemGB: 3}, b.reserved("--mem", "3", "true"))
 	assert.Equal(t, queue.Need{CPUs: 10, MemGB: 20}, b.reserved("--all", "true"))
@@ -408,9 +416,10 @@ func TestStatus(t *testing.T) {
 	b := newBench(t)
 	code, out, _ := b.run("--status")
 	assert.Zero(t, code)
-	assert.Equal(t, "reserved: 0 of 10 cores, 0 of 20 GB\n", out)
+	assert.Equal(t, "reserved: 0 of 10 cores, 0 of 20 GB\nmemory limit: 3 times what a run reserved, at least 8 GB\n", out)
 	_, out, _ = b.run("--status", "-o", "json")
-	assert.JSONEq(t, `{"budget": {"cpus": 10, "mem_gb": 20}, "reserved": {"cpus": 0, "mem_gb": 0}, "runs": []}`, out)
+	assert.JSONEq(t, `{"budget": {"cpus": 10, "mem_gb": 20}, "reserved": {"cpus": 0, "mem_gb": 0}, "runs": [],
+		"mem_limit": {"enforced": true, "factor": 3, "min_gb": 8}}`, out)
 
 	a := b.job("--cpus", "6", "--mem", "7.5", "--expect", "3")
 	a.started()
@@ -419,6 +428,7 @@ func TestStatus(t *testing.T) {
 
 	_, out, _ = b.run("--status")
 	assert.Regexp(t, `^reserved: 6 of 10 cores, 7.5 of 20 GB
+memory limit: 3 times what a run reserved, at least 8 GB
   running 0m  6 cores, 7.5 GB  pid \d+ in .*: sh -c echo on; read x \|\| :
   waiting 0m  9 cores, 4 GB  .*
   waiting 0m  9 cores, 4 GB  .*

@@ -32,6 +32,7 @@ func TestDefaultsComeFromTheMachine(t *testing.T) {
 	assert.Equal(t, &settings.Settings{
 		Rules:   queue.Rules{Budget: queue.Need{CPUs: 16, MemGB: 40}, Pass: 5 * time.Minute, Hold: 10 * time.Minute},
 		Default: queue.Need{CPUs: 4, MemGB: 4},
+		Cap:     settings.Cap{Factor: 3, MinGB: 8},
 		Dir:     filepath.Join(m.Home, ".cache"),
 		Log:     filepath.Join(m.Home, ".local/state/slop-gate/runs.jsonl"),
 	}, s)
@@ -52,6 +53,8 @@ cpus = 12   # of 20
 mem_gb=30.5
 default_cpus = 2
 default_mem_gb = 3
+mem_limit_factor = 2.5
+mem_limit_min_gb = 6
 pass_seconds = 60
 hold_seconds = 90
 `)
@@ -59,7 +62,7 @@ hold_seconds = 90
 	require.NoError(t, err)
 	assert.Equal(t, &settings.Settings{
 		Rules:   queue.Rules{Budget: queue.Need{CPUs: 3, MemGB: 30.5}, Pass: time.Minute},
-		Default: queue.Need{CPUs: 2, MemGB: 3}, Dir: "/d", Log: "/l",
+		Default: queue.Need{CPUs: 2, MemGB: 3}, Cap: settings.Cap{Factor: 2.5, MinGB: 6}, Dir: "/d", Log: "/l",
 	}, s)
 
 	env["XDG_CONFIG_HOME"] = filepath.Join(m.Home, "xdg")
@@ -73,6 +76,21 @@ hold_seconds = 90
 	s, err = settings.Load(m)
 	require.NoError(t, err)
 	assert.Equal(t, 8.0, s.Rules.Budget.MemGB)
+}
+
+func TestTheLimitIsWithinTheBudget(t *testing.T) {
+	t.Parallel()
+	c := &settings.Cap{Factor: 3, MinGB: 8}
+	for reserved, want := range map[float64]float64{1: 8, 4: 12, 10: 30, 20: 40, 40: 40} {
+		assert.Equal(t, want, c.Of(reserved, 40), "%g GB", reserved)
+	}
+	assert.Equal(t, 5.0, c.Of(1, 5), "a small machine")
+
+	_, err := settings.Load(machine(t, map[string]string{"GATE_MEM_LIMIT_FACTOR": "0.5"}))
+	require.ErrorContains(t, err, "mem_limit_factor")
+	s, err := settings.Load(machine(t, map[string]string{"GATE_MEM_LIMIT_FACTOR": "0"}))
+	require.NoError(t, err)
+	assert.Zero(t, s.Cap.Factor)
 }
 
 func TestUrgentFromTheEnvironment(t *testing.T) {
