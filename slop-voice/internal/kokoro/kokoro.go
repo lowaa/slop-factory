@@ -37,8 +37,10 @@ const (
 
 const (
 	sampleRate = 24000
-	// maxThreads is as many as were seen to help: no more were tried.
-	maxThreads = 8
+	// maxThreads leaves cores free on a machine with 8: with a thread on each,
+	// a piece waits for whichever is held up by other work, and took up to 1.2 s
+	// rather than 0.3 s.
+	maxThreads = 6
 )
 
 // Options are what an Adapter needs besides a profile.
