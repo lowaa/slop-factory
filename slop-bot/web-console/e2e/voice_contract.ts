@@ -267,7 +267,7 @@ async function joining(world: World) {
   const join = (text: string): Prompt => ({ chat, text, requestId: randomUUID(), action: "join", turn });
   // This harness takes nothing into a running turn, so it has to wait.
   const more = await send(page, join("but change nothing yet"));
-  await state(page, chat, "queued", [more]);
+  await eventually(async () => (await page.evaluate(id => window.voice.state(id), chat))?.queued.join(), more);
   assert.equal((await world.stored(chat)).turn, turn);
   assert.equal(await cancel(page, chat, turn), "cancelled");
   await idle(world, chat);
