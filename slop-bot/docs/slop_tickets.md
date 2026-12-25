@@ -1,7 +1,7 @@
 # Tickets on a slop-tickets server
 
 Several machines can work from one ticket list. Each runs its own slop-bot,
-and all of them use a [slop-tickets](../slop-tickets/README.md) server. A
+and all of them use a [slop-tickets](../../slop-tickets/README.md) server. A
 ticket is worked by one of them, start to finish.
 
 ```yaml
@@ -106,7 +106,7 @@ the other hosts with their branches pushed and a handover on each. See
 ## When a host dies
 
 Its tickets stay claimed, as it may only be asleep. If it is gone for good,
-[release its claims](../slop-tickets/README.md#when-a-machine-dies). Work that
+[release its claims](../../slop-tickets/README.md#when-a-machine-dies). Work that
 it hadn't pushed is lost with it.
 
 Another host picks up a released ticket within five minutes if its status is
@@ -215,5 +215,5 @@ Upgrade the server first, then each host, in any order.
   and asks the forge and this host's clones read-only.
 
 `slop-bot upgrade-build` upgrades slop-bot only. The server has [its own
-steps](../slop-tickets/README.md#upgrade). While it restarts, the hosts treat
+steps](../../slop-tickets/README.md#upgrade). While it restarts, the hosts treat
 it as any outage.

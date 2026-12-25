@@ -34,6 +34,14 @@ rendering again.
 4. **Optional captures.** Pass a directory of browser captures with
    `--e2e`. The report matches rules without source maps by at-rule context
    and selector. A selector rewritten during a build may remain listed.
+   `collect_pages.mjs` writes such a capture for a site that is not a
+   Storybook (the stories have `collect_stories.mjs`):
+
+   ```
+   node dev-tools/style-check/coverage/collect_pages.mjs --out <capture.json> --viewports <config.json> [--scheme light]... [--workers <n>] <url>...
+   ```
+
+   Put the captures in a directory and pass it as `--e2e` above.
 5. **Report.** Each dev-server rule is mapped back to its SCSS line through the
    source map. A rule is listed only if no story used it, no story reached it,
    and no e2e capture used a rule with the same context and selector.
