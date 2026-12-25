@@ -157,6 +157,9 @@ func (m *Manager) launchAgent(ctx context.Context, t *tickets.Ticket, pool state
 	}
 	m.event(ctx, EventSpawned, id, t.ID, &api.SpawnedPayload{Harness: spec.Harness, Driver: h.Driver()})
 	pr := workflowPR(ar.wf)
+	if from == nil {
+		from = m.lateFrom(ctx, t.ID, id)
+	}
 	if err := m.kickOff(ctx, a, m.kickoffBodyRole(ctx, from, id, t, wts, roleKickInfo{role: ar.role, pr: pr})); err != nil {
 		return nil, m.abortStart(ctx, a, t, err)
 	}

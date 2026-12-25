@@ -1,6 +1,7 @@
 package agents_test
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -15,13 +16,13 @@ func TestASyncDoesntWaitOnAnotherTicketsSync(t *testing.T) {
 	f := newFixture(t, "")
 	slow, other := f.file("slow", nil), f.file("other", nil)
 	f.mgr.WaitStarts()
-	var otherErr error
-	f.racing.afterGet(slow.ID, func() {
+	otherErr := errors.New("the other ticket's sync never ran")
+	ctx := f.racing.afterGet(f.ctx(), slow.ID, func() {
 		// Run while the slow ticket's sync is under way. The bound only
 		// ends a sync that waits on it, which is the failure.
 		ctx := testwait.Context(t, "the other ticket's sync")
 		otherErr = f.mgr.Sync(ctx, other.ID)
 	})
-	require.NoError(t, f.mgr.Sync(f.ctx(), slow.ID))
+	require.NoError(t, f.mgr.Sync(ctx, slow.ID))
 	require.NoError(t, otherErr)
 }

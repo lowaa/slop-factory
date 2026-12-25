@@ -73,7 +73,7 @@ func (f *fixture) endedByCancel(ticket ident.TicketID) {
 	assert.Equal(f.t, agentfsm.EndCancelled, reason(finished))
 	f.mgr.WaitStarts()
 	f.noLiveAgent(ticket)
-	assert.Equal(f.t, []ident.TicketID{ticket}, f.wts.cleanups, "cleaned up once")
+	assert.Equal(f.t, []ident.TicketID{ticket}, f.wts.cleanups.all(), "cleaned up once")
 	assert.Zero(f.t, f.count(ofType("", agents.EventUserTold)), "nothing for the user to fix")
 	assert.Equal(f.t, tickets.StatusCancelled, f.ticket(ticket).Status)
 }

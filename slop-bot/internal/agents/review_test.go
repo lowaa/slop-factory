@@ -140,7 +140,7 @@ func TestReviewHandsFromDevToFreshReviewerAndBackToResumedDev(t *testing.T) {
 	assert.Equal(t, "reviewing", string(wf.Stage))
 	assert.Equal(t, devID, wf.Ctx.Dev, "the dev context is kept for a fix round")
 	assert.Equal(t, "https://example.test/pr/1", f.firstPR(ctx, tk.ID))
-	assert.NotContains(t, f.wts.cleanups, tk.ID, "the worktrees are kept")
+	assert.NotContains(t, f.wts.cleanups.all(), tk.ID, "the worktrees are kept")
 
 	// The reviewer requests changes: it ends, and the original dev context
 	// is resumed for fixes.
@@ -185,7 +185,7 @@ func TestReviewHandsFromDevToFreshReviewerAndBackToResumedDev(t *testing.T) {
 	assert.Equal(t, "", teamflow.RoleFor(wf))
 	_, err = f.state.Agents.LiveForTicket(ctx, tk.ID)
 	assert.ErrorIs(t, err, state.ErrNotFound, "approval leaves no live agent on the ticket")
-	assert.NotContains(t, f.wts.cleanups, tk.ID, "worktrees stay for the lead's merge")
+	assert.NotContains(t, f.wts.cleanups.all(), tk.ID, "worktrees stay for the lead's merge")
 }
 
 func TestABareMergeCommentGrantsTheLiveAgentsMerge(t *testing.T) {

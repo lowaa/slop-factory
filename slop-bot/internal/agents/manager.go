@@ -217,9 +217,9 @@ type Manager struct {
 	// parkChosen, set by tests, runs when a park's agent has had
 	// ParkChosen, before the park reads what came of it.
 	parkChosen func(id ident.AgentID)
-	// afterReviewReopen, set by tests, runs in NoticeComment after opening
-	// an abandoned review round and before arming its reviewer.
-	afterReviewReopen func()
+	// afterReopen, set by tests, runs in reopenWithMessage once the ticket
+	// is open and before its last agent is armed.
+	afterReopen func()
 	// slotRefused, set by tests, runs on the scheduler's goroutine when a
 	// pass finds no slot for a ticket, before it offers the next.
 	slotRefused func(ident.TicketID)

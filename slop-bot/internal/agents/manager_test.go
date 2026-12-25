@@ -299,18 +299,39 @@ func (c *hookedConversation) Stop(ctx context.Context, force bool) error {
 	return c.Conversation.Stop(ctx, force)
 }
 
+// callLog is what a fake was called with. The manager's goroutines may still
+// be adding to it, a test's teardown included, so it is read as a copy.
+type callLog[T any] struct {
+	mu    sync.Mutex
+	calls []T
+}
+
+func (l *callLog[T]) add(c T) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.calls = append(l.calls, c)
+}
+
+// all is every call so far. That one isn't among them says nothing until
+// the test has waited for what would have made it.
+func (l *callLog[T]) all() []T {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Clone(l.calls)
+}
+
 // recordingWorktrees stands in for git: worktree behaviour is tested
 // against real git in its own package.
 type recordingWorktrees struct {
 	// publish, when set, answers Publish; published are its calls.
 	publish   func(wip bool) (*worktree.Published, error)
-	published []publishCall
+	published callLog[publishCall]
 	// landed is what Check finds landed.
 	landed   []worktree.Landing
 	mu       sync.Mutex
-	created  []ident.TicketID
-	cleanups []ident.TicketID
-	removed  []string
+	created  callLog[ident.TicketID]
+	cleanups callLog[ident.TicketID]
+	removed  callLog[string]
 	dir      string
 	// leftover, when set, is reported alongside each removal, as the real
 	// manager does for branches it couldn't delete.
@@ -339,7 +360,7 @@ type publishCall struct {
 func (w *recordingWorktrees) Publish(_ context.Context, ticket ident.TicketID, wt *worktree.Worktree, wip bool) (*worktree.Published, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.published = append(w.published, publishCall{ticket: ticket, repo: wt.Repo, wip: wip})
+	w.published.add(publishCall{ticket: ticket, repo: wt.Repo, wip: wip})
 	if w.publish != nil {
 		return w.publish(wip)
 	}
@@ -394,7 +415,7 @@ func (w *recordingWorktrees) Create(ctx context.Context, ticket ident.TicketID, 
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.created = append(w.created, ticket)
+	w.created.add(ticket)
 	var out []*worktree.Worktree
 	for _, r := range repos {
 		p := filepath.Join(w.dir, "t"+string(ticket)+"-"+r)
@@ -416,7 +437,7 @@ func (w *recordingWorktrees) Cleanup(_ context.Context, ticket ident.TicketID, w
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.cleanups = append(w.cleanups, ticket)
+	w.cleanups.add(ticket)
 	out := make([]*worktree.CleanupResult, 0, len(wts))
 	for _, wt := range wts {
 		// The real manager runs git in RepoPath: cleanup must be handed it.
@@ -424,7 +445,7 @@ func (w *recordingWorktrees) Cleanup(_ context.Context, ticket ident.TicketID, w
 			out = append(out, &worktree.CleanupResult{Worktree: wt, Err: errors.New("no repo path")})
 			continue
 		}
-		w.removed = append(w.removed, wt.Path)
+		w.removed.add(wt.Path)
 		out = append(out, &worktree.CleanupResult{Worktree: wt, Removed: true, Err: w.leftover})
 	}
 	return out
@@ -461,9 +482,6 @@ type racingTickets struct {
 	updateFailed chan struct{}
 	// handled, when set, hears of each cursor the feed is handled up to.
 	handled chan tickets.Cursor
-	// onGet runs once, just after the next Get of its ticket has read it.
-	onGet       func()
-	onGetTicket ident.TicketID
 	// lost are tickets whose feed events are dropped, as a remote backend
 	// might lose them; unsent, kinds of event dropped, as a server too old
 	// to send them would; relabelled, tickets whose events come as another
@@ -501,12 +519,22 @@ func (r *racingTickets) healGet(id ident.TicketID) {
 	delete(r.getErr, id)
 }
 
-// afterGet runs do once, just after the next Get of ticket has read it:
-// the caller then acts on a read that do has made stale.
-func (r *racingTickets) afterGet(ticket ident.TicketID, do func()) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.onGet, r.onGetTicket = do, ticket
+// getHook is what afterGet has a call run, carried by the call's ctx.
+type getHook struct {
+	ticket ident.TicketID
+	once   sync.Once
+	do     func()
+}
+
+type getHookKey struct{}
+
+// afterGet is a ctx for the call under test, which runs do once, just after
+// the call's first Get of ticket has read it: the call then acts on a read
+// that do has made stale. No other reader runs do: the scheduler reads the
+// ticket whenever it likes, and would run it on its own goroutine, unwaited
+// for, and leave the call under test without it.
+func (*racingTickets) afterGet(ctx context.Context, ticket ident.TicketID, do func()) context.Context {
+	return context.WithValue(ctx, getHookKey{}, &getHook{ticket: ticket, do: do})
 }
 
 // lose drops ticket's feed events from now on.
@@ -813,10 +841,6 @@ func (r *racingTickets) Get(ctx context.Context, id ident.TicketID) (*tickets.Ti
 	if r.gets != nil {
 		r.gets[id]++
 	}
-	var do func()
-	if r.onGet != nil && r.onGetTicket == id {
-		do, r.onGet = r.onGet, nil
-	}
 	r.mu.Unlock()
 	if injected != nil {
 		return nil, injected
@@ -828,8 +852,8 @@ func (r *racingTickets) Get(ctx context.Context, id ident.TicketID) (*tickets.Ti
 	if injected := r.injectedGetErr(id); injected != nil {
 		return nil, injected
 	}
-	if do != nil {
-		do()
+	if hook, ok := ctx.Value(getHookKey{}).(*getHook); ok && hook.ticket == id {
+		hook.once.Do(hook.do)
 	}
 	return t, err
 }
@@ -1398,7 +1422,7 @@ func TestAnAssignedTicketGetsAnAgentThatRefinesIt(t *testing.T) {
 
 	f.do(s, fake.Command{Cmd: fake.CmdTurnStart})
 	f.await(agents.EventState, toState(state.StateRefining))
-	assert.Equal(t, []ident.TicketID{tk.ID}, f.wts.created)
+	assert.Equal(t, []ident.TicketID{tk.ID}, f.wts.created.all())
 }
 
 func TestUnassignedTicketsAreLeftAlone(t *testing.T) {
@@ -1500,8 +1524,8 @@ func TestDoneFinishesTheTicketAndCleansUp(t *testing.T) {
 	assert.Equal(t, tickets.StatusDone, got.Status)
 	require.NotEmpty(t, got.Comments)
 	assert.Contains(t, got.Comments[len(got.Comments)-1].Body, "Exported as CSV.")
-	assert.Equal(t, []ident.TicketID{tk.ID}, f.wts.cleanups)
-	assert.Len(t, f.wts.removed, 1, "the worktree was removed, not kept with an error")
+	assert.Equal(t, []ident.TicketID{tk.ID}, f.wts.cleanups.all())
+	assert.Len(t, f.wts.removed.all(), 1, "the worktree was removed, not kept with an error")
 	ended, err := f.state.Agents.Get(context.Background(), a.ID)
 	require.NoError(t, err)
 	assert.Equal(t, state.StateDone, ended.State)
@@ -1806,7 +1830,7 @@ func TestCancellingATicketEndsItsAgentMidTurn(t *testing.T) {
 	require.NoError(t, err)
 	// The turn never ends: the cancel cuts it off rather than waiting.
 	f.await(agents.EventFinished, nil)
-	assert.Equal(t, []ident.TicketID{tk.ID}, f.wts.cleanups)
+	assert.Equal(t, []ident.TicketID{tk.ID}, f.wts.cleanups.all())
 }
 
 func TestWalkingATicketForwardNeverUndoesAMoveMadeSince(t *testing.T) {

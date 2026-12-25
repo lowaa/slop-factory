@@ -61,9 +61,13 @@ func exhaustReviewerPrompts(t *testing.T, f *fixture, s *fake.Session) {
 	f.turn(s, nil)
 }
 
-func awaitFreshReviewer(t *testing.T, f *fixture, tk *tickets.Ticket, old ident.AgentID) (*state.Agent, *fake.Session) {
+// awaitFreshReviewer waits for old's end, logged as end, and then the start of
+// the reviewer that replaces it: a successor starts only once old is through,
+// so that nothing old still held misses it.
+func awaitFreshReviewer(t *testing.T, f *fixture, tk *tickets.Ticket, old ident.AgentID, end string) (*state.Agent, *fake.Session) {
 	t.Helper()
-	f.await(agents.EventSpawned, func(e *state.Event) bool { return e.Ticket == tk.ID && e.Agent != old })
+	f.await(end, of(old))
+	f.await(agents.EventSpawned, heldFor(tk.ID))
 	f.mgr.WaitStarts()
 	fresh := f.agentFor(tk.ID)
 	require.NotEqual(t, old, fresh.ID, "a fresh reviewer replaced the old one")
@@ -80,8 +84,7 @@ func TestReviewerThatIgnoresPromptsIsReplacedAndFreshVerdictMovesWorkflow(t *tes
 	rev := f.agentFor(tk.ID)
 
 	exhaustReviewerPrompts(t, f, s)
-	f.await(agents.EventFinished, of(rev.ID))
-	fresh, freshSession := awaitFreshReviewer(t, f, tk, rev.ID)
+	fresh, freshSession := awaitFreshReviewer(t, f, tk, rev.ID, agents.EventFinished)
 
 	wf, err := f.workflow(ctx, tk.ID)
 	require.NoError(t, err)
@@ -109,8 +112,7 @@ func TestFreshReviewerThatAlsoRecordsNothingStopsAndTellsTheUser(t *testing.T) {
 	rev := f.agentFor(tk.ID)
 
 	exhaustReviewerPrompts(t, f, s)
-	f.await(agents.EventFinished, of(rev.ID))
-	fresh, freshSession := awaitFreshReviewer(t, f, tk, rev.ID)
+	fresh, freshSession := awaitFreshReviewer(t, f, tk, rev.ID, agents.EventFinished)
 
 	exhaustReviewerPrompts(t, f, freshSession)
 	var body string
@@ -185,8 +187,7 @@ func TestAChartRefusedStartFailsOnceThenWaits(t *testing.T) {
 	ctx := context.Background()
 	rev := f.agentFor(tk.ID)
 	exhaustReviewerPrompts(t, f, s)
-	f.await(agents.EventFinished, of(rev.ID))
-	fresh, freshSession := awaitFreshReviewer(t, f, tk, rev.ID)
+	fresh, freshSession := awaitFreshReviewer(t, f, tk, rev.ID, agents.EventFinished)
 	exhaustReviewerPrompts(t, f, freshSession)
 	f.inAnyOrder(
 		func() { f.await(agents.EventFinished, of(fresh.ID)) },
@@ -236,8 +237,7 @@ func TestACommentAfterAnAbandonedReviewGetsAnotherOne(t *testing.T) {
 	ctx := context.Background()
 	rev := f.agentFor(tk.ID)
 	exhaustReviewerPrompts(t, f, s)
-	f.await(agents.EventFinished, of(rev.ID))
-	fresh, freshSession := awaitFreshReviewer(t, f, tk, rev.ID)
+	fresh, freshSession := awaitFreshReviewer(t, f, tk, rev.ID, agents.EventFinished)
 	exhaustReviewerPrompts(t, f, freshSession)
 	f.inAnyOrder(
 		func() { f.await(agents.EventFinished, of(fresh.ID)) },
@@ -248,7 +248,7 @@ func TestACommentAfterAnAbandonedReviewGetsAnotherOne(t *testing.T) {
 
 	_, err := f.tickets.Comment(ctx, ident.UserPrincipal(), tk.ID, "please review this again")
 	require.NoError(t, err)
-	f.mgr.OnReviewReopened(func() {
+	f.mgr.OnReopened(func() {
 		require.NoError(t, f.mgr.SchedulerPass(ctx))
 		f.mgr.WaitStarts()
 	})
@@ -281,8 +281,7 @@ func TestAReviewerThatDiesIsReplacedByAFreshReviewer(t *testing.T) {
 		f.user(s)
 	}
 	f.do(s, fake.Command{Cmd: fake.CmdExit, Code: 3})
-	f.await(agents.EventReleased, of(rev.ID))
-	fresh, _ := awaitFreshReviewer(t, f, tk, rev.ID)
+	fresh, _ := awaitFreshReviewer(t, f, tk, rev.ID, agents.EventReleased)
 
 	wf, err := f.workflow(ctx, tk.ID)
 	require.NoError(t, err)
@@ -392,8 +391,7 @@ func TestReviewerPromptCountComesFromSharedWorkflowState(t *testing.T) {
 	assert.Equal(t, 2, wf.Ctx.ReviewPrompts)
 
 	f.turn(s, nil)
-	f.await(agents.EventFinished, of(rev.ID))
-	fresh, _ := awaitFreshReviewer(t, f, tk, rev.ID)
+	fresh, _ := awaitFreshReviewer(t, f, tk, rev.ID, agents.EventFinished)
 	wf, err = f.workflow(ctx, tk.ID)
 	require.NoError(t, err)
 	assert.Equal(t, 2, wf.Ctx.ReviewAttempts, "the replacement extends the shared round")

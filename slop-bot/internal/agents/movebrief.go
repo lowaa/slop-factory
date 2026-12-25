@@ -79,24 +79,53 @@ func (m *Manager) movedFrom(ctx context.Context, t ident.TicketID) (*state.Agent
 		}
 		return m.opts.State.Agents.Get(ctx, a.HandoverFrom)
 	}
-	if a.MovedTo.Harness == "" {
-		// A start can overtake a revival's arm. Messages queued for the last
-		// ended agent are still owed to the ticket's successor, so take them
-		// over even when no move was armed.
-		pending, pErr := m.opts.State.Messages.Pending(ctx, state.AgentParty(a.ID))
-		if pErr != nil {
-			return nil, pErr
-		}
-		if !takesOverMessages(pending) {
-			return nil, nil
-		}
-	}
 	// The ended row becomes visible before the old actor has finished
 	// requeueing messages, removing harness trust and saving its transcript.
 	if old, ok := m.agentOf(a.ID); ok {
-		return a, waitCtx(ctx, old.actor.Done())
+		if err := waitCtx(ctx, old.actor.Done()); err != nil {
+			return nil, err
+		}
+	}
+	if a.MovedTo.Harness != "" {
+		return a, nil
+	}
+	// A start can overtake a revival's arm. Messages queued for the last
+	// ended agent are still owed to the ticket's successor, so take them
+	// over even when no move was armed.
+	owed, err := m.owesMessages(ctx, a.ID)
+	if err != nil || !owed {
+		return nil, err
 	}
 	return a, nil
+}
+
+func (m *Manager) owesMessages(ctx context.Context, id ident.AgentID) (bool, error) {
+	pending, err := m.opts.State.Messages.Pending(ctx, state.AgentParty(id))
+	return takesOverMessages(pending), err
+}
+
+// lateFrom is the agent before id on ticket t if messages for the ticket
+// were queued for it after movedFrom looked: until id was recorded, it was
+// the last agent there was to queue them for.
+func (m *Manager) lateFrom(ctx context.Context, t ident.TicketID, id ident.AgentID) *state.Agent {
+	all, err := m.opts.State.Agents.ForTicket(ctx, t)
+	if err != nil {
+		m.opts.Logger.Warn("agents: reading a ticket's agents for late messages", "ticket", t, "err", err)
+		return nil
+	}
+	i := slices.IndexFunc(all, func(a *state.Agent) bool { return a.ID == id })
+	if i < 1 {
+		return nil
+	}
+	prev := all[i-1]
+	owed, err := m.owesMessages(ctx, prev.ID)
+	if err != nil {
+		m.opts.Logger.Warn("agents: reading an ended agent's late messages", "agent", prev.ID, "err", err)
+	}
+	if !owed {
+		return nil
+	}
+	return prev
 }
 
 // takeOver hands what the moved agent from left to the new agent id: its
