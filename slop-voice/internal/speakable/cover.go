@@ -123,13 +123,7 @@ func asserts(s string, what *regexp.Regexp) bool {
 // invents reports whether said claims that something was done, of which the
 // document has no word.
 func (d *Document) invents(said string) bool {
-	all := sentences(d.Prose.Reveal())
-	var own []string
-	for _, s := range all {
-		if classify(s) != Decision && !hearsay(s) {
-			own = append(own, s)
-		}
-	}
+	all, own := d.statements()
 	return slices.ContainsFunc(sentences(said), func(s string) bool {
 		from := own
 		if classify(s) == Decision || hearsay(s) {
@@ -139,6 +133,27 @@ func (d *Document) invents(said string) bool {
 			return asserts(s, c.said) && !slices.ContainsFunc(from, func(s string) bool { return asserts(s, c.meant) })
 		})
 	})
+}
+
+// statements are all the document's sentences, and those of them that are its
+// own word for something: no question, and nothing that someone else says.
+func (d *Document) statements() (all, own []string) {
+	// The items of a list seldom end with a full stop. What introduces them
+	// goes for them all, but a question after them doesn't.
+	doubtful := false
+	for paragraph := range strings.Lines(d.Prose.Reveal()) {
+		for _, s := range sentences(paragraph) {
+			doubtful = doubtful || classify(s) == Decision || hearsay(s)
+			all = append(all, s)
+			if !doubtful {
+				own = append(own, s)
+			}
+			if ended.MatchString(s) {
+				doubtful = false
+			}
+		}
+	}
+	return all, own
 }
 
 func hearsay(s string) bool { return reported.MatchString(ours.ReplaceAllString(s, " ")) }

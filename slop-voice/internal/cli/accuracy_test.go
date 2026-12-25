@@ -397,6 +397,9 @@ func TestAccuracyOfAConversation(t *testing.T) {
 	assert.GreaterOrEqual(t, kept, turns*8/10)
 }
 
+// inTime is how soon the end of a turn should be noticed.
+const inTime = 500 * time.Millisecond
+
 // TestAccuracyOfSentences counts the requests that become several prompts, at
 // each pause, and those that still would if speech within a second of a turn's
 // end were joined to it.
@@ -407,14 +410,17 @@ func TestAccuracyOfSentences(t *testing.T) {
 			t.Parallel()
 			r := newRealWith(t, noTranscriber, pause)
 			var waited []time.Duration
-			for _, set := range []string{"sentences_asking", "sentences", "one_sentence"} {
+			for _, set := range []string{"sentences_asking", "sentences", "one_sentence", "australian"} {
 				require.NotEmpty(t, r.clips[set])
-				split, apart := 0, 0
+				split, apart, late := 0, 0, 0
 				for _, c := range r.clips[set] {
 					f := r.listen(t, slices.Concat(c.pcm, make([]int16, 4*second)), nil)
 					require.NotEmpty(t, f.ends, c.File)
 					last := len(f.ends) - 1
 					waited = append(waited, time.Duration(f.at[last]-f.ends[last])*time.Second/second)
+					if waited[len(waited)-1] > inTime {
+						late++
+					}
 					if last > 0 {
 						split++
 					}
@@ -424,7 +430,7 @@ func TestAccuracyOfSentences(t *testing.T) {
 						apart++
 					}
 				}
-				t.Logf("%s: %d of %d split, %d if joined within a second", set, split, len(r.clips[set]), apart)
+				t.Logf("%s: %d of %d split, %d if joined within a second; the end of %d noticed after more than %v", set, split, len(r.clips[set]), apart, late, inTime)
 			}
 			t.Logf("silence before the last turn's end was noticed: half within %v, 95%% within %v", percentile(waited, 50), percentile(waited, 95))
 		})

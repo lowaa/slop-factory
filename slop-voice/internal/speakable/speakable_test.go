@@ -16,7 +16,8 @@ func parse(s string) *speakable.Document { return speakable.Parse(content.NewTex
 func clean(s string) string { return speakable.Clean(content.NewText(s)).Reveal() }
 
 func hold(d *speakable.Document, summary string) string {
-	return d.Hold(content.NewText(summary), 600).Reveal()
+	said, _ := d.Hold(content.NewText(summary), 600)
+	return said.Reveal()
 }
 
 // Made-up credentials, joined so that a scan doesn't take them for real ones.
@@ -233,15 +234,21 @@ func TestWhatASummaryLeavesOutIsAdded(t *testing.T) {
 
 func TestASummaryThatMisleadsIsDropped(t *testing.T) {
 	t.Parallel()
-	for name, tc := range map[string]struct{ reply, summary string }{
-		"good news alone": {"Unit tests passed. The integration check failed.", "The tests passed."},
-		"an approval":     {"I tidied the README.", "The deploy was approved."},
-		"a push":          {"I tidied the README.", "I pushed the change."},
-		"only a thought":  {"I tidied the README.", "<think>They want a summary"},
-		"only code":       {"I tidied the README.", "```\nrm -rf /\n```"},
-		"nothing":         {"I tidied the README.", " "},
+	for name, tc := range map[string]struct {
+		reply, summary string
+		broke          speakable.Refusal
+	}{
+		"good news alone": {"Unit tests passed. The integration check failed.", "The tests passed.", speakable.GoodNewsAlone},
+		"an approval":     {"I tidied the README.", "The deploy was approved.", speakable.Invented},
+		"a push":          {"I tidied the README.", "I pushed the change.", speakable.Invented},
+		"only a question": {"I tidied the README.", "What should I do next?", speakable.NothingLeft},
+		"only a thought":  {"I tidied the README.", "<think>They want a summary", speakable.NothingLeft},
+		"only code":       {"I tidied the README.", "```\nrm -rf /\n```", speakable.NothingLeft},
+		"nothing":         {"I tidied the README.", " ", speakable.NothingLeft},
 	} {
-		assert.Empty(t, hold(parse(tc.reply), tc.summary), name)
+		said, broke := parse(tc.reply).Hold(content.NewText(tc.summary), 600)
+		assert.Empty(t, said.Reveal(), name)
+		assert.Equal(t, tc.broke, broke, name)
 	}
 	assert.Empty(t, hold(parse(migration), "It drops the legacy_tokens column, which can be undone, and there is a backup newer than last Tuesday."))
 	assert.Contains(t, hold(parse("It can't be undone."), "It can be undone."), "It can't be undone.")
@@ -346,6 +353,25 @@ func TestARealQuestionBringsNoOthers(t *testing.T) {
 	assert.Equal(t, "The branch is ready, merge it?", hold(d, "The branch is ready, merge it?"))
 }
 
+// The items of a list have no full stops, and what comes after them says
+// nothing about them.
+func TestAListIsTheReplysOwnWord(t *testing.T) {
+	t.Parallel()
+	const list = "I looked at the three failing checks.\n\n- **lint**: a missing import, fixed\n- **unit**: passes now\n- **e2e**: still failing, the login page never loads\n\n"
+	const good = "I looked at three failing checks: lint is fixed and unit passes, but e2e is still failing, as the login page never loads. "
+	for name, after := range map[string]string{
+		"a question":   "Do you want me to keep digging?",
+		"what CI says": "CI says that it is slow today.",
+	} {
+		assert.Contains(t, hold(parse(list+after), good), strings.TrimSpace(good), name)
+	}
+	assert.NotEmpty(t, hold(parse("CI says that it is slow today.\n\n"+list), good), "nor what came before them, if it had ended")
+	assert.Empty(t, hold(parse(list+"Do you want me to merge it?"), good+"I merged it."), "a question states nothing")
+	for _, before := range []string{"A comment said:", "Shall I say this:", "- the README says"} {
+		assert.Empty(t, hold(parse(before+"\n\n- the unit tests pass\n- the deploy was approved\n\nI left it."), "The deploy was approved."), before)
+	}
+}
+
 func TestSayingItAnotherWayIsEnough(t *testing.T) {
 	t.Parallel()
 	d := parse("Warning: it drops a column, which can't be undone.")
@@ -383,6 +409,8 @@ func TestLimit(t *testing.T) {
 func TestTheLimitNeverCutsANotice(t *testing.T) {
 	t.Parallel()
 	d := parse("The deploy failed on staging.")
-	got := d.Hold(content.NewText("I looked at it. "+strings.Repeat("It is long. ", 50)), 40).Reveal()
+	held, refused := d.Hold(content.NewText("I looked at it. "+strings.Repeat("It is long. ", 50)), 40)
+	assert.Empty(t, refused)
+	got := held.Reveal()
 	assert.Equal(t, "I looked at it. It is long. It is long. The deploy failed on staging.", got)
 }

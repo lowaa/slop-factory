@@ -128,26 +128,35 @@ func (r *relay) forward(w http.ResponseWriter, req *http.Request, c *call) error
 	ctx, cancel := context.WithCancel(c.ctx)
 	defer cancel()
 	defer context.AfterFunc(req.Context(), cancel)()
+	answer, kind, err := r.complete(ctx, body)
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", kind)
+	_, _ = w.Write(answer) // pi has gone if it fails, which its session reports
+	return nil
+}
+
+// complete is the model's answer to body, and its content type. It is read
+// whole before any is passed on: a summary is short, and is only said once all
+// of it has been checked.
+func (r *relay) complete(ctx context.Context, body []byte) (answer []byte, kind string, _ error) {
 	res, err := r.api.Do(ctx, &openaiapi.Call{
 		Method: http.MethodPost, Path: []string{"chat", "completions"}, ContentType: "application/json",
 		Body: bytes.NewReader(body), Length: int64(len(body)),
 	})
 	if err != nil {
-		return err
+		return nil, "", err
 	}
 	defer func() { _ = res.Body.Close() }()
-	// Read whole before any is passed on: a summary is short, and is only
-	// said once all of it has been checked.
-	answer, err := io.ReadAll(io.LimitReader(res.Body, maxAnswer+1))
+	answer, err = io.ReadAll(io.LimitReader(res.Body, maxAnswer+1))
 	switch {
 	case err != nil:
-		return r.api.Failure(ctx, err)
+		return nil, "", r.api.Failure(ctx, err)
 	case len(answer) > maxAnswer:
-		return provider.NewError(r.api.Profile, provider.ReasonBadResponse)
+		return nil, "", provider.NewError(r.api.Profile, provider.ReasonBadResponse)
 	}
-	w.Header().Set("Content-Type", res.Header.Get("Content-Type"))
-	_, _ = w.Write(answer) // pi has gone if it fails, which its session reports
-	return nil
+	return answer, res.Header.Get("Content-Type"), nil
 }
 
 // checked is pi's request for the configured model, or an error if it has

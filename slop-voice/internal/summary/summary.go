@@ -57,6 +57,8 @@ type Speech struct {
 	Text  content.Text
 	// Fallback is why the model's words weren't used, or blank.
 	Fallback provider.Reason
+	// Refused is the rule that the model's words broke, or blank.
+	Refused speakable.Refusal
 }
 
 // ErrKind means a source is of no known kind.
@@ -110,10 +112,12 @@ func (s *Speaker) reply(ctx context.Context, set *provider.Set, src *Source, o *
 	if err != nil {
 		return fallBack(speech, err, without(d))
 	}
-	said := d.Hold(answer, o.limit()).Reveal()
-	if said == "" {
+	held, refused := d.Hold(answer, o.limit())
+	if refused != "" {
+		speech.Refused = refused
 		return fallBack(speech, errUnusable, without(d))
 	}
+	said := held.Reveal()
 	if d.OnScreen && o.Code == Cue && !strings.Contains(strings.ToLower(said), "on screen") {
 		said = cue(said, speech.Class)
 	}
@@ -152,8 +156,9 @@ func (s *Speaker) progress(ctx context.Context, set *provider.Set, src *Source, 
 	if strings.Contains(answer.Reveal(), nothing) || speakable.Intends(speakable.Clean(answer)) {
 		return quiet, nil
 	}
-	said := d.Hold(answer, maxFixed)
-	if said.Empty() {
+	said, refused := d.Hold(answer, maxFixed)
+	if refused != "" {
+		quiet.Refused = refused
 		return fallBack(quiet, errUnusable, content.Text{})
 	}
 	return &Speech{Class: speakable.Milestone, Text: said}, nil

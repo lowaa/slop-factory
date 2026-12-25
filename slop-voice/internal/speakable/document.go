@@ -143,13 +143,30 @@ func (d *Document) unasked(words content.Text) content.Text {
 	return content.NewText(strings.Join(all, " "))
 }
 
+// Refusal is the rule that a summary broke, or blank. It is a fixed set, and
+// safe to log.
+type Refusal string
+
+const (
+	// NothingLeft is a summary of nothing but what mustn't be said, such as a
+	// question of its own.
+	NothingLeft Refusal = "nothing_left"
+	// Invented is one that claims what the document doesn't.
+	Invented Refusal = "invented"
+	// GoodNewsAlone is one that hides that something failed.
+	GoodNewsAlone Refusal = "good_news_alone"
+)
+
 // Hold makes a model's summary of the document fit to say: cleaned, at most
 // maximum characters, and followed by whatever must be heard and isn't in
-// it. It answers blank if the summary says something the document doesn't.
-func (d *Document) Hold(summary content.Text, maximum int) content.Text {
+// it. If the summary breaks a rule, the answer is blank and says which.
+func (d *Document) Hold(summary content.Text, maximum int) (content.Text, Refusal) {
 	said := Limit(d.unasked(Clean(summary)), maximum).Reveal()
-	if said == "" || d.invents(said) {
-		return content.Text{}
+	switch {
+	case said == "":
+		return content.Text{}, NothingLeft
+	case d.invents(said):
+		return content.Text{}, Invented
 	}
 	var missing []Notice
 	for _, n := range d.notices {
@@ -157,9 +174,9 @@ func (d *Document) Hold(summary content.Text, maximum int) content.Text {
 			continue
 		}
 		if n.Class == Failure && succeeds.MatchString(said) {
-			return content.Text{} // good news alone, about something that failed
+			return content.Text{}, GoodNewsAlone
 		}
 		missing = append(missing, n)
 	}
-	return content.NewText(strings.TrimSpace(said + " " + spoken(missing)))
+	return content.NewText(strings.TrimSpace(said + " " + spoken(missing))), ""
 }

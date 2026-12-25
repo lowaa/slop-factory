@@ -5,6 +5,7 @@ package pisummary
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/lowaa/go-server-kit/clock"
@@ -35,6 +37,9 @@ const (
 	// is far shorter.
 	contextTokens = 32 << 10
 	maxTokens     = 800
+	// kept is how long a model surely stays loaded after its last use: Ollama
+	// lets go of it after 5 minutes.
+	kept = 4 * time.Minute
 )
 
 // Options configures Adapter. The zero value is production's.
@@ -108,6 +113,11 @@ type summariser struct {
 	mu sync.Mutex
 	// tried is the pi that a session was started on to see that it works.
 	tried *installed
+
+	// used is when the model last had something to answer, as Unix nanoseconds.
+	used atomic.Int64
+	// warming is held by whoever has the model loaded.
+	warming sync.Mutex
 }
 
 // installed tells one pi from another put in its place.
@@ -147,6 +157,30 @@ func (s *summariser) tryHarness(ctx context.Context) error {
 	}
 	end(conv)
 	s.tried = now
+	return nil
+}
+
+// Warm implements provider.Warmer. It goes past pi: there is
+// no conversation here, and pi's start would only take longer.
+func (s *summariser) Warm(ctx context.Context) error {
+	if s.Profile.Destination().OffHost || !s.warming.TryLock() {
+		return nil
+	}
+	defer s.warming.Unlock()
+	if used := s.used.Load(); used != 0 && s.clock.Now().Sub(time.Unix(0, used)) < kept {
+		return nil
+	}
+	body, _ := json.Marshal(map[string]any{ // which can't fail for these types
+		"model": s.Profile.Model, "max_tokens": 1, "messages": []any{map[string]string{"role": "user", "content": "Hello."}},
+	})
+	ctx, cancel := provider.WithTimeout(ctx, s.clock, s.Profile)
+	defer cancel()
+	// To the end of the answer: a server may start on it before the model is
+	// loaded, and hanging up would call that off.
+	if _, _, err := s.relay.complete(ctx, body); err != nil {
+		return err
+	}
+	s.used.Store(s.clock.Now().UnixNano())
 	return nil
 }
 
@@ -251,6 +285,7 @@ func (s *summariser) finished(ev *harness.Event, said string, c *call) (content.
 	if ev.Outcome != harness.TurnCompleted || strings.TrimSpace(said) == "" {
 		return content.Text{}, provider.NewError(s.Profile, provider.ReasonBadResponse)
 	}
+	s.used.Store(s.clock.Now().UnixNano())
 	return content.NewText(said), nil
 }
 

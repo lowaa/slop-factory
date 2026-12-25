@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -35,7 +36,10 @@ type engine struct {
 	transcribe func(context.Context, *content.Buffer) (content.Text, error)
 	synthesise func(context.Context, *provider.Speech, provider.Sink) error
 	rate       int
+	warmed     atomic.Int32
 }
+
+func (e *engine) Warm(context.Context) error { e.warmed.Add(1); return nil }
 
 func (*engine) Ready(context.Context) error { return nil }
 func (*engine) Close() error                { return nil }
@@ -314,6 +318,29 @@ func bubble(t *testing.T, name string, f func(*testing.T, *talk)) {
 				<-k.gone
 			}
 		})
+	})
+}
+
+func TestTheSummariserIsWarmedWhileTheUserIsTalking(t *testing.T) {
+	t.Parallel()
+	bubble(t, "as the stream opens and at what is said", func(t *testing.T, k *talk) {
+		k.configure("selected: {transcription: a, summary: a}\ntranscription: {a: {adapter: e, model: m}}\nsummary: {a: {adapter: e, model: m}}")
+		k.started()
+		assert.EqualValues(t, 1, k.engine.warmed.Load())
+		k.send(audio(bytes.Repeat([]byte{1, 2}, 1000)))
+		k.send(endOfInput())
+		assert.EqualValues(t, 2, k.engine.warmed.Load())
+	})
+	bubble(t, "but not for a dictation, which has no reply", func(t *testing.T, k *talk) {
+		k.configure("selected: {transcription: a, speech_detection: a, summary: a}\ntranscription: {a: {adapter: e, model: m}}\n" +
+			"speech_detection: {a: {adapter: e, model: m}}\nsummary: {a: {adapter: e, model: m}}")
+		k.open()
+		m := start()
+		m.GetStart().Mode = pb.Mode_MODE_DICTATION
+		k.send(m)
+		k.send(audio(bytes.Repeat([]byte{1, 2}, 8000)))
+		k.send(endOfInput())
+		assert.Zero(t, k.engine.warmed.Load())
 	})
 }
 

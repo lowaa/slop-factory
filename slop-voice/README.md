@@ -97,7 +97,7 @@ A profile:
 | `timeout` | `30s`, `10s` for `summary`, `2s` for detection | the longest wait for a transcript, for the next of the speech, or for a whole summary |
 | `threshold` | `0.5` | for detection, how sure to be, between 0 and 1: that somebody is speaking, or that they have finished |
 | `min_speech` | `100ms` | for `speech_detection`, the shortest sound that is speech |
-| `pause` | `200ms` | for `speech_detection`, the silence after which to ask whether the turn is over |
+| `pause` | `200ms` | for `speech_detection`, the silence after which to ask whether the turn is over. It is asked again as the silence goes on, up to 440 ms |
 | `max_pause` | `3s` | for `turn_detection`, the silence that ends a turn in any case |
 | `device` | `cpu` | `cpu`, `gpu` or `gpu:<number>`, for models Slop Voice runs itself. Detection and `kokoro` are for the CPU alone. See [Graphics cards](#graphics-cards) |
 
@@ -112,6 +112,12 @@ with no server: see [Kokoro](#kokoro).
 reach, over a private socket. English only so far. It says how sure it is of
 each word, so only what wasn't clear is [asked about](#what-to-ask-about).
 **`silero`** and **`smart-turn`** each run their model in a process of their own.
+
+An inference server such as Ollama lets go of a model that hasn't been used for
+a while, and the next reply would wait seconds for it. So when a page opens a
+conversation, and when somebody speaks after 4 minutes without a summary, the
+server is asked for a one-word answer to "Hello." This is for a server on this
+machine alone, and takes the model's memory from then on.
 
 **`pi`** runs the pi coding agent for one turn per summary, against any
 endpoint with an OpenAI-style `/chat/completions`. pi must be on `PATH`, in a
@@ -190,7 +196,10 @@ hold whatever the model does:
   doesn't ask is cut.
 
 A summary that fails, takes too long or is refused isn't tried again. Then
-"The reply is on screen." is said, with what must always be said.
+"The reply is on screen." is said, with what must always be said. The log names
+the rule that a refused one broke, and not its words: `invented` (it claims what
+the reply doesn't), `good_news_alone` (it leaves out that something failed) or
+`nothing_left` (nothing in it may be said).
 
 | Option | Values, the default first |
 | --- | --- |
