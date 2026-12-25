@@ -284,7 +284,7 @@ func TestOneIsLoadedOnlyOnceAtATime(t *testing.T) {
 	t.Parallel()
 	m := pitest.NewModel(t, "")
 	asked, answer := make(chan struct{}, 2), make(chan struct{})
-	m.Load = func() { asked <- struct{}{}; <-answer }
+	m.Load = func(http.ResponseWriter, *http.Request) { asked <- struct{}{}; <-answer }
 	s, _ := summariser(t, m, &setup{})
 	first := make(chan error, 1)
 	go func() { first <- s.(provider.Warmer).Warm(t.Context()) }()
@@ -304,6 +304,20 @@ func TestAModelThatDidntLoadIsLoadedNextTime(t *testing.T) {
 	require.Error(t, s.(provider.Warmer).Warm(ctx))
 	require.NoError(t, s.(provider.Warmer).Warm(t.Context()))
 	assert.Len(t, m.Loads(), 1)
+}
+
+func TestAModelIsntLoadedUntilItAnswers(t *testing.T) {
+	t.Parallel()
+	m := pitest.NewModel(t, "")
+	m.Load = func(w http.ResponseWriter, _ *http.Request) {
+		_ = http.NewResponseController(w).Flush()
+		panic(http.ErrAbortHandler)
+	}
+	s, _ := summariser(t, m, &setup{})
+	for range 2 {
+		require.Error(t, s.(provider.Warmer).Warm(t.Context()))
+	}
+	assert.Len(t, m.Loads(), 2)
 }
 
 func TestAModelElsewhereIsLeftAlone(t *testing.T) {

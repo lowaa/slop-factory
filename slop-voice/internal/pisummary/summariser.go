@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -183,8 +184,14 @@ func (s *summariser) Warm(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	defer func() { _ = res.Body.Close() }()
+	// A server may answer before the model is loaded: closing sooner would call
+	// that off.
+	if _, err := io.Copy(io.Discard, io.LimitReader(res.Body, maxAnswer)); err != nil {
+		return err
+	}
 	s.used.Store(s.clock.Now().UnixNano())
-	return res.Body.Close()
+	return nil
 }
 
 func (s *summariser) find() (*installed, error) {

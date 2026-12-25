@@ -29,7 +29,7 @@ type Model struct {
 	Serve http.HandlerFunc
 	// Load is called for a request that only has the model loaded, which
 	// Answer and Serve don't get.
-	Load func()
+	Load http.HandlerFunc
 
 	mu       sync.Mutex
 	requests []*Request
@@ -87,7 +87,7 @@ func (m *Model) complete(w http.ResponseWriter, r *http.Request) {
 	m.mu.Unlock()
 	if loads {
 		if m.Load != nil {
-			m.Load()
+			m.Load(w, r)
 		}
 		Say(w, body.Stream, "")
 		return
