@@ -145,7 +145,7 @@ func (m *Manager) Sync(ctx context.Context, ticket ident.TicketID) error { retur
 // ReconcilePass runs one periodic reconcile pass now, as the scheduler's
 // ticker does.
 func (m *Manager) ReconcilePass(ctx context.Context) {
-	m.reconcile(ctx, &syncState{pending: map[ident.TicketID]bool{}, failed: map[ident.TicketID]bool{}})
+	m.reconcile(ctx, m.newTicketFeed())
 }
 
 // RecoverWhenStartSettles holds ticket's start place until hold is closed,
@@ -247,9 +247,9 @@ func (l *schedulerLoop) step(steps <-chan chan struct{}) {
 		select {
 		case <-m.stop:
 			return
-		case ev, ok := <-l.feed:
+		case ev, ok := <-l.events:
 			if !ok {
-				l.feed = nil
+				l.events = nil
 				continue
 			}
 			waiting = append(waiting, ev)
@@ -276,20 +276,20 @@ func (l *schedulerLoop) due(ctx context.Context, waiting []tickets.TicketEvent) 
 	default:
 	}
 	select {
-	case <-l.syncs.retry:
-		l.retrySyncs(ctx)
+	case <-l.feed.Retry():
+		l.feed.RetryFailed(ctx)
 	default:
 	}
 	select {
 	case <-l.reconcile.C():
-		m.reconcile(ctx, l.syncs)
+		m.reconcile(ctx, l.feed)
 	default:
 	}
 	for _, ev := range waiting {
 		l.take(ctx, ev)
 	}
 	if len(waiting) > 0 {
-		m.syncPending(ctx, l.syncs)
+		l.feed.SyncPending(ctx)
 	}
 }
 

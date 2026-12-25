@@ -10,6 +10,7 @@ import (
 
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
+	"github.com/lowaa/slop-factory/slop-bot/internal/agents/ticketfeed"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/hosts"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
@@ -25,8 +26,7 @@ func (m *Manager) schedule() {
 	reconcile := m.opts.Clock.NewTicker(ReconcileEvery)
 	defer reconcile.Stop()
 	l := &schedulerLoop{
-		m: m, feed: m.opts.Tickets.Events(), reconcile: reconcile,
-		syncs: &syncState{pending: map[ident.TicketID]bool{}, failed: map[ident.TicketID]bool{}},
+		m: m, events: m.opts.Tickets.Events(), reconcile: reconcile, feed: m.newTicketFeed(),
 	}
 	if m.runLoop != nil {
 		m.runLoop(l)
@@ -39,9 +39,23 @@ func (m *Manager) schedule() {
 // about each before the evaluation that ends a pass.
 type schedulerLoop struct {
 	m         *Manager
-	feed      <-chan tickets.TicketEvent
+	events    <-chan tickets.TicketEvent
 	reconcile clock.Ticker
-	syncs     *syncState
+	feed      *ticketfeed.Feed
+}
+
+// newTicketFeed is the scheduler goroutine's record of the ticket feed.
+func (m *Manager) newTicketFeed() *ticketfeed.Feed {
+	// Only a server that keeps the feed's events for each host has it.
+	srv, _ := m.opts.Tickets.(ticketfeed.Server)
+	return ticketfeed.New(&ticketfeed.Deps{
+		Clock: m.opts.Clock, Cursors: m.opts.State.Cursors, Key: m.opts.CursorKey, Server: srv, Logger: m.opts.Logger,
+		Sync:   m.sync,
+		Synced: m.notices.settle, // a ticket's change may be the user's decision
+		Failed: func(ctx context.Context, id ident.TicketID, err error, retryIn time.Duration) {
+			m.event(ctx, EventSyncFailed, "", id, &api.SyncFailedPayload{Error: err.Error(), RetryIn: retryIn.String()})
+		},
+	})
 }
 
 // run makes a pass for whatever comes, as it comes.
@@ -54,13 +68,13 @@ func (l *schedulerLoop) run() {
 		case <-m.kick:
 		case <-m.wake:
 			m.wake = nil
-		case <-l.syncs.retry:
-			l.retrySyncs(ctx)
+		case <-l.feed.Retry():
+			l.feed.RetryFailed(ctx)
 		case <-l.reconcile.C():
-			m.reconcile(ctx, l.syncs)
-		case ev, ok := <-l.feed:
+			m.reconcile(ctx, l.feed)
+		case ev, ok := <-l.events:
 			if !ok {
-				l.feed = nil
+				l.events = nil
 				continue
 			}
 			l.fed(ctx, ev)
@@ -69,16 +83,10 @@ func (l *schedulerLoop) run() {
 	}
 }
 
-func (l *schedulerLoop) retrySyncs(ctx context.Context) {
-	l.syncs.retry = nil
-	l.syncs.due()
-	l.m.syncPending(ctx, l.syncs)
-}
-
 // take records a ticket event and notes its ticket for the pass's sync.
 func (l *schedulerLoop) take(ctx context.Context, ev tickets.TicketEvent) {
 	l.m.recordTicketEvent(ctx, ev)
-	l.syncs.add(ev)
+	l.feed.Add(ev)
 }
 
 // fed syncs ev's ticket, with whatever else the feed has ready: a burst of
@@ -86,22 +94,15 @@ func (l *schedulerLoop) take(ctx context.Context, ev tickets.TicketEvent) {
 // per event, which over a remote system would be a round trip each.
 func (l *schedulerLoop) fed(ctx context.Context, ev tickets.TicketEvent) {
 	l.take(ctx, ev)
-	if !l.syncs.drain(l.feed, func(ev tickets.TicketEvent) { l.m.recordTicketEvent(ctx, ev) }) {
-		l.feed = nil
+	if !l.feed.Drain(l.events, func(ev tickets.TicketEvent) { l.m.recordTicketEvent(ctx, ev) }) {
+		l.events = nil
 	}
-	l.m.syncPending(ctx, l.syncs)
+	l.feed.SyncPending(ctx)
 }
 
-// feedDrainMax bounds one pass's drain, so a feed that never runs dry
-// still lets the scheduler save its cursor and serve its other cases.
-const feedDrainMax = 256
-
-// How a failed sync is tried again, and how often every live agent is
-// synced whatever the feed brought.
 const (
-	syncRetryFirst = time.Second
 	// SyncRetryMax caps the backoff between a failed sync's retries.
-	SyncRetryMax = time.Minute
+	SyncRetryMax = ticketfeed.RetryMax
 	// ReconcileEvery is how often every live agent is synced with its
 	// ticket: the feed is the fast path, this the catch-all for an event
 	// a backend lost or never sent.
@@ -112,108 +113,9 @@ const (
 // it, to be tried again.
 const EventSyncFailed = string(api.EventSyncFailed)
 
-// syncState is the scheduler goroutine's own record of the feed: tickets
-// still to sync, those whose sync failed and wait for their retry, and the
-// newest cursor not yet saved. The cursor is saved only once neither has
-// any, so a restart replays every event whose sync hadn't got through: the
-// feed is at-least-once only if a failure doesn't move it on.
-type syncState struct {
-	pending map[ident.TicketID]bool
-	// failed wait for the retry timer, with its backoff: other tickets'
-	// events don't retry them early. An event for one does, or a
-	// reconcile.
-	failed  map[ident.TicketID]bool
-	cursor  tickets.Cursor
-	unsaved bool
-	// acked is the last cursor the server was told of (ackFeed).
-	acked   tickets.Cursor
-	backoff time.Duration
-	retry   <-chan time.Time
-}
-
-// add notes ev's ticket as pending, and its cursor as the newest unsaved.
-func (s *syncState) add(ev tickets.TicketEvent) {
-	s.pending[ev.Ticket] = true
-	s.cursor, s.unsaved = ev.Cursor, true
-}
-
-// drain adds what the feed has ready, up to feedDrainMax, without waiting,
-// and reports whether the feed is still open. each, when given, sees every
-// drained event too.
-func (s *syncState) drain(feed <-chan tickets.TicketEvent, each ...func(tickets.TicketEvent)) bool {
-	for range feedDrainMax {
-		select {
-		case ev, ok := <-feed:
-			if !ok {
-				return false
-			}
-			s.add(ev)
-			for _, fn := range each {
-				fn(ev)
-			}
-		default:
-			return true
-		}
-	}
-	return true
-}
-
-// due makes the failed syncs pending again, for their retry.
-func (s *syncState) due() {
-	for id := range s.failed {
-		s.pending[id] = true
-		delete(s.failed, id)
-	}
-}
-
-// syncPending syncs every pending ticket, then saves the cursor if nothing
-// is left pending or failed, or arms a retry with backoff for the ones that
-// failed. The failures are recorded last, so whoever sees one sees the
-// pass's outcome.
-func (m *Manager) syncPending(ctx context.Context, s *syncState) {
-	failed := map[ident.TicketID]error{}
-	for id := range s.pending {
-		delete(s.pending, id)
-		if err := m.sync(ctx, id); err != nil {
-			failed[id] = err
-			s.failed[id] = true
-			continue
-		}
-		delete(s.failed, id)
-	}
-	m.notices.settle(ctx) // a ticket's change may be the user's decision
-	if len(s.failed) == 0 {
-		s.backoff, s.retry = 0, nil
-		if s.unsaved {
-			if err := m.opts.State.Cursors.Set(ctx, m.opts.CursorKey, string(s.cursor)); err != nil {
-				m.opts.Logger.Warn("agents: saving the ticket feed cursor", "err", err)
-			} else {
-				s.unsaved = false
-			}
-		}
-		return
-	}
-	if ctx.Err() != nil || len(failed) == 0 {
-		// Stopping (the cursor stays where it was, for the next start), or
-		// nothing new failed: the retry already armed stands.
-		return
-	}
-	if s.retry == nil {
-		s.backoff = min(max(2*s.backoff, syncRetryFirst), SyncRetryMax)
-		s.retry = m.opts.Clock.After(s.backoff)
-	}
-	for id, err := range failed {
-		if errors.Is(err, tickets.ErrUnreachable) {
-			continue // health and status say so, once, and not for each ticket
-		}
-		m.opts.Logger.Warn("agents: keeping an agent in step with its ticket", "ticket", id, "err", err, "retry_in", s.backoff)
-		m.event(ctx, EventSyncFailed, "", id, &api.SyncFailedPayload{Error: err.Error(), RetryIn: s.backoff.String()})
-	}
-}
-
 // reconcile syncs every live agent with its ticket, as if each ticket had
 // sent an event.
-func (m *Manager) reconcile(ctx context.Context, s *syncState) {
+func (m *Manager) reconcile(ctx context.Context, feed *ticketfeed.Feed) {
 	live, err := m.opts.State.Agents.ListLive(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
@@ -222,27 +124,11 @@ func (m *Manager) reconcile(ctx context.Context, s *syncState) {
 		return
 	}
 	for _, a := range live {
-		s.pending[a.Ticket] = true
+		feed.Want(a.Ticket)
 	}
 	m.reconcileWorktreeBranches(ctx)
-	m.syncPending(ctx, s)
-	m.ackFeed(ctx, s)
-}
-
-// ackFeed tells a server that keeps the feed's events for each host which of
-// them this one is done with.
-func (m *Manager) ackFeed(ctx context.Context, s *syncState) {
-	srv, ok := m.opts.Tickets.(interface {
-		Handled(ctx context.Context, upTo tickets.Cursor) error
-	})
-	if !ok || s.unsaved || s.cursor == "" || s.cursor == s.acked {
-		return
-	}
-	if err := srv.Handled(ctx, s.cursor); err != nil {
-		m.opts.Logger.Debug("agents: telling the ticket server what is handled", "err", err)
-		return
-	}
-	s.acked = s.cursor
+	feed.SyncPending(ctx)
+	feed.Ack(ctx)
 }
 
 // sync keeps a ticket's live agent in step with the ticket as it now is,

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
+	"github.com/lowaa/slop-factory/slop-bot/internal/agents/ticketfeed"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -245,7 +246,7 @@ func (m *Manager) drainHost(ctx context.Context) {
 	h.DrainedAt = m.opts.Clock.Now()
 	if err := m.setHost(ctx, &h, api.EventHostDrained); err != nil && ctx.Err() == nil {
 		m.opts.Logger.Warn("agents: recording that the host is drained; tried again later", "err", err)
-		m.wakeAt(m.opts.Clock.Now().Add(syncRetryFirst))
+		m.wakeAt(m.opts.Clock.Now().Add(ticketfeed.RetryFirst))
 	}
 }
 
