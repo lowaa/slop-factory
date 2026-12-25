@@ -50,8 +50,8 @@ func TestDivide(t *testing.T) {
 	assert.Equal(t, []int{2, 4, 18, 18, 18}, sizes, "soon at first, and then in longer pieces")
 	assert.Equal(t, long, strings.Join(pieces, " "))
 
-	assert.Equal(t, []string{"start here now,", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbb.", "ccccccccccccccccccccccccccccccccc, dddddddddddddddddd"},
-		divided("start here now , aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbb . ccccccccccccccccccccccccccccccccc , dddddddddddddddddd"),
+	assert.Equal(t, []string{"start here now,", "aaaaaaaaaaaaaaa bbbbb.", "ccccccccccc, dddddddddddddddddd"},
+		divided("start here now , aaaaaaaaaaaaaaa bbbbb . ccccccccccc , dddddddddddddddddd"),
 		"at the end of a sentence rather than at a comma")
 	giant := strings.Repeat("x", 600)
 	assert.Equal(t, []string{giant, "y"}, divided(giant+" y"))
