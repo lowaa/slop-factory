@@ -45,16 +45,24 @@ export async function decisions(page: Page, phone: Page, box: ReturnType<typeof 
 
     await page.getByLabel("Send message").fill("merge");
     let committed = false;
+    const sent: string[] = [];
     await page.route("**/SendMessage", async route => {
+      sent.push(route.request().postDataJSON().requestId);
       const result = await route.fetch();
       committed = result.ok();
-      await route.abort();
-    }, { times: 1 });
+      // Lose only the first response; the retry is allowed to reach the daemon.
+      if (sent.length === 1) await route.abort();
+      else await route.fulfill({ response: result });
+    });
     await page.getByRole("button", { name: "Send message" }).dblclick();
-    await page.getByText(/Outcome unknown/).waitFor();
+    await page.getByText("Outcome unknown. Retry the same request to check.").waitFor();
     assert.ok(committed);
+    assert.equal(sent.length, 1, "a double click sends one request");
+    assert.match(sent[0], /^[0-9a-f]{32}$/, "attention actions use the shared request ID format");
     await page.getByRole("button", { name: "Retry same request" }).click();
     await page.getByText("Message queued for " + agent, { exact: true }).waitFor();
+    assert.deepEqual(sent, [sent[0], sent[0]], "a retry resends the same request ID");
+    await page.unroute("**/SendMessage");
     assert.equal(open(), 3);
     assert.equal(db.prepare("SELECT count(*) AS n FROM messages WHERE body='merge'").get()?.n, 1);
     assert.equal(db.prepare("SELECT * FROM merge_grants").get(), undefined);
@@ -136,13 +144,25 @@ async function compete(page: Page, phone: Page, db: DatabaseSync) {
   }, { times: 1 });
   await question(page).getByLabel("Send answer").fill("Red");
   await question(page).getByRole("button", { name: "Send answer" }).press("Enter");
-  await held;
+  const refused = await held;
+  assert.match(refused.postDataJSON().requestId, /^[0-9a-f]{32}$/, "attention actions use the shared request ID format");
   await question(phone).getByRole("button", { name: "Send answer" }).tap();
   await phone.getByText(/Answer queued for/).waitFor();
   release();
-  await page.getByText(/already handled/).waitFor();
+  // The daemon's refusal text is shown as-is, as every form shows it, and a
+  // refusal never locks the page into retrying it.
+  await page.getByText("target or request changed, refresh").waitFor();
+  assert.equal(await page.getByRole("button", { name: "Retry same request" }).count(), 0);
   await question(page).waitFor({ state: "detached" });
   await page.getByText("Which size?", { exact: true }).waitFor();
+  // The refused submission's refresh is still settling while the next question
+  // renders; once it lands the refusal leaves that action free to submit.
+  await page.waitForFunction(() => {
+    const answer = [...document.querySelectorAll("section")]
+      .find(section => section.textContent?.includes("Which size?"))
+      ?.querySelector<HTMLTextAreaElement>("textarea");
+    return !!answer && !answer.disabled;
+  });
   assert.equal(db.prepare("SELECT count(*) AS n FROM messages WHERE kind='answer'").get()?.n, 1);
   assert.match(String(db.prepare("SELECT body FROM messages WHERE kind='answer'").get()?.body), /Blue$/);
 }
@@ -153,9 +173,11 @@ async function stalePermission(page: Page, db: DatabaseSync, stale: number | big
     db.prepare("UPDATE asks SET closed_at=2 WHERE message_id=?").run(stale);
     await route.continue();
   }, { times: 1 });
-  const rejected = page.waitForResponse(r => r.url().endsWith("/DecidePermission"));
+  const rejected = page.waitForRequest(r => r.url().endsWith("/DecidePermission"));
   await page.getByRole("button", { name: "Allow once" }).click();
-  assert.equal((await rejected).status(), 400);
+  const request = await rejected;
+  assert.match(request.postDataJSON().requestId, /^[0-9a-f]{32}$/, "attention actions use the shared request ID format");
+  assert.equal((await request.response())?.status(), 400);
   await page.getByText(/echo sample/).waitFor({ state: "detached" });
 }
 

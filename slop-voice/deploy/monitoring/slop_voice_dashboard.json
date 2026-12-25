@@ -2364,13 +2364,230 @@
       "interval": "30s"
     },
     {
+      "id": 32,
+      "type": "timeseries",
+      "title": "Maybe said by nobody",
+      "description": "Transcripts that the page is told not to send unasked. Hardly any speech: a scrap of talk, a cough, or a word cut short. Stock phrase: “Thank you” and the like, or only names from the vocabulary.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 49,
+        "w": 12,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "min": 0,
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 0,
+            "fillOpacity": 80,
+            "showPoints": "never",
+            "pointSize": 6,
+            "spanNulls": false,
+            "axisSoftMin": 0,
+            "axisSoftMax": 4,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "decimals": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Hardly any speech"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Stock phrase"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e76624"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "sum"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum (increase(slop_voice_stray_utterances_total{instance=~\"$instance\",reason=\"brief\"}[$__interval]))",
+          "legendFormat": "Hardly any speech",
+          "refId": "A",
+          "range": true
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum (increase(slop_voice_stray_utterances_total{instance=~\"$instance\",reason=\"made_up\"}[$__interval]))",
+          "legendFormat": "Stock phrase",
+          "refId": "B",
+          "range": true
+        }
+      ],
+      "interval": "30s"
+    },
+    {
+      "id": 33,
+      "type": "timeseries",
+      "title": "Speech in each thing said",
+      "description": "How long there was speech in what was written down, without the pauses. Dictation is included.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 49,
+        "w": 12,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "auto",
+            "pointSize": 6,
+            "spanNulls": false,
+            "axisSoftMin": 0,
+            "axisSoftMax": 3
+          },
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "p5"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e76624"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "p50"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "histogram_quantile(0.05, sum by (le) (increase(slop_voice_utterance_speech_seconds_bucket{instance=~\"$instance\"}[$window])))",
+          "legendFormat": "p5",
+          "refId": "A",
+          "range": true
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "histogram_quantile(0.5, sum by (le) (increase(slop_voice_utterance_speech_seconds_bucket{instance=~\"$instance\"}[$window])))",
+          "legendFormat": "p50",
+          "refId": "B",
+          "range": true
+        }
+      ]
+    },
+    {
       "id": 23,
       "type": "row",
       "title": "Health",
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 49,
+        "y": 58,
         "w": 24,
         "h": 1
       },
@@ -2387,7 +2604,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 50,
+        "y": 59,
         "w": 12,
         "h": 8
       },
@@ -2470,7 +2687,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 50,
+        "y": 59,
         "w": 8,
         "h": 8
       },
@@ -2551,7 +2768,7 @@
       },
       "gridPos": {
         "x": 20,
-        "y": 50,
+        "y": 59,
         "w": 4,
         "h": 8
       },
@@ -2609,7 +2826,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 58,
+        "y": 67,
         "w": 24,
         "h": 1
       },
@@ -2626,7 +2843,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 59,
+        "y": 68,
         "w": 6,
         "h": 9
       },
@@ -2805,7 +3022,7 @@
       },
       "gridPos": {
         "x": 6,
-        "y": 59,
+        "y": 68,
         "w": 6,
         "h": 9
       },
@@ -2964,7 +3181,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 59,
+        "y": 68,
         "w": 6,
         "h": 9
       },
@@ -3089,7 +3306,7 @@
       },
       "gridPos": {
         "x": 18,
-        "y": 59,
+        "y": 68,
         "w": 6,
         "h": 9
       },

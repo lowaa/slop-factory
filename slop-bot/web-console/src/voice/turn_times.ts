@@ -71,6 +71,11 @@ export class TurnTimes {
     this.over(turn, { outcome, replyToAudioMs: between(open.repliedAt, at) }, outputLatencyMs);
   }
 
+  // joined: another prompt's reply answers it too, and is timed for both.
+  joined(turn: string) {
+    this.open.delete(turn);
+  }
+
   // silent: the reply won't be heard, unless it already was.
   silent(turn: string | undefined) {
     if (turn && this.open.has(turn)) this.over(turn, { outcome: "not_spoken" });

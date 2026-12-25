@@ -16,6 +16,8 @@ import (
 // v1. An agent keeps the CLI it was started with through a daemon's upgrade,
 // and a rollback puts an old daemon under a new CLI, so the two builds have
 // to work together. This test goes when no host can still run that one.
+//
+// compat-shim: remove after 2027-02-01 (debt 148).
 const lastV1 = "1621dba318ba47c55b7ca17d3fc1878a30012f09"
 
 func TestTheLastBuildOnConnectV1(t *testing.T) {

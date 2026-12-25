@@ -1,10 +1,14 @@
 import { expect, it, vi, onTestFinished } from "vitest";
 import { QueryClientProvider } from "@tanstack/react-query";
+import { create } from "@bufbuild/protobuf";
+import { Code, ConnectError } from "@connectrpc/connect";
+import { SendMessageResponseSchema } from "../../webapi/gen/slopbot/web/v1/web_pb";
 import { Connected, client, createCache, dashboard } from "./queries";
 import { ReviewAnswer } from "./decision";
-import { CommandProvider } from "./commands";
+import { WorkerMessage } from "./attention";
+import { CommandFeedback, CommandProvider } from "./commands";
 import { renderWithRouter } from "@slop-factory/router/testing";
-import { screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import MarkdownView from "@slop-factory/ui/markdown_view";
 import { chatLink } from "./chat_link";
 import { ChatMemory } from "./chat_draft";
@@ -68,4 +72,84 @@ it("withholds cached answer controls until a fresh check and never redirects to 
   finish({ ...busy, questions: [{ ...busy.questions[0], id: 6n }] });
   await screen.findByText(/Question #5 is no longer available/);
   expect(screen.queryByLabelText("Send answer")).toBeNull();
+});
+
+const showWorkerMessage = (cache: ReturnType<typeof createCache>) => render(
+  <QueryClientProvider client={cache}>
+    <CommandProvider>
+      <CommandFeedback />
+      <WorkerMessage agent="worker-7" />
+    </CommandProvider>
+  </QueryClientProvider>,
+);
+
+async function sendMessage(text: string) {
+  fireEvent.change(screen.getByLabelText("Send message"), { target: { value: text } });
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send message" })); });
+}
+
+it("sends an attention action under the shared request ID and retries a lost response with the same ID", async () => {
+  const cache = createCache();
+  const sent: string[] = [];
+  let lost = true;
+  const send = vi.spyOn(client, "sendMessage").mockImplementation(async request => {
+    sent.push(request.requestId ?? "");
+    if (lost) {
+      lost = false;
+      throw new ConnectError("Failed to fetch", Code.Unknown);
+    }
+    return create(SendMessageResponseSchema, {});
+  });
+  onTestFinished(() => { send.mockRestore(); });
+  showWorkerMessage(cache);
+  await sendMessage("merge");
+  expect(sent[0]).toMatch(/^[0-9a-f]{32}$/);
+  await screen.findByText("Outcome unknown. Retry the same request to check.");
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Retry same request" })); });
+  expect(sent).toEqual([sent[0], sent[0]]);
+  await screen.findByText("Message queued for worker-7");
+  expect(screen.getByLabelText<HTMLTextAreaElement>("Send message").value).toBe("");
+});
+
+it("shows a refusal's own message on the attention page, leaves the action free and mints a new request ID", async () => {
+  const cache = createCache();
+  const sent: string[] = [];
+  const send = vi.spyOn(client, "sendMessage").mockImplementation(async request => {
+    sent.push(request.requestId ?? "");
+    if (sent.length === 1) throw new ConnectError("target or request changed, refresh", Code.FailedPrecondition);
+    return create(SendMessageResponseSchema, {});
+  });
+  onTestFinished(() => { send.mockRestore(); });
+  showWorkerMessage(cache);
+  await sendMessage("merge");
+  await screen.findByText("target or request changed, refresh");
+  expect(screen.queryByRole("button", { name: "Retry same request" })).toBeNull();
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Send message" }).disabled).toBe(false);
+  await sendMessage("merge");
+  expect(sent).toHaveLength(2);
+  expect(sent[0]).toMatch(/^[0-9a-f]{32}$/);
+  expect(sent[1]).not.toBe(sent[0]);
+  await screen.findByText("Message queued for worker-7");
+});
+
+it("blocks an attention action after an unconfirmed submission until dismissed, then uses a new request ID", async () => {
+  const cache = createCache();
+  const sent: string[] = [];
+  const send = vi.spyOn(client, "sendMessage").mockImplementation(async request => {
+    sent.push(request.requestId ?? "");
+    if (sent.length === 1) throw new ConnectError("Submission unconfirmed. Check the queue before submitting again.", Code.AlreadyExists);
+    return create(SendMessageResponseSchema, {});
+  });
+  onTestFinished(() => { send.mockRestore(); });
+  showWorkerMessage(cache);
+  await sendMessage("merge");
+  await screen.findByText("Submission unconfirmed. Check the queue before submitting again.");
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Send message" }).disabled).toBe(true);
+  expect(screen.queryByRole("button", { name: "Retry same request" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+  await sendMessage("merge");
+  expect(sent).toHaveLength(2);
+  expect(sent[0]).toMatch(/^[0-9a-f]{32}$/);
+  expect(sent[1]).not.toBe(sent[0]);
+  await screen.findByText("Message queued for worker-7");
 });

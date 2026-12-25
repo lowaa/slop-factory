@@ -1,6 +1,7 @@
 package voiceapi
 
 import (
+	"math"
 	"strings"
 	"time"
 
@@ -21,8 +22,13 @@ var (
 		doubt.Unclear:   pb.DoubtReason_DOUBT_REASON_UNCLEAR,
 		doubt.Corrected: pb.DoubtReason_DOUBT_REASON_CORRECTED,
 		doubt.Critical:  pb.DoubtReason_DOUBT_REASON_CRITICAL,
+		doubt.Brief:     pb.DoubtReason_DOUBT_REASON_BRIEF,
+		doubt.MadeUp:    pb.DoubtReason_DOUBT_REASON_MADE_UP,
 	}
 )
+
+// strays are for the log and the metrics.
+var strays = map[doubt.Reason]metrics.Stray{0: "none", doubt.Brief: metrics.Brief, doubt.MadeUp: metrics.MadeUp}
 
 // heard tells the client what the listener hears.
 type heard struct {
@@ -60,10 +66,26 @@ func (h *heard) TurnEnded(utterance, lastSpeech int64, since time.Duration) {
 	h.c.send(&pb.ConverseResponse{Kind: &pb.ConverseResponse_TurnEnded{TurnEnded: ended}})
 }
 
-func (h *heard) Transcribed(utterance int64, said *provider.Transcription) {
+func (h *heard) Transcribed(utterance int64, said *provider.Transcription, sound *listening.Sound) {
 	h.written(utterance, said)
 	res := &pb.Transcript{Utterance: utterance, Text: valid(said.Text.Reveal()), Final: true}
+	speech := time.Duration(0)
+	if sound != nil {
+		speech = sound.Speech
+		ms, level := int32(speech.Milliseconds()), float32(sound.Level) // #nosec G115 -- an utterance lasts minutes at most
+		res.SpeechMs, res.LevelDb = &ms, &level
+		h.c.metrics.SpeechHeard(h.input, speech)
+	}
 	if !h.dictation {
+		stray := doubt.Stray(said, speech, h.input == metrics.HandsFree)
+		if stray != 0 {
+			h.c.metrics.Strayed(h.input, strays[stray])
+			res.Doubts = append(res.Doubts, &pb.Doubt{Words: res.GetText(), Reason: doubtReasons[stray]})
+		}
+		if sound != nil {
+			// All there is to go by when somebody asks where words came from.
+			h.c.log.Info("an utterance was written down", "input", h.input, "speech", speech, "level_db", math.Round(sound.Level), "doubt", strays[stray])
+		}
 		for _, d := range doubt.Find(said) {
 			res.Doubts = append(res.Doubts, &pb.Doubt{Words: valid(d.Words.Reveal()), Reason: doubtReasons[d.Reason]})
 		}

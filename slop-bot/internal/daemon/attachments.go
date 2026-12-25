@@ -32,6 +32,10 @@ var imageExtensions = map[string]string{
 var (
 	// legacyImageID is a file from before images went into the artifact
 	// store. Tickets still link to them.
+	//
+	// compat-shim: remove after 2027-02-01, and only once those files are
+	// moved into the artifact store, since the links outlive any date
+	// (debt 146).
 	legacyImageID = regexp.MustCompile(`^[a-f0-9]{16,64}\.(png|jpg|gif|webp)$`)
 	storedImageID = regexp.MustCompile(`^([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\.(?:png|jpg|gif|webp)$`)
 )

@@ -10,17 +10,20 @@
 Common Voice 17 (Mozilla, CC0): everyone in the English test set whose accent
 is given as Australian, and 300 clips from all over the training set. Smart
 Turn's test data (Daily, CC BY 4.0): English turns, labelled as finished or not.
+Speech Commands 0.02 (Google, CC BY 4.0): its test set, of people saying one word.
 Nothing of either is kept in this repo.
 
 The clips that clips.json has an id for were sorted by their transcripts into
 one sentence, several, and several that ask something. --pin leaves those alone.
 """
 
+import gzip
 import hashlib
 import io
 import itertools
 import json
 import sys
+import tarfile
 import time
 import urllib.error
 import urllib.parse
@@ -36,6 +39,10 @@ API = "https://datasets-server.huggingface.co/filter?"
 TURNS = "pipecat-ai/smart-turn-data-v3.2-test"
 PINS = Path(__file__).with_name("clips.json")
 RATE = 16000
+WORDS = "https://storage.googleapis.com/download.tensorflow.org/data/speech_commands_test_set_v0.02.tar.gz"
+WORDS_SHA256 = "cc2a00c1147c2254e9be3fa0f779d8c17421dc349b86366567a8edfa9acd51df"
+# Of each word there are about 400.
+EACH_WORD = 100
 PEOPLE = "\"language\"='eng' AND \"synthetic\"=false AND \"endpoint_bool\"="
 MADE = "\"language\"='eng' AND \"synthetic\"=true AND "
 # The training set has a speaker's clips side by side: a few from each of many places.
@@ -80,6 +87,25 @@ def fetch(to: Path, name: str, split: str, row: dict) -> dict:
     return clip
 
 
+def fetch_words(to: Path) -> None:
+    """Writes to/words/WORD/N.wav. The archive's own hash pins them."""
+    raw = get(WORDS)
+    if hashlib.sha256(raw).hexdigest() != WORDS_SHA256:
+        sys.exit("fetch.py: Speech Commands isn't the version it was")
+    counted: dict[str, int] = {}
+    # Unpacked first: going back in a compressed file starts it over.
+    with tarfile.open(fileobj=io.BytesIO(gzip.decompress(raw))) as archive:
+        for member in sorted(archive.getmembers(), key=lambda m: m.name):
+            word = Path(member.name).parent.name
+            n = counted.get(word, 0)
+            if not member.name.endswith(".wav") or not word.isalpha() or n == EACH_WORD:
+                continue
+            counted[word] = n + 1
+            samples, rate = soundfile.read(io.BytesIO(archive.extractfile(member).read()), dtype="int16")
+            (to / "words" / word).mkdir(parents=True, exist_ok=True)
+            soundfile.write(to / "words" / word / f"{n}.wav", samples, rate, subtype="PCM_16")
+
+
 def main() -> None:
     args = sys.argv[1:]
     pin = "--pin" in args
@@ -98,7 +124,8 @@ def main() -> None:
         PINS.write_text("[\n" + ",\n".join(json.dumps(c, ensure_ascii=False) for c in clips) + "\n]\n")
     elif clips != json.loads(PINS.read_text()):
         sys.exit("fetch.py: the recordings aren't the ones in clips.json, so the scores wouldn't compare")
-    print(f"{len(clips)} recordings in {to}")
+    fetch_words(to)
+    print(f"{len(clips)} recordings in {to}, and {EACH_WORD} of each word")
 
 
 if __name__ == "__main__":

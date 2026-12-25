@@ -1,0 +1,89 @@
+import type { SpeechSource } from "@slop-factory/voice";
+import type { ChatName, Utterance } from "./outbox";
+import { parseCommand } from "./phrases";
+
+// Words are something to read aloud.
+export interface Words {
+  text: string;
+  source: SpeechSource;
+  // The message it is from.
+  message?: string;
+  // The turn it answers, if it is the first to say so.
+  turn?: string;
+  // What it was said in answer to, or asks about.
+  request?: SpokenRequest;
+  // It came while the user was talking.
+  heldUp?: boolean;
+  // The user asked for just this, so quiet hours don't keep it back.
+  wanted?: boolean;
+  moreDetail?: boolean;
+  // Progress that the reply has overtaken: only what must be heard is said.
+  late?: boolean;
+}
+
+// joined is one utterance made of several, said one after the other.
+function joined(parts: Utterance[]): Utterance {
+  const last = parts.at(-1)!;
+  return { ...last, text: parts.map(({ text }) => text).join(" "), doubts: parts.flatMap(({ doubts }) => doubts) };
+}
+
+// SpokenRequest is what the user asks hands-free, until they hear something
+// back. A pause may have ended a turn in the middle of it, so what they say
+// next is more of the same. It has all that is held back meanwhile: words that
+// weren't sent yet, and replies to only a part.
+export class SpokenRequest {
+  readonly chat: ChatName;
+  // The prompts it was sent as so far, by message.
+  readonly prompts: string[] = [];
+  // A question about it is on its way and hasn't been heard, so the user may
+  // still go on.
+  asking = false;
+  // The utterances whose words aren't known yet.
+  private readonly saying = new Set<object>();
+  private parts: Utterance[] = [];
+  private held: Words[] = [];
+
+  constructor(chat: ChatName) {
+    this.chat = chat;
+  }
+
+  // The user goes on. unsent is what of it can still be held back.
+  goesOn(utterance: object, unsent: Utterance[]) {
+    this.asking = false;
+    this.saying.add(utterance);
+    this.parts.push(...unsent);
+  }
+
+  // said is how an utterance came out, with no words if it was nothing.
+  said(utterance: object, words?: Utterance) {
+    this.saying.delete(utterance);
+    if (words) this.parts.push(words);
+  }
+
+  // Whether the user is in the middle of it, as far as is known.
+  get unfinished() {
+    return this.saying.size > 0;
+  }
+
+  // take gives what is to be done now, in order. A command to the page is one
+  // whether a pause cut it in two or it was said right after something else.
+  take(): Utterance[] {
+    const parts = this.parts.splice(0);
+    if (parts.length < 2 || parseCommand(joined(parts).text)) return parts.length ? [joined(parts)] : [];
+    const whole: Utterance[][] = [[]];
+    for (const part of parts) {
+      if (parseCommand(part.text)) whole.push([part], []);
+      else whole.at(-1)!.push(part);
+    }
+    return whole.filter(some => some.length).map(joined);
+  }
+
+  hold(words: Words) {
+    this.held.push(words);
+  }
+
+  // release gives up what was held back, to be said or left on screen.
+  release(): Words[] {
+    return this.held.splice(0);
+  }
+}

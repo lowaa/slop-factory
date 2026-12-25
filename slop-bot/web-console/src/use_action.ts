@@ -1,7 +1,7 @@
 import { createContext, useContext, useRef, useState } from "react";
-import { Code, ConnectError } from "@connectrpc/connect";
 import { useQueryClient } from "@tanstack/react-query";
 import { workKey } from "./queries";
+import { newRequestId, submitCommand } from "./request_id";
 
 type Command = (requestId: string) => Promise<unknown>;
 interface Attempt {
@@ -11,7 +11,7 @@ interface Attempt {
   requestId: string;
 }
 
-type Feedback = { text: string; retry?: Attempt };
+type Feedback = { text: string; retry?: Attempt; blocked?: boolean };
 
 export function useCommands() {
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -29,19 +29,12 @@ export function useCommands() {
     setPending(true);
     setFeedback({ text: "Sending…" });
     try {
-      await attempt.run(attempt.requestId);
-      edit(attempt.key, "");
-      setFeedback({ text: attempt.outcome });
-    } catch (error) {
-      const code = ConnectError.from(error).code;
-      if (code === Code.FailedPrecondition || code === Code.Aborted) {
-        setFeedback({ text: "This item changed or was already handled. Check the refreshed list." });
-      } else if (code === Code.Unimplemented) {
-        setFeedback({ text: "The ticket server is too old for this. Nothing was saved. Upgrade it first." });
-      } else if (code === Code.InvalidArgument || code === Code.ResourceExhausted) {
-        setFeedback({ text: "Request rejected. Check the text and its length." });
+      const problem = await submitCommand(attempt.run, attempt.requestId, true);
+      if (!problem) {
+        edit(attempt.key, "");
+        setFeedback({ text: attempt.outcome });
       } else {
-        setFeedback({ text: "Outcome unknown. Retry the same request to check.", retry: attempt });
+        setFeedback({ text: problem.text, retry: problem.retry ? attempt : undefined, blocked: problem.blocked });
       }
     } finally {
       await refresh();
@@ -58,11 +51,11 @@ export const Commands = createContext<ReturnType<typeof useCommands> | null>(nul
 export function useAction(key: string) {
   const { drafts, edit, feedback, pending, send } = useContext(Commands)!;
   const cache = useQueryClient();
-  const disabled = pending || !!feedback?.retry;
-  function submit(outcome: string, run: Command) {
+  const disabled = pending || !!feedback?.retry || !!feedback?.blocked;
+  function act(outcome: string, run: Command) {
     if (disabled) return;
-    const requestId = crypto.getRandomValues(new Uint8Array(16)).join("-");
+    const requestId = newRequestId();
     void send({ key, outcome, run, requestId }, () => cache.invalidateQueries({ queryKey: workKey }));
   }
-  return { text: drafts[key] ?? "", edit: (value: string) => edit(key, value), disabled, submit };
+  return { text: drafts[key] ?? "", edit: (value: string) => edit(key, value), disabled, submit: act };
 }

@@ -13,6 +13,9 @@ import (
 	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
 )
 
+// silence is less than a sample of 16 bits can hold.
+const silence = 1e-10
+
 // ear is the detectors at work on one microphone, and what they have heard.
 type ear struct {
 	set     *provider.Set
@@ -31,6 +34,31 @@ type ear struct {
 	asked       bool // whether this pause has been judged
 	// energy is that of the frame so far: the squares of its samples, added up.
 	energy float64
+	// voiced counts the samples of the utterance that had speech in them, and
+	// power is their energy.
+	voiced int
+	power  float64
+}
+
+// Sound is how an utterance sounded, whatever was said.
+type Sound struct {
+	// Speech is how long there was speech in it, without the pauses.
+	Speech time.Duration
+	// Level is how loud that speech was on average, in dB below the loudest
+	// there is.
+	Level float64
+}
+
+// sound is that of the utterance so far, or nil if nothing listens for speech.
+func (e *ear) sound() *Sound {
+	if e == nil || e.stream == nil {
+		return nil
+	}
+	return &Sound{Speech: lasting(e.voiced, e.format), Level: level(e.power, e.voiced)}
+}
+
+func level(energy float64, samples int) float64 {
+	return 10 * math.Log10(max(energy/float64(max(samples, 1)), silence))
 }
 
 // Bar is what speech must reach to begin an utterance, where the detector's
@@ -130,7 +158,7 @@ func (e *ear) frame(likely float64, size int, bar *Bar) {
 		needed = max(needed-quieter, needed/2)
 	} else if bar != nil {
 		needed, lasts = max(needed, bar.Threshold), max(lasts, bar.MinSpeech)
-		if bar.Closed || 10*math.Log10(e.energy/float64(size)) < bar.Level {
+		if bar.Closed || level(e.energy, size) < bar.Level {
 			likely = 0
 		}
 	}
@@ -141,10 +169,15 @@ func (e *ear) frame(likely float64, size int, bar *Bar) {
 			// Under a high bar, the dips within a word would start it over.
 			e.loud = max(0, e.loud-size)
 		}
+		if !e.speaking && e.loud == 0 {
+			e.voiced, e.power = 0, 0
+		}
 		e.quiet += size
 		return
 	}
 	e.loud += size
+	e.voiced += size
+	e.power += e.energy
 	e.quiet, e.asked = 0, false
 	if !e.speaking {
 		e.speaking = lasting(e.loud, e.format) >= lasts
@@ -152,7 +185,10 @@ func (e *ear) frame(likely float64, size int, bar *Bar) {
 }
 
 // rest waits for the next utterance.
-func (e *ear) rest() { e.speaking, e.loud, e.quiet, e.asked = false, 0, 0, false }
+func (e *ear) rest() {
+	e.speaking, e.loud, e.quiet, e.asked = false, 0, 0, false
+	e.voiced, e.power = 0, 0
+}
 
 func (e *ear) closeStream() {
 	if e.stream != nil {

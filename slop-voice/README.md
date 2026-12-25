@@ -341,6 +341,21 @@ marked, except a bare "yes". A number that a hard-to-undo command names is
 marked even when the engine was sure, as it can be sure of a wrong one. The
 page must ask. Slop Voice itself acts on nothing.
 
+An engine also makes words up. Given a scrap of talk or a cough, Whisper writes
+"Thank you", as so many videos end, or its hints from the vocabulary. Then the
+doubt is about the whole transcript:
+
+| Doubt | When | Modes |
+| --- | --- | --- |
+| `BRIEF` | up to 0.4 s of speech, or 0.7 s for a word alone: "stop" may have been heard as "start". Common answers ("yes", "stop") need only 0.25 s, unless the engine was guessing | hands-free |
+| `MADE_UP` | a stock phrase, or only names from the vocabulary, however long | hands-free and push-to-talk |
+
+A transcript also says how long there was speech in it, and how loud: a
+hands-free page can tell its user from someone further away by that. The log has
+both numbers, never the words.
+[accuracy/README.md](accuracy/README.md#words-that-nobody-said) has what the
+limits come from.
+
 ## Kokoro
 
 ```sh

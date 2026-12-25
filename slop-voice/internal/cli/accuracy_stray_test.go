@@ -1,0 +1,195 @@
+package cli_test
+
+import (
+	"fmt"
+	"math/rand/v2"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/lowaa/slop-factory/slop-voice/internal/content"
+	"github.com/lowaa/slop-factory/slop-voice/internal/doubt"
+	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
+)
+
+// tally is what a hands-free page would have sent by itself, and held back.
+type tally struct{ sent, brief, madeUp, nothing int }
+
+func (c *tally) String() string {
+	return fmt.Sprintf("%d sent, %d held back as brief, %d as made up, %d with no words", c.sent, c.brief, c.madeUp, c.nothing)
+}
+
+// tell has the pipeline hear pcm in a quiet room, and adds what came of it. It
+// returns what would have been sent.
+func (c *tally) tell(t *testing.T, r *real, pcm []int16) []string {
+	t.Helper()
+	var sent []string
+	f := r.listen(t, slices.Concat(make([]int16, second/2), pcm, make([]int16, 4*second)), nil)
+	if len(f.said) == 0 {
+		c.nothing++
+	}
+	for i, said := range f.said {
+		switch text := said.Text.Reveal(); {
+		case strings.Trim(text, " .") == "":
+			c.nothing++
+		case doubt.Stray(said, f.sounds[i].Speech, true) == doubt.Brief:
+			c.brief++
+		case doubt.Stray(said, f.sounds[i].Speech, true) == doubt.MadeUp:
+			c.madeUp++
+		default:
+			c.sent++
+			sent = append(sent, text)
+		}
+	}
+	return sent
+}
+
+// scrap is so much of a recording, from anywhere that isn't a pause.
+func scrap(dice *rand.Rand, pcm []int16, long int) []int16 {
+	const step = second / 10
+	pcm = trimmed(pcm)
+	var energy []float64
+	for part := range slices.Chunk(pcm, step) {
+		sum := 0.0
+		for _, s := range part {
+			sum += float64(s) * float64(s)
+		}
+		energy = append(energy, sum)
+	}
+	for {
+		from := dice.IntN(len(energy))
+		if energy[from] > slices.Max(energy)/5 {
+			return pcm[from*step : min(len(pcm), from*step+long)]
+		}
+	}
+}
+
+// TestAccuracyOfScraps counts what would be sent of talk that isn't meant for
+// the microphone, or isn't talk.
+func TestAccuracyOfScraps(t *testing.T) {
+	r := newReal(t)
+	for _, level := range []float64{-26, -40, -50} {
+		for _, ms := range []int{150, 300, 500, 700, 1000} {
+			t.Run(fmt.Sprintf("%d ms at %v dB", ms, level), func(t *testing.T) {
+				t.Parallel()
+				c, dice := &tally{}, rand.New(rand.NewPCG(uint64(ms), 1)) // #nosec G404 G115 -- the same each time
+				for i := range 60 {
+					clip := r.clips["australian"][(5*i+ms)%len(r.clips["australian"])]
+					for _, text := range c.tell(t, r, at(level, scrap(dice, clip.pcm, ms*second/1000))) {
+						plain := strings.ToLower(strings.Trim(text, " .!"))
+						assert.NotContains(t, []string{"thank you", "thanks", "thanks for watching", "bye", "playwright"}, plain)
+					}
+				}
+				t.Log(c)
+				if ms <= 300 {
+					assert.LessOrEqual(t, c.sent, 3)
+				}
+			})
+		}
+	}
+	t.Run("silence, hiss and taps", func(t *testing.T) {
+		t.Parallel()
+		quiet := &tally{}
+		for i := range 20 {
+			long := (i + 1) * second / 10
+			quiet.tell(t, r, make([]int16, long))
+			quiet.tell(t, r, at(-45+float64(i%4)*5, hiss(long)))
+			quiet.tell(t, r, at(-30, taps(4*long)))
+		}
+		t.Log(quiet)
+		assert.Zero(t, quiet.sent)
+	})
+}
+
+// TestAccuracyOfWholeSentences has nothing held back that ended in one turn.
+func TestAccuracyOfWholeSentences(t *testing.T) {
+	r := newReal(t)
+	for name, sound := range map[string]func([]int16) []int16{
+		"as recorded": func(pcm []int16) []int16 { return pcm }, "at -42 dB": func(pcm []int16) []int16 { return at(-42, pcm) },
+	} {
+		for _, set := range []string{"australian", "one_sentence"} {
+			t.Run(set+" "+name, func(t *testing.T) {
+				t.Parallel()
+				whole, split := &tally{}, &tally{}
+				for _, clip := range r.clips[set][:100] {
+					c := &tally{}
+					c.tell(t, r, sound(trimmed(clip.pcm)))
+					into := whole
+					if c.sent+c.brief+c.madeUp+c.nothing > 1 {
+						into = split
+					}
+					into.sent, into.brief, into.madeUp, into.nothing = into.sent+c.sent, into.brief+c.brief, into.madeUp+c.madeUp, into.nothing+c.nothing
+				}
+				t.Logf("in one turn: %v. Parts of the others: %v", whole, split)
+				assert.LessOrEqual(t, whole.brief+whole.madeUp, 1)
+			})
+		}
+	}
+}
+
+// TestAccuracyOfOneWord has people say an answer or a command, and other
+// words that might be taken for one.
+func TestAccuracyOfOneWord(t *testing.T) {
+	r := newReal(t)
+	for _, word := range []string{"yes", "no", "stop", "go", "up", "down", "left", "off"} {
+		t.Run(word, func(t *testing.T) {
+			t.Parallel()
+			files, err := filepath.Glob(filepath.Join(os.Getenv("SLOP_VOICE_ACCURACY"), "words", word, "*.wav"))
+			require.NoError(t, err)
+			require.NotEmpty(t, files)
+			slices.Sort(files)
+			c, others := &tally{}, map[string]int{}
+			for _, file := range files {
+				pcm, _ := readWAV(t, file)
+				for _, text := range c.tell(t, r, pcm) {
+					if text = strings.ToLower(strings.Trim(text, " .!?,")); text != word {
+						others[text]++
+					}
+				}
+			}
+			t.Logf("%v. Sent as something else: %v", c, others)
+			if slices.Contains([]string{"yes", "no", "stop", "go"}, word) {
+				assert.GreaterOrEqual(t, 100*c.sent, 80*len(files), word)
+				for _, wrong := range []string{"yes", "no", "stop", "cancel", "start"} {
+					assert.Zero(t, others[wrong], "%s sent as %s", word, wrong)
+				}
+			} else {
+				assert.LessOrEqual(t, 100*c.sent, 5*len(files), word)
+			}
+		})
+	}
+}
+
+// TestAccuracyOfShortCommands has Kokoro's voices say what no recordings are of.
+func TestAccuracyOfShortCommands(t *testing.T) {
+	voices := []string{"af_heart", "af_bella", "af_nova", "am_adam", "am_eric", "am_michael", "bf_alice", "bf_emma", "bf_lily", "bm_daniel", "bm_george", "bm_lewis"}
+	r := newRealSaying(t, realTranscriber(), 200*time.Millisecond, voices)
+	kokoro, _, err := r.set.Synthesiser("")
+	require.NoError(t, err)
+	for _, phrase := range []string{"Cancel.", "Go ahead.", "Cancel the turn.", "Merge it.", "Do it.", "Carry on.", "Run the tests.", "Try again.", "Not yet.", "Show me.", "Thank you."} {
+		t.Run(phrase, func(t *testing.T) {
+			t.Parallel()
+			c, sent := &tally{}, map[string]int{}
+			for _, voice := range voices {
+				said := &recorder{}
+				require.NoError(t, kokoro.Synthesise(t.Context(), &provider.Speech{Text: content.NewText(phrase), Voice: voice}, said))
+				for _, text := range c.tell(t, r, at(-26, resampled(said.pcm, kokoro.Encoding().SampleRate))) {
+					sent[text]++
+				}
+			}
+			t.Logf("%v: %v", c, sent)
+			switch {
+			case phrase == "Thank you.":
+				assert.Zero(t, c.sent)
+			case strings.Contains(phrase, " "):
+				assert.Equal(t, len(voices), c.sent, phrase)
+			}
+		})
+	}
+}

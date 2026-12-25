@@ -1,6 +1,7 @@
 import type { Doubt } from "@slop-factory/voice";
 import { newRequestId } from "../request_id";
 import { isNumber } from "./phrases";
+import type { SpokenRequest } from "./spoken_request";
 import type { Spoken, Submitted } from "./turn_times";
 import { VoiceChatError, type ChatState, type Prompt, type Snapshot } from "./voice_chat";
 
@@ -13,6 +14,8 @@ export interface Utterance {
   doubts: Doubt[];
   // Without it, it was typed.
   spoken?: Spoken;
+  // What it is part of, hands-free.
+  request?: SpokenRequest;
 }
 
 // Why something said isn't sent by itself. doubts: it may have been misheard,
@@ -47,6 +50,15 @@ interface Pending extends Utterance {
   asking?: { why: Why; aloud: boolean; reason?: VoiceChatError["reason"] };
 }
 
+export interface Delivery {
+  chat: string;
+  message: string;
+  submitted?: Submitted;
+  request?: SpokenRequest;
+  // It was added to an earlier part of the request, which hadn't ended.
+  joins: boolean;
+}
+
 export interface OutboxPorts {
   selected: () => string | undefined;
   // fresh: ask the daemon, as what the page knows was out of date.
@@ -56,7 +68,7 @@ export interface OutboxPorts {
   sending: (prompt: Prompt, cursor: string) => void;
   // Nobody wonders any longer whether that one arrived.
   settled: (requestId: string) => void;
-  delivered: (chat: string, message: string, submitted: Submitted | undefined) => void;
+  delivered: (delivery: Delivery) => void;
   changed: () => void;
 }
 
@@ -102,6 +114,27 @@ export class Outbox {
     lane.push({ ...utterance, key: ++this.keys, stray, read, continuing: false, waited: read || !!lane[0]?.asking });
     this.lanes.set(id, lane);
     this.advance(id);
+  }
+
+  // takeBack gives what of a request isn't on its way yet, and forgets it. A
+  // question about its words goes too: they weren't all of them.
+  takeBack(request: SpokenRequest): Utterance[] {
+    const { id } = request.chat;
+    const lane = this.lanes.get(id) ?? [];
+    const idle = lane.filter((item, at) => item.request === request && !item.prompt && !(at === 0 && this.busy.has(id)));
+    for (const item of idle) this.remove(item);
+    return idle.map(({ chat, text, doubts, spoken }) => ({ chat, text, doubts, spoken }));
+  }
+
+  // has reports whether any of a request is still to be sent.
+  has(request: SpokenRequest) {
+    return !!this.lanes.get(request.chat.id)?.some(item => item.request === request);
+  }
+
+  // asks reports whether the open question is about a request.
+  asks(request: SpokenRequest) {
+    const item = this.lanes.get(request.chat.id)?.[0];
+    return !!item?.asking && item.request === request;
   }
 
   // answer sends what was asked about, as the user has left it.
@@ -225,13 +258,17 @@ export class Outbox {
     }
   }
 
-  private async compose({ chat, text, continuing }: Pending, fresh: boolean): Promise<Prompt | undefined> {
-    const now = await this.ports.look(chat.id, fresh);
-    const { working, turn, resumable } = now.chat;
+  private async compose({ chat, text, continuing, request }: Pending, fresh: boolean): Promise<Prompt | undefined> {
+    const earlier = request?.prompts ?? [];
+    // The page may not have been told yet of a turn that it began just now.
+    const now = await this.ports.look(chat.id, fresh || earlier.length > 0);
+    const { working, turn, resumable, queued } = now.chat;
     if (working && !turn) throw new VoiceChatError("refused", "changed");
     if (!working && !resumable && begun(now.cursor) && !continuing) return undefined;
     const common = { chat: chat.id, text, requestId: newRequestId() };
-    const prompt: Prompt = working ? { ...common, action: "queue", turn: turn! }
+    const joins = working && [turn!, ...queued].find(id => earlier.includes(id));
+    const prompt: Prompt = joins ? { ...common, action: "join", turn: joins }
+      : working ? { ...common, action: "queue", turn: turn! }
       : { ...common, action: resumable || !begun(now.cursor) ? "start" : "continue" };
     this.ports.sending(prompt, now.cursor);
     return prompt;
@@ -239,8 +276,11 @@ export class Outbox {
 
   private settle(item: Pending, message: string) {
     if (!this.lanes.get(item.chat.id)?.includes(item)) return;
-    const { chat, spoken, sentAt, waited } = item;
-    this.ports.delivered(chat.id, message, spoken && sentAt !== undefined ? { spoken, at: sentAt, waited } : undefined);
+    const { chat, spoken, sentAt, waited, request, prompt } = item;
+    this.ports.delivered({
+      chat: chat.id, message, request, joins: prompt?.action === "join",
+      submitted: spoken && sentAt !== undefined ? { spoken, at: sentAt, waited } : undefined,
+    });
     this.remove(item);
   }
 }

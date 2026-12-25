@@ -92,12 +92,11 @@ describe("a turn that was held up", () => {
 
   it("by a question about what was said before it", async () => {
     await b.enter();
-    await b.handsFree();
-    await b.starts();
-    await b.ends();
-    await b.stream.receive({ kind: "speech_started", utterance: 2 });
+    for (const _ of [1, 2]) {
+      await b.hold(); // oxlint-disable-line no-await-in-loop -- one after the other
+      b.desk.release();
+    }
     await b.written("Merge ticket 234.", doubts);
-    await b.ends();
     await b.written("Then this.");
     b.desk.forget(b.state.question!.key);
     await b.settle();

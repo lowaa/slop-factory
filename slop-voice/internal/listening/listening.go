@@ -69,7 +69,8 @@ type Events interface {
 	// always, with 0 for the utterance if there was none. since is how long
 	// ago that speech arrived, if there was any.
 	TurnEnded(utterance, lastSpeech int64, since time.Duration)
-	Transcribed(utterance int64, said *provider.Transcription)
+	// Transcribed has nil for how it sounded if there was no detector to hear it.
+	Transcribed(utterance int64, said *provider.Transcription, sound *Sound)
 	// Undetected is push-to-talk's speech detection failing. The utterance goes
 	// on without it.
 	Undetected(err error)
@@ -153,6 +154,7 @@ type command struct {
 type speech struct {
 	number  int64
 	audio   *session.Utterance
+	sound   *Sound
 	settled bool // it has been told how it ended
 }
 
@@ -492,7 +494,7 @@ func (l *Listener) endTurn(ctx context.Context) {
 		// Whisper makes words up for silence.
 		l.speech.audio.Discard()
 		l.speech.settle()
-		l.Events.Transcribed(l.speech.number, &provider.Transcription{Text: content.NewText("")})
+		l.Events.Transcribed(l.speech.number, &provider.Transcription{Text: content.NewText("")}, l.ear.sound())
 		l.forget()
 		return
 	}
@@ -517,6 +519,7 @@ func (l *Listener) finish(ctx context.Context) {
 	if l.Mode == Dictation {
 		l.pieces = append(slices.DeleteFunc(l.pieces, func(p *speech) bool { return p.settled }), s)
 	}
+	s.sound = l.ear.sound()
 	l.pending.Add(1)
 	l.work.Go(func() {
 		said, err := s.audio.Transcribe(ctx)
@@ -534,7 +537,7 @@ func (l *Listener) transcribed(c *command) {
 	case c.err != nil:
 		l.Events.Failed(c.speech.number, c.err)
 	default:
-		l.Events.Transcribed(c.speech.number, c.said)
+		l.Events.Transcribed(c.speech.number, c.said, c.speech.sound)
 	}
 }
 

@@ -169,6 +169,24 @@ solo'
       When run affected dev-tools
       The output should eq ''
     End
+
+    It 'selects slop-bot/web-kanban when the shared hostile-input corpus changes'
+      change js-components/ui/src/markdown_view/hostile_inputs.json
+      When run affected slop-bot/web-kanban
+      The output should eq 'slop-bot/web-kanban'
+    End
+
+    It 'selects slop-bot/web-kanban when the web-console theme key file changes'
+      change slop-bot/web-console/src/theme.ts
+      When run affected slop-bot/web-kanban
+      The output should eq 'slop-bot/web-kanban'
+    End
+
+    It 'does not select slop-bot/web-kanban for an unrelated change'
+      change lib-a/a.go
+      When run affected slop-bot/web-kanban
+      The output should eq ''
+    End
   End
 
   Describe 'renames'
@@ -241,6 +259,7 @@ dev-tools/quality
 lib-a
 lib-b
 own
+slop-bot/web-kanban
 solo
 web/kit
 web/ui'
@@ -914,6 +933,32 @@ slop-bot'
 
     It 'runs every test.sh, or excludes its directory with a reason'
       When call uncovered_suites
+      The output should eq ''
+    End
+
+    # A quality.sh nothing here runs lets a pull request merge a regression
+    # that the weekly prune then fails on. Only an unconditional `- run:` step
+    # counts: one behind an `if:` may skip the project.
+    quality_runs() { # the directories whose quality.sh a step runs
+      local dir
+      sed -nE 's#^[[:space:]]*- run: (.+)/quality\.sh$#\1#p' "${CI_YML}" | while IFS= read -r dir; do
+        # shellcheck disable=SC2016 # GitHub's expression, not the shell's
+        if [[ "${dir}" == '${{ matrix.lib }}' ]]; then
+          listed_names GO_LIBRARIES
+        else
+          echo "${dir}"
+        fi
+      done
+    }
+    unrun_quality() {
+      local dirs
+      dirs="$(git -C "${REPO:-${AFFECTED_REAL_ROOT}}" ls-files ':(glob)**/quality.sh' | sed 's#/quality\.sh$##')"
+      [[ -n "${dirs}" ]] || echo "no quality.sh found"
+      comm -23 <(sort -u <<< "${dirs}") <(quality_runs | sort -u)
+    }
+
+    It 'runs every quality.sh'
+      When call unrun_quality
       The output should eq ''
     End
   End
