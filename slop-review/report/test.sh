@@ -1,19 +1,11 @@
 #!/usr/bin/env bash
-# Runs the run-report contract's tests: plain Go, no Docker. It builds in
-# the repo's root go.work, though it needs nothing from it: it depends only
-# on released modules.
+# Runs the run-report contract's tests: plain Go, no Docker. It builds with
+# GOWORK=off against its own go.mod, not the repo's root go.work: it depends
+# only on released modules.
 set -euo pipefail
 
-cd "$(dirname "${BASH_SOURCE[0]}")"
-
-# The linters (dev-tools/lint/README.md).
-../../dev-tools/lint/go.sh .
-
-unformatted="$(gofmt -l .)"
-if [[ -n ${unformatted} ]]; then
-  echo "gofmt needed:" >&2
-  echo "${unformatted}" >&2
-  exit 1
-fi
-go vet ./...
-go test -race ./... "$@"
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "${here}"
+# shellcheck source=SCRIPTDIR/../../dev-tools/test_lib.sh
+. ../../dev-tools/test_lib.sh
+test_go "${here}" gowork=off -- "$@"

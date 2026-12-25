@@ -250,6 +250,13 @@ registered() { # registered <runner>: the real registry's directories for it
     d="${dir}"
     while [[ -z "${found}" && "${d}" != . ]]; do
       grep -qsE "lint/${runner}\.sh" "${REAL_REPO}/${d}/test.sh" "${REAL_REPO}/${d}/native_test.sh" && found=1
+      # A test.sh that sources dev-tools/test_lib.sh runs its runner
+      # through test_go, which calls it; the runner is in the lib.
+      if [[ -z "${found}" && -f "${REAL_REPO}/${d}/test.sh" ]] &&
+        grep -qs "test_lib\.sh" "${REAL_REPO}/${d}/test.sh" &&
+        grep -qsE "lint/${runner}\.sh" "${REAL_REPO}/dev-tools/test_lib.sh"; then
+        found=1
+      fi
       d="$(dirname "${d}")"
     done
     [[ -n "${found}" ]] || missing+=("${runner} ${dir}")

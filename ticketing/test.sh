@@ -5,21 +5,8 @@
 # the repo workspace pulls in.
 set -euo pipefail
 
-cd "$(dirname "${BASH_SOURCE[0]}")"
-
-# The linters (dev-tools/lint/README.md), on the host.
-../dev-tools/lint/go.sh .
-
-unformatted="$(gofmt -l .)"
-if [[ -n ${unformatted} ]]; then
-  echo "gofmt needed:" >&2
-  echo "${unformatted}" >&2
-  exit 1
-fi
-export GOWORK=off
-go vet ./...
-if (($#)); then
-  go test -race "$@"
-else
-  go test -race ./...
-fi
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "${here}"
+# shellcheck source=SCRIPTDIR/../dev-tools/test_lib.sh
+. ../dev-tools/test_lib.sh
+test_go "${here}" gowork=off -- "$@"

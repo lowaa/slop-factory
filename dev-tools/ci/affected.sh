@@ -89,6 +89,8 @@ MACOS_SHARED=(.github/actions go.work go.work.sum)
 NPM_BATS=npm:bats
 MACOS_NEEDS=(
   "dev-tools/lint/go.sh dev-tools/lint/lib.sh dev-tools/lint/ratchet.sh dev-tools/lint/revive.toml dev-tools/lint/go.mod dev-tools/lint/go.sum dev-tools/require_bash.sh"
+  # test_go (dev-tools/test_lib.sh) runs go.sh for every Go test.sh.
+  "dev-tools/test_lib.sh dev-tools/lint/go.sh"
   "bats/run.sh bats ${NPM_BATS}"
   # The quality paths are go.sh's deadcode filter, for a project with a deadcode/.
   "slop-review bats/run.sh dev-tools/quality/go.mod dev-tools/quality/go.sum dev-tools/quality/cmd/testsupport dev-tools/quality/internal/testsupport"

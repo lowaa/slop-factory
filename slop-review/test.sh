@@ -4,19 +4,12 @@
 # on slop-review/report, which is not a tagged release.
 set -euo pipefail
 
-cd "$(dirname "${BASH_SOURCE[0]}")"
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "${here}"
+# shellcheck source=SCRIPTDIR/../dev-tools/test_lib.sh
+. ../dev-tools/test_lib.sh
+test_go "${here}" -- "$@"
 
-# The linters and the deadcode check (dev-tools/lint/README.md).
-../dev-tools/lint/go.sh .
-
-unformatted="$(gofmt -l .)"
-if [[ -n ${unformatted} ]]; then
-  echo "gofmt needed:" >&2
-  echo "${unformatted}" >&2
-  exit 1
-fi
-go vet ./...
-go test -race ./... "$@"
 # review.sh itself, with go stubbed.
 "$(git rev-parse --show-toplevel)/bats/run.sh" review.bats
 command -v shellspec > /dev/null || {
