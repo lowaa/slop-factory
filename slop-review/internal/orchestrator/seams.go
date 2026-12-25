@@ -24,7 +24,9 @@ var seamsPersona = &persona.Persona{Name: SeamsPersona, Prompt: seamsPrompt, Chu
 // the gaps between them -- so it never warns about files it didn't open.
 func (o *Orchestrator) runSeamPass(ctx context.Context, rt *routing, scope *gitctx.Scope, jobs []job, outcomes []outcome) (job, outcome) {
 	j := job{persona: seamsPersona, part: part{index: 1, of: 1}}
-	return j, o.runSession(ctx, rt, scope, &j, seamsPrompt, buildSeamPrompt(scope, o.opts.Intent, jobs, outcomes), nil)
+	return j, o.runSession(ctx, rt, scope, sessionInput{
+		job: &j, systemPrompt: seamsPrompt, userPrompt: buildSeamPrompt(scope, o.opts.Intent, jobs, outcomes),
+	})
 }
 
 func buildSeamPrompt(scope *gitctx.Scope, intent string, jobs []job, outcomes []outcome) string {

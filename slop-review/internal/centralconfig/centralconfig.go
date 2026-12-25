@@ -86,7 +86,7 @@ func (s *Source) Lookup(ctx context.Context, reportURL string, tokens reporter.T
 // fromSaved is the answer when the server couldn't be asked: the saved copy
 // if there is a usable one, the local settings otherwise.
 func (s *Source) fromSaved(path, reportURL string, fetchErr error) *config.Central {
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(path) // #nosec G304 -- path is slop-review's own cached provider config
 	if err != nil {
 		return &config.Central{Notes: []string{fmt.Sprintf("could not fetch the provider config (%v), and none was saved before: using the local settings", fetchErr)}}
 	}
@@ -107,7 +107,7 @@ func (s *Source) fromSaved(path, reportURL string, fetchErr error) *config.Centr
 
 // readSaved is the saved copy at path, if it is one for reportURL.
 func (s *Source) readSaved(path, reportURL string) *saved {
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(path) // #nosec G304 -- path is slop-review's own cached provider config
 	if err != nil {
 		return nil
 	}

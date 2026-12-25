@@ -1,0 +1,55 @@
+{
+  "wall_seconds": 3.28,
+  "slowest": [
+    {
+      "package": "./internal/clirun",
+      "test": "TestExec_TimeoutBoundsTheRun",
+      "seconds": 0.4
+    },
+    {
+      "package": "./cmd/slop-review",
+      "test": "TestRun_ASignalStopsTheCLIAndItsChildren",
+      "seconds": 0.19
+    },
+    {
+      "package": "./cmd/slop-review",
+      "test": "TestRun_FailedRunsAreReportedWithTheirClass",
+      "seconds": 0.19
+    },
+    {
+      "package": "./cmd/slop-review",
+      "test": "TestRun_CentralConfigChoosesTheProviderAndIsReported",
+      "seconds": 0.15
+    },
+    {
+      "package": "./internal/orchestrator",
+      "test": "TestRun_RespectsParallelism",
+      "seconds": 0.15
+    },
+    {
+      "package": "./cmd/slop-review",
+      "test": "TestRun_NoCentralConfigRunsOnLocalSettingsAsBefore",
+      "seconds": 0.13
+    },
+    {
+      "package": "./internal/bench",
+      "test": "TestBuildRepo",
+      "seconds": 0.13
+    },
+    {
+      "package": "./internal/bench",
+      "test": "TestBuildRepo_PatchThatDoesNotApplyErrors",
+      "seconds": 0.09
+    },
+    {
+      "package": "./cmd/slop-review",
+      "test": "TestRun_AnInvalidCentralConfigIsIgnoredWithAWarning",
+      "seconds": 0.08
+    },
+    {
+      "package": "./internal/bench",
+      "test": "TestBuildRepo_RefusesAnExistingRepo",
+      "seconds": 0.08
+    }
+  ]
+}

@@ -78,7 +78,7 @@ func (c *CommandToken) Token(ctx context.Context) (string, error) {
 
 	stdout := &limitedBuffer{max: maxTokenCommandOutput}
 	stderr := &limitedBuffer{max: maxTokenCommandOutput}
-	cmd := exec.CommandContext(ctx, c.argv[0], c.argv[1:]...)
+	cmd := exec.CommandContext(ctx, c.argv[0], c.argv[1:]...) // #nosec G204 -- token command is configured by the operator
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 	// Without a bound, a child holding the pipes open would make Wait block
 	// past the timeout.

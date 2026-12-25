@@ -1,0 +1,55 @@
+{
+  "wall_seconds": 3.83,
+  "slowest": [
+    {
+      "package": ".",
+      "test": "TestValidate_RejectsAReportOverTheTotalSizeLimit",
+      "seconds": 2.72
+    },
+    {
+      "package": "./reporter",
+      "test": "TestCommandToken_AHungCommandTimesOut",
+      "seconds": 1.1
+    },
+    {
+      "package": "./reporter",
+      "test": "TestSend_TLSVerificationIsNotSkippableByDefault",
+      "seconds": 0.12
+    },
+    {
+      "package": ".",
+      "test": "TestValidate_RejectsEachMalformation",
+      "seconds": 0.01
+    },
+    {
+      "package": ".",
+      "test": "TestValidate_RejectsEachUsageMalformation",
+      "seconds": 0.01
+    },
+    {
+      "package": "./reporter",
+      "test": "TestCommandToken_BadOutputIsAnError",
+      "seconds": 0.01
+    },
+    {
+      "package": "./reporter",
+      "test": "TestCommandToken_OutputIsTrimmed",
+      "seconds": 0.01
+    },
+    {
+      "package": "./reporter",
+      "test": "TestRetrySpooledAndSend_EachRunTheCommand",
+      "seconds": 0.01
+    },
+    {
+      "package": "./reporter",
+      "test": "TestSend_CommandIsRunForEveryRequestSoARefreshedTokenIsUsed",
+      "seconds": 0.01
+    },
+    {
+      "package": "./reporter",
+      "test": "TestSend_TestOnlyClientInjectionCanTrustTheTLSServer",
+      "seconds": 0.01
+    }
+  ]
+}

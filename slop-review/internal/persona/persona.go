@@ -62,7 +62,7 @@ func Load(dir, name string) (*Persona, error) {
 		return nil, fmt.Errorf("persona: invalid persona name %q", name)
 	}
 	path := filepath.Join(dir, name+".md")
-	content, err := os.ReadFile(path)
+	content, err := os.ReadFile(path) // #nosec G304 -- name is validated against nameRe and loaded from the persona directory
 	if err != nil {
 		return nil, fmt.Errorf("persona: load %q: %w", name, err)
 	}

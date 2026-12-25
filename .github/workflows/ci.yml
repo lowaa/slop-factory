@@ -173,8 +173,15 @@ jobs:
           go: "true"
           npm-ci: tools
           shellspec: "true"
+      # quality.sh runs the Go suite, as in the slop-bot job.
       - run: slop-review/report/test.sh
+        env:
+          SKIP_GO_TESTS: "1"
+      - run: slop-review/report/quality.sh
       - run: slop-review/test.sh
+        env:
+          SKIP_GO_TESTS: "1"
+      - run: slop-review/quality.sh
 
   slop-tickets:
     needs: changes
