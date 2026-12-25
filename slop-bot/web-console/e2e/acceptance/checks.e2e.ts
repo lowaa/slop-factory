@@ -345,15 +345,16 @@ async function leavesTheMicrophone(t: TestContext) {
     assert.equal(await phone.opened(), 0);
   });
   await t.test("reading aloud: heard by the microphone, scored, and not kept", async () => {
-    await phone.open(undefined, "read:quiet");
-    const next = panel.getByRole("button", { name: "Next" });
-    await next.tap();
-    await panel.getByText(/^1 of 20/).waitFor();
+    await phone.page.goto(`${rig.address}/acceptance/`);
+    await phone.page.getByRole("link", { name: "20 sentences in a quiet room" }).tap();
     await phone.button("Start hands-free").tap();
-    await eventually(async () => (await rig.prompts()).length, 1);
-    await next.tap();
+    await panel.getByText(/^1 of 20/).waitFor();
+    await panel.getByText(/Heard: \w+/).waitFor();
+    await panel.getByRole("button", { name: "Next" }).tap();
     await panel.getByText(/^2 of 20/).waitFor();
-    const [read, ...more] = readFileSync(results, "utf8").trim().split("\n").map(l => JSON.parse(l));
+    await panel.getByRole("button", { name: "Skip" }).waitFor();
+    const [{ server, ...read }, ...more] = readFileSync(results, "utf8").trim().split("\n").map(l => JSON.parse(l));
+    assert.ok(server.server_transcription > 0);
     assert.equal(more.length, 0);
     assert.deepEqual({ ...read, wrong: read.wrong > 0 }, { kind: "read", set: "quiet", i: 0, turns: 1, words: read.words, wrong: true });
   });
