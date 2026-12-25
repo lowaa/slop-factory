@@ -21,6 +21,7 @@ import (
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/harness"
 	"github.com/lowaa/slop-factory/harness/transcript"
+	"github.com/lowaa/slop-factory/slop-bot/internal/agents/keptworktrees"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/planlimits"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
@@ -233,6 +234,9 @@ type Manager struct {
 	// limits is each harness's plan windows and the holds they make
 	// (limits.go); wire builds it, Start loads it.
 	limits *planlimits.Book
+	// kept lists and cleans the recorded worktrees (worktrees.go); wire
+	// builds it.
+	kept *keptworktrees.Keeper
 	// outageTold is whether the user has been told of the outage under way
 	// (network.go). Only the scheduler goroutine touches it, once started.
 	outageTold bool
@@ -393,6 +397,7 @@ func (m *Manager) wire() {
 		agents, messages, grants = st.Agents, st.Messages, st.MergeGrants
 	}
 	m.limits = m.newPlanLimits()
+	m.kept = m.newKeeper(agents)
 	m.handOver = m.newHandOver(agents)
 	m.deliver = m.newDeliverer(messages)
 	m.recovery = m.newRecovery(agents)
@@ -442,7 +447,7 @@ func (m *Manager) Start(ctx context.Context) (err error) {
 		}
 	}
 	// Before any start or resume can make a worktree of its own.
-	m.sweepUnrecorded(ctx)
+	m.kept.SweepUnrecorded(ctx)
 	m.reconcileWorktreeBranches(ctx)
 	if err := m.resumeAll(ctx); err != nil {
 		return err

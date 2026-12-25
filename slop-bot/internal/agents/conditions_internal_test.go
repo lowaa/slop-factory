@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -17,7 +15,6 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
-	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -921,22 +918,4 @@ func TestAnUncordonQueuesOnlyParkedAgentsWithAMessage(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, told, len(m.slots.waiting()) == 1, "told %v", told)
 	}
-}
-
-func TestAWorktreeFoundOnDiskIsAddedOnlyIfItIsntRecorded(t *testing.T) {
-	t.Parallel()
-	m := bareManager(t, 1)
-	m.cfg().WorkspaceDir = t.TempDir()
-	m.cfg().Repos = []config.Repo{{Name: "app"}, {Name: "lib"}}
-	withTickets(m, &tickets.Ticket{ID: "1", Repos: []string{"app", "lib", "not configured"}})
-	for _, repo := range []string{"app", "lib"} {
-		require.NoError(t, os.Mkdir(filepath.Join(m.cfg().WorkspaceDir, worktree.DirName("1", repo)), 0o700))
-	}
-	held, err := m.withUnrecorded(t.Context(), "1", []*heldWorktree{{wt: &worktree.Worktree{Ticket: "1", Repo: "app"}}})
-	require.NoError(t, err)
-	var repos []string
-	for _, h := range held {
-		repos = append(repos, h.wt.Repo)
-	}
-	assert.Equal(t, []string{"app", "lib"}, repos)
 }
