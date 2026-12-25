@@ -77,6 +77,12 @@ fetch `main`, renumber yours past its last if it moved, and update
 with a plain message when two migrations share a number, one is left
 out, or `LATEST` isn't the last. Run it yourself after renumbering.
 
+A migration that copies rows or renames a table can lose a user's data
+without failing. Give migration N a test that opens a database at
+`migrationsUpTo(t, N-1)`, puts rows in every table it moves, upgrades it and
+finds them all. `migrations.sh` fails without the call; check yourself that
+adding `WHERE 0` to each copy fails the test.
+
 ### macOS jobs
 
 GitHub is short of macOS machines, so the macOS jobs have
