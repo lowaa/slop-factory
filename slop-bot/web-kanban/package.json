@@ -17,12 +17,12 @@
     "test:unit": "vitest run"
   },
   "devDependencies": {
-    "sass": "^1.108.2",
+    "sass": "^1.109.0",
     "typescript": "~6.0.2",
-    "vite": "^8.4.1",
-    "jsdom": "31.0.1",
+    "vite": "^8.4.2",
+    "jsdom": "31.2.0",
     "vitest": "5.1.2",
-    "@types/node": "26.1.1"
+    "@types/node": "24.19.5"
   },
   "dependencies": {
     "@bufbuild/protobuf": "^2.17.0",
