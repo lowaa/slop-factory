@@ -197,3 +197,42 @@ func readAll(t *testing.T, r *os.File) string {
 	require.NoError(t, err)
 	return string(b[:n])
 }
+
+func TestHoldingAFIFOThereIsNotFails(t *testing.T) {
+	t.Parallel()
+	f, err := testfifo.Make(path(t))
+	require.NoError(t, err)
+	require.NoError(t, os.Remove(f.Path()))
+	assert.ErrorIs(t, f.Hold(), os.ErrNotExist)
+}
+
+// Unread goes on looking while the reader stays, and returns once it has
+// gone.
+func TestUnreadReturnsOnceTheReaderHasGone(t *testing.T) {
+	t.Parallel()
+	f, err := testfifo.Make(path(t))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = f.Close() })
+	r := reader(t, f)
+	ok, err := f.Offer("cleanup")
+	require.NoError(t, err)
+	require.True(t, ok)
+	unread := make(chan error, 1)
+	go func() { unread <- f.Unread(testwait.Context(t, "the reader's going")) }()
+	assert.Equal(t, "cleanup\n", readAll(t, r))
+	require.NoError(t, r.Close())
+	assert.NoError(t, <-unread)
+}
+
+func TestUnreadOfAFIFOThatWentFails(t *testing.T) {
+	t.Parallel()
+	f, err := testfifo.Make(path(t))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = f.Close() })
+	reader(t, f)
+	ok, err := f.Offer("x")
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.NoError(t, os.Remove(f.Path()))
+	assert.ErrorIs(t, f.Unread(t.Context()), os.ErrNotExist)
+}
