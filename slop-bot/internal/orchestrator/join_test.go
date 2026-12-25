@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -34,6 +35,8 @@ type puppetConversation struct {
 	harness.Conversation
 	events chan harness.Event
 	sent   chan *harness.Message
+	// Set, it takes no more messages.
+	exited atomic.Bool
 }
 
 func (*puppetConversation) Ref() harness.ConversationRef {
@@ -43,6 +46,9 @@ func (c *puppetConversation) Events() <-chan harness.Event     { return c.events
 func (*puppetConversation) Interrupt(context.Context) error    { return nil }
 func (c *puppetConversation) Stop(context.Context, bool) error { close(c.events); return nil }
 func (c *puppetConversation) Send(_ context.Context, m *harness.Message) error {
+	if c.exited.Load() {
+		return harness.ErrExited
+	}
 	c.sent <- m
 	return nil
 }
@@ -277,4 +283,37 @@ func TestJoinsAreBounded(t *testing.T) {
 	j.turn.Cancel()
 	require.ErrorIs(t, j.turn.Wait(), context.Canceled)
 	assert.Contains(t, j.rows(j.id)[QueueLimit+1].Body, "follow-ups cancelled")
+}
+
+func TestAJoinWithAUsedRequestIDChangesNothing(t *testing.T) {
+	t.Parallel()
+	j := joining(t, true)
+	j.read(j.first)
+	j.starts()
+	require.ErrorIs(t, j.direct(Join, "first", "Something else.", 1), conversation.ErrConflict)
+	assert.Empty(t, j.Status(j.id).Queued)
+	j.ends()
+	j.over()
+}
+
+// The agent is gone, but what the user said is still in the chat.
+func TestAJoinIsKeptWhenTheHarnessExits(t *testing.T) {
+	t.Parallel()
+	for name, steps := range map[string][2]func(*joinFixture){
+		"as it is joined": {func(j *joinFixture) { j.read(j.first); j.starts() }, func(*joinFixture) {}},
+		"as it is passed": {(*joinFixture).starts, func(j *joinFixture) { j.read(j.first) }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			j := joining(t, true)
+			steps[0](j)
+			j.p.conv.exited.Store(true)
+			j.join("second", "But change nothing yet.", 1)
+			steps[1](j)
+			require.ErrorIs(t, j.turn.Wait(), harness.ErrExited)
+			rows := j.rows(j.id)
+			assert.Equal(t, "But change nothing yet.", rows[1].Body)
+			assert.Equal(t, "system", rows[len(rows)-1].Role)
+		})
+	}
 }
