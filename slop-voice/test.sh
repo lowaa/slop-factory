@@ -11,5 +11,5 @@ cd "${here}"
 . ../dev-tools/test_lib.sh
 test_go "${here}" skip=SKIP_GO_TESTS -- "$@"
 
-# The linters (dev-tools/lint/README.md), on the host.
+# ruff (dev-tools/lint/README.md), on the host.
 "${here}/../dev-tools/lint/ruff.sh" "${here}"
