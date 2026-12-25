@@ -865,6 +865,14 @@ last used first, or by voice:
 - Each has to be all that you say, and to say "chat" or "conversation". The page
   acts on these itself, and on silencing and cancelling below. Everything else
   goes to the agent.
+- "Switch to", "go to" or "take me to" a name without "chat" goes to the
+  conversation of that name. If none has it but one comes close, misheard
+  perhaps, the page asks "Did you mean …?". If none comes close, the words go to
+  the agent, so "switch to the new API" is still work. "Open" without "chat"
+  needs the exact name, as "open a pull request" is work too.
+- Hands-free, a switch that may not be finished ("Switch to the", "Switch to the
+  release planning") waits a second for the rest, so that a pause doesn't cut it
+  in two. "Switch to the" with nothing after it does nothing.
 - The page says which conversation it is in after every change.
 - If several go by a name it asks which. If none does it never guesses: it
   shows the closest, and **Send as a message** gives your words to the agent

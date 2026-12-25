@@ -12,6 +12,7 @@ const heard = [
   "Merge ticket 1.", "Perhaps later.", "Ticket 2.", "Yes.",
   "Merge ticket 1.", "No.",
   "Go back to the last chat.",
+  "Switch to the long wok cat.", "Yes.",
 ];
 
 const selected = (desk: Desk) => new URL(desk.page.url()).searchParams.get("chat");
@@ -105,6 +106,19 @@ async function goesBack(desk: Desk) {
   assert.equal(selected(desk), chats.notes);
 }
 
+async function nearMiss(desk: Desk) {
+  const { tab } = desk;
+  const before = await desk.prompts(chats.notes);
+  await tab.utter();
+  await tab.announces("No conversation is called long wok cat. Did you mean Long work?");
+  assert.equal(selected(desk), chats.notes);
+  await tab.utter();
+  await tab.announces("Now in Long work.");
+  assert.equal(selected(desk), chats.long);
+  assert.deepEqual(await desk.prompts(chats.notes), before);
+  assert.deepEqual(await desk.prompts(chats.long), ["Start on it."]);
+}
+
 async function byTouch(desk: Desk) {
   const { page, tab } = desk;
   await change(desk).tap();
@@ -140,6 +154,7 @@ const steps: Step[] = [
   ["makes one for a ticket once when the answer is lost, and none for a ticket that isn't there", forTicket],
   ["takes a correction, a yes and a no about a command that is hard to undo", critical],
   ["goes back to the last one", goesBack],
+  ["asks about a misheard name said without “chat”, and goes there on a yes", nearMiss],
   ["switches and makes one by touch", byTouch],
   ["never stopped the work or read out what wasn't for here", leftAlone],
 ];

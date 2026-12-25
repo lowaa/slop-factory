@@ -7,7 +7,7 @@ import { AnswerWindow } from "./answer_window";
 import { Held, strayIn, type HeldWords, type Stray } from "./held";
 import { Outbox, type ChatName, type Delivery, type Question, type Utterance } from "./outbox";
 import { impersonal, Personal, type PersonalState } from "./personal";
-import { parseAnswer, parseCommand } from "./phrases";
+import { mayGoOn, parseAnswer, parseCommand } from "./phrases";
 import { askAgain, askAloud, hint } from "./questions";
 import { Replies } from "./replies";
 import { deaf } from "./services";
@@ -183,6 +183,10 @@ const CUT_OFF_MS = 10_000;
 // Hands-free, speech is noticed a little after it began.
 const NOTICED_WITHIN_MS = 2000;
 
+// What may be only the start of a command waits this long for the rest, as
+// people go on within a second nearly every time a pause cuts what they say.
+const GOES_ON_WITHIN_MS = 1000;
+
 const unfinished = "What you were saying was dropped. Nothing of it was sent.";
 
 const unrecorded = "Nothing was recorded. Hold until it says Listening, then talk.";
@@ -243,6 +247,7 @@ export class VoiceDesk {
   private visit?: { id: string; unfollow?: () => void; arrived?: "switched" | "created"; attempt?: object };
   private cursor = "";
   private cutting?: ReturnType<typeof setTimeout>;
+  private readonly waiting = new Set<ReturnType<typeof setTimeout>>();
   private reopening?: ReturnType<typeof setTimeout>;
   private readonly reopen = new Backoff();
   // What was typed to each chat and not sent. Only ever in memory.
@@ -299,7 +304,7 @@ export class VoiceDesk {
       },
       showList: () => { if (this.visit) this.page?.showList(this.visit.id); },
       tell: text => this.announce(text),
-      send: said => this.outbox.add(said, true),
+      send: (said, read) => this.outbox.add(said, read),
       changed: () => this.changed(),
     });
     this.talk = new Talk({
@@ -406,6 +411,7 @@ export class VoiceDesk {
     if (id === last?.id) return;
     last?.unfollow?.();
     clearTimeout(this.reopening);
+    this.stopWaiting();
     this.reopen.reset();
     this.stopCutting();
     const { chat, draft, problem: _problem, notice: _notice, announcement: _announcement, doubtfulCancel: _cancel, ...rest } = this.state.snapshot();
@@ -635,12 +641,33 @@ export class VoiceDesk {
     if (!request) return;
     request.said(said, words);
     if (request.unfinished) return;
-    for (const whole of request.take()) {
+    const all = request.take();
+    for (const [at, whole] of all.entries()) {
       const why = strayIn(whole.doubts);
       if (why) this.hold({ ...whole, request }, why, said.turn);
+      else if (at === all.length - 1 && mayGoOn(whole.text)) this.waitForMore(request, whole);
       else this.obey({ ...whole, request });
     }
     this.sayHeld();
+  }
+
+  private stopWaiting() {
+    for (const timer of this.waiting) clearTimeout(timer);
+    this.waiting.clear();
+  }
+
+  // waitForMore gives the user a moment to finish a command, so that half of
+  // one is neither carried out nor sent.
+  private waitForMore(request: SpokenRequest, whole: Utterance) {
+    request.wait(whole);
+    const timer = setTimeout(() => {
+      this.waiting.delete(timer);
+      const words = request.waited(whole);
+      if (!words) return;
+      if (parseCommand(words.text)) this.obey({ ...words, request });
+      else this.update({ notice: `“${words.text}” sounded unfinished, so nothing was done. Say all of it again.` });
+    }, GOES_ON_WITHIN_MS);
+    this.waiting.add(timer);
   }
 
   // hold keeps words that nobody may have meant for the agent on screen.

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { find, parseAnswer, parseCommand } from "./phrases";
+import { alike } from "./alike";
+import { find, mayGoOn, parseAnswer, parseCommand } from "./phrases";
 
 const ticket = (id: string) => ({ kind: "ticket", id });
 const name = (n: string) => ({ kind: "name", name: n });
@@ -30,8 +31,6 @@ describe("commands", () => {
 
   it.each([
     "Switch to ticket 239.",
-    "Open a pull request for the chat page.",
-    "Open the chat settings page.",
     "Fix the new chat button.",
     "The new chat is broken.",
     "Start a new chat for ticket 239 and tell it to merge everything that is ready.",
@@ -42,7 +41,27 @@ describe("commands", () => {
     "Summarise the last chat for me.",
     "Yes.",
     "",
+    "Switch to ticket 239 and merge it.",
+    "Go to the repository slop-factory",
+    "Switch to the",
   ])("leaves the agent: %s", text => { expect(parseCommand(text)).toBeUndefined(); });
+
+  // Said without "chat", what the chats are called decides.
+  it.each([
+    ["Switch to the long job", "long job", "asks"],
+    ["Switch to the long job cat.", "long job cat", "asks"],
+    ["OK, take me back to the long jog", "long jog", "asks"],
+    ["Switch to the new API", "new api", "asks"],
+    ["Go to the docs and fix the link.", "docs and fix the link", "asks"],
+    ["Open the long job", "long job", "exact"],
+    ["Open a pull request for the chat page.", "pull request for the chat page", "exact"],
+    ["Open the chat settings page.", "chat settings page", "exact"],
+  ])("may switch: %s", (text, n, loose) => { expect(parseCommand(text)).toEqual({ do: "switch", to: name(n), loose }); });
+
+  it.each([
+    ["Switch to the", true], ["go to", true], ["Please open the", true], ["Switch to the long job.", true], ["Open the long job", true],
+    ["Switch to the long job chat.", false], ["Switch to the chat for ticket 239", false], ["Fix the bug.", false], ["Switch to ticket 239.", false],
+  ])("%s may go on: %s", (text, more) => { expect(mayGoOn(text)).toBe(more); });
 });
 
 describe("answers", () => {
@@ -82,5 +101,37 @@ describe("names", () => {
     ["slop voice billing", [false, "Slop Voice planning"]],
     ["the", [false]],
     ["accounts", [false]],
+    ["voise planing", [false, "Slop Voice planning"]],
+    ["menu caff", [false, "Café menu"]],
   ])("%s", (said, want) => { expect(titles(said)).toEqual(want); });
+
+  // Said without "chat": only a chat's own name is clear, and a near one has
+  // all of a title in it, misheard perhaps, and one word more or less.
+  const chats = [{ title: "Long job" }, { title: "API work" }, { title: "Slop Voice planning" }, { title: "Docs" }];
+  const loosely = (n: string) => { const { clear, found } = find(n, chats, true); return [clear, ...found.map(({ title }) => title)]; };
+  it.each([
+    ["long job", [true, "Long job"]],
+    ["the long job", [true, "Long job"]],
+    ["long job cat", [false, "Long job"]],
+    ["long jog", [false, "Long job"]],
+    ["the long jog cat", [false, "Long job"]],
+    ["job", [false, "Long job"]],
+    ["slop voice", [false, "Slop Voice planning"]],
+    ["the docs", [true, "Docs"]],
+    ["new api", [false]],
+    ["the new api", [false]],
+    ["docs and fix the link", [false]],
+    ["long running job", [false, "Long job"]],
+    ["long story", [false]],
+  ])("loosely %s", (said, want) => { expect(loosely(said)).toEqual(want); });
+});
+
+describe("words alike", () => {
+  it.each([
+    ["job", "jog"], ["planning", "planing"], ["phase", "faze"], ["review", "preview"], ["release", "relaese"], ["cafe", "caff"],
+  ])("%s and %s", (a, b) => { expect(alike(a, b)).toBe(true); });
+
+  it.each([
+    ["on", "an"], ["job", "jam"], ["deploy", "destroy"], ["long", "story"], ["voice", "invoice"],
+  ])("not %s and %s", (a, b) => { expect(alike(a, b)).toBe(false); });
 });

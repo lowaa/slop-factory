@@ -49,16 +49,34 @@ export class SpokenRequest {
   private readonly saying = new Set<object>();
   private parts: Utterance[] = [];
   private held: Words[] = [];
+  // What may be only the start of a command, waiting a moment for the rest.
+  private waiting?: Utterance;
 
   constructor(chat: ChatName) {
     this.chat = chat;
   }
 
-  // The user goes on. unsent is what of it can still be held back.
+  // The user goes on. unsent is what of it can still be held back, which was
+  // said before anything that is still to be taken.
   goesOn(utterance: object, unsent: Utterance[]) {
     this.asking = false;
     this.saying.add(utterance);
-    this.parts.push(...unsent);
+    if (this.waiting) this.parts.unshift(this.waiting);
+    this.waiting = undefined;
+    this.parts.unshift(...unsent);
+  }
+
+  // wait keeps what may be the start of a command until the user goes on, or
+  // until it is wanted all the same.
+  wait(words: Utterance) {
+    this.waiting = words;
+  }
+
+  // waited gives what was kept, if the user didn't go on.
+  waited(words: Utterance): Utterance | undefined {
+    if (this.waiting !== words) return undefined;
+    this.waiting = undefined;
+    return words;
   }
 
   // said is how an utterance came out, with no words if it was nothing.
@@ -74,12 +92,14 @@ export class SpokenRequest {
 
   // take gives what is to be done now, in order. A command to the page is one
   // whether a pause cut it in two or it was said right after something else.
+  // One said without "chat" may be work, so it doesn't stand apart.
   take(): Utterance[] {
     const parts = this.parts.splice(0);
     if (parts.length < 2 || parseCommand(joined(parts).text)) return parts.length ? [joined(parts)] : [];
     const whole: Utterance[][] = [[]];
     for (const part of parts) {
-      if (parseCommand(part.text)) whole.push([part], []);
+      const command = parseCommand(part.text);
+      if (command && !(command.do === "switch" && command.loose)) whole.push([part], []);
       else whole.at(-1)!.push(part);
     }
     return whole.filter(some => some.length).map(joined);

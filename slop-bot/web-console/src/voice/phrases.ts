@@ -1,3 +1,5 @@
+import { alike } from "./alike";
+
 // What the Voice page itself takes notice of. Everything here is a fixed
 // phrase that has to be all that was said, as anything else is for the agent.
 
@@ -6,8 +8,11 @@ export type Target =
   | { kind: "repository"; name: string }
   | { kind: "name"; name: string };
 
+// loose: it was said without "chat", so it may be work for the agent instead.
+// asks: a name near one of the chats' is asked about. exact: only a chat's own
+// name will do.
 export type Command =
-  | { do: "switch"; to: Target }
+  | { do: "switch"; to: Target; loose?: "asks" | "exact" }
   | { do: "create"; for?: Exclude<Target, { kind: "name" }>; title?: string }
   | { do: "back" }
   | { do: "which" }
@@ -81,7 +86,8 @@ function numberIn(text: string): string | undefined {
 
 const chat = "(?:chat|conversation)";
 const the = "(?:the |my |our |that |an? )?";
-const go = "(?:(?:switch|change|go|move|jump) (?:back |over )?to|take me (?:back )?to|open|show me)";
+const moveTo = "(?:(?:switch|change|go|move|jump) (?:back |over )?to|take me (?:back )?to)";
+const go = `(?:${moveTo}|open|show me)`;
 const making = "(?:start|create|open|make|begin)";
 // More words than this aren't a name, but work for the agent.
 const longestName = 8;
@@ -123,6 +129,14 @@ function switching(name = ""): Command | undefined {
   return to && { do: "switch", to };
 }
 
+// "Open the pull request" is work, so only a chat's own name is a switch.
+// "Switch to ticket 7" may be too: a ticket or repository needs "chat".
+const loosely = (loose: "asks" | "exact") => (name = ""): Command | undefined => {
+  const to = target(name);
+  if (to?.kind !== "name" || !words(name).length || /^(?:tickets?|repo|repository) /.test(name)) return undefined;
+  return { do: "switch", to, loose };
+};
+
 // In this order, as "new" and "last" aren't names. Add a phrase as a rule.
 const rules: Rule[] = [
   rule(`(?:${go} |go |switch )?${the}?(?:back to )?(?:the |my )?(?:last|previous) ${chat}|(?:go|switch|take me) back(?: to ${the}(?:last |previous )?${chat})`, () => ({ do: "back" })),
@@ -133,7 +147,20 @@ const rules: Rule[] = [
   rule(`(?:start|create|make|begin) (?:an? )?${chat} (?:for|about|on|in) (.+)`, about => creation(about)),
   rule(`${go} ${the}${chat} (?:for|about|called|named|titled|on|with) (.+)`, switching),
   rule(`${go} ${the}(.+) ${chat}`, switching),
+  rule(`${moveTo} ${the}(.+)`, loosely("asks")),
+  rule(`(?:open|show me) ${the}(.+)`, loosely("exact")),
 ];
+
+const beginning = new RegExp(`^(?:${go})(?: (?:the|my|our|that|an?))?$`, "u");
+
+// mayGoOn reports whether what was said may be the start of a command, so
+// that what comes next could change what it is.
+export function mayGoOn(text: string) {
+  const said = plain(text).replace(politeStart, "");
+  if (beginning.test(said)) return true;
+  const command = parseCommand(text);
+  return command?.do === "switch" && !!command.loose;
+}
 
 export function parseCommand(text: string): Command | undefined {
   const said = plain(text).replace(politeStart, "").replace(politeEnd, "");
@@ -194,18 +221,33 @@ export interface Named {
 
 // find looks for what goes by a name. clear: these do, and one is the answer.
 // Otherwise some may have been meant.
-export function find<T extends Named>(name: string, all: T[]): { clear: boolean; found: T[] } {
+// loose: the name was said without "chat", so it may not be one at all. Only
+// a chat's own name is clear, and one is near if it is all there, misheard
+// perhaps, with one word more or less.
+export function find<T extends Named>(name: string, all: T[], loose = false): { clear: boolean; found: T[] } {
   const wanted = words(name);
   if (!wanted.length) return { clear: false, found: [] };
   const joined = wanted.join("");
   const exact = all.filter(({ title }) => words(title).join("") === joined);
   if (exact.length) return { clear: true, found: exact };
+  if (loose) return { clear: false, found: all.filter(({ title }) => near(wanted, words(title))) };
   const scored = all.map(one => {
-    const has = new Set(words(`${one.title} ${one.also ?? ""}`));
-    return { one, share: wanted.filter(word => has.has(word)).length / wanted.length };
+    const has = words(`${one.title} ${one.also ?? ""}`);
+    return {
+      one,
+      share: wanted.filter(word => has.includes(word)).length / wanted.length,
+      misheard: wanted.filter(word => has.some(other => alike(word, other))).length / wanted.length,
+    };
   });
   const whole = scored.filter(({ share }) => share === 1);
   if (whole.length) return { clear: true, found: whole.map(({ one }) => one) };
-  const near = scored.filter(({ share }) => share >= 0.5).toSorted((a, b) => b.share - a.share);
-  return { clear: false, found: near.map(({ one }) => one) };
+  // Words that may have been misheard count for a near name, never a clear one.
+  const close = scored.filter(({ misheard }) => misheard >= 0.5).toSorted((a, b) => b.misheard - a.misheard);
+  return { clear: false, found: close.map(({ one }) => one) };
+}
+
+function near(said: string[], title: string[]) {
+  const matched = said.filter(word => title.some(other => alike(word, other))).length;
+  const missing = title.filter(word => !said.some(other => alike(word, other))).length;
+  return matched > 0 && said.length - matched + missing <= 1;
 }
