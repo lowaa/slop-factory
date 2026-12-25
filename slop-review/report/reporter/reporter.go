@@ -28,6 +28,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/lowaa/go-server-kit/fsx"
 	"github.com/lowaa/slop-factory/slop-review/report"
 )
 
@@ -321,10 +322,9 @@ func (r *Reporter) spoolPath(run *report.Run) string {
 	return filepath.Join(r.spoolDir, run.ID.String()+".json")
 }
 
-// spool writes run to path, atomically (write to a temp file, then
-// rename) so a crash mid-write never leaves a half-written file that a
-// later retry would post truncated -- and with spoolFilePerm from
-// creation, since the temp file itself may hold a redacted diff and
+// spool writes run to path atomically so a crash mid-write never leaves a
+// half-written file that a later retry would post truncated -- and with
+// spoolFilePerm, since the temp file itself may hold a redacted diff and
 // findings.
 func (r *Reporter) spool(run *report.Run, path string) error {
 	if err := os.MkdirAll(r.spoolDir, spoolDirPerm); err != nil {
@@ -339,26 +339,8 @@ func (r *Reporter) spool(run *report.Run, path string) error {
 	if err != nil {
 		return fmt.Errorf("encode run: %w", err)
 	}
-	tmp, err := os.CreateTemp(r.spoolDir, "spool-*.tmp")
-	if err != nil {
-		return fmt.Errorf("create spool temp file: %w", err)
-	}
-	tmpPath := tmp.Name()
-	defer func() { _ = os.Remove(tmpPath) }() // no-op once renamed below
-
-	if err := tmp.Chmod(spoolFilePerm); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("chmod spool file: %w", err)
-	}
-	if _, err := tmp.Write(body); err != nil {
-		_ = tmp.Close()
+	if err := fsx.WriteFileAtomic(path, body, spoolFilePerm); err != nil {
 		return fmt.Errorf("write spool file: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close spool file: %w", err)
-	}
-	if err := os.Rename(tmpPath, path); err != nil {
-		return fmt.Errorf("rename spool file: %w", err)
 	}
 	return nil
 }

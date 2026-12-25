@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lowaa/go-server-kit/fsx"
 	"github.com/lowaa/slop-factory/slop-review/internal/config"
 	"github.com/lowaa/slop-factory/slop-review/report/providerconfig"
 	"github.com/lowaa/slop-factory/slop-review/report/reporter"
@@ -129,32 +130,14 @@ func decodeSaved(raw []byte, reportURL string) (*saved, bool) {
 // save writes sv atomically, so a run reading the file while another
 // writes it never sees half a config.
 func (s *Source) save(path string, sv *saved) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, cacheDirPerm); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), cacheDirPerm); err != nil {
 		return err
 	}
 	raw, err := json.Marshal(sv)
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, "provider-config-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmpPath := tmp.Name()
-	defer func() { _ = os.Remove(tmpPath) }() // no-op once renamed
-	if err := tmp.Chmod(cacheFilePerm); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if _, err := tmp.Write(raw); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmpPath, path)
+	return fsx.WriteFileAtomic(path, raw, cacheFilePerm)
 }
 
 // cachePath keeps each server's and each token's copy apart: a tenant's
