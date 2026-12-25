@@ -128,6 +128,15 @@ The machine was busy with other work, more in some runs than in others, so only
 large differences between the times mean anything. Beams were tried with
 `--beam-size 5` added to the engine's arguments. Slop Voice has no setting for it.
 
+Decided on these figures, on 25 December 2026:
+
+- **The target stays at under 5% of all words wrong in quiet, names included, and is
+  missed.**
+  Leaving names out would make a pass of it with nothing heard better. The figure
+  for all but names is given beside it.
+- **`listen-gpu` keeps `whisper-large-v3-turbo`,** with no second preset for the full
+  model: that misses the target too, for twice the memory and a longer wait.
+
 Turn detection was right on 290 of the 300 turns, and 28 of 30 pauses for
 thought ended no turn. It takes tens of milliseconds.
 
