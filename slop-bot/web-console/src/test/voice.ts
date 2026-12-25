@@ -124,6 +124,8 @@ export class VoiceBench {
   private said = 0;
   // Tickets' titles. Others don't exist.
   tickets: Record<string, string> = { 7: "Fix the sweep" };
+  // Holds up the answer to what a ticket's title is.
+  ticketsFound?: Promise<void>;
   // What the desk asked its page to show.
   readonly shown: string[] = [];
   // What Slop Voice offers, and the device's clock.
@@ -140,7 +142,10 @@ export class VoiceBench {
     this.transport.readiness = () => Promise.resolve(this.readiness);
     this.desk = new VoiceDesk({
       chat: this.chat, transport: this.transport, settings: this.settings, now: () => this.now, readiness: new ReadinessWatch(this.transport),
-      storage: store, ticket: id => Promise.resolve(this.tickets[id] ? { title: this.tickets[id] } : "missing"),
+      storage: store, ticket: async id => {
+        await this.ticketsFound;
+        return this.tickets[id] ? { title: this.tickets[id] } : "missing";
+      },
       repositories: () => Promise.resolve(["slop-factory", "sample"]),
       speaker: () => {
         const speaker = new TestSpeaker();

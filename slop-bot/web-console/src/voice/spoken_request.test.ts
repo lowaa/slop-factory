@@ -244,6 +244,29 @@ describe("a reply to only a part of a request", () => {
     expect(b.spoken).toEqual(["Here is what I would do."]);
   });
 
+  it("is said after all if the user discards the rest", async () => {
+    await asked();
+    await b.starts();
+    b.chat.update({}, [reply("11", "10", "Fixed.")]);
+    b.chat.answers = [() => Promise.reject(new VoiceChatError("refused", "busy"))];
+    await b.ends();
+    await b.written("And test it.");
+    expect(b.spoken).toEqual([]);
+    b.desk.forget(b.state.question!.key);
+    await b.settle();
+    expect(b.spoken).toEqual(["Fixed."]);
+  });
+
+  it("is told from the reply to the rest, though that comes before the receipt", async () => {
+    await asked();
+    b.chat.answers = [() => new Promise(() => { /* it is slow */ })];
+    await b.utters("And test it.");
+    const { requestId } = b.chat.sent.at(-1)!;
+    b.chat.update({}, [reply("11", "10", "Fixed."), { ...said("12", "And test it."), requestId }, reply("13", "12", "Tested.")]);
+    expect(b.spoken).toEqual(["Tested."]);
+    expect(b.state.unspoken).toEqual(["11"]);
+  });
+
   it("isn't said if hands-free ends before it was heard, and is marked", async () => {
     await asked();
     await b.starts();
@@ -308,6 +331,17 @@ describe("what needs a yes", () => {
     b.desk.answer(b.state.question!.key, b.state.question!.text);
     await b.settle();
     expect(sent()).toEqual([["start", "Merge ticket 234. But only if it passes.", undefined]]);
+  });
+
+  it("isn't asked about if the user goes on while the page finds the words for it", async () => {
+    let found!: () => void;
+    b.ticketsFound = new Promise(resolve => { found = resolve; });
+    await b.utters("Merge ticket 234.", merge);
+    await b.starts();
+    found();
+    await b.settle();
+    expect(b.announced).toEqual([]);
+    expect(b.microphones).toBe(1);
   });
 
   it("is asked about again, once, if it was only noise", async () => {

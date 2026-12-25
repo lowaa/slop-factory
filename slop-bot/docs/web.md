@@ -907,7 +907,7 @@ until you hear something back is one request:
   tell what it has read, take it as their next turn. Nothing is dropped. What
   the agent did in between stays done.
 - A reply to only a part isn't read aloud, and is marked *Not spoken*. If you
-  only coughed, it is read after all.
+  only coughed, or discard what you added, it is read after all.
 
 Once you hear a reply, or how the work is going, what you say next is a new
 request.

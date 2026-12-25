@@ -273,6 +273,7 @@ async function joining(world: World) {
   await idle(world, chat);
   assert.equal(await send(page, join("too late")), "refused: changed");
   assert.deepEqual((await world.stored(chat)).messages.filter(m => m.body === "too late"), []);
+  await leave(page, chat);
 }
 
 const cases = {
