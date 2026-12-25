@@ -22,11 +22,11 @@ RUN apt-get update \
   && chown bot:bot /srv /gopath /gocache
 # One cache for the unprivileged and the root run; made writable for both
 # below.
-# GORACE as test.sh sets it: the suite re-runs its own test binary as fake
-# agents and hooks, and under -race each of their exits would sleep a second.
+# GORACE and GOFLAGS as race_env.sh sets them, and why.
 ENV GOPATH=/gopath \
     GOCACHE=/gocache \
     GORACE=atexit_sleep_ms=0 \
+    GOFLAGS=-gcflags=modernc.org/sqlite/lib=-race=false \
     GOTOOLCHAIN=local \
     GIT_CONFIG_GLOBAL=/etc/slop-bot-gitconfig
 # Tests commit, and no identity comes from a home directory.
@@ -61,5 +61,5 @@ RUN go test -race -count=1 -run '^$' ./... ../harness/... \
 # GOPROXY=off: a module the build somehow lacks fails at once in the
 # offline run, instead of waiting on a proxy it cannot reach.
 ENV GOPROXY=off \
-    GOFLAGS=-mod=readonly
+    GOFLAGS="${GOFLAGS} -mod=readonly"
 CMD ["go", "test", "-race", "-count=1", "./...", "../harness/..."]

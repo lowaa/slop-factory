@@ -8,7 +8,6 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if (($# == 0)); then
   "${here}/webapi/check.sh"
 fi
-# As in test.sh: the suite re-runs its own test binary as fake agents and
-# hooks, and under -race each of their exits would sleep a second.
-export GORACE="${GORACE:-atexit_sleep_ms=0}"
+# shellcheck source=SCRIPTDIR/race_env.sh
+. "${here}/race_env.sh"
 quality_go "${here}" "$@"
