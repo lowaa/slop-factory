@@ -14,13 +14,25 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SOURCE_REPO="$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel)"
-BIN_DIR="$(mktemp -d)"
-trap 'rm -rf "$BIN_DIR"' EXIT
+
+# The binaries carry no VCS stamp, so a run that reports is told its version.
+if [[ -z "${SLOP_REVIEW_TOOL_VERSION:-}" ]]; then
+  SLOP_REVIEW_TOOL_VERSION="$(git -C "$SCRIPT_DIR" rev-parse HEAD)"
+  SLOP_REVIEW_TOOL_VERSION_DIRTY=false
+  if [[ -n "$(git -C "$SCRIPT_DIR" status --porcelain -- .)" ]]; then
+    SLOP_REVIEW_TOOL_VERSION_DIRTY=true
+  fi
+  export SLOP_REVIEW_TOOL_VERSION SLOP_REVIEW_TOOL_VERSION_DIRTY
+fi
 
 cd "$SCRIPT_DIR"
-go build -o "$BIN_DIR/slop-review" ./cmd/slop-review
-go run ./cmd/slop-review-bench \
-  --slop-review-bin="$BIN_DIR/slop-review" \
+# Exec'd from Go's build cache, not through `go run`, for the reason
+# review.sh gives: a SIGTERM must reach the benchmark.
+MODULE=github.com/lowaa/slop-factory/slop-review
+REVIEWER="$(go tool -n "$MODULE/cmd/slop-review")"
+BENCH="$(go tool -n "$MODULE/cmd/slop-review-bench")"
+exec "$BENCH" \
+  --slop-review-bin="$REVIEWER" \
   --persona-dir="$SCRIPT_DIR/personas" \
   --source-repo="$SOURCE_REPO" \
   "$@"

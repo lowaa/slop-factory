@@ -10,7 +10,9 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"syscall"
 
 	"github.com/spf13/pflag"
 
@@ -44,6 +46,9 @@ type options struct {
 }
 
 func run(args []string, stdout, stderr io.Writer) error {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
 	opts := options{}
 	fs := pflag.NewFlagSet("slop-review-bench", pflag.ContinueOnError)
 	fs.StringVar(&opts.casePath, "case", "", "path to a case.json (required)")
@@ -104,8 +109,11 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	reviewer := &bench.ExecReviewer{Bin: opts.bin, PersonaDir: personaDir, Persona: opts.persona, LogDir: logDir}
-	report := bench.NewRunner(reviewer, slog.NewTextHandler(stderr, nil)).
-		Run(context.Background(), c, filepath.Join(repo, c.ReviewDir), variants, opts.runs)
+	report, err := bench.NewRunner(reviewer, slog.NewTextHandler(stderr, nil)).
+		Run(ctx, c, filepath.Join(repo, c.ReviewDir), variants, opts.runs)
+	if err != nil {
+		return err
+	}
 
 	enc := json.NewEncoder(stdout)
 	enc.SetIndent("", "  ")

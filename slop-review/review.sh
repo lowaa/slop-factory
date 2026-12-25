@@ -270,12 +270,21 @@ if [[ -n "$ENV_FILE" ]]; then
   ENV_FILE_ARGS+=("--env-file=$ENV_FILE")
 fi
 
+# build_reviewer builds slop-review and prints the binary's path in Go's
+# build cache. It is exec'd from there rather than through `go run`, which
+# dies of a SIGTERM without passing it on: the PID the caller holds has to be
+# the reviewer's for a signal to stop the review.
+build_reviewer() {
+  go tool -n github.com/lowaa/slop-factory/slop-review/cmd/slop-review
+}
+
 # `label` is a subcommand, not a review: none of the review-only flags added
 # below apply to it.
 if [[ "${1:-}" == "label" ]]; then
   shift
   cd "$SCRIPT_DIR"
-  exec go run ./cmd/slop-review label ${ENV_FILE_ARGS+"${ENV_FILE_ARGS[@]}"} "$@"
+  REVIEWER="$(build_reviewer)"
+  exec "$REVIEWER" label ${ENV_FILE_ARGS+"${ENV_FILE_ARGS[@]}"} "$@"
 fi
 
 # absolute_path makes a path relative to the caller's directory absolute.
@@ -346,11 +355,12 @@ if [[ -n "$TOOL_VERSION" ]]; then
 fi
 
 cd "$SCRIPT_DIR"
+REVIEWER="$(build_reviewer)"
 # ${args+...} rather than a bare "${args[@]}": expanding an empty array is an
 # unbound-variable error under `set -u` on bash < 4.4. TOOL_VERSION_ARGS
 # comes before "$@" so an explicit --tool-version in the caller's own args
 # still overrides it (slop-review's flags are last-one-wins).
-exec go run ./cmd/slop-review \
+exec "$REVIEWER" \
   --persona-dir="$SCRIPT_DIR/personas" \
   --source-dir="$SCRIPT_DIR" \
   --repo-root="$INVOKED_FROM" \

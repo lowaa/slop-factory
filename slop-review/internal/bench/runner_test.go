@@ -107,7 +107,8 @@ func TestRunner_Run_InterleavesVariantsAndPassesArgs(t *testing.T) {
 	}}
 
 	r := NewRunner(fr, slog.DiscardHandler)
-	report := r.Run(context.Background(), c, "/repo", []Variant{v1, v2}, 2)
+	report, err := r.Run(context.Background(), c, "/repo", []Variant{v1, v2}, 2)
+	require.NoError(t, err)
 
 	require.Len(t, fr.calls, 4)
 	// Call order must be v1, v2, v1, v2 -- runs interleaved, not run back
@@ -143,7 +144,8 @@ func TestRunner_Run_PassesCaseVariantAndRunNumberToReviewer(t *testing.T) {
 	}}
 
 	r := NewRunner(fr, slog.DiscardHandler)
-	r.Run(context.Background(), c, "/repo", []Variant{v1, v2}, 2)
+	_, err := r.Run(context.Background(), c, "/repo", []Variant{v1, v2}, 2)
+	require.NoError(t, err)
 
 	require.Len(t, fr.calls, 4)
 	// Call order is v1, v2, v1, v2 (see TestRunner_Run_InterleavesVariantsAndPassesArgs).
@@ -166,7 +168,8 @@ func TestRunner_Run_ErrorBecomesRunResultError(t *testing.T) {
 	}}
 
 	r := NewRunner(fr, slog.DiscardHandler)
-	report := r.Run(context.Background(), c, "/repo", []Variant{v}, 1)
+	report, err := r.Run(context.Background(), c, "/repo", []Variant{v}, 1)
+	require.NoError(t, err)
 
 	require.Len(t, report.Variants, 1)
 	require.Len(t, report.Variants[0].Runs, 1)
@@ -202,7 +205,8 @@ func TestRunner_Run_ScoresACaughtBugOnTheRightVariantAndRun(t *testing.T) {
 	}}
 
 	r := NewRunner(fr, slog.DiscardHandler)
-	report := r.Run(context.Background(), c, "/repo", []Variant{v1, v2}, 2)
+	report, err := r.Run(context.Background(), c, "/repo", []Variant{v1, v2}, 2)
+	require.NoError(t, err)
 
 	require.Len(t, report.Variants, 2)
 	v1Runs := report.Variants[0].Runs
@@ -235,10 +239,35 @@ func TestRunner_Run_ReportHasOneEntryPerVariantWithRunsResults(t *testing.T) {
 
 	fr := &fakeReviewer{}
 	r := NewRunner(fr, slog.DiscardHandler)
-	report := r.Run(context.Background(), c, "/repo", []Variant{v1, v2, v3}, 3)
+	report, err := r.Run(context.Background(), c, "/repo", []Variant{v1, v2, v3}, 3)
+	require.NoError(t, err)
 
 	require.Len(t, report.Variants, 3)
 	for _, vr := range report.Variants {
 		assert.Len(t, vr.Runs, 3)
 	}
+}
+
+type cancellingReviewer struct {
+	cancel context.CancelFunc
+	calls  int
+}
+
+func (c *cancellingReviewer) Review(ctx context.Context, _ RunSpec) (*review.Review, error) {
+	c.calls++
+	c.cancel()
+	return nil, ctx.Err()
+}
+
+func TestRunner_Run_StopsWhenCancelled(t *testing.T) {
+	c := caseWithBugs(Bug{ID: "b1", Locations: []Location{{File: "a.go", StartLine: 1, EndLine: 1}}})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	reviewer := &cancellingReviewer{cancel: cancel}
+
+	report, err := NewRunner(reviewer, slog.DiscardHandler).Run(ctx, c, "/repo", []Variant{{Name: "v1"}, {Name: "v2"}}, 2)
+
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Nil(t, report, "scores from part of a sweep must not pass for the benchmark")
+	assert.Equal(t, 1, reviewer.calls, "no review may start after the cancellation")
 }
