@@ -30,8 +30,9 @@ it("coalesces busy batches, resumes the stream independently and replaces an exp
       yield checkpoint(9n);
       throw new ConnectError("expired", Code.OutOfRange);
     })
-    .mockImplementation(async function* () {
+    .mockImplementation(async function* (_, options) {
       yield checkpoint(2n);
+      await new Promise(resolve => options?.signal?.addEventListener("abort", resolve, { once: true }));
     });
   const live = vi.fn();
   const stop = followWork(cache, live);
