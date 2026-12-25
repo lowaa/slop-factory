@@ -13,12 +13,16 @@
     "typecheck": "../../node_modules/typescript-native/bin/tsc --noEmit",
     "test": "../../node_modules/.bin/playwright test",
     "test:desktop": "../../node_modules/.bin/playwright test --project=desktop",
-    "test:mobile": "../../node_modules/.bin/playwright test --project=mobile"
+    "test:mobile": "../../node_modules/.bin/playwright test --project=mobile",
+    "test:unit": "vitest run"
   },
   "devDependencies": {
     "sass": "^1.108.2",
     "typescript": "~6.0.2",
-    "vite": "^8.4.1"
+    "vite": "^8.4.1",
+    "jsdom": "31.0.1",
+    "vitest": "5.1.2",
+    "@types/node": "26.1.1"
   },
   "dependencies": {
     "@bufbuild/protobuf": "^2.17.0",

@@ -71,6 +71,10 @@ REPO_WIDE=(
   # dev-tools/quality/spec/every_project_spec.sh: every project has a
   # quality.sh, but for those pending.txt lists.
   "dev-tools/quality */quality.sh"
+  # slop-bot/web-kanban/src/markdown.test.ts reads the shared hostile-input
+  # corpus in js-components/ui and pins the theme key in
+  # slop-bot/web-console/src/theme.ts; neither is a package dependency.
+  "slop-bot/web-kanban js-components/ui/src/markdown_view/hostile_inputs.json slop-bot/web-console/src/theme.ts"
 )
 
 # --macos's SHARED: what every macOS job builds on. The settings above macos.yml's

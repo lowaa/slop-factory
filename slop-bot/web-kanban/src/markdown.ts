@@ -21,7 +21,10 @@ const ATTRIBUTES = ["href", "src", "alt", "title", "align", "start", "colspan", 
 
 // Render a ticket description or comment as sanitized GitHub-flavoured
 // markdown. Only http(s)/mailto links survive, and they open in a new tab with
-// noopener.
+// noopener. An image from another site is a request to a place the author
+// chose, not the reader, so it is never fetched: it becomes a link labelled
+// with its alt text, as web-console's ImageAsLink does. Only
+// /v1/attachments/ images are fetched.
 function renderMarkdown(source: string): DocumentFragment {
   const raw = marked.parse(source, { async: false, gfm: true, breaks: false });
   const clean = DOMPurify.sanitize(raw, {
@@ -32,13 +35,31 @@ function renderMarkdown(source: string): DocumentFragment {
   });
   const tpl = document.createElement("template");
   tpl.innerHTML = clean;
-  for (const image of tpl.content.querySelectorAll("img")) {
+  for (const image of Array.from(tpl.content.querySelectorAll("img"))) {
     const src = image.getAttribute("src") ?? "";
-    if (!/^(\/v1\/attachments\/|https?:\/\/)/i.test(src)) {
+    const alt = image.getAttribute("alt") ?? "";
+    if (src.startsWith("/v1/attachments/")) {
+      image.setAttribute("loading", "lazy");
+      continue;
+    }
+    if (!/^https?:\/\//i.test(src)) {
       image.remove();
       continue;
     }
-    image.setAttribute("loading", "lazy");
+    // Inside a link the alt text is enough: a second anchor would nest.
+    if (image.closest("a")) {
+      image.replaceWith(document.createTextNode(alt));
+      continue;
+    }
+    if (!alt) {
+      image.remove();
+      continue;
+    }
+    const link = document.createElement("a");
+    link.setAttribute("href", src);
+    link.setAttribute("title", src);
+    link.append(document.createTextNode(alt));
+    image.replaceWith(link);
   }
   for (const link of tpl.content.querySelectorAll("a")) {
     const href = link.getAttribute("href") ?? "";

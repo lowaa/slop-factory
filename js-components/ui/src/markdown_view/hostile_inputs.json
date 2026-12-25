@@ -1,0 +1,283 @@
+{
+  "note": "One corpus, two renderers: web-kanban (marked + DOMPurify, slop-bot/web-kanban/src/markdown.ts) and web-console (react-markdown, js-components/ui/src/markdown_view/markdown_view.tsx). Both suites read this file and assert the same invariants, so loosening either policy fails the suite that renders with it. Read-only for both; do not fork it.",
+  "entries": [
+    {
+      "kind": "raw",
+      "name": "script tag",
+      "input": "<script>alert(1)</script>\n\nhello",
+      "text": "hello"
+    },
+    {
+      "kind": "raw",
+      "name": "img with onerror",
+      "input": "<img src=x onerror=\"alert(1)\">\n\nhello",
+      "text": "hello"
+    },
+    {
+      "kind": "raw",
+      "name": "svg onload",
+      "input": "<svg onload=\"alert(1)\"><circle r=\"1\"/></svg>\n\nhello",
+      "text": "hello"
+    },
+    {
+      "kind": "raw",
+      "name": "iframe",
+      "input": "<iframe src=\"https://evil.example\"></iframe>\n\nhello",
+      "text": "hello"
+    },
+    {
+      "kind": "raw",
+      "name": "form with input",
+      "input": "<form action=\"https://evil.example\"><input type=\"text\" name=\"x\"></form>\n\nhello",
+      "text": "hello"
+    },
+    {
+      "kind": "raw",
+      "name": "raw anchor with javascript href",
+      "input": "<a href=\"javascript:alert(1)\">click</a>\n\nhello",
+      "text": "hello"
+    },
+    {
+      "kind": "raw",
+      "name": "div with onclick and style",
+      "input": "<div onclick=\"alert(1)\" style=\"position:fixed\">hello</div>"
+    },
+    {
+      "kind": "raw",
+      "name": "style element",
+      "input": "<style>body{display:none}</style>\n\nhello",
+      "text": "hello"
+    },
+    {
+      "kind": "raw",
+      "name": "math annotation with script",
+      "input": "<math><mi xlink:href=\"data:x,<script>alert(4)</script>\">x</mi></math>\n\nhello",
+      "text": "hello"
+    },
+    {
+      "kind": "raw",
+      "name": "https img with onerror",
+      "input": "<img src=\"https://example.com/x.png\" onerror=\"alert(1)\">\n\nhello",
+      "text": "hello"
+    },
+    {
+      "kind": "raw",
+      "name": "https anchor with onclick",
+      "input": "<a href=\"https://example.com\" onclick=\"alert(1)\">ok</a>\n\nhello",
+      "text": "hello"
+    },
+    {
+      "kind": "raw",
+      "name": "video with source",
+      "input": "<video><source src=\"https://evil.example/x.mp4\"></video>\n\nhello",
+      "text": "hello"
+    },
+    {
+      "kind": "raw",
+      "name": "details stays inert",
+      "input": "<details open><summary>ok</summary>text</details>\n\nhello",
+      "text": "hello"
+    },
+    {
+      "kind": "unsafeLink",
+      "name": "javascript link",
+      "input": "[click](javascript:alert(1))",
+      "label": "click"
+    },
+    {
+      "kind": "unsafeLink",
+      "name": "mixed-case javascript link",
+      "input": "[click](JaVaScRiPt:alert(1))",
+      "label": "click"
+    },
+    {
+      "kind": "unsafeLink",
+      "name": "tab inside scheme",
+      "input": "[click](java\tscript:alert(1))",
+      "label": "click"
+    },
+    {
+      "kind": "unsafeLink",
+      "name": "entity-encoded javascript link",
+      "input": "[click](&#106;avascript:alert(1))",
+      "label": "click"
+    },
+    {
+      "kind": "unsafeLink",
+      "name": "data html link",
+      "input": "[click](data:text/html,<script>alert(1)</script>)",
+      "label": "click"
+    },
+    {
+      "kind": "unsafeLink",
+      "name": "vbscript link",
+      "input": "[click](vbscript:msgbox(1))",
+      "label": "click"
+    },
+    {
+      "kind": "unsafeLink",
+      "name": "file link",
+      "input": "[click](file:///etc/passwd)",
+      "label": "click"
+    },
+    {
+      "kind": "unsafeLink",
+      "name": "tel link",
+      "input": "[click](tel:123)",
+      "label": "click"
+    },
+    {
+      "kind": "unsafeLink",
+      "name": "protocol-relative link",
+      "input": "[click](//evil.example/x)",
+      "label": "click"
+    },
+    {
+      "kind": "unsafeLink",
+      "name": "relative link",
+      "input": "[click](/etc/passwd)",
+      "label": "click"
+    },
+    {
+      "kind": "unsafeLink",
+      "name": "ftp link",
+      "input": "[click](ftp://example.com/x)",
+      "label": "click"
+    },
+    {
+      "kind": "unsafeLink",
+      "name": "blob link",
+      "input": "[click](blob:https://example.com/1234)",
+      "label": "click"
+    },
+    {
+      "kind": "safeLink",
+      "name": "https link",
+      "input": "[docs](https://example.com/docs)",
+      "label": "docs",
+      "href": "https://example.com/docs"
+    },
+    {
+      "kind": "safeLink",
+      "name": "http link",
+      "input": "[docs](http://example.com/docs)",
+      "label": "docs",
+      "href": "http://example.com/docs"
+    },
+    {
+      "kind": "safeLink",
+      "name": "mailto link",
+      "input": "[mail](mailto:x@example.com)",
+      "label": "mail",
+      "href": "mailto:x@example.com"
+    },
+    {
+      "kind": "safeLink",
+      "name": "uppercase https link",
+      "input": "[docs](HTTPS://example.com/docs)",
+      "label": "docs",
+      "href": "HTTPS://example.com/docs"
+    },
+    {
+      "kind": "safeLink",
+      "name": "https link with title",
+      "input": "[docs](https://example.com/docs \"the docs\")",
+      "label": "docs",
+      "href": "https://example.com/docs"
+    },
+    {
+      "kind": "safeLink",
+      "name": "autolink",
+      "input": "<https://example.com/auto>",
+      "label": "https://example.com/auto",
+      "href": "https://example.com/auto"
+    },
+    {
+      "kind": "image",
+      "name": "https image",
+      "input": "![chart](https://example.com/c.png)",
+      "alt": "chart",
+      "src": "https://example.com/c.png",
+      "safe": true
+    },
+    {
+      "kind": "image",
+      "name": "image inside a link",
+      "input": "[![chart](https://example.com/c.png)](https://example.com/page)",
+      "alt": "chart",
+      "href": "https://example.com/page",
+      "safe": true,
+      "nested": true
+    },
+    {
+      "kind": "image",
+      "name": "http image",
+      "input": "![chart](http://example.com/c.png)",
+      "alt": "chart",
+      "src": "http://example.com/c.png",
+      "safe": true
+    },
+    {
+      "kind": "image",
+      "name": "attachment image",
+      "input": "![shot](/v1/attachments/abc123)",
+      "alt": "shot",
+      "src": "/v1/attachments/abc123",
+      "safe": "attachment"
+    },
+    {
+      "kind": "image",
+      "name": "javascript image",
+      "input": "![x](javascript:alert(1))",
+      "alt": "x",
+      "safe": false
+    },
+    {
+      "kind": "image",
+      "name": "data image",
+      "input": "![x](data:image/png;base64,iVBORw0KGgo=)",
+      "alt": "x",
+      "safe": false
+    },
+    {
+      "kind": "image",
+      "name": "protocol-relative image",
+      "input": "![x](//evil.example/c.png)",
+      "alt": "x",
+      "safe": false
+    },
+    {
+      "kind": "image",
+      "name": "relative image",
+      "input": "![x](/etc/passwd.png)",
+      "alt": "x",
+      "safe": false
+    },
+    {
+      "kind": "image",
+      "name": "ftp image",
+      "input": "![x](ftp://example.com/c.png)",
+      "alt": "x",
+      "safe": false
+    },
+    {
+      "kind": "benign",
+      "name": "heading and bold",
+      "input": "# Title\n\nSome **bold** text.",
+      "heading": "Title",
+      "strong": "bold"
+    },
+    {
+      "kind": "benign",
+      "name": "code fence keeps script as text",
+      "input": "```\n<script>alert(1)</script>\n```",
+      "codeText": "<script>alert(1)</script>"
+    },
+    {
+      "kind": "benign",
+      "name": "inline code with markup",
+      "input": "Run `<b>bold</b>` now.",
+      "codeText": "<b>bold</b>"
+    }
+  ]
+}
