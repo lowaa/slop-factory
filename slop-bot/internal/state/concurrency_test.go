@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex"
 	"github.com/lowaa/slop-factory/ticketing/sqlitex/sqlitextest"
 )
 
@@ -133,4 +134,51 @@ func TestAConcurrencyChangeThatCantBeWrittenWholeKeepsNothing(t *testing.T) {
 	assert.ErrorContains(t, err, "state: reading the concurrency overrides")
 	_, err = f.Concurrency.Change(cancelled, &state.ConcurrencyChange{Set: map[string]int{maxActive: 3}, Check: allow})
 	require.ErrorIs(t, err, context.Canceled)
+}
+
+// Migration 00026 rebuilds concurrency_overrides, queue and agents to allow the
+// roles. What each held must come through, column for column: the limits a
+// user set at runtime, for one, are nowhere else.
+func TestTheRoleConcurrencyMigrationKeepsEveryRow(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	tables := map[string]string{
+		"concurrency_overrides": "key, value, updated_at",
+		"queue":                 "ticket_id, pool, lane, position, enqueued_at",
+		"agents": `id, ticket_id, harness, driver, model, effort, conversation_id, mode, lease_holder, lease_expires_at,
+			tui_session, pool, state, state_since, progress_note, token_hash, created_at, ended_at, given_up,
+			conversation_dir, moved_to, move_model, move_effort, move_turning, handover_from, discussing`,
+	}
+	read := func(db *sqlitex.DB) map[string][]string {
+		out := map[string][]string{}
+		for table, columns := range tables {
+			var rows []string
+			require.NoError(t, db.Reader().NewRaw("SELECT json_array("+columns+") AS r FROM "+table+" ORDER BY r").Scan(ctx, &rows))
+			out[table] = rows
+		}
+		return out
+	}
+	var before map[string][]string
+	f := upgraded(t, migrationsUpTo(t, 25), func(db *sqlitex.DB) {
+		insertOldAgent(t, db, "attached", "1")
+		insertOldAgent(t, db, "ended", "2")
+		for _, q := range []string{
+			`INSERT INTO concurrency_overrides (key, value, updated_at) VALUES
+				('concurrency.max_active', 3, 10), ('concurrency.urgent.max_active', 2, 20), ('concurrency.max_live', 9, 30)`,
+			`INSERT INTO queue (ticket_id, pool, lane, position, enqueued_at) VALUES ('3', 'normal', 0, 7, 40), ('4', 'urgent', 1, 8, 50)`,
+			// Each column its own value, so that none can be copied into another.
+			`UPDATE agents SET model = 'm', effort = 'e', conversation_id = 'c', mode = 'attached', lease_holder = 'l',
+				lease_expires_at = 60, tui_session = 't', pool = 'urgent', state = 'attached', state_since = 61,
+				progress_note = 'p', created_at = 62, conversation_dir = 'd', moved_to = 'mt', move_model = 'mm',
+				move_effort = 'me', move_turning = 1, handover_from = 'h', discussing = 2 WHERE id = 'attached'`,
+			`UPDATE agents SET state = 'released', ended_at = 70, given_up = 1 WHERE id = 'ended'`,
+		} {
+			require.NoError(t, sqlitextest.Exec(t, db, q))
+		}
+		before = read(db)
+	})
+	for table, n := range map[string]int{"concurrency_overrides": 3, "queue": 2, "agents": 2} {
+		require.Len(t, before[table], n, table)
+	}
+	assert.Equal(t, before, read(f.db))
 }

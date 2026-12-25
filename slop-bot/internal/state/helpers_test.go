@@ -104,6 +104,26 @@ func insertOldAgent(t *testing.T, db *sqlitex.DB, id ident.AgentID, ticket ident
 // migrationsUpTo is state.db's migrations through version n.
 func migrationsUpTo(t *testing.T, n int) fs.FS { return statetest.MigrationsUpTo(t, n) }
 
+// upgraded is the stores over a database an older slop-bot left: migrated by
+// old alone, given rows by populate, then opened with today's migrations.
+func upgraded(t *testing.T, old fs.FS, populate func(*sqlitex.DB)) *fixture {
+	t.Helper()
+	path := t.TempDir() + "/state.db"
+	before, err := sqlitex.Open(t.Context(), &sqlitex.Options{Path: path, Migrations: old, Logger: discardLogger()})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = before.Close() })
+	populate(before)
+	require.NoError(t, before.Close())
+
+	db, err := sqlitex.Open(t.Context(), &sqlitex.Options{Path: path, Migrations: state.Migrations(), Logger: discardLogger()})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	clk := newFakeClock()
+	s := state.New(db, clk)
+	t.Cleanup(func() { _ = s.Close() })
+	return &fixture{State: s, db: db, clock: clk}
+}
+
 func isConflict(err error) bool { return errors.Is(err, state.ErrConflict) }
 
 func ptr[T any](v T) *T { return &v }
