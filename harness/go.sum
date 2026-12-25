@@ -16,6 +16,8 @@ github.com/lowaa/go-server-kit v0.13.0 h1:2C60fLDYN5CMkEySgu2vNbiQuSctTPKYRf128z
 github.com/lowaa/go-server-kit v0.13.0/go.mod h1:zlq1Q3odVz/xl8KMpUaxcSSQgA0pCRuBqvLfZnA0ACY=
 github.com/lowaa/slop-factory/ticketing v0.0.0-20261225013352-8fe65f549c76 h1:0yNykqdTFsrIgVLuXRvL9F8NrWWSSrfCmxMw8MPOJm4=
 github.com/lowaa/slop-factory/ticketing v0.0.0-20261225013352-8fe65f549c76/go.mod h1:UFl0kKfJeZRYcu1Ma1fDU+E453GcXRl4Ju0GdD3JQJI=
+github.com/lowaa/slop-factory/ticketing v0.0.0-20261225055958-aabec23e30f0 h1:QyPylHlRgMA7hj01tlslv0WISVNrDAuK/p5Oc+sy+Io=
+github.com/lowaa/slop-factory/ticketing v0.0.0-20261225055958-aabec23e30f0/go.mod h1:UFl0kKfJeZRYcu1Ma1fDU+E453GcXRl4Ju0GdD3JQJI=
 github.com/rogpeppe/go-internal v1.16.0 h1:O9DK+vNMDVGLr2BeZqmpLeMjiMNkuXfcqntWbZV6S5g=
 github.com/rogpeppe/go-internal v1.16.0/go.mod h1:DrUVZyrJU+txYW5/1kwtXQSMFio52ZOxX7yM1VHvnxs=
 github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWDWE=
