@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -532,7 +533,15 @@ func TestWhatNobodyMayHaveSaid(t *testing.T) {
 			assert.Equal(t, c.want, reasons)
 			assert.NotContains(t, logs.String(), "MARKER")
 			assert.Contains(t, logs.String(), c.log)
-			assert.InDelta(t, 1, metricstest.Of(t, m).Values[`slop_voice_utterance_speech_seconds_count{input="`+string(c.input)+`"}`], 0)
+			counted := metricstest.Of(t, m).Values
+			assert.InDelta(t, 1, counted[`slop_voice_utterance_speech_seconds_count{input="`+string(c.input)+`"}`], 0)
+			for reason, doubted := range map[metrics.Stray]pb.DoubtReason{metrics.Brief: brief, metrics.MadeUp: madeUp} {
+				want := 0.0
+				if slices.Contains(c.want, doubted) {
+					want = 1
+				}
+				assert.InDelta(t, want, counted[`slop_voice_stray_utterances_total{input="`+string(c.input)+`",reason="`+string(reason)+`"}`], 0)
+			}
 		})
 	}
 }

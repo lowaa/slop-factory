@@ -289,6 +289,9 @@ func TestHandsFree(t *testing.T) {
 		assert.Equal(t, int64(2200), d.heard)
 	})
 	run("how much speech there was, and how loud, is told with the words", func(t *testing.T, d *desk) {
+		// A click before it isn't its speech.
+		require.NoError(t, d.Hear(bytes.Repeat([]byte{'x'}, 60*2)))
+		d.say("___")
 		d.say("aa_a_aaa___")
 		d.say("bbbb___")
 		d.say("aa__")
