@@ -161,7 +161,7 @@ func TestADrainWaitsForTheTurnThenHoldsEverythingForTheUncordon(t *testing.T) {
 // nothing until the host is back.
 func TestAnAgentPausedAtATurnsEndIsNudgedAfterTheUncordon(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneSlot)
+	f := freeRunning(t, oneSlot)
 	s, _ := f.working("t")
 	f.drain(0)
 	f.do(s, fake.Command{Cmd: fake.CmdTurnEnd})
