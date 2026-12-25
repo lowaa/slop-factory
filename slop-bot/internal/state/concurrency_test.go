@@ -146,7 +146,7 @@ func TestTheRoleConcurrencyMigrationKeepsEveryRow(t *testing.T) {
 		"concurrency_overrides": "key, value, updated_at",
 		"queue":                 "ticket_id, pool, lane, position, enqueued_at",
 		"agents": `id, ticket_id, harness, driver, model, effort, conversation_id, mode, lease_holder, lease_expires_at,
-			tui_session, pool, state, state_since, progress_note, token_hash, created_at, ended_at, given_up,
+			pool, state, state_since, progress_note, token_hash, created_at, ended_at, given_up,
 			conversation_dir, moved_to, move_model, move_effort, move_turning, handover_from, discussing`,
 	}
 	read := func(db *sqlitex.DB) map[string][]string {
@@ -168,7 +168,7 @@ func TestTheRoleConcurrencyMigrationKeepsEveryRow(t *testing.T) {
 			`INSERT INTO queue (ticket_id, pool, lane, position, enqueued_at) VALUES ('3', 'normal', 0, 7, 40), ('4', 'urgent', 1, 8, 50)`,
 			// Each column its own value, so that none can be copied into another.
 			`UPDATE agents SET model = 'm', effort = 'e', conversation_id = 'c', mode = 'attached', lease_holder = 'l',
-				lease_expires_at = 60, tui_session = 't', pool = 'urgent', state = 'attached', state_since = 61,
+				lease_expires_at = 60, pool = 'urgent', state = 'attached', state_since = 61,
 				progress_note = 'p', created_at = 62, conversation_dir = 'd', moved_to = 'mt', move_model = 'mm',
 				move_effort = 'me', move_turning = 1, handover_from = 'h', discussing = 2 WHERE id = 'attached'`,
 			`UPDATE agents SET state = 'released', ended_at = 70, given_up = 1 WHERE id = 'ended'`,
