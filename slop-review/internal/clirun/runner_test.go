@@ -274,5 +274,6 @@ func TestCheckLogin_AnInterruptedCheckIsNotALogout(t *testing.T) {
 		err := returnsWithin(t, 2*time.Second, done)
 		assert.ErrorIs(t, err, context.Canceled)
 		assert.NotErrorIs(t, err, clirun.ErrNotLoggedIn)
+		assert.NotErrorIs(t, err, clirun.ErrUnavailable)
 	})
 }

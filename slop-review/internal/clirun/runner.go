@@ -127,9 +127,13 @@ func New(cli CLI, opts *Options, logHandler slog.Handler) *Runner {
 func (r *Runner) CheckLogin(ctx context.Context) error {
 	out := r.run(ctx, &Invocation{Args: r.cli.LoginStatusArgs()}, "")
 	var exitErr *exec.ExitError
-	if ctx.Err() != nil || (out.Err != nil && !errors.As(out.Err, &exitErr)) {
-		// It never ran, or was stopped: not evidence about the login.
-		return fmt.Errorf("%s %w: %w", r.cli.Name(), ErrUnavailable, errors.Join(ctx.Err(), out.Err))
+	// Neither a check that was stopped nor one that never ran is evidence
+	// about the login.
+	if ctx.Err() != nil {
+		return fmt.Errorf("clirun: %s login check stopped: %w", r.cli.Name(), ctx.Err())
+	}
+	if out.Err != nil && !errors.As(out.Err, &exitErr) {
+		return fmt.Errorf("%s %w: %w", r.cli.Name(), ErrUnavailable, out.Err)
 	}
 	if out.Err != nil || !r.cli.LoggedIn(out.Stdout) {
 		said := strings.TrimSpace(string(out.Stdout) + string(out.Stderr))
