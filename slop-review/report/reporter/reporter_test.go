@@ -311,7 +311,7 @@ func TestSend_TLSVerificationIsNotSkippableByDefault(t *testing.T) {
 
 // TestSend_TestOnlyClientInjectionCanTrustTheTLSServer is the other half of
 // the proof above: the *only* way to make the self-signed server usable in
-// a test is the unexported withHTTPClient option, which is not reachable
+// a test is to set the unexported client field, which is not reachable
 // from cmd/slop-review's flags -- there is no production path to this.
 func TestSend_TestOnlyClientInjectionCanTrustTheTLSServer(t *testing.T) {
 	run := validRun(t)
@@ -326,8 +326,9 @@ func TestSend_TestOnlyClientInjectionCanTrustTheTLSServer(t *testing.T) {
 	}))
 	defer server.Close()
 
-	r, err := New(server.URL, "tok", t.TempDir(), slog.DiscardHandler, withHTTPClient(server.Client()))
+	r, err := New(server.URL, "tok", t.TempDir(), slog.DiscardHandler)
 	require.NoError(t, err)
+	r.client = server.Client()
 
 	result := r.Send(context.Background(), run)
 	require.NotNil(t, result.Accepted)

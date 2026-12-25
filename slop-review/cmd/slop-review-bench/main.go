@@ -24,23 +24,12 @@ func main() {
 	}
 }
 
-// variantSets are the named comparisons --variant-set selects when no
-// --variant is given.
-var variantSets = map[string][]string{
-	// shapes compares the tool's default, one session over the whole diff,
-	// against splitting a change into package-sized chunks with a seam
-	// pass over them.
-	"shapes": {
-		"single=",
-		"chunked=--chunk-diff-bytes=60000 --max-diff-bytes=200000 --context-budget-bytes=400000",
-	},
-	// providers compares gpt-5.6-luna through OpenRouter with the same
-	// model through a ChatGPT subscription, each at its provider's default
-	// model and effort -- what deciding the default provider rests on.
-	"providers": {
-		"openrouter=--provider=openrouter",
-		"chatgpt=--provider=chatgpt",
-	},
+// defaultVariants are scored when no --variant is given: the tool's default,
+// one session over the whole diff, against splitting a change into
+// package-sized chunks with a seam pass over them.
+var defaultVariants = []string{
+	"single=",
+	"chunked=--chunk-diff-bytes=60000 --max-diff-bytes=200000 --context-budget-bytes=400000",
 }
 
 type options struct {
@@ -50,7 +39,6 @@ type options struct {
 	personaDir string
 	persona    string
 	variants   []string
-	variantSet string
 	runs       int
 	workDir    string
 }
@@ -63,8 +51,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 	fs.StringVar(&opts.bin, "slop-review-bin", "", "slop-review binary to benchmark (required)")
 	fs.StringVar(&opts.personaDir, "persona-dir", "personas", "persona library")
 	fs.StringVar(&opts.persona, "persona", "standard", "--persona passed to every run, before the variant's own flags (which may override it)")
-	fs.StringArrayVar(&opts.variants, "variant", nil, `a configuration to score, as "name=flags" (repeatable; overrides --variant-set)`)
-	fs.StringVar(&opts.variantSet, "variant-set", "shapes", `a named comparison: "shapes" (single vs chunked) or "providers" (OpenRouter vs ChatGPT subscription)`)
+	fs.StringArrayVar(&opts.variants, "variant", nil, `a configuration to score, as "name=flags" (repeatable; default: single session vs chunked)`)
 	fs.IntVar(&opts.runs, "runs", 1, "reviews per variant")
 	fs.StringVar(&opts.workDir, "work-dir", "", "where to build the case repo and keep run logs (default: a temp dir, removed afterwards)")
 	if err := fs.Parse(args); err != nil {
@@ -77,11 +64,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return fmt.Errorf("--runs must be positive")
 	}
 	if len(opts.variants) == 0 {
-		set, ok := variantSets[opts.variantSet]
-		if !ok {
-			return fmt.Errorf("--variant-set must be one of shapes, providers; got %q", opts.variantSet)
-		}
-		opts.variants = set
+		opts.variants = defaultVariants
 	}
 
 	c, err := bench.LoadCase(opts.casePath)

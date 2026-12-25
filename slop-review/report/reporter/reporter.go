@@ -49,19 +49,12 @@ const (
 	spoolFilePerm = 0o600
 )
 
-// httpDoer is the http.Client method Reporter actually uses, so a test can
-// substitute a client with different transport/TLS behaviour without a
-// production-reachable flag to do the same (see Option/withHTTPClient).
-type httpDoer interface {
-	Do(req *http.Request) (*http.Response, error)
-}
-
 // Reporter posts to one report server, identified by baseURL.
 type Reporter struct {
 	baseURL  string
 	tokens   TokenSource
 	spoolDir string
-	client   httpDoer
+	client   *http.Client
 	logger   *slog.Logger
 
 	// seen holds every token tokens has returned, for redact: with a token
@@ -77,14 +70,6 @@ type Option func(*Reporter)
 // request, instead of using New's fixed one.
 func WithTokenSource(src TokenSource) Option {
 	return func(r *Reporter) { r.tokens = src }
-}
-
-// withHTTPClient overrides the HTTP client a Reporter posts with.
-// Unexported deliberately: the only reason to ever want this is a test
-// standing up its own TLS certificate, and that must never be reachable
-// as a --skip-verify flag in production -- see New's doc comment.
-func withHTTPClient(c httpDoer) Option {
-	return func(r *Reporter) { r.client = c }
 }
 
 // New builds a Reporter that posts to baseURL and spools to spoolDir on
