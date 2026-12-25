@@ -11,7 +11,8 @@ set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=SCRIPTDIR/../dev-tools/test_lib.sh
-. "$(dirname "${BASH_SOURCE[0]}")/../dev-tools/test_lib.sh"
+cd "${here}"
+. ../dev-tools/test_lib.sh
 test_go "${here}" gorace=atexit_sleep_ms=0 skip=SKIP_GO_TESTS -- "$@"
 
 # dev.sh's specs.

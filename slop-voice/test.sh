@@ -7,7 +7,8 @@ set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=SCRIPTDIR/../dev-tools/test_lib.sh
-. "$(dirname "${BASH_SOURCE[0]}")/../dev-tools/test_lib.sh"
+cd "${here}"
+. ../dev-tools/test_lib.sh
 test_go "${here}" skip=SKIP_GO_TESTS -- "$@"
 
 # The linters (dev-tools/lint/README.md), on the host.
