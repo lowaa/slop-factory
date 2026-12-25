@@ -154,3 +154,64 @@ func TestScriptedTurnSteerInterruptAndResume(t *testing.T) {
 	assert.Contains(t, reqs[0].MessageText, "STEERED-IN")
 	require.NoError(t, resumed.Stop(ctx, false))
 }
+
+// TestScriptedItTellsWhatWasRead holds the real pi to what reads takes from
+// it: a message is told of when the model is given it, in the run it was
+// steered into, or in one of its own if the run had ended.
+func TestScriptedItTellsWhatWasRead(t *testing.T) {
+	t.Parallel()
+	h, ws, server := scripted(t)
+	ws.TellRead = true
+	prompts := filepath.Join(h.AgentDir, "prompts")
+	require.NoError(t, os.Mkdir(prompts, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(prompts, "terse.md"), []byte("REWRITTEN-BY-PI"), 0o600))
+	ctx := testwait.Context(t, "the scripted conversation")
+	taken := make(chan string, 8)
+	h.answered = func(text, disposition string) { taken <- text + " " + disposition }
+
+	conv, err := h.Start(ctx, ws, nil)
+	require.NoError(t, err)
+	defer func() { _ = conv.Stop(context.Background(), true) }()
+	until(ctx, t, conv, harness.Ready, nil)
+	send := func(text, disposition string) *harness.Message {
+		m := &harness.Message{Text: text}
+		require.NoError(t, conv.Send(ctx, m))
+		select {
+		case got := <-taken:
+			require.Equal(t, text+" "+disposition, got)
+		case <-ctx.Done():
+			require.FailNow(t, "pi never answered "+text)
+		}
+		return m
+	}
+
+	require.NoError(t, server.Load(&scriptedmodel.Scenario{Name: "read", Turns: []*scriptedmodel.Turn{
+		{Text: "first", Gate: "one"}, {Text: "second", Gate: "two"}, {Text: "third"}, {Text: "fourth"},
+	}}))
+	first := send("fix the bug", "started")
+	assert.Same(t, first, until(ctx, t, conv, harness.MessageRead, nil).Message)
+	require.NoError(t, server.WaitHeld(ctx, "one"))
+	joined := send("but change nothing", "queued")
+	rewritten := send("/terse", "queued")
+	server.Release("one")
+	assert.Equal(t, "first", until(ctx, t, conv, harness.Text, nil).Text)
+	assert.Same(t, joined, until(ctx, t, conv, harness.MessageRead, nil).Message)
+	require.NoError(t, server.WaitHeld(ctx, "two"))
+	reqs := server.Recording().Conversation()
+	assert.Contains(t, reqs[len(reqs)-1].MessageText, "but change nothing", "told of with the call that carries it")
+	server.Release("two")
+	assert.Equal(t, "second", until(ctx, t, conv, harness.Text, nil).Text)
+	assert.Equal(t, "third", until(ctx, t, conv, harness.Text, nil).Text)
+	assert.Same(t, rewritten, until(ctx, t, conv, harness.MessageRead, nil).Message, "before the turn's end")
+	reqs = server.Recording().Conversation()
+	assert.Contains(t, reqs[len(reqs)-1].MessageText, "REWRITTEN-BY-PI")
+	assert.Equal(t, harness.TurnCompleted, until(ctx, t, conv, harness.TurnEnded, nil).Outcome)
+
+	late := send("too late for it", "started")
+	until(ctx, t, conv, harness.TurnStarted, nil)
+	assert.Same(t, late, until(ctx, t, conv, harness.MessageRead, nil).Message)
+	assert.Equal(t, "fourth", until(ctx, t, conv, harness.Text, nil).Text)
+	until(ctx, t, conv, harness.TurnEnded, nil)
+	assert.Zero(t, server.Remaining())
+	require.NoError(t, conv.Stop(ctx, false))
+}

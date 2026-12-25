@@ -32,7 +32,7 @@ func TestTheCodecsStateCarriesOverToABareCodec(t *testing.T) {
 	h := &Harness{answered: func(text, d string) { answers = append(answers, text+":"+d) }}
 	h.Logger = slog.New(slog.DiscardHandler)
 
-	old := h.newCodec("sess-1", false)
+	old := h.newCodec("sess-1", &harness.Workspace{}, false)
 	var sent bytes.Buffer
 	steer := &harness.Message{From: ident.AgentPrincipal("t1-a", "t1"), Text: "steer", IDs: []int64{7}}
 	require.NoError(t, old.Send(t.Context(), rpcdriver.NewWire(&sent), steer, true))
@@ -75,7 +75,7 @@ func TestACompactionOutsideARunCarriesOver(t *testing.T) {
 	t.Parallel()
 	h := &Harness{}
 	h.Logger = slog.New(slog.DiscardHandler)
-	old := h.newCodec("sess-1", false)
+	old := h.newCodec("sess-1", &harness.Workspace{}, false)
 	id := sent(t, old)
 	decodeAll(t, old, nil, compactionStart)
 	state, err := old.Snapshot()
