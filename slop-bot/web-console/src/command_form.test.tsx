@@ -43,3 +43,28 @@ it("keeps a lost response retry tied to its submission until explicitly discarde
     vi.useRealTimers();
   }
 });
+
+it("reads a lost response the shared way and keeps the request ID for the next save", async () => {
+  const cache = createCache();
+  const requests: string[] = [];
+  async function run(_: { title: string }, key: string) {
+    requests.push(key);
+    throw new ConnectError("Failed to fetch", Code.Unknown);
+  }
+  render(<QueryClientProvider client={cache}>
+    <Connected value>
+      <Command name="edit" label="Edit" initial={{ title: "" }} run={run} submit="Save">
+        {(value, update) => <input value={value.title} onChange={e => update({ title: e.target.value })} />}
+      </Command>
+    </Connected>
+  </QueryClientProvider>);
+  click("Edit");
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "Notes" } });
+  await act(async () => { click("Save"); });
+  expect(screen.getByRole("alert").textContent).toBe("Outcome unknown. Check the current state before submitting again.");
+  expect(requests[0]).toMatch(/^[0-9a-f]{32}$/);
+  expect(screen.queryByRole("button", { name: "Retry submission" })).toBeNull();
+  await act(async () => { click("Save"); });
+  expect(requests).toHaveLength(2);
+  expect(requests[1]).toBe(requests[0]);
+});
