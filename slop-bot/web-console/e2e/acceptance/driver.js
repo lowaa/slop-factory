@@ -164,22 +164,37 @@
   }
 
   async function read(set) {
-    const { sentences } = await (await fetch(`/acceptance/read?set=${set}`)).json();
-    const next = document.createElement("button");
-    next.textContent = "Next";
+    const { sentences } = await (await fetch(`/acceptance/read?set=${set}&count=${nth ?? 20}`)).json();
     const text = document.createElement("p");
-    say("");
+    const next = document.createElement("button");
+    Object.assign(text.style, { margin: "0 0 10px", whiteSpace: "pre-line" });
+    Object.assign(next.style, { padding: "10px 28px", font: "bold 18px sans-serif" });
+    const show = (words, label, colour) => {
+      text.textContent = words;
+      next.textContent = label;
+      panel.style.background = colour;
+    };
+    const [waiting, done] = ["#222", "#14532d"];
+    show("Tap Start hands-free below.", "Next", waiting);
     panel.append(text, next);
-    text.textContent = "Tap Start hands-free, then Next.";
-    const pressed = () => new Promise(done => next.addEventListener("click", done, { once: true }));
-    await pressed();
+    next.hidden = true;
+    await until(() => button("End hands-free"), 600_000);
+    next.hidden = false;
     for (const [i, sentence] of sentences.entries()) {
-      text.textContent = `${i + 1} of ${sentences.length}. Read aloud, wait for the words to appear, then tap Next: “${sentence}”`;
-      await post("read/begin", { set, i });
-      await pressed();
+      const which = `${i + 1} of ${sentences.length}\n“${sentence}”`;
+      await post("read/begin", {});
+      show(`${which}\nRead it aloud now.`, "Skip", waiting);
+      const pressed = new AbortController();
+      next.addEventListener("click", () => pressed.abort(), { once: true });
+      // It may come in several parts, so go on showing it until Next.
+      while (!pressed.signal.aborted) {
+        const { words } = await (await fetch("/acceptance/read/heard")).json();
+        if (words) show(`${which}\n✓ Heard: ${words}`, "Next", done);
+        await until(() => pressed.signal.aborted, 300);
+      }
       await post("read/end", { set, i });
     }
-    text.textContent = "Finished. You can close this page.";
+    show("Finished. Thank you. You can close this page.", "", done);
     next.remove();
     await post("done", {});
   }

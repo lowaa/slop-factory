@@ -168,6 +168,8 @@ export class Rig {
   #before = new Map<string, number>();
   #promptsBefore = 0;
   chat = "";
+  // Its replies are short, so that what was heard stays in sight.
+  #reading = "";
   onResult?: (result: Result) => void;
 
   constructor(options: RigOptions) {
@@ -194,6 +196,7 @@ export class Rig {
     this.#front.listen(PORTS.front, "127.0.0.1");
     await once(this.#front, "listening");
     this.chat = await this.create("Acceptance");
+    this.#reading = await this.create("Reading aloud", "acceptance/brief");
     this.#before = samples(await this.voice.scrape());
   }
 
@@ -235,7 +238,14 @@ export class Rig {
   }
 
   async messages(chat = this.chat): Promise<{ role: string; body: string }[]> {
-    return (await this.call("GetChat", { id: chat, pageSize: 100 })).messages ?? [];
+    const all: { role: string; body: string }[] = [];
+    let before: string | undefined;
+    do {
+      const { messages = [], older } = await this.call("GetChat", { id: chat, pageSize: 100, before }); // oxlint-disable-line no-await-in-loop -- each page names the next
+      all.unshift(...messages);
+      before = older;
+    } while (before && before !== "0");
+    return all;
   }
 
   async prompts(chat = this.chat) {
@@ -268,12 +278,15 @@ export class Rig {
       if (existsSync(file)) res.writeHead(200, { "Content-Type": "audio/wav" }).end(readFileSync(file));
       else res.writeHead(404).end();
     } else if (path === "read") {
-      json({ sentences: this.#sentences[url.searchParams.get("set")!].map(ways => ways[0]) });
+      json({ sentences: this.#sentences[url.searchParams.get("set")!].slice(0, Number(url.searchParams.get("count"))).map(ways => ways[0]) });
     } else if (path === "result") {
       json(await this.#result(JSON.parse(await text(req))));
     } else if (path === "read/begin") {
-      this.#promptsBefore = (await this.prompts()).length;
+      this.#promptsBefore = (await this.prompts(this.#reading)).length;
+      this.#before = samples(await this.voice.scrape());
       json({});
+    } else if (path === "read/heard") {
+      json({ words: (await this.#heard()).join(" ") });
     } else if (path === "read/end") {
       json(await this.#read(JSON.parse(await text(req))));
     } else if (path === "done") {
@@ -293,19 +306,24 @@ export class Rig {
     return {};
   }
 
+  async #heard() {
+    return (await this.prompts(this.#reading)).slice(this.#promptsBefore);
+  }
+
   // Only the counts are kept, not what was read or heard.
   async #read({ set, i }: { set: string; i: number }) {
-    const heard = (await this.prompts()).slice(this.#promptsBefore);
-    this.record({ kind: "read", set, i, turns: heard.length, ...score(this.#sentences[set][i], heard.join(" ")) });
+    const heard = await this.#heard();
+    const server = observed(this.#before, samples(await this.voice.scrape()));
+    this.record({ kind: "read", set, i, turns: heard.length, ...score(this.#sentences[set][i], heard.join(" ")), server });
     return {};
   }
 
   #guide() {
-    const link = (run: string, name: string) => `<p><a href="${this.page(run)}">${name}</a></p>`;
+    const link = (run: string, name: string, chat = this.chat) => `<p><a href="${this.page(run, chat)}">${name}</a></p>`;
     return `<!doctype html><meta name="viewport" content="width=device-width"><title>Slop Voice acceptance</title>
 <body style="font:18px sans-serif;margin:16px;line-height:1.6"><h1>Slop Voice acceptance</h1>
 <h2>Leave it running</h2>${link("latency:60:0", "60 turns, first half")}${link("latency:60:60", "60 turns, second half")}
-<h2>Read aloud</h2>${link("read:quiet", "20 sentences in a quiet room")}${link("read:noisy", "20 sentences in noise")}
+<h2>Read aloud</h2>${link("read:quiet:20", "20 sentences in a quiet room", this.#reading)}${link("read:noisy:10", "10 sentences in noise", this.#reading)}
 <h2>Talk freely</h2>${link("off", "The Voice page as it is")}</body>`;
   }
 

@@ -51,4 +51,7 @@ number: `tailscale serve --https=8453 off`.
 - **The driver's clock** is a second one, from the clip's last loud moment to the
   first sound the page plays, less the agent's time.
 - **Results** hold times and counts. Sentences read aloud are scored on the
-  machine, and only the number of wrong words is kept.
+  machine, and only the number of wrong words is kept. The page shows what was
+  heard, so that the reader knows when to go on.
+- **Other talk near the phone** is counted as wrong words, as it reaches the agent
+  too. The chat shows which words were whose, until the rig stops.
