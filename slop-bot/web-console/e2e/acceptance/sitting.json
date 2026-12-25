@@ -51,9 +51,9 @@
       { "name": "ask", "tell": "Say this, and wait until you hear the answer:", "say": ["Did all of the tests pass?"] },
       { "name": "stop", "tell": "While it is talking, say:", "say": ["Stop."], "command": true },
       { "name": "switch", "tell": "Say this. If it asks whether you meant Long job, answer “yes”:", "say": ["Switch to the long job chat."], "command": true },
-      { "name": "back", "tell": "Say:", "say": ["Go back."], "command": true },
+      { "name": "back", "tell": "Say:", "say": ["Go back to the last chat."], "command": true },
       { "name": "near", "tell": "The wrong word is on purpose. When it asks, answer “yes”:", "say": ["Switch to the long jog chat."], "command": true },
-      { "name": "no", "tell": "When it asks, answer “no”:", "show": "Switch to the ticket twelve chat.", "say": ["Switch to the ticket 12 chat."], "command": true }
+      { "name": "no", "tell": "Another wrong name. This time, when it asks, answer “no”:", "say": ["Switch to the long road chat."], "command": true }
     ]
   }
 }

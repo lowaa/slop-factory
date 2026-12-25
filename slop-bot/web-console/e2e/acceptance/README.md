@@ -50,7 +50,7 @@ somebody else talking, and commands. `sitting.js` shows a step at a time over th
 Voice page, with what was sent, held back or asked.
 
 For each step the results count what was sent and held back, apart for the step's own
-sentence and for anything else, by whether half of its words are the sentence's. They
+sentence and for anything else, by whether half of either's words are the other's. They
 also have how loud each utterance was, from Slop Voice's log, and whether the browser
 says that it evens out loudness. A reply counts for the step in which it begins to be
 heard, so the page asks for Next to wait for it.

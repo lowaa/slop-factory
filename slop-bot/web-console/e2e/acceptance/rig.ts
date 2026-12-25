@@ -278,7 +278,7 @@ export class Rig {
     this.record({
       kind: "step", part, i, name, seconds: Math.round((Date.now() - this.#begun.at) / 1000), ...rest,
       questions: questions.length, sent: count(sent), held: count(held),
-      ...(say && !command && score(say, own(sent).join(" "))),
+      ...(say && !command && score(say, own(sent).join(" "), true)),
       utterances: utterances(this.voice.log.slice(this.#begun.log)),
     });
   }

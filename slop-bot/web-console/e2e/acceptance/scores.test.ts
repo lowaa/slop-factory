@@ -8,6 +8,12 @@ test("counts wrong words, not fillers, case or punctuation", () => {
   expect(score(["open the door"], "")).toEqual({ words: 3, wrong: 3 });
 });
 
+test("counts a sentence that others talked before and after", () => {
+  const heard = "They have been great. Merge it, then sell me. See you next week.";
+  expect(score(["Merge it, then tell me."], heard, true)).toEqual({ words: 5, wrong: 1 });
+  expect(score(["Merge it, then tell me."], "They have been great.", true)).toEqual({ words: 5, wrong: 5 });
+});
+
 test("takes the nearest way to write what was said", () => {
   expect(score(["ticket two four four", "ticket 244"], "Ticket 244.")).toEqual({ words: 2, wrong: 0 });
 });
@@ -37,6 +43,7 @@ test("tells the sentence that was to be said from other talk", () => {
   expect(isOf(said, "And that is why the engine overheats.")).toBe(false);
   expect(isOf(said, "Thank you.")).toBe(false);
   expect(isOf(said, "…")).toBe(false);
+  expect(isOf(said, "Take the wheel off and look at the brake pads. Put the new photos in the same place as the old ones. They have been great.")).toBe(true);
 });
 
 test("reads how long and how loud each utterance was from the log", () => {
