@@ -482,9 +482,6 @@ type racingTickets struct {
 	updateFailed chan struct{}
 	// handled, when set, hears of each cursor the feed is handled up to.
 	handled chan tickets.Cursor
-	// onGet runs once, just after the next Get of its ticket has read it.
-	onGet       func()
-	onGetTicket ident.TicketID
 	// lost are tickets whose feed events are dropped, as a remote backend
 	// might lose them; unsent, kinds of event dropped, as a server too old
 	// to send them would; relabelled, tickets whose events come as another
@@ -522,12 +519,22 @@ func (r *racingTickets) healGet(id ident.TicketID) {
 	delete(r.getErr, id)
 }
 
-// afterGet runs do once, just after the next Get of ticket has read it:
-// the caller then acts on a read that do has made stale.
-func (r *racingTickets) afterGet(ticket ident.TicketID, do func()) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.onGet, r.onGetTicket = do, ticket
+// getHook is what afterGet has a call run, carried by the call's ctx.
+type getHook struct {
+	ticket ident.TicketID
+	once   sync.Once
+	do     func()
+}
+
+type getHookKey struct{}
+
+// afterGet is a ctx for the call under test, which runs do once, just after
+// the call's first Get of ticket has read it: the call then acts on a read
+// that do has made stale. No other reader runs do: the scheduler reads the
+// ticket whenever it likes, and would run it on its own goroutine, unwaited
+// for, and leave the call under test without it.
+func (*racingTickets) afterGet(ctx context.Context, ticket ident.TicketID, do func()) context.Context {
+	return context.WithValue(ctx, getHookKey{}, &getHook{ticket: ticket, do: do})
 }
 
 // lose drops ticket's feed events from now on.
@@ -834,10 +841,6 @@ func (r *racingTickets) Get(ctx context.Context, id ident.TicketID) (*tickets.Ti
 	if r.gets != nil {
 		r.gets[id]++
 	}
-	var do func()
-	if r.onGet != nil && r.onGetTicket == id {
-		do, r.onGet = r.onGet, nil
-	}
 	r.mu.Unlock()
 	if injected != nil {
 		return nil, injected
@@ -849,8 +852,8 @@ func (r *racingTickets) Get(ctx context.Context, id ident.TicketID) (*tickets.Ti
 	if injected := r.injectedGetErr(id); injected != nil {
 		return nil, injected
 	}
-	if do != nil {
-		do()
+	if hook, ok := ctx.Value(getHookKey{}).(*getHook); ok && hook.ticket == id {
+		hook.once.Do(hook.do)
 	}
 	return t, err
 }

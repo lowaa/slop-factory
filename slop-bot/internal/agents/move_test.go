@@ -522,11 +522,11 @@ func TestMoveDoesNotOverwriteAConcurrentSpecChange(t *testing.T) {
 	f.await(agents.EventState, toState(state.StateWaitingUser))
 	f.mgr.WaitStarts()
 	edit := tickets.AgentSpec{Harness: "claude-code", Effort: "high"}
-	f.racing.afterGet(tk.ID, func() {
+	ctx := f.racing.afterGet(f.ctx(), tk.ID, func() {
 		_, err := f.tickets.Update(f.ctx(), ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Agent: &edit})
 		assert.NoError(t, err)
 	})
-	_, err := f.moveTo(tk.ID, "codex")
+	_, err := f.mgr.Move(ctx, ident.UserPrincipal(), &agents.MoveRequest{Ticket: tk.ID, Spec: tickets.AgentSpec{Harness: "codex"}})
 	require.ErrorIs(t, err, tickets.ErrSpecChanged)
 	assert.Equal(t, edit, f.ticket(tk.ID).Agent)
 	assert.Empty(t, f.agentFor(tk.ID).MovedTo)
