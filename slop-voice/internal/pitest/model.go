@@ -27,9 +27,13 @@ type Model struct {
 	Answer func(*Request) string
 	// Serve, when set, answers in its place.
 	Serve http.HandlerFunc
+	// Load is called for a request that only has the model loaded, which
+	// Answer and Serve don't get.
+	Load func()
 
 	mu       sync.Mutex
 	requests []*Request
+	loads    []*Request
 	hits     int
 }
 
@@ -56,9 +60,10 @@ func NewModel(t testing.TB, answer string) *Model {
 func (m *Model) complete(w http.ResponseWriter, r *http.Request) {
 	raw, _ := io.ReadAll(r.Body)
 	var body struct {
-		Model    string
-		Stream   bool
-		Messages []struct {
+		Model     string
+		Stream    bool
+		MaxTokens int `json:"max_tokens"`
+		Messages  []struct {
 			Role    string
 			Content json.RawMessage
 		}
@@ -72,9 +77,21 @@ func (m *Model) complete(w http.ResponseWriter, r *http.Request) {
 			got.System = text(msg.Content)
 		}
 	}
+	loads := body.MaxTokens == 1
 	m.mu.Lock()
-	m.requests = append(m.requests, got)
+	if loads {
+		m.loads = append(m.loads, got)
+	} else {
+		m.requests = append(m.requests, got)
+	}
 	m.mu.Unlock()
+	if loads {
+		if m.Load != nil {
+			m.Load()
+		}
+		Say(w, body.Stream, "")
+		return
+	}
 	if m.Serve != nil {
 		m.Serve(w, r)
 		return
@@ -111,7 +128,14 @@ func Say(w http.ResponseWriter, stream bool, answer string) {
 	_, _ = io.WriteString(w, "data: [DONE]\n\n")
 }
 
-// Requests are the completions asked for so far.
+// Loads are the requests so far that only had the model loaded.
+func (m *Model) Loads() []*Request {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]*Request(nil), m.loads...)
+}
+
+// Requests are the completions asked for so far, without the Loads.
 func (m *Model) Requests() []*Request {
 	m.mu.Lock()
 	defer m.mu.Unlock()

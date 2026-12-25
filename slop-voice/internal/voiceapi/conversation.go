@@ -261,6 +261,7 @@ func (c *conversation) start(m *pb.Start) error {
 	mode := modes[m.GetMode()]
 	c.metrics.StreamOpened(openings[m.GetReason()], inputs[mode])
 	c.listen(mode)
+	c.warm()
 	c.send(&pb.ConverseResponse{Kind: &pb.ConverseResponse_Ready{Ready: &pb.Ready{
 		HeartbeatSeconds:      int32(c.limits.Heartbeat.Seconds()),
 		RenewAfterSeconds:     int32(c.limits.Renew.Seconds()),
@@ -268,6 +269,19 @@ func (c *conversation) start(m *pb.Start) error {
 		TakesTimings:          true,
 	}}})
 	return nil
+}
+
+// warm has what may have been unloaded since it was last used loaded again,
+// while the user is still talking.
+func (c *conversation) warm() {
+	set, err := c.voice.Acquire()
+	if err != nil {
+		return
+	}
+	c.work.Go(func() {
+		defer set.Release()
+		set.Warm(c.ctx)
+	})
 }
 
 func (c *conversation) setListening(m *pb.SetListening) error {

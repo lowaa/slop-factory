@@ -49,6 +49,11 @@ const (
 	quieter = 0.15
 )
 
+// askAgain is how long a pause has become when turn detection is asked once
+// more. It hears the silence too, so that it can change its mind, and a turn
+// it misjudged at first needn't wait for MaxPause.
+var askAgain = []time.Duration{400 * time.Millisecond, 700 * time.Millisecond, 1200 * time.Millisecond}
+
 var (
 	// ErrBehind means more is sent than is listened to.
 	ErrBehind = errors.New("listening: too much is waiting")
@@ -370,8 +375,8 @@ func (l *Listener) step(ctx context.Context) {
 		}
 	case quiet >= e.judging.MaxPause:
 		l.endTurn(ctx)
-	case quiet >= e.hearing.Pause && !e.asked:
-		e.asked = true
+	case e.due(quiet):
+		e.asked = quiet
 		done, err := l.finished(ctx)
 		if err != nil {
 			l.fail(err)

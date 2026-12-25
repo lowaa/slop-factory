@@ -318,7 +318,14 @@ func TestHandsFree(t *testing.T) {
 		assert.Empty(t, d.told())
 		d.say("___")
 		assert.Equal(t, []string{"ended 1 at 2300", "said 1: aaa__________bb_____ccc__"}, d.told())
-		assert.Equal(t, []string{"aaa__", "aaa__________bb__", "aaa__________bb_____ccc__"}, asked, "once for each pause")
+		assert.Equal(t, []string{"aaa__", "aaa____", "aaa_______", "aaa__________bb__", "aaa__________bb____", "aaa__________bb_____ccc__"}, asked, "and again as a pause goes on")
+	})
+	run("a turn that was misjudged ends once the silence shows it", func(t *testing.T, d *desk) {
+		d.engine.finished = func(b *content.Buffer) (bool, error) { return strings.HasSuffix(spelled(b), "____"), nil }
+		d.say("aaa___")
+		assert.Equal(t, []string{"started 1"}, d.told())
+		d.say("__")
+		assert.Equal(t, []string{"ended 1 at 300", "said 1: aaa____"}, d.told())
 	})
 	run("a long enough silence ends one all the same", func(t *testing.T, d *desk) {
 		d.engine.finished = func(*content.Buffer) (bool, error) { return false, nil }

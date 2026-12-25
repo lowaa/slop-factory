@@ -4,14 +4,18 @@
 package pisummary
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/exec"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/lowaa/go-server-kit/clock"
@@ -35,6 +39,9 @@ const (
 	// is far shorter.
 	contextTokens = 32 << 10
 	maxTokens     = 800
+	// kept is how long a model surely stays loaded after its last use: Ollama
+	// lets go of it after 5 minutes.
+	kept = 4 * time.Minute
 )
 
 // Options configures Adapter. The zero value is production's.
@@ -108,6 +115,11 @@ type summariser struct {
 	mu sync.Mutex
 	// tried is the pi that a session was started on to see that it works.
 	tried *installed
+
+	// used is when the model last had something to answer, as Unix nanoseconds.
+	used atomic.Int64
+	// warming is held by whoever has the model loaded.
+	warming sync.Mutex
 }
 
 // installed tells one pi from another put in its place.
@@ -148,6 +160,34 @@ func (s *summariser) tryHarness(ctx context.Context) error {
 	end(conv)
 	s.tried = now
 	return nil
+}
+
+// Warm implements provider.Warmer. It goes straight to the endpoint: there is
+// no conversation to keep from pi, whose start would only take longer.
+func (s *summariser) Warm(ctx context.Context) error {
+	if s.Profile.Destination().OffHost || !s.warming.TryLock() {
+		return nil
+	}
+	defer s.warming.Unlock()
+	if used := s.used.Load(); used != 0 && s.clock.Now().Sub(time.Unix(0, used)) < kept {
+		return nil
+	}
+	body, err := json.Marshal(map[string]any{
+		"model": s.Profile.Model, "max_tokens": 1, "messages": []any{map[string]string{"role": "user", "content": "Hello."}},
+	})
+	if err != nil {
+		return err
+	}
+	ctx, cancel := provider.WithTimeout(ctx, s.clock, s.Profile)
+	defer cancel()
+	res, err := s.Do(ctx, &openaiapi.Call{
+		Method: http.MethodPost, Path: completions, ContentType: "application/json", Body: bytes.NewReader(body), Length: int64(len(body)),
+	})
+	if err != nil {
+		return err
+	}
+	s.used.Store(s.clock.Now().UnixNano())
+	return res.Body.Close()
 }
 
 func (s *summariser) find() (*installed, error) {
@@ -251,6 +291,7 @@ func (s *summariser) finished(ev *harness.Event, said string, c *call) (content.
 	if ev.Outcome != harness.TurnCompleted || strings.TrimSpace(said) == "" {
 		return content.Text{}, provider.NewError(s.Profile, provider.ReasonBadResponse)
 	}
+	s.used.Store(s.clock.Now().UnixNano())
 	return content.NewText(said), nil
 }
 

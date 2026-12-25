@@ -292,6 +292,9 @@ func (ps *playbacks) say(p *playback) error {
 // prepared counts how a reply was put into words. Going without a summariser
 // is a choice, not a failure.
 func (ps *playbacks) prepared(p *playback, speech *summary.Speech, took time.Duration) {
+	if speech.Refused != "" {
+		ps.c.log.Warn("a summary was refused", "rule", speech.Refused)
+	}
 	switch {
 	case speech.Fallback == provider.ReasonUnconfigured:
 	case speech.Fallback != "":

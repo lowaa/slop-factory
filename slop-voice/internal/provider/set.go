@@ -214,6 +214,18 @@ func (s *Set) Summariser(name string) (Summariser, *config.Profile, error) {
 	return find[Summariser](s, config.Summary, name)
 }
 
+// Warm has the selected summariser's model loaded, so that the first reply
+// needn't wait for it. A failure is left for that reply to report.
+func (s *Set) Warm(ctx context.Context) {
+	with, profile, err := s.Summariser("")
+	if err != nil {
+		return
+	}
+	if w, ok := with.(Warmer); ok {
+		_ = Guard(profile, func() error { return w.Warm(ctx) })
+	}
+}
+
 func find[P Provider](s *Set, kind config.Kind, name string) (P, *config.Profile, error) {
 	var none P
 	e, err := s.Entry(kind, name)

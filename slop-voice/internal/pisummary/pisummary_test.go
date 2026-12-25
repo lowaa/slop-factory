@@ -257,6 +257,60 @@ func TestStoppingEndsTheRequest(t *testing.T) {
 	}
 }
 
+func TestAModelIsLoadedBeforeItIsNeeded(t *testing.T) {
+	t.Parallel()
+	m := pitest.NewModel(t, "Said.")
+	clk := clock.NewFake(time.Now())
+	s, _ := summariser(t, m, &setup{clock: clk})
+	warm := s.(provider.Warmer).Warm
+	require.NoError(t, warm(t.Context()))
+	require.NoError(t, warm(t.Context()))
+	require.Len(t, m.Loads(), 1, "it is loaded now")
+	assert.Equal(t, pitest.ModelName, m.Loads()[0].Model)
+
+	clk.Advance(3 * time.Minute)
+	_, err := ask(t.Context(), s)
+	require.NoError(t, err)
+	clk.Advance(3 * time.Minute)
+	require.NoError(t, warm(t.Context()))
+	require.Len(t, m.Loads(), 1, "a summary keeps it loaded too")
+	clk.Advance(3 * time.Minute)
+	require.NoError(t, warm(t.Context()))
+	require.Len(t, m.Loads(), 2)
+	assert.NotContains(t, m.Loads()[1].Raw, marker)
+}
+
+func TestOneIsLoadedOnlyOnceAtATime(t *testing.T) {
+	t.Parallel()
+	m := pitest.NewModel(t, "")
+	asked, answer := make(chan struct{}, 2), make(chan struct{})
+	m.Load = func() { asked <- struct{}{}; <-answer }
+	s, _ := summariser(t, m, &setup{})
+	first := make(chan error, 1)
+	go func() { first <- s.(provider.Warmer).Warm(t.Context()) }()
+	<-asked
+	require.NoError(t, s.(provider.Warmer).Warm(t.Context()))
+	close(answer)
+	require.NoError(t, <-first)
+	assert.Len(t, m.Loads(), 1)
+}
+
+func TestAModelElsewhereIsLeftAlone(t *testing.T) {
+	t.Parallel()
+	r := provider.Registry{pisummary.Name: pisummary.Adapter(&pisummary.Options{})}
+	c, err := config.Parse([]byte("local_only: false\nselected: {summary: s}\nsummary: {s: {adapter: pi, model: m, endpoint: 'https://model.invalid/v1', sends_off_host: true}}"),
+		&config.Source{Adapters: r.Infos()})
+	require.NoError(t, err)
+	set, err := (&provider.Builder{Registry: r}).Build(t.Context(), c, nil)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, set.Close()) }()
+	s, _, err := set.Summariser("")
+	require.NoError(t, err)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel() // a request would fail with this
+	require.NoError(t, s.(provider.Warmer).Warm(ctx))
+}
+
 func TestAKeyThatCantBeReadIsSaidSo(t *testing.T) {
 	t.Parallel()
 	r := provider.Registry{pisummary.Name: pisummary.Adapter(&pisummary.Options{})}

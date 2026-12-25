@@ -19,6 +19,9 @@ import (
 	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
 )
 
+// completions is where a model answers, under its endpoint.
+var completions = []string{"chat", "completions"}
+
 const (
 	relayPath  = "/v1/chat/completions"
 	maxRequest = 1 << 20
@@ -129,7 +132,7 @@ func (r *relay) forward(w http.ResponseWriter, req *http.Request, c *call) error
 	defer cancel()
 	defer context.AfterFunc(req.Context(), cancel)()
 	res, err := r.api.Do(ctx, &openaiapi.Call{
-		Method: http.MethodPost, Path: []string{"chat", "completions"}, ContentType: "application/json",
+		Method: http.MethodPost, Path: completions, ContentType: "application/json",
 		Body: bytes.NewReader(body), Length: int64(len(body)),
 	})
 	if err != nil {
