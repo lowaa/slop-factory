@@ -28,7 +28,9 @@ func blockHookIn(t *testing.T, repo, dir string, start func()) {
 	fifo := filepath.Join(t.TempDir(), "ready")
 	require.NoError(t, syscall.Mkfifo(fifo, 0o600))
 	hook := filepath.Join(repo, ".git", "hooks", "post-checkout")
-	testexec.WriteScript(t, hook, "#!/bin/sh\ncase \"$PWD\" in\n"+dir+") echo ready > "+fifo+"; exec sleep 300 ;;\nesac\n")
+	// The hook keeps the FIFO open: on macOS, a reader woken only after the
+	// writer has closed can wait for ever.
+	testexec.WriteScript(t, hook, "#!/bin/sh\ncase \"$PWD\" in\n"+dir+") exec 3> "+fifo+"; echo ready >&3; exec sleep 300 ;;\nesac\n")
 	go start()
 	fh, err := os.Open(fifo) // #nosec G304 -- the test's own FIFO
 	require.NoError(t, err)

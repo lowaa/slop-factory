@@ -74,7 +74,9 @@ func cancelDuringHook(t *testing.T, repo string) context.Context {
 	fifo := filepath.Join(t.TempDir(), "ready")
 	require.NoError(t, syscall.Mkfifo(fifo, 0o600))
 	hook := filepath.Join(repo, ".git", "hooks", "post-checkout")
-	body := "#!/bin/sh\necho ready > " + fifo + "\nexec sleep 300\n"
+	// The hook keeps the FIFO open: on macOS, a reader woken only after the
+	// writer has closed can wait for ever.
+	body := "#!/bin/sh\nexec 3> " + fifo + "\necho ready >&3\nexec sleep 300\n"
 	testexec.WriteScript(t, hook, body)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)

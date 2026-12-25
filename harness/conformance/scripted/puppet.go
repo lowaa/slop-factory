@@ -27,6 +27,7 @@ import (
 
 	"github.com/lowaa/slop-factory/harness"
 	"github.com/lowaa/slop-factory/harness/scriptedmodel"
+	"github.com/lowaa/slop-factory/harness/testwait"
 )
 
 // Shell is a harness's shell tool, as its model calls it.
@@ -399,7 +400,7 @@ func (p *Puppet) close() {
 	longs := p.longs
 	p.mu.Unlock()
 	for _, l := range longs {
-		l.Unblock()
+		assert.NoError(p.t, l.Unblock(testwait.Step(p.t, "a long tool's command to take its cleanup line")))
 	}
 	_ = p.listener.Close()
 	_ = os.RemoveAll(p.dir)

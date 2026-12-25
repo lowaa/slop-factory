@@ -7,12 +7,12 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/harness/testfifo"
 	"github.com/lowaa/slop-factory/slop-voice/internal/onnx"
 	"github.com/lowaa/slop-factory/slop-voice/internal/onnxhost"
 )
@@ -102,19 +102,20 @@ func (s *session) Run(ctx context.Context, in []*onnxhost.Tensor) ([]*onnxhost.T
 	return []*onnxhost.Tensor{out}, nil
 }
 
-// say writes to a FIFO, which waits for the test to hear it.
+// say writes a line to the FIFO the test holds (rig.listen).
 func say(dir, what string) {
 	f, err := os.OpenFile(filepath.Join(dir, "says"), os.O_WRONLY, 0)
 	if err != nil {
 		os.Exit(4)
 	}
-	_, _ = f.WriteString(what)
+	_, _ = f.WriteString(what + "\n")
 	_ = f.Close()
 }
 
 type rig struct {
 	*onnx.Engine
-	dir string
+	dir  string
+	says *testfifo.FIFO
 }
 
 func newRig(t *testing.T) *rig {
@@ -216,7 +217,7 @@ func TestAFailureHasNoneOfTheEnginesWords(t *testing.T) {
 
 func TestCancellingStopsTheEngineToo(t *testing.T) {
 	r := newRig(t)
-	require.NoError(t, syscall.Mkfifo(filepath.Join(r.dir, "says"), 0o600))
+	r.listen(t)
 	s := r.load(t, "a")
 	ctx, cancel := context.WithCancel(t.Context())
 	ended := make(chan error, 1)
@@ -232,7 +233,7 @@ func TestCancellingStopsTheEngineToo(t *testing.T) {
 
 func TestALoadThatIsCancelledLeavesNoModelBehind(t *testing.T) {
 	r := newRig(t)
-	require.NoError(t, syscall.Mkfifo(filepath.Join(r.dir, "says"), 0o600))
+	r.listen(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	ended := make(chan error, 1)
 	go func() { _, err := r.Load(ctx, model("slow")); ended <- err }()
@@ -244,7 +245,7 @@ func TestALoadThatIsCancelledLeavesNoModelBehind(t *testing.T) {
 
 func TestACancelledCallDoesNotWaitForAnothersLoad(t *testing.T) {
 	r := newRig(t)
-	require.NoError(t, syscall.Mkfifo(filepath.Join(r.dir, "says"), 0o600))
+	r.listen(t)
 	s := r.load(t, "slow-again")
 	_, err := run(t.Context(), s, crash, 0)
 	require.ErrorIs(t, err, onnx.ErrCrashed)
@@ -276,11 +277,18 @@ func (w *watched) Done() <-chan struct{} {
 	return w.Context.Done()
 }
 
+// listen makes the FIFO the engine says what it is doing on. The test
+// holds it, so the engine's writes never wait and are never missed.
+func (r *rig) listen(t *testing.T) {
+	t.Helper()
+	r.says = testfifo.Held(t, filepath.Join(r.dir, "says"))
+}
+
 func (r *rig) hears(t *testing.T) string {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(r.dir, "says"))
+	said, err := r.says.ReadLine(t.Context())
 	require.NoError(t, err)
-	return string(raw)
+	return said
 }
 
 func TestNothingRunsOnceItIsOver(t *testing.T) {

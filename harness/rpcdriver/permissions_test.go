@@ -2,10 +2,8 @@ package rpcdriver
 
 import (
 	"context"
-	"os"
 	"path/filepath"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
@@ -14,6 +12,7 @@ import (
 
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/harness"
+	"github.com/lowaa/slop-factory/harness/testfifo"
 )
 
 // permCodec is a Permissions codec that answers with what it is given
@@ -108,10 +107,9 @@ func (s *stopCodec) DenyAll(_ *Wire, reason string) []harness.Event {
 // the Stop would wait on its turn for ever.
 func TestARequestDuringAStopIsDenied(t *testing.T) {
 	t.Parallel()
-	fifo := filepath.Join(t.TempDir(), "go")
-	require.NoError(t, syscall.Mkfifo(fifo, 0o600))
+	fifo := testfifo.Held(t, filepath.Join(t.TempDir(), "go"))
 	codec := &stopCodec{denied: make(chan string, 4)}
-	c := startScriptWith(t, `echo ready; echo turn; read x < `+fifo+`; echo ask; read y`, clock.NewFake(time.Unix(0, 0)), codec)
+	c := startScriptWith(t, `echo ready; echo turn; read x < `+fifo.Path()+`; echo ask; read y`, clock.NewFake(time.Unix(0, 0)), codec)
 	for ev := range c.Events() {
 		if ev.Kind == harness.TurnStarted {
 			break
@@ -121,7 +119,7 @@ func TestARequestDuringAStopIsDenied(t *testing.T) {
 	stopped := make(chan error, 1)
 	go func() { stopped <- c.Stop(context.Background(), false) }()
 	assert.Equal(t, stopping, <-codec.denied, "the Stop's own denial, with nothing pending")
-	require.NoError(t, os.WriteFile(fifo, []byte("go\n"), 0o600))
+	require.NoError(t, fifo.WriteLine("go"))
 	assert.Equal(t, stopping, <-codec.denied, "the request after it")
 	require.NoError(t, <-stopped)
 }
