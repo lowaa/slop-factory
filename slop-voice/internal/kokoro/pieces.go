@@ -18,13 +18,14 @@ const (
 	// longest keeps a piece well within the model's 510 phonemes, and the
 	// wait for it shorter than the audio before it.
 	longest = 180
-	// least is the shortest first piece: a single short word sounds clipped.
+	// least is the shortest first piece, and the shortest end to cut off in the
+	// middle of a phrase: a single short word sounds clipped.
 	least = 10
 )
 
 // limits are how long the first pieces may be. The first decides how soon
 // something is heard, and each has to be made while the one before it plays.
-var limits = []int{40, 90}
+var limits = []int{20, 60}
 
 // strength is how good a place is to divide speech at.
 type strength int
@@ -121,5 +122,17 @@ func cut(rest []*word, nth int) int {
 			return best[s]
 		}
 	}
-	return max(best[gap], 1)
+	n := max(best[gap], 1)
+	taken, left := 0, 0
+	for i, w := range rest {
+		if i < n {
+			taken += w.size
+		} else {
+			left += w.size
+		}
+	}
+	if left < least && taken <= limit {
+		return len(rest)
+	}
+	return n
 }

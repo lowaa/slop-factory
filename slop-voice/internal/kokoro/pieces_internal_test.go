@@ -39,12 +39,15 @@ func TestDivide(t *testing.T) {
 	assert.Equal(t, []string{"first part,", "second part. third part"}, divided("first part , second part . third part"))
 	assert.Equal(t, []string{"no, not that,", "yes"}, divided("no , not that , yes"), "a first piece isn't too short")
 
+	assert.Equal(t, []string{"aaaaaaa bbbbbbb ccccccc"}, divided("aaaaaaa bbbbbbb ccccccc"), "a short word isn't left on its own")
+	assert.Equal(t, []string{"aaaaaaa bbbbbbb", "ccccccccc"}, divided("aaaaaaa bbbbbbb ccccccccc"))
+
 	pieces := divided(long)
 	sizes := make([]int, len(pieces))
 	for i, p := range pieces {
 		sizes[i] = len(strings.Fields(p))
 	}
-	assert.Equal(t, []int{4, 9, 18, 18, 11}, sizes, "soon at first, and then in longer pieces")
+	assert.Equal(t, []int{2, 6, 18, 18, 16}, sizes, "soon at first, and then in longer pieces")
 	assert.Equal(t, long, strings.Join(pieces, " "))
 
 	assert.Equal(t, []string{"start here now,", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbb.", "ccccccccccccccccccccccccccccccccc, dddddddddddddddddd"},
