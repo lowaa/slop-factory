@@ -85,3 +85,65 @@ func TestMalformedCredentialsNeverGrantUserAccess(t *testing.T) {
 		assert.Equal(t, http.StatusUnauthorized, rec.Code)
 	}
 }
+
+// acceptingResolver resolves every token to p, so a refusal can only come
+// from Authenticate itself.
+type acceptingResolver struct{ p ident.Principal }
+
+func (a acceptingResolver) AgentForTokenHash(context.Context, string) (ident.Principal, error) {
+	return a.p, nil
+}
+
+// A store that answers a token with the user, or with a principal that is
+// nobody, must not hand the caller the user's rights.
+func TestATokenThatResolvesToTheUserOrNobodyIsRefused(t *testing.T) {
+	t.Parallel()
+	for name, p := range map[string]ident.Principal{
+		"user":                   ident.UserPrincipal(),
+		"nobody":                 {},
+		"agent without a ticket": {Kind: ident.Agent, Agent: "a1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := Authenticate(acceptingResolver{p}, quiet, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+				t.Error("a token resolving to the user or nobody reached a route")
+			}))
+			req := httptest.NewRequest(http.MethodGet, "/x", nil)
+			req.Header.Set("Authorization", "Bearer tok")
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			assert.Equal(t, http.StatusUnauthorized, rec.Code)
+		})
+	}
+}
+
+// The header's shape is checked before the token is looked up: even a store
+// that would accept any token never sees a malformed or duplicated one.
+func TestAMalformedCredentialIsRefusedBeforeItIsLookedUp(t *testing.T) {
+	t.Parallel()
+	agent := ident.AgentPrincipal("a1", "t1")
+	refused := Authenticate(acceptingResolver{agent}, quiet, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("a malformed credential reached a route")
+	}))
+	for _, values := range [][]string{{"Bearer a", "Bearer b"}, {"Basic tok"}, {"Bearer "}, {"tok"}} {
+		req := httptest.NewRequest(http.MethodGet, "/x", nil)
+		req.Header["Authorization"] = values
+		rec := httptest.NewRecorder()
+		refused.ServeHTTP(rec, req)
+		assert.Equal(t, http.StatusUnauthorized, rec.Code, "%q", values)
+	}
+
+	for _, value := range []string{"Bearer tok", "bearer tok"} {
+		var got ident.Principal
+		h := Authenticate(acceptingResolver{agent}, quiet, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			got = PrincipalFrom(r.Context())
+			w.WriteHeader(http.StatusNoContent)
+		}))
+		req := httptest.NewRequest(http.MethodGet, "/x", nil)
+		req.Header.Set("Authorization", value)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		assert.Equal(t, http.StatusNoContent, rec.Code, value)
+		assert.Equal(t, agent, got, value)
+	}
+}

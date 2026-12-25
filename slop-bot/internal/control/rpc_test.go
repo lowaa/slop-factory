@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/encoding/protowire"
 
+	"github.com/lowaa/slop-factory/harness/testwait"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	pb "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/controltest/v1"
 	pbconnect "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/controltest/v1/controltestv1connect"
@@ -268,4 +269,107 @@ func TestAnUploadThatCantBeSentWholeIsAnError(t *testing.T) {
 		_, err := Call(context.Background(), c, api.ArtifactAddRoute, &api.Upload{Body: strings.NewReader("x")}, Query(q))
 		assert.ErrorIs(t, err, ErrBadRequest, "%v", q)
 	}
+}
+
+func TestEachChunkSendsOnlyWhatIsThereAndAllOfWhatWasPromised(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		body   string
+		size   int64
+		chunks int
+		want   error
+	}{
+		{"nothing, as promised", "", 0, 0, nil},
+		{"a body that fills whole chunks", strings.Repeat("x", 2*transferChunk), 2 * transferChunk, 2, nil},
+		{"a body of unknown size", "abc", -1, 1, nil},
+		{"more than promised", "abc", 0, 1, io.ErrUnexpectedEOF},
+		{"less than promised", "abc", 4, 1, io.ErrUnexpectedEOF},
+	} {
+		var chunks int
+		err := eachChunk(strings.NewReader(tc.body), tc.size, func(c []byte) error {
+			assert.NotEmpty(t, c, tc.name)
+			chunks++
+			return nil
+		})
+		assert.ErrorIs(t, err, tc.want, tc.name)
+		assert.Equal(t, tc.chunks, chunks, tc.name)
+	}
+}
+
+// What a file failed with is told from the end of its bytes, which isn't a
+// failure.
+func TestAnUploadBodyNotesOnlyItsFailures(t *testing.T) {
+	t.Parallel()
+	failed := errors.New("disk I/O error")
+	for _, tc := range []struct {
+		name string
+		from io.Reader
+		want error
+	}{
+		{"its end", strings.NewReader(""), nil},
+		{"a failure", iotest.ErrReader(failed), failed},
+	} {
+		b := &uploadBody{Reader: tc.from}
+		_, _ = b.Read(make([]byte, 1))
+		assert.Equal(t, tc.want, b.err, tc.name)
+	}
+}
+
+// What an upload says about itself reaches the handler, and what it leaves
+// out is not made up.
+func TestAnUploadsRepoAndSizeAreTheHandlersOnlyWhenGiven(t *testing.T) {
+	t.Parallel()
+	sock := filepath.Join(shortDir(t), "run", "s.sock")
+	l, err := Listen(sock, quiet)
+	require.NoError(t, err)
+	s := NewServer(&ServerOptions{Logger: quiet, Version: "v1"})
+	queries := make(chan url.Values, 1)
+	Handle(s, api.ArtifactAddRoute, func(r *Request, in *api.Upload) (*api.Artifact, error) {
+		queries <- r.URL.Query()
+		n, err := io.Copy(io.Discard, in.Body)
+		return &api.Artifact{Size: n}, err
+	})
+	s.Start(l, tokens{"tok": ident.AgentPrincipal("a1", "7")})
+	t.Cleanup(func() { _ = s.Stop(context.Background()) })
+	c := NewClient(sock, "tok", WithVersion("v1"))
+	for _, tc := range []struct {
+		name string
+		q    url.Values
+	}{
+		{"just a title", url.Values{"title": {"t"}}},
+		{"a repo", url.Values{"title": {"t"}, "repo": {"r"}}},
+		{"a size of nothing", url.Values{"title": {"t"}, "size": {"0"}}},
+		{"both", url.Values{"title": {"t"}, "repo": {"r"}, "size": {"2"}}},
+	} {
+		_, err := Call(testwait.Context(t, "an upload"), c, api.ArtifactAddRoute, &api.Upload{Body: strings.NewReader("ab")}, Query(tc.q))
+		require.NoError(t, err, tc.name)
+		got, _ := testwait.Recv(t, "the upload's query", queries)
+		assert.Equal(t, tc.q, got, tc.name)
+	}
+}
+
+// A stream whose handler fails before it has begun is answered with that
+// failure; one that finishes without a word is a stream that ended.
+func TestAStreamsFirstAnswerIsItsHandlersFailureOrItsEnd(t *testing.T) {
+	t.Parallel()
+	sock := filepath.Join(shortDir(t), "run", "s.sock")
+	l, err := Listen(sock, quiet)
+	require.NoError(t, err)
+	s := NewServer(&ServerOptions{Logger: quiet, Version: "v1", Errors: testErrors})
+	HandleStream(s, countRoute, func(*Request, *api.None, *Stream[echo]) error { return nil })
+	HandleStream(s, myCountRoute, func(*Request, *api.None, *Stream[echo]) error { return errLocked })
+	s.Start(l, tokens{})
+	t.Cleanup(func() { _ = s.Stop(context.Background()) })
+	c := NewClient(sock, "", WithVersion("v1"), WithErrors(testErrors))
+
+	ctx := testwait.Context(t, "the streams' first answers")
+	empty, err := OpenStream(ctx, c, countRoute, nil)
+	require.NoError(t, err)
+	defer func() { _ = empty.Close() }()
+	_, err = empty.Next()
+	assert.ErrorIs(t, err, io.EOF)
+
+	_, err = OpenStream(ctx, c, myCountRoute, nil)
+	assert.ErrorIs(t, err, errLocked)
 }

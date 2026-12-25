@@ -181,6 +181,8 @@ func TestGuardHoldsAPullRequestMergeToItsTicketsOwn(t *testing.T) {
 		{name: "by REST, in the clone's repo", ticket: auto, command: "gh api -X PUT repos/{owner}/{repo}/pulls/3/merge"},
 		{name: "by curl", ticket: auto, command: "curl -X PUT https://api.github.com/repos/o/app/pulls/3/merge"},
 		{name: "on the go-ahead that named it", ticket: open, grants: named, command: "gh pr merge 3"},
+		{name: "on a go-ahead that spelt it otherwise", ticket: open,
+			grants: &fakeGrants{grant: &state.MergeGrant{Named: true, PRs: []string{"https://github.com/O/App/pull/3/"}}}, command: "gh pr merge 3"},
 
 		{name: "another PR", ticket: auto, command: "gh pr merge 9", reason: "a pull request slop-bot doesn't link to ticket 7"},
 		{name: "another repo's PR of the number", ticket: auto, command: "gh pr merge -R o/lib 3", reason: "a pull request slop-bot doesn't link"},
@@ -218,7 +220,7 @@ func TestGuardHoldsAPullRequestMergeToItsTicketsOwn(t *testing.T) {
 		{name: "no links to read", ticket: auto, links: mergeguard.Links(nil), command: "gh pr merge 3", reason: "can't read ticket 7's pull requests"},
 		{name: "a go-ahead for another PR: the link changed", ticket: open,
 			grants:  &fakeGrants{grant: &state.MergeGrant{Named: true, PRs: []string{"https://github.com/o/app/pull/2"}}},
-			command: "gh pr merge 3", reason: "the user's go-ahead for ticket 7 isn't for " + ownPR},
+			command: "gh pr merge 3", reason: "the user's go-ahead for ticket 7 isn't for " + ownPR + " (it was for https://github.com/o/app/pull/2)"},
 		{name: "a go-ahead for another repo's PR of the number", ticket: open,
 			grants:  &fakeGrants{grant: &state.MergeGrant{Named: true, PRs: []string{"https://github.com/o/lib/pull/3"}}},
 			command: "gh pr merge 3", reason: "the user's go-ahead for ticket 7 isn't for " + ownPR},
