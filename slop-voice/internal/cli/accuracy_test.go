@@ -60,7 +60,22 @@ func realTranscriber() string {
 	if os.Getenv("SLOP_VOICE_ACCURACY_DEVICE") == "cpu" {
 		model, device = "whisper-small-en", "cpu"
 	}
+	if m := os.Getenv("SLOP_VOICE_ACCURACY_MODEL"); m != "" {
+		model = m
+	}
 	return fmt.Sprintf("{adapter: whisper.cpp, model: %s, device: %s}", model, device)
+}
+
+// candidates are the models of accuracy/candidates.yaml, which
+// SLOP_VOICE_ACCURACY_MODEL may name besides the built-in ones.
+func candidates(t *testing.T) string {
+	t.Helper()
+	if os.Getenv("SLOP_VOICE_ACCURACY_MODEL") == "" {
+		return ""
+	}
+	raw, err := os.ReadFile("../../accuracy/candidates.yaml")
+	require.NoError(t, err)
+	return string(raw)
 }
 
 // noTranscriber is for what no transcript is needed for.
@@ -96,7 +111,8 @@ transcription: {a: %s}
 speech_detection: {a: {adapter: silero, model: silero-vad, pause: %s}}
 turn_detection: {a: {adapter: smart-turn, model: smart-turn}}
 %s
-`, speaks, transcriber, pause, voice)), &config.Source{Adapters: registry.Infos(), Catalogue: catalogue})
+%s
+`, speaks, transcriber, pause, voice, candidates(t))), &config.Source{Adapters: registry.Infos(), Catalogue: catalogue})
 	require.NoError(t, err)
 	r := &real{clips: map[string][]*clip{}, logs: &strings.Builder{}}
 	r.log = slog.New(slog.NewTextHandler(r.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))

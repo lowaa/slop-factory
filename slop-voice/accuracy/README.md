@@ -16,6 +16,20 @@ node --experimental-strip-types accuracy/distance.ts /tmp/clips
 `SLOP_VOICE_ACCURACY_DEVICE=cpu` scores `listen-cpu`. Run it before changing an
 engine's version, a model or a threshold's default.
 
+`score.py` splits the words wrong into names of people, places, organisations,
+brands and works, terms (foreign or specialist words, which a reader may not
+know either) and the rest, by the words `names.json` tags in each sentence.
+`--errors` lists each sentence with a word wrong, and what was heard.
+`uv run --script accuracy/test_score.py` tests it.
+
+To compare another model, `candidates.yaml` has a few, which
+`SLOP_VOICE_ACCURACY_MODEL` names:
+
+```sh
+slop-voice --config accuracy/candidates.yaml model install whisper-large-v3
+SLOP_VOICE_ACCURACY=/tmp/clips SLOP_VOICE_ACCURACY_MODEL=whisper-large-v3 go test ./internal/cli -run AccuracyOfWords -v -count=1
+```
+
 | Test | Hears | Asks |
 | --- | --- | --- |
 | words | 335 sentences read by Australians, in quiet and with four others talking 10 dB below | under 5% of words wrong in quiet, under 15% in noise |
