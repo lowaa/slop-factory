@@ -363,12 +363,13 @@ func TestATicketBlockedAsItStartsWaitsForItsBlocker(t *testing.T) {
 	ctx := f.ctx()
 	user := ident.UserPrincipal()
 	held, late := f.unassigned("held"), f.unassigned("late")
-	// Filed blocked, so no pass can take it before its row is in.
+	// Filed with its row, as slop-bot files one: a blocked preparing ticket
+	// without a row is a classic one, which a pass may claim to refine.
 	tk, err := f.tickets.Create(ctx, user, &tickets.NewTicket{
 		Title: "t", Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusPreparing, BlockedOn: []ident.TicketID{held.ID},
+		Workflow: &tickets.Workflow{Stage: tickets.StageDevReady, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask}},
 	})
 	require.NoError(t, err)
-	f.importWorkflow(ctx, &tickets.Workflow{Ticket: tk.ID, Stage: tickets.StageDevReady, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask}})
 	var once sync.Once
 	f.wts.mu.Lock()
 	f.wts.beforeCreate = func(context.Context) error {
@@ -408,9 +409,10 @@ func TestABlockedEpicWaitsForItsBlockerThenStartsOnce(t *testing.T) {
 	blocker := f.unassigned("blocker")
 	epic, err := f.tickets.Create(ctx, user, &tickets.NewTicket{
 		Title: "epic", Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusPreparing, BlockedOn: []ident.TicketID{blocker.ID},
+		// With its row, as slop-bot files one, so no pass sees it rowless.
+		Workflow: &tickets.Workflow{Stage: tickets.StageLeadIntake, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic}},
 	})
 	require.NoError(t, err)
-	f.importWorkflow(ctx, &tickets.Workflow{Ticket: epic.ID, Stage: tickets.StageLeadIntake, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic}})
 	for range 3 {
 		f.pass()
 		f.mgr.WaitStarts()
