@@ -59,7 +59,7 @@ func (f *fixture) host() *agents.HostReport {
 // has started an agent, or a turn, since the event log's cursor.
 func (f *fixture) quiet() {
 	f.t.Helper()
-	require.NoError(f.t, f.mgr.SchedulerPass(f.ctx()))
+	f.pass()
 	f.mgr.WaitStarts()
 	evs, err := f.state.Events.ReadAfter(f.ctx(), f.cursor, 10000)
 	require.NoError(f.t, err)
@@ -107,7 +107,7 @@ func TestACordonedHostStartsTheNextAgentOfAMovedTicket(t *testing.T) {
 
 func TestADrainWaitsForTheTurnThenHoldsEverythingForTheUncordon(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneSlot)
+	f := newSteppedFixture(t, oneSlot)
 	s, a := f.working("mid-turn")
 	f.clock.Advance(time.Minute)
 	r := f.drain(0)
@@ -124,7 +124,13 @@ func TestADrainWaitsForTheTurnThenHoldsEverythingForTheUncordon(t *testing.T) {
 
 	// The turn ends without a reason, which nudges an agent in service.
 	f.do(s, fake.Command{Cmd: fake.CmdTurnEnd})
-	f.awaitExcept(hostDrained, nil, ofType("", agents.EventDelivered, agents.EventSpawned))
+	none := ofType("", agents.EventDelivered, agents.EventSpawned)
+	f.awaitExcept(agents.EventState, func(e *state.Event) bool { return e.Agent == a.ID && toState(state.StateIdle)(e) }, none)
+	f.pass() // parks it
+	f.awaitExcept(agents.EventParked, of(a.ID), none)
+	f.startsOver()
+	f.pass() // finds nothing left to wait for
+	f.awaitExcept(hostDrained, nil, none)
 	assert.True(t, f.mgr.IsParked(a.ID))
 	r = f.host()
 	assert.True(t, r.Drained())
@@ -136,6 +142,7 @@ func TestADrainWaitsForTheTurnThenHoldsEverythingForTheUncordon(t *testing.T) {
 	assert.Equal(t, 2, f.pending(a.ID))
 
 	f.uncordon()
+	f.pass()
 	f.awaitExcept(agents.EventResumed, of(a.ID), ofType("", agents.EventSpawned))
 	resumed := f.session()
 	assert.Equal(t, s.ID, resumed.ID, "the same conversation")
@@ -143,7 +150,10 @@ func TestADrainWaitsForTheTurnThenHoldsEverythingForTheUncordon(t *testing.T) {
 	assert.Contains(t, got, "use CSV")
 	assert.Contains(t, got, "and quote the fields")
 	// The one slot went to the paused agent before the new ticket.
+	f.startsOver()
 	f.turn(resumed, func() { f.ask(ident.AgentPrincipal(a.ID, a.Ticket)) })
+	f.await(agents.EventState, func(e *state.Event) bool { return e.Agent == a.ID && toState(state.StateWaitingUser)(e) })
+	f.pass()
 	f.await(agents.EventSpawned, nil)
 }
 
@@ -151,7 +161,7 @@ func TestADrainWaitsForTheTurnThenHoldsEverythingForTheUncordon(t *testing.T) {
 // nothing until the host is back.
 func TestAnAgentPausedAtATurnsEndIsNudgedAfterTheUncordon(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneSlot)
+	f := freeRunning(t, oneSlot)
 	s, _ := f.working("t")
 	f.drain(0)
 	f.do(s, fake.Command{Cmd: fake.CmdTurnEnd})
@@ -197,7 +207,7 @@ func TestAPlanLimitsResetStartsNothingOnADrainedHost(t *testing.T) {
 
 func TestADrainsTimeoutCutsTheTurnShortAndTheUncordonPicksItUp(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneSlot)
+	f := freeRunning(t, oneSlot)
 	s, a := f.working("t")
 	r := f.drain(10 * time.Minute)
 	assert.Equal(t, t0.Add(10*time.Minute), r.Deadline)
@@ -342,7 +352,7 @@ func TestADrainingHostRestartedPausesTheAgentWhoseSessionIsGone(t *testing.T) {
 // rather than recovered.
 func TestAnAgentThatCrashesDuringADrainIsPausedNotRestarted(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneSlot)
+	f := freeRunning(t, oneSlot)
 	s, a := f.working("t")
 	f.drain(0)
 	f.do(s, fake.Command{Cmd: fake.CmdExit, Code: 3})
@@ -358,7 +368,7 @@ func TestAnAgentThatCrashesDuringADrainIsPausedNotRestarted(t *testing.T) {
 // paused once its first turn ends.
 func TestADrainWaitsForAnAgentThatIsStarting(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneSlot)
+	f := freeRunning(t, oneSlot)
 	entered, release := make(chan struct{}), make(chan struct{})
 	f.hooks.set(func(h *harnessHooks) {
 		h.start = func(context.Context, *harness.Workspace, *harness.ConversationRef) error {
@@ -494,7 +504,7 @@ func TestADrainThatCantBeRecordedIsRefused(t *testing.T) {
 // start.
 func TestAPassUnderWayStartsNothingOnceTheHostIsOutOfService(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneSlot)
+	f := freeRunning(t, oneSlot)
 	_, a := f.waitingAgent("t", nil)
 	next := f.unassigned("next")
 	f.cordon()

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/hosts"
@@ -21,11 +22,31 @@ import (
 // waiting agents their slots, starts agents for eligible tickets, and keeps
 // tickets' statuses in step with their agents.
 func (m *Manager) schedule() {
-	ctx := m.base
-	feed := m.opts.Tickets.Events()
 	reconcile := m.opts.Clock.NewTicker(ReconcileEvery)
 	defer reconcile.Stop()
-	syncs := &syncState{pending: map[ident.TicketID]bool{}, failed: map[ident.TicketID]bool{}}
+	l := &schedulerLoop{
+		m: m, feed: m.opts.Tickets.Events(), reconcile: reconcile,
+		syncs: &syncState{pending: map[ident.TicketID]bool{}, failed: map[ident.TicketID]bool{}},
+	}
+	if m.runLoop != nil {
+		m.runLoop(l)
+		return
+	}
+	l.run()
+}
+
+// schedulerLoop is what the scheduler goroutine waits on, and what it does
+// about each before the evaluation that ends a pass.
+type schedulerLoop struct {
+	m         *Manager
+	feed      <-chan tickets.TicketEvent
+	reconcile clock.Ticker
+	syncs     *syncState
+}
+
+// run makes a pass for whatever comes, as it comes.
+func (l *schedulerLoop) run() {
+	m, ctx := l.m, l.m.base
 	for {
 		select {
 		case <-m.stop:
@@ -33,30 +54,42 @@ func (m *Manager) schedule() {
 		case <-m.kick:
 		case <-m.wake:
 			m.wake = nil
-		case <-syncs.retry:
-			syncs.retry = nil
-			syncs.due()
-			m.syncPending(ctx, syncs)
-		case <-reconcile.C():
-			m.reconcile(ctx, syncs)
-		case ev, ok := <-feed:
+		case <-l.syncs.retry:
+			l.retrySyncs(ctx)
+		case <-l.reconcile.C():
+			m.reconcile(ctx, l.syncs)
+		case ev, ok := <-l.feed:
 			if !ok {
-				feed = nil
+				l.feed = nil
 				continue
 			}
-			m.recordTicketEvent(ctx, ev)
-			syncs.add(ev)
-			// Whatever else the feed has ready joins this pass: a burst of
-			// events about a few tickets is one sync each and one
-			// evaluation, not one per event, which over a remote system
-			// would be a round trip each.
-			if !syncs.drain(feed, func(ev tickets.TicketEvent) { m.recordTicketEvent(ctx, ev) }) {
-				feed = nil
-			}
-			m.syncPending(ctx, syncs)
+			l.fed(ctx, ev)
 		}
 		m.evaluate(ctx)
 	}
+}
+
+func (l *schedulerLoop) retrySyncs(ctx context.Context) {
+	l.syncs.retry = nil
+	l.syncs.due()
+	l.m.syncPending(ctx, l.syncs)
+}
+
+// take records a ticket event and notes its ticket for the pass's sync.
+func (l *schedulerLoop) take(ctx context.Context, ev tickets.TicketEvent) {
+	l.m.recordTicketEvent(ctx, ev)
+	l.syncs.add(ev)
+}
+
+// fed syncs ev's ticket, with whatever else the feed has ready: a burst of
+// events about a few tickets is one sync each and one evaluation, not one
+// per event, which over a remote system would be a round trip each.
+func (l *schedulerLoop) fed(ctx context.Context, ev tickets.TicketEvent) {
+	l.take(ctx, ev)
+	if !l.syncs.drain(l.feed, func(ev tickets.TicketEvent) { l.m.recordTicketEvent(ctx, ev) }) {
+		l.feed = nil
+	}
+	l.m.syncPending(ctx, l.syncs)
 }
 
 // feedDrainMax bounds one pass's drain, so a feed that never runs dry

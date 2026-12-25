@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -41,8 +42,9 @@ func (f *fixture) noAgentTicket() *tickets.Ticket {
 	tk := f.file("t", func(nt *tickets.NewTicket) { nt.Assignee = "" })
 	// The scheduler records a ticket event, syncs its ticket and evaluates
 	// in one pass: the event recorded, the next pass to end follows them.
+	f.passIfStepped()
 	f.await(string(api.EventTicketCreated), func(e *state.Event) bool { return e.Ticket == tk.ID })
-	require.NoError(f.t, f.mgr.SchedulerPass(f.ctx()))
+	f.pass()
 	return tk
 }
 
@@ -298,7 +300,14 @@ func TestASyncThatCantReadItsTicketLeavesTheAgentAlone(t *testing.T) {
 
 func TestRecoveringAnAgentThatIsGoneOrEndedDoesNothing(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, "")
+	f := newSteppedFixture(t, "")
+	var starts atomic.Int32
+	f.hooks.set(func(h *harnessHooks) {
+		h.start = func(context.Context, *harness.Workspace, *harness.ConversationRef) error {
+			starts.Add(1)
+			return nil
+		}
+	})
 	tk := f.usersBlockedTicket()
 	f.mgr.Recover(f.ctx(), "no-such-agent")
 
@@ -310,6 +319,9 @@ func TestRecoveringAnAgentThatIsGoneOrEndedDoesNothing(t *testing.T) {
 	got, err := f.state.Agents.Get(f.ctx(), a.ID)
 	require.NoError(t, err)
 	assert.Zero(t, got.Recoveries, "no resume was counted")
+	assert.Zero(t, starts.Load(), "no harness was started")
+	assert.Equal(t, state.StateDone, got.State)
+	assert.False(t, f.mgr.Handled(f.ctx(), a.ID), "no machine was restored for it")
 	assert.Empty(t, f.logs.String(), "nothing was tried, so nothing failed")
 }
 
@@ -320,7 +332,7 @@ func TestAnAgentThatCantBeResumedIsGivenUpOnUnlessTheDaemonIsStopping(t *testing
 	}
 	t.Run("running", func(t *testing.T) {
 		t.Parallel()
-		f := newFixture(t, "")
+		f := newSteppedFixture(t, "")
 		f.hooks.set(func(h *harnessHooks) { h.start = cantStart })
 		tk := f.usersBlockedTicket()
 		a := f.deadAgent(tk)
@@ -334,7 +346,7 @@ func TestAnAgentThatCantBeResumedIsGivenUpOnUnlessTheDaemonIsStopping(t *testing
 	})
 	t.Run("stopping", func(t *testing.T) {
 		t.Parallel()
-		f := newFixture(t, "")
+		f := newSteppedFixture(t, "")
 		f.hooks.set(func(h *harnessHooks) { h.start = cantStart })
 		tk := f.usersBlockedTicket()
 		a := f.deadAgent(tk)
@@ -354,7 +366,7 @@ func TestAnAgentThatCantBeResumedIsGivenUpOnUnlessTheDaemonIsStopping(t *testing
 // and how to start one.
 func TestAnAgentGivenUpOnAnInProgressTicketTellsTheUser(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, "")
+	f := newSteppedFixture(t, "")
 	f.hooks.set(func(h *harnessHooks) {
 		h.start = func(context.Context, *harness.Workspace, *harness.ConversationRef) error {
 			return errors.New("no such harness")
@@ -363,8 +375,7 @@ func TestAnAgentGivenUpOnAnInProgressTicketTellsTheUser(t *testing.T) {
 	tk := f.noAgentTicket()
 	f.setStatus(tk.ID, tickets.StatusOpen)
 	f.setStatus(tk.ID, tickets.StatusInProgress)
-	// The user's, so its agent isn't stopped, given after the move, so the
-	// scheduler doesn't start one of its own for it.
+	// The user's, so its recovery isn't refused.
 	f.assign(tk.ID, "ada")
 	a := f.deadAgent(tk)
 

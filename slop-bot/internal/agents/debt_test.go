@@ -120,7 +120,7 @@ func TestTheFeedClosesTheDebtOfATicketMarkedDoneByHand(t *testing.T) {
 // the scheduler tries it again rather than leave them waiting on it.
 func TestAnEndedTicketsDebtThatCantBeSettledFailsTheSync(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, "")
+	f := newSteppedFixture(t, "")
 	tk := f.file("pay it down", unassigned)
 	ids := f.debtPaidBy(tk.ID, "the retry helper is duplicated")
 	f.setStatus(tk.ID, tickets.StatusCancelled)

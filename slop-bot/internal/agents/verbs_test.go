@@ -26,6 +26,7 @@ func (f *fixture) startedAgent(title string, mut func(*tickets.NewTicket)) (*fak
 			mut(nt)
 		}
 	})
+	f.passIfStepped()
 	s := f.session()
 	a := f.kickedOff(s, tk.ID)
 	return s, tk, ident.AgentPrincipal(a.ID, tk.ID)

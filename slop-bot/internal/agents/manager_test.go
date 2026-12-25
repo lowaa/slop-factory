@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -478,6 +479,10 @@ type racingTickets struct {
 	eventsOnce sync.Once
 	events     chan tickets.TicketEvent
 	done       <-chan struct{}
+	// handedOn is the cursor of the last event the manager took, or that
+	// was dropped; moved is closed, and made again, as it moves.
+	handedOn tickets.Cursor
+	moved    chan struct{}
 }
 
 var errBackendAway = errors.New("racing: the ticketing backend is away")
@@ -550,18 +555,49 @@ func (r *racingTickets) Events() <-chan tickets.TicketEvent {
 					ev.Kind = kind
 				}
 				r.mu.Unlock()
-				if lost {
-					continue
+				if !lost {
+					select {
+					case r.events <- ev:
+					case <-r.done:
+						return
+					}
 				}
-				select {
-				case r.events <- ev:
-				case <-r.done:
-					return
-				}
+				r.handOn(ev.Cursor)
 			}
 		}()
 	})
 	return r.events
+}
+
+func (r *racingTickets) handOn(to tickets.Cursor) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.handedOn = to
+	if r.moved != nil {
+		close(r.moved)
+	}
+	r.moved = make(chan struct{})
+}
+
+// waitHandedOn waits until the manager has been given every event up to
+// the feed's seq.
+func (r *racingTickets) waitHandedOn(ctx context.Context, seq int64) error {
+	for {
+		r.mu.Lock()
+		if r.moved == nil {
+			r.moved = make(chan struct{})
+		}
+		at, moved := r.handedOn, r.moved
+		r.mu.Unlock()
+		if got, _ := strconv.ParseInt(string(at), 10, 64); got >= seq {
+			return nil
+		}
+		select {
+		case <-moved:
+		case <-ctx.Done():
+			return fmt.Errorf("the feed handed on %q, not yet %d: %w", at, seq, ctx.Err())
+		}
+	}
 }
 
 // refuseClaims makes every claim from now on fail with err, as when another
@@ -581,6 +617,14 @@ func (r *racingTickets) countLists(before func()) *atomic.Int32 {
 	defer r.mu.Unlock()
 	r.lists, r.listing = &atomic.Int32{}, before
 	return r.lists
+}
+
+// afterLists runs do with each ticket listing's result from now on, before
+// the lister has it; nil ends it.
+func (r *racingTickets) afterLists(do func([]*tickets.Ticket)) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.listed = do
 }
 
 func (r *racingTickets) List(ctx context.Context, q *tickets.Query) (*tickets.TicketPage, error) {
@@ -898,6 +942,32 @@ type fixture struct {
 	creds agents.Credentials
 	// self is this test binary, the fake's TUI for a hand-over.
 	self string
+	// stepped fixtures' schedulers make a pass only when the test asks
+	// (newSteppedFixture); step asks the running manager's for one.
+	stepped bool
+	step    func(context.Context) error
+	// ticketsDB is a stepped fixture's own way to the ticket database.
+	ticketsDB *sqlitex.DB
+}
+
+// newSteppedFixture is newFixture with a scheduler that makes a pass only
+// when the test calls pass: for a test of what one pass does, or one a pass
+// at the wrong moment would break. What only a scheduler running by itself
+// can show is freeRunning's.
+func newSteppedFixture(t *testing.T, cfgYAML string) *fixture {
+	t.Helper()
+	return newFixtureOf(t, &fixtureSpec{config: cfgYAML, creds: control.AgentTokens{}, stepped: true})
+}
+
+// fixtureSpec is what a fixture is made with.
+type fixtureSpec struct {
+	config string
+	// names are the harnesses the fake runs as (claude-code when nil).
+	names []string
+	creds agents.Credentials
+	// extraRepos are appended to the app repo's entry in the config.
+	extraRepos string
+	stepped    bool
 }
 
 func newFixture(t *testing.T, cfgYAML string) *fixture {
@@ -922,12 +992,17 @@ func newFixtureWith(t *testing.T, cfgYAML string, names []string, creds agents.C
 // repo's entry in the config.
 func newFixtureWithRepos(t *testing.T, cfgYAML string, names []string, creds agents.Credentials, extraRepos string) *fixture {
 	t.Helper()
+	return newFixtureOf(t, &fixtureSpec{config: cfgYAML, names: names, creds: creds, extraRepos: extraRepos})
+}
+
+func newFixtureOf(t *testing.T, spec *fixtureSpec) *fixture {
+	t.Helper()
 	dir := t.TempDir()
 	ctx := context.Background()
 	quiet := slog.New(slog.DiscardHandler)
 	ctl, err := fake.NewController()
 	require.NoError(t, err)
-	cfg, err := config.Parse([]byte(cfgYAML+"\nrepos: [{name: app, path: "+filepath.Join(dir, "repo")+"}"+extraRepos+"]\n"), dir, dir)
+	cfg, err := config.Parse([]byte(spec.config+"\nrepos: [{name: app, path: "+filepath.Join(dir, "repo")+"}"+spec.extraRepos+"]\n"), dir, dir)
 	require.NoError(t, err)
 	p := pathstest.Linux(t, dir, "/tmp")
 	clk := clock.NewFake(t0)
@@ -950,9 +1025,14 @@ func newFixtureWithRepos(t *testing.T, cfgYAML string, names []string, creds age
 		Dir: p.TranscriptsDir(), Index: st.Transcripts, Retain: cfg.Retention.Transcripts.D(), Clock: clk,
 	})
 	require.NoError(t, err)
-	f := &fixture{t: t, self: self, creds: creds, ctl: ctl, state: st, stateDB: stateDB, logs: &logBuffer{}, tickets: ts, racing: &racingTickets{TicketingSystem: ts, done: t.Context().Done()}, clock: clk, cfg: cfg, paths: p,
-		wts: &recordingWorktrees{dir: filepath.Join(dir, "ws")}, hooks: &harnessHooks{}, archive: archive, transcripts: filepath.Join(dir, "fake-transcripts"), names: names}
+	f := &fixture{t: t, self: self, creds: spec.creds, stepped: spec.stepped, ctl: ctl, state: st, stateDB: stateDB, logs: &logBuffer{}, tickets: ts, racing: &racingTickets{TicketingSystem: ts, done: t.Context().Done()}, clock: clk, cfg: cfg, paths: p,
+		wts: &recordingWorktrees{dir: filepath.Join(dir, "ws")}, hooks: &harnessHooks{}, archive: archive, transcripts: filepath.Join(dir, "fake-transcripts"), names: spec.names}
 	require.NoError(t, os.MkdirAll(f.transcripts, 0o700))
+	if f.stepped {
+		f.ticketsDB, err = sqlitex.Open(ctx, &sqlitex.Options{Path: filepath.Join(dir, "tickets.db"), Migrations: local.Migrations(), Logger: quiet})
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = f.ticketsDB.Close() })
+	}
 	f.limits, err = liveconfig.Load(ctx, &liveconfig.Options{
 		Config: cfg, Concurrency: st.Concurrency, Defaults: st.Settings, Events: st.Events, Logger: quiet,
 	})
@@ -1016,6 +1096,9 @@ func (f *fixture) fakeHarness() *fake.Harness {
 func (f *fixture) newManager(h agents.Harnesses) *agents.Manager {
 	m, err := agents.New(f.options(h))
 	require.NoError(f.t, err)
+	if f.stepped {
+		f.step = m.StepScheduler()
+	}
 	return m
 }
 
@@ -1030,6 +1113,57 @@ func (f *fixture) options(h agents.Harnesses) *agents.Options {
 		f.tune(o)
 	}
 	return o
+}
+
+// pass has the scheduler make a pass, and waits for its end. Stepped, it is
+// the one pass, and sees every ticket change made before the call.
+func (f *fixture) pass() {
+	f.t.Helper()
+	require.NoError(f.t, f.schedulerPass(f.ctx()))
+}
+
+// schedulerPass is pass for a caller not on the test's goroutine.
+func (f *fixture) schedulerPass(ctx context.Context) error {
+	if !f.stepped {
+		return f.mgr.SchedulerPass(ctx)
+	}
+	var end int64
+	if err := f.ticketsDB.Reader().NewRaw("SELECT coalesce(max(seq), 0) FROM sqlite_sequence WHERE name='events'").Scan(ctx, &end); err != nil {
+		return err
+	}
+	if err := f.racing.waitHandedOn(ctx, end); err != nil {
+		return err
+	}
+	return f.step(ctx)
+}
+
+// passIfStepped makes the pass a scheduler running by itself makes for what
+// the test just did.
+func (f *fixture) passIfStepped() {
+	f.t.Helper()
+	if f.stepped {
+		f.pass()
+	}
+}
+
+// startsOver waits until every start has ended and asked for the pass it
+// leaves to make, so a stepped scheduler's next pass is that one too: a pass
+// gives no spare slot to background work while another is asked for.
+func (f *fixture) startsOver() {
+	f.t.Helper()
+	select {
+	case <-f.mgr.StartsSettled():
+	case <-f.ctx().Done():
+		require.FailNow(f.t, "a start never settled")
+	}
+}
+
+// turnBegun has a's harness begin a turn, and waits until the agent is in it
+// and so holds its slot.
+func (f *fixture) turnBegun(s *fake.Session, a ident.Principal) {
+	f.t.Helper()
+	f.do(s, fake.Command{Cmd: fake.CmdTurnStart})
+	f.await(agents.EventState, func(e *state.Event) bool { return e.Agent == a.Agent && toState(state.StateRefining)(e) })
 }
 
 // ctx bounds a step.
@@ -1207,7 +1341,7 @@ func (f *fixture) passBefore(ctx context.Context, id ident.AgentID) {
 		return
 	}
 	assert.NoError(f.t, f.mgr.Sync(ctx, tk.ID))
-	assert.NoError(f.t, f.mgr.SchedulerPass(ctx))
+	assert.NoError(f.t, f.schedulerPass(ctx))
 	if tk.AssigneeID == "ada" {
 		return
 	}

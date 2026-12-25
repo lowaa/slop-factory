@@ -194,7 +194,7 @@ func TestAClaimLostToAnotherMachineIsNotTriedAgain(t *testing.T) {
 // once per change.
 func TestABurstOfKicksIsOnePass(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, "")
+	f := freeRunning(t, "")
 	entered, release := make(chan struct{}, 2), make(chan struct{})
 	f.racing.countLists(func() {
 		entered <- struct{}{}

@@ -32,13 +32,6 @@ func (f *fixture) cutOff(s *fake.Session, a ident.Principal, start bool) *state.
 	return rec
 }
 
-// pass has the scheduler itself look again, and waits for it: the test's own
-// pass would race it for the wake timer.
-func (f *fixture) pass() {
-	f.t.Helper()
-	require.NoError(f.t, f.mgr.SchedulerPass(f.ctx()))
-}
-
 // advanceTo moves the clock to at, once the scheduler has set its timers.
 func (f *fixture) advanceTo(at time.Time) {
 	f.t.Helper()
@@ -246,7 +239,7 @@ func TestALongOutageIsToldOnceForTheHost(t *testing.T) {
 // taken for one gone quiet.
 func TestAReconnectingHarnessIsNotStalled(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, "agents: {stall_after: 10m}\n")
+	f := newSteppedFixture(t, "agents: {stall_after: 10m}\n")
 	s, _, a := f.startedAgent("codex-like", nil)
 	f.do(s, fake.Command{Cmd: fake.CmdTurnStart})
 	reconnecting := func(e *state.Event) bool { return e.Agent == a.Agent }
