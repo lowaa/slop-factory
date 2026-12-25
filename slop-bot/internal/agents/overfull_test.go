@@ -8,8 +8,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/harness"
 	"github.com/lowaa/slop-factory/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 )
@@ -62,6 +64,8 @@ func TestAPoolOverItsLimitIsToldOnce(t *testing.T) {
 	// A turn of its own (one that shows itself, so it isn't dropped).
 	f.do(s1, fake.Command{Cmd: fake.CmdTurnStart}, fake.Command{Cmd: fake.CmdText, Text: "and another thing"})
 	f.await(agents.EventState, func(e *state.Event) bool { return e.Agent == a1.Agent && reason(e) == "turn started" })
+	// The text too, before the clock moves: a turn with none is dropped.
+	f.await(string(api.HarnessEvent(string(harness.Text))), of(a1.Agent))
 	require.True(t, f.mgr.Handled(f.ctx(), a1.Agent))
 	f.pass()
 	f.advanceTo(f.clock.Now().Add(agents.OverfullNoticeAfter))
