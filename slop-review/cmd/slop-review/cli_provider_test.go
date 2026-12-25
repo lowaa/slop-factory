@@ -15,7 +15,7 @@ import (
 )
 
 // fakeClaudeCLI is a claude that is logged in (or not) and answers every
-// run with result.
+// run with result, exiting 1 on an error result as the real one does.
 func fakeClaudeCLI(t *testing.T, loggedIn bool, result string) *providers.Factory {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "claude")
@@ -23,7 +23,11 @@ func fakeClaudeCLI(t *testing.T, loggedIn bool, result string) *providers.Factor
 	if loggedIn {
 		status = `{"loggedIn":true}`
 	}
-	script := "#!/bin/sh\n[ \"$1 $2\" = \"auth status\" ] && { printf '%s' '" + status + "'; exit 0; }\ncat >/dev/null\nprintf '%s' '" + result + "'\n"
+	exit := "0"
+	if strings.Contains(result, `"is_error":true`) {
+		exit = "1"
+	}
+	script := "#!/bin/sh\n[ \"$1 $2\" = \"auth status\" ] && { printf '%s' '" + status + "'; exit 0; }\ncat >/dev/null\nprintf '%s' '" + result + "'\nexit " + exit + "\n"
 	require.NoError(t, os.WriteFile(path, []byte(script), 0o755))
 	// A fake claude runs no sandbox, so needs none of its tools (CI's image
 	// has neither bubblewrap nor socat).

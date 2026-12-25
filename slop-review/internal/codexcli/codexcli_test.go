@@ -40,6 +40,8 @@ cp "$schema" "$FAKE_CODEX_DIR/schema"
 printf 'OpenAI Codex v0.154.0\n--------\nworkdir: /x\nmodel: gpt-test\nreasoning effort: high\n'
 case "$FAKE_CODEX_MODE" in
   fail) echo "boom: something broke"; exit 3 ;;
+  transcript) cat "$FAKE_CODEX_DIR/transcript"; exit 1 ;;
+  killed) cat "$FAKE_CODEX_DIR/transcript"; kill -9 $$ ;;
   nofile) exit 0 ;;
   block) exec sleep 1000 ;;
   orphan) sleep 1000 & echo $! > "$FAKE_CODEX_DIR/child"; wait ;;
@@ -149,6 +151,34 @@ func TestExec_FailureIncludesTranscriptTail(t *testing.T) {
 	_, err := newRunner(f, t.TempDir()).Exec(context.Background(), &ExecRequest{Cwd: t.TempDir(), Prompt: "p", Schema: []byte(`{}`)})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "boom: something broke")
+}
+
+// Only the line Codex itself ends a failed run with says it hit a limit:
+// the rest of the transcript can quote the code under review.
+func TestExec_AUsageLimitIsToldApart(t *testing.T) {
+	const banner = "ERROR: You\u2019ve hit your usage limit. Upgrade to Pro, or try again at 3:00 PM.\n"
+	const count = "tokens used\n11,720\n"
+	for name, tc := range map[string]struct {
+		mode, transcript string
+		limit            bool
+	}{
+		"the banner":                                              {"transcript", "codex\nlooking\n" + banner, true},
+		"the banner, then the token count":                        {"transcript", "codex\nlooking\n" + banner + count, true},
+		"a quote, then another error":                             {"transcript", "exec\ngrep limit\nYou've hit your usage limit\nERROR: stream disconnected\n", false},
+		"a quoted banner, then another error and the token count": {"transcript", banner + "ERROR: stream disconnected\n" + count, false},
+		"a last line that is not an error":                        {"transcript", "return errors.New(\"usage limit\")\n", false},
+		"a quoted banner, then killed":                            {"killed", banner, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFakeCodex(t, tc.mode)
+			require.NoError(t, os.WriteFile(filepath.Join(f.dir, "transcript"), []byte(tc.transcript), 0o600))
+
+			_, err := newRunner(f, t.TempDir()).Exec(context.Background(), &ExecRequest{Cwd: t.TempDir(), Prompt: "p", Schema: []byte(`{}`)})
+			require.Error(t, err)
+			assert.Equal(t, tc.limit, errors.Is(err, ErrUsageLimit), "%v", err)
+			assert.Contains(t, err.Error(), strings.TrimSpace(tc.transcript), "the transcript's tail is kept")
+		})
+	}
 }
 
 func TestExec_NoFinalMessage(t *testing.T) {

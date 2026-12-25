@@ -27,6 +27,10 @@ var ErrNotLoggedIn = errors.New("codexcli: codex is not logged in")
 // LoginHint says how to fix ErrNotLoggedIn.
 const LoginHint = "run `codex login` (the login is read from $CODEX_HOME, default ~/.codex)"
 
+// ErrUsageLimit is returned when Codex ends a run on its plan's usage
+// limit.
+var ErrUsageLimit = errors.New("codexcli: codex hit its usage limit")
+
 // permissionProfile names the profile every run is held to.
 const permissionProfile = "slop-review"
 
@@ -192,6 +196,8 @@ func (r *Runner) run(ctx context.Context, cwd, stdin string, buildArgs func(dir,
 
 	blob, readErr := os.ReadFile(outPath)
 	switch {
+	case usageLimit(runErr, transcript.String()):
+		return nil, fmt.Errorf("%w: %w: %s", ErrUsageLimit, runErr, tail(transcript.String(), 2000))
 	case runErr != nil:
 		return nil, fmt.Errorf("codexcli: codex exec failed: %w: %s", runErr, tail(transcript.String(), 2000))
 	case readErr != nil:
@@ -411,6 +417,29 @@ func tokensUsed(transcript string) int {
 		return 0
 	}
 	return n
+}
+
+// tokensUsedTailRe is the token count when it closes the transcript.
+var tokensUsedTailRe = regexp.MustCompile(`(?:^|\n)tokens used\s*\n\s*[\d,]+\s*$`)
+
+// usageLimit reports whether Codex gave up on its plan's usage limit. It
+// ends a failed turn with
+//
+//	ERROR: You've hit your usage limit. ...
+//	tokens used
+//	11,720
+//
+// where the count is optional. Only that last line is Codex's own: anything
+// earlier may be the model or a command quoting the code under review. A
+// killed run prints no such line, so its last one is not Codex's either.
+func usageLimit(runErr error, transcript string) bool {
+	var exitErr *exec.ExitError
+	if !errors.As(runErr, &exitErr) || !exitErr.Exited() {
+		return false
+	}
+	s := strings.TrimSpace(tokensUsedTailRe.ReplaceAllString(transcript, ""))
+	last := s[strings.LastIndexByte(s, '\n')+1:]
+	return strings.HasPrefix(last, "ERROR: ") && strings.Contains(strings.ToLower(last), "usage limit")
 }
 
 func tail(s string, n int) string {
