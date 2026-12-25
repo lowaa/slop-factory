@@ -106,6 +106,10 @@
     heard.textContent = "";
     panel.style.background = waiting;
     row.replaceChildren();
+    // What one step left on screen would take the next one's room.
+    for (const left of document.querySelectorAll(".voice-held button")) if (left.textContent.trim() === "Dismiss") left.click();
+    const open = document.querySelector(".voice-question") ?? row;
+    (button("Cancel", open) ?? button("Discard", open))?.click();
     begin();
     await post("begin", {});
     const over = new AbortController();
@@ -128,7 +132,7 @@
     document.body.prepend(panel);
     // The app is as high as the screen, and has to leave the panel its room.
     const room = new CSSStyleSheet();
-    room.replaceSync("body { display: flex; flex-direction: column; height: 100dvh } #root { flex: 1; min-height: 0 } #root > * { height: 100% }");
+    room.replaceSync("body { display: flex; flex-direction: column; height: 100dvh } #root { flex: 1; min-height: 0 } #root > * { height: 100% } main > .bar { display: none }");
     document.adoptedStyleSheets.push(room);
     const part = await (await fetch(`/acceptance/sitting/part?name=${name}`)).json();
     small.textContent = part.title;

@@ -50,9 +50,9 @@
       { "name": "stop", "tell": "It answers again. While it is talking, say:", "say": ["Stop."], "command": true },
       { "name": "ask", "tell": "Say this, and wait until you hear the answer:", "say": ["Did all of the tests pass?"] },
       { "name": "stop", "tell": "While it is talking, say:", "say": ["Stop."], "command": true },
-      { "name": "switch", "tell": "Say:", "say": ["Switch to the long job chat."], "command": true },
+      { "name": "switch", "tell": "Say this. If it asks whether you meant Long job, answer “yes”:", "say": ["Switch to the long job chat."], "command": true },
       { "name": "back", "tell": "Say:", "say": ["Go back."], "command": true },
-      { "name": "near", "tell": "This one has a wrong word on purpose. Say it, and when it asks, answer “yes”:", "say": ["Switch to the long jog chat."], "command": true },
+      { "name": "near", "tell": "The wrong word is on purpose. When it asks, answer “yes”:", "say": ["Switch to the long jog chat."], "command": true },
       { "name": "no", "tell": "When it asks, answer “no”:", "show": "Switch to the ticket twelve chat.", "say": ["Switch to the ticket 12 chat."], "command": true }
     ]
   }
