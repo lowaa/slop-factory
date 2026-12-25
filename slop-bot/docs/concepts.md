@@ -943,6 +943,42 @@ longest of the default and the five legacy windows wins. Any zero keeps
 the entire group indefinitely. A stored transcript deadline can extend
 that window. Previously removed data cannot be restored.
 
+A purge by a version from before `state.db` migration 45 left some of a
+ticket's rows in `state.db`: its branches, reviewers' records, workflow
+sessions and journal, dropped reviews, timed-out starts, and the title and
+body it was shared as an issue with. Later purges delete these. Upgrading
+does not clear what earlier ones left. To see whether anything was ever
+purged, count the retired tickets:
+
+```sh
+sqlite3 ~/.local/state/slop-bot/state.db "SELECT count(*) FROM retired_tickets"
+```
+
+If it is 0, nothing was left behind. Otherwise you can delete the rows by
+hand. `slop-bot paths` shows where your `state.db` is. Stop the service, copy
+the file somewhere safe, then run this on it with `sqlite3` and start the
+service again:
+
+```sql
+BEGIN;
+DELETE FROM dropped_reviews WHERE ticket_id IN retired_tickets;
+DELETE FROM issue_shares WHERE ticket_id IN retired_tickets;
+DELETE FROM review_bases
+  WHERE ticket_id IN retired_tickets OR agent_id IN retired_agents;
+DELETE FROM start_timeouts WHERE ticket_id IN retired_tickets;
+DELETE FROM ticket_branch_names WHERE ticket_id IN retired_tickets;
+DELETE FROM ticket_branches WHERE ticket_id IN retired_tickets;
+DELETE FROM workflow_journal WHERE ticket_id IN retired_tickets;
+DELETE FROM workflow_sessions
+  WHERE ticket_id IN retired_tickets OR agent_id IN retired_agents;
+DELETE FROM workflow_tickets WHERE ticket_id IN retired_tickets;
+COMMIT;
+```
+
+Don't do this on a host that purged tickets of its own and has since joined a
+[ticket server](slop_tickets.md): `retired_tickets` has only numbers, which
+the server's tickets may share.
+
 To consolidate overrides, set `retention.default` to the longest desired
 window (use `0s` to keep everything), then remove the individual keys.
 An explicit `retention.events` still controls unlinked events independently.
@@ -951,15 +987,17 @@ Preview before restarting the daemon to apply the new settings.
 ### What stays together
 
 - A local ticket, comments, ticket feed, agents and state history,
-  messages, questions, decisions, reviews, events and transcript copies
+  messages, questions, decisions, reviews, branch records, workflow records,
+  events and transcript copies
   share a window starting at completion or cancellation. The database
   records the last ticket field update, so a later edit can extend this
   deadline. Reopening stops the clock. Closing again starts a full window.
   Eligibility begins at the deadline.
 - Active and blocked work, live, finishing or handed-over agents, pending moves,
-  recorded worktrees, queued work or messages and unanswered questions
-  stay protected. So do tickets referenced by the debt log. Retained
-  tickets keep their blockers, parents and attribution links. Messages
+  recorded worktrees, queued work or messages, unanswered questions and
+  workflow changes still to be finished stay protected. So do tickets referenced by the debt log. Retained
+  tickets keep their blockers, parents, attribution links and the tickets of
+  any other agents that worked on or reviewed them. Messages
   between tickets count on both sides and keep both histories together.
 - Ticket conversations share their ticket's window. A pinned or live
   conversation holds the entire ticket. Global and repository conversations
@@ -1002,7 +1040,9 @@ Cancel makes no change. If the selection changes, preview again.
 Deletion removes Slop-bot's local records and retained file copies. It
 does not erase provider sessions, forge issues, repository files, live
 worktrees or independent backups. This is logical deletion, with no
-guarantee of secure erasure. Minimal identifiers remain to reject stale
+guarantee of secure erasure. A ticket [shared as an issue](sharing.md) keeps
+a record without its text until slop-bot has said on the issue that it is no
+longer updated, which waits for GitHub to answer. Minimal identifiers remain to reject stale
 writes and duplicate requests. Restoring a backup can restore old history.
 
 ### Integration contract

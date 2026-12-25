@@ -149,8 +149,9 @@ func (s *Service) Sync(ctx context.Context) error {
 	defer leave()
 	if s.o.Config.Current().Ticketing.System == config.TicketingGitHub {
 		// The shared tickets are in the store that was used before: not
-		// found, they would be taken for deleted.
-		return nil
+		// found, they would be taken for deleted. A purged one is, and no
+		// later pass would come to it.
+		return s.o.Store.DeletePurged(ctx)
 	}
 	shares, err := s.o.Store.List(ctx)
 	if err != nil {
@@ -223,6 +224,9 @@ func (s *Service) setProblem(ctx context.Context, r *state.IssueShare, problem s
 // published. Each step is recorded as it is done, so a failure leaves only
 // the rest.
 func (s *Service) publish(ctx context.Context, r *state.IssueShare) error {
+	if r.Purged() {
+		return s.end(ctx, r)
+	}
 	t, err := s.o.Tickets.Get(ctx, r.Ticket)
 	switch {
 	case errors.Is(err, tickets.ErrNotFound):
@@ -240,13 +244,8 @@ func (s *Service) publish(ctx context.Context, r *state.IssueShare) error {
 			return err
 		}
 	}
-	if t.Share.Issue == 0 {
-		made := t.Share
-		made.Issue = r.Issue
-		if t, err = s.link(ctx, r.Ticket, t.Share, made); err != nil {
-			return err
-		}
-		s.o.Teller.NoticeShared(ctx, t)
+	if t, err = s.linkMade(ctx, r, t); err != nil {
+		return err
 	}
 	if err := s.patch(ctx, r, t); err != nil {
 		return err
@@ -255,6 +254,21 @@ func (s *Service) publish(ctx context.Context, r *state.IssueShare) error {
 		return err
 	}
 	return s.watchAssignees(ctx, r, t)
+}
+
+// linkMade puts r's issue on its ticket t, if it isn't there yet.
+func (s *Service) linkMade(ctx context.Context, r *state.IssueShare, t *tickets.Ticket) (*tickets.Ticket, error) {
+	if t.Share.Issue != 0 {
+		return t, nil
+	}
+	made := t.Share
+	made.Issue = r.Issue
+	t, err := s.link(ctx, r.Ticket, t.Share, made)
+	if err != nil {
+		return nil, err
+	}
+	s.o.Teller.NoticeShared(ctx, t)
+	return t, nil
 }
 
 // make makes the issue with the approved text, unless an earlier try whose
