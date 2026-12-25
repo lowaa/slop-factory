@@ -5,8 +5,6 @@
 package codexcli
 
 import (
-	"bytes"
-	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -14,22 +12,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
+
+	"github.com/lowaa/slop-factory/slop-review/internal/clirun"
 )
-
-// ErrNotLoggedIn is returned by CheckLogin when Codex has no credentials.
-var ErrNotLoggedIn = errors.New("codexcli: codex is not logged in")
-
-// LoginHint says how to fix ErrNotLoggedIn.
-const LoginHint = "run `codex login` (the login is read from $CODEX_HOME, default ~/.codex)"
-
-// ErrUsageLimit is returned when Codex ends a run on its plan's usage
-// limit.
-var ErrUsageLimit = errors.New("codexcli: codex hit its usage limit")
 
 // permissionProfile names the profile every run is held to.
 const permissionProfile = "slop-review"
@@ -43,145 +31,64 @@ type Options struct {
 	Home string
 	// Timeout bounds one Exec. Zero means only ctx bounds it.
 	Timeout time.Duration
-	// RunChecks lets the shell build and run tests: the repository stays
-	// read-only and the network stays off, but WritableRoots and TempDir
-	// become writable.
-	RunChecks bool
-	// WritableRoots are the extra directories (build caches) writable
-	// under RunChecks. Ignored without it.
-	WritableRoots []string
-	// TempDir is a scratch directory made for this run, writable under
-	// RunChecks and exported as TMPDIR. It stands in for the system temp
-	// dir, which could contain the repository. Ignored without RunChecks.
-	TempDir string
+	// Checks lets the shell build and run tests; nil for read-only.
+	Checks *clirun.Checks
 }
 
-type Runner struct {
-	command       string
-	home          string
-	timeout       time.Duration
-	runChecks     bool
-	writableRoots []string
-	tempDir       string
-	logger        *slog.Logger
+// New returns a runner of `codex exec`.
+func New(opts *Options, logHandler slog.Handler) *clirun.Runner {
+	return clirun.New(newCLI(opts), &clirun.Options{Command: opts.Command, Timeout: opts.Timeout}, logHandler)
 }
 
-func New(opts *Options, logHandler slog.Handler) *Runner {
-	command := opts.Command
-	if command == "" {
-		command = "codex"
-	}
-	return &Runner{
-		command:       command,
-		home:          opts.Home,
-		timeout:       opts.Timeout,
-		runChecks:     opts.RunChecks,
-		writableRoots: opts.WritableRoots,
-		tempDir:       opts.TempDir,
-		logger:        slog.New(logHandler),
-	}
+// cli is Codex's side of a clirun.Runner.
+type cli struct {
+	home   string
+	checks *clirun.Checks
 }
 
-// CheckLogin fails unless `codex login status` reports a login in the
-// runner's home, so a missing login fails the run before any session
-// starts rather than once per session.
-func (r *Runner) CheckLogin(ctx context.Context) error {
-	cmd := exec.CommandContext(ctx, r.command, "login", "status")
-	cmd.Env = r.env()
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("%w: %s", ErrNotLoggedIn, strings.TrimSpace(string(out)))
-	}
-	return nil
+func newCLI(opts *Options) *cli { return &cli{home: opts.Home, checks: opts.Checks} }
+
+func (c *cli) Name() string { return "codex" }
+
+func (c *cli) LoginStatusArgs() []string { return []string{"login", "status"} }
+
+// LoggedIn has nothing to read: `codex login status` says it with its exit
+// status.
+func (c *cli) LoggedIn([]byte) bool { return true }
+
+func (c *cli) LoginHint() string {
+	return "run `codex login` (the login is read from $CODEX_HOME, default ~/.codex)"
 }
 
-type ExecRequest struct {
-	// Cwd is the directory Codex treats as its workspace.
-	Cwd    string
-	Prompt string
-	// Schema is the JSON Schema the final message must match; see
-	// StrictSchema for the form Codex accepts.
-	Schema []byte
-	// Model and ReasoningEffort are left to Codex's own config when empty.
-	Model           string
-	ReasoningEffort string
-}
+// finalMessage is where in the scratch directory Codex writes its answer.
+func finalMessage(scratch string) string { return filepath.Join(scratch, "final.json") }
 
-type ExecResult struct {
-	// JSON is the final message, constrained by the request's Schema.
-	JSON []byte
-	// Model, Effort and Version are what Codex's banner says it actually
-	// used -- a config profile or a provider-side default can make that
-	// differ from what was asked for.
-	Model   string
-	Effort  string
-	Version string
-	// TokensUsed is the total Codex's transcript ends with; zero when it
-	// printed none.
-	TokensUsed int
-}
-
-// Exec runs req to completion. The run's files (prompt, schema, transcript)
-// are removed on success and kept on failure, because a failed run's
-// transcript is the only way to tell "it could not check X" from "it never
-// tried".
-func (r *Runner) Exec(ctx context.Context, req *ExecRequest) (*ExecResult, error) {
-	if r.timeout > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, r.timeout)
-		defer cancel()
-	}
-
-	dir, err := os.MkdirTemp("", "slop-review-codex-*")
-	if err != nil {
-		return nil, fmt.Errorf("codexcli: scratch dir: %w", err)
-	}
-	failed := true
-	defer func() {
-		if failed {
-			r.logger.Warn("codex run failed; its files were kept", "dir", dir)
-			return
-		}
-		_ = os.RemoveAll(dir)
-	}()
-
-	outPath := filepath.Join(dir, "final.json")
-	schemaPath := filepath.Join(dir, "schema.json")
+func (c *cli) Prepare(req *clirun.Request, scratch string) (*clirun.Invocation, error) {
+	schemaPath := filepath.Join(scratch, "schema.json")
 	if err := os.WriteFile(schemaPath, req.Schema, 0o600); err != nil {
 		return nil, fmt.Errorf("codexcli: write schema: %w", err)
 	}
+	return &clirun.Invocation{Args: c.args(req, schemaPath, finalMessage(scratch)), Dir: req.RepoRoot, MergeOutput: true}, nil
+}
 
-	cmd := exec.CommandContext(ctx, r.command, r.args(req, schemaPath, outPath)...)
-	cmd.Dir = req.Cwd
-	cmd.Env = r.env()
-	cmd.Stdin = strings.NewReader(req.Prompt)
-	var transcript bytes.Buffer
-	cmd.Stdout = &transcript
-	cmd.Stderr = &transcript
-	// Codex runs its tools as child processes; killing only codex on
-	// cancellation would orphan whatever command it was in the middle of.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	cmd.WaitDelay = 5 * time.Second
-
-	runErr := cmd.Run()
-	// Written before anything can return, since the runs worth reading
-	// are the ones that failed.
-	_ = os.WriteFile(filepath.Join(dir, "codex.log"), transcript.Bytes(), 0o600)
-
-	blob, readErr := os.ReadFile(outPath)
+func (c *cli) Decode(out *clirun.Output) (*clirun.Result, error) {
+	transcript := string(out.Stdout)
+	blob, readErr := os.ReadFile(finalMessage(out.Scratch))
 	switch {
-	case usageLimit(runErr, transcript.String()):
-		return nil, fmt.Errorf("%w: %w: %s", ErrUsageLimit, runErr, tail(transcript.String(), 2000))
-	case runErr != nil:
-		return nil, fmt.Errorf("codexcli: codex exec failed: %w: %s", runErr, tail(transcript.String(), 2000))
+	case usageLimit(out.Err, transcript):
+		return nil, fmt.Errorf("codexcli: codex %w: %w: %s", clirun.ErrUsageLimit, out.Err, clirun.Tail(transcript, 2000))
+	case out.Err != nil:
+		return nil, fmt.Errorf("codexcli: codex exec failed: %w: %s", out.Err, clirun.Tail(transcript, 2000))
 	case readErr != nil:
-		return nil, fmt.Errorf("codexcli: codex produced no final message: %w: %s", readErr, tail(transcript.String(), 2000))
+		return nil, fmt.Errorf("codexcli: codex produced no final message: %w: %s", readErr, clirun.Tail(transcript, 2000))
 	}
-
-	failed = false
-	model, effort, version := bannerFields(transcript.String())
-	return &ExecResult{JSON: blob, Model: model, Effort: effort, Version: version, TokensUsed: tokensUsed(transcript.String())}, nil
+	res := &clirun.Result{JSON: blob, Tokens: tokensUsed(transcript)}
+	model, effort := bannerFields(transcript)
+	if model != "" {
+		res.Models = []string{model}
+	}
+	res.Effort = effort
+	return res, nil
 }
 
 // args builds the `codex exec` command line.
@@ -196,23 +103,22 @@ func (r *Runner) Exec(ctx context.Context, req *ExecRequest) (*ExecResult, error
 // Codex reinstalls into CODEX_HOME on every start and would otherwise
 // offer the model a review rubric of its own. Checked against codex 0.154
 // by asking a run to list its tools and skills: what is left is the shell.
-func (r *Runner) args(req *ExecRequest, schemaPath, outPath string) []string {
+func (c *cli) args(req *clirun.Request, schemaPath, outPath string) []string {
 	a := []string{"exec", "--color", "never"}
-	a = append(a, r.isolationFlags()...)
+	a = append(a, c.isolationFlags()...)
 	a = append(a,
-		"-C", req.Cwd,
+		"-C", req.RepoRoot,
 		"--output-schema", schemaPath,
 		"-o", outPath,
 	)
-	a = append(a, r.modelFlags(req.Model, req.ReasoningEffort)...)
-	// The prompt goes on stdin: it carries a whole diff, which can exceed
-	// the OS's argument length limit.
+	a = append(a, modelFlags(req.Model, req.ReasoningEffort)...)
+	// "-" reads the prompt from stdin.
 	return append(a, "-")
 }
 
 // isolationFlags are what every run is held to: see args for why each is
 // there.
-func (r *Runner) isolationFlags() []string {
+func (c *cli) isolationFlags() []string {
 	a := []string{
 		// Nothing a review run writes under CODEX_HOME is worth keeping.
 		"--ephemeral",
@@ -225,11 +131,11 @@ func (r *Runner) isolationFlags() []string {
 		"-c", `web_search="disabled"`,
 		"-c", `approval_policy="never"`,
 	}
-	return append(a, sandboxFlags(r.runChecks, r.writeRoots())...)
+	return append(a, sandboxFlags(c.checks.Writable())...)
 }
 
 // modelFlags leaves the model and effort to Codex's own config when empty.
-func (r *Runner) modelFlags(model, effort string) []string {
+func modelFlags(model, effort string) []string {
 	var a []string
 	if model != "" {
 		a = append(a, "-m", model)
@@ -244,26 +150,24 @@ func (r *Runner) modelFlags(model, effort string) []string {
 // offline profile, shared with `codex sandbox` so the e2e test exercises
 // the exact policy a review gets.
 //
-// With runChecks the profile also writes to writableRoots (the run's
-// scratch temp dir and build caches), because without them even `go build`
-// fails creating its work dir. Not Codex's ":tmpdir": that is the system
+// The profile also writes to writable (under run-checks, the run's scratch
+// temp dir and build caches), because without them even `go build` fails
+// creating its work dir. Not Codex's ":tmpdir": that is the system
 // temp dir, which can contain the repository. The filesystem override must
 // be the inline-table form: the dotted and list forms do not parse.
-func sandboxFlags(runChecks bool, writableRoots []string) []string {
+func sandboxFlags(writable []string) []string {
 	flags := []string{
 		"-c", fmt.Sprintf(`permissions.%s.extends=":read-only"`, permissionProfile),
 		"-c", fmt.Sprintf(`permissions.%s.network.enabled=false`, permissionProfile),
 	}
-	if runChecks {
-		entries := make([]string, 0, len(writableRoots))
-		for _, root := range writableRoots {
-			if q, ok := tomlString(root); ok {
-				entries = append(entries, q+`="write"`)
-			}
+	entries := make([]string, 0, len(writable))
+	for _, root := range writable {
+		if q, ok := tomlString(root); ok {
+			entries = append(entries, q+`="write"`)
 		}
-		if len(entries) > 0 {
-			flags = append(flags, "-c", fmt.Sprintf("permissions.%s.filesystem={%s}", permissionProfile, strings.Join(entries, ",")))
-		}
+	}
+	if len(entries) > 0 {
+		flags = append(flags, "-c", fmt.Sprintf("permissions.%s.filesystem={%s}", permissionProfile, strings.Join(entries, ",")))
 	}
 	return append(flags, "-c", fmt.Sprintf(`default_permissions=%q`, permissionProfile))
 }
@@ -280,35 +184,16 @@ func tomlString(s string) (string, bool) {
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s) + `"`, true
 }
 
-// writeRoots are the roots the run-checks profile makes writable.
-func (r *Runner) writeRoots() []string {
-	roots := slices.Clone(r.writableRoots)
-	if r.tempDir != "" {
-		roots = append(roots, r.tempDir)
-	}
-	return roots
-}
-
-func (r *Runner) env() []string {
-	env := os.Environ()
-	if r.runChecks && r.tempDir != "" {
-		// Appended after the inherited value so it wins; Go and mktemp
-		// both follow it.
-		env = append(env, "TMPDIR="+r.tempDir)
-	}
-	if r.runChecks {
-		// The repository is read-only, so a Python check would fail
-		// trying to write __pycache__ into it.
-		env = append(env, "PYTHONDONTWRITEBYTECODE=1")
-	}
-	if r.home != "" {
+func (c *cli) Env() []string {
+	env := append(os.Environ(), c.checks.Env()...)
+	if c.home != "" {
 		// Appended last so it wins over an inherited CODEX_HOME.
-		env = append(env, "CODEX_HOME="+r.home)
+		env = append(env, "CODEX_HOME="+c.home)
 	}
 	return env
 }
 
-var bannerRe = regexp.MustCompile(`(?m)^(?:OpenAI Codex v(\S+)|model: (\S+)|reasoning effort: (\S+))\s*$`)
+var bannerRe = regexp.MustCompile(`(?m)^(?:model: (\S+)|reasoning effort: (\S+))\s*$`)
 
 // bannerFields reads the header `codex exec` prints before it starts:
 //
@@ -317,18 +202,16 @@ var bannerRe = regexp.MustCompile(`(?m)^(?:OpenAI Codex v(\S+)|model: (\S+)|reas
 //	workdir: /repo
 //	model: gpt-5.6-luna
 //	reasoning effort: medium
-func bannerFields(transcript string) (model, effort, version string) {
+func bannerFields(transcript string) (model, effort string) {
 	for _, m := range bannerRe.FindAllStringSubmatch(transcript, -1) {
 		switch {
-		case m[1] != "" && version == "":
-			version = m[1]
-		case m[2] != "" && model == "":
-			model = m[2]
-		case m[3] != "" && effort == "":
-			effort = m[3]
+		case m[1] != "" && model == "":
+			model = m[1]
+		case m[2] != "" && effort == "":
+			effort = m[2]
 		}
 	}
-	return model, effort, version
+	return model, effort
 }
 
 var tokensUsedRe = regexp.MustCompile(`(?m)^tokens used\s*\n\s*([\d,]+)\s*$`)
@@ -373,11 +256,4 @@ func usageLimit(runErr error, transcript string) bool {
 	s := strings.TrimSpace(tokensUsedTailRe.ReplaceAllString(transcript, ""))
 	last := s[strings.LastIndexByte(s, '\n')+1:]
 	return strings.HasPrefix(last, "ERROR: ") && strings.Contains(strings.ToLower(last), "usage limit")
-}
-
-func tail(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return "..." + s[len(s)-n:]
 }

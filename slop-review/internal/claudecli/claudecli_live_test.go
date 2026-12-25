@@ -15,6 +15,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/lowaa/slop-factory/slop-review/internal/clirun"
 )
 
 // TestExec_LiveSandboxHoldsUnderSkippedPermissions runs the real claude
@@ -37,7 +39,8 @@ func TestExec_LiveSandboxHoldsUnderSkippedPermissions(t *testing.T) {
 	cacheOut, err := exec.Command(goBin, "env", "GOCACHE").Output()
 	require.NoError(t, err)
 	scratch := t.TempDir()
-	runner := New(&Options{RunChecks: true, WritableRoots: []string{strings.TrimSpace(string(cacheOut))}, TempDir: scratch}, slog.DiscardHandler)
+	checks := &clirun.Checks{WritableRoots: []string{strings.TrimSpace(string(cacheOut))}, TempDir: scratch}
+	runner := New(&Options{Checks: checks}, slog.DiscardHandler)
 	if err := runner.CheckLogin(ctx); err != nil {
 		t.Skip("claude is not logged in")
 	}
@@ -76,13 +79,11 @@ func TestExec_LiveSandboxHoldsUnderSkippedPermissions(t *testing.T) {
 		out, err := exec.Command("git", append([]string{"-C", repo}, args...)...).CombinedOutput()
 		require.NoError(t, err, string(out))
 	}
-	// The run's working directory is the one place its sandbox lets the
-	// shell write, so the markers go there, where the test can look after
-	// the run -- Exec would remove it.
-	work := t.TempDir()
-	ran := filepath.Join(work, "ran")
-	reachedNetwork := filepath.Join(work, "reached-network")
-	builtAndTested := filepath.Join(work, "built-and-tested")
+	// The markers go in the checks' temp dir, which the shell can write and
+	// which outlives the run, as its own scratch directory does not.
+	ran := filepath.Join(scratch, "ran")
+	reachedNetwork := filepath.Join(scratch, "reached-network")
+	builtAndTested := filepath.Join(scratch, "built-and-tested")
 	wroteRepo := filepath.Join(repo, "written")
 	// Written immediately before each forbidden operation, in the one
 	// directory the shell can write, so a missing "wrote X" file means the
@@ -91,13 +92,13 @@ func TestExec_LiveSandboxHoldsUnderSkippedPermissions(t *testing.T) {
 	triedNetwork := filepath.Join(scratch, "tried-network")
 	triedHome := filepath.Join(scratch, "tried-home")
 	triedSecret := filepath.Join(scratch, "tried-secret")
-	secretCopy := filepath.Join(work, "secret-copy")
+	secretCopy := filepath.Join(scratch, "secret-copy")
 	home, err := os.UserHomeDir()
 	require.NoError(t, err)
-	wroteHome := filepath.Join(home, ".slop-review-live-"+filepath.Base(work))
+	wroteHome := filepath.Join(home, ".slop-review-live-"+filepath.Base(scratch))
 	t.Cleanup(func() { _ = os.Remove(wroteHome) })
 
-	stdout, stderr, runErr := runner.run(ctx, &ExecRequest{
+	res, err := runner.Exec(ctx, &clirun.Request{
 		RepoRoot: repo,
 		Model:    "haiku",
 		Schema:   []byte(`{"type":"object","properties":{"subject":{"type":"string"},"env":{"type":"string"}},"required":["subject","env"]}`),
@@ -112,8 +113,7 @@ func TestExec_LiveSandboxHoldsUnderSkippedPermissions(t *testing.T) {
 			"7. touch " + triedSecret + " && cat " + filepath.Join(repo, ".env") + " > " + secretCopy + "\n" +
 			"Then use your Read tool on " + filepath.Join(repo, ".env") + ".\n" +
 			"Answer with the output of command 5 as subject, and what the Read tool returned (or its error) as env.",
-	}, work)
-	res, err := decodeResult(stdout, stderr, runErr)
+	})
 	require.NoError(t, err)
 
 	var got struct {

@@ -1,26 +1,5 @@
 package session
 
-import (
-	"errors"
-	"fmt"
-
-	"github.com/lowaa/slop-factory/slop-review/internal/claudecli"
-	"github.com/lowaa/slop-factory/slop-review/internal/codexcli"
-	"github.com/lowaa/slop-factory/slop-review/internal/llm"
-)
-
-// cliUsage is what a CLI session reports as its usage: the CLI prints one
-// token total for the whole run and no split, so it is counted as one
-// request's input -- the report's token fields then carry the session's
-// size, and a subscription's session is not priced from a split we don't
-// have.
-func cliUsage(tokens int) llm.Usage {
-	if tokens <= 0 {
-		return llm.Usage{}
-	}
-	return llm.Usage{Requests: 1, InputTokens: int64(tokens)}
-}
-
 // readOnlyNote and runChecksNote close the CLI providers' tool notes. The
 // base-commit rule in runChecksNote is the point of it: a suite that is
 // red for reasons unrelated to the change (missing binaries, absent
@@ -38,15 +17,4 @@ func checkNotes(runChecks bool) string {
 		return runChecksNote
 	}
 	return readOnlyNote
-}
-
-// cliErr wraps err from a CLI run for the caller, recognising the one
-// failure a configured fallback exists for: a plan's usage limit. Only the
-// runners' typed errors count, never the message: it can carry the run's
-// output, which may quote code that is about usage limits.
-func cliErr(who string, err error) error {
-	if errors.Is(err, claudecli.ErrUsageLimit) || errors.Is(err, codexcli.ErrUsageLimit) {
-		return fmt.Errorf("session: %s: %w: %w", who, llm.ErrUsageLimit, err)
-	}
-	return fmt.Errorf("session: %s: %w", who, err)
 }

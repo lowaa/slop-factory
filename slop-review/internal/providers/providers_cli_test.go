@@ -17,7 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-review/internal/claudecli"
-	"github.com/lowaa/slop-factory/slop-review/internal/codexcli"
+	"github.com/lowaa/slop-factory/slop-review/internal/clirun"
 	"github.com/lowaa/slop-factory/slop-review/internal/config"
 	"github.com/lowaa/slop-factory/slop-review/internal/llm"
 	"github.com/lowaa/slop-factory/slop-review/internal/session"
@@ -71,8 +71,9 @@ func TestSessions_CodexBuildsTheCodexFactoryWhenLoggedIn(t *testing.T) {
 	f := &Factory{CodexCommand: fakeCodex(t, 0), CodexHome: filepath.Join(t.TempDir(), "home")}
 	sessions, err := f.Sessions(context.Background(), route, runOpts(".", false), slog.DiscardHandler)
 	require.NoError(t, err)
-	factory, ok := sessions.(*session.CodexCLIFactory)
+	factory, ok := sessions.(*session.CLIFactory)
 	require.True(t, ok, "got %T", sessions)
+	assert.Equal(t, session.CodexVendor{}, factory.Vendor)
 	assert.Equal(t, "gpt-5.6-luna", factory.Model)
 	assert.Equal(t, "high", factory.ReasoningEffort)
 }
@@ -105,7 +106,7 @@ func TestSessions_CodexRefusesToStartWithoutALogin(t *testing.T) {
 	f := &Factory{CodexCommand: fakeCodex(t, 1), CodexHome: filepath.Join(t.TempDir(), "home")}
 	_, err := f.Sessions(context.Background(), route, runOpts(".", false), slog.DiscardHandler)
 	require.Error(t, err)
-	assert.True(t, errors.Is(err, codexcli.ErrNotLoggedIn))
+	assert.True(t, errors.Is(err, clirun.ErrNotLoggedIn))
 	assert.True(t, errors.Is(err, llm.ErrAuth))
 	assert.Contains(t, err.Error(), "codex login")
 }
@@ -116,8 +117,9 @@ func TestSessions_ClaudeBuildsTheClaudeFactoryWhenLoggedIn(t *testing.T) {
 	f := &Factory{ClaudeCommand: fakeClaude(t, `{"loggedIn":true}`), ClaudeSandboxTools: noSandboxTools}
 	sessions, err := f.Sessions(context.Background(), route, runOpts(".", false), slog.DiscardHandler)
 	require.NoError(t, err)
-	factory, ok := sessions.(*session.ClaudeCLIFactory)
+	factory, ok := sessions.(*session.CLIFactory)
 	require.True(t, ok, "got %T", sessions)
+	assert.Equal(t, session.ClaudeVendor{}, factory.Vendor)
 	assert.Equal(t, "claude-sonnet-5-5", factory.Model)
 	assert.Equal(t, "max", factory.ReasoningEffort)
 }
@@ -132,7 +134,7 @@ func TestSessions_ClaudeRefusesToStartWithoutALogin(t *testing.T) {
 			f := &Factory{ClaudeCommand: fakeClaude(t, out), ClaudeSandboxTools: noSandboxTools}
 			_, err := f.Sessions(context.Background(), route, runOpts(".", false), slog.DiscardHandler)
 			require.Error(t, err)
-			assert.True(t, errors.Is(err, claudecli.ErrNotLoggedIn))
+			assert.True(t, errors.Is(err, clirun.ErrNotLoggedIn))
 			assert.True(t, errors.Is(err, llm.ErrAuth))
 			assert.Contains(t, err.Error(), "claude auth login")
 		})
@@ -142,17 +144,19 @@ func TestSessions_ClaudeRefusesToStartWithoutALogin(t *testing.T) {
 // A machine that can't run claude -- not installed, or without what its
 // sandbox needs -- can't use the provider: an auth failure, so a centrally
 // chosen fallback takes it, with the reason kept in the message.
-func TestSessions_AClaudeThisMachineCantRunIsAnAuthFailure(t *testing.T) {
-	route := routeOf(t, "--provider=claude")
+func TestSessions_ACLIThisMachineCantRunIsAnAuthFailure(t *testing.T) {
+	t.Setenv("CODEX_HOME", t.TempDir())
 	for name, tc := range map[string]struct {
-		f    *Factory
-		want error
+		provider string
+		f        *Factory
+		want     error
 	}{
-		"not installed": {&Factory{ClaudeCommand: filepath.Join(t.TempDir(), "no-such-claude")}, claudecli.ErrUnavailable},
-		"no sandbox":    {&Factory{ClaudeCommand: fakeClaude(t, `{"loggedIn":true}`), ClaudeSandboxTools: []string{"no-such-bwrap"}}, claudecli.ErrNoSandbox},
+		"codex not installed":  {"codex", &Factory{CodexCommand: filepath.Join(t.TempDir(), "no-such-codex"), CodexHome: filepath.Join(t.TempDir(), "home")}, clirun.ErrUnavailable},
+		"claude not installed": {"claude", &Factory{ClaudeCommand: filepath.Join(t.TempDir(), "no-such-claude")}, clirun.ErrUnavailable},
+		"claude, no sandbox":   {"claude", &Factory{ClaudeCommand: fakeClaude(t, `{"loggedIn":true}`), ClaudeSandboxTools: []string{"no-such-bwrap"}}, claudecli.ErrNoSandbox},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := tc.f.Sessions(context.Background(), route, runOpts(".", false), slog.DiscardHandler)
+			_, err := tc.f.Sessions(context.Background(), routeOf(t, "--provider="+tc.provider), runOpts(".", false), slog.DiscardHandler)
 			require.Error(t, err)
 			assert.ErrorIs(t, err, tc.want)
 			assert.ErrorIs(t, err, llm.ErrAuth)
@@ -176,10 +180,6 @@ func repoWithGoCache(t *testing.T) (run *RunOptions, cache string) {
 func TestWritableRoots(t *testing.T) {
 	f := &Factory{}
 	run, cache := repoWithGoCache(t)
-
-	off := *run
-	off.RunChecks = false
-	assert.Empty(t, f.writableRoots(context.Background(), &off, slog.DiscardHandler), "no hole is punched without run-checks")
 
 	assert.Equal(t, []string{cache}, f.writableRoots(context.Background(), run, slog.DiscardHandler))
 
@@ -267,18 +267,13 @@ func (c *recordingCLI) read(t *testing.T, name string) string {
 
 // startSession has the factory's runner start its CLI on repo. The stand-in
 // always fails; what it was started with is the point.
-func startSession(t *testing.T, sessions session.Factory, repo string) {
+func startSession(t *testing.T, sessions session.Factory, repo string) *session.CLIFactory {
 	t.Helper()
-	var err error
-	switch s := sessions.(type) {
-	case *session.CodexCLIFactory:
-		_, err = s.Exec.Exec(context.Background(), &codexcli.ExecRequest{Cwd: repo, Schema: []byte(`{}`)})
-	case *session.ClaudeCLIFactory:
-		_, err = s.Exec.Exec(context.Background(), &claudecli.ExecRequest{RepoRoot: repo, Schema: []byte(`{}`)})
-	default:
-		t.Fatalf("unexpected factory %T", sessions)
-	}
+	f, ok := sessions.(*session.CLIFactory)
+	require.True(t, ok, "got %T", sessions)
+	_, err := f.Exec.Exec(context.Background(), &clirun.Request{RepoRoot: repo, Schema: []byte(`{}`)})
 	require.Error(t, err)
+	return f
 }
 
 // claudeWritable is what a recorded claude command line lets the shell write.
@@ -314,27 +309,22 @@ func TestSessions_CLIProvidersGetModelEffortAndSandboxFromRunOptions(t *testing.
 			}
 			sessions, err := f.Sessions(context.Background(), route, run, slog.DiscardHandler)
 			require.NoError(t, err)
-			startSession(t, sessions, run.RepoRoot)
+			factory := startSession(t, sessions, run.RepoRoot)
 
 			scratch := cli.read(t, "tmpdir")
 			assert.DirExists(t, scratch)
 			assert.Contains(t, scratch, "slop-review-checks-")
 
-			var model, effort string
-			var runChecks bool
-			switch s := sessions.(type) {
-			case *session.CodexCLIFactory:
-				model, effort, runChecks = s.Model, s.ReasoningEffort, s.RunChecks
+			if provider == "codex" {
 				assert.Contains(t, cli.read(t, "argv"),
 					fmt.Sprintf("permissions.slop-review.filesystem={%q=\"write\",%q=\"write\"}\n", cache, scratch))
-			case *session.ClaudeCLIFactory:
-				model, effort, runChecks = s.Model, s.ReasoningEffort, s.RunChecks
+			} else {
 				assert.Equal(t, []string{cache, scratch}, claudeWritable(t, cli.read(t, "argv")))
 			}
-			assert.Equal(t, route.Model, model)
-			assert.NotEmpty(t, model)
-			assert.Equal(t, "high", effort)
-			assert.True(t, runChecks)
+			assert.Equal(t, route.Model, factory.Model)
+			assert.NotEmpty(t, factory.Model)
+			assert.Equal(t, "high", factory.ReasoningEffort)
+			assert.True(t, factory.RunChecks)
 
 			require.NoError(t, f.Close())
 			assert.NoDirExists(t, scratch, "the scratch dir must not outlive the run")
@@ -353,12 +343,20 @@ func TestSessions_ClaudeRunChecksFalseGetsNoWritableRoots(t *testing.T) {
 	f := &Factory{ClaudeCommand: cli.command, ClaudeSandboxTools: noSandboxTools}
 	sessions, err := f.Sessions(context.Background(), routeOf(t, "--provider=claude"), run, slog.DiscardHandler)
 	require.NoError(t, err)
-	startSession(t, sessions, run.RepoRoot)
+	factory := startSession(t, sessions, run.RepoRoot)
 
-	assert.False(t, sessions.(*session.ClaudeCLIFactory).RunChecks)
+	assert.False(t, factory.RunChecks)
 	assert.Empty(t, claudeWritable(t, cli.read(t, "argv")))
 	assert.Equal(t, tmp, cli.read(t, "tmpdir"), "no scratch dir of its own")
 	assert.Empty(t, cli.read(t, "nobytecode"), "the runner itself must know checks are off")
+}
+
+func TestChecks_NothingIsOpenedOrCreatedWithoutRunChecks(t *testing.T) {
+	run, _ := repoWithGoCache(t)
+	run.RunChecks = false
+	f := &Factory{}
+	assert.Nil(t, f.checks(context.Background(), run, slog.DiscardHandler))
+	assert.Empty(t, f.scratchDirs)
 }
 
 func TestCheckTempDir(t *testing.T) {
@@ -369,10 +367,6 @@ func TestCheckTempDir(t *testing.T) {
 	dir := f.checkTempDir(context.Background(), run, slog.DiscardHandler)
 	require.NotEmpty(t, dir)
 	assert.DirExists(t, dir)
-
-	off := *run
-	off.RunChecks = false
-	assert.Empty(t, f.checkTempDir(context.Background(), &off, slog.DiscardHandler))
 
 	// A repository that contains the scratch dir is refused, not granted.
 	tmp, err := filepath.EvalSymlinks(t.TempDir())

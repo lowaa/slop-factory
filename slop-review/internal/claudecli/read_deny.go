@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/lowaa/slop-factory/slop-review/internal/clirun"
 	"github.com/lowaa/slop-factory/slop-review/internal/secrets"
 )
 
@@ -34,7 +35,7 @@ var loginDirEnv = []string{"CODEX_HOME", "PI_CODING_AGENT_DIR"}
 // is, or contains, the checkout is refused: denying it would hide the
 // review's own repository.
 func loginDirs(repoRoot string, getenv func(string) string) ([]string, error) {
-	protected := []string{resolve(repoRoot), resolve(checkoutTop(repoRoot))}
+	protected := []string{clirun.Resolve(repoRoot), clirun.Resolve(checkoutTop(repoRoot))}
 	var dirs []string
 	for _, name := range loginDirEnv {
 		v := getenv(name)
@@ -45,9 +46,9 @@ func loginDirs(repoRoot string, getenv func(string) string) ([]string, error) {
 		if err != nil {
 			return nil, fmt.Errorf("claudecli: %s=%q: %w", name, v, err)
 		}
-		dir = resolve(dir)
+		dir = clirun.Resolve(dir)
 		for _, p := range protected {
-			if within(dir, p) {
+			if clirun.Within(dir, p) {
 				return nil, fmt.Errorf("claudecli: %s=%q contains the checkout %q; point it at a directory of its own", name, v, p)
 			}
 		}
