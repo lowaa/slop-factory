@@ -3,6 +3,8 @@ package orchestrator
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -106,6 +108,19 @@ func TestRun_OverviewIsCachedPerDiff(t *testing.T) {
 	_, err := newOrchestrator(rerun, opts).Run(context.Background(), scope, []*persona.Persona{standard})
 	require.NoError(t, err)
 	assert.Equal(t, 1, len(rerun.userPrompts("BLAST2")), "editing the persona invalidates it")
+}
+
+func TestRun_OverviewCacheDirIsPrivate(t *testing.T) {
+	cache := filepath.Join(t.TempDir(), "overviews")
+	scope := fixture(t, map[string]int{"a/one.go": 200})
+	provider := &fakeProvider{respond: respondByPersona}
+
+	_, err := newOrchestrator(provider, overviewOpts(cache)).Run(context.Background(), scope, []*persona.Persona{standard})
+	require.NoError(t, err)
+
+	info, err := os.Stat(cache)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o700), info.Mode().Perm())
 }
 
 func TestRun_ExplicitOverviewPersonaAlwaysRuns(t *testing.T) {

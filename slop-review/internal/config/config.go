@@ -101,14 +101,14 @@ var providerProfiles = map[string]providerProfile{
 		readsFilesItself:  true,
 		deniesSecretReads: true,
 	},
-	"openrouter": {
+	"openrouter": { // #nosec G101 -- maps a provider name to its env var name, not a credential
 		kind:        ProviderKindOpenAICompatible,
 		baseURL:     "https://openrouter.ai/api/v1",
 		apiKeyEnv:   "OPENROUTER_API_KEY",
 		billing:     llmusage.BillingMetered,
 		reportsCost: true,
 	},
-	"openai": {
+	"openai": { // #nosec G101 -- maps a provider name to its env var name, not a credential
 		kind:      ProviderKindOpenAICompatible,
 		baseURL:   "https://api.openai.com/v1",
 		apiKeyEnv: "OPENAI_API_KEY",
@@ -377,7 +377,7 @@ var boolFlags = map[string]bool{"run-checks": true, "allow-secrets": true, "over
 // bindable as a flag (see Config.ReportToken), so Load reads it with
 // DotEnv.Getenv (the environment, then the .env) rather than through
 // viper's flag/env precedence.
-const reportTokenEnv = "SLOP_REVIEW_REPORT_TOKEN"
+const reportTokenEnv = "SLOP_REVIEW_REPORT_TOKEN" // #nosec G101 -- environment variable name, not a credential
 
 // ReportTokenSource is where the report token comes from: the fixed
 // SLOP_REVIEW_REPORT_TOKEN, or a command run for each request (see
@@ -712,7 +712,7 @@ func (cfg *Config) loadIntent(path string) error {
 	if path == "" {
 		return nil
 	}
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- intent path is the SLOP_REVIEW_INTENT file named by the caller
 	if err != nil {
 		return fmt.Errorf("config: read SLOP_REVIEW_INTENT file: %w", err)
 	}

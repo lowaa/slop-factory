@@ -74,14 +74,14 @@ func (e *ExecReviewer) Review(ctx context.Context, spec RunSpec) (*review.Review
 	// plain review whenever SLOP_REVIEW_REPORT_URL happens to be set in
 	// the environment slop-review-bench runs under.
 	full = append(full, "--bench-case="+spec.Case, "--bench-variant="+spec.Variant, "--bench-run="+strconv.Itoa(spec.Run))
-	cmd := exec.CommandContext(ctx, e.Bin, full...)
+	cmd := exec.CommandContext(ctx, e.Bin, full...) // #nosec G204 -- runs the slop-review binary under test with benchmark arguments
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	runErr := cmd.Run()
 
 	if e.LogDir != "" {
 		logPath := filepath.Join(e.LogDir, fmt.Sprintf("run-%03d.log", e.runs))
-		if err := os.WriteFile(logPath, stderr.Bytes(), 0o644); err != nil {
+		if err := os.WriteFile(logPath, stderr.Bytes(), 0o600); err != nil {
 			return nil, fmt.Errorf("bench: write run log: %w", err)
 		}
 	}

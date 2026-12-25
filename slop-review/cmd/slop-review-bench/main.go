@@ -96,7 +96,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 	logger.Info("case repo built", "case", c.Name, "repo", repo)
 
 	logDir := filepath.Join(workDir, "logs")
-	if err := os.MkdirAll(logDir, 0o755); err != nil {
+	if err := os.MkdirAll(logDir, 0o700); err != nil {
 		return err
 	}
 	personaDir, err := filepath.Abs(opts.personaDir)

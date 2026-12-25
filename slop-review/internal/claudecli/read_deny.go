@@ -104,7 +104,7 @@ func readDenied(repoRoot, home, claudeConfigDir string, loginDirs []string) []st
 		stores = append(stores, filepath.Join(claudeConfigDir, ".credentials.json"))
 	}
 	for _, p := range stores {
-		if _, err := os.Lstat(p); err == nil && !slices.Contains(denied, p) {
+		if _, err := os.Lstat(p); err == nil && !slices.Contains(denied, p) { // #nosec G703 -- paths are known login stores checked to deny reads
 			denied = append(denied, p)
 		}
 	}
