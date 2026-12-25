@@ -78,6 +78,11 @@ func TestRelativeXDGValuesAreIgnored(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, p.Warnings)
 
+	p, err = Resolve(env(map[string]string{"XDG_CONFIG_HOME": "", "XDG_DATA_HOME": "", "XDG_RUNTIME_DIR": "/r"}, "linux"))
+	require.NoError(t, err)
+	assert.Equal(t, "/home/u/.config/slop-bot", p.Config.Path)
+	assert.Empty(t, p.Warnings)
+
 	p, err = Resolve(env(map[string]string{
 		"XDG_CONFIG_HOME": "c", "XDG_DATA_HOME": "d", "XDG_STATE_HOME": "s", "XDG_CACHE_HOME": "k",
 		"XDG_RUNTIME_DIR": "/r",
