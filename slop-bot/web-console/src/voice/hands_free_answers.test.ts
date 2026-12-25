@@ -76,6 +76,26 @@ describe("a question read out hands-free", () => {
     expect(b.announced).toEqual([`You said: ${long.slice(0, -1)}. There is no ticket 234. Is that right?`]);
   });
 
+  it("reads a message too long for one announcement in parts, and listens once the last has been heard", async () => {
+    const long = Array.from({ length: 6 }, (_, i) => `Step ${i + 1} is to merge ticket 234 once its checks have passed.`).join(" ");
+    await b.utters(long, merge);
+    const parts = b.announced;
+    expect(parts.length).toBeGreaterThan(1);
+    expect(parts.every(part => new TextEncoder().encode(part).length <= 200)).toBe(true);
+    expect(parts.join(" ")).toBe(`You said: ${long.slice(0, -1)}. Is that right?`);
+    const ids = b.stream.sent.flatMap(m => m.kind === "speak" ? [m.playbackId] : []);
+    b.sounds();
+    for (const playbackId of ids.slice(0, -1)) await b.stream.receive({ kind: "playback_ended", playbackId, reason: "finished", failure: "" }); // oxlint-disable-line no-await-in-loop -- one after another
+    await vi.advanceTimersByTimeAsync(LAG_MS);
+    expect(b.microphones).toBe(0);
+    await readToTheEnd();
+    expect(b.microphones).toBe(0);
+    await vi.advanceTimersByTimeAsync(LAG_MS);
+    expect(b.microphones).toBe(1);
+    await b.utters("Yes.");
+    expect(b.chat.sent.map(p => p.text)).toEqual([long]);
+  });
+
   it("can be answered with no", async () => {
     await b.utters("Merge ticket 234.", merge);
     await heard();
@@ -106,6 +126,15 @@ describe("a question read out hands-free", () => {
     expect(b.state.notice).toContain("much quieter than you");
     await b.utters("Yes.", [], -26);
     expect(b.chat.sent.map(p => p.text)).toEqual(["Fix it.", "Merge ticket 234."]);
+  });
+
+  it("takes no notice of a sound with no words in it", async () => {
+    await b.utters("Merge ticket 234.", merge);
+    await heard();
+    await b.utters("");
+    expect(b.announced).toHaveLength(1);
+    expect(b.state.notice).toBeUndefined();
+    expect(b.microphones).toBe(1);
   });
 
   it("isn't answered by too little speech to be sure of", async () => {

@@ -6,18 +6,22 @@ export class AnswerWindow {
   // The question being read out, and the one that may be answered now.
   private reading?: string;
   private open?: string;
+  // The parts of it still to be heard.
+  private left = 0;
   private waiting?: ReturnType<typeof setTimeout>;
 
-  // reads closes the window on a question that is on its way to being read.
-  reads(id: string) {
+  // reads closes the window on a question that is on its way to being read,
+  // in that many parts.
+  reads(id: string, parts = 1) {
     this.close();
     this.reading = id;
+    this.left = parts;
   }
 
-  // read is the end of its reading. The device can still be sounding the last
-  // of it for lagMs, so the window opens after that.
+  // read is the end of a part of its reading. After the last, the device can
+  // still be sounding the end of it for lagMs, so the window opens after that.
   read(id: string, lagMs: number, opened: () => void) {
-    if (this.reading !== id) return;
+    if (this.reading !== id || --this.left > 0) return;
     this.reading = undefined;
     const open = () => {
       this.waiting = undefined;

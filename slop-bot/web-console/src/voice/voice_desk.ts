@@ -20,7 +20,7 @@ import { Switchboard, type CommandQuestion } from "./switchboard";
 import { TurnTimes } from "./turn_times";
 import { Unconfirmed, type Sending } from "./unconfirmed";
 import { VoiceChatError, type ChatState, type FollowEvent, type VoiceChat, type VoiceMessage } from "./voice_chat";
-import { arrival, type TicketTitle } from "./wording";
+import { arrival, inParts, type TicketTitle } from "./wording";
 
 type Speaker = Player & { unlock(): Promise<void>; close(): Promise<void> };
 
@@ -890,10 +890,12 @@ export class VoiceDesk {
   }
 
   // readOut says a question, if it is to be, and listens for its answer once
-  // it has been heard.
+  // it has been heard. A long one is said in parts, as Slop Voice would cut it
+  // short, and its end is what is asked.
   private readOut(id: string, words: Words, aloud = true) {
-    this.window.reads(id);
-    if (!aloud || !this.speak({ ...words, question: id })) this.window.unread(id);
+    const parts = inParts(words.text);
+    this.window.reads(id, parts.length);
+    if (!aloud || !parts.every(text => this.speak({ ...words, text, question: id }))) this.window.unread(id);
     this.tune();
   }
 
@@ -1255,7 +1257,10 @@ export class VoiceDesk {
     const words = text.trim();
     const prompt = { chat: said.chat, text: words, doubts, spoken: { input: call.mode === "hands_free" ? call.mode : "push_to_talk", at: spokenAt } as const };
     if (said.answers) {
-      const stray = call.mode === "hands_free" && words ? this.strayed(call, doubts, levelDb) ?? strayIn(doubts) : undefined;
+      const handsFree = call.mode === "hands_free";
+      // An open microphone takes a cough for speech now and then.
+      if (handsFree && !words) return;
+      const stray = handsFree ? this.strayed(call, doubts, levelDb) ?? strayIn(doubts) : undefined;
       if (stray) this.update({ notice: notAnAnswer[stray] });
       else this.answered(said.answers, { text: words, doubts });
       return;

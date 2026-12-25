@@ -898,9 +898,14 @@ there once Slop Voice has speech and turn detection.
   another app, and [when the connection is lost](#when-voice-is-lost), with a
   falling tone. It never starts again by itself.
   The screen stays on meanwhile, if the browser lets it.
-- Once you hear the page ask you something, the microphone is off: answer on
-  screen.
-  It is also off while the list of conversations is open.
+- **Answer the page aloud** once it has finished asking: say "yes", "no", a
+  conversation's name or "the first one", as its card says. The microphone is
+  off while the question is read, so that its own words can't answer it, and
+  while the page says anything else. What may not have been you doesn't answer.
+  A question about sending reads out the whole message, as a yes sends it.
+  Cancelling a turn, and the other questions with no voice hint on the card,
+  are answered on screen.
+  The microphone is also off while the list of conversations is open.
 
 #### Going on after a pause
 
