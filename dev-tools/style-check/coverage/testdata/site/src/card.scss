@@ -1,0 +1,14 @@
+.card {
+  padding: 8px;
+  color: rgb(20 20 20);
+}
+
+.card__never {
+  color: rgb(200 0 0);
+}
+
+@media (prefers-color-scheme: dark) {
+  .card {
+    color: rgb(240 240 240);
+  }
+}

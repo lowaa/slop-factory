@@ -6,6 +6,8 @@
 !.gitignore
 
 !js-components/native_test.sh
+# The packages native_test.sh runs only lint and typecheck for.
+!js-components/parked.txt
 !js-components/stylelint-baseline.json
 
 # The style guard: shared config and the ratchet that compares against the baseline.

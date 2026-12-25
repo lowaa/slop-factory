@@ -124,6 +124,11 @@ enum PromptAction {
   PROMPT_ACTION_CONTINUE = 2;
   PROMPT_ACTION_STEER = 3;
   PROMPT_ACTION_QUEUE = 4;
+  // More of the request whose prompt turn_id names, while that is running or
+  // queued. The running turn takes it if the harness can say that it did.
+  // Otherwise it is the next turn, under its own message ID. It is never
+  // dropped at the turn's end, as a steer may be. Text only.
+  PROMPT_ACTION_JOIN = 5;
 }
 
 message ChatMessage {
@@ -134,7 +139,7 @@ message ChatMessage {
   repeated ArtifactRef artifacts = 5;
   string request_id = 6;
   PromptAction action = 7;
-  // For queue and steer, the targeted turn. For replies, the source turn.
+  // For queue, steer and join, the targeted turn. For replies, the source turn.
   int64 turn_id = 8;
 }
 

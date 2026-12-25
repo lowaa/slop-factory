@@ -16,6 +16,9 @@ const (
 	Continue   = "continue"
 	Steer      = "steer"
 	Queue      = "queue"
+	// Join is more of the request that a turn is working on or waits to
+	// begin.
+	Join = "join"
 )
 
 type Status struct {
@@ -38,8 +41,13 @@ func (r *Runtime) Status(id int64) Status {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	s := Status{TurnID: t.current, CanSteer: t.canSteer}
-	for _, m := range t.queue {
-		s.Queued = append(s.Queued, m.ID)
+	for i := range t.joins.waiting { // no copy, as the event loop marks them sent
+		s.Queued = append(s.Queued, t.joins.waiting[i].row.ID)
+	}
+	for _, q := range t.queue {
+		for _, m := range q {
+			s.Queued = append(s.Queued, m.ID)
+		}
 	}
 	return s
 }
@@ -65,7 +73,7 @@ func (r *Runtime) Direct(ctx context.Context, by ident.Principal, id int64, m *c
 	if by != ident.UserPrincipal() {
 		return tickets.ErrNotPermitted
 	}
-	if m.TurnID <= 0 || m.Role != "user" || (m.Action != Queue && m.Action != Steer) {
+	if m.TurnID <= 0 || m.Role != "user" || (m.Action != Queue && m.Action != Steer && m.Action != Join) {
 		return conversation.ErrInvalid
 	}
 	t := r.activeTurn(id)
@@ -78,6 +86,9 @@ func (r *Runtime) Direct(ctx context.Context, by ident.Principal, id int64, m *c
 // Only the event loop accepts follow-ups and advances the queue. A request
 // racing a turn boundary must never land on the next prompt.
 func (t *Turn) accept(c harness.Conversation, m *conversation.Send) error {
+	if m.Action == Join {
+		return t.join(m)
+	}
 	if m.TurnID != t.current {
 		return conversation.ErrUnavailable
 	}
@@ -107,7 +118,7 @@ func (t *Turn) accept(c harness.Conversation, m *conversation.Send) error {
 		return nil
 	}
 	t.mu.Lock()
-	t.queue = append(t.queue, row)
+	t.queue = append(t.queue, queued{row})
 	t.mu.Unlock()
 	t.history.Changes.Notify()
 	return nil
@@ -116,11 +127,17 @@ func (t *Turn) accept(c harness.Conversation, m *conversation.Send) error {
 func (t *Turn) advance() *conversation.Message {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if len(t.queue) == 0 {
+	var next *conversation.Message
+	switch {
+	case len(t.joins.waiting) > 0:
+		// Nobody has them, and they come before what was asked separately.
+		next = t.joins.take().prompt()
+	case len(t.queue) > 0:
+		next = t.queue[0].prompt()
+		t.queue = t.queue[1:]
+	default:
 		return nil
 	}
-	next := t.queue[0]
-	t.queue = t.queue[1:]
 	t.current = next.ID
 	t.canSteer = false
 	t.history.Changes.Notify()
