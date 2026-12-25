@@ -148,6 +148,39 @@ func TestOnlyAnAgentWaitingToMergeTakesMergeAsTheGoAhead(t *testing.T) {
 	assert.False(t, f.mgr.IsMergeGoAhead(ctx, "nobody", "merge"))
 }
 
+// approval is what the web sends to approve by's wait as its record shows
+// it, with the receipt already reserved.
+func (f *fixture) approval(by ident.Principal) *state.MergeApproval {
+	f.t.Helper()
+	ctx := f.ctx()
+	a, err := f.state.Agents.Get(ctx, by.Agent)
+	require.NoError(f.t, err)
+	move, err := f.state.Agents.LatestMove(ctx, by.Agent)
+	require.NoError(f.t, err)
+	receipt := &state.Decision{RequestID: "approve", Digest: []byte("same approval")}
+	_, err = f.state.Messages.BeginDecision(ctx, receipt)
+	require.NoError(f.t, err)
+	return &state.MergeApproval{Agent: a.ID, Ticket: a.Ticket, Since: a.StateSince, WaitID: move, Receipt: receipt}
+}
+
+// notApproved checks that a refused req left nothing behind, and was
+// refused though the agent's record still shows the wait it names.
+func (f *fixture) notApproved(req *state.MergeApproval) {
+	f.t.Helper()
+	ctx := f.ctx()
+	assert.False(f.t, f.mergeGranted(req.Ticket))
+	replay, err := f.state.Messages.BeginDecision(ctx, req.Receipt)
+	assert.False(f.t, replay)
+	assert.ErrorIs(f.t, err, state.ErrUnconfirmed)
+	msgs, err := f.state.Messages.Pending(ctx, state.AgentParty(req.Agent))
+	require.NoError(f.t, err)
+	assert.Empty(f.t, msgs)
+	a, err := f.state.Agents.Get(ctx, req.Agent)
+	require.NoError(f.t, err)
+	assert.Equal(f.t, state.StateWaitingMerge, a.State)
+	assert.Equal(f.t, req.Since, a.StateSince)
+}
+
 func TestWaitingApprovalRollsBackIfTicketChanges(t *testing.T) {
 	for _, scenario := range []string{"edit", "read failure"} {
 		t.Run(scenario, func(t *testing.T) {
@@ -158,17 +191,13 @@ func TestWaitingApprovalRollsBackIfTicketChanges(t *testing.T) {
 			f.turn(s, func() { require.NoError(t, f.mgr.ReadyToMerge(ctx, by, "")) })
 			f.await(agents.EventState, toState(state.StateWaitingMerge))
 			f.mgr.WaitStarts()
-			a, err := f.state.Agents.Get(ctx, by.Agent)
-			require.NoError(t, err)
-			move, err := f.state.Agents.LatestMove(ctx, by.Agent)
-			require.NoError(t, err)
-			ticket, err := f.tickets.Get(ctx, tk.ID)
-			require.NoError(t, err)
-			receipt := &state.Decision{RequestID: "approve", Digest: []byte("same approval")}
-			_, err = f.state.Messages.BeginDecision(ctx, receipt)
-			require.NoError(t, err)
-			req := &state.MergeApproval{Agent: a.ID, Ticket: tk.ID, Since: a.StateSince, WaitID: move, Receipt: receipt}
-			require.ErrorIs(t, f.mgr.ApproveWaitingMerge(ctx, by, req, ticket.Version), agents.ErrUserOnly)
+			version := f.ticket(tk.ID).Version
+			req := f.approval(by)
+			require.ErrorIs(t, f.mgr.ApproveWaitingMerge(ctx, by, req, version), agents.ErrUserOnly)
+			want := state.ErrConflict
+			if scenario == "read failure" {
+				want = errBackendAway
+			}
 			f.racing.afterGet(tk.ID, func() {
 				if scenario == "read failure" {
 					f.racing.failGet(tk.ID, errBackendAway)
@@ -177,18 +206,63 @@ func TestWaitingApprovalRollsBackIfTicketChanges(t *testing.T) {
 				_, err := f.tickets.Update(ctx, ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Title: new("changed")})
 				require.NoError(t, err)
 			})
-			err = f.mgr.ApproveWaitingMerge(ctx, ident.UserPrincipal(), req, ticket.Version)
-			assert.Error(t, err)
+			require.ErrorIs(t, f.mgr.ApproveWaitingMerge(ctx, ident.UserPrincipal(), req, version), want)
 			f.racing.healGet(tk.ID)
-			assert.False(t, f.mergeGranted(tk.ID))
-			replay, err := f.state.Messages.BeginDecision(ctx, receipt)
-			assert.False(t, replay)
-			assert.ErrorIs(t, err, state.ErrUnconfirmed)
-			msgs, err := f.state.Messages.Pending(ctx, state.AgentParty(by.Agent))
-			require.NoError(t, err)
-			assert.Empty(t, msgs)
+			f.notApproved(req)
 		})
 	}
+}
+
+// The approval names the ticket's current version, so that only what the
+// ticket has become can refuse it.
+func TestAWaitingApprovalIsRefusedForATicketThatTakesNone(t *testing.T) {
+	t.Parallel()
+	update := func(change *tickets.TicketChange) func(*fixture, ident.TicketID) (*tickets.Ticket, error) {
+		return func(f *fixture, id ident.TicketID) (*tickets.Ticket, error) {
+			return f.tickets.Update(f.ctx(), ident.UserPrincipal(), id, change)
+		}
+	}
+	for name, change := range map[string]func(*fixture, ident.TicketID) (*tickets.Ticket, error){
+		"cancelled": update(&tickets.TicketChange{Status: new(tickets.StatusCancelled)}),
+		"reassigned": func(f *fixture, id ident.TicketID) (*tickets.Ticket, error) {
+			return f.tickets.Assign(f.ctx(), ident.UserPrincipal(), id, "grace")
+		},
+		"in discussion": update(&tickets.TicketChange{Status: new(tickets.StatusDiscussion)}),
+		"auto-merge":    update(&tickets.TicketChange{AutoMerge: new(true)}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, "")
+			ctx := f.ctx()
+			s, tk, by := f.startedAgent("ready", nil)
+			f.turn(s, func() { require.NoError(t, f.mgr.ReadyToMerge(ctx, by, "")) })
+			f.await(agents.EventState, toState(state.StateWaitingMerge))
+			f.mgr.WaitStarts()
+			// Unheard of by the manager, the change leaves the agent waiting.
+			f.racing.lose(tk.ID)
+			changed, err := change(f, tk.ID)
+			require.NoError(t, err)
+
+			req := f.approval(by)
+			require.ErrorIs(t, f.mgr.ApproveWaitingMerge(ctx, ident.UserPrincipal(), req, changed.Version), state.ErrConflict)
+			f.notApproved(req)
+		})
+	}
+}
+
+func TestAWaitingApprovalIsRefusedOnceTheMachineHasMovedOn(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	ctx := f.ctx()
+	s, tk, by := f.startedAgent("working", nil)
+	f.do(s, fake.Command{Cmd: fake.CmdTurnStart})
+	f.await(agents.EventState, toState(state.StateRefining))
+	_, err := f.state.Agents.SetState(ctx, &state.Transition{Agent: by.Agent, To: state.StateWaitingMerge, Reason: "a stale record"})
+	require.NoError(t, err)
+
+	req := f.approval(by)
+	require.ErrorIs(t, f.mgr.ApproveWaitingMerge(ctx, ident.UserPrincipal(), req, f.ticket(tk.ID).Version), state.ErrConflict)
+	f.notApproved(req)
 }
 
 // linkReviews links tk to a PR shown to be its own and one from before
@@ -235,18 +309,8 @@ func TestApprovingAWaitingMergeNamesItsPullRequests(t *testing.T) {
 	f.turn(s, func() { require.NoError(t, f.mgr.ReadyToMerge(ctx, by, "")) })
 	f.await(agents.EventState, toState(state.StateWaitingMerge))
 	f.mgr.WaitStarts()
-	a, err := f.state.Agents.Get(ctx, by.Agent)
-	require.NoError(t, err)
-	move, err := f.state.Agents.LatestMove(ctx, by.Agent)
-	require.NoError(t, err)
-	ticket, err := f.tickets.Get(ctx, tk.ID)
-	require.NoError(t, err)
-	receipt := &state.Decision{RequestID: "approve", Digest: []byte("approval")}
-	_, err = f.state.Messages.BeginDecision(ctx, receipt)
-	require.NoError(t, err)
-
-	req := &state.MergeApproval{Agent: a.ID, Ticket: tk.ID, Since: a.StateSince, WaitID: move, Receipt: receipt}
-	require.NoError(t, f.mgr.ApproveWaitingMerge(ctx, ident.UserPrincipal(), req, ticket.Version))
+	req := f.approval(by)
+	require.NoError(t, f.mgr.ApproveWaitingMerge(ctx, ident.UserPrincipal(), req, f.ticket(tk.ID).Version))
 	assert.Equal(t, []string{own}, f.grantedPRs(tk.ID))
 	msgs, err := f.state.Messages.Log(ctx, &state.LogQuery{Party: state.AgentParty(by.Agent)})
 	require.NoError(t, err)
