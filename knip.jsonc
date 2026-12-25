@@ -40,11 +40,12 @@
     "slop-voice/e2e": {
       "entry": ["voice.e2e.ts"],
       "project": ["*.ts", "page/src/*.ts"],
-      "ignoreBinaries": ["go", "openssl"]
+      "ignoreBinaries": ["go"]
     },
     // Without the generated client, which exports the whole schema.
     "js-components/voice": {
-      "project": ["src/**/*.ts", "!src/gen/**", "*.config.ts"]
+      "project": ["src/**/*.ts", "!src/gen/**", "*.config.ts"],
+      "ignoreBinaries": ["openssl"]
     },
     "js-components/*": {
       "project": ["src/**/*.{ts,tsx}", ".storybook/*.{ts,tsx}", "*.config.ts"]
