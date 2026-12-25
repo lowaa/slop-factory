@@ -82,6 +82,7 @@ func (v *vendor) fake(t *testing.T, mode string) *fakeCLI {
 	script := `#!/bin/sh
 case "$1 $2" in
   "login status"|"auth status")
+    [ "$FAKE_CLI_MODE" = blocklogin ] && { : > "$FAKE_CLI_DIR/started"; exec sleep 1000; }
     [ "$FAKE_CLI_MODE" = loggedout ] && { ` + v.loggedOut + `; }
     ` + v.loggedIn + ` ;;
 esac
@@ -112,7 +113,7 @@ func request(repo string) *clirun.Request {
 	return &clirun.Request{RepoRoot: repo, Prompt: "review this", Schema: []byte(`{}`)}
 }
 
-// returnsWithin fails when Exec outlasts limit. The child test needs it
+// returnsWithin fails when what feeds done outlasts limit. The child test needs it
 // well under the runner's wait for a killed run's output.
 func returnsWithin(t *testing.T, limit time.Duration, done <-chan error) error {
 	t.Helper()
@@ -120,7 +121,7 @@ func returnsWithin(t *testing.T, limit time.Duration, done <-chan error) error {
 	case err := <-done:
 		return err
 	case <-time.After(limit):
-		t.Fatal("Exec did not return")
+		t.Fatal("the CLI was not stopped")
 		return nil
 	}
 }
@@ -253,10 +254,24 @@ func TestCheckLogin_ACLIThatCannotAnswerIsUnavailable(t *testing.T) {
 		_, err = missing.Exec(context.Background(), request(t.TempDir()))
 		assert.ErrorIs(t, err, clirun.ErrUnavailable)
 		assert.Empty(t, f.scratchDirs(t))
+	})
+}
 
+func TestCheckLogin_AnInterruptedCheckIsNotALogout(t *testing.T) {
+	forEachVendor(t, func(t *testing.T, v *vendor) {
+		f := v.fake(t, "blocklogin")
 		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		r := v.new(f.command, 0, slog.DiscardHandler)
+		done := make(chan error, 1)
+		go func() { done <- r.CheckLogin(ctx) }()
+		require.Eventually(t, func() bool {
+			_, err := os.Stat(filepath.Join(f.dir, "started"))
+			return err == nil
+		}, 5*time.Second, 10*time.Millisecond, "the fake was never asked for its login")
+
 		cancel()
-		err = v.new(f.command, 0, slog.DiscardHandler).CheckLogin(ctx)
+		err := returnsWithin(t, 2*time.Second, done)
 		assert.ErrorIs(t, err, context.Canceled)
 		assert.NotErrorIs(t, err, clirun.ErrNotLoggedIn)
 	})
