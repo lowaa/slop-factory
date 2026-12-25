@@ -444,7 +444,8 @@ them: a fifth harness registered in a test is taken up everywhere
      protocol: `Open` (the handshake, returning the conversation id), `Send`
      (a new turn, or a steer when `midTurn`), `Interrupt`, and `Decode`
      (one stdout line to `harness.Event`s: `Ready`, `TurnStarted`, tool and
-     text events, `TurnEnded` with an outcome, `LimitReport`; and, through
+     text events, `TurnEnded` with an outcome, `LimitReport`, and
+     `MessageRead` for a `Workspace` that asks with `TellRead`; and, through
      the `Wire`, the harness's version and any record kind it doesn't know).
      Write lines with `rpcdriver.WriteJSON`, passing the message a line
      carries. Report the harness's turn starts and ends as they come: the
@@ -634,6 +635,14 @@ driver's first turn start and may never close on failure. Match it against `Done
   entry records the request, without proof of consumption. Use a normal
   follow-up for work that must run. `Cancel` stops the turn and leaves
   its history available. Neither cancellation nor failure undoes tools.
+- `Join` is more of the request that a turn is working on, or that waits in
+  the queue. Unlike a steer it is never dropped. The session is started with
+  `Workspace.TellRead`, so that the driver reports each message its model is
+  given (`MessageRead`). A join goes into the running turn once the session
+  has reported the turn's own prompt. What isn't reported read by the turn's
+  end becomes the next turn. Codex drops such a message, so it is sent again.
+  Claude Code begins a turn with it by itself. Pi, agy and any version that
+  doesn't report get it as the next turn. Ticket agents don't ask for reports.
 - Reusing a request ID never delivers twice. Refresh history on
   `ErrReplay`. Check for partial work before an intentional retry with
   a new ID. Shutdown cancels active turns. On restart a remaining live

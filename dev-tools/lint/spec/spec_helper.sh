@@ -5,6 +5,9 @@
 # deliberately broken copy.
 GOPINS_SH="${GOPINS_SH:-${SHELLSPEC_PROJECT_ROOT}/gopins.sh}"
 export GOPINS_SH
+# PARKED_MJS likewise, for parked_spec.sh.
+PARKED_MJS="${PARKED_MJS:-${SHELLSPEC_PROJECT_ROOT}/parked.mjs}"
+export PARKED_MJS
 # The scratch go.work names the local toolchain's version, so nothing is
 # downloaded.
 export GOTOOLCHAIN=local GOFLAGS=
@@ -72,6 +75,33 @@ use (
   LIB_COMMIT="$(git_in rev-parse HEAD)"
   pin "$(pseudo_version "${LIB_COMMIT}")"
   commit_all 'pin lib'
+}
+
+# parked_setup: npm workspaces js-components/{base,auth,privacy} and app,
+# auth and privacy parked; auth depends on base and on privacy, which a
+# parked package may. Nothing outside them depends on one yet.
+parked_setup() {
+  REPO="$(mktemp -d)"
+  export LINT_REPO="${REPO}"
+  git_in init -q -b main
+  write_file package.json '{"workspaces": ["js-components/*", "app"]}'
+  write_file js-components/parked.txt '# parked: see why
+
+js-components/auth
+js-components/privacy  # trailing comment'
+  write_file js-components/base/package.json '{"name": "@r/base"}'
+  write_file js-components/base/src/base.ts 'export const base = 1;'
+  write_file js-components/auth/package.json '{"name": "@r/auth", "dependencies": {"@r/base": "*", "@r/privacy": "*"}}'
+  write_file js-components/auth/src/auth.ts 'import { consent } from "@r/privacy";
+import { base } from "../../base/src/base";
+export const auth = consent + base;'
+  write_file js-components/privacy/package.json '{"name": "@r/privacy"}'
+  write_file js-components/privacy/src/index.ts 'export const consent = 1;'
+  write_file app/package.json '{"name": "@r/app", "dependencies": {"@r/base": "*"}}'
+  write_file app/src/main.ts '// Not @r/auth yet: see "@r/auth" in the docs.
+import { base } from "@r/base";
+export const main = base;'
+  commit_all base
 }
 
 scratch_cleanup() { rm -rf "${REPO}"; }

@@ -15,15 +15,19 @@ var actions = map[pb.PromptAction]string{
 	pb.PromptAction_PROMPT_ACTION_CONTINUE: orchestrator.Continue,
 	pb.PromptAction_PROMPT_ACTION_QUEUE:    orchestrator.Queue,
 	pb.PromptAction_PROMPT_ACTION_STEER:    orchestrator.Steer,
+	pb.PromptAction_PROMPT_ACTION_JOIN:     orchestrator.Join,
 }
 
 func prompt(m *pb.SendPromptRequest) (*conversation.Send, error) {
 	a := actions[m.Action]
-	targeted := a == orchestrator.Queue || a == orchestrator.Steer
+	targeted := a == orchestrator.Queue || a == orchestrator.Steer || a == orchestrator.Join
 	if a == "" || m.Id <= 0 || m.TurnId < 0 || targeted != (m.TurnId > 0) || !requestID(m.RequestId) {
 		return nil, conversation.ErrInvalid
 	}
 	if (len(m.Artifacts) == 0 && strings.TrimSpace(m.Text) == "") || strings.ContainsRune(m.Text, 0) {
+		return nil, conversation.ErrInvalid
+	}
+	if a == orchestrator.Join && len(m.Artifacts) > 0 {
 		return nil, conversation.ErrInvalid
 	}
 	refs, err := References(m.Artifacts)
