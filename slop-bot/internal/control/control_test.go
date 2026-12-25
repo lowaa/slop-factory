@@ -456,7 +456,7 @@ type rawAnswer struct {
 func (ts *testServer) post(t *testing.T, path string, h http.Header, body string) *rawAnswer {
 	t.Helper()
 	hc := &http.Client{Transport: &http.Transport{DialContext: Dialer(ts.sock), DisableKeepAlives: true}}
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "http://slop-bot"+path, strings.NewReader(body))
+	req, err := http.NewRequestWithContext(testwait.Context(t, "the answer to POST "+path), http.MethodPost, "http://slop-bot"+path, strings.NewReader(body))
 	require.NoError(t, err)
 	req.Header = h
 	req.Header.Set("Content-Type", "application/json")
