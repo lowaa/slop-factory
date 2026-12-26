@@ -200,10 +200,15 @@ async function answersAloud(user: HandsFree) {
   await user.utter();
   await page.getByRole("heading", { name: "Which conversation?" }).waitFor();
   await desk.tab.status("Asking. Answer once the question has been read.");
-  assert.equal(await desk.tab.microphones(), 0);
-  await desk.tab.announces("Which one? First, Release notes. Second, Release planning.");
-  await desk.tab.status("Listening for your answer");
+  const opened = await page.evaluate(() => window.microphonesOpened());
   assert.equal(await desk.tab.microphones(), 1);
+  // What is said over the question would use up the answer, if it were heard.
+  await user.talk(true);
+  await desk.tab.announces("Which one? First, Release notes. Second, Release planning.");
+  await user.audible(true);
+  await user.talk(false);
+  await desk.tab.status("Listening for your answer");
+  assert.equal(await page.evaluate(() => window.microphonesOpened()), opened);
   await user.utter();
   await desk.tab.announces("Now in Release notes.");
   assert.equal(new URL(page.url()).searchParams.get("chat"), notes);

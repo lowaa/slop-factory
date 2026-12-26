@@ -912,9 +912,11 @@ there once Slop Voice has speech and turn detection.
   falling tone. It never starts again by itself.
   The screen stays on meanwhile, if the browser lets it.
 - **Answer the page aloud** once it has finished asking: say "yes", "no", a
-  conversation's name or "the first one", as its card says. The microphone is
-  off while the question is read, so that its own words can't answer it, and
-  while the page says anything else. What may not have been you doesn't answer.
+  conversation's name or "the first one", as its card says. While the
+  question is read, or the page says anything else, nothing that the microphone
+  hears is used or sent, so that the question's own words can't answer it. The
+  browser still shows the microphone as on: turning it off may cut off the start
+  of the question on a phone. What may not have been you doesn't answer.
   A question about sending reads out the whole message, as a yes sends it.
   Cancelling a turn, and the other questions with no voice hint on the card,
   are answered on screen.

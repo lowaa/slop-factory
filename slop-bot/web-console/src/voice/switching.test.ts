@@ -495,16 +495,16 @@ describe("hands-free", () => {
     expect(b.chat.cancelled).toEqual([]);
   });
 
-  it("reads a question out with the microphone off, and listens again once it is answered on screen", async () => {
+  it("reads a question out hearing nothing, and listens again once it is answered on screen", async () => {
     await b.enter();
     await b.handsFree();
     await b.utters("Open the slop chat");
     expect(b.announced).toEqual(["Which one? First, Slop Voice planning. Second, Slop Factory review."]);
-    expect(b.microphones).toBe(0);
+    expect(b.isHeard()).toBe(false);
     b.desk.switchboard.pick(b.state.command!.key, "9");
     await b.settle();
     expect(b.shown).toEqual(["9"]);
-    expect(b.microphones).toBe(1);
+    expect(b.isHeard()).toBe(true);
   });
 
   it("leaves a question that can then be answered with the button", async () => {
@@ -512,7 +512,7 @@ describe("hands-free", () => {
     await b.handsFree();
     await b.utters("Merge ticket 7", critical("7"));
     b.sounds();
-    expect(b.microphones).toBe(0);
+    expect(b.isHeard()).toBe(false);
     b.desk.endHandsFree();
     await b.connect();
     await b.say("Yes.");

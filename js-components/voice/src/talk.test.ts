@@ -124,6 +124,74 @@ describe("holding", () => {
   });
 });
 
+describe("a pause", () => {
+  // Less than a microphone may give late, and more.
+  const late = sound(1600);
+  const past = sound(3200);
+
+  it("keeps the microphone and drops what was being said, and what it hears", async () => {
+    b = new Bench("hands_free");
+    await b.open();
+    await b.listening();
+    b.talk.pause();
+    b.talk.pause();
+    b.microphone.onAudio(sound());
+    expect(b.sent).toEqual(["input_audio", "discard_input"]);
+    expect(b.released).not.toHaveBeenCalled();
+    expect(b.events).toEqual(["opening", "listening", "paused"]);
+  });
+
+  it("is over once what the microphone gives late is past", async () => {
+    b = new Bench("hands_free");
+    await b.open();
+    await b.listening();
+    b.talk.pause();
+    b.talk.resume();
+    b.microphone.onAudio(late);
+    b.talk.resume();
+    b.microphone.onAudio(late);
+    expect(b.sent).toEqual(["input_audio", "discard_input"]);
+    expect(b.talk.state).toBe("paused");
+    b.microphone.onAudio(sound());
+    expect(b.sent).toEqual(["input_audio", "discard_input", "input_audio"]);
+    expect(b.events).toEqual(["opening", "listening", "paused", "listening"]);
+  });
+
+  it("may begin and end before the microphone is there", async () => {
+    b = new Bench("hands_free");
+    await b.open();
+    b.talk.open(Promise.resolve(b.session));
+    b.talk.pause();
+    b.talk.resume();
+    expect(b.talk.state).toBe("opening");
+    b.allow();
+    await settle();
+    b.microphone.onAudio(past);
+    b.microphone.onAudio(sound());
+    expect(b.events).toEqual(["opening", "paused", "opening", "listening"]);
+  });
+
+  it("ends with the microphone let go, or taken away", async () => {
+    b = new Bench("hands_free");
+    await b.open();
+    await b.listening();
+    b.talk.pause();
+    b.talk.discard();
+    expect(b.released).toHaveBeenCalledOnce();
+    await b.listening();
+    b.talk.pause();
+    b.microphone.onLost!();
+    expect(b.events.slice(-3)).toEqual(["paused", "off", "problem busy"]);
+    expect(b.sent.filter(kind => kind === "discard_input")).toHaveLength(2);
+  });
+
+  it("is of nothing when nothing is held", () => {
+    b.talk.pause();
+    b.talk.resume();
+    expect(b.events).toEqual([]);
+  });
+});
+
 describe("what ends a hold", () => {
   it("discards", async () => {
     await b.open();
