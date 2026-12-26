@@ -6,7 +6,7 @@ import { Example } from "../test/example";
 import { snapshot } from "../test/fixtures";
 import { idle, reply, said, type VoiceBench } from "../test/voice";
 import { VoiceExample, type VoiceExampleProps } from "../test/voice_example";
-import { nearLongRoad, others, parameters, phone, shortPhone, type SetBench } from "../test/voice_setup";
+import { conversation, nearLongRoad, others, parameters, phone, shortPhone, type SetBench } from "../test/voice_setup";
 import { VoiceChatError } from "./voice_chat";
 
 export default {
@@ -53,6 +53,23 @@ const resting: StoryObj["play"] = async ({ canvas }) => {
 export const MobileResting: StoryObj = { ...Resting, globals: phone, play: resting };
 export const DarkResting: StoryObj = variants(Resting).dark;
 export const MobileDarkResting: StoryObj = { ...DarkResting, globals: phone, play: resting };
+
+export const ScrolledUp: StoryObj = story(async ({ canvas, userEvent }) => {
+  await connected(canvas);
+  const list = canvas.getByRole("region", { name: "Conversation" });
+  list.scrollTop -= 200;
+  await expect(await canvas.findByRole("button", { name: "Jump to latest" })).toBeVisible();
+  bench.chat.update({}, [said("10", "Go on."), reply("11", "10", "Both findings are fixed.")]);
+  const latest = await canvas.findByRole("button", { name: "Jump to latest (New messages)" });
+  await userEvent.click(latest);
+  await waitFor(() => expect(latest).not.toBeInTheDocument());
+  await expect(list).toHaveFocus();
+  list.scrollTop -= 200;
+  await expect(await canvas.findByRole("button", { name: "Jump to latest" })).toBeVisible();
+}, conversation);
+export const MobileScrolledUp: StoryObj = variants(ScrolledUp, conversation).mobile;
+export const DarkScrolledUp: StoryObj = variants(ScrolledUp, conversation).dark;
+export const MobileDarkScrolledUp: StoryObj = variants(ScrolledUp, conversation).mobileDark;
 
 export const Listening: StoryObj = story(async ({ canvas, userEvent }) => {
   await connected(canvas);
@@ -276,7 +293,7 @@ const recovered: StoryObj["play"] = async context => {
   await expect(box).toHaveValue("");
   bench.chat.update({}, [said("10", "Go on."), reply("11", "10", "Both findings are fixed.")]);
   await expect(await canvas.findByText("Not spoken")).toBeVisible();
-  await expect(canvas.queryByRole("button", { name: "Read aloud" })).toBeNull();
+  await expect(missed(canvas).getByRole("button", { name: "Read aloud" })).toBeDisabled();
   await userEvent.type(box, "And the te");
   bench.readiness = { status: "ready", handsFree: true };
   const before = bench.transport.streams.length;

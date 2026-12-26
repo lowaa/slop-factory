@@ -46,10 +46,32 @@
   }
 }
 
-.voice-messages {
+.voice-conversation {
+  position: relative;
+  display: flex;
   flex: 1;
   min-height: 6rem;
+  overflow: hidden;
+
+  // Over the messages, so that it moves none of them as it comes and goes.
+  .voice-latest {
+    position: absolute;
+    bottom: var(--space-2);
+    left: 50%;
+    min-height: 44px;
+    transform: translateX(-50%);
+    box-shadow: 0 0 0 1px var(--color-border-strong);
+    white-space: nowrap;
+  }
+}
+
+.voice-messages {
+  flex: 1;
+  min-width: 0;
   overflow: auto;
+
+  // Follower keeps the place, and takes any other movement for the user's.
+  overflow-anchor: none;
   overscroll-behavior: contain;
   outline-offset: -3px;
   padding: var(--space-2) var(--space-3);
@@ -136,7 +158,7 @@
 // What is asked has to be in view with its answers, so on a short screen the
 // conversation gives up its room until it is answered.
 .voice-page[data-asking="true"] {
-  .voice-messages {
+  .voice-conversation {
     min-height: 0;
   }
 

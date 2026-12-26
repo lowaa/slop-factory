@@ -114,7 +114,7 @@ function Open({ desk, id, state }: { desk: VoiceDesk; id: string; state: DeskSta
         <Link className="voice-link" to="/" search={{ view: "voice", chat: id, panel: "settings" }} aria-label="Voice settings"><Settings2 aria-hidden size={20} /></Link>
       </header>
       <VoiceMessages key={id} chat={id} messages={messages} told={state.told} unspoken={state.unspoken}
-        read={state.voice === "open" && state.talk === "off" ? read : undefined} />
+        read={read} readable={state.voice === "open" && state.talk === "off"} />
       <section className="voice-controls" aria-label="Talk">
         {state.unsure && <VoiceUnsure desk={desk} />}
         <Asked desk={desk} state={state} />
