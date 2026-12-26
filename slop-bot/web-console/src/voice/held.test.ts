@@ -8,6 +8,7 @@ const madeUp = (words: string): Doubt[] => [{ words, reason: "made_up" }];
 let b: VoiceBench;
 const texts = () => b.chat.sent.map(({ text }) => text);
 const held = () => b.state.held.map(({ text, why }) => `${why}: ${text}`);
+const unsent = () => b.state.unsent.map(({ text, why }) => `${why}: ${text}`);
 
 describe("what hands-free hears and nobody may have said", () => {
   beforeEach(async () => {
@@ -198,8 +199,6 @@ describe("what hands-free hears and nobody may have said", () => {
   });
 
   describe("a scrap that is most likely nobody's", () => {
-    const unsent = () => b.state.unsent.map(({ text, why }) => `${why}: ${text}`);
-
     beforeEach(async () => { await b.utters("Run the tests.", [], -15, 900); });
 
     it.each([
@@ -216,11 +215,11 @@ describe("what hands-free hears and nobody may have said", () => {
     });
 
     it.each([
-      ["as loud as the user", "Mars.", brief("Mars."), -16, 160], ["longer", "Thank you.", madeUp("Thank you."), -24, 480],
-      ["of a length that isn't known", "Then.", brief("Then."), -24, undefined],
-      ["a no", "No.", brief("No."), -24, 192], ["an order from far away", "Be quiet.", [], -40, 192], ["what stop is heard as", "Start.", [], -40, 192],
-    ] as const)("is shown all the same if it is %s", async (_, words, doubts, level, speechMs) => {
-      await b.utters(words, [...doubts], level, speechMs);
+      ["as loud as the user", "Mars.", brief("Mars."), [-16, 160]], ["longer", "Thank you.", madeUp("Thank you."), [-24, 480]],
+      ["of a length that isn't known", "Then.", brief("Then."), [-24, undefined]],
+      ["a no", "No.", brief("No."), [-24, 192]], ["an order from far away", "Be quiet.", [], [-40, 192]], ["what stop is heard as", "Start.", [], [-40, 192]],
+    ] as const)("is shown all the same if it is %s", async (_, words, doubts, sound) => {
+      await b.utters(words, [...doubts], ...sound);
       expect(b.state.held.map(({ text }) => text)).toEqual([words]);
       expect(unsent()).toEqual([]);
     });
