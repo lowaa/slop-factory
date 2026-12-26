@@ -660,8 +660,9 @@ export class VoiceDesk {
     if (request.unfinished) return;
     const all = request.take();
     for (const [at, whole] of all.entries()) {
-      const why = mayBeStop(whole.text, true) ? "stop" : strayIn(whole.doubts);
-      if (why) this.hold({ ...whole, request }, why, said.turn);
+      const why = strayIn(whole.doubts);
+      if (mayBeStop(whole.text, true)) this.waitAfterStart(request, whole, said.turn);
+      else if (why) this.hold({ ...whole, request }, why, said.turn);
       else if (said.repeats && isYesOrNo(whole.text)) this.holdRepeat({ ...whole, request }, said.turn);
       else if (at === all.length - 1 && mayGoOn(whole.text)) this.waitForMore(request, whole);
       else this.obey({ ...whole, request });
@@ -677,13 +678,25 @@ export class VoiceDesk {
   // waitForMore gives the user a moment to finish a command, so that half of
   // one is neither carried out nor sent.
   private waitForMore(request: SpokenRequest, whole: Utterance) {
+    this.unlessMore(request, whole, words => {
+      if (parseCommand(words.text)) this.obey({ ...words, request });
+      else this.update({ notice: `“${words.text}” sounded unfinished, so nothing was done. Say all of it again.` });
+    });
+  }
+
+  // waitAfterStart is silent at once, in case it was "stop". If the user goes on
+  // after all, "start" was the beginning of what they ask.
+  private waitAfterStart(request: SpokenRequest, whole: Utterance, turn?: string) {
+    this.stopSpeaking();
+    this.unlessMore(request, whole, words => this.hold({ ...words, request }, "stop", turn));
+  }
+
+  private unlessMore(request: SpokenRequest, whole: Utterance, act: (words: Utterance) => void) {
     request.wait(whole);
     const timer = setTimeout(() => {
       this.waiting.delete(timer);
       const words = request.waited(whole);
-      if (!words) return;
-      if (parseCommand(words.text)) this.obey({ ...words, request });
-      else this.update({ notice: `“${words.text}” sounded unfinished, so nothing was done. Say all of it again.` });
+      if (words) act(words);
     }, GOES_ON_WITHIN_MS);
     this.waiting.add(timer);
   }
