@@ -17,7 +17,7 @@ import type { SettingsStore } from "./settings_store";
 import { mayBeStop, spokenOrder } from "./spoken_order";
 import { SpokenRequest, type Words } from "./spoken_request";
 import { Store } from "./store";
-import { Switchboard, type CommandQuestion } from "./switchboard";
+import { Switchboard, type CommandQuestion, type Renamed } from "./switchboard";
 import { TurnTimes } from "./turn_times";
 import { Unconfirmed, type Sending } from "./unconfirmed";
 import { VoiceChatError, type ChatState, type FollowEvent, type VoiceChat, type VoiceMessage } from "./voice_chat";
@@ -96,6 +96,8 @@ export interface DeskState {
   reading: boolean;
   // What the page last said of itself, until the next press.
   announcement?: string;
+  // The chat that was renamed last, if that can be undone.
+  renamed?: Renamed;
   // The last thing that went wrong, until the next press.
   notice?: string;
 }
@@ -311,6 +313,10 @@ export class VoiceDesk {
         this.page?.go(chat);
       },
       showList: () => { if (this.visit) this.page?.showList(this.visit.id); },
+      renamed: ({ id, title }) => {
+        const { chat } = this.state.snapshot();
+        if (chat?.id === id) this.update({ chat: { ...chat, title } });
+      },
       tell: text => this.announce(text),
       send: (said, read) => {
         // The switch itself, sent at a tap, is nothing else that they asked.
@@ -945,6 +951,7 @@ export class VoiceDesk {
     this.update({
       question: this.outbox.question, sending: this.outbox.sending,
       command: this.switchboard.question, seeking: this.switchboard.busy,
+      renamed: this.switchboard.renamed,
     });
     void this.ask();
     this.tune();
@@ -1401,6 +1408,7 @@ export class VoiceDesk {
     const here = words.chat.id === this.visit?.id;
     if (here && command?.do === "switch") this.repeats.switched();
     else this.repeats.movedOn();
+    if (!command) this.switchboard.movedOn();
     if (!command) this.outbox.add(words, read);
     else if (here) this.switchboard.run(command, words);
     else this.update({ notice: `You said “${words.text}” and have moved since, so nothing was done.` });

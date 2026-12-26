@@ -9,6 +9,7 @@ import { ChevronDown, MessagesSquare, Mic, MicOff, Settings2, Square, VolumeX } 
 import type { Ticket } from "../../../webapi/gen/slopbot/web/v1/web_pb";
 import { useRoute, validId } from "../routes";
 import { ChatSwitcher, NewVoiceChat } from "./chat_switcher";
+import { Announcement, Renamable } from "./rename";
 import { CommandCard } from "./command_card";
 import { Choose } from "./choose";
 import { HeldBack } from "./held_words";
@@ -105,11 +106,13 @@ function Open({ desk, id, state }: { desk: VoiceDesk; id: string; state: DeskSta
   return (
     <div className="voice-page" data-asking={asking(state)}>
       <header>
-        <Link to="/" search={{ view: "voice", chat: id, panel: "history" }} aria-label={`${chat.title}. Change conversation`}>
-          <strong>{chat.title}</strong>
-          <small>{scopeName(chat.scope)}{state.following !== "live" && " · " + connecting[state.following]}</small>
-          <ChevronDown aria-hidden size={20} />
-        </Link>
+        <Renamable key={id} desk={desk} chat={chat} label="Rename conversation">
+          <Link to="/" search={{ view: "voice", chat: id, panel: "history" }} aria-label={`${chat.title}. Change conversation`}>
+            <strong>{chat.title}</strong>
+            <small>{scopeName(chat.scope)}{state.following !== "live" && " · " + connecting[state.following]}</small>
+            <ChevronDown aria-hidden size={20} />
+          </Link>
+        </Renamable>
         {chat.working && !doubtfulCancel && <CancelTurn desk={desk} state={state} />}
         <Link className="voice-link" to="/" search={{ view: "voice", chat: id, panel: "settings" }} aria-label="Voice settings"><Settings2 aria-hidden size={20} /></Link>
       </header>
@@ -120,7 +123,7 @@ function Open({ desk, id, state }: { desk: VoiceDesk; id: string; state: DeskSta
         <Asked desk={desk} state={state} />
         <HeldBack desk={desk} held={state.held} />
         {doubtfulCancel && <DoubtfulCancel desk={desk} turn={doubtfulCancel} />}
-        <output className="voice-announcement">{state.announcement}</output>
+        <Announcement desk={desk} state={state} />
         <Talk desk={desk} state={state} readiness={readiness} />
         {!command && !question && !closed(state) && <VoiceText desk={desk} state={state} />}
         <CloudMark state={state} />

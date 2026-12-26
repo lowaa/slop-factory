@@ -862,6 +862,8 @@ last used first, or by voice:
 | "Switch to the release planning chat", "Open the conversation about ticket 234" | Goes to it |
 | "Go back to the last chat" | Goes to the one before |
 | "New chat", "New chat for ticket 234", "New chat called release planning" | Makes one with this one's harness, model, effort and mode, and goes to it |
+| "Call this chat Mars", "Rename this chat to Mars" | Renames it, and says the new name |
+| "Change the name back" | Gives it its old name again |
 | "Which chat is this?" | Says its name |
 | "Show my chats" | Opens the list |
 
@@ -877,6 +879,11 @@ last used first, or by voice:
   release planning") waits a second for the rest, so that a pause doesn't cut it
   in two. "Switch to the" with nothing after it does nothing.
 - The page says which conversation it is in after every change.
+- To rename by touch, use the pencil beside the name, at the top or in the list.
+  **Undo** beside "This chat is now called Mars" takes a new name back. "Change
+  the name back" does too, until you ask the agent something else: after that say
+  "Change this chat's name back". Two conversations can have the same name, and
+  the page says so. Hands-free, a new name waits a second for the rest of it.
 - If several go by a name it asks which. If none does it never guesses: it
   shows the closest, and **Send as a message** gives your words to the agent
   instead. It looks at the 200 last used that aren't archived.

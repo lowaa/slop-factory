@@ -89,6 +89,8 @@ export interface VoiceChat {
   open(chat: string, signal?: AbortSignal): Promise<Snapshot>;
   // As with send: after an "unknown" outcome, the same again makes no second.
   create(chat: NewChat): Promise<ChatState>;
+  // The same again does no harm.
+  rename(chat: string, title: string): Promise<ChatState>;
   // Never retried here. After an "unknown" outcome, send the same prompt
   // again unchanged: it is accepted once however often it is sent.
   send(prompt: Prompt): Promise<{ message: string }>;

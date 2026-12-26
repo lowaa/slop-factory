@@ -1,9 +1,9 @@
 import type { Doubt } from "@slop-factory/voice";
 import { newRequestId } from "../request_id";
 import type { ChatName, Utterance } from "./outbox";
-import { choiceAmong, find, parseAnswer, type Answer, type Command, type Target } from "./phrases";
+import { choiceAmong, find, isCalled, parseAnswer, type Answer, type Command, type Target } from "./phrases";
 import { VoiceChatError, type ChatState, type NewChat, type VoiceChat } from "./voice_chat";
-import { chatName, clip, scopeName, targetName, type TicketTitle } from "./wording";
+import { chatName, clip, newName, scopeName, targetName, type TicketTitle } from "./wording";
 
 // What the user is asked about a command. confirm: it may have been misheard.
 // which: several chats go by that name. near: none does, though these are
@@ -23,6 +23,15 @@ export interface CommandQuestion extends Utterance {
   ask: Ask;
 }
 
+// A chat's new name, which can be taken back.
+export interface Renamed {
+  chat: string;
+  was: string;
+  name: string;
+  // What the page said of it.
+  told?: string;
+}
+
 export interface SwitchboardPorts {
   chats: VoiceChat;
   // The configured repositories' names.
@@ -32,6 +41,7 @@ export interface SwitchboardPorts {
   before: () => ChatName | undefined;
   go: (chat: string, created: boolean) => void;
   showList: () => void;
+  renamed: (chat: ChatState) => void;
   tell: (text: string) => void;
   // Sends the words to the agent after all. read: the user has seen them.
   send: (said: Utterance, read: boolean) => void;
@@ -52,7 +62,13 @@ const failures: Record<VoiceChatError["reason"], string> = {
   unreachable: "Slop-bot didn’t answer. Check the connection, then try again.",
 };
 
-// Switchboard finds and makes chats, for a tap or for something said. What it
+const unnamed: Partial<Record<VoiceChatError["reason"], string>> = {
+  invalid: failures.invalid,
+  missing: "That conversation isn’t available any more.",
+  busy: failures.busy,
+};
+
+// Switchboard finds, names and makes chats, for a tap or for something said. What it
 // finds only opens another chat: nothing here ends a turn.
 export class Switchboard {
   private readonly ports: SwitchboardPorts;
@@ -61,6 +77,9 @@ export class Switchboard {
   // The one under way. Replaced or dropped, it does nothing more.
   private job?: object;
   private keys = 0;
+  private last?: Renamed;
+  // Nothing has been asked of the agent since the last renaming.
+  private justRenamed = false;
 
   constructor(ports: SwitchboardPorts, now = () => new Date()) {
     this.ports = ports;
@@ -73,6 +92,45 @@ export class Switchboard {
 
   get busy() {
     return !!this.job;
+  }
+
+  get renamed() {
+    return this.last;
+  }
+
+  // movedOn is for something asked of the agent.
+  movedOn() {
+    this.justRenamed = false;
+  }
+
+  // rename gives a chat another name, and says so. It returns what went wrong,
+  // if anything did.
+  async rename(chat: ChatName, title: string): Promise<string | undefined> {
+    const { ports } = this;
+    try {
+      const now = await ports.chats.rename(chat.id, title);
+      const last: Renamed = { chat: chat.id, was: chat.title, name: now.title };
+      this.last = last;
+      this.justRenamed = true;
+      ports.renamed(now);
+      const shared = await this.isShared(now);
+      // Another name since is the one to speak of.
+      if (this.last !== last) return undefined;
+      const told = newName(chat, now.title, { here: ports.here()?.id === chat.id, shared });
+      this.last = { ...last, told };
+      ports.tell(told);
+      ports.changed();
+      return undefined;
+    } catch (error) {
+      const reason = error instanceof VoiceChatError ? error.reason : "unreachable";
+      return unnamed[reason] ?? "Couldn’t confirm the new name. Check the connection, then try again.";
+    }
+  }
+
+  // unname gives the chat that was renamed last its old name again.
+  async unname() {
+    const { last } = this;
+    if (last) await this.renameAloud({ id: last.chat, title: last.name }, last.was);
   }
 
   // reset drops what was asked for in a chat that the user has left.
@@ -219,6 +277,8 @@ export class Switchboard {
     switch (command.do) {
       case "switch": return command.loose ? this.called(command.to.kind === "name" ? command.to.name : "", said, command.loose) : this.look(command.to, said);
       case "create": return this.make(command, said);
+      case "rename":
+      case "unname": return this.nameHere(command, said);
       case "list": return ports.showList();
       case "back": {
         const before = ports.before();
@@ -234,6 +294,31 @@ export class Switchboard {
       }
     }
     return undefined;
+  }
+
+  private async renameAloud(chat: ChatName, title: string) {
+    const problem = await this.rename(chat, title);
+    if (problem) this.ports.tell(problem);
+  }
+
+  // The name is given by now, so not finding out is no reason to say it isn't.
+  private async isShared({ id, title }: ChatState) {
+    try {
+      return (await this.recent()).some(other => other.id !== id && isCalled(title, other));
+    } catch {
+      return false;
+    }
+  }
+
+  private async nameHere(command: Extract<Command, { do: "rename" | "unname" }>, said: Utterance) {
+    const here = this.ports.here();
+    if (!here) return;
+    if (command.do === "rename") {
+      if (command.title === here.title) this.ports.tell(`This chat is already called ${clip(here.title)}.`);
+      else await this.renameAloud(here, command.title);
+    } else if (command.loose && !(this.justRenamed && this.last?.chat === here.id)) this.ports.send(said, false);
+    else if (this.last?.chat === here.id) await this.unname();
+    else this.ports.tell("There is no earlier name to go back to.");
   }
 
   private async look(to: Target, said: Utterance) {
@@ -259,17 +344,22 @@ export class Switchboard {
     this.ask(said, { kind: "none", target });
   }
 
-  // loose: the name was said without "chat", so what has none near is for
-  // the agent, and so is a name that isn't exact if it may only be that.
-  private async called(name: string, said: Utterance, loose?: "asks" | "exact") {
+  private async recent() {
     const all: ChatState[] = [];
     let next: string | undefined;
     do {
       // oxlint-disable-next-line no-await-in-loop -- a page names the next
-      const found = await this.whileHere(this.ports.chats.list({ recent: true, size: page, page: next }));
+      const found = await this.ports.chats.list({ recent: true, size: page, page: next });
       all.push(...found.chats);
       ({ next } = found);
     } while (next && all.length < searched);
+    return all;
+  }
+
+  // loose: the name was said without "chat", so what has none near is for
+  // the agent, and so is a name that isn't exact if it may only be that.
+  private async called(name: string, said: Utterance, loose?: "asks" | "exact") {
+    const all = await this.whileHere(this.recent());
     const { clear, found } = find(name, named(all), !!loose);
     const matches = found.map(({ chat }) => chat);
     const choices = this.others(matches);

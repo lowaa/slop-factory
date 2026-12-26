@@ -453,6 +453,23 @@ describe("a switch said without “chat”", () => {
     expect(b.chat.sent).toEqual([]);
   });
 
+  it("waits for a chat's new name, and for the rest of it", async () => {
+    await b.utters("Call this chat");
+    await b.utters("release");
+    expect(b.chat.renamed).toEqual([]);
+    await b.utters("planning.");
+    await vi.advanceTimersByTimeAsync(WAIT_MS);
+    expect(b.chat.renamed).toEqual([{ chat: "7", title: "Release planning" }]);
+    expect(b.chat.sent).toEqual([]);
+  });
+
+  it("doesn't rename a chat without a name", async () => {
+    await b.utters("Rename this chat to");
+    await vi.advanceTimersByTimeAsync(WAIT_MS);
+    expect(b.state.notice).toBe("“Rename this chat to” sounded unfinished, so nothing was done. Say all of it again.");
+    expect([b.chat.renamed, b.chat.sent]).toEqual([[], []]);
+  });
+
   it("does nothing with only its beginning", async () => {
     await b.utters("Switch to the");
     await vi.advanceTimersByTimeAsync(WAIT_MS);

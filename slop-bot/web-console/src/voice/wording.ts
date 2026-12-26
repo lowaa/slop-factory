@@ -35,6 +35,11 @@ export function arrival(chat: ChatState, { created, news, ticket }: { created: b
   return `Now in ${name}.` + (chat.working ? " Still working." : news ? " There is something new here." : "");
 }
 
+// here: it is the chat that is open. shared: another has that name too.
+export function newName(chat: Pick<ChatState, "title">, name: string, { here, shared }: { here: boolean; shared: boolean }) {
+  return `${here ? "This chat" : clip(chat.title)} is now called ${clip(name).replace(/[.!?]+$/, "")}.` + (shared ? " Another conversation is called that too." : "");
+}
+
 export function targetName(to: Target | undefined) {
   if (to?.kind === "ticket") return "ticket " + to.id;
   return to?.kind === "repository" ? "repository " + clip(to.name) : to ? clip(to.name) : "";

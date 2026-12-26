@@ -32,6 +32,22 @@ describe("commands", () => {
   ])("%s", (text, want) => { expect(parseCommand(text)).toEqual(want); });
 
   it.each([
+    ["Call this chat Mars.", "Mars"], ["Call this chat, Mars, please.", "Mars"], ["Name this conversation “Mars.”", "Mars"],
+    ["Rename this chat to release planning", "Release planning"], ["Please rename this conversation to the API v2 work.", "The API v2 work"],
+    ["Change this chat’s name to Mars", "Mars"], ["Change the name of this chat to Mars!", "Mars"],
+  ])("renames: %s", (text, title) => { expect(parseCommand(text)).toEqual({ do: "rename", title }); });
+
+  it.each([
+    ["Change the name back.", true], ["Change this chat's name back", false], ["Put the name of this chat back", false],
+  ])("gives the old name back: %s", (text, loose) => { expect(parseCommand(text)).toEqual({ do: "unname", loose }); });
+
+  it.each([
+    "Call the chat service.", "Rename the chat component to Mars.", "Rename this chat component to Mars.", "Rename this file to Mars.", "Call this Mars.",
+    "Call this chat something better.", "Rename this chat to whatever fits", "Call this chat", "Rename this chat to",
+    "Rename this chat to what we said we would call it in the plan", "Change the name back to Mars in the config.",
+  ])("leaves the agent the naming: %s", text => { expect(parseCommand(text)).toBeUndefined(); });
+
+  it.each([
     "Switch to ticket 239.",
     "Fix the new chat button.",
     "The new chat is broken.",
@@ -62,6 +78,7 @@ describe("commands", () => {
 
   it.each([
     ["Switch to the", true], ["go to", true], ["Please open the", true], ["Switch to the long job.", true], ["Open the long job", true],
+    ["Call this chat", true], ["Rename this chat to", true], ["Change this chat’s name", true], ["Call this chat release", true], ["Call the chat", false],
     ["Switch to the long job chat.", false], ["Switch to the chat for ticket 239", false], ["Fix the bug.", false], ["Switch to ticket 239.", false],
   ])("%s may go on: %s", (text, more) => { expect(mayGoOn(text)).toBe(more); });
 });

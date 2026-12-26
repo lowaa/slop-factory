@@ -15,6 +15,9 @@ export type Command =
   | { do: "switch"; to: Target; loose?: "asks" | "exact" }
   | { do: "create"; for?: Exclude<Target, { kind: "name" }>; title?: string }
   | { do: "back" }
+  | { do: "rename"; title: string }
+  // loose: it didn't say whose name, so it may be work for the agent instead.
+  | { do: "unname"; loose: boolean }
   | { do: "which" }
   | { do: "list" };
 
@@ -138,9 +141,23 @@ const loosely = (loose: "asks" | "exact") => (name = ""): Command | undefined =>
   return { do: "switch", to, loose };
 };
 
+const thisChat = `this ${chat}`;
+const itsName = `(?:${thisChat}'?s (?:name|title)|the (?:name|title) of ${thisChat})`;
+// "Call this chat something better" leaves the name to the agent.
+const unnamed = /^(?:it|that|this|something|anything|whatever|what|when|if|once)(?: |$)/;
+
+function renaming(title = ""): Command | undefined {
+  if (unnamed.test(title) || title.split(" ").length > longestName) return undefined;
+  return { do: "rename", title };
+}
+
 // In this order, as "new" and "last" aren't names. Add a phrase as a rule.
 const rules: Rule[] = [
   rule(`(?:${go} |go |switch )?${the}?(?:back to )?(?:the |my )?(?:last|previous) ${chat}|(?:go|switch|take me) back(?: to ${the}(?:last |previous )?${chat})`, () => ({ do: "back" })),
+  rule(`(?:call|name) ${thisChat} (.+)`, renaming),
+  rule(`(?:rename ${thisChat}|change ${itsName}) to (.+)`, renaming),
+  rule(`(?:change|put) ${itsName} back`, () => ({ do: "unname", loose: false })),
+  rule("(?:change|put) the name back", () => ({ do: "unname", loose: true })),
   rule(`(?:which|what) ${chat} (?:is this|am i in|are we in|is open|is it)`, () => ({ do: "which" })),
   rule(`(?:switch|change|show|list|open|show me)(?: ${the}| all | all the | )?(?:recent )?${chat}s?`, () => ({ do: "list" })),
   rule(`(?:${making} )?(?:an? |the )?(?:brand )?new ${chat}(?: (?:for|about|on|in) (?!.* called )(.+))?`, about => creation(about)),
@@ -154,7 +171,7 @@ const rules: Rule[] = [
   rule(`(?:open|show me) ${the}(.+)`, loosely("exact")),
 ];
 
-const beginning = new RegExp(`^(?:${go})(?: (?:the|my|our|that|an?))?$`, "u");
+const beginning = new RegExp(`^(?:${go}(?: (?:the|my|our|that|an?))?|(?:call|name) ${thisChat}|(?:rename ${thisChat}|change ${itsName})(?: to)?)$`, "u");
 
 // mayGoOn reports whether what was said may be the start of a command, so
 // that what comes next could change what it is.
@@ -162,14 +179,15 @@ export function mayGoOn(text: string) {
   const said = plain(text).replace(politeStart, "");
   if (beginning.test(said)) return true;
   const command = parseCommand(text);
-  return command?.do === "switch" && !!command.loose;
+  // Only a pause tells where a new name ends.
+  return command?.do === "rename" || (command?.do === "switch" && !!command.loose);
 }
 
 export function parseCommand(text: string): Command | undefined {
   const said = plain(text).replace(politeStart, "").replace(politeEnd, "");
   for (const read of rules) {
     const command = read(said);
-    if (command) return command.do === "create" && command.title ? { ...command, title: asSaid(text, command.title) } : command;
+    if (command) return "title" in command && command.title ? { ...command, title: asSaid(text, command.title) } : command;
   }
   return undefined;
 }
@@ -179,7 +197,7 @@ function asSaid(text: string, name: string) {
   const length = name.split(" ").length;
   const all = text.trim().replace(/[.!?]+$/, "").split(/\s+/);
   for (let end = all.length; end >= length; end--) {
-    const part = all.slice(end - length, end).join(" ");
+    const part = all.slice(end - length, end).join(" ").replace(/^["“‘']+|[.,!?;:"”’']+$/g, "");
     if (plain(part) === name) return part.charAt(0).toUpperCase() + part.slice(1);
   }
   return name.charAt(0).toUpperCase() + name.slice(1);
@@ -249,6 +267,11 @@ export interface Named {
   also?: string;
 }
 
+// isCalled reports whether a name is all of its title, as it would be said.
+export function isCalled(name: string, { title }: Named) {
+  return words(title).join("") === words(name).join("");
+}
+
 // find looks for what goes by a name. clear: these do, and one is the answer.
 // Otherwise some may have been meant.
 // loose: the name was said without "chat", so it may not be one at all. Only
@@ -257,8 +280,7 @@ export interface Named {
 export function find<T extends Named>(name: string, all: T[], loose = false): { clear: boolean; found: T[] } {
   const wanted = words(name);
   if (!wanted.length) return { clear: false, found: [] };
-  const joined = wanted.join("");
-  const exact = all.filter(({ title }) => words(title).join("") === joined);
+  const exact = all.filter(one => isCalled(name, one));
   if (exact.length) return { clear: true, found: exact };
   if (loose) return { clear: false, found: all.filter(({ title }) => near(wanted, words(title))) };
   const scored = all.map(one => {

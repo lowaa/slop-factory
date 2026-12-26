@@ -9,6 +9,7 @@ import { NewChat } from "../new_chat";
 import { When } from "../work";
 import { BackToTalking } from "./back_to_talking";
 import { CommandCard } from "./command_card";
+import { Announcement, Renamable } from "./rename";
 import type { ChatState } from "./voice_chat";
 import type { DeskState, VoiceDesk } from "./voice_desk";
 import { scopeName } from "./wording";
@@ -16,13 +17,15 @@ import "../chat.scss";
 
 const marks = { waiting: "Waiting for your answer", working: "Working", new: "New since you left" };
 
-function Entry({ desk, chat, selected }: { desk: VoiceDesk; chat: ChatState; selected: boolean }) {
+function Entry({ desk, chat, selected, renamed }: { desk: VoiceDesk; chat: ChatState; selected: boolean; renamed: () => void }) {
   const news = desk.news(chat);
   return (
-    <Link to="/" search={{ view: "voice", chat: chat.id }} aria-current={selected ? "true" : undefined} onClick={() => desk.unlock()}>
-      <strong>{chat.title}</strong>
-      <small>{scopeName(chat.scope)} · <When at={chat.activity} />{news && <> · <b>{marks[news]}</b></>}</small>
-    </Link>
+    <Renamable desk={desk} chat={chat} label={`Rename ${chat.title}`} renamed={renamed}>
+      <Link to="/" search={{ view: "voice", chat: chat.id }} aria-current={selected ? "true" : undefined} onClick={() => desk.unlock()}>
+        <strong>{chat.title}</strong>
+        <small>{scopeName(chat.scope)} · <When at={chat.activity} />{news && <> · <b>{marks[news]}</b></>}</small>
+      </Link>
+    </Renamable>
   );
 }
 
@@ -47,7 +50,7 @@ export function ChatSwitcher({ desk, selected, state }: { desk: VoiceDesk; selec
         </Button>
         <Link className="voice-link" to="/" search={{ view: "voice", chat: selected, panel: "new" }}>More options</Link>
       </div>
-      <output>{state.announcement}</output>
+      <Announcement desk={desk} state={state} undone={() => void refetch()} />
       {command?.ask.kind === "unconfirmed" && <CommandCard key={command.key} question={command} board={desk.switchboard} unlock={() => desk.unlock()} />}
       <label>Search titles and messages
         <input type="search" value={search} maxLength={1024} onChange={event => setSearch(event.target.value)} />
@@ -55,7 +58,7 @@ export function ChatSwitcher({ desk, selected, state }: { desk: VoiceDesk; selec
       {isError && <p role="alert">Couldn’t load the conversations. <Button onClick={() => void refetch()}>Retry</Button></p>}
       {isPending && <output>Searching…</output>}
       {data && !chats.length && <p>No conversations found.</p>}
-      {chats.map(chat => <Entry key={chat.id} desk={desk} chat={chat} selected={chat.id === selected} />)}
+      {chats.map(chat => <Entry key={chat.id} desk={desk} chat={chat} selected={chat.id === selected} renamed={() => void refetch()} />)}
       {hasNextPage && <Button disabled={isFetching} onClick={() => void fetchNextPage()}>More conversations</Button>}
     </div></div>
   );
