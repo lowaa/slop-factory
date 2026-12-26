@@ -454,19 +454,19 @@ func (l *Listener) overhear(ctx context.Context, bar *Bar) {
 	}
 	audio, err := l.Session.Listen(l.ear.set, l.choice)
 	if err != nil {
-		l.noOrder(near, "failed")
+		l.leave(near, "failed")
 		return
 	}
 	// Nobody may have said it to us, so it never leaves this machine.
 	if !audio.Local() {
 		audio.Discard()
-		l.noOrder(near, "not local")
+		l.leave(near, "not local")
 		return
 	}
 	l.recent.copy(func(pcm []byte) { err = audio.Write(pcm) })
 	if err != nil {
 		audio.Discard()
-		l.noOrder(near, "failed")
+		l.leave(near, "failed")
 		return
 	}
 	audio.Expect(orders)
@@ -510,7 +510,7 @@ func (l *Listener) overheard(c *command) {
 	}
 	l.aside = nil
 	if c.err != nil {
-		l.noOrder(s.sound, "failed")
+		l.leave(s.sound, "failed")
 		return
 	}
 	switch v := s.judge(c.said); v.Not {
@@ -518,6 +518,7 @@ func (l *Listener) overheard(c *command) {
 		l.noOrder(s.sound, v.Not, "sure", hundredths(v.Sure))
 	case "":
 		l.Logger.Info("a short order was heard over a reply", "speech", s.sound.Speech, "level_db", math.Round(s.sound.Level), "sure", hundredths(v.Sure), "after", l.Clock.Now().Sub(s.lastAt))
+		l.unlogged() // that is the end of the reply
 		l.number++
 		l.Events.SpeechStarted(l.number)
 		l.Events.TurnEnded(l.number, s.last, l.Clock.Now().Sub(s.lastAt))
@@ -533,7 +534,7 @@ func (l *Listener) dropAside() {
 		return
 	}
 	l.aside.audio.Discard()
-	l.noOrder(l.aside.sound, "dropped")
+	l.leave(l.aside.sound, "dropped")
 	l.aside = nil
 }
 

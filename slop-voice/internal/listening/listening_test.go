@@ -633,6 +633,24 @@ func TestAnOrderTooShortForTheBar(t *testing.T) {
 		d.say("qq__aaaaa___")
 		assert.Equal(t, 7, lines("not speech"), "it starts over with each")
 		assert.Equal(t, 1, lines("count="))
+		d.say(strings.Repeat("qq__", 7) + "ss___")
+		assert.Equal(t, 1, lines(`count=2 why="not speech"`), "an order ends a reply too")
+	})
+	run("goes unheard if the engine fails, and nobody is told", everything, func(t *testing.T, d *desk) {
+		d.engine.transcribe = func(context.Context, *provider.Recording) (*provider.Transcription, error) {
+			return nil, errors.New("no")
+		}
+		d.say("ss___")
+		assert.Contains(t, d.logs.String(), `why=failed`)
+		for range 9 {
+			d.say("________________________ss___")
+		}
+		assert.Equal(t, 5, strings.Count(d.logs.String(), `why=failed`))
+		d.engine.transcribe = func(context.Context, *provider.Recording) (*provider.Transcription, error) {
+			return &provider.Transcription{Text: content.NewText("s")}, nil
+		}
+		d.say("ss___")
+		assert.Equal(t, []string{"started 1", "ended 1 at 26800", "said 1: s"}, d.told())
 	})
 	run("is dropped when somebody goes on", everything, func(t *testing.T, d *desk) {
 		dropped := make(chan struct{})
