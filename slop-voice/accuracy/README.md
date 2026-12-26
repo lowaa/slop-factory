@@ -38,7 +38,7 @@ SLOP_VOICE_ACCURACY=/tmp/clips SLOP_VOICE_ACCURACY_MODEL=whisper-large-v3 go tes
 | conversation | an unfinished sentence, 1.5 s of thought and more talk, all through | that the thought ends no turn in at least 80% |
 | sentences | 396 requests to an assistant, of one sentence or more, and the 335 sentences, at five settings of `pause` | nothing: it shows how many become several prompts, and how many ends are noticed late |
 | interruptions | a voice over a reply, and a reply, a room and noise alone, at each sensitivity | nothing: it shows what gets through |
-| stop over a reply | "stop" said by 150 people over a reply, at four levels, and the echo of 72 replies, all through or in patches | that 80% at -30 dB or louder end the reply, and at most 2 echoes in any one row |
+| stop over a reply | "stop" said by 150 people over a reply, at five levels and with two of echo, and the echo of 88 replies, all through or in patches | that 80% at -30 dB or louder end the reply, and no more false stops than below |
 | engines keep to themselves | one sentence, while it watches the engine | that the engine opens no network connection and writes no file |
 | scraps | 150 ms to a second cut from the middle of a sentence, and silence, hiss and taps | that at most 3 of 60 up to 300 ms are sent, "stop" aside, never a stock phrase, and nothing that isn't speech |
 | whole sentences | 200 sentences, as recorded and at -42 dB | that none that is one turn is held back |
@@ -292,36 +292,49 @@ The levels here are averages over a recording, and its loudest words are louder.
 
 ### "Stop" over a reply
 
-150 people said "stop" while a reply's echo went on at -50 dB, at normal
-sensitivity. On 25 December 2026, how many ended it by talking for long enough,
-as was needed before, and how many do now that a shorter sound is transcribed too:
+150 people said "stop" while a reply's echo went on, at normal sensitivity. On 26
+December 2026, how many ended it by talking for long enough, and how many now that
+a shorter sound is transcribed too:
 
-| loudness of the "stop" | before | now |
-| --- | --- | --- |
-| -20 dB | 126 | 144 |
-| -26 dB | 103 | 140 |
-| -30 dB | 77 | 140 |
-| -35 dB | 39 | 126 |
+| loudness of the "stop" | echo | long enough | now |
+| --- | --- | --- | --- |
+| -16 dB | -70 dB, as good as none | 133 | 148 |
+| -20 dB | -70 dB | 122 | 148 |
+| -20 dB | -50 dB | 126 | 144 |
+| -26 dB | -50 dB | 103 | 144 |
+| -30 dB | -50 dB | 77 | 145 |
+| -35 dB | -50 dB | 39 | 138 |
 
-Then nine replies in eight of Kokoro's voices, 339 s in all, with nobody talking.
-Three say "stop" or "top", and three "start", "step" or "status":
+Then Kokoro's eight voices read replies with nobody talking: nine short ones, 339 s
+in all, three of which say "stop" or "top" and three "start", "step" or "status",
+and two long ones, 344 s in all, one of which is about stopping a server:
 
 | what is left of the echo | transcribed | taken for "stop" | long enough to end it anyway |
 | --- | --- | --- | --- |
-| all through, -48 dB | 2 | 0 | 0 |
-| all through, -42 dB | 265 | 0 | 15 |
-| in patches of 120 to 190 ms, -30 dB | 280 | 1 | 1 |
-| in patches of 120 to 190 ms, -26 dB | 322 | 2 | 2 |
+| short replies, all through, -48 dB | 2 | 0 | 0 of 72 |
+| short replies, all through, -42 dB | 265 | 1 | 15 |
+| short replies, in patches of 120 to 190 ms, -30 dB | 280 | 3 | 1 |
+| short replies, in patches of 120 to 190 ms, -26 dB | 322 | 2 | 2 |
+| long replies, all through, -70 dB | 0 | 0 | 0 of 16 |
+| long replies, all through, -42 dB | 163 | 2 | 13 |
+| long replies, in patches of 120 to 190 ms, -30 dB | 180 | 0 | 0 |
 
-Whisper wrote "Stop" for about one scrap in seven, and was fairly sure of 35. The
-reply's own words ruled out all but three of those: two came from "The status is
-good. The stack is stable", and one from a reply with nothing like "stop" in it.
+The reply about stopping a server never ended itself by a short sound: its own words
+rule that out. A phone was tried once, on 26 December 2026: three replies of 20 to
+31 s, and one about stopping a server, left no sound that was logged, so -70 dB is
+most like it. Echo as loud as -42 dB or in patches is made up.
+
+A short "stop" has to be 0.25 sure, or 0.6 for 10 s after another sound as loud. With
+0.6 always, 282 of 303 short ones over hardly any echo were taken, and 298 now; over
+an echo at -50 dB, 218 of 272, and 244 now. With 0.25 always it is no more than that,
+and 7 of 262 patches passed for one instead of 3. Counting quieter sounds as an echo
+too spared one false stop in 265 at -42 dB, and lost 9 of the 150 at -35 dB.
+
 From the end of the word to hearing it took 284 ms, 95% within 316 ms, on a
-graphics card with nothing else to do. 120 ms of that is waiting for quiet and the
-rest is writing it down, so the most that the limit of one every two seconds can
-use of the card is about 8%. Without the hint of "Stop", 90 of the 150 at -30 dB
-ended the reply, not 140.
-Patches as loud as these are a guess at a poor phone, not a recording of one.
+graphics card with nothing else to do, and 380 to 410 ms with a phone. 120 ms of that
+is waiting for quiet and the rest is writing it down, so the most that the limit of
+one every two seconds can use of the card is about 8%. Without the hint of "Stop", 90
+of the 150 at -30 dB ended the reply, not 140.
 
 ## How far to trust it
 

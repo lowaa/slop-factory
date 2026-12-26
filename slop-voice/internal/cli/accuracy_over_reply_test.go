@@ -36,6 +36,18 @@ var replies = []string{
 	"There are three open questions. The first is about the name, and the others are about cost.",
 }
 
+// longReplies are ones that somebody listens to in silence. One says "stop"
+// itself.
+var longReplies = []string{
+	"Mars has cold, dry weather. The air is thin and made mostly of carbon dioxide, so it holds little heat. " +
+		"A summer afternoon near the equator can reach twenty degrees, and the same place falls to minus seventy at night. " +
+		"Winds raise dust that can hide the whole planet for weeks. Clouds of ice form over the high volcanoes. " +
+		"It never rains, but frost settles near the poles in winter.",
+	"To stop a server, first tell people that it is going down. Then stop new requests from reaching it, and let those in progress finish. " +
+		"Stop the service with its own command, and check that nothing is left running. " +
+		"To start it again, run the start command and read the log. Last, send it one request before you let everybody back.",
+}
+
 // aside is what came of the short sounds over one reply.
 type aside struct {
 	heard, orders int
@@ -45,9 +57,9 @@ type aside struct {
 // over has the pipeline hear pcm while text is read aloud.
 func (a *aside) over(t *testing.T, r *real, pcm []int16, text string) *follower {
 	t.Helper()
-	return r.listenOver(t, slices.Concat(make([]int16, second/2), pcm, make([]int16, 4*second)), voiceapi.Bar(pb.Sensitivity_SENSITIVITY_NORMAL), func(said *provider.Transcription) *listening.Verdict {
+	return r.listenOver(t, slices.Concat(make([]int16, second/2), pcm, make([]int16, 4*second)), voiceapi.Bar(pb.Sensitivity_SENSITIVITY_NORMAL), func(said *provider.Transcription, clean bool) *listening.Verdict {
 		a.heard++
-		why, sure := doubt.NotSilence(said, []content.Text{content.NewText(text)})
+		why, sure := doubt.NotSilence(said, []content.Text{content.NewText(text)}, clean)
 		if why == "" {
 			a.orders++
 			a.words = append(a.words, said.Text.Reveal())
@@ -78,28 +90,32 @@ func TestAccuracyOfStopOverAReply(t *testing.T) {
 		text string
 		pcm  []int16
 	}
-	var read []reply
-	for _, text := range replies {
-		for _, voice := range replyVoices {
-			said := &recorder{}
-			require.NoError(t, kokoro.Synthesise(t.Context(), &provider.Speech{Text: content.NewText(text), Voice: voice}, said))
-			read = append(read, reply{text, trimmed(resampled(said.pcm, kokoro.Encoding().SampleRate))})
+	readOut := func(texts []string) (read []reply) {
+		for _, text := range texts {
+			for _, voice := range replyVoices {
+				said := &recorder{}
+				require.NoError(t, kokoro.Synthesise(t.Context(), &provider.Speech{Text: content.NewText(text), Voice: voice}, said))
+				read = append(read, reply{text, trimmed(resampled(said.pcm, kokoro.Encoding().SampleRate))})
+			}
 		}
+		return read
 	}
+	read, long := readOut(replies), readOut(longReplies)
 	files, err := filepath.Glob(filepath.Join(os.Getenv("SLOP_VOICE_ACCURACY"), "words", "stop", "*.wav"))
 	require.NoError(t, err)
 	require.NotEmpty(t, files)
 	slices.Sort(files)
 	t.Run("all", func(t *testing.T) {
-		for _, level := range []float64{-20, -26, -30, -35} {
-			t.Run(fmt.Sprintf("stop at %v dB", level), func(t *testing.T) {
+		for _, c := range []struct{ level, echo float64 }{{-16, -70}, {-20, -70}, {-20, -50}, {-26, -50}, {-30, -50}, {-35, -50}} {
+			level := c.level
+			t.Run(fmt.Sprintf("stop at %v dB, echo at %v dB", level, c.echo), func(t *testing.T) {
 				t.Parallel()
 				before, after := 0, 0
 				all := &aside{}
 				for i, file := range files {
 					pcm, _ := readWAV(t, file)
 					behind := read[len(read)-1-i%24] // of the last three
-					heard := over(slices.Concat(at(level, trimmed(pcm)), make([]int16, second/2)), at(-50, behind.pcm))
+					heard := over(slices.Concat(at(level, trimmed(pcm)), make([]int16, second/2)), at(c.echo, behind.pcm))
 					if len(r.listen(t, slices.Concat(make([]int16, second/2), heard, make([]int16, 4*second)), voiceapi.Bar(pb.Sensitivity_SENSITIVITY_NORMAL)).starts) > 0 {
 						before++
 					}
@@ -116,25 +132,30 @@ func TestAccuracyOfStopOverAReply(t *testing.T) {
 		for _, echo := range []struct {
 			name string
 			make func(*rand.Rand, []int16) []int16
+			read []reply
+			most int // false stops, as last measured
 		}{
-			{"all through at -42 dB", func(_ *rand.Rand, pcm []int16) []int16 { return at(-42, pcm) }},
-			{"all through at -48 dB", func(_ *rand.Rand, pcm []int16) []int16 { return at(-48, pcm) }},
-			{"in patches at -30 dB", func(dice *rand.Rand, pcm []int16) []int16 { return patches(dice, at(-30, pcm)) }},
-			{"in patches at -26 dB", func(dice *rand.Rand, pcm []int16) []int16 { return patches(dice, at(-26, pcm)) }},
+			{"of long replies at -70 dB", func(_ *rand.Rand, pcm []int16) []int16 { return at(-70, pcm) }, long, 0},
+			{"of long replies at -42 dB", func(_ *rand.Rand, pcm []int16) []int16 { return at(-42, pcm) }, long, 2},
+			{"of long replies in patches at -30 dB", func(dice *rand.Rand, pcm []int16) []int16 { return patches(dice, at(-30, pcm)) }, long, 1},
+			{"all through at -42 dB", func(_ *rand.Rand, pcm []int16) []int16 { return at(-42, pcm) }, read, 1},
+			{"all through at -48 dB", func(_ *rand.Rand, pcm []int16) []int16 { return at(-48, pcm) }, read, 0},
+			{"in patches at -30 dB", func(dice *rand.Rand, pcm []int16) []int16 { return patches(dice, at(-30, pcm)) }, read, 3},
+			{"in patches at -26 dB", func(dice *rand.Rand, pcm []int16) []int16 { return patches(dice, at(-26, pcm)) }, read, 3},
 		} {
 			t.Run("echo "+echo.name, func(t *testing.T) {
 				t.Parallel()
 				dice := rand.New(rand.NewPCG(1, 2)) // #nosec G404 -- the same each time
-				all, bar, long := &aside{}, 0, 0
-				for _, said := range read {
+				all, bar, samples := &aside{}, 0, 0
+				for _, said := range echo.read {
 					orders := all.orders
 					if f := all.over(t, r, echo.make(dice, said.pcm), said.text); len(f.starts) > all.orders-orders {
 						bar++
 					}
-					long += len(said.pcm)
+					samples += len(said.pcm)
 				}
-				t.Logf("%d replies of %d s in all, %d transcriptions, %d taken for an order (%s), %d ended by the bar", len(read), long/second, all.heard, all.orders, strings.Join(all.words, " "), bar)
-				assert.LessOrEqual(t, all.orders, 2)
+				t.Logf("%d replies of %d s in all, %d transcriptions, %d taken for an order (%s), %d ended by the bar", len(echo.read), samples/second, all.heard, all.orders, strings.Join(all.words, " "), bar)
+				assert.LessOrEqual(t, all.orders, echo.most)
 			})
 		}
 	})

@@ -113,8 +113,10 @@ type Options struct {
 	// leaves it to the profile, as does an answer of nil.
 	Bar func() *Bar
 	// Orders is asked as a sound too short for the bar ends, and what it answers
-	// tells whether the words are an order all the same. Nil is for never.
-	Orders func() func(*provider.Transcription) *Verdict
+	// tells whether the words are an order all the same. clean: no other sound
+	// as loud came over the reply lately, so this one is hardly its echo. Nil is
+	// for never.
+	Orders func(clean bool) func(*provider.Transcription) *Verdict
 }
 
 // Verdict is whether words are an order.
@@ -143,6 +145,7 @@ type Listener struct {
 	speech   *speech
 	aside    *speech // too short for the bar, being transcribed
 	asides   allowance
+	loud     int64          // where the last sound was that was loud enough for one, or 0
 	left     map[string]int // the sounds over this reply left alone unheard, by why
 	pieces   []*speech      // of the dictation in progress, being transcribed
 	number   int64
@@ -186,6 +189,7 @@ type speech struct {
 	// An aside's last speech, and whether its words are an order.
 	last   int64
 	lastAt time.Time
+	clean  bool
 	judge  func(*provider.Transcription) *Verdict
 }
 
@@ -448,6 +452,8 @@ func (l *Listener) overhear(ctx context.Context, bar *Bar) {
 		}
 		return
 	}
+	clean := l.loud == 0 || l.received-l.loud > int64(samples(echoing, l.Format))
+	l.loud = l.received
 	if l.aside != nil || !l.asides.take(l.received, l.Format) {
 		l.leave(near, "too many")
 		return
@@ -471,7 +477,7 @@ func (l *Listener) overhear(ctx context.Context, bar *Bar) {
 	}
 	audio.Expect(orders)
 	quiet := samples(apart, l.Format)
-	l.aside = &speech{audio: audio, sound: near, last: l.received - int64(quiet), lastAt: l.arrived.Add(-apart), judge: l.Orders()}
+	l.aside = &speech{audio: audio, sound: near, last: l.received - int64(quiet), lastAt: l.arrived.Add(-apart), clean: clean, judge: l.Orders(clean)}
 	l.transcribe(ctx, l.aside)
 }
 
@@ -515,9 +521,9 @@ func (l *Listener) overheard(c *command) {
 	}
 	switch v := s.judge(c.said); v.Not {
 	default:
-		l.noOrder(s.sound, v.Not, "sure", hundredths(v.Sure))
+		l.noOrder(s.sound, v.Not, "sure", hundredths(v.Sure), "clean", s.clean)
 	case "":
-		l.Logger.Info("a short order was heard over a reply", "speech", s.sound.Speech, "level_db", math.Round(s.sound.Level), "sure", hundredths(v.Sure), "after", l.Clock.Now().Sub(s.lastAt))
+		l.Logger.Info("a short order was heard over a reply", "speech", s.sound.Speech, "level_db", math.Round(s.sound.Level), "sure", hundredths(v.Sure), "clean", s.clean, "after", l.Clock.Now().Sub(s.lastAt))
 		l.unlogged() // that is the end of the reply
 		l.number++
 		l.Events.SpeechStarted(l.number)
@@ -748,6 +754,9 @@ type allowance struct {
 const (
 	asidesAtOnce = 4
 	asideEvery   = 2 * time.Second
+	// echoing is how long one loud sound over a reply makes the next more likely
+	// to be its echo too.
+	echoing = 10 * time.Second
 	// eachLogged is how many sounds of a kind are logged over one reply.
 	eachLogged = 5
 )

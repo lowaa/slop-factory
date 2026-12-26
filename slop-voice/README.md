@@ -334,7 +334,9 @@ the reply is speech too, only quieter. The page sets how much more:
 "Stop" is over sooner than that. So speech as loud but shorter, from 90 ms, is
 transcribed too, with nobody told, and is taken for the user only if all of it is
 an order to be silent: "stop", "cancel", "quiet", "be quiet", "silence", "shush",
-or "stop talking" and the like, and the engine is fairly sure of it. If the reply
+or "stop talking" and the like, and the engine is sure enough of it: 0.25
+while the reply comes back clean, and 0.6 for 10 s after another sound as loud, as
+that may be its echo. If the reply
 has those words in it, or one that sounds like them, such as "stopped", "top",
 "start" or "step", it is taken for the reply's own echo
 and the reply goes on: then "stop talking", or a tap, ends it. At most four are
@@ -342,10 +344,10 @@ transcribed at once and then one every two seconds, and one is dropped as soon a
 somebody talks for longer. A profile that sends voice off this machine is never
 used for it. The log has numbers alone:
 
-- `a short order was heard over a reply speech=128ms level_db=-31 sure=0.87 after=210ms`:
-  `sure` is how sure the engine was of the words, and `after` is from the end of the
-  word
-- `a short sound over a reply was left alone speech=160ms level_db=-15 why="not sure" sure=0.41`
+- `a short order was heard over a reply speech=128ms level_db=-31 sure=0.87 clean=true after=210ms`:
+  `sure` is how sure the engine was of the words, `clean` is that no other sound as
+  loud came in the 10 s before, and `after` is from the end of the word
+- `a short sound over a reply was left alone speech=160ms level_db=-15 why="not sure" sure=0.41 clean=false`
 
 `why` says what to look into when "stop" did nothing:
 
@@ -355,7 +357,7 @@ used for it. The log has numbers alone:
 | `not speech` | was loud enough, but not speech to the detector |
 | `too short` | was speech for less than 90 ms |
 | `other words` | was written down as something else |
-| `not sure` | was written down as an order, with `sure` under 0.6 |
+| `not sure` | was written down as an order, with `sure` under 0.25 if `clean`, else 0.6 |
 | `in the reply` | was an order that the reply has in it too, or a word like it |
 | `too many`, `dropped`, `failed` | wasn't written down: the limit was reached, somebody talked on or the engine failed |
 | `not local` | would have had to leave this machine |
