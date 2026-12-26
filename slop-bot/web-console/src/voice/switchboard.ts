@@ -80,6 +80,8 @@ export class Switchboard {
   private last?: Renamed;
   // Nothing has been asked of the agent since the last renaming.
   private justRenamed = false;
+  // How often something was asked of the agent.
+  private asks = 0;
 
   constructor(ports: SwitchboardPorts, now = () => new Date()) {
     this.ports = ports;
@@ -100,6 +102,7 @@ export class Switchboard {
 
   // movedOn is for something asked of the agent.
   movedOn() {
+    this.asks++;
     this.justRenamed = false;
   }
 
@@ -183,7 +186,8 @@ export class Switchboard {
   // reports whether any chat is called that. It holds nothing else up.
   async askIfCalled(said: Utterance): Promise<boolean> {
     const answer = parseAnswer(said.text);
-    const taken = () => this.busy || !!this.asking || this.ports.here()?.id !== said.chat.id;
+    const { asks } = this;
+    const taken = () => this.asks !== asks || this.busy || !!this.asking || this.ports.here()?.id !== said.chat.id;
     if ((answer && answer.is !== "number") || taken()) return false;
     let all: ChatState[];
     try {

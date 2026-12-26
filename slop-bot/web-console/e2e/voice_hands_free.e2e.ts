@@ -218,9 +218,11 @@ async function answersAloud(user: HandsFree) {
   const { desk, page } = user;
   await desk.create("Release planning");
   const notes = await desk.create("Release notes");
+  const interrupting = page.getByRole("combobox", { name: "Interrupting a reply by talking" });
+  await interrupting.selectOption("off");
   await user.utter();
   await page.getByRole("heading", { name: "Which conversation?" }).waitFor();
-  await desk.tab.status("Asking. Answer once the question has been read.");
+  await desk.tab.status("Asking. Not listening until the question has been read.");
   const opened = await page.evaluate(() => window.microphonesOpened());
   assert.equal(await desk.tab.microphones(), 1);
   // What is said over the question would use up the answer, if it were heard.
@@ -234,6 +236,7 @@ async function answersAloud(user: HandsFree) {
   await desk.tab.announces("Now in Release notes.");
   assert.equal(new URL(page.url()).searchParams.get("chat"), notes);
   assert.deepEqual(await desk.prompts(notes), []);
+  await interrupting.selectOption("normal");
 }
 
 async function answersTwice(user: HandsFree) {

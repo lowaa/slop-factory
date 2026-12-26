@@ -28,7 +28,10 @@ async function heard() {
   await vi.advanceTimersByTimeAsync(LAG_MS);
 }
 
+// Set so that nothing said over speech is heard, not even "stop".
 describe("a question read out hands-free", () => {
+  beforeEach(() => { b.desk.personalise({ sensitivity: "off" }); });
+
   it("is answered aloud once it has been heard to its end", async () => {
     await b.utters("Merge ticket 234.", merge);
     expect(b.announced).toEqual(["You said: Merge ticket 234. There is no ticket 234. Is that right?"]);
@@ -269,6 +272,106 @@ describe("a question read out hands-free", () => {
     b.desk.mute(false);
     await b.settle();
     expect(b.microphones).toBe(1);
+  });
+});
+
+// The user talks over what is being read, which gives way to them.
+async function over(text: string, levelDb?: number) {
+  const playback = b.sounds();
+  expect(b.isHeard()).toBe(true);
+  await b.starts(playback);
+  await vi.advanceTimersByTimeAsync(LAG_MS);
+  await b.ends();
+  await b.written(text, [], levelDb);
+}
+
+describe("stopping a question as it is read", () => {
+  const which = "Which one? First, Slop Voice planning. Second, Slop Factory review.";
+  it.each(["Cancel.", "Stop.", "Be quiet."])("drops one about a chat: %s", async words => {
+    await b.utters("Open the slop chat");
+    await over(words);
+    expect(b.state.command).toBeUndefined();
+    expect(b.announced).toEqual([which]);
+    expect(b.chat.sent).toEqual([]);
+    expect(b.isHeard()).toBe(true);
+  });
+
+  it("drops one about sending, and sends nothing", async () => {
+    await b.utters("Merge ticket 234.", merge);
+    await over("Cancel.");
+    expect(b.state).toMatchObject({ question: undefined, notice: "Discarded. Nothing was sent." });
+    expect(b.chat.sent).toEqual([]);
+  });
+
+  it.each(["Yes.", "No.", "The first one.", "Slop Voice planning.", "First.", ""])("takes nothing else for an answer, and reads it again with nothing heard: %j", async words => {
+    await b.utters("Open the slop chat");
+    await over(words);
+    expect(b.shown).toEqual([]);
+    expect(b.state.command).toBeDefined();
+    expect(b.announced).toEqual([which, which]);
+    b.sounds();
+    expect(b.isHeard()).toBe(false);
+    await heard();
+    expect(b.isHeard()).toBe(true);
+    await b.utters("The first one.");
+    expect(b.shown).toEqual(["8"]);
+    expect(b.chat.sent).toEqual([]);
+  });
+
+  it("isn't ready for a yes until all of it was read, though it was cut short", async () => {
+    await b.utters("Merge ticket 234.", merge);
+    const playback = b.sounds();
+    await b.starts(playback);
+    await b.ends();
+    await vi.advanceTimersByTimeAsync(LAG_MS);
+    await b.starts();
+    await b.ends();
+    await b.written("Mm.");
+    await b.written("Yes.");
+    expect(b.chat.sent).toEqual([]);
+    expect(b.state.question?.text).toBe("Merge ticket 234.");
+  });
+
+  it("isn't done by a voice further away", async () => {
+    await b.utters("Fix it.", [], -26);
+    await b.utters("Open the slop chat", [], -26);
+    await over("Cancel.", -45);
+    expect(b.state.command).toBeDefined();
+  });
+
+  it("can't be done if the question's own words may be heard as that", async () => {
+    b.chat.add({ id: "10", title: "Slop cancellations" });
+    await b.utters("Open the slop chat");
+    expect(b.announced).toHaveLength(1);
+    b.sounds();
+    expect(b.isHeard()).toBe(false);
+  });
+
+  it("reads it again if what was said over it can't be written down, or is muted", async () => {
+    await b.utters("Open the slop chat");
+    await b.starts(b.sounds());
+    await b.ends();
+    await b.stream.receive({ kind: "input_failed", utterance: 2, reason: "failed" });
+    await b.settle();
+    expect(b.announced).toEqual([which, which]);
+    await heard();
+    expect(b.isHeard()).toBe(true);
+    await b.utters("No.");
+    await b.utters("Open the slop chat");
+    await b.starts(b.sounds());
+    b.desk.mute(true);
+    await b.settle();
+    expect(b.announced).toHaveLength(4);
+  });
+
+  it("leaves a question alone that was answered on screen meanwhile", async () => {
+    await b.utters("Open the slop chat");
+    await b.starts(b.sounds());
+    await b.ends();
+    b.desk.switchboard.drop(b.state.command!.key);
+    await b.written("Cancel.");
+    expect(b.announced).toEqual([which]);
+    expect(b.chat.sent).toEqual([]);
   });
 });
 

@@ -320,6 +320,7 @@ function Level({ desk }: { desk: VoiceDesk }) {
 
 function doingHandsFree({ hands, speaking, reading, personal, transcribing, sending, seeking, chat, command, question }: DeskState) {
   if (hands!.hearing) return "Hearing you";
+  if (speaking && (command ?? question)) return "Asking. Only “stop” or “cancel” is heard until it has been read.";
   if (speaking) return personal.settings.sensitivity === "off" ? `${reading ? "Reading the reply aloud" : "Speaking"}. You can’t be heard until it ends.` : `Listening. Talk to interrupt${reading ? " the reply" : ""}.`;
   if (command ?? question) return "Listening for your answer";
   if (transcribing) return "Listening. Writing down what you said…";
@@ -337,7 +338,7 @@ function doingMuted({ speaking, reading }: DeskState) {
 function busy({ transcribing, command, question, doubtfulCancel, seeking, sending, hands, speaking, talk }: DeskState) {
   if (transcribing) return "Writing down what you said…";
   const open = command ?? question;
-  if (talk === "paused" || (open?.aloud && hands && !hands.muted && speaking)) return "Asking. Answer once the question has been read.";
+  if (talk === "paused" || (open?.aloud && hands && !hands.muted && speaking)) return "Asking. Not listening until the question has been read.";
   if (open ?? doubtfulCancel) return "Waiting for your answer. The microphone is off.";
   if (seeking) return "Looking for the conversation…";
   return sending ? "Sending…" : undefined;

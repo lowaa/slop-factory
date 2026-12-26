@@ -581,6 +581,7 @@ describe("hands-free", () => {
     await b.handsFree();
     await b.utters("Merge ticket 234.", merge);
     expect(b.state.question).toBeDefined();
+    b.desk.personalise({ sensitivity: "off" });
     b.sounds();
     expect(b.isHeard()).toBe(false);
     b.desk.forget(b.state.question!.key);

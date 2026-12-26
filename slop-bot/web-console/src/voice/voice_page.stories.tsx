@@ -197,7 +197,7 @@ export const MobileInterruptible: StoryObj = variants(Interruptible).mobile;
 export const DarkInterruptible: StoryObj = variants(Interruptible).dark;
 export const MobileDarkInterruptible: StoryObj = variants(Interruptible).mobileDark;
 
-// Nothing is heard while the question is read, and the microphone listens for the answer once
+// Only an order to stop is heard while the question is read, and the microphone listens for the answer once
 // it has been. It is off while the list is shown, which has no sign of it.
 export const HandsFreeQuestion: StoryObj = story(async ({ canvas, userEvent }) => {
   await handsFree(canvas);
@@ -205,8 +205,8 @@ export const HandsFreeQuestion: StoryObj = story(async ({ canvas, userEvent }) =
   await expect(await canvas.findByRole("button", { name: "Send" })).toBeVisible();
   await expect(bench.microphones).toBe(1);
   const question = bench.sounds();
-  await expect(await canvas.findByText("Asking. Answer once the question has been read.")).toBeVisible();
-  await expect(bench.isHeard()).toBe(false);
+  await expect(await canvas.findByText("Asking. Only “stop” or “cancel” is heard until it has been read.")).toBeVisible();
+  await expect(bench.isHeard()).toBe(true);
   await expect(canvas.getByText("Or answer aloud. Say “yes”, “no” or the right number.")).toBeVisible();
   await expect(canvas.queryByText(/hold the button/)).toBeNull();
   await bench.stream.receive({ kind: "playback_ended", playbackId: question, reason: "finished", failure: "" });

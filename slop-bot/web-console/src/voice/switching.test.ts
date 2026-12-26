@@ -277,6 +277,18 @@ describe("a name that sounds like another word", () => {
       expect(b.announced).toEqual([]);
     });
 
+    it("isn't asked about once something was asked of the agent", async () => {
+      const list = hanging<{ chats: ChatState[] }>();
+      b.chat.list = list.wait;
+      await b.utters("T.", brief("T."));
+      await b.utters("Run the tests.");
+      list.finish({ chats: b.chat.recent });
+      await b.settle();
+      expect(b.state.command).toBeUndefined();
+      expect(held()).toEqual(["T."]);
+      expect(b.chat.sent).toMatchObject([{ text: "Run the tests." }]);
+    });
+
     it("doesn't take the place of a switch that was asked for meanwhile", async () => {
       const list = hanging<{ chats: ChatState[] }>();
       const { chat: { recent } } = b;
@@ -699,6 +711,7 @@ describe("hands-free", () => {
   it("reads a question out hearing nothing, and listens again once it is answered on screen", async () => {
     await b.enter();
     await b.handsFree();
+    b.desk.personalise({ sensitivity: "off" });
     await b.utters("Open the slop chat");
     expect(b.announced).toEqual(["Which one? First, Slop Voice planning. Second, Slop Factory review."]);
     expect(b.isHeard()).toBe(false);
@@ -711,6 +724,7 @@ describe("hands-free", () => {
   it("leaves a question that can then be answered with the button", async () => {
     await b.enter();
     await b.handsFree();
+    b.desk.personalise({ sensitivity: "off" });
     await b.utters("Merge ticket 7", critical("7"));
     b.sounds();
     expect(b.isHeard()).toBe(false);
