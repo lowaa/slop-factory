@@ -358,7 +358,7 @@ const saidAgain: StoryObj["play"] = async ({ canvas }) => {
   await bench.utters("Merge ticket 234.", [{ words: "234", reason: "critical" }]);
   bench.sounds();
   await bench.endsQuestion();
-  await waitFor(() => expect(bench.microphones).toBe(1));
+  await waitFor(() => expect(bench.isHeard()).toBe(true));
   await bench.utters("No.");
   await bench.utters("No.");
   await expect(await canvas.findByText(/You had just answered a question/)).toBeVisible();
