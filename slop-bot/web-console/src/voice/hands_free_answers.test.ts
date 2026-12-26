@@ -469,3 +469,188 @@ describe("a switch said without “chat”", () => {
     expect(b.shown).toEqual([]);
   });
 });
+
+const add = (...ids: string[]) => { for (const id of ids) b.chat.add({ id, title: `Voice chat, 8:${id}` }); };
+
+// The list of chats comes only when told to.
+function listsLate() {
+  const list = b.chat.list.bind(b.chat);
+  let come!: () => void;
+  const coming = new Promise<void>(resolve => { come = resolve; });
+  b.chat.list = query => coming.then(() => list(query));
+  return () => {
+    come();
+    return b.settle();
+  };
+}
+
+describe("“the second one” after asking for another chat", () => {
+  let now: number;
+  const which = "Which one? First, Voice chat, 8:01. Second, Voice chat, 8:02.";
+  beforeEach(() => {
+    now = 100_000;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    b.chat.recent = [];
+  });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it.each(["The second one.", "Switch to the second one.", "Go to the second one", "Open the second one.", "Go to the second voice chat."])("goes there once it was asked: %s", async words => {
+    add("01", "02");
+    await b.utters("Switch to the voice chat.");
+    expect(b.announced).toEqual([which]);
+    await heard();
+    await b.utters(words);
+    expect(b.shown).toEqual(["02"]);
+    expect(texts()).toEqual([]);
+  });
+
+  it("is asked about if it was begun before the first was written down", async () => {
+    add("01", "02");
+    await b.starts();
+    await b.ends();
+    await b.goesOn();
+    await b.written("Switch to the voice chat.");
+    await b.ends();
+    await b.written("The second one.");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(texts()).toEqual([]);
+    expect(b.announced).toEqual([which]);
+    await heard();
+    await b.utters("The second one.");
+    expect(b.shown).toEqual(["02"]);
+  });
+
+  it.each(["The second one.", "Switch to the second one."])("is held back while the chats are looked for: %s", async words => {
+    add("01", "02");
+    asks("Which of the two?");
+    const come = listsLate();
+    await b.utters("Switch to the voice chat.");
+    await b.utters(words);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(held()).toEqual([`choice: ${words}`]);
+    await come();
+    expect(texts()).toEqual([]);
+    expect(b.announced.at(-1)).toBe(which);
+  });
+
+  it("is held back if it was begun before the question was heard", async () => {
+    add("01", "02");
+    const come = listsLate();
+    await b.utters("Switch to the voice chat.");
+    await b.starts();
+    await come();
+    await b.ends();
+    await b.written("The second one.");
+    expect(texts()).toEqual([]);
+    expect(held()).toEqual(["choice: The second one."]);
+    await heard();
+    await b.utters("The first one.");
+    expect(b.shown).toEqual(["01"]);
+  });
+
+  it("is held back where there was only one to go to, and sent at a tap", async () => {
+    add("01");
+    await b.utters("Switch to the voice chat.");
+    expect(b.shown).toEqual(["01"]);
+    now += 29_000;
+    await b.utters("The second one.");
+    expect(texts()).toEqual([]);
+    expect(held()).toEqual(["choice: The second one."]);
+    b.desk.sendHeld(b.state.held[0].key);
+    await b.settle();
+    expect(b.chat.sent).toMatchObject([{ chat: "01", text: "The second one." }]);
+  });
+
+  it("is asked about aloud each time it can't be read, and still picks one", async () => {
+    add("01", "02");
+    await b.utters("Switch to the voice chat.");
+    for (const words of ["The one from this morning.", "The one I just had.", "That one there."]) {
+      const { length } = b.announced;
+      /* oxlint-disable no-await-in-loop -- said in turn */
+      await heard();
+      await b.utters(words);
+      expect(b.announced.slice(length)).toEqual(["I didn’t catch that. Which conversation? Say “the first one”, or its name."]);
+      /* oxlint-enable no-await-in-loop */
+    }
+    await heard();
+    await b.utters("The second one.");
+    expect(b.shown).toEqual(["02"]);
+    expect(texts()).toEqual([]);
+  });
+
+  it.each([
+    ["no", () => b.utters("No."), []],
+    ["a tap", async () => { b.desk.switchboard.drop(b.state.command!.key); }, []],
+    ["sending the switch as a message", async () => { b.desk.switchboard.asMessage(b.state.command!.key); }, ["Switch to the voice chat."]],
+  ])("is held back once the question was closed by %s", async (_, close, sentThen) => {
+    add("01", "02");
+    await b.utters("Switch to the voice chat.");
+    await heard();
+    now += 60_000;
+    await close();
+    await b.settle();
+    now += 15_000;
+    await b.utters("Go to the second one.");
+    expect(texts()).toEqual(sentThen);
+    expect(held()).toEqual(["choice: Go to the second one."]);
+  });
+
+  it("is for the agent later on, or once the user has said something else", async () => {
+    add("01");
+    await b.utters("Switch to the voice chat.");
+    now += 30_000;
+    await b.utters("The second one.");
+    expect(texts()).toEqual(["The second one."]);
+    await b.utters("Switch to the voice chat.");
+    await b.utters("List two ways to do it.");
+    await b.utters("The first one.");
+    expect(texts()).toEqual(["The second one.", "List two ways to do it.", "The first one."]);
+    expect(held()).toEqual([]);
+  });
+
+  it("is for the agent if it had asked", async () => {
+    add("01");
+    b.chat.snapshots["01"].messages = [reply("5", "4", "Which of the two?")];
+    await b.utters("Switch to the voice chat.");
+    await b.utters("The second one.");
+    expect(b.chat.sent).toMatchObject([{ chat: "01", text: "The second one." }]);
+  });
+
+  it("is for the agent while the page does something else than a switch", async () => {
+    b.ticketsFound = new Promise(() => { /* still asked for */ });
+    await b.utters("Which chat is this?");
+    expect(b.state.seeking).toBe(true);
+    await b.utters("The second one.");
+    expect(texts()).toEqual(["The second one."]);
+  });
+
+  it("is for the agent in the chat that the user had moved to before the switch was written down", async () => {
+    add("01", "02");
+    await b.starts();
+    await b.ends();
+    b.desk.select("01");
+    await b.settle();
+    await b.written("Switch to the voice chat.");
+    expect(b.state.notice).toContain("have moved since");
+    await b.utters("The second one.");
+    expect(b.chat.sent).toMatchObject([{ chat: "01", text: "The second one." }]);
+  });
+
+  it("isn't asked for where there is nothing to choose from", async () => {
+    await b.utters("Switch to the voice chat.");
+    await heard();
+    await b.utters("The one from this morning.");
+    expect(b.announced.at(-1)).toBe("I didn’t catch that. Say “cancel” to leave it.");
+    await heard();
+    await b.utters("Cancel.");
+    expect(b.state.command).toBeUndefined();
+    expect(texts()).toEqual([]);
+  });
+
+  it("is for the agent after a switch that was work for it", async () => {
+    await b.utters("Switch to the new API.");
+    await vi.advanceTimersByTimeAsync(1000);
+    await b.utters("The second one.");
+    expect(texts()).toEqual(["Switch to the new API.", "The second one."]);
+  });
+});

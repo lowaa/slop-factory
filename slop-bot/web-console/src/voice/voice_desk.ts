@@ -7,8 +7,8 @@ import { AnswerWindow } from "./answer_window";
 import { Held, strayIn, type HeldFor, type HeldWords, type Stray } from "./held";
 import { Outbox, type ChatName, type Delivery, type Question, type Utterance } from "./outbox";
 import { impersonal, Personal, type PersonalState } from "./personal";
-import { mayGoOn, parseAnswer, parseCommand } from "./phrases";
-import { askAgain, askAloud, hint } from "./questions";
+import { isOnlyChoice, mayGoOn, parseAnswer, parseCommand } from "./phrases";
+import { askAgain, askAloud, hint, isChoosing } from "./questions";
 import { isYesOrNo, Repeats } from "./repeats";
 import { Replies } from "./replies";
 import { deaf } from "./services";
@@ -312,7 +312,11 @@ export class VoiceDesk {
       },
       showList: () => { if (this.visit) this.page?.showList(this.visit.id); },
       tell: text => this.announce(text),
-      send: (said, read) => this.outbox.add(said, read),
+      send: (said, read) => {
+        // The switch itself, sent at a tap, is nothing else that they asked.
+        if (!read) this.repeats.movedOn();
+        this.outbox.add(said, read);
+      },
       changed: () => this.changed(),
     });
     this.talk = new Talk({
@@ -664,10 +668,17 @@ export class VoiceDesk {
       if (mayBeStop(whole.text, true)) this.waitAfterStart(request, whole, said.turn);
       else if (why) this.hold({ ...whole, request }, why, said.turn);
       else if (said.repeats && isYesOrNo(whole.text)) this.holdRepeat({ ...whole, request }, said.turn);
+      else if (isOnlyChoice(whole.text) && this.choosesChat()) this.hold({ ...whole, request }, "choice", said.turn);
       else if (at === all.length - 1 && mayGoOn(whole.text)) this.waitForMore(request, whole);
       else this.obey({ ...whole, request });
     }
     this.sayHeld();
+  }
+
+  // choosesChat reports whether a choice, which answers no question that is being
+  // listened for, is about the chat that the user just asked to go to.
+  private choosesChat() {
+    return this.repeats.choosesChat(this.state.snapshot().messages, this.switchboard.busy || !!this.switchboard.question);
   }
 
   private stopWaiting() {
@@ -929,6 +940,8 @@ export class VoiceDesk {
   }
 
   private changed() {
+    const { command } = this.state.snapshot();
+    if (command && isChoosing(command) && !this.switchboard.question) this.repeats.switched();
     this.update({
       question: this.outbox.question, sending: this.outbox.sending,
       command: this.switchboard.question, seeking: this.switchboard.busy,
@@ -1385,8 +1398,11 @@ export class VoiceDesk {
   // read: the user has seen the text and asked for it to be sent.
   private obey(words: Utterance, read = false) {
     const command = parseCommand(words.text);
+    const here = words.chat.id === this.visit?.id;
+    if (here && command?.do === "switch") this.repeats.switched();
+    else this.repeats.movedOn();
     if (!command) this.outbox.add(words, read);
-    else if (words.chat.id === this.visit?.id) this.switchboard.run(command, words);
+    else if (here) this.switchboard.run(command, words);
     else this.update({ notice: `You said “${words.text}” and have moved since, so nothing was done.` });
   }
 
@@ -1401,9 +1417,11 @@ export class VoiceDesk {
       this.repeats.answered();
       return;
     }
-    const again = this.unclear !== id;
-    this.unclear = id;
     const open = (command ?? question)!;
+    // There is more than one way to say which chat, so whoever isn't looking has
+    // to hear each time that theirs wasn't understood.
+    const again = this.unclear !== id || isChoosing(open);
+    this.unclear = id;
     this.update({ notice: (text ? `That sounded like “${text}”. ` : "No words were heard. ") + hint(open) });
     if (again) this.readOut(id, { text: askAgain(open), source: "announcement" });
   }

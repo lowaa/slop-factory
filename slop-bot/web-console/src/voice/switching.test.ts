@@ -451,7 +451,7 @@ describe("answering aloud", () => {
     await b.say("Open the slop chat");
     await b.say("Planning.", unclear("Planning"));
     expect(b.shown).toEqual([]);
-    expect(b.announced.at(-1)).toBe("I didn’t catch that. Which conversation?");
+    expect(b.announced.at(-1)).toBe("I didn’t catch that. Which conversation? Say “the first one”, or its name.");
     await b.say("Planning.");
     expect(b.shown).toEqual(["8"]);
   });

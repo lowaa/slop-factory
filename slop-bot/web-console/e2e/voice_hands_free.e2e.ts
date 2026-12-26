@@ -9,7 +9,9 @@ import { Desk } from "./voice_desk.ts";
 const long = "word ".repeat(100).trim();
 const heard = [
   long, "And then the tests.", "Cancel the turn.", long, "Fix the bug.", "But change nothing yet.", "Thank you.",
-  "Open the release chat.", "The first one.", "Yes.", "Stop.",
+  "Open the release chat.", "The first one.", "Yes.",
+  "Switch to the voice chat.", "The second one.", "Switch to the voice chat.", "Switch to the second one.",
+  "Switch to the voice chat.", "The second one.", "The second one.", "Stop.",
 ];
 
 // HandsFree is someone who talks to a page that listens all the time.
@@ -19,6 +21,9 @@ class HandsFree {
   readonly cancelled: string[] = [];
   // The last sound that Slop Voice sent, and what to send it again on.
   private late?: { frame: Buffer; to: WebSocketRoute };
+  // Words that are slow to be written down, and what gives them to the page.
+  private slow?: string;
+  private writeDown?: () => void;
 
   private constructor(desk: Desk) {
     this.desk = desk;
@@ -34,7 +39,10 @@ class HandsFree {
       server.onMessage(message => {
         // Nothing else that it sends is as big.
         if (typeof message !== "string" && message.length > 2000) user.late = { frame: message, to: socket };
-        socket.send(message);
+        if (user.slow && message.includes(user.slow)) {
+          user.slow = undefined;
+          user.writeDown = () => socket.send(message);
+        } else socket.send(message);
       });
     });
     return user;
@@ -56,6 +64,19 @@ class HandsFree {
   async utter() {
     await this.talk(true);
     await this.desk.tab.status("Hearing you");
+    await this.desk.tab.sends(1.6);
+    await this.talk(false);
+  }
+
+  // Two sentences, the second begun before the page has the words of the first.
+  async uttersTwo(first: string) {
+    this.slow = first;
+    await this.utter();
+    await this.desk.tab.status("Writing down what you said");
+    await eventually(async () => Boolean(this.writeDown), true);
+    await this.talk(true);
+    await this.desk.tab.status("Hearing you");
+    this.writeDown!();
     await this.desk.tab.sends(1.6);
     await this.talk(false);
   }
@@ -224,6 +245,42 @@ async function answersTwice(user: HandsFree) {
   await user.button("Dismiss “Yes.”").tap();
 }
 
+const shown = ({ page }: HandsFree) => new URL(page.url()).searchParams.get("chat")!;
+
+// Those made with the button have the same name but for the time.
+async function choosesOfThree(user: HandsFree) {
+  const { desk, page } = user;
+  const made: string[] = [];
+  for (let i = 0; i < 3; i++) {
+    /* oxlint-disable no-await-in-loop -- one after another */
+    await page.getByRole("link", { name: /Change conversation$/ }).tap();
+    await page.getByRole("button", { name: "New conversation" }).tap();
+    await desk.tab.announces("New conversation: Voice chat, ");
+    await desk.tab.status(/^Listening$/);
+    made.push(shown(user));
+    /* oxlint-enable no-await-in-loop */
+  }
+  assert.equal(new Set(made).size, 3);
+  const [first, second, third] = made;
+  // The last used comes first, and the open one isn't offered.
+  for (const [from, to, ask] of [
+    [third, first, () => user.utter()],
+    [first, second, () => user.utter()],
+    [second, first, () => user.uttersTwo("Switch to the voice chat.")],
+  ] as const) {
+    /* oxlint-disable no-await-in-loop -- one after another */
+    assert.equal(shown(user), from);
+    await ask();
+    await desk.tab.announces("Which one? First, Voice chat, ");
+    await desk.tab.status("Listening for your answer");
+    await user.utter();
+    await desk.tab.announces("Now in Voice chat, ");
+    assert.equal(shown(user), to);
+    /* oxlint-enable no-await-in-loop */
+  }
+  for (const chat of made) assert.deepEqual(await desk.prompts(chat), []); // oxlint-disable-line no-await-in-loop -- few
+}
+
 async function ends(user: HandsFree) {
   const { desk, page } = user;
   await user.utter();
@@ -244,6 +301,7 @@ const steps: [string, (user: HandsFree) => Promise<void>][] = [
   ["shows what nobody may have said, and sends it at a tap", holdsBack],
   ["answers a question aloud, once it has been read", answersAloud],
   ["shows an answer that is said again, and keeps it from the agent", answersTwice],
+  ["asks which of those made with the button, and goes to the second", choosesOfThree],
   ["keeps a bare stop from the agent, and ends with the microphone off", ends],
 ];
 

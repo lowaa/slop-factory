@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { alike } from "./alike";
-import { find, mayGoOn, parseAnswer, parseCommand } from "./phrases";
+import { choiceAmong, find, isOnlyChoice, mayGoOn, parseAnswer, parseCommand } from "./phrases";
 
 const ticket = (id: string) => ({ kind: "ticket", id });
 const name = (n: string) => ({ kind: "name", name: n });
@@ -9,6 +9,8 @@ describe("commands", () => {
   it.each([
     ["Switch to the slop voice chat.", { do: "switch", to: name("slop voice") }],
     ["Please switch to the chat about slop voice", { do: "switch", to: name("slop voice") }],
+    ["Switch to the voice chat, the second one.", { do: "switch", to: name("voice") }],
+    ["Switch to the voice chat... The second one.", { do: "switch", to: name("voice") }],
     ["Open the chat for ticket 239.", { do: "switch", to: ticket("239") }],
     ["Go to the ticket #239 chat, please.", { do: "switch", to: ticket("239") }],
     ["Switch to the conversation for ticket number two three nine", { do: "switch", to: ticket("239") }],
@@ -71,6 +73,9 @@ describe("answers", () => {
     ["No, 234.", { is: "number", id: "234" }], ["Ticket 234", { is: "number", id: "234" }],
     ["Not 230, 234.", { is: "number", id: "234" }], ["I said two three four.", { is: "number", id: "234" }],
     ["The second one.", { is: "choice", at: 1 }], ["the last", { is: "choice", at: -1 }], ["Option two", { is: "choice", at: 1 }],
+    ["Switch to the second one.", { is: "choice", at: 1 }], ["Please go to the first one", { is: "choice", at: 0 }],
+    ["I said the second one", { is: "choice", at: 1 }], ["No, the second one.", { is: "choice", at: 1 }],
+    ["Open the last one", { is: "choice", at: -1 }], ["Take me to the third chat.", { is: "choice", at: 2 }],
     ["Send it as a message.", { is: "message" }],
   ])("%s", (text, want) => { expect(parseAnswer(text)).toEqual(want); });
 
@@ -86,7 +91,22 @@ describe("answers", () => {
 
   it.each([
     "Yes, but use the other branch.", "Yes and no.", "No, 230 or 234.", "230, 234", "Is it?", "Not 230.", "Yesterday", "Don't stop", "No, merge it", "",
+    "Go back to the last chat", "Switch to the second one and merge it.", "Fix the second one.",
   ])("isn't sure of: %s", text => { expect(parseAnswer(text)).toBeUndefined(); });
+});
+
+describe("a choice among chats of one name", () => {
+  it.each([
+    ["The second voice chat.", 1], ["Go to the second voice chat", 1], ["I want the first voice chat", 0], ["The second one.", 1],
+    ["The second release chat.", undefined], ["Fix the second voice chat", undefined], ["The voice chat", undefined],
+  ])("%s", (text, at) => { expect(choiceAmong(text, "voice")).toEqual(at === undefined ? undefined : { is: "choice", at }); });
+});
+
+describe("only a choice", () => {
+  it.each([
+    ["The second one.", true], ["Switch to the second one.", true], ["Number two", true],
+    ["Switch to the second chat.", false], ["Go back to the last chat", false], ["Fix the second one.", false], ["Yes.", false],
+  ])("%s: %s", (text, only) => { expect(isOnlyChoice(text)).toBe(only); });
 });
 
 describe("names", () => {

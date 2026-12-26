@@ -7,6 +7,7 @@ const reasons: Record<HeldFor, string> = {
   made_up: "Sometimes written down when nobody said it.",
   distant: "Much quieter than you usually are.",
   repeated: "You had just answered a question.",
+  choice: "You had just asked for another conversation.",
   stop: "It may have been “Stop”.",
 };
 
