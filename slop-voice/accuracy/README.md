@@ -316,6 +316,11 @@ Three say "stop" or "top", and three "start", "step" or "status":
 Whisper wrote "Stop" for about one scrap in seven, and was fairly sure of 35. The
 reply's own words ruled out all but three of those: two came from "The status is
 good. The stack is stable", and one from a reply with nothing like "stop" in it.
+From the end of the word to hearing it took 284 ms, 95% within 316 ms, on a
+graphics card with nothing else to do. 120 ms of that is waiting for quiet and the
+rest is writing it down, so the most that the limit of one every two seconds can
+use of the card is about 8%. Without the hint of "Stop", 90 of the 150 at -30 dB
+ended the reply, not 140.
 Patches as loud as these are a guess at a poor phone, not a recording of one.
 
 ## How far to trust it
