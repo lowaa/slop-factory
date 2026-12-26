@@ -193,7 +193,7 @@ describe("names that sound the same", () => {
 });
 
 describe("words alike", () => {
-  it.each([["t", "tea"], ["8", "ate"], ["to", "two"]])("%s and %s sound the same", (a, b) => {
+  it.each([["t", "tea"], ["v", "vee"], ["z", "zee"], ["8", "ate"], ["to", "two"]])("%s and %s sound the same", (a, b) => {
     expect(sameSound(a, b)).toBe(true);
     expect(alike(a, b)).toBe(true);
   });
