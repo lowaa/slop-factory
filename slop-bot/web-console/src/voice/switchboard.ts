@@ -1,7 +1,7 @@
 import type { Doubt } from "@slop-factory/voice";
 import { newRequestId } from "../request_id";
 import type { ChatName, Utterance } from "./outbox";
-import { choiceAmong, find, isCalled, parseAnswer, type Answer, type Command, type Target } from "./phrases";
+import { choiceAmong, find, isCalled, isLetter, parseAnswer, soundsCalled, type Answer, type Command, type Target } from "./phrases";
 import { VoiceChatError, type ChatState, type NewChat, type VoiceChat } from "./voice_chat";
 import { chatName, clip, newName, scopeName, targetName, type TicketTitle } from "./wording";
 
@@ -169,6 +169,32 @@ export class Switchboard {
     else if (answer?.is === "message") this.asMessage(asked.key);
     else if (answer?.is === "number") return this.numbered(asked, answer.id);
     else return !unclear && this.chosen(asked, text, answer);
+    return true;
+  }
+
+  // picks reports whether an answer is the name of just one of the chats that
+  // are asked about.
+  picks(text: string) {
+    const ask = this.asking?.ask;
+    return (ask?.kind === "which" || ask?.kind === "near") && !!nameChosen(ask.choices, text);
+  }
+
+  // askIfCalled asks about a word that may be a chat's name said by itself, and
+  // reports whether any chat is called that. It holds nothing else up.
+  async askIfCalled(said: Utterance): Promise<boolean> {
+    const answer = parseAnswer(said.text);
+    const taken = () => this.busy || !!this.asking || this.ports.here()?.id !== said.chat.id;
+    if ((answer && answer.is !== "number") || taken()) return false;
+    let all: ChatState[];
+    try {
+      all = await this.recent();
+    } catch {
+      return false;
+    }
+    const called = this.others(all.filter(chat => soundsCalled(said.text, chat)));
+    if (!called.length || taken()) return false;
+    if (called.length === 1) this.confirmName(called[0].title, said);
+    else this.ask(said, which(said.text.trim().replace(/[.!?]+$/, ""), called));
     return true;
   }
 
@@ -360,16 +386,28 @@ export class Switchboard {
   // the agent, and so is a name that isn't exact if it may only be that.
   private async called(name: string, said: Utterance, loose?: "asks" | "exact") {
     const all = await this.whileHere(this.recent());
-    const { clear, found } = find(name, named(all), !!loose);
+    const { clear, found, alike } = find(name, named(all), !!loose);
     const matches = found.map(({ chat }) => chat);
     const choices = this.others(matches);
-    const doubtful = !!loose && said.doubts.length > 0;
-    if (clear && !doubtful) this.offer(name, matches, said, false);
-    // Only now is it known to be a switch, which may have been misheard.
-    else if (clear) this.ask(said, { kind: "confirm", command: { do: "switch", to: { kind: "name", name } }, doubts: said.doubts });
-    else if (loose && (loose === "exact" || !matches.length)) this.ports.send(said, false);
-    else if (loose && !choices.length) this.ports.tell(`You’re already in ${chatName(matches[0])}.`);
-    else this.ask(said, { kind: "near", name, choices: choices.slice(0, mostChoices), more: false });
+    if (clear) {
+      // Only now is it known to be a switch, which may have been misheard.
+      if (loose && said.doubts.length) this.confirmName(name, said);
+      else this.offerCalled(name, { matches, choices, alikes: this.others(alike.map(({ chat }) => chat)) }, said);
+    // Nobody asks an agent to switch to a letter.
+    } else if (loose === "exact" || (loose && !matches.length && !isLetter(name))) this.ports.send(said, false);
+    else if (loose && matches.length && !choices.length) this.ports.tell(`You’re already in ${chatName(matches[0])}.`);
+    else this.ask(said, { kind: "near", name: isLetter(name) ? name.toUpperCase() : name, choices: choices.slice(0, mostChoices), more: false });
+  }
+
+  // alikes only sound as if they were called that. The one that is open may have
+  // been heard for one of them.
+  private offerCalled(name: string, { matches, choices, alikes }: Record<"matches" | "choices" | "alikes", ChatState[]>, said: Utterance) {
+    if (!choices.length && alikes.length === 1) this.confirmName(alikes[0].title, said);
+    else this.offer(name, [...matches, ...alikes], said, false);
+  }
+
+  private confirmName(name: string, said: Utterance) {
+    this.ask(said, { kind: "confirm", command: { do: "switch", to: { kind: "name", name } }, doubts: said.doubts });
   }
 
   private others(chats: ChatState[]) {
@@ -381,7 +419,7 @@ export class Switchboard {
     const others = this.others(found);
     if (!others.length) this.ports.tell(`You’re already in ${chatName(found[0])}.`);
     else if (others.length === 1) this.open(others[0].id);
-    else this.ask(said, { kind: "which", name, choices: others.slice(0, mostChoices), more: more || others.length > mostChoices });
+    else this.ask(said, which(name, others, more));
   }
 
   private async repository(name: string) {
@@ -431,11 +469,22 @@ export class Switchboard {
 function choiceOf({ name, choices }: Extract<Ask, { kind: "which" | "near" }>, text: string, answer?: Answer) {
   if (answer?.is === "choice") return choices.at(answer.at);
   if (answer?.is === "yes") return choices.length === 1 ? choices[0] : undefined;
-  const { clear, found } = find(text, named(choices));
-  if (clear && found.length === 1) return found[0].chat;
+  const chosen = nameChosen(choices, text);
+  if (chosen) return chosen;
   const among = choiceAmong(text, name);
   return among?.is === "choice" ? choices.at(among.at) : undefined;
 }
+
+// nameChosen is the only one of the choices that goes by a name, or that sounds
+// as if it did.
+function nameChosen(choices: ChatState[], text: string) {
+  const { clear, found, alike } = find(text, named(choices));
+  const all = clear ? [...found, ...alike] : found.filter(one => soundsCalled(text, one));
+  return all.length === 1 ? all[0].chat : undefined;
+}
+
+const which = (name: string, chats: ChatState[], more = false): Ask =>
+  ({ kind: "which", name, choices: chats.slice(0, mostChoices), more: more || chats.length > mostChoices });
 
 class Moved extends Error {}
 

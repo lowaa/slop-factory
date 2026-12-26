@@ -1,4 +1,4 @@
-import { alike } from "./alike";
+import { alike, asHeard, sameSound } from "./alike";
 
 // What the Voice page itself takes notice of. Everything here is a fixed
 // phrase that has to be all that was said, as anything else is for the agent.
@@ -88,6 +88,8 @@ function numberIn(text: string): string | undefined {
 }
 
 const chat = "(?:chat|conversation)";
+// What stands before it after a name: "the T-chat" is how an engine may write "the tea chat".
+const gap = "[ -]";
 const the = "(?:the |my |our |that |an? )?";
 const moveTo = "(?:(?:switch|change|go|move|jump) (?:back |over )?to|take me (?:back )?to)";
 const go = `(?:${moveTo}|open|show me)`;
@@ -165,8 +167,8 @@ const rules: Rule[] = [
   rule(`(?:start|create|make|begin) (?:an? )?${chat} (?:for|about|on|in) (.+)`, about => creation(about)),
   rule(`${go} ${the}${chat} (?:for|about|called|named|titled|on|with) (.+)`, switching),
   // Which of them is said too soon: their order isn't known until it is asked.
-  rule(`${go} ${the}(.+) ${chat} (?:the )?${place} one`, switching),
-  rule(`${go} ${the}(.+) ${chat}`, switching),
+  rule(`${go} ${the}(.+)${gap}${chat} (?:the )?${place} one`, switching),
+  rule(`${go} ${the}(.+)${gap}${chat}`, switching),
   rule(`${moveTo} ${the}(.+)`, loosely("asks")),
   rule(`(?:open|show me) ${the}(.+)`, loosely("exact")),
 ];
@@ -257,8 +259,15 @@ export function parseAnswer(text: string): Answer | undefined {
 
 const skipped = new Set(["the", "a", "an", "my", "our", "chat", "conversation", "about", "for"]);
 
-function words(text: string) {
-  return text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(word => word && !skipped.has(word));
+const lettered = (text: string) => text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+
+const words = (text: string) => lettered(text).filter(word => !skipped.has(word));
+
+// spoken is the words of a name, small ones too if it has no others: a chat may
+// be called "A", and "Four" be heard as "for".
+function spoken(text: string) {
+  const all = words(text);
+  return all.length ? all : lettered(text);
 }
 
 export interface Named {
@@ -269,35 +278,53 @@ export interface Named {
 
 // isCalled reports whether a name is all of its title, as it would be said.
 export function isCalled(name: string, { title }: Named) {
-  const said = words(name).join("");
-  return !!said && words(title).join("") === said;
+  const said = spoken(name).join("");
+  return !!said && spoken(title).join("") === said;
 }
 
-// find looks for what goes by a name. clear: these do, and one is the answer.
-// Otherwise some may have been meant.
+const heard = (text: string) => spoken(text).map(asHeard).join("");
+
+// soundsCalled is isCalled for words that only sound the same, too.
+export function soundsCalled(name: string, one: Named) {
+  return isCalled(name, one) || (!!heard(name) && heard(one.title) === heard(name));
+}
+
+export const isLetter = (name: string) => /^\p{L}$/u.test(name);
+
+export interface Found<T> {
+  // These go by the name, and one is the answer. Otherwise some may have been
+  // meant.
+  clear: boolean;
+  found: T[];
+  // When it is clear, those that go by one that sounds the same.
+  alike: T[];
+}
+
+// find looks for what goes by a name.
 // loose: the name was said without "chat", so it may not be one at all. Only
 // a chat's own name is clear, and one is near if it is all there, misheard
 // perhaps, with one word more or less.
-export function find<T extends Named>(name: string, all: T[], loose = false): { clear: boolean; found: T[] } {
-  const wanted = words(name);
-  if (!wanted.length) return { clear: false, found: [] };
-  const exact = all.filter(one => isCalled(name, one));
-  if (exact.length) return { clear: true, found: exact };
-  if (loose) return { clear: false, found: all.filter(({ title }) => near(wanted, words(title))) };
+export function find<T extends Named>(name: string, all: T[], loose = false): Found<T> {
+  const wanted = spoken(name);
+  if (!wanted.length) return unclear([]);
+  const called = all.filter(one => soundsCalled(name, one));
+  const exact = called.filter(one => isCalled(name, one));
+  if (exact.length) return { clear: true, found: exact, alike: called.filter(one => !exact.includes(one)) };
+  if (loose) return unclear(called.length ? called : all.filter(({ title }) => near(wanted, spoken(title))));
   const scored = all.map(one => {
     const has = words(`${one.title} ${one.also ?? ""}`);
-    return {
-      one,
-      share: wanted.filter(word => has.includes(word)).length / wanted.length,
-      misheard: wanted.filter(word => has.some(other => alike(word, other))).length / wanted.length,
-    };
+    const share = (same: (word: string, other: string) => boolean) => wanted.filter(word => has.some(other => same(word, other))).length / wanted.length;
+    return { one, whole: share((word, other) => word === other) === 1, sounds: share(sameSound) === 1, misheard: share(alike) };
   });
-  const whole = scored.filter(({ share }) => share === 1);
-  if (whole.length) return { clear: true, found: whole.map(({ one }) => one) };
+  const whole = scored.filter(({ whole: is }) => is);
+  if (whole.length) return { clear: true, found: whole.map(({ one }) => one), alike: scored.filter(({ whole: is, sounds }) => sounds && !is).map(({ one }) => one) };
+  if (called.length) return unclear(called);
   // Words that may have been misheard count for a near name, never a clear one.
   const close = scored.filter(({ misheard }) => misheard >= 0.5).toSorted((a, b) => b.misheard - a.misheard);
-  return { clear: false, found: close.map(({ one }) => one) };
+  return unclear(close.map(({ one }) => one));
 }
+
+const unclear = <T>(found: T[]): Found<T> => ({ clear: false, found, alike: [] });
 
 // Each word of the title stands for one that was said, at most.
 function near(said: string[], title: string[]) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alike } from "./alike";
+import { alike, sameSound } from "./alike";
 import { choiceAmong, find, isOnlyChoice, mayGoOn, parseAnswer, parseCommand } from "./phrases";
 
 const ticket = (id: string) => ({ kind: "ticket", id });
@@ -8,6 +8,8 @@ const name = (n: string) => ({ kind: "name", name: n });
 describe("commands", () => {
   it.each([
     ["Switch to the slop voice chat.", { do: "switch", to: name("slop voice") }],
+    ["Switch to the T-chat.", { do: "switch", to: name("t") }],
+    ["Switch to the A chat.", { do: "switch", to: name("a") }],
     ["Please switch to the chat about slop voice", { do: "switch", to: name("slop voice") }],
     ["Switch to the voice chat, the second one.", { do: "switch", to: name("voice") }],
     ["Switch to the voice chat... The second one.", { do: "switch", to: name("voice") }],
@@ -164,7 +166,39 @@ describe("names", () => {
   ])("loosely %s", (said, want) => { expect(loosely(said)).toEqual(want); });
 });
 
+const look = (n: string, titles: string[], loose = false) => {
+  const { clear, found, alike: same } = find(n, titles.map(title => ({ title })), loose);
+  return [clear, found.map(({ title }) => title), same.map(({ title }) => title)];
+};
+
+describe("names that sound the same", () => {
+  it.each([
+    ["t", "Tea"], ["tee", "Tea"], ["tea", "T"], ["c", "Sea"], ["b", "Bee"], ["queue", "Q"], ["you", "U"], ["are", "R"], ["why", "Y"],
+    ["to", "Two"], ["2", "Two"], ["for", "Four"], ["ate", "Eight"], ["write path", "Right path"], ["plan b", "Plan Bee"],
+  ])("only %s is near %s", (said, title) => {
+    expect(look(said, [title, "Slop Voice planning", "Team"])).toEqual([false, [title], []]);
+    expect(look(said, [title, "Slop Voice planning", "Team"], true)).toEqual([false, [title], []]);
+  });
+
+  it("finds a name of one small word", () => {
+    expect(look("a", ["A", "Docs"])).toEqual([true, ["A"], []]);
+    expect(look("the", ["A", "Docs"])).toEqual([false, [], []]);
+  });
+
+  it("tells of those that sound the same as a clear one", () => {
+    expect(look("tea", ["Tea", "Tee", "Team"])).toEqual([true, ["Tea"], ["Tee"]]);
+    expect(look("tea", ["Tea planning", "Tee planning"])).toEqual([true, ["Tea planning"], ["Tee planning"]]);
+  });
+});
+
 describe("words alike", () => {
+  it.each([["t", "tea"], ["8", "ate"], ["to", "two"]])("%s and %s sound the same", (a, b) => {
+    expect(sameSound(a, b)).toBe(true);
+    expect(alike(a, b)).toBe(true);
+  });
+
+  it.each([["t", "d"], ["b", "p"], ["tea", "team"], ["no", "on"]])("%s and %s don't", (a, b) => { expect(sameSound(a, b)).toBe(false); });
+
   it.each([
     ["job", "jog"], ["planning", "planing"], ["phase", "faze"], ["review", "preview"], ["release", "relaese"], ["cafe", "caff"],
   ])("%s and %s", (a, b) => { expect(alike(a, b)).toBe(true); });

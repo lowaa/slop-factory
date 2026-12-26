@@ -191,6 +191,107 @@ describe("switching by voice", () => {
   });
 });
 
+const add = (id: string, title: string) => { b.chat.add({ id, title }); };
+const brief = (words: string) => [{ words, reason: "brief" as const }];
+const held = () => b.state.held.map(({ text }) => text);
+
+describe("a name that sounds like another word", () => {
+  it.each(["Switch to the T chat.", "Switch to the T-chat.", "Switch to T.", "Switch to the tee chat."])("is asked about: %s", async words => {
+    add("10", "Tea");
+    await b.enter();
+    await b.say(words);
+    expect(b.shown).toEqual([]);
+    expect(b.announced).toEqual([`No conversation is called ${words.includes("tee") ? "tee" : "T"}. Did you mean Tea?`]);
+    await b.say("Yes.");
+    expect(b.shown).toEqual(["10"]);
+    expect(b.chat.sent).toEqual([]);
+  });
+
+  it.each(["Switch to the T chat.", "Switch to the T-chat.", "Switch to T."])("is answered when no chat has it: %s", async words => {
+    await b.enter();
+    await b.say(words);
+    expect(b.announced).toEqual(["No conversation is called T."]);
+    expect(b.chat.sent).toEqual([]);
+  });
+
+  it("never goes to one of two that sound the same without asking", async () => {
+    add("10", "Tea");
+    add("11", "Tee");
+    await b.enter();
+    await b.say("Switch to the tea chat.");
+    expect(b.shown).toEqual([]);
+    expect(b.announced).toEqual(["Which one? First, Tea. Second, Tee."]);
+    await b.say("Tea.");
+    expect(b.shown).toEqual([]);
+    await b.say("The second one.");
+    expect(b.shown).toEqual(["11"]);
+    // Said here, it may be this one or the other.
+    await b.say("Switch to the tee chat.");
+    expect(b.shown).toEqual(["11"]);
+    expect(b.announced.at(-1)).toBe("Switch to the conversation called Tea?");
+    await b.say("Yes.");
+    expect(b.shown).toEqual(["11", "10"]);
+  });
+
+  it.each(["Tea", "T", "Four", "A"])("can be given to a chat, and is found again: %s", async title => {
+    await b.enter();
+    await b.say(`Call this chat ${title}.`);
+    expect(b.chat.renamed).toEqual([{ chat: "7", title }]);
+    expect(b.announced).toEqual([`This chat is now called ${title}.`]);
+    expect(await b.desk.switchboard.rename({ id: "8", title: "Slop Voice planning" }, title)).toBeUndefined();
+    b.desk.select("9");
+    await b.settle();
+    await b.say(`Switch to the ${title} chat.`);
+    expect(b.state.command?.ask).toMatchObject({ kind: "which", choices: [{ title }, { title }] });
+  });
+
+  describe("said alone, hands-free, and too short to be sure of", () => {
+    beforeEach(async () => {
+      add("10", "Tea");
+      await b.enter();
+      await b.handsFree();
+    });
+
+    it.each(["T.", "Tea."])("is asked about: %s", async words => {
+      await b.utters(words, brief(words));
+      expect(b.announced).toEqual(["Switch to the conversation called Tea?"]);
+      expect(held()).toEqual([]);
+      b.desk.switchboard.accept(b.state.command!.key);
+      await b.settle();
+      expect(b.shown).toEqual(["10"]);
+      expect(b.chat.sent).toEqual([]);
+    });
+
+    it("is asked about when several have it", async () => {
+      add("11", "Tee");
+      await b.utters("T.", brief("T."));
+      expect(b.announced).toEqual(["Which one? First, Tea. Second, Tee."]);
+    });
+
+    it("is held if no other chat is called that, or nobody can tell", async () => {
+      await b.utters("Mm.", brief("Mm."));
+      await b.utters("Review component.", brief("Review component."));
+      b.chat.list = () => Promise.reject(new VoiceChatError("unknown", "unreachable"));
+      await b.utters("T.", brief("T."));
+      expect(held()).toEqual(["Mm.", "Review component.", "T."]);
+      expect(b.announced).toEqual([]);
+    });
+
+    it("doesn't take the place of a switch that was asked for meanwhile", async () => {
+      const list = hanging<{ chats: ChatState[] }>();
+      const { chat: { recent } } = b;
+      b.chat.list = list.wait;
+      await b.utters("T.", brief("T."));
+      b.chat.list = () => Promise.resolve({ chats: recent });
+      await b.utters("Open the slop chat.");
+      list.finish({ chats: recent });
+      await b.settle();
+      expect(b.state.command?.ask).toMatchObject({ kind: "which", name: "slop" });
+      expect(held()).toEqual(["T."]);
+    });
+  });
+});
+
 describe("a new conversation", () => {
   it("is like the one it is made from, by voice or by a tap", async () => {
     await b.enter();

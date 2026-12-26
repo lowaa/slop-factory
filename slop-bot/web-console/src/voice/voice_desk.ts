@@ -672,6 +672,7 @@ export class VoiceDesk {
     for (const [at, whole] of all.entries()) {
       const why = strayIn(whole.doubts);
       if (mayBeStop(whole.text, true)) this.waitAfterStart(request, whole, said.turn);
+      else if (why === "brief") void this.nameOrHold({ ...whole, request }, said.turn);
       else if (why) this.hold({ ...whole, request }, why, said.turn);
       else if (said.repeats && isYesOrNo(whole.text)) this.holdRepeat({ ...whole, request }, said.turn);
       else if (isOnlyChoice(whole.text) && this.choosesChat()) this.hold({ ...whole, request }, "choice", said.turn);
@@ -724,6 +725,13 @@ export class VoiceDesk {
     if (why === "stop") this.stopSpeaking();
     this.held.add({ ...words, why, level, turn });
     this.update({ held: this.held.all });
+  }
+
+  // nameOrHold is for a word too short to be sure of, as most chats' names are
+  // when said alone. One that is no chat's may be a cough, so it is only held.
+  private async nameOrHold(words: Utterance, turn?: string) {
+    if (await this.switchboard.askIfCalled(words)) this.repeats.switched();
+    else this.hold(words, "brief", turn);
   }
 
   // holdRepeat: whoever says it once more may well say it again.
@@ -1344,12 +1352,7 @@ export class VoiceDesk {
     const words = text.trim();
     const prompt = { chat: said.chat, text: words, doubts, spoken: { input: call.mode === "hands_free" ? call.mode : "push_to_talk", at: spokenAt } as const };
     if (said.answers) {
-      const handsFree = call.mode === "hands_free";
-      // An open microphone takes a cough for speech now and then.
-      if (handsFree && !words) return;
-      const stray = handsFree ? this.strayed(call, prompt, levelDb) ?? strayIn(doubts) : undefined;
-      if (stray) this.update({ notice: notAnAnswer[stray] });
-      else this.answered(said.answers, { text: words, doubts });
+      this.heardAnswer(call, said.answers, prompt, levelDb);
       return;
     }
     const stray = call.mode === "hands_free" && words ? this.strayed(call, prompt, levelDb) : undefined;
@@ -1361,6 +1364,17 @@ export class VoiceDesk {
     const done = this.follow(said, words, doubts.length > 0);
     if (said.request) this.wentOn(said, done ? undefined : prompt);
     else if (!done) this.obey(prompt);
+  }
+
+  private heardAnswer(call: Call, id: string, prompt: Utterance, levelDb?: number) {
+    const { text, doubts } = prompt;
+    const handsFree = call.mode === "hands_free";
+    // An open microphone takes a cough for speech now and then.
+    if (handsFree && !text) return;
+    const stray = handsFree ? this.strayed(call, prompt, levelDb) ?? strayIn(doubts) : undefined;
+    // Most names are short, and to go to a chat that is on offer harms nothing.
+    if (stray && !(stray === "brief" && this.switchboard.picks(text))) this.update({ notice: notAnAnswer[stray] });
+    else this.answered(id, { text, doubts });
   }
 
   // follow does what a whole utterance means to the page itself, if anything.

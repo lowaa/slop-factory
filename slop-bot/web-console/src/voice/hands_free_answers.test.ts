@@ -164,6 +164,21 @@ describe("a question read out hands-free", () => {
     expect(b.shown).toEqual(["8"]);
   });
 
+  it("about a chat to go to takes a name too short to be sure of, though nothing else that short", async () => {
+    b.chat.add({ id: "10", title: "Tea" });
+    b.chat.add({ id: "11", title: "Team" });
+    await b.utters("Switch to the teas chat.");
+    expect(b.state.command?.ask).toMatchObject({ kind: "near", choices: [{ id: "10" }, { id: "11" }] });
+    await heard();
+    for (const words of ["Mm.", "Yes."]) {
+      await b.utters(words, [{ words, reason: "brief" }]); // oxlint-disable-line no-await-in-loop -- said in turn
+      expect(b.state.notice).toContain("too short");
+    }
+    expect(b.shown).toEqual([]);
+    await b.utters("T.", [{ words: "T.", reason: "brief" }]);
+    expect(b.shown).toEqual(["10"]);
+  });
+
   it("about a ticket with no chat starts one on a yes", async () => {
     b.tickets["240"] = "Tidy the logs";
     await b.utters("Switch to the chat for ticket 240.");
