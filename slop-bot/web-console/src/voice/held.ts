@@ -19,8 +19,8 @@ export interface HeldWords extends Utterance {
   turn?: string;
 }
 
-// More would push the conversation off a phone's screen.
-const most = 3;
+// Nobody goes back further than this through what they didn't mean.
+const most = 8;
 
 // strayIn is why the words may not be the user's, as Slop Voice has it.
 export function strayIn(doubts: Doubt[]) {

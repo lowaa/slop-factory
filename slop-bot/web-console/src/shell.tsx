@@ -18,7 +18,7 @@ import { Watch } from "./watch";
 import { Dashboard } from "./dashboard";
 import { TicketDetail } from "./ticket_detail";
 import { Empty } from "./empty";
-import { Exposure } from "./exposure";
+import { Exposure, ExposureMark } from "./exposure";
 import { Banners } from "./host_banner";
 import type { Connection } from "./model";
 import { Navigation } from "./navigation";
@@ -198,10 +198,11 @@ export function Shell(props: ShellProps) {
     return () => { positions.current.set(view, node.scrollTop); };
   }, [view]);
   const close = useReturn(scope, showMenu, ticket);
+  const mark = !desktop && connection.exposed && <ExposureMark />;
 
   return (
     <Connected value={connection.state === "connected"}><div className="workspace">
-      {connection.exposed && <Exposure />}
+      {connection.exposed && <Exposure marked={!desktop} />}
       <div className="shell" data-desktop={desktop} ref={root}>
         <Navigation lastChat={lastChat} voice={voiceReady} connection={connection} current={view} hidden={!desktop && !menu} desktop={desktop}
           collapsed={collapsed} toggle={() => setCollapsed(!collapsed)} close={close} />
@@ -213,6 +214,7 @@ export function Shell(props: ShellProps) {
               </Link>
             )}
             <h1 tabIndex={-1}>{title}</h1>
+            {mark}
             <Indicator connection={connection} />
           </header>
           <Banners snapshot={connection.snapshot} />
@@ -229,6 +231,7 @@ export function Shell(props: ShellProps) {
                 {desktop ? <X aria-hidden size={20} /> : <><ArrowLeft aria-hidden size={18} />Back</>}
               </Button>
               <h2 tabIndex={-1}>Ticket #{ticket}</h2>
+              {mark}
               <Indicator connection={connection} />
             </header>
             <div className="scroll detail" key={ticket}>
