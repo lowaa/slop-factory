@@ -667,6 +667,25 @@ turn_detection: {a: {adapter: e, model: m}}`)
 			assert.NotContains(t, k.logs.String(), c.heard)
 		})
 	}
+	bubble(t, "goes on after its own stop, however long that takes to write down", func(t *testing.T, k *talk) {
+		k.engine.transcribe = func(context.Context, *content.Buffer) (content.Text, error) {
+			time.Sleep(2 * justSaid)
+			return content.NewText("Stop."), nil
+		}
+		begin(k)
+		k.send(speak("a", "First I'll stop the server."))
+		k.send(microphone(voice))
+		k.send(microphone(0))
+		k.send(microphone(0))
+		k.send(played("a", outputRate))
+		k.send(speak("b", "The build is green."))
+		k.waiting()
+		time.Sleep(3 * justSaid)
+		for _, m := range k.waiting() {
+			assert.Nil(t, m.GetSpeechStarted())
+		}
+		assert.Contains(t, k.logs.String(), `why="no order"`)
+	})
 	bubble(t, "is held to more only while there is something to hear, and just after", func(t *testing.T, k *talk) {
 		begin(k)
 		assert.Equal(t, 1, noticed(k, murmur))

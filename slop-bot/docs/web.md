@@ -905,7 +905,7 @@ there once Slop Voice has speech and turn detection.
   *Low* if noise, or the reply itself, sets it off; *High* if you have to raise
   your voice; *Off* to use **Stop speaking** alone. *Low* also holds back more of
   what is quieter than you. "Stop" is enough, unless the reply has that word in it
-  itself: then say "stop talking". The setting is put away while the page asks you
+  itself, or one like it such as "start": then say "stop talking". The setting is put away while the page asks you
   something, to leave room for the answers.
 - **Mute** turns the microphone off and drops an unfinished sentence. Replies are
   still read aloud.

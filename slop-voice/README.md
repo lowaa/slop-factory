@@ -334,8 +334,9 @@ the reply is speech too, only quieter. The page sets how much more:
 "Stop" is over sooner than that. So speech as loud but shorter, from 90 ms, is
 transcribed too, with nobody told, and is taken for the user only if all of it is
 an order to be silent: "stop", "cancel", "quiet", "be quiet", "silence", "shush",
-or "stop talking" and the like. If the reply has those words in it, or one that
-sounds like them, such as "stopped" or "top", it is taken for the reply's own echo
+or "stop talking" and the like, and the engine is fairly sure of it. If the reply
+has those words in it, or one that sounds like them, such as "stopped", "top",
+"start" or "step", it is taken for the reply's own echo
 and the reply goes on: then "stop talking", or a tap, ends it. At most four are
 transcribed at once and then one every two seconds, and one is dropped as soon as
 somebody talks for longer. A profile that sends voice off this machine is never

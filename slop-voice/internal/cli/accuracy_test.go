@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -321,12 +322,18 @@ type follower struct {
 	sounds  []*listening.Sound
 	failed  []error
 	now     int64
+	// Somebody is, so there is nothing to wait for.
+	speaking atomic.Bool
 }
 
 func (f *follower) Heard(samples int64, _ bool) { f.heard <- samples }
-func (f *follower) SpeechStarted(int64)         { f.starts = append(f.starts, f.now) }
-func (*follower) Undetected(error)              {}
+func (f *follower) SpeechStarted(int64) {
+	f.speaking.Store(true)
+	f.starts = append(f.starts, f.now)
+}
+func (*follower) Undetected(error) {}
 func (f *follower) TurnEnded(_, last int64, _ time.Duration) {
+	f.speaking.Store(false)
 	f.ends, f.at = append(f.ends, last), append(f.at, f.now)
 }
 func (f *follower) Discarded(int64)           {}
@@ -358,8 +365,11 @@ func (r *real) listenOver(t *testing.T, pcm []int16, bar *listening.Bar, isOrder
 	l := listening.New(&listening.Options{
 		Source: r.set, Session: s, Logger: r.log, Mode: listening.HandsFree,
 		Format: content.Format{SampleRate: second}, Backlog: time.Second, Events: f,
-		Bar: func() *listening.Bar { return bar }, IsOrder: isOrder,
+		Bar: func() *listening.Bar { return bar },
 	})
+	if isOrder != nil {
+		l.Orders = func() func(*provider.Transcription) bool { return isOrder }
+	}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go func() { defer close(done); l.Run(ctx) }()
@@ -367,7 +377,7 @@ func (r *real) listenOver(t *testing.T, pcm []int16, bar *listening.Bar, isOrder
 		f.now += int64(len(chunk))
 		require.NoError(t, l.Hear(encode(chunk)))
 		<-f.heard
-		for isOrder != nil && !l.Idle() {
+		for isOrder != nil && !f.speaking.Load() && !l.Idle() {
 			<-f.settled
 		}
 	}

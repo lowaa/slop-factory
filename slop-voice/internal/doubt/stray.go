@@ -24,6 +24,8 @@ const (
 	// guessed is the confidence of a word that the engine only guessed at. One
 	// said alone has little to go by, so most are far from sure.
 	guessed = 0.25
+	// sureOrder is that for an order over a reply (TestAccuracyOfStopOverAReply).
+	sureOrder = 0.6
 )
 
 var (
@@ -66,8 +68,15 @@ func Stray(said *provider.Transcription, speech time.Duration, alone bool) Reaso
 // aloud": spoken_order.ts has them too.
 var silences = set("stop cancel quiet silence shush")
 
-// IsSilence reports whether said is only that.
-func IsSilence(said *provider.Transcription) bool {
+// IsSilence reports whether said, a short sound while aloud was being read, is
+// somebody's order to be silent and not an echo of that. Scraps of an echo are
+// often guessed to be "stop".
+func IsSilence(said *provider.Transcription, aloud []content.Text) bool {
+	return silencing(said) && (said.Words == nil || leastSure(said) >= sureOrder) &&
+		!slices.ContainsFunc(aloud, func(t content.Text) bool { return echoes(said, t) })
+}
+
+func silencing(said *provider.Transcription) bool {
 	words := slices.DeleteFunc(plainWords(said.Text), func(w string) bool { return w == "please" })
 	switch len(words) {
 	case 1:
@@ -78,16 +87,21 @@ func IsSilence(said *provider.Transcription) bool {
 	return false
 }
 
-// Echoes reports whether all of said may be from what is being read aloud. A
+// soundsLikeStop are what "stop" is taken for, and so the other way round.
+var soundsLikeStop = regexp.MustCompile(`^(?:start|step)`)
+
+// echoes reports whether all of said may be from what is being read aloud. A
 // word's start is easily lost, and "stopped" and "top" are also heard as "stop".
-func Echoes(said *provider.Transcription, aloud content.Text) bool {
+func echoes(said *provider.Transcription, aloud content.Text) bool {
 	read := plainWords(aloud)
 	for _, heard := range plainWords(said.Text) {
 		part := heard
 		if len(heard) > 3 {
 			part = heard[1:]
 		}
-		if !slices.ContainsFunc(read, func(w string) bool { return strings.Contains(w, part) }) {
+		if !slices.ContainsFunc(read, func(w string) bool {
+			return strings.Contains(w, part) || (heard == "stop" && soundsLikeStop.MatchString(w))
+		}) {
 			return false
 		}
 	}

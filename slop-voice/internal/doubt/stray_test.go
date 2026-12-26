@@ -69,23 +69,33 @@ func TestAGuessedAnswerIsStray(t *testing.T) {
 
 func TestAnOrderToBeSilent(t *testing.T) {
 	t.Parallel()
-	said := func(text string) *provider.Transcription { return &provider.Transcription{Text: content.NewText(text)} }
+	is := func(text string, sure float64, aloud ...string) bool {
+		said := &provider.Transcription{Text: content.NewText(text), Words: []provider.Word{{Text: content.NewText(text), Confidence: sure}}}
+		var read []content.Text
+		for _, a := range aloud {
+			read = append(read, content.NewText(a))
+		}
+		return doubt.IsSilence(said, read)
+	}
 	for _, text := range []string{"Stop.", "stop!", "Please stop.", "Cancel.", "Be quiet.", "Stop talking.", "Shush"} {
-		assert.True(t, doubt.IsSilence(said(text)), text)
+		assert.True(t, is(text, 0.9), text)
+		assert.False(t, is(text, 0.5), text)
 	}
 	for _, text := range []string{"", "Please.", "Start.", "Stop the build.", "Cancel the turn.", "Stop, stop.", "Quiet be."} {
-		assert.False(t, doubt.IsSilence(said(text)), text)
+		assert.False(t, is(text, 0.9), text)
 	}
+	assert.True(t, doubt.IsSilence(&provider.Transcription{Text: content.NewText("Stop.")}, nil), "from an engine that never says how sure it is")
 	for aloud, want := range map[string]struct{ stop, stopIt, quiet bool }{
-		"I'll stop the server.":              {stop: true},
-		"I'll stop the server and check it.": {stop: true, stopIt: true},
-		"It stopped by itself.":              {stop: true, stopIt: true},
-		"On top of that, it's quiet.":        {stop: true, stopIt: true, quiet: true},
-		"The build is green.":                {},
-		"":                                   {},
+		"I'll stop the server.":              {false, true, true},
+		"I'll stop the server and check it.": {false, false, true},
+		"It stopped by itself.":              {false, false, true},
+		"I started the tests.":               {false, true, true},
+		"On top of that, it's quiet.":        {false, false, false},
+		"The build is green.":                {true, true, true},
+		"":                                   {true, true, true},
 	} {
-		assert.Equal(t, want.stop, doubt.Echoes(said("Stop."), content.NewText(aloud)), aloud)
-		assert.Equal(t, want.stopIt, doubt.Echoes(said("Stop it."), content.NewText(aloud)), aloud)
-		assert.Equal(t, want.quiet, doubt.Echoes(said("Quiet!"), content.NewText(aloud)), aloud)
+		assert.Equal(t, want.stop, is("Stop.", 0.9, "Hello.", aloud), aloud)
+		assert.Equal(t, want.stopIt, is("Stop it.", 0.9, "Hello.", aloud), aloud)
+		assert.Equal(t, want.quiet, is("Quiet!", 0.9, "Hello.", aloud), aloud)
 	}
 }

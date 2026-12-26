@@ -112,9 +112,9 @@ type Options struct {
 	// Bar is asked, hands-free alone, as long as nobody is speaking. Nil
 	// leaves it to the profile, as does an answer of nil.
 	Bar func() *Bar
-	// IsOrder tells what is heard although it was too short for the bar. Nil
-	// is for nothing.
-	IsOrder func(*provider.Transcription) bool
+	// Orders is asked as a sound too short for the bar ends, and what it answers
+	// tells whether the words are an order all the same. Nil is for never.
+	Orders func() func(*provider.Transcription) bool
 }
 
 // Listener is one microphone. Run does the listening; the rest only leaves
@@ -176,9 +176,10 @@ type speech struct {
 	audio   *session.Utterance
 	sound   *Sound
 	settled bool // it has been told how it ended
-	// An aside's last speech.
-	last   int64
-	lastAt time.Time
+	// An aside's last speech, and whether its words are an order.
+	last    int64
+	lastAt  time.Time
+	isOrder func(*provider.Transcription) bool
 }
 
 // settle is for whoever is about to tell it, and false if that has been done.
@@ -424,7 +425,7 @@ func (l *Listener) finished(ctx context.Context) (done bool, err error) {
 // nobody is told of it unless it is one.
 func (l *Listener) overhear(ctx context.Context, bar *Bar) {
 	near, faint := l.ear.near.take(), l.ear.faint.take()
-	if bar == nil || l.IsOrder == nil {
+	if bar == nil || l.Orders == nil {
 		return
 	}
 	if bar.orderly(faint) {
@@ -456,7 +457,7 @@ func (l *Listener) overhear(ctx context.Context, bar *Bar) {
 	}
 	audio.Expect(orders)
 	quiet := samples(apart, l.Format)
-	l.aside = &speech{audio: audio, sound: near, last: l.received - int64(quiet), lastAt: l.arrived.Add(-apart)}
+	l.aside = &speech{audio: audio, sound: near, last: l.received - int64(quiet), lastAt: l.arrived.Add(-apart), isOrder: l.Orders()}
 	l.transcribe(ctx, l.aside)
 }
 
@@ -476,7 +477,7 @@ func (l *Listener) overheard(c *command) {
 	switch {
 	case c.err != nil:
 		l.noOrder(s.sound, "failed")
-	case !l.IsOrder(c.said):
+	case !s.isOrder(c.said):
 		l.noOrder(s.sound, "no order")
 	default:
 		l.Logger.Info("a short order was heard over a reply", "speech", s.sound.Speech, "level_db", math.Round(s.sound.Level), "after", l.Clock.Now().Sub(s.lastAt))

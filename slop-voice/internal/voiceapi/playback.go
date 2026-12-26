@@ -84,12 +84,11 @@ func (ps *playbacks) audible() bool {
 	return !ps.heard.IsZero() && time.Since(ps.heard) < echo
 }
 
-// justSaid is how long a word of a reply may take to be written down once the
-// reply is over.
+// justSaid is how long after a reply a word of it may still be heard to end.
 const justSaid = 3 * time.Second
 
-// aloud is what the microphone may have heard of speech that was sent, a moment
-// ago included: it takes time to write a sound down.
+// aloud is what the microphone may be hearing of speech that was sent, a moment
+// ago included.
 func (ps *playbacks) aloud() []content.Text {
 	ps.mu.Lock()
 	defer ps.mu.Unlock()

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"slices"
 	"sync"
 	"time"
 
@@ -325,10 +324,11 @@ func (c *conversation) bar() *listening.Bar {
 	return c.interruptions.current()
 }
 
-// isOrder reports whether a short sound over a reply is the user's to silence
-// it, and not a word of the reply's own.
-func (c *conversation) isOrder(said *provider.Transcription) bool {
-	return doubt.IsSilence(said) && !slices.ContainsFunc(c.playbacks.aloud(), func(t content.Text) bool { return doubt.Echoes(said, t) })
+// orders tells the user's order to be silent from a word of what is read aloud
+// now, however long it takes to write down.
+func (c *conversation) orders() func(*provider.Transcription) bool {
+	aloud := c.playbacks.aloud()
+	return func(said *provider.Transcription) bool { return doubt.IsSilence(said, aloud) }
 }
 
 func (c *conversation) listen(mode listening.Mode) {
@@ -338,7 +338,7 @@ func (c *conversation) listen(mode listening.Mode) {
 		Backlog: 2 * c.limits.Ahead,
 		Events:  &heard{c: c, dictation: mode == listening.Dictation, input: inputs[mode], ended: map[int64]time.Time{}},
 		Bar:     c.bar,
-		IsOrder: c.isOrder,
+		Orders:  c.orders,
 	})
 	c.work.Go(func() { c.listener.Run(c.ctx) })
 }

@@ -252,8 +252,10 @@ func listen(t *testing.T, mode listening.Mode, yaml string, f func(t *testing.T,
 		s := session.New(&session.Options{Logger: log})
 		d.Listener = listening.New(&listening.Options{
 			Source: d.source, Session: s, Logger: log, Mode: mode, Format: content.Format{SampleRate: rate}, Backlog: 2 * time.Second, Events: d, Clock: d.clock,
-			Bar:     func() *listening.Bar { return d.bar },
-			IsOrder: func(said *provider.Transcription) bool { return strings.Contains(said.Text.Reveal(), "s") },
+			Bar: func() *listening.Bar { return d.bar },
+			Orders: func() func(*provider.Transcription) bool {
+				return func(said *provider.Transcription) bool { return strings.Contains(said.Text.Reveal(), "s") }
+			},
 		})
 		// A session's microphone runs at 16 kHz, and limits are in time: here
 		// an utterance may be 80 minutes long.
