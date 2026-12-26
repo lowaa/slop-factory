@@ -16,14 +16,31 @@ export function isYesOrNo(text: string) {
 }
 
 // Repeats tells when a "yes" or "no" may be the last answer said again, by
-// someone who couldn't tell that the page had taken it.
+// someone who couldn't tell that the page had taken it. In the same way it tells
+// when a choice is meant for the page, though nothing is being asked.
 export class Repeats {
   private answeredAt = -Infinity;
+  // When the user last asked for another chat, if they have asked for nothing since.
+  private switchedAt = -Infinity;
   // What the agent last said before a prompt that the chat has taken.
   private repliedTo?: string;
 
   answered() {
     this.answeredAt = performance.now();
+  }
+
+  switched() {
+    this.switchedAt = performance.now();
+  }
+
+  movedOn() {
+    this.switchedAt = -Infinity;
+  }
+
+  // choosesChat reports whether "the second one" is about the switch that was
+  // just asked for. unsettled: the page still looks for the chat or asks which.
+  choosesChat(messages: readonly VoiceMessage[], unsettled: boolean) {
+    return performance.now() - this.switchedAt < AGAIN_WITHIN_MS && (unsettled || !this.asked(messages));
   }
 
   // replied is for a prompt that the chat has taken. The page is told of it

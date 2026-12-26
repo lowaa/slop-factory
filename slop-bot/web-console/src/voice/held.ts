@@ -6,8 +6,9 @@ import type { Utterance } from "./outbox";
 export type Stray = Extract<Doubt["reason"], "brief" | "made_up"> | "distant" | "stop";
 
 // Why nobody may have meant words for the agent. repeated: they may be the last
-// answer to the page, said again.
-export type HeldFor = Stray | "repeated";
+// answer to the page, said again. choice: they choose one of several chats, and
+// the page isn't listening for that.
+export type HeldFor = Stray | "repeated" | "choice";
 
 export interface HeldWords extends Utterance {
   key: number;

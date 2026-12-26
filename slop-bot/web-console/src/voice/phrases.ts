@@ -89,6 +89,7 @@ const the = "(?:the |my |our |that |an? )?";
 const moveTo = "(?:(?:switch|change|go|move|jump) (?:back |over )?to|take me (?:back )?to)";
 const go = `(?:${moveTo}|open|show me)`;
 const making = "(?:start|create|open|make|begin)";
+const place = "(first|second|third|last)";
 // More words than this aren't a name, but work for the agent.
 const longestName = 8;
 
@@ -146,6 +147,8 @@ const rules: Rule[] = [
   rule(`(?:${making} )?(?:an? |the )?(?:brand )?new ${chat}(?: (?:for|about|on|in) (.+))? (?:called|named|titled) (.+)`, creation),
   rule(`(?:start|create|make|begin) (?:an? )?${chat} (?:for|about|on|in) (.+)`, about => creation(about)),
   rule(`${go} ${the}${chat} (?:for|about|called|named|titled|on|with) (.+)`, switching),
+  // Which of them is said too soon: their order isn't known until it is asked.
+  rule(`${go} ${the}(.+) ${chat} (?:the )?${place} one`, switching),
   rule(`${go} ${the}(.+) ${chat}`, switching),
   rule(`${moveTo} ${the}(.+)`, loosely("asks")),
   rule(`(?:open|show me) ${the}(.+)`, loosely("exact")),
@@ -188,6 +191,26 @@ const asMessage = /^(?:no )?(?:just )?send (?:it|that|this) (?:as (?:a )?|to the
 const ordinals: Record<string, number> = { first: 0, second: 1, third: 2, last: -1, one: 0, two: 1, three: 2 };
 const nothing = new Set("no nope it's its it is i said say mean meant ticket tickets number the wrong sorry that's that should be make".split(" "));
 
+const inPlace = new RegExp(`^(?:the )?${place}(?: one| ${chat})?$`);
+const inOrder = /^(?:number |option )(one|two|three)$/;
+const going = new RegExp(`^${go} `);
+
+// choiceIn reads "the second one", said alone or as a place to go to. Going
+// "back to the last chat" is to the one before.
+function choiceIn(text: string, said: string): Answer | undefined {
+  if (parseCommand(text)?.do === "back") return undefined;
+  const which = said.replace(politeStart, "").replace(going, "");
+  const match = inPlace.exec(which) ?? inOrder.exec(which);
+  return match ? { is: "choice", at: ordinals[match[1]] } : undefined;
+}
+
+// isOnlyChoice reports whether words mean nothing but one of several that were
+// offered. "The second chat" with "switch to" may be a chat's name.
+export function isOnlyChoice(text: string) {
+  const command = parseCommand(text);
+  return parseAnswer(text)?.is === "choice" && (!command || (command.do === "switch" && !!command.loose));
+}
+
 // Only one number that isn't being ruled out can be the right one.
 function corrected(said: string): string | undefined {
   const kept = said.replace(/\bnot (?:ticket )?(?:number )?#?\d+\b/g, " ");
@@ -201,8 +224,8 @@ export function parseAnswer(text: string): Answer | undefined {
   if (asMessage.test(said)) return { is: "message" };
   if (yes.test(said)) return { is: "yes" };
   if (no.test(said)) return { is: "no" };
-  const which = /^(?:the )?(first|second|third|last)(?: one| chat| conversation)?$/.exec(said) ?? /^(?:number |option )(one|two|three)$/.exec(said);
-  if (which) return { is: "choice", at: ordinals[which[1]] };
+  const choice = choiceIn(text, said);
+  if (choice) return choice;
   const id = corrected(said);
   return id ? { is: "number", id } : undefined;
 }
