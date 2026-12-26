@@ -9,6 +9,7 @@ describe("commands", () => {
   it.each([
     ["Switch to the slop voice chat.", { do: "switch", to: name("slop voice") }],
     ["Switch to the T-chat.", { do: "switch", to: name("t") }],
+    ["Switch to the QChat.", { do: "switch", to: name("q") }],
     ["Switch to the A chat.", { do: "switch", to: name("a") }],
     ["Please switch to the chat about slop voice", { do: "switch", to: name("slop voice") }],
     ["Switch to the voice chat, the second one.", { do: "switch", to: name("voice") }],

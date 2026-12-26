@@ -169,6 +169,8 @@ const rules: Rule[] = [
   // Which of them is said too soon: their order isn't known until it is asked.
   rule(`${go} ${the}(.+)${gap}${chat} (?:the )?${place} one`, switching),
   rule(`${go} ${the}(.+)${gap}${chat}`, switching),
+  // "QChat" is how Whisper wrote "the queue chat".
+  rule(`${go} ${the}(\\p{L})${chat}`, switching),
   rule(`${moveTo} ${the}(.+)`, loosely("asks")),
   rule(`(?:open|show me) ${the}(.+)`, loosely("exact")),
 ];
