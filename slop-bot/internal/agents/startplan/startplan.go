@@ -1,10 +1,12 @@
-// Package startplan decides which tickets this host starts an agent for. It
-// only calculates: the caller reads what a scheduler pass goes by, in the
-// order that keeps those reads true of each other, and carries out the
-// answer.
+// Package startplan decides which tickets this host starts an agent for next,
+// and in what order. It only calculates: the caller reads what a scheduler
+// pass goes by, in the order that keeps those reads true of each other, and
+// carries out the answer.
 package startplan
 
 import (
+	"slices"
+
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/hosts"
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -34,6 +36,58 @@ type Rules struct {
 	Workflow Workflow
 }
 
+// Offer is a ticket to start an agent for; Moved, its next agent.
+type Offer struct {
+	Ticket *tickets.Ticket
+	Moved  bool
+}
+
+// Plan is what a pass does about the tickets it read.
+type Plan struct {
+	// Normal is offered a slot first, in order; Background only once none of
+	// it waits for one.
+	Normal, Background []Offer
+	// LetGo are tickets whose claim this host holds and can't use.
+	LetGo []*tickets.Ticket
+}
+
+// Plan decides about ts, the tickets that may want an agent and have none,
+// oldest first. moved is which were moved to another harness (see AskMoved),
+// starting which had a start in flight.
+//
+// Those that need something come before the rest: a ticket that can run on few
+// hosts shouldn't wait here behind those that can run anywhere. Only within a
+// priority: urgent tickets have their own pool, and background ones go last.
+func (r *Rules) Plan(ts []*tickets.Ticket, moved, starting map[ident.TicketID]bool) *Plan {
+	p := &Plan{}
+	for _, t := range ts {
+		switch {
+		case r.stranded(t, moved[t.ID]):
+			if !starting[t.ID] {
+				p.LetGo = append(p.LetGo, t)
+			}
+		case !r.Workable(t, moved[t.ID]), r.Cordoned && !moved[t.ID]:
+		case t.Background:
+			p.Background = append(p.Background, Offer{Ticket: t, Moved: moved[t.ID]})
+		default:
+			p.Normal = append(p.Normal, Offer{Ticket: t, Moved: moved[t.ID]})
+		}
+	}
+	slices.SortStableFunc(p.Normal, byNeeds)
+	slices.SortStableFunc(p.Background, byNeeds)
+	return p
+}
+
+// byNeeds puts tickets that need something first.
+func byNeeds(a, b Offer) int { return needsRank(a.Ticket) - needsRank(b.Ticket) }
+
+func needsRank(t *tickets.Ticket) int {
+	if len(t.Needs) > 0 {
+		return 0
+	}
+	return 1
+}
+
 // AskMoved is which of ts it matters for whether they were moved to another
 // harness with no agent started there yet: ones in progress or in discussion,
 // which nothing else would start, ones claimed here that need what this host
@@ -42,7 +96,7 @@ type Rules struct {
 func (r *Rules) AskMoved(ts []*tickets.Ticket) []ident.TicketID {
 	var ids []ident.TicketID
 	for _, t := range ts {
-		if r.Cordoned || underWay(t) || r.Stranded(t, false) || (t.Status == tickets.StatusOpen && r.Workflow.Has(t)) {
+		if r.Cordoned || underWay(t) || r.stranded(t, false) || (t.Status == tickets.StatusOpen && r.Workflow.Has(t)) {
 			ids = append(ids, t.ID)
 		}
 	}
@@ -79,12 +133,12 @@ func (r *Rules) ordinary(t *tickets.Ticket, moved bool) bool {
 	return (t.ClaimedBy == "" || t.ClaimedBy == r.Machine) && (moved || r.meets(t))
 }
 
-// Stranded reports whether this machine holds the claim of a ticket that
+// stranded reports whether this machine holds the claim of a ticket that
 // waits to be started and can no longer start here: its needs changed, or
 // this host's config did, after the claim. A moved ticket isn't stranded:
 // its work is in worktrees here, so its next agent starts here whatever it
 // needs now.
-func (r *Rules) Stranded(t *tickets.Ticket, moved bool) bool {
+func (r *Rules) stranded(t *tickets.Ticket, moved bool) bool {
 	waits := t.Status == tickets.StatusPreparing || t.Status == tickets.StatusOpen
 	return waits && t.ClaimedBy == r.Machine && !moved && !r.meets(t)
 }
