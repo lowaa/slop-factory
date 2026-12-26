@@ -15,7 +15,7 @@ const bar = (change: Partial<DeskState>, word: string, level: boolean): StoryObj
   render: () => <HandsFreeBar desk={desk} state={{ ...listening, ...change }} status="All of it" />,
   play: async ({ canvas, canvasElement }) => {
     await expect(canvas.getByRole("status")).toHaveTextContent("All of it");
-    await expect(canvasElement.querySelector(".hands-free__word")!.textContent).toBe(word);
+    await expect(canvasElement.querySelector(".hands-free-word")!.textContent).toBe(word);
     await expect(canvas.queryAllByRole("meter")).toHaveLength(level ? 1 : 0);
   },
 });

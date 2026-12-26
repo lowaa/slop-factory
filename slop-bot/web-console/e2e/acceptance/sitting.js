@@ -65,7 +65,7 @@
 
     look() {
       if (this.#at !== "second") return;
-      if (document.querySelector(".hands-free__status")?.textContent === "Hearing you") {
+      if (document.querySelector(".hands-free-status")?.textContent === "Hearing you") {
         this.#at = "said";
         show(this.after);
       } else if (!button("Stop speaking")) {

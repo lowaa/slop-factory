@@ -39,7 +39,7 @@ function busyWith({ speaking, personal, command, question, transcribing, seeking
 }
 
 function Pulse({ desk }: { desk: VoiceDesk }) {
-  return <span className="hands-free__pulse" style={{ transform: `scale(${1 + 0.35 * useLevel(desk)})` }} />;
+  return <span className="hands-free-pulse" style={{ transform: `scale(${1 + 0.35 * useLevel(desk)})` }} />;
 }
 
 export function StopSpeaking({ desk }: { desk: VoiceDesk }) {
@@ -55,13 +55,13 @@ export function HandsFreeBar({ desk, state, status }: { desk: VoiceDesk; state: 
   const label = muted ? "Unmute" : "Mute";
   return (
     <div className="hands-free" data-mic={mic}>
-      <output className="hands-free__status">{status}</output>
-      <button type="button" className="hands-free__mic" aria-label={label} title={label} onClick={() => desk.mute(!muted)}>
+      <output className="hands-free-status">{status}</output>
+      <button type="button" className="hands-free-mic" aria-label={label} title={label} onClick={() => desk.mute(!muted)}>
         {mic === "on" && <Pulse desk={desk} />}
         {muted || state.talk === "off" ? <MicOff aria-hidden size={22} /> : <Mic aria-hidden size={22} />}
       </button>
       {mic === "on" && <Level desk={desk} />}
-      <span className="hands-free__word" aria-hidden>{word}</span>
+      <span className="hands-free-word" aria-hidden>{word}</span>
       {state.speaking && <StopSpeaking desk={desk} />}
       <Button variant="ghost" aria-label="End hands-free" title="End hands-free" onClick={() => desk.endHandsFree()}><X aria-hidden size={22} /></Button>
     </div>
