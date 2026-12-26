@@ -580,8 +580,8 @@ describe("“the second one” after asking for another chat", () => {
 
   it.each([
     ["no", () => b.utters("No."), []],
-    ["a tap", () => { b.desk.switchboard.drop(b.state.command!.key); }, []],
-    ["sending the switch as a message", () => { b.desk.switchboard.asMessage(b.state.command!.key); }, ["Switch to the voice chat."]],
+    ["a tap", async () => { b.desk.switchboard.drop(b.state.command!.key); }, []],
+    ["sending the switch as a message", async () => { b.desk.switchboard.asMessage(b.state.command!.key); }, ["Switch to the voice chat."]],
   ])("is held back once the question was closed by %s", async (_, close, sentThen) => {
     add("01", "02");
     await b.utters("Switch to the voice chat.");
