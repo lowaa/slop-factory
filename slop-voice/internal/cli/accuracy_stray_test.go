@@ -200,6 +200,9 @@ func TestAccuracyOfShortCommands(t *testing.T) {
 			switch {
 			case phrase == "Thank you.":
 				assert.Zero(t, c.sent)
+			case strings.HasSuffix(phrase, " that."), phrase == "Dismiss all.":
+				// The page heeds these though they are brief.
+				assert.Equal(t, len(voices), c.sent+c.brief, phrase)
 			case strings.Contains(phrase, " "):
 				assert.Equal(t, len(voices), c.sent, phrase)
 				assert.Zero(t, sent["Stop."], phrase)
