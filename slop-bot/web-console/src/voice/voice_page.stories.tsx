@@ -200,7 +200,7 @@ export const MobileInterruptible: StoryObj = variants(Interruptible).mobile;
 export const DarkInterruptible: StoryObj = variants(Interruptible).dark;
 export const MobileDarkInterruptible: StoryObj = variants(Interruptible).mobileDark;
 
-// Nothing is heard while the question is read, and the microphone listens for the answer once
+// Only an order to stop is heard while the question is read, and the microphone listens for the answer once
 // it has been. It is off while the list is shown, which has no sign of it.
 export const HandsFreeQuestion: StoryObj = story(async ({ canvas, userEvent }) => {
   await handsFree(canvas);
@@ -208,8 +208,9 @@ export const HandsFreeQuestion: StoryObj = story(async ({ canvas, userEvent }) =
   await expect(await canvas.findByRole("button", { name: "Send" })).toBeVisible();
   await expect(bench.microphones).toBe(1);
   const question = bench.sounds();
-  await expect(await canvas.findByText("Asking. Answer once the question has been read.")).toBeVisible();
-  await expect(bench.isHeard()).toBe(false);
+  await expect(await canvas.findByText("Asking. Only “stop” or “cancel” is heard until it has been read.")).toBeInTheDocument();
+  await expect(canvas.getByText("“Stop” only")).toBeVisible();
+  await expect(bench.isHeard()).toBe(true);
   await expect(canvas.getByText("Or answer aloud. Say “yes”, “no” or the right number.")).toBeVisible();
   await expect(canvas.queryByText(/hold the button/)).toBeNull();
   await bench.stream.receive({ kind: "playback_ended", playbackId: question, reason: "finished", failure: "" });
@@ -221,6 +222,27 @@ export const HandsFreeQuestion: StoryObj = story(async ({ canvas, userEvent }) =
   await waitFor(() => expect(bench.microphones).toBe(0));
   await userEvent.click(await canvas.findByRole("link", { name: "Back to talking" }));
   await waitFor(() => expect(bench.microphones).toBe(1));
+});
+
+export const QuestionStopped: StoryObj = story(async ({ canvas }) => {
+  await handsFree(canvas);
+  await bench.utters("Merge ticket 7.", [{ words: "7", reason: "critical" }]);
+  await expect(await canvas.findByRole("button", { name: "Send" })).toBeVisible();
+  await bench.starts(bench.sounds());
+  await bench.ends();
+  await bench.written("Cancel.");
+  await expect(await canvas.findByText("Discarded. Nothing was sent.")).toBeVisible();
+  await expect(canvas.queryByRole("button", { name: "Send" })).toBeNull();
+});
+
+export const QuestionUnheard: StoryObj = story(async ({ canvas }) => {
+  await handsFree(canvas);
+  bench.desk.personalise({ sensitivity: "off" });
+  await bench.utters("Merge ticket 7.", [{ words: "7", reason: "critical" }]);
+  bench.sounds();
+  await expect(await canvas.findByText("Asking. Not listening until the question has been read.")).toBeInTheDocument();
+  await expect(canvas.getByText("Asking, not listening")).toBeVisible();
+  await expect(bench.isHeard()).toBe(false);
 });
 
 export const CancelTurn: StoryObj = story(async ({ canvas, userEvent }) => {
@@ -421,6 +443,7 @@ export const MobileDarkHeldBack: StoryObj = { ...story(heldBack), globals: phone
 
 const saidAgain: StoryObj["play"] = async ({ canvas }) => {
   await handsFree(canvas);
+  bench.desk.personalise({ sensitivity: "off" }); // so that it is heard only once the answer counts
   await bench.utters("Merge ticket 234.", [{ words: "234", reason: "critical" }]);
   bench.sounds();
   await bench.endsQuestion();
@@ -564,3 +587,10 @@ export const NoneForATicket: StoryObj = story(async ({ canvas, userEvent }) => {
   await userEvent.click(await canvas.findByRole("button", { name: "Start" }));
   await waitFor(() => expect(bench.chat.created).toMatchObject([{ title: "Ticket #7" }]));
 });
+export const PhoneQuestionStoppable: StoryObj = { ...HandsFreeQuestion, globals: phone, play: async ({ canvas }) => {
+  await handsFree(canvas);
+  await bench.utters("Merge ticket 7.", [{ words: "7", reason: "critical" }]);
+  bench.sounds();
+  const word = await canvas.findByText("“Stop” only");
+  await expect(word.scrollWidth).toBeLessThanOrEqual(word.clientWidth);
+} };

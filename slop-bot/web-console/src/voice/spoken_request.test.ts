@@ -330,6 +330,7 @@ describe("what needs a yes", () => {
   });
 
   it("can be gone on with until the question is heard", async () => {
+    b.desk.personalise({ sensitivity: "off" });
     await b.utters("Merge ticket 234.", merge);
     expect(b.microphones).toBe(1);
     await b.starts();

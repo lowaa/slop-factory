@@ -24,12 +24,13 @@ function inBrief(state: DeskState) {
   if (hands!.muted) return "Muted";
   if (hands!.hearing) return undefined;
   if (talk === "opening") return "Starting…";
-  if (talk === "paused") return "Asking…";
+  if (talk === "paused") return "Asking, not listening";
   if (talk === "off" && (command ?? question ?? doubtfulCancel)) return "Answer on screen";
   return busyWith(state);
 }
 
 function busyWith({ speaking, personal, command, question, transcribing, seeking, sending, chat }: DeskState) {
+  if (speaking && (command ?? question) && personal.settings.sensitivity !== "off") return "“Stop” only";
   if (speaking) return personal.settings.sensitivity === "off" ? "Speaking, not listening" : "Speaking";
   if (command ?? question) return "Your answer?";
   if (transcribing) return "Writing…";

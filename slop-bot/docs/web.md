@@ -875,6 +875,11 @@ last used first, or by voice:
   perhaps, the page asks "Did you mean …?". If none comes close, the words go to
   the agent, so "switch to the new API" is still work. "Open" without "chat"
   needs the exact name, as "open a pull request" is work too.
+- A name that only sounds the same is asked about too: "the T chat" for one called
+  Tea, "the two chat" for one called To. If Tea and Tee both exist, it asks which.
+  A single letter is always taken for a conversation, never sent to the agent.
+  Hands-free, a name said by itself, too short to be sure of, is asked about if a
+  conversation is called that, and otherwise held back.
 - Hands-free, a switch that may not be finished ("Switch to the", "Switch to the
   release planning") waits a second for the rest, so that a pause doesn't cut it
   in two. "Switch to the" with nothing after it does nothing.
@@ -940,8 +945,12 @@ there once Slop Voice has speech and turn detection.
   The screen stays on meanwhile, if the browser lets it.
 - **Answer the page aloud** once it has finished asking: say "yes", "no", a
   conversation's name or "the first one", as its card says. While the
-  question is read, or the page says anything else, nothing that the microphone
-  hears is used or sent, so that the question's own words can't answer it. The
+  question is read, only "stop" or "cancel" (or "be quiet" and the like) counts,
+  and drops it, as over a reply. Anything else said then stops the
+  reading, which begins again with nothing heard, so that the question's own
+  words can't answer it. Nothing at all is heard while it is read if
+  **Interrupting a reply by talking** is *Off*, or if the question has such a word
+  in it itself, such as "start"; the page says so. The
   browser still shows the microphone as on: turning it off may cut off the start
   of the question on a phone. What may not have been you doesn't answer.
   A question about sending reads out the whole message, as a yes sends it.
