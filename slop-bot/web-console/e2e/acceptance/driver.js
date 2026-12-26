@@ -13,7 +13,7 @@
   const [kind, count, nth] = mode.split(":");
   const pause = ms => new Promise(done => { setTimeout(done, ms); });
   const post = (path, body) => fetch(`/acceptance/${path}`, { method: "POST", body: JSON.stringify(body) }).then(r => r.json());
-  const button = name => [...document.querySelectorAll("button")].find(b => b.textContent.trim() === name);
+  const button = name => [...document.querySelectorAll("button")].find(b => (b.ariaLabel ?? b.textContent).trim() === name);
   async function until(check, ms) {
     for (const end = performance.now() + ms; performance.now() < end; await pause(20)) if (check()) return true;
     return false;

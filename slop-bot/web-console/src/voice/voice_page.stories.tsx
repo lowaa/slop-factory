@@ -186,10 +186,13 @@ const interruptible: StoryObj["play"] = async ({ canvas, userEvent }) => {
   await bench.utters("Go on.");
   bench.chat.update({}, [said("10", "Go on."), reply("11", "10", "Both findings are fixed.")]);
   bench.chat.update({ working: true, turn: "12", queued: ["14"] }, [said("12", "And the tests?")]);
-  const select = await canvas.findByRole("combobox", { name: "Interrupting a reply by talking" });
-  await userEvent.selectOptions(select, "low");
-  await expect(bench.stream.sent.at(-1)).toMatchObject({ kind: "set_sensitivity", sensitivity: "low" });
-  await expect(canvas.getByRole("button", { name: "Cancel turn and 1 waiting" })).toBeVisible();
+  await expect(await canvas.findByRole("button", { name: "Cancel turn and 1 waiting" })).toBeVisible();
+  await userEvent.click(canvas.getByRole("link", { name: "Voice settings" }));
+  await userEvent.selectOptions(await canvas.findByRole("combobox", { name: "Interrupting a reply by talking" }), "low");
+  await expect(bench.stream.sent.findLast(({ kind }) => kind === "set_sensitivity")).toMatchObject({ sensitivity: "low" });
+  await userEvent.click(canvas.getByRole("link", { name: "Back to talking" }));
+  await canvas.findByRole("button", { name: "Mute" });
+  await expect(canvas.queryByRole("combobox")).toBeNull();
   await expect(canvas.getByRole("button", { name: "End hands-free" }).getBoundingClientRect().bottom).toBeLessThanOrEqual(window.innerHeight);
 };
 export const Interruptible: StoryObj = story(interruptible);
@@ -388,21 +391,29 @@ Reloaded.render = () => <Page storage={midSend()} />;
 export const MobileReloaded: StoryObj = { render: () => <Page storage={midSend()} />, play: reloaded, globals: phone };
 export const MobileDarkReloaded: StoryObj = { render: () => <Page dark storage={midSend()} />, play: reloaded, globals: phone };
 
+// Once it has been there for long enough to be pressed.
+async function press(canvas: Canvas, name: string) {
+  await waitFor(() => expect(canvas.getByRole("button", { name })).toHaveAttribute("aria-disabled", "false"));
+  canvas.getByRole("button", { name }).click();
+}
+
 const heldBack: StoryObj["play"] = async ({ canvas }) => {
   await handsFree(canvas);
   await bench.utters("Run the tests.", [], -26);
   await bench.utters("Then.", [{ words: "Then.", reason: "brief" }], -27);
   await bench.utters("Thank you.", [{ words: "Thank you.", reason: "made_up" }], -30);
   await bench.utters("And the weather tomorrow will be fine, with a light breeze along the coast.", [], -44);
-  await expect(await canvas.findByText(/Much quieter than you usually are/)).toBeVisible();
+  await expect(await canvas.findByText(/Quieter than usual/)).toBeVisible();
   await expect(canvas.getByRole("button", { name: "End hands-free" }).getBoundingClientRect().bottom).toBeLessThanOrEqual(window.innerHeight);
 };
 export const HeldBack: StoryObj = story(async context => {
   await heldBack(context);
   const { canvas, userEvent } = context;
-  await userEvent.click(canvas.getByRole("button", { name: "Send “Then.”" }));
-  await userEvent.click(canvas.getByRole("button", { name: "Dismiss “Thank you.”" }));
+  await userEvent.click(canvas.getByRole("button", { name: "2 more not sent" }));
+  await press(canvas, "Send “Then.”");
+  await press(canvas, "Dismiss “Thank you.”");
   await waitFor(() => expect(canvas.getAllByRole("button", { name: /^Dismiss/ })).toHaveLength(1));
+  await expect(canvas.queryByRole("button", { name: "Show only the newest" })).toBeNull();
   await expect(bench.chat.sent.map(({ text }) => text)).toEqual(["Run the tests.", "Then."]);
 });
 export const MobileHeldBack: StoryObj = { ...story(heldBack), globals: phone };
@@ -513,21 +524,18 @@ function hidden(button: HTMLElement) {
 
 const near: StoryObj["play"] = async ({ canvas }) => {
   await handsFree(canvas);
-  const interrupting = () => canvas.queryByRole("combobox", { name: "Interrupting a reply by talking" });
-  await expect(interrupting()).toBeVisible();
   await bench.utters("Switch to the long road chat.");
   await expect(await canvas.findByRole("heading", { name: "No conversation is called “long road”" })).toHaveFocus();
   const choices = canvas.getAllByRole("button", { name: /^Long / });
   await expect(choices).toHaveLength(3);
   const ways = ["Cancel", "End hands-free"].map(name => canvas.getByRole("button", { name }));
   await expect([...choices, ...ways].filter(hidden)).toEqual([]);
-  await expect(interrupting()).toBeNull();
 };
 const nearAnswered: StoryObj["play"] = async context => {
   await near(context);
   const { canvas, userEvent } = context;
   await userEvent.click(canvas.getByRole("button", { name: "Cancel" }));
-  await expect(await canvas.findByRole("combobox", { name: "Interrupting a reply by talking" })).toBeVisible();
+  await waitFor(() => expect(canvas.queryByRole("heading", { name: /^No conversation/ })).toBeNull());
 };
 export const HandsFreeNear: StoryObj = story(nearAnswered, nearLongRoad);
 export const MobileHandsFreeNear: StoryObj = { ...story(near, nearLongRoad), globals: phone };

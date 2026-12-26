@@ -1,10 +1,10 @@
 import { Retention } from "./retention";
 import { CommandProvider } from "./commands";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useRouter } from "@slop-factory/router";
 import type { KeyValueStore } from "@slop-factory/storage";
 import Button from "@slop-factory/ui/button";
-import { ArrowLeft, Menu, Unplug, X } from "lucide-react";
+import { ArrowLeft, CircleCheck, Menu, Unplug, X } from "lucide-react";
 import { useAppearance } from "./theme";
 import { Appearance } from "./appearance";
 import { ChatWorkspace } from "./chat";
@@ -18,7 +18,7 @@ import { Watch } from "./watch";
 import { Dashboard } from "./dashboard";
 import { TicketDetail } from "./ticket_detail";
 import { Empty } from "./empty";
-import { Exposure } from "./exposure";
+import { Exposure, ExposureMark } from "./exposure";
 import { Banners } from "./host_banner";
 import type { Connection } from "./model";
 import { Navigation } from "./navigation";
@@ -47,6 +47,22 @@ function Indicator({ connection }: { connection: Connection }) {
       {connection.state !== "connected" && <Unplug aria-hidden size={14} />}
       {connection.snapshot && (connection.state === "error" || connection.state === "disconnected") ? "Stale" : status[connection.state]}
     </output>
+  );
+}
+
+// On a phone the connection takes a tick beside the title, and only words when
+// there is something wrong. They go below it, as "No login" has the rest of the bar.
+function TitleAndConnection({ connection, children }: { connection: Connection; children: ReactNode }) {
+  const connected = connection.state === "connected";
+  const retrying = connection.snapshot && (connection.state === "error" || connection.state === "disconnected");
+  return (
+    <div className="title-and-connection">
+      {children}
+      <output data-state={connection.state} title={connected ? status.connected : undefined}>
+        {connected ? <CircleCheck aria-hidden size={18} /> : <Unplug aria-hidden size={14} />}
+        <span>{retrying ? "Reconnecting…" : status[connection.state]}</span>
+      </output>
+    </div>
   );
 }
 
@@ -198,10 +214,13 @@ export function Shell(props: ShellProps) {
     return () => { positions.current.set(view, node.scrollTop); };
   }, [view]);
   const close = useReturn(scope, showMenu, ticket);
+  const titled = (heading: ReactNode) => desktop
+    ? <>{heading}<Indicator connection={connection} /></>
+    : <><TitleAndConnection connection={connection}>{heading}</TitleAndConnection>{connection.exposed && <ExposureMark />}</>;
 
   return (
     <Connected value={connection.state === "connected"}><div className="workspace">
-      {connection.exposed && <Exposure />}
+      {connection.exposed && <Exposure marked={!desktop} />}
       <div className="shell" data-desktop={desktop} ref={root}>
         <Navigation lastChat={lastChat} voice={voiceReady} connection={connection} current={view} hidden={!desktop && !menu} desktop={desktop}
           collapsed={collapsed} toggle={() => setCollapsed(!collapsed)} close={close} />
@@ -212,8 +231,7 @@ export function Shell(props: ShellProps) {
                 <Menu aria-hidden size={21} />
               </Link>
             )}
-            <h1 tabIndex={-1}>{title}</h1>
-            <Indicator connection={connection} />
+            {titled(<h1 tabIndex={-1}>{title}</h1>)}
           </header>
           <Banners snapshot={connection.snapshot} />
           <CommandProvider>
@@ -228,8 +246,7 @@ export function Shell(props: ShellProps) {
               <Button variant="ghost" onClick={close} aria-label={desktop ? "Close ticket" : "Back to work"}>
                 {desktop ? <X aria-hidden size={20} /> : <><ArrowLeft aria-hidden size={18} />Back</>}
               </Button>
-              <h2 tabIndex={-1}>Ticket #{ticket}</h2>
-              <Indicator connection={connection} />
+              {titled(<h2 tabIndex={-1}>Ticket #{ticket}</h2>)}
             </header>
             <div className="scroll detail" key={ticket}>
               <TicketDetail id={ticket} snapshot={connection.snapshot} />

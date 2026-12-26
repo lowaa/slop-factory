@@ -4,18 +4,15 @@ import { Link, useRouter } from "@slop-factory/router";
 import { microphoneHelp, type Readiness } from "@slop-factory/voice";
 import Button from "@slop-factory/ui/button";
 import HoldButton from "@slop-factory/ui/hold_button";
-import LevelMeter from "@slop-factory/ui/level_meter";
-import { ChevronDown, MessagesSquare, Mic, MicOff, Settings2, Square, VolumeX } from "lucide-react";
+import { AudioLines, ChevronDown, MessagesSquare, Mic, MicOff, Settings2 } from "lucide-react";
 import type { Ticket } from "../../../webapi/gen/slopbot/web/v1/web_pb";
 import { useRoute, validId } from "../routes";
 import { ChatSwitcher, NewVoiceChat } from "./chat_switcher";
 import { Announcement, Renamable } from "./rename";
 import { CommandCard } from "./command_card";
-import { Choose } from "./choose";
+import { HandsFreeBar, Level, StopSpeaking } from "./hands_free_bar";
 import { HeldBack } from "./held_words";
 import { deaf } from "./services";
-import { sensitivityNames } from "./setting_names";
-import { sensitivities } from "./settings";
 import { useReadiness } from "./use_voice";
 import { closed, type CancelDoubt, type DeskState, type VoiceDesk } from "./voice_desk";
 import { CloudMark, VoiceConsent } from "./voice_consent";
@@ -260,62 +257,37 @@ function Paused({ desk, state: { personal: { quiet } } }: { desk: VoiceDesk; sta
 function Controls({ desk, state, readiness }: { desk: VoiceDesk; state: DeskState; readiness?: Readiness }) {
   return (
     <>
-      <output className="voice-status" data-talk={state.talk}>
-        {state.talk === "listening" ? <Mic aria-hidden size={20} /> : <MicOff aria-hidden size={20} />}{doing(state)}
-      </output>
       {state.notice && <p role="alert">{state.notice}</p>}
-      {state.talk === "listening" && <Level desk={desk} />}
-      {state.hands ? <HandsFree desk={desk} state={state} muted={state.hands.muted} /> : <PushToTalk desk={desk} state={state} readiness={readiness} />}
+      {state.hands ? <HandsFreeBar desk={desk} state={state} status={doing(state)} /> : <PushToTalk desk={desk} state={state} readiness={readiness} />}
     </>
   );
 }
 
 const asking = ({ command, question, doubtfulCancel }: DeskState) => !!(command ?? question ?? doubtfulCancel);
 
-function StopSpeaking({ desk }: { desk: VoiceDesk }) {
-  return <Button onClick={() => desk.stopSpeaking()}><VolumeX aria-hidden size={18} />Stop speaking</Button>;
-}
-
 function PushToTalk({ desk, state, readiness }: { desk: VoiceDesk; state: DeskState; readiness?: Readiness }) {
   const open = state.command ?? state.question;
+  const listening = state.talk === "listening";
   return (
     <>
+      <div className="voice-status" data-talk={state.talk}>
+        {listening ? <Mic aria-hidden size={20} /> : <MicOff aria-hidden size={20} />}
+        <output>{doing(state)}</output>
+        {listening && <><Level desk={desk} /><small>Slide off to discard</small></>}
+      </div>
       <div className="voice-buttons">
         {state.speaking && <StopSpeaking desk={desk} />}
         <HoldButton disabled={!!state.doubtfulCancel || (!!open && !open.aloud)} onPress={() => desk.press()} onRelease={() => desk.release()} onCancel={() => desk.discard()}>
           <Mic aria-hidden size={22} />{(state.talk === "off" ? "Hold to " : "Let go to ") + (open ? "answer" : state.talk === "off" ? "talk" : "send")}
         </HoldButton>
+        {readiness?.status === "ready" && readiness.handsFree && (
+          <Button aria-label="Start hands-free" disabled={asking(state) || state.transcribing || state.talk !== "off"} onClick={() => desk.startHandsFree()}>
+            <AudioLines aria-hidden size={18} />Hands-free
+          </Button>
+        )}
       </div>
-      {!asking(state) && <small>Slide off the button to discard.</small>}
-      {readiness?.status === "ready" && readiness.handsFree && (
-        <Button disabled={asking(state) || state.transcribing || state.talk !== "off"} onClick={() => desk.startHandsFree()}>
-          <Mic aria-hidden size={18} />Start hands-free
-        </Button>
-      )}
     </>
   );
-}
-
-function HandsFree({ desk, state, muted }: { desk: VoiceDesk; state: DeskState; muted: boolean }) {
-  return (
-    <>
-      <div className="voice-buttons">
-        {state.speaking && <StopSpeaking desk={desk} />}
-        <Button variant={muted ? "primary" : "secondary"} onClick={() => desk.mute(!muted)}>
-          {muted ? <Mic aria-hidden size={18} /> : <MicOff aria-hidden size={18} />}{muted ? "Unmute" : "Mute"}
-        </Button>
-        <Button onClick={() => desk.endHandsFree()}><Square aria-hidden size={18} />End hands-free</Button>
-      </div>
-      {!asking(state) && (
-        <Choose label="Interrupting a reply by talking" value={state.personal.settings.sensitivity} names={sensitivityNames} order={sensitivities}
-          change={sensitivity => desk.personalise({ sensitivity })} />
-      )}
-    </>
-  );
-}
-
-function Level({ desk }: { desk: VoiceDesk }) {
-  return <LevelMeter label="Microphone level" level={useSyncExternalStore(desk.level.subscribe, desk.level.snapshot)} />;
 }
 
 function doingHandsFree({ hands, speaking, reading, personal, transcribing, sending, seeking, chat, command, question }: DeskState) {
