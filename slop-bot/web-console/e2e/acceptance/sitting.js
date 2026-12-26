@@ -171,6 +171,7 @@
       const again = offer("Play");
       again.addEventListener("click", () => { plays(play); again.textContent = "Play again"; });
       await tapped(again);
+      show("Listen to the end. How did it sound? Tap the one that fits. It may be the same each time.");
     }
     if (wait) await counted(wait);
     const answers = [...choices ?? ["Next"]];
