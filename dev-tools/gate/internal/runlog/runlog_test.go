@@ -131,3 +131,29 @@ func TestCommandIsCutToALength(t *testing.T) {
 	assert.Equal(t, string(long[:500]), runlog.Command(string(long)))
 	assert.Equal(t, "short", runlog.Command("short"))
 }
+
+func TestBeside(t *testing.T) {
+	t.Parallel()
+	run := func(at string, ran float64, hold string, as queue.Share) *runlog.Run {
+		return &runlog.Run{At: "2026-01-02T03:" + at + "+00:00", Ran: ran, Hold: hold, Share: as}
+	}
+	render := run("10:00", 300, "gpu", queue.Heavy)
+	for name, c := range map[string]struct {
+		other *runlog.Run
+		want  bool
+	}{
+		"within it":              {run("08:00", 60, "gpu", queue.Light), true},
+		"it began before":        {run("05:30", 60, "gpu", queue.Light), true},
+		"it ended after":         {run("10:30", 60, "gpu", queue.Light), true},
+		"it was over":            {run("05:00", 60, "gpu", queue.Light), false},
+		"it came next":           {run("11:00", 60, "gpu", queue.Light), false},
+		"next, by rounded times": {run("10:59", 60, "gpu", queue.Light), false},
+		"another name":           {run("08:00", 60, "port", queue.Light), false},
+		"no name":                {run("08:00", 60, "", queue.Alone), false},
+		"itself":                 {render, false},
+	} {
+		assert.Equal(t, c.want, render.Beside(c.other), name)
+		assert.Equal(t, c.want, c.other.Beside(render), name)
+	}
+	assert.False(t, run("08:00", 60, "", queue.Alone).Beside(run("08:00", 60, "", queue.Alone)), "runs without a name")
+}

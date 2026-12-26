@@ -46,6 +46,22 @@ type Run struct {
 	MemGB    float64 `json:"mem_gb"`
 	Exit     int     `json:"exit"`
 	TimedOut bool    `json:"timed_out"`
+	// Hold is the name it had, and Share whether another run could have it too.
+	Hold  string      `json:"hold,omitempty"`
+	Share queue.Share `json:"share,omitempty"`
+}
+
+// logged is how finely the log has times: runs that took turns may seem to
+// overlap by that.
+const logged = 2 * time.Second
+
+// Beside is whether r had its name together with other.
+func (r *Run) Beside(other *Run) bool {
+	if r == other || r.Hold == "" || r.Hold != other.Hold || !r.Share.With(other.Share) {
+		return false
+	}
+	start := func(r *Run) time.Time { return r.Time().Add(-time.Duration(r.Ran * float64(time.Second))) }
+	return r.Time().Sub(start(other)) >= logged && other.Time().Sub(start(r)) >= logged
 }
 
 // Time is when it finished, or the zero time if the log doesn't say.
