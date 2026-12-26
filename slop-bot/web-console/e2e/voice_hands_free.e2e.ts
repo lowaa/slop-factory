@@ -9,7 +9,7 @@ import { Desk } from "./voice_desk.ts";
 const long = "word ".repeat(100).trim();
 const heard = [
   long, "And then the tests.", "Cancel the turn.", long, "Fix the bug.", "But change nothing yet.", "Thank you.",
-  "Open the release chat.", "The first one.", "Stop.",
+  "Open the release chat.", "The first one.", "Yes.", "Stop.",
 ];
 
 // HandsFree is someone who talks to a page that listens all the time.
@@ -210,6 +210,15 @@ async function answersAloud(user: HandsFree) {
   assert.deepEqual(await desk.prompts(notes), []);
 }
 
+async function answersTwice(user: HandsFree) {
+  const { desk, page } = user;
+  await user.utter();
+  await page.getByText("You had just answered a question.").waitFor();
+  await desk.tab.status(/^Listening/);
+  assert.deepEqual(await desk.prompts(new URL(page.url()).searchParams.get("chat")!), []);
+  await user.button("Dismiss “Yes.”").tap();
+}
+
 async function ends(user: HandsFree) {
   const { desk, page } = user;
   await user.utter();
@@ -229,6 +238,7 @@ const steps: [string, (user: HandsFree) => Promise<void>][] = [
   ["adds what is said before any reply to the same request", goesOn],
   ["shows what nobody may have said, and sends it at a tap", holdsBack],
   ["answers a question aloud, once it has been read", answersAloud],
+  ["shows an answer that is said again, and keeps it from the agent", answersTwice],
   ["keeps a bare stop from the agent, and ends with the microphone off", ends],
 ];
 

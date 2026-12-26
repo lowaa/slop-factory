@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Doubt } from "@slop-factory/voice";
-import { VoiceBench } from "../test/voice";
+import { reply, said, VoiceBench } from "../test/voice";
 import { VoiceChatError } from "./voice_chat";
 
 let b: VoiceBench;
@@ -21,20 +21,10 @@ const merge: Doubt[] = [{ words: "234", reason: "critical" }];
 // The test speaker's output lags this far behind what it was given.
 const LAG_MS = 40;
 
-function lastQuestion() {
-  return b.stream.sent.flatMap(m => m.kind === "speak" && m.source === "announcement" ? [m.playbackId] : []).at(-1)!;
-}
-
-// The question being read reaches its end, as far as the page is told.
-async function readToTheEnd(reason: "finished" | "failed" = "finished") {
-  await b.stream.receive({ kind: "playback_ended", playbackId: lastQuestion(), reason, failure: reason === "failed" ? "failed" : "" });
-  await b.settle();
-}
-
 // The question is heard, all of it, the device's lag included.
 async function heard() {
   b.sounds();
-  await readToTheEnd();
+  await b.endsQuestion();
   await vi.advanceTimersByTimeAsync(LAG_MS);
 }
 
@@ -44,7 +34,7 @@ describe("a question read out hands-free", () => {
     expect(b.announced).toEqual(["You said: Merge ticket 234. There is no ticket 234. Is that right?"]);
     b.sounds();
     expect(b.microphones).toBe(0);
-    await readToTheEnd();
+    await b.endsQuestion();
     expect(b.microphones).toBe(0);
     await vi.advanceTimersByTimeAsync(LAG_MS);
     expect(b.microphones).toBe(1);
@@ -56,7 +46,7 @@ describe("a question read out hands-free", () => {
   it("takes nothing begun while the device still sounds the question's end for an answer", async () => {
     await b.utters("Merge ticket 234.", merge);
     b.sounds();
-    await readToTheEnd();
+    await b.endsQuestion();
     await b.utters("Yes.");
     await vi.advanceTimersByTimeAsync(LAG_MS);
     expect(b.chat.sent).toEqual([]);
@@ -88,7 +78,7 @@ describe("a question read out hands-free", () => {
     for (const playbackId of ids.slice(0, -1)) await b.stream.receive({ kind: "playback_ended", playbackId, reason: "finished", failure: "" }); // oxlint-disable-line no-await-in-loop -- one after another
     await vi.advanceTimersByTimeAsync(LAG_MS);
     expect(b.microphones).toBe(0);
-    await readToTheEnd();
+    await b.endsQuestion();
     expect(b.microphones).toBe(0);
     await vi.advanceTimersByTimeAsync(LAG_MS);
     expect(b.microphones).toBe(1);
@@ -158,7 +148,7 @@ describe("a question read out hands-free", () => {
   it("listens for the answer once a reading that failed has stopped", async () => {
     await b.utters("Merge ticket 234.", merge);
     b.sounds();
-    await readToTheEnd("failed");
+    await b.endsQuestion("failed");
     expect(b.microphones).toBe(0);
     await vi.advanceTimersByTimeAsync(LAG_MS);
     expect(b.microphones).toBe(1);
@@ -232,6 +222,123 @@ describe("a question read out hands-free", () => {
     b.desk.mute(false);
     await b.settle();
     expect(b.microphones).toBe(1);
+  });
+});
+
+const held = () => b.state.held.map(({ text, why }) => `${why}: ${text}`);
+const texts = () => b.chat.sent.map(({ text }) => text);
+const asks = (text: string) => { b.chat.update({}, [reply("3", "1", text)]); };
+
+async function answers(answer: string) {
+  await b.utters("Merge ticket 234.", merge);
+  await heard();
+  await b.utters(answer);
+}
+
+describe("a “yes” or “no” said again after the answer", () => {
+  let now: number;
+  beforeEach(() => {
+    now = 100_000;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    b.chat.add({ id: "10", title: "Long job" });
+  });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it("is held back in the chat that the answer went to, and sent at a tap", async () => {
+    await b.utters("Switch to the long job cat.");
+    await vi.advanceTimersByTimeAsync(1000);
+    await heard();
+    await b.utters("Yes.");
+    expect(b.shown).toEqual(["10"]);
+    now += 7000;
+    await b.utters("Yes.");
+    expect(b.chat.sent).toEqual([]);
+    expect(held()).toEqual(["repeated: Yes."]);
+    expect(b.microphones).toBe(1);
+
+    b.desk.sendHeld(b.state.held[0].key);
+    await b.settle();
+    expect(b.chat.sent).toMatchObject([{ chat: "10", text: "Yes." }]);
+    expect(held()).toEqual([]);
+  });
+
+  it("is held back however often it is said", async () => {
+    await answers("No.");
+    for (const words of ["No.", "No, no.", "No."]) {
+      now += 14_000;
+      await b.utters(words); // oxlint-disable-line no-await-in-loop -- said in turn
+    }
+    expect(b.chat.sent).toEqual([]);
+    expect(held()).toEqual(["repeated: No.", "repeated: No, no.", "repeated: No."]);
+  });
+
+  it("adds nothing to what the answer sent", async () => {
+    await answers("Yes.");
+    await b.utters("Yes.");
+    expect(texts()).toEqual(["Merge ticket 234."]);
+    expect(held()).toEqual(["repeated: Yes."]);
+  });
+
+  it("is for the agent later on", async () => {
+    await answers("No.");
+    now += 15_000;
+    await b.utters("No.");
+    expect(texts()).toEqual(["No."]);
+    expect(held()).toEqual([]);
+  });
+
+  it("is for the agent if nothing was asked, or the answer wasn't clear", async () => {
+    await b.utters("Yes.");
+    expect(texts()).toEqual(["Yes."]);
+    await b.utters("Merge ticket 234.", merge);
+    await heard();
+    await b.utters("Perhaps.");
+    b.desk.forget(b.state.question!.key);
+    await b.settle();
+    await b.utters("No.");
+    expect(texts()).toEqual(["Yes.", "No."]);
+  });
+
+  it.each(["Shall I merge it?", "**Shall I merge it?** I can wait."])("is for the agent if it asked: %s", async question => {
+    await answers("No.");
+    asks(question);
+    await b.utters("Yes.");
+    expect(texts()).toEqual(["Yes."]);
+    expect(held()).toEqual([]);
+  });
+
+  it("is held back if the user has replied to what the agent asked", async () => {
+    asks("Shall I merge it?");
+    await answers("Yes.");
+    b.chat.update({}, [said("10", "Merge ticket 234.")]);
+    await b.utters("Yes.");
+    expect(texts()).toEqual(["Merge ticket 234."]);
+    expect(held()).toEqual(["repeated: Yes."]);
+  });
+
+  it("is held back if the agent only gave a link", async () => {
+    asks("It is at https://example.com/?page=2 now.");
+    await answers("No.");
+    await b.utters("No.");
+    expect(b.chat.sent).toEqual([]);
+  });
+
+  it("is sent with what follows it after a pause", async () => {
+    await answers("No.");
+    await b.starts();
+    await b.ends();
+    await b.goesOn();
+    await b.written("No.");
+    await b.ends();
+    await b.written("Run the tests first.");
+    expect(texts()).toEqual(["No. Run the tests first."]);
+    expect(held()).toEqual([]);
+  });
+
+  it("doesn't hold back anything else", async () => {
+    await answers("No.");
+    await b.utters("Yes, and run the tests.");
+    expect(texts()).toEqual(["Yes, and run the tests."]);
   });
 });
 

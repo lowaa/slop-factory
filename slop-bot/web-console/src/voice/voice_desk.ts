@@ -4,11 +4,12 @@ import {
   type Doubt, type Listening, type MicrophoneOptions, type Mode, type Player, type ReadinessWatch, type Sensitivity, type SessionEvents, type SpeechClass, type TalkState, type VoiceTransport,
 } from "@slop-factory/voice";
 import { AnswerWindow } from "./answer_window";
-import { Held, strayIn, type HeldWords, type Stray } from "./held";
+import { Held, strayIn, type HeldFor, type HeldWords, type Stray } from "./held";
 import { Outbox, type ChatName, type Delivery, type Question, type Utterance } from "./outbox";
 import { impersonal, Personal, type PersonalState } from "./personal";
 import { mayGoOn, parseAnswer, parseCommand } from "./phrases";
 import { askAgain, askAloud, hint } from "./questions";
+import { isYesOrNo, Repeats } from "./repeats";
 import { Replies } from "./replies";
 import { deaf } from "./services";
 import type { Overrides } from "./settings";
@@ -108,6 +109,8 @@ interface Said {
   // The question it answers, if one was open when it was begun. It is never
   // sent to the agent.
   answers?: string;
+  // Hands-free, a "yes" or "no" may be the last answer said again.
+  repeats?: boolean;
   // Hands-free, what it is part of.
   request?: SpokenRequest;
 }
@@ -269,6 +272,7 @@ export class VoiceDesk {
   private unclear?: string;
   // Hands-free, when what is heard answers the question that is open.
   private readonly window = new AnswerWindow();
+  private readonly repeats = new Repeats();
   // The page shows something else than the chat, such as the list of them.
   private away = false;
 
@@ -612,7 +616,7 @@ export class VoiceDesk {
       return;
     }
     this.request ??= new SpokenRequest(said.chat);
-    call.hearing = { ...said, request: this.request, utterance };
+    call.hearing = { ...said, repeats: this.repeats.possible(this.state.snapshot().messages), request: this.request, utterance };
     this.update({ hands: { ...this.state.snapshot().hands!, hearing: true }, notice: undefined, announcement: undefined });
     this.goOn(call, call.hearing, this.request);
   }
@@ -645,6 +649,7 @@ export class VoiceDesk {
     for (const [at, whole] of all.entries()) {
       const why = strayIn(whole.doubts);
       if (why) this.hold({ ...whole, request }, why, said.turn);
+      else if (said.repeats && isYesOrNo(whole.text)) this.holdRepeat({ ...whole, request }, said.turn);
       else if (at === all.length - 1 && mayGoOn(whole.text)) this.waitForMore(request, whole);
       else this.obey({ ...whole, request });
     }
@@ -671,10 +676,16 @@ export class VoiceDesk {
   }
 
   // hold keeps words that nobody may have meant for the agent on screen.
-  private hold(words: Utterance, why: Stray, turn?: string, level?: number) {
+  private hold(words: Utterance, why: HeldFor, turn?: string, level?: number) {
     if (words.chat.id !== this.visit?.id) return; // nobody is there to miss them
     this.held.add({ ...words, why, level, turn });
     this.update({ held: this.held.all });
+  }
+
+  // holdRepeat: whoever says it once more may well say it again.
+  private holdRepeat(words: Utterance, turn?: string) {
+    this.repeats.answered();
+    this.hold(words, "repeated", turn);
   }
 
   // sendHeld is the user saying that they did mean them.
@@ -1357,7 +1368,10 @@ export class VoiceDesk {
       return;
     }
     const unclear = doubts.some(({ reason }) => reason === "unclear");
-    if (command ? this.switchboard.respond(text, unclear) : this.decide(question!, text, unclear)) return;
+    if (command ? this.switchboard.respond(text, unclear) : this.decide(question!, text, unclear)) {
+      this.repeats.answered();
+      return;
+    }
     const again = this.unclear !== id;
     this.unclear = id;
     const open = (command ?? question)!;

@@ -1,11 +1,12 @@
 import Button from "@slop-factory/ui/button";
-import type { HeldWords, Stray } from "./held";
+import type { HeldFor, HeldWords } from "./held";
 import type { VoiceDesk } from "./voice_desk";
 
-const reasons: Record<Stray, string> = {
+const reasons: Record<HeldFor, string> = {
   brief: "Too short to be sure of.",
   made_up: "Sometimes written down when nobody said it.",
   distant: "Much quieter than you usually are.",
+  repeated: "You had just answered a question.",
 };
 
 // What hands-free heard and didn't send. It asks for nothing, so it takes no

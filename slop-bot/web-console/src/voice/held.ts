@@ -1,13 +1,17 @@
 import type { Doubt } from "@slop-factory/voice";
 import type { Utterance } from "./outbox";
 
-// Why nobody may have meant words for the agent. distant: they were much
-// quieter than the user usually is.
+// Why the words may not be the user's. distant: they were much quieter than the
+// user usually is.
 export type Stray = Extract<Doubt["reason"], "brief" | "made_up"> | "distant";
+
+// Why nobody may have meant words for the agent. repeated: they may be the last
+// answer to the page, said again.
+export type HeldFor = Stray | "repeated";
 
 export interface HeldWords extends Utterance {
   key: number;
-  why: Stray;
+  why: HeldFor;
   // How loud they were, in dB, if known.
   level?: number;
   // The turn that was running as they were said.
