@@ -356,7 +356,7 @@ func (r *real) listen(t *testing.T, pcm []int16, bar *listening.Bar) *follower {
 
 // listenOver has it know an order too, which it waits for as it does when the
 // microphone is no faster than life.
-func (r *real) listenOver(t *testing.T, pcm []int16, bar *listening.Bar, judge func(*provider.Transcription) *listening.Verdict) *follower {
+func (r *real) listenOver(t *testing.T, pcm []int16, bar *listening.Bar, judge func(said *provider.Transcription, clean bool) *listening.Verdict) *follower {
 	t.Helper()
 	const step = second / 50
 	f := &follower{heard: make(chan int64, 1), settled: make(chan struct{}, 1)}
@@ -368,7 +368,9 @@ func (r *real) listenOver(t *testing.T, pcm []int16, bar *listening.Bar, judge f
 		Bar: func() *listening.Bar { return bar },
 	})
 	if judge != nil {
-		l.Orders = func() func(*provider.Transcription) *listening.Verdict { return judge }
+		l.Orders = func(clean bool) func(*provider.Transcription) *listening.Verdict {
+			return func(said *provider.Transcription) *listening.Verdict { return judge(said, clean) }
+		}
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})

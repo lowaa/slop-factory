@@ -75,7 +75,7 @@ func TestAnOrderToBeSilent(t *testing.T) {
 		for _, a := range aloud {
 			read = append(read, content.NewText(a))
 		}
-		why, _ := doubt.NotSilence(said, read)
+		why, _ := doubt.NotSilence(said, read, false)
 		return why == ""
 	}
 	for _, text := range []string{"Stop.", "stop!", "Please stop.", "Cancel.", "Be quiet.", "Stop talking.", "Shush"} {
@@ -85,15 +85,22 @@ func TestAnOrderToBeSilent(t *testing.T) {
 	for _, text := range []string{"", "Please.", "Start.", "Stop the build.", "Cancel the turn.", "Stop, stop.", "Quiet be."} {
 		assert.False(t, is(text, 0.9), text)
 	}
-	why, _ := doubt.NotSilence(&provider.Transcription{Text: content.NewText("Stop.")}, nil)
+	why, _ := doubt.NotSilence(&provider.Transcription{Text: content.NewText("Stop.")}, nil, false)
 	assert.Empty(t, why, "from an engine that never says how sure it is")
 	unsure := &provider.Transcription{Text: content.NewText("Stop."), Words: []provider.Word{{Text: content.NewText("Stop."), Confidence: 0.4}}}
 	for aloud, want := range map[string]string{"The build is green.": "not sure", "I'll stop the server.": "in the reply"} {
-		why, sure := doubt.NotSilence(unsure, []content.Text{content.NewText(aloud)})
+		why, sure := doubt.NotSilence(unsure, []content.Text{content.NewText(aloud)}, false)
 		assert.Equal(t, want, why)
 		assert.InDelta(t, 0.4, sure, 0)
 	}
-	why, _ = doubt.NotSilence(&provider.Transcription{Text: content.NewText("Top.")}, nil)
+	why, _ = doubt.NotSilence(unsure, []content.Text{content.NewText("The build is green.")}, true)
+	assert.Empty(t, why, "it needn't be as sure over a reply that comes back clean")
+	why, _ = doubt.NotSilence(unsure, []content.Text{content.NewText("I'll stop the server.")}, true)
+	assert.Equal(t, "in the reply", why)
+	unsure.Words[0].Confidence = 0.2
+	why, _ = doubt.NotSilence(unsure, nil, true)
+	assert.Equal(t, "not sure", why)
+	why, _ = doubt.NotSilence(&provider.Transcription{Text: content.NewText("Top.")}, nil, true)
 	assert.Equal(t, "other words", why)
 	for aloud, want := range map[string]struct{ stop, stopIt, quiet bool }{
 		"I'll stop the server.":              {false, true, true},

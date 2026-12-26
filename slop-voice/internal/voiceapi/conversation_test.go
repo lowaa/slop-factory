@@ -37,6 +37,7 @@ type engine struct {
 	synthesise func(context.Context, *provider.Speech, provider.Sink) error
 	rate       int
 	warmed     atomic.Int32
+	sure       float64 // of each transcript, or 0 to say nothing of it
 }
 
 func (e *engine) Warm(context.Context) error { e.warmed.Add(1); return nil }
@@ -46,7 +47,11 @@ func (*engine) Close() error                { return nil }
 func (e *engine) Encoding() content.Format  { return content.Format{SampleRate: e.rate} }
 func (e *engine) Transcribe(ctx context.Context, b *provider.Recording) (*provider.Transcription, error) {
 	text, err := e.transcribe(ctx, b.Audio)
-	return &provider.Transcription{Text: text}, err
+	said := &provider.Transcription{Text: text}
+	if e.sure > 0 {
+		said.Words = []provider.Word{{Text: text, Confidence: e.sure}}
+	}
+	return said, err
 }
 
 // Summarise repeats what it is given.
@@ -667,6 +672,26 @@ turn_detection: {a: {adapter: e, model: m}}`)
 			assert.NotContains(t, k.logs.String(), c.heard)
 		})
 	}
+	bubble(t, "ends with a less sure stop while it comes back clean", func(t *testing.T, k *talk) {
+		words := make(chan string, 1)
+		k.engine.transcribe = func(context.Context, *content.Buffer) (content.Text, error) { return content.NewText(<-words), nil }
+		k.engine.sure = 0.4
+		begin(k)
+		k.send(speak("a", "The build is green."))
+		started := func(said string) bool {
+			words <- said
+			k.send(microphone(voice))
+			k.send(microphone(0))
+			k.send(microphone(0))
+			return slices.ContainsFunc(k.waiting(), func(m *pb.ConverseResponse) bool { return m.GetSpeechStarted() != nil })
+		}
+		assert.False(t, started("Green."))
+		assert.False(t, started("Stop."), "after another sound it may be an echo")
+		for range 110 {
+			k.send(microphone(0))
+		}
+		assert.True(t, started("Stop."))
+	})
 	bubble(t, "goes on after its own stop, however long that takes to write down", func(t *testing.T, k *talk) {
 		k.engine.transcribe = func(context.Context, *content.Buffer) (content.Text, error) {
 			time.Sleep(2 * justSaid)

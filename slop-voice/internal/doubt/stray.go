@@ -24,8 +24,10 @@ const (
 	// guessed is the confidence of a word that the engine only guessed at. One
 	// said alone has little to go by, so most are far from sure.
 	guessed = 0.25
-	// sureOrder is that for an order over a reply (TestAccuracyOfStopOverAReply).
+	// sureOrder is that for an order over a reply that echoes, and sureAlone over
+	// one that doesn't (TestAccuracyOfStopOverAReply).
 	sureOrder = 0.6
+	sureAlone = 0.25
 )
 
 var (
@@ -70,15 +72,20 @@ var silences = set("stop cancel quiet silence shush")
 
 // NotSilence is why said, a short sound while aloud was being read, isn't
 // somebody's order to be silent, or "" if it is. It may be an echo of that:
-// scraps of one are often guessed to be "stop". sure is how sure the engine was.
-func NotSilence(said *provider.Transcription, aloud []content.Text) (why string, sure float64) {
+// scraps of one are often guessed to be "stop". clean: nothing else suggests an
+// echo, so it needn't be as sure. sure is how sure the engine was.
+func NotSilence(said *provider.Transcription, aloud []content.Text, clean bool) (why string, sure float64) {
 	sure = leastSure(said)
+	needed := sureOrder
+	if clean {
+		needed = sureAlone
+	}
 	switch {
 	case !silencing(said):
 		why = "other words"
 	case slices.ContainsFunc(aloud, func(t content.Text) bool { return echoes(said, t) }):
 		why = "in the reply"
-	case sure < sureOrder:
+	case sure < needed:
 		why = "not sure"
 	}
 	return why, sure
