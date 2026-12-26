@@ -220,6 +220,26 @@ export const HandsFreeQuestion: StoryObj = story(async ({ canvas, userEvent }) =
   await waitFor(() => expect(bench.microphones).toBe(1));
 });
 
+export const QuestionStopped: StoryObj = story(async ({ canvas }) => {
+  await handsFree(canvas);
+  await bench.utters("Merge ticket 7.", [{ words: "7", reason: "critical" }]);
+  await expect(await canvas.findByRole("button", { name: "Send" })).toBeVisible();
+  await bench.starts(bench.sounds());
+  await bench.ends();
+  await bench.written("Cancel.");
+  await expect(await canvas.findByText("Discarded. Nothing was sent.")).toBeVisible();
+  await expect(canvas.queryByRole("button", { name: "Send" })).toBeNull();
+});
+
+export const QuestionUnheard: StoryObj = story(async ({ canvas }) => {
+  await handsFree(canvas);
+  bench.desk.personalise({ sensitivity: "off" });
+  await bench.utters("Merge ticket 7.", [{ words: "7", reason: "critical" }]);
+  bench.sounds();
+  await expect(await canvas.findByText("Asking. Not listening until the question has been read.")).toBeVisible();
+  await expect(bench.isHeard()).toBe(false);
+});
+
 export const CancelTurn: StoryObj = story(async ({ canvas, userEvent }) => {
   await connected(canvas);
   await expect(canvas.queryByRole("button", { name: /Cancel turn/ })).toBeNull();
@@ -410,6 +430,7 @@ export const MobileDarkHeldBack: StoryObj = { ...story(heldBack), globals: phone
 
 const saidAgain: StoryObj["play"] = async ({ canvas }) => {
   await handsFree(canvas);
+  bench.desk.personalise({ sensitivity: "off" }); // so that it is heard only once the answer counts
   await bench.utters("Merge ticket 234.", [{ words: "234", reason: "critical" }]);
   bench.sounds();
   await bench.endsQuestion();
