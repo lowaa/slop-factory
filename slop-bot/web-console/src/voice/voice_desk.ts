@@ -14,7 +14,7 @@ import { Replies } from "./replies";
 import { deaf } from "./services";
 import type { Overrides } from "./settings";
 import type { SettingsStore } from "./settings_store";
-import { spokenOrder } from "./spoken_order";
+import { mayBeStop, spokenOrder } from "./spoken_order";
 import { SpokenRequest, type Words } from "./spoken_request";
 import { Store } from "./store";
 import { Switchboard, type CommandQuestion } from "./switchboard";
@@ -208,6 +208,7 @@ const notAnAnswer: Record<Stray, string> = {
   distant: "That was much quieter than you usually are, so it didn’t answer the question. Say it again, or answer on screen.",
   brief: "That was too short to be sure of, so it didn’t answer the question. Say it again, or answer on screen.",
   made_up: "That didn’t sound like an answer, so nothing was done. Say it again, or answer on screen.",
+  stop: "That may have been “Stop”, so it didn’t answer the question. Say “no”, or answer on screen.",
 };
 
 // closed is what keeps even a working voice from a chat.
@@ -659,7 +660,8 @@ export class VoiceDesk {
     if (request.unfinished) return;
     const all = request.take();
     for (const [at, whole] of all.entries()) {
-      const why = strayIn(whole.doubts);
+      const why = mayBeStop(whole.text, true) ? "stop" : strayIn(whole.doubts);
+      if (why === "stop") this.stopSpeaking();
       if (why) this.hold({ ...whole, request }, why, said.turn);
       else if (said.repeats && isYesOrNo(whole.text)) this.holdRepeat({ ...whole, request }, said.turn);
       else if (at === all.length - 1 && mayGoOn(whole.text)) this.waitForMore(request, whole);
@@ -1316,8 +1318,11 @@ export class VoiceDesk {
       else this.answered(said.answers, { text: words, doubts });
       return;
     }
-    const stray = call.mode === "hands_free" && words ? this.strayed(call, doubts, levelDb) : undefined;
+    const stray = call.mode === "hands_free" && words
+      ? this.strayed(call, doubts, levelDb) ?? (mayBeStop(words, false) ? "stop" : undefined)
+      : undefined;
     if (stray) {
+      if (stray === "stop") this.stopSpeaking();
       this.hold({ ...prompt, request: said.request }, stray, said.turn, levelDb);
       this.wentOn(said);
       return;
