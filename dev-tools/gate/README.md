@@ -39,7 +39,7 @@ see [Settings](#settings) to change them.
 | Option | |
 | --- | --- |
 | `--cpus N`, `--mem GB` | what it needs, instead of what was learnt. More than the budget counts as all of it |
-| `--expect MINUTES` | how long it should take, instead of what was learnt. Only for the order of the line: it isn't stopped after them |
+| `--expect MINUTES` | how long it should take, instead of what was learnt. Only for deciding who may start when: it isn't stopped after them |
 | `--hold NAME` | wait until no other run holds this name, and [hold it](#one-at-a-time) for the run |
 | `--share light\|heavy` | with `--hold`: let one other run [have the name too](#two-at-a-time), if one of the two is light and the other heavy |
 | `--all` | the whole budget: only for a run that must be alone, such as a benchmark |
