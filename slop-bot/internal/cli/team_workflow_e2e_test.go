@@ -2,6 +2,8 @@ package cli
 
 import (
 	"encoding/json"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -53,6 +55,40 @@ func runTeamWorkflowEpicToClose(t *testing.T, cfg string, explicitEpic, autonomy
 	}
 	epic := e.h.ticket(t, args...)
 	runEpicToClose(t, e, &epic, autonomy)
+}
+
+// A dev can't submit commits as work without a PR. The ticket's repo has a
+// default branch of its own name, so what it is measured against can only
+// have come from that repo, not from the directory the daemon runs in.
+func TestReviewSubmitWithoutAPRIsRefusedForCommitsInTheTicketsRepo(t *testing.T) {
+	t.Parallel()
+	home := realTempDir(t)
+	seed, repo, ws := filepath.Join(home, "origin"), filepath.Join(home, "app"), filepath.Join(home, "ws")
+	gitRepo(t, seed)
+	git := func(args ...string) {
+		t.Helper()
+		out, err := exec.Command("git", args...).CombinedOutput() // #nosec G204 -- the test's own git calls
+		require.NoError(t, err, "git %v: %s", args, out)
+	}
+	git("-C", seed, "branch", "-m", "submit-trunk")
+	git("clone", "-q", seed, repo)
+	e := newE2EWithConfig(t, teamWorkflowCfg+"workspace_dir: "+ws+"\nrepos: [{name: app, path: "+repo+"}]\n")
+	tk := e.h.ticket(t, "ticket", "create", "--title", "Login form", "--kind", "task", "--assign", "--repo", "app")
+	dev := e.next("You are the dev for ticket " + tk.ID)
+	e.do(dev, fake.CmdTurnStart)
+	wt := filepath.Join(ws, "t"+tk.ID+"-app")
+	git("-C", wt, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "work")
+
+	argv := []string{"/usr/bin/env", fakeReexec + "=", cliReexec + "=1", e.self, "review", "submit", "--note", "no PR"}
+	r, err := dev.Do(e.ctx(), fake.Command{Cmd: fake.CmdRun, Argv: argv})
+	require.NoError(t, err)
+	assert.NotZero(t, r.Code)
+	assert.Contains(t, r.Stdout+r.Stderr, "no commits on the branch")
+
+	git("-C", wt, "reset", "-q", "--hard", "origin/submit-trunk")
+	e.agent(dev, "review", "submit", "--note", "nothing to change after all")
+	e.do(dev, fake.CmdTurnEnd)
+	e.next("Review ticket " + tk.ID)
 }
 
 // runEpicToClose drives epic, filed in the workflow and assigned, from its

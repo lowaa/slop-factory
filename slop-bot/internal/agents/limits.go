@@ -141,10 +141,10 @@ func (m *Manager) asked(ctx context.Context, rows *teamflow.Rows, t *tickets.Tic
 func (m *Manager) noteHeld(ctx context.Context, t *tickets.Ticket, hold *errHeld) {
 	ticketNew, userNew := m.limits.NoteHeld(t.ID, hold.harness, hold.until)
 	if ticketNew {
-		m.event(ctx, EventHeld, "", t.ID, &api.HeldPayload{Harness: hold.harness, Until: hold.until})
+		m.notify.event(ctx, EventHeld, "", t.ID, &api.HeldPayload{Harness: hold.harness, Until: hold.until})
 	}
 	if userNew {
-		m.tellUser(ctx, "", fmt.Sprintf("%s: new agents on it wait (`slop-bot status` shows the allowance)", hold.Error()))
+		m.notify.tellUser(ctx, "", fmt.Sprintf("%s: new agents on it wait (`slop-bot status` shows the allowance)", hold.Error()))
 	}
 }
 

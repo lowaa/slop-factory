@@ -17,6 +17,8 @@ const local = `http://127.0.0.1:${PORTS.front}`;
 
 interface Step {
   name: string;
+  // Said first, for a reply to talk over.
+  first?: string;
   say?: string[];
   command?: boolean;
 }
@@ -38,6 +40,9 @@ interface Sat {
   questions: string[];
   sends: number;
   spoken?: number;
+  audible?: number[];
+  talkedOver?: boolean;
+  missed?: number;
 }
 
 interface Result {
@@ -273,12 +278,12 @@ export class Rig {
 
   // As with what is read aloud, only counts are kept.
   async #endStep({ part, i, held, questions, ...rest }: Sat) {
-    const { name, say, command } = this.#sitting[part].steps[i];
-    const sent = await this.#sent();
+    const { name, first, say, command } = this.#sitting[part].steps[i];
+    const sent = (await this.#sent()).filter(words => !first || !isOf([first], words));
     const own = (all: string[]) => say ? all.filter(words => isOf(say, words)) : [];
     const count = (all: string[]) => ({ own: own(all).length, other: all.length - own(all).length });
     this.record({
-      kind: "step", part, i, name, seconds: Math.round((Date.now() - this.#begun.at) / 1000), ...rest,
+      kind: "step", at: new Date(this.#begun.at).toISOString(), part, i, name, seconds: Math.round((Date.now() - this.#begun.at) / 1000), ...rest,
       questions: questions.length, sent: count(sent), held: count(held),
       ...(say && !command && score(say, own(sent).join(" "), true)),
       utterances: utterances(this.voice.log.slice(this.#begun.log)),

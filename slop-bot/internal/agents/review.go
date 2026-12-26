@@ -12,7 +12,6 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
-	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -389,11 +388,11 @@ func (m *Manager) headForPR(ctx context.Context, a *state.Agent, repo, url, head
 		return head, nil
 	}
 	if m.opts.Worktrees != nil && repo != "" {
-		for _, wt := range a.Worktrees {
+		for _, wt := range m.worktreesOf(a) {
 			if wt.Repo != repo {
 				continue
 			}
-			desc, err := m.opts.Worktrees.Describe(ctx, worktreeFromState(a, wt))
+			desc, err := m.opts.Worktrees.Describe(ctx, wt)
 			if err != nil {
 				return "", err
 			}
@@ -411,8 +410,8 @@ func (m *Manager) commitsOnBranch(ctx context.Context, a *state.Agent) (bool, er
 	if m.opts.Worktrees == nil {
 		return false, nil
 	}
-	for _, wt := range a.Worktrees {
-		desc, err := m.opts.Worktrees.Describe(ctx, worktreeFromState(a, wt))
+	for _, wt := range m.worktreesOf(a) {
+		desc, err := m.opts.Worktrees.Describe(ctx, wt)
 		if err != nil {
 			return false, err
 		}
@@ -537,8 +536,4 @@ func (m *Manager) repoProject(ctx context.Context, r *config.Repo) (string, erro
 		return "", fmt.Errorf("%s has no project", r.Name)
 	}
 	return strings.ToLower(r.Project), nil
-}
-
-func worktreeFromState(a *state.Agent, wt state.Worktree) *worktree.Worktree {
-	return &worktree.Worktree{Ticket: a.Ticket, Repo: wt.Repo, Path: wt.Path, Branch: wt.Branch, Primary: wt.Primary}
 }

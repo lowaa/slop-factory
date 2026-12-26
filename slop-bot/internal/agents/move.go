@@ -135,7 +135,7 @@ func (m *Manager) commitMove(ctx context.Context, req *MoveRequest, r *agent, a 
 		return nil, err
 	}
 	m.stopForMove(ctx, r, spec.Harness)
-	m.event(ctx, string(api.EventMoved), a.ID, a.Ticket, &api.MovedPayload{
+	m.notify.event(ctx, string(api.EventMoved), a.ID, a.Ticket, &api.MovedPayload{
 		From: a.Harness, To: spec.Harness, Model: spec.Model, Effort: spec.Effort, Why: req.Why,
 	})
 	return &Moved{Agent: a.ID, From: a.Harness, To: spec}, nil
@@ -200,7 +200,7 @@ func (m *Manager) endMoved(ctx context.Context, rec *state.Agent) {
 	s, joined, err := m.recovery.adoptSession(ctx, rec)
 	if err != nil {
 		// Without knowing the old writer is gone it isn't safe to start another.
-		m.tellUser(ctx, rec.ID, fmt.Sprintf("ticket %s: move paused until restart, could not take back the old session: %v", rec.Ticket, err))
+		m.notify.tellUser(ctx, rec.ID, fmt.Sprintf("ticket %s: move paused until restart, could not take back the old session: %v", rec.Ticket, err))
 		return
 	}
 	if !joined {

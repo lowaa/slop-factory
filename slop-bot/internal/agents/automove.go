@@ -78,7 +78,7 @@ func (m *Manager) autoMoveOne(ctx context.Context, a *state.Agent, am *config.Au
 	case err != nil:
 		m.opts.Logger.Warn("agents: moving an agent off a held harness", "agent", a.ID, "err", err)
 	default:
-		m.tellUser(ctx, "", fmt.Sprintf("ticket %s moved from %s to %s: %s (agents.auto_move)", a.Ticket, moved.From, to, why))
+		m.notify.tellUser(ctx, "", fmt.Sprintf("ticket %s moved from %s to %s: %s (agents.auto_move)", a.Ticket, moved.From, to, why))
 	}
 }
 

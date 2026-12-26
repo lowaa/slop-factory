@@ -58,6 +58,13 @@ also have how loud each utterance was, from Slop Voice's log, and whether the br
 says that it evens out loudness. A reply counts for the step in which it begins to be
 heard, so the page asks for Next to wait for it.
 
+A step that needs a reply to talk over starts that reply itself: `first` is said to get
+it, and the page asks for `say` once the reply can be heard. If it ends before that, the
+page has `first` said again. No step may count on speech left from the one before:
+people wait for it to end. Rehearse a changed part at that pace, and check that each step
+is heard to speak. "I heard nothing" is for a phone that stays silent while the page
+says it is playing.
+
 ## What is measured
 
 - **A clip stands in for the microphone** in the timed runs, so that the end of

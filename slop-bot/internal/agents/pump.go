@@ -146,7 +146,7 @@ func (a *agent) harnessEvent(ctx context.Context, gen int, ev *harness.Event) ag
 		d.host.reportLimit(ctx, a.harness, ev.Limit)
 	}
 	if ev.Kind != harness.Ready && ev.Kind != harness.Exited {
-		d.host.event(ctx, string(api.HarnessEvent(string(ev.Kind))), a.id, a.ticket, eventPayload(ev))
+		d.notes.event(ctx, string(api.HarnessEvent(string(ev.Kind))), a.id, a.ticket, eventPayload(ev))
 	}
 	return a.machineEvent(ctx, agentfsm.Conv{When: a.now(), Gen: gen}, ev)
 }
@@ -269,7 +269,7 @@ func (a *agent) warnUser(ctx context.Context, warned map[string]bool, ev *harnes
 	if ev.Kind != harness.Warning || warned[ev.Text] {
 		return
 	}
-	if err := a.deps.host.queueUserNoteOnce(ctx, a.id, fmt.Sprintf("agent %s's %s session warns: %s", a.id, a.harness, ev.Text)); err != nil {
+	if err := a.deps.notes.queueUserNoteOnce(ctx, a.id, fmt.Sprintf("agent %s's %s session warns: %s", a.id, a.harness, ev.Text)); err != nil {
 		a.deps.logger.Warn("agents: telling the user a harness's warning", "agent", a.id, "err", err)
 		return
 	}

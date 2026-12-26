@@ -87,7 +87,7 @@ func (m *Manager) watchNetwork(ctx context.Context) {
 	case now.Sub(o.since) < OutageNoticeAfter:
 		m.wakeAt(o.since.Add(OutageNoticeAfter))
 	default:
-		if err := m.queueUserNote(ctx, "", o.notice(now)); err != nil {
+		if err := m.notify.queueUserNote(ctx, "", o.notice(now)); err != nil {
 			// Not told: the next pass tries again.
 			m.opts.Logger.Warn("agents: telling the user of an outage", "err", err)
 			return

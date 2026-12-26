@@ -52,7 +52,7 @@ type turnSlots interface {
 
 func (m *Manager) newDeliverer(messages *state.Messages) *deliverer {
 	return &deliverer{
-		files: m.opts.Files, messages: messages, slots: m.slots, event: m.event, storeWrite: m.storeWrite,
+		files: m.opts.Files, messages: messages, slots: m.slots, event: m.notify.event, storeWrite: m.storeWrite,
 		cli: m.opts.CLI, logger: m.opts.Logger,
 	}
 }

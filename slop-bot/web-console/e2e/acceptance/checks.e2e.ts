@@ -373,6 +373,7 @@ async function sits(t: TestContext) {
   await t.test("a part to listen to plays a reply at a tap, and keeps how it sounded", async () => {
     await phone.page.goto(`${rig.address}/acceptance/`);
     await phone.page.getByRole("link", { name: "1. Listen" }).tap();
+    await panel.getByRole("button", { name: "1", exact: true }).tap();
     await panel.getByText("1 of 4").waitFor();
     await panel.getByRole("button", { name: "Play" }).tap();
     await phone.button("Stop speaking").waitFor();
@@ -393,6 +394,20 @@ async function sits(t: TestContext) {
     assert.deepEqual(held, { own: 0, other: 0 });
     assert.ok(utterances[0].levelDb < 0);
     assert.deepEqual(finds([words.find(w => w.file === plain)!.text!], JSON.stringify(rest)), []);
+  });
+  // Nobody talks over the reply here, as when somebody is slow to read.
+  await t.test("a step to talk over a reply starts that reply itself, and again if it was missed", async () => {
+    await phone.page.goto(`${rig.address}/acceptance/`);
+    await phone.page.getByRole("link", { name: "4. Commands" }).tap();
+    await phone.button("Start hands-free").tap();
+    await panel.getByText("Say this, and wait until it talks:").waitFor();
+    await panel.getByText("Now, while it is talking, say:").waitFor();
+    await phone.button("Stop speaking").waitFor();
+    await panel.getByText("It finished before you spoke.").waitFor();
+    await panel.getByRole("button", { name: "I heard nothing" }).tap();
+    await panel.getByText("2 of 9").waitFor();
+    const { talkedOver, missed, choice, audible } = steps().at(-1);
+    assert.deepEqual({ talkedOver, missed, choice, replies: audible.length }, { talkedOver: false, missed: 1, choice: "I heard nothing", replies: 1 });
   });
 }
 

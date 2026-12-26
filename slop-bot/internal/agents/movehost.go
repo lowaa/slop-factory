@@ -299,7 +299,7 @@ func (l *leaving) end(ctx context.Context) {
 	m.revokeMerge(ctx, l.rec.Ticket)
 	l.r.post(agentfsm.End{When: l.r.now(), Reason: movedOffReason, Forced: true})
 	l.r.awaitEnd(ctx)
-	m.event(ctx, string(api.EventMovedOffHost), l.rec.ID, l.rec.Ticket, &api.MovedOffHostPayload{Pushed: l.pushed})
+	m.notify.event(ctx, string(api.EventMovedOffHost), l.rec.ID, l.rec.Ticket, &api.MovedOffHostPayload{Pushed: l.pushed})
 	now, err := m.unread(ctx, l.rec.ID)
 	if err != nil {
 		m.opts.Logger.Warn("agents: reading what came for a moved agent", "agent", l.rec.ID, "err", err)
@@ -308,7 +308,7 @@ func (l *leaving) end(ctx context.Context) {
 		if slices.ContainsFunc(l.waiting, func(w state.Message) bool { return w.ID == msg.ID }) {
 			continue
 		}
-		m.tellUser(ctx, l.rec.ID, fmt.Sprintf("ticket %s left this host as a message from %s came for its agent, which won't have it:\n%s",
+		m.notify.tellUser(ctx, l.rec.ID, fmt.Sprintf("ticket %s left this host as a message from %s came for its agent, which won't have it:\n%s",
 			l.rec.Ticket, msg.From, msgfmt.Quote(msg.Body)))
 	}
 }

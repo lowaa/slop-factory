@@ -67,7 +67,7 @@ func (m *Manager) newSweeper(agents *state.Agents, messages *state.Messages) *sw
 			return m.handOver.releaseExpired(ctx, id, holder, at)
 		},
 		streaming: m.slots.streaming,
-		event:     m.event, settleNotices: m.notices.settle,
+		event:     m.notify.event, settleNotices: m.notices.settle,
 		config: m.cfg(), clock: m.opts.Clock, logger: m.opts.Logger,
 	}
 }

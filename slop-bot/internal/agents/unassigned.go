@@ -49,12 +49,12 @@ func (m *Manager) syncAssignment(ctx context.Context, a *state.Agent, t *tickets
 		m.opts.Logger.Info("agents: stopping the agent of a ticket no longer assigned to the user", "agent", a.ID, "ticket", t.ID, "assignee", t.AssigneeID)
 		// A go-ahead the user gave was for the work as theirs.
 		m.revokeMerge(ctx, t.ID)
-		m.event(ctx, EventUnassigned, a.ID, t.ID, &api.AssignmentPayload{Assignee: string(t.AssigneeID)})
+		m.notify.event(ctx, EventUnassigned, a.ID, t.ID, &api.AssignmentPayload{Assignee: string(t.AssigneeID)})
 		m.Kick()
 		return true
 	}
 	m.opts.Logger.Info("agents: a stopped agent's ticket is assigned to the user again", "agent", a.ID, "ticket", t.ID)
-	m.event(ctx, EventReassigned, a.ID, t.ID, &api.AssignmentPayload{Assignee: string(t.AssigneeID)})
+	m.notify.event(ctx, EventReassigned, a.ID, t.ID, &api.AssignmentPayload{Assignee: string(t.AssigneeID)})
 	if m.enqueueTicketNotice(ctx, a.ID, fmt.Sprintf(assignedNote, t.ID)) {
 		m.notifyMessage(ctx, a.ID, a.Ticket, state.UserParty, false)
 	}

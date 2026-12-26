@@ -895,6 +895,10 @@ there once Slop Voice has speech and turn detection.
   yours, such as a video's. "Yes", "no" and "stop" still work on their own.
   The first voice it hears is taken for yours, so start talking before the
   video does. If you have moved away and are held back, **Send** teaches it.
+- **"Yes" or "no" said again** just after you answered the page aloud is held back
+  in the same way, for 15 seconds, as you may not have noticed that it was taken.
+  It goes to the agent if the agent's last message, not replied to yet, has a
+  question in it.
 - **Talk over a reply** to silence it. The rest of it isn't read, and the agent
   works on. **Interrupting a reply by talking** sets how readily that happens:
   *Low* if noise, or the reply itself, sets it off; *High* if you have to raise

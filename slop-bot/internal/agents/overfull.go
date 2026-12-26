@@ -44,7 +44,7 @@ func (m *Manager) watchOverfull(ctx context.Context) {
 		case now.Before(due):
 			m.wakeAt(due)
 		default:
-			if err := m.queueUserNote(ctx, "", overfullNotice(&u, now.Sub(spell.since))); err != nil {
+			if err := m.notify.queueUserNote(ctx, "", overfullNotice(&u, now.Sub(spell.since))); err != nil {
 				// Not told: the next pass tries again.
 				m.opts.Logger.Warn("agents: telling the user a pool is over its limit", "pool", u.Pool, "err", err)
 				continue

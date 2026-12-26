@@ -53,7 +53,7 @@ func (m *Manager) newTicketFeed() *ticketfeed.Feed {
 		Sync:   m.sync,
 		Synced: m.notices.settle, // a ticket's change may be the user's decision
 		Failed: func(ctx context.Context, id ident.TicketID, err error, retryIn time.Duration) {
-			m.event(ctx, EventSyncFailed, "", id, &api.SyncFailedPayload{Error: err.Error(), RetryIn: retryIn.String()})
+			m.notify.event(ctx, EventSyncFailed, "", id, &api.SyncFailedPayload{Error: err.Error(), RetryIn: retryIn.String()})
 		},
 	})
 }
@@ -821,7 +821,7 @@ func (m *Manager) abandonExhaustedReview(ctx context.Context, rows *teamflow.Row
 		rows.Put(res.Workflow)
 		wf = res.Workflow
 	}
-	m.tellUser(ctx, "", reviewAbandonedMessage(t, wf))
+	m.notify.tellUser(ctx, "", reviewAbandonedMessage(t, wf))
 	return true
 }
 

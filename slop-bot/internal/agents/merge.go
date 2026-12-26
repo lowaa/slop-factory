@@ -99,7 +99,7 @@ func (m *Manager) AuthoriseMerge(ctx context.Context, p ident.Principal, to stri
 		return nil, m.noMerge(t)
 	}
 	m.notices.settle(ctx)
-	m.event(ctx, EventMergeAuthorised, a.ID, a.Ticket, nil)
+	m.notify.event(ctx, EventMergeAuthorised, a.ID, a.Ticket, nil)
 	return prs, nil
 }
 
@@ -210,7 +210,7 @@ func (m *Manager) ApproveWaitingMerge(ctx context.Context, p ident.Principal, a 
 		return err
 	}
 	m.notices.settle(ctx)
-	m.event(ctx, EventMergeAuthorised, a.Agent, a.Ticket, nil)
+	m.notify.event(ctx, EventMergeAuthorised, a.Agent, a.Ticket, nil)
 	m.notifyMessage(ctx, a.Agent, a.Ticket, state.UserParty, false)
 	return nil
 }

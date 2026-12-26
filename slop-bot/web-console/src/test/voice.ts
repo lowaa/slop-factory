@@ -274,6 +274,14 @@ export class VoiceBench {
     return last!.playbackId;
   }
 
+  // The question being read reaches its end, as far as the page is told.
+  async endsQuestion(reason: "finished" | "failed" = "finished") {
+    const last = this.stream.sent.findLast(m => m.kind === "speak" && m.source === "announcement");
+    if (last?.kind !== "speak") throw new Error("nothing was asked");
+    await this.stream.receive({ kind: "playback_ended", playbackId: last.playbackId, reason, failure: reason === "failed" ? "failed" : "" });
+    await settle();
+  }
+
   // What the page said of itself.
   get announced() {
     return this.stream.sent.flatMap(m => m.kind === "speak" && m.source === "announcement" ? [m.text] : []);

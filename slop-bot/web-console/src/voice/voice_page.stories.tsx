@@ -353,6 +353,20 @@ export const HeldBack: StoryObj = story(async context => {
 export const MobileHeldBack: StoryObj = { ...story(heldBack), globals: phone };
 export const MobileDarkHeldBack: StoryObj = { ...story(heldBack), globals: phone, render: () => <Page dark /> };
 
+const saidAgain: StoryObj["play"] = async ({ canvas }) => {
+  await handsFree(canvas);
+  await bench.utters("Merge ticket 234.", [{ words: "234", reason: "critical" }]);
+  bench.sounds();
+  await bench.endsQuestion();
+  await waitFor(() => expect(bench.microphones).toBe(1));
+  await bench.utters("No.");
+  await bench.utters("No.");
+  await expect(await canvas.findByText(/You had just answered a question/)).toBeVisible();
+  await expect(bench.chat.sent).toEqual([]);
+};
+export const SaidAgain: StoryObj = story(saidAgain);
+export const MobileDarkSaidAgain: StoryObj = { ...story(saidAgain), globals: phone, render: () => <Page dark /> };
+
 export const Archived: StoryObj = story(async ({ canvas }) => {
   await expect(await canvas.findByText(/This conversation is archived/)).toBeVisible();
   await expect(canvas.queryByRole("button", { name: "Hold to talk" })).toBeNull();
