@@ -44,6 +44,9 @@ const (
 	// pauses than a turn is judged at, until a piece gets long.
 	dictationPause = 700 * time.Millisecond
 	longPiece      = 20 * time.Second
+	// orderly is the most speech there is in an order of a word or two, however
+	// slowly it is said.
+	orderly = 1200 * time.Millisecond
 	// quieter is how far below the threshold speech must fall to have
 	// stopped. Without it a voice near the threshold would flicker.
 	quieter = 0.15
@@ -55,6 +58,10 @@ const (
 // answer within 500 ms: later ones end hardly any more turns, and cut into
 // pauses for thought (accuracy/README.md).
 var askAgain = []time.Duration{300 * time.Millisecond, 370 * time.Millisecond, 440 * time.Millisecond}
+
+// orders are what an engine is told to expect of a short utterance. It has
+// little else to go by, and hears "stop" as "start" or "top" without them.
+var orders = []string{"Stop", "Cancel", "Be quiet"}
 
 var (
 	// ErrBehind means more is sent than is listened to.
@@ -527,6 +534,9 @@ func (l *Listener) finish(ctx context.Context) {
 		l.pieces = append(slices.DeleteFunc(l.pieces, func(p *speech) bool { return p.settled }), s)
 	}
 	s.sound = l.ear.sound()
+	if l.Mode != Dictation && s.sound != nil && s.sound.Speech <= orderly {
+		s.audio.Expect(orders)
+	}
 	l.pending.Add(1)
 	l.work.Go(func() {
 		said, err := s.audio.Transcribe(ctx)

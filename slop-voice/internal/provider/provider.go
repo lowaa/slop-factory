@@ -30,6 +30,8 @@ type Recording struct {
 	Audio *content.Buffer
 	// Vocabulary is names and terms that it may contain, as a hint.
 	Vocabulary []content.Text
+	// Orders are whole utterances that it may well be, as a hint.
+	Orders []string
 }
 
 // Transcription is what was said.
@@ -41,6 +43,8 @@ type Transcription struct {
 	// Vocabulary is what the engine was told to expect. It may write that down
 	// when nobody said it.
 	Vocabulary []content.Text
+	// Orders are the same, of whole utterances.
+	Orders []string
 }
 
 // Word is one of them, without the space around it.

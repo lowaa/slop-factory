@@ -698,6 +698,35 @@ func TestAChoiceIsForWhatIsSaidAfterIt(t *testing.T) {
 	})
 }
 
+func TestOnlyAShortUtteranceMayBeAnOrder(t *testing.T) {
+	t.Parallel()
+	for mode, end := range map[listening.Mode]func(*desk){
+		listening.HandsFree:  func(d *desk) { d.say("_____") },
+		listening.PushToTalk: func(d *desk) { require.NoError(d.t, d.End()) },
+		listening.Dictation:  func(d *desk) { require.NoError(d.t, d.End()) },
+	} {
+		for speech, short := range map[string]bool{"aaaaaa": true, strings.Repeat("a", 12): true, strings.Repeat("a", 14): false} {
+			t.Run(fmt.Sprintf("mode %d, %d00 ms", mode, len(speech)), func(t *testing.T) {
+				t.Parallel()
+				listen(t, mode, everything, func(t *testing.T, d *desk) {
+					heard := make(chan []string, 1)
+					d.engine.transcribe = func(_ context.Context, r *provider.Recording) (*provider.Transcription, error) {
+						heard <- r.Orders
+						return &provider.Transcription{Text: content.NewText("")}, nil
+					}
+					d.say("_" + speech)
+					end(d)
+					if short && mode != listening.Dictation {
+						assert.Contains(t, <-heard, "Stop")
+					} else {
+						assert.Empty(t, <-heard)
+					}
+				})
+			})
+		}
+	}
+}
+
 func TestDictation(t *testing.T) {
 	t.Parallel()
 	run := func(name string, f func(t *testing.T, d *desk)) {

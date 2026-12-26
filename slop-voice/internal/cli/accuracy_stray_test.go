@@ -139,33 +139,42 @@ func TestAccuracyOfWholeSentences(t *testing.T) {
 // words that might be taken for one.
 func TestAccuracyOfOneWord(t *testing.T) {
 	r := newReal(t)
-	for _, word := range []string{"yes", "no", "stop", "go", "up", "down", "left", "off"} {
-		t.Run(word, func(t *testing.T) {
+	hear := func(word, among string, sound func(i int, pcm []int16) []int16) {
+		t.Run(word+among, func(t *testing.T) {
 			t.Parallel()
 			files, err := filepath.Glob(filepath.Join(os.Getenv("SLOP_VOICE_ACCURACY"), "words", word, "*.wav"))
 			require.NoError(t, err)
 			require.NotEmpty(t, files)
 			slices.Sort(files)
 			c, others := &tally{}, map[string]int{}
-			for _, file := range files {
+			for i, file := range files {
 				pcm, _ := readWAV(t, file)
-				for _, text := range c.tell(t, r, pcm) {
+				for _, text := range c.tell(t, r, sound(i, pcm)) {
 					if text = strings.ToLower(strings.Trim(text, " .!?,")); text != word {
 						others[text]++
 					}
 				}
 			}
 			t.Logf("%v. Sent as something else: %v", c, others)
-			if slices.Contains([]string{"yes", "no", "stop", "go"}, word) {
+			switch {
+			case among != "":
+				assert.GreaterOrEqual(t, 100*c.sent, 70*len(files), word)
+			case slices.Contains([]string{"yes", "no", "stop", "go"}, word):
 				assert.GreaterOrEqual(t, 100*c.sent, 80*len(files), word)
 				for _, wrong := range []string{"yes", "no", "stop", "cancel", "start"} {
 					assert.Zero(t, others[wrong], "%s sent as %s", word, wrong)
 				}
-			} else {
+			default:
 				assert.LessOrEqual(t, 100*c.sent, 5*len(files), word)
 			}
 		})
 	}
+	for _, word := range []string{"yes", "no", "stop", "go", "up", "down", "left", "off"} {
+		hear(word, "", func(_ int, pcm []int16) []int16 { return pcm })
+	}
+	hear("stop", " among others", func(i int, pcm []int16) []int16 {
+		return over(at(-20, pcm), at(-32, r.among(r.clips["australian"][i])))
+	})
 }
 
 // TestAccuracyOfShortCommands has Kokoro's voices say what no recordings are of.
@@ -174,7 +183,7 @@ func TestAccuracyOfShortCommands(t *testing.T) {
 	r := newRealSaying(t, realTranscriber(), 200*time.Millisecond, voices)
 	kokoro, _, err := r.set.Synthesiser("")
 	require.NoError(t, err)
-	for _, phrase := range []string{"Cancel.", "Go ahead.", "Cancel the turn.", "Merge it.", "Do it.", "Carry on.", "Run the tests.", "Try again.", "Not yet.", "Show me.", "Thank you."} {
+	for _, phrase := range []string{"Cancel.", "Go ahead.", "Cancel the turn.", "Merge it.", "Do it.", "Carry on.", "Run the tests.", "Try again.", "Not yet.", "Show me.", "Start the build.", "Start it.", "Start over.", "Stop the server.", "Thank you."} {
 		t.Run(phrase, func(t *testing.T) {
 			t.Parallel()
 			c, sent := &tally{}, map[string]int{}
@@ -191,6 +200,7 @@ func TestAccuracyOfShortCommands(t *testing.T) {
 				assert.Zero(t, c.sent)
 			case strings.Contains(phrase, " "):
 				assert.Equal(t, len(voices), c.sent, phrase)
+				assert.Zero(t, sent["Stop."], phrase)
 			}
 		})
 	}

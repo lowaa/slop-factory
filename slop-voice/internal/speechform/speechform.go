@@ -24,8 +24,8 @@ type Form struct {
 func New(r *provider.Recording, fields ...[2]string) *Form {
 	var around bytes.Buffer // which takes all it is given: writing to it can't fail
 	w := multipart.NewWriter(&around)
-	if len(r.Vocabulary) > 0 {
-		fields = append(fields, [2]string{"prompt", hint(r.Vocabulary)})
+	if h := hint(r); h != "" {
+		fields = append(fields, [2]string{"prompt", h})
 	}
 	for _, field := range fields {
 		_ = w.WriteField(field[0], field[1])
@@ -43,13 +43,21 @@ func New(r *provider.Recording, fields ...[2]string) *Form {
 	}
 }
 
-// hint is the vocabulary as words that might have come before.
-func hint(vocabulary []content.Text) string {
-	terms := make([]string, len(vocabulary))
-	for i, t := range vocabulary {
-		terms[i] = t.Reveal()
+// hint is what r may contain, as words that might have come before. The orders
+// are last, where an engine heeds them most.
+func hint(r *provider.Recording) string {
+	var sentences []string
+	if len(r.Vocabulary) > 0 {
+		terms := make([]string, len(r.Vocabulary))
+		for i, t := range r.Vocabulary {
+			terms[i] = t.Reveal()
+		}
+		sentences = append(sentences, strings.Join(terms, ", ")+".")
 	}
-	return strings.Join(terms, ", ") + "."
+	for _, order := range r.Orders {
+		sentences = append(sentences, order+".")
+	}
+	return strings.Join(sentences, " ")
 }
 
 const wavHeaderSize = 44

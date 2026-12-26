@@ -40,11 +40,17 @@ func TestStray(t *testing.T) {
 		{"Playwright.", 900, doubt.MadeUp, doubt.MadeUp},
 		{"cpp, go-server-kit, Playwright.com", 2000, doubt.MadeUp, doubt.MadeUp},
 		{"Run Playwright", 900, none, none},
+		{"Stop. Cancel. Be quiet.", 900, doubt.MadeUp, doubt.MadeUp},
+		{"Be quiet. Stop.", 900, doubt.MadeUp, doubt.MadeUp},
+		{"Stop, stop.", 900, none, none},
+		{"Be quiet.", 700, none, none},
+		{"Stop the build.", 900, none, none},
+		{"Cancel, stopping", 900, none, none},
 		{"...", 160, none, none}, // nothing to send
 		{"", 0, none, none},
 	} {
 		heard := said(c.text)
-		heard.Vocabulary = vocabulary
+		heard.Vocabulary, heard.Orders = vocabulary, []string{"Stop", "Cancel", "Be quiet"}
 		speech := time.Duration(c.ms) * time.Millisecond
 		assert.Equal(t, c.alone, doubt.Stray(heard, speech, true), "%q in %d ms, hands-free", c.text, c.ms)
 		assert.Equal(t, c.held, doubt.Stray(heard, speech, false), "%q in %d ms, push-to-talk", c.text, c.ms)

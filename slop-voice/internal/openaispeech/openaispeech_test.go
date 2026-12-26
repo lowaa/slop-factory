@@ -92,6 +92,20 @@ func (s *sink) Write(_ context.Context, pcm []byte) error {
 	return s.err
 }
 
+func TestTheHintEndsWithTheOrders(t *testing.T) {
+	t.Parallel()
+	for want, vocabulary := range map[string][]content.Text{
+		"Slop Voice. Stop. Be quiet.": {content.NewText("Slop Voice")}, "Stop. Be quiet.": nil,
+	} {
+		s := speechtest.New(t)
+		r := utterance(t, "abcdef", vocabulary...)
+		r.Orders = []string{"Stop", "Be quiet"}
+		_, err := transcriber(t, s, nil).Transcribe(t.Context(), r)
+		require.NoError(t, err)
+		assert.Equal(t, want, s.Requests()[0].Form["prompt"])
+	}
+}
+
 func assertReason(t *testing.T, err error, want provider.Reason) {
 	t.Helper()
 	var known *provider.Error
