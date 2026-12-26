@@ -589,7 +589,7 @@ func sensitivity(s pb.Sensitivity) *pb.ConverseRequest {
 
 func TestTalkingOverAReply(t *testing.T) {
 	t.Parallel()
-	const voice, murmur = 0x20, 1 // -12 and -42 dB
+	const voice, echoed, murmur = 0x20, 8, 1 // -12, -24 and -42 dB
 	begin := func(k *talk) {
 		k.configure(`
 selected: {transcription: a, synthesis: a, speech_detection: a, turn_detection: a}
@@ -649,7 +649,7 @@ turn_detection: {a: {adapter: e, model: m}}`)
 			k.engine.transcribe = func(context.Context, *content.Buffer) (content.Text, error) { return content.NewText(c.heard), nil }
 			begin(k)
 			hear := func() (words []string) {
-				k.send(microphone(voice))
+				k.send(microphone(echoed))
 				k.send(microphone(0))
 				k.send(microphone(0))
 				for _, m := range k.waiting() {
@@ -672,6 +672,19 @@ turn_detection: {a: {adapter: e, model: m}}`)
 			assert.NotContains(t, k.logs.String(), c.heard)
 		})
 	}
+	bubble(t, "ends with a stop as loud as a person's though it says stop too, unless another sound came before", func(t *testing.T, k *talk) {
+		k.engine.transcribe = func(context.Context, *content.Buffer) (content.Text, error) { return content.NewText("Stop."), nil }
+		begin(k)
+		k.send(speak("a", "First I'll stop the server."))
+		started := func() bool {
+			k.send(microphone(voice))
+			k.send(microphone(0))
+			k.send(microphone(0))
+			return slices.ContainsFunc(k.waiting(), func(m *pb.ConverseResponse) bool { return m.GetSpeechStarted() != nil })
+		}
+		assert.True(t, started())
+		assert.False(t, started(), "it may be an echo")
+	})
 	bubble(t, "ends with a less sure stop while it comes back clean", func(t *testing.T, k *talk) {
 		words := make(chan string, 1)
 		k.engine.transcribe = func(context.Context, *content.Buffer) (content.Text, error) { return content.NewText(<-words), nil }
@@ -699,7 +712,7 @@ turn_detection: {a: {adapter: e, model: m}}`)
 		}
 		begin(k)
 		k.send(speak("a", "First I'll stop the server."))
-		k.send(microphone(voice))
+		k.send(microphone(echoed))
 		k.send(microphone(0))
 		k.send(microphone(0))
 		k.send(played("a", outputRate))

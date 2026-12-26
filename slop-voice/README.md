@@ -339,7 +339,9 @@ while the reply comes back clean, and 0.6 for 10 s after another sound as loud, 
 that may be its echo. If the reply
 has those words in it, or one that sounds like them, such as "stopped", "top",
 "start" or "step", it is taken for the reply's own echo
-and the reply goes on: then "stop talking", or a tap, ends it. At most four are
+and the reply goes on, unless it was louder than -20 dB, 0.6 sure and the reply came
+back clean: then it was somebody at the microphone. Otherwise "stop talking", or a
+tap, ends it. At most four are
 transcribed at once and then one every two seconds, and one is dropped as soon as
 somebody talks for longer. A profile that sends voice off this machine is never
 used for it. The log has numbers alone:
@@ -358,7 +360,7 @@ used for it. The log has numbers alone:
 | `too short` | was speech for less than 90 ms |
 | `other words` | was written down as something else |
 | `not sure` | was written down as an order, with `sure` under 0.25 if `clean`, else 0.6 |
-| `in the reply` | was an order that the reply has in it too, or a word like it |
+| `in the reply` | was an order that the reply has in it too, or a word like it, and not `clean`, louder than -20 dB and 0.6 sure |
 | `too many`, `dropped`, `failed` | wasn't written down: the limit was reached, somebody talked on or the engine failed |
 | `not local` | would have had to leave this machine |
 

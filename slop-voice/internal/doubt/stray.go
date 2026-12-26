@@ -28,6 +28,9 @@ const (
 	// one that doesn't (TestAccuracyOfStopOverAReply).
 	sureOrder = 0.6
 	sureAlone = 0.25
+	// loudOrder is louder, in dB, than any echo that was taken for "stop": those
+	// were -21 at most, and a phone's "stop" is -13 to -18.
+	loudOrder = -20
 )
 
 var (
@@ -73,17 +76,20 @@ var silences = set("stop cancel quiet silence shush")
 // NotSilence is why said, a short sound while aloud was being read, isn't
 // somebody's order to be silent, or "" if it is. It may be an echo of that:
 // scraps of one are often guessed to be "stop". clean: nothing else suggests an
-// echo, so it needn't be as sure. sure is how sure the engine was.
-func NotSilence(said *provider.Transcription, aloud []content.Text, clean bool) (why string, sure float64) {
+// echo, so it needn't be as sure, and one that is sure and as loud as somebody at
+// the microphone counts even if aloud has the word too. level is in dB. sure is how
+// sure the engine was.
+func NotSilence(said *provider.Transcription, aloud []content.Text, level float64, clean bool) (why string, sure float64) {
 	sure = leastSure(said)
 	needed := sureOrder
 	if clean {
 		needed = sureAlone
 	}
+	near := clean && level >= loudOrder && sure >= sureOrder
 	switch {
 	case !silencing(said):
 		why = "other words"
-	case slices.ContainsFunc(aloud, func(t content.Text) bool { return echoes(said, t) }):
+	case !near && slices.ContainsFunc(aloud, func(t content.Text) bool { return echoes(said, t) }):
 		why = "in the reply"
 	case sure < needed:
 		why = "not sure"

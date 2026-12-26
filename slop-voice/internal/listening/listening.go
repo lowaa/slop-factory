@@ -113,10 +113,10 @@ type Options struct {
 	// leaves it to the profile, as does an answer of nil.
 	Bar func() *Bar
 	// Orders is asked as a sound too short for the bar ends, and what it answers
-	// tells whether the words are an order all the same. clean: no other sound
+	// tells whether the words of it are an order all the same. clean: no other sound
 	// as loud came over the reply lately, so this one is hardly its echo. Nil is
 	// for never.
-	Orders func(clean bool) func(*provider.Transcription) *Verdict
+	Orders func(s *Sound, clean bool) func(*provider.Transcription) *Verdict
 }
 
 // Verdict is whether words are an order.
@@ -477,7 +477,7 @@ func (l *Listener) overhear(ctx context.Context, bar *Bar) {
 	}
 	audio.Expect(orders)
 	quiet := samples(apart, l.Format)
-	l.aside = &speech{audio: audio, sound: near, last: l.received - int64(quiet), lastAt: l.arrived.Add(-apart), clean: clean, judge: l.Orders(clean)}
+	l.aside = &speech{audio: audio, sound: near, last: l.received - int64(quiet), lastAt: l.arrived.Add(-apart), clean: clean, judge: l.Orders(near, clean)}
 	l.transcribe(ctx, l.aside)
 }
 

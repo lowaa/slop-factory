@@ -190,6 +190,7 @@ type desk struct {
 	onSaid func() // as a transcript is told
 	bar    *listening.Bar
 	clean  []bool // what each sound that may be an order was said to be
+	levels []float64
 	heard  int64
 	since  []time.Duration // of each TurnEnded
 	sounds []*listening.Sound
@@ -254,8 +255,9 @@ func listen(t *testing.T, mode listening.Mode, yaml string, f func(t *testing.T,
 		d.Listener = listening.New(&listening.Options{
 			Source: d.source, Session: s, Logger: log, Mode: mode, Format: content.Format{SampleRate: rate}, Backlog: 2 * time.Second, Events: d, Clock: d.clock,
 			Bar: func() *listening.Bar { return d.bar },
-			Orders: func(clean bool) func(*provider.Transcription) *listening.Verdict {
+			Orders: func(s *listening.Sound, clean bool) func(*provider.Transcription) *listening.Verdict {
 				d.clean = append(d.clean, clean)
+				d.levels = append(d.levels, s.Level)
 				return func(said *provider.Transcription) *listening.Verdict {
 					if strings.Contains(said.Text.Reveal(), "s") {
 						return &listening.Verdict{Sure: 0.754}
@@ -648,6 +650,8 @@ func TestAnOrderTooShortForTheBar(t *testing.T) {
 		pause(11)
 		d.say("aa___")
 		assert.Equal(t, []bool{true, false, false, true}, d.clean)
+		require.Len(t, d.levels, 4)
+		assert.InDelta(t, 20*math.Log10(float64('a')*257/(1<<15)), d.levels[0], 0.01)
 		assert.Contains(t, d.logs.String(), "clean=true")
 	})
 	run("goes unheard if the engine fails, and nobody is told", everything, func(t *testing.T, d *desk) {

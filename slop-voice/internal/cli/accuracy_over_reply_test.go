@@ -57,9 +57,9 @@ type aside struct {
 // over has the pipeline hear pcm while text is read aloud.
 func (a *aside) over(t *testing.T, r *real, pcm []int16, text string) *follower {
 	t.Helper()
-	return r.listenOver(t, slices.Concat(make([]int16, second/2), pcm, make([]int16, 4*second)), voiceapi.Bar(pb.Sensitivity_SENSITIVITY_NORMAL), func(said *provider.Transcription, clean bool) *listening.Verdict {
+	return r.listenOver(t, slices.Concat(make([]int16, second/2), pcm, make([]int16, 4*second)), voiceapi.Bar(pb.Sensitivity_SENSITIVITY_NORMAL), func(said *provider.Transcription, s *listening.Sound, clean bool) *listening.Verdict {
 		a.heard++
-		why, sure := doubt.NotSilence(said, []content.Text{content.NewText(text)}, clean)
+		why, sure := doubt.NotSilence(said, []content.Text{content.NewText(text)}, s.Level, clean)
 		if why == "" {
 			a.orders++
 			a.words = append(a.words, said.Text.Reveal())
@@ -106,15 +106,30 @@ func TestAccuracyOfStopOverAReply(t *testing.T) {
 	require.NotEmpty(t, files)
 	slices.Sort(files)
 	t.Run("all", func(t *testing.T) {
-		for _, c := range []struct{ level, echo float64 }{{-16, -70}, {-20, -70}, {-20, -50}, {-26, -50}, {-30, -50}, {-35, -50}} {
+		others, same := read[len(read)-3*len(replyVoices):], read[:2*len(replyVoices)]
+		for _, c := range []struct {
+			level, echo float64
+			over        []reply
+			what        string
+			least       int // in 100
+		}{
+			{-16, -70, others, "others", 80},
+			{-20, -70, others, "others", 80},
+			{-20, -50, others, "others", 80},
+			{-26, -50, others, "others", 80},
+			{-30, -50, others, "others", 80},
+			{-35, -50, others, "others", 0},
+			{-13, -70, same, "ones that say stop too", 80},
+			{-16, -70, same, "ones that say stop too", 80},
+		} {
 			level := c.level
-			t.Run(fmt.Sprintf("stop at %v dB, echo at %v dB", level, c.echo), func(t *testing.T) {
+			t.Run(fmt.Sprintf("stop at %v dB, echo at %v dB, over %s", level, c.echo, c.what), func(t *testing.T) {
 				t.Parallel()
 				before, after := 0, 0
 				all := &aside{}
 				for i, file := range files {
 					pcm, _ := readWAV(t, file)
-					behind := read[len(read)-1-i%24] // of the last three
+					behind := c.over[len(c.over)-1-i%len(c.over)]
 					heard := over(slices.Concat(at(level, trimmed(pcm)), make([]int16, second/2)), at(c.echo, behind.pcm))
 					if len(r.listen(t, slices.Concat(make([]int16, second/2), heard, make([]int16, 4*second)), voiceapi.Bar(pb.Sensitivity_SENSITIVITY_NORMAL)).starts) > 0 {
 						before++
@@ -124,9 +139,7 @@ func TestAccuracyOfStopOverAReply(t *testing.T) {
 					}
 				}
 				t.Logf("%d of %d without looking for an order, %d with", before, len(files), after)
-				if level >= -30 {
-					assert.GreaterOrEqual(t, 100*after, 80*len(files))
-				}
+				assert.GreaterOrEqual(t, 100*after, c.least*len(files))
 			})
 		}
 		for _, echo := range []struct {
@@ -141,6 +154,8 @@ func TestAccuracyOfStopOverAReply(t *testing.T) {
 			{"all through at -42 dB", func(_ *rand.Rand, pcm []int16) []int16 { return at(-42, pcm) }, read, 1},
 			{"all through at -48 dB", func(_ *rand.Rand, pcm []int16) []int16 { return at(-48, pcm) }, read, 0},
 			{"in patches at -30 dB", func(dice *rand.Rand, pcm []int16) []int16 { return patches(dice, at(-30, pcm)) }, read, 3},
+			{"in patches at -20 dB", func(dice *rand.Rand, pcm []int16) []int16 { return patches(dice, at(-20, pcm)) }, read, 3},
+			{"of long replies in patches at -20 dB", func(dice *rand.Rand, pcm []int16) []int16 { return patches(dice, at(-20, pcm)) }, long, 3},
 			{"in patches at -26 dB", func(dice *rand.Rand, pcm []int16) []int16 { return patches(dice, at(-26, pcm)) }, read, 3},
 		} {
 			t.Run("echo "+echo.name, func(t *testing.T) {
