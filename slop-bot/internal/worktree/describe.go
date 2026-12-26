@@ -52,7 +52,10 @@ func (m *Manager) Describe(ctx context.Context, wt *Worktree) (*Description, err
 	if head, err := m.git.Run(ctx, wt.Path, "rev-parse", "HEAD"); err == nil {
 		d.Head = strings.TrimSpace(head)
 	}
-	if base, ok, err := m.originHEAD(ctx, wt.RepoPath); err == nil && ok {
+	// Asked of the worktree, which shares its repo's remote refs: RepoPath is
+	// empty once the repo has left the lookup, and git would then answer for
+	// the daemon's own directory.
+	if base, ok, err := m.originHEAD(ctx, wt.Path); err == nil && ok {
 		d.Base = strings.TrimPrefix(base, "refs/remotes/")
 		out, err := m.git.Run(ctx, wt.Path, "log", "--oneline", "--no-decorate", base+"..HEAD")
 		if err != nil {

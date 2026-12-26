@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
+	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/forge"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
@@ -100,7 +101,7 @@ func (s stubReviews) RefreshSoon(ident.TicketID)                             {}
 func TestResolvePRAndRefreshReviewsUseTheReviewStore(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	m := &Manager{opts: &Options{Reviews: stubReviews{rv: &state.Review{URL: "https://pr/1", Head: "h1"}}}}
+	m := &Manager{opts: &Options{Config: &config.Config{}, Reviews: stubReviews{rv: &state.Review{URL: "https://pr/1", Head: "h1"}}}}
 	a := &state.Agent{Ticket: "1"}
 	url, head, repo, err := m.resolvePR(ctx, a, "https://pr/1", []state.Review{{URL: "https://pr/1", Head: "h2"}})
 	require.NoError(t, err)
