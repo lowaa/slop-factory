@@ -80,16 +80,18 @@ func TestAccuracyOfScraps(t *testing.T) {
 		for _, ms := range []int{150, 300, 500, 700, 1000} {
 			t.Run(fmt.Sprintf("%d ms at %v dB", ms, level), func(t *testing.T) {
 				t.Parallel()
-				c, dice := &tally{}, rand.New(rand.NewPCG(uint64(ms), 1)) // #nosec G404 G115 -- the same each time
+				c, short, dice := &tally{}, map[string]int{}, rand.New(rand.NewPCG(uint64(ms), 1)) // #nosec G404 G115 -- the same each time
 				for i := range 60 {
 					clip := r.clips["australian"][(5*i+ms)%len(r.clips["australian"])]
 					for _, text := range c.tell(t, r, at(level, scrap(dice, clip.pcm, ms*second/1000))) {
 						plain := strings.ToLower(strings.Trim(text, " .!"))
+						short[plain]++
 						assert.NotContains(t, []string{"thank you", "thanks", "thanks for watching", "bye", "playwright"}, plain)
 					}
 				}
 				t.Log(c)
 				if ms <= 300 {
+					t.Log(short)
 					assert.LessOrEqual(t, c.sent, 3)
 				}
 			})

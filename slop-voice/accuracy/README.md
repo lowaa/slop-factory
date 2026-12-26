@@ -224,7 +224,7 @@ transcribed with a hint that it may be "Stop", "Cancel" or "Be quiet". On
 | "no" | 132, 142 | 16, 7 | 3, 2 | 3, 1 |
 | "stop" | 133, 142 | 14, 5 | 3, 3 | 0, 0 |
 | "go" | 123, 133 | 23, 13 | 4, 4 | 0, 0 |
-| "stop", others talking 12 dB below | 129, 147 | 23, 7 | 3, 1 | 23, 11 |
+| "stop", others talking 12 dB below | 129, 147 | 23, 7 | 3, 1 | 22, 10 |
 | "up", "down", "left" and "off", with the hint alone | 13 of 600 | 575 | 13 | 8, three of them "stop" |
 
 A row can come to more than 150: a recording can become two turns. With others
