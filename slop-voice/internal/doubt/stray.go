@@ -68,12 +68,20 @@ func Stray(said *provider.Transcription, speech time.Duration, alone bool) Reaso
 // aloud": spoken_order.ts has them too.
 var silences = set("stop cancel quiet silence shush")
 
-// IsSilence reports whether said, a short sound while aloud was being read, is
-// somebody's order to be silent and not an echo of that. Scraps of an echo are
-// often guessed to be "stop".
-func IsSilence(said *provider.Transcription, aloud []content.Text) bool {
-	return silencing(said) && (said.Words == nil || leastSure(said) >= sureOrder) &&
-		!slices.ContainsFunc(aloud, func(t content.Text) bool { return echoes(said, t) })
+// NotSilence is why said, a short sound while aloud was being read, isn't
+// somebody's order to be silent, or "" if it is. It may be an echo of that:
+// scraps of one are often guessed to be "stop". sure is how sure the engine was.
+func NotSilence(said *provider.Transcription, aloud []content.Text) (why string, sure float64) {
+	sure = leastSure(said)
+	switch {
+	case !silencing(said):
+		why = "other words"
+	case slices.ContainsFunc(aloud, func(t content.Text) bool { return echoes(said, t) }):
+		why = "in the reply"
+	case sure < sureOrder:
+		why = "not sure"
+	}
+	return why, sure
 }
 
 func silencing(said *provider.Transcription) bool {

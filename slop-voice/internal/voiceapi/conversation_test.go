@@ -684,7 +684,7 @@ turn_detection: {a: {adapter: e, model: m}}`)
 		for _, m := range k.waiting() {
 			assert.Nil(t, m.GetSpeechStarted())
 		}
-		assert.Contains(t, k.logs.String(), `why="no order"`)
+		assert.Contains(t, k.logs.String(), `why="in the reply"`)
 	})
 	bubble(t, "is held to more only while there is something to hear, and just after", func(t *testing.T, k *talk) {
 		begin(k)

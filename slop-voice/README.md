@@ -342,10 +342,26 @@ transcribed at once and then one every two seconds, and one is dropped as soon a
 somebody talks for longer. A profile that sends voice off this machine is never
 used for it. The log has numbers alone:
 
-- `a short order was heard over a reply speech=128ms level_db=-31 after=210ms`:
-  `after` is from the end of the word
-- `a short sound over a reply was left alone speech=96ms level_db=-44 why="too quiet"`,
-  or `no order`, `too many`, `dropped`, `not local` or `failed`
+- `a short order was heard over a reply speech=128ms level_db=-31 sure=0.87 after=210ms`:
+  `sure` is how sure the engine was of the words, and `after` is from the end of the
+  word
+- `a short sound over a reply was left alone speech=160ms level_db=-15 why="not sure" sure=0.41`
+
+`why` says what to look into when "stop" did nothing:
+
+| `why` | The sound |
+| --- | --- |
+| `too quiet` | was speech, but under the sensitivity's level |
+| `not speech` | was loud enough, but not speech to the detector |
+| `too short` | was speech for less than 90 ms |
+| `other words` | was written down as something else |
+| `not sure` | was written down as an order, with `sure` under 0.6 |
+| `in the reply` | was an order that the reply has in it too, or a word like it |
+| `too many`, `dropped`, `failed` | wasn't written down: the limit was reached, somebody talked on or the engine failed |
+| `not local` | would have had to leave this machine |
+
+The first five of a kind that isn't written down are logged for each reply, and then
+`more short sounds over a reply were left alone count=7 why="not speech"`.
 
 The log says how long each interruption took, from hearing the user to silence:
 `a reply was talked over silent_after=44ms`. That has one more trip over the

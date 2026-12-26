@@ -39,8 +39,9 @@ type ear struct {
 	// power is their energy.
 	voiced int
 	power  float64
-	// Under a bar: speech that is loud enough for it, and speech that isn't.
-	near, faint burst
+	// Under a bar: speech that is loud enough for it, speech that isn't, and what
+	// is loud enough but doesn't sound like speech.
+	near, faint, unlike burst
 }
 
 // apart is the pause that sets a word apart from what is around it.
@@ -202,12 +203,13 @@ func (e *ear) frame(likely float64, size int, bar *Bar) {
 		loud := level(e.energy, size) >= bar.Level
 		e.near.frame(likely >= needed && loud, e.energy, size, e.format)
 		e.faint.frame(likely >= needed && !loud, e.energy, size, e.format)
+		e.unlike.frame(likely < needed && loud, e.energy, size, e.format)
 		needed, lasts = max(needed, bar.Threshold), max(lasts, bar.MinSpeech)
 		if bar.Closed || !loud {
 			likely = 0
 		}
 	} else {
-		e.near, e.faint = burst{}, burst{}
+		e.near, e.faint, e.unlike = burst{}, burst{}, burst{}
 	}
 	if likely < needed {
 		if bar == nil || e.speaking {
@@ -243,7 +245,7 @@ func (e *ear) due(quiet time.Duration) bool {
 func (e *ear) rest() {
 	e.speaking, e.loud, e.quiet, e.asked = false, 0, 0, 0
 	e.voiced, e.power = 0, 0
-	e.near, e.faint = burst{}, burst{}
+	e.near, e.faint, e.unlike = burst{}, burst{}, burst{}
 }
 
 func (e *ear) closeStream() {

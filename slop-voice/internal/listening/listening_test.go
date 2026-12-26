@@ -253,8 +253,13 @@ func listen(t *testing.T, mode listening.Mode, yaml string, f func(t *testing.T,
 		d.Listener = listening.New(&listening.Options{
 			Source: d.source, Session: s, Logger: log, Mode: mode, Format: content.Format{SampleRate: rate}, Backlog: 2 * time.Second, Events: d, Clock: d.clock,
 			Bar: func() *listening.Bar { return d.bar },
-			Orders: func() func(*provider.Transcription) bool {
-				return func(said *provider.Transcription) bool { return strings.Contains(said.Text.Reveal(), "s") }
+			Orders: func() func(*provider.Transcription) *listening.Verdict {
+				return func(said *provider.Transcription) *listening.Verdict {
+					if strings.Contains(said.Text.Reveal(), "s") {
+						return &listening.Verdict{Sure: 0.754}
+					}
+					return &listening.Verdict{Not: "no order", Sure: 0.254}
+				}
 			},
 		})
 		// A session's microphone runs at 16 kHz, and limits are in time: here
@@ -591,7 +596,7 @@ func TestAnOrderTooShortForTheBar(t *testing.T) {
 	run("is nobody's business if it is anything else", everything, func(t *testing.T, d *desk) {
 		d.say("aa___bb___")
 		assert.Empty(t, d.told())
-		assert.Contains(t, d.logs.String(), `why="no order"`)
+		assert.Contains(t, d.logs.String(), `why="no order" sure=0.25`)
 	})
 	run("isn't looked for in what is too quiet, too short or too long", everything, func(t *testing.T, d *desk) {
 		var asked atomic.Int32
@@ -603,12 +608,49 @@ func TestAnOrderTooShortForTheBar(t *testing.T) {
 		assert.Contains(t, d.logs.String(), `why="too quiet"`)
 		require.NoError(t, d.Hear(bytes.Repeat([]byte{'s'}, 40*2)))
 		d.say("___")
+		assert.Contains(t, d.logs.String(), `why="too short"`)
+		d.say("qq___")
+		assert.Contains(t, d.logs.String(), `why="not speech"`)
+		logged := d.logs.Len()
 		d.bar = &listening.Bar{Closed: true, Level: -40, MinSpeech: bar.MinSpeech, Order: bar.Order}
 		d.say("ss___")
+		require.NoError(t, d.Hear(bytes.Repeat([]byte{'s'}, 40*2)))
+		d.say("___")
 		d.bar = &listening.Bar{MinSpeech: bar.MinSpeech, Level: -40}
 		d.say("ss___")
 		assert.Empty(t, d.told())
 		assert.Zero(t, asked.Load())
+		assert.Equal(t, logged, d.logs.Len(), "a bar that lets nothing through, or no orders, has nothing to explain")
+	})
+	run("is logged a few times for each reply, and then counted", everything, func(t *testing.T, d *desk) {
+		lines := func(of string) int { return strings.Count(d.logs.String(), of) }
+		d.say(strings.Repeat("qq__", 12))
+		assert.Equal(t, 5, lines("not speech"))
+		d.bar = nil
+		d.say("_")
+		assert.Equal(t, 1, lines(`count=7 why="not speech"`))
+		d.bar = bar
+		d.say("qq__aaaaa___")
+		assert.Equal(t, 7, lines("not speech"), "it starts over with each")
+		assert.Equal(t, 1, lines("count="))
+		d.say(strings.Repeat("qq__", 7) + "ss___")
+		assert.Equal(t, 1, lines(`count=2 why="not speech"`), "an order ends a reply too")
+	})
+	run("goes unheard if the engine fails, and nobody is told", everything, func(t *testing.T, d *desk) {
+		d.engine.transcribe = func(context.Context, *provider.Recording) (*provider.Transcription, error) {
+			return nil, errors.New("no")
+		}
+		d.say("ss___")
+		assert.Contains(t, d.logs.String(), `why=failed`)
+		for range 9 {
+			d.say("________________________ss___")
+		}
+		assert.Equal(t, 5, strings.Count(d.logs.String(), `why=failed`))
+		d.engine.transcribe = func(context.Context, *provider.Recording) (*provider.Transcription, error) {
+			return &provider.Transcription{Text: content.NewText("s")}, nil
+		}
+		d.say("ss___")
+		assert.Equal(t, []string{"started 1", "ended 1 at 26800", "said 1: s"}, d.told())
 	})
 	run("is dropped when somebody goes on", everything, func(t *testing.T, d *desk) {
 		dropped := make(chan struct{})
