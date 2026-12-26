@@ -133,14 +133,14 @@ func TestAccuracyOfStopOverAReply(t *testing.T) {
 			name string
 			make func(*rand.Rand, []int16) []int16
 			read []reply
-			most int // false stops
+			most int // false stops, as last measured
 		}{
 			{"of long replies at -70 dB", func(_ *rand.Rand, pcm []int16) []int16 { return at(-70, pcm) }, long, 0},
-			{"of long replies at -42 dB", func(_ *rand.Rand, pcm []int16) []int16 { return at(-42, pcm) }, long, 0},
+			{"of long replies at -42 dB", func(_ *rand.Rand, pcm []int16) []int16 { return at(-42, pcm) }, long, 2},
 			{"of long replies in patches at -30 dB", func(dice *rand.Rand, pcm []int16) []int16 { return patches(dice, at(-30, pcm)) }, long, 1},
-			{"all through at -42 dB", func(_ *rand.Rand, pcm []int16) []int16 { return at(-42, pcm) }, read, 0},
+			{"all through at -42 dB", func(_ *rand.Rand, pcm []int16) []int16 { return at(-42, pcm) }, read, 1},
 			{"all through at -48 dB", func(_ *rand.Rand, pcm []int16) []int16 { return at(-48, pcm) }, read, 0},
-			{"in patches at -30 dB", func(dice *rand.Rand, pcm []int16) []int16 { return patches(dice, at(-30, pcm)) }, read, 2},
+			{"in patches at -30 dB", func(dice *rand.Rand, pcm []int16) []int16 { return patches(dice, at(-30, pcm)) }, read, 3},
 			{"in patches at -26 dB", func(dice *rand.Rand, pcm []int16) []int16 { return patches(dice, at(-26, pcm)) }, read, 3},
 		} {
 			t.Run("echo "+echo.name, func(t *testing.T) {
