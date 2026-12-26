@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/startplan"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -35,6 +36,10 @@ func (w *startWorkflow) Has(t *tickets.Ticket) bool {
 	}
 	wf, err := w.m.flow.OfRows(w.ctx, w.rows, t.ID)
 	return err == nil && wf != nil
+}
+
+func (w *startWorkflow) Pool(t *tickets.Ticket) (state.Pool, bool) {
+	return w.m.workflowPool(w.ctx, w.rows, t)
 }
 
 func (w *startWorkflow) Blocked(t *tickets.Ticket) bool { return w.m.blockedStart(w.ctx, w.rows, t) }
