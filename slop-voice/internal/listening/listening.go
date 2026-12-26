@@ -453,16 +453,7 @@ func (l *Listener) overhear(ctx context.Context, bar *Bar) {
 		l.restart()
 		return
 	}
-	over := &Overheard{}
-	if near != nil {
-		over.Still = l.still(l.ear.near.lasted)
-	}
-	// A shorter noise is a tap or a key, which says nothing of an echo.
-	if near != nil || (unlike != nil && unlike.Speech >= bar.Order) {
-		old := l.received - int64(samples(stillness, l.Format))
-		l.noises = slices.DeleteFunc(l.noises, func(at int64) bool { return at < old })
-		l.noises = append(l.noises, l.received-int64(samples(apart, l.Format)))
-	}
+	still := l.still(bar, near, unlike)
 	if bar.orderly(faint) {
 		l.leave(faint, "too quiet")
 	}
@@ -475,8 +466,7 @@ func (l *Listener) overhear(ctx context.Context, bar *Bar) {
 		}
 		return
 	}
-	over.Sound = *near
-	over.Clean = l.loud == 0 || l.received-l.loud > int64(samples(echoing, l.Format))
+	over := &Overheard{Sound: *near, Clean: l.loud == 0 || l.received-l.loud > int64(samples(echoing, l.Format)), Still: still}
 	l.loud = l.received
 	if l.aside != nil || !l.asides.take(l.received, l.Format) {
 		l.leave(near, "too many")
@@ -505,13 +495,20 @@ func (l *Listener) overhear(ctx context.Context, bar *Bar) {
 	l.transcribe(ctx, l.aside)
 }
 
-// still reports whether nothing loud came over the reply for a while before the
-// sound that has just ended, which took samples. What runs into it is part of it:
-// the hiss of "stop" doesn't sound like speech.
-func (l *Listener) still(took int) bool {
-	while, gap := int64(samples(stillness, l.Format)), int64(samples(apart, l.Format))
-	began := l.received - int64(took)
-	return l.received-l.since > while && !slices.ContainsFunc(l.noises, func(at int64) bool { return at >= l.received-while && at < began-gap })
+// still reports whether nothing loud came over the reply for a while before near,
+// and takes note of near and unlike, the sounds that have just ended, if any. What
+// runs into near is part of it: the hiss of "stop" doesn't sound like speech.
+func (l *Listener) still(bar *Bar, near, unlike *Sound) bool {
+	// A shorter noise is a tap or a key, which says nothing of an echo.
+	if near == nil && (unlike == nil || unlike.Speech < bar.Order) {
+		return false
+	}
+	from, gap := l.received-int64(samples(stillness, l.Format)), int64(samples(apart, l.Format))
+	l.noises = slices.DeleteFunc(l.noises, func(at int64) bool { return at < from })
+	began := l.received - int64(l.ear.near.lasted)
+	still := l.since < from && !slices.ContainsFunc(l.noises, func(at int64) bool { return at < began-gap })
+	l.noises = append(l.noises, l.received-gap)
+	return near != nil && still
 }
 
 // restart forgets what came over the reply so far.
