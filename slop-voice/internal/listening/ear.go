@@ -50,11 +50,16 @@ const apart = 120 * time.Millisecond
 // burst is a word or so of speech, up to a pause.
 type burst struct {
 	voiced, quiet int
+	took          int // with the pauses, the one that ended it too
 	power         float64
 	done          *Sound // the last to have ended, until it is taken
+	lasted        int    // how much of the microphone's audio that took
 }
 
 func (b *burst) frame(speech bool, energy float64, size int, f content.Format) {
+	if speech || b.voiced > 0 {
+		b.took += size
+	}
 	if speech {
 		b.voiced += size
 		b.power += energy
@@ -65,7 +70,7 @@ func (b *burst) frame(speech bool, energy float64, size int, f content.Format) {
 		return
 	}
 	if b.quiet += size; lasting(b.quiet, f) >= apart {
-		*b = burst{done: &Sound{Speech: lasting(b.voiced, f), Level: level(b.power, b.voiced)}}
+		*b = burst{done: &Sound{Speech: lasting(b.voiced, f), Level: level(b.power, b.voiced)}, lasted: b.took}
 	}
 }
 

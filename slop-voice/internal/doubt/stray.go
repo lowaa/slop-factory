@@ -28,6 +28,9 @@ const (
 	// one that doesn't (TestAccuracyOfStopOverAReply).
 	sureOrder = 0.6
 	sureAlone = 0.25
+	// loudOrder is how loud, in dB, somebody at the microphone is at least: a phone's
+	// "stop" is -13 to -18.
+	loudOrder = -20
 )
 
 var (
@@ -70,20 +73,30 @@ func Stray(said *provider.Transcription, speech time.Duration, alone bool) Reaso
 // aloud": spoken_order.ts has them too.
 var silences = set("stop cancel quiet silence shush")
 
+// Over is how a sound came over a reply.
+type Over struct {
+	Level float64 // in dB
+	// Clean: no other sound as loud came lately. Still: no loud speech or noise
+	// has, and the reply has gone on for long enough to tell.
+	Clean, Still bool
+}
+
 // NotSilence is why said, a short sound while aloud was being read, isn't
 // somebody's order to be silent, or "" if it is. It may be an echo of that:
-// scraps of one are often guessed to be "stop". clean: nothing else suggests an
-// echo, so it needn't be as sure. sure is how sure the engine was.
-func NotSilence(said *provider.Transcription, aloud []content.Text, clean bool) (why string, sure float64) {
+// scraps of one are often guessed to be "stop". Over a clean reply it needn't be as
+// sure. Over a still one, what is sure and as loud as somebody at the microphone
+// counts even if aloud has the word too. sure is how sure the engine was.
+func NotSilence(said *provider.Transcription, aloud []content.Text, over *Over) (why string, sure float64) {
 	sure = leastSure(said)
 	needed := sureOrder
-	if clean {
+	if over.Clean {
 		needed = sureAlone
 	}
+	near := over.Clean && over.Still && over.Level >= loudOrder && sure >= sureOrder
 	switch {
 	case !silencing(said):
 		why = "other words"
-	case slices.ContainsFunc(aloud, func(t content.Text) bool { return echoes(said, t) }):
+	case !near && slices.ContainsFunc(aloud, func(t content.Text) bool { return echoes(said, t) }):
 		why = "in the reply"
 	case sure < needed:
 		why = "not sure"

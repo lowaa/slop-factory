@@ -189,7 +189,7 @@ type desk struct {
 	events []string
 	onSaid func() // as a transcript is told
 	bar    *listening.Bar
-	clean  []bool // what each sound that may be an order was said to be
+	over   []*listening.Overheard // each sound that may be an order
 	heard  int64
 	since  []time.Duration // of each TurnEnded
 	sounds []*listening.Sound
@@ -254,8 +254,8 @@ func listen(t *testing.T, mode listening.Mode, yaml string, f func(t *testing.T,
 		d.Listener = listening.New(&listening.Options{
 			Source: d.source, Session: s, Logger: log, Mode: mode, Format: content.Format{SampleRate: rate}, Backlog: 2 * time.Second, Events: d, Clock: d.clock,
 			Bar: func() *listening.Bar { return d.bar },
-			Orders: func(clean bool) func(*provider.Transcription) *listening.Verdict {
-				d.clean = append(d.clean, clean)
+			Orders: func(o *listening.Overheard) func(*provider.Transcription) *listening.Verdict {
+				d.over = append(d.over, o)
 				return func(said *provider.Transcription) *listening.Verdict {
 					if strings.Contains(said.Text.Reveal(), "s") {
 						return &listening.Verdict{Sure: 0.754}
@@ -647,8 +647,50 @@ func TestAnOrderTooShortForTheBar(t *testing.T) {
 		d.say("aa___")
 		pause(11)
 		d.say("aa___")
-		assert.Equal(t, []bool{true, false, false, true}, d.clean)
+		var clean []bool
+		for _, o := range d.over {
+			clean = append(clean, o.Clean)
+			assert.InDelta(t, 20*math.Log10(float64('a')*257/(1<<15)), o.Level, 0.01)
+		}
+		assert.Equal(t, []bool{true, false, false, true}, clean)
 		assert.Contains(t, d.logs.String(), "clean=true")
+	})
+	run("comes over a still reply once that has gone on for 3 s without a loud sound", everything, func(t *testing.T, d *desk) {
+		const second = "__________"
+		still := func(before string) bool {
+			d.bar = nil
+			d.say(second)
+			d.bar = bar
+			d.say(before + "aa___")
+			return d.over[len(d.over)-1].Still
+		}
+		assert.False(t, still(second+second), "it has only begun")
+		assert.True(t, still(second+second+second+"_"))
+		for name, sound := range map[string]string{"speech": "aa___", "too short": "a___", "not speech": "qq___", "a long noise": "qqqqqqqqqqqq___"} {
+			assert.False(t, still(second+second+sound+second+second), name)
+			assert.True(t, still(sound+second+second+second+"_"), name)
+		}
+		d.bar = nil
+		d.say(second)
+		d.bar = bar
+		d.say(second + second)
+		require.NoError(t, d.Hear(bytes.Repeat([]byte{'q'}, 40*2)))
+		d.say(second + second + "aa___")
+		assert.True(t, d.over[len(d.over)-1].Still, "a click")
+		assert.True(t, still(second+second+strings.Repeat(faint, 2)+second+"_"), "a faint echo is no louder than that")
+		assert.True(t, still(second+second+second+"q"), "the start of the word itself")
+		d.bar = nil
+		d.say(second)
+		d.bar = bar
+		d.say(second + second + second + "qa_a___")
+		assert.True(t, d.over[len(d.over)-1].Still, "a dip in the word is part of it too")
+		assert.False(t, still(second+second+"aaaaa"+second+second), "somebody talked")
+		d.bar = bar
+		d.say(second + second + second + "_")
+		require.NoError(t, d.Discard())
+		d.say(second + "aa___")
+		assert.False(t, d.over[len(d.over)-1].Still, "the microphone was off")
+		assert.Contains(t, d.logs.String(), "still=true")
 	})
 	run("goes unheard if the engine fails, and nobody is told", everything, func(t *testing.T, d *desk) {
 		d.engine.transcribe = func(context.Context, *provider.Recording) (*provider.Transcription, error) {
