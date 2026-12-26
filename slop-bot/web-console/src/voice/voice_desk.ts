@@ -14,7 +14,7 @@ import { Replies } from "./replies";
 import { deaf } from "./services";
 import type { Overrides } from "./settings";
 import type { SettingsStore } from "./settings_store";
-import { spokenOrder } from "./spoken_order";
+import { mayBeStop, spokenOrder } from "./spoken_order";
 import { SpokenRequest, type Words } from "./spoken_request";
 import { Store } from "./store";
 import { Switchboard, type CommandQuestion } from "./switchboard";
@@ -208,6 +208,7 @@ const notAnAnswer: Record<Stray, string> = {
   distant: "That was much quieter than you usually are, so it didn’t answer the question. Say it again, or answer on screen.",
   brief: "That was too short to be sure of, so it didn’t answer the question. Say it again, or answer on screen.",
   made_up: "That didn’t sound like an answer, so nothing was done. Say it again, or answer on screen.",
+  stop: "That may have been “Stop”, so it didn’t answer the question. Say “no”, or answer on screen.",
 };
 
 // closed is what keeps even a working voice from a chat.
@@ -660,7 +661,8 @@ export class VoiceDesk {
     const all = request.take();
     for (const [at, whole] of all.entries()) {
       const why = strayIn(whole.doubts);
-      if (why) this.hold({ ...whole, request }, why, said.turn);
+      if (mayBeStop(whole.text, true)) this.waitAfterStart(request, whole, said.turn);
+      else if (why) this.hold({ ...whole, request }, why, said.turn);
       else if (said.repeats && isYesOrNo(whole.text)) this.holdRepeat({ ...whole, request }, said.turn);
       else if (at === all.length - 1 && mayGoOn(whole.text)) this.waitForMore(request, whole);
       else this.obey({ ...whole, request });
@@ -676,13 +678,25 @@ export class VoiceDesk {
   // waitForMore gives the user a moment to finish a command, so that half of
   // one is neither carried out nor sent.
   private waitForMore(request: SpokenRequest, whole: Utterance) {
+    this.unlessMore(request, whole, words => {
+      if (parseCommand(words.text)) this.obey({ ...words, request });
+      else this.update({ notice: `“${words.text}” sounded unfinished, so nothing was done. Say all of it again.` });
+    });
+  }
+
+  // waitAfterStart is silent at once, in case it was "stop". If the user goes on
+  // after all, "start" was the beginning of what they ask.
+  private waitAfterStart(request: SpokenRequest, whole: Utterance, turn?: string) {
+    this.stopSpeaking();
+    this.unlessMore(request, whole, words => this.hold({ ...words, request }, "stop", turn));
+  }
+
+  private unlessMore(request: SpokenRequest, whole: Utterance, act: (words: Utterance) => void) {
     request.wait(whole);
     const timer = setTimeout(() => {
       this.waiting.delete(timer);
       const words = request.waited(whole);
-      if (!words) return;
-      if (parseCommand(words.text)) this.obey({ ...words, request });
-      else this.update({ notice: `“${words.text}” sounded unfinished, so nothing was done. Say all of it again.` });
+      if (words) act(words);
     }, GOES_ON_WITHIN_MS);
     this.waiting.add(timer);
   }
@@ -690,6 +704,7 @@ export class VoiceDesk {
   // hold keeps words that nobody may have meant for the agent on screen.
   private hold(words: Utterance, why: HeldFor, turn?: string, level?: number) {
     if (words.chat.id !== this.visit?.id) return; // nobody is there to miss them
+    if (why === "stop") this.stopSpeaking();
     this.held.add({ ...words, why, level, turn });
     this.update({ held: this.held.all });
   }
@@ -721,11 +736,12 @@ export class VoiceDesk {
 
   // strayed is why a hands-free utterance isn't the user's to act on at all. One
   // that is only brief may still be the end of a request, or an order.
-  private strayed({ usual, sensitivity }: Call, doubts: Doubt[], level?: number): Stray | undefined {
+  private strayed({ usual, sensitivity }: Call, { text, doubts }: Utterance, level?: number): Stray | undefined {
     if (level !== undefined && usual.isDistant(level, sensitivity)) return "distant";
     const why = strayIn(doubts);
     if (level !== undefined && !why) usual.add(level);
-    return why === "made_up" ? why : undefined;
+    if (why === "made_up") return why;
+    return mayBeStop(text, false) ? "stop" : undefined;
   }
 
   // sayHeld says what was held back, which speak holds back again as long as
@@ -1311,12 +1327,12 @@ export class VoiceDesk {
       const handsFree = call.mode === "hands_free";
       // An open microphone takes a cough for speech now and then.
       if (handsFree && !words) return;
-      const stray = handsFree ? this.strayed(call, doubts, levelDb) ?? strayIn(doubts) : undefined;
+      const stray = handsFree ? this.strayed(call, prompt, levelDb) ?? strayIn(doubts) : undefined;
       if (stray) this.update({ notice: notAnAnswer[stray] });
       else this.answered(said.answers, { text: words, doubts });
       return;
     }
-    const stray = call.mode === "hands_free" && words ? this.strayed(call, doubts, levelDb) : undefined;
+    const stray = call.mode === "hands_free" && words ? this.strayed(call, prompt, levelDb) : undefined;
     if (stray) {
       this.hold({ ...prompt, request: said.request }, stray, said.turn, levelDb);
       this.wentOn(said);

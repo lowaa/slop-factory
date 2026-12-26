@@ -1,5 +1,5 @@
 import type { Doubt } from "@slop-factory/voice";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { idle, reply, said, VoiceBench } from "../test/voice";
 
 const brief = (words: string): Doubt[] => [{ words, reason: "brief" }];
@@ -16,7 +16,9 @@ describe("what hands-free hears and nobody may have said", () => {
     await b.handsFree();
   });
 
-  it.each([["Start.", brief], ["Thank you.", madeUp]])("isn't sent by itself: %s", async (words, doubts) => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  it.each([["Then.", brief], ["Thank you.", madeUp]])("isn't sent by itself: %s", async (words, doubts) => {
     await b.utters(words, doubts(words));
     expect(b.chat.sent).toEqual([]);
     expect(b.state.question).toBeUndefined();
@@ -47,7 +49,7 @@ describe("what hands-free hears and nobody may have said", () => {
 
   it("stays with its conversation", async () => {
     b.chat.add({ id: "8", title: "Other" });
-    await b.utters("Start.", brief("Start."));
+    await b.utters("One.", brief("One."));
     b.desk.select("8");
     await b.settle();
     expect(b.state.held).toEqual([]);
@@ -62,6 +64,58 @@ describe("what hands-free hears and nobody may have said", () => {
     expect(b.state.held).toEqual([]);
     expect(b.state.notice).toContain("still working");
     expect(b.chat.sent).toEqual([]);
+  });
+
+  it.each([["Start talking.", []], ["Start.", []], ["Start.", brief("Start.")]])("holds back a stop heard as %j %j, and sends it if it was meant", async (words, doubts) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await b.utters(words, doubts);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(b.chat.sent).toEqual([]);
+    expect(held()).toEqual([`stop: ${words}`]);
+    vi.useRealTimers();
+
+    b.desk.sendHeld(b.state.held[0].key);
+    await b.settle();
+    expect(texts()).toEqual([words]);
+  });
+
+  it.each(["Start talking.", "Start."])("silences what is still to be read, for a stop heard as %j", async words => {
+    await b.utters("Fix the bug.");
+    b.chat.update({ working: true, turn: "10" }, [said("10", "Fix the bug.")]);
+    await b.starts();
+    b.chat.update({ ...idle }, [reply("13", "10", "Done.")]);
+    await b.ends();
+    await b.written(words);
+    expect(texts()).toEqual(["Fix the bug."]);
+    expect(b.spoken).toEqual([]);
+    expect(b.state.unspoken).toEqual(["13"]);
+  });
+
+  it.each(["Start the build.", "Start it."])("sends %j", async words => {
+    await b.utters(words);
+    expect(texts()).toEqual([words]);
+  });
+
+  it("sends a request that a pause cut after its start", async () => {
+    await cut("Start.", "The build.");
+    expect(texts()).toEqual(["Start. The build."]);
+    expect(held()).toEqual([]);
+  });
+
+  it("sends a request that goes on once its start is written down", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await b.utters("Start.", brief("Start."));
+    expect(held()).toEqual([]);
+    await b.utters("The build.");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(texts()).toEqual(["Start. The build."]);
+    expect(held()).toEqual([]);
+  });
+
+  it("doesn't add a misheard stop to what the user said", async () => {
+    await cut("Fix the bug.", "Start talking.");
+    expect(texts()).toEqual(["Fix the bug."]);
+    expect(held()).toEqual(["stop: Start talking."]);
   });
 
   it("carries out a command once it is sent", async () => {

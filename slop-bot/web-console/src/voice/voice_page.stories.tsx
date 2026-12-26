@@ -336,7 +336,7 @@ export const MobileDarkReloaded: StoryObj = { render: () => <Page dark storage={
 const heldBack: StoryObj["play"] = async ({ canvas }) => {
   await handsFree(canvas);
   await bench.utters("Run the tests.", [], -26);
-  await bench.utters("Start.", [{ words: "Start.", reason: "brief" }], -27);
+  await bench.utters("Then.", [{ words: "Then.", reason: "brief" }], -27);
   await bench.utters("Thank you.", [{ words: "Thank you.", reason: "made_up" }], -30);
   await bench.utters("And the weather tomorrow will be fine, with a light breeze along the coast.", [], -44);
   await expect(await canvas.findByText(/Much quieter than you usually are/)).toBeVisible();
@@ -345,10 +345,10 @@ const heldBack: StoryObj["play"] = async ({ canvas }) => {
 export const HeldBack: StoryObj = story(async context => {
   await heldBack(context);
   const { canvas, userEvent } = context;
-  await userEvent.click(canvas.getByRole("button", { name: "Send “Start.”" }));
+  await userEvent.click(canvas.getByRole("button", { name: "Send “Then.”" }));
   await userEvent.click(canvas.getByRole("button", { name: "Dismiss “Thank you.”" }));
   await waitFor(() => expect(canvas.getAllByRole("button", { name: /^Dismiss/ })).toHaveLength(1));
-  await expect(bench.chat.sent.map(({ text }) => text)).toEqual(["Run the tests.", "Start."]);
+  await expect(bench.chat.sent.map(({ text }) => text)).toEqual(["Run the tests.", "Then."]);
 });
 export const MobileHeldBack: StoryObj = { ...story(heldBack), globals: phone };
 export const MobileDarkHeldBack: StoryObj = { ...story(heldBack), globals: phone, render: () => <Page dark /> };

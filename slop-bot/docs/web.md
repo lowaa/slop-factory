@@ -890,7 +890,8 @@ there once Slop Voice has speech and turn detection.
   works waits, unless it goes on from [what you just said](#going-on-after-a-pause).
 - **What may not have been you isn't sent.** It is shown with **Send** and
   **Dismiss**, and the microphone stays on. That is a word or scrap too short
-  to be sure of ("Start" may have been "Stop"), a phrase that speech recognition
+  to be sure of, "Start talking", or "Start" with nothing after it for a second (it may
+  have been "Stop", so it silences the reply too), a phrase that speech recognition
   makes up from faint noise ("Thank you"), and talk that is much quieter than
   yours, such as a video's. "Yes", "no" and "stop" still work on their own.
   The first voice it hears is taken for yours, so start talking before the

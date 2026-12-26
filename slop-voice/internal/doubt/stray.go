@@ -2,6 +2,7 @@ package doubt
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -53,7 +54,7 @@ func Stray(said *provider.Transcription, speech time.Duration, alone bool) Reaso
 		if alone && (speech < briefAnswer || (said.Words != nil && leastSure(said) < guessed)) {
 			return Brief
 		}
-	case stock.MatchString(strings.Join(words, " ")), hinted(distinct, said.Vocabulary):
+	case stock.MatchString(strings.Join(words, " ")), hinted(distinct, said.Vocabulary), listed(words, said.Orders):
 		return MadeUp
 	case alone && (speech <= brief || (one && speech <= briefWord)):
 		return Brief
@@ -79,6 +80,21 @@ func hinted(words map[string]bool, vocabulary []content.Text) bool {
 		}
 	}
 	return true
+}
+
+// listed reports whether words are several of the orders and nothing else. One
+// alone is what somebody says; an engine that repeats its hints writes a list.
+func listed(words []string, orders []string) bool {
+	left, found := strings.Join(words, " ")+" ", map[string]bool{}
+	for left != "" {
+		at := slices.IndexFunc(orders, func(o string) bool { return strings.HasPrefix(left, strings.ToLower(o)+" ") })
+		if at < 0 {
+			return false
+		}
+		found[orders[at]] = true
+		left = left[len(orders[at])+1:]
+	}
+	return len(found) > 1
 }
 
 func leastSure(said *provider.Transcription) float64 {

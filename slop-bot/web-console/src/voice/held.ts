@@ -1,9 +1,9 @@
 import type { Doubt } from "@slop-factory/voice";
 import type { Utterance } from "./outbox";
 
-// Why the words may not be the user's. distant: they were much quieter than the
-// user usually is.
-export type Stray = Extract<Doubt["reason"], "brief" | "made_up"> | "distant";
+// Why the words may not be the user's to send. distant: they were much quieter
+// than the user usually is. stop: the user may have said "stop".
+export type Stray = Extract<Doubt["reason"], "brief" | "made_up"> | "distant" | "stop";
 
 // Why nobody may have meant words for the agent. repeated: they may be the last
 // answer to the page, said again.

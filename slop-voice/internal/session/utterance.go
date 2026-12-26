@@ -19,6 +19,7 @@ type Utterance struct {
 	with    provider.Transcriber
 	profile *config.Profile
 	names   []content.Text
+	orders  []string
 	audio   *content.Buffer
 	ctx     context.Context
 	cancel  context.CancelFunc
@@ -63,6 +64,9 @@ func (u *Utterance) Encoding() content.Format { return u.audio.Encoding() }
 // Write adds microphone audio. It keeps a copy, so pcm is the caller's.
 func (u *Utterance) Write(pcm []byte) error { return u.audio.Append(pcm) }
 
+// Expect hints that all of it may be one of these. Call it before Transcribe.
+func (u *Utterance) Expect(orders []string) { u.orders = orders }
+
 // Transcribe ends the utterance and answers what was said. The audio is
 // gone when it returns, whatever the outcome.
 func (u *Utterance) Transcribe(ctx context.Context) (*provider.Transcription, error) {
@@ -82,7 +86,7 @@ func (u *Utterance) Transcribe(ctx context.Context) (*provider.Transcription, er
 	stop := context.AfterFunc(ctx, u.cancel)
 	defer stop()
 	var said *provider.Transcription
-	recording := &provider.Recording{Audio: u.audio, Vocabulary: u.vocabulary()}
+	recording := &provider.Recording{Audio: u.audio, Vocabulary: u.vocabulary(), Orders: u.orders}
 	err := u.s.calling.Call(u.profile, func() (err error) {
 		if said, err = u.with.Transcribe(u.ctx, recording); err != nil {
 			return err
@@ -92,7 +96,7 @@ func (u *Utterance) Transcribe(ctx context.Context) (*provider.Transcription, er
 	if err != nil {
 		return nil, err
 	}
-	said.Vocabulary = recording.Vocabulary
+	said.Vocabulary, said.Orders = recording.Vocabulary, recording.Orders
 	return said, nil
 }
 
