@@ -37,6 +37,7 @@ type agentDeps struct {
 	deliver   *deliverer
 	handOver  *handOver
 	recovery  *recovery
+	notes     agentNotes
 	host      agentHost
 	// stopEndsSessions says the daemon's stop is a `service stop`, not a
 	// restart: sessions nobody can join are ended rather than let go of.
@@ -61,17 +62,21 @@ type agentSlots interface {
 	paused(ticket ident.TicketID) bool
 }
 
-// agentHost is the Manager's work an agent's effects hand on: what spans
-// agents or tickets (the scheduler, the event log, the ticket's status,
-// the user's notes, a start's claim on its ticket) and so isn't the
-// agent's to do itself.
-type agentHost interface {
-	Kick()
-	forget(id ident.AgentID)
+// agentNotes is how an agent's effects record events and tell the user
+// (notifier).
+type agentNotes interface {
 	event(ctx context.Context, typ string, agent ident.AgentID, ticket ident.TicketID, payload any)
 	appendEvent(ctx context.Context, typ string, agent ident.AgentID, ticket ident.TicketID, payload any) error
 	queueUserNote(ctx context.Context, from ident.AgentID, body string) error
 	queueUserNoteOnce(ctx context.Context, from ident.AgentID, body string) error
+}
+
+// agentHost is the Manager's work an agent's effects hand on: what spans
+// agents or tickets (the scheduler, the ticket's status, a start's claim on
+// its ticket) and so isn't the agent's to do itself.
+type agentHost interface {
+	Kick()
+	forget(id ident.AgentID)
 	notifyStall(ctx context.Context, from ident.AgentID, ticket ident.TicketID, after, tool string) error
 	reportLimit(ctx context.Context, name string, l *harness.Limit)
 	retain(ctx context.Context, id ident.AgentID)
@@ -99,6 +104,6 @@ func (m *Manager) newAgentDeps(stores *agentStores) *agentDeps {
 		base:   m.base,
 		stores: stores, worktrees: m.opts.Worktrees, slots: m.slots,
 		deliver: m.deliver, handOver: m.handOver, recovery: m.recovery,
-		host: m, stopEndsSessions: m.stopEndsSessions,
+		notes: m.notify, host: m, stopEndsSessions: m.stopEndsSessions,
 	}
 }

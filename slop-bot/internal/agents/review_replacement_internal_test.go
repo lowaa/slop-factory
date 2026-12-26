@@ -136,6 +136,7 @@ func misconfigureManager(t *testing.T, ts tickets.TicketingSystem) *Manager {
 	st := openState(t, clk)
 	m := bareManager(t, 1)
 	m.opts.State, m.opts.Clock, m.opts.Tickets, m.opts.Logger = st, clk, ts, slog.New(slog.DiscardHandler)
+	m.wire()
 	return m
 }
 

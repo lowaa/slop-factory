@@ -176,7 +176,7 @@ func (m *Manager) userMessage(ctx context.Context, p ident.Principal, req *state
 }
 
 func (m *Manager) notifyMessage(ctx context.Context, id ident.AgentID, ticket ident.TicketID, sender state.Party, interrupt bool) {
-	m.event(ctx, EventQueued, id, ticket, &api.QueuedPayload{To: string(id), From: string(sender)})
+	m.notify.event(ctx, EventQueued, id, ticket, &api.QueuedPayload{To: string(id), From: string(sender)})
 	switch r, ok := m.runner(id); {
 	case ok:
 		// Its machine delivers it now, steers it into the running turn, or
@@ -229,7 +229,7 @@ func (m *Manager) tellTheUser(ctx context.Context, from ident.Principal, text st
 		msg, err = m.enqueueGuarded(ctx, n)
 	}
 	if err == nil {
-		m.event(ctx, EventQueued, from.Agent, "", &api.QueuedPayload{To: string(state.UserParty)})
+		m.notify.event(ctx, EventQueued, from.Agent, "", &api.QueuedPayload{To: string(state.UserParty)})
 	}
 	return msg, err
 }
@@ -290,7 +290,7 @@ func (m *Manager) enqueueGuarded(ctx context.Context, n *state.NewMessage) (*sta
 	}
 	from, to := n.From, n.To
 	if m.slots.toldOfGuard(string(from)+">"+string(to), now, pairWindow) {
-		m.tellUser(ctx, ident.AgentID(from), fmt.Sprintf("the loop guard stopped %s messaging %s: %d messages between them in %s, %d sent in %s",
+		m.notify.tellUser(ctx, ident.AgentID(from), fmt.Sprintf("the loop guard stopped %s messaging %s: %d messages between them in %s, %d sent in %s",
 			from, to, over.Pair, pairWindow, over.Sent, sendWindow))
 	}
 	return nil, fmt.Errorf("%w: wait before messaging %s again", ErrLoopGuard, to)

@@ -420,7 +420,7 @@ func (a *agent) nudgeOps(e agentfsm.Nudge) []*owed {
 			From: state.UserParty, To: state.AgentParty(a.id), Kind: state.KindNudge, Body: body,
 		})
 		if err == nil {
-			a.deps.host.event(ctx, EventNudged, a.id, a.ticket, &api.NudgedPayload{Nudge: e.Count})
+			a.deps.notes.event(ctx, EventNudged, a.id, a.ticket, &api.NudgedPayload{Nudge: e.Count})
 		}
 		return err
 	}, then: a.tellNow}}
@@ -440,9 +440,9 @@ func (a *agent) noticeOp(text string) *owed {
 // userNoteOp tells the user of the agent: with once, not again while the
 // same note stands (state.Messages.EnqueueOnce).
 func (a *agent) userNoteOp(body string, once bool) *owed {
-	queue := a.deps.host.queueUserNote
+	queue := a.deps.notes.queueUserNote
 	if once {
-		queue = a.deps.host.queueUserNoteOnce
+		queue = a.deps.notes.queueUserNoteOnce
 	}
 	return &owed{what: "telling the user", do: func(ctx context.Context) error {
 		return queue(ctx, a.id, body)
@@ -664,7 +664,7 @@ func (a *agent) recordEvent(ctx context.Context, r agentfsm.Record) error {
 	case api.EventResumed:
 		payload = &api.ResumedPayload{Adopted: r.Adopted}
 	}
-	return a.deps.host.appendEvent(ctx, string(r.Type), a.id, a.ticket, payload)
+	return a.deps.notes.appendEvent(ctx, string(r.Type), a.id, a.ticket, payload)
 }
 
 func (a *agent) steer(ctx context.Context, w *agentWork, e agentfsm.Steer) {

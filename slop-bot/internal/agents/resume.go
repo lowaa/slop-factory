@@ -320,7 +320,7 @@ func (m *Manager) afterGiveUp(ctx context.Context, id ident.AgentID, ticket iden
 		return err
 	}
 	if m.workedElsewhere(t) {
-		m.tellUser(ctx, id, fmt.Sprintf("agent %s was released: %s. Ticket %s is worked on %s. "+
+		m.notify.tellUser(ctx, id, fmt.Sprintf("agent %s was released: %s. Ticket %s is worked on %s. "+
 			"`slop-bot worktrees` lists what it left here.", id, why, t.ID, hosts.Other(t, m.opts.Machine)))
 		return nil
 	}
@@ -333,7 +333,7 @@ func (m *Manager) afterGiveUp(ctx context.Context, id ident.AgentID, ticket iden
 			return nil
 		}
 	}
-	m.tellUser(ctx, id, fmt.Sprintf("agent %s (ticket %s) was released: %s. Ticket %s is %s with no agent: "+
+	m.notify.tellUser(ctx, id, fmt.Sprintf("agent %s (ticket %s) was released: %s. Ticket %s is %s with no agent: "+
 		"`slop-bot ticket set %s --status open` starts a new one.", id, t.ID, why, t.ID, t.Status, t.ID))
 	return nil
 }

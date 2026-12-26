@@ -88,7 +88,7 @@ func (m *Manager) endTaken(ctx context.Context, a *state.Agent, t *tickets.Ticke
 func (m *Manager) endKeeping(ctx context.Context, a *state.Agent, t *tickets.Ticket, reason, told string) {
 	m.revokeMerge(ctx, t.ID)
 	m.endNow(ctx, a, agentfsm.End{Forced: true, Keep: true, Reason: reason})
-	m.tellUserOnce(ctx, a.ID, told+" Its worktrees are kept, with anything it hadn't pushed: `slop-bot worktrees`.")
+	m.notify.tellUserOnce(ctx, a.ID, told+" Its worktrees are kept, with anything it hadn't pushed: `slop-bot worktrees`.")
 }
 
 // syncDiscussion tells an agent how its ticket's discussion was resolved,
