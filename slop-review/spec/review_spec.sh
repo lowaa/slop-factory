@@ -1,9 +1,15 @@
 # shellcheck shell=bash
 
-# review.sh's choice of .env, with `go` stubbed so nothing runs.
+# review.sh's choice of .env, with the reviewer stubbed.
 Describe 'review.sh'
   BeforeEach checkout_setup
   AfterEach checkout_cleanup
+
+  It "puts the go toolchain's own directory first on the reviewer's PATH, as go run does"
+    When run "${MAIN}/slop-review/review.sh"
+    The status should be success
+    The result of function reviewer_first_path should eq '/stub/goroot/bin'
+  End
 
   Describe 'the .env it passes slop-review'
     It "is its own checkout's"
@@ -57,12 +63,25 @@ Describe 'review.sh'
       : > "${MAIN}/.env"
       When run "${MAIN}/slop-review/review.sh" label some-id --verdict=confirmed
       The status should be success
-      The result of function go_args should eq "run
-./cmd/slop-review
-label
+      The result of function reviewer_args should eq "label
 --env-file=${MAIN}/.env
 some-id
 --verdict=confirmed"
     End
+  End
+End
+
+Describe 'a SIGTERM to the PID of'
+  BeforeEach built_checkout_setup
+  AfterEach checkout_cleanup
+
+  Parameters
+    review.sh
+    bench.sh
+  End
+
+  It "$1 reaches the command it runs"
+    When call terminate_once_started "${MAIN}/slop-review/$1"
+    The output should eq 'stopped'
   End
 End

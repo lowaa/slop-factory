@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/lowaa/slop-factory/slop-review/internal/review"
@@ -52,6 +53,10 @@ type Reviewer interface {
 	Review(ctx context.Context, spec RunSpec) (*review.Review, error)
 }
 
+// stopDelay is how long a cancelled reviewer has to stop its own children
+// before it is killed.
+const stopDelay = 15 * time.Second
+
 // ExecReviewer runs the slop-review binary -- the real entry point, flags
 // and all, rather than the packages behind it, so a benchmark measures
 // exactly what review.sh runs.
@@ -75,6 +80,10 @@ func (e *ExecReviewer) Review(ctx context.Context, spec RunSpec) (*review.Review
 	// the environment slop-review-bench runs under.
 	full = append(full, "--bench-case="+spec.Case, "--bench-variant="+spec.Variant, "--bench-run="+strconv.Itoa(spec.Run))
 	cmd := exec.CommandContext(ctx, e.Bin, full...) // #nosec G204 -- runs the slop-review binary under test with benchmark arguments
+	// SIGTERM, not CommandContext's SIGKILL: the reviewer has to stop the
+	// CLI it started, which runs in a process group of its own.
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	cmd.WaitDelay = stopDelay
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	runErr := cmd.Run()
@@ -138,7 +147,10 @@ func NewRunner(reviewer Reviewer, logHandler slog.Handler) *Runner {
 // Variants are interleaved run by run rather than run back to back, so a
 // provider-side change partway through (an outage, a model update behind
 // the same slug) lands on every variant alike rather than on one.
-func (r *Runner) Run(ctx context.Context, c *Case, reviewDir string, variants []Variant, runs int) *Report {
+//
+// Cancelling ctx stops the sweep with ctx's cause as the error: scores from
+// part of a sweep are not the benchmark that was asked for.
+func (r *Runner) Run(ctx context.Context, c *Case, reviewDir string, variants []Variant, runs int) (*Report, error) {
 	report := &Report{Case: c.Name, Bugs: c.Bugs, Variants: make([]VariantReport, len(variants))}
 	for i, v := range variants {
 		report.Variants[i].Variant = v
@@ -148,6 +160,9 @@ func (r *Runner) Run(ctx context.Context, c *Case, reviewDir string, variants []
 			start := time.Now()
 			result := RunResult{}
 			rev, err := r.reviewer.Review(ctx, RunSpec{Case: c.Name, Variant: v.Name, Run: run, Dir: reviewDir, Args: v.Args})
+			if ctx.Err() != nil {
+				return nil, fmt.Errorf("interrupted: %w", context.Cause(ctx))
+			}
 			if err != nil {
 				result.Error = err.Error()
 			} else {
@@ -165,5 +180,5 @@ func (r *Runner) Run(ctx context.Context, c *Case, reviewDir string, variants []
 			r.logger.Info("bench run finished", attrs...)
 		}
 	}
-	return report
+	return report, nil
 }

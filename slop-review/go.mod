@@ -38,3 +38,8 @@ require (
 	golang.org/x/text v0.44.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 )
+
+tool (
+	github.com/lowaa/slop-factory/slop-review/cmd/slop-review
+	github.com/lowaa/slop-factory/slop-review/cmd/slop-review-bench
+)
