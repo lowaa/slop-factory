@@ -240,9 +240,10 @@ function isScrap({ mode, usual }: Call, speechMs?: number, level?: number) {
 
 // isNobodys reports whether words that are held back needn't be shown. An order
 // or an answer is: whoever gave it has to know that it wasn't taken.
-function isNobodys({ text, scrap }: Utterance, why: HeldFor) {
+function isNobodys(words: Utterance, why: HeldFor) {
+  const { text, scrap } = words;
   return !!scrap && (why === "brief" || why === "made_up" || why === "distant") &&
-    !spokenOrder(text) && !mayBeStop(text, true) && !isYesOrNo(text);
+    !spokenOrder(text) && !mayBeStop(text, true) && !isYesOrNo(text) && !orderIn(words);
 }
 
 // closed is what keeps even a working voice from a chat.

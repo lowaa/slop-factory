@@ -235,6 +235,14 @@ describe("what hands-free hears and nobody may have said", () => {
       expect(unsent()).toEqual(["brief: Then.", "brief: Mars."]);
     });
 
+    it("is shown if it is an order about what is held, which it didn't carry out", async () => {
+      await b.utters("Dismiss that.", [], -40, 192);
+      expect(unsent()).toEqual(["distant: Dismiss that."]);
+      await b.utters("Mars.", brief("Mars."), -16, 160);
+      await b.utters("Dismiss that.", [], -40, 192);
+      expect(held()).toEqual(["brief: Mars.", "distant: Dismiss that."]);
+    });
+
     it("is still a part of what the user said, and shown with a part that is none", async () => {
       await b.starts();
       await b.ends();
