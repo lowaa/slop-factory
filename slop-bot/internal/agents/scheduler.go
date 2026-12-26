@@ -12,7 +12,6 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/ticketfeed"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
-	"github.com/lowaa/slop-factory/slop-bot/internal/hosts"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -623,13 +622,14 @@ func (m *Manager) eligible(ctx context.Context, rows *teamflow.Rows) (ts []*tick
 	ts = slices.DeleteFunc(ts, func(t *tickets.Ticket) bool { return m.abandonExhaustedReview(ctx, rows, t) })
 	retries := m.startRetries(ctx, ts)
 	ts = slices.DeleteFunc(ts, func(t *tickets.Ticket) bool { return retries[t.ID] })
-	moved, err = m.moved(ctx, rows, ts, cordoned)
+	rules := m.startRules(ctx, rows, cordoned)
+	moved, err = m.moved(ctx, rules.AskMoved(ts))
 	if err != nil {
 		return nil, nil
 	}
 	ts = slices.DeleteFunc(ts, func(t *tickets.Ticket) bool {
-		if !m.strandedHere(t, moved[t.ID]) {
-			return !m.isWorkable(ctx, rows, t, moved[t.ID]) || (cordoned && !moved[t.ID])
+		if !rules.Stranded(t, moved[t.ID]) {
+			return !rules.Workable(t, moved[t.ID]) || (cordoned && !moved[t.ID])
 		}
 		if !starting[t.ID] {
 			m.letGo(ctx, t)
@@ -654,24 +654,6 @@ func needsRank(t *tickets.Ticket) int {
 	return 1
 }
 
-// meets reports whether this host has everything t needs.
-func (m *Manager) meets(t *tickets.Ticket) bool {
-	return hosts.Lacks(t, m.cfg(), func(name string) bool {
-		_, ok := m.opts.Harnesses.Harness(name)
-		return ok
-	}) == ""
-}
-
-// strandedHere reports whether this machine holds the claim of a ticket that
-// waits to be started and can no longer start here: its needs changed, or
-// this host's config did, after the claim. A moved ticket isn't stranded:
-// its work is in worktrees here, so its next agent starts here whatever it
-// needs now.
-func (m *Manager) strandedHere(t *tickets.Ticket, moved bool) bool {
-	waits := t.Status == tickets.StatusPreparing || t.Status == tickets.StatusOpen
-	return waits && t.ClaimedBy == m.opts.Machine && !moved && !m.meets(t)
-}
-
 // letGo releases a stranded claim, so a host that provides what the ticket
 // needs can take it. A failure is tried again at the next pass.
 func (m *Manager) letGo(ctx context.Context, t *tickets.Ticket) {
@@ -690,33 +672,18 @@ func (m *Manager) wantsAgent(ctx context.Context, rows *teamflow.Rows, t *ticket
 			return false
 		}
 	}
-	moved, err := m.moved(ctx, rows, []*tickets.Ticket{t}, false)
-	if err != nil || !m.isWorkable(ctx, rows, t, moved[t.ID]) || m.lostAssignment(t) {
+	rules := m.startRules(ctx, rows, false)
+	moved, err := m.moved(ctx, rules.AskMoved([]*tickets.Ticket{t}))
+	if err != nil || !rules.Workable(t, moved[t.ID]) || m.lostAssignment(t) {
 		return false
 	}
 	taken, err := m.taken(ctx, t)
 	return err == nil && !taken[t.ID]
 }
 
-// moved is which of ts were moved to another harness with no agent started
-// there yet: work an agent stopped for its successor to carry on. Only those
-// it decides something for are asked about: ones in progress or in
-// discussion, which nothing else would start, and ones claimed here that
-// need what this host lacks (strandedHere); or all of them, for a cordoned
-// host, where it decides whether any may start.
-func (m *Manager) moved(ctx context.Context, rows *teamflow.Rows, ts []*tickets.Ticket, all bool) (map[ident.TicketID]bool, error) {
-	var ids []ident.TicketID
-	for _, t := range ts {
-		if all || t.Status == tickets.StatusInProgress || t.Status == tickets.StatusDiscussion || m.strandedHere(t, false) {
-			ids = append(ids, t.ID)
-			continue
-		}
-		if t.Status == tickets.StatusOpen && m.opts.State != nil && m.flow != nil {
-			if wf, err := m.flow.OfRows(ctx, rows, t.ID); err == nil && wf != nil {
-				ids = append(ids, t.ID)
-			}
-		}
-	}
+// moved is which of ids were moved to another harness with no agent started
+// there yet: work an agent stopped for its successor to carry on.
+func (m *Manager) moved(ctx context.Context, ids []ident.TicketID) (map[ident.TicketID]bool, error) {
 	if len(ids) == 0 {
 		return map[ident.TicketID]bool{}, nil
 	}
@@ -746,22 +713,6 @@ func (m *Manager) blockedStart(ctx context.Context, rows *teamflow.Rows, t *tick
 	}
 	_, starts := startWorkflowEvent(wf, teamflow.AgentRoleFor(wf), "").(tickets.WorkflowStartWork)
 	return starts
-}
-
-// isWorkable is workable plus workflow exceptions: a submitted review
-// hand-off may start its reviewer while the ticket is still blocked, because
-// blockers gate the implementation/merge, not a second pair of eyes; and a
-// task review whose reviewer ended without recording a verdict is workable
-// again so the scheduler starts a fresh reviewer. A blocked ticket whose
-// role's start would move it to in_progress (a dev at dev_ready, a lead at
-// lead_intake, epics included) must not start an agent or hold a worker
-// slot: blockers refuse that move, so for now a lead doesn't refine a
-// blocked epic either.
-func (m *Manager) isWorkable(ctx context.Context, rows *teamflow.Rows, t *tickets.Ticket, moved bool) bool {
-	if m.blockedStart(ctx, rows, t) {
-		return false
-	}
-	return m.workable(t, moved) || m.reviewNeedsAgent(ctx, rows, t, moved)
 }
 
 // reviewNeedsAgent is the review-handoff exception: a submitted review may
@@ -855,25 +806,6 @@ func reviewAbandonedMessage(t *tickets.Ticket, wf *tickets.Workflow) string {
 		prText = strings.Join(prs, ", ")
 	}
 	return fmt.Sprintf("slop-bot stopped reviewing ticket %s (%s, PRs: %s): the replacement reviewer also recorded no verdict, so it will not launch another reviewer and the ticket is not approved. Comment on the ticket to ask for another review.", t.ID, wf.Stage, prText)
-}
-
-// workable reports whether t, as read, is work for an agent on this
-// machine: being prepared, open and unblocked, or moved mid-work (a moved
-// ticket's blockers are its new agent's to hear of). It requires what this
-// host provides, unless the ticket was moved here, which parked its
-// worktrees on this machine.
-func (m *Manager) workable(t *tickets.Ticket, moved bool) bool {
-	switch {
-	case t.Status == tickets.StatusInProgress || t.Status == tickets.StatusDiscussion:
-		if !moved {
-			return false
-		}
-	case t.Status != tickets.StatusPreparing && t.Status != tickets.StatusOpen:
-		return false
-	case t.Status == tickets.StatusOpen && len(t.BlockedBy) > 0:
-		return false
-	}
-	return (t.ClaimedBy == "" || t.ClaimedBy == m.opts.Machine) && (moved || m.meets(t))
 }
 
 // taken is which of ts have an agent already, live or taken over by a
