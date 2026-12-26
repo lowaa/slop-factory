@@ -326,9 +326,12 @@ func (c *conversation) bar() *listening.Bar {
 
 // orders tells the user's order to be silent from a word of what is read aloud
 // now, however long it takes to write down.
-func (c *conversation) orders() func(*provider.Transcription) bool {
+func (c *conversation) orders() func(*provider.Transcription) *listening.Verdict {
 	aloud := c.playbacks.aloud()
-	return func(said *provider.Transcription) bool { return doubt.IsSilence(said, aloud) }
+	return func(said *provider.Transcription) *listening.Verdict {
+		why, sure := doubt.NotSilence(said, aloud)
+		return &listening.Verdict{Not: why, Sure: sure}
+	}
 }
 
 func (c *conversation) listen(mode listening.Mode) {

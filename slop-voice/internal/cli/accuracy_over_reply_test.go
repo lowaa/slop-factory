@@ -16,6 +16,7 @@ import (
 	pb "github.com/lowaa/slop-factory/slop-voice/api/gen/slopvoice/v1"
 	"github.com/lowaa/slop-factory/slop-voice/internal/content"
 	"github.com/lowaa/slop-factory/slop-voice/internal/doubt"
+	"github.com/lowaa/slop-factory/slop-voice/internal/listening"
 	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
 	"github.com/lowaa/slop-factory/slop-voice/internal/voiceapi"
 )
@@ -44,14 +45,14 @@ type aside struct {
 // over has the pipeline hear pcm while text is read aloud.
 func (a *aside) over(t *testing.T, r *real, pcm []int16, text string) *follower {
 	t.Helper()
-	return r.listenOver(t, slices.Concat(make([]int16, second/2), pcm, make([]int16, 4*second)), voiceapi.Bar(pb.Sensitivity_SENSITIVITY_NORMAL), func(said *provider.Transcription) bool {
+	return r.listenOver(t, slices.Concat(make([]int16, second/2), pcm, make([]int16, 4*second)), voiceapi.Bar(pb.Sensitivity_SENSITIVITY_NORMAL), func(said *provider.Transcription) *listening.Verdict {
 		a.heard++
-		order := doubt.IsSilence(said, []content.Text{content.NewText(text)})
-		if order {
+		why, sure := doubt.NotSilence(said, []content.Text{content.NewText(text)})
+		if why == "" {
 			a.orders++
 			a.words = append(a.words, said.Text.Reveal())
 		}
-		return order
+		return &listening.Verdict{Not: why, Sure: sure}
 	})
 }
 

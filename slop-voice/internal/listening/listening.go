@@ -114,7 +114,13 @@ type Options struct {
 	Bar func() *Bar
 	// Orders is asked as a sound too short for the bar ends, and what it answers
 	// tells whether the words are an order all the same. Nil is for never.
-	Orders func() func(*provider.Transcription) bool
+	Orders func() func(*provider.Transcription) *Verdict
+}
+
+// Verdict is whether words are an order.
+type Verdict struct {
+	Not  string  // why they aren't, for the log, or "" if they are
+	Sure float64 // how sure the engine was of the words, from 0 to 1
 }
 
 // Listener is one microphone. Run does the listening; the rest only leaves
@@ -137,7 +143,8 @@ type Listener struct {
 	speech   *speech
 	aside    *speech // too short for the bar, being transcribed
 	asides   allowance
-	pieces   []*speech // of the dictation in progress, being transcribed
+	left     map[string]int // the sounds over this reply left alone unheard, by why
+	pieces   []*speech      // of the dictation in progress, being transcribed
 	number   int64
 	received int64
 	last     int64 // the sample after the last speech since off, or -1
@@ -177,9 +184,9 @@ type speech struct {
 	sound   *Sound
 	settled bool // it has been told how it ended
 	// An aside's last speech, and whether its words are an order.
-	last    int64
-	lastAt  time.Time
-	isOrder func(*provider.Transcription) bool
+	last   int64
+	lastAt time.Time
+	judge  func(*provider.Transcription) *Verdict
 }
 
 // settle is for whoever is about to tell it, and false if that has been done.
@@ -424,18 +431,25 @@ func (l *Listener) finished(ctx context.Context) (done bool, err error) {
 // transcribed if it may be an order. Most of it is the reply's own echo, so
 // nobody is told of it unless it is one.
 func (l *Listener) overhear(ctx context.Context, bar *Bar) {
-	near, faint := l.ear.near.take(), l.ear.faint.take()
+	near, faint, unlike := l.ear.near.take(), l.ear.faint.take(), l.ear.unlike.take()
 	if bar == nil || l.Orders == nil {
+		l.unlogged()
 		return
 	}
 	if bar.orderly(faint) {
-		l.noOrder(faint, "too quiet")
+		l.leave(faint, "too quiet")
+	}
+	if bar.orderly(unlike) {
+		l.leave(unlike, "not speech")
 	}
 	if !bar.orderly(near) {
+		if near != nil && !bar.Closed && near.Speech < bar.Order {
+			l.leave(near, "too short")
+		}
 		return
 	}
 	if l.aside != nil || !l.asides.take(l.received, l.Format) {
-		l.noOrder(near, "too many")
+		l.leave(near, "too many")
 		return
 	}
 	audio, err := l.Session.Listen(l.ear.set, l.choice)
@@ -457,14 +471,35 @@ func (l *Listener) overhear(ctx context.Context, bar *Bar) {
 	}
 	audio.Expect(orders)
 	quiet := samples(apart, l.Format)
-	l.aside = &speech{audio: audio, sound: near, last: l.received - int64(quiet), lastAt: l.arrived.Add(-apart), isOrder: l.Orders()}
+	l.aside = &speech{audio: audio, sound: near, last: l.received - int64(quiet), lastAt: l.arrived.Add(-apart), judge: l.Orders()}
 	l.transcribe(ctx, l.aside)
 }
 
 // noOrder logs what came of it, without its words: all there is to go by when
 // somebody asks why a reply went on.
-func (l *Listener) noOrder(s *Sound, why string) {
-	l.Logger.Info("a short sound over a reply was left alone", "speech", s.Speech, "level_db", math.Round(s.Level), "why", why)
+func (l *Listener) noOrder(s *Sound, why string, more ...any) {
+	l.Logger.Info("a short sound over a reply was left alone", append([]any{"speech", s.Speech, "level_db", math.Round(s.Level), "why", why}, more...)...)
+}
+
+// leave is noOrder for what wasn't even transcribed. A noisy room has no end of
+// it, so the log gets the first few of a reply, and a count.
+func (l *Listener) leave(s *Sound, why string) {
+	if l.left == nil {
+		l.left = map[string]int{}
+	}
+	if l.left[why]++; l.left[why] <= eachLogged {
+		l.noOrder(s, why)
+	}
+}
+
+// unlogged tells of the rest once the reply is over.
+func (l *Listener) unlogged() {
+	for why, n := range l.left {
+		if n > eachLogged {
+			l.Logger.Info("more short sounds over a reply were left alone", "count", n-eachLogged, "why", why)
+		}
+	}
+	l.left = nil
 }
 
 // overheard is what an aside came to.
@@ -474,13 +509,15 @@ func (l *Listener) overheard(c *command) {
 		return // dropped meanwhile
 	}
 	l.aside = nil
-	switch {
-	case c.err != nil:
+	if c.err != nil {
 		l.noOrder(s.sound, "failed")
-	case !s.isOrder(c.said):
-		l.noOrder(s.sound, "no order")
+		return
+	}
+	switch v := s.judge(c.said); v.Not {
 	default:
-		l.Logger.Info("a short order was heard over a reply", "speech", s.sound.Speech, "level_db", math.Round(s.sound.Level), "after", l.Clock.Now().Sub(s.lastAt))
+		l.noOrder(s.sound, v.Not, "sure", hundredths(v.Sure))
+	case "":
+		l.Logger.Info("a short order was heard over a reply", "speech", s.sound.Speech, "level_db", math.Round(s.sound.Level), "sure", hundredths(v.Sure), "after", l.Clock.Now().Sub(s.lastAt))
 		l.number++
 		l.Events.SpeechStarted(l.number)
 		l.Events.TurnEnded(l.number, s.last, l.Clock.Now().Sub(s.lastAt))
@@ -503,6 +540,7 @@ func (l *Listener) dropAside() {
 // begin starts an utterance with what led up to it.
 func (l *Listener) begin() {
 	l.dropAside()
+	l.unlogged()
 	l.number++
 	l.speech = &speech{number: l.number}
 	l.Events.SpeechStarted(l.number)
@@ -679,6 +717,7 @@ func (l *Listener) discard() {
 func (l *Listener) off() {
 	l.speech = nil
 	l.dropAside()
+	l.unlogged()
 	l.last = -1
 	l.recent.clear()
 	l.closeEar()
@@ -691,6 +730,8 @@ func (l *Listener) bytes(d time.Duration) int {
 func (l *Listener) length(s *speech) time.Duration {
 	return lasting(s.audio.Audio().Len()/content.BytesPerSample, l.Format)
 }
+
+func hundredths(x float64) float64 { return math.Round(100*x) / 100 }
 
 func samples(d time.Duration, f content.Format) int {
 	return int(d * time.Duration(f.SampleRate) / time.Second)
@@ -706,6 +747,8 @@ type allowance struct {
 const (
 	asidesAtOnce = 4
 	asideEvery   = 2 * time.Second
+	// eachLogged is how many sounds of a kind are logged over one reply.
+	eachLogged = 5
 )
 
 func (a *allowance) take(now int64, f content.Format) bool {
