@@ -22,6 +22,9 @@ export class Follower {
   private following: boolean;
   // Where the list was last known to be.
   private top: number;
+  // Where on screen the reader has put it. There is none until they have
+  // scrolled: a list opened part of the way up keeps the position it was given
+  // while the page is still being laid out around it.
   private place?: { block: Element; y: number };
   private hidden = false;
 
@@ -31,7 +34,6 @@ export class Follower {
     this.following = following;
     this.changed = changed;
     this.top = node.scrollTop;
-    this.mark();
     this.settle();
     // What is around the list grows and shrinks, and so does the screen.
     this.observer = new ResizeObserver(this.settle);
@@ -94,7 +96,7 @@ export class Follower {
     else if (place?.block.isConnected) {
       const moved = place.block.getBoundingClientRect().top - place.y;
       if (Math.abs(moved) >= 1) node.scrollTop += moved;
-    } else this.mark();
+    } else if (place) this.mark();
     this.top = node.scrollTop;
   }
 
