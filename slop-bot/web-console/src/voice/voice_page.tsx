@@ -290,10 +290,15 @@ function PushToTalk({ desk, state, readiness }: { desk: VoiceDesk; state: DeskSt
   );
 }
 
+function doingSpeaking({ reading, asking, deaf }: Record<"reading" | "asking" | "deaf", boolean>) {
+  if (deaf) return `${reading ? "Reading the reply aloud" : "Speaking"}. You can’t be heard until it ends.`;
+  if (asking) return "Asking. Only “stop” or “cancel” is heard until it has been read.";
+  return `Listening. Talk to interrupt${reading ? " the reply" : ""}.`;
+}
+
 function doingHandsFree({ hands, speaking, reading, personal, transcribing, sending, seeking, chat, command, question }: DeskState) {
   if (hands!.hearing) return "Hearing you";
-  if (speaking && (command ?? question) && personal.settings.sensitivity !== "off") return "Asking. Only “stop” or “cancel” is heard until it has been read.";
-  if (speaking) return personal.settings.sensitivity === "off" ? `${reading ? "Reading the reply aloud" : "Speaking"}. You can’t be heard until it ends.` : `Listening. Talk to interrupt${reading ? " the reply" : ""}.`;
+  if (speaking) return doingSpeaking({ reading, asking: !!(command ?? question), deaf: personal.settings.sensitivity === "off" });
   if (command ?? question) return "Listening for your answer";
   if (transcribing) return "Listening. Writing down what you said…";
   if (seeking) return "Listening. Looking for the conversation…";
