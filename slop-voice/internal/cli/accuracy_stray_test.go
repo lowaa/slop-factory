@@ -286,3 +286,56 @@ func (r *real) conversation(clips []*clip, below float64, pause int, throughout 
 		return slices.ContainsFunc(turns, func(turn [2]int64) bool { return min(to, turn[1])-max(from, turn[0]) > second/5 })
 	}
 }
+
+// TestLengthOfSpeech counts how much speech the detector finds in single words
+// that somebody meant and in scraps of other talk. The Voice page puts what has
+// hardly any out of the way. It needs no transcriber, so any machine will do.
+func TestLengthOfSpeech(t *testing.T) {
+	r := newRealWith(t, noTranscriber, 200*time.Millisecond)
+	limits := []time.Duration{128, 160, 192, 224, 256, 288, 320, 352, 400}
+	count := func(name string, sounds func(t *testing.T) [][]int16) {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			within, all, unheard := make([]int, len(limits)), 0, 0
+			for _, pcm := range sounds(t) {
+				f := r.listen(t, slices.Concat(make([]int16, second/2), pcm, make([]int16, 4*second)), nil)
+				if len(f.sounds) == 0 {
+					unheard++
+				}
+				for _, s := range f.sounds {
+					all++
+					for i, limit := range limits {
+						if s.Speech <= limit*time.Millisecond {
+							within[i]++
+						}
+					}
+				}
+			}
+			t.Logf("%s: %d utterances, %d recordings with none. With at most %d ms of speech: %d", name, all, unheard, limits, within)
+		})
+	}
+	for _, level := range []float64{-26, -40, -50} {
+		for _, ms := range []int{150, 300, 500, 700} {
+			count(fmt.Sprintf("scraps of %d ms at %v dB", ms, level), func(*testing.T) (all [][]int16) {
+				dice := rand.New(rand.NewPCG(uint64(ms), 1)) // #nosec G404 G115 -- those of TestAccuracyOfScraps
+				for i := range 60 {
+					clip := r.clips["australian"][(5*i+ms)%len(r.clips["australian"])]
+					all = append(all, at(level, scrap(dice, clip.pcm, ms*second/1000)))
+				}
+				return all
+			})
+		}
+	}
+	for _, word := range []string{"yes", "no", "stop", "go", "up", "down", "left", "off"} {
+		count(word, func(t *testing.T) (all [][]int16) {
+			files, err := filepath.Glob(filepath.Join(os.Getenv("SLOP_VOICE_ACCURACY"), "words", word, "*.wav"))
+			require.NoError(t, err)
+			require.NotEmpty(t, files)
+			for _, file := range files {
+				pcm, _ := readWAV(t, file)
+				all = append(all, pcm)
+			}
+			return all
+		})
+	}
+}

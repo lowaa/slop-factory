@@ -167,7 +167,7 @@ function fromWire({ kind: k }: ConverseResponse): ServerMessage | undefined {
     case "inputProgress":
       return { kind: "input_progress", receivedSamples: Number(k.value.receivedSamples) };
     case "transcript":
-      return { kind: "transcript", utterance: Number(k.value.utterance), text: k.value.text, final: k.value.final, doubts: k.value.doubts.map(doubt), levelDb: k.value.levelDb };
+      return { kind: "transcript", utterance: Number(k.value.utterance), text: k.value.text, final: k.value.final, doubts: k.value.doubts.map(doubt), speechMs: k.value.speechMs, levelDb: k.value.levelDb };
     case "speechStarted":
       return { kind: "speech_started", utterance: Number(k.value.utterance) };
     case "turnEnded": {

@@ -32,8 +32,8 @@ export function strayIn(doubts: Doubt[]) {
 
 // Held is what an open microphone heard that wasn't sent, as it may not have
 // been meant for it. Unlike a question it holds nothing up: the user can send
-// it, or go on talking. What is dismissed, or left for long, can still be sent
-// from the unsent. All of it is only ever in memory.
+// it, or go on talking. What is dismissed, left for long or most
+// likely nobody's can still be sent from the unsent. All of it is only ever in memory.
 export class Held {
   private readonly changed: () => void;
   private words: readonly HeldWords[] = [];
@@ -64,6 +64,11 @@ export class Held {
     this.time(one);
     this.putAway(this.words.slice(0, -most));
     return one;
+  }
+
+  // bury puts words straight among the unsent, as nobody needs to see them.
+  bury(words: Omit<HeldWords, "key">) {
+    this.putAway([{ ...words, key: ++this.keys }]);
   }
 
   has(key: number) {

@@ -109,8 +109,9 @@ export type PlaybackEndReason = "finished" | "stopped" | "interrupted" | "failed
 export type ServerMessage =
   | { kind: "ready"; heartbeatMs: number; renewAfterMs: number; maxUnconfirmedInputMs: number; takesTimings: boolean }
   | { kind: "input_progress"; receivedSamples: number }
-  // levelDb is how loud the speech was, below the loudest there is, if known.
-  | { kind: "transcript"; utterance: number; text: string; final: boolean; doubts: Doubt[]; levelDb?: number }
+  // speechMs is how long there was speech, without the pauses, and levelDb how
+  // loud that was, below the loudest there is, if known.
+  | { kind: "transcript"; utterance: number; text: string; final: boolean; doubts: Doubt[]; speechMs?: number; levelDb?: number }
   | { kind: "speech_started"; utterance: number }
   // lastSpeechSample counts from the stream's start.
   | { kind: "turn_ended"; utterance: number; lastSpeechSample: number | undefined }

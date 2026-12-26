@@ -101,6 +101,7 @@ class TestPage {
       player: this.#player,
       onTranscript: t => {
         report(`Transcript ${t.utterance}: ${t.text}`);
+        if (t.speechMs !== undefined && t.levelDb !== undefined) report(`It had ${t.speechMs} ms of speech at ${Math.round(t.levelDb)} dB`);
         for (const { words, reason } of t.doubts) report(`Ask about "${words}": ${reason}`);
       },
       onSpeechStarted: e => {

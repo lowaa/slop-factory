@@ -8,6 +8,7 @@ const madeUp = (words: string): Doubt[] => [{ words, reason: "made_up" }];
 let b: VoiceBench;
 const texts = () => b.chat.sent.map(({ text }) => text);
 const held = () => b.state.held.map(({ text, why }) => `${why}: ${text}`);
+const unsent = () => b.state.unsent.map(({ text, why }) => `${why}: ${text}`);
 
 describe("what hands-free hears and nobody may have said", () => {
   beforeEach(async () => {
@@ -195,6 +196,63 @@ describe("what hands-free hears and nobody may have said", () => {
     b.desk.sendHeld(b.state.held[0].key);
     await b.settle();
     expect(b.chat.sent.at(-1)).toMatchObject({ action: "queue", text: "Please.", turn: "10" });
+  });
+
+  describe("a scrap that is most likely nobody's", () => {
+    beforeEach(async () => { await b.utters("Run the tests.", [], -15, 900); });
+
+    it.each([
+      ["brief", "Then.", brief("Then."), -24], ["made_up", "Thank you.", madeUp("Thank you."), -24], ["distant", "The.", [], -40],
+    ] as const)("goes straight to the unsent, if %s, and can be sent", async (why, words, doubts, level) => {
+      await b.utters(words, [...doubts], level, 192);
+      expect(held()).toEqual([]);
+      expect(unsent()).toEqual([`${why}: ${words}`]);
+      expect(texts()).toEqual(["Run the tests."]);
+      b.desk.sendHeld(b.state.unsent[0].key);
+      await b.settle();
+      expect(texts()).toEqual(["Run the tests.", words]);
+      expect(unsent()).toEqual([]);
+    });
+
+    it.each([
+      ["as loud as the user", "Mars.", brief("Mars."), [-16, 160]], ["longer", "Thank you.", madeUp("Thank you."), [-24, 480]],
+      ["of a length that isn't known", "Then.", brief("Then."), [-24, undefined]],
+      ["a no", "No.", brief("No."), [-24, 192]], ["an order from far away", "Be quiet.", [], [-40, 192]], ["what stop is heard as", "Start.", [], [-40, 192]],
+    ] as const)("is shown all the same if it is %s", async (_, words, doubts, sound) => {
+      await b.utters(words, [...doubts], ...sound);
+      expect(b.state.held.map(({ text }) => text)).toEqual([words]);
+      expect(unsent()).toEqual([]);
+    });
+
+    it("leaves what is shown the newest, for an order about it", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      await b.utters("Mars.", brief("Mars."), -16, 160);
+      await b.utters("Then.", brief("Then."), -24, 160);
+      expect(held()).toEqual(["brief: Mars."]);
+      await b.utters("Dismiss that.", [], -15, 700);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(held()).toEqual([]);
+      expect(unsent()).toEqual(["brief: Then.", "brief: Mars."]);
+    });
+
+    it("is shown if it is an order about what is held, which it didn't carry out", async () => {
+      await b.utters("Dismiss that.", [], -40, 192);
+      expect(unsent()).toEqual(["distant: Dismiss that."]);
+      await b.utters("Mars.", brief("Mars."), -16, 160);
+      await b.utters("Dismiss that.", [], -40, 192);
+      expect(held()).toEqual(["brief: Mars.", "distant: Dismiss that."]);
+    });
+
+    it("is still a part of what the user said, and shown with a part that is none", async () => {
+      await b.starts();
+      await b.ends();
+      await b.goesOn();
+      await b.written("Fix.", brief("Fix."), -16, 200);
+      await b.ends();
+      await b.written("The.", brief("The."), -24, 160);
+      expect(held()).toEqual(["brief: Fix. The."]);
+      expect(unsent()).toEqual([]);
+    });
   });
 
   describe("from someone further away", () => {

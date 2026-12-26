@@ -920,6 +920,11 @@ there once Slop Voice has speech and turn detection.
   yours, such as a video's. "Yes", "no" and "stop" still work on their own.
   The first voice it hears is taken for yours, so start talking before the
   video does. If you have moved away and are held back, sending it teaches the page.
+- **A scrap that is most likely nobody's isn't shown at all.** It goes straight to
+  **Not sent** in the voice settings, and nothing is said of it. It has at most a
+  quarter of a second of speech and is clearly quieter than you, so it can be
+  neither before the page has heard you. "Stop", "start", "yes" and "no" are
+  always shown.
 - **Clear or send it by voice**, hands-free:
 
   | Say | What happens |
@@ -937,7 +942,7 @@ there once Slop Voice has speech and turn detection.
 - **Left alone, it goes after two minutes.** The time stops while you have the list
   open, are asked about one, or can't see the page, and then starts again.
 - **Not sent**, at the top of the [voice settings](#voice-settings), has the last 20
-  that were dismissed or left, each with an arrow to send it to the conversation it
+  that were dismissed, left or never shown, each with an arrow to send it to the conversation it
   was said in. They are only in the page's memory: loading it again forgets them.
 - **"One message wasn't sent"** is said once, after three seconds of quiet, and not
   again until you have done something about it, or have sent something else with
