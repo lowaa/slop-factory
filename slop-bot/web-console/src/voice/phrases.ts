@@ -194,14 +194,21 @@ const nothing = new Set("no nope it's its it is i said say mean meant ticket tic
 const inPlace = new RegExp(`^(?:the )?${place}(?: one| ${chat})?$`);
 const inOrder = /^(?:number |option )(one|two|three)$/;
 const going = new RegExp(`^${go} `);
+const insisting = /^(?:(?:no|yes|yeah|i said|i meant?|i want|it's|that's) )+/;
 
 // choiceIn reads "the second one", said alone or as a place to go to. Going
 // "back to the last chat" is to the one before.
 function choiceIn(text: string, said: string): Answer | undefined {
   if (parseCommand(text)?.do === "back") return undefined;
-  const which = said.replace(politeStart, "").replace(going, "");
+  const which = said.replace(insisting, "").replace(politeStart, "").replace(going, "");
   const match = inPlace.exec(which) ?? inOrder.exec(which);
   return match ? { is: "choice", at: ordinals[match[1]] } : undefined;
+}
+
+// choiceAmong reads "the second voice chat" once it was asked which of the
+// voice chats is meant.
+export function choiceAmong(text: string, name: string) {
+  return parseAnswer(` ${plain(text)} `.replace(` ${plain(name)} `, " "));
 }
 
 // isOnlyChoice reports whether words mean nothing but one of several that were

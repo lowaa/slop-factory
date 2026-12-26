@@ -50,9 +50,13 @@ export function askAloud(open: Open, lookup: Lookup): Promise<string> {
   return isCommand(open) ? aboutCommand(open, lookup) : aboutSending(open, lookup);
 }
 
+// isChoosing reports whether it asks which chat is meant.
+export function isChoosing(open: Open) {
+  return isCommand(open) && (open.ask.kind === "which" || open.ask.kind === "near");
+}
+
 export function askAgain(open: Open) {
-  const choosing = isCommand(open) && (open.ask.kind === "which" || open.ask.kind === "near");
-  return "I didn’t catch that. " + (choosing ? "Which conversation?" : "Is it right?");
+  return "I didn’t catch that. " + (isChoosing(open) ? "Which conversation? Say “the first one”, or its name." : "Is it right?");
 }
 
 // How to answer by voice. Hands-free, the microphone listens for it once the

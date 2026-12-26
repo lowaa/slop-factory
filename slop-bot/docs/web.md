@@ -877,8 +877,9 @@ last used first, or by voice:
 - If several go by a name it asks which. If none does it never guesses: it
   shows the closest, and **Send as a message** gives your words to the agent
   instead. It looks at the 200 last used that aren't archived.
-- To choose, say "the second one" or "switch to the second one" once it has
-  asked. "Switch to the voice chat, the second one" said in one go still asks, as
+- To choose, say "the second one", "switch to the second one" or "the second
+  voice chat" once it has asked. It says so each time it can't read an answer, and
+  goes on asking until you choose, say "cancel" or tap. "Switch to the voice chat, the second one" said in one go still asks, as
   you haven't heard their order yet.
 - **The one you leave keeps working.** Its reply isn't read out elsewhere. The
   list shows which are working, have something new or wait for your answer.
@@ -905,7 +906,8 @@ there once Slop Voice has speech and turn detection.
   question in it.
 - **"The second one" said too soon** after you asked for another conversation, or
   when there was nothing to choose from, is held back in the same way. It goes to
-  the agent if you have said something else since, or 15 seconds later, or if the
+  the agent if you have said something else since, or 30 seconds after the
+  page stopped asking, or if the
   agent's last message has a question in it and the page isn't asking you one.
 - **Talk over a reply** to silence it. The rest of it isn't read, and the agent
   works on. **Interrupting a reply by talking** sets how readily that happens:

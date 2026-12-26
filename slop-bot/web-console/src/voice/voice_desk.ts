@@ -8,7 +8,7 @@ import { Held, strayIn, type HeldFor, type HeldWords, type Stray } from "./held"
 import { Outbox, type ChatName, type Delivery, type Question, type Utterance } from "./outbox";
 import { impersonal, Personal, type PersonalState } from "./personal";
 import { isOnlyChoice, mayGoOn, parseAnswer, parseCommand } from "./phrases";
-import { askAgain, askAloud, hint } from "./questions";
+import { askAgain, askAloud, hint, isChoosing } from "./questions";
 import { isYesOrNo, Repeats } from "./repeats";
 import { Replies } from "./replies";
 import { deaf } from "./services";
@@ -313,7 +313,8 @@ export class VoiceDesk {
       showList: () => { if (this.visit) this.page?.showList(this.visit.id); },
       tell: text => this.announce(text),
       send: (said, read) => {
-        this.repeats.movedOn();
+        // The switch itself, sent at a tap, is nothing else that they asked.
+        if (!read) this.repeats.movedOn();
         this.outbox.add(said, read);
       },
       changed: () => this.changed(),
@@ -939,6 +940,8 @@ export class VoiceDesk {
   }
 
   private changed() {
+    const { command } = this.state.snapshot();
+    if (command && isChoosing(command) && !this.switchboard.question) this.repeats.switched();
     this.update({
       question: this.outbox.question, sending: this.outbox.sending,
       command: this.switchboard.question, seeking: this.switchboard.busy,
@@ -1413,9 +1416,11 @@ export class VoiceDesk {
       this.repeats.answered();
       return;
     }
-    const again = this.unclear !== id;
-    this.unclear = id;
     const open = (command ?? question)!;
+    // There is more than one way to say which chat, so whoever isn't looking has
+    // to hear each time that theirs wasn't understood.
+    const again = this.unclear !== id || isChoosing(open);
+    this.unclear = id;
     this.update({ notice: (text ? `That sounded like “${text}”. ` : "No words were heard. ") + hint(open) });
     if (again) this.readOut(id, { text: askAgain(open), source: "announcement" });
   }

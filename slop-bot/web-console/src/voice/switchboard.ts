@@ -1,7 +1,7 @@
 import type { Doubt } from "@slop-factory/voice";
 import { newRequestId } from "../request_id";
 import type { ChatName, Utterance } from "./outbox";
-import { find, parseAnswer, type Answer, type Command, type Target } from "./phrases";
+import { choiceAmong, find, parseAnswer, type Answer, type Command, type Target } from "./phrases";
 import { VoiceChatError, type ChatState, type NewChat, type VoiceChat } from "./voice_chat";
 import { chatName, clip, scopeName, targetName, type TicketTitle } from "./wording";
 
@@ -176,14 +176,7 @@ export class Switchboard {
       this.accept(key);
       return true;
     }
-    const { choices } = ask;
-    let chat: ChatState | undefined;
-    if (answer?.is === "choice") chat = choices.at(answer.at);
-    else if (answer?.is === "yes") chat = choices.length === 1 ? choices[0] : undefined;
-    else {
-      const { clear, found } = find(text, named(choices));
-      if (clear && found.length === 1) chat = found[0].chat;
-    }
+    const chat = choiceOf(ask, text, answer);
     if (chat) this.open(chat.id);
     return !!chat;
   }
@@ -341,6 +334,17 @@ export class Switchboard {
       else throw error;
     }
   }
+}
+
+// choiceOf is the chat that an answer chooses. Its name comes before a place,
+// as "second" may be a part of it.
+function choiceOf({ name, choices }: Extract<Ask, { kind: "which" | "near" }>, text: string, answer?: Answer) {
+  if (answer?.is === "choice") return choices.at(answer.at);
+  if (answer?.is === "yes") return choices.length === 1 ? choices[0] : undefined;
+  const { clear, found } = find(text, named(choices));
+  if (clear && found.length === 1) return found[0].chat;
+  const among = choiceAmong(text, name);
+  return among?.is === "choice" ? choices.at(among.at) : undefined;
 }
 
 class Moved extends Error {}
