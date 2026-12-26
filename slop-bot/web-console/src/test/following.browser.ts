@@ -3,7 +3,6 @@ import { PhoneBench, type Phone } from "./phone";
 import type { VoiceBench } from "./voice";
 
 const long = "It goes on for a few lines, as a reply does. ".repeat(8);
-const timeout = 30_000;
 const sentAt = "2026-01-01T12:00:00Z";
 const asks = (id: string) => ({ id, role: "user", text: `Question ${id}?`, sentAt, turn: id });
 const answers = (id: string, turn: string, text = long) => ({ id, role: "assistant", text: `Answer ${id}. ${text}`, sentAt, turn });
@@ -87,7 +86,7 @@ describe.concurrent("the Voice page on a phone", () => {
       await voice.phone.isAtEnd(name); // oxlint-disable-line no-await-in-loop -- as above
     }
     expect(await voice.latest.count()).toBe(0);
-  }, timeout);
+  });
 
   it("moves nothing that is being read once scrolled up, and says what is new", async () => {
     const voice = await VoicePhone.open();
@@ -106,7 +105,7 @@ describe.concurrent("the Voice page on a phone", () => {
     expect(await latest.count()).toBe(0);
     await voice.update({}, [asks("31"), answers("32", "31")]);
     await phone.isAtEnd("a message after the jump");
-  }, timeout);
+  });
 
   it("isn't put back to following by the page getting taller", async () => {
     const voice = await VoicePhone.open();
@@ -120,7 +119,7 @@ describe.concurrent("the Voice page on a phone", () => {
     await voice.update({}, [asks("13"), answers("14", "13")]);
     await still("a new message");
     expect(await latest.textContent()).toBe("Jump to latest (New messages)");
-  }, timeout);
+  });
 
   it("goes to the latest though the list has moved since it last heard", async () => {
     const { phone, latest } = await VoicePhone.open();
@@ -133,7 +132,7 @@ describe.concurrent("the Voice page on a phone", () => {
     });
     await phone.isAtEnd("jumped");
     expect(await latest.count()).toBe(0);
-  }, timeout);
+  });
 
   it("follows again once scrolled to the end by hand", async () => {
     const voice = await VoicePhone.open();
@@ -146,7 +145,7 @@ describe.concurrent("the Voice page on a phone", () => {
     expect(await latest.count()).toBe(0);
     await voice.update({}, [asks("13"), answers("14", "13")]);
     await phone.isAtEnd("a new message");
-  }, timeout);
+  });
 });
 
 const write = (phone: Phone, text: string) => phone.page.evaluate(entry => window.write(entry), text);
@@ -180,5 +179,5 @@ describe.concurrent("a worker's transcript on a phone", () => {
     await status(/^Live$/);
     await phone.list.getByText(/^Second/).waitFor();
     await phone.isAtEnd("followed again");
-  }, timeout);
+  });
 });
