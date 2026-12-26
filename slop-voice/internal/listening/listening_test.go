@@ -672,6 +672,11 @@ func TestAnOrderTooShortForTheBar(t *testing.T) {
 		}
 		assert.True(t, still(second+second+strings.Repeat(faint, 2)+second+"_"), "a faint echo is no louder than that")
 		assert.True(t, still(second+second+second+"q"), "the start of the word itself")
+		d.bar = nil
+		d.say(second)
+		d.bar = bar
+		d.say(second + second + second + "qa_a___")
+		assert.True(t, d.over[len(d.over)-1].Still, "a dip in the word is part of it too")
 		assert.False(t, still(second+second+"aaaaa"+second+second), "somebody talked")
 		d.bar = bar
 		d.say(second + second + second + "_")
