@@ -1,7 +1,8 @@
 // Package startplan decides which tickets this host starts an agent for next,
-// and in what order. It only calculates: the caller reads what a scheduler
+// in what order and in which pool. It only calculates: the caller reads what a scheduler
 // pass goes by, in the order that keeps those reads true of each other, and
-// carries out the answer.
+// carries out the answer. Whether a pool has a free slot isn't decided here:
+// only the slot scheduler can check that and take the slot in one step.
 package startplan
 
 import (
@@ -9,6 +10,7 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/hosts"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -18,6 +20,8 @@ import (
 type Workflow interface {
 	// Has reports whether t is in the workflow.
 	Has(t *tickets.Ticket) bool
+	// Pool is the pool of the role t's next agent has.
+	Pool(t *tickets.Ticket) (state.Pool, bool)
 	// Blocked reports whether t's blockers would refuse its role's start.
 	Blocked(t *tickets.Ticket) bool
 	// NeedsReviewer reports whether t waits for a reviewer, which it may

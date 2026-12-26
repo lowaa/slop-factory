@@ -398,7 +398,7 @@ func (m *Manager) evaluate(ctx context.Context) {
 	}
 	turns, spare := m.backgroundCapacity()
 	rows := m.readWorkflowRows(ctx, false)
-	full := fullPools{}
+	full := startplan.NewRefusals(m.cfg())
 	background, normalWaits := m.offerNormal(ctx, rows, full, len(turns) > 0)
 	m.requestYields(turns, normalWaits)
 	m.parkBackground()
@@ -417,12 +417,6 @@ func (m *Manager) evaluate(ctx context.Context) {
 		m.offerStart(ctx, rows, full, &o)
 	}
 }
-
-// fullPools are the pools that have refused a ticket in this pass. One stays
-// full to the rest of the pass, which offers tickets in priority order: a
-// slot freed part way through would otherwise go to a ticket behind the one
-// refused. The next pass offers it from the top.
-type fullPools map[state.Pool]bool
 
 // readWorkflowRows reads the workflow rows once for a scheduler pass, so
 // each ticket isn't a GetWorkflow call to the ticket server.
@@ -445,7 +439,7 @@ func (m *Manager) readWorkflowRows(ctx context.Context, includeFinished bool) *t
 
 // Even a full pool needs to know about new work when a background
 // turn could make room for it.
-func (m *Manager) offerNormal(ctx context.Context, rows *teamflow.Rows, full fullPools, canYield bool) (background []startplan.Offer, waits int) {
+func (m *Manager) offerNormal(ctx context.Context, rows *teamflow.Rows, full *startplan.Refusals, canYield bool) (background []startplan.Offer, waits int) {
 	if !canYield && !m.couldStartNew() {
 		return nil, 0
 	}
@@ -473,7 +467,7 @@ func (m *Manager) serve(id ident.AgentID) {
 // offerStart starts the agent of o's ticket if its pool has room and its
 // harness isn't held, and reports whether it still waits for a slot: one held
 // by its harness's plan limit doesn't, since a slot wouldn't start it.
-func (m *Manager) offerStart(ctx context.Context, rows *teamflow.Rows, full fullPools, o *startplan.Offer) (waits bool) {
+func (m *Manager) offerStart(ctx context.Context, rows *teamflow.Rows, full *startplan.Refusals, o *startplan.Offer) (waits bool) {
 	t := o.Ticket
 	pool := m.poolFor(ctx, rows, t)
 	// Noted before admits, which reads it: a background ticket queues
@@ -493,12 +487,11 @@ func (m *Manager) offerStart(ctx context.Context, rows *teamflow.Rows, full full
 	// New work never jumps an agent already queued for a slot, even
 	// when a slot has freed since the queue was served (goStart checks
 	// again, as it claims the place).
-	slotPool := m.slotPool(pool)
-	if full[slotPool] {
+	if full.Has(pool) {
 		return true
 	}
 	if !m.slots.admits(pool, t.ID) {
-		full[slotPool] = true
+		full.Add(pool)
 		if m.slotRefused != nil {
 			m.slotRefused(t.ID)
 		}
@@ -523,22 +516,14 @@ func (m *Manager) offerStart(ctx context.Context, rows *teamflow.Rows, full full
 	// goStart asks again, and a slot taken since is as much a refusal. One
 	// refused for its own start in flight isn't: that start holds its slot.
 	if !m.isStarting(t.ID) {
-		full[slotPool] = true
+		full.Add(pool)
 	}
 	return true
 }
 
-// poolFor is the pool t's agent starts in. With the team workflow on,
-// lead, dev and reviewer agents each have their own pool; without it the
-// ordinary urgent and normal pools are unchanged.
+// poolFor is the pool t's agent starts in.
 func (m *Manager) poolFor(ctx context.Context, rows *teamflow.Rows, t *tickets.Ticket) state.Pool {
-	if p, ok := m.workflowPool(ctx, rows, t); ok {
-		return p
-	}
-	if t.Urgent && m.cfg().UrgentPool() {
-		return state.PoolUrgent
-	}
-	return state.PoolNormal
+	return m.startRules(ctx, rows, false).Pool(t)
 }
 
 func (m *Manager) workflowPool(ctx context.Context, rows *teamflow.Rows, t *tickets.Ticket) (state.Pool, bool) {
@@ -833,16 +818,8 @@ func (m *Manager) poolLimit(pool state.Pool) int {
 	}
 }
 
-// slotPool is the pool whose slots an agent of pool takes. With the urgent
-// pool off (urgent.max_active: 0) that is the normal one, for an agent
-// recorded as urgent before the config changed too, which would otherwise
-// wait for a slot that can never free.
-func (m *Manager) slotPool(pool state.Pool) state.Pool {
-	if pool == state.PoolUrgent && !m.cfg().UrgentPool() {
-		return state.PoolNormal
-	}
-	return pool
-}
+// slotPool is the pool whose slots an agent of pool takes.
+func (m *Manager) slotPool(pool state.Pool) state.Pool { return startplan.SlotPool(m.cfg(), pool) }
 
 func (m *Manager) autonomy(ctx context.Context) bool {
 	on, ok, err := m.opts.State.Settings.Autonomy(ctx)

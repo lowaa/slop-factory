@@ -7,14 +7,19 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/startplan"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
 // workflow answers what a test gives it.
-type workflow struct{ has, blocked, needsReviewer bool }
+type workflow struct {
+	has, blocked, needsReviewer bool
+	pool                        state.Pool // none when blank
+}
 
 func (w *workflow) Has(*tickets.Ticket) bool                 { return w.has }
+func (w *workflow) Pool(*tickets.Ticket) (state.Pool, bool)  { return w.pool, w.pool != "" }
 func (w *workflow) Blocked(*tickets.Ticket) bool             { return w.blocked }
 func (w *workflow) NeedsReviewer(*tickets.Ticket, bool) bool { return w.needsReviewer }
 
