@@ -34,8 +34,9 @@ export type SessionEvents = {
   // If there are doubts, ask the user before acting on the text. A dictation
   // has none, as it is never to be acted on by itself.
   // spokenAt is when its last sound was, by performance.now(), if known.
-  // levelDb is how loud they were: see UsualLevel.
-  onTranscript?: (t: { utterance: number; text: string; final: boolean; doubts: Doubt[]; spokenAt: number | undefined; levelDb: number | undefined }) => void;
+  // speechMs is how long there was speech in them, and levelDb how loud it was:
+  // see UsualLevel.
+  onTranscript?: (t: { utterance: number; text: string; final: boolean; doubts: Doubt[]; spokenAt: number | undefined; speechMs: number | undefined; levelDb: number | undefined }) => void;
   // Not with push-to-talk, where the page knows.
   onSpeechStarted?: (e: { utterance: number }) => void;
   // The speaker has finished, and the transcript is on its way. A dictation's
@@ -329,11 +330,11 @@ export class VoiceSession {
 
   #transcribed(link: Link, message: Extract<ServerMessage, { kind: "transcript" }>) {
     const utterance = link.before + message.utterance;
-    const { text, final, doubts, levelDb } = message;
+    const { text, final, doubts, speechMs, levelDb } = message;
     const spokenAt = this.#spokenAt.get(utterance); // which settling forgets
     if (final && this.#settled(utterance)) return;
     if (this.#dropped.has(utterance)) return;
-    this.#options.onTranscript?.({ utterance, text, final, doubts, spokenAt, levelDb });
+    this.#options.onTranscript?.({ utterance, text, final, doubts, spokenAt, speechMs, levelDb });
   }
 
   #speechStarted(link: Link, utterance: number) {

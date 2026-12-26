@@ -234,6 +234,17 @@ const notAnAnswer: Record<Stray, string> = {
   stop: "That may have been “Stop”, so it didn’t answer the question. Say “no”, or answer on screen.",
 };
 
+function isScrap({ mode, usual }: Call, speechMs?: number, level?: number) {
+  return mode === "hands_free" && speechMs !== undefined && level !== undefined && usual.isScrap(speechMs, level);
+}
+
+// isNobodys reports whether words that are held back needn't be shown. An order
+// or an answer is: whoever gave it has to know that it wasn't taken.
+function isNobodys({ text, scrap }: Utterance, why: HeldFor) {
+  return !!scrap && (why === "brief" || why === "made_up" || why === "distant") &&
+    !spokenOrder(text) && !mayBeStop(text, true) && !isYesOrNo(text);
+}
+
 // closed is what keeps even a working voice from a chat.
 export function closed({ chat, following }: Pick<DeskState, "chat" | "following">) {
   if (chat?.archived) return "archived";
@@ -821,6 +832,10 @@ export class VoiceDesk {
   private hold(words: Utterance, why: HeldFor, turn?: string, level?: number) {
     if (words.chat.id !== this.visit?.id) return; // nobody is there to miss them
     if (why === "stop") this.stopSpeaking();
+    if (isNobodys(words, why)) {
+      this.held.bury({ ...words, why, level, turn });
+      return;
+    }
     const held = this.held.add({ ...words, why, level, turn });
     this.heldNews.heard(held);
     this.lookForQuiet();
@@ -1478,12 +1493,12 @@ export class VoiceDesk {
     this.update({ transcribing: calls.some(({ said }) => said.size > 0) });
   }
 
-  private heard(call: Call, { utterance, text, doubts, spokenAt, levelDb }: Parameters<NonNullable<SessionEvents["onTranscript"]>>[0]) {
+  private heard(call: Call, { utterance, text, doubts, spokenAt, speechMs, levelDb }: Parameters<NonNullable<SessionEvents["onTranscript"]>>[0]) {
     const said = call.said.get(utterance);
     if (!said) return;
     this.written(call, utterance);
     const words = text.trim();
-    const prompt = { chat: said.chat, text: words, doubts, spoken: { input: call.mode === "hands_free" ? call.mode : "push_to_talk", at: spokenAt } as const, held: said.held };
+    const prompt = { chat: said.chat, text: words, doubts, spoken: { input: call.mode === "hands_free" ? call.mode : "push_to_talk", at: spokenAt } as const, held: said.held, scrap: isScrap(call, speechMs, levelDb) };
     if (said.over) {
       this.heardOver(call, said.over, prompt, levelDb);
       return;

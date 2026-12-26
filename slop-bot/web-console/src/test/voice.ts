@@ -253,10 +253,10 @@ export class VoiceBench {
   }
 
   // Something said hands-free, and written down as text.
-  async utters(text: string, doubts: Doubt[] = [], levelDb?: number) {
+  async utters(text: string, doubts: Doubt[] = [], levelDb?: number, speechMs?: number) {
     await this.starts();
     await this.ends();
-    await this.written(text, doubts, levelDb);
+    await this.written(text, doubts, levelDb, speechMs);
   }
 
   // Something said, and written down as text.
@@ -266,8 +266,8 @@ export class VoiceBench {
     await this.written(text, doubts);
   }
 
-  async written(text: string, doubts: Doubt[] = [], levelDb?: number) {
-    await this.stream.receive({ kind: "transcript", utterance: ++this.said, text, final: true, doubts, levelDb });
+  async written(text: string, doubts: Doubt[] = [], levelDb?: number, speechMs?: number) {
+    await this.stream.receive({ kind: "transcript", utterance: ++this.said, text, final: true, doubts, speechMs, levelDb });
     await settle();
   }
 

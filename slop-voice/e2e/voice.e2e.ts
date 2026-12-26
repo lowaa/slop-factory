@@ -149,6 +149,7 @@ await describe("an open microphone", { concurrency: 4 }, () => {
     await desk.event("Speaking 1").waitFor();
     await desk.event("Turn 1 ended").waitFor();
     await desk.event(/Transcript 1: heard [2-9]\.\d seconds/).waitFor();
+    await desk.event(/It had [1-9]\d{2,3} ms of speech at -\d+ dB/).waitFor();
     await desk.event("Speaking 2").waitFor();
     await desk.button("Discard").click();
     await desk.event("Discarded 2").waitFor();

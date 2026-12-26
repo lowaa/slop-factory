@@ -34,7 +34,7 @@ function joined(parts: Utterance[]): Utterance {
   const last = parts.at(-1)!;
   const longer = parts.some(({ doubts }) => !doubts.some(isBrief));
   const doubts = parts.flatMap(part => part.doubts).filter(doubt => !longer || !isBrief(doubt));
-  return { ...last, text: parts.map(({ text }) => text).join(" "), doubts, held: parts[0].held };
+  return { ...last, text: parts.map(({ text }) => text).join(" "), doubts, held: parts[0].held, scrap: parts.every(({ scrap }) => scrap) };
 }
 
 // SpokenRequest is what the user asks hands-free, until they hear something

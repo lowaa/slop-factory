@@ -29,3 +29,11 @@ it("follows the user, slowly by itself and at once when told", () => {
   usual.reset(-45);
   expect(usual.isDistant(-50, "normal")).toBe(false);
 });
+
+it("takes a sound for a scrap only if it is both short and quieter", () => {
+  const usual = heard(-15, -16, -14);
+  expect(usual.isScrap(256, -21)).toBe(true);
+  expect(usual.isScrap(288, -21)).toBe(false);
+  expect(usual.isScrap(160, -19)).toBe(false);
+  expect(heard().isScrap(128, -60)).toBe(false);
+});

@@ -41,6 +41,7 @@ SLOP_VOICE_ACCURACY=/tmp/clips SLOP_VOICE_ACCURACY_MODEL=whisper-large-v3 go tes
 | stop over a reply | "stop" said by 150 people over a reply, at five levels and with two of echo, and the echo of 88 replies, all through or in patches | that 80% at -30 dB or louder end the reply, and no more false stops than below |
 | engines keep to themselves | one sentence, while it watches the engine | that the engine opens no network connection and writes no file |
 | scraps | 150 ms to a second cut from the middle of a sentence, and silence, hiss and taps | that at most 3 of 60 up to 300 ms are sent, "stop" aside, never a stock phrase, and nothing that isn't speech |
+| length of speech | the scraps up to 700 ms and the single words | nothing: it shows how much speech the detector finds in each. It needs no transcriber |
 | whole sentences | 200 sentences, as recorded and at -42 dB | that none that is one turn is held back |
 | one word | 150 people each say "yes", "no", "stop" and "go", and four words that are no answer. "Stop" is also said with others talking | that 80% of the first four are sent, at most 5% of the others, and none of the first four as "yes", "no", "stop", "cancel" or "start". With others talking, that 70% are sent |
 | short commands | 12 of Kokoro's voices say thirteen commands, and "Thank you" | that all of two words or more are sent, none of them as "Stop", and "Thank you" isn't |
@@ -244,6 +245,29 @@ Kokoro's "Cancel" and each longer command but one were sent for all 12 voices,
 "Start the build" among them. "Start it" was often heard as "Started" and held
 back, with the hint or without. "Dismiss that" was sent for all 12, and "Send that"
 for 11: the other was held back as brief, which the page heeds all the same.
+
+### Scraps that nobody needs to see
+
+How much speech there was in what was heard, on 27 December 2026. The scraps are
+from only 84 of the sentences, as the rest weren't there yet:
+
+| with at most | 192 ms | 256 ms | 288 ms |
+| --- | --- | --- | --- |
+| scraps of 150 ms, of 114 | 105 | 114 | 114 |
+| scraps of 300 ms, of 167 | 28 | 74 | 136 |
+| "yes", "no", "stop" and "go", of 591 | 16 | 32 | 38 |
+| "down", "left" and "off", of 446 | 15 | 31 | 51 |
+| "up", of 143 | 10 | 46 | 83 |
+
+No length tells them apart. A phone's log, nearly all of it somebody trying the
+page, had 11 that were held back as brief with 96 to 224 ms of speech at -14 to
+-18 dB, as loud as whoever holds it. What was held back as made up was mostly
+quieter, down to -40 dB. So the Voice page puts a scrap out of sight only if it
+has at most 256 ms of speech and is also 6 dB quieter than the user usually is.
+In that log, for a user at -15 dB, that is 10 of 36. How often a user says a
+word so short and so quietly wasn't measured.
+
+### Parts of a request
 
 No sentence that was one turn was held back. Of those that a pause split,
 5% of the parts were, so the page should join a part to its request before it
