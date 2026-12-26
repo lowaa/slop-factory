@@ -70,6 +70,10 @@ await scenario("Go distribution and Vite both connect to the isolated daemon", a
     assert.equal(await remote.evaluate(() => window.isSecureContext), false);
     const alert = remote.getByRole("alert").filter({ hasText: "No login" });
     assert.match(await alert.innerText(), /developer access/);
+    const mark = remote.getByRole("button", { name: "No login" });
+    await mark.tap();
+    await remote.locator(":popover-open").getByText(/developer access/).waitFor();
+    await mark.tap();
     await remote.route("**/GetCapabilities", route => route.abort());
     await remote.reload();
     const retry = remote.getByRole("button", { name: "Try again" });
@@ -79,7 +83,7 @@ await scenario("Go distribution and Vite both connect to the isolated daemon", a
     await retry.click();
     await remote.getByText("Connected", { exact: true }).waitFor();
     await remote.getByRole("link", { name: "Open navigation" }).click();
-    assert.equal(await alert.isVisible(), true);
+    assert.equal(await mark.isVisible(), true);
     await mobileWork(remote, box);
     return;
   }

@@ -907,14 +907,19 @@ there once Slop Voice has speech and turn detection.
 - What you say is sent when you have finished, not when you pause to think. The
   same rules apply: doubts are asked about, and what you say while the agent
   works waits, unless it goes on from [what you just said](#going-on-after-a-pause).
-- **What may not have been you isn't sent.** It is shown with **Send** and
-  **Dismiss**, and the microphone stays on. That is a word or scrap too short
+- **One line holds all of it:** the microphone, which swells as it hears you, how
+  loud you are, what the page is doing if there is anything to say, and an X to
+  end.
+- **What may not have been you isn't sent.** The newest is shown with a bin to
+  dismiss it and an arrow to send it, and the microphone stays on. **2 more not
+  sent** opens the others. The buttons do nothing for the first half second, in
+  case the words changed under your finger. Held back is a word or scrap too short
   to be sure of, "Start talking", or "Start" with nothing after it for a second (it may
   have been "Stop", so it silences the reply too), a phrase that speech recognition
   makes up from faint noise ("Thank you"), and talk that is much quieter than
   yours, such as a video's. "Yes", "no" and "stop" still work on their own.
   The first voice it hears is taken for yours, so start talking before the
-  video does. If you have moved away and are held back, **Send** teaches it.
+  video does. If you have moved away and are held back, sending it teaches the page.
 - **"Yes" or "no" said again** just after you answered the page aloud is held back
   in the same way, for 15 seconds, as you may not have noticed that it was taken.
   It goes to the agent if the agent's last message, not replied to yet, has a
@@ -929,11 +934,12 @@ there once Slop Voice has speech and turn detection.
   *Low* if noise, or the reply itself, sets it off; *High* if you have to raise
   your voice; *Off* to use **Stop speaking** alone. *Low* also holds back more of
   what is quieter than you. "Stop" is enough, unless the reply has that word in it
-  itself, or one like it such as "start": then say "stop talking". The setting is put away while the page asks you
-  something, to leave room for the answers.
-- **Mute** turns the microphone off and drops an unfinished sentence. Replies are
+  itself, or one like it such as "start": then say "stop talking". The setting is
+  in the [voice settings](#voice-settings).
+- **Tap the microphone** to mute it, and again to be heard. Muted, it is off, has a
+  line through it and says so. That drops an unfinished sentence. Replies are
   still read aloud.
-- **It ends** with **End hands-free**, when you leave the page or switch to
+- **It ends** with the X, when you leave the page or switch to
   another app, and [when the connection is lost](#when-voice-is-lost), with a
   falling tone. It never starts again by itself.
   The screen stays on meanwhile, if the browser lets it.

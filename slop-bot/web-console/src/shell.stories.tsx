@@ -73,6 +73,21 @@ export const NetworkListener: StoryObj = {
   render: () => <Example initial={{ state: "connected", exposed: true }} />,
 };
 
+export const MobileNetworkListener: StoryObj = {
+  ...NetworkListener,
+  globals: phone,
+  play: async ({ canvas, userEvent }) => {
+    await expect(canvas.getByText("Connected")).toBeInTheDocument();
+    await expect(canvas.getByRole("alert")).toHaveTextContent(/developer access/);
+    const mark = canvas.getByRole("button", { name: "No login" });
+    await userEvent.click(mark);
+    await expect(document.querySelector(":popover-open")).toBeVisible();
+    await userEvent.click(mark);
+    await expect(document.querySelector(":popover-open")).toBeNull();
+    await expect(mark).toBeVisible();
+  },
+};
+
 export const MobileNetworkError: StoryObj = {
   globals: phone,
   render: () => <Example dark path="/?menu=open" initial={{ state: "error", exposed: true }} />,

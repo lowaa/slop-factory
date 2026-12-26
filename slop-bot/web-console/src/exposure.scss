@@ -1,7 +1,37 @@
+@use "./styles/layout";
+
 .exposure {
   background: var(--color-danger-bg);
   color: var(--color-danger);
   padding: var(--space-2) var(--space-3);
   font-size: var(--text-sm);
   text-align: center;
+
+  &--told {
+    @include layout.visually-hidden;
+  }
+}
+
+.button.exposure-mark {
+  flex-shrink: 0;
+  gap: var(--space-1);
+  margin-inline-start: auto;
+  padding-inline: var(--space-2);
+  border-color: var(--color-danger);
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
+  font-size: var(--text-xs);
+}
+
+.exposure-more {
+  inset: calc(var(--bar-height) + env(safe-area-inset-top)) var(--space-3) auto auto;
+  max-width: min(20rem, 100vw - 2 * var(--space-3));
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--color-danger);
+  border-radius: var(--radius);
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
+  box-shadow: var(--shadow-lg);
+  font-size: var(--text-sm);
 }

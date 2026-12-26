@@ -1,4 +1,5 @@
 import { attentionCount } from "./attention_items";
+import { ExposureMark } from "./exposure";
 import { Link } from "@slop-factory/router";
 import Button from "@slop-factory/ui/button";
 import { useQuery } from "@tanstack/react-query";
@@ -35,6 +36,7 @@ export function Navigation({ lastChat, connection, voice, current, hidden, deskt
     <nav aria-label="Workspace" hidden={hidden} className={compact ? "rail compact" : "rail"}>
       <header>
         {!compact && <span className="brand"><Bot aria-hidden size={22} />Slop-bot</span>}
+        {!desktop && connection.exposed && <ExposureMark />}
         {desktop ? (
           <Button variant="ghost" title={label} aria-label={label} aria-expanded={!compact} onClick={toggle}>
             <Toggle aria-hidden size={19} />

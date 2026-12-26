@@ -4,9 +4,11 @@ export type SetBench = (bench: VoiceBench) => void;
 
 export const phone = { viewport: { value: "phone" } };
 export const shortPhone = { viewport: { value: "shortPhone" } };
+export const galaxy = { viewport: { value: "galaxy" } };
 export const parameters = {
   viewport: { options: {
     phone: { name: "Phone", styles: { width: "375px", height: "740px" } },
+    galaxy: { name: "Galaxy S24", styles: { width: "360px", height: "780px" } },
     // With the browser's own bars in view.
     shortPhone: { name: "Short phone", styles: { width: "360px", height: "672px" } },
   } },

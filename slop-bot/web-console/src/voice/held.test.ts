@@ -40,11 +40,11 @@ describe("what hands-free hears and nobody may have said", () => {
     expect(b.chat.sent).toEqual([]);
   });
 
-  it("holds up nothing that is said after it, and keeps the last three", async () => {
-    for (const words of ["One.", "Two.", "Three.", "Four."]) await b.utters(words, brief(words)); // oxlint-disable-line no-await-in-loop -- said in turn
+  it("holds up nothing that is said after it, and keeps the last eight", async () => {
+    for (const words of ["One.", "Two.", "Three.", "Four.", "Five.", "Six.", "Seven.", "Eight.", "Nine."]) await b.utters(words, brief(words)); // oxlint-disable-line no-await-in-loop -- said in turn
     await b.utters("Run the tests.");
     expect(texts()).toEqual(["Run the tests."]);
-    expect(held()).toEqual(["brief: Two.", "brief: Three.", "brief: Four."]);
+    expect(held()).toEqual(["Two.", "Three.", "Four.", "Five.", "Six.", "Seven.", "Eight.", "Nine."].map(words => `brief: ${words}`));
   });
 
   it("stays with its conversation", async () => {

@@ -28,7 +28,12 @@ export class PhoneBench {
       cacheDir: "node_modules/.vite/phone_bench",
     });
     await server.listen();
-    return new PhoneBench(server, await chromium.launch());
+    const bench = new PhoneBench(server, await chromium.launch());
+    // Vite makes everything ready for the first page, which on a busy machine
+    // takes longer than a test waits for anything.
+    const first = await bench.open("voice", "Conversation", 25_000);
+    await first.page.close();
+    return bench;
   }
 
   async close() {
@@ -36,9 +41,9 @@ export class PhoneBench {
     await this.#server.close();
   }
 
-  async open(bench: "voice" | "transcript", list: string) {
+  async open(bench: "voice" | "transcript", list: string, timeout = 8000) {
     const page = await this.#browser.newPage({ hasTouch: true, isMobile: true, deviceScaleFactor: 3, viewport: { width, height } });
-    page.setDefaultTimeout(8000);
+    page.setDefaultTimeout(timeout);
     await page.route("**/phone_bench", route => route.fulfill({ contentType: "text/html", body: html }));
     await page.goto(this.#server.resolvedUrls!.local[0] + "phone_bench#" + bench);
     await page.getByRole("region", { name: list }).getByRole("article").first().waitFor();

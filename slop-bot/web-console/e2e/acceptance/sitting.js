@@ -16,7 +16,8 @@
       await pause(500);
     }
   }
-  const button = (label, within = document) => [...within.querySelectorAll("button")].find(b => b.textContent.trim() === label);
+  const named = b => (b.ariaLabel ?? b.textContent).trim();
+  const button = (label, within = document) => [...within.querySelectorAll("button")].find(b => named(b) === label);
   const [waiting, done] = ["#222", "#14532d"];
   // What the page played isn't always what a phone let somebody hear.
   const silent = "I heard nothing";
@@ -64,7 +65,7 @@
 
     look() {
       if (this.#at !== "second") return;
-      if (document.querySelector(".voice-status")?.textContent === "Hearing you") {
+      if (document.querySelector(".hands-free-status")?.textContent === "Hearing you") {
         this.#at = "said";
         show(this.after);
       } else if (!button("Stop speaking")) {
@@ -83,6 +84,7 @@
   // What the page does with what it heard, since the step began.
   let seen;
   const known = new WeakSet();
+  const holds = new Set();
   let begun;
   const begin = () => {
     begun = performance.now();
@@ -97,13 +99,15 @@
     over?.talks();
   });
   addEventListener("click", ({ target }) => {
-    if (target.closest?.(".voice-held button")?.textContent.trim() === "Send") seen.sends++;
+    const pressed = target.closest?.(".voice-held button");
+    if (pressed?.ariaDisabled === "false" && named(pressed).startsWith("Send “")) seen.sends++;
   }, true);
   // Whatever is on screen in one step is new only once.
   function look() {
-    for (const held of document.querySelectorAll(".voice-held > div")) {
-      if (known.has(held)) continue;
-      known.add(held);
+    for (const held of document.querySelectorAll("[data-words]")) {
+      // Shown again once the one after it is gone.
+      if (holds.has(held.dataset.words)) continue;
+      holds.add(held.dataset.words);
       seen.held.push(held.querySelector("p").textContent.replace(/ Not sent\..*$/, "").replace(/^“|”$/g, ""));
     }
     for (const asked of document.querySelectorAll(".voice-question h2")) {
@@ -147,8 +151,8 @@
   }
 
   // What one step left would take the next one's room, or be taken for its reply.
-  function tidy() {
-    for (const left of document.querySelectorAll(".voice-held button")) if (left.textContent.trim() === "Dismiss") left.click();
+  async function tidy() {
+    for (let left; (left = document.querySelector(".voice-held button[aria-label^=Dismiss]")); await pause(50)) left.click();
     const open = document.querySelector(".voice-question") ?? row;
     (button("Cancel", open) ?? button("Discard", open))?.click();
     button("Stop speaking")?.click();
@@ -160,7 +164,7 @@
     heard.textContent = "";
     panel.style.background = waiting;
     row.replaceChildren();
-    tidy();
+    await tidy();
     begin();
     if (rest.first) over = new Over(rest);
     if (!over) show(rest.tell, rest.show ?? rest.say?.[0]);
