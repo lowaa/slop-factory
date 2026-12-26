@@ -38,6 +38,7 @@ SLOP_VOICE_ACCURACY=/tmp/clips SLOP_VOICE_ACCURACY_MODEL=whisper-large-v3 go tes
 | conversation | an unfinished sentence, 1.5 s of thought and more talk, all through | that the thought ends no turn in at least 80% |
 | sentences | 396 requests to an assistant, of one sentence or more, and the 335 sentences, at five settings of `pause` | nothing: it shows how many become several prompts, and how many ends are noticed late |
 | interruptions | a voice over a reply, and a reply, a room and noise alone, at each sensitivity | nothing: it shows what gets through |
+| stop over a reply | "stop" said by 150 people over a reply, at four levels, and the echo of 72 replies, all through or in patches | that 80% at -30 dB or louder end the reply, and at most 2 echoes in any one row |
 | engines keep to themselves | one sentence, while it watches the engine | that the engine opens no network connection and writes no file |
 | scraps | 150 ms to a second cut from the middle of a sentence, and silence, hiss and taps | that at most 3 of 60 up to 300 ms are sent, "stop" aside, never a stock phrase, and nothing that isn't speech |
 | whole sentences | 200 sentences, as recorded and at -42 dB | that none that is one turn is held back |
@@ -288,6 +289,34 @@ how long it took from the start of the recording, for half of them. On 24 Decemb
 isn't the user's is, and only its loudness tells it apart. So what matters is how
 much of a reply a phone's echo cancellation leaves, which `e2e/phone.sh` shows.
 The levels here are averages over a recording, and its loudest words are louder.
+
+### "Stop" over a reply
+
+150 people said "stop" while a reply's echo went on at -50 dB, at normal
+sensitivity. On 25 December 2026, how many ended it by talking for long enough,
+as was needed before, and how many do now that a shorter sound is transcribed too:
+
+| loudness of the "stop" | before | now |
+| --- | --- | --- |
+| -20 dB | 126 | 144 |
+| -26 dB | 103 | 140 |
+| -30 dB | 77 | 140 |
+| -35 dB | 39 | 126 |
+
+Then nine replies in eight of Kokoro's voices, 339 s in all, with nobody talking.
+Three say "stop" or "top", and three "start", "step" or "status":
+
+| what is left of the echo | transcribed | taken for "stop" | long enough to end it anyway |
+| --- | --- | --- | --- |
+| all through, -48 dB | 2 | 0 | 0 |
+| all through, -42 dB | 265 | 0 | 15 |
+| in patches of 120 to 190 ms, -30 dB | 280 | 1 | 1 |
+| in patches of 120 to 190 ms, -26 dB | 322 | 2 | 2 |
+
+Whisper wrote "Stop" for about one scrap in seven, and was fairly sure of 35. The
+reply's own words ruled out all but three of those: two came from "The status is
+good. The stack is stable", and one from a reply with nothing like "stop" in it.
+Patches as loud as these are a guess at a poor phone, not a recording of one.
 
 ## How far to trust it
 

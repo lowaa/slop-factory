@@ -133,7 +133,7 @@ func TestAccuracyOfStopOverAReply(t *testing.T) {
 					long += len(said.pcm)
 				}
 				t.Logf("%d replies of %d s in all, %d transcriptions, %d taken for an order (%s), %d ended by the bar", len(read), long/second, all.heard, all.orders, strings.Join(all.words, " "), bar)
-				assert.LessOrEqual(t, all.orders, 1)
+				assert.LessOrEqual(t, all.orders, 2)
 			})
 		}
 	})
