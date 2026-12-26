@@ -661,7 +661,6 @@ export class VoiceDesk {
     const all = request.take();
     for (const [at, whole] of all.entries()) {
       const why = mayBeStop(whole.text, true) ? "stop" : strayIn(whole.doubts);
-      if (why === "stop") this.stopSpeaking();
       if (why) this.hold({ ...whole, request }, why, said.turn);
       else if (said.repeats && isYesOrNo(whole.text)) this.holdRepeat({ ...whole, request }, said.turn);
       else if (at === all.length - 1 && mayGoOn(whole.text)) this.waitForMore(request, whole);
@@ -692,6 +691,7 @@ export class VoiceDesk {
   // hold keeps words that nobody may have meant for the agent on screen.
   private hold(words: Utterance, why: HeldFor, turn?: string, level?: number) {
     if (words.chat.id !== this.visit?.id) return; // nobody is there to miss them
+    if (why === "stop") this.stopSpeaking();
     this.held.add({ ...words, why, level, turn });
     this.update({ held: this.held.all });
   }
@@ -723,11 +723,12 @@ export class VoiceDesk {
 
   // strayed is why a hands-free utterance isn't the user's to act on at all. One
   // that is only brief may still be the end of a request, or an order.
-  private strayed({ usual, sensitivity }: Call, doubts: Doubt[], level?: number): Stray | undefined {
+  private strayed({ usual, sensitivity }: Call, { text, doubts }: Utterance, level?: number): Stray | undefined {
     if (level !== undefined && usual.isDistant(level, sensitivity)) return "distant";
     const why = strayIn(doubts);
     if (level !== undefined && !why) usual.add(level);
-    return why === "made_up" ? why : undefined;
+    if (why === "made_up") return why;
+    return mayBeStop(text, false) ? "stop" : undefined;
   }
 
   // sayHeld says what was held back, which speak holds back again as long as
@@ -1313,16 +1314,13 @@ export class VoiceDesk {
       const handsFree = call.mode === "hands_free";
       // An open microphone takes a cough for speech now and then.
       if (handsFree && !words) return;
-      const stray = handsFree ? this.strayed(call, doubts, levelDb) ?? strayIn(doubts) : undefined;
+      const stray = handsFree ? this.strayed(call, prompt, levelDb) ?? strayIn(doubts) : undefined;
       if (stray) this.update({ notice: notAnAnswer[stray] });
       else this.answered(said.answers, { text: words, doubts });
       return;
     }
-    const stray = call.mode === "hands_free" && words
-      ? this.strayed(call, doubts, levelDb) ?? (mayBeStop(words, false) ? "stop" : undefined)
-      : undefined;
+    const stray = call.mode === "hands_free" && words ? this.strayed(call, prompt, levelDb) : undefined;
     if (stray) {
-      if (stray === "stop") this.stopSpeaking();
       this.hold({ ...prompt, request: said.request }, stray, said.turn, levelDb);
       this.wentOn(said);
       return;
