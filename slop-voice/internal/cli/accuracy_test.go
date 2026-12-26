@@ -344,6 +344,13 @@ func (f *follower) Transcribed(_ int64, s *provider.Transcription, sound *listen
 // listen has the whole pipeline hear pcm as a hands-free microphone.
 func (r *real) listen(t *testing.T, pcm []int16, bar *listening.Bar) *follower {
 	t.Helper()
+	return r.listenOver(t, pcm, bar, nil)
+}
+
+// listenOver has it know an order too, which it waits for as it does when the
+// microphone is no faster than life.
+func (r *real) listenOver(t *testing.T, pcm []int16, bar *listening.Bar, isOrder func(*provider.Transcription) bool) *follower {
+	t.Helper()
 	const step = second / 50
 	f := &follower{heard: make(chan int64, 1), settled: make(chan struct{}, 1)}
 	s := session.New(&session.Options{Logger: r.log})
@@ -351,7 +358,7 @@ func (r *real) listen(t *testing.T, pcm []int16, bar *listening.Bar) *follower {
 	l := listening.New(&listening.Options{
 		Source: r.set, Session: s, Logger: r.log, Mode: listening.HandsFree,
 		Format: content.Format{SampleRate: second}, Backlog: time.Second, Events: f,
-		Bar: func() *listening.Bar { return bar },
+		Bar: func() *listening.Bar { return bar }, IsOrder: isOrder,
 	})
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
@@ -360,6 +367,9 @@ func (r *real) listen(t *testing.T, pcm []int16, bar *listening.Bar) *follower {
 		f.now += int64(len(chunk))
 		require.NoError(t, l.Hear(encode(chunk)))
 		<-f.heard
+		for isOrder != nil && !l.Idle() {
+			<-f.settled
+		}
 	}
 	for !l.Idle() {
 		<-f.settled

@@ -44,6 +44,7 @@ type playback struct {
 	told         bool      // the client has said when it was heard
 	sent, played int64
 	complete     bool // all of it has been sent
+	says         content.Text
 }
 
 // playbacks says what is asked for, one at a time and in order.
@@ -54,6 +55,8 @@ type playbacks struct {
 	live  map[string]*playback // until heard to the end
 	queue []*playback          // those of live yet to be said
 	heard time.Time            // when the client last told of speech it had played or stopped
+	was   content.Text         // what the last to end said
+	wasAt time.Time            // and when it ended
 	added chan struct{}
 	// moved is told when there is less speech unheard.
 	moved chan struct{}
@@ -79,6 +82,27 @@ func (ps *playbacks) audible() bool {
 		}
 	}
 	return !ps.heard.IsZero() && time.Since(ps.heard) < echo
+}
+
+// justSaid is how long a word of a reply may take to be written down once the
+// reply is over.
+const justSaid = 3 * time.Second
+
+// aloud is what the microphone may have heard of speech that was sent, a moment
+// ago included: it takes time to write a sound down.
+func (ps *playbacks) aloud() []content.Text {
+	ps.mu.Lock()
+	defer ps.mu.Unlock()
+	var all []content.Text
+	if time.Since(ps.wasAt) < justSaid {
+		all = append(all, ps.was)
+	}
+	for _, p := range ps.live {
+		if p.sent > 0 {
+			all = append(all, p.says)
+		}
+	}
+	return all
 }
 
 func (ps *playbacks) get(id string) *playback {
@@ -141,6 +165,9 @@ func (ps *playbacks) remove(p *playback) bool {
 	ps.mu.Lock()
 	was := ps.live[p.id] == p
 	if was {
+		if p.sent > 0 {
+			ps.was, ps.wasAt = p.says, time.Now()
+		}
 		delete(ps.live, p.id)
 		ps.queue = slices.DeleteFunc(ps.queue, func(q *playback) bool { return q == p })
 	}
@@ -253,6 +280,9 @@ func (ps *playbacks) say(p *playback) error {
 	if speech.Class == speakable.None {
 		return nil
 	}
+	ps.mu.Lock()
+	p.says = speech.Text
+	ps.mu.Unlock()
 	began := ps.synthesising(p)
 	reply, err := ps.c.session.Speak(set, &session.Choice{Profile: p.asked.GetProfile(), Consents: p.asked.GetConsents()}, &provider.Speech{
 		Text: speech.Text, Voice: p.asked.GetVoice(), Rate: p.asked.GetRate(), Pronunciations: p.asked.GetPronunciations(),

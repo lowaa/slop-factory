@@ -629,6 +629,44 @@ turn_detection: {a: {adapter: e, model: m}}`)
 			}
 		})
 	}
+	// A tenth of a second is too short for the bar, and just right for "stop".
+	for name, c := range map[string]struct {
+		reply, heard string
+		want         bool
+	}{
+		"ends with a stop too short to be noticed": {"The build is green.", "Stop.", true},
+		"goes on after its own stop":               {"First I'll stop the server.", "Stop.", false},
+		"goes on after its own word heard as stop": {"It's at the top.", "Stop.", false},
+		"ends with more than its own words":        {"First I'll stop the server.", "Stop talking.", true},
+		"goes on after a scrap that is no order":   {"The build is green.", "Yes.", false},
+	} {
+		bubble(t, name, func(t *testing.T, k *talk) {
+			k.engine.transcribe = func(context.Context, *content.Buffer) (content.Text, error) { return content.NewText(c.heard), nil }
+			begin(k)
+			hear := func() (words []string) {
+				k.send(microphone(voice))
+				k.send(microphone(0))
+				k.send(microphone(0))
+				for _, m := range k.waiting() {
+					if w := m.GetTranscript(); w != nil {
+						words = append(words, w.GetText())
+					}
+				}
+				return words
+			}
+			k.send(speak("a", c.reply))
+			var want []string
+			if c.want {
+				want = []string{c.heard}
+			}
+			assert.Equal(t, want, hear())
+			// It has been played, but what the microphone had of it comes later.
+			k.send(played("a", outputRate))
+			assert.Equal(t, want, hear())
+			assert.NotContains(t, k.logs.String(), c.reply)
+			assert.NotContains(t, k.logs.String(), c.heard)
+		})
+	}
 	bubble(t, "is held to more only while there is something to hear, and just after", func(t *testing.T, k *talk) {
 		begin(k)
 		assert.Equal(t, 1, noticed(k, murmur))

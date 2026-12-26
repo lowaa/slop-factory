@@ -164,10 +164,11 @@ func newEngine(name string) *engine {
 
 func (e *engine) set(t *testing.T, yaml string) *provider.Set {
 	t.Helper()
-	r := provider.Registry{"e": {
-		Info: config.AdapterInfo{Kinds: config.Kinds(), Local: true},
-		New:  func(context.Context, *config.Profile) (provider.Provider, error) { return e, nil },
-	}}
+	build := func(context.Context, *config.Profile) (provider.Provider, error) { return e, nil }
+	r := provider.Registry{
+		"e":   {Info: config.AdapterInfo{Kinds: config.Kinds(), Local: true}, New: build},
+		"far": {Info: config.AdapterInfo{Kinds: config.Kinds()}, New: build},
+	}
 	c, err := config.Parse([]byte(yaml), &config.Source{Adapters: r.Infos()})
 	require.NoError(t, err)
 	set, err := (&provider.Builder{Registry: r}).Build(t.Context(), c, nil)
@@ -251,7 +252,8 @@ func listen(t *testing.T, mode listening.Mode, yaml string, f func(t *testing.T,
 		s := session.New(&session.Options{Logger: log})
 		d.Listener = listening.New(&listening.Options{
 			Source: d.source, Session: s, Logger: log, Mode: mode, Format: content.Format{SampleRate: rate}, Backlog: 2 * time.Second, Events: d, Clock: d.clock,
-			Bar: func() *listening.Bar { return d.bar },
+			Bar:     func() *listening.Bar { return d.bar },
+			IsOrder: func(said *provider.Transcription) bool { return strings.Contains(said.Text.Reveal(), "s") },
 		})
 		// A session's microphone runs at 16 kHz, and limits are in time: here
 		// an utterance may be 80 minutes long.
@@ -520,7 +522,7 @@ func TestABar(t *testing.T) {
 		d.say("bb")
 		assert.Equal(t, []string{"started 1"}, d.told())
 		d.say("___")
-		assert.Equal(t, []string{"ended 1 at 1300", "said 1: aa_____bbbbb__"}, d.told())
+		assert.Equal(t, []string{"ended 1 at 1300", "said 1: aaa_____bbbbb__"}, d.told())
 	})
 	run("puts up with a dip in the middle, and keeps the start", func(t *testing.T, d *desk) {
 		d.bar = &listening.Bar{MinSpeech: 400 * time.Millisecond, Level: -60}
@@ -561,6 +563,101 @@ func TestABar(t *testing.T) {
 		require.NoError(t, d.Hear(bytes.Repeat([]byte{'a'}, 60*2)))
 		d.say("___qqqq")
 		assert.Empty(t, d.told())
+	})
+}
+
+// An "s" is the order here.
+func TestAnOrderTooShortForTheBar(t *testing.T) {
+	t.Parallel()
+	bar := &listening.Bar{MinSpeech: 400 * time.Millisecond, Level: -40, Order: 90 * time.Millisecond}
+	const faint = "\x01"
+	run := func(name, yaml string, f func(t *testing.T, d *desk)) {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			listen(t, listening.HandsFree, yaml, func(t *testing.T, d *desk) { d.bar = bar; f(t, d) })
+		})
+	}
+	run("is heard once it is over", everything, func(t *testing.T, d *desk) {
+		d.say("____ss")
+		assert.Empty(t, d.told())
+		d.say("__")
+		assert.Equal(t, []string{"started 1", "ended 1 at 600", "said 1: ____ss_"}, d.told())
+		assert.Equal(t, 200*time.Millisecond, d.sounds[0].Speech.Round(100*time.Millisecond))
+		d.say("___aaaaa___")
+		assert.Contains(t, d.told(), "started 2", "and the next is heard as ever")
+	})
+	run("is nobody's business if it is anything else", everything, func(t *testing.T, d *desk) {
+		d.say("aa___bb___")
+		assert.Empty(t, d.told())
+		assert.Contains(t, d.logs.String(), `why="no order"`)
+	})
+	run("isn't looked for in what is too quiet, too short or too long", everything, func(t *testing.T, d *desk) {
+		var asked atomic.Int32
+		d.engine.transcribe = func(context.Context, *provider.Recording) (*provider.Transcription, error) {
+			asked.Add(1)
+			return &provider.Transcription{Text: content.NewText("s")}, nil
+		}
+		d.say(strings.Repeat(faint, 2) + "___")
+		assert.Contains(t, d.logs.String(), `why="too quiet"`)
+		require.NoError(t, d.Hear(bytes.Repeat([]byte{'s'}, 40*2)))
+		d.say("___")
+		d.bar = &listening.Bar{Closed: true, Level: -40, MinSpeech: bar.MinSpeech, Order: bar.Order}
+		d.say("ss___")
+		d.bar = &listening.Bar{MinSpeech: bar.MinSpeech, Level: -40}
+		d.say("ss___")
+		assert.Empty(t, d.told())
+		assert.Zero(t, asked.Load())
+	})
+	run("is dropped when somebody goes on", everything, func(t *testing.T, d *desk) {
+		dropped := make(chan struct{})
+		d.engine.transcribe = func(ctx context.Context, r *provider.Recording) (*provider.Transcription, error) {
+			if r.Audio.Len() < 2*900 {
+				<-ctx.Done()
+				close(dropped)
+				return nil, ctx.Err()
+			}
+			return &provider.Transcription{Text: content.NewText("all of it")}, nil
+		}
+		d.say("ss__")
+		d.say("aaaaaa")
+		<-dropped
+		d.say("___")
+		assert.Equal(t, []string{"started 1", "ended 1 at 1000", "said 1: all of it"}, d.told())
+	})
+	run("is dropped with the microphone", everything, func(t *testing.T, d *desk) {
+		dropped := make(chan struct{})
+		d.engine.transcribe = func(ctx context.Context, _ *provider.Recording) (*provider.Transcription, error) {
+			<-ctx.Done()
+			close(dropped)
+			return nil, ctx.Err()
+		}
+		d.say("ss__")
+		require.NoError(t, d.Discard())
+		<-dropped
+		assert.Equal(t, []string{"discarded 0"}, d.told())
+	})
+	run("is looked for a few times at once, and then now and then", everything, func(t *testing.T, d *desk) {
+		var asked atomic.Int32
+		d.engine.transcribe = func(context.Context, *provider.Recording) (*provider.Transcription, error) {
+			asked.Add(1)
+			return &provider.Transcription{Text: content.NewText("a")}, nil
+		}
+		d.say(strings.Repeat("aa__", 50)) // 20 s
+		synctest.Wait()
+		assert.InDelta(t, 4+20/2, asked.Load(), 1)
+		assert.Contains(t, d.logs.String(), `why="too many"`)
+	})
+	run("never leaves this machine", strings.Replace("local_only: false\n"+everything, "transcription: {a: {adapter: e, model: m}}", "transcription: {a: {adapter: far, model: m, endpoint: \"https://api.example/v1\", sends_off_host: true}}", 1), func(t *testing.T, d *desk) {
+		var asked atomic.Int32
+		d.engine.transcribe = func(context.Context, *provider.Recording) (*provider.Transcription, error) {
+			asked.Add(1)
+			return &provider.Transcription{Text: content.NewText("s")}, nil
+		}
+		require.NoError(t, d.Choose(&session.Choice{Consents: []string{"transcription>api.example"}}))
+		d.say("ss__")
+		assert.Empty(t, d.told())
+		assert.Zero(t, asked.Load())
+		assert.Contains(t, d.logs.String(), `why="not local"`)
 	})
 }
 

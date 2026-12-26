@@ -331,6 +331,21 @@ the reply is speech too, only quieter. The page sets how much more:
 | `normal`, the default | -39 dB | 200 ms |
 | `high` | -48 dB | 150 ms |
 
+"Stop" is over sooner than that. So speech as loud but shorter, from 90 ms, is
+transcribed too, with nobody told, and is taken for the user only if all of it is
+an order to be silent: "stop", "cancel", "quiet", "be quiet", "silence", "shush",
+or "stop talking" and the like. If the reply has those words in it, or one that
+sounds like them, such as "stopped" or "top", it is taken for the reply's own echo
+and the reply goes on: then "stop talking", or a tap, ends it. At most four are
+transcribed at once and then one every two seconds, and one is dropped as soon as
+somebody talks for longer. A profile that sends voice off this machine is never
+used for it. The log has numbers alone:
+
+- `a short order was heard over a reply speech=128ms level_db=-31 after=210ms`:
+  `after` is from the end of the word
+- `a short sound over a reply was left alone speech=96ms level_db=-44 why="too quiet"`,
+  or `no order`, `too many`, `dropped`, `not local` or `failed`
+
 The log says how long each interruption took, from hearing the user to silence:
 `a reply was talked over silent_after=44ms`. That has one more trip over the
 network in it than the silence took. The aim is under 200 ms. A Bluetooth

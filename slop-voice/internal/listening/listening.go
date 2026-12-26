@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"math"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -111,6 +112,9 @@ type Options struct {
 	// Bar is asked, hands-free alone, as long as nobody is speaking. Nil
 	// leaves it to the profile, as does an answer of nil.
 	Bar func() *Bar
+	// IsOrder tells what is heard although it was too short for the bar. Nil
+	// is for nothing.
+	IsOrder func(*provider.Transcription) bool
 }
 
 // Listener is one microphone. Run does the listening; the rest only leaves
@@ -131,6 +135,8 @@ type Listener struct {
 	ear      *ear
 	recent   *recent
 	speech   *speech
+	aside    *speech // too short for the bar, being transcribed
+	asides   allowance
 	pieces   []*speech // of the dictation in progress, being transcribed
 	number   int64
 	received int64
@@ -170,6 +176,9 @@ type speech struct {
 	audio   *session.Utterance
 	sound   *Sound
 	settled bool // it has been told how it ended
+	// An aside's last speech.
+	last   int64
+	lastAt time.Time
 }
 
 // settle is for whoever is about to tell it, and false if that has been done.
@@ -338,7 +347,7 @@ func (l *Listener) listen(ctx context.Context, pcm []byte) {
 	case err != nil:
 		l.goDeaf(err)
 	case heard && l.Mode != PushToTalk:
-		l.step(ctx)
+		l.step(ctx, bar)
 	}
 }
 
@@ -355,17 +364,19 @@ func (l *Listener) keep(pcm []byte, bar *Bar) {
 	began := l.ear.hearing.MinSpeech
 	if bar != nil {
 		// Twice, as it takes longer with dips in it.
-		began = max(began, 2*bar.MinSpeech)
+		began = max(began, 2*bar.MinSpeech) + apart
 	}
 	l.recent.add(pcm, l.bytes(lead+began))
 }
 
 // step follows an open microphone by one frame.
-func (l *Listener) step(ctx context.Context) {
+func (l *Listener) step(ctx context.Context, bar *Bar) {
 	e := l.ear
 	if l.speech == nil {
 		if e.speaking {
 			l.begin()
+		} else {
+			l.overhear(ctx, bar)
 		}
 		return
 	}
@@ -408,8 +419,89 @@ func (l *Listener) finished(ctx context.Context) (done bool, err error) {
 	return done, err
 }
 
+// overhear looks at what was too little to talk over a reply, and has it
+// transcribed if it may be an order. Most of it is the reply's own echo, so
+// nobody is told of it unless it is one.
+func (l *Listener) overhear(ctx context.Context, bar *Bar) {
+	near, faint := l.ear.near.take(), l.ear.faint.take()
+	if bar == nil || l.IsOrder == nil {
+		return
+	}
+	if bar.orderly(faint) {
+		l.noOrder(faint, "too quiet")
+	}
+	if !bar.orderly(near) {
+		return
+	}
+	if l.aside != nil || !l.asides.take(l.received, l.Format) {
+		l.noOrder(near, "too many")
+		return
+	}
+	audio, err := l.Session.Listen(l.ear.set, l.choice)
+	if err != nil {
+		l.noOrder(near, "failed")
+		return
+	}
+	// Nobody may have said it to us, so it never leaves this machine.
+	if !audio.Local() {
+		audio.Discard()
+		l.noOrder(near, "not local")
+		return
+	}
+	l.recent.copy(func(pcm []byte) { err = audio.Write(pcm) })
+	if err != nil {
+		audio.Discard()
+		l.noOrder(near, "failed")
+		return
+	}
+	audio.Expect(orders)
+	quiet := samples(apart, l.Format)
+	l.aside = &speech{audio: audio, sound: near, last: l.received - int64(quiet), lastAt: l.arrived.Add(-apart)}
+	l.transcribe(ctx, l.aside)
+}
+
+// noOrder logs what came of it, without its words: all there is to go by when
+// somebody asks why a reply went on.
+func (l *Listener) noOrder(s *Sound, why string) {
+	l.Logger.Info("a short sound over a reply was left alone", "speech", s.Speech, "level_db", math.Round(s.Level), "why", why)
+}
+
+// overheard is what an aside came to.
+func (l *Listener) overheard(c *command) {
+	s := c.speech
+	if s != l.aside {
+		return // dropped meanwhile
+	}
+	l.aside = nil
+	switch {
+	case c.err != nil:
+		l.noOrder(s.sound, "failed")
+	case !l.IsOrder(c.said):
+		l.noOrder(s.sound, "no order")
+	default:
+		l.Logger.Info("a short order was heard over a reply", "speech", s.sound.Speech, "level_db", math.Round(s.sound.Level), "after", l.Clock.Now().Sub(s.lastAt))
+		l.number++
+		l.Events.SpeechStarted(l.number)
+		l.Events.TurnEnded(l.number, s.last, l.Clock.Now().Sub(s.lastAt))
+		l.Events.Transcribed(l.number, c.said, s.sound)
+		l.recent.clear()
+		l.ear.rest()
+	}
+}
+
+// dropAside is for when it no longer matters.
+func (l *Listener) dropAside() {
+	if l.aside == nil {
+		return
+	}
+	l.aside.audio.Discard()
+	l.noOrder(l.aside.sound, "dropped")
+	l.aside = nil
+}
+
 // begin starts an utterance with what led up to it.
 func (l *Listener) begin() {
+	l.dropAside()
 	l.number++
 	l.speech = &speech{number: l.number}
 	l.Events.SpeechStarted(l.number)
@@ -537,6 +629,11 @@ func (l *Listener) finish(ctx context.Context) {
 	if l.Mode != Dictation && s.sound != nil && s.sound.Speech <= orderly {
 		s.audio.Expect(orders)
 	}
+	l.transcribe(ctx, s)
+	l.forget()
+}
+
+func (l *Listener) transcribe(ctx context.Context, s *speech) {
 	l.pending.Add(1)
 	l.work.Go(func() {
 		said, err := s.audio.Transcribe(ctx)
@@ -544,12 +641,13 @@ func (l *Listener) finish(ctx context.Context) {
 		defer l.mu.Unlock()
 		l.enqueue(&command{action: transcribed, speech: s, said: said, err: err})
 	})
-	l.forget()
 }
 
 func (l *Listener) transcribed(c *command) {
 	defer l.pending.Add(-1)
 	switch {
+	case c.speech.number == 0:
+		l.overheard(c)
 	case !c.speech.settle(): // discarded meanwhile
 	case c.err != nil:
 		l.Events.Failed(c.speech.number, c.err)
@@ -579,6 +677,7 @@ func (l *Listener) discard() {
 // off lets go of the microphone's state, for a fresh start.
 func (l *Listener) off() {
 	l.speech = nil
+	l.dropAside()
 	l.last = -1
 	l.recent.clear()
 	l.closeEar()
@@ -590,6 +689,32 @@ func (l *Listener) bytes(d time.Duration) int {
 
 func (l *Listener) length(s *speech) time.Duration {
 	return lasting(s.audio.Audio().Len()/content.BytesPerSample, l.Format)
+}
+
+func samples(d time.Duration, f content.Format) int {
+	return int(d * time.Duration(f.SampleRate) / time.Second)
+}
+
+// allowance bounds the asides, as a reply's echo can have a word in it every
+// second: a few at once, and then one every so often.
+type allowance struct {
+	used float64
+	at   int64
+}
+
+const (
+	asidesAtOnce = 4
+	asideEvery   = 2 * time.Second
+)
+
+func (a *allowance) take(now int64, f content.Format) bool {
+	a.used = max(0, a.used-float64(now-a.at)/float64(samples(asideEvery, f)))
+	a.at = now
+	if a.used > asidesAtOnce-1 {
+		return false
+	}
+	a.used++
+	return true
 }
 
 func lasting(samples int, f content.Format) time.Duration {

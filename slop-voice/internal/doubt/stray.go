@@ -62,6 +62,38 @@ func Stray(said *provider.Transcription, speech time.Duration, alone bool) Reaso
 	return 0
 }
 
+// silences are the whole utterances that the Voice page takes for "stop reading
+// aloud": spoken_order.ts has them too.
+var silences = set("stop cancel quiet silence shush")
+
+// IsSilence reports whether said is only that.
+func IsSilence(said *provider.Transcription) bool {
+	words := slices.DeleteFunc(plainWords(said.Text), func(w string) bool { return w == "please" })
+	switch len(words) {
+	case 1:
+		return silences[words[0]]
+	case 2:
+		return slices.Contains([]string{"be quiet", "stop it", "stop talking", "stop speaking", "stop reading"}, strings.Join(words, " "))
+	}
+	return false
+}
+
+// Echoes reports whether all of said may be from what is being read aloud. A
+// word's start is easily lost, and "stopped" and "top" are also heard as "stop".
+func Echoes(said *provider.Transcription, aloud content.Text) bool {
+	read := plainWords(aloud)
+	for _, heard := range plainWords(said.Text) {
+		part := heard
+		if len(heard) > 3 {
+			part = heard[1:]
+		}
+		if !slices.ContainsFunc(read, func(w string) bool { return strings.Contains(w, part) }) {
+			return false
+		}
+	}
+	return true
+}
+
 // hinted reports whether words are all from the vocabulary, in any order: that
 // is how an engine repeats its hints. It also takes them for a site's name.
 func hinted(words map[string]bool, vocabulary []content.Text) bool {

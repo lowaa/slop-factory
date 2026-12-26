@@ -66,3 +66,26 @@ func TestAGuessedAnswerIsStray(t *testing.T) {
 	guessed.Words = nil
 	assert.Zero(t, doubt.Stray(guessed, time.Second, true))
 }
+
+func TestAnOrderToBeSilent(t *testing.T) {
+	t.Parallel()
+	said := func(text string) *provider.Transcription { return &provider.Transcription{Text: content.NewText(text)} }
+	for _, text := range []string{"Stop.", "stop!", "Please stop.", "Cancel.", "Be quiet.", "Stop talking.", "Shush"} {
+		assert.True(t, doubt.IsSilence(said(text)), text)
+	}
+	for _, text := range []string{"", "Please.", "Start.", "Stop the build.", "Cancel the turn.", "Stop, stop.", "Quiet be."} {
+		assert.False(t, doubt.IsSilence(said(text)), text)
+	}
+	for aloud, want := range map[string]struct{ stop, stopIt, quiet bool }{
+		"I'll stop the server.":              {stop: true},
+		"I'll stop the server and check it.": {stop: true, stopIt: true},
+		"It stopped by itself.":              {stop: true, stopIt: true},
+		"On top of that, it's quiet.":        {stop: true, stopIt: true, quiet: true},
+		"The build is green.":                {},
+		"":                                   {},
+	} {
+		assert.Equal(t, want.stop, doubt.Echoes(said("Stop."), content.NewText(aloud)), aloud)
+		assert.Equal(t, want.stopIt, doubt.Echoes(said("Stop it."), content.NewText(aloud)), aloud)
+		assert.Equal(t, want.quiet, doubt.Echoes(said("Quiet!"), content.NewText(aloud)), aloud)
+	}
+}

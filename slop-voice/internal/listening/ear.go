@@ -39,6 +39,39 @@ type ear struct {
 	// power is their energy.
 	voiced int
 	power  float64
+	// Under a bar: speech that is loud enough for it, and speech that isn't.
+	near, faint burst
+}
+
+// apart is the pause that sets a word apart from what is around it.
+const apart = 120 * time.Millisecond
+
+// burst is a word or so of speech, up to a pause.
+type burst struct {
+	voiced, quiet int
+	power         float64
+	done          *Sound // the last to have ended, until it is taken
+}
+
+func (b *burst) frame(speech bool, energy float64, size int, f content.Format) {
+	if speech {
+		b.voiced += size
+		b.power += energy
+		b.quiet = 0
+		return
+	}
+	if b.voiced == 0 {
+		return
+	}
+	if b.quiet += size; lasting(b.quiet, f) >= apart {
+		*b = burst{done: &Sound{Speech: lasting(b.voiced, f), Level: level(b.power, b.voiced)}}
+	}
+}
+
+func (b *burst) take() *Sound {
+	s := b.done
+	b.done = nil
+	return s
 }
 
 // Sound is how an utterance sounded, whatever was said.
@@ -71,6 +104,14 @@ type Bar struct {
 	MinSpeech time.Duration
 	// Level is how loud it must be, in dB below the loudest there is.
 	Level float64
+	// Order is how much speech a word like "stop" has at least. What has that
+	// but not MinSpeech is heard only if it is an order. 0 is for none.
+	Order time.Duration
+}
+
+// orderly reports whether s may be an order that is too short for the bar.
+func (b *Bar) orderly(s *Sound) bool {
+	return s != nil && !b.Closed && b.Order > 0 && s.Speech >= b.Order && s.Speech <= 2*b.MinSpeech
 }
 
 // refresh has an open microphone use the current providers. Between
@@ -158,10 +199,15 @@ func (e *ear) frame(likely float64, size int, bar *Bar) {
 		// A low threshold would leave nothing that counts as quiet.
 		needed = max(needed-quieter, needed/2)
 	} else if bar != nil {
+		loud := level(e.energy, size) >= bar.Level
+		e.near.frame(likely >= needed && loud, e.energy, size, e.format)
+		e.faint.frame(likely >= needed && !loud, e.energy, size, e.format)
 		needed, lasts = max(needed, bar.Threshold), max(lasts, bar.MinSpeech)
-		if bar.Closed || level(e.energy, size) < bar.Level {
+		if bar.Closed || !loud {
 			likely = 0
 		}
+	} else {
+		e.near, e.faint = burst{}, burst{}
 	}
 	if likely < needed {
 		if bar == nil || e.speaking {
@@ -197,6 +243,7 @@ func (e *ear) due(quiet time.Duration) bool {
 func (e *ear) rest() {
 	e.speaking, e.loud, e.quiet, e.asked = false, 0, 0, 0
 	e.voiced, e.power = 0, 0
+	e.near, e.faint = burst{}, burst{}
 }
 
 func (e *ear) closeStream() {
@@ -237,6 +284,9 @@ func (r *recent) add(pcm []byte, limit int) {
 	}
 	r.pcm = append(r.pcm, pcm...)
 }
+
+// copy gives the audio to f and keeps it.
+func (r *recent) copy(f func(pcm []byte)) { f(r.pcm) }
 
 // take gives the audio to f and clears it.
 func (r *recent) take(f func(pcm []byte)) {
