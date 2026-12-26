@@ -616,7 +616,8 @@ export class VoiceDesk {
       return;
     }
     this.request ??= new SpokenRequest(said.chat);
-    call.hearing = { ...said, repeats: this.repeats.possible(this.state.snapshot().messages), request: this.request, utterance };
+    const repeats = this.repeats.possible(this.state.snapshot().messages, this.outbox.sending);
+    call.hearing = { ...said, repeats, request: this.request, utterance };
     this.update({ hands: { ...this.state.snapshot().hands!, hearing: true }, notice: undefined, announcement: undefined });
     this.goOn(call, call.hearing, this.request);
   }
@@ -741,6 +742,7 @@ export class VoiceDesk {
       this.times.silent(message);
       return;
     }
+    this.repeats.replied(message, this.state.snapshot().messages);
     const earlier = request?.prompts.slice() ?? [];
     request?.prompts.push(message);
     // The turn it joined may have ended before this was known.

@@ -235,6 +235,13 @@ async function answers(answer: string) {
   await b.utters(answer);
 }
 
+// The next prompt sent is answered with its message's ID only when told to.
+function answersLate() {
+  let done: (sent: { message: string }) => void;
+  b.chat.answers = [() => new Promise(resolve => { done = resolve; })];
+  return (message: string) => done({ message });
+}
+
 describe("a “yes” or “no” said again after the answer", () => {
   let now: number;
   beforeEach(() => {
@@ -314,6 +321,35 @@ describe("a “yes” or “no” said again after the answer", () => {
     await b.utters("Yes.");
     expect(texts()).toEqual(["Merge ticket 234."]);
     expect(held()).toEqual(["repeated: Yes."]);
+  });
+
+  it("is held back before the page is told of that reply", async () => {
+    asks("Shall I merge it?");
+    await answers("Yes.");
+    await b.utters("Yes.");
+    expect(texts()).toEqual(["Merge ticket 234."]);
+    expect(held()).toEqual(["repeated: Yes."]);
+  });
+
+  it("is held back while that reply is on its way", async () => {
+    asks("Shall I merge it?");
+    const arrive = answersLate();
+    await answers("Yes.");
+    await b.utters("Yes.");
+    arrive("10");
+    await b.settle();
+    expect(texts()).toEqual(["Merge ticket 234."]);
+    expect(held()).toEqual(["repeated: Yes."]);
+  });
+
+  it("is for the agent if it asked something new before the reply was known to have arrived", async () => {
+    const arrive = answersLate();
+    await answers("Yes.");
+    b.chat.update({}, [said("10", "Merge ticket 234."), reply("11", "10", "Squash it?")]);
+    arrive("10");
+    await b.settle();
+    await b.utters("Yes.");
+    expect(texts()).toEqual(["Merge ticket 234.", "Yes."]);
   });
 
   it("is held back if the agent only gave a link", async () => {
