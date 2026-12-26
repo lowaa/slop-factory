@@ -456,7 +456,7 @@ func (l *Listener) overhear(ctx context.Context, bar *Bar) {
 	if near != nil {
 		over.Still = l.still(l.ear.near.lasted)
 	}
-	if near != nil || bar.orderly(unlike) {
+	if near != nil || (unlike != nil && unlike.Speech >= bar.Order) {
 		old := l.received - int64(samples(stillness, l.Format))
 		l.noises = slices.DeleteFunc(l.noises, func(at int64) bool { return at < old })
 		l.noises = append(l.noises, l.received-int64(samples(apart, l.Format)))

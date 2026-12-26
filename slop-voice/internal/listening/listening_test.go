@@ -666,7 +666,7 @@ func TestAnOrderTooShortForTheBar(t *testing.T) {
 		}
 		assert.False(t, still(second+second), "it has only begun")
 		assert.True(t, still(second+second+second+"_"))
-		for name, sound := range map[string]string{"speech": "aa___", "too short": "a___", "not speech": "qq___"} {
+		for name, sound := range map[string]string{"speech": "aa___", "too short": "a___", "not speech": "qq___", "a long noise": "qqqqqqqqqqqq___"} {
 			assert.False(t, still(second+second+sound+second+second), name)
 			assert.True(t, still(sound+second+second+second+"_"), name)
 		}
