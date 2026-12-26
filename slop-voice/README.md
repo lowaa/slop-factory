@@ -341,10 +341,10 @@ has those words in it, or one that sounds like them, such as "stopped", "top",
 "start" or "step", it is taken for the reply's own echo
 and the reply goes on, unless it was -20 dB or louder, 0.6 sure, and the reply had
 gone on for 3 s with no speech and no noise of 90 ms or more over it above the
-sensitivity's level:
-then it was somebody at the microphone. Otherwise "stop talking", or a tap, ends it. At most four are
-transcribed at once and then one every two seconds, and one is dropped as soon as
-somebody talks for longer. A profile that sends voice off this machine is never
+sensitivity's level: then it was somebody at the microphone. Otherwise "stop
+talking", or a tap, ends it. At most four are transcribed at once and then one every
+two seconds, and one is dropped as soon as somebody talks for longer.
+A profile that sends voice off this machine is never
 used for it. The log has numbers alone:
 
 - `a short order was heard over a reply speech=128ms level_db=-31 sure=0.87 clean=true still=true after=210ms`:

@@ -156,7 +156,7 @@ func TestAccuracyOfStopOverAReply(t *testing.T) {
 			{"all through at -48 dB", func(_ *rand.Rand, pcm []int16) []int16 { return at(-48, pcm) }, read, 0},
 			{"in patches at -30 dB", func(dice *rand.Rand, pcm []int16) []int16 { return patches(dice, at(-30, pcm)) }, read, 3},
 			{"in patches at -20 dB", func(dice *rand.Rand, pcm []int16) []int16 { return patches(dice, at(-20, pcm)) }, read, 3},
-			{"of long replies in patches at -20 dB", func(dice *rand.Rand, pcm []int16) []int16 { return patches(dice, at(-20, pcm)) }, long, 3},
+			{"of long replies in patches at -20 dB", func(dice *rand.Rand, pcm []int16) []int16 { return patches(dice, at(-20, pcm)) }, long, 0},
 			{"in patches at -26 dB", func(dice *rand.Rand, pcm []int16) []int16 { return patches(dice, at(-26, pcm)) }, read, 3},
 		} {
 			t.Run("echo "+echo.name, func(t *testing.T) {
