@@ -672,6 +672,18 @@ turn_detection: {a: {adapter: e, model: m}}`)
 			assert.NotContains(t, k.logs.String(), c.heard)
 		})
 	}
+	bubble(t, "goes on after its own first word, however loud", func(t *testing.T, k *talk) {
+		k.engine.transcribe = func(context.Context, *content.Buffer) (content.Text, error) { return content.NewText("Stop."), nil }
+		begin(k)
+		k.send(speak("a", "Stop the server first."))
+		k.send(microphone(voice))
+		k.send(microphone(0))
+		k.send(microphone(0))
+		for _, m := range k.waiting() {
+			assert.Nil(t, m.GetSpeechStarted())
+		}
+		assert.Contains(t, k.logs.String(), `why="in the reply"`)
+	})
 	bubble(t, "ends with a stop as loud as a person's though it says stop too, unless another sound came before", func(t *testing.T, k *talk) {
 		k.engine.transcribe = func(context.Context, *content.Buffer) (content.Text, error) { return content.NewText("Stop."), nil }
 		begin(k)
@@ -681,6 +693,9 @@ turn_detection: {a: {adapter: e, model: m}}`)
 			k.send(microphone(0))
 			k.send(microphone(0))
 			return slices.ContainsFunc(k.waiting(), func(m *pb.ConverseResponse) bool { return m.GetSpeechStarted() != nil })
+		}
+		for range 32 {
+			k.send(microphone(0))
 		}
 		assert.True(t, started())
 		assert.False(t, started(), "it may be an echo")

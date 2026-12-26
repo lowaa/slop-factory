@@ -326,10 +326,10 @@ func (c *conversation) bar() *listening.Bar {
 
 // orders tells the user's order to be silent from a word of what is read aloud
 // now, however long it takes to write down.
-func (c *conversation) orders(s *listening.Sound, clean bool) func(*provider.Transcription) *listening.Verdict {
+func (c *conversation) orders(o *listening.Overheard) func(*provider.Transcription) *listening.Verdict {
 	aloud := c.playbacks.aloud()
 	return func(said *provider.Transcription) *listening.Verdict {
-		why, sure := doubt.NotSilence(said, aloud, s.Level, clean)
+		why, sure := doubt.NotSilence(said, aloud, &doubt.Over{Level: o.Level, Clean: o.Clean, Still: o.Still})
 		return &listening.Verdict{Not: why, Sure: sure}
 	}
 }

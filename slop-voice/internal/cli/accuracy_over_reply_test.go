@@ -57,9 +57,9 @@ type aside struct {
 // over has the pipeline hear pcm while text is read aloud.
 func (a *aside) over(t *testing.T, r *real, pcm []int16, text string) *follower {
 	t.Helper()
-	return r.listenOver(t, slices.Concat(make([]int16, second/2), pcm, make([]int16, 4*second)), voiceapi.Bar(pb.Sensitivity_SENSITIVITY_NORMAL), func(said *provider.Transcription, s *listening.Sound, clean bool) *listening.Verdict {
+	return r.listenOver(t, slices.Concat(make([]int16, second/2), pcm, make([]int16, 4*second)), voiceapi.Bar(pb.Sensitivity_SENSITIVITY_NORMAL), func(said *provider.Transcription, o *listening.Overheard) *listening.Verdict {
 		a.heard++
-		why, sure := doubt.NotSilence(said, []content.Text{content.NewText(text)}, s.Level, clean)
+		why, sure := doubt.NotSilence(said, []content.Text{content.NewText(text)}, &doubt.Over{Level: o.Level, Clean: o.Clean, Still: o.Still})
 		if why == "" {
 			a.orders++
 			a.words = append(a.words, said.Text.Reveal())
@@ -111,16 +111,17 @@ func TestAccuracyOfStopOverAReply(t *testing.T) {
 			level, echo float64
 			over        []reply
 			what        string
+			after       int // s of the reply
 			least       int // in 100
 		}{
-			{-16, -70, others, "others", 80},
-			{-20, -70, others, "others", 80},
-			{-20, -50, others, "others", 80},
-			{-26, -50, others, "others", 80},
-			{-30, -50, others, "others", 80},
-			{-35, -50, others, "others", 0},
-			{-13, -70, same, "ones that say stop too", 80},
-			{-16, -70, same, "ones that say stop too", 80},
+			{-16, -70, others, "others", 0, 80},
+			{-20, -70, others, "others", 0, 80},
+			{-20, -50, others, "others", 0, 80},
+			{-26, -50, others, "others", 0, 80},
+			{-30, -50, others, "others", 0, 80},
+			{-35, -50, others, "others", 0, 0},
+			{-13, -70, same, "ones that say stop too", 3, 80},
+			{-16, -70, same, "ones that say stop too", 3, 80},
 		} {
 			level := c.level
 			t.Run(fmt.Sprintf("stop at %v dB, echo at %v dB, over %s", level, c.echo, c.what), func(t *testing.T) {
@@ -130,7 +131,7 @@ func TestAccuracyOfStopOverAReply(t *testing.T) {
 				for i, file := range files {
 					pcm, _ := readWAV(t, file)
 					behind := c.over[len(c.over)-1-i%len(c.over)]
-					heard := over(slices.Concat(at(level, trimmed(pcm)), make([]int16, second/2)), at(c.echo, behind.pcm))
+					heard := over(slices.Concat(make([]int16, c.after*second), at(level, trimmed(pcm)), make([]int16, second/2)), at(c.echo, behind.pcm))
 					if len(r.listen(t, slices.Concat(make([]int16, second/2), heard, make([]int16, 4*second)), voiceapi.Bar(pb.Sensitivity_SENSITIVITY_NORMAL)).starts) > 0 {
 						before++
 					}
