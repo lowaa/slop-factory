@@ -1489,8 +1489,7 @@ export class VoiceDesk {
       return;
     }
     if (said.answers) {
-      if (this.isEchoedYes(words, said.page ?? [])) this.update({ notice: notAnEchoedYes });
-      else this.heardAnswer(call, said.answers, prompt, levelDb);
+      this.heardAnswer(call, said.answers, prompt, { levelDb, page: said.page ?? [] });
       return;
     }
     if (words && this.isOwnVoice(call, prompt, said.page ?? [], levelDb)) {
@@ -1514,8 +1513,12 @@ export class VoiceDesk {
     return parseAnswer(text)?.is === "yes" && page.some(aloud => isEcho(text, { text: aloud.text }));
   }
 
-  private heardAnswer(call: Call, id: string, prompt: Utterance, levelDb?: number) {
+  private heardAnswer(call: Call, id: string, prompt: Utterance, { levelDb, page }: { levelDb?: number; page: Aloud[] }) {
     const { text, doubts } = prompt;
+    if (this.isEchoedYes(text, page)) {
+      this.update({ notice: notAnEchoedYes });
+      return;
+    }
     const handsFree = call.mode === "hands_free";
     // An open microphone takes a cough for speech now and then.
     if (handsFree && !text) return;
