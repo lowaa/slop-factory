@@ -1,6 +1,7 @@
 package queue_test
 
 import (
+	"cmp"
 	"fmt"
 	"math/rand/v2"
 	"slices"
@@ -19,6 +20,7 @@ type job struct {
 	caller  string
 	need    queue.Need
 	hold    string
+	share   queue.Share
 	arrives float64
 	takes   float64
 	expect  float64 // 0 where nobody knows
@@ -60,7 +62,7 @@ func (m *machine) play(t *testing.T, jobs []job, until ...string) {
 		entries = live
 		for i := range jobs {
 			if j := &jobs[i]; j.arrives <= at && j.arrives > at-step {
-				e := &queue.Entry{Name: fmt.Sprintf("1-%06d", i), Caller: j.caller, Need: j.need, Hold: j.hold, Since: clock, Length: minutes(j.expect)}
+				e := &queue.Entry{Name: fmt.Sprintf("1-%06d", i), Caller: j.caller, Need: j.need, Hold: j.hold, Share: j.share, Since: clock, Length: minutes(j.expect)}
 				byName[e.Name] = j
 				entries = append(entries, e)
 			}
@@ -74,12 +76,18 @@ func (m *machine) play(t *testing.T, jobs []job, until ...string) {
 				m.started[byName[e.Name].name] = at
 			}
 		}
-		used, names := queue.Need{}, map[string]bool{}
+		used, names := queue.Need{}, map[string][]queue.Share{}
 		for _, e := range queue.Running(entries) {
 			used.CPUs += e.Need.CPUs
 			used.MemGB += e.Need.MemGB
-			require.False(t, names[e.Hold], "one run at a time has %s", e.Hold)
-			names[e.Hold] = e.Hold != ""
+			if e.Hold != "" {
+				names[e.Hold] = append(names[e.Hold], e.Share)
+			}
+		}
+		for name, by := range names {
+			if len(by) > 1 {
+				require.ElementsMatch(t, []queue.Share{queue.Light, queue.Heavy}, by, "who has %s", name)
+			}
 		}
 		require.LessOrEqual(t, used.CPUs, m.rules.Budget.CPUs+1e-6)
 		require.LessOrEqual(t, used.MemGB, m.rules.Budget.MemGB+1e-6)
@@ -265,5 +273,103 @@ func TestTheFirstInLineIsNotStarved(t *testing.T) {
 		m := sixteenCores()
 		m.play(t, jobs, "all")
 		assert.LessOrEqual(t, m.started["all"], 50+longest+step, "seed %d: it waits for one passer at most", seed)
+	}
+}
+
+// Light and heavy runs that could take turns to overlap never stop coming, and
+// some take twice as long as expected. One that needs the name alone waits for
+// the run that had it, and at most for what one that joined it overruns by.
+func TestARunThatNeedsANameAloneIsNotStarved(t *testing.T) {
+	t.Parallel()
+	for seed := range uint64(20) {
+		random := rand.New(rand.NewPCG(seed, 3)) // #nosec G404 -- a simulation
+		small := queue.Need{CPUs: 2, MemGB: 2}
+		jobs := []job{
+			{name: "old", caller: "x", need: small, hold: "gpu", share: queue.Heavy, takes: 50, expect: 50},
+			{name: "alone", caller: "y", need: small, hold: "gpu", arrives: 1, takes: 5},
+		}
+		longest := 0.0
+		for at := 2.0; at < 240; at += 2 {
+			j := job{
+				name: fmt.Sprintf("job%g", at), caller: fmt.Sprint(int(at) % 7), need: small, arrives: at,
+				hold: "gpu", share: queue.Light, takes: 1 + 9*random.Float64(),
+			}
+			if random.IntN(2) == 0 {
+				j.share, j.takes = queue.Heavy, 10+50*random.Float64()
+			}
+			switch random.IntN(4) {
+			case 0: // nobody knows
+			case 1:
+				j.expect = j.takes / 2
+			default:
+				j.expect = j.takes
+			}
+			longest = max(longest, j.takes)
+			jobs = append(jobs, j)
+		}
+		m := sixteenCores()
+		m.play(t, jobs, "alone")
+		assert.LessOrEqual(t, m.started["alone"], 50+longest/2+step, "seed %d", seed)
+	}
+}
+
+// nameDay is a day in which nearly every run wants one name: long heavy runs,
+// short light ones, and a few that need it alone.
+func nameDay(seed uint64) []job {
+	random := rand.New(rand.NewPCG(seed, 4)) // #nosec G404 -- a simulation
+	var jobs []job
+	for i := range 110 {
+		j := job{
+			name: fmt.Sprintf("job%d", i), caller: fmt.Sprintf("t%d", random.IntN(8)), need: queue.Need{CPUs: 3, MemGB: 4},
+			hold: "gpu", share: queue.Heavy, arrives: step * float64(random.IntN(4*960)), takes: 5 + 20*random.Float64(),
+		}
+		switch n := random.IntN(20); {
+		case n < 9:
+			j.share, j.takes = queue.Light, 1+4*random.Float64()
+		case n < 11:
+			j.share = queue.Alone
+		}
+		if random.IntN(5) > 0 {
+			j.expect = j.takes
+		}
+		jobs = append(jobs, j)
+	}
+	slices.SortStableFunc(jobs, func(a, b job) int { return cmp.Compare(a.arrives, b.arrives) })
+	return jobs
+}
+
+// waits is how long the jobs waited, by how they share, shortest first.
+func (m *machine) waits(jobs []job) map[queue.Share][]float64 {
+	waits := map[queue.Share][]float64{}
+	for _, j := range jobs {
+		waits[j.share] = append(waits[j.share], m.started[j.name]-j.arrives)
+	}
+	for _, w := range waits {
+		slices.Sort(w)
+	}
+	return waits
+}
+
+// The same days with and without sharing. Light runs gain most, and the ones
+// that need the name alone don't pay for it. That runs take longer while they
+// share is left out.
+func TestADayOfSharing(t *testing.T) {
+	t.Parallel()
+	for seed := range uint64(20) {
+		jobs := nameDay(seed)
+		sharing, before := sixteenCores(), sixteenCores()
+		sharing.play(t, jobs)
+		unshared := slices.Clone(jobs)
+		for i := range unshared {
+			unshared[i].share = queue.Alone
+		}
+		before.play(t, unshared)
+		is, was := sharing.waits(jobs), before.waits(jobs)
+		for as, w := range is {
+			assert.LessOrEqual(t, w[len(w)/2], was[as][len(w)/2], "seed %d: the typical wait of %q", seed, as)
+			assert.LessOrEqual(t, w[len(w)-1], was[as][len(w)-1], "seed %d: the longest wait of %q", seed, as)
+		}
+		light := len(is[queue.Light]) / 2
+		assert.Less(t, is[queue.Light][light], was[queue.Light][light]/2, "seed %d: light runs wait less than half as long", seed)
 	}
 }

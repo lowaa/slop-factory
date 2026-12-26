@@ -43,12 +43,16 @@ func (g *gate) history(command []string) error {
 func (g *gate) lastDay(out io.Writer, runs []*runlog.Run) {
 	since := g.ledger.Now().Add(-historyFor)
 	var all []float64
-	jobs := map[runlog.Job][]float64{}
+	jobs, names, shared := map[runlog.Job][]float64{}, map[runlog.Job]string{}, map[runlog.Job]int{}
 	for _, r := range runs {
 		if r.Time().After(since) {
 			job := runlog.JobOf(r.Dir, r.Command)
 			jobs[job] = append(jobs[job], r.Waited)
 			all = append(all, r.Waited)
+			names[job] = holds(r)
+			if len(beside(r, runs)) > 0 {
+				shared[job]++
+			}
 		}
 	}
 	if len(all) == 0 {
@@ -60,11 +64,11 @@ func (g *gate) lastDay(out io.Writer, runs []*runlog.Run) {
 	most := slices.SortedFunc(maps.Keys(jobs), func(a, b runlog.Job) int {
 		return cmp.Or(cmp.Compare(sum(jobs[b]), sum(jobs[a])), cmp.Compare(a.Repo, b.Repo), cmp.Compare(a.Command, b.Command))
 	})
-	_, _ = fmt.Fprintln(out, "WAITED\tLONGEST\tRUNS\tRESERVES\tTAKES\tJOB")
+	_, _ = fmt.Fprintln(out, "WAITED\tLONGEST\tRUNS\tRESERVES\tTAKES\tHOLDS\tSHARED\tJOB")
 	for _, job := range most[:min(historyJobs, len(most))] {
 		learnt, waits := runlog.Learn(runs, job, g.settings.Default), jobs[job]
-		_, _ = fmt.Fprintf(out, "%s\t%s\t%d\t%s\t%s\t%s: %s\n",
-			short(sum(waits)), short(slices.Max(waits)), len(waits), learnt.Need, takes(learnt), job.Repo, clip(job.Command))
+		_, _ = fmt.Fprintf(out, "%s\t%s\t%d\t%s\t%s\t%s\t%d\t%s: %s\n",
+			short(sum(waits)), short(slices.Max(waits)), len(waits), learnt.Need, takes(learnt), names[job], shared[job], job.Repo, clip(job.Command))
 	}
 	if hidden := len(most) - historyJobs; hidden > 0 {
 		_, _ = fmt.Fprintf(out, "and %d jobs that waited less\n", hidden)
@@ -86,11 +90,26 @@ func (g *gate) oneJob(out io.Writer, runs []*runlog.Run, job runlog.Job) {
 		_, _ = fmt.Fprintln(out, "it hasn't run here yet")
 		return
 	}
-	_, _ = fmt.Fprintln(out, "\nENDED\tEXIT\tWAITED\tRAN\tCORES USED\tPEAK GB")
+	_, _ = fmt.Fprintln(out, "\nENDED\tEXIT\tWAITED\tRAN\tCORES USED\tPEAK GB\tHELD\tBESIDE")
 	for _, r := range its[max(0, len(its)-historyRuns):] {
-		_, _ = fmt.Fprintf(out, "%s\t%d\t%s\t%s\t%.1f\t%.1f\n",
-			r.At, r.Exit, short(r.Waited), short(r.Ran), r.CPU/max(r.Ran, 0.1), r.PeakGB)
+		_, _ = fmt.Fprintf(out, "%s\t%d\t%s\t%s\t%.1f\t%.1f\t%s\t%s\n",
+			r.At, r.Exit, short(r.Waited), short(r.Ran), r.CPU/max(r.Ran, 0.1), r.PeakGB, holds(r), cmp.Or(strings.Join(beside(r, runs), ", "), "-"))
 	}
+}
+
+// holds is the name a run had and how it shared it, or "-".
+func holds(r *runlog.Run) string { return cmp.Or(named(r.Hold, r.Share), "-") }
+
+// beside is the jobs a run shared its name with.
+func beside(r *runlog.Run, runs []*runlog.Run) []string {
+	var found []string
+	for _, other := range runs {
+		if r.Beside(other) {
+			job := runlog.JobOf(other.Dir, other.Command)
+			found = append(found, job.Repo+": "+clip(job.Command))
+		}
+	}
+	return found
 }
 
 func source(measured bool) string {

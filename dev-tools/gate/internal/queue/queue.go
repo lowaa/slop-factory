@@ -24,12 +24,30 @@ type Need struct {
 
 func (n Need) String() string { return fmt.Sprintf("%g cores, %g GB", n.CPUs, n.MemGB) }
 
+// Share is what company a run takes while it holds a name.
+type Share string
+
+// A name is held by one run, or by one light and one heavy run. Any other
+// value, such as one a later gate may write, is a run that must be alone.
+const (
+	Alone Share = ""
+	Light Share = "light"
+	Heavy Share = "heavy"
+)
+
+// With is whether runs that share like this may hold a name together.
+func (s Share) With(other Share) bool {
+	return s == Light && other == Heavy || s == Heavy && other == Light
+}
+
 // Entry is a run in the ledger. Names sort urgent runs first, then oldest first.
 type Entry struct {
 	Name string
 	Need Need
-	// Hold names the thing it has to itself while it runs, or is "".
+	// Hold names the thing it has while it runs, or is "". Share is whether
+	// another run may have it too.
 	Hold    string
+	Share   Share
 	Running bool
 	// Since is when it started, or when it joined the line if it is waiting.
 	Since time.Time
@@ -98,12 +116,12 @@ func (r *Rules) Decide(name string, entries []*Entry, now time.Time) Decision {
 }
 
 func (r *Rules) decide(me *Entry, ahead, running []*Entry, now time.Time) Decision {
-	if held(me.Hold, running) || !r.fit(me.Need, running) {
+	if len(inTheWay(me, running)) > 0 || !r.fit(me.Need, running) || keepsName(me, ahead, running, now) {
 		return Decision{}
 	}
 	// While another run has its name, one ahead can't use the cores it would
 	// be protecting.
-	able := slices.DeleteFunc(slices.Clone(ahead), func(e *Entry) bool { return held(e.Hold, running) })
+	able := slices.DeleteFunc(slices.Clone(ahead), func(e *Entry) bool { return len(inTheWay(e, running)) > 0 })
 	for _, e := range r.protected(able, now) {
 		if r.delays(me, e, running, now) {
 			return Decision{}
@@ -112,9 +130,35 @@ func (r *Rules) decide(me *Entry, ahead, running []*Entry, now time.Time) Decisi
 	return Decision{Start: true, Passes: len(r.protected(ahead, now)) > 0}
 }
 
-// held is whether a running run has the name.
-func held(name string, running []*Entry) bool {
-	return name != "" && slices.ContainsFunc(running, func(e *Entry) bool { return e.Hold == name })
+// excludes is whether two runs can't run together for the name they want.
+func excludes(a, b *Entry) bool {
+	return a.Hold != "" && a.Hold == b.Hold && !a.Share.With(b.Share)
+}
+
+// inTheWay is the running runs that keep e from the name it wants.
+func inTheWay(e *Entry, running []*Entry) []*Entry {
+	var found []*Entry
+	for _, other := range running {
+		if excludes(e, other) {
+			found = append(found, other)
+		}
+	}
+	return found
+}
+
+// keepsName is whether me, joining the run that has a name, could keep it from
+// a run ahead that is waiting for that one to end and can't share with me.
+// Otherwise runs that share could take turns to overlap, and one that needs
+// the name alone would never get it. It protects every such run from the
+// moment it joins the line: a long run let past would cost it that long.
+func keepsName(me *Entry, ahead, running []*Entry, now time.Time) bool {
+	return slices.ContainsFunc(ahead, func(e *Entry) bool {
+		holders := inTheWay(e, running)
+		return excludes(me, e) && len(holders) > 0 && !slices.ContainsFunc(holders, func(h *Entry) bool {
+			end, known := h.End(now)
+			return known && me.Length > 0 && !now.Add(me.Length).After(end)
+		})
+	})
 }
 
 // protected is the runs ahead that nobody may delay: every urgent one, else
@@ -187,7 +231,7 @@ func (r *Rules) delays(me, ahead *Entry, running []*Entry, now time.Time) bool {
 	// Not even a run that would be done in time may take the name ahead wants.
 	// Nothing protects ahead while the name is taken, so longer runs could take
 	// its cores meanwhile, again and again.
-	if me.Hold != "" && me.Hold == ahead.Hold {
+	if excludes(me, ahead) {
 		return true
 	}
 	// Where a run's length isn't known, both guesses err towards yes: it is

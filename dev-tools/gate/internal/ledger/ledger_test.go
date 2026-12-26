@@ -172,6 +172,46 @@ func TestAnOlderGateReadsARunWithAName(t *testing.T) {
 	require.NoError(t, p.Release())
 }
 
+// namingRecord is all that a gate from before --share reads of a file.
+type namingRecord struct {
+	olderRecord
+	Hold string `json:"hold,omitempty"`
+}
+
+func TestRunsThatShareANameAreInTheLedger(t *testing.T) {
+	t.Parallel()
+	cache := t.TempDir()
+	l := open(t, cache)
+	gpu := func(as queue.Share) *ledger.Request {
+		return &ledger.Request{Need: queue.Need{CPUs: 1, MemGB: 1}, Hold: "gpu", Share: as, Dir: "/w", Command: "check"}
+	}
+	heavy, light, alone := join(t, l, gpu(queue.Heavy)), join(t, l, gpu(queue.Light)), join(t, l, gpu(queue.Alone))
+	require.True(t, tryStart(t, heavy))
+	require.True(t, tryStart(t, light))
+	assert.False(t, tryStart(t, alone))
+
+	entries, err := l.Entries()
+	require.NoError(t, err)
+	require.Len(t, entries, 3)
+	assert.Equal(t, []queue.Share{queue.Heavy, queue.Light, queue.Alone}, []queue.Share{entries[0].Share, entries[1].Share, entries[2].Share})
+
+	files, err := filepath.Glob(filepath.Join(cache, "slop-gates.d", "1-*"))
+	require.NoError(t, err)
+	for i, running := range []bool{true, true, false} {
+		data, err := os.ReadFile(files[i])
+		require.NoError(t, err)
+		var older namingRecord
+		require.NoError(t, json.Unmarshal(data, &older))
+		assert.Equal(t, []any{"gpu", running}, []any{older.Hold, older.Running}, "an older gate sees the name held by each")
+	}
+
+	require.NoError(t, heavy.Release())
+	assert.False(t, tryStart(t, alone))
+	require.NoError(t, light.Release())
+	assert.True(t, tryStart(t, alone))
+	require.NoError(t, alone.Release())
+}
+
 func TestARunWithANameSharesTheLedgerWithOlderEntries(t *testing.T) {
 	t.Parallel()
 	cache := t.TempDir()

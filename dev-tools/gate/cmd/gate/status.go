@@ -38,11 +38,13 @@ type runJSON struct {
 	ExpectedSeconds *float64  `json:"expected_seconds"`
 	needJSON
 	// Hold is the name it has, or waits for.
-	Hold    string `json:"hold,omitempty"`
-	PID     int    `json:"pid"`
-	Dir     string `json:"cwd"`
-	Command string `json:"command"`
-	Note    string `json:"note"`
+	Hold string `json:"hold,omitempty"`
+	// Share is light or heavy where another run may have the name too.
+	Share   queue.Share `json:"share,omitempty"`
+	PID     int         `json:"pid"`
+	Dir     string      `json:"cwd"`
+	Command string      `json:"command"`
+	Note    string      `json:"note"`
 }
 
 func (g *gate) status(asJSON bool) error {
@@ -89,7 +91,7 @@ func (g *gate) statusJSON(shown []*queue.Entry, used queue.Need) error {
 	s := &statusJSON{Budget: needJSON(g.settings.Rules.Budget), Reserved: needJSON(used), Runs: []runJSON{}, MemLimit: g.limit()}
 	for _, e := range shown {
 		r := runJSON{
-			State: state(e), Urgent: e.Urgent(), Since: e.Since.UTC(), needJSON: needJSON(e.Need), Hold: e.Hold,
+			State: state(e), Urgent: e.Urgent(), Since: e.Since.UTC(), needJSON: needJSON(e.Need), Hold: e.Hold, Share: e.Share,
 			PID: e.PID, Dir: e.Dir, Command: e.Command, Note: e.Note,
 		}
 		if e.Length > 0 {
@@ -110,9 +112,17 @@ func share(e *queue.Entry) string {
 	case e.Hold == "":
 		return e.Need.String()
 	case e.Running:
-		return fmt.Sprintf("%s, holds %s", e.Need, e.Hold)
+		return fmt.Sprintf("%s, holds %s", e.Need, named(e.Hold, e.Share))
 	}
-	return fmt.Sprintf("%s, wants %s", e.Need, e.Hold)
+	return fmt.Sprintf("%s, wants %s", e.Need, named(e.Hold, e.Share))
+}
+
+// named is a name and how a run shares it.
+func named(hold string, share queue.Share) string {
+	if share == queue.Alone {
+		return hold
+	}
+	return fmt.Sprintf("%s (%s)", hold, share)
 }
 
 func state(e *queue.Entry) string {

@@ -33,6 +33,12 @@ func of(caller string) func(*queue.Entry) { return func(e *queue.Entry) { e.Call
 
 func hold(name string) func(*queue.Entry) { return func(e *queue.Entry) { e.Hold = name } }
 
+func light(name string) func(*queue.Entry) { return shares(name, queue.Light) }
+func heavy(name string) func(*queue.Entry) { return shares(name, queue.Heavy) }
+func shares(name string, as queue.Share) func(*queue.Entry) {
+	return func(e *queue.Entry) { e.Hold, e.Share = name, as }
+}
+
 func TestDecide(t *testing.T) {
 	start, passes, wait := queue.Decision{Start: true}, queue.Decision{Start: true, Passes: true}, queue.Decision{}
 	// Each case asks about the run called 1-me.
@@ -114,6 +120,53 @@ func TestDecide(t *testing.T) {
 		}, wait},
 		"nor when it has held others back for long": {[]*queue.Entry{
 			run("1-a", 5, 50, running), run("1-gpu", 8, 16, hold("gpu")), run("1-me", 2, 0, takes(1), hold("gpu")),
+		}, wait},
+
+		"a light run joins a heavy one":    {[]*queue.Entry{run("1-a", 1, 9, running, heavy("gpu")), run("1-me", 1, 0, light("gpu"))}, start},
+		"a heavy run joins a light one":    {[]*queue.Entry{run("1-a", 1, 9, running, light("gpu")), run("1-me", 1, 0, heavy("gpu"))}, start},
+		"two heavy runs don't share":       {[]*queue.Entry{run("1-a", 1, 9, running, heavy("gpu")), run("1-me", 1, 0, heavy("gpu"))}, wait},
+		"two light runs don't share":       {[]*queue.Entry{run("1-a", 1, 9, running, light("gpu")), run("1-me", 1, 0, light("gpu"))}, wait},
+		"nobody joins a run that is alone": {[]*queue.Entry{run("1-a", 1, 9, running, hold("gpu")), run("1-me", 1, 0, light("gpu"))}, wait},
+		"nor does that join a light run":   {[]*queue.Entry{run("1-a", 1, 9, running, light("gpu")), run("1-me", 1, 0, hold("gpu"))}, wait},
+		"nor a heavy one":                  {[]*queue.Entry{run("1-a", 1, 9, running, heavy("gpu")), run("1-me", 1, 0, hold("gpu"))}, wait},
+		"a share this gate doesn't know is alone": {[]*queue.Entry{
+			run("1-a", 1, 9, running, shares("gpu", "feather")), run("1-me", 1, 0, light("gpu")),
+		}, wait},
+		"two at once is the most": {[]*queue.Entry{
+			run("1-a", 1, 9, running, heavy("gpu")), run("1-b", 1, 9, running, light("gpu")), run("1-me", 1, 0, light("gpu")),
+		}, wait},
+		"an older one is about to join": {[]*queue.Entry{
+			run("1-a", 1, 9, running, heavy("gpu")), run("1-b", 1, 1, light("gpu")), run("1-me", 1, 0, light("gpu")),
+		}, wait},
+		"joining needs cores too": {[]*queue.Entry{run("1-a", 8, 9, running, heavy("gpu")), run("1-me", 3, 0, light("gpu"))}, wait},
+		"it passes the heavy runs that wait for a heavy one": {[]*queue.Entry{
+			run("1-a", 1, 9, running, heavy("gpu")), run("1-b", 1, 60, heavy("gpu")), run("1-me", 1, 0, light("gpu")),
+		}, passes},
+
+		// 1-b needs the name alone, and waits for 1-a to end.
+		"joining past one that must be alone: done by then": {[]*queue.Entry{
+			run("1-a", 1, 0, running, heavy("gpu"), takes(20)), run("1-b", 1, 0, hold("gpu")), run("1-me", 1, 0, light("gpu"), takes(20)),
+		}, start},
+		"joining past one that must be alone: not done by then": {[]*queue.Entry{
+			run("1-a", 1, 0, running, heavy("gpu"), takes(20)), run("1-b", 1, 0, hold("gpu")), run("1-me", 1, 0, light("gpu"), takes(21)),
+		}, wait},
+		"joining past one that must be alone: length unknown": {[]*queue.Entry{
+			run("1-a", 1, 0, running, heavy("gpu"), takes(20)), run("1-b", 1, 0, hold("gpu")), run("1-me", 1, 0, light("gpu")),
+		}, wait},
+		"joining past one that must be alone: nobody knows when it can start": {[]*queue.Entry{
+			run("1-a", 1, 0, running, heavy("gpu")), run("1-b", 1, 0, hold("gpu")), run("1-me", 1, 0, light("gpu"), takes(1)),
+		}, wait},
+		"joining past one that wants another name": {[]*queue.Entry{
+			run("1-a", 1, 0, running, heavy("gpu")), run("1-c", 1, 0, running, hold("port")), run("1-b", 1, 0, hold("port")), run("1-me", 1, 0, light("gpu")),
+		}, start},
+		"a heavy run joins past a heavy one that waits for cores": {[]*queue.Entry{
+			run("1-a", 5, 0, running, light("gpu")), run("1-big", 8, 5, heavy("gpu")), run("1-me", 2, 0, heavy("gpu")),
+		}, start},
+		"a due run it can share with has no claim to the name": {[]*queue.Entry{
+			run("1-a", 5, 0, running, takes(20)), run("1-big", 8, 6, light("gpu")), run("1-me", 2, 0, takes(1), heavy("gpu")),
+		}, passes},
+		"but not once that is due": {[]*queue.Entry{
+			run("1-a", 5, 0, running, light("gpu"), takes(20)), run("1-big", 8, 6, heavy("gpu")), run("1-me", 2, 0, heavy("gpu"), takes(1)),
 		}, wait},
 	} {
 		t.Run(name, func(t *testing.T) {

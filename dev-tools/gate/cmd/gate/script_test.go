@@ -72,6 +72,38 @@ func TestTheScriptSharesTheLedgerWithAName(t *testing.T) {
 	assert.Zero(t, big.finish())
 }
 
+// A gate from before --share must not take a name that ours share, nor ours
+// join one that it holds. Nor may it run inside ours as if the name were held
+// alone.
+func TestAnOlderGateNeverSharesAName(t *testing.T) {
+	t.Parallel()
+	path, b := script(t), newBench(t)
+	if b.startAs(path, "--hold", "gpu", "true").exit() != 0 {
+		t.Skip("GATE_SCRIPT is from before --hold")
+	}
+	heavy := b.job("--cpus", "1", "--hold", "gpu", "--share", "heavy")
+	heavy.started()
+	light := b.job("--cpus", "1", "--hold", "gpu", "--share", "light")
+	light.started()
+	theirs := b.scriptJob(path, "--cpus", "1", "--hold", "gpu")
+	theirs.refused()
+	assert.Zero(t, heavy.finish())
+	next := b.job("--cpus", "1", "--hold", "gpu", "--share", "heavy")
+	next.refused()
+	assert.Zero(t, light.finish())
+	theirs.started()
+	last := b.job("--cpus", "1", "--hold", "gpu", "--share", "light")
+	last.refused()
+	assert.Zero(t, theirs.finish())
+	next.started()
+	last.started()
+	assert.Zero(t, next.finish())
+	assert.Zero(t, last.finish())
+
+	inside := b.start("--hold", "gpu", "--share", "light", path, "--hold", "gpu", "sh", "-c", "exit 3")
+	assert.Equal(t, exitUsage, inside.exit())
+}
+
 func TestEachClearsUpAfterTheOther(t *testing.T) {
 	t.Parallel()
 	path, b := script(t), newBench(t)

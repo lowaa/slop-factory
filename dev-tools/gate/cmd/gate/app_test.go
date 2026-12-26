@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -47,7 +48,7 @@ func TestMain(m *testing.M) {
 		os.Exit(app.Run(os.Args[1:]))
 	}
 	// The tests may themselves run under a gate, on an urgent ticket.
-	for _, name := range []string{heldEnv, heldNameEnv, "GATE_URGENT", "GATE_CONFIG"} {
+	for _, name := range []string{heldEnv, heldNameEnv, heldLightEnv, heldHeavyEnv, "GATE_URGENT", "GATE_CONFIG"} {
 		_ = os.Unsetenv(name)
 	}
 	os.Exit(m.Run())
@@ -243,6 +244,46 @@ func TestOneRunAtATimeHoldsAName(t *testing.T) {
 	assert.Zero(t, waiting.finish())
 }
 
+func TestALightAndAHeavyRunShareAName(t *testing.T) {
+	t.Parallel()
+	b := newBench(t)
+	render := b.job("--cpus", "1", "--hold", "gpu", "--share", "heavy")
+	render.started()
+	test := b.job("--cpus", "1", "--hold", "gpu", "--share", "light")
+	test.started()
+	timing := b.job("--cpus", "1", "--hold", "gpu")
+	assert.Regexp(t, `^gate: waiting for 1 cores, 4 GB, gpu\. Running: .*, holds gpu \(heavy\)\); .*, holds gpu \(light\)\)\n$`, timing.refused())
+	next := b.job("--cpus", "1", "--hold", "gpu", "--share", "light")
+	assert.Contains(t, next.refused(), "gate: waiting for 1 cores, 4 GB, gpu (light). ")
+
+	_, out, _ := b.run("--status")
+	assert.Regexp(t, `
+  running 0m  1 cores, 4 GB, holds gpu \(heavy\)  pid .*
+  running 0m  1 cores, 4 GB, holds gpu \(light\)  pid .*
+  waiting 0m  1 cores, 4 GB, wants gpu  pid .*
+  waiting 0m  1 cores, 4 GB, wants gpu \(light\)  pid .*
+$`, out)
+	_, out, _ = b.run("--status", "-o", "json")
+	var got struct{ Runs []map[string]any }
+	require.NoError(t, json.Unmarshal([]byte(out), &got))
+	require.Len(t, got.Runs, 4)
+	for i, want := range []any{"heavy", "light", nil, "light"} {
+		assert.Equal(t, []any{"gpu", want}, []any{got.Runs[i]["hold"], got.Runs[i]["share"]})
+	}
+
+	assert.Zero(t, test.finish())
+	assert.Zero(t, render.finish())
+	timing.started()
+	assert.Zero(t, timing.finish())
+	next.started()
+	assert.Zero(t, next.finish())
+	var logged []string
+	for _, r := range b.runs() {
+		logged = append(logged, named(r.Hold, r.Share))
+	}
+	assert.Equal(t, []string{"gpu (light)", "gpu (heavy)", "gpu", "gpu (light)"}, logged)
+}
+
 func TestAKilledGateFreesItsName(t *testing.T) {
 	t.Parallel()
 	b := newBench(t)
@@ -362,6 +403,31 @@ func TestANestedGateHasOnlyTheNameItIsIn(t *testing.T) {
 	}
 }
 
+func TestANestedGateSharesOnlyAsTheOneItIsIn(t *testing.T) {
+	t.Parallel()
+	b := newBench(t)
+	self, err := os.Executable()
+	require.NoError(t, err)
+	alone, light, heavy := []string{"--hold", "gpu"}, []string{"--hold", "gpu", "--share", "light"}, []string{"--hold", "gpu", "--share", "heavy"}
+	for _, c := range []struct {
+		outer, inner []string
+		runs         bool
+	}{
+		{alone, light, true}, {alone, heavy, true}, {light, light, true}, {heavy, heavy, true},
+		{light, alone, false}, {heavy, alone, false}, {light, heavy, false}, {heavy, light, false},
+	} {
+		g := b.start(slices.Concat(c.outer, []string{self}, c.inner, []string{"sh", "-c", "exit 3"})...)
+		errs, err := io.ReadAll(g.errs)
+		require.NoError(t, err)
+		if c.runs {
+			assert.Equal(t, 3, g.exit(), "%v in %v: %s", c.inner, c.outer, errs)
+			continue
+		}
+		assert.Contains(t, string(errs), "gate: the gate this runs in shares gpu in another way", "%v in %v", c.inner, c.outer)
+		assert.Equal(t, exitUsage, g.exit())
+	}
+}
+
 func TestExitCodes(t *testing.T) {
 	t.Parallel()
 	b := newBench(t)
@@ -390,6 +456,8 @@ func TestUsage(t *testing.T) {
 		"--mem must be more than 0":  {"--mem", "NaN", "true"},
 		"it needs a name":            {"--hold", "", "true"},
 		"hold only one name":         {"--hold", "gpu", "--hold", "port", "true"},
+		"it is light or heavy":       {"--hold", "gpu", "--share", "medium", "true"},
+		"--share needs --hold":       {"--share", "light", "true"},
 		"-slots":                     {"--slots", "2", "true"},
 		"--status takes no command":  {"--status", "true"},
 		"-o is text, or json":        {"-o", "json", "true"},
@@ -545,19 +613,47 @@ func TestHistory(t *testing.T) {
 	_, out, _ = b.run("--history")
 	assert.Equal(t, `last day: 3 runs. Half waited up to 2m, 90% up to 10m, the longest 10m
 
-WAITED  LONGEST  RUNS  RESERVES       TAKES      JOB
-10m     10m      1     7 cores, 6 GB  up to 10s  lib: true
-2m      2m       2     7 cores, 6 GB  up to 10s  app: true
+WAITED  LONGEST  RUNS  RESERVES       TAKES      HOLDS  SHARED  JOB
+10m     10m      1     7 cores, 6 GB  up to 10s  -      0       lib: true
+2m      2m       2     7 cores, 6 GB  up to 10s  -      0       app: true
 `, out)
 
 	b.ran(func(r *runlog.Run) { r.At, r.Exit = "2026-01-02T03:04:05+00:00", 1 })
 	_, out, _ = b.run("--history", "true")
 	assert.Contains(t, out, "reserves 7 cores (learnt), 6 GB (learnt), takes up to 10s\n")
 	assert.Contains(t, out, `
-ENDED                      EXIT  WAITED  RAN  CORES USED  PEAK GB
-2020-01-01T00:00:00+00:00  0     167m    10s  6.2         4.1
-2026-01-02T03:04:05+00:00  1     0s      10s  6.2         4.1
+ENDED                      EXIT  WAITED  RAN  CORES USED  PEAK GB  HELD  BESIDE
+2020-01-01T00:00:00+00:00  0     167m    10s  6.2         4.1      -     -
+2026-01-02T03:04:05+00:00  1     0s      10s  6.2         4.1      -     -
 `)
+}
+
+func TestHistorySaysWhoShared(t *testing.T) {
+	t.Parallel()
+	b := newBench(t)
+	ended := time.Now().UTC().Truncate(time.Second)
+	for _, r := range []struct {
+		command string
+		share   queue.Share
+		ago     time.Duration
+	}{{"render", queue.Heavy, time.Minute}, {"test", queue.Light, time.Minute + 5*time.Second}, {"timing", queue.Alone, 0}} {
+		b.ran(func(run *runlog.Run) {
+			run.Dir, run.Command, run.Hold, run.Share = "/w/t1-app", r.command, "gpu", r.share
+			run.At = ended.Add(-r.ago).Format(time.RFC3339)
+		})
+	}
+	_, out, _ := b.run("--history")
+	assert.Regexp(t, `HOLDS +SHARED  JOB
+.*  gpu \(heavy\)  1       app: render
+.*  gpu \(light\)  1       app: test
+.*  gpu          0       app: timing
+$`, out)
+
+	b.ran(func(r *runlog.Run) { r.Hold, r.Share, r.Ran = "gpu", queue.Heavy, 3600 })
+	_, out, _ = b.run("--history", "true")
+	assert.Regexp(t, `PEAK GB  HELD         BESIDE
+.*  gpu \(heavy\)  app: test
+$`, out)
 }
 
 func TestQuantile(t *testing.T) {

@@ -15,6 +15,7 @@ gate slop-bot/test.sh                   # sized by what its last runs used
 gate --cpus 8 --mem 10 e2e/run.sh       # containers: say what it needs
 gate --expect 85 ./soak.sh -for 85m     # say how long, where it varies
 gate --hold gpu ./render.sh             # one run at a time has the GPU
+gate --hold gpu --share light ./it.sh   # or this one beside a heavy one
 gate --status                           # what is running and waiting
 gate --history                          # the last day's waits
 gate --history slop-bot/test.sh         # what was learnt for a command
@@ -38,8 +39,9 @@ see [Settings](#settings) to change them.
 | Option | |
 | --- | --- |
 | `--cpus N`, `--mem GB` | what it needs, instead of what was learnt. More than the budget counts as all of it |
-| `--expect MINUTES` | how long it should take, instead of what was learnt. Only for the order of the line: it isn't stopped after them |
+| `--expect MINUTES` | how long it should take, instead of what was learnt. Only for deciding who may start when: it isn't stopped after them |
 | `--hold NAME` | wait until no other run holds this name, and [hold it](#one-at-a-time) for the run |
+| `--share light\|heavy` | with `--hold`: let one other run [have the name too](#two-at-a-time), if one of the two is light and the other heavy |
 | `--all` | the whole budget: only for a run that must be alone, such as a benchmark |
 | `--urgent` | go ahead of every run that isn't. `GATE_URGENT=1` does the same, and `--urgent=false` undoes that |
 | `--timeout MINUTES` | stop the run after this long (default 120), with exit code 124 |
@@ -54,7 +56,8 @@ signal, or 137 for [memory](#the-memory-limit)), 2 (wrong options or settings) a
 
 A `gate` inside a `gate` runs its command straight away, as its share is
 reserved already. With a `--hold` that the outer one doesn't have it is refused:
-give it to the outer one. Stopping `gate` stops the command's whole process group:
+give it to the outer one. So is one that would hold the name alone, or share it
+in another way, inside one that shares it. Stopping `gate` stops the command's whole process group:
 SIGTERM, then SIGKILL after 30 seconds. A process that starts a session of
 its own gets away. The command runs 5 steps nicer than `gate` itself.
 
@@ -72,6 +75,40 @@ reserves nothing until then. The name is freed with the run's share, also when
 Any name will do, and there is nothing to set up: a name is held by whichever
 run gave it, and only keeps out runs that give the same one, letter for letter.
 A run can hold one. `--status` shows `holds gpu` or `wants gpu` beside a run.
+
+### Two at a time
+
+Some runs can use the same thing together at little cost, such as a short test
+beside a long render. Each says so, and what it is:
+
+```sh
+gate --hold gpu --share heavy ./render.sh
+gate --hold gpu --share light ./integration_test.sh
+gate --hold gpu ./benchmark.sh          # alone, as ever
+```
+
+A name is held by one light and one heavy run at most: never by two heavy ones,
+two light ones or three runs. A run that doesn't say `--share` holds it alone.
+So a run that must be alone needs no change, and a heavy one gets company only
+once it says `--share heavy`. What the two do to each other is yours to
+measure: `gate` counts their cores and memory, but knows nothing of the thing
+they share, such as a graphics card's memory.
+
+A run that could share doesn't join while one that can't share with it is
+waiting ahead of it, unless it should be done before the run that has the name.
+So give `--expect` where the length isn't known.
+
+`--status` shows `holds gpu (light)` or `wants gpu (heavy)`. `--history` counts
+the runs that shared, and for a command shows what each ran beside.
+
+To start sharing on a machine:
+
+1. Update every copy of `gate` on it. An older one refuses `--share`. It takes a
+   name that others share for held, so its runs wait for all of them, and nobody
+   joins a run of its own: the two can be used side by side.
+2. Drop any [`flock`](#moving-over-from-flock) inside the runs. With it the
+   second run gets its cores and then waits for the lock.
+3. Give the runs that may share their `--share`.
 
 ### Moving over from `flock`
 
@@ -128,6 +165,8 @@ out, two of them starve each other.
    or due: it couldn't use the cores. Once the name is free the rules above
    protect it again, and no run they hold back for it may take the name, even
    one that would be done in time.
+6. A run that [shares](#two-at-a-time) the name joins the one that has it only if
+   that keeps no run ahead of it from the name for longer.
 
 ## The memory limit
 
@@ -190,9 +229,9 @@ Each `gate` keeps its own file locked for as long as it lives, so a file
 whose lock is free was left by a run that died, and the next one to look
 removes it. The directory must be on a local disk.
 
-An older `gate` ignores a run's name, and takes one that waits for it to be
-about to start: it may leave cores free for that run. Update every copy on the
-machine.
+A `gate` from before `--hold` ignores a run's name, and takes one that waits
+for it to be about to start: it may leave cores free for that run. Update every
+copy on the machine.
 
 **The log** has a JSON line per finished run. Deleting it only forgets what
 was learnt.
@@ -218,6 +257,7 @@ plain `flock` on `~/.cache/slop-gates.lock` counts as 8 cores and 8 GB.
       "cpus": 6,
       "mem_gb": 5,
       "hold": "gpu",
+      "share": "light",
       "pid": 1234,
       "cwd": "/work/t12-app",
       "command": "./test.sh",
@@ -230,7 +270,8 @@ plain `flock` on `~/.cache/slop-gates.lock` counts as 8 cores and 8 GB.
 
 `since` is when it started, or joined the line. `expected_seconds` is `null`
 where it isn't known. `hold` is the name a running run has or a waiting one
-wants, and is left out where there is none. Where `mem_limit` isn't enforced, its `reason` says why.
+wants, and is left out where there is none. `share` is `light` or `heavy`, and
+is left out where it holds the name alone. Where `mem_limit` isn't enforced, its `reason` says why.
 
 ## macOS
 
