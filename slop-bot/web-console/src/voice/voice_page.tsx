@@ -118,7 +118,7 @@ function Open({ desk, id, state }: { desk: VoiceDesk; id: string; state: DeskSta
       <section className="voice-controls" aria-label="Talk">
         {state.unsure && <VoiceUnsure desk={desk} />}
         <Asked desk={desk} state={state} />
-        <HeldBack desk={desk} held={state.held} />
+        <HeldBack desk={desk} held={heldBeside(state)} chat={id} unsent={state.unsent.length} />
         {doubtfulCancel && <DoubtfulCancel desk={desk} turn={doubtfulCancel} />}
         <Announcement desk={desk} state={state} />
         <Talk desk={desk} state={state} readiness={readiness} />
@@ -128,6 +128,9 @@ function Open({ desk, id, state }: { desk: VoiceDesk; id: string; state: DeskSta
     </div>
   );
 }
+
+// While one of them is asked about, its card is enough.
+const heldBeside = ({ held, command }: DeskState) => command?.ask.kind === "held" ? [] : held;
 
 // Muted, a question is answered on screen, so nothing says what to say.
 function Asked({ desk, state: { command, question, hands } }: { desk: VoiceDesk; state: DeskState }) {

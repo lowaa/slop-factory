@@ -25,3 +25,20 @@ it("takes no press meant for the words that were there before", () => {
   button("Send “Two.”").click();
   expect(send.mock.calls).toEqual([[2]]);
 });
+
+it("keeps all where they are while they are shown, and dismisses just those", () => {
+  const { desk } = new VoiceBench();
+  const show = vi.spyOn(desk, "showHeld");
+  const drop = vi.spyOn(desk, "dropHeldWords");
+  const { unmount } = render(<HeldBack desk={desk} held={[words(1, "One."), words(2, "Two.")]} />);
+  expect(screen.queryByRole("button", { name: "Dismiss all" })).toBeNull();
+  act(() => { button("1 more not sent").click(); });
+  expect(show).toHaveBeenLastCalledWith(true);
+  button("Dismiss all").click();
+  expect(drop).not.toHaveBeenCalled();
+  act(() => { vi.advanceTimersByTime(500); });
+  button("Dismiss all").click();
+  expect(drop.mock.calls).toEqual([[2, true]]);
+  unmount();
+  expect(show).toHaveBeenLastCalledWith(false);
+});

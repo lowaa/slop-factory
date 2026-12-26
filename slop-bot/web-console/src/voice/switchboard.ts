@@ -1,6 +1,8 @@
 import type { Doubt } from "@slop-factory/voice";
 import { newRequestId } from "../request_id";
 import type { ChatName, Utterance } from "./outbox";
+import type { HeldWords } from "./held";
+import { heldOrder } from "./held_orders";
 import { choiceAmong, find, isCalled, isLetter, parseAnswer, soundsCalled, type Answer, type Command, type Target } from "./phrases";
 import { VoiceChatError, type ChatState, type NewChat, type VoiceChat } from "./voice_chat";
 import { chatName, clip, newName, scopeName, targetName, type TicketTitle } from "./wording";
@@ -8,11 +10,13 @@ import { chatName, clip, newName, scopeName, targetName, type TicketTitle } from
 // What the user is asked about a command. confirm: it may have been misheard.
 // which: several chats go by that name. near: none does, though these are
 // close. none: there is no chat about that yet. unconfirmed: a new chat may
-// or may not have been made.
+// or may not have been made. held: the user wants something sent that was held
+// back, and has to hear what it is first.
 export type Ask =
   | { kind: "confirm"; command: Command; doubts: Doubt[] }
   | { kind: "which" | "near"; name: string; choices: ChatState[]; more: boolean }
   | { kind: "none"; target: Subject }
+  | { kind: "held"; held: number }
   | { kind: "unconfirmed"; wanted: NewChat };
 
 type Subject = Exclude<Target, { kind: "name" }>;
@@ -45,6 +49,9 @@ export interface SwitchboardPorts {
   tell: (text: string) => void;
   // Sends the words to the agent after all. read: the user has seen them.
   send: (said: Utterance, read: boolean) => void;
+  // What was held back is to be sent, or not.
+  sendHeld: (key: number) => void;
+  dismissHeld: (key: number, all: boolean) => void;
   changed: () => void;
 }
 
@@ -167,6 +174,7 @@ export class Switchboard {
   respond(text: string, unclear: boolean): boolean {
     const asked = this.asking;
     if (!asked) return false;
+    if (asked.ask.kind === "held") return this.aboutHeld(asked.key, asked.ask.held, { text, unclear });
     const answer = parseAnswer(text);
     if (answer?.is === "no") this.drop(asked.key);
     else if (answer?.is === "message") this.asMessage(asked.key);
@@ -202,6 +210,29 @@ export class Switchboard {
     return true;
   }
 
+  // askHeld asks whether to send what was held back.
+  askHeld(words: HeldWords) {
+    this.ask(words, { kind: "held", held: words.key });
+  }
+
+  // leaveHeld is for when that was sent or dismissed at a tap.
+  leaveHeld(key: number) {
+    const ask = this.asking?.ask;
+    if (ask?.kind === "held" && ask.held === key) this.reset();
+  }
+
+  private aboutHeld(key: number, held: number, { text, unclear }: { text: string; unclear: boolean }) {
+    const is = parseAnswer(text)?.is;
+    const order = heldOrder(text);
+    if (order?.do === "dismiss" && order.all) {
+      this.reset();
+      this.ports.dismissHeld(held, true);
+    } else if (is === "no" || order?.do === "dismiss") this.drop(key);
+    else if (!unclear && (is === "yes" || is === "message" || order?.do === "send")) this.accept(key);
+    else return false;
+    return true;
+  }
+
   // accept is a tap on the button that says yes.
   accept(key: number) {
     const asked = this.asked(key);
@@ -210,6 +241,10 @@ export class Switchboard {
     if (ask.kind === "confirm") this.start(() => this.carryOut(ask.command, asked));
     else if (ask.kind === "none") this.start(() => this.make({ do: "create", for: ask.target }, asked));
     else if (ask.kind === "unconfirmed") this.start(() => this.request(ask.wanted, asked));
+    else if (ask.kind === "held") {
+      this.reset();
+      this.ports.sendHeld(ask.held);
+    }
   }
 
   pick(key: number, chat: string) {
@@ -217,7 +252,10 @@ export class Switchboard {
   }
 
   drop(key: number) {
-    if (this.asked(key)) this.reset();
+    const ask = this.asked(key)?.ask;
+    if (!ask) return;
+    this.reset();
+    if (ask.kind === "held") this.ports.dismissHeld(ask.held, false);
   }
 
   asMessage(key: number) {

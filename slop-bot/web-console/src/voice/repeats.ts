@@ -46,7 +46,7 @@ export class Repeats {
   // just asked for. unsettled: the page still looks for the chat or asks which.
   choosesChat(messages: readonly VoiceMessage[], unsettled: boolean) {
     if (this.switchedAt === -Infinity) return false;
-    return unsettled || (performance.now() - this.switchedAt < CHOOSES_WITHIN_MS && !this.asked(messages));
+    return unsettled || (performance.now() - this.switchedAt < CHOOSES_WITHIN_MS && !this.isAsked(messages));
   }
 
   // replied is for a prompt that the chat has taken. The page is told of it
@@ -58,12 +58,12 @@ export class Repeats {
   // possible is asked as the user begins to talk, of what they had seen then.
   // replying: a prompt of theirs is on its way.
   possible(messages: readonly VoiceMessage[], replying: boolean) {
-    return performance.now() - this.answeredAt < AGAIN_WITHIN_MS && (replying || !this.asked(messages));
+    return performance.now() - this.answeredAt < AGAIN_WITHIN_MS && (replying || !this.isAsked(messages));
   }
 
-  // asked reports whether the agent waits for an answer. A question that the
+  // isAsked reports whether the agent waits for an answer. A question that the
   // user has said something to since has had its answer.
-  private asked(messages: readonly VoiceMessage[]) {
+  isAsked(messages: readonly VoiceMessage[]) {
     const last = lastSaid(messages);
     return last?.role === "assistant" && last.id !== this.repliedTo && asking.test(last.text);
   }

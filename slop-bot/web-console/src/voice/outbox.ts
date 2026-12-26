@@ -16,6 +16,8 @@ export interface Utterance {
   spoken?: Spoken;
   // What it is part of, hands-free.
   request?: SpokenRequest;
+  // The newest that was held back as it began, hands-free, by its key.
+  held?: number;
 }
 
 // Why something said isn't sent by itself. doubts: it may have been misheard,

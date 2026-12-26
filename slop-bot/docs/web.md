@@ -912,14 +912,37 @@ there once Slop Voice has speech and turn detection.
   end.
 - **What may not have been you isn't sent.** The newest is shown with a bin to
   dismiss it and an arrow to send it, and the microphone stays on. **2 more not
-  sent** opens the others. The buttons do nothing for the first half second, in
-  case the words changed under your finger. Held back is a word or scrap too short
+  sent** opens the others, with **Dismiss all**. The buttons do nothing for the
+  first half second, in case the words changed under your finger. Held back is a word or scrap too short
   to be sure of, "Start talking", or "Start" with nothing after it for a second (it may
   have been "Stop", so it silences the reply too), a phrase that speech recognition
   makes up from faint noise ("Thank you"), and talk that is much quieter than
   yours, such as a video's. "Yes", "no" and "stop" still work on their own.
   The first voice it hears is taken for yours, so start talking before the
   video does. If you have moved away and are held back, sending it teaches the page.
+- **Clear or send it by voice**, hands-free:
+
+  | Say | What happens |
+  | --- | --- |
+  | "Dismiss that" | Clears the newest |
+  | "Dismiss all" | Clears all of them |
+  | "Send that" | Reads the newest back, and sends it once you say "yes" |
+
+  It has to be all that you say, and the page waits a second for more, so "Dismiss
+  that idea and try again" goes to the agent. So do these words when nothing is
+  held. "Send it" works too, unless the agent has just asked you something. Each is
+  about what was held as you began to speak, not what came since. While the page
+  asks you something else, only "dismiss the held message" or "dismiss all held
+  messages" clears any.
+- **Left alone, it goes after two minutes.** The time stops while you have the list
+  open, are asked about one, or can't see the page, and then starts again.
+- **Not sent**, at the top of the [voice settings](#voice-settings), has the last 20
+  that were dismissed or left, each with an arrow to send it to the conversation it
+  was said in. They are only in the page's memory: loading it again forgets them.
+- **"One message wasn't sent"** is said once, after three seconds of quiet, and not
+  again until you have done something about it, or have sent something else with
+  nothing held. It isn't said in quiet hours, nor of what was most likely noise or
+  "Stop".
 - **"Yes" or "no" said again** just after you answered the page aloud is held back
   in the same way, for 15 seconds, as you may not have noticed that it was taken.
   It goes to the agent if the agent's last message, not replied to yet, has a

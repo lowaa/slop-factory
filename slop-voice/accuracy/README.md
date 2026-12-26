@@ -242,7 +242,8 @@ On a phone "Stop" was also heard as "Start talking", which none of these
 recordings gave. The Voice page holds that back by itself, as it does "Start".
 Kokoro's "Cancel" and each longer command but one were sent for all 12 voices,
 "Start the build" among them. "Start it" was often heard as "Started" and held
-back, with the hint or without.
+back, with the hint or without. "Dismiss that" was sent for all 12, and "Send that"
+for 11: the other was held back as brief, which the page heeds all the same.
 
 No sentence that was one turn was held back. Of those that a pause split,
 5% of the parts were, so the page should join a part to its request before it
