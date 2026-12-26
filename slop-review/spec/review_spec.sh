@@ -5,6 +5,12 @@ Describe 'review.sh'
   BeforeEach checkout_setup
   AfterEach checkout_cleanup
 
+  It "puts the go toolchain's own directory first on the reviewer's PATH, as go run does"
+    When run "${MAIN}/slop-review/review.sh"
+    The status should be success
+    The result of function reviewer_first_path should eq '/stub/goroot/bin'
+  End
+
   Describe 'the .env it passes slop-review'
     It "is its own checkout's"
       : > "${MAIN}/.env"

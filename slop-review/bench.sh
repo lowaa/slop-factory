@@ -27,10 +27,12 @@ fi
 
 cd "$SCRIPT_DIR"
 # Exec'd from Go's build cache, not through `go run`, for the reason
-# review.sh gives: a SIGTERM must reach the benchmark.
+# review.sh gives: a SIGTERM must reach the benchmark. PATH as there too.
 MODULE=github.com/lowaa/slop-factory/slop-review
 REVIEWER="$(go tool -n "$MODULE/cmd/slop-review")"
 BENCH="$(go tool -n "$MODULE/cmd/slop-review-bench")"
+GOROOT_DIR="$(go env GOROOT)"
+export PATH="$GOROOT_DIR/bin:$PATH"
 exec "$BENCH" \
   --slop-review-bin="$REVIEWER" \
   --persona-dir="$SCRIPT_DIR/personas" \

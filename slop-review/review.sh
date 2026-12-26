@@ -270,12 +270,18 @@ if [[ -n "$ENV_FILE" ]]; then
   ENV_FILE_ARGS+=("--env-file=$ENV_FILE")
 fi
 
-# build_reviewer builds slop-review and prints the binary's path in Go's
-# build cache. It is exec'd from there rather than through `go run`, which
+# build_reviewer builds slop-review and sets REVIEWER to the binary's path in
+# Go's build cache. It is exec'd from there rather than through `go run`, which
 # dies of a SIGTERM without passing it on: the PID the caller holds has to be
 # the reviewer's for a signal to stop the review.
+#
+# As `go run` does, it puts the toolchain's own directory first on PATH: a
+# reviewer that checks formatting must not find another version's gofmt.
 build_reviewer() {
-  go tool -n github.com/lowaa/slop-factory/slop-review/cmd/slop-review
+  local goroot
+  REVIEWER="$(go tool -n github.com/lowaa/slop-factory/slop-review/cmd/slop-review)"
+  goroot="$(go env GOROOT)"
+  export PATH="$goroot/bin:$PATH"
 }
 
 # `label` is a subcommand, not a review: none of the review-only flags added
@@ -283,7 +289,7 @@ build_reviewer() {
 if [[ "${1:-}" == "label" ]]; then
   shift
   cd "$SCRIPT_DIR"
-  REVIEWER="$(build_reviewer)"
+  build_reviewer
   exec "$REVIEWER" label ${ENV_FILE_ARGS+"${ENV_FILE_ARGS[@]}"} "$@"
 fi
 
@@ -355,7 +361,7 @@ if [[ -n "$TOOL_VERSION" ]]; then
 fi
 
 cd "$SCRIPT_DIR"
-REVIEWER="$(build_reviewer)"
+build_reviewer
 # ${args+...} rather than a bare "${args[@]}": expanding an empty array is an
 # unbound-variable error under `set -u` on bash < 4.4. TOOL_VERSION_ARGS
 # comes before "$@" so an explicit --tool-version in the caller's own args

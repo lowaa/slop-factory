@@ -10,7 +10,11 @@ setup() {
   mkdir -p "${BATS_TEST_TMPDIR}/bin" "${BATS_TEST_TMPDIR}/work/sub"
   cat > "${BATS_TEST_TMPDIR}/bin/go" << 'STUB'
 #!/usr/bin/env bash
-[[ "$1 $2" == "tool -n" ]] && echo "${REVIEWER_STUB}"
+case "$*" in
+  "tool -n "*) echo "${REVIEWER_STUB}" ;;
+  "env GOROOT") echo /stub/goroot ;;
+  *) exit 1 ;;
+esac
 STUB
   export REVIEWER_STUB="${BATS_TEST_TMPDIR}/reviewer"
   cat > "${REVIEWER_STUB}" << 'STUB'

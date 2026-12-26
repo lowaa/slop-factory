@@ -27,11 +27,16 @@ checkout_setup() {
 
   cat > "${SCRATCH}/bin/go" << 'EOF'
 #!/usr/bin/env bash
-[[ "$1 $2" == "tool -n" ]] && echo "${REVIEWER_STUB}"
+case "$*" in
+  "tool -n "*) echo "${REVIEWER_STUB}" ;;
+  "env GOROOT") echo /stub/goroot ;;
+  *) exit 1 ;;
+esac
 EOF
   cat > "${REVIEWER_STUB}" << 'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$@" > "${REVIEWER_ARGS}"
+printf '%s\n' "${PATH%%:*}" > "${REVIEWER_ARGS}.path"
 EOF
   chmod +x "${SCRATCH}/bin/go" "${REVIEWER_STUB}"
   PATH="${SCRATCH}/bin:${PATH}"
@@ -44,6 +49,11 @@ checkout_cleanup() {
 # reviewer_args: what review.sh ran the reviewer with.
 reviewer_args() {
   cat "${REVIEWER_ARGS}"
+}
+
+# reviewer_first_path: the first directory on the reviewer's PATH.
+reviewer_first_path() {
+  cat "${REVIEWER_ARGS}.path"
 }
 
 # env_file_args: just its --env-file arguments.
