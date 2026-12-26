@@ -41,8 +41,8 @@ SLOP_VOICE_ACCURACY=/tmp/clips SLOP_VOICE_ACCURACY_MODEL=whisper-large-v3 go tes
 | engines keep to themselves | one sentence, while it watches the engine | that the engine opens no network connection and writes no file |
 | scraps | 150 ms to a second cut from the middle of a sentence, and silence, hiss and taps | that at most 3 of 60 up to 300 ms are sent, never a stock phrase, and nothing that isn't speech |
 | whole sentences | 200 sentences, as recorded and at -42 dB | that none that is one turn is held back |
-| one word | 100 people each say "yes", "no", "stop" and "go", and four words that are no answer | that 80% of the first four are sent, at most 5% of the others, and none of the first four as "yes", "no", "stop", "cancel" or "start" |
-| short commands | 12 of Kokoro's voices say ten commands, and "Thank you" | that all of two words or more are sent, and "Thank you" isn't |
+| one word | 150 people each say "yes", "no", "stop" and "go", and four words that are no answer. "Stop" is also said with others talking | that 80% of the first four are sent, at most 5% of the others, and none of the first four as "yes", "no", "stop", "cancel" or "start". With others talking, that 70% are sent |
+| short commands | 12 of Kokoro's voices say thirteen commands, and "Thank you" | that all of two words or more are sent, none of them as "Stop", and "Thank you" isn't |
 | a voice further away | 14 people, each with someone 10 to 25 dB quieter, in turns with them and all through | nothing: `distance.ts` then counts whom the page holds back |
 | phrases | `phrases.txt`, commands with fillers, corrections and names | what is heard, and what the user would be asked about |
 
@@ -214,18 +214,29 @@ Of 60 scraps of each length, cut from sentences at -26, -40 and -50 dB, on
 From half a second, a scrap is often several words that somebody did say, and
 only its loudness could tell whose. Silence, hiss and taps gave no words.
 
-One word, by 100 people each:
+One word, by 150 people each. An utterance with at most 1.2 s of speech is
+transcribed with a hint that it may be "Stop", "Cancel" or "Be quiet". On
+26 December 2026, without the hint and with it:
 
-| said | sent | held back | no words | sent as another word |
+| said | sent | held back | no words | sent as something else |
 | --- | --- | --- | --- | --- |
-| "yes" | 94 | 4 | 3 | 0 |
-| "no" | 95 | 3 | 2 | 0 |
-| "stop" | 91 | 6 | 3 | 0 |
-| "go" | 85 | 11 | 4 | 1, "okay" |
-| "up", "down", "left" and "off" | 3 of 400 | 386 | 11 | 3, one of them "go" |
+| "yes" | 136, 139 | 12, 10 | 3, 2 | 1, 1: "yeah" |
+| "no" | 132, 142 | 16, 7 | 3, 2 | 3, 1 |
+| "stop" | 133, 142 | 14, 5 | 3, 3 | 0, 0 |
+| "go" | 123, 133 | 23, 13 | 4, 4 | 0, 0 |
+| "stop", others talking 12 dB below | 129, 147 | 23, 7 | 3, 1 | 23, 11 |
+| "up", "down", "left" and "off", with the hint alone | 13 of 600 | 575 | 13 | 8, three of them "stop" |
 
-A row can come to more than 100: a recording can become two turns. Kokoro's
-"Cancel" was sent for 10 of 12 voices, and each longer command for all 12.
+A row can come to more than 150: a recording can become two turns. With others
+talking, most of what was sent as something else had their words in it. "Start",
+"stomp", "go" or "stock" came instead of "stop" 5 times without the hint, and
+once with it.
+
+On a phone "Stop" was also heard as "Start talking", which none of these
+recordings gave. The Voice page holds that back by itself, as it does "Start".
+Kokoro's "Cancel" and each longer command but one were sent for all 12 voices,
+"Start the build" among them. "Start it" was often heard as "Started" and held
+back, with the hint or without.
 
 No sentence that was one turn was held back. Of those that a pause split,
 5% of the parts were, so the page should join a part to its request before it
