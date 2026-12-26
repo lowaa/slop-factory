@@ -616,6 +616,37 @@ describe("“the second one” after asking for another chat", () => {
     expect(b.chat.sent).toMatchObject([{ chat: "01", text: "The second one." }]);
   });
 
+  it("is for the agent while the page does something else than a switch", async () => {
+    b.ticketsFound = new Promise(() => { /* still asked for */ });
+    await b.utters("Which chat is this?");
+    expect(b.state.seeking).toBe(true);
+    await b.utters("The second one.");
+    expect(texts()).toEqual(["The second one."]);
+  });
+
+  it("is for the agent in the chat that the user had moved to before the switch was written down", async () => {
+    add("01", "02");
+    await b.starts();
+    await b.ends();
+    b.desk.select("01");
+    await b.settle();
+    await b.written("Switch to the voice chat.");
+    expect(b.state.notice).toContain("have moved since");
+    await b.utters("The second one.");
+    expect(b.chat.sent).toMatchObject([{ chat: "01", text: "The second one." }]);
+  });
+
+  it("isn't asked for where there is nothing to choose from", async () => {
+    await b.utters("Switch to the voice chat.");
+    await heard();
+    await b.utters("The one from this morning.");
+    expect(b.announced.at(-1)).toBe("I didn’t catch that. Say “cancel” to leave it.");
+    await heard();
+    await b.utters("Cancel.");
+    expect(b.state.command).toBeUndefined();
+    expect(texts()).toEqual([]);
+  });
+
   it("is for the agent after a switch that was work for it", async () => {
     await b.utters("Switch to the new API.");
     await vi.advanceTimersByTimeAsync(1000);

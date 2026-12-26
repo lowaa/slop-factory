@@ -1398,10 +1398,11 @@ export class VoiceDesk {
   // read: the user has seen the text and asked for it to be sent.
   private obey(words: Utterance, read = false) {
     const command = parseCommand(words.text);
-    if (command?.do === "switch") this.repeats.switched();
+    const here = words.chat.id === this.visit?.id;
+    if (here && command?.do === "switch") this.repeats.switched();
     else this.repeats.movedOn();
     if (!command) this.outbox.add(words, read);
-    else if (words.chat.id === this.visit?.id) this.switchboard.run(command, words);
+    else if (here) this.switchboard.run(command, words);
     else this.update({ notice: `You said “${words.text}” and have moved since, so nothing was done.` });
   }
 

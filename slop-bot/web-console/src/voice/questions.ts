@@ -55,8 +55,13 @@ export function isChoosing(open: Open) {
   return isCommand(open) && (open.ask.kind === "which" || open.ask.kind === "near");
 }
 
+function howToChoose(open: Open) {
+  const none = isCommand(open) && open.ask.kind === "near" && !open.ask.choices.length;
+  return none ? "Say “cancel” to leave it." : "Which conversation? Say “the first one”, or its name.";
+}
+
 export function askAgain(open: Open) {
-  return "I didn’t catch that. " + (isChoosing(open) ? "Which conversation? Say “the first one”, or its name." : "Is it right?");
+  return "I didn’t catch that. " + (isChoosing(open) ? howToChoose(open) : "Is it right?");
 }
 
 // How to answer by voice. Hands-free, the microphone listens for it once the

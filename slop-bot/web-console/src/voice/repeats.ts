@@ -45,6 +45,7 @@ export class Repeats {
   // choosesChat reports whether "the second one" is about the switch that was
   // just asked for. unsettled: the page still looks for the chat or asks which.
   choosesChat(messages: readonly VoiceMessage[], unsettled: boolean) {
+    if (this.switchedAt === -Infinity) return false;
     return unsettled || (performance.now() - this.switchedAt < CHOOSES_WITHIN_MS && !this.asked(messages));
   }
 
