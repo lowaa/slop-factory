@@ -133,6 +133,19 @@
   }
 }
 
+// What is asked has to be in view with its answers, so on a short screen the
+// conversation gives up its room until it is answered.
+.voice-page[data-asking="true"] {
+  .voice-messages {
+    min-height: 0;
+  }
+
+  .voice-controls {
+    min-height: 0;
+    max-height: max(75%, min(100%, 40rem));
+  }
+}
+
 .voice-announcement:empty {
   display: none;
 }

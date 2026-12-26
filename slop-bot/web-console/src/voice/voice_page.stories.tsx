@@ -6,7 +6,7 @@ import { Example } from "../test/example";
 import { snapshot } from "../test/fixtures";
 import { idle, reply, said, type VoiceBench } from "../test/voice";
 import { VoiceExample, type VoiceExampleProps } from "../test/voice_example";
-import { others, parameters, phone, type SetBench } from "../test/voice_setup";
+import { nearLongRoad, others, parameters, phone, shortPhone, type SetBench } from "../test/voice_setup";
 import { VoiceChatError } from "./voice_chat";
 
 export default {
@@ -436,6 +436,35 @@ export const Which: StoryObj = story(async context => {
 }, others);
 export const MobileWhich: StoryObj = { ...story(which, others), globals: phone };
 export const MobileDarkWhich: StoryObj = { render: () => <Page dark set={others} />, play: which, globals: phone };
+
+// Scrolled away, or under the card's sticky buttons.
+function hidden(button: HTMLElement) {
+  const { left, top, bottom } = button.getBoundingClientRect();
+  return [top + 2, bottom - 2].some(y => !button.contains(document.elementFromPoint(left + 10, y)));
+}
+
+const near: StoryObj["play"] = async ({ canvas }) => {
+  await handsFree(canvas);
+  const interrupting = () => canvas.queryByRole("combobox", { name: "Interrupting a reply by talking" });
+  await expect(interrupting()).toBeVisible();
+  await bench.utters("Switch to the long road chat.");
+  await expect(await canvas.findByRole("heading", { name: "No conversation is called “long road”" })).toHaveFocus();
+  const choices = canvas.getAllByRole("button", { name: /^Long / });
+  await expect(choices).toHaveLength(3);
+  const ways = ["Cancel", "End hands-free"].map(name => canvas.getByRole("button", { name }));
+  await expect([...choices, ...ways].filter(hidden)).toEqual([]);
+  await expect(interrupting()).toBeNull();
+};
+const nearAnswered: StoryObj["play"] = async context => {
+  await near(context);
+  const { canvas, userEvent } = context;
+  await userEvent.click(canvas.getByRole("button", { name: "Cancel" }));
+  await expect(await canvas.findByRole("combobox", { name: "Interrupting a reply by talking" })).toBeVisible();
+};
+export const HandsFreeNear: StoryObj = story(nearAnswered, nearLongRoad);
+export const MobileHandsFreeNear: StoryObj = { ...story(near, nearLongRoad), globals: phone };
+export const MobileDarkHandsFreeNear: StoryObj = variants(MobileHandsFreeNear, nearLongRoad).mobileDark;
+export const ShortMobileHandsFreeNear: StoryObj = { ...MobileHandsFreeNear, globals: shortPhone };
 
 export const NoneByThatName: StoryObj = story(async ({ canvas, userEvent }) => {
   await connected(canvas);

@@ -103,7 +103,7 @@ function Open({ desk, id, state }: { desk: VoiceDesk; id: string; state: DeskSta
   }
   if (!chat) return <output className="voice-notice">Opening the conversation…</output>;
   return (
-    <div className="voice-page">
+    <div className="voice-page" data-asking={asking(state)}>
       <header>
         <Link to="/" search={{ view: "voice", chat: id, panel: "history" }} aria-label={`${chat.title}. Change conversation`}>
           <strong>{chat.title}</strong>
@@ -222,11 +222,11 @@ function Talk({ desk, state, readiness }: { desk: VoiceDesk; state: DeskState; r
   const { services, declined } = state.personal;
   const deafness = deaf(services);
   if (deafness === "consent") return <VoiceConsent desk={desk} state={state} />;
-  const asking = !declined && services.destinations.some(({ agreed }) => !agreed);
+  const consenting = !declined && services.destinations.some(({ agreed }) => !agreed);
   return (
     <>
       <Trouble desk={desk} state={state} />
-      {asking && <VoiceConsent desk={desk} state={state} />}
+      {consenting && <VoiceConsent desk={desk} state={state} />}
       <Paused desk={desk} state={state} />
       {!deafness && <Controls desk={desk} state={state} readiness={readiness} />}
     </>
@@ -267,13 +267,14 @@ function Controls({ desk, state, readiness }: { desk: VoiceDesk; state: DeskStat
   );
 }
 
+const asking = ({ command, question, doubtfulCancel }: DeskState) => !!(command ?? question ?? doubtfulCancel);
+
 function StopSpeaking({ desk }: { desk: VoiceDesk }) {
   return <Button onClick={() => desk.stopSpeaking()}><VolumeX aria-hidden size={18} />Stop speaking</Button>;
 }
 
 function PushToTalk({ desk, state, readiness }: { desk: VoiceDesk; state: DeskState; readiness?: Readiness }) {
   const open = state.command ?? state.question;
-  const asking = !!(open ?? state.doubtfulCancel);
   return (
     <>
       <div className="voice-buttons">
@@ -282,9 +283,9 @@ function PushToTalk({ desk, state, readiness }: { desk: VoiceDesk; state: DeskSt
           <Mic aria-hidden size={22} />{(state.talk === "off" ? "Hold to " : "Let go to ") + (open ? "answer" : state.talk === "off" ? "talk" : "send")}
         </HoldButton>
       </div>
-      {!asking && <small>Slide off the button to discard.</small>}
+      {!asking(state) && <small>Slide off the button to discard.</small>}
       {readiness?.status === "ready" && readiness.handsFree && (
-        <Button disabled={asking || state.transcribing || state.talk !== "off"} onClick={() => desk.startHandsFree()}>
+        <Button disabled={asking(state) || state.transcribing || state.talk !== "off"} onClick={() => desk.startHandsFree()}>
           <Mic aria-hidden size={18} />Start hands-free
         </Button>
       )}
@@ -302,8 +303,10 @@ function HandsFree({ desk, state, muted }: { desk: VoiceDesk; state: DeskState; 
         </Button>
         <Button onClick={() => desk.endHandsFree()}><Square aria-hidden size={18} />End hands-free</Button>
       </div>
-      <Choose label="Interrupting a reply by talking" value={state.personal.settings.sensitivity} names={sensitivityNames} order={sensitivities}
-        change={sensitivity => desk.personalise({ sensitivity })} />
+      {!asking(state) && (
+        <Choose label="Interrupting a reply by talking" value={state.personal.settings.sensitivity} names={sensitivityNames} order={sensitivities}
+          change={sensitivity => desk.personalise({ sensitivity })} />
+      )}
     </>
   );
 }
