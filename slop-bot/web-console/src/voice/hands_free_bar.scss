@@ -71,7 +71,6 @@
   border-radius: 50%;
   background: var(--color-accent);
   opacity: 0.35;
-  transform: scale(calc(1 + 0.35 * var(--level)));
   transition: transform 100ms linear;
   pointer-events: none;
 

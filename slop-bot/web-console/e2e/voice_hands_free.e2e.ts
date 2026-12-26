@@ -81,6 +81,14 @@ class HandsFree {
     await this.talk(false);
   }
 
+  // The microphone is off while the settings are open, and back after them.
+  async interruptible(how: "off" | "normal") {
+    await this.page.getByRole("link", { name: "Voice settings" }).tap();
+    await this.page.getByRole("combobox", { name: "Interrupting a reply by talking" }).selectOption(how);
+    await this.page.getByRole("link", { name: "Back to talking" }).tap();
+    await this.desk.tab.status(/^Listening/);
+  }
+
   audible(yes: boolean) {
     return this.page.waitForFunction(want => window.loudness() > 0.001 === want, yes);
   }
@@ -169,9 +177,9 @@ async function cancels(user: HandsFree) {
 }
 
 async function neverInterrupted(user: HandsFree) {
-  const { desk, page } = user;
+  const { desk } = user;
   await desk.setModel("fixture/echo");
-  await page.getByRole("combobox", { name: "Interrupting a reply by talking" }).selectOption("off");
+  await user.interruptible("off");
   await user.utter();
   await user.audible(true);
   await user.talk(true);
@@ -185,8 +193,8 @@ async function neverInterrupted(user: HandsFree) {
 }
 
 async function goesOn(user: HandsFree) {
-  const { desk, page } = user;
-  await page.getByRole("combobox", { name: "Interrupting a reply by talking" }).selectOption("normal");
+  const { desk } = user;
+  await user.interruptible("normal");
   await desk.idle();
   await desk.setModel("fixture/hold");
   await user.utter();

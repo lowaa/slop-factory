@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import Button from "@slop-factory/ui/button";
-import { ChevronDown, ChevronUp, SendHorizontal, X } from "lucide-react";
+import { ChevronDown, ChevronUp, SendHorizontal, Trash2 } from "lucide-react";
 import type { HeldFor, HeldWords } from "./held";
 import type { VoiceDesk } from "./voice_desk";
 
@@ -35,6 +35,8 @@ export function HeldBack({ desk, held }: { desk: VoiceDesk; held: readonly HeldW
   const others = held.length - 1;
   const all = open && others > 0;
   const shown = all ? held.toReversed() : held.slice(-1);
+  // Not disabled, which would take the focus from a button and give nothing to
+  // a keyboard that scrolls the list.
   const settled = useSettled(shown.map(({ key }) => key).join());
   return (
     <div className="voice-held">
@@ -42,8 +44,8 @@ export function HeldBack({ desk, held }: { desk: VoiceDesk; held: readonly HeldW
         {shown.map(({ key, text, why }) => (
           <div key={key}>
             <p>“{text}” <small>Not sent. {reasons[why]}</small></p>
-            <Button variant="ghost" aria-label={`Dismiss “${text}”`} title="Dismiss" disabled={!settled} onClick={() => desk.dropHeldWords(key)}><X aria-hidden size={20} /></Button>
-            <Button aria-label={`Send “${text}”`} title="Send" disabled={!settled} onClick={() => desk.sendHeld(key)}><SendHorizontal aria-hidden size={20} /></Button>
+            <Button variant="ghost" aria-label={`Dismiss “${text}”`} title="Dismiss" aria-disabled={!settled} onClick={() => { if (settled) desk.dropHeldWords(key); }}><Trash2 aria-hidden size={19} /></Button>
+            <Button aria-label={`Send “${text}”`} title="Send" aria-disabled={!settled} onClick={() => { if (settled) desk.sendHeld(key); }}><SendHorizontal aria-hidden size={20} /></Button>
           </div>
         ))}
       </div>

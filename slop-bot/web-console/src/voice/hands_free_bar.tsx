@@ -1,4 +1,4 @@
-import { useSyncExternalStore, type CSSProperties } from "react";
+import { useSyncExternalStore } from "react";
 import Button from "@slop-factory/ui/button";
 import LevelMeter from "@slop-factory/ui/level_meter";
 import { Mic, MicOff, VolumeX, X } from "lucide-react";
@@ -19,12 +19,17 @@ function micState({ hands, talk, speaking, personal }: DeskState) {
 
 // The page's status in a word or two. Nothing says that it is listening: the
 // microphone and its level do.
-function inBrief({ hands, talk, speaking, personal, command, question, doubtfulCancel, transcribing, seeking, sending, chat }: DeskState) {
+function inBrief(state: DeskState) {
+  const { hands, talk, command, question, doubtfulCancel } = state;
   if (hands!.muted) return "Muted";
   if (hands!.hearing) return undefined;
   if (talk === "opening") return "Starting…";
   if (talk === "paused") return "Asking…";
   if (talk === "off" && (command ?? question ?? doubtfulCancel)) return "Answer on screen";
+  return busyWith(state);
+}
+
+function busyWith({ speaking, personal, command, question, transcribing, seeking, sending, chat }: DeskState) {
   if (speaking) return personal.settings.sensitivity === "off" ? "Speaking, not listening" : "Speaking";
   if (command ?? question) return "Your answer?";
   if (transcribing) return "Writing…";
@@ -34,7 +39,7 @@ function inBrief({ hands, talk, speaking, personal, command, question, doubtfulC
 }
 
 function Pulse({ desk }: { desk: VoiceDesk }) {
-  return <span className="hands-free__pulse" style={{ "--level": useLevel(desk) } as CSSProperties} />;
+  return <span className="hands-free__pulse" style={{ transform: `scale(${1 + 0.35 * useLevel(desk)})` }} />;
 }
 
 export function StopSpeaking({ desk }: { desk: VoiceDesk }) {

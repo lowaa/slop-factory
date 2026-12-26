@@ -23,15 +23,6 @@
   font-size: var(--text-xs);
 }
 
-// The bar has no room for both, and the connection matters once it is lost.
-.exposure-more + .connection {
-  margin-inline-start: 0;
-
-  &[data-state="connected"] {
-    @include layout.visually-hidden;
-  }
-}
-
 .exposure-more {
   inset: calc(var(--bar-height) + env(safe-area-inset-top)) var(--space-3) auto auto;
   max-width: min(20rem, 100vw - 2 * var(--space-3));
