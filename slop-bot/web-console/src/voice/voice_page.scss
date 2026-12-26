@@ -12,9 +12,14 @@
     border-bottom: 1px solid var(--color-border);
     background: var(--color-rail);
 
-    .button {
+    > .button {
       min-height: 44px;
       margin: var(--space-2) var(--space-3);
+    }
+
+    .voice-renamable, .voice-renaming {
+      flex: 1;
+      min-width: 14rem;
     }
 
     a:not(.voice-link) {
@@ -23,7 +28,7 @@
       grid-template-columns: minmax(0, 1fr) auto;
       align-items: center;
       column-gap: var(--space-3);
-      min-width: 12rem;
+      min-width: 0;
       min-height: 44px;
       padding: var(--space-2) var(--space-3);
       color: inherit;
@@ -168,8 +173,41 @@
   }
 }
 
-.voice-announcement:empty {
-  display: none;
+.voice-announcement {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2) var(--space-3);
+
+  &:has(output:empty) {
+    display: none;
+  }
+
+  .button {
+    min-height: 44px;
+  }
+}
+
+.voice-renamable {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+
+  .button {
+    min-width: 44px;
+    min-height: 44px;
+    margin: 0;
+    padding: 0;
+  }
+}
+
+.voice-renaming {
+  padding: var(--space-2) var(--space-3);
+
+  p {
+    margin: var(--space-2) 0 0;
+  }
 }
 
 .voice-status {
@@ -408,11 +446,23 @@
     border-top: 0;
   }
 
-  &.chat-form > a:not(.voice-link) {
-    padding-inline: var(--space-3);
+  .voice-renamable, .voice-renaming {
+    border-top: 1px solid var(--color-border);
+  }
 
-    &[aria-current] {
+  .voice-renamable {
+    > a {
+      display: grid;
+      flex: 1;
+      gap: var(--space-1);
+      min-width: 0;
+      padding: var(--space-3);
+      overflow-wrap: anywhere;
+    }
+
+    &:has(a[aria-current]) {
       border-radius: var(--radius-sm);
+      background: var(--color-accent-dim);
     }
   }
 

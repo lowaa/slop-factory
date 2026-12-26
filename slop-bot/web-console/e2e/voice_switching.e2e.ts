@@ -13,6 +13,7 @@ const heard = [
   "Merge ticket 1.", "No.",
   "Go back to the last chat.",
   "Switch to the long wok cat.", "Yes.",
+  "Call this chat Mars.", "Change the name back.", "Rename this chat to release notes.", "Switch to the Venus chat.",
 ];
 
 const selected = (desk: Desk) => new URL(desk.page.url()).searchParams.get("chat");
@@ -140,6 +141,35 @@ async function byTouch(desk: Desk) {
   assert.equal(chat.settings.model, "fixture/echo");
 }
 
+const nameOf = async (desk: Desk, id: string) => (await desk.call("GetChat", { id })).chat.title;
+
+async function renames(desk: Desk) {
+  const { page, tab } = desk;
+  const here = selected(desk)!;
+  const before = await nameOf(desk, here);
+  await tab.utter();
+  await tab.announces("This chat is now called Mars.");
+  assert.equal(await nameOf(desk, here), "Mars");
+  await page.getByRole("link", { name: "Mars. Change conversation" }).waitFor();
+  await tab.utter();
+  await tab.announces(`This chat is now called ${before}.`);
+  assert.equal(await nameOf(desk, here), before);
+  await tab.utter();
+  await tab.announces("This chat is now called Release notes. Another conversation is called that too.");
+  await page.getByRole("button", { name: "Rename conversation" }).tap();
+  await page.getByRole("textbox", { name: "Conversation title" }).fill("Venus");
+  await page.getByRole("button", { name: "Save" }).tap();
+  await tab.announces("This chat is now called Venus.");
+  assert.equal(await nameOf(desk, here), "Venus");
+  await change(desk).tap();
+  await page.getByRole("link", { name: /^Release planning/ }).tap();
+  await tab.announces("Now in Release planning.");
+  await tab.utter();
+  await tab.announces("Now in Venus.");
+  assert.equal(selected(desk), here);
+  assert.deepEqual(await desk.prompts(here), []);
+}
+
 async function leftAlone(desk: Desk) {
   const { chat } = await desk.call("GetChat", { id: chats.long });
   assert.equal(chat.live, true);
@@ -156,6 +186,7 @@ const steps: Step[] = [
   ["goes back to the last one", goesBack],
   ["asks about a misheard name said without “chat”, and goes there on a yes", nearMiss],
   ["switches and makes one by touch", byTouch],
+  ["renames one by voice and by touch, and goes to it by its new name", renames],
   ["never stopped the work or read out what wasn't for here", leftAlone],
 ];
 

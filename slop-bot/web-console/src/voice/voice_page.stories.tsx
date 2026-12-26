@@ -71,6 +71,44 @@ export const MobileScrolledUp: StoryObj = variants(ScrolledUp, conversation).mob
 export const DarkScrolledUp: StoryObj = variants(ScrolledUp, conversation).dark;
 export const MobileDarkScrolledUp: StoryObj = variants(ScrolledUp, conversation).mobileDark;
 
+const longTitle: SetBench = b => {
+  b.chat.snapshots[7].chat = { ...idle, title: "Voice chat, 26 December at 10:42 am, about the release" };
+};
+const renaming: StoryObj["play"] = async ({ canvas, userEvent }) => {
+  await connected(canvas);
+  const pencil = canvas.getByRole("button", { name: "Rename conversation" });
+  const { width, height, right } = pencil.getBoundingClientRect();
+  await expect(Math.min(width, height)).toBeGreaterThanOrEqual(44);
+  await expect(right).toBeLessThanOrEqual(window.innerWidth);
+  await userEvent.click(pencil);
+  const field = canvas.getByRole("textbox", { name: "Conversation title" });
+  await expect(field).toHaveFocus();
+  await userEvent.keyboard("{Escape}");
+  await expect(canvas.getByRole("button", { name: "Rename conversation" })).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  bench.chat.renamings = [() => Promise.reject(new VoiceChatError("unknown", "unreachable"))];
+  await userEvent.keyboard("Mars{Enter}");
+  await expect(await canvas.findByText(/^Couldn’t confirm the new name/)).toBeVisible();
+  await expect(canvas.getByRole("textbox", { name: "Conversation title" })).toHaveValue("Mars");
+};
+export const Renaming: StoryObj = story(renaming, longTitle);
+export const MobileRenaming: StoryObj = variants(Renaming, longTitle).mobile;
+export const DarkRenaming: StoryObj = variants(Renaming, longTitle).dark;
+export const MobileDarkRenaming: StoryObj = variants(Renaming, longTitle).mobileDark;
+
+const renamed: StoryObj["play"] = async ({ canvas, userEvent }) => {
+  await connected(canvas);
+  await userEvent.click(canvas.getByRole("button", { name: "Rename conversation" }));
+  await userEvent.keyboard("Mars");
+  await userEvent.click(canvas.getByRole("button", { name: "Save" }));
+  await expect(await canvas.findByRole("link", { name: "Mars. Change conversation" })).toBeVisible();
+  await expect(canvas.getByText("This chat is now called Mars.")).toBeVisible();
+  await expect(canvas.getByRole("button", { name: "Undo the new name" })).toBeVisible();
+};
+export const Renamed: StoryObj = story(renamed, longTitle);
+export const MobileRenamed: StoryObj = variants(Renamed, longTitle).mobile;
+export const MobileDarkRenamed: StoryObj = variants(Renamed, longTitle).mobileDark;
+
 export const Listening: StoryObj = story(async ({ canvas, userEvent }) => {
   await connected(canvas);
   (await talkButton(canvas)).focus();

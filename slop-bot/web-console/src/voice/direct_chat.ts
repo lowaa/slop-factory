@@ -175,6 +175,17 @@ export class DirectChat implements VoiceChat {
     }
   }
 
+  async rename(chat: string, title: string) {
+    const id = identifier(chat);
+    try {
+      const { chat: renamed } = await this.service.updateChat({ id, title }, { timeoutMs });
+      if (!renamed) throw new Error("No conversation in the answer");
+      return chatState(renamed);
+    } catch (error) {
+      throw failure(error);
+    }
+  }
+
   async open(chat: string, signal?: AbortSignal) {
     const id = identifier(chat);
     try {

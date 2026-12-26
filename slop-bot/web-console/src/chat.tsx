@@ -6,7 +6,7 @@ import Button from "@slop-factory/ui/button";
 import { History, Plus } from "lucide-react";
 import type { Chat, GetChatOptionsResponse } from "../../webapi/gen/slopbot/web/v1/chat_pb";
 import type { GetDashboardResponse, Ticket } from "../../webapi/gen/slopbot/web/v1/web_pb";
-import { chatOptions, chats, chatSource, formText, timeoutMs } from "./chat_api";
+import { chatOptions, chats, chatSource, timeoutMs } from "./chat_api";
 import type { ChatMemory, Draft } from "./chat_draft";
 import { ChatHistory, ChatScope } from "./chat_history";
 import { Composer, type ComposerTools } from "./composer";
@@ -17,6 +17,7 @@ import { attentionCount } from "./attention_items";
 import { decisionText, statusText } from "./speech/readout";
 import { Connected } from "./queries";
 import { useRoute, validId } from "./routes";
+import { TitleForm } from "./title_form";
 import { TranscriptPanel } from "./transcript";
 import { TranscriptReader, type Reading } from "./transcript_reader";
 import { TicketLink } from "./work";
@@ -68,17 +69,13 @@ export function ChatContext({ chat, options, draft }: { draft?: Draft; chat: Cha
         </summary>
         <div>
           <Context chat={chat} options={options} />
-          <form onSubmit={event => {
-            event.preventDefault();
-            void update({ title: formText(new FormData(event.currentTarget), "title") });
-          }}>
-            <input aria-label="Conversation title" key={chat.title} defaultValue={chat.title} name="title" required maxLength={512} />
+          <TitleForm key={chat.title} title={chat.title} save={title => void update({ title })}>
             <Button disabled={saving} type="submit">Rename</Button>
             <Button disabled={saving} onClick={() => void update({ pinned: !chat.pinned })}>{chat.pinned ? "Unpin" : "Pin"}</Button>
             <Button disabled={saving || chat.live} onClick={() => void update({ archived: !chat.archived })}>
               {chat.archived ? "Unarchive" : "Archive"}
             </Button>
-          </form>
+          </TitleForm>
           {error && <p role="alert">{error}</p>}
         </div>
       </details>

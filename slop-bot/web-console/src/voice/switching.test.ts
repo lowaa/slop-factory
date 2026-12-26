@@ -246,6 +246,106 @@ describe("a new conversation", () => {
   });
 });
 
+const change = () => b.say("Change the name back.");
+
+describe("renaming", () => {
+  it("gives the chat the name, says it back, and finds it by that name at once", async () => {
+    await b.enter();
+    await b.say("Call this chat Mars.", unclear("Mars"));
+    expect(b.chat.renamed).toEqual([{ chat: "7", title: "Mars" }]);
+    expect(b.announced).toEqual(["This chat is now called Mars."]);
+    expect(b.state).toMatchObject({ chat: { id: "7", title: "Mars" }, announcement: "This chat is now called Mars." });
+    await b.say("Switch to the voice planning chat");
+    await b.say("Switch to the Mars chat.");
+    expect(b.shown).toEqual(["8", "7"]);
+    expect(b.chat.sent).toEqual([]);
+  });
+
+  it("allows a name that another has, and says so", async () => {
+    await b.enter();
+    await b.say("Rename this chat to slop voice planning");
+    expect(b.state.chat?.title).toBe("Slop voice planning");
+    expect(b.announced).toEqual(["This chat is now called Slop voice planning. Another conversation is called that too."]);
+  });
+
+  it("changes nothing for the name it has", async () => {
+    await b.enter();
+    await b.say("Call this chat Review component");
+    expect(b.chat.renamed).toEqual([]);
+    expect(b.announced).toEqual(["This chat is already called Review component."]);
+  });
+
+  it("puts the old name back", async () => {
+    await b.enter();
+    await b.say("Call this chat Mars");
+    await change();
+    expect(b.chat.renamed.at(-1)).toEqual({ chat: "7", title: "Review component" });
+    expect(b.announced.at(-1)).toBe("This chat is now called Review component.");
+    expect(b.chat.sent).toEqual([]);
+  });
+
+  it("leaves “the name” to the agent if it isn't clearly the chat's", async () => {
+    await b.enter();
+    await change();
+    await b.say("Call this chat Mars");
+    await b.say("Rename the function.");
+    await change();
+    expect(b.chat.sent.map(({ text }) => text)).toEqual(["Change the name back.", "Rename the function.", "Change the name back."]);
+    expect(b.chat.renamed).toHaveLength(1);
+    await b.say("Change this chat's name back");
+    expect(b.state.chat?.title).toBe("Review component");
+  });
+
+  it("leaves it to the agent too after something was typed to it", async () => {
+    await b.enter();
+    await b.say("Call this chat Mars");
+    b.desk.type("Rename the function.");
+    b.desk.sendTyped();
+    await b.settle();
+    await change();
+    expect(b.chat.sent.map(({ text }) => text)).toEqual(["Rename the function.", "Change the name back."]);
+    expect(b.chat.renamed).toHaveLength(1);
+  });
+
+  it("doesn't take names of nothing but small words for the same", async () => {
+    b.chat.add({ id: "10", title: "The" });
+    await b.enter();
+    await b.say("Call this chat Our conversation");
+    expect(b.announced).toEqual(["This chat is now called Our conversation."]);
+  });
+
+  it("has no name to put back in a chat that wasn't renamed", async () => {
+    await b.enter();
+    await b.say("Call this chat Mars");
+    await b.say("Switch to the voice planning chat");
+    await b.say("Change this chat's name back");
+    expect(b.announced.at(-1)).toBe("There is no earlier name to go back to.");
+    expect(b.chat.renamed).toHaveLength(1);
+  });
+
+  it("says when the name couldn't be confirmed, or was refused", async () => {
+    await b.enter();
+    b.chat.renamings = [unconfirmed, () => Promise.reject(new VoiceChatError("refused", "invalid"))];
+    await b.say("Call this chat Mars");
+    expect(b.announced.at(-1)).toBe("Couldn’t confirm the new name. Check the connection, then try again.");
+    await b.say("Call this chat Mars");
+    expect(b.announced.at(-1)).toBe("Slop-bot didn’t accept that name.");
+    expect(b.state).toMatchObject({ chat: { title: "Review component" }, renamed: undefined });
+  });
+
+  it("names the chat when the user has gone elsewhere meanwhile", async () => {
+    await b.enter();
+    const { wait, finish } = hanging<ChatState>();
+    b.chat.renamings = [wait];
+    await b.say("Call this chat Mars");
+    b.desk.select("8");
+    await b.settle();
+    finish({ ...idle, title: "Mars" });
+    await b.settle();
+    expect(b.state).toMatchObject({ chat: { id: "8", title: "Slop Voice planning" }, announcement: "Review component is now called Mars." });
+  });
+});
+
 describe("keeping chats apart", () => {
   it("leaves the old one at work, and never speaks its reply", async () => {
     await b.enter();

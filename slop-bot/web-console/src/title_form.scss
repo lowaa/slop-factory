@@ -1,0 +1,23 @@
+.title-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+
+  input {
+    flex: 1 1 8rem;
+    min-width: 0;
+    min-height: 44px;
+    padding-inline: var(--space-2);
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-sm);
+    background-color: var(--color-bg-raised);
+    color: var(--color-text);
+    font: inherit;
+    font-size: var(--text-input);
+  }
+
+  .button {
+    min-height: 44px;
+    margin: 0;
+  }
+}

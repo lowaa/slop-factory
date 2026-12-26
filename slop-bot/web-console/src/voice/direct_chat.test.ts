@@ -191,6 +191,17 @@ it("lists one scope's, most recently active first", async () => {
   expect(listChats).toHaveBeenCalledWith(expect.objectContaining({ recent: true, scope: expect.objectContaining({ kind: "ticket", target: "7" }), pageSize: 100 }), expect.anything());
 });
 
+it("renames a chat, and nothing else of it", async () => {
+  const updateChat = vi.fn(() => ({ chat: { ...chat, title: "Mars" } }));
+  expect(await direct({ updateChat }).rename("7", "Mars")).toMatchObject({ id: "7", title: "Mars" });
+  const [[asked]] = updateChat.mock.calls as unknown as [[Record<string, unknown>]];
+  expect(asked).toMatchObject({ id: 7n, title: "Mars" });
+  expect([asked.pinned, asked.archived, asked.settings]).toEqual([undefined, undefined, undefined]);
+  const failing = (code: Code) => direct({ updateChat() { throw new ConnectError("no", code); } }).rename("7", "Mars");
+  await expect(failing(Code.NotFound)).rejects.toMatchObject({ reason: "missing" });
+  await expect(failing(Code.Unavailable)).rejects.toMatchObject({ outcome: "unknown" });
+});
+
 it("creates a chat, and says whether one may have been made", async () => {
   const wanted = { requestId: "r", title: "New", scope: { kind: "global", target: "" }, settings: { harness: "pi", model: "", effort: "", mode: "developer" } };
   const createChat = vi.fn(() => ({ chat }));

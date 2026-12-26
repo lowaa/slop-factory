@@ -17,7 +17,7 @@ import type { SettingsStore } from "./settings_store";
 import { mayBeStop, spokenOrder } from "./spoken_order";
 import { SpokenRequest, type Words } from "./spoken_request";
 import { Store } from "./store";
-import { Switchboard, type CommandQuestion } from "./switchboard";
+import { Switchboard, type CommandQuestion, type Renamed } from "./switchboard";
 import { TurnTimes } from "./turn_times";
 import { Unconfirmed, type Sending } from "./unconfirmed";
 import { VoiceChatError, type ChatState, type FollowEvent, type VoiceChat, type VoiceMessage } from "./voice_chat";
@@ -96,6 +96,8 @@ export interface DeskState {
   reading: boolean;
   // What the page last said of itself, until the next press.
   announcement?: string;
+  // The chat that was renamed last, if that can be undone.
+  renamed?: Renamed;
   // The last thing that went wrong, until the next press.
   notice?: string;
 }
@@ -311,11 +313,15 @@ export class VoiceDesk {
         this.page?.go(chat);
       },
       showList: () => { if (this.visit) this.page?.showList(this.visit.id); },
+      renamed: ({ id, title }) => {
+        const { chat } = this.state.snapshot();
+        if (chat?.id === id) this.update({ chat: { ...chat, title } });
+      },
       tell: text => this.announce(text),
       send: (said, read) => {
         // The switch itself, sent at a tap, is nothing else that they asked.
         if (!read) this.repeats.movedOn();
-        this.outbox.add(said, read);
+        this.toAgent(said, read);
       },
       changed: () => this.changed(),
     });
@@ -898,7 +904,7 @@ export class VoiceDesk {
     if (!chat || !text || following !== "live") return;
     this.type("");
     this.update({ notice: undefined, announcement: undefined });
-    this.outbox.add({ chat: { id: chat.id, title: chat.title }, text, doubts: [] }, true);
+    this.toAgent({ chat: { id: chat.id, title: chat.title }, text, doubts: [] }, true);
   }
 
   // offerText has the page take what is typed, once it is known that voice
@@ -945,6 +951,7 @@ export class VoiceDesk {
     this.update({
       question: this.outbox.question, sending: this.outbox.sending,
       command: this.switchboard.question, seeking: this.switchboard.busy,
+      renamed: this.switchboard.renamed,
     });
     void this.ask();
     this.tune();
@@ -1394,6 +1401,11 @@ export class VoiceDesk {
     return was;
   }
 
+  private toAgent(words: Utterance, read: boolean) {
+    this.switchboard.movedOn();
+    this.outbox.add(words, read);
+  }
+
   // obey does what the page was told, and sends the agent everything else.
   // read: the user has seen the text and asked for it to be sent.
   private obey(words: Utterance, read = false) {
@@ -1401,7 +1413,7 @@ export class VoiceDesk {
     const here = words.chat.id === this.visit?.id;
     if (here && command?.do === "switch") this.repeats.switched();
     else this.repeats.movedOn();
-    if (!command) this.outbox.add(words, read);
+    if (!command) this.toAgent(words, read);
     else if (here) this.switchboard.run(command, words);
     else this.update({ notice: `You said “${words.text}” and have moved since, so nothing was done.` });
   }

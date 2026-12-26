@@ -57,6 +57,20 @@ export class TestChat implements VoiceChat {
     return this.creations.shift()?.() ?? Promise.resolve(this.add({ id: String(19 + this.created.length), title: wanted.title, scope: wanted.scope, resumable: false }));
   }
 
+  readonly renamed: { chat: string; title: string }[] = [];
+  // Each renaming's answer. The chat has the name otherwise.
+  renamings: (() => Promise<ChatState>)[] = [];
+
+  rename(chat: string, title: string) {
+    this.renamed.push({ chat, title });
+    const next = this.renamings.shift();
+    if (next) return next();
+    const now = { ...this.snapshots[chat].chat, title };
+    this.snapshots[chat] = { ...this.snapshots[chat], chat: now };
+    this.recent = this.recent.map(one => one.id === chat ? now : one);
+    return Promise.resolve(now);
+  }
+
   open(chat: string) {
     this.opened.push(chat);
     return this.openFails ? Promise.reject(this.openFails) : Promise.resolve(this.snapshots[chat]);
