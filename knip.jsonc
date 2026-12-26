@@ -30,7 +30,7 @@
       ]
     },
     "slop-bot/web-console": {
-      "entry": ["src/main.tsx", "e2e/*.e2e.ts", "e2e/voice_direct.ts"],
+      "entry": ["src/main.tsx", "e2e/*.e2e.ts", "e2e/voice_direct.ts", "src/test/phone_bench.tsx"],
       "project": ["e2e/*.ts", "src/**/*.{ts,tsx}", ".storybook/*.{ts,tsx}", "*.config.ts"]
     },
     "slop-bot/web-kanban": {

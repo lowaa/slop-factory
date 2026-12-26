@@ -20,7 +20,13 @@ export class PhoneBench {
   }
 
   static async start() {
-    const server = await createServer({ server: { host: "127.0.0.1", port: 0, hmr: false } });
+    const server = await createServer({
+      server: { host: "127.0.0.1", port: 0, hmr: false },
+      // Known before the first page asks: finding another dependency then
+      // breaks the pages that are loading. Another test's server has its own.
+      optimizeDeps: { entries: ["src/test/phone_bench.tsx"] },
+      cacheDir: "node_modules/.vite/phone_bench",
+    });
     await server.listen();
     return new PhoneBench(server, await chromium.launch());
   }
