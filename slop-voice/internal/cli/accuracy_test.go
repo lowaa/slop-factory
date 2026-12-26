@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -321,12 +322,18 @@ type follower struct {
 	sounds  []*listening.Sound
 	failed  []error
 	now     int64
+	// Somebody is, so there is nothing to wait for.
+	speaking atomic.Bool
 }
 
 func (f *follower) Heard(samples int64, _ bool) { f.heard <- samples }
-func (f *follower) SpeechStarted(int64)         { f.starts = append(f.starts, f.now) }
-func (*follower) Undetected(error)              {}
+func (f *follower) SpeechStarted(int64) {
+	f.speaking.Store(true)
+	f.starts = append(f.starts, f.now)
+}
+func (*follower) Undetected(error) {}
 func (f *follower) TurnEnded(_, last int64, _ time.Duration) {
+	f.speaking.Store(false)
 	f.ends, f.at = append(f.ends, last), append(f.at, f.now)
 }
 func (f *follower) Discarded(int64)           {}
@@ -344,6 +351,13 @@ func (f *follower) Transcribed(_ int64, s *provider.Transcription, sound *listen
 // listen has the whole pipeline hear pcm as a hands-free microphone.
 func (r *real) listen(t *testing.T, pcm []int16, bar *listening.Bar) *follower {
 	t.Helper()
+	return r.listenOver(t, pcm, bar, nil)
+}
+
+// listenOver has it know an order too, which it waits for as it does when the
+// microphone is no faster than life.
+func (r *real) listenOver(t *testing.T, pcm []int16, bar *listening.Bar, isOrder func(*provider.Transcription) bool) *follower {
+	t.Helper()
 	const step = second / 50
 	f := &follower{heard: make(chan int64, 1), settled: make(chan struct{}, 1)}
 	s := session.New(&session.Options{Logger: r.log})
@@ -353,6 +367,9 @@ func (r *real) listen(t *testing.T, pcm []int16, bar *listening.Bar) *follower {
 		Format: content.Format{SampleRate: second}, Backlog: time.Second, Events: f,
 		Bar: func() *listening.Bar { return bar },
 	})
+	if isOrder != nil {
+		l.Orders = func() func(*provider.Transcription) bool { return isOrder }
+	}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go func() { defer close(done); l.Run(ctx) }()
@@ -360,6 +377,9 @@ func (r *real) listen(t *testing.T, pcm []int16, bar *listening.Bar) *follower {
 		f.now += int64(len(chunk))
 		require.NoError(t, l.Hear(encode(chunk)))
 		<-f.heard
+		for isOrder != nil && !f.speaking.Load() && !l.Idle() {
+			<-f.settled
+		}
 	}
 	for !l.Idle() {
 		<-f.settled

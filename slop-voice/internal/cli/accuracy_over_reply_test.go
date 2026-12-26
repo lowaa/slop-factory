@@ -1,0 +1,150 @@
+package cli_test
+
+import (
+	"fmt"
+	"math/rand/v2"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	pb "github.com/lowaa/slop-factory/slop-voice/api/gen/slopvoice/v1"
+	"github.com/lowaa/slop-factory/slop-voice/internal/content"
+	"github.com/lowaa/slop-factory/slop-voice/internal/doubt"
+	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
+	"github.com/lowaa/slop-factory/slop-voice/internal/voiceapi"
+)
+
+var replyVoices = []string{"af_heart", "af_bella", "am_adam", "am_michael", "bf_emma", "bf_lily", "bm_daniel", "bm_george"}
+
+// replies has some with a stop in them, and some with what sounds like one.
+var replies = []string{
+	"First I'll stop the server, then I'll stop the queue and start both again.",
+	"The build stopped at the last step, so nothing was shipped.",
+	"At the top of the list is the shop page. It's in stock.",
+	"I started the tests. The start takes a minute, and it's a steep one.",
+	"What's the status? Start with the first step, and store what you got.",
+	"The status is good. The stack is stable, the store is open, and the stale copy is gone.",
+	"The pull request is merged and the checks are green. Do you want me to go on with the next ticket?",
+	"I found two places where the timeout is wrong. Both are short, so I fixed them and added a test.",
+	"There are three open questions. The first is about the name, and the others are about cost.",
+}
+
+// aside is what came of the short sounds over one reply.
+type aside struct {
+	heard, orders int
+	words         []string // of the orders
+}
+
+// over has the pipeline hear pcm while text is read aloud.
+func (a *aside) over(t *testing.T, r *real, pcm []int16, text string) *follower {
+	t.Helper()
+	return r.listenOver(t, slices.Concat(make([]int16, second/2), pcm, make([]int16, 4*second)), voiceapi.Bar(pb.Sensitivity_SENSITIVITY_NORMAL), func(said *provider.Transcription) bool {
+		a.heard++
+		order := doubt.IsSilence(said, []content.Text{content.NewText(text)})
+		if order {
+			a.orders++
+			a.words = append(a.words, said.Text.Reveal())
+		}
+		return order
+	})
+}
+
+// patches is what echo cancellation might leave of pcm: a bit now and then, each
+// too short to be taken for the user.
+func patches(dice *rand.Rand, pcm []int16) []int16 {
+	left := make([]int16, len(pcm))
+	for from := dice.IntN(second / 2); from < len(pcm); {
+		to := min(len(pcm), from+second*(12+dice.IntN(8))/100)
+		copy(left[from:to], pcm[from:to])
+		from = to + second*(20+dice.IntN(30))/100
+	}
+	return left
+}
+
+// TestAccuracyOfStopOverAReply has 150 people say "stop" while a reply is read
+// aloud, and the reply's echo say what it says.
+func TestAccuracyOfStopOverAReply(t *testing.T) {
+	r := newRealSaying(t, realTranscriber(), 200*time.Millisecond, replyVoices)
+	kokoro, _, err := r.set.Synthesiser("")
+	require.NoError(t, err)
+	type reply struct {
+		text string
+		pcm  []int16
+	}
+	var read []reply
+	for _, text := range replies {
+		for _, voice := range replyVoices {
+			said := &recorder{}
+			require.NoError(t, kokoro.Synthesise(t.Context(), &provider.Speech{Text: content.NewText(text), Voice: voice}, said))
+			read = append(read, reply{text, trimmed(resampled(said.pcm, kokoro.Encoding().SampleRate))})
+		}
+	}
+	files, err := filepath.Glob(filepath.Join(os.Getenv("SLOP_VOICE_ACCURACY"), "words", "stop", "*.wav"))
+	require.NoError(t, err)
+	require.NotEmpty(t, files)
+	slices.Sort(files)
+	t.Run("all", func(t *testing.T) {
+		for _, level := range []float64{-20, -26, -30, -35} {
+			t.Run(fmt.Sprintf("stop at %v dB", level), func(t *testing.T) {
+				t.Parallel()
+				before, after := 0, 0
+				all := &aside{}
+				for i, file := range files {
+					pcm, _ := readWAV(t, file)
+					behind := read[len(read)-1-i%24] // of the last three
+					heard := over(slices.Concat(at(level, trimmed(pcm)), make([]int16, second/2)), at(-50, behind.pcm))
+					if len(r.listen(t, slices.Concat(make([]int16, second/2), heard, make([]int16, 4*second)), voiceapi.Bar(pb.Sensitivity_SENSITIVITY_NORMAL)).starts) > 0 {
+						before++
+					}
+					if len(all.over(t, r, heard, behind.text).starts) > 0 {
+						after++
+					}
+				}
+				t.Logf("%d of %d without looking for an order, %d with", before, len(files), after)
+				if level >= -30 {
+					assert.GreaterOrEqual(t, 100*after, 80*len(files))
+				}
+			})
+		}
+		for _, echo := range []struct {
+			name string
+			make func(*rand.Rand, []int16) []int16
+		}{
+			{"all through at -42 dB", func(_ *rand.Rand, pcm []int16) []int16 { return at(-42, pcm) }},
+			{"all through at -48 dB", func(_ *rand.Rand, pcm []int16) []int16 { return at(-48, pcm) }},
+			{"in patches at -30 dB", func(dice *rand.Rand, pcm []int16) []int16 { return patches(dice, at(-30, pcm)) }},
+			{"in patches at -26 dB", func(dice *rand.Rand, pcm []int16) []int16 { return patches(dice, at(-26, pcm)) }},
+		} {
+			t.Run("echo "+echo.name, func(t *testing.T) {
+				t.Parallel()
+				dice := rand.New(rand.NewPCG(1, 2)) // #nosec G404 -- the same each time
+				all, bar, long := &aside{}, 0, 0
+				for _, said := range read {
+					orders := all.orders
+					if f := all.over(t, r, echo.make(dice, said.pcm), said.text); len(f.starts) > all.orders-orders {
+						bar++
+					}
+					long += len(said.pcm)
+				}
+				t.Logf("%d replies of %d s in all, %d transcriptions, %d taken for an order (%s), %d ended by the bar", len(read), long/second, all.heard, all.orders, strings.Join(all.words, " "), bar)
+				assert.LessOrEqual(t, all.orders, 2)
+			})
+		}
+	})
+	var after []time.Duration
+	for line := range strings.Lines(r.logs.String()) {
+		if _, took, ok := strings.Cut(line, `a short order was heard over a reply"`); ok {
+			_, took, _ = strings.Cut(took, "after=")
+			d, err := time.ParseDuration(strings.TrimSpace(took))
+			require.NoError(t, err)
+			after = append(after, d)
+		}
+	}
+	t.Logf("from the end of the order to hearing it: half within %v, 95%% within %v", percentile(after, 50), percentile(after, 95))
+}

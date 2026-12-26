@@ -67,6 +67,9 @@ func (u *Utterance) Write(pcm []byte) error { return u.audio.Append(pcm) }
 // Expect hints that all of it may be one of these. Call it before Transcribe.
 func (u *Utterance) Expect(orders []string) { u.orders = orders }
 
+// Local reports whether it is transcribed on this machine.
+func (u *Utterance) Local() bool { return !u.profile.SendsOffHost }
+
 // Transcribe ends the utterance and answers what was said. The audio is
 // gone when it returns, whatever the outcome.
 func (u *Utterance) Transcribe(ctx context.Context) (*provider.Transcription, error) {

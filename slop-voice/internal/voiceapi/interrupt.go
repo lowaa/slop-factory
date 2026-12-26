@@ -12,14 +12,18 @@ import (
 // it: from the room, and for what the device had yet to play.
 const echo = 500 * time.Millisecond
 
+// order is the least speech in a "stop" of nearly everyone's (accuracy/README.md).
+const order = 90 * time.Millisecond
+
 // bars are what talking over a reply takes. What is left of the reply's echo
 // sounds like speech to a detector, however quiet it is, so loudness tells the
-// two apart where likelihood can't.
+// two apart where likelihood can't. "Stop" has less speech in it than MinSpeech,
+// and is heard by what it says.
 var bars = map[pb.Sensitivity]*listening.Bar{
 	pb.Sensitivity_SENSITIVITY_OFF:    {Closed: true},
-	pb.Sensitivity_SENSITIVITY_LOW:    {Threshold: 0.8, MinSpeech: 300 * time.Millisecond, Level: -34},
-	pb.Sensitivity_SENSITIVITY_NORMAL: {Threshold: 0.7, MinSpeech: 200 * time.Millisecond, Level: -39},
-	pb.Sensitivity_SENSITIVITY_HIGH:   {Threshold: 0.6, MinSpeech: 150 * time.Millisecond, Level: -48},
+	pb.Sensitivity_SENSITIVITY_LOW:    {Threshold: 0.8, MinSpeech: 300 * time.Millisecond, Level: -34, Order: order},
+	pb.Sensitivity_SENSITIVITY_NORMAL: {Threshold: 0.7, MinSpeech: 200 * time.Millisecond, Level: -39, Order: order},
+	pb.Sensitivity_SENSITIVITY_HIGH:   {Threshold: 0.6, MinSpeech: 150 * time.Millisecond, Level: -48, Order: order},
 }
 
 // Bar is what talking over a reply takes at a sensitivity, or nil if there is

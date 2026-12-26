@@ -12,6 +12,7 @@ import (
 
 	pb "github.com/lowaa/slop-factory/slop-voice/api/gen/slopvoice/v1"
 	"github.com/lowaa/slop-factory/slop-voice/internal/content"
+	"github.com/lowaa/slop-factory/slop-voice/internal/doubt"
 	"github.com/lowaa/slop-factory/slop-voice/internal/listening"
 	"github.com/lowaa/slop-factory/slop-voice/internal/metrics"
 	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
@@ -323,6 +324,13 @@ func (c *conversation) bar() *listening.Bar {
 	return c.interruptions.current()
 }
 
+// orders tells the user's order to be silent from a word of what is read aloud
+// now, however long it takes to write down.
+func (c *conversation) orders() func(*provider.Transcription) bool {
+	aloud := c.playbacks.aloud()
+	return func(said *provider.Transcription) bool { return doubt.IsSilence(said, aloud) }
+}
+
 func (c *conversation) listen(mode listening.Mode) {
 	c.listener = listening.New(&listening.Options{
 		Source: c.voice, Session: c.session, Logger: c.log, Mode: mode, Format: content.Format{SampleRate: inputRate},
@@ -330,6 +338,7 @@ func (c *conversation) listen(mode listening.Mode) {
 		Backlog: 2 * c.limits.Ahead,
 		Events:  &heard{c: c, dictation: mode == listening.Dictation, input: inputs[mode], ended: map[int64]time.Time{}},
 		Bar:     c.bar,
+		Orders:  c.orders,
 	})
 	c.work.Go(func() { c.listener.Run(c.ctx) })
 }
