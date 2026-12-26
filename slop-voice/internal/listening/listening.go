@@ -113,10 +113,20 @@ type Options struct {
 	// leaves it to the profile, as does an answer of nil.
 	Bar func() *Bar
 	// Orders is asked as a sound too short for the bar ends, and what it answers
-	// tells whether the words are an order all the same. clean: no other sound
-	// as loud came over the reply lately, so this one is hardly its echo. Nil is
-	// for never.
-	Orders func(clean bool) func(*provider.Transcription) *Verdict
+	// tells whether the words of it are an order all the same. Nil is for never.
+	Orders func(*Overheard) func(*provider.Transcription) *Verdict
+}
+
+// Overheard is a sound over a reply that was too short for the bar.
+type Overheard struct {
+	Sound
+	// Clean: no other sound as loud came over the reply lately, so this one is
+	// hardly its echo.
+	Clean bool
+	// Still: the reply has been going on for a while, and nothing as loud as the bar
+	// asks has come over it, speech or a noise of an order's length, so it leaves no
+	// echo to speak of.
+	Still bool
 }
 
 // Verdict is whether words are an order.
@@ -146,6 +156,8 @@ type Listener struct {
 	aside    *speech // too short for the bar, being transcribed
 	asides   allowance
 	loud     int64          // where the last sound was that was loud enough for one, or 0
+	since    int64          // where the reply began, or somebody last stopped talking
+	noises   []int64        // where the latest sounds loud enough for the bar ended, speech or not
 	left     map[string]int // the sounds over this reply left alone unheard, by why
 	pieces   []*speech      // of the dictation in progress, being transcribed
 	number   int64
@@ -189,7 +201,7 @@ type speech struct {
 	// An aside's last speech, and whether its words are an order.
 	last   int64
 	lastAt time.Time
-	clean  bool
+	over   *Overheard
 	judge  func(*provider.Transcription) *Verdict
 }
 
@@ -438,8 +450,10 @@ func (l *Listener) overhear(ctx context.Context, bar *Bar) {
 	near, faint, unlike := l.ear.near.take(), l.ear.faint.take(), l.ear.unlike.take()
 	if bar == nil || l.Orders == nil {
 		l.unlogged()
+		l.restart()
 		return
 	}
+	still := l.still(bar, near, unlike)
 	if bar.orderly(faint) {
 		l.leave(faint, "too quiet")
 	}
@@ -452,7 +466,7 @@ func (l *Listener) overhear(ctx context.Context, bar *Bar) {
 		}
 		return
 	}
-	clean := l.loud == 0 || l.received-l.loud > int64(samples(echoing, l.Format))
+	over := &Overheard{Sound: *near, Clean: l.loud == 0 || l.received-l.loud > int64(samples(echoing, l.Format)), Still: still}
 	l.loud = l.received
 	if l.aside != nil || !l.asides.take(l.received, l.Format) {
 		l.leave(near, "too many")
@@ -477,9 +491,28 @@ func (l *Listener) overhear(ctx context.Context, bar *Bar) {
 	}
 	audio.Expect(orders)
 	quiet := samples(apart, l.Format)
-	l.aside = &speech{audio: audio, sound: near, last: l.received - int64(quiet), lastAt: l.arrived.Add(-apart), clean: clean, judge: l.Orders(clean)}
+	l.aside = &speech{audio: audio, sound: near, last: l.received - int64(quiet), lastAt: l.arrived.Add(-apart), over: over, judge: l.Orders(over)}
 	l.transcribe(ctx, l.aside)
 }
+
+// still reports whether nothing loud came over the reply for a while before near,
+// and takes note of near and unlike, the sounds that have just ended, if any. What
+// runs into near is part of it: the hiss of "stop" doesn't sound like speech.
+func (l *Listener) still(bar *Bar, near, unlike *Sound) bool {
+	// A shorter noise is a tap or a key, which says nothing of an echo.
+	if near == nil && (unlike == nil || unlike.Speech < bar.Order) {
+		return false
+	}
+	from, gap := l.received-int64(samples(stillness, l.Format)), int64(samples(apart, l.Format))
+	l.noises = slices.DeleteFunc(l.noises, func(at int64) bool { return at < from })
+	began := l.received - int64(l.ear.near.lasted)
+	still := l.since < from && !slices.ContainsFunc(l.noises, func(at int64) bool { return at < began-gap })
+	l.noises = append(l.noises, l.received-gap)
+	return near != nil && still
+}
+
+// restart forgets what came over the reply so far.
+func (l *Listener) restart() { l.since, l.noises = l.received, l.noises[:0] }
 
 // noOrder logs what came of it, without its words: all there is to go by when
 // somebody asks why a reply went on.
@@ -521,9 +554,9 @@ func (l *Listener) overheard(c *command) {
 	}
 	switch v := s.judge(c.said); v.Not {
 	default:
-		l.noOrder(s.sound, v.Not, "sure", hundredths(v.Sure), "clean", s.clean)
+		l.noOrder(s.sound, v.Not, "sure", hundredths(v.Sure), "clean", s.over.Clean, "still", s.over.Still)
 	case "":
-		l.Logger.Info("a short order was heard over a reply", "speech", s.sound.Speech, "level_db", math.Round(s.sound.Level), "sure", hundredths(v.Sure), "clean", s.clean, "after", l.Clock.Now().Sub(s.lastAt))
+		l.Logger.Info("a short order was heard over a reply", "speech", s.sound.Speech, "level_db", math.Round(s.sound.Level), "sure", hundredths(v.Sure), "clean", s.over.Clean, "still", s.over.Still, "after", l.Clock.Now().Sub(s.lastAt))
 		l.unlogged() // that is the end of the reply
 		l.number++
 		l.Events.SpeechStarted(l.number)
@@ -612,6 +645,7 @@ func (l *Listener) goDeaf(err error) {
 // forget is done with the current utterance, and ready for the next.
 func (l *Listener) forget() {
 	l.speech = nil
+	l.restart()
 	if l.ear != nil {
 		l.ear.rest()
 	}
@@ -723,6 +757,7 @@ func (l *Listener) discard() {
 // off lets go of the microphone's state, for a fresh start.
 func (l *Listener) off() {
 	l.speech = nil
+	l.restart()
 	l.dropAside()
 	l.unlogged()
 	l.last = -1
@@ -757,6 +792,9 @@ const (
 	// echoing is how long one loud sound over a reply makes the next more likely
 	// to be its echo too.
 	echoing = 10 * time.Second
+	// stillness is how long a reply has gone on without a sound once it is known to
+	// leave no echo. At its start there is nothing to tell that by.
+	stillness = 3 * time.Second
 	// eachLogged is how many sounds of a kind are logged over one reply.
 	eachLogged = 5
 )

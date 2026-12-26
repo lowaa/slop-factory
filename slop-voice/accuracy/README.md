@@ -305,6 +305,8 @@ a shorter sound is transcribed too:
 | -26 dB | -50 dB | 103 | 144 |
 | -30 dB | -50 dB | 77 | 145 |
 | -35 dB | -50 dB | 39 | 138 |
+| -13 dB, 3 s into a reply that says "stop" too | -70 dB | 141 | 146 |
+| -16 dB, 3 s into a reply that says "stop" too | -70 dB | 138 | 147 |
 
 Then Kokoro's eight voices read replies with nobody talking: nine short ones, 339 s
 in all, three of which say "stop" or "top" and three "start", "step" or "status",
@@ -316,12 +318,25 @@ and two long ones, 344 s in all, one of which is about stopping a server:
 | short replies, all through, -42 dB | 265 | 1 | 15 |
 | short replies, in patches of 120 to 190 ms, -30 dB | 280 | 3 | 1 |
 | short replies, in patches of 120 to 190 ms, -26 dB | 322 | 2 | 2 |
+| short replies, in patches of 120 to 190 ms, -20 dB | 342 | 3 | 2 |
 | long replies, all through, -70 dB | 0 | 0 | 0 of 16 |
 | long replies, all through, -42 dB | 163 | 2 | 13 |
 | long replies, in patches of 120 to 190 ms, -30 dB | 180 | 0 | 0 |
+| long replies, in patches of 120 to 190 ms, -20 dB | 197 | 0 | 1 |
 
 The reply about stopping a server never ended itself by a short sound: its own words
-rule that out. A phone was tried once, on 26 December 2026: three replies of 20 to
+rule that out. That also refused somebody's own "stop", for as long as the reply went
+on: a phone's log had four, 0.80 to 0.99 sure and -14 to -17 dB. So one that is 0.6
+sure and at -20 dB or louder counts all the same, once the reply has gone on for 3 s
+with no loud speech or noise over it. Without those 3 s, three of 88 replies in patches
+at -20 dB ended themselves in their first words. With them none did, in four different
+sets of patches, though 50 patches there were loud and sure enough. An echo that is
+hardly there, at -70 dB, does sound like speech to the detector, so only what is above
+the sensitivity's level counts against the 3 s. Looking only for the words read around
+that moment was no better: how far a reply has got is known in samples, and one full of
+numbers is read at 5 to 6 letters a second, others at 12 to 19.
+
+A phone was tried once, on 26 December 2026: three replies of 20 to
 31 s, and one about stopping a server, left no sound that was logged, so -70 dB is
 most like it. Echo as loud as -42 dB or in patches is made up.
 
