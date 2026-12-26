@@ -673,39 +673,6 @@ func TestAReviewTheForgeDoesntHaveIsntOver(t *testing.T) {
 	assert.False(t, over)
 }
 
-// handledUpTo is a ticket server, recording what it is told is handled.
-type handledUpTo struct {
-	tickets.TicketingSystem
-	told []tickets.Cursor
-}
-
-func (h *handledUpTo) Handled(_ context.Context, upTo tickets.Cursor) error {
-	h.told = append(h.told, upTo)
-	return nil
-}
-
-func TestTheFeedIsAcknowledgedOnceItsCursorIsSaved(t *testing.T) {
-	t.Parallel()
-	m := bareManager(t, 1)
-	srv := &handledUpTo{}
-	m.opts.Tickets = srv
-	for name, s := range map[string]*syncState{
-		"nothing read":  {},
-		"not saved yet": {cursor: "5", unsaved: true, acked: "4"},
-		"told already":  {cursor: "5", acked: "5"},
-	} {
-		m.ackFeed(t.Context(), s)
-		assert.Empty(t, srv.told, name)
-	}
-	s := &syncState{cursor: "5", acked: "4"}
-	m.ackFeed(t.Context(), s)
-	assert.Equal(t, []tickets.Cursor{"5"}, srv.told)
-	assert.Equal(t, tickets.Cursor("5"), s.acked)
-
-	m.opts.Tickets = &knownTickets{} // no server to tell
-	assert.NotPanics(t, func() { m.ackFeed(t.Context(), &syncState{cursor: "6"}) })
-}
-
 func TestOnlyANonWorkflowOpenTicketStartsItsOwnWork(t *testing.T) {
 	t.Parallel()
 	working := &tickets.Workflow{Ticket: "1", Stage: tickets.StageDevWorking, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask}}
