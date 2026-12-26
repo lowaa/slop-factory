@@ -103,7 +103,7 @@ function Open({ desk, id, state }: { desk: VoiceDesk; id: string; state: DeskSta
   }
   if (!chat) return <output className="voice-notice">Opening the conversation…</output>;
   return (
-    <div className="voice-page" data-asking={asking(state) || undefined}>
+    <div className="voice-page" data-asking={asking(state)}>
       <header>
         <Link to="/" search={{ view: "voice", chat: id, panel: "history" }} aria-label={`${chat.title}. Change conversation`}>
           <strong>{chat.title}</strong>

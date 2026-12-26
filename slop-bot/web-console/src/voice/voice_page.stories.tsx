@@ -437,12 +437,10 @@ export const Which: StoryObj = story(async context => {
 export const MobileWhich: StoryObj = { ...story(which, others), globals: phone };
 export const MobileDarkWhich: StoryObj = { render: () => <Page dark set={others} />, play: which, globals: phone };
 
-// Neither scrolled away nor under the card's sticky buttons.
-async function inView(button: HTMLElement) {
+// Scrolled away, or under the card's sticky buttons.
+function hidden(button: HTMLElement) {
   const { left, top, bottom } = button.getBoundingClientRect();
-  for (const y of [top + 2, bottom - 2]) {
-    await expect(button.contains(document.elementFromPoint(left + 10, y))).toBe(true);
-  }
+  return [top + 2, bottom - 2].some(y => !button.contains(document.elementFromPoint(left + 10, y)));
 }
 
 const near: StoryObj["play"] = async ({ canvas }) => {
@@ -453,7 +451,8 @@ const near: StoryObj["play"] = async ({ canvas }) => {
   await expect(await canvas.findByRole("heading", { name: "No conversation is called “long road”" })).toHaveFocus();
   const choices = canvas.getAllByRole("button", { name: /^Long / });
   await expect(choices).toHaveLength(3);
-  for (const button of [...choices, canvas.getByRole("button", { name: "Cancel" }), canvas.getByRole("button", { name: "End hands-free" })]) await inView(button);
+  const ways = ["Cancel", "End hands-free"].map(name => canvas.getByRole("button", { name }));
+  await expect([...choices, ...ways].filter(hidden)).toEqual([]);
   await expect(interrupting()).toBeNull();
 };
 const nearAnswered: StoryObj["play"] = async context => {

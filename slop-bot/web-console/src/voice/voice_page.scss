@@ -135,7 +135,7 @@
 
 // What is asked has to be in view with its answers, so on a short screen the
 // conversation gives up its room until it is answered.
-.voice-page[data-asking] {
+.voice-page[data-asking="true"] {
   .voice-messages {
     min-height: 0;
   }
