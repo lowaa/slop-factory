@@ -39,7 +39,7 @@ SLOP_VOICE_ACCURACY=/tmp/clips SLOP_VOICE_ACCURACY_MODEL=whisper-large-v3 go tes
 | sentences | 396 requests to an assistant, of one sentence or more, and the 335 sentences, at five settings of `pause` | nothing: it shows how many become several prompts, and how many ends are noticed late |
 | interruptions | a voice over a reply, and a reply, a room and noise alone, at each sensitivity | nothing: it shows what gets through |
 | engines keep to themselves | one sentence, while it watches the engine | that the engine opens no network connection and writes no file |
-| scraps | 150 ms to a second cut from the middle of a sentence, and silence, hiss and taps | that at most 3 of 60 up to 300 ms are sent, never a stock phrase, and nothing that isn't speech |
+| scraps | 150 ms to a second cut from the middle of a sentence, and silence, hiss and taps | that at most 3 of 60 up to 300 ms are sent, "stop" aside, never a stock phrase, and nothing that isn't speech |
 | whole sentences | 200 sentences, as recorded and at -42 dB | that none that is one turn is held back |
 | one word | 150 people each say "yes", "no", "stop" and "go", and four words that are no answer. "Stop" is also said with others talking | that 80% of the first four are sent, at most 5% of the others, and none of the first four as "yes", "no", "stop", "cancel" or "start". With others talking, that 70% are sent |
 | short commands | 12 of Kokoro's voices say thirteen commands, and "Thank you" | that all of two words or more are sent, none of them as "Stop", and "Thank you" isn't |
@@ -210,6 +210,11 @@ Of 60 scraps of each length, cut from sentences at -26, -40 and -50 dB, on
 | 500 ms | 30, 25, 19 | 26, 31, 34 | 4, 4, 7 |
 | 700 ms | 45, 42, 41 | 11, 12, 11 | 4, 6, 8 |
 | 1 s | 46, 48, 51 | 12, 11, 7 | 3, 2, 2 |
+
+The hint for short orders, below, has Whisper make words of
+more scraps: on 26 December 2026, 25 of the 180 of 300 ms gave none, and 49
+without it. Nearly all of those were held back. 5 were sent, "okay", "right" and
+"stop", and 1 without it.
 
 From half a second, a scrap is often several words that somebody did say, and
 only its loudness could tell whose. Silence, hiss and taps gave no words.

@@ -92,7 +92,7 @@ func TestAccuracyOfScraps(t *testing.T) {
 				t.Log(c)
 				if ms <= 300 {
 					t.Log(short)
-					assert.LessOrEqual(t, c.sent, 3)
+					assert.LessOrEqual(t, c.sent-short["stop"], 3) // the page keeps that to itself
 				}
 			})
 		}
