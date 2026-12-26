@@ -296,6 +296,24 @@ describe("renaming", () => {
     expect(b.state.chat?.title).toBe("Review component");
   });
 
+  it("leaves it to the agent too after something was typed to it", async () => {
+    await b.enter();
+    await b.say("Call this chat Mars");
+    b.desk.type("Rename the function.");
+    b.desk.sendTyped();
+    await b.settle();
+    await change();
+    expect(b.chat.sent.map(({ text }) => text)).toEqual(["Rename the function.", "Change the name back."]);
+    expect(b.chat.renamed).toHaveLength(1);
+  });
+
+  it("doesn't take names of nothing but small words for the same", async () => {
+    b.chat.add({ id: "10", title: "The" });
+    await b.enter();
+    await b.say("Call this chat Our conversation");
+    expect(b.announced).toEqual(["This chat is now called Our conversation."]);
+  });
+
   it("has no name to put back in a chat that wasn't renamed", async () => {
     await b.enter();
     await b.say("Call this chat Mars");

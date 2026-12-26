@@ -321,7 +321,7 @@ export class VoiceDesk {
       send: (said, read) => {
         // The switch itself, sent at a tap, is nothing else that they asked.
         if (!read) this.repeats.movedOn();
-        this.outbox.add(said, read);
+        this.toAgent(said, read);
       },
       changed: () => this.changed(),
     });
@@ -904,7 +904,7 @@ export class VoiceDesk {
     if (!chat || !text || following !== "live") return;
     this.type("");
     this.update({ notice: undefined, announcement: undefined });
-    this.outbox.add({ chat: { id: chat.id, title: chat.title }, text, doubts: [] }, true);
+    this.toAgent({ chat: { id: chat.id, title: chat.title }, text, doubts: [] }, true);
   }
 
   // offerText has the page take what is typed, once it is known that voice
@@ -1401,6 +1401,11 @@ export class VoiceDesk {
     return was;
   }
 
+  private toAgent(words: Utterance, read: boolean) {
+    this.switchboard.movedOn();
+    this.outbox.add(words, read);
+  }
+
   // obey does what the page was told, and sends the agent everything else.
   // read: the user has seen the text and asked for it to be sent.
   private obey(words: Utterance, read = false) {
@@ -1408,8 +1413,7 @@ export class VoiceDesk {
     const here = words.chat.id === this.visit?.id;
     if (here && command?.do === "switch") this.repeats.switched();
     else this.repeats.movedOn();
-    if (!command) this.switchboard.movedOn();
-    if (!command) this.outbox.add(words, read);
+    if (!command) this.toAgent(words, read);
     else if (here) this.switchboard.run(command, words);
     else this.update({ notice: `You said “${words.text}” and have moved since, so nothing was done.` });
   }

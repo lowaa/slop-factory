@@ -17,7 +17,12 @@ export function TitleForm({ title, save, cancel, children }: {
       save(formText(new FormData(event.currentTarget), "title"));
     }}>
       <input ref={field} aria-label="Conversation title" defaultValue={title} name="title" required pattern=".*\S.*" title="A name that isn’t blank" maxLength={512}
-        onKeyDown={event => { if (event.key === "Escape") cancel?.(); }} />
+        onKeyDown={event => {
+          if (event.key !== "Escape" || !cancel) return;
+          // Escape closes the panel beside it too, unless it is taken here.
+          event.preventDefault();
+          cancel();
+        }} />
       {children}
     </form>
   );

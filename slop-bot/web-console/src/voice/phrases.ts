@@ -269,7 +269,8 @@ export interface Named {
 
 // isCalled reports whether a name is all of its title, as it would be said.
 export function isCalled(name: string, { title }: Named) {
-  return words(title).join("") === words(name).join("");
+  const said = words(name).join("");
+  return !!said && words(title).join("") === said;
 }
 
 // find looks for what goes by a name. clear: these do, and one is the answer.
