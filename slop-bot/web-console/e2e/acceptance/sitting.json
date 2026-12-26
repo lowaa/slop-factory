@@ -27,17 +27,17 @@
     "steps": [
       { "name": "before", "tell": "No video yet. Say:", "say": ["Rename the folder, and update the links that point to it."] },
       { "name": "alone", "tell": "Now play a video of someone talking, on another device a metre or two away. Say nothing until this turns green.", "wait": 20 },
-      { "name": "over", "tell": "Leave the video on. Say:", "say": ["Put the new photos in the same place as the old ones."] },
-      { "name": "over", "tell": "Leave the video on. Say:", "say": ["Tell the reviewer that the second finding is a mistake."] }
+      { "name": "over", "tell": "With the video on, say this. If there is no answer in ten seconds, pause the video: it should answer then.", "say": ["Put the new photos in the same place as the old ones."] },
+      { "name": "over", "tell": "With the video on, say this. If there is no answer in ten seconds, pause the video: it should answer then.", "say": ["Tell the reviewer that the second finding is a mistake."] }
     ]
   },
   "video-first": {
     "title": "3b. A video, before you", "minutes": 2, "chat": "thinking", "before": "Start the video first and leave it on. Then tap Start hands-free below, and say nothing yet.",
     "steps": [
       { "name": "alone", "tell": "Say nothing until this turns green.", "wait": 20 },
-      { "name": "over", "tell": "Leave the video on. Say:", "say": ["Check the monitoring first, then look at the logs."] },
-      { "name": "over", "tell": "Leave the video on. Say:", "say": ["Make the text easier to read when the sun is on the screen."] },
-      { "name": "over", "tell": "Leave the video on. Say:", "say": ["The customer wants the deck finished before Christmas."] }
+      { "name": "over", "tell": "With the video on, say this. If there is no answer in ten seconds, pause the video: it should answer then.", "say": ["Check the monitoring first, then look at the logs."] },
+      { "name": "over", "tell": "With the video on, say this. If there is no answer in ten seconds, pause the video: it should answer then.", "say": ["Make the text easier to read when the sun is on the screen."] },
+      { "name": "over", "tell": "With the video on, say this. If there is no answer in ten seconds, pause the video: it should answer then.", "say": ["The customer wants the deck finished before Christmas."] }
     ]
   },
   "commands": {

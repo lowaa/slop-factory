@@ -373,6 +373,7 @@ async function sits(t: TestContext) {
   await t.test("a part to listen to plays a reply at a tap, and keeps how it sounded", async () => {
     await phone.page.goto(`${rig.address}/acceptance/`);
     await phone.page.getByRole("link", { name: "1. Listen" }).tap();
+    await panel.getByRole("button", { name: "1", exact: true }).tap();
     await panel.getByText("1 of 4").waitFor();
     await panel.getByRole("button", { name: "Play" }).tap();
     await phone.button("Stop speaking").waitFor();
