@@ -124,7 +124,8 @@ type Overheard struct {
 	// hardly its echo.
 	Clean bool
 	// Still: the reply has been going on for a while, and nothing as loud as the bar
-	// asks has come over it, speech or not, so it leaves no echo to speak of.
+	// asks has come over it, speech or a noise of an order's length, so it leaves no
+	// echo to speak of.
 	Still bool
 }
 
@@ -456,6 +457,7 @@ func (l *Listener) overhear(ctx context.Context, bar *Bar) {
 	if near != nil {
 		over.Still = l.still(l.ear.near.lasted)
 	}
+	// A shorter noise is a tap or a key, which says nothing of an echo.
 	if near != nil || (unlike != nil && unlike.Speech >= bar.Order) {
 		old := l.received - int64(samples(stillness, l.Format))
 		l.noises = slices.DeleteFunc(l.noises, func(at int64) bool { return at < old })

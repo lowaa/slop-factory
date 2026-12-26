@@ -76,8 +76,8 @@ var silences = set("stop cancel quiet silence shush")
 // Over is how a sound came over a reply.
 type Over struct {
 	Level float64 // in dB
-	// Clean: no other sound as loud came lately. Still: nothing loud at all has,
-	// speech or not, and the reply has gone on for long enough to tell.
+	// Clean: no other sound as loud came lately. Still: no loud speech or noise
+	// has, and the reply has gone on for long enough to tell.
 	Clean, Still bool
 }
 

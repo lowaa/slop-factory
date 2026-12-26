@@ -670,6 +670,13 @@ func TestAnOrderTooShortForTheBar(t *testing.T) {
 			assert.False(t, still(second+second+sound+second+second), name)
 			assert.True(t, still(sound+second+second+second+"_"), name)
 		}
+		d.bar = nil
+		d.say(second)
+		d.bar = bar
+		d.say(second + second)
+		require.NoError(t, d.Hear(bytes.Repeat([]byte{'q'}, 40*2)))
+		d.say(second + second + "aa___")
+		assert.True(t, d.over[len(d.over)-1].Still, "a click")
 		assert.True(t, still(second+second+strings.Repeat(faint, 2)+second+"_"), "a faint echo is no louder than that")
 		assert.True(t, still(second+second+second+"q"), "the start of the word itself")
 		d.bar = nil
