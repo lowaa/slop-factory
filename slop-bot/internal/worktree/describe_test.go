@@ -45,6 +45,25 @@ func TestDescribeCapsWhatItLists(t *testing.T) {
 	assert.Empty(t, d.Ahead)
 }
 
+// A worktree whose repo has left the lookup has no RepoPath: its base is
+// still its own repo's, never that of the repo the process runs in, whose
+// default branch this one's isn't named after.
+func TestDescribeWithoutTheReposPath(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "a")
+	repo := f.repos["a"]
+	f.run(repo, "push", "-q", "origin", "main:describe-trunk")
+	f.run(repo, "remote", "set-head", "origin", "describe-trunk")
+	wt := f.create("1", []string{"a"}, "a")[0]
+	f.commit(wt.Path, "one", "first change")
+	wt.RepoPath = ""
+
+	d, err := f.m.Describe(context.Background(), wt)
+	require.NoError(t, err)
+	assert.Equal(t, "origin/describe-trunk", d.Base)
+	assert.Equal(t, 1, d.AheadCount)
+}
+
 // A repo with no origin has nothing to count commits ahead of.
 func TestDescribeWithoutADefaultBranch(t *testing.T) {
 	t.Parallel()
