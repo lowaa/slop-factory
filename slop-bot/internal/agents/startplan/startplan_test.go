@@ -105,8 +105,70 @@ func TestAClaimIsStrandedOnlyWhereTheTicketWaitsAndCantStart(t *testing.T) {
 		"no claim":             {t: ticket(tickets.StatusOpen, gpu)},
 		"startable":            {t: ticket(tickets.StatusOpen, claimed("here"), needs("blender"))},
 	} {
-		assert.Equal(t, tc.want, rules().Stranded(tc.t, tc.moved), name)
+		var want []*tickets.Ticket
+		if tc.want {
+			want = []*tickets.Ticket{tc.t}
+		}
+		plan := rules().Plan([]*tickets.Ticket{tc.t}, movedIDs(tc.moved, "1"), nil)
+		assert.Equal(t, want, plan.LetGo, name)
 	}
+}
+
+// The start in flight has the ticket: letting its claim go would give another
+// host the same work.
+func TestAClaimWithAStartInFlightIsKeptAndNotStartedAgain(t *testing.T) {
+	t.Parallel()
+	tk := ticket(tickets.StatusOpen, claimed("here"), needs("gpu"))
+	assert.Equal(t, &startplan.Plan{}, rules().Plan([]*tickets.Ticket{tk}, nil, map[ident.TicketID]bool{"1": true}))
+}
+
+// Tickets that need something this host has go first, oldest first within
+// each, and background ones apart from the rest whatever they need.
+func TestAPassOffersTicketsWithNeedsFirstAndBackgroundOnesApart(t *testing.T) {
+	t.Parallel()
+	mk := func(id ident.TicketID, background bool, needs ...string) *tickets.Ticket {
+		return &tickets.Ticket{ID: id, Status: tickets.StatusOpen, Background: background, Needs: needs}
+	}
+	plan := rules().Plan([]*tickets.Ticket{
+		mk("bg", true), mk("bg blender", true, "blender"), mk("plain", false), mk("blender", false, "blender"),
+		mk("gpu", false, "gpu"), mk("plain 2", false), mk("blender 2", false, "blender"), mk("bg 2", true),
+	}, nil, nil)
+	assert.Equal(t, []ident.TicketID{"blender", "blender 2", "plain", "plain 2"}, offered(plan.Normal))
+	assert.Equal(t, []ident.TicketID{"bg blender", "bg", "bg 2"}, offered(plan.Background))
+	assert.Empty(t, plan.LetGo)
+}
+
+func TestACordonedHostIsOfferedOnlyMovedTickets(t *testing.T) {
+	t.Parallel()
+	ts := []*tickets.Ticket{
+		{ID: "new", Status: tickets.StatusOpen}, {ID: "moved", Status: tickets.StatusInProgress},
+		{ID: "new bg", Status: tickets.StatusOpen, Background: true}, {ID: "moved bg", Status: tickets.StatusInProgress, Background: true},
+	}
+	r := rules()
+	r.Cordoned = true
+	plan := r.Plan(ts, movedIDs(true, "moved", "moved bg"), nil)
+	assert.Equal(t, []startplan.Offer{{Ticket: ts[1], Moved: true}}, plan.Normal)
+	assert.Equal(t, []startplan.Offer{{Ticket: ts[3], Moved: true}}, plan.Background)
+
+	r.Cordoned = false
+	plan = r.Plan(ts, nil, nil)
+	assert.Equal(t, []startplan.Offer{{Ticket: ts[0]}}, plan.Normal, "one under way that wasn't moved is its agent's")
+	assert.Equal(t, []startplan.Offer{{Ticket: ts[2]}}, plan.Background)
+}
+
+func movedIDs(moved bool, ids ...ident.TicketID) map[ident.TicketID]bool {
+	out := map[ident.TicketID]bool{}
+	for _, id := range ids {
+		out[id] = moved
+	}
+	return out
+}
+
+func offered(offers []startplan.Offer) (ids []ident.TicketID) {
+	for _, o := range offers {
+		ids = append(ids, o.Ticket.ID)
+	}
+	return ids
 }
 
 // Sharing its tickets, a host also needs the ticket's harness, loaded.

@@ -10,6 +10,7 @@ import (
 
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
+	"github.com/lowaa/slop-factory/slop-bot/internal/agents/startplan"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/ticketfeed"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
@@ -387,10 +388,10 @@ func (m *Manager) evaluate(ctx context.Context) {
 	m.autoMove(ctx)
 	m.watchNetwork(ctx)
 	m.watchOverfull(ctx)
-	var background []ident.AgentID
+	var queued []ident.AgentID // background agents, served last
 	for _, id := range m.slots.waiting() {
 		if a, ok := m.agentOf(id); ok && m.background.has(a.ticket) {
-			background = append(background, id)
+			queued = append(queued, id)
 			continue
 		}
 		m.serve(id)
@@ -398,7 +399,7 @@ func (m *Manager) evaluate(ctx context.Context) {
 	turns, spare := m.backgroundCapacity()
 	rows := m.readWorkflowRows(ctx, false)
 	full := fullPools{}
-	pending, normalWaits := m.offerNormal(ctx, rows, full, len(turns) > 0)
+	background, normalWaits := m.offerNormal(ctx, rows, full, len(turns) > 0)
 	m.requestYields(turns, normalWaits)
 	m.parkBackground()
 	// A pass may have listed tickets for the urgent pool while normal
@@ -407,13 +408,13 @@ func (m *Manager) evaluate(ctx context.Context) {
 	if !spare || normalWaits > 0 || len(m.kick) > 0 {
 		return
 	}
-	for _, id := range background {
+	for _, id := range queued {
 		if m.canServeBackground(id) {
 			m.serve(id)
 		}
 	}
-	for _, o := range pending {
-		m.offerStart(ctx, rows, full, o.t, o.moved)
+	for _, o := range background {
+		m.offerStart(ctx, rows, full, &o)
 	}
 }
 
@@ -422,12 +423,6 @@ func (m *Manager) evaluate(ctx context.Context) {
 // slot freed part way through would otherwise go to a ticket behind the one
 // refused. The next pass offers it from the top.
 type fullPools map[state.Pool]bool
-
-// offer is a ticket to start an agent for; moved, its next agent.
-type offer struct {
-	t     *tickets.Ticket
-	moved bool
-}
 
 // readWorkflowRows reads the workflow rows once for a scheduler pass, so
 // each ticket isn't a GetWorkflow call to the ticket server.
@@ -450,21 +445,20 @@ func (m *Manager) readWorkflowRows(ctx context.Context, includeFinished bool) *t
 
 // Even a full pool needs to know about new work when a background
 // turn could make room for it.
-func (m *Manager) offerNormal(ctx context.Context, rows *teamflow.Rows, full fullPools, canYield bool) (pending []offer, waits int) {
+func (m *Manager) offerNormal(ctx context.Context, rows *teamflow.Rows, full fullPools, canYield bool) (background []startplan.Offer, waits int) {
 	if !canYield && !m.couldStartNew() {
 		return nil, 0
 	}
-	ts, moved := m.eligible(ctx, rows)
-	for _, t := range ts {
-		if t.Background {
-			pending = append(pending, offer{t: t, moved: moved[t.ID]})
-			continue
-		}
-		if m.offerStart(ctx, rows, full, t, moved[t.ID]) && m.poolFor(ctx, rows, t) == state.PoolNormal {
+	plan := m.planStarts(ctx, rows)
+	for _, t := range plan.LetGo {
+		m.letGo(ctx, t)
+	}
+	for _, o := range plan.Normal {
+		if m.offerStart(ctx, rows, full, &o) && m.poolFor(ctx, rows, o.Ticket) == state.PoolNormal {
 			waits++
 		}
 	}
-	return pending, waits
+	return plan.Background, waits
 }
 
 func (m *Manager) serve(id ident.AgentID) {
@@ -476,10 +470,11 @@ func (m *Manager) serve(id ident.AgentID) {
 	m.dropStray(id)
 }
 
-// offerStart starts t's agent if its pool has room and its harness isn't
-// held, and reports whether t still waits for a slot: one held by its
-// harness's plan limit doesn't, since a slot wouldn't start it.
-func (m *Manager) offerStart(ctx context.Context, rows *teamflow.Rows, full fullPools, t *tickets.Ticket, moved bool) (waits bool) {
+// offerStart starts the agent of o's ticket if its pool has room and its
+// harness isn't held, and reports whether it still waits for a slot: one held
+// by its harness's plan limit doesn't, since a slot wouldn't start it.
+func (m *Manager) offerStart(ctx context.Context, rows *teamflow.Rows, full fullPools, o *startplan.Offer) (waits bool) {
+	t := o.Ticket
 	pool := m.poolFor(ctx, rows, t)
 	// Noted before admits, which reads it: a background ticket queues
 	// behind everyone.
@@ -519,7 +514,7 @@ func (m *Manager) offerStart(ctx context.Context, rows *teamflow.Rows, full full
 	// Off the scheduler goroutine: git and a harness's handshake can be
 	// slow, and must not hold up every other ticket's events.
 	admit := admitNew
-	if moved {
+	if o.Moved {
 		admit = admitSuccessor
 	}
 	if m.goStart(t.ID, pool, admit, func(ctx context.Context) { m.spawn(ctx, rows, t, pool) }) {
@@ -574,19 +569,10 @@ func schedulerRoleFor(wf *tickets.Workflow) string {
 	return teamflow.AgentRoleFor(wf)
 }
 
-// eligible is every ticket an agent should be started for: assigned to
-// slop-bot's user, being prepared or open, or moved to another harness
-// mid-work, with no live agent, and needing nothing this host lacks.
-// Blockers gate the work, not the refinement: a blocked open ticket waits.
-//
-// Those that need something come first, oldest first, then the rest: a
-// ticket that can run on few hosts shouldn't wait here behind those that
-// can run anywhere. Only within a priority: urgent tickets have their own
-// pool, and evaluate starts background ones last.
-//
-// A cordoned host starts none but the next agents of moved tickets, which it
-// also says apart (moved).
-func (m *Manager) eligible(ctx context.Context, rows *teamflow.Rows) (ts []*tickets.Ticket, moved map[ident.TicketID]bool) {
+// planStarts reads what a pass goes by and has startplan decide what it
+// starts. The tickets it reads are assigned to slop-bot's user and not over;
+// one that has an agent, or waits to retry a start, isn't decided about.
+func (m *Manager) planStarts(ctx context.Context, rows *teamflow.Rows) *startplan.Plan {
 	user := m.opts.User
 	cordoned := m.slots.hostCordoned()
 	ts, err := tickets.ListAll(ctx, m.opts.Tickets, &tickets.Query{
@@ -601,7 +587,7 @@ func (m *Manager) eligible(ctx context.Context, rows *teamflow.Rows) (ts []*tick
 			// Nothing else may come to say it is back.
 			m.wakeAt(m.opts.Clock.Now().Add(unreachableRetry))
 		}
-		return nil, nil
+		return &startplan.Plan{}
 	}
 	// The order of these reads matters, as agents start and end between
 	// them. Starting before taken: a start that settles in between has
@@ -616,28 +602,18 @@ func (m *Manager) eligible(ctx context.Context, rows *teamflow.Rows) (ts []*tick
 	}
 	taken, err := m.taken(ctx, ts...)
 	if err != nil {
-		return nil, nil
+		return &startplan.Plan{}
 	}
 	ts = slices.DeleteFunc(ts, func(t *tickets.Ticket) bool { return taken[t.ID] })
 	ts = slices.DeleteFunc(ts, func(t *tickets.Ticket) bool { return m.abandonExhaustedReview(ctx, rows, t) })
 	retries := m.startRetries(ctx, ts)
 	ts = slices.DeleteFunc(ts, func(t *tickets.Ticket) bool { return retries[t.ID] })
 	rules := m.startRules(ctx, rows, cordoned)
-	moved, err = m.moved(ctx, rules.AskMoved(ts))
+	moved, err := m.moved(ctx, rules.AskMoved(ts))
 	if err != nil {
-		return nil, nil
+		return &startplan.Plan{}
 	}
-	ts = slices.DeleteFunc(ts, func(t *tickets.Ticket) bool {
-		if !rules.Stranded(t, moved[t.ID]) {
-			return !rules.Workable(t, moved[t.ID]) || (cordoned && !moved[t.ID])
-		}
-		if !starting[t.ID] {
-			m.letGo(ctx, t)
-		}
-		return true
-	})
-	slices.SortStableFunc(ts, func(a, b *tickets.Ticket) int { return needsRank(a) - needsRank(b) })
-	return ts, moved
+	return rules.Plan(ts, moved, starting)
 }
 
 // ticketAgents is what the scheduler asks of the agents tickets have had
@@ -645,13 +621,6 @@ func (m *Manager) eligible(ctx context.Context, rows *teamflow.Rows) (ts []*tick
 type ticketAgents interface {
 	Taken(ctx context.Context, ts []ident.TicketID) (map[ident.TicketID]bool, error)
 	Moved(ctx context.Context, ts []ident.TicketID) (map[ident.TicketID]bool, error)
-}
-
-func needsRank(t *tickets.Ticket) int {
-	if len(t.Needs) > 0 {
-		return 0
-	}
-	return 1
 }
 
 // letGo releases a stranded claim, so a host that provides what the ticket

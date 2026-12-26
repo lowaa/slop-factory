@@ -328,6 +328,20 @@ func TestGitHubClaimSeesNewBlockerBeforeSpawn(t *testing.T) {
 	require.ErrorIs(t, err, state.ErrNotFound)
 }
 
+// A ticket reassigned since the pass listed it isn't claimed for its old user.
+func TestAStartSeesTheTicketWasReassigned(t *testing.T) {
+	t.Parallel()
+	m := storedAgent(t).mgr()
+	m.opts.User = "ada"
+	listed := &tickets.Ticket{ID: "app:42", Status: tickets.StatusOpen, AssigneeID: "ada"}
+	reassigned := *listed
+	reassigned.AssigneeID = "grace"
+	remote := &remoteRead{fresh: &reassigned, claimed: &reassigned}
+	m.opts.Tickets = remote
+	m.spawn(t.Context(), nil, listed, state.PoolNormal)
+	assert.Zero(t, remote.claims)
+}
+
 func TestGitHubReassignmentForbidsMergeGoAhead(t *testing.T) {
 	t.Parallel()
 	m := storedAgent(t).mgr()
