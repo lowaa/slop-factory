@@ -331,10 +331,10 @@ function doingMuted({ speaking, reading }: DeskState) {
 }
 
 // What the page is busy with, the most pressing first.
-function busy({ transcribing, command, question, doubtfulCancel, seeking, sending, hands, speaking }: DeskState) {
+function busy({ transcribing, command, question, doubtfulCancel, seeking, sending, hands, speaking, talk }: DeskState) {
   if (transcribing) return "Writing down what you said…";
   const open = command ?? question;
-  if (open?.aloud && hands && !hands.muted && speaking) return "Asking. Answer once the question has been read.";
+  if (talk === "paused" || (open?.aloud && hands && !hands.muted && speaking)) return "Asking. Answer once the question has been read.";
   if (open ?? doubtfulCancel) return "Waiting for your answer. The microphone is off.";
   if (seeking) return "Looking for the conversation…";
   return sending ? "Sending…" : undefined;

@@ -118,6 +118,7 @@ export class VoiceBench {
   readonly speakers: TestSpeaker[] = [];
   readiness: Readiness = { status: "ready", handsFree: true };
   microphones = 0;
+  microphonesOpened = 0;
   microphoneFails?: MicrophoneProblem;
   private microphone?: MicrophoneOptions;
   readonly desk: VoiceDesk;
@@ -156,6 +157,7 @@ export class VoiceBench {
         if (this.microphoneFails) return Promise.reject(new MicrophoneError(this.microphoneFails));
         this.microphone = options;
         this.microphones++;
+        this.microphonesOpened++;
         return Promise.resolve({ release: () => { this.microphones--; } });
       },
     });
@@ -197,6 +199,14 @@ export class VoiceBench {
 
   hear(level = 3000) {
     this.microphone!.onAudio(new Int16Array(800).fill(level));
+  }
+
+  // Whether what the microphone hears now goes to Slop Voice. It hears more
+  // than is dropped after a pause.
+  isHeard() {
+    const { length } = this.stream.sent;
+    for (let i = 0; i < 6; i++) this.hear();
+    return this.stream.sent.slice(length).some(m => m.kind === "input_audio");
   }
 
   async hold() {

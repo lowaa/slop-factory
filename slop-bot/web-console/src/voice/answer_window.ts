@@ -21,10 +21,9 @@ export class AnswerWindow {
   // read is the end of a part of its reading. After the last, the device can
   // still be sounding the end of it for lagMs, so the window opens after that.
   read(id: string, lagMs: number, opened: () => void) {
-    if (this.reading !== id || --this.left > 0) return;
-    this.reading = undefined;
+    if (this.reading !== id || this.waiting !== undefined || --this.left > 0) return;
     const open = () => {
-      this.waiting = undefined;
+      this.waiting = this.reading = undefined;
       this.open = id;
       opened();
     };
@@ -38,6 +37,11 @@ export class AnswerWindow {
     if (this.reading !== id) return;
     this.reading = undefined;
     this.open = id;
+  }
+
+  // awaits reports whether it will open on that question by itself.
+  awaits(id: string | undefined) {
+    return id !== undefined && this.reading === id;
   }
 
   answers(id: string | undefined) {

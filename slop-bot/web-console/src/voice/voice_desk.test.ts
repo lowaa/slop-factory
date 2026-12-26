@@ -576,16 +576,16 @@ describe("hands-free", () => {
     expect(b.state.notice).toContain("hold the button");
   });
 
-  it("closes the microphone once a question is heard", async () => {
+  it("hears nothing once a question is heard, until it is settled", async () => {
     await b.enter();
     await b.handsFree();
     await b.utters("Merge ticket 234.", merge);
     expect(b.state.question).toBeDefined();
     b.sounds();
-    expect(b.microphones).toBe(0);
+    expect(b.isHeard()).toBe(false);
     b.desk.forget(b.state.question!.key);
     await b.settle();
-    expect(b.microphones).toBe(1);
+    expect(b.isHeard()).toBe(true);
   });
 
   it("tells Slop Voice how readily to be interrupted, then and later", async () => {

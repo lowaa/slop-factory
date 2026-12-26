@@ -340,7 +340,7 @@ describe("what needs a yes", () => {
     expect(b.announced).toHaveLength(2);
     expect(b.microphones).toBe(1);
     b.sounds();
-    expect(b.microphones).toBe(0);
+    expect(b.isHeard()).toBe(false);
     b.desk.answer(b.state.question!.key, b.state.question!.text);
     await b.settle();
     expect(sent()).toEqual([["start", "Merge ticket 234. But only if it passes.", undefined]]);

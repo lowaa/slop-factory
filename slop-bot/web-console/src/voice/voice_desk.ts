@@ -136,6 +136,9 @@ interface Playing {
   prepared?: SpeechClass;
 }
 
+// Whether a hands-free microphone is on and heard, on and ignored, or off.
+type Listens = "yes" | "paused" | "no";
+
 // What the desk needs of the page that shows it.
 export interface DeskPage {
   // Shows a chat, as if the user had chosen it.
@@ -574,9 +577,10 @@ export class VoiceDesk {
   // tune has a hands-free microphone open only while what it hears is wanted.
   // A question may come while the user is already saying the next thing: they
   // get to finish it, and to go on until they hear what is asked of what they
-  // said. Then it is off until the question has been heard, when it listens
-  // for the answer, if it can be given aloud, whenever the page is silent: a
-  // "yes" in whatever it says mustn't answer either.
+  // said. Then it is off, if the answer can't be given aloud. If it can, the
+  // microphone is paused until the question has been heard, when it listens
+  // for the answer whenever the page is silent: a "yes" in whatever it says
+  // mustn't answer either.
   private tune() {
     const { hands } = this.state.snapshot();
     if (!hands) return;
@@ -585,21 +589,28 @@ export class VoiceDesk {
       return;
     }
     const wanted = this.listens(hands);
-    if (wanted && this.talk.state === "off") this.talk.open(this.call!.opened);
-    if (wanted || this.talk.state === "off") return;
+    if (wanted === "yes" && this.talk.state === "off") this.talk.open(this.call!.opened);
+    else if (wanted === "yes") this.talk.resume();
+    else if (wanted === "paused") this.talk.pause();
+    if (wanted !== "no" || this.talk.state === "off") return;
     this.talk.discard();
     this.dropHearing();
     if (hands.hearing) this.update({ notice: unfinished });
   }
 
-  private listens({ muted, hearing }: NonNullable<DeskState["hands"]>) {
+  private listens({ muted, hearing }: NonNullable<DeskState["hands"]>): Listens {
     const { chat, command, question, doubtfulCancel, personal, speaking } = this.state.snapshot();
-    if (!chat || deaf(personal.services) || this.away || muted) return false;
-    if (hearing) return true;
-    if (doubtfulCancel) return false;
+    if (!chat || deaf(personal.services) || this.away || muted) return "no";
+    if (hearing) return "yes";
+    if (doubtfulCancel) return "no";
     const open = command ?? question;
-    if (!open || (!command && this.request?.asking)) return true;
-    return open.aloud && !speaking && this.window.answers(identity({ command, question }));
+    if (!open || (!command && this.request?.asking)) return "yes";
+    return open.aloud ? this.listensForAnswer(identity({ command, question }), speaking) : "no";
+  }
+
+  private listensForAnswer(id: string | undefined, speaking: boolean): Listens {
+    if (speaking || this.window.awaits(id)) return "paused";
+    return this.window.answers(id) ? "yes" : "no";
   }
 
   private startHearing(call: Call, utterance: number) {

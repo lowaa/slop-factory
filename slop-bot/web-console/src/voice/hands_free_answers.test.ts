@@ -43,11 +43,12 @@ describe("a question read out hands-free", () => {
     await b.utters("Merge ticket 234.", merge);
     expect(b.announced).toEqual(["You said: Merge ticket 234. There is no ticket 234. Is that right?"]);
     b.sounds();
-    expect(b.microphones).toBe(0);
-    await readToTheEnd();
-    expect(b.microphones).toBe(0);
-    await vi.advanceTimersByTimeAsync(LAG_MS);
+    expect(b.isHeard()).toBe(false);
     expect(b.microphones).toBe(1);
+    await readToTheEnd();
+    expect(b.isHeard()).toBe(false);
+    await vi.advanceTimersByTimeAsync(LAG_MS);
+    expect(b.isHeard()).toBe(true);
     await b.utters("Yes.");
     expect(b.chat.sent.map(p => p.text)).toEqual(["Merge ticket 234."]);
     expect(b.state.question).toBeUndefined();
@@ -87,9 +88,9 @@ describe("a question read out hands-free", () => {
     b.sounds();
     for (const playbackId of ids.slice(0, -1)) await b.stream.receive({ kind: "playback_ended", playbackId, reason: "finished", failure: "" }); // oxlint-disable-line no-await-in-loop -- one after another
     await vi.advanceTimersByTimeAsync(LAG_MS);
-    expect(b.microphones).toBe(0);
+    expect(b.isHeard()).toBe(false);
     await readToTheEnd();
-    expect(b.microphones).toBe(0);
+    expect(b.isHeard()).toBe(false);
     await vi.advanceTimersByTimeAsync(LAG_MS);
     expect(b.microphones).toBe(1);
     await b.utters("Yes.");
@@ -104,12 +105,12 @@ describe("a question read out hands-free", () => {
     expect(b.chat.sent).toEqual([]);
   });
 
-  it("is asked once more of an unclear answer, which closes the microphone until that is heard too", async () => {
+  it("is asked once more of an unclear answer, and nothing is heard until that has been read too", async () => {
     await b.utters("Merge ticket 234.", merge);
     await heard();
     await b.utters("Yes.", [{ words: "Yes", reason: "unclear" }]);
     expect(b.announced.at(-1)).toBe("I didn’t catch that. Is it right?");
-    expect(b.microphones).toBe(0);
+    expect(b.isHeard()).toBe(false);
     await heard();
     expect(b.microphones).toBe(1);
     await b.utters("Yes.");
@@ -159,7 +160,7 @@ describe("a question read out hands-free", () => {
     await b.utters("Merge ticket 234.", merge);
     b.sounds();
     await readToTheEnd("failed");
-    expect(b.microphones).toBe(0);
+    expect(b.isHeard()).toBe(false);
     await vi.advanceTimersByTimeAsync(LAG_MS);
     expect(b.microphones).toBe(1);
   });
@@ -167,7 +168,7 @@ describe("a question read out hands-free", () => {
   it("about a chat to go to takes a name for an answer", async () => {
     await b.utters("Open the slop chat");
     expect(b.announced).toEqual(["Which one? First, Slop Voice planning. Second, Slop Factory review."]);
-    expect(b.microphones).toBe(0);
+    expect(b.isHeard()).toBe(false);
     await heard();
     await b.utters("The first one.");
     expect(b.shown).toEqual(["8"]);
@@ -218,10 +219,41 @@ describe("a question read out hands-free", () => {
     await heard();
     expect(b.microphones).toBe(1);
     b.desk.readAloud(b.state.messages[0].id);
-    expect(b.microphones).toBe(0);
+    expect(b.isHeard()).toBe(false);
     await b.stream.receive({ kind: "playback_ended", playbackId: b.sounds(), reason: "finished", failure: "" });
     await b.settle();
     expect(b.microphones).toBe(1);
+  });
+
+  // A phone that lets go of the microphone may lose the sound that follows.
+  it("is read with the same microphone open that hears the answer", async () => {
+    await b.utters("Open the slop chat");
+    expect(b.isHeard()).toBe(false);
+    await heard();
+    expect(b.isHeard()).toBe(true);
+    expect(b.microphones).toBe(1);
+    expect(b.microphonesOpened).toBe(1);
+  });
+
+  it("drops what the microphone gives late, once it has been heard", async () => {
+    await b.utters("Open the slop chat");
+    await heard();
+    const { length } = b.stream.sent;
+    b.hear();
+    expect(b.stream.sent).toHaveLength(length);
+  });
+
+  it("lets go of the microphone if muted or put out of sight while it is read", async () => {
+    await b.utters("Open the slop chat");
+    expect(b.microphones).toBe(1);
+    b.desk.setAway(true);
+    expect(b.microphones).toBe(0);
+    b.desk.setAway(false);
+    await heard();
+    expect(b.microphones).toBe(1);
+    b.desk.readAloud(b.state.messages[0].id);
+    b.desk.mute(true);
+    expect(b.microphones).toBe(0);
   });
 
   it("is still not heard while muted", async () => {
