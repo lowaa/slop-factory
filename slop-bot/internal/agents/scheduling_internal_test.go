@@ -71,36 +71,12 @@ func TestOnlyPreparingAndOpenTicketsWantAnAgent(t *testing.T) {
 	}
 }
 
-// Work under way wants an agent only when a move stopped its last one;
-// a move doesn't bring back a ticket that is over.
-func TestAMovedTicketMidWorkIsWorkable(t *testing.T) {
-	t.Parallel()
-	m := bareManager(t, 1)
-	for _, st := range []tickets.Status{tickets.StatusInProgress, tickets.StatusDiscussion} {
-		tk := &tickets.Ticket{ID: "1", Status: st}
-		assert.False(t, m.workable(tk, false), "%s", st)
-		assert.True(t, m.workable(tk, true), "%s", st)
-		tk.BlockedBy = []tickets.TicketRef{{ID: "2"}}
-		assert.True(t, m.workable(tk, true), "%s, blocked: its agent hears of the blockers", st)
-	}
-	for _, st := range []tickets.Status{tickets.StatusDone, tickets.StatusCancelled, tickets.StatusMisconfigured} {
-		assert.False(t, m.workable(&tickets.Ticket{ID: "1", Status: st}, true), "%s", st)
-	}
-}
-
-// Another of the user's machines' claim keeps a ticket from this one; this
-// machine's own, or none, doesn't.
+// Another of the user's machines' claim settles it before any store is asked.
 func TestATicketClaimedElsewhereIsntWorkableHere(t *testing.T) {
 	t.Parallel()
 	m := bareManager(t, 1)
 	m.opts.Machine = "here"
-	open := func(by ident.MachineID) *tickets.Ticket {
-		return &tickets.Ticket{ID: "1", Status: tickets.StatusOpen, ClaimedBy: by}
-	}
-	assert.True(t, m.workable(open(""), false))
-	assert.True(t, m.workable(open("here"), false))
-	assert.False(t, m.workable(open("there"), false))
-	assert.False(t, m.wantsAgent(context.Background(), nil, open("there")), "decided before any store is asked")
+	assert.False(t, m.wantsAgent(context.Background(), nil, &tickets.Ticket{ID: "1", Status: tickets.StatusOpen, ClaimedBy: "there"}))
 }
 
 func TestAStartForATicketThatAlreadyHasItsAgentTakesNoSecondPlace(t *testing.T) {

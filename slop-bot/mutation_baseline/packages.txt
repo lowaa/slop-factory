@@ -3,7 +3,8 @@
 # ./internal/agents/... includes ./internal/agents/agentfsm, whose score rests
 # on the exhaustive exploration that mutation_baseline/env turns on (it makes
 # agentfsm's the slowest package to mutate), and ./internal/agents/agentstore,
-# its record in state.db.
+# its record in state.db. It also takes in ./internal/agents/startplan, which
+# holds the scheduler's start rules.
 ./internal/agents/...
 ./internal/control
 ./internal/mergeguard
