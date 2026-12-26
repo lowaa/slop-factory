@@ -4,6 +4,7 @@ import Button from "@slop-factory/ui/button";
 import { Volume2 } from "lucide-react";
 import { BackToTalking } from "./back_to_talking";
 import { Choose } from "./choose";
+import { NotSent } from "./not_sent";
 import { going, sent, serviceKinds } from "./service_words";
 import type { Chosen, Destination } from "./services";
 import {
@@ -31,6 +32,7 @@ export function VoiceSettings({ desk, selected, state }: { desk: VoiceDesk; sele
   return (
     <div className="chat"><div className="chat-form voice-chats voice-settings">
       <BackToTalking chat={selected} />
+      <NotSent desk={desk} state={state} />
       <h2>Voice settings</h2>
       <p>For {state.chat ? <strong>{state.chat.title}</strong> : "this conversation"} alone, kept in this browser. Changes apply to what is said next. The replies on screen stay as they are.</p>
       <Speaking {...part} />

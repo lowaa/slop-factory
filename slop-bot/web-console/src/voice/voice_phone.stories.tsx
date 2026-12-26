@@ -186,6 +186,69 @@ const heldOpen: Play = async context => {
 export const AllHeld = story(heldOpen);
 export const DarkAllHeld = inDark(heldOpen);
 
+// All go at once, and can still be sent from the settings.
+export const DismissAll = story(async context => {
+  await heldOpen(context);
+  const { canvas } = context;
+  const all = canvas.getByRole("button", { name: "Dismiss all" });
+  all.click();
+  await expect(bench.state.held).toHaveLength(4);
+  await waitFor(() => expect(all).toHaveAttribute("aria-disabled", "false"));
+  all.click();
+  await waitFor(() => expect(bench.state.held).toEqual([]));
+  await expect(bench.state.unsent).toHaveLength(4);
+  await roomy(canvas);
+});
+
+const notSent: Play = async context => {
+  await fourHeld(context);
+  const { canvas } = context;
+  bench.desk.dropHeldWords(bench.state.held[1].key, true);
+  (await canvas.findByRole("button", { name: "1 more not sent" })).click();
+  const earlier = await canvas.findByRole("link", { name: "2 from before, not sent" });
+  await fits(canvas);
+  earlier.click();
+  await canvas.findByRole("heading", { name: "Not sent" });
+  await expect(canvas.getAllByRole("listitem").map(item => item.textContent)).toEqual([
+    "“Thank you.” Sometimes written down when nobody said it.", "“Then.” Too short to be sure of.",
+  ]);
+  await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
+  const send = canvas.getByRole("button", { name: "Send “Then.”" }).getBoundingClientRect();
+  await expect(Math.min(send.width, send.height)).toBeGreaterThanOrEqual(44);
+};
+export const NotSent = story(notSent);
+export const DarkNotSent = inDark(notSent);
+export const SentAfterAll = story(async context => {
+  await notSent(context);
+  const { canvas } = context;
+  canvas.getByRole("button", { name: "Send “Then.”" }).click();
+  await waitFor(() => expect(bench.chat.sent.map(({ text }) => text)).toEqual(["Run the tests.", "Then."]));
+  await waitFor(() => expect(canvas.queryByRole("button", { name: "Send “Then.”" })).toBeNull());
+});
+
+const cleared: Play = async ({ canvas }) => {
+  await handsFree(canvas);
+  await bench.utters("Then.", [{ words: "Then.", reason: "brief" }]);
+  await bench.utters("And so.", [{ words: "And so.", reason: "brief" }]);
+  await bench.utters("Dismiss that.");
+  await waitFor(() => expect(canvas.getByText("Cleared.")).toBeVisible(), { timeout: 3000 });
+  await canvas.findByText(/“Then.”/);
+  await roomy(canvas);
+};
+export const Cleared = story(cleared);
+
+const sendingHeld: Play = async context => {
+  await fourHeld(context);
+  const { canvas } = context;
+  await bench.utters("Send that.", [], -27);
+  await canvas.findByRole("heading", { name: "Send this?" }, { timeout: 3000 });
+  await expect(canvas.getAllByText(/And the weather/)).toHaveLength(1);
+  await fits(canvas);
+};
+export const SendingHeld = story(sendingHeld);
+export const DarkSendingHeld = inDark(sendingHeld);
+export const ShortSendingHeld: StoryObj = { ...story(sendingHeld), globals: shortPhone };
+
 const working: Play = async ({ canvas }) => {
   await handsFree(canvas);
   bench.chat.update({ working: true, turn: "12", queued: ["14"] }, [said("12", "And the tests?")]);

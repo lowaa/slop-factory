@@ -11,21 +11,25 @@ function heading(ask: Ask) {
     case "which": return "Which conversation?";
     case "near": return `No conversation is called “${ask.name}”`;
     case "none": return "Start a new conversation?";
+    case "held": return "Send this?";
     default: return "Couldn’t confirm that was made";
   }
 }
 
-function explanation(ask: Ask) {
+function explanation({ ask, text }: CommandQuestion) {
   switch (ask.kind) {
     case "confirm": return describe(ask.command) + ".";
     case "which": return ask.more ? `These were used last of those that match “${ask.name}”. The list has the rest.` : `These match “${ask.name}”.`;
     case "near": return ask.choices.length ? "Did you mean one of these?" : undefined;
+    case "held": return `“${text}”`;
     case "none": return `There is none for ${targetName(ask.target)} yet.`;
     default: return `“${ask.wanted.title}” may have been made. Trying again is safe: it can’t be made twice.`;
   }
 }
 
-const accepting: Partial<Record<Ask["kind"], string>> = { confirm: "Go ahead", none: "Start", unconfirmed: "Try again" };
+const accepting: Partial<Record<Ask["kind"], string>> = { confirm: "Go ahead", none: "Start", unconfirmed: "Try again", held: "Send" };
+
+const leaving: Partial<Record<Ask["kind"], string>> = { unconfirmed: "Leave it", held: "Don’t send" };
 
 function named(ask: Ask) {
   const target = ask.kind === "confirm" && (ask.command.do === "switch" ? ask.command.to : ask.command.do === "create" && ask.command.for);
@@ -40,7 +44,7 @@ export function CommandCard({ question, board, unlock, handsFree = false }: {
   const { key, ask, text, aloud } = question;
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => { title.current?.focus(); }, []);
-  const more = explanation(ask);
+  const more = explanation(question);
   const ticket = named(ask);
   const accept = accepting[ask.kind];
   return (
@@ -58,8 +62,8 @@ export function CommandCard({ question, board, unlock, handsFree = false }: {
       )}
       {aloud && <p className="voice-hint">{howToAnswer(question, handsFree)}</p>}
       <div className="voice-actions">
-        <Button onClick={() => board.drop(key)}>{ask.kind === "unconfirmed" ? "Leave it" : "Cancel"}</Button>
-        {text && ask.kind !== "unconfirmed" && <Button onClick={() => board.asMessage(key)}>Send as a message</Button>}
+        <Button onClick={() => board.drop(key)}>{leaving[ask.kind] ?? "Cancel"}</Button>
+        {text && !leaving[ask.kind] && <Button onClick={() => board.asMessage(key)}>Send as a message</Button>}
         {accept && <Button variant="primary" onClick={() => { unlock(); board.accept(key); }}>{accept}</Button>}
       </div>
     </section>

@@ -9,6 +9,7 @@ import { Desk } from "./voice_desk.ts";
 const long = "word ".repeat(100).trim();
 const heard = [
   long, "And then the tests.", "Cancel the turn.", long, "Fix the bug.", "But change nothing yet.", "Thank you.",
+  "Thanks for watching.", "Dismiss that.", "Thanks for watching.", "Send that.", "Yes.",
   "Open the release chat.", "The first one.", "Yes.",
   "Switch to the voice chat.", "The second one.", "Switch to the voice chat.", "Switch to the second one.",
   "Switch to the voice chat.", "The second one.", "The second one.", "Stop.",
@@ -222,6 +223,30 @@ async function holdsBack(user: HandsFree) {
   await desk.idle();
 }
 
+// What the page says of it must not be taken for the user's.
+async function clearsAloud(user: HandsFree) {
+  const { desk, page } = user;
+  const prompts = await desk.prompts();
+  const held = user.button("Send “Thanks for watching.”");
+  await user.utter();
+  await held.waitFor();
+  await user.utter();
+  await desk.tab.announces("Cleared.");
+  await held.waitFor({ state: "detached" });
+  await desk.tab.status(/^Listening$/);
+  await user.utter();
+  await held.waitFor();
+  await user.utter();
+  await page.getByRole("heading", { name: "Send this?" }).waitFor();
+  await desk.tab.announces("You said: Thanks for watching. Send it?");
+  await desk.tab.status("Listening for your answer");
+  assert.deepEqual(await desk.prompts(), prompts);
+  await user.utter();
+  await eventually(async () => (await desk.prompts()).length, prompts.length + 1);
+  assert.equal((await desk.prompts()).at(-1), "Thanks for watching.");
+  await desk.idle();
+}
+
 async function answersAloud(user: HandsFree) {
   const { desk, page } = user;
   await desk.create("Release planning");
@@ -309,6 +334,7 @@ const steps: [string, (user: HandsFree) => Promise<void>][] = [
   ["isn't interrupted where that is turned off", neverInterrupted],
   ["adds what is said before any reply to the same request", goesOn],
   ["shows what nobody may have said, and sends it at a tap", holdsBack],
+  ["clears what is held, or sends it after a yes, when told to", clearsAloud],
   ["answers a question aloud, once it has been read", answersAloud],
   ["shows an answer that is said again, and keeps it from the agent", answersTwice],
   ["asks which of those made with the button, and goes to the second", choosesOfThree],

@@ -1,17 +1,10 @@
 import { useEffect, useState } from "react";
+import { Link } from "@slop-factory/router";
 import Button from "@slop-factory/ui/button";
 import { ChevronDown, ChevronUp, SendHorizontal, Trash2 } from "lucide-react";
-import type { HeldFor, HeldWords } from "./held";
+import type { HeldWords } from "./held";
+import { reasons } from "./held_reasons";
 import type { VoiceDesk } from "./voice_desk";
-
-const reasons: Record<HeldFor, string> = {
-  brief: "Too short to be sure of.",
-  made_up: "Sometimes written down when nobody said it.",
-  distant: "Quieter than usual.",
-  repeated: "You had just answered a question.",
-  choice: "You had just asked for another conversation.",
-  stop: "It may have been “Stop”.",
-};
 
 // As long as it takes to see that other words are there now.
 const SETTLES_MS = 500;
@@ -30,13 +23,18 @@ function useSettled(shown: string) {
 
 // What hands-free heard and didn't send: the newest, and the others at a tap.
 // It asks for nothing, so it takes no focus and the microphone stays on.
-export function HeldBack({ desk, held }: { desk: VoiceDesk; held: readonly HeldWords[] }) {
+// chat: the open one. unsent: how many were held before and can still be sent.
+export function HeldBack({ desk, held, chat, unsent = 0 }: { desk: VoiceDesk; held: readonly HeldWords[]; chat?: string; unsent?: number }) {
   const [open, setOpen] = useState(false);
   const others = held.length - 1;
   // The next ones to be held don't open by themselves.
   if (open && others < 1) setOpen(false);
   const all = open && others > 0;
   const shown = all ? held.toReversed() : held.slice(-1);
+  useEffect(() => {
+    desk.showHeld(all);
+    return () => desk.showHeld(false);
+  }, [desk, all]);
   // Not disabled, which would take the focus from a button and give nothing to
   // a keyboard that scrolls the list.
   const settled = useSettled(shown.map(({ key }) => key).join());
@@ -50,11 +48,21 @@ export function HeldBack({ desk, held }: { desk: VoiceDesk; held: readonly HeldW
             <Button aria-label={`Send “${text}”`} title="Send" aria-disabled={!settled} onClick={() => { if (settled) desk.sendHeld(key); }}><SendHorizontal aria-hidden size={20} /></Button>
           </div>
         ))}
+        {all && unsent > 0 && (
+          <Link className="voice-link" to="/" search={{ view: "voice", chat, panel: "settings" }}>{unsent} from before, not sent</Link>
+        )}
       </div>
       {others > 0 && (
-        <Button variant="ghost" size="sm" aria-expanded={all} onClick={() => setOpen(!all)}>
-          {all ? <ChevronDown aria-hidden size={16} /> : <ChevronUp aria-hidden size={16} />}{all ? "Show only the newest" : `${others} more not sent`}
-        </Button>
+        <div className="voice-held-all">
+          <Button variant="ghost" size="sm" aria-expanded={all} onClick={() => setOpen(!all)}>
+            {all ? <ChevronDown aria-hidden size={16} /> : <ChevronUp aria-hidden size={16} />}{all ? "Show only the newest" : `${others} more not sent`}
+          </Button>
+          {all && (
+            <Button variant="ghost" size="sm" aria-disabled={!settled} onClick={() => { if (settled) desk.dropHeldWords(shown[0].key, true); }}>
+              <Trash2 aria-hidden size={16} />Dismiss all
+            </Button>
+          )}
+        </div>
       )}
     </div>
   );

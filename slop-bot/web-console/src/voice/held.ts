@@ -21,6 +21,9 @@ export interface HeldWords extends Utterance {
 
 // Nobody goes back further than this through what they didn't mean.
 const most = 8;
+const mostUnsent = 20;
+// Long enough to see it, or to hear that it is there, and do something about it.
+const CLEARS_AFTER_MS = 120_000;
 
 // strayIn is why the words may not be the user's, as Slop Voice has it.
 export function strayIn(doubts: Doubt[]) {
@@ -29,26 +32,95 @@ export function strayIn(doubts: Doubt[]) {
 
 // Held is what an open microphone heard that wasn't sent, as it may not have
 // been meant for it. Unlike a question it holds nothing up: the user can send
-// it, or go on talking.
+// it, or go on talking. What is dismissed, or left for long, can still be sent
+// from the unsent. All of it is only ever in memory.
 export class Held {
+  private readonly changed: () => void;
   private words: readonly HeldWords[] = [];
+  private gone: readonly HeldWords[] = [];
   private keys = 0;
+  private resting = false;
+  private readonly timers = new Map<number, ReturnType<typeof setTimeout>>();
+
+  constructor(changed: () => void) {
+    this.changed = changed;
+  }
 
   get all() {
     return this.words;
   }
 
-  add(words: Omit<HeldWords, "key">) {
-    this.words = [...this.words, { ...words, key: ++this.keys }].slice(-most);
+  get unsent() {
+    return this.gone;
   }
 
+  get newest() {
+    return this.words.at(-1)?.key;
+  }
+
+  add(words: Omit<HeldWords, "key">): HeldWords {
+    const one = { ...words, key: ++this.keys };
+    this.words = [...this.words, one];
+    this.time(one);
+    this.putAway(this.words.slice(0, -most));
+    return one;
+  }
+
+  has(key: number) {
+    return this.words.some(words => words.key === key);
+  }
+
+  // find looks among the unsent too.
+  find(key: number) {
+    return [...this.words, ...this.gone].find(words => words.key === key);
+  }
+
+  // dismiss puts one away, or with all those that came before it too, and
+  // reports how many there were.
+  dismiss(key: number, all = false) {
+    const those = this.words.filter(words => words.key === key || (all && words.key < key));
+    this.putAway(those);
+    return those.length;
+  }
+
+  // take is for what is sent after all, wherever it is.
   take(key: number) {
-    const found = this.words.find(words => words.key === key);
-    this.words = this.words.filter(words => words !== found);
+    const found = this.find(key);
+    this.remove(found ? [found] : []);
+    this.gone = this.gone.filter(words => words !== found);
+    this.changed();
     return found;
   }
 
   clear() {
-    this.words = [];
+    this.putAway(this.words);
+  }
+
+  // rest keeps all of it where it is for as long as the user is looking at it,
+  // or can't. After that they have the whole time again.
+  rest(resting: boolean) {
+    if (resting === this.resting) return;
+    this.resting = resting;
+    for (const words of this.words) this.time(words);
+  }
+
+  private time(words: HeldWords) {
+    clearTimeout(this.timers.get(words.key));
+    this.timers.delete(words.key);
+    if (!this.resting) this.timers.set(words.key, setTimeout(() => this.putAway([words]), CLEARS_AFTER_MS));
+  }
+
+  private putAway(those: readonly HeldWords[]) {
+    this.remove(those);
+    this.gone = [...this.gone, ...those].slice(-mostUnsent);
+    this.changed();
+  }
+
+  private remove(those: readonly HeldWords[]) {
+    for (const { key } of those) {
+      clearTimeout(this.timers.get(key));
+      this.timers.delete(key);
+    }
+    this.words = this.words.filter(words => !those.includes(words));
   }
 }

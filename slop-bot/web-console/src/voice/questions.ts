@@ -25,7 +25,7 @@ async function aboutSending({ why, text, chat }: Question, lookup: Lookup) {
 
 const numbers = ["First", "Second", "Third"];
 
-async function aboutCommand({ ask }: CommandQuestion, lookup: Lookup) {
+async function aboutCommand({ ask, text }: CommandQuestion, lookup: Lookup) {
   switch (ask.kind) {
     case "confirm": {
       const { command } = ask;
@@ -41,6 +41,7 @@ async function aboutCommand({ ask }: CommandQuestion, lookup: Lookup) {
       if (!ask.choices.length) return none;
       return ask.choices.length === 1 ? `${none} Did you mean ${clip(ask.choices[0].title)}?` : `${none} The closest are on screen.`;
     }
+    case "held": return `You said: ${text.trim().replace(/[.!?]+$/, "")}. Send it?`;
     case "none": return `There is no conversation for ${targetName(ask.target)} yet. Start one?`;
     default: return "";
   }
@@ -61,7 +62,8 @@ function howToChoose(open: Open) {
 }
 
 export function askAgain(open: Open) {
-  return "I didn’t catch that. " + (isChoosing(open) ? howToChoose(open) : "Is it right?");
+  const again = isCommand(open) && open.ask.kind === "held" ? "Send it?" : "Is it right?";
+  return "I didn’t catch that. " + (isChoosing(open) ? howToChoose(open) : again);
 }
 
 // How to answer by voice. Hands-free, the microphone listens for it once the

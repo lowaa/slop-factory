@@ -31,13 +31,17 @@ describe("what hands-free hears and nobody may have said", () => {
     expect(b.state.held).toEqual([]);
   });
 
-  it("can be dismissed", async () => {
+  it("can be dismissed, and sent after all, once", async () => {
     await b.utters("Thank you.", madeUp("Thank you."));
-    b.desk.dropHeldWords(b.state.held[0].key);
+    const [{ key }] = b.state.held;
+    b.desk.dropHeldWords(key);
     expect(b.state.held).toEqual([]);
-    b.desk.sendHeld(1);
-    await b.settle();
     expect(b.chat.sent).toEqual([]);
+    b.desk.sendHeld(key);
+    b.desk.sendHeld(key);
+    await b.settle();
+    expect(texts()).toEqual(["Thank you."]);
+    expect(b.state.unsent).toEqual([]);
   });
 
   it("holds up nothing that is said after it, and keeps the last eight", async () => {

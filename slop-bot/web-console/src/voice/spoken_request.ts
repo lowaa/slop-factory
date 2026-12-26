@@ -1,4 +1,5 @@
 import type { Doubt, SpeechSource } from "@slop-factory/voice";
+import { orderIn } from "./held_orders";
 import type { ChatName, Utterance } from "./outbox";
 import { parseCommand } from "./phrases";
 
@@ -21,6 +22,8 @@ export interface Words {
   moreDetail?: boolean;
   // Progress that the reply has overtaken: only what must be heard is said.
   late?: boolean;
+  // The page's word on what it did with the user's words.
+  aside?: boolean;
 }
 
 const isBrief = ({ reason }: Doubt) => reason === "brief";
@@ -31,7 +34,7 @@ function joined(parts: Utterance[]): Utterance {
   const last = parts.at(-1)!;
   const longer = parts.some(({ doubts }) => !doubts.some(isBrief));
   const doubts = parts.flatMap(part => part.doubts).filter(doubt => !longer || !isBrief(doubt));
-  return { ...last, text: parts.map(({ text }) => text).join(" "), doubts };
+  return { ...last, text: parts.map(({ text }) => text).join(" "), doubts, held: parts[0].held };
 }
 
 // SpokenRequest is what the user asks hands-free, until they hear something
@@ -92,14 +95,19 @@ export class SpokenRequest {
 
   // take gives what is to be done now, in order. A command to the page is one
   // whether a pause cut it in two or it was said right after something else.
-  // One said without "chat" may be work, so it doesn't stand apart.
+  // One said without "chat" may be work, so it doesn't stand apart. Nor does an
+  // order about what is held that the user went on after: it may be the start of
+  // something else.
   take(): Utterance[] {
     const parts = this.parts.splice(0);
-    if (parts.length < 2 || parseCommand(joined(parts).text)) return parts.length ? [joined(parts)] : [];
+    if (!parts.length) return [];
+    const all = joined(parts);
+    if (parts.length < 2 || parseCommand(all.text) || orderIn(all)) return [all];
     const whole: Utterance[][] = [[]];
     for (const part of parts) {
       const command = parseCommand(part.text);
-      if (command && !(command.do === "switch" && command.loose)) whole.push([part], []);
+      const order = part === parts.at(-1) ? orderIn(part) : undefined;
+      if ((command && !(command.do === "switch" && command.loose)) || (order && !order.loose)) whole.push([part], []);
       else whole.at(-1)!.push(part);
     }
     return whole.filter(some => some.length).map(joined);

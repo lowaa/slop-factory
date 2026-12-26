@@ -185,7 +185,7 @@ func TestAccuracyOfShortCommands(t *testing.T) {
 	r := newRealSaying(t, realTranscriber(), 200*time.Millisecond, voices)
 	kokoro, _, err := r.set.Synthesiser("")
 	require.NoError(t, err)
-	for _, phrase := range []string{"Cancel.", "Go ahead.", "Cancel the turn.", "Merge it.", "Do it.", "Carry on.", "Run the tests.", "Try again.", "Not yet.", "Show me.", "Start the build.", "Start over.", "Stop the server.", "Thank you."} {
+	for _, phrase := range []string{"Cancel.", "Go ahead.", "Cancel the turn.", "Merge it.", "Do it.", "Carry on.", "Run the tests.", "Try again.", "Not yet.", "Show me.", "Start the build.", "Start over.", "Stop the server.", "Dismiss that.", "Dismiss all.", "Send that.", "Thank you."} {
 		t.Run(phrase, func(t *testing.T) {
 			t.Parallel()
 			c, sent := &tally{}, map[string]int{}
