@@ -35,6 +35,7 @@ export class HeldNews {
   dealtWith() {
     this.told = false;
     this.fresh.clear();
+    this.stop();
   }
 
   // look is for whenever something changes. quiet: it may be said now.
@@ -44,6 +45,10 @@ export class HeldNews {
       this.timer ??= setTimeout(() => this.say(), QUIET_MS);
       return;
     }
+    this.stop();
+  }
+
+  private stop() {
     clearTimeout(this.timer);
     this.timer = undefined;
   }

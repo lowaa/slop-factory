@@ -243,6 +243,7 @@ const sendingHeld: Play = async context => {
   await bench.utters("Send that.", [], -27);
   await canvas.findByRole("heading", { name: "Send this?" }, { timeout: 3000 });
   await expect(canvas.getAllByText(/And the weather/)).toHaveLength(1);
+  await expect(canvas.queryByRole("button", { name: /not sent$/ })).toBeNull();
   await fits(canvas);
 };
 export const SendingHeld = story(sendingHeld);

@@ -211,6 +211,7 @@ const ECHOES_FOR_MS = 1000;
 
 const unfinished = "What you were saying was dropped. Nothing of it was sent.";
 
+const notAnEchoedYes = "That may have been this page’s own words, so it didn’t count. Say “yes” to agree, or answer on screen.";
 const alreadyGone = "That one had already gone.";
 
 const unrecorded = "Nothing was recorded. Hold until it says Listening, then talk.";
@@ -677,7 +678,7 @@ export class VoiceDesk {
     const asked = identity(this.state.snapshot());
     // An answer is nothing more of what the user asked, and so no part of it.
     if (!this.state.snapshot().speaking && this.window.answers(asked)) {
-      call.hearing = { ...said, answers: asked, utterance };
+      call.hearing = { ...said, answers: asked, page: this.aloud(), utterance };
       this.update({ hands: { ...this.state.snapshot().hands!, hearing: true }, notice: undefined, announcement: undefined });
       return;
     }
@@ -1488,7 +1489,8 @@ export class VoiceDesk {
       return;
     }
     if (said.answers) {
-      this.heardAnswer(call, said.answers, prompt, levelDb);
+      if (this.isEchoedYes(words, said.page ?? [])) this.update({ notice: notAnEchoedYes });
+      else this.heardAnswer(call, said.answers, prompt, levelDb);
       return;
     }
     if (words && this.isOwnVoice(call, prompt, said.page ?? [], levelDb)) {
@@ -1504,6 +1506,12 @@ export class VoiceDesk {
     const done = this.follow(said, words, doubts.length > 0);
     if (said.request) this.wentOn(said, done ? undefined : prompt);
     else if (!done) this.obey(prompt);
+  }
+
+  // isEchoedYes: a question's last words may be a yes themselves, as in "Send
+  // it?", and what a yes sends can't be taken back.
+  private isEchoedYes(text: string, page: Aloud[]) {
+    return parseAnswer(text)?.is === "yes" && page.some(aloud => isEcho(text, { text: aloud.text }));
   }
 
   private heardAnswer(call: Call, id: string, prompt: Utterance, levelDb?: number) {

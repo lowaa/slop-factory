@@ -183,6 +183,7 @@ describe("“Send that”", () => {
     expect(b.announced).toEqual(["You said: Two. Send it?"]);
     expect(sent()).toEqual([]);
     await heardOut();
+    await pass(1000);
     await b.utters(yes);
     expect(sent()).toEqual(["Two."]);
     expect(held()).toEqual(["One."]);
@@ -206,6 +207,19 @@ describe("“Send that”", () => {
     await b.utters("Dismiss all.");
     expect(held()).toEqual([]);
     expect(b.state.command).toBeUndefined();
+  });
+
+  it("takes no echo of the question's end for a yes", async () => {
+    await holds("One.");
+    await orders("Send that.");
+    await heardOut();
+    await b.utters("Send it.");
+    expect(sent()).toEqual([]);
+    expect(b.state.command?.ask.kind).toBe("held");
+    expect(b.state.notice).toContain("own words");
+    await pass(1000);
+    await b.utters("Send it.");
+    expect(sent()).toEqual(["One."]);
   });
 
   it("takes no yes that may have been misheard", async () => {
@@ -274,6 +288,7 @@ describe("with a question open", () => {
   });
 
   it("takes “send it” for its answer", async () => {
+    await pass(1000);
     await b.utters("Send it.");
     expect(sent()).toEqual(["Merge ticket 234."]);
     expect(held()).toEqual(["One.", "Two."]);
@@ -525,6 +540,14 @@ describe("“One message wasn't sent”", () => {
     await holds("One.");
     b.desk.dropHeldWords(b.state.held[0].key);
     await pass(MINUTE);
+    expect(told()).toEqual([]);
+  });
+
+  it("isn't said once one of several was dismissed", async () => {
+    await holds("One.", "Two.");
+    b.desk.dropHeldWords(b.state.held[1].key);
+    await pass(MINUTE);
+    expect(held()).toEqual(["One."]);
     expect(told()).toEqual([]);
   });
 

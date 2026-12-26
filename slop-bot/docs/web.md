@@ -940,8 +940,9 @@ there once Slop Voice has speech and turn detection.
   that were dismissed or left, each with an arrow to send it to the conversation it
   was said in. They are only in the page's memory: loading it again forgets them.
 - **"One message wasn't sent"** is said once, after three seconds of quiet, and not
-  again until you have done something about it or sent something else. It isn't said
-  in quiet hours, nor of what was most likely noise or "Stop".
+  again until you have done something about it, or have sent something else with
+  nothing held. It isn't said in quiet hours, nor of what was most likely noise or
+  "Stop".
 - **"Yes" or "no" said again** just after you answered the page aloud is held back
   in the same way, for 15 seconds, as you may not have noticed that it was taken.
   It goes to the agent if the agent's last message, not replied to yet, has a
