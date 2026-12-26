@@ -842,6 +842,9 @@ The microphone needs HTTPS: at a plain HTTP address the page says so.
   them. Talking again or **Stop speaking** silences a reply, and never stops
   the agent's work. One that should have been read aloud and couldn't be is
   marked *Not spoken*.
+- **The messages follow the newest one** until you scroll up. Then what you are
+  reading stays where it is, and **Jump to latest** says when there is
+  something new. Tap it, or scroll to the end, to follow again.
 - **For more of a reply** that was read aloud, use **More detail aloud** or say
   just "give me more detail". It says more of the same reply and asks the agent
   nothing. "Give me more detail about the migration" goes to the agent.

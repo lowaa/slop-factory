@@ -2,6 +2,7 @@ import { Component, memo, useLayoutEffect, useMemo, useState } from "react";
 import Button from "@slop-factory/ui/button";
 import MarkdownView from "@slop-factory/ui/markdown_view";
 import { ArrowDown, Copy, Pause, Terminal } from "lucide-react";
+import { Follower } from "./follower";
 import { Gallery } from "./gallery";
 import { TranscriptReader, type Bookmark, type TranscriptEntry, type Reading, type TranscriptSource } from "./transcript_reader";
 import { chatLink } from "./chat_link";
@@ -72,6 +73,11 @@ function rows({ tail, paused }: Reading) {
   return second ? first.entries.concat(second.entries.filter(e => e.position > first.cursor.position)) : first.entries;
 }
 
+// Whether there is more between what is shown and where the reader paused.
+function unloaded({ pages, seen }: NonNullable<Reading["paused"]>) {
+  return pages.at(-1)!.cursor.position < seen.position;
+}
+
 interface ViewportProps {
   reading: Reading;
   reader: TranscriptReader;
@@ -83,21 +89,17 @@ interface ViewportProps {
 class Viewport extends Component<ViewportProps> {
   private node: HTMLElement | null = null;
 
-  private observer?: ResizeObserver;
+  private follower?: Follower;
 
   override componentDidMount() {
-    if (!this.props.bookmark) return;
     const node = this.node!;
-    node.scrollTop = this.props.bookmark.top ?? node.scrollHeight;
-    // Returning from a full-screen phone pane makes the viewport measurable again.
-    this.observer = new ResizeObserver(() => {
-      if (node.clientHeight && !this.props.reading.paused) node.scrollTop = node.scrollHeight;
-    });
-    this.observer.observe(node);
+    const { bookmark, reading } = this.props;
+    if (reading.paused && bookmark) node.scrollTop = bookmark.top ?? node.scrollHeight;
+    this.follower = new Follower(node, !reading.paused, this.moved);
   }
 
   override componentWillUnmount() {
-    this.observer?.disconnect();
+    this.follower?.close();
     const { bookmark, reading } = this.props;
     if (bookmark) {
       bookmark.paused = reading.paused;
@@ -116,26 +118,39 @@ class Viewport extends Component<ViewportProps> {
     return row ? { row, top: row.getBoundingClientRect().top } : null;
   }
 
-  override componentDidUpdate(_props: ViewportProps, _state: unknown, anchor: { row: Element; top: number } | null) {
-    const node = this.node!;
-    if (anchor) node.scrollTop += anchor.row.getBoundingClientRect().top - anchor.top;
-    else if (!this.props.reading.paused) node.scrollTop = node.scrollHeight;
+  override componentDidUpdate({ reading: { paused: before } }: ViewportProps, _state: unknown, anchor: { row: Element; top: number } | null) {
+    const { paused } = this.props.reading;
+    if (anchor) {
+      this.node!.scrollTop += anchor.row.getBoundingClientRect().top - anchor.top;
+      this.follower!.follow(false);
+    } else if (!paused !== !before) this.follower!.follow(!paused);
+    else this.follower!.settle();
   }
 
-  private pause = () => this.props.reader.pause(this.props.reading);
+  private pause = () => {
+    this.follower!.follow(false);
+    this.props.reader.pause(this.props.reading);
+  };
+
+  // By the user's own scrolling.
+  private moved = (following: boolean) => {
+    const { reader, reading } = this.props;
+    if (!following) reader.pause(reading);
+    // The end of a page in the middle of the history isn't the latest.
+    else if (!reading.paused || !unloaded(reading.paused)) reader.latest();
+  };
 
   private scroll = () => {
     const node = this.node!;
-    if (!node.clientHeight) return;
-    if (this.props.bookmark) this.props.bookmark.top = node.scrollTop;
-    if (node.scrollHeight - node.clientHeight - node.scrollTop > 2) this.pause();
+    if (this.props.bookmark && node.clientHeight) this.props.bookmark.top = node.scrollTop;
+    this.follower!.scrolled();
   };
 
   override render() {
     const { reading, reader } = this.props;
     const { paused, tail, paging, status, revision } = reading;
     const older = (paused?.pages[0] ?? tail)?.older;
-    const newer = paused && paused.pages.at(-1)!.cursor.position < paused.seen.position;
+    const newer = paused && unloaded(paused);
     const load = (direction: "older" | "newer") => {
       reader.pause(reading);
       void reader.load(direction);
