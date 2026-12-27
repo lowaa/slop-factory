@@ -100,10 +100,15 @@ func load(ctx context.Context, l *provider.Local, o *Options) (_ provider.Provid
 			}
 		}
 	}
-	s.model, err = s.engine.Load(ctx, &onnx.Model{
+	model := &onnx.Model{
 		Path: filepath.Join(l.Dir, modelFile), Threads: max(1, min(maxThreads, runtime.NumCPU()/2)),
-		Inputs: []string{"input_ids", "style", "speed"}, Outputs: []string{"waveform"},
-	})
+		Inputs: []string{"input_ids", "style", "speed"}, Outputs: []string{"waveform"}, Inner: []string{lengths},
+	}
+	s.model, err = s.engine.Load(ctx, model)
+	if errors.Is(err, onnx.ErrFailed) { // another export of it may name them otherwise
+		model.Inner = nil
+		s.model, err = s.engine.Load(ctx, model)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -167,11 +172,22 @@ func (s *synthesiser) Synthesise(ctx context.Context, speech *provider.Speech, o
 	if err != nil {
 		return s.failure(err)
 	}
+	from, placed := int64(0), speech.Place != nil
 	for _, p := range divide(sounds) {
-		pcm, err := s.piece(ctx, v, &p, speech.Rate)
+		pcm, words, err := s.piece(ctx, v, &p, speech.Rate)
 		if err != nil {
 			return s.failure(err)
 		}
+		until := from + int64(len(pcm)/content.BytesPerSample)
+		// Without those of one piece nobody could tell what is in the rest.
+		if placed = placed && (words != nil || len(pcm) == 0); placed {
+			for i := range words {
+				words[i].From += from
+				words[i].To += from
+			}
+			speech.Place(until, words)
+		}
+		from = until
 		err = out.Write(ctx, pcm)
 		clear(pcm)
 		if err != nil {
@@ -186,12 +202,14 @@ func (s *synthesiser) timeout(ctx context.Context) (context.Context, context.Can
 	return provider.WithTimeout(ctx, s.clock, s.profile)
 }
 
-func (s *synthesiser) piece(ctx context.Context, v *voice, p *piece, rate float32) ([]byte, error) {
+// piece is the sound of p and where its words are in that, or nil if the model
+// doesn't tell.
+func (s *synthesiser) piece(ctx context.Context, v *voice, p *piece, rate float32) ([]byte, []provider.WordAt, error) {
 	ctx, cancel := s.timeout(ctx)
 	defer cancel()
 	ids := s.tokens.of(p.phonemes)
 	if len(ids) == 2 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	if rate == 0 {
 		rate = 1
@@ -203,10 +221,50 @@ func (s *synthesiser) piece(ctx context.Context, v *voice, p *piece, rate float3
 	)
 	clear(ids)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer made[0].Clear()
-	return encode(trim(made[0].Float32), time.Duration(float32(p.pause)/rate)), nil
+	from, to := loudIn(made[0].Float32)
+	var words []provider.WordAt
+	if len(made) > 1 {
+		words = s.tokens.place(p, made[1].Float32, len(made[0].Float32), from)
+	}
+	return encode(made[0].Float32[from:to], time.Duration(float32(p.pause)/rate)), words, nil
+}
+
+const (
+	// lengths is how long the model makes each phoneme, in frames.
+	lengths = "/encoder/Clip_output_0"
+	frame   = sampleRate / 40
+)
+
+// place is where the words of p are in its sound of so many samples, without the
+// first ones, or nil if the lengths aren't those of the sound.
+func (t tokens) place(p *piece, lengths []float32, samples, without int) []provider.WordAt {
+	starts := make([]int64, 1, len(lengths)+1) // of each phoneme, and where the last ends
+	for _, n := range lengths {
+		starts = append(starts, starts[len(starts)-1]+int64(n)*frame)
+	}
+	at := []int{} // which of them each rune is, or the next if it has no sound
+	next := 1
+	for _, r := range p.phonemes {
+		at = append(at, next)
+		if _, ok := t[r]; ok {
+			next++
+		}
+	}
+	at = append(at, next)
+	if starts[len(starts)-1] != int64(samples) || len(lengths) != next+1 {
+		return nil
+	}
+	words := make([]provider.WordAt, len(p.words))
+	for i, w := range p.words {
+		words[i] = provider.WordAt{
+			Text: content.NewText(w.word),
+			From: starts[at[w.from]] - int64(without), To: starts[at[w.to]] - int64(without),
+		}
+	}
+	return words
 }
 
 const (
@@ -216,9 +274,9 @@ const (
 	edge = sampleRate / 40
 )
 
-// trim takes off the silence that the model puts around each piece, which
-// would delay the first and leave gaps between the others.
-func trim(wave []float32) []float32 {
+// loudIn is where wave is without the silence that the model puts around each
+// piece, which would delay the first and leave gaps between the others.
+func loudIn(wave []float32) (int, int) {
 	loud := func(v float32) bool { return v > quiet || v < -quiet }
 	from, to := 0, len(wave)
 	for from < to && !loud(wave[from]) {
@@ -227,7 +285,7 @@ func trim(wave []float32) []float32 {
 	for to > from && !loud(wave[to-1]) {
 		to--
 	}
-	return wave[max(from-edge, 0):min(to+edge, len(wave))]
+	return max(from-edge, 0), min(to+edge, len(wave))
 }
 
 // encode is wave as 16-bit samples with silence after it.

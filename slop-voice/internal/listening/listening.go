@@ -134,8 +134,9 @@ type Overheard struct {
 	Quiet bool
 	// Into is how long the reply has been going on.
 	Into time.Duration
-	// At is when the end of it arrived, which may be a while before it was noticed.
-	At time.Time
+	// From is when it began to arrive, and At when its end had, which may be a while
+	// before it was noticed.
+	From, At time.Time
 }
 
 // Verdict is whether words are an order.
@@ -488,7 +489,7 @@ func (l *Listener) overhear(ctx context.Context, bar *Bar) {
 	}
 	l.loud = slices.DeleteFunc(l.loud, func(b *loud) bool { return l.received-b.at > int64(samples(echoing, l.Format)) })
 	over := &Overheard{
-		Sound: *near, Still: still, Quiet: quiet, Into: lasting(int(l.received-l.since), l.Format), At: l.arrived,
+		Sound: *near, Still: still, Quiet: quiet, Into: lasting(int(l.received-l.since), l.Format), From: l.arrived.Add(-lasting(int(l.ear.near.lasted), l.Format)), At: l.arrived,
 		Clean: len(l.loud) == 0,
 		Lone:  !slices.ContainsFunc(l.loud, func(b *loud) bool { return !b.maybe }),
 	}

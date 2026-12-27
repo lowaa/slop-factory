@@ -181,3 +181,31 @@ func TestAnOrderSaidMoreOftenThanItWasRead(t *testing.T) {
 	assert.Zero(t, j.Before)
 	assert.True(t, j.Loud)
 }
+
+func TestOnlyAWordThatWasJustPlayedCanBeAnEcho(t *testing.T) {
+	t.Parallel()
+	after := func(ms int) time.Time { return began.Add(time.Duration(ms) * time.Millisecond) }
+	at := func(text string, from, to int) doubt.Said {
+		return doubt.Said{Text: content.NewText(text), From: after(from), To: after(to)}
+	}
+	replies := []doubt.Reply{{
+		Text: content.NewText("Stop it, then go on and stop again."), Began: began, Timed: true,
+		Words: []doubt.Said{at("Stop", 0, 300), at("it", 300, 500), at("then", 900, 1200), at("stop", 5000, 5300)},
+	}}
+	judge := func(from int, over doubt.Over) *doubt.Judgement {
+		over.Level, over.From = -20, after(from)
+		return new(doubt.Orders).Judge(sounded("Stop.", 0.6), replies, &over, after(from+300))
+	}
+	alone := doubt.Over{Lone: true}
+	for from, near := range map[int]int{0: 1, 1299: 1, 1300: 0, 4400: 0, 4401: 1, 6299: 1, 6300: 0} {
+		j := judge(from, alone)
+		assert.Equal(t, near, j.Near, from)
+		assert.Equal(t, near == 0, j.Not == "", from)
+		assert.True(t, j.Timed)
+	}
+	assert.Equal(t, 1, judge(4400, alone).Echoes)
+	assert.Equal(t, 2, judge(4401, alone).Echoes, "both have been played")
+	assert.Equal(t, "no other sound", judge(2000, doubt.Over{}).Lacks)
+	untimed := append(replies, doubt.Reply{Text: content.NewText("All is well."), Began: began})
+	assert.False(t, new(doubt.Orders).Judge(sounded("Stop.", 0.6), untimed, &doubt.Over{Level: -20, From: after(2000), Lone: true}, after(2300)).Timed)
+}

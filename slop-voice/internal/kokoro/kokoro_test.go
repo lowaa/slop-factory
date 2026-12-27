@@ -35,7 +35,13 @@ func profile() *config.Profile {
 
 func load(t *testing.T, p *config.Profile, dir string, c clock.Clock) (*rig, error) {
 	t.Helper()
-	log := standIn(t)
+	return loadOdd(t, p, dir, c, "")
+}
+
+// loadOdd is load with something odd about the lengths of phonemes.
+func loadOdd(t *testing.T, p *config.Profile, dir string, c clock.Clock, lengths string) (*rig, error) {
+	t.Helper()
+	log := standIn(t, lengths)
 	made, err := kokoro.Adapter(&kokoro.Options{Dir: log.Dir, Clock: c}).Load(t.Context(), &provider.Local{Profile: p, Dir: dir})
 	if err != nil {
 		return nil, err
@@ -83,6 +89,47 @@ func TestSpeaksPieceByPiece(t *testing.T) {
 	assert.Equal(t, int16(0), s.pieces[0][599])
 	assert.Equal(t, int16(16384), s.pieces[0][600])
 	assert.Equal(t, int16(0), s.pieces[0][spoken])
+}
+
+func TestTellsWhereEachWordIs(t *testing.T) {
+	r := newRig(t)
+	s, places := &sink{}, []provider.WordAt{}
+	var until []int64
+	require.NoError(t, r.Synthesise(t.Context(), &provider.Speech{Text: content.NewText("Build the test, the “stop” is one."), Voice: "bf_one", Place: func(to int64, words []provider.WordAt) {
+		assert.Len(t, s.pieces, len(until), "before they are written")
+		until, places = append(until, to), append(places, words...)
+	}}, s))
+	require.Len(t, s.pieces, 2)
+	first := int64(len(s.pieces[0]))
+	assert.Equal(t, []int64{first, first + int64(len(s.pieces[1]))}, until)
+	const letter, around = 2400, 600
+	at := func(piece int64, before, word string) (int64, int64) {
+		from := piece + around + letter*int64(len(before))
+		return from, from + letter*int64(len(word))
+	}
+	var said []string
+	for _, p := range places {
+		said = append(said, p.Text.Reveal())
+	}
+	assert.Equal(t, []string{"Build", "the", "test", "the", "stop", "is", "one"}, said)
+	from, to := at(0, "bˈIld ðə ", "tˈEst")
+	assert.Equal(t, [2]int64{from, to}, [2]int64{places[2].From, places[2].To})
+	from, to = at(first, "ðə “", "stˈOp")
+	assert.Equal(t, [2]int64{from, to}, [2]int64{places[4].From, places[4].To})
+}
+
+func TestSpeaksWithoutTheLengths(t *testing.T) {
+	for _, odd := range []string{"unknown", "ignored", "wrong"} {
+		t.Run(odd, func(t *testing.T) {
+			r, err := loadOdd(t, profile(), kokorotest.Install(t, "bf_one", "af_two"), nil, odd)
+			require.NoError(t, err)
+			s := &sink{}
+			require.NoError(t, r.Synthesise(t.Context(), &provider.Speech{Text: content.NewText("Build the test, one."), Voice: "bf_one", Place: func(int64, []provider.WordAt) {
+				t.Error("nobody knows where they are")
+			}}, s))
+			assert.Len(t, s.pieces, 2)
+		})
+	}
 }
 
 func TestUsesTheVoiceTheRateAndTheRequestsOwnWords(t *testing.T) {

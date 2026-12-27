@@ -47,6 +47,7 @@ type playback struct {
 	sent, played int64
 	complete     bool // all of it has been sent
 	says         content.Text
+	timing       timing
 }
 
 // playbacks says what is asked for, one at a time and in order.
@@ -106,7 +107,9 @@ func (ps *playbacks) aloud() []doubt.Reply {
 }
 
 func (p *playback) reply() doubt.Reply {
-	return doubt.Reply{Text: p.says, Began: p.sounded, Rate: p.asked.GetRate()}
+	r := doubt.Reply{Text: p.says, Began: p.sounded, Rate: p.asked.GetRate()}
+	r.Words, r.Timed = p.timing.said(p.sent, time.Now())
+	return r
 }
 
 func (ps *playbacks) get(id string) *playback {
@@ -211,6 +214,7 @@ func (ps *playbacks) progress(m *pb.PlaybackProgress) {
 	if n := m.GetPlayedSamples(); n > p.played && n <= p.sent {
 		p.played = n
 		ps.heard = time.Now()
+		p.timing.report(n, ps.heard, m.OutputDelayMs)
 	}
 	heard := p.complete && p.played == p.sent
 	ps.mu.Unlock()
@@ -291,6 +295,11 @@ func (ps *playbacks) say(p *playback) error {
 	began := ps.synthesising(p)
 	reply, err := ps.c.session.Speak(set, &session.Choice{Profile: p.asked.GetProfile(), Consents: p.asked.GetConsents()}, &provider.Speech{
 		Text: speech.Text, Voice: p.asked.GetVoice(), Rate: p.asked.GetRate(), Pronunciations: p.asked.GetPronunciations(),
+		Place: func(until int64, words []provider.WordAt) {
+			ps.mu.Lock()
+			defer ps.mu.Unlock()
+			p.timing.place(until, words)
+		},
 	})
 	if err != nil {
 		return err

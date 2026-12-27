@@ -717,7 +717,7 @@ turn_detection: {a: {adapter: e, model: m}}`)
 		assert.True(t, started())
 		time.Sleep(700 * time.Millisecond)
 		assert.False(t, started())
-		assert.Contains(t, k.logs.String(), `echoes=1 before=0 lacks=quiet`)
+		assert.Contains(t, k.logs.String(), `echoes=1 before=0 near=1 timed=false lacks=quiet`)
 		for range 32 {
 			k.send(microphone(0))
 		}
