@@ -1050,6 +1050,14 @@ describe("hands-free", () => {
       expect(b.announced[1]).toContain("Switch to the conversation for ticket 48?");
     });
 
+    it.each(["47", "48"])("leaves the user free to say the other again, or put it right, as they hear that it wasn't done: %s", async ticket => {
+      await saysInOneGo(to47, ["Which chat is this?"]);
+      b.sounds();
+      const text = `Open the chat for ticket ${ticket}.`;
+      await b.utters(text, critical(ticket));
+      expect(b.state.command).toMatchObject({ text });
+    });
+
     it("is asked about once if it is the same", async () => {
       await saysInOneGo(to47, to47);
       expect(b.state.command).toMatchObject({ text: "Open the chat for ticket 47." });

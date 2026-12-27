@@ -45,14 +45,15 @@ const isSame = (words: Utterance, command: Command) => JSON.stringify(parseComma
 export const owing = ({ undone }: Context, ...all: Undone[]): Pick<Context, "undone"> => ({ undone: [...undone, ...all] });
 
 // ownUp tells of what wasn't done. A long one is whole on screen alone, as Slop Voice
-// would cut off the end of what is said.
+// would cut off the end of what is said. It is no aside, as it quotes the user, who
+// may well say that again.
 function ownUp({ undone }: Context): Did {
   if (!undone.length) return {};
   return {
     keep: { undone: [] },
     do: [
       { do: "notice", text: undone.map(({ words, moved }) => notDone(words.text, moved)).join(" "), too: true },
-      ...undone.map(({ words, moved }): Effect => ({ do: "say_anew", words: { text: notDone(clip(words.text), moved), source: "announcement", aside: true } })),
+      ...undone.map(({ words, moved }): Effect => ({ do: "say_anew", words: { text: notDone(clip(words.text), moved), source: "announcement" } })),
     ],
   };
 }

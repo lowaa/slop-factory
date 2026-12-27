@@ -149,6 +149,7 @@
 - lets go of the microphone; drops what is heard
 - opens the chat; opens the microphone; sends to the agent (start)
 - opens the chat; says (announcement); sends to the agent (start)
+- opens the chat; sends to the agent (join)
 - opens the chat; sends to the agent (join); sounds that it was heard
 - opens the chat; sends to the agent (start)
 - opens the chat; sends to the agent (start); reports a turn
