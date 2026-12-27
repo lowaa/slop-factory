@@ -124,6 +124,19 @@ changes. Ticket forms keep drafts and retry keys in the tab’s query cache
 outside `workKey`. Neither writes private content to browser storage.
 No dashboard or detail read starts a turn or acknowledges work.
 
+What the Voice page is doing is moving, one part at a time, from
+`src/voice/voice_desk.ts` into a statechart in `src/voice/chart/`: a region for
+each thing that goes on by itself, its states, and what each does at each event.
+It only decides: what is to be done comes back as effects, which the desk carries
+out. XState runs it, behind `statechart.ts`. [Its drawing](../docs/voice_chart.md)
+is made from it, and `desk_chart.test.ts` fires every event in every state that
+can be reached. A rule that is known to be broken is in
+`src/test/known_faults.ts`, until it is put right.
+
+`desk_walk.test.ts` and `desk_order.test.ts` write out all that comes of 60 long
+random walks, to compare before and after a change that should change nothing:
+`VOICE_WALK_DIR` and `VOICE_ORDER_DIR` say where to, each with `-u`.
+
 `src/voice/voice_chat.ts` is the only chat interface the voice UI may use: it
 lists, makes, opens and follows chats, sends prompts and cancels a named turn.
 `DirectChat` implements it on Console's ChatService. Build the adapter once at
