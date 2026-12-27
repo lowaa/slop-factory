@@ -901,6 +901,7 @@ describe("in every state that can be reached", () => {
       return after.context.unsent.length < 20 && [...before, ...kept].toSorted().join() !== [...now, ...sent].toSorted().join();
     });
     expect(lost && [...story(lost.from), JSON.stringify(lost.event)]).toBeUndefined();
+    always(({ context: { held, unsent } }) => new Set(keysOf([...held, ...unsent])).size === held.length + unsent.length, keeping);
   });
 
   it("sends what was held only as the user says so, once, and no command from another chat", () => {
@@ -955,6 +956,9 @@ describe("in every state that can be reached", () => {
       const text = from.snapshot.context.news.length === 1 ? "One message wasn’t sent." : "2 messages weren’t sent.";
       expect(effects[0]).toEqual({ do: "say_anew", words: { text, source: "announcement", aside: true } });
     }
+    const heeded = keeping.steps.filter(({ event, effects }) => event.type === "DISMISS_HELD" || effects.some(effect => effect.do === "send_anyway"));
+    expect(new Set(heeded.map(({ event }) => event.type))).toEqual(new Set(["SEND_HELD", "DISMISS_HELD", "YES"]));
+    for (const { after } of heeded) expect([after.at.held, after.context.news]).toEqual(["not_told", []]);
     const again = keeping.steps.filter(({ from, after }) => from.snapshot.at.held === "told" && after.at.held !== "told");
     expect(new Set(again.map(({ event }) => event.type))).toEqual(new Set(["SEND_HELD", "DISMISS_HELD", "ASKED_ELSE", "ABOUT_HELD", "YES", "NO"]));
     for (const { event, from } of again) if (event.type === "ASKED_ELSE") expect(from.snapshot.context.held).toEqual([]);

@@ -363,6 +363,7 @@ describe("the page's own voice", () => {
     await orders("Cleared.");
     await orders("Clear.", brief("Clear."));
     expect(held()).toEqual(["One."]);
+    expect(sent()).toEqual([]);
     for (const words of ["Cleared.", "All 3 cleared.", "One message wasn’t sent.", "That one had already gone."]) expect(heldOrder(words)).toBeUndefined();
   });
 
@@ -405,6 +406,15 @@ describe("what is left there", () => {
     expect(held()).toEqual(["One."]);
     await pass(1);
     expect(held()).toEqual([]);
+  });
+
+  it("stays though the list is closed, if nobody sees the page", async () => {
+    await holds("One.");
+    b.desk.showHeld(true);
+    show(false);
+    b.desk.showHeld(false);
+    await pass(10 * MINUTE);
+    expect(held()).toEqual(["One."]);
   });
 
   it("stays while one is asked about", async () => {
@@ -481,6 +491,36 @@ describe("“One message wasn't sent”", () => {
     expect(told()).toHaveLength(2);
   });
 
+  it("is said again once the user has asked something with nothing there", async () => {
+    await holds("One.");
+    await pass(3000);
+    await silence();
+    await pass(2 * MINUTE);
+    await orders("Which chat is this?");
+    await silence();
+    await holds("Two.");
+    await pass(3000);
+    expect(told()).toHaveLength(2);
+  });
+
+  it("isn't said again for what the user asked before they came to this chat", async () => {
+    await holds("One.");
+    await pass(3000);
+    await silence();
+    await b.starts();
+    await b.ends();
+    b.desk.select("8");
+    await b.settle();
+    await heardOut(b);
+    await b.written("Run the tests.");
+    b.desk.forget(b.state.question!.key);
+    if (b.state.speaking) await heardOut(b);
+    await holds("Two.");
+    expect([b.state.question, b.state.speaking, held()]).toEqual([undefined, false, ["Two."]]);
+    await pass(3000);
+    expect(told()).toHaveLength(1);
+  });
+
   it("isn't said of the others there once the user has done something about one", async () => {
     await holds("One.");
     await pass(3000);
@@ -524,6 +564,8 @@ describe("“One message wasn't sent”", () => {
     await pass(MINUTE);
     expect(told()).toEqual([]);
     await b.ends();
+    await pass(10_000);
+    expect(told()).toEqual([]);
     await b.written("");
     b.chat.update({ ...idle }, [said("10", "Run the tests."), reply("11", "10", "Done.")]);
     const playbackId = b.sounds();

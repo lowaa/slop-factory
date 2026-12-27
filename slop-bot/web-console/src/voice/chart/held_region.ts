@@ -1,7 +1,7 @@
+import { openQuestion } from "../desk";
 import { isNews, isNobodys, type HeldWords } from "../held";
 import { heldOrder } from "../held_orders";
 import { parseCommand } from "../phrases";
-import { openQuestion } from "../desk";
 import type { Context, DeskCondition, DeskMoves, DeskRegion, DeskSnapshot, Did, Effect, Event, Of } from "./desk_chart";
 import { isHandsFree } from "./listening";
 import { openId } from "./question_region";
@@ -108,7 +108,7 @@ const aboutHeld: Moves<"ABOUT_HELD"> = [
 ];
 
 // Not from another chat, where it would do something else.
-export const isForThere = (context: Context, key: number) => {
+const isForThere = (context: Context, key: number) => {
   const words = find(context, key);
   return !!words && words.chat.id !== context.visit?.id && !!parseCommand(words.text);
 };
