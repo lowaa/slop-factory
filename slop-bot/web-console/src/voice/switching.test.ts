@@ -756,6 +756,34 @@ describe("answering aloud", () => {
     b.desk.press();
     expect(b.microphones).toBe(microphones);
   });
+
+  // Today's behaviour, which #476 is to put right.
+  it("reads out a question that was answered on screen while the button was held", async () => {
+    await b.enter();
+    await b.hold();
+    b.desk.release();
+    await b.hold();
+    await b.written("Merge ticket 230", critical("230"));
+    const { key, text } = b.state.question!;
+    b.desk.answer(key, text);
+    await b.settle();
+    expect(b.chat.sent).toMatchObject([{ text: "Merge ticket 230" }]);
+    expect(b.announced).toEqual([]);
+    b.desk.release();
+    expect(b.state.question).toBeUndefined();
+    expect(b.announced).toEqual(["You said: Merge ticket 230. There is no ticket 230. Is that right?"]);
+  });
+
+  // As above.
+  it("goes on reading out a question that is answered on screen meanwhile", async () => {
+    await ask();
+    const { key, text } = b.state.question!;
+    b.desk.answer(key, text);
+    await b.settle();
+    expect(b.state.question).toBeUndefined();
+    expect(b.stream.kinds()).not.toContain("stop_playback");
+    expect(b.state.speaking).toBe(true);
+  });
 });
 
 describe("hands-free", () => {
@@ -801,6 +829,40 @@ describe("hands-free", () => {
     expect(b.chat.sent).toMatchObject([{ text: "Merge ticket 7" }]);
   });
 
+  // Today's behaviour, which #477 is to put right.
+  it("reads a question again to whoever talks over it and goes elsewhere", async () => {
+    const question = "You said: Merge ticket 230. There is no ticket 230. Is that right?";
+    await b.enter();
+    await b.handsFree();
+    await b.utters("Merge ticket 230", critical("230"));
+    b.sounds();
+    await b.starts();
+    b.desk.select("8");
+    await b.settle();
+    expect(b.state.question).toBeUndefined();
+    expect(b.announced).toEqual([question, question, "Now in Slop Voice planning."]);
+  });
+
+  // Today's behaviour, which #478 is to put right.
+  it("drops a switch in doubt without a word for a command said right after it", async () => {
+    await b.enter();
+    await b.handsFree();
+    await b.starts();
+    await b.ends();
+    await b.goesOn();
+    await b.written("How is it going?");
+    await b.ends();
+    await b.goesOn();
+    await b.written("Open the chat for ticket 47.", critical("47"));
+    await b.ends();
+    await b.written("Which chat is this?");
+    expect(b.chat.sent).toMatchObject([{ text: "How is it going?" }]);
+    expect(b.state.command).toBeUndefined();
+    expect(b.state.notice).toBeUndefined();
+    expect(b.shown).toEqual([]);
+    expect(b.announced).toEqual(["This is Review component, for ticket 7, Fix the sweep."]);
+  });
+
   it("has the microphone off while the page shows something else", async () => {
     await b.enter();
     await b.handsFree();
@@ -836,5 +898,22 @@ describe("a running turn", () => {
     await b.settle();
     expect(b.state.doubtfulCancel).toBeUndefined();
     expect(b.chat.cancelled).toEqual([]);
+  });
+
+  // Today's behaviour, which #475 is to put right.
+  it("asks two things at once", async () => {
+    await b.enter();
+    b.chat.update({ working: true, turn: "12" });
+    await b.handsFree();
+    await b.starts();
+    await b.ends();
+    await b.goesOn();
+    await b.written("Merge ticket 7", critical("7"));
+    await b.ends();
+    await b.written("Cancel the turn.", unclear("Cancel"));
+    expect(b.state.question).toMatchObject({ text: "Merge ticket 7", aloud: true });
+    expect(b.state.doubtfulCancel).toMatchObject({ turn: "12" });
+    expect(b.announced).toEqual(["You said: Merge ticket 7. Ticket 7 is Fix the sweep. Is that right?"]);
+    expect(b.state.talk).toBe("off");
   });
 });
