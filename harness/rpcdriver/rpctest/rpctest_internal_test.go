@@ -10,6 +10,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/lowaa/slop-factory/harness/testwait"
 )
 
 func fifos(t *testing.T) (in, out string) {
@@ -63,8 +65,37 @@ func TestARelayThatStallsIsGivenUpWithTheContext(t *testing.T) {
 
 func TestAFIFOThatCantBeOpenedIsSaidAtOnce(t *testing.T) {
 	t.Parallel()
+	for name, missing := range map[string]func(in, out string) string{
+		"in":  func(in, _ string) string { return in },
+		"out": func(_, out string) string { return out },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			in, out := fifos(t)
+			require.NoError(t, os.Remove(missing(in, out)))
+			_, _, err := openFIFOs(t.Context(), &started{done: make(chan struct{})}, in, out)
+			require.ErrorIs(t, err, os.ErrNotExist)
+		})
+	}
+}
+
+// The fixture opens in again once the relay reads out: an in that went
+// meanwhile fails it, and leaves out with no writer.
+func TestAnInThatGoesBeforeTheRelayIsThereIsSaid(t *testing.T) {
+	t.Parallel()
 	in, out := fifos(t)
-	require.NoError(t, os.Remove(out))
-	_, _, err := openFIFOs(t.Context(), &started{done: make(chan struct{})}, in, out)
+	left := make(chan error, 1)
+	go func() {
+		// It waits for the fixture's hold of in.
+		w, err := os.OpenFile(in, os.O_WRONLY, 0) // #nosec G304 -- the test's own fifo
+		if err == nil {
+			err = errors.Join(w.Close(), os.Remove(in))
+		}
+		// The relay's end, which reads to the end of the fixture's.
+		_, rerr := os.ReadFile(out) // #nosec G304 -- the test's own fifo
+		left <- errors.Join(err, rerr)
+	}()
+	_, _, err := openFIFOs(testwait.Context(t, "the relay's end of out"), &started{done: make(chan struct{})}, in, out)
 	require.ErrorIs(t, err, os.ErrNotExist)
+	require.NoError(t, <-left)
 }

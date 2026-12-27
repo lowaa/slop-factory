@@ -179,11 +179,9 @@ func openIfRead(path string) (*os.File, error) {
 		return nil, fmt.Errorf("testfifo: %w", err)
 	}
 	// Only the open mustn't wait. Go's poller doesn't take a FIFO on macOS,
-	// where a write to a full one would fail with EAGAIN.
-	if err := syscall.SetNonblock(int(w.Fd()), false); err != nil {
-		_ = w.Close()
-		return nil, fmt.Errorf("testfifo: %w", err)
-	}
+	// where a write to a full one would fail with EAGAIN. Clearing the flag
+	// of a file just opened doesn't fail.
+	_ = syscall.SetNonblock(int(w.Fd()), false)
 	return w, nil
 }
 
