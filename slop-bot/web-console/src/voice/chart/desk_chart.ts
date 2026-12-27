@@ -1,6 +1,6 @@
 import type { Doubt, Mode, OpenReason, ProgressFrequency, SpeechClass } from "@slop-factory/voice";
 import type { CancelDoubt, DeskState, Turn } from "../desk";
-import type { Ask, CommandQuestion } from "../command_question";
+import type { Ask } from "../command_question";
 import type { Aloud } from "../echo";
 import type { HeldFor, Stray } from "../held";
 import type { ChatName, Question, Utterance } from "../outbox";
@@ -10,7 +10,7 @@ import type { SpokenRequest, Words } from "../spoken_request";
 import type { Work } from "../switchboard";
 import type { FollowEvent, Snapshot as Opened } from "../voice_chat";
 import { chat } from "./chat_region";
-import { command } from "./command_region";
+import { command, nothingCommanded, type Commands } from "./command_region";
 import { held, nothingHeld, type Holding } from "./held_region";
 import { link } from "./link_region";
 import { isHandsFree } from "./listening";
@@ -49,7 +49,7 @@ export interface Reading {
   stoppable: boolean;
 }
 
-export interface Context extends Speech, Requests, Waiting, Holding {
+export interface Context extends Commands, Speech, Requests, Waiting, Holding {
   // What is being said now, by the button or hands-free. utterance: which one,
   // where Slop Voice says so.
   begun?: { said: Said; utterance?: number };
@@ -66,12 +66,6 @@ export interface Context extends Speech, Requests, Waiting, Holding {
   following: Following;
   // What had gone is back, but for the microphone, until the next press.
   recovered: boolean;
-  // What is asked about a command to the page. It comes before the other.
-  command?: CommandQuestion;
-  // Counts what was asked about commands.
-  keys: number;
-  // Counts what was looked for. Only the last one's findings count.
-  job: number;
   // What is asked about something to send, as the outbox has it.
   question?: Question;
   // By its identity: the one that was put to the user last, and the one that was
@@ -121,8 +115,9 @@ export type Event =
   | { type: "CHAT_UNREACHABLE"; attempt: number }
   | { type: "FOLLOWING"; status: Following }
   | { type: "CUT_OFF_DUE" }
-  // The user told the page to do something, or taps for a new chat.
-  | { type: "RUN"; command: Command; said: Utterance }
+  // The user told the page to do something, or taps for a new chat. looking: what
+  // was to be done before is only looked for so far, and comes to nothing now.
+  | { type: "RUN"; command: Command; said: Utterance; looking: boolean }
   | { type: "MAKE_CHAT" }
   // What was said has to be asked about first.
   | { type: "ASK"; said: Utterance; ask: Ask }
@@ -156,8 +151,8 @@ export type Event =
   | { type: "NEWS_DUE" }
   // Whoever comes back later may not know what was asked.
   | { type: "HUSH" }
-  // All that belonged to the chat before is gone.
-  | { type: "TURNED" }
+  // All that belonged to the chat before is gone. looking: as in RUN.
+  | { type: "TURNED"; looking: boolean }
   // Something may be asked now that wasn't. anew: the user has just come to
   // the chat, and hears it again.
   | { type: "ASKING"; question?: Question; anew: boolean }
@@ -310,8 +305,8 @@ export type Effect =
   | { do: "take_for_usual"; level: number }
   // aside: as in Words.
   | { do: "tell"; text: string; aside?: boolean }
-  // Without a text, there is none any more.
-  | { do: "notice"; text?: string }
+  // Without a text, there is none any more. too: beside what is still there.
+  | { do: "notice"; text?: string; too?: boolean }
   | { do: "cancel_turn"; turn: Turn; waiting: number }
   // Finds the words for a question.
   | { do: "put_question"; id: string; visit: number; open: Open }
@@ -344,7 +339,7 @@ export type DeskRegion<S extends string, K extends Event["type"]> = Region<S, K,
 const regions = { link, chat, command, question, turn, speech, microphone, request, waiting, held };
 
 export const deskChart = new Statechart<typeof regions, Context, Event, Effect>({
-  regions, context: { attempt: 0, following: "connecting", recovered: false, keys: 0, job: 0, muted: false, away: false, ...nothingSaid, ...nothingAsked, ...nothingSent, ...nothingHeld },
+  regions, context: { attempt: 0, following: "connecting", recovered: false, muted: false, away: false, ...nothingCommanded, ...nothingSaid, ...nothingAsked, ...nothingSent, ...nothingHeld },
 });
 
 export type DeskSnapshot = Snapshot<typeof regions, Context>;

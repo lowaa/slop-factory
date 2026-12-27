@@ -2,10 +2,11 @@ import { picks } from "../command_question";
 import { strayIn, type Stray } from "../held";
 import { orderIn } from "../held_orders";
 import type { Utterance } from "../outbox";
-import { isOnlyChoice, mayGoOn, parseCommand } from "../phrases";
+import { isNaming, isOnlyChoice, mayGoOn, parseCommand } from "../phrases";
 import { isYesOrNo } from "../repeats";
 import { mayBeStop, spokenOrder } from "../spoken_order";
 import { inWholes, type SpokenRequest } from "../spoken_request";
+import { owing } from "./command_region";
 import type { Context, DeskCondition, DeskMoves, DeskRegion, Did, Effect, Event, Of } from "./desk_chart";
 import { dismissalIn } from "./held_region";
 import { isHandsFree } from "./listening";
@@ -336,6 +337,11 @@ const aloud: Moves<"ALOUD"> = [
   { to: "nothing_asked", act: context => ({ keep: done(context), do: [{ do: "tune" }] }) },
 ];
 
+// isMissed reports whether whoever goes elsewhere is told that it comes to nothing.
+// Of a switch by itself they needn't be, but what they said after it may have been
+// for the agent.
+const isMissed = ({ words, why }: Rest) => why === "command" && (!!words.joined || isNaming(words.text));
+
 // What waits for more goes with the chat. What is still to be written down doesn't,
 // as it may have been said to that chat to its end.
 const goneElsewhere: Moves<"GONE_ELSEWHERE"> = [{
@@ -343,7 +349,10 @@ const goneElsewhere: Moves<"GONE_ELSEWHERE"> = [{
   act: context => {
     const { earlier, ...rest } = done(context);
     return {
-      keep: { ...rest, earlier: earlier.map(one => Object.assign({}, one, { rest: undefined })).filter(one => !isOver(one)) },
+      keep: {
+        ...rest, ...owing(context, ...earlier.flatMap(one => one.rest && isMissed(one.rest) ? [{ words: one.rest.words, moved: true }] : [])),
+        earlier: earlier.map(one => Object.assign({}, one, { rest: undefined })).filter(one => !isOver(one)),
+      },
       do: earlier.flatMap(one => one.rest ? [{ do: "stop_waiting", request: one.request }] : []),
     };
   },

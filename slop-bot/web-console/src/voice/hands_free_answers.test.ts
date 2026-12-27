@@ -686,16 +686,37 @@ describe("a switch said without “chat”", () => {
     expect(b.shown).toEqual([]);
   });
 
-  // Today's behaviour, which #478 is to put right.
-  it.each(["Switch to long jog.", "Call this chat Garden."])("takes what is said right after it along when it is given up: %s", async command => {
+  it.each(["Switch to long jog.", "Call this chat Garden."])("is told of when it is given up with what was said right after it: %s", async command => {
     await b.utters(command);
     await b.utters("Check the tests.");
     b.desk.select("8");
     await b.settle();
     await vi.advanceTimersByTimeAsync(WAIT_MS);
     expect([b.chat.sent, b.chat.renamed, b.shown]).toEqual([[], [], []]);
-    const { state } = b;
-    expect([state.notice, state.question, state.command, ...state.held, ...state.unsent]).toEqual([undefined, undefined, undefined]);
+    const notDone = `You said “${command} Check the tests.” and have moved since, so nothing was done.`;
+    expect(b.state.notice).toBe(notDone);
+    expect(b.announced).toEqual(["Now in Slop Voice planning.", notDone]);
+    expect([b.state.question, b.state.command, ...b.state.held, ...b.state.unsent]).toEqual([undefined, undefined]);
+  });
+
+  it("is told of when it was a new name, given up by itself", async () => {
+    await b.utters("Call this chat Garden.");
+    b.desk.select("8");
+    await b.settle();
+    expect(b.chat.renamed).toEqual([]);
+    expect(b.announced).toEqual(["Now in Slop Voice planning.", "You said “Call this chat Garden.” and have moved since, so nothing was done."]);
+  });
+
+  it("is told of with what followed it when the user goes elsewhere while the chat is looked for", async () => {
+    const come = listsLate();
+    await b.utters("Switch to long jog.");
+    await b.utters("Check the tests.");
+    await vi.advanceTimersByTimeAsync(WAIT_MS);
+    expect(b.state.seeking).toBe(true);
+    b.desk.select("8");
+    await come();
+    expect([b.chat.sent, b.shown]).toEqual([[], []]);
+    expect(b.announced).toEqual(["Now in Slop Voice planning.", "You said “Switch to long jog. Check the tests.” and have moved since, so nothing was done."]);
   });
 
   it("is for the agent when no chat is called anything like it", async () => {

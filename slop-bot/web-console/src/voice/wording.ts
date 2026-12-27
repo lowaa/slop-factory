@@ -48,6 +48,12 @@ export function newName(chat: Pick<ChatState, "title">, name: string, { here, sh
   return `${here ? "This chat" : clip(chat.title)} is now called ${clip(name).replace(/[.!?]+$/, "")}.` + (shared ? " Another conversation is called that too." : "");
 }
 
+export const haveMoved = (text: string) => `You said “${text}” and have moved since, so nothing was done.`;
+
+// notDone is what the page says of a command that it gave up. moved: the user went
+// to another chat before it was done.
+export const notDone = (text: string, moved: boolean) => moved ? haveMoved(text) : `“${text.trim().replace(/[.!?]+$/, "")}” wasn’t done.`;
+
 export function targetName(to: Target | undefined) {
   if (to?.kind === "ticket") return "ticket " + to.id;
   return to?.kind === "repository" ? "repository " + clip(to.name) : to ? clip(to.name) : "";

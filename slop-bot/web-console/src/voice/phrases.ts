@@ -181,16 +181,23 @@ const rules: Rule[] = [
   rule(`(?:open|show me) ${the}(.+)`, loosely("exact")),
 ];
 
-const beginning = new RegExp(`^(?:${go}(?: (?:the|my|our|that|an?))?|(?:call|name) ${thisChat}|(?:rename ${thisChat}|change ${itsName})(?: to)?)$`, "u");
+const beginningOfSwitch = new RegExp(`^${go}(?: (?:the|my|our|that|an?))?$`, "u");
+const beginningOfName = new RegExp(`^(?:(?:call|name) ${thisChat}|(?:rename ${thisChat}|change ${itsName})(?: to)?)$`, "u");
 
 // mayGoOn reports whether what was said may be the start of a command, so
 // that what comes next could change what it is.
 export function mayGoOn(text: string) {
   const said = plain(text).replace(politeStart, "");
-  if (beginning.test(said)) return true;
+  if (beginningOfSwitch.test(said) || beginningOfName.test(said)) return true;
   const command = parseCommand(text);
   // Only a pause tells where a new name ends.
   return command?.do === "rename" || (command?.do === "switch" && !!command.loose);
+}
+
+// isNaming reports whether what was said gives the chat a new name, or is the start
+// of that.
+export function isNaming(text: string) {
+  return beginningOfName.test(plain(text).replace(politeStart, "")) || parseCommand(text)?.do === "rename";
 }
 
 export function parseCommand(text: string): Command | undefined {

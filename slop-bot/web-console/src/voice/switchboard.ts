@@ -70,6 +70,8 @@ export class Switchboard {
   private justRenamed = false;
   // How often something was asked of the agent.
   private asks = 0;
+  // The search that waits for what it looks for, and has done nothing yet.
+  private waiting?: number;
 
   constructor(ports: SwitchboardPorts) {
     this.ports = ports;
@@ -77,6 +79,12 @@ export class Switchboard {
 
   get renamed() {
     return this.last;
+  }
+
+  // isLooking reports whether what is under way would come to nothing if it was
+  // given up. A chat being named or made tells of itself, whatever comes next.
+  get isLooking() {
+    return this.waiting !== undefined && this.waiting === this.ports.job();
   }
 
   // movedOn is for something asked of the agent.
@@ -149,8 +157,10 @@ export class Switchboard {
   // whileHere drops a finding that comes after the user has moved on.
   private async whileHere<T>(finding: Promise<T>): Promise<T> {
     const job = this.ports.job();
+    this.waiting = job;
     const found = await finding;
     if (this.ports.job() !== job) throw new Moved();
+    this.waiting = undefined;
     return found;
   }
 
