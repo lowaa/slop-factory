@@ -60,8 +60,9 @@ summary: {live: {adapter: pi, model: %q, endpoint: %q, sends_off_host: true, tim
 	set, err := (&provider.Builder{Registry: r}).Build(t.Context(), c, nil)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, set.Close()) }()
-	s, _, err := set.Summariser("")
+	s, profile, err := set.Summariser("")
 	require.NoError(t, err)
+	consents := []string{profile.Consent()}
 	require.NoError(t, s.Ready(t.Context()))
 
 	rounds, _ := strconv.Atoi(cmp.Or(os.Getenv(liveRounds), "1"))
@@ -71,7 +72,9 @@ summary: {live: {adapter: pi, model: %q, endpoint: %q, sends_off_host: true, tim
 		for _, preset := range presets {
 			for name, e := range examples {
 				started := time.Now()
-				got, err := speaker.Prepare(t.Context(), set, reply(e.reply, &summary.Options{Preset: preset}))
+				src := reply(e.reply, &summary.Options{Preset: preset})
+				src.Consents = consents
+				got, err := speaker.Prepare(t.Context(), set, src)
 				require.NoError(t, err)
 				took = append(took, time.Since(started))
 				if got.Fallback != "" {
@@ -97,8 +100,20 @@ summary: {live: {adapter: pi, model: %q, endpoint: %q, sends_off_host: true, tim
 	t.Logf("%d summaries: median %d ms, p95 %d ms, slowest %d ms; %d fallbacks", len(took),
 		took[len(took)/2].Milliseconds(), took[len(took)*95/100].Milliseconds(), took[len(took)-1].Milliseconds(), fallbacks)
 
+	for asked, about := range map[string]string{
+		"What moons does Mars have?": "mars", "How do I get my sourdough to rise properly?": "sourdough",
+		"Can you help me plan a birthday party for my daughter?": "birthday",
+	} {
+		started := time.Now()
+		names, err := speaker.Names(t.Context(), set, &summary.Opening{Asked: content.NewText(asked), Consents: consents})
+		require.NoError(t, err)
+		require.NotEmpty(t, names)
+		t.Logf("%q (%d ms): %q", asked, time.Since(started).Milliseconds(), names[0].Reveal())
+		assert.Contains(t, strings.ToLower(names[0].Reveal()), about)
+	}
+
 	for _, text := range []string{"The unit tests are written and pass.", "Let me look at how the store opens its database."} {
-		got, err := speaker.Prepare(t.Context(), set, &summary.Source{Kind: summary.Progress, Text: content.NewText(text)})
+		got, err := speaker.Prepare(t.Context(), set, &summary.Source{Kind: summary.Progress, Text: content.NewText(text), Consents: consents})
 		require.NoError(t, err)
 		t.Logf("progress %q: %s %q", text, got.Class, got.Text.Reveal())
 	}

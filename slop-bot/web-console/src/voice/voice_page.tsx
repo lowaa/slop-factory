@@ -13,8 +13,7 @@ import { CommandCard } from "./command_card";
 import { HandsFreeBar, Level, StopSpeaking } from "./hands_free_bar";
 import { HeldBack } from "./held_words";
 import { deaf } from "./services";
-import { useReadiness } from "./use_voice";
-import { closed, type CancelDoubt, type DeskState, type VoiceDesk } from "./voice_desk";
+import { canStartHandsFree, canTalk, closed, isAsking, isForVoice, openQuestion, type CancelDoubt, type Desk, type DeskState } from "./desk";
 import { CloudMark, VoiceConsent } from "./voice_consent";
 import { VoiceMessages, type ReadAloud } from "./voice_messages";
 import { VoiceQuestion } from "./voice_question";
@@ -27,7 +26,7 @@ function TextChat({ chat, children = "Open in Conversations" }: { chat?: string;
   return <Link className="voice-link" to="/" search={{ view: "chat", chat }}><MessagesSquare aria-hidden size={17} />{children}</Link>;
 }
 
-export function VoicePage({ desk, tickets }: { desk?: VoiceDesk; tickets: Ticket[] }) {
+export function VoicePage({ desk, tickets }: { desk?: Desk; tickets: Ticket[] }) {
   const { scope: { chat, panel } } = useRoute();
   if (!desk) {
     return (
@@ -43,7 +42,7 @@ export function VoicePage({ desk, tickets }: { desk?: VoiceDesk; tickets: Ticket
 }
 
 // Opened from no chat in particular: the one last used, whatever it is about.
-function Latest({ desk }: { desk: VoiceDesk }) {
+function Latest({ desk }: { desk: Desk }) {
   const router = useRouter();
   const { data, isError, refetch } = useQuery({
     queryKey: ["voice-home"], gcTime: 0,
@@ -62,7 +61,7 @@ function Latest({ desk }: { desk: VoiceDesk }) {
   );
 }
 
-function useDesk(desk: VoiceDesk, id: string) {
+function useDesk(desk: Desk, id: string) {
   const router = useRouter();
   useEffect(() => {
     desk.enter({
@@ -75,7 +74,7 @@ function useDesk(desk: VoiceDesk, id: string) {
   return useSyncExternalStore(desk.state.subscribe, desk.state.snapshot);
 }
 
-function Conversation({ desk, id, tickets }: { desk: VoiceDesk; id: string; tickets: Ticket[] }) {
+function Conversation({ desk, id, tickets }: { desk: Desk; id: string; tickets: Ticket[] }) {
   const state = useDesk(desk, id);
   const { scope: { panel } } = useRoute();
   useEffect(() => desk.setAway(!!panel), [desk, panel]);
@@ -85,11 +84,9 @@ function Conversation({ desk, id, tickets }: { desk: VoiceDesk; id: string; tick
   return <Open desk={desk} id={id} state={state} />;
 }
 
-function Open({ desk, id, state }: { desk: VoiceDesk; id: string; state: DeskState }) {
-  useReadiness(desk.readiness);
-  const readiness = desk.ready();
+function Open({ desk, id, state }: { desk: Desk; id: string; state: DeskState }) {
   const read = useCallback<ReadAloud>((message, how) => desk.readAloud(message, how), [desk]);
-  const { chat, problem, messages, doubtfulCancel, command, question } = state;
+  const { chat, problem, messages, doubtfulCancel } = state;
   if (problem) {
     return (
       <div className="voice-notice" role="alert">
@@ -101,7 +98,7 @@ function Open({ desk, id, state }: { desk: VoiceDesk; id: string; state: DeskSta
   }
   if (!chat) return <output className="voice-notice">Opening the conversation…</output>;
   return (
-    <div className="voice-page" data-asking={asking(state)}>
+    <div className="voice-page" data-asking={isAsking(state)}>
       <header>
         <Renamable key={id} desk={desk} chat={chat} label="Rename conversation">
           <Link to="/" search={{ view: "voice", chat: id, panel: "history" }} aria-label={`${chat.title}. Change conversation`}>
@@ -121,8 +118,8 @@ function Open({ desk, id, state }: { desk: VoiceDesk; id: string; state: DeskSta
         <HeldBack desk={desk} held={heldBeside(state)} chat={id} unsent={state.unsent.length} />
         {doubtfulCancel && <DoubtfulCancel desk={desk} turn={doubtfulCancel} />}
         <Announcement desk={desk} state={state} />
-        <Talk desk={desk} state={state} readiness={readiness} />
-        {!command && !question && !closed(state) && <VoiceText desk={desk} state={state} />}
+        <Talk desk={desk} state={state} />
+        {!openQuestion(state) && !closed(state) && <VoiceText desk={desk} state={state} />}
         <CloudMark state={state} />
       </section>
     </div>
@@ -132,16 +129,16 @@ function Open({ desk, id, state }: { desk: VoiceDesk; id: string; state: DeskSta
 // While one of them is asked about, its card is enough.
 const heldBeside = ({ held, command }: DeskState) => command?.ask.kind === "held" ? [] : held;
 
-// Muted, a question is answered on screen, so nothing says what to say.
-function Asked({ desk, state: { command, question, hands } }: { desk: VoiceDesk; state: DeskState }) {
-  const handsFree = !!hands;
+function Asked({ desk, state }: { desk: Desk; state: DeskState }) {
+  const { command, question } = state;
+  const handsFree = !!state.hands;
+  const aloud = isForVoice(state);
   if (command) {
-    return <CommandCard key={"command" + command.key} question={hands?.muted ? { ...command, aloud: false } : command} board={desk.switchboard}
-      unlock={() => desk.unlock()} handsFree={handsFree} />;
+    return <CommandCard key={"command" + command.key} question={{ ...command, aloud }} desk={desk} handsFree={handsFree} />;
   }
   if (!question) return null;
   return (
-    <VoiceQuestion key={question.key + question.why} question={hands?.muted ? { ...question, aloud: false } : question} revise={text => desk.revise(question.key, text)}
+    <VoiceQuestion key={question.key + question.why} question={{ ...question, aloud }} revise={text => desk.revise(question.key, text)}
       answer={text => desk.answer(question.key, text)} forget={() => desk.forget(question.key)} handsFree={handsFree} />
   );
 }
@@ -170,7 +167,7 @@ const closures: Record<NonNullable<ReturnType<typeof closed>>, string> = {
 
 // Out of the way of the button to talk, which it must not be mistaken for.
 // It names the turn that is shown running, not one that begins under the finger.
-function CancelTurn({ desk, state: { chat, cancelling } }: { desk: VoiceDesk; state: DeskState }) {
+function CancelTurn({ desk, state: { chat, cancelling } }: { desk: Desk; state: DeskState }) {
   const { id, title, turn, queued } = chat!;
   if (!turn) return null;
   return (
@@ -185,7 +182,7 @@ const cancelDoubts: Record<CancelDoubt, string> = {
   just_began: "This turn had only just begun as you spoke, so you may have meant the one before it.",
 };
 
-function DoubtfulCancel({ desk, turn }: { desk: VoiceDesk; turn: NonNullable<DeskState["doubtfulCancel"]> }) {
+function DoubtfulCancel({ desk, turn }: { desk: Desk; turn: NonNullable<DeskState["doubtfulCancel"]> }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { heading.current?.focus(); }, []);
   return (
@@ -201,18 +198,17 @@ function DoubtfulCancel({ desk, turn }: { desk: VoiceDesk; turn: NonNullable<Des
 }
 
 // What keeps the user from talking, if anything does.
-function blockage(desk: VoiceDesk, state: DeskState, readiness?: Readiness) {
+function blockage(state: DeskState) {
   const closure = closed(state);
   if (closure) return closures[closure];
-  const voice = state.voice === "open" ? undefined : unavailable(readiness);
+  const voice = state.voice === "open" ? undefined : unavailable(state.readiness);
   if (state.cutOff) return `Can’t reach Slop-bot${voice ? " or Slop Voice" : ""}. The agent goes on with its work, and this page keeps trying.`;
-  const microphone = desk.microphoneProblem();
-  if (microphone) return microphoneHelp[microphone];
+  if (state.microphone) return microphoneHelp[state.microphone];
   return voice && (state.voice === "lost" ? "The connection to Slop Voice was lost. " : "") + voice;
 }
 
-function Talk({ desk, state, readiness }: { desk: VoiceDesk; state: DeskState; readiness?: Readiness }) {
-  const blocked = blockage(desk, state, readiness);
+function Talk({ desk, state }: { desk: Desk; state: DeskState }) {
+  const blocked = blockage(state);
   if (blocked) {
     return (
       <div className="voice-blocked">
@@ -231,7 +227,7 @@ function Talk({ desk, state, readiness }: { desk: VoiceDesk; state: DeskState; r
       <Trouble desk={desk} state={state} />
       {consenting && <VoiceConsent desk={desk} state={state} />}
       <Paused desk={desk} state={state} />
-      {!deafness && <Controls desk={desk} state={state} readiness={readiness} />}
+      {!deafness && <Controls desk={desk} state={state} />}
     </>
   );
 }
@@ -239,7 +235,7 @@ function Talk({ desk, state, readiness }: { desk: VoiceDesk; state: DeskState; r
 const troubles = { gone: "isn’t offered by Slop Voice any more", failed: "isn’t working right now", loading: "is still loading" };
 
 // A service the user chose is never swapped for another behind their back.
-function Trouble({ desk, state: { chat, personal: { services: { trouble } } } }: { desk: VoiceDesk; state: DeskState }) {
+function Trouble({ desk, state: { chat, personal: { services: { trouble } } } }: { desk: Desk; state: DeskState }) {
   if (!trouble.length) return null;
   return (
     <div className="voice-blocked" role="alert">
@@ -252,24 +248,23 @@ function Trouble({ desk, state: { chat, personal: { services: { trouble } } } }:
   );
 }
 
-function Paused({ desk, state: { personal: { quiet } } }: { desk: VoiceDesk; state: DeskState }) {
+function Paused({ desk, state: { personal: { quiet } } }: { desk: Desk; state: DeskState }) {
   if (!quiet) return null;
   return <p className="voice-paused"><span>Quiet hours: nothing is spoken until {quiet.until}, warnings and questions included.</span> <Button onClick={() => desk.speakAnyway()}>Speak anyway</Button></p>;
 }
 
-function Controls({ desk, state, readiness }: { desk: VoiceDesk; state: DeskState; readiness?: Readiness }) {
+function Controls({ desk, state }: { desk: Desk; state: DeskState }) {
   return (
     <>
       {state.notice && <p role="alert">{state.notice}</p>}
-      {state.hands ? <HandsFreeBar desk={desk} state={state} status={doing(state)} /> : <PushToTalk desk={desk} state={state} readiness={readiness} />}
+      {state.hands ? <HandsFreeBar desk={desk} state={state} status={doing(state)} /> : <PushToTalk desk={desk} state={state} />}
     </>
   );
 }
 
-const asking = ({ command, question, doubtfulCancel }: DeskState) => !!(command ?? question ?? doubtfulCancel);
-
-function PushToTalk({ desk, state, readiness }: { desk: VoiceDesk; state: DeskState; readiness?: Readiness }) {
-  const open = state.command ?? state.question;
+function PushToTalk({ desk, state }: { desk: Desk; state: DeskState }) {
+  const { readiness } = state;
+  const open = openQuestion(state);
   const listening = state.talk === "listening";
   return (
     <>
@@ -280,11 +275,11 @@ function PushToTalk({ desk, state, readiness }: { desk: VoiceDesk; state: DeskSt
       </div>
       <div className="voice-buttons">
         {state.speaking && <StopSpeaking desk={desk} />}
-        <HoldButton disabled={!!state.doubtfulCancel || (!!open && !open.aloud)} onPress={() => desk.press()} onRelease={() => desk.release()} onCancel={() => desk.discard()}>
+        <HoldButton disabled={!canTalk(state)} onPress={() => desk.press()} onRelease={() => desk.release()} onCancel={() => desk.discard()}>
           <Mic aria-hidden size={22} />{(state.talk === "off" ? "Hold to " : "Let go to ") + (open ? "answer" : state.talk === "off" ? "talk" : "send")}
         </HoldButton>
         {readiness?.status === "ready" && readiness.handsFree && (
-          <Button aria-label="Start hands-free" disabled={asking(state) || state.transcribing || state.talk !== "off"} onClick={() => desk.startHandsFree()}>
+          <Button aria-label="Start hands-free" disabled={!canStartHandsFree(state)} onClick={() => desk.startHandsFree()}>
             <AudioLines aria-hidden size={18} />Hands-free
           </Button>
         )}
@@ -299,10 +294,12 @@ function doingSpeaking({ reading, asks, unheard }: Record<"reading" | "asks" | "
   return `Listening. Talk to interrupt${reading ? " the reply" : ""}.`;
 }
 
-function doingHandsFree({ hands, speaking, reading, personal, transcribing, sending, seeking, chat, command, question }: DeskState) {
+function doingHandsFree(state: DeskState) {
+  const { hands, speaking, reading, personal, transcribing, sending, seeking, chat } = state;
+  const open = openQuestion(state);
   if (hands!.hearing) return "Hearing you";
-  if (speaking) return doingSpeaking({ reading, asks: !!(command ?? question), unheard: personal.settings.sensitivity === "off" });
-  if (command ?? question) return "Listening for your answer";
+  if (speaking) return doingSpeaking({ reading, asks: !!open, unheard: personal.settings.sensitivity === "off" });
+  if (open) return "Listening for your answer";
   if (transcribing) return "Listening. Writing down what you said…";
   if (seeking) return "Listening. Looking for the conversation…";
   if (sending) return "Listening. Sending…";
@@ -315,11 +312,11 @@ function doingMuted({ speaking, reading }: DeskState) {
 }
 
 // What the page is busy with, the most pressing first.
-function busy({ transcribing, command, question, doubtfulCancel, seeking, sending, hands, speaking, talk }: DeskState) {
+function busy(state: DeskState) {
+  const { transcribing, seeking, sending, hands, speaking, talk } = state;
   if (transcribing) return "Writing down what you said…";
-  const open = command ?? question;
-  if (talk === "paused" || (open?.aloud && hands && !hands.muted && speaking)) return "Asking. Not listening until the question has been read.";
-  if (open ?? doubtfulCancel) return "Waiting for your answer. The microphone is off.";
+  if (talk === "paused" || (hands && isForVoice(state) && speaking)) return "Asking. Not listening until the question has been read.";
+  if (isAsking(state)) return "Waiting for your answer. The microphone is off.";
   if (seeking) return "Looking for the conversation…";
   return sending ? "Sending…" : undefined;
 }

@@ -108,7 +108,7 @@ func (s *Speaker) reply(ctx context.Context, set *provider.Set, src *Source, o *
 		speech.Text = without(d)
 		return speech, nil
 	}
-	answer, err := s.ask(ctx, set, src, prompt(d, o))
+	answer, err := s.ask(ctx, set, src.Consents, prompt(d, o))
 	if err != nil {
 		return fallBack(speech, err, without(d))
 	}
@@ -149,7 +149,7 @@ func (s *Speaker) progress(ctx context.Context, set *provider.Set, src *Source, 
 	if src.NoMilestone || d.Prose.Empty() || speakable.Intends(d.Prose) {
 		return quiet, nil
 	}
-	answer, err := s.ask(ctx, set, src, milestonePrompt(d, o))
+	answer, err := s.ask(ctx, set, src.Consents, milestonePrompt(d, o))
 	if err != nil {
 		return fallBack(quiet, err, content.Text{})
 	}
@@ -178,7 +178,7 @@ func fallBack(speech *Speech, err error, text content.Text) (*Speech, error) {
 }
 
 // ask gets the model's answer.
-func (s *Speaker) ask(ctx context.Context, set *provider.Set, src *Source, p *provider.Prompt) (content.Text, error) {
+func (s *Speaker) ask(ctx context.Context, set *provider.Set, consents []string, p *provider.Prompt) (content.Text, error) {
 	with, profile, err := set.Summariser("")
 	if errors.Is(err, provider.ErrNoProfile) {
 		return content.Text{}, &provider.Error{Kind: config.Summary, Reason: provider.ReasonUnconfigured}
@@ -186,7 +186,7 @@ func (s *Speaker) ask(ctx context.Context, set *provider.Set, src *Source, p *pr
 	if err != nil {
 		return content.Text{}, err
 	}
-	if !profile.Agreed(src.Consents) {
+	if !profile.Agreed(consents) {
 		return content.Text{}, provider.ErrConsent
 	}
 	var answer content.Text

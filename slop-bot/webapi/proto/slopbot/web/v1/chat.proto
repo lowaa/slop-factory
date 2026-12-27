@@ -68,6 +68,8 @@ message Chat {
   bool can_steer = 12;
   repeated int64 queued = 13;
   bool workspace_unavailable = 14;
+  // The title stands in for a name, until it is given one.
+  bool unnamed = 15;
 }
 
 message CreateChatRequest {
@@ -75,6 +77,8 @@ message CreateChatRequest {
   ChatScope scope = 2;
   string title = 3;
   ChatSettings settings = 4;
+  // The title only stands in for a name.
+  bool unnamed = 5;
 }
 
 message CreateChatResponse {
@@ -87,6 +91,9 @@ message UpdateChatRequest {
   optional bool pinned = 3;
   optional bool archived = 4;
   ChatSettings settings = 5;
+  // Changes nothing if the chat has a name by now, which is a failed
+  // precondition. For a name that nobody chose.
+  bool if_unnamed = 6;
 }
 
 message UpdateChatResponse {

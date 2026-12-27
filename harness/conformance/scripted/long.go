@@ -37,9 +37,8 @@ func (l *LongCommand) Command() string { return "head -n 1 " + shellQuote(l.fifo
 // Marker is what the command prints once released: its tool result.
 func (l *LongCommand) Marker() string { return l.marker }
 
-// Release writes the marker to the FIFO. Opening it for writing waits for
-// the command to open it for reading, so it is also the point at which the
-// tool is known to be running.
+// Release writes the marker to the FIFO, once the command is opening it to
+// read, so it is also the point at which the tool is known to be running.
 func (l *LongCommand) Release(ctx context.Context) error {
 	if err := l.fifo.Send(ctx, l.marker); err != nil {
 		return fmt.Errorf("scripted: the long tool never read its FIFO: %w", err)

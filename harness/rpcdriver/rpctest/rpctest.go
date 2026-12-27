@@ -23,14 +23,18 @@ import (
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/harness"
 	"github.com/lowaa/slop-factory/harness/rpcdriver"
+	"github.com/lowaa/slop-factory/harness/testfifo"
 	"github.com/lowaa/slop-factory/harness/testwait"
 )
 
 // relay copies its stdin to the fifo $1 and the fifo $2 to its stdout. The
 // background cat reads stdin through a copy, as sh gives a background
 // command /dev/null for its own; it exits when the conversation closes
-// stdin, and the process when the test closes $2 (Peer.Exit).
-const relay = `exec 3<&0; cat <&3 >"$1" 2>/dev/null & exec cat <"$2" 3<&-`
+// stdin, and the process when the test closes $2 (Peer.Exit). It opens $1
+// before $2, which openFIFOs counts on. It closes its copies in an exec of
+// their own: macOS's sh, a bash 3.2, leaves a command it execs a saved copy
+// of each one closed for it, and $1 would never end.
+const relay = `exec 3<&0 4>"$1"; cat <&3 >&4 2>/dev/null & exec 3<&- 4>&-; exec cat <"$2"`
 
 // Peer is the harness's side of the conversation.
 type Peer struct {
@@ -119,53 +123,42 @@ type started struct {
 	err  error
 }
 
-// openFIFOs opens the test's ends of the fifos.
+// openFIFOs opens the test's ends of the fifos, once the relay has its own:
+// until ctx ends, or the start fails, after which no relay will come. It
+// never sleeps in an open, which can't be cancelled, and which on macOS can
+// miss the relay's (testfifo).
 func openFIFOs(ctx context.Context, s *started, in, out string) (r, w *os.File, err error) {
-	if r, err = openFIFO(ctx, s, in, os.O_RDONLY); err != nil {
+	// Both ends at once, which never waits, and lets no other open of in wait.
+	hold, err := os.OpenFile(in, os.O_RDWR, 0) // #nosec G304 -- the test's own fifo
+	if err != nil {
 		return nil, nil, err
 	}
-	if w, err = openFIFO(ctx, s, out, os.O_WRONLY); err != nil {
-		_ = r.Close()
+	defer func() { _ = hold.Close() }()
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	go func() {
+		select {
+		case <-s.done:
+			// A start that went well may be ahead of its relay's opens.
+			if s.err != nil {
+				cancel(s.err)
+			}
+		case <-ctx.Done():
+		}
+	}()
+	if w, err = testfifo.AwaitReader(ctx, out); err != nil {
+		if why := context.Cause(ctx); why != nil {
+			err = fmt.Errorf("rpctest: the relay never opened its fifos: %w", why)
+		}
+		return nil, nil, err
+	}
+	// The relay opened in first, so without the hold in now ends when the
+	// relay closes it.
+	if r, err = os.Open(in); err != nil { // #nosec G304 -- the test's own fifo
+		_ = w.Close()
 		return nil, nil, err
 	}
 	return r, w, nil
-}
-
-// openFIFO opens one of the fifos, waiting for the relay's end of it: until
-// ctx ends, or the start fails, after which no relay will come. The open
-// itself can't be cancelled, and would otherwise hang the test binary until
-// its own timeout, saying nothing of why.
-func openFIFO(ctx context.Context, s *started, path string, flag int) (*os.File, error) {
-	type opened struct {
-		f   *os.File
-		err error
-	}
-	got := make(chan opened, 1)
-	go func() {
-		f, err := os.OpenFile(path, flag, 0) // #nosec G304 -- the test's own fifo
-		got <- opened{f, err}
-	}()
-	var why error
-	for done := s.done; why == nil; {
-		select {
-		case o := <-got:
-			return o.f, o.err
-		case <-done:
-			// A start that went well may be ahead of its relay's opens.
-			done, why = nil, s.err
-		case <-ctx.Done():
-			why = ctx.Err()
-		}
-	}
-	// Both ends at once, which never waits, lets the open above return.
-	both, err := os.OpenFile(path, os.O_RDWR, 0) // #nosec G304 -- the test's own fifo
-	if err == nil {
-		if o := <-got; o.f != nil {
-			_ = o.f.Close()
-		}
-		_ = both.Close()
-	}
-	return nil, fmt.Errorf("rpctest: the relay never opened its %s: %w", filepath.Base(path), why)
 }
 
 func (p *Peer) read(r *os.File) {

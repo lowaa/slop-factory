@@ -2,12 +2,12 @@ import { useSyncExternalStore } from "react";
 import Button from "@slop-factory/ui/button";
 import LevelMeter from "@slop-factory/ui/level_meter";
 import { Mic, MicOff, VolumeX, X } from "lucide-react";
-import type { DeskState, VoiceDesk } from "./voice_desk";
+import { isAsking, openQuestion, type Desk, type DeskState } from "./desk";
 import "./hands_free_bar.scss";
 
-const useLevel = (desk: VoiceDesk) => useSyncExternalStore(desk.level.subscribe, desk.level.snapshot);
+const useLevel = (desk: Desk) => useSyncExternalStore(desk.level.subscribe, desk.level.snapshot);
 
-export function Level({ desk }: { desk: VoiceDesk }) {
+export function Level({ desk }: { desk: Desk }) {
   return <LevelMeter label="Microphone level" level={useLevel(desk)} />;
 }
 
@@ -20,36 +20,38 @@ function micState({ hands, talk, speaking, personal }: DeskState) {
 // The page's status in a word or two. Nothing says that it is listening: the
 // microphone and its level do.
 function inBrief(state: DeskState) {
-  const { hands, talk, command, question, doubtfulCancel } = state;
+  const { hands, talk } = state;
   if (hands!.muted) return "Muted";
   if (hands!.hearing) return undefined;
   if (talk === "opening") return "Starting…";
   if (talk === "paused") return "Asking, not listening";
-  if (talk === "off" && (command ?? question ?? doubtfulCancel)) return "Answer on screen";
+  if (talk === "off" && isAsking(state)) return "Answer on screen";
   return busyWith(state);
 }
 
-function busyWith({ speaking, personal, command, question, transcribing, seeking, sending, chat }: DeskState) {
-  if (speaking && (command ?? question) && personal.settings.sensitivity !== "off") return "“Stop” only";
+function busyWith(state: DeskState) {
+  const { speaking, personal, transcribing, seeking, sending, chat } = state;
+  const open = openQuestion(state);
+  if (speaking && open && personal.settings.sensitivity !== "off") return "“Stop” only";
   if (speaking) return personal.settings.sensitivity === "off" ? "Speaking, not listening" : "Speaking";
-  if (command ?? question) return "Your answer?";
+  if (open) return "Your answer?";
   if (transcribing) return "Writing…";
   if (seeking) return "Looking…";
   if (sending) return "Sending…";
   return chat!.working ? "Working…" : undefined;
 }
 
-function Pulse({ desk }: { desk: VoiceDesk }) {
+function Pulse({ desk }: { desk: Desk }) {
   return <span className="hands-free-pulse" style={{ transform: `scale(${1 + 0.35 * useLevel(desk)})` }} />;
 }
 
-export function StopSpeaking({ desk }: { desk: VoiceDesk }) {
+export function StopSpeaking({ desk }: { desk: Desk }) {
   return <Button aria-label="Stop speaking" title="Stop speaking" onClick={() => desk.stopSpeaking()}><VolumeX aria-hidden size={20} /></Button>;
 }
 
 // A hands-free conversation in one line. status says all of it to a screen
 // reader, as the line hardly uses words.
-export function HandsFreeBar({ desk, state, status }: { desk: VoiceDesk; state: DeskState; status: string }) {
+export function HandsFreeBar({ desk, state, status }: { desk: Desk; state: DeskState; status: string }) {
   const mic = micState(state);
   const { muted } = state.hands!;
   const word = inBrief(state);

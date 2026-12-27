@@ -4,7 +4,7 @@ import Button from "@slop-factory/ui/button";
 import { ChevronDown, ChevronUp, SendHorizontal, Trash2 } from "lucide-react";
 import type { HeldWords } from "./held";
 import { reasons } from "./held_reasons";
-import type { VoiceDesk } from "./voice_desk";
+import type { Desk } from "./desk";
 
 // As long as it takes to see that other words are there now.
 const SETTLES_MS = 500;
@@ -24,7 +24,7 @@ function useSettled(shown: string) {
 // What hands-free heard and didn't send: the newest, and the others at a tap.
 // It asks for nothing, so it takes no focus and the microphone stays on.
 // chat: the open one. unsent: how many were held before and can still be sent.
-export function HeldBack({ desk, held, chat, unsent = 0 }: { desk: VoiceDesk; held: readonly HeldWords[]; chat?: string; unsent?: number }) {
+export function HeldBack({ desk, held, chat, unsent = 0 }: { desk: Desk; held: readonly HeldWords[]; chat?: string; unsent?: number }) {
   const [open, setOpen] = useState(false);
   const others = held.length - 1;
   // The next ones to be held don't open by themselves.

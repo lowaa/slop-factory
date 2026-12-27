@@ -75,7 +75,7 @@ func (s *Service) CreateChat(ctx context.Context, m *pb.CreateChatRequest) (*pb.
 	if err != nil {
 		return nil, rpcError(conversation.ErrInvalid)
 	}
-	in := &conversation.New{RequestID: m.RequestId, Fingerprint: fmt.Sprintf("%x", sha256.Sum256(data)), Scope: scope, Title: m.Title}
+	in := &conversation.New{RequestID: m.RequestId, Fingerprint: fmt.Sprintf("%x", sha256.Sum256(data)), Scope: scope, Title: m.Title, Unnamed: m.Unnamed}
 	row, err := s.History.Creation(ctx, in)
 	if err != nil {
 		return nil, rpcError(err)
@@ -98,7 +98,7 @@ func (s *Service) UpdateChat(ctx context.Context, m *pb.UpdateChatRequest) (*pb.
 	if m.Id <= 0 || len(m.GetTitle()) > 512 || (m.Title == nil && m.Pinned == nil && m.Archived == nil && m.Settings == nil) {
 		return nil, rpcError(conversation.ErrInvalid)
 	}
-	change := &conversation.Change{Title: m.Title, Pinned: m.Pinned, Archived: m.Archived}
+	change := &conversation.Change{Title: m.Title, Pinned: m.Pinned, Archived: m.Archived, IfUnnamed: m.IfUnnamed}
 	if m.Settings != nil {
 		row, err := s.History.Get(ctx, m.Id)
 		if err != nil {

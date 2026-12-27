@@ -62,6 +62,11 @@ export class Rig {
     return this.chat.create(chat).catch(failure);
   }
 
+  // As the page names a chat by itself.
+  name(chat: string, title: string): Promise<ChatState | string> {
+    return this.chat.rename(chat, title, { ifUnnamed: true }).catch(failure);
+  }
+
   async send(prompt: Prompt) {
     try {
       return (await this.chat.send(prompt)).message;

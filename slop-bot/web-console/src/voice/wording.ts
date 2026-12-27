@@ -14,6 +14,14 @@ export function clip(text: string, most = nameLength) {
   return all.length <= most ? all.join("") : all.slice(0, most - 1).join("").trimEnd() + "…";
 }
 
+// What a chat is called until it is named after what it is about.
+export const newChat = "New chat";
+
+// madeAt is when a chat was made, as somebody may say it.
+export function madeAt({ created }: Pick<ChatState, "created">) {
+  return created ? new Date(created).toLocaleString(undefined, { day: "numeric", month: "long", hour: "numeric", minute: "2-digit" }) : "";
+}
+
 export function scopeName({ kind, target }: ChatState["scope"]) {
   if (kind === "global") return "Global chat";
   return kind === "ticket" ? "Ticket #" + target : "Repository " + target;

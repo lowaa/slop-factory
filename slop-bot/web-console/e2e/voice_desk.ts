@@ -130,8 +130,8 @@ export class Desk {
     return response.json();
   }
 
-  async create(title: string, model = "fixture/echo"): Promise<string> {
-    const { chat } = await this.call("CreateChat", { requestId: randomUUID(), title, scope: { kind: "global" }, settings: { model } });
+  async create(title: string, model = "fixture/echo", unnamed = false): Promise<string> {
+    const { chat } = await this.call("CreateChat", { requestId: randomUUID(), title, unnamed, scope: { kind: "global" }, settings: { model } });
     return chat.id;
   }
 

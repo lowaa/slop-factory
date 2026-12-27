@@ -1,111 +1,32 @@
-import type { KeyValueStore } from "@slop-factory/storage";
 import {
   Backoff, keepScreenOn, lostTone, microphoneHelp, microphoneProblem, onReturn, Redialer, StreamError, Talk, UsualLevel, VoiceSession,
-  type Doubt, type Listening, type MicrophoneOptions, type Mode, type Player, type ReadinessWatch, type Sensitivity, type SessionEvents, type SpeechClass, type TalkState, type VoiceTransport,
+  type Doubt, type Listening, type Mode, type ReadinessWatch, type Sensitivity, type SessionEvents, type SpeechClass,
 } from "@slop-factory/voice";
 import { AnswerWindow } from "./answer_window";
+import { canStartHandsFree, canTalk, closed, isAsking, openQuestion, type Desk, type DeskPage, type DeskParts, type DeskState, type Speaker, type Turn } from "./desk";
 import { isEcho, type Aloud } from "./echo";
-import { Held, strayIn, type HeldFor, type HeldWords, type Stray } from "./held";
+import { Held, strayIn, type HeldFor, type Stray } from "./held";
 import { HeldNews } from "./held_news";
 import { heldOrder, orderIn } from "./held_orders";
 import { Outbox, type ChatName, type Delivery, type Question, type Utterance } from "./outbox";
-import { impersonal, Personal, type PersonalState } from "./personal";
+import { Namer } from "./namer";
+import { impersonal, Personal } from "./personal";
 import { isOnlyChoice, mayGoOn, parseAnswer, parseCommand } from "./phrases";
 import { askAgain, askAloud, hint, isChoosing } from "./questions";
 import { isYesOrNo, Repeats } from "./repeats";
 import { Replies } from "./replies";
 import { deaf } from "./services";
 import type { Overrides } from "./settings";
-import type { SettingsStore } from "./settings_store";
 import { mayBeStop, spokenOrder } from "./spoken_order";
 import { SpokenRequest, type Words } from "./spoken_request";
 import { Store } from "./store";
-import { Switchboard, type CommandQuestion, type Renamed } from "./switchboard";
+import { Switchboard } from "./switchboard";
 import { TurnTimes } from "./turn_times";
 import { Unconfirmed, type Sending } from "./unconfirmed";
 import { VoiceChatError, type ChatState, type FollowEvent, type VoiceChat, type VoiceMessage } from "./voice_chat";
-import { arrival, inParts, type TicketTitle } from "./wording";
+import { arrival, inParts } from "./wording";
 
-type Speaker = Player & { unlock(): Promise<void>; close(): Promise<void> };
-
-export interface DeskParts {
-  chat: VoiceChat;
-  readiness: ReadinessWatch;
-  transport: VoiceTransport;
-  speaker: () => Speaker;
-  // What Console knows, for finding and naming chats.
-  ticket: (id: string) => Promise<TicketTitle>;
-  repositories: () => Promise<string[]>;
-  settings: SettingsStore;
-  // Lasts as long as the browser's tab.
-  storage: KeyValueStore;
-  // A test's own.
-  now?: () => Date;
-  openMicrophone?: (options: MicrophoneOptions) => Promise<{ release(): void }>;
-}
-
-// A turn, by the chat it is in.
-export interface Turn {
-  chat: ChatName;
-  turn: string;
-}
-
-// Why it isn't clear that a turn is to be cancelled. misheard: the words are
-// in doubt. just_began: another may have been running as the user spoke.
-export type CancelDoubt = "misheard" | "just_began";
-
-export interface DeskState {
-  chat?: ChatState;
-  // Why there is no chat.
-  problem?: "missing" | "unreachable";
-  messages: VoiceMessage[];
-  // Whether the chat is being followed, and so whether replies arrive.
-  following: Extract<FollowEvent, { kind: "status" }>["status"];
-  // The chat has been out of reach for too long to go on talking to it.
-  cutOff: boolean;
-  // The connection to Slop Voice. It comes back by itself after a loss.
-  voice: "closed" | "opening" | "open" | "lost";
-  // What had gone is back, but for the microphone, until the next press.
-  recovered: boolean;
-  // What is typed in place of talking. Offered once voice couldn't be used.
-  draft?: string;
-  // The replies that should have been read aloud and weren't, by message.
-  unspoken: readonly string[];
-  // Something sent before the page was reloaded may not have arrived.
-  unsure: boolean;
-  talk: TalkState;
-  // Set for as long as a hands-free conversation goes on. hearing: the user
-  // is talking.
-  hands?: { muted: boolean; hearing: boolean };
-  // How this conversation is heard and spoken.
-  personal: PersonalState;
-  // The messages read aloud, by ID, the latest last.
-  told: string[];
-  // What was said is being written down.
-  transcribing: boolean;
-  sending: boolean;
-  question?: Question;
-  // What was heard hands-free and not sent, as nobody may have meant it.
-  held: readonly HeldWords[];
-  // What was, and was dismissed or left there. It isn't only this chat's.
-  unsent: readonly HeldWords[];
-  // A spoken cancellation to ask about first.
-  doubtfulCancel?: Turn & { why: CancelDoubt };
-  cancelling: boolean;
-  // About a command to the page. It comes before the other.
-  command?: CommandQuestion;
-  // A chat is being looked for or made.
-  seeking: boolean;
-  // Something is being read aloud. reading: it is a reply.
-  speaking: boolean;
-  reading: boolean;
-  // What the page last said of itself, until the next press.
-  announcement?: string;
-  // The chat that was renamed last, if that can be undone.
-  renamed?: Renamed;
-  // The last thing that went wrong, until the next press.
-  notice?: string;
-}
+export type { DeskState } from "./desk";
 
 // What the user was looking at as an utterance began.
 interface Said {
@@ -155,16 +76,9 @@ interface Playing {
 // Whether a hands-free microphone is on and heard, on and ignored, or off.
 type Listens = "yes" | "paused" | "no";
 
-// What the desk needs of the page that shows it.
-export interface DeskPage {
-  // Shows a chat, as if the user had chosen it.
-  go: (chat: string) => void;
-  showList: (chat: string) => void;
-}
-
 const nothing: DeskState = { messages: [], held: [], unsent: [], following: "connecting", cutOff: false, voice: "closed", recovered: false,
   unspoken: [], unsure: false, talk: "off", personal: impersonal, told: [],
-  transcribing: false, sending: false, cancelling: false, seeking: false, speaking: false, reading: false };
+  transcribing: false, sending: false, cancelling: false, seeking: false, named: 0, speaking: false, reading: false };
 
 const untold = JSON.stringify({ profile: "", names: [], consents: [] } satisfies Listening);
 
@@ -246,19 +160,12 @@ function isNobodys(words: Utterance, why: HeldFor) {
     !spokenOrder(text) && !mayBeStop(text, true) && !isYesOrNo(text) && !orderIn(words);
 }
 
-// closed is what keeps even a working voice from a chat.
-export function closed({ chat, following }: Pick<DeskState, "chat" | "following">) {
-  if (chat?.archived) return "archived";
-  if (chat?.workspaceUnavailable) return "read_only";
-  return following === "unavailable" ? "gone" : undefined;
-}
-
 // VoiceDesk is a spoken conversation with one chat after another. It outlives
 // the page that shows it, so that what was said and not yet sent isn't lost
 // by looking elsewhere, but the microphone and the sound don't. Nor does a
 // connection, but to wait for the transcript of what was said.
-export class VoiceDesk {
-  readonly state = new Store(nothing);
+export class VoiceDesk implements Desk {
+  readonly state: Store<DeskState>;
   readonly level = new Store(0);
   readonly readiness: ReadinessWatch;
   readonly chats: VoiceChat;
@@ -270,7 +177,8 @@ export class VoiceDesk {
   }));
   // The page shows all that is held.
   private listing = false;
-  readonly switchboard: Switchboard;
+  private readonly switchboard: Switchboard;
+  private readonly namer: Namer;
   private page?: DeskPage;
   private readonly personal: Personal;
   private readonly replies = new Replies();
@@ -326,6 +234,7 @@ export class VoiceDesk {
 
   constructor(parts: DeskParts) {
     this.parts = parts;
+    this.state = new Store({ ...nothing, microphone: parts.openMicrophone ? undefined : microphoneProblem() });
     this.readiness = parts.readiness;
     this.chats = parts.chat;
     this.personal = new Personal({
@@ -355,10 +264,7 @@ export class VoiceDesk {
         this.page?.go(chat);
       },
       showList: () => { if (this.visit) this.page?.showList(this.visit.id); },
-      renamed: ({ id, title }) => {
-        const { chat } = this.state.snapshot();
-        if (chat?.id === id) this.update({ chat: { ...chat, title } });
-      },
+      renamed: chat => this.retitle(chat),
       tell: text => this.announce(text),
       send: (said, read) => {
         // The switch itself, sent at a tap, is nothing else that they asked.
@@ -368,6 +274,18 @@ export class VoiceDesk {
       sendHeld: key => this.sendHeld(key),
       dismissHeld: (key, all) => this.dismissAloud(key, all),
       changed: () => this.changed(),
+    });
+    this.namer = new Namer({
+      chats: parts.chat, recent: () => this.switchboard.recent(),
+      suggest: (opening, signal) => parts.transport.suggestNames({ ...opening, consents: parts.settings.consents() }, signal),
+      idle: () => {
+        const { hands, talk, transcribing, sending } = this.state.snapshot();
+        return !(hands ? hands.hearing : talk !== "off") && !this.call?.playing.size && !transcribing && !sending;
+      },
+      named: chat => {
+        this.retitle(chat);
+        this.update({ named: this.state.snapshot().named + 1 });
+      },
     });
     this.talk = new Talk({
       onState: talk => {
@@ -383,12 +301,14 @@ export class VoiceDesk {
     });
   }
 
-  // enter is for as long as the page is shown. The connection is opened
-  // before the first press, so that a hold is listening sooner.
+  // The connection is opened before the first press, so that a hold is listening sooner.
   enter(page: DeskPage) {
     this.page = page;
     if (this.entered) return;
-    const watched = this.readiness.subscribe(() => this.offerText());
+    const watched = this.readiness.subscribe(() => {
+      this.update({ readiness: this.personal.ready() });
+      this.offerText();
+    });
     const returned = onReturn(() => { if (this.state.snapshot().problem === "unreachable") void this.open(); });
     const turned = () => this.restHeld();
     document.addEventListener("visibilitychange", turned);
@@ -401,22 +321,23 @@ export class VoiceDesk {
     this.personal.start();
     this.redialer.start();
     this.offerText();
+    void this.namer.sweep();
+  }
+
+  private retitle({ id, title, unnamed }: ChatState) {
+    const { chat } = this.state.snapshot();
+    if (chat?.id === id) this.update({ chat: { ...chat, title, unnamed } });
   }
 
   private canConnect() {
-    return this.ready()?.status === "ready" && !this.microphoneProblem();
-  }
-
-  // ready is whether this conversation can use voice.
-  ready() {
-    return this.personal.ready();
+    return this.personal.ready()?.status === "ready" && !this.state.snapshot().microphone;
   }
 
   // personalised passes on how the conversation is to be heard from now on.
   private personalised() {
     const { state } = this.personal;
     const { quiet } = this.state.snapshot().personal;
-    this.update({ personal: state });
+    this.update({ personal: state, readiness: this.personal.ready() });
     if (state.quiet && !quiet) this.quieten();
     if (this.call) this.tell(this.call);
     this.tune();
@@ -446,6 +367,7 @@ export class VoiceDesk {
     this.entered?.();
     this.entered = undefined;
     this.personal.stop();
+    this.namer.rest();
     this.endHandsFree("user");
     this.page = undefined;
     // Whoever comes back later may not know what was asked.
@@ -457,12 +379,10 @@ export class VoiceDesk {
     this.select(undefined);
   }
 
-  // unlock lets the page speak: a browser allows it only from a tap's handler.
   unlock() {
     this.call?.speaker.unlock().catch(() => { /* what is said is on screen */ });
   }
 
-  // news is what is worth knowing of a chat before going back to it.
   news(chat: ChatState): "waiting" | "working" | "new" | undefined {
     if (this.outbox.waits(chat.id)) return "waiting";
     if (chat.working) return "working";
@@ -502,21 +422,15 @@ export class VoiceDesk {
     return chat && this.drafts.get(chat);
   }
 
-  // retry opens a chat that couldn't be.
   retry() {
     if (!this.state.snapshot().problem) return;
     this.update({ problem: undefined });
     void this.open();
   }
 
-  microphoneProblem() {
-    return this.parts.openMicrophone ? undefined : microphoneProblem();
-  }
-
-  // press starts taking down what is said. It also silences a reply, but
-  // never stops the agent's work.
   press() {
-    if (this.state.snapshot().hands || !this.canTalk()) return;
+    const state = this.state.snapshot();
+    if (state.hands || !canTalk(state)) return;
     this.stopSpeaking();
     this.update({ notice: undefined, announcement: undefined, recovered: false });
     const call = this.call ?? this.dial("recovery");
@@ -527,25 +441,16 @@ export class VoiceDesk {
     this.talk.open(call.opened);
   }
 
-  private canTalk() {
-    const { chat, cutOff, command, question, doubtfulCancel, personal } = this.state.snapshot();
-    const open = command ?? question;
-    return !!chat && !cutOff && !deaf(personal.services) && (!open || open.aloud) && !doubtfulCancel && !this.microphoneProblem();
-  }
-
   private facing(): Said {
     const { chat } = this.state.snapshot();
     return { chat: { id: chat!.id, title: chat!.title }, turn: chat!.working ? chat!.turn : undefined };
   }
 
-  // startHandsFree keeps the microphone open until it is muted or ended, so
-  // call it from the handler of a press.
   startHandsFree() {
-    const { hands, talk, transcribing, voice, command, question } = this.state.snapshot();
-    const readiness = this.ready();
-    if (hands || command || question || talk !== "off" || transcribing || !this.canTalk() || readiness?.status !== "ready" || !readiness.handsFree) return;
+    const state = this.state.snapshot();
+    if (!canStartHandsFree(state)) return;
     this.hangUp();
-    const call = this.dial(voice === "lost" ? "recovery" : "first", "hands_free");
+    const call = this.dial(state.voice === "lost" ? "recovery" : "first", "hands_free");
     call.speaker.unlock().catch(() => { /* the reply is on screen */ });
     const screen = keepScreenOn();
     const hidden = () => { if (document.hidden) this.endHandsFree("hidden"); };
@@ -582,7 +487,6 @@ export class VoiceDesk {
     this.tune();
   }
 
-  // personalise changes this conversation alone.
   personalise(change: Overrides) {
     this.personal.change(change);
   }
@@ -591,12 +495,10 @@ export class VoiceDesk {
     this.personal.reset();
   }
 
-  // allow lets this conversation's words go to the services it uses.
   allow() {
     this.personal.agree();
   }
 
-  // disallow holds for every conversation, as allow does.
   disallow(consent: string) {
     this.personal.withdraw(consent);
   }
@@ -613,14 +515,12 @@ export class VoiceDesk {
     this.personal.lookAgain();
   }
 
-  // sample says a sentence as this conversation is spoken.
   sample() {
     this.unlock();
     this.stopSpeaking();
     this.speak({ text: "This is how I sound in this conversation.", source: "announcement", wanted: true });
   }
 
-  // readAloud says a message that is on screen, or more of it.
   readAloud(id: string, { moreDetail = false } = {}) {
     const message = this.state.snapshot().messages.find(m => m.id === id);
     if (!message) return;
@@ -630,7 +530,6 @@ export class VoiceDesk {
     this.speak({ text: message.text, source: "reply", message: id, wanted: true, moreDetail });
   }
 
-  // setAway is for as long as the page shows no sign of the microphone.
   setAway(away: boolean) {
     this.away = away;
     this.restHeld();
@@ -666,7 +565,7 @@ export class VoiceDesk {
     if (!chat || deaf(personal.services) || this.away || muted) return "no";
     if (hearing) return "yes";
     if (doubtfulCancel) return "no";
-    const open = command ?? question;
+    const open = openQuestion({ command, question });
     if (!open || (!command && this.request?.asking)) return "yes";
     return open.aloud ? this.listensForAnswer(identity({ command, question }), speaking) : "no";
   }
@@ -858,12 +757,12 @@ export class VoiceDesk {
   // lookForQuiet has it said that something wasn't sent once nothing else is
   // going on.
   private lookForQuiet() {
-    const { hands, speaking, transcribing, sending, seeking, command, question, doubtfulCancel, personal, voice, held } = this.state.snapshot();
-    const busy = speaking || transcribing || sending || seeking || command || question || doubtfulCancel;
+    const state = this.state.snapshot();
+    const { hands, speaking, transcribing, sending, seeking, personal, voice, held } = state;
+    const busy = speaking || transcribing || sending || seeking || isAsking(state);
     this.heldNews.look(!!hands && !hands.hearing && !busy && !personal.quiet && voice === "open" && !this.away, held);
   }
 
-  // showHeld is for as long as the page shows all that is held.
   showHeld(listing: boolean) {
     this.listing = listing;
     this.restHeld();
@@ -895,7 +794,6 @@ export class VoiceDesk {
     this.obey({ ...words, request, doubts: [] }, true);
   }
 
-  // dropHeldWords puts one away, or with all those from before it too.
   dropHeldWords(key: number, all = false) {
     this.held.dismiss(key, all);
     this.heldNews.dealtWith();
@@ -984,9 +882,6 @@ export class VoiceDesk {
     this.tune();
   }
 
-  // cancelTurn stops the agent's work on one turn, and is the only thing that
-  // does. It is for a turn the user has seen running, so that one which began
-  // as they reached for the button is left alone.
   async cancelTurn({ chat, turn }: Turn) {
     const { chat: shown, cancelling } = this.state.snapshot();
     if (cancelling) return;
@@ -1043,7 +938,6 @@ export class VoiceDesk {
     for (const id of playing?.keys() ?? []) session!.stopPlayback(id);
   }
 
-  // type keeps what is typed in place of talking, for the open chat.
   type(draft: string) {
     if (!this.visit) return;
     this.drafts.set(this.visit.id, draft);
@@ -1064,9 +958,9 @@ export class VoiceDesk {
   // taken from under their fingers as voice comes and goes.
   private offerText() {
     const { voice, draft } = this.state.snapshot();
-    const readiness = this.ready();
+    const readiness = this.personal.ready();
     const unusable = voice === "lost" || (voice !== "open" && readiness && readiness.status !== "ready") || deaf(this.personal.state.services);
-    if (draft === undefined && (unusable || this.microphoneProblem())) this.update({ draft: "" });
+    if (draft === undefined && (unusable || this.state.snapshot().microphone)) this.update({ draft: "" });
   }
 
   // Not on a press: the button would move from under the finger, which is how
@@ -1075,7 +969,6 @@ export class VoiceDesk {
     if (!this.state.snapshot().draft?.trim()) this.update({ draft: undefined });
   }
 
-  // settleUnsure is the user's word that they have looked.
   settleUnsure() {
     for (const { requestId } of this.unconfirmed.left(this.visit?.id ?? "")) this.unconfirmed.remove(requestId);
     this.update({ unsure: false });
@@ -1083,6 +976,37 @@ export class VoiceDesk {
 
   answer(key: number, text: string) {
     this.outbox.answer(key, text);
+  }
+
+  acceptCommand(key: number) {
+    this.unlock();
+    this.switchboard.accept(key);
+  }
+
+  pickChat(key: number, chat: string) {
+    this.unlock();
+    this.switchboard.pick(key, chat);
+  }
+
+  dropCommand(key: number) {
+    this.switchboard.drop(key);
+  }
+
+  sendCommandAsMessage(key: number) {
+    this.switchboard.asMessage(key);
+  }
+
+  createChat() {
+    this.unlock();
+    this.switchboard.create();
+  }
+
+  rename(chat: ChatName, title: string) {
+    return this.switchboard.rename(chat, title);
+  }
+
+  unname() {
+    return this.switchboard.unname();
   }
 
   revise(key: number, text: string) {
@@ -1096,6 +1020,7 @@ export class VoiceDesk {
   private update(change: Partial<DeskState>) {
     this.state.set({ ...this.state.snapshot(), ...change });
     this.lookForQuiet();
+    this.namer.goOn();
   }
 
   private changed() {
@@ -1115,7 +1040,7 @@ export class VoiceDesk {
   // ask reads a new question aloud, once.
   private async ask() {
     const { command, question, chat } = this.state.snapshot();
-    const open = command ?? question;
+    const open = openQuestion({ command, question });
     const id = identity({ command, question });
     // Until the chat is open its name comes first.
     if (!chat || id === this.asked) return;
@@ -1251,6 +1176,7 @@ export class VoiceDesk {
     }
     this.tune();
     this.arrived(messages);
+    if (messages.some(({ role }) => role === "user")) this.namer.wanted(chat);
     // What is new in a history can't be told from what is old.
     if (event.kind === "update") this.hear(chat, messages);
   }
@@ -1347,6 +1273,7 @@ export class VoiceDesk {
       if (source === "reply") this.leaveUnspoken(message, unread);
       return false;
     }
+    if (source !== "announcement") this.namer.giveWay();
     const { playing, session } = this.call!;
     const { voice, how } = this.personal.speech();
     const milestone = source === "progress" && !late && this.milestoneDue();
@@ -1614,7 +1541,7 @@ export class VoiceDesk {
   private obey(words: Utterance, read = false) {
     const command = parseCommand(words.text);
     const here = words.chat.id === this.visit?.id;
-    if (here && command?.do === "switch") this.repeats.switched();
+    if (here && (command?.do === "switch" || command?.do === "other")) this.repeats.switched();
     else this.repeats.movedOn();
     if (here && !this.held.all.length) this.heldNews.dealtWith();
     if (!command) this.toAgent(words, read);
@@ -1638,7 +1565,7 @@ export class VoiceDesk {
       this.repeats.answered();
       return;
     }
-    const open = (command ?? question)!;
+    const open = openQuestion({ command, question })!;
     // There is more than one way to say which chat, so whoever isn't looking has
     // to hear each time that theirs wasn't understood.
     const again = this.unclear !== id || isChoosing(open);

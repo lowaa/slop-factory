@@ -521,7 +521,7 @@ export const Switching: StoryObj = story(async ({ canvas, userEvent }) => {
   await expect(bench.announced).toEqual(["Now in Slop Voice planning. Still working."]);
   await userEvent.click(canvas.getByRole("link", { name: "Slop Voice planning. Change conversation" }));
   await userEvent.click(await canvas.findByRole("button", { name: "New conversation" }));
-  await expect(await canvas.findByText(/^New conversation: Voice chat, /)).toBeVisible();
+  await expect(await canvas.findByText("New conversation: New chat.")).toBeVisible();
 }, others);
 
 const which: StoryObj["play"] = async ({ canvas }) => {
@@ -538,6 +538,14 @@ export const Which: StoryObj = story(async context => {
 }, others);
 export const MobileWhich: StoryObj = { ...story(which, others), globals: phone };
 export const MobileDarkWhich: StoryObj = { render: () => <Page dark set={others} />, play: which, globals: phone };
+
+export const OfferedTheOnlyOther: StoryObj = story(async ({ canvas, userEvent }) => {
+  await connected(canvas);
+  await bench.say("Switch to another chat.");
+  await expect(await canvas.findByRole("heading", { name: "Switch to this one?" })).toHaveFocus();
+  await userEvent.click(canvas.getByRole("button", { name: /^Slop Voice planning/ }));
+  await expect(await canvas.findByText(/^Now in Slop Voice planning/)).toBeVisible();
+}, set => { set.chat.add({ id: "8", title: "Slop Voice planning" }); });
 
 // Scrolled away, or under the card's sticky buttons.
 function hidden(button: HTMLElement) {

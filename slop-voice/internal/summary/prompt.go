@@ -66,11 +66,15 @@ func writeNames(b *strings.Builder, names []content.Text) {
 	if len(names) == 0 {
 		return
 	}
-	spelt := make([]string, len(names))
+	fmt.Fprintf(b, "Spell these names as they are here: %s.\n", list(names))
+}
+
+func list(names []content.Text) string {
+	all := make([]string, len(names))
 	for i, n := range names {
-		spelt[i] = n.Reveal()
+		all[i] = n.Reveal()
 	}
-	fmt.Fprintf(b, "Spell these names as they are here: %s.\n", strings.Join(spelt, ", "))
+	return strings.Join(all, ", ")
 }
 
 // fence puts text between tags, which text itself can't close.

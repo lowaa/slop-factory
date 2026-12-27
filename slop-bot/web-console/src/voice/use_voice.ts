@@ -5,6 +5,7 @@ import { browserSessionStore, type KeyValueStore } from "@slop-factory/storage";
 import { ConnectVoiceTransport, ReadinessWatch, WebAudioPlayer } from "@slop-factory/voice";
 import { chatOptions } from "../chat_api";
 import { capabilities, chats, ticketDetail } from "../queries";
+import type { Desk } from "./desk";
 import { DirectChat } from "./direct_chat";
 import { SettingsStore } from "./settings_store";
 import { VoiceDesk } from "./voice_desk";
@@ -26,7 +27,7 @@ async function ticketTitle(cache: QueryClient, id: string): Promise<TicketTitle>
   }
 }
 
-export function useVoiceDesk(store: KeyValueStore): VoiceDesk | undefined {
+export function useVoiceDesk(store: KeyValueStore): Desk | undefined {
   const address = useAddress();
   const cache = useQueryClient();
   return useMemo(() => {
@@ -48,10 +49,6 @@ export function useVoiceWatch(): ReadinessWatch | undefined {
 
 const never = () => () => {};
 
-export function useReadiness(watch: ReadinessWatch | undefined) {
-  return useSyncExternalStore(watch?.subscribe ?? never, () => watch?.snapshot());
-}
-
 export function useVoiceReady(watch: ReadinessWatch | undefined) {
-  return useReadiness(watch)?.status === "ready";
+  return useSyncExternalStore(watch?.subscribe ?? never, () => watch?.snapshot())?.status === "ready";
 }

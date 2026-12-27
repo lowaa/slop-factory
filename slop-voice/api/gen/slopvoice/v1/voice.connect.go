@@ -32,6 +32,8 @@ const (
 	VoiceServiceGetReadinessProcedure = "/slopvoice.v1.VoiceService/GetReadiness"
 	// VoiceServiceGetChoicesProcedure is the procedure name of the VoiceService's GetChoices RPC.
 	VoiceServiceGetChoicesProcedure = "/slopvoice.v1.VoiceService/GetChoices"
+	// VoiceServiceSuggestNamesProcedure is the procedure name of the VoiceService's SuggestNames RPC.
+	VoiceServiceSuggestNamesProcedure = "/slopvoice.v1.VoiceService/SuggestNames"
 )
 
 var (
@@ -56,6 +58,13 @@ var (
 			Procedure:  VoiceServiceGetChoicesProcedure,
 		}
 	})
+	voiceServiceSuggestNamesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     File_slopvoice_v1_voice_proto.Services().ByName("VoiceService").Methods().ByName("SuggestNames"),
+			Procedure:  VoiceServiceSuggestNamesProcedure,
+		}
+	})
 )
 
 // VoiceServiceClient is a client for the slopvoice.v1.VoiceService service.
@@ -71,6 +80,10 @@ type VoiceServiceClient interface {
 	// sends data. It never has a credential, nor more of an endpoint's address
 	// than its host.
 	GetChoices(context.Context, *GetChoicesRequest) (*GetChoicesResponse, error)
+	// SuggestNames has the selected summariser think of names for a conversation,
+	// to ask for it by aloud. They are a model's words: the page decides which
+	// will do, and has a way of its own when there are none.
+	SuggestNames(context.Context, *SuggestNamesRequest) (*SuggestNamesResponse, error)
 }
 
 // NewVoiceServiceClient constructs a client for the slopvoice.v1.VoiceService service. Multiple
@@ -128,6 +141,10 @@ type VoiceServiceHandler interface {
 	// sends data. It never has a credential, nor more of an endpoint's address
 	// than its host.
 	GetChoices(context.Context, *GetChoicesRequest) (*GetChoicesResponse, error)
+	// SuggestNames has the selected summariser think of names for a conversation,
+	// to ask for it by aloud. They are a model's words: the page decides which
+	// will do, and has a way of its own when there are none.
+	SuggestNames(context.Context, *SuggestNamesRequest) (*SuggestNamesResponse, error)
 }
 
 // RegisterVoiceServiceHandler registers svc as the slopvoice.v1.VoiceService implementation on
@@ -138,6 +155,7 @@ func RegisterVoiceServiceHandler(server *connect.Server, svc VoiceServiceHandler
 		connect.Method{Spec: voiceServiceConverseSpec(), Handler: adapter.converse},
 		connect.Method{Spec: voiceServiceGetReadinessSpec(), Handler: adapter.getReadiness},
 		connect.Method{Spec: voiceServiceGetChoicesSpec(), Handler: adapter.getChoices},
+		connect.Method{Spec: voiceServiceSuggestNamesSpec(), Handler: adapter.suggestNames},
 	)
 }
 
@@ -180,6 +198,10 @@ func (UnimplementedVoiceServiceHandler) GetChoices(context.Context, *GetChoicesR
 	return nil, connect.NewError(connect.CodeUnimplemented, "slopvoice.v1.VoiceService.GetChoices is not implemented")
 }
 
+func (UnimplementedVoiceServiceHandler) SuggestNames(context.Context, *SuggestNamesRequest) (*SuggestNamesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopvoice.v1.VoiceService.SuggestNames is not implemented")
+}
+
 type voiceServiceClient struct {
 	client *connect.Client
 }
@@ -203,6 +225,14 @@ func (c *voiceServiceClient) GetReadiness(ctx context.Context, req *GetReadiness
 func (c *voiceServiceClient) GetChoices(ctx context.Context, req *GetChoicesRequest) (*GetChoicesResponse, error) {
 	var res GetChoicesResponse
 	if err := c.client.CallUnary(ctx, voiceServiceGetChoicesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *voiceServiceClient) SuggestNames(ctx context.Context, req *SuggestNamesRequest) (*SuggestNamesResponse, error) {
+	var res SuggestNamesResponse
+	if err := c.client.CallUnary(ctx, voiceServiceSuggestNamesSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -232,6 +262,18 @@ func (h voiceServiceHandler) getChoices(ctx context.Context, _ connect.Spec, str
 		return err
 	}
 	res, err := h.svc.GetChoices(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h voiceServiceHandler) suggestNames(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req SuggestNamesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.SuggestNames(ctx, &req)
 	if err != nil {
 		return err
 	}

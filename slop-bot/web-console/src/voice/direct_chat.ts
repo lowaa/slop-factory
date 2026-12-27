@@ -7,6 +7,8 @@ import { VoiceChatError, type ChatQuery, type ChatState, type FollowEvent, type 
 type Service = Client<typeof ChatService>;
 
 const pageSize = 32;
+// Enough to find something to name a chat by after a slow start.
+const mostOfBeginning = 10 * pageSize;
 
 const actions = {
   start: PromptAction.SEND, continue: PromptAction.CONTINUE,
@@ -35,10 +37,10 @@ function identifier(value: string) {
 }
 
 function chatState(chat: Chat): ChatState {
-  const { title, archived, live, canSteer, workspaceUnavailable, activity } = chat;
+  const { title, unnamed, archived, live, canSteer, workspaceUnavailable, activity } = chat;
   const { harness = "", model = "", effort = "", mode = "" } = chat.settings ?? {};
   return {
-    id: String(chat.id), title, archived, canSteer, workspaceUnavailable, activity,
+    id: String(chat.id), title, unnamed, archived, canSteer, workspaceUnavailable, activity, created: chat.createdAt,
     settings: { harness, model, effort, mode },
     scope: { kind: chat.scope?.kind ?? "", target: chat.scope?.target ?? "" },
     working: live, turn: chat.turnId ? String(chat.turnId) : undefined,
@@ -175,14 +177,32 @@ export class DirectChat implements VoiceChat {
     }
   }
 
-  async rename(chat: string, title: string) {
+  async rename(chat: string, title: string, { ifUnnamed } = { ifUnnamed: false }) {
     const id = identifier(chat);
     try {
-      const { chat: renamed } = await this.service.updateChat({ id, title }, { timeoutMs });
+      const { chat: renamed } = await this.service.updateChat({ id, title, ifUnnamed }, { timeoutMs });
       if (!renamed) throw new Error("No conversation in the answer");
       return chatState(renamed);
     } catch (error) {
       throw failure(error);
+    }
+  }
+
+  async beginning(chat: string) {
+    const id = identifier(chat);
+    const enough = new AbortController();
+    const first: VoiceMessage[] = [];
+    try {
+      for await (const { messages } of this.service.followChat({ id }, { signal: enough.signal, timeoutMs })) {
+        first.push(...messages.map(voiceMessage));
+        // A batch that isn't full has the last there is by now.
+        if (messages.length < pageSize || first.length >= mostOfBeginning) break;
+      }
+      return first;
+    } catch (error) {
+      throw failure(error);
+    } finally {
+      enough.abort();
     }
   }
 

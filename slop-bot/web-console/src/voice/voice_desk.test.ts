@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StreamError } from "@slop-factory/voice";
 import { earlier, idle, reply, said, VoiceBench } from "../test/voice";
+import { canStartHandsFree, canTalk, canUndoName, isForVoice } from "./desk";
 import { VoiceChatError } from "./voice_chat";
 
 let b: VoiceBench;
@@ -677,5 +678,93 @@ describe("hands-free", () => {
       expect(b.state).toMatchObject({ cancelling: false });
       expect(b.state.notice).toContain("Couldn’t confirm");
     });
+  });
+});
+
+async function commanded(words: string) {
+  b.chat.add({ id: "8", title: "Slop Voice planning" });
+  b.chat.add({ id: "9", title: "Slop Factory review" });
+  await b.say(words);
+  return b.state.command!.key;
+}
+
+async function heldBack() {
+  await b.handsFree();
+  await b.utters("Then.", [{ words: "Then.", reason: "brief" }]);
+  return b.state.held[0].key;
+}
+
+// A browser lets a page sound only from within the tap itself, so by the time
+// anything has been awaited it is too late.
+describe("a tap lets the page speak before it returns", () => {
+  it.each<[string, () => Promise<() => void>]>([
+    ["to talk", async () => () => b.desk.press()],
+    ["to start hands-free", async () => () => b.desk.startHandsFree()],
+    ["to read a message aloud", async () => () => b.desk.readAloud("2")],
+    ["to hear a sample", async () => () => b.desk.sample()],
+    ["to send what was held", async () => {
+      const key = await heldBack();
+      return () => b.desk.sendHeld(key);
+    }],
+    ["to say yes to a command", async () => {
+      b.chat.creations = [uncertain];
+      const key = await commanded("New chat.");
+      return () => b.desk.acceptCommand(key);
+    }],
+    ["to choose a chat", async () => {
+      const key = await commanded("Open the slop chat");
+      return () => b.desk.pickChat(key, "9");
+    }],
+    ["to make a chat", async () => () => b.desk.createChat()],
+  ])("%s", async (_, arrange) => {
+    await b.enter();
+    const tap = await arrange();
+    const unlocks = () => b.speakers.flatMap(({ log }) => log).filter(entry => entry === "unlock").length;
+    const before = unlocks();
+    tap();
+    expect(unlocks()).toBe(before + 1);
+    await b.settle();
+  });
+});
+
+describe("what the page may show", () => {
+  it("knows that voice can't be used, though what Slop Voice offers never comes", async () => {
+    b.transport.choices = () => b.transport.streams.length ? new Promise(() => {}) : Promise.resolve(b.choices);
+    await b.enter();
+    expect(b.state.readiness).toEqual({ status: "ready", handsFree: true });
+    b.readiness = { status: "unreachable" };
+    b.desk.readiness.recheck();
+    await b.settle();
+    expect(b.state.readiness).toEqual({ status: "unreachable" });
+  });
+
+  it("offers no hands-free while something is asked", async () => {
+    await b.enter();
+    expect(canStartHandsFree(b.state)).toBe(true);
+    await b.say("Merge 234", merge);
+    expect(canTalk(b.state)).toBe(true);
+    expect(canStartHandsFree(b.state)).toBe(false);
+    b.desk.startHandsFree();
+    expect(b.state.hands).toBeUndefined();
+  });
+
+  it("has a question for the screen alone while muted", async () => {
+    await b.enter();
+    await b.handsFree();
+    await b.utters("Merge 234", merge);
+    expect(isForVoice(b.state)).toBe(true);
+    b.desk.mute(true);
+    expect(isForVoice(b.state)).toBe(false);
+    b.desk.mute(false);
+    expect(isForVoice(b.state)).toBe(true);
+  });
+
+  it("can undo a new name for as long as it speaks of it", async () => {
+    await b.enter();
+    await b.say("Call this chat Planning.");
+    expect(canUndoName(b.state)).toBe(true);
+    await b.say("Which chat is this?");
+    expect(b.state.announcement).toMatch(/^This is Planning/);
+    expect(canUndoName(b.state)).toBe(false);
   });
 });
