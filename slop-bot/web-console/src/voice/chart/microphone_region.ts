@@ -92,21 +92,23 @@ const mute: Moves<"MUTE"> = [
 
 const away = (...more: Effect[]): Moves<"AWAY"> => [{ act: (_, event) => ({ keep: { away: event.away }, do: [{ do: "rest_held" }, ...more] }) }];
 
+const wipe: Effect = { do: "wipe", unheard: true };
+
 const began: Moves<"SPEECH_BEGAN"> = [
   {
     // It is nothing more of what the user asked, and so no part of it.
     when: { name: "a question may be answered", holds: (context, _, at) => isForAnswer({ at, context }) }, to: "hearing",
-    act: (context, { utterance, facing, page }) => ({ keep: { begun: { utterance, said: { ...facing, answers: openId(context), page } } }, do: [{ do: "wipe" }] }),
+    act: (context, { utterance, facing, page }) => ({ keep: { begun: { utterance, said: { ...facing, answers: openId(context), page } } }, do: [wipe] }),
   },
   {
     when: { name: "a question is being read, and may be stopped", holds: (context, event, at) => !context.asked?.asking && mayStop({ at, context }, event) }, to: "hearing",
-    act: (context, { utterance, facing, page }) => ({ keep: { begun: { utterance, said: { ...facing, over: { id: openId(context)!, reading: context.reading!.nth }, page } } }, do: [notice()] }),
+    act: (context, { utterance, facing, page }) => ({ keep: { begun: { utterance, said: { ...facing, over: { id: openId(context)!, reading: context.reading!.nth }, page } } }, do: [{ do: "notice", too: true }] }),
   },
   {
     to: "hearing",
     act: (context, { utterance, facing, page, repeats, request }) => {
       const said = { ...facing, repeats, request, held: newestHeld(context), page };
-      return { keep: { begun: { utterance, said } }, do: [{ do: "wipe" }, { do: "go_on", request }] };
+      return { keep: { begun: { utterance, said } }, do: [wipe, { do: "go_on", request }] };
     },
   },
 ];

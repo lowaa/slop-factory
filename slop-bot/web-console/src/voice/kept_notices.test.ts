@@ -48,9 +48,6 @@ it("goes on telling of a command as the page has something else to tell", async 
   await b.isntWrittenDown();
   await pass(b, 1000);
   expect(b.state.notice).toBe(`${failed} ${garden}`);
-  await b.starts("Now in Slop Voice planning.");
-  await b.isntWrittenDown();
-  expect(b.state.notice).not.toContain(garden);
 });
 
 it("goes on telling of a command as the page ends hands-free by itself", async () => {
@@ -84,4 +81,27 @@ it("goes on telling of a command as the chat takes no more", async () => {
   await b.settle();
   expect(b.state.hands).toBeUndefined();
   expect(b.state.notice).toBe(`${which} ${failed}`);
+});
+
+it.each([
+  ["the page's own voice", "Now in Slop Voice planning."],
+  ["a cough", ""],
+  ["nobody's", "Thank you."],
+])("goes on telling of a command as the microphone hears %s", async (_, heard) => {
+  await saysAndMoves("How is it going?", "Which chat is this?");
+  await b.isntWrittenDown();
+  b.desk.forget(b.state.question!.key);
+  await b.settle();
+  await b.utters(heard, heard === "Thank you." ? [{ words: "", reason: "made_up" }] : []);
+  expect(b.state.notice).toContain(which);
+});
+
+it("is done with it once the user says something else", async () => {
+  await saysAndMoves("How is it going?", "Which chat is this?");
+  await b.isntWrittenDown();
+  b.desk.forget(b.state.question!.key);
+  await b.endsQuestion();
+  await b.utters("Fix the bug.");
+  expect(b.state.notice).toBeUndefined();
+  expect(b.chat.sent).toMatchObject([{ text: "Fix the bug." }]);
 });

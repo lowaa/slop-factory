@@ -7,7 +7,9 @@ export const noNotices: Notices = [];
 
 const also = (notices: Notices, text: string, kept: boolean): Notices => [...notices.filter(one => one.text !== text), { text, kept }];
 
-export const withNotice = (notices: Notices, text: string) => also(notices.filter(({ kept }) => kept), text, false);
+export const onlyKept = (notices: Notices) => notices.filter(({ kept }) => kept);
+
+export const withNotice = (notices: Notices, text: string) => also(onlyKept(notices), text, false);
 
 export const withKept = (notices: Notices, text: string) => also(notices, text, true);
 
