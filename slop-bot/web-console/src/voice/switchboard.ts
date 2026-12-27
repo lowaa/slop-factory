@@ -3,18 +3,19 @@ import { newRequestId } from "../request_id";
 import type { ChatName, Utterance } from "./outbox";
 import type { HeldWords } from "./held";
 import { heldOrder } from "./held_orders";
-import { choiceAmong, find, isCalled, isLetter, parseAnswer, soundsCalled, type Answer, type Command, type Target } from "./phrases";
+import { choiceAmong, find, isCalled, isLetter, isSaidIn, parseAnswer, soundsCalled, type Answer, type Command, type Target } from "./phrases";
 import { VoiceChatError, type ChatState, type NewChat, type VoiceChat } from "./voice_chat";
-import { chatName, clip, newName, scopeName, targetName, type TicketTitle } from "./wording";
+import { chatName, clip, madeAt, newChat, newName, scopeName, targetName, type TicketTitle } from "./wording";
 
 // What the user is asked about a command. confirm: it may have been misheard.
-// which: several chats go by that name. near: none does, though these are
-// close. none: there is no chat about that yet. unconfirmed: a new chat may
-// or may not have been made. held: the user wants something sent that was held
-// back, and has to hear what it is first.
+// which: several chats go by that name, or, without a name, any but the open one
+// was asked for. near: none goes by it, though these are close. none: there is no
+// chat about that yet. unconfirmed: a new chat may or may not have been made. held:
+// the user wants something sent that was held back, and has to hear what it is first.
 export type Ask =
   | { kind: "confirm"; command: Command; doubts: Doubt[] }
-  | { kind: "which" | "near"; name: string; choices: ChatState[]; more: boolean }
+  | { kind: "which"; name?: string; choices: ChatState[]; more: boolean }
+  | { kind: "near"; name: string; choices: ChatState[]; more: boolean }
   | { kind: "none"; target: Subject }
   | { kind: "held"; held: number }
   | { kind: "unconfirmed"; wanted: NewChat };
@@ -79,7 +80,6 @@ const unnamed: Partial<Record<VoiceChatError["reason"], string>> = {
 // finds only opens another chat: nothing here ends a turn.
 export class Switchboard {
   private readonly ports: SwitchboardPorts;
-  private readonly now: () => Date;
   private asking?: CommandQuestion;
   // The one under way. Replaced or dropped, it does nothing more.
   private job?: object;
@@ -90,9 +90,8 @@ export class Switchboard {
   // How often something was asked of the agent.
   private asks = 0;
 
-  constructor(ports: SwitchboardPorts, now = () => new Date()) {
+  constructor(ports: SwitchboardPorts) {
     this.ports = ports;
-    this.now = now;
   }
 
   get question() {
@@ -344,6 +343,7 @@ export class Switchboard {
     const { ports } = this;
     switch (command.do) {
       case "switch": return command.loose ? this.called(command.to.kind === "name" ? command.to.name : "", said, command.loose) : this.look(command.to, said);
+      case "other": return this.another(command.name, said);
       case "create": return this.make(command, said);
       case "rename":
       case "unname": return this.nameHere(command, said);
@@ -354,14 +354,18 @@ export class Switchboard {
         else ports.tell("There is no earlier conversation to go back to.");
         return undefined;
       }
-      case "which": {
-        const here = ports.here();
-        const { kind, target } = here?.scope ?? {};
-        const ticket = kind === "ticket" ? await this.whileHere(ports.ticket(target!)) : undefined;
-        if (here) ports.tell(`This is ${chatName(here, ticket)}.`);
-      }
+      case "which": return this.sayWhich();
     }
     return undefined;
+  }
+
+  private async sayWhich() {
+    const { ports } = this;
+    const here = ports.here();
+    if (!here) return;
+    const { kind, target } = here.scope;
+    const ticket = kind === "ticket" ? await this.whileHere(ports.ticket(target)) : undefined;
+    ports.tell(`This is ${chatName(here, ticket)}.`);
   }
 
   private async renameAloud(chat: ChatName, title: string) {
@@ -412,7 +416,8 @@ export class Switchboard {
     this.ask(said, { kind: "none", target });
   }
 
-  private async recent() {
+  // recent is the chats that a name is looked for in.
+  async recent() {
     const all: ChatState[] = [];
     let next: string | undefined;
     do {
@@ -429,16 +434,34 @@ export class Switchboard {
   private async called(name: string, said: Utterance, loose?: "asks" | "exact") {
     const all = await this.whileHere(this.recent());
     const { clear, found, alike } = find(name, named(all), !!loose);
-    const matches = found.map(({ chat }) => chat);
+    const matches = latestNew(found.map(({ chat }) => chat));
     const choices = this.others(matches);
     if (clear) {
       // Only now is it known to be a switch, which may have been misheard.
       if (loose && said.doubts.length) this.confirmName(name, said);
       else this.offerCalled(name, { matches, choices, alikes: this.others(alike.map(({ chat }) => chat)) }, said);
+      return;
+    }
+    const then = loose ? [] : all.filter(chat => isSaidIn(name, madeAt(chat)));
+    if (then.length) this.offer(name, then, said, false);
     // Nobody asks an agent to switch to a letter.
-    } else if (loose === "exact" || (loose && !matches.length && !isLetter(name))) this.ports.send(said, false);
+    else if (loose === "exact" || (loose && !matches.length && !isLetter(name))) this.ports.send(said, false);
     else if (loose && matches.length && !choices.length) this.ports.tell(`You’re already in ${chatName(matches[0])}.`);
     else this.ask(said, { kind: "near", name: isLetter(name) ? name.toUpperCase() : name, choices: choices.slice(0, mostChoices), more: false });
+  }
+
+  // another asks which of the others is meant, unless one is really called that.
+  private async another(name: string | undefined, said: Utterance) {
+    const others = this.others(await this.whileHere(this.recent()));
+    const called = name ? others.filter(chat => isCalled(name, chat)) : [];
+    if (name && called.length) {
+      if (said.doubts.length) this.confirmName(name, said);
+      else this.offer(name, called, said, false);
+      return;
+    }
+    const choices = latestNew(others);
+    if (choices.length) this.ask(said, which(undefined, choices));
+    else this.ports.tell("There is no other conversation to go to.");
   }
 
   // alikes only sound as if they were called that. The one that is open may have
@@ -471,8 +494,15 @@ export class Switchboard {
   }
 
   private async make(command: Extract<Command, { do: "create" }>, said: Utterance) {
+    if (command.unlessNew) {
+      const latest = latestNew((await this.whileHere(this.recent())).filter(isNew));
+      if (latest.length) {
+        this.offer(newChat, latest, said, false);
+        return;
+      }
+    }
     let scope = { kind: "global", target: "" };
-    let title = `Voice chat, ${this.now().toLocaleString(undefined, { day: "numeric", month: "long", hour: "numeric", minute: "2-digit" })}`;
+    let title = newChat;
     if (command.for?.kind === "repository") {
       const repository = await this.repository(command.for.name);
       if (!repository) {
@@ -486,7 +516,7 @@ export class Switchboard {
       title = scopeName(scope);
     }
     const settings = this.ports.here()?.settings;
-    await this.request({ requestId: newRequestId(), title: command.title ?? title, scope, settings }, said);
+    await this.request({ requestId: newRequestId(), title: command.title ?? title, unnamed: !command.title && scope.kind === "global", scope, settings }, said);
   }
 
   private async request(wanted: NewChat, said: Utterance) {
@@ -513,7 +543,7 @@ function choiceOf({ name, choices }: Extract<Ask, { kind: "which" | "near" }>, t
   if (answer?.is === "yes") return choices.length === 1 ? choices[0] : undefined;
   const chosen = nameChosen(choices, text);
   if (chosen) return chosen;
-  const among = choiceAmong(text, name);
+  const among = name ? choiceAmong(text, name) : undefined;
   return among?.is === "choice" ? choices.at(among.at) : undefined;
 }
 
@@ -525,8 +555,17 @@ function nameChosen(choices: ChatState[], text: string) {
   return all.length === 1 ? all[0].chat : undefined;
 }
 
-const which = (name: string, chats: ChatState[], more = false): Ask =>
+const which = (name: string | undefined, chats: ChatState[], more = false): Ask =>
   ({ kind: "which", name, choices: chats.slice(0, mostChoices), more: more || chats.length > mostChoices });
+
+const isNew = ({ unnamed: is, title }: ChatState) => is && title === newChat;
+
+// latestNew leaves out all new chats but the newest, which is the one that "the
+// new chat" means.
+function latestNew(chats: ChatState[]) {
+  const [latest] = chats.filter(isNew).toSorted((a, b) => Date.parse(b.created) - Date.parse(a.created));
+  return chats.filter(chat => !isNew(chat) || chat === latest);
+}
 
 class Moved extends Error {}
 

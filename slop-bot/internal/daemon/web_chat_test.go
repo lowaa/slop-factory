@@ -98,6 +98,25 @@ func TestWebChatSettings(t *testing.T) {
 	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 }
 
+func TestWebChatNamedOnce(t *testing.T) {
+	t.Parallel()
+	b := openBrowser(t, testPaths(t))
+	ctx := t.Context()
+	made, err := b.CreateChat(ctx, &pb.CreateChatRequest{RequestId: "a", Title: "New chat", Unnamed: true, Scope: &pb.ChatScope{Kind: "global"}})
+	require.NoError(t, err)
+	assert.True(t, made.Chat.Unnamed)
+	assert.False(t, b.createChat(t, "own", "global", "").Unnamed)
+	name := &pb.UpdateChatRequest{Id: made.Chat.Id, Title: new("Mars"), IfUnnamed: true}
+	named, err := b.UpdateChat(ctx, name)
+	require.NoError(t, err)
+	assert.Equal(t, "Mars", named.Chat.Title)
+	assert.False(t, named.Chat.Unnamed)
+	name.Title = new("Venus")
+	_, err = b.UpdateChat(ctx, name)
+	assert.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+	assert.Equal(t, "Mars", b.history(t, made.Chat.Id).Chat.Title)
+}
+
 func TestWebChatHistory(t *testing.T) {
 	t.Parallel()
 	b := openBrowser(t, testPaths(t))

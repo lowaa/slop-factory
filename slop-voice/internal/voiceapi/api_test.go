@@ -14,6 +14,7 @@ import (
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
 	"connectrpc.com/connect/v2/connectproto"
+	"github.com/lowaa/go-server-kit/clock"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -22,6 +23,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-voice/internal/content"
 	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
 	"github.com/lowaa/slop-factory/slop-voice/internal/service"
+	"github.com/lowaa/slop-factory/slop-voice/internal/summary"
 	"github.com/lowaa/slop-factory/slop-voice/internal/voiceapi"
 	"github.com/lowaa/slop-factory/slop-voice/internal/voicetest"
 )
@@ -64,7 +66,7 @@ func serve(t *testing.T, change func(*voiceapi.Options)) *running {
 	require.NoError(t, err)
 	svc := service.New(&service.Options{Config: c, Builder: &provider.Builder{Registry: r}, Logger: logger})
 	require.NoError(t, svc.Load(t.Context()))
-	o := &voiceapi.Options{Voice: svc, Prepare: voicetest.AsWritten{}, Origins: []config.Origin{console, wifi}, Logger: logger.Handler()}
+	o := &voiceapi.Options{Voice: svc, Prepare: voicetest.AsWritten{}, Names: summary.New(&provider.Caller{Logger: logger, Clock: clock.Real{}}), Origins: []config.Origin{console, wifi}, Logger: logger.Handler()}
 	if change != nil {
 		change(o)
 	}

@@ -296,6 +296,18 @@ describe("stopping a question as it is read", () => {
     expect(b.isHeard()).toBe(true);
   });
 
+  it.each([
+    "Switch to another chat.", "Switch to a different chat.", "Switch to some other chat.", "Switch to one of my other chats.",
+  ])("drops one about any other chat at a “cancel”: %s", async words => {
+    await b.utters(words);
+    expect(b.announced).toEqual([which]);
+    await over("Cancel.");
+    expect(b.state.command).toBeUndefined();
+    expect(b.announced).toEqual([which]);
+    expect(b.shown).toEqual([]);
+    expect(b.chat.sent).toEqual([]);
+  });
+
   it("drops one about sending, and sends nothing", async () => {
     await b.utters("Merge ticket 234.", merge);
     await over("Cancel.");

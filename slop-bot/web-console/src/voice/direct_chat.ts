@@ -35,10 +35,10 @@ function identifier(value: string) {
 }
 
 function chatState(chat: Chat): ChatState {
-  const { title, archived, live, canSteer, workspaceUnavailable, activity } = chat;
+  const { title, unnamed, archived, live, canSteer, workspaceUnavailable, activity } = chat;
   const { harness = "", model = "", effort = "", mode = "" } = chat.settings ?? {};
   return {
-    id: String(chat.id), title, archived, canSteer, workspaceUnavailable, activity,
+    id: String(chat.id), title, unnamed, archived, canSteer, workspaceUnavailable, activity, created: chat.createdAt,
     settings: { harness, model, effort, mode },
     scope: { kind: chat.scope?.kind ?? "", target: chat.scope?.target ?? "" },
     working: live, turn: chat.turnId ? String(chat.turnId) : undefined,
@@ -175,14 +175,28 @@ export class DirectChat implements VoiceChat {
     }
   }
 
-  async rename(chat: string, title: string) {
+  async rename(chat: string, title: string, { ifUnnamed } = { ifUnnamed: false }) {
     const id = identifier(chat);
     try {
-      const { chat: renamed } = await this.service.updateChat({ id, title }, { timeoutMs });
+      const { chat: renamed } = await this.service.updateChat({ id, title, ifUnnamed }, { timeoutMs });
       if (!renamed) throw new Error("No conversation in the answer");
       return chatState(renamed);
     } catch (error) {
       throw failure(error);
+    }
+  }
+
+  async beginning(chat: string) {
+    const id = identifier(chat);
+    const enough = new AbortController();
+    try {
+      // The first batch says all there is by now, if it isn't full.
+      for await (const { messages } of this.service.followChat({ id }, { signal: enough.signal, timeoutMs })) return messages.map(voiceMessage);
+      return [];
+    } catch (error) {
+      throw failure(error);
+    } finally {
+      enough.abort();
     }
   }
 

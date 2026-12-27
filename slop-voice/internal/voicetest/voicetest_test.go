@@ -65,3 +65,20 @@ func TestItHearsLoudnessAndLength(t *testing.T) {
 		assert.Equal(t, want, done, "%d ms", ms)
 	}
 }
+
+func TestItSummarisesByAScriptAndThenFails(t *testing.T) {
+	t.Parallel()
+	registry := voicetest.Scripted(&voicetest.Script{Answers: []string{"Mars", "Venus"}})
+	p, err := registry[voicetest.Adapter].New(t.Context(), nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, p.Close()) })
+	writer, ok := p.(provider.Summariser)
+	require.True(t, ok)
+	for _, want := range []string{"Mars", "Venus"} {
+		answer, err := writer.Summarise(t.Context(), &provider.Prompt{})
+		require.NoError(t, err)
+		assert.Equal(t, want, answer.Reveal())
+	}
+	_, err = writer.Summarise(t.Context(), &provider.Prompt{})
+	require.Error(t, err)
+}

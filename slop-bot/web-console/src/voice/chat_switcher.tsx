@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@slop-factory/router";
 import Button from "@slop-factory/ui/button";
@@ -32,13 +32,18 @@ function Entry({ desk, chat, selected, renamed }: { desk: VoiceDesk; chat: ChatS
 // The chats to talk to, the last used first. Choosing one leaves the others
 // at work.
 export function ChatSwitcher({ desk, selected, state }: { desk: VoiceDesk; selected: string; state: DeskState }) {
-  const { command, seeking } = state;
+  const { command, seeking, named } = state;
   const [search, setSearch] = useState("");
   const { data, isError, isPending, isFetching, hasNextPage, fetchNextPage, refetch } = useInfiniteQuery({
     queryKey: ["voice-chats", search], gcTime: 0, initialPageParam: "",
     queryFn: ({ signal, pageParam }) => desk.chats.list({ recent: true, search, page: pageParam }, signal),
     getNextPageParam: page => page.next,
   });
+  const listed = useRef(named);
+  useEffect(() => {
+    if (listed.current !== named) void refetch();
+    listed.current = named;
+  }, [named, refetch]);
   const chats = data?.pages.flatMap(page => page.chats) ?? [];
   return (
     <div className="chat"><div className="chat-form voice-chats">

@@ -97,6 +97,8 @@ type Options struct {
 	// Prepare decides what is said for each Speak. It has no default: a page
 	// must not reach a synthesiser unfiltered because nobody chose one.
 	Prepare Preparer
+	// Names thinks of names for conversations.
+	Names   Namer
 	Origins []config.Origin
 	// Secret is asked for on every call, unless it is empty.
 	Secret content.Text
@@ -110,6 +112,7 @@ type Options struct {
 type API struct {
 	voice   Voice
 	prepare Preparer
+	names   Namer
 	limits  *Limits
 	log     *slog.Logger
 	metrics *metrics.Metrics
@@ -125,10 +128,10 @@ type API struct {
 
 // New is the API, ready to serve requests under Path.
 func New(o *Options) (*API, error) {
-	if o.Voice == nil || o.Prepare == nil || o.Logger == nil {
-		return nil, errors.New("voiceapi: Voice, Prepare and Logger are required")
+	if o.Voice == nil || o.Prepare == nil || o.Names == nil || o.Logger == nil {
+		return nil, errors.New("voiceapi: Voice, Prepare, Names and Logger are required")
 	}
-	a := &API{voice: o.Voice, prepare: o.Prepare, limits: o.Limits, log: slog.New(o.Logger), metrics: o.Metrics}
+	a := &API{voice: o.Voice, prepare: o.Prepare, names: o.Names, limits: o.Limits, log: slog.New(o.Logger), metrics: o.Metrics}
 	if a.metrics == nil {
 		a.metrics = metrics.New(&metrics.Options{})
 	}

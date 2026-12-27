@@ -282,17 +282,18 @@ async function answersTwice(user: HandsFree) {
 
 const shown = ({ page }: HandsFree) => new URL(page.url()).searchParams.get("chat")!;
 
-// Those made with the button have the same name but for the time.
+// Their names are the same but for the last word.
 async function choosesOfThree(user: HandsFree) {
   const { desk, page } = user;
   const made: string[] = [];
   for (let i = 0; i < 3; i++) {
     /* oxlint-disable no-await-in-loop -- one after another */
+    const title = `Voice chat ${["red", "green", "blue"][i]}`;
+    made.push(await desk.create(title));
     await page.getByRole("link", { name: /Change conversation$/ }).tap();
-    await page.getByRole("button", { name: "New conversation" }).tap();
-    await desk.tab.announces("New conversation: Voice chat, ");
+    await page.getByRole("link", { name: new RegExp(`^${title}`) }).tap();
+    await desk.tab.announces(`Now in ${title}.`);
     await desk.tab.status(/^Listening$/);
-    made.push(shown(user));
     /* oxlint-enable no-await-in-loop */
   }
   assert.equal(new Set(made).size, 3);
@@ -306,10 +307,10 @@ async function choosesOfThree(user: HandsFree) {
     /* oxlint-disable no-await-in-loop -- one after another */
     assert.equal(shown(user), from);
     await ask();
-    await desk.tab.announces("Which one? First, Voice chat, ");
+    await desk.tab.announces("Which one? First, Voice chat ");
     await desk.tab.status("Listening for your answer");
     await user.utter();
-    await desk.tab.announces("Now in Voice chat, ");
+    await desk.tab.announces("Now in Voice chat ");
     assert.equal(shown(user), to);
     /* oxlint-enable no-await-in-loop */
   }

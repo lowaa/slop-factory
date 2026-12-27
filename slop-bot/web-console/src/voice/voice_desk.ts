@@ -9,6 +9,7 @@ import { Held, strayIn, type HeldFor, type HeldWords, type Stray } from "./held"
 import { HeldNews } from "./held_news";
 import { heldOrder, orderIn } from "./held_orders";
 import { Outbox, type ChatName, type Delivery, type Question, type Utterance } from "./outbox";
+import { Namer } from "./namer";
 import { impersonal, Personal, type PersonalState } from "./personal";
 import { isOnlyChoice, mayGoOn, parseAnswer, parseCommand } from "./phrases";
 import { askAgain, askAloud, hint, isChoosing } from "./questions";
@@ -101,6 +102,8 @@ export interface DeskState {
   reading: boolean;
   // What the page last said of itself, until the next press.
   announcement?: string;
+  // How many chats the page has named by itself, for a list to know of it.
+  named: number;
   // The chat that was renamed last, if that can be undone.
   renamed?: Renamed;
   // The last thing that went wrong, until the next press.
@@ -164,7 +167,7 @@ export interface DeskPage {
 
 const nothing: DeskState = { messages: [], held: [], unsent: [], following: "connecting", cutOff: false, voice: "closed", recovered: false,
   unspoken: [], unsure: false, talk: "off", personal: impersonal, told: [],
-  transcribing: false, sending: false, cancelling: false, seeking: false, speaking: false, reading: false };
+  transcribing: false, sending: false, cancelling: false, seeking: false, named: 0, speaking: false, reading: false };
 
 const untold = JSON.stringify({ profile: "", names: [], consents: [] } satisfies Listening);
 
@@ -271,6 +274,7 @@ export class VoiceDesk {
   // The page shows all that is held.
   private listing = false;
   readonly switchboard: Switchboard;
+  private readonly namer: Namer;
   private page?: DeskPage;
   private readonly personal: Personal;
   private readonly replies = new Replies();
@@ -355,10 +359,7 @@ export class VoiceDesk {
         this.page?.go(chat);
       },
       showList: () => { if (this.visit) this.page?.showList(this.visit.id); },
-      renamed: ({ id, title }) => {
-        const { chat } = this.state.snapshot();
-        if (chat?.id === id) this.update({ chat: { ...chat, title } });
-      },
+      renamed: chat => this.retitle(chat),
       tell: text => this.announce(text),
       send: (said, read) => {
         // The switch itself, sent at a tap, is nothing else that they asked.
@@ -368,6 +369,18 @@ export class VoiceDesk {
       sendHeld: key => this.sendHeld(key),
       dismissHeld: (key, all) => this.dismissAloud(key, all),
       changed: () => this.changed(),
+    });
+    this.namer = new Namer({
+      chats: parts.chat, recent: () => this.switchboard.recent(),
+      suggest: (opening, signal) => parts.transport.suggestNames({ ...opening, consents: parts.settings.consents() }, signal),
+      idle: () => {
+        const { hands, talk, transcribing, sending } = this.state.snapshot();
+        return !(hands ? hands.hearing : talk !== "off") && !this.call?.playing.size && !transcribing && !sending;
+      },
+      named: chat => {
+        this.retitle(chat);
+        this.update({ named: this.state.snapshot().named + 1 });
+      },
     });
     this.talk = new Talk({
       onState: talk => {
@@ -401,6 +414,12 @@ export class VoiceDesk {
     this.personal.start();
     this.redialer.start();
     this.offerText();
+    void this.namer.sweep();
+  }
+
+  private retitle({ id, title, unnamed }: ChatState) {
+    const { chat } = this.state.snapshot();
+    if (chat?.id === id) this.update({ chat: { ...chat, title, unnamed } });
   }
 
   private canConnect() {
@@ -446,6 +465,7 @@ export class VoiceDesk {
     this.entered?.();
     this.entered = undefined;
     this.personal.stop();
+    this.namer.rest();
     this.endHandsFree("user");
     this.page = undefined;
     // Whoever comes back later may not know what was asked.
@@ -1096,6 +1116,7 @@ export class VoiceDesk {
   private update(change: Partial<DeskState>) {
     this.state.set({ ...this.state.snapshot(), ...change });
     this.lookForQuiet();
+    this.namer.goOn();
   }
 
   private changed() {
@@ -1251,6 +1272,7 @@ export class VoiceDesk {
     }
     this.tune();
     this.arrived(messages);
+    if (messages.some(({ role }) => role === "user")) this.namer.wanted(chat);
     // What is new in a history can't be told from what is old.
     if (event.kind === "update") this.hear(chat, messages);
   }
@@ -1347,6 +1369,7 @@ export class VoiceDesk {
       if (source === "reply") this.leaveUnspoken(message, unread);
       return false;
     }
+    if (source !== "announcement") this.namer.giveWay();
     const { playing, session } = this.call!;
     const { voice, how } = this.personal.speech();
     const milestone = source === "progress" && !late && this.milestoneDue();
@@ -1614,7 +1637,7 @@ export class VoiceDesk {
   private obey(words: Utterance, read = false) {
     const command = parseCommand(words.text);
     const here = words.chat.id === this.visit?.id;
-    if (here && command?.do === "switch") this.repeats.switched();
+    if (here && (command?.do === "switch" || command?.do === "other")) this.repeats.switched();
     else this.repeats.movedOn();
     if (here && !this.held.all.length) this.heldNews.dealtWith();
     if (!command) this.toAgent(words, read);

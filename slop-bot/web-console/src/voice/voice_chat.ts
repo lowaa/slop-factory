@@ -17,10 +17,14 @@ interface ChatSettings {
 export interface ChatState {
   id: string;
   title: string;
+  // The title only stands in for a name.
+  unnamed: boolean;
   scope: ChatScope;
   settings: ChatSettings;
   // When something last came. Only good for telling whether it has changed.
   activity: string;
+  // When it was made.
+  created: string;
   archived: boolean;
   working: boolean;
   // The turn to name when queueing, steering or cancelling.
@@ -60,6 +64,8 @@ export type Prompt = { chat: string; requestId: string; text: string } & (
 export interface NewChat {
   requestId: string;
   title: string;
+  // As in ChatState.
+  unnamed?: boolean;
   scope: ChatScope;
   // The service's own choices without it.
   settings?: ChatSettings;
@@ -87,10 +93,13 @@ export type FollowEvent =
 export interface VoiceChat {
   list(query: ChatQuery, signal?: AbortSignal): Promise<{ chats: ChatState[]; next?: string }>;
   open(chat: string, signal?: AbortSignal): Promise<Snapshot>;
+  // The first messages it still has, in order.
+  beginning(chat: string): Promise<VoiceMessage[]>;
   // As with send: after an "unknown" outcome, the same again makes no second.
   create(chat: NewChat): Promise<ChatState>;
-  // The same again does no harm.
-  rename(chat: string, title: string): Promise<ChatState>;
+  // The same again does no harm. ifUnnamed: only a chat that nobody has named
+  // meanwhile, or it is refused as "changed".
+  rename(chat: string, title: string, options?: { ifUnnamed: boolean }): Promise<ChatState>;
   // Never retried here. After an "unknown" outcome, send the same prompt
   // again unchanged: it is accepted once however often it is sent.
   send(prompt: Prompt): Promise<{ message: string }>;

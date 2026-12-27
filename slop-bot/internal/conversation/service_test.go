@@ -184,7 +184,11 @@ func TestMigrateExistingHistory(t *testing.T) {
 	require.NoError(t, db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
 		_, err := tx.NewRaw(`INSERT INTO conversations(scope,target,title,settings,created_at,activity)
  VALUES('global','','saved','{"Harness":"fake","Mode":"developer"}',1,2);
- INSERT INTO messages(conversation_id,request_id,role,body,sent_at) VALUES(1,'a','user','before',2)`).Exec(ctx)
+ INSERT INTO messages(conversation_id,request_id,role,body,sent_at) VALUES(1,'a','user','before',2);
+ INSERT INTO conversations(scope,target,title,settings,created_at,activity) VALUES
+ ('global','','Voice chat, 27 December at 12:05 pm','{}',1,2), ('global','','Voice chat, December 27 at 9:05 AM','{}',1,2),
+ ('global','','Voice chat, about the 12 dogs','{}',1,2), ('global','','My voice chat, 12:05','{}',1,2),
+ ('ticket','7','Voice chat, 27 December at 12:05 pm','{}',1,2)`).Exec(ctx)
 		return err
 	}))
 	require.NoError(t, db.Close())
@@ -204,6 +208,12 @@ func TestMigrateExistingHistory(t *testing.T) {
 	assert.Len(t, rows[1].Artifacts, 1)
 	saved, err := s.Get(ctx, 1)
 	require.NoError(t, err)
+	assert.False(t, saved.Unnamed)
+	for id, unnamed := range map[int64]bool{2: true, 3: true, 4: false, 5: false, 6: false} {
+		c, err := s.Get(ctx, id)
+		require.NoError(t, err)
+		assert.Equal(t, unnamed, c.Unnamed, c.Title)
+	}
 	_, ok, err := s.BeginTurn(ctx, saved, &Send{Role: "user", RequestID: "c", Body: "after migration"})
 	require.NoError(t, err)
 	require.True(t, ok)
@@ -284,4 +294,26 @@ func TestCreationReceiptAndSnapshot(t *testing.T) {
 	assert.Zero(t, page.Older)
 	assert.True(t, page.Chat.Live)
 	assert.Equal(t, []Message{*m}, page.Messages)
+}
+
+func TestAStandInName(t *testing.T) {
+	t.Parallel()
+	f := setup(t)
+	ctx := t.Context()
+	c, err := f.Create(ctx, &New{Scope: Scope{Global, ""}, Title: "New chat", Unnamed: true, Settings: Settings{Harness: "scripted"}})
+	require.NoError(t, err)
+	assert.True(t, c.Unnamed)
+	require.NoError(t, f.Update(ctx, c.ID, &Change{Pinned: new(true)}))
+	assert.True(t, f.get(c.ID).Unnamed, "nobody has named it")
+	require.NoError(t, f.Update(ctx, c.ID, &Change{Title: new("Mars"), IfUnnamed: true}))
+	assert.False(t, f.get(c.ID).Unnamed)
+	require.ErrorIs(t, f.Update(ctx, c.ID, &Change{Title: new("Venus"), IfUnnamed: true}), ErrUnavailable)
+	assert.Equal(t, "Mars", f.get(c.ID).Title)
+	require.ErrorIs(t, f.Update(ctx, c.ID+1, &Change{Title: new("Venus"), IfUnnamed: true}), ErrMissing)
+
+	// The same words are a name once somebody chose them.
+	own := f.create(Scope{Global, ""}, "Scratch")
+	require.NoError(t, f.Update(ctx, own.ID, &Change{Title: new("New chat")}))
+	require.ErrorIs(t, f.Update(ctx, own.ID, &Change{Title: new("Venus"), IfUnnamed: true}), ErrUnavailable)
+	assert.Equal(t, "New chat", f.get(own.ID).Title)
 }

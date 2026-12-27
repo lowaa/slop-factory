@@ -3608,6 +3608,125 @@ func (x *SpokenDefaults) GetQuietHours() string {
 	return ""
 }
 
+type SuggestNamesRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// What was asked first, as it was said. Only its beginning is used.
+	Asked string `protobuf:"bytes,1,opt,name=asked,proto3" json:"asked,omitempty"`
+	// Names of other conversations that these mustn't be mistaken for: at most
+	// 20, of 40 characters.
+	Taken []string `protobuf:"bytes,2,rep,name=taken,proto3" json:"taken,omitempty"`
+	// As for Speak.
+	Consents      []string `protobuf:"bytes,3,rep,name=consents,proto3" json:"consents,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SuggestNamesRequest) Reset() {
+	*x = SuggestNamesRequest{}
+	mi := &file_slopvoice_v1_voice_proto_msgTypes[40]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SuggestNamesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SuggestNamesRequest) ProtoMessage() {}
+
+func (x *SuggestNamesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_slopvoice_v1_voice_proto_msgTypes[40]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SuggestNamesRequest.ProtoReflect.Descriptor instead.
+func (*SuggestNamesRequest) Descriptor() ([]byte, []int) {
+	return file_slopvoice_v1_voice_proto_rawDescGZIP(), []int{40}
+}
+
+func (x *SuggestNamesRequest) GetAsked() string {
+	if x != nil {
+		return x.Asked
+	}
+	return ""
+}
+
+func (x *SuggestNamesRequest) GetTaken() []string {
+	if x != nil {
+		return x.Taken
+	}
+	return nil
+}
+
+func (x *SuggestNamesRequest) GetConsents() []string {
+	if x != nil {
+		return x.Consents
+	}
+	return nil
+}
+
+type SuggestNamesResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The most obvious first, and at most 3. None if fallback is set.
+	Names []string `protobuf:"bytes,1,rep,name=names,proto3" json:"names,omitempty"`
+	// Why there are none, as in Component, or consent_needed. Blank when all is
+	// well.
+	Fallback      string `protobuf:"bytes,2,opt,name=fallback,proto3" json:"fallback,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SuggestNamesResponse) Reset() {
+	*x = SuggestNamesResponse{}
+	mi := &file_slopvoice_v1_voice_proto_msgTypes[41]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SuggestNamesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SuggestNamesResponse) ProtoMessage() {}
+
+func (x *SuggestNamesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_slopvoice_v1_voice_proto_msgTypes[41]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SuggestNamesResponse.ProtoReflect.Descriptor instead.
+func (*SuggestNamesResponse) Descriptor() ([]byte, []int) {
+	return file_slopvoice_v1_voice_proto_rawDescGZIP(), []int{41}
+}
+
+func (x *SuggestNamesResponse) GetNames() []string {
+	if x != nil {
+		return x.Names
+	}
+	return nil
+}
+
+func (x *SuggestNamesResponse) GetFallback() string {
+	if x != nil {
+		return x.Fallback
+	}
+	return ""
+}
+
 var File_slopvoice_v1_voice_proto protoreflect.FileDescriptor
 
 const file_slopvoice_v1_voice_proto_rawDesc = "" +
@@ -3813,7 +3932,14 @@ const file_slopvoice_v1_voice_proto_rawDesc = "" +
 	"\vsensitivity\x18\x03 \x01(\x0e2\x19.slopvoice.v1.SensitivityR\vsensitivity\x12\x12\n" +
 	"\x04rate\x18\x04 \x01(\x02R\x04rate\x12\x1f\n" +
 	"\vquiet_hours\x18\x05 \x01(\tR\n" +
-	"quietHours*<\n" +
+	"quietHours\"]\n" +
+	"\x13SuggestNamesRequest\x12\x14\n" +
+	"\x05asked\x18\x01 \x01(\tR\x05asked\x12\x14\n" +
+	"\x05taken\x18\x02 \x03(\tR\x05taken\x12\x1a\n" +
+	"\bconsents\x18\x03 \x03(\tR\bconsents\"H\n" +
+	"\x14SuggestNamesResponse\x12\x14\n" +
+	"\x05names\x18\x01 \x03(\tR\x05names\x12\x1a\n" +
+	"\bfallback\x18\x02 \x01(\tR\bfallback*<\n" +
 	"\bEncoding\x12\x18\n" +
 	"\x14ENCODING_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12ENCODING_PCM_S16LE\x10\x01*\\\n" +
@@ -3895,12 +4021,13 @@ const file_slopvoice_v1_voice_proto_rawDesc = "" +
 	"\x1ePROGRESS_FREQUENCY_UNSPECIFIED\x10\x00\x12 \n" +
 	"\x1cPROGRESS_FREQUENCY_IMPORTANT\x10\x01\x12\x1b\n" +
 	"\x17PROGRESS_FREQUENCY_SOME\x10\x02\x12\x1a\n" +
-	"\x16PROGRESS_FREQUENCY_ALL\x10\x032\x85\x02\n" +
+	"\x16PROGRESS_FREQUENCY_ALL\x10\x032\xdc\x02\n" +
 	"\fVoiceService\x12M\n" +
 	"\bConverse\x12\x1d.slopvoice.v1.ConverseRequest\x1a\x1e.slopvoice.v1.ConverseResponse(\x010\x01\x12U\n" +
 	"\fGetReadiness\x12!.slopvoice.v1.GetReadinessRequest\x1a\".slopvoice.v1.GetReadinessResponse\x12O\n" +
 	"\n" +
-	"GetChoices\x12\x1f.slopvoice.v1.GetChoicesRequest\x1a .slopvoice.v1.GetChoicesResponseBKZIgithub.com/lowaa/slop-factory/slop-voice/api/gen/slopvoice/v1;slopvoicev1b\x06proto3"
+	"GetChoices\x12\x1f.slopvoice.v1.GetChoicesRequest\x1a .slopvoice.v1.GetChoicesResponse\x12U\n" +
+	"\fSuggestNames\x12!.slopvoice.v1.SuggestNamesRequest\x1a\".slopvoice.v1.SuggestNamesResponseBKZIgithub.com/lowaa/slop-factory/slop-voice/api/gen/slopvoice/v1;slopvoicev1b\x06proto3"
 
 var (
 	file_slopvoice_v1_voice_proto_rawDescOnce sync.Once
@@ -3915,7 +4042,7 @@ func file_slopvoice_v1_voice_proto_rawDescGZIP() []byte {
 }
 
 var file_slopvoice_v1_voice_proto_enumTypes = make([]protoimpl.EnumInfo, 14)
-var file_slopvoice_v1_voice_proto_msgTypes = make([]protoimpl.MessageInfo, 41)
+var file_slopvoice_v1_voice_proto_msgTypes = make([]protoimpl.MessageInfo, 43)
 var file_slopvoice_v1_voice_proto_goTypes = []any{
 	(Encoding)(0),                // 0: slopvoice.v1.Encoding
 	(Mode)(0),                    // 1: slopvoice.v1.Mode
@@ -3971,7 +4098,9 @@ var file_slopvoice_v1_voice_proto_goTypes = []any{
 	(*Choice)(nil),               // 51: slopvoice.v1.Choice
 	(*Destination)(nil),          // 52: slopvoice.v1.Destination
 	(*SpokenDefaults)(nil),       // 53: slopvoice.v1.SpokenDefaults
-	nil,                          // 54: slopvoice.v1.Speak.PronunciationsEntry
+	(*SuggestNamesRequest)(nil),  // 54: slopvoice.v1.SuggestNamesRequest
+	(*SuggestNamesResponse)(nil), // 55: slopvoice.v1.SuggestNamesResponse
+	nil,                          // 56: slopvoice.v1.Speak.PronunciationsEntry
 }
 var file_slopvoice_v1_voice_proto_depIdxs = []int32{
 	17, // 0: slopvoice.v1.ConverseRequest.start:type_name -> slopvoice.v1.Start
@@ -4010,7 +4139,7 @@ var file_slopvoice_v1_voice_proto_depIdxs = []int32{
 	34, // 33: slopvoice.v1.Speak.approval:type_name -> slopvoice.v1.ApprovalSource
 	35, // 34: slopvoice.v1.Speak.announcement:type_name -> slopvoice.v1.AnnouncementSource
 	36, // 35: slopvoice.v1.Speak.options:type_name -> slopvoice.v1.SpeechOptions
-	54, // 36: slopvoice.v1.Speak.pronunciations:type_name -> slopvoice.v1.Speak.PronunciationsEntry
+	56, // 36: slopvoice.v1.Speak.pronunciations:type_name -> slopvoice.v1.Speak.PronunciationsEntry
 	5,  // 37: slopvoice.v1.SpeechOptions.preset:type_name -> slopvoice.v1.SpeechPreset
 	6,  // 38: slopvoice.v1.SpeechOptions.verbosity:type_name -> slopvoice.v1.SpeechVerbosity
 	7,  // 39: slopvoice.v1.SpeechOptions.tone:type_name -> slopvoice.v1.SpeechTone
@@ -4032,11 +4161,13 @@ var file_slopvoice_v1_voice_proto_depIdxs = []int32{
 	14, // 55: slopvoice.v1.VoiceService.Converse:input_type -> slopvoice.v1.ConverseRequest
 	46, // 56: slopvoice.v1.VoiceService.GetReadiness:input_type -> slopvoice.v1.GetReadinessRequest
 	49, // 57: slopvoice.v1.VoiceService.GetChoices:input_type -> slopvoice.v1.GetChoicesRequest
-	15, // 58: slopvoice.v1.VoiceService.Converse:output_type -> slopvoice.v1.ConverseResponse
-	47, // 59: slopvoice.v1.VoiceService.GetReadiness:output_type -> slopvoice.v1.GetReadinessResponse
-	50, // 60: slopvoice.v1.VoiceService.GetChoices:output_type -> slopvoice.v1.GetChoicesResponse
-	58, // [58:61] is the sub-list for method output_type
-	55, // [55:58] is the sub-list for method input_type
+	54, // 58: slopvoice.v1.VoiceService.SuggestNames:input_type -> slopvoice.v1.SuggestNamesRequest
+	15, // 59: slopvoice.v1.VoiceService.Converse:output_type -> slopvoice.v1.ConverseResponse
+	47, // 60: slopvoice.v1.VoiceService.GetReadiness:output_type -> slopvoice.v1.GetReadinessResponse
+	50, // 61: slopvoice.v1.VoiceService.GetChoices:output_type -> slopvoice.v1.GetChoicesResponse
+	55, // 62: slopvoice.v1.VoiceService.SuggestNames:output_type -> slopvoice.v1.SuggestNamesResponse
+	59, // [59:63] is the sub-list for method output_type
+	55, // [55:59] is the sub-list for method input_type
 	55, // [55:55] is the sub-list for extension type_name
 	55, // [55:55] is the sub-list for extension extendee
 	0,  // [0:55] is the sub-list for field type_name
@@ -4089,7 +4220,7 @@ func file_slopvoice_v1_voice_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_slopvoice_v1_voice_proto_rawDesc), len(file_slopvoice_v1_voice_proto_rawDesc)),
 			NumEnums:      14,
-			NumMessages:   41,
+			NumMessages:   43,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

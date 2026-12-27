@@ -104,6 +104,7 @@ async function creation(world: World) {
   assert.equal(await create(page, { ...wanted, title: "Another" }), "refused: conflict");
   assert.deepEqual(await list(page, { scope, search: title }), [made.id]);
   assert.deepEqual(await list(page, { scope: { kind: "global", target: "" }, search: title }), []);
+  assert.equal(made.unnamed, false);
   const nowhere = { requestId: randomUUID(), title: "Nowhere", scope: { kind: "ticket", target: "999" } };
   assert.equal(await create(page, nowhere), "refused: missing");
   assert.deepEqual(await list(page, { search: "Nowhere" }), []);
@@ -114,6 +115,25 @@ async function creation(world: World) {
   await idle(world, made.id);
   // A browser has six connections to a host, and each chat followed takes one.
   await leave(page, made.id);
+}
+
+async function naming(world: World) {
+  const { page } = world;
+  const made = await create(page, { requestId: randomUUID(), title: "New chat", unnamed: true, scope: { kind: "global", target: "" }, settings: { harness: "pi", model: "fixture/echo", effort: "", mode: "" } });
+  assert.ok(typeof made === "object");
+  assert.equal(made.unnamed, true);
+  assert.ok(Date.parse(made.created) > 0);
+  const { id } = made;
+  const beginning = () => page.evaluate(chat => window.voice.chat.beginning(chat), id);
+  assert.deepEqual(await beginning(), []);
+  await send(page, prompt(id, "the first thing"));
+  await idle(world, id);
+  assert.deepEqual((await beginning()).map(m => [m.role, m.text]), [["user", "the first thing"], ["assistant", "echo:the first thing:"]]);
+  const name = (title: string) => page.evaluate(([chat, to]) => window.voice.name(chat, to), [id, title] as const);
+  const named = await name("Named");
+  assert.ok(typeof named === "object");
+  assert.deepEqual([named.title, named.unnamed], ["Named", false]);
+  assert.equal(await name("Again"), "refused: changed");
 }
 
 async function idempotentSends(world: World) {
@@ -280,6 +300,7 @@ const cases = {
   "selects chats without their messages crossing": selection,
   "lists the chats last used first": latestFirst,
   "creates a chat once when its answer is lost": creation,
+  "names a chat after how it began, unless it has a name": naming,
   "accepts a prompt once when its receipt is lost": idempotentSends,
   "joins a prompt to a running turn, and to no other": joining,
   "recovers a stream dropped mid-turn": droppedMidTurn,

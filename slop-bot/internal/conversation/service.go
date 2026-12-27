@@ -106,7 +106,9 @@ type New struct {
 	RequestID, Fingerprint string
 	Scope                  Scope
 	Title                  string
-	Settings               Settings
+	// Unnamed is a Title that only stands in for a name.
+	Unnamed  bool
+	Settings Settings
 }
 
 type Conversation struct {
@@ -117,6 +119,7 @@ type Conversation struct {
 	Settings               Settings `bun:",type:json"`
 	NativeID               string
 	Pinned, Archived, Live bool
+	Unnamed                bool
 	CreatedAt, Activity    int64
 }
 
@@ -167,8 +170,8 @@ func (s *Service) Create(ctx context.Context, in *New) (*Conversation, error) {
 			return err
 		}
 		now := s.clock.Now().UnixNano()
-		err := tx.NewRaw(`INSERT INTO conversations(scope,target,title,settings,created_at,activity)
-            VALUES (?,?,?,?,?,?) RETURNING *`, in.Scope.Kind, in.Scope.Target, in.Title, settings, now, now).Scan(ctx, &row)
+		err := tx.NewRaw(`INSERT INTO conversations(scope,target,title,unnamed,settings,created_at,activity)
+            VALUES (?,?,?,?,?,?,?) RETURNING *`, in.Scope.Kind, in.Scope.Target, in.Title, in.Unnamed, settings, now, now).Scan(ctx, &row)
 		if err != nil || in.RequestID == "" {
 			return err
 		}
@@ -200,10 +203,29 @@ func get(ctx context.Context, q sqlitex.Q, id int64) (*Conversation, error) {
 // Change only touches supplied fields so independent edits from different
 // tabs cannot undo each other. A non-nil empty NativeID forgets resume state.
 type Change struct {
-	Title                  *string
+	Title *string
+	// IfUnnamed has a conversation with a name of its own left as it is, with
+	// ErrUnavailable.
+	IfUnnamed              bool
 	Pinned, Archived, Live *bool
 	NativeID               *string
 	Settings               *Settings
+}
+
+// allows reports whether a conversation can have a change as it is now.
+func allows(ctx context.Context, tx *sqlitex.Tx, id int64, c *Change) error {
+	needsIdle := c.Settings != nil || c.Archived != nil
+	if !needsIdle && !c.IfUnnamed {
+		return nil
+	}
+	row, err := get(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if (needsIdle && row.Live) || (c.IfUnnamed && !row.Unnamed) {
+		return ErrUnavailable
+	}
+	return nil
 }
 
 func (s *Service) Update(ctx context.Context, id int64, c *Change) error {
@@ -220,23 +242,16 @@ func (s *Service) Update(ctx context.Context, id int64, c *Change) error {
 	}
 	return s.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
 		tx.AfterCommit(s.Changes.Notify)
-		if settings != nil || c.Archived != nil {
-			var live bool
-			_, err := sqlitex.ScanOne(ctx, tx.NewRaw("SELECT live FROM conversations WHERE id=?", id), &live)
-			if err != nil {
-				return err
-			}
-			if live {
-				return ErrUnavailable
-			}
+		if err := allows(ctx, tx, id, c); err != nil {
+			return err
 		}
 		found, err := sqlitex.ScanOne(ctx, tx.NewRaw(`UPDATE conversations SET
-            title=coalesce(?,title), pinned=coalesce(?,pinned), archived=coalesce(?,archived),
+            title=coalesce(?,title), unnamed=unnamed AND ? IS NULL, pinned=coalesce(?,pinned), archived=coalesce(?,archived),
             live=coalesce(?,live), settings=coalesce(?,settings),
             native_id=coalesce(?,CASE WHEN json_extract(settings,'$.Harness')<>json_extract(?,'$.Harness')
                 OR json_extract(settings,'$.Directory')<>json_extract(?,'$.Directory')
                 THEN '' ELSE native_id END)
-            WHERE id=? RETURNING id`, c.Title, c.Pinned, c.Archived, c.Live, settings, c.NativeID, settings, settings, id), &id)
+            WHERE id=? RETURNING id`, c.Title, c.Title, c.Pinned, c.Archived, c.Live, settings, c.NativeID, settings, settings, id), &id)
 		if err == nil && !found {
 			return ErrMissing
 		}

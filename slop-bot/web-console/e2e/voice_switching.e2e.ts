@@ -131,11 +131,11 @@ async function byTouch(desk: Desk) {
   const before = (await all(desk)).length;
   await change(desk).tap();
   await page.getByRole("button", { name: "New conversation" }).tap();
-  await tab.announces("New conversation: Voice chat, ");
+  await tab.announces("New conversation: New chat.");
   const now = await all(desk);
   assert.equal(now.length, before + 1);
   const made = now.find(({ id }) => id === selected(desk))!;
-  assert.match(made.title, /^Voice chat, /);
+  assert.equal(made.title, "New chat");
   // Like the one it was made from, so it answers.
   const { chat } = await desk.call("GetChat", { id: made.id });
   assert.equal(chat.settings.model, "fixture/echo");

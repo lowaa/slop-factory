@@ -20,6 +20,11 @@ describe("commands", () => {
     ["Open the chat for repository slop-factory", { do: "switch", to: { kind: "repository", name: "slop-factory" } }],
     ["New chat.", { do: "create" }],
     ["OK, start a new conversation, please.", { do: "create" }],
+    ["Start the new chat", { do: "create" }],
+    ["Open a new chat", { do: "create" }],
+    ["Open the new chat.", { do: "create", unlessNew: true }],
+    ["The new chat", { do: "create", unlessNew: true }],
+    ["Switch to the new chat", { do: "switch", to: name("new") }],
     ["New chat for ticket 239", { do: "create", for: ticket("239") }],
     ["Create a chat for ticket 239", { do: "create", for: ticket("239") }],
     ["New chat in the slop factory repo", { do: "create", for: { kind: "repository", name: "slop factory" } }],
@@ -32,6 +37,12 @@ describe("commands", () => {
     ["What conversation am I in?", { do: "which" }],
     ["Switch chat", { do: "list" }],
     ["Show me my recent chats", { do: "list" }],
+    ["Switch to another chat.", { do: "other", name: "another" }],
+    ["Go to a different chat, please", { do: "other", name: "different" }],
+    ["Take me to some other chat", { do: "other", name: "some other" }],
+    ["Can you switch to the other conversation?", { do: "other", name: "other" }],
+    ["Open one of my other chats.", { do: "other" }],
+    ["Switch to the other planets chat", { do: "switch", to: name("other planets") }],
   ])("%s", (text, want) => { expect(parseCommand(text)).toEqual(want); });
 
   it.each([

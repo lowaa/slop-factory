@@ -33,6 +33,7 @@ import {
   type Doubt,
   type Mode,
   type OpenReason,
+  type Opening,
   type PlaybackEndReason,
   type Readiness,
   type Sensitivity,
@@ -291,6 +292,16 @@ export class ConnectVoiceTransport implements VoiceTransport {
     try {
       const { choices, defaults } = await this.#client.getChoices({}, { signal, timeoutMs: 10_000 });
       return { choices: choices.map(choiceFromWire), defaults: defaultsFromWire(defaults) };
+    } catch (err) {
+      signal?.throwIfAborted();
+      throw streamError(err);
+    }
+  }
+
+  async suggestNames(opening: Opening, signal?: AbortSignal): Promise<string[]> {
+    try {
+      // Longer than the server gives its model.
+      return (await this.#client.suggestNames(opening, { signal, timeoutMs: 15_000 })).names;
     } catch (err) {
       signal?.throwIfAborted();
       throw streamError(err);

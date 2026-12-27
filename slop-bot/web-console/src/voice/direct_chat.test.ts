@@ -167,18 +167,19 @@ it("tells a cancelled turn from one that isn't running and from no answer", asyn
 it("names the turn each prompt starts, and keeps states and pages in plain values", async () => {
   const user = { role: "user", requestId: "r" };
   const client = direct({
-    getChat: () => ({ chat, cursor: 12n, messages: [
+    getChat: () => ({ chat: { ...chat, unnamed: true, createdAt: "2026-01-01T09:00:00Z" }, cursor: 12n, messages: [
       message(9n, { ...user, action: PromptAction.SEND, turnId: 0n }), message(10n),
       message(11n, { ...user, action: PromptAction.STEER }), message(12n, { ...user, action: PromptAction.QUEUE }),
       message(13n, { ...user, action: PromptAction.JOIN }),
     ] }),
-    listChats: ({ pageToken, search }) => ({ chats: [chat], nextPageToken: pageToken ? "" : search + "-2" }),
+    listChats: ({ pageToken, search }) => ({ chats: [{ ...chat, unnamed: true, createdAt: "2026-01-01T09:00:00Z" }], nextPageToken: pageToken ? "" : search + "-2" }),
   });
   const { messages, chat: state } = await client.open("7");
   expect(messages.map(({ turn, requestId }) => [turn, requestId])).toEqual([["9", "r"], ["9", undefined], ["9", "r"], ["12", "r"], ["9", "r"]]);
   expect(state).toEqual({
     id: "7", title: "Seven", scope: { kind: "global", target: "" }, archived: false, working: true, turn: "9",
     canSteer: false, queued: ["12"], resumable: false, workspaceUnavailable: false,
+    unnamed: true, created: "2026-01-01T09:00:00Z",
     activity: "2026-01-01T12:00:00Z", settings: { harness: "pi", model: "m", effort: "high", mode: "management" },
   });
   expect(await client.list({ search: "x" })).toEqual({ chats: [state], next: "x-2" });
@@ -200,6 +201,21 @@ it("renames a chat, and nothing else of it", async () => {
   const failing = (code: Code) => direct({ updateChat() { throw new ConnectError("no", code); } }).rename("7", "Mars");
   await expect(failing(Code.NotFound)).rejects.toMatchObject({ reason: "missing" });
   await expect(failing(Code.Unavailable)).rejects.toMatchObject({ outcome: "unknown" });
+  await direct({ updateChat }).rename("7", "Venus", { ifUnnamed: true });
+  expect(updateChat.mock.calls.map(([request]: unknown[]) => (request as { ifUnnamed: boolean }).ifUnnamed)).toEqual([false, true]);
+});
+
+it("reads how a chat began, and no more of it", async () => {
+  let following: AbortSignal | undefined;
+  const followChat = vi.fn(async function* (_: unknown, { signal }: { signal: AbortSignal }) {
+    following = signal;
+    yield { chat, messages: [message(1n, { role: "user" }), message(2n)], cursor: 2n };
+    yield { chat, messages: [message(3n)], cursor: 3n };
+  });
+  expect((await direct({ followChat }).beginning("7")).map(({ id }) => id)).toEqual(["1", "2"]);
+  expect(followChat).toHaveBeenCalledWith(expect.objectContaining({ id: 7n, after: 0n }), expect.anything());
+  expect(following?.aborted).toBe(true);
+  await expect(direct({ followChat() { throw new ConnectError("no", Code.NotFound); } }).beginning("7")).rejects.toMatchObject({ reason: "missing" });
 });
 
 it("creates a chat, and says whether one may have been made", async () => {
