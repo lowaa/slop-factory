@@ -57,14 +57,16 @@ type aside struct {
 // over has the pipeline hear pcm while text is read aloud.
 func (a *aside) over(t *testing.T, r *real, pcm []int16, text string) *follower {
 	t.Helper()
-	return r.listenOver(t, slices.Concat(make([]int16, second/2), pcm, make([]int16, 4*second)), voiceapi.Bar(pb.Sensitivity_SENSITIVITY_NORMAL), func(said *provider.Transcription, o *listening.Overheard) *listening.Verdict {
+	start := time.Unix(1, 0)
+	silences, replies := &doubt.Orders{}, []doubt.Reply{{Text: content.NewText(text), Began: start.Add(time.Second / 2)}}
+	return r.listenOver(t, slices.Concat(make([]int16, second/2), pcm, make([]int16, 4*second)), voiceapi.Bar(pb.Sensitivity_SENSITIVITY_NORMAL), func(said *provider.Transcription, o *listening.Overheard, at time.Duration) *listening.Verdict {
 		a.heard++
-		why, sure := doubt.NotSilence(said, []content.Text{content.NewText(text)}, &doubt.Over{Level: o.Level, Clean: o.Clean, Still: o.Still})
-		if why == "" {
+		j := silences.Judge(said, replies, &doubt.Over{Level: o.Level, Clean: o.Clean, Still: o.Still, Lone: o.Lone}, start.Add(at))
+		if j.Not == "" {
 			a.orders++
 			a.words = append(a.words, said.Text.Reveal())
 		}
-		return &listening.Verdict{Not: why, Sure: sure}
+		return &listening.Verdict{Not: j.Not, Sure: j.Sure, Maybe: j.Loud && j.Not != ""}
 	})
 }
 
