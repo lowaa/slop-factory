@@ -88,6 +88,23 @@ func (m *Messages) ClosePermissionAsk(ctx context.Context, id int64, note string
 	return closed, err
 }
 
+// AnswerPermissionAsk closes permission ask id with the user's answer to it,
+// as note says. The harness that took the answer says too that the request is
+// over, and may be heard first: an ask closed already keeps its time, and has
+// this note in place of the one it was closed with.
+func (m *Messages) AnswerPermissionAsk(ctx context.Context, id int64, note string) error {
+	return m.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		_, err := tx.NewUpdate().Table("asks").
+			Set("closed_at = COALESCE(closed_at, ?)", ms.Encode(m.clock.Now())).Set("closed_note = ?", note).
+			Where("message_id = ?", id).Where("permission IS NOT NULL").
+			Exec(ctx)
+		if err != nil {
+			return fmt.Errorf("state: recording the answer to permission ask %d: %w", id, err)
+		}
+		return nil
+	})
+}
+
 // ClosePermissionAsksOf closes every permission ask agent has open, as
 // note says, but those for the requests keep: its session went, and their
 // requests with it, or (keep) a session taken back has only those still

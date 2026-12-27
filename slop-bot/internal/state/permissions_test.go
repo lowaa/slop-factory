@@ -91,6 +91,38 @@ func TestAPermissionAskClosesOnce(t *testing.T) {
 	assert.False(t, closed, "a question isn't closed this way")
 }
 
+// The harness says that a request it was given an answer to is over, and may
+// be heard before the answer is recorded.
+func TestTheUsersAnswerToAPermissionAskIsWhatItClosedWith(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	f.askers(t, "a1")
+	question, err := f.Messages.Ask(ctx, &state.NewAsk{From: "a1", Question: "which?"})
+	require.NoError(t, err)
+	for request, closedFirst := range map[string]bool{"req-1": false, "req-2": true} {
+		ask, err := f.Messages.Ask(ctx, &state.NewAsk{From: "a1", Question: "may it run?", Permission: permission(request)})
+		require.NoError(t, err)
+		at := f.clock.Now()
+		if closedFirst {
+			_, err = f.Messages.ClosePermissionAsk(ctx, ask.ID, "answered")
+			require.NoError(t, err)
+			f.clock.Advance(time.Minute)
+		}
+		require.NoError(t, f.Messages.AnswerPermissionAsk(ctx, ask.ID, "denied by the user: use make clean"))
+		got, err := f.Messages.GetAsk(ctx, ask.ID)
+		require.NoError(t, err)
+		assert.Equal(t, "denied by the user: use make clean", got.ClosedNote, request)
+		require.NotNil(t, got.ClosedAt, request)
+		assert.Equal(t, at, *got.ClosedAt, request)
+	}
+
+	require.NoError(t, f.Messages.AnswerPermissionAsk(ctx, question.ID, "x"))
+	got, err := f.Messages.GetAsk(ctx, question.ID)
+	require.NoError(t, err)
+	assert.Nil(t, got.ClosedAt, "a question isn't answered this way")
+}
+
 func TestClosingAnAgentsPermissionAsks(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

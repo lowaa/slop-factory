@@ -80,8 +80,11 @@ type harnessHooks struct {
 	// send runs before each Send; an error fails it, nothing sent.
 	send func(ctx context.Context, agent ident.AgentID, msg *harness.Message) error
 	// sent runs after each Send the harness took, before Send returns.
-	sent    func(agent ident.AgentID)
-	noSteer bool
+	sent func(agent ident.AgentID)
+	// answered runs after each answer to a permission request the harness
+	// took, before AnswerPermission returns.
+	answered func(agent ident.AgentID)
+	noSteer  bool
 	// stop runs before each Stop.
 	stop func(agent ident.AgentID)
 	// attached makes a Stop without force refuse, as a TUI driver's does
@@ -158,6 +161,18 @@ func (h *harnessHooks) onSent(agent ident.AgentID) {
 	h.mu.Unlock()
 	if sent != nil {
 		sent(agent)
+	}
+}
+
+func (h *harnessHooks) onAnswered(agent ident.AgentID) {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	answered := h.answered
+	h.mu.Unlock()
+	if answered != nil {
+		answered(agent)
 	}
 }
 
@@ -260,7 +275,11 @@ func (c *hookedConversation) AnswerPermission(ctx context.Context, a *harness.Pe
 	if !ok {
 		return harness.ErrNoRequest
 	}
-	return p.AnswerPermission(ctx, a)
+	if err := p.AnswerPermission(ctx, a); err != nil {
+		return err
+	}
+	c.hooks.onAnswered(c.agent)
+	return nil
 }
 
 func (c *hookedConversation) PendingPermissions() []string {
