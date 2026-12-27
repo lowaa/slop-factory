@@ -24,6 +24,8 @@ export interface Words {
   late?: boolean;
   // The page's word on what it did with the user's words.
   aside?: boolean;
+  // It tells of what is held, so whoever says "cancel" to it means that.
+  news?: boolean;
   // It only fills the silence while the agent works, and gives way to anything.
   filler?: boolean;
 }
@@ -52,7 +54,7 @@ export function inWholes(parts: readonly Utterance[]): Utterance[] {
   for (const part of parts) {
     const command = parseCommand(part.text);
     const order = part === parts.at(-1) ? orderIn(part) : undefined;
-    if ((command && !(command.do === "switch" && command.loose)) || (order && !order.loose)) whole.push([part], []);
+    if ((command && !(command.do === "switch" && command.loose)) || (order && !order.loose && !order.ends)) whole.push([part], []);
     else whole.at(-1)!.push(part);
   }
   return whole.filter(some => some.length).map(joined);

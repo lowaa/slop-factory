@@ -23,6 +23,10 @@
 - speaking: none
 - reading: none
 
+## says “Never mind”
+
+- sends to 7 (start): “Never mind.”
+
 ## says “Start talking”
 
 - stops what is said
@@ -37,6 +41,10 @@
 ## says “Dismiss all”
 
 - sends to 7 (start): “Dismiss all.”
+
+## says “Delete that”
+
+- sends to 7 (start): “Delete that.”
 
 ## says “Send that”
 

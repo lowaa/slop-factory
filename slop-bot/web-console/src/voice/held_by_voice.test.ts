@@ -95,7 +95,7 @@ describe("what is said of the words that are held", () => {
     expect(held()).toEqual([]);
   });
 
-  it.each(["Dismiss that idea and try again.", "Dismiss", "Delete that.", "Don't dismiss that.", "Send that to Ana."])("goes to the agent if it is anything more or less: %s", async words => {
+  it.each(["Dismiss that idea and try again.", "Delete that file.", "Don't dismiss that.", "Send that to Ana."])("goes to the agent if it is anything more or less: %s", async words => {
     await holds("One.");
     await orders(words);
     expect(sent()).toEqual([words]);

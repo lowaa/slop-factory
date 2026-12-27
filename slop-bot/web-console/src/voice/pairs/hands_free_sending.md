@@ -2,8 +2,10 @@
 
 ## says “Yes”
 ## says “No”
+## says “Never mind”
 ## says “Dismiss that”
 ## says “Dismiss all”
+## says “Delete that”
 ## says “Send that”
 ## says “Send it”
 ## says “The second one”

@@ -2,7 +2,7 @@ import type { Aloud } from "../echo";
 import type { ChatName } from "../outbox";
 import type { SpokenRequest } from "../spoken_request";
 import { isForAnswer, mayStop } from "./listening";
-import type { DeskMoves, DeskRegion, Effect, Event } from "./desk_chart";
+import type { Context, DeskMoves, DeskRegion, Effect, Event, Of } from "./desk_chart";
 import { newestHeld } from "./held_region";
 import { openId } from "./question_region";
 import { ignored } from "./statechart";
@@ -39,7 +39,13 @@ export interface Said extends Facing {
   // Hands-free, the newest that was held back, and what the page was saying.
   held?: number;
   page?: Aloud[];
+  // Hands-free, whether "cancel" was for something else than what is held.
+  ends?: Ends;
 }
+
+// Ends is whether there was anything else to end. maybe: the agent's turn had only
+// just begun or ended.
+type Ends = "something" | "maybe" | "nothing";
 
 // What ends a hands-free conversation. left: the page is gone. microphone: it was refused or taken
 // away. deaf: Slop Voice can't tell when someone speaks. closed: the chat
@@ -94,6 +100,16 @@ const away = (...more: Effect[]): Moves<"AWAY"> => [{ act: (_, event) => ({ keep
 
 const wipe: Effect = { do: "wipe", unheard: true };
 
+// endsWhat is what "cancel" would be for as the user begins to speak. In this order:
+// what is read or said, the agent's work, what they asked that it doesn't have or
+// answer yet, its question, and what the page looks for or waits to hear the rest of.
+function endsWhat({ asked, playing, command, sought }: Context, { facing, page, owed }: Of<"SPEECH_BEGAN">): Ends {
+  const speaks = [...page, ...playing.map(({ words }) => words)].some(({ news }) => !news);
+  const isUnfinished = !!asked && (asked.saying > 0 || asked.parts.length > 0 || !!asked.rest);
+  if (speaks || !!facing.turn || owed || !!command || !!sought || isUnfinished) return "something";
+  return facing.recent ? "maybe" : "nothing";
+}
+
 const began: Moves<"SPEECH_BEGAN"> = [
   {
     // It is nothing more of what the user asked, and so no part of it.
@@ -106,8 +122,9 @@ const began: Moves<"SPEECH_BEGAN"> = [
   },
   {
     to: "hearing",
-    act: (context, { utterance, facing, page, repeats, request }) => {
-      const said = { ...facing, repeats, request, held: newestHeld(context), page };
+    act: (context, event) => {
+      const { utterance, facing, page, repeats, request } = event;
+      const said = { ...facing, repeats, request, held: newestHeld(context), page, ends: endsWhat(context, event) };
       return { keep: { begun: { utterance, said } }, do: [wipe, { do: "go_on", request }] };
     },
   },

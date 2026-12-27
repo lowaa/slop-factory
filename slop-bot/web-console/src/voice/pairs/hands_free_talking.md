@@ -21,6 +21,11 @@
 - hands-free: on
 - notice: The agent wasn’t working on anything, so nothing was cancelled.
 
+## says “Never mind”
+
+- sends to 7 (start): “Never mind.”
+- hands-free: on
+
 ## says “Start talking”
 
 - hands-free: on
@@ -34,6 +39,11 @@
 ## says “Dismiss all”
 
 - sends to 7 (start): “Dismiss all.”
+- hands-free: on
+
+## says “Delete that”
+
+- sends to 7 (start): “Delete that.”
 - hands-free: on
 
 ## says “Send that”

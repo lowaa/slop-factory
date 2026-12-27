@@ -19,6 +19,10 @@
 - microphone: off
 - to cancel: just_began
 
+## says “Never mind”
+
+- sends to 7 (join): “Never mind.”
+
 ## says “Start talking”
 
 - held: “Start talking.”
@@ -30,6 +34,10 @@
 ## says “Dismiss all”
 
 - sends to 7 (join): “Dismiss all.”
+
+## says “Delete that”
+
+- sends to 7 (join): “Delete that.”
 
 ## says “Send that”
 

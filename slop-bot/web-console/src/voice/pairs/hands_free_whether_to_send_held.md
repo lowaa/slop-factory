@@ -12,8 +12,10 @@
 ## says “No”
 ## says “Stop”
 ## says “Cancel”
+## says “Never mind”
 ## says “Dismiss that”
 ## says “Dismiss all”
+## says “Delete that”
 ## taps no
 
 - says: “Cleared.”

@@ -19,6 +19,10 @@
 - notice: The agent wasn’t working on anything, so nothing was cancelled.
 - 1 s later, notice: The agent wasn’t working on anything, so nothing was cancelled. “Switch to” sounded unfinished, so nothing was done. Say all of it again.
 
+## says “Never mind”
+
+- 1 s later, sends to 7 (start): “Switch to Never mind.”
+
 ## says “Start talking”
 
 - held: “Start talking.”
@@ -31,6 +35,10 @@
 ## says “Dismiss all”
 
 - 1 s later, sends to 7 (start): “Switch to Dismiss all.”
+
+## says “Delete that”
+
+- 1 s later, sends to 7 (start): “Switch to Delete that.”
 
 ## says “Send that”
 

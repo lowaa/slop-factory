@@ -21,6 +21,11 @@
 - ends what is heard
 - notice: The agent wasn’t working on anything, so nothing was cancelled.
 
+## says “Never mind”
+
+- sends to 7 (start): “Never mind.”
+- ends what is heard
+
 ## says “Start talking”
 
 - sends to 7 (start): “Start talking.”
@@ -34,6 +39,11 @@
 ## says “Dismiss all”
 
 - sends to 7 (start): “Dismiss all.”
+- ends what is heard
+
+## says “Delete that”
+
+- sends to 7 (start): “Delete that.”
 - ends what is heard
 
 ## says “Send that”

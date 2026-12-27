@@ -91,8 +91,9 @@ export type Event =
   // list: it is the list of chats that it shows.
   | { type: "AWAY"; away: boolean; list: boolean }
   // Hands-free, Slop Voice hears someone. request: what it is part of, unless it
-  // is for a question. uninterrupted: as in Beside.
-  | { type: "SPEECH_BEGAN"; utterance: number; facing: Facing & Pick<Said, "recent">; request: SpokenRequest; repeats: boolean; page: Aloud[]; uninterrupted: boolean }
+  // is for a question. uninterrupted: as in Beside. owed: the agent has yet to get or
+  // answer what the user said, or waits for them to answer it.
+  | { type: "SPEECH_BEGAN"; utterance: number; facing: Facing & Pick<Said, "recent">; request: SpokenRequest; repeats: boolean; page: Aloud[]; uninterrupted: boolean; owed: boolean }
   | { type: "SPEECH_ENDED"; utterance: number }
   // The microphone was turned off, or failed, in the middle of it.
   | { type: "CUT_SHORT" }
@@ -132,8 +133,9 @@ export type Event =
   | { type: "PICK"; key: number; chat: string }
   // Words that nobody may have meant for the agent are to be kept on screen.
   | { type: "HOLD"; words: Utterance; why: HeldFor; turn?: string; level?: number }
-  // What the user says of what was held as they began to speak.
-  | { type: "ABOUT_HELD"; words: Utterance }
+  // What the user says of what was held as they began to speak. unsure: they may have
+  // meant something else.
+  | { type: "ABOUT_HELD"; words: Utterance; unsure: boolean }
   | { type: "SEND_HELD"; key: number }
   // all: those before it, too. aloud: the user said so, and hears what came of it.
   | { type: "DISMISS_HELD"; key: number; all: boolean; aloud: boolean }
@@ -267,7 +269,7 @@ export type Effect =
   | { do: "hold"; words: Utterance; why: HeldFor; turn?: string; level?: number }
   // The same, unless they are what a chat is called.
   | { do: "name_or_hold"; words: Utterance; turn?: string }
-  | { do: "obey_about_held"; words: Utterance }
+  | { do: "obey_about_held"; words: Utterance; unsure: boolean }
   | { do: "cancel_spoken"; said: Pick<Said, "chat" | "turn" | "recent">; doubtful: boolean }
   // Says more of a reply.
   | { do: "read_more"; message: string }
