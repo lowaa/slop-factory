@@ -223,8 +223,7 @@ describe("those left without a name", () => {
     b.desk.readAloud("2");
     await b.settle();
     expect([answers, title("8")]).toEqual([1, "New chat"]);
-    const { playbackId } = b.stream.sent.findLast(m => m.kind === "speak")!;
-    await b.stream.receive({ kind: "playback_ended", playbackId, reason: "finished", failure: "" });
+    await b.finishes();
     await b.settle();
     expect([answers, title("8")]).toEqual([2, "Mars"]);
   });

@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { StreamError } from "@slop-factory/voice";
 import { idle, reply, VoiceBench } from "../test/voice";
 import { TURN_EVENT, type TurnTiming } from "./turn_times";
 import { VoiceChatError } from "./voice_chat";
@@ -143,7 +142,7 @@ describe("a reply that isn't heard", () => {
     ["as it is quiet hours", () => { b.desk.personalise({ quietHours: "00:00-23:59" }); answer(); }],
     ["as it can't be said", async () => {
       answer();
-      await b.stream.receive({ kind: "playback_ended", playbackId: "playback-1", reason: "failed", failure: "timeout" });
+      await b.finishes("playback-1", "failed", "timeout");
     }],
     ["as the user stopped it", () => { answer(); b.desk.stopSpeaking(); }],
     ["as the user talked, and then stopped it all", async () => { await b.hold(); answer(); b.desk.stopSpeaking(); }],
@@ -167,7 +166,7 @@ describe("a reply that isn't heard", () => {
     await b.enter();
     await ask("Fix it.");
     answer();
-    await b.stream.receive(new StreamError("lost", ""));
+    await b.loses();
     expect(told.map(t => t.outcome)).toEqual(["not_spoken"]);
     expect(b.reported).toEqual([]);
     await b.settle();

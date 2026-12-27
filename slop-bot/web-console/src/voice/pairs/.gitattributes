@@ -1,0 +1,2 @@
+# npx vitest run src/voice/desk_pairs.test.ts -u, in slop-bot/web-console
+* linguist-generated=true

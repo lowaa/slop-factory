@@ -50,7 +50,7 @@ describe("a request with a pause in it", () => {
     await b.ends();
     await b.goesOn();
     await b.written("Fix the bug.");
-    await b.stream.receive({ kind: "input_failed", utterance: 2, reason: "failed" });
+    await b.isntWrittenDown();
     await b.settle();
     expect(sent()).toEqual([["start", "Fix the bug.", undefined]]);
   });
@@ -61,7 +61,7 @@ describe("a request with a pause in it", () => {
     await b.goesOn();
     await b.written("Fix the bug.");
     await b.ends();
-    await b.stream.receive({ kind: "input_failed", utterance: 2, reason: "failed" });
+    await b.isntWrittenDown();
     await b.settle();
     expect(sent()).toEqual([["start", "Fix the bug.", undefined]]);
   });
@@ -413,6 +413,49 @@ it("isn't taken back once it may have arrived", async () => {
   await b.settle();
   expect(outbox.question?.why).toBe("unknown");
   expect(outbox.takeBack(request).map(({ text }) => text)).toEqual(["And test it."]);
+});
+
+it("leaves alone what may have arrived when the user goes on, and takes the rest of it along", async () => {
+  let fail!: (reason: Error) => void;
+  b.chat.answers = [() => new Promise((_, reject) => { fail = reject; })];
+  await b.utters("Fix the bug.");
+  await b.utters("And test it.");
+  await b.starts();
+  fail(new VoiceChatError("unknown", "unreachable"));
+  await b.settle();
+  await b.ends();
+  await b.written("Then tell me.");
+  const { key, text, why } = b.state.question!;
+  expect([why, text]).toEqual(["unknown", "Fix the bug."]);
+  b.desk.answer(key, text);
+  await b.settle();
+  expect(b.chat.sent.map(prompt => prompt.text)).toEqual(["Fix the bug.", "Fix the bug.", "And test it. Then tell me."]);
+  expect(b.chat.sent[1].requestId).toBe(b.chat.sent[0].requestId);
+});
+
+// Today's behaviour, which #480 is to put right.
+it("sends twice what waits behind a question if the user goes on", async () => {
+  await b.starts();
+  await b.ends();
+  await b.goesOn();
+  await b.written("Merge ticket 234.", merge);
+  await b.ends();
+  await b.goesOn();
+  await b.written("Which chat is this?");
+  await b.ends();
+  await b.written("And test it.");
+  expect(b.state.question?.text).toBe("Merge ticket 234.");
+  expect(b.chat.sent).toEqual([]);
+  await b.starts();
+  await b.settle();
+  expect(sent()).toEqual([["start", "And test it.", undefined]]);
+  await b.ends();
+  await b.written("Then tell me.");
+  const { key, text } = b.state.question!;
+  expect(text).toBe("Merge ticket 234. And test it. Then tell me.");
+  b.desk.answer(key, text);
+  await b.settle();
+  expect(b.chat.sent.map(prompt => prompt.text)).toEqual(["And test it.", text]);
 });
 
 it("keeps to the chat in which it was begun", async () => {

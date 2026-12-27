@@ -1,13 +1,13 @@
 import type { Doubt } from "@slop-factory/voice";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { idle, reply, said, VoiceBench } from "../test/voice";
+import { heardOut, pass as goBy } from "../test/voice_clock";
 import { heldOrder } from "./held_orders";
 
 const brief = (words: string): Doubt[] => [{ words, reason: "brief" }];
 const madeUp = (words: string): Doubt[] => [{ words, reason: "made_up" }];
 const merge: Doubt[] = [{ words: "234", reason: "critical" }];
 
-const LAG_MS = 40;
 const MINUTE = 60_000;
 
 let b: VoiceBench;
@@ -15,13 +15,7 @@ const sent = () => b.chat.sent.map(({ text }) => text);
 const held = () => b.state.held.map(({ text }) => text);
 const unsent = () => b.state.unsent.map(({ text }) => text);
 
-// Slop Voice says every few seconds that it is still there.
-async function pass(ms: number) {
-  for (let left = ms; left > 0; left -= 5000) {
-    await vi.advanceTimersByTimeAsync(Math.min(left, 5000)); // oxlint-disable-line no-await-in-loop -- time goes by
-    await b.stream.receive({ kind: "heartbeat" }); // oxlint-disable-line no-await-in-loop -- time goes by
-  }
-}
+const pass = (ms: number) => goBy(b, ms);
 
 // Something that is held back, and enough of a pause after it.
 async function holds(...all: string[]) {
@@ -34,15 +28,9 @@ async function orders(words: string, doubts: Doubt[] = [], levelDb?: number) {
   await pass(1000);
 }
 
-async function heardOut() {
-  b.sounds();
-  await b.endsQuestion();
-  await pass(LAG_MS);
-}
-
 // The page's last words are over, and so is their echo.
 async function silence() {
-  if (b.state.speaking) await heardOut();
+  if (b.state.speaking) await heardOut(b);
   await pass(1000);
 }
 
@@ -141,6 +129,17 @@ describe("what is said of the words that are held", () => {
     expect(held()).toEqual([]);
   });
 
+  it("waits for the page to be done with something else that came up meanwhile", async () => {
+    await holds("One.");
+    await b.utters("Send that.");
+    b.chat.creations = [() => new Promise(() => { /* it is slow */ })];
+    b.desk.createChat();
+    await pass(1000);
+    expect(b.state).toMatchObject({ command: undefined, notice: "Something else is still open. Say it again after that." });
+    expect(held()).toEqual(["One."]);
+    expect(sent()).toEqual([]);
+  });
+
   it("isn't heeded from someone further away", async () => {
     await b.utters("Run the tests.", [], -26);
     await holds("One.");
@@ -182,7 +181,7 @@ describe("“Send that”", () => {
     await orders("Send that.");
     expect(b.announced).toEqual(["You said: Two. Send it?"]);
     expect(sent()).toEqual([]);
-    await heardOut();
+    await heardOut(b);
     await pass(1000);
     await b.utters(yes);
     expect(sent()).toEqual(["Two."]);
@@ -193,7 +192,7 @@ describe("“Send that”", () => {
   it.each(["No.", "Dismiss that.", "Cancel."])("puts it away at %s", async no => {
     await holds("One.", "Two.");
     await orders("Send that.");
-    await heardOut();
+    await heardOut(b);
     await b.utters(no);
     expect(sent()).toEqual([]);
     expect(held()).toEqual(["One."]);
@@ -203,7 +202,7 @@ describe("“Send that”", () => {
   it("puts all away at “dismiss all”", async () => {
     await holds("One.", "Two.");
     await orders("Send that.");
-    await heardOut();
+    await heardOut(b);
     await b.utters("Dismiss all.");
     expect(held()).toEqual([]);
     expect(b.state.command).toBeUndefined();
@@ -212,7 +211,7 @@ describe("“Send that”", () => {
   it("takes no echo of the question's end for a yes", async () => {
     await holds("One.");
     await orders("Send that.");
-    await heardOut();
+    await heardOut(b);
     await b.utters("Send it.");
     expect(sent()).toEqual([]);
     expect(b.state.command?.ask.kind).toBe("held");
@@ -225,7 +224,7 @@ describe("“Send that”", () => {
   it("takes no yes that may have been misheard", async () => {
     await holds("One.");
     await orders("Send that.");
-    await heardOut();
+    await heardOut(b);
     await b.utters("Yes.", [{ words: "Yes", reason: "unclear" }]);
     expect(sent()).toEqual([]);
     expect(b.announced.at(-1)).toBe("I didn’t catch that. Send it?");
@@ -243,7 +242,7 @@ describe("“Send that”", () => {
   it("carries out what was held if it is a command", async () => {
     await holds("Open the other chat.");
     await orders("Send that.");
-    await heardOut();
+    await heardOut(b);
     await b.utters("Yes.");
     expect(b.shown).toEqual(["8"]);
     expect(sent()).toEqual([]);
@@ -276,7 +275,7 @@ describe("with a question open", () => {
   beforeEach(async () => {
     await holds("One.", "Two.");
     await b.utters("Merge ticket 234.", merge);
-    await heardOut();
+    await heardOut(b);
   });
 
   it.each(["Dismiss that.", "Dismiss all.", "Send that."])("neither answers it nor clears anything: %s", async words => {
@@ -298,7 +297,7 @@ describe("with a question open", () => {
     await b.utters(words);
     expect(held()).toEqual(left);
     expect(b.state.question?.text).toBe("Merge ticket 234.");
-    await heardOut();
+    await heardOut(b);
     await b.utters("Yes.");
     expect(sent()).toEqual(["Merge ticket 234."]);
   });
@@ -356,6 +355,14 @@ describe("the page's own voice", () => {
     expect(held()).toEqual(["One."]);
     for (const words of ["Cleared.", "All 3 cleared.", "One message wasn’t sent.", "That one had already gone."]) expect(heldOrder(words)).toBeUndefined();
   });
+
+  it.each(["Cleared.", "All 3 cleared.", "One message wasn’t sent.", "That one had already gone."])("obeys nothing that the page itself says: %s", async words => {
+    await holds("One.", "Two.");
+    await pass(2000);
+    await orders(words);
+    expect(b.state.held.slice(0, 2).map(({ text }) => text)).toEqual(["One.", "Two."]);
+    expect(b.state.command).toBeUndefined();
+  });
 });
 
 describe("what is left there", () => {
@@ -393,7 +400,7 @@ describe("what is left there", () => {
   it("stays while one is asked about", async () => {
     await holds("One.", "Two.");
     await orders("Send that.");
-    await heardOut();
+    await heardOut(b);
     await pass(10 * MINUTE);
     expect(held()).toEqual(["One.", "Two."]);
     await b.utters("No.");
@@ -513,7 +520,7 @@ describe("“One message wasn't sent”", () => {
     expect(b.spoken).toEqual(["Done."]);
     await pass(30_000);
     expect(told()).toEqual([]);
-    await b.stream.receive({ kind: "playback_ended", playbackId, reason: "finished", failure: "" });
+    await b.finishes(playbackId);
     await pass(3000);
     expect(told()).toHaveLength(1);
   });
