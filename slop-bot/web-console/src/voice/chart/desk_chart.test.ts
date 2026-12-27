@@ -5,8 +5,9 @@ import { explore, pathTo, stuck, type Step } from "../../test/explore";
 import type { Ask } from "../command_question";
 import type { Question } from "../outbox";
 import { parseAnswer } from "../phrases";
+import { SpokenRequest, type Words } from "../spoken_request";
 import type { ChatState, Snapshot as Opened } from "../voice_chat";
-import { deskChart, type Context, type DeskSnapshot, type Effect, type Event, type Timer } from "./desk_chart";
+import { deskChart, shownOf, type Context, type DeskSnapshot, type Effect, type Event, type Timer } from "./desk_chart";
 import { openId } from "./question_region";
 
 // Everything that can happen, in every state that can be reached, and what must
@@ -26,6 +27,8 @@ interface World {
   aloud?: { id: string; left: number };
   // The daemon was asked to end a turn, and hasn't answered.
   ending?: boolean;
+  // What the player has.
+  player: number[];
 }
 
 type Regions = typeof deskChart.regions;
@@ -49,6 +52,21 @@ const asks: Ask[] = [
 const answers = [["yes", false], ["yes", true], ["no", false], ["48", false], ["the first one", false], ["send it as a message", false], ["dismiss all", false], ["banana", false]] as const;
 const words = { text: "Is that right?", source: "announcement" } as const;
 const long = { ...words, text: "Plant the garden. ".repeat(15) };
+
+const request = new SpokenRequest(chat);
+const reply: Words = { text: "It is planted.", source: "reply", message: "20", turn: "10", request };
+const toSay: Words[] = [
+  { text: "I dig.", source: "progress", turn: "10", request }, { text: "I water.", source: "progress" }, reply, { ...reply, request: undefined, wanted: true },
+  { ...words, request, question: "another" },
+];
+const MINUTE = 60_000;
+type Say = Extract<Event, { type: "SAY" }>;
+const say = (one: Words, how: Partial<Say> = {}): Say => ({ type: "SAY", words: one, quiet: false, button: false, progress: "some", at: 0, ...how });
+
+const endings = [
+  { reason: "finished", failure: "", declined: false }, { reason: "interrupted", failure: "", declined: false }, { reason: "failed", failure: "", declined: false },
+  { reason: "failed", failure: "consent_needed", declined: true }, { reason: "failed", failure: "consent_needed", declined: false },
+];
 
 // Each kind of event, in the variants that make a difference. A new kind has to
 // be put here for this to compile.
@@ -80,7 +98,8 @@ const variants: { [T in Kind]: (context: Context, world: World) => Extract<Event
   PICK: ({ keys }) => [keys, keys - 1].map(key => ({ type: "PICK", key, chat: "1" })),
   HELD_GONE: () => [3, 4].map(held => ({ type: "HELD_GONE", held })),
   HUSH: () => [{ type: "HUSH" }],
-  TURNED: () => [],
+  // Else it follows from what the page does.
+  TURNED: () => [{ type: "TURNED" }],
   ASKING: (_, world) => [
     ...questions.map(question => ({ type: "ASKING" as const, question, anew: false })), { type: "ASKING", question: world.question, anew: true },
   ],
@@ -96,6 +115,21 @@ const variants: { [T in Kind]: (context: Context, world: World) => Extract<Event
   CANCEL: () => [{ type: "CANCEL", turn: running, waiting: 2 }],
   KEEP_TURN: () => [{ type: "KEEP_TURN" }],
   CANCEL_OVER: (_, { ending }) => ending ? (["cancelled", "over", "unknown"] as const).map(outcome => ({ type: "CANCEL_OVER", chat, outcome, waiting: 2 })) : [],
+  // There are two things to say at most. When it is matters to progress alone.
+  SAY: ({ unsaid }, { player }) => player.length + unsaid.length > 1 ? [] : [
+    ...toSay.flatMap(one => [say(one), say(one, { quiet: true }), say(one, { button: true })]),
+    ...toSay.filter(({ source }) => source === "progress").flatMap(one => [say(one, { at: MINUTE }), say(one, { progress: "important" }), say(one, { progress: "all" })]),
+  ],
+  RELEASED: () => [{ type: "RELEASED", progress: "some", at: 0 }],
+  PREPARED: ({ playing }) => playing.filter(({ words: { source }, prepared }) => source === "progress" && !prepared)
+    .flatMap(({ key }) => (["none", "milestone", "warning"] as const).map(is => ({ type: "PREPARED" as const, key, class: is, at: 0 }))),
+  PLAYED: (_, { player }) => [0, ...player].flatMap(key => endings.map(ending => Object.assign({ type: "PLAYED" as const, key, at: 0 }, ending))),
+  STOP_SPEAKING: () => [{ type: "STOP_SPEAKING" }],
+  QUIET: () => [{ type: "QUIET" }],
+  OVERTAKEN: () => [{ type: "OVERTAKEN" }],
+  TAKEN_BACK: () => [request, new SpokenRequest(chat)].map(one => ({ type: "TAKEN_BACK", request: one })),
+  LEFT: () => [{ type: "LEFT", message: "20", turn: "10" }, { type: "LEFT", message: "20", notice: "It’s on screen." }],
+  HUNG_UP: () => [],
 };
 
 const kinds = Object.keys(variants) as Kind[];
@@ -117,6 +151,8 @@ function begin(before: World, event: Event): World {
   if (event.type === "WORDED" && event.silent) world.aloud = undefined;
   if (event.type === "NOT_SAID") world.aloud = world.aloud?.id === event.id ? undefined : world.aloud;
   if (event.type === "HEARD_OUT") world.aloud = heardOut(world.aloud, event.id);
+  if (event.type === "PLAYED") world.player = world.player.filter(key => key !== event.key);
+  if (event.type === "HUNG_UP") world.player = [];
   return world;
 }
 
@@ -144,6 +180,12 @@ function carryOut(world: World, effect: Effect): World {
     // The page is silent before it says anything of another chat, too.
     case "stop_speaking":
     case "turn_to": return { ...world, aloud: undefined };
+    case "say":
+      if (world.call === "none") throw new Error("something is said without a call");
+      return { ...world, player: [...world.player, effect.key] };
+    case "stop":
+      if (!world.player.includes(effect.key)) throw new Error("what the player hasn't got is stopped");
+      return world;
     case "discard_words":
     case "answer_words":
     // It is asked about anew, as something else.
@@ -153,15 +195,21 @@ function carryOut(world: World, effect: Effect): World {
 }
 
 // follows is what the desk has happen as it carries that out.
-function follows(effect: Effect, { question }: World): Event | undefined {
+function follows(effect: Effect, { question }: World): Event[] {
   switch (effect.do) {
-    case "turn_to": return { type: "TURNED" };
-    case "read_again": return { type: "WORDED", id: effect.id, words: effect.words, silent: false, again: true };
+    case "turn_to": return [{ type: "STOP_SPEAKING" }, { type: "TURNED" }];
+    case "stop_speaking": return [{ type: "STOP_SPEAKING" }];
+    case "hang_up": return [{ type: "HUNG_UP" }];
+    case "mourn_call": return [{ type: "RELEASED", progress: "some", at: 0 }, { type: "HUNG_UP" }];
+    // The player says so at once.
+    case "stop": return [{ type: "PLAYED", key: effect.key, reason: "stopped", failure: "", declined: false, at: 0 }];
+    case "say_anew": return [say(effect.words)];
+    case "read_again": return [{ type: "WORDED", id: effect.id, words: effect.words, silent: false, again: true }];
     case "look":
     case "discard_words":
     case "answer_words":
-    case "correct_words": return { type: "ASKING", question, anew: false };
-    default: return undefined;
+    case "correct_words": return [{ type: "ASKING", question, anew: false }];
+    default: return [];
   }
 }
 
@@ -172,10 +220,18 @@ function known({ command }: Context, id: string | undefined) {
   return id?.startsWith("command") ? undefined : id;
 }
 
+const told = ({ source, wanted, late, request: of }: Words) => [source, wanted, late, !!of];
+
+// spoken tells apart what is said, waits or was: which it is by its number doesn't
+// matter, nor what was said last.
+function spoken({ playing, unsaid, told: heard, unspoken, milestoneAt }: Context, player: number[]) {
+  return [playing.map(one => [told(one.words), one.milestone, one.prepared]), unsaid.map(told), heard, unspoken, milestoneAt === 0, player.length];
+}
+
 // but: what is left out all the same.
 const exploreAll = (types: Kind[], but: (event: Event) => boolean = () => false) => explore<Regions, Context, Event, Effect, World>({
   chart: deskChart,
-  world: { call: "none", timers: [], following: false },
+  world: { call: "none", timers: [], following: false, player: [] },
   // A timer that doesn't run can't go off, and what was asked for is answered once.
   events: ({ context }, world) => types.flatMap((type): Event[] => variants[type](context, world)).filter(event => {
     const timer = due[event.type];
@@ -187,12 +243,13 @@ const exploreAll = (types: Kind[], but: (event: Event) => boolean = () => false)
   // Nor does it which chat it is.
   key: ({ at, context }, world) => {
     const { attempt, visit, following, recovered, command, question, asked: put, unclear, reading } = context;
-    const { asked, wording, aloud, question: _question, ...rest } = world;
+    const { asked, wording, aloud, question: _question, player, ...rest } = world;
     return {
       at, visit: visit && (types.includes("ASKING") || visit), following, recovered, rest, due: asked === attempt, late: asked !== undefined && asked !== attempt,
       command: command && [command.ask.kind, command.aloud], question,
       put: known(context, put), unclear: known(context, unclear), wording: wording !== undefined && wording === put, aloud: aloud?.id === reading?.id,
       doubtful: !!context.doubtfulCancel, reading: [known(context, reading?.id), at.question === "being_read" && reading?.left],
+      speech: spoken(context, player),
     };
   },
 });
@@ -200,17 +257,20 @@ const exploreAll = (types: Kind[], but: (event: Event) => boolean = () => false)
 // What goes on side by side multiplies, so each part has all of its own events
 // happen, and of the others' those that it depends on. A question depends on the
 // chat by whether one is open, and on a command by whether that is asked about
-// aloud, and is a choice. A command depends on no question, and ending a turn on
-// nothing but the chat.
+// aloud, and is a choice. A command depends on no question, ending a turn on
+// nothing but the chat, and what is said on nothing but the call.
 const ofCommands: Kind[] = ["RUN", "MAKE_CHAT", "GO_TO", "FOUND", "YES", "NO", "AS_MESSAGE", "PICK", "HELD_GONE"];
 const ofQuestions: Kind[] = ["ASKING", "WORDED", "NOT_SAID", "HEARD_OUT", "FADED", "TALKED_OVER"];
 const ofTurns: Kind[] = ["CANCEL_SAID", "CANCEL", "KEEP_TURN", "CANCEL_OVER"];
+const ofSpeech: Kind[] = ["SAY", "RELEASED", "PREPARED", "PLAYED", "STOP_SPEAKING", "QUIET", "OVERTAKEN", "TAKEN_BACK", "LEFT", "HUNG_UP", "TURNED"];
 const ofBoth: Kind[] = ["ASK", "HUSH", "ANSWER"];
-const reach = exploreAll(kinds.filter(kind => ![...ofCommands, ...ofQuestions, ...ofTurns, ...ofBoth].includes(kind)));
+const reach = exploreAll(kinds.filter(kind => ![...ofCommands, ...ofQuestions, ...ofTurns, ...ofSpeech, ...ofBoth].includes(kind)));
 const commands = exploreAll([...ofCommands, ...ofBoth, "SELECT", "CHAT_OPENED"]);
 const asking = exploreAll([...ofQuestions, ...ofBoth, "NO", "SELECT", "LEAVE", "CHAT_OPENED"], event => event.type === "ASK" && event.ask.kind !== "which");
 const turns = exploreAll([...ofTurns, "SELECT", "LEAVE", "CHAT_OPENED"]);
-const all = [reach, commands, asking, turns];
+const speech = exploreAll([...ofSpeech, "HANDS_FREE_ON", "LINK_OPENED", "LINK_LOST"], event =>
+  (event.type === "LINK_OPENED" && event.reason === "recovery") || (event.type === "LINK_LOST" && event.failed));
+const all = [reach, commands, asking, turns, speech];
 
 const isJoined = ({ at }: DeskSnapshot) => ["joining", "live", "shaky", "cut_off", "gone"].includes(at.chat);
 const story = (place: Stepped["from"]) => pathTo(place).map(event => JSON.stringify(event));
@@ -228,6 +288,12 @@ function whenever(which: (effect: Effect) => boolean, rule: (step: Stepped) => b
   const broken = those.find(step => !rule(step));
   expect(broken && [...story(broken.from), JSON.stringify(broken.event)]).toBeUndefined();
 }
+
+const isMilestone = (effect: Effect) => effect.do === "say" && effect.words.source === "progress" && !effect.noMilestone;
+
+// How many words answer a turn, and how many of those are being said, or wait.
+const count = (some: readonly Words[]) => some.filter(({ turn }) => turn).length;
+const inHand = ({ context: { playing, unsaid } }: DeskSnapshot) => count([...playing.map(one => one.words), ...unsaid]);
 
 describe("in every state that can be reached", () => {
   it("has every move come up", () => {
@@ -326,6 +392,70 @@ describe("in every state that can be reached", () => {
 
   it("asks nothing about a turn once the user has gone elsewhere", () => {
     whenever(effect => effect.do === "turn_to", ({ after }) => !after.context.doubtfulCancel, turns.steps);
+  });
+
+  it("is saying something just when something is heard, or sure to be", () => {
+    always(snapshot => (snapshot.at.speech === "saying") === shownOf(snapshot).speaking, speech);
+    always(({ at, context }) => (at.speech === "silent") === !context.playing.length, speech);
+    always(({ context }, { player }) => context.playing.map(({ key }) => key).join() === player.join(), speech);
+    always(({ at, context }) => at.link === "connected" || !context.playing.length, speech);
+  });
+
+  it("says nothing while the user holds the button, nor what nobody asked for in quiet hours", () => {
+    whenever(effect => effect.do === "say", ({ event }) => event.type !== "SAY" || (!event.button && (!event.quiet || !!event.words.wanted)), speech.steps);
+  });
+
+  it("says at once what was asked for, quiet hours or not", () => {
+    const those = speech.steps.filter(({ event, from }) => event.type === "SAY" && event.words.wanted && !event.button && from.snapshot.at.link === "connected");
+    expect(those.length).toBeGreaterThan(0);
+    for (const { effects } of those) expect(effects.map(effect => effect.do)).toContain("say");
+  });
+
+  it("never has two milestones on their way, nor two within a minute unless all are wanted", () => {
+    always(({ context }) => context.playing.filter(({ milestone }) => milestone).length < 2, speech);
+    whenever(isMilestone, ({ event, from: { snapshot: { context } } }) =>
+      (event.type === "SAY" || event.type === "RELEASED") && (event.progress === "all" || event.at - context.milestoneAt >= MINUTE), speech.steps);
+  });
+
+  // How often it is given is how often it is said, waits, was held back or is over.
+  it("loses no reply without its turn being told", () => {
+    const broken = speech.steps.find(({ from, event, after, effects }) => {
+      const given = event.type === "SAY" ? count([event.words]) : event.type === "LEFT" && event.turn ? 1 : 0;
+      const over = effects.filter(({ do: what }) => what === "turn_silent").length;
+      const elsewhere = count(effects.flatMap(effect => effect.do === "hold_back" ? [effect.words] : []));
+      const anew = count(effects.flatMap(effect => effect.do === "say_anew" ? [effect.words] : []));
+      return inHand(from.snapshot) + given + anew !== inHand(after) + over + elsewhere;
+    });
+    expect(broken && [...story(broken.from), JSON.stringify(broken.event)]).toBeUndefined();
+  });
+
+  it("has a reply either read aloud or marked as unread, and says so as it marks one", () => {
+    whenever(effect => effect.do === "say" && effect.words.source === "reply", ({ after }) => after.context.told.includes("20"), speech.steps);
+    const unheard = speech.steps.filter(({ event, from }) => event.type === "SAY" && event.words.source === "reply" && !event.quiet && !event.button && from.snapshot.at.link !== "connected");
+    expect(unheard.length).toBeGreaterThan(0);
+    for (const { after, effects } of unheard) {
+      expect(after.context.unspoken).toEqual(["20"]);
+      expect(effects.map(effect => effect.do)).toContain("notice");
+    }
+  });
+
+  it("stops all that is said at a word, and says nothing that waited", () => {
+    const those = speech.steps.filter(({ event }) => event.type === "STOP_SPEAKING");
+    expect(those.length).toBeGreaterThan(0);
+    for (const { from, after, effects } of those) {
+      expect(effects.flatMap(effect => effect.do === "stop" ? [effect.key] : [])).toEqual(from.snapshot.context.playing.map(({ key }) => key));
+      expect([...after.context.playing, ...after.context.unsaid]).toEqual([]);
+    }
+  });
+
+  it("listens anew as it starts and ends being heard", () => {
+    const those = speech.steps.filter(({ from, after }) => after.at.link === "connected" && shownOf(from.snapshot).speaking !== shownOf(after).speaking);
+    expect(those.length).toBeGreaterThan(0);
+    for (const { effects } of those) expect(effects).toContainEqual({ do: "tune" });
+  });
+
+  it("has a way on to silence", () => {
+    expect(stuck(speech.places, speech.steps, ({ snapshot: { at } }) => at.speech === "silent" && at.link === "connected").map(story)).toEqual([]);
   });
 
   it("has a way on to where no turn is asked about", () => {

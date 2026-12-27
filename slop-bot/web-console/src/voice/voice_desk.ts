@@ -1,6 +1,6 @@
 import {
   Backoff, keepScreenOn, lostTone, microphoneHelp, microphoneProblem, onReturn, Redialer, StreamError, Talk, UsualLevel, VoiceSession,
-  type Doubt, type Listening, type Mode, type ReadinessWatch, type Sensitivity, type SessionEvents, type SpeechClass,
+  type Doubt, type Listening, type Mode, type ReadinessWatch, type Sensitivity, type SessionEvents,
 } from "@slop-factory/voice";
 import { deskChart, shownOf, type Effect, type Event, type Reason, type Shown, type Timer, type Visit } from "./chart/desk_chart";
 import { openId } from "./chart/question_region";
@@ -62,27 +62,19 @@ interface Call {
   readonly said: Map<number, Said>;
   // The one the user is in the middle of, hands-free.
   hearing?: Said & { utterance: number };
-  readonly playing: Map<string, Playing>;
+  // What the player has, by its own name for it, as the chart knows it.
+  readonly playbacks: Map<string, number>;
   // What the session was last told, which begins with none of it.
   sensitivity: Sensitivity;
   listening: string;
   readonly usual: UsualLevel;
 }
 
-interface Playing {
-  words: Words;
-  // Whether it may turn out to be a milestone.
-  milestone: boolean;
-  // Known just before it is heard.
-  prepared?: SpeechClass;
-}
-
 // Whether a hands-free microphone is on and heard, on and ignored, or off.
 type Listens = "yes" | "paused" | "no";
 
 const nothing: Omit<DeskState, keyof Shown> = { messages: [], held: [], unsent: [],
-  unspoken: [], unsure: false, talk: "off", personal: impersonal, told: [],
-  transcribing: false, sending: false, named: 0, speaking: false, reading: false };
+  unsure: false, talk: "off", personal: impersonal, transcribing: false, sending: false, named: 0 };
 
 const untold = JSON.stringify({ profile: "", names: [], consents: [] } satisfies Listening);
 
@@ -93,13 +85,6 @@ const inputFailures: Record<string, string> = {
   no_such_profile: "That wasn’t sent, as Slop Voice no longer offers the transcription service you chose.",
 };
 
-const outputFailures: Record<string, string> = {
-  consent_needed: "The reply wasn’t read aloud, as you haven’t allowed a service that it needs. It’s on screen.",
-  no_such_profile: "The reply wasn’t read aloud, as Slop Voice no longer offers the speaking service you chose. It’s on screen.",
-};
-
-// With "some" progress, there is a milestone at most this often.
-const MILESTONE_EVERY_MS = 60_000;
 // A message that nothing follows for this long isn't the reply.
 const SETTLED_MS = 3000;
 
@@ -134,7 +119,6 @@ const alreadyGone = "That one had already gone.";
 
 const unrecorded = "Nothing was recorded. Hold until it says Listening, then talk.";
 
-const unread = "Couldn’t read the reply aloud. It’s on screen.";
 const full = "Slop Voice is in use as much as it allows. This page keeps trying.";
 
 // Hands-free, what may not have been the user doesn't answer a question.
@@ -181,8 +165,6 @@ export class VoiceDesk implements Desk {
   private readonly replies = new Replies();
   private readonly times = new TurnTimes(report => this.call?.session.reportTurn(report) ?? false);
   private settling?: ReturnType<typeof setTimeout>;
-  // When a milestone was last said, by performance.now().
-  private milestoneAt = -Infinity;
   private readonly talk: Talk;
   private readonly redialer: Redialer;
   private readonly unconfirmed: Unconfirmed;
@@ -207,8 +189,6 @@ export class VoiceDesk implements Desk {
   private ending?: Promise<void>;
   // When the turn that is running last changed, by performance.now().
   private turnChanged = -Infinity;
-  // What came to be read aloud while the user was talking.
-  private unsaid: Words[] = [];
   private talking?: Said;
   // What the user is asking hands-free, or asked and heard nothing back on.
   private request?: SpokenRequest;
@@ -220,8 +200,6 @@ export class VoiceDesk implements Desk {
   private readonly repeats = new Repeats();
   // The page shows something else than the chat, such as the list of them.
   private away = false;
-  // What the page said last, and when that ended, by performance.now().
-  private lastAloud?: Aloud & { at: number };
 
   constructor(parts: DeskParts) {
     this.parts = parts;
@@ -269,7 +247,7 @@ export class VoiceDesk implements Desk {
       suggest: (opening, signal) => parts.transport.suggestNames({ ...opening, consents: parts.settings.consents() }, signal),
       idle: () => {
         const { hands, talk, transcribing, sending } = this.state.snapshot();
-        return !(hands ? hands.hearing : talk !== "off") && !this.call?.playing.size && !transcribing && !sending;
+        return !(hands ? hands.hearing : talk !== "off") && !this.chart.context.playing.length && !transcribing && !sending;
       },
       named: chat => {
         this.retitle(chat);
@@ -327,18 +305,11 @@ export class VoiceDesk implements Desk {
     const { state } = this.personal;
     const { quiet } = this.state.snapshot().personal;
     this.update({ personal: state, readiness: this.personal.ready() });
-    if (state.quiet && !quiet) this.quieten();
+    if (state.quiet && !quiet) this.happens({ type: "QUIET" });
     if (this.call) this.tell(this.call);
     this.tune();
     this.redialer.check();
     if (this.entered) this.offerText();
-  }
-
-  // quieten is for when quiet hours begin in the middle of something.
-  private quieten() {
-    this.dropUnsaid(({ wanted }) => !wanted);
-    const { session, playing } = this.call ?? {};
-    for (const [id, { words }] of playing ?? []) if (!words.wanted) session!.stopPlayback(id);
   }
 
   // tell passes on only what has changed, as this is asked every minute.
@@ -397,8 +368,7 @@ export class VoiceDesk implements Desk {
     this.stopSpeaking();
     this.request = undefined;
     this.held.clear();
-    this.milestoneAt = -Infinity;
-    this.state.set({ ...rest, chat: undefined, messages: [], held: [], unsent: this.held.unsent, told: [], unspoken: [], unsure: false,
+    this.state.set({ ...rest, chat: undefined, messages: [], held: [], unsent: this.held.unsent, unsure: false,
       draft: this.draftOf(id) ?? (draft === undefined ? undefined : "") });
     this.personal.select(id);
     this.happens({ type: "TURNED" });
@@ -575,7 +545,7 @@ export class VoiceDesk implements Desk {
     const { openId: id } = this;
     return !!reading?.stoppable && this.awaitsEnd && reading.id === id
       && this.state.snapshot().personal.settings.sensitivity !== "off"
-      && [...this.call?.playing.values() ?? []].every(({ words }) => words.question === id);
+      && this.chart.context.playing.every(({ words }) => words.question === id);
   }
 
   private startHearing(call: Call, utterance: number) {
@@ -596,21 +566,13 @@ export class VoiceDesk implements Desk {
     const repeats = this.repeats.possible(this.state.snapshot().messages, this.outbox.sending);
     call.hearing = { ...said, repeats, request: this.request, held: this.held.newest, page: this.aloud(), utterance };
     this.update({ hands: { ...this.state.snapshot().hands!, hearing: true }, notice: undefined, announcement: undefined });
-    this.goOn(call, call.hearing, this.request);
+    this.goOn(call.hearing, this.request);
   }
 
   // goOn holds back what the page was about to send or say, as the user has
   // more to say of the same.
-  private goOn(call: Call, hearing: object, request: SpokenRequest) {
-    for (const [id, { words }] of call.playing) {
-      if (words.request !== request) continue;
-      call.playing.delete(id);
-      call.session.stopPlayback(id);
-      if (words.source === "announcement") continue; // it is asked anew of the whole
-      request.hold(words);
-      this.update({ told: this.state.snapshot().told.filter(message => message !== words.message) });
-    }
-    this.speaking();
+  private goOn(hearing: object, request: SpokenRequest) {
+    this.happens({ type: "TAKEN_BACK", request });
     // First, as taking anything back has the page look at what is left.
     request.goesOn(hearing, []);
     request.goesOn(hearing, this.outbox.takeBack(request));
@@ -665,14 +627,9 @@ export class VoiceDesk implements Desk {
 
   // aloud is what the microphone may be hearing of the page itself.
   private aloud(): Aloud[] {
-    const { lastAloud } = this;
+    const { lastAloud, playing } = this.chart.context;
     const late = lastAloud && performance.now() - lastAloud.at < ECHOES_FOR_MS ? [lastAloud] : [];
-    return [...late, ...[...this.call?.playing.values() ?? []].map(({ words }) => words)];
-  }
-
-  private fellSilent(words?: Words) {
-    if (words) this.lastAloud = { ...words, at: performance.now() };
-    this.times.silent(words?.turn);
+    return [...late, ...playing.map(({ words }) => words)];
   }
 
   // isOwnVoice reports whether an utterance is the page's own words, heard
@@ -818,9 +775,7 @@ export class VoiceDesk implements Desk {
 
   // leaveOnScreen marks a reply that nobody will hear, and makes no more of it.
   private leaveOnScreen({ message, turn }: Words) {
-    this.times.silent(turn);
-    const { unspoken } = this.state.snapshot();
-    if (message && !unspoken.includes(message)) this.update({ unspoken: [...unspoken, message] });
+    this.happens({ type: "LEFT", message, turn });
   }
 
   private delivered({ chat, message, submitted, request, joins }: Delivery) {
@@ -909,7 +864,7 @@ export class VoiceDesk implements Desk {
     if (utterance === undefined) this.update({ notice: unrecorded });
     else this.call?.said.set(utterance, this.talking!);
     this.transcribing();
-    this.sayUnsaid();
+    this.released();
   }
 
   discard() {
@@ -919,20 +874,15 @@ export class VoiceDesk implements Desk {
     this.talk.discard();
     // The browser's question about the microphone ends the first hold.
     this.update({ notice: state === "opening" ? unrecorded : "Discarded. Nothing was sent." });
-    this.sayUnsaid();
+    this.released();
   }
 
-  // dropUnsaid leaves what came while the user was talking to be read.
-  private dropUnsaid(drop: (words: Words) => boolean = () => true) {
-    for (const words of this.unsaid) if (drop(words)) this.times.silent(words.turn);
-    this.unsaid = this.unsaid.filter(words => !drop(words));
+  private released() {
+    this.happens({ type: "RELEASED", ...this.speaks() });
   }
 
   stopSpeaking() {
-    this.dropUnsaid();
-    this.dropHeld();
-    const { session, playing } = this.call ?? {};
-    for (const id of playing?.keys() ?? []) session!.stopPlayback(id);
+    this.happens({ type: "STOP_SPEAKING" });
   }
 
   type(draft: string) {
@@ -1054,6 +1004,15 @@ export class VoiceDesk implements Desk {
       case "read_question": return this.read(effect.id, effect.words, effect.parts);
       case "cancel_turn": this.ending = this.endTurn(effect.turn, effect.waiting); return undefined;
       case "stop_speaking": return this.stopSpeaking();
+      case "say": return this.say(effect);
+      case "stop": return this.stop(effect.key);
+      case "say_anew": return void this.speak(effect.words);
+      case "hold_back": return effect.words.request!.hold(effect.words);
+      case "drop_held_back": return this.dropHeld();
+      case "turn_silent": return this.times.silent(effect.turn);
+      case "answered_aloud": return this.answeredAloud(effect.words);
+      case "heard_out": return this.happens({ type: "HEARD_OUT", id: effect.id, sounds: this.call!.speaker.lagMs > 0 });
+      case "look_again": return this.lookAgain();
       case "tune": return this.tune();
       case "discard_words": return this.outbox.discard(effect.key);
       case "answer_words": return this.outbox.answer(effect.key, effect.text);
@@ -1221,7 +1180,7 @@ export class VoiceDesk implements Desk {
 
   private hear(chat: ChatState, messages: VoiceMessage[]) {
     const { progress, over } = this.replies.take(chat, messages, this.state.snapshot().following === "live");
-    if (over.length) this.overtake();
+    if (over.length) this.happens({ type: "OVERTAKEN" });
     for (const { text, turn } of progress) this.speak({ text, source: "progress", late: over.length > 0, request: this.requestOf(turn) });
     for (const { reply: { id, text, turn: ended }, missed, outdone, joined } of over) {
       // The last words that it answers are what the user waited from.
@@ -1232,33 +1191,15 @@ export class VoiceDesk implements Desk {
       if (outdone) this.leaveOnScreen(words);
       else if (!missed) this.speak(words);
       else this.times.silent(turn);
-      if (missed && !this.state.snapshot().personal.quiet) this.leaveUnspoken(id, "A reply came while this page was disconnected, so it wasn’t read aloud. It’s on screen.");
+      if (missed && !this.state.snapshot().personal.quiet) {
+        this.happens({ type: "LEFT", message: id, notice: "A reply came while this page was disconnected, so it wasn’t read aloud. It’s on screen." });
+      }
     }
     if (!messages.length && !over.length) return;
     clearTimeout(this.settling);
     this.settling = setTimeout(() => {
       for (const { text, turn } of this.replies.settle()) this.speak({ text, source: "progress", request: this.requestOf(turn) });
     }, SETTLED_MS);
-  }
-
-  // overtake drops the milestones that nobody has heard yet, now that there is
-  // a reply. What must be heard is said all the same, before it.
-  private overtake() {
-    this.unsaid = this.unsaid.map(words => ({ ...words, late: true }));
-    const { session, playing } = this.call ?? {};
-    // The first is what is being heard, once it is prepared.
-    const [sounding] = playing?.keys() ?? [];
-    for (const [id, { words, milestone, prepared }] of playing ?? []) {
-      const waiting = !prepared || (prepared === "milestone" && id !== sounding);
-      if (!milestone || !waiting) continue;
-      session!.stopPlayback(id);
-      if (!prepared) this.speak({ ...words, late: true });
-    }
-  }
-
-  private leaveUnspoken(message: string | undefined, notice: string) {
-    const { unspoken } = this.state.snapshot();
-    this.update({ notice, unspoken: message && !unspoken.includes(message) ? [...unspoken, message] : unspoken });
   }
 
   // stopListening turns the microphone off while there is nobody to talk to.
@@ -1277,61 +1218,35 @@ export class VoiceDesk implements Desk {
     (this.call?.speaker ?? this.spare)?.play("lost", lostTone());
   }
 
-  // speak waits for the user to finish talking. Hands-free, the player does.
-  // It reports whether the words are being said now.
+  // speak has the chart decide whether something is said, and when, but for what
+  // the request it answers holds back. It reports whether it is being said now.
   private speak(words: Words): boolean {
     const { request, source } = words;
-    if (request && request === this.request && source !== "announcement" && (request.unfinished || this.outbox.has(request))) request.hold(words);
-    else if (this.state.snapshot().personal.quiet && !words.wanted) this.times.silent(words.turn);
-    else if (this.talk.state === "off" || this.state.snapshot().hands) return this.say(words);
-    else this.unsaid.push({ ...words, heldUp: true });
-    return false;
-  }
-
-  private sayUnsaid() {
-    for (const words of this.unsaid.splice(0)) this.say(words);
-  }
-
-  private say(words: Words): boolean {
-    const { text, source, message, late, moreDetail } = words;
-    if (this.state.snapshot().voice !== "open") {
-      this.times.silent(words.turn);
-      if (source === "reply") this.leaveUnspoken(message, unread);
+    if (request && request === this.request && source !== "announcement" && (request.unfinished || this.outbox.has(request))) {
+      request.hold(words);
       return false;
     }
+    const { said } = this.chart.context;
+    const { hands, personal } = this.state.snapshot();
+    this.happens({ type: "SAY", words, quiet: !!personal.quiet, button: this.talk.state !== "off" && !hands, ...this.speaks() });
+    return this.chart.context.said !== said;
+  }
+
+  // speaks is what decides whether progress is said, whenever that is.
+  private speaks() {
+    return { progress: this.state.snapshot().personal.settings.progress, at: performance.now() };
+  }
+
+  private say({ key, words: { text, source, moreDetail }, noMilestone }: Extract<Effect, { do: "say" }>) {
     if (source !== "announcement") this.namer.giveWay();
-    const { playing, session } = this.call!;
+    const { playbacks, session } = this.call!;
     const { voice, how } = this.personal.speech();
-    const milestone = source === "progress" && !late && this.milestoneDue();
-    const id = session.speak(text, voice, { ...how, source, options: { ...how.options, moreDetail }, noMilestone: source === "progress" && !milestone });
-    playing.set(id, { words, milestone });
-    const { told, unspoken } = this.state.snapshot();
-    if (message) this.update({ told: [...told.filter(one => one !== message), message], unspoken: unspoken.filter(one => one !== message) });
-    this.speaking();
-    return true;
+    playbacks.set(session.speak(text, voice, { ...how, source, options: { ...how.options, moreDetail }, noMilestone }), key);
   }
 
-  // One at a time, as each is out of date by the next.
-  private milestoneDue() {
-    const { progress } = this.state.snapshot().personal.settings;
-    if (progress === "important" || [...this.call!.playing.values()].some(({ milestone }) => milestone)) return false;
-    return progress === "all" || performance.now() - this.milestoneAt >= MILESTONE_EVERY_MS;
-  }
-
-  private prepared(playbackId: string, speechClass: SpeechClass) {
-    const playing = this.call!.playing.get(playbackId);
-    if (!playing) return;
-    playing.prepared = speechClass;
-    if (speechClass === "milestone") this.milestoneAt = performance.now();
-  }
-
-  private speaking() {
-    // Until it is prepared, progress may well turn out to be nothing to say.
-    const sources = [...this.call?.playing.values() ?? []].flatMap(({ words, prepared }) =>
-      words.source === "progress" && (!prepared || prepared === "none") ? [] : [words.source]);
-    const was = this.state.snapshot().speaking;
-    this.update({ speaking: sources.length > 0, reading: sources.includes("reply") });
-    if (was !== sources.length > 0) this.tune();
+  private stop(key: number) {
+    const { playbacks, session } = this.call ?? {};
+    for (const [id, one] of playbacks ?? []) if (one === key) session!.stopPlayback(id);
   }
 
   private dial(reason: Reason, mode: Mode) {
@@ -1344,21 +1259,22 @@ export class VoiceDesk implements Desk {
       onTurnEnded: e => mine(() => this.turnEnded(call, e.utterance)),
       onTranscript: t => { if (t.final) this.heard(call, t); },
       onInputFailed: f => this.unheard(call, f),
-      onSpeechPrepared: e => mine(() => {
-        this.prepared(e.playbackId, e.speechClass);
-        this.speaking();
+      onSpeechPrepared: ({ playbackId, speechClass }) => mine(() => {
+        const key = call.playbacks.get(playbackId);
+        if (key !== undefined) this.happens({ type: "PREPARED", key, class: speechClass, at: performance.now() });
       }),
       onAudible: ({ playbackId, at, waited }) => mine(() => {
-        const words = call.playing.get(playbackId)?.words;
+        const key = call.playbacks.get(playbackId);
+        const words = this.chart.context.playing.find(one => one.key === key)?.words;
         if (words) this.answeredAloud(words);
         this.times.audible(words?.turn, at, words?.heldUp ? "user" : waited, speaker.lagMs);
       }),
-      onPlaybackEnded: e => mine(() => this.played(e)),
+      onPlaybackEnded: e => mine(() => this.played(call, e)),
       onEnded: end => mine(() => this.happens({ type: "LINK_LOST", failed: end.reason !== "lost" })),
     };
     const session = new VoiceSession({ mode, transport: this.parts.transport, player: speaker, ...events });
     const opened = session.start(reason).then(() => session);
-    const call: Call = { session, mode, speaker, opened, said: new Map(), playing: new Map(), sensitivity: "normal", listening: untold, usual: new UsualLevel() };
+    const call: Call = { session, mode, speaker, opened, said: new Map(), playbacks: new Map(), sensitivity: "normal", listening: untold, usual: new UsualLevel() };
     this.call = call;
     this.tell(call);
     opened.then(
@@ -1389,14 +1305,13 @@ export class VoiceDesk implements Desk {
 
   // lost leaves the microphone off: only a press opens it.
   private lost(failed: boolean) {
-    const unsaid = this.unsaid.splice(0);
+    // Nobody is there to say it now, so this marks what waited.
+    this.released();
     const { notice, hands } = this.state.snapshot();
     this.endHandsFree("lost");
     this.update({ notice });
     this.hush();
     this.hangUp();
-    // Nobody is there to say them now, so this marks them.
-    for (const words of unsaid) this.say(words);
     if (hands) this.sound();
     this.redialer.lost(failed);
     this.offerText();
@@ -1412,14 +1327,10 @@ export class VoiceDesk implements Desk {
   private hangUp() {
     const { call } = this;
     this.call = undefined;
-    this.dropUnsaid();
     this.talk.discard();
-    this.update({ speaking: false, reading: false });
+    this.happens({ type: "HUNG_UP" });
     if (!call) return;
-    for (const [id, { words }] of call.playing) {
-      call.session.stopPlayback(id);
-      this.times.silent(words.turn);
-    }
+    for (const id of call.playbacks.keys()) call.session.stopPlayback(id);
     if (!call.said.size) this.spare = call.speaker;
     this.leaving.add(call);
     this.settle(call);
@@ -1595,23 +1506,9 @@ export class VoiceDesk implements Desk {
     this.update({ notice: inputFailures[reason] ?? "Couldn’t write that down, so it wasn’t sent. Try again." });
   }
 
-  private played({ playbackId, reason, failure }: { playbackId: string; reason: string; failure: string }) {
-    const { playing } = this.call!;
-    const words = playing.get(playbackId)?.words;
-    playing.delete(playbackId);
-    this.fellSilent(words);
-    this.speaking();
-    // Not heard, it won't be any more either.
-    if (words && words.source !== "progress") this.answeredAloud(words);
-    // The user talked over it, so it is dropped or read again.
-    if (words?.question && reason !== "interrupted") this.happens({ type: "HEARD_OUT", id: words.question, sounds: this.call!.speaker.lagMs > 0 });
-    if (reason !== "failed") return;
-    this.lookAgain();
-    // The page's own words are on screen as it is.
-    if (words?.source !== "reply") return;
-    const { told, personal } = this.state.snapshot();
-    this.update({ told: told.filter(id => id !== words.message) });
-    // Whoever chose to go without doesn't need telling each time.
-    if (failure !== "consent_needed" || !personal.declined || words.wanted) this.leaveUnspoken(words.message, outputFailures[failure] ?? unread);
+  private played({ playbacks }: Call, { playbackId, reason, failure }: Parameters<NonNullable<SessionEvents["onPlaybackEnded"]>>[0]) {
+    const key = playbacks.get(playbackId) ?? 0;
+    playbacks.delete(playbackId);
+    this.happens({ type: "PLAYED", key, reason, failure, declined: this.state.snapshot().personal.declined, at: performance.now() });
   }
 }

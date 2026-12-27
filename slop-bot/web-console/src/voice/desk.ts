@@ -70,7 +70,7 @@ export interface DeskState {
   // How this conversation is heard and spoken.
   personal: PersonalState;
   // The messages read aloud, by ID, the latest last.
-  told: string[];
+  told: readonly string[];
   // What was said is being written down.
   transcribing: boolean;
   sending: boolean;

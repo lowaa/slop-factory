@@ -432,3 +432,82 @@ Ignored on purpose:
 - doubtful: CANCEL_OVER
 - cancelling: CANCEL, TURNED
 - doubtful_meanwhile: CANCEL
+
+## speech
+
+```mermaid
+stateDiagram-v2
+  state "any state" as any
+  [*] --> silent
+  any --> silent: HUNG_UP, PLAYED [otherwise], TAKEN_BACK [otherwise]
+  silent --> preparing: SAY [only progress is left then], RELEASED [only progress is left then]
+  any --> saying: SAY [otherwise], RELEASED [otherwise]
+  preparing --> preparing: SAY [only progress is left then], RELEASED [only progress is left then], PREPARED [otherwise], PLAYED [only progress is left then], TAKEN_BACK [only progress is left then]
+  preparing --> saying: PREPARED [something is heard then]
+  saying --> saying: PLAYED [something is heard then], TAKEN_BACK [something is heard then]
+  saying --> preparing: PLAYED [only progress is left then], TAKEN_BACK [only progress is left then]
+```
+
+| In | At | If | Goes to | Does |
+|---|---|---|---|---|
+| silent | STOP_SPEAKING |  |  | drop_held_back, turn_silent |
+| silent | QUIET |  |  | turn_silent |
+| silent | OVERTAKEN |  |  |  |
+| silent | LEFT |  |  | turn_silent, notice |
+| silent | HUNG_UP |  | silent | turn_silent |
+| silent | TURNED |  |  |  |
+| silent | SAY | quiet hours |  | turn_silent |
+| silent | SAY | the button is held |  |  |
+| silent | SAY | no call |  | turn_silent, notice |
+| silent | SAY | only progress is left then | preparing | say |
+| silent | SAY | otherwise | saying | say, tune |
+| silent | RELEASED | nothing waits |  |  |
+| silent | RELEASED | no call |  | turn_silent, notice |
+| silent | RELEASED | only progress is left then | preparing | say |
+| silent | RELEASED | otherwise | saying | say, tune |
+| silent | PLAYED |  |  | look_again |
+| preparing | STOP_SPEAKING |  |  | drop_held_back, stop, turn_silent |
+| preparing | QUIET |  |  | stop, turn_silent |
+| preparing | OVERTAKEN |  |  | stop, say_anew |
+| preparing | LEFT |  |  | turn_silent, notice |
+| preparing | HUNG_UP |  | silent | turn_silent |
+| preparing | TURNED |  |  |  |
+| preparing | SAY | quiet hours |  | turn_silent |
+| preparing | SAY | the button is held |  |  |
+| preparing | SAY | only progress is left then | preparing | say |
+| preparing | SAY | otherwise | saying | say, tune |
+| preparing | RELEASED | nothing waits |  |  |
+| preparing | RELEASED | no call |  | turn_silent, notice |
+| preparing | RELEASED | only progress is left then | preparing | say |
+| preparing | RELEASED | otherwise | saying | say, tune |
+| preparing | PREPARED | something is heard then | saying | tune |
+| preparing | PREPARED | otherwise | preparing |  |
+| preparing | PLAYED | only progress is left then | preparing | look_again, turn_silent |
+| preparing | PLAYED | otherwise | silent | turn_silent, look_again |
+| preparing | TAKEN_BACK | only progress is left then | preparing | stop, hold_back |
+| preparing | TAKEN_BACK | otherwise | silent | stop, hold_back |
+| saying | STOP_SPEAKING |  |  | drop_held_back, stop, turn_silent |
+| saying | QUIET |  |  | stop, turn_silent |
+| saying | OVERTAKEN |  |  | stop, say_anew |
+| saying | LEFT |  |  | turn_silent, notice |
+| saying | HUNG_UP |  | silent | turn_silent |
+| saying | TURNED |  |  |  |
+| saying | SAY | quiet hours |  | turn_silent |
+| saying | SAY | the button is held |  |  |
+| saying | SAY | otherwise | saying | say |
+| saying | RELEASED | nothing waits |  |  |
+| saying | RELEASED | no call |  | turn_silent, notice |
+| saying | RELEASED | otherwise | saying | say |
+| saying | PREPARED |  |  |  |
+| saying | PLAYED | something is heard then | saying | look_again, turn_silent, answered_aloud, notice, heard_out |
+| saying | PLAYED | only progress is left then | preparing | turn_silent, tune, answered_aloud, look_again, notice, heard_out |
+| saying | PLAYED | otherwise | silent | turn_silent, tune, answered_aloud, look_again, notice, heard_out |
+| saying | TAKEN_BACK | something is heard then | saying | stop, hold_back |
+| saying | TAKEN_BACK | only progress is left then | preparing | stop, hold_back, tune |
+| saying | TAKEN_BACK | otherwise | silent | stop, hold_back, tune |
+
+Ignored on purpose:
+
+- silent: PREPARED, TAKEN_BACK
+- preparing: nothing
+- saying: nothing
