@@ -221,6 +221,21 @@ describe("once the agent has asked something", () => {
 });
 
 describe("“cancel” that may be for something else", () => {
+  it.each(ending)("is asked about just after the agent began work by other means: %s", async words => {
+    await holds("One.", "Two.");
+    b.chat.update({ working: true, turn: "10" });
+    await says(words);
+    expect([b.announced, held(), sent()]).toEqual([["You said: Two. Clear it?"], ["One.", "Two."], []]);
+  });
+
+  it("is for work that the user has just asked for", async () => {
+    await holds("One.");
+    await b.utters("Fix it.");
+    b.chat.update({ working: true, turn: "10" }, [said("10", "Fix it.")]);
+    await says("Never mind.");
+    expect([held(), sent()]).toEqual([["One."], ["Fix it.", "Never mind."]]);
+  });
+
   it("is for work that the agent has by other means", async () => {
     await holds("One.");
     b.chat.update({ working: true, turn: "10" });

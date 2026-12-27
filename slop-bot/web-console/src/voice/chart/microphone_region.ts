@@ -103,10 +103,11 @@ const wipe: Effect = { do: "wipe", unheard: true };
 // endsWhat is what "cancel" would be for as the user begins to speak. In this order:
 // what is read or said, the agent's work, what they asked that it doesn't have or
 // answer yet, its question, and what the page looks for or waits to hear the rest of.
+// A turn that has only just begun may be news to the user.
 function endsWhat({ asked, playing, command, sought }: Context, { facing, page, owed }: Of<"SPEECH_BEGAN">): Ends {
   const speaks = [...page, ...playing.map(({ words }) => words)].some(({ news }) => !news);
   const isUnfinished = !!asked && (asked.saying > 0 || asked.parts.length > 0 || !!asked.rest);
-  if (speaks || !!facing.turn || owed || !!command || !!sought || isUnfinished) return "something";
+  if (speaks || (!!facing.turn && !facing.recent) || owed || !!command || !!sought || isUnfinished) return "something";
   return facing.recent ? "maybe" : "nothing";
 }
 
