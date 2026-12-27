@@ -164,6 +164,9 @@ export const SwitchChats = story(async ({ canvas }) => {
   await expect(canvas.getByText("It said: “Now in Garden.”")).toBeVisible();
   await expect(bench.chat.opened).toEqual([]);
   await fits(canvas);
+  // The other steps were left out.
+  await tap(canvas, "See the result");
+  await expect(await canvas.findByRole("heading", { name: "What you checked works" })).toBeVisible();
 });
 
 // Too quiet for "stop" to be heard over a reply.

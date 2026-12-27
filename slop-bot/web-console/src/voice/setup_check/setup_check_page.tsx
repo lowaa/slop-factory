@@ -201,10 +201,10 @@ function AfterStopping({ check, state: { sound, stopped, misses }, disabled }: S
   );
 }
 
-function summary(findings: Finding[]) {
+function summary(findings: Finding[], all: boolean) {
   if (!findings.length) return "Nothing was checked";
   const faults = findings.filter(({ good }) => !good).length;
-  if (!faults) return "Your setup works";
+  if (!faults) return all ? "Your setup works" : "What you checked works";
   return faults === 1 ? "One thing to improve" : `${faults} things to improve`;
 }
 
@@ -213,7 +213,7 @@ function Result({ check, state: { measures, sensitivity }, parts, chat }: CheckP
   return (
     <>
       <section aria-label="Result">
-        <Heading>{summary(findings)}</Heading>
+        <Heading>{summary(findings, steps.every(({ name }) => measures[name] !== undefined))}</Heading>
         <ul className="setup-check-findings">
           {findings.map(({ step, good, says, offer }) => (
             <li key={says} data-good={good} data-step={step}>
