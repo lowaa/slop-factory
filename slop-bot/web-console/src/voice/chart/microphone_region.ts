@@ -74,7 +74,7 @@ const end = (...more: ("drop_words")[]): Moves<"END_HANDS_FREE"> => [{
     keep: { begun: undefined },
     do: [
       { do: "end_watch" }, { do: "discard_audio" }, { do: "stop_speaking" }, ...more.map(what => ({ do: what, said: begun!.said })),
-      notice(endings[why] ?? (more.length ? unfinished : undefined)), ...(why === "lost" ? [] : [{ do: "leave_hands_free" as const, stays: why !== "left" }]),
+      notice(endings[why] ?? (more.length ? unfinished : undefined)), { do: "leave_hands_free", stays: why !== "left" },
     ],
   }),
 }];

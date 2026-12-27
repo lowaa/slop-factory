@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Question } from "../outbox";
-import type { Words } from "../spoken_request";
+import { SpokenRequest, type Words } from "../spoken_request";
 import { deskChart, type Context } from "./desk_chart";
 import { listens, mayStop, type Beside } from "./listening";
 import { openId } from "./question_region";
@@ -18,6 +18,11 @@ function at(where: Partial<At>, context: Partial<Context> = {}) {
   return { at: { ...begun.at, microphone: "hands_free" as const, ...where }, context: { ...begun.context, ...context } };
 }
 const asked = (question: At["question"], context: Partial<Context> = {}) => at({ question }, { question: open, reading, ...context });
+
+// What the user is taken to say as they begin.
+const began = (now: ReturnType<typeof at>) => deskChart.next(now, {
+  type: "SPEECH_BEGAN", utterance: 1, facing: { chat: open.chat }, request: new SpokenRequest(open.chat), repeats: false, page: [], asking: false, uninterrupted: false,
+}).snapshot.context.begun!.said;
 
 describe("a hands-free microphone", () => {
   it.each([
@@ -48,6 +53,11 @@ describe("a hands-free microphone", () => {
     expect(listens(now, { ...beside, asking: true })).toBe("yes");
     const command = { key: 1, aloud: true } as Context["command"];
     expect(listens({ ...now, context: { ...now.context, command } }, { ...beside, asking: true })).toBe("paused");
+  });
+
+  it("takes nothing for an answer that is begun while the page speaks", () => {
+    expect(began(asked("open")).answers).toBe(id);
+    expect(began(asked("open", { playing: plays({}) })).answers).toBeUndefined();
   });
 
   it("hears no “stop” over a question if the user wants nothing said over speech to count", () => {

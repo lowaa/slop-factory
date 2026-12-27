@@ -547,7 +547,11 @@ describe("in every state that can be reached", () => {
     for (const step of those.filter(({ from }) => isHandsFree(from.snapshot.at))) {
       const { at, context } = step.from.snapshot;
       expect(kindOf(step) === "answers").toBe(at.question === "open");
-      if (kindOf(step) === "over") expect([context.reading!.stoppable, context.reading!.id]).toEqual([true, openId(context)]);
+      if (kindOf(step) === "over") {
+        expect([context.reading!.stoppable, context.reading!.id]).toEqual([true, openId(context)]);
+        expect(step.after.context.begun!.said.over).toEqual({ id: openId(context), reading: context.reading!.nth });
+        expect(step.event).toMatchObject({ asking: false, uninterrupted: false });
+      }
       expect(step.effects.some(effect => effect.do === "go_on")).toBe(kindOf(step) === "request");
     }
   });
@@ -559,6 +563,20 @@ describe("in every state that can be reached", () => {
     });
     expect(those.length).toBeGreaterThan(0);
     for (const { effects } of those) expect(effects.map(effect => effect.do)).toContain("read_again");
+  });
+
+  it("looks at the microphone again after all that the user does to it", () => {
+    const does = ["MUTE", "AWAY", "SPEECH_ENDED", "HANDS_FREE_ON"];
+    const those = listening.steps.filter(({ event, from, after }) => does.includes(event.type) && isHandsFree(after.at) &&
+      (event.type === "AWAY" || from.snapshot.at.microphone !== after.at.microphone || from.snapshot.context.muted !== after.context.muted));
+    expect(new Set(those.map(({ event }) => event.type))).toEqual(new Set(does));
+    for (const { effects } of those) expect(effects.at(-1)).toEqual({ do: "tune" });
+  });
+
+  it("begins hands-free with the user heard, though they muted the last", () => {
+    const those = listening.steps.filter(({ event, from }) => event.type === "HANDS_FREE_ON" && from.snapshot.context.muted);
+    expect(those.length).toBeGreaterThan(0);
+    for (const { after } of those) expect(after.context.muted).toBe(false);
   });
 
   it("has a way on to an idle microphone", () => {
