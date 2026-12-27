@@ -674,6 +674,10 @@ func TestAnOrderTooShortForTheBar(t *testing.T) {
 		d.say(second + "mm__")
 		assert.Equal(t, 1320*time.Millisecond, last().Into)
 		assert.Contains(t, d.logs.String(), "into=1.32s")
+		// The word and then silence, all at once: the end of the word is that much older.
+		require.NoError(t, d.Hear(append(bytes.Repeat([]byte{'m'}, 2*200), make([]byte, 2*1000)...)))
+		synctest.Wait()
+		assert.Equal(t, 880*time.Millisecond, d.clock.Now().Sub(last().At))
 	})
 	run("comes over a quiet reply if only maybe orders came over it in 3 s", everything, func(t *testing.T, d *desk) {
 		const second = "__________"

@@ -328,9 +328,9 @@ func (c *conversation) bar() *listening.Bar {
 // orders tells the user's order to be silent from a word of what is read aloud
 // now, however long it takes to write down.
 func (c *conversation) orders(o *listening.Overheard) func(*provider.Transcription) *listening.Verdict {
-	aloud, at := c.playbacks.aloud(), time.Now()
+	aloud := c.playbacks.aloud()
 	return func(said *provider.Transcription) *listening.Verdict {
-		j := c.silences.Judge(said, aloud, &doubt.Over{Level: o.Level, Clean: o.Clean, Still: o.Still, Lone: o.Lone, Quiet: o.Quiet}, at)
+		j := c.silences.Judge(said, aloud, &doubt.Over{Level: o.Level, Clean: o.Clean, Still: o.Still, Lone: o.Lone, Quiet: o.Quiet}, o.At)
 		v := &listening.Verdict{Not: j.Not, Sure: j.Sure, Maybe: j.Loud && j.Not != ""}
 		if j.Echoes > 0 || j.Lacks != "" {
 			v.Log = append(v.Log, "echoes", j.Echoes, "before", j.Before)

@@ -364,16 +364,18 @@ People say "stop" sooner than after 3 s, and a phone's log had three that were r
 about 2 s into a reply, 0.98 to 1.00 sure, and ten repeats after them. So one also counts
 while the reply can't have read out such a word yet, and when it is said more often than
 the reply can have read it. The same 150 people at -16 dB, over a reply at -70 dB, and
-again 1.5 to 2 s later, all judged by their words. How many ended the reply at the first
+again 1.5 to 2 s later, all judged by their words. A larger run than
+`TestAccuracyOfAnEarlyStop`, which keeps the first and third reply and echoes at -21 dB
+for good. How many ended the reply at the first
 try, and how many more at the second, on 27 December 2026:
 
 | the reply | "stop" at | before | now |
 | --- | --- | --- | --- |
-| says it after 140 letters | 1 s | 28 + 1 | 141 + 0 |
+| says it after 143 letters | 1 s | 28 + 1 | 141 + 0 |
 | | 1.5 s | 19 + 1 | 140 + 1 |
 | | 2 s | 34 + 3 | 142 + 1 |
 | | 2.5 s | 130 + 0 | 144 + 0 |
-| says it after 48 letters | 1 s | 10 + 4 | 98 + 13 |
+| says it after 46 letters | 1 s | 10 + 4 | 98 + 13 |
 | | 1.5 s | 18 + 0 | 18 + 41 |
 | | 2 s | 27 + 4 | 27 + 37 |
 | | 2.5 s | 123 + 0 | 123 + 0 |

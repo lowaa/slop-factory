@@ -677,6 +677,7 @@ turn_detection: {a: {adapter: e, model: m}}`)
 		k.engine.transcribe = func(context.Context, *content.Buffer) (content.Text, error) { return content.NewText("Stop."), nil }
 		begin(k)
 		k.send(speak("a", "Stop the server first."))
+		time.Sleep(100 * time.Millisecond) // for what is heard to have been said
 		k.send(microphone(voice))
 		k.send(microphone(0))
 		k.send(microphone(0))
@@ -722,6 +723,15 @@ turn_detection: {a: {adapter: e, model: m}}`)
 		}
 		assert.True(t, started())
 		assert.Contains(t, k.logs.String(), "echoes=1 before=1")
+	})
+	bubble(t, "goes by when a stop was said, not by when it was looked at", func(t *testing.T, k *talk) {
+		k.engine.transcribe = func(context.Context, *content.Buffer) (content.Text, error) { return content.NewText("Stop."), nil }
+		begin(k)
+		k.send(speak("a", "First I'll stop the server."))
+		time.Sleep(time.Second)
+		late := append(bytes.Repeat([]byte{voice}, inputRate/5), make([]byte, inputRate*9/5)...)
+		k.send(audio(late))
+		assert.True(t, slices.ContainsFunc(k.waiting(), func(m *pb.ConverseResponse) bool { return m.GetSpeechStarted() != nil }))
 	})
 	bubble(t, "goes by how fast and since when a reply is read, and by what else came over it", func(t *testing.T, k *talk) {
 		words := make(chan string, 1)
