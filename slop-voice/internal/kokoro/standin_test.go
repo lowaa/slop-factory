@@ -92,6 +92,10 @@ func (r *runtime) Load(m *onnxhost.Model) (onnxhost.Session, error) {
 	switch {
 	case string(how) == "unknown" && m.Inner != nil:
 		return nil, errors.New("it has no such value")
+	case string(how) == "of another type" && m.Inner != nil:
+		return run(func(context.Context, []*onnxhost.Tensor) (*onnxhost.Tensor, error) {
+			return nil, errors.New("output 1 isn't float32")
+		}), nil
 	case string(how) == "ignored" || m.Inner == nil:
 		return run(r.speak), nil
 	case string(how) == "wrong":

@@ -101,22 +101,32 @@ func load(ctx context.Context, l *provider.Local, o *Options) (_ provider.Provid
 			}
 		}
 	}
-	model := &onnx.Model{
+	// Another export of the model may have no such value, which shows as it is loaded,
+	// or one of another type, which shows as it is first used.
+	err = s.start(ctx, l, lengths)
+	if errors.Is(err, onnx.ErrFailed) || provider.ReasonOf(err) == provider.ReasonEngineFailed {
+		err = s.start(ctx, l)
+	}
+	return s, err
+}
+
+// start loads the model and has it say something: the first run is slow, and shows
+// whether the model works at all.
+func (s *synthesiser) start(ctx context.Context, l *provider.Local, inner ...string) (err error) {
+	s.model, err = s.engine.Load(ctx, &onnx.Model{
 		Path: filepath.Join(l.Dir, modelFile), Threads: max(1, min(maxThreads, runtime.NumCPU()/2)),
-		Inputs: []string{"input_ids", "style", "speed"}, Outputs: []string{"waveform"}, Inner: []string{lengths},
-	}
-	s.model, err = s.engine.Load(ctx, model)
-	if errors.Is(err, onnx.ErrFailed) { // another export of it may name them otherwise
-		model.Inner = nil
-		s.model, err = s.engine.Load(ctx, model)
-	}
+		Inputs: []string{"input_ids", "style", "speed"}, Outputs: []string{"waveform"}, Inner: inner,
+	})
 	if err != nil {
-		return nil, err
+		return err
 	}
-	// The first run is slow, and shows whether the model works at all.
-	return s, s.Synthesise(ctx, &provider.Speech{
+	err = s.Synthesise(ctx, &provider.Speech{
 		Text: content.NewText("Ready."), Voice: l.Profile.Voice(), Place: func(int64, []provider.WordAt) { s.times = true },
 	}, nowhere{})
+	if err != nil {
+		return errors.Join(err, s.model.Close())
+	}
+	return nil
 }
 
 type nowhere struct{}

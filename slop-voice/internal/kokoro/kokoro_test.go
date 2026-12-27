@@ -120,7 +120,7 @@ func TestTellsWhereEachWordIs(t *testing.T) {
 }
 
 func TestSpeaksWithoutTheLengths(t *testing.T) {
-	for _, odd := range []string{"unknown", "ignored", "wrong"} {
+	for _, odd := range []string{"unknown", "of another type", "ignored", "wrong"} {
 		t.Run(odd, func(t *testing.T) {
 			r, err := loadOdd(t, profile(), kokorotest.Install(t, "bf_one", "af_two"), nil, odd)
 			require.NoError(t, err)

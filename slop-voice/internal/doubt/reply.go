@@ -164,22 +164,7 @@ func (o *Orders) weigh(j *Judgement, order string, over *Over, since, at time.Ti
 		}
 	}
 	j.Loud = over.Level >= loudOrder && j.Sure >= sureOrder
-	switch {
-	case !j.Loud:
-		j.Lacks = "loud and sure"
-	case over.Clean && over.Still:
-	case !over.Lone:
-		j.Lacks = "no other sound"
-	case j.Near == 0 && over.From.Sub(o.doubted) >= again:
-	case !over.Quiet:
-		j.Lacks = "quiet"
-	case j.Sure < surelySaid:
-		j.Lacks = "surer"
-	case j.Before < j.Echoes:
-		// Each echo is of a word of its own, so with more of them than words one was
-		// the user's.
-		j.Lacks = "more than its echoes"
-	}
+	j.Lacks = o.lacks(j, over)
 	if j.Lacks == "" {
 		return
 	}
@@ -190,6 +175,27 @@ func (o *Orders) weigh(j *Judgement, order string, over *Over, since, at time.Ti
 	if j.Loud && j.Sure >= surelySaid {
 		o.refused = append(o.refused, refused{order: order, at: at})
 	}
+}
+
+// lacks is what j, which is in the replies too, lacks to count, or "".
+func (o *Orders) lacks(j *Judgement, over *Over) string {
+	switch {
+	case !j.Loud:
+		return "loud and sure"
+	case over.Clean && over.Still:
+	case !over.Lone:
+		return "no other sound"
+	case j.Near == 0 && over.From.Sub(o.doubted) >= again:
+	case !over.Quiet:
+		return "quiet"
+	case j.Sure < surelySaid:
+		return "surer"
+	case j.Before < j.Echoes:
+		// Each echo is of a word of its own, so with more of them than words one was
+		// the user's.
+		return "more than its echoes"
+	}
+	return ""
 }
 
 // telling is the words of an order that say what it is. The echo of "stop" and the
