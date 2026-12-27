@@ -360,7 +360,48 @@ hardly there, at -70 dB, does sound like speech to the detector, so only what is
 the sensitivity's level counts against the 3 s. Trusting any "stop" that isn't among the words read around that moment was no better: how far a reply has got is known in samples, and one full of
 numbers is read at 5 to 6 letters a second, others at 12 to 19.
 
-@@EARLY@@
+People say "stop" sooner than after 3 s, and a phone's log had three that were refused
+about 2 s into a reply, 0.98 to 1.00 sure, and ten repeats after them. So one also counts
+while the reply can't have read out such a word yet, and when it is said more often than
+the reply can have read it. The same 150 people at -16 dB, over a reply at -70 dB, and
+again 1.5 to 2 s later, all judged by their words. How many ended the reply at the first
+try, and how many more at the second, on 27 December 2026:
+
+| the reply | "stop" at | before | now |
+| --- | --- | --- | --- |
+| says it after 140 letters | 1 s | 28 + 1 | 141 + 0 |
+| | 1.5 s | 19 + 1 | 140 + 1 |
+| | 2 s | 34 + 3 | 142 + 1 |
+| | 2.5 s | 130 + 0 | 144 + 0 |
+| says it after 48 letters | 1 s | 10 + 4 | 98 + 13 |
+| | 1.5 s | 18 + 0 | 18 + 41 |
+| | 2 s | 27 + 4 | 27 + 37 |
+| | 2.5 s | 123 + 0 | 123 + 0 |
+| starts with it (75 people) | 1 s | 3 + 2 | 3 + 29 |
+| | 1.5 s | 6 + 1 | 6 + 18 |
+| | 2 s | 13 + 1 | 13 + 22 |
+| | 2.5 s | 63 + 0 | 63 + 1 |
+| never says it (75 people) | 1 to 2.5 s | 73 to 75 | the same |
+
+So a reply that has read out such a word in its first 3 s is still hard to stop just then.
+
+A reply that says "stop" twice gives two echoes, so 1,008 replies said it two or three
+times, 1 to 10 s apart, in four voices, at -21, -18 and -15 dB:
+
+| what came back | ended before | now |
+| --- | --- | --- |
+| patches of all of it, 504 replies | 0 | 1 |
+| nothing but each "stop", 504 replies | 154 | 154 |
+
+The one was at -15 dB: other words, heard as "stop" 0.70 sure before the reply came to
+its own. Asking for 0.75 there would have refused it, and up to 7 of the 150 at the first
+try in the first reply, 15 in the second. The 154 are by the rule of 3 s of quiet: an echo
+that leaves out all but one word is made up, and that word alone sounds like somebody at
+the microphone. Counting repeats ended 50 of the first 504 before it asked for quiet and
+0.9 sure, and none since. The loudest sound in a phone's log that may be an echo was -21 dB.
+
+No voice reads faster than 22 letters a second over the first words of a reply, spaces
+included, so what can have been read by a moment is taken at 25.
 
 A phone was tried once, on 26 December 2026: three replies of 20 to
 31 s, and one about stopping a server, left no sound that was logged, so -70 dB is
