@@ -28,6 +28,8 @@ interface Saying {
   over: boolean;
   // What was heard is the page itself.
   echo?: string;
+  // What it is, if that isn't left to chance.
+  words?: Words;
 }
 
 interface Words {
@@ -140,10 +142,6 @@ export class VoiceWalk {
   private readonly approved = new Set<string>();
   private readonly sentAs = new Map<string, string>();
   private readonly wrongs: string[] = [];
-  // What waited behind a question and was sent as the user went on talking,
-  // which may be sent once more with the rest (#480).
-  private readonly behind = new Set<string>();
-  private goesOn = false;
   // What came back through the microphone. The user may have said over a reply
   // what it says itself, so that is sent.
   private readonly echoed = new Set<string>();
@@ -263,8 +261,7 @@ export class VoiceWalk {
       const work = this.work.get(number);
       if (!work) continue;
       const before = this.sentAs.get(number);
-      if (before !== undefined && before !== requestId && this.requests.has(before) && !this.echoed.has(number) && !this.behind.has(number)) this.wrongs.push(`${number} is sent twice`);
-      if (this.goesOn) this.behind.add(number);
+      if (before !== undefined && before !== requestId && this.requests.has(before) && !this.echoed.has(number)) this.wrongs.push(`${number} is sent twice`);
       this.sentAs.set(number, requestId);
       if (work.chat !== chat) this.wrongs.push(`${number} is sent to ${chat}, and was said to ${work.chat}`);
       if ((work.needsYes || work.moved) && !this.approved.has(number)) this.wrongs.push(`${number} is sent without a yes`);
@@ -342,21 +339,30 @@ export class VoiceWalk {
     if (kind < 0.4) return { text: this.one(orders), doubts: [] };
     if (kind < 0.55) return { text: this.one(commands), doubts: [] };
     if (kind < 0.6) return { text: "", doubts: [] };
+    if (kind < 0.75) return this.merge();
+    if (kind >= 0.88) return this.check();
     const number = String(++this.numbered);
-    if (kind < 0.75) return { text: `Merge ticket ${number}.`, doubts: [{ words: number, reason: "critical" }] };
     if (kind < 0.8) return { text: `Part ${number}.`, doubts: [{ words: number, reason: "brief" }] };
     if (kind < 0.84) return { text: `Thank you ${number}.`, doubts: [{ words: number, reason: "made_up" }] };
-    if (kind < 0.88) return { text: `Far away ${number}.`, doubts: [], levelDb: quiet };
-    return { text: `Check part ${number}.`, doubts: [], levelDb: -20 };
+    return { text: `Far away ${number}.`, doubts: [], levelDb: quiet };
   }
 
-  private begun(echo?: string): Omit<Saying, "utterance"> {
+  private merge(): Words {
+    const number = String(++this.numbered);
+    return { text: `Merge ticket ${number}.`, doubts: [{ words: number, reason: "critical" }] };
+  }
+
+  private check(): Words {
+    return { text: `Check part ${++this.numbered}.`, doubts: [], levelDb: -20 };
+  }
+
+  private begun(what: Pick<Saying, "echo" | "words"> = {}): Omit<Saying, "utterance"> {
     const { chat, speaking, hands } = this.bench.state;
-    return { chat: chat?.id ?? "", answers: hands && speaking ? undefined : this.open, over: !!hands && speaking && !!this.open, echo };
+    return { chat: chat?.id ?? "", answers: hands && speaking ? undefined : this.open, over: !!hands && speaking && !!this.open, ...what };
   }
 
   // write has the oldest of what was said written down.
-  private async write(ears: Ears, all = this.words(ears.saying[0].over)) {
+  private async write(ears: Ears, all = ears.saying[0].words ?? this.words(ears.saying[0].over)) {
     const saying = ears.saying.shift()!;
     const { utterance, chat, answers: question, over, echo } = saying;
     const { text, doubts, levelDb } = echo === undefined ? all : { text: echo, doubts: [], levelDb: -20 };
@@ -395,10 +401,9 @@ export class VoiceWalk {
     this.log.push(`# ${what}`);
   }
 
-  private async begins(ears: Ears, echo?: string) {
-    const saying = { ...this.begun(echo), utterance: ++ears.utterances };
+  private async begins(ears: Ears, what?: Pick<Saying, "echo" | "words">) {
+    const saying = { ...this.begun(what), utterance: ++ears.utterances };
     ears.hearing = saying;
-    this.goesOn = !!this.bench.state.question;
     await ears.stream.receive({ kind: "speech_started", utterance: saying.utterance });
   }
 
@@ -407,6 +412,16 @@ export class VoiceWalk {
     ears.hearing = undefined;
     ears.saying.push(saying);
     await ears.stream.receive({ kind: "turn_ended", utterance: saying.utterance, lastSpeechSample: undefined });
+  }
+
+  // goesOn is more said after each pause, before any of it is written down. The
+  // last of it waits behind the question about the first.
+  private async goesOn(ears: Ears) {
+    const all = [this.merge(), { text: "Which chat is this?", doubts: [] }, this.check()];
+    for (const words of all) {
+      await this.begins(ears, { words }); // oxlint-disable-line no-await-in-loop -- one after another
+      await this.ends(ears); // oxlint-disable-line no-await-in-loop -- as above
+    }
   }
 
   // options are all that can happen now.
@@ -543,8 +558,9 @@ export class VoiceWalk {
     if (hands?.hearing && ears.hearing) all.push([8, "stops talking", () => this.ends(ears)]);
     else if (hands && bench.isHeard()) {
       all.push([first?.[1].asks ? 12 : 5, "begins to talk", () => this.begins(ears)]);
+      all.push([2, "says several things in one go", () => this.goesOn(ears)]);
       const said = first?.[1].text;
-      if (said) all.push([1.5, "the page hears itself", () => this.begins(ears, said.split(/(?<=[.?]) /).at(-1)!.replace("?", "."))]);
+      if (said) all.push([1.5, "the page hears itself", () => this.begins(ears, { echo: said.split(/(?<=[.?]) /).at(-1)!.replace("?", ".") })]);
     }
     return all;
   }
@@ -635,7 +651,6 @@ export class VoiceWalk {
     this.told(what);
     await act();
     await this.after();
-    this.goesOn = false;
   }
 
   // end has all come right again, and sees that nothing was lost and that the
