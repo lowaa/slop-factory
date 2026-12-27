@@ -1,5 +1,5 @@
 import type { Doubt } from "@slop-factory/voice";
-import { heldOrder } from "./held_orders";
+import { heldOrder, type HeldOrder } from "./held_orders";
 import type { Utterance } from "./outbox";
 import { choiceAmong, find, nameSaid, parseAnswer, soundsCalled, type Answer, type Command, type Target } from "./phrases";
 import type { ChatState, NewChat } from "./voice_chat";
@@ -73,11 +73,14 @@ function aboutHeld(text: string, unclear: boolean, answer?: Answer): CommandAnsw
   return agrees && !unclear ? { is: "yes" } : undefined;
 }
 
+// Words that may mean either answer nothing where that differs.
+const cleared = ({ all }: HeldOrder, count: number): CommandAnswer | undefined =>
+  all === "perhaps" && count > 1 ? undefined : { is: all === true ? "all" : "newest" };
+
 // What is cleared can still be sent, so it needn't be a clear yes.
 function aboutClearing({ count }: Extract<Ask, { kind: "clear" }>, text: string, answer?: Answer): CommandAnswer | undefined {
   const order = heldOrder(text);
-  if (order?.all === "perhaps" && count > 1) return undefined;
-  if (order?.do === "dismiss" && !order.ends) return { is: order.all === true ? "all" : "newest" };
+  if (order?.do === "dismiss" && !order.ends) return cleared(order, count);
   if (answer?.is === "no") return { is: "no" };
   if (answer?.is === "choice" && answer.at === -1) return { is: "newest" };
   return answer?.is === "yes" ? { is: count > 1 ? "all" : "newest" } : undefined;
