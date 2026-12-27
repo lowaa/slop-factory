@@ -283,7 +283,7 @@ stateDiagram-v2
 | on_screen | WORDED | no longer asked |  |  |
 | on_screen | WORDED | not to be read out | open | tune |
 | on_screen | WORDED | otherwise | being_read | read_question, tune |
-| on_screen | TALKED_OVER | still asked |  | stop_speaking, read_again |
+| on_screen | TALKED_OVER | still asked, hands-free |  | stop_speaking, read_again |
 | on_screen | TALKED_OVER | otherwise |  |  |
 | on_screen | ANSWER | settled already |  | notice |
 | on_screen | ANSWER | an answer to a command |  |  |
@@ -302,7 +302,7 @@ stateDiagram-v2
 | wording | WORDED | no longer asked |  |  |
 | wording | WORDED | not to be read out | open | tune |
 | wording | WORDED | otherwise | being_read | read_question, tune |
-| wording | TALKED_OVER | still asked |  | stop_speaking, read_again |
+| wording | TALKED_OVER | still asked, hands-free |  | stop_speaking, read_again |
 | wording | TALKED_OVER | otherwise |  |  |
 | wording | ANSWER | settled already |  | notice |
 | wording | ANSWER | an answer to a command |  |  |
@@ -321,7 +321,7 @@ stateDiagram-v2
 | being_read | WORDED | no longer asked |  |  |
 | being_read | WORDED | not to be read out | open | tune |
 | being_read | WORDED | otherwise | being_read | read_question, tune |
-| being_read | TALKED_OVER | still asked |  | stop_speaking, read_again |
+| being_read | TALKED_OVER | still asked, hands-free |  | stop_speaking, read_again |
 | being_read | TALKED_OVER | otherwise |  |  |
 | being_read | ANSWER | settled already |  | notice |
 | being_read | ANSWER | an answer to a command |  |  |
@@ -346,7 +346,7 @@ stateDiagram-v2
 | dying_away | WORDED | no longer asked |  |  |
 | dying_away | WORDED | not to be read out | open | stop_timer dying_away, tune |
 | dying_away | WORDED | otherwise | being_read | stop_timer dying_away, read_question, tune |
-| dying_away | TALKED_OVER | still asked |  | stop_speaking, read_again |
+| dying_away | TALKED_OVER | still asked, hands-free |  | stop_speaking, read_again |
 | dying_away | TALKED_OVER | otherwise |  |  |
 | dying_away | ANSWER | settled already |  | notice |
 | dying_away | ANSWER | an answer to a command |  |  |
@@ -440,23 +440,29 @@ Ignored on purpose:
 stateDiagram-v2
   state "any state" as any
   [*] --> silent
-  any --> silent: HUNG_UP, PLAYED [otherwise], TAKEN_BACK [otherwise]
+  any --> silent: HUNG_UP, PLAYED [otherwise], GOES_ON [otherwise]
   silent --> preparing: SAY [only progress is left then], RELEASED [only progress is left then]
   any --> saying: SAY [otherwise], RELEASED [otherwise]
-  preparing --> preparing: SAY [only progress is left then], RELEASED [only progress is left then], PREPARED [otherwise], PLAYED [only progress is left then], TAKEN_BACK [only progress is left then]
+  preparing --> preparing: SAY [only progress is left then], RELEASED [only progress is left then], PREPARED [otherwise], PLAYED [only progress is left then], GOES_ON [only progress is left then]
   preparing --> saying: PREPARED [something is heard then]
-  saying --> saying: PLAYED [something is heard then], TAKEN_BACK [something is heard then]
-  saying --> preparing: PLAYED [only progress is left then], TAKEN_BACK [only progress is left then]
+  saying --> saying: PLAYED [something is heard then], GOES_ON [something is heard then]
+  saying --> preparing: PLAYED [only progress is left then], GOES_ON [only progress is left then]
 ```
 
 | In | At | If | Goes to | Does |
 |---|---|---|---|---|
-| silent | STOP_SPEAKING |  |  | drop_held_back, turn_silent |
+| silent | STOP_SPEAKING |  |  | turn_silent |
 | silent | QUIET |  |  | turn_silent |
 | silent | OVERTAKEN |  |  |  |
+| silent | SAY_HELD | nothing is held back |  |  |
+| silent | SAY_HELD | there may still be more |  |  |
+| silent | SAY_HELD | otherwise |  | say_anew |
+| silent | ANSWERED_BEFORE | another request |  |  |
+| silent | ANSWERED_BEFORE | otherwise |  | turn_silent |
 | silent | LEFT |  |  | turn_silent, notice |
 | silent | HUNG_UP |  | silent |  |
 | silent | TURNED |  |  |  |
+| silent | SAY | there may be more to what it answers |  |  |
 | silent | SAY | quiet hours |  | turn_silent |
 | silent | SAY | the button is held |  |  |
 | silent | SAY | no call |  | turn_silent, notice |
@@ -467,12 +473,18 @@ stateDiagram-v2
 | silent | RELEASED | only progress is left then | preparing | say |
 | silent | RELEASED | otherwise | saying | say, tune |
 | silent | PLAYED |  |  | look_again |
-| preparing | STOP_SPEAKING |  |  | drop_held_back, stop, turn_silent |
+| preparing | STOP_SPEAKING |  |  | stop, turn_silent |
 | preparing | QUIET |  |  | stop, turn_silent |
 | preparing | OVERTAKEN |  |  | stop, say_anew |
+| preparing | SAY_HELD | nothing is held back |  |  |
+| preparing | SAY_HELD | there may still be more |  |  |
+| preparing | SAY_HELD | otherwise |  | say_anew |
+| preparing | ANSWERED_BEFORE | another request |  |  |
+| preparing | ANSWERED_BEFORE | otherwise |  | turn_silent |
 | preparing | LEFT |  |  | turn_silent, notice |
 | preparing | HUNG_UP |  | silent | turn_silent |
 | preparing | TURNED |  |  |  |
+| preparing | SAY | there may be more to what it answers |  |  |
 | preparing | SAY | quiet hours |  | turn_silent |
 | preparing | SAY | the button is held |  |  |
 | preparing | SAY | only progress is left then | preparing | say |
@@ -485,14 +497,20 @@ stateDiagram-v2
 | preparing | PREPARED | otherwise | preparing |  |
 | preparing | PLAYED | only progress is left then | preparing | look_again, turn_silent |
 | preparing | PLAYED | otherwise | silent | turn_silent, look_again |
-| preparing | TAKEN_BACK | only progress is left then | preparing | stop, hold_back |
-| preparing | TAKEN_BACK | otherwise | silent | stop, hold_back |
-| saying | STOP_SPEAKING |  |  | drop_held_back, stop, turn_silent |
+| preparing | GOES_ON | only progress is left then | preparing | stop |
+| preparing | GOES_ON | otherwise | silent | stop |
+| saying | STOP_SPEAKING |  |  | stop, turn_silent |
 | saying | QUIET |  |  | stop, turn_silent |
 | saying | OVERTAKEN |  |  | stop, say_anew |
+| saying | SAY_HELD | nothing is held back |  |  |
+| saying | SAY_HELD | there may still be more |  |  |
+| saying | SAY_HELD | otherwise |  | say_anew |
+| saying | ANSWERED_BEFORE | another request |  |  |
+| saying | ANSWERED_BEFORE | otherwise |  | turn_silent |
 | saying | LEFT |  |  | turn_silent, notice |
 | saying | HUNG_UP |  | silent | turn_silent |
 | saying | TURNED |  |  |  |
+| saying | SAY | there may be more to what it answers |  |  |
 | saying | SAY | quiet hours |  | turn_silent |
 | saying | SAY | the button is held |  |  |
 | saying | SAY | otherwise | saying | say |
@@ -503,13 +521,13 @@ stateDiagram-v2
 | saying | PLAYED | something is heard then | saying | look_again, turn_silent, answered_aloud, notice, heard_out |
 | saying | PLAYED | only progress is left then | preparing | turn_silent, tune, answered_aloud, look_again, notice, heard_out |
 | saying | PLAYED | otherwise | silent | turn_silent, tune, answered_aloud, look_again, notice, heard_out |
-| saying | TAKEN_BACK | something is heard then | saying | stop, hold_back |
-| saying | TAKEN_BACK | only progress is left then | preparing | stop, hold_back, tune |
-| saying | TAKEN_BACK | otherwise | silent | stop, hold_back, tune |
+| saying | GOES_ON | something is heard then | saying | stop |
+| saying | GOES_ON | only progress is left then | preparing | stop, tune |
+| saying | GOES_ON | otherwise | silent | stop, tune |
 
 Ignored on purpose:
 
-- silent: PREPARED, TAKEN_BACK
+- silent: PREPARED, GOES_ON
 - preparing: nothing
 - saying: nothing
 
@@ -563,3 +581,193 @@ Ignored on purpose:
 - holding: MUTE, SPEECH_BEGAN, SPEECH_ENDED, CUT_SHORT, END_HANDS_FREE, HANDS_FREE_ON
 - hands_free: PRESS, RELEASE, SLIDE_OFF, HANDS_FREE_ON, MICROPHONE_OFF, SPEECH_ENDED, CUT_SHORT
 - hearing: PRESS, RELEASE, SLIDE_OFF, HANDS_FREE_ON, MICROPHONE_OFF
+
+## request
+
+```mermaid
+stateDiagram-v2
+  state "any state" as any
+  [*] --> nothing_asked
+  any --> being_said: GOES_ON
+  any --> nothing_asked: GONE_ELSEWHERE, ALOUD [otherwise]
+  being_said --> being_said: WENT_ON [more is being said then]
+  being_said --> said: WENT_ON [otherwise]
+  may_go_on --> may_go_on: NO_MORE [it may go on then]
+  may_go_on --> said: NO_MORE [otherwise]
+  said --> may_go_on: TAKEN_UP [maybe stop, and it may go on then], TAKEN_UP [about what is held, and it may go on then], TAKEN_UP [maybe half a command, and it may go on then]
+  said --> said: TAKEN_UP [maybe stop], TAKEN_UP [about what is held], TAKEN_UP [maybe half a command]
+```
+
+| In | At | If | Goes to | Does |
+|---|---|---|---|---|
+| nothing_asked | WRITTEN | stop, over a question |  | stop_speaking, give_answer |
+| nothing_asked | WRITTEN | stop, over a question that is gone |  |  |
+| nothing_asked | WRITTEN | something else over a question |  | talked_over, notice |
+| nothing_asked | WRITTEN | the question’s own yes |  | notice |
+| nothing_asked | WRITTEN | no answer in it |  |  |
+| nothing_asked | WRITTEN | an answer that may not be the user’s |  | notice |
+| nothing_asked | WRITTEN | an answer |  | give_answer |
+| nothing_asked | WRITTEN | the page’s own voice |  | went_on |
+| nothing_asked | WRITTEN | not the user’s to act on |  | hold, went_on |
+| nothing_asked | WRITTEN | no words, by an open microphone |  | went_on |
+| nothing_asked | WRITTEN | no words |  | notice, went_on |
+| nothing_asked | WRITTEN | cancel |  | cancel_spoken, went_on |
+| nothing_asked | WRITTEN | quiet |  | stop_speaking, notice, went_on |
+| nothing_asked | WRITTEN | more detail on what was read last |  | read_more, went_on |
+| nothing_asked | WRITTEN | by the button |  | obey |
+| nothing_asked | WRITTEN | otherwise |  | went_on |
+| nothing_asked | SENT_ANYWAY | no words, by an open microphone |  |  |
+| nothing_asked | SENT_ANYWAY | no words |  | notice |
+| nothing_asked | SENT_ANYWAY | cancel |  | cancel_spoken |
+| nothing_asked | SENT_ANYWAY | quiet |  | stop_speaking, notice |
+| nothing_asked | SENT_ANYWAY | more detail on what was read last |  | read_more |
+| nothing_asked | SENT_ANYWAY | otherwise |  | obey |
+| nothing_asked | GOES_ON |  | being_said | take_back |
+| nothing_asked | GONE_ELSEWHERE |  | nothing_asked | stop_waiting |
+| nothing_asked | WENT_ON | no part of a request |  |  |
+| nothing_asked | WENT_ON | otherwise |  | say_held, take_up |
+| nothing_asked | TAKEN_UP | maybe stop |  | stop_speaking, wait_for_more |
+| nothing_asked | TAKEN_UP | about what is held |  | wait_for_more |
+| nothing_asked | TAKEN_UP | brief |  | name_or_hold |
+| nothing_asked | TAKEN_UP | made up |  | hold |
+| nothing_asked | TAKEN_UP | the last answer again |  | answered, hold |
+| nothing_asked | TAKEN_UP | a choice for the page, which asks none |  | hold |
+| nothing_asked | TAKEN_UP | maybe half a command |  | wait_for_more |
+| nothing_asked | TAKEN_UP | otherwise |  | obey |
+| nothing_asked | NO_MORE |  |  | hold, notice, obey_about_held |
+| being_said | WRITTEN | stop, over a question |  | stop_speaking, give_answer |
+| being_said | WRITTEN | stop, over a question that is gone |  |  |
+| being_said | WRITTEN | something else over a question |  | talked_over, notice |
+| being_said | WRITTEN | the question’s own yes |  | notice |
+| being_said | WRITTEN | no answer in it |  |  |
+| being_said | WRITTEN | an answer that may not be the user’s |  | notice |
+| being_said | WRITTEN | an answer |  | give_answer |
+| being_said | WRITTEN | the page’s own voice |  | went_on |
+| being_said | WRITTEN | not the user’s to act on |  | hold, went_on |
+| being_said | WRITTEN | no words, by an open microphone |  | went_on |
+| being_said | WRITTEN | no words |  | notice, went_on |
+| being_said | WRITTEN | cancel |  | cancel_spoken, went_on |
+| being_said | WRITTEN | quiet |  | stop_speaking, notice, went_on |
+| being_said | WRITTEN | more detail on what was read last |  | read_more, went_on |
+| being_said | WRITTEN | by the button |  | obey |
+| being_said | WRITTEN | otherwise |  | went_on |
+| being_said | SENT_ANYWAY | no words, by an open microphone |  |  |
+| being_said | SENT_ANYWAY | no words |  | notice |
+| being_said | SENT_ANYWAY | cancel |  | cancel_spoken |
+| being_said | SENT_ANYWAY | quiet |  | stop_speaking, notice |
+| being_said | SENT_ANYWAY | more detail on what was read last |  | read_more |
+| being_said | SENT_ANYWAY | otherwise |  | obey |
+| being_said | GOES_ON |  | being_said | take_back |
+| being_said | UNSENT |  |  |  |
+| being_said | GONE_ELSEWHERE |  | nothing_asked | stop_waiting |
+| being_said | ASKED_ABOUT | another request |  |  |
+| being_said | ASKED_ABOUT | to be heard |  |  |
+| being_said | ASKED_ABOUT | otherwise |  |  |
+| being_said | ALOUD | another request |  |  |
+| being_said | ALOUD | a question |  | tune |
+| being_said | ALOUD | otherwise | nothing_asked | tune |
+| being_said | WENT_ON | no part of a request |  |  |
+| being_said | WENT_ON | more is being said then | being_said | say_held, take_up |
+| being_said | WENT_ON | otherwise | said | say_held, take_up |
+| being_said | TAKEN_UP | maybe stop |  | stop_speaking, wait_for_more |
+| being_said | TAKEN_UP | about what is held |  | wait_for_more |
+| being_said | TAKEN_UP | brief |  | name_or_hold |
+| being_said | TAKEN_UP | made up |  | hold |
+| being_said | TAKEN_UP | the last answer again |  | answered, hold |
+| being_said | TAKEN_UP | a choice for the page, which asks none |  | hold |
+| being_said | TAKEN_UP | maybe half a command |  | wait_for_more |
+| being_said | TAKEN_UP | otherwise |  | obey |
+| being_said | NO_MORE |  |  | hold, notice, obey_about_held |
+| may_go_on | WRITTEN | stop, over a question |  | stop_speaking, give_answer |
+| may_go_on | WRITTEN | stop, over a question that is gone |  |  |
+| may_go_on | WRITTEN | something else over a question |  | talked_over, notice |
+| may_go_on | WRITTEN | the question’s own yes |  | notice |
+| may_go_on | WRITTEN | no answer in it |  |  |
+| may_go_on | WRITTEN | an answer that may not be the user’s |  | notice |
+| may_go_on | WRITTEN | an answer |  | give_answer |
+| may_go_on | WRITTEN | the page’s own voice |  | went_on |
+| may_go_on | WRITTEN | not the user’s to act on |  | hold, went_on |
+| may_go_on | WRITTEN | no words, by an open microphone |  | went_on |
+| may_go_on | WRITTEN | no words |  | notice, went_on |
+| may_go_on | WRITTEN | cancel |  | cancel_spoken, went_on |
+| may_go_on | WRITTEN | quiet |  | stop_speaking, notice, went_on |
+| may_go_on | WRITTEN | more detail on what was read last |  | read_more, went_on |
+| may_go_on | WRITTEN | by the button |  | obey |
+| may_go_on | WRITTEN | otherwise |  | went_on |
+| may_go_on | SENT_ANYWAY | no words, by an open microphone |  |  |
+| may_go_on | SENT_ANYWAY | no words |  | notice |
+| may_go_on | SENT_ANYWAY | cancel |  | cancel_spoken |
+| may_go_on | SENT_ANYWAY | quiet |  | stop_speaking, notice |
+| may_go_on | SENT_ANYWAY | more detail on what was read last |  | read_more |
+| may_go_on | SENT_ANYWAY | otherwise |  | obey |
+| may_go_on | GOES_ON |  | being_said | stop_waiting, take_back |
+| may_go_on | GONE_ELSEWHERE |  | nothing_asked | stop_waiting |
+| may_go_on | ASKED_ABOUT | another request |  |  |
+| may_go_on | ASKED_ABOUT | to be heard |  |  |
+| may_go_on | ASKED_ABOUT | otherwise |  |  |
+| may_go_on | ALOUD | another request |  |  |
+| may_go_on | ALOUD | a question |  | tune |
+| may_go_on | ALOUD | otherwise | nothing_asked | tune |
+| may_go_on | WENT_ON | no part of a request |  |  |
+| may_go_on | WENT_ON | otherwise |  | say_held, take_up |
+| may_go_on | TAKEN_UP | maybe stop |  | stop_speaking, wait_for_more |
+| may_go_on | TAKEN_UP | about what is held |  | wait_for_more |
+| may_go_on | TAKEN_UP | brief |  | name_or_hold |
+| may_go_on | TAKEN_UP | made up |  | hold |
+| may_go_on | TAKEN_UP | the last answer again |  | answered, hold |
+| may_go_on | TAKEN_UP | a choice for the page, which asks none |  | hold |
+| may_go_on | TAKEN_UP | maybe half a command |  | wait_for_more |
+| may_go_on | TAKEN_UP | otherwise |  | obey |
+| may_go_on | NO_MORE | it may go on then | may_go_on | hold, notice, obey_about_held |
+| may_go_on | NO_MORE | otherwise | said | hold, notice, obey_about_held |
+| said | WRITTEN | stop, over a question |  | stop_speaking, give_answer |
+| said | WRITTEN | stop, over a question that is gone |  |  |
+| said | WRITTEN | something else over a question |  | talked_over, notice |
+| said | WRITTEN | the question’s own yes |  | notice |
+| said | WRITTEN | no answer in it |  |  |
+| said | WRITTEN | an answer that may not be the user’s |  | notice |
+| said | WRITTEN | an answer |  | give_answer |
+| said | WRITTEN | the page’s own voice |  | went_on |
+| said | WRITTEN | not the user’s to act on |  | hold, went_on |
+| said | WRITTEN | no words, by an open microphone |  | went_on |
+| said | WRITTEN | no words |  | notice, went_on |
+| said | WRITTEN | cancel |  | cancel_spoken, went_on |
+| said | WRITTEN | quiet |  | stop_speaking, notice, went_on |
+| said | WRITTEN | more detail on what was read last |  | read_more, went_on |
+| said | WRITTEN | by the button |  | obey |
+| said | WRITTEN | otherwise |  | went_on |
+| said | SENT_ANYWAY | no words, by an open microphone |  |  |
+| said | SENT_ANYWAY | no words |  | notice |
+| said | SENT_ANYWAY | cancel |  | cancel_spoken |
+| said | SENT_ANYWAY | quiet |  | stop_speaking, notice |
+| said | SENT_ANYWAY | more detail on what was read last |  | read_more |
+| said | SENT_ANYWAY | otherwise |  | obey |
+| said | GOES_ON |  | being_said | take_back |
+| said | GONE_ELSEWHERE |  | nothing_asked | stop_waiting |
+| said | ASKED_ABOUT | another request |  |  |
+| said | ASKED_ABOUT | to be heard |  |  |
+| said | ASKED_ABOUT | otherwise |  |  |
+| said | ALOUD | another request |  |  |
+| said | ALOUD | a question |  | tune |
+| said | ALOUD | otherwise | nothing_asked | tune |
+| said | WENT_ON | no part of a request |  |  |
+| said | WENT_ON | otherwise |  | say_held, take_up |
+| said | TAKEN_UP | maybe stop, and it may go on then | may_go_on | stop_speaking, wait_for_more |
+| said | TAKEN_UP | maybe stop | said | stop_speaking, wait_for_more |
+| said | TAKEN_UP | about what is held, and it may go on then | may_go_on | wait_for_more |
+| said | TAKEN_UP | about what is held | said | wait_for_more |
+| said | TAKEN_UP | brief |  | name_or_hold |
+| said | TAKEN_UP | made up |  | hold |
+| said | TAKEN_UP | the last answer again |  | answered, hold |
+| said | TAKEN_UP | a choice for the page, which asks none |  | hold |
+| said | TAKEN_UP | maybe half a command, and it may go on then | may_go_on | wait_for_more |
+| said | TAKEN_UP | maybe half a command | said | wait_for_more |
+| said | TAKEN_UP | otherwise |  | obey |
+| said | NO_MORE |  |  | hold, notice, obey_about_held |
+
+Ignored on purpose:
+
+- nothing_asked: UNSENT, ASKED_ABOUT, ALOUD
+- being_said: nothing
+- may_go_on: UNSENT
+- said: UNSENT

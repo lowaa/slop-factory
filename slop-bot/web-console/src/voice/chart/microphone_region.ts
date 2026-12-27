@@ -2,9 +2,9 @@ import type { Aloud } from "../echo";
 import type { ChatName } from "../outbox";
 import type { SpokenRequest } from "../spoken_request";
 import { isForAnswer, mayStop } from "./listening";
-import type { Context, DeskRegion, Effect, Event } from "./desk_chart";
+import type { DeskMoves, DeskRegion, Effect, Event } from "./desk_chart";
 import { openId } from "./question_region";
-import { ignored, type Move } from "./statechart";
+import { ignored } from "./statechart";
 
 // Whose turn the microphone is for: the button's, or a hands-free conversation's,
 // and whether the user is in the middle of saying something there. Whether it
@@ -12,8 +12,7 @@ import { ignored, type Move } from "./statechart";
 
 type State = "idle" | "holding" | "hands_free" | "hearing";
 type Kind = "PRESS" | "RELEASE" | "SLIDE_OFF" | "MICROPHONE_OFF" | "HANDS_FREE_ON" | "END_HANDS_FREE" | "MUTE" | "AWAY" | "SPEECH_BEGAN" | "SPEECH_ENDED" | "CUT_SHORT";
-type Of<T extends Event["type"]> = Extract<Event, { type: T }>;
-type Moves<T extends Event["type"]> = Move<State, Context, Of<T>, Effect>[];
+type Moves<T extends Event["type"]> = DeskMoves<State, T>;
 
 // What the user was looking at as they began to speak.
 export interface Facing {

@@ -17,7 +17,7 @@ import { microphone, type Facing, type HandsFreeEnd, type Said } from "./microph
 import { question } from "./question_region";
 import { nothingAsked, request, type Requests } from "./request_region";
 import { nothingSaid, sourcesOf, speech, type Speech } from "./speech_region";
-import { Statechart, type Region, type Snapshot } from "./statechart";
+import { Statechart, type Condition, type Move, type Outcome, type Region, type Snapshot } from "./statechart";
 import { turn } from "./turn_region";
 
 // What the Voice page is doing. What isn't in it yet is in voice_desk.ts.
@@ -296,6 +296,10 @@ export type Effect =
   | { do: "answer_words"; key: number; text: string }
   | { do: "correct_words"; key: number; id: string };
 
+export type Of<T extends Event["type"]> = Extract<Event, { type: T }>;
+export type DeskMoves<S extends string, T extends Event["type"]> = Move<S, Context, Of<T>, Effect>[];
+export type DeskCondition<T extends Event["type"]> = Condition<Context, Of<T>>;
+export type Did = Outcome<Context, Effect>;
 export type DeskRegion<S extends string, K extends Event["type"]> = Region<S, K, Context, Event, Effect>;
 
 const regions = { link, chat, command, question, turn, speech, microphone, request };

@@ -2,17 +2,15 @@ import { answerToCommand, type Ask, type CommandAnswer, type CommandQuestion } f
 import type { Utterance } from "../outbox";
 import { identityOf, isChoosing } from "../questions";
 import type { Work } from "../switchboard";
-import type { Context, DeskRegion, Effect, Event } from "./desk_chart";
-import { ignored, type Move, type Outcome } from "./statechart";
+import type { Context, DeskMoves, DeskRegion, Did, Effect, Event, Of } from "./desk_chart";
+import { ignored } from "./statechart";
 
 // What the user asked of the page itself: whether it is still looked for, or
 // they have to say more first. Only the newest counts.
 
 type State = "idle" | "seeking" | "asking";
 type Kind = "RUN" | "MAKE_CHAT" | "ASK" | "GO_TO" | "FOUND" | "YES" | "NO" | "AS_MESSAGE" | "PICK" | "HELD_GONE" | "HUSH" | "TURNED" | "ANSWER";
-type Of<T extends Event["type"]> = Extract<Event, { type: T }>;
-type Moves<T extends Event["type"]> = Move<State, Context, Of<T>, Effect>[];
-type Did = Outcome<Context, Effect>;
+type Moves<T extends Event["type"]> = DeskMoves<State, T>;
 
 const look: Effect = { do: "look" };
 

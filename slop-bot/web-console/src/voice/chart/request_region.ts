@@ -6,10 +6,10 @@ import { isOnlyChoice, mayGoOn, parseCommand } from "../phrases";
 import { isYesOrNo } from "../repeats";
 import { mayBeStop, spokenOrder } from "../spoken_order";
 import { inWholes, type SpokenRequest } from "../spoken_request";
-import type { Context, DeskRegion, Effect, Event } from "./desk_chart";
+import type { Context, DeskCondition, DeskMoves, DeskRegion, Did, Effect, Event, Of } from "./desk_chart";
 import { isHandsFree } from "./listening";
 import { openId } from "./question_region";
-import { ignored, type Condition, type Move, type Outcome } from "./statechart";
+import { ignored, type Move } from "./statechart";
 
 // What the user asks hands-free, until they hear something back. A pause may have
 // ended a turn in the middle of it, so what they say next is more of the same.
@@ -20,14 +20,12 @@ import { ignored, type Condition, type Move, type Outcome } from "./statechart";
 
 type State = "nothing_asked" | "being_said" | "may_go_on" | "said";
 type Kind = "WRITTEN" | "GOES_ON" | "UNSENT" | "WENT_ON" | "TAKEN_UP" | "NO_MORE" | "SENT_ANYWAY" | "ASKED_ABOUT" | "ALOUD" | "GONE_ELSEWHERE";
-type Of<T extends Event["type"]> = Extract<Event, { type: T }>;
-type Moves<T extends Event["type"]> = Move<State, Context, Of<T>, Effect>[];
-type When<T extends Event["type"]> = Condition<Context, Of<T>>;
-type Did = Outcome<Context, Effect>;
+type Moves<T extends Event["type"]> = DeskMoves<State, T>;
+type When<T extends Event["type"]> = DeskCondition<T>;
 type Act<T extends Event["type"]> = (context: Context, event: Of<T>) => Did;
 
 // Rest is what waits a moment for the rest of it. order: about what is held.
-export interface Rest {
+interface Rest {
   words: Utterance;
   why: "stop" | "order" | "command";
   // The turn that was running as it was said.
@@ -234,7 +232,8 @@ const goesOn: Moves<"GOES_ON"> = [{
   },
 }];
 
-// It was said before anything that is still to be dealt with.
+// It was said before anything that is still to be dealt with. It comes as the user
+// goes on, before anything else can happen.
 const unsent: Moves<"UNSENT"> = [{ act: (context, { request, words }) => ({ keep: changed(context, request, ({ parts }) => ({ parts: [...words, ...parts] })) }) }];
 
 // Once nothing more of it is being said, the page goes on with all of it.
@@ -300,12 +299,9 @@ function overdue({ words, why, turn }: Rest): Effect {
   return notice(`“${words.text}” sounded unfinished, so nothing was done. Say all of it again.`);
 }
 
-const noMore = (...to: State[]): Moves<"NO_MORE"> => {
-  const act: Act<"NO_MORE"> = (context, { request }) => {
-    const rest = find(context, request)?.rest;
-    return rest ? { keep: changed(context, request, () => ({ rest: undefined })), do: [overdue(rest)] } : {};
-  };
-  return to.length ? leads({ act }, ...to) : [{ act }];
+const noMore: Act<"NO_MORE"> = (context, { request }) => {
+  const rest = find(context, request)?.rest;
+  return rest ? { keep: changed(context, request, () => ({ rest: undefined })), do: [overdue(rest)] } : {};
 };
 
 const another = <T extends Event["type"]>(whose: (event: Of<T>) => SpokenRequest | undefined): Move<State, Context, Of<T>, Effect> =>
@@ -344,16 +340,16 @@ const goneElsewhere: Moves<"GONE_ELSEWHERE"> = [{
   },
 }];
 
-const anywhere = { WRITTEN: written, SENT_ANYWAY: sentAnyway, GOES_ON: goesOn, UNSENT: unsent, GONE_ELSEWHERE: goneElsewhere, ASKED_ABOUT: askedAbout, ALOUD: aloud } as const;
+const anywhere = { WRITTEN: written, SENT_ANYWAY: sentAnyway, GOES_ON: goesOn, UNSENT: ignored, GONE_ELSEWHERE: goneElsewhere, ASKED_ABOUT: askedAbout, ALOUD: aloud } as const;
 // Those that come here are of an earlier request.
-const ofEarlier = { WENT_ON: [noRequest, { act: went }], TAKEN_UP: takenUp(), NO_MORE: noMore() } satisfies Partial<DeskRegion<State, Kind>["states"][State]>;
+const ofEarlier = { WENT_ON: [noRequest, { act: went }], TAKEN_UP: takenUp(), NO_MORE: [{ act: noMore }] } satisfies Partial<DeskRegion<State, Kind>["states"][State]>;
 
 export const request: DeskRegion<State, Kind> = {
   starts: "nothing_asked",
   states: {
     nothing_asked: { ...anywhere, ...ofEarlier, ASKED_ABOUT: ignored, ALOUD: ignored },
-    being_said: { ...anywhere, ...ofEarlier, WENT_ON: [noRequest, ...leads<"WENT_ON">({ act: went }, "being_said", "said")] },
-    may_go_on: { ...anywhere, ...ofEarlier, NO_MORE: noMore("may_go_on", "said") },
+    being_said: { ...anywhere, ...ofEarlier, UNSENT: unsent, WENT_ON: [noRequest, ...leads<"WENT_ON">({ act: went }, "being_said", "said")] },
+    may_go_on: { ...anywhere, ...ofEarlier, NO_MORE: leads<"NO_MORE">({ act: noMore }, "may_go_on", "said") },
     said: { ...anywhere, ...ofEarlier, TAKEN_UP: takenUp("said") },
   },
 };

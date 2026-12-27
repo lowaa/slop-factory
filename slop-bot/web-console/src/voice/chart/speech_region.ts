@@ -1,18 +1,16 @@
 import type { SpeechClass } from "@slop-factory/voice";
 import type { Aloud } from "../echo";
 import type { Words } from "../spoken_request";
-import type { At, Move, Outcome } from "./statechart";
+import type { At } from "./statechart";
 import { ignored } from "./statechart";
-import type { Context, DeskRegion, Effect, Event } from "./desk_chart";
+import type { Context, DeskMoves, DeskRegion, Did, Effect, Event, Of } from "./desk_chart";
 
 // What is read aloud: now, once the user has let go of the button, or never.
 // preparing: progress is on its way, which may well turn out to be nothing to say.
 
 type State = "silent" | "preparing" | "saying";
 type Kind = "SAY" | "PREPARED" | "PLAYED" | "RELEASED" | "STOP_SPEAKING" | "QUIET" | "OVERTAKEN" | "GOES_ON" | "SAY_HELD" | "ANSWERED_BEFORE" | "LEFT" | "HUNG_UP" | "TURNED";
-type Of<T extends Event["type"]> = Extract<Event, { type: T }>;
-type Moves<T extends Event["type"]> = Move<State, Context, Of<T>, Effect>[];
-type Did = Outcome<Context, Effect>;
+type Moves<T extends Event["type"]> = DeskMoves<State, T>;
 type Act<T extends Event["type"]> = (context: Context, event: Of<T>) => Did;
 
 // Playing is what the player has, in the order it is said.

@@ -19,6 +19,8 @@ function at(where: Partial<At>, context: Partial<Context> = {}) {
 }
 const asked = (question: At["question"], context: Partial<Context> = {}) => at({ question }, { question: open, reading, ...context });
 
+const about = (asking: boolean) => ({ request: new SpokenRequest(open.chat), saying: 0, parts: [], asking });
+
 // What the user is taken to say as they begin.
 const began = (now: ReturnType<typeof at>) => deskChart.next(now, {
   type: "SPEECH_BEGAN", utterance: 1, facing: { chat: open.chat }, request: new SpokenRequest(open.chat), repeats: false, page: [], uninterrupted: false,
@@ -50,10 +52,11 @@ describe("a hands-free microphone", () => {
   });
 
   it("listens until the user has heard what is asked of their request, but for a command", () => {
-    const now = asked("wording", { reading: undefined });
-    expect(listens(now, { ...beside, asking: true })).toBe("yes");
+    const now = asked("wording", { reading: undefined, asked: about(true) });
+    expect(listens(now, beside)).toBe("yes");
+    expect(listens(asked("wording", { reading: undefined, asked: about(false) }), beside)).toBe("paused");
     const command = { key: 1, aloud: true } as Context["command"];
-    expect(listens({ ...now, context: { ...now.context, command } }, { ...beside, asking: true })).toBe("paused");
+    expect(listens({ ...now, context: { ...now.context, command } }, beside)).toBe("paused");
   });
 
   it("takes nothing for an answer that is begun while the page speaks", () => {

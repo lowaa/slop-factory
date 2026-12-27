@@ -5,9 +5,9 @@ import { answerToWords, askAgain, hint, identityOf, isChoosing, type Open } from
 import type { Words } from "../spoken_request";
 import { inParts } from "../wording";
 import { isJoined } from "./chat_region";
-import type { Context, DeskRegion, Effect, Event, Reading } from "./desk_chart";
+import type { Context, DeskCondition, DeskMoves, DeskRegion, Did, Effect, Event, Of, Reading } from "./desk_chart";
 import { isHandsFree } from "./listening";
-import { ignored, type Condition, type Move, type Outcome } from "./statechart";
+import { ignored } from "./statechart";
 
 // The question that is open, and when it may be answered by an open microphone:
 // only once it has been heard to its end. What began while it was being read may
@@ -16,10 +16,8 @@ import { ignored, type Condition, type Move, type Outcome } from "./statechart";
 
 type State = "none" | "on_screen" | "wording" | "being_read" | "dying_away" | "open";
 type Kind = "ASKING" | "WORDED" | "NOT_SAID" | "HEARD_OUT" | "FADED" | "TALKED_OVER" | "ANSWER";
-type Of<T extends Event["type"]> = Extract<Event, { type: T }>;
-type Moves<T extends Event["type"]> = Move<State, Context, Of<T>, Effect>[];
-type When<T extends Event["type"]> = Condition<Context, Of<T>>;
-type Did = Outcome<Context, Effect>;
+type Moves<T extends Event["type"]> = DeskMoves<State, T>;
+type When<T extends Event["type"]> = DeskCondition<T>;
 
 const tune: Effect = { do: "tune" };
 
