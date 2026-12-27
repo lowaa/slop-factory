@@ -207,6 +207,14 @@ func TestOnlyAWordThatWasJustPlayedCanBeAnEcho(t *testing.T) {
 	assert.Equal(t, 1, judge(4400, alone).Echoes)
 	assert.Equal(t, 2, judge(4401, alone).Echoes, "both have been played")
 	assert.Equal(t, "no other sound", judge(2000, doubt.Over{}).Lacks)
+	o := &doubt.Orders{}
+	for _, c := range []struct {
+		from int
+		is   bool
+	}{{400, false}, {1499, false}, {2598, false}, {3698, true}} {
+		j := o.Judge(sounded("Stop.", 0.6), replies, &doubt.Over{Level: -20, From: after(c.from), Lone: true}, after(c.from+300))
+		assert.Equal(t, c.is, j.Not == "", "%d: right after one that was refused", c.from)
+	}
 	untimed := append(replies, doubt.Reply{Text: content.NewText("All is well."), Began: began})
 	assert.False(t, new(doubt.Orders).Judge(sounded("Stop.", 0.6), untimed, &doubt.Over{Level: -20, From: after(2000), Lone: true}, after(2300)).Timed)
 }

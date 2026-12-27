@@ -89,7 +89,12 @@ func (r *Reply) read(at time.Time) []string {
 // replies. Its zero value has heard none.
 type Orders struct {
 	refused []refused
+	doubted time.Time // when the last began that was as loud and sure as the user's, but refused
 }
+
+// again is sooner than people say it again: they wait to see whether it worked. What
+// comes back of a reply's "stop" is often followed by a scrap that is heard as another.
+const again = 1100 * time.Millisecond
 
 // refused is an order that may have been an echo, and was as loud as the user's and
 // surely heard.
@@ -165,7 +170,7 @@ func (o *Orders) weigh(j *Judgement, order string, over *Over, since, at time.Ti
 	case over.Clean && over.Still:
 	case !over.Lone:
 		j.Lacks = "no other sound"
-	case j.Near == 0:
+	case j.Near == 0 && over.From.Sub(o.doubted) >= again:
 	case !over.Quiet:
 		j.Lacks = "quiet"
 	case j.Sure < surelySaid:
@@ -179,6 +184,9 @@ func (o *Orders) weigh(j *Judgement, order string, over *Over, since, at time.Ti
 		return
 	}
 	j.Not = "in the reply"
+	if j.Loud {
+		o.doubted = over.From
+	}
 	if j.Loud && j.Sure >= surelySaid {
 		o.refused = append(o.refused, refused{order: order, at: at})
 	}
