@@ -12,8 +12,6 @@ export interface Beside {
   deaf: boolean;
   // Nothing said over speech is to be heard.
   uninterrupted: boolean;
-  // A question about the request is on its way, and the user may still go on.
-  asking: boolean;
 }
 
 interface Now {
@@ -53,7 +51,7 @@ export function listens(now: Now, beside: Beside): "yes" | "paused" | "no" {
   if (at.microphone === "hearing") return "yes";
   if (context.doubtfulCancel) return "no";
   const open = openQuestion(context);
-  if (!open || (!context.command && beside.asking)) return "yes";
+  if (!open || (!context.command && context.asked?.asking)) return "yes";
   if (!open.aloud) return "no";
   if (mayStop(now, beside)) return "yes";
   if (isSpeaking(context) || awaitsEnd(at)) return "paused";

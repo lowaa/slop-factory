@@ -1,5 +1,5 @@
-// Timers are the desk's, each by its name. One that is started anew begins again.
-export class Timers<Name extends string> {
+// Timers are the desk's, each by its name, or by what it is for. One that is started anew begins again.
+export class Timers<Name> {
   private readonly running = new Map<Name, ReturnType<typeof setTimeout>>();
 
   start(name: Name, ms: number, over: () => void) {

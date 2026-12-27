@@ -6,6 +6,7 @@ import type { Words } from "../spoken_request";
 import { inParts } from "../wording";
 import { isJoined } from "./chat_region";
 import type { Context, DeskRegion, Effect, Event, Reading } from "./desk_chart";
+import { isHandsFree } from "./listening";
 import { ignored, type Condition, type Move, type Outcome } from "./statechart";
 
 // The question that is open, and when it may be answered by an open microphone:
@@ -43,12 +44,12 @@ const heard = { to: "open", act: (): Did => ({ do: mayBeAnswered() }) } as const
 
 const asks = ({ command }: Context, { question }: Of<"ASKING">) => openIn({ command, question });
 const isAloud = (context: Context, event: Of<"ASKING">) => !!asks(context, event)?.aloud;
-const isAskedAnew = (context: Context, event: Of<"ASKING">) => event.anew || identityOf(asks(context, event)) !== context.asked;
+const isAskedAnew = (context: Context, event: Of<"ASKING">) => event.anew || identityOf(asks(context, event)) !== context.put;
 
 const put = (before: Effect[]) => (context: Context, event: Of<"ASKING">): Did => {
   const open = asks(context, event)!;
   const id = identityOf(open)!;
-  return { keep: { question: event.question, asked: id }, do: [...before, { do: "put_question", id, open }] };
+  return { keep: { question: event.question, put: id }, do: [...before, { do: "put_question", id, open }] };
 };
 
 // before: what has to end first, by the state that is left. to: where the same
@@ -58,7 +59,7 @@ const asking = ({ before = [], to }: { before?: Effect[]; to?: State } = {}): Mo
   return [
     { when: { name: "a question, but no chat yet", holds: (context, event, at) => !isJoined(at) && !!asks(context, event) }, to: "on_screen", act: keep },
     { when: { name: "no chat yet", holds: (_context, _event, at) => !isJoined(at) }, to: "none", act: keep },
-    { when: { name: "nothing", holds: (context, event) => !asks(context, event) }, to: "none", act: (_, { question }) => ({ keep: { question, asked: undefined }, do: before }) },
+    { when: { name: "nothing", holds: (context, event) => !asks(context, event) }, to: "none", act: (_, { question }) => ({ keep: { question, put: undefined }, do: before }) },
     { when: { name: "something else, aloud", holds: (context, event) => isAskedAnew(context, event) && isAloud(context, event) }, to: "wording", act: put(before) },
     { when: { name: "something else", holds: isAskedAnew }, to: "on_screen", act: put(before) },
     { when: { name: "the same, on screen alone", holds: (context, event) => !isAloud(context, event) }, to: "on_screen", act: keep },
@@ -66,7 +67,7 @@ const asking = ({ before = [], to }: { before?: Effect[]; to?: State } = {}): Mo
   ];
 };
 
-const isStale: When<"WORDED"> = { name: "no longer asked", holds: ({ asked }, { id, again }) => !again && id !== asked };
+const isStale: When<"WORDED"> = { name: "no longer asked", holds: ({ put: last }, { id, again }) => !again && id !== last };
 const worded = (...before: Effect[]): Moves<"WORDED"> => [
   { when: isStale },
   // There is nothing to mistake for an answer.
@@ -80,8 +81,8 @@ const worded = (...before: Effect[]): Moves<"WORDED"> => [
 // Its reading ends first, with the microphone as it was for that.
 const talkedOver: Moves<"TALKED_OVER"> = [
   {
-    // It may have been answered on screen.
-    when: { name: "still asked", holds: (context, { id }) => context.reading?.id === id && openId(context) === id },
+    // It may have been answered on screen, or there is nobody to read it to.
+    when: { name: "still asked, hands-free", holds: (context, { id }, at) => isHandsFree(at) && at.link === "connected" && context.reading?.id === id && openId(context) === id },
     act: ({ reading }) => ({ do: [{ do: "stop_speaking" }, { do: "read_again", id: reading!.id, words: reading!.words }] }),
   },
   {},

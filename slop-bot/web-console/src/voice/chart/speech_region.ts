@@ -9,7 +9,7 @@ import type { Context, DeskRegion, Effect, Event } from "./desk_chart";
 // preparing: progress is on its way, which may well turn out to be nothing to say.
 
 type State = "silent" | "preparing" | "saying";
-type Kind = "SAY" | "PREPARED" | "PLAYED" | "RELEASED" | "STOP_SPEAKING" | "QUIET" | "OVERTAKEN" | "TAKEN_BACK" | "LEFT" | "HUNG_UP" | "TURNED";
+type Kind = "SAY" | "PREPARED" | "PLAYED" | "RELEASED" | "STOP_SPEAKING" | "QUIET" | "OVERTAKEN" | "GOES_ON" | "SAY_HELD" | "ANSWERED_BEFORE" | "LEFT" | "HUNG_UP" | "TURNED";
 type Of<T extends Event["type"]> = Extract<Event, { type: T }>;
 type Moves<T extends Event["type"]> = Move<State, Context, Of<T>, Effect>[];
 type Did = Outcome<Context, Effect>;
@@ -31,6 +31,9 @@ export interface Speech {
   said: number;
   // What came to be read aloud while the user was talking.
   unsaid: readonly Words[];
+  // What was to be said of a request that the user hadn't done with yet. It is said
+  // once all of it was sent.
+  heldBack: readonly Words[];
   // The messages read aloud, the latest last, and those that should have been.
   told: readonly string[];
   unspoken: readonly string[];
@@ -40,7 +43,7 @@ export interface Speech {
   lastAloud?: Aloud & { at: number };
 }
 
-export const nothingSaid: Speech = { playing: [], said: 0, unsaid: [], told: [], unspoken: [], milestoneAt: -Infinity };
+export const nothingSaid: Speech = { playing: [], said: 0, unsaid: [], heldBack: [], told: [], unspoken: [], milestoneAt: -Infinity };
 
 // With "some" progress, there is a milestone at most this often.
 const MILESTONE_EVERY_MS = 60_000;
@@ -125,7 +128,18 @@ function unsaidThen(context: Context, act: (all: readonly Words[]) => Did): Did 
   return { keep: { ...keep, unsaid: [] }, do: effects };
 }
 
+// mayBeMore reports whether there may be more to a request than what an answer to
+// it is about.
+const mayBeMore = ({ asked }: Context, { unsent }: { unsent: boolean }) => !!asked?.saying || unsent;
+
 const later: Moves<"SAY"> = [
+  {
+    when: {
+      name: "there may be more to what it answers",
+      holds: (context, event) => !!event.words.request && event.words.request === context.asked?.request && event.words.source !== "announcement" && mayBeMore(context, event),
+    },
+    act: ({ heldBack }, { words }) => ({ keep: { heldBack: [...heldBack, words] } }),
+  },
   { when: { name: "quiet hours", holds: (_, { quiet, words }) => quiet && !words.wanted }, act: (_, { words }) => ({ do: silences([words]) }) },
   { when: { name: "the button is held", holds: (_context, _event, at) => at.microphone === "holding" }, act: ({ unsaid }, { words }) => ({ keep: { unsaid: [...unsaid, { ...words, heldUp: true }] } }) },
 ];
@@ -168,13 +182,13 @@ const played: Act<"PLAYED"> = ({ playing: before, told, unspoken }, { key, reaso
 
 // takenBack is what was to be said of a request that the user goes on with. A
 // question about it is asked anew of the whole.
-const takenBack: Act<"TAKEN_BACK"> = ({ playing: before, told }, { request }) => {
+const takenBack: Act<"GOES_ON"> = ({ playing: before, told, heldBack }, { request }) => {
   const those = before.filter(({ words }) => words.request === request);
   const playing = before.filter(one => !those.includes(one));
   const back = those.flatMap(({ words }) => words.source === "announcement" ? [] : [words]);
   return {
-    keep: { playing, told: told.filter(message => !back.some(words => words.message === message)) },
-    do: [...stops(those), ...back.map((words): Effect => ({ do: "hold_back", words })), ...tuned(before, playing)],
+    keep: { playing, heldBack: [...heldBack, ...back], told: told.filter(message => !back.some(words => words.message === message)) },
+    do: [...stops(those), ...tuned(before, playing)],
   };
 };
 
@@ -189,10 +203,26 @@ const overtaken: Act<"OVERTAKEN"> = ({ unsaid, playing }) => ({
   }),
 });
 
+const sayHeld: Moves<"SAY_HELD"> = [
+  { when: { name: "nothing is held back", holds: ({ heldBack }) => !heldBack.length } },
+  { when: { name: "there may still be more", holds: mayBeMore } },
+  {
+    act: ({ heldBack }) => {
+      const answered = heldBack.some(({ source }) => source === "reply");
+      return { keep: { heldBack: [] }, do: heldBack.map(words => ({ do: "say_anew", words: { ...words, late: words.source === "progress" && answered } })) };
+    },
+  },
+];
+
+// onScreen is what was held back being left there.
+const onScreen = ({ heldBack, unspoken }: Context): { keep: Pick<Context, "heldBack" | "unspoken">; do: Effect[] } =>
+  ({ keep: { heldBack: [], unspoken: heldBack.reduce<readonly string[]>((those, { message }) => left(those, message), unspoken) }, do: silences(heldBack) });
+
 // What is playing ends once the player says so, as it does at any other time.
 const stopped: Act<"STOP_SPEAKING"> = context => {
   const { keep, do: effects } = drop(context);
-  return { keep, do: [...effects, { do: "drop_held_back" }, ...stops(context.playing)] };
+  const held = onScreen(context);
+  return { keep: { ...keep, ...held.keep }, do: [...effects, ...held.do, ...stops(context.playing)] };
 };
 
 const hushed: Act<"QUIET"> = context => {
@@ -214,6 +244,10 @@ const anywhere = {
   STOP_SPEAKING: [{ act: stopped }] satisfies Moves<"STOP_SPEAKING">,
   QUIET: [{ act: hushed }] satisfies Moves<"QUIET">,
   OVERTAKEN: [{ act: overtaken }] satisfies Moves<"OVERTAKEN">,
+  SAY_HELD: sayHeld,
+  ANSWERED_BEFORE: [
+    { when: { name: "another request", holds: ({ asked }, { request }) => asked?.request !== request } }, { act: onScreen },
+  ] satisfies Moves<"ANSWERED_BEFORE">,
   LEFT: [{ act: unheard }] satisfies Moves<"LEFT">,
   HUNG_UP: [{ to: "silent", act: hungUp }] satisfies Moves<"HUNG_UP">,
   TURNED: [{ act: () => ({ keep: { told: [], unspoken: [], milestoneAt: -Infinity } }) }] satisfies Moves<"TURNED">,
@@ -224,15 +258,15 @@ export const speech: DeskRegion<State, Kind> = {
   states: {
     silent: {
       ...anywhere, SAY: [...later, ...never, ...now("preparing", "saying")], RELEASED: released("preparing", "saying"),
-      PREPARED: ignored, PLAYED: [{ act: played }], TAKEN_BACK: ignored,
+      PREPARED: ignored, PLAYED: [{ act: played }], GOES_ON: ignored,
     },
     preparing: {
       ...anywhere, SAY: [...later, ...now("preparing", "saying")], RELEASED: released("preparing", "saying"),
-      PREPARED: leads(prepared, "saying", "preparing"), PLAYED: leads(played, "preparing", "silent"), TAKEN_BACK: leads(takenBack, "preparing", "silent"),
+      PREPARED: leads(prepared, "saying", "preparing"), PLAYED: leads(played, "preparing", "silent"), GOES_ON: leads(takenBack, "preparing", "silent"),
     },
     saying: {
       ...anywhere, SAY: [...later, ...now("saying")], RELEASED: released("saying"),
-      PREPARED: [{ act: prepared }], PLAYED: leads(played, "saying", "preparing", "silent"), TAKEN_BACK: leads(takenBack, "saying", "preparing", "silent"),
+      PREPARED: [{ act: prepared }], PLAYED: leads(played, "saying", "preparing", "silent"), GOES_ON: leads(takenBack, "saying", "preparing", "silent"),
     },
   },
 };

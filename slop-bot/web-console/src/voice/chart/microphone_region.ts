@@ -93,14 +93,14 @@ const began: Moves<"SPEECH_BEGAN"> = [
     act: (context, { utterance, facing, page }) => ({ keep: { begun: { utterance, said: { ...facing, answers: openId(context), page } } }, do: [{ do: "wipe" }] }),
   },
   {
-    when: { name: "a question is being read, and may be stopped", holds: (context, event, at) => !event.asking && mayStop({ at, context }, event) }, to: "hearing",
+    when: { name: "a question is being read, and may be stopped", holds: (context, event, at) => !context.asked?.asking && mayStop({ at, context }, event) }, to: "hearing",
     act: (context, { utterance, facing }) => ({ keep: { begun: { utterance, said: { ...facing, over: { id: openId(context)!, reading: context.reading!.nth } } } }, do: [notice()] }),
   },
   {
     to: "hearing",
     act: (_, { utterance, facing, page, repeats, held, request }) => {
       const said = { ...facing, repeats, request, held, page };
-      return { keep: { begun: { utterance, said } }, do: [{ do: "wipe" }, { do: "go_on", said, request }] };
+      return { keep: { begun: { utterance, said } }, do: [{ do: "wipe" }, { do: "go_on", request }] };
     },
   },
 ];

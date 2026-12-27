@@ -8,7 +8,7 @@ import { openId } from "./question_region";
 const open: Question = { key: 1, why: "doubts", chat: { id: "7", title: "Garden" }, text: "Merge ticket 47", doubts: [], aloud: true };
 const id = openId({ question: open })!;
 const reading = { id, words: { text: "Is that right?", source: "announcement" as const }, nth: 1, left: 1, stoppable: true };
-const beside: Beside = { chat: true, deaf: false, uninterrupted: false, asking: false };
+const beside: Beside = { chat: true, deaf: false, uninterrupted: false };
 const plays = (...all: Partial<Words>[]) => all.map((words, key) => ({ key, words: { text: "", source: "reply" as const, ...words }, milestone: false }));
 const its = { source: "announcement" as const, question: id };
 
@@ -21,7 +21,7 @@ const asked = (question: At["question"], context: Partial<Context> = {}) => at({
 
 // What the user is taken to say as they begin.
 const began = (now: ReturnType<typeof at>) => deskChart.next(now, {
-  type: "SPEECH_BEGAN", utterance: 1, facing: { chat: open.chat }, request: new SpokenRequest(open.chat), repeats: false, page: [], asking: false, uninterrupted: false,
+  type: "SPEECH_BEGAN", utterance: 1, facing: { chat: open.chat }, request: new SpokenRequest(open.chat), repeats: false, page: [], uninterrupted: false,
 }).snapshot.context.begun!.said;
 
 describe("a hands-free microphone", () => {
