@@ -1,5 +1,7 @@
 import type { SpeechClass } from "@slop-factory/voice";
+import { openQuestion } from "../desk";
 import type { Aloud } from "../echo";
+import { identityOf } from "../questions";
 import type { Words } from "../spoken_request";
 import type { At } from "./statechart";
 import { ignored } from "./statechart";
@@ -9,7 +11,7 @@ import type { Context, DeskMoves, DeskRegion, Did, Effect, Event, Of } from "./d
 // preparing: progress is on its way, which may well turn out to be nothing to say.
 
 type State = "silent" | "preparing" | "saying";
-type Kind = "SAY" | "PREPARED" | "PLAYED" | "RELEASED" | "STOP_SPEAKING" | "QUIET" | "OVERTAKEN" | "GOES_ON" | "SAY_HELD" | "ANSWERED_BEFORE" | "LEFT" | "HUNG_UP" | "TURNED";
+type Kind = "SAY" | "ASKING" | "PREPARED" | "PLAYED" | "RELEASED" | "STOP_SPEAKING" | "QUIET" | "OVERTAKEN" | "GOES_ON" | "SAY_HELD" | "ANSWERED_BEFORE" | "LEFT" | "HUNG_UP" | "TURNED";
 type Moves<T extends Event["type"]> = DeskMoves<State, T>;
 type Act<T extends Event["type"]> = (context: Context, event: Of<T>) => Did;
 
@@ -235,6 +237,16 @@ const hushed: Act<"QUIET"> = context => {
   return { keep, do: [...effects, ...stops(context.playing.filter(({ words }) => !words.wanted))] };
 };
 
+// overAndDone drops a question that is no longer open, but nothing else:
+// a "yes" to one that was answered on screen would answer the next.
+const overAndDone: Act<"ASKING"> = (context, { question }) => {
+  const { command, doubtfulCancel } = context;
+  const open = identityOf(openQuestion({ command, question, doubtfulCancel }));
+  const isOver = (words: Words) => words.question !== undefined && words.question !== open;
+  const { keep, do: effects } = drop(context, isOver);
+  return { keep, do: [...effects, ...stops(context.playing.filter(({ words }) => isOver(words)))] };
+};
+
 const unheard: Act<"LEFT"> = ({ unspoken }, { message, turn, notice }) => ({
   keep: { unspoken: left(unspoken, message) },
   do: [...(turn ? [{ do: "turn_silent" as const, turn }] : []), ...(notice ? [{ do: "notice" as const, text: notice }] : [])],
@@ -248,6 +260,7 @@ const hungUp: Act<"HUNG_UP"> = context => {
 const anywhere = {
   STOP_SPEAKING: [{ act: stopped }] satisfies Moves<"STOP_SPEAKING">,
   QUIET: [{ act: hushed }] satisfies Moves<"QUIET">,
+  ASKING: [{ act: overAndDone }] satisfies Moves<"ASKING">,
   OVERTAKEN: [{ act: overtaken }] satisfies Moves<"OVERTAKEN">,
   SAY_HELD: sayHeld,
   ANSWERED_BEFORE: [

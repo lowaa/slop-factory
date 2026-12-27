@@ -43,30 +43,6 @@ export const knownFaults: KnownFault[] = [
     },
   },
   {
-    ticket: 476, what: "reads out a question that was answered while the button was held",
-    happens: async b => {
-      await b.enter();
-      await b.hold();
-      b.desk.release();
-      await b.hold();
-      await b.written("Merge ticket 230", critical("230"));
-      b.desk.forget(b.state.question!.key);
-      b.desk.release();
-      return !b.state.question && b.announced.includes(question);
-    },
-  },
-  {
-    ticket: 476, what: "goes on reading out a question that is answered meanwhile",
-    happens: async b => {
-      await b.enter();
-      await b.say("Merge ticket 230", critical("230"));
-      b.sounds();
-      b.desk.forget(b.state.question!.key);
-      await b.settle();
-      return !b.state.question && b.state.speaking;
-    },
-  },
-  {
     ticket: 478, what: "drops a command in doubt for the next one, without a word",
     happens: async b => {
       await handsFree(b);
