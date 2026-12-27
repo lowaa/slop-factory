@@ -202,7 +202,7 @@ async function goesOn(user: HandsFree) {
   await user.utter();
   await user.button("Cancel turn").waitFor();
   const turn = await user.turn();
-  assert.equal(await user.page.evaluate(() => window.tones()), tones + 1);
+  await user.page.waitForFunction(want => window.tones() === want, tones + 1);
   // Words that only fill the silence aren't an answer.
   await desk.tab.announces(/Working on it|Okay, looking into it|I’m on it|Okay, one moment/);
   await user.audible(true);
