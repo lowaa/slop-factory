@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { StreamError } from "@slop-factory/voice";
 import { idle, reply, said, VoiceBench } from "../test/voice";
 import { VoiceChatError, type ChatState } from "./voice_chat";
 
@@ -740,7 +739,7 @@ describe("answering aloud", () => {
   it("leaves a command to the screen too after voice was lost", async () => {
     await b.enter();
     await b.say("Open the slop chat");
-    await b.stream.receive(new StreamError("lost", "gone"));
+    await b.loses();
     await b.settle();
     expect(b.state.command?.aloud).toBe(false);
     const { microphones } = b;
@@ -750,7 +749,7 @@ describe("answering aloud", () => {
 
   it("is for the screen alone after voice was lost", async () => {
     await ask();
-    await b.stream.receive(new StreamError("lost", "gone"));
+    await b.loses();
     await b.settle();
     expect(b.state.question?.aloud).toBe(false);
     const { microphones } = b;

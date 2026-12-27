@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Doubt } from "@slop-factory/voice";
 import { reply, said, VoiceBench } from "../test/voice";
+import { heardOut, LAG_MS } from "../test/voice_clock";
 import { VoiceChatError } from "./voice_chat";
 
 let b: VoiceBench;
@@ -18,15 +19,7 @@ afterEach(() => {
 });
 
 const merge: Doubt[] = [{ words: "234", reason: "critical" }];
-// The test speaker's output lags this far behind what it was given.
-const LAG_MS = 40;
-
-// The question is heard, all of it, the device's lag included.
-async function heard() {
-  b.sounds();
-  await b.endsQuestion();
-  await vi.advanceTimersByTimeAsync(LAG_MS);
-}
+const heard = () => heardOut(b);
 
 // Set so that nothing said over speech is heard, not even "stop".
 describe("a question read out hands-free", () => {
@@ -79,7 +72,7 @@ describe("a question read out hands-free", () => {
     expect(parts.join(" ")).toBe(`You said: ${long.slice(0, -1)}. Is that right?`);
     const ids = b.stream.sent.flatMap(m => m.kind === "speak" ? [m.playbackId] : []);
     b.sounds();
-    for (const playbackId of ids.slice(0, -1)) await b.stream.receive({ kind: "playback_ended", playbackId, reason: "finished", failure: "" }); // oxlint-disable-line no-await-in-loop -- one after another
+    for (const playbackId of ids.slice(0, -1)) await b.finishes(playbackId); // oxlint-disable-line no-await-in-loop -- one after another
     await vi.advanceTimersByTimeAsync(LAG_MS);
     expect(b.isHeard()).toBe(false);
     await b.endsQuestion();
@@ -199,7 +192,7 @@ describe("a question read out hands-free", () => {
     await b.written("Run the tests.");
     expect(b.announced).toEqual(["Now in Slop Voice planning.", "You said: Run the tests. That was to Review component. Send it there?"]);
     const arrival = b.stream.sent.find(m => m.kind === "speak" && m.text.startsWith("Now in"));
-    await b.stream.receive({ kind: "playback_ended", playbackId: arrival?.kind === "speak" ? arrival.playbackId : "", reason: "finished", failure: "" });
+    await b.finishes(arrival?.kind === "speak" ? arrival.playbackId : "");
     await heard();
     await b.utters("Yes.");
     expect(b.chat.sent).toMatchObject([{ chat: "7", text: "Run the tests." }]);
@@ -228,7 +221,7 @@ describe("a question read out hands-free", () => {
     expect(b.microphones).toBe(1);
     b.desk.readAloud(b.state.messages[0].id);
     expect(b.isHeard()).toBe(false);
-    await b.stream.receive({ kind: "playback_ended", playbackId: b.sounds(), reason: "finished", failure: "" });
+    await b.finishes(b.sounds());
     await b.settle();
     expect(b.microphones).toBe(1);
   });
@@ -363,7 +356,7 @@ describe("stopping a question as it is read", () => {
     await b.utters("Open the slop chat");
     await b.starts(b.sounds());
     await b.ends();
-    await b.stream.receive({ kind: "input_failed", utterance: 2, reason: "failed" });
+    await b.isntWrittenDown();
     await b.settle();
     expect(b.announced).toEqual([which, which]);
     await heard();

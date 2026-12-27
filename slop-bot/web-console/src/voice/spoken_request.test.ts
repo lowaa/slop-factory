@@ -50,7 +50,7 @@ describe("a request with a pause in it", () => {
     await b.ends();
     await b.goesOn();
     await b.written("Fix the bug.");
-    await b.stream.receive({ kind: "input_failed", utterance: 2, reason: "failed" });
+    await b.isntWrittenDown();
     await b.settle();
     expect(sent()).toEqual([["start", "Fix the bug.", undefined]]);
   });
@@ -61,7 +61,7 @@ describe("a request with a pause in it", () => {
     await b.goesOn();
     await b.written("Fix the bug.");
     await b.ends();
-    await b.stream.receive({ kind: "input_failed", utterance: 2, reason: "failed" });
+    await b.isntWrittenDown();
     await b.settle();
     expect(sent()).toEqual([["start", "Fix the bug.", undefined]]);
   });

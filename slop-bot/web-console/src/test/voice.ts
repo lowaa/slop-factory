@@ -1,5 +1,5 @@
 import { MemoryStore, type KeyValueStore } from "@slop-factory/storage";
-import { MicrophoneError, ReadinessWatch, type Choices, type Doubt, type MicrophoneOptions, type MicrophoneProblem, type Readiness } from "@slop-factory/voice";
+import { MicrophoneError, ReadinessWatch, StreamError, type Choices, type Doubt, type MicrophoneOptions, type MicrophoneProblem, type Readiness } from "@slop-factory/voice";
 import { TestPlayer, TestTransport } from "@slop-factory/voice/testing";
 
 import type { Desk } from "../voice/desk";
@@ -296,12 +296,33 @@ export class VoiceBench {
     return last!.playbackId;
   }
 
-  // The question being read reaches its end, as far as the page is told.
+  // Something said aloud reaches its end, as far as the page is told: the last
+  // that was asked for, or another.
+  finishes(playbackId = this.stream.sent.findLast(m => m.kind === "speak")!.playbackId, reason: "finished" | "failed" = "finished", failure = reason === "failed" ? "failed" : "") {
+    return this.stream.receive({ kind: "playback_ended", playbackId, reason, failure });
+  }
+
+  // The question being read does.
   async endsQuestion(reason: "finished" | "failed" = "finished") {
     const last = this.stream.sent.findLast(m => m.kind === "speak" && m.source === "announcement");
     if (last?.kind !== "speak") throw new Error("nothing was asked");
-    await this.stream.receive({ kind: "playback_ended", playbackId: last.playbackId, reason, failure: reason === "failed" ? "failed" : "" });
+    await this.finishes(last.playbackId, reason);
     await settle();
+  }
+
+  // What was said last, or is still being said, can't be written down.
+  isntWrittenDown(reason = "failed") {
+    return this.stream.receive({ kind: "input_failed", utterance: this.said + 1, reason });
+  }
+
+  // Slop Voice can no longer tell when anyone speaks.
+  goesDeaf() {
+    return this.stream.receive({ kind: "input_failed", utterance: 0, reason: "failed" });
+  }
+
+  // The connection to Slop Voice goes. limit: it has no room for this page.
+  loses(why: "lost" | "limit" = "lost") {
+    return this.stream.receive(new StreamError(why, why));
   }
 
   // What the page said of itself.

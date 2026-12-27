@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryStore } from "@slop-factory/storage";
-import { StreamError } from "@slop-factory/voice";
 import { offered } from "../test/voice_choices";
 import { earlier, idle, reply, said, VoiceBench } from "../test/voice";
 import { VoiceChatError } from "./voice_chat";
@@ -15,12 +14,11 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const gone = () => new StreamError("lost", "gone");
 const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 const uncertain = () => Promise.reject(new VoiceChatError("unknown", "unreachable"));
 
-async function lose(error = gone()) {
-  await b.stream.receive(error);
+async function lose(why?: "limit") {
+  await b.loses(why);
   await b.settle();
 }
 
@@ -157,7 +155,7 @@ describe("losing Slop Voice", () => {
     await b.enter();
     await lose();
     await pass(500);
-    await lose(new StreamError("limit", "full"));
+    await lose("limit");
     expect(b.state.notice).toContain("as much as it allows");
     expect(b.transport.streams).toHaveLength(2);
     await pass(2_000);
