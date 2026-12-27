@@ -68,13 +68,19 @@ const press: Moves<"PRESS"> = [{
   },
 }];
 
+// Only the user's own end of it clears what the page shows: they may not have seen it.
+function ended(why: HandsFreeEnd, talking: boolean): Effect[] {
+  const text = endings[why] ?? (talking ? unfinished : undefined);
+  return text || why === "user" ? [notice(text)] : [];
+}
+
 const end = (...more: ("drop_words")[]): Moves<"END_HANDS_FREE"> => [{
   to: "idle",
   act: ({ begun }, { why }) => ({
     keep: { begun: undefined },
     do: [
       { do: "end_watch" }, { do: "discard_audio" }, { do: "stop_speaking" }, ...more.map(what => ({ do: what, said: begun!.said })),
-      notice(endings[why] ?? (more.length ? unfinished : undefined)), { do: "leave_hands_free", stays: why !== "left" },
+      ...ended(why, more.length > 0), { do: "leave_hands_free", stays: why !== "left" },
     ],
   }),
 }];

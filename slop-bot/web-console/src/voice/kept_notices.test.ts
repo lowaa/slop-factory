@@ -76,3 +76,12 @@ it("tells of all that was said over a question that is gone", async () => {
   expect(b.state.notice).toContain("“And test it.”");
   expect(b.state.notice).toContain("“Then tell me.”");
 });
+
+it("goes on telling of a command as the chat takes no more", async () => {
+  await saysAndMoves("How is it going?", "Which chat is this?");
+  await b.isntWrittenDown();
+  b.chat.update({ archived: true });
+  await b.settle();
+  expect(b.state.hands).toBeUndefined();
+  expect(b.state.notice).toBe(`${which} ${failed}`);
+});
