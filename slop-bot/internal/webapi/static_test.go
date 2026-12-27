@@ -33,15 +33,16 @@ func unzipped(t *testing.T, data []byte) string {
 func TestPackagedFilesCompressed(t *testing.T) {
 	t.Parallel()
 	h := handler(&service{feed: &feed{}}, slog.New(slog.DiscardHandler))
-	get := func(path, accept string) *httptest.ResponseRecorder {
+	ask := func(method, path, accept string) *httptest.ResponseRecorder {
 		r := browserRequest(t, "")
-		r.Method = http.MethodGet
+		r.Method = method
 		r.URL.Path = path
 		r.Header.Set("Accept-Encoding", accept)
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
 		return w
 	}
+	get := func(path, accept string) *httptest.ResponseRecorder { return ask(http.MethodGet, path, accept) }
 	dist := subtree(assets, "dist")
 	packaged := 0
 	require.NoError(t, fs.WalkDir(dist, ".", func(name string, entry fs.DirEntry, err error) error {
@@ -82,6 +83,10 @@ func TestPackagedFilesCompressed(t *testing.T) {
 	}
 	for _, path := range []string{consoleDocument, landingDocument, "/assets/stale.js"} {
 		assert.Equal(t, http.StatusNotFound, get(path, "gzip").Code, path)
+	}
+	for _, path := range []string{consolePath, "/worker.js"} {
+		assert.Equal(t, http.StatusOK, ask(http.MethodHead, path, "gzip").Code, path)
+		assert.Equal(t, http.StatusNotFound, ask(http.MethodPost, path, "gzip").Code, path)
 	}
 }
 
