@@ -8,10 +8,14 @@ export interface Happening {
   type: string;
 }
 
+// The state that each region is in, by its name.
+export type At = Readonly<Record<string, string>>;
+
 export interface Condition<C, E> {
   // As the drawing has it.
   name: string;
-  holds: (context: C, event: E) => boolean;
+  // at is how it was before the event, for what depends on another region.
+  holds: (context: C, event: E, at: At) => boolean;
 }
 
 export interface Outcome<C, F> {
@@ -49,6 +53,11 @@ export interface AnyMove<C, E, F> {
 // Regions are any, by name.
 export type Regions<E extends Happening> = Record<string, { starts: string; states: Record<string, { [T in E["type"]]?: unknown }> }>;
 
+// chosen is the move that a state makes of an event.
+export function chosen<C, E, F>(moves: readonly AnyMove<C, E, F>[], { at, context }: { at: At; context: C }, event: E) {
+  return moves.findIndex(({ when }) => !when || when.holds(context, event, at));
+}
+
 type StatesOf<R> = { [N in keyof R]: R[N] extends { states: infer S } ? keyof S : never };
 
 export interface Snapshot<R, C> {
@@ -62,6 +71,13 @@ export interface Where<E extends Happening> {
   region: string;
   state: string;
   event: E["type"];
+}
+
+// Told is an event as XState is given it.
+interface Told<E> {
+  type: string;
+  event: E;
+  at: At;
 }
 
 export class Statechart<R extends Regions<E>, C extends object, E extends Happening, F extends object> {
@@ -78,7 +94,8 @@ export class Statechart<R extends Regions<E>, C extends object, E extends Happen
   }
 
   next({ at, context }: Snapshot<R, C>, event: E): { snapshot: Snapshot<R, C>; effects: F[] } {
-    const [after, actions] = transition(this.machine, this.machine.resolveState({ value: at, context }), event);
+    // A guard isn't told of the other regions' states by itself.
+    const [after, actions] = transition(this.machine, this.machine.resolveState({ value: at, context }), { type: event.type, event, at });
     return { snapshot: this.plain(after), effects: actions.flatMap(({ type, params }) => type === "effect" ? [params] : []) };
   }
 
@@ -104,7 +121,7 @@ export class Statechart<R extends Regions<E>, C extends object, E extends Happen
   private build(context: C) {
     const { createMachine } = setup({
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion, typescript/no-unnecessary-type-assertion -- how XState is told of types
-      types: {} as { context: C; events: E },
+      types: {} as { context: C; events: Told<E> },
       // Never run: the caller carries out what it was given.
       actions: { effect: (_args, _effect: F) => {} },
     });
@@ -124,8 +141,8 @@ export class Statechart<R extends Regions<E>, C extends object, E extends Happen
     }
     return moves.map(({ when, to, act }) => ({
       target: to,
-      guard: when && (({ context, event }: { context: C; event: E }) => when.holds(context, event)),
-      actions: act && enqueueActions<C, E, undefined, E, never, never, never, never, never>(({ context, event, enqueue }) => {
+      guard: when && (({ context, event: { event, at } }: { context: C; event: Told<E> }) => when.holds(context, event, at)),
+      actions: act && enqueueActions<C, Told<E>, undefined, Told<E>, never, never, never, never, never>(({ context, event: { event }, enqueue }) => {
         const { keep, do: effects = [] } = act(context, event);
         if (keep) enqueue.assign(keep);
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- it isn't told in here which actions there are

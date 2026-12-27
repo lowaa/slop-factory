@@ -130,7 +130,9 @@ each thing that goes on by itself, its states, and what each does at each event.
 It only decides: what is to be done comes back as effects, which the desk carries
 out. XState runs it, behind `statechart.ts`. [Its drawing](../docs/voice_chart.md)
 is made from it, and `desk_chart.test.ts` fires every event in every state that
-can be reached. A rule that is known to be broken is in
+can be reached. It explores in parts, as regions side by side multiply: a new
+region gets a part of its own, with the events of others that it depends on. A
+rule that is known to be broken is in
 `src/test/known_faults.ts`, until it is put right.
 
 `desk_walk.test.ts` and `desk_order.test.ts` write out all that comes of 60 long
