@@ -273,8 +273,7 @@ export class VoiceWalk {
     if (this.wrongs.length) throw wrong(this.wrongs.join(", and "));
     for (const [what, is] of impossible) if (is(state)) throw wrong(what);
     for (const { text, asks } of this.current?.aloud.values() ?? []) {
-      // One that has been answered may still be read (#476), and one that was
-      // talked over as the user went elsewhere may be read twice (#477).
+      // One that has been answered may still be read (#476).
       if (asks && !this.asked.some(one => text.includes(one))) throw wrong(`it reads a question that it doesn’t ask: ${text}`);
     }
     // It may ask both of what was said hands-free, which stays so after that (#475).

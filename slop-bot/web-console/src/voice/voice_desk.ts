@@ -300,7 +300,7 @@ export class VoiceDesk implements Desk {
 
   private turnTo(id: string | undefined) {
     this.reopen.reset();
-    const { chat, draft, notice: _notice, announcement: _announcement, ...rest } = this.state.snapshot();
+    const { chat, draft } = this.state.snapshot();
     if (chat) this.left.set(chat.id, chat.activity);
     if (chat && id) this.before = { id: chat.id, title: chat.title };
     this.created = undefined;
@@ -308,6 +308,8 @@ export class VoiceDesk implements Desk {
     this.times.forget();
     this.stopSpeaking();
     this.happens({ type: "GONE_ELSEWHERE" });
+    // Only now, as falling silent can turn the microphone off.
+    const { notice: _notice, announcement: _announcement, ...rest } = this.state.snapshot();
     this.state.set({ ...rest, ...shownOf(this.chart), chat: undefined, messages: [], unsure: false,
       draft: this.draftOf(id) ?? (draft === undefined ? undefined : "") });
     this.personal.select(id);

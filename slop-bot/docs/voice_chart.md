@@ -263,9 +263,11 @@ stateDiagram-v2
   on_screen --> being_read: WORDED [otherwise], ANSWER [not understood, the first time or of several chats]
   wording --> open: WORDED [not to be read out]
   wording --> being_read: WORDED [otherwise], ANSWER [not understood, the first time or of several chats]
+  being_read --> on_screen: SELECT [otherwise]
   being_read --> open: WORDED [not to be read out], NOT_SAID [otherwise], HEARD_OUT [otherwise]
   being_read --> being_read: WORDED [otherwise], ANSWER [not understood, the first time or of several chats]
   being_read --> dying_away: HEARD_OUT [it still sounds]
+  dying_away --> on_screen: SELECT [otherwise]
   dying_away --> open: WORDED [not to be read out], FADED
   dying_away --> being_read: WORDED [otherwise], ANSWER [not understood, the first time or of several chats]
   open --> open: WORDED [not to be read out]
@@ -295,8 +297,6 @@ stateDiagram-v2
 | on_screen | WORDED | no longer asked |  |  |
 | on_screen | WORDED | not to be read out | open | tune |
 | on_screen | WORDED | otherwise | being_read | read_question, tune |
-| on_screen | TALKED_OVER | still asked, hands-free |  | stop_speaking, read_again |
-| on_screen | TALKED_OVER | otherwise |  |  |
 | on_screen | ANSWER | settled already |  | notice |
 | on_screen | ANSWER | an answer to a command |  |  |
 | on_screen | ANSWER | no |  | discard_words, notice, answered |
@@ -314,8 +314,6 @@ stateDiagram-v2
 | wording | WORDED | no longer asked |  |  |
 | wording | WORDED | not to be read out | open | tune |
 | wording | WORDED | otherwise | being_read | read_question, tune |
-| wording | TALKED_OVER | still asked, hands-free |  | stop_speaking, read_again |
-| wording | TALKED_OVER | otherwise |  |  |
 | wording | ANSWER | settled already |  | notice |
 | wording | ANSWER | an answer to a command |  |  |
 | wording | ANSWER | no |  | discard_words, notice, answered |
@@ -323,6 +321,8 @@ stateDiagram-v2
 | wording | ANSWER | number |  | correct_words, answered |
 | wording | ANSWER | not understood, the first time or of several chats | being_read | notice, read_question, tune |
 | wording | ANSWER | otherwise |  | notice |
+| being_read | SELECT | the same chat |  |  |
+| being_read | SELECT | otherwise | on_screen |  |
 | being_read | ASKING | a question, but no chat yet | on_screen |  |
 | being_read | ASKING | no chat yet | none |  |
 | being_read | ASKING | nothing | none |  |
@@ -348,6 +348,8 @@ stateDiagram-v2
 | being_read | HEARD_OUT | more to come |  |  |
 | being_read | HEARD_OUT | it still sounds | dying_away | start_timer dying_away |
 | being_read | HEARD_OUT | otherwise | open | tune |
+| dying_away | SELECT | the same chat |  |  |
+| dying_away | SELECT | otherwise | on_screen | stop_timer dying_away |
 | dying_away | ASKING | a question, but no chat yet | on_screen | stop_timer dying_away |
 | dying_away | ASKING | no chat yet | none | stop_timer dying_away |
 | dying_away | ASKING | nothing | none | stop_timer dying_away |
@@ -388,12 +390,12 @@ stateDiagram-v2
 
 Ignored on purpose:
 
-- none: NOT_SAID, HEARD_OUT, FADED, TALKED_OVER
-- on_screen: NOT_SAID, HEARD_OUT, FADED
-- wording: NOT_SAID, HEARD_OUT, FADED
+- none: SELECT, NOT_SAID, HEARD_OUT, FADED, TALKED_OVER
+- on_screen: SELECT, NOT_SAID, HEARD_OUT, FADED, TALKED_OVER
+- wording: SELECT, NOT_SAID, HEARD_OUT, FADED, TALKED_OVER
 - being_read: FADED
 - dying_away: NOT_SAID, HEARD_OUT
-- open: NOT_SAID, HEARD_OUT, FADED, TALKED_OVER
+- open: SELECT, NOT_SAID, HEARD_OUT, FADED, TALKED_OVER
 
 ## turn
 
