@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { idle, reply, said, VoiceBench } from "../test/voice";
-import { Outbox } from "./outbox";
+import { Outbox, type OutboxPorts } from "./outbox";
 import { SpokenRequest } from "./spoken_request";
 import { VoiceChatError } from "./voice_chat";
 
@@ -400,14 +400,27 @@ describe("a command to the page", () => {
   });
 });
 
-it("isn't taken back once it may have arrived", async () => {
-  const chat = { id: "7", title: "Seven" };
+const chat = { id: "7", title: "Seven" };
+const outboxOf = (send: OutboxPorts["send"]) => new Outbox({
+  selected: () => "7", look: () => Promise.resolve({ chat: { ...chat, ...idle }, cursor: "" }), send,
+  sending: vi.fn(), settled: vi.fn(), delivered: vi.fn(), changed: vi.fn(),
+});
+
+it("is taken back whole, what the user wants sent as it is included, before the chat goes on to what isn't part of it", async () => {
   const request = new SpokenRequest(chat);
-  const outbox = new Outbox({
-    selected: () => "7", look: () => Promise.resolve({ chat: { ...chat, ...idle }, cursor: "" }),
-    send: () => Promise.reject(new VoiceChatError("unknown", "unreachable")),
-    sending: vi.fn(), settled: vi.fn(), delivered: vi.fn(), changed: vi.fn(),
-  });
+  const send = vi.fn<OutboxPorts["send"]>(() => Promise.resolve({ message: "10" }));
+  const outbox = outboxOf(send);
+  outbox.add({ chat, text: "Merge ticket 234.", doubts: merge, request });
+  outbox.add({ chat, text: "And test it.", doubts: [], request }, true);
+  outbox.add({ chat, text: "Something else.", doubts: [] });
+  expect(outbox.takeBack(request).map(({ text }) => text)).toEqual(["Merge ticket 234.", "And test it."]);
+  await b.settle();
+  expect(send.mock.calls.map(([{ text }]) => text)).toEqual(["Something else."]);
+});
+
+it("isn't taken back once it may have arrived", async () => {
+  const request = new SpokenRequest(chat);
+  const outbox = outboxOf(() => Promise.reject(new VoiceChatError("unknown", "unreachable")));
   outbox.add({ chat, text: "Fix the bug.", doubts: [], request });
   outbox.add({ chat, text: "And test it.", doubts: [], request });
   await b.settle();
@@ -433,8 +446,7 @@ it("leaves alone what may have arrived when the user goes on, and takes the rest
   expect(b.chat.sent[1].requestId).toBe(b.chat.sent[0].requestId);
 });
 
-// Today's behaviour, which #480 is to put right.
-it("sends twice what waits behind a question if the user goes on", async () => {
+it("takes along what waits behind a question if the user goes on, and sends it once", async () => {
   await b.starts();
   await b.ends();
   await b.goesOn();
@@ -448,14 +460,15 @@ it("sends twice what waits behind a question if the user goes on", async () => {
   expect(b.chat.sent).toEqual([]);
   await b.starts();
   await b.settle();
-  expect(sent()).toEqual([["start", "And test it.", undefined]]);
+  expect(b.chat.sent).toEqual([]);
   await b.ends();
   await b.written("Then tell me.");
+  expect(b.chat.sent).toEqual([]);
   const { key, text } = b.state.question!;
   expect(text).toBe("Merge ticket 234. And test it. Then tell me.");
   b.desk.answer(key, text);
   await b.settle();
-  expect(b.chat.sent.map(prompt => prompt.text)).toEqual(["And test it.", text]);
+  expect(b.chat.sent.map(prompt => prompt.text)).toEqual([text]);
 });
 
 it("keeps to the chat in which it was begun", async () => {

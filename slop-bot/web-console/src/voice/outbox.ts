@@ -126,7 +126,7 @@ export class Outbox {
     const { id } = request.chat;
     const lane = this.lanes.get(id) ?? [];
     const idle = lane.filter((item, at) => item.request === request && !item.prompt && !(at === 0 && this.busy.has(id)));
-    for (const item of idle) this.remove(item);
+    if (idle.length) this.remove(id, ...idle);
     return idle.map(({ chat, text, doubts, spoken }) => ({ chat, text, doubts, spoken }));
   }
 
@@ -180,7 +180,7 @@ export class Outbox {
 
   discard(key: number) {
     const item = this.asked(key);
-    if (item) this.remove(item);
+    if (item) this.remove(item.chat.id, item);
   }
 
   // hush leaves what is being asked to be answered on screen alone.
@@ -201,10 +201,11 @@ export class Outbox {
     return undefined;
   }
 
-  private remove(item: Pending) {
-    const { id } = item.chat;
-    this.unsend(item);
-    const rest = this.lanes.get(id)?.filter(other => other !== item) ?? [];
+  // remove takes out all of the items before the chat goes on: the next in it
+  // may be one of them.
+  private remove(id: string, ...items: Pending[]) {
+    for (const item of items) this.unsend(item);
+    const rest = this.lanes.get(id)?.filter(item => !items.includes(item)) ?? [];
     if (rest.length) this.lanes.set(id, rest);
     else this.lanes.delete(id);
     this.advance(id);
@@ -285,6 +286,6 @@ export class Outbox {
       chat: chat.id, message, request, joins: prompt?.action === "join",
       submitted: spoken && sentAt !== undefined ? { spoken, at: sentAt, waited } : undefined,
     });
-    this.remove(item);
+    this.remove(chat.id, item);
   }
 }
