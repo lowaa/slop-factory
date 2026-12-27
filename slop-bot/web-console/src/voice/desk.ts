@@ -3,6 +3,7 @@ import type { MicrophoneOptions, MicrophoneProblem, Player, Readiness, Readiness
 import type { HeldWords } from "./held";
 import type { ChatName, Question } from "./outbox";
 import type { PersonalState } from "./personal";
+import { deaf } from "./services";
 import type { Overrides } from "./settings";
 import type { SettingsStore } from "./settings_store";
 import type { Readable } from "./store";
@@ -47,6 +48,10 @@ export interface DeskState {
   following: Extract<FollowEvent, { kind: "status" }>["status"];
   // The chat has been out of reach for too long to go on talking to it.
   cutOff: boolean;
+  // Whether this conversation can use voice, once that is known.
+  readiness?: Readiness;
+  // Why this browser can't use a microphone here at all.
+  microphone?: MicrophoneProblem;
   // The connection to Slop Voice. It comes back by itself after a loss.
   voice: "closed" | "opening" | "open" | "lost";
   // What had gone is back, but for the microphone, until the next press.
@@ -200,4 +205,37 @@ export function closed({ chat, following }: Pick<DeskState, "chat" | "following"
   if (chat?.archived) return "archived";
   if (chat?.workspaceUnavailable) return "read_only";
   return following === "unavailable" ? "gone" : undefined;
+}
+
+type Asking = Pick<DeskState, "command" | "question" | "doubtfulCancel" | "hands">;
+
+// openQuestion is the one to answer now, of those that can be answered aloud.
+export function openQuestion({ command, question }: Pick<Asking, "command" | "question">) {
+  return command ?? question;
+}
+
+export function isAsking(state: Omit<Asking, "hands">) {
+  return !!(openQuestion(state) ?? state.doubtfulCancel);
+}
+
+// isForVoice reports whether the open question can be answered aloud now.
+// Muted, it is for the screen alone.
+export function isForVoice({ hands, ...asking }: Asking) {
+  return !!openQuestion(asking)?.aloud && !hands?.muted;
+}
+
+export function canTalk(state: DeskState) {
+  const { chat, cutOff, microphone, doubtfulCancel, personal } = state;
+  const open = openQuestion(state);
+  return !!chat && !cutOff && !deaf(personal.services) && (!open || open.aloud) && !doubtfulCancel && !microphone;
+}
+
+export function canStartHandsFree(state: DeskState) {
+  const { hands, talk, transcribing, readiness } = state;
+  return !hands && !isAsking(state) && talk === "off" && !transcribing && canTalk(state) && readiness?.status === "ready" && readiness.handsFree;
+}
+
+// canUndoName reports whether the page's last words are about a new name.
+export function canUndoName({ announcement, renamed }: Pick<DeskState, "announcement" | "renamed">) {
+  return !!announcement && renamed?.told === announcement;
 }
