@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 
@@ -88,15 +89,52 @@ func TestSendReachesAReaderOfOneLine(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = f.Close() })
 	ctx := testwait.Context(t, "the reader and the send")
-	out := make(chan string, 1)
-	go func() {
-		b, _ := exec.CommandContext(ctx, "head", "-n", "1", f.Path()).Output() // #nosec G204 -- the test's own FIFO
-		out <- string(b)
-	}()
-	require.NoError(t, f.Send(ctx, "released"))
-	assert.Equal(t, "released\n", <-out)
+	head := startHead(ctx, t, f)
+	sent := make(chan error, 1)
+	go func() { sent <- f.Send(ctx, "released") }()
+	// A head that left before the send found it is why the send would hang,
+	// so it is looked at first.
+	<-head.done
+	require.NoError(t, head.err, "head gave %q", head.out)
+	require.Equal(t, "released\n", head.out)
+	require.NoError(t, <-sent)
 	require.NoError(t, f.Unread(ctx))
 	require.NoError(t, f.Close())
+}
+
+// head is a "head -n 1" of a FIFO: what it gave and how it ended, once done
+// is closed.
+type head struct {
+	done chan struct{}
+	out  string
+	err  error
+}
+
+func startHead(ctx context.Context, t *testing.T, f *testfifo.FIFO) *head {
+	t.Helper()
+	h := &head{done: make(chan struct{})}
+	cmd := exec.CommandContext(ctx, "head", "-n", "1", f.Path()) // #nosec G204 -- the test's own FIFO
+	go func() {
+		defer close(h.done)
+		b, err := cmd.CombinedOutput()
+		h.out, h.err = string(b), err
+	}()
+	return h
+}
+
+// A line longer than the FIFO holds waits for the reader to take it.
+func TestSendWritesALineLongerThanTheFIFOHolds(t *testing.T) {
+	t.Parallel()
+	f, err := testfifo.Make(path(t))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = f.Close() })
+	ctx := testwait.Context(t, "the reader and the send")
+	long := strings.Repeat("x", 1<<20)
+	head := startHead(ctx, t, f)
+	require.NoError(t, f.Send(ctx, long))
+	<-head.done
+	require.NoError(t, head.err)
+	assert.Equal(t, len(long)+1, len(head.out))
 }
 
 func TestSendGivesUpWhenNothingReads(t *testing.T) {

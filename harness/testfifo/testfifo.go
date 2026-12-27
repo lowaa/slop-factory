@@ -24,8 +24,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// pollEvery is how often Unread looks again: a reader's going is told by
-// no event.
+// pollEvery is how often AwaitReader and Unread look again: no event tells
+// of a reader's coming or going.
 const pollEvery = 5 * time.Millisecond
 
 // ErrOpen is a FIFO this side has opened before: its end is opened once,
@@ -133,42 +133,58 @@ func (f *FIFO) WriteLine(line string) error {
 	return err
 }
 
-// Send opens the FIFO to write, which waits until a reader is opening it,
-// so its return says the reader has got that far. It writes line, and keeps
+// Send waits until a reader has the FIFO open or is asleep opening it, so
+// its return says the reader has got that far. It writes line, and keeps
 // the FIFO open until Close, so a reader still asleep in its open finds it
 // there when it wakes: read one line, not to the end.
 func (f *FIFO) Send(ctx context.Context, line string) error {
 	if err := f.claim(); err != nil {
 		return err
 	}
-	type open struct {
-		w   *os.File
-		err error
+	w, err := AwaitReader(ctx, f.path)
+	if err != nil {
+		return err
 	}
-	opened := make(chan open, 1)
-	go func() {
-		w, err := os.OpenFile(f.path, os.O_WRONLY, 0) // #nosec G304 -- the caller's own FIFO
-		opened <- open{w, err}
-	}()
-	select {
-	case o := <-opened:
-		if o.err != nil {
-			return fmt.Errorf("testfifo: %w", o.err)
+	return f.write(w, line)
+}
+
+// AwaitReader opens the FIFO at path to write once a reader has it open, or
+// is asleep opening it. The caller closes it, once the reader is done.
+//
+// It looks again and again rather than sleep in a blocking open: a signal
+// (the Go runtime sends itself many) can interrupt that one, and Go then
+// opens again. A reader that came just before has seen a writer and lost
+// it: it reads end of file and leaves, and the second open waits for good.
+func AwaitReader(ctx context.Context, path string) (*os.File, error) {
+	tick := time.NewTicker(pollEvery)
+	defer tick.Stop()
+	for {
+		w, err := openIfRead(path)
+		if !errors.Is(err, syscall.ENXIO) {
+			return w, err
 		}
-		return f.write(o.w, line)
-	case <-ctx.Done():
-	}
-	// A reader of our own lets the waiting open return, so the goroutine
-	// doesn't outlive the call. It stays open until that open has returned:
-	// one that came and went could be missed as any other.
-	r, err := os.OpenFile(f.path, os.O_RDONLY|syscall.O_NONBLOCK, 0) // #nosec G304 -- the caller's own FIFO
-	if err == nil {
-		if o := <-opened; o.w != nil {
-			_ = o.w.Close()
+		select {
+		case <-tick.C:
+		case <-ctx.Done():
+			return nil, fmt.Errorf("testfifo: nothing read %s: %w", path, ctx.Err())
 		}
-		_ = r.Close()
 	}
-	return fmt.Errorf("testfifo: nothing read %s: %w", f.path, ctx.Err())
+}
+
+// openIfRead opens the FIFO at path to write if it has a reader, one asleep
+// in its open included, and fails with ENXIO if not. It never waits.
+func openIfRead(path string) (*os.File, error) {
+	w, err := os.OpenFile(path, os.O_WRONLY|syscall.O_NONBLOCK, 0) // #nosec G304 -- the caller's own FIFO
+	if err != nil {
+		return nil, fmt.Errorf("testfifo: %w", err)
+	}
+	// Only the open mustn't wait. Go's poller doesn't take a FIFO on macOS,
+	// where a write to a full one would fail with EAGAIN.
+	if err := syscall.SetNonblock(int(w.Fd()), false); err != nil {
+		_ = w.Close()
+		return nil, fmt.Errorf("testfifo: %w", err)
+	}
+	return w, nil
 }
 
 // Offer is Send to a reader that is already there, if there is one: it
@@ -177,12 +193,12 @@ func (f *FIFO) Offer(line string) (bool, error) {
 	if err := f.claim(); err != nil {
 		return false, err
 	}
-	w, err := os.OpenFile(f.path, os.O_WRONLY|syscall.O_NONBLOCK, 0) // #nosec G304 -- the caller's own FIFO
+	w, err := openIfRead(f.path)
 	if errors.Is(err, syscall.ENXIO) {
 		return false, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("testfifo: %w", err)
+		return false, err
 	}
 	return true, f.write(w, line)
 }
@@ -221,13 +237,12 @@ func (f *FIFO) Unread(ctx context.Context) error {
 	tick := time.NewTicker(pollEvery)
 	defer tick.Stop()
 	for {
-		// A writer of a FIFO no one reads can't open without waiting.
-		w, err := os.OpenFile(f.path, os.O_WRONLY|syscall.O_NONBLOCK, 0) // #nosec G304 -- the caller's own FIFO
+		w, err := openIfRead(f.path)
 		if errors.Is(err, syscall.ENXIO) {
 			return nil
 		}
 		if err != nil {
-			return fmt.Errorf("testfifo: %w", err)
+			return err
 		}
 		_ = w.Close()
 		select {

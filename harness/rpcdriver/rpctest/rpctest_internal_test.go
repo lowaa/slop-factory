@@ -31,7 +31,7 @@ func TestAStartThatFailedIsWhyTheFIFOsNeverOpened(t *testing.T) {
 	close(s.done)
 	_, _, err := openFIFOs(context.Background(), s, in, out)
 	require.ErrorIs(t, err, broken)
-	assert.ErrorContains(t, err, "never opened its in")
+	assert.ErrorContains(t, err, "never opened its fifos")
 }
 
 // A relay that stalls between its two opens holds the fixture only as long
@@ -65,12 +65,6 @@ func TestAFIFOThatCantBeOpenedIsSaidAtOnce(t *testing.T) {
 	t.Parallel()
 	in, out := fifos(t)
 	require.NoError(t, os.Remove(out))
-	go func() {
-		w, err := os.OpenFile(in, os.O_WRONLY, 0) // #nosec G304 -- the test's own fifo
-		if assert.NoError(t, err) {
-			_ = w.Close()
-		}
-	}()
 	_, _, err := openFIFOs(t.Context(), &started{done: make(chan struct{})}, in, out)
 	require.ErrorIs(t, err, os.ErrNotExist)
 }
