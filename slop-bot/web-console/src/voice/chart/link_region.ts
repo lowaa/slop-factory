@@ -37,10 +37,13 @@ export const link: DeskRegion<State, Kind> = {
     },
     dialling: {
       PRESS: press, HANDS_FREE_ON: handsFree("first"), HANDS_FREE_OFF: backToButton, LINK_LOST: lose, LEAVE: leave,
-      LINK_OPENED: [{
-        to: "connected",
-        act: ({ recovered }, { reason, idle }) => ({ keep: { recovered: recovered || (reason === "recovery" && idle) }, do: [{ do: "use_call", reason }] }),
-      }],
+      LINK_OPENED: [
+        {
+          when: { name: "all is back, and the user isn’t talking", holds: (_, { reason }, at) => reason === "recovery" && at.microphone === "idle" }, to: "connected",
+          act: (_, { reason }) => ({ keep: { recovered: true }, do: [{ do: "use_call", reason }] }),
+        },
+        { to: "connected", act: (_, { reason }) => ({ do: [{ do: "use_call", reason }] }) },
+      ],
       REDIAL: ignored,
     },
     connected: {

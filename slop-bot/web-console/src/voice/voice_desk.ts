@@ -3,6 +3,8 @@ import {
   type Doubt, type Listening, type Mode, type ReadinessWatch, type Sensitivity, type SessionEvents,
 } from "@slop-factory/voice";
 import { deskChart, shownOf, type Effect, type Event, type Reason, type Shown, type Timer, type Visit } from "./chart/desk_chart";
+import { listens, type Beside } from "./chart/listening";
+import { unfinished, unrecorded, type Facing, type HandsFreeEnd, type Said } from "./chart/microphone_region";
 import { openId } from "./chart/question_region";
 import { Timers } from "./chart/timers";
 import type { Standing } from "./chart/waiting_region";
@@ -32,28 +34,6 @@ import { arrival } from "./wording";
 
 export type { DeskState } from "./desk";
 
-// What the user was looking at as an utterance began.
-interface Said {
-  chat: ChatName;
-  turn?: string;
-  // The turn had only just changed, so another may have been meant.
-  recent?: boolean;
-  // The question it answers, if one was open when it was begun. It is never
-  // sent to the agent.
-  answers?: string;
-  // The question that was being read out as it began, hands-free, and which an
-  // order to stop drops. Nothing else that it says counts. reading: which one of
-  // it that was.
-  over?: { id: string; reading: number };
-  // Hands-free, a "yes" or "no" may be the last answer said again.
-  repeats?: boolean;
-  // Hands-free, what it is part of.
-  request?: SpokenRequest;
-  // Hands-free, the newest that was held back, and what the page was saying.
-  held?: number;
-  page?: Aloud[];
-}
-
 interface Call {
   session: VoiceSession;
   mode: Mode;
@@ -61,8 +41,6 @@ interface Call {
   opened: Promise<VoiceSession>;
   // The utterances without a transcript yet.
   readonly said: Map<number, Said>;
-  // The one the user is in the middle of, hands-free.
-  hearing?: Said & { utterance: number };
   // What the player has, by its own name for it, as the chart knows it.
   readonly playbacks: Map<string, number>;
   // What the session was last told, which begins with none of it.
@@ -70,9 +48,6 @@ interface Call {
   listening: string;
   readonly usual: UsualLevel;
 }
-
-// Whether a hands-free microphone is on and heard, on and ignored, or off.
-type Listens = "yes" | "paused" | "no";
 
 const nothing: Omit<DeskState, keyof Shown> = { messages: [], held: [], unsent: [],
   unsure: false, talk: "off", personal: impersonal, transcribing: false, sending: false, named: 0 };
@@ -88,17 +63,6 @@ const inputFailures: Record<string, string> = {
 
 // A message that nothing follows for this long isn't the reply.
 const SETTLED_MS = 3000;
-
-// What ends a hands-free conversation. microphone: it was refused or taken
-// away. deaf: Slop Voice can't tell when someone speaks. closed: the chat
-// takes no more prompts. cut_off: it is out of reach.
-type HandsFreeEnd = "user" | "hidden" | "lost" | "microphone" | "deaf" | "closed" | "cut_off";
-
-const endings: Partial<Record<HandsFreeEnd, string>> = {
-  hidden: "Hands-free ended, as this page was out of sight. Start it again to go on.",
-  deaf: "Slop Voice can’t tell when you speak right now, so hands-free ended. You can still hold the button to talk.",
-  cut_off: "Hands-free ended, as Slop-bot can’t be reached. Start it again once it is back.",
-};
 
 // Shorter than this, what was said meanwhile gets through all the same.
 const CUT_OFF_MS = 10_000;
@@ -118,12 +82,8 @@ const GOES_ON_WITHIN_MS = 1000;
 // For this long after it has said something, what is heard may still be that.
 const ECHOES_FOR_MS = 1000;
 
-const unfinished = "What you were saying was dropped. Nothing of it was sent.";
-
 const notAnEchoedYes = "That may have been this page’s own words, so it didn’t count. Say “yes” to agree, or answer on screen.";
 const alreadyGone = "That one had already gone.";
-
-const unrecorded = "Nothing was recorded. Hold until it says Listening, then talk.";
 
 const full = "Slop Voice is in use as much as it allows. This page keeps trying.";
 
@@ -195,7 +155,6 @@ export class VoiceDesk implements Desk {
   private ending?: Promise<void>;
   // When the turn that is running last changed, by performance.now().
   private turnChanged = -Infinity;
-  private talking?: Said;
   // What the user is asking hands-free, or asked and heard nothing back on.
   private request?: SpokenRequest;
   // The chat before this one.
@@ -204,8 +163,6 @@ export class VoiceDesk implements Desk {
   // How far each chat had got when the user left it.
   private readonly left = new Map<string, string>();
   private readonly repeats = new Repeats();
-  // The page shows something else than the chat, such as the list of them.
-  private away = false;
 
   constructor(parts: DeskParts) {
     this.parts = parts;
@@ -263,7 +220,9 @@ export class VoiceDesk implements Desk {
     this.talk = new Talk({
       onState: talk => {
         this.update({ talk });
-        if (talk === "off") this.level.set(0);
+        if (talk !== "off") return;
+        this.level.set(0);
+        this.happens({ type: "MICROPHONE_OFF" });
       },
       onLevel: level => this.level.set(level),
       onProblem: problem => {
@@ -334,7 +293,7 @@ export class VoiceDesk implements Desk {
     this.entered = undefined;
     this.personal.stop();
     this.namer.rest();
-    this.endHandsFree("user");
+    this.endHandsFree("left");
     this.page = undefined;
     // Whoever comes back later may not know what was asked.
     this.hush();
@@ -393,20 +352,14 @@ export class VoiceDesk implements Desk {
     if (state.hands || !canTalk(state)) return;
     this.stopSpeaking();
     this.update({ notice: undefined, announcement: undefined });
-    this.happens({ type: "PRESS" });
-    const call = this.call!;
-    this.unlock();
-    // An answer begins once the question is silent, so it can't be the
-    // question's own words, heard through the microphone.
-    this.talking = { ...this.facing(), answers: this.openId };
-    this.talk.open(call.opened);
+    this.happens({ type: "PRESS", facing: this.facing() });
   }
 
   private get openId() {
     return openId(this.chart.context);
   }
 
-  private facing(): Said {
+  private facing(): Facing {
     const { chat } = this.state.snapshot();
     return { chat: { id: chat!.id, title: chat!.title }, turn: chat!.working ? chat!.turn : undefined };
   }
@@ -414,8 +367,11 @@ export class VoiceDesk implements Desk {
   startHandsFree() {
     const state = this.state.snapshot();
     if (!canStartHandsFree(state)) return;
+    this.putTextAway();
     this.happens({ type: "HANDS_FREE_ON" });
-    this.unlock();
+  }
+
+  private beginWatch() {
     const screen = keepScreenOn();
     const hidden = () => { if (document.hidden) this.endHandsFree("hidden"); };
     document.addEventListener("visibilitychange", hidden);
@@ -423,30 +379,16 @@ export class VoiceDesk implements Desk {
       screen();
       document.removeEventListener("visibilitychange", hidden);
     };
-    this.update({ hands: { muted: false, hearing: false }, notice: undefined, announcement: undefined });
-    this.putTextAway();
-    this.tune();
   }
 
   // endHandsFree is the one way out of it. It never stops the agent's work,
   // and what was said to its end is still sent.
   endHandsFree(why: HandsFreeEnd = "user") {
-    const { hands } = this.state.snapshot();
-    if (!hands) return;
-    this.update({ hands: undefined });
-    this.letGo!();
-    this.talk.discard();
-    this.stopSpeaking();
-    this.dropHearing();
-    this.update({ notice: endings[why] ?? (hands.hearing ? unfinished : undefined) });
-    if (why !== "lost") this.happens({ type: "HANDS_FREE_OFF", stays: !!this.entered });
+    this.happens({ type: "END_HANDS_FREE", why });
   }
 
   mute(muted: boolean) {
-    const { hands } = this.state.snapshot();
-    if (!hands || hands.muted === muted) return;
-    this.update({ hands: { ...hands, muted }, notice: undefined });
-    this.tune();
+    this.happens({ type: "MUTE", muted });
   }
 
   personalise(change: Overrides) {
@@ -493,91 +435,43 @@ export class VoiceDesk implements Desk {
   }
 
   setAway(away: boolean) {
-    this.away = away;
-    this.restHeld();
-    this.tune();
+    this.happens({ type: "AWAY", away });
   }
 
-  // tune has a hands-free microphone open only while what it hears is wanted.
-  // A question may come while the user is already saying the next thing: they
-  // get to finish it, and to go on until they hear what is asked of what they
-  // said. Then it is off, if the answer can't be given aloud. If it can, the
-  // microphone is paused until the question has been heard, when it listens
-  // for the answer whenever the page is silent: a "yes" in whatever it says
-  // mustn't answer either.
+  // tune has the microphone do what the chart says of it, as it is by now.
   private tune() {
-    const { hands } = this.state.snapshot();
-    if (!hands) return;
+    if (!this.state.snapshot().hands) return;
     if (closed(this.state.snapshot())) {
       this.endHandsFree("closed");
       return;
     }
-    const wanted = this.listens(hands);
+    const wanted = listens(this.chart, this.beside());
     if (wanted === "yes" && this.talk.state === "off") this.talk.open(this.call!.opened);
     else if (wanted === "yes") this.talk.resume();
     else if (wanted === "paused") this.talk.pause();
     if (wanted !== "no" || this.talk.state === "off") return;
     this.talk.discard();
-    this.dropHearing();
-    if (hands.hearing) this.update({ notice: unfinished });
+    this.happens({ type: "CUT_SHORT" });
   }
 
-  private listens({ muted, hearing }: NonNullable<DeskState["hands"]>): Listens {
-    const { chat, command, question, doubtfulCancel, personal, speaking } = this.state.snapshot();
-    if (!chat || deaf(personal.services) || this.away || muted) return "no";
-    if (hearing) return "yes";
-    if (doubtfulCancel) return "no";
-    const open = command ?? question;
-    if (!open || (!command && this.request?.asking)) return "yes";
-    return open.aloud ? this.listensForAnswer(speaking) : "no";
+  private beside(): Beside {
+    const { chat, personal } = this.state.snapshot();
+    return { chat: !!chat, deaf: !!deaf(personal.services), uninterrupted: personal.settings.sensitivity === "off", asking: !!this.request?.asking };
   }
 
-  private listensForAnswer(speaking: boolean): Listens {
-    if (this.mayStop) return "yes";
-    if (speaking || this.awaitsEnd) return "paused";
-    return this.chart.at.question === "open" ? "yes" : "no";
-  }
-
-  // The question that is open is yet to be heard to its end.
-  private get awaitsEnd() {
-    const { question } = this.chart.at;
-    return question === "wording" || question === "being_read" || question === "dying_away";
-  }
-
-  // mayStop reports whether the open question is being read out, and nothing else
-  // is, in a way that the user can stop.
-  private get mayStop() {
-    const { reading } = this.chart.context;
-    const { openId: id } = this;
-    return !!reading?.stoppable && this.awaitsEnd && reading.id === id
-      && this.state.snapshot().personal.settings.sensitivity !== "off"
-      && this.chart.context.playing.every(({ words }) => words.question === id);
-  }
-
-  private startHearing(call: Call, utterance: number) {
-    const said: Said = { ...this.facing(), recent: performance.now() - this.turnChanged < NOTICED_WITHIN_MS };
-    const asked = this.openId;
-    // An answer is nothing more of what the user asked, and so no part of it.
-    if (!this.state.snapshot().speaking && this.chart.at.question === "open") {
-      call.hearing = { ...said, answers: asked, page: this.aloud(), utterance };
-      this.update({ hands: { ...this.state.snapshot().hands!, hearing: true }, notice: undefined, announcement: undefined });
-      return;
-    }
-    if (!this.request?.asking && this.mayStop) {
-      call.hearing = { ...said, over: { id: asked!, reading: this.chart.context.reading!.nth }, utterance };
-      this.update({ hands: { ...this.state.snapshot().hands!, hearing: true }, notice: undefined });
-      return;
-    }
-    this.request ??= new SpokenRequest(said.chat);
-    const repeats = this.repeats.possible(this.state.snapshot().messages, this.outbox.sending);
-    call.hearing = { ...said, repeats, request: this.request, held: this.held.newest, page: this.aloud(), utterance };
-    this.update({ hands: { ...this.state.snapshot().hands!, hearing: true }, notice: undefined, announcement: undefined });
-    this.goOn(call.hearing, this.request);
+  private startHearing(utterance: number) {
+    const { messages } = this.state.snapshot();
+    const facing = { ...this.facing(), recent: performance.now() - this.turnChanged < NOTICED_WITHIN_MS };
+    this.happens({
+      type: "SPEECH_BEGAN", utterance, facing, page: this.aloud(), held: this.held.newest, request: this.request ?? new SpokenRequest(facing.chat),
+      repeats: this.repeats.possible(messages, this.outbox.sending), ...this.beside(),
+    });
   }
 
   // goOn holds back what the page was about to send or say, as the user has
   // more to say of the same.
   private goOn(hearing: object, request: SpokenRequest) {
+    this.request = request;
     this.happens({ type: "TAKEN_BACK", request });
     // First, as taking anything back has the page look at what is left.
     request.goesOn(hearing, []);
@@ -717,7 +611,7 @@ export class VoiceDesk implements Desk {
     const state = this.state.snapshot();
     const { hands, speaking, transcribing, sending, seeking, personal, voice, held } = state;
     const busy = speaking || transcribing || sending || seeking || isAsking(state);
-    this.heldNews.look(!!hands && !hands.hearing && !busy && !personal.quiet && voice === "open" && !this.away, held);
+    this.heldNews.look(!!hands && !hands.hearing && !busy && !personal.quiet && voice === "open" && !this.chart.context.away, held);
   }
 
   showHeld(listing: boolean) {
@@ -726,7 +620,7 @@ export class VoiceDesk implements Desk {
   }
 
   private restHeld() {
-    this.held.rest(this.listing || this.away || document.hidden || this.state.snapshot().command?.ask.kind === "held");
+    this.held.rest(this.listing || this.chart.context.away || document.hidden || this.state.snapshot().command?.ask.kind === "held");
   }
 
   // sendHeld is the user saying that they did mean them, also of what is no
@@ -840,28 +734,22 @@ export class VoiceDesk implements Desk {
     return turn !== undefined && this.request?.prompts.includes(turn) ? this.request : undefined;
   }
 
-  // dropHearing is for an utterance that is cut off, of which nothing is sent.
-  private dropHearing() {
-    const hearing = this.call?.hearing;
-    this.finishHearing();
-    if (hearing) this.wentOn(hearing);
-    if (hearing?.over) this.readAgain(hearing.over);
+  private dropWords(said: Said) {
+    this.wentOn(said);
+    if (said.over) this.readAgain(said.over);
   }
 
-  private finishHearing() {
-    if (this.call) this.call.hearing = undefined;
-    const { hands } = this.state.snapshot();
-    if (hands?.hearing) this.update({ hands: { ...hands, hearing: false } });
-  }
-
-  // turnEnded is hands-free's release.
-  private turnEnded(call: Call, utterance: number) {
-    const { hearing } = call;
-    if (hearing?.utterance !== utterance) return;
-    call.said.set(utterance, hearing);
-    this.finishHearing();
+  private takeDown(said: Said) {
+    const utterance = this.talk.finish();
+    if (utterance === undefined) this.update({ notice: unrecorded });
+    else this.call?.said.set(utterance, said);
     this.transcribing();
-    this.tune();
+  }
+
+  // writeDown is hands-free's takeDown.
+  private writeDown(utterance: number, said: Said) {
+    this.call!.said.set(utterance, said);
+    this.transcribing();
   }
 
   async cancelTurn(turn: Turn) {
@@ -891,23 +779,19 @@ export class VoiceDesk implements Desk {
   }
 
   release() {
-    if (this.talk.state === "off") return;
+    if (!this.isHolding) return;
     this.putTextAway();
-    const utterance = this.talk.finish();
-    if (utterance === undefined) this.update({ notice: unrecorded });
-    else this.call?.said.set(utterance, this.talking!);
-    this.transcribing();
-    this.released();
+    this.happens({ type: "RELEASE" });
   }
 
   discard() {
-    const { state } = this.talk;
-    if (state === "off") return;
+    if (!this.isHolding) return;
     this.putTextAway();
-    this.talk.discard();
-    // The browser's question about the microphone ends the first hold.
-    this.update({ notice: state === "opening" ? unrecorded : "Discarded. Nothing was sent." });
-    this.released();
+    this.happens({ type: "SLIDE_OFF", opening: this.talk.state === "opening" });
+  }
+
+  private get isHolding() {
+    return this.chart.at.microphone === "holding";
   }
 
   private released() {
@@ -1037,6 +921,19 @@ export class VoiceDesk implements Desk {
       case "read_question": return this.read(effect.id, effect.words, effect.parts);
       case "cancel_turn": this.ending = this.endTurn(effect.turn, effect.waiting); return undefined;
       case "stop_speaking": return this.stopSpeaking();
+      case "unlock": return this.unlock();
+      case "open_microphone": return this.talk.open(this.call!.opened);
+      case "discard_audio": return this.talk.discard();
+      case "begin_watch": return this.beginWatch();
+      case "end_watch": return this.letGo!();
+      case "leave_hands_free": return this.happens({ type: "HANDS_FREE_OFF", stays: effect.stays });
+      case "wipe": return this.update({ notice: undefined, announcement: undefined });
+      case "rest_held": return this.restHeld();
+      case "take_down": return this.takeDown(effect.said);
+      case "write_down": return this.writeDown(effect.utterance, effect.said);
+      case "drop_words": return this.dropWords(effect.said);
+      case "go_on": return this.goOn(effect.said, effect.request);
+      case "release_speech": return this.released();
       case "say": return this.say(effect);
       case "stop": return this.stop(effect.key);
       case "tone": return this.call!.speaker.cue(heardTone());
@@ -1092,7 +989,7 @@ export class VoiceDesk implements Desk {
     if (!open.aloud) return;
     const text = await askAloud(open, this.parts.ticket);
     // Whoever is answering has read it.
-    const answering = this.talk.state !== "off" && this.talking?.answers === id;
+    const answering = this.talk.state !== "off" && this.chart.context.pressedOver === id;
     this.happens({ type: "WORDED", id, words: { text, source: "announcement", request }, silent: answering || this.state.snapshot().voice !== "open" });
   }
 
@@ -1242,7 +1139,7 @@ export class VoiceDesk implements Desk {
     if (this.state.snapshot().hands) {
       this.endHandsFree("cut_off");
       this.sound();
-    } else if (this.talk.state !== "off") {
+    } else if (this.isHolding) {
       this.discard();
       this.update({ notice: unfinished });
     }
@@ -1262,8 +1159,7 @@ export class VoiceDesk implements Desk {
       return false;
     }
     const { said } = this.chart.context;
-    const { hands, personal } = this.state.snapshot();
-    this.happens({ type: "SAY", words, quiet: !!personal.quiet, button: this.talk.state !== "off" && !hands, ...this.speaks() });
+    this.happens({ type: "SAY", words, quiet: !!this.state.snapshot().personal.quiet, ...this.speaks() });
     return this.chart.context.said !== said;
   }
 
@@ -1290,8 +1186,8 @@ export class VoiceDesk implements Desk {
     this.spare = undefined;
     const mine = (act: () => void) => { if (this.call === call) act(); };
     const events: SessionEvents = {
-      onSpeechStarted: e => mine(() => { if (mode === "hands_free") this.startHearing(call, e.utterance); }),
-      onTurnEnded: e => mine(() => this.turnEnded(call, e.utterance)),
+      onSpeechStarted: e => mine(() => { if (mode === "hands_free") this.startHearing(e.utterance); }),
+      onTurnEnded: e => mine(() => this.happens({ type: "SPEECH_ENDED", utterance: e.utterance })),
       onTranscript: t => { if (t.final) this.heard(call, t); },
       onInputFailed: f => this.unheard(call, f),
       onSpeechPrepared: ({ playbackId, speechClass }) => mine(() => {
@@ -1313,7 +1209,7 @@ export class VoiceDesk implements Desk {
     this.call = call;
     this.tell(call);
     opened.then(
-      () => mine(() => this.happens({ type: "LINK_OPENED", reason, idle: this.talk.state === "off" && !this.state.snapshot().hands })),
+      () => mine(() => this.happens({ type: "LINK_OPENED", reason })),
       (error: unknown) => mine(() => {
         const failure = error instanceof StreamError ? error.failure : "failed";
         this.happens({ type: "LINK_LOST", failed: failure !== "lost" });
@@ -1531,11 +1427,10 @@ export class VoiceDesk implements Desk {
     const said = call.said.get(utterance);
     // It can fail while it is still being said.
     if (!this.written(call, utterance) && call === this.call) {
-      if (this.state.snapshot().hands) this.dropHearing();
+      if (this.state.snapshot().hands) this.happens({ type: "CUT_SHORT" });
       else this.talk.discard();
     }
-    if (said) this.wentOn(said);
-    if (said?.over) this.readAgain(said.over);
+    if (said) this.dropWords(said);
     this.tune();
     this.lookAgain(); // the service may be down, or offered no more
     this.update({ notice: inputFailures[reason] ?? "Couldn’t write that down, so it wasn’t sent. Try again." });
