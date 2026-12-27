@@ -473,7 +473,7 @@ export class VoiceDesk implements Desk {
   // nothing is done with them, so any that may be the page's are.
   private isOwnVoice({ usual, sensitivity }: Call, { over, answers, page = [] }: Said, words: Utterance, level?: number) {
     if (!words.text) return false;
-    if (over) return page.some(({ text }) => isEcho(words.text, { text }));
+    if (over) return page.some(aloud => isEcho(words.text, aloud));
     if (answers) return parseAnswer(words.text)?.is === "yes" && page.some(({ text }) => isEcho(words.text, { text }));
     const echoed = page.filter(aloud => isEcho(words.text, aloud));
     if (echoed.some(({ aside, filler }) => aside || filler)) return true;

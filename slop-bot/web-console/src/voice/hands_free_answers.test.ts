@@ -407,12 +407,6 @@ describe("stopping a question as it is read", () => {
 
   describe("once the question is gone", () => {
     const told = "You said “And test it.” while a question was read, so it wasn’t sent.";
-    const talksOver = async () => {
-      await b.utters("Merge ticket 234.", merge);
-      await b.starts(b.sounds());
-      await b.ends();
-      return b.state.question!;
-    };
 
     it.each([
       ["a no", ({ key }: { key: number }) => { b.desk.forget(key); }, []],
@@ -453,6 +447,13 @@ describe("stopping a question as it is read", () => {
     });
   });
 });
+
+async function talksOver() {
+  await b.utters("Merge ticket 234.", merge);
+  await b.starts(b.sounds());
+  await b.ends();
+  return b.state.question!;
+}
 
 const held = () => b.state.held.map(({ text, why }) => `${why}: ${text}`);
 const texts = () => b.chat.sent.map(({ text }) => text);
