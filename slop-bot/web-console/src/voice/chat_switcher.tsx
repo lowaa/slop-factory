@@ -11,7 +11,7 @@ import { BackToTalking } from "./back_to_talking";
 import { CommandCard } from "./command_card";
 import { Announcement, Renamable } from "./rename";
 import type { ChatState } from "./voice_chat";
-import type { DeskState, Desk } from "./desk";
+import type { Desk, DeskState } from "./desk";
 import { scopeName } from "./wording";
 import "../chat.scss";
 

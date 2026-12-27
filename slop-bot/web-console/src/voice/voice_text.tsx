@@ -1,5 +1,5 @@
 import Button from "@slop-factory/ui/button";
-import type { DeskState, Desk } from "./desk";
+import type { Desk, DeskState } from "./desk";
 
 // Typing in place of talking, by the same rules.
 export function VoiceText({ desk, state: { chat, draft, following } }: {

@@ -1,7 +1,7 @@
 import Button from "@slop-factory/ui/button";
 import { SendHorizontal } from "lucide-react";
 import { reasons } from "./held_reasons";
-import type { DeskState, Desk } from "./desk";
+import type { Desk, DeskState } from "./desk";
 import "./not_sent.scss";
 
 // What hands-free held back and was dismissed or left, the latest first. Each

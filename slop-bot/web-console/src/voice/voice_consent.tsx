@@ -3,7 +3,7 @@ import { Link } from "@slop-factory/router";
 import Button from "@slop-factory/ui/button";
 import { Cloud } from "lucide-react";
 import { going, sent, serviceKinds } from "./service_words";
-import type { DeskState, Desk } from "./desk";
+import type { Desk, DeskState } from "./desk";
 
 const settingsOf = (chat: string) => ({ view: "voice", chat, panel: "settings" });
 

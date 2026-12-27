@@ -11,7 +11,7 @@ import {
   codes, frequencies, presets, rates, sensitivities, tones, validQuietHours, verbosities, type Overrides,
 } from "./settings";
 import { codeNames, frequencyNames, presetHints, presetNames, sensitivityNames, toneNames, verbosityNames } from "./setting_names";
-import type { DeskState, Desk } from "./desk";
+import type { Desk, DeskState } from "./desk";
 import { longestName, mostNames, mostPronunciations, namesIn, validSound, validWord } from "./names_and_sounds";
 import "../chat.scss";
 import "./voice_settings.scss";

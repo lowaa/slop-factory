@@ -3,7 +3,7 @@ import Button from "@slop-factory/ui/button";
 import { Pencil } from "lucide-react";
 import { TitleForm } from "../title_form";
 import type { ChatName } from "./outbox";
-import type { DeskState, Desk } from "./desk";
+import type { Desk, DeskState } from "./desk";
 
 // Renamable shows a chat by what it is given, beside a button to rename it.
 export function Renamable({ desk, chat, label, renamed, children }: {

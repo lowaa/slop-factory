@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 import Button from "@slop-factory/ui/button";
 import LevelMeter from "@slop-factory/ui/level_meter";
 import { Mic, MicOff, VolumeX, X } from "lucide-react";
-import type { DeskState, Desk } from "./desk";
+import type { Desk, DeskState } from "./desk";
 import "./hands_free_bar.scss";
 
 const useLevel = (desk: Desk) => useSyncExternalStore(desk.level.subscribe, desk.level.snapshot);
