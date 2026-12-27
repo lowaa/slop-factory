@@ -122,7 +122,7 @@ describe("an utterance, now that it is written down", () => {
     ["answers by the button however brief it is", { answers: "q" }, says("Yes.", { ...byButton, ...doubt("brief") }), {}, ["give_answer"]],
     ["answers nothing without words, hands-free", { answers: "q" }, says(""), {}, []],
     ["is told of without words, by the button", { answers: "q" }, says("", byButton), {}, ["give_answer"]],
-    ["has a question read again that it talked over", { over: { id: "q", reading: 1 } }, says("Yes."), {}, ["talked_over"]],
+    ["has a question read again that it talked over", { over: { id: "q", reading: 1 } }, says("Yes."), {}, ["talked_over", "notice"]],
   ] as const)("%s", (...[, said, words, how, does]) => { expect(written(said, words, how).does).toEqual(does); });
 
   it("says more of the reply read last, in this chat alone", () => {
@@ -145,7 +145,18 @@ describe("an utterance, now that it is written down", () => {
     expect(written(said, says("Yes."), {}, { command }).does).toEqual(["talked_over", "notice"]);
     expect(written(said, says(""), {}, { command }).does).toEqual(["talked_over"]);
     expect(written(said, says("Stop."), {}, { command }).does).toEqual(["stop_speaking", "give_answer"]);
-    expect(written(said, says("Stop.")).does).toEqual([]);
+  });
+
+  it("says what came of words over a question that is gone, or is another by now", () => {
+    const said = { over: { id: "gone", reading: 1 } };
+    for (const context of [{}, { command }]) {
+      expect(written(said, says("And test it."), {}, context).effects).toEqual([
+        { do: "talked_over", over: said.over }, { do: "notice", text: "You said “And test it.” while a question was read, so it wasn’t sent." },
+      ]);
+      expect(written(said, says("Stop."), {}, context).effects).toEqual([{ do: "notice", text: expect.stringContaining("already settled") as string }]);
+      expect(written(said, says("Merge ticket 47"), { own: true }, context).does).toEqual(["talked_over"]);
+      expect(written(said, says(""), {}, context).does).toEqual(["talked_over"]);
+    }
   });
 
   it("tells of a cancellation in doubt", () => {

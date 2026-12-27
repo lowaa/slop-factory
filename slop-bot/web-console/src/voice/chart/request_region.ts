@@ -10,7 +10,7 @@ import { owing } from "./command_region";
 import type { Context, DeskCondition, DeskMoves, DeskRegion, Did, Effect, Event, Of } from "./desk_chart";
 import { dismissalIn } from "./held_region";
 import { isHandsFree } from "./listening";
-import { askedId } from "./question_region";
+import { askedId, settled } from "./question_region";
 import { ignored, type Move } from "./statechart";
 
 // What the user asks hands-free, until they hear something back. A pause may have
@@ -118,20 +118,23 @@ const over = ({ said }: Of<"WRITTEN">) => said.over;
 const stops = ({ words, stray }: Of<"WRITTEN">) => spokenOrder(words.text) === "quiet" && stray !== "distant";
 const isStillOpen = (context: Context, { id }: { id: string }) => askedId(context) === id;
 
+// toldOver is what the user hears of words that count for nothing. Once the question
+// is gone they may be all that was heard of it, and then nobody said anything.
+function toldOver(context: Context, { said, words: { text }, own }: Of<"WRITTEN">) {
+  if (!text) return [];
+  if (isStillOpen(context, said.over!)) return [notice("Only “stop” or “cancel” counts while a question is read. Answer once it has been.")];
+  return own ? [] : [notice(`You said “${text}” while a question was read, so it wasn’t sent.`)];
+}
+
 const overQuestion: Moves<"WRITTEN"> = [
   {
     when: { name: "stop, over a question", holds: (context, event) => !!over(event) && stops(event) && isStillOpen(context, over(event)!) },
     act: (_, event) => ({ do: [{ do: "stop_speaking" }, { do: "give_answer", id: over(event)!.id, text: "No.", doubts: [] }] }),
   },
-  { when: { name: "stop, over a question that is gone", holds: (_, event) => !!over(event) && stops(event) } },
+  { when: { name: "stop, over a question that is gone", holds: (_, event) => !!over(event) && stops(event) }, act: () => settled },
   {
     when: { name: "something else over a question", holds: (_, event) => !!over(event) },
-    act: (context, event) => ({
-      do: [
-        { do: "talked_over", over: over(event)! },
-        ...(isStillOpen(context, over(event)!) && event.words.text ? [notice("Only “stop” or “cancel” counts while a question is read. Answer once it has been.")] : []),
-      ],
-    }),
+    act: (context, event) => ({ do: [{ do: "talked_over", over: over(event)! }, ...toldOver(context, event)] }),
   },
 ];
 

@@ -19,17 +19,6 @@ async function handsFree(b: VoiceBench) {
   await b.handsFree();
 }
 
-// A question about something said hands-free is being read, and talked over.
-async function talksOverQuestion(b: VoiceBench) {
-  await handsFree(b);
-  await b.utters("Merge ticket 230", critical("230"));
-  b.sounds();
-  await b.starts();
-}
-
-const isLost = ({ chat, state }: VoiceBench) =>
-  !chat.sent.length && !state.held.length && !state.unsent.length && !state.notice && !state.question && !state.command;
-
 // The one list of the rules that are known to be broken. A rule that is tested
 // in every state may leave out only what is here, and whoever puts one right
 // takes it off (known_faults.test.ts).
@@ -40,17 +29,6 @@ export const knownFaults: KnownFault[] = [
       await handsFree(b);
       await b.utters("Switch chats.");
       return b.shown.includes("list") && !b.state.command && !b.announced.length;
-    },
-  },
-  {
-    ticket: 479, what: "loses what is said over a question that is gone when it is written down",
-    happens: async b => {
-      await talksOverQuestion(b);
-      await b.ends();
-      b.desk.forget(b.state.question!.key);
-      await b.settle();
-      await b.written("And test it.");
-      return isLost(b);
     },
   },
   {
