@@ -4,6 +4,7 @@ import { TestPlayer, TestTransport } from "@slop-factory/voice/testing";
 
 import type { Desk } from "../voice/desk";
 import { SettingsStore } from "../voice/settings_store";
+import type { CheckParts } from "../voice/setup_check/setup_check";
 import type { ChatQuery, ChatState, FollowEvent, NewChat, Prompt, Snapshot, VoiceChat, VoiceMessage } from "../voice/voice_chat";
 import { VoiceDesk } from "../voice/voice_desk";
 
@@ -144,6 +145,8 @@ export class VoiceBench {
   microphoneFails?: MicrophoneProblem;
   private microphone?: MicrophoneOptions;
   readonly desk: Desk;
+  // What a setup check makes a desk of its own from.
+  readonly parts: CheckParts;
   private said = 0;
   // Tickets' titles. Others don't exist.
   tickets: Record<string, string> = { 7: "Fix the sweep" };
@@ -163,13 +166,8 @@ export class VoiceBench {
     this.settings = new SettingsStore(store);
     this.transport.choices = () => Promise.resolve(this.choices);
     this.transport.readiness = () => Promise.resolve(this.readiness);
-    this.desk = new VoiceDesk({
-      chat: this.chat, transport: this.transport, settings: this.settings, now: () => this.now, readiness: new ReadinessWatch(this.transport),
-      storage: store, ticket: async id => {
-        await this.ticketsFound;
-        return this.tickets[id] ? { title: this.tickets[id] } : "missing";
-      },
-      repositories: () => Promise.resolve(["slop-factory", "sample"]),
+    this.parts = {
+      transport: this.transport, settings: this.settings, now: () => this.now, readiness: new ReadinessWatch(this.transport),
       speaker: () => {
         const speaker = new TestSpeaker();
         this.speakers.push(speaker);
@@ -182,6 +180,13 @@ export class VoiceBench {
         this.microphonesOpened++;
         return Promise.resolve({ release: () => { this.microphones--; } });
       },
+    };
+    this.desk = new VoiceDesk({
+      ...this.parts, chat: this.chat, storage: store, ticket: async id => {
+        await this.ticketsFound;
+        return this.tickets[id] ? { title: this.tickets[id] } : "missing";
+      },
+      repositories: () => Promise.resolve(["slop-factory", "sample"]),
     });
   }
 
@@ -300,6 +305,28 @@ export class VoiceBench {
   // that was asked for, or another.
   finishes(playbackId = this.stream.sent.findLast(m => m.kind === "speak")!.playbackId, reason: "finished" | "failed" = "finished", failure = reason === "failed" ? "failed" : "") {
     return this.stream.receive({ kind: "playback_ended", playbackId, reason, failure });
+  }
+
+  // The reply that was asked for last begins to be played. silent: there is
+  // nothing to hear in it.
+  async plays({ silent = false } = {}) {
+    const last = this.stream.sent.findLast(m => m.kind === "speak" && m.source === "reply");
+    if (last?.kind !== "speak") throw new Error("no reply was asked for");
+    const { playbackId } = last;
+    const pcm = new Uint8Array(new Int16Array(2400).fill(silent ? 0 : 3000).buffer);
+    await this.stream.receive({ kind: "speech_audio", playbackId, pcm });
+    const speaker = this.speakers.at(-1)!;
+    speaker.onAudible(playbackId, 0);
+    speaker.onProgress(playbackId, 1200);
+    return playbackId;
+  }
+
+  // It is heard to its end.
+  async playsOut(how?: { silent: boolean }) {
+    const playbackId = await this.plays(how);
+    await this.finishes(playbackId);
+    this.speakers.at(-1)!.onProgress(playbackId, Number.MAX_SAFE_INTEGER); // all that there is
+    await settle();
   }
 
   // The question being read does.

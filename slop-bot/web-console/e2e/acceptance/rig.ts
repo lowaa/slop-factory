@@ -8,7 +8,8 @@ import { basename, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { text } from "node:stream/consumers";
 import { eventually, fixture, type Fixture } from "../fixture.ts";
-import { isOf, observed, samples, score, utterances } from "./scores.ts";
+import { score } from "../../src/voice/setup_check/score.ts";
+import { isOf, observed, samples, utterances } from "./scores.ts";
 
 const here = import.meta.dirname;
 const module = resolve(here, "../../../../slop-voice");

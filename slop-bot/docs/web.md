@@ -1045,6 +1045,24 @@ many. If the words may have been misheard, or the turn had only just begun, it
 asks first. "Stop", "cancel" or "quiet" alone only silences the reply, and isn't
 sent to the agent. In answer to a question, "stop" and "cancel" mean no.
 
+### Check my setup
+
+**Check my setup**, in the voice settings and on the page before the first
+conversation, takes about two minutes on the phone or computer you are going to use.
+It has eight steps, at your own pace, and any of them can be skipped:
+
+- **Listen** to a reply, and say whether it was smooth
+- **Talk** as usual, softly and from further away. It shows what was heard, and how
+  long the answer took
+- **Say nothing**, then let a video or somebody else talk. It shows what was taken for you
+- **Say "Stop"** over a reply, and switch chats by voice
+
+You talk to a pretend chat, so nothing reaches an agent or a ticket. What you say still
+goes to the services that the conversation uses. The result says in plain words what
+works and what to do about the rest. It offers a change of
+[sensitivity](#voice-settings) only where that would help. The page keeps counts, times
+and loudness while the check is open, and drops the words it shows you when you go on.
+
 ### When voice is lost
 
 Losing the connection turns the microphone off and silences playback at once.
