@@ -242,24 +242,19 @@ Ignored on purpose:
 stateDiagram-v2
   state "any state" as any
   [*] --> none
-  any --> on_screen: ASKING [a question, but no chat yet], ASKING [something else]
+  any --> on_screen: ASKING [a question, but no chat yet], ASKING [something else], ASKING [the same, on screen alone]
   any --> none: ASKING [no chat yet], ASKING [nothing]
   any --> wording: ASKING [something else, aloud]
   none --> on_screen: ASKING [otherwise]
-  on_screen --> on_screen: ASKING [the same, on screen alone]
   on_screen --> open: WORDED [not to be read out]
   on_screen --> being_read: WORDED [otherwise], ANSWER [not understood, the first time or of several chats]
-  wording --> on_screen: ASKING [the same, on screen alone]
   wording --> open: WORDED [not to be read out]
   wording --> being_read: WORDED [otherwise], ANSWER [not understood, the first time or of several chats]
-  being_read --> on_screen: ASKING [the same, on screen alone]
   being_read --> open: WORDED [not to be read out], NOT_SAID [otherwise], HEARD_OUT [otherwise]
   being_read --> being_read: WORDED [otherwise], ANSWER [not understood, the first time or of several chats]
   being_read --> dying_away: HEARD_OUT [it still sounds]
-  dying_away --> on_screen: ASKING [the same, on screen alone]
   dying_away --> open: WORDED [not to be read out], FADED
   dying_away --> being_read: WORDED [otherwise], ANSWER [not understood, the first time or of several chats]
-  open --> on_screen: ASKING [the same, on screen alone]
   open --> open: WORDED [not to be read out]
   open --> being_read: WORDED [otherwise], ANSWER [not understood, the first time or of several chats]
 ```
@@ -271,6 +266,7 @@ stateDiagram-v2
 | none | ASKING | nothing | none |  |
 | none | ASKING | something else, aloud | wording | put_question |
 | none | ASKING | something else | on_screen | put_question |
+| none | ASKING | the same, on screen alone | on_screen |  |
 | none | ASKING | otherwise | on_screen |  |
 | none | ANSWER |  |  | notice |
 | none | WORDED | no longer asked |  |  |

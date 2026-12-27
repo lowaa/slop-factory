@@ -47,9 +47,9 @@ const put = (before: Effect[]) => (context: Context, event: Of<"ASKING">): Did =
   return { keep: { question: event.question, asked: id }, do: [...before, { do: "put_question", id, open }] };
 };
 
-// before: what has to end first, by the state that is left. Until the chat is
-// open its name comes first.
-const asking = (...before: Effect[]): Moves<"ASKING"> => {
+// before: what has to end first, by the state that is left. to: where the same
+// question is, if not there. Until the chat is open its name comes first.
+const asking = ({ before = [], to }: { before?: Effect[]; to?: State } = {}): Moves<"ASKING"> => {
   const keep = (_: Context, { question }: Of<"ASKING">): Did => ({ keep: { question }, do: before });
   return [
     { when: { name: "a question, but no chat yet", holds: (context, event, at) => !isJoined(at) && !!asks(context, event) }, to: "on_screen", act: keep },
@@ -58,7 +58,7 @@ const asking = (...before: Effect[]): Moves<"ASKING"> => {
     { when: { name: "something else, aloud", holds: (context, event) => isAskedAnew(context, event) && isAloud(context, event) }, to: "wording", act: put(before) },
     { when: { name: "something else", holds: isAskedAnew }, to: "on_screen", act: put(before) },
     { when: { name: "the same, on screen alone", holds: (context, event) => !isAloud(context, event) }, to: "on_screen", act: keep },
-    { act: (_, { question }) => ({ keep: { question } }) },
+    { to, act: (_, { question }) => ({ keep: { question } }) },
   ];
 };
 
@@ -126,7 +126,7 @@ export const question: DeskRegion<State, Kind> = {
   states: {
     none: {
       // Its chat is open again, but not its name said yet.
-      ASKING: [...asking().slice(0, -2), { to: "on_screen", act: (_, { question: now }) => ({ keep: { question: now } }) }], ...silent, TALKED_OVER: ignored,
+      ASKING: asking({ to: "on_screen" }), ...silent, TALKED_OVER: ignored,
       ANSWER: [{ act: () => settled }],
       WORDED: [{ when: isStale }, {
         when: { name: "not to be read out", holds: (_, event) => event.silent } }, {
@@ -147,7 +147,7 @@ export const question: DeskRegion<State, Kind> = {
       ],
     },
     dying_away: {
-      ASKING: asking(stop), WORDED: worded(stop), NOT_SAID: ignored, HEARD_OUT: ignored, TALKED_OVER: talkedOver, ANSWER: answer(stop),
+      ASKING: asking({ before: [stop] }), WORDED: worded(stop), NOT_SAID: ignored, HEARD_OUT: ignored, TALKED_OVER: talkedOver, ANSWER: answer(stop),
       FADED: [{ to: "open", act: () => ({ do: [tune] }) }],
     },
     // What was said over its reading came to nothing, and it was heard to its end.
