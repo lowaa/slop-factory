@@ -344,6 +344,23 @@ describe("stopping a question as it is read", () => {
     expect(b.state.command).toBeDefined();
   });
 
+  // The question itself stays open, as "stop" is then for all that is being said.
+  it("is still heard while a reply waits behind it, and silences both", async () => {
+    await b.utters("Go.");
+    await b.settle();
+    await b.utters("Open the chat for ticket 47.", [{ words: "47", reason: "critical" }]);
+    b.sounds();
+    b.chat.update({}, [reply("11", "10", "Done.")]);
+    await b.settle();
+    expect(b.announced.at(-1)).toContain("ticket 47?");
+    expect(b.spoken).toEqual(["Done."]);
+    expect(b.isHeard()).toBe(true);
+    await b.utters("Stop.");
+    expect(b.state).toMatchObject({ speaking: false, notice: "Nothing was sent." });
+    expect(b.state.command).toBeDefined();
+    expect(b.chat.sent.map(p => p.text)).toEqual(["Go."]);
+  });
+
   it("can't be done if the question's own words may be heard as that", async () => {
     b.chat.add({ id: "10", title: "Slop cancellations" });
     await b.utters("Open the slop chat");
