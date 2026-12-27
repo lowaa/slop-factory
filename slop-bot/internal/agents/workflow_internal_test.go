@@ -135,7 +135,7 @@ func TestResolvePRAndRefreshReviewsUseTheReviewStore(t *testing.T) {
 	head, err = m.headForPR(ctx, a, "", "https://pr/4", "")
 	require.NoError(t, err)
 	assert.Equal(t, "https://pr/4", head, "unknown repo: never guess another repo's head")
-	commits, err := m.commitsOnBranch(ctx, a)
+	commits, err := m.commitsOnBranch(ctx, a, true)
 	require.NoError(t, err)
 	assert.False(t, commits)
 }

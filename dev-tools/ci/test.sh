@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run the CI selection, kit fixture and shared test_lib specs.
+# Run the CI selection, kit fixture and dev-tools' own specs.
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")"
@@ -12,6 +12,6 @@ if (($#)); then
   shellspec "$@"
 else
   shellspec
-  # dev-tools' own specs (test_lib.sh), which this directory's do not cover.
-  (cd .. && shellspec spec/test_lib_spec.sh)
+  # dev-tools' own specs, which this directory's do not cover.
+  (cd .. && shellspec spec)
 fi

@@ -94,6 +94,13 @@ go test -race ./... GOWORK=unset GOOS=unset GORACE=unset"
       The result of function calls should not include 'go test'
     End
 
+    It 'fails when the toolchain cannot be asked for its gofmt'
+      STUB_GOROOT_EXIT=1
+      When call test_go "$(project)" --
+      The status should be failure
+      The result of function calls should not include 'go vet'
+    End
+
     It 'fails on a linter failure, running nothing else'
       STUB_LINT_EXIT=1
       When call test_go "$(project)" --

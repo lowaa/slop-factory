@@ -20,7 +20,7 @@ export const reply = (id: string, turn: string, text: string, role = "assistant"
 export const earlier = [said("1", "How is the review going?"), reply("2", "1", "Two findings are left.")];
 
 // The test answers for the daemon.
-export class TestChat implements VoiceChat {
+class TestChat implements VoiceChat {
   readonly sent: Prompt[] = [];
   readonly opened: string[] = [];
   snapshots: Record<string, Snapshot> = { 7: { chat: idle, messages: earlier, cursor: "2" } };

@@ -77,8 +77,25 @@ func TestDescribeWithoutADefaultBranch(t *testing.T) {
 
 	d, err := f.m.Describe(context.Background(), wt)
 	require.NoError(t, err)
+	require.NoError(t, d.BaseErr)
 	assert.Empty(t, d.Base)
 	assert.Empty(t, d.Ahead)
+	assert.Equal(t, "slop-bot/t1/work", d.Branch)
+}
+
+// A default branch that can't be read isn't one the repo lacks: the commits
+// are unknown, and the rest is still told.
+func TestDescribeSaysWhyTheDefaultBranchCannotBeRead(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "a")
+	wt := f.create("1", []string{"a"}, "a")[0]
+	f.commit(wt.Path, "one", "work")
+	f.run(f.repos["a"], "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/gone")
+
+	d, err := f.m.Describe(context.Background(), wt)
+	require.NoError(t, err)
+	require.ErrorIs(t, d.BaseErr, ErrNoDefaultBranch)
+	assert.Empty(t, d.Base)
 	assert.Equal(t, "slop-bot/t1/work", d.Branch)
 }
 
