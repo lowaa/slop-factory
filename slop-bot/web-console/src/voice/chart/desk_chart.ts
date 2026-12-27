@@ -88,7 +88,8 @@ export type Event =
   | { type: "HANDS_FREE_ON" }
   | { type: "END_HANDS_FREE"; why: HandsFreeEnd }
   | { type: "MUTE"; muted: boolean }
-  | { type: "AWAY"; away: boolean }
+  // list: it is the list of chats that it shows.
+  | { type: "AWAY"; away: boolean; list: boolean }
   // Hands-free, Slop Voice hears someone. request: what it is part of, unless it
   // is for a question. uninterrupted: as in Beside.
   | { type: "SPEECH_BEGAN"; utterance: number; facing: Facing & Pick<Said, "recent">; request: SpokenRequest; repeats: boolean; page: Aloud[]; uninterrupted: boolean }
@@ -289,6 +290,8 @@ export type Effect =
   | { do: "look" }
   | { do: "seek"; job: number; work: Work }
   | { do: "go"; chat: string; made: boolean }
+  // Shows the chat again, in place of the list.
+  | { do: "hide_list" }
   | { do: "stopped_choosing" }
   // A question had its answer by voice.
   | { do: "answered" }

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect } from "storybook/test";
+import { expect, waitFor } from "storybook/test";
 import { said, type VoiceBench } from "../test/voice";
 import { VoiceExample, type VoiceExampleProps } from "../test/voice_example";
 import { others, parameters, phone } from "../test/voice_setup";
@@ -20,6 +20,63 @@ export const List: StoryObj = listed(false);
 export const MobileList: StoryObj = { ...listed(false), globals: phone };
 export const DarkList: StoryObj = listed(true);
 export const MobileDarkList: StoryObj = { ...listed(true), globals: phone };
+
+// Asked for aloud, hands-free.
+const chosenFrom: VoiceExampleProps["set"] = b => {
+  for (const [id, title] of [["8", "Garden plans"], ["9", "Tax return"], ["10", "Sourdough"], ["11", "Holiday in Norway"], ["12", "Bike repair"], ["13", "Garden shed"]]) b.chat.add({ id, title });
+};
+const asks: StoryObj["play"] = async ({ canvas, userEvent }) => {
+  await expect(await canvas.findByRole("button", { name: "Hold to talk" })).toBeVisible();
+  bench.chat.give({ kind: "status", status: "live" });
+  await bench.connect();
+  await userEvent.click(await canvas.findByRole("button", { name: "Start hands-free" }));
+  await bench.connect();
+  await waitFor(() => expect(bench.microphones).toBe(1));
+  bench.hear();
+  await bench.utters("Switch chats.");
+  await expect(await canvas.findByRole("heading", { name: "Which conversation?" })).toHaveFocus();
+  await expect(bench.announced).toEqual(["Which chat? First, Garden plans. Second, Tax return. Third, Sourdough."]);
+  bench.hasNoLag();
+  bench.sounds();
+  await bench.endsQuestion();
+  await waitFor(() => expect(bench.isHeard()).toBe(true));
+  await expect(await canvas.findByText("Listening for your answer")).toBeInTheDocument();
+  await expect(canvas.getByText("Your answer?")).toBeVisible();
+  await expect(await canvas.findByRole("link", { name: /^Holiday in Norway/ })).toBeVisible();
+  // What the question offers isn't listed twice.
+  await expect(canvas.queryByRole("link", { name: /^Garden plans/ })).toBeNull();
+  // The microphone is in view, however long the list is.
+  await expect(canvas.getByRole("button", { name: "Mute" }).getBoundingClientRect().bottom).toBeLessThanOrEqual(innerHeight);
+};
+const chosen = (dark: boolean): StoryObj => ({ render: () => <Page dark={dark} set={chosenFrom} />, play: asks });
+export const AsksWhich: StoryObj = chosen(false);
+export const MobileAsksWhich: StoryObj = { ...chosen(false), globals: phone };
+export const MobileDarkAsksWhich: StoryObj = { ...chosen(true), globals: phone };
+
+export const MobileAnsweredByName: StoryObj = { ...chosen(false), globals: phone, play: async context => {
+  await asks(context);
+  const { canvas } = context;
+  await bench.utters("Holiday in Norway.");
+  await expect(await canvas.findByRole("link", { name: "Holiday in Norway. Change conversation" })).toBeVisible();
+  await expect(canvas.queryByRole("heading", { name: "Conversations" })).toBeNull();
+} };
+
+export const MobileAskedAgain: StoryObj = { ...chosen(false), globals: phone, play: async context => {
+  await asks(context);
+  const { canvas } = context;
+  await bench.utters("Run the tests.");
+  await expect(await canvas.findByText(/^That sounded like “Run the tests.”/)).toBeVisible();
+  await expect(bench.chat.sent).toEqual([]);
+} };
+
+export const MobileCancelled: StoryObj = { ...chosen(false), globals: phone, play: async context => {
+  await asks(context);
+  const { canvas } = context;
+  await bench.utters("Cancel.");
+  await expect(await canvas.findByRole("link", { name: "Review component. Change conversation" })).toBeVisible();
+  await expect(canvas.queryByRole("heading", { name: "Which conversation?" })).toBeNull();
+  await waitFor(() => expect(bench.isHeard()).toBe(true));
+} };
 
 const renamesOne: StoryObj["play"] = async ({ canvas, userEvent }) => {
   await userEvent.click(await canvas.findByRole("button", { name: "Rename Slop Voice planning" }));

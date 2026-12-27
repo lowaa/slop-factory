@@ -12,7 +12,8 @@ const heard = [
   "Thanks for watching.", "Dismiss that.", "Thanks for watching.", "Send that.", "Yes.",
   "Open the release chat.", "The first one.", "Yes.",
   "Switch to the voice chat.", "The second one.", "Switch to the voice chat.", "Switch to the second one.",
-  "Switch to the voice chat.", "The second one.", "The second one.", "Stop.",
+  "Switch to the voice chat.", "The second one.", "The second one.",
+  "Switch chats.", "Release planning.", "Switch chats.", "Cancel.", "Stop.",
 ];
 
 // HandsFree is someone who talks to a page that listens all the time.
@@ -322,6 +323,33 @@ async function choosesOfThree(user: HandsFree) {
   for (const chat of made) assert.deepEqual(await desk.prompts(chat), []); // oxlint-disable-line no-await-in-loop -- few
 }
 
+// Any chat in the list will do, also one that wasn't read out.
+async function choosesFromList(user: HandsFree) {
+  const { desk, page } = user;
+  const panel = () => new URL(page.url()).searchParams.get("panel");
+  const asks = async () => {
+    await user.utter();
+    await desk.tab.announces("Which chat? First, Voice chat ");
+    await page.getByRole("heading", { name: "Which conversation?" }).waitFor();
+    assert.equal(panel(), "history");
+    await desk.tab.status("Listening for your answer");
+    assert.equal(await desk.tab.microphones(), 1);
+  };
+  await asks();
+  await page.getByRole("link", { name: /^Release planning/ }).waitFor();
+  await user.utter();
+  await desk.tab.announces("Now in Release planning.");
+  assert.equal(panel(), null);
+  const here = shown(user);
+  await desk.tab.status(/^Listening$/);
+  await asks();
+  await user.utter();
+  await page.getByRole("link", { name: "Release planning. Change conversation" }).waitFor();
+  await desk.tab.status(/^Listening$/);
+  assert.deepEqual([shown(user), panel()], [here, null]);
+  assert.deepEqual(await desk.prompts(here), []);
+}
+
 async function ends(user: HandsFree) {
   const { desk, page } = user;
   await user.utter();
@@ -344,6 +372,7 @@ const steps: [string, (user: HandsFree) => Promise<void>][] = [
   ["answers a question aloud, once it has been read", answersAloud],
   ["shows an answer that is said again, and keeps it from the agent", answersTwice],
   ["asks which of those made with the button, and goes to the second", choosesOfThree],
+  ["opens the list, asks which over it, and takes a name or a cancel", choosesFromList],
   ["keeps a bare stop from the agent, and ends with the microphone off", ends],
 ];
 

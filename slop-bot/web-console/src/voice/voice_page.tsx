@@ -72,6 +72,7 @@ function useDesk(desk: Desk, id: string) {
     desk.enter({
       go: chat => { void router.navigate({ to: "/", search: { view: "voice", chat } }); },
       showList: chat => { void router.navigate({ to: "/", search: { view: "voice", chat, panel: "history" } }); },
+      hideList: chat => { void router.navigate({ to: "/", search: { view: "voice", chat }, replace: true }); },
     });
     return () => desk.leave();
   }, [desk, router]);
@@ -82,10 +83,10 @@ function useDesk(desk: Desk, id: string) {
 function Conversation({ desk, id, tickets }: { desk: Desk; id: string; tickets: Ticket[] }) {
   const state = useDesk(desk, id);
   const { scope: { panel } } = useRoute();
-  useEffect(() => desk.setAway(!!panel), [desk, panel]);
+  useEffect(() => desk.setAway(!!panel, panel === "history"), [desk, panel]);
   if (panel === "new") return <NewVoiceChat tickets={tickets} chat={id} />;
   if (panel === "settings") return <VoiceSettings desk={desk} selected={id} state={state} />;
-  if (panel === "history") return <ChatSwitcher desk={desk} selected={id} state={state} />;
+  if (panel === "history") return <ChatSwitcher desk={desk} selected={id} state={state} controls={<Controls desk={desk} state={state} />} />;
   return <Open desk={desk} id={id} state={state} />;
 }
 

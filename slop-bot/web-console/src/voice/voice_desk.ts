@@ -176,6 +176,7 @@ export class VoiceDesk implements Desk {
       before: () => this.before,
       job: () => this.chart.at.command === "seeking" ? this.chart.context.job : undefined,
       isFree: () => this.chart.at.command === "idle",
+      isHandsFree: () => !!this.state.snapshot().hands,
       found: (job, problem) => this.happens({ type: "FOUND", job, problem }),
       ask: (said, ask) => this.happens({ type: "ASK", said, ask }),
       go: (chat, made) => this.happens({ type: "GO_TO", chat, made }),
@@ -414,8 +415,8 @@ export class VoiceDesk implements Desk {
     this.speak({ text: message.text, source: "reply", message: id, wanted: true, moreDetail });
   }
 
-  setAway(away: boolean) {
-    this.happens({ type: "AWAY", away });
+  setAway(away: boolean, list = false) {
+    this.happens({ type: "AWAY", away, list });
   }
 
   // tune has the microphone do what the chart says of it, as it is by now.
@@ -774,6 +775,7 @@ export class VoiceDesk implements Desk {
       case "look": return this.changed();
       case "seek": return void this.switchboard.seek(effect.job, effect.work);
       case "go": return this.goTo(effect.chat, effect.made);
+      case "hide_list": return this.page?.hideList(this.visit!.id);
       case "stopped_choosing": return this.repeats.switched();
       case "answered": return this.repeats.answered();
       // It is nothing else that they asked, so what they switched to still counts.

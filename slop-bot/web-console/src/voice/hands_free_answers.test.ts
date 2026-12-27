@@ -280,6 +280,7 @@ async function over(text: string, levelDb?: number) {
 
 describe("stopping a question as it is read", () => {
   const which = "Which one? First, Slop Voice planning. Second, Slop Factory review.";
+  const ofList = which.replace("one", "chat");
   it.each(["Cancel.", "Stop.", "Be quiet."])("drops one about a chat: %s", async words => {
     await b.utters("Open the slop chat");
     await over(words);
@@ -293,11 +294,11 @@ describe("stopping a question as it is read", () => {
     "Switch to another chat.", "Switch to a different chat.", "Switch to some other chat.", "Switch to one of my other chats.",
   ])("drops one about any other chat at a “cancel”: %s", async words => {
     await b.utters(words);
-    expect(b.announced).toEqual([which]);
+    expect(b.announced).toEqual([ofList]);
     await over("Cancel.");
     expect(b.state.command).toBeUndefined();
-    expect(b.announced).toEqual([which]);
-    expect(b.shown).toEqual([]);
+    expect(b.announced).toEqual([ofList]);
+    expect(b.shown).toEqual(["list", "chat"]);
     expect(b.chat.sent).toEqual([]);
   });
 

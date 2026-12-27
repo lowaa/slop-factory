@@ -105,7 +105,7 @@ export class SetupCheck {
   }
 
   private enter() {
-    this.desk.enter({ go: chat => this.desk.select(chat), showList: () => { /* the pretend chats are listed nowhere */ } });
+    this.desk.enter({ go: chat => this.desk.select(chat), showList: () => { /* the pretend chats are listed nowhere */ }, hideList: () => { /* nor is there a list to put away */ } });
     this.desk.select(practice);
   }
 

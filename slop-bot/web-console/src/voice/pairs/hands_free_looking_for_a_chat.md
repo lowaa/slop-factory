@@ -42,6 +42,7 @@
 - held: “The second one.”
 
 ## says “Switch to the planning chat”
+## says “Switch chats”
 ## makes a sound with no words
 ## can't be written down
 ## presses the button
@@ -68,14 +69,6 @@
 ## says “Switch to”
 
 - 1 s later, notice: “Switch to” sounded unfinished, so nothing was done. Say all of it again.
-
-## says “Switch chats”
-
-- goes to list
-- says: ““Open the planning chat” wasn’t done.”
-- notice: “Open the planning chat” wasn’t done.
-- seeking: none
-- speaking: yes
 
 ## says “More detail”
 

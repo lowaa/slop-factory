@@ -1,7 +1,8 @@
-import type { CommandQuestion } from "./command_question";
+import { isOfList, type Ask, type CommandQuestion } from "./command_question";
 import { corrected, type Question } from "./outbox";
 import { isNumber, parseAnswer } from "./phrases";
 import { ticketReferences } from "./ticket_references";
+import type { ChatState } from "./voice_chat";
 import { clip, describe, targetName, ticketLine, type TicketTitle } from "./wording";
 
 // How questions sound. None says "yes" or "no", in case the microphone picks
@@ -23,7 +24,26 @@ async function aboutSending({ why, text, chat }: Question, lookup: Lookup) {
   return [quoted, reference?.named ? line : "", "Is that right?"].filter(Boolean).join(" ");
 }
 
+// A question with such words in it could be taken for an order to drop it, by
+// its own echo. "Start" and the like are what "stop" is heard as.
+export const isLikeAnOrder = (text: string) => /stop|cancel|quiet|silence|shush|\b(?:start|step|top)/i.test(text);
+
+// Three names have to fit.
+const longestName = 45;
+
+// isSayable reports whether a chat's name is one to read out: not too long, nor the
+// time it was made, nor code, nor one that would keep "cancel" from being heard.
+export const isSayable = ({ title }: Pick<ChatState, "title">) =>
+  /\p{L}/u.test(title) && title.trim().length <= longestName && !/\d:\d\d|[_/\\{}<>[\]=|~^*@]/.test(title) && !isLikeAnOrder(title);
+
 const numbers = ["First", "Second", "Third"];
+
+function aboutChoice({ name, choices, within }: Extract<Ask, { kind: "which" }>) {
+  const [only, ...others] = choices;
+  if (within && !name && !choices.every(isSayable)) return others.length ? "Which chat?" : "Switch to the only other chat?";
+  if (!others.length) return `Switch to ${clip(only.title)}?`;
+  return `Which ${within && !name ? "chat" : "one"}? ${choices.map(({ title }, i) => `${numbers[i]}, ${clip(title, longestName)}.`).join(" ")}`;
+}
 
 async function aboutCommand({ ask, text }: CommandQuestion, lookup: Lookup) {
   switch (ask.kind) {
@@ -33,10 +53,7 @@ async function aboutCommand({ ask, text }: CommandQuestion, lookup: Lookup) {
       const line = target?.kind === "ticket" ? ticketLine(target.id, await lookup(target.id)) : "";
       return [describe(command) + "?", line].filter(Boolean).join(" ");
     }
-    case "which":
-      if (ask.choices.length === 1) return `Switch to ${clip(ask.choices[0].title)}?`;
-      // Three names have to fit.
-      return `Which one? ${ask.choices.map(({ title }, i) => `${numbers[i]}, ${clip(title, 45)}.`).join(" ")}`;
+    case "which": return aboutChoice(ask);
     case "near": {
       const none = `No conversation is called ${clip(ask.name, 40)}.`;
       if (!ask.choices.length) return none;
@@ -62,7 +79,13 @@ function howToChoose(open: Open) {
   return none ? "Say “cancel” to leave it." : "Which conversation? Say “the first one”, or its name.";
 }
 
-export function askAgain(open: Open) {
+// said: what was heard. Over the list it is said back, as any chat there could
+// have been meant.
+export function askAgain(open: Open, said: string) {
+  if (isCommand(open) && isOfList(open)) {
+    const heard = clip(said.replace(/[.!?]+$/, ""));
+    return `${heard && !isLikeAnOrder(heard) ? `I heard “${heard}”.` : "I didn’t catch that."} Which chat? Say its name, or “the first one”.`;
+  }
   const again = isCommand(open) && open.ask.kind === "held" ? "Send it?" : "Is it right?";
   return "I didn’t catch that. " + (isChoosing(open) ? howToChoose(open) : again);
 }

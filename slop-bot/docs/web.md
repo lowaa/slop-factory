@@ -878,14 +878,13 @@ last used first, or by voice:
 | Say | What happens |
 | --- | --- |
 | "Switch to the release planning chat", "Open the conversation about ticket 234" | Goes to it |
-| "Switch to another chat", "a different chat", "some other chat", "one of my other chats" | Asks which of the three used last, or offers the only other one. One that is really called "Another" is still found by its name |
+| "Switch chats", "Change chat", "Show my chats", "Switch to another chat", "a different chat", "some other chat", "one of my other chats" | Hands-free, opens the list and [asks which](#choosing-from-the-list), or offers the only other one. One that is really called "Another" is still found by its name |
 | "Go back to the last chat" | Goes to the one before |
 | "New chat", "New chat for ticket 234", "New chat called release planning" | Makes one with this one's harness, model, effort and mode, and goes to it |
 | "Switch to the new chat", "Open the new chat" | Goes to the newest one that has [no name yet](#what-a-new-conversation-is-called) |
 | "Call this chat Mars", "Rename this chat to Mars" | Renames it, and says the new name |
 | "Change the name back" | Gives it its old name again |
 | "Which chat is this?" | Says its name |
-| "Show my chats" | Opens the list |
 
 - Each has to be all that you say, and to say "chat" or "conversation", except
   for going to one by its name, below. The page acts on these itself, and on
@@ -928,6 +927,24 @@ last used first, or by voice:
   list shows which are working, have something new or wait for your answer.
 - What you say goes to the conversation that was open when you began to say it.
   If you had left by the time it was written down, the page asks first.
+
+#### Choosing from the list
+
+Hands-free, "Switch chats" and the like open the list, and the page asks "Which
+chat?" and names the last used, three at most. It leaves out names that are hard to
+say, such as a path or a time, and those with a word like "stop" in them. The
+question is shown above the list, and the microphone below it.
+
+- Answer with the name of any chat in the list, "the second one", "the last one" or a
+  tap. The name is enough by itself. The places are those of the chats in the
+  question.
+- If several go by that name, it asks which of them. If one comes close, it asks
+  whether you meant that. Anything else it asks about once more, saying what it
+  heard, and after that only shows it. None of it goes to the agent.
+- "Cancel" closes the list and stays in this chat, also while the page still talks.
+- By touch, opening the list says and asks nothing, and the microphone is off. With
+  the button to hold, "Switch chats" only opens the list, and "Switch to another
+  chat" asks which without it.
 
 #### What a new conversation is called
 
