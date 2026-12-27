@@ -67,15 +67,6 @@ export const knownFaults: KnownFault[] = [
     },
   },
   {
-    ticket: 477, what: "reads the old chat’s question again in the new one",
-    happens: async b => {
-      await talksOverQuestion(b);
-      b.desk.select("8");
-      await b.settle();
-      return b.announced.filter(text => text === question).length === 2;
-    },
-  },
-  {
     ticket: 479, what: "loses what is said over a question that is gone when it is written down",
     happens: async b => {
       await talksOverQuestion(b);

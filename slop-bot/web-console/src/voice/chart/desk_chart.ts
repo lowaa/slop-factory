@@ -156,8 +156,9 @@ export type Event =
   // Something may be asked now that wasn't. anew: the user has just come to
   // the chat, and hears it again.
   | { type: "ASKING"; question?: Question; anew: boolean }
-  // How a question is to be read out, if it is. again: it was, but not to its end.
-  | { type: "WORDED"; id: string; words: Words; silent: boolean; again?: boolean }
+  // How a question is to be read out, if it is. visit: the attempt at a chat that
+  // it was put in. again: it was, but not to its end.
+  | { type: "WORDED"; id: string; visit: number; words: Words; silent: boolean; again?: boolean }
   | { type: "NOT_SAID"; id: string }
   // One part of it was. sounds: the device isn't silent yet.
   | { type: "HEARD_OUT"; id: string; sounds: boolean }
@@ -308,8 +309,8 @@ export type Effect =
   | { do: "notice"; text?: string; too?: boolean }
   | { do: "cancel_turn"; turn: Turn; waiting: number }
   // Finds the words for a question.
-  | { do: "put_question"; id: string; open: Open }
-  | { do: "read_again"; id: string; words: Words }
+  | { do: "put_question"; id: string; visit: number; open: Open }
+  | { do: "read_again"; id: string; visit: number; words: Words }
   | { do: "read_question"; id: string; words: Words; parts: string[] }
   | { do: "stop_speaking" }
   | { do: "say"; key: number; words: Words; noMilestone: boolean }
