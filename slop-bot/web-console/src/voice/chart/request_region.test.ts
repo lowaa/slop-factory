@@ -151,7 +151,7 @@ describe("an utterance, now that it is written down", () => {
     const said = { over: { id: "gone", reading: 1 } };
     for (const context of [{}, { command }]) {
       expect(written(said, says("And test it."), {}, context).effects).toEqual([
-        { do: "talked_over", over: said.over }, { do: "notice", text: "You said “And test it.” while a question was read, so it wasn’t sent." },
+        { do: "talked_over", over: said.over }, { do: "notice", text: "You said “And test it.” while a question was read, so it wasn’t sent.", too: true },
       ]);
       expect(written(said, says("Stop."), {}, context).effects).toEqual([{ do: "notice", text: expect.stringContaining("already settled") as string }]);
       expect(written(said, says("Merge ticket 47"), { own: true }, context).does).toEqual(["talked_over"]);

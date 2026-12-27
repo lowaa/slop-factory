@@ -905,6 +905,8 @@ last used first, or by voice:
 - The page says which conversation it is in after every change.
 - One such command right after another takes its place. The page does the new one,
   and then says of the other: "“Open the chat for ticket 47” wasn't done."
+  What the page shows about words that went nowhere stays, beside whatever else it
+  has to say, until the user talks, types or goes elsewhere.
 - If you go to another conversation while the page still waits for the rest of a new
   name, or for what you said after a switch, it does nothing with those words, and
   says so there.

@@ -12,12 +12,12 @@
 ## says “Cancel”
 
 - notice: Nothing was sent.
-- 1 s later, notice: “Switch to” sounded unfinished, so nothing was done. Say all of it again.
+- 1 s later, notice: Nothing was sent. “Switch to” sounded unfinished, so nothing was done. Say all of it again.
 
 ## says “Cancel the turn”
 
 - notice: The agent wasn’t working on anything, so nothing was cancelled.
-- 1 s later, notice: “Switch to” sounded unfinished, so nothing was done. Say all of it again.
+- 1 s later, notice: The agent wasn’t working on anything, so nothing was cancelled. “Switch to” sounded unfinished, so nothing was done. Say all of it again.
 
 ## says “Start talking”
 
@@ -128,7 +128,7 @@
 
 - cancels turn 10 of 7
 - notice: The turn was cancelled.
-- 1 s later, notice: “Switch to” sounded unfinished, so nothing was done. Say all of it again.
+- 1 s later, notice: The turn was cancelled. “Switch to” sounded unfinished, so nothing was done. Say all of it again.
 
 ## types and sends
 
@@ -172,7 +172,7 @@
 - microphone: off
 - voice: opening
 - notice: Hands-free ended, as this page was out of sight. Start it again to go on.
-- 1 s later, notice: “Switch to” sounded unfinished, so nothing was done. Say all of it again.
+- 1 s later, notice: Hands-free ended, as this page was out of sight. Start it again to go on. “Switch to” sounded unfinished, so nothing was done. Say all of it again.
 
 ## the chat is archived
 
@@ -200,7 +200,7 @@
 - hands-free: none
 - microphone: off
 - voice: opening
-- notice: Hands-free ended, as Slop-bot can’t be reached. Start it again once it is back.
+- notice: “Switch to” sounded unfinished, so nothing was done. Say all of it again. Hands-free ended, as Slop-bot can’t be reached. Start it again once it is back.
 - cutOff: yes
 
 ## Slop Voice is lost
@@ -224,7 +224,7 @@
 - microphone: off
 - voice: opening
 - notice: Slop Voice can’t tell when you speak right now, so hands-free ended. You can still hold the button to talk.
-- 1 s later, notice: “Switch to” sounded unfinished, so nothing was done. Say all of it again.
+- 1 s later, notice: Slop Voice can’t tell when you speak right now, so hands-free ended. You can still hold the button to talk. “Switch to” sounded unfinished, so nothing was done. Say all of it again.
 
 ## 2 minutes pass
 

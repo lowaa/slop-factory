@@ -15,6 +15,7 @@ import { orderIn } from "./held_orders";
 import { Outbox, type ChatName, type Delivery, type Utterance } from "./outbox";
 import { Namer } from "./namer";
 import { impersonal, Personal } from "./personal";
+import { has, noNotices, onlyKept, textOf, withKept, withNotice, without, type Notices } from "./notices";
 import { parseAnswer, parseCommand } from "./phrases";
 import { askAloud, isCommand, type Open } from "./questions";
 import { Repeats } from "./repeats";
@@ -39,6 +40,8 @@ interface Call {
   opened: Promise<VoiceSession>;
   // The utterances without a transcript yet.
   readonly said: Map<number, Said>;
+  // What the page showed as each utterance began, hands-free.
+  readonly shown: Map<number, Notices>;
   // What the player has, by its own name for it, as the chart knows it.
   readonly playbacks: Map<string, number>;
   // What the session was last told, which begins with none of it.
@@ -142,6 +145,7 @@ export class VoiceDesk implements Desk {
   // How far each chat had got when the user left it.
   private readonly left = new Map<string, string>();
   private readonly repeats = new Repeats();
+  private notices = noNotices;
 
   constructor(parts: DeskParts) {
     this.parts = parts;
@@ -207,7 +211,7 @@ export class VoiceDesk implements Desk {
       onLevel: level => this.level.set(level),
       onProblem: problem => {
         this.endHandsFree("microphone");
-        this.update({ notice: microphoneHelp[problem], draft: this.state.snapshot().draft ?? "" });
+        this.show(withNotice(this.notices, microphoneHelp[problem]), { draft: this.state.snapshot().draft ?? "" });
       },
       openMicrophone: parts.openMicrophone,
     });
@@ -313,6 +317,7 @@ export class VoiceDesk implements Desk {
     this.happens({ type: "GONE_ELSEWHERE" });
     // Only now, as falling silent can turn the microphone off.
     const { notice: _notice, announcement: _announcement, ...rest } = this.state.snapshot();
+    this.notices = noNotices;
     this.state.set({ ...rest, ...shownOf(this.chart), chat: undefined, messages: [], unsure: false,
       draft: this.draftOf(id) ?? (draft === undefined ? undefined : "") });
     this.personal.select(id);
@@ -331,7 +336,7 @@ export class VoiceDesk implements Desk {
     const state = this.state.snapshot();
     if (state.hands || !canTalk(state)) return;
     this.stopSpeaking();
-    this.update({ notice: undefined, announcement: undefined });
+    this.show(noNotices, { announcement: undefined });
     this.happens({ type: "PRESS", facing: this.facing() });
   }
 
@@ -406,7 +411,7 @@ export class VoiceDesk implements Desk {
     if (!message) return;
     this.unlock();
     this.stopSpeaking();
-    this.update({ notice: undefined });
+    this.show(noNotices);
     this.speak({ text: message.text, source: "reply", message: id, wanted: true, moreDetail });
   }
 
@@ -436,6 +441,7 @@ export class VoiceDesk implements Desk {
   }
 
   private startHearing(utterance: number) {
+    this.call!.shown.set(utterance, this.notices);
     const { messages } = this.state.snapshot();
     const facing = { ...this.facing(), recent: performance.now() - this.turnChanged < NOTICED_WITHIN_MS };
     this.happens({
@@ -602,7 +608,7 @@ export class VoiceDesk implements Desk {
 
   private takeDown(said: Said) {
     const utterance = this.talk.finish();
-    if (utterance === undefined) this.update({ notice: unrecorded });
+    if (utterance === undefined) this.notice({ text: unrecorded });
     else this.call?.said.set(utterance, said);
     this.transcribing();
   }
@@ -674,7 +680,7 @@ export class VoiceDesk implements Desk {
     const text = draft.trim();
     if (!chat || !text || following !== "live") return;
     this.type("");
-    this.update({ notice: undefined, announcement: undefined });
+    this.show(noNotices, { announcement: undefined });
     this.toAgent({ chat: { id: chat.id, title: chat.title }, text, doubts: [] }, true);
   }
 
@@ -782,7 +788,7 @@ export class VoiceDesk implements Desk {
       case "send_anyway": return this.happens({ type: "SENT_ANYWAY", said: effect.said, words: effect.words });
       case "take_for_usual": return this.call?.usual.reset(effect.level);
       case "tell": return this.announce(effect.text, effect.aside);
-      case "notice": return effect.too ? this.noticeToo(effect.text!) : this.update({ notice: effect.text });
+      case "notice": return this.notice(effect);
       case "put_question": return void this.put(effect.id, effect.visit, effect.open);
       case "read_again": return this.happens({ type: "WORDED", id: effect.id, visit: effect.visit, words: effect.words, silent: false, again: true });
       case "read_question": return this.read(effect.id, effect.words, effect.parts);
@@ -794,7 +800,7 @@ export class VoiceDesk implements Desk {
       case "begin_watch": return this.beginWatch();
       case "end_watch": return this.letGo!();
       case "leave_hands_free": return this.happens({ type: "HANDS_FREE_OFF", stays: effect.stays });
-      case "wipe": return this.update({ notice: undefined, announcement: undefined });
+      case "wipe": return this.show(effect.unheard ? onlyKept(this.notices) : noNotices, { announcement: undefined });
       case "rest_held": return this.restHeld();
       case "take_down": return this.takeDown(effect.said);
       case "write_down": return this.writeDown(effect.utterance, effect.said);
@@ -830,10 +836,14 @@ export class VoiceDesk implements Desk {
     }
   }
 
-  // noticeToo keeps what is there, as several things can come to nothing at once.
-  private noticeToo(text: string) {
-    const { notice } = this.state.snapshot();
-    this.update({ notice: notice ? `${notice} ${text}` : text });
+  private show(notices: Notices, also: Partial<Omit<DeskState, keyof Shown | "notice">> = {}) {
+    this.notices = notices;
+    this.update({ ...also, notice: textOf(notices) });
+  }
+
+  private notice({ text, too }: { text?: string; too?: boolean }) {
+    if (text === undefined) this.show(too ? onlyKept(this.notices) : noNotices);
+    else this.show((too ? withKept : withNotice)(this.notices, text));
   }
 
   private startTimer(timer: Timer, nth = 0) {
@@ -1029,7 +1039,7 @@ export class VoiceDesk implements Desk {
       this.sound();
     } else if (this.isHolding) {
       this.discard();
-      this.update({ notice: unfinished });
+      this.notice({ text: unfinished });
     }
   }
 
@@ -1088,7 +1098,7 @@ export class VoiceDesk implements Desk {
     };
     const session = new VoiceSession({ mode, transport: this.parts.transport, player: speaker, ...events });
     const opened = session.start(reason).then(() => session);
-    const call: Call = { session, mode, speaker, opened, said: new Map(), playbacks: new Map(), sensitivity: "normal", listening: untold, usual: new UsualLevel() };
+    const call: Call = { session, mode, speaker, opened, said: new Map(), shown: new Map(), playbacks: new Map(), sensitivity: "normal", listening: untold, usual: new UsualLevel() };
     this.call = call;
     this.tell(call);
     opened.then(
@@ -1096,14 +1106,14 @@ export class VoiceDesk implements Desk {
       (error: unknown) => mine(() => {
         const failure = error instanceof StreamError ? error.failure : "failed";
         this.happens({ type: "LINK_LOST", failed: failure !== "lost" });
-        if (failure === "limit") this.update({ notice: full });
+        if (failure === "limit") this.notice({ text: full });
       }),
     );
   }
 
   private opened(reason: Reason) {
     this.redialer.opened();
-    if (this.state.snapshot().notice === full) this.update({ notice: undefined });
+    if (has(this.notices, full)) this.show(without(this.notices, full));
     if (reason === "recovery") this.unlock();
     this.times.flush();
   }
@@ -1112,9 +1122,10 @@ export class VoiceDesk implements Desk {
   private lost(failed: boolean) {
     // Nobody is there to say it now, so this marks what waited.
     this.released();
-    const { notice, hands } = this.state.snapshot();
+    const { hands } = this.state.snapshot();
+    const { notices } = this;
     this.endHandsFree("lost");
-    this.update({ notice });
+    this.show(notices);
     this.hush();
     this.hangUp();
     if (hands) this.sound();
@@ -1160,6 +1171,7 @@ export class VoiceDesk implements Desk {
   private heard(call: Call, { utterance, text, doubts, spokenAt, speechMs, levelDb }: Parameters<NonNullable<SessionEvents["onTranscript"]>>[0]) {
     const said = call.said.get(utterance);
     if (!said) return;
+    const shown = call.shown.get(utterance) ?? noNotices;
     this.written(call, utterance);
     const words = text.trim();
     const prompt = { chat: said.chat, text: words, doubts, spoken: { input: call.mode === "hands_free" ? call.mode : "push_to_talk", at: spokenAt } as const, held: said.held, scrap: isScrap(call, speechMs, levelDb) };
@@ -1167,11 +1179,16 @@ export class VoiceDesk implements Desk {
     // Else nothing in it can count, nor tell how loud the user is.
     const counts = words && (said.over ? spokenOrder(words) === "quiet" : !own);
     const stray = call.mode === "hands_free" && counts ? this.strayed(call, prompt, levelDb) : undefined;
+    // They have gone on from what was shown as they began, and from nothing since.
+    // What may be the page itself is no sign of that, even if it is let through.
+    const echoes = said.page?.some(aloud => isEcho(words, aloud));
+    if (words && !own && !stray && !echoes) this.show(this.notices.filter(one => !shown.includes(one)));
     this.happens({ type: "WRITTEN", said, words: prompt, own, stray, level: levelDb });
   }
 
   private written(call: Call, utterance: number) {
     const was = call.said.delete(utterance);
+    call.shown.delete(utterance);
     this.transcribing();
     this.settle(call);
     return was;
@@ -1192,7 +1209,7 @@ export class VoiceDesk implements Desk {
     if (here) this.happens({ type: "ASKED_ELSE" });
     if (!command) this.toAgent(words, read);
     else if (here) this.happens({ type: "RUN", command, said: words, looking: this.switchboard.isLooking });
-    else this.noticeToo(haveMoved(words.text));
+    else this.notice({ text: haveMoved(words.text), too: true });
   }
 
   private cancelSpoken({ chat, turn, recent }: Pick<Said, "chat" | "turn" | "recent">, doubtful: boolean) {
@@ -1214,7 +1231,7 @@ export class VoiceDesk implements Desk {
     if (said) this.dropWords(said);
     this.tune();
     this.lookAgain(); // the service may be down, or offered no more
-    this.update({ notice: inputFailures[reason] ?? "Couldn’t write that down, so it wasn’t sent. Try again." });
+    this.notice({ text: inputFailures[reason] ?? "Couldn’t write that down, so it wasn’t sent. Try again." });
   }
 
   private played({ playbacks }: Call, { playbackId, reason, failure }: Parameters<NonNullable<SessionEvents["onPlaybackEnded"]>>[0]) {

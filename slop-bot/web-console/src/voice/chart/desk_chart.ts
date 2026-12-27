@@ -244,7 +244,8 @@ export type Effect =
   // stays: the page is still shown.
   | { do: "leave_hands_free"; stays: boolean }
   // Takes away what the page said last.
-  | { do: "wipe" }
+  // unheard: speech began, and may be the page's own voice, so what is kept stays.
+  | { do: "wipe"; unheard?: boolean }
   | { do: "rest_held" }
   // Has what the user said written down: by the button, or hands-free.
   | { do: "take_down"; said: Said }
@@ -308,7 +309,8 @@ export type Effect =
   | { do: "take_for_usual"; level: number }
   // aside: as in Words.
   | { do: "tell"; text: string; aside?: boolean }
-  // Without a text, there is none any more. too: beside what is still there.
+  // Without a text, there is none any more (too: but those). too: it is kept beside the next ones, as
+  // the only word on something the user said.
   | { do: "notice"; text?: string; too?: boolean }
   | { do: "cancel_turn"; turn: Turn; waiting: number }
   // Finds the words for a question.
