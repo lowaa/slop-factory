@@ -723,7 +723,7 @@ turn_detection: {a: {adapter: e, model: m}}`)
 			k.send(microphone(0))
 		}
 		assert.True(t, started())
-		assert.Contains(t, k.logs.String(), "echoes=1 before=1")
+		assert.Regexp(t, "echoes=1 before=1 .*rule=usual\n", k.logs.String())
 	})
 	bubble(t, "goes by when a stop was said, not by when it was looked at", func(t *testing.T, k *talk) {
 		k.engine.transcribe = func(context.Context, *content.Buffer) (content.Text, error) { return content.NewText("Stop."), nil }
@@ -741,10 +741,10 @@ turn_detection: {a: {adapter: e, model: m}}`)
 		ends  bool
 		log   string
 	}{
-		"just after its own":               {proto.Int32(40), true, 1700 * time.Millisecond, false, "near=1 timed=true"},
-		"well after its own":               {proto.Int32(40), true, 2200 * time.Millisecond, true, "near=0 timed=true"},
-		"on a device that is slow":         {proto.Int32(900), true, 2200 * time.Millisecond, false, "near=1 timed=false"},
-		"on one that doesn't say":          {nil, true, 2200 * time.Millisecond, false, "timed=false"},
+		"just after its own":               {proto.Int32(40), true, 1700 * time.Millisecond, false, "near=1 timed=true lacks=quiet delay=40ms own=1.3s\n"},
+		"well after its own":               {proto.Int32(40), true, 2200 * time.Millisecond, true, "near=0 timed=true delay=40ms own=1.8s rule=timing\n"},
+		"on a device that is slow":         {proto.Int32(900), true, 2200 * time.Millisecond, false, "near=1 timed=false lacks=quiet delay=900ms own=unknown\n"},
+		"on one that doesn't say":          {nil, true, 2200 * time.Millisecond, false, "timed=false lacks=quiet delay=unknown own=unknown\n"},
 		"in a voice that tells of no word": {proto.Int32(40), false, 2200 * time.Millisecond, false, "timed=false"},
 	} {
 		bubble(t, "tells its own stop by when that was played: "+name, func(t *testing.T, k *talk) {

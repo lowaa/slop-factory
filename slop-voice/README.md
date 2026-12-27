@@ -371,13 +371,17 @@ At most four are transcribed at once and then one every two seconds, and one is 
 as soon as somebody talks for longer. A profile that sends voice off this machine is
 never used for it. The log has numbers alone:
 
-- `a short order was heard over a reply speech=128ms level_db=-31 after=210ms sure=0.87 clean=true still=true into=6.4s`:
+- `a short order was heard over a reply speech=128ms level_db=-31 after=210ms sure=0.87 clean=true still=true into=6.4s delay=40ms own=none rule=usual`:
   `sure` is how sure the engine was of the words, `clean` is that no other sound as
   loud came in the 10 s before, `still` that no
   speech or noise did for 3 s of the reply, `into` how long the reply had gone on, and
-  `after` is from the end of the word
+  `after` is from the end of the word. `delay` is how far behind the browser said the
+  device is, and `own` how long after the reply's own such word it was said, the nearest
+  one, less than 0 if before: `none` if it has none, and either is `unknown` if nobody can
+  tell. `rule` is `timing` if it counted only because it is known when the reply said the
+  word, and else `usual`
 - `a short sound over a reply was left alone speech=160ms level_db=-15 why="not sure" sure=0.41 clean=false still=false into=2.1s`
-- `a short sound over a reply was left alone speech=192ms level_db=-16 why="in the reply" sure=0.98 clean=true still=false into=2.2s echoes=1 before=0 near=1 timed=true lacks=quiet`:
+- `a short sound over a reply was left alone speech=192ms level_db=-16 why="in the reply" sure=0.98 clean=true still=false into=2.2s echoes=1 before=0 near=1 timed=true lacks=quiet delay=40ms own=900ms`:
   `echoes` is how many such words the reply can have read out by then, `near` how many
   of them just now, `timed` that this was known and not guessed, `before` how
   many orders like it were refused since it began, and `lacks` what it took to count

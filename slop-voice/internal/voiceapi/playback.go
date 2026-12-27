@@ -59,6 +59,7 @@ type playbacks struct {
 	queue []*playback          // those of live yet to be said
 	heard time.Time            // when the client last told of speech it had played or stopped
 	was   doubt.Reply          // the last to end
+	delay *int32               // of the client's device in ms, when it last told, or nil if it can't tell
 	added chan struct{}
 	// moved is told when there is less speech unheard.
 	moved chan struct{}
@@ -86,6 +87,9 @@ func (ps *playbacks) audible() bool {
 	return !ps.heard.IsZero() && time.Since(ps.heard) < echo
 }
 
+// untold is in the log for what nobody can tell.
+const untold = "unknown"
+
 // justSaid is how long after a reply a word of it may still be heard to end.
 const justSaid = 3 * time.Second
 
@@ -104,6 +108,16 @@ func (ps *playbacks) aloud() []doubt.Reply {
 		}
 	}
 	return all
+}
+
+// delayed is how far behind the client last said its device is, for the log.
+func (ps *playbacks) delayed() any {
+	ps.mu.Lock()
+	defer ps.mu.Unlock()
+	if ps.delay == nil {
+		return untold
+	}
+	return time.Duration(*ps.delay) * time.Millisecond
 }
 
 func (p *playback) reply() doubt.Reply {
@@ -214,7 +228,8 @@ func (ps *playbacks) progress(m *pb.PlaybackProgress) {
 	if n := m.GetPlayedSamples(); n > p.played && n <= p.sent {
 		p.played = n
 		ps.heard = time.Now()
-		p.timing.report(n, ps.heard, m.OutputDelayMs)
+		ps.delay = m.OutputDelayMs
+		p.timing.report(n, ps.heard, ps.delay)
 	}
 	heard := p.complete && p.played == p.sent
 	ps.mu.Unlock()

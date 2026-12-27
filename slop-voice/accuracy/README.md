@@ -40,7 +40,7 @@ SLOP_VOICE_ACCURACY=/tmp/clips SLOP_VOICE_ACCURACY_MODEL=whisper-large-v3 go tes
 | interruptions | a voice over a reply, and a reply, a room and noise alone, at each sensitivity | nothing: it shows what gets through |
 | stop over a reply | "stop" said by 150 people over a reply, at five levels and with two of echo, and the echo of 88 replies, all through or in patches | that 80% at -30 dB or louder end the reply, and no more false stops than below |
 | an early stop | the same 150 people 1 to 2.5 s into a reply that says "stop" too, and again 1.5 to 2 s later, and the echo of 80 replies that say it two or three times | that 88% end one that says it later on at the first try, that 25% end one that starts with it at the first or second, and that no echo does |
-| a reply's own "stop" | the same 150 people 1.5 and 2 s into a reply that starts with "stop", when it is known when that was played, and the echo of 24 replies that say it more than once, 0.6 and 1 s late | that 80% end it at the first try, and that no echo does |
+| a reply's own "stop" | the same 150 people 1.5 and 2 s into a reply that starts with "stop", when it is known when that was played, and the echo in patches of 24 replies that say it more than once, cut in six ways, up to 1 s late | that 80% end it at the first try, and that no more echoes do than was measured, give or take chance |
 | engines keep to themselves | one sentence, while it watches the engine | that the engine opens no network connection and writes no file |
 | scraps | 150 ms to a second cut from the middle of a sentence, and silence, hiss and taps | that at most 3 of 60 up to 300 ms are sent, "stop" aside, never a stock phrase, and nothing that isn't speech |
 | length of speech | the scraps up to 700 ms and the single words | nothing: it shows how much speech the detector finds in each. It needs no transcriber |
@@ -429,10 +429,28 @@ above, first try + second try, on 27 December 2026:
 | | 2 s | 15 + 15 | 10 + 59 |
 | | 2.5 s | 62 + 1 | 56 + 11 |
 
-A phone sounds speech later than the page thinks, a Bluetooth speaker much later. Five
-replies that say it two to four times, in eight voices, came back that late, all of each
-in patches or its "stop"s alone. How many of 40 ended themselves that don't when it is
-guessed:
+A phone sounds speech later than the page thinks, a Bluetooth speaker much later. Three
+replies that say it three or four times, in eight voices, came back that late in patches at
+-21 dB, cut in six ways: 144 replies for each. How many ended themselves:
+
+| late by | 0 s | 0.3 s | 0.6 s | 1 s | all |
+| --- | --- | --- | --- | --- | --- |
+| guessed | 2 | 1 | 2 | 1 | 6 of 576, 1% |
+| known | 3 | 4 | 3 | 8 | 18 of 576, 3% |
+| the same without the word | 15 | | | 10 | 25 of 288, 9% |
+
+What ends them is a scrap of another word that is heard as "stop", often as surely as a
+person's, so neither the time nor asking for more sureness keeps it out. A reply without
+the word has none of these conditions, and ends itself more often. That is a rough
+comparison: it goes by the sentence (0, 11 and 14 of 96), and "pause" or "close", said
+instead, may sound like it too. In three checks no reply was cut off on a phone, so this
+echo is harsher than that one's.
+
+`TestAccuracyOfAReplysOwnStop` hears the 576 again, and allows what chance does over the
+measured rate: 30 of all, 16 of those 1 s late.
+
+Five other replies that say it two to four times came back in the same voices, 40 for
+each. How many ended themselves that don't when it is guessed:
 
 | | late by | 0 s | 0.3 s | 0.6 s | 0.8 s | 1 s |
 | --- | --- | --- | --- | --- | --- | --- |

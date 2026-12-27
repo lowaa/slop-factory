@@ -205,6 +205,12 @@ func TestOnlyAWordThatWasJustPlayedCanBeAnEcho(t *testing.T) {
 		assert.Equal(t, near == 0, j.Not == "", from)
 		assert.True(t, j.Timed)
 	}
+	for from, own := range map[int]int{-100: -100, 400: 400, 2400: 2400, 2600: -2400, 5400: 400} {
+		assert.Equal(t, time.Duration(own)*time.Millisecond, *judge(from, alone).Own, "to the nearest")
+	}
+	assert.True(t, judge(2000, alone).ByTiming)
+	assert.False(t, judge(400, alone).ByTiming, "it doesn't count")
+	assert.False(t, judge(2000, doubt.Over{Lone: true, Clean: true, Still: true}).ByTiming, "it counts in any case")
 	assert.Equal(t, 1, judge(4400, alone).Echoes)
 	assert.Equal(t, 2, judge(4401, alone).Echoes, "both have been played")
 	assert.Equal(t, "no other sound", judge(2000, doubt.Over{}).Lacks)

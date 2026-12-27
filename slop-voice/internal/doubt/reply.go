@@ -115,6 +115,11 @@ type Judgement struct {
 	// Timed: the replies' words were timed, not guessed at.
 	Timed bool
 	Lacks string
+	// ByTiming: it counts, and wouldn't have if the words had been guessed at.
+	ByTiming bool
+	// Own is how long after the nearest word like it began to be played it was said,
+	// less than 0 if before. It is nil if that isn't known or there is no such word.
+	Own *time.Duration
 	// Loud: it was as loud and sure as the user's, so if it was refused it may
 	// have been.
 	Loud bool
@@ -127,12 +132,14 @@ func (o *Orders) Judge(said *provider.Transcription, replies []Reply, over *Over
 		j.Not = "other words"
 		return j
 	}
-	since, has := at, false
+	since, has, guessed := at, false, 0
 	j.Timed = len(replies) > 0
 	for i := range replies {
 		read, near := replies[i].heard(over.From, at)
 		j.Echoes += echoes(said, read)
 		j.Near += echoes(said, near)
+		guessed += echoes(said, replies[i].read(at))
+		j.nearest(said, &replies[i], over.From)
 		j.Timed = j.Timed && replies[i].Timed
 		has = has || echoes(said, plainWords(replies[i].Text)) > 0
 		if replies[i].Began.Before(since) {
@@ -141,6 +148,11 @@ func (o *Orders) Judge(said *provider.Transcription, replies []Reply, over *Over
 	}
 	if has {
 		o.weigh(j, strings.Join(telling(said), " "), over, since, at)
+		if j.Not == "" {
+			g := *j
+			g.Echoes, g.Near = guessed, guessed
+			j.ByTiming = o.lacks(&g, over) != ""
+		}
 		return j
 	}
 	needed := sureOrder
@@ -151,6 +163,18 @@ func (o *Orders) Judge(said *provider.Transcription, replies []Reply, over *Over
 		j.Not = "not sure"
 	}
 	return j
+}
+
+// nearest sets Own if a word of r like said is nearer to from than those before.
+func (j *Judgement) nearest(said *provider.Transcription, r *Reply, from time.Time) {
+	for _, w := range r.Words {
+		if echoes(said, plainWords(w.Text)) == 0 {
+			continue
+		}
+		if after := from.Sub(w.From); j.Own == nil || after.Abs() < j.Own.Abs() {
+			j.Own = &after
+		}
+	}
 }
 
 // weigh decides on an order that is in the replies too, which began at since. Unless
