@@ -1,4 +1,4 @@
-import type { Context, DeskMoves, DeskRegion, Effect, Event, Following, Of } from "./desk_chart";
+import type { Context, DeskCondition, DeskMoves, DeskRegion, Effect, Event, Following, Of } from "./desk_chart";
 import { ignored, type At, type Condition, type Outcome } from "./statechart";
 
 // The chat that the user is in, and whether it is in reach.
@@ -11,6 +11,8 @@ const joined: readonly string[] = ["joining", "live", "shaky", "cut_off", "gone"
 
 // isJoined reports whether a chat is open, in reach or not.
 export const isJoined = ({ chat: state }: At) => joined.includes(state);
+
+export const isSameChat: DeskCondition<"SELECT"> = { name: "the same chat", holds: ({ visit }, { chat }) => visit?.id === chat };
 
 const stop = (timer: "cut_off" | "reopening"): Effect => ({ do: "stop_timer", timer });
 
@@ -29,7 +31,7 @@ const toChat = (before: Effect[]): Moves<"SELECT">[number] => ({
 
 const goes = (...before: Effect[]): { SELECT: Moves<"SELECT">; LEAVE: Moves<"LEAVE"> } => ({
   SELECT: [
-    { when: { name: "the same chat", holds: ({ visit }, { chat }) => visit?.id === chat } },
+    { when: isSameChat },
     toChat(before),
     { to: "none", act: context => turnTo(context, undefined, false, before) },
   ],

@@ -43,15 +43,6 @@ export const knownFaults: KnownFault[] = [
     },
   },
   {
-    ticket: 477, what: "reads the old chat’s question again in the new one",
-    happens: async b => {
-      await talksOverQuestion(b);
-      b.desk.select("8");
-      await b.settle();
-      return b.announced.filter(text => text === question).length === 2;
-    },
-  },
-  {
     ticket: 478, what: "drops a command in doubt for the next one, without a word",
     happens: async b => {
       await handsFree(b);

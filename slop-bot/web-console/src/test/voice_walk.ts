@@ -271,7 +271,6 @@ export class VoiceWalk {
     const open = openQuestion(state);
     // A call that was lost took what it was saying with it.
     for (const { text, asks } of state.voice === "open" ? this.current?.aloud.values() ?? [] : []) {
-      // One that was talked over as the user went elsewhere may be read twice (#477).
       if (asks && !(open && text.includes(spokenAs(open.text)))) throw wrong(`it reads a question that isn’t open: ${text}`);
     }
     if ((state.question || state.command) && state.doubtfulCancel) throw wrong("it asks two things at once");

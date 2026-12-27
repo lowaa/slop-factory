@@ -64,10 +64,8 @@
 - goes to a chat; reports a turn; stops what is said; opens the chat; says (announcement)
 - goes to a chat; stops what is said; lets go of the microphone; drops what is heard; opens the chat; opens the microphone; says (announcement)
 - goes to a chat; stops what is said; lets go of the microphone; drops what is heard; opens the chat; says (announcement)
-- goes to a chat; stops what is said; lets go of the microphone; drops what is heard; says (announcement); opens the chat; says (announcement)
 - goes to a chat; stops what is said; opens the chat; opens the microphone; says (announcement)
 - goes to a chat; stops what is said; opens the chat; says (announcement)
-- goes to a chat; stops what is said; opens the microphone; opens the chat; lets go of the microphone; says (announcement)
 
 ## it is heard to its end
 
@@ -363,7 +361,7 @@
 - goes to a chat; reports a turn; opens the chat
 - goes to a chat; reports a turn; stops what is said; opens the chat; says (announcement)
 - goes to a chat; stops what is said; lets go of the microphone; drops what is heard; opens the chat; opens the microphone; says (announcement)
-- goes to a chat; stops what is said; lets go of the microphone; drops what is heard; says (announcement); opens the chat; says (announcement)
+- goes to a chat; stops what is said; lets go of the microphone; drops what is heard; opens the chat; says (announcement)
 - hangs up; closes the speaker
 - hangs up; closes the speaker; opens the chat; sends to the agent (queue)
 - hangs up; closes the speaker; opens the chat; sends to the agent (start); sounds that it was heard

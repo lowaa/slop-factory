@@ -994,6 +994,11 @@ describe("answering aloud", () => {
   });
 });
 
+async function goes(chat: string) {
+  b.desk.select(chat);
+  await b.settle();
+}
+
 describe("hands-free", () => {
   const working = { working: true, turn: "12" };
 
@@ -1037,18 +1042,150 @@ describe("hands-free", () => {
     expect(b.chat.sent).toMatchObject([{ text: "Merge ticket 7" }]);
   });
 
-  // Today's behaviour, which #477 is to put right.
-  it("reads a question again to whoever talks over it and goes elsewhere", async () => {
-    const question = "You said: Merge ticket 230. There is no ticket 230. Is that right?";
+  describe("a question that is being read to someone who goes elsewhere", () => {
+    const stays = "You said: Merge ticket 230. There is no ticket 230. Is that right?";
+    const goesAlong = "You said: What is left. That was to Review component. Send it there?";
+    const [review, planning, factory] = ["Now in Review component, for ticket 7, Fix the sweep.", "Now in Slop Voice planning.", "Now in Slop Factory review."];
+
+    // One about what was said in this chat, which waits there.
+    async function asksHere() {
+      await b.enter();
+      await b.handsFree();
+      await b.utters("Merge ticket 230", critical("230"));
+      b.sounds();
+      expect(b.announced).toEqual([stays]);
+    }
+
+    // One about what was said to a chat that was left, which is asked anywhere.
+    async function asksAnywhere() {
+      await b.enter();
+      await b.handsFree();
+      await b.starts();
+      await b.ends();
+      b.desk.select("8");
+      await b.settle();
+      await b.finishes();
+      await b.written("What is left?");
+      b.sounds();
+      expect(b.announced).toEqual([planning, goesAlong]);
+    }
+
+    const ends: [string, () => Promise<unknown>][] = [
+      ["is written down", () => b.written("Hello there.")],
+      ["can't be written down", () => b.isntWrittenDown()],
+    ];
+
+    it("isn't read in the next chat if it stays, but once on coming back", async () => {
+      await asksHere();
+      await b.starts();
+      await goes("8");
+      expect(b.state.question).toBeUndefined();
+      expect(b.announced).toEqual([stays, planning]);
+      await goes("7");
+      expect(b.announced).toEqual([stays, planning, review, stays]);
+    });
+
+    it("is read once, after the chat's name, if it goes along", async () => {
+      await asksAnywhere();
+      await b.starts();
+      await goes("9");
+      expect(b.state.question).toMatchObject({ why: "moved" });
+      expect(b.announced).toEqual([planning, goesAlong, factory, goesAlong]);
+    });
+
+    it.each(ends)("is read once if what was said %s only then", async (_, end) => {
+      await asksAnywhere();
+      await b.starts();
+      await b.ends();
+      await goes("9");
+      await end();
+      await b.settle();
+      expect(b.announced).toEqual([planning, goesAlong, factory, goesAlong]);
+    });
+
+    it.each(ends)("is read after the chat's name if what was said %s before that is open", async (_, end) => {
+      await asksAnywhere();
+      await b.starts();
+      await b.ends();
+      const { wait, finish } = hanging<undefined>();
+      const open = b.chat.open.bind(b.chat);
+      vi.spyOn(b.chat, "open").mockImplementation(async id => {
+        await wait();
+        return open(id);
+      });
+      await goes("9");
+      await end();
+      await b.settle();
+      expect(b.announced).toEqual([planning, goesAlong]);
+      finish(undefined);
+      await b.settle();
+      expect(b.announced).toEqual([planning, goesAlong, factory, goesAlong]);
+    });
+
+    it.each(ends)("is read once on coming back if what was said %s only then", async (_, end) => {
+      await asksHere();
+      await b.starts();
+      await b.ends();
+      await goes("8");
+      await goes("7");
+      await end();
+      await b.settle();
+      expect(b.announced).toEqual([stays, planning, review, stays]);
+    });
+
+    it("goes along with the microphone off, and the page says so", async () => {
+      await asksAnywhere();
+      await goes("9");
+      expect(b.microphones).toBe(0);
+      expect(b.state.talk).toBe("off");
+    });
+
+    it("is dropped by a “stop” that is written down only then", async () => {
+      await asksAnywhere();
+      await b.starts();
+      await b.ends();
+      await goes("9");
+      await b.written("Stop.");
+      expect(b.state).toMatchObject({ question: undefined, notice: "Discarded. Nothing was sent." });
+      expect(b.chat.sent).toEqual([]);
+    });
+  });
+
+  it("doesn't read a question in the next chat whose ticket was still being looked up", async () => {
+    const { wait, finish } = hanging<undefined>();
     await b.enter();
     await b.handsFree();
+    b.ticketsFound = wait();
     await b.utters("Merge ticket 230", critical("230"));
-    b.sounds();
-    await b.starts();
+    const open = b.chat.open.bind(b.chat);
+    const opening = hanging<undefined>();
+    vi.spyOn(b.chat, "open").mockImplementation(async id => {
+      await opening.wait();
+      return open(id);
+    });
     b.desk.select("8");
     await b.settle();
-    expect(b.state.question).toBeUndefined();
-    expect(b.announced).toEqual([question, question, "Now in Slop Voice planning."]);
+    finish(undefined);
+    await b.settle();
+    opening.finish(undefined);
+    await b.settle();
+    expect(b.announced).toEqual(["Now in Slop Voice planning."]);
+  });
+
+  it("doesn't read it before the next chat's name either, when that takes longer to look up", async () => {
+    const [question, name] = [hanging<undefined>(), hanging<undefined>()];
+    await b.enter("8");
+    await b.handsFree();
+    b.ticketsFound = question.wait();
+    await b.utters("Merge ticket 230", critical("230"));
+    b.ticketsFound = name.wait();
+    await goes("7");
+    question.finish(undefined);
+    await b.settle();
+    expect(b.announced).toEqual([]);
+    name.finish(undefined);
+    await b.settle();
+    expect(b.announced).toEqual(["Now in Review component, for ticket 7, Fix the sweep."]);
   });
 
   // Today's behaviour, which #478 is to put right.
