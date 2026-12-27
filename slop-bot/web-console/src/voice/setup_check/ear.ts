@@ -37,18 +37,37 @@ function isLoud(pcm: Uint8Array) {
 export class Ear implements VoiceTransport {
   private readonly transport: VoiceTransport;
   private readonly events: EarEvents;
+  // How often what was being said was dropped.
+  private drops = 0;
 
   constructor(transport: VoiceTransport, events: EarEvents) {
     this.transport = transport;
     this.events = events;
   }
 
+  // dropUnwritten has nothing come of what was said so far and has no words yet.
+  dropUnwritten() {
+    this.drops++;
+  }
+
+  // wanted takes the words from an utterance that began before the last drop.
+  private wanted(message: ToPage, begun: Map<number, number>): ToPage {
+    if (message.kind === "speech_started") begun.set(message.utterance, this.drops);
+    if (message.kind !== "transcript") return message;
+    const late = (begun.get(message.utterance) ?? this.drops) < this.drops;
+    if (message.final) begun.delete(message.utterance);
+    return late ? { ...message, text: "", doubts: [] } : message;
+  }
+
   open(options: { mode: Mode; reason: OpenReason; signal: AbortSignal }): Stream {
     const stream = this.transport.open(options);
     const playbacks = new Map<string, Playback>();
+    const begun = new Map<number, number>();
     const { events } = this;
+    const wanted = (message: ToPage) => this.wanted(message, begun);
     async function* messages() {
-      for await (const message of stream.messages) {
+      for await (const each of stream.messages) {
+        const message = wanted(each);
         received(events, playbacks, message);
         yield message;
       }

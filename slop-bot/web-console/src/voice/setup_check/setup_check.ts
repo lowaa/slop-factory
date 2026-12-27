@@ -63,6 +63,7 @@ const isBusy = ({ hands, transcribing, sending }: DeskState) => !!hands?.hearing
 export class SetupCheck {
   readonly state = new Store(start);
   readonly desk: Desk;
+  private readonly ear: Ear;
   private readonly chat = new PretendChat(text => this.wrote(text, "sent"));
   // Of the words heard in this step.
   private levels: { text: string; levelDb: number }[] = [];
@@ -80,13 +81,13 @@ export class SetupCheck {
     const settings = new SettingsStore(new MemoryStore());
     for (const id of [practice, garden]) settings.change(id, { ...(chat && parts.settings.of(chat)), ...plainly });
     settings.agree(parts.settings.consents());
-    const ear = new Ear(parts.transport, {
+    this.ear = new Ear(parts.transport, {
       wrote: (text, levelDb) => this.transcribed(text, levelDb),
       announced: announced => this.update({ announced }),
       sounded: sound => this.sounded(sound),
     });
     this.desk = new VoiceDesk({
-      ...parts, transport: ear, settings, chat: this.chat, storage: new MemoryStore(), ticket: () => Promise.resolve("missing"), repositories: () => Promise.resolve([]),
+      ...parts, transport: this.ear, settings, chat: this.chat, storage: new MemoryStore(), ticket: () => Promise.resolve("missing"), repositories: () => Promise.resolve([]),
     });
   }
 
@@ -159,6 +160,7 @@ export class SetupCheck {
   }
 
   private goTo(step: number, measures: Measures) {
+    this.ear.dropUnwritten();
     this.reset();
     this.update({ step, measures });
     if (step < steps.length) return;

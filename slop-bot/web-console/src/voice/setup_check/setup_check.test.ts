@@ -217,3 +217,17 @@ test("nothing said reaches Console, and no pretend chat can be made or renamed",
   expect(check.desk.state.snapshot().chat?.title).toBe("Practice");
   expect([b.chat.sent, b.chat.created, b.chat.renamed, b.chat.opened]).toEqual([[], [], [], []]);
 });
+
+test("words that come in after their step was left are dropped", async () => {
+  await at("usual");
+  await b.starts();
+  await b.ends();
+  check.next();
+  await b.written("The review found two problems.", [], -30);
+  expect(state()).toMatchObject({ lines: [], measures: { usual: { became: "nothing" } } });
+  expect(JSON.stringify(check.desk.state.snapshot())).not.toContain("review");
+  await b.utters("Leave the kitchen quote.", [], -42);
+  expect(lines()).toEqual([["sent", "Leave the kitchen quote."]]);
+  check.next();
+  expect(state().measures.soft).toMatchObject({ levelDb: -42 });
+});

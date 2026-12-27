@@ -160,8 +160,10 @@ function hearing({ hands, transcribing, talk }: DeskState) {
 }
 
 function Actions(props: StepProps & { disabled: boolean }) {
-  const { check, state: { lines, wait, arrived }, step, disabled } = props;
-  const next = (label = "Next") => <Button variant="primary" onClick={() => check.next()}>{label}</Button>;
+  const { check, state: { lines, sound, wait, arrived }, step, disabled } = props;
+  // Whether the answer can be heard is part of what is checked.
+  const unanswered = step.kind === "talk" && lines.some(({ became: how }) => how === "sent") && (!sound || sound === "waiting" || sound === "playing");
+  const next = (label = "Next") => <Button variant="primary" disabled={unanswered} onClick={() => check.next()}>{label}</Button>;
   switch (step.kind) {
     case "listen": return <AfterListening {...props} />;
     case "stop": return <AfterStopping {...props} />;

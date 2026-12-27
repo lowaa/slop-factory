@@ -103,7 +103,9 @@ const talk = (title: string, words: string, levelDb: number, label: string): Pla
   await fits(canvas);
   await bench.utters("The review found two problems.", [], -20);
   await canvas.findByText(/“The review found two problems.”/);
+  await expect(canvas.getByRole("button", { name: "Next" })).toBeDisabled();
   await bench.playsOut();
+  await expect(canvas.getByRole("button", { name: "Next" })).toBeEnabled();
   await bench.utters(words, [], levelDb);
   await expect((await canvas.findByText(new RegExp(`“${words}”`))).textContent).toContain(label);
   await fits(canvas);
@@ -168,6 +170,8 @@ export const SwitchChats = story(async ({ canvas }) => {
 const result: Play = async ({ canvas }) => {
   await at(canvas, "Talk as usual");
   await bench.utters("The review found two problems, and I have fixed them both.", [], -37);
+  await canvas.findByText(/^Sent:/);
+  await bench.playsOut();
   await tap(canvas, "Next");
   while (!canvas.queryByRole("heading", { name: "Interrupt a reply" })) {
     canvas.getByRole("button", { name: "Skip this step" }).click();
