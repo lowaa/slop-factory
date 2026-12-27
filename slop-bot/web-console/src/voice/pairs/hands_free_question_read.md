@@ -75,11 +75,15 @@
 ## taps yes
 
 - sends to 7 (start): “Merge ticket 234.”
+- stops what is said
 - question: none
+- speaking: none
 
 ## taps no
 
+- stops what is said
 - question: none
+- speaking: none
 
 ## taps Stop speaking
 

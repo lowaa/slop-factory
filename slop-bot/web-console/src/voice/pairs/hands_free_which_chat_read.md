@@ -25,6 +25,7 @@
 
 ## says “Stop”
 ## says “Cancel”
+## taps no
 
 - stops what is said
 - command: none
@@ -82,10 +83,6 @@
 - microphone: opening
 - command: none
 - page says: Now in Slop Voice planning.
-
-## taps no
-
-- command: none
 
 ## taps Stop speaking
 

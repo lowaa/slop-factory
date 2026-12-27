@@ -282,9 +282,6 @@ stateDiagram-v2
 | none | ASKING | the same, on screen alone | on_screen |  |
 | none | ASKING | otherwise | on_screen |  |
 | none | ANSWER |  |  | notice |
-| none | WORDED | no longer asked |  |  |
-| none | WORDED | not to be read out |  |  |
-| none | WORDED | otherwise |  | read_question, tune |
 | on_screen | ASKING | a question, but no chat yet | on_screen |  |
 | on_screen | ASKING | no chat yet | none |  |
 | on_screen | ASKING | nothing | none |  |
@@ -388,7 +385,7 @@ stateDiagram-v2
 
 Ignored on purpose:
 
-- none: NOT_SAID, HEARD_OUT, FADED, TALKED_OVER
+- none: NOT_SAID, HEARD_OUT, FADED, TALKED_OVER, WORDED
 - on_screen: NOT_SAID, HEARD_OUT, FADED
 - wording: NOT_SAID, HEARD_OUT, FADED
 - being_read: FADED
@@ -465,6 +462,7 @@ stateDiagram-v2
 |---|---|---|---|---|
 | silent | STOP_SPEAKING |  |  | turn_silent |
 | silent | QUIET |  |  | turn_silent |
+| silent | ASKING |  |  |  |
 | silent | OVERTAKEN |  |  |  |
 | silent | SAY_HELD | nothing is held back |  |  |
 | silent | SAY_HELD | there may still be more |  |  |
@@ -487,6 +485,7 @@ stateDiagram-v2
 | silent | PLAYED |  |  | look_again |
 | preparing | STOP_SPEAKING |  |  | stop, turn_silent |
 | preparing | QUIET |  |  | stop, turn_silent |
+| preparing | ASKING |  |  |  |
 | preparing | OVERTAKEN |  |  | stop, say_anew |
 | preparing | SAY_HELD | nothing is held back |  |  |
 | preparing | SAY_HELD | there may still be more |  |  |
@@ -513,6 +512,7 @@ stateDiagram-v2
 | preparing | GOES_ON | otherwise | silent | stop |
 | saying | STOP_SPEAKING |  |  | stop, turn_silent |
 | saying | QUIET |  |  | stop, turn_silent |
+| saying | ASKING |  |  | stop |
 | saying | OVERTAKEN |  |  | stop, say_anew |
 | saying | SAY_HELD | nothing is held back |  |  |
 | saying | SAY_HELD | there may still be more |  |  |

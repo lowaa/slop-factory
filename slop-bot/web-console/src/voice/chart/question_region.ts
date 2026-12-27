@@ -65,7 +65,7 @@ const asking = ({ before = [], to }: { before?: Effect[]; to?: State } = {}): Mo
   ];
 };
 
-const isStale: When<"WORDED"> = { name: "no longer asked", holds: ({ put: last }, { id, again }) => !again && id !== last };
+const isStale: When<"WORDED"> = { name: "no longer asked", holds: (context, { id, again }) => id !== openId(context) || (!again && id !== context.put) };
 const worded = (...before: Effect[]): Moves<"WORDED"> => [
   { when: isStale },
   // There is nothing to mistake for an answer.
@@ -131,10 +131,7 @@ export const question: DeskRegion<State, Kind> = {
       // Its chat is open again, but not its name said yet.
       ASKING: asking({ to: "on_screen" }), ...silent, TALKED_OVER: ignored,
       ANSWER: [{ act: () => settled }],
-      WORDED: [{ when: isStale }, {
-        when: { name: "not to be read out", holds: (_, event) => event.silent } }, {
-        act: (context, { id, words, again }) => readOut(context, id, words, again),
-      }],
+      WORDED: ignored,
     },
     on_screen: { ASKING: asking(), WORDED: worded(), ...silent, TALKED_OVER: talkedOver, ANSWER: answer() },
     wording: { ASKING: asking(), WORDED: worded(), ...silent, TALKED_OVER: talkedOver, ANSWER: answer() },
