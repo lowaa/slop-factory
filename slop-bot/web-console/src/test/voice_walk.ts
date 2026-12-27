@@ -154,7 +154,9 @@ export class VoiceWalk {
   private listed = 0;
   private numbered = 100;
   private messages = 100;
+  // What is said in the same breath as a command goes with it.
   private naming = false;
+  private wroteAt = 0;
   private both = false;
   private away = false;
   private calm = false;
@@ -349,7 +351,7 @@ export class VoiceWalk {
     const { utterance, chat, answers: question, over, echo } = saying;
     const { text, doubts, levelDb } = echo === undefined ? all : { text: echo, doubts: [], levelDb: -20 };
     const asked = this.open;
-    if (echo === undefined) this.meant(saying, { text, doubts, levelDb });
+    if (echo === undefined) this.meant(saying, { text, doubts, levelDb }, ears.stream.mode === "hands_free");
     else for (const number of numbers(echo)) this.echoed.add(number);
     const { notice } = this.bench.state;
     this.told(`${chat} says “${text}”`);
@@ -364,17 +366,18 @@ export class VoiceWalk {
   }
 
   // meant is what the user's own words are, whatever the page makes of them.
-  private meant({ chat, answers: question }: Saying, { text, doubts, levelDb }: Words) {
+  private meant({ chat, answers: question }: Saying, { text, doubts, levelDb }: Words, handsFree: boolean) {
     const reasons = doubts.map(({ reason }) => reason);
     const moved = this.bench.state.chat?.id !== chat;
     for (const number of numbers(text)) {
       this.work.set(number, {
-        chat, moved, named: this.naming, shown: false, settled: false,
+        chat, moved, named: handsFree && this.naming, shown: false, settled: false,
         needsYes: reasons.some(reason => reason !== "brief"), stray: levelDb === quiet || reasons.some(reason => reason !== "critical"),
       });
     }
     if (question !== undefined && question === this.open && agrees.test(text)) this.approve(question);
-    if (commands.includes(text)) this.naming = /^(?:switch|open|call) /i.test(text);
+    if (commands.includes(text)) this.naming = handsFree && /^(?:switch|open|call) /i.test(text);
+    this.wroteAt = performance.now();
   }
 
   private told(what: string) {
@@ -588,6 +591,9 @@ export class VoiceWalk {
     }
     this.listed = shown.length;
     const { state } = bench;
+    // The page waits a second for more of a command.
+    const saying = [...this.ears.values()].some(ears => ears.hearing ?? ears.saying.length);
+    if (!saying && performance.now() - this.wroteAt > 1000) this.naming = false;
     this.settle(state.notice);
     const held = new Set([...state.held, ...state.unsent].flatMap(({ text }) => numbers(text)));
     for (const [number, work] of this.work) {
