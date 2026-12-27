@@ -7,6 +7,8 @@ import { VoiceChatError, type ChatQuery, type ChatState, type FollowEvent, type 
 type Service = Client<typeof ChatService>;
 
 const pageSize = 32;
+// Enough to find something to name a chat by after a slow start.
+const mostOfBeginning = 10 * pageSize;
 
 const actions = {
   start: PromptAction.SEND, continue: PromptAction.CONTINUE,
@@ -189,10 +191,14 @@ export class DirectChat implements VoiceChat {
   async beginning(chat: string) {
     const id = identifier(chat);
     const enough = new AbortController();
+    const first: VoiceMessage[] = [];
     try {
-      // The first batch says all there is by now, if it isn't full.
-      for await (const { messages } of this.service.followChat({ id }, { signal: enough.signal, timeoutMs })) return messages.map(voiceMessage);
-      return [];
+      for await (const { messages } of this.service.followChat({ id }, { signal: enough.signal, timeoutMs })) {
+        first.push(...messages.map(voiceMessage));
+        // A batch that isn't full has the last there is by now.
+        if (messages.length < pageSize || first.length >= mostOfBeginning) break;
+      }
+      return first;
     } catch (error) {
       throw failure(error);
     } finally {

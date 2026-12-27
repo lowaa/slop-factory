@@ -4,6 +4,7 @@ import { useRouter } from "@slop-factory/router";
 import Button from "@slop-factory/ui/button";
 import type { GetChatOptionsResponse, ChatHarness } from "../../webapi/gen/slopbot/web/v1/chat_pb";
 import type { Ticket } from "../../webapi/gen/slopbot/web/v1/web_pb";
+import { newChat } from "./voice/wording";
 import { chats, formText, problem, timeoutMs } from "./chat_api";
 
 type Options = GetChatOptionsResponse;
@@ -74,15 +75,18 @@ function ModelFields({ harness }: { harness: ChatHarness }) {
   );
 }
 
-function creation(form: HTMLFormElement) {
+function creation(form: HTMLFormElement, view: "chat" | "voice") {
   const data = new FormData(form);
   const get = (name: string) => formText(data, name);
   const kind = get("kind");
   const repository = get("repository");
   const target = kind === "repository" ? repository : get("ticket");
+  // The Voice page names it after what is asked in it.
+  const unnamed = view === "voice" && kind === "global" && !get("title").trim();
   return {
     scope: { kind, target },
-    title: get("title") || (kind === "ticket" ? "Ticket #" + target : target || "Global chat"),
+    unnamed,
+    title: unnamed ? newChat : get("title") || (kind === "ticket" ? "Ticket #" + target : target || "Global chat"),
     settings: {
       harness: get("harness"), effort: get("effort"), model: get("model"), mode: get("mode"),
       repository, ticketWorktree: get("checkout") === "worktree",
@@ -103,7 +107,7 @@ function useCreate({ ask, subject, view = "chat" }: Pick<NewChatProps, "ask" | "
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
-    const values = creation(event.currentTarget);
+    const values = creation(event.currentTarget, view);
     const input = JSON.stringify(values);
     if (attempt.current.input !== input) attempt.current = { input, key: newRequestId() };
     setBusy(true);
@@ -130,7 +134,7 @@ export function NewChat({ options, tickets, subject, ask, view }: NewChatProps) 
       <h2>New conversation</h2>
       <p>Both modes have full developer access. Management asks the model to coordinate work. Scope and mode don’t restrict tools or files.</p>
       <fieldset disabled={busy}>
-        <label>Title<input name="title" placeholder="Use scope name" maxLength={512} /></label>
+        <label>Title<input name="title" placeholder={view === "voice" ? "Optional" : "Use scope name"} maxLength={512} /></label>
         <ScopeFields options={options} tickets={tickets} subject={subject} />
         <label>Mode
           <select name="mode">

@@ -205,6 +205,18 @@ it("renames a chat, and nothing else of it", async () => {
   expect(updateChat.mock.calls.map(([request]: unknown[]) => (request as { ifUnnamed: boolean }).ifUnnamed)).toEqual([false, true]);
 });
 
+// So many full batches, and then two more messages.
+const batches = (count: number) => async function* () {
+  for (let at = 0; at < count; at++) yield { chat, messages: range(at * 32 + 1, at * 32 + 32), cursor: 0n };
+  yield { chat, messages: range(count * 32 + 1, count * 32 + 2), cursor: 0n };
+  await forever();
+};
+
+it("reads on past a full batch for how a chat began, up to a point", async () => {
+  expect(await direct({ followChat: batches(2) }).beginning("7")).toHaveLength(66);
+  expect(await direct({ followChat: batches(12) }).beginning("7")).toHaveLength(320);
+});
+
 it("reads how a chat began, and no more of it", async () => {
   let following: AbortSignal | undefined;
   const followChat = vi.fn(async function* (_: unknown, { signal }: { signal: AbortSignal }) {

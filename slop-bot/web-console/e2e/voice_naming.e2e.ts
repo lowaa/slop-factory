@@ -97,12 +97,27 @@ async function theNewOne(desk: Desk) {
   assert.deepEqual(await desk.prompts(made), []);
 }
 
+async function byMoreOptions(desk: Desk) {
+  const { page } = desk;
+  const create = async (given: string) => {
+    await page.goto(`${origin}/manage/?view=voice&panel=new`);
+    await page.getByLabel("Title").fill(given);
+    await page.getByRole("button", { name: "Create conversation" }).tap();
+    await called(desk, given || "New chat");
+    return (await desk.call("GetChat", { id: selected(desk) })).chat;
+  };
+  const { title: name, unnamed } = await create("");
+  assert.deepEqual([name, unnamed], ["New chat", true]);
+  assert.ok(!(await create("Holiday")).unnamed);
+}
+
 const steps: Step[] = [
   ["names one from before that had only its time", namesOld],
   ["names a new one after the first thing asked that isn't a greeting", afterAGreeting],
   ["gives a second one about the same a word more, and switches between them by voice", aClash],
   ["uses the first telling words when the model fails", withoutTheModel],
   ["finds the new one that has no name yet", theNewOne],
+  ["leaves one made under More options to be named, unless it was given one", byMoreOptions],
 ];
 
 await scenario("naming conversations on the Voice page of a phone", async (t, box) => {
