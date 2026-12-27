@@ -160,7 +160,6 @@ export class VoiceWalk {
   // What is said in the same breath as a command goes with it.
   private naming = false;
   private wroteAt = 0;
-  private both = false;
   // What was written down last was said hands-free.
   private free = false;
   private away = false;
@@ -269,15 +268,13 @@ export class VoiceWalk {
     const { state } = this.bench;
     if (this.wrongs.length) throw wrong(this.wrongs.join(", and "));
     for (const [what, is] of impossible) if (is(state)) throw wrong(what);
+    const open = openQuestion(state);
     // A call that was lost took what it was saying with it.
     for (const { text, asks } of state.voice === "open" ? this.current?.aloud.values() ?? [] : []) {
       // One that was talked over as the user went elsewhere may be read twice (#477).
-      if (asks && ![state.command, state.question].some(open => open && text.includes(spokenAs(open.text)))) throw wrong(`it reads a question that isn’t open: ${text}`);
+      if (asks && !(open && text.includes(spokenAs(open.text)))) throw wrong(`it reads a question that isn’t open: ${text}`);
     }
-    // It may ask both of what was said hands-free, which stays so after that (#475).
-    const both = !!state.question && !!state.doubtfulCancel;
-    if (both && !this.free && !this.both) throw wrong("it asks two things at once");
-    this.both = both;
+    if ((state.question || state.command) && state.doubtfulCancel) throw wrong("it asks two things at once");
     this.checkHeard();
   }
 
@@ -288,7 +285,6 @@ export class VoiceWalk {
     const { hands, talk, chat, voice, readiness, doubtfulCancel } = state;
     const open = openQuestion(state);
     if (!hands || !chat || voice !== "open" || hands.muted || this.away || readiness?.status !== "ready") return;
-    // A question beside a doubtful cancel is #475.
     if (doubtfulCancel || (open && !open.aloud) || this.current?.aloud.size) return;
     if (talk === "off" || talk === "paused") throw wrong(`the microphone is ${talk}, and nothing ends that`);
   }

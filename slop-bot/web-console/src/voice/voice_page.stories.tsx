@@ -266,6 +266,22 @@ export const DoubtfulCancel: StoryObj = story(doubtfulCancel);
 export const MobileDoubtfulCancel: StoryObj = variants(DoubtfulCancel).mobile;
 export const DarkDoubtfulCancel: StoryObj = variants(DoubtfulCancel).dark;
 
+export const DoubtfulCancelFirst: StoryObj = story(async ({ canvas, userEvent }) => {
+  await handsFree(canvas);
+  bench.chat.update({ working: true, turn: "10" }, [said("10", "Fix the last two.")]);
+  await bench.starts();
+  await bench.ends();
+  await bench.goesOn();
+  await bench.written("Merge ticket 7.", [{ words: "7", reason: "critical" }]);
+  await bench.ends();
+  await bench.written("Cancel the turn.", [{ words: "Cancel", reason: "unclear" }]);
+  await expect(await canvas.findByRole("heading", { name: "Cancel the agent’s turn?" })).toHaveFocus();
+  await expect(canvas.queryByRole("heading", { name: "Is this right?" })).toBeNull();
+  await userEvent.click(canvas.getByRole("button", { name: "Keep it going" }));
+  await expect(await canvas.findByRole("heading", { name: "Is this right?" })).toHaveFocus();
+  await expect(canvas.queryByRole("heading", { name: "Cancel the agent’s turn?" })).toBeNull();
+});
+
 export const NoHandsFree: StoryObj = story(async ({ canvas }) => {
   await connected(canvas);
   await expect(canvas.queryByRole("button", { name: "Start hands-free" })).toBeNull();

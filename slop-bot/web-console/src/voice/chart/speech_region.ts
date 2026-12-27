@@ -240,7 +240,8 @@ const hushed: Act<"QUIET"> = context => {
 // overAndDone drops a question that is no longer open, but nothing else:
 // a "yes" to one that was answered on screen would answer the next.
 const overAndDone: Act<"ASKING"> = (context, { question }) => {
-  const open = identityOf(openQuestion({ command: context.command, question }));
+  const { command, doubtfulCancel } = context;
+  const open = identityOf(openQuestion({ command, question, doubtfulCancel }));
   const isOver = (words: Words) => words.question !== undefined && words.question !== open;
   const { keep, do: effects } = drop(context, isOver);
   return { keep, do: [...effects, ...stops(context.playing.filter(({ words }) => isOver(words)))] };
