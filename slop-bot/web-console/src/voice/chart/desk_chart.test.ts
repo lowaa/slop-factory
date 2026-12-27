@@ -318,6 +318,12 @@ describe("in every state that can be reached", () => {
     whenever(effect => effect.do === "cancel_turn", ({ event }) => event.type === "CANCEL" || (event.type === "CANCEL_SAID" && !event.why), turns.steps);
   });
 
+  it("falls silent before anything else at a spoken cancel", () => {
+    const those = turns.steps.filter(({ event }) => event.type === "CANCEL_SAID");
+    expect(those.length).toBeGreaterThan(0);
+    for (const { effects } of those) expect(effects[0]).toEqual({ do: "stop_speaking" });
+  });
+
   it("asks nothing about a turn once the user has gone elsewhere", () => {
     whenever(effect => effect.do === "turn_to", ({ after }) => !after.context.doubtfulCancel, turns.steps);
   });
