@@ -9,7 +9,7 @@ import { useAppearance } from "./theme";
 import { Appearance } from "./appearance";
 import { ChatWorkspace } from "./chat";
 import { ChatMemory } from "./chat_draft";
-import type { VoiceDesk } from "./voice/voice_desk";
+import type { Desk } from "./voice/desk";
 import { useVoiceReady } from "./voice/use_voice";
 import { VoicePage } from "./voice/voice_page";
 import type { VoiceAdmin } from "./voice_service/admin";
@@ -35,7 +35,7 @@ interface ShellProps {
   connection: Connection;
   preferences: KeyValueStore;
   // None where this address has no Slop Voice.
-  voice?: VoiceDesk;
+  voice?: Desk;
   admin?: VoiceAdmin;
 }
 

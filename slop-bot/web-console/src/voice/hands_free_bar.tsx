@@ -2,12 +2,12 @@ import { useSyncExternalStore } from "react";
 import Button from "@slop-factory/ui/button";
 import LevelMeter from "@slop-factory/ui/level_meter";
 import { Mic, MicOff, VolumeX, X } from "lucide-react";
-import type { DeskState, VoiceDesk } from "./voice_desk";
+import type { Desk, DeskState } from "./desk";
 import "./hands_free_bar.scss";
 
-const useLevel = (desk: VoiceDesk) => useSyncExternalStore(desk.level.subscribe, desk.level.snapshot);
+const useLevel = (desk: Desk) => useSyncExternalStore(desk.level.subscribe, desk.level.snapshot);
 
-export function Level({ desk }: { desk: VoiceDesk }) {
+export function Level({ desk }: { desk: Desk }) {
   return <LevelMeter label="Microphone level" level={useLevel(desk)} />;
 }
 
@@ -39,17 +39,17 @@ function busyWith({ speaking, personal, command, question, transcribing, seeking
   return chat!.working ? "Working…" : undefined;
 }
 
-function Pulse({ desk }: { desk: VoiceDesk }) {
+function Pulse({ desk }: { desk: Desk }) {
   return <span className="hands-free-pulse" style={{ transform: `scale(${1 + 0.35 * useLevel(desk)})` }} />;
 }
 
-export function StopSpeaking({ desk }: { desk: VoiceDesk }) {
+export function StopSpeaking({ desk }: { desk: Desk }) {
   return <Button aria-label="Stop speaking" title="Stop speaking" onClick={() => desk.stopSpeaking()}><VolumeX aria-hidden size={20} /></Button>;
 }
 
 // A hands-free conversation in one line. status says all of it to a screen
 // reader, as the line hardly uses words.
-export function HandsFreeBar({ desk, state, status }: { desk: VoiceDesk; state: DeskState; status: string }) {
+export function HandsFreeBar({ desk, state, status }: { desk: Desk; state: DeskState; status: string }) {
   const mic = micState(state);
   const { muted } = state.hands!;
   const word = inBrief(state);

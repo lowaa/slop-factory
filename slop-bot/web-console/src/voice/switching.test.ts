@@ -302,7 +302,7 @@ describe("a name that sounds like another word", () => {
     await b.say(`Call this chat ${title}.`);
     expect(b.chat.renamed).toEqual([{ chat: "7", title }]);
     expect(b.announced).toEqual([`This chat is now called ${title}.`]);
-    expect(await b.desk.switchboard.rename({ id: "8", title: "Slop Voice planning" }, title)).toBeUndefined();
+    expect(await b.desk.rename({ id: "8", title: "Slop Voice planning" }, title)).toBeUndefined();
     b.desk.select("9");
     await b.settle();
     await b.say(`Switch to the ${title} chat.`);
@@ -320,7 +320,7 @@ describe("a name that sounds like another word", () => {
       await b.utters(words, brief(words));
       expect(b.announced).toEqual(["Switch to the conversation called Tea?"]);
       expect(held()).toEqual([]);
-      b.desk.switchboard.accept(b.state.command!.key);
+      b.desk.acceptCommand(b.state.command!.key);
       await b.settle();
       expect(b.shown).toEqual(["10"]);
       expect(b.chat.sent).toEqual([]);
@@ -374,7 +374,7 @@ describe("a new conversation", () => {
     await b.say("New chat called Release Planning.");
     expect(b.chat.created).toMatchObject([{ title: "Release Planning", scope: { kind: "global" }, settings: idle.settings }]);
     expect(b.state).toMatchObject({ chat: { id: "20" }, announcement: "New conversation: Release Planning." });
-    b.desk.switchboard.create();
+    b.desk.createChat();
     await b.settle();
     expect(b.chat.created[1].title).toBe("New chat");
     expect(b.shown).toEqual(["20", "21"]);
@@ -392,7 +392,7 @@ describe("a new conversation", () => {
     const { key, ask: asked, aloud } = b.state.command!;
     expect([asked.kind, aloud]).toEqual(["unconfirmed", false]);
     expect(b.shown).toEqual([]);
-    b.desk.switchboard.accept(key);
+    b.desk.acceptCommand(key);
     await b.settle();
     expect(b.chat.created).toHaveLength(2);
     expect(b.chat.created[1]).toEqual(b.chat.created[0]);
@@ -710,14 +710,18 @@ describe("answering aloud", () => {
   });
 
   it("doesn't take an answer to one question for an answer to the next", async () => {
-    await ask();
-    await b.say("Merge all of them.");
+    await b.enter();
+    await b.hold();
+    b.desk.release();
+    await b.hold();
+    b.desk.release();
+    await b.written("Merge ticket 230.", critical("230"));
     await b.hold();
     b.desk.release();
     b.desk.forget(b.state.question!.key);
-    b.desk.switchboard.run({ do: "switch", to: { kind: "ticket", id: "999" } }, { chat: idle, text: "", doubts: critical("999") });
-    await b.settle();
+    await b.written("Switch to the chat for ticket 999.", critical("999"));
     const { command } = b.state;
+    expect(command).toBeDefined();
     await b.written("Yes.");
     expect(b.state.command).toBe(command);
     expect(b.state.notice).toContain("already settled");
@@ -779,7 +783,7 @@ describe("hands-free", () => {
     await b.utters("Open the slop chat");
     expect(b.announced).toEqual(["Which one? First, Slop Voice planning. Second, Slop Factory review."]);
     expect(b.isHeard()).toBe(false);
-    b.desk.switchboard.pick(b.state.command!.key, "9");
+    b.desk.pickChat(b.state.command!.key, "9");
     await b.settle();
     expect(b.shown).toEqual(["9"]);
     expect(b.isHeard()).toBe(true);

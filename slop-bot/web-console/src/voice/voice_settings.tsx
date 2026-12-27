@@ -11,18 +11,18 @@ import {
   codes, frequencies, presets, rates, sensitivities, tones, validQuietHours, verbosities, type Overrides,
 } from "./settings";
 import { codeNames, frequencyNames, presetHints, presetNames, sensitivityNames, toneNames, verbosityNames } from "./setting_names";
-import type { DeskState, VoiceDesk } from "./voice_desk";
+import type { Desk, DeskState } from "./desk";
 import { longestName, mostNames, mostPronunciations, namesIn, validSound, validWord } from "./names_and_sounds";
 import "../chat.scss";
 import "./voice_settings.scss";
 
 interface Part {
-  desk: VoiceDesk;
+  desk: Desk;
   state: DeskState;
   change: (change: Overrides) => void;
 }
 
-export function VoiceSettings({ desk, selected, state }: { desk: VoiceDesk; selected: string; state: DeskState }) {
+export function VoiceSettings({ desk, selected, state }: { desk: Desk; selected: string; state: DeskState }) {
   useEffect(() => desk.lookAgain(), [desk]);
   // What is typed is the field's own, so a reset begins them afresh.
   const [resets, setResets] = useState(0);
@@ -221,7 +221,7 @@ function Services(part: Part) {
   );
 }
 
-function Goes({ to, desk }: { to: Destination; desk: VoiceDesk }) {
+function Goes({ to, desk }: { to: Destination; desk: Desk }) {
   return (
     <li>
       <span><strong>{serviceKinds[to.kind]}, {to.service}:</strong> {sent[to.kind]} {going(to)}.</span>

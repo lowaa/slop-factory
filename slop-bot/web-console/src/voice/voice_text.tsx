@@ -1,9 +1,9 @@
 import Button from "@slop-factory/ui/button";
-import type { DeskState, VoiceDesk } from "./voice_desk";
+import type { Desk, DeskState } from "./desk";
 
 // Typing in place of talking, by the same rules.
 export function VoiceText({ desk, state: { chat, draft, following } }: {
-  desk: Pick<VoiceDesk, "type" | "sendTyped" | "unlock">; state: Pick<DeskState, "chat" | "draft" | "following">;
+  desk: Pick<Desk, "type" | "sendTyped" | "unlock">; state: Pick<DeskState, "chat" | "draft" | "following">;
 }) {
   if (draft === undefined) return null;
   const live = following === "live";
@@ -21,7 +21,7 @@ export function VoiceText({ desk, state: { chat, draft, following } }: {
 }
 
 // For a prompt that was on its way as the phone reloaded the page.
-export function VoiceUnsure({ desk }: { desk: VoiceDesk }) {
+export function VoiceUnsure({ desk }: { desk: Desk }) {
   return (
     <section className="voice-question" aria-labelledby="voice-unsure">
       <h2 id="voice-unsure">Your last message may not have arrived</h2>

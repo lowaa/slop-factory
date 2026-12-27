@@ -380,7 +380,7 @@ describe("stopping a question as it is read", () => {
     await b.utters("Open the slop chat");
     await b.starts(b.sounds());
     await b.ends();
-    b.desk.switchboard.drop(b.state.command!.key);
+    b.desk.dropCommand(b.state.command!.key);
     await b.written("Cancel.");
     expect(b.announced).toEqual([which]);
     expect(b.chat.sent).toEqual([]);
@@ -727,8 +727,8 @@ describe("“the second one” after asking for another chat", () => {
 
   it.each([
     ["no", () => b.utters("No."), []],
-    ["a tap", async () => { b.desk.switchboard.drop(b.state.command!.key); }, []],
-    ["sending the switch as a message", async () => { b.desk.switchboard.asMessage(b.state.command!.key); }, ["Switch to the voice chat."]],
+    ["a tap", async () => { b.desk.dropCommand(b.state.command!.key); }, []],
+    ["sending the switch as a message", async () => { b.desk.sendCommandAsMessage(b.state.command!.key); }, ["Switch to the voice chat."]],
   ])("is held back once the question was closed by %s", async (_, close, sentThen) => {
     add("01", "02");
     await b.utters("Switch to the voice chat.");

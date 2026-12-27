@@ -1,7 +1,8 @@
 import { useEffect, useRef } from "react";
 import Button from "@slop-factory/ui/button";
+import type { Desk } from "./desk";
 import { howToAnswer } from "./questions";
-import type { Ask, CommandQuestion, Switchboard } from "./switchboard";
+import type { Ask, CommandQuestion } from "./switchboard";
 import { Doubts, TicketsNamed } from "./voice_question";
 import { describe, scopeName, targetName } from "./wording";
 
@@ -40,8 +41,8 @@ function named(ask: Ask) {
 
 // What the page asks about a command to itself. Give it the question's key,
 // so that each has the focus.
-export function CommandCard({ question, board, unlock, handsFree = false }: {
-  question: CommandQuestion; board: Switchboard; unlock: () => void; handsFree?: boolean;
+export function CommandCard({ question, desk, handsFree = false }: {
+  question: CommandQuestion; desk: Desk; handsFree?: boolean;
 }) {
   const { key, ask, text, aloud } = question;
   const title = useRef<HTMLHeadingElement>(null);
@@ -58,15 +59,15 @@ export function CommandCard({ question, board, unlock, handsFree = false }: {
       {(ask.kind === "which" || ask.kind === "near") && (
         <div className="voice-choices">
           {ask.choices.map(({ id, title: name, scope }) => (
-            <Button key={id} onClick={() => { unlock(); board.pick(key, id); }}>{name} · {scopeName(scope)}</Button>
+            <Button key={id} onClick={() => desk.pickChat(key, id)}>{name} · {scopeName(scope)}</Button>
           ))}
         </div>
       )}
       {aloud && <p className="voice-hint">{howToAnswer(question, handsFree)}</p>}
       <div className="voice-actions">
-        <Button onClick={() => board.drop(key)}>{leaving[ask.kind] ?? "Cancel"}</Button>
-        {text && !leaving[ask.kind] && <Button onClick={() => board.asMessage(key)}>Send as a message</Button>}
-        {accept && <Button variant="primary" onClick={() => { unlock(); board.accept(key); }}>{accept}</Button>}
+        <Button onClick={() => desk.dropCommand(key)}>{leaving[ask.kind] ?? "Cancel"}</Button>
+        {text && !leaving[ask.kind] && <Button onClick={() => desk.sendCommandAsMessage(key)}>Send as a message</Button>}
+        {accept && <Button variant="primary" onClick={() => desk.acceptCommand(key)}>{accept}</Button>}
       </div>
     </section>
   );
