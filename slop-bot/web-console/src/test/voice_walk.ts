@@ -121,6 +121,9 @@ const impossible: [string, (state: DeskState) => boolean][] = [
   ["the user is heard while muted", ({ hands }) => !!hands?.muted && hands.hearing],
 ];
 
+// The page reads it out without the end mark.
+const spokenAs = (text: string) => text.trim().replace(/[.!?]+$/, "");
+
 const wrong = (what: string) => new Error(what);
 
 // How likely something is, what it is, and how it is done.
@@ -142,8 +145,6 @@ export class VoiceWalk {
   // What came back through the microphone. The user may have said over a reply
   // what it says itself, so that is sent.
   private readonly echoed = new Set<string>();
-  // All that was ever asked about.
-  private readonly asked: string[] = [];
   private readonly turns = new Map<string, { turn?: string; queued: string[] }>();
   // How much of its chat each listener was given.
   private readonly given = new Map<object, number>();
@@ -165,10 +166,6 @@ export class VoiceWalk {
     bench.chat.send = prompt => this.send(prompt);
     bench.chat.cancel = (chat, turn) => this.cancel(chat, turn);
     this.record = new VoiceRecord(bench);
-    bench.desk.state.subscribe(() => {
-      const { command, question } = bench.state;
-      for (const open of [command, question]) if (open) this.asked.push(open.text);
-    });
   }
 
   private one<T>(all: readonly T[]) {
@@ -261,9 +258,10 @@ export class VoiceWalk {
     const { state } = this.bench;
     if (this.wrongs.length) throw wrong(this.wrongs.join(", and "));
     for (const [what, is] of impossible) if (is(state)) throw wrong(what);
-    for (const { text, asks } of this.current?.aloud.values() ?? []) {
-      // One that has been answered may still be read (#476).
-      if (asks && !this.asked.some(one => text.includes(one))) throw wrong(`it reads a question that it doesn’t ask: ${text}`);
+    const open = openQuestion(state);
+    // A call that was lost took what it was saying with it.
+    for (const { text, asks } of state.voice === "open" ? this.current?.aloud.values() ?? [] : []) {
+      if (asks && !(open && text.includes(spokenAs(open.text)))) throw wrong(`it reads a question that isn’t open: ${text}`);
     }
     if ((state.question || state.command) && state.doubtfulCancel) throw wrong("it asks two things at once");
     this.checkHeard();
@@ -384,6 +382,8 @@ export class VoiceWalk {
 
   private async begins(ears: Ears, what?: Pick<Saying, "echo" | "words">) {
     const saying = { ...this.begun(what), utterance: ++ears.utterances };
+    // The question falls silent at the first of what is said over it in one go.
+    saying.over ||= !!this.open && !!ears.saying.at(-1)?.over;
     ears.hearing = saying;
     await ears.stream.receive({ kind: "speech_started", utterance: saying.utterance });
   }

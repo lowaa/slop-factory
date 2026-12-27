@@ -17,6 +17,20 @@ const critical = (words: string) => [{ words, reason: "critical" as const }];
 const unclear = (words: string) => [{ words, reason: "unclear" as const }];
 const unconfirmed = () => Promise.reject(new VoiceChatError("unknown", "unreachable"));
 
+// askWhileHeld has something asked about while the button is held again.
+async function askWhileHeld() {
+  await b.enter();
+  await b.hold();
+  b.desk.release();
+  await b.hold();
+  await b.written("Merge ticket 230", critical("230"));
+}
+
+function answerOnScreen() {
+  const { key, text } = b.state.question!;
+  b.desk.answer(key, text);
+}
+
 function hanging<T>() {
   let finish!: (value: T) => void;
   const promise = new Promise<T>(resolve => { finish = resolve; });
@@ -914,32 +928,69 @@ describe("answering aloud", () => {
     expect(b.microphones).toBe(microphones);
   });
 
-  // Today's behaviour, which #476 is to put right.
-  it("reads out a question that was answered on screen while the button was held", async () => {
+  it("isn't read out once it was answered on screen while the button was held", async () => {
+    await askWhileHeld();
+    answerOnScreen();
+    await b.settle();
+    expect(b.chat.sent).toMatchObject([{ text: "Merge ticket 230" }]);
+    b.desk.release();
+    expect(b.state.question).toBeUndefined();
+    expect(b.announced).toEqual([]);
+  });
+
+  it("is read out after the button was held, if it is still open", async () => {
+    await askWhileHeld();
+    b.desk.revise(b.state.question!.key, "Merge ticket 230 now");
+    b.desk.release();
+    expect(b.announced).toEqual(["You said: Merge ticket 230. There is no ticket 230. Is that right?"]);
+  });
+
+  it("isn't asked again once it was answered on screen while the button was held", async () => {
+    await ask();
+    await b.hold();
+    b.desk.release();
+    await b.hold();
+    await b.written("Merge all of them.");
+    expect(b.state.notice).toContain("Merge all of them.");
+    answerOnScreen();
+    await b.settle();
+    b.desk.release();
+    expect(b.announced).toHaveLength(1);
+  });
+
+  it("is the only one read out of two, and the one that a yes is for, if the first was answered on screen", async () => {
     await b.enter();
     await b.hold();
     b.desk.release();
     await b.hold();
-    await b.written("Merge ticket 230", critical("230"));
-    const { key, text } = b.state.question!;
-    b.desk.answer(key, text);
-    await b.settle();
-    expect(b.chat.sent).toMatchObject([{ text: "Merge ticket 230" }]);
-    expect(b.announced).toEqual([]);
     b.desk.release();
-    expect(b.state.question).toBeUndefined();
-    expect(b.announced).toEqual(["You said: Merge ticket 230. There is no ticket 230. Is that right?"]);
+    await b.hold();
+    await b.written("Merge ticket 230", critical("230"));
+    await b.written("Merge ticket 231", critical("231"));
+    b.desk.forget(b.state.question!.key);
+    await b.settle();
+    b.desk.release();
+    expect(b.announced).toEqual(["You said: Merge ticket 231. There is no ticket 231. Is that right?"]);
+    await b.written("");
+    await b.say("Yes.");
+    expect(b.chat.sent).toMatchObject([{ text: "Merge ticket 231" }]);
   });
 
-  // As above.
-  it("goes on reading out a question that is answered on screen meanwhile", async () => {
-    await ask();
-    const { key, text } = b.state.question!;
-    b.desk.answer(key, text);
+  it("falls silent as it is answered on screen, in all its parts, and lets a reply behind it be read", async () => {
+    await b.enter();
+    await b.say("Go on.");
+    await b.say(`Merge ticket 230. ${"Then water the garden. ".repeat(20)}`, critical("230"));
+    const parts = b.announced.length;
+    expect(parts).toBeGreaterThan(1);
+    b.chat.update({}, [reply("11", "10", "Done.")]);
+    b.desk.forget(b.state.question!.key);
     await b.settle();
-    expect(b.state.question).toBeUndefined();
-    expect(b.stream.kinds()).not.toContain("stop_playback");
-    expect(b.state.speaking).toBe(true);
+    const { sent } = b.stream;
+    const stopped = new Set(sent.flatMap(m => m.kind === "stop_playback" ? [m.playbackId] : []));
+    const silenced = sent.flatMap(m => m.kind === "speak" && stopped.has(m.playbackId) ? [m.source] : []);
+    expect(silenced).toEqual(Array.from({ length: parts }, () => "announcement"));
+    expect(b.spoken).toContain("Done.");
+    expect(b.state).toMatchObject({ speaking: true, reading: true });
   });
 });
 

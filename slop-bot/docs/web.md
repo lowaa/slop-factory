@@ -842,7 +842,8 @@ The microphone needs HTTPS: at a plain HTTP address the page says so.
   234". It reads the question out with the ticket's title. Answer on screen,
   or hold the button and say "yes", "no" or the right number. A corrected
   number is read back and needs a "yes" of its own. An answer that isn't clear
-  sends nothing. After the connection to Slop Voice was lost, an open question
+  sends nothing. Once you have answered on screen, the reading stops, or doesn't
+  begin. After the connection to Slop Voice was lost, an open question
   can only be answered on screen.
 - What you say while the agent works waits for its next turn. Hands-free, what
   you add before you hear anything back [is part of the same request](#going-on-after-a-pause).
