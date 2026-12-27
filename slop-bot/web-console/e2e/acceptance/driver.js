@@ -113,6 +113,7 @@
 
   if (kind === "hand") {
     // A test does the talking.
+    let loudest = 0;
     Object.assign(window, { acceptance: {
       loud, turns, prompts,
       tones: () => Number.isFinite(tone.at) ? 1 : 0,
@@ -121,9 +122,17 @@
         for (const [output, tap] of taps) {
           const wire = output.createMediaStreamDestination();
           tap.connect(wire);
-          context.createMediaStreamSource(wire.stream).connect(heard);
+          const back = context.createMediaStreamSource(wire.stream);
+          const level = context.createAnalyser();
+          back.connect(level).connect(heard);
+          setInterval(() => {
+            const samples = new Float32Array(level.fftSize);
+            level.getFloatTimeDomainData(samples);
+            loudest = Math.max(loudest, ...samples);
+          }, 20);
         }
       },
+      loudest: () => loudest,
       async talk(name) {
         const said = talk(await load(name));
         await until(() => performance.now() > said.ended, 60_000);

@@ -23,6 +23,8 @@ interface Hand {
   talk: (clip: string) => Promise<void>;
   tones: () => number;
   hearItself: () => void;
+  // Of what it heard of itself.
+  loudest: () => number;
 }
 
 declare global {
@@ -348,8 +350,10 @@ async function hearsItself(t: TestContext) {
     await phone.button("Cancel turn").tap(); // oxlint-disable-line no-await-in-loop -- as above
     await eventually(async () => !(await rig.call("GetChat", { id: chat })).chat.live, true); // oxlint-disable-line no-await-in-loop -- as above
   }
+  const loudest = await phone.page.evaluate(() => window.acceptance.loudest());
+  assert.ok(loudest > 0.1, `the microphone heard the page at ${loudest}`);
   // More than were said are the page's own words, which it knew again.
-  t.diagnostic(`utterances: ${writtenDown(rig.voice.log).length}, prompts: ${(await rig.prompts(chat)).length}`);
+  t.diagnostic(`loudest: ${loudest.toFixed(2)}, utterances: ${writtenDown(rig.voice.log).length}, prompts: ${(await rig.prompts(chat)).length}`);
 }
 
 // byHand is a phone whose own microphone hears a recording.
