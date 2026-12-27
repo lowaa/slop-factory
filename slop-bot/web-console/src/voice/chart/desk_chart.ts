@@ -1,6 +1,7 @@
 import type { Mode, OpenReason, ProgressFrequency, SpeechClass } from "@slop-factory/voice";
 import type { CancelDoubt, DeskState, Turn } from "../desk";
 import type { Ask, CommandQuestion } from "../command_question";
+import type { Aloud } from "../echo";
 import type { ChatName, Question, Utterance } from "../outbox";
 import type { Command } from "../phrases";
 import type { Open } from "../questions";
@@ -10,6 +11,8 @@ import type { FollowEvent, Snapshot as Opened } from "../voice_chat";
 import { chat } from "./chat_region";
 import { command } from "./command_region";
 import { link } from "./link_region";
+import { isHandsFree } from "./listening";
+import { microphone, type Facing, type HandsFreeEnd, type Said } from "./microphone_region";
 import { question } from "./question_region";
 import { nothingSaid, sourcesOf, speech, type Speech } from "./speech_region";
 import { Statechart, type Region, type Snapshot } from "./statechart";
@@ -42,6 +45,15 @@ export interface Reading {
 }
 
 export interface Context extends Speech {
+  // What is being said now, by the button or hands-free. utterance: which one,
+  // where Slop Voice says so.
+  begun?: { said: Said; utterance?: number };
+  // The question that was open as the button was last pressed.
+  pressedOver?: string;
+  // Hands-free, the user wants not to be heard.
+  muted: boolean;
+  // The page shows something else than the chat, such as the list of them.
+  away: boolean;
   visit?: Visit;
   // Counts how often a chat was asked for. Only the last one's answer counts.
   attempt: number;
@@ -68,14 +80,27 @@ export interface Context extends Speech {
 }
 
 export type Event =
-  | { type: "PRESS" }
+  | { type: "PRESS"; facing: Facing }
+  | { type: "RELEASE" }
+  // opening: nothing was recorded yet.
+  | { type: "SLIDE_OFF"; opening: boolean }
+  // It is off, whoever saw to that.
+  | { type: "MICROPHONE_OFF" }
   | { type: "HANDS_FREE_ON" }
-  // stays: the page is still shown.
+  | { type: "END_HANDS_FREE"; why: HandsFreeEnd }
+  | { type: "MUTE"; muted: boolean }
+  | { type: "AWAY"; away: boolean }
+  // Hands-free, Slop Voice hears someone. request: what it is part of, unless it
+  // is for a question. asking and uninterrupted: as in Beside.
+  | { type: "SPEECH_BEGAN"; utterance: number; facing: Facing & Pick<Said, "recent">; request: SpokenRequest; repeats: boolean; held?: number; page: Aloud[]; asking: boolean; uninterrupted: boolean }
+  | { type: "SPEECH_ENDED"; utterance: number }
+  // The microphone was turned off, or failed, in the middle of it.
+  | { type: "CUT_SHORT" }
+  // The call for it is over. stays: the page is still shown.
   | { type: "HANDS_FREE_OFF"; stays: boolean }
   // A call is wanted, and it is time to make it.
   | { type: "REDIAL"; reason: Reason }
-  // idle: the user isn't talking, nor hands-free.
-  | { type: "LINK_OPENED"; reason: Reason; idle: boolean }
+  | { type: "LINK_OPENED"; reason: Reason }
   // failed: trying again at once won't help.
   | { type: "LINK_LOST"; failed: boolean }
   | { type: "LEAVE" }
@@ -130,9 +155,9 @@ export type Event =
   | { type: "KEEP_TURN" }
   // over: it had ended by itself.
   | { type: "CANCEL_OVER"; chat: ChatName; outcome: "cancelled" | "over" | "unknown"; waiting: number }
-  // Something is to be read aloud. quiet: only what is asked for is. button: the
-  // user holds it to talk. at: when this is, as in all that follow.
-  | { type: "SAY"; words: Words; quiet: boolean; button: boolean; progress: ProgressFrequency; at: number }
+  // Something is to be read aloud. quiet: only what is asked for is. at: when
+  // this is, as in all that follow.
+  | { type: "SAY"; words: Words; quiet: boolean; progress: ProgressFrequency; at: number }
   // The user has let go of the button, or lost the call as they held it.
   | { type: "RELEASED"; progress: ProgressFrequency; at: number }
   // What was given to the player is about to be heard, unless it is nothing.
@@ -155,6 +180,26 @@ export type Effect =
   | { do: "call"; reason: Reason; mode: Mode }
   | { do: "hang_up" }
   | { do: "let_go_of_speaker" }
+  // Lets the page speak, at a tap.
+  | { do: "unlock" }
+  | { do: "open_microphone" }
+  // Drops what the microphone has heard, and lets go of it.
+  | { do: "discard_audio" }
+  // Hands-free lasts as long as the page is in sight, and the screen on.
+  | { do: "begin_watch" | "end_watch" }
+  // stays: the page is still shown.
+  | { do: "leave_hands_free"; stays: boolean }
+  // Takes away what the page said last.
+  | { do: "wipe" }
+  | { do: "rest_held" }
+  // Has what the user said written down: by the button, or hands-free.
+  | { do: "take_down"; said: Said }
+  | { do: "write_down"; utterance: number; said: Said }
+  // Nothing of it is sent.
+  | { do: "drop_words"; said: Said }
+  // Holds back what the page was about to send or say of the same request.
+  | { do: "go_on"; said: Said; request: SpokenRequest }
+  | { do: "release_speech" }
   | { do: "use_call"; reason: Reason }
   | { do: "mourn_call"; failed: boolean }
   | { do: "start_timer" | "stop_timer"; timer: Timer }
@@ -206,17 +251,17 @@ export type Effect =
 
 export type DeskRegion<S extends string, K extends Event["type"]> = Region<S, K, Context, Event, Effect>;
 
-const regions = { link, chat, command, question, turn, speech };
+const regions = { link, chat, command, question, turn, speech, microphone };
 
 export const deskChart = new Statechart<typeof regions, Context, Event, Effect>({
-  regions, context: { attempt: 0, following: "connecting", recovered: false, keys: 0, job: 0, ...nothingSaid },
+  regions, context: { attempt: 0, following: "connecting", recovered: false, keys: 0, job: 0, muted: false, away: false, ...nothingSaid },
 });
 
 export type DeskSnapshot = Snapshot<typeof regions, Context>;
 
 const voices = { closed: "closed", dialling: "opening", connected: "open", lost: "lost" } as const;
 
-export type Shown = Pick<DeskState, "voice" | "recovered" | "problem" | "following" | "cutOff" | "command" | "question" | "seeking" | "doubtfulCancel" | "cancelling" | "speaking" | "reading" | "told" | "unspoken">;
+export type Shown = Pick<DeskState, "voice" | "recovered" | "problem" | "following" | "cutOff" | "command" | "question" | "seeking" | "doubtfulCancel" | "cancelling" | "speaking" | "reading" | "told" | "unspoken" | "hands">;
 
 // shownOf is what the page is told of it.
 export function shownOf({ at, context }: DeskSnapshot): Shown {
@@ -236,5 +281,6 @@ export function shownOf({ at, context }: DeskSnapshot): Shown {
     reading: heard.includes("reply"),
     told: context.told,
     unspoken: context.unspoken,
+    hands: isHandsFree(at) ? { muted: context.muted, hearing: at.microphone === "hearing" } : undefined,
   };
 }

@@ -21,7 +21,7 @@ stateDiagram-v2
   dialling --> dialling: HANDS_FREE_OFF [the page stays]
   dialling --> closed: HANDS_FREE_OFF [otherwise]
   dialling --> lost: LINK_LOST
-  dialling --> connected: LINK_OPENED
+  dialling --> connected: LINK_OPENED [all is back, and the user isn’t talking], LINK_OPENED [otherwise]
   connected --> dialling: HANDS_FREE_OFF [the page stays]
   connected --> closed: HANDS_FREE_OFF [otherwise]
   connected --> lost: LINK_LOST
@@ -40,7 +40,8 @@ stateDiagram-v2
 | dialling | HANDS_FREE_OFF | otherwise | closed | hang_up |
 | dialling | LINK_LOST |  | lost | mourn_call |
 | dialling | LEAVE |  | closed | hang_up, let_go_of_speaker |
-| dialling | LINK_OPENED |  | connected | use_call |
+| dialling | LINK_OPENED | all is back, and the user isn’t talking | connected | use_call |
+| dialling | LINK_OPENED | otherwise | connected | use_call |
 | connected | PRESS |  |  |  |
 | connected | HANDS_FREE_ON |  | dialling | hang_up, call |
 | connected | HANDS_FREE_OFF | the page stays | dialling | hang_up, call |
@@ -454,7 +455,7 @@ stateDiagram-v2
 | silent | QUIET |  |  | turn_silent |
 | silent | OVERTAKEN |  |  |  |
 | silent | LEFT |  |  | turn_silent, notice |
-| silent | HUNG_UP |  | silent | turn_silent |
+| silent | HUNG_UP |  | silent |  |
 | silent | TURNED |  |  |  |
 | silent | SAY | quiet hours |  | turn_silent |
 | silent | SAY | the button is held |  |  |
@@ -511,3 +512,54 @@ Ignored on purpose:
 - silent: PREPARED, TAKEN_BACK
 - preparing: nothing
 - saying: nothing
+
+## microphone
+
+```mermaid
+stateDiagram-v2
+  [*] --> idle
+  idle --> holding: PRESS
+  idle --> hands_free: HANDS_FREE_ON
+  holding --> holding: PRESS
+  holding --> idle: RELEASE, SLIDE_OFF, MICROPHONE_OFF
+  hands_free --> idle: END_HANDS_FREE
+  hands_free --> hearing: SPEECH_BEGAN [a question may be answered], SPEECH_BEGAN [a question is being read, and may be stopped], SPEECH_BEGAN [otherwise]
+  hearing --> idle: END_HANDS_FREE
+  hearing --> hearing: SPEECH_BEGAN [a question may be answered], SPEECH_BEGAN [a question is being read, and may be stopped], SPEECH_BEGAN [otherwise]
+  hearing --> hands_free: SPEECH_ENDED [otherwise], CUT_SHORT
+```
+
+| In | At | If | Goes to | Does |
+|---|---|---|---|---|
+| idle | PRESS |  | holding | unlock, open_microphone |
+| idle | AWAY |  |  | rest_held |
+| idle | HANDS_FREE_ON |  | hands_free | unlock, begin_watch, wipe, tune |
+| holding | PRESS |  | holding | unlock, open_microphone |
+| holding | AWAY |  |  | rest_held |
+| holding | RELEASE |  | idle | take_down, release_speech |
+| holding | SLIDE_OFF |  | idle | discard_audio, notice, release_speech |
+| holding | MICROPHONE_OFF |  | idle |  |
+| hands_free | END_HANDS_FREE |  | idle | end_watch, discard_audio, stop_speaking, notice, leave_hands_free |
+| hands_free | MUTE | as it was |  |  |
+| hands_free | MUTE | otherwise |  | notice, tune |
+| hands_free | AWAY |  |  | rest_held, tune |
+| hands_free | SPEECH_BEGAN | a question may be answered | hearing | wipe |
+| hands_free | SPEECH_BEGAN | a question is being read, and may be stopped | hearing | notice |
+| hands_free | SPEECH_BEGAN | otherwise | hearing | wipe, go_on |
+| hearing | END_HANDS_FREE |  | idle | end_watch, discard_audio, stop_speaking, drop_words, notice, leave_hands_free |
+| hearing | MUTE | as it was |  |  |
+| hearing | MUTE | otherwise |  | notice, tune |
+| hearing | AWAY |  |  | rest_held, tune |
+| hearing | SPEECH_BEGAN | a question may be answered | hearing | wipe |
+| hearing | SPEECH_BEGAN | a question is being read, and may be stopped | hearing | notice |
+| hearing | SPEECH_BEGAN | otherwise | hearing | wipe, go_on |
+| hearing | SPEECH_ENDED | another utterance |  |  |
+| hearing | SPEECH_ENDED | otherwise | hands_free | write_down, tune |
+| hearing | CUT_SHORT |  | hands_free | drop_words, notice |
+
+Ignored on purpose:
+
+- idle: MUTE, SPEECH_BEGAN, SPEECH_ENDED, CUT_SHORT, END_HANDS_FREE, RELEASE, SLIDE_OFF, MICROPHONE_OFF
+- holding: MUTE, SPEECH_BEGAN, SPEECH_ENDED, CUT_SHORT, END_HANDS_FREE, HANDS_FREE_ON
+- hands_free: PRESS, RELEASE, SLIDE_OFF, HANDS_FREE_ON, MICROPHONE_OFF, SPEECH_ENDED, CUT_SHORT
+- hearing: PRESS, RELEASE, SLIDE_OFF, HANDS_FREE_ON, MICROPHONE_OFF

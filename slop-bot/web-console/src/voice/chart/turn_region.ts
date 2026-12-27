@@ -13,6 +13,8 @@ type Did = Outcome<Context, Effect>;
 
 const tune: Effect = { do: "tune" };
 const tell = (text?: string): Effect => ({ do: "notice", text });
+// The user knows what became of it, and nothing is in doubt any more.
+const settled = (text: string): Effect[] => [tell(text), tune];
 
 const cancel = ({ turn, waiting }: Pick<Of<"CANCEL">, "turn" | "waiting">, ...before: Effect[]): Did => ({
   keep: { doubtfulCancel: undefined }, do: [...before, tell(), { do: "cancel_turn", turn, waiting }],
@@ -32,7 +34,7 @@ const saidFirst = said("doubtful", { to: "cancelling", act: (_, { turn, waiting 
 const saidMeanwhile = said("doubtful_meanwhile", { act: () => ({ do: [{ do: "stop_speaking" }] }) });
 
 const begin: Moves<"CANCEL"> = [{ to: "cancelling", act: (_, event) => cancel(event) }];
-const keep = (to: State): Moves<"KEEP_TURN"> => [{ to, act: () => ({ keep: { doubtfulCancel: undefined }, do: [tell("Nothing was cancelled."), tune] }) }];
+const keep = (to: State): Moves<"KEEP_TURN"> => [{ to, act: () => ({ keep: { doubtfulCancel: undefined }, do: settled("Nothing was cancelled.") }) }];
 const forget = (to: State): Moves<"TURNED"> => [{ to, act: () => ({ keep: { doubtfulCancel: undefined } }) }];
 
 function became({ outcome, waiting }: Of<"CANCEL_OVER">) {
@@ -42,7 +44,7 @@ function became({ outcome, waiting }: Of<"CANCEL_OVER">) {
 }
 
 const over = (to: State): Moves<"CANCEL_OVER"> => [{
-  to, act: ({ visit }, event) => ({ do: [tell((visit?.id === event.chat.id ? "" : `In “${event.chat.title}”: `) + became(event)), tune] }),
+  to, act: ({ visit }, event) => ({ do: settled((visit?.id === event.chat.id ? "" : `In “${event.chat.title}”: `) + became(event)) }),
 }];
 
 export const turn: DeskRegion<State, Kind> = {

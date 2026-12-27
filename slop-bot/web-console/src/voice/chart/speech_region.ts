@@ -127,7 +127,7 @@ function unsaidThen(context: Context, act: (all: readonly Words[]) => Did): Did 
 
 const later: Moves<"SAY"> = [
   { when: { name: "quiet hours", holds: (_, { quiet, words }) => quiet && !words.wanted }, act: (_, { words }) => ({ do: silences([words]) }) },
-  { when: { name: "the button is held", holds: (_, { button }) => button }, act: ({ unsaid }, { words }) => ({ keep: { unsaid: [...unsaid, { ...words, heldUp: true }] } }) },
+  { when: { name: "the button is held", holds: (_context, _event, at) => at.microphone === "holding" }, act: ({ unsaid }, { words }) => ({ keep: { unsaid: [...unsaid, { ...words, heldUp: true }] } }) },
 ];
 // While something is playing, there is a call.
 const never: Moves<"SAY"> = [{ when: { name: "no call", holds: (_context, _event, at) => !isConnected(at) }, act: (context, { words }) => leave(context, [words]) }];
