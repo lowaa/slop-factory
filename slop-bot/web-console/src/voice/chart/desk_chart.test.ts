@@ -579,6 +579,18 @@ describe("in every state that can be reached", () => {
     for (const { after } of those) expect(after.context.muted).toBe(false);
   });
 
+  it("knows which question the button was last pressed over", () => {
+    const those = listening.steps.filter(({ event }) => event.type === "PRESS");
+    expect(those.some(({ from }) => openId(from.snapshot.context))).toBe(true);
+    for (const { from, after } of those) expect(after.context.pressedOver).toBe(openId(from.snapshot.context));
+  });
+
+  it("says that all is back only to who isn’t talking", () => {
+    const those = reach.steps.filter(({ event, from: { snapshot: { at } } }) => event.type === "LINK_OPENED" && event.reason === "recovery" && at.link === "dialling");
+    expect(new Set(those.map(({ from }) => from.snapshot.at.microphone))).toEqual(new Set(["idle", "holding", "hands_free"]));
+    for (const { from: { snapshot }, after } of those) expect(after.context.recovered).toBe(snapshot.context.recovered || snapshot.at.microphone === "idle");
+  });
+
   it("has a way on to an idle microphone", () => {
     expect(stuck(listening.places, listening.steps, ({ snapshot: { at } }) => at.microphone === "idle").map(story)).toEqual([]);
   });
