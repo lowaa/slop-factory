@@ -57,10 +57,10 @@ func TestAnOrderToBeSilent(t *testing.T) {
 	assert.Equal(t, "not sure", judge(sounded("Stop.", 0.2), clean).Not)
 	assert.Equal(t, "other words", judge(sounded("Top.", 1), clean).Not)
 	for aloud, want := range map[string]struct{ stop, stopIt, quiet bool }{
-		"I'll stop the server.":              {false, true, true},
+		"I'll stop the server.":              {false, false, true},
 		"I'll stop the server and check it.": {false, false, true},
 		"It stopped by itself.":              {false, false, true},
-		"I started the tests.":               {false, true, true},
+		"I started the tests.":               {false, false, true},
 		"On top of that, it's quiet.":        {false, false, false},
 		"The build is green.":                {true, true, true},
 		"":                                   {true, true, true},
@@ -154,6 +154,7 @@ func TestAnOrderSaidMoreOftenThanItWasRead(t *testing.T) {
 	}{
 		"once":                     {"I'll stop it.", []try{{"Stop.", loud, false}, {"Stop!", loud, true}}},
 		"twice":                    {"I'll stop it, and stop that.", []try{{"Stop.", loud, false}, {"Stop.", loud, false}, {"Stop.", loud, true}}},
+		"in other words":           {"I'll stop that.", []try{{"Stop it.", loud, false}, {"Please stop.", loud, true}}},
 		"another order is no sign": {"I'll quietly stop it.", []try{{"Quiet.", loud, false}, {"Stop.", loud, false}, {"Stop.", loud, true}}},
 		"nor is a quieter one":     {"I'll stop it.", []try{{"Stop.", doubt.Over{Level: -25, Lone: true, Quiet: true}, false}, {"Stop.", loud, false}, {"Stop.", loud, true}}},
 		"nor with other sounds":    {"I'll stop it.", []try{{"Stop.", loud, false}, {"Stop.", doubt.Over{Level: -14, Quiet: true}, false}}},
