@@ -173,7 +173,7 @@ export type Event =
   | { type: "TAKEN_UP"; words: Utterance; said: Said; last: boolean; asked: boolean; choosing: boolean }
   // The user hasn't gone on.
   | { type: "NO_MORE"; request: SpokenRequest }
-  // The user wants something sent that was held back.
+  // The user wants something sent that was held back, so it is in no doubt.
   | { type: "SENT_ANYWAY"; said: Pick<Said, "chat" | "turn">; words: Utterance }
   // A question about a request is about to be put to the user. quiet: as in SAY.
   | { type: "ASKED_ABOUT"; request: SpokenRequest; quiet: boolean }

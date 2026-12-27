@@ -64,6 +64,12 @@ describe("a hands-free microphone", () => {
     expect(began(asked("open", { playing: plays({}) })).answers).toBeUndefined();
   });
 
+  it("takes what is said over a question for more of the request until that is heard", () => {
+    const [heard, asking] = [false, true].map(one => began(asked("being_read", { playing: plays(its), asked: about(one) })));
+    expect([heard.over?.id, heard.request]).toEqual([id, undefined]);
+    expect([asking.over, asking.request === undefined]).toEqual([undefined, false]);
+  });
+
   it("hears no “stop” over a question if the user wants nothing said over speech to count", () => {
     const now = asked("being_read", { playing: plays(its) });
     expect(mayStop(now, beside)).toBe(true);

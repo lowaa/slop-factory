@@ -77,7 +77,8 @@ function changed({ asked, earlier }: Requests, request: SpokenRequest, change: (
   return { asked, earlier: [...earlier.filter(one => one.request !== request), ...(isOver(after) ? [] : [after])] };
 }
 
-// done is the user asking nothing any more. What it held back is on screen.
+// done is the user asking nothing any more. What it still held back is forgotten,
+// which it shouldn't be (#486).
 const done = ({ asked, earlier }: Requests): Pick<Context, "asked" | "earlier" | "heldBack"> =>
   ({ asked: undefined, earlier: asked && !isOver(asked) ? [...earlier, asked] : earlier, heldBack: [] });
 
@@ -214,7 +215,7 @@ const sentAnyway: Moves<"SENT_ANYWAY"> = [
   {
     // Once the user has heard something back, it isn't more of what they asked.
     act: ({ asked }, { words }) => ({
-      do: [{ do: "obey", words: { ...words, request: words.request === asked?.request ? words.request : undefined, doubts: [] }, read: true }],
+      do: [{ do: "obey", words: { ...words, request: words.request === asked?.request ? words.request : undefined }, read: true }],
     }),
   },
 ];

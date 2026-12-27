@@ -4,6 +4,7 @@ import type { Utterance } from "../outbox";
 import { SpokenRequest, type Words } from "../spoken_request";
 import { deskChart, type Context, type Event } from "./desk_chart";
 import type { Said } from "./microphone_region";
+import { openId } from "./question_region";
 import type { Asked } from "./request_region";
 
 const chat = { id: "7", title: "Garden" };
@@ -30,6 +31,7 @@ describe("all of a request that belongs together", () => {
     ["is that before it is too brief to be sure of", says("Start.", doubt("brief")), {}, ["stop_speaking", "wait_for_more"], "stop"],
     ["waits if it is about what is held", says("Send it.", { held: 3 }), {}, ["wait_for_more"], "order"],
     ["is about what is held though it is brief", says("Dismiss that.", { held: 3, ...doubt("brief") }), {}, ["wait_for_more"], "order"],
+    ["is only the last answer again if it may be either", says("Send it.", { held: 3 }), again, ["answered", "hold"], undefined],
     ["answers the agent instead, if it has just asked", says("Send it.", { held: 3 }), { asked: true }, ["obey"], undefined],
     ["is about what is held whatever the agent asked, if it can be nothing else", says("Dismiss that.", { held: 3 }), { asked: true }, ["wait_for_more"], "order"],
     ["may be what a chat is called if it is brief", says("Kitchen.", doubt("brief")), {}, ["name_or_hold"], undefined],
@@ -58,6 +60,14 @@ const over = (words: Utterance, why: "stop" | "order" | "command") =>
   after({ type: "NO_MORE", request }, { asked: asked({ rest: { words, why, turn: "10" } }) }, { request: "may_go_on" });
 
 describe("what waited for more", () => {
+  it("goes with the chat, and is forgotten", () => {
+    const rest = { words: says("Start."), why: "stop" as const };
+    const left = new SpokenRequest(chat);
+    const { does, context } = after({ type: "GONE_ELSEWHERE" }, { asked: asked({ rest }), earlier: [asked({ request: left, saying: 1, rest })] }, { request: "may_go_on" });
+    expect(does).toEqual(["stop_waiting", "stop_waiting"]);
+    expect(context.earlier).toEqual([asked({ request: left, saying: 1 })]);
+  });
+
   it.each([
     ["is held if it may have been “stop”", says("Start."), "stop", { do: "hold", why: "stop", turn: "10" }],
     ["is done to what is held", says("Dismiss that.", { held: 3 }), "order", { do: "obey_about_held" }],
@@ -118,6 +128,14 @@ describe("an utterance, now that it is written down", () => {
     expect(written({ answers: "q" }, says("Kitchen.", doubt("brief")), { stray: "distant" }, { command }).does).toEqual(["notice"]);
   });
 
+  it("says what counts over a question that is still open, but not to a noise", () => {
+    const said = { over: { id: openId({ command })!, reading: 1 } };
+    expect(written(said, says("Yes."), {}, { command }).does).toEqual(["talked_over", "notice"]);
+    expect(written(said, says(""), {}, { command }).does).toEqual(["talked_over"]);
+    expect(written(said, says("Stop."), {}, { command }).does).toEqual(["stop_speaking", "give_answer"]);
+    expect(written(said, says("Stop.")).does).toEqual([]);
+  });
+
   it("tells of a cancellation in doubt", () => {
     expect(written({ request }, says("Cancel the turn.", doubt("unclear"))).effects[0]).toMatchObject({ doubtful: true });
     expect(written({ request }, says("Cancel the turn.")).effects[0]).toMatchObject({ doubtful: false });
@@ -125,6 +143,28 @@ describe("an utterance, now that it is written down", () => {
 });
 
 const sent = (words: Utterance, context: Partial<Context> = {}) => after({ type: "SENT_ANYWAY", said: { chat }, words }, context).effects;
+
+const wentOn = (parts: Utterance[], saying = 1, context: Partial<Context> = {}) =>
+  after({ type: "WENT_ON", said: { chat, request }, words: says("Then test it.") }, { asked: asked({ saying, parts }), ...context }, { request: "being_said" });
+
+describe("an utterance that is over", () => {
+  it("has all of its request dealt with, each command apart, of which only one is the last", () => {
+    expect(wentOn([says("Fix the bug."), says("Go to the chat for ticket 7.")]).effects).toMatchObject([
+      { do: "take_up", words: { text: "Fix the bug." }, last: false }, { do: "take_up", words: { text: "Go to the chat for ticket 7." }, last: false },
+      { do: "take_up", words: { text: "Then test it." }, last: true }, { do: "say_held" },
+    ]);
+  });
+
+  it("has nothing done while more is being said", () => {
+    const { does, context, at } = wentOn([says("Fix the bug.")], 2);
+    expect([does, at.request, context.asked!.saying]).toEqual([[], "being_said", 1]);
+    expect(context.asked!.parts.map(({ text }) => text)).toEqual(["Fix the bug.", "Then test it."]);
+  });
+
+  it("leaves nothing of a request that the user had heard back on", () => {
+    expect(wentOn([], 0, { asked: undefined, earlier: [asked({ saying: 1 })] }).context.earlier).toEqual([]);
+  });
+});
 
 describe("what is sent after all", () => {
   it("is more of a request only as long as nothing was heard back on it", () => {

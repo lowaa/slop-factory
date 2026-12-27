@@ -488,6 +488,10 @@ describe("in every state that can be reached", () => {
     }, listening.steps);
   });
 
+  it("reads again only to a user who listens", () => {
+    whenever(effect => effect.do === "read_again", ({ from: { snapshot: { at } } }) => isHandsFree(at) && at.link === "connected", listening.steps);
+  });
+
   it("lets only the first reading of a question be stopped", () => {
     whenever(effect => effect.do === "read_again", ({ after }) => !after.context.reading!.stoppable, listening.steps);
   });
