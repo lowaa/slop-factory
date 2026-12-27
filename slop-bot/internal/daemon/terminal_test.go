@@ -161,7 +161,13 @@ func TestTerminalHandover(t *testing.T) {
 	other := w.terminal()
 	c := w.open(info.Protocol)
 	w.event(agents.EventAttaching)
-	assert.Equal(t, "web", w.terminal().Holder)
+	// The agent's status, which has the holder, is published after the event
+	// is logged.
+	testwait.Until(t, "the browser to hold the terminal", func() bool {
+		r, err := w.GetTerminal(ctx, &pb.GetTerminalRequest{Agent: w.id})
+		require.NoError(t, err)
+		return r.Holder == "web"
+	})
 	ask, err := b.d.state.Messages.OpenPermissionAsk(ctx, ident.AgentID(w.id), "req")
 	require.NoError(t, err)
 	require.NoError(t, b.d.agents.AnswerPermission(ctx, ident.UserPrincipal(), ask.ID, false, "denied"))

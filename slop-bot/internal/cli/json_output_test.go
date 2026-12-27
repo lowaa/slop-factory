@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/go-server-kit/clock"
+	"github.com/lowaa/slop-factory/harness/testwait"
 )
 
 // withRepo configures h with one repo, app, for the debt log.
@@ -72,6 +73,11 @@ func TestJSONOutputGolden(t *testing.T) {
 	show("debt", "close", "1", "--reason", "gone")
 	show("debt", "list", "--all")
 	show("status")
+	// A ticket's changes come to the event log by the ticket feed, after the
+	// command that made them is answered.
+	testwait.Until(t, "the last ticket change to be logged", func() bool {
+		return strings.Contains(h.ok(t, "events"), `"type":"ticket.unblocked"`)
+	})
 	show("events")
 
 	// Where the test runs, not what the daemon answers.

@@ -16,6 +16,6 @@ if [[ ${1:-} != storybook ]]; then
   diff -r "${app}/dist" slop-bot/internal/webapi/dist
 fi
 if [[ ${1:-} != unit ]]; then
-  npm run test:storybook -w "${app}"
-  npm run test:browser -w "${app}"
+  dev-tools/browser/own_network.sh npm run test:storybook -w "${app}"
+  dev-tools/browser/own_network.sh npm run test:browser -w "${app}"
 fi
