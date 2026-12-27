@@ -65,6 +65,7 @@ type conversation struct {
 	log       *slog.Logger
 	listener  *listening.Listener // from Start on
 	playbacks *playbacks
+	silences  doubt.Orders // the listener's alone
 
 	interruptions *interruptions
 	goodbye       bool // the client closed the stream; ended sets it
@@ -327,10 +328,17 @@ func (c *conversation) bar() *listening.Bar {
 // orders tells the user's order to be silent from a word of what is read aloud
 // now, however long it takes to write down.
 func (c *conversation) orders(o *listening.Overheard) func(*provider.Transcription) *listening.Verdict {
-	aloud := c.playbacks.aloud()
+	aloud, at := c.playbacks.aloud(), time.Now()
 	return func(said *provider.Transcription) *listening.Verdict {
-		why, sure := doubt.NotSilence(said, aloud, &doubt.Over{Level: o.Level, Clean: o.Clean, Still: o.Still})
-		return &listening.Verdict{Not: why, Sure: sure}
+		j := c.silences.Judge(said, aloud, &doubt.Over{Level: o.Level, Clean: o.Clean, Still: o.Still, Lone: o.Lone}, at)
+		v := &listening.Verdict{Not: j.Not, Sure: j.Sure, Maybe: j.Loud && j.Not != ""}
+		if j.Echoes > 0 {
+			v.Log = append(v.Log, "echoes", j.Echoes, "before", j.Before)
+		}
+		if j.Lacks != "" {
+			v.Log = append(v.Log, "lacks", j.Lacks)
+		}
+		return v
 	}
 }
 

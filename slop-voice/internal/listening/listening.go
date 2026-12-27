@@ -127,12 +127,20 @@ type Overheard struct {
 	// asks has come over it, speech or a noise of an order's length, so it leaves no
 	// echo to speak of.
 	Still bool
+	// Lone: the other sounds as loud that came over the reply lately were all taken
+	// for the user's order, or for what may have been one.
+	Lone bool
+	// Into is how long the reply has been going on.
+	Into time.Duration
 }
 
 // Verdict is whether words are an order.
 type Verdict struct {
 	Not  string  // why they aren't, for the log, or "" if they are
 	Sure float64 // how sure the engine was of the words, from 0 to 1
+	// Maybe: it isn't taken for an order, but is as much like one as the user's.
+	Maybe bool
+	Log   []any // more to say of it in the log: numbers and causes, never words
 }
 
 // Listener is one microphone. Run does the listening; the rest only leaves
@@ -155,7 +163,7 @@ type Listener struct {
 	speech   *speech
 	aside    *speech // too short for the bar, being transcribed
 	asides   allowance
-	loud     int64          // where the last sound was that was loud enough for one, or 0
+	loud     []*loud        // the latest sounds that were loud enough for one
 	since    int64          // where the reply began, or somebody last stopped talking
 	noises   []int64        // where the latest sounds loud enough for the bar ended, speech or not
 	left     map[string]int // the sounds over this reply left alone unheard, by why
@@ -202,7 +210,15 @@ type speech struct {
 	last   int64
 	lastAt time.Time
 	over   *Overheard
+	loud   *loud
 	judge  func(*provider.Transcription) *Verdict
+}
+
+// loud is where a sound was that may have been an order. maybe: it was one, or as
+// much like one as the user's.
+type loud struct {
+	at    int64
+	maybe bool
 }
 
 // settle is for whoever is about to tell it, and false if that has been done.
@@ -466,8 +482,14 @@ func (l *Listener) overhear(ctx context.Context, bar *Bar) {
 		}
 		return
 	}
-	over := &Overheard{Sound: *near, Clean: l.loud == 0 || l.received-l.loud > int64(samples(echoing, l.Format)), Still: still}
-	l.loud = l.received
+	l.loud = slices.DeleteFunc(l.loud, func(b *loud) bool { return l.received-b.at > int64(samples(echoing, l.Format)) })
+	over := &Overheard{
+		Sound: *near, Still: still, Into: lasting(int(l.received-l.since), l.Format),
+		Clean: len(l.loud) == 0,
+		Lone:  !slices.ContainsFunc(l.loud, func(b *loud) bool { return !b.maybe }),
+	}
+	this := &loud{at: l.received}
+	l.loud = append(l.loud, this)
 	if l.aside != nil || !l.asides.take(l.received, l.Format) {
 		l.leave(near, "too many")
 		return
@@ -491,7 +513,7 @@ func (l *Listener) overhear(ctx context.Context, bar *Bar) {
 	}
 	audio.Expect(orders)
 	quiet := samples(apart, l.Format)
-	l.aside = &speech{audio: audio, sound: near, last: l.received - int64(quiet), lastAt: l.arrived.Add(-apart), over: over, judge: l.Orders(over)}
+	l.aside = &speech{audio: audio, sound: near, last: l.received - int64(quiet), lastAt: l.arrived.Add(-apart), over: over, loud: this, judge: l.Orders(over)}
 	l.transcribe(ctx, l.aside)
 }
 
@@ -552,11 +574,16 @@ func (l *Listener) overheard(c *command) {
 		l.leave(s.sound, "failed")
 		return
 	}
-	switch v := s.judge(c.said); v.Not {
+	v := s.judge(c.said)
+	s.loud.maybe = v.Maybe || v.Not == ""
+	heard := append([]any{"sure", hundredths(v.Sure), "clean", s.over.Clean, "still", s.over.Still, "into", s.over.Into}, v.Log...)
+	switch v.Not {
 	default:
-		l.noOrder(s.sound, v.Not, "sure", hundredths(v.Sure), "clean", s.over.Clean, "still", s.over.Still)
+		l.noOrder(s.sound, v.Not, heard...)
 	case "":
-		l.Logger.Info("a short order was heard over a reply", "speech", s.sound.Speech, "level_db", math.Round(s.sound.Level), "sure", hundredths(v.Sure), "clean", s.over.Clean, "still", s.over.Still, "after", l.Clock.Now().Sub(s.lastAt))
+		l.Logger.Info("a short order was heard over a reply", append([]any{
+			"speech", s.sound.Speech, "level_db", math.Round(s.sound.Level), "after", l.Clock.Now().Sub(s.lastAt),
+		}, heard...)...)
 		l.unlogged() // that is the end of the reply
 		l.number++
 		l.Events.SpeechStarted(l.number)

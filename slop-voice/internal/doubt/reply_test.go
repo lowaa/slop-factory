@@ -1,0 +1,153 @@
+package doubt_test
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+
+	"github.com/lowaa/slop-factory/slop-voice/internal/content"
+	"github.com/lowaa/slop-factory/slop-voice/internal/doubt"
+	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
+)
+
+var began = time.Unix(1, 0)
+
+func sounded(text string, sure float64) *provider.Transcription {
+	return &provider.Transcription{Text: content.NewText(text), Words: []provider.Word{{Text: content.NewText(text), Confidence: sure}}}
+}
+
+// reading is texts that have been read for a minute by later.
+func reading(texts ...string) (all []doubt.Reply) {
+	for _, t := range texts {
+		all = append(all, doubt.Reply{Text: content.NewText(t), Began: began})
+	}
+	return all
+}
+
+var later = began.Add(time.Minute)
+
+func TestAnOrderToBeSilent(t *testing.T) {
+	t.Parallel()
+	judge := func(what *provider.Transcription, over doubt.Over, aloud ...string) *doubt.Judgement {
+		return new(doubt.Orders).Judge(what, reading(aloud...), &over, later)
+	}
+	quiet := doubt.Over{Level: -30}
+	clean := doubt.Over{Level: -30, Clean: true}
+	is := func(text string, sure float64, aloud ...string) bool {
+		return judge(sounded(text, sure), quiet, aloud...).Not == ""
+	}
+	for _, text := range []string{"Stop.", "stop!", "Please stop.", "Cancel.", "Be quiet.", "Stop talking.", "Shush"} {
+		assert.True(t, is(text, 0.9), text)
+		assert.False(t, is(text, 0.5), text)
+	}
+	for _, text := range []string{"", "Please.", "Start.", "Stop the build.", "Cancel the turn.", "Stop, stop.", "Quiet be."} {
+		assert.False(t, is(text, 0.9), text)
+	}
+	assert.Empty(t, judge(&provider.Transcription{Text: content.NewText("Stop.")}, quiet).Not, "from an engine that never says how sure it is")
+	unsure := sounded("Stop.", 0.4)
+	for aloud, want := range map[string]string{"The build is green.": "not sure", "I'll stop the server.": "in the reply"} {
+		j := judge(unsure, quiet, aloud)
+		assert.Equal(t, want, j.Not)
+		assert.InDelta(t, 0.4, j.Sure, 0)
+	}
+	assert.Empty(t, judge(unsure, clean, "The build is green.").Not, "it needn't be as sure over a reply that comes back clean")
+	assert.Equal(t, "in the reply", judge(unsure, clean, "I'll stop the server.").Not)
+	assert.Equal(t, "not sure", judge(sounded("Stop.", 0.2), clean).Not)
+	assert.Equal(t, "other words", judge(sounded("Top.", 1), clean).Not)
+	for aloud, want := range map[string]struct{ stop, stopIt, quiet bool }{
+		"I'll stop the server.":              {false, true, true},
+		"I'll stop the server and check it.": {false, false, true},
+		"It stopped by itself.":              {false, false, true},
+		"I started the tests.":               {false, true, true},
+		"On top of that, it's quiet.":        {false, false, false},
+		"The build is green.":                {true, true, true},
+		"":                                   {true, true, true},
+	} {
+		assert.Equal(t, want.stop, is("Stop.", 0.9, "Hello.", aloud), aloud)
+		assert.Equal(t, want.stopIt, is("Stop it.", 0.9, "Hello.", aloud), aloud)
+		assert.Equal(t, want.quiet, is("Quiet!", 0.9, "Hello.", aloud), aloud)
+	}
+}
+
+func TestAnOrderThatTheReplyHasToo(t *testing.T) {
+	t.Parallel()
+	all := doubt.Over{Level: -20, Clean: true, Still: true, Lone: true}
+	with := func(f func(*doubt.Over)) doubt.Over { o := all; f(&o); return o }
+	for name, c := range map[string]struct {
+		said  string
+		sure  float64
+		over  doubt.Over
+		not   string
+		lacks string
+	}{
+		"loud, sure, clean and still": {"Stop.", 0.6, all, "", ""},
+		"as loud as an echo":          {"Stop.", 0.99, with(func(o *doubt.Over) { o.Level = -20.6 }), "in the reply", "loud and sure"},
+		"not sure":                    {"Stop.", 0.59, all, "in the reply", "loud and sure"},
+		"after another sound":         {"Stop.", 0.99, with(func(o *doubt.Over) { o.Clean, o.Lone = false, false }), "in the reply", "no other sound"},
+		"before it can be told":       {"Stop.", 0.99, with(func(o *doubt.Over) { o.Still = false }), "in the reply", "more than its echoes"},
+		"something else, aloud":       {"Server.", 0.99, all, "other words", ""},
+	} {
+		j := new(doubt.Orders).Judge(sounded(c.said, c.sure), reading("I'll stop the server."), &c.over, later)
+		assert.Equal(t, c.not, j.Not, name)
+		assert.Equal(t, c.lacks, j.Lacks, name)
+	}
+}
+
+func TestOnlyWhatHasBeenReadCanBeAnEcho(t *testing.T) {
+	t.Parallel()
+	// "stop" is after 50 letters and spaces, which take 2 s at the least.
+	text := strings.Repeat("abcd ", 10) + "stop and go on"
+	judge := func(r doubt.Reply, after time.Duration) bool {
+		r.Began = began
+		return new(doubt.Orders).Judge(sounded("Stop.", 0.9), []doubt.Reply{r}, &doubt.Over{Level: -30}, began.Add(after)).Not == ""
+	}
+	plain := doubt.Reply{Text: content.NewText(text)}
+	assert.True(t, judge(plain, 1990*time.Millisecond))
+	assert.False(t, judge(plain, 2010*time.Millisecond))
+	fast := plain
+	fast.Rate = 2
+	assert.True(t, judge(fast, 990*time.Millisecond))
+	assert.False(t, judge(fast, 1010*time.Millisecond))
+	ended := plain
+	ended.Ended = began.Add(1990 * time.Millisecond)
+	assert.True(t, judge(ended, 4*time.Second), "no more of it was read")
+	skipped := doubt.Reply{Text: content.NewText(strings.Repeat("ж", 100) + " stop")}
+	assert.False(t, judge(skipped, 100*time.Millisecond), "a voice may skip what it can't say")
+	assert.False(t, judge(doubt.Reply{Text: content.NewText("Stop there.")}, 0), "the first word")
+}
+
+func TestAnOrderSaidMoreOftenThanItWasRead(t *testing.T) {
+	t.Parallel()
+	loud := doubt.Over{Level: -14, Lone: true}
+	type try struct {
+		said   string
+		over   doubt.Over
+		wanted bool
+	}
+	for name, c := range map[string]struct {
+		text  string
+		tries []try
+	}{
+		"once":                     {"I'll stop it.", []try{{"Stop.", loud, false}, {"Stop!", loud, true}}},
+		"twice":                    {"I'll stop it, and stop that.", []try{{"Stop.", loud, false}, {"Stop.", loud, false}, {"Stop.", loud, true}}},
+		"another order is no sign": {"I'll quietly stop it.", []try{{"Quiet.", loud, false}, {"Stop.", loud, false}, {"Stop.", loud, true}}},
+		"nor is a quieter one":     {"I'll stop it.", []try{{"Stop.", doubt.Over{Level: -25, Lone: true}, false}, {"Stop.", loud, false}, {"Stop.", loud, true}}},
+		"nor with other sounds":    {"I'll stop it.", []try{{"Stop.", loud, false}, {"Stop.", doubt.Over{Level: -14}, false}}},
+	} {
+		o := &doubt.Orders{}
+		for i, try := range c.tries {
+			j := o.Judge(sounded(try.said, 0.9), reading(c.text), &try.over, later.Add(time.Duration(i)*time.Second))
+			assert.Equal(t, try.wanted, j.Not == "", "%s: %d", name, i)
+		}
+	}
+	o := &doubt.Orders{}
+	assert.Equal(t, 1, o.Judge(sounded("Stop.", 0.9), reading("I'll stop it."), &loud, later).Echoes)
+	assert.Equal(t, 2, o.Judge(sounded("Stop.", 0.9), reading("I'll stop it.", "It stopped."), &loud, later).Echoes, "of either reply")
+	next := []doubt.Reply{{Text: content.NewText("I'll stop that."), Began: later.Add(time.Second)}}
+	j := o.Judge(sounded("Stop.", 0.9), next, &loud, later.Add(time.Minute))
+	assert.Equal(t, "in the reply", j.Not, "those of the last reply don't count")
+	assert.Zero(t, j.Before)
+	assert.True(t, j.Loud)
+}

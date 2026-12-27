@@ -660,6 +660,7 @@ turn_detection: {a: {adapter: e, model: m}}`)
 				return words
 			}
 			k.send(speak("a", c.reply))
+			time.Sleep(time.Second) // for it to be read
 			var want []string
 			if c.want {
 				want = []string{c.heard}
@@ -688,6 +689,7 @@ turn_detection: {a: {adapter: e, model: m}}`)
 		k.engine.transcribe = func(context.Context, *content.Buffer) (content.Text, error) { return content.NewText("Stop."), nil }
 		begin(k)
 		k.send(speak("a", "First I'll stop the server."))
+		time.Sleep(time.Second) // for it to be read
 		started := func() bool {
 			k.send(microphone(voice))
 			k.send(microphone(0))
@@ -699,6 +701,54 @@ turn_detection: {a: {adapter: e, model: m}}`)
 		}
 		assert.True(t, started())
 		assert.False(t, started(), "it may be an echo")
+	})
+	bubble(t, "ends with its own stop before it has read that far, or once that was said too often for an echo", func(t *testing.T, k *talk) {
+		k.engine.transcribe = func(context.Context, *content.Buffer) (content.Text, error) { return content.NewText("Stop."), nil }
+		begin(k)
+		k.send(speak("a", "First I'll stop the server."))
+		started := func() bool {
+			k.send(microphone(voice))
+			k.send(microphone(0))
+			k.send(microphone(0))
+			return slices.ContainsFunc(k.waiting(), func(m *pb.ConverseResponse) bool { return m.GetSpeechStarted() != nil })
+		}
+		time.Sleep(300 * time.Millisecond)
+		assert.True(t, started())
+		time.Sleep(700 * time.Millisecond)
+		assert.False(t, started())
+		assert.Contains(t, k.logs.String(), `echoes=1 before=0 lacks="more than its echoes"`)
+		assert.True(t, started())
+		assert.Contains(t, k.logs.String(), "echoes=1 before=1")
+	})
+	bubble(t, "goes by how fast and since when a reply is read, and by what else came over it", func(t *testing.T, k *talk) {
+		words := make(chan string, 1)
+		k.engine.transcribe = func(context.Context, *content.Buffer) (content.Text, error) { return content.NewText(<-words), nil }
+		k.engine.synthesise = func(ctx context.Context, _ *provider.Speech, out provider.Sink) error {
+			return out.Write(ctx, seconds(4))
+		}
+		begin(k)
+		started := func(said string) bool {
+			words <- said
+			k.send(microphone(voice))
+			k.send(microphone(0))
+			k.send(microphone(0))
+			return slices.ContainsFunc(k.waiting(), func(m *pb.ConverseResponse) bool { return m.GetSpeechStarted() != nil })
+		}
+		fast := speak("a", "First I'll stop the server.")
+		fast.GetSpeak().Rate = 2
+		k.send(fast)
+		time.Sleep(300 * time.Millisecond)
+		assert.False(t, started("Stop."), "at twice the speed it has read that far")
+		assert.False(t, started("Green."))
+		assert.False(t, started("Stop."), "with another sound it may all be an echo")
+		k.send(stop("a"))
+		k.waiting()
+		time.Sleep(2 * justSaid)
+		k.send(speak("b", "First I'll stop the server."))
+		time.Sleep(time.Second)
+		k.send(played("b", outputRate))
+		k.waiting()
+		assert.False(t, started("Stop."), "more of it was sent, but it began long ago")
 	})
 	bubble(t, "ends with a less sure stop while it comes back clean", func(t *testing.T, k *talk) {
 		words := make(chan string, 1)
@@ -727,6 +777,7 @@ turn_detection: {a: {adapter: e, model: m}}`)
 		}
 		begin(k)
 		k.send(speak("a", "First I'll stop the server."))
+		time.Sleep(time.Second) // for it to be read
 		k.send(microphone(echoed))
 		k.send(microphone(0))
 		k.send(microphone(0))

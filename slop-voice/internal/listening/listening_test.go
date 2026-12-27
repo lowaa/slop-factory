@@ -260,7 +260,7 @@ func listen(t *testing.T, mode listening.Mode, yaml string, f func(t *testing.T,
 					if strings.Contains(said.Text.Reveal(), "s") {
 						return &listening.Verdict{Sure: 0.754}
 					}
-					return &listening.Verdict{Not: "no order", Sure: 0.254}
+					return &listening.Verdict{Not: "no order", Sure: 0.254, Maybe: strings.Contains(said.Text.Reveal(), "m"), Log: []any{"lacks", "s"}}
 				}
 			},
 		})
@@ -654,6 +654,26 @@ func TestAnOrderTooShortForTheBar(t *testing.T) {
 		}
 		assert.Equal(t, []bool{true, false, false, true}, clean)
 		assert.Contains(t, d.logs.String(), "clean=true")
+	})
+	run("comes alone if every other was maybe an order", everything, func(t *testing.T, d *desk) {
+		const second = "__________"
+		last := func() *listening.Overheard { return d.over[len(d.over)-1] }
+		d.say("mm___" + second + "mm___")
+		assert.True(t, last().Lone)
+		assert.False(t, last().Clean)
+		d.say(second + "aa___" + second + "mm___")
+		assert.False(t, last().Lone)
+		d.say(strings.Repeat(second, 11) + "mm___")
+		assert.True(t, last().Lone, "that was long ago")
+		d.say(second + "ss___" + second + "mm___")
+		assert.True(t, last().Lone, "nor does one that was taken for an order count")
+		assert.Contains(t, d.logs.String(), "lacks=s")
+		d.bar = nil
+		d.say("_")
+		d.bar = bar
+		d.say(second + "mm__")
+		assert.Equal(t, 1320*time.Millisecond, last().Into)
+		assert.Contains(t, d.logs.String(), "into=1.32s")
 	})
 	run("comes over a still reply once that has gone on for 3 s without a loud sound", everything, func(t *testing.T, d *desk) {
 		const second = "__________"

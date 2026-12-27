@@ -77,31 +77,9 @@ var silences = set("stop cancel quiet silence shush")
 type Over struct {
 	Level float64 // in dB
 	// Clean: no other sound as loud came lately. Still: no loud speech or noise
-	// has, and the reply has gone on for long enough to tell.
-	Clean, Still bool
-}
-
-// NotSilence is why said, a short sound while aloud was being read, isn't
-// somebody's order to be silent, or "" if it is. It may be an echo of that:
-// scraps of one are often guessed to be "stop". Over a clean reply it needn't be as
-// sure. Over a still one, what is sure and as loud as somebody at the microphone
-// counts even if aloud has the word too. sure is how sure the engine was.
-func NotSilence(said *provider.Transcription, aloud []content.Text, over *Over) (why string, sure float64) {
-	sure = leastSure(said)
-	needed := sureOrder
-	if over.Clean {
-		needed = sureAlone
-	}
-	near := over.Clean && over.Still && over.Level >= loudOrder && sure >= sureOrder
-	switch {
-	case !silencing(said):
-		why = "other words"
-	case !near && slices.ContainsFunc(aloud, func(t content.Text) bool { return echoes(said, t) }):
-		why = "in the reply"
-	case sure < needed:
-		why = "not sure"
-	}
-	return why, sure
+	// has, and the reply has gone on for long enough to tell. Lone: those that came
+	// lately were all refused orders that were as loud and sure as the user's.
+	Clean, Still, Lone bool
 }
 
 func silencing(said *provider.Transcription) bool {
@@ -117,24 +95,6 @@ func silencing(said *provider.Transcription) bool {
 
 // soundsLikeStop are what "stop" is taken for, and so the other way round.
 var soundsLikeStop = regexp.MustCompile(`^(?:start|step)`)
-
-// echoes reports whether all of said may be from what is being read aloud. A
-// word's start is easily lost, and "stopped" and "top" are also heard as "stop".
-func echoes(said *provider.Transcription, aloud content.Text) bool {
-	read := plainWords(aloud)
-	for _, heard := range plainWords(said.Text) {
-		part := heard
-		if len(heard) > 3 {
-			part = heard[1:]
-		}
-		if !slices.ContainsFunc(read, func(w string) bool {
-			return strings.Contains(w, part) || (heard == "stop" && soundsLikeStop.MatchString(w))
-		}) {
-			return false
-		}
-	}
-	return true
-}
 
 // hinted reports whether words are all from the vocabulary, in any order: that
 // is how an engine repeats its hints. It also takes them for a site's name.
