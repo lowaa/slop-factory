@@ -1017,7 +1017,8 @@ there once Slop Voice has speech and turn detection.
   question is read, only "stop" or "cancel" (or "be quiet" and the like) counts,
   and drops it, as over a reply. Anything else said then stops the
   reading, which begins again with nothing heard, so that the question's own
-  words can't answer it. Nothing at all is heard while it is read if
+  words can't answer it. Going to another chat ends it: a question that goes along
+  is read there once, after the chat's name. Nothing at all is heard while it is read if
   **Interrupting a reply by talking** is *Off*, or if the question has such a word
   in it itself, such as "start"; the page says so. The
   browser still shows the microphone as on: turning it off may cut off the start
