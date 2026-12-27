@@ -98,6 +98,33 @@ func TestADenyGivesTheAgentTheReason(t *testing.T) {
 	assert.Equal(t, "denied by the user: use make clean", f.closedAsk(ask.ID).ClosedNote)
 }
 
+// The harness's own word that a request is over can be handled before the
+// answer it was given is recorded.
+func TestAnAnswerIsRecordedThoughTheHarnessClosesTheRequestFirst(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, reason, note string
+		allow              bool
+	}{
+		{name: "allow", allow: true, note: "allowed by the user"},
+		{name: "deny", reason: "use make clean", note: "denied by the user: use make clean"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, "")
+			_, _, ask := f.asking("req-1", "rm -rf build")
+			f.hooks.set(func(h *harnessHooks) {
+				h.answered = func(ident.AgentID) {
+					f.await(agents.EventState, toState(state.StateRefining))
+					f.closedAsk(ask.ID)
+				}
+			})
+			require.NoError(t, f.mgr.AnswerPermission(f.ctx(), ident.UserPrincipal(), ask.ID, tc.allow, tc.reason))
+			assert.Equal(t, tc.note, f.closedAsk(ask.ID).ClosedNote)
+		})
+	}
+}
+
 func TestAWithdrawnRequestCanNoLongerBeAnswered(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")

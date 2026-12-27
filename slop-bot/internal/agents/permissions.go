@@ -207,8 +207,8 @@ func (m *Manager) AnswerPermission(ctx context.Context, p ident.Principal, askID
 		}
 		return err
 	}
-	// Closed here too, so the answer shows at once; whichever of this and
-	// the harness's close comes second changes nothing.
+	// Closed here too, so the answer shows at once. The harness's close may
+	// have come first, and says neither who answered nor why.
 	note := "allowed by the user"
 	if !allow {
 		note = "denied by the user"
@@ -216,7 +216,7 @@ func (m *Manager) AnswerPermission(ctx context.Context, p ident.Principal, askID
 			note += ": " + reason
 		}
 	}
-	if _, err := m.opts.State.Messages.ClosePermissionAsk(ctx, askID, note); err != nil {
+	if err := m.opts.State.Messages.AnswerPermissionAsk(ctx, askID, note); err != nil {
 		m.opts.Logger.Warn("agents: closing an answered permission ask", "ask", askID, "err", err)
 	}
 	return nil
