@@ -1,8 +1,11 @@
-import { enqueueActions, initialTransition, setup, transition } from "xstate";
-
-// A statechart of our own words, on XState's pure transition function. Nothing
-// else imports XState (.oxlintrc.json). It decides and does nothing: what is to
-// be done comes back as a list of effects, for whoever asked to carry out.
+// A statechart as a table: regions side by side, each with states that say what
+// they do at each event. It decides and does nothing: what is to be done comes
+// back as a list of effects, for whoever asked to carry out.
+//
+// It is our own as this is all that the Voice page needs, and XState took 12 kB
+// and three times as long to do it. Once states within states, or history, are
+// needed, go back to XState behind this same interface: statechart.test.ts is
+// what another engine has to pass.
 
 export interface Happening {
   type: string;
@@ -68,30 +71,47 @@ export interface Where<E extends Happening> {
   event: E["type"];
 }
 
-// Told is an event as XState is given it.
-interface Told<E> {
-  type: string;
-  event: E;
-  at: At;
-}
-
 export class Statechart<R extends Regions<E>, C extends object, E extends Happening, F extends object> {
   readonly regions: R;
-  private readonly machine;
+  private readonly context: C;
 
   constructor({ regions, context }: { regions: R; context: C }) {
     this.regions = regions;
-    this.machine = this.build(context);
+    this.context = context;
+    for (const [region, { starts }] of Object.entries(regions)) this.check(region, starts);
+    for (const { region, state, event } of this.everywhere()) {
+      const moves = this.moves({ region, state, event });
+      if (!moves || moves === ignored) continue;
+      if (!moves.length || moves.findIndex(({ when }) => !when) !== moves.length - 1) {
+        throw new Error(`${region}.${state} at ${event}: the last move, and only that, has no condition`);
+      }
+      for (const { to = state } of moves) this.check(region, to);
+    }
   }
 
   begin(): Snapshot<R, C> {
-    return this.plain(initialTransition(this.machine)[0]);
+    const at = Object.fromEntries(Object.entries(this.regions).map(([region, { starts }]) => [region, starts]));
+    return this.snapshot(at, this.context);
   }
 
+  // next has every region decide by how it was before the event. What each
+  // changes of the context, the ones after it are given to go on from.
   next({ at, context }: Snapshot<R, C>, event: E): { snapshot: Snapshot<R, C>; effects: F[] } {
-    // A guard isn't told of the other regions' states by itself.
-    const [after, actions] = transition(this.machine, this.machine.resolveState({ value: at, context }), { type: event.type, event, at });
-    return { snapshot: this.plain(after), effects: actions.flatMap(({ type, params }) => type === "effect" ? [params] : []) };
+    const decided = Object.entries<string>(at).map(([region, state]) => {
+      const moves = this.moves({ region, state, event: event.type });
+      return { region, move: moves === ignored ? undefined : moves?.find(({ when }) => !when || when.holds(context, event, at)) };
+    });
+    const now: Record<string, string> = { ...at };
+    let after = context;
+    const effects: F[] = [];
+    for (const { region, move } of decided) {
+      const { keep, do: more = [] } = move?.act?.(after, event) ?? {};
+      now[region] = move?.to ?? now[region];
+      // Another one each time, as an effect may hold on to what the act was given.
+      if (keep) after = Object.assign({}, after, keep);
+      effects.push(...more);
+    }
+    return { snapshot: this.snapshot(now, after), effects };
   }
 
   // moves is what may be done there, in order: undefined if the region has nothing
@@ -108,41 +128,12 @@ export class Statechart<R extends Regions<E>, C extends object, E extends Happen
       (Object.keys(all) as E["type"][]).map(event => ({ region, state, event }))));
   }
 
-  private plain({ value, context }: { value: unknown; context: C }): Snapshot<R, C> {
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the states are those of the regions it was built of
-    return { at: value as StatesOf<R>, context };
+  private check(region: string, state: string) {
+    if (!Object.hasOwn(this.regions[region].states, state)) throw new Error(`${region} has no state ${state}`);
   }
 
-  private build(context: C) {
-    const { createMachine } = setup({
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion, typescript/no-unnecessary-type-assertion -- how XState is told of types
-      types: {} as { context: C; events: Told<E> },
-      // Never run: the caller carries out what it was given.
-      actions: { effect: (_args, _effect: F) => {} },
-    });
-    const states: Record<string, { initial: string; states: Record<string, { on: Record<string, object> }> }> = {};
-    for (const [name, { starts, states: all }] of Object.entries(this.regions)) {
-      states[name] = { initial: starts, states: Object.fromEntries(Object.keys(all).map(state => [state, { on: {} }])) };
-    }
-    for (const where of this.everywhere()) states[where.region].states[where.state].on[where.event] = this.translate(where);
-    return createMachine({ type: "parallel", context, states });
-  }
-
-  private translate(where: Where<E>) {
-    const moves = this.moves(where);
-    if (!moves || moves === ignored) return {};
-    if (!moves.length || moves.findIndex(({ when }) => !when) !== moves.length - 1) {
-      throw new Error(`${where.region}.${where.state} at ${where.event}: the last move, and only that, has no condition`);
-    }
-    return moves.map(({ when, to, act }) => ({
-      target: to,
-      guard: when && (({ context, event: { event, at } }: { context: C; event: Told<E> }) => when.holds(context, event, at)),
-      actions: act && enqueueActions<C, Told<E>, undefined, Told<E>, never, never, never, never, never>(({ context, event: { event }, enqueue }) => {
-        const { keep, do: effects = [] } = act(context, event);
-        if (keep) enqueue.assign(keep);
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- it isn't told in here which actions there are
-        for (const params of effects) enqueue({ type: "effect", params } as never);
-      }),
-    }));
+  private snapshot(at: Record<string, string>, context: C): Snapshot<R, C> {
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the states are those of its regions
+    return { at: at as StatesOf<R>, context };
   }
 }
