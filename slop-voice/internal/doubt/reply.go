@@ -79,10 +79,6 @@ type Judgement struct {
 // Judge says what said was, a sound over replies that ended at at.
 func (o *Orders) Judge(said *provider.Transcription, replies []Reply, over *Over, at time.Time) *Judgement {
 	j := &Judgement{Sure: leastSure(said)}
-	needed := sureOrder
-	if over.Clean {
-		needed = sureAlone
-	}
 	if !silencing(said) {
 		j.Not = "other words"
 		return j
@@ -94,13 +90,23 @@ func (o *Orders) Judge(said *provider.Transcription, replies []Reply, over *Over
 			since = replies[i].Began
 		}
 	}
-	if j.Echoes == 0 {
-		if j.Sure < needed {
-			j.Not = "not sure"
-		}
+	if j.Echoes > 0 {
+		o.weigh(j, strings.Join(plainWords(said.Text), " "), over, since, at)
 		return j
 	}
-	order := strings.Join(plainWords(said.Text), " ")
+	needed := sureOrder
+	if over.Clean {
+		needed = sureAlone
+	}
+	if j.Sure < needed {
+		j.Not = "not sure"
+	}
+	return j
+}
+
+// weigh decides on an order that the replies, which began at since, have read out
+// too.
+func (o *Orders) weigh(j *Judgement, order string, over *Over, since, at time.Time) {
 	o.refused = slices.DeleteFunc(o.refused, func(r refused) bool { return r.at.Before(since) })
 	for _, r := range o.refused {
 		if r.order == order {
@@ -112,21 +118,20 @@ func (o *Orders) Judge(said *provider.Transcription, replies []Reply, over *Over
 	case !j.Loud:
 		j.Lacks = "loud and sure"
 	case over.Clean && over.Still:
-		return j
 	case !over.Lone:
 		j.Lacks = "no other sound"
 	case j.Before < j.Echoes:
 		// Each echo is of a word of its own, so with more of them than words one was
 		// the user's.
 		j.Lacks = "more than its echoes"
-	default:
-		return j
+	}
+	if j.Lacks == "" {
+		return
 	}
 	j.Not = "in the reply"
 	if j.Loud {
 		o.refused = append(o.refused, refused{order: order, at: at})
 	}
-	return j
 }
 
 // echoes is how many times all of said may be from the words read aloud. A word's
