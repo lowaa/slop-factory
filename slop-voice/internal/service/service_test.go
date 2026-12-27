@@ -78,7 +78,9 @@ func TestLogsWhetherAVoiceTimesItsWords(t *testing.T) {
 	logs := &strings.Builder{}
 	r := provider.Registry{"engine": {
 		Info: config.AdapterInfo{Kinds: config.Kinds(), Local: true},
-		New:  func(context.Context, *config.Profile) (provider.Provider, error) { return &timed{engine{ready: ok}}, nil },
+		New: func(context.Context, *config.Profile) (provider.Provider, error) {
+			return &timed{engine{ready: ok}}, nil
+		},
 	}}
 	c, err := config.Parse([]byte("selected: {synthesis: say}\nsynthesis: {say: {adapter: engine, model: m, voices: [a]}}\n"), &config.Source{Adapters: r.Infos()})
 	require.NoError(t, err)
