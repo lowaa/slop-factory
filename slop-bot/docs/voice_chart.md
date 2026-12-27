@@ -287,7 +287,12 @@ stateDiagram-v2
 | none | ASKING | something else | on_screen | put_question |
 | none | ASKING | the same, on screen alone | on_screen |  |
 | none | ASKING | otherwise | on_screen |  |
-| none | ANSWER |  |  | notice |
+| none | ANSWER | settled already |  | notice |
+| none | ANSWER | an answer to a command |  |  |
+| none | ANSWER | no |  | discard_words, notice, answered |
+| none | ANSWER | yes |  | answer_words, answered |
+| none | ANSWER | number |  | correct_words, answered |
+| none | ANSWER | otherwise |  | notice |
 | none | WORDED | no longer asked |  |  |
 | none | WORDED | not to be read out |  |  |
 | none | WORDED | otherwise |  | read_question, tune |
@@ -423,25 +428,25 @@ stateDiagram-v2
 | In | At | If | Goes to | Does |
 |---|---|---|---|---|
 | untouched | CANCEL_SAID | no turn is running |  | stop_speaking, notice |
-| untouched | CANCEL_SAID | in doubt | doubtful | stop_speaking, tune |
+| untouched | CANCEL_SAID | in doubt | doubtful | stop_speaking, look |
 | untouched | CANCEL_SAID | otherwise | cancelling | stop_speaking, notice, cancel_turn |
 | untouched | CANCEL |  | cancelling | notice, cancel_turn |
-| untouched | KEEP_TURN |  | untouched | notice, tune |
+| untouched | KEEP_TURN |  | untouched | notice, look |
 | doubtful | CANCEL_SAID | no turn is running |  | stop_speaking, notice |
-| doubtful | CANCEL_SAID | in doubt | doubtful | stop_speaking, tune |
-| doubtful | CANCEL_SAID | otherwise | cancelling | stop_speaking, notice, cancel_turn |
-| doubtful | CANCEL |  | cancelling | notice, cancel_turn |
-| doubtful | KEEP_TURN |  | untouched | notice, tune |
+| doubtful | CANCEL_SAID | in doubt | doubtful | stop_speaking, look |
+| doubtful | CANCEL_SAID | otherwise | cancelling | stop_speaking, notice, cancel_turn, look |
+| doubtful | CANCEL |  | cancelling | notice, cancel_turn, look |
+| doubtful | KEEP_TURN |  | untouched | notice, look |
 | doubtful | TURNED |  | untouched |  |
 | cancelling | CANCEL_SAID | no turn is running |  | stop_speaking, notice |
-| cancelling | CANCEL_SAID | in doubt | doubtful_meanwhile | stop_speaking, tune |
+| cancelling | CANCEL_SAID | in doubt | doubtful_meanwhile | stop_speaking, look |
 | cancelling | CANCEL_SAID | otherwise |  | stop_speaking |
-| cancelling | KEEP_TURN |  | cancelling | notice, tune |
+| cancelling | KEEP_TURN |  | cancelling | notice, look |
 | cancelling | CANCEL_OVER |  | untouched | notice, tune |
 | doubtful_meanwhile | CANCEL_SAID | no turn is running |  | stop_speaking, notice |
-| doubtful_meanwhile | CANCEL_SAID | in doubt | doubtful_meanwhile | stop_speaking, tune |
+| doubtful_meanwhile | CANCEL_SAID | in doubt | doubtful_meanwhile | stop_speaking, look |
 | doubtful_meanwhile | CANCEL_SAID | otherwise |  | stop_speaking |
-| doubtful_meanwhile | KEEP_TURN |  | cancelling | notice, tune |
+| doubtful_meanwhile | KEEP_TURN |  | cancelling | notice, look |
 | doubtful_meanwhile | CANCEL_OVER |  | doubtful | notice, tune |
 | doubtful_meanwhile | TURNED |  | cancelling |  |
 

@@ -1055,7 +1055,8 @@ or "stop the turn". Nothing else does. It cancels the turn that was running as y
 tapped or began to speak: if that has ended, the page says so and leaves the
 next one alone. Prompts waiting behind it are dropped too, and the page says how
 many. If the words may have been misheard, or the turn had only just begun, it
-asks first. "Stop", "cancel" or "quiet" alone only silences the reply, and isn't
+asks first. Answer that on screen. Any other question waits, and is asked after
+that. "Stop", "cancel" or "quiet" alone only silences the reply, and isn't
 sent to the agent. In answer to a question, "stop" and "cancel" mean no.
 
 ### Check my setup

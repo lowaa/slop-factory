@@ -10,7 +10,7 @@ import { owing } from "./command_region";
 import type { Context, DeskCondition, DeskMoves, DeskRegion, Did, Effect, Event, Of } from "./desk_chart";
 import { dismissalIn } from "./held_region";
 import { isHandsFree } from "./listening";
-import { openId } from "./question_region";
+import { askedId } from "./question_region";
 import { ignored, type Move } from "./statechart";
 
 // What the user asks hands-free, until they hear something back. A pause may have
@@ -116,7 +116,7 @@ function leads<T extends Event["type"]>({ when, act }: { when?: When<T>; act: Ac
 // out, and has to come after all of it.
 const over = ({ said }: Of<"WRITTEN">) => said.over;
 const stops = ({ words, stray }: Of<"WRITTEN">) => spokenOrder(words.text) === "quiet" && stray !== "distant";
-const isStillOpen = (context: Context, { id }: { id: string }) => openId(context) === id;
+const isStillOpen = (context: Context, { id }: { id: string }) => askedId(context) === id;
 
 const overQuestion: Moves<"WRITTEN"> = [
   {

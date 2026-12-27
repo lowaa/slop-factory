@@ -153,9 +153,6 @@ export class VoiceWalk {
   private listed = 0;
   private numbered = 100;
   private messages = 100;
-  private both = false;
-  // What was written down last was said hands-free.
-  private free = false;
   private away = false;
   private calm = false;
 
@@ -269,10 +266,7 @@ export class VoiceWalk {
       // talked over as the user went elsewhere may be read twice (#477).
       if (asks && !this.asked.some(one => text.includes(one))) throw wrong(`it reads a question that it doesn’t ask: ${text}`);
     }
-    // It may ask both of what was said hands-free, which stays so after that (#475).
-    const both = !!state.question && !!state.doubtfulCancel;
-    if (both && !this.free && !this.both) throw wrong("it asks two things at once");
-    this.both = both;
+    if ((state.question || state.command) && state.doubtfulCancel) throw wrong("it asks two things at once");
     this.checkHeard();
   }
 
@@ -283,7 +277,6 @@ export class VoiceWalk {
     const { hands, talk, chat, voice, readiness, doubtfulCancel } = state;
     const open = openQuestion(state);
     if (!hands || !chat || voice !== "open" || hands.muted || this.away || readiness?.status !== "ready") return;
-    // A question beside a doubtful cancel is #475.
     if (doubtfulCancel || (open && !open.aloud) || this.current?.aloud.size) return;
     if (talk === "off" || talk === "paused") throw wrong(`the microphone is ${talk}, and nothing ends that`);
   }
@@ -359,7 +352,6 @@ export class VoiceWalk {
     const { utterance, chat, answers: question, over, echo } = saying;
     const { text, doubts, levelDb } = echo === undefined ? all : { text: echo, doubts: [], levelDb: -20 };
     const asked = this.open;
-    this.free = ears.stream.mode === "hands_free";
     if (echo === undefined) this.meant(saying, { text, doubts, levelDb });
     else for (const number of numbers(echo)) this.echoed.add(number);
     const { notice } = this.bench.state;

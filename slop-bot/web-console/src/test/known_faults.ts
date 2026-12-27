@@ -43,21 +43,6 @@ export const knownFaults: KnownFault[] = [
     },
   },
   {
-    ticket: 475, what: "asks two things at once",
-    happens: async b => {
-      await b.enter();
-      b.chat.update({ working: true, turn: "12" });
-      await b.handsFree();
-      await b.starts();
-      await b.ends();
-      await b.goesOn();
-      await b.written("Merge ticket 230", critical("230"));
-      await b.ends();
-      await b.written("Cancel the turn.", [{ words: "Cancel", reason: "unclear" }]);
-      return !!b.state.question && !!b.state.doubtfulCancel;
-    },
-  },
-  {
     ticket: 476, what: "reads out a question that was answered while the button was held",
     happens: async b => {
       await b.enter();

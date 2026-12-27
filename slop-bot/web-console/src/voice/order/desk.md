@@ -120,7 +120,6 @@
 - lets go of the microphone; drops what is heard
 - lets go of the microphone; drops what is heard; says (announcement)
 - lets go of the microphone; drops what is heard; says (reply)
-- lets go of the microphone; drops what is heard; sends to the agent (start); sounds that it was heard
 - lets go of the microphone; drops what is heard; stops what is said; says (announcement)
 
 ## opens the settings
@@ -153,7 +152,6 @@
 - opens the chat; sends to the agent (join); sounds that it was heard
 - opens the chat; sends to the agent (start)
 - opens the chat; sends to the agent (start); reports a turn
-- opens the chat; sends to the agent (start); reports a turn; says (announcement)
 - opens the chat; sends to the agent (start); sounds that it was heard; sends to the agent (start)
 - opens the microphone; sends to the agent (start)
 - opens the microphone; sends to the agent (start); lets go of the microphone
@@ -218,7 +216,6 @@
 
 - unlocks the speaker; lets go of the microphone; drops what is heard
 - unlocks the speaker; opens the chat; sends to the agent (join)
-- unlocks the speaker; opens the chat; sends to the agent (join); sounds that it was heard
 - unlocks the speaker; opens the chat; sends to the agent (queue)
 - unlocks the speaker; opens the chat; sends to the agent (start)
 - unlocks the speaker; opens the chat; sends to the agent (start); lets go of the microphone; drops what is heard; opens the microphone
