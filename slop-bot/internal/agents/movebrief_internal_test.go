@@ -90,6 +90,10 @@ func TestTheExcerptIsTheLastStepsCut(t *testing.T) {
 	text := h.brief()
 	assert.Equal(t, excerptSteps, strings.Count(text, " …"))
 	assert.Contains(t, text, "no default branch to count commits from")
+	h.Worktrees[0].Desc.BaseErr = worktree.ErrNoDefaultBranch
+	text = h.brief()
+	assert.NotContains(t, text, "no default branch to count commits from")
+	assert.Contains(t, text, "commits ahead unknown, as its default branch can't be read: "+worktree.ErrNoDefaultBranch.Error())
 }
 
 // A moved ticket's next agent is told where the ticket stands, which a
