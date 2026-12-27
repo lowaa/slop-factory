@@ -23,7 +23,7 @@ const about = (asking: boolean) => ({ request: new SpokenRequest(open.chat), say
 
 // What the user is taken to say as they begin.
 const began = (now: ReturnType<typeof at>) => deskChart.next(now, {
-  type: "SPEECH_BEGAN", utterance: 1, facing: { chat: open.chat }, request: new SpokenRequest(open.chat), repeats: false, page: [], uninterrupted: false,
+  type: "SPEECH_BEGAN", utterance: 1, facing: { chat: open.chat }, request: new SpokenRequest(open.chat), repeats: false, page: [], uninterrupted: false, owed: false,
 }).snapshot.context.begun!.said;
 
 describe("a hands-free microphone", () => {

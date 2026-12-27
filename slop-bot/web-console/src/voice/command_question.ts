@@ -1,5 +1,5 @@
 import type { Doubt } from "@slop-factory/voice";
-import { heldOrder } from "./held_orders";
+import { heldOrder, type HeldOrder } from "./held_orders";
 import type { Utterance } from "./outbox";
 import { choiceAmong, find, nameSaid, parseAnswer, soundsCalled, type Answer, type Command, type Target } from "./phrases";
 import type { ChatState, NewChat } from "./voice_chat";
@@ -10,6 +10,7 @@ import { scopeName } from "./wording";
 // was asked for. near: none goes by it, though these are close. none: there is no
 // chat about that yet. unconfirmed: a new chat may or may not have been made. held:
 // the user wants something sent that was held back, and has to hear what it is first.
+// clear: they may want that one cleared, with those before it if count is more than one.
 // within: the list of chats is open, and any of these can be named.
 export type Ask =
   | { kind: "confirm"; command: Command; doubts: Doubt[] }
@@ -17,6 +18,7 @@ export type Ask =
   | { kind: "near"; name: string; choices: ChatState[]; more: boolean; within?: ChatState[] }
   | { kind: "none"; target: Subject }
   | { kind: "held"; held: number }
+  | { kind: "clear"; held: number; count: number }
   | { kind: "unconfirmed"; wanted: NewChat };
 
 export type Subject = Exclude<Target, { kind: "name" }>;
@@ -29,9 +31,10 @@ export interface CommandQuestion extends Utterance {
   ask: Ask;
 }
 
-// What an answer given by voice says. all: dismiss all that is held. instead: ask
+// What an answer given by voice says. all: dismiss all that is held. newest: only the
+// one that is asked about. instead: ask
 // that, as it is no more certain than the first.
-export type CommandAnswer = { is: "yes" | "no" | "message" | "all" } | { is: "chat"; chat: string } | { is: "instead"; ask: Ask };
+export type CommandAnswer = { is: "yes" | "no" | "message" | "all" | "newest" } | { is: "chat"; chat: string } | { is: "instead"; ask: Ask };
 
 // How many chats are asked about at once, as they are read out.
 const mostChoices = 3;
@@ -45,12 +48,16 @@ export const near = (name: string, chats: ChatState[]): Extract<Ask, { kind: "ne
 // isOfList reports whether a question is asked over the list of chats.
 export const isOfList = (question: Pick<CommandQuestion, "ask"> | undefined) => !!question && isAmong(question.ask) && !!question.ask.within;
 
+// isAboutHeld reports whether a question is about what is held.
+export const isAboutHeld = (question: Pick<CommandQuestion, "ask"> | undefined) => question?.ask.kind === "held" || question?.ask.kind === "clear";
+
 const isAmong = (ask: Ask): ask is Choosing => ask.kind === "which" || ask.kind === "near";
 
 // answerToCommand is what an answer comes to, if it is one.
 export function answerToCommand({ ask }: Pick<CommandQuestion, "ask">, text: string, unclear: boolean): CommandAnswer | undefined {
   const answer = parseAnswer(text);
   if (ask.kind === "held") return aboutHeld(text, unclear, answer);
+  if (ask.kind === "clear") return aboutClearing(ask, text, answer);
   if (answer?.is === "no" || answer?.is === "message") return { is: answer.is };
   if (answer?.is === "number") return numbered(ask, answer.id);
   if (unclear) return undefined;
@@ -60,10 +67,23 @@ export function answerToCommand({ ask }: Pick<CommandQuestion, "ask">, text: str
 
 function aboutHeld(text: string, unclear: boolean, answer?: Answer): CommandAnswer | undefined {
   const order = heldOrder(text);
-  if (order?.do === "dismiss" && order.all) return { is: "all" };
+  if (order?.do === "dismiss" && order.all === true) return { is: "all" };
   if (answer?.is === "no" || order?.do === "dismiss") return { is: "no" };
   const agrees = answer?.is === "yes" || answer?.is === "message" || order?.do === "send";
   return agrees && !unclear ? { is: "yes" } : undefined;
+}
+
+// Words that may mean either answer nothing where that differs.
+const cleared = ({ all }: HeldOrder, count: number): CommandAnswer | undefined =>
+  all === "perhaps" && count > 1 ? undefined : { is: all === true ? "all" : "newest" };
+
+// What is cleared can still be sent, so it needn't be a clear yes.
+function aboutClearing({ count }: Extract<Ask, { kind: "clear" }>, text: string, answer?: Answer): CommandAnswer | undefined {
+  const order = heldOrder(text);
+  if (order?.do === "dismiss" && !order.ends) return cleared(order, count);
+  if (answer?.is === "no") return { is: "no" };
+  if (answer?.is === "choice" && answer.at === -1) return { is: "newest" };
+  return answer?.is === "yes" ? { is: count > 1 ? "all" : "newest" } : undefined;
 }
 
 const chosen = (chat: ChatState | undefined): CommandAnswer | undefined => chat && { is: "chat", chat: chat.id };

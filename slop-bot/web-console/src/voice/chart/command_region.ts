@@ -1,4 +1,4 @@
-import { answerToCommand, isOfList, type Ask, type CommandAnswer, type CommandQuestion } from "../command_question";
+import { answerToCommand, isAboutHeld, isOfList, type Ask, type CommandAnswer, type CommandQuestion } from "../command_question";
 import type { Utterance } from "../outbox";
 import { parseCommand, type Command } from "../phrases";
 import { identityOf, isChoosing } from "../questions";
@@ -69,7 +69,7 @@ function and(context: Context, first: Did, next: (context: Context) => Did): Did
 // are held words, which stay where they are.
 function givenUp({ command, sought }: Context, looking: boolean): Utterance | undefined {
   if (!command) return looking ? sought : undefined;
-  return command.ask.kind === "held" || command.ask.kind === "unconfirmed" ? undefined : command;
+  return isAboutHeld(command) || command.ask.kind === "unconfirmed" ? undefined : command;
 }
 
 // inPlace has a new command take the place of the last. Said again, that isn't
@@ -115,6 +115,7 @@ function agree(context: Context): Did {
     case "none": return seek(context, { said, command: { do: "create", for: about.target } });
     case "unconfirmed": return seek(context, { said, wanted: about.wanted });
     case "held": return leave(context, { do: "send_held", key: about.held });
+    case "clear": return leave(context, { do: "dismiss_held", key: about.held, all: about.count > 1 });
     default: return {};
   }
 }
@@ -126,7 +127,10 @@ function refuse(context: Context): Did {
 
 const asMessage = (context: Context) => leaveList(context, { do: "send_words", said: context.command! });
 
-const heldOf = ({ command }: Context) => command?.ask.kind === "held" ? command.ask.held : undefined;
+const heldOf = ({ command }: Context) => {
+  const about = command?.ask;
+  return about?.kind === "held" || about?.kind === "clear" ? about.held : undefined;
+};
 
 type Is = CommandAnswer["is"];
 const understood = ({ command }: Context, { id, text, unclear }: Of<"ANSWER">) =>
@@ -145,7 +149,8 @@ const answer: Moves<"ANSWER"> = [
   { when: { name: "yes, look for it", holds: (context, event) => understood(context, event)?.is === "yes" && isSought(context.command!) }, to: "seeking", act: context => andAnswered(agree(context)) },
   { when: says("yes, send it", "yes"), to: "idle", act: context => andAnswered(agree(context)) },
   { when: says("no", "no"), to: "idle", act: context => andAnswered(refuse(context)) },
-  { when: says("no to all", "all"), to: "idle", act: context => andAnswered(leave(context, { do: "dismiss_held", key: heldOf(context)!, all: true })) },
+  { when: says("all of them", "all"), to: "idle", act: context => andAnswered(leave(context, { do: "dismiss_held", key: heldOf(context)!, all: true })) },
+  { when: says("only that one", "newest"), to: "idle", act: context => andAnswered(leave(context, { do: "dismiss_held", key: heldOf(context)!, all: false })) },
   { when: says("for the agent", "message"), to: "idle", act: context => andAnswered(asMessage(context)) },
   {
     when: says("a chat", "chat"), to: "idle",
@@ -213,7 +218,7 @@ export const command: DeskRegion<State, Kind> = {
       ASKING: ignored,
       YES: [
         { when: { name: "something to look for", holds: (context, event) => isAsked.holds(context, event) && isSought(context.command!) }, to: "seeking", act: agree },
-        { when: { name: "something to send", holds: (context, { key }) => context.command?.key === key && context.command.ask.kind === "held" }, to: "idle", act: agree },
+        { when: { name: "something held", holds: (context, { key }) => context.command?.key === key && isAboutHeld(context.command) }, to: "idle", act: agree },
         {},
       ],
       NO: [{ when: isAsked, to: "idle", act: refuse }, {}],

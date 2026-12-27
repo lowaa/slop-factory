@@ -9,6 +9,7 @@
 ## says “No”
 ## says “Stop”
 ## says “Cancel”
+## says “Never mind”
 ## taps no
 
 - goes to chat
@@ -34,6 +35,12 @@
 
 - says: “I heard “Dismiss all”. Which chat? Say its name, or “the first one”.”
 - notice: That sounded like “Dismiss all.”. Say its name, or “the first one”.
+- speaking: yes
+
+## says “Delete that”
+
+- says: “I heard “Delete that”. Which chat? Say its name, or “the first one”.”
+- notice: That sounded like “Delete that.”. Say its name, or “the first one”.
 - speaking: yes
 
 ## says “Send that”

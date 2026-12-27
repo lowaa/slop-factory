@@ -9,9 +9,19 @@
 - sends to 7 (start): “No.”
 
 ## says “Stop”
-## says “Cancel”
 
 - notice: Nothing was sent.
+
+## says “Cancel”
+## says “Never mind”
+## says “Dismiss that”
+## says “Delete that”
+
+- 1 s later, says: “Cleared.”
+- 1 s later, held: “Then.”
+- 1 s later, not sent: “So.”
+- 1 s later, page says: Cleared.
+- 1 s later, speaking: yes
 
 ## says “Cancel the turn”
 
@@ -20,14 +30,6 @@
 ## says “Start talking”
 
 - held: “Then.”, “So.”, “Start talking.”
-
-## says “Dismiss that”
-
-- 1 s later, says: “Cleared.”
-- 1 s later, held: “Then.”
-- 1 s later, not sent: “So.”
-- 1 s later, page says: Cleared.
-- 1 s later, speaking: yes
 
 ## says “Dismiss all”
 

@@ -1,6 +1,6 @@
 import { picks } from "../command_question";
 import { strayIn, type Stray } from "../held";
-import { orderIn } from "../held_orders";
+import { orderIn, type HeldOrder } from "../held_orders";
 import type { Utterance } from "../outbox";
 import { isNaming, isOnlyChoice, mayGoOn, parseCommand } from "../phrases";
 import { isYesOrNo } from "../repeats";
@@ -11,6 +11,7 @@ import type { Context, DeskCondition, DeskMoves, DeskRegion, Did, Effect, Event,
 import { dismissalIn } from "./held_region";
 import { isHandsFree } from "./listening";
 import { askedId, settled } from "./question_region";
+import type { Said } from "./microphone_region";
 import { ignored, type Move } from "./statechart";
 
 // What the user asks hands-free, until they hear something back. A pause may have
@@ -32,6 +33,8 @@ interface Rest {
   why: "stop" | "order" | "command";
   // The turn that was running as it was said.
   turn?: string;
+  // It may be about something else after all.
+  unsure?: boolean;
 }
 
 export interface Asked {
@@ -202,6 +205,9 @@ function orders<E extends Spoken>(then: (event: E) => Effect[]): Move<State, Con
   ];
 }
 
+// isForOther reports whether an order that ends things was for something else.
+const isForOther = ({ ends }: Pick<HeldOrder, "ends">, said: Said) => !!ends && said.ends !== "nothing" && said.ends !== "maybe";
+
 const wentOn = ({ said }: Of<"WRITTEN">, words?: Utterance): Effect => ({ do: "went_on", said, words });
 
 // written is what an utterance is for, now that its words are known.
@@ -214,6 +220,11 @@ const written: Moves<"WRITTEN"> = [
     act: (_, event) => ({
       do: [{ do: "hold", words: { ...event.words, request: event.said.request }, why: event.stray!, turn: event.said.turn, level: event.level }, wentOn(event)],
     }),
+  },
+  {
+    // Otherwise it only silences the page.
+    when: { name: "cancel, with only what is held to end", holds: (_, { said, words }) => { const order = orderIn(words); return !!order?.ends && !isForOther(order, said); } },
+    act: (_, event) => ({ do: [wentOn(event, event.words)] }),
   },
   ...orders<Of<"WRITTEN">>(event => [wentOn(event)]),
   { when: { name: "by the button", holds: (_, { said }) => !said.request }, act: (_, { words }) => ({ do: [{ do: "obey", words, read: false }] }) },
@@ -267,8 +278,8 @@ const went: Act<"WENT_ON"> = (context, { said, words }) => {
 
 const noRequest: Move<State, Context, Of<"WENT_ON">, Effect> = { when: { name: "no part of a request", holds: (_, { said }) => !said.request } };
 
-const waits = (why: Rest["why"], ...before: Effect[]): Act<"TAKEN_UP"> => (context, { words, said: { turn } }) => ({
-  keep: changed(context, words.request!, () => ({ rest: { words, why, turn } })), do: [...before, { do: "wait_for_more", request: words.request! }],
+const waits = (why: Rest["why"], ...before: Effect[]): Act<"TAKEN_UP"> => (context, { words, said: { turn, ends } }) => ({
+  keep: changed(context, words.request!, () => ({ rest: { words, why, turn, unsure: why === "order" && !!orderIn(words)?.ends && ends === "maybe" } })), do: [...before, { do: "wait_for_more", request: words.request! }],
 });
 
 // About what is held, unless it is an answer that somebody has just asked for.
@@ -276,7 +287,7 @@ const isAboutHeld: When<"TAKEN_UP"> = {
   name: "about what is held",
   holds: (_, { words, said, asked }) => {
     const order = orderIn(words);
-    return !!order && !(order.loose && (!!said.repeats || asked));
+    return !!order && !(order.loose && (!!said.repeats || asked)) && !isForOther(order, said);
   },
 };
 const holds = (why: "repeated" | "choice" | undefined): Act<"TAKEN_UP"> => (_, { words, said: { turn } }) =>
@@ -304,9 +315,9 @@ const takenUp = (...to: State[]): Moves<"TAKEN_UP"> => {
   ];
 };
 
-function overdue({ words, why, turn }: Rest): Effect {
+function overdue({ words, why, turn, unsure }: Rest): Effect {
   if (why === "stop") return { do: "hold", words, why, turn };
-  if (why === "order") return { do: "obey_about_held", words };
+  if (why === "order") return { do: "obey_about_held", words, unsure: !!unsure };
   if (parseCommand(words.text)) return { do: "obey", words, read: false };
   return nothingDone(`“${words.text}” sounded unfinished, so nothing was done. Say all of it again.`);
 }

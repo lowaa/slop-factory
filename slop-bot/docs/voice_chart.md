@@ -195,7 +195,7 @@ stateDiagram-v2
   any --> idle: GO_TO
   idle --> idle: TURNED
   seeking --> idle: TURNED [more than a command was looked for], TURNED [otherwise], FOUND [the last search]
-  asking --> idle: TURNED, ANSWER [yes, send it], ANSWER [no], ANSWER [no to all], ANSWER [for the agent], ANSWER [a chat], YES [something to send], NO [the open question], AS_MESSAGE [the open question], PICK [the open question], SEND_HELD [asked about it], DISMISS_HELD [asked about it, and a tap], AWAY [the list it is about is gone], HANDS_FREE_OFF [asked over the list]
+  asking --> idle: TURNED, ANSWER [yes, send it], ANSWER [no], ANSWER [all of them], ANSWER [only that one], ANSWER [for the agent], ANSWER [a chat], YES [something held], NO [the open question], AS_MESSAGE [the open question], PICK [the open question], SEND_HELD [asked about it], DISMISS_HELD [asked about it, and a tap], AWAY [the list it is about is gone], HANDS_FREE_OFF [asked over the list]
   asking --> seeking: ANSWER [yes, look for it], YES [something to look for]
 ```
 
@@ -229,13 +229,14 @@ stateDiagram-v2
 | asking | ANSWER | yes, look for it | seeking | look, seek, answered |
 | asking | ANSWER | yes, send it | idle | look, send_held, answered |
 | asking | ANSWER | no | idle | look, answered, stopped_choosing, dismiss_held, hide_list |
-| asking | ANSWER | no to all | idle | look, dismiss_held, answered |
+| asking | ANSWER | all of them | idle | look, dismiss_held, answered |
+| asking | ANSWER | only that one | idle | look, dismiss_held, answered |
 | asking | ANSWER | for the agent | idle | look, send_words, answered, stopped_choosing, hide_list |
 | asking | ANSWER | a chat | idle | stopped_choosing, look, go, answered |
 | asking | ANSWER | another number |  | look, answered |
 | asking | ANSWER | otherwise |  |  |
 | asking | YES | something to look for | seeking | look, seek |
-| asking | YES | something to send | idle | look, send_held |
+| asking | YES | something held | idle | look, send_held, dismiss_held |
 | asking | YES | otherwise |  |  |
 | asking | NO | the open question | idle | look, stopped_choosing, dismiss_held, hide_list |
 | asking | NO | otherwise |  |  |
@@ -639,6 +640,7 @@ stateDiagram-v2
 | nothing_asked | WRITTEN | an answer |  | give_answer |
 | nothing_asked | WRITTEN | the page’s own voice |  | went_on |
 | nothing_asked | WRITTEN | not the user’s to act on |  | hold, went_on |
+| nothing_asked | WRITTEN | cancel, with only what is held to end |  | went_on |
 | nothing_asked | WRITTEN | no words, by an open microphone |  | went_on |
 | nothing_asked | WRITTEN | no words |  | notice, went_on |
 | nothing_asked | WRITTEN | cancel |  | cancel_spoken, went_on |
@@ -655,7 +657,7 @@ stateDiagram-v2
 | nothing_asked | GOES_ON |  | being_said | take_back |
 | nothing_asked | GONE_ELSEWHERE |  | nothing_asked | stop_waiting |
 | nothing_asked | WENT_ON | no part of a request |  |  |
-| nothing_asked | WENT_ON | otherwise |  | say_held, take_up |
+| nothing_asked | WENT_ON | otherwise |  | take_up, say_held |
 | nothing_asked | TAKEN_UP | maybe stop |  | stop_speaking, wait_for_more |
 | nothing_asked | TAKEN_UP | about what is held |  | wait_for_more |
 | nothing_asked | TAKEN_UP | brief |  | name_or_hold |
@@ -675,6 +677,7 @@ stateDiagram-v2
 | being_said | WRITTEN | an answer |  | give_answer |
 | being_said | WRITTEN | the page’s own voice |  | went_on |
 | being_said | WRITTEN | not the user’s to act on |  | hold, went_on |
+| being_said | WRITTEN | cancel, with only what is held to end |  | went_on |
 | being_said | WRITTEN | no words, by an open microphone |  | went_on |
 | being_said | WRITTEN | no words |  | notice, went_on |
 | being_said | WRITTEN | cancel |  | cancel_spoken, went_on |
@@ -699,7 +702,7 @@ stateDiagram-v2
 | being_said | ALOUD | otherwise | nothing_asked | tune |
 | being_said | WENT_ON | no part of a request |  |  |
 | being_said | WENT_ON | more is being said then | being_said | say_held, take_up |
-| being_said | WENT_ON | otherwise | said | say_held, take_up |
+| being_said | WENT_ON | otherwise | said | take_up, say_held |
 | being_said | TAKEN_UP | maybe stop |  | stop_speaking, wait_for_more |
 | being_said | TAKEN_UP | about what is held |  | wait_for_more |
 | being_said | TAKEN_UP | brief |  | name_or_hold |
@@ -719,6 +722,7 @@ stateDiagram-v2
 | may_go_on | WRITTEN | an answer |  | give_answer |
 | may_go_on | WRITTEN | the page’s own voice |  | went_on |
 | may_go_on | WRITTEN | not the user’s to act on |  | hold, went_on |
+| may_go_on | WRITTEN | cancel, with only what is held to end |  | went_on |
 | may_go_on | WRITTEN | no words, by an open microphone |  | went_on |
 | may_go_on | WRITTEN | no words |  | notice, went_on |
 | may_go_on | WRITTEN | cancel |  | cancel_spoken, went_on |
@@ -741,7 +745,7 @@ stateDiagram-v2
 | may_go_on | ALOUD | a question |  | tune |
 | may_go_on | ALOUD | otherwise | nothing_asked | tune |
 | may_go_on | WENT_ON | no part of a request |  |  |
-| may_go_on | WENT_ON | otherwise |  | say_held, take_up |
+| may_go_on | WENT_ON | otherwise |  | take_up, say_held |
 | may_go_on | TAKEN_UP | maybe stop |  | stop_speaking, wait_for_more |
 | may_go_on | TAKEN_UP | about what is held |  | wait_for_more |
 | may_go_on | TAKEN_UP | brief |  | name_or_hold |
@@ -762,6 +766,7 @@ stateDiagram-v2
 | said | WRITTEN | an answer |  | give_answer |
 | said | WRITTEN | the page’s own voice |  | went_on |
 | said | WRITTEN | not the user’s to act on |  | hold, went_on |
+| said | WRITTEN | cancel, with only what is held to end |  | went_on |
 | said | WRITTEN | no words, by an open microphone |  | went_on |
 | said | WRITTEN | no words |  | notice, went_on |
 | said | WRITTEN | cancel |  | cancel_spoken, went_on |
@@ -784,7 +789,7 @@ stateDiagram-v2
 | said | ALOUD | a question |  | tune |
 | said | ALOUD | otherwise | nothing_asked | tune |
 | said | WENT_ON | no part of a request |  |  |
-| said | WENT_ON | otherwise |  | say_held, take_up |
+| said | WENT_ON | otherwise |  | take_up, say_held |
 | said | TAKEN_UP | maybe stop, and it may go on then | may_go_on | stop_speaking, wait_for_more |
 | said | TAKEN_UP | maybe stop | said | stop_speaking, wait_for_more |
 | said | TAKEN_UP | about what is held, and it may go on then | may_go_on | wait_for_more |
@@ -858,6 +863,7 @@ stateDiagram-v2
 | not_told | ABOUT_HELD | dismiss |  | dismiss_held |
 | not_told | ABOUT_HELD | gone by now |  | tell |
 | not_told | ABOUT_HELD | a command is still open |  | notice |
+| not_told | ABOUT_HELD | dismiss, perhaps |  | ask |
 | not_told | ABOUT_HELD | otherwise |  | ask |
 | not_told | CLEAR_DUE |  |  | stop_clearing |
 | not_told | SHOW_HELD |  |  | stop_clearing, start_clearing |
@@ -876,6 +882,7 @@ stateDiagram-v2
 | due | ABOUT_HELD | dismiss |  | dismiss_held |
 | due | ABOUT_HELD | gone by now |  | tell |
 | due | ABOUT_HELD | a command is still open |  | notice |
+| due | ABOUT_HELD | dismiss, perhaps |  | ask |
 | due | ABOUT_HELD | otherwise |  | ask |
 | due | CLEAR_DUE |  |  | stop_clearing |
 | due | SHOW_HELD |  |  |  |
@@ -895,6 +902,7 @@ stateDiagram-v2
 | told | ABOUT_HELD | dismiss |  | dismiss_held |
 | told | ABOUT_HELD | gone by now |  | tell |
 | told | ABOUT_HELD | a command is still open |  | notice |
+| told | ABOUT_HELD | dismiss, perhaps |  | ask |
 | told | ABOUT_HELD | otherwise |  | ask |
 | told | CLEAR_DUE |  |  | stop_clearing |
 | told | SHOW_HELD |  |  |  |

@@ -10,6 +10,7 @@
 ## says “No”
 ## says “Stop”
 ## says “Cancel”
+## says “Never mind”
 
 - ends what is heard
 - question: none
@@ -41,6 +42,13 @@
 - ends what is heard
 - says: “I didn’t catch that. Is it right?”
 - notice: That sounded like “Dismiss all.”. Say “yes”, “no” or the right number.
+- speaking: yes
+
+## says “Delete that”
+
+- ends what is heard
+- says: “I didn’t catch that. Is it right?”
+- notice: That sounded like “Delete that.”. Say “yes”, “no” or the right number.
 - speaking: yes
 
 ## says “Send that”

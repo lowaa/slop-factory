@@ -995,16 +995,23 @@ there once Slop Voice has speech and turn detection.
 
   | Say | What happens |
   | --- | --- |
-  | "Dismiss that" | Clears the newest |
-  | "Dismiss all" | Clears all of them |
-  | "Send that" | Reads the newest back, and sends it once you say "yes" |
+  | "Dismiss that", "Dismiss", "Dismiss it", "Clear that", "Delete that", "Discard that" | Clears the newest |
+  | "Cancel", "Cancel that", "Never mind", "Forget it" | Clears the newest, if there is [nothing else to end](#what-cancel-ends) |
+  | "Dismiss all", "Dismiss everything", "Clear all", "Clear them", "Delete all of them", "Get rid of them all" | Clears all of them |
+  | "Send that", "Send", "Send it", "Yes, send that", "Send the message" | Reads the newest back, and sends it once you say "yes" |
 
   It has to be all that you say, and the page waits a second for more, so "Dismiss
   that idea and try again" goes to the agent. So do these words when nothing is
-  held. "Send it" works too, unless the agent has just asked you something. Each is
-  about what was held as you began to speak, not what came since. While the page
-  asks you something else, only "dismiss the held message" or "dismiss all held
-  messages" clears any.
+  held. If the agent has just asked you something, only "dismiss", "send that" and
+  "send the message" are about what is held: "Delete that", "Clear all" or "Send it"
+  answers the agent. Each is about what was held as you began to speak, not what came
+  since. While the page asks you something else, only "dismiss the held message" or
+  "dismiss all held messages" clears any. What was cleared is in **Not sent**.
+  "Dismiss all" is sometimes heard as "dismissal", or as something close to it such as
+  "dismissable", so those clear all of them too. "Dismissed" is heard for "dismiss" as
+  well as for "dismiss all", so if more than one is held, the page asks which you meant.
+  Slop Voice isn't told to expect these words: that made it no better at them
+  ([measured](../../slop-voice/accuracy/README.md#dismiss-all)).
 - **Left alone, it goes after two minutes.** The time stops while you have the list
   open, are asked about one, or can't see the page, and then starts again.
 - **Not sent**, at the top of the [voice settings](#voice-settings), has the last 20
@@ -1054,6 +1061,24 @@ there once Slop Voice has speech and turn detection.
   Cancelling a turn, and the other questions with no voice hint on the card,
   are answered on screen.
   The microphone is also off while the list of conversations is open.
+
+#### What "cancel" ends
+
+Hands-free, "cancel", "cancel that", "never mind" and "forget it" are for the first
+of these that there is as you begin to speak:
+
+1. **A question of the page's.** They mean no. While it is still read out, only
+   "cancel" does.
+2. **Something read aloud, the agent's work, or a question of the agent's.** "Cancel"
+   alone only silences the page, and never reaches the agent. The others go to the
+   agent. The same goes for what you have just said and the agent doesn't have yet, and
+   for a chat that the page is looking for.
+3. **What is held.** They clear the newest. If the agent's turn began or ended in the
+   two seconds before, you may have meant that, so the page asks "Clear it?" first.
+   "One message wasn't sent" is about what is held, so "cancel" said to that clears it.
+4. **Nothing.** "Cancel" does nothing, and the others go to the agent.
+
+"Stop" is only ever for the first two, and clears nothing.
 
 #### Going on after a pause
 

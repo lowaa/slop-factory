@@ -60,6 +60,7 @@ async function aboutCommand({ ask, text }: CommandQuestion, lookup: Lookup) {
       return ask.choices.length === 1 ? `${none} Did you mean ${clip(ask.choices[0].title)}?` : `${none} The closest are on screen.`;
     }
     case "held": return `You said: ${text.trim().replace(/[.!?]+$/, "")}. Send it?`;
+    case "clear": return ask.count > 1 ? `Clear all ${ask.count}?` : `You said: ${text.trim().replace(/[.!?]+$/, "")}. Clear it?`;
     case "none": return `There is no conversation for ${targetName(ask.target)} yet. Start one?`;
     default: return "";
   }
@@ -79,6 +80,12 @@ function howToChoose(open: Open) {
   return none ? "Say “cancel” to leave it." : "Which conversation? Say “the first one”, or its name.";
 }
 
+function againShortly(open: Open) {
+  if (!isCommand(open)) return "Is it right?";
+  if (open.ask.kind === "clear") return open.ask.count > 1 ? `Clear all ${open.ask.count}?` : "Clear it?";
+  return open.ask.kind === "held" ? "Send it?" : "Is it right?";
+}
+
 // said: what was heard. Over the list it is said back, as any chat there could
 // have been meant.
 export function askAgain(open: Open, said: string) {
@@ -86,8 +93,7 @@ export function askAgain(open: Open, said: string) {
     const heard = clip(said.replace(/[.!?]+$/, ""));
     return `${heard && !isLikeAnOrder(heard) ? `I heard “${heard}”.` : "I didn’t catch that."} Which chat? Say its name, or “the first one”.`;
   }
-  const again = isCommand(open) && open.ask.kind === "held" ? "Send it?" : "Is it right?";
-  return "I didn’t catch that. " + (isChoosing(open) ? howToChoose(open) : again);
+  return "I didn’t catch that. " + (isChoosing(open) ? howToChoose(open) : againShortly(open));
 }
 
 // How to answer by voice. Hands-free, the microphone listens for it once the
@@ -105,6 +111,7 @@ export function hint(open: Open): string {
   const { ask } = open;
   if (ask.kind === "which" && ask.choices.length > 1) return "Say its name, or “the first one”.";
   if (ask.kind === "near") return ask.choices.length ? "Say its name, “the first one” or “no”." : "Say “no” to leave it.";
+  if (ask.kind === "clear" && ask.count > 1) return "Say “yes”, “no” or “the last one”.";
   return "Say “yes” or “no”.";
 }
 

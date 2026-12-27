@@ -33,6 +33,14 @@
 - speaking: none
 - reading: none
 
+## says “Never mind”
+
+- sends to 7 (start): “Never mind.”
+- stops what is said
+- ends what is heard
+- speaking: none
+- reading: none
+
 ## says “Start talking”
 
 - sends to 7 (start): “Start talking.”
@@ -52,6 +60,14 @@
 ## says “Dismiss all”
 
 - sends to 7 (start): “Dismiss all.”
+- stops what is said
+- ends what is heard
+- speaking: none
+- reading: none
+
+## says “Delete that”
+
+- sends to 7 (start): “Delete that.”
 - stops what is said
 - ends what is heard
 - speaking: none

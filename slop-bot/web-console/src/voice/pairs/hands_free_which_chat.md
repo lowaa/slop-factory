@@ -9,6 +9,7 @@
 ## says “No”
 ## says “Stop”
 ## says “Cancel”
+## says “Never mind”
 ## taps no
 
 - command: none
@@ -33,6 +34,12 @@
 
 - says: “I didn’t catch that. Which conversation? Say “the first one”, or its name.”
 - notice: That sounded like “Dismiss all.”. Say its name, or “the first one”.
+- speaking: yes
+
+## says “Delete that”
+
+- says: “I didn’t catch that. Which conversation? Say “the first one”, or its name.”
+- notice: That sounded like “Delete that.”. Say its name, or “the first one”.
 - speaking: yes
 
 ## says “Send that”

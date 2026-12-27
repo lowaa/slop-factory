@@ -10,6 +10,7 @@
 ## says “No”
 ## says “Stop”
 ## says “Cancel”
+## says “Never mind”
 
 - ends what is heard
 - command: none
@@ -40,6 +41,13 @@
 - ends what is heard
 - says: “I didn’t catch that. Which conversation? Say “the first one”, or its name.”
 - notice: That sounded like “Dismiss all.”. Say its name, or “the first one”.
+- speaking: yes
+
+## says “Delete that”
+
+- ends what is heard
+- says: “I didn’t catch that. Which conversation? Say “the first one”, or its name.”
+- notice: That sounded like “Delete that.”. Say its name, or “the first one”.
 - speaking: yes
 
 ## says “Send that”

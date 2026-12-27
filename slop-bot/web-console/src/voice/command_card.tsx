@@ -13,6 +13,7 @@ function heading(ask: Ask) {
     case "near": return `No conversation is called “${ask.name}”`;
     case "none": return "Start a new conversation?";
     case "held": return "Send this?";
+    case "clear": return ask.count > 1 ? `Clear all ${ask.count}?` : "Clear this?";
     default: return "Couldn’t confirm that was made";
   }
 }
@@ -25,14 +26,15 @@ function explanation({ ask, text }: CommandQuestion) {
       return ask.more ? `These were used last of those that match “${ask.name}”. The list has the rest.` : `These match “${ask.name}”.`;
     case "near": return ask.choices.length ? "Did you mean one of these?" : undefined;
     case "held": return `“${text}”`;
+    case "clear": return ask.count > 1 ? "None of them was sent." : `“${text}”`;
     case "none": return `There is none for ${targetName(ask.target)} yet.`;
     default: return `“${ask.wanted.title}” may have been made. Trying again is safe: it can’t be made twice.`;
   }
 }
 
-const accepting: Partial<Record<Ask["kind"], string>> = { confirm: "Go ahead", none: "Start", unconfirmed: "Try again", held: "Send" };
+const accepting: Partial<Record<Ask["kind"], string>> = { confirm: "Go ahead", none: "Start", unconfirmed: "Try again", held: "Send", clear: "Clear" };
 
-const leaving: Partial<Record<Ask["kind"], string>> = { unconfirmed: "Leave it", held: "Don’t send" };
+const leaving: Partial<Record<Ask["kind"], string>> = { unconfirmed: "Leave it", held: "Don’t send", clear: "Keep" };
 
 function named(ask: Ask) {
   const target = ask.kind === "confirm" && (ask.command.do === "switch" ? ask.command.to : ask.command.do === "create" && ask.command.for);

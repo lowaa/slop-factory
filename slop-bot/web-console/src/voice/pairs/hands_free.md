@@ -17,6 +17,10 @@
 
 - notice: The agent wasn’t working on anything, so nothing was cancelled.
 
+## says “Never mind”
+
+- sends to 7 (start): “Never mind.”
+
 ## says “Start talking”
 
 - held: “Start talking.”
@@ -28,6 +32,10 @@
 ## says “Dismiss all”
 
 - sends to 7 (start): “Dismiss all.”
+
+## says “Delete that”
+
+- sends to 7 (start): “Delete that.”
 
 ## says “Send that”
 

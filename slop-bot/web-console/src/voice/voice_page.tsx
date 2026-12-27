@@ -16,6 +16,7 @@ import { deaf } from "./services";
 import { CheckLink } from "./setup_check/check_link";
 import type { CheckParts } from "./setup_check/setup_check";
 import { SetupCheckPage } from "./setup_check/setup_check_page";
+import { isAboutHeld } from "./command_question";
 import { canStartHandsFree, canTalk, closed, isAsking, isForVoice, openQuestion, type CancelDoubt, type Desk, type DeskState } from "./desk";
 import { CloudMark, VoiceConsent } from "./voice_consent";
 import { VoiceMessages, type ReadAloud } from "./voice_messages";
@@ -133,7 +134,7 @@ function Open({ desk, id, state }: { desk: Desk; id: string; state: DeskState })
 }
 
 // While one of them is asked about, its card is enough.
-const heldBeside = ({ held, command }: DeskState) => command?.ask.kind === "held" ? [] : held;
+const heldBeside = ({ held, command }: DeskState) => isAboutHeld(command) ? [] : held;
 
 function Asked({ desk, state }: { desk: Desk; state: DeskState }) {
   const { command, question } = state;

@@ -21,6 +21,11 @@
 - notice: The agent wasn’t working on anything, so nothing was cancelled.
 - transcribing: none
 
+## says “Never mind”
+
+- sends to 7 (start): “Never mind.”
+- transcribing: none
+
 ## says “Start talking”
 
 - held: “Start talking.”
@@ -34,6 +39,11 @@
 ## says “Dismiss all”
 
 - sends to 7 (start): “Dismiss all.”
+- transcribing: none
+
+## says “Delete that”
+
+- sends to 7 (start): “Delete that.”
 - transcribing: none
 
 ## says “Send that”

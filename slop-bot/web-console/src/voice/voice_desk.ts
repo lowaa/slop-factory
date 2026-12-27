@@ -11,7 +11,7 @@ import type { Standing } from "./chart/waiting_region";
 import { canStartHandsFree, canTalk, closed, type Desk, type DeskPage, type DeskParts, type DeskState, type Speaker, type Turn } from "./desk";
 import { isEcho, type Aloud } from "./echo";
 import { strayIn, type Stray } from "./held";
-import { orderIn } from "./held_orders";
+import { heldOrder, orderIn } from "./held_orders";
 import { Outbox, type ChatName, type Delivery, type Utterance } from "./outbox";
 import { Namer } from "./namer";
 import { impersonal, Personal } from "./personal";
@@ -92,6 +92,13 @@ const full = "Slop Voice is in use as much as it allows. This page keeps trying.
 
 function isScrap({ mode, usual }: Call, speechMs?: number, level?: number) {
   return mode === "hands_free" && speechMs !== undefined && level !== undefined && usual.isScrap(speechMs, level);
+}
+
+// mayAct reports whether an answer does what the end of a question may have said, as
+// in "Send it?" and "Clear it?".
+function mayAct(answer: string) {
+  const order = heldOrder(answer);
+  return parseAnswer(answer)?.is === "yes" || (!!order && !order.ends);
 }
 
 // VoiceDesk is a spoken conversation with one chat after another. It outlives
@@ -446,8 +453,14 @@ export class VoiceDesk implements Desk {
     const facing = { ...this.facing(), recent: performance.now() - this.turnChanged < NOTICED_WITHIN_MS };
     this.happens({
       type: "SPEECH_BEGAN", utterance, facing, page: this.aloud(), request: this.request ?? new SpokenRequest(facing.chat),
-      repeats: this.repeats.possible(messages, this.outbox.sending), ...this.beside(),
+      repeats: this.repeats.possible(messages, this.outbox.sending), owed: this.isOwed(messages), ...this.beside(),
     });
+  }
+
+  // isOwed is whether the user and the agent aren't done with each other: a prompt is
+  // on its way or has no answer yet, or the agent asked something.
+  private isOwed(messages: readonly VoiceMessage[]) {
+    return this.outbox.sending || this.isUnsent(this.request) || this.replies.awaits(this.request?.prompts ?? []) || this.repeats.isAsked(messages);
   }
 
   // The one that the user hasn't heard anything back on.
@@ -480,16 +493,17 @@ export class VoiceDesk implements Desk {
   // isOwnVoice reports whether an utterance is the page's own words, heard
   // through the microphone. A reply's may be the user's too, said over it, so
   // those are dropped only if they would have been held or obeyed. Of an answer
-  // only a yes matters, which the question may have ended with. Over a question
+  // only a yes matters, or an order such as "clear it", which the question may have ended with. Over a question
   // nothing is done with them, so any that may be the page's are.
   private isOwnVoice({ usual, sensitivity }: Call, { over, answers, page = [] }: Said, words: Utterance, level?: number) {
     if (!words.text) return false;
     if (over) return page.some(aloud => isEcho(words.text, aloud));
-    if (answers) return parseAnswer(words.text)?.is === "yes" && page.some(({ text }) => isEcho(words.text, { text }));
+    if (answers) return mayAct(words.text) && page.some(({ text }) => isEcho(words.text, { text }));
     const echoed = page.filter(aloud => isEcho(words.text, aloud));
     if (echoed.some(({ aside, filler }) => aside || filler)) return true;
     if (!echoed.length || spokenOrder(words.text)) return false;
-    return !!strayIn(words.doubts) || !!orderIn(words) || (level !== undefined && usual.isDistant(level, sensitivity));
+    const order = orderIn(words);
+    return !!strayIn(words.doubts) || (!!order && !order.ends) || (level !== undefined && usual.isDistant(level, sensitivity));
   }
 
   // nameOrHold is for a word too short to be sure of, as most chats' names are
@@ -814,7 +828,7 @@ export class VoiceDesk implements Desk {
       case "obey": return this.obey(effect.words, effect.read);
       case "hold": return this.happens({ type: "HOLD", words: effect.words, why: effect.why, turn: effect.turn, level: effect.level });
       case "name_or_hold": return void this.nameOrHold(effect.words, effect.turn);
-      case "obey_about_held": return this.happens({ type: "ABOUT_HELD", words: effect.words });
+      case "obey_about_held": return this.happens({ type: "ABOUT_HELD", words: effect.words, unsure: effect.unsure });
       case "cancel_spoken": return this.cancelSpoken(effect.said, effect.doubtful);
       case "read_more": return this.readAloud(effect.message, { moreDetail: true });
       case "give_answer": return this.happens({ type: "ANSWER", id: effect.id, text: effect.text, unclear: effect.doubts.some(({ reason }) => reason === "unclear") });

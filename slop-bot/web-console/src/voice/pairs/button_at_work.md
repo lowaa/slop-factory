@@ -22,6 +22,11 @@
 - ends what is heard
 - notice: The turn was cancelled.
 
+## says “Never mind”
+
+- sends to 7 (queue): “Never mind.”
+- ends what is heard
+
 ## says “Start talking”
 
 - sends to 7 (queue): “Start talking.”
@@ -35,6 +40,11 @@
 ## says “Dismiss all”
 
 - sends to 7 (queue): “Dismiss all.”
+- ends what is heard
+
+## says “Delete that”
+
+- sends to 7 (queue): “Delete that.”
 - ends what is heard
 
 ## says “Send that”

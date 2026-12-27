@@ -248,6 +248,33 @@ Kokoro's "Cancel" and each longer command but one were sent for all 12 voices,
 back, with the hint or without. "Dismiss that" was sent for all 12, and "Send that"
 for 11: the other was held back as brief, which the page heeds all the same.
 
+### "Dismiss all"
+
+On a phone it was often heard as "dismissal". On 28 December 2026, 12 of Kokoro's
+voices said it at 1.3 times their usual speed, and `whisper-large-v3-turbo` wrote it
+down on a processor, with the hint for short orders. This is the transcriber alone,
+not a test here:
+
+| what the microphone gets | "dismiss all" | "dismissal" | something else |
+| --- | --- | --- | --- |
+| a phone's: narrow, with some noise | 11 | 1 | |
+| the same, others talking | 10 | 2 | |
+| noise 6 dB below | 9 | 2 | "Dismiss, Ola" |
+| noise as loud | 5 | 2 | "Dismissable", "Dismissed", "It's my saw", "Give me soul", "This mess is old" |
+| the start cut off | 11 | 1 | |
+
+"Dismissed" was also heard for "dismiss", once of 2. "Dismiss that" was right for all 12
+on the phone, and for 4 with noise as loud. None of its other eight was "dismiss all"
+or "dismissal", but one was "Dismissed now". "This missile" was heard as "dismissal" both times.
+"This is all", "Is that all", "Miss that", "The small one" and "Discuss all" were
+heard as they were said.
+
+Adding "Send that. Dismiss that. Dismiss all." to the hint did no good. Of 19 "dismiss
+all", 9 were right and 8 were "Dismis all". The other 2 were what somebody in the
+background said, which never happened without it. "Dismissal", when that was said,
+became "dismiss all" for 2 of 4. So the hint stays as it is, and the Voice page
+takes "dismissal" for "dismiss all".
+
 ### Scraps that nobody needs to see
 
 How much speech there was in what was heard, on 27 December 2026. The scraps are

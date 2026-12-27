@@ -10,6 +10,7 @@
 ## says “No”
 ## says “Stop”
 ## says “Cancel”
+## says “Never mind”
 
 - hands-free: on
 - question: none
@@ -39,6 +40,13 @@
 - says: “I didn’t catch that. Is it right?”
 - hands-free: on
 - notice: That sounded like “Dismiss all.”. Say “yes”, “no” or the right number.
+- speaking: yes
+
+## says “Delete that”
+
+- says: “I didn’t catch that. Is it right?”
+- hands-free: on
+- notice: That sounded like “Delete that.”. Say “yes”, “no” or the right number.
 - speaking: yes
 
 ## says “Send that”

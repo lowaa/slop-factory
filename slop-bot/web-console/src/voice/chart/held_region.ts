@@ -1,3 +1,4 @@
+import { isAboutHeld } from "../command_question";
 import { openQuestion } from "../desk";
 import { isNews, isNobodys, type HeldWords } from "../held";
 import { heldOrder } from "../held_orders";
@@ -93,16 +94,29 @@ const hold = (tells: boolean): Moves<"HOLD"> => [
   },
 ];
 
+const upTo = ({ held }: Context, key: number) => held.filter(words => words.key <= key);
+const dismisses = ({ words }: Of<"ABOUT_HELD">) => heldOrder(words.text)?.do === "dismiss";
+const isAll = ({ words }: Of<"ABOUT_HELD">) => heldOrder(words.text)?.all === true;
+// isWhich is for words that may mean the newest or all of them, where that differs.
+const isWhich = (context: Context, { words }: Of<"ABOUT_HELD">) => heldOrder(words.text)?.all === "perhaps" && upTo(context, words.held!).length > 1;
+
 // About what the user knew of as they began to speak, and nothing that came since.
 const aboutHeld: Moves<"ABOUT_HELD"> = [
   {
-    when: { name: "dismiss", holds: (_, { words }) => heldOrder(words.text)?.do === "dismiss" },
-    act: (_, { words }) => ({ do: [{ do: "dismiss_held", key: words.held!, all: !!heldOrder(words.text)!.all }] }),
+    when: { name: "dismiss", holds: (context, event) => dismisses(event) && !event.unsure && !isWhich(context, event) },
+    act: (_, event) => ({ do: [{ do: "dismiss_held", key: event.words.held!, all: isAll(event) }] }),
   },
   { when: { name: "gone by now", holds: ({ held }, { words }) => !held.some(({ key }) => key === words.held) }, act: () => ({ do: [alreadyGone] }) },
   {
     when: { name: "a command is still open", holds: (_context, _event, at) => at.command !== "idle" },
     act: () => ({ do: [{ do: "notice", text: "Something else is still open. Say it again after that." }] }),
+  },
+  {
+    when: { name: "dismiss, perhaps", holds: (_, event) => dismisses(event) },
+    act: (context, event) => {
+      const key = event.words.held!;
+      return { do: [{ do: "ask", said: find(context, key)!, ask: { kind: "clear", held: key, count: isWhich(context, event) || isAll(event) ? upTo(context, key).length : 1 } }] };
+    },
   },
   { act: (context, { words }) => ({ do: [{ do: "ask", said: find(context, words.held!)!, ask: { kind: "held", held: words.held! } }] }) },
 ];
@@ -160,7 +174,7 @@ const clear: Moves<"CLEAR_DUE"> = [{ act: (context, event) => putAway(context, c
 // All of it stays where it is for as long as the user is looking at it, or can't.
 // After that they have the whole time again.
 function rest({ held, away, command, resting: before }: Context, listing: boolean, hidden: boolean): Did {
-  const resting = listing || away || hidden || command?.ask.kind === "held";
+  const resting = listing || away || hidden || isAboutHeld(command);
   return { keep: { listing, resting }, do: resting === before ? [] : held.map(({ key }) => ({ do: resting ? "stop_clearing" : "start_clearing", key })) };
 }
 
@@ -192,7 +206,7 @@ export const held: DeskRegion<State, Kind> = {
       STIR: [{ to: "not_told", act: () => ({ do: [stopNews] }) }],
       NEWS_DUE: [{
         to: "told",
-        act: ({ news }) => ({ keep: { news: [] }, do: [{ do: "say_anew", words: { text: newsOf(news.length), source: "announcement", aside: true } }] }),
+        act: ({ news }) => ({ keep: { news: [] }, do: [{ do: "say_anew", words: { text: newsOf(news.length), source: "announcement", aside: true, news: true } }] }),
       }],
     },
     told: {
@@ -221,6 +235,6 @@ export function isCalm({ at, context }: DeskSnapshot, { busy, quiet }: Around) {
 export function dismissalIn(context: Context, { id, text }: { id: string; text: string }): Effect | undefined {
   const key = newestHeld(context);
   const order = heldOrder(text);
-  if (key === undefined || !order?.plain || order.do !== "dismiss" || context.command?.ask.kind === "held" || askedId(context) !== id) return undefined;
-  return { do: "dismiss_held", key, all: !!order.all };
+  if (key === undefined || !order?.plain || order.do !== "dismiss" || isAboutHeld(context.command) || askedId(context) !== id) return undefined;
+  return { do: "dismiss_held", key, all: order.all === true };
 }

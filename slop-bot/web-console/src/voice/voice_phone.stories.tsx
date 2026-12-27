@@ -200,6 +200,25 @@ export const DismissAll = story(async context => {
   await roomy(canvas);
 });
 
+// "Cancel" may have been for the turn that had just ended.
+const clearing: Play = async ({ canvas }) => {
+  await handsFree(canvas);
+  await bench.utters("Then.", [{ words: "Then.", reason: "brief" }]);
+  bench.chat.update({ working: true, turn: "10" });
+  bench.chat.update({ working: false, turn: undefined });
+  await bench.utters("Cancel.");
+  await canvas.findByRole("heading", { name: "Clear this?" }, { timeout: 3000 });
+  await fits(canvas);
+};
+export const AskedToClear = story(async context => {
+  await clearing(context);
+  context.canvas.getByRole("button", { name: "Clear" }).click();
+  await waitFor(() => expect(bench.state.held).toEqual([]));
+  await expect(bench.state.unsent.map(({ text }) => text)).toEqual(["Then."]);
+});
+export const ClearOpen = story(clearing);
+export const DarkClearOpen = inDark(clearing);
+
 const notSent: Play = async context => {
   await fourHeld(context);
   const { canvas } = context;

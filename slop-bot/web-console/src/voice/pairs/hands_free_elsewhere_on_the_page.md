@@ -5,9 +5,11 @@
 ## says “Stop”
 ## says “Cancel”
 ## says “Cancel the turn”
+## says “Never mind”
 ## says “Start talking”
 ## says “Dismiss that”
 ## says “Dismiss all”
+## says “Delete that”
 ## says “Send that”
 ## says “Send it”
 ## says “The second one”
