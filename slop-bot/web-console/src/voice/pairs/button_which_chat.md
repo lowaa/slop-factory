@@ -69,9 +69,13 @@
 
 ## says “Switch to the planning chat”
 
+- goes to 8
 - ends what is heard
-- says: “I didn’t catch that. Which conversation? Say “the first one”, or its name.”
-- notice: That sounded like “Switch to the planning chat.”. Say its name, or “the first one”.
+- says: “Now in Slop Voice planning.”
+- chat: 8
+- connection to it: connecting
+- command: none
+- page says: Now in Slop Voice planning.
 - speaking: yes
 
 ## says “Switch to”

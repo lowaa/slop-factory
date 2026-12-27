@@ -511,6 +511,24 @@
   background: var(--color-bg-raised);
 }
 
+// A list that is chosen from aloud scrolls above the microphone, which stays in
+// view.
+.chat:has(> .voice-controls) {
+  > .voice-chats {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  > .voice-controls {
+    flex-shrink: 0;
+  }
+
+  .voice-question {
+    margin-bottom: var(--space-4);
+  }
+}
+
 .voice-chats {
   width: min(100%, 38rem);
   margin-inline: auto;

@@ -240,6 +240,14 @@ function choiceIn(text: string, said: string): Answer | undefined {
   return match ? { is: "choice", at: ordinals[match[1]] } : undefined;
 }
 
+// nameSaid is what is left of an answer to "which chat?" without what people put
+// round a name, as in "switch to the Mars chat, please".
+export function nameSaid(text: string) {
+  const command = parseCommand(text);
+  if (command?.do === "switch") return command.to.kind === "ticket" ? command.to.id : command.to.name;
+  return plain(text).replace(insisting, "").replace(politeStart, "").replace(politeEnd, "");
+}
+
 // choiceAmong reads "the second voice chat" once it was asked which of the
 // voice chats is meant.
 export function choiceAmong(text: string, name: string) {

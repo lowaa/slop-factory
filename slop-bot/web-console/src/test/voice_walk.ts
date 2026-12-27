@@ -1,6 +1,7 @@
 import { vi } from "vitest";
 import { StreamError, type Doubt } from "@slop-factory/voice";
 import type { TestStream } from "@slop-factory/voice/testing";
+import { isOfList } from "../voice/command_question";
 import { openQuestion, type DeskState } from "../voice/desk";
 import { VoiceChatError, type ChatState, type Prompt, type VoiceMessage } from "../voice/voice_chat";
 import { idle, VoiceBench } from "./voice";
@@ -273,7 +274,7 @@ export class VoiceWalk {
     const { state } = this.bench;
     const { hands, talk, chat, voice, readiness, doubtfulCancel } = state;
     const open = openQuestion(state);
-    if (!hands || !chat || voice !== "open" || hands.muted || this.away || readiness?.status !== "ready") return;
+    if (!hands || !chat || voice !== "open" || hands.muted || this.isDeaf || readiness?.status !== "ready") return;
     if (doubtfulCancel || (open && !open.aloud) || this.current?.aloud.size) return;
     if (talk === "off" || talk === "paused") throw wrong(`the microphone is ${talk}, and nothing ends that`);
   }
@@ -403,11 +404,17 @@ export class VoiceWalk {
     }
   }
 
+  // The page shows something else, and asks nothing there.
+  private get isDeaf() {
+    return this.away && !isOfList(this.bench.state.command);
+  }
+
   // options are all that can happen now.
   private options(): Option[] {
     const all = this.elsewhere();
-    if (!this.away) all.push(...this.typing(), ...this.talking(), ...this.asking(), ...this.held(), ...this.writing());
-    if (!this.away && this.current?.ready && this.bench.state.voice === "open") all.push(...this.heard(this.current));
+    if (!this.away) all.push(...this.typing(), ...this.held(), ...this.writing());
+    if (!this.isDeaf) all.push(...this.talking(), ...this.asking());
+    if (!this.isDeaf && this.current?.ready && this.bench.state.voice === "open") all.push(...this.heard(this.current));
     return all;
   }
 
@@ -596,10 +603,7 @@ export class VoiceWalk {
     if (bench.state.hands && bench.state.talk !== "off") bench.isHeard();
     await this.slopVoice();
     const { shown } = bench;
-    if (shown.slice(this.listed).includes("list")) {
-      this.away = true;
-      bench.desk.setAway(true);
-    }
+    if (shown.length > this.listed) this.away = shown.at(-1) === "list";
     this.listed = shown.length;
     const { state } = bench;
     this.settle(state.notice);

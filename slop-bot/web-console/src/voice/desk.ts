@@ -104,6 +104,8 @@ export interface DeskPage {
   // Shows a chat, as if the user had chosen it.
   go: (chat: string) => void;
   showList: (chat: string) => void;
+  // Shows the chat again, in place of the list.
+  hideList: (chat: string) => void;
 }
 
 // Desk is all that the page and the tests may use of the conversation: what
@@ -120,8 +122,10 @@ export interface Desk {
   // enter is for as long as the page is shown.
   enter(page: DeskPage): void;
   leave(): void;
-  // setAway is for as long as the page shows no sign of the microphone.
-  setAway(away: boolean): void;
+  // setAway is for as long as the page shows something else than the chat, and no
+  // sign of the microphone but for a question over the list. list: it is the list of
+  // chats.
+  setAway(away: boolean, list?: boolean): void;
   // unlock lets the page speak: a browser allows it only from a tap's handler,
   // so nothing may be awaited before it. It is for a tap that the desk isn't told
   // of, such as a link to a chat, and for typing. The others do it themselves.

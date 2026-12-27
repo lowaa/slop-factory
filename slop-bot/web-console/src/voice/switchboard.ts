@@ -1,7 +1,8 @@
 import { newRequestId } from "../request_id";
-import { named, type Ask, type Subject } from "./command_question";
+import { named, near, which, type Ask, type Subject } from "./command_question";
 import type { ChatName, Utterance } from "./outbox";
 import { find, isCalled, isLetter, isSaidIn, parseAnswer, soundsCalled, type Command, type Target } from "./phrases";
+import { isSayable } from "./questions";
 import { VoiceChatError, type ChatState, type NewChat, type VoiceChat } from "./voice_chat";
 import { chatName, clip, madeAt, newChat, newName, scopeName, targetName, type TicketTitle } from "./wording";
 
@@ -26,6 +27,7 @@ export interface SwitchboardPorts {
   job: () => number | undefined;
   // Whether nothing is looked for, nor asked about.
   isFree: () => boolean;
+  isHandsFree: () => boolean;
   found: (job: number, problem?: string) => void;
   ask: (said: Utterance, ask: Ask) => void;
   go: (chat: string, made: boolean) => void;
@@ -37,8 +39,7 @@ export interface SwitchboardPorts {
   changed: () => void;
 }
 
-// How many are read out, and how many recent chats a name is looked for in.
-const mostChoices = 3;
+// How many recent chats a name is looked for in.
 const searched = 200;
 const page = 100;
 
@@ -168,11 +169,11 @@ export class Switchboard {
     const { ports } = this;
     switch (command.do) {
       case "switch": return command.loose ? this.called(command.to.kind === "name" ? command.to.name : "", said, command.loose) : this.look(command.to, said);
-      case "other": return this.another(command.name, said);
+      case "other": return this.another(command, said);
       case "create": return this.make(command, said);
       case "rename":
       case "unname": return this.nameHere(command, said);
-      case "list": return ports.showList();
+      case "list": return ports.isHandsFree() ? this.another(command, said) : ports.showList();
       case "back": {
         const before = ports.before();
         if (before) this.ports.go(before.id, false);
@@ -272,11 +273,13 @@ export class Switchboard {
     // Nobody asks an agent to switch to a letter.
     else if (loose === "exact" || (loose && !matches.length && !isLetter(name))) this.ports.send(said);
     else if (loose && matches.length && !choices.length) this.ports.tell(`You’re already in ${chatName(matches[0])}.`);
-    else this.ports.ask(said, { kind: "near", name: isLetter(name) ? name.toUpperCase() : name, choices: choices.slice(0, mostChoices), more: false });
+    else this.ports.ask(said, near(isLetter(name) ? name.toUpperCase() : name, choices));
   }
 
   // another asks which of the others is meant, unless one is really called that.
-  private async another(name: string | undefined, said: Utterance) {
+  // Hands-free it does so over the list. By the button nobody could answer there.
+  private async another(command: Extract<Command, { do: "other" | "list" }>, said: Utterance) {
+    const name = command.do === "other" ? command.name : undefined;
     const others = this.others(await this.whileHere(this.recent()));
     const called = name ? others.filter(chat => isCalled(name, chat)) : [];
     if (name && called.length) {
@@ -285,8 +288,13 @@ export class Switchboard {
       return;
     }
     const choices = latestNew(others);
-    if (choices.length) this.ports.ask(said, which(undefined, choices));
-    else this.ports.tell("There is no other conversation to go to.");
+    if (!choices.length) this.ports.tell("There is no other conversation to go to.");
+    else if (this.ports.isHandsFree()) {
+      // In this order, as the microphone is off over a list that asks nothing.
+      this.ports.ask(said, ofList(choices));
+      this.ports.showList();
+    } else if (command.do === "list") this.ports.showList(); // it has ended since
+    else this.ports.ask(said, which(undefined, choices));
   }
 
   // alikes only sound as if they were called that. The one that is open may have
@@ -361,8 +369,12 @@ export class Switchboard {
   }
 }
 
-const which = (name: string | undefined, chats: ChatState[], more = false): Ask =>
-  ({ kind: "which", name, choices: chats.slice(0, mostChoices), more: more || chats.length > mostChoices });
+// ofList offers the last used of those whose names can be read out, and takes any.
+function ofList(chats: ChatState[]): Ask {
+  const sayable = chats.filter(isSayable);
+  const offered = sayable.length ? sayable : chats;
+  return { ...which(undefined, offered, offered.length < chats.length), within: chats };
+}
 
 const isNew = ({ unnamed: is, title }: ChatState) => is && title === newChat;
 

@@ -2,7 +2,7 @@ import type { Mode } from "@slop-factory/voice";
 import { describe, expect, it } from "vitest";
 import { describeChart } from "../../test/chart_drawing";
 import { explore, pathTo, stuck, type Step } from "../../test/explore";
-import type { Ask } from "../command_question";
+import { isOfList, type Ask } from "../command_question";
 import type { Question, Utterance } from "../outbox";
 import { parseAnswer } from "../phrases";
 import { SpokenRequest, type Words } from "../spoken_request";
@@ -59,6 +59,7 @@ const sending: Question = { key: 1, why: "doubts", chat, text: "Merge ticket 47"
 const questions = [undefined, sending, { ...sending, aloud: false }];
 const asks: Ask[] = [
   { kind: "confirm", command: toTicket, doubts }, { kind: "which", name: "chat", choices, more: false }, { kind: "none", target: toTicket.to },
+  { kind: "which", choices, more: false, within: choices },
   { kind: "held", held: 3 }, { kind: "unconfirmed", wanted: { requestId: "r", title: "New chat", scope: { kind: "global", target: "" } } },
 ];
 const answers = [["yes", false], ["yes", true], ["no", false], ["48", false], ["the first one", false], ["send it as a message", false], ["dismiss all", false], ["banana", false]] as const;
@@ -119,7 +120,7 @@ const variants: { [T in Kind]: (context: Context, world: World) => Extract<Event
   MICROPHONE_OFF: () => [{ type: "MICROPHONE_OFF" }],
   END_HANDS_FREE: () => [{ type: "END_HANDS_FREE", why: "user" }, { type: "END_HANDS_FREE", why: "hidden" }, { type: "END_HANDS_FREE", why: "left" }],
   MUTE: () => [true, false].map(muted => ({ type: "MUTE", muted })),
-  AWAY: () => [true, false].map(gone => ({ type: "AWAY", away: gone })),
+  AWAY: () => [[true, true], [true, false], [false, false]].map(([gone, list]) => ({ type: "AWAY", away: gone, list })),
   SPEECH_BEGAN: ({ asked }) => [false, true].map(uninterrupted =>
     ({ type: "SPEECH_BEGAN", utterance: 1, facing: { chat }, request: asked?.request ?? request, repeats: false, page: [], uninterrupted })),
   SPEECH_ENDED: () => [1, 2].map(utterance => ({ type: "SPEECH_ENDED", utterance })),
@@ -399,7 +400,7 @@ const exploreAll = (types: Kind[], but: (event: Event, world: World) => boolean 
     const { sent, nth, untold } = context;
     return {
       at, visit: visit && (types.includes("ASKING") || visit), following, recovered, rest, due: asked === attempt, late: asked !== undefined && asked !== attempt,
-      command: command && [command.ask.kind, command.aloud], question,
+      command: command && [command.ask.kind, command.aloud, isOfList(command)], question,
       put: known(context, put), unclear: known(context, unclear), wording: wording?.id === put && wording?.visit === attempt, worded: !!wording && wording.id === put && wording.visit !== attempt, aloud: aloud?.id === reading?.id,
       doubtful: !!context.doubtfulCancel, reading: [known(context, reading?.id), at.question === "being_read" && reading?.left],
       speech: spoken(context, player), asks: [...context.playing.map(one => one.words), ...context.unsaid].map(one => known(context, one.question)), asking: context.asked?.asking, requests: types.includes("WENT_ON") && requested(context),
@@ -428,11 +429,11 @@ const ofRequests: Kind[] = ["TALKED_OVER", "WRITTEN", "GOES_ON", "UNSENT", "WENT
 const ofHeld: Kind[] = ["HOLD", "ABOUT_HELD", "SEND_HELD", "DISMISS_HELD", "CLEAR_DUE", "SHOW_HELD", "REST_HELD", "ASKED_ELSE", "CALM", "STIR", "NEWS_DUE"];
 const ofBoth: Kind[] = ["ASK", "HUSH", "ANSWER"];
 const reach = exploreAll(kinds.filter(kind => ![...ofCommands, ...ofQuestions, ...ofTurns, ...ofSpeech, ...ofMicrophone, ...ofRequests, ...ofWaiting, ...ofHeld, ...ofBoth].includes(kind)));
-const commands = exploreAll([...ofCommands, ...ofBoth, "SELECT", "CHAT_OPENED"]);
+const commands = exploreAll([...ofCommands, ...ofBoth, "SELECT", "CHAT_OPENED"], event => event.type === "ASK" && isOfList(event));
 // What a command takes the place of is told of here or in the next chat.
 const givingUp = exploreAll(["RUN", "GO_TO", "FOUND", "ASK", "SELECT", "CHAT_OPENED", "ASKING"], event => (event.type === "ASKING" && !!event.question) || (event.type === "SELECT" && event.chat === undefined) ||
-  (event.type === "SELECT" && event.made) || (event.type === "ASK" && event.ask.kind !== "which" && event.ask.kind !== "held") || ("attempt" in event && event.attempt === 0));
-const asking = exploreAll([...ofQuestions, ...ofBoth, "NO", "SELECT", "LEAVE", "CHAT_OPENED"], event => event.type === "ASK" && event.ask.kind !== "which");
+  (event.type === "SELECT" && event.made) || (event.type === "ASK" && event.ask.kind !== "which" && event.ask.kind !== "held") || (event.type === "ASK" && isOfList(event)) || ("attempt" in event && event.attempt === 0));
+const asking = exploreAll([...ofQuestions, ...ofBoth, "NO", "SELECT", "LEAVE", "CHAT_OPENED"], event => event.type === "ASK" && (event.ask.kind !== "which" || isOfList(event)));
 const turns = exploreAll([...ofTurns, "SELECT", "LEAVE", "CHAT_OPENED"]);
 const speech = exploreAll([...ofSpeech, "PRESS", "RELEASE", "LINK_OPENED", "LINK_LOST"], event =>
   (event.type === "LINK_OPENED" && event.reason === "recovery") || (event.type === "LINK_LOST" && event.failed));
@@ -482,7 +483,10 @@ const looking = exploreAll(["HOLD", "ABOUT_HELD", "SEND_HELD", "DISMISS_HELD", "
   !isPlain(event) || !isOpen(event) || (event.type === "HOLD" && event.why !== "distant" && event.why !== "stop"));
 const answering = exploreAll(["HOLD", "WRITTEN", "GOES_ON", "WENT_ON", "ASKING", "SELECT"], (event, world) => !isPlain(event) || !isOpen(event) || (event.type === "WRITTEN" && event.words !== clearsHeld) ||
   (event.type === "HOLD" && event.why !== "distant") || (event.type === "GOES_ON" && !!world.writing.length) || (event.type === "ASKING" && event.anew));
-const all = [reach, commands, givingUp, asking, turns, together, speech, listening, requests, writing, resuming, reading, besides, speaking, pressing, keeping, looking, answering];
+// What is asked over the list depends on the list, and on the microphone.
+const choosing = exploreAll(["ASK", "NO", "AWAY", "ANSWER", "HANDS_FREE_ON", "END_HANDS_FREE", "LINK_OPENED", "LINK_LOST", "SELECT", "CHAT_OPENED"], (event, world) =>
+  !isPlain(event) || !isOpen(event) || (event.type === "ASK" && (world.call !== "hands_free" || !(isOfList(event) || event.ask.kind === "none"))));
+const all = [reach, commands, givingUp, asking, choosing, turns, together, speech, listening, requests, writing, resuming, reading, besides, speaking, pressing, keeping, looking, answering];
 
 const isJoined = ({ at }: DeskSnapshot) => ["joining", "live", "shaky", "cut_off", "gone"].includes(at.chat);
 const story = (place: Stepped["from"]) => pathTo(place).map(event => JSON.stringify(event));
@@ -524,6 +528,20 @@ describe("in every state that can be reached", () => {
 
   it("has a call as long as the link is up or coming up, and never two", () => {
     always(({ at }, { call }) => (call !== "none") === (at.link === "dialling" || at.link === "connected"), reach);
+  });
+
+  it("asks over the list only while the list is there and the user can answer", () => {
+    always(({ at, context: { command } }) => !isOfList(command) || isHandsFree(at), choosing);
+    const gone = choosing.steps.filter(({ event }) => event.type === "AWAY" && !event.list);
+    expect(gone.some(({ from }) => isOfList(from.snapshot.context.command))).toBe(true);
+    expect(gone.filter(({ after }) => isOfList(after.context.command))).toEqual([]);
+  });
+
+  it("puts the list away when the user is done with it, and not for any other question", () => {
+    whenever(effect => effect.do === "hide_list", ({ from: { snapshot: { context } }, event }) => isOfList(context.command) && (event.type === "NO" || event.type === "ANSWER"), choosing.steps);
+    const refused = choosing.steps.filter(({ event, from: { snapshot: { context } } }) => event.type === "NO" && event.key === context.command?.key && isOfList(context.command));
+    expect(refused.length).toBeGreaterThan(0);
+    expect(refused.filter(({ effects }) => !effects.some(({ do: does }) => does === "hide_list"))).toEqual([]);
   });
 
   it("follows the chat that is open, and none that was left", () => {

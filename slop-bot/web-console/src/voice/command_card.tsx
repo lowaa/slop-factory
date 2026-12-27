@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import Button from "@slop-factory/ui/button";
 import type { Desk } from "./desk";
 import { howToAnswer } from "./questions";
-import type { Ask, CommandQuestion } from "./command_question";
+import { isOfList, type Ask, type CommandQuestion } from "./command_question";
 import { Doubts, TicketsNamed } from "./voice_question";
 import { describe, scopeName, targetName } from "./wording";
 
@@ -21,7 +21,7 @@ function explanation({ ask, text }: CommandQuestion) {
   switch (ask.kind) {
     case "confirm": return describe(ask.command) + ".";
     case "which":
-      if (!ask.name) return ask.more ? "These were used last. The list has the rest." : undefined;
+      if (!ask.name) return ask.more ? `These were used last. The list has the rest${ask.within ? ", and you can name any of them" : ""}.` : undefined;
       return ask.more ? `These were used last of those that match “${ask.name}”. The list has the rest.` : `These match “${ask.name}”.`;
     case "near": return ask.choices.length ? "Did you mean one of these?" : undefined;
     case "held": return `“${text}”`;
@@ -66,7 +66,7 @@ export function CommandCard({ question, desk, handsFree = false }: {
       {aloud && <p className="voice-hint">{howToAnswer(question, handsFree)}</p>}
       <div className="voice-actions">
         <Button onClick={() => desk.dropCommand(key)}>{leaving[ask.kind] ?? "Cancel"}</Button>
-        {text && !leaving[ask.kind] && <Button onClick={() => desk.sendCommandAsMessage(key)}>Send as a message</Button>}
+        {text && !leaving[ask.kind] && !isOfList(question) && <Button onClick={() => desk.sendCommandAsMessage(key)}>Send as a message</Button>}
         {accept && <Button variant="primary" onClick={() => desk.acceptCommand(key)}>{accept}</Button>}
       </div>
     </section>
