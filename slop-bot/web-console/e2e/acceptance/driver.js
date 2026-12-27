@@ -43,6 +43,8 @@
 
   // What the page plays, which is heard a little later than this sees it.
   const taps = new Map();
+  // Told of each output as the page first plays through it.
+  let onOutput = () => {};
   // oxlint-disable-next-line typescript/unbound-method -- applied to the node it is called on
   AudioNode.prototype.connect = new Proxy(AudioNode.prototype.connect, {
     apply(connect, node, args) {
@@ -52,6 +54,7 @@
           tap = args[0].context.createAnalyser();
           tap.fftSize = 512;
           taps.set(args[0].context, tap);
+          onOutput(tap);
         }
         Reflect.apply(connect, node, [tap]);
       }
@@ -119,8 +122,8 @@
       tones: () => Number.isFinite(tone.at) ? 1 : 0,
       // The microphone hears all that the page plays, as loud as it is.
       hearItself() {
-        for (const [output, tap] of taps) {
-          const wire = output.createMediaStreamDestination();
+        onOutput = tap => {
+          const wire = tap.context.createMediaStreamDestination();
           tap.connect(wire);
           const back = context.createMediaStreamSource(wire.stream);
           const level = context.createAnalyser();
@@ -130,7 +133,8 @@
             level.getFloatTimeDomainData(samples);
             loudest = Math.max(loudest, ...samples);
           }, 20);
-        }
+        };
+        for (const tap of taps.values()) onOutput(tap);
       },
       loudest: () => loudest,
       async talk(name) {
