@@ -90,7 +90,8 @@ says they do. `e2e/voice_hands_free.e2e.ts` talks to it hands-free, with a
 microphone that the test holds and an ear on what the page plays.
 `e2e/voice_switching.e2e.ts` changes and makes conversations there, by voice
 and by touch. `e2e/voice_naming.e2e.ts` has new ones named after what is asked
-in them. `e2e/voice_recovery.e2e.ts` takes Slop Voice, the daemon and the
+in them. `e2e/voice_check.e2e.ts` goes through **Check my setup** at a person's
+pace. `e2e/voice_recovery.e2e.ts` takes Slop Voice, the daemon and the
 network away from it, and gives them back.
 
 ## Integration

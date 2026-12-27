@@ -18,11 +18,11 @@ export interface VoiceExampleProps {
 // The Voice page on a bench of its own, which it gives to a story's play
 // function as it is shown.
 export function VoiceExample({ dark, connection, path = "/?view=voice&chat=7", set, storage, made }: VoiceExampleProps & { made: SetBench }) {
-  const [desk] = useState(() => {
-    const bench = new VoiceBench(storage);
-    set?.(bench);
-    made(bench);
-    return bench.desk;
+  const [bench] = useState(() => {
+    const one = new VoiceBench(storage);
+    set?.(one);
+    made(one);
+    return one;
   });
-  return <Example dark={dark} path={path} initial={{ state: "connected", snapshot, ...connection }} voice={desk} />;
+  return <Example dark={dark} path={path} initial={{ state: "connected", snapshot, ...connection }} voice={bench.desk} voiceCheck={bench.parts} />;
 }

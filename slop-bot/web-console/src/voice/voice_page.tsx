@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useRouter } from "@slop-factory/router";
-import { microphoneHelp, type Readiness } from "@slop-factory/voice";
 import Button from "@slop-factory/ui/button";
 import HoldButton from "@slop-factory/ui/hold_button";
 import { AudioLines, ChevronDown, MessagesSquare, Mic, MicOff, Settings2 } from "lucide-react";
@@ -12,7 +11,11 @@ import { Announcement, Renamable } from "./rename";
 import { CommandCard } from "./command_card";
 import { HandsFreeBar, Level, StopSpeaking } from "./hands_free_bar";
 import { HeldBack } from "./held_words";
+import { blockage } from "./blockage";
 import { deaf } from "./services";
+import { CheckLink } from "./setup_check/check_link";
+import type { CheckParts } from "./setup_check/setup_check";
+import { SetupCheckPage } from "./setup_check/setup_check_page";
 import { canStartHandsFree, canTalk, closed, isAsking, isForVoice, openQuestion, type CancelDoubt, type Desk, type DeskState } from "./desk";
 import { CloudMark, VoiceConsent } from "./voice_consent";
 import { VoiceMessages, type ReadAloud } from "./voice_messages";
@@ -26,7 +29,7 @@ function TextChat({ chat, children = "Open in Conversations" }: { chat?: string;
   return <Link className="voice-link" to="/" search={{ view: "chat", chat }}><MessagesSquare aria-hidden size={17} />{children}</Link>;
 }
 
-export function VoicePage({ desk, tickets }: { desk?: Desk; tickets: Ticket[] }) {
+export function VoicePage({ desk, check, tickets }: { desk?: Desk; check?: CheckParts; tickets: Ticket[] }) {
   const { scope: { chat, panel } } = useRoute();
   if (!desk) {
     return (
@@ -36,6 +39,7 @@ export function VoicePage({ desk, tickets }: { desk?: Desk; tickets: Ticket[] })
       </div>
     );
   }
+  if (panel === "check" && check && (!chat || validId(chat))) return <SetupCheckPage key={chat} parts={check} chat={chat} />;
   if (!chat) return panel === "new" ? <NewVoiceChat tickets={tickets} /> : <Latest desk={desk} />;
   if (!validId(chat)) return <p className="voice-notice" role="alert">Invalid conversation ID.</p>;
   return <Conversation desk={desk} id={chat} tickets={tickets} />;
@@ -57,6 +61,7 @@ function Latest({ desk }: { desk: Desk }) {
     <div className="voice-notice">
       <p>There is no conversation to talk to yet.</p>
       <Link className="voice-link" to="/" search={{ view: "voice", panel: "new" }}>Start one</Link>
+      <CheckLink />
     </div>
   );
 }
@@ -147,24 +152,6 @@ const connecting: Record<DeskState["following"], string> = {
   connecting: "Connecting…", live: "", reconnecting: "Reconnecting…", offline: "Offline", unavailable: "No longer available",
 };
 
-function unavailable(readiness: Readiness | undefined) {
-  switch (readiness?.status) {
-    case undefined: return "Checking whether voice is ready…";
-    case "not_ready":
-      return readiness.components.some(({ state }) => state === "failed") ? "Voice isn’t working on the server right now. It comes back here by itself once it is fixed."
-        : "Voice is getting ready. It starts here by itself.";
-    case "refused": return "Slop Voice didn’t accept this browser. Sign in to it, then come back.";
-    case "unreachable": return "Can’t reach Slop Voice. It may be down, need you to sign in again, or not allow this address. This page keeps trying.";
-    default: return undefined;
-  }
-}
-
-const closures: Record<NonNullable<ReturnType<typeof closed>>, string> = {
-  archived: "This conversation is archived. Unarchive it in Conversations to go on.",
-  read_only: "This conversation’s workspace isn’t available, so it is read only.",
-  gone: "This conversation isn’t available any more.",
-};
-
 // Out of the way of the button to talk, which it must not be mistaken for.
 // It names the turn that is shown running, not one that begins under the finger.
 function CancelTurn({ desk, state: { chat, cancelling } }: { desk: Desk; state: DeskState }) {
@@ -195,16 +182,6 @@ function DoubtfulCancel({ desk, turn }: { desk: Desk; turn: NonNullable<DeskStat
       </div>
     </section>
   );
-}
-
-// What keeps the user from talking, if anything does.
-function blockage(state: DeskState) {
-  const closure = closed(state);
-  if (closure) return closures[closure];
-  const voice = state.voice === "open" ? undefined : unavailable(state.readiness);
-  if (state.cutOff) return `Can’t reach Slop-bot${voice ? " or Slop Voice" : ""}. The agent goes on with its work, and this page keeps trying.`;
-  if (state.microphone) return microphoneHelp[state.microphone];
-  return voice && (state.voice === "lost" ? "The connection to Slop Voice was lost. " : "") + voice;
 }
 
 function Talk({ desk, state }: { desk: Desk; state: DeskState }) {
