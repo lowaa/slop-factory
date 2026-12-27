@@ -7,6 +7,7 @@ import { isYesOrNo } from "../repeats";
 import { mayBeStop, spokenOrder } from "../spoken_order";
 import { inWholes, type SpokenRequest } from "../spoken_request";
 import type { Context, DeskCondition, DeskMoves, DeskRegion, Did, Effect, Event, Of } from "./desk_chart";
+import { dismissalIn } from "./held_region";
 import { isHandsFree } from "./listening";
 import { openId } from "./question_region";
 import { ignored, type Move } from "./statechart";
@@ -153,6 +154,10 @@ const answers: Moves<"WRITTEN"> = [
       },
     },
     act: (_, event) => ({ do: [notice(notAnAnswer[strayAnswer(event)!])] }),
+  },
+  {
+    when: { name: "about what is held, whatever is asked", holds: (context, { said, words: { text } }) => !!said.answers && !!dismissalIn(context, { id: said.answers, text }) },
+    act: (context, { said, words: { text } }) => ({ do: [dismissalIn(context, { id: said.answers!, text })!] }),
   },
   {
     when: { name: "an answer", holds: (_, { said }) => !!said.answers },

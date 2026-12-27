@@ -125,16 +125,29 @@ changes. Ticket forms keep drafts and retry keys in the tab’s query cache
 outside `workKey`. Neither writes private content to browser storage.
 No dashboard or detail read starts a turn or acknowledges work.
 
-What the Voice page is doing is moving, one part at a time, from
-`src/voice/voice_desk.ts` into a statechart in `src/voice/chart/`: a region for
-each thing that goes on by itself, its states, and what each does at each event.
-It only decides: what is to be done comes back as effects, which the desk carries
-out. `statechart.ts` runs it, and `statechart.test.ts` is what any other engine
-there has to pass. [Its drawing](../docs/voice_chart.md) is made from it, and
-`desk_chart.test.ts` fires every event in every state that can be reached. It
-explores in parts, as regions side by side multiply: a new region gets a part of
-its own, with the events of others that it depends on. A rule that is known to
-be broken is in `src/test/known_faults.ts`, until it is put right.
+What the Voice page is doing is decided by one statechart in `src/voice/chart/`: a
+region for each thing that goes on by itself, its states, and what each does at
+each event. It only decides: what is to be done comes back as effects.
+[Its drawing](../docs/voice_chart.md) is made from it.
+
+| Layer | Where | What it does |
+|---|---|---|
+| Words | `phrases.ts`, `spoken_order.ts`, `held_orders.ts`, `held.ts`, `echo.ts` | What words mean by themselves. No state. |
+| Chart | `chart/*_region.ts`, `chart/listening.ts` | What that comes to, by all that goes on. No timers, promises, microphone, network or page. |
+| Desk | `voice_desk.ts` | Tells the chart what happens, and carries out its effects: the call, the player, the microphone, timers, chats. |
+
+To change what the page does, find the event in the drawing, and the region that
+decides. A new event or effect goes into `chart/desk_chart.ts`: it then doesn't
+compile until each state of the regions that name it says what it does there, if
+only that it is `ignored`, and the desk carries it out. The time, and all that
+the outbox, the settings or `replies.ts` know, comes with the event.
+
+`desk_chart.test.ts` fires every event in every state that can be reached, and
+rewrites the drawing with `-u`. It explores in parts, as regions side by side
+multiply: a new region gets a part of its own, with the events of others that it
+depends on. A rule that is known to be broken is in `src/test/known_faults.ts`,
+until it is put right. `chart/statechart.ts` runs the chart, and
+`statechart.test.ts` is what any other engine there has to pass.
 
 `desk_walk.test.ts` and `desk_order.test.ts` write out all that comes of 60 long
 random walks, to compare before and after a change that should change nothing:
