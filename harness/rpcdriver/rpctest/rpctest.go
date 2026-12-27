@@ -31,8 +31,10 @@ import (
 // background cat reads stdin through a copy, as sh gives a background
 // command /dev/null for its own; it exits when the conversation closes
 // stdin, and the process when the test closes $2 (Peer.Exit). It opens $1
-// before $2, which openFIFOs counts on.
-const relay = `exec 3<&0 4>"$1"; cat <&3 >&4 2>/dev/null & exec cat <"$2" 3<&- 4>&-`
+// before $2, which openFIFOs counts on. It closes its copies in an exec of
+// their own: macOS's sh, a bash 3.2, leaves a command it execs a saved copy
+// of each one closed for it, and $1 would never end.
+const relay = `exec 3<&0 4>"$1"; cat <&3 >&4 2>/dev/null & exec 3<&- 4>&-; exec cat <"$2"`
 
 // Peer is the harness's side of the conversation.
 type Peer struct {
