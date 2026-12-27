@@ -15,6 +15,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/harness/testexec"
+	"github.com/lowaa/slop-factory/harness/testfifo"
+	"github.com/lowaa/slop-factory/harness/testwait"
 	"github.com/lowaa/slop-factory/slop-bot/internal/gitx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/gitx/gitxtest"
 )
@@ -191,25 +193,18 @@ func TestABackgroundChildHoldingTheOutputDoesNotHangRun(t *testing.T) {
 func TestCancelStopsGitsWholeProcessGroup(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	fifo := filepath.Join(dir, "ready")
-	require.NoError(t, syscall.Mkfifo(fifo, 0o600))
+	ready := testfifo.Held(t, filepath.Join(dir, "ready"))
 	pidFile := filepath.Join(dir, "pid")
 	killPidFile(t, pidFile)
 	g, err := gitx.New(&gitx.Options{Bin: "git", Env: gitxtest.Env(t), WaitDelay: time.Hour})
 	require.NoError(t, err)
-	// The hook keeps the FIFO open: on macOS, a reader woken only after the
-	// writer has closed can wait for ever.
-	repo := hookRepo(t, g, "echo $$ > "+pidFile+"\nexec 3> "+fifo+"\necho ready >&3\nexec sleep 300")
+	repo := hookRepo(t, g, "echo $$ > "+pidFile+"\necho ready > "+ready.Path()+"\nexec sleep 300")
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	running := testwait.Step(t, "the hook to run")
 	go func() {
-		// Opening the FIFO blocks until the hook is running.
-		f, err := os.Open(fifo) // #nosec G304 -- the test's own FIFO
-		if err == nil {
-			_, _ = f.Read(make([]byte, 8))
-			_ = f.Close()
-		}
+		_, _ = ready.ReadLine(running)
 		cancel()
 	}()
 	_, err = g.Run(ctx, repo, "commit", "-q", "--allow-empty", "-m", "x")

@@ -14,6 +14,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/harness/testfifo"
+	"github.com/lowaa/slop-factory/harness/testwait"
 	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
 )
 
@@ -152,33 +154,20 @@ func TestExecRunsWithTheGivenEnvironment(t *testing.T) {
 
 // A command killed by cancellation mid-run exits -1, which must not come
 // back as a Result a caller would read as a state. The fifo tells the test
-// the command is running before it cancels. The command keeps it open: on
-// macOS, a reader woken only after the writer has closed can wait for ever.
+// the command is running before it cancels.
 func TestExecReportsCancellationAsAnError(t *testing.T) {
 	t.Parallel()
-	fifo := filepath.Join(t.TempDir(), "started")
-	require.NoError(t, syscall.Mkfifo(fifo, 0o600))
+	started := testfifo.Held(t, filepath.Join(t.TempDir(), "started"))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	ran := make(chan struct{})
+	running := testwait.Step(t, "the command to run")
 	go func() {
-		defer cancel()
-		f, err := os.Open(fifo) // #nosec G304 -- the test's own fifo
-		if !assert.NoError(t, err) {
-			return
-		}
-		_, _ = f.Read(make([]byte, 1))
+		_, _ = started.ReadLine(running)
 		cancel()
-		// Open until the command has gone: a reader that closes before the
-		// shell has written ends it by SIGPIPE, an exit of its own and no
-		// cancellation.
-		<-ran
-		_ = f.Close()
 	}()
 	_, err := execx.Exec{Timeout: testTimeout}.Run(ctx, &execx.Command{
-		Path: "sh", Args: []string{"-c", `exec 3> "$0"; echo x >&3; exec sleep 1000`, fifo},
+		Path: "sh", Args: []string{"-c", `echo x > "$0"; exec sleep 1000`, started.Path()},
 	})
-	close(ran)
 	require.ErrorIs(t, err, context.Canceled)
 }
 
