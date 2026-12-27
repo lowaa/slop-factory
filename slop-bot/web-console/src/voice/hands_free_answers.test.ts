@@ -378,6 +378,20 @@ describe("stopping a question as it is read", () => {
     expect(b.announced).toEqual([which]);
     expect(b.chat.sent).toEqual([]);
   });
+
+  // Today's behaviour, which #479 is to put right.
+  it("says nothing of what was said over a question that is gone by the time it is written down", async () => {
+    await b.utters("Merge ticket 234.", merge);
+    b.sounds();
+    await b.starts();
+    await b.ends();
+    const { key } = b.state.question!;
+    b.desk.forget(key);
+    await b.settle();
+    await b.written("And test it.");
+    expect(b.state).toMatchObject({ question: undefined, notice: undefined, held: [], unsent: [] });
+    expect(b.chat.sent).toEqual([]);
+  });
 });
 
 const held = () => b.state.held.map(({ text, why }) => `${why}: ${text}`);
@@ -601,6 +615,28 @@ describe("a switch said without “chat”", () => {
     expect(b.shown).toEqual([]);
   });
 
+  it("is given up without a word when the user goes to another chat first", async () => {
+    await b.utters("Switch to the");
+    b.desk.select("10");
+    await b.settle();
+    await vi.advanceTimersByTimeAsync(WAIT_MS);
+    expect(b.state.notice).toBeUndefined();
+    expect(b.chat.sent).toEqual([]);
+    expect(b.shown).toEqual([]);
+  });
+
+  // Today's behaviour, which #478 is to put right.
+  it.each(["Switch to long jog.", "Call this chat Garden."])("takes what is said right after it along when it is given up: %s", async command => {
+    await b.utters(command);
+    await b.utters("Check the tests.");
+    b.desk.select("8");
+    await b.settle();
+    await vi.advanceTimersByTimeAsync(WAIT_MS);
+    expect([b.chat.sent, b.chat.renamed, b.shown]).toEqual([[], [], []]);
+    const { state } = b;
+    expect([state.notice, state.question, state.command, ...state.held, ...state.unsent]).toEqual([undefined, undefined, undefined]);
+  });
+
   it("is for the agent when no chat is called anything like it", async () => {
     await b.utters("Go to the docs and fix the link.");
     await vi.advanceTimersByTimeAsync(WAIT_MS);
@@ -792,5 +828,62 @@ describe("“the second one” after asking for another chat", () => {
     await vi.advanceTimersByTimeAsync(1000);
     await b.utters("The second one.");
     expect(texts()).toEqual(["Switch to the new API.", "The second one."]);
+  });
+});
+
+describe.each([["while it is read", false], ["once it is answered aloud", true], ["in the middle of the answer", "talking"]] as const)("a question that is open hands-free, %s", (_, until) => {
+  const asked = "You said: Merge ticket 234. There is no ticket 234. Is that right?";
+
+  beforeEach(async () => {
+    await b.utters("Fix the bug.");
+    b.chat.update({ working: true, turn: "10" }, [said("10", "Fix the bug.")]);
+    await b.utters("Merge ticket 234.", [{ words: "234", reason: "critical" }]);
+    if (until) await heardOut(b);
+    else b.sounds();
+    if (until === "talking") {
+      b.isHeard();
+      await b.starts();
+    }
+    expect(b.announced).toEqual([asked]);
+  });
+
+  it("stays as it is when a reply comes, which is read after the answer", async () => {
+    const { question, talk } = b.state;
+    b.chat.update({}, [reply("11", "10", "Fixed.")]);
+    await b.settle();
+    expect(b.state).toMatchObject({ question, talk });
+    expect(b.spoken).toEqual([]);
+    b.desk.forget(question!.key);
+    await b.settle();
+    expect(b.spoken).toEqual(["Fixed."]);
+  });
+
+  it("is for the screen alone once Slop Voice is lost", async () => {
+    await b.loses();
+    expect(b.state).toMatchObject({ hands: undefined, talk: "off", voice: "lost", question: { text: "Merge ticket 234.", aloud: false } });
+    expect(b.chat.sent).toHaveLength(1);
+    b.desk.answer(b.state.question!.key, b.state.question!.text);
+    await b.settle();
+    expect(b.chat.sent.at(-1)).toMatchObject({ text: "Merge ticket 234." });
+  });
+
+  it("can be answered with the button after hands-free", async () => {
+    b.desk.endHandsFree();
+    await b.connect();
+    expect(b.state).toMatchObject({ hands: undefined, question: { aloud: true } });
+    await b.say("Yes.");
+    expect(b.chat.sent.at(-1)).toMatchObject({ text: "Merge ticket 234." });
+  });
+
+  it("is left with its chat, and asked again there", async () => {
+    b.chat.add({ id: "8", title: "Another" });
+    b.desk.select("8");
+    await b.settle();
+    expect(b.state.question).toBeUndefined();
+    expect(b.chat.sent).toHaveLength(1);
+    b.desk.select("7");
+    await b.settle();
+    expect(b.state.question).toMatchObject({ text: "Merge ticket 234.", aloud: true });
+    expect(b.announced.at(-1)).toBe(asked);
   });
 });

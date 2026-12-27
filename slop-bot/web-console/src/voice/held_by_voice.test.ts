@@ -129,6 +129,17 @@ describe("what is said of the words that are held", () => {
     expect(held()).toEqual([]);
   });
 
+  it("waits for the page to be done with something else that came up meanwhile", async () => {
+    await holds("One.");
+    await b.utters("Send that.");
+    b.chat.creations = [() => new Promise(() => { /* it is slow */ })];
+    b.desk.createChat();
+    await pass(1000);
+    expect(b.state).toMatchObject({ command: undefined, notice: "Something else is still open. Say it again after that." });
+    expect(held()).toEqual(["One."]);
+    expect(sent()).toEqual([]);
+  });
+
   it("isn't heeded from someone further away", async () => {
     await b.utters("Run the tests.", [], -26);
     await holds("One.");
@@ -343,6 +354,14 @@ describe("the page's own voice", () => {
     await orders("Clear.", brief("Clear."));
     expect(held()).toEqual(["One."]);
     for (const words of ["Cleared.", "All 3 cleared.", "One message wasn’t sent.", "That one had already gone."]) expect(heldOrder(words)).toBeUndefined();
+  });
+
+  it.each(["Cleared.", "All 3 cleared.", "One message wasn’t sent.", "That one had already gone."])("obeys nothing that the page itself says: %s", async words => {
+    await holds("One.", "Two.");
+    await pass(2000);
+    await orders(words);
+    expect(b.state.held.slice(0, 2).map(({ text }) => text)).toEqual(["One.", "Two."]);
+    expect(b.state.command).toBeUndefined();
   });
 });
 

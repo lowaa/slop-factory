@@ -1,0 +1,209 @@
+# button, question open
+
+## says “Yes”
+## says “Send it”
+
+- sends to 7 (start): “Merge ticket 234.”
+- ends what is heard
+- question: none
+
+## says “No”
+## says “Stop”
+## says “Cancel”
+
+- ends what is heard
+- question: none
+- notice: Discarded. Nothing was sent.
+
+## says “Cancel the turn”
+
+- ends what is heard
+- says: “I didn’t catch that. Is it right?”
+- notice: That sounded like “Cancel the turn.”. Say “yes”, “no” or the right number.
+- speaking: yes
+
+## says “Start talking”
+
+- ends what is heard
+- says: “I didn’t catch that. Is it right?”
+- notice: That sounded like “Start talking.”. Say “yes”, “no” or the right number.
+- speaking: yes
+
+## says “Dismiss that”
+
+- ends what is heard
+- says: “I didn’t catch that. Is it right?”
+- notice: That sounded like “Dismiss that.”. Say “yes”, “no” or the right number.
+- speaking: yes
+
+## says “Dismiss all”
+
+- ends what is heard
+- says: “I didn’t catch that. Is it right?”
+- notice: That sounded like “Dismiss all.”. Say “yes”, “no” or the right number.
+- speaking: yes
+
+## says “Send that”
+
+- ends what is heard
+- says: “I didn’t catch that. Is it right?”
+- notice: That sounded like “Send that.”. Say “yes”, “no” or the right number.
+- speaking: yes
+
+## says “The second one”
+
+- ends what is heard
+- says: “I didn’t catch that. Is it right?”
+- notice: That sounded like “The second one.”. Say “yes”, “no” or the right number.
+- speaking: yes
+
+## says “Switch to the planning chat”
+
+- ends what is heard
+- says: “I didn’t catch that. Is it right?”
+- notice: That sounded like “Switch to the planning chat.”. Say “yes”, “no” or the right number.
+- speaking: yes
+
+## says “Switch to”
+
+- ends what is heard
+- says: “I didn’t catch that. Is it right?”
+- notice: That sounded like “Switch to”. Say “yes”, “no” or the right number.
+- speaking: yes
+
+## says “Switch chats”
+
+- ends what is heard
+- says: “I didn’t catch that. Is it right?”
+- notice: That sounded like “Switch chats.”. Say “yes”, “no” or the right number.
+- speaking: yes
+
+## says “More detail”
+
+- ends what is heard
+- says: “I didn’t catch that. Is it right?”
+- notice: That sounded like “More detail.”. Say “yes”, “no” or the right number.
+- speaking: yes
+
+## says “Run the tests”
+
+- ends what is heard
+- says: “I didn’t catch that. Is it right?”
+- notice: That sounded like “Run the tests.”. Say “yes”, “no” or the right number.
+- speaking: yes
+
+## says “Merge ticket 99”, in doubt
+
+- ends what is heard
+- says: “I didn’t catch that. Is it right?”
+- notice: That sounded like “Merge ticket 99.”. Say “yes”, “no” or the right number.
+- speaking: yes
+
+## says “Hm”, too short to be sure of
+
+- ends what is heard
+- says: “I didn’t catch that. Is it right?”
+- notice: That sounded like “Hm.”. Say “yes”, “no” or the right number.
+- speaking: yes
+
+## makes a sound with no words
+
+- ends what is heard
+- says: “I didn’t catch that. Is it right?”
+- notice: No words were heard. Say “yes”, “no” or the right number.
+- speaking: yes
+
+## can't be written down
+
+- notice: Couldn’t write that down, so it wasn’t sent. Try again.
+
+## presses the button
+
+- microphone: opening
+
+## lets go of the button
+## slides off the button
+## starts hands-free
+## ends hands-free
+## mutes
+## unmutes
+## taps Stop speaking
+## taps Send on what is held
+## taps Dismiss
+## taps Dismiss all
+## opens the settings
+## comes back from the settings
+## puts the page out of sight
+## a turn begins
+## a reply comes
+## the chat is back
+## what is said ends
+## what is said fails
+## Slop Voice goes deaf
+## 2 minutes pass
+
+- nothing
+
+## taps yes
+
+- sends to 7 (start): “Merge ticket 234.”
+- question: none
+
+## taps no
+
+- question: none
+
+## taps Read aloud
+
+- says (reply): “Two findings are left.”
+- speaking: yes
+- reading: yes
+
+## taps Cancel turn
+
+- cancels turn 10 of 7
+- notice: The turn was cancelled.
+
+## types and sends
+
+- typed: “”
+
+## goes to another chat
+
+- goes to 9
+- says: “Now in Slop Factory review.”
+- chat: 9
+- connection to it: connecting
+- question: none
+- page says: Now in Slop Factory review.
+- speaking: yes
+
+## leaves the page
+
+- hangs up
+- chat: opening
+- connection to it: none
+- voice: closed
+- question: none
+
+## the chat is archived
+
+- closed to talk: archived
+
+## the chat is out of reach
+
+- connection to it: reconnecting
+
+## the chat is out of reach for 10 s
+
+- connection to it: reconnecting
+- cutOff: yes
+
+## Slop Voice is lost
+
+- hangs up
+- voice: lost
+- question: doubts “Merge ticket 234.”, on screen
+- typed: “”
+- 1 s later, connects (push_to_talk, recovery)
+- 1 s later, voice: opening

@@ -204,6 +204,27 @@ describe("switching by voice", () => {
     expect(b.shown).toEqual(["12"]);
   });
 
+  it.each([
+    ["of a ticket with no chat", "Open the chat for ticket 47.", [], { do: "switch", to: { kind: "ticket", id: "48" } }],
+    ["for a new chat", "New chat for ticket 47.", critical("47"), { do: "create", for: { kind: "ticket", id: "48" } }],
+  ] as const)("asks about another number %s", async (_, words, doubts, command) => {
+    b.tickets[47] = "Tidy the footer";
+    await b.enter();
+    await b.say(words, [...doubts]);
+    await b.say("48");
+    expect(b.state.command).toMatchObject({ ask: { kind: "confirm", command, doubts: [{ words: "48", reason: "corrected" }] } });
+    expect([b.shown, b.chat.created]).toEqual([[], []]);
+  });
+
+  it("takes no number for an answer about a name", async () => {
+    await b.enter();
+    await b.say("Switch to the slop voice chat.", unclear("voice"));
+    const { command } = b.state;
+    await b.say("48");
+    expect(b.state.command).toBe(command);
+    expect(b.state.notice).toContain("That sounded like “48”.");
+  });
+
   it("looks through every page of what was used lately", async () => {
     await b.enter();
     b.chat.list = query => Promise.resolve(query.page ? { chats: [b.chat.recent[1]] } : { chats: [idle], next: "2" });
@@ -233,6 +254,40 @@ describe("switching by voice", () => {
     await b.settle();
     expect(b.shown).toEqual([]);
     expect(b.state).toMatchObject({ seeking: false, chat: { id: "9" } });
+  });
+
+  it("says nothing of a search that fails after another was begun, and goes on with that", async () => {
+    await b.enter();
+    let fail!: (reason: Error) => void;
+    const next = hanging<{ chats: ChatState[] }>();
+    const lists = [() => new Promise<{ chats: ChatState[] }>((_, reject) => { fail = reject; }), next.wait];
+    b.chat.list = () => lists.shift()!();
+    await b.say("Switch to the slop voice chat.");
+    await b.say("Switch to the slop factory chat.");
+    fail(new VoiceChatError("unknown", "unreachable"));
+    await b.settle();
+    expect(b.state).toMatchObject({ seeking: true, announcement: undefined });
+    next.finish({ chats: b.chat.recent });
+    await b.settle();
+    expect(b.shown).toEqual(["9"]);
+  });
+
+  it("does nothing at a tap on what was asked before", async () => {
+    await b.enter();
+    await b.say("Open the slop chat.");
+    const { key } = b.state.command!;
+    b.desk.dropCommand(key);
+    b.tickets[47] = "Tidy the footer";
+    await b.say("Open the chat for ticket 47.");
+    const { command } = b.state;
+    expect(command).toMatchObject({ ask: { kind: "none" } });
+    b.desk.acceptCommand(key);
+    b.desk.pickChat(key, "9");
+    b.desk.dropCommand(key);
+    b.desk.sendCommandAsMessage(key);
+    await b.settle();
+    expect(b.state.command).toBe(command);
+    expect([b.shown, b.chat.sent, b.chat.created]).toEqual([[], [], []]);
   });
 
   it("ignores a command said to a chat that was left before it was written down", async () => {
@@ -420,6 +475,20 @@ describe("a new conversation", () => {
     expect(b.shown).toEqual([]);
     expect(b.state.announcement).toContain("Later was made");
   });
+
+  it("isn't asked about when it fails after the user has gone elsewhere", async () => {
+    await b.enter();
+    let fail!: (reason: Error) => void;
+    b.chat.creations = [() => new Promise((_, reject) => { fail = reject; })];
+    b.desk.createChat();
+    await b.settle();
+    b.desk.select("8");
+    await b.settle();
+    fail(new VoiceChatError("unknown", "unreachable"));
+    await b.settle();
+    expect(b.state.command).toBeUndefined();
+    expect(b.state.announcement).toBe("Now in Slop Voice planning.");
+  });
 });
 
 const change = () => b.say("Change the name back.");
@@ -520,6 +589,20 @@ describe("renaming", () => {
     await b.settle();
     expect(b.state).toMatchObject({ chat: { id: "8", title: "Slop Voice planning" }, announcement: "Review component is now called Mars." });
   });
+
+  it("speaks only of the last of two names given one after the other", async () => {
+    await b.enter();
+    const list = hanging<{ chats: ChatState[] }>();
+    const answers = b.chat.list.bind(b.chat);
+    b.chat.list = list.wait;
+    void b.desk.rename({ id: "7", title: "Review component" }, "Mars");
+    await b.settle();
+    b.chat.list = answers;
+    await b.desk.rename({ id: "7", title: "Mars" }, "Venus");
+    list.finish({ chats: [] });
+    await b.settle();
+    expect(b.announced).toEqual(["This chat is now called Venus."]);
+  });
 });
 
 describe("keeping chats apart", () => {
@@ -613,6 +696,40 @@ describe("keeping chats apart", () => {
     await b.say("Yes.");
     expect(b.chat.sent).toMatchObject([{ chat: "7", text: "Run the tests." }]);
   });
+
+  it("reads that question again after the name of the next chat, and once", async () => {
+    await b.enter();
+    await b.handsFree();
+    await b.starts();
+    await b.ends();
+    b.desk.select("8");
+    await b.settle();
+    await b.written("What is left?");
+    const question = "You said: What is left. That was to Review component. Send it there?";
+    expect(b.announced).toEqual(["Now in Slop Voice planning.", question]);
+    b.chat.give({ kind: "status", status: "live" });
+    await b.settle();
+    expect(b.announced).toHaveLength(2);
+    b.desk.select("9");
+    await b.settle();
+    expect(b.announced.slice(2)).toEqual(["Now in Slop Factory review.", question]);
+  });
+
+  it("keeps what is said in the new one apart from what is still being written down for the old", async () => {
+    await b.enter();
+    await b.handsFree();
+    await b.starts();
+    await b.ends();
+    b.desk.select("8");
+    await b.settle();
+    b.isHeard();
+    await b.goesOn();
+    await b.written("Fix the bug.");
+    await b.ends();
+    await b.written("And test it.");
+    expect(b.chat.sent).toMatchObject([{ chat: "8", text: "And test it.", action: "start" }]);
+    expect(b.state.question).toMatchObject({ why: "moved", text: "Fix the bug.", chat: { id: "7" } });
+  });
 });
 
 async function ask() {
@@ -627,6 +744,13 @@ describe("answering aloud", () => {
     b.desk.revise(b.state.question!.key, "Merge ticket 7.");
     await b.say("Yes, send it.");
     expect(b.chat.sent.map(p => p.text)).toEqual(["Merge ticket 7."]);
+    expect(b.announced).toHaveLength(1);
+  });
+
+  it("isn't asked for again as the text is corrected on screen", async () => {
+    await ask();
+    b.desk.revise(b.state.question!.key, "Merge ticket 7.");
+    await b.settle();
     expect(b.announced).toHaveLength(1);
   });
 
@@ -756,6 +880,34 @@ describe("answering aloud", () => {
     b.desk.press();
     expect(b.microphones).toBe(microphones);
   });
+
+  // Today's behaviour, which #476 is to put right.
+  it("reads out a question that was answered on screen while the button was held", async () => {
+    await b.enter();
+    await b.hold();
+    b.desk.release();
+    await b.hold();
+    await b.written("Merge ticket 230", critical("230"));
+    const { key, text } = b.state.question!;
+    b.desk.answer(key, text);
+    await b.settle();
+    expect(b.chat.sent).toMatchObject([{ text: "Merge ticket 230" }]);
+    expect(b.announced).toEqual([]);
+    b.desk.release();
+    expect(b.state.question).toBeUndefined();
+    expect(b.announced).toEqual(["You said: Merge ticket 230. There is no ticket 230. Is that right?"]);
+  });
+
+  // As above.
+  it("goes on reading out a question that is answered on screen meanwhile", async () => {
+    await ask();
+    const { key, text } = b.state.question!;
+    b.desk.answer(key, text);
+    await b.settle();
+    expect(b.state.question).toBeUndefined();
+    expect(b.stream.kinds()).not.toContain("stop_playback");
+    expect(b.state.speaking).toBe(true);
+  });
 });
 
 describe("hands-free", () => {
@@ -801,6 +953,40 @@ describe("hands-free", () => {
     expect(b.chat.sent).toMatchObject([{ text: "Merge ticket 7" }]);
   });
 
+  // Today's behaviour, which #477 is to put right.
+  it("reads a question again to whoever talks over it and goes elsewhere", async () => {
+    const question = "You said: Merge ticket 230. There is no ticket 230. Is that right?";
+    await b.enter();
+    await b.handsFree();
+    await b.utters("Merge ticket 230", critical("230"));
+    b.sounds();
+    await b.starts();
+    b.desk.select("8");
+    await b.settle();
+    expect(b.state.question).toBeUndefined();
+    expect(b.announced).toEqual([question, question, "Now in Slop Voice planning."]);
+  });
+
+  // Today's behaviour, which #478 is to put right.
+  it("drops a switch in doubt without a word for a command said right after it", async () => {
+    await b.enter();
+    await b.handsFree();
+    await b.starts();
+    await b.ends();
+    await b.goesOn();
+    await b.written("How is it going?");
+    await b.ends();
+    await b.goesOn();
+    await b.written("Open the chat for ticket 47.", critical("47"));
+    await b.ends();
+    await b.written("Which chat is this?");
+    expect(b.chat.sent).toMatchObject([{ text: "How is it going?" }]);
+    expect(b.state.command).toBeUndefined();
+    expect(b.state.notice).toBeUndefined();
+    expect(b.shown).toEqual([]);
+    expect(b.announced).toEqual(["This is Review component, for ticket 7, Fix the sweep."]);
+  });
+
   it("has the microphone off while the page shows something else", async () => {
     await b.enter();
     await b.handsFree();
@@ -809,6 +995,14 @@ describe("hands-free", () => {
     b.desk.setAway(false);
     await b.settle();
     expect(b.microphones).toBe(1);
+  });
+
+  it("ends once the chat is archived", async () => {
+    await b.enter();
+    await b.handsFree();
+    b.chat.update({ archived: true });
+    expect(b.state).toMatchObject({ hands: undefined, talk: "off" });
+    expect(b.microphones).toBe(0);
   });
 });
 
@@ -836,5 +1030,22 @@ describe("a running turn", () => {
     await b.settle();
     expect(b.state.doubtfulCancel).toBeUndefined();
     expect(b.chat.cancelled).toEqual([]);
+  });
+
+  // Today's behaviour, which #475 is to put right.
+  it("asks two things at once", async () => {
+    await b.enter();
+    b.chat.update({ working: true, turn: "12" });
+    await b.handsFree();
+    await b.starts();
+    await b.ends();
+    await b.goesOn();
+    await b.written("Merge ticket 7", critical("7"));
+    await b.ends();
+    await b.written("Cancel the turn.", unclear("Cancel"));
+    expect(b.state.question).toMatchObject({ text: "Merge ticket 7", aloud: true });
+    expect(b.state.doubtfulCancel).toMatchObject({ turn: "12" });
+    expect(b.announced).toEqual(["You said: Merge ticket 7. Ticket 7 is Fix the sweep. Is that right?"]);
+    expect(b.state.talk).toBe("off");
   });
 });
