@@ -20,11 +20,17 @@ var assets embed.FS
 //go:embed kanban_dist
 var kanbanAssets embed.FS
 
+var consoleFiles = newStaticFiles(subtree(assets, "dist"), gzipped, consoleDocument, landingDocument)
+
 // KanbanFiles is the kanban page's build.
 func KanbanFiles() fs.FS {
-	files, err := fs.Sub(kanbanAssets, "kanban_dist")
+	return subtree(kanbanAssets, "kanban_dist")
+}
+
+func subtree(files fs.FS, dir string) fs.FS {
+	sub, err := fs.Sub(files, dir)
 	must(err)
-	return files
+	return sub
 }
 
 // The two documents are only served at their own routes: the management
@@ -53,12 +59,18 @@ func (s *service) serveLanding(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *service) serveAsset(w http.ResponseWriter, r *http.Request, path string) {
-	data, err := assets.ReadFile("dist" + path)
-	if err != nil || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
+	document := path == consoleDocument || path == landingDocument
+	file := consoleFiles[path]
+	if (file == nil && !document) || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
 		http.NotFound(w, r)
 		return
 	}
-	document := path == consoleDocument || path == landingDocument
+	var data []byte
+	if document {
+		var err error
+		data, err = assets.ReadFile("dist" + path)
+		must(err)
+	}
 	// The warning must survive even a failed first capabilities call.
 	if s.exposed && document {
 		data = bytes.Replace(data, []byte(`<html `), []byte(`<html data-exposed="true" `), 1)
@@ -83,6 +95,10 @@ func (s *service) serveAsset(w http.ResponseWriter, r *http.Request, path string
 	h.Set("Referrer-Policy", "same-origin")
 	if strings.HasPrefix(path, "/assets/") && r.URL.RawQuery == "" {
 		h.Set("Cache-Control", "public, max-age=31536000, immutable")
+	}
+	if !document {
+		file.serve(w, r, path)
+		return
 	}
 	http.ServeContent(w, r, path, time.Time{}, bytes.NewReader(data))
 }

@@ -322,6 +322,12 @@ a page, run `npm ci` and `npm run package -w slop-bot/web-console` (or
 source. Each page's `test.sh` compares a fresh build to its directory. See the [frontend guide](../web-console/README.md)
 for hot reload and the isolated browser and upgrade tests.
 
+The daemon gzips each of the console's static files the first time a browser
+that accepts gzip asks for it, and keeps the result until it stops. Compressed
+copies aren't committed: Git can't shrink them, so every repackaging would add
+them to the repository for good. The HTML pages are sent plain, as they carry
+a nonce and differ by request, and so is everything from the API.
+
 ## Development without Node
 
 From `slop-bot/`, run a fresh daemon with local SQLite, an empty workspace
