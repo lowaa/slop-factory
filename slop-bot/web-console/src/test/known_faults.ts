@@ -19,14 +19,6 @@ async function handsFree(b: VoiceBench) {
   await b.handsFree();
 }
 
-// A question about something said hands-free is being read, and talked over.
-async function talksOverQuestion(b: VoiceBench) {
-  await handsFree(b);
-  await b.utters("Merge ticket 230", critical("230"));
-  b.sounds();
-  await b.starts();
-}
-
 const isLost = ({ chat, state }: VoiceBench) =>
   !chat.sent.length && !state.held.length && !state.unsent.length && !state.notice && !state.question && !state.command;
 
@@ -68,17 +60,6 @@ export const knownFaults: KnownFault[] = [
       b.desk.select("8");
       await b.settle();
       await pass(b, 1000);
-      return isLost(b);
-    },
-  },
-  {
-    ticket: 479, what: "loses what is said over a question that is gone when it is written down",
-    happens: async b => {
-      await talksOverQuestion(b);
-      await b.ends();
-      b.desk.forget(b.state.question!.key);
-      await b.settle();
-      await b.written("And test it.");
       return isLost(b);
     },
   },

@@ -368,10 +368,8 @@ export class VoiceWalk {
     await this.bench.settle();
     const now = this.bench.state;
     // An answer, even if it was none.
-    if (now.notice && (now.notice !== notice || question !== undefined)) this.settle(text);
+    if (now.notice && (now.notice !== notice || question !== undefined || over)) this.settle(text);
     if ((question !== undefined || over) && this.open !== asked) this.settle(asked);
-    // It is told of only if the question is still there (#479).
-    if (over && !now.sending && !numbers(text).some(number => this.sentAs.has(number))) this.settle(text);
   }
 
   // meant is what the user's own words are, whatever the page makes of them.

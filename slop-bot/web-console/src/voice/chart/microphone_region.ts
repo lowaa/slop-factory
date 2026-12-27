@@ -94,7 +94,7 @@ const began: Moves<"SPEECH_BEGAN"> = [
   },
   {
     when: { name: "a question is being read, and may be stopped", holds: (context, event, at) => !context.asked?.asking && mayStop({ at, context }, event) }, to: "hearing",
-    act: (context, { utterance, facing }) => ({ keep: { begun: { utterance, said: { ...facing, over: { id: openId(context)!, reading: context.reading!.nth } } } }, do: [notice()] }),
+    act: (context, { utterance, facing, page }) => ({ keep: { begun: { utterance, said: { ...facing, over: { id: openId(context)!, reading: context.reading!.nth }, page } } }, do: [notice()] }),
   },
   {
     to: "hearing",
