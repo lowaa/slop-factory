@@ -337,7 +337,11 @@ func TestWebChatControls(t *testing.T) {
 	assert.Equal(t, "later also", r.Text)
 	_, err = s.Do(ctx, fake.Command{Cmd: fake.CmdTurnStart})
 	require.NoError(t, err)
-	readUntil(t, st, func(v *pb.FollowChatResponse) bool { return v.Chat.TurnId == next && v.Chat.CanSteer })
+	// A batch's messages are read before its status, so the one that shows
+	// the turn running can come before the last of the prompts.
+	readUntil(t, st, func(v *pb.FollowChatResponse) bool {
+		return v.Chat.TurnId == next && v.Chat.CanSteer && v.Cursor >= more
+	})
 	assert.Equal(t, []int64{last}, st.Msg().Chat.Queued)
 	_, err = b.StopTurn(ctx, &pb.StopTurnRequest{Id: a, TurnId: first})
 	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))

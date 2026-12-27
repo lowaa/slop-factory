@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	sbharness "github.com/lowaa/slop-factory/harness"
 	"github.com/lowaa/slop-factory/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 )
@@ -23,6 +24,16 @@ func (e *e2e) status() *api.Status {
 	return &st
 }
 
+// inTurn waits until s's agent, which has started a turn, counts as in one.
+// The log says so first, and a drain goes by what the agent publishes just
+// after. What the harness says next is logged only once that is done.
+func (e *e2e) inTurn(s *fake.Session) {
+	e.t.Helper()
+	_, err := s.Do(e.ctx(), fake.Command{Cmd: fake.CmdText, Text: "on it"})
+	require.NoError(e.t, err)
+	e.await(api.HarnessEvent(string(sbharness.Text)), nil)
+}
+
 // The whole of a host's maintenance: drained while an agent works, switched
 // off, brought back drained, and put back in service.
 func TestAHostIsDrainedSwitchedOffAndPutBack(t *testing.T) {
@@ -30,6 +41,7 @@ func TestAHostIsDrainedSwitchedOffAndPutBack(t *testing.T) {
 	e := newE2E(t)
 	s, tk := e.started()
 	e.await(api.EventState, toState("refining"))
+	e.inTurn(s)
 
 	out := e.h.ok(t, "drain")
 	assert.Regexp(t, `^draining since \d\d:\d\d: 1 of 1 agents still in a turn \(slop-bot uncordon\)\n  agent \S+ \(ticket 1\): in a turn for \d+s`, out)
@@ -87,8 +99,9 @@ func TestADrainsTimeoutInterruptsTheTurn(t *testing.T) {
 func TestAWaitForADrainEndsWhenTheDrainIsLifted(t *testing.T) {
 	t.Parallel()
 	e := newE2E(t)
-	e.started()
+	s, _ := e.started()
 	e.await(api.EventState, toState("refining"))
+	e.inTurn(s)
 	wait := e.background("drain", "--wait")
 	e.awaitOutput(wait.err, "in a turn")
 	e.h.ok(t, "uncordon")
@@ -118,6 +131,7 @@ func TestADrainUnderWayIsKeptThroughARestartOfAHostedAgent(t *testing.T) {
 	s, agent := e.working("Add export")
 	e.h.ok(t, "drain")
 	e.restart(agent, func() {})
+	e.inTurn(s)
 	st := e.status()
 	require.NotNil(t, st.Host)
 	assert.Equal(t, api.HostDraining, st.Host.State)
