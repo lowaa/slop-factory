@@ -613,7 +613,7 @@ stateDiagram-v2
 | In | At | If | Goes to | Does |
 |---|---|---|---|---|
 | nothing_asked | WRITTEN | stop, over a question |  | stop_speaking, give_answer |
-| nothing_asked | WRITTEN | stop, over a question that is gone |  |  |
+| nothing_asked | WRITTEN | stop, over a question that is gone |  | notice |
 | nothing_asked | WRITTEN | something else over a question |  | talked_over, notice |
 | nothing_asked | WRITTEN | the question’s own yes |  | notice |
 | nothing_asked | WRITTEN | no answer in it |  |  |
@@ -649,7 +649,7 @@ stateDiagram-v2
 | nothing_asked | TAKEN_UP | otherwise |  | obey |
 | nothing_asked | NO_MORE |  |  | hold, notice, obey_about_held |
 | being_said | WRITTEN | stop, over a question |  | stop_speaking, give_answer |
-| being_said | WRITTEN | stop, over a question that is gone |  |  |
+| being_said | WRITTEN | stop, over a question that is gone |  | notice |
 | being_said | WRITTEN | something else over a question |  | talked_over, notice |
 | being_said | WRITTEN | the question’s own yes |  | notice |
 | being_said | WRITTEN | no answer in it |  |  |
@@ -693,7 +693,7 @@ stateDiagram-v2
 | being_said | TAKEN_UP | otherwise |  | obey |
 | being_said | NO_MORE |  |  | hold, notice, obey_about_held |
 | may_go_on | WRITTEN | stop, over a question |  | stop_speaking, give_answer |
-| may_go_on | WRITTEN | stop, over a question that is gone |  |  |
+| may_go_on | WRITTEN | stop, over a question that is gone |  | notice |
 | may_go_on | WRITTEN | something else over a question |  | talked_over, notice |
 | may_go_on | WRITTEN | the question’s own yes |  | notice |
 | may_go_on | WRITTEN | no answer in it |  |  |
@@ -736,7 +736,7 @@ stateDiagram-v2
 | may_go_on | NO_MORE | it may go on then | may_go_on | hold, notice, obey_about_held |
 | may_go_on | NO_MORE | otherwise | said | hold, notice, obey_about_held |
 | said | WRITTEN | stop, over a question |  | stop_speaking, give_answer |
-| said | WRITTEN | stop, over a question that is gone |  |  |
+| said | WRITTEN | stop, over a question that is gone |  | notice |
 | said | WRITTEN | something else over a question |  | talked_over, notice |
 | said | WRITTEN | the question’s own yes |  | notice |
 | said | WRITTEN | no answer in it |  |  |

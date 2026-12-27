@@ -881,6 +881,13 @@ describe("in every state that can be reached", () => {
     }
   });
 
+  it("never leaves the user without a word on what was said over a question, whether that is still open or not", () => {
+    const those = writing.steps.flatMap(({ event, effects, from }) =>
+      event.type === "WRITTEN" && event.said.over && event.words.text && !event.own ? [{ effects, open: event.said.over.id === openId(from.snapshot.context) }] : []);
+    expect(new Set(those.map(({ open }) => open))).toEqual(new Set([true, false]));
+    for (const { effects } of those) expect(effects.some(({ do: what }) => what === "notice" || what === "give_answer")).toBe(true);
+  });
+
   it("may be gone on with only until its question is heard", () => {
     const those = writing.steps.filter(({ after }) => after.context.asked?.asking);
     expect(those.length).toBeGreaterThan(0);

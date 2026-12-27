@@ -405,18 +405,52 @@ describe("stopping a question as it is read", () => {
     expect(b.chat.sent).toEqual([]);
   });
 
-  // Today's behaviour, which #479 is to put right.
-  it("says nothing of what was said over a question that is gone by the time it is written down", async () => {
-    await b.utters("Merge ticket 234.", merge);
-    b.sounds();
-    await b.starts();
-    await b.ends();
-    const { key } = b.state.question!;
-    b.desk.forget(key);
-    await b.settle();
-    await b.written("And test it.");
-    expect(b.state).toMatchObject({ question: undefined, notice: undefined, held: [], unsent: [] });
-    expect(b.chat.sent).toEqual([]);
+  describe("once the question is gone", () => {
+    const told = "You said “And test it.” while a question was read, so it wasn’t sent.";
+    const talksOver = async () => {
+      await b.utters("Merge ticket 234.", merge);
+      await b.starts(b.sounds());
+      await b.ends();
+      return b.state.question!;
+    };
+
+    it.each([
+      ["a no", ({ key }: { key: number }) => { b.desk.forget(key); }, []],
+      ["a yes", ({ key, text }: { key: number; text: string }) => { b.desk.answer(key, text); }, ["Merge ticket 234."]],
+      ["going elsewhere", () => { b.desk.select("8"); }, []],
+    ])("says that what was said over it wasn't sent, after %s on screen", async (_, ends, sent) => {
+      ends(await talksOver());
+      await b.settle();
+      await b.written("And test it.");
+      expect(b.state).toMatchObject({ question: undefined, notice: told, held: [], unsent: [] });
+      expect(b.chat.sent.map(({ text }) => text)).toEqual(sent);
+    });
+
+    it("still says so when the chat gone to opens after that", async () => {
+      await talksOver();
+      b.desk.select("8");
+      await b.written("And test it.");
+      await b.settle();
+      expect(b.state).toMatchObject({ chat: { id: "8" }, notice: told });
+    });
+
+    it("says that a late “cancel” did nothing", async () => {
+      const { key, text } = await talksOver();
+      b.desk.answer(key, text);
+      await b.settle();
+      await b.written("Cancel.");
+      expect(b.state.notice).toContain("already settled");
+      expect(b.chat.sent).toHaveLength(1);
+    });
+
+    it.each(["Merge ticket 234.", ""])("says nothing of its own words, or of none: %j", async words => {
+      const { key } = await talksOver();
+      b.desk.forget(key);
+      await b.settle();
+      const { notice } = b.state;
+      await b.written(words);
+      expect(b.state.notice).toBe(notice);
+    });
   });
 });
 

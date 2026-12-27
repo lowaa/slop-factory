@@ -120,17 +120,6 @@ export const knownFaults: KnownFault[] = [
     },
   },
   {
-    ticket: 479, what: "loses what is said over a question that is gone when it is written down",
-    happens: async b => {
-      await talksOverQuestion(b);
-      await b.ends();
-      b.desk.forget(b.state.question!.key);
-      await b.settle();
-      await b.written("And test it.");
-      return isLost(b);
-    },
-  },
-  {
     ticket: 484, what: "loses a reply that waited for the button, once what was being said can’t be written down",
     happens: async b => {
       await b.enter();

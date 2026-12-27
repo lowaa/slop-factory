@@ -469,9 +469,11 @@ export class VoiceDesk implements Desk {
   // isOwnVoice reports whether an utterance is the page's own words, heard
   // through the microphone. A reply's may be the user's too, said over it, so
   // those are dropped only if they would have been held or obeyed. Of an answer
-  // only a yes matters, which the question may have ended with.
+  // only a yes matters, which the question may have ended with. Over a question
+  // nothing is done with them, so any that may be the page's are.
   private isOwnVoice({ usual, sensitivity }: Call, { over, answers, page = [] }: Said, words: Utterance, level?: number) {
-    if (over || !words.text) return false;
+    if (!words.text) return false;
+    if (over) return page.some(({ text }) => isEcho(words.text, { text }));
     if (answers) return parseAnswer(words.text)?.is === "yes" && page.some(({ text }) => isEcho(words.text, { text }));
     const echoed = page.filter(aloud => isEcho(words.text, aloud));
     if (echoed.some(({ aside, filler }) => aside || filler)) return true;
@@ -1147,7 +1149,7 @@ export class VoiceDesk implements Desk {
     const prompt = { chat: said.chat, text: words, doubts, spoken: { input: call.mode === "hands_free" ? call.mode : "push_to_talk", at: spokenAt } as const, held: said.held, scrap: isScrap(call, speechMs, levelDb) };
     const own = this.isOwnVoice(call, said, prompt, levelDb);
     // Else nothing in it can count, nor tell how loud the user is.
-    const counts = words && !own && (!said.over || spokenOrder(words) === "quiet");
+    const counts = words && (said.over ? spokenOrder(words) === "quiet" : !own);
     const stray = call.mode === "hands_free" && counts ? this.strayed(call, prompt, levelDb) : undefined;
     this.happens({ type: "WRITTEN", said, words: prompt, own, stray, level: levelDb });
   }

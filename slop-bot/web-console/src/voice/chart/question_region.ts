@@ -86,7 +86,7 @@ const talkedOver: Moves<"TALKED_OVER"> = [
   {},
 ];
 
-const settled: Did = { do: [{ do: "notice", text: "That was already settled, so what you said did nothing." }] };
+export const settled: Did = { do: [{ do: "notice", text: "That was already settled, so what you said did nothing." }] };
 
 const toWords = ({ command, question }: Context, { text, unclear }: Of<"ANSWER">) => !command && question ? answerToWords(question, text, unclear) : undefined;
 const says = (is: "yes" | "no" | "number"): When<"ANSWER"> => ({ name: is, holds: (context, event) => toWords(context, event)?.is === is });
