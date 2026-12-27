@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -169,24 +170,23 @@ func (r *recorded) loudest(from, to int64) float64 {
 
 func TestWordsAreReallyWhereItSays(t *testing.T) {
 	s, m := real(t)
+	const step, near = sampleRate / 40, sampleRate * 3 / 40
 	for _, name := range m.Voices {
 		for _, rate := range []float32{1, 1.5} {
-			said := &recorded{}
-			var stops []provider.WordAt
-			require.NoError(t, s.Synthesise(t.Context(), &provider.Speech{Text: content.NewText("I looked at both of them. Stop. Stop. That is all there was."), Voice: name, Rate: rate, Place: func(_ int64, words []provider.WordAt) {
-				for _, w := range words {
-					if w.Text.Reveal() == "Stop" {
-						stops = append(stops, w)
-					}
-				}
+			said, words := &recorded{}, []provider.WordAt{}
+			require.NoError(t, s.Synthesise(t.Context(), &provider.Speech{Text: content.NewText("I looked at both of them. Stop. Stop. That is all there was."), Voice: name, Rate: rate, Place: func(_ int64, more []provider.WordAt) {
+				words = append(words, more...)
 			}}, said))
-			require.Len(t, stops, 2, name)
-			for _, w := range stops {
-				// A sentence ends before it, so that is all but silent.
-				word, before := said.loudest(w.From, w.To), said.loudest(w.From-sampleRate/20, w.From)
-				t.Logf("%s %v: %.2f s, %.2f in it and %.2f before", name, rate, float64(w.To-w.From)/sampleRate, word, before)
-				assert.Greater(t, word, 0.15, "%s at %v", name, rate)
-				assert.Greater(t, word, 1.5*before, "%s at %v", name, rate)
+			require.Len(t, words, 13, name)
+			for _, w := range words {
+				if w.Text.Reveal() == "Stop" { // others may hardly be said
+					assert.Greater(t, said.loudest(w.From, w.To), 0.15, "%s at %v", name, rate)
+				}
+			}
+			for at := int64(0); at+step <= int64(len(said.pcm)/content.BytesPerSample); at += step {
+				if said.loudest(at, at+step) > 0.3 {
+					assert.True(t, slices.ContainsFunc(words, func(w provider.WordAt) bool { return at+step > w.From-near && at < w.To+near }), "%s at %v: %d ms", name, rate, at/24)
+				}
 			}
 		}
 	}

@@ -227,7 +227,7 @@ func (s *synthesiser) piece(ctx context.Context, v *voice, p *piece, rate float3
 	from, to := loudIn(made[0].Float32)
 	var words []provider.WordAt
 	if len(made) > 1 {
-		words = s.tokens.place(p, made[1].Float32, len(made[0].Float32), from)
+		words = s.tokens.place(p, made[1].Float32, len(made[0].Float32), from, to)
 	}
 	return encode(made[0].Float32[from:to], time.Duration(float32(p.pause)/rate)), words, nil
 }
@@ -238,9 +238,9 @@ const (
 	frame   = sampleRate / 40
 )
 
-// place is where the words of p are in its sound of so many samples, without the
-// first ones, or nil if the lengths aren't those of the sound.
-func (t tokens) place(p *piece, lengths []float32, samples, without int) []provider.WordAt {
+// place is where the words of p are in what is kept of its sound of so many samples,
+// or nil if the lengths aren't those of the sound.
+func (t tokens) place(p *piece, lengths []float32, samples, from, to int) []provider.WordAt {
 	starts := make([]int64, 1, len(lengths)+1) // of each phoneme, and where the last ends
 	for _, n := range lengths {
 		starts = append(starts, starts[len(starts)-1]+int64(n)*frame)
@@ -257,12 +257,10 @@ func (t tokens) place(p *piece, lengths []float32, samples, without int) []provi
 	if starts[len(starts)-1] != int64(samples) || len(lengths) != next+1 {
 		return nil
 	}
+	kept := func(rune int) int64 { return min(max(starts[at[rune]], int64(from)), int64(to)) - int64(from) }
 	words := make([]provider.WordAt, len(p.words))
 	for i, w := range p.words {
-		words[i] = provider.WordAt{
-			Text: content.NewText(w.word),
-			From: starts[at[w.from]] - int64(without), To: starts[at[w.to]] - int64(without),
-		}
+		words[i] = provider.WordAt{Text: content.NewText(w.word), From: kept(w.from), To: kept(w.to)}
 	}
 	return words
 }
