@@ -343,7 +343,7 @@ or "stop talking" and the like, and the engine is sure enough of it: 0.25
 while the reply comes back clean, and 0.6 for 10 s after another sound as loud, as
 that may be its echo.
 
-If the reply has those words in it, or one that sounds like them, such as "stopped",
+If the reply has those words in it ("it", "be" and "please" aside), or one that sounds like them, such as "stopped",
 "top", "start" or "step", it may be the reply's own echo. Then it has to be -20 dB or
 louder and 0.6 sure, as somebody at the microphone is, and one of these has to hold:
 

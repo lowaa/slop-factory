@@ -135,7 +135,7 @@ func (o *Orders) Judge(said *provider.Transcription, replies []Reply, over *Over
 		}
 	}
 	if has {
-		o.weigh(j, strings.Join(plainWords(said.Text), " "), over, since, at)
+		o.weigh(j, strings.Join(telling(said), " "), over, since, at)
 		return j
 	}
 	needed := sureOrder
@@ -184,11 +184,17 @@ func (o *Orders) weigh(j *Judgement, order string, over *Over, since, at time.Ti
 	}
 }
 
+// telling is the words of an order that say what it is. The echo of "stop" and the
+// start of the next word is heard as "stop it" too, so the rest prove nothing.
+func telling(said *provider.Transcription) []string {
+	return slices.DeleteFunc(plainWords(said.Text), func(w string) bool { return w == "it" || w == "be" || w == "please" })
+}
+
 // echoes is how many times all of said may be from the words read aloud. A word's
 // start is easily lost, and "stopped" and "top" are also heard as "stop".
 func echoes(said *provider.Transcription, read []string) int {
 	least := len(read)
-	for _, heard := range plainWords(said.Text) {
+	for _, heard := range telling(said) {
 		part := heard
 		if len(heard) > 3 {
 			part = heard[1:]

@@ -185,8 +185,8 @@ func TestAccuracyOfStopOverAReply(t *testing.T) {
 	var after []time.Duration
 	for line := range strings.Lines(r.logs.String()) {
 		if _, took, ok := strings.Cut(line, `a short order was heard over a reply"`); ok {
-			_, took, _ = strings.Cut(took, "after=")
-			d, err := time.ParseDuration(strings.TrimSpace(took))
+			_, took, _ = strings.Cut(took, " after=")
+			d, err := time.ParseDuration(strings.Fields(took)[0])
 			require.NoError(t, err)
 			after = append(after, d)
 		}
