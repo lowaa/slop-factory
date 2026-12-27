@@ -80,7 +80,7 @@ export interface Context extends Speech, Requests, Waiting, Holding {
   unclear?: string;
   // The last there was.
   reading?: Reading;
-  // A spoken cancellation to ask about first.
+  // A spoken cancellation to ask about first. What else is asked waits for that.
   doubtfulCancel?: Turn & { why: CancelDoubt };
 }
 
@@ -361,8 +361,9 @@ export function shownOf({ at, context }: DeskSnapshot): Shown {
     problem: at.chat === "missing" || at.chat === "unreachable" ? at.chat : undefined,
     following: context.following,
     cutOff: at.chat === "cut_off",
-    command: context.command,
-    question: context.question,
+    // One thing is asked at a time. What waits is shown after that.
+    command: context.doubtfulCancel ? undefined : context.command,
+    question: context.doubtfulCancel ? undefined : context.question,
     seeking: at.command === "seeking",
     doubtfulCancel: context.doubtfulCancel,
     cancelling: at.turn === "cancelling" || at.turn === "doubtful_meanwhile",

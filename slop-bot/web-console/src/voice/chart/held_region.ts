@@ -4,7 +4,7 @@ import { heldOrder } from "../held_orders";
 import { parseCommand } from "../phrases";
 import type { Context, DeskCondition, DeskMoves, DeskRegion, DeskSnapshot, Did, Effect, Event, Of } from "./desk_chart";
 import { isHandsFree } from "./listening";
-import { openId } from "./question_region";
+import { askedId } from "./question_region";
 import { sourcesOf } from "./speech_region";
 import { ignored } from "./statechart";
 
@@ -221,6 +221,6 @@ export function isCalm({ at, context }: DeskSnapshot, { busy, quiet }: Around) {
 export function dismissalIn(context: Context, { id, text }: { id: string; text: string }): Effect | undefined {
   const key = newestHeld(context);
   const order = heldOrder(text);
-  if (key === undefined || !order?.plain || order.do !== "dismiss" || context.command?.ask.kind === "held" || openId(context) !== id) return undefined;
+  if (key === undefined || !order?.plain || order.do !== "dismiss" || context.command?.ask.kind === "held" || askedId(context) !== id) return undefined;
   return { do: "dismiss_held", key, all: !!order.all };
 }
