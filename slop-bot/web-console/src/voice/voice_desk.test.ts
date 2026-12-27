@@ -198,6 +198,21 @@ describe("asking first", () => {
     expect(b.chat.sent).toMatchObject([{ chat: "8", action: "queue", turn: "4" }]);
     expect(b.chat.followed).toEqual(["7"]);
   });
+
+  // The question shows before its words are found.
+  it("isn't aloud for a user who is answering already", async () => {
+    await b.enter();
+    await b.hold();
+    b.desk.release();
+    void b.stream.receive({ kind: "transcript", utterance: 1, text: "Merge ticket 234", final: true, doubts: merge });
+    for (let i = 0; i < 40 && !b.state.question; i++) await Promise.resolve(); // oxlint-disable-line no-await-in-loop -- one after another
+    expect(b.state.question).toBeDefined();
+    b.desk.press();
+    await b.settle();
+    b.desk.discard();
+    await b.settle();
+    expect(b.announced).toEqual([]);
+  });
 });
 
 describe("a prompt that didn't get through", () => {
