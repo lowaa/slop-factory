@@ -3,9 +3,12 @@ package kokoro
 import (
 	"bufio"
 	"context"
+	"encoding/binary"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -147,4 +150,44 @@ func said(t *testing.T, v *pronounce.Voice, term string) string {
 		all = append(all, s.Phonemes)
 	}
 	return strings.Join(all, " ")
+}
+
+type recorded struct{ pcm []byte }
+
+func (r *recorded) Write(_ context.Context, pcm []byte) error {
+	r.pcm = append(r.pcm, pcm...)
+	return nil
+}
+
+// loudest is the greatest height of its samples, of 1.
+func (r *recorded) loudest(from, to int64) float64 {
+	most := 0.0
+	for i := from; i < to; i++ {
+		most = max(most, math.Abs(float64(int16(binary.LittleEndian.Uint16(r.pcm[2*i:]))))/math.MaxInt16) // #nosec G115 -- the same bits
+	}
+	return most
+}
+
+func TestWordsAreReallyWhereItSays(t *testing.T) {
+	s, m := real(t)
+	const step, near = sampleRate / 40, sampleRate * 3 / 40
+	for _, name := range m.Voices {
+		for _, rate := range []float32{1, 1.5} {
+			said, words := &recorded{}, []provider.WordAt{}
+			require.NoError(t, s.Synthesise(t.Context(), &provider.Speech{Text: content.NewText("I looked at both of them. Stop. Stop. That is all there was."), Voice: name, Rate: rate, Place: func(_ int64, more []provider.WordAt) {
+				words = append(words, more...)
+			}}, said))
+			require.Len(t, words, 13, name)
+			for _, w := range words {
+				if w.Text.Reveal() == "Stop" { // others may hardly be said
+					assert.Greater(t, said.loudest(w.From, w.To), 0.15, "%s at %v", name, rate)
+				}
+			}
+			for at := int64(0); at+step <= int64(len(said.pcm)/content.BytesPerSample); at += step {
+				if said.loudest(at, at+step) > 0.3 {
+					assert.True(t, slices.ContainsFunc(words, func(w provider.WordAt) bool { return at+step > w.From-near && at < w.To+near }), "%s at %v: %d ms", name, rate, at/24)
+				}
+			}
+		}
+	}
 }

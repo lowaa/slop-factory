@@ -102,7 +102,7 @@ func TestOnlyWhatHasBeenReadCanBeAnEcho(t *testing.T) {
 	text := strings.Repeat("abcd ", 10) + "stop and go on"
 	judge := func(r doubt.Reply, after time.Duration) bool {
 		r.Began = began
-		return new(doubt.Orders).Judge(sounded("Stop.", 0.9), []doubt.Reply{r}, &doubt.Over{Level: -20, Lone: true}, began.Add(after)).Not == ""
+		return new(doubt.Orders).Judge(sounded("Stop.", 0.9), []doubt.Reply{r}, &doubt.Over{Level: -20, From: began, Lone: true}, began.Add(after)).Not == ""
 	}
 	plain := doubt.Reply{Text: content.NewText(text)}
 	assert.True(t, judge(plain, 1990*time.Millisecond))
@@ -132,6 +132,7 @@ func TestAWordThatIsStillToComeTakesMoreThanNone(t *testing.T) {
 		"quieter":              {0.9, doubt.Over{Level: -21, Lone: true, Clean: true}, "loud and sure"},
 		"after another sound":  {0.9, doubt.Over{Level: -14}, "no other sound"},
 	} {
+		c.over.From = began
 		j := new(doubt.Orders).Judge(sounded("Stop.", c.sure), replies, &c.over, began.Add(time.Second))
 		assert.Equal(t, c.lacks, j.Lacks, name)
 		assert.Equal(t, c.lacks == "", j.Not == "", name)
@@ -181,4 +182,46 @@ func TestAnOrderSaidMoreOftenThanItWasRead(t *testing.T) {
 	assert.Equal(t, "in the reply", j.Not, "those of the last reply don't count")
 	assert.Zero(t, j.Before)
 	assert.True(t, j.Loud)
+}
+
+func TestOnlyAWordThatWasJustPlayedCanBeAnEcho(t *testing.T) {
+	t.Parallel()
+	after := func(ms int) time.Time { return began.Add(time.Duration(ms) * time.Millisecond) }
+	at := func(text string, from, to int) doubt.Said {
+		return doubt.Said{Text: content.NewText(text), From: after(from), To: after(to)}
+	}
+	replies := []doubt.Reply{{
+		Text: content.NewText("Stop it, then go on and stop again."), Began: began, Timed: true,
+		Words: []doubt.Said{at("Stop", 0, 300), at("it", 300, 500), at("then", 900, 1200), at("stop", 5000, 5300)},
+	}}
+	judge := func(from int, over doubt.Over) *doubt.Judgement {
+		over.Level, over.From = -20, after(from)
+		return new(doubt.Orders).Judge(sounded("Stop.", 0.6), replies, &over, after(from+300))
+	}
+	alone := doubt.Over{Lone: true}
+	for from, near := range map[int]int{0: 1, 1299: 1, 1300: 0, 4400: 0, 4401: 1, 6299: 1, 6300: 0} {
+		j := judge(from, alone)
+		assert.Equal(t, near, j.Near, from)
+		assert.Equal(t, near == 0, j.Not == "", from)
+		assert.True(t, j.Timed)
+	}
+	for from, own := range map[int]int{-100: -100, 400: 400, 2400: 2400, 2600: -2400, 5400: 400} {
+		assert.Equal(t, time.Duration(own)*time.Millisecond, *judge(from, alone).Own, "to the nearest")
+	}
+	assert.True(t, judge(2000, alone).ByTiming)
+	assert.False(t, judge(400, alone).ByTiming, "it doesn't count")
+	assert.False(t, judge(2000, doubt.Over{Lone: true, Clean: true, Still: true}).ByTiming, "it counts in any case")
+	assert.Equal(t, 1, judge(4400, alone).Echoes)
+	assert.Equal(t, 2, judge(4401, alone).Echoes, "both have been played")
+	assert.Equal(t, "no other sound", judge(2000, doubt.Over{}).Lacks)
+	o := &doubt.Orders{}
+	for _, c := range []struct {
+		from int
+		is   bool
+	}{{400, false}, {1499, false}, {2598, false}, {3698, true}} {
+		j := o.Judge(sounded("Stop.", 0.6), replies, &doubt.Over{Level: -20, From: after(c.from), Lone: true}, after(c.from+300))
+		assert.Equal(t, c.is, j.Not == "", "%d: right after one that was refused", c.from)
+	}
+	untimed := append(replies, doubt.Reply{Text: content.NewText("All is well."), Began: began})
+	assert.False(t, new(doubt.Orders).Judge(sounded("Stop.", 0.6), untimed, &doubt.Over{Level: -20, From: after(2000), Lone: true}, after(2300)).Timed)
 }

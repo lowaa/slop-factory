@@ -47,6 +47,7 @@ type playback struct {
 	sent, played int64
 	complete     bool // all of it has been sent
 	says         content.Text
+	timing       timing
 }
 
 // playbacks says what is asked for, one at a time and in order.
@@ -58,6 +59,7 @@ type playbacks struct {
 	queue []*playback          // those of live yet to be said
 	heard time.Time            // when the client last told of speech it had played or stopped
 	was   doubt.Reply          // the last to end
+	delay *int32               // of the client's device in ms, when it last told, or nil if it can't tell
 	added chan struct{}
 	// moved is told when there is less speech unheard.
 	moved chan struct{}
@@ -85,6 +87,9 @@ func (ps *playbacks) audible() bool {
 	return !ps.heard.IsZero() && time.Since(ps.heard) < echo
 }
 
+// untold is in the log for what nobody can tell.
+const untold = "unknown"
+
 // justSaid is how long after a reply a word of it may still be heard to end.
 const justSaid = 3 * time.Second
 
@@ -105,8 +110,20 @@ func (ps *playbacks) aloud() []doubt.Reply {
 	return all
 }
 
+// delayed is how far behind the client last said its device is, for the log.
+func (ps *playbacks) delayed() any {
+	ps.mu.Lock()
+	defer ps.mu.Unlock()
+	if ps.delay == nil {
+		return untold
+	}
+	return time.Duration(*ps.delay) * time.Millisecond
+}
+
 func (p *playback) reply() doubt.Reply {
-	return doubt.Reply{Text: p.says, Began: p.sounded, Rate: p.asked.GetRate()}
+	r := doubt.Reply{Text: p.says, Began: p.sounded, Rate: p.asked.GetRate()}
+	r.Words, r.Timed = p.timing.said(p.sent, time.Now())
+	return r
 }
 
 func (ps *playbacks) get(id string) *playback {
@@ -211,6 +228,8 @@ func (ps *playbacks) progress(m *pb.PlaybackProgress) {
 	if n := m.GetPlayedSamples(); n > p.played && n <= p.sent {
 		p.played = n
 		ps.heard = time.Now()
+		ps.delay = m.OutputDelayMs
+		p.timing.report(n, ps.heard, ps.delay)
 	}
 	heard := p.complete && p.played == p.sent
 	ps.mu.Unlock()
@@ -291,6 +310,11 @@ func (ps *playbacks) say(p *playback) error {
 	began := ps.synthesising(p)
 	reply, err := ps.c.session.Speak(set, &session.Choice{Profile: p.asked.GetProfile(), Consents: p.asked.GetConsents()}, &provider.Speech{
 		Text: speech.Text, Voice: p.asked.GetVoice(), Rate: p.asked.GetRate(), Pronunciations: p.asked.GetPronunciations(),
+		Place: func(until int64, words []provider.WordAt) {
+			ps.mu.Lock()
+			defer ps.mu.Unlock()
+			p.timing.place(until, words)
+		},
 	})
 	if err != nil {
 		return err

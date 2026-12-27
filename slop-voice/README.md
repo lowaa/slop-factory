@@ -343,14 +343,15 @@ or "stop talking" and the like, and the engine is sure enough of it: 0.25
 while the reply comes back clean, and 0.6 for 10 s after another sound as loud, as
 that may be its echo.
 
-If the reply has those words in it ("it", "be" and "please" aside), or one that sounds like them, such as "stopped",
-"top", "start" or "step", it may be the reply's own echo. Then it has to be -20 dB or
+If the reply has those words in it ("it", "be" and "please" aside), or one that sounds
+like them, such as "stopped", "top", "start" or "step", it may be the reply's own echo. Then it has to be -20 dB or
 louder and 0.6 sure, as somebody at the microphone is, and one of these has to hold:
 
 - The reply had gone on for 3 s with no speech and no noise of 90 ms or more over it
   above the sensitivity's level, and no other sound as loud came in the 10 s before.
-- The reply can't have read out such a word yet, however fast the voice, and the only
-  other sounds as loud in those 10 s were orders like it.
+- The reply hasn't just read out such a word, and the only other sounds as loud in
+  those 10 s were orders like it, none of them refused in the 1.1 s before: people wait
+  longer to say it again, and scraps after an echo don't.
 - It was said again: at least as many like it were refused since the reply began as
   the reply can have read out such words, all of them 0.9 sure, and this one too. Each
   echo is of a word of its own, so one of them was the user's. But for those orders,
@@ -358,18 +359,31 @@ louder and 0.6 sure, as somebody at the microphone is, and one of these has to h
 
 Otherwise the reply goes on, and "stop talking" said slowly, or a tap, ends it.
 
+"Just" is from 0.3 s before the word was played to 1 s after it, as a phone takes a
+while to sound it. Kokoro tells where each word is in its speech, and the page how much
+of that it has played. It is a guess, and so any such word counts that the fastest voice
+can have read since the reply began, if the voice doesn't tell (another adapter, or an
+engine from before `engines/onnx.sh` built one that does), if the page has said nothing
+for a second, or if the browser doesn't say how far behind the device is, or says more
+than 0.5 s, as some Bluetooth speakers are.
+
 At most four are transcribed at once and then one every two seconds, and one is dropped
 as soon as somebody talks for longer. A profile that sends voice off this machine is
 never used for it. The log has numbers alone:
 
-- `a short order was heard over a reply speech=128ms level_db=-31 after=210ms sure=0.87 clean=true still=true into=6.4s`:
+- `a short order was heard over a reply speech=128ms level_db=-31 after=210ms sure=0.87 clean=true still=true into=6.4s delay=40ms own=none rule=usual`:
   `sure` is how sure the engine was of the words, `clean` is that no other sound as
   loud came in the 10 s before, `still` that no
   speech or noise did for 3 s of the reply, `into` how long the reply had gone on, and
-  `after` is from the end of the word
+  `after` is from the end of the word. `delay` is how far behind the browser said the
+  device is, and `own` how long after the reply's own such word it was said, the nearest
+  one, less than 0 if before: `none` if it has none, and either is `unknown` if nobody can
+  tell. `rule` is `timing` if it counted only because it is known when the reply said the
+  word, and else `usual`
 - `a short sound over a reply was left alone speech=160ms level_db=-15 why="not sure" sure=0.41 clean=false still=false into=2.1s`
-- `a short sound over a reply was left alone speech=192ms level_db=-16 why="in the reply" sure=0.98 clean=true still=false into=2.2s echoes=1 before=0 lacks=quiet`:
-  `echoes` is how many such words the reply can have read out by then, `before` how
+- `a short sound over a reply was left alone speech=192ms level_db=-16 why="in the reply" sure=0.98 clean=true still=false into=2.2s echoes=1 before=0 near=1 timed=true lacks=quiet delay=40ms own=900ms`:
+  `echoes` is how many such words the reply can have read out by then, `near` how many
+  of them just now, `timed` that this was known and not guessed, `before` how
   many orders like it were refused since it began, and `lacks` what it took to count
 
 `why` says what to look into when "stop" did nothing:
@@ -585,6 +599,12 @@ is built from this repo, with Go, a C compiler and curl:
 slop-voice/engines/onnx.sh      # ONNX Runtime, for kokoro and both kinds of detection
 slop-voice/engines/whisper.sh   # whisper.cpp, for transcription. Needs Docker too
 ```
+
+Build them again after an upgrade, and then `slop-voice service restart`: a reload keeps
+a model that hasn't changed, with the engine it has. An older engine still works, but may
+not do all that this version asks of it. The log says `provider loaded kind=synthesis ...
+times_words=true` if Kokoro's tells when each word is said, which hearing "stop"
+[over a reply](#talking-over-a-reply) goes by.
 
 They go in `~/.local/share/slop-voice/engines` (under `$XDG_DATA_HOME` if that
 is set). To listen with a graphics card, for example, build both, then

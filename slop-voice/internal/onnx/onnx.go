@@ -167,7 +167,8 @@ func (s *Session) Run(ctx context.Context, inputs ...*Tensor) ([]*Tensor, error)
 	if err != nil {
 		return nil, err
 	}
-	if len(a.Outputs) != len(s.model.Outputs) {
+	// An engine installed before it knew of Inner answers without.
+	if n := len(a.Outputs) - len(s.model.Outputs); n != 0 && n != len(s.model.Inner) {
 		return nil, ErrFailed
 	}
 	outputs := make([]*Tensor, len(a.Outputs))

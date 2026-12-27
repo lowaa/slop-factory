@@ -92,6 +92,7 @@ export class TestPlayer implements Player {
   onAudible: Player["onAudible"] = () => {};
   readonly log: string[] = [];
   readonly lagMs = 40;
+  readonly knownLagMs = 40;
   // What is being heard, as the test says.
   heard: string | undefined;
 

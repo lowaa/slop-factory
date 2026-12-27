@@ -65,7 +65,7 @@ func model(t *testing.T) *config.Model {
 
 func newTalk(t *testing.T) *talk {
 	t.Helper()
-	k := &talk{engine: standIn(t), remote: speechtest.New(t)}
+	k := &talk{engine: standIn(t, ""), remote: speechtest.New(t)}
 	k.remote.Transcript, k.remote.Audio = "heard", []byte("elsewhere!")
 	m := model(t)
 	store := models.New(&models.Options{Dir: t.TempDir()})

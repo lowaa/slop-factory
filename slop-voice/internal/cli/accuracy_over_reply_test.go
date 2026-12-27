@@ -2,11 +2,13 @@ package cli_test
 
 import (
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -51,6 +53,7 @@ var longReplies = []string{
 // aside is what came of the short sounds over one reply.
 type aside struct {
 	bar           *listening.Bar // nil is that of normal sensitivity
+	played        []doubt.Said   // the words of the reply, if it is known when they were
 	heard, orders int
 	words         []string // of the orders
 }
@@ -63,10 +66,10 @@ func (a *aside) over(t *testing.T, r *real, pcm []int16, text string) *follower 
 		bar = voiceapi.Bar(pb.Sensitivity_SENSITIVITY_NORMAL)
 	}
 	start := time.Unix(1, 0)
-	silences, replies := &doubt.Orders{}, []doubt.Reply{{Text: content.NewText(text), Began: start.Add(time.Second / 2)}}
+	silences, replies := &doubt.Orders{}, []doubt.Reply{{Text: content.NewText(text), Began: start.Add(time.Second / 2), Timed: a.played != nil, Words: a.played}}
 	return r.listenOver(t, slices.Concat(make([]int16, second/2), pcm, make([]int16, 4*second)), bar, func(said *provider.Transcription, o *listening.Overheard, at time.Duration) *listening.Verdict {
 		a.heard++
-		j := silences.Judge(said, replies, &doubt.Over{Level: o.Level, Clean: o.Clean, Still: o.Still, Lone: o.Lone, Quiet: o.Quiet}, start.Add(at))
+		j := silences.Judge(said, replies, &doubt.Over{Level: o.Level, From: start.Add(at - o.At.Sub(o.From)), Clean: o.Clean, Still: o.Still, Lone: o.Lone, Quiet: o.Quiet}, start.Add(at))
 		if j.Not == "" {
 			a.orders++
 			a.words = append(a.words, said.Text.Reveal())
@@ -288,4 +291,106 @@ func TestAccuracyOfAnEarlyStop(t *testing.T) {
 		t.Logf("%d replies, %d transcriptions, %d taken for an order (%s)", replies, all.heard, all.orders, strings.Join(all.words, " "))
 		assert.Zero(t, all.orders)
 	})
+}
+
+// TestAccuracyOfAReplysOwnStop has it known when a reply said "stop".
+func TestAccuracyOfAReplysOwnStop(t *testing.T) {
+	r := newRealSaying(t, realTranscriber(), 200*time.Millisecond, replyVoices)
+	kokoro, _, err := r.set.Synthesiser("")
+	require.NoError(t, err)
+	// read is text as a voice says it, and when each word is played by aside.over.
+	read := func(t *testing.T, text, voice string) ([]int16, []doubt.Said) {
+		said, words := &recorder{}, []doubt.Said{}
+		when := func(sample int64) time.Time {
+			return time.Unix(1, 0).Add(time.Second/2 + time.Duration(sample)*time.Second/time.Duration(kokoro.Encoding().SampleRate))
+		}
+		require.NoError(t, kokoro.Synthesise(t.Context(), &provider.Speech{Text: content.NewText(text), Voice: voice, Place: func(_ int64, more []provider.WordAt) {
+			for _, w := range more {
+				words = append(words, doubt.Said{Text: w.Text, From: when(w.From), To: when(w.To)})
+			}
+		}}, said))
+		require.NotEmpty(t, words, "engines/onnx.sh builds an engine that tells")
+		return resampled(said.pcm, kokoro.Encoding().SampleRate), words
+	}
+	files, err := filepath.Glob(filepath.Join(os.Getenv("SLOP_VOICE_ACCURACY"), "words", "stop", "*.wav"))
+	require.NoError(t, err)
+	require.NotEmpty(t, files)
+	text := "Stop signs were first used in Detroit. They were white, and later yellow. Red came much later, once a dye was found that didn't fade."
+	behind, played := read(t, text, replyVoices[0])
+	for _, from := range []float64{1.5, 2} {
+		t.Run(fmt.Sprintf("stop %v s into it", from), func(t *testing.T) {
+			t.Parallel()
+			ended := 0
+			for _, file := range files {
+				pcm, _ := readWAV(t, file)
+				mic := slices.Concat(make([]int16, int(from*second)), at(-16, trimmed(pcm)), make([]int16, second))
+				if len((&aside{bar: byItsWords(), played: played}).over(t, r, over(mic, at(-70, behind)), text).starts) > 0 {
+					ended++
+				}
+			}
+			t.Logf("%d of %d", ended, len(files))
+			assert.GreaterOrEqual(t, 100*ended, 80*len(files))
+		})
+	}
+	type echo struct {
+		text   string
+		pcm    []int16
+		played []doubt.Said
+	}
+	var said []echo
+	for _, voice := range replyVoices {
+		for _, text := range []string{
+			"Stop the service first, with its own command. Then stop the queue as well. Last, start both again.",
+			"Stop, look and listen. That is what we were told. Do not stop on the track, and never stop looking.",
+			"You asked how to end it. Press stop once. Press stop twice to clear it, and hold stop to shut it down.",
+		} {
+			pcm, words := read(t, text, voice)
+			said = append(said, echo{text, at(-21, pcm), words})
+		}
+	}
+	// ended is how many of the replies ended themselves, by how late they came back.
+	var mu sync.Mutex
+	ended, replies := map[float64]int{}, 0
+	lates := []float64{0, 0.3, 0.6, 1}
+	t.Run("echo", func(t *testing.T) {
+		for seed := range uint64(6) {
+			dice := rand.New(rand.NewPCG(5, 7+seed)) // #nosec G404 -- the same each time
+			for _, late := range lates {
+				var left [][]int16
+				for _, e := range said {
+					left = append(left, slices.Concat(make([]int16, int(late*second)), patches(dice, e.pcm)))
+				}
+				replies += len(left)
+				t.Run(fmt.Sprintf("%v s late, %d", late, seed), func(t *testing.T) {
+					t.Parallel()
+					for i, e := range said {
+						if a := (&aside{bar: byItsWords(), played: e.played}); len(a.over(t, r, left[i], e.text).starts) > 0 {
+							mu.Lock()
+							ended[late]++
+							mu.Unlock()
+							t.Logf("reply %d: %s", i, strings.Join(a.words, " "))
+						}
+					}
+				})
+			}
+		}
+	})
+	all := 0
+	for _, late := range lates {
+		all += ended[late]
+		t.Logf("%v s late: %d of %d", late, ended[late], replies/len(lates))
+	}
+	// Scraps of other words are heard as "stop" now and then, wherever the reply's own
+	// was. On 27 December 2026 that ended 18 of these 576, and 8 of the 144 that were 1 s
+	// late.
+	assert.LessOrEqual(t, all, byChance(18, 576, replies), "of %d", replies)
+	assert.LessOrEqual(t, ended[1], byChance(8, 144, replies/len(lates)), "of those 1 s late")
+}
+
+// byChance is the most of n that a rate measured as had of of comes to by chance: three
+// standard deviations of a binomial over it, which about 3 such runs in 1000 go beyond.
+// So 18 of 576 (3.1%) may be 30 (5.2%), and 8 of 144 (5.6%) may be 16 (11%).
+func byChance(had, of, n int) int {
+	rate := float64(had) / float64(of)
+	return int(float64(n)*rate + 3*math.Sqrt(float64(n)*rate*(1-rate)))
 }

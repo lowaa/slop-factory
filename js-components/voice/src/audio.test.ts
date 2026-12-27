@@ -216,8 +216,11 @@ describe("WebAudioPlayer", () => {
   it("says how far behind the device is, as far as the browser knows", () => {
     const { context, player } = setup();
     expect(player.lagMs).toBe(0);
-    Object.assign(context, { baseLatency: 0.01, outputLatency: 0.03 });
+    Object.assign(context, { baseLatency: 0.01 });
+    expect(player.knownLagMs).toBeUndefined();
+    Object.assign(context, { outputLatency: 0.03 });
     expect(player.lagMs).toBeCloseTo(40);
+    expect(player.knownLagMs).toBeCloseTo(40);
   });
 
   it("leaves what is being heard alone when a later one is stopped", () => {

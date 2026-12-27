@@ -9,6 +9,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/require"
 
@@ -19,10 +20,14 @@ import (
 )
 
 // standIn is a directory with this test's own program as the engine: its
-// TestMain calls runStandIn first.
-func standIn(t testing.TB) *engineLog {
+// TestMain calls runStandIn first. lengths is what is odd about those of its
+// phonemes, or "".
+func standIn(t testing.TB, lengths string) *engineLog {
 	t.Helper()
 	dir := t.TempDir()
+	if lengths != "" {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "lengths"), []byte(lengths), 0o600))
+	}
 	self, err := os.Executable()
 	require.NoError(t, err)
 	require.NoError(t, os.Symlink(self, filepath.Join(dir, onnx.Program)))
@@ -83,7 +88,28 @@ func (r *runtime) Load(m *onnxhost.Model) (onnxhost.Session, error) {
 	case "g2p-decoder.onnx":
 		return run(decode), nil
 	}
-	return run(r.speak), nil
+	how, err := os.ReadFile(filepath.Join(r.dir, "lengths"))
+	switch {
+	case string(how) == "unknown" && m.Inner != nil:
+		return nil, errors.New("it has no such value")
+	case string(how) == "of another type" && m.Inner != nil:
+		return run(func(context.Context, []*onnxhost.Tensor) (*onnxhost.Tensor, error) {
+			return nil, errors.New("output 1 isn't float32")
+		}), nil
+	case string(how) == "ignored" || m.Inner == nil:
+		return run(r.speak), nil
+	case string(how) == "wrong":
+		return timed{run(func(ctx context.Context, in []*onnxhost.Tensor) (*onnxhost.Tensor, error) {
+			t, err := r.speak(ctx, in)
+			if t != nil {
+				t.Float32 = t.Float32[1:]
+			}
+			return t, err
+		})}, nil
+	case err != nil && !errors.Is(err, os.ErrNotExist):
+		return nil, err
+	}
+	return timed{run(r.speak)}, nil
 }
 
 // decode guesses "GˈEs" for whatever starts with a g, and nothing otherwise.
@@ -144,6 +170,23 @@ func (r *runtime) log(line string) error {
 	defer func() { _ = f.Close() }()
 	_, err = f.WriteString(line + "\n")
 	return err
+}
+
+// timed is speak, with how long each phoneme is.
+type timed struct{ run }
+
+func (r timed) Run(ctx context.Context, in []*onnxhost.Tensor) ([]*onnxhost.Tensor, error) {
+	out, err := r.run.Run(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	n := len(in[0].Int64)
+	lengths, all := make([]float32, n), []rune(kokorotest.Phonemes)
+	lengths[0], lengths[n-1] = 40, 40
+	for i, id := range in[0].Int64[1 : n-1] {
+		lengths[i+1] = 4 * float32(utf8.RuneLen(all[id-1]))
+	}
+	return append(out, &onnxhost.Tensor{Shape: []int64{int64(n)}, Float32: lengths}), nil
 }
 
 type run func(ctx context.Context, in []*onnxhost.Tensor) (*onnxhost.Tensor, error)
