@@ -433,6 +433,31 @@ it("leaves alone what may have arrived when the user goes on, and takes the rest
   expect(b.chat.sent[1].requestId).toBe(b.chat.sent[0].requestId);
 });
 
+// Today's behaviour, which #480 is to put right.
+it("sends twice what waits behind a question if the user goes on", async () => {
+  await b.starts();
+  await b.ends();
+  await b.goesOn();
+  await b.written("Merge ticket 234.", merge);
+  await b.ends();
+  await b.goesOn();
+  await b.written("Which chat is this?");
+  await b.ends();
+  await b.written("And test it.");
+  expect(b.state.question?.text).toBe("Merge ticket 234.");
+  expect(b.chat.sent).toEqual([]);
+  await b.starts();
+  await b.settle();
+  expect(sent()).toEqual([["start", "And test it.", undefined]]);
+  await b.ends();
+  await b.written("Then tell me.");
+  const { key, text } = b.state.question!;
+  expect(text).toBe("Merge ticket 234. And test it. Then tell me.");
+  b.desk.answer(key, text);
+  await b.settle();
+  expect(b.chat.sent.map(prompt => prompt.text)).toEqual(["And test it.", text]);
+});
+
 it("keeps to the chat in which it was begun", async () => {
   b.chat.add({ id: "8", title: "Another" });
   await asked();

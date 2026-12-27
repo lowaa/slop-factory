@@ -140,6 +140,10 @@ export class VoiceWalk {
   private readonly approved = new Set<string>();
   private readonly sentAs = new Map<string, string>();
   private readonly wrongs: string[] = [];
+  // What waited behind a question and was sent as the user went on talking,
+  // which may be sent once more with the rest (#480).
+  private readonly behind = new Set<string>();
+  private goesOn = false;
   // What came back through the microphone. The user may have said over a reply
   // what it says itself, so that is sent.
   private readonly echoed = new Set<string>();
@@ -158,6 +162,8 @@ export class VoiceWalk {
   private naming = false;
   private wroteAt = 0;
   private both = false;
+  // What was written down last was said hands-free.
+  private free = false;
   private away = false;
   private calm = false;
 
@@ -166,7 +172,7 @@ export class VoiceWalk {
     vi.spyOn(Math, "random").mockImplementation(this.roll);
     const { bench } = this;
     bench.renewAfterMs = 600_000;
-    names.forEach((title, i) => bench.chat.add({ id: String(20 + i), title, activity: `2026-01-01T1${i}:00:00Z` }));
+    names.forEach((title, i) => bench.chat.add({ id: String(40 + i), title, activity: `2026-01-01T1${i}:00:00Z` }));
     bench.chat.send = prompt => this.send(prompt);
     bench.chat.cancel = (chat, turn) => this.cancel(chat, turn);
     this.record = new VoiceRecord(bench);
@@ -192,9 +198,10 @@ export class VoiceWalk {
     const { chat } = this.bench;
     chat.sent.push(prompt);
     this.checkSent(prompt);
-    if (this.chance(0.04)) return Promise.reject(new VoiceChatError("refused", "busy"));
+    const known = this.requests.get(prompt.requestId);
+    if (!known && this.chance(0.04)) return Promise.reject(new VoiceChatError("refused", "busy"));
     if (this.chance(0.04)) return Promise.reject(new VoiceChatError("unknown", "unreachable"));
-    const message = this.requests.get(prompt.requestId) ?? this.accept(prompt);
+    const message = known ?? this.accept(prompt);
     if (this.chance(0.05)) return Promise.reject(new VoiceChatError("unknown", "unreachable"));
     if (this.chance(0.2)) return new Promise<{ message: string }>(resolve => { this.slow.push(() => resolve({ message })); });
     return Promise.resolve({ message });
@@ -256,7 +263,8 @@ export class VoiceWalk {
       const work = this.work.get(number);
       if (!work) continue;
       const before = this.sentAs.get(number);
-      if (before !== undefined && before !== requestId && this.requests.has(before) && !this.echoed.has(number)) this.wrongs.push(`${number} is sent twice`);
+      if (before !== undefined && before !== requestId && this.requests.has(before) && !this.echoed.has(number) && !this.behind.has(number)) this.wrongs.push(`${number} is sent twice`);
+      if (this.goesOn) this.behind.add(number);
       this.sentAs.set(number, requestId);
       if (work.chat !== chat) this.wrongs.push(`${number} is sent to ${chat}, and was said to ${work.chat}`);
       if ((work.needsYes || work.moved) && !this.approved.has(number)) this.wrongs.push(`${number} is sent without a yes`);
@@ -272,9 +280,9 @@ export class VoiceWalk {
       // talked over as the user went elsewhere may be read twice (#477).
       if (asks && !this.asked.some(one => text.includes(one))) throw wrong(`it reads a question that it doesn’t ask: ${text}`);
     }
-    // Hands-free it may ask both, which stays so after that (#475).
+    // It may ask both of what was said hands-free, which stays so after that (#475).
     const both = !!state.question && !!state.doubtfulCancel;
-    if (both && !state.hands && !this.both) throw wrong("it asks two things at once");
+    if (both && !this.free && !this.both) throw wrong("it asks two things at once");
     this.both = both;
     this.checkHeard();
   }
@@ -307,7 +315,9 @@ export class VoiceWalk {
   // The user.
 
   private get current() {
-    return this.ears.get(this.bench.stream);
+    // A new stream takes over only once nothing is said on the old one.
+    const speaks = [...this.ears.values()].find(({ stream, aloud }) => aloud.size && !stream.signal.aborted);
+    return speaks ?? this.ears.get(this.bench.stream);
   }
 
   private get open() {
@@ -351,7 +361,8 @@ export class VoiceWalk {
     const { utterance, chat, answers: question, over, echo } = saying;
     const { text, doubts, levelDb } = echo === undefined ? all : { text: echo, doubts: [], levelDb: -20 };
     const asked = this.open;
-    if (echo === undefined) this.meant(saying, { text, doubts, levelDb }, ears.stream.mode === "hands_free");
+    this.free = ears.stream.mode === "hands_free";
+    if (echo === undefined) this.meant(saying, { text, doubts, levelDb });
     else for (const number of numbers(echo)) this.echoed.add(number);
     const { notice } = this.bench.state;
     this.told(`${chat} says “${text}”`);
@@ -366,17 +377,17 @@ export class VoiceWalk {
   }
 
   // meant is what the user's own words are, whatever the page makes of them.
-  private meant({ chat, answers: question }: Saying, { text, doubts, levelDb }: Words, handsFree: boolean) {
+  private meant({ chat, answers: question }: Saying, { text, doubts, levelDb }: Words) {
     const reasons = doubts.map(({ reason }) => reason);
     const moved = this.bench.state.chat?.id !== chat;
     for (const number of numbers(text)) {
       this.work.set(number, {
-        chat, moved, named: handsFree && this.naming, shown: false, settled: false,
+        chat, moved, named: this.free && this.naming, shown: false, settled: false,
         needsYes: reasons.some(reason => reason !== "brief"), stray: levelDb === quiet || reasons.some(reason => reason !== "critical"),
       });
     }
     if (question !== undefined && question === this.open && agrees.test(text)) this.approve(question);
-    if (commands.includes(text)) this.naming = handsFree && /^(?:switch|open|call) /i.test(text);
+    if (commands.includes(text)) this.naming = this.free && /^(?:switch|open|call) /i.test(text);
     this.wroteAt = performance.now();
   }
 
@@ -387,6 +398,7 @@ export class VoiceWalk {
   private async begins(ears: Ears, echo?: string) {
     const saying = { ...this.begun(echo), utterance: ++ears.utterances };
     ears.hearing = saying;
+    this.goesOn = !!this.bench.state.question;
     await ears.stream.receive({ kind: "speech_started", utterance: saying.utterance });
   }
 
@@ -411,7 +423,11 @@ export class VoiceWalk {
     return [
       [2, "a while passes", () => pass(bench, this.one([500, 1000, 3000, 20_000]))],
       [0.3, "two minutes pass", () => pass(bench, 121_000)],
-      [0.6, "goes to another chat", () => bench.page.go(this.one(bench.chat.recent).id)],
+      [0.6, "goes to another chat", () => {
+        bench.page.go(this.one(bench.chat.recent).id);
+        this.away = false;
+        desk.setAway(false); // it takes the place of the list or the settings
+      }],
       [0.3, "taps Stop speaking", () => desk.stopSpeaking()],
       [0.2, "leaves the page, and is back", () => {
         const { id } = state.chat ?? idle;
@@ -619,6 +635,7 @@ export class VoiceWalk {
     this.told(what);
     await act();
     await this.after();
+    this.goesOn = false;
   }
 
   // end has all come right again, and sees that nothing was lost and that the
