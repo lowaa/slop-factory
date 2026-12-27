@@ -102,7 +102,7 @@ func TestOnlyWhatHasBeenReadCanBeAnEcho(t *testing.T) {
 	text := strings.Repeat("abcd ", 10) + "stop and go on"
 	judge := func(r doubt.Reply, after time.Duration) bool {
 		r.Began = began
-		return new(doubt.Orders).Judge(sounded("Stop.", 0.9), []doubt.Reply{r}, &doubt.Over{Level: -20, Lone: true}, began.Add(after)).Not == ""
+		return new(doubt.Orders).Judge(sounded("Stop.", 0.9), []doubt.Reply{r}, &doubt.Over{Level: -20, From: began, Lone: true}, began.Add(after)).Not == ""
 	}
 	plain := doubt.Reply{Text: content.NewText(text)}
 	assert.True(t, judge(plain, 1990*time.Millisecond))
@@ -132,6 +132,7 @@ func TestAWordThatIsStillToComeTakesMoreThanNone(t *testing.T) {
 		"quieter":              {0.9, doubt.Over{Level: -21, Lone: true, Clean: true}, "loud and sure"},
 		"after another sound":  {0.9, doubt.Over{Level: -14}, "no other sound"},
 	} {
+		c.over.From = began
 		j := new(doubt.Orders).Judge(sounded("Stop.", c.sure), replies, &c.over, began.Add(time.Second))
 		assert.Equal(t, c.lacks, j.Lacks, name)
 		assert.Equal(t, c.lacks == "", j.Not == "", name)
