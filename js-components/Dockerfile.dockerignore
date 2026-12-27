@@ -19,6 +19,7 @@
 !dev-tools/lint/ratchet.sh
 !dev-tools/lint/findings.mjs
 !dev-tools/lint/oxlintrc.base.json
+!dev-tools/browser/own_network.sh
 !js-components/lint_baseline
 !js-components/lint_baseline/**
 

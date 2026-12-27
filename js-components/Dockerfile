@@ -51,6 +51,8 @@ COPY dev-tools/style-check/stylelint_ratchet/ratchet.mjs ./dev-tools/style-check
 # And the oxlint ratchet (dev-tools/lint/README.md); every package's
 # .oxlintrc.json extends the shared config.
 COPY dev-tools/lint/oxlint.sh dev-tools/lint/ratchet.sh dev-tools/lint/findings.mjs dev-tools/lint/oxlintrc.base.json ./dev-tools/lint/
+# slop-bot/web-console/test.sh runs its browser suites through it.
+COPY dev-tools/browser/own_network.sh ./dev-tools/browser/own_network.sh
 
 # lint, typecheck and the vitest suites (jsdom): Node only.
 FROM deps AS unit
