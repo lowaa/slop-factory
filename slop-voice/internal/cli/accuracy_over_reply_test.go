@@ -50,6 +50,7 @@ var longReplies = []string{
 
 // aside is what came of the short sounds over one reply.
 type aside struct {
+	bar           *listening.Bar // nil is that of normal sensitivity
 	heard, orders int
 	words         []string // of the orders
 }
@@ -57,9 +58,13 @@ type aside struct {
 // over has the pipeline hear pcm while text is read aloud.
 func (a *aside) over(t *testing.T, r *real, pcm []int16, text string) *follower {
 	t.Helper()
+	bar := a.bar
+	if bar == nil {
+		bar = voiceapi.Bar(pb.Sensitivity_SENSITIVITY_NORMAL)
+	}
 	start := time.Unix(1, 0)
 	silences, replies := &doubt.Orders{}, []doubt.Reply{{Text: content.NewText(text), Began: start.Add(time.Second / 2)}}
-	return r.listenOver(t, slices.Concat(make([]int16, second/2), pcm, make([]int16, 4*second)), voiceapi.Bar(pb.Sensitivity_SENSITIVITY_NORMAL), func(said *provider.Transcription, o *listening.Overheard, at time.Duration) *listening.Verdict {
+	return r.listenOver(t, slices.Concat(make([]int16, second/2), pcm, make([]int16, 4*second)), bar, func(said *provider.Transcription, o *listening.Overheard, at time.Duration) *listening.Verdict {
 		a.heard++
 		j := silences.Judge(said, replies, &doubt.Over{Level: o.Level, Clean: o.Clean, Still: o.Still, Lone: o.Lone, Quiet: o.Quiet}, start.Add(at))
 		if j.Not == "" {
@@ -187,4 +192,100 @@ func TestAccuracyOfStopOverAReply(t *testing.T) {
 		}
 	}
 	t.Logf("from the end of the order to hearing it: half within %v, 95%% within %v", percentile(after, 50), percentile(after, 95))
+}
+
+// byItsWords has all but long speech judged by its words, as a phone's short "stop" is.
+func byItsWords() *listening.Bar {
+	bar := *voiceapi.Bar(pb.Sensitivity_SENSITIVITY_NORMAL)
+	bar.MinSpeech = 450 * time.Millisecond
+	return &bar
+}
+
+// TestAccuracyOfAnEarlyStop has 150 people say "stop" in the first seconds of a reply
+// that says it too, and again when nothing came of it. Then replies that say it two and
+// three times come back as echo.
+func TestAccuracyOfAnEarlyStop(t *testing.T) {
+	r := newRealSaying(t, realTranscriber(), 200*time.Millisecond, replyVoices)
+	kokoro, _, err := r.set.Synthesiser("")
+	require.NoError(t, err)
+	say := func(t *testing.T, text, voice string) []int16 {
+		said := &recorder{}
+		require.NoError(t, kokoro.Synthesise(t.Context(), &provider.Speech{Text: content.NewText(text), Voice: voice}, said))
+		return trimmed(resampled(said.pcm, kokoro.Encoding().SampleRate))
+	}
+	files, err := filepath.Glob(filepath.Join(os.Getenv("SLOP_VOICE_ACCURACY"), "words", "stop", "*.wav"))
+	require.NoError(t, err)
+	require.NotEmpty(t, files)
+	slices.Sort(files)
+	for _, reply := range []struct {
+		name, text  string
+		first, both int // the least in 100 that end it at once, and with the second
+	}{
+		{"says it later on", "Honey bees live in groups of many thousands. They talk by dancing, and share where the flowers are. In winter they gather in a ball, and never stop moving to keep warm.", 88, 88},
+		{"starts with it", "Stop signs were first used in Detroit. They were white, and later yellow. Red came much later, once a dye was found that didn't fade.", 0, 25},
+	} {
+		behind := say(t, reply.text, replyVoices[0])
+		for _, at1 := range []float64{1, 1.5, 2, 2.5} {
+			t.Run(fmt.Sprintf("stop %v s into a reply that %s", at1, reply.name), func(t *testing.T) {
+				t.Parallel()
+				first, again := 0, 0
+				for i, file := range files {
+					pcm, _ := readWAV(t, file)
+					word, at2 := at(-16, trimmed(pcm)), at1+[]float64{1.5, 1.75, 2}[i%3]
+					mic := make([]int16, int((at2+1.5)*second))
+					copy(mic[int(at1*second):], word)
+					copy(mic[int(at2*second):], word)
+					all := &aside{bar: byItsWords()}
+					starts := all.over(t, r, over(mic, at(-70, behind)), reply.text).starts
+					switch {
+					case len(starts) == 0:
+					case starts[0] < int64((at2+0.5)*second): // over begins with half a second of silence
+						first++
+					default:
+						again++
+					}
+				}
+				t.Logf("%d of %d the first time, %d more the second", first, len(files), again)
+				assert.GreaterOrEqual(t, 100*first, reply.first*len(files))
+				assert.GreaterOrEqual(t, 100*(first+again), reply.both*len(files))
+			})
+		}
+	}
+	filler := strings.Fields("the red bus goes along the river and over a bridge to a market where people buy bread and apples and then it goes back by the old road")
+	t.Run("echo of replies that say it again and again", func(t *testing.T) {
+		t.Parallel()
+		dice, all, replies := rand.New(rand.NewPCG(3, 4)), &aside{bar: byItsWords()}, 0 // #nosec G404 -- the same each time
+		for _, voice := range replyVoices {
+			word, read := say(t, "Stop.", voice), map[int][]int16{}
+			for n := 2; n <= len(filler); n += 3 {
+				read[n] = say(t, strings.Join(filler[:n], " ")+".", voice)
+			}
+			for _, times := range []int{2, 3} {
+				for _, gap := range []float64{1, 1.5, 2, 3, 5} {
+					rest, words := make([]int16, max(0, int(gap*second)-len(word))), 0
+					for n, pcm := range read {
+						if n > words && len(pcm) <= len(rest) {
+							words = n
+						}
+					}
+					if words > 0 {
+						copy(rest, at(-21, read[words]))
+					}
+					text, mic := "", []int16(nil)
+					for n := range times {
+						if n > 0 {
+							text += strings.Join(filler[:words], " ") + ". "
+							mic = append(mic, patches(dice, rest)...)
+						}
+						text += "Stop. "
+						mic = append(mic, at(-21, word)...)
+					}
+					all.over(t, r, mic, text)
+					replies++
+				}
+			}
+		}
+		t.Logf("%d replies, %d transcriptions, %d taken for an order (%s)", replies, all.heard, all.orders, strings.Join(all.words, " "))
+		assert.Zero(t, all.orders)
+	})
 }

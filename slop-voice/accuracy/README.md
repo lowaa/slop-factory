@@ -39,6 +39,7 @@ SLOP_VOICE_ACCURACY=/tmp/clips SLOP_VOICE_ACCURACY_MODEL=whisper-large-v3 go tes
 | sentences | 396 requests to an assistant, of one sentence or more, and the 335 sentences, at five settings of `pause` | nothing: it shows how many become several prompts, and how many ends are noticed late |
 | interruptions | a voice over a reply, and a reply, a room and noise alone, at each sensitivity | nothing: it shows what gets through |
 | stop over a reply | "stop" said by 150 people over a reply, at five levels and with two of echo, and the echo of 88 replies, all through or in patches | that 80% at -30 dB or louder end the reply, and no more false stops than below |
+| an early stop | the same 150 people 1 to 2.5 s into a reply that says "stop" too, and again 1.5 to 2 s later, and the echo of 80 replies that say it two or three times | that 88% end one that says it later on at the first try, that 25% end one that starts with it at the first or second, and that no echo does |
 | engines keep to themselves | one sentence, while it watches the engine | that the engine opens no network connection and writes no file |
 | scraps | 150 ms to a second cut from the middle of a sentence, and silence, hiss and taps | that at most 3 of 60 up to 300 ms are sent, "stop" aside, never a stock phrase, and nothing that isn't speech |
 | length of speech | the scraps up to 700 ms and the single words | nothing: it shows how much speech the detector finds in each. It needs no transcriber |
@@ -356,9 +357,10 @@ with no loud speech or noise over it. Without those 3 s, three of 88 replies in 
 at -20 dB ended themselves in their first words. With them none did, in four different
 sets of patches, though 50 patches there were loud and sure enough. An echo that is
 hardly there, at -70 dB, does sound like speech to the detector, so only what is above
-the sensitivity's level counts against the 3 s. Looking only for the words read around
-that moment was no better: how far a reply has got is known in samples, and one full of
+the sensitivity's level counts against the 3 s. Trusting any "stop" that isn't among the words read around that moment was no better: how far a reply has got is known in samples, and one full of
 numbers is read at 5 to 6 letters a second, others at 12 to 19.
+
+@@EARLY@@
 
 A phone was tried once, on 26 December 2026: three replies of 20 to
 31 s, and one about stopping a server, left no sound that was logged, so -70 dB is
