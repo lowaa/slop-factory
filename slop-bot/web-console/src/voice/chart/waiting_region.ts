@@ -35,7 +35,8 @@ const again = (nth: number): Did => ({ keep: { nth }, do: [start(nth)] });
 const enough = [{ to: "idle" as const, act: (): Did => ({ do: [stop] }) }];
 
 const wait = (...tone: Effect[]) => ({ requests }: Context, { turn }: Of<"REQUEST_SENT">): Did =>
-  ({ keep: { sent: turn, nth: 0, requests: requests + 1 }, do: [...tone, start(0)] });
+  // What the agent said until now was of something else, maybe cancelled since.
+  ({ keep: { sent: turn, nth: 0, requests: requests + 1, untold: undefined }, do: [...tone, start(0)] });
 
 const sent = (before: Effect[]): Moves<"REQUEST_SENT"> => [
   { when: { name: "no call, or not wanted", holds: (_, { wanted }, at) => !wanted || at.link !== "connected" }, to: "idle", act: () => ({ do: before }) },

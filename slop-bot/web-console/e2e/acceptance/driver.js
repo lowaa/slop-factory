@@ -60,13 +60,14 @@
   });
   // The tone that tells that a request was sent, by its length: nothing that is
   // spoken comes in one piece that short right after a prompt went out.
-  let tone = { from: Infinity, to: -Infinity };
+  // The two clocks may differ by a little.
+  let tone = { at: Infinity, from: Infinity, to: -Infinity };
   // oxlint-disable-next-line typescript/unbound-method -- applied to the node it is called on
   AudioBufferSourceNode.prototype.start = new Proxy(AudioBufferSourceNode.prototype.start, {
     apply(start, source, args) {
       const from = performance.now() + Math.max(0, (args[0] ?? 0) - source.context.currentTime) * 1000;
       const { duration = Infinity } = source.buffer ?? {};
-      if (duration < 0.12 && from - (prompts.at(-1) ?? -Infinity) < 200) tone = { from, to: from + duration * 1000 + 60 };
+      if (duration < 0.12 && from - (prompts.at(-1) ?? -Infinity) < 200) tone = { at: from, from: from - 40, to: from + duration * 1000 + 60 };
       return Reflect.apply(start, source, args);
     },
   });
@@ -114,7 +115,7 @@
     // A test does the talking.
     Object.assign(window, { acceptance: {
       loud, turns, prompts,
-      tones: () => Number.isFinite(tone.from) ? 1 : 0,
+      tones: () => Number.isFinite(tone.at) ? 1 : 0,
       // The microphone hears all that the page plays, as loud as it is.
       hearItself() {
         for (const [output, tap] of taps) {
@@ -142,7 +143,7 @@
   async function turn(name, over) {
     const speech = await load(name);
     prompts.length = turns.length = 0;
-    tone = { from: Infinity, to: -Infinity };
+    tone = { at: Infinity, from: Infinity, to: -Infinity };
     const said = talk(speech);
     let silentAfter;
     if (over) {
@@ -167,7 +168,7 @@
     const wordsAt = began.find(at => at >= prompts[0] && at < repliedAt);
     const since = at => Number.isFinite(at) && prompts.length ? at - prompts[0] : undefined;
     return { clip: name, over, silentAfter, spoke, asked: asks(), prompts: prompts.length, turn: first,
-      toneMs: since(tone.from), wordsMs: since(wordsAt),
+      toneMs: since(tone.at), wordsMs: since(wordsAt),
       // Two clocks that share nothing but the agent's time.
       seenPromptMs: prompts.length ? prompts[0] - said.ended : undefined,
       seenOverheadMs: heardAt && first?.outcome === "spoken" ? heardAt - said.ended - first.agentWaitMs : undefined };

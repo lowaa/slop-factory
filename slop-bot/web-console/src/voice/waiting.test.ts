@@ -155,6 +155,26 @@ async function nothing() {
   expect(words()).toEqual([]);
 }
 
+it("doesn't say what the agent did for a request that was cancelled", async () => {
+  await asks();
+  reports("11", "I am reading the logs.");
+  reports("12", "I found the cause.");
+  await b.stream.receive({ kind: "speech_prepared", playbackId: lastSaid().playbackId, speechClass: "milestone", fallback: "" });
+  await b.finishes();
+  await pass(b, 4000);
+  await b.finishes(); // too soon to be said
+  await b.desk.cancelTurn({ chat: { id: "7", title: "Review component" }, turn: "10" });
+  b.chat.update({ working: false });
+  await pass(b, 60_000);
+  await b.utters("Update the docs.");
+  b.chat.update({ working: true, turn: "11" }, [said("11", "Update the docs.")]);
+  await pass(b, 1800);
+  await areHeard();
+  await pass(b, 13_200);
+  expect(words()).toHaveLength(2);
+  expect(lastSaid()).toMatchObject({ source: "announcement" });
+});
+
 describe("no sound and no words", () => {
   it("for what is typed", async () => {
     await b.handsFree();
@@ -283,6 +303,18 @@ describe("words that fill a silence", () => {
     b.chat.give({ kind: "status", status: "live" });
     await pass(b, 60_000);
     expect(words()).toHaveLength(1);
+  });
+
+  // A cough, or the words' own echo, isn't a wish for silence.
+  it("go on after a sound that was no words", async () => {
+    b.sounds();
+    await b.starts();
+    expect(stopped()).toHaveLength(1);
+    await b.finishes();
+    await b.ends();
+    await b.written("");
+    await pass(b, 13_000);
+    expect(words()).toHaveLength(2);
   });
 
   it("wait while the user talks", async () => {

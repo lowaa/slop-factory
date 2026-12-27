@@ -559,6 +559,12 @@ describe("in every state that can be reached", () => {
     }
   });
 
+  it("says nothing of what the agent did before the request", () => {
+    const those = filling.steps.filter(({ event, from, effects }) => event.type === "REQUEST_SENT" && from.snapshot.context.untold && effects.some(effect => effect.do === "start_timer"));
+    expect(those.length).toBeGreaterThan(0);
+    for (const { after } of those) expect(after.context.untold).toBeUndefined();
+  });
+
   it("has a way on to silence", () => {
     expect(stuck(speech.places, speech.steps, ({ snapshot: { at } }) => at.speech === "silent" && at.link === "connected").map(story)).toEqual([]);
   });
