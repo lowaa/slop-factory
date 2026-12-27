@@ -675,6 +675,26 @@ func TestAnOrderTooShortForTheBar(t *testing.T) {
 		assert.Equal(t, 1320*time.Millisecond, last().Into)
 		assert.Contains(t, d.logs.String(), "into=1.32s")
 	})
+	run("comes over a quiet reply if only maybe orders came over it in 3 s", everything, func(t *testing.T, d *desk) {
+		const second = "__________"
+		quiet := func(before string) bool {
+			d.bar = nil
+			d.say(second)
+			d.bar = bar
+			d.say(before + "aa___")
+			return d.over[len(d.over)-1].Quiet
+		}
+		assert.False(t, quiet(second+"mm___"), "it has only begun")
+		assert.True(t, quiet(second+second+second+"_"))
+		assert.True(t, quiet(second+second+"mm___"+second))
+		assert.False(t, d.over[len(d.over)-1].Still)
+		assert.True(t, quiet(second+second+"qmm___"+second), "the start of that word")
+		assert.True(t, quiet(second+second+"qm_m___"+second), "and with a dip in it")
+		assert.True(t, quiet(second+second+"q_mm___"+second), "and just before it")
+		assert.False(t, quiet(second+second+"qq___mm___"+second), "a noise before it")
+		assert.False(t, quiet(second+second+"mm___qq___"+second), "a noise after it")
+		assert.False(t, quiet(second+second+"bb___"+second), "another word")
+	})
 	run("comes over a still reply once that has gone on for 3 s without a loud sound", everything, func(t *testing.T, d *desk) {
 		const second = "__________"
 		still := func(before string) bool {

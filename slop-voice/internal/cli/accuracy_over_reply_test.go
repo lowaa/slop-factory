@@ -61,7 +61,7 @@ func (a *aside) over(t *testing.T, r *real, pcm []int16, text string) *follower 
 	silences, replies := &doubt.Orders{}, []doubt.Reply{{Text: content.NewText(text), Began: start.Add(time.Second / 2)}}
 	return r.listenOver(t, slices.Concat(make([]int16, second/2), pcm, make([]int16, 4*second)), voiceapi.Bar(pb.Sensitivity_SENSITIVITY_NORMAL), func(said *provider.Transcription, o *listening.Overheard, at time.Duration) *listening.Verdict {
 		a.heard++
-		j := silences.Judge(said, replies, &doubt.Over{Level: o.Level, Clean: o.Clean, Still: o.Still, Lone: o.Lone}, start.Add(at))
+		j := silences.Judge(said, replies, &doubt.Over{Level: o.Level, Clean: o.Clean, Still: o.Still, Lone: o.Lone, Quiet: o.Quiet}, start.Add(at))
 		if j.Not == "" {
 			a.orders++
 			a.words = append(a.words, said.Text.Reveal())

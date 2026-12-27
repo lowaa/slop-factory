@@ -83,14 +83,15 @@ func (o *Orders) Judge(said *provider.Transcription, replies []Reply, over *Over
 		j.Not = "other words"
 		return j
 	}
-	since := at
+	since, has := at, false
 	for i := range replies {
 		j.Echoes += echoes(said, replies[i].read(at))
+		has = has || echoes(said, plainWords(replies[i].Text)) > 0
 		if replies[i].Began.Before(since) {
 			since = replies[i].Began
 		}
 	}
-	if j.Echoes > 0 {
+	if has {
 		o.weigh(j, strings.Join(plainWords(said.Text), " "), over, since, at)
 		return j
 	}
@@ -104,8 +105,9 @@ func (o *Orders) Judge(said *provider.Transcription, replies []Reply, over *Over
 	return j
 }
 
-// weigh decides on an order that the replies, which began at since, have read out
-// too.
+// weigh decides on an order that is in the replies too, which began at since. Until
+// they have read it out it can't be its echo, but scraps of other words are heard as
+// orders as well, so it takes more than in a reply without it.
 func (o *Orders) weigh(j *Judgement, order string, over *Over, since, at time.Time) {
 	o.refused = slices.DeleteFunc(o.refused, func(r refused) bool { return r.at.Before(since) })
 	for _, r := range o.refused {
@@ -120,6 +122,9 @@ func (o *Orders) weigh(j *Judgement, order string, over *Over, since, at time.Ti
 	case over.Clean && over.Still:
 	case !over.Lone:
 		j.Lacks = "no other sound"
+	case j.Echoes == 0:
+	case !over.Quiet:
+		j.Lacks = "quiet"
 	case j.Before < j.Echoes:
 		// Each echo is of a word of its own, so with more of them than words one was
 		// the user's.

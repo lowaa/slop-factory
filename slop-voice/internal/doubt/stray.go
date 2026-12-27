@@ -80,6 +80,8 @@ type Over struct {
 	// has, and the reply has gone on for long enough to tell. Lone: those that came
 	// lately were all refused orders that were as loud and sure as the user's.
 	Clean, Still, Lone bool
+	// Quiet is Still but for those orders.
+	Quiet bool
 }
 
 func silencing(said *provider.Transcription) bool {

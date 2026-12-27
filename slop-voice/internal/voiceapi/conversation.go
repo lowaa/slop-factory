@@ -330,9 +330,9 @@ func (c *conversation) bar() *listening.Bar {
 func (c *conversation) orders(o *listening.Overheard) func(*provider.Transcription) *listening.Verdict {
 	aloud, at := c.playbacks.aloud(), time.Now()
 	return func(said *provider.Transcription) *listening.Verdict {
-		j := c.silences.Judge(said, aloud, &doubt.Over{Level: o.Level, Clean: o.Clean, Still: o.Still, Lone: o.Lone}, at)
+		j := c.silences.Judge(said, aloud, &doubt.Over{Level: o.Level, Clean: o.Clean, Still: o.Still, Lone: o.Lone, Quiet: o.Quiet}, at)
 		v := &listening.Verdict{Not: j.Not, Sure: j.Sure, Maybe: j.Loud && j.Not != ""}
-		if j.Echoes > 0 {
+		if j.Echoes > 0 || j.Lacks != "" {
 			v.Log = append(v.Log, "echoes", j.Echoes, "before", j.Before)
 		}
 		if j.Lacks != "" {

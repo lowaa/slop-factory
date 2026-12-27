@@ -130,6 +130,8 @@ type Overheard struct {
 	// Lone: the other sounds as loud that came over the reply lately were all taken
 	// for the user's order, or for what may have been one.
 	Lone bool
+	// Quiet is Still but for those.
+	Quiet bool
 	// Into is how long the reply has been going on.
 	Into time.Duration
 }
@@ -217,8 +219,8 @@ type speech struct {
 // loud is where a sound was that may have been an order. maybe: it was one, or as
 // much like one as the user's.
 type loud struct {
-	at    int64
-	maybe bool
+	from, at int64
+	maybe    bool
 }
 
 // settle is for whoever is about to tell it, and false if that has been done.
@@ -469,7 +471,7 @@ func (l *Listener) overhear(ctx context.Context, bar *Bar) {
 		l.restart()
 		return
 	}
-	still := l.still(bar, near, unlike)
+	still, quiet := l.still(bar, near, unlike)
 	if bar.orderly(faint) {
 		l.leave(faint, "too quiet")
 	}
@@ -484,11 +486,11 @@ func (l *Listener) overhear(ctx context.Context, bar *Bar) {
 	}
 	l.loud = slices.DeleteFunc(l.loud, func(b *loud) bool { return l.received-b.at > int64(samples(echoing, l.Format)) })
 	over := &Overheard{
-		Sound: *near, Still: still, Into: lasting(int(l.received-l.since), l.Format),
+		Sound: *near, Still: still, Quiet: quiet, Into: lasting(int(l.received-l.since), l.Format),
 		Clean: len(l.loud) == 0,
 		Lone:  !slices.ContainsFunc(l.loud, func(b *loud) bool { return !b.maybe }),
 	}
-	this := &loud{at: l.received}
+	this := &loud{from: l.received - int64(l.ear.near.lasted), at: l.received}
 	l.loud = append(l.loud, this)
 	if l.aside != nil || !l.asides.take(l.received, l.Format) {
 		l.leave(near, "too many")
@@ -512,25 +514,32 @@ func (l *Listener) overhear(ctx context.Context, bar *Bar) {
 		return
 	}
 	audio.Expect(orders)
-	quiet := samples(apart, l.Format)
-	l.aside = &speech{audio: audio, sound: near, last: l.received - int64(quiet), lastAt: l.arrived.Add(-apart), over: over, loud: this, judge: l.Orders(over)}
+	pause := samples(apart, l.Format)
+	l.aside = &speech{audio: audio, sound: near, last: l.received - int64(pause), lastAt: l.arrived.Add(-apart), over: over, loud: this, judge: l.Orders(over)}
 	l.transcribe(ctx, l.aside)
 }
 
 // still reports whether nothing loud came over the reply for a while before near,
 // and takes note of near and unlike, the sounds that have just ended, if any. What
-// runs into near is part of it: the hiss of "stop" doesn't sound like speech.
-func (l *Listener) still(bar *Bar, near, unlike *Sound) bool {
+// runs into near is part of it: the hiss of "stop" doesn't sound like speech. quiet is
+// still but for what may have been the user's orders.
+func (l *Listener) still(bar *Bar, near, unlike *Sound) (still, quiet bool) {
 	// A shorter noise is a tap or a key, which says nothing of an echo.
 	if near == nil && (unlike == nil || unlike.Speech < bar.Order) {
-		return false
+		return false, false
 	}
 	from, gap := l.received-int64(samples(stillness, l.Format)), int64(samples(apart, l.Format))
 	l.noises = slices.DeleteFunc(l.noises, func(at int64) bool { return at < from })
 	began := l.received - int64(l.ear.near.lasted)
-	still := l.since < from && !slices.ContainsFunc(l.noises, func(at int64) bool { return at < began-gap })
+	if near != nil && l.since < from {
+		before := slices.DeleteFunc(slices.Clone(l.noises), func(at int64) bool { return at >= began-gap })
+		still = len(before) == 0
+		quiet = !slices.ContainsFunc(before, func(at int64) bool {
+			return !slices.ContainsFunc(l.loud, func(b *loud) bool { return b.maybe && at >= b.from-gap && at <= b.at })
+		})
+	}
 	l.noises = append(l.noises, l.received-gap)
-	return near != nil && still
+	return still, quiet
 }
 
 // restart forgets what came over the reply so far.
