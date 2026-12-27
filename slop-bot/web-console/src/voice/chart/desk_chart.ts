@@ -11,6 +11,7 @@ import type { Work } from "../switchboard";
 import type { FollowEvent, Snapshot as Opened } from "../voice_chat";
 import { chat } from "./chat_region";
 import { command } from "./command_region";
+import { held, nothingHeld, type Holding } from "./held_region";
 import { link } from "./link_region";
 import { isHandsFree } from "./listening";
 import { microphone, type Facing, type HandsFreeEnd, type Said } from "./microphone_region";
@@ -21,11 +22,12 @@ import { Statechart, type Condition, type Move, type Outcome, type Region, type 
 import { turn } from "./turn_region";
 import { nothingSent, waiting, type Standing, type Waiting } from "./waiting_region";
 
-// What the Voice page is doing. What isn't in it yet is in voice_desk.ts.
+// What the Voice page is doing. voice_desk.ts tells it what happens, and carries out
+// what it decides.
 
 export type Following = Extract<FollowEvent, { kind: "status" }>["status"];
 export type Reason = Exclude<OpenReason, "renewal">;
-export type Timer = "cut_off" | "reopening" | "dying_away" | "words";
+export type Timer = "cut_off" | "reopening" | "dying_away" | "words" | "news";
 
 // Replaced at each selection, as the same chat may be opened again before it
 // answered the first time.
@@ -47,7 +49,7 @@ export interface Reading {
   stoppable: boolean;
 }
 
-export interface Context extends Speech, Requests, Waiting {
+export interface Context extends Speech, Requests, Waiting, Holding {
   // What is being said now, by the button or hands-free. utterance: which one,
   // where Slop Voice says so.
   begun?: { said: Said; utterance?: number };
@@ -95,7 +97,7 @@ export type Event =
   | { type: "AWAY"; away: boolean }
   // Hands-free, Slop Voice hears someone. request: what it is part of, unless it
   // is for a question. uninterrupted: as in Beside.
-  | { type: "SPEECH_BEGAN"; utterance: number; facing: Facing & Pick<Said, "recent">; request: SpokenRequest; repeats: boolean; held?: number; page: Aloud[]; uninterrupted: boolean }
+  | { type: "SPEECH_BEGAN"; utterance: number; facing: Facing & Pick<Said, "recent">; request: SpokenRequest; repeats: boolean; page: Aloud[]; uninterrupted: boolean }
   | { type: "SPEECH_ENDED"; utterance: number }
   // The microphone was turned off, or failed, in the middle of it.
   | { type: "CUT_SHORT" }
@@ -132,8 +134,26 @@ export type Event =
   | { type: "NO"; key: number }
   | { type: "AS_MESSAGE"; key: number }
   | { type: "PICK"; key: number; chat: string }
-  // What was held back was sent or dismissed.
-  | { type: "HELD_GONE"; held: number }
+  // Words that nobody may have meant for the agent are to be kept on screen.
+  | { type: "HOLD"; words: Utterance; why: HeldFor; turn?: string; level?: number }
+  // What the user says of what was held as they began to speak.
+  | { type: "ABOUT_HELD"; words: Utterance }
+  | { type: "SEND_HELD"; key: number }
+  // all: those before it, too. aloud: the user said so, and hears what came of it.
+  | { type: "DISMISS_HELD"; key: number; all: boolean; aloud: boolean }
+  // One of them was left for long enough.
+  | { type: "CLEAR_DUE"; key: number }
+  // listing: the page shows all of them, or no longer. hidden: it is out of sight.
+  | { type: "SHOW_HELD"; listing: boolean; hidden: boolean }
+  // Something changed that they may be kept for.
+  | { type: "REST_HELD"; hidden: boolean }
+  // The user has asked something of this chat, or of the page.
+  | { type: "ASKED_ELSE" }
+  // There is something held to tell of and nothing else goes on, or no longer.
+  | { type: "CALM" }
+  | { type: "STIR" }
+  // It has been like that for a moment.
+  | { type: "NEWS_DUE" }
   // Whoever comes back later may not know what was asked.
   | { type: "HUSH" }
   // All that belonged to the chat before is gone.
@@ -245,7 +265,7 @@ export type Effect =
   // Does what the page was told, and sends the agent everything else. read: the
   // user has seen the text and asked for it to be sent.
   | { do: "obey"; words: Utterance; read: boolean }
-  // Keeps words that nobody may have meant for the agent on screen.
+  // Has HOLD happen.
   | { do: "hold"; words: Utterance; why: HeldFor; turn?: string; level?: number }
   // The same, unless they are what a chat is called.
   | { do: "name_or_hold"; words: Utterance; turn?: string }
@@ -278,8 +298,17 @@ export type Effect =
   // Sends a command's own words to the agent.
   | { do: "send_words"; said: Utterance }
   | { do: "send_held"; key: number }
+  // As the user said.
   | { do: "dismiss_held"; key: number; all: boolean }
-  | { do: "tell"; text: string }
+  // Has CLEAR_DUE happen for those words after a while.
+  | { do: "start_clearing" | "stop_clearing"; key: number }
+  | { do: "ask"; said: Utterance; ask: Ask }
+  // Has SENT_ANYWAY happen.
+  | { do: "send_anyway"; said: Pick<Said, "chat" | "turn">; words: Utterance }
+  // The user is as quiet as that, too.
+  | { do: "take_for_usual"; level: number }
+  // aside: as in Words.
+  | { do: "tell"; text: string; aside?: boolean }
   // Without a text, there is none any more.
   | { do: "notice"; text?: string }
   | { do: "cancel_turn"; turn: Turn; waiting: number }
@@ -311,17 +340,17 @@ export type DeskCondition<T extends Event["type"]> = Condition<Context, Of<T>>;
 export type Did = Outcome<Context, Effect>;
 export type DeskRegion<S extends string, K extends Event["type"]> = Region<S, K, Context, Event, Effect>;
 
-const regions = { link, chat, command, question, turn, speech, microphone, request, waiting };
+const regions = { link, chat, command, question, turn, speech, microphone, request, waiting, held };
 
 export const deskChart = new Statechart<typeof regions, Context, Event, Effect>({
-  regions, context: { attempt: 0, following: "connecting", recovered: false, keys: 0, job: 0, muted: false, away: false, ...nothingSaid, ...nothingAsked, ...nothingSent },
+  regions, context: { attempt: 0, following: "connecting", recovered: false, keys: 0, job: 0, muted: false, away: false, ...nothingSaid, ...nothingAsked, ...nothingSent, ...nothingHeld },
 });
 
 export type DeskSnapshot = Snapshot<typeof regions, Context>;
 
 const voices = { closed: "closed", dialling: "opening", connected: "open", lost: "lost" } as const;
 
-export type Shown = Pick<DeskState, "voice" | "recovered" | "problem" | "following" | "cutOff" | "command" | "question" | "seeking" | "doubtfulCancel" | "cancelling" | "speaking" | "reading" | "told" | "unspoken" | "hands">;
+export type Shown = Pick<DeskState, "voice" | "recovered" | "problem" | "following" | "cutOff" | "command" | "question" | "seeking" | "doubtfulCancel" | "cancelling" | "speaking" | "reading" | "told" | "unspoken" | "hands" | "held" | "unsent">;
 
 // shownOf is what the page is told of it.
 export function shownOf({ at, context }: DeskSnapshot): Shown {
@@ -341,6 +370,8 @@ export function shownOf({ at, context }: DeskSnapshot): Shown {
     reading: heard.includes("reply"),
     told: context.told,
     unspoken: context.unspoken,
+    held: context.held,
+    unsent: context.unsent,
     hands: isHandsFree(at) ? { muted: context.muted, hearing: at.microphone === "hearing" } : undefined,
   };
 }

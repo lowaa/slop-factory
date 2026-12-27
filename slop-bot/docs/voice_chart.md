@@ -6,8 +6,18 @@ Don't edit it: that test fails when it is stale.
 
 The regions go on side by side, and an event is for all that have anything to do
 with it. A state's moves are tried in order, and the first whose condition holds
-is taken. "Does" is what the page then carries out, in that order. What isn't
-here yet is in `voice_desk.ts`.
+is taken. "Does" is what the page (`voice_desk.ts`) then carries out, in that
+order, and what comes of it is told to the chart as another event.
+
+Three things have no state here, as they follow from all the rest: whether the
+microphone listens (`listens`), whether what is said now is for the open question
+(`isForAnswer`), and whether it is calm enough to tell of what is held
+(`isCalm`). The page looks at the first after what may change it, and at the last
+after everything; the second is looked at as the user begins to speak.
+
+What isn't here at all: how words are understood, the outbox, the settings, which
+prompts are still to be answered (`replies.ts`), and when the user last answered
+or asked for another chat (`repeats.ts`).
 
 ## link
 
@@ -185,7 +195,7 @@ stateDiagram-v2
   any --> idle: GO_TO, TURNED
   seeking --> idle: FOUND [the last search]
   asking --> seeking: ANSWER [yes, look for it], YES [something to look for]
-  asking --> idle: ANSWER [yes, send it], ANSWER [no], ANSWER [no to all], ANSWER [for the agent], ANSWER [a chat], YES [something to send], NO [the open question], AS_MESSAGE [the open question], PICK [the open question], HELD_GONE [asked about it]
+  asking --> idle: ANSWER [yes, send it], ANSWER [no], ANSWER [no to all], ANSWER [for the agent], ANSWER [a chat], YES [something to send], NO [the open question], AS_MESSAGE [the open question], PICK [the open question], SEND_HELD [asked about it], DISMISS_HELD [asked about it, and a tap]
 ```
 
 | In | At | If | Goes to | Does |
@@ -227,14 +237,16 @@ stateDiagram-v2
 | asking | AS_MESSAGE | otherwise |  |  |
 | asking | PICK | the open question | idle | look, go, stopped_choosing |
 | asking | PICK | otherwise |  |  |
-| asking | HELD_GONE | asked about it | idle | look |
-| asking | HELD_GONE | otherwise |  |  |
+| asking | SEND_HELD | asked about it | idle | look |
+| asking | SEND_HELD | otherwise |  |  |
+| asking | DISMISS_HELD | asked about it, and a tap | idle | look |
+| asking | DISMISS_HELD | otherwise |  |  |
 | asking | HUSH |  |  | look |
 
 Ignored on purpose:
 
-- idle: YES, NO, AS_MESSAGE, PICK, HELD_GONE, HUSH, ANSWER, FOUND
-- seeking: YES, NO, AS_MESSAGE, PICK, HELD_GONE, HUSH, ANSWER
+- idle: YES, NO, AS_MESSAGE, PICK, SEND_HELD, DISMISS_HELD, HUSH, ANSWER, FOUND
+- seeking: YES, NO, AS_MESSAGE, PICK, SEND_HELD, DISMISS_HELD, HUSH, ANSWER
 - asking: FOUND
 
 ## question
@@ -606,6 +618,7 @@ stateDiagram-v2
 | nothing_asked | WRITTEN | the question’s own yes |  | notice |
 | nothing_asked | WRITTEN | no answer in it |  |  |
 | nothing_asked | WRITTEN | an answer that may not be the user’s |  | notice |
+| nothing_asked | WRITTEN | about what is held, whatever is asked |  | dismiss_held |
 | nothing_asked | WRITTEN | an answer |  | give_answer |
 | nothing_asked | WRITTEN | the page’s own voice |  | went_on |
 | nothing_asked | WRITTEN | not the user’s to act on |  | hold, went_on |
@@ -641,6 +654,7 @@ stateDiagram-v2
 | being_said | WRITTEN | the question’s own yes |  | notice |
 | being_said | WRITTEN | no answer in it |  |  |
 | being_said | WRITTEN | an answer that may not be the user’s |  | notice |
+| being_said | WRITTEN | about what is held, whatever is asked |  | dismiss_held |
 | being_said | WRITTEN | an answer |  | give_answer |
 | being_said | WRITTEN | the page’s own voice |  | went_on |
 | being_said | WRITTEN | not the user’s to act on |  | hold, went_on |
@@ -684,6 +698,7 @@ stateDiagram-v2
 | may_go_on | WRITTEN | the question’s own yes |  | notice |
 | may_go_on | WRITTEN | no answer in it |  |  |
 | may_go_on | WRITTEN | an answer that may not be the user’s |  | notice |
+| may_go_on | WRITTEN | about what is held, whatever is asked |  | dismiss_held |
 | may_go_on | WRITTEN | an answer |  | give_answer |
 | may_go_on | WRITTEN | the page’s own voice |  | went_on |
 | may_go_on | WRITTEN | not the user’s to act on |  | hold, went_on |
@@ -726,6 +741,7 @@ stateDiagram-v2
 | said | WRITTEN | the question’s own yes |  | notice |
 | said | WRITTEN | no answer in it |  |  |
 | said | WRITTEN | an answer that may not be the user’s |  | notice |
+| said | WRITTEN | about what is held, whatever is asked |  | dismiss_held |
 | said | WRITTEN | an answer |  | give_answer |
 | said | WRITTEN | the page’s own voice |  | went_on |
 | said | WRITTEN | not the user’s to act on |  | hold, went_on |
@@ -807,3 +823,78 @@ Ignored on purpose:
 
 - idle: WORDS_DUE, PLAYED, CANCEL_OVER, STOP_SPEAKING, QUIET, HUNG_UP
 - waiting: nothing
+
+## held
+
+```mermaid
+stateDiagram-v2
+  state "any state" as any
+  [*] --> not_told
+  any --> not_told: SEND_HELD [still there], DISMISS_HELD, ASKED_ELSE [otherwise]
+  not_told --> due: CALM
+  due --> not_told: STIR
+  due --> told: NEWS_DUE
+```
+
+| In | At | If | Goes to | Does |
+|---|---|---|---|---|
+| not_told | ABOUT_HELD | dismiss |  | dismiss_held |
+| not_told | ABOUT_HELD | gone by now |  | tell |
+| not_told | ABOUT_HELD | a command is still open |  | notice |
+| not_told | ABOUT_HELD | otherwise |  | ask |
+| not_told | CLEAR_DUE |  |  | stop_clearing |
+| not_told | SHOW_HELD |  |  | stop_clearing, start_clearing |
+| not_told | REST_HELD |  |  | stop_clearing, start_clearing |
+| not_told | GONE_ELSEWHERE |  |  | stop_clearing |
+| not_told | HOLD | said in another chat |  |  |
+| not_told | HOLD | most likely nobody’s |  |  |
+| not_told | HOLD | otherwise |  | start_clearing, stop_speaking |
+| not_told | SEND_HELD | for the page, in another chat |  | notice |
+| not_told | SEND_HELD | still there | not_told | stop_clearing, unlock, notice, take_for_usual, send_anyway |
+| not_told | SEND_HELD | otherwise |  |  |
+| not_told | DISMISS_HELD |  | not_told | tell, stop_clearing |
+| not_told | ASKED_ELSE | something is held |  |  |
+| not_told | ASKED_ELSE | otherwise | not_told |  |
+| not_told | CALM |  | due | start_timer news |
+| due | ABOUT_HELD | dismiss |  | dismiss_held |
+| due | ABOUT_HELD | gone by now |  | tell |
+| due | ABOUT_HELD | a command is still open |  | notice |
+| due | ABOUT_HELD | otherwise |  | ask |
+| due | CLEAR_DUE |  |  | stop_clearing |
+| due | SHOW_HELD |  |  |  |
+| due | REST_HELD |  |  | stop_clearing, start_clearing |
+| due | GONE_ELSEWHERE |  |  | stop_clearing |
+| due | HOLD | said in another chat |  |  |
+| due | HOLD | most likely nobody’s |  |  |
+| due | HOLD | otherwise |  | start_clearing, stop_speaking |
+| due | SEND_HELD | for the page, in another chat |  | notice |
+| due | SEND_HELD | still there | not_told | stop_clearing, stop_timer news, unlock, notice, take_for_usual, send_anyway |
+| due | SEND_HELD | otherwise |  |  |
+| due | DISMISS_HELD |  | not_told | stop_clearing, stop_timer news, tell |
+| due | ASKED_ELSE | something is held |  |  |
+| due | ASKED_ELSE | otherwise | not_told | stop_timer news |
+| due | STIR |  | not_told | stop_timer news |
+| due | NEWS_DUE |  | told | say_anew |
+| told | ABOUT_HELD | dismiss |  | dismiss_held |
+| told | ABOUT_HELD | gone by now |  | tell |
+| told | ABOUT_HELD | a command is still open |  | notice |
+| told | ABOUT_HELD | otherwise |  | ask |
+| told | CLEAR_DUE |  |  | stop_clearing |
+| told | SHOW_HELD |  |  |  |
+| told | REST_HELD |  |  | stop_clearing, start_clearing |
+| told | GONE_ELSEWHERE |  |  | stop_clearing |
+| told | HOLD | said in another chat |  |  |
+| told | HOLD | most likely nobody’s |  |  |
+| told | HOLD | otherwise |  | start_clearing, stop_speaking |
+| told | SEND_HELD | for the page, in another chat |  | notice |
+| told | SEND_HELD | still there | not_told | stop_clearing, unlock, notice, take_for_usual, send_anyway |
+| told | SEND_HELD | otherwise |  |  |
+| told | DISMISS_HELD |  | not_told | stop_clearing, tell |
+| told | ASKED_ELSE | something is held |  |  |
+| told | ASKED_ELSE | otherwise | not_told |  |
+
+Ignored on purpose:
+
+- not_told: STIR, NEWS_DUE
+- due: CALM
+- told: CALM, STIR, NEWS_DUE

@@ -3,6 +3,7 @@ import type { ChatName } from "../outbox";
 import type { SpokenRequest } from "../spoken_request";
 import { isForAnswer, mayStop } from "./listening";
 import type { DeskMoves, DeskRegion, Effect, Event } from "./desk_chart";
+import { newestHeld } from "./held_region";
 import { openId } from "./question_region";
 import { ignored } from "./statechart";
 
@@ -97,8 +98,8 @@ const began: Moves<"SPEECH_BEGAN"> = [
   },
   {
     to: "hearing",
-    act: (_, { utterance, facing, page, repeats, held, request }) => {
-      const said = { ...facing, repeats, request, held, page };
+    act: (context, { utterance, facing, page, repeats, request }) => {
+      const said = { ...facing, repeats, request, held: newestHeld(context), page };
       return { keep: { begun: { utterance, said } }, do: [{ do: "wipe" }, { do: "go_on", request }] };
     },
   },
