@@ -24,6 +24,8 @@ interface Saying {
   chat: string;
   // The question that it can answer, by its words.
   answers?: string;
+  // It was begun as a question was read, when only "stop" counts.
+  over: boolean;
   // What was heard is the page itself.
   echo?: string;
 }
@@ -43,12 +45,14 @@ interface Work {
   needsYes: boolean;
   // Nobody may have meant it, so that it is only held.
   stray: boolean;
-  // It came right after half a switch, and so is the name of a chat until
-  // another command drops it (#478).
+  // It came right after a command with a chat's name in it, and so may be taken
+  // for more of that, and be dropped with it (#478).
   named: boolean;
   // It was written down after the user had gone elsewhere, and they haven't
   // been back since.
   moved: boolean;
+  // It was among what is held or wasn't sent.
+  shown: boolean;
   // The user was told what became of it, or said so themselves.
   settled: boolean;
 }
@@ -116,8 +120,6 @@ const impossible: [string, (state: DeskState) => boolean][] = [
   ["hands-free without a call", state => !!state.hands && uncalled(state)],
   ["the microphone is on without a call", state => state.talk !== "off" && uncalled(state)],
   ["the user is heard while muted", ({ hands }) => !!hands?.muted && hands.hearing],
-  // Hands-free it may ask both (#475).
-  ["it asks two things at once", ({ question, doubtfulCancel, hands }) => !!question && !!doubtfulCancel && !hands],
 ];
 
 const wrong = (what: string) => new Error(what);
@@ -137,16 +139,23 @@ export class VoiceWalk {
   private readonly work = new Map<string, Work>();
   private readonly approved = new Set<string>();
   private readonly sentAs = new Map<string, string>();
+  private readonly wrongs: string[] = [];
+  // What came back through the microphone. The user may have said over a reply
+  // what it says itself, so that is sent.
+  private readonly echoed = new Set<string>();
   // All that was ever asked about.
   private readonly asked: string[] = [];
   private readonly turns = new Map<string, { turn?: string; queued: string[] }>();
   // How much of its chat each listener was given.
   private readonly given = new Map<object, number>();
   private readonly requests = new Map<string, string>();
+  // The answers to prompts that are still on their way back.
+  private readonly slow: (() => void)[] = [];
   private listed = 0;
   private numbered = 100;
   private messages = 100;
-  private half = false;
+  private naming = false;
+  private both = false;
   private away = false;
   private calm = false;
 
@@ -163,7 +172,7 @@ export class VoiceWalk {
     bench.desk.state.subscribe(() => {
       const { command, question } = bench.state;
       this.settle(command?.text);
-      if (question) this.asked.push(question.text);
+      for (const open of [command, question]) if (open) this.asked.push(open.text);
     });
   }
 
@@ -185,6 +194,7 @@ export class VoiceWalk {
     if (this.chance(0.04)) return Promise.reject(new VoiceChatError("unknown", "unreachable"));
     const message = this.requests.get(prompt.requestId) ?? this.accept(prompt);
     if (this.chance(0.05)) return Promise.reject(new VoiceChatError("unknown", "unreachable"));
+    if (this.chance(0.2)) return new Promise<{ message: string }>(resolve => { this.slow.push(() => resolve({ message })); });
     return Promise.resolve({ message });
   }
 
@@ -237,26 +247,33 @@ export class VoiceWalk {
 
   // What must always hold.
 
+  // checkSent only notes what is wrong, as the desk takes what its daemon
+  // throws for a failure to send.
   private checkSent({ chat, text, requestId }: Prompt) {
     for (const number of numbers(text)) {
       const work = this.work.get(number);
       if (!work) continue;
       const before = this.sentAs.get(number);
-      if (before !== undefined && before !== requestId && !this.approved.has(number)) throw wrong(`${number} is sent twice`);
+      if (before !== undefined && before !== requestId && this.requests.has(before) && !this.echoed.has(number)) this.wrongs.push(`${number} is sent twice`);
       this.sentAs.set(number, requestId);
-      if (work.chat !== chat) throw wrong(`${number} is sent to ${chat}, and was said to ${work.chat}`);
-      if ((work.needsYes || work.moved) && !this.approved.has(number)) throw wrong(`${number} is sent without a yes`);
+      if (work.chat !== chat) this.wrongs.push(`${number} is sent to ${chat}, and was said to ${work.chat}`);
+      if ((work.needsYes || work.moved) && !this.approved.has(number)) this.wrongs.push(`${number} is sent without a yes`);
     }
   }
 
   private checkState() {
     const { state } = this.bench;
+    if (this.wrongs.length) throw wrong(this.wrongs.join(", and "));
     for (const [what, is] of impossible) if (is(state)) throw wrong(what);
     for (const { text, asks } of this.current?.aloud.values() ?? []) {
       // One that has been answered may still be read (#476), and one that was
       // talked over as the user went elsewhere may be read twice (#477).
       if (asks && !this.asked.some(one => text.includes(one))) throw wrong(`it reads a question that it doesn’t ask: ${text}`);
     }
+    // Hands-free it may ask both, which stays so after that (#475).
+    const both = !!state.question && !!state.doubtfulCancel;
+    if (both && !state.hands && !this.both) throw wrong("it asks two things at once");
+    this.both = both;
     this.checkHeard();
   }
 
@@ -276,9 +293,11 @@ export class VoiceWalk {
   // find it, or they were told.
   private checkKept() {
     const { state: { held, unsent }, chat, transport } = this.bench;
-    const aloud = transport.streams.flatMap(({ sent }) => sent.flatMap(m => m.kind === "speak" && m.source === "announcement" ? [m] : []));
+    const aloud = transport.streams.flatMap(({ sent }) => sent.flatMap(m => m.kind === "speak" && m.source === "announcement" && !m.text.startsWith("You said: ") ? [m] : []));
     const kept = new Set([...held, ...unsent, ...aloud, ...chat.renamed.map(({ title: text }) => ({ text }))].flatMap(({ text }) => numbers(text)));
-    for (const [number, { settled, named }] of this.work) {
+    for (const [number, { settled, named, shown }] of this.work) {
+      // The oldest of what wasn't sent makes way for the newest.
+      if (shown && unsent.length === 20) continue;
       if (!settled && !named && !kept.has(number) && !this.sentAs.has(number)) throw wrong(`${number} is lost without a word`);
     }
   }
@@ -304,8 +323,9 @@ export class VoiceWalk {
     }
   }
 
-  private words(): Words {
-    const kind = this.roll();
+  // words are what the user says. Over a question it is an answer more often.
+  private words(over: boolean): Words {
+    const kind = this.roll() * (over ? 0.5 : 1);
     if (kind < 0.3) return { text: this.one(answers), doubts: [] };
     if (kind < 0.4) return { text: this.one(orders), doubts: [] };
     if (kind < 0.55) return { text: this.one(commands), doubts: [] };
@@ -320,16 +340,17 @@ export class VoiceWalk {
 
   private begun(echo?: string): Omit<Saying, "utterance"> {
     const { chat, speaking, hands } = this.bench.state;
-    return { chat: chat?.id ?? "", answers: hands && speaking ? undefined : this.open, echo };
+    return { chat: chat?.id ?? "", answers: hands && speaking ? undefined : this.open, over: !!hands && speaking && !!this.open, echo };
   }
 
   // write has the oldest of what was said written down.
-  private async write(ears: Ears, all = this.words()) {
+  private async write(ears: Ears, all = this.words(ears.saying[0].over)) {
     const saying = ears.saying.shift()!;
-    const { utterance, chat, answers: question, echo } = saying;
+    const { utterance, chat, answers: question, over, echo } = saying;
     const { text, doubts, levelDb } = echo === undefined ? all : { text: echo, doubts: [], levelDb: -20 };
     const asked = this.open;
     if (echo === undefined) this.meant(saying, { text, doubts, levelDb });
+    else for (const number of numbers(echo)) this.echoed.add(number);
     const { notice } = this.bench.state;
     this.told(`${chat} says “${text}”`);
     await ears.stream.receive({ kind: "transcript", utterance, text, final: true, doubts, levelDb, speechMs: 900 });
@@ -337,7 +358,9 @@ export class VoiceWalk {
     const now = this.bench.state;
     // An answer, even if it was none.
     if (now.notice && (now.notice !== notice || question !== undefined)) this.settle(text);
-    if (question !== undefined && this.open !== asked) this.settle(asked);
+    if ((question !== undefined || over) && this.open !== asked) this.settle(asked);
+    // It is told of only if the question is still there (#479).
+    if (over && !now.sending && !numbers(text).some(number => this.sentAs.has(number))) this.settle(text);
   }
 
   // meant is what the user's own words are, whatever the page makes of them.
@@ -346,12 +369,12 @@ export class VoiceWalk {
     const moved = this.bench.state.chat?.id !== chat;
     for (const number of numbers(text)) {
       this.work.set(number, {
-        chat, moved, named: this.half, settled: false,
+        chat, moved, named: this.naming, shown: false, settled: false,
         needsYes: reasons.some(reason => reason !== "brief"), stray: levelDb === quiet || reasons.some(reason => reason !== "critical"),
       });
     }
     if (question !== undefined && question === this.open && agrees.test(text)) this.approve(question);
-    if (commands.includes(text)) this.half = text.startsWith("Switch to") && !text.endsWith(".");
+    if (commands.includes(text)) this.naming = /^(?:switch|open|call) /i.test(text);
   }
 
   private told(what: string) {
@@ -407,7 +430,7 @@ export class VoiceWalk {
     if (!chat) return [];
     const all: Option[] = [[0.4, "types", () => {
       const number = String(++this.numbered);
-      this.work.set(number, { chat: chat.id, needsYes: false, stray: false, named: false, moved: false, settled: following !== "live" });
+      this.work.set(number, { chat: chat.id, needsYes: false, stray: false, named: false, moved: false, shown: false, settled: following !== "live" });
       desk.type(`Typed ${number}.`);
       desk.sendTyped();
     }]];
@@ -500,7 +523,7 @@ export class VoiceWalk {
     const { hands } = bench.state;
     if (hands?.hearing && ears.hearing) all.push([8, "stops talking", () => this.ends(ears)]);
     else if (hands && bench.isHeard()) {
-      all.push([5, "begins to talk", () => this.begins(ears)]);
+      all.push([first?.[1].asks ? 12 : 5, "begins to talk", () => this.begins(ears)]);
       const said = first?.[1].text;
       if (said) all.push([1.5, "the page hears itself", () => this.begins(ears, said.split(/(?<=[.?]) /).at(-1)!.replace("?", "."))]);
     }
@@ -510,6 +533,7 @@ export class VoiceWalk {
   // The agent, whatever the user does.
   private async agent() {
     const { bench } = this;
+    if (this.calm || this.roll() < 0.3) for (const answer of this.slow.splice(0)) answer();
     const at = [...this.turns].filter(([, { turn }]) => turn);
     if (at.length && this.roll() < 0.25) {
       const [chat, { turn, queued }] = this.one(at);
@@ -567,9 +591,10 @@ export class VoiceWalk {
     this.settle(state.notice);
     const held = new Set([...state.held, ...state.unsent].flatMap(({ text }) => numbers(text)));
     for (const [number, work] of this.work) {
+      work.shown ||= held.has(number);
       if (work.chat === state.chat?.id) work.moved = false;
       // Nobody is there to miss what would have been held in a chat they left.
-      else if (work.stray && !held.has(number)) work.settled = true;
+      else if (work.stray && !work.shown) work.settled = true;
     }
     this.log.push(...this.record.take().map(line => `  ${line}`));
     this.checkState();

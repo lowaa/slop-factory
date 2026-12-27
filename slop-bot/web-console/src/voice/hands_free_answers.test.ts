@@ -378,6 +378,20 @@ describe("stopping a question as it is read", () => {
     expect(b.announced).toEqual([which]);
     expect(b.chat.sent).toEqual([]);
   });
+
+  // Today's behaviour, which #479 is to put right.
+  it("says nothing of what was said over a question that is gone by the time it is written down", async () => {
+    await b.utters("Merge ticket 234.", merge);
+    b.sounds();
+    await b.starts();
+    await b.ends();
+    const { key } = b.state.question!;
+    b.desk.forget(key);
+    await b.settle();
+    await b.written("And test it.");
+    expect(b.state).toMatchObject({ question: undefined, notice: undefined, held: [], unsent: [] });
+    expect(b.chat.sent).toEqual([]);
+  });
 });
 
 const held = () => b.state.held.map(({ text, why }) => `${why}: ${text}`);
@@ -611,6 +625,18 @@ describe("a switch said without “chat”", () => {
     expect(b.shown).toEqual([]);
   });
 
+  // Today's behaviour, which #478 is to put right.
+  it.each(["Switch to long jog.", "Call this chat Garden."])("takes what is said right after it along when it is given up: %s", async command => {
+    await b.utters(command);
+    await b.utters("Check the tests.");
+    b.desk.select("8");
+    await b.settle();
+    await vi.advanceTimersByTimeAsync(WAIT_MS);
+    expect([b.chat.sent, b.chat.renamed, b.shown]).toEqual([[], [], []]);
+    const { state } = b;
+    expect([state.notice, state.question, state.command, ...state.held, ...state.unsent]).toEqual([undefined, undefined, undefined]);
+  });
+
   it("is for the agent when no chat is called anything like it", async () => {
     await b.utters("Go to the docs and fix the link.");
     await vi.advanceTimersByTimeAsync(WAIT_MS);
@@ -806,7 +832,7 @@ describe("“the second one” after asking for another chat", () => {
 });
 
 describe.each([["while it is read", false], ["once it is answered aloud", true], ["in the middle of the answer", "talking"]] as const)("a question that is open hands-free, %s", (_, until) => {
-  const asks = "You said: Merge ticket 234. There is no ticket 234. Is that right?";
+  const asked = "You said: Merge ticket 234. There is no ticket 234. Is that right?";
 
   beforeEach(async () => {
     await b.utters("Fix the bug.");
@@ -818,7 +844,7 @@ describe.each([["while it is read", false], ["once it is answered aloud", true],
       b.isHeard();
       await b.starts();
     }
-    expect(b.announced).toEqual([asks]);
+    expect(b.announced).toEqual([asked]);
   });
 
   it("stays as it is when a reply comes, which is read after the answer", async () => {
@@ -858,6 +884,6 @@ describe.each([["while it is read", false], ["once it is answered aloud", true],
     b.desk.select("7");
     await b.settle();
     expect(b.state.question).toMatchObject({ text: "Merge ticket 234.", aloud: true });
-    expect(b.announced.at(-1)).toBe(asks);
+    expect(b.announced.at(-1)).toBe(asked);
   });
 });
