@@ -1,5 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { Doubt } from "@slop-factory/voice";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { idle, reply, said, VoiceBench } from "../test/voice";
+import { heardOut } from "../test/voice_clock";
 import { VoiceChatError, type ChatState } from "./voice_chat";
 
 let b: VoiceBench;
@@ -19,6 +21,37 @@ function hanging<T>() {
   let finish!: (value: T) => void;
   const promise = new Promise<T>(resolve => { finish = resolve; });
   return { wait: () => promise, finish };
+}
+
+// The user says something in doubt and, in one go, a cancel that is in doubt too.
+async function saysBoth(first: string, doubts: Doubt[]) {
+  await b.enter();
+  b.chat.update({ working: true, turn: "12" });
+  await b.handsFree();
+  await b.starts();
+  await b.ends();
+  await b.goesOn();
+  await b.written(first, doubts);
+  await b.ends();
+  await b.written("Cancel the turn.", unclear("Cancel"));
+}
+
+// The same with the button, and they answer the first before the words of the
+// second are there.
+async function answersBefore(answer: string) {
+  await b.enter();
+  b.chat.update({ working: true, turn: "12" });
+  await b.hold();
+  b.desk.release();
+  await b.hold();
+  b.desk.release();
+  await b.written("Merge ticket 7", critical("7"));
+  await b.hold();
+  await b.written("Cancel the turn.", unclear("Cancel"));
+  expect(b.state.question).toBeUndefined();
+  b.desk.release();
+  await b.written(answer);
+  expect(b.state.doubtfulCancel).toBeDefined();
 }
 
 describe("switching by voice", () => {
@@ -1032,20 +1065,101 @@ describe("a running turn", () => {
     expect(b.chat.cancelled).toEqual([]);
   });
 
-  // Today's behaviour, which #475 is to put right.
-  it("asks two things at once", async () => {
-    await b.enter();
-    b.chat.update({ working: true, turn: "12" });
-    await b.handsFree();
-    await b.starts();
-    await b.ends();
-    await b.goesOn();
-    await b.written("Merge ticket 7", critical("7"));
-    await b.ends();
-    await b.written("Cancel the turn.", unclear("Cancel"));
-    expect(b.state.question).toMatchObject({ text: "Merge ticket 7", aloud: true });
-    expect(b.state.doubtfulCancel).toMatchObject({ turn: "12" });
-    expect(b.announced).toEqual(["You said: Merge ticket 7. Ticket 7 is Fix the sweep. Is that right?"]);
-    expect(b.state.talk).toBe("off");
+  describe("with something else in doubt", () => {
+    beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] }); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    const asked = "You said: Merge ticket 7. Ticket 7 is Fix the sweep. Is that right?";
+
+    it("is asked about first, and alone", async () => {
+      await saysBoth("Merge ticket 7", critical("7"));
+      expect(b.state.doubtfulCancel).toMatchObject({ turn: "12" });
+      expect(b.state.question).toBeUndefined();
+      expect(b.announced).toEqual([]);
+      expect(b.state.talk).toBe("off");
+    });
+
+    it.each<[string, () => unknown, number]>([
+      ["cancelled", () => b.desk.cancelTurn(b.state.doubtfulCancel!), 1],
+      ["left to go on", () => b.desk.keepTurn(), 0],
+    ])("has the rest asked aloud once it is %s", async (_, answer, cancelled) => {
+      await saysBoth("Merge ticket 7", critical("7"));
+      await answer();
+      await b.settle();
+      expect(b.chat.cancelled).toHaveLength(cancelled);
+      expect(b.state).toMatchObject({ doubtfulCancel: undefined, question: { text: "Merge ticket 7", aloud: true } });
+      expect(b.announced).toEqual([asked]);
+      expect(b.chat.sent).toEqual([]);
+      await heardOut(b);
+      await b.utters("Yes.");
+      expect(b.chat.sent).toMatchObject([{ text: "Merge ticket 7" }]);
+    });
+
+    it("has a command wait for it, too", async () => {
+      await saysBoth("Open the chat for ticket 47.", critical("47"));
+      expect(b.state.command).toBeUndefined();
+      expect(b.announced).toEqual([]);
+      b.desk.keepTurn();
+      await b.settle();
+      expect(b.state.command).toMatchObject({ ask: { kind: "confirm" } });
+      expect(b.announced).toHaveLength(1);
+    });
+
+    it("has what comes up meanwhile wait for it", async () => {
+      await b.enter();
+      b.chat.update({ working: true, turn: "12" });
+      await b.handsFree();
+      const { wait, finish } = hanging<undefined>();
+      b.chat.answers = [() => wait().then(unconfirmed)];
+      await b.utters("Run the tests.");
+      await b.utters("Cancel the turn.", unclear("Cancel"));
+      finish(undefined);
+      await b.settle();
+      expect(b.state.doubtfulCancel).toBeDefined();
+      expect(b.state.question).toBeUndefined();
+      b.desk.keepTurn();
+      expect(b.state.question).toMatchObject({ text: "Run the tests.", why: "unknown" });
+    });
+
+    it("still takes an answer that was begun before it", async () => {
+      await answersBefore("Yes.");
+      expect(b.chat.sent).toMatchObject([{ text: "Merge ticket 7" }]);
+    });
+
+    it("says that it asks again, if that was no answer", async () => {
+      await answersBefore("Banana.");
+      expect(b.state.notice).toBe("That sounded like “Banana.”. You’ll be asked again.");
+      b.desk.keepTurn();
+      expect(b.state.question).toMatchObject({ text: "Merge ticket 7" });
+      expect(b.chat.sent).toEqual([]);
+    });
+
+    it("has the rest read once, however long its words took to find", async () => {
+      const { wait, finish } = hanging<undefined>();
+      await b.enter();
+      b.chat.update({ working: true, turn: "12" });
+      b.ticketsFound = wait();
+      await b.hold();
+      b.desk.release();
+      await b.hold();
+      b.desk.release();
+      await b.written("Merge ticket 7", critical("7"));
+      await b.written("Cancel the turn.", unclear("Cancel"));
+      b.desk.keepTurn();
+      finish(undefined);
+      await b.settle();
+      expect(b.announced.filter(text => text === asked)).toHaveLength(1);
+    });
+
+    it("leaves none of it to another chat", async () => {
+      await saysBoth("Merge ticket 7", critical("7"));
+      b.desk.select("8");
+      await b.settle();
+      expect(b.state.doubtfulCancel).toBeUndefined();
+      expect(b.state.question).toBeUndefined();
+      b.desk.select("7");
+      await b.settle();
+      expect(b.state.question).toMatchObject({ text: "Merge ticket 7" });
+    });
   });
 });

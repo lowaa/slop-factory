@@ -208,8 +208,9 @@ export function closed({ chat, following }: Pick<DeskState, "chat" | "following"
 type Asking = Pick<DeskState, "command" | "question" | "doubtfulCancel" | "hands">;
 
 // openQuestion is the one to answer now, of those that can be answered aloud.
-export function openQuestion({ command, question }: Pick<Asking, "command" | "question">) {
-  return command ?? question;
+// Whether to cancel is asked before all of them, as the agent goes on meanwhile.
+export function openQuestion({ command, question, doubtfulCancel }: Omit<Asking, "hands">) {
+  return doubtfulCancel ? undefined : command ?? question;
 }
 
 export function isAsking(state: Omit<Asking, "hands">) {
