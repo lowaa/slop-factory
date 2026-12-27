@@ -53,11 +53,6 @@ export interface AnyMove<C, E, F> {
 // Regions are any, by name.
 export type Regions<E extends Happening> = Record<string, { starts: string; states: Record<string, { [T in E["type"]]?: unknown }> }>;
 
-// chosen is the move that a state makes of an event.
-export function chosen<C, E, F>(moves: readonly AnyMove<C, E, F>[], { at, context }: { at: At; context: C }, event: E) {
-  return moves.findIndex(({ when }) => !when || when.holds(context, event, at));
-}
-
 type StatesOf<R> = { [N in keyof R]: R[N] extends { states: infer S } ? keyof S : never };
 
 export interface Snapshot<R, C> {
@@ -136,7 +131,7 @@ export class Statechart<R extends Regions<E>, C extends object, E extends Happen
   private translate(where: Where<E>) {
     const moves = this.moves(where);
     if (!moves || moves === ignored) return {};
-    if (moves.findIndex(({ when }) => !when) !== moves.length - 1) {
+    if (!moves.length || moves.findIndex(({ when }) => !when) !== moves.length - 1) {
       throw new Error(`${where.region}.${where.state} at ${where.event}: the last move, and only that, has no condition`);
     }
     return moves.map(({ when, to, act }) => ({

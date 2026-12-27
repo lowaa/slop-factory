@@ -1,4 +1,4 @@
-import { chosen, ignored, type AnyMove, type Happening, type Regions, type Snapshot, type Statechart, type Where } from "../voice/chart/statechart";
+import { ignored, type AnyMove, type Happening, type Regions, type Snapshot, type Statechart, type Where } from "../voice/chart/statechart";
 
 // What the chart leaves to whoever carries it out, as far as a rule asks of it:
 // which timers run, for one.
@@ -86,7 +86,7 @@ export function explore<R extends Regions<E>, C extends object, E extends Happen
       const where = { region, state: String(at[region]), event: event.type };
       const there = chart.moves(where);
       if (!there || there === ignored) continue;
-      const index = chosen(there, { at, context }, event);
+      const index = there.findIndex(({ when }) => !when || when.holds(context, event, at));
       const name = nameOf(where, index);
       untaken.delete(name);
       for (const { do: what, timer } of there[index].act?.(context, event).do ?? []) moves.get(name)!.effects.add(timer ? `${what} ${timer}` : what);
