@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"os"
@@ -56,6 +57,11 @@ func TestRun_ASignalStopsTheReviewer(t *testing.T) {
 	dir := t.TempDir()
 	started, stopped := filepath.Join(dir, "started"), filepath.Join(dir, "stopped")
 	require.NoError(t, syscall.Mkfifo(started, 0o600))
+	// Open both ways, which never waits: on macOS a reader asleep in its open
+	// can miss a writer that opens and closes, and wait for ever.
+	fifo, err := os.OpenFile(started, os.O_RDWR, 0)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = fifo.Close() })
 	t.Setenv("STARTED", started)
 	t.Setenv("STOPPED", stopped)
 	bin := filepath.Join(dir, "reviewer")
@@ -77,8 +83,7 @@ wait
 	}()
 	reviewing := make(chan error, 1)
 	go func() {
-		// Opening the fifo waits for the reviewer to open its end.
-		_, err := os.ReadFile(started)
+		_, err := bufio.NewReader(fifo).ReadString('\n')
 		reviewing <- err
 	}()
 	select {

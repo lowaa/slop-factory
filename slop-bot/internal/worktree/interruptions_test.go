@@ -4,10 +4,11 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"syscall"
 	"testing"
 
 	"github.com/lowaa/slop-factory/harness/testexec"
+	"github.com/lowaa/slop-factory/harness/testfifo"
+	"github.com/lowaa/slop-factory/harness/testwait"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -71,21 +72,15 @@ func TestWaitingForTheRepoLockHonoursTheContext(t *testing.T) {
 // blocks, and returns a context cancelled once the hook is running.
 func cancelDuringHook(t *testing.T, repo string) context.Context {
 	t.Helper()
-	fifo := filepath.Join(t.TempDir(), "ready")
-	require.NoError(t, syscall.Mkfifo(fifo, 0o600))
+	ready := testfifo.Held(t, filepath.Join(t.TempDir(), "ready"))
 	hook := filepath.Join(repo, ".git", "hooks", "post-checkout")
-	// The hook keeps the FIFO open: on macOS, a reader woken only after the
-	// writer has closed can wait for ever.
-	body := "#!/bin/sh\nexec 3> " + fifo + "\necho ready >&3\nexec sleep 300\n"
+	body := "#!/bin/sh\necho ready > " + ready.Path() + "\nexec sleep 300\n"
 	testexec.WriteScript(t, hook, body)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
+	running := testwait.Step(t, "the hook to run")
 	go func() {
-		fh, err := os.Open(fifo) // #nosec G304 -- the test's own FIFO
-		if err == nil {
-			_, _ = fh.Read(make([]byte, 8))
-			_ = fh.Close()
-		}
+		_, _ = ready.ReadLine(running)
 		cancel()
 	}()
 	return ctx

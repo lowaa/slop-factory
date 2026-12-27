@@ -8,13 +8,13 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/harness/testexec"
+	"github.com/lowaa/slop-factory/harness/testfifo"
 	"github.com/lowaa/slop-factory/harness/testwait"
 	"github.com/lowaa/slop-factory/slop-bot/internal/gitx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/gitx/gitxtest"
@@ -25,17 +25,12 @@ import (
 // once the hook is running there.
 func blockHookIn(t *testing.T, repo, dir string, start func()) {
 	t.Helper()
-	fifo := filepath.Join(t.TempDir(), "ready")
-	require.NoError(t, syscall.Mkfifo(fifo, 0o600))
+	ready := testfifo.Held(t, filepath.Join(t.TempDir(), "ready"))
 	hook := filepath.Join(repo, ".git", "hooks", "post-checkout")
-	// The hook keeps the FIFO open: on macOS, a reader woken only after the
-	// writer has closed can wait for ever.
-	testexec.WriteScript(t, hook, "#!/bin/sh\ncase \"$PWD\" in\n"+dir+") exec 3> "+fifo+"; echo ready >&3; exec sleep 300 ;;\nesac\n")
+	testexec.WriteScript(t, hook, "#!/bin/sh\ncase \"$PWD\" in\n"+dir+") echo ready > "+ready.Path()+"; exec sleep 300 ;;\nesac\n")
 	go start()
-	fh, err := os.Open(fifo) // #nosec G304 -- the test's own FIFO
+	_, err := ready.ReadLine(testwait.Step(t, "the hook to run"))
 	require.NoError(t, err)
-	_, _ = fh.Read(make([]byte, 8))
-	_ = fh.Close()
 }
 
 // The repo lock covers only git's changes to the worktree admin dirs. One
