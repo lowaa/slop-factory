@@ -24,6 +24,8 @@ export interface Words {
   late?: boolean;
   // The page's word on what it did with the user's words.
   aside?: boolean;
+  // It only fills the silence while the agent works, and gives way to anything.
+  filler?: boolean;
 }
 
 const isBrief = ({ reason }: Doubt) => reason === "brief";

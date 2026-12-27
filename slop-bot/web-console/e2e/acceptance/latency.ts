@@ -9,6 +9,8 @@ import { samples } from "./scores.ts";
 //   latency.ts CLIPS RESULTS --phone CONSOLE VOICE
 //   DEVICE=cpu uses the models for a processor, DATA another data directory
 //   GO=<file> has a phone that was started wait until the file is there
+//   AGENT=thinking has one that takes 3 s, AGENT=slow one that takes 17 s
+//   SIGNALS=off turns off the tone and the words, to compare
 //   LAN=<this machine's address> adds plain HTTP there for a phone, with no password
 const [clips, results, how = "20", consoleAddress, voiceAddress] = process.argv.slice(2);
 const phone = how === "--phone" ? { console: consoleAddress, voice: voiceAddress, lan: process.env.LAN } : undefined;
@@ -19,7 +21,11 @@ async function inChromium() {
   const context = await browser.newContext({ viewport: { width: 360, height: 720 }, isMobile: true, hasTouch: true });
   const page = await context.newPage();
   page.on("pageerror", error => console.error("page:", error.message));
-  await page.goto(rig.address + rig.page(`latency:${how}:${process.env.FROM ?? 0}`));
+  const chat = process.env.AGENT ? await rig.create("Acceptance", `acceptance/${process.env.AGENT}`) : rig.chat;
+  if (process.env.SIGNALS === "off") {
+    await page.addInitScript(id => { localStorage.setItem("slop-bot.voice.conversations", JSON.stringify([[id, { signals: false }]])); }, chat);
+  }
+  await page.goto(rig.address + rig.page(`latency:${how}:${process.env.FROM ?? 0}`, chat));
   await page.getByRole("button", { name: "Start hands-free" }).tap({ timeout: 90_000 });
   // What the page showed when a clip led to no turn.
   if (process.env.SHOTS) rig.onResult = result => { if (!result.spoke) void page.screenshot({ path: `${process.env.SHOTS}/${result.clip}.png` }); };

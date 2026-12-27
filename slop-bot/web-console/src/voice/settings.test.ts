@@ -32,7 +32,7 @@ it("puts the user's changes over Slop Voice's defaults, over the page's", () => 
 it("keeps what still makes sense of something stored", () => {
   const stored = {
     preset: "coach", tone: "sarcastic", rate: 9, progress: "all", quietHours: "7-8", names: ["Ana", 3], voices: { a: "b" },
-    pronunciations: { a: 1 }, sensitivity: "low", later: true, toString: "x", transcription: "whisper",
+    pronunciations: { a: 1 }, sensitivity: "low", signals: "no", later: true, toString: "x", transcription: "whisper",
   };
   expect(overridesIn(stored)).toEqual({ preset: "coach", progress: "all", voices: { a: "b" }, sensitivity: "low", transcription: "whisper" });
   expect(overridesIn(null)).toEqual({});

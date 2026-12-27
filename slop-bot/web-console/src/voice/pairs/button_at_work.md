@@ -128,7 +128,6 @@
 ## what is said ends
 ## what is said fails
 ## Slop Voice goes deaf
-## 2 minutes pass
 
 - nothing
 
@@ -198,3 +197,8 @@
 - typed: “”
 - 1 s later, connects (push_to_talk, recovery)
 - 1 s later, voice: opening
+
+## 2 minutes pass
+
+- says: “Okay, looking into it.”
+- speaking: yes

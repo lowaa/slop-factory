@@ -17,12 +17,13 @@ import { question } from "./question_region";
 import { nothingSaid, sourcesOf, speech, type Speech } from "./speech_region";
 import { Statechart, type Region, type Snapshot } from "./statechart";
 import { turn } from "./turn_region";
+import { nothingSent, waiting, type Standing, type Waiting } from "./waiting_region";
 
 // What the Voice page is doing. What isn't in it yet is in voice_desk.ts.
 
 export type Following = Extract<FollowEvent, { kind: "status" }>["status"];
 export type Reason = Exclude<OpenReason, "renewal">;
-export type Timer = "cut_off" | "reopening" | "dying_away";
+export type Timer = "cut_off" | "reopening" | "dying_away" | "words";
 
 // Replaced at each selection, as the same chat may be opened again before it
 // answered the first time.
@@ -44,7 +45,7 @@ export interface Reading {
   stoppable: boolean;
 }
 
-export interface Context extends Speech {
+export interface Context extends Speech, Waiting {
   // What is being said now, by the button or hands-free. utterance: which one,
   // where Slop Voice says so.
   begun?: { said: Said; utterance?: number };
@@ -173,8 +174,15 @@ export type Event =
   | { type: "TAKEN_BACK"; request: SpokenRequest }
   // A reply that nobody will hear.
   | { type: "LEFT"; message?: string; turn?: string; notice?: string }
+  // What the user said has gone to the agent, as that turn. wanted: they want to
+  // hear so. talking: they are at it again.
+  | { type: "REQUEST_SENT"; turn: string; wanted: boolean; talking: boolean }
+  // There was no answer for a while. busy: the user is talking, or what they
+  // said is on its way.
+  | { type: "WORDS_DUE"; wanted: boolean; busy: boolean; standing: Standing; progress: ProgressFrequency; at: number }
   // The call is over, and all that it was saying.
   | { type: "HUNG_UP" };
+export type Of<T extends Event["type"]> = Extract<Event, { type: T }>;
 
 export type Effect =
   | { do: "call"; reason: Reason; mode: Mode }
@@ -202,7 +210,7 @@ export type Effect =
   | { do: "release_speech" }
   | { do: "use_call"; reason: Reason }
   | { do: "mourn_call"; failed: boolean }
-  | { do: "start_timer" | "stop_timer"; timer: Timer }
+  | { do: "start_timer" | "stop_timer"; timer: Timer; nth?: number }
   | { do: "stop_following" }
   // Leaves all that belonged to the chat before.
   | { do: "turn_to"; chat?: string }
@@ -232,6 +240,8 @@ export type Effect =
   | { do: "stop_speaking" }
   | { do: "say"; key: number; words: Words; noMilestone: boolean }
   | { do: "stop"; key: number }
+  // Has the user hear that what they said was sent.
+  | { do: "tone" }
   // Says something once more, by all that decides whether it is said.
   | { do: "say_anew"; words: Words }
   // Has the request that it answers keep it.
@@ -251,10 +261,10 @@ export type Effect =
 
 export type DeskRegion<S extends string, K extends Event["type"]> = Region<S, K, Context, Event, Effect>;
 
-const regions = { link, chat, command, question, turn, speech, microphone };
+const regions = { link, chat, command, question, turn, speech, microphone, waiting };
 
 export const deskChart = new Statechart<typeof regions, Context, Event, Effect>({
-  regions, context: { attempt: 0, following: "connecting", recovered: false, keys: 0, job: 0, muted: false, away: false, ...nothingSaid },
+  regions, context: { attempt: 0, following: "connecting", recovered: false, keys: 0, job: 0, muted: false, away: false, ...nothingSaid, ...nothingSent },
 });
 
 export type DeskSnapshot = Snapshot<typeof regions, Context>;

@@ -42,8 +42,8 @@ export class VoiceTab {
   }
 
   // Resolves once the page has said this aloud, and forgets it.
-  async announces(text: string) {
-    await eventually(async () => this.aloud.includes(text), true);
+  async announces(text: string | RegExp) {
+    await eventually(async () => typeof text === "string" ? this.aloud.includes(text) : text.test(this.aloud), true);
     this.aloud = "";
   }
 

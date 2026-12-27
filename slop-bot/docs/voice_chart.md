@@ -563,3 +563,39 @@ Ignored on purpose:
 - holding: MUTE, SPEECH_BEGAN, SPEECH_ENDED, CUT_SHORT, END_HANDS_FREE, HANDS_FREE_ON
 - hands_free: PRESS, RELEASE, SLIDE_OFF, HANDS_FREE_ON, MICROPHONE_OFF, SPEECH_ENDED, CUT_SHORT
 - hearing: PRESS, RELEASE, SLIDE_OFF, HANDS_FREE_ON, MICROPHONE_OFF
+
+## waiting
+
+```mermaid
+stateDiagram-v2
+  state "any state" as any
+  [*] --> idle
+  any --> idle: REQUEST_SENT [no call, or not wanted], WORDS_DUE [it isn’t so any more], CANCEL_OVER [it was cancelled here], STOP_SPEAKING, QUIET, HUNG_UP
+  any --> waiting: REQUEST_SENT [somebody is talking], REQUEST_SENT [otherwise]
+```
+
+| In | At | If | Goes to | Does |
+|---|---|---|---|---|
+| idle | REQUEST_SENT | no call, or not wanted | idle |  |
+| idle | REQUEST_SENT | somebody is talking | waiting | start_timer words |
+| idle | REQUEST_SENT | otherwise | waiting | tone, start_timer words |
+| waiting | REQUEST_SENT | no call, or not wanted | idle | stop_timer words |
+| waiting | REQUEST_SENT | somebody is talking | waiting | start_timer words |
+| waiting | REQUEST_SENT | otherwise | waiting | tone, start_timer words |
+| waiting | WORDS_DUE | it isn’t so any more | idle |  |
+| waiting | WORDS_DUE | it isn’t the moment |  | start_timer words |
+| waiting | WORDS_DUE | the agent may not have it yet |  | start_timer words |
+| waiting | WORDS_DUE | it said what it does |  | say_anew, start_timer words |
+| waiting | WORDS_DUE | otherwise |  | say_anew, start_timer words |
+| waiting | PLAYED | the user heard something |  | start_timer words |
+| waiting | PLAYED | otherwise |  |  |
+| waiting | CANCEL_OVER | it was cancelled here | idle | stop_timer words |
+| waiting | CANCEL_OVER | otherwise |  |  |
+| waiting | STOP_SPEAKING |  | idle | stop_timer words |
+| waiting | QUIET |  | idle | stop_timer words |
+| waiting | HUNG_UP |  | idle | stop_timer words |
+
+Ignored on purpose:
+
+- idle: WORDS_DUE, PLAYED, CANCEL_OVER, STOP_SPEAKING, QUIET, HUNG_UP
+- waiting: nothing

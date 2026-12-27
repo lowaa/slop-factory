@@ -860,6 +860,14 @@ The microphone needs HTTPS: at a plain HTTP address the page says so.
 - **While the agent works** you hear milestones, at most one a minute unless you
   [set it otherwise](#voice-settings), and whatever fails or needs you. Nothing
   is said of single commands and tools.
+- **While you wait for an answer** to something you said, a soft double tone says
+  that it was sent. If nothing is said for two seconds, a few words say that the
+  agent is on it, or that your request is waiting in line. After 15 seconds you
+  hear what the agent last said it is doing, if that is due, or that it is still
+  working, and after that seldom. A quick answer comes without any of these
+  words, and "stop" ends them until you ask for something else. They don't count
+  as hearing back: what you add is still part of the same request.
+  [One setting](#voice-settings) turns off the tone and the words.
 - If an answer to a send is lost, the page says so. **Try again** can't send it
   twice.
 
@@ -1099,6 +1107,8 @@ asked, stay the same.
   warnings and questions for you are spoken in every style.
 - **Voice and speed**, with **Hear a sample**.
 - **Progress** is every milestone, one a minute at most, or only what needs you.
+- **Say that it heard you and is working** is on until you turn it off. In quiet
+  hours, and where nothing can be spoken, there is neither tone nor words.
 - **Quiet hours** go by the device's clock. Nothing is spoken by itself then,
   warnings and questions included: they are only on screen. What is being said
   as they begin stops. The page says so,

@@ -51,6 +51,12 @@ export function deaf({ destinations, trouble }: Services) {
   return destinations.some(({ kind, agreed }) => kind === "transcription" && !agreed) ? "consent" : undefined;
 }
 
+// isSilent reports whether nothing can be read aloud in a conversation, for the
+// same reasons.
+export function isSilent({ destinations, trouble }: Services) {
+  return trouble.some(({ kind }) => kind === "synthesis") || destinations.some(({ kind, agreed }) => kind === "synthesis" && !agreed);
+}
+
 // readyFor is readiness for a conversation: one that doesn't use a service
 // that is down isn't kept waiting for it.
 export function readyFor(readiness: Readiness | undefined, settings: VoiceSettings, services: Services): Readiness | undefined {
