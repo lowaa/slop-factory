@@ -821,7 +821,8 @@ export class VoiceDesk implements Desk {
     const { chat } = this.state.snapshot();
     if (!this.replies.awaits([prompt])) return "over";
     if (chat?.queued.includes(prompt)) return "queued";
-    return chat?.working ? "running" : "unknown";
+    // Another's turn may run, after one that ended with nothing said.
+    return chat?.working && chat.turn && this.replies.awaits([chat.turn]) ? "running" : "unknown";
   }
 
   private wordsDue() {

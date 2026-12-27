@@ -252,6 +252,22 @@ describe("words that fill a silence", () => {
     expect(words()).toHaveLength(1);
   });
 
+  it("aren't said of somebody else's turn, after one that ended with nothing said", async () => {
+    await areHeard();
+    b.chat.update({ working: true, turn: "12" }, [said("12", "Typed elsewhere.")]);
+    await pass(b, 120_000);
+    expect(words()).toHaveLength(1);
+  });
+
+  it("are said of a request that the user added to", async () => {
+    b.chat.snapshots["7"].messages.push(said("10", "Fix it."));
+    await b.utters("But change nothing yet.");
+    working([said("11", "But change nothing yet.")]);
+    await pass(b, 1800);
+    expect(b.chat.sent.at(-1)).toMatchObject({ action: "join" });
+    expect(words()).toHaveLength(2);
+  });
+
   it("end with a turn that is cancelled", async () => {
     await areHeard();
     await b.desk.cancelTurn({ chat: { id: "7", title: "Review component" }, turn: "10" });
