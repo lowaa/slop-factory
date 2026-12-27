@@ -66,6 +66,8 @@ const notAnAnswer: Record<Stray, string> = {
 };
 
 const notice = (text: string): Effect => ({ do: "notice", text });
+// The words are nowhere else, so this is all that the user gets to know of them.
+const nothingDone = (text: string): Effect => ({ do: "notice", text, too: true });
 
 const isOver = ({ saying, parts, rest }: Asked) => !saying && !parts.length && !rest;
 const find = ({ asked, earlier }: Requests, request: SpokenRequest) => [...(asked ? [asked] : []), ...earlier].find(one => one.request === request);
@@ -123,7 +125,7 @@ const isStillOpen = (context: Context, { id }: { id: string }) => askedId(contex
 function toldOver(context: Context, { said, words: { text }, own }: Of<"WRITTEN">) {
   if (!text) return [];
   if (isStillOpen(context, said.over!)) return [notice("Only “stop” or “cancel” counts while a question is read. Answer once it has been.")];
-  return own ? [] : [notice(`You said “${text}” while a question was read, so it wasn’t sent.`)];
+  return own ? [] : [nothingDone(`You said “${text}” while a question was read, so it wasn’t sent.`)];
 }
 
 const overQuestion: Moves<"WRITTEN"> = [
@@ -306,7 +308,7 @@ function overdue({ words, why, turn }: Rest): Effect {
   if (why === "stop") return { do: "hold", words, why, turn };
   if (why === "order") return { do: "obey_about_held", words };
   if (parseCommand(words.text)) return { do: "obey", words, read: false };
-  return notice(`“${words.text}” sounded unfinished, so nothing was done. Say all of it again.`);
+  return nothingDone(`“${words.text}” sounded unfinished, so nothing was done. Say all of it again.`);
 }
 
 const noMore: Act<"NO_MORE"> = (context, { request }) => {

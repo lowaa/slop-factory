@@ -305,7 +305,8 @@ export type Effect =
   | { do: "take_for_usual"; level: number }
   // aside: as in Words.
   | { do: "tell"; text: string; aside?: boolean }
-  // Without a text, there is none any more. too: beside what is still there.
+  // Without a text, there is none any more. too: it is kept beside the next ones, as
+  // the only word on something the user said.
   | { do: "notice"; text?: string; too?: boolean }
   | { do: "cancel_turn"; turn: Turn; waiting: number }
   // Finds the words for a question.

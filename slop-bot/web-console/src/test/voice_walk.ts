@@ -247,8 +247,10 @@ export class VoiceWalk {
       const work = this.work.get(number);
       if (!work) continue;
       const before = this.sentAs.get(number);
-      if (before !== undefined && before !== requestId && this.requests.has(before) && !this.echoed.has(number)) this.wrongs.push(`${number} is sent twice`);
       this.sentAs.set(number, requestId);
+      // Heard back from the page, it was said anew, wherever the user was by then.
+      if (this.echoed.has(number)) continue;
+      if (before !== undefined && before !== requestId && this.requests.has(before)) this.wrongs.push(`${number} is sent twice`);
       if (work.chat !== chat) this.wrongs.push(`${number} is sent to ${chat}, and was said to ${work.chat}`);
       if ((work.needsYes || work.moved) && !this.approved.has(number)) this.wrongs.push(`${number} is sent without a yes`);
     }
@@ -641,6 +643,7 @@ export class VoiceWalk {
     desk.discard();
     await this.after();
     await pass(bench, 60_000);
+    await this.after(); // reads what the page shows, before going elsewhere
     for (const id of ["7", ...bench.chat.recent.map(one => one.id), "7"]) {
       desk.select(id);
       await this.after(); // oxlint-disable-line no-await-in-loop -- one chat after another
