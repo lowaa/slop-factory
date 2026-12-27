@@ -137,9 +137,6 @@ export interface Desk {
   // unname gives the chat that was renamed last its old name again.
   unname(): Promise<void>;
 
-  // ready is whether this conversation can use voice.
-  ready(): Readiness | undefined;
-  microphoneProblem(): MicrophoneProblem | undefined;
   // press starts taking down what is said, until release or discard. It also
   // silences a reply, but never stops the agent's work.
   press(): void;

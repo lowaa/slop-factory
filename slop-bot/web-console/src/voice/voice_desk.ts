@@ -306,7 +306,7 @@ export class VoiceDesk implements Desk {
     this.page = page;
     if (this.entered) return;
     const watched = this.readiness.subscribe(() => {
-      this.update({ readiness: this.ready() });
+      this.update({ readiness: this.personal.ready() });
       this.offerText();
     });
     const returned = onReturn(() => { if (this.state.snapshot().problem === "unreachable") void this.open(); });
@@ -330,18 +330,14 @@ export class VoiceDesk implements Desk {
   }
 
   private canConnect() {
-    return this.ready()?.status === "ready" && !this.microphoneProblem();
-  }
-
-  ready() {
-    return this.personal.ready();
+    return this.personal.ready()?.status === "ready" && !this.state.snapshot().microphone;
   }
 
   // personalised passes on how the conversation is to be heard from now on.
   private personalised() {
     const { state } = this.personal;
     const { quiet } = this.state.snapshot().personal;
-    this.update({ personal: state, readiness: this.ready() });
+    this.update({ personal: state, readiness: this.personal.ready() });
     if (state.quiet && !quiet) this.quieten();
     if (this.call) this.tell(this.call);
     this.tune();
@@ -430,10 +426,6 @@ export class VoiceDesk implements Desk {
     if (!this.state.snapshot().problem) return;
     this.update({ problem: undefined });
     void this.open();
-  }
-
-  microphoneProblem() {
-    return this.parts.openMicrophone ? undefined : microphoneProblem();
   }
 
   press() {
@@ -966,9 +958,9 @@ export class VoiceDesk implements Desk {
   // taken from under their fingers as voice comes and goes.
   private offerText() {
     const { voice, draft } = this.state.snapshot();
-    const readiness = this.ready();
+    const readiness = this.personal.ready();
     const unusable = voice === "lost" || (voice !== "open" && readiness && readiness.status !== "ready") || deaf(this.personal.state.services);
-    if (draft === undefined && (unusable || this.microphoneProblem())) this.update({ draft: "" });
+    if (draft === undefined && (unusable || this.state.snapshot().microphone)) this.update({ draft: "" });
   }
 
   // Not on a press: the button would move from under the finger, which is how
