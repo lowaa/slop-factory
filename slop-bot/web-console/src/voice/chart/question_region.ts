@@ -4,7 +4,7 @@ import type { Question } from "../outbox";
 import { answerToWords, askAgain, hint, identityOf, isChoosing, type Open } from "../questions";
 import type { Words } from "../spoken_request";
 import { inParts } from "../wording";
-import { isJoined } from "./chat_region";
+import { isJoined, isSameChat } from "./chat_region";
 import type { Context, DeskCondition, DeskMoves, DeskRegion, Did, Effect, Event, Of, Reading } from "./desk_chart";
 import { isHandsFree } from "./listening";
 import { ignored } from "./statechart";
@@ -16,7 +16,7 @@ import { ignored } from "./statechart";
 // there is none, or it waits for whether to cancel the agent's turn.
 
 type State = "none" | "on_screen" | "wording" | "being_read" | "dying_away" | "open";
-type Kind = "ASKING" | "WORDED" | "NOT_SAID" | "HEARD_OUT" | "FADED" | "TALKED_OVER" | "ANSWER";
+type Kind = "SELECT" | "ASKING" | "WORDED" | "NOT_SAID" | "HEARD_OUT" | "FADED" | "TALKED_OVER" | "ANSWER";
 type Moves<T extends Event["type"]> = DeskMoves<State, T>;
 type When<T extends Event["type"]> = DeskCondition<T>;
 
@@ -54,7 +54,7 @@ const isAskedAnew = (context: Context, event: Of<"ASKING">) => event.anew || ide
 const put = (before: Effect[]) => (context: Context, event: Of<"ASKING">): Did => {
   const open = asks(context, event)!;
   const id = identityOf(open)!;
-  return { keep: { question: event.question, put: id }, do: [...before, { do: "put_question", id, open }] };
+  return { keep: { question: event.question, put: id }, do: [...before, { do: "put_question", id, visit: context.attempt, open }] };
 };
 
 // before: what has to end first, by the state that is left. to: where the same
@@ -72,7 +72,14 @@ const asking = ({ before = [], to }: { before?: Effect[]; to?: State } = {}): Mo
   ];
 };
 
-const isStale: When<"WORDED"> = { name: "no longer asked", holds: ({ put: last }, { id, again }) => !again && id !== last };
+// Whoever leaves a chat leaves the reading of its question. One that goes along is
+// put to them anew, after the next chat's name.
+const leaves = (...before: Effect[]): Moves<"SELECT"> => [
+  { when: isSameChat },
+  { to: "on_screen", act: () => ({ do: before }) },
+];
+
+const isStale: When<"WORDED"> = { name: "no longer asked", holds: ({ put: last, attempt }, { id, visit, again }) => visit !== attempt || (!again && id !== last) };
 const worded = (...before: Effect[]): Moves<"WORDED"> => [
   { when: isStale },
   // There is nothing to mistake for an answer.
@@ -87,8 +94,11 @@ const worded = (...before: Effect[]): Moves<"WORDED"> => [
 const talkedOver: Moves<"TALKED_OVER"> = [
   {
     // It may have been answered on screen, or there is nobody to read it to.
-    when: { name: "still asked, hands-free", holds: (context, { id }, at) => isHandsFree(at) && at.link === "connected" && context.reading?.id === id && openId(context) === id },
-    act: ({ reading }) => ({ do: [{ do: "stop_speaking" }, { do: "read_again", id: reading!.id, words: reading!.words }] }),
+    when: {
+      name: "still asked, hands-free",
+      holds: (context, { id, reading }, at) => isHandsFree(at) && at.link === "connected" && context.reading?.nth === reading && openId(context) === id,
+    },
+    act: ({ reading, attempt }) => ({ do: [{ do: "stop_speaking" }, { do: "read_again", id: reading!.id, visit: attempt, words: reading!.words }] }),
   },
   {},
 ];
@@ -140,18 +150,16 @@ export const question: DeskRegion<State, Kind> = {
   states: {
     none: {
       // Its chat is open again, but not its name said yet.
-      ASKING: asking({ to: "on_screen" }), ...silent, TALKED_OVER: ignored,
+      SELECT: ignored, ASKING: asking({ to: "on_screen" }), WORDED: ignored, ...silent, TALKED_OVER: ignored,
       // It waits for whether to cancel, and is asked from its start after that.
       ANSWER: [...understood, { act: (_, event) => ({ do: [notUnderstood(event, "You’ll be asked again.")] }) }],
-      WORDED: [{ when: isStale }, {
-        when: { name: "not to be read out", holds: (_, event) => event.silent } }, {
-        act: (context, { id, words, again }) => readOut(context, id, words, again),
-      }],
     },
-    on_screen: { ASKING: asking(), WORDED: worded(), ...silent, TALKED_OVER: talkedOver, ANSWER: answer() },
-    wording: { ASKING: asking(), WORDED: worded(), ...silent, TALKED_OVER: talkedOver, ANSWER: answer() },
+    // Nothing of it is being read, or will be until it is put again.
+    on_screen: { SELECT: ignored, ASKING: asking(), WORDED: worded(), ...silent, TALKED_OVER: ignored, ANSWER: answer() },
+    // It is about to be read as it is.
+    wording: { SELECT: ignored, ASKING: asking(), WORDED: worded(), ...silent, TALKED_OVER: ignored, ANSWER: answer() },
     being_read: {
-      ASKING: asking(), WORDED: worded(), FADED: ignored, TALKED_OVER: talkedOver, ANSWER: answer(),
+      SELECT: leaves(), ASKING: asking(), WORDED: worded(), FADED: ignored, TALKED_OVER: talkedOver, ANSWER: answer(),
       NOT_SAID: [{ when: isRead }, { to: "open" }],
       HEARD_OUT: [
         { when: isRead },
@@ -162,10 +170,10 @@ export const question: DeskRegion<State, Kind> = {
       ],
     },
     dying_away: {
-      ASKING: asking({ before: [stop] }), WORDED: worded(stop), NOT_SAID: ignored, HEARD_OUT: ignored, TALKED_OVER: talkedOver, ANSWER: answer(stop),
+      SELECT: leaves(stop), ASKING: asking({ before: [stop] }), WORDED: worded(stop), NOT_SAID: ignored, HEARD_OUT: ignored, TALKED_OVER: talkedOver, ANSWER: answer(stop),
       FADED: [heard],
     },
     // What was said over its reading came to nothing, and it was heard to its end.
-    open: { ASKING: asking(), WORDED: worded(), ...silent, TALKED_OVER: ignored, ANSWER: answer() },
+    open: { SELECT: ignored, ASKING: asking(), WORDED: worded(), ...silent, TALKED_OVER: ignored, ANSWER: answer() },
   },
 };

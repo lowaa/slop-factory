@@ -26,7 +26,7 @@ interface World {
   question?: Question;
   // The question that words are looked for last, and the one being said, with how
   // many parts are left. Of others there is always "another".
-  wording?: string;
+  wording?: { id: string; visit: number };
   aloud?: { id: string; left: number };
   // The daemon was asked to end a turn, and hasn't answered.
   ending?: boolean;
@@ -166,13 +166,13 @@ const variants: { [T in Kind]: (context: Context, world: World) => Extract<Event
   ASKING: (_, world) => [
     ...questions.map(question => ({ type: "ASKING" as const, question, anew: false })), { type: "ASKING", question: world.question, anew: true },
   ],
-  WORDED: (_, { wording }) => ["another", ...(wording === undefined ? [] : [wording])].flatMap(id => [
-    { type: "WORDED" as const, id, words, silent: false }, { type: "WORDED" as const, id, words: long, silent: false }, { type: "WORDED" as const, id, words, silent: true },
+  WORDED: ({ attempt }, { wording }) => [{ id: "another", visit: attempt }, ...(wording ? [wording] : [])].flatMap(one => [
+    { type: "WORDED" as const, ...one, words, silent: false }, { type: "WORDED" as const, ...one, words: long, silent: false }, { type: "WORDED" as const, ...one, words, silent: true },
   ]),
   NOT_SAID: (_, { aloud }) => ["another", ...(aloud ? [aloud.id] : [])].map(id => ({ type: "NOT_SAID", id })),
   HEARD_OUT: (_, { aloud }) => ["another", ...(aloud ? [aloud.id] : [])].flatMap(id => [true, false].map(sounds => ({ type: "HEARD_OUT" as const, id, sounds }))),
   FADED: () => [{ type: "FADED" }],
-  TALKED_OVER: ({ reading }) => reading ? [reading.id, "another"].map(id => ({ type: "TALKED_OVER", id, reading: reading.nth })) : [],
+  TALKED_OVER: ({ reading }) => reading ? [[reading.id, reading.nth], [reading.id, reading.nth - 1], ["another", reading.nth]].map(([id, nth]) => ({ type: "TALKED_OVER", id: String(id), reading: Number(nth) })) : [],
   ANSWER: context => [askedId(context), "another"].flatMap(id => id === undefined ? [] : answers.map(([text, unclear]) => ({ type: "ANSWER" as const, id, text, unclear }))),
   CANCEL_SAID: () => [{ type: "CANCEL_SAID", waiting: 0 }, { type: "CANCEL_SAID", turn: running, waiting: 0 }, { type: "CANCEL_SAID", turn: running, why: "misheard", waiting: 0 }],
   CANCEL: () => [{ type: "CANCEL", turn: running, waiting: 2 }],
@@ -233,7 +233,7 @@ function begin(before: World, event: Event): World {
   const world = { ...before, timers: before.timers.filter(timer => timer !== ends[event.type]) };
   if ("attempt" in event && event.attempt === world.asked) world.asked = undefined;
   if (event.type === "ASKING") world.question = event.question;
-  if (event.type === "WORDED") world.wording = world.wording === event.id ? undefined : world.wording;
+  if (event.type === "WORDED") world.wording = world.wording?.id === event.id ? undefined : world.wording;
   if (event.type === "CANCEL_OVER") world.ending = false;
   // The page fell silent before: there is no call, or the user is answering.
   if (event.type === "WORDED" && event.silent) world.aloud = undefined;
@@ -268,7 +268,7 @@ function carryOut(world: World, effect: Effect): World {
     case "stop_following": return { ...world, following: false };
     case "show_chat": return { ...world, following: true };
     case "open_chat": return { ...world, asked: effect.attempt };
-    case "put_question": return effect.open.aloud ? { ...world, wording: effect.id } : world;
+    case "put_question": return effect.open.aloud ? { ...world, wording: { id: effect.id, visit: effect.visit } } : world;
     case "read_question": return { ...world, aloud: { id: effect.id, left: effect.parts.length } };
     // The page is silent before it says anything of another chat, too.
     case "stop_speaking":
@@ -320,7 +320,7 @@ function follows(effect: Effect, { question, hidden }: World): Event[] {
     // The player says so at once.
     case "stop": return [{ type: "PLAYED", key: effect.key, reason: "stopped", failure: "", declined: false, at: 0 }];
     case "say_anew": return [say(effect.words)];
-    case "read_again": return [{ type: "WORDED", id: effect.id, words: effect.words, silent: false, again: true }];
+    case "read_again": return [{ type: "WORDED", id: effect.id, visit: effect.visit, words: effect.words, silent: false, again: true }];
     case "look":
     case "discard_words":
     case "answer_words":
@@ -335,6 +335,8 @@ function follows(effect: Effect, { question, hidden }: World): Event[] {
     default: return [];
   }
 }
+
+const isBeingRead = ({ at: { question } }: DeskSnapshot) => question === "being_read" || question === "dying_away";
 
 // known tells the questions apart. One about a command is never asked again once
 // it is over, whichever it was, but one about words is when the user is back.
@@ -394,13 +396,13 @@ const exploreAll = (types: Kind[], but: (event: Event, world: World) => boolean 
     return {
       at, visit: visit && (types.includes("ASKING") || visit), following, recovered, rest, due: asked === attempt, late: asked !== undefined && asked !== attempt,
       command: command && [command.ask.kind, command.aloud], question,
-      put: known(context, put), unclear: known(context, unclear), wording: wording !== undefined && wording === put, aloud: aloud?.id === reading?.id,
+      put: known(context, put), unclear: known(context, unclear), wording: wording?.id === put && wording?.visit === attempt, worded: !!wording && wording.id === put && wording.visit !== attempt, aloud: aloud?.id === reading?.id,
       doubtful: !!context.doubtfulCancel, reading: [known(context, reading?.id), at.question === "being_read" && reading?.left],
       speech: spoken(context, player), asking: context.asked?.asking, requests: types.includes("WENT_ON") && requested(context),
       held: types.includes("HOLD") && holding(context, world),
       // Which of the later words they are makes no difference.
       waiting: [!!sent, Math.min(nth, 2), !!untold],
-      microphone: [muted, away, begun && [begun.utterance, known(context, begun.said.answers), known(context, begun.said.over?.id), !!begun.said.request], known(context, pressedOver)],
+      microphone: [muted, away, begun && [begun.utterance, known(context, begun.said.answers), known(context, begun.said.over?.id), begun.said.over?.reading === reading?.nth, !!begun.said.request], known(context, pressedOver)],
     };
   },
 });
@@ -580,6 +582,33 @@ describe("in every state that can be reached", () => {
       const id = event.type === "TALKED_OVER" ? event.id : context.begun?.said.over?.id;
       return id !== undefined && id === openId(context);
     }, listening.steps);
+  });
+
+  it("reads again only the reading that was talked over, and none of a chat that was left", () => {
+    whenever(effect => effect.do === "read_again", ({ from: { snapshot }, event }) => {
+      const { context } = snapshot;
+      const nth = event.type === "TALKED_OVER" ? event.reading : context.begun?.said.over?.reading;
+      return nth === context.reading!.nth && isBeingRead(snapshot) && isJoined(snapshot);
+    }, listening.steps);
+  });
+
+  it("leaves the reading of a question with its chat, and only then", () => {
+    const those = asking.steps.filter(({ event, from }) => event.type === "SELECT" && isBeingRead(from.snapshot));
+    const seen = new Set<string>();
+    for (const { from: { snapshot }, event } of those) {
+      const was = snapshot.at.question;
+      const stays = event.type === "SELECT" && event.chat === snapshot.context.visit?.id;
+      seen.add(`${was} ${stays}`);
+      const { snapshot: after, effects } = deskChart.next(snapshot, event);
+      expect(after.at.question).toBe(stays ? was : "on_screen");
+      expect(effects.some(effect => effect.do === "stop_timer" && effect.timer === "dying_away")).toBe(!stays && was === "dying_away");
+    }
+    expect(seen.size).toBe(4);
+  });
+
+  it("reads out no question that was put before the user came to the chat", () => {
+    whenever(effect => effect.do === "read_question", ({ from: { snapshot: { context } }, event }) => event.type !== "WORDED" || event.visit === context.attempt);
+    expect(asking.steps.some(({ from: { snapshot: { context } }, event }) => event.type === "WORDED" && event.visit !== context.attempt && event.id === context.put)).toBe(true);
   });
 
   it("reads again only to a user who listens", () => {
@@ -805,9 +834,10 @@ describe("in every state that can be reached", () => {
   });
 
   it("reads what the user was talking over once more if that is dropped", () => {
-    const those = listening.steps.filter(({ event, from: { snapshot: { at, context } } }) => {
+    const those = listening.steps.filter(({ event, from: { snapshot } }) => {
+      const { at, context } = snapshot;
       const over = context.begun?.said.over;
-      return event.type === "CUT_SHORT" && at.link === "connected" && over && over.id === openId(context) && at.question !== "open";
+      return event.type === "CUT_SHORT" && at.link === "connected" && over?.id === openId(context) && over?.reading === context.reading?.nth && isBeingRead(snapshot);
     });
     expect(those.length).toBeGreaterThan(0);
     for (const { effects } of those) expect(effects.map(effect => effect.do)).toContain("read_again");
