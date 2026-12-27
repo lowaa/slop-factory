@@ -2,6 +2,7 @@ import { MemoryStore, type KeyValueStore } from "@slop-factory/storage";
 import { MicrophoneError, ReadinessWatch, type Choices, type Doubt, type MicrophoneOptions, type MicrophoneProblem, type Readiness } from "@slop-factory/voice";
 import { TestPlayer, TestTransport } from "@slop-factory/voice/testing";
 
+import type { Desk } from "../voice/desk";
 import { SettingsStore } from "../voice/settings_store";
 import type { ChatQuery, ChatState, FollowEvent, NewChat, Prompt, Snapshot, VoiceChat, VoiceMessage } from "../voice/voice_chat";
 import { VoiceDesk } from "../voice/voice_desk";
@@ -142,7 +143,7 @@ export class VoiceBench {
   microphonesOpened = 0;
   microphoneFails?: MicrophoneProblem;
   private microphone?: MicrophoneOptions;
-  readonly desk: VoiceDesk;
+  readonly desk: Desk;
   private said = 0;
   // Tickets' titles. Others don't exist.
   tickets: Record<string, string> = { 7: "Fix the sweep" };

@@ -177,7 +177,7 @@ export class VoiceDesk implements Desk {
   }));
   // The page shows all that is held.
   private listing = false;
-  readonly switchboard: Switchboard;
+  private readonly switchboard: Switchboard;
   private readonly namer: Namer;
   private page?: DeskPage;
   private readonly personal: Personal;

@@ -679,3 +679,49 @@ describe("hands-free", () => {
     });
   });
 });
+
+async function commanded(words: string) {
+  b.chat.add({ id: "8", title: "Slop Voice planning" });
+  b.chat.add({ id: "9", title: "Slop Factory review" });
+  await b.say(words);
+  return b.state.command!.key;
+}
+
+async function heldBack() {
+  await b.handsFree();
+  await b.utters("Then.", [{ words: "Then.", reason: "brief" }]);
+  return b.state.held[0].key;
+}
+
+// A browser lets a page sound only from within the tap itself, so by the time
+// anything has been awaited it is too late.
+describe("a tap lets the page speak before it returns", () => {
+  it.each<[string, () => Promise<() => void>]>([
+    ["to talk", async () => () => b.desk.press()],
+    ["to start hands-free", async () => () => b.desk.startHandsFree()],
+    ["to read a message aloud", async () => () => b.desk.readAloud("2")],
+    ["to hear a sample", async () => () => b.desk.sample()],
+    ["to send what was held", async () => {
+      const key = await heldBack();
+      return () => b.desk.sendHeld(key);
+    }],
+    ["to say yes to a command", async () => {
+      b.chat.creations = [uncertain];
+      const key = await commanded("New chat.");
+      return () => b.desk.acceptCommand(key);
+    }],
+    ["to choose a chat", async () => {
+      const key = await commanded("Open the slop chat");
+      return () => b.desk.pickChat(key, "9");
+    }],
+    ["to make a chat", async () => () => b.desk.createChat()],
+  ])("%s", async (_, arrange) => {
+    await b.enter();
+    const tap = await arrange();
+    const unlocks = () => b.speakers.flatMap(({ log }) => log).filter(entry => entry === "unlock").length;
+    const before = unlocks();
+    tap();
+    expect(unlocks()).toBe(before + 1);
+    await b.settle();
+  });
+});
