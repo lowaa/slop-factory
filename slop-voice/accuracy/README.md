@@ -40,6 +40,7 @@ SLOP_VOICE_ACCURACY=/tmp/clips SLOP_VOICE_ACCURACY_MODEL=whisper-large-v3 go tes
 | interruptions | a voice over a reply, and a reply, a room and noise alone, at each sensitivity | nothing: it shows what gets through |
 | stop over a reply | "stop" said by 150 people over a reply, at five levels and with two of echo, and the echo of 88 replies, all through or in patches | that 80% at -30 dB or louder end the reply, and no more false stops than below |
 | an early stop | the same 150 people 1 to 2.5 s into a reply that says "stop" too, and again 1.5 to 2 s later, and the echo of 80 replies that say it two or three times | that 88% end one that says it later on at the first try, that 25% end one that starts with it at the first or second, and that no echo does |
+| a reply's own "stop" | the same 150 people 1.5 and 2 s into a reply that starts with "stop", when it is known when that was played, and the echo of 24 replies that say it more than once, 0.6 and 1 s late | that 80% end it at the first try, and that no echo does |
 | engines keep to themselves | one sentence, while it watches the engine | that the engine opens no network connection and writes no file |
 | scraps | 150 ms to a second cut from the middle of a sentence, and silence, hiss and taps | that at most 3 of 60 up to 300 ms are sent, "stop" aside, never a stock phrase, and nothing that isn't speech |
 | length of speech | the scraps up to 700 ms and the single words | nothing: it shows how much speech the detector finds in each. It needs no transcriber |
@@ -385,7 +386,8 @@ try, and how many more at the second, on 27 December 2026:
 | | 2.5 s | 63 + 0 | 63 + 1 |
 | never says it (75 people) | 1 to 2.5 s | 73 to 75 | the same |
 
-So a reply that has read out such a word in its first 3 s is still hard to stop just then.
+So a reply that has read out such a word in its first 3 s is hard to stop just then,
+unless it is known when it was played ([below](#a-reply-that-says-stop-itself)).
 
 A reply that says "stop" twice gives two echoes, so 1,008 replies said it two or three
 times, 1 to 10 s apart, in four voices, at -21, -18 and -15 dB:
@@ -401,6 +403,47 @@ try in the first reply, 15 in the second. The 154 are by the rule of 3 s of quie
 that leaves out all but one word is made up, and that word alone sounds like somebody at
 the microphone. Counting repeats ended 50 of the first 504 before it asked for quiet and
 0.9 sure, and none since. The loudest sound in a phone's log that may be an echo was -21 dB.
+
+#### A reply that says "stop" itself
+
+Kokoro works out how long each sound is, and with what the page says it has played that
+tells when a word was. So only a "stop" from 0.3 s before the reply's own to 1 s after it
+is doubted, and one that comes within 1.1 s of one that was refused. 75 of the people
+above, first try + second try, on 27 December 2026:
+
+| the reply | "stop" at | guessed | known |
+| --- | --- | --- | --- |
+| starts with it | on the word | 6 + 1 | 3 + 66 |
+| | 1 s | 3 + 30 | 15 + 52 |
+| | 1.5 s | 6 + 19 | 64 + 4 |
+| | 2 s | 13 + 21 | 64 + 3 |
+| | 2.5 s | 63 + 1 | 61 + 6 |
+| starts with it, and says it twice more | on the word | 1 + 1 | 0 + 68 |
+| | 1 s | 4 + 12 | 10 + 57 |
+| | 1.5 s | 6 + 2 | 54 + 3 |
+| | 2 s | 6 + 2 | 61 + 4 |
+| | 2.5 s | 63 + 0 | 70 + 0 |
+| says it at 2.3 s | on the word | 25 + 13 | 18 + 48 |
+| | 1 s | 43 + 9 | 53 + 4 |
+| | 1.5 s | 9 + 16 | 7 + 37 |
+| | 2 s | 15 + 15 | 10 + 59 |
+| | 2.5 s | 62 + 1 | 56 + 11 |
+
+A phone sounds speech later than the page thinks, a Bluetooth speaker much later. Five
+replies that say it two to four times, in eight voices, came back that late, all of each
+in patches or its "stop"s alone. How many of 40 ended themselves that don't when it is
+guessed:
+
+| | late by | 0 s | 0.3 s | 0.6 s | 0.8 s | 1 s |
+| --- | --- | --- | --- | --- | --- | --- |
+| -21 dB | patches, or "stop"s alone | 0 | 0 | 0 | 0 | 0 |
+| -16 dB | patches | 0 | 1 | 2 | 0 | 1 |
+| -16 dB | "stop"s alone | 0 | 0 | 0 | 0 | 0 |
+
+With 0.5 s after the word instead of 1 s, 66 of the 75 at 1 s end the first reply at
+once, but 13 more of 40 replies end themselves when 0.8 s late. Without the 1.1 s, 2 of
+288 in patches did when up to 0.6 s late, in another set of replies: the scrap after an
+echo of "stop" is heard as another.
 
 No voice reads faster than 22 letters a second over the first words of a reply, spaces
 included, so what can have been read by a moment is taken at 25.

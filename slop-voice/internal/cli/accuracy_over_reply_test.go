@@ -51,6 +51,7 @@ var longReplies = []string{
 // aside is what came of the short sounds over one reply.
 type aside struct {
 	bar           *listening.Bar // nil is that of normal sensitivity
+	played        []doubt.Said   // the words of the reply, if it is known when they were
 	heard, orders int
 	words         []string // of the orders
 }
@@ -63,10 +64,10 @@ func (a *aside) over(t *testing.T, r *real, pcm []int16, text string) *follower 
 		bar = voiceapi.Bar(pb.Sensitivity_SENSITIVITY_NORMAL)
 	}
 	start := time.Unix(1, 0)
-	silences, replies := &doubt.Orders{}, []doubt.Reply{{Text: content.NewText(text), Began: start.Add(time.Second / 2)}}
+	silences, replies := &doubt.Orders{}, []doubt.Reply{{Text: content.NewText(text), Began: start.Add(time.Second / 2), Timed: a.played != nil, Words: a.played}}
 	return r.listenOver(t, slices.Concat(make([]int16, second/2), pcm, make([]int16, 4*second)), bar, func(said *provider.Transcription, o *listening.Overheard, at time.Duration) *listening.Verdict {
 		a.heard++
-		j := silences.Judge(said, replies, &doubt.Over{Level: o.Level, Clean: o.Clean, Still: o.Still, Lone: o.Lone, Quiet: o.Quiet}, start.Add(at))
+		j := silences.Judge(said, replies, &doubt.Over{Level: o.Level, From: start.Add(at - o.At.Sub(o.From)), Clean: o.Clean, Still: o.Still, Lone: o.Lone, Quiet: o.Quiet}, start.Add(at))
 		if j.Not == "" {
 			a.orders++
 			a.words = append(a.words, said.Text.Reveal())
@@ -288,4 +289,65 @@ func TestAccuracyOfAnEarlyStop(t *testing.T) {
 		t.Logf("%d replies, %d transcriptions, %d taken for an order (%s)", replies, all.heard, all.orders, strings.Join(all.words, " "))
 		assert.Zero(t, all.orders)
 	})
+}
+
+// TestAccuracyOfAReplysOwnStop has it known when a reply said "stop".
+func TestAccuracyOfAReplysOwnStop(t *testing.T) {
+	r := newRealSaying(t, realTranscriber(), 200*time.Millisecond, replyVoices)
+	kokoro, _, err := r.set.Synthesiser("")
+	require.NoError(t, err)
+	// read is text as a voice says it, and when each word is played by aside.over.
+	read := func(t *testing.T, text, voice string) ([]int16, []doubt.Said) {
+		said, words := &recorder{}, []doubt.Said{}
+		when := func(sample int64) time.Time {
+			return time.Unix(1, 0).Add(time.Second/2 + time.Duration(sample)*time.Second/time.Duration(kokoro.Encoding().SampleRate))
+		}
+		require.NoError(t, kokoro.Synthesise(t.Context(), &provider.Speech{Text: content.NewText(text), Voice: voice, Place: func(_ int64, more []provider.WordAt) {
+			for _, w := range more {
+				words = append(words, doubt.Said{Text: w.Text, From: when(w.From), To: when(w.To)})
+			}
+		}}, said))
+		require.NotEmpty(t, words, "engines/onnx.sh builds an engine that tells")
+		return resampled(said.pcm, kokoro.Encoding().SampleRate), words
+	}
+	files, err := filepath.Glob(filepath.Join(os.Getenv("SLOP_VOICE_ACCURACY"), "words", "stop", "*.wav"))
+	require.NoError(t, err)
+	require.NotEmpty(t, files)
+	text := "Stop signs were first used in Detroit. They were white, and later yellow. Red came much later, once a dye was found that didn't fade."
+	behind, played := read(t, text, replyVoices[0])
+	for _, from := range []float64{1.5, 2} {
+		t.Run(fmt.Sprintf("stop %v s into it", from), func(t *testing.T) {
+			t.Parallel()
+			ended := 0
+			for _, file := range files {
+				pcm, _ := readWAV(t, file)
+				mic := slices.Concat(make([]int16, int(from*second)), at(-16, trimmed(pcm)), make([]int16, second))
+				if len((&aside{bar: byItsWords(), played: played}).over(t, r, over(mic, at(-70, behind)), text).starts) > 0 {
+					ended++
+				}
+			}
+			t.Logf("%d of %d", ended, len(files))
+			assert.GreaterOrEqual(t, 100*ended, 80*len(files))
+		})
+	}
+	for _, late := range []float64{0.6, 1} {
+		t.Run(fmt.Sprintf("echo %v s late", late), func(t *testing.T) {
+			t.Parallel()
+			dice, all, replies := rand.New(rand.NewPCG(5, 6)), &aside{bar: byItsWords()}, 0 // #nosec G404 -- the same each time
+			for _, voice := range replyVoices {
+				for _, text := range []string{
+					"Stop the service first, with its own command. Then stop the queue as well. Last, start both again.",
+					"Stop, look and listen. That is what we were told. Do not stop on the track, and never stop looking.",
+					"You asked how to end it. Press stop once. Press stop twice to clear it, and hold stop to shut it down.",
+				} {
+					pcm, words := read(t, text, voice)
+					all.played = words
+					all.over(t, r, slices.Concat(make([]int16, int(late*second)), patches(dice, at(-21, pcm))), text)
+					replies++
+				}
+			}
+			t.Logf("%d replies, %d transcriptions, %d taken for an order (%s)", replies, all.heard, all.orders, strings.Join(all.words, " "))
+			assert.Zero(t, all.orders)
+		})
+	}
 }

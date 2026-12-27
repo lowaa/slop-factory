@@ -57,6 +57,12 @@ type Placed interface {
 	Card() string
 }
 
+// Timed is a Synthesiser that may tell when each word is said, by its engine.
+type Timed interface {
+	// TimesWords reports whether it calls a Speech's Place.
+	TimesWords() bool
+}
+
 // Registry is the adapters by the name a profile gives.
 type Registry map[string]*Adapter
 

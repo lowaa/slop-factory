@@ -93,6 +93,7 @@ func TestSpeaksPieceByPiece(t *testing.T) {
 
 func TestTellsWhereEachWordIs(t *testing.T) {
 	r := newRig(t)
+	assert.True(t, r.Synthesiser.(provider.Timed).TimesWords())
 	s, places := &sink{}, []provider.WordAt{}
 	var until []int64
 	require.NoError(t, r.Synthesise(t.Context(), &provider.Speech{Text: content.NewText("Build the test, the “stop” is one."), Voice: "bf_one", Place: func(to int64, words []provider.WordAt) {
@@ -123,6 +124,7 @@ func TestSpeaksWithoutTheLengths(t *testing.T) {
 		t.Run(odd, func(t *testing.T) {
 			r, err := loadOdd(t, profile(), kokorotest.Install(t, "bf_one", "af_two"), nil, odd)
 			require.NoError(t, err)
+			assert.False(t, r.Synthesiser.(provider.Timed).TimesWords())
 			s := &sink{}
 			require.NoError(t, r.Synthesise(t.Context(), &provider.Speech{Text: content.NewText("Build the test, one."), Voice: "bf_one", Place: func(int64, []provider.WordAt) {
 				t.Error("nobody knows where they are")

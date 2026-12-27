@@ -69,6 +69,7 @@ type synthesiser struct {
 	tokens  tokens
 	voices  map[string]*voice
 	speech  map[pronounce.Dialect]*pronounce.Voice
+	times   bool
 }
 
 func load(ctx context.Context, l *provider.Local, o *Options) (_ provider.Provider, err error) {
@@ -113,7 +114,9 @@ func load(ctx context.Context, l *provider.Local, o *Options) (_ provider.Provid
 		return nil, err
 	}
 	// The first run is slow, and shows whether the model works at all.
-	return s, s.Synthesise(ctx, &provider.Speech{Text: content.NewText("Ready."), Voice: l.Profile.Voice()}, nowhere{})
+	return s, s.Synthesise(ctx, &provider.Speech{
+		Text: content.NewText("Ready."), Voice: l.Profile.Voice(), Place: func(int64, []provider.WordAt) { s.times = true },
+	}, nowhere{})
 }
 
 type nowhere struct{}
@@ -139,6 +142,9 @@ func newSpeech(l *provider.Local, d pronounce.Dialect, guess pronounce.Guesser) 
 
 // Card implements provider.Placed.
 func (*synthesiser) Card() string { return "" }
+
+// TimesWords implements provider.Timed.
+func (s *synthesiser) TimesWords() bool { return s.times }
 
 // Encoding implements provider.Synthesiser.
 func (*synthesiser) Encoding() content.Format { return content.Format{SampleRate: sampleRate} }
