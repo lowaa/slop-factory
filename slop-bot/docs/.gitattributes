@@ -1,0 +1,2 @@
+# npx vitest run src/voice/chart/desk_chart.test.ts -u, in slop-bot/web-console
+voice_chart.md linguist-generated=true

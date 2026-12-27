@@ -32,6 +32,18 @@ async function back() {
   await b.connect();
 }
 
+it("looks again for a chat that was missing when asked, and not by itself", async () => {
+  b.chat.openFails = new VoiceChatError("refused", "missing");
+  await b.enter();
+  await pass(60_000);
+  expect(b.chat.opened).toEqual(["7"]);
+  b.chat.openFails = undefined;
+  b.desk.retry();
+  expect(b.state.problem).toBeUndefined();
+  await b.settle();
+  expect(b.state.chat).toEqual(idle);
+});
+
 describe("losing Slop Voice", () => {
   it("connects again by itself, with the microphone off until it is asked for", async () => {
     await b.enter();

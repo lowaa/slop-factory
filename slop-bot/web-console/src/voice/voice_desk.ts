@@ -3,6 +3,8 @@ import {
   type Doubt, type Listening, type Mode, type ReadinessWatch, type Sensitivity, type SessionEvents, type SpeechClass,
 } from "@slop-factory/voice";
 import { AnswerWindow } from "./answer_window";
+import { deskChart, shownOf, type Effect, type Event, type Reason, type Shown, type Timer, type Visit } from "./chart/desk_chart";
+import { Timers } from "./chart/timers";
 import { canStartHandsFree, canTalk, closed, isAsking, openQuestion, type Desk, type DeskPage, type DeskParts, type DeskState, type Speaker, type Turn } from "./desk";
 import { isEcho, type Aloud } from "./echo";
 import { Held, strayIn, type HeldFor, type Stray } from "./held";
@@ -23,7 +25,7 @@ import { Store } from "./store";
 import { Switchboard } from "./switchboard";
 import { TurnTimes } from "./turn_times";
 import { Unconfirmed, type Sending } from "./unconfirmed";
-import { VoiceChatError, type ChatState, type FollowEvent, type VoiceChat, type VoiceMessage } from "./voice_chat";
+import { VoiceChatError, type ChatState, type FollowEvent, type Snapshot, type VoiceChat, type VoiceMessage } from "./voice_chat";
 import { arrival, inParts } from "./wording";
 
 export type { DeskState } from "./desk";
@@ -76,7 +78,7 @@ interface Playing {
 // Whether a hands-free microphone is on and heard, on and ignored, or off.
 type Listens = "yes" | "paused" | "no";
 
-const nothing: DeskState = { messages: [], held: [], unsent: [], following: "connecting", cutOff: false, voice: "closed", recovered: false,
+const nothing: Omit<DeskState, keyof Shown> = { messages: [], held: [], unsent: [],
   unspoken: [], unsure: false, talk: "off", personal: impersonal, told: [],
   transcribing: false, sending: false, cancelling: false, seeking: false, named: 0, speaking: false, reading: false };
 
@@ -197,13 +199,12 @@ export class VoiceDesk implements Desk {
   private readonly leaving = new Set<Call>();
   private letGo?: () => void;
   private entered?: () => void;
-  // Replaced at each selection, as the same chat may be opened again before
-  // it answered the first time.
-  private visit?: { id: string; unfollow?: () => void; arrived?: "switched" | "created"; attempt?: object };
+  // What the page is doing, as far as the chart has it.
+  private chart = deskChart.begin();
+  private readonly timers = new Timers<Timer>();
+  private unfollow?: () => void;
   private cursor = "";
-  private cutting?: ReturnType<typeof setTimeout>;
   private readonly waiting = new Set<ReturnType<typeof setTimeout>>();
-  private reopening?: ReturnType<typeof setTimeout>;
   private readonly reopen = new Backoff();
   // What was typed to each chat and not sent. Only ever in memory.
   private readonly drafts = new Map<string, string>();
@@ -234,7 +235,7 @@ export class VoiceDesk implements Desk {
 
   constructor(parts: DeskParts) {
     this.parts = parts;
-    this.state = new Store({ ...nothing, microphone: parts.openMicrophone ? undefined : microphoneProblem() });
+    this.state = new Store({ ...nothing, ...shownOf(this.chart), microphone: parts.openMicrophone ? undefined : microphoneProblem() });
     this.readiness = parts.readiness;
     this.chats = parts.chat;
     this.personal = new Personal({
@@ -244,7 +245,7 @@ export class VoiceDesk implements Desk {
     this.unconfirmed = new Unconfirmed(parts.storage);
     this.redialer = new Redialer({
       readiness: parts.readiness, ready: () => this.canConnect(),
-      dial: reason => { this.dial(reason); },
+      dial: reason => this.happens({ type: "REDIAL", reason }),
     });
     this.outbox = new Outbox({
       selected: () => this.visit?.id,
@@ -309,7 +310,7 @@ export class VoiceDesk implements Desk {
       this.update({ readiness: this.personal.ready() });
       this.offerText();
     });
-    const returned = onReturn(() => { if (this.state.snapshot().problem === "unreachable") void this.open(); });
+    const returned = onReturn(() => this.happens({ type: "RETURNED" }));
     const turned = () => this.restHeld();
     document.addEventListener("visibilitychange", turned);
     this.entered = () => {
@@ -372,11 +373,12 @@ export class VoiceDesk implements Desk {
     this.page = undefined;
     // Whoever comes back later may not know what was asked.
     this.hush();
-    this.hangUp();
+    this.happens({ type: "LEAVE" });
+  }
+
+  private letGoOfSpeaker() {
     this.spare?.close().catch(() => { /* already closed */ });
     this.spare = undefined;
-    this.update({ voice: "closed", recovered: false });
-    this.select(undefined);
   }
 
   unlock() {
@@ -391,18 +393,16 @@ export class VoiceDesk implements Desk {
   }
 
   // select moves to a chat, which is announced unless it is the first.
-  select(id: string | undefined) {
-    const last = this.visit;
-    if (id === last?.id) return;
-    last?.unfollow?.();
-    clearTimeout(this.reopening);
+  select(chat: string | undefined) {
+    this.happens({ type: "SELECT", chat, made: chat !== undefined && chat === this.created });
+  }
+
+  private turnTo(id: string | undefined) {
     this.stopWaiting();
     this.reopen.reset();
-    this.stopCutting();
-    const { chat, draft, problem: _problem, notice: _notice, announcement: _announcement, doubtfulCancel: _cancel, ...rest } = this.state.snapshot();
-    if (last && chat) this.left.set(chat.id, chat.activity);
-    if (last && chat && id) this.before = { id: chat.id, title: chat.title };
-    this.visit = id ? { id, arrived: this.created === id ? "created" : last && "switched" } : undefined;
+    const { chat, draft, notice: _notice, announcement: _announcement, doubtfulCancel: _cancel, ...rest } = this.state.snapshot();
+    if (chat) this.left.set(chat.id, chat.activity);
+    if (chat && id) this.before = { id: chat.id, title: chat.title };
     this.created = undefined;
     this.replies.forget();
     this.times.forget();
@@ -411,11 +411,10 @@ export class VoiceDesk implements Desk {
     this.held.clear();
     this.window.close();
     this.milestoneAt = -Infinity;
-    this.state.set({ ...rest, chat: undefined, messages: [], held: [], unsent: this.held.unsent, told: [], following: "connecting", cutOff: false, unspoken: [], unsure: false,
+    this.state.set({ ...rest, chat: undefined, messages: [], held: [], unsent: this.held.unsent, told: [], unspoken: [], unsure: false,
       draft: this.draftOf(id) ?? (draft === undefined ? undefined : "") });
     this.personal.select(id);
     this.switchboard.reset();
-    void this.open();
   }
 
   private draftOf(chat: string | undefined) {
@@ -423,17 +422,16 @@ export class VoiceDesk implements Desk {
   }
 
   retry() {
-    if (!this.state.snapshot().problem) return;
-    this.update({ problem: undefined });
-    void this.open();
+    this.happens({ type: "RETRY" });
   }
 
   press() {
     const state = this.state.snapshot();
     if (state.hands || !canTalk(state)) return;
     this.stopSpeaking();
-    this.update({ notice: undefined, announcement: undefined, recovered: false });
-    const call = this.call ?? this.dial("recovery");
+    this.update({ notice: undefined, announcement: undefined });
+    this.happens({ type: "PRESS" });
+    const call = this.call!;
     this.unlock();
     // An answer begins once the question is silent, so it can't be the
     // question's own words, heard through the microphone.
@@ -449,9 +447,8 @@ export class VoiceDesk implements Desk {
   startHandsFree() {
     const state = this.state.snapshot();
     if (!canStartHandsFree(state)) return;
-    this.hangUp();
-    const call = this.dial(state.voice === "lost" ? "recovery" : "first", "hands_free");
-    call.speaker.unlock().catch(() => { /* the reply is on screen */ });
+    this.happens({ type: "HANDS_FREE_ON" });
+    this.unlock();
     const screen = keepScreenOn();
     const hidden = () => { if (document.hidden) this.endHandsFree("hidden"); };
     document.addEventListener("visibilitychange", hidden);
@@ -459,7 +456,7 @@ export class VoiceDesk implements Desk {
       screen();
       document.removeEventListener("visibilitychange", hidden);
     };
-    this.update({ hands: { muted: false, hearing: false }, notice: undefined, announcement: undefined, recovered: false });
+    this.update({ hands: { muted: false, hearing: false }, notice: undefined, announcement: undefined });
     this.putTextAway();
     this.tune();
   }
@@ -475,9 +472,7 @@ export class VoiceDesk implements Desk {
     this.stopSpeaking();
     this.dropHearing();
     this.update({ notice: endings[why] ?? (hands.hearing ? unfinished : undefined) });
-    if (why === "lost") return;
-    this.hangUp();
-    if (this.entered) this.dial("first");
+    if (why !== "lost") this.happens({ type: "HANDS_FREE_OFF", stays: !!this.entered });
   }
 
   mute(muted: boolean) {
@@ -1017,7 +1012,43 @@ export class VoiceDesk implements Desk {
     this.outbox.discard(key);
   }
 
-  private update(change: Partial<DeskState>) {
+  // happens has the chart decide what an event comes to, and does it. That may
+  // have something else happen, which is dealt with before the rest.
+  private happens(event: Event) {
+    const { snapshot, effects } = deskChart.next(this.chart, event);
+    this.chart = snapshot;
+    this.publish(shownOf(snapshot));
+    for (const effect of effects) this.carryOut(effect);
+  }
+
+  private carryOut(effect: Effect) {
+    switch (effect.do) {
+      case "call": return this.dial(effect.reason, effect.mode);
+      case "hang_up": return this.hangUp();
+      case "let_go_of_speaker": return this.letGoOfSpeaker();
+      case "use_call": return this.opened(effect.reason);
+      case "mourn_call": return this.lost(effect.failed);
+      case "start_timer": return this.startTimer(effect.timer);
+      case "stop_timer": return this.timers.stop(effect.timer);
+      case "stop_following": return this.unfollow?.();
+      case "turn_to": return this.turnTo(effect.chat);
+      case "open_chat": return void this.open(effect.chat, effect.attempt);
+      case "show_chat": return this.showChat(effect.opened);
+      case "stop_listening": return this.stopListening();
+    }
+  }
+
+  private startTimer(timer: Timer) {
+    if (timer === "cut_off") this.timers.start(timer, CUT_OFF_MS, () => this.happens({ type: "CUT_OFF_DUE" }));
+    else this.timers.start(timer, this.reopen.next(), () => this.happens({ type: "REOPEN_DUE", seen: !document.hidden }));
+  }
+
+  // What the chart has is changed by an event alone.
+  private update(change: Partial<Omit<DeskState, keyof Shown>>) {
+    this.publish(change);
+  }
+
+  private publish(change: Partial<DeskState>) {
     this.state.set({ ...this.state.snapshot(), ...change });
     this.lookForQuiet();
     this.namer.goOn();
@@ -1084,30 +1115,31 @@ export class VoiceDesk implements Desk {
     return this.chats.open(id);
   }
 
-  private async open() {
-    const { visit } = this;
-    if (!visit) return;
-    clearTimeout(this.reopening);
-    const { id } = visit;
-    const attempt = {};
-    visit.attempt = attempt;
+  private get visit() {
+    return this.chart.context.visit;
+  }
+
+  private async open(id: string, attempt: number) {
+    let opened: Snapshot;
     try {
-      const { chat, messages, cursor } = await this.chats.open(id);
-      if (this.visit !== visit || visit.attempt !== attempt) return;
-      this.cursor = cursor;
-      this.update({ chat, messages, problem: undefined });
-      this.tune();
-      const unfollow = this.chats.follow(id, cursor, event => { if (this.visit === visit) this.followed(event); });
-      const searches = this.unconfirmed.left(id).map(sending => this.search(visit, sending, messages));
-      visit.unfollow = () => { for (const stop of [unfollow, ...searches]) stop(); };
-      await this.arrive(visit, chat);
+      opened = await this.chats.open(id);
     } catch (error) {
-      if (this.visit !== visit || visit.attempt !== attempt) return;
       const gone = error instanceof VoiceChatError && error.outcome === "refused";
-      this.update({ problem: gone ? "missing" : "unreachable" });
-      // A page out of sight tries again when it is shown.
-      if (!gone) this.reopening = setTimeout(() => { if (!document.hidden) void this.open(); }, this.reopen.next());
+      this.happens({ type: gone ? "CHAT_REFUSED" : "CHAT_UNREACHABLE", attempt });
+      return;
     }
+    this.happens({ type: "CHAT_OPENED", attempt, opened });
+  }
+
+  private showChat({ chat, messages, cursor }: Snapshot) {
+    const visit = this.visit!;
+    this.cursor = cursor;
+    this.update({ chat, messages });
+    this.tune();
+    const unfollow = this.chats.follow(visit.id, cursor, event => { if (this.visit === visit) this.followed(event); });
+    const searches = this.unconfirmed.left(visit.id).map(sending => this.search(visit, sending, messages));
+    this.unfollow = () => { for (const stop of [unfollow, ...searches]) stop(); };
+    void this.arrive(visit, chat);
   }
 
   // search finds out whether a prompt from before the page was reloaded is in
@@ -1138,7 +1170,7 @@ export class VoiceDesk implements Desk {
   }
 
   // arrive says which chat this is now, and then what it asks.
-  private async arrive(visit: NonNullable<VoiceDesk["visit"]>, chat: ChatState) {
+  private async arrive(visit: Visit, chat: ChatState) {
     if (visit.arrived) {
       const left = this.left.get(chat.id);
       const { kind, target } = chat.scope;
@@ -1158,9 +1190,7 @@ export class VoiceDesk implements Desk {
 
   private followed(event: FollowEvent) {
     if (event.kind === "status") {
-      this.update({ following: event.status });
-      if (event.status === "live" || event.status === "unavailable") this.inReach();
-      else this.cutting ??= setTimeout(() => this.cutOff(), CUT_OFF_MS);
+      this.happens({ type: "FOLLOWING", status: event.status });
       this.tune();
       return;
     }
@@ -1223,21 +1253,9 @@ export class VoiceDesk implements Desk {
     this.update({ notice, unspoken: message && !unspoken.includes(message) ? [...unspoken, message] : unspoken });
   }
 
-  private stopCutting() {
-    clearTimeout(this.cutting);
-    this.cutting = undefined;
-  }
-
-  private inReach() {
-    this.stopCutting();
-    if (this.state.snapshot().cutOff) this.update({ cutOff: false, recovered: true });
-  }
-
-  // cutOff turns the microphone off while there is nobody to talk to.
-  private cutOff() {
-    const { hands } = this.state.snapshot();
-    this.update({ cutOff: true });
-    if (hands) {
+  // stopListening turns the microphone off while there is nobody to talk to.
+  private stopListening() {
+    if (this.state.snapshot().hands) {
       this.endHandsFree("cut_off");
       this.sound();
     } else if (this.talk.state !== "off") {
@@ -1308,7 +1326,7 @@ export class VoiceDesk implements Desk {
     if (was !== sources.length > 0) this.tune();
   }
 
-  private dial(reason: "first" | "recovery", mode: Mode = "push_to_talk"): Call {
+  private dial(reason: Reason, mode: Mode) {
     this.redialer.dialled();
     const speaker = this.spare ?? this.parts.speaker();
     this.spare = undefined;
@@ -1328,23 +1346,21 @@ export class VoiceDesk implements Desk {
         this.times.audible(words?.turn, at, words?.heldUp ? "user" : waited, speaker.lagMs);
       }),
       onPlaybackEnded: e => mine(() => this.played(e)),
-      onEnded: end => mine(() => this.lost(end.reason !== "lost")),
+      onEnded: end => mine(() => this.happens({ type: "LINK_LOST", failed: end.reason !== "lost" })),
     };
     const session = new VoiceSession({ mode, transport: this.parts.transport, player: speaker, ...events });
     const opened = session.start(reason).then(() => session);
     const call: Call = { session, mode, speaker, opened, said: new Map(), playing: new Map(), sensitivity: "normal", listening: untold, usual: new UsualLevel() };
     this.call = call;
     this.tell(call);
-    this.update({ voice: "opening" });
     opened.then(
-      () => mine(() => this.opened(reason)),
+      () => mine(() => this.happens({ type: "LINK_OPENED", reason, idle: this.talk.state === "off" && !this.state.snapshot().hands })),
       (error: unknown) => mine(() => {
         const failure = error instanceof StreamError ? error.failure : "failed";
-        this.lost(failure !== "lost");
+        this.happens({ type: "LINK_LOST", failed: failure !== "lost" });
         if (failure === "limit") this.update({ notice: full });
       }),
     );
-    return call;
   }
 
   // answeredAloud: the user hears something back, so what they say next is
@@ -1356,17 +1372,14 @@ export class VoiceDesk implements Desk {
     this.tune();
   }
 
-  private opened(reason: "first" | "recovery") {
-    const { notice, hands, recovered } = this.state.snapshot();
+  private opened(reason: Reason) {
     this.redialer.opened();
-    const quiet = this.talk.state === "off" && !hands;
-    this.update({ voice: "open", recovered: recovered || (reason === "recovery" && quiet), notice: notice === full ? undefined : notice });
+    if (this.state.snapshot().notice === full) this.update({ notice: undefined });
     if (reason === "recovery") this.unlock();
     this.times.flush();
   }
 
-  // lost leaves the microphone off: only a press opens it. failed: trying
-  // again at once won't help.
+  // lost leaves the microphone off: only a press opens it.
   private lost(failed: boolean) {
     const unsaid = this.unsaid.splice(0);
     const { notice, hands } = this.state.snapshot();
@@ -1374,7 +1387,6 @@ export class VoiceDesk implements Desk {
     this.update({ notice });
     this.hush();
     this.hangUp();
-    this.update({ voice: "lost", recovered: false });
     // Nobody is there to say them now, so this marks them.
     for (const words of unsaid) this.say(words);
     if (hands) this.sound();
