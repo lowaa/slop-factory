@@ -19,6 +19,8 @@ export interface Player {
   resume(): void;
   // How long the device goes on with sound it already has.
   readonly lagMs: number;
+  // The same, or undefined if the browser doesn't tell.
+  readonly knownLagMs: number | undefined;
 }
 
 type Piece = { playbackId: string; buffer: AudioBuffer; source: AudioBufferSourceNode; startsAt: number; audibleAt: number | undefined };
@@ -102,6 +104,10 @@ export class WebAudioPlayer implements Player {
   get lagMs() {
     // Not every browser tells the latter.
     return ((this.#context.baseLatency || 0) + (this.#context.outputLatency || 0)) * 1000;
+  }
+
+  get knownLagMs() {
+    return this.#context.outputLatency ? this.lagMs : undefined;
   }
 
   hold() {

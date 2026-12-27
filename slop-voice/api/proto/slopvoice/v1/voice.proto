@@ -397,6 +397,9 @@ message Interruption {
 message PlaybackProgress {
   string playback_id = 1;
   int64 played_samples = 2;
+  // How long the device takes to sound what it has been given, which
+  // played_samples doesn't count. It is left out if the browser can't tell.
+  optional int32 output_delay_ms = 3;
 }
 
 // PlaybackAudible says when the user began to hear a playback, for the

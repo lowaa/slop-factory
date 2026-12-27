@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -66,6 +67,26 @@ turn_detection: {turn: {adapter: engine, model: m}}
 }
 
 func ok(context.Context) error { return nil }
+
+// timed says that it tells when words are said.
+type timed struct{ engine }
+
+func (*timed) TimesWords() bool { return true }
+
+func TestLogsWhetherAVoiceTimesItsWords(t *testing.T) {
+	t.Parallel()
+	logs := &strings.Builder{}
+	r := provider.Registry{"engine": {
+		Info: config.AdapterInfo{Kinds: config.Kinds(), Local: true},
+		New: func(context.Context, *config.Profile) (provider.Provider, error) {
+			return &timed{engine{ready: ok}}, nil
+		},
+	}}
+	c, err := config.Parse([]byte("selected: {synthesis: say}\nsynthesis: {say: {adapter: engine, model: m, voices: [a]}}\n"), &config.Source{Adapters: r.Infos()})
+	require.NoError(t, err)
+	require.NoError(t, service.New(&service.Options{Config: c, Builder: &provider.Builder{Registry: r}, Logger: slog.New(slog.NewTextHandler(logs, nil))}).Load(t.Context()))
+	assert.Contains(t, logs.String(), `msg="provider loaded" kind=synthesis profile=say model=m times_words=true`)
+}
 
 func TestReadinessFollowsLoadingAndClosing(t *testing.T) {
 	t.Parallel()

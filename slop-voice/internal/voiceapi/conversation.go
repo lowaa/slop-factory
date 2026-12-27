@@ -328,18 +328,39 @@ func (c *conversation) bar() *listening.Bar {
 // orders tells the user's order to be silent from a word of what is read aloud
 // now, however long it takes to write down.
 func (c *conversation) orders(o *listening.Overheard) func(*provider.Transcription) *listening.Verdict {
-	aloud := c.playbacks.aloud()
+	aloud, delay := c.playbacks.aloud(), c.playbacks.delayed()
 	return func(said *provider.Transcription) *listening.Verdict {
-		j := c.silences.Judge(said, aloud, &doubt.Over{Level: o.Level, Clean: o.Clean, Still: o.Still, Lone: o.Lone, Quiet: o.Quiet}, o.At)
+		j := c.silences.Judge(said, aloud, &doubt.Over{Level: o.Level, From: o.From, Clean: o.Clean, Still: o.Still, Lone: o.Lone, Quiet: o.Quiet}, o.At)
 		v := &listening.Verdict{Not: j.Not, Sure: j.Sure, Maybe: j.Loud && j.Not != ""}
 		if j.Echoes > 0 || j.Lacks != "" {
-			v.Log = append(v.Log, "echoes", j.Echoes, "before", j.Before)
+			v.Log = append(v.Log, "echoes", j.Echoes, "before", j.Before, "near", j.Near, "timed", j.Timed)
 		}
 		if j.Lacks != "" {
 			v.Log = append(v.Log, "lacks", j.Lacks)
 		}
+		if j.Not == "" || j.Lacks != "" {
+			v.Log = append(v.Log, "delay", delay, "own", own(j))
+		}
+		if j.Not == "" {
+			rule := "usual"
+			if j.ByTiming {
+				rule = "timing"
+			}
+			v.Log = append(v.Log, "rule", rule)
+		}
 		return v
 	}
+}
+
+// own is, for the log, how long after the reply's own such word an order was said.
+func own(j *doubt.Judgement) any {
+	switch {
+	case !j.Timed:
+		return untold
+	case j.Own == nil:
+		return "none"
+	}
+	return j.Own.Round(10 * time.Millisecond)
 }
 
 func (c *conversation) listen(mode listening.Mode) {

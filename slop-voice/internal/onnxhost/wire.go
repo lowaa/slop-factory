@@ -27,6 +27,9 @@ type Model struct {
 	// Threads is how many a run may use.
 	Threads         int
 	Inputs, Outputs []string
+	// Inner are values the model works out on the way and doesn't hand out, each of
+	// float32. They come after Outputs.
+	Inner []string
 }
 
 // Op is what a request asks for.

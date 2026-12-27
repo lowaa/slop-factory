@@ -17,6 +17,7 @@ type Guesser interface {
 
 // Sound is a word's phonemes, or a mark between words.
 type Sound struct {
+	Word     string // as it is written
 	Phonemes string
 	Mark     rune
 }
@@ -89,7 +90,7 @@ func (v *Voice) Say(ctx context.Context, text string) ([]Sound, error) {
 		if err != nil {
 			return nil, err
 		}
-		sounds[i] = Sound{Phonemes: s}
+		sounds[i] = Sound{Word: t.Word, Phonemes: s}
 		if s != "" {
 			next = s
 		}

@@ -64,6 +64,15 @@ type Speech struct {
 	// pronounce.Entries. An adapter whose Info doesn't say Pronounces leaves
 	// them unused.
 	Pronunciations map[string]string
+	// Place, if set, is told where the words are in the sound up to a sample, before
+	// that much is written. An adapter that can't tell never calls it.
+	Place func(until int64, words []WordAt)
+}
+
+// WordAt is a word of a Speech and where its sound is, in samples from the start.
+type WordAt struct {
+	Text     content.Text
+	From, To int64
 }
 
 // Sink takes synthesised audio. Write waits while the listener is behind,

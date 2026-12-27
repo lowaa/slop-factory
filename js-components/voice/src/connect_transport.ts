@@ -107,7 +107,7 @@ function toWire(m: ClientMessage): Kind {
     case "set_sensitivity":
       return { case: "setSensitivity", value: { sensitivity: sensitivities[m.sensitivity] } };
     case "playback_progress":
-      return { case: "playbackProgress", value: { playbackId: m.playbackId, playedSamples: BigInt(m.playedSamples) } };
+      return { case: "playbackProgress", value: { playbackId: m.playbackId, playedSamples: BigInt(m.playedSamples), outputDelayMs: m.outputDelayMs === undefined ? undefined : wholeMs(m.outputDelayMs) } };
     case "playback_audible":
       return { case: "playbackAudible", value: { playbackId: m.playbackId, afterMs: wholeMs(m.afterMs) } };
     case "turn_report":

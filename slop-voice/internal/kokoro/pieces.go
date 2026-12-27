@@ -12,6 +12,14 @@ import (
 type piece struct {
 	phonemes string
 	pause    time.Duration // after it
+	words    []span
+}
+
+// span is where a word is in the phonemes, in runes, without its marks: they are
+// silences.
+type span struct {
+	word     string
+	from, to int
 }
 
 const (
@@ -51,6 +59,9 @@ func strengthOf(mark rune) strength {
 
 // word is a word with the marks that belong to it.
 type word struct {
+	word  string // as it is written
+	open  int    // the marks before its sound
+	sound int
 	text  string
 	size  int
 	after strength // of the place after it
@@ -62,7 +73,7 @@ func words(sounds []pronounce.Sound) []*word {
 	for _, s := range sounds {
 		switch {
 		case s.Mark == 0:
-			w := &word{text: open + s.Phonemes}
+			w := &word{word: s.Word, open: utf8.RuneCountInString(open), sound: utf8.RuneCountInString(s.Phonemes), text: open + s.Phonemes}
 			w.size = utf8.RuneCountInString(w.text) + 1
 			all = append(all, w)
 			open = ""
@@ -83,11 +94,13 @@ func divide(sounds []pronounce.Sound) []piece {
 	var pieces []piece
 	for rest := words(sounds); len(rest) > 0; {
 		n := cut(rest, len(pieces))
-		text := make([]string, n)
+		text, spans, at := make([]string, n), make([]span, n), 0
 		for i, w := range rest[:n] {
 			text[i] = w.text
+			spans[i] = span{word: w.word, from: at + w.open, to: at + w.open + w.sound}
+			at += w.size // the space after it too
 		}
-		pieces = append(pieces, piece{phonemes: strings.Join(text, " "), pause: pauses[rest[n-1].after]})
+		pieces = append(pieces, piece{phonemes: strings.Join(text, " "), pause: pauses[rest[n-1].after], words: spans})
 		rest = rest[n:]
 	}
 	return pieces

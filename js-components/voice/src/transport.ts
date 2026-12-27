@@ -97,7 +97,7 @@ export type ClientMessage =
   | { kind: "stop_playback"; playbackId: string; over?: { utterance: number; silentInMs: number } }
   | { kind: "set_sensitivity"; sensitivity: Sensitivity }
   | ({ kind: "set_listening" } & Listening)
-  | { kind: "playback_progress"; playbackId: string; playedSamples: number }
+  | { kind: "playback_progress"; playbackId: string; playedSamples: number; outputDelayMs: number | undefined }
   // For the server's metrics alone, and only if it takes timings. afterMs is
   // since the playback was asked for.
   | { kind: "playback_audible"; playbackId: string; afterMs: number }

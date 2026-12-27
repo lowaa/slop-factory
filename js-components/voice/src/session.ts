@@ -426,7 +426,7 @@ export class VoiceSession {
     const playback = this.#playbacks.get(playbackId);
     if (!playback) return;
     playback.played = playedSamples;
-    playback.link.send({ kind: "playback_progress", playbackId, playedSamples });
+    playback.link.send({ kind: "playback_progress", playbackId, playedSamples, outputDelayMs: this.#options.player.knownLagMs });
     if (playback.sent && playedSamples >= playback.received) this.#endPlayback(playbackId, "finished");
   }
 

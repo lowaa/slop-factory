@@ -2773,6 +2773,9 @@ type PlaybackProgress struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	PlaybackId    string                 `protobuf:"bytes,1,opt,name=playback_id,json=playbackId,proto3" json:"playback_id,omitempty"`
 	PlayedSamples int64                  `protobuf:"varint,2,opt,name=played_samples,json=playedSamples,proto3" json:"played_samples,omitempty"`
+	// How long the device takes to sound what it has been given, which
+	// played_samples doesn't count. It is left out if the browser can't tell.
+	OutputDelayMs *int32 `protobuf:"varint,3,opt,name=output_delay_ms,json=outputDelayMs,proto3,oneof" json:"output_delay_ms,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2817,6 +2820,13 @@ func (x *PlaybackProgress) GetPlaybackId() string {
 func (x *PlaybackProgress) GetPlayedSamples() int64 {
 	if x != nil {
 		return x.PlayedSamples
+	}
+	return 0
+}
+
+func (x *PlaybackProgress) GetOutputDelayMs() int32 {
+	if x != nil && x.OutputDelayMs != nil {
+		return *x.OutputDelayMs
 	}
 	return 0
 }
@@ -3867,11 +3877,13 @@ const file_slopvoice_v1_voice_proto_rawDesc = "" +
 	"\fInterruption\x12\x1c\n" +
 	"\tutterance\x18\x01 \x01(\x03R\tutterance\x12 \n" +
 	"\fsilent_in_ms\x18\x02 \x01(\x05R\n" +
-	"silentInMs\"Z\n" +
+	"silentInMs\"\x9b\x01\n" +
 	"\x10PlaybackProgress\x12\x1f\n" +
 	"\vplayback_id\x18\x01 \x01(\tR\n" +
 	"playbackId\x12%\n" +
-	"\x0eplayed_samples\x18\x02 \x01(\x03R\rplayedSamples\"M\n" +
+	"\x0eplayed_samples\x18\x02 \x01(\x03R\rplayedSamples\x12+\n" +
+	"\x0foutput_delay_ms\x18\x03 \x01(\x05H\x00R\routputDelayMs\x88\x01\x01B\x12\n" +
+	"\x10_output_delay_ms\"M\n" +
 	"\x0fPlaybackAudible\x12\x1f\n" +
 	"\vplayback_id\x18\x01 \x01(\tR\n" +
 	"playbackId\x12\x19\n" +
@@ -4213,6 +4225,7 @@ func file_slopvoice_v1_voice_proto_init() {
 		(*Speak_Approval)(nil),
 		(*Speak_Announcement)(nil),
 	}
+	file_slopvoice_v1_voice_proto_msgTypes[26].OneofWrappers = []any{}
 	file_slopvoice_v1_voice_proto_msgTypes[28].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

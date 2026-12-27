@@ -168,7 +168,7 @@ describe("speech", () => {
     expect(b.events).toEqual([]);
     b.player.onProgress(id, 150);
     expect(b.events).toEqual([["playback", id, "finished", ""]]);
-    expect(s.sent.slice(1)).toEqual([100, 150].map(playedSamples => ({ kind: "playback_progress", playbackId: id, playedSamples })));
+    expect(s.sent.slice(1)).toEqual([100, 150].map(playedSamples => ({ kind: "playback_progress", playbackId: id, playedSamples, outputDelayMs: 40 })));
   });
 
   it("asks for a reply by default, and for what else it is told", async () => {

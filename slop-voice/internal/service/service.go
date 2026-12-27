@@ -123,6 +123,9 @@ func (s *Service) Load(ctx context.Context) error {
 func (s *Service) logEntries(set *provider.Set) {
 	for _, e := range set.Entries() {
 		at := []any{"kind", e.Profile.Kind, "profile", e.Profile.Name, "model", e.Profile.Model}
+		if t, ok := e.Provider.(provider.Timed); ok {
+			at = append(at, "times_words", t.TimesWords())
+		}
 		switch {
 		case e.Err != nil:
 			s.log.Error("provider can't be used", append(at, "reason", provider.ReasonOf(e.Err))...)

@@ -151,11 +151,11 @@ func start(t *testing.T) *rig {
 	return r
 }
 
-func (r *rig) load(t *testing.T, model []byte) *onnx.Session {
+func (r *rig) load(t *testing.T, model []byte, inner ...string) *onnx.Session {
 	t.Helper()
 	path := filepath.Join(r.bin, "model.onnx")
 	require.NoError(t, os.WriteFile(path, model, 0o600))
-	s, err := r.engine.Load(t.Context(), &onnx.Model{Path: path, Threads: 2, Inputs: []string{"x", "y"}, Outputs: []string{"z"}})
+	s, err := r.engine.Load(t.Context(), &onnx.Model{Path: path, Threads: 2, Inputs: []string{"x", "y"}, Outputs: []string{"z"}, Inner: inner})
 	require.NoError(t, err)
 	return s
 }
@@ -181,6 +181,23 @@ func TestRunsAModel(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []float32{2}, z[0].Float32)
 	require.NoError(t, r.Close())
+}
+
+func TestHandsOutWhatAModelWorksOutOnTheWay(t *testing.T) {
+	r := start(t)
+	r.Session = r.load(t, addModel(), "f")
+	z, err := r.add(t.Context(), []float32{1.5, 2}, []int64{1, -5})
+	require.NoError(t, err)
+	assert.Equal(t, []*onnx.Tensor{{Shape: []int64{2}, Float32: []float32{2.5, -3}}, {Shape: []int64{2}, Float32: []float32{1, -5}}}, z)
+	_, err = r.engine.Load(t.Context(), &onnx.Model{Path: filepath.Join(r.bin, "model.onnx"), Threads: 1, Inputs: []string{"x", "y"}, Outputs: []string{"z"}, Inner: []string{"none"}})
+	require.ErrorIs(t, err, onnx.ErrFailed)
+	for _, path := range []string{filepath.Join(r.bin, "absent.onnx"), r.bin} {
+		_, err = r.engine.Load(t.Context(), &onnx.Model{Path: path, Threads: 1, Inputs: []string{"x", "y"}, Outputs: []string{"z"}, Inner: []string{"f"}})
+		require.ErrorIs(t, err, onnx.ErrFailed, "%s can't be read", path)
+	}
+	r.Session = r.load(t, addModel(), "y")
+	_, err = r.add(t.Context(), []float32{1}, []int64{1})
+	require.ErrorIs(t, err, onnx.ErrFailed, "of whole numbers, which only shows now")
 }
 
 // In this process, where it is certain that the run gets under way.

@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"os"
+	"runtime/debug"
 	"slices"
 
 	ort "github.com/yalue/onnxruntime_go"
@@ -31,11 +34,33 @@ func (*runtime) Load(m *onnxhost.Model) (onnxhost.Session, error) {
 	if err := o.SetIntraOpNumThreads(m.Threads); err != nil {
 		return nil, err
 	}
-	s, err := ort.NewDynamicAdvancedSession(m.Path, m.Inputs, m.Outputs, o)
+	s, err := open(m, o)
 	if err != nil {
 		return nil, err
 	}
-	return &session{s: s, outputs: len(m.Outputs)}, nil
+	return &session{s: s, outputs: len(m.Outputs) + len(m.Inner)}, nil
+}
+
+func open(m *onnxhost.Model, o *ort.SessionOptions) (*ort.DynamicAdvancedSession, error) {
+	if len(m.Inner) == 0 {
+		return ort.NewDynamicAdvancedSession(m.Path, m.Inputs, m.Outputs, o)
+	}
+	more := onnxhost.Revealing(m.Inner)
+	f, err := os.Open(m.Path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	model := make([]byte, info.Size(), info.Size()+int64(len(more)))
+	if _, err := io.ReadFull(f, model); err != nil {
+		return nil, err
+	}
+	defer debug.FreeOSMemory() // it is as big as the model, and only needed here
+	return ort.NewDynamicAdvancedSessionWithONNXData(append(model, more...), m.Inputs, slices.Concat(m.Outputs, m.Inner), o)
 }
 
 type session struct {
