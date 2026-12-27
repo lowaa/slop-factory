@@ -1,0 +1,134 @@
+.setup-check {
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 38rem);
+  height: 100%;
+  min-height: 0;
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+
+  p, h2 {
+    margin: 0;
+  }
+
+  h2 {
+    outline: none;
+  }
+
+  .button {
+    height: auto;
+    min-height: 44px;
+    white-space: normal;
+  }
+
+  > header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding-inline: var(--space-3);
+    border-bottom: 1px solid var(--color-border);
+
+    span {
+      color: var(--color-text-muted);
+      font-size: var(--text-sm);
+    }
+  }
+
+  > section {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-height: 0;
+    padding: var(--space-3);
+    overflow: auto;
+  }
+
+  // Always in the same place, under a thumb.
+  > footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    padding: var(--space-3);
+    border-top: 1px solid var(--color-border);
+
+    p, output {
+      flex-basis: 100%;
+      text-align: center;
+    }
+  }
+
+  [role="alert"] {
+    color: var(--color-danger);
+  }
+
+  ul {
+    display: grid;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  li {
+    display: flex;
+    gap: var(--space-2);
+
+    svg {
+      flex-shrink: 0;
+      margin-top: 2px;
+    }
+  }
+}
+
+.setup-check-say {
+  font-size: var(--text-lg);
+  font-weight: 650;
+}
+
+.setup-check-should {
+  display: flex;
+  gap: var(--space-2);
+  color: var(--color-text-muted);
+
+  svg {
+    flex-shrink: 0;
+    margin-top: 2px;
+  }
+}
+
+.setup-check-live {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius);
+  background: var(--color-rail);
+
+  output {
+    font-weight: 600;
+  }
+
+  // Until something happens there is nothing to frame.
+  &:has(> output:only-child:empty) {
+    display: none;
+  }
+}
+
+.setup-check-findings li {
+  div {
+    display: grid;
+    gap: var(--space-2);
+    justify-items: start;
+  }
+
+  svg {
+    color: var(--color-accent-text);
+  }
+
+  &[data-good="false"] svg {
+    color: var(--color-danger);
+  }
+}

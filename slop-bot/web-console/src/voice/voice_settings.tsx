@@ -11,6 +11,7 @@ import {
   codes, frequencies, presets, rates, sensitivities, tones, validQuietHours, verbosities, type Overrides,
 } from "./settings";
 import { codeNames, frequencyNames, presetHints, presetNames, sensitivityNames, toneNames, verbosityNames } from "./setting_names";
+import { CheckLink } from "./setup_check/check_link";
 import type { Desk, DeskState } from "./desk";
 import { longestName, mostNames, mostPronunciations, namesIn, validSound, validWord } from "./names_and_sounds";
 import "../chat.scss";
@@ -35,6 +36,7 @@ export function VoiceSettings({ desk, selected, state }: { desk: Desk; selected:
       <NotSent desk={desk} state={state} />
       <h2>Voice settings</h2>
       <p>For {state.chat ? <strong>{state.chat.title}</strong> : "this conversation"} alone, kept in this browser. Changes apply to what is said next. The replies on screen stay as they are.</p>
+      <CheckLink chat={selected} />
       <Speaking {...part} />
       <Progress key={`progress ${selected} ${resets}`} {...part} />
       <Hearing {...part} />

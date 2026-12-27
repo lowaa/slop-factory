@@ -8,6 +8,7 @@ import { capabilities, chats, ticketDetail } from "../queries";
 import type { Desk } from "./desk";
 import { DirectChat } from "./direct_chat";
 import { SettingsStore } from "./settings_store";
+import type { CheckParts } from "./setup_check/setup_check";
 import { VoiceDesk } from "./voice_desk";
 import type { TicketTitle } from "./wording";
 
@@ -27,18 +28,28 @@ async function ticketTitle(cache: QueryClient, id: string): Promise<TicketTitle>
   }
 }
 
+function partsAt(address: string, store: KeyValueStore): CheckParts {
+  const transport = new ConnectVoiceTransport(address);
+  return { transport, readiness: new ReadinessWatch(transport), speaker: () => new WebAudioPlayer(), settings: new SettingsStore(store) };
+}
+
 export function useVoiceDesk(store: KeyValueStore): Desk | undefined {
   const address = useAddress();
   const cache = useQueryClient();
   return useMemo(() => {
     if (!address) return undefined;
-    const transport = new ConnectVoiceTransport(address);
     return new VoiceDesk({
-      transport, readiness: new ReadinessWatch(transport), chat: new DirectChat(chats), speaker: () => new WebAudioPlayer(),
+      ...partsAt(address, store), chat: new DirectChat(chats),
       ticket: id => ticketTitle(cache, id), repositories: async () => (await cache.fetchQuery(chatOptions)).repositories,
-      settings: new SettingsStore(store), storage: browserSessionStore(),
+      storage: browserSessionStore(),
     });
   }, [address, cache, store]);
+}
+
+// What the setup check needs for a desk of its own.
+export function useVoiceCheck(store: KeyValueStore): CheckParts | undefined {
+  const address = useAddress();
+  return useMemo(() => address ? partsAt(address, store) : undefined, [address, store]);
 }
 
 // For a page that only links to Voice.

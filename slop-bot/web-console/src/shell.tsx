@@ -10,6 +10,7 @@ import { Appearance } from "./appearance";
 import { ChatWorkspace } from "./chat";
 import { ChatMemory } from "./chat_draft";
 import type { Desk } from "./voice/desk";
+import type { CheckParts } from "./voice/setup_check/setup_check";
 import { useVoiceReady } from "./voice/use_voice";
 import { VoicePage } from "./voice/voice_page";
 import type { VoiceAdmin } from "./voice_service/admin";
@@ -36,6 +37,7 @@ interface ShellProps {
   preferences: KeyValueStore;
   // None where this address has no Slop Voice.
   voice?: Desk;
+  voiceCheck?: CheckParts;
   admin?: VoiceAdmin;
 }
 
@@ -102,7 +104,7 @@ function SettingsPage({ connection, admin, appearance }: Pick<ShellProps, "conne
   );
 }
 
-function Content({ connection, preferences, voice, admin, memory }: ShellProps & { memory: ChatMemory }) {
+function Content({ connection, preferences, voice, voiceCheck, admin, memory }: ShellProps & { memory: ChatMemory }) {
   const { section, scope } = useRoute();
   const appearance = useAppearance(preferences);
   if (scope.agent) return <Watch key={scope.agent} generation={connection.snapshot?.retentionGeneration} agent={scope.agent} active={!!connection.snapshot?.agents.some(a => a.id === scope.agent)} />;
@@ -110,7 +112,7 @@ function Content({ connection, preferences, voice, admin, memory }: ShellProps &
     if (scope.panel === "voice") return <ServicePage admin={admin} />;
     return <SettingsPage connection={connection} admin={admin} appearance={appearance} />;
   }
-  if (section.id === "voice" && connection.snapshot) return <VoicePage desk={voice} tickets={connection.snapshot.queue} />;
+  if (section.id === "voice" && connection.snapshot) return <VoicePage desk={voice} check={voiceCheck} tickets={connection.snapshot.queue} />;
   if (section.id !== "chat" && connection.snapshot) return <Dashboard data={connection.snapshot} />;
   if (section.id === "chat" && connection.chat) return connection.chat;
   if (connection.snapshot) return <ChatWorkspace memory={memory} data={connection.snapshot} />;
