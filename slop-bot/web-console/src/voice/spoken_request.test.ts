@@ -358,6 +358,16 @@ describe("what needs a yes", () => {
     expect(b.microphones).toBe(1);
   });
 
+  it("can be gone on with while the page finds the words for it, but not in quiet hours, when nobody hears them", async () => {
+    b.ticketsFound = new Promise(() => { /* still asked for */ });
+    await b.utters("Merge ticket 234.", merge);
+    expect(b.isHeard()).toBe(true);
+    b.desk.forget(b.state.question!.key);
+    b.desk.personalise({ quietHours: "00:00-23:59" });
+    await b.utters("Merge ticket 234.", merge);
+    expect(b.isHeard()).toBe(false);
+  });
+
   it("is asked about again, once, if it was only noise", async () => {
     await b.utters("Merge ticket 234.", merge);
     await b.utters("");

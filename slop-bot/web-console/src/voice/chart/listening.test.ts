@@ -8,7 +8,7 @@ import { openId } from "./question_region";
 const open: Question = { key: 1, why: "doubts", chat: { id: "7", title: "Garden" }, text: "Merge ticket 47", doubts: [], aloud: true };
 const id = openId({ question: open })!;
 const reading = { id, words: { text: "Is that right?", source: "announcement" as const }, nth: 1, left: 1, stoppable: true };
-const beside: Beside = { chat: true, deaf: false, uninterrupted: false, asking: false };
+const beside: Beside = { chat: true, deaf: false, uninterrupted: false };
 const plays = (...all: Partial<Words>[]) => all.map((words, key) => ({ key, words: { text: "", source: "reply" as const, ...words }, milestone: false }));
 const its = { source: "announcement" as const, question: id };
 
@@ -19,9 +19,11 @@ function at(where: Partial<At>, context: Partial<Context> = {}) {
 }
 const asked = (question: At["question"], context: Partial<Context> = {}) => at({ question }, { question: open, reading, ...context });
 
+const about = (asking: boolean) => ({ request: new SpokenRequest(open.chat), saying: 0, parts: [], asking });
+
 // What the user is taken to say as they begin.
 const began = (now: ReturnType<typeof at>) => deskChart.next(now, {
-  type: "SPEECH_BEGAN", utterance: 1, facing: { chat: open.chat }, request: new SpokenRequest(open.chat), repeats: false, page: [], asking: false, uninterrupted: false,
+  type: "SPEECH_BEGAN", utterance: 1, facing: { chat: open.chat }, request: new SpokenRequest(open.chat), repeats: false, page: [], uninterrupted: false,
 }).snapshot.context.begun!.said;
 
 describe("a hands-free microphone", () => {
@@ -50,15 +52,22 @@ describe("a hands-free microphone", () => {
   });
 
   it("listens until the user has heard what is asked of their request, but for a command", () => {
-    const now = asked("wording", { reading: undefined });
-    expect(listens(now, { ...beside, asking: true })).toBe("yes");
+    const now = asked("wording", { reading: undefined, asked: about(true) });
+    expect(listens(now, beside)).toBe("yes");
+    expect(listens(asked("wording", { reading: undefined, asked: about(false) }), beside)).toBe("paused");
     const command = { key: 1, aloud: true } as Context["command"];
-    expect(listens({ ...now, context: { ...now.context, command } }, { ...beside, asking: true })).toBe("paused");
+    expect(listens({ ...now, context: { ...now.context, command } }, beside)).toBe("paused");
   });
 
   it("takes nothing for an answer that is begun while the page speaks", () => {
     expect(began(asked("open")).answers).toBe(id);
     expect(began(asked("open", { playing: plays({}) })).answers).toBeUndefined();
+  });
+
+  it("takes what is said over a question for more of the request until that is heard", () => {
+    const [heard, asking] = [false, true].map(one => began(asked("being_read", { playing: plays(its), asked: about(one) })));
+    expect([heard.over?.id, heard.request]).toEqual([id, undefined]);
+    expect([asking.over, asking.request === undefined]).toEqual([undefined, false]);
   });
 
   it("hears no “stop” over a question if the user wants nothing said over speech to count", () => {

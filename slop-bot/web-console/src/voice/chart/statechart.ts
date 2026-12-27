@@ -108,7 +108,7 @@ export class Statechart<R extends Regions<E>, C extends object, E extends Happen
       const { keep, do: more = [] } = move?.act?.(after, event) ?? {};
       now[region] = move?.to ?? now[region];
       // Another one each time, as an effect may hold on to what the act was given.
-      if (keep) after = Object.assign({}, after, keep);
+      if (keep) after = Object.assign({ ...after }, keep);
       effects.push(...more);
     }
     return { snapshot: this.snapshot(now, after), effects };

@@ -1,7 +1,8 @@
-import type { Mode, OpenReason, ProgressFrequency, SpeechClass } from "@slop-factory/voice";
+import type { Doubt, Mode, OpenReason, ProgressFrequency, SpeechClass } from "@slop-factory/voice";
 import type { CancelDoubt, DeskState, Turn } from "../desk";
 import type { Ask, CommandQuestion } from "../command_question";
 import type { Aloud } from "../echo";
+import type { HeldFor, Stray } from "../held";
 import type { ChatName, Question, Utterance } from "../outbox";
 import type { Command } from "../phrases";
 import type { Open } from "../questions";
@@ -14,8 +15,9 @@ import { link } from "./link_region";
 import { isHandsFree } from "./listening";
 import { microphone, type Facing, type HandsFreeEnd, type Said } from "./microphone_region";
 import { question } from "./question_region";
+import { nothingAsked, request, type Requests } from "./request_region";
 import { nothingSaid, sourcesOf, speech, type Speech } from "./speech_region";
-import { Statechart, type Region, type Snapshot } from "./statechart";
+import { Statechart, type Condition, type Move, type Outcome, type Region, type Snapshot } from "./statechart";
 import { turn } from "./turn_region";
 import { nothingSent, waiting, type Standing, type Waiting } from "./waiting_region";
 
@@ -45,7 +47,7 @@ export interface Reading {
   stoppable: boolean;
 }
 
-export interface Context extends Speech, Waiting {
+export interface Context extends Speech, Requests, Waiting {
   // What is being said now, by the button or hands-free. utterance: which one,
   // where Slop Voice says so.
   begun?: { said: Said; utterance?: number };
@@ -72,7 +74,7 @@ export interface Context extends Speech, Waiting {
   question?: Question;
   // By its identity: the one that was put to the user last, and the one that was
   // answered unclearly.
-  asked?: string;
+  put?: string;
   unclear?: string;
   // The last there was.
   reading?: Reading;
@@ -92,8 +94,8 @@ export type Event =
   | { type: "MUTE"; muted: boolean }
   | { type: "AWAY"; away: boolean }
   // Hands-free, Slop Voice hears someone. request: what it is part of, unless it
-  // is for a question. asking and uninterrupted: as in Beside.
-  | { type: "SPEECH_BEGAN"; utterance: number; facing: Facing & Pick<Said, "recent">; request: SpokenRequest; repeats: boolean; held?: number; page: Aloud[]; asking: boolean; uninterrupted: boolean }
+  // is for a question. uninterrupted: as in Beside.
+  | { type: "SPEECH_BEGAN"; utterance: number; facing: Facing & Pick<Said, "recent">; request: SpokenRequest; repeats: boolean; held?: number; page: Aloud[]; uninterrupted: boolean }
   | { type: "SPEECH_ENDED"; utterance: number }
   // The microphone was turned off, or failed, in the middle of it.
   | { type: "CUT_SHORT" }
@@ -156,9 +158,34 @@ export type Event =
   | { type: "KEEP_TURN" }
   // over: it had ended by itself.
   | { type: "CANCEL_OVER"; chat: ChatName; outcome: "cancelled" | "over" | "unknown"; waiting: number }
-  // Something is to be read aloud. quiet: only what is asked for is. at: when
-  // this is, as in all that follow.
-  | { type: "SAY"; words: Words; quiet: boolean; progress: ProgressFrequency; at: number }
+  // An utterance has come to words. own: they are the page's own, heard through the
+  // microphone. stray: why they may not be the user's to act on. level: how loud
+  // they were.
+  | { type: "WRITTEN"; said: Said; words: Utterance; own: boolean; stray?: Stray; level?: number }
+  // The user goes on with a request, or begins one.
+  | { type: "GOES_ON"; request: SpokenRequest }
+  // What of a request could still be held back.
+  | { type: "UNSENT"; request: SpokenRequest; words: Utterance[] }
+  // An utterance is over. words: what it has for the request that it is part of.
+  | { type: "WENT_ON"; said: Said; words?: Utterance }
+  // All that belongs together of a request is to be dealt with. said: its last
+  // utterance. last: nothing comes after it. asked: the agent waits for an answer.
+  // choosing: the user may be choosing a chat still.
+  | { type: "TAKEN_UP"; words: Utterance; said: Said; last: boolean; asked: boolean; choosing: boolean }
+  // The user hasn't gone on.
+  | { type: "NO_MORE"; request: SpokenRequest }
+  // The user wants something sent that was held back, so it is in no doubt.
+  | { type: "SENT_ANYWAY"; said: Pick<Said, "chat" | "turn">; words: Utterance }
+  // A question about a request is about to be put to the user. quiet: as in SAY.
+  | { type: "ASKED_ABOUT"; request: SpokenRequest; quiet: boolean }
+  // The user hears that, or never will.
+  | { type: "ALOUD"; words: Words }
+  // Nothing of the chat before is said any more.
+  | { type: "GONE_ELSEWHERE" }
+  // Something is to be read aloud. quiet: only what is asked for is. unsent: some of
+  // the request it answers is still to be sent. at: when this is, as in all that
+  // follow.
+  | { type: "SAY"; words: Words; quiet: boolean; unsent: boolean; progress: ProgressFrequency; at: number }
   // The user has let go of the button, or lost the call as they held it.
   | { type: "RELEASED"; progress: ProgressFrequency; at: number }
   // What was given to the player is about to be heard, unless it is nothing.
@@ -170,8 +197,10 @@ export type Event =
   | { type: "QUIET" }
   // There is a reply, so progress is out of date.
   | { type: "OVERTAKEN" }
-  // The user goes on with a request.
-  | { type: "TAKEN_BACK"; request: SpokenRequest }
+  // What a request held back may be said by now. unsent: as in SAY.
+  | { type: "SAY_HELD"; unsent: boolean }
+  // It had been answered before it was sent, so nothing of that is said.
+  | { type: "ANSWERED_BEFORE"; request: SpokenRequest }
   // A reply that nobody will hear.
   | { type: "LEFT"; message?: string; turn?: string; notice?: string }
   // What the user said has gone to the agent, as that turn. wanted: they want to
@@ -205,8 +234,29 @@ export type Effect =
   | { do: "write_down"; utterance: number; said: Said }
   // Nothing of it is sent.
   | { do: "drop_words"; said: Said }
-  // Holds back what the page was about to send or say of the same request.
-  | { do: "go_on"; said: Said; request: SpokenRequest }
+  // Has a request go on, or begin.
+  | { do: "go_on"; request: SpokenRequest }
+  // Has the outbox give back what of a request isn't on its way.
+  | { do: "take_back"; request: SpokenRequest }
+  | { do: "went_on"; said: Said; words?: Utterance }
+  | { do: "take_up"; words: Utterance; said: Said; last: boolean }
+  // Has NO_MORE happen unless the user goes on within a moment.
+  | { do: "wait_for_more" | "stop_waiting"; request: SpokenRequest }
+  // Does what the page was told, and sends the agent everything else. read: the
+  // user has seen the text and asked for it to be sent.
+  | { do: "obey"; words: Utterance; read: boolean }
+  // Keeps words that nobody may have meant for the agent on screen.
+  | { do: "hold"; words: Utterance; why: HeldFor; turn?: string; level?: number }
+  // The same, unless they are what a chat is called.
+  | { do: "name_or_hold"; words: Utterance; turn?: string }
+  | { do: "obey_about_held"; words: Utterance }
+  | { do: "cancel_spoken"; said: Pick<Said, "chat" | "turn" | "recent">; doubtful: boolean }
+  // Says more of a reply.
+  | { do: "read_more"; message: string }
+  | { do: "give_answer"; id: string; text: string; doubts: Doubt[] }
+  | { do: "talked_over"; over: NonNullable<Said["over"]> }
+  // Has what a request held back said, if it may be.
+  | { do: "say_held" }
   | { do: "release_speech" }
   | { do: "use_call"; reason: Reason }
   | { do: "mourn_call"; failed: boolean }
@@ -244,9 +294,6 @@ export type Effect =
   | { do: "tone" }
   // Says something once more, by all that decides whether it is said.
   | { do: "say_anew"; words: Words }
-  // Has the request that it answers keep it.
-  | { do: "hold_back"; words: Words }
-  | { do: "drop_held_back" }
   // Nobody hears any more of what that turn said.
   | { do: "turn_silent"; turn: string }
   | { do: "answered_aloud"; words: Words }
@@ -259,12 +306,15 @@ export type Effect =
   | { do: "answer_words"; key: number; text: string }
   | { do: "correct_words"; key: number; id: string };
 
+export type DeskMoves<S extends string, T extends Event["type"]> = Move<S, Context, Of<T>, Effect>[];
+export type DeskCondition<T extends Event["type"]> = Condition<Context, Of<T>>;
+export type Did = Outcome<Context, Effect>;
 export type DeskRegion<S extends string, K extends Event["type"]> = Region<S, K, Context, Event, Effect>;
 
-const regions = { link, chat, command, question, turn, speech, microphone, waiting };
+const regions = { link, chat, command, question, turn, speech, microphone, request, waiting };
 
 export const deskChart = new Statechart<typeof regions, Context, Event, Effect>({
-  regions, context: { attempt: 0, following: "connecting", recovered: false, keys: 0, job: 0, muted: false, away: false, ...nothingSaid, ...nothingSent },
+  regions, context: { attempt: 0, following: "connecting", recovered: false, keys: 0, job: 0, muted: false, away: false, ...nothingSaid, ...nothingAsked, ...nothingSent },
 });
 
 export type DeskSnapshot = Snapshot<typeof regions, Context>;

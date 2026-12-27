@@ -1,5 +1,5 @@
-import type { Context, DeskRegion, Effect, Event } from "./desk_chart";
-import { ignored, type Condition, type Move, type Outcome } from "./statechart";
+import type { Context, DeskMoves, DeskRegion, Did, Effect, Event, Of } from "./desk_chart";
+import { ignored, type Condition } from "./statechart";
 
 // Ending the agent's turn, which can't be taken back: one at a time, and only at
 // a tap or at words that leave no doubt. doubtful_meanwhile: another is asked
@@ -7,9 +7,7 @@ import { ignored, type Condition, type Move, type Outcome } from "./statechart";
 
 type State = "untouched" | "doubtful" | "cancelling" | "doubtful_meanwhile";
 type Kind = "CANCEL_SAID" | "CANCEL" | "KEEP_TURN" | "CANCEL_OVER" | "TURNED";
-type Of<T extends Event["type"]> = Extract<Event, { type: T }>;
-type Moves<T extends Event["type"]> = Move<State, Context, Of<T>, Effect>[];
-type Did = Outcome<Context, Effect>;
+type Moves<T extends Event["type"]> = DeskMoves<State, T>;
 
 const tune: Effect = { do: "tune" };
 const tell = (text?: string): Effect => ({ do: "notice", text });

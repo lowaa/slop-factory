@@ -1,12 +1,11 @@
-import type { Context, DeskRegion, Effect, Event, Following } from "./desk_chart";
-import { ignored, type At, type Condition, type Move, type Outcome } from "./statechart";
+import type { Context, DeskMoves, DeskRegion, Effect, Event, Following, Of } from "./desk_chart";
+import { ignored, type At, type Condition, type Outcome } from "./statechart";
 
 // The chat that the user is in, and whether it is in reach.
 
 type State = "none" | "opening" | "unreachable" | "missing" | "joining" | "live" | "shaky" | "cut_off" | "gone";
 type Kind = "SELECT" | "LEAVE" | "RETRY" | "RETURNED" | "REOPEN_DUE" | "CHAT_OPENED" | "CHAT_REFUSED" | "CHAT_UNREACHABLE" | "FOLLOWING" | "CUT_OFF_DUE";
-type Of<T extends Event["type"]> = Extract<Event, { type: T }>;
-type Moves<T extends Event["type"]> = Move<State, Context, Of<T>, Effect>[];
+type Moves<T extends Event["type"]> = DeskMoves<State, T>;
 
 const joined: readonly string[] = ["joining", "live", "shaky", "cut_off", "gone"] satisfies State[];
 

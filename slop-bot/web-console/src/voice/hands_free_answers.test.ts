@@ -308,6 +308,15 @@ describe("stopping a question as it is read", () => {
     expect(b.chat.sent).toEqual([]);
   });
 
+  it("takes nothing that is heard over it for how loud the user is", async () => {
+    await b.utters("Open the slop chat", [], -30);
+    await over("Which one?", 0);
+    await heard();
+    await b.utters("The first one.", [], -30);
+    expect(b.state.notice).toBeUndefined();
+    expect(b.shown).toHaveLength(1);
+  });
+
   it.each(["Yes.", "No.", "The first one.", "Slop Voice planning.", "First.", ""])("takes nothing else for an answer, and reads it again with nothing heard: %j", async words => {
     await b.utters("Open the slop chat");
     await over(words);

@@ -338,6 +338,16 @@ describe("the page's own voice", () => {
     expect(sent()).toEqual(["How do I clear them?"]);
   });
 
+  it("isn’t taken for how loud the user is", async () => {
+    await b.utters("Fix the bug.", [], -30);
+    await holds("One.");
+    await pass(3000);
+    expect(told()).toHaveLength(1);
+    for (let i = 0; i < 9; i++) await b.utters("One message wasn’t sent.", [], 0); // oxlint-disable-line no-await-in-loop -- said in turn
+    await b.utters("Then test it.", [], -30);
+    expect(b.chat.sent.map(({ text }) => text)).toEqual(["Fix the bug.", "Then test it."]);
+  });
+
   it("doesn't keep the user from answering in a reply's own words", async () => {
     await b.utters("What now?");
     b.chat.update({}, [said("10", "What now?"), reply("11", "10", "I can run the tests or stop here.")]);

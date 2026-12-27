@@ -8,7 +8,6 @@ import { unfinished, unrecorded, type Facing, type HandsFreeEnd, type Said } fro
 import { openId } from "./chart/question_region";
 import { Timers } from "./chart/timers";
 import type { Standing } from "./chart/waiting_region";
-import { picks } from "./command_question";
 import { canStartHandsFree, canTalk, closed, isAsking, type Desk, type DeskPage, type DeskParts, type DeskState, type Speaker, type Turn } from "./desk";
 import { isEcho, type Aloud } from "./echo";
 import { Held, strayIn, type HeldFor, type Stray } from "./held";
@@ -17,7 +16,7 @@ import { heldOrder, orderIn } from "./held_orders";
 import { Outbox, type ChatName, type Delivery, type Utterance } from "./outbox";
 import { Namer } from "./namer";
 import { impersonal, Personal } from "./personal";
-import { isOnlyChoice, mayGoOn, parseAnswer, parseCommand } from "./phrases";
+import { parseAnswer, parseCommand } from "./phrases";
 import { askAloud, isCommand, type Open } from "./questions";
 import { isYesOrNo, Repeats } from "./repeats";
 import { Replies } from "./replies";
@@ -82,18 +81,9 @@ const GOES_ON_WITHIN_MS = 1000;
 // For this long after it has said something, what is heard may still be that.
 const ECHOES_FOR_MS = 1000;
 
-const notAnEchoedYes = "That may have been this page’s own words, so it didn’t count. Say “yes” to agree, or answer on screen.";
 const alreadyGone = "That one had already gone.";
 
 const full = "Slop Voice is in use as much as it allows. This page keeps trying.";
-
-// Hands-free, what may not have been the user doesn't answer a question.
-const notAnAnswer: Record<Stray, string> = {
-  distant: "That was much quieter than you usually are, so it didn’t answer the question. Say it again, or answer on screen.",
-  brief: "That was too short to be sure of, so it didn’t answer the question. Say it again, or answer on screen.",
-  made_up: "That didn’t sound like an answer, so nothing was done. Say it again, or answer on screen.",
-  stop: "That may have been “Stop”, so it didn’t answer the question. Say “no”, or answer on screen.",
-};
 
 function isScrap({ mode, usual }: Call, speechMs?: number, level?: number) {
   return mode === "hands_free" && speechMs !== undefined && level !== undefined && usual.isScrap(speechMs, level);
@@ -145,9 +135,9 @@ export class VoiceDesk implements Desk {
   // What the page is doing, as far as the chart has it.
   private chart = deskChart.begin();
   private readonly timers = new Timers<Timer>();
+  private readonly pauses = new Timers<SpokenRequest>();
   private unfollow?: () => void;
   private cursor = "";
-  private readonly waiting = new Set<ReturnType<typeof setTimeout>>();
   private readonly reopen = new Backoff();
   // What was typed to each chat and not sent. Only ever in memory.
   private readonly drafts = new Map<string, string>();
@@ -155,8 +145,6 @@ export class VoiceDesk implements Desk {
   private ending?: Promise<void>;
   // When the turn that is running last changed, by performance.now().
   private turnChanged = -Infinity;
-  // What the user is asking hands-free, or asked and heard nothing back on.
-  private request?: SpokenRequest;
   // The chat before this one.
   private before?: ChatName;
   private created?: string;
@@ -322,7 +310,6 @@ export class VoiceDesk implements Desk {
   }
 
   private turnTo(id: string | undefined) {
-    this.stopWaiting();
     this.reopen.reset();
     const { chat, draft, notice: _notice, announcement: _announcement, ...rest } = this.state.snapshot();
     if (chat) this.left.set(chat.id, chat.activity);
@@ -331,7 +318,7 @@ export class VoiceDesk implements Desk {
     this.replies.forget();
     this.times.forget();
     this.stopSpeaking();
-    this.request = undefined;
+    this.happens({ type: "GONE_ELSEWHERE" });
     this.held.clear();
     this.state.set({ ...rest, chat: undefined, messages: [], held: [], unsent: this.held.unsent, unsure: false,
       draft: this.draftOf(id) ?? (draft === undefined ? undefined : "") });
@@ -456,7 +443,7 @@ export class VoiceDesk implements Desk {
 
   private beside(): Beside {
     const { chat, personal } = this.state.snapshot();
-    return { chat: !!chat, deaf: !!deaf(personal.services), uninterrupted: personal.settings.sensitivity === "off", asking: !!this.request?.asking };
+    return { chat: !!chat, deaf: !!deaf(personal.services), uninterrupted: personal.settings.sensitivity === "off" };
   }
 
   private startHearing(utterance: number) {
@@ -468,43 +455,24 @@ export class VoiceDesk implements Desk {
     });
   }
 
-  // goOn holds back what the page was about to send or say, as the user has
-  // more to say of the same.
-  private goOn(hearing: object, request: SpokenRequest) {
-    this.request = request;
-    this.happens({ type: "TAKEN_BACK", request });
-    // First, as taking anything back has the page look at what is left.
-    request.goesOn(hearing, []);
-    request.goesOn(hearing, this.outbox.takeBack(request));
+  // The one that the user hasn't heard anything back on.
+  private get request() {
+    return this.chart.context.asked?.request;
   }
 
-  // wentOn is one utterance of a request over, with no words if there were
-  // none. Once nothing more is being said, the page goes on with all of it.
-  private wentOn(said: Said, words?: Utterance) {
-    const { request } = said;
-    if (!request) return;
-    request.said(said, words);
-    if (request.unfinished) return;
-    const all = request.take();
-    for (const [at, whole] of all.entries()) {
-      const why = strayIn(whole.doubts);
-      if (mayBeStop(whole.text, true)) this.waitAfterStart(request, whole, said.turn);
-      else if (this.isAboutHeld(whole, !!said.repeats)) this.unlessMore(request, whole, order => this.obeyAboutHeld(order));
-      else if (why === "brief") void this.nameOrHold({ ...whole, request }, said.turn);
-      else if (why) this.hold({ ...whole, request }, why, said.turn);
-      else if (said.repeats && isYesOrNo(whole.text)) this.holdRepeat({ ...whole, request }, said.turn);
-      else if (isOnlyChoice(whole.text) && this.choosesChat()) this.hold({ ...whole, request }, "choice", said.turn);
-      else if (at === all.length - 1 && mayGoOn(whole.text)) this.waitForMore(request, whole);
-      else this.obey({ ...whole, request });
-    }
-    this.sayHeld();
+  private takeBack(request: SpokenRequest) {
+    this.happens({ type: "UNSENT", request, words: this.outbox.takeBack(request) });
   }
 
-  // isAboutHeld reports whether words say what to do with what is held. "Send
-  // it" is an answer if somebody has just asked.
-  private isAboutHeld(words: Utterance, repeats: boolean) {
-    const order = orderIn(words);
-    return !!order && !(order.loose && (repeats || this.repeats.isAsked(this.state.snapshot().messages)));
+  // takeUp has the chart see to what the user asked, by how things are by then.
+  private takeUp({ words, said, last }: Extract<Effect, { do: "take_up" }>) {
+    const { messages } = this.state.snapshot();
+    const choosing = this.repeats.choosesChat(messages, this.chart.at.command !== "idle");
+    this.happens({ type: "TAKEN_UP", words, said, last, asked: this.repeats.isAsked(messages), choosing });
+  }
+
+  private waitForMore(request: SpokenRequest) {
+    this.pauses.start(request, GOES_ON_WITHIN_MS, () => this.happens({ type: "NO_MORE", request }));
   }
 
   // obeyAboutHeld acts on what the user knew of as they began to speak, and on
@@ -534,49 +502,15 @@ export class VoiceDesk implements Desk {
 
   // isOwnVoice reports whether an utterance is the page's own words, heard
   // through the microphone. A reply's may be the user's too, said over it, so
-  // those are dropped only if they would have been held or obeyed.
-  private isOwnVoice({ usual, sensitivity }: Call, words: Utterance, page: Aloud[], level?: number) {
+  // those are dropped only if they would have been held or obeyed. Of an answer
+  // only a yes matters, which the question may have ended with.
+  private isOwnVoice({ usual, sensitivity }: Call, { over, answers, page = [] }: Said, words: Utterance, level?: number) {
+    if (over || !words.text) return false;
+    if (answers) return parseAnswer(words.text)?.is === "yes" && page.some(({ text }) => isEcho(words.text, { text }));
     const echoed = page.filter(aloud => isEcho(words.text, aloud));
     if (echoed.some(({ aside, filler }) => aside || filler)) return true;
     if (!echoed.length || spokenOrder(words.text)) return false;
     return !!strayIn(words.doubts) || !!orderIn(words) || (level !== undefined && usual.isDistant(level, sensitivity));
-  }
-
-  // choosesChat reports whether a choice, which answers no question that is being
-  // listened for, is about the chat that the user just asked to go to.
-  private choosesChat() {
-    return this.repeats.choosesChat(this.state.snapshot().messages, this.chart.at.command !== "idle");
-  }
-
-  private stopWaiting() {
-    for (const timer of this.waiting) clearTimeout(timer);
-    this.waiting.clear();
-  }
-
-  // waitForMore gives the user a moment to finish a command, so that half of
-  // one is neither carried out nor sent.
-  private waitForMore(request: SpokenRequest, whole: Utterance) {
-    this.unlessMore(request, whole, words => {
-      if (parseCommand(words.text)) this.obey({ ...words, request });
-      else this.update({ notice: `“${words.text}” sounded unfinished, so nothing was done. Say all of it again.` });
-    });
-  }
-
-  // waitAfterStart is silent at once, in case it was "stop". If the user goes on
-  // after all, "start" was the beginning of what they ask.
-  private waitAfterStart(request: SpokenRequest, whole: Utterance, turn?: string) {
-    this.stopSpeaking();
-    this.unlessMore(request, whole, words => this.hold({ ...words, request }, "stop", turn));
-  }
-
-  private unlessMore(request: SpokenRequest, whole: Utterance, act: (words: Utterance) => void) {
-    request.wait(whole);
-    const timer = setTimeout(() => {
-      this.waiting.delete(timer);
-      const words = request.waited(whole);
-      if (words) act(words);
-    }, GOES_ON_WITHIN_MS);
-    this.waiting.add(timer);
   }
 
   // hold keeps words that nobody may have meant for the agent on screen.
@@ -597,12 +531,6 @@ export class VoiceDesk implements Desk {
   private async nameOrHold(words: Utterance, turn?: string) {
     if (await this.switchboard.askIfCalled(words)) this.repeats.switched();
     else this.hold(words, "brief", turn);
-  }
-
-  // holdRepeat: whoever says it once more may well say it again.
-  private holdRepeat(words: Utterance, turn?: string) {
-    this.repeats.answered();
-    this.hold(words, "repeated", turn);
   }
 
   // lookForQuiet has it said that something wasn't sent once nothing else is
@@ -639,10 +567,7 @@ export class VoiceDesk implements Desk {
     this.update({ notice: undefined });
     const { chat, turn, level, why } = words;
     if (why === "distant" && level !== undefined) this.call?.usual.reset(level);
-    if (this.follow({ chat, turn }, words.text, false)) return;
-    // Once the user has heard something back, this isn't more of what they asked.
-    const request = words.request === this.request ? words.request : undefined;
-    this.obey({ ...words, request, doubts: [] }, true);
+    this.happens({ type: "SENT_ANYWAY", said: { chat, turn }, words: { ...words, doubts: [] } });
   }
 
   dropHeldWords(key: number, all = false) {
@@ -661,16 +586,12 @@ export class VoiceDesk implements Desk {
     return mayBeStop(text, false) ? "stop" : undefined;
   }
 
-  // sayHeld says what was held back, which speak holds back again as long as
-  // more of the request may go to the agent.
   private sayHeld() {
-    const held = this.request?.release() ?? [];
-    const answered = held.some(({ source }) => source === "reply");
-    for (const words of held) this.speak({ ...words, late: words.source === "progress" && answered });
+    this.happens({ type: "SAY_HELD", unsent: this.isUnsent(this.request) });
   }
 
-  private dropHeld() {
-    for (const words of this.request?.release() ?? []) this.leaveOnScreen(words);
+  private isUnsent(request: SpokenRequest | undefined) {
+    return !!request && this.outbox.has(request);
   }
 
   // leaveOnScreen marks a reply that nobody will hear, and makes no more of it.
@@ -694,7 +615,7 @@ export class VoiceDesk implements Desk {
       return;
     }
     this.replies.expectMore(message, earlier, joins);
-    if (answered && request === this.request) this.dropHeld();
+    if (answered && request) this.happens({ type: "ANSWERED_BEFORE", request });
     if (submitted) this.happens({ type: "REQUEST_SENT", turn: message, wanted: this.signals, talking: this.isTalking });
   }
 
@@ -735,8 +656,8 @@ export class VoiceDesk implements Desk {
   }
 
   private dropWords(said: Said) {
-    this.wentOn(said);
-    if (said.over) this.readAgain(said.over);
+    this.happens({ type: "WENT_ON", said });
+    if (said.over) this.happens({ type: "TALKED_OVER", ...said.over });
   }
 
   private takeDown(said: Said) {
@@ -932,16 +853,28 @@ export class VoiceDesk implements Desk {
       case "take_down": return this.takeDown(effect.said);
       case "write_down": return this.writeDown(effect.utterance, effect.said);
       case "drop_words": return this.dropWords(effect.said);
-      case "go_on": return this.goOn(effect.said, effect.request);
+      case "go_on": return this.happens({ type: "GOES_ON", request: effect.request });
+      case "take_back": return this.takeBack(effect.request);
+      case "went_on": return this.happens({ type: "WENT_ON", said: effect.said, words: effect.words });
+      case "take_up": return this.takeUp(effect);
+      case "wait_for_more": return this.waitForMore(effect.request);
+      case "stop_waiting": return this.pauses.stop(effect.request);
+      case "obey": return this.obey(effect.words, effect.read);
+      case "hold": return this.hold(effect.words, effect.why, effect.turn, effect.level);
+      case "name_or_hold": return void this.nameOrHold(effect.words, effect.turn);
+      case "obey_about_held": return this.obeyAboutHeld(effect.words);
+      case "cancel_spoken": return this.cancelSpoken(effect.said, effect.doubtful);
+      case "read_more": return this.readAloud(effect.message, { moreDetail: true });
+      case "give_answer": return this.answered(effect.id, effect);
+      case "talked_over": return this.happens({ type: "TALKED_OVER", ...effect.over });
+      case "say_held": return this.sayHeld();
       case "release_speech": return this.released();
       case "say": return this.say(effect);
       case "stop": return this.stop(effect.key);
       case "tone": return this.call!.speaker.cue(heardTone());
       case "say_anew": return void this.speak(effect.words);
-      case "hold_back": return effect.words.request!.hold(effect.words);
-      case "drop_held_back": return this.dropHeld();
       case "turn_silent": return this.times.silent(effect.turn);
-      case "answered_aloud": return this.answeredAloud(effect.words);
+      case "answered_aloud": return this.happens({ type: "ALOUD", words: effect.words });
       case "heard_out": return this.happens({ type: "HEARD_OUT", id: effect.id, sounds: this.call!.speaker.lagMs > 0 });
       case "look_again": return this.lookAgain();
       case "tune": return this.tune();
@@ -999,13 +932,11 @@ export class VoiceDesk implements Desk {
     if (!parts.every(text => this.speak({ ...words, text, question: id }))) this.happens({ type: "NOT_SAID", id });
   }
 
-  // requestAskedOf is what a new question is about. The user may go on with it
-  // until they hear that question, if they will.
+  // requestAskedOf is what a new question is about.
   private requestAskedOf() {
     const { request } = this;
     if (!request || !this.outbox.asks(request)) return undefined;
-    const { hands, voice, personal, question } = this.state.snapshot();
-    request.asking = !!question?.aloud && !!hands && voice === "open" && !personal.quiet;
+    this.happens({ type: "ASKED_ABOUT", request, quiet: !!this.state.snapshot().personal.quiet });
     return request;
   }
 
@@ -1150,16 +1081,11 @@ export class VoiceDesk implements Desk {
     (this.call?.speaker ?? this.spare)?.play("lost", lostTone());
   }
 
-  // speak has the chart decide whether something is said, and when, but for what
-  // the request it answers holds back. It reports whether it is being said now.
+  // speak has the chart decide whether something is said, and when. It reports
+  // whether it is being said now.
   private speak(words: Words): boolean {
-    const { request, source } = words;
-    if (request && request === this.request && source !== "announcement" && (request.unfinished || this.outbox.has(request))) {
-      request.hold(words);
-      return false;
-    }
     const { said } = this.chart.context;
-    this.happens({ type: "SAY", words, quiet: !!this.state.snapshot().personal.quiet, ...this.speaks() });
+    this.happens({ type: "SAY", words, quiet: !!this.state.snapshot().personal.quiet, unsent: this.isUnsent(words.request), ...this.speaks() });
     return this.chart.context.said !== said;
   }
 
@@ -1197,7 +1123,7 @@ export class VoiceDesk implements Desk {
       onAudible: ({ playbackId, at, waited }) => mine(() => {
         const key = call.playbacks.get(playbackId);
         const words = this.chart.context.playing.find(one => one.key === key)?.words;
-        if (words) this.answeredAloud(words);
+        if (words) this.happens({ type: "ALOUD", words });
         this.times.audible(words?.turn, at, words?.heldUp ? "user" : waited, speaker.lagMs);
       }),
       onPlaybackEnded: e => mine(() => this.played(call, e)),
@@ -1216,15 +1142,6 @@ export class VoiceDesk implements Desk {
         if (failure === "limit") this.update({ notice: full });
       }),
     );
-  }
-
-  // answeredAloud: the user hears something back, so what they say next is
-  // something new. Hearing a question, they have to answer it first.
-  private answeredAloud({ request, source }: Words) {
-    if (!request || request !== this.request) return;
-    if (source === "announcement") request.asking = false;
-    else this.request = undefined;
-    this.tune();
   }
 
   private opened(reason: Reason) {
@@ -1289,97 +1206,11 @@ export class VoiceDesk implements Desk {
     this.written(call, utterance);
     const words = text.trim();
     const prompt = { chat: said.chat, text: words, doubts, spoken: { input: call.mode === "hands_free" ? call.mode : "push_to_talk", at: spokenAt } as const, held: said.held, scrap: isScrap(call, speechMs, levelDb) };
-    if (said.over) {
-      this.heardOver(call, said.over, prompt, levelDb);
-      return;
-    }
-    if (said.answers) {
-      this.heardAnswer(call, said.answers, prompt, { levelDb, page: said.page ?? [] });
-      return;
-    }
-    if (words && this.isOwnVoice(call, prompt, said.page ?? [], levelDb)) {
-      this.wentOn(said);
-      return;
-    }
-    const stray = call.mode === "hands_free" && words ? this.strayed(call, prompt, levelDb) : undefined;
-    if (stray) {
-      this.hold({ ...prompt, request: said.request }, stray, said.turn, levelDb);
-      this.wentOn(said);
-      return;
-    }
-    const done = this.follow(said, words, doubts.length > 0);
-    if (said.request) this.wentOn(said, done ? undefined : prompt);
-    else if (!done) this.obey(prompt);
-  }
-
-  // isEchoedYes: a question's last words may be a yes themselves, as in "Send
-  // it?", and what a yes sends can't be taken back.
-  private isEchoedYes(text: string, page: Aloud[]) {
-    return parseAnswer(text)?.is === "yes" && page.some(aloud => isEcho(text, { text: aloud.text }));
-  }
-
-  private heardAnswer(call: Call, id: string, prompt: Utterance, { levelDb, page }: { levelDb?: number; page: Aloud[] }) {
-    const { text, doubts } = prompt;
-    if (this.isEchoedYes(text, page)) {
-      this.update({ notice: notAnEchoedYes });
-      return;
-    }
-    const handsFree = call.mode === "hands_free";
-    // An open microphone takes a cough for speech now and then.
-    if (handsFree && !text) return;
-    const stray = handsFree ? this.strayed(call, prompt, levelDb) ?? strayIn(doubts) : undefined;
-    // Most names are short, and to go to a chat that is on offer harms nothing.
-    if (stray && !(stray === "brief" && picks(this.state.snapshot().command, text))) this.update({ notice: notAnAnswer[stray] });
-    else this.answered(id, { text, doubts });
-  }
-
-  // heardOver takes an order to stop, said while a question was read, for a "no".
-  // The question's own words may be all that was heard, so nothing else counts:
-  // a yes sends what it reads out, and has to come after all of it.
-  private heardOver(call: Call, over: NonNullable<Said["over"]>, prompt: Utterance, levelDb?: number) {
-    const stops = spokenOrder(prompt.text) === "quiet" && this.strayed(call, prompt, levelDb) !== "distant";
-    if (!stops) this.readAgain(over);
-    if (this.openId !== over.id) return;
-    if (stops) {
-      this.stopSpeaking();
-      this.answered(over.id, { text: "No.", doubts: [] });
-    } else if (prompt.text) this.update({ notice: "Only “stop” or “cancel” counts while a question is read. Answer once it has been." });
-  }
-
-  private readAgain({ id, reading }: NonNullable<Said["over"]>) {
-    const { hands, voice } = this.state.snapshot();
-    if (hands && voice === "open") this.happens({ type: "TALKED_OVER", id, reading });
-  }
-
-  // follow does what a whole utterance means to the page itself, if anything.
-  // It reports whether there is nothing in it for the agent.
-  private follow(said: Said, words: string, doubtful: boolean): boolean {
-    switch (words && spokenOrder(words)) {
-      case "":
-        // An open microphone takes a cough for speech now and then.
-        if (!this.state.snapshot().hands) this.update({ notice: "No words were heard, so nothing was sent. Try again." });
-        break;
-      case "cancel":
-        this.cancelSpoken(said, doubtful);
-        break;
-      case "quiet":
-        this.stopSpeaking();
-        this.update({ notice: said.turn ? "The agent is still working. To stop that, say “cancel the turn” or use Cancel turn." : "Nothing was sent." });
-        break;
-      case "detail":
-        return this.elaborate(said.chat);
-      default:
-        return false;
-    }
-    return true;
-  }
-
-  // elaborate says more of the reply last read aloud, if there was one.
-  private elaborate(chat: ChatName) {
-    const last = this.state.snapshot().told.at(-1);
-    if (!last || chat.id !== this.visit?.id) return false;
-    this.readAloud(last, { moreDetail: true });
-    return true;
+    const own = this.isOwnVoice(call, said, prompt, levelDb);
+    // Else nothing in it can count, nor tell how loud the user is.
+    const counts = words && !own && (!said.over || spokenOrder(words) === "quiet");
+    const stray = call.mode === "hands_free" && counts ? this.strayed(call, prompt, levelDb) : undefined;
+    this.happens({ type: "WRITTEN", said, words: prompt, own, stray, level: levelDb });
   }
 
   private written(call: Call, utterance: number) {
@@ -1414,7 +1245,7 @@ export class VoiceDesk implements Desk {
     else this.happens({ type: "ANSWER", id, text, unclear: doubts.some(({ reason }) => reason === "unclear") });
   }
 
-  private cancelSpoken({ chat, turn, recent }: Said, doubtful: boolean) {
+  private cancelSpoken({ chat, turn, recent }: Pick<Said, "chat" | "turn" | "recent">, doubtful: boolean) {
     const why = doubtful ? "misheard" : recent ? "just_began" : undefined;
     this.happens({ type: "CANCEL_SAID", turn: turn ? { chat, turn } : undefined, why, waiting: this.waitingIn(chat) });
   }

@@ -1,0 +1,356 @@
+import { picks } from "../command_question";
+import { strayIn, type Stray } from "../held";
+import { orderIn } from "../held_orders";
+import type { Utterance } from "../outbox";
+import { isOnlyChoice, mayGoOn, parseCommand } from "../phrases";
+import { isYesOrNo } from "../repeats";
+import { mayBeStop, spokenOrder } from "../spoken_order";
+import { inWholes, type SpokenRequest } from "../spoken_request";
+import type { Context, DeskCondition, DeskMoves, DeskRegion, Did, Effect, Event, Of } from "./desk_chart";
+import { isHandsFree } from "./listening";
+import { openId } from "./question_region";
+import { ignored, type Move } from "./statechart";
+
+// What the user asks hands-free, until they hear something back. A pause may have
+// ended a turn in the middle of it, so what they say next is more of the same.
+// may_go_on: what they said may be only the start of a command. said: all of it was
+// dealt with, as far as it came to anything.
+//
+// It is also where an utterance goes once it is written down, whoever it is for.
+
+type State = "nothing_asked" | "being_said" | "may_go_on" | "said";
+type Kind = "WRITTEN" | "GOES_ON" | "UNSENT" | "WENT_ON" | "TAKEN_UP" | "NO_MORE" | "SENT_ANYWAY" | "ASKED_ABOUT" | "ALOUD" | "GONE_ELSEWHERE";
+type Moves<T extends Event["type"]> = DeskMoves<State, T>;
+type When<T extends Event["type"]> = DeskCondition<T>;
+type Act<T extends Event["type"]> = (context: Context, event: Of<T>) => Did;
+
+// Rest is what waits a moment for the rest of it. order: about what is held.
+interface Rest {
+  words: Utterance;
+  why: "stop" | "order" | "command";
+  // The turn that was running as it was said.
+  turn?: string;
+}
+
+export interface Asked {
+  request: SpokenRequest;
+  // How many of its utterances haven't come to words yet.
+  saying: number;
+  // What was said of it so far, and is yet to be dealt with.
+  parts: readonly Utterance[];
+  rest?: Rest;
+  // A question about it is on its way and hasn't been heard, so the user may
+  // still go on. That can be while they do.
+  asking: boolean;
+}
+
+export interface Requests {
+  asked?: Asked;
+  // Those that the user has heard something back on, or left, while some of it
+  // was still to be written down or might have gone on.
+  earlier: readonly Asked[];
+}
+
+export const nothingAsked: Requests = { earlier: [] };
+
+const notAnEchoedYes = "That may have been this page’s own words, so it didn’t count. Say “yes” to agree, or answer on screen.";
+
+// Hands-free, what may not have been the user doesn't answer a question.
+const notAnAnswer: Record<Stray, string> = {
+  distant: "That was much quieter than you usually are, so it didn’t answer the question. Say it again, or answer on screen.",
+  brief: "That was too short to be sure of, so it didn’t answer the question. Say it again, or answer on screen.",
+  made_up: "That didn’t sound like an answer, so nothing was done. Say it again, or answer on screen.",
+  stop: "That may have been “Stop”, so it didn’t answer the question. Say “no”, or answer on screen.",
+};
+
+const notice = (text: string): Effect => ({ do: "notice", text });
+
+const isOver = ({ saying, parts, rest }: Asked) => !saying && !parts.length && !rest;
+const find = ({ asked, earlier }: Requests, request: SpokenRequest) => [...(asked ? [asked] : []), ...earlier].find(one => one.request === request);
+
+// changed has one request be otherwise, whether it is still the one that is asked
+// or not. One that is not is forgotten once it is over.
+function changed({ asked, earlier }: Requests, request: SpokenRequest, change: (one: Asked) => Partial<Asked>): Requests {
+  const before = find({ asked, earlier }, request) ?? { request, saying: 0, parts: [], asking: false };
+  const after = { ...before, ...change(before) };
+  if (asked?.request === request) return { asked: after, earlier };
+  return { asked, earlier: [...earlier.filter(one => one.request !== request), ...(isOver(after) ? [] : [after])] };
+}
+
+// done is the user asking nothing any more. What it still held back is forgotten,
+// which it shouldn't be (#486).
+const done = ({ asked, earlier }: Requests): Pick<Context, "asked" | "earlier" | "heldBack"> =>
+  ({ asked: undefined, earlier: asked && !isOver(asked) ? [...earlier, asked] : earlier, heldBack: [] });
+
+function stateOf({ asked }: Requests): State {
+  if (!asked) return "nothing_asked";
+  if (asked.saying) return "being_said";
+  return asked.rest ? "may_go_on" : "said";
+}
+
+const leftWith: Record<State, string> = {
+  nothing_asked: "nothing is asked then", being_said: "more is being said then", may_go_on: "it may go on then", said: "all of it is said then",
+};
+
+// leads has a move lead to where the request then belongs, of the states that it
+// can.
+function leads<T extends Event["type"]>({ when, act }: { when?: When<T>; act: Act<T> }, ...to: readonly State[]): Moves<T> {
+  const belongs = (context: Context, event: Of<T>) => stateOf({ ...context, ...act(context, event).keep });
+  const last = to.at(-1)!;
+  return [
+    ...to.slice(0, -1).map(state => ({
+      to: state, act,
+      when: {
+        name: when ? `${when.name}, and ${leftWith[state]}` : leftWith[state],
+        holds: (context: Context, event: Of<T>, at: Readonly<Record<string, string>>) => (!when || when.holds(context, event, at)) && belongs(context, event) === state,
+      },
+    })),
+    { to: last, when, act },
+  ];
+}
+
+// While a question is read, its own words may be all that is heard. So nothing
+// counts but an order to stop, which is a "no": a yes sends what the question reads
+// out, and has to come after all of it.
+const over = ({ said }: Of<"WRITTEN">) => said.over;
+const stops = ({ words, stray }: Of<"WRITTEN">) => spokenOrder(words.text) === "quiet" && stray !== "distant";
+const isStillOpen = (context: Context, { id }: { id: string }) => openId(context) === id;
+
+const overQuestion: Moves<"WRITTEN"> = [
+  {
+    when: { name: "stop, over a question", holds: (context, event) => !!over(event) && stops(event) && isStillOpen(context, over(event)!) },
+    act: (_, event) => ({ do: [{ do: "stop_speaking" }, { do: "give_answer", id: over(event)!.id, text: "No.", doubts: [] }] }),
+  },
+  { when: { name: "stop, over a question that is gone", holds: (_, event) => !!over(event) && stops(event) } },
+  {
+    when: { name: "something else over a question", holds: (_, event) => !!over(event) },
+    act: (context, event) => ({
+      do: [
+        { do: "talked_over", over: over(event)! },
+        ...(isStillOpen(context, over(event)!) && event.words.text ? [notice("Only “stop” or “cancel” counts while a question is read. Answer once it has been.")] : []),
+      ],
+    }),
+  },
+];
+
+const wasHandsFree = ({ words }: Of<"WRITTEN">) => words.spoken?.input === "hands_free";
+// One that is only brief may still be the end of a request, or an order, but no answer.
+const strayAnswer = (event: Of<"WRITTEN">) => event.stray ?? (wasHandsFree(event) ? strayIn(event.words.doubts) : undefined);
+
+const answers: Moves<"WRITTEN"> = [
+  // A question's last words may be a yes themselves, as in "Send it?", and what a
+  // yes sends can't be taken back.
+  { when: { name: "the question’s own yes", holds: (_, { said, own }) => !!said.answers && own }, act: () => ({ do: [notice(notAnEchoedYes)] }) },
+  // An open microphone takes a cough for speech now and then.
+  { when: { name: "no answer in it", holds: (_, event) => !!event.said.answers && wasHandsFree(event) && !event.words.text } },
+  {
+    when: {
+      name: "an answer that may not be the user’s",
+      // Most names are short, and to go to a chat that is on offer harms nothing.
+      holds: ({ command }, event) => {
+        const stray = strayAnswer(event);
+        return !!event.said.answers && !!stray && !(stray === "brief" && picks(command, event.words.text));
+      },
+    },
+    act: (_, event) => ({ do: [notice(notAnAnswer[strayAnswer(event)!])] }),
+  },
+  {
+    when: { name: "an answer", holds: (_, { said }) => !!said.answers },
+    act: (_, { said, words: { text, doubts } }) => ({ do: [{ do: "give_answer", id: said.answers!, text, doubts }] }),
+  },
+];
+
+type Spoken = Pick<Of<"SENT_ANYWAY">, "said" | "words">;
+
+// orders is what a whole utterance means to the page itself. then: what else is to
+// be done after it.
+function orders<E extends Spoken>(then: (event: E) => Effect[]): Move<State, Context, E, Effect>[] {
+  const is = (order: ReturnType<typeof spokenOrder>) => (_: Context, { words }: Spoken) => !!words.text && spokenOrder(words.text) === order;
+  const latest = ({ told, visit }: Context, { said }: Spoken) => said.chat.id === visit?.id ? told.at(-1) : undefined;
+  return [
+    { when: { name: "no words, by an open microphone", holds: (_, { words }, at) => !words.text && isHandsFree(at) }, act: (_, event) => ({ do: then(event) }) },
+    { when: { name: "no words", holds: (_, { words }) => !words.text }, act: (_, event) => ({ do: [notice("No words were heard, so nothing was sent. Try again."), ...then(event)] }) },
+    {
+      when: { name: "cancel", holds: is("cancel") },
+      act: (_, event) => ({ do: [{ do: "cancel_spoken", said: event.said, doubtful: event.words.doubts.length > 0 }, ...then(event)] }),
+    },
+    {
+      when: { name: "quiet", holds: is("quiet") },
+      act: (_, event) => ({
+        do: [
+          { do: "stop_speaking" },
+          notice(event.said.turn ? "The agent is still working. To stop that, say “cancel the turn” or use Cancel turn." : "Nothing was sent."),
+          ...then(event),
+        ],
+      }),
+    },
+    {
+      when: { name: "more detail on what was read last", holds: (context, event) => is("detail")(context, event) && !!latest(context, event) },
+      act: (context, event) => ({ do: [{ do: "read_more", message: latest(context, event)! }, ...then(event)] }),
+    },
+  ];
+}
+
+const wentOn = ({ said }: Of<"WRITTEN">, words?: Utterance): Effect => ({ do: "went_on", said, words });
+
+// written is what an utterance is for, now that its words are known.
+const written: Moves<"WRITTEN"> = [
+  ...overQuestion,
+  ...answers,
+  { when: { name: "the page’s own voice", holds: (_, { own }) => own }, act: (_, event) => ({ do: [wentOn(event)] }) },
+  {
+    when: { name: "not the user’s to act on", holds: (_, { stray }) => !!stray },
+    act: (_, event) => ({
+      do: [{ do: "hold", words: { ...event.words, request: event.said.request }, why: event.stray!, turn: event.said.turn, level: event.level }, wentOn(event)],
+    }),
+  },
+  ...orders<Of<"WRITTEN">>(event => [wentOn(event)]),
+  { when: { name: "by the button", holds: (_, { said }) => !said.request }, act: (_, { words }) => ({ do: [{ do: "obey", words, read: false }] }) },
+  { act: (_, event) => ({ do: [wentOn(event, event.words)] }) },
+];
+
+// What the user meant to be sent after all is still what it is to the page.
+const sentAnyway: Moves<"SENT_ANYWAY"> = [
+  ...orders<Of<"SENT_ANYWAY">>(() => []),
+  {
+    // Once the user has heard something back, it isn't more of what they asked.
+    act: ({ asked }, { words }) => ({
+      do: [{ do: "obey", words: { ...words, request: words.request === asked?.request ? words.request : undefined }, read: true }],
+    }),
+  },
+];
+
+// What of it can still be held back is taken back, and what waited for more has it.
+const goesOn: Moves<"GOES_ON"> = [{
+  to: "being_said",
+  act: ({ asked, earlier }, { request }) => {
+    const before: Omit<Asked, "asking"> = asked?.request === request ? asked : { request, saying: 0, parts: [] };
+    const { rest } = before;
+    return {
+      keep: { asked: { request, saying: before.saying + 1, parts: [...(rest ? [rest.words] : []), ...before.parts], asking: false }, earlier },
+      do: [...(rest ? [{ do: "stop_waiting" as const, request }] : []), { do: "take_back", request }],
+    };
+  },
+}];
+
+// It was said before anything that is still to be dealt with. It comes as the user
+// goes on, before anything else can happen.
+const unsent: Moves<"UNSENT"> = [{ act: (context, { request, words }) => ({ keep: changed(context, request, ({ parts }) => ({ parts: [...words, ...parts] })) }) }];
+
+// Once nothing more of it is being said, the page goes on with all of it.
+const went: Act<"WENT_ON"> = (context, { said, words }) => {
+  const { request } = said;
+  const before = find(context, request!);
+  const saying = Math.max(0, (before?.saying ?? 0) - 1);
+  const parts = [...before?.parts ?? [], ...(words ? [words] : [])];
+  if (saying) return { keep: changed(context, request!, () => ({ saying, parts })) };
+  const all = inWholes(parts);
+  return {
+    keep: changed(context, request!, () => ({ saying, parts: [] })),
+    do: [
+      ...all.map((whole, at): Effect => ({ do: "take_up", words: { ...whole, request }, said, last: at === all.length - 1 })),
+      { do: "say_held" },
+    ],
+  };
+};
+
+const noRequest: Move<State, Context, Of<"WENT_ON">, Effect> = { when: { name: "no part of a request", holds: (_, { said }) => !said.request } };
+
+const waits = (why: Rest["why"], ...before: Effect[]): Act<"TAKEN_UP"> => (context, { words, said: { turn } }) => ({
+  keep: changed(context, words.request!, () => ({ rest: { words, why, turn } })), do: [...before, { do: "wait_for_more", request: words.request! }],
+});
+
+// About what is held, unless it is an answer that somebody has just asked for.
+const isAboutHeld: When<"TAKEN_UP"> = {
+  name: "about what is held",
+  holds: (_, { words, said, asked }) => {
+    const order = orderIn(words);
+    return !!order && !(order.loose && (!!said.repeats || asked));
+  },
+};
+const holds = (why: "repeated" | "choice" | undefined): Act<"TAKEN_UP"> => (_, { words, said: { turn } }) =>
+  ({ do: [{ do: "hold", words, why: why ?? strayIn(words.doubts)!, turn }] });
+
+// takenUp is what a whole of a request comes to: all of it that belongs together.
+const takenUp = (...to: State[]): Moves<"TAKEN_UP"> => {
+  // The request can be an earlier one, which doesn't change where this one is.
+  const waiting = (when: When<"TAKEN_UP">, act: Act<"TAKEN_UP">): Moves<"TAKEN_UP"> => to.length ? leads({ when, act }, "may_go_on", ...to) : [{ when, act }];
+  return [
+    // Silent at once, in case it was. If the user goes on after all, "start" was the
+    // beginning of what they ask.
+    ...waiting({ name: "maybe stop", holds: (_, { words }) => mayBeStop(words.text, true) }, waits("stop", { do: "stop_speaking" })),
+    ...waiting(isAboutHeld, waits("order")),
+    {
+      when: { name: "brief", holds: (_, { words }) => strayIn(words.doubts) === "brief" },
+      act: (_, { words, said: { turn } }) => ({ do: [{ do: "name_or_hold", words, turn }] }),
+    },
+    { when: { name: "made up", holds: (_, { words }) => !!strayIn(words.doubts) }, act: holds(undefined) },
+    { when: { name: "the last answer again", holds: (_, { words, said }) => !!said.repeats && isYesOrNo(words.text) }, act: (context, event) => ({ do: [{ do: "answered" }, ...holds("repeated")(context, event).do!] }) },
+    { when: { name: "a choice for the page, which asks none", holds: (_, { words, choosing }) => choosing && isOnlyChoice(words.text) }, act: holds("choice") },
+    // Half of a command is neither carried out nor sent.
+    ...waiting({ name: "maybe half a command", holds: (_, { words, last }) => last && mayGoOn(words.text) }, waits("command")),
+    { act: (_, { words }) => ({ do: [{ do: "obey", words, read: false }] }) },
+  ];
+};
+
+function overdue({ words, why, turn }: Rest): Effect {
+  if (why === "stop") return { do: "hold", words, why, turn };
+  if (why === "order") return { do: "obey_about_held", words };
+  if (parseCommand(words.text)) return { do: "obey", words, read: false };
+  return notice(`“${words.text}” sounded unfinished, so nothing was done. Say all of it again.`);
+}
+
+const noMore: Act<"NO_MORE"> = (context, { request }) => {
+  const rest = find(context, request)?.rest;
+  return rest ? { keep: changed(context, request, () => ({ rest: undefined })), do: [overdue(rest)] } : {};
+};
+
+const another = <T extends Event["type"]>(whose: (event: Of<T>) => SpokenRequest | undefined): Move<State, Context, Of<T>, Effect> =>
+  ({ when: { name: "another request", holds: ({ asked }, event) => whose(event) !== asked?.request } });
+
+const askedAbout: Moves<"ASKED_ABOUT"> = [
+  another(({ request }) => request),
+  {
+    when: { name: "to be heard", holds: ({ question }, { quiet }, at) => !!question?.aloud && !quiet && isHandsFree(at) && at.link === "connected" },
+    act: (context, { request }) => ({ keep: changed(context, request, () => ({ asking: true })) }),
+  },
+  { act: (context, { request }) => ({ keep: changed(context, request, () => ({ asking: false })) }) },
+];
+
+// Hearing something back, what the user says next is something new. Hearing a
+// question, they have to answer it first.
+const aloud: Moves<"ALOUD"> = [
+  another(({ words }) => words.request),
+  {
+    when: { name: "a question", holds: (_, { words }) => words.source === "announcement" },
+    act: (context, { words }) => ({ keep: changed(context, words.request!, () => ({ asking: false })), do: [{ do: "tune" }] }),
+  },
+  { to: "nothing_asked", act: context => ({ keep: done(context), do: [{ do: "tune" }] }) },
+];
+
+// What waits for more goes with the chat. What is still to be written down doesn't,
+// as it may have been said to that chat to its end.
+const goneElsewhere: Moves<"GONE_ELSEWHERE"> = [{
+  to: "nothing_asked",
+  act: context => {
+    const { earlier, ...rest } = done(context);
+    return {
+      keep: { ...rest, earlier: earlier.map(one => Object.assign({}, one, { rest: undefined })).filter(one => !isOver(one)) },
+      do: earlier.flatMap(one => one.rest ? [{ do: "stop_waiting", request: one.request }] : []),
+    };
+  },
+}];
+
+const anywhere = { WRITTEN: written, SENT_ANYWAY: sentAnyway, GOES_ON: goesOn, UNSENT: ignored, GONE_ELSEWHERE: goneElsewhere, ASKED_ABOUT: askedAbout, ALOUD: aloud } as const;
+// Those that come here are of an earlier request.
+const ofEarlier = { WENT_ON: [noRequest, { act: went }], TAKEN_UP: takenUp(), NO_MORE: [{ act: noMore }] } satisfies Partial<DeskRegion<State, Kind>["states"][State]>;
+
+export const request: DeskRegion<State, Kind> = {
+  starts: "nothing_asked",
+  states: {
+    nothing_asked: { ...anywhere, ...ofEarlier, ASKED_ABOUT: ignored, ALOUD: ignored },
+    being_said: { ...anywhere, ...ofEarlier, UNSENT: unsent, WENT_ON: [noRequest, ...leads<"WENT_ON">({ act: went }, "being_said", "said")] },
+    may_go_on: { ...anywhere, ...ofEarlier, NO_MORE: leads<"NO_MORE">({ act: noMore }, "may_go_on", "said") },
+    said: { ...anywhere, ...ofEarlier, TAKEN_UP: takenUp("said") },
+  },
+};
