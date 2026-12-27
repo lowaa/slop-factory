@@ -28,6 +28,9 @@ const (
 	// one that doesn't (TestAccuracyOfStopOverAReply).
 	sureOrder = 0.6
 	sureAlone = 0.25
+	// surelySaid is that for one that is said again. A scrap of another word that is
+	// heard as "stop" is hardly ever that sure, and people's repeats nearly all are.
+	surelySaid = 0.9
 	// loudOrder is how loud, in dB, somebody at the microphone is at least: a phone's
 	// "stop" is -13 to -18.
 	loudOrder = -20

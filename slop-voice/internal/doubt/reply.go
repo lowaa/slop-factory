@@ -55,8 +55,8 @@ type Orders struct {
 	refused []refused
 }
 
-// refused is an order that may have been an echo, and was as loud and sure as the
-// user's.
+// refused is an order that may have been an echo, and was as loud as the user's and
+// surely heard.
 type refused struct {
 	order string
 	at    time.Time
@@ -125,6 +125,8 @@ func (o *Orders) weigh(j *Judgement, order string, over *Over, since, at time.Ti
 	case j.Echoes == 0:
 	case !over.Quiet:
 		j.Lacks = "quiet"
+	case j.Sure < surelySaid:
+		j.Lacks = "surer"
 	case j.Before < j.Echoes:
 		// Each echo is of a word of its own, so with more of them than words one was
 		// the user's.
@@ -134,7 +136,7 @@ func (o *Orders) weigh(j *Judgement, order string, over *Over, since, at time.Ti
 		return
 	}
 	j.Not = "in the reply"
-	if j.Loud {
+	if j.Loud && j.Sure >= surelySaid {
 		o.refused = append(o.refused, refused{order: order, at: at})
 	}
 }

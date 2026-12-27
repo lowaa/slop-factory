@@ -142,6 +142,7 @@ func TestAWordThatIsStillToComeTakesMoreThanNone(t *testing.T) {
 func TestAnOrderSaidMoreOftenThanItWasRead(t *testing.T) {
 	t.Parallel()
 	loud := doubt.Over{Level: -14, Lone: true, Quiet: true}
+	unsure := doubt.Over{Level: -15, Lone: true, Quiet: true}
 	type try struct {
 		said   string
 		over   doubt.Over
@@ -156,11 +157,16 @@ func TestAnOrderSaidMoreOftenThanItWasRead(t *testing.T) {
 		"another order is no sign": {"I'll quietly stop it.", []try{{"Quiet.", loud, false}, {"Stop.", loud, false}, {"Stop.", loud, true}}},
 		"nor is a quieter one":     {"I'll stop it.", []try{{"Stop.", doubt.Over{Level: -25, Lone: true, Quiet: true}, false}, {"Stop.", loud, false}, {"Stop.", loud, true}}},
 		"nor with other sounds":    {"I'll stop it.", []try{{"Stop.", loud, false}, {"Stop.", doubt.Over{Level: -14, Quiet: true}, false}}},
+		"nor is an unsure one":     {"I'll stop it.", []try{{"Stop.", unsure, false}, {"Stop.", loud, false}, {"Stop.", unsure, false}, {"Stop.", loud, true}}},
 		"nor with noises":          {"I'll stop it.", []try{{"Stop.", loud, false}, {"Stop.", doubt.Over{Level: -14, Lone: true}, false}}},
 	} {
 		o := &doubt.Orders{}
 		for i, try := range c.tries {
-			j := o.Judge(sounded(try.said, 0.9), reading(c.text), &try.over, later.Add(time.Duration(i)*time.Second))
+			sure := 0.9
+			if try.over == unsure {
+				sure = 0.89
+			}
+			j := o.Judge(sounded(try.said, sure), reading(c.text), &try.over, later.Add(time.Duration(i)*time.Second))
 			assert.Equal(t, try.wanted, j.Not == "", "%s: %d", name, i)
 		}
 	}
