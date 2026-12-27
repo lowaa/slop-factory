@@ -440,7 +440,7 @@ func (w *wrapper) skip(argv []word) int {
 		switch {
 		case a == "--":
 			return i + 1
-		case strings.HasPrefix(a, "-") && len(a) > 1:
+		case strings.HasPrefix(a, "-") && (len(a) > 1 || w.assignments): // env's bare - is its -i
 			if slices.Contains(w.values, a) {
 				i++
 			}

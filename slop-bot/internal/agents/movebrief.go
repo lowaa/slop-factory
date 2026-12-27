@@ -319,6 +319,8 @@ func writeDescription(b *strings.Builder, d *worktree.Description) {
 	}
 	fmt.Fprintf(b, "- on %s\n", branch)
 	switch {
+	case d.BaseErr != nil:
+		fmt.Fprintf(b, "- commits ahead unknown, as its default branch can't be read: %v\n", d.BaseErr)
 	case d.Base == "":
 		b.WriteString("- no default branch to count commits from\n")
 	case d.AheadCount == 0:

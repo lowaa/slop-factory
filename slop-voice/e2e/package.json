@@ -6,7 +6,7 @@
     "build": "vite build",
     "lint": "oxlint",
     "typecheck": "../../node_modules/typescript-native/bin/tsc --noEmit",
-    "test:e2e": "node --experimental-strip-types --test"
+    "test:e2e": "../../dev-tools/node_test.sh"
   },
   "devDependencies": {
     "@slop-factory/voice": "*",

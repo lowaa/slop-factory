@@ -45,4 +45,4 @@ chmod 0755 "${SCRAPE}"
 docker compose --project-name "${project}" --file "${here}/compose.yaml" up --detach --quiet-pull
 cd "${here}/.."
 npm run --silent build -- --logLevel warn
-node --experimental-strip-types --test "$@" monitoring/dashboard.e2e.ts
+../../dev-tools/node_test.sh "$@" monitoring/dashboard.e2e.ts

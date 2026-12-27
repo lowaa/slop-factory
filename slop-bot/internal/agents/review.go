@@ -299,7 +299,7 @@ func (m *Manager) submitPRs(ctx context.Context, a *state.Agent, wf *tickets.Wor
 		}
 		prs = append(prs, tickets.PullRequest{ID: id, Head: head})
 	}
-	commits, err := m.commitsOnBranch(ctx, a)
+	commits, err := m.commitsOnBranch(ctx, a, len(prs) == 0)
 	if err != nil {
 		return nil, reported, false, err
 	}
@@ -406,7 +406,10 @@ func (m *Manager) headForPR(ctx context.Context, a *state.Agent, repo, url, head
 	return url, nil
 }
 
-func (m *Manager) commitsOnBranch(ctx context.Context, a *state.Agent) (bool, error) {
+// commitsOnBranch reports whether a's worktrees have commits their default
+// branch lacks. With mustKnow, one whose default branch can't be read is an
+// error: only a submit with no PR rests on there being no commits.
+func (m *Manager) commitsOnBranch(ctx context.Context, a *state.Agent, mustKnow bool) (bool, error) {
 	if m.opts.Worktrees == nil {
 		return false, nil
 	}
@@ -417,6 +420,9 @@ func (m *Manager) commitsOnBranch(ctx context.Context, a *state.Agent) (bool, er
 		}
 		if desc != nil && (desc.AheadCount > 0 || len(desc.Ahead) > 0) {
 			return true, nil
+		}
+		if desc != nil && desc.BaseErr != nil && mustKnow {
+			return false, fmt.Errorf("can't tell whether the branch in %s has commits, so whether it needs a pull request: %w", wt.Repo, desc.BaseErr)
 		}
 	}
 	return false, nil

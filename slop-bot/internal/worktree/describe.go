@@ -19,6 +19,9 @@ type Description struct {
 	// Base is what Ahead is counted from: origin's default branch, or
 	// "" when the repo has none, and Ahead is then empty.
 	Base string
+	// BaseErr is why Base couldn't be read, though the repo may have one:
+	// Ahead is then unknown, not empty.
+	BaseErr error
 	// Ahead are the commits on HEAD not on Base, newest first, one line
 	// each (`git log --oneline`), at most describeLimit.
 	Ahead []string
@@ -55,7 +58,11 @@ func (m *Manager) Describe(ctx context.Context, wt *Worktree) (*Description, err
 	// Asked of the worktree, which shares its repo's remote refs: RepoPath is
 	// empty once the repo has left the lookup, and git would then answer for
 	// the daemon's own directory.
-	if base, ok, err := m.originHEAD(ctx, wt.Path); err == nil && ok {
+	base, ok, err := m.originHEAD(ctx, wt.Path)
+	if err != nil {
+		d.BaseErr = err
+	}
+	if ok {
 		d.Base = strings.TrimPrefix(base, "refs/remotes/")
 		out, err := m.git.Run(ctx, wt.Path, "log", "--oneline", "--no-decorate", base+"..HEAD")
 		if err != nil {

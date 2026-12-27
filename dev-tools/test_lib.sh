@@ -83,7 +83,9 @@ test_go() (
   "${TEST_GO_LINT}" "${dir}" || exit 1
   cd "${dir}" || exit 1
   [[ "${gowork}" != off ]] || export GOWORK=off
-  unformatted="$(gofmt -l .)" || exit 1
+  # The toolchain's own, not PATH's: another version formats differently.
+  goroot="$(go env GOROOT)" || exit 1
+  unformatted="$("${goroot}/bin/gofmt" -l .)" || exit 1
   if [[ -n "${unformatted}" ]]; then
     echo "gofmt needed:" >&2
     echo "${unformatted}" >&2

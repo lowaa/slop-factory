@@ -16,8 +16,7 @@
 #   TRIVY_CACHE_DIR  Trivy's own cache (its vulnerability database), read by
 #                    trivy itself; CI points it at a volume shared by runs.
 
-# v1.8.0 onwards needs Go 1.26 to build; the repo and its CI images were on 1.25 when this was pinned.
-GOVULNCHECK_VERSION="v1.7.0"
+GOVULNCHECK_VERSION="v1.11.0"
 
 SCAN_ROOT="$(git rev-parse --show-toplevel)"
 SCAN_REPORT_DIR="${SCAN_REPORT_DIR:-${SCAN_ROOT}/security-reports}"
@@ -66,8 +65,12 @@ scan_go() {
   # is what trips a CI agent's OOM killer. A soft memory limit makes the Go GC
   # work harder before the heap grows, and fewer procs lowers the parallel
   # allocation peak; both are overridable from the environment.
-  local rc=0
-  GOMEMLIMIT="${GOMEMLIMIT:-${SCAN_GO_MEMLIMIT:-3GiB}}" GOMAXPROCS="${GOMAXPROCS:-${SCAN_GO_MAXPROCS:-2}}" \
+  local rc=0 goroot
+  # govulncheck takes the language version from the go on PATH, asked outside
+  # the module. One older than the toolchain go.mod names fails to load that
+  # toolchain's standard library, so the toolchain's own go comes first.
+  goroot="$(go env GOROOT)" || return
+  PATH="${goroot}/bin:${PATH}" GOMEMLIMIT="${GOMEMLIMIT:-${SCAN_GO_MEMLIMIT:-3GiB}}" GOMAXPROCS="${GOMAXPROCS:-${SCAN_GO_MAXPROCS:-2}}" \
     govulncheck -format sarif ./... > "${out}.tmp" || rc=$?
   if ((rc != 0)); then
     rm -f "${out}.tmp"

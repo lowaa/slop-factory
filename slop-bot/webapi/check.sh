@@ -25,11 +25,7 @@ if ! diff -r "${tmp}/ts/slopbot/v1" gen/slopbot/v1; then
   exit 1
 fi
 
-# CI's checkout is one commit deep and has no main to compare with.
-git rev-parse --verify --quiet origin/main > /dev/null ||
-  git fetch --quiet --depth=1 origin main:refs/remotes/origin/main
-# A branch behind main lacks what main has since added, which isn't a break.
-base="$(git merge-base origin/main HEAD 2> /dev/null || echo origin/main)"
+base="$(../../dev-tools/ci/schema_base.sh)"
 mkdir "${tmp}/base"
 git archive "${base}" . | tar -x -C "${tmp}/base"
 # Always there: without it the archive is empty, and nothing would be compared.

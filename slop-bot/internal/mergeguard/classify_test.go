@@ -79,6 +79,8 @@ func TestClassifyCommands(t *testing.T) {
 		{name: "bash -lc single-quoted", cmd: `bash -lc 'cd x && gh pr merge'`, want: mergeguard.KindPRMerge},
 		{name: "sh -c nested in bash -c", cmd: `bash -c "sh -c 'gh pr merge'"`, want: mergeguard.KindPRMerge},
 		{name: "eval", cmd: `eval "gh pr merge 6"`, want: mergeguard.KindPRMerge},
+		{name: "env with a bare dash", cmd: "env - gh pr merge 3", want: mergeguard.KindPRMerge},
+		{name: "env with a bare dash and an assignment", cmd: "env - GH_TOKEN=x gh pr merge 3", want: mergeguard.KindPRMerge},
 		{name: "env -S", cmd: `env -S "gh pr merge 7"`, want: mergeguard.KindPRMerge},
 		{name: "glab mr merge", cmd: "glab mr merge 8", want: mergeguard.KindPRMerge},
 

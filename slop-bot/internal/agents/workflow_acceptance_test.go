@@ -19,6 +19,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -540,6 +541,35 @@ func TestASubmitWithoutAPRIsRefusedWhenTheBranchCannotBeRead(t *testing.T) {
 	wf, err := f.workflow(ctx, tk.ID)
 	require.NoError(t, err)
 	assert.Equal(t, tickets.StageDevWorking, wf.Stage, "the refused submit changed nothing")
+}
+
+// origin/HEAD can't be read, so nobody knows whether there are commits: a
+// submit with no PR is refused, and one with a PR doesn't depend on it.
+func TestASubmitWithoutAPRIsRefusedWhenTheDefaultBranchCannotBeRead(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, roleCfg)
+	ctx := context.Background()
+	tk := f.workflowTask("x")
+	f.await(agents.EventSpawned, heldFor(tk.ID))
+	f.mgr.WaitStarts()
+	s := f.session()
+	f.user(s)
+	dev := ident.AgentPrincipal(f.agentFor(tk.ID).ID, tk.ID)
+	f.wts.mu.Lock()
+	f.wts.describe = func(wt *worktree.Worktree) (*worktree.Description, error) {
+		return &worktree.Description{Branch: "slop-bot/t" + string(wt.Ticket) + "/work", BaseErr: worktree.ErrNoDefaultBranch}, nil
+	}
+	f.wts.mu.Unlock()
+	f.roleTurn(s, func() {
+		err := f.mgr.Review(ctx, dev, "submit", "", "nothing to review")
+		require.ErrorIs(t, err, worktree.ErrNoDefaultBranch)
+		require.ErrorContains(t, err, "can't tell whether the branch in app has commits")
+		wf, err := f.workflow(ctx, tk.ID)
+		require.NoError(t, err)
+		assert.Equal(t, tickets.StageDevWorking, wf.Stage, "the refused submit changed nothing")
+
+		require.NoError(t, f.mgr.Review(ctx, dev, "submit", "https://example.test/pr/1", "ready"))
+	})
 }
 
 func TestADiscussionHeldCancelIsRetriedWhenTheUserResolvesIt(t *testing.T) {
