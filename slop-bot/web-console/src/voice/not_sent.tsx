@@ -1,12 +1,12 @@
 import Button from "@slop-factory/ui/button";
 import { SendHorizontal } from "lucide-react";
 import { reasons } from "./held_reasons";
-import type { DeskState, VoiceDesk } from "./voice_desk";
+import type { DeskState, Desk } from "./desk";
 import "./not_sent.scss";
 
 // What hands-free held back and was dismissed or left, the latest first. Each
 // goes to the conversation it was said in, which may be another than this.
-export function NotSent({ desk, state: { unsent, chat } }: { desk: VoiceDesk; state: DeskState }) {
+export function NotSent({ desk, state: { unsent, chat } }: { desk: Desk; state: DeskState }) {
   if (!unsent.length) return null;
   return (
     <section className="voice-not-sent" aria-labelledby="voice-not-sent">

@@ -3,12 +3,12 @@ import { TestRouterProvider } from "@slop-factory/router/testing/provider";
 import { MemoryStore } from "@slop-factory/storage";
 import type { Connection } from "../model";
 import { Shell } from "../shell";
-import type { VoiceDesk } from "../voice/voice_desk";
+import type { Desk } from "../voice/desk";
 import type { VoiceAdmin } from "../voice_service/admin";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { fixtureCache, snapshot } from "./fixtures";
 
-export function Example({ path = "/", initial, dark, voice, admin }: { path?: string; initial: Connection; dark?: boolean; voice?: VoiceDesk; admin?: VoiceAdmin }) {
+export function Example({ path = "/", initial, dark, voice, admin }: { path?: string; initial: Connection; dark?: boolean; voice?: Desk; admin?: VoiceAdmin }) {
   const [cache] = useState(fixtureCache);
   const [store] = useState(() => {
     const preferences = new MemoryStore();

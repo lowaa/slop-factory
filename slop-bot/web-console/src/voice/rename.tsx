@@ -3,11 +3,11 @@ import Button from "@slop-factory/ui/button";
 import { Pencil } from "lucide-react";
 import { TitleForm } from "../title_form";
 import type { ChatName } from "./outbox";
-import type { DeskState, VoiceDesk } from "./voice_desk";
+import type { DeskState, Desk } from "./desk";
 
 // Renamable shows a chat by what it is given, beside a button to rename it.
 export function Renamable({ desk, chat, label, renamed, children }: {
-  desk: VoiceDesk; chat: ChatName; label: string; renamed?: () => void; children: ReactNode;
+  desk: Desk; chat: ChatName; label: string; renamed?: () => void; children: ReactNode;
 }) {
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -26,7 +26,7 @@ export function Renamable({ desk, chat, label, renamed, children }: {
     }
     setSaving(true);
     setProblem(undefined);
-    const wrong = await desk.switchboard.rename(chat, title);
+    const wrong = await desk.rename(chat, title);
     setSaving(false);
     setProblem(wrong);
     if (wrong) return;
@@ -53,12 +53,12 @@ export function Renamable({ desk, chat, label, renamed, children }: {
 }
 
 // What the page last said of itself. A new name can be undone while it shows.
-export function Announcement({ desk, state: { announcement, renamed }, undone }: { desk: VoiceDesk; state: DeskState; undone?: () => void }) {
+export function Announcement({ desk, state: { announcement, renamed }, undone }: { desk: Desk; state: DeskState; undone?: () => void }) {
   return (
     <div className="voice-announcement">
       <output>{announcement}</output>
       {announcement && renamed?.told === announcement && (
-        <Button aria-label="Undo the new name" onClick={() => { void desk.switchboard.unname().then(undone); }}>Undo</Button>
+        <Button aria-label="Undo the new name" onClick={() => { void desk.unname().then(undone); }}>Undo</Button>
       )}
     </div>
   );

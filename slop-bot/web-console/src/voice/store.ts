@@ -1,3 +1,6 @@
+// Readable is a store as whoever only shows it has it.
+export type Readable<T> = Pick<Store<T>, "snapshot" | "subscribe">;
+
 // Store is a value that a component can read with useSyncExternalStore.
 export class Store<T> {
   private value: T;

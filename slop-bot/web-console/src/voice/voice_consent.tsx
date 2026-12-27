@@ -3,12 +3,12 @@ import { Link } from "@slop-factory/router";
 import Button from "@slop-factory/ui/button";
 import { Cloud } from "lucide-react";
 import { going, sent, serviceKinds } from "./service_words";
-import type { DeskState, VoiceDesk } from "./voice_desk";
+import type { DeskState, Desk } from "./desk";
 
 const settingsOf = (chat: string) => ({ view: "voice", chat, panel: "settings" });
 
 // Asked before anything goes to another machine for the first time.
-export function VoiceConsent({ desk, state }: { desk: VoiceDesk; state: DeskState }) {
+export function VoiceConsent({ desk, state }: { desk: Desk; state: DeskState }) {
   const heading = useId();
   const open = state.personal.services.destinations.filter(({ agreed }) => !agreed);
   const needed = open.some(({ kind }) => kind === "transcription");

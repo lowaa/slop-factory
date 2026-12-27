@@ -11,13 +11,13 @@ import { BackToTalking } from "./back_to_talking";
 import { CommandCard } from "./command_card";
 import { Announcement, Renamable } from "./rename";
 import type { ChatState } from "./voice_chat";
-import type { DeskState, VoiceDesk } from "./voice_desk";
+import type { DeskState, Desk } from "./desk";
 import { scopeName } from "./wording";
 import "../chat.scss";
 
 const marks = { waiting: "Waiting for your answer", working: "Working", new: "New since you left" };
 
-function Entry({ desk, chat, selected, renamed }: { desk: VoiceDesk; chat: ChatState; selected: boolean; renamed: () => void }) {
+function Entry({ desk, chat, selected, renamed }: { desk: Desk; chat: ChatState; selected: boolean; renamed: () => void }) {
   const news = desk.news(chat);
   return (
     <Renamable desk={desk} chat={chat} label={`Rename ${chat.title}`} renamed={renamed}>
@@ -31,7 +31,7 @@ function Entry({ desk, chat, selected, renamed }: { desk: VoiceDesk; chat: ChatS
 
 // The chats to talk to, the last used first. Choosing one leaves the others
 // at work.
-export function ChatSwitcher({ desk, selected, state }: { desk: VoiceDesk; selected: string; state: DeskState }) {
+export function ChatSwitcher({ desk, selected, state }: { desk: Desk; selected: string; state: DeskState }) {
   const { command, seeking, named } = state;
   const [search, setSearch] = useState("");
   const { data, isError, isPending, isFetching, hasNextPage, fetchNextPage, refetch } = useInfiniteQuery({
@@ -50,13 +50,13 @@ export function ChatSwitcher({ desk, selected, state }: { desk: VoiceDesk; selec
       <BackToTalking chat={selected} />
       <h2>Conversations</h2>
       <div className="chat-actions">
-        <Button variant="primary" disabled={seeking} onClick={() => { desk.unlock(); desk.switchboard.create(); }}>
+        <Button variant="primary" disabled={seeking} onClick={() => { desk.createChat(); }}>
           <Plus aria-hidden size={17} />{seeking ? "Starting…" : "New conversation"}
         </Button>
         <Link className="voice-link" to="/" search={{ view: "voice", chat: selected, panel: "new" }}>More options</Link>
       </div>
       <Announcement desk={desk} state={state} undone={() => void refetch()} />
-      {command?.ask.kind === "unconfirmed" && <CommandCard key={command.key} question={command} board={desk.switchboard} unlock={() => desk.unlock()} />}
+      {command?.ask.kind === "unconfirmed" && <CommandCard key={command.key} question={command} desk={desk} />}
       <label>Search titles and messages
         <input type="search" value={search} maxLength={1024} onChange={event => setSearch(event.target.value)} />
       </label>
