@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@slop-factory/router";
 import Button from "@slop-factory/ui/button";
@@ -9,9 +9,10 @@ import { NewChat } from "../new_chat";
 import { When } from "../work";
 import { BackToTalking } from "./back_to_talking";
 import { CommandCard } from "./command_card";
+import { isOfList } from "./command_question";
 import { Announcement, Renamable } from "./rename";
 import type { ChatState } from "./voice_chat";
-import type { Desk, DeskState } from "./desk";
+import { isForVoice, type Desk, type DeskState } from "./desk";
 import { scopeName } from "./wording";
 import "../chat.scss";
 
@@ -29,9 +30,44 @@ function Entry({ desk, chat, selected, renamed }: { desk: Desk; chat: ChatState;
   );
 }
 
+function Making({ desk, selected, seeking }: { desk: Desk; selected: string; seeking: boolean }) {
+  return (
+    <>
+      <h2>Conversations</h2>
+      <div className="chat-actions">
+        <Button variant="primary" disabled={seeking} onClick={() => { desk.createChat(); }}>
+          <Plus aria-hidden size={17} />{seeking ? "Starting…" : "New conversation"}
+        </Button>
+        <Link className="voice-link" to="/" search={{ view: "voice", chat: selected, panel: "new" }}>More options</Link>
+      </div>
+    </>
+  );
+}
+
+// What is asked over the list, with the chats that it doesn't offer below it.
+function Asking({ desk, state, more }: { desk: Desk; state: DeskState; more: boolean }) {
+  const { command } = state;
+  if (!command) return null;
+  return (
+    <>
+      <CommandCard key={command.key} question={{ ...command, aloud: isForVoice(state) }} desk={desk} handsFree />
+      {more && <h2>The rest</h2>}
+    </>
+  );
+}
+
+// besides leaves out what a question over the list offers, and the open chat, as the
+// names that it doesn't read out have to fit on a phone.
+function besides(command: DeskState["command"], selected: string, chats: ChatState[]) {
+  if (!command || !("choices" in command.ask) || !isOfList(command)) return chats;
+  const offered = new Set([selected, ...command.ask.choices.map(({ id }) => id)]);
+  return chats.filter(({ id }) => !offered.has(id));
+}
+
 // The chats to talk to, the last used first. Choosing one leaves the others
-// at work.
-export function ChatSwitcher({ desk, selected, state }: { desk: Desk; selected: string; state: DeskState }) {
+// at work. controls: those of the microphone, for as long as the page asks aloud
+// which one.
+export function ChatSwitcher({ desk, selected, state, controls }: { desk: Desk; selected: string; state: DeskState; controls: ReactNode }) {
   const { command, seeking, named } = state;
   const [search, setSearch] = useState("");
   const { data, isError, isPending, isFetching, hasNextPage, fetchNextPage, refetch } = useInfiniteQuery({
@@ -44,28 +80,25 @@ export function ChatSwitcher({ desk, selected, state }: { desk: Desk; selected: 
     if (listed.current !== named) void refetch();
     listed.current = named;
   }, [named, refetch]);
-  const chats = data?.pages.flatMap(page => page.chats) ?? [];
+  const chats = besides(command, selected, data?.pages.flatMap(page => page.chats) ?? []);
+  const asks = isOfList(command);
   return (
     <div className="chat"><div className="chat-form voice-chats">
       <BackToTalking chat={selected} />
-      <h2>Conversations</h2>
-      <div className="chat-actions">
-        <Button variant="primary" disabled={seeking} onClick={() => { desk.createChat(); }}>
-          <Plus aria-hidden size={17} />{seeking ? "Starting…" : "New conversation"}
-        </Button>
-        <Link className="voice-link" to="/" search={{ view: "voice", chat: selected, panel: "new" }}>More options</Link>
-      </div>
+      {asks ? <Asking desk={desk} state={state} more={chats.length > 0} /> : <Making desk={desk} selected={selected} seeking={seeking} />}
       <Announcement desk={desk} state={state} undone={() => void refetch()} />
       {command?.ask.kind === "unconfirmed" && <CommandCard key={command.key} question={command} desk={desk} />}
-      <label>Search titles and messages
+      {!asks && <label>Search titles and messages
         <input type="search" value={search} maxLength={1024} onChange={event => setSearch(event.target.value)} />
-      </label>
+      </label>}
       {isError && <p role="alert">Couldn’t load the conversations. <Button onClick={() => void refetch()}>Retry</Button></p>}
       {isPending && <output>Searching…</output>}
-      {data && !chats.length && <p>No conversations found.</p>}
+      {!chats.length && !asks && data && <p>No conversations found.</p>}
       {chats.map(chat => <Entry key={chat.id} desk={desk} chat={chat} selected={chat.id === selected} renamed={() => void refetch()} />)}
       {hasNextPage && <Button disabled={isFetching} onClick={() => void fetchNextPage()}>More conversations</Button>}
-    </div></div>
+    </div>
+    {asks && <section className="voice-controls" aria-label="Talk">{controls}</section>}
+    </div>
   );
 }
 

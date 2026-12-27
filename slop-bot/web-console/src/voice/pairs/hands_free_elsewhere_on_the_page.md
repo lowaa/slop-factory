@@ -74,6 +74,7 @@
 - says: “Now in Slop Factory review.”
 - chat: 9
 - connection to it: connecting
+- microphone: opening
 - page says: Now in Slop Factory review.
 - speaking: yes
 

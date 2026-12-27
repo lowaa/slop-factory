@@ -195,7 +195,7 @@ stateDiagram-v2
   any --> idle: GO_TO
   idle --> idle: TURNED
   seeking --> idle: TURNED [more than a command was looked for], TURNED [otherwise], FOUND [the last search]
-  asking --> idle: TURNED, ANSWER [yes, send it], ANSWER [no], ANSWER [no to all], ANSWER [for the agent], ANSWER [a chat], YES [something to send], NO [the open question], AS_MESSAGE [the open question], PICK [the open question], SEND_HELD [asked about it], DISMISS_HELD [asked about it, and a tap]
+  asking --> idle: TURNED, ANSWER [yes, send it], ANSWER [no], ANSWER [no to all], ANSWER [for the agent], ANSWER [a chat], YES [something to send], NO [the open question], AS_MESSAGE [the open question], PICK [the open question], SEND_HELD [asked about it], DISMISS_HELD [asked about it, and a tap], AWAY [the list it is about is gone], HANDS_FREE_OFF [asked over the list]
   asking --> seeking: ANSWER [yes, look for it], YES [something to look for]
 ```
 
@@ -228,16 +228,16 @@ stateDiagram-v2
 | asking | TURNED |  | idle | look, stopped_choosing |
 | asking | ANSWER | yes, look for it | seeking | look, seek, answered |
 | asking | ANSWER | yes, send it | idle | look, send_held, answered |
-| asking | ANSWER | no | idle | look, answered, stopped_choosing, dismiss_held |
+| asking | ANSWER | no | idle | look, answered, stopped_choosing, dismiss_held, hide_list |
 | asking | ANSWER | no to all | idle | look, dismiss_held, answered |
-| asking | ANSWER | for the agent | idle | look, send_words, answered, stopped_choosing |
+| asking | ANSWER | for the agent | idle | look, send_words, answered, stopped_choosing, hide_list |
 | asking | ANSWER | a chat | idle | stopped_choosing, look, go, answered |
 | asking | ANSWER | another number |  | look, answered |
 | asking | ANSWER | otherwise |  |  |
 | asking | YES | something to look for | seeking | look, seek |
 | asking | YES | something to send | idle | look, send_held |
 | asking | YES | otherwise |  |  |
-| asking | NO | the open question | idle | look, stopped_choosing, dismiss_held |
+| asking | NO | the open question | idle | look, stopped_choosing, dismiss_held, hide_list |
 | asking | NO | otherwise |  |  |
 | asking | AS_MESSAGE | the open question | idle | look, send_words, stopped_choosing |
 | asking | AS_MESSAGE | otherwise |  |  |
@@ -247,12 +247,16 @@ stateDiagram-v2
 | asking | SEND_HELD | otherwise |  |  |
 | asking | DISMISS_HELD | asked about it, and a tap | idle | look |
 | asking | DISMISS_HELD | otherwise |  |  |
+| asking | AWAY | the list it is about is gone | idle | stopped_choosing, look |
+| asking | AWAY | otherwise |  |  |
+| asking | HANDS_FREE_OFF | asked over the list | idle | stopped_choosing, look |
+| asking | HANDS_FREE_OFF | otherwise |  |  |
 | asking | HUSH |  |  | look |
 
 Ignored on purpose:
 
-- idle: YES, NO, AS_MESSAGE, PICK, SEND_HELD, DISMISS_HELD, HUSH, ANSWER, FOUND
-- seeking: YES, NO, AS_MESSAGE, PICK, SEND_HELD, DISMISS_HELD, HUSH, ANSWER
+- idle: YES, NO, AS_MESSAGE, PICK, SEND_HELD, DISMISS_HELD, HUSH, ANSWER, AWAY, HANDS_FREE_OFF, FOUND
+- seeking: YES, NO, AS_MESSAGE, PICK, SEND_HELD, DISMISS_HELD, HUSH, ANSWER, AWAY, HANDS_FREE_OFF
 - asking: ASKING, FOUND
 
 ## question

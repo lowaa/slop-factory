@@ -71,7 +71,12 @@
 ## says “Switch chats”
 
 - goes to list
+- drops what is heard
+- says: “Which chat? First, Slop Voice planning. Second, Slop Factory review.”
 - hands-free: on
+- microphone: paused
+- command: which “Switch chats.”
+- speaking: yes
 
 ## says “More detail”
 

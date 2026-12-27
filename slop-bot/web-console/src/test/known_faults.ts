@@ -24,14 +24,6 @@ async function handsFree(b: VoiceBench) {
 // takes it off (known_faults.test.ts).
 export const knownFaults: KnownFault[] = [
   {
-    ticket: 472, what: "“Switch chats” shows the list, and asks nothing",
-    happens: async b => {
-      await handsFree(b);
-      await b.utters("Switch chats.");
-      return b.shown.includes("list") && !b.state.command && !b.announced.length;
-    },
-  },
-  {
     ticket: 484, what: "loses a reply that waited for the button, once what was being said can’t be written down",
     happens: async b => {
       await b.enter();

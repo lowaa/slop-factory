@@ -1,3 +1,4 @@
+import { isOfList } from "../command_question";
 import { openQuestion } from "../desk";
 import type { Context } from "./desk_chart";
 import { openId } from "./question_region";
@@ -50,7 +51,7 @@ export function mayStop({ at, context }: Now, { uninterrupted }: Pick<Beside, "u
 // silent: a "yes" in whatever it says mustn't answer either.
 export function listens(now: Now, beside: Beside): "yes" | "paused" | "no" {
   const { at, context } = now;
-  if (!beside.chat || beside.deaf || context.away || context.muted) return "no";
+  if (!beside.chat || beside.deaf || context.muted || (context.away && !isOfList(context.command))) return "no";
   if (at.microphone === "hearing") return "yes";
   if (context.doubtfulCancel) return "no";
   const open = openQuestion(context);

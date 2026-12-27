@@ -205,8 +205,16 @@ export class VoiceBench {
     go: (chat: string) => {
       this.shown.push(chat);
       this.desk.select(chat);
+      this.desk.setAway(false);
     },
-    showList: () => { this.shown.push("list"); },
+    showList: () => {
+      this.shown.push("list");
+      this.desk.setAway(true, true);
+    },
+    hideList: () => {
+      this.shown.push("chat");
+      this.desk.setAway(false);
+    },
   };
 
   // The page is shown on a chat, connected to Slop Voice.
@@ -327,6 +335,11 @@ export class VoiceBench {
     await this.finishes(playbackId);
     this.speakers.at(-1)!.onProgress(playbackId, Number.MAX_SAFE_INTEGER); // all that there is
     await settle();
+  }
+
+  // The device sounds nothing late, for a test that has only the real clock.
+  hasNoLag() {
+    Object.defineProperty(this.speakers.at(-1), "lagMs", { value: 0 });
   }
 
   // The question being read does.

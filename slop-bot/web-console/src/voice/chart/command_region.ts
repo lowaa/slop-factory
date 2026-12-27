@@ -1,4 +1,4 @@
-import { answerToCommand, type Ask, type CommandAnswer, type CommandQuestion } from "../command_question";
+import { answerToCommand, isOfList, type Ask, type CommandAnswer, type CommandQuestion } from "../command_question";
 import type { Utterance } from "../outbox";
 import { parseCommand, type Command } from "../phrases";
 import { identityOf, isChoosing } from "../questions";
@@ -13,7 +13,7 @@ import { ignored } from "./statechart";
 // that it took the place of.
 
 type State = "idle" | "seeking" | "asking";
-type Kind = "RUN" | "MAKE_CHAT" | "ASK" | "GO_TO" | "FOUND" | "YES" | "NO" | "AS_MESSAGE" | "PICK" | "SEND_HELD" | "DISMISS_HELD" | "HUSH" | "TURNED" | "ANSWER" | "ASKING";
+type Kind = "RUN" | "MAKE_CHAT" | "ASK" | "GO_TO" | "FOUND" | "YES" | "NO" | "AS_MESSAGE" | "PICK" | "SEND_HELD" | "DISMISS_HELD" | "HUSH" | "TURNED" | "ANSWER" | "ASKING" | "AWAY" | "HANDS_FREE_OFF";
 type Moves<T extends Event["type"]> = DeskMoves<State, T>;
 
 // What the user said that nothing was done about, and wasn't told of yet. moved:
@@ -86,6 +86,14 @@ const closes = ({ command }: Context): Effect[] => command && isChoosing(command
 // leave ends with nothing asked nor looked for.
 const leave = (context: Context, ...then: Effect[]): Did => ({ keep: { command: undefined, sought: undefined }, do: [...closes(context), look, ...then] });
 
+// leaveList is leave for whoever stays in this chat. The list that was opened to
+// choose from goes, and the microphone is on all the while.
+function leaveList(context: Context, ...then: Effect[]): Did {
+  if (!isOfList(context.command)) return leave(context, ...then);
+  const { keep, do: all = [] } = leave(context, { do: "hide_list" }, ...then);
+  return { keep: { ...keep, away: false }, do: all };
+}
+
 const seek = (context: Context, work: Work): Did => {
   const job = context.job + 1;
   return { keep: { command: undefined, job, sought: work.said }, do: [...closes(context), look, { do: "seek", job, work }] };
@@ -113,10 +121,10 @@ function agree(context: Context): Did {
 
 function refuse(context: Context): Did {
   const about = context.command!.ask;
-  return leave(context, ...(about.kind === "held" ? [{ do: "dismiss_held" as const, key: about.held, all: false }] : []));
+  return leaveList(context, ...(about.kind === "held" ? [{ do: "dismiss_held" as const, key: about.held, all: false }] : []));
 }
 
-const asMessage = (context: Context) => leave(context, { do: "send_words", said: context.command! });
+const asMessage = (context: Context) => leaveList(context, { do: "send_words", said: context.command! });
 
 const heldOf = ({ command }: Context) => command?.ask.kind === "held" ? command.ask.held : undefined;
 
@@ -178,7 +186,7 @@ const anywhere = {
   ASKING: [{ when: { name: "just come to the chat", holds: (_, { anew }) => anew }, act: ownUp }, {}] satisfies Moves<"ASKING">,
 };
 
-const nothingAsked = { YES: ignored, NO: ignored, AS_MESSAGE: ignored, PICK: ignored, SEND_HELD: ignored, DISMISS_HELD: ignored, HUSH: ignored, ANSWER: ignored } as const;
+const nothingAsked = { YES: ignored, NO: ignored, AS_MESSAGE: ignored, PICK: ignored, SEND_HELD: ignored, DISMISS_HELD: ignored, HUSH: ignored, ANSWER: ignored, AWAY: ignored, HANDS_FREE_OFF: ignored } as const;
 
 export const command: DeskRegion<State, Kind> = {
   starts: "idle",
@@ -213,6 +221,10 @@ export const command: DeskRegion<State, Kind> = {
       PICK: [{ when: isAsked, to: "idle", act: (context, { chat }) => leave(context, { do: "go", chat, made: false }) }, {}],
       SEND_HELD: [{ when: { name: "asked about it", holds: (context, { key }) => heldOf(context) === key && canSend(context, key) }, to: "idle", act: context => leave(context) }, {}],
       DISMISS_HELD: [{ when: { name: "asked about it, and a tap", holds: (context, { key, aloud }) => !aloud && heldOf(context) === key }, to: "idle", act: context => leave(context) }, {}],
+      // Nothing but the list shows what is asked of it, and nobody can answer there
+      // without the microphone.
+      AWAY: [{ when: { name: "the list it is about is gone", holds: ({ command: open }, { list }) => isOfList(open) && !list }, to: "idle", act: context => leave(context) }, {}],
+      HANDS_FREE_OFF: [{ when: { name: "asked over the list", holds: ({ command: open }) => isOfList(open) }, to: "idle", act: context => leave(context) }, {}],
       HUSH: [{ act: ({ command: open }) => ({ keep: { command: { ...open!, aloud: false } }, do: [look] }) }],
     },
   },

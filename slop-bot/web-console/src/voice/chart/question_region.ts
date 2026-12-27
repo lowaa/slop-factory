@@ -1,7 +1,7 @@
-import { answerToCommand } from "../command_question";
+import { answerToCommand, isOfList } from "../command_question";
 import { openQuestion } from "../desk";
 import type { Question } from "../outbox";
-import { answerToWords, askAgain, hint, identityOf, isChoosing, type Open } from "../questions";
+import { answerToWords, askAgain, hint, identityOf, isChoosing, isLikeAnOrder, type Open } from "../questions";
 import type { Words } from "../spoken_request";
 import { inParts } from "../wording";
 import { isJoined, isSameChat } from "./chat_region";
@@ -22,10 +22,6 @@ type When<T extends Event["type"]> = DeskCondition<T>;
 
 const tune: Effect = { do: "tune" };
 
-// A question with such words in it could be taken for an order to drop it, by
-// its own echo. "Start" and the like are what "stop" is heard as.
-const likeAnOrder = /stop|cancel|quiet|silence|shush|\b(?:start|step|top)/i;
-
 type Asked = Pick<Context, "command" | "question" | "doubtfulCancel">;
 
 const openIn = ({ command, question, doubtfulCancel }: Asked): Open | undefined => openQuestion({ command, question, doubtfulCancel });
@@ -39,7 +35,7 @@ export const askedId = ({ command, question }: Asked) => openId({ command, quest
 // perhaps its own echo, so that this time nothing is to cut it short.
 function readOut({ reading: last }: Context, id: string, words: Words, again = false): { keep: { reading: Reading }; do: Effect[] } {
   const parts = inParts(words.text);
-  const reading = { id, words, nth: (last?.nth ?? 0) + 1, left: parts.length, stoppable: !again && !likeAnOrder.test(words.text) };
+  const reading = { id, words, nth: (last?.nth ?? 0) + 1, left: parts.length, stoppable: !again && !isLikeAnOrder(words.text) };
   return { keep: { reading }, do: [{ do: "read_question", id, words, parts }, tune] };
 }
 
@@ -130,11 +126,12 @@ const answer = (...before: Effect[]): Moves<"ANSWER"> => [
   ...understood,
   {
     // There is more than one way to say which chat, so whoever isn't looking has
-    // to hear each time that theirs wasn't understood.
-    when: { name: "not understood, the first time or of several chats", holds: (context, { id }) => context.unclear !== id || isChoosing(openIn(context)!) },
+    // to hear each time that theirs wasn't understood. Over the list any name will
+    // do, so what is said to somebody else would have it ask for ever.
+    when: { name: "not understood, the first time or of several chats", holds: (context, { id }) => context.unclear !== id || (isChoosing(openIn(context)!) && !isOfList(context.command)) },
     to: "being_read",
     act: (context, event) => {
-      const { keep, do: then } = readOut(context, event.id, { text: askAgain(openIn(context)!), source: "announcement" });
+      const { keep, do: then } = readOut(context, event.id, { text: askAgain(openIn(context)!, event.text), source: "announcement" });
       return { keep: { ...keep, unclear: event.id }, do: [...before, notUnderstood(event, hint(openIn(context)!)), ...then] };
     },
   },
