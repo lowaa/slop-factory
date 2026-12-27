@@ -72,7 +72,10 @@
 ## says “Switch chats”
 
 - goes to list
+- says: ““Open the planning chat” wasn’t done.”
+- notice: “Open the planning chat” wasn’t done.
 - seeking: none
+- speaking: yes
 
 ## says “More detail”
 

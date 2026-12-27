@@ -91,35 +91,6 @@ export const knownFaults: KnownFault[] = [
     },
   },
   {
-    ticket: 478, what: "drops a command in doubt for the next one, without a word",
-    happens: async b => {
-      await handsFree(b);
-      await b.starts();
-      await b.ends();
-      await b.goesOn();
-      await b.written("How is it going?");
-      await b.ends();
-      await b.goesOn();
-      await b.written("Open the chat for ticket 47.", critical("47"));
-      await b.ends();
-      await b.written("Which chat is this?");
-      const { state } = b;
-      return !state.command && !state.notice && !state.held.length && !b.shown.length && !b.announced.some(text => text.includes("47"));
-    },
-  },
-  {
-    ticket: 478, what: "loses what follows half a command when the user goes elsewhere",
-    happens: async b => {
-      await handsFree(b);
-      await b.utters("Call this chat Garden.");
-      await b.utters("Check the tests.");
-      b.desk.select("8");
-      await b.settle();
-      await pass(b, 1000);
-      return isLost(b);
-    },
-  },
-  {
     ticket: 479, what: "loses what is said over a question that is gone when it is written down",
     happens: async b => {
       await talksOverQuestion(b);

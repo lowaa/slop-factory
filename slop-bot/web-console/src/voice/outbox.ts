@@ -20,6 +20,8 @@ export interface Utterance {
   held?: number;
   // It had hardly any speech in it, quieter than the user's, hands-free.
   scrap?: boolean;
+  // It is several utterances, said one after the other.
+  joined?: boolean;
 }
 
 // Why something said isn't sent by itself. doubts: it may have been misheard,

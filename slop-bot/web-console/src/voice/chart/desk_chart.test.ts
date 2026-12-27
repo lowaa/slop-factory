@@ -49,8 +49,9 @@ type Kind = Event["type"];
 const opened: Opened = { chat: undefined as never, messages: [], cursor: "" };
 const chat = { id: "7", title: "Garden" };
 const running = { chat, turn: "10" };
-const said = { chat, text: "Open ticket 47", doubts: [] };
+const said = { chat, text: "Open the chat for ticket 47", doubts: [] };
 const doubts = [{ words: "47", reason: "critical" as const }];
+const asksWhich = { chat, text: "Which chat is this?", doubts: [], joined: true };
 const toTicket = { do: "switch", to: { kind: "ticket", id: "47" } } as const;
 const choices = ["Kitchen", "Cellar"].map((title, i): ChatState => ({ id: String(i), title, scope: { kind: "global", target: "" } }) as ChatState);
 
@@ -139,9 +140,11 @@ const variants: { [T in Kind]: (context: Context, world: World) => Extract<Event
   CHAT_UNREACHABLE: ({ attempt }) => [attempt, attempt - 1].map(one => ({ type: "CHAT_UNREACHABLE", attempt: one })),
   FOLLOWING: () => (["connecting", "live", "reconnecting", "unavailable"] as const).map(status => ({ type: "FOLLOWING", status })),
   CUT_OFF_DUE: () => [{ type: "CUT_OFF_DUE" }],
-  RUN: () => [[], doubts].map(all => ({ type: "RUN", command: toTicket, said: { ...said, doubts: all } })),
+  RUN: () => [[], doubts].flatMap(all => [true, false].flatMap(looking => [
+    { type: "RUN" as const, command: toTicket, said: { ...said, doubts: all }, looking }, { type: "RUN" as const, command: { do: "which" as const }, said: asksWhich, looking },
+  ])),
   MAKE_CHAT: () => [{ type: "MAKE_CHAT" }],
-  ASK: () => asks.map(ask => ({ type: "ASK", said, ask })),
+  ASK: () => asks.map(ask => ({ type: "ASK", said: ask.kind === "which" ? { ...said, text: "Open the chat" } : said, ask })),
   GO_TO: () => [{ type: "GO_TO", chat: "8", made: true }],
   FOUND: ({ job }) => [{ type: "FOUND", job }, { type: "FOUND", job, problem: "It is busy." }, { type: "FOUND", job: job - 1, problem: "It is busy." }],
   YES: ({ keys }) => [keys, keys - 1].map(key => ({ type: "YES", key })),
@@ -162,7 +165,7 @@ const variants: { [T in Kind]: (context: Context, world: World) => Extract<Event
   NEWS_DUE: () => [{ type: "NEWS_DUE" }],
   HUSH: () => [{ type: "HUSH" }],
   // Else it follows from what the page does.
-  TURNED: () => [{ type: "TURNED" }],
+  TURNED: () => [true, false].map(looking => ({ type: "TURNED", looking })),
   ASKING: (_, world) => [
     ...questions.map(question => ({ type: "ASKING" as const, question, anew: false })), { type: "ASKING", question: world.question, anew: true },
   ],
@@ -301,7 +304,7 @@ function carryOut(world: World, effect: Effect): World {
 // oxlint-disable-next-line eslint/complexity -- a line for each effect
 function follows(effect: Effect, { question, hidden }: World): Event[] {
   switch (effect.do) {
-    case "turn_to": return [{ type: "STOP_SPEAKING" }, { type: "GONE_ELSEWHERE" }, { type: "TURNED" }];
+    case "turn_to": return [{ type: "STOP_SPEAKING" }, { type: "GONE_ELSEWHERE" }, { type: "TURNED", looking: true }];
     case "stop_speaking": return [{ type: "STOP_SPEAKING" }];
     case "hang_up": return [{ type: "MICROPHONE_OFF" }, { type: "HUNG_UP" }];
     case "mourn_call": return [{ type: "RELEASED", progress: "some", at: 0 }, { type: "END_HANDS_FREE", why: "lost" }, { type: "MICROPHONE_OFF" }, { type: "HUNG_UP" }];
@@ -398,6 +401,7 @@ const exploreAll = (types: Kind[], but: (event: Event, world: World) => boolean 
       doubtful: !!context.doubtfulCancel, reading: [known(context, reading?.id), at.question === "being_read" && reading?.left],
       speech: spoken(context, player), asking: context.asked?.asking, requests: types.includes("WENT_ON") && requested(context),
       held: types.includes("HOLD") && holding(context, world),
+      undone: types.includes("RUN") && types.includes("ASKING") && [context.sought?.text, context.undone.map(({ words: { text }, moved }) => [text, moved])],
       // Which of the later words they are makes no difference.
       waiting: [!!sent, Math.min(nth, 2), !!untold],
       microphone: [muted, away, begun && [begun.utterance, known(context, begun.said.answers), known(context, begun.said.over?.id), !!begun.said.request], known(context, pressedOver)],
@@ -422,6 +426,9 @@ const ofHeld: Kind[] = ["HOLD", "ABOUT_HELD", "SEND_HELD", "DISMISS_HELD", "CLEA
 const ofBoth: Kind[] = ["ASK", "HUSH", "ANSWER"];
 const reach = exploreAll(kinds.filter(kind => ![...ofCommands, ...ofQuestions, ...ofTurns, ...ofSpeech, ...ofMicrophone, ...ofRequests, ...ofWaiting, ...ofHeld, ...ofBoth].includes(kind)));
 const commands = exploreAll([...ofCommands, ...ofBoth, "SELECT", "CHAT_OPENED"]);
+// What a command takes the place of is told of here or in the next chat.
+const givingUp = exploreAll(["RUN", "GO_TO", "FOUND", "ASK", "SELECT", "CHAT_OPENED", "ASKING"], event => (event.type === "ASKING" && !!event.question) || (event.type === "SELECT" && event.chat === undefined) ||
+  (event.type === "SELECT" && event.made) || (event.type === "ASK" && event.ask.kind !== "which" && event.ask.kind !== "held") || ("attempt" in event && event.attempt === 0));
 const asking = exploreAll([...ofQuestions, ...ofBoth, "NO", "SELECT", "LEAVE", "CHAT_OPENED"], event => event.type === "ASK" && event.ask.kind !== "which");
 const turns = exploreAll([...ofTurns, "SELECT", "LEAVE", "CHAT_OPENED"]);
 const speech = exploreAll([...ofSpeech, "PRESS", "RELEASE", "LINK_OPENED", "LINK_LOST"], event =>
@@ -464,7 +471,7 @@ const looking = exploreAll(["HOLD", "ABOUT_HELD", "SEND_HELD", "DISMISS_HELD", "
   !isPlain(event) || !isOpen(event) || (event.type === "HOLD" && event.why !== "distant" && event.why !== "stop"));
 const answering = exploreAll(["HOLD", "WRITTEN", "GOES_ON", "WENT_ON", "ASKING", "SELECT"], (event, world) => !isPlain(event) || !isOpen(event) || (event.type === "WRITTEN" && event.words !== clearsHeld) ||
   (event.type === "HOLD" && event.why !== "distant") || (event.type === "GOES_ON" && !!world.writing.length) || (event.type === "ASKING" && event.anew));
-const all = [reach, commands, asking, turns, speech, listening, requests, writing, resuming, besides, speaking, pressing, keeping, looking, answering];
+const all = [reach, commands, givingUp, asking, turns, speech, listening, requests, writing, resuming, besides, speaking, pressing, keeping, looking, answering];
 
 const isJoined = ({ at }: DeskSnapshot) => ["joining", "live", "shaky", "cut_off", "gone"].includes(at.chat);
 const story = (place: Stepped["from"]) => pathTo(place).map(event => JSON.stringify(event));
@@ -551,6 +558,38 @@ describe("in every state that can be reached", () => {
     whenever(effect => effect.do === "send_held", step => isYes(step) || step.event.type === "YES" ||
       (step.event.type === "ANSWER" && step.event.text === "send it as a message" && !step.event.unclear));
     whenever(effect => effect.do === "send_words", ({ event }) => event.type === "AS_MESSAGE" || (event.type === "ANSWER" && event.text === "send it as a message"));
+  });
+
+  it("gives up nothing that the user told the page without telling them", () => {
+    const those = givingUp.steps.flatMap(step => step.event.type === "RUN" ? [{ ...step, event: step.event }] : []);
+    const given = those.flatMap(({ from: { snapshot: { at, context } }, event, after, effects }) => {
+      const before = at.command === "seeking" && event.looking ? context.sought : context.command?.ask.kind === "held" ? undefined : context.command;
+      return before && before.text !== event.said.text ? [{ text: before.text.replace("?", ""), after, effects }] : [];
+    });
+    expect(new Set(given.map(({ after }) => after.at.command))).toEqual(new Set(["seeking", "asking"]));
+    for (const { text, after, effects } of given) {
+      const isTold = effects.some(effect => effect.do === "notice" && effect.text?.includes(text));
+      expect(isTold || after.context.undone.some(({ words: { text: one } }) => one.includes(text))).toBe(true);
+    }
+  });
+
+  it("forgets what it gave up only as it tells of it, or as the user says it again", () => {
+    const lost = givingUp.steps.find(({ from, event, after, effects }) => from.snapshot.context.undone.some(one => !after.context.undone.includes(one) &&
+      !(event.type === "RUN" && event.said.text === one.words.text) && !effects.some(effect => effect.do === "notice" && effect.text?.includes(one.words.text.replace("?", "")))));
+    expect(lost && [...story(lost.from), JSON.stringify(lost.event)]).toBeUndefined();
+  });
+
+  it("tells of what it gave up before it asks, and once it has done the rest", () => {
+    always(({ at, context: { undone } }) => at.command !== "asking" || !undone.length, givingUp);
+    const over = givingUp.steps.filter(({ from, event }) => from.snapshot.context.undone.length && (event.type === "FOUND" || (event.type === "ASKING" && event.anew)));
+    const owned = over.filter(({ after }) => !after.context.undone.length);
+    expect(new Set(owned.map(({ event }) => event.type))).toEqual(new Set(["FOUND", "ASKING"]));
+    const late = over.filter(({ event, from: { snapshot: { at, context } } }) => event.type === "FOUND" && (at.command !== "seeking" || event.job !== context.job));
+    expect(over.length).toBe(owned.length + late.length);
+    whenever(effect => effect.do === "say_anew", ({ effects }) => {
+      const last = effects.map(effect => effect.do).lastIndexOf("say_anew");
+      return !effects.slice(last).some(effect => effect.do === "tell") && !effects.slice(0, last).some(effect => effect.do === "put_question");
+    }, givingUp.steps);
   });
 
   it("looks for what is in doubt only once the user has said so", () => {

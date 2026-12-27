@@ -47,9 +47,6 @@ interface Work {
   needsYes: boolean;
   // Nobody may have meant it, so that it is only held.
   stray: boolean;
-  // It came right after a command with a chat's name in it, and so may be taken
-  // for more of that, and be dropped with it (#478).
-  named: boolean;
   // It was written down after the user had gone elsewhere, and they haven't
   // been back since.
   moved: boolean;
@@ -157,8 +154,6 @@ export class VoiceWalk {
   private numbered = 100;
   private messages = 100;
   // What is said in the same breath as a command goes with it.
-  private naming = false;
-  private wroteAt = 0;
   private both = false;
   // What was written down last was said hands-free.
   private free = false;
@@ -174,10 +169,8 @@ export class VoiceWalk {
     bench.chat.send = prompt => this.send(prompt);
     bench.chat.cancel = (chat, turn) => this.cancel(chat, turn);
     this.record = new VoiceRecord(bench);
-    // A command in doubt may be gone again before anyone sees it (#478).
     bench.desk.state.subscribe(() => {
       const { command, question } = bench.state;
-      this.settle(command?.text);
       for (const open of [command, question]) if (open) this.asked.push(open.text);
     });
   }
@@ -302,10 +295,10 @@ export class VoiceWalk {
     const { state: { held, unsent }, chat, transport } = this.bench;
     const aloud = transport.streams.flatMap(({ sent }) => sent.flatMap(m => m.kind === "speak" && m.source === "announcement" && !m.text.startsWith("You said: ") ? [m] : []));
     const kept = new Set([...held, ...unsent, ...aloud, ...chat.renamed.map(({ title: text }) => ({ text }))].flatMap(({ text }) => numbers(text)));
-    for (const [number, { settled, named, shown }] of this.work) {
+    for (const [number, { settled, shown }] of this.work) {
       // The oldest of what wasn't sent makes way for the newest.
       if (shown && unsent.length === 20) continue;
-      if (!settled && !named && !kept.has(number) && !this.sentAs.has(number)) throw wrong(`${number} is lost without a word`);
+      if (!settled && !kept.has(number) && !this.sentAs.has(number)) throw wrong(`${number} is lost without a word`);
     }
   }
 
@@ -388,13 +381,11 @@ export class VoiceWalk {
     const moved = this.bench.state.chat?.id !== chat;
     for (const number of numbers(text)) {
       this.work.set(number, {
-        chat, moved, named: this.free && this.naming, shown: false, settled: false,
+        chat, moved, shown: false, settled: false,
         needsYes: reasons.some(reason => reason !== "brief"), stray: levelDb === quiet || reasons.some(reason => reason !== "critical"),
       });
     }
     if (question !== undefined && question === this.open && agrees.test(text)) this.approve(question);
-    if (commands.includes(text)) this.naming = this.free && /^(?:switch|open|call) /i.test(text);
-    this.wroteAt = performance.now();
   }
 
   private told(what: string) {
@@ -464,7 +455,7 @@ export class VoiceWalk {
     if (!chat) return [];
     const all: Option[] = [[0.4, "types", () => {
       const number = String(++this.numbered);
-      this.work.set(number, { chat: chat.id, needsYes: false, stray: false, named: false, moved: false, shown: false, settled: following !== "live" });
+      this.work.set(number, { chat: chat.id, needsYes: false, stray: false, moved: false, shown: false, settled: following !== "live" });
       desk.type(`Typed ${number}.`);
       desk.sendTyped();
     }]];
@@ -623,9 +614,6 @@ export class VoiceWalk {
     }
     this.listed = shown.length;
     const { state } = bench;
-    // The page waits a second for more of a command.
-    const saying = [...this.ears.values()].some(ears => ears.hearing ?? ears.saying.length);
-    if (!saying && performance.now() - this.wroteAt > 1000) this.naming = false;
     this.settle(state.notice);
     const held = new Set([...state.held, ...state.unsent].flatMap(({ text }) => numbers(text)));
     for (const [number, work] of this.work) {

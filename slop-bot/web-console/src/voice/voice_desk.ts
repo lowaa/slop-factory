@@ -28,7 +28,7 @@ import { Switchboard } from "./switchboard";
 import { TurnTimes } from "./turn_times";
 import { Unconfirmed, type Sending } from "./unconfirmed";
 import { VoiceChatError, type ChatState, type FollowEvent, type Snapshot, type VoiceChat, type VoiceMessage } from "./voice_chat";
-import { arrival } from "./wording";
+import { arrival, haveMoved } from "./wording";
 
 export type { DeskState } from "./desk";
 
@@ -311,7 +311,7 @@ export class VoiceDesk implements Desk {
     this.state.set({ ...rest, ...shownOf(this.chart), chat: undefined, messages: [], unsure: false,
       draft: this.draftOf(id) ?? (draft === undefined ? undefined : "") });
     this.personal.select(id);
-    this.happens({ type: "TURNED" });
+    this.happens({ type: "TURNED", looking: this.switchboard.isLooking });
   }
 
   private draftOf(chat: string | undefined) {
@@ -774,7 +774,7 @@ export class VoiceDesk implements Desk {
       case "send_anyway": return this.happens({ type: "SENT_ANYWAY", said: effect.said, words: effect.words });
       case "take_for_usual": return this.call?.usual.reset(effect.level);
       case "tell": return this.announce(effect.text, effect.aside);
-      case "notice": return this.update({ notice: effect.text });
+      case "notice": return effect.too ? this.noticeToo(effect.text!) : this.update({ notice: effect.text });
       case "put_question": return void this.put(effect.id, effect.open);
       case "read_again": return this.happens({ type: "WORDED", id: effect.id, words: effect.words, silent: false, again: true });
       case "read_question": return this.read(effect.id, effect.words, effect.parts);
@@ -820,6 +820,12 @@ export class VoiceDesk implements Desk {
       case "answer_words": return this.outbox.answer(effect.key, effect.text);
       case "correct_words": return this.outbox.correct(effect.key, effect.id);
     }
+  }
+
+  // noticeToo keeps what is there, as several things can come to nothing at once.
+  private noticeToo(text: string) {
+    const { notice } = this.state.snapshot();
+    this.update({ notice: notice ? `${notice} ${text}` : text });
   }
 
   private startTimer(timer: Timer, nth = 0) {
@@ -1173,8 +1179,8 @@ export class VoiceDesk implements Desk {
     else this.repeats.movedOn();
     if (here) this.happens({ type: "ASKED_ELSE" });
     if (!command) this.toAgent(words, read);
-    else if (here) this.happens({ type: "RUN", command, said: words });
-    else this.update({ notice: `You said “${words.text}” and have moved since, so nothing was done.` });
+    else if (here) this.happens({ type: "RUN", command, said: words, looking: this.switchboard.isLooking });
+    else this.noticeToo(haveMoved(words.text));
   }
 
   private cancelSpoken({ chat, turn, recent }: Pick<Said, "chat" | "turn" | "recent">, doubtful: boolean) {

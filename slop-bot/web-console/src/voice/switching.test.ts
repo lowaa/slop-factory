@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { Doubt } from "@slop-factory/voice";
 import { idle, reply, said, VoiceBench } from "../test/voice";
 import { VoiceChatError, type ChatState } from "./voice_chat";
 
@@ -910,6 +911,21 @@ describe("answering aloud", () => {
   });
 });
 
+// says is several things in one go: all of it is one request, with a short pause after each.
+async function saysInOneGo(...all: (readonly [string, Doubt[]?])[]) {
+  await b.enter();
+  await b.handsFree();
+  await b.starts();
+  for (const [text, doubts] of [["How is it going?"] as const, ...all.slice(0, -1)]) {
+    await b.ends(); // oxlint-disable-line no-await-in-loop -- one after another
+    await b.goesOn(); // oxlint-disable-line no-await-in-loop -- as above
+    await b.written(text, doubts); // oxlint-disable-line no-await-in-loop -- as above
+  }
+  await b.ends();
+  await b.written(...all.at(-1)!);
+  expect(b.chat.sent).toMatchObject([{ text: "How is it going?" }]);
+}
+
 describe("hands-free", () => {
   const working = { working: true, turn: "12" };
 
@@ -967,24 +983,68 @@ describe("hands-free", () => {
     expect(b.announced).toEqual([question, question, "Now in Slop Voice planning."]);
   });
 
-  // Today's behaviour, which #478 is to put right.
-  it("drops a switch in doubt without a word for a command said right after it", async () => {
-    await b.enter();
-    await b.handsFree();
-    await b.starts();
-    await b.ends();
-    await b.goesOn();
-    await b.written("How is it going?");
-    await b.ends();
-    await b.goesOn();
-    await b.written("Open the chat for ticket 47.", critical("47"));
-    await b.ends();
-    await b.written("Which chat is this?");
-    expect(b.chat.sent).toMatchObject([{ text: "How is it going?" }]);
-    expect(b.state.command).toBeUndefined();
-    expect(b.state.notice).toBeUndefined();
-    expect(b.shown).toEqual([]);
-    expect(b.announced).toEqual(["This is Review component, for ticket 7, Fix the sweep."]);
+  describe("a command said right after another", () => {
+    const here = "This is Review component, for ticket 7, Fix the sweep.";
+    const notDone = "“Open the chat for ticket 47” wasn’t done.";
+    const to47 = ["Open the chat for ticket 47.", critical("47")] as const;
+
+    it("is done, and the one in doubt is said not to be", async () => {
+      await saysInOneGo(to47, ["Which chat is this?"]);
+      expect(b.state.command).toBeUndefined();
+      expect(b.state.notice).toBe(notDone);
+      expect(b.shown).toEqual([]);
+      expect(b.announced).toEqual([here, notDone]);
+    });
+
+    it("is done, and the one that is still looked for is said not to be", async () => {
+      await saysInOneGo(["Open the chat for ticket 47."], ["Which chat is this?"]);
+      expect(b.shown).toEqual([]);
+      expect(b.state.notice).toBe(notDone);
+      expect(b.announced).toEqual([here, notDone]);
+    });
+
+    it("goes to another chat, which is named before what wasn't done", async () => {
+      await saysInOneGo(to47, ["Open the planning chat."]);
+      expect(b.shown).toEqual(["8"]);
+      expect(b.state.notice).toBe(notDone);
+      expect(b.announced).toEqual(["Now in Slop Voice planning.", notDone]);
+    });
+
+    it("asks something, after what wasn't done", async () => {
+      await saysInOneGo(to47, ["Open the chat for ticket 48.", critical("48")]);
+      expect(b.state.command).toMatchObject({ text: "Open the chat for ticket 48." });
+      expect(b.announced).toHaveLength(2);
+      expect(b.announced[0]).toBe(notDone);
+      expect(b.announced[1]).toContain("Switch to the conversation for ticket 48?");
+    });
+
+    it("is asked about once if it is the same", async () => {
+      await saysInOneGo(to47, to47);
+      expect(b.state.command).toMatchObject({ text: "Open the chat for ticket 47." });
+      expect(b.state.notice).toBeUndefined();
+      expect(b.announced).toHaveLength(1);
+    });
+
+    it("is told of beside the other when the user had gone elsewhere before both were written down", async () => {
+      await b.enter();
+      await b.handsFree();
+      await b.starts();
+      await b.ends();
+      await b.goesOn();
+      await b.stream.receive({ kind: "turn_ended", utterance: 2, lastSpeechSample: undefined });
+      b.desk.select("8");
+      await b.settle();
+      await b.written("Which chat is this?");
+      await b.written("Show my chats.");
+      expect(b.state.notice).toBe("You said “Which chat is this?” and have moved since, so nothing was done. You said “Show my chats.” and have moved since, so nothing was done.");
+    });
+
+    it("isn't told that a new chat wasn't made, as it is", async () => {
+      await saysInOneGo(["Start a new chat called Garden."], ["Which chat is this?"]);
+      expect(b.state.notice).toBeUndefined();
+      expect(b.announced.join()).not.toContain("wasn’t done");
+      expect(b.announced.join()).toContain("Garden was made");
+    });
   });
 
   it("has the microphone off while the page shows something else", async () => {

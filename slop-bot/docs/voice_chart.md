@@ -192,29 +192,35 @@ stateDiagram-v2
   [*] --> idle
   any --> asking: RUN [in doubt], ASK
   any --> seeking: RUN [otherwise], MAKE_CHAT
-  any --> idle: GO_TO, TURNED
-  seeking --> idle: FOUND [the last search]
+  any --> idle: GO_TO
+  idle --> idle: TURNED
+  seeking --> idle: TURNED [more than a command was looked for], TURNED [otherwise], FOUND [the last search]
+  asking --> idle: TURNED, ANSWER [yes, send it], ANSWER [no], ANSWER [no to all], ANSWER [for the agent], ANSWER [a chat], YES [something to send], NO [the open question], AS_MESSAGE [the open question], PICK [the open question], SEND_HELD [asked about it], DISMISS_HELD [asked about it, and a tap]
   asking --> seeking: ANSWER [yes, look for it], YES [something to look for]
-  asking --> idle: ANSWER [yes, send it], ANSWER [no], ANSWER [no to all], ANSWER [for the agent], ANSWER [a chat], YES [something to send], NO [the open question], AS_MESSAGE [the open question], PICK [the open question], SEND_HELD [asked about it], DISMISS_HELD [asked about it, and a tap]
 ```
 
 | In | At | If | Goes to | Does |
 |---|---|---|---|---|
-| idle | RUN | in doubt | asking | look |
+| idle | RUN | in doubt | asking | look, notice, say_anew |
 | idle | RUN | otherwise | seeking | look, seek |
 | idle | MAKE_CHAT |  | seeking | look, seek |
-| idle | ASK |  | asking | look |
+| idle | ASK |  | asking | look, notice, say_anew |
 | idle | GO_TO |  | idle | look, go |
 | idle | TURNED |  | idle | look |
-| seeking | RUN | in doubt | asking | look |
+| idle | ASKING | just come to the chat |  | notice, say_anew |
+| idle | ASKING | otherwise |  |  |
+| seeking | RUN | in doubt | asking | look, notice, say_anew |
 | seeking | RUN | otherwise | seeking | look, seek |
 | seeking | MAKE_CHAT |  | seeking | look, seek |
-| seeking | ASK |  | asking | look |
+| seeking | ASK |  | asking | look, notice, say_anew |
 | seeking | GO_TO |  | idle | look, go |
-| seeking | TURNED |  | idle | look |
-| seeking | FOUND | the last search | idle | look, tell |
+| seeking | TURNED | more than a command was looked for | idle | look |
+| seeking | TURNED | otherwise | idle | look |
+| seeking | ASKING | just come to the chat |  | notice, say_anew |
+| seeking | ASKING | otherwise |  |  |
+| seeking | FOUND | the last search | idle | look, tell, notice, say_anew |
 | seeking | FOUND | otherwise |  |  |
-| asking | RUN | in doubt | asking | look |
+| asking | RUN | in doubt | asking | look, notice, say_anew |
 | asking | RUN | otherwise | seeking | look, seek, stopped_choosing |
 | asking | MAKE_CHAT |  | seeking | look, seek, stopped_choosing |
 | asking | ASK |  | asking | look |
@@ -247,7 +253,7 @@ Ignored on purpose:
 
 - idle: YES, NO, AS_MESSAGE, PICK, SEND_HELD, DISMISS_HELD, HUSH, ANSWER, FOUND
 - seeking: YES, NO, AS_MESSAGE, PICK, SEND_HELD, DISMISS_HELD, HUSH, ANSWER
-- asking: FOUND
+- asking: ASKING, FOUND
 
 ## question
 

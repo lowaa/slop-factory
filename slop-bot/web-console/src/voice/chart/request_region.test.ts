@@ -66,6 +66,16 @@ describe("what waited for more", () => {
     const { does, context } = after({ type: "GONE_ELSEWHERE" }, { asked: asked({ rest }), earlier: [asked({ request: left, saying: 1, rest })] }, { request: "may_go_on" });
     expect(does).toEqual(["stop_waiting", "stop_waiting"]);
     expect(context.earlier).toEqual([asked({ request: left, saying: 1 })]);
+    expect(context.undone).toEqual([]);
+  });
+
+  it.each([
+    ["a new name", says("Call this chat Garden."), true],
+    ["what was said after a switch", says("Switch to long job. Check the tests.", { joined: true }), true],
+    ["no switch by itself", says("Switch to long job."), false],
+  ])("leaves the user to be told of %s", (_, words, owed) => {
+    const { context } = after({ type: "GONE_ELSEWHERE" }, { asked: asked({ rest: { words, why: "command" } }) }, { request: "may_go_on" });
+    expect(context.undone).toEqual(owed ? [{ words, moved: true }] : []);
   });
 
   it.each([

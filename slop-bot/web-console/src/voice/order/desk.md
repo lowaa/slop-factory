@@ -37,8 +37,6 @@
 - lets go of the microphone; drops what is heard; stops what is said; calls (push_to_talk, first)
 - lets go of the microphone; drops what is heard; stops what is said; hangs up; calls (push_to_talk, first)
 - lets go of the microphone; drops what is heard; stops what is said; hangs up; calls (push_to_talk, first); sends to the agent (start)
-- lets go of the microphone; drops what is heard; stops what is said; opens the chat; hangs up; calls (push_to_talk, first); sends to the agent (join)
-- lets go of the microphone; drops what is heard; stops what is said; reports a turn; calls (push_to_talk, first)
 - lets go of the microphone; drops what is heard; stops what is said; reports a turn; hangs up; calls (push_to_talk, first)
 - lets go of the microphone; stops what is said; calls (push_to_talk, first)
 - lets go of the microphone; stops what is said; hangs up; calls (push_to_talk, first)
@@ -96,6 +94,7 @@
 - lets go of the microphone; drops what is heard; stops what is said; calls (push_to_talk, first); opens the chat
 - lets go of the microphone; drops what is heard; stops what is said; hangs up; closes the speaker; calls (push_to_talk, first); opens the chat
 - lets go of the microphone; drops what is heard; stops what is said; reports a turn; hangs up; closes the speaker; calls (push_to_talk, first); opens the chat
+- lets go of the microphone; stops what is said; hangs up; closes the speaker; calls (push_to_talk, first); opens the chat
 - reports a turn; stops what is said; calls (push_to_talk, first); opens the chat
 - stops what is said; calls (push_to_talk, first); opens the chat
 - stops what is said; calls (push_to_talk, first); opens the chat; reports a turn
@@ -161,7 +160,6 @@
 - sends to the agent (queue); sounds that it was heard
 - sends to the agent (start); sends to the agent (queue)
 - sends to the agent (start); sounds that it was heard
-- sends to the agent (start); sounds that it was heard; says (announcement)
 - sends to the agent (start); sounds that it was heard; sends to the agent (start)
 
 ## says yes on screen
@@ -199,7 +197,6 @@
 - says (announcement); sends to the agent (start)
 - sends to the agent (queue); sounds that it was heard
 - sends to the agent (queue); sounds that it was heard; sends to the agent (queue); sounds that it was heard; says (announcement)
-- sends to the agent (start); lets go of the microphone; drops what is heard
 - sends to the agent (start); opens the chat; sends to the agent (join)
 - sends to the agent (start); opens the chat; sends to the agent (join); calls (push_to_talk, recovery); unlocks the speaker
 - sends to the agent (start); opens the chat; sends to the agent (join); sends to the agent (start)
@@ -246,6 +243,7 @@
 - hangs up; lets go of the microphone; sounds that nobody listens; sends to the agent (start)
 - hangs up; lets go of the microphone; sounds that nobody listens; sends to the agent (start); goes to a chat; opens the chat
 - hangs up; makes a chat; lets go of the microphone; sounds that nobody listens; goes to a chat; opens the chat; sends to the agent (queue)
+- hangs up; opens the chat; lets go of the microphone; sounds that nobody listens; sends to the agent (start)
 - hangs up; opens the microphone; sounds that nobody listens; lets go of the microphone
 - hangs up; sounds that nobody listens
 
@@ -288,13 +286,11 @@
 - stops what is said; opens the microphone
 - stops what is said; reports a turn
 - stops what is said; reports a turn; stops what is said
-- stops what is said; says (announcement)
 
 ## the agent is done
 
 - opens the chat; sends to the agent (start); reports a turn
 - says (progress); says (reply)
-- says (progress); says (reply); drops what is heard
 - says (reply); drops what is heard
 - says (reply); renames a chat
 - says (reply); sends to the agent (queue)

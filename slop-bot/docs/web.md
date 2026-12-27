@@ -903,6 +903,11 @@ last used first, or by voice:
   release planning") waits a second for the rest, so that a pause doesn't cut it
   in two. "Switch to the" with nothing after it does nothing.
 - The page says which conversation it is in after every change.
+- One such command right after another takes its place. The page does the new one,
+  and then says of the other: "“Open the chat for ticket 47” wasn't done."
+- If you go to another conversation while the page still waits for the rest of a new
+  name, or for what you said after a switch, it does nothing with those words, and
+  says so there.
 - "The 27 December chat" finds one by when it was made, if none has that name.
 - To rename by touch, use the pencil beside the name, at the top or in the list.
   **Undo** beside "This chat is now called Mars" takes a new name back. "Change
