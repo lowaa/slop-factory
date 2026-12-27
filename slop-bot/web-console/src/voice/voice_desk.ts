@@ -777,8 +777,8 @@ export class VoiceDesk implements Desk {
       case "take_for_usual": return this.call?.usual.reset(effect.level);
       case "tell": return this.announce(effect.text, effect.aside);
       case "notice": return this.update({ notice: effect.text });
-      case "put_question": return void this.put(effect.id, effect.open);
-      case "read_again": return this.happens({ type: "WORDED", id: effect.id, words: effect.words, silent: false, again: true });
+      case "put_question": return void this.put(effect.id, effect.visit, effect.open);
+      case "read_again": return this.happens({ type: "WORDED", id: effect.id, visit: effect.visit, words: effect.words, silent: false, again: true });
       case "read_question": return this.read(effect.id, effect.words, effect.parts);
       case "cancel_turn": this.ending = this.endTurn(effect.turn, effect.waiting); return undefined;
       case "stop_speaking": return this.stopSpeaking();
@@ -858,13 +858,13 @@ export class VoiceDesk implements Desk {
   }
 
   // put finds the words for a new question, if it is to be read out.
-  private async put(id: string, open: Open) {
+  private async put(id: string, visit: number, open: Open) {
     const request = isCommand(open) ? undefined : this.requestAskedOf();
     if (!open.aloud) return;
     const text = await askAloud(open, this.parts.ticket);
     // Whoever is answering has read it.
     const answering = this.talk.state !== "off" && this.chart.context.pressedOver === id;
-    this.happens({ type: "WORDED", id, words: { text, source: "announcement", request }, silent: answering || this.state.snapshot().voice !== "open" });
+    this.happens({ type: "WORDED", id, visit, words: { text, source: "announcement", request }, silent: answering || this.state.snapshot().voice !== "open" });
   }
 
   // read says a question. A long one is said in parts, as Slop Voice would cut it

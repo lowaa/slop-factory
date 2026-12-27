@@ -284,9 +284,6 @@ stateDiagram-v2
 | none | ASKING | the same, on screen alone | on_screen |  |
 | none | ASKING | otherwise | on_screen |  |
 | none | ANSWER |  |  | notice |
-| none | WORDED | no longer asked |  |  |
-| none | WORDED | not to be read out |  |  |
-| none | WORDED | otherwise |  | read_question, tune |
 | on_screen | ASKING | a question, but no chat yet | on_screen |  |
 | on_screen | ASKING | no chat yet | none |  |
 | on_screen | ASKING | nothing | none |  |
@@ -390,7 +387,7 @@ stateDiagram-v2
 
 Ignored on purpose:
 
-- none: SELECT, NOT_SAID, HEARD_OUT, FADED, TALKED_OVER
+- none: SELECT, WORDED, NOT_SAID, HEARD_OUT, FADED, TALKED_OVER
 - on_screen: SELECT, NOT_SAID, HEARD_OUT, FADED, TALKED_OVER
 - wording: SELECT, NOT_SAID, HEARD_OUT, FADED, TALKED_OVER
 - being_read: FADED

@@ -219,7 +219,6 @@
 
 - unlocks the speaker; lets go of the microphone; drops what is heard
 - unlocks the speaker; opens the chat; sends to the agent (join)
-- unlocks the speaker; opens the chat; sends to the agent (join); sounds that it was heard
 - unlocks the speaker; opens the chat; sends to the agent (queue)
 - unlocks the speaker; opens the chat; sends to the agent (start)
 - unlocks the speaker; opens the chat; sends to the agent (start); lets go of the microphone; drops what is heard; opens the microphone

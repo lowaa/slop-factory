@@ -47,7 +47,7 @@ const isAskedAnew = (context: Context, event: Of<"ASKING">) => event.anew || ide
 const put = (before: Effect[]) => (context: Context, event: Of<"ASKING">): Did => {
   const open = asks(context, event)!;
   const id = identityOf(open)!;
-  return { keep: { question: event.question, put: id }, do: [...before, { do: "put_question", id, open }] };
+  return { keep: { question: event.question, put: id }, do: [...before, { do: "put_question", id, visit: context.attempt, open }] };
 };
 
 // before: what has to end first, by the state that is left. to: where the same
@@ -72,7 +72,7 @@ const leaves = (...before: Effect[]): Moves<"SELECT"> => [
   { to: "on_screen", act: () => ({ do: before }) },
 ];
 
-const isStale: When<"WORDED"> = { name: "no longer asked", holds: ({ put: last }, { id, again }, at) => !again && (id !== last || !isJoined(at)) };
+const isStale: When<"WORDED"> = { name: "no longer asked", holds: ({ put: last, attempt }, { id, visit, again }) => visit !== attempt || (!again && id !== last) };
 const worded = (...before: Effect[]): Moves<"WORDED"> => [
   { when: isStale },
   // There is nothing to mistake for an answer.
@@ -91,7 +91,7 @@ const talkedOver: Moves<"TALKED_OVER"> = [
       name: "still asked, hands-free",
       holds: (context, { id, reading }, at) => isHandsFree(at) && at.link === "connected" && context.reading?.nth === reading && openId(context) === id,
     },
-    act: ({ reading }) => ({ do: [{ do: "stop_speaking" }, { do: "read_again", id: reading!.id, words: reading!.words }] }),
+    act: ({ reading, attempt }) => ({ do: [{ do: "stop_speaking" }, { do: "read_again", id: reading!.id, visit: attempt, words: reading!.words }] }),
   },
   {},
 ];
@@ -139,12 +139,8 @@ export const question: DeskRegion<State, Kind> = {
   states: {
     none: {
       // Its chat is open again, but not its name said yet.
-      SELECT: ignored, ASKING: asking({ to: "on_screen" }), ...silent, TALKED_OVER: ignored,
+      SELECT: ignored, ASKING: asking({ to: "on_screen" }), WORDED: ignored, ...silent, TALKED_OVER: ignored,
       ANSWER: [{ act: () => settled }],
-      WORDED: [{ when: isStale }, {
-        when: { name: "not to be read out", holds: (_, event) => event.silent } }, {
-        act: (context, { id, words, again }) => readOut(context, id, words, again),
-      }],
     },
     // Nothing of it is being read, or will be until it is put again.
     on_screen: { SELECT: ignored, ASKING: asking(), WORDED: worded(), ...silent, TALKED_OVER: ignored, ANSWER: answer() },

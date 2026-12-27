@@ -1088,15 +1088,18 @@ describe("hands-free", () => {
     expect(b.announced).toEqual(["Now in Slop Voice planning."]);
   });
 
-  it("doesn't read it before the next chat's name either, when that is looked up too", async () => {
-    const { wait, finish } = hanging<undefined>();
+  it("doesn't read it before the next chat's name either, when that takes longer to look up", async () => {
+    const [question, name] = [hanging<undefined>(), hanging<undefined>()];
     await b.enter("8");
     await b.handsFree();
-    b.ticketsFound = wait();
+    b.ticketsFound = question.wait();
     await b.utters("Merge ticket 230", critical("230"));
-    b.desk.select("7");
+    b.ticketsFound = name.wait();
+    await goes("7");
+    question.finish(undefined);
     await b.settle();
-    finish(undefined);
+    expect(b.announced).toEqual([]);
+    name.finish(undefined);
     await b.settle();
     expect(b.announced).toEqual(["Now in Review component, for ticket 7, Fix the sweep."]);
   });
