@@ -49,10 +49,6 @@ export function useVoiceWatch(): ReadinessWatch | undefined {
 
 const never = () => () => {};
 
-export function useReadiness(watch: ReadinessWatch | undefined) {
-  return useSyncExternalStore(watch?.subscribe ?? never, () => watch?.snapshot());
-}
-
 export function useVoiceReady(watch: ReadinessWatch | undefined) {
-  return useReadiness(watch)?.status === "ready";
+  return useSyncExternalStore(watch?.subscribe ?? never, () => watch?.snapshot())?.status === "ready";
 }

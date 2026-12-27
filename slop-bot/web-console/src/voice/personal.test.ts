@@ -105,7 +105,7 @@ describe("a conversation's settings", () => {
     b.desk.enter(b.page);
     b.desk.select("7");
     await b.settle();
-    expect(b.desk.ready()).toBeUndefined();
+    expect(b.state.readiness).toBeUndefined();
     expect(b.transport.streams).toHaveLength(0);
     for (const answer of answers) answer(offered());
     await b.settle();
@@ -115,7 +115,7 @@ describe("a conversation's settings", () => {
   it("don't keep the voice closed when what is offered can't be asked", async () => {
     b.transport.choices = () => Promise.reject(new Error("unavailable"));
     await b.enter();
-    expect(b.desk.ready()).toEqual({ status: "ready", handsFree: true });
+    expect(b.state.readiness).toEqual({ status: "ready", handsFree: true });
   });
 
   it("begin as Slop Voice is configured", async () => {
@@ -192,7 +192,7 @@ describe("another service", () => {
     await b.settle();
     expect(b.transport.streams).toHaveLength(0);
     b.desk.personalise({ transcription: "cloud-ears" });
-    expect(b.desk.ready()).toEqual({ status: "ready", handsFree: true });
+    expect(b.state.readiness).toEqual({ status: "ready", handsFree: true });
     await b.connect();
     await b.hold();
     expect(b.state.talk).toBe("listening");

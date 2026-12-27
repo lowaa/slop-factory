@@ -3,7 +3,7 @@ import {
   type Doubt, type Listening, type Mode, type ReadinessWatch, type Sensitivity, type SessionEvents, type SpeechClass,
 } from "@slop-factory/voice";
 import { AnswerWindow } from "./answer_window";
-import { closed, type Desk, type DeskPage, type DeskParts, type DeskState, type Speaker, type Turn } from "./desk";
+import { canStartHandsFree, canTalk, closed, isAsking, openQuestion, type Desk, type DeskPage, type DeskParts, type DeskState, type Speaker, type Turn } from "./desk";
 import { isEcho, type Aloud } from "./echo";
 import { Held, strayIn, type HeldFor, type Stray } from "./held";
 import { HeldNews } from "./held_news";
@@ -165,7 +165,7 @@ function isNobodys(words: Utterance, why: HeldFor) {
 // by looking elsewhere, but the microphone and the sound don't. Nor does a
 // connection, but to wait for the transcript of what was said.
 export class VoiceDesk implements Desk {
-  readonly state = new Store(nothing);
+  readonly state: Store<DeskState>;
   readonly level = new Store(0);
   readonly readiness: ReadinessWatch;
   readonly chats: VoiceChat;
@@ -234,6 +234,7 @@ export class VoiceDesk implements Desk {
 
   constructor(parts: DeskParts) {
     this.parts = parts;
+    this.state = new Store({ ...nothing, microphone: parts.openMicrophone ? undefined : microphoneProblem() });
     this.readiness = parts.readiness;
     this.chats = parts.chat;
     this.personal = new Personal({
@@ -304,7 +305,10 @@ export class VoiceDesk implements Desk {
   enter(page: DeskPage) {
     this.page = page;
     if (this.entered) return;
-    const watched = this.readiness.subscribe(() => this.offerText());
+    const watched = this.readiness.subscribe(() => {
+      this.update({ readiness: this.personal.ready() });
+      this.offerText();
+    });
     const returned = onReturn(() => { if (this.state.snapshot().problem === "unreachable") void this.open(); });
     const turned = () => this.restHeld();
     document.addEventListener("visibilitychange", turned);
@@ -326,18 +330,14 @@ export class VoiceDesk implements Desk {
   }
 
   private canConnect() {
-    return this.ready()?.status === "ready" && !this.microphoneProblem();
-  }
-
-  ready() {
-    return this.personal.ready();
+    return this.personal.ready()?.status === "ready" && !this.state.snapshot().microphone;
   }
 
   // personalised passes on how the conversation is to be heard from now on.
   private personalised() {
     const { state } = this.personal;
     const { quiet } = this.state.snapshot().personal;
-    this.update({ personal: state });
+    this.update({ personal: state, readiness: this.personal.ready() });
     if (state.quiet && !quiet) this.quieten();
     if (this.call) this.tell(this.call);
     this.tune();
@@ -428,12 +428,9 @@ export class VoiceDesk implements Desk {
     void this.open();
   }
 
-  microphoneProblem() {
-    return this.parts.openMicrophone ? undefined : microphoneProblem();
-  }
-
   press() {
-    if (this.state.snapshot().hands || !this.canTalk()) return;
+    const state = this.state.snapshot();
+    if (state.hands || !canTalk(state)) return;
     this.stopSpeaking();
     this.update({ notice: undefined, announcement: undefined, recovered: false });
     const call = this.call ?? this.dial("recovery");
@@ -444,23 +441,16 @@ export class VoiceDesk implements Desk {
     this.talk.open(call.opened);
   }
 
-  private canTalk() {
-    const { chat, cutOff, command, question, doubtfulCancel, personal } = this.state.snapshot();
-    const open = command ?? question;
-    return !!chat && !cutOff && !deaf(personal.services) && (!open || open.aloud) && !doubtfulCancel && !this.microphoneProblem();
-  }
-
   private facing(): Said {
     const { chat } = this.state.snapshot();
     return { chat: { id: chat!.id, title: chat!.title }, turn: chat!.working ? chat!.turn : undefined };
   }
 
   startHandsFree() {
-    const { hands, talk, transcribing, voice, command, question } = this.state.snapshot();
-    const readiness = this.ready();
-    if (hands || command || question || talk !== "off" || transcribing || !this.canTalk() || readiness?.status !== "ready" || !readiness.handsFree) return;
+    const state = this.state.snapshot();
+    if (!canStartHandsFree(state)) return;
     this.hangUp();
-    const call = this.dial(voice === "lost" ? "recovery" : "first", "hands_free");
+    const call = this.dial(state.voice === "lost" ? "recovery" : "first", "hands_free");
     call.speaker.unlock().catch(() => { /* the reply is on screen */ });
     const screen = keepScreenOn();
     const hidden = () => { if (document.hidden) this.endHandsFree("hidden"); };
@@ -575,7 +565,7 @@ export class VoiceDesk implements Desk {
     if (!chat || deaf(personal.services) || this.away || muted) return "no";
     if (hearing) return "yes";
     if (doubtfulCancel) return "no";
-    const open = command ?? question;
+    const open = openQuestion({ command, question });
     if (!open || (!command && this.request?.asking)) return "yes";
     return open.aloud ? this.listensForAnswer(identity({ command, question }), speaking) : "no";
   }
@@ -767,8 +757,9 @@ export class VoiceDesk implements Desk {
   // lookForQuiet has it said that something wasn't sent once nothing else is
   // going on.
   private lookForQuiet() {
-    const { hands, speaking, transcribing, sending, seeking, command, question, doubtfulCancel, personal, voice, held } = this.state.snapshot();
-    const busy = speaking || transcribing || sending || seeking || command || question || doubtfulCancel;
+    const state = this.state.snapshot();
+    const { hands, speaking, transcribing, sending, seeking, personal, voice, held } = state;
+    const busy = speaking || transcribing || sending || seeking || isAsking(state);
     this.heldNews.look(!!hands && !hands.hearing && !busy && !personal.quiet && voice === "open" && !this.away, held);
   }
 
@@ -967,9 +958,9 @@ export class VoiceDesk implements Desk {
   // taken from under their fingers as voice comes and goes.
   private offerText() {
     const { voice, draft } = this.state.snapshot();
-    const readiness = this.ready();
+    const readiness = this.personal.ready();
     const unusable = voice === "lost" || (voice !== "open" && readiness && readiness.status !== "ready") || deaf(this.personal.state.services);
-    if (draft === undefined && (unusable || this.microphoneProblem())) this.update({ draft: "" });
+    if (draft === undefined && (unusable || this.state.snapshot().microphone)) this.update({ draft: "" });
   }
 
   // Not on a press: the button would move from under the finger, which is how
@@ -1049,7 +1040,7 @@ export class VoiceDesk implements Desk {
   // ask reads a new question aloud, once.
   private async ask() {
     const { command, question, chat } = this.state.snapshot();
-    const open = command ?? question;
+    const open = openQuestion({ command, question });
     const id = identity({ command, question });
     // Until the chat is open its name comes first.
     if (!chat || id === this.asked) return;
@@ -1574,7 +1565,7 @@ export class VoiceDesk implements Desk {
       this.repeats.answered();
       return;
     }
-    const open = (command ?? question)!;
+    const open = openQuestion({ command, question })!;
     // There is more than one way to say which chat, so whoever isn't looking has
     // to hear each time that theirs wasn't understood.
     const again = this.unclear !== id || isChoosing(open);
