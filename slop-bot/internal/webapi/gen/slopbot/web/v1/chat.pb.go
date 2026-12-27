@@ -443,8 +443,10 @@ type Chat struct {
 	CanSteer             bool    `protobuf:"varint,12,opt,name=can_steer,json=canSteer,proto3" json:"can_steer,omitempty"`
 	Queued               []int64 `protobuf:"varint,13,rep,packed,name=queued,proto3" json:"queued,omitempty"`
 	WorkspaceUnavailable bool    `protobuf:"varint,14,opt,name=workspace_unavailable,json=workspaceUnavailable,proto3" json:"workspace_unavailable,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// The title stands in for a name, until it is given one.
+	Unnamed       bool `protobuf:"varint,15,opt,name=unnamed,proto3" json:"unnamed,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Chat) Reset() {
@@ -575,12 +577,21 @@ func (x *Chat) GetWorkspaceUnavailable() bool {
 	return false
 }
 
+func (x *Chat) GetUnnamed() bool {
+	if x != nil {
+		return x.Unnamed
+	}
+	return false
+}
+
 type CreateChatRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
-	Scope         *ChatScope             `protobuf:"bytes,2,opt,name=scope,proto3" json:"scope,omitempty"`
-	Title         string                 `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
-	Settings      *ChatSettings          `protobuf:"bytes,4,opt,name=settings,proto3" json:"settings,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	RequestId string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	Scope     *ChatScope             `protobuf:"bytes,2,opt,name=scope,proto3" json:"scope,omitempty"`
+	Title     string                 `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
+	Settings  *ChatSettings          `protobuf:"bytes,4,opt,name=settings,proto3" json:"settings,omitempty"`
+	// The title only stands in for a name.
+	Unnamed       bool `protobuf:"varint,5,opt,name=unnamed,proto3" json:"unnamed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -643,6 +654,13 @@ func (x *CreateChatRequest) GetSettings() *ChatSettings {
 	return nil
 }
 
+func (x *CreateChatRequest) GetUnnamed() bool {
+	if x != nil {
+		return x.Unnamed
+	}
+	return false
+}
+
 type CreateChatResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Chat          *Chat                  `protobuf:"bytes,1,opt,name=chat,proto3" json:"chat,omitempty"`
@@ -688,12 +706,15 @@ func (x *CreateChatResponse) GetChat() *Chat {
 }
 
 type UpdateChatRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            int64                  `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
-	Title         *string                `protobuf:"bytes,2,opt,name=title,proto3,oneof" json:"title,omitempty"`
-	Pinned        *bool                  `protobuf:"varint,3,opt,name=pinned,proto3,oneof" json:"pinned,omitempty"`
-	Archived      *bool                  `protobuf:"varint,4,opt,name=archived,proto3,oneof" json:"archived,omitempty"`
-	Settings      *ChatSettings          `protobuf:"bytes,5,opt,name=settings,proto3" json:"settings,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Id       int64                  `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
+	Title    *string                `protobuf:"bytes,2,opt,name=title,proto3,oneof" json:"title,omitempty"`
+	Pinned   *bool                  `protobuf:"varint,3,opt,name=pinned,proto3,oneof" json:"pinned,omitempty"`
+	Archived *bool                  `protobuf:"varint,4,opt,name=archived,proto3,oneof" json:"archived,omitempty"`
+	Settings *ChatSettings          `protobuf:"bytes,5,opt,name=settings,proto3" json:"settings,omitempty"`
+	// Changes nothing if the chat has a name by now, which is a failed
+	// precondition. For a name that nobody chose.
+	IfUnnamed     bool `protobuf:"varint,6,opt,name=if_unnamed,json=ifUnnamed,proto3" json:"if_unnamed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -761,6 +782,13 @@ func (x *UpdateChatRequest) GetSettings() *ChatSettings {
 		return x.Settings
 	}
 	return nil
+}
+
+func (x *UpdateChatRequest) GetIfUnnamed() bool {
+	if x != nil {
+		return x.IfUnnamed
+	}
+	return false
 }
 
 type UpdateChatResponse struct {
@@ -1606,7 +1634,7 @@ const file_slopbot_web_v1_chat_proto_rawDesc = "" +
 	"\frepositories\x18\x03 \x03(\tR\frepositories\x12\x1a\n" +
 	"\bcapacity\x18\x04 \x01(\rR\bcapacity\x12\x1f\n" +
 	"\vqueue_limit\x18\x05 \x01(\rR\n" +
-	"queueLimit\"\xc2\x03\n" +
+	"queueLimit\"\xdc\x03\n" +
 	"\x04Chat\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12/\n" +
 	"\x05scope\x18\x02 \x01(\v2\x19.slopbot.web.v1.ChatScopeR\x05scope\x128\n" +
@@ -1623,21 +1651,25 @@ const file_slopbot_web_v1_chat_proto_rawDesc = "" +
 	"\aturn_id\x18\v \x01(\x03R\x06turnId\x12\x1b\n" +
 	"\tcan_steer\x18\f \x01(\bR\bcanSteer\x12\x16\n" +
 	"\x06queued\x18\r \x03(\x03R\x06queued\x123\n" +
-	"\x15workspace_unavailable\x18\x0e \x01(\bR\x14workspaceUnavailable\"\xb3\x01\n" +
+	"\x15workspace_unavailable\x18\x0e \x01(\bR\x14workspaceUnavailable\x12\x18\n" +
+	"\aunnamed\x18\x0f \x01(\bR\aunnamed\"\xcd\x01\n" +
 	"\x11CreateChatRequest\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12/\n" +
 	"\x05scope\x18\x02 \x01(\v2\x19.slopbot.web.v1.ChatScopeR\x05scope\x12\x14\n" +
 	"\x05title\x18\x03 \x01(\tR\x05title\x128\n" +
-	"\bsettings\x18\x04 \x01(\v2\x1c.slopbot.web.v1.ChatSettingsR\bsettings\">\n" +
+	"\bsettings\x18\x04 \x01(\v2\x1c.slopbot.web.v1.ChatSettingsR\bsettings\x12\x18\n" +
+	"\aunnamed\x18\x05 \x01(\bR\aunnamed\">\n" +
 	"\x12CreateChatResponse\x12(\n" +
-	"\x04chat\x18\x01 \x01(\v2\x14.slopbot.web.v1.ChatR\x04chat\"\xd8\x01\n" +
+	"\x04chat\x18\x01 \x01(\v2\x14.slopbot.web.v1.ChatR\x04chat\"\xf7\x01\n" +
 	"\x11UpdateChatRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x19\n" +
 	"\x05title\x18\x02 \x01(\tH\x00R\x05title\x88\x01\x01\x12\x1b\n" +
 	"\x06pinned\x18\x03 \x01(\bH\x01R\x06pinned\x88\x01\x01\x12\x1f\n" +
 	"\barchived\x18\x04 \x01(\bH\x02R\barchived\x88\x01\x01\x128\n" +
-	"\bsettings\x18\x05 \x01(\v2\x1c.slopbot.web.v1.ChatSettingsR\bsettingsB\b\n" +
+	"\bsettings\x18\x05 \x01(\v2\x1c.slopbot.web.v1.ChatSettingsR\bsettings\x12\x1d\n" +
+	"\n" +
+	"if_unnamed\x18\x06 \x01(\bR\tifUnnamedB\b\n" +
 	"\x06_titleB\t\n" +
 	"\a_pinnedB\v\n" +
 	"\t_archived\">\n" +

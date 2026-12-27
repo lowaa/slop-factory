@@ -191,9 +191,22 @@ export type SpokenDefaults = {
 
 export type Choices = { choices: Choice[]; defaults: SpokenDefaults };
 
+// How a conversation began, to be named after.
+export type Opening = {
+  asked: string;
+  // Names not to be mistaken for: at most 20, of 40 characters.
+  taken: string[];
+  // As in Speech.
+  consents: string[];
+};
+
 export interface VoiceTransport {
   open(options: { mode: Mode; reason: OpenReason; signal: AbortSignal }): VoiceStream;
   readiness(signal?: AbortSignal): Promise<Readiness>;
   // Throws a StreamError if there is no answer.
   choices(signal?: AbortSignal): Promise<Choices>;
+  // Names for a conversation, the most obvious first, in a model's own words.
+  // None if there is no model for it, or it failed. Throws a StreamError if
+  // there is no answer.
+  suggestNames(opening: Opening, signal?: AbortSignal): Promise<string[]>;
 }

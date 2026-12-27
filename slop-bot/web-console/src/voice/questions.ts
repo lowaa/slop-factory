@@ -34,6 +34,7 @@ async function aboutCommand({ ask, text }: CommandQuestion, lookup: Lookup) {
       return [describe(command) + "?", line].filter(Boolean).join(" ");
     }
     case "which":
+      if (ask.choices.length === 1) return `Switch to ${clip(ask.choices[0].title)}?`;
       // Three names have to fit.
       return `Which one? ${ask.choices.map(({ title }, i) => `${numbers[i]}, ${clip(title, 45)}.`).join(" ")}`;
     case "near": {
@@ -79,7 +80,7 @@ export function hint(open: Open): string {
     return number ? "Say “yes”, “no” or the right number." : "Say “yes” or “no”.";
   }
   const { ask } = open;
-  if (ask.kind === "which") return "Say its name, or “the first one”.";
+  if (ask.kind === "which" && ask.choices.length > 1) return "Say its name, or “the first one”.";
   if (ask.kind === "near") return ask.choices.length ? "Say its name, “the first one” or “no”." : "Say “no” to leave it.";
   return "Say “yes” or “no”.";
 }

@@ -7,7 +7,7 @@ import type { ChatQuery, ChatState, FollowEvent, NewChat, Prompt, Snapshot, Voic
 import { VoiceDesk } from "../voice/voice_desk";
 
 export const idle: ChatState = {
-  id: "7", title: "Review component", scope: { kind: "ticket", target: "7" }, archived: false, working: false,
+  id: "7", title: "Review component", unnamed: false, created: "2026-01-01T09:30:00Z", scope: { kind: "ticket", target: "7" }, archived: false, working: false,
   canSteer: false, queued: [], resumable: true, workspaceUnavailable: false,
   activity: "2026-01-01T12:00:00Z", settings: { harness: "example", model: "", effort: "", mode: "management" },
 };
@@ -54,18 +54,25 @@ class TestChat implements VoiceChat {
 
   create(wanted: NewChat) {
     this.created.push(wanted);
-    return this.creations.shift()?.() ?? Promise.resolve(this.add({ id: String(19 + this.created.length), title: wanted.title, scope: wanted.scope, resumable: false }));
+    return this.creations.shift()?.() ?? Promise.resolve(this.add({ id: String(19 + this.created.length), title: wanted.title, unnamed: !!wanted.unnamed, scope: wanted.scope, resumable: false }));
   }
 
-  readonly renamed: { chat: string; title: string }[] = [];
+  // What a chat began with, if that isn't what it has now.
+  beginnings: Record<string, VoiceMessage[]> = {};
+
+  beginning(chat: string) {
+    return Promise.resolve(this.beginnings[chat] ?? this.snapshots[chat].messages);
+  }
+
+  readonly renamed: { chat: string; title: string; ifUnnamed?: boolean }[] = [];
   // Each renaming's answer. The chat has the name otherwise.
   renamings: (() => Promise<ChatState>)[] = [];
 
-  rename(chat: string, title: string) {
-    this.renamed.push({ chat, title });
+  rename(chat: string, title: string, options?: { ifUnnamed: boolean }) {
+    this.renamed.push({ chat, title, ...options });
     const next = this.renamings.shift();
     if (next) return next();
-    const now = { ...this.snapshots[chat].chat, title };
+    const now = { ...this.snapshots[chat].chat, title, unnamed: false };
     this.snapshots[chat] = { ...this.snapshots[chat], chat: now };
     this.recent = this.recent.map(one => one.id === chat ? now : one);
     return Promise.resolve(now);

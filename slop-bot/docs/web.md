@@ -706,11 +706,14 @@ confining the model to a checkout.
   root or the scope's repository. A ticket can select one of its repositories
   and set `ticketWorktree` to use an existing registered checkout.
   The server resolves and validates paths at selection and launch.
+  `unnamed` says that the title only stands in for a name.
 - `UpdateChat` patches title, pin and archive independently. Settings,
   when supplied, replace the selection. Settings and archive changes
   require an idle session. Switching directory or harness clears native
   resume. Unarchive to resume. History stays readable even if the
-  workspace or harness disappears.
+  workspace or harness disappears. Any new title ends `unnamed`. With
+  `ifUnnamed`, a chat that has a name by then is left as it is, which is a
+  failed precondition.
 - `ListChats` accepts an optional exact scope (omit for all scopes), archive state, optional pinned filter
   and literal title or message search (up to 1024 bytes). Pass the opaque
   next page token with the same filters. Results are newest creation first.
@@ -866,8 +869,10 @@ last used first, or by voice:
 | Say | What happens |
 | --- | --- |
 | "Switch to the release planning chat", "Open the conversation about ticket 234" | Goes to it |
+| "Switch to another chat", "a different chat", "some other chat", "one of my other chats" | Asks which of the three used last, or offers the only other one. One that is really called "Another" is still found by its name |
 | "Go back to the last chat" | Goes to the one before |
 | "New chat", "New chat for ticket 234", "New chat called release planning" | Makes one with this one's harness, model, effort and mode, and goes to it |
+| "Switch to the new chat", "Open the new chat" | Goes to the newest one that has [no name yet](#what-a-new-conversation-is-called) |
 | "Call this chat Mars", "Rename this chat to Mars" | Renames it, and says the new name |
 | "Change the name back" | Gives it its old name again |
 | "Which chat is this?" | Says its name |
@@ -890,6 +895,7 @@ last used first, or by voice:
   release planning") waits a second for the rest, so that a pause doesn't cut it
   in two. "Switch to the" with nothing after it does nothing.
 - The page says which conversation it is in after every change.
+- "The 27 December chat" finds one by when it was made, if none has that name.
 - To rename by touch, use the pencil beside the name, at the top or in the list.
   **Undo** beside "This chat is now called Mars" takes a new name back. "Change
   the name back" does too, until you ask the agent something else: after that say
@@ -906,6 +912,27 @@ last used first, or by voice:
   list shows which are working, have something new or wait for your answer.
 - What you say goes to the conversation that was open when you began to say it.
   If you had left by the time it was written down, the page asks first.
+
+#### What a new conversation is called
+
+One that you give no name is called "New chat", until you ask something in it.
+Then the page names it after that, so that you can ask for it aloud: "Tell me
+about Mars" makes it Mars.
+
+- A name is one to three plain words, and not one that could be mistaken for
+  another conversation's, by ear either. A second one about Mars gets a word more,
+  such as Mars moons. If every name would be too close, it stays "New chat" until
+  the next thing you ask.
+- "Hello" or "Testing, testing" is nothing to name it by, so it waits.
+- It is named once, and never if you have named it yourself.
+- Slop Voice's summariser thinks of the name, so your words go where replies go to
+  be summed up, under the same agreement. It gives way to an answer that is to be
+  read aloud. Without a summariser, or if it fails or is too slow, the name is the
+  first telling words of what you asked.
+- Conversations from before that are called "Voice chat" and a time are named the
+  same way, one after another, when you next open the page. Those with nothing to go
+  by keep that name.
+- One for a ticket or a repository has its name from that.
 
 **Start hands-free** keeps the microphone on, so that you can just talk. It is
 there once Slop Voice has speech and turn detection.

@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { create, toBinary } from "@bufbuild/protobuf";
+import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { ConnectVoiceTransport } from "./connect_transport.ts";
 import { StreamError } from "./transport.ts";
 import {
-  ComponentState, GetChoicesResponseSchema, GetReadinessResponseSchema, ProgressFrequency, Sensitivity, SpeechPreset, SpeechTone,
+  ComponentState, GetChoicesResponseSchema, GetReadinessResponseSchema, ProgressFrequency, Sensitivity, SpeechPreset, SpeechTone, SuggestNamesRequestSchema, SuggestNamesResponseSchema,
 } from "./gen/slopvoice/v1/voice_pb.ts";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -33,6 +33,28 @@ describe("readiness", () => {
   it.each(cases)("tells %s", async (_, fetch, want) => {
     vi.stubGlobal("fetch", fetch);
     expect(await new ConnectVoiceTransport("https://voice.example").readiness()).toEqual(want);
+  });
+});
+
+describe("names for a conversation", () => {
+  const opening = { asked: "Tell me about Mars", taken: ["Venus"], consents: ["summary>api.example"] };
+
+  it("are asked for with what it must keep away from", async () => {
+    const bodies: Uint8Array[] = [];
+    vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
+      expect(url).toMatch(/\/SuggestNames$/);
+      bodies.push(init.body as Uint8Array);
+      return answer(toBinary(SuggestNamesResponseSchema, create(SuggestNamesResponseSchema, { names: ["Mars", "Mars facts"] })), 200, "application/proto")();
+    });
+    expect(await new ConnectVoiceTransport("https://voice.example").suggestNames(opening)).toEqual(["Mars", "Mars facts"]);
+    expect(fromBinary(SuggestNamesRequestSchema, bodies[0])).toMatchObject(opening);
+  });
+
+  it("are a failure when nobody answers, and an abort when nobody waits", async () => {
+    vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
+    const transport = new ConnectVoiceTransport("https://voice.example");
+    await expect(transport.suggestNames(opening)).rejects.toBeInstanceOf(StreamError);
+    await expect(transport.suggestNames(opening, AbortSignal.abort())).rejects.toMatchObject({ name: "AbortError" });
   });
 });
 

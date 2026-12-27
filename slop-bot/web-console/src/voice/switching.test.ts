@@ -57,6 +57,70 @@ describe("switching by voice", () => {
     expect(b.shown.at(-1)).toBe("10");
   });
 
+  describe("to another, without saying which", () => {
+    const wordings = ["Switch to another chat.", "Switch to a different chat.", "Go to some other chat", "Take me to one of my other chats.", "Switch to the other chat"];
+
+    it.each(wordings)("asks which of several: %s", async words => {
+      await b.enter();
+      await b.say(words);
+      expect(b.shown).toEqual([]);
+      expect(b.state.command?.ask).toMatchObject({ kind: "which", choices: [{ id: "8" }, { id: "9" }], more: false });
+      expect(b.announced).toEqual(["Which one? First, Slop Voice planning. Second, Slop Factory review."]);
+      await b.say("The second one.");
+      expect(b.shown).toEqual(["9"]);
+      expect(b.chat.sent).toEqual([]);
+    });
+
+    it.each(wordings)("offers the only other one: %s", async words => {
+      b.chat.recent = b.chat.recent.filter(({ id }) => id !== "9");
+      await b.enter();
+      await b.say(words);
+      expect(b.shown).toEqual([]);
+      expect(b.announced).toEqual(["Switch to Slop Voice planning?"]);
+      await b.say("Yes.");
+      expect(b.shown).toEqual(["8"]);
+      expect(b.chat.sent).toEqual([]);
+    });
+
+    it.each(wordings)("stays, and sends nothing, at a “cancel” while it asks: %s", async words => {
+      await b.enter();
+      await b.say(words);
+      await b.say("Cancel.");
+      expect(b.state.command).toBeUndefined();
+      expect(b.shown).toEqual([]);
+      expect(b.chat.sent).toEqual([]);
+    });
+
+    it.each([
+      ["Another", "Switch to another chat."], ["Other", "Switch to the other chat."], ["Different", "Switch to a different chat."],
+    ])("goes to one that is called %s", async (title, words) => {
+      b.chat.add({ id: "10", title });
+      b.chat.add({ id: "11", title: `${title} planets` });
+      await b.enter();
+      await b.say(words);
+      expect(b.shown).toEqual(["10"]);
+      await b.say(words); // from there, it is one of the rest
+      expect(b.state.command?.ask).toMatchObject({ kind: "which", choices: [{ id: "7" }, { id: "8" }, { id: "9" }], more: true });
+    });
+
+    it("asks about a name like that if it may have been misheard", async () => {
+      b.chat.add({ id: "10", title: "Another" });
+      await b.enter();
+      await b.say("Switch to another chat.", unclear("another"));
+      expect(b.shown).toEqual([]);
+      await b.say("Yes.");
+      expect(b.shown).toEqual(["10"]);
+    });
+
+    it("says so if there is none", async () => {
+      b.chat.recent = b.chat.recent.filter(({ id }) => id === "7");
+      await b.enter();
+      await b.say("Switch to another chat.");
+      expect(b.announced).toEqual(["There is no other conversation to go to."]);
+      expect(b.state.command).toBeUndefined();
+    });
+  });
+
   it("never guesses at a name that nothing has", async () => {
     await b.enter();
     await b.say("Open the slop voice accounts chat");
@@ -312,7 +376,7 @@ describe("a new conversation", () => {
     expect(b.state).toMatchObject({ chat: { id: "20" }, announcement: "New conversation: Release Planning." });
     b.desk.switchboard.create();
     await b.settle();
-    expect(b.chat.created[1].title).toMatch(/^Voice chat, .*\d/);
+    expect(b.chat.created[1].title).toBe("New chat");
     expect(b.shown).toEqual(["20", "21"]);
     await b.say("New chat in the slop factory repo");
     expect(b.chat.created[2]).toMatchObject({ title: "slop-factory", scope: { kind: "repository", target: "slop-factory" } });

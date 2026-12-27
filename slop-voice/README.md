@@ -224,6 +224,11 @@ The rules know English words and common key formats. They can miss a warning
 in unusual words, or a password that looks like an ordinary word, and a model
 can still word something badly: read the screen before you act on a summary.
 
+**Names for conversations** come from the summariser too (`SuggestNames`). It is
+given what was asked first, without credentials, and up to 20 names to keep away
+from. It answers with up to three, and Console decides whether one will do. It
+runs only with the same agreement as a summary, and nothing of it is kept or logged.
+
 A small local model is enough. The middle of a reply over 8,000 characters is
 left out for it, so a server with a context of 4096 tokens has room. What must
 always be said is still found in the whole reply.

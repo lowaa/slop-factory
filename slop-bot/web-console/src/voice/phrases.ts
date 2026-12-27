@@ -13,7 +13,10 @@ export type Target =
 // name will do.
 export type Command =
   | { do: "switch"; to: Target; loose?: "asks" | "exact" }
-  | { do: "create"; for?: Exclude<Target, { kind: "name" }>; title?: string }
+  // Any but the open one. A chat may be called name, as in "Another".
+  | { do: "other"; name?: string }
+  // unlessNew: the newest one without a name will do, if there is one.
+  | { do: "create"; for?: Exclude<Target, { kind: "name" }>; title?: string; unlessNew?: true }
   | { do: "back" }
   | { do: "rename"; title: string }
   // loose: it didn't say whose name, so it may be work for the agent instead.
@@ -162,9 +165,12 @@ const rules: Rule[] = [
   rule("(?:change|put) the name back", () => ({ do: "unname", loose: true })),
   rule(`(?:which|what) ${chat} (?:is this|am i in|are we in|is open|is it)`, () => ({ do: "which" })),
   rule(`(?:switch|change|show|list|open|show me)(?: ${the}| all | all the | )?(?:recent )?${chat}s?`, () => ({ do: "list" })),
+  rule(`(?:(?:open|show me) )?the new ${chat}`, () => ({ do: "create", unlessNew: true })),
   rule(`(?:${making} )?(?:an? |the )?(?:brand )?new ${chat}(?: (?:for|about|on|in) (?!.* called )(.+))?`, about => creation(about)),
   rule(`(?:${making} )?(?:an? |the )?(?:brand )?new ${chat}(?: (?:for|about|on|in) (.+))? (?:called|named|titled) (.+)`, creation),
   rule(`(?:start|create|make|begin) (?:an? )?${chat} (?:for|about|on|in) (.+)`, about => creation(about)),
+  rule(`${go} ${the}(another|(?:some |any )?(?:other|different))${gap}${chat}s?`, name => ({ do: "other", name })),
+  rule(`${go} (?:one|any|some) of ${the}(?:other )?${chat}s`, () => ({ do: "other" })),
   rule(`${go} ${the}${chat} (?:for|about|called|named|titled|on|with) (.+)`, switching),
   // Which of them is said too soon: their order isn't known until it is asked.
   rule(`${go} ${the}(.+)${gap}${chat} (?:the )?${place} one`, switching),
@@ -291,7 +297,20 @@ export function soundsCalled(name: string, one: Named) {
   return isCalled(name, one) || (!!heard(name) && heard(one.title) === heard(name));
 }
 
+// isMistakable reports whether one name may be heard as the other, so that the
+// page would have to ask, or go to the wrong chat.
+export function isMistakable(name: string, one: Named) {
+  const [said, title] = [spoken(name), spoken(one.title)];
+  return soundsCalled(name, one) || alike(said.join(""), title.join("")) || (said.length === title.length && said.every((word, at) => alike(word, title[at])));
+}
+
 export const isLetter = (name: string) => /^\p{L}$/u.test(name);
+
+// isSaidIn reports whether every word of a name is in some text.
+export function isSaidIn(name: string, text: string) {
+  const [wanted, has] = [words(name), lettered(text)];
+  return wanted.length > 0 && wanted.every(word => has.includes(word));
+}
 
 export interface Found<T> {
   // These go by the name, and one is the answer. Otherwise some may have been

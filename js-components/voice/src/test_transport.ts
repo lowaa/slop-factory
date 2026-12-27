@@ -5,6 +5,7 @@ import {
   type ClientMessage,
   type Mode,
   type OpenReason,
+  type Opening,
   type Readiness,
   type ServerMessage,
   StreamError,
@@ -74,6 +75,10 @@ export class TestTransport implements VoiceTransport {
 
   choices(): Promise<Choices> {
     return Promise.resolve({ choices: [], defaults: { options: {} } });
+  }
+
+  suggestNames(_opening: Opening, _signal?: AbortSignal): Promise<string[]> {
+    return Promise.resolve([]);
   }
 
   readiness(): Promise<Readiness> {

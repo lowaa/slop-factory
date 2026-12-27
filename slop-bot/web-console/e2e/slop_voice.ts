@@ -20,6 +20,9 @@ interface Setup {
   cloud?: CloudVoice;
   origins?: string[];
   limits?: string[];
+  // What its summariser says, in turn, before it fails. Without it, there is
+  // none.
+  answers?: string[];
   // The profile that speaks, and more of them, as YAML.
   speaks?: string;
   speakers?: string;
@@ -55,7 +58,7 @@ export class SlopVoice {
   // Without voices it is up, and not ready.
   async start(heard: string[] = [], setup: Setup = {}) {
     this.configure(setup);
-    const child = spawn(this.#binary, ["--config", this.#config, ...setup.limits ?? [], ...heard.flatMap(line => ["--heard", line])], {
+    const child = spawn(this.#binary, ["--config", this.#config, ...setup.limits ?? [], ...heard.flatMap(line => ["--heard", line]), ...(setup.answers ?? []).flatMap(line => ["--answers", line])], {
       env: this.#env, cwd: this.#home, stdio: ["ignore", "ignore", "pipe"],
     });
     this.#child = child;
@@ -75,8 +78,8 @@ export class SlopVoice {
   }
 
   // configure writes the file, which a running one takes up on a reload.
-  configure({ detectors = false, voices = true, cloud, origins = this.#origins, speaks = "scripted", speakers = "", settings = [] }: Setup = {}) {
-    const selected = ["transcription", ...(voices ? ["synthesis"] : []), ...(detectors ? ["speech_detection", "turn_detection"] : [])];
+  configure({ detectors = false, voices = true, cloud, origins = this.#origins, speaks = "scripted", speakers = "", settings = [], answers }: Setup = {}) {
+    const selected = ["transcription", ...(voices ? ["synthesis"] : []), ...(detectors ? ["speech_detection", "turn_detection"] : []), ...(answers ? ["summary"] : [])];
     writeFileSync(this.#config, [
       `listen: ${this.#host}:${this.#port}`,
       "metrics: {listen: 127.0.0.1:0}", // a real service has the usual one
@@ -87,6 +90,7 @@ export class SlopVoice {
       ...(cloud ? ["local_only: false", ...(speaks === "scripted" ? ["offered: {synthesis: [cloud]}"] : [])] : []),
       `speech_detection: ${engine}}}`,
       `turn_detection: ${engine}}}`,
+      `summary: ${engine}}}`,
       ...settings,
     ].join("\n"));
   }

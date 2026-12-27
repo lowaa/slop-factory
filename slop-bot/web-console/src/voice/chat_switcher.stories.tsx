@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect } from "storybook/test";
-import type { VoiceBench } from "../test/voice";
+import { said, type VoiceBench } from "../test/voice";
 import { VoiceExample, type VoiceExampleProps } from "../test/voice_example";
 import { others, parameters, phone } from "../test/voice_setup";
 import { VoiceChatError } from "./voice_chat";
@@ -50,7 +50,28 @@ export const UnconfirmedNew: StoryObj = {
     await userEvent.click(await canvas.findByRole("button", { name: "New conversation" }));
     await expect(await canvas.findByRole("heading", { name: "Couldn’t confirm that was made" })).toBeVisible();
     await userEvent.click(canvas.getByRole("button", { name: "Try again" }));
-    await expect(await canvas.findByText(/^New conversation: Voice chat/)).toBeVisible();
+    await expect(await canvas.findByText("New conversation: New chat.")).toBeVisible();
     await expect(bench.chat.created[1]).toEqual(bench.chat.created[0]);
   },
 };
+
+// Some of the conversations have only the time they were made for a name.
+const timed: VoiceExampleProps["set"] = b => {
+  const add = (id: string, day: number, text: string) => {
+    const made = new Date(2026, 11, day, 12, 5).toISOString();
+    b.chat.add({ id, title: `Voice chat, ${day} December at 12:05 pm`, unnamed: true, created: made, activity: made });
+    b.chat.snapshots[id].messages = [said("1", text)];
+  };
+  add("8", 27, "Tell me about Mars");
+  add("9", 26, "Can you help me plan a birthday party for my daughter?");
+  add("10", 25, "How do I get my sourdough to rise?");
+  add("11", 24, "Hello, can you hear me?");
+};
+const named: StoryObj["play"] = async ({ canvas }) => {
+  for (const name of [/^Mars/, /^Birthday party/, /^Sourdough/, /^Voice chat, 24 December/]) await expect(await canvas.findByRole("link", { name })).toBeVisible(); // oxlint-disable-line no-await-in-loop -- in the order shown
+  await expect(canvas.getByRole("link", { name: /^Mars/ })).toHaveTextContent(/2026/);
+};
+export const NamedAfterwards: StoryObj = { render: () => <Page path="/?view=voice&chat=7&panel=history" set={timed} />, play: named };
+export const MobileNamedAfterwards: StoryObj = { ...NamedAfterwards, globals: phone };
+export const DarkNamedAfterwards: StoryObj = { ...NamedAfterwards, render: () => <Page dark path="/?view=voice&chat=7&panel=history" set={timed} /> };
+export const MobileDarkNamedAfterwards: StoryObj = { ...DarkNamedAfterwards, globals: phone };

@@ -8,7 +8,7 @@ import { describe, scopeName, targetName } from "./wording";
 function heading(ask: Ask) {
   switch (ask.kind) {
     case "confirm": return "Is this right?";
-    case "which": return "Which conversation?";
+    case "which": return ask.choices.length === 1 ? "Switch to this one?" : "Which conversation?";
     case "near": return `No conversation is called “${ask.name}”`;
     case "none": return "Start a new conversation?";
     case "held": return "Send this?";
@@ -19,7 +19,9 @@ function heading(ask: Ask) {
 function explanation({ ask, text }: CommandQuestion) {
   switch (ask.kind) {
     case "confirm": return describe(ask.command) + ".";
-    case "which": return ask.more ? `These were used last of those that match “${ask.name}”. The list has the rest.` : `These match “${ask.name}”.`;
+    case "which":
+      if (!ask.name) return ask.more ? "These were used last. The list has the rest." : undefined;
+      return ask.more ? `These were used last of those that match “${ask.name}”. The list has the rest.` : `These match “${ask.name}”.`;
     case "near": return ask.choices.length ? "Did you mean one of these?" : undefined;
     case "held": return `“${text}”`;
     case "none": return `There is none for ${targetName(ask.target)} yet.`;

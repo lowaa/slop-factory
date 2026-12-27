@@ -199,13 +199,14 @@ func (a *app) run(ctx context.Context, cfg *config.Config, logger *slog.Logger, 
 		Logger: logger, Clock: clock.Real{}, Reread: a.load,
 		Applied: func(c *config.Config) { applied.Store(c); level.Set(c.Level()) },
 	})
+	speaker := summary.New(&provider.Caller{Logger: logger, Clock: clock.Real{}})
 	prepare := a.prepare
 	if prepare == nil {
-		prepare = summary.New(&provider.Caller{Logger: logger, Clock: clock.Real{}})
+		prepare = speaker
 	}
 	measured := metrics.New(&metrics.Options{Readiness: svc.Readiness, Cards: a.cards})
 	voice, err := voiceapi.New(&voiceapi.Options{
-		Voice: svc, Prepare: prepare, Origins: cfg.AllowedOrigins, Secret: keys.voice, Logger: logger.Handler(), Limits: a.limits, Metrics: measured,
+		Voice: svc, Prepare: prepare, Names: speaker, Origins: cfg.AllowedOrigins, Secret: keys.voice, Logger: logger.Handler(), Limits: a.limits, Metrics: measured,
 	})
 	if err != nil {
 		return err

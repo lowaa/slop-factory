@@ -7,6 +7,7 @@ package voicetest
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"math"
 	"strings"
@@ -44,21 +45,45 @@ const (
 	loud = 500
 )
 
-// Registry has the engine alone. The first utterances are heard as script, in
-// turn and without a doubt about any word.
-func Registry(script ...string) provider.Registry {
-	lines := make(chan string, len(script))
-	for _, line := range script {
-		lines <- line
-	}
-	e := engine{script: lines}
+// Script is what the engine hears and answers, a line each time.
+type Script struct {
+	// Heard are the first utterances, without a doubt about any word.
+	Heard []string
+	// Answers are what it says as a summariser, which fails after them.
+	Answers []string
+}
+
+// Registry has the engine alone, which hears heard first.
+func Registry(heard ...string) provider.Registry { return Scripted(&Script{Heard: heard}) }
+
+// Scripted has the engine alone, with all that s has for it.
+func Scripted(s *Script) provider.Registry {
+	e := engine{script: queue(s.Heard), answers: queue(s.Answers)}
 	return provider.Registry{Adapter: {
-		Info: config.AdapterInfo{Kinds: []config.Kind{config.Transcription, config.Synthesis, config.SpeechDetection, config.TurnDetection}, Local: true},
+		Info: config.AdapterInfo{Kinds: config.Kinds(), Local: true},
 		New:  func(context.Context, *config.Profile) (provider.Provider, error) { return e, nil },
 	}}
 }
 
-type engine struct{ script chan string }
+func queue(lines []string) chan string {
+	all := make(chan string, len(lines))
+	for _, line := range lines {
+		all <- line
+	}
+	return all
+}
+
+type engine struct{ script, answers chan string }
+
+// Summarise implements provider.Summariser.
+func (e engine) Summarise(context.Context, *provider.Prompt) (content.Text, error) {
+	select {
+	case line := <-e.answers:
+		return content.NewText(line), nil
+	default:
+		return content.Text{}, errors.New("the script has no more answers")
+	}
+}
 
 func (engine) Ready(context.Context) error { return nil }
 func (engine) Close() error                { return nil }

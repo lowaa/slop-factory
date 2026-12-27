@@ -80,7 +80,7 @@ func (s *Service) view(row *conversation.Conversation) *pb.Chat {
 	a := row.Settings
 	v := &pb.ChatSettings{Harness: a.Harness, Model: reads.Display(a.Model), Effort: reads.Display(a.Effort), Mode: a.Mode}
 	out := &pb.Chat{Id: row.ID, Scope: &pb.ChatScope{Kind: row.Scope, Target: row.Target}, Settings: v,
-		Title: reads.Display(row.Title), Pinned: row.Pinned, Archived: row.Archived, Live: row.Live,
+		Title: reads.Display(row.Title), Unnamed: row.Unnamed, Pinned: row.Pinned, Archived: row.Archived, Live: row.Live,
 		NativeResume: row.NativeID != "", CreatedAt: stamp(row.CreatedAt), Activity: stamp(row.Activity)}
 	status := s.Runtime.Status(row.ID)
 	if row.Live {

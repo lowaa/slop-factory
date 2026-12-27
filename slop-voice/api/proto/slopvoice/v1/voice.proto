@@ -19,6 +19,10 @@ service VoiceService {
   // sends data. It never has a credential, nor more of an endpoint's address
   // than its host.
   rpc GetChoices(GetChoicesRequest) returns (GetChoicesResponse);
+  // SuggestNames has the selected summariser think of names for a conversation,
+  // to ask for it by aloud. They are a model's words: the page decides which
+  // will do, and has a way of its own when there are none.
+  rpc SuggestNames(SuggestNamesRequest) returns (SuggestNamesResponse);
 }
 
 // ConverseRequest is one message from the browser. Start comes first, once.
@@ -536,4 +540,22 @@ enum ProgressFrequency {
   PROGRESS_FREQUENCY_IMPORTANT = 1;
   PROGRESS_FREQUENCY_SOME = 2;
   PROGRESS_FREQUENCY_ALL = 3;
+}
+
+message SuggestNamesRequest {
+  // What was asked first, as it was said. Only its beginning is used.
+  string asked = 1;
+  // Names of other conversations that these mustn't be mistaken for: at most
+  // 20, of 40 characters.
+  repeated string taken = 2;
+  // As for Speak.
+  repeated string consents = 3;
+}
+
+message SuggestNamesResponse {
+  // The most obvious first, and at most 3. None if fallback is set.
+  repeated string names = 1;
+  // Why there are none, as in Component, or consent_needed. Blank when all is
+  // well.
+  string fallback = 2;
 }
