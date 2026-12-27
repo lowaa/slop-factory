@@ -82,7 +82,7 @@ type Listens = "yes" | "paused" | "no";
 
 const nothing: Omit<DeskState, keyof Shown> = { messages: [], held: [], unsent: [],
   unspoken: [], unsure: false, talk: "off", personal: impersonal, told: [],
-  transcribing: false, sending: false, cancelling: false, named: 0, speaking: false, reading: false };
+  transcribing: false, sending: false, named: 0, speaking: false, reading: false };
 
 const untold = JSON.stringify({ profile: "", names: [], consents: [] } satisfies Listening);
 
@@ -203,6 +203,8 @@ export class VoiceDesk implements Desk {
   private readonly reopen = new Backoff();
   // What was typed to each chat and not sent. Only ever in memory.
   private readonly drafts = new Map<string, string>();
+  // Over once it is known what became of the last turn that was to be cancelled.
+  private ending?: Promise<void>;
   // When the turn that is running last changed, by performance.now().
   private turnChanged = -Infinity;
   // What came to be read aloud while the user was talking.
@@ -386,7 +388,7 @@ export class VoiceDesk implements Desk {
   private turnTo(id: string | undefined) {
     this.stopWaiting();
     this.reopen.reset();
-    const { chat, draft, notice: _notice, announcement: _announcement, doubtfulCancel: _cancel, ...rest } = this.state.snapshot();
+    const { chat, draft, notice: _notice, announcement: _announcement, ...rest } = this.state.snapshot();
     if (chat) this.left.set(chat.id, chat.activity);
     if (chat && id) this.before = { id: chat.id, title: chat.title };
     this.created = undefined;
@@ -874,27 +876,30 @@ export class VoiceDesk implements Desk {
     this.tune();
   }
 
-  async cancelTurn({ chat, turn }: Turn) {
-    const { chat: shown, cancelling } = this.state.snapshot();
-    if (cancelling) return;
-    const waiting = shown?.id === chat.id ? shown.queued.length : 0;
-    this.update({ cancelling: true, doubtfulCancel: undefined, notice: undefined });
-    let notice = "That turn had already ended. Nothing was cancelled.";
+  async cancelTurn(turn: Turn) {
+    const { ending } = this;
+    this.happens({ type: "CANCEL", turn, waiting: this.waitingIn(turn.chat) });
+    if (this.ending !== ending) await this.ending;
+  }
+
+  // waitingIn is how many prompts wait behind a chat's turn, as far as is shown.
+  private waitingIn({ id }: ChatName) {
+    const { chat } = this.state.snapshot();
+    return chat?.id === id ? chat.queued.length : 0;
+  }
+
+  private async endTurn({ chat, turn }: Turn, waiting: number) {
+    let outcome: "cancelled" | "over" | "unknown";
     try {
-      if (await this.chats.cancel(chat.id, turn) === "cancelled") {
-        notice = "The turn was cancelled." + (waiting ? ` What was waiting behind it (${waiting}) was dropped too.` : "");
-      }
+      outcome = await this.chats.cancel(chat.id, turn) === "cancelled" ? "cancelled" : "over";
     } catch {
-      notice = "Couldn’t confirm that the turn was cancelled. Check whether the agent is still working, then try again.";
+      outcome = "unknown";
     }
-    if (this.visit?.id !== chat.id) notice = `In “${chat.title}”: ${notice}`;
-    this.update({ cancelling: false, notice });
-    this.tune();
+    this.happens({ type: "CANCEL_OVER", chat, outcome, waiting });
   }
 
   keepTurn() {
-    this.update({ doubtfulCancel: undefined, notice: "Nothing was cancelled." });
-    this.tune();
+    this.happens({ type: "KEEP_TURN" });
   }
 
   release() {
@@ -1047,6 +1052,7 @@ export class VoiceDesk implements Desk {
       case "put_question": return void this.put(effect.id, effect.open);
       case "read_again": return this.happens({ type: "WORDED", id: effect.id, words: effect.words, silent: false, again: true });
       case "read_question": return this.read(effect.id, effect.words, effect.parts);
+      case "cancel_turn": this.ending = this.endTurn(effect.turn, effect.waiting); return undefined;
       case "stop_speaking": return this.stopSpeaking();
       case "tune": return this.tune();
       case "discard_words": return this.outbox.discard(effect.key);
@@ -1567,15 +1573,8 @@ export class VoiceDesk implements Desk {
   }
 
   private cancelSpoken({ chat, turn, recent }: Said, doubtful: boolean) {
-    this.stopSpeaking();
-    if (!turn) {
-      this.update({ notice: "The agent wasn’t working on anything, so nothing was cancelled." });
-    } else if (doubtful || recent) {
-      this.update({ doubtfulCancel: { chat, turn, why: doubtful ? "misheard" : "just_began" } });
-      this.tune();
-    } else {
-      void this.cancelTurn({ chat, turn });
-    }
+    const why = doubtful ? "misheard" : recent ? "just_began" : undefined;
+    this.happens({ type: "CANCEL_SAID", turn: turn ? { chat, turn } : undefined, why, waiting: this.waitingIn(chat) });
   }
 
   private unheard(call: Call, { utterance, reason }: { utterance: number; reason: string }) {

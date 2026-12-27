@@ -24,6 +24,8 @@ interface World {
   // many parts are left. Of others there is always "another".
   wording?: string;
   aloud?: { id: string; left: number };
+  // The daemon was asked to end a turn, and hasn't answered.
+  ending?: boolean;
 }
 
 type Regions = typeof deskChart.regions;
@@ -32,6 +34,7 @@ type Kind = Event["type"];
 
 const opened: Opened = { chat: undefined as never, messages: [], cursor: "" };
 const chat = { id: "7", title: "Garden" };
+const running = { chat, turn: "10" };
 const said = { chat, text: "Open ticket 47", doubts: [] };
 const doubts = [{ words: "47", reason: "critical" as const }];
 const toTicket = { do: "switch", to: { kind: "ticket", id: "47" } } as const;
@@ -89,23 +92,31 @@ const variants: { [T in Kind]: (context: Context, world: World) => Extract<Event
   FADED: () => [{ type: "FADED" }],
   TALKED_OVER: ({ reading }) => reading ? [reading.id, "another"].map(id => ({ type: "TALKED_OVER", id, reading: reading.nth })) : [],
   ANSWER: context => [openId(context), "another"].flatMap(id => id === undefined ? [] : answers.map(([text, unclear]) => ({ type: "ANSWER" as const, id, text, unclear }))),
+  CANCEL_SAID: () => [{ type: "CANCEL_SAID", waiting: 0 }, { type: "CANCEL_SAID", turn: running, waiting: 0 }, { type: "CANCEL_SAID", turn: running, why: "misheard", waiting: 0 }],
+  CANCEL: () => [{ type: "CANCEL", turn: running, waiting: 2 }],
+  KEEP_TURN: () => [{ type: "KEEP_TURN" }],
+  CANCEL_OVER: (_, { ending }) => ending ? (["cancelled", "over", "unknown"] as const).map(outcome => ({ type: "CANCEL_OVER", chat, outcome, waiting: 2 })) : [],
 };
 
 const kinds = Object.keys(variants) as Kind[];
 const due: Partial<Record<Kind, Timer>> = { CUT_OFF_DUE: "cut_off", REOPEN_DUE: "reopening", FADED: "dying_away" };
+
+// heardOut is what is left to be said once one part of it was.
+function heardOut(aloud: World["aloud"], id: string): World["aloud"] {
+  if (aloud?.id !== id) return aloud;
+  return aloud.left > 1 ? { ...aloud, left: aloud.left - 1 } : undefined;
+}
 
 function begin(before: World, event: Event): World {
   const world = { ...before, timers: before.timers.filter(timer => timer !== due[event.type]) };
   if ("attempt" in event && event.attempt === world.asked) world.asked = undefined;
   if (event.type === "ASKING") world.question = event.question;
   if (event.type === "WORDED") world.wording = world.wording === event.id ? undefined : world.wording;
+  if (event.type === "CANCEL_OVER") world.ending = false;
   // The page fell silent before: there is no call, or the user is answering.
   if (event.type === "WORDED" && event.silent) world.aloud = undefined;
   if (event.type === "NOT_SAID") world.aloud = world.aloud?.id === event.id ? undefined : world.aloud;
-  if (event.type === "HEARD_OUT" && world.aloud?.id === event.id) {
-    const left = world.aloud.left - 1;
-    world.aloud = left ? { ...world.aloud, left } : undefined;
-  }
+  if (event.type === "HEARD_OUT") world.aloud = heardOut(world.aloud, event.id);
   return world;
 }
 
@@ -122,6 +133,9 @@ function carryOut(world: World, effect: Effect): World {
       const others = world.timers.filter(timer => timer !== effect.timer);
       return { ...world, timers: effect.do === "start_timer" ? [...others, effect.timer] : others };
     }
+    case "cancel_turn":
+      if (world.ending) throw new Error("a second turn is cancelled beside the first");
+      return { ...world, ending: true };
     case "stop_following": return { ...world, following: false };
     case "show_chat": return { ...world, following: true };
     case "open_chat": return { ...world, asked: effect.attempt };
@@ -178,7 +192,7 @@ const exploreAll = (types: Kind[], but: (event: Event) => boolean = () => false)
       at, visit: visit && (types.includes("ASKING") || visit), following, recovered, rest, due: asked === attempt, late: asked !== undefined && asked !== attempt,
       command: command && [command.ask.kind, command.aloud], question,
       put: known(context, put), unclear: known(context, unclear), wording: wording !== undefined && wording === put, aloud: aloud?.id === reading?.id,
-      reading: [known(context, reading?.id), at.question === "being_read" && reading?.left],
+      doubtful: !!context.doubtfulCancel, reading: [known(context, reading?.id), at.question === "being_read" && reading?.left],
     };
   },
 });
@@ -186,14 +200,17 @@ const exploreAll = (types: Kind[], but: (event: Event) => boolean = () => false)
 // What goes on side by side multiplies, so each part has all of its own events
 // happen, and of the others' those that it depends on. A question depends on the
 // chat by whether one is open, and on a command by whether that is asked about
-// aloud, and is a choice. A command depends on no question.
+// aloud, and is a choice. A command depends on no question, and ending a turn on
+// nothing but the chat.
 const ofCommands: Kind[] = ["RUN", "MAKE_CHAT", "GO_TO", "FOUND", "YES", "NO", "AS_MESSAGE", "PICK", "HELD_GONE"];
 const ofQuestions: Kind[] = ["ASKING", "WORDED", "NOT_SAID", "HEARD_OUT", "FADED", "TALKED_OVER"];
+const ofTurns: Kind[] = ["CANCEL_SAID", "CANCEL", "KEEP_TURN", "CANCEL_OVER"];
 const ofBoth: Kind[] = ["ASK", "HUSH", "ANSWER"];
-const reach = exploreAll(kinds.filter(kind => ![...ofCommands, ...ofQuestions, ...ofBoth].includes(kind)));
+const reach = exploreAll(kinds.filter(kind => ![...ofCommands, ...ofQuestions, ...ofTurns, ...ofBoth].includes(kind)));
 const commands = exploreAll([...ofCommands, ...ofBoth, "SELECT", "CHAT_OPENED"]);
 const asking = exploreAll([...ofQuestions, ...ofBoth, "NO", "SELECT", "LEAVE", "CHAT_OPENED"], event => event.type === "ASK" && event.ask.kind !== "which");
-const all = [reach, commands, asking];
+const turns = exploreAll([...ofTurns, "SELECT", "LEAVE", "CHAT_OPENED"]);
+const all = [reach, commands, asking, turns];
 
 const isJoined = ({ at }: DeskSnapshot) => ["joining", "live", "shaky", "cut_off", "gone"].includes(at.chat);
 const story = (place: Stepped["from"]) => pathTo(place).map(event => JSON.stringify(event));
@@ -205,8 +222,8 @@ function always(rule: (snapshot: DeskSnapshot, world: World) => boolean, { place
 }
 
 // whenever one of the effects is to be carried out, that holds of what led to it.
-function whenever(which: (effect: Effect) => boolean, rule: (step: Stepped) => boolean) {
-  const those = [...commands.steps, ...asking.steps].filter(({ effects }) => effects.some(which));
+function whenever(which: (effect: Effect) => boolean, rule: (step: Stepped) => boolean, steps = [...commands.steps, ...asking.steps]) {
+  const those = steps.filter(({ effects }) => effects.some(which));
   expect(those.length).toBeGreaterThan(0);
   const broken = those.find(step => !rule(step));
   expect(broken && [...story(broken.from), JSON.stringify(broken.event)]).toBeUndefined();
@@ -290,6 +307,29 @@ describe("in every state that can be reached", () => {
 
   it("lets only the first reading of a question be stopped", () => {
     whenever(effect => effect.do === "read_again", ({ after }) => !after.context.reading!.stoppable);
+  });
+
+  it("asks about ending a turn as long as that is in doubt, and waits for no more than one", () => {
+    always(({ at, context }) => at.turn.startsWith("doubtful") === !!context.doubtfulCancel, turns);
+    always(({ at }, { ending }) => (at.turn === "cancelling" || at.turn === "doubtful_meanwhile") === !!ending, turns);
+  });
+
+  it("ends a turn only at a tap, or at words that leave no doubt", () => {
+    whenever(effect => effect.do === "cancel_turn", ({ event }) => event.type === "CANCEL" || (event.type === "CANCEL_SAID" && !event.why), turns.steps);
+  });
+
+  it("falls silent before anything else at a spoken cancel", () => {
+    const those = turns.steps.filter(({ event }) => event.type === "CANCEL_SAID");
+    expect(those.length).toBeGreaterThan(0);
+    for (const { effects } of those) expect(effects[0]).toEqual({ do: "stop_speaking" });
+  });
+
+  it("asks nothing about a turn once the user has gone elsewhere", () => {
+    whenever(effect => effect.do === "turn_to", ({ after }) => !after.context.doubtfulCancel, turns.steps);
+  });
+
+  it("has a way on to where no turn is asked about", () => {
+    expect(stuck(turns.places, turns.steps, ({ snapshot: { at } }) => at.turn === "untouched" && at.chat === "joining").map(story)).toEqual([]);
   });
 
   it("has a way on to where nothing is asked", () => {

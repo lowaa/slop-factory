@@ -1,7 +1,7 @@
 import type { Mode, OpenReason } from "@slop-factory/voice";
-import type { DeskState } from "../desk";
+import type { CancelDoubt, DeskState, Turn } from "../desk";
 import type { Ask, CommandQuestion } from "../command_question";
-import type { Question, Utterance } from "../outbox";
+import type { ChatName, Question, Utterance } from "../outbox";
 import type { Command } from "../phrases";
 import type { Open } from "../questions";
 import type { Words } from "../spoken_request";
@@ -12,6 +12,7 @@ import { command } from "./command_region";
 import { link } from "./link_region";
 import { question } from "./question_region";
 import { Statechart, type Region, type Snapshot } from "./statechart";
+import { turn } from "./turn_region";
 
 // What the Voice page is doing. What isn't in it yet is in voice_desk.ts.
 
@@ -61,6 +62,8 @@ export interface Context {
   unclear?: string;
   // The last there was.
   reading?: Reading;
+  // A spoken cancellation to ask about first.
+  doubtfulCancel?: Turn & { why: CancelDoubt };
 }
 
 export type Event =
@@ -118,7 +121,14 @@ export type Event =
   // What was said over a question came to nothing. reading: which one of it.
   | { type: "TALKED_OVER"; id: string; reading: number }
   // An answer by voice.
-  | { type: "ANSWER"; id: string; text: string; unclear: boolean };
+  | { type: "ANSWER"; id: string; text: string; unclear: boolean }
+  // The user told the page to end the turn that ran as they spoke, if one did.
+  // why: what speaks against it. waiting: how many prompts are behind it.
+  | { type: "CANCEL_SAID"; turn?: Turn; why?: CancelDoubt; waiting: number }
+  | { type: "CANCEL"; turn: Turn; waiting: number }
+  | { type: "KEEP_TURN" }
+  // over: it had ended by itself.
+  | { type: "CANCEL_OVER"; chat: ChatName; outcome: "cancelled" | "over" | "unknown"; waiting: number };
 
 export type Effect =
   | { do: "call"; reason: Reason; mode: Mode }
@@ -145,7 +155,10 @@ export type Effect =
   | { do: "send_words"; said: Utterance }
   | { do: "send_held"; key: number }
   | { do: "dismiss_held"; key: number; all: boolean }
-  | { do: "tell" | "notice"; text: string }
+  | { do: "tell"; text: string }
+  // Without a text, there is none any more.
+  | { do: "notice"; text?: string }
+  | { do: "cancel_turn"; turn: Turn; waiting: number }
   // Finds the words for a question.
   | { do: "put_question"; id: string; open: Open }
   | { do: "read_again"; id: string; words: Words }
@@ -159,7 +172,7 @@ export type Effect =
 
 export type DeskRegion<S extends string, K extends Event["type"]> = Region<S, K, Context, Event, Effect>;
 
-const regions = { link, chat, command, question };
+const regions = { link, chat, command, question, turn };
 
 export const deskChart = new Statechart<typeof regions, Context, Event, Effect>({
   regions, context: { attempt: 0, following: "connecting", recovered: false, keys: 0, job: 0 },
@@ -169,7 +182,7 @@ export type DeskSnapshot = Snapshot<typeof regions, Context>;
 
 const voices = { closed: "closed", dialling: "opening", connected: "open", lost: "lost" } as const;
 
-export type Shown = Pick<DeskState, "voice" | "recovered" | "problem" | "following" | "cutOff" | "command" | "question" | "seeking">;
+export type Shown = Pick<DeskState, "voice" | "recovered" | "problem" | "following" | "cutOff" | "command" | "question" | "seeking" | "doubtfulCancel" | "cancelling">;
 
 // shownOf is what the page is told of it.
 export function shownOf({ at, context }: DeskSnapshot): Shown {
@@ -182,5 +195,7 @@ export function shownOf({ at, context }: DeskSnapshot): Shown {
     command: context.command,
     question: context.question,
     seeking: at.command === "seeking",
+    doubtfulCancel: context.doubtfulCancel,
+    cancelling: at.turn === "cancelling" || at.turn === "doubtful_meanwhile",
   };
 }
