@@ -2,7 +2,7 @@ import { picks } from "../command_question";
 import { strayIn, type Stray } from "../held";
 import { orderIn } from "../held_orders";
 import type { Utterance } from "../outbox";
-import { isOnlyChoice, mayGoOn, parseCommand } from "../phrases";
+import { isNaming, isOnlyChoice, mayGoOn, parseCommand } from "../phrases";
 import { isYesOrNo } from "../repeats";
 import { mayBeStop, spokenOrder } from "../spoken_order";
 import { inWholes, type SpokenRequest } from "../spoken_request";
@@ -337,7 +337,7 @@ const aloud: Moves<"ALOUD"> = [
 // isMissed reports whether whoever goes elsewhere is told that it comes to nothing.
 // Of a switch by itself they needn't be, but what they said after it may have been
 // for the agent.
-const isMissed = ({ words, why }: Rest) => why === "command" && (!!words.joined || parseCommand(words.text)?.do === "rename");
+const isMissed = ({ words, why }: Rest) => why === "command" && (!!words.joined || isNaming(words.text));
 
 // What waits for more goes with the chat. What is still to be written down doesn't,
 // as it may have been said to that chat to its end.

@@ -71,8 +71,10 @@ describe("what waited for more", () => {
 
   it.each([
     ["a new name", says("Call this chat Garden."), true],
+    ["the start of a new name", says("Rename this chat to"), true],
     ["what was said after a switch", says("Switch to long job. Check the tests.", { joined: true }), true],
     ["no switch by itself", says("Switch to long job."), false],
+    ["nor the start of one", says("Switch to the"), false],
   ])("leaves the user to be told of %s", (_, words, owed) => {
     const { context } = after({ type: "GONE_ELSEWHERE" }, { asked: asked({ rest: { words, why: "command" } }) }, { request: "may_go_on" });
     expect(context.undone).toEqual(owed ? [{ words, moved: true }] : []);

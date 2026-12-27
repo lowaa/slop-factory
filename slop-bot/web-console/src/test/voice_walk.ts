@@ -153,7 +153,6 @@ export class VoiceWalk {
   private listed = 0;
   private numbered = 100;
   private messages = 100;
-  // What is said in the same breath as a command goes with it.
   private both = false;
   // What was written down last was said hands-free.
   private free = false;
