@@ -132,6 +132,8 @@ export class VoiceDesk implements Desk {
   private readonly drafts = new Map<string, string>();
   // Over once it is known what became of the last turn that was to be cancelled.
   private ending?: Promise<void>;
+  // Stands for the last question that words are looked for.
+  private wording?: object;
   // When the turn that is running last changed, by performance.now().
   private turnChanged = -Infinity;
   // The chat before this one.
@@ -858,8 +860,12 @@ export class VoiceDesk implements Desk {
   // put finds the words for a new question, if it is to be read out.
   private async put(id: string, open: Open) {
     const request = isCommand(open) ? undefined : this.requestAskedOf();
+    const wording = {};
+    this.wording = wording;
     if (!open.aloud) return;
     const text = await askAloud(open, this.parts.ticket);
+    // It was put again meanwhile, and would be read twice.
+    if (this.wording !== wording) return;
     // Whoever is answering has read it.
     const answering = this.talk.state !== "off" && this.chart.context.pressedOver === id;
     this.happens({ type: "WORDED", id, words: { text, source: "announcement", request }, silent: answering || this.state.snapshot().voice !== "open" });

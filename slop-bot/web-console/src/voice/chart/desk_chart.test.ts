@@ -11,7 +11,7 @@ import { deskChart, shownOf, type Context, type DeskSnapshot, type Effect, type 
 import { isCalm } from "./held_region";
 import { isHandsFree } from "./listening";
 import type { Said } from "./microphone_region";
-import { openId } from "./question_region";
+import { askedId, openId } from "./question_region";
 
 // Everything that can happen, in every state that can be reached, and what must
 // always hold there.
@@ -173,7 +173,7 @@ const variants: { [T in Kind]: (context: Context, world: World) => Extract<Event
   HEARD_OUT: (_, { aloud }) => ["another", ...(aloud ? [aloud.id] : [])].flatMap(id => [true, false].map(sounds => ({ type: "HEARD_OUT" as const, id, sounds }))),
   FADED: () => [{ type: "FADED" }],
   TALKED_OVER: ({ reading }) => reading ? [reading.id, "another"].map(id => ({ type: "TALKED_OVER", id, reading: reading.nth })) : [],
-  ANSWER: context => [openId(context), "another"].flatMap(id => id === undefined ? [] : answers.map(([text, unclear]) => ({ type: "ANSWER" as const, id, text, unclear }))),
+  ANSWER: context => [askedId(context), "another"].flatMap(id => id === undefined ? [] : answers.map(([text, unclear]) => ({ type: "ANSWER" as const, id, text, unclear }))),
   CANCEL_SAID: () => [{ type: "CANCEL_SAID", waiting: 0 }, { type: "CANCEL_SAID", turn: running, waiting: 0 }, { type: "CANCEL_SAID", turn: running, why: "misheard", waiting: 0 }],
   CANCEL: () => [{ type: "CANCEL", turn: running, waiting: 2 }],
   KEEP_TURN: () => [{ type: "KEEP_TURN" }],
@@ -457,6 +457,11 @@ const speaking = exploreAll([...ofWaiting, "SAY", "PREPARED", "PLAYED", "STOP_SP
   event => ![isPlain, isSaid, isOpen, isHeard].every(is => is(event)));
 const pressing = exploreAll([...ofWaiting, "PRESS", "RELEASE", "LINK_OPENED", "LINK_LOST", "SELECT", "CHAT_OPENED"], event => ![isPlain, isOpen].every(is => is(event)));
 const filling = { ...speaking, places: [besides, speaking, pressing].flatMap(({ places }) => places), steps: [besides, speaking, pressing].flatMap(({ steps }) => steps) };
+// What is asked waits while ending a turn is asked about.
+// oxlint-disable-next-line eslint/complexity -- one for each kind of event
+const together = exploreAll([...ofTurns, ...ofQuestions, "ASK", "ANSWER", "SELECT", "CHAT_OPENED"], event => !isPlain(event) || !isOpen(event) ||
+  (event.type === "ASK" && event.ask.kind !== "which") || (event.type === "WORDED" && (event.id === "another" || event.words.text === long.text)) ||
+  (event.type === "ANSWER" && (event.id === "another" || event.unclear)) || (event.type === "CANCEL_OVER" && event.outcome !== "cancelled") || event.type === "NOT_SAID");
 // What is held depends on whether there is a call, on the chat, and on what is
 // asked about it. What keeps it from being cleared is a part of its own.
 const keeping = exploreAll([...ofHeld.filter(kind => kind !== "REST_HELD"), "YES", "NO", "HANDS_FREE_ON", "LINK_OPENED", "SELECT"], event => !isPlain(event) || (event.type === "SHOW_HELD" && event.listing));
@@ -464,7 +469,7 @@ const looking = exploreAll(["HOLD", "ABOUT_HELD", "SEND_HELD", "DISMISS_HELD", "
   !isPlain(event) || !isOpen(event) || (event.type === "HOLD" && event.why !== "distant" && event.why !== "stop"));
 const answering = exploreAll(["HOLD", "WRITTEN", "GOES_ON", "WENT_ON", "ASKING", "SELECT"], (event, world) => !isPlain(event) || !isOpen(event) || (event.type === "WRITTEN" && event.words !== clearsHeld) ||
   (event.type === "HOLD" && event.why !== "distant") || (event.type === "GOES_ON" && !!world.writing.length) || (event.type === "ASKING" && event.anew));
-const all = [reach, commands, asking, turns, speech, listening, requests, writing, resuming, besides, speaking, pressing, keeping, looking, answering];
+const all = [reach, commands, asking, turns, together, speech, listening, requests, writing, resuming, besides, speaking, pressing, keeping, looking, answering];
 
 const isJoined = ({ at }: DeskSnapshot) => ["joining", "live", "shaky", "cut_off", "gone"].includes(at.chat);
 const story = (place: Stepped["from"]) => pathTo(place).map(event => JSON.stringify(event));
@@ -588,6 +593,16 @@ describe("in every state that can be reached", () => {
   it("asks about ending a turn as long as that is in doubt, and waits for no more than one", () => {
     always(({ at, context }) => at.turn.startsWith("doubtful") === !!context.doubtfulCancel, turns);
     always(({ at }, { ending }) => (at.turn === "cancelling" || at.turn === "doubtful_meanwhile") === !!ending, turns);
+  });
+
+  it("asks nothing else while it asks about ending a turn, and all of it after that", () => {
+    const doubtful = together.places.filter(({ snapshot }) => snapshot.context.doubtfulCancel);
+    expect(doubtful.some(({ snapshot }) => snapshot.context.question?.aloud)).toBe(true);
+    expect(doubtful.some(({ snapshot }) => snapshot.context.command)).toBe(true);
+    always(({ at, context }, { aloud }) => !context.doubtfulCancel || (at.question === "none" && !aloud), together);
+    always(snapshot => !snapshot.context.doubtfulCancel || (!shownOf(snapshot).question && !shownOf(snapshot).command), together);
+    always(({ at, context }) => !!context.doubtfulCancel || (at.question === "none") === (askedId(context) === undefined), together);
+    whenever(effect => effect.do === "put_question" || effect.do === "read_question", ({ after }) => !after.context.doubtfulCancel, together.steps);
   });
 
   it("ends a turn only at a tap, or at words that leave no doubt", () => {
