@@ -175,7 +175,7 @@ const anywhere = {
 // With nothing on screen, what they ask next shows that they are done with it.
 const askedElse = (...stops: Effect[]): Moves<"ASKED_ELSE"> => [
   { when: { name: "something is held", holds: ({ held }) => held.length > 0 } },
-  { to: "not_told", act: () => ({ keep: { news: [] }, do: stops }) },
+  { to: "not_told", act: () => ({ do: stops }) },
 ];
 
 const newsOf = (count: number) => count > 1 ? `${count} messages weren’t sent.` : "One message wasn’t sent.";

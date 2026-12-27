@@ -93,3 +93,23 @@ it.each([
   const { effects } = deskChart.next(at({}, { held }), { type: "DISMISS_HELD", aloud: true, ...which });
   expect(effects.filter(effect => effect.do === "tell")).toEqual([{ do: "tell", text, aside: true }]);
 });
+
+it.each([
+  ["held", { held: [{ ...one, why: "distant", level: -50, turn: "10" }] }], ["put away", { held: [], unsent: [{ ...one, why: "distant", level: -50, turn: "10" }] }],
+] as const)("sends what was %s in no doubt, at a tap that lets the page speak", (_, context) => {
+  const { snapshot, effects } = deskChart.next(at({ held: "due" }, context), { type: "SEND_HELD", key: 1 });
+  expect(effects).toEqual([
+    { do: "stop_clearing", key: 1 }, { do: "stop_timer", timer: "news" }, { do: "unlock" }, { do: "notice" }, { do: "take_for_usual", level: -50 },
+    { do: "send_anyway", said: { chat, turn: "10" }, words: { ...one, why: "distant", level: -50, turn: "10", doubts: [] } },
+  ]);
+  expect([snapshot.context.held, snapshot.context.unsent]).toEqual([[], []]);
+});
+
+const look = (hidden: boolean, context: Partial<Context> = {}) => deskChart.next(at({}, context), { type: "REST_HELD", hidden }).effects;
+
+it("gives what is held no more time for what changes nothing", () => {
+  expect(look(false)).toEqual([]);
+  expect(look(true)).toEqual([{ do: "stop_clearing", key: 1 }]);
+  expect(look(true, { resting: true })).toEqual([]);
+  expect(look(false, { resting: true })).toEqual([{ do: "start_clearing", key: 1 }]);
+});
