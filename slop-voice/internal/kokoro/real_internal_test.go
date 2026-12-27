@@ -158,13 +158,13 @@ func (r *recorded) Write(_ context.Context, pcm []byte) error {
 	return nil
 }
 
-// loudness is the mean height of its samples, of 1.
-func (r *recorded) loudness(from, to int64) float64 {
-	sum := 0.0
+// loudest is the greatest height of its samples, of 1.
+func (r *recorded) loudest(from, to int64) float64 {
+	most := 0.0
 	for i := from; i < to; i++ {
-		sum += math.Abs(float64(int16(binary.LittleEndian.Uint16(r.pcm[2*i:])))) / math.MaxInt16 // #nosec G115 -- the same bits
+		most = max(most, math.Abs(float64(int16(binary.LittleEndian.Uint16(r.pcm[2*i:]))))/math.MaxInt16) // #nosec G115 -- the same bits
 	}
-	return sum / float64(to-from)
+	return most
 }
 
 func TestWordsAreReallyWhereItSays(t *testing.T) {
@@ -173,7 +173,7 @@ func TestWordsAreReallyWhereItSays(t *testing.T) {
 		for _, rate := range []float32{1, 1.5} {
 			said := &recorded{}
 			var stops []provider.WordAt
-			require.NoError(t, s.Synthesise(t.Context(), &provider.Speech{Text: content.NewText("I looked at both of them. Stop. Stop. That is all there was."), Voice: name, Rate: rate, Place: func(until int64, words []provider.WordAt) {
+			require.NoError(t, s.Synthesise(t.Context(), &provider.Speech{Text: content.NewText("I looked at both of them. Stop. Stop. That is all there was."), Voice: name, Rate: rate, Place: func(_ int64, words []provider.WordAt) {
 				for _, w := range words {
 					if w.Text.Reveal() == "Stop" {
 						stops = append(stops, w)
@@ -182,9 +182,11 @@ func TestWordsAreReallyWhereItSays(t *testing.T) {
 			}}, said))
 			require.Len(t, stops, 2, name)
 			for _, w := range stops {
-				// The mark after it is a silence, and part of it.
-				word, before, after := said.loudness(w.From, w.To), said.loudness(w.From-600, w.From), said.loudness(w.To-600, w.To)
-				t.Logf("%s %v: %.3f s long, before %.4f in %.4f after %.4f", name, rate, float64(w.To-w.From)/sampleRate, before, word, after)
+				// A sentence ends before it, so that is all but silent.
+				word, before := said.loudest(w.From, w.To), said.loudest(w.From-sampleRate/20, w.From)
+				t.Logf("%s %v: %.2f s, %.2f in it and %.2f before", name, rate, float64(w.To-w.From)/sampleRate, word, before)
+				assert.Greater(t, word, 0.15, "%s at %v", name, rate)
+				assert.Greater(t, word, 1.5*before, "%s at %v", name, rate)
 			}
 		}
 	}

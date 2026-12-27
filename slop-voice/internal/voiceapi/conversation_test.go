@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/go-server-kit/web/rpc"
+	"google.golang.org/protobuf/proto"
 
 	pb "github.com/lowaa/slop-factory/slop-voice/api/gen/slopvoice/v1"
 	"github.com/lowaa/slop-factory/slop-voice/internal/config"
@@ -733,6 +734,42 @@ turn_detection: {a: {adapter: e, model: m}}`)
 		k.send(audio(late))
 		assert.True(t, slices.ContainsFunc(k.waiting(), func(m *pb.ConverseResponse) bool { return m.GetSpeechStarted() != nil }))
 	})
+	for name, c := range map[string]struct {
+		delay *int32
+		place bool
+		at    time.Duration // when "stop" is said
+		ends  bool
+		log   string
+	}{
+		"just after its own":               {proto.Int32(40), true, 1700 * time.Millisecond, false, "near=1 timed=true"},
+		"well after its own":               {proto.Int32(40), true, 2200 * time.Millisecond, true, "near=0 timed=true"},
+		"on a device that is slow":         {proto.Int32(900), true, 2200 * time.Millisecond, false, "near=1 timed=false"},
+		"on one that doesn't say":          {nil, true, 2200 * time.Millisecond, false, "timed=false"},
+		"in a voice that tells of no word": {proto.Int32(40), false, 2200 * time.Millisecond, false, "timed=false"},
+	} {
+		bubble(t, "tells its own stop by when that was played: "+name, func(t *testing.T, k *talk) {
+			k.engine.transcribe = func(context.Context, *content.Buffer) (content.Text, error) { return content.NewText("Stop."), nil }
+			k.engine.synthesise = func(ctx context.Context, s *provider.Speech, out provider.Sink) error {
+				if c.place {
+					s.Place(4*outputRate, []provider.WordAt{{Text: content.NewText("Stop"), From: outputRate / 10, To: outputRate / 2}, {Text: content.NewText("signs"), From: outputRate, To: 4 * outputRate}})
+				}
+				return out.Write(ctx, seconds(4))
+			}
+			begin(k)
+			k.send(speak("a", "Stop signs."))
+			for at := 100 * time.Millisecond; at <= c.at; at += 100 * time.Millisecond {
+				time.Sleep(100 * time.Millisecond)
+				p := played("a", int(at.Seconds()*outputRate))
+				p.GetPlaybackProgress().OutputDelayMs = c.delay
+				k.send(p)
+			}
+			k.send(microphone(voice))
+			k.send(microphone(0))
+			k.send(microphone(0))
+			assert.Equal(t, c.ends, slices.ContainsFunc(k.waiting(), func(m *pb.ConverseResponse) bool { return m.GetSpeechStarted() != nil }))
+			assert.Contains(t, k.logs.String(), c.log)
+		})
+	}
 	bubble(t, "goes by how fast and since when a reply is read, and by what else came over it", func(t *testing.T, k *talk) {
 		words := make(chan string, 1)
 		k.engine.transcribe = func(context.Context, *content.Buffer) (content.Text, error) { return content.NewText(<-words), nil }
