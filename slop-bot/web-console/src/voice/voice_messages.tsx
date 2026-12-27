@@ -72,7 +72,7 @@ function useFollowing(last: string | undefined) {
 
 // The conversation since the page was opened, and a little before it.
 export const VoiceMessages = memo(function VoiceMessages({ chat, messages, told, unspoken, read, readable }: {
-  chat: string; messages: VoiceMessage[]; told: string[]; unspoken: readonly string[]; read: ReadAloud; readable: boolean;
+  chat: string; messages: VoiceMessage[]; told: readonly string[]; unspoken: readonly string[]; read: ReadAloud; readable: boolean;
 }) {
   const shown = messages.filter(({ role, text }) => role in names && text);
   const { list, away, unseen, scrolled, jump } = useFollowing(shown.at(-1)?.id);

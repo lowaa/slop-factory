@@ -1,16 +1,17 @@
-import type { Mode, OpenReason } from "@slop-factory/voice";
+import type { Mode, OpenReason, ProgressFrequency, SpeechClass } from "@slop-factory/voice";
 import type { CancelDoubt, DeskState, Turn } from "../desk";
 import type { Ask, CommandQuestion } from "../command_question";
 import type { ChatName, Question, Utterance } from "../outbox";
 import type { Command } from "../phrases";
 import type { Open } from "../questions";
-import type { Words } from "../spoken_request";
+import type { SpokenRequest, Words } from "../spoken_request";
 import type { Work } from "../switchboard";
 import type { FollowEvent, Snapshot as Opened } from "../voice_chat";
 import { chat } from "./chat_region";
 import { command } from "./command_region";
 import { link } from "./link_region";
 import { question } from "./question_region";
+import { nothingSaid, sourcesOf, speech, type Speech } from "./speech_region";
 import { Statechart, type Region, type Snapshot } from "./statechart";
 import { turn } from "./turn_region";
 
@@ -40,7 +41,7 @@ export interface Reading {
   stoppable: boolean;
 }
 
-export interface Context {
+export interface Context extends Speech {
   visit?: Visit;
   // Counts how often a chat was asked for. Only the last one's answer counts.
   attempt: number;
@@ -128,7 +129,27 @@ export type Event =
   | { type: "CANCEL"; turn: Turn; waiting: number }
   | { type: "KEEP_TURN" }
   // over: it had ended by itself.
-  | { type: "CANCEL_OVER"; chat: ChatName; outcome: "cancelled" | "over" | "unknown"; waiting: number };
+  | { type: "CANCEL_OVER"; chat: ChatName; outcome: "cancelled" | "over" | "unknown"; waiting: number }
+  // Something is to be read aloud. quiet: only what is asked for is. button: the
+  // user holds it to talk. at: when this is, as in all that follow.
+  | { type: "SAY"; words: Words; quiet: boolean; button: boolean; progress: ProgressFrequency; at: number }
+  // The user has let go of the button, or lost the call as they held it.
+  | { type: "RELEASED"; progress: ProgressFrequency; at: number }
+  // What was given to the player is about to be heard, unless it is nothing.
+  | { type: "PREPARED"; key: number; class: SpeechClass; at: number }
+  // declined: the user chose to go without a service.
+  | { type: "PLAYED"; key: number; reason: string; failure: string; declined: boolean; at: number }
+  | { type: "STOP_SPEAKING" }
+  // Quiet hours begin.
+  | { type: "QUIET" }
+  // There is a reply, so progress is out of date.
+  | { type: "OVERTAKEN" }
+  // The user goes on with a request.
+  | { type: "TAKEN_BACK"; request: SpokenRequest }
+  // A reply that nobody will hear.
+  | { type: "LEFT"; message?: string; turn?: string; notice?: string }
+  // The call is over, and all that it was saying.
+  | { type: "HUNG_UP" };
 
 export type Effect =
   | { do: "call"; reason: Reason; mode: Mode }
@@ -164,6 +185,19 @@ export type Effect =
   | { do: "read_again"; id: string; words: Words }
   | { do: "read_question"; id: string; words: Words; parts: string[] }
   | { do: "stop_speaking" }
+  | { do: "say"; key: number; words: Words; noMilestone: boolean }
+  | { do: "stop"; key: number }
+  // Says something once more, by all that decides whether it is said.
+  | { do: "say_anew"; words: Words }
+  // Has the request that it answers keep it.
+  | { do: "hold_back"; words: Words }
+  | { do: "drop_held_back" }
+  // Nobody hears any more of what that turn said.
+  | { do: "turn_silent"; turn: string }
+  | { do: "answered_aloud"; words: Words }
+  | { do: "heard_out"; id: string }
+  // Looks which services there are.
+  | { do: "look_again" }
   // Has the microphone open only while what it hears is wanted.
   | { do: "tune" }
   | { do: "discard_words"; key: number }
@@ -172,20 +206,21 @@ export type Effect =
 
 export type DeskRegion<S extends string, K extends Event["type"]> = Region<S, K, Context, Event, Effect>;
 
-const regions = { link, chat, command, question, turn };
+const regions = { link, chat, command, question, turn, speech };
 
 export const deskChart = new Statechart<typeof regions, Context, Event, Effect>({
-  regions, context: { attempt: 0, following: "connecting", recovered: false, keys: 0, job: 0 },
+  regions, context: { attempt: 0, following: "connecting", recovered: false, keys: 0, job: 0, ...nothingSaid },
 });
 
 export type DeskSnapshot = Snapshot<typeof regions, Context>;
 
 const voices = { closed: "closed", dialling: "opening", connected: "open", lost: "lost" } as const;
 
-export type Shown = Pick<DeskState, "voice" | "recovered" | "problem" | "following" | "cutOff" | "command" | "question" | "seeking" | "doubtfulCancel" | "cancelling">;
+export type Shown = Pick<DeskState, "voice" | "recovered" | "problem" | "following" | "cutOff" | "command" | "question" | "seeking" | "doubtfulCancel" | "cancelling" | "speaking" | "reading" | "told" | "unspoken">;
 
 // shownOf is what the page is told of it.
 export function shownOf({ at, context }: DeskSnapshot): Shown {
+  const heard = sourcesOf(context.playing);
   return {
     voice: voices[at.link],
     recovered: context.recovered,
@@ -197,5 +232,9 @@ export function shownOf({ at, context }: DeskSnapshot): Shown {
     seeking: at.command === "seeking",
     doubtfulCancel: context.doubtfulCancel,
     cancelling: at.turn === "cancelling" || at.turn === "doubtful_meanwhile",
+    speaking: heard.length > 0,
+    reading: heard.includes("reply"),
+    told: context.told,
+    unspoken: context.unspoken,
   };
 }

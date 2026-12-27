@@ -13,7 +13,7 @@ export interface Exploring<R extends Regions<E>, C extends object, E extends Hap
   begin: (world: W, event: E) => W;
   carryOut: (world: W, effect: F) => W;
   // What an effect has happen, before the next one is carried out.
-  follows: (effect: F, world: W) => E | undefined;
+  follows: (effect: F, world: W) => E[];
   // Tells apart what is to be explored apart.
   key: (at: Snapshot<R, C>, world: W) => unknown;
 }
@@ -101,11 +101,11 @@ export function explore<R extends Regions<E>, C extends object, E extends Happen
     for (const effect of effects) {
       now.effects.push(effect);
       now.world = carryOut(now.world, effect);
-      const next = follows(effect, now.world);
-      if (!next) continue;
-      const then = happen(now.snapshot, now.world, next);
-      Object.assign(now, { snapshot: then.snapshot, world: then.world });
-      now.effects.push(...then.effects);
+      for (const next of follows(effect, now.world)) {
+        const then = happen(now.snapshot, now.world, next);
+        Object.assign(now, { snapshot: then.snapshot, world: then.world });
+        now.effects.push(...then.effects);
+      }
     }
     return now;
   };

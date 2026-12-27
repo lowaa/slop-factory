@@ -1,5 +1,5 @@
 import type { Doubt } from "@slop-factory/voice";
-import type { VoiceBench } from "./voice";
+import { reply, type VoiceBench } from "./voice";
 import { pass } from "./voice_clock";
 
 // Something the Voice page still does that breaks a rule of its own.
@@ -127,6 +127,18 @@ export const knownFaults: KnownFault[] = [
       await b.settle();
       await b.written("And test it.");
       return isLost(b);
+    },
+  },
+  {
+    ticket: 484, what: "loses a reply that waited for the button, once what was being said can’t be written down",
+    happens: async b => {
+      await b.enter();
+      await b.say("Go.");
+      await b.hold();
+      b.chat.update({}, [reply("11", "10", "Done.")]);
+      await b.isntWrittenDown();
+      await b.settle();
+      return b.state.talk === "off" && !b.spoken.includes("Done.") && !b.state.unspoken.length;
     },
   },
 ];
