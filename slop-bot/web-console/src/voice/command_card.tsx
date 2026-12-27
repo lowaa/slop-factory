@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import Button from "@slop-factory/ui/button";
 import type { Desk } from "./desk";
 import { howToAnswer } from "./questions";
-import type { Ask, CommandQuestion } from "./switchboard";
+import type { Ask, CommandQuestion } from "./command_question";
 import { Doubts, TicketsNamed } from "./voice_question";
 import { describe, scopeName, targetName } from "./wording";
 

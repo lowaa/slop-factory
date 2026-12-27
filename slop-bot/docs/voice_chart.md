@@ -172,3 +172,212 @@ Ignored on purpose:
 - shaky: RETRY, RETURNED, REOPEN_DUE, CHAT_OPENED, CHAT_REFUSED, CHAT_UNREACHABLE
 - cut_off: RETRY, RETURNED, REOPEN_DUE, CHAT_OPENED, CHAT_REFUSED, CHAT_UNREACHABLE, CUT_OFF_DUE
 - gone: RETRY, RETURNED, REOPEN_DUE, CHAT_OPENED, CHAT_REFUSED, CHAT_UNREACHABLE, CUT_OFF_DUE
+
+## command
+
+```mermaid
+stateDiagram-v2
+  state "any state" as any
+  [*] --> idle
+  any --> asking: RUN [in doubt], ASK
+  any --> seeking: RUN [otherwise], MAKE_CHAT
+  any --> idle: GO_TO, TURNED
+  seeking --> idle: FOUND [the last search]
+  asking --> seeking: ANSWER [yes, look for it], YES [something to look for]
+  asking --> idle: ANSWER [yes, send it], ANSWER [no], ANSWER [no to all], ANSWER [for the agent], ANSWER [a chat], YES [something to send], NO [the open question], AS_MESSAGE [the open question], PICK [the open question], HELD_GONE [asked about it]
+```
+
+| In | At | If | Goes to | Does |
+|---|---|---|---|---|
+| idle | RUN | in doubt | asking | look |
+| idle | RUN | otherwise | seeking | look, seek |
+| idle | MAKE_CHAT |  | seeking | look, seek |
+| idle | ASK |  | asking | look |
+| idle | GO_TO |  | idle | look, go |
+| idle | TURNED |  | idle | look |
+| seeking | RUN | in doubt | asking | look |
+| seeking | RUN | otherwise | seeking | look, seek |
+| seeking | MAKE_CHAT |  | seeking | look, seek |
+| seeking | ASK |  | asking | look |
+| seeking | GO_TO |  | idle | look, go |
+| seeking | TURNED |  | idle | look |
+| seeking | FOUND | the last search | idle | look, tell |
+| seeking | FOUND | otherwise |  |  |
+| asking | RUN | in doubt | asking | look |
+| asking | RUN | otherwise | seeking | look, seek, stopped_choosing |
+| asking | MAKE_CHAT |  | seeking | look, seek, stopped_choosing |
+| asking | ASK |  | asking | look |
+| asking | GO_TO |  | idle | look, go, stopped_choosing |
+| asking | TURNED |  | idle | look, stopped_choosing |
+| asking | ANSWER | yes, look for it | seeking | look, seek, answered |
+| asking | ANSWER | yes, send it | idle | look, send_held, answered |
+| asking | ANSWER | no | idle | look, answered, stopped_choosing, dismiss_held |
+| asking | ANSWER | no to all | idle | look, dismiss_held, answered |
+| asking | ANSWER | for the agent | idle | look, send_words, answered, stopped_choosing |
+| asking | ANSWER | a chat | idle | stopped_choosing, look, go, answered |
+| asking | ANSWER | another number |  | look, answered |
+| asking | ANSWER | otherwise |  |  |
+| asking | YES | something to look for | seeking | look, seek |
+| asking | YES | something to send | idle | look, send_held |
+| asking | YES | otherwise |  |  |
+| asking | NO | the open question | idle | look, stopped_choosing, dismiss_held |
+| asking | NO | otherwise |  |  |
+| asking | AS_MESSAGE | the open question | idle | look, send_words, stopped_choosing |
+| asking | AS_MESSAGE | otherwise |  |  |
+| asking | PICK | the open question | idle | look, go, stopped_choosing |
+| asking | PICK | otherwise |  |  |
+| asking | HELD_GONE | asked about it | idle | look |
+| asking | HELD_GONE | otherwise |  |  |
+| asking | HUSH |  |  | look |
+
+Ignored on purpose:
+
+- idle: YES, NO, AS_MESSAGE, PICK, HELD_GONE, HUSH, ANSWER, FOUND
+- seeking: YES, NO, AS_MESSAGE, PICK, HELD_GONE, HUSH, ANSWER
+- asking: FOUND
+
+## question
+
+```mermaid
+stateDiagram-v2
+  state "any state" as any
+  [*] --> none
+  any --> on_screen: ASKING [a question, but no chat yet], ASKING [something else], ASKING [the same, on screen alone]
+  any --> none: ASKING [no chat yet], ASKING [nothing]
+  any --> wording: ASKING [something else, aloud]
+  none --> on_screen: ASKING [otherwise]
+  on_screen --> open: WORDED [not to be read out]
+  on_screen --> being_read: WORDED [otherwise], ANSWER [not understood, the first time or of several chats]
+  wording --> open: WORDED [not to be read out]
+  wording --> being_read: WORDED [otherwise], ANSWER [not understood, the first time or of several chats]
+  being_read --> open: WORDED [not to be read out], NOT_SAID [otherwise], HEARD_OUT [otherwise]
+  being_read --> being_read: WORDED [otherwise], ANSWER [not understood, the first time or of several chats]
+  being_read --> dying_away: HEARD_OUT [it still sounds]
+  dying_away --> open: WORDED [not to be read out], FADED
+  dying_away --> being_read: WORDED [otherwise], ANSWER [not understood, the first time or of several chats]
+  open --> open: WORDED [not to be read out]
+  open --> being_read: WORDED [otherwise], ANSWER [not understood, the first time or of several chats]
+```
+
+| In | At | If | Goes to | Does |
+|---|---|---|---|---|
+| none | ASKING | a question, but no chat yet | on_screen |  |
+| none | ASKING | no chat yet | none |  |
+| none | ASKING | nothing | none |  |
+| none | ASKING | something else, aloud | wording | put_question |
+| none | ASKING | something else | on_screen | put_question |
+| none | ASKING | the same, on screen alone | on_screen |  |
+| none | ASKING | otherwise | on_screen |  |
+| none | ANSWER |  |  | notice |
+| none | WORDED | no longer asked |  |  |
+| none | WORDED | not to be read out |  |  |
+| none | WORDED | otherwise |  | read_question, tune |
+| on_screen | ASKING | a question, but no chat yet | on_screen |  |
+| on_screen | ASKING | no chat yet | none |  |
+| on_screen | ASKING | nothing | none |  |
+| on_screen | ASKING | something else, aloud | wording | put_question |
+| on_screen | ASKING | something else | on_screen | put_question |
+| on_screen | ASKING | the same, on screen alone | on_screen |  |
+| on_screen | ASKING | otherwise |  |  |
+| on_screen | WORDED | no longer asked |  |  |
+| on_screen | WORDED | not to be read out | open | tune |
+| on_screen | WORDED | otherwise | being_read | read_question, tune |
+| on_screen | TALKED_OVER | still asked |  | stop_speaking, read_again |
+| on_screen | TALKED_OVER | otherwise |  |  |
+| on_screen | ANSWER | settled already |  | notice |
+| on_screen | ANSWER | an answer to a command |  |  |
+| on_screen | ANSWER | no |  | discard_words, notice, answered |
+| on_screen | ANSWER | yes |  | answer_words, answered |
+| on_screen | ANSWER | number |  | correct_words, answered |
+| on_screen | ANSWER | not understood, the first time or of several chats | being_read | notice, read_question, tune |
+| on_screen | ANSWER | otherwise |  | notice |
+| wording | ASKING | a question, but no chat yet | on_screen |  |
+| wording | ASKING | no chat yet | none |  |
+| wording | ASKING | nothing | none |  |
+| wording | ASKING | something else, aloud | wording | put_question |
+| wording | ASKING | something else | on_screen | put_question |
+| wording | ASKING | the same, on screen alone | on_screen |  |
+| wording | ASKING | otherwise |  |  |
+| wording | WORDED | no longer asked |  |  |
+| wording | WORDED | not to be read out | open | tune |
+| wording | WORDED | otherwise | being_read | read_question, tune |
+| wording | TALKED_OVER | still asked |  | stop_speaking, read_again |
+| wording | TALKED_OVER | otherwise |  |  |
+| wording | ANSWER | settled already |  | notice |
+| wording | ANSWER | an answer to a command |  |  |
+| wording | ANSWER | no |  | discard_words, notice, answered |
+| wording | ANSWER | yes |  | answer_words, answered |
+| wording | ANSWER | number |  | correct_words, answered |
+| wording | ANSWER | not understood, the first time or of several chats | being_read | notice, read_question, tune |
+| wording | ANSWER | otherwise |  | notice |
+| being_read | ASKING | a question, but no chat yet | on_screen |  |
+| being_read | ASKING | no chat yet | none |  |
+| being_read | ASKING | nothing | none |  |
+| being_read | ASKING | something else, aloud | wording | put_question |
+| being_read | ASKING | something else | on_screen | put_question |
+| being_read | ASKING | the same, on screen alone | on_screen |  |
+| being_read | ASKING | otherwise |  |  |
+| being_read | WORDED | no longer asked |  |  |
+| being_read | WORDED | not to be read out | open | tune |
+| being_read | WORDED | otherwise | being_read | read_question, tune |
+| being_read | TALKED_OVER | still asked |  | stop_speaking, read_again |
+| being_read | TALKED_OVER | otherwise |  |  |
+| being_read | ANSWER | settled already |  | notice |
+| being_read | ANSWER | an answer to a command |  |  |
+| being_read | ANSWER | no |  | discard_words, notice, answered |
+| being_read | ANSWER | yes |  | answer_words, answered |
+| being_read | ANSWER | number |  | correct_words, answered |
+| being_read | ANSWER | not understood, the first time or of several chats | being_read | notice, read_question, tune |
+| being_read | ANSWER | otherwise |  | notice |
+| being_read | NOT_SAID | another question |  |  |
+| being_read | NOT_SAID | otherwise | open |  |
+| being_read | HEARD_OUT | another question |  |  |
+| being_read | HEARD_OUT | more to come |  |  |
+| being_read | HEARD_OUT | it still sounds | dying_away | start_timer dying_away |
+| being_read | HEARD_OUT | otherwise | open | tune |
+| dying_away | ASKING | a question, but no chat yet | on_screen | stop_timer dying_away |
+| dying_away | ASKING | no chat yet | none | stop_timer dying_away |
+| dying_away | ASKING | nothing | none | stop_timer dying_away |
+| dying_away | ASKING | something else, aloud | wording | stop_timer dying_away, put_question |
+| dying_away | ASKING | something else | on_screen | stop_timer dying_away, put_question |
+| dying_away | ASKING | the same, on screen alone | on_screen | stop_timer dying_away |
+| dying_away | ASKING | otherwise |  |  |
+| dying_away | WORDED | no longer asked |  |  |
+| dying_away | WORDED | not to be read out | open | stop_timer dying_away, tune |
+| dying_away | WORDED | otherwise | being_read | stop_timer dying_away, read_question, tune |
+| dying_away | TALKED_OVER | still asked |  | stop_speaking, read_again |
+| dying_away | TALKED_OVER | otherwise |  |  |
+| dying_away | ANSWER | settled already |  | notice |
+| dying_away | ANSWER | an answer to a command |  |  |
+| dying_away | ANSWER | no |  | discard_words, notice, answered |
+| dying_away | ANSWER | yes |  | answer_words, answered |
+| dying_away | ANSWER | number |  | correct_words, answered |
+| dying_away | ANSWER | not understood, the first time or of several chats | being_read | stop_timer dying_away, notice, read_question, tune |
+| dying_away | ANSWER | otherwise |  | notice |
+| dying_away | FADED |  | open | tune |
+| open | ASKING | a question, but no chat yet | on_screen |  |
+| open | ASKING | no chat yet | none |  |
+| open | ASKING | nothing | none |  |
+| open | ASKING | something else, aloud | wording | put_question |
+| open | ASKING | something else | on_screen | put_question |
+| open | ASKING | the same, on screen alone | on_screen |  |
+| open | ASKING | otherwise |  |  |
+| open | WORDED | no longer asked |  |  |
+| open | WORDED | not to be read out | open | tune |
+| open | WORDED | otherwise | being_read | read_question, tune |
+| open | ANSWER | settled already |  | notice |
+| open | ANSWER | an answer to a command |  |  |
+| open | ANSWER | no |  | discard_words, notice, answered |
+| open | ANSWER | yes |  | answer_words, answered |
+| open | ANSWER | number |  | correct_words, answered |
+| open | ANSWER | not understood, the first time or of several chats | being_read | notice, read_question, tune |
+| open | ANSWER | otherwise |  | notice |
+
+Ignored on purpose:
+
+- none: NOT_SAID, HEARD_OUT, FADED, TALKED_OVER
+- on_screen: NOT_SAID, HEARD_OUT, FADED
+- wording: NOT_SAID, HEARD_OUT, FADED
+- being_read: FADED
+- dying_away: NOT_SAID, HEARD_OUT
+- open: NOT_SAID, HEARD_OUT, FADED, TALKED_OVER

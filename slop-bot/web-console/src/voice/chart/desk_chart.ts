@@ -1,15 +1,23 @@
 import type { Mode, OpenReason } from "@slop-factory/voice";
 import type { DeskState } from "../desk";
+import type { Ask, CommandQuestion } from "../command_question";
+import type { Question, Utterance } from "../outbox";
+import type { Command } from "../phrases";
+import type { Open } from "../questions";
+import type { Words } from "../spoken_request";
+import type { Work } from "../switchboard";
 import type { FollowEvent, Snapshot as Opened } from "../voice_chat";
 import { chat } from "./chat_region";
+import { command } from "./command_region";
 import { link } from "./link_region";
+import { question } from "./question_region";
 import { Statechart, type Region, type Snapshot } from "./statechart";
 
 // What the Voice page is doing. What isn't in it yet is in voice_desk.ts.
 
 export type Following = Extract<FollowEvent, { kind: "status" }>["status"];
 export type Reason = Exclude<OpenReason, "renewal">;
-export type Timer = "cut_off" | "reopening";
+export type Timer = "cut_off" | "reopening" | "dying_away";
 
 // Replaced at each selection, as the same chat may be opened again before it
 // answered the first time.
@@ -17,6 +25,18 @@ export interface Visit {
   id: string;
   // How the user came to it, if it isn't the first.
   arrived?: "switched" | "created";
+}
+
+// A question on its way through the speaker.
+export interface Reading {
+  id: string;
+  words: Words;
+  // Tells one reading of a question from the next.
+  nth: number;
+  // The parts of it still to be heard.
+  left: number;
+  // "Stop" said over it drops the question.
+  stoppable: boolean;
 }
 
 export interface Context {
@@ -27,6 +47,20 @@ export interface Context {
   following: Following;
   // What had gone is back, but for the microphone, until the next press.
   recovered: boolean;
+  // What is asked about a command to the page. It comes before the other.
+  command?: CommandQuestion;
+  // Counts what was asked about commands.
+  keys: number;
+  // Counts what was looked for. Only the last one's findings count.
+  job: number;
+  // What is asked about something to send, as the outbox has it.
+  question?: Question;
+  // By its identity: the one that was put to the user last, and the one that was
+  // answered unclearly.
+  asked?: string;
+  unclear?: string;
+  // The last there was.
+  reading?: Reading;
 }
 
 export type Event =
@@ -52,7 +86,39 @@ export type Event =
   | { type: "CHAT_REFUSED"; attempt: number }
   | { type: "CHAT_UNREACHABLE"; attempt: number }
   | { type: "FOLLOWING"; status: Following }
-  | { type: "CUT_OFF_DUE" };
+  | { type: "CUT_OFF_DUE" }
+  // The user told the page to do something, or taps for a new chat.
+  | { type: "RUN"; command: Command; said: Utterance }
+  | { type: "MAKE_CHAT" }
+  // What was said has to be asked about first.
+  | { type: "ASK"; said: Utterance; ask: Ask }
+  | { type: "GO_TO"; chat: string; made: boolean }
+  // A search is over. problem: what went wrong, if anything did.
+  | { type: "FOUND"; job: number; problem?: string }
+  // Taps on what is asked about a command.
+  | { type: "YES"; key: number }
+  | { type: "NO"; key: number }
+  | { type: "AS_MESSAGE"; key: number }
+  | { type: "PICK"; key: number; chat: string }
+  // What was held back was sent or dismissed.
+  | { type: "HELD_GONE"; held: number }
+  // Whoever comes back later may not know what was asked.
+  | { type: "HUSH" }
+  // All that belonged to the chat before is gone.
+  | { type: "TURNED" }
+  // Something may be asked now that wasn't. anew: the user has just come to
+  // the chat, and hears it again.
+  | { type: "ASKING"; question?: Question; anew: boolean }
+  // How a question is to be read out, if it is. again: it was, but not to its end.
+  | { type: "WORDED"; id: string; words: Words; silent: boolean; again?: boolean }
+  | { type: "NOT_SAID"; id: string }
+  // One part of it was. sounds: the device isn't silent yet.
+  | { type: "HEARD_OUT"; id: string; sounds: boolean }
+  | { type: "FADED" }
+  // What was said over a question came to nothing. reading: which one of it.
+  | { type: "TALKED_OVER"; id: string; reading: number }
+  // An answer by voice.
+  | { type: "ANSWER"; id: string; text: string; unclear: boolean };
 
 export type Effect =
   | { do: "call"; reason: Reason; mode: Mode }
@@ -67,21 +133,43 @@ export type Effect =
   | { do: "open_chat"; chat: string; attempt: number }
   | { do: "show_chat"; opened: Opened }
   // Nobody is there to talk to.
-  | { do: "stop_listening" };
+  | { do: "stop_listening" }
+  // Has the page look at what is asked now, and has ASKING happen.
+  | { do: "look" }
+  | { do: "seek"; job: number; work: Work }
+  | { do: "go"; chat: string; made: boolean }
+  | { do: "stopped_choosing" }
+  // A question had its answer by voice.
+  | { do: "answered" }
+  // Sends a command's own words to the agent.
+  | { do: "send_words"; said: Utterance }
+  | { do: "send_held"; key: number }
+  | { do: "dismiss_held"; key: number; all: boolean }
+  | { do: "tell" | "notice"; text: string }
+  // Finds the words for a question.
+  | { do: "put_question"; id: string; open: Open }
+  | { do: "read_again"; id: string; words: Words }
+  | { do: "read_question"; id: string; words: Words; parts: string[] }
+  | { do: "stop_speaking" }
+  // Has the microphone open only while what it hears is wanted.
+  | { do: "tune" }
+  | { do: "discard_words"; key: number }
+  | { do: "answer_words"; key: number; text: string }
+  | { do: "correct_words"; key: number; id: string };
 
 export type DeskRegion<S extends string, K extends Event["type"]> = Region<S, K, Context, Event, Effect>;
 
-const regions = { link, chat };
+const regions = { link, chat, command, question };
 
 export const deskChart = new Statechart<typeof regions, Context, Event, Effect>({
-  regions, context: { attempt: 0, following: "connecting", recovered: false },
+  regions, context: { attempt: 0, following: "connecting", recovered: false, keys: 0, job: 0 },
 });
 
 export type DeskSnapshot = Snapshot<typeof regions, Context>;
 
 const voices = { closed: "closed", dialling: "opening", connected: "open", lost: "lost" } as const;
 
-export type Shown = Pick<DeskState, "voice" | "recovered" | "problem" | "following" | "cutOff">;
+export type Shown = Pick<DeskState, "voice" | "recovered" | "problem" | "following" | "cutOff" | "command" | "question" | "seeking">;
 
 // shownOf is what the page is told of it.
 export function shownOf({ at, context }: DeskSnapshot): Shown {
@@ -91,5 +179,8 @@ export function shownOf({ at, context }: DeskSnapshot): Shown {
     problem: at.chat === "missing" || at.chat === "unreachable" ? at.chat : undefined,
     following: context.following,
     cutOff: at.chat === "cut_off",
+    command: context.command,
+    question: context.question,
+    seeking: at.command === "seeking",
   };
 }

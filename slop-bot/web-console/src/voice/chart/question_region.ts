@@ -1,0 +1,156 @@
+import { answerToCommand } from "../command_question";
+import { openQuestion } from "../desk";
+import type { Question } from "../outbox";
+import { answerToWords, askAgain, hint, identityOf, isChoosing, type Open } from "../questions";
+import type { Words } from "../spoken_request";
+import { inParts } from "../wording";
+import { isJoined } from "./chat_region";
+import type { Context, DeskRegion, Effect, Event, Reading } from "./desk_chart";
+import { ignored, type Condition, type Move, type Outcome } from "./statechart";
+
+// The question that is open, and when it may be answered by an open microphone:
+// only once it has been heard to its end. What began while it was being read may
+// be the question's own words, heard through the microphone, and a "yes" among
+// them would answer it. on_screen: it can't be answered aloud, or not yet.
+
+type State = "none" | "on_screen" | "wording" | "being_read" | "dying_away" | "open";
+type Kind = "ASKING" | "WORDED" | "NOT_SAID" | "HEARD_OUT" | "FADED" | "TALKED_OVER" | "ANSWER";
+type Of<T extends Event["type"]> = Extract<Event, { type: T }>;
+type Moves<T extends Event["type"]> = Move<State, Context, Of<T>, Effect>[];
+type When<T extends Event["type"]> = Condition<Context, Of<T>>;
+type Did = Outcome<Context, Effect>;
+
+const tune: Effect = { do: "tune" };
+
+// A question with such words in it could be taken for an order to drop it, by
+// its own echo. "Start" and the like are what "stop" is heard as.
+const likeAnOrder = /stop|cancel|quiet|silence|shush|\b(?:start|step|top)/i;
+
+const openIn = ({ command, question }: Pick<Context, "command" | "question">): Open | undefined => openQuestion({ command, question });
+export const openId = (context: Pick<Context, "command" | "question">) => identityOf(openIn(context));
+
+// readOut has a question said. again: it was cut short by what was no order,
+// perhaps its own echo, so that this time nothing is to cut it short.
+function readOut({ reading: last }: Context, id: string, words: Words, again = false): { keep: { reading: Reading }; do: Effect[] } {
+  const parts = inParts(words.text);
+  const reading = { id, words, nth: (last?.nth ?? 0) + 1, left: parts.length, stoppable: !again && !likeAnOrder.test(words.text) };
+  return { keep: { reading }, do: [{ do: "read_question", id, words, parts }, tune] };
+}
+
+const asks = ({ command }: Context, { question }: Of<"ASKING">) => openIn({ command, question });
+const isAloud = (context: Context, event: Of<"ASKING">) => !!asks(context, event)?.aloud;
+const isAskedAnew = (context: Context, event: Of<"ASKING">) => event.anew || identityOf(asks(context, event)) !== context.asked;
+
+const put = (before: Effect[]) => (context: Context, event: Of<"ASKING">): Did => {
+  const open = asks(context, event)!;
+  const id = identityOf(open)!;
+  return { keep: { question: event.question, asked: id }, do: [...before, { do: "put_question", id, open }] };
+};
+
+// before: what has to end first, by the state that is left. to: where the same
+// question is, if not there. Until the chat is open its name comes first.
+const asking = ({ before = [], to }: { before?: Effect[]; to?: State } = {}): Moves<"ASKING"> => {
+  const keep = (_: Context, { question }: Of<"ASKING">): Did => ({ keep: { question }, do: before });
+  return [
+    { when: { name: "a question, but no chat yet", holds: (context, event, at) => !isJoined(at) && !!asks(context, event) }, to: "on_screen", act: keep },
+    { when: { name: "no chat yet", holds: (_context, _event, at) => !isJoined(at) }, to: "none", act: keep },
+    { when: { name: "nothing", holds: (context, event) => !asks(context, event) }, to: "none", act: (_, { question }) => ({ keep: { question, asked: undefined }, do: before }) },
+    { when: { name: "something else, aloud", holds: (context, event) => isAskedAnew(context, event) && isAloud(context, event) }, to: "wording", act: put(before) },
+    { when: { name: "something else", holds: isAskedAnew }, to: "on_screen", act: put(before) },
+    { when: { name: "the same, on screen alone", holds: (context, event) => !isAloud(context, event) }, to: "on_screen", act: keep },
+    { to, act: (_, { question }) => ({ keep: { question } }) },
+  ];
+};
+
+const isStale: When<"WORDED"> = { name: "no longer asked", holds: ({ asked }, { id, again }) => !again && id !== asked };
+const worded = (...before: Effect[]): Moves<"WORDED"> => [
+  { when: isStale },
+  // There is nothing to mistake for an answer.
+  {
+    when: { name: "not to be read out", holds: (_, { silent }) => silent }, to: "open",
+    act: (context, { id, words }) => ({ keep: { reading: { ...readOut(context, id, words).keep.reading, stoppable: false } }, do: [...before, tune] }),
+  },
+  { to: "being_read", act: (context, { id, words, again }) => { const { keep, do: then } = readOut(context, id, words, again); return { keep, do: [...before, ...then] }; } },
+];
+
+// Its reading ends first, with the microphone as it was for that.
+const talkedOver: Moves<"TALKED_OVER"> = [
+  {
+    // It may have been answered on screen.
+    when: { name: "still asked", holds: (context, { id }) => context.reading?.id === id && openId(context) === id },
+    act: ({ reading }) => ({ do: [{ do: "stop_speaking" }, { do: "read_again", id: reading!.id, words: reading!.words }] }),
+  },
+  {},
+];
+
+const settled: Did = { do: [{ do: "notice", text: "That was already settled, so what you said did nothing." }] };
+
+const toWords = ({ command, question }: Context, { text, unclear }: Of<"ANSWER">) => !command && question ? answerToWords(question, text, unclear) : undefined;
+const says = (is: "yes" | "no" | "number"): When<"ANSWER"> => ({ name: is, holds: (context, event) => toWords(context, event)?.is === is });
+const answered = (act: (question: Question, event: Of<"ANSWER">) => Effect[]) => ({ question }: Context, event: Of<"ANSWER">): Did => ({ do: [...act(question!, event), { do: "answered" }] });
+
+const notUnderstood = (context: Context, { text }: Of<"ANSWER">): Effect =>
+  ({ do: "notice", text: (text ? `That sounded like “${text}”. ` : "No words were heard. ") + hint(openIn(context)!) });
+
+const answer = (...before: Effect[]): Moves<"ANSWER"> => [
+  { when: { name: "settled already", holds: (context, { id }) => openId(context) !== id }, act: () => settled },
+  { when: { name: "an answer to a command", holds: ({ command }, { text, unclear }) => !!command && !!answerToCommand(command, text, unclear) } },
+  { when: says("no"), act: answered(({ key }) => [{ do: "discard_words", key }, { do: "notice", text: "Discarded. Nothing was sent." }]) },
+  { when: says("yes"), act: answered(({ key, text }) => [{ do: "answer_words", key, text }]) },
+  {
+    when: says("number"),
+    act: (context, event) => {
+      const number = toWords(context, event);
+      return answered(({ key }) => number?.is === "number" ? [{ do: "correct_words", key, id: number.id }] : [])(context, event);
+    },
+  },
+  {
+    // There is more than one way to say which chat, so whoever isn't looking has
+    // to hear each time that theirs wasn't understood.
+    when: { name: "not understood, the first time or of several chats", holds: (context, { id }) => context.unclear !== id || isChoosing(openIn(context)!) },
+    to: "being_read",
+    act: (context, event) => {
+      const { keep, do: then } = readOut(context, event.id, { text: askAgain(openIn(context)!), source: "announcement" });
+      return { keep: { ...keep, unclear: event.id }, do: [...before, notUnderstood(context, event), ...then] };
+    },
+  },
+  { act: (context, event) => ({ do: [notUnderstood(context, event)] }) },
+];
+
+const isRead = { name: "another question", holds: ({ reading }: Context, { id }: { id: string }) => reading?.id !== id };
+const stop: Effect = { do: "stop_timer", timer: "dying_away" };
+const silent = { NOT_SAID: ignored, HEARD_OUT: ignored, FADED: ignored } as const;
+
+export const question: DeskRegion<State, Kind> = {
+  starts: "none",
+  states: {
+    none: {
+      // Its chat is open again, but not its name said yet.
+      ASKING: asking({ to: "on_screen" }), ...silent, TALKED_OVER: ignored,
+      ANSWER: [{ act: () => settled }],
+      WORDED: [{ when: isStale }, {
+        when: { name: "not to be read out", holds: (_, event) => event.silent } }, {
+        act: (context, { id, words, again }) => readOut(context, id, words, again),
+      }],
+    },
+    on_screen: { ASKING: asking(), WORDED: worded(), ...silent, TALKED_OVER: talkedOver, ANSWER: answer() },
+    wording: { ASKING: asking(), WORDED: worded(), ...silent, TALKED_OVER: talkedOver, ANSWER: answer() },
+    being_read: {
+      ASKING: asking(), WORDED: worded(), FADED: ignored, TALKED_OVER: talkedOver, ANSWER: answer(),
+      NOT_SAID: [{ when: isRead }, { to: "open" }],
+      HEARD_OUT: [
+        { when: isRead },
+        { when: { name: "more to come", holds: ({ reading }) => reading!.left > 1 }, act: ({ reading }) => ({ keep: { reading: { ...reading!, left: reading!.left - 1 } } }) },
+        // The device can still be sounding the end of it.
+        { when: { name: "it still sounds", holds: (_, { sounds }) => sounds }, to: "dying_away", act: () => ({ do: [{ do: "start_timer", timer: "dying_away" }] }) },
+        { to: "open", act: () => ({ do: [tune] }) },
+      ],
+    },
+    dying_away: {
+      ASKING: asking({ before: [stop] }), WORDED: worded(stop), NOT_SAID: ignored, HEARD_OUT: ignored, TALKED_OVER: talkedOver, ANSWER: answer(stop),
+      FADED: [{ to: "open", act: () => ({ do: [tune] }) }],
+    },
+    // What was said over its reading came to nothing, and it was heard to its end.
+    open: { ASKING: asking(), WORDED: worded(), ...silent, TALKED_OVER: ignored, ANSWER: answer() },
+  },
+};

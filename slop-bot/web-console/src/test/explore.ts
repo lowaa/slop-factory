@@ -9,8 +9,11 @@ export interface Exploring<R extends Regions<E>, C extends object, E extends Hap
   world: W;
   // All that could happen there, those that come too late included.
   events: (at: Snapshot<R, C>, world: W) => E[];
-  // What the effects make of the world, after the event itself.
-  carryOut: (world: W, event: E, effects: F[]) => W;
+  // What the event itself makes of the world, and then each of the effects.
+  begin: (world: W, event: E) => W;
+  carryOut: (world: W, effect: F) => W;
+  // What an effect has happen, before the next one is carried out.
+  follows: (effect: F, world: W) => E | undefined;
   // Tells apart what is to be explored apart.
   key: (at: Snapshot<R, C>, world: W) => unknown;
 }
@@ -18,8 +21,13 @@ export interface Exploring<R extends Regions<E>, C extends object, E extends Hap
 export interface Place<R, C, E, W> {
   snapshot: Snapshot<R, C>;
   world: W;
-  // The events that led here, for a failure to tell.
-  path: E[];
+  // What led here, for a failure to tell.
+  came?: { from: Place<R, C, E, W>; event: E };
+}
+
+// pathTo is the events that lead to a place.
+export function pathTo<R, C, E, W>({ came }: Place<R, C, E, W>): E[] {
+  return came ? [...pathTo(came.from), came.event] : [];
 }
 
 export interface Step<R, C, E, F, W> {
@@ -60,7 +68,7 @@ const nameOf = <E extends Happening>({ region, state, event }: Where<E>, index: 
 
 // explore has every event happen in every state that can be reached.
 export function explore<R extends Regions<E>, C extends object, E extends Happening, F extends { do: string; timer?: string }, W extends World>(
-  { chart, world, events, carryOut, key }: Exploring<R, C, E, F, W>,
+  { chart, world, events, begin, carryOut, follows, key }: Exploring<R, C, E, F, W>,
 ) {
   const places = new Map<string, Place<R, C, E, W>>();
   const steps: Step<R, C, E, F, W>[] = [];
@@ -78,20 +86,37 @@ export function explore<R extends Regions<E>, C extends object, E extends Happen
       const where = { region, state: String(at[region]), event: event.type };
       const there = chart.moves(where);
       if (!there || there === ignored) continue;
-      const index = there.findIndex(({ when }) => !when || when.holds(context, event));
+      const index = there.findIndex(({ when }) => !when || when.holds(context, event, at));
       const name = nameOf(where, index);
       untaken.delete(name);
       for (const { do: what, timer } of there[index].act?.(context, event).do ?? []) moves.get(name)!.effects.add(timer ? `${what} ${timer}` : what);
     }
   };
 
-  arrive({ snapshot: chart.begin(), world, path: [] });
+  // happen is the event with all that follows from it.
+  const happen = (from: Snapshot<R, C>, before: W, event: E): { snapshot: Snapshot<R, C>; world: W; effects: F[] } => {
+    note(from, event);
+    const { snapshot, effects } = chart.next(from, event);
+    const now = { snapshot, world: begin(before, event), effects: [] as F[] };
+    for (const effect of effects) {
+      now.effects.push(effect);
+      now.world = carryOut(now.world, effect);
+      const next = follows(effect, now.world);
+      if (!next) continue;
+      const then = happen(now.snapshot, now.world, next);
+      Object.assign(now, { snapshot: then.snapshot, world: then.world });
+      now.effects.push(...then.effects);
+    }
+    return now;
+  };
+
+  arrive({ snapshot: chart.begin(), world });
   // A map gives what is added to it while it is gone through, too.
   for (const from of places.values()) {
     for (const event of events(from.snapshot, from.world)) {
-      note(from.snapshot, event);
-      const { snapshot, effects } = chart.next(from.snapshot, event);
-      const to = arrive({ snapshot, world: carryOut(from.world, event, effects), path: [...from.path, event] });
+      const { effects, ...reached } = happen(from.snapshot, from.world, event);
+      const { snapshot } = reached;
+      const to = arrive({ ...reached, came: { from, event } });
       steps.push({ from, event, effects, after: snapshot, to });
     }
   }

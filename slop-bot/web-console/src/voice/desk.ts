@@ -1,5 +1,6 @@
 import type { KeyValueStore } from "@slop-factory/storage";
 import type { MicrophoneOptions, MicrophoneProblem, Player, Readiness, ReadinessWatch, TalkState, VoiceTransport } from "@slop-factory/voice";
+import type { CommandQuestion } from "./command_question";
 import type { HeldWords } from "./held";
 import type { ChatName, Question } from "./outbox";
 import type { PersonalState } from "./personal";
@@ -7,7 +8,7 @@ import { deaf } from "./services";
 import type { Overrides } from "./settings";
 import type { SettingsStore } from "./settings_store";
 import type { Readable } from "./store";
-import type { CommandQuestion, Renamed } from "./switchboard";
+import type { Renamed } from "./switchboard";
 import type { ChatState, FollowEvent, VoiceChat, VoiceMessage } from "./voice_chat";
 import type { TicketTitle } from "./wording";
 

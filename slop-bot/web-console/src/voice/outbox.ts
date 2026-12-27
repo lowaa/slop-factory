@@ -78,6 +78,20 @@ export interface OutboxPorts {
 
 const begun = (cursor: string) => cursor !== "" && cursor !== "0";
 
+// corrected is a question with another number in place of the one in doubt, if it
+// has just one.
+export function corrected({ why, text, doubts }: Pick<Question, "why" | "text" | "doubts">, id: string): Pick<Question, "text" | "doubts"> | undefined {
+  const wrong = doubts.filter(doubt => isNumber(doubt.words));
+  if (why !== "doubts" || wrong.length !== 1) return undefined;
+  // Slop Voice gives the words as they are in the text, with no marks but
+  // those inside a number.
+  const literal = wrong[0].words.replaceAll(".", String.raw`\.`);
+  const at = new RegExp(`(?<![\\p{L}\\d#])${literal}(?![\\p{L}\\d])`, "v");
+  if (!at.test(text)) return undefined;
+  const words = wrong[0].words.startsWith("#") ? "#" + id : id;
+  return { text: text.replace(at, words), doubts: [...doubts.filter(doubt => !isNumber(doubt.words)), { words, reason: "corrected" }] };
+}
+
 // Outbox sends what was said, in the order it was said to each chat, one at a
 // time. What needs the user holds up the rest of that chat's, and waits there
 // for them. Its text is only ever in memory.
@@ -161,21 +175,13 @@ export class Outbox {
   }
 
   // correct puts another number in place of the one in doubt, and asks again:
-  // that one may have been misheard too. It reports whether it could.
-  correct(key: number, id: string): boolean {
+  // that one may have been misheard too.
+  correct(key: number, id: string) {
     const item = this.asked(key);
-    const wrong = item?.doubts.filter(doubt => isNumber(doubt.words)) ?? [];
-    if (!item || item.asking!.why !== "doubts" || wrong.length !== 1) return false;
-    // Slop Voice gives the words as they are in the text, with no marks but
-    // those inside a number.
-    const literal = wrong[0].words.replaceAll(".", String.raw`\.`);
-    const at = new RegExp(`(?<![\\p{L}\\d#])${literal}(?![\\p{L}\\d])`, "v");
-    if (!at.test(item.text)) return false;
-    const words = wrong[0].words.startsWith("#") ? "#" + id : id;
-    item.text = item.text.replace(at, words);
-    item.doubts = [...item.doubts.filter(doubt => !isNumber(doubt.words)), { words, reason: "corrected" }];
+    const now = item && corrected({ ...item, why: item.asking!.why }, id);
+    if (!now) return;
+    Object.assign(item, now);
     this.ports.changed();
-    return true;
   }
 
   discard(key: number) {

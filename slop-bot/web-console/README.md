@@ -129,10 +129,12 @@ What the Voice page is doing is moving, one part at a time, from
 `src/voice/voice_desk.ts` into a statechart in `src/voice/chart/`: a region for
 each thing that goes on by itself, its states, and what each does at each event.
 It only decides: what is to be done comes back as effects, which the desk carries
-out. XState runs it, behind `statechart.ts`. [Its drawing](../docs/voice_chart.md)
-is made from it, and `desk_chart.test.ts` fires every event in every state that
-can be reached. A rule that is known to be broken is in
-`src/test/known_faults.ts`, until it is put right.
+out. `statechart.ts` runs it, and `statechart.test.ts` is what any other engine
+there has to pass. [Its drawing](../docs/voice_chart.md) is made from it, and
+`desk_chart.test.ts` fires every event in every state that can be reached. It
+explores in parts, as regions side by side multiply: a new region gets a part of
+its own, with the events of others that it depends on. A rule that is known to
+be broken is in `src/test/known_faults.ts`, until it is put right.
 
 `desk_walk.test.ts` and `desk_order.test.ts` write out all that comes of 60 long
 random walks, to compare before and after a change that should change nothing:

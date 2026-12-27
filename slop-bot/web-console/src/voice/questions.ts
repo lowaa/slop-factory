@@ -1,6 +1,6 @@
-import type { Question } from "./outbox";
-import { isNumber } from "./phrases";
-import type { CommandQuestion } from "./switchboard";
+import type { CommandQuestion } from "./command_question";
+import { corrected, type Question } from "./outbox";
+import { isNumber, parseAnswer } from "./phrases";
 import { ticketReferences } from "./ticket_references";
 import { clip, describe, targetName, ticketLine, type TicketTitle } from "./wording";
 
@@ -8,9 +8,9 @@ import { clip, describe, targetName, ticketLine, type TicketTitle } from "./word
 // one up. What there is to answer is on screen.
 
 type Lookup = (ticket: string) => Promise<TicketTitle>;
-type Open = Question | CommandQuestion;
+export type Open = Question | CommandQuestion;
 
-const isCommand = (open: Open): open is CommandQuestion => "ask" in open;
+export const isCommand = (open: Open): open is CommandQuestion => "ask" in open;
 
 // The whole of what would be sent is read out, however long, as a "yes" sends
 // it: the user has to know what they agree to.
@@ -83,4 +83,19 @@ export function hint(open: Open): string {
   if (ask.kind === "which" && ask.choices.length > 1) return "Say its name, or “the first one”.";
   if (ask.kind === "near") return ask.choices.length ? "Say its name, “the first one” or “no”." : "Say “no” to leave it.";
   return "Say “yes” or “no”.";
+}
+
+// identityOf is the same until something else is asked, whatever is typed meanwhile.
+export function identityOf(open: Open | undefined) {
+  if (!open) return undefined;
+  return isCommand(open) ? "command " + open.key : JSON.stringify([open.key, open.why, open.doubts]);
+}
+
+// answerToWords is what an answer given by voice says of something to send, if
+// it is one.
+export function answerToWords(question: Question, said: string, unclear: boolean): { is: "yes" | "no" } | { is: "number"; id: string } | undefined {
+  const answer = parseAnswer(said);
+  if (answer?.is === "no") return { is: "no" };
+  if (answer?.is === "number") return corrected(question, answer.id) && { is: "number", id: answer.id };
+  return answer?.is === "yes" && !unclear && question.text.trim() ? { is: "yes" } : undefined;
 }

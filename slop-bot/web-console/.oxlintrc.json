@@ -1,11 +1,4 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "extends": ["../../dev-tools/lint/oxlintrc.base.json"],
-  "rules": {
-    "no-restricted-imports": ["error", {
-      "paths": [{ "name": "xstate", "message": "Use src/voice/chart/statechart.ts: nothing else knows of XState." }],
-      "patterns": [{ "group": ["xstate/*"], "message": "Use src/voice/chart/statechart.ts: nothing else knows of XState." }]
-    }]
-  },
-  "overrides": [{ "files": ["src/voice/chart/statechart.ts"], "rules": { "no-restricted-imports": "off" } }]
+  "extends": ["../../dev-tools/lint/oxlintrc.base.json"]
 }
