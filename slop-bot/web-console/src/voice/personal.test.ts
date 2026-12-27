@@ -3,6 +3,7 @@ import type { Choices, Speech, SpeechClass } from "@slop-factory/voice";
 import { MemoryStore } from "@slop-factory/storage";
 import { changing, cloudSummary, offered } from "../test/voice_choices";
 import { idle, reply, said, VoiceBench } from "../test/voice";
+import { pass as goBy } from "../test/voice_clock";
 
 let b: VoiceBench;
 let kept: MemoryStore;
@@ -36,16 +37,10 @@ async function atWork(text = "Fix it.") {
   b.chat.update(working, [said("10", text)]);
 }
 
-// Time goes by on a connection that stays up.
-async function pass(seconds: number) {
-  for (let gone = 0; gone < seconds; gone += 5) {
-    await b.stream.receive({ kind: "heartbeat" }); // oxlint-disable-line no-await-in-loop -- in step with the clock
-    await vi.advanceTimersByTimeAsync(5000); // oxlint-disable-line no-await-in-loop
-  }
-}
+const pass = (seconds: number) => goBy(b, seconds * 1000);
 
 const prepared = (playbackId: string, speechClass: SpeechClass) => b.stream.receive({ kind: "speech_prepared", playbackId, speechClass, fallback: "" });
-const over = (playbackId: string, failure = "") => b.stream.receive({ kind: "playback_ended", playbackId, reason: failure ? "failed" : "finished", failure });
+const over = (playbackId: string, failure = "") => b.finishes(playbackId, failure ? "failed" : "finished", failure);
 
 const setTime = async (hour: number, minute = 0) => {
   b.now = new Date(2026, 0, 1, hour, minute);

@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { StreamError } from "@slop-factory/voice";
 import { earlier, idle, reply, said, VoiceBench } from "../test/voice";
 import { canStartHandsFree, canTalk, canUndoName, isForVoice } from "./desk";
 import { VoiceChatError } from "./voice_chat";
@@ -132,7 +131,7 @@ describe("what isn't recorded", () => {
   it("is what was too long, though the button is still held", async () => {
     await b.enter();
     await b.hold();
-    await b.stream.receive({ kind: "input_failed", utterance: 1, reason: "too_long" });
+    await b.isntWrittenDown("too_long");
     expect(b.microphones).toBe(0);
     b.desk.release();
     expect(b.state).toMatchObject({ talk: "off", transcribing: false });
@@ -323,7 +322,7 @@ describe("what is read aloud", () => {
     await b.enter();
     await b.say("Go.");
     b.chat.update({}, [reply("11", "10", "Done.")]);
-    await b.stream.receive({ kind: "playback_ended", playbackId: "playback-1", reason: "failed", failure: "timeout" });
+    await b.finishes("playback-1", "failed", "timeout");
     expect(b.state).toMatchObject({ speaking: false, notice: "Couldn’t read the reply aloud. It’s on screen." });
   });
 });
@@ -332,7 +331,7 @@ describe("losing Slop Voice", () => {
   it("lets go of the microphone and says so, and the next press connects again", async () => {
     await b.enter();
     await b.hold();
-    await b.stream.receive(new StreamError("lost", "gone"));
+    await b.loses();
     await b.settle();
     expect(b.microphones).toBe(0);
     expect(b.state).toMatchObject({ voice: "lost", talk: "off" });
@@ -353,7 +352,7 @@ describe("losing Slop Voice", () => {
   it("leaves a reply on screen alone", async () => {
     await b.enter();
     await b.say("Go.");
-    await b.stream.receive(new StreamError("lost", "gone"));
+    await b.loses();
     b.chat.update({}, [reply("11", "10", "Done.")]);
     expect(b.state.notice).toContain("It’s on screen");
     expect(b.state.messages.at(-1)?.text).toBe("Done.");
@@ -361,9 +360,9 @@ describe("losing Slop Voice", () => {
 
   it("can't connect when Slop Voice has no room", async () => {
     await b.enter();
-    await b.stream.receive(new StreamError("lost", "gone"));
+    await b.loses();
     b.desk.press();
-    await b.stream.receive(new StreamError("limit", "full"));
+    await b.loses("limit");
     await b.settle();
     expect(b.state).toMatchObject({ voice: "lost", talk: "off" });
     expect(b.state.notice).toContain("as much as it allows");
@@ -560,7 +559,7 @@ describe("hands-free", () => {
     await b.enter();
     await b.handsFree();
     await b.starts();
-    await b.stream.receive(new StreamError("lost", "gone"));
+    await b.loses();
     await b.settle();
     expect(b.microphones).toBe(0);
     expect(b.state).toMatchObject({ hands: undefined, voice: "lost" });
@@ -571,7 +570,7 @@ describe("hands-free", () => {
   it("ends when nothing can be heard", async () => {
     await b.enter();
     await b.handsFree();
-    await b.stream.receive({ kind: "input_failed", utterance: 0, reason: "failed" });
+    await b.goesDeaf();
     expect(b.microphones).toBe(0);
     expect(b.state.hands).toBeUndefined();
     expect(b.state.notice).toContain("hold the button");
