@@ -10,7 +10,7 @@ import (
 )
 
 // fastest is more letters a second than any voice reads, spaces included: over the
-// first words of a reply they come to 21 at most, and pauses and numbers only slow
+// first words of a reply they come to 22 at most, and pauses and numbers only slow
 // them down (accuracy/README.md).
 const fastest = 25
 
