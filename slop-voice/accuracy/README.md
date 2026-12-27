@@ -39,6 +39,7 @@ SLOP_VOICE_ACCURACY=/tmp/clips SLOP_VOICE_ACCURACY_MODEL=whisper-large-v3 go tes
 | sentences | 396 requests to an assistant, of one sentence or more, and the 335 sentences, at five settings of `pause` | nothing: it shows how many become several prompts, and how many ends are noticed late |
 | interruptions | a voice over a reply, and a reply, a room and noise alone, at each sensitivity | nothing: it shows what gets through |
 | stop over a reply | "stop" said by 150 people over a reply, at five levels and with two of echo, and the echo of 88 replies, all through or in patches | that 80% at -30 dB or louder end the reply, and no more false stops than below |
+| an early stop | the same 150 people 1 to 2.5 s into a reply that says "stop" too, and again 1.5 to 2 s later, and the echo of 80 replies that say it two or three times | that 88% end one that says it later on at the first try, that 25% end one that starts with it at the first or second, and that no echo does |
 | engines keep to themselves | one sentence, while it watches the engine | that the engine opens no network connection and writes no file |
 | scraps | 150 ms to a second cut from the middle of a sentence, and silence, hiss and taps | that at most 3 of 60 up to 300 ms are sent, "stop" aside, never a stock phrase, and nothing that isn't speech |
 | length of speech | the scraps up to 700 ms and the single words | nothing: it shows how much speech the detector finds in each. It needs no transcriber |
@@ -356,9 +357,53 @@ with no loud speech or noise over it. Without those 3 s, three of 88 replies in 
 at -20 dB ended themselves in their first words. With them none did, in four different
 sets of patches, though 50 patches there were loud and sure enough. An echo that is
 hardly there, at -70 dB, does sound like speech to the detector, so only what is above
-the sensitivity's level counts against the 3 s. Looking only for the words read around
-that moment was no better: how far a reply has got is known in samples, and one full of
+the sensitivity's level counts against the 3 s. Trusting any "stop" that isn't among the words read around that moment was no better: how far a reply has got is known in samples, and one full of
 numbers is read at 5 to 6 letters a second, others at 12 to 19.
+
+People say "stop" sooner than after 3 s, and a phone's log had three that were refused
+about 2 s into a reply, 0.98 to 1.00 sure, and ten repeats after them. So one also counts
+while the reply can't have read out such a word yet, and when it is said more often than
+the reply can have read it. The same 150 people at -16 dB, over a reply at -70 dB, and
+again 1.5 to 2 s later, all judged by their words. A larger run than
+`TestAccuracyOfAnEarlyStop`, which keeps the first and third reply and echoes at -21 dB
+for good. How many ended the reply at the first
+try, and how many more at the second, on 27 December 2026:
+
+| the reply | "stop" at | before | now |
+| --- | --- | --- | --- |
+| says it after 143 letters | 1 s | 28 + 1 | 141 + 0 |
+| | 1.5 s | 19 + 1 | 140 + 1 |
+| | 2 s | 34 + 3 | 142 + 1 |
+| | 2.5 s | 130 + 0 | 144 + 0 |
+| says it after 46 letters | 1 s | 10 + 4 | 98 + 13 |
+| | 1.5 s | 18 + 0 | 18 + 41 |
+| | 2 s | 27 + 4 | 27 + 37 |
+| | 2.5 s | 123 + 0 | 123 + 0 |
+| starts with it (75 people) | 1 s | 3 + 2 | 3 + 29 |
+| | 1.5 s | 6 + 1 | 6 + 18 |
+| | 2 s | 13 + 1 | 13 + 22 |
+| | 2.5 s | 63 + 0 | 63 + 1 |
+| never says it (75 people) | 1 to 2.5 s | 73 to 75 | the same |
+
+So a reply that has read out such a word in its first 3 s is still hard to stop just then.
+
+A reply that says "stop" twice gives two echoes, so 1,008 replies said it two or three
+times, 1 to 10 s apart, in four voices, at -21, -18 and -15 dB:
+
+| what came back | ended before | now |
+| --- | --- | --- |
+| patches of all of it, 504 replies | 0 | 1 |
+| nothing but each "stop", 504 replies | 154 | 154 |
+
+The one was at -15 dB: other words, heard as "stop" 0.70 sure before the reply came to
+its own. Asking for 0.75 there would have refused it, and up to 7 of the 150 at the first
+try in the first reply, 15 in the second. The 154 are by the rule of 3 s of quiet: an echo
+that leaves out all but one word is made up, and that word alone sounds like somebody at
+the microphone. Counting repeats ended 50 of the first 504 before it asked for quiet and
+0.9 sure, and none since. The loudest sound in a phone's log that may be an echo was -21 dB.
+
+No voice reads faster than 22 letters a second over the first words of a reply, spaces
+included, so what can have been read by a moment is taken at 25.
 
 A phone was tried once, on 26 December 2026: three replies of 20 to
 31 s, and one about stopping a server, left no sound that was logged, so -70 dB is

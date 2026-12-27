@@ -341,22 +341,36 @@ transcribed too, with nobody told, and is taken for the user only if all of it i
 an order to be silent: "stop", "cancel", "quiet", "be quiet", "silence", "shush",
 or "stop talking" and the like, and the engine is sure enough of it: 0.25
 while the reply comes back clean, and 0.6 for 10 s after another sound as loud, as
-that may be its echo. If the reply
-has those words in it, or one that sounds like them, such as "stopped", "top",
-"start" or "step", it is taken for the reply's own echo
-and the reply goes on, unless it was -20 dB or louder, 0.6 sure, and the reply had
-gone on for 3 s with no speech and no noise of 90 ms or more over it above the
-sensitivity's level: then it was somebody at the microphone. Otherwise "stop
-talking", or a tap, ends it. At most four are transcribed at once and then one every
-two seconds, and one is dropped as soon as somebody talks for longer.
-A profile that sends voice off this machine is never
-used for it. The log has numbers alone:
+that may be its echo.
 
-- `a short order was heard over a reply speech=128ms level_db=-31 sure=0.87 clean=true still=true after=210ms`:
+If the reply has those words in it ("it", "be" and "please" aside), or one that sounds like them, such as "stopped",
+"top", "start" or "step", it may be the reply's own echo. Then it has to be -20 dB or
+louder and 0.6 sure, as somebody at the microphone is, and one of these has to hold:
+
+- The reply had gone on for 3 s with no speech and no noise of 90 ms or more over it
+  above the sensitivity's level, and no other sound as loud came in the 10 s before.
+- The reply can't have read out such a word yet, however fast the voice, and the only
+  other sounds as loud in those 10 s were orders like it.
+- It was said again: at least as many like it were refused since the reply began as
+  the reply can have read out such words, all of them 0.9 sure, and this one too. Each
+  echo is of a word of its own, so one of them was the user's. But for those orders,
+  the 3 s and the 10 s have to have been as quiet as above.
+
+Otherwise the reply goes on, and "stop talking" said slowly, or a tap, ends it.
+
+At most four are transcribed at once and then one every two seconds, and one is dropped
+as soon as somebody talks for longer. A profile that sends voice off this machine is
+never used for it. The log has numbers alone:
+
+- `a short order was heard over a reply speech=128ms level_db=-31 after=210ms sure=0.87 clean=true still=true into=6.4s`:
   `sure` is how sure the engine was of the words, `clean` is that no other sound as
   loud came in the 10 s before, `still` that no
-  speech or noise did for 3 s of the reply, and `after` is from the end of the word
-- `a short sound over a reply was left alone speech=160ms level_db=-15 why="not sure" sure=0.41 clean=false still=false`
+  speech or noise did for 3 s of the reply, `into` how long the reply had gone on, and
+  `after` is from the end of the word
+- `a short sound over a reply was left alone speech=160ms level_db=-15 why="not sure" sure=0.41 clean=false still=false into=2.1s`
+- `a short sound over a reply was left alone speech=192ms level_db=-16 why="in the reply" sure=0.98 clean=true still=false into=2.2s echoes=1 before=0 lacks=quiet`:
+  `echoes` is how many such words the reply can have read out by then, `before` how
+  many orders like it were refused since it began, and `lacks` what it took to count
 
 `why` says what to look into when "stop" did nothing:
 
@@ -367,9 +381,19 @@ used for it. The log has numbers alone:
 | `too short` | was speech for less than 90 ms |
 | `other words` | was written down as something else |
 | `not sure` | was written down as an order, with `sure` under 0.25 if `clean`, else 0.6 |
-| `in the reply` | was an order that the reply has in it too, or a word like it, and wasn't `clean`, `still`, -20 dB or louder and 0.6 sure all at once |
+| `in the reply` | was an order that the reply has in it too, or a word like it, and it lacked what `lacks` says |
 | `too many`, `dropped`, `failed` | wasn't written down: the limit was reached, somebody talked on or the engine failed |
 | `not local` | would have had to leave this machine |
+
+`lacks` is the first of these that it lacked:
+
+| `lacks` | The order |
+| --- | --- |
+| `loud and sure` | was under -20 dB, or under 0.6 sure |
+| `no other sound` | came within 10 s of another sound as loud that wasn't such an order |
+| `quiet` | came in the first 3 s of the reply, or within 3 s of speech or a noise that wasn't such an order |
+| `surer` | was under 0.9 sure |
+| `more than its echoes` | can be an echo, as `before` is less than `echoes` |
 
 The first five of a kind that isn't written down are logged for each reply, and then
 `more short sounds over a reply were left alone count=7 why="not speech"`.

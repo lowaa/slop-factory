@@ -260,7 +260,7 @@ func listen(t *testing.T, mode listening.Mode, yaml string, f func(t *testing.T,
 					if strings.Contains(said.Text.Reveal(), "s") {
 						return &listening.Verdict{Sure: 0.754}
 					}
-					return &listening.Verdict{Not: "no order", Sure: 0.254}
+					return &listening.Verdict{Not: "no order", Sure: 0.254, Maybe: strings.Contains(said.Text.Reveal(), "m"), Log: []any{"lacks", "s"}}
 				}
 			},
 		})
@@ -654,6 +654,50 @@ func TestAnOrderTooShortForTheBar(t *testing.T) {
 		}
 		assert.Equal(t, []bool{true, false, false, true}, clean)
 		assert.Contains(t, d.logs.String(), "clean=true")
+	})
+	run("comes alone if every other was maybe an order", everything, func(t *testing.T, d *desk) {
+		const second = "__________"
+		last := func() *listening.Overheard { return d.over[len(d.over)-1] }
+		d.say("mm___" + second + "mm___")
+		assert.True(t, last().Lone)
+		assert.False(t, last().Clean)
+		d.say(second + "aa___" + second + "mm___")
+		assert.False(t, last().Lone)
+		d.say(strings.Repeat(second, 11) + "mm___")
+		assert.True(t, last().Lone, "that was long ago")
+		d.say(second + "ss___" + second + "mm___")
+		assert.True(t, last().Lone, "nor does one that was taken for an order count")
+		assert.Contains(t, d.logs.String(), "lacks=s")
+		d.bar = nil
+		d.say("_")
+		d.bar = bar
+		d.say(second + "mm__")
+		assert.Equal(t, 1320*time.Millisecond, last().Into)
+		assert.Contains(t, d.logs.String(), "into=1.32s")
+		// The word and then silence, all at once: the end of the word is that much older.
+		require.NoError(t, d.Hear(append(bytes.Repeat([]byte{'m'}, 2*200), make([]byte, 2*1000)...)))
+		synctest.Wait()
+		assert.Equal(t, 880*time.Millisecond, d.clock.Now().Sub(last().At))
+	})
+	run("comes over a quiet reply if only maybe orders came over it in 3 s", everything, func(t *testing.T, d *desk) {
+		const second = "__________"
+		quiet := func(before string) bool {
+			d.bar = nil
+			d.say(second)
+			d.bar = bar
+			d.say(before + "aa___")
+			return d.over[len(d.over)-1].Quiet
+		}
+		assert.False(t, quiet(second+"mm___"), "it has only begun")
+		assert.True(t, quiet(second+second+second+"_"))
+		assert.True(t, quiet(second+second+"mm___"+second))
+		assert.False(t, d.over[len(d.over)-1].Still)
+		assert.True(t, quiet(second+second+"qmm___"+second), "the start of that word")
+		assert.True(t, quiet(second+second+"qm_m___"+second), "and with a dip in it")
+		assert.True(t, quiet(second+second+"q_mm___"+second), "and just before it")
+		assert.False(t, quiet(second+second+"qq___mm___"+second), "a noise before it")
+		assert.False(t, quiet(second+second+"mm___qq___"+second), "a noise after it")
+		assert.False(t, quiet(second+second+"bb___"+second), "another word")
 	})
 	run("comes over a still reply once that has gone on for 3 s without a loud sound", everything, func(t *testing.T, d *desk) {
 		const second = "__________"

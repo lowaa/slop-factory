@@ -12,6 +12,7 @@ import (
 	pb "github.com/lowaa/slop-factory/slop-voice/api/gen/slopvoice/v1"
 	"github.com/lowaa/slop-factory/slop-voice/internal/config"
 	"github.com/lowaa/slop-factory/slop-voice/internal/content"
+	"github.com/lowaa/slop-factory/slop-voice/internal/doubt"
 	"github.com/lowaa/slop-factory/slop-voice/internal/metrics"
 	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
 	"github.com/lowaa/slop-factory/slop-voice/internal/session"
@@ -41,6 +42,7 @@ type playback struct {
 
 	// The rest is guarded by playbacks.mu.
 	began        time.Time // when the synthesiser got its text
+	sounded      time.Time // when the first of it was sent
 	told         bool      // the client has said when it was heard
 	sent, played int64
 	complete     bool // all of it has been sent
@@ -55,8 +57,7 @@ type playbacks struct {
 	live  map[string]*playback // until heard to the end
 	queue []*playback          // those of live yet to be said
 	heard time.Time            // when the client last told of speech it had played or stopped
-	was   content.Text         // what the last to end said
-	wasAt time.Time            // and when it ended
+	was   doubt.Reply          // the last to end
 	added chan struct{}
 	// moved is told when there is less speech unheard.
 	moved chan struct{}
@@ -89,19 +90,23 @@ const justSaid = 3 * time.Second
 
 // aloud is what the microphone may be hearing of speech that was sent, a moment
 // ago included.
-func (ps *playbacks) aloud() []content.Text {
+func (ps *playbacks) aloud() []doubt.Reply {
 	ps.mu.Lock()
 	defer ps.mu.Unlock()
-	var all []content.Text
-	if time.Since(ps.wasAt) < justSaid {
+	var all []doubt.Reply
+	if time.Since(ps.was.Ended) < justSaid {
 		all = append(all, ps.was)
 	}
 	for _, p := range ps.live {
 		if p.sent > 0 {
-			all = append(all, p.says)
+			all = append(all, p.reply())
 		}
 	}
 	return all
+}
+
+func (p *playback) reply() doubt.Reply {
+	return doubt.Reply{Text: p.says, Began: p.sounded, Rate: p.asked.GetRate()}
 }
 
 func (ps *playbacks) get(id string) *playback {
@@ -165,7 +170,8 @@ func (ps *playbacks) remove(p *playback) bool {
 	was := ps.live[p.id] == p
 	if was {
 		if p.sent > 0 {
-			ps.was, ps.wasAt = p.says, time.Now()
+			ps.was = p.reply()
+			ps.was.Ended = time.Now()
 		}
 		delete(ps.live, p.id)
 		ps.queue = slices.DeleteFunc(ps.queue, func(q *playback) bool { return q == p })
@@ -355,6 +361,9 @@ func (ps *playbacks) room(p *playback, n int64) error {
 			unheard += q.sent - q.played
 		}
 		if unheard == 0 || unheard+n <= ahead {
+			if p.sent == 0 {
+				p.sounded = time.Now()
+			}
 			p.sent += n
 			ps.mu.Unlock()
 			return nil
