@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { lostTone } from "./lost_tone.ts";
+import { lostTone } from "./tones.ts";
 import { OUTPUT_RATE, toFloats } from "./pcm.ts";
 import { ReadinessWatch } from "./readiness_watch.ts";
 import { Redialer } from "./redialer.ts";

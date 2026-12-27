@@ -13,10 +13,11 @@ const replies = [
   "The branch is two commits behind main. I merged main in, resolved one conflict in the changelog, and ran the tests again. Everything passes. The next step is the review, which I have started.\n",
 ];
 
-// The models that take as long as a quick agent does.
-const slow: Record<string, (turn: number) => string> = {
-  "acceptance/thinking": () => "OK, noted.",
-  "acceptance/long": turn => replies[[1, 4, 5][turn % 3]],
+// The models that take as long as an agent does, a quick one or not.
+const slow: Record<string, { ms: number; says: (turn: number) => string }> = {
+  "acceptance/thinking": { ms: 3000, says: () => "OK, noted." },
+  "acceptance/long": { ms: 3000, says: turn => replies[[1, 4, 5][turn % 3]] },
+  "acceptance/slow": { ms: 17_000, says: () => "OK, noted." },
 };
 
 const args = process.argv.slice(2);
@@ -43,9 +44,9 @@ async function works(stopped: AbortSignal) {
   send({ type: "agent_settled", aborted: false });
 }
 
-async function thinks(reply: string, stopped: AbortSignal) {
+async function thinks(ms: number, reply: string, stopped: AbortSignal) {
   try {
-    await setTimeout(3000, undefined, { signal: stopped });
+    await setTimeout(ms, undefined, { signal: stopped });
   } catch {
     return; // whoever stopped it has said so
   }
@@ -81,7 +82,7 @@ async function serve() {
       const thought = slow[flag("--model")];
       if (thought) {
         work = new AbortController();
-        void thinks(thought(prompts), work.signal);
+        void thinks(thought.ms, thought.says(prompts), work.signal);
         continue;
       }
       says(flag("--model") === "acceptance/brief" ? "OK." : replies[prompts % replies.length]);

@@ -98,7 +98,6 @@
 ## the chat is back
 ## what is said ends
 ## what is said fails
-## 2 minutes pass
 
 - nothing
 
@@ -222,3 +221,8 @@
 - microphone: off
 - voice: opening
 - notice: Slop Voice can’t tell when you speak right now, so hands-free ended. You can still hold the button to talk.
+
+## 2 minutes pass
+
+- says: “Okay, looking into it.”
+- speaking: yes

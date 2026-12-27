@@ -10,6 +10,8 @@ interface Turn {
   prompts?: number;
   silentAfter?: number;
   seenOverheadMs?: number;
+  toneMs?: number;
+  wordsMs?: number;
   turn?: TurnTiming;
   server: Record<string, number>;
 }
@@ -64,6 +66,9 @@ row("synthesis to first sound", 300, server("browser_synthesis_to_audio"));
 row("whole turn", 2500, spoken.map(t => t.turn!.overheadMs));
 row("whole turn, stretch", 1500, spoken.map(t => t.turn!.overheadMs));
 row("whole turn, by the driver's clock", 2500, spoken.map(t => t.seenOverheadMs));
+row("sent to the tone", undefined, turns.map(t => t.toneMs));
+row("sent to the first words", undefined, turns.map(t => t.wordsMs));
+row("reply to its first sound, words before it", undefined, turns.filter(t => t.wordsMs !== undefined).map(t => t.turn?.replyToAudioMs));
 row("talked over, first sound to silence", undefined, turns.filter(t => t.over).map(t => t.silentAfter));
 row("talked over, detection to silence", 200, results.flatMap(r => r.kind === "interruptions" ? r.silentAfterMs : []));
 

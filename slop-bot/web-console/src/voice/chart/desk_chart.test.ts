@@ -63,6 +63,9 @@ const MINUTE = 60_000;
 type Say = Extract<Event, { type: "SAY" }>;
 const say = (one: Words, how: Partial<Say> = {}): Say => ({ type: "SAY", words: one, quiet: false, button: false, progress: "some", at: 0, ...how });
 
+type Due = Extract<Event, { type: "WORDS_DUE" }>;
+const due = (how: Partial<Due>): Due => ({ type: "WORDS_DUE", wanted: true, busy: false, standing: "running", progress: "some", at: 0, ...how });
+
 const endings = [
   { reason: "finished", failure: "", declined: false }, { reason: "interrupted", failure: "", declined: false }, { reason: "failed", failure: "", declined: false },
   { reason: "failed", failure: "consent_needed", declined: true }, { reason: "failed", failure: "consent_needed", declined: false },
@@ -121,8 +124,8 @@ const variants: { [T in Kind]: (context: Context, world: World) => Extract<Event
     ...toSay.filter(({ source }) => source === "progress").flatMap(one => [say(one, { at: MINUTE }), say(one, { progress: "important" }), say(one, { progress: "all" })]),
   ],
   RELEASED: () => [{ type: "RELEASED", progress: "some", at: 0 }],
-  PREPARED: ({ playing }) => playing.filter(({ words: { source }, prepared }) => source === "progress" && !prepared)
-    .flatMap(({ key }) => (["none", "milestone", "warning"] as const).map(is => ({ type: "PREPARED" as const, key, class: is, at: 0 }))),
+  PREPARED: ({ playing }) => playing.filter(({ words: { source, filler }, prepared }) => (source === "progress" || filler) && !prepared)
+    .flatMap(({ key, words: { filler } }) => (filler ? ["announcement"] as const : ["none", "milestone", "warning"] as const).map(is => ({ type: "PREPARED" as const, key, class: is, at: 0 }))),
   PLAYED: (_, { player }) => [0, ...player].flatMap(key => endings.map(ending => Object.assign({ type: "PLAYED" as const, key, at: 0 }, ending))),
   STOP_SPEAKING: () => [{ type: "STOP_SPEAKING" }],
   QUIET: () => [{ type: "QUIET" }],
@@ -130,10 +133,12 @@ const variants: { [T in Kind]: (context: Context, world: World) => Extract<Event
   TAKEN_BACK: () => [request, new SpokenRequest(chat)].map(one => ({ type: "TAKEN_BACK", request: one })),
   LEFT: () => [{ type: "LEFT", message: "20", turn: "10" }, { type: "LEFT", message: "20", notice: "It’s on screen." }],
   HUNG_UP: () => [],
+  REQUEST_SENT: () => [[true, false], [true, true], [false, false]].map(([wanted, talking]) => ({ type: "REQUEST_SENT", turn: "10", wanted, talking })),
+  WORDS_DUE: () => [due({}), due({ standing: "queued" }), due({ standing: "unknown" }), due({ standing: "over" }), due({ busy: true }), due({ wanted: false }), due({ at: MINUTE })],
 };
 
 const kinds = Object.keys(variants) as Kind[];
-const due: Partial<Record<Kind, Timer>> = { CUT_OFF_DUE: "cut_off", REOPEN_DUE: "reopening", FADED: "dying_away" };
+const ends: Partial<Record<Kind, Timer>> = { WORDS_DUE: "words", CUT_OFF_DUE: "cut_off", REOPEN_DUE: "reopening", FADED: "dying_away" };
 
 // heardOut is what is left to be said once one part of it was.
 function heardOut(aloud: World["aloud"], id: string): World["aloud"] {
@@ -142,7 +147,7 @@ function heardOut(aloud: World["aloud"], id: string): World["aloud"] {
 }
 
 function begin(before: World, event: Event): World {
-  const world = { ...before, timers: before.timers.filter(timer => timer !== due[event.type]) };
+  const world = { ...before, timers: before.timers.filter(timer => timer !== ends[event.type]) };
   if ("attempt" in event && event.attempt === world.asked) world.asked = undefined;
   if (event.type === "ASKING") world.question = event.question;
   if (event.type === "WORDED") world.wording = world.wording === event.id ? undefined : world.wording;
@@ -220,7 +225,7 @@ function known({ command }: Context, id: string | undefined) {
   return id?.startsWith("command") ? undefined : id;
 }
 
-const told = ({ source, wanted, late, request: of }: Words) => [source, wanted, late, !!of];
+const told = ({ source, wanted, late, filler, request: of }: Words) => [source, wanted, late, filler, !!of];
 
 // spoken tells apart what is said, waits or was: which it is by its number doesn't
 // matter, nor what was said last.
@@ -234,7 +239,7 @@ const exploreAll = (types: Kind[], but: (event: Event) => boolean = () => false)
   world: { call: "none", timers: [], following: false, player: [] },
   // A timer that doesn't run can't go off, and what was asked for is answered once.
   events: ({ context }, world) => types.flatMap((type): Event[] => variants[type](context, world)).filter(event => {
-    const timer = due[event.type];
+    const timer = ends[event.type];
     if (but(event)) return false;
     return timer ? world.timers.includes(timer) : !("attempt" in event) || event.attempt !== context.attempt || world.asked === context.attempt;
   }),
@@ -243,6 +248,7 @@ const exploreAll = (types: Kind[], but: (event: Event) => boolean = () => false)
   // Nor does it which chat it is.
   key: ({ at, context }, world) => {
     const { attempt, visit, following, recovered, command, question, asked: put, unclear, reading } = context;
+    const { sent, nth, untold } = context;
     const { asked, wording, aloud, question: _question, player, ...rest } = world;
     return {
       at, visit: visit && (types.includes("ASKING") || visit), following, recovered, rest, due: asked === attempt, late: asked !== undefined && asked !== attempt,
@@ -250,6 +256,8 @@ const exploreAll = (types: Kind[], but: (event: Event) => boolean = () => false)
       put: known(context, put), unclear: known(context, unclear), wording: wording !== undefined && wording === put, aloud: aloud?.id === reading?.id,
       doubtful: !!context.doubtfulCancel, reading: [known(context, reading?.id), at.question === "being_read" && reading?.left],
       speech: spoken(context, player),
+      // Which of the later words they are makes no difference.
+      waiting: [!!sent, Math.min(nth, 2), !!untold],
     };
   },
 });
@@ -263,14 +271,31 @@ const ofCommands: Kind[] = ["RUN", "MAKE_CHAT", "GO_TO", "FOUND", "YES", "NO", "
 const ofQuestions: Kind[] = ["ASKING", "WORDED", "NOT_SAID", "HEARD_OUT", "FADED", "TALKED_OVER"];
 const ofTurns: Kind[] = ["CANCEL_SAID", "CANCEL", "KEEP_TURN", "CANCEL_OVER"];
 const ofSpeech: Kind[] = ["SAY", "RELEASED", "PREPARED", "PLAYED", "STOP_SPEAKING", "QUIET", "OVERTAKEN", "TAKEN_BACK", "LEFT", "HUNG_UP", "TURNED"];
+const ofWaiting: Kind[] = ["REQUEST_SENT", "WORDS_DUE"];
 const ofBoth: Kind[] = ["ASK", "HUSH", "ANSWER"];
-const reach = exploreAll(kinds.filter(kind => ![...ofCommands, ...ofQuestions, ...ofTurns, ...ofSpeech, ...ofBoth].includes(kind)));
+const reach = exploreAll(kinds.filter(kind => ![...ofCommands, ...ofQuestions, ...ofTurns, ...ofSpeech, ...ofWaiting, ...ofBoth].includes(kind)));
 const commands = exploreAll([...ofCommands, ...ofBoth, "SELECT", "CHAT_OPENED"]);
 const asking = exploreAll([...ofQuestions, ...ofBoth, "NO", "SELECT", "LEAVE", "CHAT_OPENED"], event => event.type === "ASK" && event.ask.kind !== "which");
 const turns = exploreAll([...ofTurns, "SELECT", "LEAVE", "CHAT_OPENED"]);
 const speech = exploreAll([...ofSpeech, "HANDS_FREE_ON", "LINK_OPENED", "LINK_LOST"], event =>
   (event.type === "LINK_OPENED" && event.reason === "recovery") || (event.type === "LINK_LOST" && event.failed));
-const all = [reach, commands, asking, turns, speech];
+// Filling a silence depends on all of it, a little, which is too much to go
+// through at once: once with what the page is doing beside it, and once with what
+// is being said.
+const isPlain = (event: Event) => (event.type !== "LINK_OPENED" || event.reason === "first") && (event.type !== "LINK_LOST" || !event.failed) &&
+  (event.type !== "SELECT" || (!event.made && event.chat !== undefined)) && (event.type !== "PLAYED" || event.failure === "");
+// Enough of what is said, and of the call, to be in the way of words or not.
+const isSaid = (event: Event) => event.type !== "SAY" ||
+  (event.at === 0 && !event.quiet && !event.button && event.progress === "some" && (event.words === toSay[1] || event.words === reply));
+const isOpen = (event: Event) => (event.type !== "SELECT" || event.chat === "7") && (event.type !== "FOLLOWING" || event.status === "live") &&
+  (event.type !== "LINK_OPENED" || event.idle) && (!("attempt" in event) || event.attempt !== 0);
+const isHeard = (event: Event) => (event.type !== "PLAYED" || event.reason !== "failed") && (event.type !== "PREPARED" || event.class !== "warning");
+const besides = exploreAll([...ofWaiting, "PLAYED", "STOP_SPEAKING", "HANDS_FREE_ON", "LINK_OPENED", "LINK_LOST", "SELECT", "CHAT_OPENED", "FOLLOWING", "ASKING", "CANCEL", "CANCEL_OVER"],
+  event => !isPlain(event) || (event.type === "FOLLOWING" && event.status === "unavailable") || (event.type === "ASKING" && (event.anew || !!event.question?.aloud)));
+const speaking = exploreAll([...ofWaiting, "SAY", "PREPARED", "PLAYED", "STOP_SPEAKING", "QUIET", "OVERTAKEN", "TAKEN_BACK", "HANDS_FREE_ON", "LINK_OPENED", "SELECT", "CHAT_OPENED", "FOLLOWING"],
+  event => ![isPlain, isSaid, isOpen, isHeard].every(is => is(event)));
+const filling = { ...speaking, places: [...besides.places, ...speaking.places], steps: [...besides.steps, ...speaking.steps] };
+const all = [reach, commands, asking, turns, speech, besides, speaking];
 
 const isJoined = ({ at }: DeskSnapshot) => ["joining", "live", "shaky", "cut_off", "gone"].includes(at.chat);
 const story = (place: Stepped["from"]) => pathTo(place).map(event => JSON.stringify(event));
@@ -289,6 +314,7 @@ function whenever(which: (effect: Effect) => boolean, rule: (step: Stepped) => b
   expect(broken && [...story(broken.from), JSON.stringify(broken.event)]).toBeUndefined();
 }
 
+const isFiller = (effect: Effect) => effect.do === "say" && !!effect.words.filler;
 const isMilestone = (effect: Effect) => effect.do === "say" && effect.words.source === "progress" && !effect.noMilestone;
 
 // How many words answer a turn, and how many of those are being said, or wait.
@@ -484,6 +510,53 @@ describe("in every state that can be reached", () => {
     const those = speech.steps.filter(({ from, after }) => after.at.link === "connected" && shownOf(from.snapshot).speaking !== shownOf(after).speaking);
     expect(those.length).toBeGreaterThan(0);
     for (const { effects } of those) expect(effects).toContainEqual({ do: "tune" });
+  });
+
+  it("fills a silence only while the user waits, with a chat in reach and a call, and nothing else going on", () => {
+    whenever(isFiller, ({ event, from: { snapshot: { at, context } } }) => event.type === "WORDS_DUE" && event.wanted && !event.busy &&
+      (event.standing === "running" || event.standing === "queued") && at.waiting === "waiting" && at.link === "connected" && at.chat === "live" &&
+      at.question === "none" && at.speech === "silent" && !context.playing.length, filling.steps);
+  });
+
+  it("waits for the next words just as long as there is something to wait for", () => {
+    always(({ at }, { timers }) => timers.includes("words") === (at.waiting === "waiting"), filling);
+    always(({ at }) => at.waiting === "idle" || at.link === "connected", filling);
+  });
+
+  it("sounds once what was said is sent, unless something else does", () => {
+    whenever(effect => effect.do === "tone", ({ event, from: { snapshot } }) =>
+      event.type === "REQUEST_SENT" && event.wanted && !event.talking && !snapshot.context.playing.length, filling.steps);
+  });
+
+  it.each<[string, (event: Event, visit?: string) => boolean]>([
+    ["the user wants silence", ({ type }) => type === "STOP_SPEAKING" || type === "QUIET"],
+    ["the user is elsewhere", (event, visit) => event.type === "SELECT" && event.chat !== visit],
+    ["the call is over", ({ type }) => type === "LINK_LOST" || type === "HANDS_FREE_ON"],
+    ["the turn was cancelled", (event, visit) => event.type === "CANCEL_OVER" && event.outcome === "cancelled" && event.chat.id === visit],
+    ["the reply is there", event => event.type === "WORDS_DUE" && event.standing === "over"],
+  ])("says no more once %s", (_, is) => {
+    const those = filling.steps.filter(({ event, from }) => from.snapshot.at.waiting === "waiting" && is(event, from.snapshot.context.visit?.id));
+    expect(those.length).toBeGreaterThan(0);
+    for (const { after } of those) expect(after.at.waiting).toBe("idle");
+  });
+
+  it("gives way at once to the user, and to a reply unless it has begun", () => {
+    const those = filling.steps.filter(({ event, from }) => (event.type === "TAKEN_BACK" || event.type === "OVERTAKEN") && from.snapshot.context.playing.some(({ words: { filler } }) => filler));
+    expect(new Set(those.map(({ event }) => event.type)).size).toBe(2);
+    for (const { event, from, after } of those) {
+      const begun = from.snapshot.context.playing.filter(({ words: { filler }, prepared }) => filler && prepared);
+      expect(after.context.playing.filter(({ words: { filler } }) => filler)).toEqual(event.type === "OVERTAKEN" ? begun : []);
+    }
+  });
+
+  it("says what the agent does only from its own words, not in the first ones, and not twice", () => {
+    const those = filling.steps.filter(({ event, effects }) => event.type === "WORDS_DUE" && effects.some(effect => effect.do === "say_anew" && !effect.words.filler));
+    expect(those.length).toBeGreaterThan(0);
+    for (const { event, from: { snapshot: { context } }, effects } of those) {
+      expect(context.nth).toBeGreaterThan(0);
+      expect(effects).toContainEqual({ do: "say_anew", words: context.untold });
+      expect(event.type === "WORDS_DUE" && event.at - context.milestoneAt).toBeGreaterThanOrEqual(MINUTE); // no sooner than progress is wanted
+    }
   });
 
   it("has a way on to silence", () => {

@@ -34,6 +34,8 @@ export interface Speech {
   // The messages read aloud, the latest last, and those that should have been.
   told: readonly string[];
   unspoken: readonly string[];
+  // The last that an agent said it is doing, if that came too soon after the one before.
+  untold?: Words;
   // When a milestone was last said, and what the page said last and when that
   // ended. Times are the events' own.
   milestoneAt: number;
@@ -68,7 +70,7 @@ const left = (unspoken: readonly string[], message: string | undefined) => messa
 
 // isDue reports whether a milestone may be said. One at a time, as each is out of
 // date by the next.
-function isDue({ playing, milestoneAt }: Pick<Context, "playing" | "milestoneAt">, { progress, at }: Pick<Of<"SAY">, "progress" | "at">) {
+export function isDue({ playing, milestoneAt }: Pick<Context, "playing" | "milestoneAt">, { progress, at }: Pick<Of<"SAY">, "progress" | "at">) {
   if (progress === "important" || playing.some(({ milestone }) => milestone)) return false;
   return progress === "all" || at - milestoneAt >= MILESTONE_EVERY_MS;
 }
@@ -76,17 +78,18 @@ function isDue({ playing, milestoneAt }: Pick<Context, "playing" | "milestoneAt"
 function say(context: Context, all: readonly Words[], event: Pick<Of<"SAY">, "progress" | "at">): Did {
   const { milestoneAt } = context;
   const playing = [...context.playing];
-  let { said, told, unspoken } = context;
+  let { said, told, unspoken, untold } = context;
   const effects: Effect[] = [];
   for (const words of all) {
     const { source, late, message } = words;
     const milestone = source === "progress" && !late && isDue({ playing, milestoneAt }, event);
+    if (source === "progress") untold = milestone || late ? undefined : words;
     said++;
     playing.push({ key: said, words, milestone });
     if (message) [told, unspoken] = [withLast(told, message), without(unspoken, message)];
     effects.push({ do: "say", key: said, words, noMilestone: source === "progress" && !milestone });
   }
-  return { keep: { playing, said, told, unspoken }, do: [...effects, ...tuned(context.playing, playing)] };
+  return { keep: { playing, said, told, unspoken, untold }, do: [...effects, ...tuned(context.playing, playing)] };
 }
 
 // leave is for words that nobody can hear, as there is no call.
@@ -139,10 +142,11 @@ const released = (...to: [...State[], State]): Moves<"RELEASED"> => [
   ...leads<"RELEASED">((context, event) => unsaidThen(context, all => say(context, all, event)), ...to),
 ];
 
-const prepared: Act<"PREPARED"> = ({ playing: before, milestoneAt }, { key, class: is, at }) => {
-  if (!before.some(one => one.key === key)) return {};
+const prepared: Act<"PREPARED"> = ({ playing: before, milestoneAt, untold }, { key, class: is, at }) => {
+  const about = before.find(one => one.key === key);
+  if (!about) return {};
   const playing = before.map(one => one.key === key ? { ...one, prepared: is } : one);
-  return { keep: { playing, milestoneAt: is === "milestone" ? at : milestoneAt }, do: tuned(before, playing) };
+  return { keep: { playing, milestoneAt: is === "milestone" ? at : milestoneAt, untold: is !== "none" && about.words === untold ? undefined : untold }, do: tuned(before, playing) };
 };
 
 // played is for what was said to its end, stopped, talked over or never heard.
@@ -167,9 +171,10 @@ const played: Act<"PLAYED"> = ({ playing: before, told, unspoken }, { key, reaso
 };
 
 // takenBack is what was to be said of a request that the user goes on with. A
-// question about it is asked anew of the whole.
+// question about it is asked anew of the whole, and words to fill a silence are
+// in the way of whatever the user says.
 const takenBack: Act<"TAKEN_BACK"> = ({ playing: before, told }, { request }) => {
-  const those = before.filter(({ words }) => words.request === request);
+  const those = before.filter(({ words }) => words.filler || words.request === request);
   const playing = before.filter(one => !those.includes(one));
   const back = those.flatMap(({ words }) => words.source === "announcement" ? [] : [words]);
   return {
@@ -179,11 +184,13 @@ const takenBack: Act<"TAKEN_BACK"> = ({ playing: before, told }, { request }) =>
 };
 
 // overtaken is progress that nobody has heard yet, now that there is a reply.
-// What must be heard is said all the same, before it.
+// What must be heard is said all the same, before it. The words to fill a silence
+// finish if they have begun, so that they aren't cut off in the middle.
 const overtaken: Act<"OVERTAKEN"> = ({ unsaid, playing }) => ({
-  keep: { unsaid: unsaid.map(words => Object.assign({}, words, { late: true })) },
+  keep: { unsaid: unsaid.map(words => Object.assign({}, words, { late: true })), untold: undefined },
   do: playing.flatMap(({ key, words, milestone, prepared: is }, i): Effect[] => {
     // The first is what is being heard, once it is prepared.
+    if (words.filler) return is ? [] : [{ do: "stop", key }];
     if (!milestone || (is && (is !== "milestone" || i === 0))) return [];
     return [{ do: "stop", key }, ...(is ? [] : [{ do: "say_anew" as const, words: { ...words, late: true } }])];
   }),
@@ -216,7 +223,7 @@ const anywhere = {
   OVERTAKEN: [{ act: overtaken }] satisfies Moves<"OVERTAKEN">,
   LEFT: [{ act: unheard }] satisfies Moves<"LEFT">,
   HUNG_UP: [{ to: "silent", act: hungUp }] satisfies Moves<"HUNG_UP">,
-  TURNED: [{ act: () => ({ keep: { told: [], unspoken: [], milestoneAt: -Infinity } }) }] satisfies Moves<"TURNED">,
+  TURNED: [{ act: () => ({ keep: { told: [], unspoken: [], untold: undefined, milestoneAt: -Infinity } }) }] satisfies Moves<"TURNED">,
 };
 
 export const speech: DeskRegion<State, Kind> = {

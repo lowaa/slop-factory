@@ -82,8 +82,22 @@ function Progress({ state, change }: Part) {
       <legend>While the agent works</legend>
       <Choose label="Progress" value={settings.progress} names={frequencyNames} order={frequencies} change={progress => change({ progress })}
         hint="Only for what you asked for by voice, while this page is open." />
+      <Signals on={settings.signals} change={signals => change({ signals })} />
       <QuietHours hours={settings.quietHours} change={quietHours => change({ quietHours })} />
     </fieldset>
+  );
+}
+
+function Signals({ on, change }: { on: boolean; change: (on: boolean) => void }) {
+  const id = useId();
+  return (
+    <>
+      <label className="voice-check">
+        <input type="checkbox" checked={on} aria-describedby={id} onChange={event => change(event.target.checked)} />
+        Say that it heard you and is working
+      </label>
+      <small id={id}>A soft sound once what you said is sent, and a few words while there is no answer yet.</small>
+    </>
   );
 }
 

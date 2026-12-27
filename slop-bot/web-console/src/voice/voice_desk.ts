@@ -1,10 +1,11 @@
 import {
-  Backoff, keepScreenOn, lostTone, microphoneHelp, microphoneProblem, onReturn, Redialer, StreamError, Talk, UsualLevel, VoiceSession,
+  Backoff, heardTone, keepScreenOn, lostTone, microphoneHelp, microphoneProblem, onReturn, Redialer, StreamError, Talk, UsualLevel, VoiceSession,
   type Doubt, type Listening, type Mode, type ReadinessWatch, type Sensitivity, type SessionEvents,
 } from "@slop-factory/voice";
 import { deskChart, shownOf, type Effect, type Event, type Reason, type Shown, type Timer, type Visit } from "./chart/desk_chart";
 import { openId } from "./chart/question_region";
 import { Timers } from "./chart/timers";
+import type { Standing } from "./chart/waiting_region";
 import { picks } from "./command_question";
 import { canStartHandsFree, canTalk, closed, isAsking, type Desk, type DeskPage, type DeskParts, type DeskState, type Speaker, type Turn } from "./desk";
 import { isEcho, type Aloud } from "./echo";
@@ -18,7 +19,7 @@ import { isOnlyChoice, mayGoOn, parseAnswer, parseCommand } from "./phrases";
 import { askAloud, isCommand, type Open } from "./questions";
 import { isYesOrNo, Repeats } from "./repeats";
 import { Replies } from "./replies";
-import { deaf } from "./services";
+import { deaf, isSilent } from "./services";
 import type { Overrides } from "./settings";
 import { mayBeStop, spokenOrder } from "./spoken_order";
 import { SpokenRequest, type Words } from "./spoken_request";
@@ -101,6 +102,11 @@ const endings: Partial<Record<HandsFreeEnd, string>> = {
 
 // Shorter than this, what was said meanwhile gets through all the same.
 const CUT_OFF_MS = 10_000;
+
+// How long there is no answer until words fill the silence: the first time, and
+// each time after. Making them takes some 0.3 s, so they are heard after about 2 s
+// and 15 s.
+const WORDS_AFTER_MS = [1700, 13_000, 60_000, 300_000];
 
 // Hands-free, speech is noticed a little after it began.
 const NOTICED_WITHIN_MS = 2000;
@@ -637,7 +643,7 @@ export class VoiceDesk implements Desk {
   // those are dropped only if they would have been held or obeyed.
   private isOwnVoice({ usual, sensitivity }: Call, words: Utterance, page: Aloud[], level?: number) {
     const echoed = page.filter(aloud => isEcho(words.text, aloud));
-    if (echoed.some(({ aside }) => aside)) return true;
+    if (echoed.some(({ aside, filler }) => aside || filler)) return true;
     if (!echoed.length || spokenOrder(words.text)) return false;
     return !!strayIn(words.doubts) || !!orderIn(words) || (level !== undefined && usual.isDistant(level, sensitivity));
   }
@@ -795,6 +801,32 @@ export class VoiceDesk implements Desk {
     }
     this.replies.expectMore(message, earlier, joins);
     if (answered && request === this.request) this.dropHeld();
+    if (submitted) this.happens({ type: "REQUEST_SENT", turn: message, wanted: this.signals, talking: this.isTalking });
+  }
+
+  // signals is whether the user is to hear that they were heard.
+  private get signals() {
+    const { quiet, settings, services } = this.state.snapshot().personal;
+    return settings.signals && !quiet && !isSilent(services);
+  }
+
+  // isTalking reports whether the user is, or what they said has no words yet.
+  private get isTalking() {
+    const { hands, talk, transcribing } = this.state.snapshot();
+    return (hands ? hands.hearing : talk !== "off") || transcribing;
+  }
+
+  // standing is what became of a prompt, as far as the page was told.
+  private standing(prompt: string): Standing {
+    const { chat } = this.state.snapshot();
+    if (!this.replies.awaits([prompt])) return "over";
+    if (chat?.queued.includes(prompt)) return "queued";
+    return chat?.working ? "running" : "unknown";
+  }
+
+  private wordsDue() {
+    const busy = this.isTalking || this.state.snapshot().sending;
+    this.happens({ type: "WORDS_DUE", wanted: this.signals, busy, standing: this.standing(this.chart.context.sent!), ...this.speaks() });
   }
 
   // hasTurn reports whether a prompt is known to have got a turn of its own.
@@ -981,7 +1013,7 @@ export class VoiceDesk implements Desk {
       case "let_go_of_speaker": return this.letGoOfSpeaker();
       case "use_call": return this.opened(effect.reason);
       case "mourn_call": return this.lost(effect.failed);
-      case "start_timer": return this.startTimer(effect.timer);
+      case "start_timer": return this.startTimer(effect.timer, effect.nth);
       case "stop_timer": return this.timers.stop(effect.timer);
       case "stop_following": return this.unfollow?.();
       case "turn_to": return this.turnTo(effect.chat);
@@ -1006,6 +1038,7 @@ export class VoiceDesk implements Desk {
       case "stop_speaking": return this.stopSpeaking();
       case "say": return this.say(effect);
       case "stop": return this.stop(effect.key);
+      case "tone": return this.call!.speaker.cue(heardTone());
       case "say_anew": return void this.speak(effect.words);
       case "hold_back": return effect.words.request!.hold(effect.words);
       case "drop_held_back": return this.dropHeld();
@@ -1020,9 +1053,10 @@ export class VoiceDesk implements Desk {
     }
   }
 
-  private startTimer(timer: Timer) {
+  private startTimer(timer: Timer, nth = 0) {
     if (timer === "cut_off") this.timers.start(timer, CUT_OFF_MS, () => this.happens({ type: "CUT_OFF_DUE" }));
     else if (timer === "dying_away") this.timers.start(timer, this.call!.speaker.lagMs, () => this.happens({ type: "FADED" }));
+    else if (timer === "words") this.timers.start(timer, WORDS_AFTER_MS[Math.min(nth, WORDS_AFTER_MS.length - 1)], () => this.wordsDue());
     else this.timers.start(timer, this.reopen.next(), () => this.happens({ type: "REOPEN_DUE", seen: !document.hidden }));
   }
 

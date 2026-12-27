@@ -9,6 +9,8 @@ export interface VoiceSettings {
   code: NonNullable<SpeechOptions["code"]>;
   rate: number;
   progress: ProgressFrequency;
+  // Whether the user hears that what they said was sent, and is worked on.
+  signals: boolean;
   sensitivity: Sensitivity;
   // Such as "22:00-07:00", by this device's clock. "" is none.
   quietHours: string;
@@ -37,7 +39,7 @@ const slowest = 0.5;
 const fastest = 2;
 
 const builtIn: VoiceSettings = {
-  preset: "concise", verbosity: "normal", tone: "neutral", code: "cue", rate: 1, progress: "some", sensitivity: "normal",
+  preset: "concise", verbosity: "normal", tone: "neutral", code: "cue", rate: 1, progress: "some", signals: true, sensitivity: "normal",
   quietHours: "", transcription: "", synthesis: "", voices: {}, names: [], pronunciations: {},
 };
 
@@ -65,7 +67,7 @@ const record = (value: unknown): value is Record<string, string> =>
 
 const checks: Record<keyof VoiceSettings, Check> = {
   preset: oneOf(presets), verbosity: oneOf(verbosities), tone: oneOf(tones), code: oneOf(codes),
-  progress: oneOf(frequencies), sensitivity: oneOf(sensitivities),
+  progress: oneOf(frequencies), sensitivity: oneOf(sensitivities), signals: value => typeof value === "boolean",
   rate: value => typeof value === "number" && value >= slowest && value <= fastest,
   quietHours: value => typeof value === "string" && validQuietHours(value),
   transcription: text, synthesis: text, voices: record,

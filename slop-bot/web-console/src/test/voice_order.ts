@@ -55,6 +55,7 @@ export class VoiceOrder {
   private speaker({ log }: TestSpeaker, says: (line: string) => void) {
     follow(log, line => {
       if (line === "unlock" || line === "close") says(`${line}s the speaker`);
+      else if (line === "cue") says("sounds that it was heard");
       else if (line.startsWith("play lost")) says("sounds that nobody listens");
     });
   }

@@ -9,10 +9,11 @@
 - hangs up; closes the speaker; says (announcement)
 - lets go of the microphone; drops what is heard
 - lets go of the microphone; drops what is heard; calls (push_to_talk, first); sounds that nobody listens
-- lets go of the microphone; drops what is heard; hangs up; calls (push_to_talk, first); sounds that nobody listens
 - lets go of the microphone; drops what is heard; reports a turn
-- opens the chat; sends to the agent (start)
+- opens the chat; sends to the agent (start); sounds that it was heard
 - renames a chat; says (announcement)
+- reports a turn; calls (push_to_talk, first); sounds that nobody listens
+- says (announcement); says (progress)
 - says (progress); hangs up; closes the speaker
 - stops what is said; calls (push_to_talk, first); sounds that nobody listens
 - stops what is said; hangs up; calls (push_to_talk, first); sounds that nobody listens
@@ -23,6 +24,7 @@
 - hangs up; closes the speaker
 - hangs up; closes the speaker; says (announcement)
 - renames a chat; says (announcement)
+- sends to the agent (start); sounds that it was heard
 
 ## ends hands-free
 
@@ -30,7 +32,6 @@
 - lets go of the microphone; drops what is heard; calls (push_to_talk, first)
 - lets go of the microphone; drops what is heard; hangs up; calls (push_to_talk, first)
 - lets go of the microphone; drops what is heard; reports a turn; calls (push_to_talk, first)
-- lets go of the microphone; drops what is heard; reports a turn; hangs up; calls (push_to_talk, first)
 - lets go of the microphone; drops what is heard; reports a turn; makes a chat; hangs up; calls (push_to_talk, first); goes to a chat; opens the chat
 - lets go of the microphone; drops what is heard; says (announcement); stops what is said; hangs up; calls (push_to_talk, first)
 - lets go of the microphone; drops what is heard; stops what is said; calls (push_to_talk, first)
@@ -53,7 +54,6 @@
 - goes to a chat; opens the chat
 - goes to a chat; opens the chat; opens the microphone; says (announcement)
 - goes to a chat; opens the chat; says (announcement)
-- goes to a chat; opens the chat; says (announcement); opens the chat; sends to the agent (queue)
 - goes to a chat; opens the microphone
 - goes to a chat; reports a turn; lets go of the microphone; drops what is heard; opens the chat; opens the microphone; says (announcement)
 - goes to a chat; reports a turn; lets go of the microphone; drops what is heard; opens the chat; says (announcement)
@@ -121,7 +121,7 @@
 - lets go of the microphone; drops what is heard
 - lets go of the microphone; drops what is heard; says (announcement)
 - lets go of the microphone; drops what is heard; says (reply)
-- lets go of the microphone; drops what is heard; sends to the agent (start)
+- lets go of the microphone; drops what is heard; sends to the agent (start); sounds that it was heard
 - lets go of the microphone; drops what is heard; stops what is said; says (announcement)
 
 ## opens the settings
@@ -129,6 +129,7 @@
 - lets go of the microphone; drops what is heard
 - lets go of the microphone; drops what is heard; says (announcement)
 - lets go of the microphone; drops what is heard; sends to the agent (start)
+- lets go of the microphone; drops what is heard; sends to the agent (start); sounds that it was heard
 - lets go of the microphone; drops what is heard; stops what is said; says (announcement)
 
 ## presses the button
@@ -137,12 +138,12 @@
 - calls (push_to_talk, recovery); unlocks the speaker; opens the microphone; unlocks the speaker; reports a turn
 - reports a turn; unlocks the speaker; opens the microphone
 - stops what is said; reports a turn; stops what is said; reports a turn; stops what is said; reports a turn; unlocks the speaker; opens the microphone
+- stops what is said; reports a turn; stops what is said; reports a turn; stops what is said; unlocks the speaker; opens the microphone
 - stops what is said; reports a turn; stops what is said; unlocks the speaker; opens the microphone
 - stops what is said; reports a turn; unlocks the speaker; opens the microphone
 - stops what is said; unlocks the speaker; opens the microphone
 - stops what is said; unlocks the speaker; opens the microphone; reports a turn
 - unlocks the speaker; opens the microphone
-- unlocks the speaker; opens the microphone; reports a turn
 
 ## says no on screen
 
@@ -150,15 +151,18 @@
 - lets go of the microphone; drops what is heard
 - opens the chat; opens the microphone; sends to the agent (start)
 - opens the chat; says (announcement); sends to the agent (start)
-- opens the chat; sends to the agent (join)
+- opens the chat; sends to the agent (join); sounds that it was heard
 - opens the chat; sends to the agent (start)
 - opens the chat; sends to the agent (start); reports a turn
 - opens the chat; sends to the agent (start); reports a turn; says (announcement)
-- opens the microphone; sends to the agent (queue)
+- opens the chat; sends to the agent (start); sounds that it was heard; sends to the agent (start)
 - opens the microphone; sends to the agent (start)
 - opens the microphone; sends to the agent (start); lets go of the microphone
-- sends to the agent (start); says (announcement)
+- sends to the agent (queue); sounds that it was heard
 - sends to the agent (start); sends to the agent (queue)
+- sends to the agent (start); sounds that it was heard
+- sends to the agent (start); sounds that it was heard; says (announcement)
+- sends to the agent (start); sounds that it was heard; sends to the agent (start)
 
 ## says yes on screen
 
@@ -167,7 +171,6 @@
 - opens the chat; opens the microphone; sends to the agent (start); reports a turn
 - opens the chat; opens the microphone; sends to the agent (start); reports a turn; says (announcement)
 - opens the chat; opens the microphone; sends to the agent (start); says (announcement)
-- opens the chat; says (announcement); sends to the agent (queue)
 - opens the chat; says (announcement); sends to the agent (queue); reports a turn
 - opens the chat; says (announcement); sends to the agent (start)
 - opens the chat; says (announcement); sends to the agent (start); reports a turn
@@ -188,15 +191,17 @@
 - opens the chat; sends to the agent (start); reports a turn; opens the chat; sends to the agent (queue); reports a turn
 - opens the chat; sends to the agent (start); reports a turn; opens the chat; sends to the agent (queue); reports a turn; opens the chat; sends to the agent (queue); reports a turn
 - opens the chat; sends to the agent (start); reports a turn; says (announcement)
-- opens the chat; sends to the agent (start); says (announcement)
+- opens the chat; sends to the agent (start); sounds that it was heard
+- opens the chat; sends to the agent (start); sounds that it was heard; says (announcement)
 - opens the microphone; sends to the agent (start)
 - opens the microphone; sends to the agent (start); sends to the agent (queue)
+- opens the microphone; sends to the agent (start); sounds that it was heard
 - says (announcement); sends to the agent (start)
-- sends to the agent (queue); says (announcement)
+- sends to the agent (queue); sounds that it was heard
+- sends to the agent (queue); sounds that it was heard; sends to the agent (queue); sounds that it was heard; says (announcement)
 - sends to the agent (start); lets go of the microphone; drops what is heard
 - sends to the agent (start); opens the chat; sends to the agent (join)
 - sends to the agent (start); opens the chat; sends to the agent (join); calls (push_to_talk, recovery); unlocks the speaker
-- sends to the agent (start); opens the chat; sends to the agent (join); opens the chat; sends to the agent (join)
 - sends to the agent (start); opens the chat; sends to the agent (join); sends to the agent (start)
 - sends to the agent (start); opens the chat; sends to the agent (join); sends to the agent (start); sends to the agent (queue)
 - sends to the agent (start); opens the microphone
@@ -204,20 +209,27 @@
 - sends to the agent (start); reports a turn
 - sends to the agent (start); reports a turn; says (announcement)
 - sends to the agent (start); says (announcement)
+- sends to the agent (start); sounds that it was heard
+- sends to the agent (start); sounds that it was heard; opens the chat; sends to the agent (join); sounds that it was heard; opens the chat; sends to the agent (join); sounds that it was heard
+- sends to the agent (start); sounds that it was heard; says (announcement)
+- sends to the agent (start); sounds that it was heard; sends to the agent (start)
+- sends to the agent (start); sounds that it was heard; sends to the agent (start); sounds that it was heard
 - unlocks the speaker; goes to a chat; lets go of the microphone; drops what is heard; opens the chat; opens the microphone; says (announcement)
-- unlocks the speaker; goes to a chat; opens the chat
 - unlocks the speaker; goes to a chat; reports a turn; stops what is said; lets go of the microphone; opens the chat; says (announcement)
 
 ## sends what was
 
 - unlocks the speaker; lets go of the microphone; drops what is heard
 - unlocks the speaker; opens the chat; sends to the agent (join)
+- unlocks the speaker; opens the chat; sends to the agent (join); sounds that it was heard
 - unlocks the speaker; opens the chat; sends to the agent (queue)
 - unlocks the speaker; opens the chat; sends to the agent (start)
 - unlocks the speaker; opens the chat; sends to the agent (start); lets go of the microphone; drops what is heard; opens the microphone
 - unlocks the speaker; opens the chat; sends to the agent (start); reports a turn
-- unlocks the speaker; sends to the agent (queue)
+- unlocks the speaker; opens the chat; sends to the agent (start); sounds that it was heard
+- unlocks the speaker; sends to the agent (queue); sounds that it was heard
 - unlocks the speaker; sends to the agent (start)
+- unlocks the speaker; sends to the agent (start); sounds that it was heard
 
 ## slides off the button
 
@@ -243,7 +255,7 @@
 - calls (hands_free, recovery); unlocks the speaker; opens the microphone; unlocks the speaker; reports a turn
 - hangs up; calls (hands_free, first); unlocks the speaker; opens the microphone
 - hangs up; calls (hands_free, first); unlocks the speaker; opens the microphone; drops what is heard; says (announcement)
-- hangs up; calls (hands_free, first); unlocks the speaker; opens the microphone; opens the chat; sends to the agent (join); opens the chat; sends to the agent (join)
+- hangs up; calls (hands_free, first); unlocks the speaker; opens the microphone; opens the chat; sends to the agent (join); sounds that it was heard; opens the chat; sends to the agent (join); sounds that it was heard
 - stops what is said; hangs up; calls (hands_free, first); unlocks the speaker; opens the microphone
 - stops what is said; hangs up; calls (hands_free, first); unlocks the speaker; opens the microphone; reports a turn
 
@@ -256,6 +268,7 @@
 - cancels the turn; says (reply)
 - cancels the turn; sends to the agent (start); lets go of the microphone; drops what is heard
 - cancels the turn; stops what is said; says (progress); says (reply)
+- cancels the turn; stops what is said; says (reply)
 
 ## taps Read aloud
 
@@ -275,25 +288,28 @@
 - stops what is said; opens the microphone
 - stops what is said; reports a turn
 - stops what is said; reports a turn; stops what is said
-- stops what is said; reports a turn; stops what is said; reports a turn
 - stops what is said; says (announcement)
 
 ## the agent is done
 
 - opens the chat; sends to the agent (start); reports a turn
-- opens the microphone; says (reply)
 - says (progress); says (reply)
 - says (progress); says (reply); drops what is heard
 - says (reply); drops what is heard
 - says (reply); renames a chat
-- says (reply); reports a turn
 - says (reply); sends to the agent (queue)
+- says (reply); sends to the agent (start)
+- sounds that it was heard; opens the microphone; says (reply)
+- sounds that it was heard; reports a turn
+- sounds that it was heard; says (reply)
+- sounds that it was heard; says (reply); sends to the agent (queue)
 - stops what is said; says (progress); says (reply)
+- stops what is said; says (reply)
 
 ## the agent says how it is going
 
 - reports a turn; says (announcement)
-- says (progress); sends to the agent (queue)
+- sounds that it was heard; says (progress); sends to the agent (queue)
 
 ## the chat is out of reach
 
@@ -310,10 +326,11 @@
 - calls (push_to_talk, renewal); hangs up
 - hangs up; closes the speaker
 - hangs up; closes the speaker; says (announcement)
-- hangs up; closes the speaker; sends to the agent (start)
 - lets go of the microphone; drops what is heard
 - lets go of the microphone; drops what is heard; calls (push_to_talk, first); sounds that nobody listens; hangs up; closes the speaker
+- lets go of the microphone; drops what is heard; hangs up; calls (push_to_talk, first); sounds that nobody listens
 - lets go of the microphone; drops what is heard; stops what is said; hangs up; calls (push_to_talk, first); sounds that nobody listens
+- lets go of the microphone; drops what is heard; stops what is said; reports a turn; calls (push_to_talk, first); sounds that nobody listens; hangs up; closes the speaker
 
 ## types
 
@@ -339,28 +356,32 @@
 - hangs up; closes the speaker; opens the chat; sends to the agent (queue)
 - hangs up; closes the speaker; opens the chat; sends to the agent (start)
 - hangs up; closes the speaker; opens the chat; sends to the agent (start); reports a turn; says (announcement)
+- hangs up; closes the speaker; opens the chat; sends to the agent (start); sounds that it was heard
 - hangs up; closes the speaker; says (announcement)
 - hangs up; closes the speaker; says (announcement); sends to the agent (start)
-- hangs up; closes the speaker; sends to the agent (queue)
+- hangs up; closes the speaker; sends to the agent (queue); sounds that it was heard
 - hangs up; closes the speaker; sends to the agent (start)
 - hangs up; closes the speaker; sends to the agent (start); renames a chat
+- hangs up; closes the speaker; sends to the agent (start); sounds that it was heard
 - hangs up; closes the speaker; shows the list
-- hangs up; closes the speaker; stops what is said
 - makes a chat; goes to a chat; lets go of the microphone; drops what is heard; opens the chat; opens the microphone; says (announcement)
 - makes a chat; goes to a chat; opens the chat; says (announcement)
 - makes a chat; goes to a chat; reports a turn; opens the chat
 - makes a chat; goes to a chat; reports a turn; opens the chat; says (announcement)
 - makes a chat; goes to a chat; stops what is said; lets go of the microphone; drops what is heard; opens the chat; opens the microphone; says (announcement); sends to the agent (start); reports a turn
 - opens the chat; goes to a chat; reports a turn; lets go of the microphone; drops what is heard; opens the chat; sends to the agent (start); opens the microphone; says (announcement)
-- opens the chat; sends to the agent (join)
+- opens the chat; says (announcement); sends to the agent (start); reports a turn
 - opens the chat; sends to the agent (join); lets go of the microphone; drops what is heard
-- opens the chat; sends to the agent (join); lets go of the microphone; drops what is heard; opens the microphone
+- opens the chat; sends to the agent (join); lets go of the microphone; drops what is heard; sounds that it was heard; opens the microphone
 - opens the chat; sends to the agent (join); says (progress)
+- opens the chat; sends to the agent (join); sounds that it was heard
 - opens the chat; sends to the agent (start)
 - opens the chat; sends to the agent (start); reports a turn
 - opens the chat; sends to the agent (start); reports a turn; says (announcement)
+- opens the chat; sends to the agent (start); reports a turn; sounds that it was heard
+- opens the chat; sends to the agent (start); sounds that it was heard
 - renames a chat; says (announcement)
-- renames a chat; sends to the agent (start); says (announcement)
+- renames a chat; sends to the agent (start); sounds that it was heard; says (announcement)
 - reports a turn; lets go of the microphone; drops what is heard
 - reports a turn; says (announcement)
 - says (announcement); drops what is heard
@@ -371,18 +392,24 @@
 - says (announcement); sends to the agent (start)
 - says (announcement); sends to the agent (start); opens the chat; sends to the agent (join)
 - says (progress); says (announcement)
-- sends to the agent (queue); drops what is heard; says (announcement)
+- sends to the agent (queue); sounds that it was heard
+- sends to the agent (queue); sounds that it was heard; drops what is heard; says (announcement)
 - sends to the agent (start); drops what is heard; opens the chat; says (announcement); sends to the agent (join)
 - sends to the agent (start); lets go of the microphone; drops what is heard
 - sends to the agent (start); lets go of the microphone; drops what is heard; opens the microphone
-- sends to the agent (start); opens the chat; sends to the agent (join)
-- sends to the agent (start); renames a chat
+- sends to the agent (start); lets go of the microphone; drops what is heard; sounds that it was heard; opens the microphone
 - sends to the agent (start); says (announcement)
 - sends to the agent (start); sends to the agent (queue)
+- sends to the agent (start); sounds that it was heard
+- sends to the agent (start); sounds that it was heard; opens the chat; sends to the agent (join); sounds that it was heard
+- sends to the agent (start); sounds that it was heard; renames a chat
+- sends to the agent (start); sounds that it was heard; says (announcement)
+- sends to the agent (start); sounds that it was heard; sends to the agent (start)
+- sends to the agent (start); sounds that it was heard; sends to the agent (start); sounds that it was heard
 - shows the list; lets go of the microphone; drops what is heard
 - shows the list; says (announcement)
 - shows the list; says (announcement); lets go of the microphone; drops what is heard
-- shows the list; sends to the agent (start); lets go of the microphone; drops what is heard
+- shows the list; sends to the agent (start); sounds that it was heard; lets go of the microphone; drops what is heard
 - stops what is said; opens the microphone; says (announcement)
 - stops what is said; reports a turn
 - stops what is said; reports a turn; cancels the turn

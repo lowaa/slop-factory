@@ -1,8 +1,10 @@
 // What the page says aloud, as far as its microphone may hear it. aside: it is
 // the page's word on what it did with the user's words, which nobody says back.
+// filler: it only fills a silence, so whoever says it is the page.
 export interface Aloud {
   text: string;
   aside?: boolean;
+  filler?: boolean;
 }
 
 const plain = (text: string) => text.toLowerCase().replace(/['’]/g, "").split(/[^\p{L}\p{N}]+/u).filter(Boolean);

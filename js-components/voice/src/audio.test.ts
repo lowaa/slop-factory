@@ -175,6 +175,43 @@ describe("WebAudioPlayer", () => {
     expect(player.hold()).toBeUndefined();
   });
 
+  it("plays a cue at once, with what follows after it, and tells nothing of it", () => {
+    const { context, player, progress, audible } = setup();
+    player.cue(speech(0));
+    player.play("a", second());
+    expect(context.sources.map(s => s.startsAt)).toEqual([0.03, 1.03]);
+    context.advance(1.5);
+    expect(progress).toEqual([]);
+    expect(audible).toEqual([]);
+    expect(player.hold()).toBe("a");
+  });
+
+  it("doesn't play a cue again after a hold, nor over or between what is said", () => {
+    const { context, player } = setup();
+    player.cue(second());
+    context.advance(0.5);
+    expect(player.hold()).toBeUndefined();
+    expect(context.sources[0].stopped).toBe(true);
+    player.cue(second());
+    player.resume();
+    expect(context.sources).toHaveLength(1);
+    player.play("a", second());
+    expect(context.sources[1].startsAt).toBeCloseTo(0.53);
+    player.cue(second());
+    expect(context.sources).toHaveLength(2);
+  });
+
+  it("keeps what is said after a cue behind it when another is stopped", () => {
+    const { context, player } = setup();
+    player.cue(second());
+    player.play("a", second());
+    player.play("b", second());
+    player.stop("a");
+    expect(context.sources.at(-1)!.startsAt).toBeCloseTo(1.03);
+    player.stopAll();
+    expect(context.sources.every(s => s.stopped)).toBe(true);
+  });
+
   it("tells once when a playback was first heard, without its silence", () => {
     const { context, player, audible } = setup();
     Object.assign(context, { outputLatency: 0.2 });
