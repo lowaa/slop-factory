@@ -7,7 +7,7 @@ import { test, type TestContext } from "node:test";
 import { chromium, type Page } from "playwright";
 import { eventually } from "../fixture.ts";
 import { Rig, type RigOptions } from "./rig.ts";
-import { utterances } from "./scores.ts";
+import { utterances as writtenDown } from "./scores.ts";
 
 // The checks that need Slop Voice's real engines, on a machine that has them:
 //
@@ -349,7 +349,7 @@ async function hearsItself(t: TestContext) {
     await eventually(async () => !(await rig.call("GetChat", { id: chat })).chat.live, true); // oxlint-disable-line no-await-in-loop -- as above
   }
   // More than were said are the page's own words, which it knew again.
-  t.diagnostic(`utterances: ${utterances(rig.voice.log).length}, prompts: ${(await rig.prompts(chat)).length}`);
+  t.diagnostic(`utterances: ${writtenDown(rig.voice.log).length}, prompts: ${(await rig.prompts(chat)).length}`);
 }
 
 // byHand is a phone whose own microphone hears a recording.
