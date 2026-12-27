@@ -1,0 +1,207 @@
+# hands-free, at work, question read
+
+## says “Yes”
+## says “No”
+## says “Cancel the turn”
+## says “Start talking”
+## says “Dismiss that”
+## says “Dismiss all”
+## says “Send that”
+## says “Send it”
+## says “The second one”
+## says “Switch to the planning chat”
+## says “Switch to”
+## says “Switch chats”
+## says “More detail”
+## says “Run the tests”
+## says “Merge ticket 99”, in doubt
+## says “Hm”, too short to be sure of
+
+- stops what is said
+- says: “You said: Merge ticket 234. There is no ticket 234. Is that right?”
+- drops what is heard
+- microphone: paused
+- notice: Only “stop” or “cancel” counts while a question is read. Answer once it has been.
+
+## says “Stop”
+## says “Cancel”
+
+- stops what is said
+- question: none
+- notice: Discarded. Nothing was sent.
+- speaking: none
+
+## makes a sound with no words
+
+- stops what is said
+- says: “You said: Merge ticket 234. There is no ticket 234. Is that right?”
+- drops what is heard
+- microphone: paused
+
+## can't be written down
+## presses the button
+## lets go of the button
+## slides off the button
+## starts hands-free
+## unmutes
+## taps Send on what is held
+## taps Dismiss
+## taps Dismiss all
+## comes back from the settings
+## a turn begins
+## a reply comes
+## the chat is back
+## 2 minutes pass
+
+- nothing
+
+## ends hands-free
+
+- drops what is heard
+- stops what is said
+- hangs up
+- connects (push_to_talk, first)
+- hands-free: none
+- microphone: off
+- voice: opening
+- speaking: none
+
+## mutes
+
+- drops what is heard
+- hands-free: muted
+- microphone: off
+
+## taps yes
+
+- sends to 7 (join): “Merge ticket 234.”
+- question: none
+
+## taps no
+
+- question: none
+
+## taps Stop speaking
+
+- stops what is said
+- speaking: none
+
+## taps Read aloud
+
+- stops what is said
+- says (reply): “Two findings are left.”
+- drops what is heard
+- microphone: paused
+- reading: yes
+
+## taps Cancel turn
+
+- cancels turn 10 of 7
+- notice: The turn was cancelled.
+
+## types and sends
+
+- typed: “”
+
+## goes to another chat
+
+- goes to 9
+- stops what is said
+- drops what is heard
+- says: “Now in Slop Factory review.”
+- chat: 9
+- connection to it: connecting
+- microphone: opening
+- question: none
+- page says: Now in Slop Factory review.
+
+## opens the settings
+
+- drops what is heard
+- microphone: off
+
+## leaves the page
+
+- drops what is heard
+- stops what is said
+- hangs up
+- chat: opening
+- connection to it: none
+- hands-free: none
+- microphone: off
+- voice: closed
+- question: none
+- speaking: none
+
+## puts the page out of sight
+
+- drops what is heard
+- stops what is said
+- hangs up
+- connects (push_to_talk, first)
+- hands-free: none
+- microphone: off
+- voice: opening
+- notice: Hands-free ended, as this page was out of sight. Start it again to go on.
+- speaking: none
+
+## the chat is archived
+
+- drops what is heard
+- stops what is said
+- hangs up
+- connects (push_to_talk, first)
+- closed to talk: archived
+- hands-free: none
+- microphone: off
+- voice: opening
+- speaking: none
+
+## the chat is out of reach
+
+- connection to it: reconnecting
+
+## the chat is out of reach for 10 s
+
+- drops what is heard
+- stops what is said
+- hangs up
+- connects (push_to_talk, first)
+- sounds that nobody listens
+- connection to it: reconnecting
+- hands-free: none
+- microphone: off
+- voice: opening
+- notice: Hands-free ended, as Slop-bot can’t be reached. Start it again once it is back.
+- cutOff: yes
+- speaking: none
+
+## what is said ends
+## what is said fails
+
+- speaking: none
+
+## Slop Voice is lost
+
+- hangs up
+- sounds that nobody listens
+- hands-free: none
+- microphone: off
+- voice: lost
+- question: doubts “Merge ticket 234.”, on screen
+- typed: “”
+- speaking: none
+- 1 s later, connects (push_to_talk, recovery)
+- 1 s later, voice: opening
+
+## Slop Voice goes deaf
+
+- drops what is heard
+- stops what is said
+- hangs up
+- connects (push_to_talk, first)
+- hands-free: none
+- microphone: off
+- voice: opening
+- notice: Slop Voice can’t tell when you speak right now, so hands-free ended. You can still hold the button to talk.
+- speaking: none
