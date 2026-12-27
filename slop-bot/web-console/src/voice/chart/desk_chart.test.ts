@@ -448,6 +448,38 @@ describe("in every state that can be reached", () => {
     }
   });
 
+  it("takes no progress for news once there is a reply, but goes on with what is being heard", () => {
+    const those = speech.steps.filter(({ event }) => event.type === "OVERTAKEN");
+    expect(those.some(({ after }) => after.context.unsaid.length)).toBe(true);
+    for (const { from: { snapshot: { context: { playing } } }, after, effects } of those) {
+      expect(after.context.unsaid.every(({ late }) => late)).toBe(true);
+      const heard = playing[0]?.prepared ? playing[0].key : undefined;
+      expect(effects.some(effect => effect.do === "stop" && effect.key === heard)).toBe(false);
+    }
+    whenever(effect => effect.do === "say" && !!effect.words.late, ({ effects }) => !effects.some(effect => isMilestone(effect) && effect.do === "say" && effect.words.late), speech.steps);
+  });
+
+  it("begins afresh in another chat", () => {
+    const those = speech.steps.filter(({ event, from }) => event.type === "TURNED" && from.snapshot.context.milestoneAt === 0 && from.snapshot.context.told.length);
+    expect(those.length).toBeGreaterThan(0);
+    for (const { after } of those) expect(after.context).toMatchObject({ told: [], unspoken: [], milestoneAt: -Infinity });
+  });
+
+  it("hasn’t read aloud what it takes back", () => {
+    whenever(effect => effect.do === "hold_back" && effect.words.source === "reply", ({ after }) => !after.context.told.length, speech.steps);
+  });
+
+  it("marks a reply that failed, unless the user chose to go without", () => {
+    const those = speech.steps.filter(({ event, from }) => event.type === "PLAYED" && event.reason === "failed" && from.snapshot.context.playing.some(({ key, words: one }) => key === event.key && one.source === "reply"));
+    expect(those.length).toBeGreaterThan(0);
+    for (const { event, from, effects, after } of those) {
+      const declined = event.type === "PLAYED" && event.declined && !from.snapshot.context.playing.find(({ key }) => key === event.key)!.words.wanted;
+      expect(effects.some(effect => effect.do === "notice")).toBe(!declined);
+      expect(after.context.told).toEqual([]);
+      if (!declined) expect(after.context.unspoken).toEqual(["20"]);
+    }
+  });
+
   it("listens anew as it starts and ends being heard", () => {
     const those = speech.steps.filter(({ from, after }) => after.at.link === "connected" && shownOf(from.snapshot).speaking !== shownOf(after).speaking);
     expect(those.length).toBeGreaterThan(0);
