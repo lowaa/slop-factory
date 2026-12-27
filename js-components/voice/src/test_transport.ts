@@ -109,6 +109,10 @@ export class TestPlayer implements Player {
     this.log.push(`play ${playbackId} ${pcm.byteLength / 2}`);
   }
 
+  cue() {
+    this.log.push("cue");
+  }
+
   stop(playbackId: string) {
     this.log.push(`stop ${playbackId}`);
   }

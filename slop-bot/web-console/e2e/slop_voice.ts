@@ -212,9 +212,24 @@ export function talkingMicrophone(page: Page) {
   });
 }
 
-// Lets the test hear what the page plays.
+// Lets the test hear what the page plays, and tell the tone that a request was
+// sent from what is spoken, by its length.
 export function listenIn(page: Page) {
   return page.addInitScript(() => {
+    let tones = 0;
+    let toneUntil = -Infinity;
+    // oxlint-disable-next-line typescript/unbound-method -- applied to the node it is called on
+    AudioBufferSourceNode.prototype.start = new Proxy(AudioBufferSourceNode.prototype.start, {
+      apply(start, source, args: number[]) {
+        if (source.buffer?.length === 2160) {
+          tones++;
+          // With what the analyser still has of it.
+          toneUntil = args[0] + source.buffer.duration + 0.1;
+        }
+        return Reflect.apply(start, source, args);
+      },
+    });
+    window.tones = () => tones;
     const taps = new Map<BaseAudioContext, AnalyserNode>();
     // oxlint-disable-next-line typescript/unbound-method -- applied to the node it is called on
     AudioNode.prototype.connect = new Proxy(AudioNode.prototype.connect, {
@@ -233,6 +248,7 @@ export function listenIn(page: Page) {
       },
     });
     window.loudness = () => Math.max(0, ...[...taps.values()].flatMap(tap => {
+      if (tap.context.currentTime < toneUntil) return [];
       const samples = new Float32Array(tap.fftSize);
       tap.getFloatTimeDomainData(samples);
       return Array.from(samples, Math.abs);
@@ -244,6 +260,8 @@ declare global {
   interface Window {
     talk: (on: boolean) => void;
     loudness: () => number;
+    // How often the page sounded that a request was sent.
+    tones: () => number;
     microphones: () => number;
     microphonesOpened: () => number;
   }

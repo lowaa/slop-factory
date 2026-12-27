@@ -43,6 +43,8 @@
 
   // What the page plays, which is heard a little later than this sees it.
   const taps = new Map();
+  // Told of each output as the page first plays through it.
+  let onOutput = () => {};
   // oxlint-disable-next-line typescript/unbound-method -- applied to the node it is called on
   AudioNode.prototype.connect = new Proxy(AudioNode.prototype.connect, {
     apply(connect, node, args) {
@@ -52,13 +54,27 @@
           tap = args[0].context.createAnalyser();
           tap.fftSize = 512;
           taps.set(args[0].context, tap);
+          onOutput(tap);
         }
         Reflect.apply(connect, node, [tap]);
       }
       return Reflect.apply(connect, node, args);
     },
   });
-  const loud = () => [...taps.values()].some(tap => {
+  // The tone that tells that a request was sent, by its length: nothing that is
+  // spoken comes in one piece that short right after a prompt went out.
+  // The two clocks may differ by a little.
+  let tone = { at: Infinity, from: Infinity, to: -Infinity };
+  // oxlint-disable-next-line typescript/unbound-method -- applied to the node it is called on
+  AudioBufferSourceNode.prototype.start = new Proxy(AudioBufferSourceNode.prototype.start, {
+    apply(start, source, args) {
+      const from = performance.now() + Math.max(0, (args[0] ?? 0) - source.context.currentTime) * 1000;
+      const { duration = Infinity } = source.buffer ?? {};
+      if (duration < 0.12 && from - (prompts.at(-1) ?? -Infinity) < 200) tone = { at: from, from: from - 40, to: from + duration * 1000 + 60 };
+      return Reflect.apply(start, source, args);
+    },
+  });
+  const loud = () => (performance.now() < tone.from || performance.now() > tone.to) && [...taps.values()].some(tap => {
     const samples = new Float32Array(tap.fftSize);
     tap.getFloatTimeDomainData(samples);
     return samples.some(s => Math.abs(s) > 0.002);
@@ -100,8 +116,27 @@
 
   if (kind === "hand") {
     // A test does the talking.
+    let loudest = 0;
     Object.assign(window, { acceptance: {
       loud, turns, prompts,
+      tones: () => Number.isFinite(tone.at) ? 1 : 0,
+      // The microphone hears all that the page plays, as loud as it is.
+      hearItself() {
+        onOutput = tap => {
+          const wire = tap.context.createMediaStreamDestination();
+          tap.connect(wire);
+          const back = context.createMediaStreamSource(wire.stream);
+          const level = context.createAnalyser();
+          back.connect(level).connect(heard);
+          setInterval(() => {
+            const samples = new Float32Array(level.fftSize);
+            level.getFloatTimeDomainData(samples);
+            loudest = Math.max(loudest, ...samples);
+          }, 20);
+        };
+        for (const tap of taps.values()) onOutput(tap);
+      },
+      loudest: () => loudest,
       async talk(name) {
         const said = talk(await load(name));
         await until(() => performance.now() > said.ended, 60_000);
@@ -121,6 +156,7 @@
   async function turn(name, over) {
     const speech = await load(name);
     prompts.length = turns.length = 0;
+    tone = { at: Infinity, from: Infinity, to: -Infinity };
     const said = talk(speech);
     let silentAfter;
     if (over) {
@@ -129,14 +165,26 @@
       silentAfter = last - said.began;
     }
     await until(() => performance.now() > said.ended, 60_000);
-    let heardAt;
-    const spoke = await until(() => { if (loud()) heardAt ??= performance.now(); return turns.length > 0 || asks(); }, 40_000) && turns.length > 0;
+    // When each sound began, as words may come before the reply.
+    const began = [];
+    let sounds = false;
+    const spoke = await until(() => {
+      const now = loud();
+      if (now && !sounds) began.push(performance.now());
+      sounds = now;
+      return turns.length > 0 || asks();
+    }, 40_000) && turns.length > 0;
     await pause(700); // for the server to have the report too
     const first = turns[0];
+    const repliedAt = prompts[0] + (first?.agentWaitMs ?? Infinity);
+    const heardAt = began.find(at => at >= repliedAt);
+    const wordsAt = began.find(at => at >= prompts[0] && at < repliedAt);
+    const since = at => Number.isFinite(at) && prompts.length ? at - prompts[0] : undefined;
     return { clip: name, over, silentAfter, spoke, asked: asks(), prompts: prompts.length, turn: first,
+      toneMs: since(tone.at), wordsMs: since(wordsAt),
       // Two clocks that share nothing but the agent's time.
       seenPromptMs: prompts.length ? prompts[0] - said.ended : undefined,
-      seenOverheadMs: heardAt && first?.agentWaitMs !== undefined ? heardAt - said.ended - first.agentWaitMs : undefined };
+      seenOverheadMs: heardAt && first?.outcome === "spoken" ? heardAt - said.ended - first.agentWaitMs : undefined };
   }
 
   async function latency() {

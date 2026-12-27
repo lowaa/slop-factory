@@ -72,7 +72,9 @@ says it is playing.
 - **Each stage** is what `/metrics` gained between two turns. When a clip became
   several turns, which is which can't be told, so those are only in the totals.
 - **The driver's clock** is a second one, from the clip's last loud moment to the
-  first sound the page plays, less the agent's time.
+  first sound of the reply, less the agent's time. The tone and the words that fill
+  a silence are timed apart, from when the request was sent. `AGENT=thinking` and
+  `AGENT=slow` have agents that take long enough for words.
 - **Results** hold times and counts. Sentences read aloud are scored on the
   machine, and only the number of wrong words is kept. The page shows what was
   heard, so that the reader knows when to go on.

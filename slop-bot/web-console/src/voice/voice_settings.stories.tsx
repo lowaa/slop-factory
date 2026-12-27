@@ -54,6 +54,10 @@ const settings = shown(everything, async ({ canvas, userEvent }) => {
   await expect(bench.settings.of("7").preset).toBe("status_only");
   await userEvent.selectOptions(canvas.getByRole("combobox", { name: "Voice" }), "verse");
   await expect(bench.settings.of("7").voices).toEqual({ "cloud-voice": "verse" });
+  const signals = canvas.getByRole("checkbox", { name: "Say that it heard you and is working" });
+  await expect(signals).toBeChecked();
+  await userEvent.click(signals);
+  await expect(bench.settings.of("7").signals).toBe(false);
   await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
 }, settingsPath);
 export const Settings: StoryObj = settings.desktop;

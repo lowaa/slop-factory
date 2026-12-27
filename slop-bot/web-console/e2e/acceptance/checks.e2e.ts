@@ -7,6 +7,7 @@ import { test, type TestContext } from "node:test";
 import { chromium, type Page } from "playwright";
 import { eventually } from "../fixture.ts";
 import { Rig, type RigOptions } from "./rig.ts";
+import { utterances as writtenDown } from "./scores.ts";
 
 // The checks that need Slop Voice's real engines, on a machine that has them:
 //
@@ -20,6 +21,10 @@ interface Hand {
   loud: () => boolean;
   prompts: number[];
   talk: (clip: string) => Promise<void>;
+  tones: () => number;
+  hearItself: () => void;
+  // Of what it heard of itself.
+  loudest: () => number;
 }
 
 declare global {
@@ -324,6 +329,33 @@ async function recovers(t: TestContext) {
   });
 }
 
+// hearsItself has the microphone hear the tone and the words in full, as if the
+// phone took nothing of its own sound away.
+async function hearsItself(t: TestContext) {
+  const rig = await rigFor(t);
+  await rig.start();
+  const phone = await Phone.open(t, rig);
+  const chat = await rig.create("Slow", "acceptance/slow");
+  await phone.open(chat);
+  await phone.handsFree();
+  await phone.page.evaluate(() => window.acceptance.hearItself());
+  for (const [i, clip] of [plain, other, third].entries()) {
+    await phone.talk(clip); // oxlint-disable-line no-await-in-loop -- one turn after another
+    await eventually(async () => (await rig.prompts(chat)).length, i + 1); // oxlint-disable-line no-await-in-loop -- as above
+    assert.equal(await phone.page.evaluate(() => window.acceptance.tones()), 1); // oxlint-disable-line no-await-in-loop -- as above
+    await phone.loud(true); // oxlint-disable-line no-await-in-loop -- the words
+    // Time for them to be written down, and sent if they were taken for the user's.
+    await phone.page.waitForTimeout(5000); // oxlint-disable-line no-await-in-loop -- as above
+    assert.equal((await rig.prompts(chat)).length, i + 1); // oxlint-disable-line no-await-in-loop -- as above
+    await phone.button("Cancel turn").tap(); // oxlint-disable-line no-await-in-loop -- as above
+    await eventually(async () => !(await rig.call("GetChat", { id: chat })).chat.live, true); // oxlint-disable-line no-await-in-loop -- as above
+  }
+  const loudest = await phone.page.evaluate(() => window.acceptance.loudest());
+  assert.ok(loudest > 0.1, `the microphone heard the page at ${loudest}`);
+  // More than were said are the page's own words, which it knew again.
+  t.diagnostic(`loudest: ${loudest.toFixed(2)}, utterances: ${writtenDown(rig.voice.log).length}, prompts: ${(await rig.prompts(chat)).length}`);
+}
+
 // byHand is a phone whose own microphone hears a recording.
 async function byHand(t: TestContext) {
   const results = join(process.env.TMPDIR ?? "/var/tmp", `acceptance-by-hand-${process.pid}.ndjson`);
@@ -415,6 +447,7 @@ const all: [string, (t: TestContext) => Promise<void>][] = [
   ["Slop Voice keeps what is said to itself", keepsPrivate],
   ["models and configuration change while it runs", reloads],
   ["voice goes away and comes back", recovers],
+  ["the page takes neither its tone nor its words for the user's", hearsItself],
   ["a person's runs leave the microphone alone", leavesTheMicrophone],
   ["the short sitting leads through its steps", sits],
 ];

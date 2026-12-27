@@ -50,8 +50,9 @@ const SOUND_WITHIN_MS = 12_000;
 
 const fresh = { lines: [], tookMs: undefined, sound: undefined, announced: undefined, wait: "no", left: 0, stopped: false, misses: 0, arrived: false } satisfies Partial<CheckState>;
 
-// Its own, so that a reply is long enough to talk over and quiet hours silence nothing.
-const plainly: Overrides = { preset: "concise", verbosity: "normal", quietHours: "" };
+// Its own, so that a reply is long enough to talk over, quiet hours silence
+// nothing, and what sounds is what the check asks about.
+const plainly: Overrides = { preset: "concise", verbosity: "normal", quietHours: "", signals: false };
 
 const start: CheckState = { ...fresh, step: 0, measures: {}, sensitivity: "normal" };
 

@@ -92,3 +92,17 @@ function cut(word: string, most: number): string[] {
   }
   return parts;
 }
+
+// What is said while there is no answer yet, in turn. Nothing in them may sound
+// like "stop", or the user's own "stop" over them would be taken for an echo.
+const firstWords = ["Working on it.", "Okay, looking into it.", "I’m on it.", "Okay, one moment."];
+const moreWords = ["Still working on it.", "This is taking a while. I’m still on it."];
+const queuedWords = { first: ["That’s next in line."], more: ["That’s still waiting in line."] };
+
+// fillers gives one of them. turn: any number, and the next one gives another.
+export function fillers({ queued, first, turn }: { queued: boolean; first: boolean; turn: number }) {
+  const all = queued ? queuedWords[first ? "first" : "more"] : first ? firstWords : moreWords;
+  return all[turn % all.length];
+}
+
+export const allFillers = [...firstWords, ...moreWords, ...queuedWords.first, ...queuedWords.more];

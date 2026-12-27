@@ -8,6 +8,9 @@ export interface Player {
   // not its silence, nor what the device was yet to play.
   onAudible: (playbackId: string, agoMs: number) => void;
   play(playbackId: string, pcm: Uint8Array): void;
+  // Plays a short sound that is no playback: nothing is told of it, and it is
+  // dropped where it would wait or be in the way. What is played next follows it.
+  cue(pcm: Uint8Array): void;
   // Silences a playback at once and forgets what is left of it.
   stop(playbackId: string): void;
   stopAll(): void;
@@ -40,6 +43,7 @@ export class WebAudioPlayer implements Player {
   readonly #told = new Set<string>();
   #freeAt = 0;
   #held: { playbackId: string; buffer: AudioBuffer }[] | undefined;
+  #cue: { source: AudioBufferSourceNode; endsAt: number } | undefined;
 
   constructor(context = new AudioContext({ sampleRate: OUTPUT_RATE })) {
     this.#context = context;
@@ -56,19 +60,46 @@ export class WebAudioPlayer implements Player {
   }
 
   play(playbackId: string, pcm: Uint8Array) {
-    const samples = toFloats(pcm);
-    if (!samples.length) return;
-    const buffer = this.#context.createBuffer(1, samples.length, OUTPUT_RATE);
-    buffer.copyToChannel(samples, 0);
+    const buffer = this.#bufferOf(pcm);
+    if (!buffer) return;
     if (this.#held) this.#held.push({ playbackId, buffer });
     else this.#schedule(playbackId, buffer);
   }
 
-  #schedule(playbackId: string, buffer: AudioBuffer) {
+  cue(pcm: Uint8Array) {
+    const buffer = this.#bufferOf(pcm);
+    if (!buffer || this.#held || this.#pieces.length) return;
+    this.#dropCue();
+    const source = this.#sourceOf(buffer);
+    const startsAt = this.#context.currentTime + LEAD_SECONDS;
+    source.start(startsAt);
+    this.#cue = { source, endsAt: startsAt + buffer.duration };
+  }
+
+  #dropCue() {
+    this.#cue?.source.stop();
+    this.#cue?.source.disconnect();
+    this.#cue = undefined;
+  }
+
+  #bufferOf(pcm: Uint8Array) {
+    const samples = toFloats(pcm);
+    if (!samples.length) return undefined;
+    const buffer = this.#context.createBuffer(1, samples.length, OUTPUT_RATE);
+    buffer.copyToChannel(samples, 0);
+    return buffer;
+  }
+
+  #sourceOf(buffer: AudioBuffer) {
     const source = this.#context.createBufferSource();
     source.buffer = buffer;
     source.connect(this.#context.destination);
-    const startsAt = Math.max(this.#freeAt, this.#context.currentTime + LEAD_SECONDS);
+    return source;
+  }
+
+  #schedule(playbackId: string, buffer: AudioBuffer) {
+    const source = this.#sourceOf(buffer);
+    const startsAt = Math.max(this.#freeAt, this.#cue?.endsAt ?? 0, this.#context.currentTime + LEAD_SECONDS);
     const quiet = buffer.getChannelData(0).findIndex(sample => Math.abs(sample) >= AUDIBLE);
     const audibleAt = quiet < 0 ? undefined : startsAt + quiet / OUTPUT_RATE;
     const piece = { playbackId, buffer, source, startsAt, audibleAt };
@@ -112,6 +143,7 @@ export class WebAudioPlayer implements Player {
 
   hold() {
     if (this.#held) return undefined;
+    this.#dropCue();
     this.#tellBegun();
     const now = this.#context.currentTime;
     // Between two pieces of a playback it is still that one's turn.
@@ -152,6 +184,7 @@ export class WebAudioPlayer implements Player {
   }
 
   stopAll() {
+    this.#dropCue();
     this.#held = undefined;
     for (const id of new Set(this.#pieces.map(p => p.playbackId))) this.stop(id);
     this.#played.clear();

@@ -198,9 +198,14 @@ async function goesOn(user: HandsFree) {
   await user.interruptible("normal");
   await desk.idle();
   await desk.setModel("fixture/hold");
+  const tones = await user.page.evaluate(() => window.tones());
   await user.utter();
   await user.button("Cancel turn").waitFor();
   const turn = await user.turn();
+  await user.page.waitForFunction(want => window.tones() === want, tones + 1);
+  // Words that only fill the silence aren't an answer.
+  await desk.tab.announces(/Working on it|Okay, looking into it|I’m on it|Okay, one moment/);
+  await user.audible(true);
   await user.utter();
   await user.button("Cancel turn and 1 waiting").waitFor();
   const actions = (await desk.stored()).filter(m => m.role === "user").slice(-2).map(({ body, action }) => [body, action]);
