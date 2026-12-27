@@ -44,63 +44,74 @@ const (
 func (s *service) serveApp(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case consolePath:
-		s.serveAsset(w, r, consoleDocument)
+		s.serveDocument(w, r, consoleDocument)
 	case strings.TrimSuffix(consolePath, "/"):
 		http.Redirect(w, r, withQuery(consolePath, r), http.StatusMovedPermanently) // #nosec G710 -- a fixed path on this origin; only the query is the request's
 	case consoleDocument, landingDocument:
 		http.NotFound(w, r)
 	default:
-		s.serveAsset(w, r, r.URL.Path)
+		serveStatic(w, r)
 	}
 }
 
 func (s *service) serveLanding(w http.ResponseWriter, r *http.Request) {
-	s.serveAsset(w, r, landingDocument)
+	s.serveDocument(w, r, landingDocument)
 }
 
-func (s *service) serveAsset(w http.ResponseWriter, r *http.Request, path string) {
-	document := path == consoleDocument || path == landingDocument
-	file := consoleFiles[path]
-	if (file == nil && !document) || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
+func (s *service) serveDocument(w http.ResponseWriter, r *http.Request, path string) {
+	if !reading(r) {
 		http.NotFound(w, r)
 		return
 	}
-	var data []byte
-	if document {
-		var err error
-		data, err = assets.ReadFile("dist" + path)
-		must(err)
-	}
+	data, err := assets.ReadFile("dist" + path)
+	must(err)
 	// The warning must survive even a failed first capabilities call.
-	if s.exposed && document {
+	if s.exposed {
 		data = bytes.Replace(data, []byte(`<html `), []byte(`<html data-exposed="true" `), 1)
 	}
-	h := w.Header()
-	if path == "/manifest.webmanifest" {
-		h.Set("Content-Type", "application/manifest+json")
-	}
-	policy := "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'none'"
+	policy := assetPolicy
 	if path == consoleDocument {
 		// xterm generates its cell geometry and palette at runtime.
 		nonce := rand.Text()
 		policy += "; style-src 'self' 'nonce-" + nonce + "'"
 		data = bytes.Replace(data, []byte("<head>"), []byte(`<head><meta name="terminal-style" nonce="`+nonce+`">`), 1)
 	}
-	if voice := s.voiceAddress(r.Context()); voice != "" && document {
+	if voice := s.voiceAddress(r.Context()); voice != "" {
 		// Its WebSocket has a scheme of its own: http and https become ws and wss.
 		policy += "; connect-src 'self' " + voice + " ws" + strings.TrimPrefix(voice, "http")
 	}
-	h.Set("Content-Security-Policy", policy)
-	// A no-referrer document sends Origin: null on POST.
-	h.Set("Referrer-Policy", "same-origin")
+	setAssetHeaders(w.Header(), policy)
+	http.ServeContent(w, r, path, time.Time{}, bytes.NewReader(data))
+}
+
+func serveStatic(w http.ResponseWriter, r *http.Request) {
+	path := r.URL.Path
+	file := consoleFiles[path]
+	if file == nil || !reading(r) {
+		http.NotFound(w, r)
+		return
+	}
+	h := w.Header()
+	setAssetHeaders(h, assetPolicy)
+	if path == "/manifest.webmanifest" {
+		h.Set("Content-Type", "application/manifest+json")
+	}
 	if strings.HasPrefix(path, "/assets/") && r.URL.RawQuery == "" {
 		h.Set("Cache-Control", "public, max-age=31536000, immutable")
 	}
-	if !document {
-		file.serve(w, r, path)
-		return
-	}
-	http.ServeContent(w, r, path, time.Time{}, bytes.NewReader(data))
+	file.serve(w, r, path)
+}
+
+func reading(r *http.Request) bool {
+	return r.Method == http.MethodGet || r.Method == http.MethodHead
+}
+
+const assetPolicy = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'none'"
+
+func setAssetHeaders(h http.Header, policy string) {
+	h.Set("Content-Security-Policy", policy)
+	// A no-referrer document sends Origin: null on POST.
+	h.Set("Referrer-Policy", "same-origin")
 }
 
 func (s *Server) AppAddr() string { return s.Addr() }
