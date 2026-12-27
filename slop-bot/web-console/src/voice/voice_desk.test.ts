@@ -677,6 +677,20 @@ describe("hands-free", () => {
       expect(b.state).toMatchObject({ cancelling: false });
       expect(b.state.notice).toContain("Couldn’t confirm");
     });
+
+    it("is asked of the agent once, however often the button is tapped", async () => {
+      await b.enter();
+      b.chat.update(working);
+      let answer!: (outcome: "cancelled") => void;
+      b.chat.cancels = () => new Promise(resolve => { answer = resolve; });
+      const first = b.desk.cancelTurn({ chat: idle, turn: "10" });
+      expect(b.state.cancelling).toBe(true);
+      await b.desk.cancelTurn({ chat: idle, turn: "10" });
+      expect(b.chat.cancelled).toHaveLength(1);
+      answer("cancelled");
+      await first;
+      expect(b.state).toMatchObject({ cancelling: false, notice: "The turn was cancelled." });
+    });
   });
 });
 
