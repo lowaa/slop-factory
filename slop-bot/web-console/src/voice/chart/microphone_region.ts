@@ -159,7 +159,8 @@ export const microphone: DeskRegion<State, Kind> = {
         // The browser's question about the microphone ends the first hold.
         act: (_, { opening }) => ({ keep: { begun: undefined }, do: [{ do: "discard_audio" }, notice(opening ? unrecorded : "Discarded. Nothing was sent."), { do: "release_speech" }] }),
       }],
-      MICROPHONE_OFF: [{ to: "idle", act: () => ({ keep: { begun: undefined } }) }],
+      // It was taken away, or what was being said can't be written down.
+      MICROPHONE_OFF: [{ to: "idle", act: () => ({ keep: { begun: undefined }, do: [{ do: "release_speech" }] }) }],
     },
     hands_free: {
       ...noButton, END_HANDS_FREE: end(), MUTE: mute, AWAY: away(tune), SPEECH_BEGAN: began, SPEECH_ENDED: ignored, CUT_SHORT: ignored,

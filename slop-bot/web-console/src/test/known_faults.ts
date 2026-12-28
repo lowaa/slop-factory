@@ -24,18 +24,6 @@ async function handsFree(b: VoiceBench) {
 // takes it off (known_faults.test.ts).
 export const knownFaults: KnownFault[] = [
   {
-    ticket: 484, what: "loses a reply that waited for the button, once what was being said can’t be written down",
-    happens: async b => {
-      await b.enter();
-      await b.say("Go.");
-      await b.hold();
-      b.chat.update({}, [reply("11", "10", "Done.")]);
-      await b.isntWrittenDown();
-      await b.settle();
-      return b.state.talk === "off" && !b.spoken.includes("Done.") && !b.state.unspoken.length;
-    },
-  },
-  {
     ticket: 485, what: "doesn’t hear “stop” over a question that is read behind the name of its chat",
     happens: async b => {
       await handsFree(b);

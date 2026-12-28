@@ -206,7 +206,7 @@ export type Event =
   // the request it answers is still to be sent. at: when this is, as in all that
   // follow.
   | { type: "SAY"; words: Words; quiet: boolean; unsent: boolean; progress: ProgressFrequency; at: number }
-  // The user has let go of the button, or lost the call as they held it.
+  // The user no longer holds the button, whatever ended that, or lost the call as they held it.
   | { type: "RELEASED"; progress: ProgressFrequency; at: number }
   // What was given to the player is about to be heard, unless it is nothing.
   | { type: "PREPARED"; key: number; class: SpeechClass; at: number }

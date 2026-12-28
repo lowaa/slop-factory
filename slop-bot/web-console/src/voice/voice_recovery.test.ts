@@ -110,13 +110,13 @@ describe("losing Slop Voice", () => {
     expect(b.spoken).toEqual([]);
   });
 
-  it("marks a reply that was waiting for the user to finish talking", async () => {
+  it.each([["goes", undefined], ["is full", "limit"]] as const)("marks a reply that was waiting for the user to finish talking, as it %s", async (_, why) => {
     await b.enter();
     await b.say("Go.");
     await b.hold();
     b.chat.update({}, [reply("11", "10", "Done.")]);
-    await lose();
-    expect(b.state.unspoken).toEqual(["11"]);
+    await lose(why);
+    expect(b.state).toMatchObject({ talk: "off", unspoken: ["11"], speaking: false, notice: "Couldn’t read the reply aloud. It’s on screen." });
   });
 
   it("doesn't mark a reply that quiet hours keep back", async () => {
