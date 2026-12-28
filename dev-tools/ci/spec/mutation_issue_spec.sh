@@ -31,7 +31,7 @@ EOF
   It 'opens the issue when a run fails and none is open'
     When call issue failure
     The status should be success
-    The result of function writes should start with 'gh issue create --title The weekly mutation run is failing --body The scheduled mutation run failed: https://example.test/run/1'
+    The result of function writes should start with 'gh issue create --title The weekly mutation run is failing --body The whole mutation run on main failed: https://example.test/run/1'
   End
 
   It 'looks for it among the open issues, matching the title exactly'

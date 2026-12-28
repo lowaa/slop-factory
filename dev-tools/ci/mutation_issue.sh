@@ -29,7 +29,7 @@ case "${result}" in
     if [[ -n "${n}" ]]; then
       gh issue comment "${n}" --body "Failed again: ${RUN_URL}"
     else
-      gh issue create --title "${title}" --body "The scheduled mutation run failed: ${RUN_URL}
+      gh issue create --title "${title}" --body "The whole mutation run on main failed: ${RUN_URL}
 
 The job's log says which packages weren't measured or regressed, and the run's \`mutation-report-*\` artifact has each package's gremlins log and survivors. See dev-tools/mutation/README.md. This issue closes itself on the next green run."
     fi
