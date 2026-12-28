@@ -358,6 +358,11 @@ export class VoiceBench {
     return this.stream.receive({ kind: "input_failed", utterance: this.said + 1, reason });
   }
 
+  // The device takes the microphone away, as for a phone call.
+  losesMicrophone() {
+    this.microphone!.onLost!();
+  }
+
   // Slop Voice can no longer tell when anyone speaks.
   goesDeaf() {
     return this.stream.receive({ kind: "input_failed", utterance: 0, reason: "failed" });

@@ -601,7 +601,7 @@ stateDiagram-v2
 | holding | AWAY |  |  | rest_held |
 | holding | RELEASE |  | idle | take_down, release_speech |
 | holding | SLIDE_OFF |  | idle | discard_audio, notice, release_speech |
-| holding | MICROPHONE_OFF |  | idle |  |
+| holding | MICROPHONE_OFF |  | idle | release_speech |
 | hands_free | END_HANDS_FREE |  | idle | end_watch, discard_audio, stop_speaking, notice, leave_hands_free |
 | hands_free | MUTE | as it was |  |  |
 | hands_free | MUTE | otherwise |  | notice |

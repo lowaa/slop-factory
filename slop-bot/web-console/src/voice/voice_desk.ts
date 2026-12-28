@@ -1158,6 +1158,10 @@ export class VoiceDesk implements Desk {
   private lost(failed: boolean) {
     // Nobody is there to say it now, so this marks what waited.
     this.released();
+    // Asked for once the stream had gone, as that ended a hold: the session says
+    // that it failed only after the call is over.
+    const { call } = this;
+    for (const playbackId of call?.playbacks.keys() ?? []) this.played(call!, { playbackId, reason: "failed", failure: "disconnected", silentInMs: 0 });
     const { hands } = this.state.snapshot();
     const { notices } = this;
     this.endHandsFree("lost");
