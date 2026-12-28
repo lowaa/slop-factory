@@ -34,6 +34,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-voice/internal/onnx"
 	"github.com/lowaa/slop-factory/slop-voice/internal/openaispeech"
 	"github.com/lowaa/slop-factory/slop-voice/internal/pisummary"
+	"github.com/lowaa/slop-factory/slop-voice/internal/placed"
 	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
 	"github.com/lowaa/slop-factory/slop-voice/internal/secretfile"
 	voiceserver "github.com/lowaa/slop-factory/slop-voice/internal/server"
@@ -57,8 +58,8 @@ func Registry(engines string) provider.Registry {
 		pisummary.Name:     pisummary.Adapter(&pisummary.Options{}),
 		silero.Name:        silero.Adapter(engine),
 		smartturn.Name:     smartturn.Adapter(engine),
-		transcribecpp.Name: transcribecpp.Adapter(&transcribecpp.Options{Dir: engines}),
-		whisper.Name:       whisper.Adapter(&whisper.Options{Dir: engines}),
+		transcribecpp.Name: transcribecpp.Adapter(&placed.Options{Dir: engines}),
+		whisper.Name:       whisper.Adapter(&placed.Options{Dir: engines}),
 	}
 }
 

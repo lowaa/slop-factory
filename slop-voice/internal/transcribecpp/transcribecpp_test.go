@@ -21,6 +21,7 @@ import (
 	"github.com/lowaa/slop-factory/harness/testfifo"
 	"github.com/lowaa/slop-factory/slop-voice/internal/config"
 	"github.com/lowaa/slop-factory/slop-voice/internal/content"
+	"github.com/lowaa/slop-factory/slop-voice/internal/placed"
 	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
 	"github.com/lowaa/slop-factory/slop-voice/internal/transcribecpp"
 )
@@ -190,7 +191,7 @@ func newRig(t *testing.T) *rig {
 	self, err := os.Executable()
 	require.NoError(t, err)
 	require.NoError(t, os.Symlink(self, filepath.Join(r.dir, transcribecpp.Program)))
-	r.adapter = transcribecpp.Adapter(&transcribecpp.Options{
+	r.adapter = transcribecpp.Adapter(&placed.Options{
 		Dir: r.dir, Proc: filepath.Join(r.dir, "proc"),
 		Env: []string{"FAKE_DIR=" + r.dir, "GORACE=atexit_sleep_ms=0"},
 	})
@@ -414,7 +415,7 @@ func TestTheRealHost(t *testing.T) {
 	}
 	model := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(model, transcribecpp.File), []byte("no model"), 0o600))
-	adapter := transcribecpp.Adapter(&transcribecpp.Options{Dir: dir})
+	adapter := transcribecpp.Adapter(&placed.Options{Dir: dir})
 	profile := &config.Profile{Kind: config.Transcription, Name: "here", Timeout: time.Minute}
 	_, err := adapter.Load(t.Context(), &provider.Local{Profile: profile, Dir: model})
 	reason(t, provider.ReasonEngineFailed, err)

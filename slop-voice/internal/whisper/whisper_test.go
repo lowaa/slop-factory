@@ -21,6 +21,7 @@ import (
 	"github.com/lowaa/slop-factory/harness/testfifo"
 	"github.com/lowaa/slop-factory/slop-voice/internal/config"
 	"github.com/lowaa/slop-factory/slop-voice/internal/content"
+	"github.com/lowaa/slop-factory/slop-voice/internal/placed"
 	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
 	"github.com/lowaa/slop-factory/slop-voice/internal/whisper"
 )
@@ -150,7 +151,7 @@ func newRig(t *testing.T) *rig {
 	for _, program := range []string{whisper.Program, "vulkan_cards"} {
 		require.NoError(t, os.Symlink(self, filepath.Join(r.dir, program)))
 	}
-	r.adapter = whisper.Adapter(&whisper.Options{
+	r.adapter = whisper.Adapter(&placed.Options{
 		Dir: r.dir, Proc: filepath.Join(r.dir, "proc"),
 		Env: []string{"FAKE_DIR=" + r.dir, "GORACE=atexit_sleep_ms=0"},
 	})

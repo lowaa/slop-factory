@@ -11,38 +11,36 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-voice/internal/child"
 	"github.com/lowaa/slop-factory/slop-voice/internal/content"
-	"github.com/lowaa/slop-factory/slop-voice/internal/devices"
+	"github.com/lowaa/slop-factory/slop-voice/internal/placed"
 	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
 )
 
-var (
-	errFailed = errors.New("transcribecpp: the engine couldn't do it")
-	errNoCard = errors.New("transcribecpp: not on the card it was given")
-)
+var errFailed = errors.New("transcribecpp: the engine couldn't do it")
 
 // maxThreads is enough for speech. More take turns with whatever else runs.
 const maxThreads = 8
 
 // starter starts hosts of one model on one card, or on the CPU.
 type starter struct {
-	Options
+	placed.Options
 	model, card string
 }
 
 // host is one run of the engine.
 type host struct {
 	*child.Process
+	*placed.Loading
 	from *bufio.Reader
 	// turn is held to talk to it. It isn't a mutex, as whoever waits for it may be
 	// cancelled.
 	turn chan struct{}
-	// loaded is closed when the model is, or failed to be: err says. sure is then how
-	// to read what it says of a token, or nil.
-	loaded chan struct{}
-	err    error
-	sure   func(p float64) float64
-	close  sync.Once
+	// sure is how to read what the model says of a token, or nil, once it is loaded.
+	sure  func(p float64) float64
+	close sync.Once
 }
+
+// Done implements child.Instance.
+func (h *host) Done() <-chan struct{} { return h.Process.Done() }
 
 func (o *starter) start() (*host, error) {
 	args := []string{o.model, strconv.Itoa(max(1, min(maxThreads, runtime.NumCPU()/2)))}
@@ -53,16 +51,8 @@ func (o *starter) start() (*host, error) {
 	if err != nil {
 		return nil, err
 	}
-	h := &host{Process: p, from: bufio.NewReader(p.Out), turn: make(chan struct{}, 1), loaded: make(chan struct{})}
-	go func() {
-		defer close(h.loaded)
-		if h.err = h.load(); h.err == nil && devices.Holding(o.Proc, p.Pid) != o.card {
-			h.err = errNoCard
-		}
-		if h.err != nil {
-			go h.Stop() // the next call starts another
-		}
-	}()
+	h := &host{Process: p, Loading: placed.NewLoading(), from: bufio.NewReader(p.Out), turn: make(chan struct{}, 1)}
+	go h.Run(&placed.Place{Pid: p.Pid, Card: o.card, Proc: o.Proc}, h.load, h.Stop)
 	return h, nil
 }
 
@@ -76,32 +66,23 @@ func (h *host) load() error {
 	h.sure = sureness(m.text(), m.text())
 	switch {
 	case status == statusNoCard:
-		return errNoCard
+		return placed.ErrNoCard
 	case status != statusDone || m.broken:
 		return errFailed
 	}
 	return nil
 }
 
-func (h *host) ready(ctx context.Context) error {
-	select {
-	case <-h.loaded:
-		return h.err
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-}
-
 // Stop implements child.Instance.
 func (h *host) Stop() {
 	select {
-	case <-h.loaded:
+	case <-h.Loading.Done():
 		h.Process.Stop()
 	default:
 		h.Kill() // it doesn't listen while it loads
 	}
 	h.close.Do(func() {
-		<-h.loaded
+		<-h.Loading.Done()
 		h.turn <- struct{}{} // a call that was cancelled may still be reading
 		_ = h.Out.Close()
 		<-h.turn

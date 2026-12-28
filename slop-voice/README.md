@@ -182,6 +182,37 @@ memory back, take the profile out of `offered` and reload.
 The full one also takes a reply's echo for "stop" more often.
 [accuracy](accuracy/README.md#other-makers-models) says how well each hears.
 
+### Parakeet, a further choice
+
+`parakeet-ultra` gets fewer words wrong than `whisper-large-v3-turbo`, 4.6% and 7.1% of
+335 sentences, and has them in half the time. RESULT It needs its own engine:
+
+```sh
+slop-voice/engines/transcribe.sh        # needs Docker
+slop-voice model install parakeet-ultra # 740 MB
+```
+
+Add it beside Whisper, and reload:
+
+```yaml
+selected:
+  transcription: whisper
+offered:
+  transcription: [parakeet]
+transcription:
+  whisper: {adapter: whisper.cpp, model: whisper-large-v3-turbo, device: gpu}
+  parakeet: {adapter: transcribe.cpp, model: parakeet-ultra, device: gpu}
+```
+
+It holds 0.7 GB of graphics memory. [accuracy](accuracy/README.md#parakeet-ultra) has
+all it was tested on.
+
+The model is Parakeet Ultra 0.6B by [Moondream](https://huggingface.co/moondream/parakeet-ultra), made
+from [NVIDIA's parakeet-tdt-0.6b-v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3).
+Both are under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The file is not
+theirs as they published it: handy-computer converted it to GGUF and made its numbers
+8 bits.
+
 **Before anything leaves this machine**, the user must agree in Console to the
 host and to what is sent. Slop Voice itself refuses a request that doesn't
 carry that agreement, for the summariser and for what is `selected` as much as
@@ -641,7 +672,7 @@ times_words=true` if Kokoro's tells when each word is said, which hearing "stop"
 [over a reply](#talking-over-a-reply) goes by.
 
 They go in `~/.local/share/slop-voice/engines` (under `$XDG_DATA_HOME` if that
-is set). To listen with a graphics card, for example, build both, then
+is set). To listen with a graphics card, for example, build the first two, then
 `slop-voice model install listen-gpu`, and select what it prints. `listen-cpu` is
 for a machine without one. [accuracy](accuracy/README.md) says how well each
 hears.

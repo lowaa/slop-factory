@@ -214,6 +214,36 @@ the hint for short orders and which nobody said. It heard a person's "stop" as o
 turbo, but for the quietest: 85 of 100, and turbo 92. So it can't stand in for turbo
 until that hint is changed for it.
 
+### How sure Parakeet is
+
+What transcribe.cpp gives for each token of Parakeet's isn't a probability but how little
+the model wavered among all 8193 it chooses from: 0.92 when two are as likely as each
+other. No limit here would ever doubt that. Slop Voice turns it into 1 over how many
+equally likely tokens would be as uncertain, 0.5 for those two, and a word is as sure as
+the least sure of its tokens. On 28 December 2026, of the words of the 335 sentences, in
+quiet and in noise, so many in 100 were right:
+
+| how sure | Parakeet | `whisper-large-v3-turbo` |
+| --- | --- | --- |
+| 0.1 to 0.25 | 16 | 23 |
+| 0.25 to 0.4 | 39 | 40 |
+| 0.4 to 0.5 | 46 | 54 |
+| 0.5 to 0.6 | 73 | 69 |
+| 0.6 to 0.7 | 76 | 73 |
+| 0.7 to 0.8 | 83 | 83 |
+| 0.8 to 0.9 | 86 | 87 |
+| 0.9 to 0.97 | 90 | 94 |
+| above 0.97 | 99 | 97 |
+
+So in a sentence the limits mean the same for both. Parakeet's tells right from wrong
+better: of a right word and a wrong one, the right one is the surer 92 times in 100 in
+quiet and 93 in noise, and with turbo 84 and 83.
+
+**A word said alone is another matter.** Half of the people's "stop" are at most 0.69 sure
+with Parakeet, and 0.90 with turbo and its hint. Only one in 100 is over 0.9, which is what
+a "stop" that is said again over a reply that says it too must be to count
+(`surelySaid`).
+
 ### Words with an unsounded r
 
 An Australian doesn't sound the r in "Mars" or "market", but does in "very", and in
