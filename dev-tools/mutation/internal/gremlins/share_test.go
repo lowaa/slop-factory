@@ -89,3 +89,13 @@ func TestJoinPutsTheSharesTogether(t *testing.T) {
 	_, err = Join([]*Report{a, b, a})
 	require.EqualError(t, err, "a.go is in more than one share")
 }
+
+// Gremlins lists mutants as they finish, and two can be at one position.
+func TestSurvivorsAreInTheSameOrderHoweverTheyFinished(t *testing.T) {
+	t.Parallel()
+	boundary := Mutation{Type: "CONDITIONALS_BOUNDARY", Status: Lived, Line: 6, Column: 7}
+	negation := Mutation{Type: "CONDITIONALS_NEGATION", Status: Lived, Line: 6, Column: 7}
+	one := &Report{Files: []File{{Name: "a.go", Mutations: []Mutation{boundary, negation}}}}
+	other := &Report{Files: []File{{Name: "a.go", Mutations: []Mutation{negation, boundary}}}}
+	assert.Equal(t, one.Survivors(), other.Survivors())
+}
