@@ -22,6 +22,16 @@ it.each(calls)("is a call for help, and no answer: %s", words => {
   expect([parseAnswer(words)?.is, isButton(words), agreesToCancel(words), mayCancel(words)]).toEqual([undefined, false, false, false]);
 });
 
+it("is told at once of somebody who goes on and on", () => {
+  const before = performance.now();
+  for (const start of ["", "I do not know", "What do you", "What did I", "Say that", "Help", "Um", "I missed", "What word", "Tell me"]) {
+    for (const again of [" now then", " what", " what what", " to me", " say", " it", " that", " back out", " again", " for me to", " wait a minute", " so", " how what why", " stuck on"]) asksForHelp(`${start}${again.repeat(9)} banana!`);
+    asksForHelp(`${start}${" what".repeat(5000)}`);
+  }
+  // Not a race: a pattern that tries every way to read this wouldn't be done in years.
+  expect(performance.now() - before).toBeLessThan(5000);
+});
+
 describe("is none", () => {
   it.each([
     "", "Yes.", "No.", "Okay.", "Send.", "Send it.", "Send it again.", "Discard.", "Dismiss that.", "Cancel.", "Stop.", "Go ahead.", "Try again.", "Try again please.", "Start.", "Keep.", "Clear.", "Leave it.", "Don’t send.",
