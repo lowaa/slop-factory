@@ -117,6 +117,16 @@ describe("what hands-free hears and nobody may have said", () => {
     expect(held()).toEqual([]);
   });
 
+  it("keeps a stop that was misheard before an order about what was held already", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await b.utters("Bye.", madeUp("Bye."));
+    await cut("Start.", "Dismiss that.");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(held()).toEqual(["stop: Start."]);
+    expect(unsent()).toEqual(["made_up: Bye."]);
+    expect(b.chat.sent).toEqual([]);
+  });
+
   it("doesn't add a misheard stop to what the user said", async () => {
     await cut("Fix the bug.", "Start talking.");
     expect(texts()).toEqual(["Fix the bug."]);
