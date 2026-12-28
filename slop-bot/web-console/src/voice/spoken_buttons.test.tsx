@@ -101,7 +101,7 @@ const every: Record<Ask["kind"], Ask> = {
   unconfirmed: { kind: "unconfirmed", wanted: { requestId: "r", title: "New chat", scope: { kind: "global", target: "" } } },
 };
 
-// Some are only ever on screen, but the button can still be held over them.
+// Some are only answered on screen today. Their words are ready for when they aren’t.
 describe("of any kind", () => {
   beforeEach(() => { b = new VoiceBench(); });
 

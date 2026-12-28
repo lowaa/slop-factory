@@ -188,8 +188,8 @@ function missed(context: Context, { at }: Missed) {
   return { id, count, at };
 }
 
-// tell has the user hear what they can say, once it has done the rest. Their own help, once it is asked for,
-// starts the count again.
+// tell has the user hear what they can say, once it has done the rest. Help that they
+// asked for starts the count again.
 function tell(context: Context, event: Missed, does: Effect[], why?: string): Did {
   const open = openIn(context)!;
   const isHelp = asksForHelp(event.text);
