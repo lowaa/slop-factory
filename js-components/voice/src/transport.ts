@@ -171,6 +171,9 @@ export type Choice = {
   // The default first.
   voices: string[];
   pronounces: boolean;
+  // How it differs from the others of its kind, in a few plain words. Blank
+  // if nobody has said.
+  inShort: string;
   // Set if it sends data to another machine. relayed: the host is the
   // server's own, but passes the data on.
   destination?: { host: string; relayed: boolean; consent: string };

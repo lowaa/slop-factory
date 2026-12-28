@@ -1,8 +1,8 @@
 # Models to compare with the ones Slop Voice installs, in a config of their own:
 #   slop-voice --config accuracy/candidates.yaml model install whisper-large-v3
 #   SLOP_VOICE_ACCURACY_MODEL=whisper-large-v3 go test ./internal/cli -run AccuracyOfWords
-# The built-in whisper-large-v3-turbo is the q5_0 file: these tell how much its
-# quantisation costs from how much its smaller decoder does.
+# The built-in whisper-large-v3-turbo and whisper-large-v3-q5 are q5_0 files:
+# those of OpenAI's tell how much the quantisation costs.
 models:
   whisper-large-v3-turbo-q8:
     kind: transcription
@@ -18,13 +18,6 @@ models:
     files:
       - {name: model.bin, size: 1624555275, sha256: 1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69,
          url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo.bin"}
-  whisper-large-v3-q5:
-    kind: transcription
-    adapter: whisper.cpp
-    licence: MIT
-    files:
-      - {name: model.bin, size: 1081140203, sha256: d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1,
-         url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-q5_0.bin"}
   whisper-large-v3:
     kind: transcription
     adapter: whisper.cpp
@@ -32,3 +25,19 @@ models:
     files:
       - {name: model.bin, size: 3095033483, sha256: 64d182b440b98d5203c4f9bd541544d84c605196c4f7b845dfa11fb23594d1e2,
          url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3.bin"}
+  # TheStage AI's retraining of turbo, of 1 December 2026, as two people have
+  # converted it for whisper.cpp: TheStage AI has no such files itself.
+  thewhisper-turbo-q5:
+    kind: transcription
+    adapter: whisper.cpp
+    licence: CC-BY-4.0
+    files:
+      - {name: model.bin, size: 574040862, sha256: fee6d43e3197c50f5561dd01fac580cf4636f22da77139cdfdc3abffa27d89d3,
+         url: "https://huggingface.co/akabhinav32/thewhisper-large-v3-turbo-ggml-q5_0/resolve/23edfd6d5eaa275b68b95945aac82b7671e000d2/thewhisper-turbo-q5_0.ggml"}
+  thewhisper-turbo-q8:
+    kind: transcription
+    adapter: whisper.cpp
+    licence: CC-BY-4.0
+    files:
+      - {name: model.bin, size: 874207906, sha256: 7607eb47d5fe50ff9a5994cbbb3e585649ff77536471df29314a46cbac6aef2e,
+         url: "https://huggingface.co/cstr/thewhisper-large-v3-turbo-GGML/resolve/6ca65424f45f7b73365e2808cfa74d7d62cc3be8/thewhisper-large-v3-turbo-q8_0.bin"}

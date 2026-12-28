@@ -59,8 +59,15 @@ func (f *fixture) status(t *testing.T, m *config.Model) *models.Status {
 
 func TestBuiltin(t *testing.T) {
 	t.Parallel()
-	_, err := models.Builtin()
+	c, err := models.Builtin()
 	require.NoError(t, err)
+	said := map[string]bool{"": true}
+	for name, m := range c.Models {
+		if m.Kind == config.Transcription {
+			assert.False(t, said[m.InShort], "%s doesn't say how it differs", name)
+			said[m.InShort] = true
+		}
+	}
 }
 
 func TestInstallVerifyRemove(t *testing.T) {

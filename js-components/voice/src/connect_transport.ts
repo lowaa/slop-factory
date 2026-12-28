@@ -228,8 +228,8 @@ function keyOf<K extends string>(names: Record<K, number>, value: number | undef
 
 const frequencies = { important: WireFrequency.IMPORTANT, some: WireFrequency.SOME, all: WireFrequency.ALL };
 
-const choiceFromWire = ({ kind, name, model, selected, state, reason, voices, pronounces, destination }: WireChoice): Choice => ({
-  kind, name, model, selected, state: states[state] ?? "failed", reason, voices, pronounces,
+const choiceFromWire = ({ kind, name, model, selected, state, reason, voices, pronounces, inShort, destination }: WireChoice): Choice => ({
+  kind, name, model, selected, state: states[state] ?? "failed", reason, voices, pronounces, inShort,
   destination: destination && { host: destination.host, relayed: destination.relayed, consent: destination.consent },
 });
 

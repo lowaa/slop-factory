@@ -54,6 +54,8 @@ type Choice struct {
 	Profile *config.Profile
 	// Selected is what a conversation uses that hasn't chosen.
 	Selected bool
+	// InShort is how its model differs from others, or "".
+	InShort string
 	Component
 }
 
@@ -213,7 +215,7 @@ func (s *Service) Choices(ctx context.Context) *Choices {
 		// The answer is shared, so one caller hanging up doesn't spoil it.
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), probeTimeout)
 		defer cancel()
-		s.last = probe(ctx, set)
+		s.last = probe(ctx, cfg, set)
 		s.lastOf, s.probedAt = set, s.clock.Now()
 	}
 	return &Choices{Profiles: s.last, Defaults: &cfg.Defaults}
@@ -222,19 +224,19 @@ func (s *Service) Choices(ctx context.Context) *Choices {
 func loading(cfg *config.Config) (all []*Choice) {
 	for _, kind := range config.Kinds() {
 		for _, p := range cfg.InUse(kind) {
-			all = append(all, &Choice{Profile: p, Selected: p == cfg.SelectedProfile(kind), Component: Component{State: Loading}})
+			all = append(all, &Choice{Profile: p, Selected: p == cfg.SelectedProfile(kind), InShort: cfg.InShort(p), Component: Component{State: Loading}})
 		}
 	}
 	return all
 }
 
 // probe asks each of set's providers at once.
-func probe(ctx context.Context, set *provider.Set) []*Choice {
+func probe(ctx context.Context, cfg *config.Config, set *provider.Set) []*Choice {
 	entries := set.Entries()
 	all := make([]*Choice, len(entries))
 	var asking sync.WaitGroup
 	for i, e := range entries {
-		c := &Choice{Profile: e.Profile, Selected: e.Profile.Name == set.Selected(e.Profile.Kind), Component: Component{State: Ready}}
+		c := &Choice{Profile: e.Profile, Selected: e.Profile.Name == set.Selected(e.Profile.Kind), InShort: cfg.InShort(e.Profile), Component: Component{State: Ready}}
 		all[i] = c
 		asking.Go(func() {
 			if err := ready(ctx, e); err != nil {

@@ -19,7 +19,8 @@ engine's version, a model or a threshold's default.
 `score.py` splits the words wrong into names of people, places, organisations,
 brands and works, terms (foreign or specialist words, which a reader may not
 know either) and the rest, by the words `names.json` tags in each sentence.
-`--errors` lists each sentence with a word wrong, and what was heard.
+`--errors` lists each sentence with a word wrong, and what was heard. It also compares
+[words with an r that Australians don't sound](#words-with-an-unsounded-r) with the rest.
 `uv run --script accuracy/test_score.py` tests it.
 
 To compare another model, `candidates.yaml` has a few, which
@@ -28,6 +29,15 @@ To compare another model, `candidates.yaml` has a few, which
 ```sh
 slop-voice --config accuracy/candidates.yaml model install whisper-large-v3
 SLOP_VOICE_ACCURACY=/tmp/clips SLOP_VOICE_ACCURACY_MODEL=whisper-large-v3 go test ./internal/cli -run AccuracyOfWords -v -count=1
+```
+
+A model that Slop Voice has no engine for can be compared too. Serve it on this machine
+with an API like OpenAI's, and only the words test hears it:
+
+```sh
+SLOP_VOICE_ACCURACY=/tmp/clips SLOP_VOICE_ACCURACY_MODEL=<its name there> \
+  SLOP_VOICE_ACCURACY_ENDPOINT=http://127.0.0.1:8000/v1 \
+  go test ./internal/cli -run AccuracyOfWords -v -count=1
 ```
 
 | Test | Hears | Asks |
@@ -139,7 +149,101 @@ Decided on these figures, on 25 December 2026:
   Leaving names out would make a pass of it with nothing heard better. The figure
   for all but names is given beside it.
 - **`listen-gpu` keeps `whisper-large-v3-turbo`,** with no second preset for the full
-  model: that misses the target too, for twice the memory and a longer wait.
+  model: that misses the target too, for twice the memory and a longer wait. Since
+  28 December it can be [installed and offered beside it](../README.md#two-whispers-to-choose-from).
+
+### Other makers' models
+
+On 28 December 2026, on the same machine with nothing else running, the same 335
+sentences, each model once. OpenAI has published no Whisper since large-v3-turbo, of
+October 2024. The others are among the best on the
+[Open ASR Leaderboard](https://huggingface.co/spaces/hf-audio/open_asr_leaderboard) of
+23 December 2026 that may be used commercially, need no other machine and have a file
+for an engine that runs on this card. Words wrong, and what it is 95% sure to be within:
+
+|  | in quiet, target 5% | in noise, target 15% | at -35 dB, in quiet | names, in quiet | in noise | all but names, in quiet | in noise |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `whisper-large-v3-turbo`, as shipped | 7.1% (6.0 to 8.2) | 14.3% (11.9 to 17.0) | 7.2% (6.0 to 8.3) | 39.3% | 58.9% | 4.3% | 10.5% |
+| `whisper-large-v3-q5` | 6.4% (5.2 to 7.5) | 12.9% (10.6 to 15.2) | 6.2% (5.1 to 7.5) | 33.8% | 48.4% | 4.0% | 9.8% |
+| TheWhisper turbo, `thewhisper-turbo-q5` | 5.3% (4.3 to 6.3) | 8.8% (7.3 to 10.4) | 5.3% (4.4 to 6.3) | 34.2% | 48.4% | 2.7% | 5.4% |
+| the same, `thewhisper-turbo-q8` | 5.2% (4.3 to 6.2) | 9.3% (7.7 to 11.1) | 5.3% (4.3 to 6.3) | 33.8% | 48.4% | 2.7% | 5.9% |
+| Cohere Transcribe 2, Q5_K_M | **3.7%** (2.9 to 4.6) | 5.6% (4.3 to 7.0) | 3.8% (3.0 to 4.7) | 26.9% | 33.8% | 1.7% | 3.1% |
+| Cohere Transcribe 2 Nano, Q8_0 | **4.6%** (3.7 to 5.6) | 8.4% (6.9 to 10.0) | 4.5% (3.6 to 5.5) | 29.8% | 42.5% | 2.4% | 5.5% |
+| Qwen3-ASR 1.7B, Q5_K_M | **4.4%** (3.5 to 5.5) | 7.3% (5.9 to 8.7) | 4.6% (3.6 to 5.6) | 28.4% | 34.9% | 2.4% | 4.9% |
+| Parakeet Ultra 0.6B, Q8_0 | **4.6%** (3.7 to 5.5) | 7.5% (6.1 to 8.9) | 4.6% (3.7 to 5.6) | 31.3% | 37.5% | 2.3% | 4.9% |
+
+Compared sentence by sentence, every one of the last six has fewer words wrong than the
+shipped one at all three levels, beyond chance.
+
+|  | maker, licence | engine | download | graphics memory | in quiet: half, 95% within | in noise | takes names to expect | says how sure it is |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `whisper-large-v3-turbo` | OpenAI, MIT | whisper.cpp | 574 MB | 0.9 GB | 171, 181 ms | 172, 203 ms | yes | yes |
+| `whisper-large-v3-q5` | OpenAI, MIT | whisper.cpp | 1.1 GB | 1.8 GB | 322, 383 ms | 324, 389 ms | yes | yes |
+| TheWhisper turbo, q5 | TheStage AI, CC BY 4.0 | whisper.cpp | 574 MB | 0.9 GB | 172, 182 ms | 172, 184 ms | yes | yes |
+| the same, q8 | TheStage AI, CC BY 4.0 | whisper.cpp | 874 MB | 1.2 GB | 173, 184 ms | 173, 189 ms | yes | yes |
+| Cohere Transcribe 2 | Cohere, Apache-2.0 | transcribe.cpp | 1.7 GB | 1.6 GB | 147, 176 ms | 150, 178 ms | no | no |
+| Cohere Transcribe 2 Nano | Cohere, Apache-2.0 | transcribe.cpp | 528 MB | 0.6 GB | 94, 112 ms | 94, 112 ms | no | no |
+| Qwen3-ASR 1.7B | Alibaba, Apache-2.0 | transcribe.cpp | 1.5 GB | 1.8 GB | 162, 205 ms | 159, 196 ms | yes | no |
+| Parakeet Ultra 0.6B | Moondream, from NVIDIA's, CC BY 4.0 | transcribe.cpp | 740 MB | 0.7 GB | 79, 88 ms | 79, 88 ms | yes | yes |
+
+[transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) 0.6.0 (MIT) is built on
+ggml, as whisper.cpp is, and used this card through Vulkan with nothing else to install.
+Slop Voice has no adapter for it. Only the Whispers were given the vocabulary. How sure
+an engine is decides what the page [asks about](../README.md#what-to-ask-about) and
+whether a short "stop" counts, so a model that doesn't say needs another rule for those.
+
+The recordings are from Common Voice, which any of these models may have been trained
+on: 300 of the 335 are from the part meant for training. On the other 35 the order is
+much the same, but for the full Whisper: 4.5% of words wrong in quiet for turbo, 5.4%
+for the full model, 3.6% for TheWhisper turbo, 2.7% for both of Cohere's, 3.3% for
+Qwen3-ASR and 3.9% for Parakeet Ultra. That is too few to tell them apart. The
+leaderboard, some of whose recordings are secret, has all of them ahead of OpenAI's too.
+
+TheStage AI has no files for whisper.cpp. The two tried are other people's conversions of
+its release of 1 December 2026. They score alike, which suggests that both are faithful.
+
+The full Whisper was also given the tests of scraps, single words, short commands, whole
+sentences, and "stop" over a reply, on 28 December 2026, with turbo beside it for the
+last. It passes all but the last. It hears a person's "stop" as often, 93 to 99 of 100,
+but takes more of a reply's own echo for one: 24 times in the nine sets of replies there,
+and turbo 11. Most are in echoes as patches, which no phone has been seen to leave. Each
+transcript takes 0.15 s longer, so a "stop" does too.
+
+TheWhisper turbo took 101 of those echoes for an order, mostly as "Be quiet", which is in
+the hint for short orders and which nobody said. It heard a person's "stop" as often as
+turbo, but for the quietest: 85 of 100, and turbo 92. So it can't stand in for turbo
+until that hint is changed for it.
+
+### Words with an unsounded r
+
+An Australian doesn't sound the r in "Mars" or "market", but does in "very", and in
+"far" before a vowel. [unsounded_r.txt](unsounded_r.txt) has those of the 335 sentences,
+from Misaki's American dictionary and, for the names it lacks, by hand. They are 491 of
+3405 words. They are longer than the rest, and long words are wrong more often, so the
+rest are also given as if they were as long. Words wrong in quiet, on the same day:
+
+|  | unsounded r | the rest | the rest, if as long | difference, 95% within |
+| --- | --- | --- | --- | --- |
+| `whisper-large-v3-turbo`, as shipped | 39, 7.9% | 6.0% | 7.7% | +0.3 points, -2.7 to +3.3 |
+| `whisper-large-v3-q5` | 35, 7.1% | 5.3% | 6.8% | +0.4, -2.3 to +3.2 |
+| TheWhisper turbo, q5 | 27, 5.5% | 4.9% | 6.5% | -1.0, -3.4 to +1.5 |
+| TheWhisper turbo, q8 | 26, 5.3% | 4.8% | 6.5% | -1.2, -3.5 to +1.2 |
+| Cohere Transcribe 2 | 22, 4.5% | 3.2% | 4.7% | -0.2, -2.2 to +2.1 |
+| Cohere Transcribe 2 Nano | 29, 5.9% | 4.0% | 5.8% | +0.1, -2.2 to +2.5 |
+| Qwen3-ASR 1.7B | 32, 6.5% | 3.6% | 4.7% | +1.8, -0.8 to +4.5 |
+| Parakeet Ultra 0.6B | 27, 5.5% | 4.2% | 6.1% | -0.6, -2.8 to +2.0 |
+
+**There are too few to tell.** No model gets them wrong more often beyond chance in
+quiet, and a difference of up to about 3 points would not show. Without the names,
+Whisper turbo has 5.5% of them wrong and 3.9% of the rest if as long, which is also
+within chance. In noise it is the same, but that Qwen3-ASR and Parakeet Ultra have 3.5
+and 2.8 points more wrong without the names, just beyond it: with so many comparisons,
+one or two are expected to be.
+
+Such mistakes do happen. Of the shipped model's 39, about seven are what the word sounds
+like without its r: "soar" as "saw", "center" as "Santa", "nor" as "no", "carport" as
+"carpet", "autoharp" as "hall of". Cohere's still has "soar", "nor" and "carport". A
+name that is often misheard this way is best listed under *Names to listen for*.
 
 Turn detection was right on 290 of the 300 turns, and 28 of 30 pauses for
 thought ended no turn. It takes tens of milliseconds.
