@@ -303,8 +303,8 @@ stateDiagram-v2
 | on_screen | ASKING | the same, on screen alone | on_screen |  |
 | on_screen | ASKING | otherwise |  |  |
 | on_screen | WORDED | no longer asked |  |  |
-| on_screen | WORDED | not to be read out | open | tune |
-| on_screen | WORDED | otherwise | being_read | read_question, tune |
+| on_screen | WORDED | not to be read out | open |  |
+| on_screen | WORDED | otherwise | being_read | read_question |
 | on_screen | ANSWER | settled already |  | notice |
 | on_screen | ANSWER | an answer to whether to cancel |  |  |
 | on_screen | ANSWER | an answer to a command |  |  |
@@ -312,7 +312,7 @@ stateDiagram-v2
 | on_screen | ANSWER | yes |  | answer_words, answered |
 | on_screen | ANSWER | number |  | correct_words, answered |
 | on_screen | ANSWER | to what waits, and not understood |  | notice |
-| on_screen | ANSWER | not understood, the first time or of several chats | being_read | notice, read_question, tune |
+| on_screen | ANSWER | not understood, the first time or of several chats | being_read | notice, read_question |
 | on_screen | ANSWER | otherwise |  | notice |
 | wording | ASKING | a question, but no chat yet | on_screen |  |
 | wording | ASKING | no chat yet | none |  |
@@ -322,8 +322,8 @@ stateDiagram-v2
 | wording | ASKING | the same, on screen alone | on_screen |  |
 | wording | ASKING | otherwise |  |  |
 | wording | WORDED | no longer asked |  |  |
-| wording | WORDED | not to be read out | open | tune |
-| wording | WORDED | otherwise | being_read | read_question, tune |
+| wording | WORDED | not to be read out | open |  |
+| wording | WORDED | otherwise | being_read | read_question |
 | wording | ANSWER | settled already |  | notice |
 | wording | ANSWER | an answer to whether to cancel |  |  |
 | wording | ANSWER | an answer to a command |  |  |
@@ -331,7 +331,7 @@ stateDiagram-v2
 | wording | ANSWER | yes |  | answer_words, answered |
 | wording | ANSWER | number |  | correct_words, answered |
 | wording | ANSWER | to what waits, and not understood |  | notice |
-| wording | ANSWER | not understood, the first time or of several chats | being_read | notice, read_question, tune |
+| wording | ANSWER | not understood, the first time or of several chats | being_read | notice, read_question |
 | wording | ANSWER | otherwise |  | notice |
 | being_read | SELECT | the same chat |  |  |
 | being_read | SELECT | otherwise | on_screen |  |
@@ -343,9 +343,9 @@ stateDiagram-v2
 | being_read | ASKING | the same, on screen alone | on_screen |  |
 | being_read | ASKING | otherwise |  |  |
 | being_read | WORDED | no longer asked |  |  |
-| being_read | WORDED | not to be read out | open | tune |
-| being_read | WORDED | otherwise | being_read | read_question, tune |
-| being_read | TALKED_OVER | still asked, hands-free |  | stop_speaking, read_again |
+| being_read | WORDED | not to be read out | open |  |
+| being_read | WORDED | otherwise | being_read | read_question |
+| being_read | TALKED_OVER | still asked, hands-free |  | read_again |
 | being_read | TALKED_OVER | otherwise |  |  |
 | being_read | ANSWER | settled already |  | notice |
 | being_read | ANSWER | an answer to whether to cancel |  |  |
@@ -354,14 +354,14 @@ stateDiagram-v2
 | being_read | ANSWER | yes |  | answer_words, answered |
 | being_read | ANSWER | number |  | correct_words, answered |
 | being_read | ANSWER | to what waits, and not understood |  | notice |
-| being_read | ANSWER | not understood, the first time or of several chats | being_read | notice, read_question, tune |
+| being_read | ANSWER | not understood, the first time or of several chats | being_read | notice, read_question |
 | being_read | ANSWER | otherwise |  | notice |
 | being_read | NOT_SAID | another question |  |  |
 | being_read | NOT_SAID | otherwise | open |  |
 | being_read | HEARD_OUT | another question |  |  |
 | being_read | HEARD_OUT | more to come |  |  |
 | being_read | HEARD_OUT | it still sounds | dying_away | start_timer dying_away |
-| being_read | HEARD_OUT | otherwise | open | tune |
+| being_read | HEARD_OUT | otherwise | open |  |
 | dying_away | SELECT | the same chat |  |  |
 | dying_away | SELECT | otherwise | on_screen | stop_timer dying_away |
 | dying_away | ASKING | a question, but no chat yet | on_screen | stop_timer dying_away |
@@ -372,9 +372,9 @@ stateDiagram-v2
 | dying_away | ASKING | the same, on screen alone | on_screen | stop_timer dying_away |
 | dying_away | ASKING | otherwise |  |  |
 | dying_away | WORDED | no longer asked |  |  |
-| dying_away | WORDED | not to be read out | open | stop_timer dying_away, tune |
-| dying_away | WORDED | otherwise | being_read | stop_timer dying_away, read_question, tune |
-| dying_away | TALKED_OVER | still asked, hands-free |  | stop_speaking, read_again |
+| dying_away | WORDED | not to be read out | open | stop_timer dying_away |
+| dying_away | WORDED | otherwise | being_read | stop_timer dying_away, read_question |
+| dying_away | TALKED_OVER | still asked, hands-free |  | read_again |
 | dying_away | TALKED_OVER | otherwise |  |  |
 | dying_away | ANSWER | settled already |  | notice |
 | dying_away | ANSWER | an answer to whether to cancel |  |  |
@@ -383,9 +383,9 @@ stateDiagram-v2
 | dying_away | ANSWER | yes |  | answer_words, answered |
 | dying_away | ANSWER | number |  | correct_words, answered |
 | dying_away | ANSWER | to what waits, and not understood |  | notice |
-| dying_away | ANSWER | not understood, the first time or of several chats | being_read | stop_timer dying_away, notice, read_question, tune |
+| dying_away | ANSWER | not understood, the first time or of several chats | being_read | stop_timer dying_away, notice, read_question |
 | dying_away | ANSWER | otherwise |  | notice |
-| dying_away | FADED |  | open | tune |
+| dying_away | FADED |  | open |  |
 | open | ASKING | a question, but no chat yet | on_screen |  |
 | open | ASKING | no chat yet | none |  |
 | open | ASKING | nothing | none |  |
@@ -394,8 +394,8 @@ stateDiagram-v2
 | open | ASKING | the same, on screen alone | on_screen |  |
 | open | ASKING | otherwise |  |  |
 | open | WORDED | no longer asked |  |  |
-| open | WORDED | not to be read out | open | tune |
-| open | WORDED | otherwise | being_read | read_question, tune |
+| open | WORDED | not to be read out | open |  |
+| open | WORDED | otherwise | being_read | read_question |
 | open | ANSWER | settled already |  | notice |
 | open | ANSWER | an answer to whether to cancel |  |  |
 | open | ANSWER | an answer to a command |  |  |
@@ -403,7 +403,7 @@ stateDiagram-v2
 | open | ANSWER | yes |  | answer_words, answered |
 | open | ANSWER | number |  | correct_words, answered |
 | open | ANSWER | to what waits, and not understood |  | notice |
-| open | ANSWER | not understood, the first time or of several chats | being_read | notice, read_question, tune |
+| open | ANSWER | not understood, the first time or of several chats | being_read | notice, read_question |
 | open | ANSWER | otherwise |  | notice |
 
 Ignored on purpose:
@@ -455,8 +455,8 @@ stateDiagram-v2
 | cancelling | CANCEL_SAID | in doubt | doubtful_meanwhile | stop_speaking, look |
 | cancelling | CANCEL_SAID | otherwise |  | stop_speaking |
 | cancelling | KEEP_TURN |  | cancelling | notice, look |
-| cancelling | CANCEL_OVER | said so, hands-free | untouched | notice, tune, say_anew |
-| cancelling | CANCEL_OVER | otherwise | untouched | notice, tune |
+| cancelling | CANCEL_OVER | said so, hands-free | untouched | notice, say_anew |
+| cancelling | CANCEL_OVER | otherwise | untouched | notice |
 | doubtful_meanwhile | CANCEL_SAID | no turn is running |  | stop_speaking, notice |
 | doubtful_meanwhile | CANCEL_SAID | in doubt | doubtful_meanwhile | stop_speaking, look |
 | doubtful_meanwhile | CANCEL_SAID | otherwise |  | stop_speaking |
@@ -465,8 +465,8 @@ stateDiagram-v2
 | doubtful_meanwhile | ANSWER | no, to whether to |  | keep_turn, answered |
 | doubtful_meanwhile | ANSWER | otherwise |  |  |
 | doubtful_meanwhile | HUSH |  |  | look |
-| doubtful_meanwhile | CANCEL_OVER | said so, hands-free | doubtful | notice, tune, say_anew |
-| doubtful_meanwhile | CANCEL_OVER | otherwise | doubtful | notice, tune |
+| doubtful_meanwhile | CANCEL_OVER | said so, hands-free | doubtful | notice, say_anew |
+| doubtful_meanwhile | CANCEL_OVER | otherwise | doubtful | notice |
 | doubtful_meanwhile | TURNED |  | cancelling |  |
 
 Ignored on purpose:
@@ -510,11 +510,11 @@ stateDiagram-v2
 | silent | SAY | the button is held |  |  |
 | silent | SAY | no call |  | turn_silent, notice |
 | silent | SAY | only progress is left then | preparing | say |
-| silent | SAY | otherwise | saying | say, tune |
+| silent | SAY | otherwise | saying | say |
 | silent | RELEASED | nothing waits |  |  |
 | silent | RELEASED | no call |  | turn_silent, notice |
 | silent | RELEASED | only progress is left then | preparing | say |
-| silent | RELEASED | otherwise | saying | say, tune |
+| silent | RELEASED | otherwise | saying | say |
 | silent | PLAYED |  |  | look_again |
 | preparing | STOP_SPEAKING |  |  | stop, turn_silent |
 | preparing | QUIET |  |  | stop, turn_silent |
@@ -532,12 +532,12 @@ stateDiagram-v2
 | preparing | SAY | quiet hours |  | turn_silent |
 | preparing | SAY | the button is held |  |  |
 | preparing | SAY | only progress is left then | preparing | say |
-| preparing | SAY | otherwise | saying | say, tune |
+| preparing | SAY | otherwise | saying | say |
 | preparing | RELEASED | nothing waits |  |  |
 | preparing | RELEASED | no call |  | turn_silent, notice |
 | preparing | RELEASED | only progress is left then | preparing | say |
-| preparing | RELEASED | otherwise | saying | say, tune |
-| preparing | PREPARED | something is heard then | saying | tune |
+| preparing | RELEASED | otherwise | saying | say |
+| preparing | PREPARED | something is heard then | saying |  |
 | preparing | PREPARED | otherwise | preparing |  |
 | preparing | PLAYED | only progress is left then | preparing | look_again, turn_silent |
 | preparing | PLAYED | otherwise | silent | turn_silent, look_again |
@@ -564,11 +564,11 @@ stateDiagram-v2
 | saying | RELEASED | otherwise | saying | say |
 | saying | PREPARED |  |  |  |
 | saying | PLAYED | something is heard then | saying | look_again, turn_silent, answered_aloud, notice, heard_out |
-| saying | PLAYED | only progress is left then | preparing | turn_silent, tune, answered_aloud, look_again, notice, heard_out |
-| saying | PLAYED | otherwise | silent | tune, answered_aloud, turn_silent, look_again, notice, heard_out |
+| saying | PLAYED | only progress is left then | preparing | turn_silent, answered_aloud, look_again, notice, heard_out |
+| saying | PLAYED | otherwise | silent | answered_aloud, turn_silent, look_again, notice, heard_out |
 | saying | GOES_ON | something is heard then | saying | stop |
-| saying | GOES_ON | only progress is left then | preparing | stop, tune |
-| saying | GOES_ON | otherwise | silent | stop, tune |
+| saying | GOES_ON | only progress is left then | preparing | stop |
+| saying | GOES_ON | otherwise | silent | stop |
 
 Ignored on purpose:
 
@@ -596,7 +596,7 @@ stateDiagram-v2
 |---|---|---|---|---|
 | idle | PRESS |  | holding | unlock, open_microphone |
 | idle | AWAY |  |  | rest_held |
-| idle | HANDS_FREE_ON |  | hands_free | unlock, begin_watch, wipe, tune |
+| idle | HANDS_FREE_ON |  | hands_free | unlock, begin_watch, wipe |
 | holding | PRESS |  | holding | unlock, open_microphone |
 | holding | AWAY |  |  | rest_held |
 | holding | RELEASE |  | idle | take_down, release_speech |
@@ -604,20 +604,20 @@ stateDiagram-v2
 | holding | MICROPHONE_OFF |  | idle | release_speech |
 | hands_free | END_HANDS_FREE |  | idle | end_watch, discard_audio, stop_speaking, notice, leave_hands_free |
 | hands_free | MUTE | as it was |  |  |
-| hands_free | MUTE | otherwise |  | notice, tune |
-| hands_free | AWAY |  |  | rest_held, tune |
+| hands_free | MUTE | otherwise |  | notice |
+| hands_free | AWAY |  |  | rest_held |
 | hands_free | SPEECH_BEGAN | a question may be answered | hearing | wipe |
 | hands_free | SPEECH_BEGAN | a question is being read, and may be stopped | hearing | notice |
 | hands_free | SPEECH_BEGAN | otherwise | hearing | wipe, go_on |
 | hearing | END_HANDS_FREE |  | idle | end_watch, discard_audio, stop_speaking, drop_words, notice, leave_hands_free |
 | hearing | MUTE | as it was |  |  |
-| hearing | MUTE | otherwise |  | notice, tune |
-| hearing | AWAY |  |  | rest_held, tune |
+| hearing | MUTE | otherwise |  | notice |
+| hearing | AWAY |  |  | rest_held |
 | hearing | SPEECH_BEGAN | a question may be answered | hearing | wipe |
 | hearing | SPEECH_BEGAN | a question is being read, and may be stopped | hearing | notice |
 | hearing | SPEECH_BEGAN | otherwise | hearing | wipe, go_on |
 | hearing | SPEECH_ENDED | another utterance |  |  |
-| hearing | SPEECH_ENDED | otherwise | hands_free | write_down, tune |
+| hearing | SPEECH_ENDED | otherwise | hands_free | write_down |
 | hearing | CUT_SHORT |  | hands_free | drop_words, notice |
 
 Ignored on purpose:
@@ -713,8 +713,8 @@ stateDiagram-v2
 | being_said | ASKED_ABOUT | to be heard |  |  |
 | being_said | ASKED_ABOUT | otherwise |  |  |
 | being_said | ALOUD | another request |  |  |
-| being_said | ALOUD | a question |  | tune |
-| being_said | ALOUD | otherwise | nothing_asked | tune |
+| being_said | ALOUD | a question |  |  |
+| being_said | ALOUD | otherwise | nothing_asked |  |
 | being_said | WENT_ON | no part of a request |  |  |
 | being_said | WENT_ON | more is being said then | being_said | say_held, take_up |
 | being_said | WENT_ON | otherwise | said | take_up, say_held |
@@ -757,8 +757,8 @@ stateDiagram-v2
 | may_go_on | ASKED_ABOUT | to be heard |  |  |
 | may_go_on | ASKED_ABOUT | otherwise |  |  |
 | may_go_on | ALOUD | another request |  |  |
-| may_go_on | ALOUD | a question |  | tune |
-| may_go_on | ALOUD | otherwise | nothing_asked | tune |
+| may_go_on | ALOUD | a question |  |  |
+| may_go_on | ALOUD | otherwise | nothing_asked |  |
 | may_go_on | WENT_ON | no part of a request |  |  |
 | may_go_on | WENT_ON | otherwise |  | take_up, say_held |
 | may_go_on | TAKEN_UP | maybe stop |  | stop_speaking, hold, wait_for_more, notice, obey_about_held |
@@ -801,8 +801,8 @@ stateDiagram-v2
 | said | ASKED_ABOUT | to be heard |  |  |
 | said | ASKED_ABOUT | otherwise |  |  |
 | said | ALOUD | another request |  |  |
-| said | ALOUD | a question |  | tune |
-| said | ALOUD | otherwise | nothing_asked | tune, turn_silent |
+| said | ALOUD | a question |  |  |
+| said | ALOUD | otherwise | nothing_asked | turn_silent |
 | said | WENT_ON | no part of a request |  |  |
 | said | WENT_ON | otherwise |  | take_up, say_held |
 | said | TAKEN_UP | maybe stop, and it may go on then | may_go_on | stop_speaking, wait_for_more |

@@ -1050,9 +1050,10 @@ there once Slop Voice has speech and turn detection.
 - **Answer the page aloud** once it has finished asking: say "yes", "no", a
   conversation's name or "the first one", as its card says. While the
   question is read, only "stop" or "cancel" (or "be quiet" and the like) counts,
-  and drops it, as over a reply. Anything else said then stops the
+  and drops it, as over a reply. A reply that waits behind the question is dropped
+  with it. Anything else said then stops the
   reading, which begins again with nothing heard, so that the question's own
-  words can't answer it. If you answer on screen or go to another chat before that
+  words can't answer it. A reply that waited is read first. If you answer on screen or go to another chat before that
   is written down, the page says that it wasn't sent. Going to another chat ends the
   reading: a question that goes along is read there once, after the chat's name.
   Nothing at all is heard while it is read if

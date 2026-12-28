@@ -336,8 +336,6 @@ export type Effect =
   | { do: "heard_out"; id: string }
   // Looks which services there are.
   | { do: "look_again" }
-  // Has the microphone open only while what it hears is wanted.
-  | { do: "tune" }
   | { do: "discard_words"; key: number }
   | { do: "answer_words"; key: number; text: string }
   | { do: "correct_words"; key: number; id: string };

@@ -370,12 +370,9 @@ const aloud: Moves<"ALOUD"> = [
   another(({ words }) => words.request),
   {
     when: { name: "a question", holds: (_, { words }) => words.source === "announcement" },
-    act: (context, { words }) => ({ keep: changed(context, words.request!, () => ({ asking: false })), do: [{ do: "tune" }] }),
+    act: (context, { words }) => ({ keep: changed(context, words.request!, () => ({ asking: false })) }),
   },
-  { to: "nothing_asked", act: context => {
-    const { keep, do: effects } = done(context);
-    return { keep, do: [...effects, { do: "tune" }] };
-  } },
+  { to: "nothing_asked", act: context => done(context) },
 ];
 
 // isMissed reports whether whoever goes elsewhere is told that it comes to nothing.

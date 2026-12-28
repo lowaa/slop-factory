@@ -239,7 +239,7 @@ describe("a question about a request", () => {
   });
 
   it("is to be answered first once it is heard, which a reply isn’t", () => {
-    expect([heard("announcement").context.asked!.asking, heard("announcement").does]).toEqual([false, ["tune"]]);
-    expect([heard("reply").context.asked, heard("reply").does]).toEqual([undefined, ["tune"]]);
+    expect([heard("announcement").context.asked!.asking, heard("announcement").does]).toEqual([false, []]);
+    expect([heard("reply").context.asked, heard("reply").does]).toEqual([undefined, []]);
   });
 });

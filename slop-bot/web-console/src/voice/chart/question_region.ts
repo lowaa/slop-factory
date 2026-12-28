@@ -7,6 +7,7 @@ import { inParts } from "../wording";
 import { isJoined, isSameChat } from "./chat_region";
 import type { Context, DeskCondition, DeskMoves, DeskRegion, Did, Effect, Event, Of, Reading } from "./desk_chart";
 import { isHandsFree } from "./listening";
+import { stops } from "./speech_region";
 import { ignored } from "./statechart";
 
 // The question that is open, and when it may be answered by an open microphone:
@@ -20,8 +21,6 @@ type State = "none" | "on_screen" | "wording" | "being_read" | "dying_away" | "o
 type Kind = "SELECT" | "ASKING" | "WORDED" | "NOT_SAID" | "HEARD_OUT" | "FADED" | "TALKED_OVER" | "ANSWER";
 type Moves<T extends Event["type"]> = DeskMoves<State, T>;
 type When<T extends Event["type"]> = DeskCondition<T>;
-
-const tune: Effect = { do: "tune" };
 
 type Asked = Pick<Context, "command" | "question" | "doubtfulCancel">;
 
@@ -39,12 +38,8 @@ const isWaiting = (context: Asked, id: string) => openId(context) !== id && aske
 function readOut({ reading: last }: Context, id: string, words: Words, again = false): { keep: { reading: Reading }; do: Effect[] } {
   const parts = inParts(words.text);
   const reading = { id, words, nth: (last?.nth ?? 0) + 1, left: parts.length, stoppable: !again && !isLikeAnOrder(words.text) };
-  return { keep: { reading }, do: [{ do: "read_question", id, words, parts }, tune] };
+  return { keep: { reading }, do: [{ do: "read_question", id, words, parts }] };
 }
-
-// The microphone listens for the answer from now on.
-const mayBeAnswered = (...before: Effect[]): Effect[] => [...before, tune];
-const heard = { to: "open", act: (): Did => ({ do: mayBeAnswered() }) } as const;
 
 const asks = ({ command, doubtfulCancel }: Context, { question }: Of<"ASKING">) => openIn({ command, question, doubtfulCancel });
 const isAloud = (context: Context, event: Of<"ASKING">) => !!asks(context, event)?.aloud;
@@ -84,12 +79,12 @@ const worded = (...before: Effect[]): Moves<"WORDED"> => [
   // There is nothing to mistake for an answer.
   {
     when: { name: "not to be read out", holds: (_, { silent }) => silent }, to: "open",
-    act: (context, { id, words }) => ({ keep: { reading: { ...readOut(context, id, words).keep.reading, stoppable: false } }, do: mayBeAnswered(...before) }),
+    act: (context, { id, words }) => ({ keep: { reading: { ...readOut(context, id, words).keep.reading, stoppable: false } }, do: before }),
   },
   { to: "being_read", act: (context, { id, words, again }) => { const { keep, do: then } = readOut(context, id, words, again); return { keep, do: [...before, ...then] }; } },
 ];
 
-// Its reading ends first, with the microphone as it was for that.
+// Its reading ends first. A reply that waits behind it is still to be heard.
 const talkedOver: Moves<"TALKED_OVER"> = [
   {
     // It may have been answered on screen, or there is nobody to read it to.
@@ -97,7 +92,7 @@ const talkedOver: Moves<"TALKED_OVER"> = [
       name: "still asked, hands-free",
       holds: (context, { id, reading }, at) => isHandsFree(at) && at.link === "connected" && context.reading?.nth === reading && openId(context) === id,
     },
-    act: ({ reading, attempt }) => ({ do: [{ do: "stop_speaking" }, { do: "read_again", id: reading!.id, visit: attempt, words: reading!.words }] }),
+    act: ({ reading, attempt, playing }, { id }) => ({ do: [...stops(playing.filter(({ words }) => words.question === id)), { do: "read_again", id: reading!.id, visit: attempt, words: reading!.words }] }),
   },
   {},
 ];
@@ -169,12 +164,12 @@ export const question: DeskRegion<State, Kind> = {
         { when: { name: "more to come", holds: ({ reading }) => reading!.left > 1 }, act: ({ reading }) => ({ keep: { reading: { ...reading!, left: reading!.left - 1 } } }) },
         // The device can still be sounding the end of it.
         { when: { name: "it still sounds", holds: (_, { sounds }) => sounds }, to: "dying_away", act: () => ({ do: [{ do: "start_timer", timer: "dying_away" }] }) },
-        heard,
+        { to: "open" },
       ],
     },
     dying_away: {
       SELECT: leaves(stop), ASKING: asking({ before: [stop] }), WORDED: worded(stop), NOT_SAID: ignored, HEARD_OUT: ignored, TALKED_OVER: talkedOver, ANSWER: answer(stop),
-      FADED: [heard],
+      FADED: [{ to: "open" }],
     },
     // What was said over its reading came to nothing, and it was heard to its end.
     open: { SELECT: ignored, ASKING: asking(), WORDED: worded(), ...silent, TALKED_OVER: ignored, ANSWER: answer() },

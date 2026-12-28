@@ -64,7 +64,6 @@ const endings: Partial<Record<HandsFreeEnd, string>> = {
 export const unfinished = "What you were saying was dropped. Nothing of it was sent.";
 export const unrecorded = "Nothing was recorded. Hold until it says Listening, then talk.";
 
-const tune: Effect = { do: "tune" };
 const notice = (text?: string): Effect => ({ do: "notice", text });
 
 // An answer begins once the question is silent, so it can't be the question's own
@@ -96,10 +95,10 @@ const end = (...more: ("drop_words")[]): Moves<"END_HANDS_FREE"> => [{
 
 const mute: Moves<"MUTE"> = [
   { when: { name: "as it was", holds: (context, { muted }) => context.muted === muted } },
-  { act: (_, { muted }) => ({ keep: { muted }, do: [notice(), tune] }) },
+  { act: (_, { muted }) => ({ keep: { muted }, do: [notice()] }) },
 ];
 
-const away = (...more: Effect[]): Moves<"AWAY"> => [{ act: (_, event) => ({ keep: { away: event.away }, do: [{ do: "rest_held" }, ...more] }) }];
+const away: Moves<"AWAY"> = [{ act: (_, event) => ({ keep: { away: event.away }, do: [{ do: "rest_held" }] }) }];
 
 const wipe: Effect = { do: "wipe", unheard: true };
 
@@ -148,11 +147,11 @@ export const microphone: DeskRegion<State, Kind> = {
   starts: "idle",
   states: {
     idle: {
-      ...noHands, PRESS: press, RELEASE: ignored, SLIDE_OFF: ignored, MICROPHONE_OFF: ignored, AWAY: away(),
-      HANDS_FREE_ON: [{ to: "hands_free", act: () => ({ keep: { muted: false }, do: [{ do: "unlock" }, { do: "begin_watch" }, { do: "wipe" }, tune] }) }],
+      ...noHands, PRESS: press, RELEASE: ignored, SLIDE_OFF: ignored, MICROPHONE_OFF: ignored, AWAY: away,
+      HANDS_FREE_ON: [{ to: "hands_free", act: () => ({ keep: { muted: false }, do: [{ do: "unlock" }, { do: "begin_watch" }, { do: "wipe" }] }) }],
     },
     holding: {
-      ...noHands, PRESS: press, HANDS_FREE_ON: ignored, AWAY: away(),
+      ...noHands, PRESS: press, HANDS_FREE_ON: ignored, AWAY: away,
       RELEASE: [{ to: "idle", act: ({ begun }) => ({ keep: { begun: undefined }, do: [{ do: "take_down", said: begun!.said }, { do: "release_speech" }] }) }],
       SLIDE_OFF: [{
         to: "idle",
@@ -163,13 +162,13 @@ export const microphone: DeskRegion<State, Kind> = {
       MICROPHONE_OFF: [{ to: "idle", act: () => ({ keep: { begun: undefined }, do: [{ do: "release_speech" }] }) }],
     },
     hands_free: {
-      ...noButton, END_HANDS_FREE: end(), MUTE: mute, AWAY: away(tune), SPEECH_BEGAN: began, SPEECH_ENDED: ignored, CUT_SHORT: ignored,
+      ...noButton, END_HANDS_FREE: end(), MUTE: mute, AWAY: away, SPEECH_BEGAN: began, SPEECH_ENDED: ignored, CUT_SHORT: ignored,
     },
     hearing: {
-      ...noButton, END_HANDS_FREE: end("drop_words"), MUTE: mute, AWAY: away(tune), SPEECH_BEGAN: began,
+      ...noButton, END_HANDS_FREE: end("drop_words"), MUTE: mute, AWAY: away, SPEECH_BEGAN: began,
       SPEECH_ENDED: [
         { when: { name: "another utterance", holds: ({ begun }, { utterance }) => begun!.utterance !== utterance } },
-        { to: "hands_free", act: ({ begun }, { utterance }) => ({ keep: { begun: undefined }, do: [{ do: "write_down", utterance, said: begun!.said }, tune] }) },
+        { to: "hands_free", act: ({ begun }, { utterance }) => ({ keep: { begun: undefined }, do: [{ do: "write_down", utterance, said: begun!.said }] }) },
       ],
       CUT_SHORT: [{ to: "hands_free", act: ({ begun }) => ({ keep: { begun: undefined }, do: [{ do: "drop_words", said: begun!.said }, notice(unfinished)] }) }],
     },
