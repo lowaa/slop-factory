@@ -121,11 +121,15 @@ export class Desk {
     return new Desk(daemon.origin, voice, proxy, page);
   }
 
-  async call(method: string, body: object) {
-    const response = await fetch(`${this.#backend}/api/slopbot.web.v1.ChatService/${method}`, {
+  private post(method: string, body: object) {
+    return fetch(`${this.#backend}/api/slopbot.web.v1.ChatService/${method}`, {
       method: "POST", body: JSON.stringify(body),
       headers: { "Connect-Protocol-Version": "1", "Content-Type": "application/json", Origin: this.#backend },
     });
+  }
+
+  async call(method: string, body: object) {
+    const response = await this.post(method, body);
     assert.equal(response.status, 200, method);
     return response.json();
   }
@@ -155,6 +159,27 @@ export class Desk {
 
   idle() {
     return eventually(async () => Boolean((await this.call("GetChat", { id: this.chat })).chat.live), false);
+  }
+
+  // Stops what a chat is doing, and resolves once it does nothing. A stopped
+  // turn stays live until it has wound up, so each is asked only once.
+  async stop(chat: string) {
+    let asked: string | undefined;
+    await eventually(async () => {
+      const { live, turnId } = (await this.call("GetChat", { id: chat })).chat;
+      if (live && turnId && turnId !== asked) {
+        asked = turnId;
+        await this.stopTurn(chat, turnId);
+      }
+      return Boolean(live);
+    }, false);
+  }
+
+  // The turn may end by itself before the request arrives, which is as good.
+  private async stopTurn(id: string, turnId: string) {
+    const response = await this.post("StopTurn", { id, turnId });
+    if (response.status === 200) return;
+    assert.equal((await response.json()).code, "failed_precondition", "StopTurn");
   }
 }
 
