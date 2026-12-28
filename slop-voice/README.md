@@ -150,6 +150,33 @@ offered:
   leaves this machine, the host it goes to. It is never told a key, the name of
   a key's file or the rest of an endpoint's address.
 
+### Two Whispers to choose from
+
+`whisper-large-v3-q5` makes fewer mistakes than `whisper-large-v3-turbo` and takes about
+twice as long. To let each conversation choose, `slop-voice model install
+whisper-large-v3-q5`, add this and reload:
+
+```yaml
+selected:
+  transcription: whisper
+offered:
+  transcription: [whisper-full]
+transcription:
+  whisper: {adapter: whisper.cpp, model: whisper-large-v3-turbo, device: gpu}
+  whisper-full: {adapter: whisper.cpp, model: whisper-large-v3-q5, device: gpu}
+```
+
+Console then lists "whisper: faster (default)" and "whisper-full: more accurate,
+slower". The words after the name are the model's `in_short`, which
+[one of your own](#add-a-model) can have too.
+
+Each is loaded once, whoever uses it, and stays loaded. Together they hold 2.4 GB of
+graphics memory while nobody talks and at most 2.7 GB, of which the second is 1.6 to
+1.8 GB. There is no loading on demand: the first words after a change would wait for
+it, and it could fail just then, if something else had taken the memory. To have the
+memory back, take the profile out of `offered` and reload.
+[accuracy](accuracy/README.md#other-makers-models) says how well each hears.
+
 **Before anything leaves this machine**, the user must agree in Console to the
 host and to what is sent. Slop Voice itself refuses a request that doesn't
 carry that agreement, for the summariser and for what is `selected` as much as
@@ -567,6 +594,7 @@ models:
     adapter: some-adapter      # the engine that runs it
     licence: MIT               # shown when it is installed
     devices: [cpu, gpu]        # what it can run on; both if left out
+    in_short: faster           # beside its name where a conversation chooses
     # voices: [a, b]           # for synthesis, all it has
     files:
       - name: model.bin
