@@ -1,5 +1,7 @@
 import type { Doubt } from "@slop-factory/voice";
+import { buttonsOfCommand, pressed } from "./buttons";
 import { heldOrder, type HeldOrder } from "./held_orders";
+import { asksForHelp } from "./help";
 import type { Utterance } from "./outbox";
 import { choiceAmong, find, nameSaid, parseAnswer, placeIn, soundsCalled, type Answer, type Command, type Target } from "./phrases";
 import type { ChatState, NewChat } from "./voice_chat";
@@ -54,8 +56,12 @@ export const isAboutHeld = (question: Pick<CommandQuestion, "ask"> | undefined) 
 const isAmong = (ask: Ask): ask is Choosing => ask.kind === "which" || ask.kind === "near";
 
 // answerToCommand is what an answer comes to, if it is one.
-export function answerToCommand({ ask }: Pick<CommandQuestion, "ask">, text: string, unclear: boolean): CommandAnswer | undefined {
-  const answer = parseAnswer(text);
+export function answerToCommand(question: Pick<CommandQuestion, "ask" | "text">, text: string, unclear: boolean): CommandAnswer | undefined {
+  // Even if a chat is called that: it can still be chosen by its place.
+  if (asksForHelp(text)) return undefined;
+  const { ask } = question;
+  const button = pressed(buttonsOfCommand(question), text);
+  const answer: Answer | undefined = button ? { is: button } : parseAnswer(text);
   if (ask.kind === "held") return aboutHeld(text, unclear, answer);
   if (ask.kind === "clear") return aboutClearing(ask, text, answer);
   if (answer?.is === "no" || answer?.is === "message") return { is: answer.is };

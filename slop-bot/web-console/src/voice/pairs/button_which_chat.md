@@ -3,14 +3,18 @@
 ## says “Yes”
 
 - ends what is heard
-- says: “I didn’t catch that. Which conversation? Say “the first one”, or its name.”
-- notice: That sounded like “Yes.”. Say its name, or “the first one”.
+- says: “I didn’t catch that. Which conversation? Say its name, “the first one”, “leave it” or “send as a message”. What would you like to do?”
+- notice: That sounded like “Yes.”. Say its name, “the first one”, “cancel” or “send as a message”.
 - speaking: yes
 
 ## says “No”
 ## says “Stop”
 ## says “Cancel”
 ## says “Never mind”
+## says “Dismiss that”
+## says “Dismiss all”
+## says “Discard that”
+## says “Discard”, too short to be sure of
 
 - ends what is heard
 - command: none
@@ -18,50 +22,52 @@
 ## says “Cancel the turn”
 
 - ends what is heard
-- says: “I didn’t catch that. Which conversation? Say “the first one”, or its name.”
-- notice: That sounded like “Cancel the turn.”. Say its name, or “the first one”.
+- says: “I didn’t catch that. Which conversation? Say its name, “the first one”, “leave it” or “send as a message”. What would you like to do?”
+- notice: That sounded like “Cancel the turn.”. Say its name, “the first one”, “cancel” or “send as a message”.
 - speaking: yes
 
 ## says “Start talking”
 
 - ends what is heard
-- says: “I didn’t catch that. Which conversation? Say “the first one”, or its name.”
-- notice: That sounded like “Start talking.”. Say its name, or “the first one”.
-- speaking: yes
-
-## says “Dismiss that”
-
-- ends what is heard
-- says: “I didn’t catch that. Which conversation? Say “the first one”, or its name.”
-- notice: That sounded like “Dismiss that.”. Say its name, or “the first one”.
-- speaking: yes
-
-## says “Dismiss all”
-
-- ends what is heard
-- says: “I didn’t catch that. Which conversation? Say “the first one”, or its name.”
-- notice: That sounded like “Dismiss all.”. Say its name, or “the first one”.
+- says: “I didn’t catch that. Which conversation? Say its name, “the first one”, “leave it” or “send as a message”. What would you like to do?”
+- notice: That sounded like “Start talking.”. Say its name, “the first one”, “cancel” or “send as a message”.
 - speaking: yes
 
 ## says “Delete that”
 
 - ends what is heard
-- says: “I didn’t catch that. Which conversation? Say “the first one”, or its name.”
-- notice: That sounded like “Delete that.”. Say its name, or “the first one”.
+- says: “I didn’t catch that. Which conversation? Say its name, “the first one”, “leave it” or “send as a message”. What would you like to do?”
+- notice: That sounded like “Delete that.”. Say its name, “the first one”, “cancel” or “send as a message”.
 - speaking: yes
 
 ## says “Send that”
 
 - ends what is heard
-- says: “I didn’t catch that. Which conversation? Say “the first one”, or its name.”
-- notice: That sounded like “Send that.”. Say its name, or “the first one”.
+- says: “I didn’t catch that. Which conversation? Say its name, “the first one”, “leave it” or “send as a message”. What would you like to do?”
+- notice: That sounded like “Send that.”. Say its name, “the first one”, “cancel” or “send as a message”.
 - speaking: yes
 
 ## says “Send it”
 
 - ends what is heard
-- says: “I didn’t catch that. Which conversation? Say “the first one”, or its name.”
-- notice: That sounded like “Send it.”. Say its name, or “the first one”.
+- says: “I didn’t catch that. Which conversation? Say its name, “the first one”, “leave it” or “send as a message”. What would you like to do?”
+- notice: That sounded like “Send it.”. Say its name, “the first one”, “cancel” or “send as a message”.
+- speaking: yes
+
+## says “Send”, too short to be sure of
+
+- ends what is heard
+- says: “I didn’t catch that. Which conversation? Say its name, “the first one”, “leave it” or “send as a message”. What would you like to do?”
+- notice: That sounded like “Send.”. Say its name, “the first one”, “cancel” or “send as a message”.
+- speaking: yes
+
+## says “Help”, too short to be sure of
+## says “What are we stuck on?”
+
+- ends what is heard
+- says: “I’m waiting to hear which conversation to go to. You said: Open the slop chat. More than one may be meant. First, Slop Voice planning. Second, Slop Factory review.”
+- says: “Say its name, “the first one”, “leave it” or “send as a message”. What would you like to do?”
+- notice: Say its name, “the first one”, “cancel” or “send as a message”.
 - speaking: yes
 
 ## says “The second one”
@@ -89,50 +95,50 @@
 ## says “Switch to”
 
 - ends what is heard
-- says: “I didn’t catch that. Which conversation? Say “the first one”, or its name.”
-- notice: That sounded like “Switch to”. Say its name, or “the first one”.
+- says: “I didn’t catch that. Which conversation? Say its name, “the first one”, “leave it” or “send as a message”. What would you like to do?”
+- notice: That sounded like “Switch to”. Say its name, “the first one”, “cancel” or “send as a message”.
 - speaking: yes
 
 ## says “Switch chats”
 
 - ends what is heard
-- says: “I didn’t catch that. Which conversation? Say “the first one”, or its name.”
-- notice: That sounded like “Switch chats.”. Say its name, or “the first one”.
+- says: “I didn’t catch that. Which conversation? Say its name, “the first one”, “leave it” or “send as a message”. What would you like to do?”
+- notice: That sounded like “Switch chats.”. Say its name, “the first one”, “cancel” or “send as a message”.
 - speaking: yes
 
 ## says “More detail”
 
 - ends what is heard
-- says: “I didn’t catch that. Which conversation? Say “the first one”, or its name.”
-- notice: That sounded like “More detail.”. Say its name, or “the first one”.
+- says: “I didn’t catch that. Which conversation? Say its name, “the first one”, “leave it” or “send as a message”. What would you like to do?”
+- notice: That sounded like “More detail.”. Say its name, “the first one”, “cancel” or “send as a message”.
 - speaking: yes
 
 ## says “Run the tests”
 
 - ends what is heard
-- says: “I didn’t catch that. Which conversation? Say “the first one”, or its name.”
-- notice: That sounded like “Run the tests.”. Say its name, or “the first one”.
+- says: “I didn’t catch that. Which conversation? Say its name, “the first one”, “leave it” or “send as a message”. What would you like to do?”
+- notice: That sounded like “Run the tests.”. Say its name, “the first one”, “cancel” or “send as a message”.
 - speaking: yes
 
 ## says “Merge ticket 99”, in doubt
 
 - ends what is heard
-- says: “I didn’t catch that. Which conversation? Say “the first one”, or its name.”
-- notice: That sounded like “Merge ticket 99.”. Say its name, or “the first one”.
+- says: “I didn’t catch that. Which conversation? Say its name, “the first one”, “leave it” or “send as a message”. What would you like to do?”
+- notice: That sounded like “Merge ticket 99.”. Say its name, “the first one”, “cancel” or “send as a message”.
 - speaking: yes
 
 ## says “Hm”, too short to be sure of
 
 - ends what is heard
-- says: “I didn’t catch that. Which conversation? Say “the first one”, or its name.”
-- notice: That sounded like “Hm.”. Say its name, or “the first one”.
+- says: “I didn’t catch that. Which conversation? Say its name, “the first one”, “leave it” or “send as a message”. What would you like to do?”
+- notice: That sounded like “Hm.”. Say its name, “the first one”, “cancel” or “send as a message”.
 - speaking: yes
 
 ## makes a sound with no words
 
 - ends what is heard
-- says: “I didn’t catch that. Which conversation? Say “the first one”, or its name.”
-- notice: No words were heard. Say its name, or “the first one”.
+- says: “I didn’t catch that. Which conversation? Say its name, “the first one”, “leave it” or “send as a message”. What would you like to do?”
+- notice: No words were heard. Say its name, “the first one”, “cancel” or “send as a message”.
 - speaking: yes
 
 ## can't be written down

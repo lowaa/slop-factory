@@ -1,4 +1,5 @@
 import { alike, asHeard, sameSound } from "./alike";
+import { isDropping } from "./held_orders";
 
 // What the Voice page itself takes notice of. Everything here is a fixed
 // phrase that has to be all that was said, as anything else is for the agent.
@@ -221,7 +222,7 @@ function asSaid(text: string, name: string) {
 }
 
 const yes = /^(?:(?:yes|yeah|yep|yup|correct|right|confirm|confirmed|ok|okay|sure|that's right|that's correct|that is right|that is correct|go ahead|send it|do it|please)(?: |$))+$/;
-const no = /^(?:no|nope|nah|wrong|that's wrong|cancel|cancel it|cancel that|discard|discard it|discard that|don't|do not|don't send it|do not send it|stop|never mind|nevermind|forget it|neither|none|none of them|none of those)(?: (?:no|thanks|thank you|please|don't|don't send it|cancel|that's wrong|it's wrong|forget it))*$/;
+const no = /^(?:no|nope|nah|wrong|that's wrong|cancel|cancel it|cancel that|leave it|leave it alone|don't|do not|don't send it|do not send it|stop|never mind|nevermind|forget it|neither|none|none of them|none of those)(?: (?:no|thanks|thank you|please|don't|don't send it|cancel|that's wrong|it's wrong|forget it))*$/;
 const asMessage = /^(?:no )?(?:just )?send (?:it|that|this) (?:as (?:a )?|to the )(?:message|prompt|agent)$/;
 const ordinals: Record<string, number> = { first: 0, second: 1, third: 2, last: -1, one: 0, two: 1, three: 2 };
 const nothing = new Set("no nope it's its it is i said say mean meant ticket tickets number the wrong sorry that's that should be make".split(" "));
@@ -287,7 +288,7 @@ export function parseAnswer(text: string): Answer | undefined {
   const said = plain(text).replace(/ (?:please|thanks|thank you)$/, "");
   if (asMessage.test(said)) return { is: "message" };
   if (yes.test(said)) return { is: "yes" };
-  if (no.test(said)) return { is: "no" };
+  if (no.test(said) || isDropping(text)) return { is: "no" };
   const choice = choiceIn(text, said);
   if (choice) return choice;
   const id = corrected(said);

@@ -15,6 +15,8 @@
 ## says “Cancel”
 ## says “Never mind”
 ## says “Dismiss that”
+## says “Discard that”
+## says “Discard”, too short to be sure of
 ## says “Delete that”
 
 - 1 s later, says: “Cleared.”
@@ -41,12 +43,21 @@
 
 ## says “Send that”
 ## says “Send it”
+## says “Send”, too short to be sure of
 
 - 1 s later, drops what is heard
 - 1 s later, says: “You said: So. Send it?”
 - 1 s later, microphone: paused
 - 1 s later, command: held “So.”
 - 1 s later, speaking: yes
+
+## says “Help”, too short to be sure of
+
+- held: “Then.”, “So.”, “Help.”
+
+## says “What are we stuck on?”
+
+- sends to 7 (start): “What are we stuck on?”
 
 ## says “The second one”
 

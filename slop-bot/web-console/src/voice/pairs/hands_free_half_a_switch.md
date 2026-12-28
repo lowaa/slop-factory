@@ -36,6 +36,14 @@
 
 - 1 s later, sends to 7 (start): “Switch to Dismiss all.”
 
+## says “Discard that”
+
+- 1 s later, sends to 7 (start): “Switch to Discard that.”
+
+## says “Discard”, too short to be sure of
+
+- 1 s later, sends to 7 (start): “Switch to Discard.”
+
 ## says “Delete that”
 
 - 1 s later, sends to 7 (start): “Switch to Delete that.”
@@ -47,6 +55,18 @@
 ## says “Send it”
 
 - 1 s later, sends to 7 (start): “Switch to Send it.”
+
+## says “Send”, too short to be sure of
+
+- 1 s later, sends to 7 (start): “Switch to Send.”
+
+## says “Help”, too short to be sure of
+
+- 1 s later, sends to 7 (start): “Switch to Help.”
+
+## says “What are we stuck on?”
+
+- 1 s later, sends to 7 (start): “Switch to What are we stuck on?”
 
 ## says “The second one”
 

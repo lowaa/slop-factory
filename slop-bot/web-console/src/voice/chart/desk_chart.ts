@@ -15,7 +15,7 @@ import { held, nothingHeld, type Holding } from "./held_region";
 import { link } from "./link_region";
 import { isHandsFree } from "./listening";
 import { microphone, type Facing, type HandsFreeEnd, type Said } from "./microphone_region";
-import { question } from "./question_region";
+import { question, type AnswerDoubt } from "./question_region";
 import { nothingAsked, request, type Requests } from "./request_region";
 import { nothingSaid, sourcesOf, speech, type Speech } from "./speech_region";
 import { Statechart, type Condition, type Move, type Outcome, type Region, type Snapshot } from "./statechart";
@@ -49,6 +49,13 @@ export interface Reading {
   stoppable: boolean;
 }
 
+// Missed is of the question by that identity. at: when the last was, by the events' times.
+interface Missed {
+  id: string;
+  count: number;
+  at: number;
+}
+
 export interface Context extends Commands, Speech, Requests, Waiting, Holding {
   // What is being said now, by the button or hands-free. utterance: which one,
   // where Slop Voice says so.
@@ -68,10 +75,10 @@ export interface Context extends Commands, Speech, Requests, Waiting, Holding {
   recovered: boolean;
   // What is asked about something to send, as the outbox has it.
   question?: Question;
-  // By its identity: the one that was put to the user last, and the one that was
-  // answered unclearly.
+  // By its identity, the one that was put to the user last.
   put?: string;
-  unclear?: string;
+  // How often what was said to a question came to nothing, one time after another.
+  missed?: Missed;
   // The last there was.
   reading?: Reading;
   // A spoken cancellation to ask about first. What else is asked waits for that.
@@ -168,8 +175,12 @@ export type Event =
   | { type: "FADED" }
   // What was said over a question came to nothing. reading: which one of it.
   | { type: "TALKED_OVER"; id: string; reading: number }
-  // An answer by voice.
-  | { type: "ANSWER"; id: string; text: string; unclear: boolean }
+  // An answer by voice. held: by the button, so it was certainly for the page. echo: the
+  // page was saying the same.
+  | { type: "ANSWER"; id: string; text: string; unclear: boolean; held: boolean; echo: boolean; at: number }
+  // What was said to a question may not have been the user's, or not that. noise: there
+  // are no words to it.
+  | { type: "ANSWER_DOUBTED"; id: string; text: string; why: AnswerDoubt; noise: boolean; held: boolean; at: number }
   // The user told the page to end the turn that ran as they spoke, if one did.
   // why: what speaks against it. waiting: how many prompts are behind it.
   | { type: "CANCEL_SAID"; turn?: Turn; why?: CancelDoubt; waiting: number }
@@ -274,7 +285,9 @@ export type Effect =
   | { do: "cancel_spoken"; said: Pick<Said, "chat" | "turn">; why?: CancelDoubt }
   // Says more of a reply.
   | { do: "read_more"; message: string }
-  | { do: "give_answer"; id: string; text: string; doubts: Doubt[] }
+  | { do: "give_answer"; id: string; text: string; doubts: Doubt[]; held: boolean; echo: boolean }
+  // Has ANSWER_DOUBTED happen.
+  | { do: "doubt_answer"; id: string; text: string; why: AnswerDoubt; noise: boolean; held: boolean }
   | { do: "talked_over"; over: NonNullable<Said["over"]> }
   // Has what a request held back said, if it may be.
   | { do: "say_held" }

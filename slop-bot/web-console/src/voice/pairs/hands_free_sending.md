@@ -5,9 +5,11 @@
 ## says “Never mind”
 ## says “Dismiss that”
 ## says “Dismiss all”
+## says “Discard that”
 ## says “Delete that”
 ## says “Send that”
 ## says “Send it”
+## says “What are we stuck on?”
 ## says “The second one”
 ## says “More detail”
 ## says “Run the tests”
@@ -47,6 +49,18 @@
 ## says “Start talking”
 
 - held: “Start talking.”
+
+## says “Discard”, too short to be sure of
+
+- held: “Discard.”
+
+## says “Send”, too short to be sure of
+
+- held: “Send.”
+
+## says “Help”, too short to be sure of
+
+- held: “Help.”
 
 ## says “Switch to the planning chat”
 

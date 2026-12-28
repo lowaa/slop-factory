@@ -268,7 +268,7 @@ describe("asked whether to cancel the turn", () => {
     await b.utters(words);
     expect(b.chat.cancelled).toEqual([]);
     expect(b.state.doubtfulCancel).toBeDefined();
-    expect(b.announced.at(-1)).toBe("I didn’t catch that. Cancel the turn?");
+    expect(b.announced.at(-1)).toBe("I didn’t catch that. End the agent’s turn? Say “yes” or “keep it going”. What would you like to do?");
   });
 
   it("takes no unclear or brief yes", async () => {

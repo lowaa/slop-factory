@@ -1,4 +1,6 @@
 import { alike } from "./alike";
+import { isButton } from "./buttons";
+import { asksForHelp } from "./help";
 import { isCalled, isMistakable, isNumber, parseAnswer, parseCommand, type Named } from "./phrases";
 import { spokenOrder } from "./spoken_order";
 
@@ -76,7 +78,7 @@ function tidied(name: string) {
 // that, and the name by itself as nothing else.
 function isAskedForBy(name: string) {
   const asked = [`Switch to the ${name} chat`, `Switch to ${name}`].map(parseCommand);
-  return !parseAnswer(name) && !spokenOrder(name) &&
+  return !parseAnswer(name) && !spokenOrder(name) && !isButton(name) && !asksForHelp(name) &&
     asked.every(command => command?.do === "switch" && command.to.kind === "name" && isCalled(command.to.name, { title: name }));
 }
 

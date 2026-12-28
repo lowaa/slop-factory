@@ -1,6 +1,7 @@
 import { picks } from "../command_question";
-import { strayIn, type Stray } from "../held";
+import { isNoise, strayIn } from "../held";
 import { orderIn, type HeldOrder } from "../held_orders";
+import { asksForHelp } from "../help";
 import type { CancelDoubt } from "../desk";
 import type { Utterance } from "../outbox";
 import { isNaming, isOnlyChoice, mayGoOn, parseCommand } from "../phrases";
@@ -11,7 +12,7 @@ import { owing } from "./command_region";
 import type { Context, DeskCondition, DeskMoves, DeskRegion, Did, Effect, Event, Of } from "./desk_chart";
 import { dismissalIn } from "./held_region";
 import { isHandsFree } from "./listening";
-import { isAsked, settled } from "./question_region";
+import { isAsked, isOwnButton, settled, type AnswerDoubt } from "./question_region";
 import type { Said } from "./microphone_region";
 import { onScreen } from "./speech_region";
 import { ignored, type Move } from "./statechart";
@@ -59,16 +60,6 @@ export interface Requests {
 }
 
 export const nothingAsked: Requests = { earlier: [] };
-
-const notAnEchoedYes = "That may have been this page’s own words, so it didn’t count. Say “yes” to agree, or answer on screen.";
-
-// Hands-free, what may not have been the user doesn't answer a question.
-const notAnAnswer: Record<Stray, string> = {
-  distant: "That was much quieter than you usually are, so it didn’t answer the question. Say it again, or answer on screen.",
-  brief: "That was too short to be sure of, so it didn’t answer the question. Say it again, or answer on screen.",
-  made_up: "That didn’t sound like an answer, so nothing was done. Say it again, or answer on screen.",
-  stop: "That may have been “Stop”, so it didn’t answer the question. Say “no”, or answer on screen.",
-};
 
 const notice = (text: string): Effect => ({ do: "notice", text });
 // The words are nowhere else, so this is all that the user gets to know of them.
@@ -139,7 +130,7 @@ function toldOver(context: Context, { said, words: { text }, own }: Of<"WRITTEN"
 const overQuestion: Moves<"WRITTEN"> = [
   {
     when: { name: "stop, over a question", holds: (context, event) => !!over(event) && stops(event) && isStillOpen(context, over(event)!) },
-    act: (_, event) => ({ do: [{ do: "stop_speaking" }, { do: "give_answer", id: over(event)!.id, text: "No.", doubts: [] }] }),
+    act: (_, event) => ({ do: [{ do: "stop_speaking" }, { do: "give_answer", id: over(event)!.id, text: "No.", doubts: [], held: false, echo: false }] }),
   },
   { when: { name: "stop, over a question that is gone", holds: (_, event) => !!over(event) && stops(event) }, act: () => settled },
   {
@@ -152,22 +143,39 @@ const wasHandsFree = ({ words }: Of<"WRITTEN">) => words.spoken?.input === "hand
 // One that is only brief may still be the end of a request, or an order, but no answer.
 const strayAnswer = (event: Of<"WRITTEN">) => event.stray ?? (wasHandsFree(event) ? strayIn(event.words.doubts) : undefined);
 
+// isBriefAnswer reports whether words are enough of an answer though they are brief.
+// Most names are short, and to go to a chat that is on offer harms nothing. Slop Voice
+// lets "yes" and the like through, but doesn't know which words this question has on
+// its buttons.
+const isBriefAnswer = (context: Context, { words: { text, enough, doubts } }: Of<"WRITTEN">) =>
+  picks(context.command, text) || (!!enough && isOwnButton(context, text, doubts.some(({ reason }) => reason === "unclear")));
+
+const doubt = (event: Of<"WRITTEN">, why: AnswerDoubt): Did => {
+  const { said, words: { text } } = event;
+  return { do: [{ do: "doubt_answer", id: said.answers!, text, why, noise: isNoise(text), held: !wasHandsFree(event) }] };
+};
+const give = (event: Of<"WRITTEN">): Did => {
+  const { said, words: { text, doubts }, echo } = event;
+  return { do: [{ do: "give_answer", id: said.answers!, text, doubts, held: !wasHandsFree(event), echo: !!echo }] };
+};
+
 const answers: Moves<"WRITTEN"> = [
   // A question's last words may be a yes themselves, as in "Send it?", and what a
   // yes sends can't be taken back.
-  { when: { name: "the question’s own yes", holds: (_, { said, own }) => !!said.answers && own }, act: () => ({ do: [notice(notAnEchoedYes)] }) },
+  { when: { name: "the question’s own yes", holds: (_, { said, own }) => !!said.answers && own }, act: (_, event) => doubt(event, "own") },
   // An open microphone takes a cough for speech now and then.
   { when: { name: "no answer in it", holds: (_, event) => !!event.said.answers && wasHandsFree(event) && !event.words.text } },
+  // It harms nothing, and "help" alone is nearly always brief.
+  { when: { name: "a call for help", holds: (_, event) => !!event.said.answers && asksForHelp(event.words.text) && (strayAnswer(event) ?? "brief") === "brief" }, act: (_, event) => give(event) },
   {
     when: {
       name: "an answer that may not be the user’s",
-      // Most names are short, and to go to a chat that is on offer harms nothing.
-      holds: ({ command }, event) => {
+      holds: (context, event) => {
         const stray = strayAnswer(event);
-        return !!event.said.answers && !!stray && !(stray === "brief" && picks(command, event.words.text));
+        return !!event.said.answers && !!stray && !(stray === "brief" && isBriefAnswer(context, event));
       },
     },
-    act: (_, event) => ({ do: [notice(notAnAnswer[strayAnswer(event)!])] }),
+    act: (_, event) => doubt(event, strayAnswer(event)!),
   },
   {
     when: { name: "about what is held, whatever is asked", holds: (context, { said, words: { text } }) => !!said.answers && !!dismissalIn(context, { id: said.answers, text }) },
@@ -175,7 +183,7 @@ const answers: Moves<"WRITTEN"> = [
   },
   {
     when: { name: "an answer", holds: (_, { said }) => !!said.answers },
-    act: (_, { said, words: { text, doubts } }) => ({ do: [{ do: "give_answer", id: said.answers!, text, doubts }] }),
+    act: (_, event) => give(event),
   },
 ];
 
@@ -312,7 +320,7 @@ const isAboutHeld: When<"TAKEN_UP"> = {
   name: "about what is held",
   holds: (_, { words, said, asked }) => {
     const order = orderIn(words);
-    return !!order && !(order.loose && (!!said.repeats || asked)) && !isForOther(order, said);
+    return !!order && !(order.loose && (asked || (order.loose !== "asked" && !!said.repeats))) && !isForOther(order, said);
   },
 };
 const holds = (why: "repeated" | "choice" | undefined): Act<"TAKEN_UP"> => (_, { words, said: { turn } }) =>

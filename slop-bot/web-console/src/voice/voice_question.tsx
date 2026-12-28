@@ -4,6 +4,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import type { Doubt } from "@slop-factory/voice";
 import Button from "@slop-factory/ui/button";
 import { ticketDetail } from "../queries";
+import { buttonsOfWords } from "./buttons";
 import { ticketReferences, type Reference } from "./ticket_references";
 import type { Question } from "./outbox";
 import { howToAnswer } from "./questions";
@@ -61,10 +62,6 @@ function explanation({ why, reason, chat }: Question) {
   }
 }
 
-const actions: Record<Question["why"], string> = {
-  doubts: "Send", moved: "Send", continue: "Start and send", refused: "Try again", unknown: "Try again",
-};
-
 // Give it a key of the question's own and why it is asked, so that each asking
 // has the focus.
 export function VoiceQuestion({ question, revise, answer, forget, handsFree = false }: {
@@ -75,6 +72,7 @@ export function VoiceQuestion({ question, revise, answer, forget, handsFree = fa
   // Not the text, which would open a phone's keyboard over the question.
   useEffect(() => { heading.current?.focus(); }, []);
   const more = explanation(question);
+  const { yes, no } = buttonsOfWords(question);
   return (
     <form className="voice-question" aria-labelledby="voice-question" onSubmit={event => {
       event.preventDefault();
@@ -88,8 +86,8 @@ export function VoiceQuestion({ question, revise, answer, forget, handsFree = fa
       <TicketsNamed text={text} />
       {question.aloud && <p className="voice-hint">{howToAnswer(question, handsFree)}</p>}
       <div className="voice-actions">
-        <Button onClick={forget}>Discard</Button>
-        <Button type="submit" variant="primary" disabled={!text.trim()}>{actions[why]}</Button>
+        <Button onClick={forget}>{no}</Button>
+        <Button type="submit" variant="primary" disabled={!text.trim()}>{yes}</Button>
       </div>
     </form>
   );

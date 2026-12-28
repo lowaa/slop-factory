@@ -1,7 +1,9 @@
 # hands-free, answering
 
 ## says “Yes”
+## says “Send that”
 ## says “Send it”
+## says “Send”, too short to be sure of
 
 - sends to 7 (start): “Merge ticket 234.”
 - hands-free: on
@@ -11,6 +13,10 @@
 ## says “Stop”
 ## says “Cancel”
 ## says “Never mind”
+## says “Dismiss that”
+## says “Dismiss all”
+## says “Discard that”
+## says “Discard”, too short to be sure of
 
 - hands-free: on
 - question: none
@@ -18,91 +24,81 @@
 
 ## says “Cancel the turn”
 
-- says: “I didn’t catch that. Is it right?”
+- says: “I didn’t catch that. You said: Merge ticket 234. Say “send”, “discard” or the right number. What would you like to do?”
 - hands-free: on
-- notice: That sounded like “Cancel the turn.”. Say “yes”, “no” or the right number.
+- notice: That sounded like “Cancel the turn.”. Say “send”, “discard” or the right number.
 - speaking: yes
 
 ## says “Start talking”
 
+- says: “I’m not sure what that was. You said: Merge ticket 234. Say “send”, “discard” or the right number. What would you like to do?”
 - hands-free: on
 - notice: That may have been “Stop”, so it didn’t answer the question. Say “no”, or answer on screen.
-
-## says “Dismiss that”
-
-- says: “I didn’t catch that. Is it right?”
-- hands-free: on
-- notice: That sounded like “Dismiss that.”. Say “yes”, “no” or the right number.
-- speaking: yes
-
-## says “Dismiss all”
-
-- says: “I didn’t catch that. Is it right?”
-- hands-free: on
-- notice: That sounded like “Dismiss all.”. Say “yes”, “no” or the right number.
 - speaking: yes
 
 ## says “Delete that”
 
-- says: “I didn’t catch that. Is it right?”
+- says: “I didn’t catch that. You said: Merge ticket 234. Say “send”, “discard” or the right number. What would you like to do?”
 - hands-free: on
-- notice: That sounded like “Delete that.”. Say “yes”, “no” or the right number.
+- notice: That sounded like “Delete that.”. Say “send”, “discard” or the right number.
 - speaking: yes
 
-## says “Send that”
+## says “Help”, too short to be sure of
+## says “What are we stuck on?”
 
-- says: “I didn’t catch that. Is it right?”
+- says: “I’m waiting to hear whether to send a message. You said: Merge ticket 234. That can be hard to undo, so I check that 234 is right. Say “send”, “discard” or the right number.”
+- says: “What would you like to do?”
 - hands-free: on
-- notice: That sounded like “Send that.”. Say “yes”, “no” or the right number.
+- notice: Say “send”, “discard” or the right number.
 - speaking: yes
 
 ## says “The second one”
 
-- says: “I didn’t catch that. Is it right?”
+- says: “I didn’t catch that. You said: Merge ticket 234. Say “send”, “discard” or the right number. What would you like to do?”
 - hands-free: on
-- notice: That sounded like “The second one.”. Say “yes”, “no” or the right number.
+- notice: That sounded like “The second one.”. Say “send”, “discard” or the right number.
 - speaking: yes
 
 ## says “Switch to the planning chat”
 
-- says: “I didn’t catch that. Is it right?”
+- says: “I didn’t catch that. You said: Merge ticket 234. Say “send”, “discard” or the right number. What would you like to do?”
 - hands-free: on
-- notice: That sounded like “Switch to the planning chat.”. Say “yes”, “no” or the right number.
+- notice: That sounded like “Switch to the planning chat.”. Say “send”, “discard” or the right number.
 - speaking: yes
 
 ## says “Switch to”
 
-- says: “I didn’t catch that. Is it right?”
+- says: “I didn’t catch that. You said: Merge ticket 234. Say “send”, “discard” or the right number. What would you like to do?”
 - hands-free: on
-- notice: That sounded like “Switch to”. Say “yes”, “no” or the right number.
+- notice: That sounded like “Switch to”. Say “send”, “discard” or the right number.
 - speaking: yes
 
 ## says “Switch chats”
 
-- says: “I didn’t catch that. Is it right?”
+- says: “I didn’t catch that. You said: Merge ticket 234. Say “send”, “discard” or the right number. What would you like to do?”
 - hands-free: on
-- notice: That sounded like “Switch chats.”. Say “yes”, “no” or the right number.
+- notice: That sounded like “Switch chats.”. Say “send”, “discard” or the right number.
 - speaking: yes
 
 ## says “More detail”
 
-- says: “I didn’t catch that. Is it right?”
+- says: “I didn’t catch that. You said: Merge ticket 234. Say “send”, “discard” or the right number. What would you like to do?”
 - hands-free: on
-- notice: That sounded like “More detail.”. Say “yes”, “no” or the right number.
+- notice: That sounded like “More detail.”. Say “send”, “discard” or the right number.
 - speaking: yes
 
 ## says “Run the tests”
 
-- says: “I didn’t catch that. Is it right?”
+- says: “I didn’t catch that. You said: Merge ticket 234. Say “send”, “discard” or the right number. What would you like to do?”
 - hands-free: on
-- notice: That sounded like “Run the tests.”. Say “yes”, “no” or the right number.
+- notice: That sounded like “Run the tests.”. Say “send”, “discard” or the right number.
 - speaking: yes
 
 ## says “Merge ticket 99”, in doubt
 
-- says: “I didn’t catch that. Is it right?”
+- says: “I didn’t catch that. You said: Merge ticket 234. Say “send”, “discard” or the right number. What would you like to do?”
 - hands-free: on
-- notice: That sounded like “Merge ticket 99.”. Say “yes”, “no” or the right number.
+- notice: That sounded like “Merge ticket 99.”. Say “send”, “discard” or the right number.
 - speaking: yes
 
 ## says “Hm”, too short to be sure of

@@ -28,6 +28,8 @@ export interface Words {
   news?: boolean;
   // It only fills the silence while the agent works, and gives way to anything.
   filler?: boolean;
+  // As in Aloud.
+  last?: string;
 }
 
 const isBrief = ({ reason }: Doubt) => reason === "brief";

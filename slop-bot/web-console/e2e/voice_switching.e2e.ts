@@ -9,8 +9,8 @@ const heard = [
   "Switch to the long work chat.", "Start on it.",
   "Switch to the release chat.", "Release notes.", "Say hello.",
   "Open the chat about ticket 1.", "Yes.", "Open the chat about ticket 99.",
-  "Merge ticket 1.", "Perhaps later.", "Ticket 2.", "Yes.",
-  "Merge ticket 1.", "No.",
+  "Merge ticket 1.", "Perhaps later.", "What are we stuck on?", "Ticket 2.", "Send.",
+  "Merge ticket 1.", "Discard.",
   "Go back to the last chat.",
   "Switch to the long wok cat.", "Yes.",
   "Call this chat Mars.", "Change the name back.", "Rename this chat to release notes.", "Switch to the Venus chat.",
@@ -87,7 +87,9 @@ async function critical(desk: Desk) {
   await tab.utter();
   await tab.announces("You said: Merge ticket 1. Ticket 1 is Fix the login page. Is that right?");
   await tab.utter();
-  await tab.announces("I didn’t catch that. Is it right?");
+  await tab.announces("I didn’t catch that. You said: Merge ticket 1. Say “send”, “discard” or the right number.");
+  await tab.utter();
+  await tab.announces("I’m waiting to hear whether to send a message. You said: Merge ticket 1. That can be hard to undo, so I check that 1 is right. Say “send”, “discard” or the right number.");
   await tab.utter();
   await tab.announces("You said: Merge ticket 2. Ticket 2 is Tidy the footer. Is that right?");
   assert.deepEqual(await desk.prompts(chats.ticket), []);
@@ -182,7 +184,7 @@ const steps: Step[] = [
   ["switches by name, and sends what follows to the new one alone", byName],
   ["asks which of two, and leaves the old one at work", ambiguous],
   ["makes one for a ticket once when the answer is lost, and none for a ticket that isn't there", forTicket],
-  ["takes a correction, a yes and a no about a command that is hard to undo", critical],
+  ["takes a correction, helps, and sends or discards a command that is hard to undo", critical],
   ["goes back to the last one", goesBack],
   ["asks about a misheard name said without “chat”, and goes there on a yes", nearMiss],
   ["switches and makes one by touch", byTouch],

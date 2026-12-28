@@ -58,6 +58,20 @@
 - ends what is heard
 - speaking: none
 
+## says “Discard that”
+
+- sends to 7 (queue): “Discard that.”
+- stops what is said
+- ends what is heard
+- speaking: none
+
+## says “Discard”, too short to be sure of
+
+- stops what is said
+- ends what is heard
+- says: “You said: Discard. Is that right?”
+- question: doubts “Discard.”
+
 ## says “Delete that”
 
 - sends to 7 (queue): “Delete that.”
@@ -75,6 +89,27 @@
 ## says “Send it”
 
 - sends to 7 (queue): “Send it.”
+- stops what is said
+- ends what is heard
+- speaking: none
+
+## says “Send”, too short to be sure of
+
+- stops what is said
+- ends what is heard
+- says: “You said: Send. Is that right?”
+- question: doubts “Send.”
+
+## says “Help”, too short to be sure of
+
+- stops what is said
+- ends what is heard
+- says: “You said: Help. Is that right?”
+- question: doubts “Help.”
+
+## says “What are we stuck on?”
+
+- sends to 7 (queue): “What are we stuck on?”
 - stops what is said
 - ends what is heard
 - speaking: none

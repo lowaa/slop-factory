@@ -92,11 +92,11 @@ const states: Record<string, Step> = {
 
 // What is said, as far as the microphone hears it: the words of what the user is
 // in the middle of, or else something new.
-const says = (text: string, doubts: Doubt[] = []): Step => async b => {
+const says = (text: string, doubts: Doubt[] = [], speechMs?: number): Step => async b => {
   const { hands, talk, transcribing } = b.state;
   if (hands?.hearing) await b.ends();
-  if (hands?.hearing || transcribing) return b.written(text, doubts);
-  if (hands) return b.isHeard() ? b.utters(text, doubts) : undefined;
+  if (hands?.hearing || transcribing) return b.written(text, doubts, undefined, speechMs);
+  if (hands) return b.isHeard() ? b.utters(text, doubts, undefined, speechMs) : undefined;
   if (talk === "off") {
     b.desk.press();
     await b.settle();
@@ -104,7 +104,7 @@ const says = (text: string, doubts: Doubt[] = []): Step => async b => {
     b.hear();
   }
   b.desk.release();
-  return b.written(text, doubts);
+  return b.written(text, doubts, undefined, speechMs);
 };
 
 const held = (b: VoiceBench) => b.state.held.at(-1)?.key ?? 999;
@@ -131,9 +131,14 @@ const events: Record<string, Step> = {
   "says “Start talking”": says("Start talking."),
   "says “Dismiss that”": says("Dismiss that."),
   "says “Dismiss all”": says("Dismiss all."),
+  "says “Discard that”": says("Discard that."),
+  "says “Discard”, too short to be sure of": says("Discard.", brief("Discard."), 480),
   "says “Delete that”": says("Delete that."),
   "says “Send that”": says("Send that."),
   "says “Send it”": says("Send it."),
+  "says “Send”, too short to be sure of": says("Send.", brief("Send."), 480),
+  "says “Help”, too short to be sure of": says("Help.", brief("Help."), 480),
+  "says “What are we stuck on?”": says("What are we stuck on?"),
   "says “The second one”": says("The second one."),
   "says “Switch to the planning chat”": says("Switch to the planning chat."),
   "says “Switch to”": says("Switch to"),

@@ -37,6 +37,14 @@
 
 - sends to 7 (join): “Dismiss all.”
 
+## says “Discard that”
+
+- sends to 7 (join): “Discard that.”
+
+## says “Discard”, too short to be sure of
+
+- held: “Discard.”
+
 ## says “Delete that”
 
 - sends to 7 (join): “Delete that.”
@@ -48,6 +56,18 @@
 ## says “Send it”
 
 - sends to 7 (join): “Send it.”
+
+## says “Send”, too short to be sure of
+
+- held: “Send.”
+
+## says “Help”, too short to be sure of
+
+- held: “Help.”
+
+## says “What are we stuck on?”
+
+- sends to 7 (join): “What are we stuck on?”
 
 ## says “The second one”
 

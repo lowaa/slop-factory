@@ -20,6 +20,8 @@ export interface Utterance {
   held?: number;
   // It had hardly any speech in it, quieter than the user's, hands-free.
   scrap?: boolean;
+  // There was as much speech in it as in a "yes" that is taken for one, hands-free.
+  enough?: boolean;
   // It is several utterances, said one after the other.
   joined?: boolean;
 }

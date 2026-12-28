@@ -216,7 +216,8 @@ describe("“Send that”", () => {
     expect(sent()).toEqual([]);
     expect(b.state.command?.ask.kind).toBe("held");
     expect(b.state.notice).toContain("own words");
-    await pass(1000);
+    expect(b.announced.at(-1)).toMatch(/^That may have been my own voice\. .*Say “send” or “don’t send”/);
+    await heardOut(b);
     await b.utters("Send it.");
     expect(sent()).toEqual(["One."]);
   });
@@ -227,7 +228,7 @@ describe("“Send that”", () => {
     await heardOut(b);
     await b.utters("Yes.", [{ words: "Yes", reason: "unclear" }]);
     expect(sent()).toEqual([]);
-    expect(b.announced.at(-1)).toBe("I didn’t catch that. Send it?");
+    expect(b.announced.at(-1)).toBe("I didn’t catch that. You said: One. Say “send” or “don’t send”. What would you like to do?");
   });
 
   it("takes no yes that was said before all of it was read", async () => {
@@ -278,12 +279,19 @@ describe("with a question open", () => {
     await heardOut(b);
   });
 
-  it.each(["Dismiss that.", "Dismiss all.", "Send that."])("neither answers it nor clears anything: %s", async words => {
+  it.each(["Dismiss that.", "Dismiss all.", "Discard that.", "Discard."])("is a no to it, and clears nothing: %s", async words => {
     await b.utters(words);
+    expect(b.state).toMatchObject({ question: undefined, notice: "Discarded. Nothing was sent." });
+    expect(held()).toEqual(["One.", "Two."]);
+    expect(sent()).toEqual([]);
+  });
+
+  it("sends neither at “send that”, which may mean either", async () => {
+    await b.utters("Send that.");
     expect(b.state.question?.text).toBe("Merge ticket 234.");
     expect(held()).toEqual(["One.", "Two."]);
     expect(sent()).toEqual([]);
-    expect(b.state.notice).toContain("Say “yes”, “no”");
+    expect(b.state.notice).toContain("Say “send”, “discard”");
   });
 
   it("takes “send it” for its answer", async () => {

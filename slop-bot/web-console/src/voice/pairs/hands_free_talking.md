@@ -41,6 +41,16 @@
 - sends to 7 (start): “Dismiss all.”
 - hands-free: on
 
+## says “Discard that”
+
+- sends to 7 (start): “Discard that.”
+- hands-free: on
+
+## says “Discard”, too short to be sure of
+
+- hands-free: on
+- held: “Discard.”
+
 ## says “Delete that”
 
 - sends to 7 (start): “Delete that.”
@@ -54,6 +64,21 @@
 ## says “Send it”
 
 - sends to 7 (start): “Send it.”
+- hands-free: on
+
+## says “Send”, too short to be sure of
+
+- hands-free: on
+- held: “Send.”
+
+## says “Help”, too short to be sure of
+
+- hands-free: on
+- held: “Help.”
+
+## says “What are we stuck on?”
+
+- sends to 7 (start): “What are we stuck on?”
 - hands-free: on
 
 ## says “The second one”

@@ -211,7 +211,7 @@ export const HandsFreeQuestion: StoryObj = story(async ({ canvas, userEvent }) =
   await expect(await canvas.findByText("Asking. Only “stop” or “cancel” is heard until it has been read.")).toBeInTheDocument();
   await expect(canvas.getByText("“Stop” only")).toBeVisible();
   await expect(bench.isHeard()).toBe(true);
-  await expect(canvas.getByText("Or answer aloud. Say “yes”, “no” or the right number.")).toBeVisible();
+  await expect(canvas.getByText("Or answer aloud. Say “send”, “discard” or the right number.")).toBeVisible();
   await expect(canvas.queryByText(/hold the button/)).toBeNull();
   await bench.stream.receive({ kind: "playback_ended", playbackId: question, reason: "finished", failure: "" });
   await waitFor(() => expect(bench.isHeard()).toBe(true));
@@ -261,7 +261,7 @@ const doubtfulCancel: StoryObj["play"] = async ({ canvas }) => {
   await expect(await canvas.findByRole("heading", { name: "Cancel the agent’s turn?" })).toHaveFocus();
   await expect(bench.chat.cancelled).toEqual([]);
   await expect(canvas.getByRole("button", { name: "Yes, cancel it" })).toBeVisible();
-  await expect(canvas.getByText(/Say “yes” or “no”/)).toBeVisible();
+  await expect(canvas.getByText(/Say “yes, cancel it” or “keep it going”/)).toBeVisible();
 };
 export const DoubtfulCancel: StoryObj = story(doubtfulCancel);
 export const MobileDoubtfulCancel: StoryObj = variants(DoubtfulCancel).mobile;

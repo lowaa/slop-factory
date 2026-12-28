@@ -837,14 +837,14 @@ describe("answering aloud", () => {
     expect(b.chat.sent).toEqual([]);
   });
 
-  it("asks once more when it can't tell, then waits, and never sends the answer", async () => {
+  it("asks again each time it can't tell, and never sends the answer", async () => {
     await ask();
     await b.say("Yes.", unclear("Yes"));
-    expect(b.state.notice).toBe("That sounded like “Yes.”. Say “yes”, “no” or the right number.");
-    expect(b.announced.at(-1)).toBe("I didn’t catch that. Is it right?");
+    expect(b.state.notice).toBe("That sounded like “Yes.”. Say “send”, “discard” or the right number.");
+    expect(b.announced.at(-1)).toBe("I didn’t catch that. You said: Merge ticket 230. Say “send”, “discard” or the right number. What would you like to do?");
     await b.say("Merge all of them.");
     await b.say("  ");
-    expect(b.announced).toHaveLength(2);
+    expect(b.announced).toHaveLength(4);
     expect(b.state.question?.text).toBe("Merge ticket 230.");
     expect(b.chat.sent).toEqual([]);
   });
@@ -902,7 +902,7 @@ describe("answering aloud", () => {
     await b.say("Open the slop chat");
     await b.say("Planning.", unclear("Planning"));
     expect(b.shown).toEqual([]);
-    expect(b.announced.at(-1)).toBe("I didn’t catch that. Which conversation? Say “the first one”, or its name.");
+    expect(b.announced.at(-1)).toBe("I didn’t catch that. Which conversation? Say its name, “the first one”, “leave it” or “send as a message”. What would you like to do?");
     await b.say("Planning.");
     expect(b.shown).toEqual(["8"]);
   });

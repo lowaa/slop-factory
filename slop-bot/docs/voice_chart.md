@@ -271,18 +271,18 @@ stateDiagram-v2
   any --> wording: ASKING [something else, aloud]
   none --> on_screen: ASKING [otherwise]
   on_screen --> open: WORDED [not to be read out]
-  on_screen --> being_read: WORDED [otherwise], ANSWER [not understood, the first time or of several chats]
+  on_screen --> being_read: WORDED [otherwise], ANSWER [a call for help], ANSWER [to be told aloud], ANSWER_DOUBTED [to be told aloud]
   wording --> open: WORDED [not to be read out]
-  wording --> being_read: WORDED [otherwise], ANSWER [not understood, the first time or of several chats]
+  wording --> being_read: WORDED [otherwise], ANSWER [a call for help], ANSWER [to be told aloud], ANSWER_DOUBTED [to be told aloud]
   being_read --> on_screen: SELECT [otherwise]
   being_read --> open: WORDED [not to be read out], NOT_SAID [otherwise], HEARD_OUT [otherwise]
-  being_read --> being_read: WORDED [otherwise], ANSWER [not understood, the first time or of several chats]
+  being_read --> being_read: WORDED [otherwise], ANSWER [a call for help], ANSWER [to be told aloud], ANSWER_DOUBTED [to be told aloud]
   being_read --> dying_away: HEARD_OUT [it still sounds]
   dying_away --> on_screen: SELECT [otherwise]
   dying_away --> open: WORDED [not to be read out], FADED
-  dying_away --> being_read: WORDED [otherwise], ANSWER [not understood, the first time or of several chats]
+  dying_away --> being_read: WORDED [otherwise], ANSWER [a call for help], ANSWER [to be told aloud], ANSWER_DOUBTED [to be told aloud]
   open --> open: WORDED [not to be read out]
-  open --> being_read: WORDED [otherwise], ANSWER [not understood, the first time or of several chats]
+  open --> being_read: WORDED [otherwise], ANSWER [a call for help], ANSWER [to be told aloud], ANSWER_DOUBTED [to be told aloud]
 ```
 
 | In | At | If | Goes to | Does |
@@ -295,6 +295,7 @@ stateDiagram-v2
 | none | ASKING | the same, on screen alone | on_screen |  |
 | none | ASKING | otherwise | on_screen |  |
 | none | ANSWER |  |  | notice |
+| none | ANSWER_DOUBTED |  |  | notice |
 | on_screen | ASKING | a question, but no chat yet | on_screen |  |
 | on_screen | ASKING | no chat yet | none |  |
 | on_screen | ASKING | nothing | none |  |
@@ -306,14 +307,18 @@ stateDiagram-v2
 | on_screen | WORDED | not to be read out | open |  |
 | on_screen | WORDED | otherwise | being_read | read_question |
 | on_screen | ANSWER | settled already |  | notice |
+| on_screen | ANSWER | a call for help | being_read | notice, read_question |
 | on_screen | ANSWER | an answer to whether to cancel |  |  |
 | on_screen | ANSWER | an answer to a command |  |  |
 | on_screen | ANSWER | no |  | discard_words, notice, answered |
 | on_screen | ANSWER | yes |  | answer_words, answered |
 | on_screen | ANSWER | number |  | correct_words, answered |
 | on_screen | ANSWER | to what waits, and not understood |  | notice |
-| on_screen | ANSWER | not understood, the first time or of several chats | being_read | notice, read_question |
+| on_screen | ANSWER | to be told aloud | being_read | notice, read_question |
 | on_screen | ANSWER | otherwise |  | notice |
+| on_screen | ANSWER_DOUBTED | not to what is open |  | notice |
+| on_screen | ANSWER_DOUBTED | to be told aloud | being_read | notice, read_question |
+| on_screen | ANSWER_DOUBTED | otherwise |  | notice |
 | wording | ASKING | a question, but no chat yet | on_screen |  |
 | wording | ASKING | no chat yet | none |  |
 | wording | ASKING | nothing | none |  |
@@ -325,14 +330,18 @@ stateDiagram-v2
 | wording | WORDED | not to be read out | open |  |
 | wording | WORDED | otherwise | being_read | read_question |
 | wording | ANSWER | settled already |  | notice |
+| wording | ANSWER | a call for help | being_read | notice, read_question |
 | wording | ANSWER | an answer to whether to cancel |  |  |
 | wording | ANSWER | an answer to a command |  |  |
 | wording | ANSWER | no |  | discard_words, notice, answered |
 | wording | ANSWER | yes |  | answer_words, answered |
 | wording | ANSWER | number |  | correct_words, answered |
 | wording | ANSWER | to what waits, and not understood |  | notice |
-| wording | ANSWER | not understood, the first time or of several chats | being_read | notice, read_question |
+| wording | ANSWER | to be told aloud | being_read | notice, read_question |
 | wording | ANSWER | otherwise |  | notice |
+| wording | ANSWER_DOUBTED | not to what is open |  | notice |
+| wording | ANSWER_DOUBTED | to be told aloud | being_read | notice, read_question |
+| wording | ANSWER_DOUBTED | otherwise |  | notice |
 | being_read | SELECT | the same chat |  |  |
 | being_read | SELECT | otherwise | on_screen |  |
 | being_read | ASKING | a question, but no chat yet | on_screen |  |
@@ -348,14 +357,18 @@ stateDiagram-v2
 | being_read | TALKED_OVER | still asked, hands-free |  | read_again |
 | being_read | TALKED_OVER | otherwise |  |  |
 | being_read | ANSWER | settled already |  | notice |
+| being_read | ANSWER | a call for help | being_read | notice, read_question |
 | being_read | ANSWER | an answer to whether to cancel |  |  |
 | being_read | ANSWER | an answer to a command |  |  |
 | being_read | ANSWER | no |  | discard_words, notice, answered |
 | being_read | ANSWER | yes |  | answer_words, answered |
 | being_read | ANSWER | number |  | correct_words, answered |
 | being_read | ANSWER | to what waits, and not understood |  | notice |
-| being_read | ANSWER | not understood, the first time or of several chats | being_read | notice, read_question |
+| being_read | ANSWER | to be told aloud | being_read | notice, read_question |
 | being_read | ANSWER | otherwise |  | notice |
+| being_read | ANSWER_DOUBTED | not to what is open |  | notice |
+| being_read | ANSWER_DOUBTED | to be told aloud | being_read | notice, read_question |
+| being_read | ANSWER_DOUBTED | otherwise |  | notice |
 | being_read | NOT_SAID | another question |  |  |
 | being_read | NOT_SAID | otherwise | open |  |
 | being_read | HEARD_OUT | another question |  |  |
@@ -377,14 +390,18 @@ stateDiagram-v2
 | dying_away | TALKED_OVER | still asked, hands-free |  | read_again |
 | dying_away | TALKED_OVER | otherwise |  |  |
 | dying_away | ANSWER | settled already |  | notice |
+| dying_away | ANSWER | a call for help | being_read | stop_timer dying_away, notice, read_question |
 | dying_away | ANSWER | an answer to whether to cancel |  |  |
 | dying_away | ANSWER | an answer to a command |  |  |
 | dying_away | ANSWER | no |  | discard_words, notice, answered |
 | dying_away | ANSWER | yes |  | answer_words, answered |
 | dying_away | ANSWER | number |  | correct_words, answered |
 | dying_away | ANSWER | to what waits, and not understood |  | notice |
-| dying_away | ANSWER | not understood, the first time or of several chats | being_read | stop_timer dying_away, notice, read_question |
+| dying_away | ANSWER | to be told aloud | being_read | stop_timer dying_away, notice, read_question |
 | dying_away | ANSWER | otherwise |  | notice |
+| dying_away | ANSWER_DOUBTED | not to what is open |  | notice |
+| dying_away | ANSWER_DOUBTED | to be told aloud | being_read | stop_timer dying_away, notice, read_question |
+| dying_away | ANSWER_DOUBTED | otherwise |  | notice |
 | dying_away | FADED |  | open |  |
 | open | ASKING | a question, but no chat yet | on_screen |  |
 | open | ASKING | no chat yet | none |  |
@@ -397,14 +414,18 @@ stateDiagram-v2
 | open | WORDED | not to be read out | open |  |
 | open | WORDED | otherwise | being_read | read_question |
 | open | ANSWER | settled already |  | notice |
+| open | ANSWER | a call for help | being_read | notice, read_question |
 | open | ANSWER | an answer to whether to cancel |  |  |
 | open | ANSWER | an answer to a command |  |  |
 | open | ANSWER | no |  | discard_words, notice, answered |
 | open | ANSWER | yes |  | answer_words, answered |
 | open | ANSWER | number |  | correct_words, answered |
 | open | ANSWER | to what waits, and not understood |  | notice |
-| open | ANSWER | not understood, the first time or of several chats | being_read | notice, read_question |
+| open | ANSWER | to be told aloud | being_read | notice, read_question |
 | open | ANSWER | otherwise |  | notice |
+| open | ANSWER_DOUBTED | not to what is open |  | notice |
+| open | ANSWER_DOUBTED | to be told aloud | being_read | notice, read_question |
+| open | ANSWER_DOUBTED | otherwise |  | notice |
 
 Ignored on purpose:
 
@@ -648,9 +669,10 @@ stateDiagram-v2
 | nothing_asked | WRITTEN | stop, over a question |  | stop_speaking, give_answer |
 | nothing_asked | WRITTEN | stop, over a question that is gone |  | notice |
 | nothing_asked | WRITTEN | something else over a question |  | talked_over, notice |
-| nothing_asked | WRITTEN | the question’s own yes |  | notice |
+| nothing_asked | WRITTEN | the question’s own yes |  | doubt_answer |
 | nothing_asked | WRITTEN | no answer in it |  |  |
-| nothing_asked | WRITTEN | an answer that may not be the user’s |  | notice |
+| nothing_asked | WRITTEN | a call for help |  | give_answer |
+| nothing_asked | WRITTEN | an answer that may not be the user’s |  | doubt_answer |
 | nothing_asked | WRITTEN | about what is held, whatever is asked |  | dismiss_held |
 | nothing_asked | WRITTEN | an answer |  | give_answer |
 | nothing_asked | WRITTEN | the page’s own voice |  | went_on |
@@ -685,9 +707,10 @@ stateDiagram-v2
 | being_said | WRITTEN | stop, over a question |  | stop_speaking, give_answer |
 | being_said | WRITTEN | stop, over a question that is gone |  | notice |
 | being_said | WRITTEN | something else over a question |  | talked_over, notice |
-| being_said | WRITTEN | the question’s own yes |  | notice |
+| being_said | WRITTEN | the question’s own yes |  | doubt_answer |
 | being_said | WRITTEN | no answer in it |  |  |
-| being_said | WRITTEN | an answer that may not be the user’s |  | notice |
+| being_said | WRITTEN | a call for help |  | give_answer |
+| being_said | WRITTEN | an answer that may not be the user’s |  | doubt_answer |
 | being_said | WRITTEN | about what is held, whatever is asked |  | dismiss_held |
 | being_said | WRITTEN | an answer |  | give_answer |
 | being_said | WRITTEN | the page’s own voice |  | went_on |
@@ -730,9 +753,10 @@ stateDiagram-v2
 | may_go_on | WRITTEN | stop, over a question |  | stop_speaking, give_answer |
 | may_go_on | WRITTEN | stop, over a question that is gone |  | notice |
 | may_go_on | WRITTEN | something else over a question |  | talked_over, notice |
-| may_go_on | WRITTEN | the question’s own yes |  | notice |
+| may_go_on | WRITTEN | the question’s own yes |  | doubt_answer |
 | may_go_on | WRITTEN | no answer in it |  |  |
-| may_go_on | WRITTEN | an answer that may not be the user’s |  | notice |
+| may_go_on | WRITTEN | a call for help |  | give_answer |
+| may_go_on | WRITTEN | an answer that may not be the user’s |  | doubt_answer |
 | may_go_on | WRITTEN | about what is held, whatever is asked |  | dismiss_held |
 | may_go_on | WRITTEN | an answer |  | give_answer |
 | may_go_on | WRITTEN | the page’s own voice |  | went_on |
@@ -774,9 +798,10 @@ stateDiagram-v2
 | said | WRITTEN | stop, over a question |  | stop_speaking, give_answer |
 | said | WRITTEN | stop, over a question that is gone |  | notice |
 | said | WRITTEN | something else over a question |  | talked_over, notice |
-| said | WRITTEN | the question’s own yes |  | notice |
+| said | WRITTEN | the question’s own yes |  | doubt_answer |
 | said | WRITTEN | no answer in it |  |  |
-| said | WRITTEN | an answer that may not be the user’s |  | notice |
+| said | WRITTEN | a call for help |  | give_answer |
+| said | WRITTEN | an answer that may not be the user’s |  | doubt_answer |
 | said | WRITTEN | about what is held, whatever is asked |  | dismiss_held |
 | said | WRITTEN | an answer |  | give_answer |
 | said | WRITTEN | the page’s own voice |  | went_on |

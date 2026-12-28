@@ -96,7 +96,7 @@ describe("a question read out hands-free", () => {
     await b.utters("Merge ticket 234.", merge);
     await heard();
     await b.utters("Yes.", [{ words: "Yes", reason: "unclear" }]);
-    expect(b.announced.at(-1)).toBe("I didn’t catch that. Is it right?");
+    expect(b.announced.at(-1)).toBe("I didn’t catch that. You said: Merge ticket 234. Say “send”, “discard” or the right number. What would you like to do?");
     expect(b.isHeard()).toBe(false);
     await heard();
     expect(b.microphones).toBe(1);
@@ -112,6 +112,8 @@ describe("a question read out hands-free", () => {
     expect(b.chat.sent.map(p => p.text)).toEqual(["Fix it."]);
     expect(b.state.question?.text).toBe("Merge ticket 234.");
     expect(b.state.notice).toContain("much quieter than you");
+    expect(b.announced.at(-1)).toMatch(/^That was much quieter than you usually are\. .*Say “send”/);
+    await heard();
     await b.utters("Yes.", [], -26);
     expect(b.chat.sent.map(p => p.text)).toEqual(["Fix it.", "Merge ticket 234."]);
   });
@@ -131,7 +133,7 @@ describe("a question read out hands-free", () => {
     await b.utters("Yes.", [{ words: "Yes.", reason: "brief" }]);
     expect(b.chat.sent).toEqual([]);
     expect(b.state.notice).toContain("too short");
-    expect(b.announced).toHaveLength(1);
+    expect(b.announced.at(-1)).toBe("That was too short to be sure of. You said: Merge ticket 234. Say “send”, “discard” or the right number. What would you like to do?");
   });
 
   it("listens for the answer at once when it won't be read out", async () => {
@@ -167,10 +169,12 @@ describe("a question read out hands-free", () => {
     await b.utters("Switch to the teas chat.");
     expect(b.state.command?.ask).toMatchObject({ kind: "near", choices: [{ id: "10" }, { id: "11" }] });
     await heard();
-    for (const words of ["Mm.", "Yes."]) {
+    for (const [words, told] of [["Mm.", 1], ["Yes.", 2]] as const) {
       await b.utters(words, [{ words, reason: "brief" }]); // oxlint-disable-line no-await-in-loop -- said in turn
       expect(b.state.notice).toContain("too short");
+      expect(b.announced).toHaveLength(told);
     }
+    await heard();
     expect(b.shown).toEqual([]);
     await b.utters("T.", [{ words: "T.", reason: "brief" }]);
     expect(b.shown).toEqual(["10"]);
@@ -852,12 +856,13 @@ describe("“the second one” after asking for another chat", () => {
   it("is asked about aloud each time it can't be read, and still picks one", async () => {
     add("01", "02");
     await b.utters("Switch to the voice chat.");
-    for (const words of ["The one from this morning.", "The one I just had.", "That one there."]) {
+    const ending = "What would you like to do?";
+    for (const [words, last] of [["The one from this morning.", ending], ["The one I just had.", ending], ["That one there.", "Say “help” to hear what I asked. I’ll wait until you are ready."]]) {
       const { length } = b.announced;
       /* oxlint-disable no-await-in-loop -- said in turn */
       await heard();
       await b.utters(words);
-      expect(b.announced.slice(length)).toEqual(["I didn’t catch that. Which conversation? Say “the first one”, or its name."]);
+      expect(b.announced.slice(length)).toEqual([`I didn’t catch that. Which conversation? Say its name, “the first one”, “leave it” or “send as a message”. ${last}`]);
       /* oxlint-enable no-await-in-loop */
     }
     await heard();
@@ -928,7 +933,7 @@ describe("“the second one” after asking for another chat", () => {
     await b.utters("Switch to the voice chat.");
     await heard();
     await b.utters("The one from this morning.");
-    expect(b.announced.at(-1)).toBe("I didn’t catch that. Say “cancel” to leave it.");
+    expect(b.announced.at(-1)).toBe("I didn’t catch that. Which conversation? Say “leave it” or “send as a message”. What would you like to do?");
     await heard();
     await b.utters("Cancel.");
     expect(b.state.command).toBeUndefined();
