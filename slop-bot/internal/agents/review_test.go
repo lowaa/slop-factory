@@ -191,6 +191,7 @@ func TestReviewHandsFromDevToFreshReviewerAndBackToResumedDev(t *testing.T) {
 func TestABareMergeCommentGrantsTheLiveAgentsMerge(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, roleCfg)
+	f.warnsOfNothing()
 	tk := f.workflowTask("Merge me")
 	f.await(agents.EventSpawned, heldFor(tk.ID))
 	f.mgr.WaitStarts()

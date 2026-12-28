@@ -31,6 +31,7 @@ func (f *fixture) underWay(id ident.TicketID) {
 func TestOutsideTheWorkflowAMergeCommentGrantsOnlyAnAgentWaitingToMerge(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
+	f.warnsOfNothing()
 	ctx := f.ctx()
 	s, tk, by := f.startedAgent("t", nil)
 

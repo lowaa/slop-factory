@@ -1828,6 +1828,20 @@ func (f *fixture) dropFailure() {
 	require.NoError(f.t, err)
 }
 
+// warnsOfNothing fails the test if the manager has logged a warning or an error
+// by its end, before the manager is stopped: for a test of things going as they
+// should. A step that says it failed when it worked shows nowhere else.
+func (f *fixture) warnsOfNothing() {
+	f.t.Helper()
+	f.t.Cleanup(func() {
+		for line := range strings.Lines(f.logs.String()) {
+			if strings.Contains(line, "level=WARN") || strings.Contains(line, "level=ERROR") {
+				f.t.Errorf("logged: %s", line)
+			}
+		}
+	})
+}
+
 // testWriter sends the Manager's logs to the test's, shown on failure.
 type testWriter struct{ t *testing.T }
 

@@ -156,6 +156,7 @@ func TestAHandoverForDevGoesToTheLiveDevAndStopsReviewer(t *testing.T) {
 func TestAnEpicAlreadyDoneLeavesItsClosingCommentOnce(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, roleCfg)
+	f.warnsOfNothing()
 	ctx := context.Background()
 	epic := f.workflowEpic("Epic")
 	f.await(agents.EventSpawned, heldFor(epic.ID))
@@ -371,6 +372,7 @@ func TestAdvanceWorkflowInProgressAndUserDone(t *testing.T) {
 func TestApprovingANoPRTaskWithoutALeadClosesIt(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, roleCfg)
+	f.warnsOfNothing()
 	ctx := context.Background()
 	tk := f.fileInWorkflow(ident.UserPrincipal(), &tickets.NewTicket{
 		Title: "No PR change", Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusPreparing,

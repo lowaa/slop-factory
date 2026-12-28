@@ -152,6 +152,7 @@ func TestACrashedAgentIsResumed(t *testing.T) {
 func TestAnAgentThatKeepsCrashingIsReleased(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
+	f.warnsOfNothing()
 	tk := f.file("t", nil)
 	s := f.session()
 	f.user(s)

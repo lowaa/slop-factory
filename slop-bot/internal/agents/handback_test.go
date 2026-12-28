@@ -237,6 +237,7 @@ func TestAHandBackHasDeliveredWhenItReturns(t *testing.T) {
 func TestAHeldHandBackDeliveryKeepsItsCarriedSlot(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneSlot)
+	f.warnsOfNothing()
 	s, a := f.working("t")
 	f.attached(s, a, &agents.AttachRequest{})
 	f.failFirstSend(a.ID, harness.ErrAttached)

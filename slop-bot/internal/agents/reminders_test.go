@@ -57,6 +57,7 @@ func TestAnUnansweredAskRemindsTheUserOnce(t *testing.T) {
 func TestAnAnsweredAskIsNotRemindedOf(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "agents: {ask_reminder_after: 1h}\n")
+	f.warnsOfNothing()
 	_, a := f.waitingAgent("t", nil)
 	f.tell(a.Agent, "CSV")
 	f.clock.Advance(2 * time.Hour)

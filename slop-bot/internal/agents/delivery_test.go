@@ -465,6 +465,7 @@ func TestAnInterruptingTellIsTheNextTurnNotASteer(t *testing.T) {
 func TestAResumeRunsWhereTheConversationStarted(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
+	f.warnsOfNothing()
 	dirs := make(chan *harness.Workspace, 2)
 	f.hooks.set(func(h *harnessHooks) {
 		h.start = func(_ context.Context, ws *harness.Workspace, _ *harness.ConversationRef) error {
