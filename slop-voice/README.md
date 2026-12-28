@@ -185,7 +185,10 @@ The full one also takes a reply's echo for "stop" more often.
 ### Parakeet, a further choice
 
 `parakeet-ultra` gets fewer words wrong than `whisper-large-v3-turbo`, 4.6% and 7.1% of
-335 sentences, and has them in half the time. RESULT It needs its own engine:
+335 sentences, in about a quarter of the time, and takes less of a reply's own echo for
+"stop". But it is less sure of a short "stop" that you say. While a reply that says "stop"
+itself is read aloud, yours counts less often: say more than the one word, or press the
+button. That is why Whisper stays the default. Parakeet needs its own engine:
 
 ```sh
 slop-voice/engines/transcribe.sh        # needs Docker
@@ -204,11 +207,13 @@ transcription:
   parakeet: {adapter: transcribe.cpp, model: parakeet-ultra, device: gpu}
 ```
 
-It holds 0.7 GB of graphics memory. [accuracy](accuracy/README.md#parakeet-ultra) has
-all it was tested on.
+It holds 0.7 GB of graphics memory. With `device: cpu` it takes about a quarter of a
+second for a sentence, and hears far better than `listen-cpu`.
+[accuracy](accuracy/README.md#parakeet-ultra) has all it was tested on.
 
-The model is Parakeet Ultra 0.6B by [Moondream](https://huggingface.co/moondream/parakeet-ultra), made
-from [NVIDIA's parakeet-tdt-0.6b-v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3).
+The model is Parakeet Ultra 0.6B by
+[Moondream](https://huggingface.co/moondream/parakeet-ultra), made from
+[NVIDIA's parakeet-tdt-0.6b-v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3).
 Both are under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The file is not
 theirs as they published it: handy-computer converted it to GGUF and made its numbers
 8 bits.
