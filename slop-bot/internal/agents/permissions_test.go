@@ -196,6 +196,7 @@ func TestAQuestionIsNotAnsweredByAllow(t *testing.T) {
 func TestATellDoesNotCloseAPermissionAsk(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
+	f.warnsOfNothing()
 	s, a, ask := f.asking("req-1", "touch x")
 	f.tell(a.ID, "allow")
 	_, err := s.Expect(f.ctx(), fake.RepUser)
@@ -293,6 +294,7 @@ func (f *fixture) recordedPermissionAsk(agent ident.AgentID, request string) *st
 func TestAnAnswerToARequestTheHarnessDoesntHaveIsRefused(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
+	f.warnsOfNothing()
 	_, a := f.working("t")
 	ask := f.recordedPermissionAsk(a.ID, "ghost")
 

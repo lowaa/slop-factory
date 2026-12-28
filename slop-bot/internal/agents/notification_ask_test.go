@@ -166,6 +166,7 @@ func TestReviewerToDevHandoffDoesNotAnswerTheReviewersAsk(t *testing.T) {
 func TestATicketChangeNoticeDoesNotAnswerButAUserCommentDoes(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, roleCfg)
+	f.warnsOfNothing()
 	ctx := f.ctx()
 	tk := f.workflowTask("Add export")
 	f.await(agents.EventSpawned, heldFor(tk.ID))

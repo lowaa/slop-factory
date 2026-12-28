@@ -47,6 +47,7 @@ func (f *fixture) messageText(agent ident.AgentID) string {
 func TestAnEpicIsSubmittedForHumanReviewAndApprovedToDone(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, roleCfg)
+	f.warnsOfNothing()
 	ctx := context.Background()
 	epic := f.workflowEpic("Build auth")
 	f.await(agents.EventSpawned, heldFor(epic.ID))
@@ -670,6 +671,7 @@ func TestDeliveringAHandoverWithNoLiveAgentOrOwner(t *testing.T) {
 func TestALeadAppointmentIsRecordedOnItsOpenChildren(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, roleCfg)
+	f.warnsOfNothing()
 	ctx := context.Background()
 	epic := f.workflowEpic("Lead and child")
 	child := f.fileInWorkflow(ident.AgentPrincipal("lead-x", epic.ID), &tickets.NewTicket{

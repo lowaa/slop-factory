@@ -133,6 +133,7 @@ func TestAStartedTicketStaysWhenItsNeedsChange(t *testing.T) {
 func TestAClaimThisHostCantUseIsReleased(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "host: {name: attic}\n")
+	f.warnsOfNothing()
 	ctx := context.Background()
 	stranded := f.file("render", func(nt *tickets.NewTicket) { nt.Assignee = "" })
 	_, err := f.tickets.Claim(ctx, ident.UserPrincipal(), stranded.ID, &tickets.Machine{ID: machine})

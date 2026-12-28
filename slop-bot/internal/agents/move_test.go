@@ -517,6 +517,7 @@ func TestFailedMoveSuccessorKeepsWorktreesAndHandover(t *testing.T) {
 func TestMoveDoesNotOverwriteAConcurrentSpecChange(t *testing.T) {
 	t.Parallel()
 	f := newFixtureFor(t, moveCfg, bothHarnesses)
+	f.warnsOfNothing()
 	s, tk, a := f.startedAgent("export", nil)
 	f.turn(s, func() { f.ask(a) })
 	f.await(agents.EventState, toState(state.StateWaitingUser))

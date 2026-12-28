@@ -144,6 +144,7 @@ func TestASecondAttachIsRefusedNamingTheHolder(t *testing.T) {
 func TestAnAttachedAgentKeepsItsSlot(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneSlot)
+	f.warnsOfNothing()
 	s, a := f.working("first")
 	f.attached(s, a, &agents.AttachRequest{})
 	second := f.file("second", nil)

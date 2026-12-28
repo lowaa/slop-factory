@@ -95,6 +95,7 @@ func TestAPointerTheHarnessNeverTookStallsTheAgent(t *testing.T) {
 func TestAMessageHeldForAPersonInTheSessionIsTriedAgain(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
+	f.warnsOfNothing()
 	s, agent := f.waitingMerge()
 	f.failFirstSend(agent.Agent, harness.ErrAttached)
 	_, err := f.mgr.Tell(f.ctx(), ident.UserPrincipal(), string(agent.Agent), "merge it", false)
