@@ -133,11 +133,12 @@ tmux's is `versions.Tmux`). To bump a harness:
 4. Once they pass, move the descriptor's `Tested` range to take the new pin.
 5. Commit all of it together, with whatever the new release changed.
 
-pi 1.11.x was checked against the scripted model only, not a live one: pi
-had no login on the host that moved its pin. Its live test
-(`SLOP_BOT_LIVE_PI=1`) hasn't been run on 1.11, and `harness/pi/testdata`
-is still 1.4.0's. Over the same scripted conversation, 1.11.0 wrote the same
-records as 1.4.0, with two fields added and none changed or missing.
+pi 1.11.x and 1.12.x were checked against the scripted model only, not a live
+one. The live test (`SLOP_BOT_LIVE_PI=1`) hasn't been run on either, and
+`harness/pi/testdata` is still 1.4.0's. Over the same scripted conversation,
+1.11.0 wrote the same records as 1.4.0, with two fields added and none changed
+or missing. 1.12.0 changed nothing in rpc mode, sessions, flags or the agent
+loop.
 
 `./test.sh` checks that each pin is inside its harness's `Tested` range and
 that Codex's protocol was generated from the pinned version
