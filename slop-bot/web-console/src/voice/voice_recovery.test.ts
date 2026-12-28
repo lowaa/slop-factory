@@ -222,6 +222,15 @@ describe("typing instead", () => {
     expect(b.state.draft).toBeUndefined();
   });
 
+  it("is offered once the microphone is refused hands-free, which isn't asked for again", async () => {
+    await b.enter();
+    b.microphoneFails = "denied";
+    b.desk.startHandsFree();
+    await b.connect();
+    expect(b.state).toMatchObject({ hands: undefined, talk: "off", draft: "" });
+    expect(b.microphonesAsked).toBe(1);
+  });
+
   it("is never cleared or sent for the user, and goes when they talk again", async () => {
     await b.enter();
     await lose();

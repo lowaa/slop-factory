@@ -11,12 +11,9 @@ type State = "untouched" | "doubtful" | "cancelling" | "doubtful_meanwhile";
 type Kind = "CANCEL_SAID" | "CANCEL" | "KEEP_TURN" | "ANSWER" | "HUSH" | "CANCEL_OVER" | "TURNED";
 type Moves<T extends Event["type"]> = DeskMoves<State, T>;
 
-const tune: Effect = { do: "tune" };
 // What else is asked waits while ending a turn is asked about, and is asked after.
 const look: Effect = { do: "look" };
 const tell = (text?: string): Effect => ({ do: "notice", text });
-// The user knows what became of it, and nothing is in doubt any more.
-const settled = (text: string): Effect[] => [tell(text), tune];
 
 const cancel = ({ doubtfulCancel }: Context, { turn, waiting, aloud }: Omit<Of<"CANCEL">, "type">, ...before: Effect[]): Did => ({
   keep: { doubtfulCancel: undefined }, do: [...before, tell(), { do: "cancel_turn", turn, waiting, aloud }, ...(doubtfulCancel ? [look] : [])],
@@ -68,10 +65,10 @@ const over = (to: State): Moves<"CANCEL_OVER"> => [
     when: { name: "said so, hands-free", holds: (_, { aloud }, at) => aloud && isHandsFree(at) }, to,
     act: (context, event) => {
       const text = outcome(context, event);
-      return { do: [...settled(text), { do: "say_anew", words: { text, source: "announcement", aside: true } }] };
+      return { do: [tell(text), { do: "say_anew", words: { text, source: "announcement", aside: true } }] };
     },
   },
-  { to, act: (context, event) => ({ do: settled(outcome(context, event)) }) },
+  { to, act: (context, event) => ({ do: [tell(outcome(context, event))] }) },
 ];
 
 export const turn: DeskRegion<State, Kind> = {

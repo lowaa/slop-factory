@@ -153,6 +153,10 @@ export class VoiceDesk implements Desk {
   private readonly left = new Map<string, string>();
   private readonly repeats = new Repeats();
   private notices = noNotices;
+  // An event is being dealt with, and all that follows from it.
+  private isBusy = false;
+  // What the microphone was last told to do, hands-free.
+  private wanted?: ReturnType<typeof listens>;
 
   constructor(parts: DeskParts) {
     this.parts = parts;
@@ -426,14 +430,21 @@ export class VoiceDesk implements Desk {
     this.happens({ type: "AWAY", away, list });
   }
 
-  // tune has the microphone do what the chart says of it, as it is by now.
+  // tune has the microphone do what the chart says of it, once that is something
+  // else than before: one that was refused isn't to be opened again.
   private tune() {
-    if (!this.state.snapshot().hands) return;
+    if (this.isBusy) return;
+    if (!this.state.snapshot().hands) {
+      this.wanted = undefined;
+      return;
+    }
     if (closed(this.state.snapshot())) {
       this.endHandsFree("closed");
       return;
     }
     const wanted = listens(this.chart, this.beside());
+    if (wanted === this.wanted) return;
+    this.wanted = wanted;
     if (wanted === "yes" && this.talk.state === "off") this.talk.open(this.call!.opened);
     else if (wanted === "yes") this.talk.resume();
     else if (wanted === "paused") this.talk.pause();
@@ -768,11 +779,19 @@ export class VoiceDesk implements Desk {
 
   // happens has the chart decide what an event comes to, and does it. That may
   // have something else happen, which is dealt with before the rest. also: what else the page is to be told in the same breath.
+  // Only after all of it is it known whether the microphone is to listen.
   private happens(event: Event, also: Partial<DeskState> = {}) {
-    const { snapshot, effects } = deskChart.next(this.chart, event);
-    this.chart = snapshot;
-    this.publish({ ...also, ...shownOf(snapshot) });
-    for (const effect of effects) this.carryOut(effect);
+    const isFirst = !this.isBusy;
+    this.isBusy = true;
+    try {
+      const { snapshot, effects } = deskChart.next(this.chart, event);
+      this.chart = snapshot;
+      this.publish({ ...also, ...shownOf(snapshot) });
+      for (const effect of effects) this.carryOut(effect);
+    } finally {
+      if (isFirst) this.isBusy = false;
+    }
+    this.tune();
   }
 
   // oxlint-disable-next-line eslint/complexity -- one line for each effect, and nothing decided
@@ -849,7 +868,6 @@ export class VoiceDesk implements Desk {
       case "answered_aloud": return this.happens({ type: "ALOUD", words: effect.words });
       case "heard_out": return this.happens({ type: "HEARD_OUT", id: effect.id, sounds: this.call!.speaker.lagMs > 0 });
       case "look_again": return this.lookAgain();
-      case "tune": return this.tune();
       case "discard_words": return this.outbox.discard(effect.key);
       case "answer_words": return this.outbox.answer(effect.key, effect.text);
       case "correct_words": return this.outbox.correct(effect.key, effect.id);
@@ -890,7 +908,6 @@ export class VoiceDesk implements Desk {
   private changed(anew = false) {
     this.happens({ type: "ASKING", question: this.outbox.question, anew }, { sending: this.outbox.sending, renamed: this.switchboard.renamed });
     this.restHeld();
-    this.tune();
     this.sayHeld();
   }
 
@@ -1008,7 +1025,6 @@ export class VoiceDesk implements Desk {
   private followed(event: FollowEvent) {
     if (event.kind === "status") {
       this.happens({ type: "FOLLOWING", status: event.status });
-      this.tune();
       return;
     }
     const { chat, messages } = event;
@@ -1248,7 +1264,6 @@ export class VoiceDesk implements Desk {
       else this.talk.discard();
     }
     if (said) this.dropWords(said);
-    this.tune();
     this.lookAgain(); // the service may be down, or offered no more
     this.notice({ text: inputFailures[reason] ?? "Couldn’t write that down, so it wasn’t sent. Try again." });
   }

@@ -96,9 +96,9 @@
 
 - stops what is said
 - says (reply): “Two findings are left.”
-- drops what is heard
-- microphone: paused
 - reading: yes
+- 1 s later, drops what is heard
+- 1 s later, microphone: paused
 
 ## taps Cancel turn
 

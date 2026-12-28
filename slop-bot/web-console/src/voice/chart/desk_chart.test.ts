@@ -832,12 +832,6 @@ describe("in every state that can be reached", () => {
     }
   });
 
-  it("listens anew as it starts and ends being heard", () => {
-    const those = speech.steps.filter(({ from, after }) => after.at.link === "connected" && shownOf(from.snapshot).speaking !== shownOf(after).speaking);
-    expect(those.length).toBeGreaterThan(0);
-    for (const { effects } of those) expect(effects).toContainEqual({ do: "tune" });
-  });
-
   it("fills a silence only while the user waits, with a chat in reach and a call, and nothing else going on", () => {
     whenever(isFiller, ({ event, from: { snapshot: { at, context } } }) => event.type === "WORDS_DUE" && event.wanted && !event.busy &&
       (event.standing === "running" || event.standing === "queued") && at.waiting === "waiting" && at.link === "connected" && at.chat === "live" &&
@@ -933,14 +927,6 @@ describe("in every state that can be reached", () => {
     });
     expect(those.length).toBeGreaterThan(0);
     for (const { effects } of those) expect(effects.map(effect => effect.do)).toContain("read_again");
-  });
-
-  it("looks at the microphone again after all that the user does to it", () => {
-    const does = ["MUTE", "AWAY", "SPEECH_ENDED", "HANDS_FREE_ON"];
-    const those = listening.steps.filter(({ event, from, after }) => does.includes(event.type) && isHandsFree(after.at) &&
-      (event.type === "AWAY" || from.snapshot.at.microphone !== after.at.microphone || from.snapshot.context.muted !== after.context.muted));
-    expect(new Set(those.map(({ event }) => event.type))).toEqual(new Set(does));
-    for (const { effects } of those) expect(effects.at(-1)).toEqual({ do: "tune" });
   });
 
   it("begins hands-free with the user heard, though they muted the last", () => {

@@ -65,9 +65,7 @@ const isHeard = (playing: readonly Playing[]) => sourcesOf(playing).length > 0;
 const without = (all: readonly string[], one: string | undefined) => all.filter(other => other !== one);
 const withLast = (all: readonly string[], one: string) => [...without(all, one), one];
 const silences = (all: readonly Words[]): Effect[] => all.flatMap(({ turn }) => turn ? [{ do: "turn_silent", turn }] : []);
-const stops = (all: readonly Playing[]): Effect[] => all.map(({ key }) => ({ do: "stop", key }));
-// The microphone listens otherwise while something is heard.
-const tuned = (before: readonly Playing[], after: readonly Playing[]): Effect[] => isHeard(before) === isHeard(after) ? [] : [{ do: "tune" }];
+export const stops = (all: readonly Playing[]): Effect[] => all.map(({ key }) => ({ do: "stop", key }));
 
 const left = (unspoken: readonly string[], message: string | undefined) => message && !unspoken.includes(message) ? [...unspoken, message] : unspoken;
 
@@ -92,7 +90,7 @@ function say(context: Context, all: readonly Words[], event: Pick<Of<"SAY">, "pr
     if (message) [told, unspoken] = [withLast(told, message), without(unspoken, message)];
     effects.push({ do: "say", key: said, words, noMilestone: source === "progress" && !milestone });
   }
-  return { keep: { playing, said, told, unspoken, untold }, do: [...effects, ...tuned(context.playing, playing)] };
+  return { keep: { playing, said, told, unspoken, untold }, do: effects };
 }
 
 // leave is for words that nobody can hear, as there is no call.
@@ -160,7 +158,7 @@ const prepared: Act<"PREPARED"> = ({ playing: before, milestoneAt, untold }, { k
   const about = before.find(one => one.key === key);
   if (!about) return {};
   const playing = before.map(one => one.key === key ? { ...one, prepared: is } : one);
-  return { keep: { playing, milestoneAt: is === "milestone" ? at : milestoneAt, untold: is !== "none" && about.words === untold ? undefined : untold }, do: tuned(before, playing) };
+  return { keep: { playing, milestoneAt: is === "milestone" ? at : milestoneAt, untold: is !== "none" && about.words === untold ? undefined : untold } };
 };
 
 // played is for what was said to its end, stopped, talked over or never heard.
@@ -169,7 +167,7 @@ const played: Act<"PLAYED"> = ({ playing: before, told, unspoken }, { key, reaso
   const failed = reason === "failed";
   if (!words) return { do: failed ? [{ do: "look_again" }] : [] };
   const playing = before.filter(one => one.key !== key);
-  const effects: Effect[] = [...silences([words]), ...tuned(before, playing)];
+  const effects: Effect[] = silences([words]);
   // Not heard, it won't be any more either.
   if (words.source !== "progress") effects.push({ do: "answered_aloud", words });
   // The user talked over it, so it is dropped or read again.
@@ -193,7 +191,7 @@ const takenBack: Act<"GOES_ON"> = ({ playing: before, told, heldBack }, { reques
   const back = those.flatMap(({ words }) => words.source === "announcement" ? [] : [words]);
   return {
     keep: { playing, heldBack: [...heldBack, ...back], told: told.filter(message => !back.some(words => words.message === message)) },
-    do: [...stops(those), ...tuned(before, playing)],
+    do: stops(those),
   };
 };
 

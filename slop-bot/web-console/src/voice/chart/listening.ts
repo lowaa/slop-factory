@@ -28,18 +28,22 @@ const isSpeaking = ({ playing }: Context) => sourcesOf(playing).length > 0;
 const mayGoOnWith = ({ command, doubtfulCancel, asked }: Context) => !command && !doubtfulCancel && !!asked?.asking;
 
 // The question that is open is yet to be heard to its end.
-const awaitsEnd = (at: At) => at.question === "wording" || at.question === "being_read" || at.question === "dying_away";
+const isBeingRead = (at: At) => at.question === "being_read" || at.question === "dying_away";
+const awaitsEnd = (at: At) => at.question === "wording" || isBeingRead(at);
 
 // isForAnswer reports whether what is said now answers the question: it was heard,
 // and the page is silent.
 export const isForAnswer = ({ at, context }: Now) => at.question === "open" && !isSpeaking(context);
 
-// mayStop reports whether the open question is being read out, and nothing else
-// is, in a way that the user can stop.
+// mayStop reports whether the open question is what is being heard, in a way that
+// the user can stop. Whatever waits behind it doesn't count. It isn't among what is
+// playing while the device still sounds its end, nor once the user talks over it,
+// which is known just before that they do. Until its words are found, only an
+// earlier reading of it is known.
 export function mayStop({ at, context }: Now, { uninterrupted }: Pick<Beside, "uninterrupted">) {
   const { reading, playing } = context;
   const id = openId(context);
-  return !!reading?.stoppable && awaitsEnd(at) && reading.id === id && !uninterrupted && playing.every(({ words }) => words.question === id);
+  return !!reading?.stoppable && isBeingRead(at) && reading.id === id && !uninterrupted && playing.findIndex(({ words }) => words.question === id) <= 0;
 }
 
 // listens is what a hands-free microphone does: it is on and heard, on and

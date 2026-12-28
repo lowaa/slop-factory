@@ -20,6 +20,7 @@ afterEach(() => {
 
 const merge: Doubt[] = [{ words: "234", reason: "critical" }];
 const heard = () => heardOut(b);
+const replies = () => b.stream.sent.flatMap(m => m.kind === "speak" && m.source === "reply" ? [m.playbackId] : []);
 
 // Set so that nothing said over speech is heard, not even "stop".
 describe("a question read out hands-free", () => {
@@ -279,6 +280,23 @@ async function over(text: string, levelDb?: number) {
   await b.written(text, [], levelDb);
 }
 
+// They talk over a question about ticket 47, with a reply behind it.
+async function overBoth(text: string) {
+  const asked = b.sounds();
+  b.chat.update({}, [reply("11", "10", "Done.")]);
+  await b.settle();
+  expect(b.announced.at(-1)).toContain("ticket 47?");
+  expect(b.spoken).toEqual(["Done."]);
+  expect(b.isHeard()).toBe(true);
+  const { length } = b.stream.sent;
+  await b.starts(asked);
+  await vi.advanceTimersByTimeAsync(LAG_MS);
+  expect(b.isHeard()).toBe(true); // to the end of what they say
+  await b.ends();
+  expect(b.stream.sent.slice(length).map(({ kind }) => kind)).not.toContain("discard_input");
+  await b.written(text);
+}
+
 describe("stopping a question as it is read", () => {
   const which = "Which one? First, Slop Voice planning. Second, Slop Factory review.";
   const ofList = which.replace("one", "chat");
@@ -356,20 +374,30 @@ describe("stopping a question as it is read", () => {
   });
 
   // The question itself stays open, as "stop" is then for all that is being said.
-  it("is still heard while a reply waits behind it, and silences both", async () => {
-    await b.utters("Go.");
-    await b.settle();
-    await b.utters("Open the chat for ticket 47.", [{ words: "47", reason: "critical" }]);
-    b.sounds();
-    b.chat.update({}, [reply("11", "10", "Done.")]);
-    await b.settle();
-    expect(b.announced.at(-1)).toContain("ticket 47?");
-    expect(b.spoken).toEqual(["Done."]);
-    expect(b.isHeard()).toBe(true);
-    await b.utters("Stop.");
-    expect(b.state).toMatchObject({ speaking: false, notice: "Nothing was sent." });
-    expect(b.state.command).toBeDefined();
-    expect(b.chat.sent.map(p => p.text)).toEqual(["Go."]);
+  describe("with a reply that waits behind it", () => {
+    beforeEach(async () => {
+      await b.utters("Go.");
+      await b.utters("Open the chat for ticket 47.", [{ words: "47", reason: "critical" }]);
+    });
+
+    it.each(["Stop.", "Cancel."])("drops it, and silences both: %s", async words => {
+      await overBoth(words);
+      expect(b.state).toMatchObject({ speaking: false, command: undefined });
+      expect(b.chat.sent.map(p => p.text)).toEqual(["Go."]);
+    });
+
+    it.each(["Yes.", ""])("still reads the reply, and then it again, at anything else: %j", async words => {
+      await overBoth(words);
+      expect(b.announced.at(-2)).toBe(b.announced.at(-1));
+      expect(b.state.command).toBeDefined();
+      expect(b.state.reading).toBe(true);
+      expect(b.stream.sent).not.toContainEqual({ kind: "stop_playback", playbackId: replies()[0] });
+      expect(b.isHeard()).toBe(false); // the reply is no question
+      await b.finishes(replies()[0]);
+      await heard();
+      await b.utters("Yes.");
+      expect(b.state.command).toBeUndefined();
+    });
   });
 
   it("can't be done if the question's own words may be heard as that", async () => {

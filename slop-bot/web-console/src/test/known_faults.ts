@@ -10,9 +10,7 @@ export interface KnownFault {
   happens: (b: VoiceBench) => Promise<boolean>;
 }
 
-const critical = (words: string): Doubt[] => [{ words, reason: "critical" }];
 const madeUp: Doubt[] = [{ words: "", reason: "made_up" }];
-const question = "You said: Merge ticket 230. There is no ticket 230. Is that right?";
 
 async function handsFree(b: VoiceBench) {
   await b.enter();
@@ -33,22 +31,6 @@ export const knownFaults: KnownFault[] = [
       await b.isntWrittenDown();
       await b.settle();
       return b.state.talk === "off" && !b.spoken.includes("Done.") && !b.state.unspoken.length;
-    },
-  },
-  {
-    ticket: 485, what: "doesn’t hear “stop” over a question that is read behind the name of its chat",
-    happens: async b => {
-      await handsFree(b);
-      await b.utters("Merge ticket 230", critical("230"));
-      b.desk.select("8");
-      await b.settle();
-      b.desk.select("7");
-      await b.settle();
-      const [name, asked] = b.stream.sent.flatMap(m => m.kind === "speak" ? [m] : []).slice(-2);
-      await b.finishes(name.playbackId);
-      await b.settle();
-      b.sounds();
-      return asked.text === question && b.state.speaking && !b.isHeard();
     },
   },
   {

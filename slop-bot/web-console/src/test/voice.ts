@@ -142,6 +142,8 @@ export class VoiceBench {
   readiness: Readiness = { status: "ready", handsFree: true };
   microphones = 0;
   microphonesOpened = 0;
+  // How often the browser was asked for it, refused or not.
+  microphonesAsked = 0;
   microphoneFails?: MicrophoneProblem;
   private microphone?: MicrophoneOptions;
   readonly desk: Desk;
@@ -174,6 +176,7 @@ export class VoiceBench {
         return speaker;
       },
       openMicrophone: options => {
+        this.microphonesAsked++;
         if (this.microphoneFails) return Promise.reject(new MicrophoneError(this.microphoneFails));
         this.microphone = options;
         this.microphones++;

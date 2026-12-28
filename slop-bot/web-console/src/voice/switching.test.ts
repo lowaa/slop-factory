@@ -1155,6 +1155,21 @@ describe("hands-free", () => {
       expect(b.state.talk).toBe("off");
     });
 
+    it("hears “stop” over it once the chat's name was said", async () => {
+      await asksHere();
+      await goes("8");
+      await goes("7");
+      expect(b.announced.slice(-2)).toEqual([review, stays]);
+      expect(b.isHeard()).toBe(false);
+      const [name] = b.stream.sent.flatMap(m => m.kind === "speak" ? [m.playbackId] : []).slice(-2);
+      await b.finishes(name);
+      b.sounds();
+      expect(b.isHeard()).toBe(true);
+      await b.utters("Stop.");
+      expect(b.state).toMatchObject({ question: undefined, speaking: false });
+      expect(b.chat.sent).toEqual([]);
+    });
+
     it("is dropped by a “stop” that is written down only then", async () => {
       await asksAnywhere();
       await b.starts();
