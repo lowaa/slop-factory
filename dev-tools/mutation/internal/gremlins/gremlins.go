@@ -3,11 +3,12 @@
 package gremlins
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
-	"sort"
+	"slices"
 	"strings"
 )
 
@@ -199,7 +200,7 @@ func (r *Report) Counts() Counts {
 	return c
 }
 
-// Survivors lists the LIVED mutants by file and position.
+// Survivors lists the LIVED mutants by file, position and type.
 func (r *Report) Survivors() []Survivor {
 	var out []Survivor
 	for _, f := range r.Files {
@@ -209,15 +210,9 @@ func (r *Report) Survivors() []Survivor {
 			}
 		}
 	}
-	sort.Slice(out, func(i, j int) bool {
-		a, b := out[i], out[j]
-		if a.File != b.File {
-			return a.File < b.File
-		}
-		if a.Line != b.Line {
-			return a.Line < b.Line
-		}
-		return a.Column < b.Column
+	slices.SortFunc(out, func(a, b Survivor) int {
+		return cmp.Or(cmp.Compare(a.File, b.File), cmp.Compare(a.Line, b.Line),
+			cmp.Compare(a.Column, b.Column), cmp.Compare(a.Type, b.Type))
 	})
 	return out
 }

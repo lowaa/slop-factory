@@ -194,6 +194,56 @@ func TestASubdirectorysMutantsAreNotThePackages(t *testing.T) {
 	assert.Regexp(t, `\./a\s+9\s+1\s+0\s+0\s+0\s+0\s+0\s+0\s+90\.0%`, f.out.String())
 }
 
+// inFile renames the source file of the last report added, as another share's.
+func (f *fixture) inFile(name string) {
+	f.t.Helper()
+	_, file, _ := strings.Cut(f.results[len(f.results)-1], "=")
+	data, err := os.ReadFile(file)
+	require.NoError(f.t, err)
+	require.NoError(f.t, os.WriteFile(file, bytes.ReplaceAll(data, []byte("x.go"), []byte(name)), 0o600))
+}
+
+func TestAPackagesSharesAreScoredTogether(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.pkg("./a", 9, 0)
+	f.pkg("./b", 1, 0)
+	f.pkg("./a", 0, 1)
+	f.inFile("y.go")
+	f.baseline("./a 90.0\n./b 100.0\n")
+	dir := t.TempDir()
+	assert.Equal(t, exitOK, f.run("check", "--report-dir", dir))
+	assert.Regexp(t, `\./a\s+9\s+1\s+0\s+0\s+0\s+0\s+0\s+0\s+90\.0%`, f.out.String())
+	assert.Contains(t, f.out.String(), "matches the baseline")
+	for _, name := range []string{"a.json", "a.2.json", "b.json"} {
+		assert.FileExists(t, filepath.Join(dir, "gremlins", name))
+	}
+}
+
+func TestAFileInTwoSharesIsAnError(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.pkg("./a", 9, 1)
+	f.pkg("./a", 9, 1)
+	f.baseline("./a 90.0\n")
+	assert.Equal(t, exitError, f.run("check"))
+	assert.Contains(t, f.err.String(), "./a: x.go is in more than one share")
+}
+
+func TestExcludesPrintsTheOtherSharesFiles(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	for _, name := range []string{"a.go", "b.go"} {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte("package p\n\nvar _ = 1 + 1\n"), 0o600))
+	}
+	var out, errb bytes.Buffer
+	app := &App{Out: &out, Err: &errb}
+	assert.Equal(t, exitOK, app.Run([]string{"excludes", dir, "1/2"}))
+	assert.Equal(t, "^(b\\.go)$\n", out.String())
+	assert.Equal(t, exitError, app.Run([]string{"excludes", dir, "3/2"}))
+	assert.Contains(t, errb.String(), "want I/N")
+}
+
 func TestUsageErrors(t *testing.T) {
 	t.Parallel()
 	for name, args := range map[string][]string{
@@ -212,8 +262,8 @@ func TestUsageErrors(t *testing.T) {
 
 func TestReportNamesDifferForPackagesThatOnlyDifferInSeparators(t *testing.T) {
 	t.Parallel()
-	assert.NotEqual(t, reportName("./a/b"), reportName("./a-b"))
-	assert.Equal(t, "root.json", reportName("."))
+	assert.NotEqual(t, reportName("./a/b", 1), reportName("./a-b", 1))
+	assert.Equal(t, "root.json", reportName(".", 1))
 }
 
 func TestAPackageThatLostAllItsCoverageRegresses(t *testing.T) {

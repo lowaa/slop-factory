@@ -21,6 +21,7 @@
 #   STUB_TIMEOUT_EXIT    timeout(1) exits with this instead of gremlins'
 #                        status, as when it cut gremlins off (default: none)
 #   STUB_MUTATION_EXIT   what the mutation CLI exits with (default 0)
+#   STUB_MUTATION_EXCLUDES  what `mutation excludes` prints (default: nothing)
 stub_setup() {
   SCRATCH="$(cd "$(mktemp -d)" && pwd -P)"
   mkdir -p "${SCRATCH}/repo/proj/mutation_baseline" "${SCRATCH}/bin"
@@ -28,7 +29,7 @@ stub_setup() {
   STUB_LOG="${SCRATCH}/log"
   : > "${STUB_LOG}"
   export STUB_LOG STUB_GO_LIST_EXIT=0 STUB_GO_BUILD_EXIT=0 STUB_GREMLINS_EXIT=0 \
-    STUB_GREMLINS_WRITE=1 STUB_GREMLINS_ORPHAN=0 STUB_GO_TEST_EXIT=0 STUB_GO_TEST_SLEEP=0 STUB_GO_TEST_SAY='ok  \tm/internal/x\t2.500s\tcoverage: 80.0% of statements in ./internal/x' STUB_TIMEOUT_EXIT='' STUB_GREMLINS_SAY='' STUB_GO_NAME='' STUB_MUTATION_EXIT=0 STUB_PROJECT="${SCRATCH}/repo/proj"
+    STUB_GREMLINS_WRITE=1 STUB_GREMLINS_ORPHAN=0 STUB_GO_TEST_EXIT=0 STUB_GO_TEST_SLEEP=0 STUB_GO_TEST_SAY='ok  \tm/internal/x\t2.500s\tcoverage: 80.0% of statements in ./internal/x' STUB_TIMEOUT_EXIT='' STUB_GREMLINS_SAY='' STUB_GO_NAME='' STUB_MUTATION_EXIT=0 STUB_MUTATION_EXCLUDES='' STUB_PROJECT="${SCRATCH}/repo/proj"
   STUB_GO_DIRS="${STUB_PROJECT}/internal/x
 ${STUB_PROJECT}/internal/y"
   export STUB_GO_DIRS
@@ -91,6 +92,7 @@ EOF
   cat > "${SCRATCH}/bin/mutation_stub" << 'EOF'
 #!/usr/bin/env bash
 echo "mutation $*" >> "${STUB_LOG}"
+[[ "$1" != excludes ]] || echo "${STUB_MUTATION_EXCLUDES}"
 exit "${STUB_MUTATION_EXIT}"
 EOF
   cat > "${SCRATCH}/bin/timeout" << 'EOF'

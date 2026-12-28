@@ -27,6 +27,9 @@ dev-tools/mutation/mutation.sh slop-bot --rebaseline       # deliberate: say why
 | `--prune` | tighten the baseline where a score improved, add new packages at or over 80%, drop packages whose source is gone; never loosens, and still fails on a regression |
 | `--rebaseline` | record the current scores of the packages run, whatever they are; entries for packages not run stay. Deliberate: its commit says why |
 | `--report` | write the reports to `${MUTATION_REPORT_DIR:-<repo>/mutation-reports}/<project>/` and print the comparison; never fails |
+| `--plan` | print what there is to measure as a JSON array of `{project, package, share}`, CI's job matrix |
+| `--measure=I/N` | measure share I of N of the one package `--packages` names, into `MUTATION_REPORT_DIR`; compares nothing |
+| `--from=DIR` | take the results from the shares measured into `DIR` (a project's directory in a report) instead of running any mutant, then check, `--prune`, `--rebaseline` or `--report` as usual |
 | `--packages=P[,P]` | package patterns relative to the project (`./internal/state`, `./internal/agents/...`), instead of the project's list |
 
 It exits 0 when every score passes, 1 on a regression, and 2 on a usage
@@ -35,6 +38,31 @@ failing test suite, gremlins failing or timing out). A package that can't
 be measured doesn't stop the others: they are still run and scored, and the
 run exits 2 at the end, naming what wasn't measured. One slow package once
 hid every other package's score for a month.
+
+## The weekly run, in shares
+
+One machine can't measure `slop-bot` in the time a job may take, so the
+workflow does it in three steps:
+
+1. `plan` lists the shares: one per package, or as many as
+   `mutation_baseline/shares.txt` gives it.
+2. `measure` runs a job per share. A package in N shares has its files dealt
+   out between them, evenly by their number of operators; each share still runs
+   the package's whole coverage and test map, so a mutant is judged by the same
+   tests as in an unsplit run.
+3. `score` puts them together and compares each package's score with the
+   baseline. A share that is missing (cut off, failed, never run) fails it,
+   named, and its package gets no score.
+
+What a share costs is mostly building: `internal/agents` and its tests take
+7 to 9 CPU-seconds to compile for each mutant, more than its tests run for. So
+when a share nears an hour, raise the package's count in `shares.txt`: the
+two-hour cap (`MUTATION_PACKAGE_TIMEOUT`) is on each share.
+
+A run's `mutation-report-*` artifact is enough to lock an improvement in
+without a run, from the same commit:
+`mutation.sh slop-bot --prune --from=<artifact>/slop-bot`. A local run without
+these flags measures every package whole.
 
 ## What it reports
 
@@ -77,6 +105,7 @@ Per project, in `<project>/mutation_baseline/`:
 | --- | --- |
 | `score.txt` | `<package> <percent>` lines, sorted; written by `--prune` and `--rebaseline` |
 | `packages.txt` | the packages a run covers by default, one pattern a line, `#` comments |
+| `shares.txt` | optional: `<package> <count>` lines, `#` comments: how many jobs the weekly run splits a package between |
 | `env` | optional: `KEY=VALUE` lines, `#` comments, exported for every run (local, CI and the suggested `--prune`), for a test switch a score rests on |
 
 Rules, as `quality.sh`'s coverage: a score may not fall more than the
@@ -136,8 +165,8 @@ mutant reruns them.
   counts as not measured (2), not a quiet partial result. Gremlins gets 30s
   after the cap's SIGTERM to stop the mutants in flight, then SIGKILL. Needs
   `timeout(1)` (GNU coreutils; `gtimeout` on a Mac with coreutils), else the
-  cap is not enforced and the run says so. The CI job's own limit is
-  `timeout-minutes` in `mutation.yml` (240).
+  cap is not enforced and the run says so. The CI jobs' own limit is
+  `timeout-minutes` in `mutation.yml` (150), past the cap.
 - The coverage run and gremlins run in a session of their own, and whatever
   is left in it when they finish (or `mutation.sh` is killed or interrupted)
   is killed: a killed gremlins otherwise left its test binaries running.
@@ -148,9 +177,9 @@ mutant reruns them.
   directories go with it. Needs `setsid(1)`, `ps` and `pkill` (util-linux,
   procps); without `setsid` the run goes ahead without the cleanup, and says
   so. After go-quality's `mutation.sh` (its #7).
-- `MUTATION_WORKERS` mutants are tested at once (default `min(4, cores)`):
-  each worker builds and runs the package's tests, and contention turns into
-  spurious timeouts.
+- `MUTATION_WORKERS` mutants are tested at once, and as many tests are run at once
+  to find their lines (default `min(4, cores)`): each worker builds and runs
+  the package's tests, and contention turns into spurious timeouts.
 - Each package is its own gremlins run, with `--coverpkg` limited to it,
   and its coverage is its own tests' alone (`mutation.sh`'s coverage run),
   as each mutant is then tested against the package's own tests only. A

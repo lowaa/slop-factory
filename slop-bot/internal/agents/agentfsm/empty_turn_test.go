@@ -75,6 +75,14 @@ func TestATurnDroppedFromAWaitOnTheAPIGoesBackToIdle(t *testing.T) {
 		r, timer := unasked(t, before)
 		r.fire(EmptyTurnDue{When: now(), Gen: timer.Gen})
 		assert.Equal(t, Idle, r.leaf(), "from %v", before)
+
+		// Whatever an earlier turn went back to.
+		c := withConv(newCtx())
+		c.Before = WaitingMerge
+		r = restored(t, c, before)
+		r.fire(TurnStarted{Conv: r.conv()})
+		r.fire(EmptyTurnDue{When: now(), Gen: r.gen(GenEmptyTurn)})
+		assert.Equal(t, Idle, r.leaf(), "from %v, after a turn from WaitingMerge", before)
 	}
 }
 
@@ -97,6 +105,17 @@ func TestATurnThatShowsItselfIsKept(t *testing.T) {
 			assert.Empty(t, r.names())
 		})
 	}
+}
+
+// What an earlier conversation shows late says nothing of this one's turn.
+func TestAnotherConversationsProgressDoesntShowTheTurn(t *testing.T) {
+	t.Parallel()
+	r, timer := unasked(t, Idle)
+	effects := r.fire(Progress{Conv: Conv{When: now(), Gen: r.gen(GenConv) + 1}})
+	assert.Empty(t, effects)
+	r.fire(EmptyTurnDue{When: now(), Gen: timer.Gen})
+	assert.Equal(t, Idle, r.leaf())
+	assert.True(t, r.m.Is(NoTurn))
 }
 
 // A turn slop-bot delivered has nothing to show: it gets no timer.

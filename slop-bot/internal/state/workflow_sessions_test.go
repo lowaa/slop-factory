@@ -1,6 +1,7 @@
 package state_test
 
 import (
+	"fmt"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -40,6 +41,59 @@ func TestTheCurrentHolderOfARoleIsItsLatestAgent(t *testing.T) {
 	none, err := f.WorkflowSessions.LatestForRole(ctx, "1", "lead")
 	require.NoError(t, err)
 	assert.Empty(t, none)
+}
+
+func TestAWorkflowSessionNeedsAllItsParts(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	for _, missing := range []struct {
+		agent  ident.AgentID
+		ticket ident.TicketID
+		role   string
+	}{{"", "1", "dev"}, {"a", "", "dev"}, {"a", "1", ""}} {
+		require.ErrorContains(t, f.WorkflowSessions.Add(t.Context(), missing.agent, missing.ticket, missing.role),
+			"needs an agent, ticket and role", "%+v", missing)
+	}
+	assert.Empty(t, f.sessionRows(t))
+}
+
+// A rebuild keeps when each session was recorded, new ones at its own time:
+// only a current holder moves up. What names no agent or no role is no
+// session.
+func TestARebuildKeepsWhenEachSessionWasRecorded(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := t.Context()
+	require.NoError(t, f.WorkflowSessions.Add(ctx, "old", "1", "dev"))
+	require.NoError(t, f.WorkflowSessions.Add(ctx, "rev", "1", "review"))
+	f.clock.Advance(time.Minute)
+	require.NoError(t, f.WorkflowSessions.ReplaceForTicketWithCurrent(ctx, "1",
+		map[ident.AgentID]string{"old": "dev", "new": "dev", "rev": "review", "": "dev", "none": ""},
+		map[ident.AgentID]bool{"rev": true}))
+	then, now := t0.UnixMilli(), t0.Add(time.Minute).UnixMilli()
+	assert.Equal(t, []string{
+		fmt.Sprintf("1 new dev %d", now),
+		fmt.Sprintf("1 old dev %d", then),
+		fmt.Sprintf("1 rev review %d", now),
+	}, f.sessionRows(t))
+}
+
+// Sessions recorded at the same time are in the order of their agents' names,
+// with a current holder after them all, so the latest is never up to a map.
+func TestARebuildOrdersSessionsOfTheSameTime(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := t.Context()
+	devs := map[ident.AgentID]string{"a": "dev", "b": "dev", "c": "dev", "d": "dev"}
+	for _, tc := range []struct {
+		current map[ident.AgentID]bool
+		latest  ident.AgentID
+	}{{nil, "d"}, {map[ident.AgentID]bool{"b": true}, "b"}} {
+		require.NoError(t, f.WorkflowSessions.ReplaceForTicketWithCurrent(ctx, "1", devs, tc.current))
+		got, err := f.WorkflowSessions.LatestForRole(ctx, "1", "dev")
+		require.NoError(t, err)
+		assert.Equal(t, tc.latest, got)
+	}
 }
 
 func TestWorkflowStoresReportADatabaseTheyCannotUse(t *testing.T) {

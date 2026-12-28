@@ -66,6 +66,25 @@ Describe 'mutation.sh with the real gremlins'
     The stderr should include '== gremlins ./grow'
   End
 
+  It 'finds the same mutants in two shares as in one'
+    printf 'package calc\n\nfunc Less(a, b int) bool { return a < b && a != 0 }\n' > "${FIXTURE}/mod/calc/less.go"
+    printf 'package calc\n\nimport "testing"\n\nfunc TestLess(t *testing.T) { Less(1, 2) }\n' > "${FIXTURE}/mod/calc/less_test.go"
+    echo './calc 2' > "${FIXTURE}/mod/mutation_baseline/shares.txt"
+    whole_and_shares() {
+      ./mutation.sh "${FIXTURE}/mod" --packages=./calc --report 2> /dev/null | grep '^./calc' > "${FIXTURE}/whole" || return
+      cp "${REPORTS}/mod/survivors.txt" "${FIXTURE}/whole_survivors"
+      ./mutation.sh "${FIXTURE}/mod" --packages=./calc --measure=1/2 2> /dev/null || return
+      ./mutation.sh "${FIXTURE}/mod" --packages=./calc --measure=2/2 2> /dev/null || return
+      ./mutation.sh "${FIXTURE}/mod" --packages=./calc --report --from="${REPORTS}/mod" | grep '^./calc' > "${FIXTURE}/shares" || return
+      diff "${FIXTURE}/whole" "${FIXTURE}/shares" && diff "${FIXTURE}/whole_survivors" "${REPORTS}/mod/survivors.txt"
+    }
+    each_share_has_files() { grep -l file_name "${REPORTS}"/mod/measured/*.json | wc -l | tr -d ' '; }
+    When call whole_and_shares
+    The status should be success
+    The result of function each_share_has_files should eq 2
+    The result of function survivors should include './calc/less.go'
+  End
+
   It 'skips package main rather than scoring it 100%'
     When run ./mutation.sh "${FIXTURE}/mod" --packages=./cmd/...,./calc --report
     The status should be success
