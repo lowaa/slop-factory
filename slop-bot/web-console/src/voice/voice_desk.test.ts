@@ -323,6 +323,24 @@ describe("what is read aloud", () => {
     expect(b.spoken).toEqual(["Done."]);
   });
 
+  it.each<[string, () => unknown, string]>([
+    ["what they say can't be written down", () => b.isntWrittenDown(), "Couldn’t write that down, so it wasn’t sent. Try again."],
+    ["the microphone is taken away", () => b.losesMicrophone(), "The microphone"],
+    ["they discard it", () => b.desk.discard(), "Discarded. Nothing was sent."],
+  ])("waits no longer once %s", async (_, how, notice) => {
+    await b.enter();
+    await b.say("Go.");
+    await b.hold();
+    b.chat.update({}, [reply("11", "10", "Done.")]);
+    expect(b.spoken).toEqual([]);
+    await how();
+    expect(b.spoken).toEqual(["Done."]);
+    expect(b.state).toMatchObject({ talk: "off", unspoken: [] });
+    expect(b.state.notice).toContain(notice);
+    b.desk.release();
+    expect(b.spoken).toEqual(["Done."]);
+  });
+
   it.each([["talking again", () => b.desk.press()], ["Stop speaking", () => b.desk.stopSpeaking()]])("is silenced by %s, which stops no work", async (_, how) => {
     await b.enter();
     await b.say("Go.");
