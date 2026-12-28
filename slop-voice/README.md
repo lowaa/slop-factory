@@ -175,6 +175,7 @@ graphics memory while nobody talks and at most 2.7 GB, of which the second is 1.
 1.8 GB. There is no loading on demand: the first words after a change would wait for
 it, and it could fail just then, if something else had taken the memory. To have the
 memory back, take the profile out of `offered` and reload.
+The full one also takes a reply's echo for "stop" more often.
 [accuracy](accuracy/README.md#other-makers-models) says how well each hears.
 
 **Before anything leaves this machine**, the user must agree in Console to the

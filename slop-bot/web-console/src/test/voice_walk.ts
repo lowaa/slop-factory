@@ -3,6 +3,7 @@ import { StreamError, type Doubt } from "@slop-factory/voice";
 import type { TestStream } from "@slop-factory/voice/testing";
 import { isOfList } from "../voice/command_question";
 import { openQuestion, type DeskState } from "../voice/desk";
+import { isCancel } from "../voice/questions";
 import { VoiceChatError, type ChatState, type Prompt, type VoiceMessage } from "../voice/voice_chat";
 import { idle, VoiceBench } from "./voice";
 import { LAG_MS, pass } from "./voice_clock";
@@ -264,7 +265,7 @@ export class VoiceWalk {
     const open = openQuestion(state);
     // A call that was lost took what it was saying with it.
     for (const { text, asks } of state.voice === "open" ? this.current?.aloud.values() ?? [] : []) {
-      if (asks && !(open && text.includes(spokenAs(open.text)))) throw wrong(`it reads a question that isn’t open: ${text}`);
+      if (asks && !(open && text.includes(spokenAs(isCancel(open) ? "Cancel the turn" : open.text)))) throw wrong(`it reads a question that isn’t open: ${text}`);
     }
     if ((state.question || state.command) && state.doubtfulCancel) throw wrong("it asks two things at once");
     this.checkHeard();
@@ -274,10 +275,10 @@ export class VoiceWalk {
   // from it, or the page asks what can't be answered aloud.
   private checkHeard() {
     const { state } = this.bench;
-    const { hands, talk, chat, voice, readiness, doubtfulCancel } = state;
+    const { hands, talk, chat, voice, readiness } = state;
     const open = openQuestion(state);
     if (!hands || !chat || voice !== "open" || hands.muted || this.isDeaf || readiness?.status !== "ready") return;
-    if (doubtfulCancel || (open && !open.aloud) || this.current?.aloud.size) return;
+    if ((open && !open.aloud) || this.current?.aloud.size) return;
     if (talk === "off" || talk === "paused") throw wrong(`the microphone is ${talk}, and nothing ends that`);
   }
 
@@ -303,7 +304,8 @@ export class VoiceWalk {
   }
 
   private get open() {
-    return openQuestion(this.bench.state)?.text;
+    const open = openQuestion(this.bench.state);
+    return open && !isCancel(open) ? open.text : undefined;
   }
 
   private approve(text: string | undefined) {

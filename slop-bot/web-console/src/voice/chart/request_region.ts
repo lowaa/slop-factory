@@ -1,16 +1,17 @@
 import { picks } from "../command_question";
 import { strayIn, type Stray } from "../held";
 import { orderIn, type HeldOrder } from "../held_orders";
+import type { CancelDoubt } from "../desk";
 import type { Utterance } from "../outbox";
 import { isNaming, isOnlyChoice, mayGoOn, parseCommand } from "../phrases";
 import { isYesOrNo } from "../repeats";
-import { mayBeStop, spokenOrder } from "../spoken_order";
+import { mayBeStop, mayCancel, spokenOrder } from "../spoken_order";
 import { inWholes, type SpokenRequest } from "../spoken_request";
 import { owing } from "./command_region";
 import type { Context, DeskCondition, DeskMoves, DeskRegion, Did, Effect, Event, Of } from "./desk_chart";
 import { dismissalIn } from "./held_region";
 import { isHandsFree } from "./listening";
-import { askedId, settled } from "./question_region";
+import { isAsked, settled } from "./question_region";
 import type { Said } from "./microphone_region";
 import { ignored, type Move } from "./statechart";
 
@@ -121,7 +122,7 @@ function leads<T extends Event["type"]>({ when, act }: { when?: When<T>; act: Ac
 // out, and has to come after all of it.
 const over = ({ said }: Of<"WRITTEN">) => said.over;
 const stops = ({ words, stray }: Of<"WRITTEN">) => spokenOrder(words.text) === "quiet" && stray !== "distant";
-const isStillOpen = (context: Context, { id }: { id: string }) => askedId(context) === id;
+const isStillOpen = (context: Context, { id }: { id: string }) => isAsked(context, id);
 
 // toldOver is what the user hears of words that count for nothing. Once the question
 // is gone they may be all that was heard of it, and then nobody said anything.
@@ -174,7 +175,20 @@ const answers: Moves<"WRITTEN"> = [
   },
 ];
 
-type Spoken = Pick<Of<"SENT_ANYWAY">, "said" | "words">;
+type Spoken = Pick<Of<"SENT_ANYWAY">, "said" | "words"> & Pick<Of<"WRITTEN">, "echo">;
+
+// cancelDoubt is why the user may not have meant to end that turn. Only the short words
+// can be about anything else.
+function cancelDoubt({ said, words: { text, doubts }, echo }: { said: Spoken["said"] & Pick<Said, "recent" | "own">; words: Utterance; echo?: boolean }): CancelDoubt | undefined {
+  if (doubts.length) return "misheard";
+  if (said.recent) return "just_began";
+  if (echo) return "echo";
+  return said.own && spokenOrder(text) !== "cancel" ? "other" : undefined;
+}
+
+// endsTurn reports whether words end the turn that ran as they began. With none, the
+// short ones are for whatever else there is to end.
+const endsTurn = ({ said, words: { text } }: Spoken) => !!said.turn && mayCancel(text);
 
 // orders is what a whole utterance means to the page itself. then: what else is to
 // be done after it.
@@ -185,15 +199,15 @@ function orders<E extends Spoken>(then: (event: E) => Effect[]): Move<State, Con
     { when: { name: "no words, by an open microphone", holds: (_, { words }, at) => !words.text && isHandsFree(at) }, act: (_, event) => ({ do: then(event) }) },
     { when: { name: "no words", holds: (_, { words }) => !words.text }, act: (_, event) => ({ do: [notice("No words were heard, so nothing was sent. Try again."), ...then(event)] }) },
     {
-      when: { name: "cancel", holds: is("cancel") },
-      act: (_, event) => ({ do: [{ do: "cancel_spoken", said: event.said, doubtful: event.words.doubts.length > 0 }, ...then(event)] }),
+      when: { name: "cancel", holds: (context, event) => is("cancel")(context, event) || endsTurn(event) },
+      act: (_, event) => ({ do: [{ do: "cancel_spoken", said: event.said, why: cancelDoubt(event) }, ...then(event)] }),
     },
     {
       when: { name: "quiet", holds: is("quiet") },
       act: (_, event) => ({
         do: [
           { do: "stop_speaking" },
-          notice(event.said.turn ? "The agent is still working. To stop that, say “cancel the turn” or use Cancel turn." : "Nothing was sent."),
+          notice(event.said.turn ? "The agent is still working. To stop that, say “cancel” or use Cancel turn." : "Nothing was sent."),
           ...then(event),
         ],
       }),
@@ -223,7 +237,7 @@ const written: Moves<"WRITTEN"> = [
   },
   {
     // Otherwise it only silences the page.
-    when: { name: "cancel, with only what is held to end", holds: (_, { said, words }) => { const order = orderIn(words); return !!order?.ends && !isForOther(order, said); } },
+    when: { name: "cancel, with only what is held to end", holds: (_, { said, words }) => { const order = orderIn(words); return !!order?.ends && !endsTurn({ said, words }) && !isForOther(order, said); } },
     act: (_, event) => ({ do: [wentOn(event, event.words)] }),
   },
   ...orders<Of<"WRITTEN">>(event => [wentOn(event)]),

@@ -25,7 +25,7 @@ export const isHandsFree = (at: At) => at.microphone === "hands_free" || at.micr
 const isSpeaking = ({ playing }: Context) => sourcesOf(playing).length > 0;
 
 // What is asked is about the request, and the user hasn't heard it yet.
-const mayGoOnWith = ({ command, asked }: Context) => !command && !!asked?.asking;
+const mayGoOnWith = ({ command, doubtfulCancel, asked }: Context) => !command && !doubtfulCancel && !!asked?.asking;
 
 // The question that is open is yet to be heard to its end.
 const awaitsEnd = (at: At) => at.question === "wording" || at.question === "being_read" || at.question === "dying_away";
@@ -53,7 +53,6 @@ export function listens(now: Now, beside: Beside): "yes" | "paused" | "no" {
   const { at, context } = now;
   if (!beside.chat || beside.deaf || context.muted || (context.away && !isOfList(context.command))) return "no";
   if (at.microphone === "hearing") return "yes";
-  if (context.doubtfulCancel) return "no";
   const open = openQuestion(context);
   if (!open || mayGoOnWith(context)) return "yes";
   if (!open.aloud) return "no";

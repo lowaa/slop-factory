@@ -240,6 +240,20 @@ function choiceIn(text: string, said: string): Answer | undefined {
   return match ? { is: "choice", at: ordinals[match[1]] } : undefined;
 }
 
+// What an engine may write in place of the word.
+const inDigits: Record<string, string> = { 1: "one", 2: "two", 3: "three", "1st": "first", "2nd": "second", "3rd": "third" };
+const inPlaceAlone = /^(?:number |option )?(one|two|three)$/;
+
+// placeIn reads an answer to "which chat?" as a place among those that were read
+// out: "two" too, which would be a ticket's number in answer to anything else.
+export function placeIn(text: string): number | undefined {
+  const said = plain(text).split(" ").map(word => inDigits[word] ?? word).join(" ").replace(politeEnd, "");
+  const choice = choiceIn(said, said);
+  if (choice?.is === "choice") return choice.at;
+  const alone = inPlaceAlone.exec(said.replace(insisting, "").replace(politeStart, ""));
+  return alone ? ordinals[alone[1]] : undefined;
+}
+
 // nameSaid is what is left of an answer to "which chat?" without what people put
 // round a name, as in "switch to the Mars chat, please".
 export function nameSaid(text: string) {

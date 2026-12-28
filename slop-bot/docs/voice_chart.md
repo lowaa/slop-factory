@@ -294,12 +294,7 @@ stateDiagram-v2
 | none | ASKING | something else | on_screen | put_question |
 | none | ASKING | the same, on screen alone | on_screen |  |
 | none | ASKING | otherwise | on_screen |  |
-| none | ANSWER | settled already |  | notice |
-| none | ANSWER | an answer to a command |  |  |
-| none | ANSWER | no |  | discard_words, notice, answered |
-| none | ANSWER | yes |  | answer_words, answered |
-| none | ANSWER | number |  | correct_words, answered |
-| none | ANSWER | otherwise |  | notice |
+| none | ANSWER |  |  | notice |
 | on_screen | ASKING | a question, but no chat yet | on_screen |  |
 | on_screen | ASKING | no chat yet | none |  |
 | on_screen | ASKING | nothing | none |  |
@@ -311,10 +306,12 @@ stateDiagram-v2
 | on_screen | WORDED | not to be read out | open | tune |
 | on_screen | WORDED | otherwise | being_read | read_question, tune |
 | on_screen | ANSWER | settled already |  | notice |
+| on_screen | ANSWER | an answer to whether to cancel |  |  |
 | on_screen | ANSWER | an answer to a command |  |  |
 | on_screen | ANSWER | no |  | discard_words, notice, answered |
 | on_screen | ANSWER | yes |  | answer_words, answered |
 | on_screen | ANSWER | number |  | correct_words, answered |
+| on_screen | ANSWER | to what waits, and not understood |  | notice |
 | on_screen | ANSWER | not understood, the first time or of several chats | being_read | notice, read_question, tune |
 | on_screen | ANSWER | otherwise |  | notice |
 | wording | ASKING | a question, but no chat yet | on_screen |  |
@@ -328,10 +325,12 @@ stateDiagram-v2
 | wording | WORDED | not to be read out | open | tune |
 | wording | WORDED | otherwise | being_read | read_question, tune |
 | wording | ANSWER | settled already |  | notice |
+| wording | ANSWER | an answer to whether to cancel |  |  |
 | wording | ANSWER | an answer to a command |  |  |
 | wording | ANSWER | no |  | discard_words, notice, answered |
 | wording | ANSWER | yes |  | answer_words, answered |
 | wording | ANSWER | number |  | correct_words, answered |
+| wording | ANSWER | to what waits, and not understood |  | notice |
 | wording | ANSWER | not understood, the first time or of several chats | being_read | notice, read_question, tune |
 | wording | ANSWER | otherwise |  | notice |
 | being_read | SELECT | the same chat |  |  |
@@ -349,10 +348,12 @@ stateDiagram-v2
 | being_read | TALKED_OVER | still asked, hands-free |  | stop_speaking, read_again |
 | being_read | TALKED_OVER | otherwise |  |  |
 | being_read | ANSWER | settled already |  | notice |
+| being_read | ANSWER | an answer to whether to cancel |  |  |
 | being_read | ANSWER | an answer to a command |  |  |
 | being_read | ANSWER | no |  | discard_words, notice, answered |
 | being_read | ANSWER | yes |  | answer_words, answered |
 | being_read | ANSWER | number |  | correct_words, answered |
+| being_read | ANSWER | to what waits, and not understood |  | notice |
 | being_read | ANSWER | not understood, the first time or of several chats | being_read | notice, read_question, tune |
 | being_read | ANSWER | otherwise |  | notice |
 | being_read | NOT_SAID | another question |  |  |
@@ -376,10 +377,12 @@ stateDiagram-v2
 | dying_away | TALKED_OVER | still asked, hands-free |  | stop_speaking, read_again |
 | dying_away | TALKED_OVER | otherwise |  |  |
 | dying_away | ANSWER | settled already |  | notice |
+| dying_away | ANSWER | an answer to whether to cancel |  |  |
 | dying_away | ANSWER | an answer to a command |  |  |
 | dying_away | ANSWER | no |  | discard_words, notice, answered |
 | dying_away | ANSWER | yes |  | answer_words, answered |
 | dying_away | ANSWER | number |  | correct_words, answered |
+| dying_away | ANSWER | to what waits, and not understood |  | notice |
 | dying_away | ANSWER | not understood, the first time or of several chats | being_read | stop_timer dying_away, notice, read_question, tune |
 | dying_away | ANSWER | otherwise |  | notice |
 | dying_away | FADED |  | open | tune |
@@ -394,10 +397,12 @@ stateDiagram-v2
 | open | WORDED | not to be read out | open | tune |
 | open | WORDED | otherwise | being_read | read_question, tune |
 | open | ANSWER | settled already |  | notice |
+| open | ANSWER | an answer to whether to cancel |  |  |
 | open | ANSWER | an answer to a command |  |  |
 | open | ANSWER | no |  | discard_words, notice, answered |
 | open | ANSWER | yes |  | answer_words, answered |
 | open | ANSWER | number |  | correct_words, answered |
+| open | ANSWER | to what waits, and not understood |  | notice |
 | open | ANSWER | not understood, the first time or of several chats | being_read | notice, read_question, tune |
 | open | ANSWER | otherwise |  | notice |
 
@@ -423,10 +428,10 @@ stateDiagram-v2
   doubtful --> untouched: KEEP_TURN, TURNED
   cancelling --> doubtful_meanwhile: CANCEL_SAID [in doubt]
   cancelling --> cancelling: KEEP_TURN
-  cancelling --> untouched: CANCEL_OVER
+  cancelling --> untouched: CANCEL_OVER [said so, hands-free], CANCEL_OVER [otherwise]
   doubtful_meanwhile --> doubtful_meanwhile: CANCEL_SAID [in doubt]
   doubtful_meanwhile --> cancelling: KEEP_TURN, TURNED
-  doubtful_meanwhile --> doubtful: CANCEL_OVER
+  doubtful_meanwhile --> doubtful: CANCEL_OVER [said so, hands-free], CANCEL_OVER [otherwise]
 ```
 
 | In | At | If | Goes to | Does |
@@ -441,24 +446,34 @@ stateDiagram-v2
 | doubtful | CANCEL_SAID | otherwise | cancelling | stop_speaking, notice, cancel_turn, look |
 | doubtful | CANCEL |  | cancelling | notice, cancel_turn, look |
 | doubtful | KEEP_TURN |  | untouched | notice, look |
+| doubtful | ANSWER | yes, to whether to |  | agree_to_cancel, answered |
+| doubtful | ANSWER | no, to whether to |  | keep_turn, answered |
+| doubtful | ANSWER | otherwise |  |  |
+| doubtful | HUSH |  |  | look |
 | doubtful | TURNED |  | untouched |  |
 | cancelling | CANCEL_SAID | no turn is running |  | stop_speaking, notice |
 | cancelling | CANCEL_SAID | in doubt | doubtful_meanwhile | stop_speaking, look |
 | cancelling | CANCEL_SAID | otherwise |  | stop_speaking |
 | cancelling | KEEP_TURN |  | cancelling | notice, look |
-| cancelling | CANCEL_OVER |  | untouched | notice, tune |
+| cancelling | CANCEL_OVER | said so, hands-free | untouched | notice, tune, say_anew |
+| cancelling | CANCEL_OVER | otherwise | untouched | notice, tune |
 | doubtful_meanwhile | CANCEL_SAID | no turn is running |  | stop_speaking, notice |
 | doubtful_meanwhile | CANCEL_SAID | in doubt | doubtful_meanwhile | stop_speaking, look |
 | doubtful_meanwhile | CANCEL_SAID | otherwise |  | stop_speaking |
 | doubtful_meanwhile | KEEP_TURN |  | cancelling | notice, look |
-| doubtful_meanwhile | CANCEL_OVER |  | doubtful | notice, tune |
+| doubtful_meanwhile | ANSWER | yes, to whether to |  | notice |
+| doubtful_meanwhile | ANSWER | no, to whether to |  | keep_turn, answered |
+| doubtful_meanwhile | ANSWER | otherwise |  |  |
+| doubtful_meanwhile | HUSH |  |  | look |
+| doubtful_meanwhile | CANCEL_OVER | said so, hands-free | doubtful | notice, tune, say_anew |
+| doubtful_meanwhile | CANCEL_OVER | otherwise | doubtful | notice, tune |
 | doubtful_meanwhile | TURNED |  | cancelling |  |
 
 Ignored on purpose:
 
-- untouched: CANCEL_OVER, TURNED
+- untouched: ANSWER, HUSH, CANCEL_OVER, TURNED
 - doubtful: CANCEL_OVER
-- cancelling: CANCEL, TURNED
+- cancelling: CANCEL, ANSWER, HUSH, TURNED
 - doubtful_meanwhile: CANCEL
 
 ## speech
@@ -550,7 +565,7 @@ stateDiagram-v2
 | saying | PREPARED |  |  |  |
 | saying | PLAYED | something is heard then | saying | look_again, turn_silent, answered_aloud, notice, heard_out |
 | saying | PLAYED | only progress is left then | preparing | turn_silent, tune, answered_aloud, look_again, notice, heard_out |
-| saying | PLAYED | otherwise | silent | turn_silent, tune, answered_aloud, look_again, notice, heard_out |
+| saying | PLAYED | otherwise | silent | tune, answered_aloud, turn_silent, look_again, notice, heard_out |
 | saying | GOES_ON | something is heard then | saying | stop |
 | saying | GOES_ON | only progress is left then | preparing | stop, tune |
 | saying | GOES_ON | otherwise | silent | stop, tune |

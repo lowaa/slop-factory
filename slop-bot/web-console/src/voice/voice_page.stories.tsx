@@ -261,6 +261,7 @@ const doubtfulCancel: StoryObj["play"] = async ({ canvas }) => {
   await expect(await canvas.findByRole("heading", { name: "Cancel the agent’s turn?" })).toHaveFocus();
   await expect(bench.chat.cancelled).toEqual([]);
   await expect(canvas.getByRole("button", { name: "Yes, cancel it" })).toBeVisible();
+  await expect(canvas.getByText(/Say “yes” or “no”/)).toBeVisible();
 };
 export const DoubtfulCancel: StoryObj = story(doubtfulCancel);
 export const MobileDoubtfulCancel: StoryObj = variants(DoubtfulCancel).mobile;

@@ -150,7 +150,7 @@ function waiting({ wait, left, lines }: CheckState) {
   if (wait === "no") return "";
   const taken = lines.filter(({ became: how }) => how !== "held").length;
   if (!taken) return lines.length ? "Nothing was sent. What was heard was kept back." : "Nothing was sent.";
-  return "This was taken for you:";
+  return taken < lines.length ? "Some of this was taken for you:" : "This was taken for you:";
 }
 
 function hearing({ hands, transcribing, talk }: DeskState) {

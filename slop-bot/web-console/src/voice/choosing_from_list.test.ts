@@ -22,6 +22,8 @@ afterEach(() => {
 
 const which = "Which chat? First, Garden plans. Second, Tax return. Third, Sourdough.";
 const brief: Doubt[] = [{ words: "", reason: "brief" }];
+// A number is in doubt wherever it is said.
+const numbered: Doubt[] = [{ words: "2", reason: "critical" }];
 
 async function asked(words = "Switch chats.") {
   await b.utters(words);
@@ -123,6 +125,57 @@ describe("answering over the list", () => {
     await asked();
     await b.utters("Tea.", brief);
     expect(b.shown).toEqual(["list", "13"]);
+  });
+
+  it.each([
+    ["First.", "8"], ["Second.", "9"], ["Third.", "10"], ["Last.", "10"], ["One.", "8"], ["Two.", "9"], ["Three.", "10"],
+    ["Number two.", "9"], ["The second one.", "9"],
+    // What an engine writes for them.
+    ["1", "8"], ["2", "9"], ["2.", "9"], ["3.", "10"], ["Number 2.", "9"], ["1st.", "8"], ["2nd.", "9"], ["3rd.", "10"],
+  ])("takes a place for an answer, however short it was: %s", async (words, id) => {
+    for (const doubts of [[], brief, numbered]) {
+      await asked(); // oxlint-disable-line no-await-in-loop -- one after the other
+      await b.utters(words, doubts); // oxlint-disable-line no-await-in-loop -- said in turn
+      expect(b.shown.splice(0)).toEqual(["list", id]);
+      b.page.go("7");
+      await b.settle(); // oxlint-disable-line no-await-in-loop -- as above
+      b.shown.splice(0);
+      await heardOut(b); // oxlint-disable-line no-await-in-loop -- as above
+    }
+    expect(b.chat.sent).toEqual([]);
+  });
+
+  it.each(["Third.", "Three.", "3."])("asks again about a place that isn't on offer, however short it was: %s", async words => {
+    only("7", "8", "9");
+    await asked();
+    await b.utters(words, brief);
+    expect(b.state.command).toBeDefined();
+    expect(b.shown).toEqual(["list"]);
+    expect(b.announced.at(-1)).toContain("Which chat?");
+    expect(b.announced).toHaveLength(2);
+  });
+
+  it.each([["Second.", "Second"], ["Two.", "Two"], ["2.", "Two"], ["Two.", "To"]])("means a chat's own name before a place: %s", async (words, title) => {
+    add("13", title);
+    await asked();
+    await b.utters(words, brief);
+    expect(b.shown).toEqual(["list", "13"]);
+  });
+
+  it("means the number in a name before a place", async () => {
+    only("7");
+    add("13", "Phase 2");
+    add("14", "Phase 3");
+    await asked();
+    await b.utters("Two.", brief);
+    expect(b.shown).toEqual(["list", "13"]);
+  });
+
+  it("means the place, if a word of it is only a part of a name", async () => {
+    add("13", "First draft");
+    await asked();
+    await b.utters("First.");
+    expect(b.shown).toEqual(["list", "8"]);
   });
 
   it("goes to one at a tap", async () => {

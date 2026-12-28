@@ -159,9 +159,21 @@ describe("an utterance, now that it is written down", () => {
     }
   });
 
-  it("tells of a cancellation in doubt", () => {
-    expect(written({ request }, says("Cancel the turn.", doubt("unclear"))).effects[0]).toMatchObject({ doubtful: true });
-    expect(written({ request }, says("Cancel the turn.")).effects[0]).toMatchObject({ doubtful: false });
+  it.each([
+    ["Cancel the turn.", undefined], ["Cancel.", undefined], ["Cancel that.", undefined], ["Cancel, cancel.", undefined],
+  ])("ends the turn that ran at %s, unless there is a doubt", (text, why) => {
+    const cancels = (said: Partial<Said>, words = says(text), how = {}) => written({ request, turn: "10", ...said }, words, how).effects[0];
+    expect(cancels({})).toMatchObject({ do: "cancel_spoken", said: { turn: "10" }, why });
+    expect(cancels({}, says(text, doubt("unclear")))).toMatchObject({ why: "misheard" });
+    expect(cancels({}, says(text, doubt("brief")))).toMatchObject({ why: "misheard" });
+    expect(cancels({ recent: true })).toMatchObject({ why: "just_began" });
+    expect(cancels({}, says(text), { echo: true })).toMatchObject({ why: "echo" });
+    expect(cancels({ own: true })).toMatchObject({ why: text === "Cancel the turn." ? undefined : "other" });
+  });
+
+  it("is no more than silence at a short “cancel” with no turn to end", () => {
+    expect(written({ request }, says("Cancel.")).does).toEqual(["stop_speaking", "notice", "went_on"]);
+    expect(written({ request }, says("Cancel that.")).does).toEqual(["went_on"]);
   });
 });
 
@@ -196,7 +208,7 @@ describe("what is sent after all", () => {
   });
 
   it("is still an order to the page if it is one", () => {
-    expect(sent(says("Cancel the turn.", { request }))).toMatchObject([{ do: "cancel_spoken", doubtful: false }]);
+    expect(sent(says("Cancel the turn.", { request }))).toEqual([{ do: "cancel_spoken", said: { chat }, why: undefined }]);
   });
 });
 

@@ -9,15 +9,17 @@
 - sends to 7 (join): “No.”
 
 ## says “Stop”
+
+- notice: The agent is still working. To stop that, say “cancel” or use Cancel turn.
+
 ## says “Cancel”
-
-- notice: The agent is still working. To stop that, say “cancel the turn” or use Cancel turn.
-
 ## says “Cancel the turn”
 
 - drops what is heard
-- microphone: off
+- says: “Cancel the turn?”
+- microphone: paused
 - to cancel: just_began
+- speaking: yes
 
 ## says “Never mind”
 

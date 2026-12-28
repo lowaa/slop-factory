@@ -919,9 +919,12 @@ last used first, or by voice:
 - If several go by a name it asks which. If none does it never guesses: it
   shows the closest, and **Send as a message** gives your words to the agent
   instead. It looks at the 200 last used that aren't archived.
-- To choose, say "the second one", "switch to the second one" or "the second
-  voice chat" once it has asked. It says so each time it can't read an answer, and
-  goes on asking until you choose, say "cancel" or tap. "Switch to the voice chat,
+- To choose, say its place once it has asked: "second", "two", "number two", "the
+  second one", "switch to the second one" or "the second voice chat". "Last" works
+  too. A chat called "Two" or "Second" comes before a place, and a place that isn't
+  on offer is asked about again. It says so each time it can't read an answer, and
+  goes on asking until you choose, say "cancel" or tap. Said when nothing is being
+  chosen, "second" is a word like any other. "Switch to the voice chat,
   the second one" said in one go still asks, as you haven't heard their order yet.
 - **The one you leave keeps working.** Its reply isn't read out elsewhere. The
   list shows which are working, have something new or wait for your answer.
@@ -935,7 +938,7 @@ chat?" and names the last used, three at most. It leaves out names that are hard
 say, such as a path or a time, and those with a word like "stop" in them. The
 question is shown above the list, and the microphone below it.
 
-- Answer with the name of any chat in the list, "the second one", "the last one" or a
+- Answer with the name of any chat in the list, "second", "two", "the last one" or a
   tap. The name is enough by itself. The places are those of the chats in the
   question.
 - If several go by that name, it asks which of them. If one comes close, it asks
@@ -1058,27 +1061,34 @@ there once Slop Voice has speech and turn detection.
   browser still shows the microphone as on: turning it off may cut off the start
   of the question on a phone. What may not have been you doesn't answer.
   A question about sending reads out the whole message, as a yes sends it.
-  Cancelling a turn, and the other questions with no voice hint on the card,
-  are answered on screen.
+  "Cancel the turn?" is answered by "yes" or "no" as well. "Cancel" could mean either
+  there, so the page asks again. Questions with no voice hint on the card are answered
+  on screen.
   The microphone is also off while the list of conversations is open.
 
 #### What "cancel" ends
 
-Hands-free, "cancel", "cancel that", "never mind" and "forget it" are for the first
-of these that there is as you begin to speak:
+Hands-free, "cancel" and "cancel that" are for the first of these that there is as
+you begin to speak:
 
 1. **A question of the page's.** They mean no. While it is still read out, only
    "cancel" does.
-2. **Something read aloud, the agent's work, or a question of the agent's.** "Cancel"
-   alone only silences the page, and never reaches the agent. The others go to the
-   agent. The same goes for what you have just said and the agent doesn't have yet, and
-   for a chat that the page is looking for.
-3. **What is held.** They clear the newest. If the agent's turn began or ended in the
-   two seconds before, you may have meant that, so the page asks "Clear it?" first.
-   "One message wasn't sent" is about what is held, so "cancel" said to that clears it.
-4. **Nothing.** "Cancel" does nothing, and the others go to the agent.
+2. **The agent's turn.** They silence the page and cancel the turn, as "cancel the
+   turn" does, whether or not anything is being read. The page says that it did, or
+   [asks first](#cancelling-the-agents-work) if you may have meant something else.
+3. **Something read aloud or a question of the agent's**, with no turn running. "Cancel"
+   only silences the page, and "cancel that" goes to the agent. The same goes for what
+   you have just said and the agent doesn't have yet, and for a chat that the page is
+   looking for.
+4. **What is held.** They clear the newest. If the agent's turn ended in the two
+   seconds before, you may have meant that, so the page asks "Clear it?" first.
+   "One message wasn't sent" is about what is held, so "cancel" said to that clears it
+   if no turn is running.
+5. **Nothing.** "Cancel" does nothing, and "cancel that" goes to the agent.
 
-"Stop" is only ever for the first two, and clears nothing.
+"Never mind" and "forget it" never cancel the agent's work: they mean no to a question
+of the page's, clear what is held if there is nothing else to end, and otherwise go to
+the agent. "Stop" and "quiet" only mean no or silence the page, and clear nothing.
 
 #### Going on after a pause
 
@@ -1098,14 +1108,31 @@ until you hear something back is one request:
 Once you hear a reply, or how the work is going, what you say next is a new
 request.
 
-**To cancel the agent's work**, use **Cancel turn**, or say just "cancel the turn"
-or "stop the turn". Nothing else does. It cancels the turn that was running as you
-tapped or began to speak: if that has ended, the page says so and leaves the
-next one alone. Prompts waiting behind it are dropped too, and the page says how
-many. If the words may have been misheard, or the turn had only just begun, it
-asks first. Answer that on screen. Any other question waits, and is asked after
-that. "Stop", "cancel" or "quiet" alone only silences the reply, and isn't
-sent to the agent. In answer to a question, "stop" and "cancel" mean no.
+#### Cancelling the agent's work
+
+Use **Cancel turn**, or say just "cancel", "cancel that", "cancel the turn" or "stop
+the turn". It cancels the turn that was running as you tapped or began to speak: if
+that has ended, the page says so and leaves the next one alone. Prompts waiting
+behind it are dropped too, and the page says how many. Hands-free, what came of it is
+also read out.
+
+It asks "Cancel the turn?" first, aloud if hands-free, if
+
+- the words may have been misheard
+- the turn had only just begun, so that you may have meant the one before
+- the page was itself saying the word just then
+- you said only "cancel" or "cancel that" while the page had something else of its own
+  going on, such as a question you hadn't heard yet or a chat it was looking for, or
+  was telling you of what is held.
+
+Say "yes" or "no", or tap. Any other question waits, and is asked after that. A clear
+"cancel" is rarely in doubt ([measured](../../slop-voice/accuracy/README.md#cancel-and-second)),
+so mostly it is done at once. What was said too far away, or by the page, never
+cancels anything.
+
+"Stop" or "quiet" alone only silences the reply, and isn't sent to the agent. In
+answer to a question, "stop" and "cancel" mean no, except that "cancel" is asked about
+again if the question is whether to cancel.
 
 ### Check my setup
 

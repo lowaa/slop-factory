@@ -1,5 +1,5 @@
 import type { Doubt, Mode, OpenReason, ProgressFrequency, SpeechClass } from "@slop-factory/voice";
-import type { CancelDoubt, DeskState, Turn } from "../desk";
+import type { CancelDoubt, CancelQuestion, DeskState, Turn } from "../desk";
 import type { Ask } from "../command_question";
 import type { Aloud } from "../echo";
 import type { HeldFor, Stray } from "../held";
@@ -75,7 +75,7 @@ export interface Context extends Commands, Speech, Requests, Waiting, Holding {
   // The last there was.
   reading?: Reading;
   // A spoken cancellation to ask about first. What else is asked waits for that.
-  doubtfulCancel?: Turn & { why: CancelDoubt };
+  doubtfulCancel?: CancelQuestion;
 }
 
 export type Event =
@@ -93,7 +93,7 @@ export type Event =
   // Hands-free, Slop Voice hears someone. request: what it is part of, unless it
   // is for a question. uninterrupted: as in Beside. owed: the agent has yet to get or
   // answer what the user said, or waits for them to answer it.
-  | { type: "SPEECH_BEGAN"; utterance: number; facing: Facing & Pick<Said, "recent">; request: SpokenRequest; repeats: boolean; page: Aloud[]; uninterrupted: boolean; owed: boolean }
+  | { type: "SPEECH_BEGAN"; utterance: number; facing: Facing; request: SpokenRequest; repeats: boolean; page: Aloud[]; uninterrupted: boolean; owed: boolean }
   | { type: "SPEECH_ENDED"; utterance: number }
   // The microphone was turned off, or failed, in the middle of it.
   | { type: "CUT_SHORT" }
@@ -173,14 +173,15 @@ export type Event =
   // The user told the page to end the turn that ran as they spoke, if one did.
   // why: what speaks against it. waiting: how many prompts are behind it.
   | { type: "CANCEL_SAID"; turn?: Turn; why?: CancelDoubt; waiting: number }
-  | { type: "CANCEL"; turn: Turn; waiting: number }
+  // aloud: the user said so, and hears what came of it.
+  | { type: "CANCEL"; turn: Turn; waiting: number; aloud: boolean }
   | { type: "KEEP_TURN" }
   // over: it had ended by itself.
-  | { type: "CANCEL_OVER"; chat: ChatName; outcome: "cancelled" | "over" | "unknown"; waiting: number }
+  | { type: "CANCEL_OVER"; chat: ChatName; outcome: "cancelled" | "over" | "unknown"; waiting: number; aloud: boolean }
   // An utterance has come to words. own: they are the page's own, heard through the
   // microphone. stray: why they may not be the user's to act on. level: how loud
-  // they were.
-  | { type: "WRITTEN"; said: Said; words: Utterance; own: boolean; stray?: Stray; level?: number }
+  // they were. echo: the page was saying the same, though they may still be the user's.
+  | { type: "WRITTEN"; said: Said; words: Utterance; own: boolean; stray?: Stray; echo?: boolean; level?: number }
   // The user goes on with a request, or begins one.
   | { type: "GOES_ON"; request: SpokenRequest }
   // What of a request could still be held back.
@@ -270,7 +271,7 @@ export type Effect =
   // The same, unless they are what a chat is called.
   | { do: "name_or_hold"; words: Utterance; turn?: string }
   | { do: "obey_about_held"; words: Utterance; unsure: boolean }
-  | { do: "cancel_spoken"; said: Pick<Said, "chat" | "turn" | "recent">; doubtful: boolean }
+  | { do: "cancel_spoken"; said: Pick<Said, "chat" | "turn">; why?: CancelDoubt }
   // Says more of a reply.
   | { do: "read_more"; message: string }
   | { do: "give_answer"; id: string; text: string; doubts: Doubt[] }
@@ -314,7 +315,10 @@ export type Effect =
   // Without a text, there is none any more (too: but those). too: it is kept beside the next ones, as
   // the only word on something the user said.
   | { do: "notice"; text?: string; too?: boolean }
-  | { do: "cancel_turn"; turn: Turn; waiting: number }
+  | { do: "cancel_turn"; turn: Turn; waiting: number; aloud: boolean }
+  // The user said so, once asked.
+  | { do: "agree_to_cancel"; turn: Turn }
+  | { do: "keep_turn" }
   // Finds the words for a question.
   | { do: "put_question"; id: string; visit: number; open: Open }
   | { do: "read_again"; id: string; visit: number; words: Words }
