@@ -33,7 +33,7 @@ describe("a hands-free microphone", () => {
     ["is off while muted", at({}, { muted: true }), "no"],
     ["is off while the page shows something else", at({}, { away: true }), "no"],
     ["is off while muted, though the user is talking", at({ microphone: "hearing" }, { muted: true }), "no"],
-    ["is off while only the screen can say whether to cancel", at({}, { doubtfulCancel: { chat: open.chat, turn: "10", why: "misheard" } }), "no"],
+    ["is off while only the screen can say whether to cancel", at({}, { doubtfulCancel: { chat: open.chat, turn: "10", why: "misheard", aloud: false, elsewhere: false } }), "no"],
     ["is off while only the screen can answer", asked("on_screen", { question: { ...open, aloud: false } }), "no"],
     ["is off once only the screen can answer, though it was being read", asked("being_read", { question: { ...open, aloud: false }, playing: plays(its) }), "no"],
     ["lets the user finish, whatever is asked meanwhile", at({ microphone: "hearing" }, { question: { ...open, aloud: false } }), "yes"],

@@ -1307,13 +1307,11 @@ describe("a running turn", () => {
     expect(b.chat.sent).toEqual([]);
   });
 
-  it("can't be cancelled by voice while the page asks whether to cancel it", async () => {
+  it("isn't cancelled if the user goes elsewhere as the page asks whether to cancel it", async () => {
     await b.enter();
     b.chat.update({ working: true, turn: "12" });
     await b.say("Cancel the turn.", unclear("Cancel"));
     expect(b.state.doubtfulCancel).toMatchObject({ turn: "12" });
-    b.desk.press();
-    expect(b.state.talk).toBe("off");
     b.desk.select("8");
     await b.settle();
     expect(b.state.doubtfulCancel).toBeUndefined();
@@ -1330,8 +1328,8 @@ describe("a running turn", () => {
       await saysBoth("Merge ticket 7", critical("7"));
       expect(b.state.doubtfulCancel).toMatchObject({ turn: "12" });
       expect(b.state.question).toBeUndefined();
-      expect(b.announced).toEqual([]);
-      expect(b.state.talk).toBe("off");
+      expect(b.announced).toEqual(["Cancel the turn?"]);
+      expect(b.isHeard()).toBe(false);
     });
 
     it.each<[string, () => unknown, number]>([
@@ -1343,7 +1341,7 @@ describe("a running turn", () => {
       await b.settle();
       expect(b.chat.cancelled).toHaveLength(cancelled);
       expect(b.state).toMatchObject({ doubtfulCancel: undefined, question: { text: "Merge ticket 7", aloud: true } });
-      expect(b.announced).toEqual([asked]);
+      expect(b.announced).toEqual(["Cancel the turn?", asked]);
       expect(b.chat.sent).toEqual([]);
       await heardOut(b);
       await b.utters("Yes.");
@@ -1353,11 +1351,11 @@ describe("a running turn", () => {
     it("has a command wait for it, too", async () => {
       await saysBoth("Open the chat for ticket 47.", critical("47"));
       expect(b.state.command).toBeUndefined();
-      expect(b.announced).toEqual([]);
+      expect(b.announced).toEqual(["Cancel the turn?"]);
       b.desk.keepTurn();
       await b.settle();
       expect(b.state.command).toMatchObject({ ask: { kind: "confirm" } });
-      expect(b.announced).toHaveLength(1);
+      expect(b.announced).toHaveLength(2);
     });
 
     it("has what comes up meanwhile wait for it", async () => {

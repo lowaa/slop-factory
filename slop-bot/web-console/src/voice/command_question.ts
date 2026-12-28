@@ -1,7 +1,7 @@
 import type { Doubt } from "@slop-factory/voice";
 import { heldOrder, type HeldOrder } from "./held_orders";
 import type { Utterance } from "./outbox";
-import { choiceAmong, find, nameSaid, parseAnswer, soundsCalled, type Answer, type Command, type Target } from "./phrases";
+import { choiceAmong, find, nameSaid, parseAnswer, placeIn, soundsCalled, type Answer, type Command, type Target } from "./phrases";
 import type { ChatState, NewChat } from "./voice_chat";
 import { scopeName } from "./wording";
 
@@ -59,10 +59,15 @@ export function answerToCommand({ ask }: Pick<CommandQuestion, "ask">, text: str
   if (ask.kind === "held") return aboutHeld(text, unclear, answer);
   if (ask.kind === "clear") return aboutClearing(ask, text, answer);
   if (answer?.is === "no" || answer?.is === "message") return { is: answer.is };
+  if (isAmong(ask)) return amongChats(ask, text, unclear, answer);
   if (answer?.is === "number") return numbered(ask, answer.id);
   if (unclear) return undefined;
-  if (isAmong(ask)) return chosen(choiceOf(ask, text, answer)) ?? inList(ask, text);
   return answer?.is === "yes" ? { is: "yes" } : undefined;
+}
+
+// For chats to choose from, a number is a place or a part of a name.
+function amongChats(ask: Choosing, text: string, unclear: boolean, answer?: Answer): CommandAnswer | undefined {
+  return unclear && answer?.is !== "number" ? undefined : chosen(choiceOf(ask, text, answer)) ?? inList(ask, text);
 }
 
 function aboutHeld(text: string, unclear: boolean, answer?: Answer): CommandAnswer | undefined {
@@ -89,9 +94,8 @@ function aboutClearing({ count }: Extract<Ask, { kind: "clear" }>, text: string,
 const chosen = (chat: ChatState | undefined): CommandAnswer | undefined => chat && { is: "chat", chat: chat.id };
 
 // A number is another ticket, which is asked about too: it is no more
-// certain than the first. For chats to choose from it is a part of a name.
+// certain than the first.
 function numbered(ask: Ask, id: string): CommandAnswer | undefined {
-  if (isAmong(ask)) return chosen(choiceOf(ask, id));
   const ticket: Subject = { kind: "ticket", id };
   const instead = (command: Command): CommandAnswer => ({ is: "instead", ask: { kind: "confirm", command, doubts: [{ words: id, reason: "corrected" }] } });
   if (ask.kind === "none" && ask.target.kind === "ticket") return instead({ do: "switch", to: ticket });
@@ -101,18 +105,24 @@ function numbered(ask: Ask, id: string): CommandAnswer | undefined {
   return command.do === "create" && command.for?.kind === "ticket" ? instead({ ...command, for: ticket }) : undefined;
 }
 
-// picks reports whether an answer is the name of a chat that is asked about.
+// picks reports whether an answer is the name of a chat that is asked about, or a
+// place among those. One that isn't on offer is an answer too, and asked about again.
 export function picks(question: CommandQuestion | undefined, text: string) {
-  return !!question && isAmong(question.ask) && !!(nameChosen(question.ask, text) ?? inList(question.ask, text));
+  return !!question && isAmong(question.ask) && (placeIn(text) !== undefined || !!(nameChosen(question.ask, text) ?? inList(question.ask, text)));
 }
 
-// choiceOf is the chat that an answer chooses. Its name comes before a place,
-// as "second" may be a part of it.
+// comesFirst reports whether an answer that may be a place is a chat's name instead:
+// all of it, as in "Second", or the number in it, as "2" is said for "Phase 2".
+const comesFirst = ({ choices }: Choosing, chat: ChatState, said: string, answer?: Answer) =>
+  soundsCalled(said, chat) || (answer?.is === "number" && choices.includes(chat));
+
+// choiceOf is the chat that an answer chooses.
 function choiceOf(ask: Choosing, text: string, answer?: Answer) {
   const { name, choices } = ask;
-  if (answer?.is === "choice") return choices.at(answer.at);
   if (answer?.is === "yes") return choices.length === 1 ? choices[0] : undefined;
-  const one = nameChosen(ask, text);
+  const said = answer?.is === "number" ? answer.id : text;
+  const [one, at] = [nameChosen(ask, said), placeIn(text)];
+  if (at !== undefined) return one && comesFirst(ask, one, said, answer) ? one : choices.at(at);
   if (one) return one;
   const among = name ? choiceAmong(text, name) : undefined;
   return among?.is === "choice" ? choices.at(among.at) : undefined;

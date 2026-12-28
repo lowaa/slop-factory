@@ -37,8 +37,18 @@ export interface Turn {
 }
 
 // Why it isn't clear that a turn is to be cancelled. misheard: the words are
-// in doubt. just_began: another may have been running as the user spoke.
-export type CancelDoubt = "misheard" | "just_began";
+// in doubt. just_began: another may have been running as the user spoke. echo: the
+// page was saying that itself. other: the page had something of its own under way,
+// which "cancel" may have been for.
+export type CancelDoubt = "misheard" | "just_began" | "echo" | "other";
+
+// Whether to cancel a turn, as it is asked. elsewhere: it is in another chat than the
+// open one.
+export interface CancelQuestion extends Turn {
+  why: CancelDoubt;
+  aloud: boolean;
+  elsewhere: boolean;
+}
 
 export interface DeskState {
   chat?: ChatState;
@@ -80,7 +90,7 @@ export interface DeskState {
   // What was, and was dismissed or left there. It isn't only this chat's.
   unsent: readonly HeldWords[];
   // A spoken cancellation to ask about first.
-  doubtfulCancel?: Turn & { why: CancelDoubt };
+  doubtfulCancel?: CancelQuestion;
   cancelling: boolean;
   // About a command to the page. It comes before the other.
   command?: CommandQuestion;
@@ -211,15 +221,13 @@ export function closed({ chat, following }: Pick<DeskState, "chat" | "following"
 
 type Asking = Pick<DeskState, "command" | "question" | "doubtfulCancel" | "hands">;
 
-// openQuestion is the one to answer now, of those that can be answered aloud.
-// Whether to cancel is asked before all of them, as the agent goes on meanwhile.
+// openQuestion is the one to answer now. Whether to cancel is asked before all of
+// them, as the agent goes on meanwhile.
 export function openQuestion({ command, question, doubtfulCancel }: Omit<Asking, "hands">) {
-  return doubtfulCancel ? undefined : command ?? question;
+  return doubtfulCancel ?? command ?? question;
 }
 
-export function isAsking(state: Omit<Asking, "hands">) {
-  return !!(openQuestion(state) ?? state.doubtfulCancel);
-}
+export const isAsking = (state: Omit<Asking, "hands">) => !!openQuestion(state);
 
 // isForVoice reports whether the open question can be answered aloud now.
 // Muted, it is for the screen alone.
@@ -228,9 +236,9 @@ export function isForVoice({ hands, ...asking }: Asking) {
 }
 
 export function canTalk(state: DeskState) {
-  const { chat, cutOff, microphone, doubtfulCancel, personal } = state;
+  const { chat, cutOff, microphone, personal } = state;
   const open = openQuestion(state);
-  return !!chat && !cutOff && !deaf(personal.services) && (!open || open.aloud) && !doubtfulCancel && !microphone;
+  return !!chat && !cutOff && !deaf(personal.services) && (!open || open.aloud) && !microphone;
 }
 
 export function canStartHandsFree(state: DeskState) {

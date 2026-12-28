@@ -39,7 +39,7 @@ describe("a moment to tell of what is held", () => {
     ["isn’t while something is asked", at({}, { question }), {}, false],
     ["isn’t while a command is asked about", at({ command: "asking" }, { command }), {}, false],
     ["isn’t while the page looks for a chat", at({ command: "seeking" }), {}, false],
-    ["isn’t while ending a turn is asked about", at({}, { doubtfulCancel: { chat, turn: "10", why: "misheard" } }), {}, false],
+    ["isn’t while ending a turn is asked about", at({}, { doubtfulCancel: { chat, turn: "10", why: "misheard", aloud: true, elsewhere: false } }), {}, false],
     ["isn’t while something is said", at({}, { playing: [{ key: 1, words: says, milestone: false }] }), {}, false],
   ] as const)("%s", (_, now, how, calm) => { expect(isCalm(now, { ...around, ...how })).toBe(calm); });
 });

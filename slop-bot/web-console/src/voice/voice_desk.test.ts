@@ -612,13 +612,13 @@ describe("hands-free", () => {
     expect(b.stream.sent.flatMap(m => m.kind === "set_sensitivity" ? [m.sensitivity] : [])).toEqual(["low", "off"]);
   });
 
-  it.each(["Stop.", "Cancel.", "Be quiet."])("takes %j for silence, and never for cancelling", async words => {
+  it.each(["Stop.", "Stop talking.", "Be quiet."])("takes %j for silence, and never for cancelling", async words => {
     await readingWhileWorking();
     await b.utters(words);
     expect(b.state.speaking).toBe(false);
     expect(b.chat.cancelled).toEqual([]);
     expect(b.chat.sent).toHaveLength(1);
-    expect(b.state.notice).toContain("still working");
+    expect(b.state.notice).toBe("The agent is still working. To stop that, say “cancel” or use Cancel turn.");
   });
 
   describe("cancelling a turn", () => {
@@ -666,7 +666,7 @@ describe("hands-free", () => {
       await b.utters("Cancel the turn.", [{ words: "Cancel", reason: "unclear" }]);
       expect(b.chat.cancelled).toEqual([]);
       expect(b.state.doubtfulCancel).toMatchObject({ turn: "12", why: "misheard" });
-      expect(b.microphones).toBe(0);
+      expect(b.isHeard()).toBe(false);
       b.desk.keepTurn();
       await b.settle();
       expect(b.chat.cancelled).toEqual([]);
@@ -686,6 +686,7 @@ describe("hands-free", () => {
       await b.enter();
       b.chat.update(working);
       b.chat.cancels = () => Promise.reject(new VoiceChatError("unknown", "unreachable"));
+      now += 5000;
       await b.say("Stop the turn.");
       await b.settle();
       expect(b.chat.cancelled).toEqual([{ chat: "7", turn: "10" }]);

@@ -275,6 +275,40 @@ background said, which never happened without it. "Dismissal", when that was sai
 became "dismiss all" for 2 of 4. So the hint stays as it is, and the Voice page
 takes "dismissal" for "dismiss all".
 
+### "Cancel" and "second"
+
+Hands-free, "cancel" ends the agent's turn, and the page asks first if it may have
+been misheard. Whether that is every time depends on how often it is in doubt. On
+28 December 2026 Kokoro's voices said it and the places in a list, once each at their
+usual speed and clean, and `whisper-large-v3-turbo` wrote them down on a processor.
+Not every voice said every word:
+
+| said | voices | written | speech | in doubt |
+| --- | --- | --- | --- | --- |
+| "cancel" | 6 | all right | 512 to 640 ms | 0 |
+| "cancel", with hiss 10 dB below | 6 | all right | 480 to 576 ms | 0 |
+| "cancel that" | 6 | all right | 640 to 960 ms | 0 |
+| "second" | 12 | 11 right, "Seconder" | 480 to 864 ms | 10, brief |
+| "third" | 7 | 6 right, "Zarg" | 384 to 608 ms | 7, brief |
+| "first" | 5 | all right | 480 to 640 ms | 5, brief |
+| "last" | 5 | 4 right, "Lost" | 576 to 736 ms | 4, brief |
+| "two" | 4 | "2" twice, "Two" twice | 320 to 608 ms | 4, brief |
+| "three" | 3 | "3" once, "Three" twice | 416 to 576 ms | 3, brief |
+| "one" | 2 | "One", "Want" | 448 and 512 ms | 2, brief |
+| "number two" | 4 | "Number 2" | 736 to 1024 ms | 4, as a number |
+
+- **"Cancel" is hardly ever brief.** It is one of the words that pass from 250 ms, and
+  the engine was 87% to 94% sure of it. So the page can ask whenever there is any
+  doubt, and mostly doesn't have to. "Candle" and "cancelled", 4 voices each, were
+  never written as "cancel".
+- **A place alone nearly always is.** So being brief can't keep it from answering
+  "Which chat?". Nothing is lost if it is wrong, as the page says where it went.
+- Neither "seconds" nor "to" or "too" was ever written, so the page doesn't take them
+  for a place: it asks again.
+
+These are clear voices. How often somebody's "cancel" is in doubt on a phone, in a
+room, wasn't measured.
+
 ### Scraps that nobody needs to see
 
 How much speech there was in what was heard, on 27 December 2026. The scraps are
