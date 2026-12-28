@@ -62,7 +62,7 @@ describe("choices", () => {
   it("are what is offered and where it sends data", async () => {
     vi.stubGlobal("fetch", answer(toBinary(GetChoicesResponseSchema, create(GetChoicesResponseSchema, {
       choices: [
-        { kind: "synthesis", name: "here", model: "m", selected: true, state: ComponentState.READY, voices: ["amy", "bob"], pronounces: true },
+        { kind: "synthesis", name: "here", model: "m", selected: true, state: ComponentState.READY, voices: ["amy", "bob"], pronounces: true, inShort: "faster" },
         { kind: "synthesis", name: "cloud", model: "n", state: ComponentState.FAILED, reason: "unreachable", destination: { host: "api.example", consent: "synthesis>api.example" } },
       ],
       defaults: {
@@ -71,8 +71,8 @@ describe("choices", () => {
     })), 200, "application/proto"));
     expect(await new ConnectVoiceTransport("https://voice.example").choices()).toEqual({
       choices: [
-        { kind: "synthesis", name: "here", model: "m", selected: true, state: "ready", reason: "", voices: ["amy", "bob"], pronounces: true },
-        { kind: "synthesis", name: "cloud", model: "n", selected: false, state: "failed", reason: "unreachable", voices: [], pronounces: false,
+        { kind: "synthesis", name: "here", model: "m", selected: true, state: "ready", reason: "", voices: ["amy", "bob"], pronounces: true, inShort: "faster" },
+        { kind: "synthesis", name: "cloud", model: "n", selected: false, state: "failed", reason: "unreachable", voices: [], pronounces: false, inShort: "",
           destination: { host: "api.example", relayed: false, consent: "synthesis>api.example" } },
       ],
       defaults: { options: { preset: "coach", tone: "formal" }, progress: "some", sensitivity: "low", rate: 1.5, quietHours: "22:00-07:00" },

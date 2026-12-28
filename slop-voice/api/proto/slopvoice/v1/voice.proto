@@ -513,6 +513,9 @@ message Choice {
   bool pronounces = 8;
   // Set if it sends data to another machine.
   Destination destination = 9;
+  // How it differs from the others of its kind, in a few plain words, such as
+  // "faster". Blank if nobody has said.
+  string in_short = 10;
 }
 
 message Destination {

@@ -49,6 +49,16 @@ describe("all of a request that belongs together", () => {
     expect(at.request).toBe(waits ? "may_go_on" : "said");
   });
 
+  it("has what already waits dealt with, before it waits itself", () => {
+    const start = says("Start.");
+    const { effects, context } = after(
+      { type: "TAKEN_UP", words: { ...says("Dismiss that.", { held: 3 }), request }, said: { chat, request }, last: true, asked: false, choosing: false },
+      { asked: asked({ rest: { words: start, why: "stop", turn: "10" } }) }, { request: "may_go_on" },
+    );
+    expect(effects).toEqual([{ do: "hold", words: start, why: "stop", turn: "10" }, { do: "wait_for_more", request }]);
+    expect(context.asked!.rest).toMatchObject({ words: { text: "Dismiss that." }, why: "order" });
+  });
+
   it("is held for the reason that there is, with the turn that ran", () => {
     expect(takenUp(says("Bye.", doubt("made_up"))).effects).toMatchObject([{ why: "made_up", turn: "10" }]);
     expect(takenUp(says("The second one."), { choosing: true }).effects).toMatchObject([{ why: "choice", turn: "10" }]);

@@ -401,6 +401,26 @@ describe("a command to the page", () => {
     expect(b.spoken).toEqual(["Fixed.", "Fixed."]);
   });
 
+  it("leaves the reply that it held back as unread, once an earlier one is heard", async () => {
+    const madeUp = [{ words: "", reason: "made_up" as const }];
+    await b.utters("Fix the bug.");
+    await b.utters("Bye.", madeUp);
+    await b.utters("See you.", madeUp);
+    const [first, second] = b.state.held;
+    b.chat.update({}, [reply("11", "10", "Done.")]);
+    b.desk.sendHeld(first.key);
+    await b.settle();
+    b.chat.answers = [() => new Promise(() => { /* on its way */ })];
+    b.desk.sendHeld(second.key);
+    await b.settle();
+    b.chat.update({}, [reply("13", "11", "Bye.")]);
+    expect(b.state.unspoken).toEqual([]);
+    b.sounds();
+    await b.settle();
+    expect(b.spoken).toEqual(["Done."]);
+    expect(b.state.unspoken).toEqual(["13"]);
+  });
+
   it("such as silence drops the reply that it held back", async () => {
     await asked();
     b.chat.update({}, [reply("11", "10", "Fixed.")]);

@@ -56,6 +56,8 @@ func newReal(t *testing.T) *real {
 	return newRealWith(t, realTranscriber(), 200*time.Millisecond)
 }
 
+// realTranscriber is an installed Whisper, or whatever model an API like
+// OpenAI's has at SLOP_VOICE_ACCURACY_ENDPOINT on this machine.
 func realTranscriber() string {
 	model, device := "whisper-large-v3-turbo", "gpu"
 	if os.Getenv("SLOP_VOICE_ACCURACY_DEVICE") == "cpu" {
@@ -63,6 +65,9 @@ func realTranscriber() string {
 	}
 	if m := os.Getenv("SLOP_VOICE_ACCURACY_MODEL"); m != "" {
 		model = m
+	}
+	if at := os.Getenv("SLOP_VOICE_ACCURACY_ENDPOINT"); at != "" {
+		return fmt.Sprintf("{adapter: openai-compatible, model: %s, endpoint: %q}", model, at)
 	}
 	return fmt.Sprintf("{adapter: whisper.cpp, model: %s, device: %s}", model, device)
 }

@@ -5,6 +5,11 @@ import { VoiceBench } from "../test/voice";
 beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] }); });
 afterEach(() => { vi.useRealTimers(); });
 
+// It is also what this file has to test while the list is empty.
+it("tells each fault apart", () => {
+  expect(new Set(knownFaults.map(({ what }) => what)).size).toBe(knownFaults.length);
+});
+
 // Once one is put right it fails here, and is to be taken off the list.
 it.each(knownFaults)("#$ticket is still there: $what", async ({ ticket, happens }) => {
   const b = new VoiceBench();

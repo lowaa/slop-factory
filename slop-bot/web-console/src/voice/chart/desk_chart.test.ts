@@ -772,9 +772,7 @@ describe("in every state that can be reached", () => {
       const over = effects.filter(({ do: what }) => what === "turn_silent").length;
       // Else it was held back until then.
       const anew = event.type === "OVERTAKEN" ? count(effects.flatMap(effect => effect.do === "say_anew" ? [effect.words] : [])) : 0;
-      // It is forgotten, and shouldn't be (#486).
-      const forgotten = event.type === "PLAYED" && from.snapshot.context.asked && !after.context.asked ? count(from.snapshot.context.heldBack) : 0;
-      return inHand(from.snapshot) + given + anew !== inHand(after) + over + forgotten;
+      return inHand(from.snapshot) + given + anew !== inHand(after) + over;
     });
     expect(broken && [...story(broken.from), JSON.stringify(broken.event)]).toBeUndefined();
   });
@@ -974,11 +972,7 @@ describe("in every state that can be reached", () => {
       const given = event.type === "UNSENT" ? event.words : (event.type === "WENT_ON" || event.type === "TAKEN_UP") && event.words ? [event.words] : [];
       const over = effects.flatMap(effect => dealtWith.has(effect.do) && "words" in effect ? [effect.words as Utterance] : []);
       const dropped = effects.filter(effect => effect.do === "notice").length ? [wholes[3]] : [];
-      // What already waited for more is lost to the next that does, and shouldn't be (#486).
-      const waits = effects.filter(effect => effect.do === "wait_for_more").length;
-      const isLeft = (one: SpokenRequest) => event.type === "GONE_ELSEWHERE" || (event.type === "TAKEN_UP" && !!waits && event.words.request === one);
-      const left = ofRequest(from.snapshot.context).flatMap(({ request: one, rest }) => rest && isLeft(one) ? [rest.words] : []);
-      if (waits > 1) return false;
+      const left = event.type === "GONE_ELSEWHERE" ? ofRequest(from.snapshot.context).flatMap(({ rest }) => rest ? [rest.words] : []) : [];
       return lengthOf(unsaidOf(from.snapshot.context)) + lengthOf(given) !== lengthOf(unsaidOf(after.context)) + lengthOf([...over, ...dropped, ...left]);
     });
     expect(broken && [...story(broken.from), JSON.stringify(broken.event), JSON.stringify(broken.effects)]).toBeUndefined();

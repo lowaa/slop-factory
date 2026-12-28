@@ -673,13 +673,13 @@ stateDiagram-v2
 | nothing_asked | GONE_ELSEWHERE |  | nothing_asked | stop_waiting |
 | nothing_asked | WENT_ON | no part of a request |  |  |
 | nothing_asked | WENT_ON | otherwise |  | take_up, say_held |
-| nothing_asked | TAKEN_UP | maybe stop |  | stop_speaking, wait_for_more |
-| nothing_asked | TAKEN_UP | about what is held |  | wait_for_more |
+| nothing_asked | TAKEN_UP | maybe stop |  | stop_speaking, wait_for_more, hold, notice, obey_about_held |
+| nothing_asked | TAKEN_UP | about what is held |  | wait_for_more, obey_about_held, notice, hold |
 | nothing_asked | TAKEN_UP | brief |  | name_or_hold |
 | nothing_asked | TAKEN_UP | made up |  | hold |
 | nothing_asked | TAKEN_UP | the last answer again |  | answered, hold |
 | nothing_asked | TAKEN_UP | a choice for the page, which asks none |  | hold |
-| nothing_asked | TAKEN_UP | maybe half a command |  | wait_for_more |
+| nothing_asked | TAKEN_UP | maybe half a command |  | wait_for_more, hold, notice, obey_about_held |
 | nothing_asked | TAKEN_UP | otherwise |  | obey |
 | nothing_asked | NO_MORE |  |  | hold, notice, obey_about_held |
 | being_said | WRITTEN | stop, over a question |  | stop_speaking, give_answer |
@@ -718,13 +718,13 @@ stateDiagram-v2
 | being_said | WENT_ON | no part of a request |  |  |
 | being_said | WENT_ON | more is being said then | being_said | say_held, take_up |
 | being_said | WENT_ON | otherwise | said | take_up, say_held |
-| being_said | TAKEN_UP | maybe stop |  | stop_speaking, wait_for_more |
-| being_said | TAKEN_UP | about what is held |  | wait_for_more |
+| being_said | TAKEN_UP | maybe stop |  | stop_speaking, wait_for_more, hold, notice, obey_about_held |
+| being_said | TAKEN_UP | about what is held |  | wait_for_more, hold, notice, obey_about_held |
 | being_said | TAKEN_UP | brief |  | name_or_hold |
 | being_said | TAKEN_UP | made up |  | hold |
 | being_said | TAKEN_UP | the last answer again |  | answered, hold |
 | being_said | TAKEN_UP | a choice for the page, which asks none |  | hold |
-| being_said | TAKEN_UP | maybe half a command |  | wait_for_more |
+| being_said | TAKEN_UP | maybe half a command |  | wait_for_more, hold, notice, obey_about_held |
 | being_said | TAKEN_UP | otherwise |  | obey |
 | being_said | NO_MORE |  |  | hold, notice, obey_about_held |
 | may_go_on | WRITTEN | stop, over a question |  | stop_speaking, give_answer |
@@ -761,13 +761,13 @@ stateDiagram-v2
 | may_go_on | ALOUD | otherwise | nothing_asked |  |
 | may_go_on | WENT_ON | no part of a request |  |  |
 | may_go_on | WENT_ON | otherwise |  | take_up, say_held |
-| may_go_on | TAKEN_UP | maybe stop |  | stop_speaking, wait_for_more |
-| may_go_on | TAKEN_UP | about what is held |  | wait_for_more |
+| may_go_on | TAKEN_UP | maybe stop |  | stop_speaking, hold, wait_for_more, notice, obey_about_held |
+| may_go_on | TAKEN_UP | about what is held |  | obey_about_held, wait_for_more, notice, hold |
 | may_go_on | TAKEN_UP | brief |  | name_or_hold |
 | may_go_on | TAKEN_UP | made up |  | hold |
 | may_go_on | TAKEN_UP | the last answer again |  | answered, hold |
 | may_go_on | TAKEN_UP | a choice for the page, which asks none |  | hold |
-| may_go_on | TAKEN_UP | maybe half a command |  | wait_for_more |
+| may_go_on | TAKEN_UP | maybe half a command |  | hold, wait_for_more, notice, obey_about_held |
 | may_go_on | TAKEN_UP | otherwise |  | obey |
 | may_go_on | NO_MORE | it may go on then | may_go_on | hold, notice, obey_about_held |
 | may_go_on | NO_MORE | otherwise | said | hold, notice, obey_about_held |
@@ -802,19 +802,19 @@ stateDiagram-v2
 | said | ASKED_ABOUT | otherwise |  |  |
 | said | ALOUD | another request |  |  |
 | said | ALOUD | a question |  |  |
-| said | ALOUD | otherwise | nothing_asked |  |
+| said | ALOUD | otherwise | nothing_asked | turn_silent |
 | said | WENT_ON | no part of a request |  |  |
 | said | WENT_ON | otherwise |  | take_up, say_held |
 | said | TAKEN_UP | maybe stop, and it may go on then | may_go_on | stop_speaking, wait_for_more |
-| said | TAKEN_UP | maybe stop | said | stop_speaking, wait_for_more |
+| said | TAKEN_UP | maybe stop | said | stop_speaking, wait_for_more, hold, notice, obey_about_held |
 | said | TAKEN_UP | about what is held, and it may go on then | may_go_on | wait_for_more |
-| said | TAKEN_UP | about what is held | said | wait_for_more |
+| said | TAKEN_UP | about what is held | said | wait_for_more, hold, notice, obey_about_held |
 | said | TAKEN_UP | brief |  | name_or_hold |
 | said | TAKEN_UP | made up |  | hold |
 | said | TAKEN_UP | the last answer again |  | answered, hold |
 | said | TAKEN_UP | a choice for the page, which asks none |  | hold |
 | said | TAKEN_UP | maybe half a command, and it may go on then | may_go_on | wait_for_more |
-| said | TAKEN_UP | maybe half a command | said | wait_for_more |
+| said | TAKEN_UP | maybe half a command | said | wait_for_more, hold, notice, obey_about_held |
 | said | TAKEN_UP | otherwise |  | obey |
 | said | NO_MORE |  |  | hold, notice, obey_about_held |
 
@@ -886,7 +886,7 @@ stateDiagram-v2
 | not_told | GONE_ELSEWHERE |  |  | stop_clearing |
 | not_told | HOLD | said in another chat |  |  |
 | not_told | HOLD | most likely nobody’s |  |  |
-| not_told | HOLD | otherwise |  | start_clearing, stop_speaking |
+| not_told | HOLD | otherwise |  | start_clearing, stop_speaking, stop_clearing |
 | not_told | SEND_HELD | for the page, in another chat |  | notice |
 | not_told | SEND_HELD | still there | not_told | stop_clearing, unlock, notice, take_for_usual, send_anyway |
 | not_told | SEND_HELD | otherwise |  |  |

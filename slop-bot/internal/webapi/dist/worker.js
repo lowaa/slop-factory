@@ -1,8 +1,8 @@
 // Vite supplies exact hashed URLs. An update waits for the last tab to
 // close so the old app keeps its own assets until the new set is ready.
 const prefix = "slop-bot-static-";
-const version = prefix + "2e1a5d10d98e10ecc733cda5c05a6b2df02041eeabe83b30009b53a177f35948";
-const assets = new Set(["assets/index-BSijoeOV.css","assets/index-NjfULpiO.js","assets/pages-CLCx8lFh.css","assets/pages-DKitrdbr.js"].map(path => new URL(path, self.location).href));
+const version = prefix + "2f87fae933b73659028d933431ae779cfb29b5f101d0354a5e52adbca0c9ccd4";
+const assets = new Set(["assets/index-BSijoeOV.css","assets/index-BsWusDjC.js","assets/pages-Bv9D8EYy.js","assets/pages-CLCx8lFh.css"].map(path => new URL(path, self.location).href));
 
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(version).then(cache => cache.addAll([...assets])));

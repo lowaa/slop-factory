@@ -1,7 +1,7 @@
 import type { Choice, Choices } from "@slop-factory/voice";
 
 const choice = (kind: string, name: string, more: Partial<Choice> = {}): Choice =>
-  ({ kind, name, model: name + "-1", selected: false, state: "ready", reason: "", voices: [], pronounces: false, ...more });
+  ({ kind, name, model: name + "-1", selected: false, state: "ready", reason: "", voices: [], pronounces: false, inShort: "", ...more });
 
 const cloud = (kind: string, host = "cloud.example") => ({ host, relayed: false, consent: `${kind}>${host}` });
 

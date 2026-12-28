@@ -1201,6 +1201,8 @@ asked, stay the same.
   them Slop Voice can't use, and leaves those out.
 - **Services**: which one writes down what you say and which one speaks, of those
   [Slop Voice offers](../../slop-voice/README.md#what-a-conversation-can-choose).
+  Two that Slop Voice runs itself also say how they differ, such as "faster" and
+  "more accurate, slower".
   A change holds from the next words on, in the same conversation. If the one
   you chose stops working, the page says so and uses no other in its place.
 

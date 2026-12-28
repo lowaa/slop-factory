@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, waitFor } from "storybook/test";
+import { expect, waitFor, within } from "storybook/test";
 import { changing, cloudSummary, offered } from "../test/voice_choices";
 import { reply, said, type VoiceBench } from "../test/voice";
 import { VoiceExample, type VoiceExampleProps } from "../test/voice_example";
@@ -64,6 +64,32 @@ export const Settings: StoryObj = settings.desktop;
 export const DarkSettings: StoryObj = settings.dark;
 export const MobileSettings: StoryObj = settings.mobile;
 export const MobileDarkSettings: StoryObj = settings.mobileDark;
+
+const twoWhispers: SetBench = b => {
+  b.choices = offered(all => [
+    ...changing("whisper", { model: "whisper-large-v3-turbo", inShort: "faster" })(all),
+    { ...all[0], name: "whisper-full", model: "whisper-large-v3-q5", selected: false, inShort: "more accurate, slower" },
+  ]);
+};
+
+const transcribers = shown(twoWhispers, async ({ canvas, userEvent }) => {
+  const choice = await canvas.findByRole("combobox", { name: "Writes down what you say" });
+  await expect(within(choice).getAllByRole("option").map(({ textContent }) => textContent)).toEqual([
+    "whisper: faster (default)", "cloud-ears, cloud-ears-1, to cloud.example", "whisper-full: more accurate, slower",
+  ]);
+  await expect(choice).toHaveAccessibleDescription("Uses whisper-large-v3-turbo.");
+  await userEvent.selectOptions(choice, "whisper-full");
+  await expect(bench.settings.of("7").transcription).toBe("whisper-full");
+  await expect(choice).toHaveAccessibleDescription("Uses whisper-large-v3-q5.");
+  await userEvent.selectOptions(choice, "cloud-ears");
+  await expect(choice).not.toHaveAccessibleDescription();
+  await userEvent.selectOptions(choice, "whisper-full");
+  await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
+}, settingsPath);
+export const Transcribers: StoryObj = transcribers.desktop;
+export const DarkTranscribers: StoryObj = transcribers.dark;
+export const MobileTranscribers: StoryObj = transcribers.mobile;
+export const MobileDarkTranscribers: StoryObj = transcribers.mobileDark;
 
 export const Words: StoryObj = {
   render: () => <Page set={b => { b.choices = offered(); }} path={settingsPath} />,

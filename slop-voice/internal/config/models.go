@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Model is one that Slop Voice installs and runs itself.
@@ -21,6 +23,9 @@ type Model struct {
 	// Description and Licence are for whoever chooses what to install.
 	Description string `yaml:"description"`
 	Licence     string `yaml:"licence"`
+	// InShort is how it differs from others of its kind, in a few words, for
+	// whoever chooses between them in Console.
+	InShort string `yaml:"in_short"`
 	// Devices are what it can run on: cpu, gpu or both, the default.
 	Devices []string `yaml:"devices"`
 	// Voices are those of a synthesis model.
@@ -156,6 +161,9 @@ func checkModel(name string, m *Model) (problems []error) {
 	if (m.Kind == Synthesis) != (len(m.Voices) > 0) || slices.Contains(m.Voices, "") {
 		add(".voices: a synthesis model lists its voices, and no other has any")
 	}
+	if utf8.RuneCountInString(m.InShort) > maxInShort || strings.ContainsFunc(m.InShort, unicode.IsControl) {
+		add(".in_short: at most %d characters, on one line", maxInShort)
+	}
 	return append(problems, checkFiles(at, m.Files)...)
 }
 
@@ -189,6 +197,9 @@ func checkFiles(at string, files []*File) (problems []error) {
 	return problems
 }
 
+// maxInShort leaves room for a profile's name beside it in a phone's list.
+const maxInShort = 40
+
 // ManifestName is the file that Slop Voice adds to a model's own.
 const ManifestName = "manifest.json"
 
@@ -209,6 +220,15 @@ func CheckDownload(address string) error {
 // Catalogue is the models a profile may name: the built-in ones and the
 // config's own.
 func (c *Config) Catalogue() *Catalogue { return c.catalogue }
+
+// InShort is that of p's model, if it is one that runs here. It isn't in the
+// profile, whose every change loads the model again.
+func (c *Config) InShort(p *Profile) string {
+	if m := c.catalogue.Models[p.Model]; m != nil && m.Adapter == p.Adapter {
+		return m.InShort
+	}
+	return ""
+}
 
 // model holds a local profile to what its model can do.
 func (v *validation) model(at string, p *Profile) {
