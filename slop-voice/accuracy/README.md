@@ -209,6 +209,11 @@ but takes more of a reply's own echo for one: 24 times in the nine sets of repli
 and turbo 11. Most are in echoes as patches, which no phone has been seen to leave. Each
 transcript takes 0.15 s longer, so a "stop" does too.
 
+TheWhisper turbo took 101 of those echoes for an order, mostly as "Be quiet", which is in
+the hint for short orders and which nobody said. It heard a person's "stop" as often as
+turbo, but for the quietest: 85 of 100, and turbo 92. So it can't stand in for turbo
+until that hint is changed for it.
+
 ### Words with an unsounded r
 
 An Australian doesn't sound the r in "Mars" or "market", but does in "very", and in
