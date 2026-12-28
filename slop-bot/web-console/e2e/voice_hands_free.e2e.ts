@@ -8,7 +8,7 @@ import { Desk } from "./voice_desk.ts";
 // Each word of a reply is a note of a fifth of a second, so this one lasts.
 const long = "word ".repeat(100).trim();
 const heard = [
-  long, "And then the tests.", "Cancel the turn.", long, "Fix the bug.", "But change nothing yet.", "Thank you.",
+  long, "And then the tests.", "Cancel.", long, "Fix the bug.", "But change nothing yet.", "Thank you.",
   "Thanks for watching.", "Clear that.", "Thanks for watching.", "Send that.", "Yes.",
   "Open the release chat.", "The first one.", "Yes.",
   "Switch to the voice chat.", "The second one.", "Switch to the voice chat.", "Switch to the second one.",

@@ -205,13 +205,14 @@ describe("a question read out hands-free", () => {
     expect(b.microphones).toBe(0);
   });
 
-  it("about cancelling a turn is answered on screen alone", async () => {
+  it("about cancelling a turn is answered once it has been heard", async () => {
     b.chat.update({ working: true, turn: "10" });
     await b.utters("Cancel the turn.", [{ words: "Cancel", reason: "unclear" }]);
-    expect(b.state.doubtfulCancel).toBeDefined();
-    expect(b.microphones).toBe(0);
-    await vi.advanceTimersByTimeAsync(LAG_MS);
-    expect(b.microphones).toBe(0);
+    expect(b.state.doubtfulCancel).toMatchObject({ aloud: true });
+    expect(b.announced).toEqual(["Cancel the turn?"]);
+    expect(b.isHeard()).toBe(false);
+    await heard();
+    expect(b.isHeard()).toBe(true);
     expect(b.chat.cancelled).toEqual([]);
   });
 

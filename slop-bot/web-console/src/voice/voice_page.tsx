@@ -17,7 +17,8 @@ import { CheckLink } from "./setup_check/check_link";
 import type { CheckParts } from "./setup_check/setup_check";
 import { SetupCheckPage } from "./setup_check/setup_check_page";
 import { isAboutHeld } from "./command_question";
-import { canStartHandsFree, canTalk, closed, isAsking, isForVoice, openQuestion, type CancelDoubt, type Desk, type DeskState } from "./desk";
+import { howToAnswer } from "./questions";
+import { canStartHandsFree, canTalk, closed, isAsking, isForVoice, openQuestion, type CancelDoubt, type CancelQuestion, type Desk, type DeskState } from "./desk";
 import { CloudMark, VoiceConsent } from "./voice_consent";
 import { VoiceMessages, type ReadAloud } from "./voice_messages";
 import { VoiceQuestion } from "./voice_question";
@@ -123,7 +124,7 @@ function Open({ desk, id, state }: { desk: Desk; id: string; state: DeskState })
         {state.unsure && <VoiceUnsure desk={desk} />}
         <Asked desk={desk} state={state} />
         <HeldBack desk={desk} held={heldBeside(state)} chat={id} unsent={state.unsent.length} />
-        {doubtfulCancel && <DoubtfulCancel desk={desk} turn={doubtfulCancel} />}
+        {doubtfulCancel && <DoubtfulCancel desk={desk} turn={{ ...doubtfulCancel, aloud: isForVoice(state) }} handsFree={!!state.hands} />}
         <Announcement desk={desk} state={state} />
         <Talk desk={desk} state={state} />
         {!openQuestion(state) && !closed(state) && <VoiceText desk={desk} state={state} />}
@@ -169,15 +170,18 @@ function CancelTurn({ desk, state: { chat, cancelling } }: { desk: Desk; state: 
 const cancelDoubts: Record<CancelDoubt, string> = {
   misheard: "That is what it sounded like, but it may have been misheard.",
   just_began: "This turn had only just begun as you spoke, so you may have meant the one before it.",
+  echo: "The page was saying that itself, so it may not have been you.",
+  other: "This page was busy with something else that you may have meant.",
 };
 
-function DoubtfulCancel({ desk, turn }: { desk: Desk; turn: NonNullable<DeskState["doubtfulCancel"]> }) {
+function DoubtfulCancel({ desk, turn, handsFree }: { desk: Desk; turn: CancelQuestion; handsFree: boolean }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { heading.current?.focus(); }, []);
   return (
     <section className="voice-question" aria-labelledby="voice-cancel">
       <h2 id="voice-cancel" ref={heading} tabIndex={-1}>Cancel the agent’s turn?</h2>
       <p>{cancelDoubts[turn.why]} The agent stops what it is doing in “{turn.chat.title}”, and what waits behind it is dropped.</p>
+      {turn.aloud && <p className="voice-hint">{howToAnswer(turn, handsFree)}</p>}
       <div className="voice-actions">
         <Button onClick={() => desk.keepTurn()}>Keep it going</Button>
         <Button variant="primary" onClick={() => void desk.cancelTurn(turn)}>Yes, cancel it</Button>

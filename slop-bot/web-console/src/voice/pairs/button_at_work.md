@@ -11,11 +11,11 @@
 - ends what is heard
 
 ## says “Stop”
-## says “Cancel”
 
 - ends what is heard
-- notice: The agent is still working. To stop that, say “cancel the turn” or use Cancel turn.
+- notice: The agent is still working. To stop that, say “cancel” or use Cancel turn.
 
+## says “Cancel”
 ## says “Cancel the turn”
 
 - cancels turn 10 of 7

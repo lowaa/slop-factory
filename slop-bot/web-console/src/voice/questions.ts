@@ -1,6 +1,8 @@
 import { isOfList, type Ask, type CommandQuestion } from "./command_question";
+import type { CancelQuestion } from "./desk";
 import { corrected, type Question } from "./outbox";
 import { isNumber, parseAnswer } from "./phrases";
+import { agreesToCancel, mayCancel } from "./spoken_order";
 import { ticketReferences } from "./ticket_references";
 import type { ChatState } from "./voice_chat";
 import { clip, describe, targetName, ticketLine, type TicketTitle } from "./wording";
@@ -9,9 +11,11 @@ import { clip, describe, targetName, ticketLine, type TicketTitle } from "./word
 // one up. What there is to answer is on screen.
 
 type Lookup = (ticket: string) => Promise<TicketTitle>;
-export type Open = Question | CommandQuestion;
+export type Open = Question | CommandQuestion | CancelQuestion;
 
-export const isCommand = (open: Open): open is CommandQuestion => "ask" in open;
+const isCommand = (open: Open): open is CommandQuestion => "ask" in open;
+export const isCancel = (open: Open): open is CancelQuestion => "turn" in open;
+export const isSending = (open: Open): open is Question => !isCommand(open) && !isCancel(open);
 
 // The whole of what would be sent is read out, however long, as a "yes" sends
 // it: the user has to know what they agree to.
@@ -66,7 +70,10 @@ async function aboutCommand({ ask, text }: CommandQuestion, lookup: Lookup) {
   }
 }
 
-export function askAloud(open: Open, lookup: Lookup): Promise<string> {
+const aboutCancelling = ({ chat, elsewhere }: CancelQuestion) => (elsewhere ? `In ${clip(chat.title)}. ` : "") + "Cancel the turn?";
+
+export async function askAloud(open: Open, lookup: Lookup): Promise<string> {
+  if (isCancel(open)) return aboutCancelling(open);
   return isCommand(open) ? aboutCommand(open, lookup) : aboutSending(open, lookup);
 }
 
@@ -81,6 +88,7 @@ function howToChoose(open: Open) {
 }
 
 function againShortly(open: Open) {
+  if (isCancel(open)) return aboutCancelling(open);
   if (!isCommand(open)) return "Is it right?";
   if (open.ask.kind === "clear") return open.ask.count > 1 ? `Clear all ${open.ask.count}?` : "Clear it?";
   return open.ask.kind === "held" ? "Send it?" : "Is it right?";
@@ -104,10 +112,11 @@ export function howToAnswer(open: Open, handsFree: boolean): string {
 
 // What can be said in answer.
 export function hint(open: Open): string {
-  if (!isCommand(open)) {
+  if (isSending(open)) {
     const number = open.why === "doubts" && open.doubts.some(({ words }) => isNumber(words));
     return number ? "Say “yes”, “no” or the right number." : "Say “yes” or “no”.";
   }
+  if (isCancel(open)) return "Say “yes” or “no”.";
   const { ask } = open;
   if (ask.kind === "which" && ask.choices.length > 1) return "Say its name, or “the first one”.";
   if (ask.kind === "near") return ask.choices.length ? "Say its name, “the first one” or “no”." : "Say “no” to leave it.";
@@ -118,6 +127,7 @@ export function hint(open: Open): string {
 // identityOf is the same until something else is asked, whatever is typed meanwhile.
 export function identityOf(open: Open | undefined) {
   if (!open) return undefined;
+  if (isCancel(open)) return JSON.stringify(["cancel", open.chat.id, open.turn]);
   return isCommand(open) ? "command " + open.key : JSON.stringify([open.key, open.why, open.doubts]);
 }
 
@@ -128,4 +138,13 @@ export function answerToWords(question: Question, said: string, unclear: boolean
   if (answer?.is === "no") return { is: "no" };
   if (answer?.is === "number") return corrected(question, answer.id) && { is: "number", id: answer.id };
   return answer?.is === "yes" && !unclear && question.text.trim() ? { is: "yes" } : undefined;
+}
+
+// answerToCancel is what an answer to "Cancel the turn?" says. "Cancel" alone is a
+// "no" to any other question, and may well be a yes to this one. As what a yes does
+// can't be taken back, it is neither, and is asked again. "Send it" agrees to nothing here.
+export function answerToCancel(said: string, unclear: boolean): "yes" | "no" | undefined {
+  const answer = parseAnswer(said)?.is;
+  if ((answer === "yes" && !/\bsend\b/i.test(said)) || agreesToCancel(said)) return unclear ? undefined : "yes";
+  return answer === "no" && !mayCancel(said) && !/^\W*cancel it\b/i.test(said) ? "no" : undefined;
 }

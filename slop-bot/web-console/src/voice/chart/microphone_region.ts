@@ -41,6 +41,9 @@ export interface Said extends Facing {
   page?: Aloud[];
   // Hands-free, whether "cancel" was for something else than what is held.
   ends?: Ends;
+  // The page had something of its own under way, or spoke of what is held, so that
+  // "cancel" may be for that and not for the agent's turn.
+  own?: boolean;
 }
 
 // Ends is whether there was anything else to end. maybe: the agent's turn had only
@@ -70,7 +73,7 @@ const press: Moves<"PRESS"> = [{
   to: "holding",
   act: (context, { facing }) => {
     const answers = openId(context);
-    return { keep: { begun: { said: { ...facing, answers } }, pressedOver: answers }, do: [{ do: "unlock" }, { do: "open_microphone" }] };
+    return { keep: { begun: { said: { ...facing, answers, own: isOwn(context, []) } }, pressedOver: answers }, do: [{ do: "unlock" }, { do: "open_microphone" }] };
   },
 }];
 
@@ -111,6 +114,13 @@ function endsWhat({ asked, playing, command, sought }: Context, { facing, page, 
   return facing.recent ? "maybe" : "nothing";
 }
 
+// isOwn reports whether the page looks for something, waits for the rest of a command,
+// has a question that the user is yet to hear, or tells of what is held.
+function isOwn(context: Context, page: Aloud[]) {
+  const { asked, sought, playing } = context;
+  return !!openId(context) || !!sought || asked?.rest?.why === "command" || [...page, ...playing.map(({ words }) => words)].some(({ news }) => news);
+}
+
 const began: Moves<"SPEECH_BEGAN"> = [
   {
     // It is nothing more of what the user asked, and so no part of it.
@@ -125,7 +135,7 @@ const began: Moves<"SPEECH_BEGAN"> = [
     to: "hearing",
     act: (context, event) => {
       const { utterance, facing, page, repeats, request } = event;
-      const said = { ...facing, repeats, request, held: newestHeld(context), page, ends: endsWhat(context, event) };
+      const said = { ...facing, repeats, request, held: newestHeld(context), page, ends: endsWhat(context, event), own: isOwn(context, page) };
       return { keep: { begun: { utterance, said } }, do: [wipe, { do: "go_on", request }] };
     },
   },

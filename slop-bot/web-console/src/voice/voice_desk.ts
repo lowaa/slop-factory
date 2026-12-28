@@ -17,12 +17,12 @@ import { Namer } from "./namer";
 import { impersonal, Personal } from "./personal";
 import { has, noNotices, onlyKept, textOf, withKept, withNotice, without, type Notices } from "./notices";
 import { parseAnswer, parseCommand } from "./phrases";
-import { askAloud, isCommand, type Open } from "./questions";
+import { askAloud, isSending, type Open } from "./questions";
 import { Repeats } from "./repeats";
 import { Replies } from "./replies";
 import { deaf, isSilent } from "./services";
 import type { Overrides } from "./settings";
-import { mayBeStop, spokenOrder } from "./spoken_order";
+import { agreesToCancel, mayBeStop, spokenOrder } from "./spoken_order";
 import { SpokenRequest, type Words } from "./spoken_request";
 import { Store } from "./store";
 import { Switchboard } from "./switchboard";
@@ -95,10 +95,10 @@ function isScrap({ mode, usual }: Call, speechMs?: number, level?: number) {
 }
 
 // mayAct reports whether an answer does what the end of a question may have said, as
-// in "Send it?" and "Clear it?".
+// in "Send it?", "Clear it?" and "Cancel the turn?".
 function mayAct(answer: string) {
   const order = heldOrder(answer);
-  return parseAnswer(answer)?.is === "yes" || (!!order && !order.ends);
+  return parseAnswer(answer)?.is === "yes" || agreesToCancel(answer) || (!!order && !order.ends);
 }
 
 // VoiceDesk is a spoken conversation with one chat after another. It outlives
@@ -635,8 +635,12 @@ export class VoiceDesk implements Desk {
 
   async cancelTurn(turn: Turn) {
     const { ending } = this;
-    this.happens({ type: "CANCEL", turn, waiting: this.waitingIn(turn.chat) });
+    this.beginCancelling(turn, false);
     if (this.ending !== ending) await this.ending;
+  }
+
+  private beginCancelling(turn: Turn, aloud: boolean) {
+    this.happens({ type: "CANCEL", turn, waiting: this.waitingIn(turn.chat), aloud });
   }
 
   // waitingIn is how many prompts wait behind a chat's turn, as far as is shown.
@@ -645,14 +649,14 @@ export class VoiceDesk implements Desk {
     return chat?.id === id ? chat.queued.length : 0;
   }
 
-  private async endTurn({ chat, turn }: Turn, waiting: number) {
+  private async endTurn({ turn: { chat, turn }, waiting, aloud }: Extract<Effect, { do: "cancel_turn" }>) {
     let outcome: "cancelled" | "over" | "unknown";
     try {
       outcome = await this.chats.cancel(chat.id, turn) === "cancelled" ? "cancelled" : "over";
     } catch {
       outcome = "unknown";
     }
-    this.happens({ type: "CANCEL_OVER", chat, outcome, waiting });
+    this.happens({ type: "CANCEL_OVER", chat, outcome, waiting, aloud });
   }
 
   keepTurn() {
@@ -806,7 +810,7 @@ export class VoiceDesk implements Desk {
       case "put_question": return void this.put(effect.id, effect.visit, effect.open);
       case "read_again": return this.happens({ type: "WORDED", id: effect.id, visit: effect.visit, words: effect.words, silent: false, again: true });
       case "read_question": return this.read(effect.id, effect.words, effect.parts);
-      case "cancel_turn": this.ending = this.endTurn(effect.turn, effect.waiting); return undefined;
+      case "cancel_turn": this.ending = this.endTurn(effect); return undefined;
       case "stop_speaking": return this.stopSpeaking();
       case "unlock": return this.unlock();
       case "open_microphone": return this.talk.open(this.call!.opened);
@@ -829,7 +833,9 @@ export class VoiceDesk implements Desk {
       case "hold": return this.happens({ type: "HOLD", words: effect.words, why: effect.why, turn: effect.turn, level: effect.level });
       case "name_or_hold": return void this.nameOrHold(effect.words, effect.turn);
       case "obey_about_held": return this.happens({ type: "ABOUT_HELD", words: effect.words, unsure: effect.unsure });
-      case "cancel_spoken": return this.cancelSpoken(effect.said, effect.doubtful);
+      case "cancel_spoken": return this.cancelSpoken(effect);
+      case "agree_to_cancel": return this.beginCancelling(effect.turn, true);
+      case "keep_turn": return this.keepTurn();
       case "read_more": return this.readAloud(effect.message, { moreDetail: true });
       case "give_answer": return this.happens({ type: "ANSWER", id: effect.id, text: effect.text, unclear: effect.doubts.some(({ reason }) => reason === "unclear") });
       case "talked_over": return this.happens({ type: "TALKED_OVER", ...effect.over });
@@ -895,7 +901,7 @@ export class VoiceDesk implements Desk {
 
   // put finds the words for a new question, if it is to be read out.
   private async put(id: string, visit: number, open: Open) {
-    const request = isCommand(open) ? undefined : this.requestAskedOf();
+    const request = isSending(open) ? this.requestAskedOf() : undefined;
     const wording = {};
     this.wording = wording;
     if (!open.aloud) return;
@@ -1195,9 +1201,9 @@ export class VoiceDesk implements Desk {
     const stray = call.mode === "hands_free" && counts ? this.strayed(call, prompt, levelDb) : undefined;
     // They have gone on from what was shown as they began, and from nothing since.
     // What may be the page itself is no sign of that, even if it is let through.
-    const echoes = said.page?.some(aloud => isEcho(words, aloud));
-    if (words && !own && !stray && !echoes) this.show(this.notices.filter(one => !shown.includes(one)));
-    this.happens({ type: "WRITTEN", said, words: prompt, own, stray, level: levelDb });
+    const echo = said.page?.some(aloud => isEcho(words, aloud));
+    if (words && !own && !stray && !echo) this.show(this.notices.filter(one => !shown.includes(one)));
+    this.happens({ type: "WRITTEN", said, words: prompt, own, stray, echo, level: levelDb });
   }
 
   private written(call: Call, utterance: number) {
@@ -1226,8 +1232,7 @@ export class VoiceDesk implements Desk {
     else this.notice({ text: haveMoved(words.text), too: true });
   }
 
-  private cancelSpoken({ chat, turn, recent }: Pick<Said, "chat" | "turn" | "recent">, doubtful: boolean) {
-    const why = doubtful ? "misheard" : recent ? "just_began" : undefined;
+  private cancelSpoken({ said: { chat, turn }, why }: Extract<Effect, { do: "cancel_spoken" }>) {
     this.happens({ type: "CANCEL_SAID", turn: turn ? { chat, turn } : undefined, why, waiting: this.waitingIn(chat) });
   }
 

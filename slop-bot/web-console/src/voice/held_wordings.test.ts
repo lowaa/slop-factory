@@ -168,12 +168,12 @@ describe.each([
     before = sent();
   });
 
-  it("only silences the page at “cancel”", async () => {
+  it("clears nothing at “cancel”", async () => {
     await says("Cancel.");
-    expect([held(), sent(), b.state.speaking]).toEqual([["One.", "Two."], before, false]);
+    expect([held(), sent()]).toEqual([["One.", "Two."], before]);
   });
 
-  it.each(ending.slice(1))("is for the agent: %s", async words => {
+  it.each(ending.slice(2))("is for the agent: %s", async words => {
     await says(words);
     expect([held(), sent()]).toEqual([["One.", "Two."], [...before, words]]);
   });
@@ -221,7 +221,7 @@ describe("once the agent has asked something", () => {
 });
 
 describe("“cancel” that may be for something else", () => {
-  it.each(ending)("is asked about just after the agent began work by other means: %s", async words => {
+  it.each(ending.slice(2))("is asked about just after the agent began work by other means: %s", async words => {
     await holds("One.", "Two.");
     b.chat.update({ working: true, turn: "10" });
     await says(words);

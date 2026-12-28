@@ -1,7 +1,7 @@
 import { answerToCommand, isOfList } from "../command_question";
 import { openQuestion } from "../desk";
 import type { Question } from "../outbox";
-import { answerToWords, askAgain, hint, identityOf, isChoosing, isLikeAnOrder, type Open } from "../questions";
+import { answerToCancel, answerToWords, askAgain, hint, identityOf, isChoosing, isLikeAnOrder, type Open } from "../questions";
 import type { Words } from "../spoken_request";
 import { inParts } from "../wording";
 import { isJoined, isSameChat } from "./chat_region";
@@ -13,7 +13,8 @@ import { ignored } from "./statechart";
 // only once it has been heard to its end. What began while it was being read may
 // be the question's own words, heard through the microphone, and a "yes" among
 // them would answer it. on_screen: it can't be answered aloud, or not yet. none:
-// there is none, or it waits for whether to cancel the agent's turn.
+// there is none. Whether to cancel the agent's turn comes before any other, which
+// waits, and is asked from its start after that.
 
 type State = "none" | "on_screen" | "wording" | "being_read" | "dying_away" | "open";
 type Kind = "SELECT" | "ASKING" | "WORDED" | "NOT_SAID" | "HEARD_OUT" | "FADED" | "TALKED_OVER" | "ANSWER";
@@ -27,9 +28,11 @@ type Asked = Pick<Context, "command" | "question" | "doubtfulCancel">;
 const openIn = ({ command, question, doubtfulCancel }: Asked): Open | undefined => openQuestion({ command, question, doubtfulCancel });
 export const openId = (context: Asked) => identityOf(openIn(context));
 
-// askedId is the same while it waits for whether to cancel, too. The user may
-// have heard it, and begun to answer, before that was asked.
+// askedId is that of the one that waits for whether to cancel, if any does. The user
+// may have heard it, and begun to answer, before that was asked.
 export const askedId = ({ command, question }: Asked) => openId({ command, question });
+export const isAsked = (context: Asked, id: string) => openId(context) === id || askedId(context) === id;
+const isWaiting = (context: Asked, id: string) => openId(context) !== id && askedId(context) === id;
 
 // readOut has a question said. again: it was cut short by what was no order,
 // perhaps its own echo, so that this time nothing is to cut it short.
@@ -101,7 +104,9 @@ const talkedOver: Moves<"TALKED_OVER"> = [
 
 export const settled: Did = { do: [{ do: "notice", text: "That was already settled, so what you said did nothing." }] };
 
-const toWords = ({ command, question }: Context, { text, unclear }: Of<"ANSWER">) => !command && question ? answerToWords(question, text, unclear) : undefined;
+const toCancel = (context: Context, { id, text, unclear }: Of<"ANSWER">) => !!context.doubtfulCancel && openId(context) === id && !!answerToCancel(text, unclear);
+const toCommand = (context: Context, { id, text, unclear }: Of<"ANSWER">) => !!context.command && askedId(context) === id && !!answerToCommand(context.command, text, unclear);
+const toWords = ({ command, question }: Context, { id, text, unclear }: Of<"ANSWER">) => !command && question && identityOf(question) === id ? answerToWords(question, text, unclear) : undefined;
 const says = (is: "yes" | "no" | "number"): When<"ANSWER"> => ({ name: is, holds: (context, event) => toWords(context, event)?.is === is });
 const answered = (act: (question: Question, event: Of<"ANSWER">) => Effect[]) => ({ question }: Context, event: Of<"ANSWER">): Did => ({ do: [...act(question!, event), { do: "answered" }] });
 
@@ -109,8 +114,9 @@ const notUnderstood = ({ text }: Of<"ANSWER">, then: string): Effect =>
   ({ do: "notice", text: (text ? `That sounded like “${text}”. ` : "No words were heard. ") + then });
 
 const understood: Moves<"ANSWER"> = [
-  { when: { name: "settled already", holds: (context, { id }) => askedId(context) !== id }, act: () => settled },
-  { when: { name: "an answer to a command", holds: ({ command }, { text, unclear }) => !!command && !!answerToCommand(command, text, unclear) } },
+  { when: { name: "settled already", holds: (context, { id }) => !isAsked(context, id) }, act: () => settled },
+  { when: { name: "an answer to whether to cancel", holds: toCancel } },
+  { when: { name: "an answer to a command", holds: toCommand } },
   { when: says("no"), act: answered(({ key }) => [{ do: "discard_words", key }, { do: "notice", text: "Discarded. Nothing was sent." }]) },
   { when: says("yes"), act: answered(({ key, text }) => [{ do: "answer_words", key, text }]) },
   {
@@ -124,6 +130,7 @@ const understood: Moves<"ANSWER"> = [
 
 const answer = (...before: Effect[]): Moves<"ANSWER"> => [
   ...understood,
+  { when: { name: "to what waits, and not understood", holds: (context, { id }) => isWaiting(context, id) }, act: (_, event) => ({ do: [notUnderstood(event, "You’ll be asked again.")] }) },
   {
     // There is more than one way to say which chat, so whoever isn't looking has
     // to hear each time that theirs wasn't understood. Over the list any name will
@@ -148,8 +155,7 @@ export const question: DeskRegion<State, Kind> = {
     none: {
       // Its chat is open again, but not its name said yet.
       SELECT: ignored, ASKING: asking({ to: "on_screen" }), WORDED: ignored, ...silent, TALKED_OVER: ignored,
-      // It waits for whether to cancel, and is asked from its start after that.
-      ANSWER: [...understood, { act: (_, event) => ({ do: [notUnderstood(event, "You’ll be asked again.")] }) }],
+      ANSWER: [{ act: () => settled }],
     },
     // Nothing of it is being read, or will be until it is put again.
     on_screen: { SELECT: ignored, ASKING: asking(), WORDED: worded(), ...silent, TALKED_OVER: ignored, ANSWER: answer() },

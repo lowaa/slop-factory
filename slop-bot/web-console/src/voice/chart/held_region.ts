@@ -5,7 +5,7 @@ import { heldOrder } from "../held_orders";
 import { parseCommand } from "../phrases";
 import type { Context, DeskCondition, DeskMoves, DeskRegion, DeskSnapshot, Did, Effect, Event, Of } from "./desk_chart";
 import { isHandsFree } from "./listening";
-import { askedId } from "./question_region";
+import { isAsked } from "./question_region";
 import { sourcesOf } from "./speech_region";
 import { ignored } from "./statechart";
 
@@ -225,7 +225,7 @@ export interface Around {
 // isCalm is whether there is something to tell, and nothing else going on. It is
 // looked at whenever something changes, and CALM or STIR says what came of it.
 export function isCalm({ at, context }: DeskSnapshot, { busy, quiet }: Around) {
-  const isAsking = !!openQuestion(context) || !!context.doubtfulCancel || at.command === "seeking";
+  const isAsking = !!openQuestion(context) || at.command === "seeking";
   return context.news.length > 0 && at.held !== "told" && isHandsFree(at) && at.microphone !== "hearing" && at.link === "connected" &&
     !context.away && !busy && !quiet && !isAsking && !sourcesOf(context.playing).length;
 }
@@ -235,6 +235,6 @@ export function isCalm({ at, context }: DeskSnapshot, { busy, quiet }: Around) {
 export function dismissalIn(context: Context, { id, text }: { id: string; text: string }): Effect | undefined {
   const key = newestHeld(context);
   const order = heldOrder(text);
-  if (key === undefined || !order?.plain || order.do !== "dismiss" || isAboutHeld(context.command) || askedId(context) !== id) return undefined;
+  if (key === undefined || !order?.plain || order.do !== "dismiss" || isAboutHeld(context.command) || !isAsked(context, id)) return undefined;
   return { do: "dismiss_held", key, all: order.all === true };
 }
