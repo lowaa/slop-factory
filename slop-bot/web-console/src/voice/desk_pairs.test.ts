@@ -46,6 +46,7 @@ async function readsReply(b: VoiceBench) {
 const states: Record<string, Step> = {
   "button": () => {},
   "button, at work": worksOnMine,
+  "button, long at work": async b => { await worksOnMine(b); await pass(b, 3000); },
   "button, holding": b => b.hold(),
   "button, writing down": async b => { await b.hold(); b.desk.release(); },
   "button, reply read": readsReply,

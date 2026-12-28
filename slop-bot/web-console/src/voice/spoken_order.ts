@@ -13,6 +13,8 @@ const shortly = /^cancel( (that|cancel))*$/;
 
 const agreed = /^(yes|yeah|yep|yup|ok|okay|sure|right) (cancel|stop)( it| that| this| (the |this |that |my )?(current )?turn)?$/;
 
+const refused = /^(no )?(don't|do not) (cancel|stop)( it| that| this| (the |this |that |my )?(current )?turn)?$/;
+
 const plain = (text: string) => text.toLowerCase().replace(/\p{P}/gu, " ").trim().split(/\s+/).filter(word => word !== "please").join(" ");
 
 export function spokenOrder(text: string): SpokenOrder | undefined {
@@ -33,6 +35,9 @@ export function agreesToCancel(text: string) {
   const words = plain(text);
   return cancel.test(words) || agreed.test(words);
 }
+
+// refusesToCancel is a "no" to the same that names what not to do.
+export const refusesToCancel = (text: string) => refused.test(text.toLowerCase().replace(/’/g, "'").replace(/[^\p{L}' ]/gu, " ").trim().replace(/\s+/g, " "));
 
 // What "stop" and "stop talking" are misheard as. whole: nobody says this to an
 // agent. start: they might, or go on after it, so it counts only as all of a request.

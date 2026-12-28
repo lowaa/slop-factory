@@ -686,6 +686,7 @@ describe("hands-free", () => {
       await b.enter();
       b.chat.update(working);
       b.chat.cancels = () => Promise.reject(new VoiceChatError("unknown", "unreachable"));
+      now += 5000;
       await b.say("Stop the turn.");
       await b.settle();
       expect(b.chat.cancelled).toEqual([{ chat: "7", turn: "10" }]);

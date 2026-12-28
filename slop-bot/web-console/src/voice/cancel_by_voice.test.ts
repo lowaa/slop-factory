@@ -191,6 +191,15 @@ describe.each(short)("%s with the agent at work", words => {
     expect(b.state.doubtfulCancel).toBeUndefined();
   });
 
+  it("asks by the button, too, when the turn had only just begun", async () => {
+    b.desk.endHandsFree();
+    await b.connect();
+    b.chat.update(works, [said("10", "Fix it.", "elsewhere")]);
+    await b.say(words);
+    asks();
+    expect(b.state.doubtfulCancel?.why).toBe("just_began");
+  });
+
   it("does the same by the button", async () => {
     b.desk.endHandsFree();
     await b.connect();
@@ -240,8 +249,9 @@ describe("asked whether to cancel the turn", () => {
     expect(sent()).toEqual([]);
   });
 
-  it.each(["No.", "Never mind.", "Stop.", "Don't cancel it."])("never cancels it at %s", async words => {
+  it.each(["No.", "Never mind.", "Stop.", "Don't.", "Don't cancel it.", "No, don’t cancel.", "Do not cancel the turn.", "Don't stop it."])("lets it go on at %s", async words => {
     await b.utters(words);
+    expect(b.state).toMatchObject({ doubtfulCancel: undefined, notice: "Nothing was cancelled." });
     expect(b.chat.cancelled).toEqual([]);
     expect(sent()).toEqual([]);
   });

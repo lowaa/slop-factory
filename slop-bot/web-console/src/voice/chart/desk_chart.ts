@@ -93,7 +93,7 @@ export type Event =
   // Hands-free, Slop Voice hears someone. request: what it is part of, unless it
   // is for a question. uninterrupted: as in Beside. owed: the agent has yet to get or
   // answer what the user said, or waits for them to answer it.
-  | { type: "SPEECH_BEGAN"; utterance: number; facing: Facing & Pick<Said, "recent">; request: SpokenRequest; repeats: boolean; page: Aloud[]; uninterrupted: boolean; owed: boolean }
+  | { type: "SPEECH_BEGAN"; utterance: number; facing: Facing; request: SpokenRequest; repeats: boolean; page: Aloud[]; uninterrupted: boolean; owed: boolean }
   | { type: "SPEECH_ENDED"; utterance: number }
   // The microphone was turned off, or failed, in the middle of it.
   | { type: "CUT_SHORT" }

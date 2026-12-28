@@ -19,12 +19,12 @@ type Moves<T extends Event["type"]> = DeskMoves<State, T>;
 export interface Facing {
   chat: ChatName;
   turn?: string;
+  // The turn had only just changed, so another may have been meant.
+  recent?: boolean;
 }
 
 // Said is what goes along with an utterance until it is written down.
 export interface Said extends Facing {
-  // The turn had only just changed, so another may have been meant.
-  recent?: boolean;
   // The question it answers, if one was open when it was begun. It is never
   // sent to the agent.
   answers?: string;

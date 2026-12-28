@@ -349,7 +349,7 @@ export class VoiceDesk implements Desk {
 
   private facing(): Facing {
     const { chat } = this.state.snapshot();
-    return { chat: { id: chat!.id, title: chat!.title }, turn: chat!.working ? chat!.turn : undefined };
+    return { chat: { id: chat!.id, title: chat!.title }, turn: chat!.working ? chat!.turn : undefined, recent: performance.now() - this.turnChanged < NOTICED_WITHIN_MS };
   }
 
   startHandsFree() {
@@ -450,7 +450,7 @@ export class VoiceDesk implements Desk {
   private startHearing(utterance: number) {
     this.call!.shown.set(utterance, this.notices);
     const { messages } = this.state.snapshot();
-    const facing = { ...this.facing(), recent: performance.now() - this.turnChanged < NOTICED_WITHIN_MS };
+    const facing = this.facing();
     this.happens({
       type: "SPEECH_BEGAN", utterance, facing, page: this.aloud(), request: this.request ?? new SpokenRequest(facing.chat),
       repeats: this.repeats.possible(messages, this.outbox.sending), owed: this.isOwed(messages), ...this.beside(),

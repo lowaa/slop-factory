@@ -2,7 +2,7 @@ import { isOfList, type Ask, type CommandQuestion } from "./command_question";
 import type { CancelQuestion } from "./desk";
 import { corrected, type Question } from "./outbox";
 import { isNumber, parseAnswer } from "./phrases";
-import { agreesToCancel, mayCancel } from "./spoken_order";
+import { agreesToCancel, mayCancel, refusesToCancel } from "./spoken_order";
 import { ticketReferences } from "./ticket_references";
 import type { ChatState } from "./voice_chat";
 import { clip, describe, targetName, ticketLine, type TicketTitle } from "./wording";
@@ -144,6 +144,7 @@ export function answerToWords(question: Question, said: string, unclear: boolean
 // "no" to any other question, and may well be a yes to this one. As what a yes does
 // can't be taken back, it is neither, and is asked again. "Send it" agrees to nothing here.
 export function answerToCancel(said: string, unclear: boolean): "yes" | "no" | undefined {
+  if (refusesToCancel(said)) return "no";
   const answer = parseAnswer(said)?.is;
   if ((answer === "yes" && !/\bsend\b/i.test(said)) || agreesToCancel(said)) return unclear ? undefined : "yes";
   return answer === "no" && !mayCancel(said) && !/^\W*cancel it\b/i.test(said) ? "no" : undefined;

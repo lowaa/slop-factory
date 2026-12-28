@@ -18,9 +18,10 @@
 ## says “Cancel”
 ## says “Cancel the turn”
 
-- cancels turn 10 of 7
 - ends what is heard
-- notice: The turn was cancelled.
+- says: “Cancel the turn?”
+- to cancel: just_began
+- speaking: yes
 
 ## says “Never mind”
 
