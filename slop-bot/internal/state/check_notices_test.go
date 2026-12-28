@@ -26,9 +26,9 @@ func TestCheckNoticesClaimOncePerRun(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, claimed, "another check is new")
 	_, err = c.Claim(ctx, "https://forge/o/app/pull/1", "", "ci-ok", "1")
-	require.Error(t, err)
+	require.ErrorContains(t, err, "needs a commit and a check")
 	_, err = c.Claim(ctx, "https://forge/o/app/pull/1", "h1", "", "1")
-	require.Error(t, err)
+	require.ErrorContains(t, err, "needs a commit and a check")
 
 	claimed, err = c.Claim(ctx, "https://forge/o/app/pull/1", "h1", "ci-ok", "2")
 	require.NoError(t, err)
