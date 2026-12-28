@@ -45,6 +45,19 @@ func TestWorkflowJournalCRUD(t *testing.T) {
 	got.WaitReason = "waiting for the user's decision"
 	got.Applied = 1
 	require.NoError(t, f.WorkflowJournal.Save(ctx, got))
+	got, err = f.WorkflowJournal.Get(ctx, "req-1")
+	require.NoError(t, err)
+	assert.JSONEq(t, "{}", string(got.Meta))
+	got.Meta = json.RawMessage(`{"open":["2"]}`)
+	require.NoError(t, f.WorkflowJournal.Save(ctx, got))
+	got, err = f.WorkflowJournal.Get(ctx, "req-1")
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"open":["2"]}`, string(got.Meta))
+	got.Meta = nil
+	require.NoError(t, f.WorkflowJournal.Save(ctx, got))
+	got, err = f.WorkflowJournal.Get(ctx, "req-1")
+	require.NoError(t, err)
+	assert.JSONEq(t, "{}", string(got.Meta))
 	require.ErrorIs(t, f.WorkflowJournal.Save(ctx, &state.WorkflowJournalEntry{RequestID: "missing"}), state.ErrNotFound)
 	list, err := f.WorkflowJournal.List(ctx)
 	require.NoError(t, err)

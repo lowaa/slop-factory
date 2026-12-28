@@ -37,6 +37,32 @@ Describe 'mutation_lib.sh'
       The variable MUTATION_PACKAGES should eq './a,./b/...'
     End
 
+    It 'takes --measure with its share'
+      When call mutation_parse_args proj --measure=2/5 --packages=./a
+      The status should be success
+      The variable MUTATION_MODE should eq measure
+      The variable MUTATION_SHARE should eq 2/5
+    End
+
+    It 'takes --from, made absolute'
+      When call mutation_parse_args proj --prune --from=got
+      The status should be success
+      The variable MUTATION_MODE should eq prune
+      The variable MUTATION_FROM should eq "${PWD}/got"
+    End
+
+    Describe 'a mode that compares nothing'
+    Parameters
+      --plan
+      --measure=1/2
+    End
+    It "refuses $1 with --from"
+      When call mutation_parse_args proj "$1" --from=got
+      The status should eq 2
+      The stderr should include '--from has nothing to give'
+    End
+    End
+
     It 'refuses two modes'
       When call mutation_parse_args proj --prune --rebaseline
       The status should eq 2
@@ -157,6 +183,41 @@ ${STUB_PROJECT}/internal/y"
       When call mutation_expand ./typo
       The status should eq 2
       The stderr should include "'./typo' matches no package"
+    End
+  End
+
+  Describe 'mutation_shares'
+    BeforeEach stub_setup
+    AfterEach stub_cleanup
+
+    shares_file() { printf '%s\n' "$@" > "${STUB_PROJECT}/mutation_baseline/shares.txt"; }
+
+    It 'is 1 without a list'
+      When call mutation_shares "${STUB_PROJECT}" ./internal/x
+      The output should eq 1
+    End
+
+    It 'is the package'"'"'s own count, 1 when it is not listed'
+      shares_file '# slow ones' './internal/x/sub 9' './internal/x 3 # by file'
+      both() { mutation_shares "${STUB_PROJECT}" ./internal/x; mutation_shares "${STUB_PROJECT}" ./internal/y; }
+      When call both
+      The output should eq '3
+1'
+    End
+
+    Describe 'refuses'
+    Parameters
+      './internal/x'
+      './internal/x 0'
+      './internal/x many'
+      './internal/x 3 4'
+    End
+    It "$1"
+      shares_file "$1"
+      When call mutation_shares "${STUB_PROJECT}" ./internal/x
+      The status should eq 2
+      The stderr should include 'not a count of shares'
+    End
     End
   End
 
@@ -552,6 +613,103 @@ GOWORK=off'
       The status should eq 2
       The stderr should include 'building gremlins failed'
       The result of function gremlins_calls should eq ''
+    End
+
+    It 'plans a share per package, and as many as shares.txt says, running nothing'
+      echo './internal/x 2' > "$(project)/mutation_baseline/shares.txt"
+      When run mutation_go "$(project)" --plan --packages=./internal/...
+      The status should be success
+      The output should eq '[{"project":"proj","package":"./internal/x","share":"1/2"},{"project":"proj","package":"./internal/x","share":"2/2"},{"project":"proj","package":"./internal/y","share":"1/1"}]'
+      The result of function gremlins_calls should eq ''
+      The result of function mutation_calls should eq ''
+    End
+
+    It 'fails a plan it cannot make'
+      echo './internal/y none' > "$(project)/mutation_baseline/shares.txt"
+      When run mutation_go "$(project)" --plan --packages=./internal/...
+      The status should eq 2
+      The output should not include '/y'
+      The stderr should include 'not a count of shares'
+    End
+
+    It 'measures one share, leaving out the files of the others, and compares nothing'
+      MUTATION_REPORT_DIR="${SCRATCH}/reports"
+      STUB_MUTATION_EXCLUDES='^(b\.go)$'
+      STUB_GO_DIRS="$(project)/internal/x"
+      When run mutation_go "$(project)" --measure=2/3 --packages=./internal/x
+      The status should be success
+      The stderr should include '== gremlins ./internal/x (share 2/3)'
+      The result of function gremlins_calls should include ' --exclude-files / --exclude-files ^(b\.go)$ '
+      The result of function mutation_calls should eq 'mutation excludes ./internal/x 2/3'
+      The path "${SCRATCH}/reports/proj/measured/internal__x.2-of-3.json" should be file
+      The path "${SCRATCH}/reports/proj/logs/__internal_x.2-of-3.log" should be file
+    End
+
+    It 'leaves no result of a share it could not measure'
+      MUTATION_REPORT_DIR="${SCRATCH}/reports"
+      STUB_GREMLINS_EXIT=1
+      STUB_GO_DIRS="$(project)/internal/x"
+      When run mutation_go "$(project)" --measure=2/3 --packages=./internal/x
+      The status should eq 2
+      The stderr should include 'not measured: ./internal/x (share 2/3)'
+      The path "${SCRATCH}/reports/proj/measured" should not be exist
+    End
+
+    It 'refuses a share the CLI does'
+      MUTATION_REPORT_DIR="${SCRATCH}/reports"
+      STUB_MUTATION_EXIT=2
+      STUB_GO_DIRS="$(project)/internal/x"
+      When run mutation_go "$(project)" --measure=4/3 --packages=./internal/x
+      The status should eq 2
+      The result of function gremlins_calls should eq ''
+    End
+
+    It 'measures a share of one package only'
+      MUTATION_REPORT_DIR="${SCRATCH}/reports"
+      When run mutation_go "$(project)" --measure=1/2 --packages=./internal/...
+      The status should eq 2
+      The stderr should include '--measure takes one package, got 2'
+    End
+
+    It 'measures nothing with nowhere to leave the result'
+      STUB_GO_DIRS="$(project)/internal/x"
+      When run mutation_go "$(project)" --measure=1/2 --packages=./internal/x
+      The status should eq 2
+      The stderr should include 'needs MUTATION_REPORT_DIR'
+    End
+
+    Describe 'from shares already measured'
+      measured() {
+        mkdir -p "${SCRATCH}/got/measured"
+        for f in "$@"; do echo '{}' > "${SCRATCH}/got/measured/$f.json"; done
+        echo './internal/x 2' > "$(project)/mutation_baseline/shares.txt"
+      }
+
+      It 'summarises every share of each package, without gremlins'
+        measured internal__x.1-of-2 internal__x.2-of-2 internal__y.1-of-1
+        When run mutation_go "$(project)" --prune --from="${SCRATCH}/got" --packages=./internal/...
+        The status should be success
+        The result of function gremlins_calls should eq ''
+        The result of function go_build_calls should eq ''
+        The result of function mutation_calls should include "--mode prune"
+        The result of function mutation_calls should include "--result ./internal/x=${SCRATCH}/got/measured/internal__x.1-of-2.json --result ./internal/x=${SCRATCH}/got/measured/internal__x.2-of-2.json --result ./internal/y=${SCRATCH}/got/measured/internal__y.1-of-1.json"
+      End
+
+      It 'scores no package with a share missing, scores the rest, and fails'
+        measured internal__x.1-of-2 internal__y.1-of-1
+        When run mutation_go "$(project)" --from="${SCRATCH}/got" --packages=./internal/...
+        The status should eq 2
+        The stderr should include 'not measured: ./internal/x (share 2/2)'
+        The result of function mutation_calls should not include './internal/x='
+        The result of function mutation_calls should include '--result ./internal/y='
+      End
+
+      It 'counts no shares of another split'
+        measured internal__x.1-of-3 internal__x.2-of-3 internal__x.3-of-3 internal__y.1-of-1
+        When run mutation_go "$(project)" --from="${SCRATCH}/got" --packages=./internal/...
+        The status should eq 2
+        The stderr should include 'not measured: ./internal/x (share 1/2) ./internal/x (share 2/2)'
+      End
     End
 
     It 'removes its scratch directory'

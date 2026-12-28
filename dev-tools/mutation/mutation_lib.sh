@@ -24,13 +24,20 @@ MUTATION_ROOT="$(cd "${MUTATION_LIB_DIR}/../.." && pwd)"
 
 mutation_usage() {
   cat >&2 << 'EOF'
-usage: mutation.sh <project-dir> [--prune | --rebaseline | --report] [--packages=PATTERN[,PATTERN]]
+usage: mutation.sh <project-dir> [--prune | --rebaseline | --report] [--packages=PATTERN[,PATTERN]] [--from=DIR]
+       mutation.sh <project-dir> --plan [--packages=PATTERN[,PATTERN]]
+       mutation.sh <project-dir> --measure=I/N --packages=PACKAGE
   (default)       check: fail when a package's score falls beyond the tolerance
   --prune         tighten the baseline where a score improved; never loosens
   --rebaseline    record the current scores (deliberate); keeps packages not run
   --report        write the full reports to $MUTATION_REPORT_DIR; never fails
   --packages=...  package patterns relative to the project (./internal/state,
                   ./internal/agents/...); default: mutation_baseline/packages.txt
+  --plan          print the shares to measure, as a JSON array
+  --measure=I/N   measure share I of N of one package into $MUTATION_REPORT_DIR,
+                  comparing nothing
+  --from=DIR      take the results from the shares measured into DIR, running
+                  no mutant; a missing share is an error
 EOF
 }
 
@@ -43,18 +50,24 @@ mutation_abs() {
 }
 
 # mutation_parse_args ARGS...: sets MUTATION_PROJECT, MUTATION_MODE (check,
-# prune, rebaseline or report) and MUTATION_PACKAGES (the --packages value,
-# empty for the project's list). Returns 2 on a usage error.
+# prune, rebaseline, report, plan or measure), MUTATION_PACKAGES (the
+# --packages value, empty for the project's list), MUTATION_SHARE (--measure's
+# I/N) and MUTATION_FROM (--from's directory). Returns 2 on a usage error.
 mutation_parse_args() {
-  MUTATION_PROJECT="" MUTATION_MODE=check MUTATION_PACKAGES=""
+  MUTATION_PROJECT="" MUTATION_MODE=check MUTATION_PACKAGES="" MUTATION_SHARE="" MUTATION_FROM=""
   local modes=0
   while (($#)); do
     case "$1" in
-      --prune | --rebaseline | --report)
+      --prune | --rebaseline | --report | --plan)
         MUTATION_MODE="${1#--}"
         modes=$((modes + 1))
         ;;
+      --measure=?*)
+        MUTATION_MODE=measure MUTATION_SHARE="${1#--measure=}"
+        modes=$((modes + 1))
+        ;;
       --packages=?*) MUTATION_PACKAGES="${1#--packages=}" ;;
+      --from=?*) MUTATION_FROM="$(mutation_abs "${1#--from=}")" ;;
       -h | --help)
         mutation_usage
         return 2
@@ -80,7 +93,11 @@ mutation_parse_args() {
     return 2
   }
   ((modes <= 1)) || {
-    echo "mutation.sh: --prune, --rebaseline and --report are exclusive" >&2
+    echo "mutation.sh: --prune, --rebaseline, --report, --plan and --measure are exclusive" >&2
+    return 2
+  }
+  [[ -z "${MUTATION_FROM}" || ! "${MUTATION_MODE}" =~ ^(plan|measure)$ ]] || {
+    echo "mutation.sh: --from has nothing to give --${MUTATION_MODE}" >&2
     return 2
   }
 }
@@ -145,6 +162,71 @@ mutation_expand() {
     done <<< "${listed}"
   done
   printf '%s' "${all}" | sort -u
+}
+
+# mutation_shares PROJECT_ABS PKG: how many shares PKG is measured in, from the
+# project's mutation_baseline/shares.txt ("<package> <count>" lines); 1 when
+# it isn't listed.
+mutation_shares() {
+  local file="$1/mutation_baseline/shares.txt" pkg n extra
+  if [[ -f "${file}" ]]; then
+    while read -r pkg n extra; do
+      [[ "${pkg}" == "$2" ]] || continue
+      [[ "${n}" =~ ^[1-9][0-9]?$ && -z "${extra}" ]] || {
+        echo "mutation.sh: ${file}: not a count of shares: ${pkg} ${n} ${extra}" >&2
+        return 2
+      }
+      echo "${n}"
+      return
+    done < <(sed -e 's/#.*//' "${file}")
+  fi
+  echo 1
+}
+
+# mutation_plan PROJECT_ABS PKG...: the shares to measure, a JSON array of
+# {project, package, share} on one line: CI's job matrix.
+mutation_plan() {
+  local project="$1" pkg n i sep=""
+  shift
+  printf '['
+  for pkg in "$@"; do
+    n="$(mutation_shares "${project}" "${pkg}")" || return
+    for ((i = 1; i <= n; i++)); do
+      printf '%s{"project":"%s","package":"%s","share":"%s/%s"}' "${sep}" "$(mutation_rel "${project}")" "${pkg}" "${i}" "${n}"
+      sep=,
+    done
+  done
+  printf ']\n'
+}
+
+# mutation_share_name PKG I/N: the base name of that share's files.
+mutation_share_name() {
+  local pkg="${1#./}"
+  [[ "${pkg}" != . ]] || pkg=root
+  echo "${pkg//\//__}.${2/\//-of-}"
+}
+
+# mutation_collect DIR PROJECT_ABS PKG...: sets results to the --result
+# arguments for each PKG whose every share is in DIR, and failed to the shares
+# that aren't. A package missing one has no score: the rest of it would pass
+# for the whole.
+mutation_collect() {
+  local dir="$1/measured" project="$2" pkg n i file found missing
+  shift 2
+  for pkg in "$@"; do
+    n="$(mutation_shares "${project}" "${pkg}")" || return
+    found=() missing=0
+    for ((i = 1; i <= n; i++)); do
+      file="${dir}/$(mutation_share_name "${pkg}" "${i}/${n}").json"
+      if [[ -s "${file}" ]]; then
+        found+=(--result "${pkg}=${file}")
+      else
+        failed+=("${pkg} (share ${i}/${n})")
+        missing=1
+      fi
+    done
+    ((missing)) || results+=("${found[@]}")
+  done
 }
 
 # mutation_workers: how many mutants to test at once. Each worker builds and
@@ -221,8 +303,8 @@ mutation_test_time() {
   echo "${took}"
 }
 
-# mutation_run_package GREMLINS PKG OUT TMP: one gremlins run, on PKG
-# alone: its tests are the ones that must catch its mutants, so only what
+# mutation_run_package GREMLINS PKG OUT TMP EXCLUDES: one gremlins run, on PKG
+# alone, less the files EXCLUDES matches (none when empty): its tests are the ones that must catch its mutants, so only what
 # they reach counts as covered. Run in the project. Returns 124 when the cap cut
 # it off.
 #
@@ -257,6 +339,10 @@ mutation_test_time() {
 # mutants would be run here for nothing: the summary leaves them to their own
 # package's run.
 #
+# --map-workers: finding each test's lines takes minutes for a package with
+# hundreds of tests, and every share of it does so again. Gremlins runs alone
+# any test that fails beside others.
+#
 # GOWORK=off: the module is measured as it builds alone, from its own
 # go.mod, whether or not the checkout has a go.work. -count=1: a cached
 # coverage run replays without a time to scale from. TMPDIR: what a killed
@@ -264,6 +350,8 @@ mutation_test_time() {
 # with this script's scratch directory.
 mutation_run_package() {
   local gremlins="$1" pkg="$2" out="$3" tmp="$4" log="${3%.json}.log" profile="${3%.json}.cover"
+  local exclude=(--exclude-files /)
+  [[ -z "$5" ]] || exclude+=(--exclude-files "$5")
   local limit="${MUTATION_PACKAGE_TIMEOUT:-7200}" cap start us left test_time rc=0
   mkdir -p "${tmp}/t"
   local run=(env GOWORK=off "GOFLAGS=${GOFLAGS:+${GOFLAGS} }-count=1" "TMPDIR=${tmp}/t" "GREMLINS_CACHE_DIR=${tmp}/cache")
@@ -285,7 +373,7 @@ mutation_run_package() {
     --workers "$(mutation_workers)" \
     --timeout-coefficient "${MUTATION_TIMEOUT_COEFFICIENT:-10}" --timeout-min 60s --confirm-kills=0 \
     --test-memory-limit "${MUTATION_TEST_MEMORY:-2G}" \
-    "${MUTATION_MUTATORS[@]}" --test-selection --exclude-files / \
+    "${MUTATION_MUTATORS[@]}" --test-selection --map-workers "$(mutation_workers)" "${exclude[@]}" \
     --coverage-profile "${profile}" --coverage-elapsed "${test_time}" \
     -o "${out}" "${pkg}"
 }
@@ -312,12 +400,26 @@ mutation_go() {
   mapfile -t patterns <<< "${patterns}"
   pkgs="$(mutation_expand "${patterns[@]}")" || exit
   mapfile -t pkgs <<< "${pkgs}"
+  if [[ "${MUTATION_MODE}" == plan ]]; then
+    mutation_plan "${project}" "${pkgs[@]}" || exit
+    exit 0
+  fi
+  if [[ "${MUTATION_MODE}" == measure ]]; then
+    ((${#pkgs[@]} == 1)) || {
+      echo "mutation.sh: --measure takes one package, got ${#pkgs[@]}" >&2
+      exit 2
+    }
+    [[ -n "${MUTATION_REPORT_DIR:-}" ]] || {
+      echo "mutation.sh: --measure needs MUTATION_REPORT_DIR, where its result goes" >&2
+      exit 2
+    }
+  fi
 
   tmp="$(mktemp -d)" || exit 2
   trap 'mutation_session_kill; rm -rf "${tmp}"' EXIT
   mutation_session_signals exit
   gremlins="${MUTATION_GREMLINS_BIN:-}"
-  [[ -n "${gremlins}" ]] || gremlins="$(mutation_build gremlins "${tmp}" github.com/go-gremlins/gremlins/cmd/gremlins)" || exit 2
+  [[ -n "${gremlins}" || -n "${MUTATION_FROM}" ]] || gremlins="$(mutation_build gremlins "${tmp}" github.com/go-gremlins/gremlins/cmd/gremlins)" || exit 2
   bin="${MUTATION_BIN:-}"
   [[ -n "${bin}" ]] || bin="$(mutation_build mutation "${tmp}" ./cmd/mutation)" || exit 2
 
@@ -328,23 +430,54 @@ mutation_go() {
     report_dir="${report_base}/$(mutation_slug "${project}")"
   fi
 
+  results=() failed=()
+  if [[ "${MUTATION_MODE}" == measure ]]; then
+    mutation_measure "${pkgs[0]}"
+    exit
+  elif [[ -n "${MUTATION_FROM}" ]]; then
+    mutation_collect "${MUTATION_FROM}" "${project}" "${pkgs[@]}" || exit
+  else
+    mutation_run_all "${pkgs[@]}"
+  fi
+  mutation_summarize
+}
+
+# mutation_measure PKG: runs the share MUTATION_SHARE of PKG, and leaves its
+# result in the report directory for --from. With mutation_run_all and
+# mutation_summarize, a step of mutation_go, whose variables they share.
+mutation_measure() {
+  local name excludes
+  excludes="$("${bin}" excludes "$1" "${MUTATION_SHARE}")" || return 2
+  name="$(mutation_share_name "$1" "${MUTATION_SHARE}")"
+  echo "== gremlins $1 (share ${MUTATION_SHARE})" >&2
+  mutation_package "${gremlins}" "$1" "${tmp}/${name}.json" "${tmp}" "${report_dir}" "${excludes}" || {
+    echo "mutation.sh: not measured: $1 (share ${MUTATION_SHARE})" >&2
+    return 2
+  }
+  mkdir -p "${report_dir}/measured" && cp "${tmp}/${name}.json" "${report_dir}/measured/" || return 2
+}
+
+# mutation_run_all PKG...: runs each package whole, into results and failed.
+mutation_run_all() {
+  local pkg n=0 out
   # A package that can't be measured doesn't stop the others: one slow
   # package once hid every other package's score for weeks. The run still
   # fails (2) at the end.
-  results=() failed=()
-  n=0
-  for pkg in "${pkgs[@]}"; do
+  for pkg in "$@"; do
     n=$((n + 1))
     out="${tmp}/pkg${n}.json"
     echo "== gremlins ${pkg}" >&2
-    if ! mutation_package "${gremlins}" "${pkg}" "${out}" "${tmp}" "${report_dir}"; then
+    if ! mutation_package "${gremlins}" "${pkg}" "${out}" "${tmp}" "${report_dir}" ""; then
       failed+=("${pkg}")
       continue
     fi
     results+=(--result "${pkg}=${out}")
   done
+}
 
-  rc=0
+# mutation_summarize: compares the results with the baseline, and exits.
+mutation_summarize() {
+  local rc=0 args
   if ((${#results[@]})); then
     args=(summarize --project "${project}" --mode "${MUTATION_MODE}"
       --prune-cmd "$(mutation_prune_cmd "${project}")")
@@ -358,15 +491,15 @@ mutation_go() {
   exit "${rc}"
 }
 
-# mutation_package GREMLINS PKG OUT TMP REPORT_DIR: mutation_run_package,
+# mutation_package GREMLINS PKG OUT TMP REPORT_DIR EXCLUDES: mutation_run_package,
 # with what went wrong said, and the log kept in REPORT_DIR (when set) for
 # the CI artifact. Fails when PKG has no report to score.
 mutation_package() {
   local pkg="$2" out="$3" report_dir="$5" log="${3%.json}.log" rc=0
-  mutation_run_package "$1" "${pkg}" "${out}" "$4" || rc=$?
+  mutation_run_package "$1" "${pkg}" "${out}" "$4" "$6" || rc=$?
   if [[ -n "${report_dir}" ]]; then
     mkdir -p "${report_dir}/logs"
-    cp "${log}" "${report_dir}/logs/$(tr '/.' '__' <<< "${pkg}").log" 2> /dev/null || true
+    cp "${log}" "${report_dir}/logs/$(tr '/.' '__' <<< "${pkg}")${MUTATION_SHARE:+.${MUTATION_SHARE/\//-of-}}.log" 2> /dev/null || true
   fi
   if ((rc != 0)); then
     if ((rc == 124 || rc == 137)); then

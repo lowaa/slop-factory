@@ -1,0 +1,4 @@
+# How many parallel jobs the weekly run splits a package's files between, for a
+# package too slow for one: <package> <count>. Raise it when a share nears an
+# hour. See dev-tools/mutation/README.md.
+./internal/agents 5
