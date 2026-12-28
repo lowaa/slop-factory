@@ -18,15 +18,6 @@ const selected = (desk: Desk) => new URL(desk.page.url()).searchParams.get("chat
 const title = async (desk: Desk, id: string) => (await desk.call("GetChat", { id })).chat.title;
 const called = ({ page }: Desk, name: string) => page.getByRole("link", { name: `${name}. Change conversation` }).waitFor();
 
-// Lets go of turns that never end, as few can run at a time.
-async function stops(desk: Desk, id: string) {
-  await eventually(async () => {
-    const { chat } = await desk.call("GetChat", { id });
-    if (chat.live && chat.turnId) await desk.call("StopTurn", { id, turnId: chat.turnId });
-    return Boolean(chat.live);
-  }, false);
-}
-
 async function makes(desk: Desk) {
   const { page, tab } = desk;
   await page.getByRole("link", { name: /Change conversation$/ }).tap();
@@ -57,7 +48,7 @@ async function afterAGreeting(desk: Desk) {
   await tab.utter();
   await called(desk, "Jupiter");
   assert.equal(await title(desk, ids.jupiter), "Jupiter");
-  await stops(desk, ids.jupiter);
+  await desk.stop(ids.jupiter); // it never ends, and few can run at a time
 }
 
 async function aClash(desk: Desk) {
@@ -65,7 +56,7 @@ async function aClash(desk: Desk) {
   ids.moons = await makes(desk);
   await tab.utter();
   await called(desk, "Jupiter moons");
-  await stops(desk, ids.moons);
+  await desk.stop(ids.moons);
   await tab.utter();
   await tab.announces("Now in Jupiter.");
   assert.equal(selected(desk), ids.jupiter);
