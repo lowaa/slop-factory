@@ -151,6 +151,8 @@ func (f *fake) transcribe() {
 		op, _ := f.in.ReadByte()
 		say(f.dir, fmt.Sprint("then ", op))
 		message{1}.send()
+	case "hangs!":
+		select {}
 	case "silent":
 		done.text("").number(0).number(0).send()
 	case "nowords.":

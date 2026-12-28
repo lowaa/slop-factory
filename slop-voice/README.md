@@ -170,7 +170,7 @@ transcription:
   whisper-full: {adapter: whisper.cpp, model: whisper-large-v3-q5, device: gpu}
 ```
 
-Console then lists "whisper: faster (default)" and "whisper-full: more accurate,
+Console then lists "whisper: fast (default)" and "whisper-full: more accurate,
 slower". The words after the name are the model's `in_short`, which
 [one of your own](#add-a-model) can have too.
 

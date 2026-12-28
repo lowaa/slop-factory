@@ -88,7 +88,7 @@ models:
     kind: transcription
     adapter: whisper.cpp
     description: OpenAI's Whisper large-v3-turbo. For a graphics card.
-    in_short: faster
+    in_short: fast
     licence: MIT
     files:
       - name: model.bin
@@ -110,7 +110,7 @@ models:
     kind: transcription
     adapter: transcribe.cpp
     description: Moondream's Parakeet Ultra 0.6B. For a graphics card.
-    in_short: fastest
+    in_short: fastest, may miss a lone "stop"
     # CC BY asks for the makers to be named, and for changes to be.
     licence: CC BY 4.0. By Moondream, from NVIDIA's parakeet-tdt-0.6b-v3, converted to GGUF by handy-computer
     files:

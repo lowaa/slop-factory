@@ -188,7 +188,7 @@ shipped one at all three levels, beyond chance.
 
 [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) 0.6.0 (MIT) is built on
 ggml, as whisper.cpp is, and used this card through Vulkan with nothing else to install.
-Slop Voice has no adapter for it. Only the Whispers were given the vocabulary. How sure
+Slop Voice has had [an adapter for it](#parakeet-ultra) since that day. Only the Whispers were given the vocabulary. How sure
 an engine is decides what the page [asks about](../README.md#what-to-ask-about) and
 whether a short "stop" counts, so a model that doesn't say needs another rule for those.
 
@@ -213,6 +213,28 @@ TheWhisper turbo took 101 of those echoes for an order, mostly as "Be quiet", wh
 the hint for short orders and which nobody said. It heard a person's "stop" as often as
 turbo, but for the quietest: 85 of 100, and turbo 92. So it can't stand in for turbo
 until that hint is changed for it.
+
+### Parakeet Ultra
+
+`parakeet-ultra` can be [chosen beside turbo](../README.md#parakeet-a-further-choice). On
+28 December 2026 it was given every test here that needs a transcriber, through its own
+adapter, and turbo was given them again beside it. **It passes all but two,** so
+`listen-gpu` keeps turbo.
+
+|  | `parakeet-ultra` | `whisper-large-v3-turbo` |
+| --- | --- | --- |
+| words wrong in quiet, target 5% | **4.6%** (3.7 to 5.5) | 7.1% (6.0 to 8.2) |
+| in noise, target 15% | 7.5% (6.1 to 8.9) | 14.3% (11.9 to 17.0) |
+| at -35 dB, in quiet | 4.6% (3.7 to 5.6) | 7.2% (6.0 to 8.3) |
+| a transcript in quiet: half, 95% within | 46, 118 ms | 171, 181 ms |
+@@ROWS@@
+
+@@WHY@@
+
+**On a processor** it does as well: 4.6% of words wrong in quiet, 7.4% in noise and 4.7%
+at -35 dB, of the same 335 sentences. Half the transcripts took 236 ms and 95% were within
+353 ms, with 6 threads on a machine busy with other work. `listen-cpu` had 6.0%
+and 20.8% of 35 sentences wrong, and 95% within 4.6 s.
 
 ### How sure Parakeet is
 

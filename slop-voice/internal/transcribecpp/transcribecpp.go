@@ -30,7 +30,7 @@ type transcriber struct {
 }
 
 func load(ctx context.Context, o *placed.Options, l *provider.Local) (provider.Provider, error) {
-	start := &starter{Options: *o, model: filepath.Join(l.Dir, File), card: l.Card}
+	start := &starter{Options: *o, model: filepath.Join(l.Dir, File), card: l.Card, patience: patience}
 	t := &transcriber{Model: placed.New(l, start.start)}
 	if err := t.Ready(ctx); err != nil {
 		return nil, errors.Join(err, t.Close())

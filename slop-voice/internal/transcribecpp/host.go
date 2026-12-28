@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/lowaa/slop-factory/slop-voice/internal/child"
 	"github.com/lowaa/slop-factory/slop-voice/internal/content"
@@ -20,10 +21,15 @@ var errFailed = errors.New("transcribecpp: the engine couldn't do it")
 // maxThreads is enough for speech. More take turns with whatever else runs.
 const maxThreads = 8
 
+// patience is how long a host may take to stop work that was cancelled. It looks many
+// times a second, so one that takes this long hangs.
+const patience = 10 * time.Second
+
 // starter starts hosts of one model on one card, or on the CPU.
 type starter struct {
 	placed.Options
 	model, card string
+	patience    time.Duration
 }
 
 // host is one run of the engine.
@@ -35,8 +41,9 @@ type host struct {
 	// cancelled.
 	turn chan struct{}
 	// sure is how to read what the model says of a token, or nil, once it is loaded.
-	sure  func(p float64) float64
-	close sync.Once
+	sure     func(p float64) float64
+	patience time.Duration
+	close    sync.Once
 }
 
 // Done implements child.Instance.
@@ -51,7 +58,7 @@ func (o *starter) start() (*host, error) {
 	if err != nil {
 		return nil, err
 	}
-	h := &host{Process: p, Loading: placed.NewLoading(), from: bufio.NewReader(p.Out), turn: make(chan struct{}, 1)}
+	h := &host{Process: p, Loading: placed.NewLoading(), from: bufio.NewReader(p.Out), turn: make(chan struct{}, 1), patience: o.patience}
 	go h.Run(&placed.Place{Pid: p.Pid, Card: o.card, Proc: o.Proc}, h.load, h.Stop)
 	return h, nil
 }
@@ -136,6 +143,11 @@ func (h *host) exchange(ctx context.Context, r *provider.Recording) (*provider.T
 		select {
 		case <-ctx.Done():
 			_, _ = h.In.Write([]byte{opCancel}) // if it is gone, there is nothing to cancel
+			select {
+			case <-answered:
+			case <-time.After(h.patience):
+				h.Kill() // or nobody would have a turn again
+			}
 		case <-answered:
 		}
 	}()
