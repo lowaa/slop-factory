@@ -14,9 +14,10 @@ const asking = /[?？؟](?![\p{L}\p{N}])/u;
 
 const lastSaid = (messages: readonly VoiceMessage[]) => messages.findLast(({ role }) => role !== "system");
 
+// "Send" says yes to most of what the page asks.
 export function isYesOrNo(text: string) {
   const is = parseAnswer(text)?.is;
-  return is === "yes" || is === "no";
+  return is === "yes" || is === "no" || /^\W*send\W*$/i.test(text);
 }
 
 // Repeats tells when a "yes" or "no" may be the last answer said again, by

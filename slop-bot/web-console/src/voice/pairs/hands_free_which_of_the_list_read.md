@@ -7,9 +7,14 @@
 ## says “Start talking”
 ## says “Dismiss that”
 ## says “Dismiss all”
+## says “Discard that”
+## says “Discard”, too short to be sure of
 ## says “Delete that”
 ## says “Send that”
 ## says “Send it”
+## says “Send”, too short to be sure of
+## says “Help”, too short to be sure of
+## says “What are we stuck on?”
 ## says “The second one”
 ## says “Switch to the planning chat”
 ## says “Switch to”

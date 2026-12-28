@@ -840,7 +840,7 @@ The microphone needs HTTPS: at a plain HTTP address the page says so.
 - **It asks first** when a word or number may have been misheard, and always
   when a command that is hard to undo names a number, such as "merge ticket
   234". It reads the question out with the ticket's title. Answer on screen,
-  or hold the button and say "yes", "no" or the right number. A corrected
+  or hold the button and [say](#answering-the-page) "send", "discard" or the right number. A corrected
   number is read back and needs a "yes" of its own. An answer that isn't clear
   sends nothing. Once you have answered on screen, the reading stops, or doesn't
   begin. After the connection to Slop Voice was lost, an open question
@@ -942,8 +942,8 @@ question is shown above the list, and the microphone below it.
   tap. The name is enough by itself. The places are those of the chats in the
   question.
 - If several go by that name, it asks which of them. If one comes close, it asks
-  whether you meant that. Anything else it asks about once more, saying what it
-  heard, and after that only shows it. None of it goes to the agent.
+  whether you meant that. Anything else it asks about again, saying what it heard,
+  [for a while](#answering-the-page). None of it goes to the agent.
 - "Cancel" closes the list and stays in this chat, also while the page still talks.
 - By touch, opening the list says and asks nothing, and the microphone is off. With
   the button to hold, "Switch chats" only opens the list, and "Switch to another
@@ -998,17 +998,18 @@ there once Slop Voice has speech and turn detection.
 
   | Say | What happens |
   | --- | --- |
-  | "Dismiss that", "Dismiss", "Dismiss it", "Clear that", "Delete that", "Discard that" | Clears the newest |
+  | "Dismiss that", "Dismiss", "Dismiss it", "Discard that", "Discard", "Discard it", "Clear that", "Delete that" | Clears the newest |
   | "Cancel", "Cancel that", "Never mind", "Forget it" | Clears the newest, if there is [nothing else to end](#what-cancel-ends) |
-  | "Dismiss all", "Dismiss everything", "Clear all", "Clear them", "Delete all of them", "Get rid of them all" | Clears all of them |
+  | "Dismiss all", "Dismiss everything", "Discard all", "Discard everything", "Clear all", "Clear them", "Delete all of them", "Get rid of them all" | Clears all of them |
   | "Send that", "Send", "Send it", "Yes, send that", "Send the message" | Reads the newest back, and sends it once you say "yes" |
 
   It has to be all that you say, and the page waits a second for more, so "Dismiss
   that idea and try again" goes to the agent. So do these words when nothing is
   held. If the agent has just asked you something, only "dismiss", "send that" and
   "send the message" are about what is held: "Delete that", "Clear all" or "Send it"
-  answers the agent. Each is about what was held as you began to speak, not what came
-  since. While the page asks you something else, only "dismiss the held message" or
+  answers the agent, and so does "Discard that". Each is about what was held as you
+  began to speak, not what came since. While the page asks you something else,
+  "dismiss" and "discard" answer that, and only "dismiss the held message" or
   "dismiss all held messages" clears any. What was cleared is in **Not sent**.
   "Dismiss all" is sometimes heard as "dismissal", or as something close to it such as
   "dismissable", so those clear all of them too. "Dismissed" is heard for "dismiss" as
@@ -1047,8 +1048,7 @@ there once Slop Voice has speech and turn detection.
   another app, and [when the connection is lost](#when-voice-is-lost), with a
   falling tone. It never starts again by itself.
   The screen stays on meanwhile, if the browser lets it.
-- **Answer the page aloud** once it has finished asking: say "yes", "no", a
-  conversation's name or "the first one", as its card says. While the
+- **[Answer the page](#answering-the-page) aloud** once it has finished asking. While the
   question is read, only "stop" or "cancel" (or "be quiet" and the like) counts,
   and drops it, as over a reply. A reply that waits behind the question is dropped
   with it. Anything else said then stops the
@@ -1062,10 +1062,43 @@ there once Slop Voice has speech and turn detection.
   browser still shows the microphone as on: turning it off may cut off the start
   of the question on a phone. What may not have been you doesn't answer.
   A question about sending reads out the whole message, as a yes sends it.
-  "Cancel the turn?" is answered by "yes" or "no" as well. "Cancel" could mean either
-  there, so the page asks again. Questions with no voice hint on the card are answered
+  Questions with no voice hint on the card are answered
   on screen.
   The microphone is also off while the list of conversations is open.
+
+#### Answering the page
+
+Say what is on one of the buttons. The card has the words, as in "Say “send” or
+“discard”", and "please", "it" or "that" may go with them. "Yes" and "no" always work
+where there are two sides to it.
+
+| It asks | Say | Or |
+| --- | --- | --- |
+| Is this right? (a message) | "send", "discard" | the right number |
+| Send this to the other conversation? | "send", "discard" | |
+| Is this right? (a command) | "go ahead", "cancel" | "send as a message", another ticket's number |
+| Which conversation? | its name, "the first one", "cancel" | "send as a message", if it isn't over the list |
+| Start a new conversation? | "start", "cancel" | "send as a message" |
+| Send this? (held back) | "send", "don't send" | |
+| Clear this? | "clear", "keep" | "the last one", if there are several |
+| Cancel the agent's turn? | "yes, cancel it", "keep it going" | |
+
+- **"Discard" and "dismiss" are the same**, and mean no, except to "Clear this?", where
+  they clear.
+- **"Cancel" is a no**, except to "Cancel the turn?", where it could mean either. The
+  page asks again. "Send" agrees to nothing there.
+- **Ask for help** if you lost track or can't see the screen: "help", "what are we stuck
+  on?", "what was that?", "say that again", "what can I say?", "where are we?" and the
+  like. The page says what it waits for, the words it is about, why it asks and what you
+  can say. The question stays open, nothing is sent, and you can ask as often as you
+  like, in quiet hours too. With no question open these words go to the agent.
+- **You hear it each time you aren't understood**, with what you can say. Hands-free, the
+  page can't tell you from a television, so words that are no answer get three such
+  replies in a row. After that they are only shown, until it was quiet for half a minute.
+  Something close to an answer, such as a "yes" that was too short, always gets one, and
+  so does "help". A cough, or somebody talking further away, gets none.
+- A conversation that is called "Help" or "Discard" is chosen by its place, such as "the
+  first one", or with "Switch to the help chat". The page gives no chat such a name itself.
 
 #### What "cancel" ends
 
@@ -1126,7 +1159,7 @@ It asks "Cancel the turn?" first, aloud if hands-free, if
   going on, such as a question you hadn't heard yet or a chat it was looking for, or
   was telling you of what is held.
 
-Say "yes" or "no", or tap. Any other question waits, and is asked after that. A clear
+Say "yes, cancel it" or "keep it going", or tap. Any other question waits, and is asked after that. A clear
 "cancel" is rarely in doubt ([measured](../../slop-voice/accuracy/README.md#cancel-and-second)),
 so mostly it is done at once. What was said too far away, or by the page, never
 cancels anything.

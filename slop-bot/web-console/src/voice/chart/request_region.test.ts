@@ -127,8 +127,8 @@ describe("an utterance, now that it is written down", () => {
     ["is for the agent if it wants more of nothing", { request }, says("More detail."), {}, ["went_on"]],
     ["is nothing without words, hands-free", { request }, says(""), {}, ["went_on"]],
     ["answers", { answers: "q" }, says("Yes."), {}, ["give_answer"]],
-    ["answers nothing if it is the question’s own yes", { answers: "q" }, says("Yes."), { own: true }, ["notice"]],
-    ["answers nothing if it is too brief", { answers: "q" }, says("Yes.", doubt("brief")), {}, ["notice"]],
+    ["answers nothing if it is the question’s own yes", { answers: "q" }, says("Yes."), { own: true }, ["doubt_answer"]],
+    ["answers nothing if it is too brief", { answers: "q" }, says("Yes.", doubt("brief")), {}, ["doubt_answer"]],
     ["answers by the button however brief it is", { answers: "q" }, says("Yes.", { ...byButton, ...doubt("brief") }), {}, ["give_answer"]],
     ["answers nothing without words, hands-free", { answers: "q" }, says(""), {}, []],
     ["is told of without words, by the button", { answers: "q" }, says("", byButton), {}, ["give_answer"]],
@@ -147,7 +147,7 @@ describe("an utterance, now that it is written down", () => {
 
   it("chooses a chat on offer, however brief it is", () => {
     expect(written({ answers: "q" }, says("Kitchen.", doubt("brief")), {}, { command }).does).toEqual(["give_answer"]);
-    expect(written({ answers: "q" }, says("Kitchen.", doubt("brief")), { stray: "distant" }, { command }).does).toEqual(["notice"]);
+    expect(written({ answers: "q" }, says("Kitchen.", doubt("brief")), { stray: "distant" }, { command }).does).toEqual(["doubt_answer"]);
   });
 
   it("says what counts over a question that is still open, but not to a noise", () => {

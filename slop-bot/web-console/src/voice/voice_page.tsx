@@ -12,6 +12,7 @@ import { CommandCard } from "./command_card";
 import { HandsFreeBar, Level, StopSpeaking } from "./hands_free_bar";
 import { HeldBack } from "./held_words";
 import { blockage } from "./blockage";
+import { buttonsOfCancelling } from "./buttons";
 import { deaf } from "./services";
 import { CheckLink } from "./setup_check/check_link";
 import type { CheckParts } from "./setup_check/setup_check";
@@ -174,7 +175,7 @@ const cancelDoubts: Record<CancelDoubt, string> = {
   other: "This page was busy with something else that you may have meant.",
 };
 
-function DoubtfulCancel({ desk, turn, handsFree }: { desk: Desk; turn: CancelQuestion; handsFree: boolean }) {
+export function DoubtfulCancel({ desk, turn, handsFree }: { desk: Desk; turn: CancelQuestion; handsFree: boolean }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { heading.current?.focus(); }, []);
   return (
@@ -183,8 +184,8 @@ function DoubtfulCancel({ desk, turn, handsFree }: { desk: Desk; turn: CancelQue
       <p>{cancelDoubts[turn.why]} The agent stops what it is doing in “{turn.chat.title}”, and what waits behind it is dropped.</p>
       {turn.aloud && <p className="voice-hint">{howToAnswer(turn, handsFree)}</p>}
       <div className="voice-actions">
-        <Button onClick={() => desk.keepTurn()}>Keep it going</Button>
-        <Button variant="primary" onClick={() => void desk.cancelTurn(turn)}>Yes, cancel it</Button>
+        <Button onClick={() => desk.keepTurn()}>{buttonsOfCancelling.no}</Button>
+        <Button variant="primary" onClick={() => void desk.cancelTurn(turn)}>{buttonsOfCancelling.yes}</Button>
       </div>
     </section>
   );

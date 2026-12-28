@@ -42,6 +42,14 @@
 
 - sends to 7 (start): “Dismiss all.”
 
+## says “Discard that”
+
+- sends to 7 (start): “Discard that.”
+
+## says “Discard”, too short to be sure of
+
+- held: “Discard.”
+
 ## says “Delete that”
 
 - sends to 7 (start): “Delete that.”
@@ -53,6 +61,18 @@
 ## says “Send it”
 
 - sends to 7 (start): “Send it.”
+
+## says “Send”, too short to be sure of
+
+- held: “Send.”
+
+## says “Help”, too short to be sure of
+
+- held: “Help.”
+
+## says “What are we stuck on?”
+
+- sends to 7 (start): “What are we stuck on?”
 
 ## says “The second one”
 

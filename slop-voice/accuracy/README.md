@@ -379,6 +379,39 @@ background said, which never happened without it. "Dismissal", when that was sai
 became "dismiss all" for 2 of 4. So the hint stays as it is, and the Voice page
 takes "dismissal" for "dismiss all".
 
+### "Discard" and the words on the page's buttons
+
+"Discard" is on the button of "Is this right?", and saying it did nothing. It is heard
+well enough. But said alone it is one word, with less speech than one word needs to be
+sure of (704 ms), and it isn't among the answers that pass from 250 ms, as "yes", "no" and
+"cancel" are. So it came in doubt as brief, and the page took it for no answer. On 28
+December 2026, 12 of Kokoro's voices said each once, at -20 dB with white noise that far
+below it, and `whisper-large-v3-turbo` wrote it down with the hint for short orders:
+
+| said | noise | written | speech | brief | unclear |
+| --- | --- | --- | --- | --- | --- |
+| "Discard" | none | 12, one as "Discarde" | 608 to 1088 ms | 2 | 11 |
+| "Discard" | 12 dB below | 11, and "Disguard" | 544 to 960 ms | 6 | 7 |
+| "Discard" | 6 dB below | 10, and "Discord" twice | 480 to 896 ms | 7 | 9 |
+| "Discard" | as loud | 8, and "Discord" twice, "discount", "Disguise" | 512 to 896 ms | 9 | 8 |
+| "Discard that" | none | 12 | 736 to 1312 ms | 0 | 11 |
+| "Discard that" | as loud | 9, and "Discard", "Discard them", "The scar is out" | 480 to 1056 ms | 1 | 10 |
+| "Discard all" | none | 11, and "Discard all the" | 704 to 1280 ms | 0 | 10 |
+| "Discard all" | 6 dB below | 12 | 576 to 1056 ms | 0 | 3 |
+| "Send" | none | 9, and "Zend" twice, "Sender" | 352 to 800 ms | 10 | 1 |
+| "Send" | 6 dB below | 10, and "Sand", "Zand" | 352 to 672 ms | 12 | 6 |
+| "Help" | none | 10, and "Helbert", "Help is..." | 416 to 704 ms | 11 | 0 |
+
+"Keep", "Clear" and "Start" were brief for all 6 voices that said them, with 352 to 640 ms.
+"Don't send" never was.
+
+Only the page knows which words are on the buttons of what it asks, so it is the page that
+takes those with 250 ms of speech or more, though brief, and nothing changes for the same
+words with no question open. For what sends or agrees they also have to be clear. "Discard"
+is nearly always unclear, so for a no they needn't be. The page takes "Disguard",
+"Discarde" and "Discard all the" for what they stand for. It asks again at "Discord", which
+people do say.
+
 ### "Cancel" and "second"
 
 Hands-free, "cancel" ends the agent's turn, and the page asks first if it may have

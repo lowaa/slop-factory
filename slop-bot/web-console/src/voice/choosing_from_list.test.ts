@@ -236,17 +236,18 @@ describe("answering over the list", () => {
     expect(b.shown).toEqual(["list", "11"]);
   });
 
-  it("asks once more about what isn't clear, saying what it heard, and stays open", async () => {
+  it("asks again about what isn't clear, saying what it heard, and stays open", async () => {
     await asked();
     await b.utters("Run the tests.");
-    const again = "I heard “Run the tests”. Which chat? Say its name, or “the first one”.";
+    const again = "I heard “Run the tests”. Which chat? Say its name, “the first one” or “leave it”. What would you like to do?";
     expect(b.announced).toEqual([which, again]);
     expect(b.state.notice).toContain("That sounded like “Run the tests.”.");
     await heardOut(b);
     await b.utters("Check the logs.");
-    expect(b.announced).toEqual([which, again]);
+    expect(b.announced.at(-1)).toMatch(/^I heard “Check the logs”\./);
     expect(b.state.notice).toContain("That sounded like “Check the logs.”.");
     expect(b.chat.sent).toEqual([]);
+    await heardOut(b);
     await b.utters("Tax return.");
     expect(b.shown).toEqual(["list", "9"]);
   });
@@ -254,7 +255,7 @@ describe("answering over the list", () => {
   it("doesn't say back what would keep “cancel” from being heard", async () => {
     await asked();
     await b.utters("Stop the build now.");
-    expect(b.announced.at(-1)).toBe("I didn’t catch that. Which chat? Say its name, or “the first one”.");
+    expect(b.announced.at(-1)).toBe("I didn’t catch that. Which chat? Say its name, “the first one” or “leave it”. What would you like to do?");
     b.sounds();
     expect(b.isHeard()).toBe(true);
   });

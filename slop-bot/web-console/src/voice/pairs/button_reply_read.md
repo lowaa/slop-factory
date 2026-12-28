@@ -65,6 +65,22 @@
 - speaking: none
 - reading: none
 
+## says “Discard that”
+
+- sends to 7 (start): “Discard that.”
+- stops what is said
+- ends what is heard
+- speaking: none
+- reading: none
+
+## says “Discard”, too short to be sure of
+
+- stops what is said
+- ends what is heard
+- says: “You said: Discard. Is that right?”
+- question: doubts “Discard.”
+- reading: none
+
 ## says “Delete that”
 
 - sends to 7 (start): “Delete that.”
@@ -84,6 +100,30 @@
 ## says “Send it”
 
 - sends to 7 (start): “Send it.”
+- stops what is said
+- ends what is heard
+- speaking: none
+- reading: none
+
+## says “Send”, too short to be sure of
+
+- stops what is said
+- ends what is heard
+- says: “You said: Send. Is that right?”
+- question: doubts “Send.”
+- reading: none
+
+## says “Help”, too short to be sure of
+
+- stops what is said
+- ends what is heard
+- says: “You said: Help. Is that right?”
+- question: doubts “Help.”
+- reading: none
+
+## says “What are we stuck on?”
+
+- sends to 7 (start): “What are we stuck on?”
 - stops what is said
 - ends what is heard
 - speaking: none

@@ -39,7 +39,7 @@ export function isNobodys(words: Utterance, why: HeldFor) {
 const worthTelling = new Set<HeldFor>(["brief", "distant", "choice"]);
 const filler = /^(?:m+h*m*|u+[hm]+|h+u*[hm]+|a+h+|o+h+|e+r+m*)$/;
 
-function isNoise(text: string) {
+export function isNoise(text: string) {
   const words = text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   return words.every(word => filler.test(word));
 }

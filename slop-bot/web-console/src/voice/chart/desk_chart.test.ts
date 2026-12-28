@@ -77,6 +77,12 @@ const MINUTE = 60_000;
 type Say = Extract<Event, { type: "SAY" }>;
 const say = (one: Words, how: Partial<Say> = {}): Say => ({ type: "SAY", words: one, quiet: false, unsent: false, progress: "some", at: 0, ...how });
 
+type Answers = Extract<Event, { type: "ANSWER" }>;
+const answersWith = (id: string, text: string, how: Partial<Answers> = {}): Answers => ({ type: "ANSWER", id, text, unclear: false, held: false, echo: false, at: 0, ...how });
+
+const answersToOpen = (id: string | undefined) => id === undefined ? [] :
+  [answersWith(id, "send"), answersWith(id, "discard"), answersWith(id, "help"), answersWith(id, "banana", { held: true }), answersWith(id, "banana", { at: MINUTE })];
+
 type Due = Extract<Event, { type: "WORDS_DUE" }>;
 const due = (how: Partial<Due>): Due => ({ type: "WORDS_DUE", wanted: true, busy: false, standing: "running", progress: "some", at: 0, ...how });
 
@@ -87,7 +93,7 @@ const endings = [
 
 // What an utterance can come to, for the page and for the agent.
 const heardAs = (text: string, more: Partial<Utterance> = {}): Utterance => ({ chat, text, doubts: [], spoken: { input: "hands_free", at: 0 }, ...more });
-const texts = ["", "Stop.", "Cancel the turn.", "More detail.", "Yes.", "Fix the bug."].map(text => heardAs(text));
+const texts = ["", "Stop.", "Cancel the turn.", "More detail.", "Yes.", "What was that?", "Fix the bug."].map(text => heardAs(text));
 const brief = heardAs("Kitchen.", { doubts: [{ words: "", reason: "brief" }] });
 const clearsHeld = heardAs("Dismiss the held message.");
 const cancelsHeld = heardAs("Cancel.", { held: 3 });
@@ -179,7 +185,12 @@ const variants: { [T in Kind]: (context: Context, world: World) => Extract<Event
   HEARD_OUT: (_, { aloud }) => ["another", ...(aloud ? [aloud.id] : [])].flatMap(id => [true, false].map(sounds => ({ type: "HEARD_OUT" as const, id, sounds }))),
   FADED: () => [{ type: "FADED" }],
   TALKED_OVER: ({ reading }) => reading ? [[reading.id, reading.nth], [reading.id, reading.nth - 1], ["another", reading.nth]].map(([id, nth]) => ({ type: "TALKED_OVER", id: String(id), reading: Number(nth) })) : [],
-  ANSWER: context => [...new Set([openId(context), askedId(context), "another"])].flatMap(id => id === undefined ? [] : answers.map(([text, unclear]) => ({ type: "ANSWER" as const, id, text, unclear }))),
+  ANSWER: context => [
+    ...[...new Set([openId(context), askedId(context), "another"])].flatMap(id => id === undefined ? [] : answers.map(([text, unclear]) => answersWith(id, text, { unclear }))),
+    ...answersToOpen(openId(context)),
+  ],
+  ANSWER_DOUBTED: context => [openId(context), "another"].flatMap(id => id === undefined ? [] : ([["yes", "brief"], ["yes", "own"], ["help", "distant"], ["banana", "distant"]] as const)
+    .map(([text, why]) => ({ type: "ANSWER_DOUBTED" as const, id, text, why, noise: false, held: false, at: 0 }))),
   CANCEL_SAID: () => [{ type: "CANCEL_SAID", waiting: 0 }, { type: "CANCEL_SAID", turn: running, waiting: 0 }, { type: "CANCEL_SAID", turn: running, why: "misheard", waiting: 0 }],
   CANCEL: () => [{ type: "CANCEL", turn: running, waiting: 2, aloud: false }],
   KEEP_TURN: () => [{ type: "KEEP_TURN" }],
@@ -402,13 +413,13 @@ const exploreAll = (types: Kind[], but: (event: Event, world: World) => boolean 
   // Nor does it which chat it is.
   // oxlint-disable-next-line eslint/complexity -- a line for each region
   key: ({ at, context }, world) => {
-    const { attempt, visit, following, recovered, command, question, put, unclear, reading, muted, away, begun, pressedOver } = context;
+    const { attempt, visit, following, recovered, command, question, put, missed, reading, muted, away, begun, pressedOver } = context;
     const { asked, wording, aloud, question: _question, player, writing: _writing, pausing: _pausing, clearing: _clearing, hidden: _hidden, ...rest } = world;
     const { sent, nth, untold } = context;
     return {
       at, visit: visit && (types.includes("ASKING") || visit), following, recovered, rest, due: asked === attempt, late: asked !== undefined && asked !== attempt,
       command: command && [command.ask.kind, command.aloud, isOfList(command)], question,
-      put: known(context, put), unclear: known(context, unclear), wording: wording?.id === put && wording?.visit === attempt, worded: !!wording && wording.id === put && wording.visit !== attempt, aloud: aloud?.id === reading?.id,
+      put: known(context, put), missed: types.includes("ANSWER_DOUBTED") && missed && [known(context, missed.id), missed.count, missed.at], wording: wording?.id === put && wording?.visit === attempt, worded: !!wording && wording.id === put && wording.visit !== attempt, aloud: aloud?.id === reading?.id,
       doubtful: !!context.doubtfulCancel, reading: [known(context, reading?.id), at.question === "being_read" && reading?.left],
       speech: spoken(context, player), asks: [...context.playing.map(one => one.words), ...context.unsaid].map(one => known(context, one.question)), asking: context.asked?.asking, requests: types.includes("WENT_ON") && requested(context),
       held: types.includes("HOLD") && holding(context, world),
@@ -435,7 +446,7 @@ const ofMicrophone: Kind[] = ["RELEASE", "SLIDE_OFF", "MICROPHONE_OFF", "MUTE", 
 const ofRequests: Kind[] = ["TALKED_OVER", "WRITTEN", "GOES_ON", "UNSENT", "WENT_ON", "TAKEN_UP", "NO_MORE", "SENT_ANYWAY", "ASKED_ABOUT", "ALOUD", "GONE_ELSEWHERE"];
 const ofHeld: Kind[] = ["HOLD", "ABOUT_HELD", "SEND_HELD", "DISMISS_HELD", "CLEAR_DUE", "SHOW_HELD", "REST_HELD", "ASKED_ELSE", "CALM", "STIR", "NEWS_DUE"];
 const ofBoth: Kind[] = ["ASK", "HUSH", "ANSWER"];
-const reach = exploreAll(kinds.filter(kind => ![...ofCommands, ...ofQuestions, ...ofTurns, ...ofSpeech, ...ofMicrophone, ...ofRequests, ...ofWaiting, ...ofHeld, ...ofBoth].includes(kind)));
+const reach = exploreAll(kinds.filter(kind => ![...ofCommands, ...ofQuestions, ...ofTurns, ...ofSpeech, ...ofMicrophone, ...ofRequests, ...ofWaiting, ...ofHeld, ...ofBoth, "ANSWER_DOUBTED"].includes(kind)));
 const commands = exploreAll([...ofCommands, ...ofBoth, "SELECT", "CHAT_OPENED"], event => event.type === "ASK" && isOfList(event));
 // What a command takes the place of is told of here or in the next chat.
 const givingUp = exploreAll(["RUN", "GO_TO", "FOUND", "ASK", "SELECT", "CHAT_OPENED", "ASKING"], event => (event.type === "ASKING" && !!event.question) || (event.type === "SELECT" && event.chat === undefined) ||
@@ -469,6 +480,9 @@ const isSaid = (event: Event) => event.type !== "SAY" ||
 const isOpen = (event: Event) => (event.type !== "SELECT" || event.chat === "7") && (event.type !== "FOLLOWING" || event.status === "live") &&
   (!("attempt" in event) || event.attempt !== 0);
 const isHeard = (event: Event) => (event.type !== "PLAYED" || event.reason !== "failed") && (event.type !== "PREPARED" || event.class !== "warning");
+// How often an answer came to nothing matters to nothing but what is said to the next.
+const missing = exploreAll(["ASKING", "WORDED", "HEARD_OUT", "FADED", "ANSWER", "ANSWER_DOUBTED", "SELECT", "CHAT_OPENED"], event => !isOpen(event) || (event.type === "SELECT" && event.made) || (event.type === "ANSWER" && event.id === "another") ||
+  (event.type === "WORDED" && (event.id === "another" || event.words.text === long.text || event.silent)) || (event.type === "HEARD_OUT" && event.id === "another"));
 // A question that is said, or waits to be, beside a reply.
 const reading = exploreAll(["SAY", "ASKING", "ASK", "NO", "PRESS", "RELEASE", "PLAYED", "LINK_OPENED", "SELECT", "CHAT_OPENED"], event => !isPlain(event) || !isOpen(event) ||
   (event.type === "SAY" && event.words !== reply && (!event.words.question || event.words.question === "another")) || (event.type === "ASK" && event.ask.kind !== "which") || (event.type === "PLAYED" && event.reason !== "finished"));
@@ -499,7 +513,7 @@ const choosing = exploreAll(["ASK", "NO", "AWAY", "ANSWER", "HANDS_FREE_ON", "EN
 // "Cancel" waits for more as any order does, so what comes after it isn't followed.
 const cancelling = exploreAll(["WRITTEN", "GOES_ON", "WENT_ON", "SELECT"], (event, { writing: some }) => !isPlain(event) || !isOpen(event) ||
   (event.type === "WRITTEN" && !isCancelling(event)) || (event.type === "GOES_ON" && !!some.length) || (event.type === "WENT_ON" && !!event.words && event.words.text !== "Switch to"));
-const all = [cancelling, reach, commands, givingUp, asking, choosing, turns, together, cancelled, speech, listening, requests, writing, resuming, reading, besides, speaking, pressing, keeping, looking, answering];
+const all = [cancelling, reach, commands, givingUp, asking, missing, choosing, turns, together, cancelled, speech, listening, requests, writing, resuming, reading, besides, speaking, pressing, keeping, looking, answering];
 
 const isJoined = ({ at }: DeskSnapshot) => ["joining", "live", "shaky", "cut_off", "gone"].includes(at.chat);
 const story = (place: Stepped["from"]) => pathTo(place).map(event => JSON.stringify(event));
@@ -596,7 +610,7 @@ describe("in every state that can be reached", () => {
 
   it("sends what is asked about only at a yes to that very question", () => {
     // oxlint-disable-next-line unicorn/consistent-function-scoping -- it is this rule's
-    const isYes = ({ event, from }: Stepped) => event.type === "ANSWER" && event.id === openId(from.snapshot.context) && !event.unclear && parseAnswer(event.text)?.is === "yes";
+    const isYes = ({ event, from }: Stepped) => event.type === "ANSWER" && event.id === openId(from.snapshot.context) && !event.unclear && (event.text === "send" || parseAnswer(event.text)?.is === "yes");
     whenever(effect => effect.do === "answer_words", isYes);
     whenever(effect => effect.do === "send_held", step => isYes(step) || step.event.type === "YES" ||
       (step.event.type === "ANSWER" && step.event.text === "send it as a message" && !step.event.unclear));

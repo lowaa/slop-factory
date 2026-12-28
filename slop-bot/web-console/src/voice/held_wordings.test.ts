@@ -7,8 +7,10 @@ const brief = (words: string): Doubt[] => [{ words, reason: "brief" }];
 const merge: Doubt[] = [{ words: "234", reason: "critical" }];
 
 // All that can be said of what is held, by what it is for.
-const newest = ["Dismiss that.", "Dismiss.", "Dismiss it.", "Clear that.", "Delete that.", "Discard that."];
-const all = ["Dismiss all.", "Dismiss everything.", "Clear all.", "Clear them.", "Delete all of them.", "Get rid of them all."];
+const dropping = ["Dismiss that.", "Dismiss.", "Dismiss it.", "Discard that.", "Discard.", "Discard it.", "Disguard.", "Discarde."];
+const newest = [...dropping, "Clear that.", "Delete that."];
+const droppingAll = ["Dismiss all.", "Dismiss everything.", "Discard all.", "Discard everything.", "Discard all the"];
+const all = [...droppingAll, "Clear all.", "Clear them.", "Delete all of them.", "Get rid of them all."];
 const misheard = ["Dismissal.", "dismissal.", "Dismis all.", "Dismiss al.", "Dismiss, Ola.", "Dismissable.", "Dismiss or", "This missile."];
 const ending = ["Cancel.", "Cancel that.", "Never mind.", "Forget it."];
 const send = ["Send that.", "Send.", "Send it.", "Yes, send that.", "Send the message."];
@@ -80,7 +82,7 @@ describe("with something held and nothing else going on", () => {
     await says("Dismissed.");
     await heardOut(b);
     await b.utters("Dismissed.");
-    expect(b.announced.at(-1)).toBe("I didn’t catch that. Clear all 2?");
+    expect(b.announced.at(-1)).toBe("I didn’t catch that. Clear all 2? Say “clear”, “keep” or “the last one”. What would you like to do?");
     expect(held()).toEqual(["One.", "Two."]);
   });
 
@@ -101,7 +103,7 @@ describe("with something held and nothing else going on", () => {
   });
 
   it.each([
-    "Dismiss that idea and try again.", "Cancel that meeting.", "Never mind the tests.", "Delete that file.", "Clear all the caches.", "Send it to Ana.", "Forget it and start over.",
+    "Dismiss that idea and try again.", "Discard that idea and try again.", "Discard all the changes.", "Discard the draft.", "Cancel that meeting.", "Never mind the tests.", "Delete that file.", "Clear all the caches.", "Send it to Ana.", "Forget it and start over.",
     "Dismissal of the case.", "This missile test fails.", "Dismissed as a duplicate.",
   ])("is for the agent if it goes on: %s", async words => {
     await says(words);
@@ -140,15 +142,20 @@ describe("while the page asks something else", () => {
     await pass(b, 1000);
   });
 
-  it.each(ending)("is a no to that: %s", async words => {
+  it.each([...ending, ...dropping, ...droppingAll, ...misheard, "Dismissed."])("is a no to that: %s", async words => {
     await says(words);
     expect([b.state.question, held(), sent()]).toEqual([undefined, ["One.", "Two."], []]);
   });
 
-  it.each([...newest.filter(words => words !== "Discard that."), ...all, ...misheard, "Dismissed.", "Send that.", "Send."])("clears and sends nothing: %s", async words => {
+  it.each(["Clear that.", "Delete that.", "Clear all.", "Clear them.", "Delete all of them.", "Get rid of them all.", "Send that."])("clears and sends nothing: %s", async words => {
     await says(words);
     expect(b.state.question?.text).toBe("Merge ticket 234.");
     expect([held(), sent()]).toEqual([["One.", "Two."], []]);
+  });
+
+  it.each(["Send.", "Send it."])("sends what is asked about, and not what is held: %s", async words => {
+    await says(words);
+    expect([b.state.question, held(), sent()]).toEqual([undefined, ["One.", "Two."], ["Merge ticket 234."]]);
   });
 
   it.each([["Clear the held message.", ["One."]], ["Delete all held messages.", []]])("clears if it says outright what it means: %s", async (words, left) => {

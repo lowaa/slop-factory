@@ -7,6 +7,9 @@ export interface Aloud {
   aside?: boolean;
   filler?: boolean;
   news?: boolean;
+  // Its last words, where it told the user what to say. Once it is over, only those can
+  // still be heard: whoever then says what they were told to isn't its echo.
+  last?: string;
 }
 
 const plain = (text: string) => text.toLowerCase().replace(/['’]/g, "").split(/[^\p{L}\p{N}]+/u).filter(Boolean);

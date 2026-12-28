@@ -108,9 +108,9 @@ const numbers = (text: string) => text.match(/\d{3,}/g) ?? [];
 const names = ["Slop Voice planning", "Slop Factory review", "Long job", "Tea"];
 const commands = ["Switch to the planning chat.", "Open the slop chat.", "Switch to another chat.", "Switch to the tea chat.", "Switch to long joke.", "Go back.", "New chat.",
   "Switch chats.", "Which chat is this?", "Call this chat Garden.", "Change the name back.", "Switch to", "Switch to the"];
-const answers = ["Yes.", "Yes.", "Yes.", "No.", "The first one.", "The second one.", "Tea.", "Send it."];
-const orders = ["Stop.", "Cancel.", "Cancel the turn.", "Start talking.", "Dismiss that.", "Dismiss all.", "Send that.", "More detail."];
-const agrees = /^(yes|send it|send that)\.$/i;
+const answers = ["Yes.", "Yes.", "Yes.", "No.", "The first one.", "The second one.", "Tea.", "Send it.", "Send.", "Discard.", "Help.", "What are we stuck on?", "And now the weather."];
+const orders = ["Stop.", "Cancel.", "Cancel the turn.", "Start talking.", "Dismiss that.", "Dismiss all.", "Discard that.", "Send that.", "More detail."];
+const agrees = /^(yes|send|send it|send that)\.$/i;
 
 const uncalled = ({ voice }: DeskState) => voice !== "open" && voice !== "opening";
 
@@ -286,7 +286,7 @@ export class VoiceWalk {
   // find it, or they were told.
   private checkKept() {
     const { state: { held, unsent }, chat, transport } = this.bench;
-    const aloud = transport.streams.flatMap(({ sent }) => sent.flatMap(m => m.kind === "speak" && m.source === "announcement" && !m.text.startsWith("You said: ") ? [m] : []));
+    const aloud = transport.streams.flatMap(({ sent }) => sent.flatMap(m => m.kind === "speak" && m.source === "announcement" && !m.text.includes("You said: ") ? [m] : []));
     const kept = new Set([...held, ...unsent, ...aloud, ...chat.renamed.map(({ title: text }) => ({ text }))].flatMap(({ text }) => numbers(text)));
     for (const [number, { settled, shown }] of this.work) {
       // The oldest of what wasn't sent makes way for the newest.

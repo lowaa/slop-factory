@@ -8,21 +8,21 @@ import { listens, type Beside } from "./chart/listening";
 import { unfinished, unrecorded, type Facing, type HandsFreeEnd, type Said } from "./chart/microphone_region";
 import { Timers } from "./chart/timers";
 import type { Standing } from "./chart/waiting_region";
-import { canStartHandsFree, canTalk, closed, type Desk, type DeskPage, type DeskParts, type DeskState, type Speaker, type Turn } from "./desk";
+import { canStartHandsFree, canTalk, closed, openQuestion, type Desk, type DeskPage, type DeskParts, type DeskState, type Speaker, type Turn } from "./desk";
 import { isEcho, type Aloud } from "./echo";
 import { strayIn, type Stray } from "./held";
-import { heldOrder, orderIn } from "./held_orders";
+import { orderIn } from "./held_orders";
 import { Outbox, type ChatName, type Delivery, type Utterance } from "./outbox";
 import { Namer } from "./namer";
 import { impersonal, Personal } from "./personal";
 import { has, noNotices, onlyKept, textOf, withKept, withNotice, without, type Notices } from "./notices";
-import { parseAnswer, parseCommand } from "./phrases";
-import { askAloud, isSending, type Open } from "./questions";
+import { parseCommand } from "./phrases";
+import { askAloud, isSending, mayAct, type Open } from "./questions";
 import { Repeats } from "./repeats";
 import { Replies } from "./replies";
 import { deaf, isSilent } from "./services";
 import type { Overrides } from "./settings";
-import { agreesToCancel, mayBeStop, spokenOrder } from "./spoken_order";
+import { mayBeStop, spokenOrder } from "./spoken_order";
 import { SpokenRequest, type Words } from "./spoken_request";
 import { Store } from "./store";
 import { Switchboard } from "./switchboard";
@@ -88,17 +88,13 @@ const NEWS_AFTER_MS = 3000;
 // Long enough to see what is held, or to hear that it is there, and do something about it.
 const CLEARS_AFTER_MS = 120_000;
 
+// As little speech as Slop Voice takes for a "yes" (briefAnswer in its doubt package).
+const ENOUGH_MS = 250;
+
 const full = "Slop Voice is in use as much as it allows. This page keeps trying.";
 
 function isScrap({ mode, usual }: Call, speechMs?: number, level?: number) {
   return mode === "hands_free" && speechMs !== undefined && level !== undefined && usual.isScrap(speechMs, level);
-}
-
-// mayAct reports whether an answer does what the end of a question may have said, as
-// in "Send it?", "Clear it?" and "Cancel the turn?".
-function mayAct(answer: string) {
-  const order = heldOrder(answer);
-  return parseAnswer(answer)?.is === "yes" || agreesToCancel(answer) || (!!order && !order.ends);
 }
 
 // VoiceDesk is a spoken conversation with one chat after another. It outlives
@@ -497,7 +493,7 @@ export class VoiceDesk implements Desk {
   // aloud is what the microphone may be hearing of the page itself.
   private aloud(): Aloud[] {
     const { lastAloud, playing } = this.chart.context;
-    const late = lastAloud && performance.now() - lastAloud.at < ECHOES_FOR_MS ? [lastAloud] : [];
+    const late = lastAloud && performance.now() - lastAloud.at < ECHOES_FOR_MS ? [{ ...lastAloud, text: lastAloud.last ?? lastAloud.text }] : [];
     return [...late, ...playing.map(({ words }) => words)];
   }
 
@@ -509,7 +505,7 @@ export class VoiceDesk implements Desk {
   private isOwnVoice({ usual, sensitivity }: Call, { over, answers, page = [] }: Said, words: Utterance, level?: number) {
     if (!words.text) return false;
     if (over) return page.some(aloud => isEcho(words.text, aloud));
-    if (answers) return mayAct(words.text) && page.some(({ text }) => isEcho(words.text, { text }));
+    if (answers) return mayAct(openQuestion(this.chart.context), words.text) && page.some(({ text }) => isEcho(words.text, { text }));
     const echoed = page.filter(aloud => isEcho(words.text, aloud));
     if (echoed.some(({ aside, filler }) => aside || filler)) return true;
     if (!echoed.length || spokenOrder(words.text)) return false;
@@ -856,7 +852,8 @@ export class VoiceDesk implements Desk {
       case "agree_to_cancel": return this.beginCancelling(effect.turn, true);
       case "keep_turn": return this.keepTurn();
       case "read_more": return this.readAloud(effect.message, { moreDetail: true });
-      case "give_answer": return this.happens({ type: "ANSWER", id: effect.id, text: effect.text, unclear: effect.doubts.some(({ reason }) => reason === "unclear") });
+      case "give_answer": return this.happens({ type: "ANSWER", id: effect.id, text: effect.text, unclear: effect.doubts.some(({ reason }) => reason === "unclear"), held: effect.held, echo: effect.echo, at: performance.now() });
+      case "doubt_answer": return this.happens({ type: "ANSWER_DOUBTED", id: effect.id, text: effect.text, why: effect.why, noise: effect.noise, held: effect.held, at: performance.now() });
       case "talked_over": return this.happens({ type: "TALKED_OVER", ...effect.over });
       case "say_held": return this.sayHeld();
       case "release_speech": return this.released();
@@ -1214,7 +1211,7 @@ export class VoiceDesk implements Desk {
     const shown = call.shown.get(utterance) ?? noNotices;
     this.written(call, utterance);
     const words = text.trim();
-    const prompt = { chat: said.chat, text: words, doubts, spoken: { input: call.mode === "hands_free" ? call.mode : "push_to_talk", at: spokenAt } as const, held: said.held, scrap: isScrap(call, speechMs, levelDb) };
+    const prompt = { chat: said.chat, text: words, doubts, spoken: { input: call.mode === "hands_free" ? call.mode : "push_to_talk", at: spokenAt } as const, held: said.held, scrap: isScrap(call, speechMs, levelDb), enough: speechMs !== undefined && speechMs >= ENOUGH_MS };
     const own = this.isOwnVoice(call, said, prompt, levelDb);
     // Else nothing in it can count, nor tell how loud the user is.
     const counts = words && (said.over ? spokenOrder(words) === "quiet" : !own);

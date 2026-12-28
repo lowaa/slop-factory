@@ -1,8 +1,9 @@
 import { useEffect, useRef } from "react";
 import Button from "@slop-factory/ui/button";
+import { buttonsOfCommand } from "./buttons";
 import type { Desk } from "./desk";
 import { howToAnswer } from "./questions";
-import { isOfList, type Ask, type CommandQuestion } from "./command_question";
+import type { Ask, CommandQuestion } from "./command_question";
 import { Doubts, TicketsNamed } from "./voice_question";
 import { describe, scopeName, targetName } from "./wording";
 
@@ -32,10 +33,6 @@ function explanation({ ask, text }: CommandQuestion) {
   }
 }
 
-const accepting: Partial<Record<Ask["kind"], string>> = { confirm: "Go ahead", none: "Start", unconfirmed: "Try again", held: "Send", clear: "Clear" };
-
-const leaving: Partial<Record<Ask["kind"], string>> = { unconfirmed: "Leave it", held: "Don’t send", clear: "Keep" };
-
 function named(ask: Ask) {
   const target = ask.kind === "confirm" && (ask.command.do === "switch" ? ask.command.to : ask.command.do === "create" && ask.command.for);
   return target && target.kind === "ticket" ? target.id : ask.kind === "none" && ask.target.kind === "ticket" ? ask.target.id : undefined;
@@ -46,12 +43,12 @@ function named(ask: Ask) {
 export function CommandCard({ question, desk, handsFree = false }: {
   question: CommandQuestion; desk: Desk; handsFree?: boolean;
 }) {
-  const { key, ask, text, aloud } = question;
+  const { key, ask, aloud } = question;
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => { title.current?.focus(); }, []);
   const more = explanation(question);
   const ticket = named(ask);
-  const accept = accepting[ask.kind];
+  const { yes, no, message } = buttonsOfCommand(question);
   return (
     <section className="voice-question" aria-labelledby="voice-command">
       <h2 id="voice-command" ref={title} tabIndex={-1}>{heading(ask)}</h2>
@@ -67,9 +64,9 @@ export function CommandCard({ question, desk, handsFree = false }: {
       )}
       {aloud && <p className="voice-hint">{howToAnswer(question, handsFree)}</p>}
       <div className="voice-actions">
-        <Button onClick={() => desk.dropCommand(key)}>{leaving[ask.kind] ?? "Cancel"}</Button>
-        {text && !leaving[ask.kind] && !isOfList(question) && <Button onClick={() => desk.sendCommandAsMessage(key)}>Send as a message</Button>}
-        {accept && <Button variant="primary" onClick={() => desk.acceptCommand(key)}>{accept}</Button>}
+        <Button onClick={() => desk.dropCommand(key)}>{no}</Button>
+        {message && <Button onClick={() => desk.sendCommandAsMessage(key)}>{message}</Button>}
+        {yes && <Button variant="primary" onClick={() => desk.acceptCommand(key)}>{yes}</Button>}
       </div>
     </section>
   );

@@ -41,6 +41,16 @@
 - sends to 7 (start): “Dismiss all.”
 - transcribing: none
 
+## says “Discard that”
+
+- sends to 7 (start): “Discard that.”
+- transcribing: none
+
+## says “Discard”, too short to be sure of
+
+- held: “Discard.”
+- transcribing: none
+
 ## says “Delete that”
 
 - sends to 7 (start): “Delete that.”
@@ -54,6 +64,21 @@
 ## says “Send it”
 
 - sends to 7 (start): “Send it.”
+- transcribing: none
+
+## says “Send”, too short to be sure of
+
+- held: “Send.”
+- transcribing: none
+
+## says “Help”, too short to be sure of
+
+- held: “Help.”
+- transcribing: none
+
+## says “What are we stuck on?”
+
+- sends to 7 (start): “What are we stuck on?”
 - transcribing: none
 
 ## says “The second one”

@@ -15,6 +15,8 @@
 ## says “Never mind”
 ## says “Dismiss that”
 ## says “Dismiss all”
+## says “Discard that”
+## says “Discard”, too short to be sure of
 ## says “Delete that”
 ## taps no
 
@@ -27,58 +29,71 @@
 
 ## says “Cancel the turn”
 
-- says: “I didn’t catch that. Send it?”
-- notice: That sounded like “Cancel the turn.”. Say “yes” or “no”.
+- says: “I didn’t catch that. You said: Then. Say “send” or “don’t send”. What would you like to do?”
+- notice: That sounded like “Cancel the turn.”. Say “send” or “don’t send”.
 - speaking: yes
 
 ## says “Start talking”
 
+- says: “I’m not sure what that was. You said: Then. Say “send” or “don’t send”. What would you like to do?”
 - notice: That may have been “Stop”, so it didn’t answer the question. Say “no”, or answer on screen.
+- speaking: yes
 
 ## says “Send it”
+## says “Send”, too short to be sure of
 
+- says: “That may have been my own voice. You said: Then. Say “send” or “don’t send”. What would you like to do?”
 - notice: That may have been this page’s own words, so it didn’t count. Say “yes” to agree, or answer on screen.
+- speaking: yes
+
+## says “Help”, too short to be sure of
+## says “What are we stuck on?”
+
+- says: “I’m waiting to hear whether to send something that I held back. You said: Then. I wasn’t sure that you meant it for the agent. Say “send” or “don’t send”.”
+- says: “What would you like to do?”
+- notice: Say “send” or “don’t send”.
+- speaking: yes
 
 ## says “The second one”
 
-- says: “I didn’t catch that. Send it?”
-- notice: That sounded like “The second one.”. Say “yes” or “no”.
+- says: “I didn’t catch that. You said: Then. Say “send” or “don’t send”. What would you like to do?”
+- notice: That sounded like “The second one.”. Say “send” or “don’t send”.
 - speaking: yes
 
 ## says “Switch to the planning chat”
 
-- says: “I didn’t catch that. Send it?”
-- notice: That sounded like “Switch to the planning chat.”. Say “yes” or “no”.
+- says: “I didn’t catch that. You said: Then. Say “send” or “don’t send”. What would you like to do?”
+- notice: That sounded like “Switch to the planning chat.”. Say “send” or “don’t send”.
 - speaking: yes
 
 ## says “Switch to”
 
-- says: “I didn’t catch that. Send it?”
-- notice: That sounded like “Switch to”. Say “yes” or “no”.
+- says: “I didn’t catch that. You said: Then. Say “send” or “don’t send”. What would you like to do?”
+- notice: That sounded like “Switch to”. Say “send” or “don’t send”.
 - speaking: yes
 
 ## says “Switch chats”
 
-- says: “I didn’t catch that. Send it?”
-- notice: That sounded like “Switch chats.”. Say “yes” or “no”.
+- says: “I didn’t catch that. You said: Then. Say “send” or “don’t send”. What would you like to do?”
+- notice: That sounded like “Switch chats.”. Say “send” or “don’t send”.
 - speaking: yes
 
 ## says “More detail”
 
-- says: “I didn’t catch that. Send it?”
-- notice: That sounded like “More detail.”. Say “yes” or “no”.
+- says: “I didn’t catch that. You said: Then. Say “send” or “don’t send”. What would you like to do?”
+- notice: That sounded like “More detail.”. Say “send” or “don’t send”.
 - speaking: yes
 
 ## says “Run the tests”
 
-- says: “I didn’t catch that. Send it?”
-- notice: That sounded like “Run the tests.”. Say “yes” or “no”.
+- says: “I didn’t catch that. You said: Then. Say “send” or “don’t send”. What would you like to do?”
+- notice: That sounded like “Run the tests.”. Say “send” or “don’t send”.
 - speaking: yes
 
 ## says “Merge ticket 99”, in doubt
 
-- says: “I didn’t catch that. Send it?”
-- notice: That sounded like “Merge ticket 99.”. Say “yes” or “no”.
+- says: “I didn’t catch that. You said: Then. Say “send” or “don’t send”. What would you like to do?”
+- notice: That sounded like “Merge ticket 99.”. Say “send” or “don’t send”.
 - speaking: yes
 
 ## says “Hm”, too short to be sure of

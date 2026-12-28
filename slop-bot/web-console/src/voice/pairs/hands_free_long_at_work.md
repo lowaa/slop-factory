@@ -50,6 +50,18 @@
 - stops what is said
 - speaking: none
 
+## says “Discard that”
+
+- sends to 7 (join): “Discard that.”
+- stops what is said
+- speaking: none
+
+## says “Discard”, too short to be sure of
+
+- stops what is said
+- held: “Discard.”
+- speaking: none
+
 ## says “Delete that”
 
 - sends to 7 (join): “Delete that.”
@@ -65,6 +77,24 @@
 ## says “Send it”
 
 - sends to 7 (join): “Send it.”
+- stops what is said
+- speaking: none
+
+## says “Send”, too short to be sure of
+
+- stops what is said
+- held: “Send.”
+- speaking: none
+
+## says “Help”, too short to be sure of
+
+- stops what is said
+- held: “Help.”
+- speaking: none
+
+## says “What are we stuck on?”
+
+- sends to 7 (join): “What are we stuck on?”
 - stops what is said
 - speaking: none
 

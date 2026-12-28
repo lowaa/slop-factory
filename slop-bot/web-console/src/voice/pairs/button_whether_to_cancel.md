@@ -13,6 +13,10 @@
 ## says “No”
 ## says “Stop”
 ## says “Never mind”
+## says “Dismiss that”
+## says “Dismiss all”
+## says “Discard that”
+## says “Discard”, too short to be sure of
 
 - stops what is said
 - ends what is heard
@@ -24,113 +28,114 @@
 
 - stops what is said
 - ends what is heard
-- says: “I didn’t catch that. Cancel the turn?”
-- notice: That sounded like “Cancel.”. Say “yes” or “no”.
+- says: “I didn’t catch that. End the agent’s turn? Say “yes” or “keep it going”. What would you like to do?”
+- notice: That sounded like “Cancel.”. Say “yes, cancel it” or “keep it going”.
 
 ## says “Start talking”
 
 - stops what is said
 - ends what is heard
-- says: “I didn’t catch that. Cancel the turn?”
-- notice: That sounded like “Start talking.”. Say “yes” or “no”.
-
-## says “Dismiss that”
-
-- stops what is said
-- ends what is heard
-- says: “I didn’t catch that. Cancel the turn?”
-- notice: That sounded like “Dismiss that.”. Say “yes” or “no”.
-
-## says “Dismiss all”
-
-- stops what is said
-- ends what is heard
-- says: “I didn’t catch that. Cancel the turn?”
-- notice: That sounded like “Dismiss all.”. Say “yes” or “no”.
+- says: “I didn’t catch that. End the agent’s turn? Say “yes” or “keep it going”. What would you like to do?”
+- notice: That sounded like “Start talking.”. Say “yes, cancel it” or “keep it going”.
 
 ## says “Delete that”
 
 - stops what is said
 - ends what is heard
-- says: “I didn’t catch that. Cancel the turn?”
-- notice: That sounded like “Delete that.”. Say “yes” or “no”.
+- says: “I didn’t catch that. End the agent’s turn? Say “yes” or “keep it going”. What would you like to do?”
+- notice: That sounded like “Delete that.”. Say “yes, cancel it” or “keep it going”.
 
 ## says “Send that”
 
 - stops what is said
 - ends what is heard
-- says: “I didn’t catch that. Cancel the turn?”
-- notice: That sounded like “Send that.”. Say “yes” or “no”.
+- says: “I didn’t catch that. End the agent’s turn? Say “yes” or “keep it going”. What would you like to do?”
+- notice: That sounded like “Send that.”. Say “yes, cancel it” or “keep it going”.
 
 ## says “Send it”
 
 - stops what is said
 - ends what is heard
-- says: “I didn’t catch that. Cancel the turn?”
-- notice: That sounded like “Send it.”. Say “yes” or “no”.
+- says: “I didn’t catch that. End the agent’s turn? Say “yes” or “keep it going”. What would you like to do?”
+- notice: That sounded like “Send it.”. Say “yes, cancel it” or “keep it going”.
+
+## says “Send”, too short to be sure of
+
+- stops what is said
+- ends what is heard
+- says: “I didn’t catch that. End the agent’s turn? Say “yes” or “keep it going”. What would you like to do?”
+- notice: That sounded like “Send.”. Say “yes, cancel it” or “keep it going”.
+
+## says “Help”, too short to be sure of
+## says “What are we stuck on?”
+
+- stops what is said
+- ends what is heard
+- says: “I’m waiting to hear whether to end the agent’s turn. I may have misheard you. Say “yes” or “keep it going”. What would you like to do?”
+- notice: Say “yes, cancel it” or “keep it going”.
 
 ## says “The second one”
 
 - stops what is said
 - ends what is heard
-- says: “I didn’t catch that. Cancel the turn?”
-- notice: That sounded like “The second one.”. Say “yes” or “no”.
+- says: “I didn’t catch that. End the agent’s turn? Say “yes” or “keep it going”. What would you like to do?”
+- notice: That sounded like “The second one.”. Say “yes, cancel it” or “keep it going”.
 
 ## says “Switch to the planning chat”
 
 - stops what is said
 - ends what is heard
-- says: “I didn’t catch that. Cancel the turn?”
-- notice: That sounded like “Switch to the planning chat.”. Say “yes” or “no”.
+- says: “I didn’t catch that. End the agent’s turn? Say “yes” or “keep it going”. What would you like to do?”
+- notice: That sounded like “Switch to the planning chat.”. Say “yes, cancel it” or “keep it going”.
 
 ## says “Switch to”
 
 - stops what is said
 - ends what is heard
-- says: “I didn’t catch that. Cancel the turn?”
-- notice: That sounded like “Switch to”. Say “yes” or “no”.
+- says: “I didn’t catch that. End the agent’s turn? Say “yes” or “keep it going”. What would you like to do?”
+- notice: That sounded like “Switch to”. Say “yes, cancel it” or “keep it going”.
 
 ## says “Switch chats”
 
 - stops what is said
 - ends what is heard
-- says: “I didn’t catch that. Cancel the turn?”
-- notice: That sounded like “Switch chats.”. Say “yes” or “no”.
+- says: “I didn’t catch that. End the agent’s turn? Say “yes” or “keep it going”. What would you like to do?”
+- notice: That sounded like “Switch chats.”. Say “yes, cancel it” or “keep it going”.
 
 ## says “More detail”
 
 - stops what is said
 - ends what is heard
-- says: “I didn’t catch that. Cancel the turn?”
-- notice: That sounded like “More detail.”. Say “yes” or “no”.
+- says: “I didn’t catch that. End the agent’s turn? Say “yes” or “keep it going”. What would you like to do?”
+- notice: That sounded like “More detail.”. Say “yes, cancel it” or “keep it going”.
 
 ## says “Run the tests”
 
 - stops what is said
 - ends what is heard
-- says: “I didn’t catch that. Cancel the turn?”
-- notice: That sounded like “Run the tests.”. Say “yes” or “no”.
+- says: “I didn’t catch that. End the agent’s turn? Say “yes” or “keep it going”. What would you like to do?”
+- notice: That sounded like “Run the tests.”. Say “yes, cancel it” or “keep it going”.
 
 ## says “Merge ticket 99”, in doubt
 
 - stops what is said
 - ends what is heard
-- says: “I didn’t catch that. Cancel the turn?”
-- notice: That sounded like “Merge ticket 99.”. Say “yes” or “no”.
+- says: “I didn’t catch that. End the agent’s turn? Say “yes” or “keep it going”. What would you like to do?”
+- notice: That sounded like “Merge ticket 99.”. Say “yes, cancel it” or “keep it going”.
 
 ## says “Hm”, too short to be sure of
 
 - stops what is said
 - ends what is heard
-- says: “I didn’t catch that. Cancel the turn?”
-- notice: That sounded like “Hm.”. Say “yes” or “no”.
+- says: “I didn’t catch that. End the agent’s turn? Say “yes” or “keep it going”. What would you like to do?”
+- notice: That sounded like “Hm.”. Say “yes, cancel it” or “keep it going”.
 
 ## makes a sound with no words
 
 - stops what is said
 - ends what is heard
-- says: “I didn’t catch that. Cancel the turn?”
-- notice: No words were heard. Say “yes” or “no”.
+- says: “I didn’t catch that. End the agent’s turn? Say “yes” or “keep it going”. What would you like to do?”
+- notice: No words were heard. Say “yes, cancel it” or “keep it going”.
 
 ## can't be written down
 

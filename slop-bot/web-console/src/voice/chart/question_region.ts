@@ -1,7 +1,11 @@
-import { answerToCommand, isOfList } from "../command_question";
+import { pressed } from "../buttons";
+import { answerToCommand } from "../command_question";
 import { openQuestion } from "../desk";
+import type { Stray } from "../held";
+import { heldOrder, isDropping } from "../held_orders";
+import { asksForHelp } from "../help";
 import type { Question } from "../outbox";
-import { answerToCancel, answerToWords, askAgain, hint, identityOf, isChoosing, isLikeAnOrder, type Open } from "../questions";
+import { answerToCancel, answerToWords, askAgain, buttonsOf, helpWith, hint, identityOf, isLikeAnOrder, mayAnswer, type Open } from "../questions";
 import type { Words } from "../spoken_request";
 import { inParts } from "../wording";
 import { isJoined, isSameChat } from "./chat_region";
@@ -18,11 +22,14 @@ import { ignored } from "./statechart";
 // waits, and is asked from its start after that.
 
 type State = "none" | "on_screen" | "wording" | "being_read" | "dying_away" | "open";
-type Kind = "SELECT" | "ASKING" | "WORDED" | "NOT_SAID" | "HEARD_OUT" | "FADED" | "TALKED_OVER" | "ANSWER";
+type Kind = "SELECT" | "ASKING" | "WORDED" | "NOT_SAID" | "HEARD_OUT" | "FADED" | "TALKED_OVER" | "ANSWER" | "ANSWER_DOUBTED";
 type Moves<T extends Event["type"]> = DeskMoves<State, T>;
 type When<T extends Event["type"]> = DeskCondition<T>;
 
 type Asked = Pick<Context, "command" | "question" | "doubtfulCancel">;
+
+// Why what was said may be no answer of the user's. own: it may be the page's own voice.
+export type AnswerDoubt = Stray | "own";
 
 const openIn = ({ command, question, doubtfulCancel }: Asked): Open | undefined => openQuestion({ command, question, doubtfulCancel });
 export const openId = (context: Asked) => identityOf(openIn(context));
@@ -48,7 +55,7 @@ const isAskedAnew = (context: Context, event: Of<"ASKING">) => event.anew || ide
 const put = (before: Effect[]) => (context: Context, event: Of<"ASKING">): Did => {
   const open = asks(context, event)!;
   const id = identityOf(open)!;
-  return { keep: { question: event.question, put: id }, do: [...before, { do: "put_question", id, visit: context.attempt, open }] };
+  return { keep: { question: event.question, put: id, missed: undefined }, do: [...before, { do: "put_question", id, visit: context.attempt, open }] };
 };
 
 // before: what has to end first, by the state that is left. to: where the same
@@ -101,12 +108,18 @@ export const settled: Did = { do: [{ do: "notice", text: "That was already settl
 
 const toCancel = (context: Context, { id, text, unclear }: Of<"ANSWER">) => !!context.doubtfulCancel && openId(context) === id && !!answerToCancel(text, unclear);
 const toCommand = (context: Context, { id, text, unclear }: Of<"ANSWER">) => !!context.command && askedId(context) === id && !!answerToCommand(context.command, text, unclear);
-const toWords = ({ command, question }: Context, { id, text, unclear }: Of<"ANSWER">) => !command && question && identityOf(question) === id ? answerToWords(question, text, unclear) : undefined;
+
+// "Send that" may be about what is held as well, so then it sends neither.
+const maySendHeld = ({ held }: Context, text: string) => { const order = heldOrder(text); return !!held.length && order?.do === "send" && !order.loose; };
+const toWords = (context: Context, { id, text, unclear }: Of<"ANSWER">) => {
+  const { command, question } = context;
+  return !command && question && identityOf(question) === id && !maySendHeld(context, text) ? answerToWords(question, text, unclear) : undefined;
+};
 const says = (is: "yes" | "no" | "number"): When<"ANSWER"> => ({ name: is, holds: (context, event) => toWords(context, event)?.is === is });
 const answered = (act: (question: Question, event: Of<"ANSWER">) => Effect[]) => ({ question }: Context, event: Of<"ANSWER">): Did => ({ do: [...act(question!, event), { do: "answered" }] });
 
-const notUnderstood = ({ text }: Of<"ANSWER">, then: string): Effect =>
-  ({ do: "notice", text: (text ? `That sounded like “${text}”. ` : "No words were heard. ") + then });
+const notice = (text: string): Effect => ({ do: "notice", text });
+const notUnderstood = ({ text }: Of<"ANSWER">, then: string): Effect => notice((text ? `That sounded like “${text}”. ` : "No words were heard. ") + then);
 
 const understood: Moves<"ANSWER"> = [
   { when: { name: "settled already", holds: (context, { id }) => !isAsked(context, id) }, act: () => settled },
@@ -123,21 +136,96 @@ const understood: Moves<"ANSWER"> = [
   },
 ];
 
-const answer = (...before: Effect[]): Moves<"ANSWER"> => [
-  ...understood,
-  { when: { name: "to what waits, and not understood", holds: (context, { id }) => isWaiting(context, id) }, act: (_, event) => ({ do: [notUnderstood(event, "You’ll be asked again.")] }) },
-  {
-    // There is more than one way to say which chat, so whoever isn't looking has
-    // to hear each time that theirs wasn't understood. Over the list any name will
-    // do, so what is said to somebody else would have it ask for ever.
-    when: { name: "not understood, the first time or of several chats", holds: (context, { id }) => context.unclear !== id || (isChoosing(openIn(context)!) && !isOfList(context.command)) },
-    to: "being_read",
-    act: (context, event) => {
-      const { keep, do: then } = readOut(context, event.id, { text: askAgain(openIn(context)!, event.text), source: "announcement" });
-      return { keep: { ...keep, unclear: event.id }, do: [...before, notUnderstood(event, hint(openIn(context)!)), ...then] };
-    },
+// isOwnButton reports whether words are on a button of the question that is open, or
+// mean its "no". unclear: they may have been misheard, which is too little to agree by.
+export function isOwnButton(context: Asked, text: string, unclear: boolean) {
+  const open = openIn(context);
+  const button = open && pressed(buttonsOf(open), text);
+  return button === "no" || (!!open && isDropping(text)) || (!!button && !unclear);
+}
+
+// Whoever isn't looking has to hear each time that they weren't understood. A
+// television doesn't, and would have the page talk for ever. So what may be somebody
+// else's is answered this often in a row, and after that only once it was quiet for
+// a while.
+const mostMissed = 3;
+const LULL_MS = 30_000;
+
+type Missed = Of<"ANSWER"> | Of<"ANSWER_DOUBTED">;
+
+const missedBefore = ({ missed: before }: Context, id: string | undefined) => before?.id === id ? before : undefined;
+
+function hasPatience(context: Context, at: number) {
+  const before = missedBefore(context, openId(context));
+  return !before || before.count < mostMissed || at - before.at >= LULL_MS;
+}
+
+// isForPage reports whether words were certainly said to the page.
+function isForPage(open: Open, event: Missed) {
+  if (event.held) return true;
+  if (event.type === "ANSWER") return !event.echo && mayAnswer(open, event.text);
+  return (event.why === "brief" || event.why === "stop") && mayAnswer(open, event.text);
+}
+
+// isNobodys reports whether nobody has to hear that words weren't understood.
+function isNobodys(open: Open, event: Missed) {
+  if (event.type === "ANSWER" || event.held) return false;
+  return event.noise || ((event.why === "distant" || event.why === "made_up") && !mayAnswer(open, event.text));
+}
+
+const isTold = {
+  name: "to be told aloud",
+  holds: (context: Context, event: Missed) => {
+    const open = openIn(context)!;
+    return !isNobodys(open, event) && (isForPage(open, event) || hasPatience(context, event.at));
   },
-  { act: (context, event) => ({ do: [notUnderstood(event, hint(openIn(context)!))] }) },
+};
+
+// missed counts one more. It is not told aloud, but it wasn't quiet either.
+function missed(context: Context, { at }: Missed) {
+  const id = openId(context)!;
+  const count = Math.min((missedBefore(context, id)?.count ?? 0) + 1, mostMissed);
+  return { id, count, at };
+}
+
+// tell has the user hear what they can say, once it has done the rest. Help that they
+// asked for starts the count again.
+function tell(context: Context, event: Missed, does: Effect[], why?: string): Did {
+  const open = openIn(context)!;
+  const isHelp = asksForHelp(event.text);
+  const now = missed(context, event);
+  const waits = now.count === mostMissed && !isForPage(open, event);
+  const { keep, do: then } = readOut(context, openId(context)!, isHelp ? helpWith(open) : askAgain(open, { said: event.text, why, waits }));
+  return { keep: { ...keep, missed: isHelp && event.type === "ANSWER" ? undefined : now }, do: [...does, ...then] };
+}
+
+const answer = (...before: Effect[]): Moves<"ANSWER"> => [
+  understood[0],
+  {
+    // Whatever it is that they lost track of, only what is open can be answered.
+    when: { name: "a call for help", holds: (_, { text }) => asksForHelp(text) }, to: "being_read",
+    act: (context, event) => tell(context, event, [...before, notice(hint(openIn(context)!))]),
+  },
+  ...understood.slice(1),
+  { when: { name: "to what waits, and not understood", holds: (context, { id }) => isWaiting(context, id) }, act: (_, event) => ({ do: [notUnderstood(event, "You’ll be asked again.")] }) },
+  { when: isTold, to: "being_read", act: (context, event) => tell(context, event, [...before, notUnderstood(event, hint(openIn(context)!))]) },
+  { act: (context, event) => ({ keep: { missed: missed(context, event) }, do: [notUnderstood(event, hint(openIn(context)!))] }) },
+];
+
+const notAnAnswer: Record<AnswerDoubt, { shown: string; said: string }> = {
+  distant: { shown: "That was much quieter than you usually are, so it didn’t answer the question. Say it again, or answer on screen.", said: "That was much quieter than you usually are." },
+  brief: { shown: "That was too short to be sure of, so it didn’t answer the question. Say it again, or answer on screen.", said: "That was too short to be sure of." },
+  made_up: { shown: "That didn’t sound like an answer, so nothing was done. Say it again, or answer on screen.", said: "That didn’t sound like an answer." },
+  stop: { shown: "That may have been “Stop”, so it didn’t answer the question. Say “no”, or answer on screen.", said: "I’m not sure what that was." },
+  own: { shown: "That may have been this page’s own words, so it didn’t count. Say “yes” to agree, or answer on screen.", said: "That may have been my own voice." },
+};
+
+const toldOnScreen = (_: Context, { why }: Of<"ANSWER_DOUBTED">): Did => ({ do: [notice(notAnAnswer[why].shown)] });
+
+const doubted = (...before: Effect[]): Moves<"ANSWER_DOUBTED"> => [
+  { when: { name: "not to what is open", holds: (context, { id }) => openId(context) !== id }, act: toldOnScreen },
+  { when: isTold, to: "being_read", act: (context, event) => tell(context, event, [...before, notice(notAnAnswer[event.why].shown)], notAnAnswer[event.why].said) },
+  { act: (context, event) => ({ keep: { missed: missed(context, event) }, ...toldOnScreen(context, event) }) },
 ];
 
 const isRead = { name: "another question", holds: ({ reading }: Context, { id }: { id: string }) => reading?.id !== id };
@@ -150,14 +238,14 @@ export const question: DeskRegion<State, Kind> = {
     none: {
       // Its chat is open again, but not its name said yet.
       SELECT: ignored, ASKING: asking({ to: "on_screen" }), WORDED: ignored, ...silent, TALKED_OVER: ignored,
-      ANSWER: [{ act: () => settled }],
+      ANSWER: [{ act: () => settled }], ANSWER_DOUBTED: [{ act: toldOnScreen }],
     },
     // Nothing of it is being read, or will be until it is put again.
-    on_screen: { SELECT: ignored, ASKING: asking(), WORDED: worded(), ...silent, TALKED_OVER: ignored, ANSWER: answer() },
+    on_screen: { SELECT: ignored, ASKING: asking(), WORDED: worded(), ...silent, TALKED_OVER: ignored, ANSWER: answer(), ANSWER_DOUBTED: doubted() },
     // It is about to be read as it is.
-    wording: { SELECT: ignored, ASKING: asking(), WORDED: worded(), ...silent, TALKED_OVER: ignored, ANSWER: answer() },
+    wording: { SELECT: ignored, ASKING: asking(), WORDED: worded(), ...silent, TALKED_OVER: ignored, ANSWER: answer(), ANSWER_DOUBTED: doubted() },
     being_read: {
-      SELECT: leaves(), ASKING: asking(), WORDED: worded(), FADED: ignored, TALKED_OVER: talkedOver, ANSWER: answer(),
+      SELECT: leaves(), ASKING: asking(), WORDED: worded(), FADED: ignored, TALKED_OVER: talkedOver, ANSWER: answer(), ANSWER_DOUBTED: doubted(),
       NOT_SAID: [{ when: isRead }, { to: "open" }],
       HEARD_OUT: [
         { when: isRead },
@@ -168,10 +256,10 @@ export const question: DeskRegion<State, Kind> = {
       ],
     },
     dying_away: {
-      SELECT: leaves(stop), ASKING: asking({ before: [stop] }), WORDED: worded(stop), NOT_SAID: ignored, HEARD_OUT: ignored, TALKED_OVER: talkedOver, ANSWER: answer(stop),
+      SELECT: leaves(stop), ASKING: asking({ before: [stop] }), WORDED: worded(stop), NOT_SAID: ignored, HEARD_OUT: ignored, TALKED_OVER: talkedOver, ANSWER: answer(stop), ANSWER_DOUBTED: doubted(stop),
       FADED: [{ to: "open" }],
     },
     // What was said over its reading came to nothing, and it was heard to its end.
-    open: { SELECT: ignored, ASKING: asking(), WORDED: worded(), ...silent, TALKED_OVER: ignored, ANSWER: answer() },
+    open: { SELECT: ignored, ASKING: asking(), WORDED: worded(), ...silent, TALKED_OVER: ignored, ANSWER: answer(), ANSWER_DOUBTED: doubted() },
   },
 };
