@@ -228,9 +228,9 @@ adapter, and turbo was given them again beside it. **It passes all but two,** so
 | at -35 dB, in quiet | 4.6% (3.7 to 5.6) | 7.2% (6.0 to 8.3) |
 | a transcript in quiet: half, 95% within | 33, 41 ms, or 46, 118 ms on a busier machine | 171, 181 ms |
 | scraps up to 300 ms sent, of 360 | 0 | 5 |
-| "yes", "no", "stop" and "go" sent, of 100 each | 95, 94, 89, 82 | being measured |
-| "stop" with others talking | 81 | being measured |
-| "up", "down", "left" and "off" sent, of 400 | 2 | being measured |
+| "yes", "no", "stop" and "go" sent, of 100 each | 95, 94, 89, 82 | 95, 97, 95, 91 |
+| "stop" with others talking | 81 | 98 |
+| "up", "down", "left" and "off" sent, of 400 | 2 | 2 |
 | short commands of two words or more sent, of 192 | 191 | 191 |
 | "stop" over a reply, at -13 to -30 dB, target 80 of 100 | 84 to 97 | 93 to 99 |
 | the same, at -35 dB | 69 | 92 |
@@ -238,8 +238,8 @@ adapter, and turbo was given them again beside it. **It passes all but two,** so
 | an early "stop", in a reply that says it later on, target 88 of 100 | **72 to 83, missed** | 96 to 99 |
 | in one that starts with it, 1 to 2.5 s in, target 25 of 100 | **14**, 27, 65, 62 | 49, 41, 87, 96 |
 | echoes taken for an order there, 80 replies | 0 | 0 |
-| over a reply's own "stop", 1.5 and 2 s in, target 80 of 100 | **70, 67, missed** | being measured |
-| echoes that ended a reply there, of 576 | 0 | being measured |
+| over a reply's own "stop", 1.5 and 2 s in, target 80 of 100 | **70, 67, missed** | 95, 98 |
+| echoes that ended a reply there, of 576 | 0 | 20 |
 
 Both misses seem to have one cause. Parakeet writes a lone "stop" down correctly, but is
 less sure of it than [the limits](#how-sure-parakeet-is) for a reply that says "stop" too
