@@ -134,6 +134,8 @@ func (f *fake) transcribe() {
 	switch pcm {
 	case "crash!":
 		os.Exit(3)
+	case "": // as the engine does
+		message{1}.send()
 	case "refuse":
 		message{1}.text("secret").send()
 	case "halves":
@@ -277,6 +279,7 @@ func TestHowSureItIs(t *testing.T) {
 		words      []float64 // nil if nobody knows
 	}{
 		"nothing said":               {"on the cpu", "silent", []float64{}},
+		"nothing recorded":           {"on the cpu", "", []float64{}},
 		"no words":                   {"on the cpu", "nowords.", nil},
 		"not a number":               {"on the cpu", "nan!", nil},
 		"a token of no word":         {"on the cpu", "astray", nil},

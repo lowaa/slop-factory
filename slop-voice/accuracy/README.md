@@ -231,7 +231,7 @@ adapter, and turbo was given them again beside it. **It passes all but two,** so
 | "yes", "no", "stop" and "go" sent, of 100 each | 95, 94, 89, 82 | 95, 97, 95, 91 |
 | "stop" with others talking | 81 | 98 |
 | "up", "down", "left" and "off" sent, of 400 | 2 | 2 |
-| short commands of two words or more sent, of 192 | 191 | 191 |
+| short commands of two words or more sent, of 204 | 203 | 203 |
 | "stop" over a reply, at -13 to -30 dB, target 80 of 100 | 84 to 97 | 93 to 99 |
 | the same, at -35 dB | 69 | 92 |
 | echoes taken for an order there, nine sets | **0** | 11 |

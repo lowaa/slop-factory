@@ -128,7 +128,10 @@ func (h *host) exchange(ctx context.Context, r *provider.Recording) (*provider.T
 		return nil, errRate
 	}
 	if _, err := r.Audio.Reader().Read(nil); errors.Is(err, content.ErrDiscarded) {
-		return nil, err // it would have no length, as silence does
+		return nil, err // it has no length either
+	}
+	if r.Audio.Len() == 0 {
+		return (&answer{}).transcription(h.sure), nil // the engine refuses to look at nothing
 	}
 	asked := ask(h.In, r)
 	if asked != nil && !errors.Is(asked, content.ErrDiscarded) {
