@@ -442,7 +442,7 @@ const givingUp = exploreAll(["RUN", "GO_TO", "FOUND", "ASK", "SELECT", "CHAT_OPE
   (event.type === "SELECT" && event.made) || (event.type === "ASK" && event.ask.kind !== "which" && event.ask.kind !== "held" && event.ask.kind !== "clear") || (event.type === "ASK" && isOfList(event)) || ("attempt" in event && event.attempt === 0));
 const asking = exploreAll([...ofQuestions, ...ofBoth, "NO", "SELECT", "LEAVE", "CHAT_OPENED"], event => event.type === "ASK" && (event.ask.kind !== "which" || isOfList(event)));
 const turns = exploreAll([...ofTurns, "ANSWER", "HUSH", "SELECT", "LEAVE", "CHAT_OPENED"]);
-const speech = exploreAll([...ofSpeech, "PRESS", "RELEASE", "LINK_OPENED", "LINK_LOST"], event =>
+const speech = exploreAll([...ofSpeech, "PRESS", "RELEASE", "MICROPHONE_OFF", "LINK_OPENED", "LINK_LOST"], event =>
   (event.type === "LINK_OPENED" && event.reason === "recovery") || (event.type === "LINK_LOST" && event.failed));
 // What is said of a request that the user goes on with.
 const resuming = exploreAll(["GOES_ON", "WENT_ON", "SAY", "PREPARED", "PLAYED", "SAY_HELD", "ANSWERED_BEFORE", "STOP_SPEAKING", "LINK_OPENED", "HANDS_FREE_ON"], (event, world) =>
@@ -785,6 +785,11 @@ describe("in every state that can be reached", () => {
       expect(after.context.unspoken).toEqual(["20"]);
       expect(effects.map(effect => effect.do)).toContain("notice");
     }
+  });
+
+  it("keeps something waiting only as long as the button is held, whatever ends that", () => {
+    expect(speech.steps.some(({ from, event }) => event.type === "MICROPHONE_OFF" && from.snapshot.context.unsaid.length)).toBe(true);
+    always(({ at, context }) => !context.unsaid.length || at.microphone === "holding", speech);
   });
 
   it("stops all that is said at a word, and says nothing that waited", () => {
