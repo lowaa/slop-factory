@@ -3377,7 +3377,10 @@ type Choice struct {
 	// For synthesis: Speak.pronunciations have an effect.
 	Pronounces bool `protobuf:"varint,8,opt,name=pronounces,proto3" json:"pronounces,omitempty"`
 	// Set if it sends data to another machine.
-	Destination   *Destination `protobuf:"bytes,9,opt,name=destination,proto3" json:"destination,omitempty"`
+	Destination *Destination `protobuf:"bytes,9,opt,name=destination,proto3" json:"destination,omitempty"`
+	// How it differs from the others of its kind, in a few plain words, such as
+	// "faster". Blank if nobody has said.
+	InShort       string `protobuf:"bytes,10,opt,name=in_short,json=inShort,proto3" json:"in_short,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3473,6 +3476,13 @@ func (x *Choice) GetDestination() *Destination {
 		return x.Destination
 	}
 	return nil
+}
+
+func (x *Choice) GetInShort() string {
+	if x != nil {
+		return x.InShort
+	}
+	return ""
 }
 
 type Destination struct {
@@ -3921,7 +3931,7 @@ const file_slopvoice_v1_voice_proto_rawDesc = "" +
 	"\x11GetChoicesRequest\"~\n" +
 	"\x12GetChoicesResponse\x12.\n" +
 	"\achoices\x18\x01 \x03(\v2\x14.slopvoice.v1.ChoiceR\achoices\x128\n" +
-	"\bdefaults\x18\x02 \x01(\v2\x1c.slopvoice.v1.SpokenDefaultsR\bdefaults\"\xa3\x02\n" +
+	"\bdefaults\x18\x02 \x01(\v2\x1c.slopvoice.v1.SpokenDefaultsR\bdefaults\"\xbe\x02\n" +
 	"\x06Choice\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +
@@ -3933,7 +3943,9 @@ const file_slopvoice_v1_voice_proto_rawDesc = "" +
 	"\n" +
 	"pronounces\x18\b \x01(\bR\n" +
 	"pronounces\x12;\n" +
-	"\vdestination\x18\t \x01(\v2\x19.slopvoice.v1.DestinationR\vdestination\"U\n" +
+	"\vdestination\x18\t \x01(\v2\x19.slopvoice.v1.DestinationR\vdestination\x12\x19\n" +
+	"\bin_short\x18\n" +
+	" \x01(\tR\ainShort\"U\n" +
 	"\vDestination\x12\x12\n" +
 	"\x04host\x18\x01 \x01(\tR\x04host\x12\x18\n" +
 	"\arelayed\x18\x02 \x01(\bR\arelayed\x12\x18\n" +

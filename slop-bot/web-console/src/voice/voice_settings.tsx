@@ -209,11 +209,15 @@ function Service({ kind, label, state, change }: Part & { kind: Chosen; label: s
   const { settings, choices } = state.personal;
   const all = choices?.choices.filter(choice => choice.kind === kind) ?? [];
   const chosen = settings[kind];
-  const names = Object.fromEntries(all.map(({ name, model, selected, state: is, destination }) =>
-    [selected ? "" : name, `${name}, ${model}${destination ? ", to " + destination.host : ""}${selected ? " (default)" : ""}${states[is] ?? ""}`]));
+  const names = Object.fromEntries(all.map(({ name, model, inShort, selected, state: is, destination }) =>
+    [selected ? "" : name, `${name}${inShort ? ": " + inShort : ", " + model}${destination ? ", to " + destination.host : ""}${selected ? " (default)" : ""}${states[is] ?? ""}`]));
   // Chosen by name, though it has become the default or is gone.
   if (!(chosen in names)) names[chosen] = all.some(({ name }) => name === chosen) ? `${chosen} (default for now)` : chosen ? `${chosen} (no longer offered)` : "None";
-  return <Choose label={label} value={chosen} names={names} order={Object.keys(names)} change={name => change({ [kind]: name })} />;
+  const used = all.find(({ name, selected }) => chosen ? name === chosen : selected);
+  return (
+    <Choose label={label} value={chosen} names={names} order={Object.keys(names)} change={name => change({ [kind]: name })}
+      hint={used?.inShort && `Uses ${used.model}.`} />
+  );
 }
 
 function Services(part: Part) {

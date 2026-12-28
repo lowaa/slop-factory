@@ -158,6 +158,7 @@ func TestChoicesHaveNoSecrets(t *testing.T) {
 	r := registry(&engine{rate: outputRate})
 	c, err := config.Parse([]byte(yaml), &config.Source{Adapters: r.Infos()})
 	require.NoError(t, err)
+	c.Transcription["b"].InShort = "faster"
 	s := service.New(&service.Options{Config: c, Builder: &provider.Builder{Registry: r}, Logger: slog.New(slog.DiscardHandler)})
 	a := &API{voice: s}
 
@@ -191,6 +192,8 @@ func TestChoicesHaveNoSecrets(t *testing.T) {
 		"summary/cloud selected to words.example:8443",
 	}, got)
 	assert.Equal(t, []string{"w", "x"}, res.GetChoices()[4].GetVoices())
+	assert.Empty(t, res.GetChoices()[0].GetInShort())
+	assert.Equal(t, "faster", res.GetChoices()[1].GetInShort())
 	assert.True(t, res.GetChoices()[3].GetPronounces())
 	assert.False(t, res.GetChoices()[5].GetPronounces())
 	d := res.GetDefaults()

@@ -36,7 +36,7 @@ func TestTheConfigAddsToTheCatalogue(t *testing.T) {
 transcription: {a: {adapter: engine, model: built-in}, b: {adapter: engine, model: mine, device: gpu}}
 synthesis: {s: {adapter: engine, model: speaks, voices: [amy]}}
 models:
-  mine: {kind: transcription, adapter: engine, files: [`+file+sumA+`}]}
+  mine: {kind: transcription, adapter: engine, in_short: "faster, less accurate", files: [`+file+sumA+`}]}
   speaks: {kind: synthesis, adapter: engine, voices: [amy, bob], files: [`+file+sumA+`}]}
 `), managed())
 	require.NoError(t, err)
@@ -45,6 +45,8 @@ models:
 	assert.Equal(t, "mine", mine.Name)
 	assert.Equal(t, []string{"cpu", "gpu"}, mine.Devices, "either, unless it says")
 	assert.Equal(t, int64(3), mine.Size())
+	assert.Equal(t, "faster, less accurate", c.Transcription["b"].InShort, "its profile's too")
+	assert.Empty(t, c.Transcription["a"].InShort)
 
 	src := managed()
 	c, err = config.Parse([]byte("models: {built-in: {kind: synthesis, adapter: other, voices: [v], files: ["+file+sumA+"}]}}"), src)
@@ -81,6 +83,8 @@ func TestModelProblems(t *testing.T) {
 		"device":           {"{devices: [tpu], " + good + "[" + file + sumA + "}]}", "expected cpu, gpu or both"},
 		"no voices":        {"{kind: synthesis, adapter: engine, files: [" + file + sumA + "}]}", "a synthesis model lists its voices"},
 		"voices elsewhere": {"{voices: [a], " + good + "[" + file + sumA + "}]}", "no other has any"},
+		"long in short":    {"{in_short: " + strings.Repeat("a", 41) + ", " + good + "[" + file + sumA + "}]}", "m.in_short: at most 40 characters"},
+		"lines in short":   {`{in_short: "a\nb", ` + good + "[" + file + sumA + "}]}", "m.in_short: at most 40 characters, on one line"},
 		"no files":         {"{" + good + "[]}", "list at least one"},
 		"empty file":       {"{" + good + "[null]}", "files[0]: empty"},
 		"leaves its place": {"{" + good + "[{name: ../w, url: 'https://a.example/w', size: 1, sha256: " + sumA + "}]}", "files[0].name: expected a plain"},

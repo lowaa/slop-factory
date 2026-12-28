@@ -37,6 +37,7 @@ func choiceOf(c *service.Choice) *pb.Choice {
 	res := &pb.Choice{
 		Kind: string(p.Kind), Name: p.Name, Model: p.Model, Selected: c.Selected,
 		State: states[c.State], Reason: string(c.Reason), Voices: p.Voices, Pronounces: p.Pronounces,
+		InShort: p.InShort,
 	}
 	if to := p.Destination(); to.OffHost {
 		res.Destination = &pb.Destination{Host: to.Host, Relayed: !p.Endpoint.OffHost(), Consent: p.Consent()}

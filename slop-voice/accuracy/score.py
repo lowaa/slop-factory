@@ -10,6 +10,11 @@ makes one of "colour" and "color" or "twenty" and "20". Exits 1 above a target.
 It also splits the words wrong into names (of people, places, organisations,
 brands and works), terms (foreign or specialist words that a reader may not
 know either) and the rest, by names.json. --errors lists every clip with one.
+
+Then it compares the words with an r that Australians don't sound, as in "Mars",
+with the rest: unsounded_r.txt lists them. Such words are longer than the rest,
+and long words are wrong more often, so it also gives what the rest would score
+if they were as long.
 """
 
 import json
@@ -26,6 +31,7 @@ TARGETS = {"quiet": 0.05, "noise": 0.15}
 HERE = Path(__file__).parent
 KINDS = ("names", "terms", "other")
 RESAMPLES = 2000
+LONGEST = 10  # letters, and more counts as this
 
 
 @dataclass
@@ -42,9 +48,36 @@ class Tally:
 
 
 @dataclass
+class Rs:
+    """The words with an unsounded r, and the rest, by how many letters they have."""
+
+    dropped: dict[int, Tally] = field(default_factory=dict)
+    rest: dict[int, Tally] = field(default_factory=dict)
+
+    def add(self, other: "Rs") -> None:
+        for mine, theirs in ((self.dropped, other.dropped), (self.rest, other.rest)):
+            for letters, tally in theirs.items():
+                mine.setdefault(letters, Tally()).add(tally)
+
+    def as_long(self) -> float:
+        """The rest's share of words wrong, were they as long as the others."""
+        both = {n: t for n, t in self.dropped.items() if n in self.rest}
+        words = sum(t.words for t in both.values())
+        return sum(t.words * self.rest[n].share() for n, t in both.items()) / words if words else 0.0
+
+
+def summed(tallies: Iterable[Tally]) -> Tally:
+    t = Tally()
+    for one in tallies:
+        t.add(one)
+    return t
+
+
+@dataclass
 class Clip:
     said: str
     heard: str
+    rs: dict[str, Rs] = field(default_factory=lambda: {k: Rs() for k in KINDS})
     tallies: dict[str, Tally] = field(default_factory=lambda: {k: Tally() for k in KINDS})
 
     def wrong(self) -> int:
@@ -54,9 +87,10 @@ class Clip:
 class Scorer:
     """Counts each said word as right or wrong, and the kind of word it is."""
 
-    def __init__(self, tags: dict[str, dict[str, list[str]]], plain: Callable[[str], str]):
+    def __init__(self, tags: dict[str, dict[str, list[str]]], plain: Callable[[str], str], unsounded: Iterable[str] = ()):
         self.tags = tags
         self.plain = plain
+        self.unsounded = frozenset(unsounded)
 
     def kinds(self, file: str, words: list[str]) -> list[str]:
         kinds = ["other"] * len(words)
@@ -71,6 +105,11 @@ class Scorer:
                 if not found:
                     raise ValueError(f"{file}: {phrase!r} is not in {' '.join(words)!r}")
         return kinds
+
+    def drops_r(self, words: list[str], i: int) -> bool:
+        """Before a vowel a last r is sounded after all, as in "far away"."""
+        linked = words[i].endswith(("r", "re")) and i + 1 < len(words) and words[i + 1][0] in "aeiou"
+        return words[i] in self.unsounded and not linked
 
     def score(self, file: str, said: str, heard: str) -> Clip:
         ref, hyp = self.plain(said).split(), self.plain(heard).split()
@@ -90,6 +129,10 @@ class Scorer:
                 inserted += [chunk.ref_start_idx] * (chunk.hyp_end_idx - chunk.hyp_start_idx)
         for i, w in enumerate(wrong):
             clip.tallies[kinds[i]].wrong += w
+            if ref[i].isalpha():  # the normaliser makes digits of "four" and "third"
+                rs = clip.rs[kinds[i]]
+                side = rs.dropped if self.drops_r(ref, i) else rs.rest
+                side.setdefault(min(len(ref[i]), LONGEST), Tally()).add(Tally(1, w))
         for at in inserted:
             clip.tallies[self.blame(at, kinds, wrong)].wrong += 1
         return clip
@@ -104,11 +147,8 @@ class Scorer:
 
 
 def total(clips: Iterable[Clip], kinds: Iterable[str] = KINDS) -> Tally:
-    t = Tally()
-    for c in clips:
-        for k in kinds:
-            t.add(c.tallies[k])
-    return t
+    kinds = tuple(kinds)
+    return summed(c.tallies[k] for c in clips for k in kinds)
 
 
 def interval(clips: list[Clip], kinds: Iterable[str] = KINDS) -> tuple[float, float]:
@@ -138,17 +178,40 @@ def report(name: str, clips: list[Clip]) -> tuple[list[str], bool]:
     return lines, target is not None and everything.share() >= target
 
 
+def report_rs(clips: list[Clip]) -> list[str]:
+    """Counts words left out or misheard, but not words added, which have no r."""
+    lines = []
+    for label, kinds in (("every word", KINDS), ("all but names", ("terms", "other"))):
+        def of(some: Iterable[Clip], kinds: tuple[str, ...] = kinds) -> tuple[Tally, Tally, float]:
+            rs = Rs()
+            for c in some:
+                for k in kinds:
+                    rs.add(c.rs[k])
+            return summed(rs.dropped.values()), summed(rs.rest.values()), rs.as_long()
+
+        draw = random.Random(0)
+        more = sorted(d.share() - as_long for d, _, as_long in
+                      (of(draw.choices(clips, k=len(clips))) for _ in range(RESAMPLES)))
+        dropped, rest, as_long = of(clips)
+        lines.append(f"  unsounded r, {label}: {dropped.wrong} of {dropped.words} wrong, {dropped.share():.1%};"
+                     f" the rest {rest.wrong} of {rest.words}, {rest.share():.1%}, or {as_long:.1%} if as long:"
+                     f" {(dropped.share() - as_long) * 100:+.1f} points"
+                     f" (95%: {more[int(RESAMPLES * 0.025)] * 100:+.1f} to {more[int(RESAMPLES * 0.975) - 1] * 100:+.1f})")
+    return lines
+
+
 def main(argv: list[str]) -> int:
     directory = Path(argv[1])
     heard = json.loads((directory / "heard.json").read_text())
     files = {c["text"]: c["file"] for c in json.loads((HERE / "clips.json").read_text()) if c["set"] == "australian"}
-    scorer = Scorer(json.loads((HERE / "names.json").read_text()), EnglishTextNormalizer())
+    scorer = Scorer(json.loads((HERE / "names.json").read_text()), EnglishTextNormalizer(),
+                    (HERE / "unsounded_r.txt").read_text().split())
     missed = False
     for name in sorted({h["Set"] for h in heard}):
         clips = [scorer.score(files[h["Said"]], h["Said"], h["Heard"]) for h in heard if h["Set"] == name]
         lines, miss = report(name, clips)
         missed |= miss
-        print("\n".join(lines))
+        print("\n".join(lines + report_rs(clips)))
         if "--errors" in argv:
             for c in clips:
                 if c.wrong():

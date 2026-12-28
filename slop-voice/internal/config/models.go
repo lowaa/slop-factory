@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 // Model is one that Slop Voice installs and runs itself.
@@ -21,6 +22,9 @@ type Model struct {
 	// Description and Licence are for whoever chooses what to install.
 	Description string `yaml:"description"`
 	Licence     string `yaml:"licence"`
+	// InShort is how it differs from others of its kind, in a few words, for
+	// whoever chooses between them in Console.
+	InShort string `yaml:"in_short"`
 	// Devices are what it can run on: cpu, gpu or both, the default.
 	Devices []string `yaml:"devices"`
 	// Voices are those of a synthesis model.
@@ -156,6 +160,9 @@ func checkModel(name string, m *Model) (problems []error) {
 	if (m.Kind == Synthesis) != (len(m.Voices) > 0) || slices.Contains(m.Voices, "") {
 		add(".voices: a synthesis model lists its voices, and no other has any")
 	}
+	if len(m.InShort) > maxInShort || strings.ContainsFunc(m.InShort, unicode.IsControl) {
+		add(".in_short: at most %d characters, on one line", maxInShort)
+	}
 	return append(problems, checkFiles(at, m.Files)...)
 }
 
@@ -188,6 +195,9 @@ func checkFiles(at string, files []*File) (problems []error) {
 	}
 	return problems
 }
+
+// maxInShort leaves room for a profile's name beside it in a phone's list.
+const maxInShort = 40
 
 // ManifestName is the file that Slop Voice adds to a model's own.
 const ManifestName = "manifest.json"
@@ -222,6 +232,7 @@ func (v *validation) model(at string, p *Profile) {
 	if m.Kind != p.Kind || m.Adapter != p.Adapter {
 		v.add("%s.model: %s is for %s with the adapter %s", at, p.Model, m.Kind, m.Adapter)
 	}
+	p.InShort = m.InShort
 	device := string(CPU)
 	if p.Device.GPU() {
 		device = gpu
