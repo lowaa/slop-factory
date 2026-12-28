@@ -106,6 +106,18 @@ models:
         url: https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-q5_0.bin
         size: 1081140203
         sha256: d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1
+  parakeet-ultra:
+    kind: transcription
+    adapter: transcribe.cpp
+    description: Moondream's Parakeet Ultra 0.6B. For a graphics card.
+    in_short: fastest
+    # CC BY asks for the makers to be named, and for changes to be.
+    licence: CC BY 4.0. By Moondream, from NVIDIA's parakeet-tdt-0.6b-v3, converted to GGUF by handy-computer
+    files:
+      - name: model.gguf
+        url: https://huggingface.co/handy-computer/parakeet-ultra-gguf/resolve/a1539be1b849ea7463b88343e5277b373d0c4ea9/parakeet-ultra-Q8_0.gguf
+        size: 740363168
+        sha256: 007a59761e9258779f189df396b50d12b83bb5b79e66df4b955c230d2f2a0a59
   whisper-small-en:
     kind: transcription
     adapter: whisper.cpp

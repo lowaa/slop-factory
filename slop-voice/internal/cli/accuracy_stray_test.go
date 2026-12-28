@@ -182,7 +182,7 @@ func TestAccuracyOfOneWord(t *testing.T) {
 // TestAccuracyOfShortCommands has Kokoro's voices say what no recordings are of.
 func TestAccuracyOfShortCommands(t *testing.T) {
 	voices := []string{"af_heart", "af_bella", "af_nova", "am_adam", "am_eric", "am_michael", "bf_alice", "bf_emma", "bf_lily", "bm_daniel", "bm_george", "bm_lewis"}
-	r := newRealSaying(t, realTranscriber(), 200*time.Millisecond, voices)
+	r := newRealSaying(t, realTranscriber(t), 200*time.Millisecond, voices)
 	kokoro, _, err := r.set.Synthesiser("")
 	require.NoError(t, err)
 	for _, phrase := range []string{"Cancel.", "Go ahead.", "Cancel that.", "Cancel the turn.", "Second.", "Third.", "Two.", "Merge it.", "Do it.", "Carry on.", "Run the tests.", "Try again.", "Not yet.", "Show me.", "Start the build.", "Start over.", "Stop the server.", "Dismiss that.", "Dismiss all.", "Send that.", "Thank you."} {

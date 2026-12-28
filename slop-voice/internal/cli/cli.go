@@ -41,6 +41,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-voice/internal/silero"
 	"github.com/lowaa/slop-factory/slop-voice/internal/smartturn"
 	"github.com/lowaa/slop-factory/slop-voice/internal/summary"
+	"github.com/lowaa/slop-factory/slop-voice/internal/transcribecpp"
 	"github.com/lowaa/slop-factory/slop-voice/internal/voiceapi"
 	"github.com/lowaa/slop-factory/slop-voice/internal/whisper"
 )
@@ -51,12 +52,13 @@ func Registry(engines string) provider.Registry {
 	// Each has a process of its own, so that no two share a crash.
 	engine := func() *onnx.Engine { return onnx.New(&onnx.Options{Dir: engines}) }
 	return provider.Registry{
-		kokoro.Name:       kokoro.Adapter(&kokoro.Options{Dir: engines}),
-		openaispeech.Name: openaispeech.Adapter(&openaispeech.Options{}),
-		pisummary.Name:    pisummary.Adapter(&pisummary.Options{}),
-		silero.Name:       silero.Adapter(engine),
-		smartturn.Name:    smartturn.Adapter(engine),
-		whisper.Name:      whisper.Adapter(&whisper.Options{Dir: engines}),
+		kokoro.Name:        kokoro.Adapter(&kokoro.Options{Dir: engines}),
+		openaispeech.Name:  openaispeech.Adapter(&openaispeech.Options{}),
+		pisummary.Name:     pisummary.Adapter(&pisummary.Options{}),
+		silero.Name:        silero.Adapter(engine),
+		smartturn.Name:     smartturn.Adapter(engine),
+		transcribecpp.Name: transcribecpp.Adapter(&transcribecpp.Options{Dir: engines}),
+		whisper.Name:       whisper.Adapter(&whisper.Options{Dir: engines}),
 	}
 }
 

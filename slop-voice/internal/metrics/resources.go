@@ -27,6 +27,7 @@ const (
 var engines = map[string]string{
 	"slop-voice-onnx": "onnx",
 	"whisper-server":  "whisper",
+	"transcribe-host": "transcribe",
 	"pi":              "summariser",
 	"node":            "summariser",
 }

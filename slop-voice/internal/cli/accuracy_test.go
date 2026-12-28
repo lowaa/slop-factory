@@ -53,12 +53,13 @@ type clip struct {
 
 func newReal(t *testing.T) *real {
 	t.Helper()
-	return newRealWith(t, realTranscriber(), 200*time.Millisecond)
+	return newRealWith(t, realTranscriber(t), 200*time.Millisecond)
 }
 
-// realTranscriber is an installed Whisper, or whatever model an API like
-// OpenAI's has at SLOP_VOICE_ACCURACY_ENDPOINT on this machine.
-func realTranscriber() string {
+// realTranscriber is an installed model, or whatever one an API like OpenAI's has at
+// SLOP_VOICE_ACCURACY_ENDPOINT on this machine.
+func realTranscriber(t *testing.T) string {
+	t.Helper()
 	model, device := "whisper-large-v3-turbo", "gpu"
 	if os.Getenv("SLOP_VOICE_ACCURACY_DEVICE") == "cpu" {
 		model, device = "whisper-small-en", "cpu"
@@ -69,7 +70,20 @@ func realTranscriber() string {
 	if at := os.Getenv("SLOP_VOICE_ACCURACY_ENDPOINT"); at != "" {
 		return fmt.Sprintf("{adapter: openai-compatible, model: %s, endpoint: %q}", model, at)
 	}
-	return fmt.Sprintf("{adapter: whisper.cpp, model: %s, device: %s}", model, device)
+	return fmt.Sprintf("{adapter: %s, model: %s, device: %s}", adapterOf(t, model), model, device)
+}
+
+// adapterOf is what runs a built-in model or a candidate.
+func adapterOf(t *testing.T, model string) string {
+	t.Helper()
+	all, err := models.Builtin()
+	require.NoError(t, err)
+	if all.Models[model] == nil {
+		all, err = config.ParseCatalogue([]byte(candidates(t)))
+		require.NoError(t, err)
+	}
+	require.Contains(t, all.Models, model)
+	return all.Models[model].Adapter
 }
 
 // candidates are the models of accuracy/candidates.yaml, which
@@ -303,6 +317,9 @@ func TestEnginesKeepToThemselves(t *testing.T) {
 			if inode, ok := strings.CutPrefix(leads, "socket:["); ok {
 				assert.NotContains(t, online, " "+strings.TrimSuffix(inode, "]")+" ")
 				continue
+			}
+			if strings.HasPrefix(leads, "anon_inode:") {
+				continue // the kernel's own, such as an eventfd, which Linux 6.18 has as a regular file
 			}
 			info, err := os.Stat(fd)
 			if err != nil || !info.Mode().IsRegular() {

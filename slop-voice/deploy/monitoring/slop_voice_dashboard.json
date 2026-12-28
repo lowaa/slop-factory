@@ -2926,6 +2926,25 @@
           {
             "matcher": {
               "id": "byName",
+              "options": "transcribe"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "transcribe.cpp"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8b6cef"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
               "options": "summariser"
             },
             "properties": [
@@ -3097,6 +3116,25 @@
                 "value": {
                   "mode": "fixed",
                   "fixedColor": "#00a888"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "transcribe"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "transcribe.cpp"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8b6cef"
                 }
               }
             ]

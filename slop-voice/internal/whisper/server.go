@@ -1,11 +1,8 @@
 package whisper
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"net"
 	"net/http"
 	"os"
@@ -17,6 +14,7 @@ import (
 	"time"
 
 	"github.com/lowaa/slop-factory/slop-voice/internal/child"
+	"github.com/lowaa/slop-factory/slop-voice/internal/devices"
 )
 
 var (
@@ -27,9 +25,6 @@ var (
 const (
 	// askAgain is how often to ask whether the model is loaded.
 	askAgain = 20 * time.Millisecond
-	// used is the graphics memory that shows a model is there: any program
-	// that only looks at a card takes a little.
-	used = 32 << 20
 	// enough threads for speech. More take turns with whatever else runs.
 	maxThreads = 8
 )
@@ -83,7 +78,7 @@ func (o *starter) start() (*server, error) {
 	}}}
 	go func() {
 		defer close(s.loaded)
-		if s.err = s.load(ctx); s.err == nil && o.place(p.Pid) != o.card {
+		if s.err = s.load(ctx); s.err == nil && devices.Holding(o.Proc, p.Pid) != o.card {
 			s.err = errNoCard
 		}
 		if s.err != nil {
@@ -155,53 +150,4 @@ func (o *starter) number() (string, error) {
 		}
 	}
 	return "", errNoCard
-}
-
-// place is the card that process has its model on, or "" for none. The engine
-// falls back to the CPU without a word that can be relied on, but the kernel
-// knows whose memory is where.
-func (o *starter) place(pid int) string {
-	proc := o.Proc
-	if proc == "" {
-		proc = "/proc"
-	}
-	files, _ := filepath.Glob(fmt.Sprintf("%s/%d/fdinfo/*", proc, pid)) // the pattern is fine
-	for _, f := range files {
-		info, err := os.ReadFile(f) // #nosec G304 -- the kernel's
-		if err != nil {
-			continue // closed meanwhile
-		}
-		if card, held := graphicsMemory(info); held >= used {
-			return card
-		}
-	}
-	return ""
-}
-
-// graphicsMemory reads the kernel's drm-usage-stats: whose memory a file
-// descriptor of a graphics card holds, and how many bytes.
-func graphicsMemory(info []byte) (card string, held int64) {
-	lines := bufio.NewScanner(bytes.NewReader(info))
-	for lines.Scan() {
-		key, value, _ := strings.Cut(lines.Text(), ":")
-		value = strings.TrimSpace(value)
-		switch {
-		case key == "drm-pdev":
-			card = value
-		case strings.HasPrefix(key, "drm-resident-"), strings.HasPrefix(key, "drm-memory-"):
-			number, unit, _ := strings.Cut(value, " ")
-			n, err := strconv.ParseInt(number, 10, 64)
-			if err != nil {
-				continue
-			}
-			switch unit {
-			case "KiB":
-				n <<= 10
-			case "MiB":
-				n <<= 20
-			}
-			held = max(held, n)
-		}
-	}
-	return card, held
 }
