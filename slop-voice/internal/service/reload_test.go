@@ -216,6 +216,20 @@ func TestChangingSynthesisLeavesTranscriptionLoaded(t *testing.T) {
 	assert.Equal(t, 1, k.engine.Loads("ears-a!"), "loaded once, for the whole conversation")
 }
 
+// Other words for how a model differs are shown, and nothing is loaded for them.
+func TestAReloadOfWhatAModelIsCalledInShort(t *testing.T) {
+	t.Parallel()
+	k := newTalk(t)
+	assert.Empty(t, k.service.Choices(t.Context()).Profiles[0].InShort)
+	faster := *k.models["ears-a"]
+	faster.InShort = "faster"
+	k.models["ears-a"] = &faster
+	_, err := k.service.Reload(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, "faster", k.service.Choices(t.Context()).Profiles[0].InShort)
+	assert.Equal(t, 1, k.engine.Loads("ears-a!"))
+}
+
 // A conversation can choose any that is offered, at once: all are loaded.
 func TestOfferedProfiles(t *testing.T) {
 	t.Parallel()

@@ -122,8 +122,6 @@ type Profile struct {
 	Pronunciations map[string]string `yaml:"pronunciations"`
 	// Pronounces is the adapter's: a request can bring pronunciations too.
 	Pronounces bool `yaml:"-"`
-	// InShort is the model's, if it is one that runs here.
-	InShort string `yaml:"-"`
 	// Timeout is the longest wait for the provider: for a transcript or a
 	// summary, or for the next of the speech. Default 30s, and 10s for a
 	// summary, which a listener waits for in silence.

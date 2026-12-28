@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Model is one that Slop Voice installs and runs itself.
@@ -160,7 +161,7 @@ func checkModel(name string, m *Model) (problems []error) {
 	if (m.Kind == Synthesis) != (len(m.Voices) > 0) || slices.Contains(m.Voices, "") {
 		add(".voices: a synthesis model lists its voices, and no other has any")
 	}
-	if len(m.InShort) > maxInShort || strings.ContainsFunc(m.InShort, unicode.IsControl) {
+	if utf8.RuneCountInString(m.InShort) > maxInShort || strings.ContainsFunc(m.InShort, unicode.IsControl) {
 		add(".in_short: at most %d characters, on one line", maxInShort)
 	}
 	return append(problems, checkFiles(at, m.Files)...)
@@ -220,6 +221,15 @@ func CheckDownload(address string) error {
 // config's own.
 func (c *Config) Catalogue() *Catalogue { return c.catalogue }
 
+// InShort is that of p's model, if it is one that runs here. It isn't in the
+// profile, whose every change loads the model again.
+func (c *Config) InShort(p *Profile) string {
+	if m := c.catalogue.Models[p.Model]; m != nil && m.Adapter == p.Adapter {
+		return m.InShort
+	}
+	return ""
+}
+
 // model holds a local profile to what its model can do.
 func (v *validation) model(at string, p *Profile) {
 	m := v.c.catalogue.Models[p.Model]
@@ -232,7 +242,6 @@ func (v *validation) model(at string, p *Profile) {
 	if m.Kind != p.Kind || m.Adapter != p.Adapter {
 		v.add("%s.model: %s is for %s with the adapter %s", at, p.Model, m.Kind, m.Adapter)
 	}
-	p.InShort = m.InShort
 	device := string(CPU)
 	if p.Device.GPU() {
 		device = gpu

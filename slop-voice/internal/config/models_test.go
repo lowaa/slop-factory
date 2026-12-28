@@ -45,8 +45,9 @@ models:
 	assert.Equal(t, "mine", mine.Name)
 	assert.Equal(t, []string{"cpu", "gpu"}, mine.Devices, "either, unless it says")
 	assert.Equal(t, int64(3), mine.Size())
-	assert.Equal(t, "faster, less accurate", c.Transcription["b"].InShort, "its profile's too")
-	assert.Empty(t, c.Transcription["a"].InShort)
+	assert.Equal(t, "faster, less accurate", c.InShort(c.Transcription["b"]))
+	assert.Empty(t, c.InShort(c.Transcription["a"]))
+	assert.Empty(t, c.InShort(&config.Profile{Adapter: "far", Model: "mine"}), "another's of that name")
 
 	src := managed()
 	c, err = config.Parse([]byte("models: {built-in: {kind: synthesis, adapter: other, voices: [v], files: ["+file+sumA+"}]}}"), src)
