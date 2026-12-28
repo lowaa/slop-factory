@@ -1,6 +1,5 @@
 import type { Doubt } from "@slop-factory/voice";
 import { reply, type VoiceBench } from "./voice";
-import { pass } from "./voice_clock";
 
 // Something the Voice page still does that breaks a rule of its own.
 export interface KnownFault {
@@ -11,7 +10,6 @@ export interface KnownFault {
 }
 
 const critical = (words: string): Doubt[] => [{ words, reason: "critical" }];
-const madeUp: Doubt[] = [{ words: "", reason: "made_up" }];
 const question = "You said: Merge ticket 230. There is no ticket 230. Is that right?";
 
 async function handsFree(b: VoiceBench) {
@@ -49,41 +47,6 @@ export const knownFaults: KnownFault[] = [
       await b.settle();
       b.sounds();
       return asked.text === question && b.state.speaking && !b.isHeard();
-    },
-  },
-  {
-    ticket: 486, what: "forgets a reply that was held back, once an earlier one is heard",
-    happens: async b => {
-      await handsFree(b);
-      await b.utters("Fix the bug.");
-      await b.utters("Bye.", madeUp);
-      await b.utters("See you.", madeUp);
-      const [first, second] = b.state.held;
-      b.chat.update({}, [reply("11", "10", "Done.")]);
-      b.desk.sendHeld(first.key);
-      await b.settle();
-      b.chat.answers = [() => new Promise(() => { /* on its way */ })];
-      b.desk.sendHeld(second.key);
-      await b.settle();
-      b.chat.update({}, [reply("13", "11", "Bye.")]);
-      b.sounds();
-      await b.settle();
-      return b.spoken.join() === "Done." && !b.state.unspoken.length;
-    },
-  },
-  {
-    ticket: 486, what: "loses “start” when an order about what is held follows it",
-    happens: async b => {
-      await handsFree(b);
-      await b.utters("Bye.", madeUp);
-      await b.starts();
-      await b.ends();
-      await b.goesOn();
-      await b.written("Start.");
-      await b.ends();
-      await b.written("Dismiss that.");
-      await pass(b, 1000);
-      return ![...b.state.held, ...b.state.unsent].some(({ text }) => text === "Start.") && !b.chat.sent.length;
     },
   },
 ];

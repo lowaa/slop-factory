@@ -222,7 +222,7 @@ const sayHeld: Moves<"SAY_HELD"> = [
 ];
 
 // onScreen is what was held back being left there.
-const onScreen = ({ heldBack, unspoken }: Context): { keep: Pick<Context, "heldBack" | "unspoken">; do: Effect[] } =>
+export const onScreen = ({ heldBack, unspoken }: Context): { keep: Pick<Context, "heldBack" | "unspoken">; do: Effect[] } =>
   ({ keep: { heldBack: [], unspoken: heldBack.reduce<readonly string[]>((those, { message }) => left(those, message), unspoken) }, do: silences(heldBack) });
 
 // What is playing ends once the player says so, as it does at any other time.

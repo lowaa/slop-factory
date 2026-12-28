@@ -13,6 +13,7 @@ import { dismissalIn } from "./held_region";
 import { isHandsFree } from "./listening";
 import { isAsked, settled } from "./question_region";
 import type { Said } from "./microphone_region";
+import { onScreen } from "./speech_region";
 import { ignored, type Move } from "./statechart";
 
 // What the user asks hands-free, until they hear something back. A pause may have
@@ -85,10 +86,13 @@ function changed({ asked, earlier }: Requests, request: SpokenRequest, change: (
   return { asked, earlier: [...earlier.filter(one => one.request !== request), ...(isOver(after) ? [] : [after])] };
 }
 
-// done is the user asking nothing any more. What it still held back is forgotten,
-// which it shouldn't be (#486).
-const done = ({ asked, earlier }: Requests): Pick<Context, "asked" | "earlier" | "heldBack"> =>
-  ({ asked: undefined, earlier: asked && !isOver(asked) ? [...earlier, asked] : earlier, heldBack: [] });
+// done is the user asking nothing any more. What was still held back is left on
+// screen, as nothing would have it said later.
+function done(context: Context) {
+  const { asked, earlier } = context;
+  const { keep, do: effects } = onScreen(context);
+  return { keep: { ...keep, asked: undefined, earlier: asked && !isOver(asked) ? [...earlier, asked] : earlier }, do: effects };
+}
 
 function stateOf({ asked }: Requests): State {
   if (!asked) return "nothing_asked";
@@ -292,9 +296,16 @@ const went: Act<"WENT_ON"> = (context, { said, words }) => {
 
 const noRequest: Move<State, Context, Of<"WENT_ON">, Effect> = { when: { name: "no part of a request", holds: (_, { said }) => !said.request } };
 
-const waits = (why: Rest["why"], ...before: Effect[]): Act<"TAKEN_UP"> => (context, { words, said: { turn, ends } }) => ({
-  keep: changed(context, words.request!, () => ({ rest: { words, why, turn, unsure: why === "order" && !!orderIn(words)?.ends && ends === "maybe" } })), do: [...before, { do: "wait_for_more", request: words.request! }],
-});
+// Only one thing waits at a time. The user didn't go on with what already did, so
+// that is dealt with first.
+const waits = (why: Rest["why"], ...before: Effect[]): Act<"TAKEN_UP"> => (context, { words, said: { turn, ends } }) => {
+  const request = words.request!;
+  const waited = find(context, request)?.rest;
+  return {
+    keep: changed(context, request, () => ({ rest: { words, why, turn, unsure: why === "order" && !!orderIn(words)?.ends && ends === "maybe" } })),
+    do: [...before, ...(waited ? [overdue(waited)] : []), { do: "wait_for_more", request }],
+  };
+};
 
 // About what is held, unless it is an answer that somebody has just asked for.
 const isAboutHeld: When<"TAKEN_UP"> = {
@@ -361,7 +372,10 @@ const aloud: Moves<"ALOUD"> = [
     when: { name: "a question", holds: (_, { words }) => words.source === "announcement" },
     act: (context, { words }) => ({ keep: changed(context, words.request!, () => ({ asking: false })), do: [{ do: "tune" }] }),
   },
-  { to: "nothing_asked", act: context => ({ keep: done(context), do: [{ do: "tune" }] }) },
+  { to: "nothing_asked", act: context => {
+    const { keep, do: effects } = done(context);
+    return { keep, do: [...effects, { do: "tune" }] };
+  } },
 ];
 
 // isMissed reports whether whoever goes elsewhere is told that it comes to nothing.
@@ -374,13 +388,13 @@ const isMissed = ({ words, why }: Rest) => why === "command" && (!!words.joined 
 const goneElsewhere: Moves<"GONE_ELSEWHERE"> = [{
   to: "nothing_asked",
   act: context => {
-    const { earlier, ...rest } = done(context);
+    const { keep: { earlier, ...rest }, do: effects } = done(context);
     return {
       keep: {
         ...rest, ...owing(context, ...earlier.flatMap(one => one.rest && isMissed(one.rest) ? [{ words: one.rest.words, moved: true }] : [])),
         earlier: earlier.map(one => Object.assign({}, one, { rest: undefined })).filter(one => !isOver(one)),
       },
-      do: earlier.flatMap(one => one.rest ? [{ do: "stop_waiting", request: one.request }] : []),
+      do: [...effects, ...earlier.flatMap((one): Effect[] => one.rest ? [{ do: "stop_waiting", request: one.request }] : [])],
     };
   },
 }];
