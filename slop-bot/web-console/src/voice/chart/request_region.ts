@@ -140,7 +140,8 @@ const overQuestion: Moves<"WRITTEN"> = [
 ];
 
 const wasHandsFree = ({ words }: Of<"WRITTEN">) => words.spoken?.input === "hands_free";
-// One that is only brief may still be the end of a request, or an order, but no answer.
+// One that is only brief may still be the end of a request, or an order, but no answer,
+// unless isBriefAnswer knows it for one.
 const strayAnswer = (event: Of<"WRITTEN">) => event.stray ?? (wasHandsFree(event) ? strayIn(event.words.doubts) : undefined);
 
 // isBriefAnswer reports whether words are enough of an answer though they are brief.

@@ -141,6 +141,14 @@ describe("with words in doubt", () => {
     expect(sent()).toEqual(["Merge ticket 234."]);
   });
 
+  it.each([["from far away", [], -60], ["that nobody said", doubt("made_up", "Send."), -20]] as const)("isn't answered by a “send” %s", async (_, doubts, level) => {
+    await b.utters("Fix it.", [], -20);
+    await heardAll();
+    await b.utters("Send.", [...doubts], level, 480);
+    expect(sent()).toEqual([]);
+    expect(b.state.question).toBeDefined();
+  });
+
   it("answers a person who speaks to it each time", async () => {
     for (let i = 1; i <= 6; i++) {
       await b.utters("Yes.", doubt("unclear", "Yes")); // oxlint-disable-line no-await-in-loop -- said in turn
