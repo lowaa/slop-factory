@@ -188,7 +188,7 @@ shipped one at all three levels, beyond chance.
 
 [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) 0.6.0 (MIT) is built on
 ggml, as whisper.cpp is, and used this card through Vulkan with nothing else to install.
-Slop Voice has no adapter for it. Only the Whispers were given the vocabulary. How sure
+Slop Voice has had [an adapter for it](#parakeet-ultra) since that day. Only the Whispers were given the vocabulary. How sure
 an engine is decides what the page [asks about](../README.md#what-to-ask-about) and
 whether a short "stop" counts, so a model that doesn't say needs another rule for those.
 
@@ -213,6 +213,87 @@ TheWhisper turbo took 101 of those echoes for an order, mostly as "Be quiet", wh
 the hint for short orders and which nobody said. It heard a person's "stop" as often as
 turbo, but for the quietest: 85 of 100, and turbo 92. So it can't stand in for turbo
 until that hint is changed for it.
+
+### Parakeet Ultra
+
+`parakeet-ultra` can be [chosen beside turbo](../README.md#parakeet-a-further-choice). On
+28 December 2026 it was given every test here that needs a transcriber, through its own
+adapter, and turbo was given them again beside it. **It passes all but two,** so
+`listen-gpu` keeps turbo.
+
+|  | `parakeet-ultra` | `whisper-large-v3-turbo` |
+| --- | --- | --- |
+| words wrong in quiet, target 5% | **4.6%** (3.7 to 5.5) | 7.1% (6.0 to 8.2) |
+| in noise, target 15% | 7.5% (6.1 to 8.9) | 14.3% (11.9 to 17.0) |
+| at -35 dB, in quiet | 4.6% (3.7 to 5.6) | 7.2% (6.0 to 8.3) |
+| a transcript in quiet: half, 95% within | 33, 41 ms, or 46, 118 ms on a busier machine | 171, 181 ms |
+| scraps up to 300 ms sent, of 360 | 0 | 5 |
+| "yes", "no", "stop" and "go" sent, of 100 each | 95, 94, 89, 82 | 95, 97, 95, 91 |
+| "stop" with others talking | 81 | 98 |
+| "up", "down", "left" and "off" sent, of 400 | 2 | 2 |
+| short commands of two words or more sent, of 204 | 203 | 203 |
+| "stop" over a reply, at -13 to -30 dB, target 80 of 100 | 84 to 97 | 93 to 99 |
+| the same, at -35 dB | 69 | 92 |
+| echoes taken for an order there, nine sets | **0** | 11 |
+| an early "stop", in a reply that says it later on, target 88 of 100 | **72 to 83, missed** | 96 to 99 |
+| in one that starts with it, 1 to 2.5 s in, target 25 of 100 | **14**, 27, 65, 62 | 49, 41, 87, 96 |
+| echoes taken for an order there, 80 replies | 0 | 0 |
+| over a reply's own "stop", 1.5 and 2 s in, target 80 of 100 | **70, 67, missed** | 95, 98 |
+| echoes that ended a reply there, of 576 | 0 | 20 |
+
+Both misses seem to have one cause. Parakeet writes a lone "stop" down correctly, but is
+less sure of it than [the limits](#how-sure-parakeet-is) for a reply that says "stop" too
+ask. They were set for Whisper. There is room to lower them for Parakeet: it took no echo
+for an order in any test, and of 1840 single words and scraps it wrote 180 down as "stop",
+"cancel" or "quiet", all of which had been said.
+
+The hint for short orders goes to it as names to expect do, which only makes it
+favour a word that it has begun to hear. With it 0 to 2 more of 100 people's "stop" were
+heard over a reply, and one more alone. Nothing got worse.
+
+**On a processor** it does as well: 4.6% of words wrong in quiet, 7.4% in noise and 4.7%
+at -35 dB, of the same 335 sentences. Half the transcripts took 236 ms and 95% were within
+353 ms, with 6 threads on a machine busy with other work. `listen-cpu` had 6.0%
+and 20.8% of 35 sentences wrong, and 95% within 4.6 s.
+
+### How sure Parakeet is
+
+What transcribe.cpp gives for each token of Parakeet's isn't a probability but how little
+the model wavered among all 8193 it chooses from: 0.92 when two are as likely as each
+other. No limit here would ever doubt that. Slop Voice turns it into 1 over how many
+equally likely tokens would be as uncertain, 0.5 for those two, and a word is as sure as
+the least sure of its tokens. On 28 December 2026, of the words of the 335 sentences, in
+quiet and in noise, so many in 100 were right:
+
+| how sure | Parakeet | `whisper-large-v3-turbo` |
+| --- | --- | --- |
+| 0.1 to 0.25 | 16 | 23 |
+| 0.25 to 0.4 | 39 | 40 |
+| 0.4 to 0.5 | 46 | 54 |
+| 0.5 to 0.6 | 73 | 69 |
+| 0.6 to 0.7 | 76 | 73 |
+| 0.7 to 0.8 | 83 | 83 |
+| 0.8 to 0.9 | 86 | 87 |
+| 0.9 to 0.97 | 90 | 94 |
+| above 0.97 | 99 | 97 |
+
+So in a sentence the limits mean the same for both. Parakeet's tells right from wrong
+better: of a right word and a wrong one, the right one is the surer 92 times in 100 in
+quiet and 93 in noise, and with turbo 84 and 83.
+
+**A word said alone is another matter.** Parakeet is less sure of one than it need be.
+Of 100 people's "stop", with the hint for short orders, so many were written down as
+"stop" and at least so sure:
+
+|  | any | 0.25 | 0.6 | 0.9 |
+| --- | --- | --- | --- | --- |
+| Parakeet, in quiet | 94 | 93 | 78 | 1 |
+| Parakeet, others talking | 86 | 82 | 66 | 3 |
+| turbo, in quiet | 100 | 98 | 97 | 52 |
+| turbo, others talking | 98 | 98 | 91 | 15 |
+
+An order over a reply that echoes, or that says the word too, has to be 0.6 sure, and one
+that is said again 0.9 (`sureOrder` and `surelySaid`).
 
 ### Words with an unsounded r
 

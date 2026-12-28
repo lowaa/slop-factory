@@ -87,7 +87,7 @@ A profile:
 
 | Key | Default | |
 | --- | --- | --- |
-| `adapter` | required | `openai-compatible` for speech, `pi` for `summary`, or one that runs [models here](#models): `kokoro` for `synthesis`, `whisper.cpp` for `transcription`, `silero` for `speech_detection`, `smart-turn` for `turn_detection` |
+| `adapter` | required | `openai-compatible` for speech, `pi` for `summary`, or one that runs [models here](#models): `kokoro` for `synthesis`, `whisper.cpp` or `transcribe.cpp` for `transcription`, `silero` for `speech_detection`, `smart-turn` for `turn_detection` |
 | `model` | required | the model, as the provider names it |
 | `endpoint` | required, but for models here | the API's base URL, `/v1` included. Plain `http` is for this machine, or a private or Tailscale IP address; anything else needs `https` |
 | `credential_file` | none | a file with the API key, readable by you alone (`chmod 600`). A relative path is from the config's directory |
@@ -111,6 +111,10 @@ with no server: see [Kokoro](#kokoro).
 **`whisper.cpp`** runs its server as a child process that only Slop Voice can
 reach, over a private socket. English only so far. It says how sure it is of
 each word, so only what wasn't clear is [asked about](#what-to-ask-about).
+**`transcribe.cpp`** runs models of other makers, each in a program of its own that only
+Slop Voice can talk to. English only so far. Parakeet says how sure it is of each word; a
+model that doesn't has more [asked about](#what-to-ask-about). See
+[Parakeet](#parakeet-a-further-choice).
 **`silero`** and **`smart-turn`** each run their model in a process of their own.
 
 An inference server such as Ollama lets go of a model that hasn't been used for
@@ -166,7 +170,7 @@ transcription:
   whisper-full: {adapter: whisper.cpp, model: whisper-large-v3-q5, device: gpu}
 ```
 
-Console then lists "whisper: faster (default)" and "whisper-full: more accurate,
+Console then lists "whisper: fast (default)" and "whisper-full: more accurate,
 slower". The words after the name are the model's `in_short`, which
 [one of your own](#add-a-model) can have too.
 
@@ -177,6 +181,42 @@ it, and it could fail just then, if something else had taken the memory. To have
 memory back, take the profile out of `offered` and reload.
 The full one also takes a reply's echo for "stop" more often.
 [accuracy](accuracy/README.md#other-makers-models) says how well each hears.
+
+### Parakeet, a further choice
+
+`parakeet-ultra` gets fewer words wrong than `whisper-large-v3-turbo`, 4.6% and 7.1% of
+335 sentences, in about a quarter of the time, and takes less of a reply's own echo for
+"stop". But it is less sure of a short "stop" that you say. While a reply that says "stop"
+itself is read aloud, yours counts less often: say more than the one word, or press the
+button. That is why Whisper stays the default. Parakeet needs its own engine:
+
+```sh
+slop-voice/engines/transcribe.sh        # needs Docker
+slop-voice model install parakeet-ultra # 740 MB
+```
+
+Add it beside Whisper, and reload:
+
+```yaml
+selected:
+  transcription: whisper
+offered:
+  transcription: [parakeet]
+transcription:
+  whisper: {adapter: whisper.cpp, model: whisper-large-v3-turbo, device: gpu}
+  parakeet: {adapter: transcribe.cpp, model: parakeet-ultra, device: gpu}
+```
+
+It holds 0.7 GB of graphics memory. With `device: cpu` it takes about a quarter of a
+second for a sentence, and hears far better than `listen-cpu`.
+[accuracy](accuracy/README.md#parakeet-ultra) has all it was tested on.
+
+The model is Parakeet Ultra 0.6B by
+[Moondream](https://huggingface.co/moondream/parakeet-ultra), made from
+[NVIDIA's parakeet-tdt-0.6b-v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3).
+Both are under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The file is not
+theirs as they published it: handy-computer converted it to GGUF and made its numbers
+8 bits.
 
 **Before anything leaves this machine**, the user must agree in Console to the
 host and to what is sent. Slop Voice itself refuses a request that doesn't
@@ -625,8 +665,9 @@ the call it was on and no more: it is started again for the next. An engine
 is built from this repo, with Go, a C compiler and curl:
 
 ```sh
-slop-voice/engines/onnx.sh      # ONNX Runtime, for kokoro and both kinds of detection
-slop-voice/engines/whisper.sh   # whisper.cpp, for transcription. Needs Docker too
+slop-voice/engines/onnx.sh         # ONNX Runtime, for kokoro and both kinds of detection
+slop-voice/engines/whisper.sh      # whisper.cpp, for transcription. Needs Docker too
+slop-voice/engines/transcribe.sh   # transcribe.cpp, for Parakeet. Needs Docker too
 ```
 
 Build them again after an upgrade, and then `slop-voice service restart`: a reload keeps
@@ -636,7 +677,7 @@ times_words=true` if Kokoro's tells when each word is said, which hearing "stop"
 [over a reply](#talking-over-a-reply) goes by.
 
 They go in `~/.local/share/slop-voice/engines` (under `$XDG_DATA_HOME` if that
-is set). To listen with a graphics card, for example, build both, then
+is set). To listen with a graphics card, for example, build the first two, then
 `slop-voice model install listen-gpu`, and select what it prints. `listen-cpu` is
 for a machine without one. [accuracy](accuracy/README.md) says how well each
 hears.
@@ -645,8 +686,8 @@ ONNX Runtime is pinned at 1.28.0. Its later builds for Linux report usage to
 Microsoft unless told not to. Slop Voice tells it not to in any case, and a
 test checks that it opens no connection and writes no file.
 
-whisper.cpp uses the graphics card through Vulkan, and needs its loader
-(`libvulkan.so.1`) to start even on the CPU. That it runs on the right card is
+whisper.cpp and transcribe.cpp use the graphics card through Vulkan, and need its loader
+(`libvulkan.so.1`) to start even on the CPU. That each runs on the right card is
 checked by whose memory the kernel says it holds, which works for AMD's and
 Intel's open drivers. With a driver that doesn't tell, such as NVIDIA's own,
 `gpu` is refused: use `cpu`.
@@ -755,6 +796,15 @@ With `SLOP_VOICE_REAL_KOKORO=<directory>` too, an installed Kokoro's own, its
 tests have every voice speak and compare how technical terms are said with
 `internal/kokoro/testdata/terms.txt`. After a change to the corrections, set
 `SLOP_VOICE_UPDATE_TERMS=1` to write that file, and read what changed.
+
+`internal/transcribecpp` is the adapter for transcribe.cpp, which is only a library:
+`engines/transcribe_host.c` is the program around it, and `wire.go` says what goes between
+the two. The engine is given the card's PCI address, says itself if it isn't there, and the
+kernel is asked as well. What a model says of how sure it is differs from one to the next,
+and `sure.go` makes one scale of it: before you add a model, look there and at
+[accuracy](accuracy/README.md#how-sure-parakeet-is).
+`SLOP_VOICE_REAL_TRANSCRIBE=<directory>` runs its tests of the installed program, and the
+[accuracy tests](accuracy/README.md) those that need a model.
 
 `internal/kokoro` is the adapter for Kokoro, `internal/spoken` turns text into
 words, `internal/pronounce` words into phonemes and `internal/sayso` guesses.

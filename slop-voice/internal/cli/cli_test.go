@@ -32,6 +32,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-voice/internal/silero"
 	"github.com/lowaa/slop-factory/slop-voice/internal/smartturn"
 	"github.com/lowaa/slop-factory/slop-voice/internal/speechtest"
+	"github.com/lowaa/slop-factory/slop-voice/internal/transcribecpp"
 	"github.com/lowaa/slop-factory/slop-voice/internal/voiceapi"
 	"github.com/lowaa/slop-factory/slop-voice/internal/voicetest"
 	"github.com/lowaa/slop-factory/slop-voice/internal/whisper"
@@ -430,7 +431,7 @@ func TestHealthOfSomethingElse(t *testing.T) {
 func TestSaysWhichEngineIsNotInstalled(t *testing.T) {
 	t.Parallel()
 	for name, kind := range map[string]config.Kind{
-		whisper.Name: config.Transcription, silero.Name: config.SpeechDetection, smartturn.Name: config.TurnDetection,
+		whisper.Name: config.Transcription, transcribecpp.Name: config.Transcription, silero.Name: config.SpeechDetection, smartturn.Name: config.TurnDetection,
 	} {
 		_, err := cli.Registry(t.TempDir())[name].Load(t.Context(), &provider.Local{
 			Profile: &config.Profile{Kind: kind, Name: "here", Timeout: time.Minute}, Dir: t.TempDir(),

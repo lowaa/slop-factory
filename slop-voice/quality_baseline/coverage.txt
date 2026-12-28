@@ -29,6 +29,7 @@
 ./internal/pihome 83.3
 ./internal/pisummary 94.1
 ./internal/pitest 96.6
+./internal/placed 100.0
 ./internal/pronounce 98.5
 ./internal/provider 98.9
 ./internal/sayso 93.2
@@ -44,6 +45,7 @@
 ./internal/speechtest 98.0
 ./internal/spoken 99.0
 ./internal/summary 98.4
+./internal/transcribecpp 96.2
 ./internal/voiceapi 98.6
 ./internal/voicetest 96.0
 ./internal/whisper 91.7

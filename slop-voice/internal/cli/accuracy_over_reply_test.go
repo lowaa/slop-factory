@@ -93,7 +93,7 @@ func patches(dice *rand.Rand, pcm []int16) []int16 {
 // TestAccuracyOfStopOverAReply has 150 people say "stop" while a reply is read
 // aloud, and the reply's echo say what it says.
 func TestAccuracyOfStopOverAReply(t *testing.T) {
-	r := newRealSaying(t, realTranscriber(), 200*time.Millisecond, replyVoices)
+	r := newRealSaying(t, realTranscriber(t), 200*time.Millisecond, replyVoices)
 	kokoro, _, err := r.set.Synthesiser("")
 	require.NoError(t, err)
 	type reply struct {
@@ -208,7 +208,7 @@ func byItsWords() *listening.Bar {
 // that says it too, and again when nothing came of it. Then replies that say it two and
 // three times come back as echo.
 func TestAccuracyOfAnEarlyStop(t *testing.T) {
-	r := newRealSaying(t, realTranscriber(), 200*time.Millisecond, replyVoices)
+	r := newRealSaying(t, realTranscriber(t), 200*time.Millisecond, replyVoices)
 	kokoro, _, err := r.set.Synthesiser("")
 	require.NoError(t, err)
 	say := func(t *testing.T, text, voice string) []int16 {
@@ -295,7 +295,7 @@ func TestAccuracyOfAnEarlyStop(t *testing.T) {
 
 // TestAccuracyOfAReplysOwnStop has it known when a reply said "stop".
 func TestAccuracyOfAReplysOwnStop(t *testing.T) {
-	r := newRealSaying(t, realTranscriber(), 200*time.Millisecond, replyVoices)
+	r := newRealSaying(t, realTranscriber(t), 200*time.Millisecond, replyVoices)
 	kokoro, _, err := r.set.Synthesiser("")
 	require.NoError(t, err)
 	// read is text as a voice says it, and when each word is played by aside.over.
