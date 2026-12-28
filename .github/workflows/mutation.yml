@@ -48,7 +48,8 @@ jobs:
             shares+="$(dev-tools/mutation/mutation.sh "${p}" --plan ${PACKAGES:+--packages="${PACKAGES}"})"
           done
           {
-            echo "projects=$(jq -cn '$ARGS.positional' --args "${projects[@]}")"
+            # As mutation.sh names them, which is where the shares' results go.
+            echo "projects=$(jq -cs 'add | map(.project) | unique' <<< "${shares}")"
             echo "shares=$(jq -cs add <<< "${shares}")"
           } | tee -a "${GITHUB_OUTPUT}"
 

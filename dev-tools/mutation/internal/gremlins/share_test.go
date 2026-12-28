@@ -72,8 +72,9 @@ func TestOneShareExcludesNothing(t *testing.T) {
 	assert.Empty(t, pattern)
 }
 
-func TestOperatorsCountsAComparisonTwice(t *testing.T) {
+func TestOperatorsCountsEachMutantOfAToken(t *testing.T) {
 	t.Parallel()
+	assert.Equal(t, 4, operators([]byte("package p\n\nfunc f(a *int) { *a += 1; *a |= 2 }\n")))
 	assert.Equal(t, 5, operators([]byte("package p\n\nfunc f(a, b int) bool { a++; return a < b && a == b } // <\n")))
 }
 

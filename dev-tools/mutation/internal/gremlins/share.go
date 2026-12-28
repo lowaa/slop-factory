@@ -96,8 +96,9 @@ func split(files []source, n int) [][]string {
 	return shares
 }
 
-// operators counts the tokens the mutators change. It only weighs files
-// against each other: gremlins decides what is a mutant.
+// operators counts the mutants src's tokens make with the mutators mutation.sh
+// turns on. It only weighs files against each other: gremlins decides what is
+// a mutant. Multiplication is left out, as nearly every * is a pointer's.
 func operators(src []byte) int {
 	fset := token.NewFileSet()
 	var s scanner.Scanner
@@ -108,11 +109,13 @@ func operators(src []byte) int {
 		case token.EOF:
 			return n
 		case token.EQL, token.NEQ, token.LAND, token.LOR,
-			token.ADD, token.SUB, token.QUO, token.REM, token.INC, token.DEC,
-			token.ADD_ASSIGN, token.SUB_ASSIGN, token.MUL_ASSIGN, token.QUO_ASSIGN, token.REM_ASSIGN:
+			token.ADD, token.SUB, token.QUO, token.REM, token.INC, token.DEC:
 			n++
-		case token.LSS, token.GTR, token.LEQ, token.GEQ:
-			n += 2 // a boundary and a negation
+		case token.LSS, token.GTR, token.LEQ, token.GEQ, // a boundary and a negation
+			token.ADD_ASSIGN, token.SUB_ASSIGN, token.MUL_ASSIGN, token.QUO_ASSIGN, token.REM_ASSIGN,
+			token.AND_ASSIGN, token.OR_ASSIGN, token.XOR_ASSIGN, token.AND_NOT_ASSIGN,
+			token.SHL_ASSIGN, token.SHR_ASSIGN: // inverted, and made a plain =
+			n += 2
 		}
 	}
 }

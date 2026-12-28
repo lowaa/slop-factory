@@ -304,9 +304,9 @@ mutation_test_time() {
 }
 
 # mutation_run_package GREMLINS PKG OUT TMP EXCLUDES: one gremlins run, on PKG
-# alone, less the files EXCLUDES matches (none when empty): its tests are the ones that must catch its mutants, so only what
-# they reach counts as covered. Run in the project. Returns 124 when the cap cut
-# it off.
+# alone, less the files EXCLUDES matches (none when empty): its tests are the
+# ones that must catch its mutants, so only what they reach counts as covered.
+# Run in the project. Returns 124 when the cap cut it off.
 #
 # The coverage run is this script's, not gremlins': gremlins runs the tests
 # of the whole directory tree, subpackages too, but tests each mutant
