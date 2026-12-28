@@ -10,7 +10,8 @@ It is slow, because the tests run once per mutant, so it runs weekly and on
 demand (`.github/workflows/mutation.yml`), never on a pull request. A
 scheduled run on `main` that fails opens an issue, "The weekly mutation run
 is failing" (or comments on the one open), and the next green run closes it
-(`dev-tools/ci/mutation_issue.sh`).
+(`dev-tools/ci/mutation_issue.sh`). A run started by hand on `main` counts too,
+unless it was given a project or packages.
 
 ```sh
 dev-tools/mutation/mutation.sh slop-bot                    # check the default packages

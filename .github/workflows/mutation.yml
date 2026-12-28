@@ -131,12 +131,14 @@ jobs:
           overwrite: true
           retention-days: 90
 
-  # Keeps one issue in step with the scheduled run on main: opened (or
-  # commented on) when it fails, closed when it is green again. Its own job,
+  # Keeps one issue in step with the whole run on main, the scheduled one or one
+  # started by hand to check a fix: opened (or commented on) when it fails,
+  # closed when it is green again. A run of one project or some packages says
+  # nothing of the rest, so it leaves the issue alone. Its own job,
   # so the token that can write issues never meets the code under test.
   issue:
     needs: [plan, score]
-    if: always() && github.event_name == 'schedule' && github.ref == 'refs/heads/main'
+    if: always() && github.ref == 'refs/heads/main' && !inputs.project && !inputs.packages
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
