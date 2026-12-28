@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"math"
-	"os"
 
 	"github.com/lowaa/slop-factory/slop-voice/internal/content"
 	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
@@ -42,13 +41,13 @@ var errRate = errors.New("transcribecpp: not the sample rate it takes")
 func ask(to io.Writer, r *provider.Recording) error {
 	size := r.Audio.Len()
 	head := []byte{opTranscribe}
-	terms := []string{}
+	var terms []string
 	for _, term := range r.Vocabulary {
 		terms = append(terms, term.Reveal())
 	}
-	if os.Getenv("ORDERS") != "" {
-		terms = append(terms, r.Orders...)
-	}
+	// To Parakeet they are as names are: it favours a term that it has begun to hear, and
+	// never makes one of nothing.
+	terms = append(terms, r.Orders...)
 	head = appendNumber(head, len(terms))
 	for _, text := range terms {
 		head = append(appendNumber(head, len(text)), text...)

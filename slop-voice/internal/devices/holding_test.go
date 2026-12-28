@@ -41,3 +41,18 @@ func TestHolding(t *testing.T) {
 		})
 	}
 }
+
+func TestHoldingPassesOverWhatItCannotRead(t *testing.T) {
+	t.Parallel()
+	const card = "0000:03:00.0"
+	proc := t.TempDir()
+	// A directory can't be read as a file, as one that was closed meanwhile can't.
+	require.NoError(t, os.MkdirAll(filepath.Join(proc, "7", "fdinfo", "0"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(proc, "7", "fdinfo", "1"), []byte("drm-pdev:\t"+card+"\ndrm-memory-vram:\t99 MiB\n"), 0o600))
+	assert.Equal(t, card, devices.Holding(proc, 7))
+}
+
+func TestThisTestHoldsNoCard(t *testing.T) {
+	t.Parallel()
+	assert.Empty(t, devices.Holding("", os.Getpid()))
+}

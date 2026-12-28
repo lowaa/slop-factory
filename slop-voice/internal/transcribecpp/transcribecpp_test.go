@@ -250,9 +250,11 @@ func TestTranscribe(t *testing.T) {
 	w, err := r.load(t, "on the cpu", "")
 	require.NoError(t, err)
 	require.NoError(t, w.Ready(t.Context()))
-	said, err := w.Transcribe(t.Context(), recording(t, "sounds", "Slop Voice", "Tailscale"))
+	short := recording(t, "sounds", "Slop Voice", "Tailscale")
+	short.Orders = []string{"Stop", "Be quiet"}
+	said, err := w.Transcribe(t.Context(), short)
 	require.NoError(t, err)
-	assert.Equal(t, "Merge #234, soundsSlop Voice+Tailscale", said.Text.Reveal())
+	assert.Equal(t, "Merge #234, soundsSlop Voice+Tailscale+Stop+Be quiet", said.Text.Reveal())
 	require.Len(t, said.Words, 3, "a word without a letter is none")
 	for i, want := range []struct {
 		text       string

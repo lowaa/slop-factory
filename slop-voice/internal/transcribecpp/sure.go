@@ -36,26 +36,13 @@ func spread(n float64) func(p float64) float64 {
 	return func(p float64) float64 { return min(1, math.Pow(n, p-1)) }
 }
 
-// transcription is a with its words as sure as the least sure of their tokens, but for
-// punctuation, which isn't heard.
+// transcription is a with how sure each word is, or without words, which says that nobody
+// knows.
 func (a *answer) transcription(sure func(p float64) float64) *provider.Transcription {
 	said := &provider.Transcription{Text: content.NewText(strings.TrimSpace(a.text))}
-	confidence := make([]float64, len(a.words))
-	for i := range confidence {
-		confidence[i] = 1
-	}
-	tells := sure != nil && (a.text == "" || len(a.tokens) > 0)
-	for _, t := range a.tokens {
-		if !tells || t.word < 0 || t.word >= len(confidence) || math.IsNaN(t.p) {
-			tells = false
-			break
-		}
-		if strings.ContainsFunc(t.text, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) {
-			confidence[t.word] = min(confidence[t.word], max(0, sure(t.p)))
-		}
-	}
-	if !tells {
-		return said // without words, which says that nobody knows
+	confidence := a.confidence(sure)
+	if confidence == nil {
+		return said
 	}
 	said.Words = []provider.Word{}
 	for i, w := range a.words {
@@ -65,3 +52,26 @@ func (a *answer) transcription(sure func(p float64) float64) *provider.Transcrip
 	}
 	return said
 }
+
+// confidence is each word's, or nil if it can't be told. A word is as sure as the least
+// sure of its tokens, but for punctuation, which isn't heard.
+func (a *answer) confidence(sure func(p float64) float64) []float64 {
+	if sure == nil || (a.text != "" && len(a.tokens) == 0) {
+		return nil
+	}
+	confidence := make([]float64, len(a.words))
+	for i := range confidence {
+		confidence[i] = 1
+	}
+	for _, t := range a.tokens {
+		if t.word < 0 || t.word >= len(confidence) || math.IsNaN(t.p) {
+			return nil
+		}
+		if strings.ContainsFunc(t.text, heard) {
+			confidence[t.word] = min(confidence[t.word], max(0, sure(t.p)))
+		}
+	}
+	return confidence
+}
+
+func heard(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }

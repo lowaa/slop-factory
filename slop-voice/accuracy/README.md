@@ -239,10 +239,19 @@ So in a sentence the limits mean the same for both. Parakeet's tells right from 
 better: of a right word and a wrong one, the right one is the surer 92 times in 100 in
 quiet and 93 in noise, and with turbo 84 and 83.
 
-**A word said alone is another matter.** Half of the people's "stop" are at most 0.69 sure
-with Parakeet, and 0.90 with turbo and its hint. Only one in 100 is over 0.9, which is what
-a "stop" that is said again over a reply that says it too must be to count
-(`surelySaid`).
+**A word said alone is another matter.** Parakeet is less sure of one than it need be.
+Of 100 people's "stop", with the hint for short orders, so many were written down as
+"stop" and at least so sure:
+
+|  | any | 0.25 | 0.6 | 0.9 |
+| --- | --- | --- | --- | --- |
+| Parakeet, in quiet | 94 | 93 | 78 | 1 |
+| Parakeet, others talking | 86 | 82 | 66 | 3 |
+| turbo, in quiet | 100 | 98 | 97 | 52 |
+| turbo, others talking | 98 | 98 | 91 | 15 |
+
+An order over a reply that echoes, or that says the word too, has to be 0.6 sure, and one
+that is said again 0.9 (`sureOrder` and `surelySaid`).
 
 ### Words with an unsounded r
 
