@@ -161,7 +161,6 @@ func (m *Manager) syncWithRows(ctx context.Context, rows *teamflow.Rows, ticket 
 	case errors.Is(err, tickets.ErrNotFound):
 		t = nil
 		m.slots.setUnassigned(ticket, false)
-		m.syncDeparture(ctx, ticket, nil)
 	case err != nil:
 		return err
 	case t.Status.Terminal():
@@ -173,9 +172,7 @@ func (m *Manager) syncWithRows(ctx context.Context, rows *teamflow.Rows, ticket 
 			return err
 		}
 	}
-	if t != nil {
-		m.syncDeparture(ctx, ticket, t)
-	}
+	m.syncDeparture(ctx, ticket, t)
 	a, err := m.opts.State.Agents.LiveForTicket(ctx, ticket)
 	switch {
 	case errors.Is(err, state.ErrNotFound):

@@ -39,6 +39,8 @@ type departure struct {
 	busy bool
 	// gone is one whose agent here has ended, its claim released.
 	gone bool
+	// calledOff is one whose ticket the user pinned here meanwhile.
+	calledOff bool
 }
 
 // startLeaving has req's ticket leave once its agent is paused. Asked again
@@ -138,8 +140,11 @@ func (m *Manager) departReady() {
 }
 
 // departable reports whether there is something to do about a leaving
-// ticket: its agent has nothing running, or is no more.
+// ticket: its agent has nothing running, or is no more, or it is to stay.
 func (p *pool) departable(ticket ident.TicketID, d *departure) bool {
+	if d.calledOff {
+		return true
+	}
 	if p.starting[ticket] != nil {
 		return false
 	}
@@ -175,6 +180,9 @@ func (m *Manager) depart(ticket ident.TicketID) {
 }
 
 func (m *Manager) letDepart(ctx context.Context, ticket ident.TicketID, d *state.Departure) error {
+	if now, ok := m.slots.departureOf(ticket); ok && now.calledOff {
+		return m.pinnedHere(ticket)
+	}
 	rec, err := m.agentToMove(ctx, ticket, "its agent here has ended")
 	if err != nil {
 		if errors.Is(err, ErrNoLiveAgent) && !d.LeftAt.IsZero() {
@@ -182,7 +190,7 @@ func (m *Manager) letDepart(ctx context.Context, ticket ident.TicketID, d *state
 		}
 		return err
 	}
-	_, err = m.movePaused(ctx, rec, &leaving{m: m, wip: d.WIP, departure: d})
+	_, err = m.movePaused(ctx, rec, &leaving{m: m, departure: d})
 	return err
 }
 
@@ -213,16 +221,32 @@ func (m *Manager) wakeWaited(ctx context.Context, id ident.AgentID) {
 
 // syncDeparture forgets a ticket let go of once that has served its purpose:
 // another host has it, the user pins it here, or it has ended. t is nil for
-// one that isn't there any more.
+// one that isn't there any more. A pin calls off a move under way too, before
+// it has the agent's turn cut short.
 func (m *Manager) syncDeparture(ctx context.Context, ticket ident.TicketID, t *tickets.Ticket) {
-	if !m.LetGo(ticket) {
+	d, ok := m.slots.departureOf(ticket)
+	if !ok {
 		return
 	}
-	if t == nil || t.Status.Terminal() || hosts.Other(t, m.opts.Machine) != "" ||
-		slices.Contains(t.Needs, tickets.HostLabel(m.hostName())) {
+	pinned := t != nil && m.pinned(t)
+	switch {
+	case !d.gone && pinned:
+		m.slots.callOff(ticket)
+	case d.gone && (pinned || t == nil || t.Status.Terminal() || hosts.Other(t, m.opts.Machine) != ""):
 		m.forgetDeparture(ctx, ticket)
-		m.Kick()
+	default:
+		return
 	}
+	m.Kick()
+}
+
+// pinned reports whether t is pinned to this host.
+func (m *Manager) pinned(t *tickets.Ticket) bool {
+	return slices.Contains(t.Needs, tickets.HostLabel(m.hostName()))
+}
+
+func (m *Manager) pinnedHere(ticket ident.TicketID) error {
+	return staysHere("ticket %s is pinned to this host (%s)", ticket, tickets.HostLabel(m.hostName()))
 }
 
 func (m *Manager) forgetDeparture(ctx context.Context, ticket ident.TicketID) {
@@ -251,6 +275,14 @@ func (s *slotScheduler) setDeparture(ticket ident.TicketID, d *departure) {
 			d.busy = was.busy
 		}
 		p.departures[ticket] = d
+	})
+}
+
+func (s *slotScheduler) callOff(ticket ident.TicketID) {
+	s.do(func(p *pool) {
+		if d, ok := p.departures[ticket]; ok {
+			d.calledOff = true
+		}
 	})
 }
 

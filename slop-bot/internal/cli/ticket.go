@@ -958,6 +958,20 @@ func workflowSourceText(c *api.WorkflowChoice) string {
 	return "the default, workflow.enabled, not set"
 }
 
+// writeWhere is what there is to say of the hosts that work the ticket, or may.
+func writeWhere(b *strings.Builder, t *api.Ticket) {
+	if t.UnmetNeeds != "" {
+		fmt.Fprintf(b, "- **won't start here:** %s\n", t.UnmetNeeds)
+	}
+	if t.OutgrewHost != "" {
+		fmt.Fprintf(b, "- **needs another host:** %s. Its agent carries on here; to let another host take it: %s\n",
+			t.OutgrewHost, moveOffCommand(t.ID))
+	}
+	if t.WorkedOn != "" {
+		fmt.Fprintf(b, "- **worked on:** %s, where its agent is\n", t.WorkedOn)
+	}
+}
+
 func writeTicket(w io.Writer, t *api.Ticket) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# %s: %s\n\n", t.ID, t.Title)
@@ -991,16 +1005,7 @@ func writeTicket(w io.Writer, t *api.Ticket) error {
 	if t.SpecError != "" {
 		fmt.Fprintf(&b, "- **won't be scheduled:** %s\n", t.SpecError)
 	}
-	if t.UnmetNeeds != "" {
-		fmt.Fprintf(&b, "- **won't start here:** %s\n", t.UnmetNeeds)
-	}
-	if t.OutgrewHost != "" {
-		fmt.Fprintf(&b, "- **needs another host:** %s. Its agent carries on here; to let another host take it: %s\n",
-			t.OutgrewHost, moveOffCommand(t.ID))
-	}
-	if t.WorkedOn != "" {
-		fmt.Fprintf(&b, "- **worked on:** %s, where its agent is\n", t.WorkedOn)
-	}
+	writeWhere(&b, t)
 	if t.StoppedAgent != "" {
 		fmt.Fprintf(&b, "- **agent stopped:** %s, as the ticket is %s: `slop-bot ticket assign %s` carries on, `slop-bot ticket cancel %s` ends it\n",
 			t.StoppedAgent, api.AssignmentText(t.Assignee), t.ID, t.ID)

@@ -140,6 +140,15 @@ func (m *Manager) leaveHost(ctx context.Context, l *leaving) (*api.MovedOffHost,
 	if l.ticket, err = m.opts.Tickets.Get(ctx, l.rec.Ticket); err != nil {
 		return nil, err
 	}
+	if l.departure != nil {
+		// As it stands under the ticket's lock: the user may have asked again
+		// since the move was taken up.
+		d, ok := m.slots.departure(l.ticket.ID)
+		if !ok {
+			return nil, fmt.Errorf("%w: ticket %s isn't leaving any more", ErrNotMovable, l.ticket.ID)
+		}
+		*l.departure, l.wip = d, d.WIP
+	}
 	if l.releasedAlready() {
 		// A restart cut the move short after its last step that can fail
 		// for good: all is pushed, and the handover posted.
@@ -185,8 +194,8 @@ func (l *leaving) mayLeave(ctx context.Context) error {
 		return fmt.Errorf("%w: ticket %s's claim was released, and is being taken back; try again in a moment", ErrNotMovable, t.ID)
 	case t.Status == tickets.StatusDiscussion:
 		return staysHere("ticket %s is in discussion: resolve it first (`slop-bot discussions resolve %s`)", t.ID, t.ID)
-	case slices.Contains(t.Needs, tickets.HostLabel(m.hostName())):
-		return staysHere("ticket %s is pinned to this host (%s)", t.ID, tickets.HostLabel(m.hostName()))
+	case m.pinned(t):
+		return m.pinnedHere(t.ID)
 	}
 	if m.flow != nil {
 		in, err := m.flow.In(ctx, t.ID)

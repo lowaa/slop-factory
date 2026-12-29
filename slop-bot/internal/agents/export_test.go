@@ -382,3 +382,15 @@ func (m *Manager) EndAgentForTest(ctx context.Context, id ident.AgentID, reason 
 
 // IsStarting reports whether a start of ticket's agent is in flight.
 func (m *Manager) IsStarting(ticket ident.TicketID) bool { return m.isStarting(ticket) }
+
+// LeaveHostAs runs id's move off this host from the pause on, with the
+// departure as it was taken up.
+func (m *Manager) LeaveHostAs(ctx context.Context, id ident.AgentID, d state.Departure) error {
+	rec, err := m.opts.State.Agents.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	r, _ := m.agentOf(id)
+	_, err = m.leaveHost(ctx, &leaving{m: m, r: r, rec: rec, departure: &d})
+	return err
+}

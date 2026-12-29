@@ -275,3 +275,73 @@ func TestALeavingIsRefusedBeforeItsAgentIsPaused(t *testing.T) {
 	require.ErrorIs(t, err, agents.ErrStaysHere)
 	assert.False(t, f.mgr.Leaving(a.Ticket))
 }
+
+// The user reads that work would be lost and asks again with --wip, just as
+// the first request is being seen to.
+func TestAskingAgainCountsForAMoveAlreadyTakenUp(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, sharedYAML)
+	_, a := f.working("t")
+	f.leave(&agents.HostMoveRequest{Ticket: a.Ticket, WIP: true})
+	var asked []bool
+	f.wts.publish = func(wip bool) (*worktree.Published, error) {
+		asked = append(asked, wip)
+		return &worktree.Published{Kept: []worktree.Reason{{Kind: worktree.Uncommitted, Detail: "a file"}}}, nil
+	}
+	err := f.mgr.LeaveHostAs(f.ctx(), a.ID, state.Departure{Agent: a.ID})
+	require.ErrorIs(t, err, agents.ErrStaysHere)
+	assert.Equal(t, []bool{true}, asked)
+}
+
+func (f *fixture) keepWork() {
+	f.wts.publish = func(bool) (*worktree.Published, error) {
+		return &worktree.Published{Kept: []worktree.Reason{{Kind: worktree.Uncommitted, Detail: "a file"}}}, nil
+	}
+}
+
+// No message waits for it: the turn it was cut from is what it goes back to.
+func TestATicketThatStaysGoesBackToTheTurnItWasCutFrom(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, sharedYAML)
+	s, a := f.working("t")
+	f.keepWork()
+	f.leave(&agents.HostMoveRequest{Ticket: a.Ticket, Timeout: 10 * time.Minute})
+	f.quiet()
+	f.clock.Advance(10 * time.Minute)
+	f.mgr.Kick()
+	_, err := s.Expect(f.ctx(), fake.RepInterrupt)
+	require.NoError(t, err)
+	f.stays(a.Ticket)
+	resumed := f.session()
+	assert.Equal(t, s.ID, resumed.ID, "the same conversation")
+	assert.Contains(t, f.user(resumed).Text, "cut short")
+}
+
+// It ended its turn without saying why, which a pause doesn't hide.
+func TestATicketThatStaysHasItsAgentNudgedOn(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, sharedYAML)
+	s, a := f.working("t")
+	f.keepWork()
+	f.leave(&agents.HostMoveRequest{Ticket: a.Ticket})
+	f.do(s, fake.Command{Cmd: fake.CmdTurnEnd})
+	f.stays(a.Ticket)
+	resumed := f.session()
+	assert.Equal(t, s.ID, resumed.ID, "the same conversation")
+	assert.Contains(t, f.user(resumed).Text, "without saying why")
+}
+
+func TestAPinCallsOffALeavingWithoutTouchingTheTurn(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, sharedYAML)
+	s, a := f.working("t")
+	f.leave(&agents.HostMoveRequest{Ticket: a.Ticket, Timeout: 10 * time.Minute})
+	f.setNeeds(a.Ticket, "host:den")
+	assert.Contains(t, f.stays(a.Ticket), "pinned to this host")
+	assert.False(t, f.mgr.Leaving(a.Ticket))
+	f.clock.Advance(10 * time.Minute)
+	f.quiet()
+	assert.Zero(t, f.mgr.ParksAsked())
+	f.do(s, fake.Command{Cmd: fake.CmdTurnEnd})
+	assert.Contains(t, f.user(s).Text, "without saying why", "in the same process")
+}
